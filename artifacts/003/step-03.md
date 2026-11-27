@@ -191,3 +191,24 @@ The worker log proves the fixed target is what the host is switching
 So `flake_ref` keeps the full attribute path and `switch_target` carries the
 configuration name. The job continued server-side after the window closed; it was
 not cancelled and it was not polled further.
+
+## Run 5, resumed watch — DeployProfile cleared, AuthorizeHost blocked
+
+- Window observed open at **07:24:37** (default `en0`), watch ran until the job
+  reached a terminal state.
+- Polls 07:24:39 → 07:31:40 all read `in_progress / deploying`.
+- **07:31:55 · `failed`**, and the failing activity had moved forward:
+  `AuthorizeHost` (scheduledEventID 59), not `DeployProfile`.
+- `host.deployed` was logged for `host-6c6d9ae9488af6a7c0d30853`, so the profile
+  switch completed on the host — the home-manager configuration-name fix works
+  end to end.
+- Exact error:
+  `openbao identity: policy for host host-6c6d9ae9488af6a7c0d30853: openbao: write policy fleet-policy-host-6c6d9ae9488af6a7c0d30853: status 403: {"errors":["1 error occurred:\n\t* permission denied\n\n"]}`
+  — the control plane's OpenBao authority cannot write a policy it means to
+  attach, so the next step is an OpenBao grant, not a deployer change.
+- Host record afterwards: `state=provisioning`, `resource_id=None`,
+  `private_address=""` — the failed job left the record where it started, so it
+  is S04 teardown material like the others.
+- Window use ended **07:32:06**. Six readbacks and the S04 mutations were not
+  run: both are gated on a passing job, and this run failed one stage later than
+  the last.
