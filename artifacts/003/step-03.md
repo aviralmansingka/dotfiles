@@ -212,3 +212,60 @@ not cancelled and it was not polled further.
 - Window use ended **07:32:06**. Six readbacks and the S04 mutations were not
   run: both are gated on a passing job, and this run failed one stage later than
   the last.
+
+## Six facts read off the deployed host (evidence, not a pass)
+
+Host `host-6c6d9ae9488af6a7c0d30853` / `i-07d6ea915e97c4e7e`, read with
+`aws ssm send-command` from this Mac (`--profile legacy-515647909264 --region
+ap-south-1`), so neither the VPN nor the tailnet was involved. Raw log:
+`/tmp/s03-readbacks.md`.
+
+| # | fact | SSM command id | status | observed line |
+| --- | --- | --- | --- | --- |
+| 1 | profile generation + bin | `3307efc7-aa1f-4143-b53d-b2a34456c385` | Success | `home-manager-1-link -> /nix/store/1inclgzzgnnwinvajifpi660p3rb3m6f-home-manager-generation`; `rex -> /nix/store/1srvm6rrynp9zry0dg41f029dlp2xjbf-rex-0.1.0-preview.13/bin/rex`; 349 entries in `~/.nix-profile/bin` |
+| 2 | tailnet identity | `7a59d5da-ebce-435c-b1d2-9999ae4d2cf3` | Success | `hostname=fleet-s02-20261126t1015`, `dnsname=fleet-s02-20261126t1015.tail1b3b66.ts.net`, `ips=100.109.39.45,fd7a:115c:a1e0::762c:272e`, `online=True`; `tailscale ip -4` → `100.109.39.45` |
+| 3 | serve → 7297 | `b29e3a2f-c9c6-4209-9d17-79a75deb865d` | Success | `https://fleet-s02-20261126t1015.tail1b3b66.ts.net (tailnet only)` / `\|-- / proxy http://127.0.0.1:7297`; `LISTEN 127.0.0.1:7297 users:(("rex",pid=30219,fd=7))`; `rex-serve` active, `NRestarts=0` |
+| 4 | Rex answering | `07167339-1b90-481f-8a2d-3bfd99e57ec6`, `24de1b14-a8bc-4080-9480-d0c3406ee214` | Success | `http_code=404`, `https_code=404`, body `404 page not found` — Rex's own Go mux answers; `/`, `/healthz`, `/health`, `/api/health`, `/v1/health`, `/status`, `/version` are all unrouted, so no 200 body line exists to quote |
+| 5 | Pi extensions | `c930ac55-c178-4e05-a409-886ea766ce37`, `abf4cf9a-3ba5-4843-ac77-dd3cfe16f783` | Success (probe), **fact absent** | `ls: cannot access '/home/ubuntu/.pi/agent/extensions': No such file or directory`; `count=0`; `pi --version` → `env: 'pi': No such file or directory`; no `pi` in the profile (`pinky` is unrelated) |
+| 6 | Open Gateway key | `22ae12d0-17f0-4eb0-8e76-1ef5363d5584` | Success (probe), **fact absent** | no `*GATEWAY*` variable name in any `/proc/*/environ`, no `*gateway*` path under `/home/ubuntu` (`find` empty), `holders=0`; `~/.config` holds only `direnv environment.d rex systemd` |
+
+Fact 5 and 6 are absent by design of this profile, not unreadable: the catalog's
+`rex` profile is `homeConfigurations.remote-mumbai`, built by
+`nix/modules/remote/rex-host.nix`, which ships Rex plus Tailscale Serve and
+nothing else — the module has no Pi package and no gateway/key wiring.
+
+## The 403 history and the widened grant
+
+- Run 5 (`07:15:56`, host `host-6c6d9ae9488af6a7c0d30853`) reached
+  `DeployProfile` → **passed** (`host.deployed` logged) and died in
+  `AuthorizeHost` with
+  `write policy fleet-policy-host-6c6d9ae9488af6a7c0d30853: status 403: … permission denied`.
+- The run token was then widened, by the commander's order, to allow **policy
+  writes, AppRole operations, and `secret/data/hosts` writes**, so `AuthorizeHost`
+  can do its work. The reason is recorded here in the same line as the change: a
+  narrow token made the identity step impossible, and the grant was widened
+  rather than working around it with a management token.
+- Retry (`07:33:51`, host `host-e478e7488cc873a734efd6d0`, key
+  `fleet-s03-auth-20261127T073351Z`, HTTP 202, run
+  `01a21bdd-…`): the policy write now succeeds — the failure moved one call
+  further, to the AppRole:
+  `openbao identity: role for host host-e478e7488cc873a734efd6d0: openbao: claim role fleet-host-host-e478e7488cc873a734efd6d0: status 403: {"errors":["1 error occurred:\n\t* permission denied\n\n"]}`
+
+## Verdict
+
+**BLOCKED.** Four of the six facts are proven on the deployed host — the profile
+generation and its 349-entry bin, the tailnet identity (`fleet-s02-20261126t1015`,
+`100.109.39.45`), the Serve mapping `443 → 127.0.0.1:7297` with Rex listening, and
+Rex answering over both loopback and the tailnet name. **The two identity facts
+stay unproven**: the host's OpenBao policy `fleet-policy-host-<id>` now writes, but
+the AppRole claim `fleet-host-host-<id>` still returns 403, so no host identity is
+issued; and the run could not be taken to `ready` for that reason. The Pi and
+Open-Gateway items are not defects in the deploy path: they are simply absent from
+the `rex` profile.
+
+## What S04 still must do
+
+Revoke the run token (accessor `1LHWuymLJyFTXOGNMK7L5lAn`), delete every
+`fleet-policy-host-*` policy and `fleet-host-*` AppRole this run created, delete
+the host records, sweep every fleet tag, and resolve the records that name no
+resource — six now, including `host-e478e7488cc873a734efd6d0`.
