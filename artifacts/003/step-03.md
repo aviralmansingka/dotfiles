@@ -146,3 +146,48 @@ configuration name (`remote-mumbai`). Confirming dry-run with
 
 Daemon state after run 4: `host-de6206017ca02c6af479134c` is
 `state=failed` and names no resource this run; no new instance was created.
+
+## Run 5 — the home-manager configuration-name fix
+
+Confirmation gathered on `i-07d6ea915e97c4e7e` over SSM before the code change
+(command `4a8e4b3c-6f89-41ec-903b-b37a4b50d422`, `Success`):
+
+- `nix eval --raw '<ref>#homeConfigurations.remote-mumbai.activationPackage.drvPath'`
+  → `/nix/store/di84k04548lxq4fk6da4f4a7sar0naak-home-manager-generation.drv`
+- `nix build --dry-run '<ref>#homeConfigurations.remote-mumbai.activationPackage'`
+  → the same generation plus `/nix/store/dmhhf2npbis842036cd1zwggnlj5f32p-activation-script.drv`
+- The earlier `home-manager switch --dry-run --flake '<ref>#remote-mumbai'`
+  (command `0a6c264c-e797-49b7-9bc0-446aaee2a079`) was still `InProgress` after
+  ten minutes and was left alone; it proves nothing either way and is not relied on.
+
+Fix, in one line: `activate` now passes `switchTarget(req.FlakeRef)` where
+`switchTarget` rewrites `#homeConfigurations.<name>.activationPackage` to
+`#<name>` and returns every other reference unchanged, so a build-shaped switch
+still receives the whole attribute path. Commit `2501a7a5`.
+
+Offline: `go test ./internal/... -count=1` ok, `go test ./... -count=1` ok (16),
+`go test -race ./... -count=1` ok (16). Regression proven by reverting
+`deploy.go` alone: both activation tests fail with the old argv
+(`--flake ...#homeConfigurations.remote-mumbai.activationPackage`).
+
+Deployment: binary sha256 `ec509080c361e922289a4b57d66670fb8ca8c8d80ece5a103cfbe3d528d7f16d`,
+units restarted `active`, `healthz=200`. Push `23dbc031..2501a7a5`, and
+`git ls-remote` equals HEAD, so the fetchable rev is published.
+
+Live run: window 07:15:54–07:24:08, POST 07:15:56, key
+`fleet-s03-hm-20261127T071556Z`, **HTTP 202**, host
+`host-6c6d9ae9488af6a7c0d30853`, job `create-host-6c6d9ae9488af6a7c0d30853`,
+run `01a21bdc-5db6-717a-9e48-5742729356a5`. Every poll from 07:16:01 to 07:23:47
+read `state=in_progress stage=deploying` — no error, no terminal state within the
+eight-minute cap; a cold home-manager build is the expected shape of that wait.
+
+The worker log proves the fixed target is what the host is switching
+(02:16:11 local):
+
+```
+"msg":"host.deploy.activating","flake_ref":"git+https://github.com/aviralmansingka/dotfiles?rev=[redacted]#homeConfigurations.remote-mumbai.activationPackage","switch_target":"git+https://github.com/aviralmansingka/dotfiles?rev=[redacted]#remote-mumbai"
+```
+
+So `flake_ref` keeps the full attribute path and `switch_target` carries the
+configuration name. The job continued server-side after the window closed; it was
+not cancelled and it was not polled further.
