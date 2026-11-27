@@ -21,11 +21,12 @@
     ../../services/openbao.nix
   ];
 
-  # Off until the host has Docker and the two password files. The units are
-  # otherwise complete: flip this to true, add the two sops keys named below, and
-  # `systemctl --user start fleet-provision` brings the stack up in dependency
-  # order. docs/provisioning.md §8 has the sequence, §10 the gates still blocked.
-  fleet.services.fleetProvision.enable = true;
+  # Off: the fleet was torn down and decommissioned in S04 of the
+  # fleet-live-validation mission (2026-11-27). The host, its tailnet device, its
+  # IAM role, and its per-host OpenBao objects are gone, so nothing needs the stack.
+  # The flag stays a flag: the units remain declared, and re-enabling them needs a
+  # credential source this file no longer supplies.
+  fleet.services.fleetProvision.enable = false;
 
   home.username = lib.mkDefault "avirus";
   home.homeDirectory = lib.mkDefault "/home/avirus";
