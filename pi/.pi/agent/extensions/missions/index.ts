@@ -1,7 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { CommanderInbox, MissionBridge, driverTask, missionContinues, missionToolBlock, trackingFailureBlock } from "./core.mjs";
-import { LABEL_COLUMN, actionForKey, buildPanelModel, checkpointArgs } from "./panel.mjs";
+import { CAPTAIN_ACTIONS, EDIT_FIELDS, LABEL_COLUMN, actionForKey, buildPanelModel, checkpointArgs, editPreview, editableSteps, isCaptain, noteArgs, stepEditArgs, stepFieldValue } from "./panel.mjs";
+import { randomUUID } from "node:crypto";
 
 // The turn after the contract keeps one line of the driver stance, so a
 // compacted history still reads as the driver of this attempt.
@@ -203,6 +204,46 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     else await bridge.call(checkpointArgs(handle, record, { decision: action }));
     return action + " done.";
   };
+  // The captain signal is the ledger claim alone: the runtime binding names this
+  // Pi session. A read that failed leaves every edit key off.
+  const seatOf = (ctx: any, record: any) => {
+    let session = "";
+    try { session = ctx.sessionManager?.getSessionId?.() || ""; } catch { /* no session: not a captain */ }
+    const captain = isCaptain(record, session);
+    return { captain, attached: captain && bridge.hint?.handle === record?.handle && Boolean(bridge.hint?.token) };
+  };
+  // A captain's slight edit: pick, edit, preview, confirm, then one CLI call.
+  // Every write is a mission command; nothing here touches a vault file.
+  const editFlow = async (ctx: any, action: string, handle: string, record: any): Promise<string> => {
+    if (!seatOf(ctx, record).captain) return "Edits are captain only.";
+    if (action === "note") {
+      const attempt = record.state?.active_attempt;
+      const text = await ctx.ui.editor(`Note for ${handle} (${attempt})`, "");
+      if (!text?.trim()) return "Note cancelled.";
+      const args = noteArgs(handle, attempt, text, "panel-note-" + randomUUID());
+      if (!(await ctx.ui.confirm("Add this note?", editPreview({ handle, field: "note", after: text.trim(), args })))) return "Note cancelled.";
+      await bridge.call(args, bridge.hint?.token);
+      return "Note recorded.";
+    }
+    const steps = editableSteps(record);
+    const stepLabels = steps.map((st: any) => `${st.id} · ${st.title || ""}`);
+    const pickedStep = steps.length === 1 ? stepLabels[0] : await ctx.ui.select("Edit which step?", stepLabels);
+    const step = steps[stepLabels.indexOf(pickedStep)];
+    if (!step) return "Edit cancelled.";
+    const fieldLabels = EDIT_FIELDS.map(f => f.label);
+    const pickedField = await ctx.ui.select(`Edit ${step.id}: which field?`, fieldLabels);
+    const field = EDIT_FIELDS[fieldLabels.indexOf(pickedField)];
+    if (!field) return "Edit cancelled.";
+    const before = stepFieldValue(step, field.field);
+    const after = field.multiline
+      ? await ctx.ui.editor(`${step.id} ${field.label}`, before)
+      : await ctx.ui.input(`${step.id} ${field.label}`, before);
+    if (after === undefined || after === null || after.trim() === before.trim()) return "Edit cancelled: no change.";
+    const args = stepEditArgs(handle, record, step.id, field.field, after);
+    if (!(await ctx.ui.confirm("Apply this edit?", editPreview({ handle, step: step.id, field: field.label, before, after: after.trim(), args })))) return "Edit cancelled.";
+    await bridge.call(args);
+    return `${step.id} ${field.label} updated.`;
+  };
   const openPanel = async (ctx: any, request?: string) => {
     let handle = request || bridge.hint?.handle;
     if (!handle) handle = await pickHandle(ctx);
@@ -219,70 +260,82 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     // CI suite resolves jiti and typebox only), so pi-tui loads only when a
     // panel opens.
     const { Key, matchesKey, truncateToWidth, visibleWidth } = await import("@earendil-works/pi-tui");
-    await ctx.ui.custom<void>((tui: any, theme: any, _kb: any, done: () => void) => {
-      let busy: string | undefined;
-      let notice: string | undefined;
-      let cachedLines: string[] | undefined;
-      let cachedWidth = -1;
-      const invalidate = () => { cachedLines = undefined; cachedWidth = -1; };
-      const model = () => buildPanelModel({ record: loaded.record, handle: target, error: loaded.error });
+    let carried: string | undefined;
+    // An edit key closes the panel so pi's own dialogs can run, then the panel
+    // opens again on a fresh read with the outcome as its notice.
+    for (;;) {
+      const request: string | undefined = await ctx.ui.custom<string | undefined>((tui: any, theme: any, _kb: any, done: (value?: string) => void) => {
+        let busy: string | undefined;
+        let notice: string | undefined = carried;
+        let cachedLines: string[] | undefined;
+        let cachedWidth = -1;
+        const invalidate = () => { cachedLines = undefined; cachedWidth = -1; };
+        const model = () => buildPanelModel({ record: loaded.record, handle: target, error: loaded.error, seat: seatOf(ctx, loaded.record) });
 
-      const runAction = async (action: string) => {
-        busy = action; notice = undefined;
-        invalidate(); tui.requestRender();
-        try { notice = await actInPanel(ctx, action, target, loaded.record); }
-        catch (e: any) { notice = e.message; }
-        busy = undefined;
-        loaded = await readRecord(target);
-        try { await badge(ctx, loaded.record); } catch { /* the badge is display only */ }
-        invalidate(); tui.requestRender();
-      };
+        const runAction = async (action: string) => {
+          busy = action; notice = undefined;
+          invalidate(); tui.requestRender();
+          try { notice = await actInPanel(ctx, action, target, loaded.record); }
+          catch (e: any) { notice = e.message; }
+          busy = undefined;
+          loaded = await readRecord(target);
+          try { await badge(ctx, loaded.record); } catch { /* the badge is display only */ }
+          invalidate(); tui.requestRender();
+        };
 
-      return {
-        render(width: number): string[] {
-          if (cachedLines && cachedWidth === width) return cachedLines;
-          const m = model();
-          const name = m.handle || target;
-          const lines: string[] = [];
-          const push = (line: string) => { lines.push(truncateToWidth(line, width, "…")); };
-          const gap = Math.max(1, width - visibleWidth(name) - visibleWidth(m.statusLine));
-          push(theme.fg("accent", theme.bold(name)) + " ".repeat(gap) + theme.fg(m.tone, m.statusLine));
-          if (m.error) push(theme.fg("error", m.error));
-          for (const row of m.rows) {
-            const status = row.status ? theme.fg(row.tone, row.status) : "";
-            const column = LABEL_COLUMN + 1;
-            const budget = Math.max(8, width - column - (row.status ? visibleWidth(row.status) + 1 : 0));
-            const value = truncateToWidth(row.value, budget, "…");
-            const used = column + visibleWidth(value) + (row.status ? visibleWidth(row.status) + 1 : 0);
-            push(theme.fg("dim", row.label.padEnd(LABEL_COLUMN)) + " " + theme.fg(row.tone, value) + " ".repeat(Math.max(1, width - used)) + status);
-          }
-          lines.push("");
-          // A disabled key keeps its place and dims, so the layout never jumps.
-          push(m.keys.map(k => k.enabled
-            ? theme.fg("accent", k.key) + " " + theme.fg("text", k.label)
-            : theme.fg("dim", k.key + " " + k.label)).join("   "));
-          const blocked = m.keys.filter(k => !k.enabled && k.action !== "close").map(k => `${k.key} ${k.action}: ${k.reason}`);
-          if (blocked.length) push(theme.fg("dim", blocked.join(" · ")));
-          if (busy) push(theme.fg("warning", "running " + busy + "…"));
-          else if (notice) push(theme.fg("dim", notice));
-          cachedLines = lines; cachedWidth = width;
-          return lines;
-        },
-        handleInput(data: string): void {
-          if (matchesKey(data, Key.escape) || data === "q") { done(); return; }
-          const action = actionForKey(data);
-          if (!action) return;
-          const entry = model().keys.find(k => k.action === action);
-          if (!entry?.enabled) {
-            notice = `${entry?.key || data} ${action}: ${entry?.reason || "cannot run now"}`;
-            invalidate(); tui.requestRender();
-            return;
-          }
-          void runAction(action);
-        },
-        invalidate,
-      };
-    }, { blocked: { kind: "question", message: "Mission panel: " + target } });
+        return {
+          render(width: number): string[] {
+            if (cachedLines && cachedWidth === width) return cachedLines;
+            const m = model();
+            const name = m.handle || target;
+            const lines: string[] = [];
+            const push = (line: string) => { lines.push(truncateToWidth(line, width, "…")); };
+            const gap = Math.max(1, width - visibleWidth(name) - visibleWidth(m.statusLine));
+            push(theme.fg("accent", theme.bold(name)) + " ".repeat(gap) + theme.fg(m.tone, m.statusLine));
+            if (m.error) push(theme.fg("error", m.error));
+            for (const row of m.rows) {
+              const status = row.status ? theme.fg(row.tone, row.status) : "";
+              const column = LABEL_COLUMN + 1;
+              const budget = Math.max(8, width - column - (row.status ? visibleWidth(row.status) + 1 : 0));
+              const value = truncateToWidth(row.value, budget, "…");
+              const used = column + visibleWidth(value) + (row.status ? visibleWidth(row.status) + 1 : 0);
+              push(theme.fg("dim", row.label.padEnd(LABEL_COLUMN)) + " " + theme.fg(row.tone, value) + " ".repeat(Math.max(1, width - used)) + status);
+            }
+            lines.push("");
+            // A disabled key keeps its place and dims, so the layout never jumps.
+            push(m.keys.map(k => k.enabled
+              ? theme.fg("accent", k.key) + " " + theme.fg("text", k.label)
+              : theme.fg("dim", k.key + " " + k.label)).join("   "));
+            const blocked = m.keys.filter(k => !k.enabled && k.action !== "close").map(k => `${k.key} ${k.action}: ${k.reason}`);
+            if (blocked.length) push(theme.fg("dim", blocked.join(" · ")));
+            if (busy) push(theme.fg("warning", "running " + busy + "…"));
+            else if (notice) push(theme.fg("dim", notice));
+            cachedLines = lines; cachedWidth = width;
+            return lines;
+          },
+          handleInput(data: string): void {
+            if (matchesKey(data, Key.escape) || data === "q") { done(); return; }
+            const action = actionForKey(data);
+            if (!action) return;
+            const entry = model().keys.find(k => k.action === action);
+            if (!entry?.enabled) {
+              notice = `${entry?.key || data} ${action}: ${entry?.reason || "cannot run now"}`;
+              invalidate(); tui.requestRender();
+              return;
+            }
+            if (busy) return;
+            if (CAPTAIN_ACTIONS.has(action)) { done(action); return; }
+            void runAction(action);
+          },
+          invalidate,
+        };
+      }, { blocked: { kind: "question", message: "Mission panel: " + target } });
+      if (!request) return;
+      try { carried = await editFlow(ctx, request, target, loaded.record); }
+      catch (e: any) { carried = e.message; }
+      loaded = await readRecord(target);
+      try { await badge(ctx, loaded.record); } catch { /* the badge is display only */ }
+    }
   };
 
   pi.registerCommand("mission", {
