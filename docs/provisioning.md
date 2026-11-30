@@ -156,6 +156,65 @@ Properties, each with a test:
 `PolicyDocument.AllowsRead` and `PolicyDocument.Denies` evaluate the same rules the
 HCL renders, so the test asserts the policy's behaviour, not just its text.
 
+### 3.1 The service's own management policy
+
+Every policy above is what a *host* receives. The service itself calls OpenBao with
+a management token read from `~/.config/fleet-provision/openbao-token` (0600), and
+that token needs its own grant. It is declared in the repo, not typed onto the
+cluster:
+
+| Where | What |
+|---|---|
+| `nix/services/openbao.nix`, `fleetProvisionServicePolicy` | the policy `fleet-provision-service`, rendered to `~/.config/openbao/policies/fleet-provision-service.hcl` |
+| `nix/services/openbao.nix`, `fleetProvisionTokenPolicies` | the whole policy set the token carries: `fleet-provision-service`, and nothing else |
+| `nix/services/openbao-fleet-token.sh` | `openbao-fleet-token`, which loads the rendered policy and mints the token with that set, from the root escrow, writing only the 0600 file |
+| `ops/provision/internal/adapters/openbao/policy_declaration_test.go` | the offline check that the declared policy still grants every endpoint the adapter calls |
+
+Why it exists: an issued token's policies cannot be edited, so when the teardown
+needed three grants the token did not have, the fix was made on the cluster and the
+repo kept no record of it. Every teardown then failed with
+`openbao: list token accessors: status 403: {"errors":["permission denied"]}` and
+`openbao: delete role fleet-host-host-<id>: status 403: {"errors":["permission denied"]}`
+(artifacts/006/step-04.md §10.2).
+
+The rules the service needs, and nothing wider:
+
+```hcl
+path "auth/token/accessors"          { capabilities = ["sudo", "list", "update"] }
+path "auth/token/lookup-accessor"    { capabilities = ["sudo", "update"] }
+path "auth/token/revoke-accessor"    { capabilities = ["sudo", "update"] }
+path "auth/approle/role/*"           { capabilities = ["create", "read", "update", "delete", "list"] }
+path "sys/policies/acl/fleet-policy-*" { capabilities = ["create", "read", "update", "delete", "list"] }
+path "secret/data/fleet/*"           { capabilities = ["read"] }
+path "secret/metadata/fleet/*"       { capabilities = ["read", "list"] }
+path "secret/data/fleet/identity/roles/*" { capabilities = ["create", "read", "update", "delete"] }
+path "secret/data/hosts/*"           { capabilities = ["create", "read", "update", "delete", "list"] }
+path "secret/metadata/hosts/*"       { capabilities = ["read", "list", "delete"] }
+```
+
+`sudo` is on the three `auth/token/*accessor*` paths because OpenBao's own ACL guard
+refuses those endpoints to a token that does not hold it; `list`/`update` alone are
+not enough. There is no `sys/*` grant: the only `sys/` path is
+`sys/policies/acl/fleet-policy-*`, so "make it work" cannot silently become
+"can rewrite every policy". The host-facing document above explicitly *denies*
+`auth/approle/role/*` and `sys/policies/acl*`, so none of this reaches a host token.
+
+To apply it on the homelab (a deploy renders the policy file, the script mints the
+token):
+
+```bash
+scripts/nix-deploy remote homelab        # renders the policy file on the host
+ssh homelab openbao-fleet-token          # loads it, mints the token, writes the file
+ssh homelab 'BAO_TOKEN=$(cat ~/.config/fleet-provision/openbao-token) bao list auth/token/accessors'
+```
+
+The token is minted `-orphan` with a long `-period`, because the service reads the
+file once at start and nothing renews it: the store's 768 h default would make the
+service fail with 403 after a month with no code change. A re-mint does not revoke
+the previous token — the old value is not readable as an accessor, which is the
+point of the narrow grant — so the script prints the command that retires a
+leftover accessor and an operator runs it.
+
 ## 4. Token TTL and renewal
 
 The role is created with:

@@ -159,6 +159,103 @@ let
     }
   '';
 
+  # The fleet provisioning service's own identity: the policy its management
+  # token (`~/.config/fleet-provision/openbao-token`) carries. It is declared
+  # here, next to the snapshot policy, for the reason the whole file exists — a
+  # policy that lives only on the cluster drifts from the code that depends on
+  # it. That is the shape of the defect this policy closes: the service's own
+  # teardown calls `LIST auth/token/accessors` (sudo), `revoke-accessor`, and
+  # `DELETE auth/approle/role/fleet-host-<id>`, and the token it read had none of
+  # them, so every teardown failed with `403 permission denied` while a human
+  # fixed the cluster by hand (artifacts/006/step-04.md §10.2).
+  #
+  # Every capability below is one the service already exercises, so the policy is
+  # a superset of the grant it replaces rather than a widening. That grant was
+  # `fleet-run`, which lived only on the cluster and was hand-edited each time a
+  # teardown failed: it carries `list` on `auth/token/accessors` but no `sudo` on
+  # it, and `update` without `sudo` on `lookup-accessor`/`revoke-accessor`, so the
+  # ACL guard still refused those endpoints. This document supersedes `fleet-run`
+  # for this token and is the only policy the token needs.
+  #
+  # One `sys/` path, narrowed to `fleet-policy-*`, and no `sys/*`. The host-facing
+  # policy document (`ops/provision/internal/domain/identity.go`) explicitly
+  # denies `sys/policies/acl*` and `auth/approle/role/*` to hosts, so nothing here
+  # reaches a host token — this is the management token's own grant.
+  fleetProvisionServicePolicy = ''
+    # Loaded by `openbao-fleet-token` from the root escrow, or by hand:
+    #   bao policy write fleet-provision-service ${configDir}/policies/fleet-provision-service.hcl
+    # Then re-mint the management token so it carries this policy:
+    #   openbao-fleet-token
+    # The three `sudo` paths are the ones the OpenBao ACL model refuses
+    # otherwise: enumerating accessors, looking one up, and revoking one by
+    # accessor are root-ish operations (`sudo` bypasses the path's own permission
+    # requirements), so a plain `list`/`update` grant is not enough on its own —
+    # which is exactly how the hand-made `fleet-run` fell short.
+    path "auth/token/accessors" {
+      capabilities = ["sudo", "list", "update"]
+    }
+
+    path "auth/token/lookup-accessor" {
+      capabilities = ["sudo", "update"]
+    }
+
+    path "auth/token/revoke-accessor" {
+      capabilities = ["sudo", "update"]
+    }
+
+    # The AppRole the service creates for a host, and the SecretID endpoints under
+    # it (`/secret-id`, `/secret-id-accessor/destroy`): the trailing `*` matches
+    # the rest of the path, which is why one rule covers minting, reading, and
+    # deleting the whole identity.
+    path "auth/approle/role/*" {
+      capabilities = ["create", "read", "update", "delete", "list"]
+    }
+
+    # The policy the service writes for each host. Narrow on purpose: `list` is
+    # here because `bao policy list` is how an operator confirms a teardown left
+    # nothing behind, and it is the only `sys/` read the service needs.
+    path "sys/policies/acl/fleet-policy-*" {
+      capabilities = ["create", "read", "update", "delete", "list"]
+    }
+
+    # The service's own data: the tailnet OAuth reference and the per-role
+    # ownership claim it writes when it creates an AppRole.
+    path "secret/data/fleet/*" {
+      capabilities = ["read"]
+    }
+
+    path "secret/metadata/fleet/*" {
+      capabilities = ["read", "list"]
+    }
+
+    # The claim is written, read, and deleted by the service, so it overrides the
+    # read-only rule above: OpenBao matches the longest path, and this one is
+    # longer.
+    path "secret/data/fleet/identity/roles/*" {
+      capabilities = ["create", "read", "update", "delete"]
+    }
+
+    # Host canaries and enrollment material, written when a host is created and
+    # removed with the identity when it is torn down.
+    path "secret/data/hosts/*" {
+      capabilities = ["create", "read", "update", "delete", "list"]
+    }
+
+    path "secret/metadata/hosts/*" {
+      capabilities = ["read", "list", "delete"]
+    }
+  '';
+
+  # The whole policy set the service's management token carries, in one list, so
+  # the set is reviewable in git next to the policy it names. One entry, because
+  # the document above is the whole grant: adding a policy here and re-running
+  # `openbao-fleet-token` is the whole rotation, because an issued token's policies
+  # cannot be edited after creation — a changed set means a new token, which is why
+  # the set is data and the token is derived from it.
+  fleetProvisionTokenPolicies = [
+    "fleet-provision-service"
+  ];
+
   # The agents that own a secret, and therefore get an AppRole identity. One
   # list, because the policy document and the role are generated from the same
   # name: an entry here renders `~/.config/openbao/policies/agent-<name>.hcl`,
@@ -230,6 +327,23 @@ let
     text = builtins.readFile ./openbao-snapshot.sh;
   };
 
+  # Mints the service's management token from the root escrow and writes it to
+  # the 0600 file the API and the worker read, with the policy list above baked
+  # in at build time. The alternative — an operator typing `bao token create` —
+  # is how the token set drifted from the repo in the first place.
+  fleetTokenScript = pkgs.writeShellApplication {
+    name = "openbao-fleet-token";
+    runtimeInputs = with pkgs; [
+      openbao
+      jq
+      coreutils
+    ];
+    text = builtins.replaceStrings
+      [ "@POLICIES@" ]
+      [ (lib.concatStringsSep " " fleetProvisionTokenPolicies) ]
+      (builtins.readFile ./openbao-fleet-token.sh);
+  };
+
   # The KV mount and the per-agent AppRole identities: one operator command, so
   # the cluster state is a script an operator runs rather than a set of `bao`
   # lines pasted into a runbook. It reads the policy files below, so the
@@ -268,11 +382,18 @@ in
     # user can already read, and the agent secrets, which come through
     # `sops exec-env` on this host.
     agentsScript
+    # The management token the fleet provisioning service reads. It needs the
+    # root token for the length of one `bao token create`, which the login user
+    # can already read, and it writes a token — never prints one.
+    fleetTokenScript
   ];
 
   xdg.configFile = {
     "openbao/openbao.hcl".source = configFile;
     "openbao/policies/periodic-snapshot.hcl".text = snapshotPolicy;
+    # Declared, reviewed, and loaded from here; `openbao-fleet-token` reads the
+    # same list the cluster is given.
+    "openbao/policies/fleet-provision-service.hcl".text = fleetProvisionServicePolicy;
   } // lib.listToAttrs (
     map (agent: {
       name = "openbao/policies/agent-${agent}.hcl";
