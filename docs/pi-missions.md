@@ -47,6 +47,34 @@ are `list`, `create`, `steps`, `edit`, `status`, `start`, `attach`, `next`, `pro
 `verify`, `judge`, `finish`, `fail`, and `retry`. Tool results never include claim
 credentials.
 
+### The mission panel
+
+`/mission [REPO/SLUG]` opens the panel for the attached mission, or a picker.
+It reads one `mission --json show` and renders: goal, a one-line plan
+(`1/3 passed  S01 ✓ [S02 ▶] S03 ·`), the current step and its status, the
+current step's checks with their latest verdicts, the attempt (step and count),
+the owner (agent, ledger session, seat), the newest progress, report, or note,
+any review or waiting asks, and the blocker. The header ends in `captain` or
+`read-only`.
+
+Keys `a` accept, `v` revise, `s` start, `t` retry, and `o` desk work in every
+session. Keys `e` edit step and `n` note are captain only. The captain is the
+session the ledger claim names: `state.runtime.session_id` equals this Pi
+session id. No environment fallback exists, and an unread ledger is not a
+captain. In other sessions the two keys stay visible, dimmed, with the reason
+`captain only`.
+
+| Key | Edit | CLI command |
+| --- | --- | --- |
+| `e` | title, instructions, acceptance, or checks of an unstarted step | `mission step edit REPO/SLUG SNN --FIELD TEXT --revision N` |
+| `n` | a note on the running attempt | `mission hook note --handle REPO/SLUG --attempt ID --event-id ID --message TEXT` (attempt token) |
+
+Each edit shows a before/after preview and the exact command, and applies only
+after confirmation. The CLI keeps its own guards: `step edit` refuses a stale
+revision, a running attempt, a waiting review, and a started step without
+`--reset` (reset stays CLI only); `hook note` refuses a call without the
+attempt token.
+
 ## Workspace and ownership
 
 A repository keeps its existing primary Herdr workspace. A mission checkout is
