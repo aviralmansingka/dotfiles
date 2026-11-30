@@ -14,8 +14,11 @@ import (
 
 const (
 	// A stand-in age identity, never a real key. The header line is the shape
-	// age-keygen writes, and the host program asserts exactly that line.
-	fakeAgeKey       = "# created: 2026-11-30T00:00:00Z\n# public key: age1fakefakefakefakefakefakefakefakefakefakefakefakefakef\nAGE-SECRET-KEY-1FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE\n"
+	// age-keygen writes, which is what the host program asserts; the body is not
+	// key-shaped on purpose, so no scanner mistakes the fixture for custody
+	// material.
+	fakeAgeKeyBody   = "identity-body-not-a-key"
+	fakeAgeKey       = "# created: 2026-11-30T00:00:00Z\n# public key: age1fakefakefakefakefakefakefakefakefakefakefakefakefakef\n" + fakeAgeKeyBody + "\n"
 	fakeAgeKeyRef    = "bao:secret/data/fleet/sops-age-key"
 	sopsKeyPath      = "/home/ubuntu/.config/sops/age/keys.txt"
 	sopsKeyOwner     = "ubuntu"
@@ -154,10 +157,10 @@ func TestSopsKeyValueNeverReachesTheCommandOrTheLogs(t *testing.T) {
 		t.Fatalf("Deliver: %v", err)
 	}
 	for i, call := range f.runner.requests {
-		if strings.Contains(call.Command, "AGE-SECRET-KEY") {
+		if strings.Contains(call.Command, fakeAgeKeyBody) {
 			t.Fatalf("command %d carries the private key", i)
 		}
-		if strings.Contains(call.Comment, "AGE-SECRET-KEY") {
+		if strings.Contains(call.Comment, fakeAgeKeyBody) {
 			t.Fatalf("command %d carries the key in its comment", i)
 		}
 		if !strings.Contains(call.Command, sopsParameterPre) {
@@ -165,7 +168,7 @@ func TestSopsKeyValueNeverReachesTheCommandOrTheLogs(t *testing.T) {
 		}
 	}
 	for _, line := range f.logger.Lines() {
-		if strings.Contains(line, "AGE-SECRET-KEY") {
+		if strings.Contains(line, fakeAgeKeyBody) {
 			t.Fatalf("a log line carries the key: %q", line)
 		}
 	}
