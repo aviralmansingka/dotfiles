@@ -28,9 +28,6 @@
 { config, lib, pkgs, ... }:
 
 let
-  # nix/modules/remote -> repository root.
-  repo = ../../..;
-
   # sops-nix's own per-user path for a secret named after the file: the same
   # `~/.config/sops-nix/secrets/<name>` convention the `pi-*.env` units and
   # `pi-mcp-oauth.env` in `nix/modules/remote/homelab.nix` use.
@@ -55,7 +52,10 @@ let
     );
 
   agentJson = name: {
-    base = repo + "/pi/.pi/agent/${name}";
+    # Paths stay relative to this file, so every read lands inside a top-level
+    # directory `scripts/nix-deploy` stages (`pi/`): a root-relative binding
+    # would read `.` and stage nothing.
+    base = ../../../pi/.pi/agent/${name};
     live = ".pi/agent/${name}";
     mode = if name == "settings.json" then "0600" else "0644";
   };
