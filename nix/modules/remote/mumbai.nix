@@ -32,8 +32,11 @@
   home.username = lib.mkDefault "ubuntu";
   home.homeDirectory = lib.mkDefault "/home/ubuntu";
 
-  # No sops secrets on this host: Rex needs none. The host's own tailscaled is
-  # joined once by the enrollment step that hands it the tailnet, so no auth key
-  # is stored in the profile. The `tailscale` client is already in the shared
-  # remote profile (`nix/modules/remote/default.nix`), so this file adds none.
+  # The fleet secrets file and the one secret this host reads are declared in
+  # `rex-host.nix`, the profile a numbered host shares: the Open Gateway key lives
+  # there because Pi is on every managed host, and its age identity is delivered
+  # to the host at create time. The host's own tailscaled is joined once by the
+  # enrollment step that hands it the tailnet, so no auth key is stored in the
+  # profile. The `tailscale` client is already in the shared remote profile
+  # (`nix/modules/remote/default.nix`), so this file adds none.
 }
