@@ -359,6 +359,226 @@ def check_declared_names(load_yaml):
 
 
 # --------------------------------------------------------------------------
+# Check 5 — the fleet profile declares the fleet secret, and reaches it
+# --------------------------------------------------------------------------
+
+# The profile a provisioned fleet host is built from. `mumbai` is the first host,
+# and every numbered host module is one line on top of the same `rex-host.nix`,
+# so the module that declares the secret must be reachable from here.
+MUMBAI_PROFILE = NIX_DIR / "modules" / "remote" / "mumbai.nix"
+FLEET_SECRETS = "secrets/fleet-hosts.yaml"
+FLEET_SECRET_NAME = "pi-opengateway.env"
+
+
+def reachable_modules(root_module):
+    """Every nix file reachable from `root_module` through imports/import."""
+    seen = set()
+    queue = [root_module.resolve()]
+    while queue:
+        current = queue.pop(0)
+        if current in seen or not current.is_file():
+            continue
+        seen.add(current)
+        for token in imports_of(current.read_text()):
+            queue.append(resolve_import(current.parent, token))
+    return seen
+
+
+def check_fleet_profile_declares_secret(load_yaml):
+    """A fleet host must declare pi-opengateway.env and reach a file holding it."""
+    if not MUMBAI_PROFILE.is_file():
+        return False, "%s is missing" % rel(MUMBAI_PROFILE)
+    reachable = reachable_modules(MUMBAI_PROFILE)
+    declaring = [
+        module for module, names, _unsupported in modules_with_secrets()
+        if FLEET_SECRET_NAME in names and module.resolve() in reachable
+    ]
+    if not declaring:
+        return False, (
+            'no module reachable from %s declares sops.secrets."%s", so a '
+            'provisioned fleet host never decrypts the Open Gateway key'
+            % (rel(MUMBAI_PROFILE), FLEET_SECRET_NAME)
+        )
+    problems = []
+    for module in declaring:
+        files = referenced_sops_files(module)
+        if not files:
+            problems.append("%s: no sops.defaultSopsFile is reachable" % rel(module))
+            continue
+        for path, owner in files:
+            if rel(path) != FLEET_SECRETS:
+                problems.append(
+                    "%s reaches %s through %s, not the fleet file %s"
+                    % (rel(module), rel(path), rel(owner), FLEET_SECRETS)
+                )
+                continue
+            if not path.is_file():
+                problems.append("%s: %s does not exist" % (rel(owner), FLEET_SECRETS))
+                continue
+            try:
+                doc = load_yaml(path.read_text())
+            except Exception as exc:  # noqa: BLE001 - any parse error is a failure
+                problems.append("%s: does not parse: %s" % (FLEET_SECRETS, exc))
+                continue
+            if not isinstance(doc, dict) or FLEET_SECRET_NAME not in doc:
+                problems.append(
+                    '%s has no "%s" key' % (FLEET_SECRETS, FLEET_SECRET_NAME)
+                )
+    if problems:
+        return False, "; ".join(problems)
+    return True, "%s declares %s from %s" % (
+        rel(declaring[0]), FLEET_SECRET_NAME, FLEET_SECRETS
+    )
+
+
+# --------------------------------------------------------------------------
+# Check 6 — .sops.yaml has one fleet-hosts rule, and its file wraps it
+# --------------------------------------------------------------------------
+
+AGE_RECIPIENT = re.compile(r"^age1[0-9a-z]{20,}$")
+SOPS_CONFIG = ROOT / ".sops.yaml"
+
+
+def rule_recipients(rule):
+    raw = rule.get("age") or ""
+    if not isinstance(raw, str):
+        return []
+    return [item for item in re.split(r"[,\s]+", raw.strip()) if item]
+
+
+def check_fleet_hosts_rule(load_yaml):
+    """One creation rule for the fleet file, with a real recipient wrapped in it."""
+    if not SOPS_CONFIG.is_file():
+        return False, ".sops.yaml is missing"
+    try:
+        config = load_yaml(SOPS_CONFIG.read_text())
+    except Exception as exc:  # noqa: BLE001
+        return False, ".sops.yaml does not parse: %s" % exc
+    rules = (config or {}).get("creation_rules") or []
+    matching = []
+    for rule in rules:
+        regex = rule.get("path_regex") or ""
+        try:
+            if re.search(regex, FLEET_SECRETS):
+                matching.append(rule)
+        except re.error as exc:
+            return False, ".sops.yaml path_regex %r is invalid: %s" % (regex, exc)
+    if len(matching) != 1:
+        return False, (
+            "%d creation rule(s) match %s (need exactly 1, so `sops -e` picks the "
+            "recipients this file needs)" % (len(matching), FLEET_SECRETS)
+        )
+    rule = matching[0]
+    if not (rule.get("path_regex") or "").rstrip().endswith("$"):
+        return False, "the %s rule's path_regex is not anchored at the file name" % FLEET_SECRETS
+    recipients = rule_recipients(rule)
+    if not recipients:
+        return False, "the %s rule carries no age recipient" % FLEET_SECRETS
+    invalid = [r for r in recipients if not AGE_RECIPIENT.match(r)]
+    if invalid:
+        return False, "the %s rule has a recipient that is not an age key: %s" % (
+            FLEET_SECRETS, ", ".join(invalid)
+        )
+    path = ROOT / FLEET_SECRETS
+    if not path.is_file():
+        return False, "%s is missing, so the rule wraps nothing" % FLEET_SECRETS
+    try:
+        doc = load_yaml(path.read_text())
+    except Exception as exc:  # noqa: BLE001
+        return False, "%s does not parse: %s" % (FLEET_SECRETS, exc)
+    wrapped = set()
+    for entry in (doc or {}).get("sops", {}).get("age", []) or []:
+        if isinstance(entry, str):
+            wrapped.add(entry)
+        elif isinstance(entry, dict) and entry.get("recipient"):
+            wrapped.add(entry["recipient"])
+    missing = [r for r in recipients if r not in wrapped]
+    if missing:
+        return False, (
+            "%s does not wrap %d recipient(s) the rule names: run `just "
+            "secrets-rotate %s` after editing the rule"
+            % (FLEET_SECRETS, len(missing), FLEET_SECRETS)
+        )
+    return True, "%s: %d recipient(s), all wrapped in the file" % (
+        FLEET_SECRETS, len(recipients)
+    )
+
+
+# --------------------------------------------------------------------------
+# Check 7 — the pi wrapper refuses to start when the key is nowhere
+# --------------------------------------------------------------------------
+
+WRAPPER_FRAGMENT = NIX_DIR / "packages" / "pi" / "opengateway-env.sh"
+# A stand-in that is not a credential: the check is about control flow.
+WRAPPER_PROBE = "test-only-not-a-key"
+
+
+def run_fragment(env_file, preset=None):
+    """Source the wrapper fragment in sh and report (rc, stdout, stderr, value)."""
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("OPENGATEWAY_API_KEY", "PI_OPENGATEWAY_ENV")}
+    env["PI_OPENGATEWAY_ENV"] = str(env_file)
+    if preset is not None:
+        env["OPENGATEWAY_API_KEY"] = preset
+    script = '. "$1"; printf "%s" "${OPENGATEWAY_API_KEY:-}~"'
+    out = subprocess.run(
+        ["sh", "-c", script, "sh", str(WRAPPER_FRAGMENT)],
+        capture_output=True, text=True, timeout=CHECK_TIMEOUT,
+        stdin=subprocess.DEVNULL, env=env,
+    )
+    value = out.stdout.split("~", 1)[0] if out.stdout.endswith("~") else None
+    return out.returncode, out.stdout, out.stderr, value
+
+
+def check_wrapper_error_path():
+    """Missing key file + unset variable is a loud refusal, not a silent skip."""
+    if not WRAPPER_FRAGMENT.is_file():
+        return False, "%s is missing" % rel(WRAPPER_FRAGMENT)
+    problems = []
+    with tempfile.TemporaryDirectory(prefix="pi-wrapper-") as base:
+        present = Path(base) / "pi-opengateway.env"
+        present.write_text("OPENGATEWAY_API_KEY=%s\n" % WRAPPER_PROBE)
+        absent = Path(base) / "absent.env"
+        empty = Path(base) / "no-key.env"
+        empty.write_text("SOMETHING_ELSE=1\n")
+
+        code, _out, err, _value = run_fragment(absent)
+        if code == 0:
+            problems.append(
+                "an absent key file with OPENGATEWAY_API_KEY unset exited 0: the "
+                "wrapper silently drops the Open Gateway key"
+            )
+        elif "OPENGATEWAY_API_KEY" not in err:
+            problems.append(
+                "the missing-key refusal does not name OPENGATEWAY_API_KEY: %r"
+                % err.strip()
+            )
+
+        code, _out, _err, value = run_fragment(present)
+        if code != 0:
+            problems.append("a readable key file exited %d instead of starting" % code)
+        elif value != WRAPPER_PROBE:
+            problems.append("a readable key file did not export the key it holds")
+
+        code, _out, err, _value = run_fragment(empty)
+        if code == 0:
+            problems.append(
+                "a key file without OPENGATEWAY_API_KEY exited 0, so pi starts "
+                "with no key and no message"
+            )
+
+        code, _out, _err, value = run_fragment(absent, preset=WRAPPER_PROBE)
+        if code != 0 or value != WRAPPER_PROBE:
+            problems.append(
+                "an exported OPENGATEWAY_API_KEY was not honoured when the file "
+                "is absent (exit %d)" % code
+            )
+    if problems:
+        return False, "; ".join(problems)
+    return True, "absent+unset refuses, present+sourced and presets are honoured"
+
+
+# --------------------------------------------------------------------------
 # The selftest: seeded failures in a throwaway copy
 # --------------------------------------------------------------------------
 
@@ -425,6 +645,44 @@ def selftest():
     grow("sops.secrets name with no key in its file", seed_missing_key,
          'sops.secrets."pi-slack-mcp.env" has no key')
 
+    def drop_fleet_declaration(root):
+        module = root / "nix" / "modules" / "remote" / "rex-host.nix"
+        text = module.read_text()
+        text = text.replace('    "pi-opengateway.env".mode = "0400";\n', "")
+        module.write_text(text)
+
+    grow("fleet profile stops declaring the fleet secret", drop_fleet_declaration,
+         "provisioned fleet host never decrypts the Open Gateway key")
+
+    def drop_fleet_rule(root):
+        config = root / ".sops.yaml"
+        text = config.read_text()
+        # The rule is the last one in the file today, so the block ends at EOF or
+        # at the next blank line, whichever comes first.
+        pattern = re.compile(
+            r"  - path_regex: \(\^\|/\)secrets/fleet-hosts.*?(?=\n\n|\Z)", re.S
+        )
+        new_text, count = pattern.subn("", text)
+        if count != 1:
+            raise AssertionError(
+                "expected exactly 1 fleet-hosts rule to drop, found %d" % count
+            )
+        config.write_text(new_text)
+
+    grow("no fleet-hosts rule in .sops.yaml", drop_fleet_rule,
+         "creation rule(s) match secrets/fleet-hosts.yaml")
+
+    def silent_wrapper(root):
+        fragment = root / "nix" / "packages" / "pi" / "opengateway-env.sh"
+        fragment.write_text(
+            '# a wrapper that skips a missing key file, the defect this check locks\n'
+            'if [ -r "${PI_OPENGATEWAY_ENV:-}" ]; then\n'
+            '  set -a\n  . "$PI_OPENGATEWAY_ENV"\n  set +a\nfi\n'
+        )
+
+    grow("wrapper silently skips a missing key file", silent_wrapper,
+         "silently drops the Open Gateway key")
+
     print("sops-secrets selftest: %d case(s) in a throwaway copy\n" % len(cases))
     base = tempfile.mkdtemp(prefix="sops-secrets-selftest-")
     failures = 0
@@ -472,7 +730,9 @@ def main(argv):
         reason = "no YAML parser (PyYAML or ruby) available"
         # Parse-dependent checks: SKIP locally, FAIL in CI (STRICT=1).
         for name in ("every secrets yaml has a sops block",
-                     "declared sops.secrets names exist in their file"):
+                     "declared sops.secrets names exist in their file",
+                     "the fleet profile declares the fleet secret",
+                     ".sops.yaml has a fleet-hosts rule with a recipient"):
             record(name, False if STRICT else None, reason)
         if not STRICT:
             record("scripts/sops-check.py passes (just secrets-check)", None, reason)
@@ -480,6 +740,12 @@ def main(argv):
         record("every secrets yaml has a sops block", *check_sops_blocks(load_yaml))
         record("declared sops.secrets names exist in their file",
                *check_declared_names(load_yaml))
+        record("the fleet profile declares the fleet secret",
+               *check_fleet_profile_declares_secret(load_yaml))
+        record(".sops.yaml has a fleet-hosts rule with a recipient",
+               *check_fleet_hosts_rule(load_yaml))
+
+    record("the pi wrapper refuses a missing key file", *check_wrapper_error_path())
 
     if load_yaml is not None or STRICT:
         ok, reason, secs = check_guard_script()

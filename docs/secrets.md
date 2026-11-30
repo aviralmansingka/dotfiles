@@ -1,6 +1,6 @@
 # Fleet secrets — runbook
 
-Four operations on the sops-managed fleet secrets, each with the commands, the
+Five operations on the sops-managed fleet secrets, each with the commands, the
 expected output, and the proof that it worked. Read the architecture section
 first: the runbooks assume it.
 
@@ -11,11 +11,12 @@ copy: what is true now, and what to type.
 
 | Piece | Where it is |
 | --- | --- |
-| Ciphertext | `secrets/homelab.yaml`, `secrets/probe.yaml` — tracked, one sops file per host |
+| Ciphertext | `secrets/homelab.yaml`, `secrets/probe.yaml`, `secrets/fleet-hosts.yaml` — tracked; one sops file per *trust domain* (the lab, the probe, the fleet) |
 | Recipients | `.sops.yaml`, one `creation_rules` entry per file, `path_regex` anchored at the file name |
 | admin identity | this Mac, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, recipient `age1pnuqwh5esr7cfz6q7re5xf8rjch47twtrmfpgxtgsgclf9h50edshlf3hg` |
 | lab identity | the homelab, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, `avirus:avirus`, recipient `age12yxjvnql2ecdrsd9jz465zhs3n6expd79jzksjf2ntjhxmsry90qmv85my` |
 | probe identity | minted by cloud-init on first boot (`ops/terraform/probe.tf`), `~/.config/sops/age/keys.txt`, 0600, owner `ubuntu`; its recipient is not in `.sops.yaml` yet |
+| fleet identity | one identity for every provisioned fleet host, minted once with `age-keygen` outside this repository (0400; custody in 1Password and in OpenBao at `secret/data/fleet/sops-age-key`), recipient `age1x4nl3vqdfwh4gt775kzyz2mpa0syk7vq46aqeud9w55wqn6hdf3sh8nn95`; delivered per host at create time (Runbook 5) |
 | Consumer secrets | `pi-stt-worker.env` (229 B), `pi-telegram.env` (1448 B), `pi-whatsapp.env` (390 B) — keys of `secrets/homelab.yaml`, declared in `nix/modules/remote/homelab.nix` with `mode = "0400"` |
 | Guard | `just secrets-check` — offline, key-free, no sops binary |
 | CI guard | `scripts/test-sops-secrets.py` (see `docs/ci-tests/sops-secrets.md`) |
@@ -39,6 +40,9 @@ activation.
 
 Two consequences the runbooks rely on:
 
+- A fleet host gets its copy of the fleet identity from the provisioning path,
+  not from an operator: the SSM parameter carries it, one Run Command writes it
+  at 0400 for the login user before the first profile switch (Runbook 5).
 - A host decrypts with the key file its profile names. The remote profile
   names `~/.config/sops/age/keys.txt` for every Linux host
   (`nix/modules/remote/default.nix`), the MacBook names the same path for the
@@ -373,6 +377,68 @@ it. One copy on one disk is exactly the state that cost the fleet the previous
 identity, and no repository change can fix it.
 
 **6. Deploy and prove the consumers** with runbook 3 step 6.
+
+## Runbook 5 — the fleet identity
+
+One age identity covers every provisioned fleet host. The alternative — a key
+per host, added to `.sops.yaml` with `sops updatekeys` at create time — needs
+the admin identity on the create path, so provisioning would only work from a
+workstation. The trade is deliberate and it is the usual one: a leak of the
+fleet identity compromises each fleet host's secrets, and losing it stops every
+fleet activation at once. Containing it is one rotation, below.
+
+The private half is never in this repository and never in the Nix store. It
+lives in exactly two places: 1Password (custodian: the human) and OpenBao at
+`secret/data/fleet/sops-age-key`, from which the provisioning worker reads it at
+call time.
+
+**What a fleet host has after create time**
+
+| Piece | Where |
+| --- | --- |
+| identity file | `~/.config/sops/age/keys.txt`, 0400, owner `ubuntu` — sops' own default lookup |
+| who wrote it | the provisioning path: a SecureString under `<prefix>/<host_name>/<nonce>-sops-age-key`, read by one SSM Run Command as root, re-owned to `ubuntu`; the parameter is deleted on both paths |
+| what it reads | `secrets/fleet-hosts.yaml`, declared in `nix/modules/remote/rex-host.nix` (`sops.defaultSopsFile` + `sops.secrets."pi-opengateway.env"` at 0400) |
+
+`~/.config/sops-nix/secrets/pi-opengateway.env` then exists only after an
+activation: the profile switch is the first thing that needs the identity, and
+the Pi wrapper refuses to start without the key (it names both causes), so a
+host with a broken activation fails at the first `pi` command rather than at the
+first model call.
+
+**Rotate the fleet identity**
+
+```sh
+# 1. on a machine that is already a recipient: mint the replacement
+age-keygen -o ~/.config/fleet-sops/age/keys.txt.new   # 0400; recipient on stderr
+age-keygen -y ~/.config/fleet-sops/age/keys.txt.new   # must print an age1… recipient
+
+# 2. append that recipient to the fleet-hosts rule in .sops.yaml, keeping the
+#    admin recipient, then re-wrap the file (the guard checks both halves)
+just secrets-rotate secrets/fleet-hosts.yaml
+just secrets-check
+
+# 3. copy the new identity to the hosts (the provisioning path does this at
+#    create time; an existing host gets it over ssh, 0400, owner ubuntu)
+# 4. once every host reads the new file, drop the old recipient and repeat step 2
+```
+
+`just secrets-check` after step 2 must print one rule per file and the admin
+recipient line; a rule whose new recipient is not wrapped in the file fails
+there, which is the point of running it before touching a host.
+
+**Recover a lost fleet identity.** There is no recovery: mint a replacement
+(step 1 above), append it, re-wrap, deliver, and drop the lost recipient. Until
+step 3 reaches a host, that host cannot activate its profile and its `pi` names
+the missing file.
+
+**A new fleet secret.** Add the key to `secrets/fleet-hosts.yaml` with
+`just secrets-edit secrets/fleet-hosts.yaml`, declare it in
+`nix/modules/remote/rex-host.nix` with `mode = "0400"`, and name the same key in
+`secrets/homelab.yaml` if the lab reads it too — the lab and the fleet are
+different trust domains, so a value both need is two ciphertexts, and a
+rotation updates both.
+
 
 ## Open items
 

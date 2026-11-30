@@ -43,10 +43,30 @@ no sops, no age key and no Nix.
   `sops.defaultSopsFile` — its own, or one reachable through `imports`. A
   missing `sops.defaultSopsFile`, a path that does not exist, and a declared
   name with no key each fail with the module path and the file.
+- **The fleet profile declares the fleet secret.** A module reachable from
+  `nix/modules/remote/mumbai.nix` — the profile a provisioned fleet host is built
+  from — must declare `sops.secrets."pi-opengateway.env"`, and its reachable
+  `sops.defaultSopsFile` must be `secrets/fleet-hosts.yaml` with that key in it.
+  Without this a fleet host activates with no Open Gateway key: the check is the
+  static half of "the host can decrypt what it declares".
+- **`.sops.yaml` has a fleet-hosts rule with a recipient.** Exactly one creation
+  rule may match `secrets/fleet-hosts.yaml`, its `path_regex` must be anchored at
+  the file name, it must name at least one valid `age1…` recipient, and the file
+  must wrap every recipient the rule names (the `sops rotate` half: editing the
+  rule without re-wrapping fails here, not on a host).
+- **The `pi` wrapper refuses a missing key file.** `nix/packages/pi/
+  opengateway-env.sh` — the prelude `makeWrapper --run` executes — is sourced in
+  a subshell in four situations: absent file with `OPENGATEWAY_API_KEY` unset
+  (must exit non-zero and name the variable), readable file (must export the
+  key), readable file with no key in it (must exit non-zero), and an exported
+  `OPENGATEWAY_API_KEY` with no file (must be honoured). The prelude used to skip
+  a missing file silently; this is the behaviour that replaces it.
 - **Self-test.** `--selftest` copies `.sops.yaml`, `secrets/`, `nix/` and the
-  two scripts into a temporary tree and proves four cases: the clean copy
+  two scripts into a temporary tree and proves seven cases: the clean copy
   passes, a YAML file with no `sops:` block is rejected, a plaintext `.env`
-  under `secrets/` is rejected, and a declared name with no key is rejected.
+  under `secrets/` is rejected, a declared name with no key is rejected, the
+  fleet declaration is rejected when removed, the fleet rule is rejected when
+  removed, and a wrapper that skips a missing file is rejected.
 
 ## How to run
 
@@ -66,11 +86,13 @@ Budget is 5 s.
 
 ## Coverage result
 
-4/4 checks pass on the shipped tree: `secrets/` holds two YAML files, both
-carry a `sops:` block, three declared names (`pi-stt-worker.env`,
-`pi-telegram.env`, `pi-whatsapp.env`) resolve to keys in
-`secrets/homelab.yaml`, and the guard exits 0. `--selftest` matches all four
-cases.
+7/7 checks pass on the shipped tree: `secrets/` holds three YAML files, all
+carry a `sops:` block, eight declared names resolve to keys in the file their
+module references (`rex-host.nix` reads `pi-opengateway.env` from
+`secrets/fleet-hosts.yaml`; the homelab's seven from `secrets/homelab.yaml`),
+the fleet rule carries two recipients and both are wrapped in the file, the
+wrapper refuses an absent key file, and the guard exits 0. `--selftest` matches
+all seven cases.
 
 ## Known gaps
 
@@ -84,6 +106,10 @@ cases.
   loud.
 - **Computed secret sets.** `sops.secrets` built by a function (no literal
   quoted attribute names) is not enumerated. No module does that.
+- **The key file's presence on a host is not checked.** The suite proves the
+  wrapper refuses a missing file, not that a host has one; that is the
+  provisioning path's job (`docs/ci-tests/provision.md`, the sops key delivery)
+  and the first `pi` command on the host.
 - **Values are not read.** A key could hold a stale or wrong value; that is
   `sops rotate`, a deploy and a consumer restart — not a static check.
 - **The consumers are not checked.** Whether a unit's `EnvironmentFile` names

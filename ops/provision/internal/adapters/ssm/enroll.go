@@ -53,8 +53,13 @@ type EnrollConfig struct {
 	// Nonce mints the parameter's last path segment. Defaults to 128 random bits,
 	// which is what production uses; a test substitutes a fixed value so the
 	// parameter name is assertable.
-	Nonce  func() (string, error)
-	Logger ports.Logger
+	Nonce func() (string, error)
+	// SopsKeys is the fleet age identity's delivery, run after the tailnet join.
+	// It is nil for an enroller built without one (the adapter's own unit tests);
+	// production wiring always builds it, because a host that cannot decrypt its
+	// profile cannot activate it.
+	SopsKeys *SopsKeyDeliverer
+	Logger   ports.Logger
 }
 
 // Enroller enrolls a host through the SSM control plane only.
@@ -118,7 +123,11 @@ func NewEnroller(cfg EnrollConfig) (*Enroller, error) {
 //  4. run the host script through SSM Run Command addressed by instance id: read
 //     the parameter, write /run/fleet-enroll.key 0600, `tailscale up
 //     --auth-key=file:`, remove the file;
-//  5. delete the parameter on success and on failure.
+//  5. delete the parameter on success and on failure;
+//  6. deliver the fleet sops age identity, when the deliverer is configured. It
+//     runs after the join because the profile switch that needs the identity
+//     happens after enrollment, and a missing identity fails the job here rather
+//     than on the host at activation time.
 func (e *Enroller) Enroll(ctx context.Context, req ports.EnrollRequest) (ports.EnrollResult, error) {
 	if err := e.validate(req); err != nil {
 		return ports.EnrollResult{}, err
@@ -178,7 +187,16 @@ func (e *Enroller) Enroll(ctx context.Context, req ports.EnrollRequest) (ports.E
 			"error", domain.SanitizeMessage(deleteErr.Error()),
 		)
 	}
-	return result, err
+	if err != nil {
+		return ports.EnrollResult{}, err
+	}
+	// 6. The fleet age identity, so the first profile switch can decrypt.
+	if e.cfg.SopsKeys != nil {
+		if err := e.cfg.SopsKeys.Deliver(ctx, req.HostID, req.Name, req.InstanceID); err != nil {
+			return ports.EnrollResult{}, err
+		}
+	}
+	return result, nil
 }
 
 // run delivers the command and reads back the node identity it reports.

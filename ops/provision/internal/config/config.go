@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -16,6 +17,10 @@ import (
 
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/domain"
 )
+
+// loginAccountPattern bounds an account name that reaches a host program and a
+// chown. It is the same shape the SSM adapter enforces.
+var loginAccountPattern = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
 // Service is the non-secret service configuration.
 type Service struct {
@@ -38,6 +43,28 @@ type Enrollment struct {
 	Tailscale TailscaleEnrollment `yaml:"tailscale"`
 	OpenBao   OpenBaoEnrollment   `yaml:"openbao"`
 	SSM       SSMEnrollment       `yaml:"ssm"`
+	Sops      SopsEnrollment      `yaml:"sops"`
+}
+
+// SopsEnrollment says where the fleet hosts' sops age identity comes from and
+// where it lands. `AgeKeyRef` is a reference the worker resolves at call time
+// through the OpenBao secret source above — the identity itself has no field here,
+// exactly as no other credential does.
+//
+// One identity covers the fleet, and it is delivered per host at create time over
+// the enrollment's SSM channel. A per-host identity was the alternative and it
+// lost: it needs the admin key at create time (re-encrypting a tracked secrets
+// file for a new recipient), so provisioning could not run without a workstation.
+type SopsEnrollment struct {
+	// AgeKeyRef is the fleet identity's reference, for example
+	// bao:secret/data/fleet/sops-age-key.
+	AgeKeyRef string `yaml:"age_key_ref"`
+	// AgeKeyPath is where the identity is written on the host. Absolute, under the
+	// login account's home, and the same path sops-nix reads
+	// (nix/modules/remote/default.nix).
+	AgeKeyPath string `yaml:"age_key_path"`
+	// AgeKeyOwner is the login account that owns the file and reads it.
+	AgeKeyOwner string `yaml:"age_key_owner"`
 }
 
 // TailscaleEnrollment is the API endpoint and the OAuth client identity.
@@ -147,6 +174,66 @@ func (e Enrollment) Validate() error {
 	}
 	if e.SSM.PollIntervalSeconds < 0 || e.SSM.PollIntervalSeconds > 300 {
 		return errors.New("enrollment.ssm.poll_interval_seconds must be between 0 and 300")
+	}
+	// The fleet's sops age identity. Required with the rest of the enrollment
+	// block: a host that cannot decrypt its profile cannot activate it, so an
+	// enrollment configured without this would build hosts that never converge.
+	if e.Sops.AgeKeyRef == "" {
+		return errors.New("enrollment.sops.age_key_ref is required: a fleet host decrypts its profile with the identity delivered here")
+	}
+	if err := domain.ValidateSecretRef(e.Sops.AgeKeyRef); err != nil {
+		return fmt.Errorf("enrollment.sops.age_key_ref: %w", err)
+	}
+	if e.Sops.AgeKeyPath == "" {
+		return errors.New("enrollment.sops.age_key_path is required: it is where sops-nix looks for the identity")
+	}
+	if err := ValidateSopsAgeKeyPath(e.Sops.AgeKeyPath); err != nil {
+		return fmt.Errorf("enrollment.sops.age_key_path: %w", err)
+	}
+	if e.Sops.AgeKeyOwner == "" {
+		return errors.New("enrollment.sops.age_key_owner is required: the file is owned by the login account that reads it")
+	}
+	if err := ValidateLoginAccount(e.Sops.AgeKeyOwner); err != nil {
+		return fmt.Errorf("enrollment.sops.age_key_owner: %w", err)
+	}
+	if !strings.HasPrefix(e.Sops.AgeKeyPath, "/home/"+e.Sops.AgeKeyOwner+"/") {
+		return fmt.Errorf("enrollment.sops.age_key_path %q must live under /home/%s", e.Sops.AgeKeyPath, e.Sops.AgeKeyOwner)
+	}
+	return nil
+}
+
+// ValidateSopsAgeKeyPath enforces the shape of the host path the fleet identity is
+// written to. The rules exist because the path is interpolated into a host program:
+// absolute, no shell metacharacters, not the Nix store (world-readable and
+// immutable), and not /run (the profile decrypts at every activation, not once at
+// enrollment).
+func ValidateSopsAgeKeyPath(path string) error {
+	if strings.TrimSpace(path) == "" {
+		return errors.New("is required")
+	}
+	if !strings.HasPrefix(path, "/") {
+		return fmt.Errorf("%q must be an absolute path", path)
+	}
+	if strings.ContainsAny(path, "'\"`$ \\\t\r\n;|&<>()") {
+		return fmt.Errorf("%q must not contain quotes, whitespace, or shell metacharacters", path)
+	}
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("%q must not contain path traversal", path)
+	}
+	if path == "/nix/store" || strings.HasPrefix(path, "/nix/store/") {
+		return fmt.Errorf("%q must not be in the Nix store", path)
+	}
+	if path == "/run" || strings.HasPrefix(path, "/run/") {
+		return fmt.Errorf("%q must not live under /run: a profile decrypts on every activation", path)
+	}
+	return nil
+}
+
+// ValidateLoginAccount bounds an account name that is interpolated into a host
+// program and passed to chown.
+func ValidateLoginAccount(name string) error {
+	if !loginAccountPattern.MatchString(name) {
+		return fmt.Errorf("%q must be a login account name", name)
 	}
 	return nil
 }

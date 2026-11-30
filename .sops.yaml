@@ -16,6 +16,17 @@
 #              retired: host-key material is no longer fleet identity, so a
 #              compromise of the login user no longer yields the host's SSH key
 #              and the SSH key's exposure no longer yields the secrets.
+#   fleet      one age identity for the provisioned fleet hosts, minted once with
+#              `age-keygen` outside this repository (0400; custody in 1Password
+#              and in OpenBao at secret/data/fleet/sops-age-key). No fleet host
+#              mints its own: the private half is delivered to a host at create
+#              time through the provisioning path's SSM SecureString + Run
+#              Command channel, written to ~/.config/sops/age/keys.txt (0400,
+#              login user) before the first profile switch, and never enters the
+#              repository or the Nix store. Rotation is one operation: mint a
+#              replacement fleet identity, append its recipient here, run
+#              `just secrets-rotate secrets/fleet-hosts.yaml`, deliver it to the
+#              hosts, then drop the old recipient and rotate again.
 #
 # A host is added by appending its recipient to its rule and running
 # `just secrets-rotate secrets/<host>.yaml` (sops updatekeys), then editing.
@@ -31,3 +42,12 @@ creation_rules:
   - path_regex: (^|/)secrets/probe\.yaml$
     age: >-
       age1pnuqwh5esr7cfz6q7re5xf8rjch47twtrmfpgxtgsgclf9h50edshlf3hg
+
+  # The provisioned fleet hosts. One identity for every host the provisioning
+  # path builds, delivered per host at create time (see the `fleet` note above);
+  # the admin recipient is on the rule so the fleet file stays readable from the
+  # workstation that rotates it.
+  - path_regex: (^|/)secrets/fleet-hosts\.yaml$
+    age: >-
+      age1pnuqwh5esr7cfz6q7re5xf8rjch47twtrmfpgxtgsgclf9h50edshlf3hg,
+      age1x4nl3vqdfwh4gt775kzyz2mpa0syk7vq46aqeud9w55wqn6hdf3sh8nn95

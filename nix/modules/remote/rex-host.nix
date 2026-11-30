@@ -89,6 +89,25 @@ in
     rexFlake.homeManagerModules.default
   ];
 
+  # The fleet host's own secrets file. Every provisioned host decrypts with the
+  # one fleet age identity, delivered to ~/.config/sops/age/keys.txt at create
+  # time by the provisioning path (see .sops.yaml, "fleet"); the file is shared
+  # by the fleet, which is why it is not `secrets/<host>.yaml`. `secrets/homelab.yaml`
+  # stays the lab's file: the lab is a different trust domain and keeps its own
+  # copy of the one value both need.
+  sops.defaultSopsFile = ../../../secrets/fleet-hosts.yaml;
+
+  # The Open Gateway key: `pi/.pi/agent/models.json` names it as
+  # `$OPENGATEWAY_API_KEY`, so the model entry carries the variable name and never
+  # the value. The Pi wrapper (`nix/packages/pi`, wired by `nix/modules/remote/
+  # pi.nix`, which the remote profile imports) is its only reader, so exactly one
+  # process ever holds the value. 0400 is the contract: sops-install-secrets
+  # writes the file with this mode into tmpfs and links it at
+  # ~/.config/sops-nix/secrets/pi-opengateway.env.
+  sops.secrets = {
+    "pi-opengateway.env".mode = "0400";
+  };
+
   # The Rex CLI, the xterm-rex terminfo entry, and the ssh guard that keeps
   # TERM=xterm-rex from reaching a host with no entry for it. The guard is
   # written through programs.ssh, so that module is on: home-manager owns

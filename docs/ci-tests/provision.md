@@ -108,6 +108,28 @@ The race step holds most of the time. The SLA for one entry is 30–60 s. The
 script stays below 10 s warm. A cold module cache adds the time of
 `go mod download`.
 
+## The fleet sops identity
+
+Enrollment now delivers the fleet's sops age identity, because a provisioned
+host decrypts its profile at activation and has no operator to place a key.
+`internal/adapters/ssm/sopskey.go` builds a second Run Command per host: the
+worker reads the identity through `ports.SecretSource` (`bao:secret/data/fleet/
+sops-age-key`), writes it as a SecureString under the host's own parameter
+prefix, and the host program writes `~/.config/sops/age/keys.txt` at 0400 for
+the login account, then proves the mode, the owner, and that the value is an age
+identity. The parameter is deleted on both paths.
+
+The adapter's tests assert the mechanism, not the host's userland: the command
+text carries `set +x`, `umask 077`, the parameter name, the mode and the owner
+and never a value; the secret is read exactly once and only when delivery runs;
+a failed read writes nothing; a failed command still deletes the parameter; and
+the path must be the login account's home (not `/run`, not the Nix store).
+
+The register-only knob is server configuration: `enrollment.sops` in
+`service.example.yaml` names a reference, a path, and an owner. An enrollment
+block that omits it is refused at load time, so no worker can create a fleet
+host that cannot decrypt.
+
 ## Coverage result
 
 The script covers the full Go module: `cmd/provision`, `internal/adapters`
