@@ -25,8 +25,14 @@
   makeWrapper,
   nodejs,
   # Absolute path of a sops-nix env file holding OPENGATEWAY_API_KEY. Empty (the
-  # default) means no key: the wrapper then reads nothing, so hosts without the
-  # secret keep working. `models.json` references the variable by name only.
+  # default) means no key: the wrapper then reads nothing, so a build of the
+  # package on its own keeps working. `models.json` references the variable by
+  # name only.
+  #
+  # With a path, the wrapper exports the file's key for the agent alone (see
+  # ./opengateway-env.sh). That prelude is a refusal, not a best effort: an unset
+  # `OPENGATEWAY_API_KEY` with no readable file is a clear error at the first `pi`
+  # command instead of a Pi that starts and then cannot call a model.
   sopsEnvFile ? "",
 }:
 
@@ -58,16 +64,14 @@ buildNpmPackage rec {
     makeWrapper ${nodejs}/bin/node $out/bin/pi \
       --add-flags "$out/lib/node_modules/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" \
       ${lib.optionalString (sopsEnvFile != "") (lib.escapeShellArgs [
+        "--set"
+        "PI_OPENGATEWAY_ENV"
+        sopsEnvFile
         "--run"
-        ''
-          # One process reads the Open Gateway key: this wrapper, which exports it for
-          # the agent alone. Nothing else in the session environment carries it.
-          if [ -r ${lib.escapeShellArg sopsEnvFile} ]; then
-            set -a
-            . ${lib.escapeShellArg sopsEnvFile}
-            set +a
-          fi
-        ''
+        # The prelude lives in its own file so the error path is a shell script a
+        # test can run, instead of a heredoc inside this derivation that only a
+        # Linux host would ever exercise.
+        (builtins.readFile ./opengateway-env.sh)
       ])}
 
     runHook postInstall
