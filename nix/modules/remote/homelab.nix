@@ -1,13 +1,32 @@
 # Homelab deltas only. The lab has no libvirt guests today: libvirtd, QEMU and the
 # kernel modules stay with apt, and the profile carries only the client package.
 # The lab daemons, GPU driver, Docker and k3s stay with apt as well.
-{ pkgs, lib, ... }:
+{ config, pkgs, lib, ... }:
 
 {
   imports = [
     # The semianalysis sync pair is homelab-only (S01).
     ../../services/homelab.nix
+    # The fleet provisioning stack: PostgreSQL, Temporal, and the provision API and
+    # worker as user units (S06). The module always declares the options; the flag
+    # below decides whether anything is enabled, so a host without Docker carries no
+    # failing units.
+    ../../services/fleet-provision.nix
+    # OpenBao: the server unit, its rendered config, the unseal oneshot, and the
+    # snapshot timer. Homelab-only because the preflight in docs/secrets.md
+    # proved the lab is the only host with the ports free, the Linger session,
+    # and the intent; the module declares its own units, and the two `sops`
+    # secrets it reads are declared in this file below, because this is the file
+    # that names the secrets file they live in.
+    ../../services/openbao.nix
   ];
+
+  # Off: the fleet was torn down and decommissioned in S04 of the
+  # fleet-live-validation mission (2026-11-27). The host, its tailnet device, its
+  # IAM role, and its per-host OpenBao objects are gone, so nothing needs the stack.
+  # The flag stays a flag: the units remain declared, and re-enabling them needs a
+  # credential source this file no longer supplies.
+  fleet.services.fleetProvision.enable = false;
 
   home.username = lib.mkDefault "avirus";
   home.homeDirectory = lib.mkDefault "/home/avirus";
@@ -42,6 +61,32 @@
     # Sourced from ~/.zshenv below so every shell — interactive pi sessions
     # and ssh commands alike — carries the key.
     "pi-mcp-oauth.env".mode = "0400";
+    # The two OpenBao keys are custody material, not unit environment:
+    # `openbao-init.json` is `bao operator init`'s output (five unseal shares,
+    # threshold 3, and the root token), and `openbao-snapshot-token` is the
+    # periodic token `openbao-snapshot.service` reads. Neither is read at boot
+    # except by `openbao-unseal.service`; see docs/secrets.md, "Runbook 5 —
+    # OpenBao on the lab".
+    "openbao-init.json".mode = "0400";
+    "openbao-snapshot-token".mode = "0400";
+  };
+
+  # The fleet provisioning stack's two database passwords. Declared only when the
+  # stack is enabled: a missing key then fails activation with a clear message,
+  # which beats a unit that starts without its password and restarts in a loop —
+  # but the declaration must not fire on a host that runs no stack.
+  #
+  # Add to secrets/homelab.yaml when enabling (values never enter this repo):
+  #   fleet-provision-postgres.env   FLEET_POSTGRES_PASSWORD=<32 alnum chars>
+  #   fleet-provision-temporal.env   FLEET_TEMPORAL_DB_PASSWORD=<32 alnum chars>
+  #
+  # 0400 because each file is read once by an ExecStartPre that copies the value
+  # into a 0600 tmpfs file; no container ever reads the sops file itself.
+  sops.secrets."fleet-provision-postgres.env" = lib.mkIf config.fleet.services.fleetProvision.enable {
+    mode = "0400";
+  };
+  sops.secrets."fleet-provision-temporal.env" = lib.mkIf config.fleet.services.fleetProvision.enable {
+    mode = "0400";
   };
 
   home.packages = with pkgs; [
