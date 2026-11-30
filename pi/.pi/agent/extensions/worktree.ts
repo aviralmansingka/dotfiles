@@ -1,7 +1,12 @@
 /**
  * `worktree` — put change work in a linked Git worktree instead of the main
- * checkout, and open that checkout as a user-driven session: an unfocused
- * Rex tab (or the Herdr worktree pane) running an ordinary `pi` there.
+ * checkout, and open that checkout as a session: an unfocused Rex tab (or the
+ * Herdr worktree pane) running an ordinary `pi` there.
+ *
+ * A `task` is required and dispatched into that tab: under Rex the tab starts
+ * as `pi "<task>"`, and the ack returns a `rex send -b <block>` line that
+ * steers it later. A missing, empty, or whitespace-only task is refused before
+ * any checkout or tab is made: there is no idle mode.
  *
  * Why: an agent that edits directly in the main checkout moves the repo's
  * neutral `main` branch — the picker invariants, the line-diff totals
@@ -21,10 +26,9 @@
  *      surface may already host the session's own pi.
  *
  * No subagent. Nothing is spawned, registered, watched, or auto-exited, so
- * the tab stays parked for the human, carries no `PI_SUBAGENT_*` identity,
- * and never reports a completion steer. The tool passes no task: the human
- * drives the session. There is no `task` or `agent` parameter, so a caller
- * that wants a worker uses `subagent` instead.
+ * the tab carries no `PI_SUBAGENT_*` identity and never reports a completion
+ * steer. The required `task` holds the work, and there is no `agent`
+ * parameter, so a caller that wants a worker profile uses `subagent` instead.
  *
  * Ownership: a fresh branch is marked `branch.<b>.piWorktree` in the repo's
  * local git config — the same pattern gh-dash-open-pr uses with
@@ -345,15 +349,19 @@ export function openRexTab(
 	session: string,
 	branch: string,
 	cwd: string,
+	task: string,
 ): { window: string; pane: string; created: boolean } {
 	const label = rexTabLabel(branch);
 	const existing = rexWindowByLabel(session, label);
 	if (existing) {
 		return { window: existing, pane: rexWindowBlock(session, existing) ?? "", created: false };
 	}
+	// The task rides in as pi's positional prompt, so the tab starts working it
+	// without a typed line and without a send race against shell startup.
 	const out = mux("rex", [
 		"window", "new", "-s", session, label,
 		"--focus=false", "-c", cwd, "--json", "--", "pi",
+		task,
 	]);
 	let parsed: any;
 	try {
@@ -385,15 +393,23 @@ const WorktreeParams = Type.Object({
 				"must exist locally). Ignored when reusing or checking out an existing branch.",
 		}),
 	),
+	task: Type.String({
+		description:
+			"Required. Concrete job for the worktree: goal, relevant context, and checks. New Rex " +
+			"tabs start with this prompt. Missing, empty, and whitespace-only tasks are refused; " +
+			"there is no idle mode. Use the current checkout or a `subagent` instead.",
+	}),
 });
 
 const DESCRIPTION =
-	"Put change work in a linked Git worktree based on the repo's local main, and open that checkout " +
-	"as a user-driven session. Use this instead of editing the main checkout. The checkout lands at " +
-	"~/.herdr/worktrees/<repo>/<branch> and gets its own session: under Herdr it joins the repo's " +
-	"shared workspace, under Rex it opens a labeled tab running an ordinary pi. No subagent runs " +
-	"there and no task is passed — the human drives that session. Tear down with /cleanup from it " +
-	"after the work ships.";
+	"Open a Pi tab in a linked Git worktree based on local main. Use this when the user needs to " +
+	"review, steer, or resume work in its own tab and the work benefits from Git isolation. Honor " +
+	"explicit worktree requests and repository checkout rules. For other bounded work, use the " +
+	"current checkout or a subagent. On `main`, prefer this tool: it opens the owning tab. " +
+	"In a linked worktree, open no other tab; dispatch an interactive subagent with `cwd` set to " +
+	"that checkout. Pass a concrete `task` and check `details.dispatched`. If false, " +
+	"steer a running Pi with the returned line or continue at `details.cwd`, never in the parent " +
+	"checkout. Tear down with /cleanup after the work ships.";
 
 export default function worktreeExtension(pi: ExtensionAPI): void {
 	pi.registerTool({
@@ -401,9 +417,8 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 		label: "worktree",
 		description: DESCRIPTION,
 		promptSnippet:
-			"Make repo changes with the worktree tool instead of editing the main checkout. It bases the " +
-			"worktree on local main, never on the current branch, and opens it as a user-driven tab for " +
-			"the human; it launches no subagent and passes no task.",
+			"Open an isolated Pi tab for human follow-up or when the user or repo requires it. " +
+			"Pass a concrete `task` and continue the work in that checkout.",
 		parameters: WorktreeParams,
 		annotations: {
 			readOnlyHint: false,
@@ -419,6 +434,18 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 				isError: true,
 				details: { error: message, ...details },
 			});
+
+			// 0. Task guard — the tab exists to run one concrete job. Refuse a missing,
+			// empty, or whitespace-only task before any Git or multiplexer call, so a
+			// rejected input never leaves a checkout or a tab behind.
+			const task = typeof params.task === "string" ? params.task.trim() : "";
+			if (!task) {
+				return fail(
+					"The worktree tool needs a non-empty `task`: the goal, relevant context, and " +
+						"checks for the work that runs in the new tab. There is no idle mode — use " +
+						"the current checkout, or `subagent` with a `cwd`, when no Pi tab is needed.",
+				);
+			}
 
 			// 1. Surface guard — Herdr drives worktrees through its workspace API;
 			// Rex has no worktree command, so this file runs git directly there.
@@ -523,7 +550,7 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 					);
 				}
 				try {
-					const opened = openRexTab(rexSessionId, branch, worktreePath);
+					const opened = openRexTab(rexSessionId, branch, worktreePath, task);
 					rootPane = opened.pane;
 					surfaceSession = rexSessionId;
 					startedPi = opened.created;
@@ -595,8 +622,9 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 				}
 			}
 
-			// 6. Ack. No subagent runs here and no steer follows: the tab is the
-			// human's, parked and unfocused, with an ordinary pi at its prompt.
+			// 6. Ack. The task is dispatched into the tab's pi when this call started a
+			// Rex tab; otherwise it was not sent, and the caller works at the path or
+			// hands that path to a subagent. Either way the ack names the steer line.
 			const label = labelFor(branch);
 			const where =
 				surface === "herdr"
@@ -609,30 +637,58 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 			const startHint = startedPi
 				? ""
 				: `\n- pi: not started (the surface was reused; run \`pi\` there if it is idle)`;
+			const dispatched = startedPi && surface === "rex";
+			if (!dispatched && surface === "herdr") {
+				const dispatchWarning =
+					`the task was not dispatched: only Rex tabs take one. Work at ${worktreePath}, ` +
+					`or hand it to \`subagent\` as \`cwd\`.`;
+				warning = warning ? `${warning}; ${dispatchWarning}` : dispatchWarning;
+			}
+			const steer =
+				rootPane && surface === "rex"
+					? `\`rex send -b ${rootPane} '<text>' && rex send-key -b ${rootPane} enter\``
+					: null;
+			const taskLine = dispatched
+				? "\n- task: dispatched to that tab's pi at startup"
+				: surface === "herdr"
+					? "\n- task: not sent (Herdr panes do not take one)"
+					: `\n- task: not sent (the tab already existed)${steer ? ` — steer it with ${steer}` : ""}`;
+			const steerLine = steer ? `\n- steer it: ${steer}` : "";
+			const closing = dispatched
+				? `That tab is working the task. Do not edit the parent checkout: keep the work in this ` +
+					`worktree, and send follow-ups with the steer line. Tear down with /cleanup from a session ` +
+					`in that worktree, or reopen it any time with ${reopenHint}.`
+				: `No task was sent and no subagent runs there. Do not edit the parent checkout: run commands ` +
+					`as \`cd ${worktreePath} && …\`, read and edit with absolute paths under it, or dispatch a ` +
+					`worker with \`subagent\` and \`cwd: ${worktreePath}\`. Tear down with /cleanup from a session ` +
+					`in that worktree, or reopen it any time with ${reopenHint}.`;
 			return {
 				content: [
 					{
 						type: "text" as const,
 						text:
-							`Worktree ${mode === "reused" ? "reused" : "created"}; user-driven session ${where}.\n` +
+							`Worktree ${mode === "reused" ? "reused" : "created"}; session ${where}.\n` +
 							`- branch: ${branch}${mode === "created" ? ` (from ${base})` : ""}\n` +
-							`- path: ${worktreePath}${startHint}` +
+							`- path: ${worktreePath}${startHint}${taskLine}${steerLine}` +
 							(warning ? `\n- warning: ${warning}` : "") +
-							`\n\nNo subagent runs there and this tool sent no task — switch to that tab and drive it. ` +
-							`Tear down with /cleanup from a session in that worktree, or reopen it any time with ${reopenHint}.`,
+							`\n\n${closing}`,
 					},
 				],
 				details: {
 					branch,
 					base: mode === "created" ? base : null,
 					path: worktreePath,
+					cwd: worktreePath,
 					pane: rootPane,
+					block: rootPane,
 					workspace: workspaceId ?? null,
 					session: surfaceSession,
 					label,
 					tab: surface === "rex" ? rexTabLabel(branch) : null,
 					surface,
 					mode,
+					task,
+					dispatched,
 					startedPi,
 					warning,
 				},

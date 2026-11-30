@@ -21,6 +21,11 @@ let
   # In-repo script package: vim keys for terminal-browser tabs. The source
   # lives in scripts/tb-vim, so no flake input is needed.
   tb-vim = pkgs.callPackage ../../pkgs/tb-vim.nix { };
+
+  # In-repo script package: the attention-span collector and the `tasktrace-hook`
+  # AeroSpace runs. AeroSpace hooks get a bare PATH, so this ships a wrapper
+  # with python3 in it instead of a shim that would need `uv`.
+  tasktrace = pkgs.callPackage ../../pkgs/tasktrace.nix { };
 in
 
 {
@@ -35,7 +40,10 @@ in
   # `stow` comes from the profile: install.sh bootstraps Nix, the profile
   # installs stow, then install.sh stows the file packages with it.
   home.packages =
-    [ tb-vim ]
+    [
+      tb-vim
+      tasktrace
+    ]
     ++ lib.optional (rataflow-view != null) rataflow-view
     ++ (
       with pkgs;
@@ -95,6 +103,14 @@ in
         delta
         # herdr comes from the flake pin like any other profile tool.
         herdr
+        # The two vendor coding-agent CLIs. They are profile tools for the same
+        # reason herdr is: the flake lock names the version, every host resolves
+        # the same binary, and no host carries a second copy from Homebrew or
+        # npm. Both are subscription clients — pi-claude-code and the pi Codex
+        # provider drive them as a model transport — so the CLI version matters
+        # as much as the model list behind it.
+        claude-code
+        codex
         just
         mermaid-cli
         openssh

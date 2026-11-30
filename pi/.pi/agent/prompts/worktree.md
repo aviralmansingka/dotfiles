@@ -1,8 +1,12 @@
 ---
-description: Start work in a worktree made from main
+description: Start isolated work in a Pi tab for human follow-up
 argument-hint: "[branch or theme]"
 ---
-Put this work in a Git worktree.
+Choose the dispatch surface from the current checkout. When the current
+checkout is `main`, prefer the `worktree` tool: it opens the owning tab. When
+the current checkout is already a linked worktree, do not open another tab.
+Dispatch an interactive subagent with `cwd` set to that checkout. Follow the
+repository's checkout rules.
 
 The text after the command is: ${@:-the changes discussed in this conversation}
 
@@ -13,12 +17,18 @@ or a base.
   that name.
 - Otherwise derive `<type>/<slug>` from the text and the conversation. Pick the
   type from feat, fix, explore, chore, task.
-- Call the worktree tool with `base: "main"`. Base the worktree on local main,
-  never on the current branch. It takes only `branch` and `base`: it opens a
-  user-driven tab in your own repository session, it does not launch a
-  subagent.
-- Do not edit the main checkout.
-- Report the branch, the path, and the tab it opened. That tab is the human's:
-  do not send it a task, do not poll it, and do not claim the work is done.
+- Call the worktree tool with `base: "main"` and a required, non-empty
+  `task`. Include the goal, relevant context, and checks. The tool refuses a
+  missing, empty, or whitespace-only task, so always write one; there is no
+  idle tab.
 
-Work in that worktree only when the human asks you to.
+Opening a tab is not proof that the task was dispatched. Check the result:
+
+- If `details.dispatched` is true, the new Rex tab owns the task. Use the
+  returned steer line for follow-ups. Do not duplicate the work or poll it.
+- If dispatch did not happen, use the returned steer line if it targets an
+  existing Pi session. Otherwise, continue at `details.cwd` yourself or pass
+  it as the subagent's `cwd`. Run commands and edit files in that checkout.
+
+Do not do the task in the parent checkout. Report the branch, the path, and
+where the task is running.
