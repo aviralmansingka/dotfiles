@@ -538,3 +538,35 @@ type SSMAgentStatus struct {
 type SSMAgentProbe interface {
 	AwaitRegistration(ctx context.Context, instanceID string) (SSMAgentStatus, error)
 }
+
+// BootstrapStatus is the host's own report that its cloud-init bootstrap
+// finished: the completion sentinel exists, and it carries the timestamp the host
+// wrote when it got there.
+//
+// It is deliberately not the SSM agent's ping status. The agent registers about 25
+// seconds into a boot; the ubuntu archive, the Nix installer, tailscaled, and the
+// AWS CLI need minutes, so an Online agent is a host with no tools. Live run
+// 2026-11-30 (i-009f93451e0250269) delivered an enrollment key at 28-44 s to a host
+// whose bootstrap completed at ~196 s, and the delivery died on
+// `_script.sh: 20: aws: not found` (exit 127).
+type BootstrapStatus struct {
+	InstanceID string
+	// Sentinel is the path that was waited for.
+	Sentinel string
+	// CompletedAt is the timestamp the host wrote into the sentinel, when it could
+	// be read.
+	CompletedAt string
+	// Waited is how long the wait took.
+	Waited time.Duration
+}
+
+// BootstrapGate waits for a host's bootstrap sentinel. It is the gate in front of
+// enrollment: no key is minted and no command that reads one is sent until the
+// host says, on its own, that every install step succeeded.
+//
+// It fails closed with a bounded wait and names the sentinel, the elapsed time,
+// and the last readable cloud-init log line, so a failure reports why the host was
+// not ready instead of the symptom of using it too early.
+type BootstrapGate interface {
+	AwaitBootstrap(ctx context.Context, instanceID string) (BootstrapStatus, error)
+}

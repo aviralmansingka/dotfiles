@@ -44,6 +44,18 @@ const (
 	readbackScheduleToStart = 5 * time.Minute
 )
 
+// enrollStartToClose bounds one enrollment attempt, and it is sized from the two
+// waits inside it rather than from the generic five-minute step.
+//
+// Enrollment first waits for the host's bootstrap sentinel (enrollment.ssm.
+// bootstrap_timeout_seconds, default 15 minutes) and then retries a failed key
+// delivery inside a window (enrollment.ssm.key_delivery_retry_seconds, default 10
+// minutes). Twenty-five minutes of work therefore fits one attempt with five
+// minutes of slack; the old five-minute bound would have killed the gate before it
+// could ever time out, and the old three-quick-attempts budget is what let a create
+// fail in seconds while a host was still installing packages.
+const enrollStartToClose = 30 * time.Minute
+
 // activityOptions are the retry and timeout policy for provisioning steps. The
 // not-implemented error type is non-retryable so an S01 stub fails fast instead
 // of burning three attempts on every job.
@@ -97,8 +109,31 @@ func readbackActivityOptions() workflow.ActivityOptions {
 	}
 }
 
+// enrollActivityOptions bound the step that delivers the enrollment key. It gets
+// its own bounds for the reason deployActivityOptions does: one attempt is a
+// bounded wait, not a quick call, and the generic step bound would cut it short.
+//
+// Two attempts, not three: the adapter already retries the delivery itself inside
+// its configured window, so the activity's own retry is only for a control-plane
+// failure that ended the attempt early. Each attempt re-waits the sentinel, which
+// is already present after the first, and mints a fresh single-use key, so a retry
+// cannot reuse a key a host may have consumed.
+func enrollActivityOptions() workflow.ActivityOptions {
+	return workflow.ActivityOptions{
+		ScheduleToStartTimeout: activityScheduleToStart,
+		StartToCloseTimeout:    enrollStartToClose,
+		RetryPolicy: &temporal.RetryPolicy{
+			InitialInterval:        30 * time.Second,
+			BackoffCoefficient:     2,
+			MaximumAttempts:        2,
+			NonRetryableErrorTypes: []string{ports.CodeNotImplemented, FailureTypePermanent},
+		},
+	}
+}
+
 // CreateHostWorkflow runs the approved creation lifecycle:
-// queued → creating → enrolling (agent check, then enrollment) → deploying →
+// queued → creating → enrolling (agent check, then the bootstrap gate, then
+// enrollment) → deploying →
 // authorizing → ready.
 //
 // It is deterministic: no wall clock, randomness, I/O, or map iteration. The
@@ -147,9 +182,11 @@ func CreateHostWorkflow(ctx workflow.Context, in CreateHostInput) (Status, error
 	record(ctx, state)
 
 	advance(domain.StageEnrolling)
-	// The agent check is its own activity: it is the gate in front of enrollment,
-	// it appears in workflow history, and its failure fails the job. There is no
-	// fallback transport to try instead.
+	// The agent check is its own activity: it proves the control plane can reach the
+	// host at all, it appears in workflow history, and its failure fails the job.
+	// There is no fallback transport to try instead. It is NOT the enrollment gate:
+	// an Online agent says nothing about whether cloud-init finished, so enrollment
+	// waits for the host's own sentinel before it mints anything.
 	var agent CheckSSMAgentOutput
 	if err := workflow.ExecuteActivity(ctx, ActivityCheckSSMAgent, CheckSSMAgentInput{
 		HostID:     in.Spec.HostID,
@@ -160,7 +197,7 @@ func CreateHostWorkflow(ctx workflow.Context, in CreateHostInput) (Status, error
 	record(ctx, state)
 
 	var enrolled EnrollHostOutput
-	if err := workflow.ExecuteActivity(ctx, ActivityEnrollHost, EnrollHostInput{
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, enrollActivityOptions()), ActivityEnrollHost, EnrollHostInput{
 		HostID:         in.Spec.HostID,
 		Name:           in.Spec.Name,
 		ResourceID:     created.ResourceID,

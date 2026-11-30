@@ -136,9 +136,22 @@ enrollment:
     # The pinned AWS CLI v2 from the flake profile. The host needs the same binary
     # (cloud-init installs it) to read its own parameter.
     binary: aws
-    # Wait this long for the host's SSM agent to register before the job fails.
-    # There is no SSH fallback: an agent that never registers fails the job.
+    # Wait this long for the host's SSM agent to register before the deploy steps
+    # give up. There is no SSH fallback: an agent that never registers fails the
+    # job. NOTE: this is not the enrollment gate. An agent is Online about 25
+    # seconds into a boot and the host's tools arrive minutes later.
     agent_timeout_seconds: 240
+    # The enrollment gate: how long to wait for the host's cloud-init completion
+    # sentinel, /var/lib/fleet/bootstrap-complete (written by
+    # terraform/aws/cloud-init.yaml as its last step). Nothing is minted and no
+    # command is sent before it appears. A live create on 2026-11-30 gated on the
+    # agent instead, delivered a key at 28-44 s against a bootstrap that finished at
+    # ~196 s, and the host answered `aws: not found` (exit 127). Default 900.
+    bootstrap_timeout_seconds: 900
+    # Defence in depth behind that gate: the window in which a failed key delivery
+    # is retried with a fresh single-use key per attempt, so one control-plane
+    # hiccup or one last package lock cannot alone fail a create. Default 600.
+    key_delivery_retry_seconds: 600
     command_timeout_seconds: 180
     poll_interval_seconds: 5
 

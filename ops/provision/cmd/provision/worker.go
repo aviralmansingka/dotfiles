@@ -56,8 +56,8 @@ func runWorker(args []string) error {
 	// tailscaled operator role, rex-serve is enabled and restarted, and the host is
 	// polled to active. A second step then asks the host what landed, and only that
 	// step's answer is recorded as the deployed revision. Enrollment is SSM-only too:
-	// the agent check gates it, the key travels as an encrypted parameter, and the
-	// command carries a parameter path. The authorizing and revoking stages are the
+	// the host's own bootstrap sentinel gates it, the key travels as an encrypted
+	// parameter, and the command carries a parameter path. The authorizing and revoking stages are the
 	// real OpenBao adapter: per-host AppRole, own-path policy, one-use wrapped
 	// SecretID delivered as a 0600 file, and token revocation by accessor. Device
 	// removal is the real Tailscale adapter when enrollment is configured, and the
@@ -93,7 +93,7 @@ func runWorker(args []string) error {
 // newEnrollment builds the SSM-only enrollment chain from the approved
 // configuration: the OpenBao secret source, the Tailscale key minter and device
 // manager, the encrypted-parameter handoff, the run-command transport, and the
-// agent check that gates all of them.
+// bootstrap gate that holds all of them back until the host's cloud-init finished.
 //
 // It returns the enroller, the agent probe, and the tailnet device manager
 // separately because each is its own activity. A half-configured block is refused
@@ -160,15 +160,34 @@ func newEnrollment(state *loaded) (ports.HostEnroller, ports.SSMAgentProbe, port
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("enrollment agent probe: %w", err)
 	}
+	// The enrollment gate is the host's own completion sentinel, read over SSM Run
+	// Command. The agent probe above answers a different question — can the control
+	// plane reach the host at all — and it stays wired for the deploy and readback
+	// steps. Enrollment waits for cloud-init, because an Online agent on a host that
+	// is still installing the AWS CLI is exactly the live failure of 2026-11-30:
+	// the key was delivered at 28-44 s and the host answered `aws: not found`.
+	bootstrap, err := ssm.NewBootstrapGate(ssm.BootstrapConfig{
+		Runner: runner,
+		// The sentinel path and the ceiling belong to the contract with
+		// terraform/aws/cloud-init.yaml: it writes that file as its last step, and
+		// nothing else writes it.
+		Sentinel: ssm.DefaultBootstrapSentinelPath,
+		Timeout:  time.Duration(cfg.SSM.BootstrapTimeoutSeconds) * time.Second,
+		Logger:   state.log,
+	})
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("enrollment bootstrap gate: %w", err)
+	}
 	enroller, err := ssm.NewEnroller(ssm.EnrollConfig{
-		Runner:          runner,
-		Parameters:      parameters,
-		Agent:           agent,
-		Minter:          minter,
-		ParameterPrefix: cfg.SSM.ParameterPrefix,
-		Region:          cfg.SSM.Region,
-		HostKeyPath:     cfg.SSM.HostKeyPath,
-		Logger:          state.log,
+		Runner:              runner,
+		Parameters:          parameters,
+		Bootstrap:           bootstrap,
+		Minter:              minter,
+		ParameterPrefix:     cfg.SSM.ParameterPrefix,
+		Region:              cfg.SSM.Region,
+		HostKeyPath:         cfg.SSM.HostKeyPath,
+		DeliveryRetryWindow: time.Duration(cfg.SSM.KeyDeliveryRetrySeconds) * time.Second,
+		Logger:              state.log,
 	})
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("enrollment enroller: %w", err)

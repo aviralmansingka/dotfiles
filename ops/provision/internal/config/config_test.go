@@ -300,3 +300,50 @@ func TestProfilesFileRejectsASharedBundlePath(t *testing.T) {
 		}
 	}
 }
+
+// TestEnrollmentBoundsItsWaits pins the two waits the enrollment race of
+// 2026-11-30 needed: a ceiling on the wait for the host's bootstrap sentinel, and
+// a window in which a failed key delivery is retried. Both are configuration, so
+// an operator can lengthen them without a code change, and both are refused when
+// they are nonsense.
+func TestEnrollmentBoundsItsWaits(t *testing.T) {
+	t.Parallel()
+	service, err := config.LoadService("../../config/service.example.yaml")
+	if err != nil {
+		t.Fatalf("LoadService: %v", err)
+	}
+	if err := service.Validate(); err != nil {
+		t.Fatalf("the shipped example does not validate: %v", err)
+	}
+
+	// The shipped values are the documented defaults, and they are the numbers the
+	// workflow's enroll activity budget is sized from.
+	if got := service.Enrollment.SSM.BootstrapTimeoutSeconds; got != 900 {
+		t.Fatalf("enrollment.ssm.bootstrap_timeout_seconds = %d, want the documented 900", got)
+	}
+	if got := service.Enrollment.SSM.KeyDeliveryRetrySeconds; got != 600 {
+		t.Fatalf("enrollment.ssm.key_delivery_retry_seconds = %d, want the documented 600", got)
+	}
+
+	mutate := func(fn func(ssm *config.SSMEnrollment)) *config.Service {
+		copied := *service
+		enrollment := copied.Enrollment
+		fn(&enrollment.SSM)
+		copied.Enrollment = enrollment
+		return &copied
+	}
+	for name, change := range map[string]func(*config.SSMEnrollment){
+		"negative bootstrap ceiling": func(s *config.SSMEnrollment) { s.BootstrapTimeoutSeconds = -1 },
+		"bootstrap ceiling over a day": func(s *config.SSMEnrollment) {
+			s.BootstrapTimeoutSeconds = 7200
+		},
+		"negative delivery window": func(s *config.SSMEnrollment) { s.KeyDeliveryRetrySeconds = -1 },
+		"delivery window over a day": func(s *config.SSMEnrollment) {
+			s.KeyDeliveryRetrySeconds = 7200
+		},
+	} {
+		if err := mutate(change).Validate(); err == nil {
+			t.Fatalf("Validate accepted %s", name)
+		}
+	}
+}

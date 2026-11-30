@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/adapters/ssm"
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/application"
@@ -15,7 +16,7 @@ import (
 func approvedPolicy() domain.AuthKeyPolicy { return domain.ApprovedAuthKeyPolicy() }
 
 // TestEnrollmentStoresOneSecureParameterDeletesItAndJoins is the happy path: the
-// agent is checked first, one key is minted, it is stored at
+// host's bootstrap sentinel is awaited first, one key is minted, it is stored at
 // <prefix>/<host>/<nonce>, one command delivers it, the node joins the approved
 // tag, and the parameter is deleted again.
 func TestEnrollmentStoresOneSecureParameterDeletesItAndJoins(t *testing.T) {
@@ -32,9 +33,10 @@ func TestEnrollmentStoresOneSecureParameterDeletesItAndJoins(t *testing.T) {
 		t.Fatalf("tailnet tag = %q, want %q", result.TailnetTag, domain.ApprovedTailnetTag)
 	}
 
-	// One agent check, before anything else.
-	if f.agent.calls != 1 {
-		t.Fatalf("agent checks = %d, want 1", f.agent.calls)
+	// One readiness wait, before anything else: the gate is the host's sentinel and
+	// not the SSM agent's ping status.
+	if f.bootstrap.calls != 1 {
+		t.Fatalf("bootstrap waits = %d, want 1", f.bootstrap.calls)
 	}
 	// One key, minted once, with the approved policy.
 	if f.minter.MintCount() != 1 {
@@ -182,27 +184,32 @@ func TestDeletionFailureAfterSuccessFailsTheEnrollment(t *testing.T) {
 	}
 }
 
-// TestEnrollmentAbortsBeforeMintingWhenTheAgentNeverRegisters is the fail-closed
-// rule: no registered agent means no transport, so nothing is minted, nothing is
-// stored, and no command is attempted.
-func TestEnrollmentAbortsBeforeMintingWhenTheAgentNeverRegisters(t *testing.T) {
+// TestEnrollmentAbortsBeforeMintingWhenTheBootstrapNeverFinishes is the
+// fail-closed rule: no completion sentinel means the host has no tools yet, so
+// nothing is minted, nothing is stored, and no command is attempted. The live run
+// of 2026-11-30 delivered a key here and the host answered `aws: not found`.
+func TestEnrollmentAbortsBeforeMintingWhenTheBootstrapNeverFinishes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.agent.err = &domain.AgentNotRegisteredError{
-		InstanceID: instanceID,
-		Waited:     240 * 1e9,
-		PingStatus: "ConnectionLost",
+	f.bootstrap.err = &domain.BootstrapIncompleteError{
+		InstanceID:    instanceID,
+		Sentinel:      ssm.DefaultBootstrapSentinelPath,
+		Waited:        15 * time.Minute,
+		CloudInitTail: "/var/lib/cloud/instance/scripts/runcmd: nix: command not found",
 	}
 	_, err := f.enroller(t).Enroll(context.Background(), f.request)
 	if err == nil {
-		t.Fatal("Enroll must fail when the agent never registers")
+		t.Fatal("Enroll must fail when the host never finishes its bootstrap")
 	}
-	var notRegistered *domain.AgentNotRegisteredError
-	if !errors.As(err, &notRegistered) {
-		t.Fatalf("error does not wrap AgentNotRegisteredError: %v", err)
+	var incomplete *domain.BootstrapIncompleteError
+	if !errors.As(err, &incomplete) {
+		t.Fatalf("error does not wrap BootstrapIncompleteError: %v", err)
+	}
+	if !strings.Contains(err.Error(), ssm.DefaultBootstrapSentinelPath) {
+		t.Fatalf("error does not name the sentinel path: %v", err)
 	}
 	if f.minter.MintCount() != 0 {
-		t.Fatalf("mints = %d, want 0: a key must not exist before the agent does", f.minter.MintCount())
+		t.Fatalf("mints = %d, want 0: a key must not exist before the host is ready", f.minter.MintCount())
 	}
 	if len(f.params.puts) != 0 {
 		t.Fatalf("parameter writes = %d, want 0", len(f.params.puts))
@@ -211,15 +218,18 @@ func TestEnrollmentAbortsBeforeMintingWhenTheAgentNeverRegisters(t *testing.T) {
 		t.Fatalf("parameter deletions = %d, want 0: there was nothing to delete", len(f.params.deletes))
 	}
 	if len(f.host.requests) != 0 {
-		t.Fatalf("run commands = %d, want 0: an unregistered agent cannot run one", len(f.host.requests))
+		t.Fatalf("run commands = %d, want 0: a host still in cloud-init cannot run one", len(f.host.requests))
 	}
 	// The job layer reports it as a permanent failure, not something to retry.
 	jobErr := application.SanitizeError(err)
 	if jobErr.Retryable {
-		t.Fatal("an unregistered agent must be a non-retryable job failure")
+		t.Fatal("an unfinished bootstrap must be a non-retryable job failure")
 	}
-	if jobErr.Code != ports.CodeAgentUnavailable {
-		t.Fatalf("job error code = %q, want %q", jobErr.Code, ports.CodeAgentUnavailable)
+	if jobErr.Code != ports.CodeBootstrapIncomplete {
+		t.Fatalf("job error code = %q, want %q", jobErr.Code, ports.CodeBootstrapIncomplete)
+	}
+	if !strings.Contains(jobErr.Message, "cloud-init") {
+		t.Fatalf("job error message does not name cloud-init: %q", jobErr.Message)
 	}
 }
 
@@ -331,7 +341,7 @@ func TestEnrollmentRejectsAnUnapprovedRequest(t *testing.T) {
 			if !errors.As(err, &invalid) {
 				t.Fatalf("error is not a validation error: %v", err)
 			}
-			if f.agent.calls != 0 || f.minter.MintCount() != 0 || len(f.host.requests) != 0 {
+			if f.bootstrap.calls != 0 || f.minter.MintCount() != 0 || len(f.host.requests) != 0 {
 				t.Fatal("a refused request must not reach the control plane")
 			}
 		})
@@ -410,19 +420,19 @@ func TestNewEnrollerRequiresEveryCollaborator(t *testing.T) {
 	full := ssm.EnrollConfig{
 		Runner:     f.host,
 		Parameters: f.params,
-		Agent:      f.agent,
+		Bootstrap:  f.bootstrap,
 		Minter:     f.minter,
 		Logger:     f.logger,
 	}
 	cases := map[string]func(*ssm.EnrollConfig){
-		"no transport":   func(c *ssm.EnrollConfig) { c.Runner = nil },
-		"no parameters":  func(c *ssm.EnrollConfig) { c.Parameters = nil },
-		"no agent probe": func(c *ssm.EnrollConfig) { c.Agent = nil },
-		"no minter":      func(c *ssm.EnrollConfig) { c.Minter = nil },
-		"no logger":      func(c *ssm.EnrollConfig) { c.Logger = nil },
-		"key off tmpfs":  func(c *ssm.EnrollConfig) { c.HostKeyPath = "/tmp/fleet-enroll.key" },
-		"bad prefix":     func(c *ssm.EnrollConfig) { c.ParameterPrefix = "fleet/enroll" },
-		"bad region":     func(c *ssm.EnrollConfig) { c.Region = "mars-north-1" },
+		"no transport":  func(c *ssm.EnrollConfig) { c.Runner = nil },
+		"no parameters": func(c *ssm.EnrollConfig) { c.Parameters = nil },
+		"no gate":       func(c *ssm.EnrollConfig) { c.Bootstrap = nil },
+		"no minter":     func(c *ssm.EnrollConfig) { c.Minter = nil },
+		"no logger":     func(c *ssm.EnrollConfig) { c.Logger = nil },
+		"key off tmpfs": func(c *ssm.EnrollConfig) { c.HostKeyPath = "/tmp/fleet-enroll.key" },
+		"bad prefix":    func(c *ssm.EnrollConfig) { c.ParameterPrefix = "fleet/enroll" },
+		"bad region":    func(c *ssm.EnrollConfig) { c.Region = "mars-north-1" },
 	}
 	for name, mutate := range cases {
 		cfg := full
@@ -436,8 +446,8 @@ func TestNewEnrollerRequiresEveryCollaborator(t *testing.T) {
 	}
 }
 
-// TestStubRefusesEnrollmentAndTheAgentCheck keeps the not-configured fallback
-// honest: it refuses, and it never reports a host as enrolled.
+// TestStubRefusesEnrollmentAndTheGates keeps the not-configured fallback honest:
+// it refuses, and it never reports a host as enrolled or ready.
 func TestStubRefusesEnrollmentAndTheAgentCheck(t *testing.T) {
 	t.Parallel()
 	stub := ssm.NewStub()
@@ -446,6 +456,9 @@ func TestStubRefusesEnrollmentAndTheAgentCheck(t *testing.T) {
 	}
 	if _, err := stub.AwaitRegistration(context.Background(), instanceID); err == nil {
 		t.Fatal("the stub must refuse the agent check")
+	}
+	if _, err := stub.AwaitBootstrap(context.Background(), instanceID); err == nil {
+		t.Fatal("the stub must refuse the bootstrap gate")
 	}
 	var notImplemented *domain.NotImplementedError
 	if _, err := stub.Enroll(context.Background(), ports.EnrollRequest{}); !errors.As(err, &notImplemented) {

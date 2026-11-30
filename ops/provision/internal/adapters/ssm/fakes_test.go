@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/adapters/ssm"
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
@@ -80,6 +81,33 @@ func (f *fakeAgent) AwaitRegistration(_ context.Context, _ string) (ports.SSMAge
 	f.calls++
 	if f.err != nil {
 		return ports.SSMAgentStatus{}, f.err
+	}
+	return f.status, nil
+}
+
+// fakeBootstrap models the host's own readiness signal: by default the sentinel
+// is already present, and a test can make the wait refuse or count how many times
+// the gate had to ask.
+type fakeBootstrap struct {
+	status ports.BootstrapStatus
+	err    error
+	calls  int
+}
+
+var _ ports.BootstrapGate = (*fakeBootstrap)(nil)
+
+func readyBootstrap() *fakeBootstrap {
+	return &fakeBootstrap{status: ports.BootstrapStatus{
+		InstanceID:  instanceID,
+		Sentinel:    ssm.DefaultBootstrapSentinelPath,
+		CompletedAt: "2026-11-30T12:39:15Z",
+	}}
+}
+
+func (f *fakeBootstrap) AwaitBootstrap(_ context.Context, _ string) (ports.BootstrapStatus, error) {
+	f.calls++
+	if f.err != nil {
+		return ports.BootstrapStatus{}, f.err
 	}
 	return f.status, nil
 }
@@ -244,22 +272,29 @@ func replacePathLine(script, bin string) string {
 
 // fixture is one enrollment's collaborators.
 type fixture struct {
-	params  *fakeParameters
-	agent   *fakeAgent
-	host    *fakeHost
-	minter  *fakes.Minter
-	logger  *fakes.Logger
-	request ports.EnrollRequest
+	params    *fakeParameters
+	bootstrap *fakeBootstrap
+	// gate replaces the fake bootstrap with a real gate, for the tests that drive
+	// the sentinel over a fake clock.
+	gate ports.BootstrapGate
+	// enrollClock and retryWindow drive the delivery retry, so a ten-minute window
+	// is asserted in microseconds.
+	enrollClock *fakeClock
+	retryWindow time.Duration
+	host        *fakeHost
+	minter      *fakes.Minter
+	logger      *fakes.Logger
+	request     ports.EnrollRequest
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	return &fixture{
-		params: &fakeParameters{},
-		agent:  onlineAgent(),
-		host:   newFakeHost(t),
-		minter: fakes.NewMinter(fakeAuthKey),
-		logger: &fakes.Logger{},
+		params:    &fakeParameters{},
+		bootstrap: readyBootstrap(),
+		host:      newFakeHost(t),
+		minter:    fakes.NewMinter(fakeAuthKey),
+		logger:    &fakes.Logger{},
 		request: ports.EnrollRequest{
 			HostID:         "host-0001",
 			Name:           hostName,
@@ -274,16 +309,33 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) enroller(t *testing.T) *ssm.Enroller {
 	t.Helper()
-	enroller, err := ssm.NewEnroller(ssm.EnrollConfig{
+	bootstrap := ports.BootstrapGate(f.bootstrap)
+	if f.gate != nil {
+		bootstrap = f.gate
+	}
+	cfg := ssm.EnrollConfig{
 		Runner:     f.host,
 		Parameters: f.params,
-		Agent:      f.agent,
+		Bootstrap:  bootstrap,
 		Minter:     f.minter,
 		// A fixed nonce makes the parameter path assertable; production mints 128
 		// random bits.
-		Nonce:  func() (string, error) { return nonce, nil },
-		Logger: f.logger,
-	})
+		Nonce: func() (string, error) { return nonce, nil },
+		// One delivery attempt. These fixtures assert the lifecycle of a single
+		// attempt — one key, one parameter, one command, deleted again — and the
+		// retry window has its own test, so the window here stops before the first
+		// backoff is even offered.
+		DeliveryRetryWindow: time.Second,
+		Logger:              f.logger,
+	}
+	if f.retryWindow > 0 {
+		cfg.DeliveryRetryWindow = f.retryWindow
+	}
+	if f.enrollClock != nil {
+		cfg.Now = f.enrollClock.Now
+		cfg.Sleep = f.enrollClock.Sleep
+	}
+	enroller, err := ssm.NewEnroller(cfg)
 	if err != nil {
 		t.Fatalf("NewEnroller: %v", err)
 	}

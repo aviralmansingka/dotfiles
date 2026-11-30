@@ -117,3 +117,35 @@ func (e *AgentNotRegisteredError) Error() string {
 	return fmt.Sprintf("ssm agent on instance %s did not come online within %s (ping status: %s); enrollment fails closed and does not fall back to ssh",
 		e.InstanceID, e.Waited.Round(time.Second), status)
 }
+
+// BootstrapIncompleteError reports that a host never wrote its cloud-init
+// completion sentinel inside the allowed window: the bootstrap has not finished,
+// or it failed.
+//
+// It carries the sentinel path, how long the control plane waited, and the last
+// cloud-init log line it could read, because the alternative is the symptom the
+// live run of 2026-11-30 reported: `_script.sh: 20: aws: not found`, exit 127,
+// which says nothing about a host that is still installing its tools.
+//
+// Like AgentNotRegisteredError it is not retryable at the workflow level: a host
+// that did not finish its bootstrap is not enrolled, and waiting again cannot
+// change what cloud-init already failed to do.
+type BootstrapIncompleteError struct {
+	InstanceID string
+	// Sentinel is the path the control plane waited for.
+	Sentinel string
+	// Waited is the elapsed wait, not the configured ceiling.
+	Waited time.Duration
+	// CloudInitTail is the last readable cloud-init log line, empty when none
+	// could be read.
+	CloudInitTail string
+}
+
+func (e *BootstrapIncompleteError) Error() string {
+	tail := e.CloudInitTail
+	if tail == "" {
+		tail = "no cloud-init log line could be read"
+	}
+	return fmt.Sprintf("host %s did not write %s within %s, so cloud-init has not finished its bootstrap; enrollment fails closed and mints nothing (last cloud-init line: %s)",
+		e.InstanceID, e.Sentinel, e.Waited.Round(time.Second), tail)
+}

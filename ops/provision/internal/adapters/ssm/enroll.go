@@ -26,6 +26,20 @@ const (
 	// cleanupTimeout bounds the parameter deletion, which runs on the success and
 	// on the failure path with a context that outlives the failure.
 	cleanupTimeout = 30 * time.Second
+
+	// DefaultDeliveryRetryWindow is how long a failed delivery is retried. It is
+	// defence in depth behind the bootstrap gate: the gate waits for cloud-init to
+	// finish, so a host that reaches the delivery command has its tools, but a
+	// control-plane hiccup or one last package lock can still fail a single
+	// attempt. Ten minutes is longer than the whole measured bootstrap (~196 s) and
+	// shorter than the gate's ceiling, so a create that cannot deliver still ends.
+	DefaultDeliveryRetryWindow = 10 * time.Minute
+
+	// DefaultDeliveryRetryInterval is the first gap between delivery attempts.
+	DefaultDeliveryRetryInterval = 15 * time.Second
+
+	// DefaultDeliveryRetryMaxInterval caps that backoff.
+	DefaultDeliveryRetryMaxInterval = 2 * time.Minute
 )
 
 // EnrollConfig is the enroller's collaborators and non-secret settings. Region,
@@ -37,10 +51,12 @@ type EnrollConfig struct {
 	Runner ports.SSMRunner
 	// Parameters stores and deletes the encrypted parameter that carries the key.
 	Parameters ports.SSMParameterStore
-	// Agent proves the host's SSM agent registered before anything is minted.
-	Agent ports.SSMAgentProbe
-	// Minter mints the single-use, preauthorized enrollment key.
-	Minter ports.AuthKeyMinter
+	// Bootstrap is the gate: the host's own completion sentinel, read over SSM Run
+	// Command. It replaces the SSM agent's ping status as the readiness signal,
+	// because the agent is Online about 25 seconds into a boot and the tools this
+	// enrollment needs arrive minutes later.
+	Bootstrap ports.BootstrapGate // Minter mints the single-use, preauthorized enrollment key.
+	Minter    ports.AuthKeyMinter
 	// ParameterPrefix is the store path host parameters live under. Defaults to
 	// DefaultParameterPrefix.
 	ParameterPrefix string
@@ -53,7 +69,14 @@ type EnrollConfig struct {
 	// Nonce mints the parameter's last path segment. Defaults to 128 random bits,
 	// which is what production uses; a test substitutes a fixed value so the
 	// parameter name is assertable.
-	Nonce  func() (string, error)
+	Nonce func() (string, error)
+	// DeliveryRetryWindow is how long a failed delivery attempt is retried, with a
+	// fresh single-use key per attempt. Defaults to DefaultDeliveryRetryWindow.
+	DeliveryRetryWindow time.Duration
+	// Now and Sleep drive the retry backoff. They default to the wall clock and
+	// exist so a test can prove the window without waiting for it.
+	Now    func() time.Time
+	Sleep  func(ctx context.Context, d time.Duration) error
 	Logger ports.Logger
 }
 
@@ -71,8 +94,8 @@ func NewEnroller(cfg EnrollConfig) (*Enroller, error) {
 		return nil, errors.New("ssm: run-command transport is required")
 	case cfg.Parameters == nil:
 		return nil, errors.New("ssm: parameter store is required")
-	case cfg.Agent == nil:
-		return nil, errors.New("ssm: agent probe is required")
+	case cfg.Bootstrap == nil:
+		return nil, errors.New("ssm: bootstrap gate is required")
 	case cfg.Minter == nil:
 		return nil, errors.New("ssm: auth-key minter is required")
 	case cfg.Logger == nil:
@@ -102,15 +125,26 @@ func NewEnroller(cfg EnrollConfig) (*Enroller, error) {
 	if cfg.Nonce == nil {
 		cfg.Nonce = RandomNonce
 	}
+	if cfg.DeliveryRetryWindow <= 0 {
+		cfg.DeliveryRetryWindow = DefaultDeliveryRetryWindow
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.Sleep == nil {
+		cfg.Sleep = waitFor
+	}
 	return &Enroller{cfg: cfg}, nil
 }
 
 // Enroll implements ports.HostEnroller.
 //
 // The order is the security property, and the tests assert it:
-//  1. wait for the SSM agent to register. An unregistered agent cannot run a
-//     command, and there is no fallback transport, so this aborts before a single
-//     secret exists;
+//  1. wait for the host's bootstrap sentinel. The SSM agent is Online about 25
+//     seconds into a boot and the tools this enrollment needs are minutes behind
+//     it, so an Online agent is not readiness: it is a host whose `aws` is not
+//     installed yet. Nothing is minted, and no command is sent, until the host
+//     writes its own completion sentinel;
 //  2. only then mint the enrollment key;
 //  3. store it as a SecureString at <prefix>/<host>/<nonce> under the AWS-managed
 //     `alias/aws/ssm` key, so the command that delivers it carries a path, never a
@@ -119,6 +153,13 @@ func NewEnroller(cfg EnrollConfig) (*Enroller, error) {
 //     the parameter, write /run/fleet-enroll.key 0600, `tailscale up
 //     --auth-key=file:`, remove the file;
 //  5. delete the parameter on success and on failure.
+//
+// Steps 2-5 are one attempt, and an attempt that fails for a reason another attempt
+// could fix is retried inside DeliveryRetryWindow with a *fresh* single-use key:
+// reusing the previous key would fail on a host that had already consumed it
+// mid-join, and reporting that as a delivery failure would call a joined host
+// broken. This window is defence in depth behind the gate, which is what makes the
+// delivery run against a host that has its tools at all.
 func (e *Enroller) Enroll(ctx context.Context, req ports.EnrollRequest) (ports.EnrollResult, error) {
 	if err := e.validate(req); err != nil {
 		return ports.EnrollResult{}, err
@@ -128,17 +169,69 @@ func (e *Enroller) Enroll(ctx context.Context, req ports.EnrollRequest) (ports.E
 		return ports.EnrollResult{}, domain.Invalid("auth_key_policy", err.Error())
 	}
 
-	// 1. Fail closed on an unregistered agent, before any key is minted.
-	agent, err := e.cfg.Agent.AwaitRegistration(ctx, req.InstanceID)
+	// 1. Fail closed until the host says its bootstrap finished, before any key is
+	// minted.
+	boot, err := e.cfg.Bootstrap.AwaitBootstrap(ctx, req.InstanceID)
 	if err != nil {
 		return ports.EnrollResult{}, fmt.Errorf("enrollment transport for %s is not ready: %w", req.InstanceID, err)
 	}
-	e.cfg.Logger.Info("host.enroll.agent_online",
-		"instance_id", agent.InstanceID,
-		"ping_status", agent.PingStatus,
+	e.cfg.Logger.Info("host.enroll.bootstrap_complete",
+		"instance_id", boot.InstanceID,
+		"sentinel", boot.Sentinel,
+		"completed_at", boot.CompletedAt,
+		"waited", boot.Waited.Round(time.Second).String(),
 	)
 
-	// 2. Mint, now that the control plane has proven it can reach the host.
+	deadline := e.cfg.Now().Add(e.cfg.DeliveryRetryWindow)
+	interval := DefaultDeliveryRetryInterval
+	var lastErr error
+	for attempt := 1; ; attempt++ {
+		result, err := e.deliver(ctx, req, policy)
+		if err == nil {
+			return result, nil
+		}
+		if !deliveryRetryable(err) {
+			return ports.EnrollResult{}, err
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			return ports.EnrollResult{}, err
+		}
+		// Stop when the next wait would end after the window. Each attempt mints its
+		// own key, so nothing is left behind by stopping here.
+		if !e.cfg.Now().Add(interval).Before(deadline) {
+			break
+		}
+		e.cfg.Logger.Warn("host.enroll.delivery_retry",
+			"host_id", req.HostID,
+			"instance_id", req.InstanceID,
+			"attempt", attempt,
+			"in", interval.String(),
+			"error", domain.SanitizeMessage(err.Error()),
+		)
+		if sleepErr := e.cfg.Sleep(ctx, interval); sleepErr != nil {
+			return ports.EnrollResult{}, fmt.Errorf("ssm: wait to retry the enrollment delivery: %w", sleepErr)
+		}
+		if interval < DefaultDeliveryRetryMaxInterval {
+			interval *= 2
+			if interval > DefaultDeliveryRetryMaxInterval {
+				interval = DefaultDeliveryRetryMaxInterval
+			}
+		}
+	}
+	e.cfg.Logger.Error("host.enroll.delivery_gave_up",
+		"host_id", req.HostID,
+		"instance_id", req.InstanceID,
+		"window", e.cfg.DeliveryRetryWindow.String(),
+		"error", domain.SanitizeMessage(lastErr.Error()),
+	)
+	return ports.EnrollResult{}, lastErr
+}
+
+// deliver is one delivery attempt: mint a fresh key, store it, run the host
+// script, and delete the parameter on both paths.
+func (e *Enroller) deliver(ctx context.Context, req ports.EnrollRequest, policy domain.AuthKeyPolicy) (ports.EnrollResult, error) {
+	// 2. Mint, now that the host has proven its bootstrap finished.
 	key, err := e.cfg.Minter.MintAuthKey(ctx, ports.AuthKeyRequest{
 		HostID:   req.HostID,
 		HostName: req.Name,
@@ -192,7 +285,9 @@ func (e *Enroller) run(ctx context.Context, req ports.EnrollRequest, parameter, 
 		Tag:           req.TailnetTag,
 	})
 	if err != nil {
-		return ports.EnrollResult{}, err
+		// The script is built from the request's own fields, so a build failure is
+		// the same failure on every attempt.
+		return ports.EnrollResult{}, &permanentDeliveryError{err: err}
 	}
 
 	stepCtx, cancel := context.WithTimeout(ctx, stepTimeout)
@@ -225,7 +320,10 @@ func (e *Enroller) run(ctx context.Context, req ports.EnrollRequest, parameter, 
 
 	deviceID, status, err := deviceFromStatus(result.Stdout, req.TailnetTag)
 	if err != nil {
-		return ports.EnrollResult{}, err
+		// The host joined, or failed to, for a reason another attempt cannot change:
+		// the tag comes from the approved profile, and a second key would be spent on
+		// the same refusal.
+		return ports.EnrollResult{}, &permanentDeliveryError{err: err}
 	}
 	e.cfg.Logger.Info("host.enroll.joined",
 		"host_id", req.HostID,
@@ -237,6 +335,35 @@ func (e *Enroller) run(ctx context.Context, req ports.EnrollRequest, parameter, 
 		DeviceID:   deviceID,
 		TailnetTag: req.TailnetTag,
 	}, nil
+}
+
+// permanentDeliveryError marks a delivery failure a retry cannot change. It is
+// unwrapped into the message the caller sees; it only decides whether the window
+// spends another single-use key.
+type permanentDeliveryError struct{ err error }
+
+func (e *permanentDeliveryError) Error() string { return e.err.Error() }
+func (e *permanentDeliveryError) Unwrap() error { return e.err }
+
+// deliveryRetryable reports whether another attempt, with a fresh key, can change
+// the outcome. Transport failures, a command that exited non-zero, and a mint or
+// parameter-store call that failed are all worth another attempt inside the
+// window; a request that cannot be built and a host that joined with the wrong
+// identity are not.
+func deliveryRetryable(err error) bool {
+	var permanent *permanentDeliveryError
+	if errors.As(err, &permanent) {
+		return false
+	}
+	var invalid *domain.ValidationError
+	if errors.As(err, &invalid) {
+		return false
+	}
+	var notImplemented *domain.NotImplementedError
+	if errors.As(err, &notImplemented) {
+		return false
+	}
+	return true
 }
 
 // deleteParameter removes the parameter with a context that is not cancelled by

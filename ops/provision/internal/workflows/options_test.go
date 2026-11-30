@@ -98,3 +98,43 @@ func assertPermanentIsNonRetryable(t *testing.T, options workflow.ActivityOption
 		}
 	}
 }
+
+// TestEnrollStepOutlivesTheBootstrapGate is the regression guard for the live
+// failure of 2026-11-30: the enroll step used the generic five-minute bound, so a
+// gate that waits for the host's cloud-init sentinel would have been cut off
+// before it could finish, and a three-attempt budget spread over seconds is what
+// reported a host as failed while it was still installing packages.
+//
+// The step's own bound has to cover the bootstrap ceiling plus the delivery retry
+// window, both of which live in the service configuration with these defaults.
+func TestEnrollStepOutlivesTheBootstrapGate(t *testing.T) {
+	t.Parallel()
+	options := enrollActivityOptions()
+
+	// 15 minutes of sentinel gate + 10 minutes of delivery retries, per the
+	// documented defaults of enrollment.ssm.bootstrap_timeout_seconds and
+	// enrollment.ssm.key_delivery_retry_seconds.
+	const work = 25 * time.Minute
+	if options.StartToCloseTimeout < work {
+		t.Fatalf("enroll StartToCloseTimeout = %s, want at least %s so one attempt can wait for the bootstrap and retry the delivery",
+			options.StartToCloseTimeout, work)
+	}
+	if options.StartToCloseTimeout > 45*time.Minute {
+		t.Fatalf("enroll StartToCloseTimeout = %s, want a bound a human would still accept", options.StartToCloseTimeout)
+	}
+	if options.RetryPolicy == nil {
+		t.Fatal("the enroll step has no retry policy")
+	}
+	if got := options.RetryPolicy.InitialInterval; got < 15*time.Second {
+		t.Fatalf("enroll retry initial interval = %s, want at least 15s: a retry seconds later is what failed", got)
+	}
+	nonRetryable := map[string]bool{}
+	for _, name := range options.RetryPolicy.NonRetryableErrorTypes {
+		nonRetryable[name] = true
+	}
+	for _, name := range []string{ports.CodeNotImplemented, FailureTypePermanent} {
+		if !nonRetryable[name] {
+			t.Fatalf("the enroll retry policy would retry %q", name)
+		}
+	}
+}

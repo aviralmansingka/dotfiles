@@ -570,6 +570,10 @@ not, and the next `systemctl start` would not notice.
 | **deploy** retries | 2 attempts, 30 s initial, ×2 backoff | same — a second attempt adopts the record a first one wrote instead of building again |
 | **readback** `StartToCloseTimeout` | 10 min | same — a handful of control-plane queries, not a build |
 | **readback** retries | 3 attempts, 10 s initial, ×2 backoff | same |
+| **enroll** `StartToCloseTimeout` | 30 min | same — one attempt is the bootstrap gate (`enrollment.ssm.bootstrap_timeout_seconds`, 900 s ceiling) plus the delivery retry window (`enrollment.ssm.key_delivery_retry_seconds`, 600 s), and the generic 5-minute step bound would cut the gate off before it could time out |
+| **enroll** retries | 2 attempts, 30 s initial, ×2 backoff | same — the adapter already retries the delivery itself with a fresh key per attempt, so the activity's own retry is only for a control-plane failure that ended an attempt early |
+| bootstrap gate | 15 min ceiling, polls 5 s → 60 s backoff | `internal/adapters/ssm/bootstrap.go`, `enrollment.ssm.bootstrap_timeout_seconds` |
+| key delivery retry | 10 min window, 15 s → 120 s backoff, fresh key per attempt | `internal/adapters/ssm/enroll.go`, `enrollment.ssm.key_delivery_retry_seconds` |
 | milestone write | 30 s, 2 attempts | same |
 | workflow execution timeout | 3 h | `internal/adapters/temporal/orchestrator.go` — the deploy may take 45 min twice, so a 45-minute execution bound would kill a healthy job |
 | worker concurrency | `limits.max_concurrent_jobs` workflows, `limits.max_concurrent_provisioning` activities | `cmd/provision/main.go` |
@@ -610,7 +614,10 @@ The deploy, in order (`internal/adapters/ssm/deploy.go`):
    before any remote call. Every control-plane call is addressed by instance id;
    there is no other transport, so a request that cannot name one is refused rather
    than guessed at;
-2. wait for the host's SSM agent (the same gate enrollment uses);
+2. wait for the host's SSM agent. This is a reachability check, not enrollment's
+   gate: enrollment waits for the host's own completion sentinel
+   (`/var/lib/fleet/bootstrap-complete`), because an agent is Online about 25
+   seconds into a boot while the installs it needs finish minutes later;
 3. ask the host which commit `nix flake metadata` resolves the target to, so the
    recorded revision is what the host actually built;
 4. activate the profile as the account, unless the host already records this exact

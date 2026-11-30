@@ -124,3 +124,25 @@ runcmd:
     # failed install exits non-zero above and never prints this line, and there is
     # no static message behind it that would print "complete" anyway.
     echo "fleet bootstrap complete: nix daemon, tailscaled, and the aws cli are installed; the node is not enrolled yet"
+
+    # --- completion sentinel: the LAST step of the bootstrap ------------------
+    # The provisioning worker waits for this file before it delivers an enrollment
+    # key, so it must mean "every install above succeeded" and nothing weaker.
+    #
+    # The SSM agent is NOT that signal: it registers about 25 seconds into a boot,
+    # while this script needs minutes (ubuntu archive, Nix installer, tailscaled,
+    # AWS CLI). Live run 2026-11-30 (i-009f93451e0250269) gated enrollment on the
+    # agent's PingStatus, pushed the key at 28-44 s, and the host answered
+    # `_script.sh: 20: aws: not found` at exit 127 because this block had not
+    # finished; the bootstrap only completed at ~196 s.
+    #
+    # Nothing below it and no exit path may create it: the whole script runs under
+    # `set -eu`, this is the final command, and there is no trap. A failing step
+    # exits non-zero here and leaves no sentinel, so the worker's wait times out
+    # with the failing cloud-init line instead of delivering a key to a host with
+    # no tools.
+    mkdir -p /var/lib/fleet
+    # `printf` under `set -e` is its own proof: an unwritable path fails the boot
+    # here, not at the next host that waits for the sentinel. Nothing may run after
+    # this line.
+    printf '%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /var/lib/fleet/bootstrap-complete

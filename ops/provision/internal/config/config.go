@@ -78,9 +78,22 @@ type SSMEnrollment struct {
 	HostKeyPath string `yaml:"host_key_path"`
 	// Binary is the AWS CLI executable the worker drives. Defaults to "aws".
 	Binary string `yaml:"binary"`
-	// AgentTimeoutSeconds is how long an enrollment waits for the host's SSM agent
-	// to register before it fails closed.
+	// AgentTimeoutSeconds is how long a status wait for the host's SSM agent may
+	// run. It no longer gates enrollment: the agent is Online about 25 seconds into
+	// a boot, while the host's own bootstrap takes minutes, so the gate is
+	// BootstrapTimeoutSeconds below.
 	AgentTimeoutSeconds int `yaml:"agent_timeout_seconds"`
+	// BootstrapTimeoutSeconds is the ceiling on the wait for the host's cloud-init
+	// completion sentinel, /var/lib/fleet/bootstrap-complete. It is the gate in
+	// front of enrollment: nothing is minted and no command is sent until the host
+	// writes that file. Defaults to 900 (15 minutes); the measured cold boot on
+	// 2026-11-30 was ~196 seconds.
+	BootstrapTimeoutSeconds int `yaml:"bootstrap_timeout_seconds"`
+	// KeyDeliveryRetrySeconds is the window in which a failed key delivery is
+	// retried, with a fresh single-use key per attempt. Defaults to 600 (ten
+	// minutes), so one control-plane hiccup or one last package lock cannot alone
+	// fail a create.
+	KeyDeliveryRetrySeconds int `yaml:"key_delivery_retry_seconds"`
 	// CommandTimeoutSeconds bounds the one command that delivers a key.
 	CommandTimeoutSeconds int `yaml:"command_timeout_seconds"`
 	// PollIntervalSeconds is the status poll interval for both waits.
@@ -141,6 +154,12 @@ func (e Enrollment) Validate() error {
 	}
 	if e.SSM.AgentTimeoutSeconds < 0 || e.SSM.AgentTimeoutSeconds > 3600 {
 		return errors.New("enrollment.ssm.agent_timeout_seconds must be between 0 and 3600")
+	}
+	if e.SSM.BootstrapTimeoutSeconds < 0 || e.SSM.BootstrapTimeoutSeconds > 3600 {
+		return errors.New("enrollment.ssm.bootstrap_timeout_seconds must be between 0 and 3600")
+	}
+	if e.SSM.KeyDeliveryRetrySeconds < 0 || e.SSM.KeyDeliveryRetrySeconds > 3600 {
+		return errors.New("enrollment.ssm.key_delivery_retry_seconds must be between 0 and 3600")
 	}
 	if e.SSM.CommandTimeoutSeconds < 0 || e.SSM.CommandTimeoutSeconds > 86400 {
 		return errors.New("enrollment.ssm.command_timeout_seconds must be between 0 and 86400")

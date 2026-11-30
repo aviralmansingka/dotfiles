@@ -293,3 +293,108 @@ func firstLine(block string) string {
 	head, _, _ := strings.Cut(strings.TrimSpace(block), "\n")
 	return head
 }
+
+// bootstrapSentinel is the file the host writes as the last step of a complete
+// bootstrap. The control plane waits for this path, not for the SSM agent's ping
+// status: the agent registers about 25 seconds into a boot, while the ubuntu
+// archive, the Nix installer, tailscaled, and the AWS CLI need minutes.
+const bootstrapSentinel = "/var/lib/fleet/bootstrap-complete"
+
+// TestCloudInitWritesTheBootstrapSentinelAsItsFinalStep is the regression test for
+// the live run of 2026-11-30 (instance i-009f93451e0250269). The enrollment key was
+// pushed at 28-44 s because the gate looked at PingStatus == Online, while the
+// host's bootstrap did not finish until ~196 s, so the delivery script died on
+// `_script.sh: 20: aws: not found` and exited 127.
+//
+// The sentinel is the host's own statement that every install step succeeded. It
+// must be written by the guarded script, as the last thing the script does, and it
+// must be impossible for a failed bootstrap to leave one behind.
+func TestCloudInitWritesTheBootstrapSentinelAsItsFinalStep(t *testing.T) {
+	t.Parallel()
+	_, decoded := loadCloudInit(t)
+
+	// 1. The write belongs to the one guarded runcmd shell. `write_files` runs
+	// before runcmd and cannot prove anything, so a sentinel written there would be
+	// created even for a bootstrap that fails afterwards.
+	writeFiles, _ := decoded["write_files"].([]any)
+	for _, entry := range writeFiles {
+		if body, ok := entry.(map[string]any); ok && strings.Contains(body["path"].(string), bootstrapSentinel) {
+			t.Fatalf("cloud-init writes the sentinel from write_files: it would exist before any install step ran")
+		}
+	}
+	entries, ok := decoded["runcmd"].([]any)
+	if !ok || len(entries) != 1 {
+		t.Fatalf("runcmd must stay exactly one shell block, got %d entries", len(entries))
+	}
+	script, ok := entries[0].(string)
+	if !ok {
+		t.Fatalf("runcmd entry must be a block-scalar string, got %T", entries[0])
+	}
+	if !strings.Contains(script, "set -eu") {
+		t.Fatal("the bootstrap script does not run under `set -eu`, so a failed step could not stop before the sentinel")
+	}
+
+	// 2. Exactly one line writes it, and it is the last thing the script does.
+	lines := strings.Split(script, "\n")
+	write := -1
+	for i, line := range lines {
+		if !strings.Contains(line, bootstrapSentinel) {
+			continue
+		}
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		if write >= 0 {
+			t.Fatalf("the sentinel is written on more than one line (%d and %d): one write, one statement of success", write+1, i+1)
+		}
+		write = i
+	}
+	if write < 0 {
+		t.Fatalf("the bootstrap script never writes the sentinel %s", bootstrapSentinel)
+	}
+	for i := write + 1; i < len(lines); i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		t.Fatalf("the sentinel is written on line %d but line %d still runs after it: %q", write+1, i+1, trimmed)
+	}
+
+	// 3. It carries a timestamp, so a stale sentinel is distinguishable from a
+	// fresh one, and it is verified after it is written: a full disk fails the boot
+	// here rather than at the next host that waits for it.
+	if !strings.Contains(lines[write], "date") {
+		t.Fatalf("the sentinel write is not stamped with a time: %q", strings.TrimSpace(lines[write]))
+	}
+
+	// 4. Every step that has to succeed comes first.
+	for _, step := range []string{
+		"sh /tmp/nix-install.sh",
+		"nix eval --expr 1 --json",
+		"systemctl start tailscaled",
+		"/var/run/tailscale/tailscaled.sock",
+		"snap install aws-cli --classic",
+		"aws --version",
+	} {
+		at := lineContaining(t, lines, step)
+		if at > write {
+			t.Fatalf("%q on line %d runs after the sentinel on line %d", step, at+1, write+1)
+		}
+	}
+
+	// 5. No trap or cleanup path may create it, and the write may not swallow its
+	// own failure.
+	for i, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		if strings.HasPrefix(strings.TrimSpace(line), "trap") {
+			t.Fatalf("cloud-init line %d starts with a trap; a sentinel written on an exit path would claim a failed bootstrap succeeded", i+1)
+		}
+	}
+	for _, swallow := range []string{"|| true", "|| :", "|| exit 0"} {
+		if strings.Contains(lines[write], swallow) {
+			t.Fatalf("the sentinel write swallows its own failure with %q: %q", swallow, strings.TrimSpace(lines[write]))
+		}
+	}
+}
