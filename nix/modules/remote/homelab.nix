@@ -61,6 +61,12 @@
     # Sourced from ~/.zshenv below so every shell — interactive pi sessions
     # and ssh commands alike — carries the key.
     "pi-mcp-oauth.env".mode = "0400";
+    # The Open Gateway key: `pi/.pi/agent/models.json` names it as
+    # `$OPENGATEWAY_API_KEY`, so the model entry carries the variable name and
+    # never the value. Unlike the files above, no shell sources this one — the
+    # Pi wrapper (`nix/packages/pi`, wired by `nix/modules/remote/pi.nix`) is its
+    # only reader, so exactly one process ever holds the value.
+    "pi-opengateway.env".mode = "0400";
     # The two OpenBao keys are custody material, not unit environment:
     # `openbao-init.json` is `bao operator init`'s output (five unseal shares,
     # threshold 3, and the root token), and `openbao-snapshot-token` is the
