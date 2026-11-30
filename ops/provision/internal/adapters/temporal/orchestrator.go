@@ -110,11 +110,15 @@ func (o *Orchestrator) StartDeleteHost(ctx context.Context, spec ports.DeleteHos
 			HostID:        spec.HostID,
 			Name:          spec.Name,
 			Provider:      string(spec.Provider),
+			Profile:       spec.Profile,
 			Region:        spec.Region,
+			Size:          spec.Size,
 			SecretBundles: spec.SecretBundles,
 		},
 		JobID:      spec.JobID,
 		ResourceID: spec.ResourceID,
+		DeviceID:   spec.DeviceID,
+		Attempt:    spec.Attempt,
 	})
 	if err != nil {
 		if isAlreadyStarted(err) {
