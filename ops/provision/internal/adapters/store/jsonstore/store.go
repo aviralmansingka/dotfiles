@@ -46,7 +46,9 @@ type Store struct {
 // re-read on every write path rather than watched; a cross-process write lock is
 // S06's PostgreSQL store, not this one.
 func (s *Store) loadLocked() error {
-	empty := func() { s.data = snapshot{Version: schemaVersion, Hosts: []domain.Host{}, Ledger: []ports.IdempotencyRecord{}} }
+	empty := func() {
+		s.data = snapshot{Version: schemaVersion, Hosts: []domain.Host{}, Ledger: []ports.IdempotencyRecord{}}
+	}
 	raw, err := os.ReadFile(s.path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
