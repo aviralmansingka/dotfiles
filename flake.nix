@@ -65,6 +65,12 @@
       packages = {
         x86_64-linux.home-manager = home-manager.packages.x86_64-linux.home-manager;
         aarch64-darwin.home-manager = home-manager.packages.aarch64-darwin.home-manager;
+        # The Pi coding agent at the version this profile runs, built from npm
+        # under `nix/packages/pi` (lock file and provenance there). Both
+        # platforms are listed because the fleet hosts are Linux and the Mac
+        # builds the same derivation for a version check.
+        x86_64-linux.pi = nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/packages/pi { };
+        aarch64-darwin.pi = nixpkgs.legacyPackages.aarch64-darwin.callPackage ./nix/packages/pi { };
       };
 
       fleet.hosts = fleet.hostNames;
