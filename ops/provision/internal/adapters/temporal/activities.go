@@ -485,6 +485,7 @@ func (a *Activities) activityError(operation, hostID string, err error) error {
 	var notImplemented *domain.NotImplementedError
 	var invalid *domain.ValidationError
 	var agent *domain.AgentNotRegisteredError
+	var bootstrap *domain.BootstrapIncompleteError
 	var notReady *domain.ProfileNotReadyError
 	var claim *domain.RoleClaimError
 	var consumed *domain.WrapTokenConsumedError
@@ -492,6 +493,7 @@ func (a *Activities) activityError(operation, hostID string, err error) error {
 	var ambiguous *domain.AmbiguousOwnershipError
 	switch {
 	case errors.As(err, &notImplemented), errors.As(err, &invalid), errors.As(err, &agent),
+		errors.As(err, &bootstrap),
 		errors.As(err, &notReady), errors.As(err, &claim), errors.As(err, &consumed),
 		errors.As(err, &identityErr), errors.As(err, &ambiguous):
 		return temporal.NewNonRetryableApplicationError(jobErr.Message, jobErr.Code, nil)

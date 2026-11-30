@@ -19,6 +19,7 @@ func NewStub() *Stub { return &Stub{} }
 var (
 	_ ports.HostEnroller  = (*Stub)(nil)
 	_ ports.SSMAgentProbe = (*Stub)(nil)
+	_ ports.BootstrapGate = (*Stub)(nil)
 )
 
 // Enroll implements ports.HostEnroller by refusing.
@@ -33,6 +34,16 @@ func (*Stub) Enroll(_ context.Context, _ ports.EnrollRequest) (ports.EnrollResul
 func (*Stub) AwaitRegistration(_ context.Context, _ string) (ports.SSMAgentStatus, error) {
 	return ports.SSMAgentStatus{}, &domain.NotImplementedError{
 		Component: "ssm agent check",
+		Step:      "enrollment.ssm is not configured for this worker",
+	}
+}
+
+// AwaitBootstrap implements ports.BootstrapGate by refusing: without a configured
+// SSM transport there is no host to wait for, and a silent success would let a job
+// reach enrollment with nothing proven.
+func (*Stub) AwaitBootstrap(_ context.Context, _ string) (ports.BootstrapStatus, error) {
+	return ports.BootstrapStatus{}, &domain.NotImplementedError{
+		Component: "ssm bootstrap gate",
 		Step:      "enrollment.ssm is not configured for this worker",
 	}
 }
