@@ -181,15 +181,26 @@ deployed:
    daemon up at boot;
 3. `snap install aws-cli --classic` installs the CLI the host needs to read its
    own enrollment parameter (Ubuntu 24.04 ships it only as a snap);
-4. a short readiness probe waits for `/var/run/tailscale/tailscaled.sock`.
+4. a short readiness probe waits for `/var/run/tailscale/tailscaled.sock`;
+5. the **last** command writes the completion sentinel
+   `/var/lib/fleet/bootstrap-complete` with a UTC timestamp. It is the final line
+   of the one `set -eu` shell, there is no trap, and no earlier step can leave one
+   behind, so the file means "every install above succeeded" and nothing weaker.
 
 The host is **not** enrolled by cloud-init. Enrollment is an explicit step the
 worker performs later, over SSM and only over SSM — there is no SSH path, so
 `bootstrap_ssh_cidr` can stay empty forever:
 
 ```
-agent check (SSM)   describe-instance-information for this instance id
-                      -> not Online within the window: fail the job, mint nothing, no fallback
+bootstrap gate (SSM) send-command "test -f /var/lib/fleet/bootstrap-complete"
+                      polled with exponential backoff 5 s -> 60 s, ceiling 15 min
+                      -> absent at the ceiling: fail the job, mint nothing, no fallback,
+                         and report the sentinel path, the elapsed wait, and the last
+                         cloud-init log line
+                      The SSM agent's PingStatus is NOT this gate: it is Online ~25 s
+                      into a boot, while these installs finish at ~196 s. A live create
+                      on 2026-11-30 gated on it, delivered a key at 28-44 s, and the host
+                      answered `_script.sh: 20: aws: not found` (exit 127)
 mint                single-use, non-ephemeral, preauthorized key, short expiry, tag from the approved profile
 handoff (SSM PS)    put-parameter /fleet/enroll/<host_name>/<nonce>
                       SecureString, AWS-managed key alias/aws/ssm, no description, value never in argv
@@ -201,6 +212,11 @@ host script         aws ssm get-parameter --with-decryption > /run/fleet-enroll.
                       tailscale status --json  (device id and tags)
 cleanup (SSM PS)    delete-parameter <that path>  (on success and on failure)
 ```
+
+A failed delivery is retried inside `enrollment.ssm.key_delivery_retry_seconds`
+(default 600) with a **fresh** single-use key per attempt: reusing one key would
+let a host that consumed it mid-join answer "key already used", and a joined host
+would be reported broken.
 
 `ssm send-command` parameters stay in SSM command history, which is why the key
 travels as an encrypted parameter and the history holds a parameter path. No
@@ -238,9 +254,14 @@ yaml field no longer exists.
   destroy, so the empty default is the same empty string on both paths. The
   service configuration field (`providers.aws.bootstrap.ssh_source_cidr`) is
   optional for the same reason: empty means no SSH ingress.
-* Egress: TCP 443 only, for `nixos.org`, `cache.nixos.org`, and the SSM
-  endpoints. Egress stays open even when ingress is empty, because the first boot
-  needs Nix and the Tailscale control plane.
+* Egress: two single-port TCP rules, 443 and 80, both IPv4 only. 443 carries
+  `nixos.org`, `cache.nixos.org`, `tailscale.com`, and the SSM endpoints; 80
+  carries the Ubuntu archive's plain-HTTP mirror, which is what `packages:` and
+  `package_update` reach first. A live run on 2026-11-30 had 443 only, the HTTP
+  fetch was dropped, apt recovered on retry, and the bootstrap stretched from
+  ~90 s to ~196 s. No port range, no protocol `-1`, and no `::/0` (the fleet VPC
+  has no IPv6 route). Egress stays open even when ingress is empty, because the
+  first boot needs the archive, Nix, and the Tailscale control plane.
 * IAM: an EC2 trust role with the AWS-managed `AmazonSSMManagedInstanceCore`
   policy attached, plus one inline policy that is the enrollment handoff and
   nothing else:
