@@ -160,6 +160,20 @@ func newEnrollment(state *loaded) (ports.HostEnroller, ports.SSMAgentProbe, port
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("enrollment agent probe: %w", err)
 	}
+	sopsKeys, err := ssm.NewSopsKeyDeliverer(ssm.SopsKeyConfig{
+		Runner:          runner,
+		Parameters:      parameters,
+		Source:          secrets,
+		Ref:             state.service.Enrollment.Sops.AgeKeyRef,
+		ParameterPrefix: cfg.SSM.ParameterPrefix,
+		Region:          cfg.SSM.Region,
+		Path:            state.service.Enrollment.Sops.AgeKeyPath,
+		Owner:           state.service.Enrollment.Sops.AgeKeyOwner,
+		Logger:          state.log,
+	})
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("enrollment sops key delivery: %w", err)
+	}
 	enroller, err := ssm.NewEnroller(ssm.EnrollConfig{
 		Runner:          runner,
 		Parameters:      parameters,
@@ -168,7 +182,12 @@ func newEnrollment(state *loaded) (ports.HostEnroller, ports.SSMAgentProbe, port
 		ParameterPrefix: cfg.SSM.ParameterPrefix,
 		Region:          cfg.SSM.Region,
 		HostKeyPath:     cfg.SSM.HostKeyPath,
-		Logger:          state.log,
+		// The fleet sops age identity. It travels over the same two channels the
+		// enrollment key uses — a SecureString under the host's own prefix, then one
+		// Run Command — and it is read from OpenBao through the source above, so the
+		// worker holds no fleet key of its own.
+		SopsKeys: sopsKeys,
+		Logger:   state.log,
 	})
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("enrollment enroller: %w", err)

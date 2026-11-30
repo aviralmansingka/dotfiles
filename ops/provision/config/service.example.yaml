@@ -141,6 +141,19 @@ enrollment:
     agent_timeout_seconds: 240
     command_timeout_seconds: 180
     poll_interval_seconds: 5
+  # The fleet's sops age identity, delivered to every host this service creates.
+  # One identity covers the fleet: a per-host identity would need the admin key at
+  # create time (re-encrypting secrets/fleet-hosts.yaml for a new recipient), so a
+  # create could not be a service operation at all.
+  sops:
+    # A reference, never a value: the worker reads it through the OpenBao secret
+    # source above at call time and never holds it between calls.
+    age_key_ref: bao:secret/data/fleet/sops-age-key
+    # Where it lands on the host: sops' own default lookup, and the path
+    # nix/modules/remote/default.nix points sops-nix at. 0400, owned by the login
+    # account, written at create time before the first profile switch.
+    age_key_path: /home/ubuntu/.config/sops/age/keys.txt
+    age_key_owner: ubuntu
 
 openbao:
   # Per-host identity (S05). When this block is absent the worker keeps a refusing
