@@ -61,7 +61,8 @@ want 'require("review"){ block_cwd = block_cwd }' "$init" \
 want 'require("notes")' "$init" "init.lua still requires notes"
 want 'bounds_for = bounds_for,' "$notes" "notes.lua returns the card helpers"
 want 'rex.bind("cmd+shift+n", "capture_note")' "$notes" "the note chord is unchanged"
-want 'rex.bind("cmd+shift+t", "process_notes")' "$notes" "the processing chord is triage"
+want 'rex.bind("cmd+shift+e", "process_notes")' "$notes" "the processing chord is Cmd+Shift+E"
+reject 'cmd+shift+t' "$notes" "Cmd+Shift+T is freed for Rex's Undo Close"
 reject 'cmd+shift+p' "$notes" "the command palette chord is left free"
 
 # The key must stay free: no other file binds cmd+shift+r.
