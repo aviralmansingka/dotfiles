@@ -10,6 +10,10 @@
     ../shared
     # The eight user units, owned by the flake (S05).
     ../../services
+    # The Pi coding agent plus this repository's extensions, prompts and skills.
+    # Mac-only stow links on the workstation, profile files on a provisioned
+    # host: see the module header for why the file is not in ../shared.
+    ./pi.nix
   ];
 
   # A Linux box decrypts with a user-readable age key file, not with
