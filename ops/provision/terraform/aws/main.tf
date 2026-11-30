@@ -113,12 +113,31 @@ resource "aws_security_group" "host" {
     }
   }
 
-  # Egress needed by the bootstrap: cache.nixos.org, nixos.org, and the SSM
-  # service endpoints. Nothing else leaves the host.
+  # Egress needed by the bootstrap, in two single-port rules and nothing else.
+  #
+  # 443 carries the Nix installer and binary cache, tailscale.com, the Ubuntu
+  # archive over HTTPS, and the SSM service endpoints. 80 carries the Ubuntu
+  # archive's plain-HTTP mirror, which is what `packages:` and `package_update`
+  # actually reach first: a live run on 2026-11-30 (i-009f93451e0250269) had 443
+  # only, the HTTP fetch was dropped, and apt recovered on retry, dragging the
+  # bootstrap from ~90 s to ~196 s. Allowing 80 is the narrower alternative to
+  # retrying apt behind a firewall that silently blackholes it.
+  #
+  # Only the public IPv4 range: the fleet VPC has no IPv6 route, so an
+  # ::/0 rule would grant nothing. No port range and no protocol -1 either, so
+  # this cannot widen into an all-ports grant.
   egress {
-    description = "Nix installer and binary cache, plus the SSM service endpoints"
+    description = "Nix installer and binary cache, tailscale.com, and the SSM service endpoints (HTTPS)"
     from_port   = 443
     to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    description = "Ubuntu archive over plain HTTP: apt package installs during cloud-init"
+    from_port   = 80
+    to_port     = 80
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
