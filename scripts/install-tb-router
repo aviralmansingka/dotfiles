@@ -1,0 +1,60 @@
+#!/bin/sh
+# Build TB URL Router, install the tb-router script, and register the app as the
+# default http/https handler. Idempotent; --check prints the current handler and
+# --reset hands http/https back to Chrome.
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+app="${TB_ROUTER_APP_DIR:-$HOME/Applications}/TB URL Router.app"
+bin_dir="${TB_ROUTER_BIN_DIR:-$HOME/.local/bin}"
+config="${TB_ROUTER_CONFIG:-$HOME/.config/tb-router.json}"
+build="$root/macos/tb-url-router/build"
+
+mkdir -p "$build" "$bin_dir" "$(dirname "$app")"
+
+if [ "${1-}" = "--check" ]; then
+    "$build/sethandler" --check
+    exit 0
+fi
+if [ "${1-}" = "--reset" ]; then
+    "$build/sethandler" --reset
+    exit 0
+fi
+
+echo "building router app"
+clang -fobjc-arc -O2 -Wno-deprecated-declarations -framework Cocoa \
+    "$root/macos/tb-url-router/main.m" -o "$build/tb-url-router"
+clang -fobjc-arc -O2 -Wno-deprecated-declarations -framework Cocoa \
+    "$root/macos/tb-url-router/sethandler.m" -o "$build/sethandler"
+
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS"
+cp "$root/macos/tb-url-router/Info.plist" "$app/Contents/Info.plist"
+cp "$build/tb-url-router" "$app/Contents/MacOS/tb-url-router"
+chmod +x "$app/Contents/MacOS/tb-url-router"
+codesign --force --sign - "$app" >/dev/null 2>&1 || true
+
+echo "installing tb-router into $bin_dir"
+install -m 755 "$root/scripts/tb-router" "$bin_dir/tb-router"
+
+if [ ! -f "$config" ]; then
+    echo "writing default config at $config"
+    mkdir -p "$(dirname "$config")"
+    cat >"$config" <<'json'
+{
+  "session": "dotfiles",
+  "fallbackApp": "Google Chrome",
+  "fallbackHosts": "accounts.google.com google.com console.cloud.google.com",
+  "passkeyFallback": "true"
+}
+json
+fi
+
+echo "registering the app with LaunchServices"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app" >/dev/null 2>&1 || true
+
+echo "setting the default http/https handler"
+"$build/sethandler"
+
+echo "current handler:"
+"$build/sethandler" --check
