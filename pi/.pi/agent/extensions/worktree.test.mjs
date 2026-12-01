@@ -175,6 +175,9 @@ case "$1:$2" in
 	window:new)
 		printf '%s\\n' "$WT_REX_NEW"
 		;;
+	block:inspect)
+		printf '%s\\n' "$WT_REX_BLOCK_INSPECT"
+		;;
 	*) printf '%s\\n' '{}' ;;
 esac
 `,
@@ -270,6 +273,8 @@ esac
 		HERDR_PANE_ID: process.env.HERDR_PANE_ID,
 		REX_SESSION: process.env.REX_SESSION,
 		REX_BLOCK: process.env.REX_BLOCK,
+		REX_SERVER: process.env.REX_SERVER,
+		TERM_PROGRAM: process.env.TERM_PROGRAM,
 	};
 	try {
 		process.env.PATH = `${bin}:${savedEnv.PATH}`;
@@ -289,6 +294,7 @@ esac
 		process.env.WT_REX_LIST = '{"windows":[]}';
 		process.env.WT_REX_NEW =
 			'{"window_id":"window:wt","block_ids":["block:wt"]}';
+		process.env.WT_REX_BLOCK_INSPECT = '{"session_id":"session:from-block"}';
 
 		// Fresh create: exact herdr argv, ownership marker, pi started in the
 		// pane, and nothing spawned.
@@ -698,6 +704,57 @@ esac
 			}
 		}
 
+		// A pane that lost REX_SESSION is still a Rex pane: the app re-attached it
+		// after a restart, or a wrapper launched it, leaving REX_BLOCK and
+		// TERM_PROGRAM=rex. The tool must create the checkout and resolve the owning
+		// session from the block instead of refusing the call.
+		{
+			clearCalls();
+			clearRexCalls();
+			spawnCalls.length = 0;
+			const repo = makeRepo();
+			const homeRoot = mkdtempSync(join(tmpdir(), "worktree-home-"));
+			const savedHome = process.env.HOME;
+			delete process.env.HERDR_ENV;
+			delete process.env.HERDR_PANE_ID;
+			delete process.env.REX_SESSION;
+			delete process.env.REX_SERVER;
+			process.env.REX_BLOCK = "block:nosession";
+			process.env.TERM_PROGRAM = "rex";
+			process.env.HOME = homeRoot;
+			process.env.WT_REX_LIST = '{"windows":[]}';
+			process.env.WT_REX_BLOCK_INSPECT = '{"session_id":"session:from-block"}';
+			try {
+				const { isError, text, details } = await finish(
+					run({ branch: "no-session", task: "open the tab anyway" }, repo),
+				);
+				assert.equal(isError, false, text);
+				assert.equal(details.surface, "rex", "REX_BLOCK beside a Rex marker is a Rex pane");
+				assert.equal(existsSync(join(details.path, ".git")), true, "the checkout still exists");
+				assert.deepEqual(
+					rexCalls()[0],
+					["block", "inspect", "block:nosession", "--json"],
+					"the session is resolved from the block when REX_SESSION is missing",
+				);
+				assert.deepEqual(
+					rexCalls()[1],
+					["window", "ls", "-s", "session:from-block", "--json"],
+					"the tab is looked up in the resolved session",
+				);
+				assert.equal(details.session, "session:from-block");
+				assert.equal(details.startedPi, true);
+				assert.equal(spawnCalls.length, 0, "no subagent for a worktree tab");
+			} finally {
+				if (savedHome === undefined) delete process.env.HOME;
+				else process.env.HOME = savedHome;
+				delete process.env.REX_BLOCK;
+				delete process.env.TERM_PROGRAM;
+				process.env.HERDR_ENV = "1";
+				process.env.HERDR_PANE_ID = "wT:p0";
+				rmSync(homeRoot, { recursive: true, force: true });
+			}
+		}
+
 		// Rex session failure: the worktree stays and the error names the way out.
 		{
 			const repo = makeRepo();
@@ -755,6 +812,7 @@ esac
 			"WT_TEST_CAPTURE", "WT_TEST_PANE", "WT_TEST_PATH", "WT_TEST_BRANCH",
 			"WT_TEST_OPEN_PANE", "WT_TEST_OPEN_PATH", "WT_TEST_FAIL_CREATE", "WT_TEST_FAIL_PANE",
 			"WT_REX_CAPTURE", "WT_REX_LIST", "WT_REX_INSPECT", "WT_REX_NEW",
+			"WT_REX_BLOCK_INSPECT",
 		]) {
 			delete process.env[key];
 		}
