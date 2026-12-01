@@ -62,6 +62,52 @@ export function judgeTask({ handle, attempt, step, artifact, evidence, acceptanc
   ].join("\n");
 }
 
+<<<<<<< Updated upstream
+=======
+/** The identity a launched seat records. A launch sends the captain brief and
+ *  runs the captain allowlist, so the seat it starts is a captain; a session
+ *  that attaches on its own, with no launch intent to answer, is a trooper. */
+export const CAPTAIN_AGENT = "mission-captain";
+export const WORKER_AGENT = "mission-worker";
+
+/** The agent arguments of a plan's captain argv: everything after the
+ *  executable. `herdr agent start <name> --kind pi --pane <id> [-- AGENT_ARG...]`
+ *  starts the binary itself and passes this tail to it, and `pi` has no profile
+ *  flag, so the argv tail is the only place a plan's tool allowlist can reach a
+ *  launched seat. A plan with no argv passes nothing and the seat keeps the
+ *  defaults it would have had. */
+export function seatArgs(argv) {
+  return (Array.isArray(argv) ? argv : []).map(arg => String(arg ?? "")).filter(Boolean).slice(1);
+}
+
+/** How long a launch waits for its new agent to reach the prompt. */
+export const AGENT_READY_TIMEOUT_MS = 60000;
+
+/** The code and message of a failed Herdr call, or the raw text. */
+export function herdrError(message) {
+  const text = String(message ?? "");
+  try {
+    const error = JSON.parse(text.slice(text.indexOf("{"))).error;
+    if (error?.code) return `${error.code}: ${error.message}`;
+  } catch { /* the call failed without a Herdr envelope */ }
+  return text;
+}
+
+/** One message a human can act on: the name, the pane that holds it, and the
+ *  next step. */
+export function agentCollisionReport(name, holder, action) {
+  const pane = holder?.pane_id || "an unknown pane";
+  const status = holder?.agent_status || "unknown";
+  const cwd = holder?.foreground_cwd || holder?.cwd || "unknown";
+  return `Herdr agent name "${name}" is held by pane ${pane} (status ${status}, cwd ${cwd}). ${action}`;
+}
+/** Every Herdr workspace that belongs to this repository lineage: the primary
+ * checkout's workspace plus one linked-worktree workspace per worktree Herdr
+ * has open (missions register their own mission/<slug> checkout). */
+export function repositoryWorkspaces(workspaces, common) {
+  return (workspaces || []).filter(w => w.worktree?.repo_key === common);
+}
+>>>>>>> Stashed changes
 export function pendingCount(symbol) {
   const fn = globalThis[Symbol.for(symbol)];
   if (typeof fn !== "function") return 0;
@@ -456,6 +502,50 @@ export class MissionBridge {
     return pane;
   }
   async common(cwd) { return realpathSync((await this.run("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"])).trim()); }
+<<<<<<< Updated upstream
+=======
+  /** The Herdr agent that holds one name, or null. Herdr lists a name only for
+   *  an agent it started; a detected agent carries none. */
+  async agentNamed(name) {
+    const agents = (await this.herdr(["agent", "list"])).agents || [];
+    return agents.find(a => a.name === name) || null;
+  }
+  /** Start the mission seat as a full Pi agent in the mission pane. The name
+   *  comes from the mission. A name that another session holds takes a short
+   *  handle hash once; the launch never renames another session's agent.
+   *  `args` is the plan's captain argv tail, passed through Herdr's AGENT_ARG
+   *  slot so the seat runs the allowlist the plan emits. */
+  async startWorker(handle, pane, args = []) {
+    const start = name => this.herdr(["agent", "start", name, "--kind", "pi", "--pane", pane,
+      ...(args.length ? ["--", ...args] : [])]);
+    const name = workerAgentName(handle);
+    try { await start(name); return name; }
+    catch (e) { if (!takenAgentName(e.message)) throw e; }
+    const retry = workerAgentName(handle, hash(handle));
+    try { await start(retry); return retry; }
+    catch (e) {
+      const taken = takenAgentName(e.message);
+      if (!taken) throw e;
+      throw new Error(agentCollisionReport(taken, await this.agentNamed(taken),
+        `That session holds the name. End it, or run \`herdr agent rename <pane> <new name>\`, then launch again (agent_name_taken).`));
+    }
+  }
+  /** The agent a pane hosts, "unknown" when Herdr cannot answer, or null when
+   *  the pane holds no agent. */
+  async paneAgent(pane) {
+    try { return (await this.herdr(["pane", "get", pane])).pane?.agent || null; }
+    catch { return "unknown"; }
+  }
+  /** A failed launch stays retryable: it releases the intent it reserved, but
+   *  only when no worker can own it. A pane that hosts an agent, an
+   *  unanswered Herdr call, or a recorded session keeps the intent. */
+  async releaseLaunch(handle, launchID, pane) {
+    if (!launchID) return false;
+    if (pane == null || await this.paneAgent(pane)) return false;
+    try { await this.call(["launch", handle, "--release", "--launch-id", launchID]); return true; }
+    catch { return false; }
+  }
+>>>>>>> Stashed changes
   async assertSurface(ctx) {
     const cwd = realpathSync(ctx.cwd);
     const paneID = this.env.HERDR_PANE_ID || "";
@@ -735,6 +825,7 @@ export class MissionBridge {
     const repo = repos.find(r => r.slug === initial.mission.repo);
     const checkout = repo?.checkouts?.[(await import("node:os")).hostname()];
     if (!checkout) throw new Error("Register a local repository checkout first.");
+<<<<<<< Updated upstream
     // The worktree is the CLI's, not the mux's: `mission workspace` prepares or
     // revives the mission checkout the seat runs in, and deploy refuses a
     // mission without one.
@@ -745,6 +836,53 @@ export class MissionBridge {
     // seating a second one, exactly as `mission deploy` reports.
     if (deployment.focused) {
       return { launched: false, reason: "The captain seat is already live; it was focused instead of seated again.", runtime };
+=======
+    const r = await this.call(["workspace", handle]);
+    const cwd = r.state.runtime.cwd;
+    const reservation = await this.call(["launch", handle]);
+    if (!reservation.acquired) return { launched: false, reason: "Owner or launch intent already recorded; resume/attach it instead of launching again.", runtime: reservation.runtime };
+    const launchID = reservation.runtime.launch_id;
+    // A failed launch must stay retryable: the reservation is released unless a
+    // worker can own it. A launch that half-succeeded keeps it for inspection.
+    let pane = null;
+    try {
+      // The CLI created the mission/<slug> checkout; Herdr registers it as the
+      // repository's linked worktree workspace (idempotent: a relaunch reuses the
+      // same workspace). Anchored on the primary checkout, because Herdr refuses
+      // create/open from inside a linked worktree.
+      const worktree = await this.herdr(["worktree", "open", "--cwd", checkout, "--path", cwd, "--no-focus"]);
+      const workspace = worktree.workspace?.workspace_id;
+      if (!workspace) throw new Error("Herdr did not return the mission worktree workspace; launch intent retained for inspection.");
+      // A fresh workspace's first tab hosts the worker. A workspace that was
+      // already open may be parked on the mission's previous session, so a
+      // relaunch gets its own tab there instead of taking over that pane.
+      const holder = worktree.already_open
+        ? await this.herdr(["tab", "create", "--workspace", workspace, "--cwd", cwd, "--label", initial.mission.slug, "--no-focus"])
+        : worktree;
+      pane = holder.root_pane?.pane_id;
+      if (!pane || holder.root_pane.workspace_id !== workspace) throw new Error("Herdr returned a different workspace; launch intent retained for inspection.");
+      // The launch description has one owner: the CLI renders it in `mission
+      // plan`, and plan writes nothing, so reading it here costs no state. Read
+      // it BEFORE the seat starts, because the seat runs the argv it names.
+      // This launch already reserved its intent, so the brief names that id.
+      const plan = await this.call(["plan", handle, "--launch-id", launchID]);
+      // The seat is a full Pi agent in this pane, not a subagent: it carries no
+      // subagent env, loadout file, timer, or watchdog. Pi loads the repository
+      // configuration and the missions skill in that worktree. Its reach is the
+      // plan's argv, because Herdr starts the binary itself and Pi has no
+      // profile flag: `seatArgs` is the only channel a profile can travel.
+      const agent = await this.startWorker(handle, pane, seatArgs(plan.captain_argv));
+      try { await this.herdr(["agent", "wait", pane, "--until", "idle", "--timeout", String(AGENT_READY_TIMEOUT_MS)]); }
+      catch (e) { throw new Error(`Herdr agent ${agent} did not become ready: ${herdrError(e.message)}`); }
+      await this.herdr(["agent", "prompt", pane, plan.captain_brief]);
+      const sessionFile = (await this.herdr(["agent", "get", pane])).agent?.agent_session?.value;
+      if (!sessionFile) throw new Error("Herdr reported no session for the mission agent; launch intent retained for inspection.");
+      await this.call(["launch", handle, "--launch-id", launchID, "--session-file", sessionFile]);
+      return { launched: true, runtime: (await this.call(["show", handle])).state.runtime, session_file: sessionFile, pane, workspace };
+    } catch (e) {
+      if (!(await this.releaseLaunch(handle, launchID, pane))) throw e;
+      throw new Error(`${e.message} The launch intent is released; launch again when the cause is clear.`);
+>>>>>>> Stashed changes
     }
     return { launched: true, runtime, session_file: deployment.session_file || runtime.session_file,
       pane: deployment.pane || runtime.pane, workspace: runtime.workspace };

@@ -7,7 +7,11 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statS
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+<<<<<<< Updated upstream
 import { CAPTAIN_AGENT, CommanderInbox, FAILED_OUTBOX_LIMIT, MissionBridge, OUTBOX_FAILURE_LIMIT, WORKER_AGENT, askMessage, driverStatus, driverTask, droppableEventError, droppableReportError, isJudge, judgeTask, missionContinues, missionToolBlock, outboxErrorCode, quiescent, setAsideNotice, trackingFailureBlock, trooperLine, trooperName, trooperReport, trooperStatus } from "./core.mjs";
+=======
+import { MissionBridge, CAPTAIN_AGENT, WORKER_AGENT, agentCollisionReport, herdrError, missionContinues, missionToolBlock, quiescent, repositoryWorkspaces, seatArgs, takenAgentName, trackingFailureBlock, workerAgentName } from "./core.mjs";
+>>>>>>> Stashed changes
 import { actionForKey, buildPanelModel, checkpointArgs } from "./panel.mjs";
 import { missionLaunchConfig } from "../interactive-subagents/pi-extension/subagents/mission-launch.mjs";
 
@@ -616,6 +620,7 @@ test("failed checks retain ownership and successful correction settles it",needs
   const r=await f.bridge.call(["show",f.handle]);assert.equal(r.state.attempts[0].status,"succeeded");assert.equal(r.state.status,"ready");
 });
 
+<<<<<<< Updated upstream
 test("the judge task hands the judge the artifact, the checks, and one capability path", () => {
   const task = judgeTask({ handle: "dotfiles/session-progress", attempt: "attempt-9", step: "S02",
     artifact: "/vault/6_missions/dotfiles/session-progress/artifacts/002/step-02.md", evidence: "artifacts/002/step-02.md",
@@ -637,6 +642,60 @@ test("the judge task hands the judge the artifact, the checks, and one capabilit
   // The credential reaches the judge as a file path only.
   assert.match(task, /--token "\$\(cat '\/state\/judges\/h\/attempt-9\.token'\)"/);
   assert.doesNotMatch(task, /sha256/);
+=======
+test("a launched seat is a captain, and a plan with no argv keeps the defaults", needsCLI, async t=>{
+  const f=await fixture(t);
+  // The plan's tool reach travels as the AGENT_ARG tail Herdr passes to Pi;
+  // everything before it is the executable, which Herdr starts itself.
+  const plan=await f.bridge.call(["plan",f.handle]);
+  assert.equal(plan.captain_argv[0],"pi");
+  assert.deepEqual(seatArgs(plan.captain_argv),["--tools","mission,subagent,subagent_message,read,ask_user_question,tool_search"]);
+  assert.deepEqual(seatArgs([]),[]);assert.deepEqual(seatArgs(undefined),[]);assert.deepEqual(seatArgs(["pi"]),[]);
+  // A seat with no argv passes no `--` tail: Herdr still starts a bare Pi.
+  const manual=await f.bridge.attach(f.ctx,f.handle,undefined,undefined);
+  assert.equal(manual.handle,f.handle);
+  const attachArgs=()=>f.calls.filter(c=>c.binary===bin&&c.args.includes("attach")).at(-1).args;
+  assert.equal(attachArgs()[attachArgs().indexOf("--agent")+1],WORKER_AGENT,"a self-attached session is a trooper");
+  // A launch intent means the brief this session answers is the captain brief,
+  // so the attempt records the captain, not the trooper whose body it would
+  // contradict.
+  const launched=await fixture(t);
+  await launched.bridge.attach(launched.ctx,launched.handle,"launch-fixture-1",undefined);
+  const la=launched.calls.filter(c=>c.binary===bin&&c.args.includes("attach")).at(-1).args;
+  assert.equal(la[la.indexOf("--agent")+1],CAPTAIN_AGENT);
+  assert.equal((await launched.bridge.call(["show",launched.handle])).state.attempts[0].agent,CAPTAIN_AGENT);
+});
+
+test("a launch starts one full agent in the mission pane",needsCLI,async t=>{
+  const f=await fixture(t);
+  // The launch needs no subagent extension: the worker is a full Pi agent.
+  assert.equal(globalThis.__pi_interactive_subagents,undefined);
+  const r=await f.bridge.start(context(f.repo,f.file),f.handle);assert.equal(r.launched,true);
+  const launch=(await f.bridge.call(["show",f.handle])).state.runtime.launch_id;
+  // The launch prompt has one owner: plan renders the captain contract, so the
+  // test reads that text instead of holding a second copy of it.
+  const plan=(await f.bridge.call(["plan",f.handle,"--launch-id",launch]));
+  const brief=plan.captain_brief;
+  // The whole captain launch: a mission-derived name, the plan's argv tail, one
+  // readiness wait, one task prompt, and one session read. The seat's reach has
+  // one owner: it is the argv the plan emits, never a second list here.
+  assert.deepEqual(f.agentCalls,[
+    ["agent","start","mission-session-progress","--kind","pi","--pane","w-mission:p1","--",...plan.captain_argv.slice(1)],
+    ["agent","wait","w-mission:p1","--until","idle","--timeout","60000"],
+    ["agent","prompt","w-mission:p1",brief],
+    ["agent","get","w-mission:p1"],
+  ]);
+  // The seat holds no editor and no shell: the allowlist the plan names is the
+  // one the launched Pi receives.
+  for(const banned of ["edit","write","bash"]) assert.equal(seatArgs(plan.captain_argv).join(",").split(",").includes(banned),false,`the launched seat is granted ${banned}`);
+  // The agent session file is recorded on the launch.
+  assert.equal(r.session_file,f.file);
+  assert.equal((await f.bridge.call(["show",f.handle])).state.runtime.session_file,realpathSync(f.file));
+  // No subagent environment travels to the seat: its reach is the plan's argv,
+  // not a loadout file or a PI_SUBAGENT_* variable.
+  const sent=JSON.stringify(f.calls.filter(c=>c.binary==="herdr").map(c=>c.args));
+  assert.equal(sent.includes("PI_SUBAGENT"),false);assert.equal(sent.includes("loadout"),false);
+>>>>>>> Stashed changes
 });
 
 test("a judge subagent runs the checks itself and records its verdict in existing fields",needsCLI,async t=>{
@@ -762,6 +821,7 @@ test("the driver answers a status prompt from the ledger and steers a step edit 
 
 test("an attached seat is a captain when it answers a launch intent", needsCLI, async t=>{
   const f=await fixture(t);
+<<<<<<< Updated upstream
   // A session that attaches on its own is a trooper.
   const manual=await f.bridge.attach(f.ctx,f.handle,undefined,undefined);
   assert.equal(manual.handle,f.handle);
@@ -775,6 +835,27 @@ test("an attached seat is a captain when it answers a launch intent", needsCLI, 
   const la=launched.calls.filter(c=>c.binary===bin&&c.args.includes("attach")).at(-1).args;
   assert.equal(la[la.indexOf("--agent")+1],CAPTAIN_AGENT);
   assert.equal((await launched.bridge.call(["show",launched.handle])).state.attempts[0].agent,CAPTAIN_AGENT);
+=======
+  // Herdr keeps one name per server. Another mission's session can hold the
+  // plain name, so the launch takes a hashed name instead of renaming it.
+  const holder={name:"mission-session-progress",pane_id:"w-other:p1",workspace_id:"w-other",agent_status:"working"};
+  f.agents.push(holder);f.taken.add(holder.name);
+  const r=await f.bridge.start(context(f.repo,f.file),f.handle);assert.equal(r.launched,true);
+  const retry=f.started[0];
+  assert.equal(retry,workerAgentName(f.handle,hashOf(f.handle)));
+  assert.match(retry,/^mission-session-progress-[0-9a-f]{6}$/);
+  const plan=await f.bridge.call(["plan",f.handle]);
+  // The retry carries the same reach as the first attempt: one plan argv.
+  const seat=["--kind","pi","--pane","w-mission:p1","--",...plan.captain_argv.slice(1)];
+  assert.deepEqual(f.agentCalls.slice(0,2),[
+    ["agent","start","mission-session-progress",...seat],
+    ["agent","start",retry,...seat],
+  ]);
+  // The holder keeps its name and the launch continues on the same pane.
+  assert.equal(f.agentCalls.some(a=>a[1]==="rename"),false);
+  assert.equal(f.agentCalls[2][1],"wait");assert.equal(f.prompts.length,1);
+  assert.equal((await f.bridge.call(["show",f.handle])).state.runtime.session_file,realpathSync(f.file));
+>>>>>>> Stashed changes
 });
 
 test("a launch asks the CLI to deploy for this mux and adopts the runtime it records", async () => {

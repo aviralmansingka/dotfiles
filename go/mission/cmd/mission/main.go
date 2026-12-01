@@ -41,10 +41,14 @@ const help = `mission — work that survives the agent
   mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE
       --workspace ID --pane ID             Private token in MISSION_TOKEN
   mission progress REPO/SLUG --status working --summary TEXT --event-id ID
+<<<<<<< Updated upstream
       [--actor TROOPER] [--next TEXT] [--blocker TEXT]
       [--evidence artifacts/001/result.md]
                                            --actor also records one trooper
                                            report on the attempt
+=======
+      [--next TEXT] [--blocker TEXT] [--evidence artifacts/001/result.md]
+>>>>>>> Stashed changes
   mission plan REPO/SLUG [--mux rex]       Read-only launch description: army
       session and window labels, captain argv and brief, worktree, ack token
   mission deploy REPO/SLUG [--mux rex]     Seat the mission: army session, its

@@ -375,9 +375,15 @@ func (s *App) release(h, launchID string) (map[string]any, error) {
 // record; it is never written as the launch intent, because the intent is the
 // reservation a captain consumes, not a value a plan can derive. A second ack
 // writes nothing and says so, so a repeated deploy is harmless.
+<<<<<<< Updated upstream
 func (s *App) ack(h string) (map[string]any, error) {
 	acknowledged, token := false, ""
 	r, e := s.update(h, func(r *mission.Record) error {
+=======
+func (s *Store) ack(h string) (map[string]any, error) {
+	acknowledged, token := false, ""
+	r, e := s.mutate(h, func(r *mission.Record) error {
+>>>>>>> Stashed changes
 		if e := requireOpen(*r); e != nil {
 			return e
 		}
@@ -385,7 +391,11 @@ func (s *App) ack(h string) (map[string]any, error) {
 		if b == nil {
 			return mission.Problem("worktree_required", "prepare a mission workspace first")
 		}
+<<<<<<< Updated upstream
 		token = ackToken(s.Repo.VaultPath(), h, b.Branch)
+=======
+		token = ackToken(s.Vault, h, b.Branch)
+>>>>>>> Stashed changes
 		if b.LaunchAck == "" {
 			acknowledged = true
 			b.LaunchAck = token
@@ -399,7 +409,11 @@ func (s *App) ack(h string) (map[string]any, error) {
 }
 
 // launch reserves one launch intent, or records the session file an adapter got.
+<<<<<<< Updated upstream
 func (s *App) launch(h, file, launchID string) (map[string]any, error) {
+=======
+func (s *Store) launch(h, file, launchID string) (map[string]any, error) {
+>>>>>>> Stashed changes
 	if file != "" {
 		p, e := filepath.Abs(file)
 		if e != nil {

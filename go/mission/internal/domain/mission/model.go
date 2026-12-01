@@ -327,6 +327,7 @@ type RuntimeBinding struct {
 	// reserved intent. It marks the seats as created, not the launch as owned:
 	// the launch id stays reserved until the captain attaches.
 	LaunchAck string `yaml:"launch_ack,omitempty" json:"launch_ack,omitempty"`
+<<<<<<< Updated upstream
 }
 
 // A Report is one trooper's own line in the attempt: the subagent that did the
@@ -343,6 +344,8 @@ type Report struct {
 	Summary string `yaml:"summary" json:"summary"`
 	Next    string `yaml:"next,omitempty" json:"next,omitempty"`
 	At      string `yaml:"at" json:"at"`
+=======
+>>>>>>> Stashed changes
 }
 
 type Progress struct {
