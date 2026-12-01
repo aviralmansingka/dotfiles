@@ -25,8 +25,9 @@ joins `scripts-tests` only when the Rex config or this suite changes.
   (`is not in a git repository`) and still opens the layer.
 - The wiring: `init.lua` has `require("review"){ block_cwd = block_cwd }` and
   still requires `notes`; `notes.lua` returns `CARD_W`, `CARD_H`, and
-  `bounds_for`; `cmd+shift+n` captures a note, `cmd+shift+t` processes the
-  queue, and the command palette keeps `cmd+shift+p`.
+  `bounds_for`; `cmd+shift+n` captures a note, `cmd+shift+e` processes the
+  queue, `cmd+shift+t` stays free for Rex's Undo Close, and the command
+  palette keeps `cmd+shift+p`.
 
 ## Rules
 
