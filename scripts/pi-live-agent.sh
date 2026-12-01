@@ -28,10 +28,13 @@ link() {
   ln -sfn "$1" "$2"
 }
 
-# The worktree owns these: they are what /reload re-reads.
-for name in settings.json keybindings.json models.json APPEND_SYSTEM.md prompts themes; do
+# The worktree owns these: they are what /reload re-reads. settings.json is
+# copied, not linked: pi writes its changelog and model bookkeeping back into
+# settings.json, and that write must never land in the worktree.
+for name in keybindings.json models.json APPEND_SYSTEM.md prompts themes; do
   link "$agent_src/$name" "$live/$name"
 done
+cp "$agent_src/settings.json" "$live/settings.json"
 # Credentials and the shared caches stay global; a worktree never holds a key.
 for name in auth.json mcp.json npm agents skills; do
   link "$global/$name" "$live/$name"
