@@ -8,7 +8,7 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAPTAIN_AGENT, CommanderInbox, FAILED_OUTBOX_LIMIT, MissionBridge, OUTBOX_FAILURE_LIMIT, WORKER_AGENT, askMessage, driverStatus, driverTask, droppableEventError, droppableReportError, isJudge, judgeTask, missionContinues, missionToolBlock, outboxErrorCode, quiescent, setAsideNotice, trackingFailureBlock, trooperLine, trooperName, trooperReport, trooperStatus } from "./core.mjs";
-import { actionForKey, buildPanelModel, checkpointArgs, editPreview, editableSteps, isCaptain, latestEntry, noteArgs, stepEditArgs, stepsLine } from "./panel.mjs";
+import { actionForKey, buildPanelModel, checkpointArgs, editPreview, editableSteps, isCaptain, latestEntry, noteArgs, PANEL_WIDTH, renderPanel, stepEditArgs, stepsLine } from "./panel.mjs";
 import { missionLaunchConfig } from "../interactive-subagents/pi-extension/subagents/mission-launch.mjs";
 
 const exec = promisify(execFile);
@@ -1715,10 +1715,9 @@ test("the panel shows a pending review as a waiting row", () => {
     ["Attempt", "attempt-1352 · S01", "succeeded"],
     ["Owner", "scout", ""],
     ["Review", "C01 · Is the layout right?", "waiting"],
-    ["Blocker", "none", ""],
   ]);
   // A hold on a checkpoint leaves the human one decision and no launch.
-  assert.deepEqual(keysOf(model), { accept: true, revise: true, start: false, retry: false, open: true, edit: false, note: false, close: true });
+  assert.deepEqual(keysOf(model), { accept: true, revise: true, start: false, retry: false, open: true, edit: false, note: false, help: true, close: true });
   assert.match(model.keys.find(key => key.action === "start").reason, /review is waiting/);
 });
 
@@ -1734,7 +1733,7 @@ test("the panel shows a running attempt with its run time", () => {
     ["Blocker", "Waiting on the CI log", ""],
   ]);
   // A live attempt disables every other action, and the key row stays whole.
-  assert.deepEqual(keysOf(model), { accept: false, revise: false, start: false, retry: false, open: true, edit: false, note: false, close: true });
+  assert.deepEqual(keysOf(model), { accept: false, revise: false, start: false, retry: false, open: true, edit: false, note: false, help: true, close: true });
   assert.match(model.keys.find(key => key.action === "retry").reason, /attempt is running/);
 });
 
@@ -1756,9 +1755,8 @@ test("the panel shows a finished mission without empty rows", () => {
     ["Step", "S02 · Wire the command", "passed"],
     ["Attempt", "attempt-99c0 · S02", "succeeded"],
     ["Owner", "worker", ""],
-    ["Blocker", "none", ""],
   ]);
-  assert.deepEqual(keysOf(model), { accept: false, revise: false, start: false, retry: false, open: true, edit: false, note: false, close: true });
+  assert.deepEqual(keysOf(model), { accept: false, revise: false, start: false, retry: false, open: true, edit: false, note: false, help: true, close: true });
   assert.match(model.keys.find(key => key.action === "start").reason, /no step to start/);
   // Every row states something: no labelled empty value ever reaches the panel.
   assert.ok(model.rows.every(row => row.label && row.value.length > 0));
@@ -1769,7 +1767,7 @@ test("an invalid action key is disabled, never hidden", () => {
   const accept = model.keys.find(key => key.action === "accept");
   assert.equal(accept.enabled, false);
   assert.match(accept.reason, /no pending review/);
-  assert.deepEqual(model.keys.map(key => key.key), ["a", "v", "s", "t", "o", "e", "n", "esc"]);
+  assert.deepEqual(model.keys.map(key => key.key), ["a", "v", "s", "t", "o", "e", "n", "?", "esc"]);
   assert.equal(actionForKey("a"), "accept");
   assert.equal(actionForKey("esc"), "close");
   assert.equal(actionForKey("z"), undefined);
@@ -1787,9 +1785,10 @@ test("a missing handle yields the error row instead of a throw", () => {
   const missing = buildPanelModel({ handle: "dotfiles/ghost", error: "not_found: mission dotfiles/ghost not found" });
   assert.equal(missing.handle, "dotfiles/ghost");
   assert.match(missing.error, /not_found/);
-  // A record with no mission and no state renders no labelled empty row.
+  // A record with no mission and no state renders no labelled empty row, and a
+  // missing blocker is not a row at all.
   const bare = buildPanelModel({ record: { handle: "dotfiles/bare" } });
-  assert.deepEqual(bare.rows.map(row => row.label), ["Blocker"]);
+  assert.deepEqual(bare.rows, []);
   assert.equal(bare.status, "unknown");
 });
 
@@ -1865,10 +1864,45 @@ test("the panel shows the plan, the checks with verdicts, and the latest line", 
       events: [{ type: "note", at: "2026-01-01T10:01:00Z", summary: "Note" }] }] });
   assert.equal(stepsLine(record.mission, record.state), "1/2 passed  S01 ✓ [S02 ▶]");
   const rows = rowsOf(buildPanelModel({ record, seat: { captain: true } }));
-  assert.deepEqual(rows.find(r => r[0] === "Checks"), ["Checks", "nonempty-artifact:passed, json-valid:failed", "fail"]);
+  assert.deepEqual(rows.find(r => r[0] === "Checks"), ["Checks", "nonempty-artifact ✓  json-valid ✗", "✗ 1/2"]);
   assert.deepEqual(rows.find(r => r[0] === "Attempt").slice(0, 2), ["Attempt", "attempt-2 · S02 (2 total)"]);
   assert.deepEqual(rows.find(r => r[0] === "Latest"), ["Latest", "verdict: fail", "judge-S02"]);
   assert.equal(latestEntry(undefined), undefined);
+});
+
+// The panel is a framed box: a capped width, grouped rows, one key footer, and
+// a help view that carries every reason the footer cannot hold.
+const plainTheme = { fg: (_tone, text) => text, bold: text => text };
+const plainTools = { visibleWidth: text => String(text).length, truncateToWidth: (text, size) => (String(text).length <= size ? text : String(text).slice(0, size - 1) + "…") };
+test("the panel renders as a capped box with one key footer", () => {
+  const model = buildPanelModel({ record: runningRecord(), now: Date.parse("2026-01-01T10:03:00Z") });
+  const lines = renderPanel(model, 140, plainTheme, plainTools);
+  assert.equal(lines[0].length, PANEL_WIDTH, "a wide pane does not stretch the box");
+  assert.match(lines[0], /^╭─ dotfiles\/mission-panel .* running · rev 5 · read-only ─╮$/);
+  const footer = lines.at(-1);
+  assert.equal(footer.length, PANEL_WIDTH);
+  assert.match(footer, /^╰─ o open in desk/);
+  assert.match(footer, /\? help   esc close ─+╯$/);
+  // A key that cannot run now is behind help, not in the footer.
+  assert.ok(!footer.includes("accept"));
+  // Rows stay inside the border, and a wide value is clipped, not wrapped.
+  assert.ok(lines.every(line => line.length <= PANEL_WIDTH));
+  assert.ok(lines.some(line => /^│ Blocker +Waiting on the CI log/.test(line)));
+  // A narrow pane shrinks the box instead of clipping its right border.
+  const narrow = renderPanel(model, 60, plainTheme, plainTools);
+  assert.equal(narrow[0].length, 60);
+  assert.ok(narrow.every(line => line.length <= 60));
+});
+test("help lists every key with its reason", () => {
+  const model = buildPanelModel({ record: runningRecord(), now: Date.parse("2026-01-01T10:03:00Z") });
+  const body = renderPanel(model, 100, plainTheme, plainTools, { help: true }).join("\n");
+  assert.match(body, /a +accept +no pending review/);
+  assert.match(body, /t +retry +attempt is running/);
+  // A ready key carries no reason word: only a blocked key explains itself.
+  assert.match(body, /^│ o   open in desk +│$/m);
+  assert.match(body, /^│ \?   help +│$/m);
+  const footer = body.split("\n").at(-1);
+  assert.match(footer, /\? back   esc close ─+╯$/);
 });
 
 test("a review decision carries one stable command with no revision", () => {

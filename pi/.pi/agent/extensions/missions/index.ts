@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { CommanderInbox, MissionBridge, driverTask, missionContinues, missionToolBlock, trackingFailureBlock } from "./core.mjs";
-import { CAPTAIN_ACTIONS, EDIT_FIELDS, LABEL_COLUMN, actionForKey, buildPanelModel, checkpointArgs, editPreview, editableSteps, isCaptain, noteArgs, stepEditArgs, stepFieldValue } from "./panel.mjs";
+import { CAPTAIN_ACTIONS, EDIT_FIELDS, LABEL_COLUMN, actionForKey, buildPanelModel, checkpointArgs, editPreview, editableSteps, isCaptain, noteArgs, renderPanel, stepEditArgs, stepFieldValue } from "./panel.mjs";
 import { randomUUID } from "node:crypto";
 
 // The turn after the contract keeps one line of the driver stance, so a
@@ -267,6 +267,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
       const request: string | undefined = await ctx.ui.custom<string | undefined>((tui: any, theme: any, _kb: any, done: (value?: string) => void) => {
         let busy: string | undefined;
         let notice: string | undefined = carried;
+        let showHelp = false;
         let cachedLines: string[] | undefined;
         let cachedWidth = -1;
         const invalidate = () => { cachedLines = undefined; cachedWidth = -1; };
@@ -287,29 +288,14 @@ export default function missions(pi: ExtensionAPI, options = {}) {
           render(width: number): string[] {
             if (cachedLines && cachedWidth === width) return cachedLines;
             const m = model();
-            const name = m.handle || target;
-            const lines: string[] = [];
-            const push = (line: string) => { lines.push(truncateToWidth(line, width, "…")); };
-            const gap = Math.max(1, width - visibleWidth(name) - visibleWidth(m.statusLine));
-            push(theme.fg("accent", theme.bold(name)) + " ".repeat(gap) + theme.fg(m.tone, m.statusLine));
-            if (m.error) push(theme.fg("error", m.error));
-            for (const row of m.rows) {
-              const status = row.status ? theme.fg(row.tone, row.status) : "";
-              const column = LABEL_COLUMN + 1;
-              const budget = Math.max(8, width - column - (row.status ? visibleWidth(row.status) + 1 : 0));
-              const value = truncateToWidth(row.value, budget, "…");
-              const used = column + visibleWidth(value) + (row.status ? visibleWidth(row.status) + 1 : 0);
-              push(theme.fg("dim", row.label.padEnd(LABEL_COLUMN)) + " " + theme.fg(row.tone, value) + " ".repeat(Math.max(1, width - used)) + status);
+            // The box owns the whole layout: frame, groups, and the key footer.
+            // A busy or finished action gets one dim line inside the box.
+            const lines = renderPanel(m, width, theme, { visibleWidth, truncateToWidth }, { help: showHelp });
+            const tail = busy ? "running " + busy + "…" : notice;
+            if (tail) {
+              const cut = truncateToWidth(tail, Math.max(8, Math.min(width, 96) - 4), "…");
+              lines.splice(lines.length - 1, 0, theme.fg("dim", "│ " + cut));
             }
-            lines.push("");
-            // A disabled key keeps its place and dims, so the layout never jumps.
-            push(m.keys.map(k => k.enabled
-              ? theme.fg("accent", k.key) + " " + theme.fg("text", k.label)
-              : theme.fg("dim", k.key + " " + k.label)).join("   "));
-            const blocked = m.keys.filter(k => !k.enabled && k.action !== "close").map(k => `${k.key} ${k.action}: ${k.reason}`);
-            if (blocked.length) push(theme.fg("dim", blocked.join(" · ")));
-            if (busy) push(theme.fg("warning", "running " + busy + "…"));
-            else if (notice) push(theme.fg("dim", notice));
             cachedLines = lines; cachedWidth = width;
             return lines;
           },
@@ -317,6 +303,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
             if (matchesKey(data, Key.escape) || data === "q") { done(); return; }
             const action = actionForKey(data);
             if (!action) return;
+            if (action === "help") { showHelp = !showHelp; invalidate(); tui.requestRender(); return; }
             const entry = model().keys.find(k => k.action === action);
             if (!entry?.enabled) {
               notice = `${entry?.key || data} ${action}: ${entry?.reason || "cannot run now"}`;

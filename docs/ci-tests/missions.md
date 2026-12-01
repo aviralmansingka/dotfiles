@@ -153,7 +153,8 @@ process at all, and adopts the runtime from `mission show`; a launch that found
 the captain already seated reports `launched: false`.
 
 The panel cases test `panel.mjs` as pure data: the rows (plan line, checks with
-verdicts, owner, latest line), the captain signal (the ledger's
+verdicts, owner, latest line), the box renderer (capped width, grouped rows, one
+key footer, the `?` help list), the captain signal (the ledger's
 `state.runtime.session_id` only, closed when unread), the dimmed `captain only`
 edit keys, and the argv and preview of each edit. One CLI case attaches a
 session, confirms the ledger now names it captain, records a note through

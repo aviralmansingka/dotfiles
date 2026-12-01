@@ -16,6 +16,7 @@ export const PANEL_KEYS = [
   { key: "o", action: "open", label: "open in desk" },
   { key: "e", action: "edit", label: "edit step" },
   { key: "n", action: "note", label: "note" },
+  { key: "?", action: "help", label: "help" },
   { key: "esc", action: "close", label: "close" },
 ];
 
@@ -77,7 +78,7 @@ export function editableSteps(record) {
  *  this session is the captain and whether it holds the attempt token. */
 export function actionBlockReason(action, record, seat = {}) {
   const state = record?.state;
-  if (action === "close") return undefined;
+  if (action === "close" || action === "help") return undefined;
   if (!state) return "no mission record";
   if (action === "open") return undefined;
   if (CAPTAIN_ACTIONS.has(action)) {
@@ -152,29 +153,51 @@ function currentStep(mission, state) {
 }
 
 const STEP_MARKS = { passed: "✓", running: "▶", verifying: "▶", failed: "✗", needs_changes: "!" };
+const STEP_TONES = { passed: "success", running: "accent", verifying: "accent", failed: "error", needs_changes: "warning" };
+
+/** The plan as colored parts: a dim count, then one colored mark per step with
+ *  the current step bracketed and bold. The renderer paints parts; the tests
+ *  read them as text. */
+export function stepsParts(mission, state) {
+  const steps = mission.steps || [];
+  if (!steps.length) return [];
+  const done = steps.filter(step => state.steps?.[step.id]?.status === "passed").length;
+  const parts = [{ text: `${done}/${steps.length} passed  `, tone: "dim" }];
+  steps.forEach((step, index) => {
+    const status = state.steps?.[step.id]?.status;
+    const mark = STEP_MARKS[status] || "·";
+    const current = step.id === state.current_step;
+    const text = (current ? `[${step.id} ${mark}]` : `${step.id} ${mark}`) + (index === steps.length - 1 ? "" : " ");
+    parts.push({ text, tone: STEP_TONES[status] || "dim", bold: current });
+  });
+  return parts;
+}
 
 /** One line for the whole plan: a mark per step, the current one in brackets. */
 export function stepsLine(mission, state) {
-  const steps = mission.steps || [];
-  if (!steps.length) return "";
-  const done = steps.filter(step => state.steps?.[step.id]?.status === "passed").length;
-  const marks = steps.map(step => {
-    const mark = STEP_MARKS[state.steps?.[step.id]?.status] || "·";
-    return step.id === state.current_step ? `[${step.id} ${mark}]` : `${step.id} ${mark}`;
-  });
-  return `${done}/${steps.length} passed  ${marks.join(" ")}`;
+  return stepsParts(mission, state).map(part => part.text).join("").trimEnd();
 }
 
-/** The current step's checks, each with its latest verdict when one exists. */
-function checksLine(def, attempt) {
+/** The current step's checks with their newest verdicts, as colored parts. */
+export function checksParts(def, attempt) {
   const names = [...new Set([...(def?.checks || []), ...(has(def?.check) ? [def.check] : [])])];
   const results = attempt?.verifications?.at(-1)?.results || [];
   const verdict = name => results.find(r => r.check === name)?.verdict;
-  const verdicts = results.map(r => r.verdict);
-  const status = !results.length ? "" : verdicts.every(v => v === "pass" || v === "passed") ? "pass"
-    : verdicts.some(v => v === "fail" || v === "failed") ? "fail" : verdicts.at(-1);
-  const value = names.length ? names.map(n => verdict(n) ? `${n}:${verdict(n)}` : n).join(", ") : "";
-  return { value, status };
+  const parts = names.map((name, index) => {
+    const found = verdict(name);
+    const tone = /^pass/.test(found || "") ? "success" : /^fail/.test(found || "") ? "error" : "dim";
+    const glyph = /^pass/.test(found || "") ? "✓" : /^fail/.test(found || "") ? "✗" : "";
+    // A command preset is a shell line, not a name: the panel names the kind and
+    // leaves the exact command to `mission step show`.
+    const label = name.startsWith("cmd:") ? "cmd check" : name;
+    return { text: (index ? "  " : "") + label + (glyph ? " " + glyph : ""), tone };
+  });
+  const verdicts = results.map(result => result.verdict);
+  const passed = verdicts.filter(value => /^pass/.test(value || "")).length;
+  const failed = verdicts.some(value => /^fail/.test(value || ""));
+  const status = !results.length ? "" : `${failed ? "✗" : "✓"} ${passed}/${results.length}`;
+  const tone = !results.length ? "text" : failed ? "error" : "success";
+  return { parts, status, tone };
 }
 
 /** The newest line on the attempt: a progress summary, a trooper report, or a
@@ -204,21 +227,22 @@ function recordRows(record, now) {
   const mission = record.mission || {};
   const state = record.state || {};
   const rows = [];
-  const add = (label, value, status = "", tone = "text") => {
+  const add = (label, value, status = "", tone = "text", parts) => {
     if (!has(value)) return;
-    rows.push({ label, value: String(value), status: status || "", tone });
+    rows.push({ label, value: String(value), status: status || "", tone, ...(parts ? { parts } : {}) });
   };
   add("Goal", mission.goal);
-  add("Steps", stepsLine(mission, state));
+  add("Steps", stepsLine(mission, state), "", "text", stepsParts(mission, state));
   const step = currentStep(mission, state);
   if (step) add("Step", has(step.def?.title) ? `${step.id} · ${step.def.title}` : step.id,
-    words(STEP_LABELS, step.state?.status), step.state?.status === "failed" ? "error" : "text");
+    words(STEP_LABELS, step.state?.status), step.state?.status === "failed" ? "error" : "text",
+    [{ text: step.id + "  ", tone: "accent", bold: true }, { text: has(step.def?.title) ? step.def.title : "", tone: "text" }]);
   const attempts = state.attempts || [];
   const attempt = (state.active_attempt && attempts.find(a => a.id === state.active_attempt)) || attempts.at(-1);
   if (step) {
     const sameStep = attempt?.step === step.id ? attempt : undefined;
-    const checks = checksLine(sameStep?.step_definition || step.def, sameStep);
-    add("Checks", checks.value, checks.status, checks.status === "fail" ? "error" : "text");
+    const checks = checksParts(sameStep?.step_definition || step.def, sameStep);
+    add("Checks", checks.parts.map(part => part.text).join(""), checks.status, checks.tone, checks.parts);
   }
   if (attempt?.id) {
     const elapsed = attempt.status === "running" ? elapsedSince(attempt.started_at, now) : "";
@@ -229,7 +253,7 @@ function recordRows(record, now) {
   }
   add("Owner", ownerLine(state, attempt), "", "dim");
   const latest = latestEntry(attempt);
-  if (latest) add("Latest", latest.text, latest.who, "text");
+  if (latest) add("Latest", latest.text, latest.who, "dim");
   const pending = state.pending_checkpoint;
   if (pending) {
     const definition = (mission.checkpoints || []).find(checkpoint => checkpoint.id === pending);
@@ -242,10 +266,11 @@ function recordRows(record, now) {
   if (Number.isInteger(asks) && asks > 0) {
     add("Asks", `${asks} waiting for a human`, "", "warning");
   }
-  // The blocker row always states something: "none" is a fact the human reads.
+  // A blocker is the one row that exists only when it says something. An empty
+  // blocker is the normal case, so it is not a row.
   const progress = attempt?.progress || [];
   const blocker = [...progress].reverse().find(entry => has(entry.blocker))?.blocker;
-  rows.push({ label: "Blocker", value: blocker || "none", status: "", tone: blocker ? "error" : "dim" });
+  if (blocker) rows.push({ label: "Blocker", value: blocker, status: "", tone: "error" });
   return rows;
 }
 
@@ -255,7 +280,7 @@ export function buildPanelModel(input = {}) {
   const name = record?.handle || handle || "";
   if (!record) {
     const reason = error || (name ? `No record found for ${name}.` : "A mission handle is required.");
-    return { handle: name, status: "", statusLine: "", tone: "error", rows: [], keys: panelActions(undefined, seat), error: reason, captain: false };
+    return { handle: name || "mission", status: "", statusLine: "", tone: "error", rows: [], keys: panelActions(undefined, seat), error: reason, captain: false };
   }
   const state = record.state || {};
   const status = state.status || "unknown";
@@ -324,4 +349,105 @@ export function editPreview({ handle, step, field, before, after, args }) {
     ? [`Add a note to ${handle}:`, "", show(after)]
     : [`Edit ${step} ${field} in ${handle}`, "", "Before:", show(before), "", "After:", show(after)];
   return [...lines, "", "Runs: mission " + args.map(a => /\s/.test(a) ? JSON.stringify(a) : a).join(" ")].join("\n");
+}
+
+/** The panel never runs wider than this: a wide pane keeps the eye on one block
+ *  instead of pushing statuses to the far edge. */
+export const PANEL_WIDTH = 96;
+
+/** Reading order inside the box: what the mission is, what runs now, what is
+ *  new or waiting. A blank line separates the groups. */
+const PANEL_GROUPS = [["Goal", "Steps"], ["Step", "Checks", "Attempt", "Owner"], ["Latest", "Review", "Asks", "Blocker"]];
+
+/** The whole panel as lines. Pure: `tools` supplies pi-tui's width helpers and
+ *  `theme` supplies the colors, so the test suite renders it without a TUI. */
+export function renderPanel(model, width, theme, tools = {}, options = {}) {
+  const visible = tools.visibleWidth || (text => String(text).length);
+  const truncate = tools.truncateToWidth || ((text, size) => text);
+  const { help = false } = options;
+  const box = Math.max(32, Math.min(PANEL_WIDTH, width));
+  const inner = box - 4;
+  const paint = parts => parts.map(part => {
+    const text = part.bold ? theme.bold(part.text) : part.text;
+    return part.tone ? theme.fg(part.tone, text) : text;
+  }).join("");
+  const plainWidth = parts => parts.reduce((total, part) => total + visible(part.text), 0);
+  const fill = size => " ".repeat(Math.max(0, size));
+  const edge = text => theme.fg("dim", text);
+  const body = parts => edge("│ ") + paint(parts) + fill(inner - plainWidth(parts)) + edge(" │");
+  const blank = () => edge("│ ") + fill(inner) + edge(" │");
+
+  // A part list clipped to a budget: the last part that overflows is cut, and
+  // the rest is dropped, so a colored run never leaks past the border.
+  const clip = (parts, budget) => {
+    const out = [];
+    let left = budget;
+    for (const part of parts) {
+      const size = visible(part.text);
+      if (size <= left) { out.push(part); left -= size; continue; }
+      if (left > 1) out.push({ ...part, text: truncate(part.text, left) });
+      break;
+    }
+    return out;
+  };
+
+  const title = model.handle || "mission";
+  const status = model.statusLine || "";
+  const topFill = Math.max(0, box - 8 - visible(title) - visible(status));
+  const lines = [
+    edge("╭─ ") + theme.fg("accent", theme.bold(title)) + edge(" " + "─".repeat(topFill) + " ") +
+      (status ? theme.fg(model.tone || "text", status) : "") + edge(" ─╮"),
+  ];
+
+  if (help) {
+    lines.push(blank());
+    for (const entry of model.keys) {
+      // A key that works needs no reason: the blank space says it is ready.
+      const reason = entry.enabled ? "" : entry.reason || "";
+      const key = [{ text: entry.key.padEnd(4), tone: entry.enabled ? "accent" : "dim", bold: entry.enabled }];
+      const label = [{ text: entry.label.padEnd(15), tone: entry.enabled ? "text" : "dim" }];
+      lines.push(body([...key, ...label, { text: reason, tone: entry.enabled ? "success" : "dim" }]));
+    }
+    lines.push(blank());
+  } else if (model.error) {
+    lines.push(body([{ text: model.error, tone: "error" }]));
+  } else {
+    const shown = new Set();
+    PANEL_GROUPS.forEach((group, index) => {
+      const rows = group.flatMap(label => model.rows.filter(row => row.label === label));
+      if (!rows.length) return;
+      if (index) lines.push(blank());
+      rows.forEach(showing => shown.add(showing));
+      for (const row of rows) {
+        const parts = row.parts?.length ? row.parts : [{ text: row.value, tone: row.tone }];
+        const statusParts = row.status ? [{ text: row.status, tone: row.tone }] : [];
+        const room = Math.max(6, inner - LABEL_COLUMN - 1 - (row.status ? visible(row.status) + 2 : 0));
+        const value = clip(parts, room);
+        const gap = Math.max(1, inner - LABEL_COLUMN - 1 - plainWidth(value) - (row.status ? visible(row.status) : 0));
+        lines.push(body([
+          { text: row.label.padEnd(LABEL_COLUMN), tone: "dim" }, { text: " " },
+          ...value, { text: fill(gap) }, ...statusParts,
+        ]));
+      }
+    });
+    // A row outside the declared groups still shows: a new fact must not vanish.
+    const extra = model.rows.filter(row => !shown.has(row));
+    for (const row of extra) {
+      lines.push(body([{ text: row.label.padEnd(LABEL_COLUMN), tone: "dim" }, { text: " " }, { text: row.value, tone: row.tone }]));
+    }
+  }
+
+  // Only the keys that work now, plus help and close: the row always fits, and
+  // `?` explains every dimmed key with its reason.
+  const keys = help
+    ? [{ key: "?", label: "back" }, { key: "esc", label: "close" }]
+    : [...model.keys.filter(entry => entry.enabled && entry.action !== "close" && entry.action !== "help"), { key: "?", label: "help" }, { key: "esc", label: "close" }];
+  const footerParts = [];
+  keys.forEach((entry, index) => {
+    if (index) footerParts.push({ text: "   " });
+    footerParts.push({ text: entry.key, tone: "accent", bold: true }, { text: " " + entry.label, tone: "text" });
+  });
+  const footerFill = Math.max(0, box - 5 - plainWidth(footerParts));
+  lines.push(edge("╰─ ") + paint(footerParts) + edge(" " + "─".repeat(footerFill) + "╯"));
+  return lines;
 }
