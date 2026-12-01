@@ -71,12 +71,20 @@ const OWNER_VALUE = "pi-worktree";
 export type MuxSurface = "herdr" | "rex";
 
 /**
- * Detect the multiplexer. A Rex block (REX_SESSION + REX_BLOCK) wins over a
- * stale HERDR_ENV inherited from an outer Herdr pane, because Rex owns the
- * innermost tabs in that case.
+ * Detect the multiplexer. A Rex block (REX_BLOCK beside any other Rex marker)
+ * wins over a stale HERDR_ENV inherited from an outer Herdr pane, because Rex
+ * owns the innermost tabs in that case.
+ *
+ * REX_SESSION does not survive every way a Rex pane starts: one the app
+ * re-attached after a restart, or one a wrapper launched, keeps REX_BLOCK and
+ * REX_SERVER/TERM_PROGRAM=rex but loses the session id. Requiring REX_SESSION
+ * made those live panes read as a bare shell and refused the tool. The block
+ * still names the pane, and its session is resolved on demand.
  */
 export function detectSurface(env: NodeJS.ProcessEnv = process.env): MuxSurface | null {
-	if (env.REX_SESSION && env.REX_BLOCK) return "rex";
+	const rexMarked =
+		Boolean(env.REX_SESSION) || Boolean(env.REX_SERVER) || env.TERM_PROGRAM === "rex";
+	if (env.REX_BLOCK && rexMarked) return "rex";
 	if (env.HERDR_ENV === "1" && env.HERDR_PANE_ID) return "herdr";
 	return null;
 }
@@ -317,6 +325,18 @@ function rexJson(args: string[]): Record<string, any> | null {
 	}
 }
 
+/**
+ * Session that owns a block, or null when Rex cannot answer. Read through
+ * `rex block inspect <block> --json`, which reports `session_id` without any
+ * other scoping. Used when this pane has REX_BLOCK but no REX_SESSION.
+ */
+export function rexSessionForBlock(blockId: string): string | null {
+	if (!blockId) return null;
+	const info = rexJson(["block", "inspect", blockId, "--json"]);
+	const id = info?.session_id;
+	return typeof id === "string" && id.trim() !== "" ? id.trim() : null;
+}
+
 /** Tab label for a worktree: the π glyph plus the branch slug. */
 export function rexTabLabel(branch: string): string {
 	return `π ${labelFor(branch)}`;
@@ -540,11 +560,13 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 				// One tab per worktree, inside the repository's own session — the Rex
 				// analogue of the Herdr workspace the worktree joins. Keyed by label, so a
 				// repeat call reuses the tab instead of stacking a second one.
-				const rexSessionId = process.env.REX_SESSION?.trim();
+				const rexSessionId =
+					process.env.REX_SESSION?.trim() ||
+					rexSessionForBlock(process.env.REX_BLOCK?.trim() ?? "");
 				if (!rexSessionId) {
 					return fail(
-						`The worktree is ready at ${worktreePath} (branch ${branch}), but this session has no ` +
-							`REX_SESSION, so no tab could be opened. Start one with ` +
+						`The worktree is ready at ${worktreePath} (branch ${branch}), but Rex named no session ` +
+							`for this pane, so no tab could be opened. Start one with ` +
 							`\`rex window new ${rexTabLabel(branch)} -c ${worktreePath} -- pi\`.`,
 						{ branch, path: worktreePath, surface },
 					);
