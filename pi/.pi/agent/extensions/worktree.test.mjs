@@ -77,6 +77,30 @@ try {
 	);
 	assert.equal(ext.ownershipKey("feat/x"), "branch.feat/x.piWorktree");
 
+	// --- surface detection: REX_BLOCK alone is enough, Herdr is unchanged ---
+	assert.equal(ext.detectSurface({ REX_BLOCK: "block:1" }), "rex", "REX_BLOCK alone is a Rex surface");
+	assert.equal(
+		ext.detectSurface({ REX_SESSION: "session:1", REX_BLOCK: "block:1" }),
+		"rex",
+		"REX_SESSION plus REX_BLOCK is the same surface",
+	);
+	assert.equal(
+		ext.detectSurface({ REX_SESSION: "session:1" }),
+		null,
+		"REX_SESSION alone names no block, so it is not a Rex surface",
+	);
+	assert.equal(ext.detectSurface({}), null);
+	assert.equal(
+		ext.detectSurface({ REX_BLOCK: "block:1", HERDR_ENV: "1", HERDR_PANE_ID: "wT:p0" }),
+		"rex",
+		"an inner Rex block wins over Herdr env inherited from an outer pane",
+	);
+	assert.equal(
+		ext.detectSurface({ HERDR_ENV: "1", HERDR_PANE_ID: "wT:p0" }),
+		"herdr",
+		"the Herdr path is unchanged",
+	);
+
 	// --- pure decision table ---
 	const entry = (path, branch) => ({ path, branch, head: "abc", bare: false, detached: false });
 	const opts = (over) => ({
@@ -157,8 +181,9 @@ esac
 	mkdirSync(fakePath, { recursive: true });
 
 	// Fake rex: records argv and serves the answers the Rex worktree path
-	// needs (`ls` for label reuse, `session inspect` for the root block, `new`
-	// for a fresh session).
+	// needs (`block inspect` for the owning session, `ls` for label reuse,
+	// `window inspect` for the block, `new` for a fresh tab). WT_REX_BLOCK_FAIL
+	// stands in for a block Rex cannot read.
 	const rexCapture = join(root, "rex-calls");
 	writeFileSync(
 		join(bin, "rex"),
@@ -166,6 +191,13 @@ esac
 printf '%s\\n' "$@" >> "$WT_REX_CAPTURE"
 printf '%s\\n' --call-- >> "$WT_REX_CAPTURE"
 case "$1:$2" in
+	block:inspect)
+		if [ "$WT_REX_BLOCK_FAIL" = 1 ]; then
+			echo 'block not found' >&2
+			exit 1
+		fi
+		printf '%s\\n' "$WT_REX_BLOCK_INFO"
+		;;
 	window:ls)
 		printf '%s\\n' "$WT_REX_LIST"
 		;;
@@ -287,6 +319,7 @@ esac
 		process.env.WT_TEST_OPEN_PATH = join(root, "open-worktree");
 		process.env.WT_REX_CAPTURE = rexCapture;
 		process.env.WT_REX_LIST = '{"windows":[]}';
+		process.env.WT_REX_BLOCK_INFO = '{"session_id":"session:test"}';
 		process.env.WT_REX_NEW =
 			'{"window_id":"window:wt","block_ids":["block:wt"]}';
 
@@ -582,8 +615,9 @@ esac
 		}
 
 		// Rex: no worktree CLI, so the tool runs git itself and opens one durable
-		// session per worktree — `rex new <label> -c <checkout> -- pi`, no
-		// subagent and no adoption.
+		// tab per worktree in the repository's own session — no subagent and no
+		// adoption. REX_BLOCK alone identifies the surface; the owning session is
+		// read from that block, never from REX_SESSION.
 		{
 			clearCalls();
 			clearRexCalls();
@@ -593,11 +627,14 @@ esac
 			const savedHome = process.env.HOME;
 			delete process.env.HERDR_ENV;
 			delete process.env.HERDR_PANE_ID;
-			process.env.REX_SESSION = "session:test";
+			// A captain pane: Rex sets REX_BLOCK and no REX_SESSION.
+			delete process.env.REX_SESSION;
 			process.env.REX_BLOCK = "block:test";
 			process.env.HOME = homeRoot;
 			process.env.WT_REX_LIST = '{"windows":[]}';
+			process.env.WT_REX_BLOCK_INFO = '{"session_id":"session:resolved"}';
 			try {
+				assert.equal(process.env.REX_SESSION, undefined, "the case runs with REX_BLOCK only");
 				const { isError, text, details } = await finish(
 					run({ branch: "dark-mode", task: "build the dark-mode toggle" }, repo),
 				);
@@ -614,23 +651,30 @@ esac
 				assert.equal(existsSync(join(expectedPath, ".git")), true, "the checkout exists on disk");
 				assert.deepEqual(
 					rexCalls()[0],
-					["window", "ls", "-s", "session:test", "--json"],
-					"the tool looks for the worktree's tab in this repository's session first",
+					["block", "inspect", "block:test", "--json"],
+					"the owning session is read from REX_BLOCK, not from an env var",
 				);
 				assert.deepEqual(
 					rexCalls()[1],
+					["window", "ls", "-s", "session:resolved", "--json"],
+					"the tool looks for the worktree's tab in the block's own session first",
+				);
+				assert.deepEqual(
+					rexCalls()[2],
 					[
-						"window", "new", "-s", "session:test", "π dark-mode",
-						"--focus=false", "-c", expectedPath, "--json", "--", "pi",
+						"window", "new", "-s", "session:resolved", "π dark-mode",
+						"--focus=false", "-c", expectedPath, "--json", "--",
+						"env", "REX_SESSION=session:resolved", "pi",
 						"build the dark-mode toggle",
 					],
-					"one tab per worktree, in the caller's session, unfocused, running an ordinary pi on its task",
+					"one tab in the resolved session, unfocused, with REX_SESSION set inside the child for nested calls",
 				);
-				assert.equal(details.session, "session:test", "the tab joins the repository's session");
+				assert.equal(details.session, "session:resolved", "the tab joins the block's session");
 				assert.equal(details.tab, "π dark-mode");
 				assert.equal(details.pane, "block:wt");
 				assert.equal(details.label, "dark-mode");
 				assert.equal(details.startedPi, true);
+				assert.equal(details.dispatched, true, "a Rex tab takes the task at startup");
 				assert.equal(spawnCalls.length, 0, "no subagent and no worktree-session adoption");
 				assert.equal(calls().length, 0, "Rex is created with git and rex, never through Herdr");
 
@@ -643,10 +687,11 @@ esac
 				);
 				assert.equal(dispatched.isError, false, dispatched.text);
 				assert.deepEqual(
-					rexCalls()[1],
+					rexCalls()[2],
 					[
-						"window", "new", "-s", "session:test", "π rex-task",
-						"--focus=false", "-c", dispatched.details.path, "--json", "--", "pi",
+						"window", "new", "-s", "session:resolved", "π rex-task",
+						"--focus=false", "-c", dispatched.details.path, "--json", "--",
+						"env", "REX_SESSION=session:resolved", "pi",
 						"fix the failing suite",
 					],
 					"the tab starts as `pi <task>`, so no send can race the shell",
@@ -677,7 +722,7 @@ esac
 				assert.equal(again.isError, false, again.text);
 				assert.equal(again.details.mode, "reused");
 				assert.equal(again.details.path, expectedPath);
-				assert.equal(again.details.session, "session:test");
+				assert.equal(again.details.session, "session:resolved");
 				assert.equal(again.details.pane, "block:wt");
 				assert.equal(again.details.startedPi, false, "a reused tab is never relaunched");
 				assert.match(again.text, /task: not sent \(the tab already existed\)/);
@@ -698,16 +743,154 @@ esac
 			}
 		}
 
-		// Rex session failure: the worktree stays and the error names the way out.
+		// REX_SESSION plus REX_BLOCK: the block still decides, so a stale or
+		// borrowed REX_SESSION cannot redirect the tab to another session.
+		{
+			clearCalls();
+			clearRexCalls();
+			const repo = makeRepo();
+			const homeRoot = mkdtempSync(join(tmpdir(), "worktree-home-"));
+			const savedHome = process.env.HOME;
+			delete process.env.HERDR_ENV;
+			delete process.env.HERDR_PANE_ID;
+			process.env.REX_SESSION = "session:from-env";
+			process.env.REX_BLOCK = "block:both";
+			process.env.HOME = homeRoot;
+			process.env.WT_REX_LIST = '{"windows":[]}';
+			process.env.WT_REX_BLOCK_INFO = '{"session_id":"session:owner"}';
+			try {
+				const { isError, text, details } = await finish(
+					run({ branch: "both-env", task: "check the block wins" }, repo),
+				);
+				assert.equal(isError, false, text);
+				assert.deepEqual(rexCalls()[0], ["block", "inspect", "block:both", "--json"]);
+				assert.equal(details.session, "session:owner", "the block owns the session, not REX_SESSION");
+				assert.equal(
+					rexCalls()[2].includes("REX_SESSION=session:owner"),
+					true,
+					"the resolved id is what the new tab receives",
+				);				assert.equal(rexCalls()[2].includes("session:from-env"), false);
+			} finally {
+				if (savedHome === undefined) delete process.env.HOME;
+				else process.env.HOME = savedHome;
+				delete process.env.REX_SESSION;
+				delete process.env.REX_BLOCK;
+				process.env.HERDR_ENV = "1";
+				process.env.HERDR_PANE_ID = "wT:p0";
+				rmSync(homeRoot, { recursive: true, force: true });
+			}
+		}
+
+		// Neither REX_BLOCK nor a Herdr pane: refused before any checkout, and the
+		// message names both inputs.
+		{
+			const repo = makeRepo();
+			delete process.env.REX_BLOCK;
+			delete process.env.REX_SESSION;
+			delete process.env.HERDR_ENV;
+			clearRexCalls();
+			try {
+				const { isError, text } = await finish(run({ branch: "no-mux", task: "do the work" }, repo));
+				assert.equal(isError, true);
+				assert.match(text, /requires a session inside Herdr or Rex/);
+				assert.match(text, /HERDR_ENV \+ HERDR_PANE_ID, or REX_BLOCK/);
+				assert.deepEqual(rexCalls(), [], "no rex call when no block identifies the surface");
+			} finally {
+				process.env.HERDR_ENV = "1";
+				process.env.HERDR_PANE_ID = "wT:p0";
+			}
+		}
+
+		// `rex block inspect` failing: loud, actionable, and nothing on disk — the
+		// tool never falls back to the calling checkout.
 		{
 			const repo = makeRepo();
 			const homeRoot = mkdtempSync(join(tmpdir(), "worktree-home-"));
 			const savedHome = process.env.HOME;
 			delete process.env.HERDR_ENV;
 			delete process.env.HERDR_PANE_ID;
-			process.env.REX_SESSION = "session:test";
+			delete process.env.REX_SESSION;
+			process.env.REX_BLOCK = "block:unknown";
+			process.env.HOME = homeRoot;
+			process.env.WT_REX_BLOCK_FAIL = "1";
+			clearCalls();
+			clearRexCalls();
+			try {
+				const { isError, text } = await finish(run({ branch: "inspect-fail", task: "x" }, repo));
+				assert.equal(isError, true);
+				assert.match(text, /Could not read Rex block block:unknown/);
+				assert.match(text, /block not found/);
+				assert.match(text, /will not fall back to the current checkout/);
+				assert.deepEqual(rexCalls(), [["block", "inspect", "block:unknown", "--json"]], "no tab was attempted");
+				assert.equal(
+					existsSync(join(realpathSync(homeRoot), ".herdr", "worktrees", basename(repo))),
+					false,
+					"the session is resolved before any checkout, so a bad block leaves none",
+				);
+			} finally {
+				delete process.env.WT_REX_BLOCK_FAIL;
+				if (savedHome === undefined) delete process.env.HOME;
+				else process.env.HOME = savedHome;
+				delete process.env.REX_BLOCK;
+				process.env.HERDR_ENV = "1";
+				process.env.HERDR_PANE_ID = "wT:p0";
+				rmSync(homeRoot, { recursive: true, force: true });
+			}
+		}
+
+		// A block view that names no session: refused, never guessed.
+		{
+			const repo = makeRepo();
+			delete process.env.HERDR_ENV;
+			delete process.env.HERDR_PANE_ID;
+			delete process.env.REX_SESSION;
+			process.env.REX_BLOCK = "block:nameless";
+			process.env.WT_REX_BLOCK_INFO = '{"block":{"block_id":"block:nameless"}}';
+			clearRexCalls();
+			try {
+				const { isError, text } = await finish(run({ branch: "nameless", task: "x" }, repo));
+				assert.equal(isError, true);
+				assert.match(text, /Rex block block:nameless names no session_id/);
+				assert.match(text, /will not fall back to the current checkout/);
+				assert.equal(
+					rexCalls().some((call) => call[0] === "window"),
+					false,
+					"no tab without a session",
+				);
+			} finally {
+				process.env.WT_REX_BLOCK_INFO = '{"session_id":"session:test"}';
+				delete process.env.REX_BLOCK;
+				process.env.HERDR_ENV = "1";
+				process.env.HERDR_PANE_ID = "wT:p0";
+			}
+		}
+
+		// `rex` missing from PATH with REX_BLOCK set: refused by name, never
+		// resolved to a default session.
+		{
+			const savedPathForRex = process.env.PATH;
+			process.env.PATH = join(root, "no-such-bin");
+			try {
+				assert.throws(
+					() => ext.resolveRexSession("block:test"),
+					/REX_BLOCK=block:test is set, but the `rex` CLI is not on PATH/,
+				);
+			} finally {
+				process.env.PATH = savedPathForRex;
+			}
+		}
+
+		// Rex tab failure: the worktree stays and the error names the way out.
+		{
+			const repo = makeRepo();
+			const homeRoot = mkdtempSync(join(tmpdir(), "worktree-home-"));
+			const savedHome = process.env.HOME;
+			delete process.env.HERDR_ENV;
+			delete process.env.HERDR_PANE_ID;
+			delete process.env.REX_SESSION;
 			process.env.REX_BLOCK = "block:test";
 			process.env.HOME = homeRoot;
+			process.env.WT_REX_BLOCK_INFO = '{"session_id":"session:test"}';
 			const savedNew = process.env.WT_REX_NEW;
 			process.env.WT_REX_NEW = "not json";
 			try {
@@ -716,7 +899,7 @@ esac
 				);
 				assert.equal(isError, true);
 				assert.match(text, /its tab could not be opened/);
-				assert.match(text, /rex window new π rex-fail -c /);
+				assert.match(text, /rex window new -s session:test π rex-fail -c \S+ -- env REX_SESSION=session:test pi/);
 				assert.equal(existsSync(details.path), true, "the checkout survives a failed tab");
 			} finally {
 				process.env.WT_REX_NEW = savedNew;
@@ -755,6 +938,7 @@ esac
 			"WT_TEST_CAPTURE", "WT_TEST_PANE", "WT_TEST_PATH", "WT_TEST_BRANCH",
 			"WT_TEST_OPEN_PANE", "WT_TEST_OPEN_PATH", "WT_TEST_FAIL_CREATE", "WT_TEST_FAIL_PANE",
 			"WT_REX_CAPTURE", "WT_REX_LIST", "WT_REX_INSPECT", "WT_REX_NEW",
+			"WT_REX_BLOCK_INFO", "WT_REX_BLOCK_FAIL",
 		]) {
 			delete process.env[key];
 		}

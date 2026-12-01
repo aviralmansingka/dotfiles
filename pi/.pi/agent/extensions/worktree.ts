@@ -45,7 +45,12 @@
  * does the checkout AND yields the pane pi starts in — already inside the
  * repository's shared workspace. Rex has no worktree command, so this file
  * creates the checkout with `git worktree add` itself and adds one tab to the
- * repository's own session, its analogue of that workspace. Both surfaces share one
+ * repository's own session, its analogue of that workspace. Rex is detected
+ * from REX_BLOCK, and the owning session is read from that block with
+ * `rex block inspect <block> --json` (`.session_id`): REX_SESSION is absent in a
+ * captain pane, so it is never the source of truth. The resolved id goes to
+ * `rex window new -s`, to the steer line, and into the new tab through
+ * `env REX_SESSION=<id>` so a nested call resolves too. Both surfaces share one
  * worktree root (`~/.herdr/worktrees/<repo>/<type>-<slug>`) so a checkout
  * stays usable when the human switches multiplexers. The base is the repo's
  * LOCAL `main` by convention (the picker diffs against it); pass `base`
@@ -71,14 +76,71 @@ const OWNER_VALUE = "pi-worktree";
 export type MuxSurface = "herdr" | "rex";
 
 /**
- * Detect the multiplexer. A Rex block (REX_SESSION + REX_BLOCK) wins over a
- * stale HERDR_ENV inherited from an outer Herdr pane, because Rex owns the
- * innermost tabs in that case.
+ * Detect the multiplexer. REX_BLOCK alone marks a Rex surface: it is the one
+ * identity every process inside a Rex block carries, while REX_SESSION is not
+ * exported in every pane (a captain pane sets the block only). The block is not
+ * the session, though — `resolveRexSession` reads the owner from Rex itself.
+ * Rex wins over a stale HERDR_ENV inherited from an outer Herdr pane, because
+ * Rex owns the innermost tabs in that case. The Herdr test is unchanged.
  */
 export function detectSurface(env: NodeJS.ProcessEnv = process.env): MuxSurface | null {
-	if (env.REX_SESSION && env.REX_BLOCK) return "rex";
+	if (env.REX_BLOCK) return "rex";
 	if (env.HERDR_ENV === "1" && env.HERDR_PANE_ID) return "herdr";
 	return null;
+}
+
+/**
+ * Session id that owns `block`, read from `rex block inspect <block> --json`.
+ * The block is the only reliable datum — REX_SESSION is absent in a captain
+ * pane — so this never guesses and never falls back to a default session.
+ * Every failure mode throws an actionable error: `rex` missing from PATH, an
+ * unknown block, an unparseable answer, or a view that names no session.
+ */
+export function resolveRexSession(block: string): string {
+	const trimmed = block.trim();
+	if (!trimmed) {
+		throw new Error(
+			"REX_BLOCK is empty, so the owning Rex session cannot be read. " +
+				"Run this from a Rex block, or open the worktree by hand.",
+		);
+	}
+	let stdout: string;
+	try {
+		stdout = execFileSync("rex", ["block", "inspect", trimmed, "--json"], {
+			encoding: "utf8",
+			timeout: MUX_TIMEOUT_MS,
+			stdio: ["pipe", "pipe", "pipe"],
+		});
+	} catch (error: any) {
+		if (error?.code === "ENOENT") {
+			throw new Error(
+				`REX_BLOCK=${trimmed} is set, but the \`rex\` CLI is not on PATH, so the owning session ` +
+					"cannot be read. Put rex on PATH and call worktree again.",
+			);
+		}
+		const stderr = typeof error?.stderr === "string" ? error.stderr.trim() : "";
+		throw new Error(
+			`Could not read Rex block ${trimmed}: \`rex block inspect ${trimmed} --json\` failed ` +
+				`(${stderr || error?.message || String(error)}). Check the block with ` +
+				`\`rex block inspect ${trimmed} --json\`, then call worktree again.`,
+		);
+	}
+	let parsed: any;
+	try {
+		parsed = JSON.parse(stdout);
+	} catch {
+		throw new Error(
+			`\`rex block inspect ${trimmed} --json\` returned non-JSON output: ${stdout.slice(0, 200)}`,
+		);
+	}
+	const session = typeof parsed?.session_id === "string" ? parsed.session_id.trim() : "";
+	if (!session) {
+		throw new Error(
+			`Rex block ${trimmed} names no session_id, so its owning session is unknown. ` +
+				`Check it with \`rex block inspect ${trimmed} --json\`.`,
+		);
+	}
+	return session;
 }
 
 // --- git helpers -----------------------------------------------------------
@@ -358,9 +420,14 @@ export function openRexTab(
 	}
 	// The task rides in as pi's positional prompt, so the tab starts working it
 	// without a typed line and without a send race against shell startup.
+	// REX_SESSION rides along because Rex does not export it into every pane (a
+	// captain pane has the block only), and `rex --env` drops a REX_SESSION value
+	// it owns. `env` sets it inside the child, so the resolved id reaches that
+	// tab's pi and a nested worktree call resolves its own owner.
 	const out = mux("rex", [
 		"window", "new", "-s", session, label,
-		"--focus=false", "-c", cwd, "--json", "--", "pi",
+		"--focus=false", "-c", cwd, "--json", "--",
+		"env", `REX_SESSION=${session}`, "pi",
 		task,
 	]);
 	let parsed: any;
@@ -452,12 +519,30 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 			const surface = detectSurface();
 			if (!surface) {
 				return fail(
-					"The worktree tool requires a session inside Herdr or Rex. " +
-					"Start pi in one of them, or create the worktree by hand with `git worktree add`.",
+					"The worktree tool requires a session inside Herdr or Rex (HERDR_ENV + " +
+						"HERDR_PANE_ID, or REX_BLOCK). Start pi in one of them, or create " +
+						"the worktree by hand with `git worktree add`.",
 				);
 			}
 
-			// 2. Repo resolution — any checkout of the repo works; herdr resolves
+			// 1b. Rex session resolution - the owning session comes from the block,
+			// not from REX_SESSION (absent in a captain pane). Resolved before any
+			// checkout, so a bad block leaves nothing behind, and never defaulted to
+			// the current checkout or to the focused session.
+			let rexSessionId: string | null = null;
+			if (surface === "rex") {
+				try {
+					rexSessionId = resolveRexSession(process.env.REX_BLOCK ?? "");
+				} catch (error: any) {
+					return fail(
+						`${error?.message ?? String(error)} The worktree tool will not fall ` +
+							`back to the current checkout.`,
+						{ surface },
+					);
+				}
+			}
+
+			// 2. Repo resolution - any checkout of the repo works; herdr resolves
 			// repository identity from the shared git common dir.
 			const sessionCwd = typeof ctx?.cwd === "string" ? ctx.cwd : process.cwd();
 			let repo: string;
@@ -540,25 +625,18 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 				// One tab per worktree, inside the repository's own session — the Rex
 				// analogue of the Herdr workspace the worktree joins. Keyed by label, so a
 				// repeat call reuses the tab instead of stacking a second one.
-				const rexSessionId = process.env.REX_SESSION?.trim();
-				if (!rexSessionId) {
-					return fail(
-						`The worktree is ready at ${worktreePath} (branch ${branch}), but this session has no ` +
-							`REX_SESSION, so no tab could be opened. Start one with ` +
-							`\`rex window new ${rexTabLabel(branch)} -c ${worktreePath} -- pi\`.`,
-						{ branch, path: worktreePath, surface },
-					);
-				}
+				const rexSession = rexSessionId!;
 				try {
-					const opened = openRexTab(rexSessionId, branch, worktreePath, task);
+					const opened = openRexTab(rexSession, branch, worktreePath, task);
 					rootPane = opened.pane;
-					surfaceSession = rexSessionId;
+					surfaceSession = rexSession;
 					startedPi = opened.created;
 				} catch (error: any) {
 					return fail(
 						`The worktree is ready at ${worktreePath} (branch ${branch}), but its tab could not be ` +
 							`opened: ${error?.message ?? String(error)}. Start one with ` +
-							`\`rex window new ${rexTabLabel(branch)} -c ${worktreePath} -- pi\`.`,
+							`\`rex window new -s ${rexSession} ${rexTabLabel(branch)} -c ${worktreePath} ` +
+							`-- env REX_SESSION=${rexSession} pi\`.`,
 						{ branch, path: worktreePath, surface },
 					);
 				}

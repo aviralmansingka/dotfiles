@@ -36,7 +36,11 @@ checkout. A tab per worktree multiplies durable sessions, and a subagent inherit
 `pi/.pi/agent/extensions/worktree.ts` registers the `worktree`
 tool: it creates or reuses `~/.herdr/worktrees/<repo>/<type>-<slug>` from local `main` (always `--no-focus`) and
 opens that checkout as a tab in the repository's own session — `herdr pane run <pane> pi` under
-Herdr, `rex window new -s $REX_SESSION "π <slug>" --focus=false -c <checkout> -- pi "<task>"` under Rex. A Rex
+Herdr, `rex window new -s <session> "π <slug>" --focus=false -c <checkout> -- env REX_SESSION=<session> pi
+"<task>"` under Rex. Rex is detected from `REX_BLOCK` alone (a captain pane sets no `REX_SESSION`), and
+`<session>` is read from that block with `rex block inspect $REX_BLOCK --json` (`.session_id`) — never guessed,
+never taken from an env var, so an unreadable block fails loudly instead of falling back to the current checkout.
+`rex --env` drops a `REX_SESSION` value, so the id reaches the tab through `env` instead. A Rex
 session is the analogue of a Herdr workspace, not of a worktree row, so a worktree never gets a session of its
 own; the tab
 is keyed by that label and reused on a repeat call. A reused worktree never starts a second pi.
