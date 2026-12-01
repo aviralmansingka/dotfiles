@@ -32,7 +32,7 @@ fallback() {
 }
 
 case "$url" in
-    http://*|https://*) ;;
+    http://*|https://*|file://*) ;;
     *) fallback ;;
 esac
 case "$url" in

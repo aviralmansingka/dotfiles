@@ -42,11 +42,17 @@ static void scheduleQuit(void) {
 @implementation AppDelegate
 
 - (void)applicationWillFinishLaunching:(NSNotification *)note {
-    [[NSAppleEventManager sharedAppleEventManager]
-        setEventHandler:self
-            andSelector:@selector(handleGetURL:withReply:)
-          forEventClass:kInternetEventClass
-             andEventID:kAEGetURL];
+    NSAppleEventManager *manager = [NSAppleEventManager sharedAppleEventManager];
+    [manager setEventHandler:self
+                 andSelector:@selector(handleGetURL:withReply:)
+               forEventClass:kInternetEventClass
+                  andEventID:kAEGetURL];
+    // Double-clicking an .html file arrives as an open-document event, not as a
+    // URL event, so both paths must route through tb-router.
+    [manager setEventHandler:self
+                 andSelector:@selector(handleOpenDocuments:withReply:)
+               forEventClass:kCoreEventClass
+                  andEventID:kAEOpenDocuments];
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
@@ -55,6 +61,19 @@ static void scheduleQuit(void) {
                    dispatch_get_main_queue(), ^{
         if (gHandled == 0) [NSApp terminate:nil];
     });
+}
+
+- (void)handleOpenDocuments:(NSAppleEventDescriptor *)event withReply:(NSAppleEventDescriptor *)reply {
+    NSAppleEventDescriptor *list = [event paramDescriptorForKeyword:keyDirectObject];
+    for (NSInteger index = 1; index <= list.numberOfItems; index++) {
+        NSAppleEventDescriptor *item = [list descriptorAtIndex:index];
+        NSURL *fileURL = [NSURL URLWithString:item.stringValue];
+        if (fileURL.isFileURL) {
+            gHandled += 1;
+            route(fileURL.absoluteString);
+        }
+    }
+    if (gHandled > 0) scheduleQuit();
 }
 
 - (void)handleGetURL:(NSAppleEventDescriptor *)event withReply:(NSAppleEventDescriptor *)reply {

@@ -106,6 +106,11 @@ Every decision appends one line to
 ## Limits
 
 - macOS only. Linux hosts would need an equivalent `xdg-open` handler.
+- Local HTML files open in a layer too. The app declares `public.html` and
+  `public.xhtml` as Viewer types and handles `kAEOpenDocuments`, so
+  double-clicking an `.html` file or running `open file.html` reaches
+  `tb-router` as a `file://` URL. Without both pieces macOS answers "TB URL
+  Router cannot open files in the 'HTML text' format".
 - The layer opens in the configured session, not necessarily the tab you
   clicked in: macOS gives the handler no Rex context and System Events window
   titles are unavailable without accessibility permissions.
