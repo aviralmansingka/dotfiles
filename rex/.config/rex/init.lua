@@ -322,13 +322,110 @@ rex.action{
 rex.bind("cmd+shift+=", "block_resize", { direction = "grow" })
 rex.bind("cmd+shift+-", "block_resize", { direction = "shrink" })
 
--- Minimize or restore the floating layer that holds the focused block (C-a m).
--- A restored layer is raised and focused, so this one key both hides a floating
--- subagent and brings it back.
+-- Minimize or restore a floating layer (C-a m). A float in view is hidden and
+-- remembered. With nothing in view the float used last comes back, and a
+-- session that never used one opens the first float of FLOATS. One key covers
+-- the floating subagent case and the tool layers together.
+--
+-- A hide gives focus back to the block that had it before the float came up, so
+-- the layout returns as the human left it. A restore raises and focuses the
+-- layer, and puts its window in front when the float lives in another one.
+-- Neither path makes a layer: a restore is the layer the server kept, and the
+-- list below opens through each float's own action, which finds its layer
+-- before it builds a new one.
+
+-- The floats this config offers, in the order a press reaches for one when no
+-- float has been used yet. Each entry is the action that opens its float, so
+-- the machinery for a float keeps one definition in its own file.
+local FLOATS = { "lazygit", "gh_dash", "tuicr_float" }
+
+-- How far back the focus history may be read for the block that had focus
+-- before the float came up. Focus moves inside a float, so one step back is not
+-- always the answer.
+local FOCUS_STEPS = 10
+
+-- float_last is the layer each session used most recently, which is the one the
+-- next press brings back. It is config state, so a reload starts it empty and
+-- the list above decides.
+local float_last = {}
+
+-- float_in_view is the layer to hide: the one holding the focused block first,
+-- so a press hides what the human is in, else the topmost one over the layout.
+local function float_in_view(window)
+  local top
+  for _, layer in ipairs(window.layers or {}) do
+    if layer.kind == "floating" and layer.state ~= "minimized" then
+      for _, block in ipairs(layer.blocks or {}) do
+        if block.block_id == window.focused_block_id then return layer end
+      end
+      top = layer
+    end
+  end
+  return top
+end
+
+local function holds_block(layer, block_id)
+  if block_id == nil then return false end
+  for _, block in ipairs(layer.blocks or {}) do
+    if block.block_id == block_id then return true end
+  end
+  return false
+end
+
+-- block_in is true while the window still holds the block, so a block that a
+-- close took away is never a focus target.
+local function block_in(window, block_id)
+  for _, layer in ipairs(window.layers or {}) do
+    if holds_block(layer, block_id) then return true end
+  end
+  return false
+end
+
+-- float_layer finds a layer the session still holds. A layer belongs to one
+-- window, so a remembered id is looked up across the session: bringing it back
+-- there is still one layer, never a second copy.
+local function float_layer(view, layer_id)
+  if layer_id == nil then return nil end
+  for _, win in ipairs(view.windows or {}) do
+    for _, layer in ipairs(win.layers or {}) do
+      if layer.layer_id == layer_id then return layer end
+    end
+  end
+  return nil
+end
+
+-- focus_back is the block that takes focus again after the float is hidden.
+-- Focus outside the float already marks it: the human moved there before the
+-- press. Focus inside the float is read back through the server's focus
+-- history, skipping the blocks in the float; that read must run before the
+-- layer is hidden. No usable block means focus stays where Rex puts it after
+-- the hide.
+local function focus_back(session_id, window, layer)
+  local focused = window.focused_block_id
+  if focused ~= nil and not holds_block(layer, focused) then return focused end
+
+  local cursor
+  for _ = 1, FOCUS_STEPS do
+    local ok, back = pcall(rex.call, "focus_history.reverse", {
+      session_id = session_id,
+      window_id = window.window_id,
+      cursor = cursor,
+    })
+    if not ok or type(back) ~= "table" or back.block_id == nil then return nil end
+    if not holds_block(layer, back.block_id) then
+      if block_in(window, back.block_id) then return back.block_id end
+      return nil
+    end
+    if back.reversed ~= true then return nil end
+    cursor = back.cursor
+  end
+  return nil
+end
+
 rex.action{
   name = "layer_minimize",
-  title = "Minimize or Restore the Floating Layer",
-  description = "Toggle the state of the floating layer holding the focused block.",
+  title = "Minimize or Restore a Floating Layer",
+  description = "Hide the floating layer in view, or bring back the one used last.",
   category = "Panes",
   run = function(ctx, args)
     local session_id = ctx.session_id or rex.session_id
@@ -336,27 +433,49 @@ rex.action{
     if view == nil then error(err, 0) end
     local window = active_window(view)
     if window == nil then error("no active window", 0) end
-    local found
-    for _, layer in ipairs(window.layers or {}) do
-      if layer.kind == "floating" then
-        for _, block in ipairs(layer.blocks or {}) do
-          if block.block_id == window.focused_block_id then found = layer end
-        end
+
+    -- A float is in view: hide it, remember it, and give the layout back.
+    local shown = float_in_view(window)
+    if shown ~= nil then
+      local back = focus_back(session_id, window, shown)
+      local r, e = rex.session.set_layer_state{
+        session_id = session_id,
+        layer_id = shown.layer_id,
+        state = "minimized",
+      }
+      if r == nil then error(e, 0) end
+      float_last[session_id] = shown.layer_id
+      if back == nil then
+        return { layer_id = shown.layer_id, state = "minimized" }
+      end
+      local f, fe = rex.session.focus_block{ session_id = session_id, block_id = back }
+      if f == nil then error(fe, 0) end
+      return { layer_id = shown.layer_id, state = "minimized", focus = back }
+    end
+
+    -- Nothing in view: the float used last comes back, in its own window.
+    local last = float_layer(view, float_last[session_id])
+    if last ~= nil then
+      local r, e = rex.session.set_layer_state{
+        session_id = session_id,
+        layer_id = last.layer_id,
+        state = "normal",
+        focus = true,
+      }
+      if r == nil then error(e, 0) end
+      return { layer_id = last.layer_id, state = "normal" }
+    end
+
+    -- No float used yet: open the first one of the list, through its own
+    -- action, which restores a layer that exists instead of adding one.
+    for _, name in ipairs(FLOATS) do
+      local ok, opened = pcall(rex.invoke, name)
+      if ok and type(opened) == "table" and opened.layer_id ~= nil then
+        float_last[session_id] = opened.layer_id
+        return { opened = name, layer_id = opened.layer_id, state = opened.state }
       end
     end
-    if found == nil then
-      return { count = 0 }
-    end
-    local minimize = found.state ~= "minimized"
-    local new_state = minimize and "minimized" or "normal"
-    local r, e = rex.session.set_layer_state{
-      session_id = session_id,
-      layer_id = found.layer_id,
-      state = new_state,
-      focus = not minimize,
-    }
-    if r == nil then error(e, 0) end
-    return { layer_id = found.layer_id, state = new_state }
+    return { count = 0 }
   end,
 }
 rex.bind("ctrl+a>m", "layer_minimize")
