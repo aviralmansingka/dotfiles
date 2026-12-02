@@ -208,10 +208,78 @@ function tmuxSplit(cwd: string, files: string[]): string | null {
 	}
 }
 
+/** Quote one shell argument for the command a surface types into a pane. */
+function shellQuote(value: string): string {
+	return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+/** Whether this process runs inside a Rex block. REX_SESSION does not survive
+ *  every way a Rex pane starts (an app re-attach, a wrapper launch), so the
+ *  block beside any other Rex marker is what identifies the surface. */
+export function rexBlock(
+	env: { [key: string]: string | undefined } = process.env,
+): string | null {
+	const block = env.REX_BLOCK?.trim();
+	if (!block) return null;
+	const marked = Boolean(env.REX_SESSION) || Boolean(env.REX_SERVER) || env.TERM_PROGRAM === "rex";
+	return marked ? block : null;
+}
+
+/** Split a Rex block to the right of this one and start nvim in it with an RPC
+ *  socket, so focus-buffer can drive that block too. Returns the socket, or
+ *  null when this session is not inside Rex or Rex refused the split. */
+function rexSplit(cwd: string, files: string[], block: string): string | null {
+	const socketPath = join(tmpdir(), `pi-nvim-${process.pid}-${Date.now()}.sock`);
+	const configHome = dotfilesConfigHome(cwd);
+	const scope = process.env.REX_SESSION?.trim();
+	// `rex split` runs the command through the login shell, so one call places
+	// the block and starts the editor: nothing can race the new block's shell.
+	const line = [
+		"cd", shellQuote(cwd), "&&",
+		...(configHome ? ["env", `XDG_CONFIG_HOME=${shellQuote(configHome)}`] : []),
+		"nvim", "--listen", shellQuote(socketPath),
+		...files.map(shellQuote),
+	].join(" ");
+	const splitArgs = [
+		"split", ...(scope ? ["-s", scope] : []), "-b", block,
+		"--split=right", "--focus=false", "--json", "--", line,
+	];
+	let created = "";
+	try {
+		const out = syncExecImpl("rex", splitArgs, {
+			encoding: "utf-8", timeout: NVIM_TIMEOUT_MS, stdio: ["pipe", "pipe", "pipe"],
+		});
+		created = parseRexBlock(out);
+	} catch {
+		return null;
+	}
+	if (!created) return null;
+	return socketPath;
+}
+
+/** Read the block id out of a `rex split` JSON answer. */
+function parseRexBlock(out: string): string | null {
+	try {
+		const parsed = JSON.parse(out) as {
+			block_id?: string;
+			block?: { block_id?: string };
+			result?: { block_id?: string; block?: { block_id?: string } };
+		};
+		const id =
+			parsed?.block_id ??
+			parsed?.block?.block_id ??
+			parsed?.result?.block_id ??
+			parsed?.result?.block?.block_id;
+		return typeof id === "string" && id !== "" ? id : null;
+	} catch {
+		return null;
+	}
+}
+
 /**
- * Open vim for `cwd` and `rawArgs`. The only automatic placement is a tmux
- * split; every other terminal gets the manual command, because a multiplexer
- * this module cannot drive must not be guessed at.
+ * Open vim for `cwd` and `rawArgs`. Rex and tmux are the surfaces this module
+ * can drive; every other terminal gets the manual command, because a
+ * multiplexer it cannot drive must not be guessed at.
  */
 export async function openEditor(
 	cwd: string,
@@ -219,6 +287,14 @@ export async function openEditor(
 	route = "library:unknown",
 ): Promise<{ message: string; ok: boolean; launched: boolean }> {
 	const finalFiles = resolveFilePaths(cwd, rawArgs);
+	const block = rexBlock();
+	if (block) {
+		const rexSocket = rexSplit(cwd, finalFiles, block);
+		if (rexSocket !== null) {
+			logLaunch({ route, cwd, outcome: "split", pane: block, socket: rexSocket, files: finalFiles.length });
+			return { message: `Launched vim in a Rex split beside ${block} at ${cwd}.`, ok: true, launched: true };
+		}
+	}
 	const tmuxSocket = tmuxSplit(cwd, finalFiles);
 	if (tmuxSocket !== null) {
 		logLaunch({ route, cwd, outcome: "split", pane: "-", socket: tmuxSocket, files: finalFiles.length });
@@ -243,13 +319,13 @@ const nvimOpenTool = defineTool({
 	label: "Open Editor",
 	exposure: "deferred",
 	description:
-		"Open vim for the current workspace: split a tmux pane to the right at the agent's cwd and start nvim there. With no files, opens the editor at the agent's cwd.",
-	promptSnippet: "Open vim in a tmux split at the agent's cwd",
+		"Open vim for the current workspace: split a Rex block or tmux pane to the right at the agent's cwd and start nvim there. With no files, opens the editor at the agent's cwd.",
+	promptSnippet: "Open vim in a Rex or tmux split at the agent's cwd",
 	promptGuidelines: [
 		"Use nvim_open when the user wants to open an editor (vim) for editing, either at the current working directory or for specific files.",
-		"It needs a tmux session: outside tmux it prints the command to run instead of guessing at a layout.",
+		"Inside Rex it splits the block beside the agent and drives the new block over the Rex CLI; inside tmux it splits a pane. Outside both it prints the command to run instead of guessing at a layout.",
 		"With no files provided, it opens the editor at the agent's cwd. With file paths, it opens those specific files.",
-		"The split is vertical (to the right of the agent pane) and focus moves to the editor pane so the captain can see it.",
+		"The split is vertical (to the right of the agent) and focus moves to the editor so the captain can see it.",
 	],
 	parameters: Type.Object({
 		cwd: Type.String({
@@ -291,7 +367,7 @@ const nvimOpenTool = defineTool({
 export default function (pi: ExtensionAPI) {
 	pi.registerTool(nvimOpenTool);
 	pi.registerCommand("nvim", {
-		description: "Open vim in a tmux split at the agent's cwd",
+		description: "Open vim in a Rex or tmux split at the agent's cwd",
 		handler: async (args: unknown, ctx: { cwd?: string; ui: { notify: (msg: string, level: string) => void } }) => {
 			const cwd = ctx?.cwd ?? process.cwd();
 			const fileList: string[] = (() => {

@@ -33,6 +33,16 @@ const jiti = createJiti(import.meta.url, {
 });
 const nvimOpen = jiti("./nvim-open.ts");
 
+// A real Rex shell exports REX_BLOCK/REX_SERVER, which would make every case
+// below take the Rex path. Clear the identity so each case states its surface.
+const savedRex = {
+	REX_SESSION: process.env.REX_SESSION,
+	REX_BLOCK: process.env.REX_BLOCK,
+	REX_SERVER: process.env.REX_SERVER,
+	TERM_PROGRAM: process.env.TERM_PROGRAM,
+};
+for (const key of Object.keys(savedRex)) delete process.env[key];
+
 const savedLog = process.env.PI_NVIM_LAUNCH_LOG;
 const logDir = mkdtempSync(join(tmpdir(), "nvim-open-log-"));
 const logPath = join(logDir, "launches.log");
@@ -98,6 +108,40 @@ try {
 		assert.match(entry, /socket=\S+\.sock/);
 	}
 
+	// ── openEditor: a Rex block splits beside itself and runs nvim ────────
+	{
+		rmSync(logPath, { force: true });
+		process.env.REX_BLOCK = "block:7";
+		process.env.REX_SESSION = "session:9";
+		const calls = [];
+		nvimOpen.__setExecSyncForTests((command, args) => {
+			calls.push([command, args]);
+			if (command === "rex" && args[0] === "split") {
+				return JSON.stringify({ block_id: "block:8" });
+			}
+			return "";
+		});
+		const result = await nvimOpen.openEditor("/repo", ["notes.md"], "tool");
+		assert.equal(result.ok, true);
+		assert.equal(result.launched, true);
+		assert.match(result.message, /Rex split beside block:7/);
+		assert.equal(calls.length, 1, "one call places the block and starts the editor");
+		const [command, args] = calls[0];
+		assert.equal(command, "rex");
+		assert.deepEqual(args.slice(0, 8), [
+			"split", "-s", "session:9", "-b", "block:7", "--split=right",
+			"--focus=false", "--json",
+		]);
+		assert.equal(args[8], "--");
+		// The typed line starts the editor at the caller's cwd with an RPC socket.
+		const line = args[args.length - 1];
+		assert.match(line, /^cd '\/repo' && nvim --listen '.*pi-nvim-\d+-\d+\.sock' '\/repo\/notes\.md'$/);
+		const [entry] = readLog();
+		assert.match(entry, /outcome=split/);
+		assert.match(entry, /pane=block:7/);
+		for (const key of ["REX_BLOCK", "REX_SESSION"]) delete process.env[key];
+	}
+
 	// ── openEditor: no multiplexer leaves the manual command ──────────────
 	{
 		rmSync(logPath, { force: true });
@@ -159,6 +203,10 @@ try {
 	}
 } finally {
 	nvimOpen.__setExecSyncForTests(null);
+	for (const [key, value] of Object.entries(savedRex)) {
+		if (value === undefined) delete process.env[key];
+		else process.env[key] = value;
+	}
 	if (savedLog === undefined) delete process.env.PI_NVIM_LAUNCH_LOG;
 	else process.env.PI_NVIM_LAUNCH_LOG = savedLog;
 	rmSync(tempRoot, { recursive: true, force: true });

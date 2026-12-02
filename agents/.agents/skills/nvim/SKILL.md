@@ -1,16 +1,15 @@
 ---
 name: nvim
-description: "Open a vim editor session in the folder the agent is working with. Attaches to the tab's live herdr-nvim sidebar daemon when one is running, else sends files to an existing editor in that tab, else launches vim as a vertical split. When the cwd is inside a dotfiles checkout and a new editor is launched, uses the local nvim config instead of ~/.config/nvim; a live sidebar daemon always runs the global config. Use when the user wants to open an editor for the current workspace or specific files, says 'open in vim'/'nvim', 'edit', or types /nvim."
+description: "Open a vim editor session in the folder the agent is working with. Inside Rex it splits the block beside the agent and starts vim there with an RPC socket; inside tmux it splits a pane. When the cwd is inside a dotfiles checkout, the launched editor uses the local nvim config instead of ~/.config/nvim. Use when the user wants to open an editor for the current workspace or specific files, says 'open in vim'/'nvim', 'edit', or types /nvim."
 ---
 
 # Open Editor
 
-Open a vim session for the current workspace or specific files. When
-the tab has a live herdr-nvim sidebar daemon, files open in it — no
-second instance is ever launched. Otherwise, if an editor is already
-running in the current tab, files are sent to the existing instance.
-Otherwise vim launches as a **vertical split to the right of the agent
-pane** in the current Herdr tab.
+Open a vim session for the current workspace or specific files. Vim
+launches as a **vertical split to the right of the agent**: beside the
+current block in Rex, or in a tmux pane. Outside both, the script prints
+the command to run. The editor always starts with an `--listen` RPC
+socket, so `focus-buffer` and the `nvimr` skill can drive it.
 
 ## Usage
 
@@ -25,19 +24,12 @@ Run the bundled shell script from this skill directory:
 ```
 
 The script handles:
-- **Detecting an existing editor** in the current Herdr tab via `herdr
-  pane list` + `herdr pane process-info`, looking for `vim` or `nvim`.
-- **Attaching to a herdr-nvim sidebar daemon** for the current tab: when one
-  is live, files open in the sidebar's persistent nvim (its registry socket,
-  `<tab key>.sock` under `$XDG_RUNTIME_DIR/herdr-nvim` or the temp dir) and
-  no duplicate split is launched.
-- **Sending files to an existing editor** via `herdr pane send-text`
-  with `:e <file>` ex commands (paths escaped with fnameescape
-  semantics). The editor pane is focused using `herdr pane neighbor` +
-  `herdr pane focus`.
-- **Launching a new editor** via `herdr pane split --current --direction
-  right` + `herdr pane run` when no editor exists.
-- **tmux fallback** when Herdr is unavailable.
+- **Placing the editor**: `rex split -b <current block> --split=right
+  --json -- "cd <cwd> && nvim --listen <socket> <files>"` inside Rex, or
+  `tmux split-window -h` inside tmux. Rex runs the command through the
+  login shell, so one call places the block and starts the editor.
+- **Falling back**: with neither surface, it prints the exact command and
+  exits non-zero instead of guessing at a layout.
 - **PATH augmentation** for common nvim installations (homebrew) that may
   not be on the agent's PATH.
 
@@ -53,15 +45,8 @@ Detection walks up the directory tree from cwd looking for
 `nvim/.config/nvim/init.lua`. If found, `XDG_CONFIG_HOME` is set to
 `<that-dir>/nvim/.config` for the launched nvim process.
 
-When a dotfiles config is detected but an existing editor is already
-running in the tab, files are still sent to it, but a warning is printed
-noting that the existing editor may be using a different config. Close
-and relaunch `/nvim` to pick up the worktree config.
-
-When the tab has a live herdr-nvim sidebar daemon, files open in the
-daemon and it always runs the global nvim config. A note is printed
-when a worktree config was detected; relaunching `/nvim` does not
-change the daemon's config.
+A new editor always picks up the worktree config, because the script sets
+`XDG_CONFIG_HOME` for the process it launches.
 
 If the user references a file by name rather than by path (e.g. "the
 readme"), resolve it yourself before calling the script — the script
@@ -70,8 +55,8 @@ does not do natural-language resolution.
 ## Launch provenance log
 
 The script appends one line to `~/.cache/pi/nvim-open-launches.log` for
-every launch it attempts (split, send-to-existing, sidebar attach, or
-failure), recording the timestamp, pid, session, caller pane, and
+every launch it attempts (split or failure), recording the timestamp,
+pid, session, caller block, and
 outcome so an orphan editor pane can always be attributed. The log is
 debug state, safe to delete at any time. Set `PI_NVIM_LAUNCH_LOG` to
 override the path.
