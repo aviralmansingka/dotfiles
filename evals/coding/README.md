@@ -70,7 +70,6 @@ are one-line complaints, need a live PTY, or never landed a commit. See REPORT.m
 | `kimi-bench-agentic-harness` | kimi-endpoint | 745 / large | feature | Largest single-file task: five agentic traffic patterns, dry-run payload generation and bench_serving-style metrics. Graded on `--list-patterns`, per-pattern `--dry-run`, and the documented knobs, with no server. |
 | `kimi-trace-profiler` | kimi-endpoint | 516 / large | feature | Debug-and-extend a buggy draft analyzer so it reads three trace formats into workload parameters. Graded hermetically: a private HOME with one synthetic trace and known token totals. |
 | `dotfiles-quiz-tab-modes` | dotfiles | 306 / medium | feature | Treehouse crewmate brief with a real UI contract: Tab cycles steering/note/follow-up and steering keeps the question alive. Gold user-input mode test. |
-| `dotfiles-run-command-r-shortcut` | dotfiles | 424 / medium | feature | Second treehouse brief: an `R` shortcut that runs the command in a Neovim terminal pane and auto-captures output. Gold run-command test. |
 
 `size` in the table is changed lines (added + removed); `manifest.jsonl` also carries `files_changed`,
 `lines_added` and `lines_removed`.

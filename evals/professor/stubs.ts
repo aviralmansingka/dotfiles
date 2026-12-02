@@ -378,23 +378,4 @@ export default function stubs(pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
-		name: "run-command",
-		label: "run-command",
-		description: "Hands-on command check. Returns the task's canned output. Used by the professor eval harness.",
-		parameters: Type.Object({
-			command: Type.String(),
-			prediction: Type.Optional(Type.String()),
-			title: Type.Optional(Type.String()),
-		}),
-		async execute(_id: string, params: any) {
-			state.calls += 1;
-			const out = task.commandOutput ?? "(no output)";
-			log({ t: "run-command", command: String(params.command).slice(0, 160), hasPrediction: Boolean(params.prediction) });
-			return {
-				content: [{ type: "text" as const, text: `Command: ${params.command}\nOutput: ${out}` }],
-				details: { output: out },
-			};
-		},
-	});
 }

@@ -119,7 +119,7 @@ You are the professor agent in professor mode. Run the lesson directly with the 
 
 The learner is a real person. Ask one question at a time with the tools. Start with the status read, then Phase 0. $record_block
 
-The learner answers only through the quiz, explain, ask_user_question, and run-command tools. They cannot edit files or run commands by hand. Never ask them to. Work inside this directory only.
+The learner answers only through the quiz, explain, and ask_user_question tools. They cannot edit files or run commands by hand. Never ask them to. Work inside this directory only.
 
 $topic_block
 EOF
@@ -135,7 +135,7 @@ PI_VAULT_DIR="$out/vault" \
 timeout "${EVAL_TIMEOUT:-900}" pi --print \
 	--no-extensions -e "$here/stubs.ts" \
 	--skill "$out/professor" \
-	--tools read,bash,grep,find,ls,write,edit,quiz,explain,lesson,ask_user_question,run-command \
+	--tools read,bash,grep,find,ls,write,edit,quiz,explain,lesson,ask_user_question \
 	--session-dir "$out/sessions" \
 	--no-approve --no-mcp --model "$model" \
 	-- "$prompt" "continue" "continue" "continue" "continue" "continue" "continue" >"$out/stdout.txt" 2>"$out/stderr.txt"

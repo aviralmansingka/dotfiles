@@ -76,7 +76,7 @@ Measured with c8 and `JITI_SOURCE_MAPS=true`:
 ## Known gaps
 
 - The heredoc scanner lives in three modules (renderer, `python.ts`,
-  run-command). A shared scanner is deferred; do not merge them here.
+  other tools). A shared scanner is deferred; do not merge them here.
 - Some uncovered lines are map artifacts from the jiti transform: braces
   and comment lines report zero while the code runs. Do not chase them.
 - The `usage.ts` branch for empty future cells depends on the run date. A

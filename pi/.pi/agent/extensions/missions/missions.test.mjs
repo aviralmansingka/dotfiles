@@ -41,19 +41,12 @@ test("mission tool gate follows status and never blocks inspection", () => {
   assert.match(missionToolBlock({ toolName: "write", current: null }), /No active mission step/);
   assert.match(missionToolBlock({ toolName: "write", tracked: false, expectedAttachment: true }), /Restore/);
   assert.equal(missionToolBlock({ toolName: "write", tracked: false }), undefined);
-  for (const toolName of ["read", "grep", "find", "ls", "tool_search", "mission", "run-command", "mermaid"]) {
+  for (const toolName of ["read", "grep", "find", "ls", "tool_search", "mission", "mermaid"]) {
     assert.equal(missionToolBlock({ toolName, current: at("ready") }), undefined, `${toolName} inspects a ready mission`);
     assert.equal(missionToolBlock({ toolName, current: null }), undefined, `${toolName} inspects without a step`);
     assert.equal(missionToolBlock({ toolName, current: at("waiting") }), undefined, `${toolName} passes on a held mission`);
     assert.equal(missionToolBlock({ toolName, tracked: false, expectedAttachment: true }), undefined, `${toolName} inspects a broken cache`);
   }
-  // A durable worker that owns no active step can still hand the human the
-  // exact repair command: printing one inspects nothing and changes nothing.
-  assert.equal(
-    missionToolBlock({ toolName: "run-command", current: null }),
-    undefined,
-    "run-command passes the mission gate with no active step",
-  );
   // A mission between steps has no attempt, so a diagram tool must still pass.
   assert.equal(
     missionToolBlock({ toolName: "mermaid", current: null }),
@@ -91,7 +84,7 @@ test("a failed tracking record never stops reads and bash", () => {
   // The incident: a delayed hook for an attempt the ledger lost. Every call
   // reports not_found, and bash was blocked with it.
   const lost = "not_found: attempt attempt-3a8986d1ee0156069724aef0 not found";
-  for (const toolName of ["bash", "read", "grep", "find", "ls", "mission", "run-command"]) {
+  for (const toolName of ["bash", "read", "grep", "find", "ls", "mission"]) {
     assert.equal(trackingFailureBlock(toolName, lost), undefined, `${toolName} degrades to a warning`);
   }
   for (const toolName of ["write", "edit", "multiedit"]) {

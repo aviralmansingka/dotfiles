@@ -75,10 +75,10 @@ export function quiescent(event, ctx) {
 /** Tools that only inspect: they never change the worktree or the vault, so the
  *  mission gate always passes them. `mission` stays available in every state so
  *  a held session can inspect its record, report progress, or pick up a step;
- *  `run-command` only prints a repair command, so a worker that owns no active
+ *  A read-only tool changes no state, so a worker that owns no active
  *  step can still hand the human the exact command to run; `mermaid` writes no
  *  repository file and holds no authority either. */
-export const INSPECTION_TOOLS = new Set(["read", "grep", "find", "ls", "tool_search", "mission", "run-command", "mermaid"]);
+export const INSPECTION_TOOLS = new Set(["read", "grep", "find", "ls", "tool_search", "mission", "mermaid"]);
 
 /** Tools that cannot change the repository: the inspection tools plus bash,
  *  which a worker needs to read its own ledger. A tracking record that fails

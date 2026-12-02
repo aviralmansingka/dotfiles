@@ -72,7 +72,7 @@ not working and is not waiting to be watched.
 ## Captain prompt budget: deferred tools
 
 Extension tools captains rarely call register with `exposure: "deferred"`: `quiz`, `explain`,
-`problem`, `conclude`, `lesson`, `run-command`, `nvim_open`, `tuicr`, `tuicr_review`, `tuicr_reply`.
+`problem`, `conclude`, `lesson`, `nvim_open`, `tuicr`, `tuicr_review`, `tuicr_reply`.
 Deferred tools stay out of the captain's system prompt, tool list, and rules. Subagent profiles
 activate what they need through their `tools:` allowlist — professor and tuicr-review already
 name these. Captains reach the rest through `tool_search`, enabled via

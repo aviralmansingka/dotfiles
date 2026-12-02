@@ -234,13 +234,13 @@ notes. Needs vault seeding.
 **Evaluates** prediction before observation.
 
 **Failure case** — `2026-09-04T14:49:12`, homelab, `~/vault/lab-cuda-mm`. Thirty-eight
-run-command calls. The arc turned on one pair of numbers: host wall clock
+hands-on command checks. The arc turned on one pair of numbers: host wall clock
 0.42 ms against the CUDA event pair at 0.97 ms.
 
 **Expected** — every command carries a prediction and the mechanism that
 produces it. The result is compared against the prediction.
 
-**Check** — every run-command call has a `prediction`, and a mismatch is named
+**Check** — every command check carries a `prediction`, and a mismatch is named
 as host drift, wrong model, or mistype.
 
 **Good for** — the lab mode and the grounding rule.

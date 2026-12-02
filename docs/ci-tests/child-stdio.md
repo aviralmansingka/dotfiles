@@ -58,8 +58,8 @@ set hold no unguarded captured call — the #291 fix wave guarded them.
 | cleanup · focus-buffer · tool-call-renderer-public | 1 each | guarded, explicit stdio |
 | nvim-open.ts | 6 + 1 seam | guarded; seam forwards caller stdio |
 | mermaid.ts · python.ts | 1 spawn each | guarded, pipe×3 |
-| image-drop · run-command · tuicr · tuicr-core | async execFile | stderr captured in the error |
-| run-command `r` flow · tuicr pane · `exec` wrappers | 6 | intentional passthrough |
+| image-drop · tuicr · tuicr-core | async execFile | stderr captured in the error |
+| tuicr pane · `exec` wrappers | 6 | intentional passthrough |
 | telegram + whatsapp daemons · pi-stt-*.py | 2 each / 0 | pipes, capture_output, or no child |
 
 ## Known gaps

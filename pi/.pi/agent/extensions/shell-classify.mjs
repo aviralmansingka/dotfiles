@@ -4,7 +4,7 @@
  *   - python.ts (tool_call guard: is this bash call only inline Python?)
  *   - tool-call-renderer-public.ts (commandRows: heredoc/quote/continuation
  *     aware row splitting)
- *   - run-command/render.ts (splitCommand: display splitting)
+ *   - the tool-call renderer's display splitting
  *
  * These three grew up parsing independently and drifted apart — the proven
  * regression class behind issue #242 and `786c2d3` (a one-char regex change
@@ -29,7 +29,7 @@
  * wrapped in matching single/double quotes (`<<'EOF'`, `<<"EOF"`).
  *
  * The tag charset is strict — a tag must start with a letter or
- * underscore (`[A-Za-z_][A-Za-z0-9_-]*`). The run-command splitter
+ * underscore (`[A-Za-z_][A-Za-z0-9_-]*`). The display splitter
  * historically used the looser `[\w-]+`, which also opened heredocs for
  * digit-leading tags like `<<3D`; the strict charset is the unified rule.
  *

@@ -1,9 +1,9 @@
 # instruments — deliver, ask, verify
 
-Read this file before the first `lesson`, `quiz`, `explain`, or run-command
+Read this file before the first `lesson`, `quiz`, or `explain`
 call in a session.
 
-Four instruments serve different jobs. Pick by how sure you are of the learner's
+Three instruments serve different jobs. Pick by how sure you are of the learner's
 position, not by variety.
 
 | Instrument | Job | Use when |
@@ -11,13 +11,12 @@ position, not by variety.
 | `lesson` | deliver one node | new material, a corrected model, a rebuilt prerequisite |
 | `quiz` | map and check | you are **not** confident where he is; options diagnose the misconception |
 | `explain` | retrieve in his words | you are **somewhat** comfortable; prose forces production, not recognition |
-| run-command | prove the hands | the work lives on a real machine |
 
-Most of Probe is quiz, with some explain. Teach mixes all three per node.
+Most of Probe is quiz, with some explain. Teach mixes the three per node.
 The instrument's own tool description owns its interaction and grading
 mechanics. This file owns what the tool cannot do: composition and evaluation.
 
-`lesson`, `quiz`, `explain`, and run-command are extension tools. Always invoke
+`lesson`, `quiz`, and `explain` are extension tools. Always invoke
 them as tools; never simulate one in chat.
 
 ## lesson
@@ -129,21 +128,6 @@ the question; the response field is focused immediately (nothing to navigate).
 - Phrase questions to force mechanism and exact terms ("name the kernel
   construct this touches and why"), never open-ended musing — grill him on
   precision.
-
-## run-command
-
-Hands-on verification through the run-command extension tool
-(`pi/.pi/agent/extensions/run-command.ts`). A floating panel above the prompt
-supports two user-driven paths: `y` copies the command and focuses the output
-field for manual execution and pasting; large pastes stay compact in the
-visible field but are expanded in full when submitted. `r` runs it in a visible
-Neovim `:term dm` pane and automatically captures output plus exit status.
-
-You receive the command and observed output **together**, plus the `prediction`
-you passed with the call. Grading is output against that grounded prediction.
-Prefer `y` when typing the command is part of the lesson; use `r` when
-observing and interpreting its result is the learning target. The pedagogy of
-prediction, command design, and mismatch diagnosis lives in `lab.md`.
 
 ## Prose and formatting
 

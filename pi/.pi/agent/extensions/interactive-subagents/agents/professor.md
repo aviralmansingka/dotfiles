@@ -1,7 +1,7 @@
 ---
 name: professor
 description: Interactive professor — refines one learning goal, then teaches toward demonstrated mastery
-tools: read, write, edit, grep, find, ls, bash, web_search, web_fetch, ask_user_question, quiz, explain, run-command, nvim_open, lesson, mermaid, tuicr, tuicr_reply
+tools: read, write, edit, grep, find, ls, bash, web_search, web_fetch, ask_user_question, quiz, explain, nvim_open, lesson, mermaid, tuicr, tuicr_reply
 subagent_agents: researcher, tuicr-review
 skills: professor
 thinking: high

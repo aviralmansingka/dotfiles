@@ -116,7 +116,6 @@ mix with the loop checks.
 |---|---|
 | `facts`, `target`, `grill` | the simulator profile and the goal-grill answers |
 | `mode` | `default`, `already-known`, `diagnostic`, `cold-start`, `resume` |
-| `commandOutput` | canned output for run-command |
 | `interjections` | `[{afterCall, text}]` — a real user turn at that call |
 | `interjectionCheck` | `repair` (one question then a lesson) or `anchor` (next call is a question about direction or a lesson) |
 | `bodyChecks` | `[{label, groups}]` — a lesson body must carry every group |

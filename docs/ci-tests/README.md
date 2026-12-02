@@ -16,7 +16,6 @@ pi agent extensions (job `pi-tests`, gated on `pi/**` + `agents/**`):
 | Python tool | python.test.mjs | see docs/ci-tests/python-tool.md | 2.35 s |
 | Subagents + editor | interactive-subagents.test.mjs, nvim-open.test.mjs | see docs/ci-tests/subagents.md | 1.1 s |
 | User input | user-input/** (10 files) + quiz/explain/ask | see docs/ci-tests/user-input.md | 0.48 s |
-| Run-command | run-command.test.mjs | see docs/ci-tests/run-command.md | 1.22 s |
 | Lesson journal | md-log / lesson / focus-buffer tests | see docs/ci-tests/journal.md | 3.1 s |
 | Practice (problem / conclude) | practice.test.mjs | see docs/ci-tests/practice.md | 0.05 s |
 | Mermaid v2 | mermaid.test.mjs | see docs/ci-tests/mermaid.md | 0.44 s |
@@ -111,5 +110,5 @@ ci-meta · config-lint · install-smoke · journal · just-build · mermaid · n
 nvim-ask · nvim-autoread · nvim-dap · nvim-markdown · nvim-octo · nvim-picker ·
 nvim-plugin-configs · nvim-send · nvim-ui-shape · nvim-workspaces · ops ·
 pi-dev · pi-mcp-adapter-patch · practice · python-tool · rataflow · renderer · repo-config · repo-parity ·
-run-command · sops-secrets · subagents · tasktrace · telegram · terminal · tuicr ·
+sops-secrets · subagents · tasktrace · telegram · terminal · tuicr ·
 user-input · zsh

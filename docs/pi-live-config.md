@@ -109,12 +109,12 @@ uses `git ls-files`, not generated `node_modules`, and checks every tracked
 extension path (except Stow-ignored `.gitignore`). A correct folded directory
 symlink covers its descendants. Relative and absolute links to the same target
 are equivalent; usual links look like
-`../../../dotfiles/pi/.pi/agent/extensions/run-command`.
+`../../../dotfiles/pi/.pi/agent/extensions/web-fetch`.
 
 It reports missing paths, broken/wrong symlinks, real files or directories
 shadowing repository paths, and unrecognized local entries. Even a currently
 complete real extension directory is reported: it can hide new files on the next
-pull, as happened when `run-command/render.ts` was absent. This deliberately
+pull, as happened when a nested module under an extension directory was absent. This deliberately
 flags Stow's unfolded extension directories too; prefer folded extension links.
 A real **container** `extensions/` is fine.
 

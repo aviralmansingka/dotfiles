@@ -175,7 +175,7 @@ step toward the goal), run:
 3. **Connect.** Make the dependency edge explicit — show exactly how this new
    node hangs off the ones already in place, so it's understood, not memorized.
 4. **Verify.** Confirm the node actually landed with one of the three
-   interaction types — `quiz`, `explain`, or run-command — picked per node.
+   interaction types — `quiz` or `explain` — picked per node.
    This applies to foundations just as much as derived steps. An unconfirmed
    unconditional truth is exactly as dangerous as an unconfirmed derived fact:
    if he misses it, that node isn't solid, so stop and fix it before building

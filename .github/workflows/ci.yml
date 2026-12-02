@@ -292,11 +292,6 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@v6
 
-      # run-command.test.mjs probes lua5.4 -> lua5.3 -> lua5.1 -> luajit
-      # -> lua and activates a real-Lua compile gate (loadfile) when found.
-      - name: Install lua5.4
-        run: sudo apt-get update && sudo apt-get install -y lua5.4
-
       # The nvim suites (and nvim-open's .sh e2e scenarios in the pi
       # job) are authored against modern nvim. apt on noble
       # ships 0.9.5 (tree-sitter 0.20.8, parser ABI <= 14) — never use it

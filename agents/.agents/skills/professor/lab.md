@@ -44,7 +44,7 @@ A command with no prediction is a demo. A demo has no verdict.
 
 ## Run it
 
-Use the `run-command` instrument (`instruments.md`). The learner drives it:
+Use `bash` so the learner drives the command himself:
 
 - `y` copies the command and focuses the output field. Use it when typing the
   command is part of the lesson.

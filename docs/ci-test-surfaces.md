@@ -109,16 +109,6 @@ renderer PR):
 | U4 | Prompt-frame invariants | ≥1 padded content row; merged frames; hints present per mode | #222 |
 | U5 | Context files | normalization; `openContextFiles` failure notifies, never throws | #172 |
 
-### run-command (keep)
-
-| # | Surface | Key assertions | Evidence |
-|---|---------|----------------|----------|
-| C1 | Capture wrapper | marker exclusion, trap/statusFile exit recovery, multi-shell matrix | #183/#185 |
-| C2 | Lua/Vim RPC escaping round trip | every Lua payload survives JS→JSON→Vim (raw newlines) | #185 E5108 |
-| C3 | nvim discovery + float lifecycle | `--listen` forms, `NVIM_LISTEN_ADDRESS`, null→split fallback; close+wipe | #183 |
-| C4 | Large-paste expansion | both manual submission paths expand; visible editor keeps marker | #211 |
-| C5 | `y` copy-and-focus | copies AND focuses output; Tab path preserved | #202 |
-
 ### python.ts (WIRE the dead test, then extend)
 
 | # | Surface | Key assertions | Evidence |

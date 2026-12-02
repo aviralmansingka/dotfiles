@@ -1,5 +1,5 @@
 // Core suite for shell-classify.mjs — the shared shell-syntax primitives
-// that python.ts, tool-call-renderer-public.ts, and run-command/render.ts
+// that python.ts and tool-call-renderer-public.ts
 // all delegate to. Table-driven over the shapes that historically drifted
 // between the three consumers (issue #242, `786c2d3`): heredoc tag variants
 // unified behind one matcher, quote state clean after a heredoc close, and
@@ -32,7 +32,7 @@ const openerTable = [
 	["cat <<_x9", 4, { tag: "_x9", quote: "", length: 5 }, "underscore-leading tag"],
 	// The drift classes: never open for these.
 	["cat <<< word | wc", 4, undefined, "herestring never opens (renderer drift)"],
-	["cat <<3D", 4, undefined, "digit-leading tag never opens (run-command drift)"],
+	["cat <<3D", 4, undefined, "digit-leading tag never opens"],
 	["cat <<'EOF\"", 4, undefined, "mismatched delimiters never open"],
 	["cat <file", 4, undefined, "a single redirect never opens"],
 	["cat <<", 4, undefined, "no tag never opens"],
@@ -146,7 +146,7 @@ for (const [text, expected, label] of scanTable) {
 	assert.deepEqual(scan.events, [], "a heredoc opener inside quotes never opens");
 }
 {
-	// Unified rule: openers are not paren-gated (run-command's semantics).
+	// Unified rule: openers are not paren-gated.
 	const scan = scanCommandContext("$(cat <<EOF");
 	assert.equal(scan.events.filter((e) => e.type === "heredoc").length, 1, "a heredoc inside a substitution still opens");
 }

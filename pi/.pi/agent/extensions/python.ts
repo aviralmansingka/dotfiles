@@ -67,7 +67,7 @@ type Child = ReturnType<typeof spawn>;
 //
 // The decision table (invocation pattern, quote-aware chain-char detection,
 // heredoc judgment) is delegated to shell-classify.mjs — the shared pure
-// classifier the tool-call renderer and run-command also use, so the three
+// classifier the tool-call renderer also uses, so both
 // parsers cannot drift apart again (#242, `786c2d3`).
 // ────────────────────────────────────────────────────────────────────────
 export default function pythonTool(pi: ExtensionAPI) {

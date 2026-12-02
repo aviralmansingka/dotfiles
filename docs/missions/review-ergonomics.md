@@ -265,7 +265,7 @@ surface asks the owner to type it.
 `missionToolBlock` in `core.mjs` gates by status. The rule becomes:
 
 - Inspection tools always pass: `read`, `grep`, `find`, `ls`, `tool_search`,
-  `mission`, `run-command`, `mermaid`.
+  `mission`, `mermaid`.
 - `waiting` and `review` pass every tool. A pending review never blocks a worker
   tool.
 - The only blocked call is `mission` with `action: "finish"` while a review is
