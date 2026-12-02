@@ -1,7 +1,9 @@
 // worktree tool — create/reuse a linked worktree from main and open it as a
-// session (an unfocused pi in the worktree pane or Rex tab), dispatching the
-// required task into a Rex tab's pi and refusing a missing, empty, or
-// whitespace-only task before any checkout or tab exists.
+// session (an unfocused pi in the worktree pane or Rex tab). The required task
+// is a seed: `mode: "context"` (the default) hands it over as background and
+// the tab reports the branch, path and tab and then waits for the human;
+// `mode: "work"` dispatches it as a job the tab starts. A missing, empty, or
+// whitespace-only task is refused before any checkout or tab exists.
 //
 // Coverage here mirrors the house offline pattern (cleanup.test.mjs fixtures
 // + the interactive-subagents fake-mux bins): stubbed pi package imports, a
@@ -46,6 +48,8 @@ try {
 	}),
 	String: (options = {}) => ({ type: "string", ...options }),
 	Optional: (schema) => ({ ...schema, __optional: true }),
+	Literal: (value) => ({ const: value, type: "string" }),
+	Union: (schemas, options = {}) => ({ anyOf: schemas, ...options }),
 };
 `,
 	);
@@ -76,6 +80,44 @@ try {
 		"long slugs truncate to a session-safe label",
 	);
 	assert.equal(ext.ownershipKey("feat/x"), "branch.feat/x.piWorktree");
+
+	// --- modes: context by default, and the prompt each mode hands over ---
+	assert.equal(ext.DEFAULT_WORKTREE_MODE, "context", "a fresh tab waits for the human");
+	assert.equal(ext.resolveWorktreeMode(undefined), "context", "an omitted mode means context");
+	assert.equal(ext.resolveWorktreeMode(""), "context");
+	assert.equal(ext.resolveWorktreeMode("nonsense"), "context", "an unknown mode falls back to the safe one");
+	assert.equal(ext.resolveWorktreeMode("work"), "work");
+	const promptArgs = {
+		seed: "add the dark-mode toggle",
+		branch: "feat/dark-mode",
+		path: "/w/feat-dark-mode",
+		tab: "π dark-mode",
+	};
+	const contextPrompt = ext.buildWorktreePrompt({ ...promptArgs, mode: "context" });
+	assert.match(contextPrompt, /Background for branch feat\/dark-mode/);
+	assert.match(contextPrompt, /add the dark-mode toggle/, "the seed reaches the tab as background");
+	assert.match(contextPrompt, /It is not an instruction/);
+	assert.match(
+		contextPrompt,
+		/Report the branch \(feat\/dark-mode\), the path \(\/w\/feat-dark-mode\), and the tab \(π dark-mode\)/,
+		"a context tab reports the branch, path and tab",
+	);
+	assert.match(contextPrompt, /wait for the human's first instruction/);
+	assert.match(contextPrompt, /do not read the codebase/);
+	assert.match(contextPrompt, /do not plan/);
+	assert.match(contextPrompt, /do not edit files/);
+	assert.match(contextPrompt, /do not write or update markdown/);
+	assert.match(contextPrompt, /do not run checks/);
+	assert.equal(
+		ext.buildWorktreePrompt({ ...promptArgs, mode: "work" }),
+		"add the dark-mode toggle",
+		"work mode hands the seed over as the job, unchanged",
+	);
+	assert.match(
+		ext.buildWorktreePrompt({ ...promptArgs, mode: "context", seed: "line one\nline two" }),
+		/\| line one\n\| line two/,
+		"a multi-line seed stays delimited as background",
+	);
 
 	// --- pure decision table ---
 	const entry = (path, branch) => ({ path, branch, head: "abc", bare: false, detached: false });
@@ -223,13 +265,18 @@ esac
 	);
 	assert.deepEqual(
 		Object.keys(tool.parameters.properties).sort(),
-		["base", "branch", "task"],
-		"a task holds the work; there is no other dispatch input",
+		["base", "branch", "mode", "task"],
+		"task holds the context or the job; mode picks which",
 	);
 	assert.deepEqual(
 		tool.parameters.required.slice().sort(),
 		["branch", "task"],
-		"a missing task fails schema validation; only base stays optional",
+		"a missing task fails schema validation; base and mode stay optional",
+	);
+	assert.deepEqual(
+		tool.parameters.properties.mode.anyOf.map((schema) => schema.const),
+		["context", "work"],
+		"the two modes are context and work",
 	);
 
 	const calls = () => {
@@ -308,7 +355,11 @@ esac
 			);
 			assert.equal(isError, false, text);
 			assert.match(text, /session in the worktree pane/);
-			assert.match(text, /No task was sent and no subagent runs there/);
+			assert.match(text, /No instruction was sent and no subagent runs there/);
+			assert.match(text, /- mode: context \(background seed only/, "context is the default mode");
+			assert.match(text, /- seed: add the dark-mode toggle/, "the ack hands the seed back");
+			assert.equal(details.promptMode, "context", "the default mode is context");
+			assert.equal(details.seed, "add the dark-mode toggle");
 			assert.ok(
 				text.includes(`cd ${fakePath} &&`),
 				"the ack names the path to work at",
@@ -623,15 +674,29 @@ esac
 					["window", "ls", "-s", "session:test", "--json"],
 					"the tool looks for the worktree's tab in this repository's session first",
 				);
+				const tabCall = rexCalls()[1];
 				assert.deepEqual(
-					rexCalls()[1],
+					tabCall.slice(0, 11),
 					[
 						"window", "new", "-s", "session:test", "π dark-mode",
 						"--focus=false", "-c", expectedPath, "--json", "--", "pi",
-						"build the dark-mode toggle",
 					],
-					"one tab per worktree, in the caller's session, unfocused, running an ordinary pi on its task",
+					"one tab per worktree, in the caller's session, unfocused, running an ordinary pi",
 				);
+				// The fake rex records one argv item per line, so a multi-line prompt
+				// arrives as several entries; join them back into the one argument.
+				const seedPrompt = tabCall.slice(11).join("\n");
+				assert.match(seedPrompt, /^Background for branch feat\/dark-mode/);
+				assert.match(seedPrompt, /build the dark-mode toggle/, "the seed reaches the tab");
+				assert.match(seedPrompt, /do not read the codebase/);
+				assert.match(seedPrompt, /do not plan/);
+				assert.match(seedPrompt, /do not edit files/);
+				assert.match(seedPrompt, /do not write or update markdown/);
+				assert.match(seedPrompt, /wait for the human's first instruction/);
+				assert.equal(details.promptMode, "context", "an omitted mode is context");
+				assert.equal(details.seed, "build the dark-mode toggle");
+				assert.match(text, /- mode: context/);
+				assert.match(text, /standing by/);
 				assert.equal(details.session, "session:test", "the tab joins the repository's session");
 				assert.equal(details.tab, "π dark-mode");
 				assert.equal(details.pane, "block:wt");
@@ -640,12 +705,12 @@ esac
 				assert.equal(spawnCalls.length, 0, "no subagent and no worktree-session adoption");
 				assert.equal(calls().length, 0, "Rex is created with git and rex, never through Herdr");
 
-				// A task rides in as pi's positional prompt, and the ack hands back the
-				// rex send line that steers that tab afterwards.
+				// `mode: "work"` keeps the older behaviour exactly: the task IS pi's
+				// positional prompt and the tab starts the job.
 				process.env.WT_REX_LIST = '{"windows":[]}';
 				clearRexCalls();
 				const dispatched = await finish(
-					run({ branch: "rex-task", task: "  fix the failing suite  " }, repo),
+					run({ branch: "rex-task", mode: "work", task: "  fix the failing suite  " }, repo),
 				);
 				assert.equal(dispatched.isError, false, dispatched.text);
 				assert.deepEqual(
@@ -655,12 +720,16 @@ esac
 						"--focus=false", "-c", dispatched.details.path, "--json", "--", "pi",
 						"fix the failing suite",
 					],
-					"the tab starts as `pi <task>`, so no send can race the shell",
+					"work mode still starts the tab as `pi <task>`, so no send can race the shell",
 				);
+				assert.equal(dispatched.details.promptMode, "work");
+				assert.equal(dispatched.details.seed, "fix the failing suite");
+				assert.equal(dispatched.text.includes("- mode: context"), false, "work mode adds no context line");
 				assert.equal(dispatched.details.dispatched, true);
 				assert.equal(dispatched.details.task, "fix the failing suite");
 				assert.equal(dispatched.details.cwd, dispatched.details.path);
 				assert.match(dispatched.text, /task: dispatched to that tab's pi at startup/);
+				assert.match(dispatched.text, /That tab is working the task\./);
 				assert.match(
 					dispatched.text,
 					/rex send -b block:wt '<text>' && rex send-key -b block:wt enter/,
@@ -686,7 +755,7 @@ esac
 				assert.equal(again.details.session, "session:test");
 				assert.equal(again.details.pane, "block:wt");
 				assert.equal(again.details.startedPi, false, "a reused tab is never relaunched");
-				assert.match(again.text, /task: not sent \(the tab already existed\)/);
+				assert.match(again.text, /context: not sent \(the tab already existed\)/);
 				assert.equal(
 					rexCalls().some((call) => call[0] === "window" && call[1] === "new"),
 					false,
