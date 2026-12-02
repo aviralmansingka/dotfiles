@@ -1,7 +1,7 @@
 /**
  * `worktree` — put change work in a linked Git worktree instead of the main
- * checkout, and open that checkout as a session: an unfocused Rex tab (or the
- * Herdr worktree pane) running an ordinary `pi` there.
+ * checkout, and open that checkout as a session: an unfocused Rex tab running
+ * an ordinary `pi` there.
  *
  * A `task` is required and reaches that tab: under Rex the tab starts as
  * `pi "<prompt>"`, and the ack returns a `rex send -b <block>` line that
@@ -21,17 +21,17 @@
  * against local main, and the "main may own multiple named durable
  * sessions" rule all assume main stays checked out there. A linked worktree
  * keeps every invariant intact (ADR-0002): the checkout lands under
- * `~/.herdr/worktrees/<repo>/<type>-<slug>`, joins the repository's shared
- * Herdr workspace, and owns exactly one durable session row.
+ * `~/.local/share/rex/worktrees/<repo>/<type>-<slug>`, joins the repository's
+ * shared Rex session, and owns exactly one durable session row.
  *
  * One tool call:
- *   1. `herdr worktree create --cwd <repo> --branch <type>/<slug>
- *      --base <base> --no-focus` — or `worktree open` to reuse an existing
- *      owned worktree (idempotent). Always `--no-focus`: an agent-spawned
- *      worktree never steals the human's focus.
- *   2. Read `.result.root_pane.pane_id` and the worktree path from the JSON.
- *   3. Start `pi` in that pane, unless the worktree was reused: a reused
- *      surface may already host the session's own pi.
+ *   1. `git worktree add <root>/<type>-<slug> -b <branch> <base>` — or reuse
+ *      an existing owned worktree (idempotent).
+ *   2. Add one tab to the repository's own Rex session, keyed by the branch
+ *      slug, with `--focus=false`: an agent-spawned worktree never steals the
+ *      human's focus.
+ *   3. Start `pi "<task>"` in that tab's first block, unless the worktree was
+ *      reused: a reused tab may already host the session's own pi.
  *
  * No subagent. Nothing is spawned, registered, watched, or auto-exited, so
  * the tab carries no `PI_SUBAGENT_*` identity and never reports a completion
@@ -45,20 +45,19 @@
  * owns; anything else fails loudly instead of taking over.
  *
  * Lifecycle: the session is durable. Its pi exits when the human quits it, the
- * checkout and branch stay on disk, `herdr worktree open --cwd <repo>
- * --branch <b>` restores a folded Herdr row, a repeat call finds the worktree's
- * tab again, and `/cleanup` (from a session in that worktree) tears it down
- * after ship.
+ * checkout and branch stay on disk, a repeat call finds the worktree's tab
+ * again, and `/cleanup` (from a session in that worktree) tears it down after
+ * ship.
  *
- * Two surfaces: Herdr carries a worktree API, so `herdr worktree create/open`
- * does the checkout AND yields the pane pi starts in — already inside the
- * repository's shared workspace. Rex has no worktree command, so this file
- * creates the checkout with `git worktree add` itself and adds one tab to the
- * repository's own session, its analogue of that workspace. Both surfaces share one
- * worktree root (`~/.herdr/worktrees/<repo>/<type>-<slug>`) so a checkout
- * stays usable when the human switches multiplexers. The base is the repo's
- * LOCAL `main` by convention (the picker diffs against it); pass `base`
- * explicitly when a repo needs another branch.
+ * One surface: Rex has no worktree command, so this file creates the checkout
+ * with `git worktree add` itself and adds one tab to the repository's own
+ * session. The checkout root is `~/.local/share/rex/worktrees/<repo>/<type>-<slug>`.
+ * A root left by the retired Herdr-era layout (`~/.herdr/worktrees/<repo>`) is
+ * still honoured when it already holds the repo's checkouts, so existing
+ * worktrees keep working. That path is the only remaining reference to the old
+ * multiplexer, and it is a read-only compatibility fallback. The base is the repo's LOCAL `main` by convention
+ * (the picker diffs against it); pass `base` explicitly when a repo needs
+ * another branch.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
@@ -120,13 +119,11 @@ export function buildWorktreePrompt(opts: {
 	].join("\n");
 }
 
-/** Which multiplexer this session runs under, or null when neither applies. */
-export type MuxSurface = "herdr" | "rex";
+/** Which multiplexer this session runs under, or null when it is not Rex. */
+export type MuxSurface = "rex";
 
 /**
- * Detect the multiplexer. A Rex block (REX_BLOCK beside any other Rex marker)
- * wins over a stale HERDR_ENV inherited from an outer Herdr pane, because Rex
- * owns the innermost tabs in that case.
+ * Detect the multiplexer: a Rex block beside any other Rex marker.
  *
  * REX_SESSION does not survive every way a Rex pane starts: one the app
  * re-attached after a restart, or one a wrapper launched, keeps REX_BLOCK and
@@ -138,7 +135,6 @@ export function detectSurface(env: NodeJS.ProcessEnv = process.env): MuxSurface 
 	const rexMarked =
 		Boolean(env.REX_SESSION) || Boolean(env.REX_SERVER) || env.TERM_PROGRAM === "rex";
 	if (env.REX_BLOCK && rexMarked) return "rex";
-	if (env.HERDR_ENV === "1" && env.HERDR_PANE_ID) return "herdr";
 	return null;
 }
 
@@ -213,10 +209,9 @@ export function labelFor(branch: string): string {
 
 /**
  * The repo's PRIMARY checkout path. `git worktree list` lists the main
- * worktree first, then each linked worktree. Herdr's `worktree create/open`
- * must start "from the repo parent workspace": `--cwd` has to name the primary
- * checkout, so a session running inside a linked worktree passes this, never
- * its own toplevel.
+ * worktree first, then each linked worktree. `worktreeRoot` buckets checkouts
+ * under the primary checkout's repo name, so a session running inside a linked
+ * worktree resolves the same root, never its own toplevel.
  */
 export function primaryCheckout(worktrees: WorktreeEntry[]): string {
 	const first = worktrees.find((w) => !w.bare);
@@ -224,12 +219,28 @@ export function primaryCheckout(worktrees: WorktreeEntry[]): string {
 	return first.path;
 }
 
+/** Neutral root that holds new worktree checkouts. */
+function neutralWorktreeRoot(primary: string): string {
+	return join(realHome(), ".local", "share", "rex", "worktrees", basename(primary));
+}
+
 /**
- * Root that holds every worktree checkout, shared by both surfaces so the
- * same checkout stays usable when the human switches multiplexers.
+ * Root left by the retired layout, honoured read-only so checkouts made
+ * before the move keep resolving. Never used to place a new checkout unless
+ * it already holds this repo's worktrees.
+ */
+function legacyWorktreeRoot(primary: string): string {
+	return join(realHome(), ".herdr", "worktrees", basename(primary));
+}
+
+/**
+ * Root that holds every worktree checkout. `primary` picks the repo bucket;
+ * an existing legacy bucket wins so pre-move checkouts still resolve, and a
+ * repo without one starts under the neutral root.
  */
 export function worktreeRoot(primary: string): string {
-	return join(realHome(), ".herdr", "worktrees", basename(primary));
+	const legacy = legacyWorktreeRoot(primary);
+	return existsSync(legacy) ? legacy : neutralWorktreeRoot(primary);
 }
 
 /**
@@ -327,10 +338,10 @@ export function decideWorktreeAction(opts: {
 	return { action: "create-fresh", base: opts.base };
 }
 
-// --- herdr -----------------------------------------------------------------
+// --- rex ------------------------------------------------------------------
 
-/** One `herdr`/`rex` call: stdout on success, a readable error otherwise. */
-function mux(bin: "herdr" | "rex", args: string[]): string {
+/** One `rex` call: stdout on success, a readable error otherwise. */
+function mux(bin: "rex", args: string[]): string {
 	try {
 		return execFileSync(bin, args, {
 			encoding: "utf8",
@@ -342,32 +353,6 @@ function mux(bin: "herdr" | "rex", args: string[]): string {
 		throw new Error(`${bin} ${args.join(" ")} failed: ${stderr || error?.message || String(error)}`);
 	}
 }
-
-function herdr(args: string[]): Record<string, any> {
-	let stdout: string;
-	try {
-		stdout = mux("herdr", args);
-	} catch (error: any) {
-		// The CLI prints a JSON error object on stderr; surface its message when
-		// parseable, else the raw stderr, else the spawn error.
-		const stderr = typeof error?.stderr === "string" ? error.stderr.trim() : "";
-		let detail = stderr || (error?.message ?? String(error));
-		try {
-			const parsed = JSON.parse(stderr);
-			if (parsed?.error?.message) detail = String(parsed.error.message);
-		} catch {}
-		throw new Error(`herdr ${args.join(" ")} failed: ${detail}`);
-	}
-	try {
-		return JSON.parse(stdout) as Record<string, any>;
-	} catch {
-		throw new Error(
-			`herdr ${args.join(" ")} returned non-JSON output: ${stdout.slice(0, 200)}`,
-		);
-	}
-}
-
-// --- rex ------------------------------------------------------------------
 
 function rexJson(args: string[]): Record<string, any> | null {
 	try {
@@ -413,9 +398,8 @@ function rexWindowBlock(session: string, windowId: string): string | null {
 
 /**
  * Open — or reuse — the worktree's tab in the calling repository's session, with
- * an ordinary `pi` in it. A Rex session is the analogue of a Herdr workspace, so
- * a worktree is one more tab in the repo's session rather than a session of its
- * own. `--focus=false` keeps the human where they are, and the tab is keyed by
+ * an ordinary `pi` in it. A worktree is one more tab in the repo's session
+ * rather than a session of its own. `--focus=false` keeps the human where they are, and the tab is keyed by
  * label so a repeat call reuses it instead of stacking a second one.
  * `prompt` is what pi receives positionally; see `buildWorktreePrompt`.
  */
@@ -535,18 +519,18 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 			}
 			const tabMode = resolveWorktreeMode(params.mode);
 
-			// 1. Surface guard — Herdr drives worktrees through its workspace API;
-			// Rex has no worktree command, so this file runs git directly there.
+			// 1. Surface guard — Rex has no worktree command, so this file runs git
+			// directly and opens the tab through the Rex CLI.
 			const surface = detectSurface();
 			if (!surface) {
 				return fail(
-					"The worktree tool requires a session inside Herdr or Rex. " +
-					"Start pi in one of them, or create the worktree by hand with `git worktree add`.",
+					"The worktree tool requires a session inside Rex. " +
+					"Start pi in one, or create the worktree by hand with `git worktree add`.",
 				);
 			}
 
-			// 2. Repo resolution — any checkout of the repo works; herdr resolves
-			// repository identity from the shared git common dir.
+			// 2. Repo resolution — any checkout of the repo works; repository identity
+			// comes from the shared git common dir.
 			const sessionCwd = typeof ctx?.cwd === "string" ? ctx.cwd : process.cwd();
 			let repo: string;
 			try {
@@ -589,9 +573,8 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 				return fail(decision.reason, { branch });
 			}
 
-			// 5. Create or open — never focus-stealing. Herdr wants `--cwd` to name
-			// the repo's PRIMARY checkout (it refuses create/open from a linked
-			// worktree); Rex needs no anchor at all and checks the tree out with git.
+			// 5. Create or open — never focus-stealing. Rex needs no anchor and checks
+			// the tree out with git.
 			const primary = primaryCheckout(worktrees);
 			let mode: "created" | "created-existing" | "reused";
 			let worktreePath: string;
@@ -625,9 +608,8 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 					return fail(error?.message ?? String(error), { branch, base, surface });
 				}
 
-				// One tab per worktree, inside the repository's own session — the Rex
-				// analogue of the Herdr workspace the worktree joins. Keyed by label, so a
-				// repeat call reuses the tab instead of stacking a second one.
+				// One tab per worktree, inside the repository's own session. Keyed by
+				// label, so a repeat call reuses the tab instead of stacking a second one.
 				const rexSessionId =
 					process.env.REX_SESSION?.trim() ||
 					rexSessionForBlock(process.env.REX_BLOCK?.trim() ?? "");
@@ -659,92 +641,21 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 						{ branch, path: worktreePath, surface },
 					);
 				}
-			} else {
-				const herdrCwd = primary;
-				let response: Record<string, any>;
-				try {
-					if (decision.action === "open") {
-						response = herdr(["worktree", "open", "--cwd", herdrCwd, "--branch", branch, "--no-focus"]);
-						mode = "reused";
-						worktreePath = decision.path;
-					} else if (decision.action === "create-branch") {
-						response = herdr(["worktree", "create", "--cwd", herdrCwd, "--branch", branch, "--no-focus"]);
-						mode = "created-existing";
-					} else {
-						response = herdr([
-							"worktree",
-							"create",
-							"--cwd",
-								herdrCwd,
-							"--branch",
-							branch,
-							"--base",
-							base,
-							"--no-focus",
-						]);
-						markOwned(repo, branch);
-						mode = "created";
-					}
-				} catch (error: any) {
-					return fail(error?.message ?? String(error), { branch, base });
-				}
-				const result = response?.result ?? {};
-				const pane = result?.root_pane?.pane_id;
-				if (mode !== "reused") {
-					worktreePath = result?.worktree?.path;
-				}
-				workspaceId = result?.workspace?.workspace_id ?? null;
-				if (
-					typeof pane !== "string" ||
-					pane.length === 0 ||
-					typeof worktreePath !== "string" ||
-					worktreePath.length === 0
-				) {
-					return fail(
-						`herdr returned an unexpected response (no root_pane.pane_id or worktree.path). ` +
-							`The worktree may exist — inspect it with \`herdr worktree list --cwd ${herdrCwd}\`.`,
-						{ branch, mode, herdrResponse: JSON.stringify(response).slice(0, 400) },
-					);
-				}
-				rootPane = pane;
-				if (mode !== "reused") {
-					// `pane run` sends the text plus Enter, so pi owns the pane instead of
-					// sitting behind a shell. A reused worktree may already host pi.
-					try {
-						mux("herdr", ["pane", "run", pane, "pi"]);
-						startedPi = true;
-					} catch (error: any) {
-						warning = `pi did not start in ${pane}: ${error?.message ?? String(error)}`;
-					}
-				}
 			}
 
 			// 6. Ack. The task is dispatched into the tab's pi when this call started a
 			// Rex tab; otherwise it was not sent, and the caller works at the path or
 			// hands that path to a subagent. Either way the ack names the steer line.
 			const label = labelFor(branch);
-			const where =
-				surface === "herdr"
-					? `in the worktree pane (${rootPane}), unfocused`
-					: `in the repository session as tab "${rexTabLabel(branch)}" (${rootPane}), unfocused`;
-			const reopenHint =
-				surface === "herdr"
-					? `\`herdr worktree open --cwd ${primary} --branch ${branch}\``
-					: `its tab \`${rexTabLabel(branch)}\` in this session`;
+			const where = `in the repository session as tab "${rexTabLabel(branch)}" (${rootPane}), unfocused`;
+			const reopenHint = `its tab \`${rexTabLabel(branch)}\` in this session`;
 			const startHint = startedPi
 				? ""
 				: `\n- pi: not started (the surface was reused; run \`pi\` there if it is idle)`;
-			const dispatched = startedPi && surface === "rex";
-			if (!dispatched && surface === "herdr") {
-				const dispatchWarning =
-					`the ${tabMode === "context" ? "context" : "task"} was not dispatched: only Rex tabs take one. Work at ${worktreePath}, ` +
-					`or hand it to \`subagent\` as \`cwd\`.`;
-				warning = warning ? `${warning}; ${dispatchWarning}` : dispatchWarning;
-			}
-			const steer =
-				rootPane && surface === "rex"
-					? `\`rex send -b ${rootPane} '<text>' && rex send-key -b ${rootPane} enter\``
-					: null;
+			const dispatched = startedPi;
+			const steer = rootPane
+				? `\`rex send -b ${rootPane} '<text>' && rex send-key -b ${rootPane} enter\``
+				: null;
 			const noun = tabMode === "context" ? "context" : "task";
 			const modeLine =
 				tabMode === "context"
@@ -756,9 +667,7 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 				? tabMode === "context"
 					? "\n- context: dispatched to that tab's pi as background; it reports the branch, path and tab, then waits"
 					: "\n- task: dispatched to that tab's pi at startup"
-				: surface === "herdr"
-					? `\n- ${noun}: not sent (Herdr panes do not take one)`
-					: `\n- ${noun}: not sent (the tab already existed)${steer ? ` — steer it with ${steer}` : ""}`;
+				: `\n- ${noun}: not sent (the tab already existed)${steer ? ` — steer it with ${steer}` : ""}`;
 			const steerLine = steer ? `\n- steer it: ${steer}` : "";
 			const closing = dispatched
 				? tabMode === "context"
@@ -796,7 +705,7 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 					workspace: workspaceId ?? null,
 					session: surfaceSession,
 					label,
-					tab: surface === "rex" ? rexTabLabel(branch) : null,
+					tab: rexTabLabel(branch),
 					surface,
 					mode,
 					task,

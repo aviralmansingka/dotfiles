@@ -241,7 +241,7 @@ const synthetic = [
   { changed: ["starship/starship.toml"], expect: { scripts: true } }, // test-config-lint declares starship/**
   { changed: ["agents/.agents/skills/nvim/SKILL.md"], expect: { pi: true, scripts: true } }, // declared agents/.agents/skills/** beats the *.md strip
   { changed: ["nvim/.markdownlint-cli2.yaml"], expect: { nvim: true, scripts: true } }, // repo-config declares it; nvim/* fixed gate also hits
-  { changed: ["herdr/.config/herdr/config.toml"], expect: { scripts: true } }, // repo-config + herdr-annotate-install declare it
+  { changed: ["gh-dash/.config/gh-dash/config.yml"], expect: { scripts: true } }, // repo-config declares it
   { changed: ["scripts/auto-git-sync"], expect: { scripts: true } },
   { changed: ["BACKLOG.md", "CONTEXT.md"], expect: { pi: false, nvim: false, scripts: false, ops: false } }, // UNdeclared *.md triggers nothing
   { changed: ["README.md"], expect: { scripts: true } }, // declared by test-repo-parity: declared paths beat the docs strip

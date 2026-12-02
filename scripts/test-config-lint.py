@@ -228,7 +228,7 @@ def check_starship(repo):
 
 # Commands vendored from the current aerospace/.aerospace.toml. A new
 # command fails here until it joins this list (same pattern as the
-# vendored herdr key allow-list, #156-#158).
+# vendored key allow-lists, #156-#158).
 AEROSPACE_COMMANDS = {
     "close-all-windows-but-current", "exec-and-forget",
     "flatten-workspace-tree", "focus", "join-with", "layout", "mode", "move",

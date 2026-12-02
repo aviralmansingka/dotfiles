@@ -211,7 +211,7 @@ func checkoutState(cwd, branch string) mission.CheckoutState {
 }
 
 // ensureWorktree keeps an existing mission checkout, or revives a deleted one.
-// A checkout that was removed from Herdr or deleted on disk stays registered in
+// A checkout that was removed from the mux or deleted on disk stays registered in
 // Git until a prune, and a plain add then fails with "missing but already
 // registered worktree". The branch stays the mission's identity: never create a
 // second branch or a second checkout, and never switch a checkout that carries

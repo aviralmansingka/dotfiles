@@ -215,9 +215,9 @@ module.exports = {
 `,
 );
 
-// Fake nvim + herdr binaries (house pattern: stubs on PATH before any
+// Fake nvim binary (house pattern: a stub on PATH before any
 // spawn, staged responses, env saved/restored — nothing touches a live
-// nvim, herdr, or multiplexer). They drive the real `r` auto-capture path
+// nvim or multiplexer). It drives the real `r` auto-capture path
 // (runViaNvimTerminal -> discoverExistingNvim -> openFloatTerminal/
 // openSplitPaneTerminal) end to end, offline.
 const fakeBinDir = mkdtempSync(join(tmpdir(), "rc-fake-bin-"));
@@ -306,36 +306,6 @@ console.log("nil");
 `,
 	{ mode: 0o755 },
 );
-writeFileSync(
-	join(fakeBinDir, "herdr"),
-	String.raw`#!/usr/bin/env node
-// Fake herdr for the run-command discovery tests. Stages pane responses
-// from FAKE_HERDR_DIR/scenario.json and records every invocation in
-// FAKE_HERDR_DIR/log.
-const fs = require("node:fs");
-const dir = process.env.FAKE_HERDR_DIR;
-const args = process.argv.slice(2);
-fs.appendFileSync(dir + "/log", JSON.stringify(args) + "\n");
-const sc = JSON.parse(fs.readFileSync(dir + "/scenario.json", "utf8"));
-const reply = function (x) { console.log(JSON.stringify(x)); process.exit(0); };
-if (args[0] === "pane") {
-	if (args[1] === "current") {
-		if (typeof sc.current === "string") { console.log(sc.current); process.exit(0); } // raw, non-JSON stdout
-		reply(sc.current);
-	} else if (args[1] === "list") reply(sc.list);
-	else if (args[1] === "process-info") reply(sc.info[args[3]] || { result: { process_info: { foreground_processes: [] } } });
-	else if (args[1] === "split") reply(sc.split);
-	else if (args[1] === "run") {
-		const i = args.indexOf("--listen");
-		if (i !== -1) fs.writeFileSync(args[i + 1], ""); // nvim is now "listening"
-		process.exit(0);
-	} else if (args[1] === "close") process.exit(0);
-}
-process.exit(1);
-`,
-	{ mode: 0o755 },
-);
-
 try {
 	globalThis.__runCommandClipboardCalls = [];
 	const uiJiti = createJiti(import.meta.url, {
@@ -605,7 +575,7 @@ try {
 	assert.match(emptyGuard.renders[1], /Tab — unfocus/, "first Enter focused the output field");
 	assert.match(emptyGuard.result.content[0].text, /submitted WITHOUT output/);
 
-	// ── Neovim auto-capture (C2/C3) over the fake nvim + herdr binaries ──
+	// ── Neovim auto-capture (C2/C3) over the fake nvim binary ──
 	// Mirror of the fake nvim's Vim double-quoted-string decoding: this is
 	// the JS template → JSON.stringify → Vim string → nvim transport.
 	function vimDecode(body) {
@@ -664,13 +634,10 @@ try {
 
 	const parseLog = (p) => (existsSync(p) ? readFileSync(p, "utf8").split("\n").filter(Boolean).map(JSON.parse) : []);
 	const pane = (pane_id, tab_id, focused = false) => ({ pane_id, tab_id, focused });
-	const procInfo = (name, pid, argv) => ({ result: { process_info: { foreground_processes: [{ name, pid, argv }] } } });
 	async function driveAuto({ keys = ["r"], command = "printf 'auto ok\\n'; exit 3", prediction = "auto ok", setup }) {
 		const nvimDir = mkdtempSync(join(tmpdir(), "rc-fake-nvim-"));
-		const herdrDir = mkdtempSync(join(tmpdir(), "rc-fake-herdr-"));
-		const staged = setup ? setup({ nvimDir, herdrDir }) : {};
-		if (staged.scenario) writeFileSync(join(herdrDir, "scenario.json"), JSON.stringify(staged.scenario));
-		const envKeys = ["PATH", "NVIM_LISTEN_ADDRESS", "XDG_RUNTIME_DIR", "FAKE_NVIM_DIR", "FAKE_HERDR_DIR", "FAKE_NVIM_DELAYED", "FAKE_NVIM_FLOAT_REPLY"];
+		const staged = setup ? setup({ nvimDir }) : {};
+		const envKeys = ["PATH", "NVIM_LISTEN_ADDRESS", "XDG_RUNTIME_DIR", "FAKE_NVIM_DIR", "FAKE_NVIM_DELAYED", "FAKE_NVIM_FLOAT_REPLY"];
 		const saved = Object.fromEntries(envKeys.map(k => [k, process.env[k]]));
 		const apply = (env) => {
 			for (const [k, v] of Object.entries(env)) {
@@ -683,7 +650,6 @@ try {
 			NVIM_LISTEN_ADDRESS: undefined,
 			XDG_RUNTIME_DIR: undefined,
 			FAKE_NVIM_DIR: nvimDir,
-			FAKE_HERDR_DIR: herdrDir,
 			FAKE_NVIM_DELAYED: undefined,
 			FAKE_NVIM_FLOAT_REPLY: undefined,
 			...staged.env,
@@ -694,13 +660,11 @@ try {
 				...driven,
 				staged,
 				exprs: parseLog(join(nvimDir, "expr.log")),
-				herdrCalls: parseLog(join(herdrDir, "log")),
 				cleanup: existsSync(join(nvimDir, "cleanup.log")) ? readFileSync(join(nvimDir, "cleanup.log"), "utf8") : "",
 			};
 		} finally {
 			apply(saved);
 			rmSync(nvimDir, { recursive: true, force: true });
-			rmSync(herdrDir, { recursive: true, force: true });
 		}
 	}
 
@@ -715,16 +679,8 @@ try {
 			writeFileSync(sock, "");
 			return {
 				sock,
-				env: { FAKE_NVIM_DELAYED: "1" },
-				scenario: {
-					current: { result: { pane: { tab_id: "T1", pane_id: "P0" } } },
-					list: { result: { panes: [pane("P1", "T1", true), pane("P2", "T1"), pane("P3", "T2")] } },
-					info: {
-						P1: procInfo("nvim", 111, ["nvim", "--listen", sock]),
-						P2: procInfo("zsh", 222, ["zsh"]),
-						P3: procInfo("nvim", 333, ["nvim", "--listen", join(nvimDir, "unused-sock")]),
-					},
-				},
+				env: { FAKE_NVIM_DELAYED: "1", NVIM_LISTEN_ADDRESS: sock },
+				
 			};
 		},
 	});
@@ -742,10 +698,7 @@ try {
 		if (expr.startsWith("luaeval(")) assert.equal(server, floatRun.staged.sock, "all RPC goes to the discovered socket");
 	}
 	assert.equal(floatRun.exprs.filter(({ expr }) => expr.includes("nvim_buf_get_lines")).length, 2, "one partial poll, then the complete buffer");
-	assert.ok(
-			!floatRun.herdrCalls.some(c => ["close", "split", "run"].includes(c[1])),
-			"the float path never splits, runs, or closes a pane",
-	);
+	assert.equal(floatRun.result.details.status, "answered", "the float path needs no pane");
 	assert.match(floatRun.cleanup, /nvim_win_close\(101, true\)/, "float window is closed");
 	assert.match(floatRun.cleanup, /nvim_buf_delete\(5, \{force=true, unload=true\}\)/, "float scratch buffer is wiped");
 	const floatPayloads = assertRpcRoundTrip(floatRun.exprs);
@@ -761,51 +714,7 @@ try {
 			"the join separator is the Lua \\n escape, never a raw newline (#185)",
 	);
 
-	// C3: a dead focused socket is skipped; the same-tab pane wins over the
-	// other-tab pane; the joined `--listen=PATH` argv form parses; raw
-	// non-JSON `pane current` stdout degrades to a null tab id; a
-	// NVIM_LISTEN_ADDRESS that does not exist is ignored.
-	const joinedRun = await driveAuto({
-		command: "printf 'joined ok\\n'",
-		setup: ({ nvimDir }) => {
-			const deadSock = join(nvimDir, "sock-dead");
-			const sock = join(nvimDir, "sock-joined");
-			writeFileSync(deadSock, "");
-			writeFileSync(sock, "");
-			writeFileSync(join(nvimDir, "dead"), `${deadSock}\n`);
-			return {
-				sock,
-				deadSock,
-				env: { NVIM_LISTEN_ADDRESS: join(nvimDir, "missing.sock") },
-				scenario: {
-					current: "herdr: raw non-json stdout",
-					list: { result: { panes: [pane("P1", "T1", true), pane("P2", "T1"), pane("P3", "T2")] } },
-					info: {
-						P1: procInfo("nvim", 111, ["nvim", `--listen=${deadSock}`]),
-						P2: procInfo("nvim", 222, ["nvim", "--listen", sock]),
-						P3: procInfo("nvim", 333, ["nvim", "--listen", join(nvimDir, "unused-sock")]),
-					},
-				},
-			};
-		},
-	});
-	assert.equal(joinedRun.result.details.status, "answered");
-	assert.equal(joinedRun.result.details.exitCode, 0);
-	assert.equal(joinedRun.result.details.output, "joined ok");
-	assert.ok(
-			joinedRun.exprs.some(({ server, expr }) => server === joinedRun.staged.deadSock && expr === "1"),
-			"the dead focused socket was probed and skipped (joined --listen= form parsed)",
-	);
-	for (const { server, expr } of joinedRun.exprs) {
-		if (expr.startsWith("luaeval(")) assert.equal(server, joinedRun.staged.sock, "RPC lands on the live same-tab socket");
-	}
-	assert.ok(
-			!joinedRun.herdrCalls.some(c => c[1] === "process-info" && c[3] === "P3"),
-			"the other-tab pane is never consulted",
-	);
-	assertRpcRoundTrip(joinedRun.exprs);
-
-	// C3: the NVIM_LISTEN_ADDRESS override short-circuits pane discovery.
+	// C3: NVIM_LISTEN_ADDRESS is the only way to find an already-open nvim.
 	const envRun = await driveAuto({
 		command: "printf 'env ok\\n'",
 		setup: ({ nvimDir }) => {
@@ -816,7 +725,7 @@ try {
 	});
 	assert.equal(envRun.result.details.status, "answered");
 	assert.equal(envRun.result.details.output, "env ok");
-	assert.equal(envRun.herdrCalls.length, 0, "the env override skips herdr entirely");
+	assert.match(envRun.result.content[0].text, /env ok/);
 	for (const { server, expr } of envRun.exprs) {
 		if (expr.startsWith("luaeval(")) assert.equal(server, envRun.staged.sock);
 	}
@@ -836,67 +745,7 @@ try {
 	assert.equal(aliasRun.result.details.status, "answered");
 	assert.equal(aliasRun.result.details.autoRun, true);
 	assert.equal(aliasRun.result.details.output, "alias ok");
-	assert.equal(aliasRun.herdrCalls.length, 0, "R follows the same env-override path as r");
-
-	// C3: no drivable nvim anywhere → null → split fallback. The owned pane is
-	// closed on completion; the launch argv is recorded.
-	const splitRun = await driveAuto({
-		command: "printf 'split ok\\n'; false",
-		setup: () => ({
-			scenario: {
-				current: { result: { pane: { tab_id: "T1" } } },
-				list: { result: { panes: [] } },
-				split: { result: { pane: { pane_id: "P-NEW" } } },
-			},
-		}),
-	});
-	assert.equal(splitRun.result.details.status, "answered");
-	assert.equal(splitRun.result.details.autoRun, true);
-	assert.equal(splitRun.result.details.exitCode, 1);
-	assert.equal(splitRun.result.details.output, "split ok");
-	const runCall = splitRun.herdrCalls.find(c => c[1] === "run");
-	assert.ok(runCall, "the fallback launches nvim through herdr pane run");
-	assert.equal(runCall[2], "P-NEW");
-	assert.equal(runCall[3], "nvim");
-	assert.equal(runCall[4], "--listen");
-	assert.ok(runCall.includes("-n") && runCall.includes("+term dm") && runCall.includes("+startinsert"));
-	const closes = splitRun.herdrCalls.filter(c => c[1] === "close");
-	assert.equal(closes.length, 1, "exactly the owned pane is closed");
-	assert.equal(closes[0][2], "P-NEW");
-	assert.ok(splitRun.exprs.some(({ expr }) => expr === "bufnr('%')"), "the split path resolves its terminal buffer");
-	const splitPayloads = assertRpcRoundTrip(splitRun.exprs);
-	assert.ok(
-		splitPayloads.chunks.some(c => c.includes("nvim_buf_get_lines(1, 0, -1, false)")),
-		"the split buffer id flows into the read chunk",
-	);
-	assert.ok(!splitRun.cleanup.includes("nvim_win_close"), "no float cleanup on the split path");
-
-	// C3: an nvim without --listen falls back to the pid-based default socket
-	// under XDG_RUNTIME_DIR.
-	const pidRun = await driveAuto({
-		command: "printf 'pid ok\\n'",
-		setup: ({ nvimDir }) => {
-			const xdg = join(nvimDir, "xdg");
-			mkdirSync(xdg);
-			const sock = join(xdg, "nvim.4242.0");
-			writeFileSync(sock, "");
-			return {
-				sock,
-				env: { XDG_RUNTIME_DIR: xdg },
-				scenario: {
-					current: { result: { pane: { tab_id: "T1" } } },
-					list: { result: { panes: [pane("P1", "T1", true)] } },
-					info: { P1: procInfo("nvim", 4242, ["nvim", "-n"]) },
-				},
-			};
-		},
-	});
-	assert.equal(pidRun.result.details.status, "answered");
-	assert.equal(pidRun.result.details.output, "pid ok");
-	for (const { server, expr } of pidRun.exprs) {
-		if (expr.startsWith("luaeval(")) assert.equal(server, pidRun.staged.sock, "the pid-derived default socket is used");
-	}
-	assertRpcRoundTrip(pidRun.exprs);
+	assert.match(aliasRun.result.content[0].text, /alias ok/);
 
 	// Esc while the auto-run is in flight cancels the panel; the run aborts
 	// without surfacing an error result.
@@ -908,11 +757,7 @@ try {
 			writeFileSync(sock, "");
 			return {
 				sock,
-				scenario: {
-					current: { result: { pane: { tab_id: "T1" } } },
-					list: { result: { panes: [pane("P1", "T1", true)] } },
-					info: { P1: procInfo("nvim", 111, ["nvim", "--listen", sock]) },
-				},
+				env: { NVIM_LISTEN_ADDRESS: sock },
 			};
 		},
 	});
@@ -929,12 +774,7 @@ try {
 			writeFileSync(sock, "");
 			return {
 				sock,
-				env: { FAKE_NVIM_FLOAT_REPLY: "nil|nil|nil" },
-				scenario: {
-					current: { result: { pane: { tab_id: "T1" } } },
-					list: { result: { panes: [pane("P1", "T1", true)] } },
-					info: { P1: procInfo("nvim", 111, ["nvim", "--listen", sock]) },
-				},
+				env: { FAKE_NVIM_FLOAT_REPLY: "nil|nil|nil", NVIM_LISTEN_ADDRESS: sock },
 			};
 		},
 	});
@@ -969,7 +809,7 @@ try {
 
 	// Optional real-Lua gate: when a Lua interpreter is installed, every Lua
 	// chunk recorded above must compile under load() (skip-if-absent matrix).
-	const allChunks = [floatRun, joinedRun, envRun, splitRun, pidRun].flatMap(r => analyzeExprs(r.exprs).chunks);
+	const allChunks = [floatRun, envRun, aliasRun, cancelledRun, floatFail, guarded].flatMap(r => analyzeExprs(r.exprs).chunks);
 	const luaBin = ["lua5.4", "lua5.3", "lua5.1", "luajit", "lua"].find(
 		b => spawnSync(b, ["-e", ""], { stdio: "ignore" }).status === 0,
 	);

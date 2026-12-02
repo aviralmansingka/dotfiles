@@ -2,10 +2,10 @@
  * Pure logic for the tuicr extension.
  *
  * The extension solves two problems with asking an agent to open tuicr:
- *   1. The multiplexer wrapper scripts (tmux/Zellij/Herdr) block until the
+ *   1. The multiplexer wrapper scripts (tmux/Zellij/cmux) block until the
  *      TUI exits, parking the agent for the whole review. We spawn the
  *      wrapper detached instead, so the pane opens (splitting the caller's
- *      own pane — the wrapper inherits the caller's HERDR_PANE_ID) but the
+ *      own pane — the wrapper inherits the caller's REX_BLOCK) but the
  *      tool returns.
  *   2. There is no push channel from tuicr to the agent. We poll
  *      `tuicr review comments` and steer new comments back into the session
@@ -22,7 +22,6 @@ export const WRAPPER_MARKERS = [
 	{ kind: "cmux", marker: "CMUX_WORKSPACE_ID", script: "tuicr-wrapper-cmux.sh" },
 	{ kind: "tmux", marker: "TMUX", script: "tuicr-wrapper.sh" },
 	{ kind: "zellij", marker: "ZELLIJ", script: "tuicr-wrapper-zellij.sh" },
-	{ kind: "herdr", marker: "HERDR_ENV", script: "tuicr-wrapper-herdr.sh" },
 ];
 
 /** Pick the wrapper script for the current multiplexer, or null. */
@@ -557,7 +556,7 @@ function targetClause(target) {
 /**
  * Task prompt for the tuicr-review subagent spawned by `tuicr_review`. The
  * subagent owns the pane: on a launch task it opens the review pane itself
- * with the tuicr tool (the wrapper inherits its HERDR_PANE_ID, so the split
+ * with the tuicr tool (the wrapper inherits its REX_BLOCK, so the split
  * lands in the subagent's own tab); on an attach task the session is already
  * active and it attaches with sessionSlug + attachOnly instead.
  */

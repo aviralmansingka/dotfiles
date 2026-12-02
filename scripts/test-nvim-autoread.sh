@@ -6,7 +6,7 @@
 #
 # Runs nvim/.config/nvim/tests/ci/autoread_spec.lua under
 # `nvim --headless -u NONE`: no plugin bootstrap, no network, no stowed
-# ~/.config resolution, no live tmux/herdr, no GUI. Every case uses real temp
+# ~/.config resolution, no live tmux, no GUI. Every case uses real temp
 # files and fires the real FocusGained / BufEnter / CursorHold / BufWritePost
 # events, so the reload path itself is exercised. File timestamps are set
 # explicitly, so the suite never sleeps or waits.

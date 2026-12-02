@@ -18,7 +18,7 @@ ruby -ryaml -e '
     },
     "O" => {
       "key" => "O",
-      "name" => "review PR in Herdr worktree",
+      "name" => "review PR in a worktree",
       "command" => "gh-dash-open-pr \"{{.RepoPath}}\" \"{{.RepoName}}\" \"{{.PrNumber}}\""
     }
   }
@@ -35,8 +35,14 @@ bin="$test_dir/bin"
 remote="$test_dir/remote.git"
 seed="$test_dir/seed"
 repo="$test_dir/repo"
-worktree="$test_dir/pr-42"
-herdr_log="$test_dir/herdr.log"
+home_root="$test_dir/home"
+mkdir -p "$home_root"
+# macOS reports /private/var; normalize once so path comparisons match.
+home_root=$(cd "$home_root" && pwd -P)
+export HOME="$home_root"
+# The helper places a new checkout under the neutral Rex worktree root.
+worktree="$home_root/.local/share/rex/worktrees/repo/pr-42"
+rex_log="$test_dir/rex.log"
 gh_log="$test_dir/gh.log"
 tuicr_log="$test_dir/tuicr.log"
 mkdir -p "$bin"
@@ -52,43 +58,30 @@ fi
 printf '%s\n' "$GH_TEST_REMOTE"
 EOF
 
-cat >"$bin/herdr" <<'EOF'
+cat >"$bin/rex" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 case "${1-} ${2-}" in
-  'worktree create')
+  'window new')
     shift 2
-    printf 'create %s\n' "$*" >>"$HERDR_TEST_LOG"
+    printf 'window-new %s\n' "$*" >>"$REX_TEST_LOG"
+    # Rex starts the tab's command in the checkout: run it here so the test
+    # observes the same cwd and argv the human would get.
     cwd=
-    branch=
-    base=
     while (( $# )); do
       case "$1" in
-        --cwd) cwd=$2; shift 2 ;;
-        --branch) branch=$2; shift 2 ;;
-        --base) base=$2; shift 2 ;;
-        --focus) shift ;;
-        *) printf 'unexpected create argument: %s\n' "$1" >&2; exit 1 ;;
+        -s) shift 2 ;;
+        -c) cwd=$2; shift 2 ;;
+        --) shift; break ;;
+        *) shift ;;
       esac
     done
-    if [[ -n "$base" ]]; then
-      git -C "$cwd" worktree add -q -b "$branch" "$HERDR_TEST_WORKTREE" "$base"
-    else
-      git -C "$cwd" worktree add -q "$HERDR_TEST_WORKTREE" "$branch"
-    fi
-    printf '{"result":{"root_pane":{"pane_id":"pane-test"}}}\n'
-    ;;
-  'worktree open')
-    shift 2
-    printf 'open %s\n' "$*" >>"$HERDR_TEST_LOG"
-    ;;
-  'pane run')
-    shift 2
-    printf 'pane-run %s\n' "$*" >>"$HERDR_TEST_LOG"
-    (cd "$HERDR_TEST_WORKTREE" && /bin/sh -c "$2")
+    [[ -n "$cwd" ]] || { printf 'window new without -c\n' >&2; exit 1; }
+    ( cd "$cwd" && "$@" )
+    printf '{"window_id":"window:test"}\n'
     ;;
   *)
-    printf 'unexpected herdr command: %s\n' "$*" >&2
+    printf 'unexpected rex command: %s\n' "$*" >&2
     exit 1
     ;;
 esac
@@ -99,7 +92,7 @@ cat >"$bin/tuicr" <<'EOF'
 set -euo pipefail
 printf '%s|%s\n' "$PWD" "$*" >>"$TUICR_TEST_LOG"
 EOF
-chmod +x "$bin/gh" "$bin/herdr" "$bin/tuicr"
+chmod +x "$bin/gh" "$bin/rex" "$bin/tuicr"
 
 git init -q --bare "$remote"
 git init -q "$seed"
@@ -120,10 +113,10 @@ git -C "$repo" commit -qm base
 
 export PATH="$bin:$PATH"
 export GH_TEST_LOG="$gh_log" GH_TEST_REMOTE="$remote"
-export HERDR_TEST_LOG="$herdr_log" HERDR_TEST_WORKTREE="$worktree"
+export REX_TEST_LOG="$rex_log" REX_SESSION="session:test"
 export TUICR_TEST_LOG="$tuicr_log"
 : >"$gh_log"
-: >"$herdr_log"
+: >"$rex_log"
 : >"$tuicr_log"
 
 "$helper" "$repo" owner/repo 42
@@ -133,57 +126,53 @@ pr_ref="refs/remotes/gh-dash/$repo_id/pull/42"
 [[ $(git -C "$repo" rev-parse "$pr_ref") == "$oid_a" ]]
 [[ $(git -C "$worktree" rev-parse HEAD) == "$oid_a" ]]
 [[ $(git -C "$repo" config --get branch.pr/42.ghDashPr) == owner/repo#42 ]]
-[[ $(wc -l <"$herdr_log" | tr -d ' ') == 2 ]]
-fresh_create=$(head -n 1 "$herdr_log")
-fresh_run=$(tail -n 1 "$herdr_log")
-[[ $fresh_create == "create --cwd $repo --branch pr/42 --base $pr_ref --focus" ]]
-[[ $fresh_run == "pane-run pane-test tuicr pr 'owner/repo#42' --no-update-check" ]]
+[[ $(wc -l <"$rex_log" | tr -d ' ') == 1 ]]
+fresh_tab=$(head -n 1 "$rex_log")
+[[ $fresh_tab == "window-new -s session:test pr 42 --focus=true -c $worktree -- tuicr pr owner/repo#42 --no-update-check" ]]
 [[ $(cat "$tuicr_log") == "$worktree|pr owner/repo#42 --no-update-check" ]]
-printf 'FRESH: branch=pr/42 head=%s; %s; then %s from cwd=%s\n' \
-  "${oid_a:0:12}" "$fresh_create" "$fresh_run" "$worktree"
+printf 'FRESH: branch=pr/42 head=%s; %s from cwd=%s\n' \
+  "${oid_a:0:12}" "$fresh_tab" "$worktree"
 
 : >"$gh_log"
-: >"$herdr_log"
+: >"$rex_log"
 : >"$tuicr_log"
 "$helper" "$repo" owner/repo 42
-[[ $(wc -l <"$herdr_log" | tr -d ' ') == 1 ]]
-repeat_open=$(head -n 1 "$herdr_log")
-[[ $repeat_open == "open --cwd $repo --branch pr/42 --focus" ]]
-[[ ! -s "$gh_log" && ! -s "$tuicr_log" ]]
-printf 'REPEAT: %s; no fetch or second tuicr launch\n' "$repeat_open"
+[[ $(wc -l <"$rex_log" | tr -d ' ') == 1 ]]
+repeat_tab=$(head -n 1 "$rex_log")
+[[ $repeat_tab == "window-new -s session:test pr 42 --focus=true -c $worktree -- tuicr pr owner/repo#42 --no-update-check" ]]
+[[ ! -s "$gh_log" ]]
+printf 'REPEAT: %s; no fetch\n' "$repeat_tab"
 
 git -C "$repo" worktree remove --force "$worktree"
 printf 'PR version B\n' >"$seed/change.txt"
 git -C "$seed" commit -qam 'PR B'
 oid_b=$(git -C "$seed" rev-parse HEAD)
 git -C "$seed" push -q --force "$remote" "HEAD:refs/pull/42/head"
-: >"$herdr_log"
+: >"$rex_log"
 : >"$tuicr_log"
 "$helper" "$repo" owner/repo 42
 [[ $(git -C "$repo" rev-parse refs/heads/pr/42) == "$oid_b" ]]
 [[ $(git -C "$repo" rev-parse "$pr_ref") == "$oid_b" ]]
 [[ $(git -C "$worktree" rev-parse HEAD) == "$oid_b" ]]
-[[ $(wc -l <"$herdr_log" | tr -d ' ') == 2 ]]
-recreate_create=$(head -n 1 "$herdr_log")
-recreate_run=$(tail -n 1 "$herdr_log")
-[[ $recreate_create == "create --cwd $repo --branch pr/42 --focus" ]]
-[[ $recreate_run == "pane-run pane-test tuicr pr 'owner/repo#42' --no-update-check" ]]
+[[ $(wc -l <"$rex_log" | tr -d ' ') == 1 ]]
+recreate_tab=$(head -n 1 "$rex_log")
+[[ $recreate_tab == "window-new -s session:test pr 42 --focus=true -c $worktree -- tuicr pr owner/repo#42 --no-update-check" ]]
 [[ $(cat "$tuicr_log") == "$worktree|pr owner/repo#42 --no-update-check" ]]
-printf 'RECREATE: retained branch advanced %s -> %s; %s; then %s from cwd=%s\n' \
-  "${oid_a:0:12}" "${oid_b:0:12}" "$recreate_create" "$recreate_run" "$worktree"
+printf 'RECREATE: retained branch advanced %s -> %s; %s from cwd=%s\n' \
+  "${oid_a:0:12}" "${oid_b:0:12}" "$recreate_tab" "$worktree"
 
 git -C "$repo" worktree remove --force "$worktree"
 tree=$(git -C "$repo" rev-parse "$oid_b^{tree}")
 local_oid=$(printf 'local work\n' | git -C "$repo" commit-tree "$tree" -p "$oid_b")
 git -C "$repo" update-ref refs/heads/pr/42 "$local_oid" "$oid_b"
-: >"$herdr_log"
+: >"$rex_log"
 if local_error=$("$helper" "$repo" owner/repo 42 2>&1); then
   echo 'expected local-commit collision' >&2
   exit 1
 fi
 [[ $local_error == 'Branch pr/42 has local commits; refusing to update it' ]]
 [[ $(git -C "$repo" rev-parse refs/heads/pr/42) == "$local_oid" ]]
-[[ ! -s "$herdr_log" ]]
+[[ ! -s "$rex_log" ]]
 printf 'LOCAL-COMMIT COLLISION: %s; branch preserved at %s\n' "$local_error" "${local_oid:0:12}"
 git -C "$repo" update-ref refs/heads/pr/42 "$oid_b" "$local_oid"
 
@@ -201,13 +190,13 @@ git -C "$repo" config --unset branch.pr/42.ghDashPr
 git -C "$repo" update-ref -d "$pr_ref"
 git -C "$repo" worktree add -q "$worktree" pr/42
 : >"$gh_log"
-: >"$herdr_log"
+: >"$rex_log"
 if checked_out_error=$("$helper" "$repo" owner/repo 42 2>&1); then
   echo 'expected unowned checked-out collision' >&2
   exit 1
 fi
 [[ $checked_out_error == 'Branch pr/42 is checked out but is not owned by gh-dash' ]]
-[[ ! -s "$gh_log" && ! -s "$herdr_log" ]]
+[[ ! -s "$gh_log" && ! -s "$rex_log" ]]
 printf 'CHECKED-OUT COLLISION: %s; no fetch or focus\n' "$checked_out_error"
 
 git -C "$repo" worktree remove --force "$worktree"

@@ -101,14 +101,12 @@ in
         # platforms.
         neovim
         delta
-        # herdr comes from the flake pin like any other profile tool.
-        herdr
-        # The two vendor coding-agent CLIs. They are profile tools for the same
-        # reason herdr is: the flake lock names the version, every host resolves
-        # the same binary, and no host carries a second copy from Homebrew or
-        # npm. Both are subscription clients — pi-claude-code and the pi Codex
-        # provider drive them as a model transport — so the CLI version matters
-        # as much as the model list behind it.
+        # The two vendor coding-agent CLIs. They are profile tools: the flake
+        # lock names the version, every host resolves the same binary, and no
+        # host carries a second copy from Homebrew or npm. Both are subscription
+        # clients — pi-claude-code and the pi Codex provider drive them as a
+        # model transport — so the CLI version matters as much as the model list
+        # behind it.
         claude-code
         codex
         just
@@ -117,9 +115,9 @@ in
         rsync
         rustup
         uv
-        # The provisioning toolchain for ops/provision, pinned exactly like
-        # herdr: both binaries come from the flake pin, never from Homebrew or a
-        # PATH entry the operator happens to have.
+        # The provisioning toolchain for ops/provision, pinned exactly like the
+        # coding-agent CLIs: both binaries come from the flake pin, never from
+        # Homebrew or a PATH entry the operator happens to have.
         #
         # The pinned nixpkgs resolves terraform 1.17.1 (one of the two versions
         # the live AWS runs used; 1.5.7 was the other) and awscli2 2.36.31, whose
@@ -208,7 +206,7 @@ in
     # Pi reads COLORTERM to decide whether to emit 24-bit colors under SSH/tmux.
     COLORTERM = "truecolor";
     # Also send copies over OSC 52 after the local clipboard write, so a remote
-    # Herdr attach without SSH variables still copies.
+    # attach without SSH variables still copies.
     PI_CLIPBOARD_OSC52 = "1";
     HOMEBREW_NO_AUTO_UPDATE = "1";
   };

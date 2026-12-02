@@ -23,8 +23,6 @@ import {
   withNewSurface,
   sendCommand,
   sendLongCommand,
-  waitForAgentReady,
-  sendAgentPrompt,
   pollForExit,
   getSubagentPollBounds,
   getSubagentStallMs,
@@ -133,7 +131,7 @@ const SubagentParams = Type.Object({
   name: Type.Optional(
     Type.String({
       description:
-        "Optional cosmetic label for the subagent's Herdr/Rex tab or tmux pane and widget row. Defaults to the agent name. " +
+        "Optional cosmetic label for the subagent's Rex tab or tmux pane and widget row. Defaults to the agent name. " +
         "Has no effect on which agent runs — use `agent` for that.",
     }),
   ),
@@ -710,7 +708,7 @@ function muxUnavailableResult() {
     content: [
       {
         type: "text" as const,
-        text: `Subagents require a terminal multiplexer (Herdr, Rex, or tmux). ${muxSetupHint()}`,
+        text: `Subagents require a terminal multiplexer (Rex or tmux). ${muxSetupHint()}`,
       },
     ],
     details: { error: "no multiplexer surface available" },
@@ -1338,19 +1336,6 @@ function buildPiPromptArgs(params: {
   ];
 }
 
-function buildPiReadyPrompt(params: {
-  effectiveSkills?: string;
-  task: string;
-}): string {
-  const skills = (params.effectiveSkills ?? "")
-    .split(",")
-    .map((name) => name.trim())
-    .filter(Boolean);
-  if (skills.length === 0) return params.task;
-
-  return `/interactive-subagent-start ${encodeSubagentInitialPrompt({ skills, task: params.task })}`;
-}
-
 function activityLabel(activity: SubagentActivityState): string | undefined {
   if (activity.phase !== "active") return undefined;
   if (activity.activeScope === "tool") return activity.toolName ?? "tool";
@@ -1611,7 +1596,6 @@ export const __test__ = {
   baselineSubagentExtensionArgs,
   applySandboxToParts,
   buildPiPromptArgs,
-  buildPiReadyPrompt,
   formatWidgetRightLabel,
   observeRunningSubagent,
   getToolExtensionPath,
@@ -1661,8 +1645,8 @@ function startWidgetRefresh() {
  * schema): a sibling extension passing `{ ..., pane }` through
  * `__pi_interactive_subagents.executeSubagent` makes the subagent adopt that
  * existing pane/block instead of opening a fresh surface. The worktree tool
- * uses this to run its worker in a worktree session's root pane (Herdr) or
- * the first block of the worktree's own Rex session. Model-issued calls
+ * uses this to run its worker in the first block of the worktree's own Rex
+ * session. Model-issued calls
  * cannot carry the field (it is not in the schema), and
  * assertAdoptablePane refuses the parent's own pane, any agent-hosting pane,
  * and any pane not already sitting in the spawn's cwd — so an adopted
@@ -1677,8 +1661,8 @@ async function launchSubagent(
 ): Promise<RunningSubagent> {
   const adoptPane = typeof params.pane === "string" ? params.pane.trim() : "";
   if (adoptPane) {
-    if (activeSurface() !== "herdr" && activeSurface() !== "rex") {
-      throw new Error("Pane adoption requires Herdr or Rex; this session runs on another surface");
+    if (activeSurface() !== "rex") {
+      throw new Error("Pane adoption requires Rex; this session runs on another surface");
     }
     const adoptDefs = params.agent ? loadAgentDefaults(params.agent) : null;
     const { effectiveCwd } = resolveSubagentPaths(params, adoptDefs);
@@ -1732,11 +1716,7 @@ async function launchSubagentOnSurface(
   ].join("-");
   const subagentSessionFile = join(sessionDir, `${timestamp}_${uuid}.jsonl`);
 
-  await sleep(
-    getShellReadyDelayMs(),
-    undefined,
-    activeSurface() === "herdr" ? { signal } : undefined,
-  );
+  await sleep(getShellReadyDelayMs());
 
   const launchBehavior = resolveLaunchBehavior(params, agentDefs);
 
@@ -1800,10 +1780,8 @@ async function launchSubagentOnSurface(
       cmdParts.push("--append-system-prompt", shellEscape(sp));
     }
 
-    // Herdr launches the CLI first and submits the task only after native agent
-    // detection reports an interactive prompt. Tmux retains its positional prompt.
-    const promptAfterStartup = activeSurface() === "herdr";
-    if (!promptAfterStartup) cmdParts.push(shellEscape(params.task));
+    // Every surface takes the task as a positional prompt.
+    cmdParts.push(shellEscape(params.task));
 
     const cdPrefix = effectiveCwd ? `cd ${shellEscape(effectiveCwd)} && ` : "";
     const command = `${cdPrefix}${cmdParts.join(" ")}; echo '__SUBAGENT_DONE_'$?'__'`;
@@ -1816,7 +1794,6 @@ async function launchSubagentOnSurface(
       .replace(/^-|-$/g, "") || "subagent"}-${id}.sh`;
     const launchScriptFile = join(artifactDir, "subagent-scripts", launchScriptName);
 
-    if (promptAfterStartup) signal.throwIfAborted();
     sendLongCommand(surface, command, {
       scriptPath: launchScriptFile,
       scriptPreamble: [
@@ -1825,12 +1802,6 @@ async function launchSubagentOnSurface(
         `# Surface: ${surface}`,
       ].join("\n"),
     });
-    if (promptAfterStartup) {
-      await waitForAgentReady(surface, signal);
-      signal.throwIfAborted();
-      sendAgentPrompt(surface, params.task);
-    }
-
     const running: RunningSubagent = {
       id,
       toolCallId: "",
@@ -1953,18 +1924,12 @@ async function launchSubagentOnSurface(
     taskArg = `@${artifactPath}`;
   }
 
-  const promptAfterStartup = activeSurface() === "herdr";
   const promptArgs = buildPiPromptArgs({
     effectiveSkills,
     taskDelivery: launchBehavior.taskDelivery,
     taskArg,
   });
-  const readyPrompt = promptAfterStartup
-    ? buildPiReadyPrompt({ effectiveSkills, task: fullTask })
-    : null;
-  if (!promptAfterStartup) {
-    for (const promptArg of promptArgs) parts.push(shellEscape(promptArg));
-  }
+  for (const promptArg of promptArgs) parts.push(shellEscape(promptArg));
 
   // Resolve cwd — param overrides agent default, supports absolute and relative paths.
   // This was already computed above so session placement, PI_CODING_AGENT_DIR, and cd agree.
@@ -1979,7 +1944,6 @@ async function launchSubagentOnSurface(
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "") || "subagent"}-${id}.sh`;
   const launchScriptFile = join(artifactDir, "subagent-scripts", launchScriptName);
-  if (promptAfterStartup) signal.throwIfAborted();
   sendLongCommand(surface, command, {
     scriptPath: launchScriptFile,
     scriptPreamble: [
@@ -1989,12 +1953,6 @@ async function launchSubagentOnSurface(
       `# Surface: ${surface}`,
     ].join("\n"),
   });
-  if (readyPrompt) {
-    await waitForAgentReady(surface, signal);
-    signal.throwIfAborted();
-    sendAgentPrompt(surface, readyPrompt);
-  }
-
   const running: RunningSubagent = {
     id,
     toolCallId: "",
@@ -2071,7 +2029,7 @@ function closeFinishedSubagentSurface(
 // Live incident (2026-10-12 research fan-out): a parent orchestrator was
 // closed at its 30-minute wait deadline; its process died instantly, taking
 // every in-flight child watcher with it. The children kept running in their
-// Herdr tabs, finished, and dropped to bare shells — but no watcher remained
+// mux tabs, finished, and dropped to bare shells — but no watcher remained
 // to observe completion, deliver the result, or close the tab: five tabs
 // leaked permanently. Worse, the resumed parent's subagent_message resumed
 // still-running children by name (its in-memory running map was empty), so
@@ -2619,17 +2577,17 @@ export default function subagentsExtension(pi: ExtensionAPI) {
       name: "subagent",
       label: "Subagent",
       description:
-        "Spawn a sub-agent in a dedicated Herdr or Rex tab, or a tmux pane. " +
+        "Spawn a sub-agent in a dedicated Rex tab, or a tmux pane. " +
         "Pass `session` to put its tab in another Rex session, such as mission-<slug>. " +
-        "This is a fire-and-forget async tool: Herdr and Rex return after the child is ready and its task is submitted; tmux returns after dispatch. The result is only an acknowledgement. " +
+        "This is a fire-and-forget async tool: Rex returns after the child is ready and its task is submitted; tmux returns after dispatch. The result is only an acknowledgement. " +
         "When the sub-agent finishes, the harness AUTOMATICALLY delivers its result as a steer message that wakes you up and starts a new turn — you do not need to do anything to receive it. " +
         "DO NOT write polling loops, sleep/wait commands, tail/watch scripts, or repeatedly read session/log files to detect completion. DO NOT call subagents_list or any other tool to 'check' status. All of that is wasted work — the harness handles delivery for you. " +
         "DO NOT fabricate, assume, or summarize results after calling this tool. " +
         "After spawning, either end your turn immediately, or work on other independent tasks (including spawning more subagents in parallel). The harness will wake you with the result when it is ready.",
       promptSnippet:
-        "Spawn a sub-agent in a dedicated Herdr or Rex tab, or a tmux pane. " +
+        "Spawn a sub-agent in a dedicated Rex tab, or a tmux pane. " +
         "Pass `session` to put its tab in another Rex session, such as mission-<slug>. " +
-        "This is a fire-and-forget async tool: Herdr and Rex return after the child is ready and its task is submitted; tmux returns after dispatch. The result is only an acknowledgement. " +
+        "This is a fire-and-forget async tool: Rex returns after the child is ready and its task is submitted; tmux returns after dispatch. The result is only an acknowledgement. " +
         "When the sub-agent finishes, the harness AUTOMATICALLY delivers its result as a steer message that wakes you up and starts a new turn — you do not need to do anything to receive it. " +
         "DO NOT write polling loops, sleep/wait commands, tail/watch scripts, or repeatedly read session/log files to detect completion. DO NOT call subagents_list or any other tool to 'check' status. All of that is wasted work — the harness handles delivery for you. " +
         "DO NOT fabricate, assume, or summarize results after calling this tool. " +
@@ -3044,12 +3002,12 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         "if it has finished, your message resumes that session and continues it. " +
         "`name` and `message` are both required. " +
         "Steering a running subagent returns immediately with a local acknowledgement and does NOT, by itself, emit a new result. " +
-        "On Herdr, resuming waits for the child to become ready and submit the follow-up; on tmux, it returns after dispatch. When the resumed sub-agent finishes, the harness AUTOMATICALLY delivers its result as a steer message that wakes you up. " +
+        "On Rex, resuming waits for the child to become ready and submit the follow-up; on tmux, it returns after dispatch. When the resumed sub-agent finishes, the harness AUTOMATICALLY delivers its result as a steer message that wakes you up. " +
         "DO NOT poll, sleep, tail logs, or read session files to detect completion — the harness handles delivery. " +
         "DO NOT fabricate or assume results. After calling, either end your turn or work on other independent tasks.",
       promptSnippet:
         "Message a subagent by name: steers it if running, resumes it if finished (same name either way). " +
-        "`name` and `message` are required. Steering returns immediately; Herdr resumes after readiness, while tmux resumes after dispatch. The result arrives later as a steer message. " +
+        "`name` and `message` are required. Steering returns immediately; Rex resumes after readiness, while tmux resumes after dispatch. The result arrives later as a steer message. " +
         "Do not poll or fabricate results.",
       parameters: Type.Object({
         name: Type.String({
@@ -3193,7 +3151,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         // A durable mission must instead resume in its repository workspace,
         // retaining its session and transport paths. Never silently downgrade it.
         if (loadout.missionEnv) {
-          const err = "Resume this durable mission in its existing worktree through Herdr/Sidekick, using the same Pi session file and the MISSION_* paths saved in its .loadout.json. Then /mission attach to recover its attempt. Automatic disposable subagent resume is refused.";
+          const err = "Resume this durable mission in its existing worktree through Rex/Sidekick, using the same Pi session file and the MISSION_* paths saved in its .loadout.json. Then /mission attach to recover its attempt. Automatic disposable subagent resume is refused.";
           return { content: [{ type: "text" as const, text: err }], details: { error: err } };
         }
 
@@ -3206,11 +3164,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         const launchSignal = withModuleAbort(signal);
 
         return withNewSurface(name, async (surface) => {
-        await sleep(
-          getShellReadyDelayMs(),
-          undefined,
-          activeSurface() === "herdr" ? { signal: launchSignal } : undefined,
-        );
+        await sleep(getShellReadyDelayMs());
 
         // Build pi resume command
         const parts = ["pi", "--session", shellEscape(sessionPath)];
@@ -3242,7 +3196,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           );
           mkdirSync(dirname(resumeMsgFile), { recursive: true });
           writeFileSync(resumeMsgFile, message, "utf8");
-          if (activeSurface() !== "herdr") parts.push(shellEscape(`@${resumeMsgFile}`));
+          parts.push(shellEscape(`@${resumeMsgFile}`));
         }
 
         // Build env prefix — replay the snapshot's config dir + spawn whitelist
@@ -3284,7 +3238,6 @@ export default function subagentsExtension(pi: ExtensionAPI) {
             .replace(/-+/g, "-")
             .replace(/^-|-$/g, "") || "resume"}-resume-${Date.now()}.sh`,
         );
-        if (activeSurface() === "herdr") launchSignal.throwIfAborted();
         sendLongCommand(surface, command, {
           scriptPath: launchScriptFile,
           scriptPreamble: [
@@ -3295,12 +3248,6 @@ export default function subagentsExtension(pi: ExtensionAPI) {
             ...(resumeMsgFile ? [`# Resume message file: ${resumeMsgFile}`] : []),
           ].join("\n"),
         });
-        if (activeSurface() === "herdr") {
-          await waitForAgentReady(surface, launchSignal);
-          launchSignal.throwIfAborted();
-          if (message) sendAgentPrompt(surface, message);
-        }
-
         // Register as a running subagent for widget tracking
         const running: RunningSubagent = {
           id,

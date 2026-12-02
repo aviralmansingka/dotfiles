@@ -14,7 +14,7 @@ rm -f "$HOME/.zshenv" "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.bash_logout" "$HOME
 # launchd). git is NOT stowed here: cleanup.sh stows it last, after the
 # shell plugin installs, because it contains url.insteadOf that rewrites
 # HTTPS to SSH and would break those installs' git clones.
-LINUX_STOW_PACKAGES="zsh tmux nvim starship gh-dash tuicr agents pi herdr systemd"
+LINUX_STOW_PACKAGES="zsh tmux nvim starship gh-dash tuicr agents pi systemd"
 
 echo "==> Materializing pi settings (base + local merge)"
 "$DOTFILES_DIR/scripts/pi-settings-sync"
@@ -34,14 +34,6 @@ cargo install --path "$DOTFILES_DIR/rataflow" --locked
 echo "==> Installing gh-dash extension"
 if command -v gh >/dev/null 2>&1; then
     gh extension install dlvhdr/gh-dash 2>/dev/null || true
-fi
-
-if command -v herdr >/dev/null 2>&1; then
-    echo "==> Installing Herdr agent integrations"
-    herdr integration install pi
-    if command -v codex >/dev/null 2>&1; then
-        herdr integration install codex
-    fi
 fi
 
 echo "==> Installing custom terminfo entries"

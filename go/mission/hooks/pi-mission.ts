@@ -29,8 +29,8 @@ export default function missionHooks(pi: ExtensionAPI) {
     type: "session-start",
     session_id: ctx.sessionManager.getSessionId(),
     session_file: ctx.sessionManager.getSessionFile(),
-    pane_id: process.env.HERDR_PANE_ID,
-    workspace_id: process.env.HERDR_WORKSPACE_ID,
+    pane_id: process.env.REX_BLOCK,
+    workspace_id: process.env.REX_SESSION,
     summary: "Pi session attached to attempt",
   }));
   pi.on("agent_start", () => record({ type: "agent-start", summary: "Agent turn started" }));

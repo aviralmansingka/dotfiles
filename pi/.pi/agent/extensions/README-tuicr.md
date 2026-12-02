@@ -1,7 +1,7 @@
 # tuicr extension
 
 Interactive code review through [tuicr](https://github.com/aviralmansingka/tuicr)
-for pi sessions running inside a multiplexer (Herdr, tmux, Zellij, cmux).
+for pi sessions running inside a multiplexer (Rex, tmux, Zellij, cmux).
 
 ## The review flow (preferred)
 
@@ -37,7 +37,7 @@ How it works:
    parent opens no pane and starts no watcher — the call returns immediately
    and does not carry the session slug.
 2. The subagent launches the review pane itself with the internal `tuicr`
-   tool. The wrapper it spawns inherits the subagent's `HERDR_PANE_ID`, so
+   tool. The wrapper it spawns inherits the subagent's `REX_BLOCK`, so
    the split lands in the subagent's own tab, beside the agent. The same
    tool call starts the subagent's comment watcher; the pane and the watcher
    live and die with the subagent's session. When the task names an

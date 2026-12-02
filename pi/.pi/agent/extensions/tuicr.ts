@@ -2,7 +2,7 @@
  * tuicr: open interactive tuicr reviews, steer comments back.
  *
  * Problem this replaces: asking an agent to open tuicr via the skill's
- * wrapper scripts blocks the agent (`herdr pane wait-output`, tmux/Zellij
+ * wrapper scripts blocks the agent (a pane wait-output call, tmux/Zellij
  * equivalents) until the human closes the TUI.
  *
  * Instead, two surfaces (see README-tuicr.md):
@@ -11,8 +11,8 @@
  *     — a duplicate reviewer for the same target is refused, and the
  *     `tuicr-review` subagent is spawned. The parent opens NO pane: the
  *     subagent launches it itself with the internal `tuicr` tool from
- *     inside its own Herdr tab, so the wrapper inherits the subagent's
- *     HERDR_PANE_ID and the split lands beside the agent. The subagent
+ *     inside its own mux tab, so the wrapper inherits the subagent's
+ *     REX_BLOCK and the split lands beside the agent. The subagent
  *     answers the user's comments inside the TUI and its summary steers
  *     back when the TUI closes. Different targets run concurrently, each
  *     in its own tab with its own pane.
@@ -487,7 +487,7 @@ async function startTuicrBackground(
 	const script = selectWrapper();
 	if (!script) {
 		throw new TuicrBackgroundError(
-			"No multiplexer detected (Herdr/tmux/Zellij/cmux). Start pi inside one, or pass sessionSlug to attach to an existing session.",
+			"No multiplexer detected (Rex/tmux/Zellij/cmux). Start pi inside one, or pass sessionSlug to attach to an existing session.",
 		);
 	}
 	const wrapperPath = join(resolveSkillDir(), script);

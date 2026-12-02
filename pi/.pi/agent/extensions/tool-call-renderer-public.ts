@@ -1133,7 +1133,7 @@ function renderMessage(result: Result, expanded: boolean, row: Row, theme: Theme
   lines.push(` ${theme.fg("borderMuted", "└─")} ${theme.fg(color, label)}`);
   if (expanded && row.settled && !error && !cancelled) {
     const semantics = status === "steered" ? "the child keeps running; its result arrives as a steer message"
-      : status === "started" ? "waits for readiness on Herdr, dispatch on tmux" : "";
+      : status === "started" ? "waits for readiness on Rex, dispatch on tmux" : "";
     if (semantics) lines.push(...wrapLine(theme.fg("dim", semantics), width - 4, "start", Number.MAX_SAFE_INTEGER).chunks.map((chunk) => `    ${chunk}`));
   }
   receiptRows.set(context.toolCallId, { source, theme, rows: lines });

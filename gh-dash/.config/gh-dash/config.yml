@@ -89,7 +89,7 @@ keybindings:
       name: tuicr review
       command: tuicr pr "{{.RepoName}}#{{.PrNumber}}" --no-update-check
     - key: O
-      name: review PR in Herdr worktree
+      name: review PR in a worktree
       command: gh-dash-open-pr "{{.RepoPath}}" "{{.RepoName}}" "{{.PrNumber}}"
     - key: M
       name: submit to merge queue

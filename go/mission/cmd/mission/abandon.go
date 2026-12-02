@@ -28,7 +28,7 @@ const (
 	// processLive means a process answers signal 0.
 	processLive
 	// processUninspectable means the attempt records no process this host may
-	// judge: a Pi seat is Herdr's child, and another host's pid is not ours.
+	// judge: a Pi seat is the mux's child, and another host's pid is not ours.
 	processUninspectable
 )
 

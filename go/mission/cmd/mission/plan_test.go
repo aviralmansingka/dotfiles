@@ -242,9 +242,9 @@ func TestPlanAcceptsAMuxWithoutDependingOnIt(t *testing.T) {
 	if p.Mux != "rex" || p.Session != "army" {
 		t.Fatalf("plan = %+v", p)
 	}
-	other, e := s.plan(h, "herdr", "")
+	other, e := s.plan(h, "tmux", "")
 	must(t, e)
-	if other.Mux != "herdr" || other.CaptainWindow != p.CaptainWindow || other.Ack != p.Ack {
+	if other.Mux != "tmux" || other.CaptainWindow != p.CaptainWindow || other.Ack != p.Ack {
 		t.Fatalf("another mux changed the description: %+v", other)
 	}
 }

@@ -3,7 +3,7 @@
 //! The library half (this target) owns the spec schema and the graph
 //! construction, so both stay testable headlessly through ratatui's
 //! `TestBackend`. The binary half (`rataflow-view`) owns the terminal event
-//! loop that renders the graph for a human in a herdr pane.
+//! loop that renders the graph for a human in a terminal pane.
 //!
 //! Rendering contract: a plain background (no dot grid), neutral node
 //! borders, one muted stroke for every edge, accent only for selection, and

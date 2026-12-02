@@ -23,11 +23,50 @@ pr_ref="refs/remotes/gh-dash/$repo_id/pull/$pr"
 owner_key="branch.$branch.ghDashPr"
 owner="$repo_name#$pr"
 
-create_and_review() {
-  result=$(herdr worktree create "$@")
+# The checkout root: a neutral bucket for new worktrees, or the bucket a
+# retired layout already filled for this repository, so old checkouts resolve.
+worktree_root() {
+  repo_name=$(basename "$repo")
+  neutral="$HOME/.local/share/rex/worktrees/$repo_name"
+  legacy="$HOME/.herdr/worktrees/$repo_name"
+  if [ -d "$legacy" ]; then
+    printf '%s\n' "$legacy"
+  else
+    printf '%s\n' "$neutral"
+  fi
+}
+
+# One unfocused-or-focused tab per PR branch in this repository's Rex session,
+# running tuicr on the PR. A worktree without a session is still usable, so a
+# refused tab only warns.
+open_review_tab() { # $1 branch, $2 checkout, $3 label
+  sess=${REX_SESSION:-}
+  if [ -z "$sess" ]; then
+    printf 'No REX_SESSION: review %s manually in %s\n' "$2" "$1" >&2
+    return 0
+  fi
+  rex window new -s "$sess" "$3" --focus=true -c "$2" -- \
+    tuicr pr "$owner" --no-update-check >/dev/null
+}
+
+create_and_review() { # --base <ref> when the branch must be created
+  base=
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --base) base=$2; shift 2 ;;
+      *) shift ;;
+    esac
+  done
   git -C "$repo" config --local "$owner_key" "$owner"
-  pane=$(printf '%s\n' "$result" | jq -er '.result.root_pane.pane_id')
-  herdr pane run "$pane" "tuicr pr '$owner' --no-update-check"
+  root=$(worktree_root)
+  checkout="$root/$(printf '%s' "$branch" | tr '/' '-')"
+  mkdir -p "$root"
+  if [ -n "$base" ]; then
+    git -C "$repo" worktree add -q -b "$branch" "$checkout" "$base"
+  else
+    git -C "$repo" worktree add -q "$checkout" "$branch"
+  fi
+  open_review_tab "$branch" "$checkout" "pr $pr"
 }
 
 branch_oid=$(git -C "$repo" rev-parse --verify "$branch_ref" 2>/dev/null || true)
@@ -49,7 +88,10 @@ if git -C "$repo" worktree list --porcelain | grep -Fqx "branch $branch_ref"; th
     exit 1
   fi
   git -C "$repo" config --local "$owner_key" "$owner"
-  exec herdr worktree open --cwd "$repo" --branch "$branch" --focus
+  checkout=$(git -C "$repo" worktree list --porcelain \
+    | awk -v b="branch $branch_ref" '$1 == "worktree" { w = $2 } $0 == b { print w; exit }')
+  open_review_tab "$branch" "$checkout" "pr $pr"
+  exit
 fi
 
 if [ -n "$branch_oid" ] && [ "$owned" != true ]; then
@@ -67,8 +109,8 @@ if [ -n "$branch_oid" ]; then
     exit 1
   fi
   git -C "$repo" update-ref "$branch_ref" "$new_pr_oid" "$branch_oid"
-  create_and_review --cwd "$repo" --branch "$branch" --focus
+  create_and_review
   exit
 fi
 
-create_and_review --cwd "$repo" --branch "$branch" --base "$pr_ref" --focus
+create_and_review --base "$pr_ref"

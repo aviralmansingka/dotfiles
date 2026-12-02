@@ -63,7 +63,7 @@ REGION_CAP = 4000  # chars; guards runaway scans on unbalanced text
 #     argument region contains the needle (content-anchored, survives line
 #     drift). An entry that suppresses nothing is a stale-entry failure.
 INTENTIONAL_INHERIT = {
-    # (herdr.ts and tmux.ts previously sat here as allow_all while their
+    # (tmux.ts previously sat here as allow_all while its
     # stdio pass was in flight; the pass landed — every captured
     # execFileSync in both files now carries stdio: ["pipe", "pipe",
     # "pipe"] — so the entries were deleted and the lint enforces the
@@ -80,16 +80,9 @@ INTENTIONAL_INHERIT = {
         },
     ],
     # Test harness: stderr passthrough lands in the suite runner's log.
-    "pi/.pi/agent/extensions/nvim-open.test.mjs": [
-        {
-            "needle": "command -v bash",
-            "reason": "test harness: fake-bin probe via real sh; stderr goes to the runner log, not a user TTY",
-        },
-        {
-            "needle": "[shScript, ...args]",
-            "reason": "test harness: fake-binary child with a scratch env; stderr goes to the runner log, not a user TTY",
-        },
-    ],
+    # nvim-open.test.mjs needed entries while it staged fake herdr/nvim shell
+    # binaries; the rewritten suite drives the injected exec seam and spawns
+    # nothing, so its entries were removed and the lint enforces the file again.
     "pi/.pi/agent/extensions/tool-call-renderer-public.test.mjs": [
         {
             "needle": "git init --quiet",

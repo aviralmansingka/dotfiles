@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { detectEditorProcess, liveSidebarDaemon, nvimServerAlive } from "./nvim-open";
+import { nvimServerAlive } from "./nvim-open";
 
 // ────────────────────────────────────────────────────────────────────────────
 // focus-buffer — the learner's scoped node views.
@@ -116,18 +116,12 @@ function resolveEditor(): EditorTarget | { error: string } {
 	if (process.env.PI_DISABLE_FOCUS_BUFFER === "1") {
 		return { error: "focus buffer disabled (PI_DISABLE_FOCUS_BUFFER=1)" };
 	}
-	// A live herdr-nvim sidebar daemon is this tab's editor — drive the
-	// pi-focus:// buffers through its socket so they land where the user
-	// is looking. Falls through to the pane editor when there is no daemon.
-	const daemon = liveSidebarDaemon();
-	if (daemon) return { socket: daemon.socket };
-	const editor = detectEditorProcess();
-	if (!editor) return { error: "no editor pane found" };
-	if (editor.name !== "nvim") {
-		return { error: "editor pane is not nvim (no RPC socket)" };
-	}
-	const socket = editorSocketPath(editor.pid);
-	if (!socket || !nvimServerAlive(socket)) {
+	// The editor socket comes from the environment. Without a pane API there is
+	// nothing to scan for a foreground nvim, so an editor that did not export
+	// NVIM_LISTEN_ADDRESS is not reachable from here.
+	const socket = process.env.NVIM_LISTEN_ADDRESS;
+	if (!socket) return { error: "no editor pane found (NVIM_LISTEN_ADDRESS is not set)" };
+	if (!nvimServerAlive(socket)) {
 		return { error: "no live nvim RPC socket for the editor pane" };
 	}
 	return { socket };

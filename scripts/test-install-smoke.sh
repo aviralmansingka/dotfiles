@@ -61,7 +61,6 @@ tuicr=.config/tuicr
 rex=.config/rex
 agents=.agents
 pi=bin
-herdr=.config/herdr
 git=.config/git
 '
 
@@ -400,7 +399,7 @@ phase_guards() {
   local leaks
   # A line that only prints a hint inside an echo is documentation, not a step:
   # require the token to start a command, not to sit inside a quoted string.
-  leaks=$(grep -nE '^[[:space:]]*(sudo[[:space:]]+)?(brew bundle|npm (install|ci)|cargo install|go install|git clone|herdr plugin install|rustup|pip install|snap install)' "$INSTALL" || true)
+  leaks=$(grep -nE '^[[:space:]]*(sudo[[:space:]]+)?(brew bundle|npm (install|ci)|cargo install|go install|git clone|rustup|pip install|snap install)' "$INSTALL" || true)
   if [ -z "$leaks" ]; then
     pass "guards/no-installers" "install.sh runs no package or plugin installer"
   else

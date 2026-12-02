@@ -6,18 +6,18 @@ import { Text } from "@earendil-works/pi-tui";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 // ────────────────────────────────────────────────────────────────────────
-// stdin-reattach — survive a Herdr pane pty swap instead of dying.
+// stdin-reattach — survive a pane pty swap instead of dying.
 //
-// Herdr 0.9.3 (still unfixed in 0.9.4/0.9.5) can silently close and reopen
+// A multiplexer can silently close and reopen
 // a pane's pty around heavy mid-turn redraws: the device pair is reused,
 // the pane process is not respawned, and nothing is logged. The pane's pi
 // then gets SIGHUP plus stdin EOF and would otherwise become an input-dead
-// zombie while Herdr keeps routing keystrokes into the new pty that no one
+// zombie while the mux keeps routing keystrokes into the new pty that no one
 // reads (see BUGS.md, "mermaid stuck input" incident).
 //
 // This extension watches for that moment and re-attaches in place:
 //   1. re-open the pane's tty path — after the swap it is the NEW pty's
-//      slave (verified: keystrokes routed by Herdr are readable from it);
+//      slave (verified: keystrokes routed by the mux are readable from it);
 //   2. read it with a fresh tty.ReadStream and feed the bytes into the
 //      ProcessTerminal's StdinBuffer — pi's full parsing pipeline, so
 //      negotiation replies, paste, and key handling all keep working;
@@ -311,7 +311,7 @@ export default function stdinReattach(pi: ExtensionAPI) {
 			} catch {
 				// stderr redirection is best-effort.
 			}
-			// Re-arm SIGHUP in case Herdr swaps the pty again.
+			// Re-arm SIGHUP in case the mux swaps the pty again.
 			try {
 				process.prependListener("SIGHUP", onSighup);
 			} catch {

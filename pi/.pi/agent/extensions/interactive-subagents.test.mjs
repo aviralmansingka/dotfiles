@@ -28,7 +28,7 @@ const { jitiPath } = resolveJiti({ extraFallbacks: [HOMEBREW_JITI, NVM_JITI] });
 const { createJiti } = require(jitiPath);
 const jiti = createJiti(import.meta.url);
 
-// Every surface is simulated explicitly below (fake herdr/tmux binaries on
+// Every surface is simulated explicitly below (fake rex/tmux binaries on
 // PATH). ./surface.ts selects its surface per call from the environment, so a
 // real Rex shell that launches this suite exports REX_SESSION/REX_BLOCK and
 // would make ./rex.ts win every dispatch. Clear them up front so the suite is
@@ -67,406 +67,6 @@ assert.equal(surface.shellEscape("it's"), "'it'\\''s'");
 
 // muxSetupHint never throws and returns a non-empty string regardless of surface.
 assert.ok(typeof surface.muxSetupHint() === "string" && surface.muxSetupHint().length > 0);
-
-// --- Herdr surface detection and labeled tab creation ---
-const fakeBin = mkdtempSync(join(tmpdir(), "subagent-herdr-tab-test-"));
-const captureFile = join(fakeBin, "calls");
-const readinessFile = join(fakeBin, "agent-get-count");
-writeFileSync(
-	join(fakeBin, "herdr"),
-	`#!/bin/sh
-printf '%s\\n' "$@" >> "$HERDR_TEST_CAPTURE"
-printf '%s\\n' --call-- >> "$HERDR_TEST_CAPTURE"
-case "$1:$2" in
-	pane:get)
-		if [ "$HERDR_TEST_PANE_GET_FAIL" = 1 ]; then
-			printf '%s\\n' '{}'
-		else
-			printf '%s\\n' '{"result":{"pane":{"pane_id":"w44:p2","workspace_id":"w44"}}}'
-		fi
-		;;
-	tab:create)
-		if [ "$HERDR_TEST_TAB_NO_PANE" = 1 ]; then
-			printf '%s\\n' '{"result":{"tab":{"tab_id":"w44:t9"}}}'
-		elif [ "$HERDR_TEST_TAB_NO_PANE" = 2 ]; then
-			printf '%s\\n' '{}'
-		else
-			printf '%s\\n' '{"result":{"root_pane":{"pane_id":"w44:p9"}}}'
-		fi
-		;;
-	pane:run) [ "$HERDR_TEST_FAIL_SEND" = 1 ] && exit 1; printf '%s\\n' '{"result":{}}' ;;
-	pane:split) printf '%s\\n' '{"result":{"pane":{"pane_id":"w44:p10"}}}' ;;
-	pane:read)
-		if [ "$HERDR_TEST_READ_FAIL" = 1 ]; then
-			exit 1
-		else
-			printf '%s\\n' "$HERDR_TEST_SCREEN"
-		fi
-		;;
-	agent:get)
-		if [ -n "$HERDR_TEST_STATUS" ]; then
-			printf '{"result":{"agent":{"agent_status":"%s"}}}\\n' "$HERDR_TEST_STATUS"
-		else
-			count=0
-			[ -f "$HERDR_TEST_READINESS" ] && count=$(cat "$HERDR_TEST_READINESS")
-			count=$((count + 1))
-			printf '%s' "$count" > "$HERDR_TEST_READINESS"
-			if [ "$count" = 1 ]; then
-				printf '%s\\n' '{"result":{"agent":{"agent_status":"unknown"}}}'
-			else
-				printf '%s\\n' '{"result":{"agent":{"agent_status":"idle"}}}'
-			fi
-		fi
-		;;
-	agent:prompt) printf '%s\\n' '{"result":{}}' ;;
-	*) printf '%s\\n' '{"result":{}}' ;;
-esac
-`,
-	{ mode: 0o755 },
-);
-const savedHerdrEnv = process.env.HERDR_ENV;
-const savedHerdrPane = process.env.HERDR_PANE_ID;
-const savedWorkspace = process.env.HERDR_WORKSPACE_ID;
-const savedPath = process.env.PATH;
-process.env.HERDR_ENV = "1";
-process.env.HERDR_PANE_ID = "w44:p2";
-process.env.HERDR_WORKSPACE_ID = "stale-workspace";
-process.env.HERDR_TEST_CAPTURE = captureFile;
-process.env.HERDR_TEST_READINESS = readinessFile;
-process.env.PATH = `${fakeBin}:${savedPath}`;
-const herdr = createJiti(import.meta.url, { moduleCache: false })(
-	"./interactive-subagents/pi-extension/subagents/herdr.ts",
-);
-const herdrSurface = createJiti(import.meta.url, { moduleCache: false })(
-	"./interactive-subagents/pi-extension/subagents/surface.ts",
-);
-try {
-	assert.equal(herdr.isHerdrAvailable(), true);
-	const rootPane = herdr.createSurface("auth-review");
-	assert.equal(rootPane, "w44:p9");
-	herdr.sendCommand(rootPane, "pi --session child.jsonl");
-	await herdr.waitForAgentReady(rootPane);
-	herdr.sendAgentPrompt(rootPane, "Implement the fix");
-	herdr.closeSurface(rootPane);
-
-	const calls = readFileSync(captureFile, "utf8")
-		.split("--call--\n")
-		.filter(Boolean)
-		.map((call) => call.trim().split("\n"));
-	assert.deepEqual(calls, [
-		["pane", "get", "w44:p2"],
-		[
-			"tab", "create", "--workspace", "w44", "--cwd", process.cwd(),
-			"--label", "subagent: auth-review", "--no-focus",
-		],
-		["pane", "run", "w44:p9", "pi --session child.jsonl"],
-		["agent", "get", "w44:p9"],
-		["pane", "read", "w44:p9", "--source", "recent", "--lines", "5", "--format", "text"],
-		["agent", "get", "w44:p9"],
-		["agent", "prompt", "w44:p9", "Implement the fix"],
-		["pane", "close", "w44:p9"],
-	]);
-
-	process.env.HERDR_TEST_FAIL_SEND = "1";
-	await assert.rejects(
-		surface.withNewSurface("broken-launch", async (pane) => {
-			surface.sendCommand(pane, "false");
-		}),
-	);
-	delete process.env.HERDR_TEST_FAIL_SEND;
-	const failedLaunchCalls = readFileSync(captureFile, "utf8")
-		.split("--call--\n")
-		.filter(Boolean)
-		.map((call) => call.trim().split("\n"))
-		.slice(calls.length);
-	assert.deepEqual(failedLaunchCalls, [
-		["pane", "get", "w44:p2"],
-		[
-			"tab", "create", "--workspace", "w44", "--cwd", process.cwd(),
-			"--label", "subagent: broken-launch", "--no-focus",
-		],
-		["pane", "run", "w44:p9", "false"],
-		["pane", "close", "w44:p9"],
-	]);
-
-	const startupFailureOffset = calls.length + failedLaunchCalls.length;
-	process.env.HERDR_TEST_STATUS = "done";
-	process.env.HERDR_TEST_SCREEN = "__SUBAGENT_DONE_1__";
-	await assert.rejects(
-		herdrSurface.withNewSurface("failed-startup", async (pane) => {
-			herdrSurface.sendCommand(pane, "pi --session failed.jsonl");
-			await herdrSurface.waitForAgentReady(pane);
-			herdrSurface.sendAgentPrompt(pane, "This must not be delivered");
-		}),
-		/exited with code 1 before becoming ready/,
-	);
-	delete process.env.HERDR_TEST_STATUS;
-	delete process.env.HERDR_TEST_SCREEN;
-	const startupFailureCalls = readFileSync(captureFile, "utf8")
-		.split("--call--\n")
-		.filter(Boolean)
-		.map((call) => call.trim().split("\n"))
-		.slice(startupFailureOffset);
-	assert.deepEqual(startupFailureCalls, [
-		["pane", "get", "w44:p2"],
-		[
-			"tab", "create", "--workspace", "w44", "--cwd", process.cwd(),
-			"--label", "subagent: failed-startup", "--no-focus",
-		],
-		["pane", "run", "w44:p9", "pi --session failed.jsonl"],
-		["agent", "get", "w44:p9"],
-		["pane", "read", "w44:p9", "--source", "recent", "--lines", "5", "--format", "text"],
-		["pane", "close", "w44:p9"],
-	]);
-
-	const cancelledLaunchOffset = calls.length + failedLaunchCalls.length + startupFailureCalls.length;
-	process.env.HERDR_TEST_STATUS = "unknown";
-	const launchAbort = new AbortController();
-	await assert.rejects(
-		herdrSurface.withNewSurface("cancelled-startup", async (pane) => {
-			herdrSurface.sendCommand(pane, "pi --session cancelled.jsonl");
-			setTimeout(() => launchAbort.abort(), 20);
-			await herdrSurface.waitForAgentReady(pane, launchAbort.signal);
-			launchAbort.signal.throwIfAborted();
-			herdrSurface.sendAgentPrompt(pane, "This must not be delivered");
-		}),
-		/abort/i,
-	);
-	delete process.env.HERDR_TEST_STATUS;
-	const cancelledLaunchCalls = readFileSync(captureFile, "utf8")
-		.split("--call--\n")
-		.filter(Boolean)
-		.map((call) => call.trim().split("\n"))
-		.slice(cancelledLaunchOffset);
-	assert.equal(cancelledLaunchCalls.some((call) => call[0] === "agent" && call[1] === "prompt"), false);
-	assert.deepEqual(cancelledLaunchCalls.at(-1), ["pane", "close", "w44:p9"]);
-
-	// --- Readiness gate completion: blocked startup, timeout, pre-aborted signal ---
-	const callsAfter = (offset) =>
-		readFileSync(captureFile, "utf8")
-			.split("--call--\n")
-			.filter(Boolean)
-			.map((call) => call.trim().split("\n"))
-			.slice(offset);
-	const readinessOffset =
-		calls.length + failedLaunchCalls.length + startupFailureCalls.length + cancelledLaunchCalls.length;
-
-	// A blocked subagent aborts the launch and never receives its prompt (#216).
-	process.env.HERDR_TEST_STATUS = "blocked";
-	await assert.rejects(
-		herdrSurface.withNewSurface("blocked-startup", async (pane) => {
-			herdrSurface.sendCommand(pane, "pi --session blocked.jsonl");
-			await herdrSurface.waitForAgentReady(pane);
-			herdrSurface.sendAgentPrompt(pane, "This must not be delivered");
-		}),
-		/blocked during startup/,
-	);
-	delete process.env.HERDR_TEST_STATUS;
-	const blockedCalls = callsAfter(readinessOffset);
-	assert.equal(
-		blockedCalls.some((call) => call[0] === "agent" && call[1] === "prompt"),
-		false,
-		"a blocked startup must never receive the prompt",
-	);
-	assert.deepEqual(blockedCalls.at(-1), ["pane", "close", "w44:p9"]);
-
-	// A subagent that never becomes ready times out and its pane is closed.
-	process.env.HERDR_TEST_STATUS = "unknown";
-	await assert.rejects(
-		herdrSurface.withNewSurface("timeout-startup", async (pane) => {
-			herdrSurface.sendCommand(pane, "pi --session timeout.jsonl");
-			await herdrSurface.waitForAgentReady(pane, undefined, 250);
-		}),
-		/Timed out waiting for subagent/,
-	);
-	delete process.env.HERDR_TEST_STATUS;
-	const timeoutCalls = callsAfter(readinessOffset + blockedCalls.length);
-	assert.deepEqual(timeoutCalls.at(-1), ["pane", "close", "w44:p9"]);
-
-	// An already-aborted signal rejects before any polling call.
-	const preAbortedOffset = readinessOffset + blockedCalls.length + timeoutCalls.length;
-	const preAborted = new AbortController();
-	preAborted.abort();
-	await assert.rejects(herdrSurface.waitForAgentReady("w44:p9", preAborted.signal), /abort/i);
-	assert.deepEqual(callsAfter(preAbortedOffset), [], "an aborted signal must not poll the pane");
-
-	// sendLongCommand stages the command in a script file and runs bash on it.
-	const longScript = join(fakeBin, "long-cmd.sh");
-	herdr.sendLongCommand("w44:p9", "echo hello world", {
-		scriptPath: longScript,
-		scriptPreamble: "set -x",
-	});
-	assert.equal(readFileSync(longScript, "utf8"), "#!/bin/bash\nset -x\necho hello world\n");
-	assert.deepEqual(callsAfter(preAbortedOffset), [
-		["pane", "run", "w44:p9", `bash '${longScript}'`],
-	]);
-
-	// A failed live-workspace lookup fails BEFORE any tab is created, so no
-	// orphaned tab can leak (#208/#209).
-	const paneGetFailOffset = preAbortedOffset + 1;
-	process.env.HERDR_TEST_PANE_GET_FAIL = "1";
-	assert.throws(() => herdr.createSurface("orphan-check"), /Unexpected Herdr pane output/);
-	delete process.env.HERDR_TEST_PANE_GET_FAIL;
-	assert.deepEqual(
-		callsAfter(paneGetFailOffset),
-		[["pane", "get", "w44:p2"]],
-		"no tab create may follow a failed workspace lookup",
-	);
-
-	// C31: a `tab create` answer without a pane id leaves the caller no close
-	// target (withNewSurface closes by pane id). The recovery closes the tab
-	// the response DOES name, so no empty tab leaks, and the malformed
-	// response still fails loudly.
-	const paneLessOffset = paneGetFailOffset + 1;
-	process.env.HERDR_TEST_TAB_NO_PANE = "1";
-	assert.throws(() => herdr.createSurface("pane-less"), /Unexpected Herdr surface creation output/);
-	delete process.env.HERDR_TEST_TAB_NO_PANE;
-	assert.deepEqual(callsAfter(paneLessOffset), [
-		["pane", "get", "w44:p2"],
-		[
-			"tab", "create", "--workspace", "w44", "--cwd", process.cwd(),
-			"--label", "subagent: pane-less", "--no-focus",
-		],
-		["tab", "close", "w44:t9"],
-	], "the pane-less tab-create answer closes the tab it named — no leak");
-
-	// A response carrying NEITHER a pane id nor a tab id still fails loudly;
-	// there is simply nothing to close.
-	const noIdsOffset = paneLessOffset + 3;
-	process.env.HERDR_TEST_TAB_NO_PANE = "2";
-	assert.throws(() => herdr.createSurface("no-ids"), /Unexpected Herdr surface creation output/);
-	delete process.env.HERDR_TEST_TAB_NO_PANE;
-	assert.deepEqual(callsAfter(noIdsOffset), [
-		["pane", "get", "w44:p2"],
-		[
-			"tab", "create", "--workspace", "w44", "--cwd", process.cwd(),
-			"--label", "subagent: no-ids", "--no-focus",
-		],
-	], "an id-less response closes nothing and still throws");
-
-	// A successful launch keeps its pane open — only failures close it.
-	const successOffset = noIdsOffset + 2;
-	const kept = await herdrSurface.withNewSurface("good-launch", async (pane) => {
-		herdrSurface.sendCommand(pane, "pi --session good.jsonl");
-		return "kept-open";
-	});
-	assert.equal(kept, "kept-open");
-	const successCalls = callsAfter(successOffset);
-	assert.equal(
-		successCalls.some((call) => call[0] === "pane" && call[1] === "close"),
-		false,
-		"a successful launch must not close its pane",
-	);
-	assert.deepEqual(successCalls.at(-1), ["pane", "run", "w44:p9", "pi --session good.jsonl"]);
-
-	// The default long-command script lands under the shared temp script dir.
-	const defaultScript = herdr.sendLongCommand("w44:p9", "true");
-	assert.ok(defaultScript.startsWith(join(tmpdir(), "pi-subagent-scripts")));
-	assert.equal(readFileSync(defaultScript, "utf8"), "#!/bin/bash\ntrue\n");
-	rmSync(defaultScript, { force: true });
-
-	// --- pollForExit end-to-end: sidecar, sentinel file, screen, killed, abort ---
-	const pollAndCalls = async (run) => {
-		const before = callsAfter(0).length;
-		const result = await run();
-		return { result, calls: callsAfter(before) };
-	};
-	const sidecarSessionFile = join(fakeBin, "sidecar-session.jsonl");
-	writeFileSync(`${sidecarSessionFile}.exit`, JSON.stringify({ type: "error", errorMessage: "overloaded" }));
-	{
-		const { result, calls } = await pollAndCalls(() =>
-			herdr.pollForExit("w44:p9", new AbortController().signal, {
-				interval: 20,
-				sessionFile: sidecarSessionFile,
-			}),
-		);
-		assert.deepEqual(result, { reason: "error", exitCode: 1, errorMessage: "overloaded" });
-		assert.deepEqual(calls, [], "the sidecar fast path polls no panes");
-		assert.equal(existsSync(`${sidecarSessionFile}.exit`), false, "the sidecar is consumed once read");
-	}
-	{
-		const sentinelFlag = join(fakeBin, "sentinel-flag");
-		writeFileSync(sentinelFlag, "");
-		const { result, calls } = await pollAndCalls(() =>
-			herdr.pollForExit("w44:p9", new AbortController().signal, {
-				interval: 20,
-			sentinelFile: sentinelFlag,
-			}),
-		);
-		assert.deepEqual(result, { reason: "sentinel", exitCode: 0 });
-		assert.deepEqual(calls, [], "a sentinel file needs no pane read");
-	}
-	process.env.HERDR_TEST_SCREEN = "ready-screen";
-	assert.equal(herdr.readScreen("w44:p9", 5), "ready-screen\n");
-	process.env.HERDR_TEST_SCREEN = "__SUBAGENT_DONE_7__";
-	{
-		const { result } = await pollAndCalls(() =>
-			herdr.pollForExit("w44:p9", new AbortController().signal, { interval: 20 }),
-		);
-		assert.deepEqual(result, { reason: "sentinel", exitCode: 7 });
-	}
-	process.env.HERDR_TEST_READ_FAIL = "1";
-	{
-		const { result } = await pollAndCalls(() =>
-			herdr.pollForExit("w44:p9", new AbortController().signal, { interval: 20 }),
-		);
-		assert.deepEqual(result, { reason: "killed", exitCode: 130 }, "a dead pane reads as killed");
-	}
-	delete process.env.HERDR_TEST_READ_FAIL;
-	delete process.env.HERDR_TEST_SCREEN;
-	{
-		const pollAborted = new AbortController();
-		pollAborted.abort();
-		const { calls } = await pollAndCalls(() =>
-			assert.rejects(
-				herdr.pollForExit("w44:p9", pollAborted.signal, { interval: 20 }),
-				/Aborted while waiting/,
-			),
-		);
-		assert.deepEqual(calls, [], "an aborted poll touches no panes");
-	}
-	{
-		// An abort that lands mid-wait rejects through the sleep's listener.
-		const midPoll = new AbortController();
-		const abortTimer = setTimeout(() => midPoll.abort(), 30);
-		try {
-			await assert.rejects(
-				herdr.pollForExit("w44:p9", midPoll.signal, { interval: 50 }),
-				/Aborted/,
-			);
-		} finally {
-			clearTimeout(abortTimer);
-		}
-	}
-
-	// Herdr exposes only right/down splits; left/up map onto them.
-	{
-		const before = callsAfter(0).length;
-		assert.equal(herdr.createSurfaceSplit("dir-test", "left", "w44:p2"), "w44:p10");
-		assert.equal(herdr.createSurfaceSplit("dir-test", "up"), "w44:p10");
-		assert.deepEqual(callsAfter(before), [
-			["pane", "split", "w44:p2", "--direction", "right", "--ratio", "0.5", "--no-focus"],
-			["pane", "split", "--direction", "down", "--ratio", "0.5", "--no-focus"],
-		]);
-	}
-
-	process.env.HERDR_ENV = "";
-	process.env.HERDR_PANE_ID = "";
-	assert.equal(herdr.isHerdrAvailable(), false);
-} finally {
-	if (savedHerdrEnv === undefined) delete process.env.HERDR_ENV; else process.env.HERDR_ENV = savedHerdrEnv;
-	if (savedHerdrPane === undefined) delete process.env.HERDR_PANE_ID; else process.env.HERDR_PANE_ID = savedHerdrPane;
-	if (savedWorkspace === undefined) delete process.env.HERDR_WORKSPACE_ID; else process.env.HERDR_WORKSPACE_ID = savedWorkspace;
-	if (savedPath === undefined) delete process.env.PATH; else process.env.PATH = savedPath;
-	delete process.env.HERDR_TEST_CAPTURE;
-	delete process.env.HERDR_TEST_READINESS;
-	delete process.env.HERDR_TEST_FAIL_SEND;
-	delete process.env.HERDR_TEST_PANE_GET_FAIL;
-	delete process.env.HERDR_TEST_READ_FAIL;
-	delete process.env.HERDR_TEST_STATUS;
-	delete process.env.HERDR_TEST_SCREEN;
-	rmSync(fakeBin, { recursive: true, force: true });
-}
 
 const initialPrompt = jiti("./interactive-subagents/pi-extension/subagents/initial-prompt.ts");
 const encodedInitialPrompt = initialPrompt.encodeSubagentInitialPrompt({
@@ -562,7 +162,7 @@ try {
 }
 
 // --- pollForExit sidecar decoding (surface-agnostic logic) ---
-const { interpretExitSidecar } = herdr.__pollForExitTest__;
+const { interpretExitSidecar } = surface.__pollForExitTest__;
 assert.deepEqual(interpretExitSidecar({ type: "error", errorMessage: "boom" }), {
 	reason: "error",
 	exitCode: 1,
@@ -574,7 +174,7 @@ assert.deepEqual(interpretExitSidecar({ type: "error" }), {
 	errorMessage: "Subagent exited with stopReason=error (no errorMessage in sidecar).",
 });
 assert.deepEqual(interpretExitSidecar({}), { reason: "done", exitCode: 0 });
-assert.deepEqual(herdr.__pollForExitTest__.paneKilledResult(), {
+assert.deepEqual(surface.__pollForExitTest__.paneKilledResult(), {
 	reason: "killed",
 	exitCode: 130,
 });
@@ -884,7 +484,6 @@ assert.equal(
 	mkdirSync(loadBin, { recursive: true });
 	mkdirSync(stubDir, { recursive: true });
 	mkdirSync(agentConfigDir, { recursive: true });
-	writeFileSync(join(loadBin, "herdr"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
 	writeFileSync(join(loadBin, "tmux"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
 	writeFileSync(
 		join(stubDir, "agent.cjs"),
@@ -906,8 +505,6 @@ assert.equal(
 	);
 	const savedLoadEnv = {
 		PATH: process.env.PATH,
-		HERDR_ENV: process.env.HERDR_ENV,
-		HERDR_PANE_ID: process.env.HERDR_PANE_ID,
 		TMUX: process.env.TMUX,
 		TMUX_PANE: process.env.TMUX_PANE,
 		PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
@@ -916,8 +513,6 @@ assert.equal(
 	};
 	try {
 		process.env.PATH = `${loadBin}:${savedLoadEnv.PATH}`;
-		delete process.env.HERDR_ENV;
-		delete process.env.HERDR_PANE_ID;
 		delete process.env.TMUX;
 		delete process.env.TMUX_PANE;
 		delete process.env.PI_SUBAGENT_ALLOWED;
@@ -947,17 +542,20 @@ assert.equal(
 			["ask_question", "read", "subagent", "subagent_message", "subagents_list"],
 		);
 
-		// The ready-path prompt embeds the exact skills + task payload (#216).
-		const readyPrompt = hooks.buildPiReadyPrompt({
-			effectiveSkills: "professor, demo-skill",
-			task: "Explain.",
-		});
-		assert.match(readyPrompt, /^\/interactive-subagent-start /);
+		// Every surface takes the task as a positional prompt, so the skills
+		// and the task ride the same argv the child's pi parses (#216).
 		assert.deepEqual(
-			JSON.parse(Buffer.from(readyPrompt.split(" ")[1], "base64url").toString("utf8")),
-			{ skills: ["professor", "demo-skill"], task: "Explain." },
+			hooks.buildPiPromptArgs({
+				effectiveSkills: "professor, demo-skill",
+				taskDelivery: "inline",
+				taskArg: "Explain.",
+			}),
+			["/skill:professor", "/skill:demo-skill", "Explain."],
 		);
-		assert.equal(hooks.buildPiReadyPrompt({ effectiveSkills: "", task: "Plain." }), "Plain.");
+		assert.deepEqual(
+			hooks.buildPiPromptArgs({ effectiveSkills: "", taskDelivery: "inline", taskArg: "Plain." }),
+			["Plain."],
+		);
 
 		// Minimized widget: the full box collapses to one line that counts
 		// every live state; names and per-agent rows disappear. (No keybind
@@ -990,7 +588,7 @@ assert.equal(
 				toolCallId: "",
 				name,
 				task: "t",
-				surface: "herdr:1",
+				surface: "tmux:1",
 				startTime: now - 60_000,
 				sessionFile: "/tmp/none.jsonl",
 				statusState,
@@ -1364,7 +962,7 @@ assert.equal(
 	}
 }
 
-// --- S6: surface dispatch matrix — herdr, tmux, neither (#191/#193) ---
+// --- S6: surface dispatch matrix — rex, tmux, neither (#191/#193) ---
 // A tmux createSurface schedules a debounced select-layout that may fire
 // after this block ends. The fake tmux bin stays first on PATH for the rest
 // of this process so that late fire can never reach a real tmux; the bin dir
@@ -1372,21 +970,11 @@ assert.equal(
 const matrixRoot = mkdtempSync(join(tmpdir(), "subagent-surface-matrix-"));
 const matrixBin = join(matrixRoot, "bin");
 mkdirSync(matrixBin, { recursive: true });
-const matrixHerdrCapture = join(matrixRoot, "herdr-calls");
 const matrixTmuxCapture = join(matrixRoot, "tmux-calls");
-writeFileSync(
-	join(matrixBin, "herdr"),
-	`#!/bin/sh
-printf '%s\\n' "$@" >> "$MATRIX_HERDR_CAPTURE"
-printf '%s\\n' --call-- >> "$MATRIX_HERDR_CAPTURE"
-case "$1:$2" in
-	pane:get) printf '%s\\n' '{"result":{"pane":{"pane_id":"w50:p1","workspace_id":"w50"}}}' ;;
-	tab:create) printf '%s\\n' '{"result":{"root_pane":{"pane_id":"w50:p7"}}}' ;;
-	*) printf '%s\\n' '{"result":{}}' ;;
-esac
-`,
-	{ mode: 0o755 },
-);
+// A rex on PATH is all the Rex surface needs to be selectable; the matrix
+// exercises dispatch, not Rex's own command choreography (that lives in the
+// Rex sections below).
+writeFileSync(join(matrixBin, "rex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
 writeFileSync(
 	join(matrixBin, "tmux"),
 	`#!/bin/sh
@@ -1406,40 +994,31 @@ const matrixCalls = (file) =>
 		.filter(Boolean)
 		.map((call) => call.trim().split("\n"));
 const savedMatrixEnv = {
-	HERDR_ENV: process.env.HERDR_ENV,
-	HERDR_PANE_ID: process.env.HERDR_PANE_ID,
-	HERDR_WORKSPACE_ID: process.env.HERDR_WORKSPACE_ID,
+	REX_SESSION: process.env.REX_SESSION,
+	REX_BLOCK: process.env.REX_BLOCK,
+	TERM: process.env.TERM,
 	TMUX: process.env.TMUX,
 	TMUX_PANE: process.env.TMUX_PANE,
 };
-process.env.MATRIX_HERDR_CAPTURE = matrixHerdrCapture;
 process.env.MATRIX_TMUX_CAPTURE = matrixTmuxCapture;
 process.env.PATH = `${matrixBin}:${process.env.PATH}`;
 try {
-	// HERDR_ENV=1 + HERDR_PANE_ID + herdr on PATH → the herdr surface.
-	process.env.HERDR_ENV = "1";
-	process.env.HERDR_PANE_ID = "w50:p1";
-	process.env.HERDR_WORKSPACE_ID = "stale-matrix-workspace";
+	// REX_SESSION + REX_BLOCK + rex on PATH → the Rex surface.
+	process.env.REX_SESSION = "session:matrix";
+	process.env.REX_BLOCK = "block:matrix";
+	process.env.TERM = "xterm-rex";
 	delete process.env.TMUX;
 	delete process.env.TMUX_PANE;
-	const herdrMatrix = createJiti(import.meta.url, { moduleCache: false })(
+	const rexMatrix = createJiti(import.meta.url, { moduleCache: false })(
 		"./interactive-subagents/pi-extension/subagents/surface.ts",
 	);
-	assert.equal(herdrMatrix.activeSurface(), "herdr");
-	assert.equal(herdrMatrix.isMuxAvailable(), true);
-	assert.equal(herdrMatrix.createSurface("matrix-herdr"), "w50:p7");
-	assert.deepEqual(matrixCalls(matrixHerdrCapture), [
-		["pane", "get", "w50:p1"],
-		[
-			"tab", "create", "--workspace", "w50", "--cwd", process.cwd(),
-			"--label", "subagent: matrix-herdr", "--no-focus",
-		],
-	]);
+	assert.equal(rexMatrix.activeSurface(), "rex");
+	assert.equal(rexMatrix.isMuxAvailable(), true);
+	assert.equal(rexMatrix.assertAdoptablePane !== undefined, true);
 
-	// No HERDR_ENV + TMUX set + tmux on PATH → the tmux surface.
-	delete process.env.HERDR_ENV;
-	delete process.env.HERDR_PANE_ID;
-	delete process.env.HERDR_WORKSPACE_ID;
+	// No Rex identity + TMUX set + tmux on PATH → the tmux surface.
+	delete process.env.REX_SESSION;
+	delete process.env.REX_BLOCK;
 	process.env.TMUX = "/tmp/fake-matrix-socket,1,0";
 	process.env.TMUX_PANE = "%5";
 	const tmuxMatrix = createJiti(import.meta.url, { moduleCache: false })(
@@ -1509,14 +1088,13 @@ try {
 	assert.equal(noneMatrix.activeSurface(), "none");
 	assert.equal(noneMatrix.isMuxAvailable(), false);
 	const noneHint = noneMatrix.muxSetupHint();
-	assert.match(noneHint, /Herdr/);
+	assert.match(noneHint, /Start pi inside Rex/);
 	assert.match(noneHint, /tmux/);
 } finally {
 	for (const [key, value] of Object.entries(savedMatrixEnv)) {
 		if (value === undefined) delete process.env[key];
 		else process.env[key] = value;
 	}
-	delete process.env.MATRIX_HERDR_CAPTURE;
 	delete process.env.MATRIX_TMUX_SCREEN;
 	// MATRIX_TMUX_CAPTURE stays set: the debounced select-layout writes into
 	// the kept matrixRoot after this block, and must not print to stderr.
@@ -1524,147 +1102,9 @@ try {
 }
 
 
-// ── Subagent completion lifecycle: liveness fallback + auto-exit tab close ──
-// A dedicated fake-herdr bin (the established pattern) with pane:process-info
-// and tab:close cases drives the new completion-path behavior end-to-end: the
-// done-watcher's liveness fallback (sentinel missed, pi process gone) and the
-// auto-exit whole-tab close (orphaned sibling panes die with the subagent).
-{
-	const lifecycleBin = mkdtempSync(join(tmpdir(), "subagent-lifecycle-test-"));
-	const lifecycleCapture = join(lifecycleBin, "calls");
-	const lifecycleStageFile = join(lifecycleBin, "proc-stage");
-	writeFileSync(
-		join(lifecycleBin, "herdr"),
-		`#!/bin/sh
-printf '%s\\n' "$@" >> "$LIFECYCLE_CAPTURE"
-printf '%s\\n' --call-- >> "$LIFECYCLE_CAPTURE"
-case "$1:$2" in
-	pane:get)
-		printf '%s\\n' '{"result":{"pane":{"pane_id":"w44:p2","tab_id":"w44:t7","workspace_id":"w44"}}}'
-		;;
-	tab:close)
-		[ "$LIFECYCLE_FAIL_TAB_CLOSE" = "1" ] && exit 1
-		printf '%s\\n' '{"result":{}}'
-		;;
-	pane:close) printf '%s\\n' '{"result":{}}' ;;
-	pane:read) printf '%s\\n' "$LIFECYCLE_SCREEN" ;;
-	pane:process-info)
-		# Staged liveness: the first read shows the pi agent in the pane's
-		# foreground processes; every later read shows only the shell.
-		stage=0
-		[ -f "$LIFECYCLE_PROC_STAGE" ] && stage=$(cat "$LIFECYCLE_PROC_STAGE")
-		stage=$((stage + 1))
-		printf '%s' "$stage" > "$LIFECYCLE_PROC_STAGE"
-		if [ "$stage" = "1" ]; then
-			printf '%s\\n' '{"result":{"process_info":{"foreground_processes":[{"name":"bash","pid":100,"argv":["bash"]},{"name":"pi","pid":101,"argv":["pi"]}]}}}'
-		else
-			printf '%s\\n' '{"result":{"process_info":{"foreground_processes":[{"name":"zsh","pid":100,"argv":["zsh"]}]}}}'
-		fi
-		;;
-	*) printf '%s\\n' '{"result":{}}' ;;
-esac
-`,
-		{ mode: 0o755 },
-	);
-	const savedLifecycleEnv = {
-		HERDR_ENV: process.env.HERDR_ENV,
-		HERDR_PANE_ID: process.env.HERDR_PANE_ID,
-		PATH: process.env.PATH,
-	};
-	process.env.HERDR_ENV = "1";
-	process.env.HERDR_PANE_ID = "w44:p2";
-	process.env.PATH = `${lifecycleBin}:${savedLifecycleEnv.PATH}`;
-	process.env.LIFECYCLE_CAPTURE = lifecycleCapture;
-	process.env.LIFECYCLE_PROC_STAGE = lifecycleStageFile;
-	delete process.env.LIFECYCLE_SCREEN;
-	delete process.env.LIFECYCLE_FAIL_TAB_CLOSE;
-	const lifecycleCalls = () =>
-		readFileSync(lifecycleCapture, "utf8")
-			.split("--call--\n")
-			.filter(Boolean)
-			.map((call) => call.trim().split("\n"));
-	try {
-		const lifecycleHerdr = createJiti(import.meta.url, { moduleCache: false })(
-			"./interactive-subagents/pi-extension/subagents/herdr.ts",
-		);
-
-		// Pure decision logic: the liveness state machine.
-		const bashOnly = [{ name: "bash", pid: 1, argv: ["bash"] }];
-		const withPi = [{ name: "bash", pid: 1, argv: ["bash"] }, { name: "pi", pid: 2, argv: ["pi"] }];
-		assert.deepEqual(lifecycleHerdr.updateAgentLiveness(false, bashOnly), {
-			seenAgent: false, agentGone: false,
-		}, "startup shell must never count as agent-gone");
-		assert.deepEqual(lifecycleHerdr.updateAgentLiveness(false, withPi), {
-			seenAgent: true, agentGone: false,
-		});
-		assert.deepEqual(lifecycleHerdr.updateAgentLiveness(true, bashOnly), {
-			seenAgent: true, agentGone: true,
-		}, "agent seen once, then gone → completed");
-		assert.deepEqual(lifecycleHerdr.updateAgentLiveness(true, null), {
-			seenAgent: true, agentGone: false,
-		}, "transient process-info failure keeps polling");
-		assert.deepEqual(lifecycleHerdr.updateAgentLiveness(false, null), {
-			seenAgent: false, agentGone: false,
-		});
-		assert.equal(lifecycleHerdr.isPiForegroundProcess({ name: "pi", argv: ["pi"] }), true);
-		assert.equal(lifecycleHerdr.isPiForegroundProcess({ name: "bash", argv: ["/usr/local/bin/pi"] }), true);
-		assert.equal(lifecycleHerdr.isPiForegroundProcess({ name: "nvim", argv: ["nvim"] }), false);
-		assert.equal(lifecycleHerdr.isPiForegroundProcess({ name: "bash", argv: ["bash"] }), false);
-
-		// pollForExit end-to-end: the DONE sentinel never appears on the
-		// screen, the pi agent was seen once, then it vanished — the watcher
-		// must report a clean completion instead of polling forever.
-		const lifecyclePoll = new AbortController();
-		const livenessResult = await lifecycleHerdr.pollForExit("w44:p9", lifecyclePoll.signal, {
-			interval: 20,
-		});
-		lifecyclePoll.abort();
-		assert.deepEqual(livenessResult, { reason: "agent-gone", exitCode: 0 });
-		const polled = lifecycleCalls();
-		assert.ok(polled.filter((call) => call[1] === "read").length >= 2, "screen sentinel was checked every tick");
-		assert.ok(
-			polled.filter((call) => call[1] === "process-info").length >= 2,
-			"foreground processes were checked every tick",
-		);
-		assert.equal(
-			polled.some((call) => call[1] === "close" || call[1] === "tab"),
-			false,
-			"pollForExit itself must not close anything",
-		);
-
-		// The auto-exit tab close DECISION (shouldCloseSubagentTab) moved to the
-		// whole-load __test__ block (C29): clean auto-exit closes the whole tab;
-		// interactive, killed, errored, or non-zero exit do not. The end-to-end
-		// close mechanics stay here.
-
-		// closeTabForPane end-to-end: pane get → tab close, and the pane-close
-		// fallback when tab close fails.
-		lifecycleHerdr.closeTabForPane("w44:p9");
-		assert.deepEqual(lifecycleCalls().at(-2), ["pane", "get", "w44:p9"]);
-		assert.deepEqual(lifecycleCalls().at(-1), ["tab", "close", "w44:t7"]);
-		process.env.LIFECYCLE_FAIL_TAB_CLOSE = "1";
-		lifecycleHerdr.closeTabForPane("w44:p9");
-		delete process.env.LIFECYCLE_FAIL_TAB_CLOSE;
-		// The fake bin records a call even when it then exits 1, so the
-		// failed tab close is followed by the pane-close fallback.
-		assert.deepEqual(lifecycleCalls().at(-3), ["pane", "get", "w44:p9"]);
-		assert.deepEqual(lifecycleCalls().at(-2), ["tab", "close", "w44:t7"]);
-		assert.deepEqual(lifecycleCalls().at(-1), ["pane", "close", "w44:p9"], "failed tab close falls back to pane close");
-	} finally {
-		for (const [key, value] of Object.entries(savedLifecycleEnv)) {
-			if (value === undefined) delete process.env[key];
-			else process.env[key] = value;
-		}
-		delete process.env.LIFECYCLE_CAPTURE;
-		delete process.env.LIFECYCLE_PROC_STAGE;
-		delete process.env.LIFECYCLE_SCREEN;
-		delete process.env.LIFECYCLE_FAIL_TAB_CLOSE;
-		rmSync(lifecycleBin, { recursive: true, force: true });
-	}
-}
 
 // --- tmux closeTabForPane: list-panes → kill-window, with kill-pane fallback ---
-// The tmux twin of the herdr tab close: resolve the pane's window, kill the
+// The tmux tab close: resolve the pane's window, kill the
 // window so sibling panes die with it, and fall back to killing just the pane.
 {
 	const tabCloseBin = mkdtempSync(join(tmpdir(), "subagent-tmux-tabclose-"));
@@ -1725,1041 +1165,15 @@ exit 0
 	}
 }
 
-// --- agent-gone → session harvest → subagent_result steer, end-to-end ---
-// The whole extension loads through the stub aliases (the pi package is
-// stubbed), the real `subagent` tool execute runs against a staged fake-herdr
-// bin, and the done-watcher's liveness fallback (DONE sentinel never on the
-// screen, the pane's pi process seen once then gone) drives the REAL harvest
-// and the REAL subagent_result steer message — the two lost-workers incident
-// path, recovered automatically.
-{
-	const e2eRoot = mkdtempSync(join(tmpdir(), "subagent-agent-gone-"));
-	const e2eBin = join(e2eRoot, "bin");
-	const e2eCapture = join(e2eRoot, "calls");
-	const e2eStageFile = join(e2eRoot, "proc-stage");
-	const e2eSessionDir = join(e2eRoot, "sessions");
-	const e2eConfigDir = join(e2eRoot, "agent-config");
-	mkdirSync(e2eBin, { recursive: true });
-	mkdirSync(e2eSessionDir, { recursive: true });
-	mkdirSync(e2eConfigDir, { recursive: true });
-	const parentSessionFile = join(e2eSessionDir, "parent.jsonl");
-	// The worker profile's extension tools (web_search, web_fetch, mermaid,
-	// tuicr, tuicr_reply) must be discoverable in the child's agent dir —
-	// the C30 spawn gate refuses a profile naming tools no source provides.
-	for (const dir of ["web-search", "web-fetch"]) {
-		mkdirSync(join(e2eConfigDir, "extensions", dir), { recursive: true });
-		writeFileSync(join(e2eConfigDir, "extensions", dir, "index.ts"), "export {};\n");
-	}
-	for (const file of ["mermaid.ts", "tuicr.ts"]) {
-		writeFileSync(join(e2eConfigDir, "extensions", file), "export {};\n");
-	}
-	writeFileSync(
-		parentSessionFile,
-		JSON.stringify({ type: "session", version: 3, id: "parent-id", cwd: e2eRoot, timestamp: new Date().toISOString() }) + "\n",
-	);
-	writeFileSync(
-		join(e2eBin, "herdr"),
-		`#!/bin/sh
-printf '%s\\n' "$@" >> "$E2E_CAPTURE"
-printf '%s\\n' --call-- >> "$E2E_CAPTURE"
-case "$1:$2" in
-	pane:get) printf '%s\\n' '{"result":{"pane":{"pane_id":"wE:p1","tab_id":"wE:t1","workspace_id":"wE"}}}' ;;
-	tab:create) printf '%s\\n' '{"result":{"root_pane":{"pane_id":"wE:p2"}}}' ;;
-	pane:run) printf '%s\\n' '{"result":{}}' ;;
-	agent:get) printf '%s\\n' '{"result":{"agent":{"agent_status":"idle"}}}' ;;
-	agent:prompt) printf '%s\\n' '{"result":{}}' ;;
-	pane:read) printf '%s\\n' "$E2E_SCREEN" ;;
-	pane:process-info)
-		stage=0
-		[ -f "$E2E_PROC_STAGE" ] && stage=$(cat "$E2E_PROC_STAGE")
-		stage=$((stage + 1))
-		printf '%s' "$stage" > "$E2E_PROC_STAGE"
-		if [ "$stage" = "1" ]; then
-			printf '%s\\n' '{"result":{"process_info":{"foreground_processes":[{"name":"pi","pid":201,"argv":["pi"]}]}}}'
-		else
-			printf '%s\\n' '{"result":{"process_info":{"foreground_processes":[{"name":"zsh","pid":200,"argv":["zsh"]}]}}}'
-		fi
-		;;
-	*) printf '%s\\n' '{"result":{}}' ;;
-esac
-`,
-		{ mode: 0o755 },
-	);
-	const savedE2EEnv = {
-		PATH: process.env.PATH,
-		HERDR_ENV: process.env.HERDR_ENV,
-		HERDR_PANE_ID: process.env.HERDR_PANE_ID,
-		HERDR_WORKSPACE_ID: process.env.HERDR_WORKSPACE_ID,
-		TMUX: process.env.TMUX,
-		TMUX_PANE: process.env.TMUX_PANE,
-		PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
-		PI_SUBAGENT_AGENT: process.env.PI_SUBAGENT_AGENT,
-		PI_SUBAGENT_ALLOWED: process.env.PI_SUBAGENT_ALLOWED,
-	};
-	try {
-		process.env.PATH = `${e2eBin}:${savedE2EEnv.PATH}`;
-		process.env.HERDR_ENV = "1";
-		process.env.HERDR_PANE_ID = "wE:p1";
-		delete process.env.HERDR_WORKSPACE_ID;
-		delete process.env.TMUX;
-		delete process.env.TMUX_PANE;
-		process.env.PI_CODING_AGENT_DIR = e2eConfigDir;
-		delete process.env.PI_SUBAGENT_AGENT;
-		delete process.env.PI_SUBAGENT_ALLOWED;
-		process.env.E2E_CAPTURE = e2eCapture;
-		process.env.E2E_PROC_STAGE = e2eStageFile;
-
-		const sentMessages = [];
-		const registeredTools = new Map();
-		const handlers = {};
-		let steerResolve;
-		const steerDone = new Promise((resolve) => { steerResolve = resolve; });
-		const fakePi = {
-			registerTool: (tool) => registeredTools.set(tool.name, tool),
-			registerCommand() {},
-			registerMessageRenderer() {},
-			registerShortcut() {},
-			on: (name, handler) => { handlers[name] = handler; },
-			events: { on() {}, emit() {} },
-			getAllTools: () => [],
-			sendMessage: (message, opts) => {
-				sentMessages.push({ message, opts });
-				if (message.customType === "subagent_result") steerResolve();
-			},
-		};
-		const e2eIndex = createJiti(import.meta.url, {
-			moduleCache: false,
-			alias: {
-				"@earendil-works/pi-coding-agent": join(e2eRoot, "agent.cjs"),
-				"@earendil-works/pi-ai": join(e2eRoot, "ai.cjs"),
-				"@earendil-works/pi-tui": join(e2eRoot, "tui.cjs"),
-			},
-		});
-		// The stub files are recreated here so this instance owns them.
-		writeFileSync(
-			join(e2eRoot, "agent.cjs"),
-			"exports.defineTool = (tool) => tool;\nexports.keyHint = () => 'hint';\n",
-		);
-		writeFileSync(
-			join(e2eRoot, "ai.cjs"),
-			"exports.Type = new Proxy({}, { get: () => (...args) => ({ args }) });\n",
-		);
-		writeFileSync(
-			join(e2eRoot, "tui.cjs"),
-			[
-				"exports.Box = class Box { constructor(...a) { this.a = a; } };",
-				"exports.Text = class Text { constructor(text) { this.text = text; } render() { return String(this.text).split('\\n'); } };",
-				"exports.truncateToWidth = (text, width) => String(text).slice(0, Math.max(0, width));",
-				"exports.visibleWidth = (text) => String(text).length;",
-				"",
-			].join("\n"),
-		);
-		const e2eModule = e2eIndex(
-			new URL("./interactive-subagents/pi-extension/subagents/index.ts", import.meta.url).href,
-		);
-		e2eModule.default(fakePi);
-		// session_start installs the module abort signal the watcher polls against.
-		handlers.session_start?.({}, {});
-		const subagentTool = registeredTools.get("subagent");
-		assert.ok(subagentTool, "the subagent tool is registered");
-
-		const ack = await subagentTool.execute(
-			"call-e2e",
-			{ agent: "worker", task: "Summarize the repo." },
-			new AbortController().signal,
-			undefined,
-			{
-				sessionManager: {
-					getSessionFile: () => parentSessionFile,
-					getSessionId: () => "parent-id",
-					getSessionDir: () => e2eSessionDir,
-				},
-				cwd: e2eRoot,
-			},
-		);
-		assert.match(ack.content[0].text, /worker/);
-
-		// The watcher polls at the source's 1 s interval. Its first tick sees
-		// the pane's pi process; fill the child session NOW so the harvest on
-		// the agent-gone tick reads a real transcript.
-		const e2eHooks = e2eModule.__test__;
-		const running = [...e2eHooks.runningSubagents.values()][0];
-		assert.ok(running, "the subagent is registered as running");
-		assert.equal(running.interactive, false, "worker is an auto-exit agent");
-		writeFileSync(
-			running.sessionFile,
-			[
-				JSON.stringify({ type: "session", version: 3, id: "child-id", cwd: e2eRoot, timestamp: new Date().toISOString() }),
-				JSON.stringify({ type: "message", id: "c1", message: { role: "user", content: [{ type: "text", text: "Summarize the repo." }] } }),
-				JSON.stringify({
-					type: "message",
-					id: "c2",
-					message: {
-						role: "assistant",
-						model: "test-model",
-						content: [{ type: "text", text: "All done: 3 files." }],
-						usage: { input: 5, output: 7, totalTokens: 12, cost: { total: 0.1 } },
-					},
-				}),
-			].join("\n") + "\n",
-		);
-
-		// The liveness fallback fires on the second tick → harvest → steer.
-		await Promise.race([
-			steerDone,
-			new Promise((_, reject) => {
-				const timer = setTimeout(
-					() => reject(new Error("subagent_result steer never arrived")),
-					5000,
-				);
-				timer.unref?.();
-			})
-		]);
-		const steer = sentMessages.find((entry) => entry.message.customType === "subagent_result");
-		assert.ok(steer, "the completion arrived as a subagent_result steer");
-		assert.equal(steer.opts.deliverAs, "steer");
-		assert.equal(steer.opts.triggerTurn, true);
-		assert.match(steer.message.content, /Sub-agent "worker" completed/);
-		assert.match(steer.message.content, /All done: 3 files\./, "the summary came from the session harvest, not the screen");
-		assert.equal(steer.message.details.name, "worker");
-		assert.equal(steer.message.details.exitCode, 0);
-		assert.equal(steer.message.details.sessionId, "child-id");
-		assert.ok(steer.message.details.stats, "the harvested stats ride along");
-		assert.equal(steer.message.details.stats.outputTokens, 7);
-
-		// Clean auto-exit → the whole tab closed, never just the root pane.
-		const e2eCalls = readFileSync(e2eCapture, "utf8")
-			.split("--call--\n")
-			.filter(Boolean)
-			.map((call) => call.trim().split("\n"));
-		assert.ok(
-			e2eCalls.some((call) => call[0] === "tab" && call[1] === "close" && call[2] === "wE:t1"),
-			"a clean auto-exit closes the whole tab",
-		);
-		assert.equal(
-			e2eCalls.some((call) => call[0] === "pane" && call[1] === "close" && call[2] === "wE:p2"),
-			false,
-			"the root-pane close is not used for a clean auto-exit",
-		);
-		assert.equal(e2eHooks.runningSubagents.size, 0, "the finished subagent is deregistered");
-
-		// Tear down the widget/status intervals so this process can exit.
-		handlers.session_shutdown?.({}, {});
-	} finally {
-		for (const [key, value] of Object.entries(savedE2EEnv)) {
-			if (value === undefined) delete process.env[key];
-			else process.env[key] = value;
-		}
-		delete process.env.E2E_CAPTURE;
-		delete process.env.E2E_PROC_STAGE;
-		rmSync(e2eRoot, { recursive: true, force: true });
-	}
-}
 
 
-// ---------------------------------------------------------------------------
-// Orphaned-subagent adoption — the deadline-close incident class. A parent
-// process killed mid-run leaves child tabs running with no watcher; the
-// durable registry running mark + session_start adoption must finalize the
-// dead ones (harvest → result steer → tab close → mark finished) and adopt
-// the live ones (fresh watcher → result on real completion), and
-// subagent_message must steer a live orphan instead of resuming a duplicate.
-// Offline and deterministic: fake herdr bin + staged registry/session files,
-// poll cadence shrunk through PI_SUBAGENT_POLL_MS.
-// ---------------------------------------------------------------------------
-{
-	const adoptRoot = mkdtempSync(join(tmpdir(), "subagent-adopt-"));
-	const adoptBin = join(adoptRoot, "bin");
-	const adoptCapture = join(adoptRoot, "calls");
-	const adoptSessionDir = join(adoptRoot, "sessions");
-	const adoptConfigDir = join(adoptRoot, "agent-config");
-	mkdirSync(adoptBin, { recursive: true });
-	mkdirSync(adoptSessionDir, { recursive: true });
-	mkdirSync(join(adoptConfigDir, "extensions", "web-search"), { recursive: true });
-	mkdirSync(join(adoptConfigDir, "extensions", "web-fetch"), { recursive: true });
-	writeFileSync(join(adoptConfigDir, "extensions", "web-search", "index.ts"), "export {};\n");
-	writeFileSync(join(adoptConfigDir, "extensions", "web-fetch", "index.ts"), "export {};\n");
-	for (const file of ["mermaid.ts", "tuicr.ts"]) {
-		writeFileSync(join(adoptConfigDir, "extensions", file), "export {};\n");
-	}
-	const parentSessionFile = join(adoptSessionDir, "parent.jsonl");
-	writeFileSync(
-		parentSessionFile,
-		JSON.stringify({ type: "session", version: 3, id: "adopt-parent", cwd: adoptRoot, timestamp: new Date().toISOString() }) + "\n",
-	);
-	// Fake herdr: pane existence, process-info, screen, and tab/pane creation
-	// all read per-call state from env so each scenario restages cheaply.
-	writeFileSync(
-		join(adoptBin, "herdr"),
-		`#!/bin/sh
-printf '%s\\n' "$@" >> "$ADOPT_CAPTURE"
-printf '%s\\n' --call-- >> "$ADOPT_CAPTURE"
-case "$1:$2" in
-	pane:get)
-		if [ "$ADOPT_PANE_GONE" = 1 ] && [ "$3" = "wO:p1" ]; then exit 1; fi
-		printf '%s\\n' '{"result":{"pane":{"pane_id":"wO:p1","tab_id":"wO:t1","workspace_id":"wO"}}}'
-		;;
-	pane:process-info)
-		case "$(cat "$ADOPT_PROC" 2>/dev/null)" in
-			pi) printf '%s\\n' '{"result":{"process_info":{"foreground_processes":[{"name":"pi","pid":301,"argv":["pi"]}]}}}' ;;
-			fail) exit 1 ;;
-			*) printf '%s\\n' '{"result":{"process_info":{"foreground_processes":[{"name":"zsh","pid":300,"argv":["zsh"]}]}}}' ;;
-		esac
-		;;
-	pane:read) printf '%s\\n' "$ADOPT_SCREEN" ;;
-	tab:create) printf '%s\\n' '{"result":{"root_pane":{"pane_id":"wO:p9"}}}' ;;
-	pane:run|pane:close|tab:close|agent:prompt) printf '%s\\n' '{"result":{}}' ;;
-	agent:get) printf '%s\\n' '{"result":{"agent":{"agent_status":"idle"}}}' ;;
-	*) printf '%s\\n' '{"result":{}}' ;;
-esac
-`,
-		{ mode: 0o755 },
-	);
-	const artifactDirOf = () => join(adoptSessionDir, "artifacts", "adopt-parent");
-	const registryPath = () => join(artifactDirOf(), "subagent-registry.json");
-	/** Stage one registry entry + its child session file. */
-	const stageEntry = (name, { ran = true, extra = {} } = {}) => {
-		const childFile = join(adoptSessionDir, `${name}.jsonl`);
-		const lines = [
-			JSON.stringify({ type: "session", version: 3, id: `child-${name}`, cwd: adoptRoot, timestamp: new Date().toISOString() }),
-			JSON.stringify({ type: "message", id: "u1", message: { role: "user", content: [{ type: "text", text: "Do the work." }] } }),
-		];
-		if (ran) {
-			lines.push(
-				JSON.stringify({
-					type: "message",
-					id: "a1",
-					message: {
-						role: "assistant",
-						model: "test-model",
-						content: [{ type: "text", text: `Finished: ${name} report ready.` }],
-						usage: { input: 5, output: 7, totalTokens: 12, cost: { total: 0.1 } },
-					},
-				}),
-			);
-		}
-		writeFileSync(childFile, lines.join("\n") + "\n");
-		mkdirSync(artifactDirOf(), { recursive: true });
-		const registry = existsSync(registryPath()) ? JSON.parse(readFileSync(registryPath(), "utf8")) : {};
-		registry[name] = {
-			sessionFile: childFile,
-			sessionId: `child-${name}`,
-			paneId: "wO:p1",
-			running: true,
-			spawnedAt: Date.now() - 45_000,
-			interactive: false,
-			canSpawnChildren: false,
-			...extra,
-		};
-		writeFileSync(registryPath(), JSON.stringify(registry, null, 2));
-		return childFile;
-	};
-	const adoptCalls = () =>
-		readFileSync(adoptCapture, "utf8")
-			.split("--call--\n")
-			.filter(Boolean)
-			.map((call) => call.trim().split("\n"));
-	const savedAdoptEnv = {
-		PATH: process.env.PATH,
-		HERDR_ENV: process.env.HERDR_ENV,
-		HERDR_PANE_ID: process.env.HERDR_PANE_ID,
-		HERDR_WORKSPACE_ID: process.env.HERDR_WORKSPACE_ID,
-		TMUX: process.env.TMUX,
-		TMUX_PANE: process.env.TMUX_PANE,
-		PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
-		PI_SUBAGENT_AGENT: process.env.PI_SUBAGENT_AGENT,
-		PI_SUBAGENT_ALLOWED: process.env.PI_SUBAGENT_ALLOWED,
-		PI_SUBAGENT_POLL_MS: process.env.PI_SUBAGENT_POLL_MS,
-		PI_SUBAGENT_MAX_WAIT_MS: process.env.PI_SUBAGENT_MAX_WAIT_MS,
-		PI_SUBAGENT_STARTUP_GRACE_MS: process.env.PI_SUBAGENT_STARTUP_GRACE_MS,
-		PI_SUBAGENT_PROCINFO_FAIL_LIMIT: process.env.PI_SUBAGENT_PROCINFO_FAIL_LIMIT,
-		PI_SUBAGENT_SHELL_READY_DELAY_MS: process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS,
-	};
-	try {
-		process.env.PATH = `${adoptBin}:${savedAdoptEnv.PATH}`;
-		process.env.HERDR_ENV = "1";
-		process.env.HERDR_PANE_ID = "wO:p0";
-		delete process.env.HERDR_WORKSPACE_ID;
-		delete process.env.TMUX;
-		delete process.env.TMUX_PANE;
-		process.env.PI_CODING_AGENT_DIR = adoptConfigDir;
-		delete process.env.PI_SUBAGENT_AGENT;
-		delete process.env.PI_SUBAGENT_ALLOWED;
-		process.env.PI_SUBAGENT_POLL_MS = "30";
-		process.env.PI_SUBAGENT_MAX_WAIT_MS = "4000";
-		process.env.PI_SUBAGENT_STARTUP_GRACE_MS = "2000";
-		process.env.PI_SUBAGENT_PROCINFO_FAIL_LIMIT = "2";
-		process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS = "5";
-		process.env.ADOPT_CAPTURE = adoptCapture;
-		process.env.ADOPT_SCREEN = "";
 
-		const adoptJiti = createJiti(import.meta.url, {
-			moduleCache: false,
-			alias: {
-				"@earendil-works/pi-coding-agent": join(adoptRoot, "agent.cjs"),
-				"@earendil-works/pi-ai": join(adoptRoot, "ai.cjs"),
-				"@earendil-works/pi-tui": join(adoptRoot, "tui.cjs"),
-			},
-		});
-		writeFileSync(join(adoptRoot, "agent.cjs"), "exports.defineTool = (tool) => tool;\nexports.keyHint = () => 'hint';\n");
-		writeFileSync(join(adoptRoot, "ai.cjs"), "exports.Type = new Proxy({}, { get: () => (...args) => ({ args }) });\n");
-		writeFileSync(
-			join(adoptRoot, "tui.cjs"),
-			[
-				"exports.Box = class Box { constructor(...a) { this.a = a; } };",
-				"exports.Text = class Text { constructor(text) { this.text = text; } render() { return String(this.text).split('\\n'); } };",
-				"exports.truncateToWidth = (text, width) => String(text).slice(0, Math.max(0, width));",
-				"exports.visibleWidth = (text) => String(text).length;",
-				"",
-			].join("\n"),
-		);
-		const adoptModule = adoptJiti(
-			new URL("./interactive-subagents/pi-extension/subagents/index.ts", import.meta.url).href,
-		);
-
-		const waitFor = async (predicate, label, timeoutMs = 5000) => {
-			const deadline = Date.now() + timeoutMs;
-			while (Date.now() < deadline) {
-				if (predicate()) return;
-			await new Promise((r) => setTimeout(r, 25));
-			}
-			throw new Error(`${label} never became true`);
-		};
-
-		// -- Scenario A: pane gone, transcript ran → finalize, deliver, no close --
-		{
-			const sent = [];
-			const handlers = {};
-			const fakePi = {
-				registerTool() {},
-				registerCommand() {},
-				registerMessageRenderer() {},
-				registerShortcut() {},
-				on: (name, handler) => { handlers[name] = handler; },
-				events: { on() {}, emit() {} },
-				getAllTools: () => [],
-				sendMessage: (message, opts) => sent.push({ message, opts }),
-			};
-			adoptModule.default(fakePi);
-			stageEntry("gone-worker", { ran: true });
-			writeFileSync(join(adoptRoot, "proc"), "zsh\n");
-			process.env.ADOPT_PROC = join(adoptRoot, "proc");
-			process.env.ADOPT_PANE_GONE = "1";
-			const ctx = {
-				sessionManager: {
-					getSessionFile: () => parentSessionFile,
-					getSessionId: () => "adopt-parent",
-					getSessionDir: () => adoptSessionDir,
-				},
-				cwd: adoptRoot,
-			};
-			handlers.session_start?.({}, ctx);
-			await waitFor(() => sent.some((e) => e.message.customType === "subagent_result"), "finalize steer (pane gone)");
-			const steer = sent.find((e) => e.message.customType === "subagent_result");
-			assert.equal(steer.message.details.name, "gone-worker");
-			assert.equal(steer.message.details.status, "agent-gone");
-			assert.match(steer.message.content, /Recovered at parent restart/);
-			assert.match(steer.message.content, /Finished: gone-worker report ready\./, "harvested summary delivered");
-			assert.equal(steer.opts.deliverAs, "steer");
-			assert.equal(steer.opts.triggerTurn, true);
-			const callsA = adoptCalls();
-			assert.equal(
-				callsA.some((c) => c[0] === "tab" && c[1] === "close"),
-				false,
-				"no tab close for an already-gone pane",
-			);
-			const registryA = JSON.parse(readFileSync(registryPath(), "utf8"));
-			assert.equal(registryA["gone-worker"].running, false, "dead entry marked finished");
-			assert.ok(registryA["gone-worker"].resultDeliveredAt, "delivery time recorded");
-			handlers.session_shutdown?.({}, {});
-			delete process.env.ADOPT_PANE_GONE;
-		}
-
-		// -- Scenario B: pane alive, agent gone → deliver + close the whole tab --
-		{
-			const sent = [];
-			const handlers = {};
-			const fakePi = {
-				registerTool() {},
-				registerCommand() {},
-				registerMessageRenderer() {},
-				registerShortcut() {},
-				on: (name, handler) => { handlers[name] = handler; },
-				events: { on() {}, emit() {} },
-				getAllTools: () => [],
-				sendMessage: (message, opts) => sent.push({ message, opts }),
-			};
-			adoptModule.default(fakePi);
-			stageEntry("shell-worker", { ran: true });
-			handlers.session_start?.({}, {
-				sessionManager: {
-					getSessionFile: () => parentSessionFile,
-					getSessionId: () => "adopt-parent",
-					getSessionDir: () => adoptSessionDir,
-				},
-				cwd: adoptRoot,
-			});
-			await waitFor(() => sent.some((e) => e.message.customType === "subagent_result"), "finalize steer (pane alive)");
-			const steer = sent.find((e) => e.message.customType === "subagent_result");
-			assert.equal(steer.message.details.status, "agent-gone");
-			assert.match(steer.message.content, /Finished: shell-worker report ready\./);
-			assert.ok(
-				adoptCalls().some((c) => c[0] === "tab" && c[1] === "close" && c[2] === "wO:t1"),
-				"the live-pane-but-dead-agent tab closes whole",
-			);
-			const registryB = JSON.parse(readFileSync(registryPath(), "utf8"));
-			assert.equal(registryB["shell-worker"].running, false);
-			handlers.session_shutdown?.({}, {});
-		}
-
-		// -- Scenario C: pane alive, never ran → no-agent verdict, tab closed --
-		{
-			const sent = [];
-			const handlers = {};
-			const fakePi = {
-				registerTool() {},
-				registerCommand() {},
-				registerMessageRenderer() {},
-				registerShortcut() {},
-				on: (name, handler) => { handlers[name] = handler; },
-				events: { on() {}, emit() {} },
-				getAllTools: () => [],
-				sendMessage: (message, opts) => sent.push({ message, opts }),
-			};
-			adoptModule.default(fakePi);
-			stageEntry("never-ran", { ran: false });
-			handlers.session_start?.({}, {
-				sessionManager: {
-					getSessionFile: () => parentSessionFile,
-					getSessionId: () => "adopt-parent",
-					getSessionDir: () => adoptSessionDir,
-				},
-				cwd: adoptRoot,
-			});
-			await waitFor(() => sent.some((e) => e.message.customType === "subagent_result"), "no-agent finalize steer");
-			const steer = sent.find((e) => e.message.customType === "subagent_result");
-			assert.equal(steer.message.details.status, "no-agent");
-			assert.ok(
-				adoptCalls().some((c) => c[0] === "tab" && c[1] === "close" && c[2] === "wO:t1"),
-				"never-started tab closes whole",
-			);
-			const registryC = JSON.parse(readFileSync(registryPath(), "utf8"));
-			assert.equal(registryC["never-ran"].running, false);
-			handlers.session_shutdown?.({}, {});
-		}
-
-		// -- Scenario D: pane alive with pi → adopted watcher delivers on sentinel --
-		{
-			const sent = [];
-			const handlers = {};
-			const tools = new Map();
-			const fakePi = {
-				registerTool: (tool) => tools.set(tool.name, tool),
-				registerCommand() {},
-				registerMessageRenderer() {},
-				registerShortcut() {},
-				on: (name, handler) => { handlers[name] = handler; },
-				events: { on() {}, emit() {} },
-				getAllTools: () => [],
-				sendMessage: (message, opts) => sent.push({ message, opts }),
-			};
-			adoptModule.default(fakePi);
-			stageEntry("live-worker", { ran: true });
-			writeFileSync(join(adoptRoot, "proc"), "pi\n");
-			process.env.ADOPT_SCREEN = "__SUBAGENT_DONE_0__";
-			handlers.session_start?.({}, {
-				sessionManager: {
-					getSessionFile: () => parentSessionFile,
-					getSessionId: () => "adopt-parent",
-					getSessionDir: () => adoptSessionDir,
-				},
-				cwd: adoptRoot,
-			});
-			// Adoption probes pi → registers a fresh watcher → the sentinel on the
-			// screen completes it → result steer + whole-tab close + mark finished.
-			await waitFor(
-				() => sent.some((e) => e.message.customType === "subagent_result" && e.message.details.adopted),
-				"adopted completion steer",
-			);
-			const steer = sent.find(
-				(e) => e.message.customType === "subagent_result" && e.message.details.adopted,
-			);
-			assert.equal(steer.message.details.name, "live-worker");
-			assert.equal(steer.message.details.status, "sentinel");
-			assert.match(steer.message.content, /Finished: live-worker report ready\./);
-			assert.ok(
-				adoptCalls().some((c) => c[0] === "tab" && c[1] === "close" && c[2] === "wO:t1"),
-				"adopted completion closes the whole tab",
-			);
-			const registryD = JSON.parse(readFileSync(registryPath(), "utf8"));
-			assert.equal(registryD["live-worker"].running, false);
-			assert.equal(adoptModule.__test__.runningSubagents.size, 0, "adopted watcher deregistered");
-			process.env.ADOPT_SCREEN = "";
-			handlers.session_shutdown?.({}, {});
-		}
-
-		// -- Scenario E: durable guard steers a live orphan instead of resuming --
-		{
-			const sent = [];
-			const handlers = {};
-			const tools = new Map();
-			const fakePi = {
-				registerTool: (tool) => tools.set(tool.name, tool),
-				registerCommand() {},
-				registerMessageRenderer() {},
-				registerShortcut() {},
-				on: (name, handler) => { handlers[name] = handler; },
-				events: { on() {}, emit() {} },
-				getAllTools: () => [],
-				sendMessage: (message, opts) => sent.push({ message, opts }),
-			};
-			adoptModule.default(fakePi);
-			const childFile = stageEntry("stale-live", { ran: true });
-			// Loadout sidecar so the resume path WOULD be reachable if the guard failed.
-			writeFileSync(
-				`${childFile}.loadout.json`,
-				JSON.stringify({
-					agent: "worker",
-					toolAllowlist: null,
-					model: null,
-					thinking: null,
-					systemPromptMode: null,
-					identity: null,
-					spawnable: null,
-					autoExit: true,
-					cwd: adoptRoot,
-					agentDir: adoptConfigDir,
-				}),
-			);
-			const callsBefore = adoptCalls().length;
-			const ack = await tools.get("subagent_message").execute(
-				"call-e",
-				{ name: "stale-live", message: "Status update please." },
-				new AbortController().signal,
-				undefined,
-				{
-					sessionManager: {
-						getSessionFile: () => parentSessionFile,
-						getSessionId: () => "adopt-parent",
-						getSessionDir: () => adoptSessionDir,
-					},
-					cwd: adoptRoot,
-				},
-			);
-			assert.match(ack.content[0].text, /Message delivered to running subagent/, "live orphan is steered, not resumed");
-			const callsE = adoptCalls().slice(callsBefore);
-			assert.equal(
-				callsE.some((c) => c[0] === "tab" && c[1] === "create"),
-				false,
-				"no resume tab was created for a live orphan",
-			);
-			assert.ok(
-				callsE.some(
-					(c) => c[0] === "pane" && c[1] === "run" && c[2] === "wO:p1" && c[3]?.includes("Status update please."),
-				),
-				"the steer targets the original pane",
-			);
-			const registryE = JSON.parse(readFileSync(registryPath(), "utf8"));
-			assert.equal(registryE["stale-live"].running, true, "steered orphan stays running");
-			handlers.session_shutdown?.({}, {});
-		}
-
-		// -- Scenario F: dead orphan falls through to a real resume --
-		{
-			const sent = [];
-			const handlers = {};
-			const tools = new Map();
-			const fakePi = {
-				registerTool: (tool) => tools.set(tool.name, tool),
-				registerCommand() {},
-				registerMessageRenderer() {},
-				registerShortcut() {},
-				on: (name, handler) => { handlers[name] = handler; },
-				events: { on() {}, emit() {} },
-				getAllTools: () => [],
-				sendMessage: (message, opts) => sent.push({ message, opts }),
-			};
-			adoptModule.default(fakePi);
-			// Re-install the module abort signal: E's session_shutdown aborted the
-			// shared controller, and the resume path's launch signal wraps it. Stage
-			// the dead entry AFTER session_start so adoption cannot finalize it first.
-			handlers.session_start?.({}, {
-				sessionManager: {
-					getSessionFile: () => parentSessionFile,
-					getSessionId: () => "adopt-parent",
-					getSessionDir: () => adoptSessionDir,
-				},
-				cwd: adoptRoot,
-			});
-			const childFile = stageEntry("stale-dead", { ran: true });
-			writeFileSync(
-				`${childFile}.loadout.json`,
-				JSON.stringify({
-					agent: "worker",
-					toolAllowlist: null,
-					model: null,
-					thinking: null,
-					systemPromptMode: null,
-					identity: null,
-					spawnable: null,
-					autoExit: true,
-					cwd: adoptRoot,
-					agentDir: adoptConfigDir,
-				}),
-			);
-			process.env.ADOPT_PANE_GONE = "1";
-			const callsBefore = adoptCalls().length;
-			const ack = await tools.get("subagent_message").execute(
-				"call-f",
-				{ name: "stale-dead", message: "Resume the work." },
-				new AbortController().signal,
-				undefined,
-				{
-					sessionManager: {
-						getSessionFile: () => parentSessionFile,
-						getSessionId: () => "adopt-parent",
-						getSessionDir: () => adoptSessionDir,
-					},
-					cwd: adoptRoot,
-				},
-			);
-			assert.match(ack.content[0].text, /resumed/, "dead orphan resumes in a fresh tab");
-			const callsF = adoptCalls().slice(callsBefore);
-			assert.ok(
-				callsF.some((c) => c[0] === "tab" && c[1] === "create"),
-				"the resume created a fresh tab",
-			);
-			const registryF = JSON.parse(readFileSync(registryPath(), "utf8"));
-			assert.equal(registryF["stale-dead"].running, true, "the resume rewrites the entry as running");
-			assert.equal(registryF["stale-dead"].paneId, "wO:p9", "the entry points at the new pane");
-			delete process.env.ADOPT_PANE_GONE;
-			handlers.session_shutdown?.({}, {});
-		}
-
-		// -- Scenario G: session_start with no surface / no session file is a no-op --
-		{
-			const handlers = {};
-			const fakePi = {
-				registerTool() {},
-				registerCommand() {},
-				registerMessageRenderer() {},
-				registerShortcut() {},
-				on: (name, handler) => { handlers[name] = handler; },
-				events: { on() {}, emit() {} },
-				getAllTools: () => [],
-				sendMessage: () => { throw new Error("adoption must not send anything"); },
-			};
-			adoptModule.default(fakePi);
-			// No sessionManager at all (the plain session_start({}, {}) shape).
-			handlers.session_start?.({}, {});
-			// Empty registry dir: session present, nothing registered.
-			const adoptEmpty = mkdtempSync(join(tmpdir(), "subagent-adopt-empty-"));
-			handlers.session_start?.({}, {
-				sessionManager: {
-					getSessionFile: () => join(adoptEmpty, "p.jsonl"),
-					getSessionId: () => "empty-session",
-					getSessionDir: () => adoptEmpty,
-				},
-				cwd: adoptEmpty,
-			});
-			await new Promise((r) => setTimeout(r, 100));
-			rmSync(adoptEmpty, { recursive: true, force: true });
-		}
-	} finally {
-		for (const [key, value] of Object.entries(savedAdoptEnv)) {
-			if (value === undefined) delete process.env[key];
-			else process.env[key] = value;
-		}
-		delete process.env.ADOPT_CAPTURE;
-		delete process.env.ADOPT_PROC;
-		delete process.env.ADOPT_PANE_GONE;
-		delete process.env.ADOPT_SCREEN;
-		rmSync(adoptRoot, { recursive: true, force: true });
-	}
-}
-
-// --- pane adoption (the worktree tool's `pane` override): the subagent
-// executes on an EXISTING Herdr root pane instead of a fresh tab ---
-// The worktree tool spawns workers with `pane` = a worktree session's root
-// pane through __pi_interactive_subagents.executeSubagent. The launch must
-// adopt that pane (never `tab create`), the guards must refuse the parent's
-// own pane, a pane that does not resolve, an agent-hosting pane, and a pane
-// whose cwd is not the spawn cwd; a failed adoption must leave the pane
-// open (we never close a pane we did not create); and a clean auto-exit must
-// still close the whole tab — which folds the worktree session row.
-{
-	const paneRoot = mkdtempSync(join(tmpdir(), "subagent-pane-adopt-"));
-	const paneBin = join(paneRoot, "bin");
-	const paneCapture = join(paneRoot, "calls");
-	const paneWorktree = mkdtempSync(join(paneRoot, "worktree"));
-	const paneOther = mkdtempSync(join(paneRoot, "other"));
-	const paneSessionDir = join(paneRoot, "sessions");
-	const paneConfigDir = join(paneRoot, "agent-config");
-	mkdirSync(paneBin, { recursive: true });
-	mkdirSync(paneSessionDir, { recursive: true });
-	mkdirSync(join(paneConfigDir, "extensions", "web-search"), { recursive: true });
-	mkdirSync(join(paneConfigDir, "extensions", "web-fetch"), { recursive: true });
-	writeFileSync(join(paneConfigDir, "extensions", "web-search", "index.ts"), "export {};\n");
-	writeFileSync(join(paneConfigDir, "extensions", "web-fetch", "index.ts"), "export {};\n");
-	for (const file of ["mermaid.ts", "tuicr.ts"]) {
-		writeFileSync(join(paneConfigDir, "extensions", file), "export {};\n");
-	}
-	const parentFile = join(paneSessionDir, "parent.jsonl");
-	writeFileSync(
-		parentFile,
-		JSON.stringify({ type: "session", version: 3, id: "pane-parent", cwd: paneRoot, timestamp: new Date().toISOString() }) + "\n",
-	);
-	writeFileSync(
-		join(paneBin, "herdr"),
-		`#!/bin/sh
-printf '%s\\n' "$@" >> "$PANE_ADOPT_CAPTURE"
-printf '%s\\n' --call-- >> "$PANE_ADOPT_CAPTURE"
-case "$1:$2" in
-	pane:get)
-		case "$PANE_ADOPT_MODE" in
-			missing) printf '%s\\n' '{}' ;;
-			agent) printf '{"result":{"pane":{"pane_id":"wA:p1","cwd":"%s","agent":"pi"}}}\\n' "$PANE_ADOPT_WORKTREE" ;;
-			cwd) printf '{"result":{"pane":{"pane_id":"wA:p1","cwd":"%s","agent":null}}}\\n' "$PANE_ADOPT_OTHER" ;;
-			*) printf '{"result":{"pane":{"pane_id":"wA:p1","tab_id":"wA:t1","workspace_id":"wA","cwd":"%s","agent":null}}}\\n' "$PANE_ADOPT_WORKTREE" ;;
-		esac
-		;;
-	tab:create) printf '%s\\n' '{"result":{"root_pane":{"pane_id":"wA:p9"}}' ;;
-	pane:run) printf '%s\\n' '{"result":{}}' ;;
-	agent:get) printf '%s\\n' '{"result":{"agent":{"agent_status":"idle"}}}' ;;
-	agent:prompt) printf '%s\\n' '{"result":{}}' ;;
-	pane:read) printf '%s\\n' "$PANE_ADOPT_SCREEN" ;;
-	pane:process-info) printf '%s\\n' '{"result":{"process_info":{"foreground_processes":[{"name":"zsh","pid":200,"argv":["zsh"]}]}}}' ;;
-	*) printf '%s\\n' '{"result":{}}' ;;
-esac
-`,
-		{ mode: 0o755 },
-	);
-	const savedPaneEnv = {
-		PATH: process.env.PATH,
-		HERDR_ENV: process.env.HERDR_ENV,
-		HERDR_PANE_ID: process.env.HERDR_PANE_ID,
-		TMUX: process.env.TMUX,
-		TMUX_PANE: process.env.TMUX_PANE,
-		PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
-		PI_SUBAGENT_AGENT: process.env.PI_SUBAGENT_AGENT,
-		PI_SUBAGENT_ALLOWED: process.env.PI_SUBAGENT_ALLOWED,
-		PI_SUBAGENT_POLL_MS: process.env.PI_SUBAGENT_POLL_MS,
-		PI_SUBAGENT_MAX_WAIT_MS: process.env.PI_SUBAGENT_MAX_WAIT_MS,
-		PI_SUBAGENT_SHELL_READY_DELAY_MS: process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS,
-	};
-	try {
-		process.env.PATH = `${paneBin}:${savedPaneEnv.PATH}`;
-		process.env.HERDR_ENV = "1";
-		process.env.HERDR_PANE_ID = "wA:p0"; // the parent's own pane — adoption must refuse it
-		delete process.env.TMUX;
-		delete process.env.TMUX_PANE;
-		process.env.PI_CODING_AGENT_DIR = paneConfigDir;
-		delete process.env.PI_SUBAGENT_AGENT;
-		delete process.env.PI_SUBAGENT_ALLOWED;
-		process.env.PI_SUBAGENT_POLL_MS = "100";
-		process.env.PI_SUBAGENT_MAX_WAIT_MS = "4000";
-		process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS = "1";
-		process.env.PANE_ADOPT_CAPTURE = paneCapture;
-		process.env.PANE_ADOPT_WORKTREE = paneWorktree;
-		process.env.PANE_ADOPT_OTHER = paneOther;
-		process.env.PANE_ADOPT_MODE = "";
-		process.env.PANE_ADOPT_SCREEN = "";
-
-		const sentMessages = [];
-		const registeredTools = new Map();
-		const handlers = {};
-		let steerResolve;
-		const steerDone = new Promise((resolve) => { steerResolve = resolve; });
-		const fakePi = {
-			registerTool: (tool) => registeredTools.set(tool.name, tool),
-			registerCommand() {},
-			registerMessageRenderer() {},
-			registerShortcut() {},
-			on: (name, handler) => { handlers[name] = handler; },
-			events: { on() {}, emit() {} },
-			getAllTools: () => [],
-			sendMessage: (message, opts) => {
-				sentMessages.push({ message, opts });
-				if (message.customType === "subagent_result") steerResolve();
-			},
-		};
-		const stubs = join(paneRoot, "stubs");
-		mkdirSync(stubs, { recursive: true });
-		writeFileSync(
-			join(stubs, "agent.cjs"),
-			"exports.defineTool = (tool) => tool;\nexports.keyHint = () => 'hint';\n",
-		);
-		writeFileSync(
-			join(stubs, "ai.cjs"),
-			"exports.Type = new Proxy({}, { get: () => (...args) => ({ args }) });\n",
-		);
-		writeFileSync(
-			join(stubs, "tui.cjs"),
-			[
-				"exports.Box = class Box { constructor(...a) { this.a = a; } };",
-				"exports.Text = class Text { constructor(text) { this.text = text; } render() { return String(this.text).split('\\n'); } };",
-				"exports.truncateToWidth = (text, width) => String(text).slice(0, Math.max(0, width));",
-				"exports.visibleWidth = (text) => String(text).length;",
-				"",
-			].join("\n"),
-		);
-		const paneIndex = createJiti(import.meta.url, {
-			moduleCache: false,
-			alias: {
-				"@earendil-works/pi-coding-agent": join(stubs, "agent.cjs"),
-				"@earendil-works/pi-ai": join(stubs, "ai.cjs"),
-				"@earendil-works/pi-tui": join(stubs, "tui.cjs"),
-			},
-		});
-		const paneModule = paneIndex(
-			new URL("./interactive-subagents/pi-extension/subagents/index.ts", import.meta.url).href,
-		);
-		paneModule.default(fakePi);
-		handlers.session_start?.({}, {});
-		const subagentTool = registeredTools.get("subagent");
-		assert.ok(subagentTool, "the subagent tool is registered");
-
-		const paneCalls = () => {
-			try {
-				return readFileSync(paneCapture, "utf8")
-					.split("--call--\n")
-					.filter(Boolean)
-					.map((call) => call.trim().split("\n"));
-			} catch {
-				return [];
-			}
-		};
-		const paneCtx = {
-			sessionManager: {
-				getSessionFile: () => parentFile,
-				getSessionId: () => "pane-parent",
-				getSessionDir: () => paneSessionDir,
-			},
-			cwd: paneRoot,
-		};
-
-		// Guards — each refusal must happen BEFORE any pane input or close.
-		await assert.rejects(
-			subagentTool.execute("g-parent", { agent: "worker", task: "x", cwd: paneWorktree, pane: "wA:p0" }, new AbortController().signal, undefined, paneCtx),
-			/parent session's own pane/,
-		);
-		process.env.PANE_ADOPT_MODE = "missing";
-		await assert.rejects(
-			subagentTool.execute("g-missing", { agent: "worker", task: "x", cwd: paneWorktree, pane: "wA:p1" }, new AbortController().signal, undefined, paneCtx),
-			/does not exist/,
-		);
-		process.env.PANE_ADOPT_MODE = "agent";
-		await assert.rejects(
-			subagentTool.execute("g-agent", { agent: "worker", task: "x", cwd: paneWorktree, pane: "wA:p1" }, new AbortController().signal, undefined, paneCtx),
-			/already hosts an agent/,
-		);
-		process.env.PANE_ADOPT_MODE = "cwd";
-		await assert.rejects(
-			subagentTool.execute("g-cwd", { agent: "worker", task: "x", cwd: paneWorktree, pane: "wA:p1" }, new AbortController().signal, undefined, paneCtx),
-			/does not match the spawn cwd/,
-		);
-		process.env.PANE_ADOPT_MODE = "";
-		const guardCalls = paneCalls();
-		assert.equal(
-			guardCalls.some((call) => call[0] === "pane" && call[1] === "run"),
-			false,
-			"no refused adoption typed into a pane",
-		);
-		assert.equal(
-			guardCalls.some((call) => (call[0] === "pane" || call[0] === "tab") && call[1] === "close"),
-			false,
-			"a failed adoption never closes the pane it did not create",
-		);
-
-		// Happy path — the worker adopts the pane; no tab is created.
-		const ack = await subagentTool.execute(
-			"call-adopt",
-			{ agent: "worker", task: "Adopt me.", cwd: paneWorktree, pane: "wA:p1" },
-			new AbortController().signal,
-			undefined,
-			paneCtx,
-		);
-		assert.equal(ack.details.status, "started");
-		const running = [...paneModule.__test__.runningSubagents.values()][0];
-		assert.ok(running, "the adopted subagent is registered as running");
-		assert.equal(running.surface, "wA:p1", "the surface is the adopted pane, not a fresh tab");
-		const launchCalls = paneCalls();
-		assert.equal(
-			launchCalls.some((call) => call[0] === "tab" && call[1] === "create"),
-			false,
-			"pane adoption never creates a tab",
-		);
-		assert.ok(
-			launchCalls.some((call) => call[0] === "pane" && call[1] === "run" && call[2] === "wA:p1"),
-			"the launch command was typed into the adopted pane",
-		);
-		assert.ok(
-			launchCalls.some((call) => call[0] === "agent" && call[1] === "prompt" && call[2] === "wA:p1"),
-			"the task was prompted into the adopted pane",
-		);
-
-		// Complete cleanly: sentinel on screen → harvest → steer → whole tab close.
-		writeFileSync(
-			running.sessionFile,
-			[
-				JSON.stringify({ type: "session", version: 3, id: "pane-child", cwd: paneWorktree, timestamp: new Date().toISOString() }),
-				JSON.stringify({ type: "message", id: "p1", message: { role: "user", content: [{ type: "text", text: "Adopt me." }] } }),
-				JSON.stringify({
-					type: "message",
-					id: "p2",
-					message: {
-						role: "assistant",
-						model: "test-model",
-						content: [{ type: "text", text: "Adopted and done." }],
-						usage: { input: 5, output: 7, totalTokens: 12, cost: { total: 0.1 } },
-					},
-				}),
-			].join("\n") + "\n",
-		);
-		process.env.PANE_ADOPT_SCREEN = "__SUBAGENT_DONE_0__";
-		await Promise.race([
-			steerDone,
-			new Promise((_, reject) => {
-				const timer = setTimeout(() => reject(new Error("adopted subagent_result steer never arrived")), 5000);
-				timer.unref?.();
-			})
-		]);
-		const steer = sentMessages.find((entry) => entry.message.customType === "subagent_result");
-		assert.ok(steer, "the adopted worker's completion arrived as a steer");
-		assert.equal(steer.message.details.exitCode, 0);
-		assert.match(steer.message.content, /Adopted and done\./);
-		const doneCalls = paneCalls();
-		assert.ok(
-			doneCalls.some((call) => call[0] === "tab" && call[1] === "close" && call[2] === "wA:t1"),
-			"a clean auto-exit closes the adopted pane's whole tab (the worktree row folds)",
-		);
-		assert.equal(
-			doneCalls.some((call) => call[0] === "pane" && call[1] === "close" && call[2] === "wA:p1"),
-			false,
-			"the adopted pane itself is not individually closed",
-		);
-		assert.equal(paneModule.__test__.runningSubagents.size, 0, "the finished worker is deregistered");
-
-		handlers.session_shutdown?.({}, {});
-	} finally {
-		for (const [key, value] of Object.entries(savedPaneEnv)) {
-			if (value === undefined) delete process.env[key];
-			else process.env[key] = value;
-		}
-		for (const key of ["PANE_ADOPT_CAPTURE", "PANE_ADOPT_WORKTREE", "PANE_ADOPT_OTHER", "PANE_ADOPT_MODE", "PANE_ADOPT_SCREEN"]) {
-			delete process.env[key];
-		}
-		rmSync(paneRoot, { recursive: true, force: true });
-	}
-}
 
 // --- Rex surface: selection and the nested-mux tie-break ---
 {
 	const savedRexSelectionEnv = {
 		REX_SESSION: process.env.REX_SESSION,
 		REX_BLOCK: process.env.REX_BLOCK,
-		HERDR_ENV: process.env.HERDR_ENV,
-		HERDR_PANE_ID: process.env.HERDR_PANE_ID,
 		TMUX: process.env.TMUX,
 		TERM: process.env.TERM,
 		PATH: process.env.PATH,
@@ -2776,8 +1190,6 @@ esac
 		);
 	try {
 		// A Rex block selects the rex surface.
-		delete process.env.HERDR_ENV;
-		delete process.env.HERDR_PANE_ID;
 		delete process.env.TMUX;
 		process.env.TERM = "xterm-rex";
 		process.env.REX_SESSION = "session:test";
@@ -2799,14 +1211,12 @@ esac
 		process.env.TERM = "xterm-rex";
 		assert.equal(loadSurface().activeSurface(), "rex");
 
-		// Herdr still wins when it owns the pane and no other surface is set.
+		// With no identity at all there is no surface left to select.
 		delete process.env.REX_SESSION;
 		delete process.env.REX_BLOCK;
 		delete process.env.TMUX;
 		delete process.env.TERM;
-		process.env.HERDR_ENV = "1";
-		process.env.HERDR_PANE_ID = "w44:p2";
-		assert.equal(loadSurface().activeSurface(), "herdr");
+		assert.equal(loadSurface().activeSurface(), "none");
 	} finally {
 		for (const [key, value] of Object.entries(savedRexSelectionEnv)) {
 			if (value === undefined) delete process.env[key];
@@ -2820,8 +1230,6 @@ esac
 	const savedRexSessionEnv = {
 		REX_SESSION: process.env.REX_SESSION,
 		REX_BLOCK: process.env.REX_BLOCK,
-		HERDR_ENV: process.env.HERDR_ENV,
-		HERDR_PANE_ID: process.env.HERDR_PANE_ID,
 		TMUX: process.env.TMUX,
 		TERM: process.env.TERM,
 		PATH: process.env.PATH,
@@ -2857,8 +1265,6 @@ esac
 			"./interactive-subagents/pi-extension/subagents/rex.ts",
 		);
 	try {
-		delete process.env.HERDR_ENV;
-		delete process.env.HERDR_PANE_ID;
 		delete process.env.TMUX;
 		process.env.TERM = "xterm-rex";
 		process.env.REX_SESSION = "session:caller";
@@ -2957,8 +1363,6 @@ esac
 	const savedRexRoutingEnv = {
 		REX_SESSION: process.env.REX_SESSION,
 		REX_BLOCK: process.env.REX_BLOCK,
-		HERDR_ENV: process.env.HERDR_ENV,
-		HERDR_PANE_ID: process.env.HERDR_PANE_ID,
 		TMUX: process.env.TMUX,
 		TMUX_PANE: process.env.TMUX_PANE,
 		TERM: process.env.TERM,
@@ -2997,8 +1401,6 @@ esac
 		}
 	};
 	try {
-		delete process.env.HERDR_ENV;
-		delete process.env.HERDR_PANE_ID;
 		delete process.env.TMUX;
 		delete process.env.TMUX_PANE;
 		delete process.env.PI_SUBAGENT_SESSION;
@@ -3118,23 +1520,20 @@ esac
 		].join("\n"),
 	);
 	writeFileSync(
-		join(propBin, "herdr"),
+		join(propBin, "tmux"),
 		`#!/bin/sh
 printf '%s\\n' "$@" >> "$PROP_CAPTURE"
 printf '%s\\n' --call-- >> "$PROP_CAPTURE"
-case "$1:$2" in
-	pane:get) printf '%s\\n' '{"result":{"pane":{"pane_id":"wR:p1","tab_id":"wR:t1","workspace_id":"wR"}}}' ;;
-	tab:create) printf '%s\\n' '{"result":{"root_pane":{"pane_id":"wR:p2"}}}' ;;
-	agent:get) printf '%s\\n' '{"result":{"agent":{"agent_status":"idle"}}}' ;;
-	*) printf '%s\\n' '{"result":{}}' ;;
+case "$1" in
+	split-window) printf '%s\\n' '%31' ;;
+	capture-pane) printf '%s\\n' '' ;;
 esac
+exit 0
 `,
 		{ mode: 0o755 },
 	);
 	const savedPropEnv = {
 		PATH: process.env.PATH,
-		HERDR_ENV: process.env.HERDR_ENV,
-		HERDR_PANE_ID: process.env.HERDR_PANE_ID,
 		TMUX: process.env.TMUX,
 		TMUX_PANE: process.env.TMUX_PANE,
 		TERM: process.env.TERM,
@@ -3147,7 +1546,7 @@ esac
 		PI_SUBAGENT_SESSION: process.env.PI_SUBAGENT_SESSION,
 		PI_SUBAGENT_SHELL_READY_DELAY_MS: process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS,
 	};
-	// Launch one worker on a fake Herdr surface and return the launch script
+	// Launch one worker on a fake tmux surface and return the launch script
 	// index.ts wrote for it (the command line the child actually runs).
 	const launchScriptFor = async (label) => {
 		const sessionDir = join(propRoot, `sessions-${label}`);
@@ -3206,26 +1605,26 @@ esac
 			.split("--call--\n")
 			.filter(Boolean)
 			.map((call) => call.trim().split("\n"));
-		const run = calls.find((call) => call[0] === "pane" && call[1] === "run");
-		assert.ok(run, `the ${label} launch ran in a pane`);
-		const scriptPath = /bash '(.+)'/.exec(run[3] ?? "")?.[1];
-		assert.ok(scriptPath, `the ${label} launch ran a staged script: ${run.join(" ")}`);
+		// tmux delivers the launch as `send-keys -t <pane> -l "bash '<script>'"`.
+		const sent = calls.find((call) => call[0] === "send-keys" && call.includes("-l"));
+		assert.ok(sent, `the ${label} launch reached a pane`);
+		const payload = sent[sent.indexOf("-l") + 1] ?? "";
+		const scriptPath = /bash '(.+)'/.exec(payload)?.[1];
+		assert.ok(scriptPath, `the ${label} launch ran a staged script: ${sent.join(" ")}`);
 		return readFileSync(scriptPath, "utf8");
 	};
 	try {
-		delete process.env.HERDR_ENV;
-		delete process.env.HERDR_PANE_ID;
-		delete process.env.TMUX;
-		delete process.env.TMUX_PANE;
 		delete process.env.REX_SESSION;
 		delete process.env.REX_BLOCK;
-		delete process.env.TERM;
 		delete process.env.PI_SUBAGENT_AGENT;
 		delete process.env.PI_SUBAGENT_ALLOWED;
 		delete process.env.PI_SUBAGENT_SESSION;
 		process.env.PATH = `${propBin}:${savedPropEnv.PATH}`;
-		process.env.HERDR_ENV = "1";
-		process.env.HERDR_PANE_ID = "wR:p0";
+		// A plain tmux entry puts this process on the tmux surface without a
+		// real server: the fake above answers every call.
+		process.env.TERM = "screen-256color";
+		process.env.TMUX = "/tmp/fake-prop-socket,1,0";
+		process.env.TMUX_PANE = "%7";
 		process.env.PI_CODING_AGENT_DIR = propConfigDir;
 		process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS = "1";
 
@@ -3264,14 +1663,12 @@ esac
 	const savedGateEnv = {
 		REX_SESSION: process.env.REX_SESSION,
 		REX_BLOCK: process.env.REX_BLOCK,
-		HERDR_ENV: process.env.HERDR_ENV,
-		HERDR_PANE_ID: process.env.HERDR_PANE_ID,
 		TMUX: process.env.TMUX,
 		TERM: process.env.TERM,
 		PATH: process.env.PATH,
 	};
 	// Selection needs `rex` on PATH and no competing surface. Stub the binary
-	// and neutralise Herdr/tmux *before* the single load below, so the one
+	// and neutralise Rex/tmux *before* the single load below, so the one
 	// cached PATH probe sees it.
 	const gateRoot = mkdtempSync(join(tmpdir(), "mux-gate-test-"));
 	const gateBin = join(gateRoot, "bin");
@@ -3279,8 +1676,6 @@ esac
 	writeFileSync(join(gateBin, "rex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
 	try {
 		process.env.PATH = `${gateBin}:${savedGateEnv.PATH ?? ""}`;
-		delete process.env.HERDR_ENV;
-		delete process.env.HERDR_PANE_ID;
 		delete process.env.TMUX;
 		delete process.env.REX_SESSION;
 		delete process.env.REX_BLOCK;
@@ -3296,7 +1691,7 @@ esac
 		// With no Rex identity at all the hint names every supported surface.
 		const noIdentityHint = gate.muxSetupHint();
 		assert.match(noIdentityHint, /Rex/);
-		assert.match(noIdentityHint, /Herdr/);
+		assert.match(noIdentityHint, /Start pi inside Rex/);
 		assert.match(noIdentityHint, /tmux/);
 
 		// Half an identity: the refusal names the exact missing inputs in turn.

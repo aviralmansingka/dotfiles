@@ -63,7 +63,7 @@ func TestFailedLaunchCanBeRequestedAgain(t *testing.T) {
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	_, _, e := requestLaunch(dir, launchOwner{}, handle, "dotfiles", at)
 	must(t, e)
-	must(t, platform.AtomicWrite(launchFile(dir, handle), []byte(`{"handle":"`+handle+`","repo":"dotfiles","state":"failed","error":"Herdr is not running"}`)))
+	must(t, platform.AtomicWrite(launchFile(dir, handle), []byte(`{"handle":"`+handle+`","repo":"dotfiles","state":"failed","error":"Rex is not running"}`)))
 	if _, created, e := requestLaunch(dir, launchOwner{}, handle, "dotfiles", at.Add(time.Minute)); e != nil || !created {
 		t.Fatalf("a failed request must be retryable: created=%v err=%v", created, e)
 	}
@@ -127,10 +127,10 @@ func TestLaunchStateReachesTheFrame(t *testing.T) {
 	}
 	// The extension reports back through the same file, so the next refresh
 	// shows a started mission and a failure the human can read.
-	must(t, platform.AtomicWrite(launchFile(dir, handle), []byte(`{"handle":"`+handle+`","repo":"dotfiles","state":"failed","error":"Herdr is not running"}`)))
+	must(t, platform.AtomicWrite(launchFile(dir, handle), []byte(`{"handle":"`+handle+`","repo":"dotfiles","state":"failed","error":"Rex is not running"}`)))
 	m.refresh()
 	frame = stripANSI(m.render())
-	if !strings.Contains(frame, "LAUNCH FAILED") || !strings.Contains(frame, "Herdr is not running") {
+	if !strings.Contains(frame, "LAUNCH FAILED") || !strings.Contains(frame, "Rex is not running") {
 		t.Fatalf("the failure is not visible:\n%s", frame)
 	}
 }
@@ -167,10 +167,10 @@ func TestLaunchFilesAreNamedPerHandle(t *testing.T) {
 }
 
 // A request is addressed to the seat that asked for it, so one Pi session in
-// that Herdr workspace picks it up and no other repository can adopt it.
+// that Rex session picks it up and no other repository can adopt it.
 func TestLaunchRequestRecordsTheSeatThatAsked(t *testing.T) {
-	t.Setenv("HERDR_WORKSPACE_ID", "w67")
-	t.Setenv("HERDR_PANE_ID", "w67:p9")
+	t.Setenv("REX_SESSION", "w67")
+	t.Setenv("REX_BLOCK", "w67:p9")
 	m, dir := launchDesk(t)
 	press(m, "L")
 	l, ok := readLaunch(dir, m.records[m.selected].Handle)
@@ -188,11 +188,11 @@ func TestLaunchRequestRecordsTheSeatThatAsked(t *testing.T) {
 	}
 }
 
-// Outside Herdr the desk has no seat. The request stays inside the repository
-// and any idle session there may claim it.
-func TestLaunchOutsideHerdrWaitsForTheRepository(t *testing.T) {
-	t.Setenv("HERDR_WORKSPACE_ID", "")
-	t.Setenv("HERDR_PANE_ID", "")
+// With no Rex identity the desk has no seat. The request stays inside the
+// repository and any idle session there may claim it.
+func TestLaunchOutsideRexWaitsForTheRepository(t *testing.T) {
+	t.Setenv("REX_SESSION", "")
+	t.Setenv("REX_BLOCK", "")
 	m, dir := launchDesk(t)
 	press(m, "L")
 	l, _ := readLaunch(dir, m.records[m.selected].Handle)
@@ -204,9 +204,9 @@ func TestLaunchOutsideHerdrWaitsForTheRepository(t *testing.T) {
 	}
 }
 
-// The receipt names the Herdr agent the launch created, so the human can find
-// the new tab instead of guessing whether anything happened.
-func TestStartedLaunchShowsItsHerdrAgent(t *testing.T) {
+// The receipt names the Rex agent the launch created, so the human can find the
+// new tab instead of guessing whether anything happened.
+func TestStartedLaunchShowsItsRexAgent(t *testing.T) {
 	m, dir := launchDesk(t)
 	handle := m.records[m.selected].Handle
 	m.width, m.height = 128, 42
@@ -218,7 +218,7 @@ func TestStartedLaunchShowsItsHerdrAgent(t *testing.T) {
 	must(t, platform.AtomicWrite(launchFile(dir, handle), b))
 	m.refresh()
 	frame := stripANSI(m.render())
-	if !strings.Contains(frame, "Herdr agent in w42") {
+	if !strings.Contains(frame, "Rex agent in w42") {
 		t.Fatalf("the receipt does not name the created agent:\n%s", frame)
 	}
 }

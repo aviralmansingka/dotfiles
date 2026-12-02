@@ -18,4 +18,3 @@ scripts/test-pi-hidden-thinking-render.py
 scripts/test-sidekick-view-focus.lua
 
 # needs the sidekick.nvim plugin clone under ~/.local/share/nvim/lazy
-nvim/.config/nvim/tests/herdr_agent_mapping_spec.lua

@@ -309,7 +309,7 @@ account's own price list before approving a fleet budget.
 ### The two binaries come from the flake profile, not from `PATH`
 
 `terraform` and `aws` are **profile tools** in
-`nix/modules/shared/default.nix`, pinned there the same way `herdr` is. Do not
+`nix/modules/shared/default.nix`, pinned there the same way the other profile tools are. Do not
 install either from Homebrew, apt, or a downloaded zip: a run must not depend on
 whichever copy happens to be first on `PATH`.
 

@@ -145,7 +145,7 @@ func TestMissionsKeepPerWorktreeWorkspaces(t *testing.T) {
 	other.Cwd = second.State.Runtime.Cwd
 	other.SessionID = "second-session"
 	other.SessionFile = filepath.Join(t.TempDir(), "pi.jsonl")
-	// Each mission worktree owns its own Herdr worktree workspace.
+	// Each mission worktree owns its own session seat.
 	other.Workspace = "mission-workspace"
 	other.Pane = "mission-workspace:p1"
 	piHeader(t, other)

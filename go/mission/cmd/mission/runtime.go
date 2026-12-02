@@ -92,7 +92,7 @@ func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
 			if b.Machine != s.Catalog.Machine() {
 				return mission.Problem("wrong_machine", "worktree is bound on %s", b.Machine)
 			}
-			// A closed Herdr workspace or a deleted checkout revives on the
+			// A closed mux session or a deleted checkout revives on the
 			// recorded branch instead of failing the relaunch.
 			if e = s.Worktrees.Ensure(checkout, b.Cwd, b.Branch); e != nil {
 				return e
@@ -126,16 +126,22 @@ func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
 			if e != nil {
 				return e
 			}
-			// Missions own mission/<slug>. The checkout lives in the shared Herdr
-			// worktree root so the Herdr worktree registration (done by the Pi
-			// extension) finds an existing linked worktree instead of creating one.
+			// Missions own mission/<slug>. The checkout lives in the shared worktree
+			// root so the worktree registration (done by the Pi extension) finds an
+			// existing linked worktree instead of creating one.
 			branch = mission.MissionBranch(r.Mission.Slug)
 			if e = s.Catalog.ValidBranch(checkout, branch); e != nil {
 				return mission.Problem("invalid_branch", "%s is not a valid git branch name for mission slug %s", branch, r.Mission.Slug)
 			}
 			if root == "" {
 				home, _ := os.UserHomeDir()
-				root = filepath.Join(home, ".herdr", "worktrees", r.Mission.Repo)
+				// The neutral root holds new checkouts. A bucket left by the retired
+				// layout is honoured so pre-move missions keep resolving.
+				root = filepath.Join(home, ".local", "share", "rex", "worktrees", r.Mission.Repo)
+				legacy := filepath.Join(home, ".herdr", "worktrees", r.Mission.Repo)
+				if _, e := os.Stat(legacy); e == nil {
+					root = legacy
+				}
 			}
 			root, e = filepath.Abs(root)
 			if e != nil {
@@ -245,9 +251,8 @@ func (s *App) attachBinding(r *mission.Record, p mission.PiAttachment, cwd, bran
 		return mission.Problem("session_owned", "mission already records a different session file")
 	}
 	// Workspace identity is per mission worktree, not per repository: the Pi
-	// extension registers each mission checkout as its own Herdr worktree
-	// workspace, so two missions bound in one repository legitimately record
-	// different workspaces. Missions recorded before that change still share the
+	// extension registers each mission checkout as its own session seat, so two
+	// missions bound in one repository legitimately record different workspaces. Missions recorded before that change still share the
 	// repository's primary workspace, so the CLI accepts both shapes. The pane
 	// cwd remains the real binding: checkBinding already refuses a worktree two
 	// missions would share.

@@ -1,10 +1,10 @@
 //! The `rataflow-view` binary renders a JSON graph spec as a live,
-//! pannable node graph in the current terminal pane. Open it in a herdr
+//! pannable node graph in the current terminal pane. Open it in a
 //! pane so the human sees it beside the conversation:
 //!
 //! ```text
-//! herdr pane split --current --direction right --ratio 0.5 --no-focus
-//! herdr pane run <pane-id> "rataflow-view graph.json"
+//! rex split --direction right --ratio 0.5
+//! rex run -b <block> "rataflow-view graph.json"
 //! ```
 //!
 //! `rataflow-view --check graph.json` validates a spec and prints a

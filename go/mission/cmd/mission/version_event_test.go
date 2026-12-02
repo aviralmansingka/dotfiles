@@ -7,14 +7,14 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-// stampBuild pins the -X stamp and the fake Herdr answer for one test, so a
+// stampBuild pins the -X stamp and the fake Rex answer for one test, so a
 // record can be read for exactly the strings this build would print.
-func stampBuild(t *testing.T, revision, at, herdr string) {
+func stampBuild(t *testing.T, revision, at, rex string) {
 	t.Helper()
-	swapRevision, swapTime, swapHerdr := buildRevision, buildTime, herdrVersionRead
-	t.Cleanup(func() { buildRevision, buildTime, herdrVersionRead = swapRevision, swapTime, swapHerdr })
+	swapRevision, swapTime, swapRex := buildRevision, buildTime, rexVersionRead
+	t.Cleanup(func() { buildRevision, buildTime, rexVersionRead = swapRevision, swapTime, swapRex })
 	buildRevision, buildTime = revision, at
-	herdrVersionRead = func() string { return herdr }
+	rexVersionRead = func() string { return rex }
 }
 
 // versionEventsOf returns every version event the attempt carries.
@@ -35,7 +35,7 @@ func versionEventsOf(t *testing.T, s *App, handle, attempt string) []mission.Eve
 
 // TestClaimRecordsOneVersionEvent is the first half of the acceptance line: a
 // fresh attempt carries exactly one version event, and its summary names both
-// the mission stamp and the Herdr version.
+// the mission stamp and the Rex version.
 func TestClaimRecordsOneVersionEvent(t *testing.T) {
 	s, h := fixture(t)
 	stampBuild(t, "deadbeefcafe", "2026-11-05T19:00:00+00:00", "0.9.3")
@@ -56,7 +56,7 @@ func TestClaimRecordsOneVersionEvent(t *testing.T) {
 		"mission ",
 		"rev deadbeefcafe",
 		"time 2026-11-05T19:00:00+00:00",
-		"on herdr 0.9.3",
+		"on rex 0.9.3",
 	} {
 		if !strings.Contains(ev.Summary, want) {
 			t.Fatalf("version event summary = %q, want it to contain %q", ev.Summary, want)
@@ -67,53 +67,53 @@ func TestClaimRecordsOneVersionEvent(t *testing.T) {
 	}
 }
 
-// TestClaimStartsWithoutHerdr is the second half: with no herdr binary on PATH
-// the launch still starts and still records the stamp, reading herdr as unknown.
-func TestClaimStartsWithoutHerdr(t *testing.T) {
+// TestClaimStartsWithoutRex is the second half: with no rex binary on PATH the
+// launch still starts and still records the stamp, reading rex as unknown.
+func TestClaimStartsWithoutRex(t *testing.T) {
 	s, h := fixture(t)
-	// A PATH with nothing on it is a host with no herdr binary; a research claim
+	// A PATH with nothing on it is a host with no rex binary; a research claim
 	// needs no other command, so this is the whole launch path.
 	t.Setenv("PATH", t.TempDir())
 	revision, at := buildRevision, buildTime
 	t.Cleanup(func() { buildRevision, buildTime = revision, at })
 	buildRevision, buildTime = "deadbeefcafe", "2026-11-05T19:00:00+00:00"
 
-	if got := herdrVersion(); got != versionUnknown {
-		t.Fatalf("herdr version without a herdr binary = %q, want %q", got, versionUnknown)
+	if got := rexVersion(); got != versionUnknown {
+		t.Fatalf("rex version without a rex binary = %q, want %q", got, versionUnknown)
 	}
 	c, e := s.claim(h, "scout", "session-test", "", false)
 	if e != nil {
-		t.Fatalf("a launch with no herdr must start: %v", e)
+		t.Fatalf("a launch with no rex must start: %v", e)
 	}
 	events := versionEventsOf(t, s, h, c.Attempt.ID)
 	if len(events) != 1 {
 		t.Fatalf("%d version events, want exactly 1", len(events))
 	}
-	for _, want := range []string{"rev deadbeefcafe", "on herdr unknown"} {
+	for _, want := range []string{"rev deadbeefcafe", "on rex unknown"} {
 		if !strings.Contains(events[0].Summary, want) {
 			t.Fatalf("version event summary = %q, want it to contain %q", events[0].Summary, want)
 		}
 	}
 }
 
-// TestVersionSummaryReadsUnknownForAnEmptyHerdr keeps the summary honest when a
-// caller has nothing to say about herdr.
-func TestVersionSummaryReadsUnknownForAnEmptyHerdr(t *testing.T) {
+// TestVersionSummaryReadsUnknownForAnEmptyRex keeps the summary honest when a
+// caller has nothing to say about rex.
+func TestVersionSummaryReadsUnknownForAnEmptyRex(t *testing.T) {
 	stampBuild(t, "deadbeefcafe", "2026-11-05T19:00:00+00:00", "")
 	got := versionSummary("  ")
-	if !strings.HasSuffix(got, " on herdr unknown") {
-		t.Fatalf("summary = %q, want it to end with herdr unknown", got)
+	if !strings.HasSuffix(got, " on rex unknown") {
+		t.Fatalf("summary = %q, want it to end with rex unknown", got)
 	}
 }
 
-// TestFirstLineKeepsOneVersionLine proves the quoted herdr answer may not break
+// TestFirstLineKeepsOneVersionLine proves the quoted rex answer may not break
 // the one-line record, whatever the binary printed.
 func TestFirstLineKeepsOneVersionLine(t *testing.T) {
 	for name, tc := range map[string]struct{ out, want string }{
-		"program name dropped": {"herdr 0.9.3\n", "0.9.3"},
-		"blank first line":     {"\n  \nherdr 0.9.4\nmore\n", "0.9.4"},
+		"program name dropped": {"rex 0.9.3\n", "0.9.3"},
+		"blank first line":     {"\n  \nrex 0.9.4\nmore\n", "0.9.4"},
 		"bare version":         {"0.9.5", "0.9.5"},
-		"program name only":    {"herdr \n", versionUnknown},
+		"program name only":    {"rex \n", versionUnknown},
 		"empty":                {"", versionUnknown},
 	} {
 		if got := firstLine(tc.out); got != tc.want {

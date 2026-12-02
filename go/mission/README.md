@@ -29,7 +29,7 @@ declared source fingerprint. They do not make arbitrary shell commands hermetic.
 Do not change the brief or edit generated state while an attempt is active.
 
 `workspace` prepares or adopts one linked worktree per mission. It accepts a local
-base branch, records the starting commit, and never creates a Herdr workspace.
+base branch, records the starting commit, and never creates a mux session.
 `close` retires a mission record: it sets `status: closed` with `closed_at` and a
 note, refuses open work unless you add `--force`, and reports `already: true` on a
 second close. A closed mission refuses every command that needs live work, so it
@@ -55,4 +55,4 @@ attempt and step restored.
 
 Run `bash scripts/test-missions.sh` from the repository root for Go tests, vet,
 and the Pi adapter contract tests using a real CLI and isolated Git worktrees.
-No model request or live Herdr process is required.
+No model request or live multiplexer process is required.

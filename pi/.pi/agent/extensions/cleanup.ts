@@ -6,23 +6,19 @@
  *   1. the configured upstream branch, when one exists
  *   2. the current linked Git worktree
  *   3. the local branch (`git branch -D`, run from the main checkout)
- *   4. the Herdr workspace that hosts the worktree (`herdr workspace close`),
- *      when a Herdr workspace id is set
- *   5. the Rex session that hosts the worktree (`rex session kill <id>`), when
+ *   4. the Rex session that hosts the worktree (`rex session kill <id>`), when
  *      it is exactly this worktree's mission session
- * then closes the pi session gracefully via `ctx.shutdown()`. Both multiplexer
- * closes run last, from the shutdown callback, because this session's pane dies
- * with them: the Rex session first, then the workspace.
+ * then closes the pi session gracefully via `ctx.shutdown()`. The Rex close runs
+ * last, from the shutdown callback, because this session's pane dies with it.
  *
- * The Rex step is the pair of the Herdr close for a Rex captain. Rex has no
- * `session destroy`: the kill is `rex session kill <session_id>`, on the id read
- * back from `rex session inspect <REX_SESSION> --json`. It destroys one session
- * only — the one whose label is exactly `mission-<slug>` for the handle bound to
- * this worktree and whose name is the worktree directory, and whose every block
- * runs in this worktree. The army session is never destroyed, and neither is a
- * session that holds a block running anywhere else. Outside Rex the step is
- * skipped, and it is a soft failure like the Herdr close: a missing binary, a
- * mismatched label, or a non-zero exit is reported and nothing throws.
+ * Rex has no `session destroy`: the kill is `rex session kill <session_id>`, on
+ * the id read back from `rex session inspect <REX_SESSION> --json`. It destroys
+ * one session only — the one whose label is exactly `mission-<slug>` for the
+ * handle bound to this worktree and whose name is the worktree directory, and
+ * whose every block runs in this worktree. The army session is never destroyed,
+ * and neither is a session that holds a block running anywhere else. Outside Rex
+ * the step is skipped, and it is a soft failure: a missing binary, a mismatched
+ * label, or a non-zero exit is reported and nothing throws.
  *
  * The mission step closes the record first, so a retired mission stops offering
  * work and cannot revive its deleted checkout on relaunch. The binding comes
@@ -38,9 +34,7 @@
  * an already-deleted remote branch, an already removed worktree, or an already
  * deleted local branch counts as done, and any other git failure is reported
  * without stopping the remaining steps. The session always closes once the
- * pre-flight checks pass. The Herdr close is a soft failure too: a missing binary
- * or a non-zero exit is reported and nothing throws. The workspace of the main
- * checkout is never closed.
+ * pre-flight checks pass.
  *
  * The spawn test keys on `PI_SUBAGENT_NAME`, never on `PI_SUBAGENT_SESSION`.
  * PI_SUBAGENT_SESSION is a child-target hint, not an identity marker: a Rex
@@ -59,10 +53,8 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const GIT_TIMEOUT_MS = 30_000;
-const HERDR_TIMEOUT_MS = 30_000;
 const MISSION_TIMEOUT_MS = 30_000;
 const REX_TIMEOUT_MS = 30_000;
-const DEFAULT_HERDR_BIN = "herdr";
 const DEFAULT_MISSION_BIN = "mission";
 const DEFAULT_REX_BIN = "rex";
 /** The session the human's own work lives in. `/cleanup` never destroys it. */
@@ -114,46 +106,6 @@ export function parseWorktreeList(porcelain: string): WorktreeEntry[] {
 		}
 	}
 	return entries;
-}
-
-// --- herdr helpers -------------------------------------------------------------
-
-export type HerdrRunner = (bin: string, args: string[]) => void;
-
-export interface HerdrContext {
-	/** Workspace id from HERDR_WORKSPACE_ID, or null outside Herdr. */
-	workspaceId: string | null;
-	/** Binary from HERDR_BIN, else `herdr` on `PATH`. */
-	bin: string;
-	/** Run the Herdr CLI. Throw on a non-zero exit or a missing binary. */
-	run: HerdrRunner;
-	/**
-	 * Report the close as pending and let the caller run it. `/cleanup` sets this
-	 * so the report reaches the screen before the pane dies with its workspace.
-	 */
-	deferClose?: boolean;
-}
-
-function runHerdr(bin: string, args: string[]): void {
-	execFileSync(bin, args, {
-		encoding: "utf8",
-		timeout: HERDR_TIMEOUT_MS,
-		stdio: ["pipe", "pipe", "pipe"],
-	});
-}
-
-/** Read the Herdr identity from the environment. No id means no Herdr workspace. */
-export function herdrContext(
-	env: NodeJS.ProcessEnv = process.env,
-	run: HerdrRunner = runHerdr,
-): HerdrContext {
-	const workspaceId = env.HERDR_WORKSPACE_ID?.trim();
-	const bin = env.HERDR_BIN?.trim();
-	return {
-		workspaceId: workspaceId ? workspaceId : null,
-		bin: bin ? bin : DEFAULT_HERDR_BIN,
-		run,
-	};
 }
 
 // --- rex helpers ---------------------------------------------------------------
@@ -350,7 +302,7 @@ export interface MissionOwner {
 	sessionId?: string;
 	/** Pi session file recorded by attach or claim. */
 	sessionFile?: string;
-	/** Herdr pane that hosted the attaching session. */
+	/** Rex block that hosted the attaching session. */
 	pane?: string;
 }
 
@@ -529,7 +481,7 @@ export function closeMission(
 export interface SessionIdentity {
 	sessionId?: string;
 	sessionFile?: string;
-	/** The Herdr pane that hosts this session; it survives a resume. */
+	/** The Rex block that hosts this session; it survives a resume. */
 	pane?: string;
 	/** Set only for a spawned agent: a trooper, sergeant, or worker. */
 	subagentName?: string;
@@ -561,7 +513,7 @@ export function sessionIdentity(
 	return {
 		sessionId: read(ctx?.sessionManager?.getSessionId),
 		sessionFile: read(ctx?.sessionManager?.getSessionFile),
-		pane: nonEmpty(env.HERDR_PANE_ID),
+		pane: nonEmpty(env.REX_BLOCK),
 		subagentName: nonEmpty(env.PI_SUBAGENT_NAME),
 		claimToken: nonEmpty(env.MISSION_TOKEN),
 		claimHandle: nonEmpty(env.MISSION_HANDLE),
@@ -788,7 +740,6 @@ export function collectCleanupFacts(
 
 export function buildConfirmMessage(
 	facts: CleanupFacts,
-	workspaceId: string | null = herdrContext().workspaceId,
 	mission: MissionBinding | null = null,
 	rex: RexContext | null = null,
 ): string {
@@ -798,7 +749,6 @@ export function buildConfirmMessage(
 		facts.remote && facts.remoteBranch
 			? `Remote:    ${facts.remote} branch ${facts.remoteBranch}`
 			: "Remote:    none (local only, never pushed)",
-		`Herdr:     ${workspaceId ? `workspace ${workspaceId} closes too` : "no workspace id, the workspace stays"}`,
 	];
 	if (rex) {
 		const target = rex.session
@@ -836,7 +786,7 @@ export function buildConfirmMessage(
 export interface StepResult {
 	/** The step completed, or there was nothing left for it to do. */
 	ok: boolean;
-	/** Git or Herdr reported the target as already absent. */
+	/** Git reported the target as already absent. */
 	already: boolean;
 	/** The caller runs this step later; nothing ran here. */
 	pending?: boolean;
@@ -852,7 +802,6 @@ export interface CleanupStepReport {
 	remoteDeleted: boolean;
 	worktreeRemoved: boolean;
 	localBranchDeleted: boolean;
-	workspaceClosed: boolean;
 	/** The mission record bound to this worktree is now closed. */
 	missionClosed: boolean;
 	/** Handle of the closed mission, or null when no mission was bound. */
@@ -866,7 +815,6 @@ export interface CleanupStepReport {
 		remote: StepResult;
 		worktree: StepResult;
 		branch: StepResult;
-		workspace: StepResult;
 	};
 }
 
@@ -903,9 +851,6 @@ function attemptStep(
 	}
 }
 
-/** Herdr errors that mean "the workspace you asked to close is not there". */
-const WORKSPACE_GONE = /workspace[_ ]not[_ ]found|workspace .* not found/i;
-
 /** Rex errors that mean "the session you asked for is not there". */
 const REX_GONE = /not found|does not exist|no such session/i;
 
@@ -929,35 +874,6 @@ function cliFailure(error: unknown, bin: string, gone: RegExp): CliFailure {
 		// Not JSON; keep the raw text.
 	}
 	return { message: detail, already: gone.test(detail) };
-}
-
-function herdrFailure(error: unknown, bin: string): CliFailure {
-	return cliFailure(error, bin, WORKSPACE_GONE);
-}
-
-/**
- * Close the Herdr workspace that hosts this worktree.
- *
- * Rule: never close the workspace that hosts the repository's main checkout. A
- * workspace is the main one when its checkout path equals the main checkout
- * path, so a durable session on `main` keeps its workspace and its picker row.
- */
-export function closeWorkspace(facts: CleanupFacts, herdr: HerdrContext): StepResult {
-	if (facts.worktreePath === facts.mainPath) {
-		return { ok: true, already: false, reason: "the workspace hosts the main checkout" };
-	}
-	if (!herdr.workspaceId) {
-		return { ok: true, already: false, reason: "HERDR_WORKSPACE_ID is not set" };
-	}
-	if (herdr.deferClose) return { ok: true, already: false, pending: true };
-	try {
-		herdr.run(herdr.bin, ["workspace", "close", herdr.workspaceId]);
-		return { ok: true, already: false };
-	} catch (error) {
-		const failure = herdrFailure(error, herdr.bin);
-		if (failure.already) return { ok: true, already: true };
-		return { ok: false, already: false, error: failure.message };
-	}
 }
 
 /** The mission step needs a binding and a runner; a null binding skips it. */
@@ -1058,11 +974,10 @@ export function closeRexSession(
 	}
 }
 
-/** Run the destructive steps. Exposed for tests with injected git and Herdr runners. */
+/** Run the destructive steps. Exposed for tests with injected git and Rex runners. */
 export function executeCleanup(
 	facts: CleanupFacts,
 	run: (cwd: string, args: string[]) => void,
-	herdr: HerdrContext,
 	mission: MissionContext | null = null,
 	rex: RexContext | null = null,
 ): CleanupStepReport {
@@ -1071,7 +986,6 @@ export function executeCleanup(
 		remoteDeleted: false,
 		worktreeRemoved: false,
 		localBranchDeleted: false,
-		workspaceClosed: false,
 		missionClosed: false,
 		missionHandle: mission?.binding?.handle ?? null,
 		rexSessionDestroyed: false,
@@ -1081,7 +995,6 @@ export function executeCleanup(
 			remote: { ok: true, already: false },
 			worktree: { ok: true, already: false },
 			branch: { ok: true, already: false },
-			workspace: { ok: true, already: false },
 		},
 	};
 
@@ -1121,14 +1034,7 @@ export function executeCleanup(
 	);
 	report.localBranchDeleted = report.steps.branch.ok;
 
-	// 4. Herdr workspace — last, because this session lives inside it and its
-	// pane dies with the close.
-	report.steps.workspace = closeWorkspace(facts, herdr);
-	const workspace = report.steps.workspace;
-	report.workspaceClosed =
-		workspace.ok && !workspace.already && !workspace.pending && workspace.reason === undefined;
-
-	// 5. Rex session — reported here, killed by the shutdown callback once the
+	// 4. Rex session — reported here, killed by the shutdown callback once the
 	// worktree is gone, because the kill takes this session's own pane with it.
 	// No Rex context means no Rex teardown to report, so the step says nothing.
 	report.rex = rex
@@ -1156,15 +1062,6 @@ export function describeMissionStep(
 	if (!step.ok) return `${name} not closed: ${step.error}`;
 	if (step.already) return `${name} was already closed`;
 	return `${name} closed`;
-}
-
-/** One phrase for the Herdr workspace step. */
-export function describeWorkspaceStep(step: StepResult): string {
-	if (step.reason !== undefined) return `Herdr workspace not closed: ${step.reason}`;
-	if (step.already) return "Herdr workspace already gone";
-	if (!step.ok) return `Herdr workspace not closed: ${step.error}`;
-	if (step.pending) return "Herdr workspace closes next";
-	return "Herdr workspace closed";
 }
 
 /** One phrase for the Rex session step. A skipped step says nothing at all. */
@@ -1198,10 +1095,10 @@ export function describeCleanupReport(report: CleanupStepReport): string {
 		else if (!step.ok) notes.push(`${label} failed: ${step.error}`);
 	}
 	const base = done ? `Cleanup done: ${done}.` : "Cleanup: nothing left to delete.";
-	const all = [...notes, describeWorkspaceStep(report.steps.workspace)];
+	const all = [...notes];
 	const rexNote = describeRexStep(report.rex);
 	if (rexNote) all.push(rexNote);
-	return `${base} ${all.join("; ")}.`;
+	return all.length > 0 ? `${base} ${all.join("; ")}.` : base;
 }
 
 // --- extension ----------------------------------------------------------------
@@ -1210,7 +1107,7 @@ const SHUTDOWN_DELAY_MS = 750;
 
 export default function (pi: ExtensionAPI) {
 	pi.registerCommand("cleanup", {
-		description: "Delete this worktree, its local and remote branch, its Rex session, and its Herdr workspace",
+		description: "Delete this worktree, its local and remote branch, and its Rex session",
 		handler: async (_args, ctx) => {
 			const identity = sessionIdentity(ctx);
 			const spawned = subagentRefusal(identity);
@@ -1225,7 +1122,6 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 			const facts = result.facts;
-			const herdr = herdrContext();
 			const rex = rexContext();
 			const mission = detectMissionBinding(facts.worktreePath);
 			const unowned = ownerRefusal(mission, identity);
@@ -1236,7 +1132,7 @@ export default function (pi: ExtensionAPI) {
 
 			const confirmed = await ctx.ui.confirm(
 				"Delete worktree and branches?",
-				buildConfirmMessage(facts, herdr.workspaceId, mission, rex),
+				buildConfirmMessage(facts, mission, rex),
 			);
 			if (!confirmed) {
 				ctx.ui.notify("Cleanup cancelled.", "info");
@@ -1244,15 +1140,14 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			try {
-				// Both multiplexer closes wait for the shutdown callback below: this session
-				// lives in that workspace and in that Rex session, so the report must reach
-				// the screen first, and the worktree must be gone before the kill.
+				// The Rex close waits for the shutdown callback below: this session lives in
+				// that session, so the report must reach the screen first, and the worktree
+				// must be gone before the kill.
 				const report = executeCleanup(
 					facts,
 					(cwd, args) => {
 						git(cwd, args);
 					},
-					{ ...herdr, deferClose: true },
 					{ binding: mission, run: runMission },
 					{ ...rex, deferClose: true },
 				);
@@ -1272,8 +1167,8 @@ export default function (pi: ExtensionAPI) {
 			ctx.ui.notify("Closing session.", "info");
 
 			// Give the notification a moment on screen before the TUI exits, then destroy
-			// the Rex session (already stripped of its worktree) and close the workspace
-			// last. Every pane this session owns dies with them.
+			// the Rex session (already stripped of its worktree). Every pane this session
+			// owns dies with it.
 			setTimeout(() => {
 				try {
 					const killed = closeRexSession(facts, mission, rex);
@@ -1282,14 +1177,6 @@ export default function (pi: ExtensionAPI) {
 					}
 				} catch (error) {
 					ctx.ui.notify(`Rex session not destroyed: ${errorMessage(error)}`, "warning");
-				}
-				try {
-					const workspace = closeWorkspace(facts, herdr);
-					if (!workspace.ok || workspace.reason !== undefined) {
-						ctx.ui.notify(describeWorkspaceStep(workspace), "warning");
-					}
-				} catch (error) {
-					ctx.ui.notify(`Herdr workspace not closed: ${errorMessage(error)}`, "warning");
 				}
 				ctx.shutdown();
 			}, SHUTDOWN_DELAY_MS);

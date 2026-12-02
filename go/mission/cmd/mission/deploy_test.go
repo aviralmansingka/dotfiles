@@ -253,9 +253,9 @@ func (f *rexFake) steps() []string {
 // wait the deploy's own seconds. Every other test lets the waits stand.
 func fastSeat(t *testing.T) {
 	t.Helper()
-	poll, shell, start := seatPoll, seatShellWait, seatStartWait
-	seatPoll, seatShellWait, seatStartWait = time.Millisecond, 20*time.Millisecond, 20*time.Millisecond
-	t.Cleanup(func() { seatPoll, seatShellWait, seatStartWait = poll, shell, start })
+	poll, start := seatPoll, seatStartWait
+	seatPoll, seatStartWait = time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { seatPoll, seatStartWait = poll, start })
 }
 
 // onePollSeat makes each bounded wait in the seat ask Rex exactly once: a zero
@@ -263,9 +263,9 @@ func fastSeat(t *testing.T) {
 // call. That makes the retry countable instead of a matter of timing.
 func onePollSeat(t *testing.T) {
 	t.Helper()
-	poll, shell, start := seatPoll, seatShellWait, seatStartWait
-	seatPoll, seatShellWait, seatStartWait = 0, 0, 0
-	t.Cleanup(func() { seatPoll, seatShellWait, seatStartWait = poll, shell, start })
+	poll, start := seatPoll, seatStartWait
+	seatPoll, seatStartWait = 0, 0
+	t.Cleanup(func() { seatPoll, seatStartWait = poll, start })
 }
 
 // argsFor returns the arguments of every call of one method, in order.
@@ -736,7 +736,7 @@ func TestDeployRefusesAnUnknownMux(t *testing.T) {
 	s, h := fixture(t)
 	_, e := s.deploy(h, "tmux")
 	wantCode(t, e, "mux_unsupported")
-	for _, want := range []string{"rex", "herdr", `"tmux"`} {
+	for _, want := range []string{"rex", `"tmux"`} {
 		if !strings.Contains(e.Error(), want) {
 			t.Fatalf("the refusal does not name %q: %v", want, e)
 		}
@@ -753,13 +753,10 @@ func TestDeployRefusesAClosedMission(t *testing.T) {
 	wantCode(t, e, "closed")
 }
 
-// The command path: `mission deploy` reaches the same seats, with rex as the
-// default mux. The chosen adapter seats and the other one is never asked: a rex
-// deployment makes no Herdr call.
+// The command path: `mission deploy` reaches the seat, with rex as the only mux.
 func TestDeployCommandUsesRexByDefault(t *testing.T) {
 	s, h, _ := piFixture(t)
 	f := fakeRex(t)
-	herdr := fakeHerdr(t)
 	a, e := platform.ParseArgs([]string{"deploy", h, "--json"})
 	must(t, e)
 	v, e := cmdDeploy(a, s)
@@ -769,9 +766,6 @@ func TestDeployCommandUsesRexByDefault(t *testing.T) {
 	}
 	if !f.used("session.new_window") {
 		t.Fatal("the command seated no captain")
-	}
-	if len(herdr.calls) != 0 {
-		t.Fatalf("a rex deployment called herdr: %v", herdr.calls)
 	}
 }
 

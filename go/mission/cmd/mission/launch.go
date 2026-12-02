@@ -29,9 +29,9 @@ const (
 // extension reads and writes; keep them stable.
 //
 // The owner fields address the request to the seat that asked for it. A session
-// in that Herdr workspace claims first; a session elsewhere waits until the
-// addressed workspace is gone, and then adopts the request only inside the same
-// checkout family. Without an address (the desk ran outside Herdr) any idle
+// in that Rex session claims first; a session elsewhere waits until the
+// addressed session is gone, and then adopts the request only inside the same
+// checkout family. Without an address (the desk had no Rex identity) any idle
 // session of the repository may claim.
 type Launch struct {
 	Handle         string `json:"handle"`
@@ -53,17 +53,17 @@ type Launch struct {
 // launchOwner is the seat that writes a request. It comes from the desk's own
 // environment: the pane it runs in is the address the extension matches.
 type launchOwner struct {
-	Workspace string // HERDR_WORKSPACE_ID
-	Label     string // HERDR_PANE_ID, the seat that asked
+	Workspace string // REX_SESSION
+	Label     string // REX_BLOCK, the seat that asked
 	Common    string // absolute git common dir, the checkout family
 }
 
-// deskOwner reads the seat from the desk's environment. A desk outside Herdr
-// still records its checkout family, so the request cannot be adopted by a
-// session of another repository.
+// deskOwner reads the seat from the desk's environment. A desk with no Rex
+// identity still records its checkout family, so the request cannot be adopted
+// by a session of another repository.
 func (s *App) deskOwner(cwd string) launchOwner {
 	common, _ := s.Catalog.Common(cwd)
-	return launchOwner{Workspace: os.Getenv("HERDR_WORKSPACE_ID"), Label: os.Getenv("HERDR_PANE_ID"), Common: common}
+	return launchOwner{Workspace: os.Getenv("REX_SESSION"), Label: os.Getenv("REX_BLOCK"), Common: common}
 }
 
 // live reports whether the request still owns the launch: the desk ignores a
@@ -155,7 +155,7 @@ func launchSummary(l Launch) (string, string) {
 		return "launch claimed", "the Pi session is starting it"
 	case launchStarted:
 		if l.Workspace != "" {
-			return "launch started", "Herdr agent in " + l.Workspace
+			return "launch started", "Rex agent in " + l.Workspace
 		}
 		return "launch started", "the mission worktree has a session"
 	case launchFailed:

@@ -37,7 +37,7 @@ vim() {
 # Copy text/URLs into OSC52 clipboard (works in terminals that allow it). Pi
 # copies the same way after its local clipboard write (the variable is
 # home.sessionVariables.PI_CLIPBOARD_OSC52 in the profile), which covers a
-# remote Herdr attach that reaches pi without SSH variables.
+# remote attach that reaches pi without SSH variables.
 osc52-copy() {
   local text
   if (( $# > 0 )); then

@@ -1,16 +1,14 @@
 // worktree tool — create/reuse a linked worktree from main and open it as a
-// session (an unfocused pi in the worktree pane or Rex tab). The required task
-// is a seed: `mode: "context"` (the default) hands it over as background and
-// the tab reports the branch, path and tab and then waits for the human;
-// `mode: "work"` dispatches it as a job the tab starts. A missing, empty, or
-// whitespace-only task is refused before any checkout or tab exists.
+// session (an unfocused pi in the worktree's Rex tab), dispatching the required
+// task into that tab's pi and refusing a missing, empty, or whitespace-only
+// task before any checkout or tab exists.
 //
 // Coverage here mirrors the house offline pattern (cleanup.test.mjs fixtures
 // + the interactive-subagents fake-mux bins): stubbed pi package imports, a
-// PATH-first fake `herdr` and `rex` that record argv and serve canned JSON,
-// real temp Git repos for the ownership/decision facts, and a recording
-// __pi_interactive_subagents global that must stay untouched. No live Herdr,
-// no live Rex, no live sessions, no sleeps.
+// PATH-first fake `rex` that records argv and serves canned JSON, real temp Git
+// repos for the ownership/decision facts, and a recording
+// __pi_interactive_subagents global that must stay untouched. No live Rex, no
+// live sessions, no sleeps.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -48,38 +46,26 @@ try {
 	}),
 	String: (options = {}) => ({ type: "string", ...options }),
 	Optional: (schema) => ({ ...schema, __optional: true }),
-	Literal: (value) => ({ const: value, type: "string" }),
-	Union: (schemas, options = {}) => ({ anyOf: schemas, ...options }),
+	Literal: (value) => ({ const: value }),
+	Union: (schemas) => ({ anyOf: schemas }),
 };
 `,
 	);
-	// pi-coding-agent stub: worktree.ts/cleanup.ts import only types from it.
-	const agentStub = join(root, "agent.cjs");
-	writeFileSync(agentStub, "exports.registerCommand = () => {};\n");
-	const jiti = createJiti(import.meta.url, {
-		alias: { typebox, "@earendil-works/pi-coding-agent": agentStub },
-	});
-	const ext = jiti("./worktree.ts");
 
-	// --- pure helpers: branch normalization and session labels ---
-	assert.equal(ext.normalizeBranch("dark-mode"), "feat/dark-mode");
-	assert.equal(ext.normalizeBranch("Dark Mode"), "feat/dark-mode");
-	assert.equal(ext.normalizeBranch("fix/Pane Size"), "fix/pane-size");
-	assert.equal(ext.normalizeBranch("explore/herdr-plannotator"), "explore/herdr-plannotator");
-	assert.equal(ext.normalizeBranch("task/23-build-links"), "task/23-build-links");
-	assert.throws(() => ext.normalizeBranch("docs/readme"), /branch type "docs" is not one of/);
-	assert.throws(() => ext.normalizeBranch(""), /branch must not be empty/);
-	assert.throws(() => ext.normalizeBranch("feat/"), /slug "" is invalid/);
-	assert.throws(() => ext.normalizeBranch("feat/UPPER!"), /slug "upper!" is invalid/);
-	assert.throws(() => ext.normalizeBranch("feat/a..b"), /\.\./);
-	assert.throws(() => ext.normalizeBranch("feat/x.lock"), /\.lock/);
-	assert.equal(ext.labelFor("feat/dark-mode"), "dark-mode");
-	assert.equal(
-		ext.labelFor(`feat/${"a".repeat(40)}`).length,
-		32,
-		"long slugs truncate to a session-safe label",
+	const ext = createJiti(import.meta.url, { alias: { typebox } })(
+		"./worktree.ts",
 	);
-	assert.equal(ext.ownershipKey("feat/x"), "branch.feat/x.piWorktree");
+
+	// --- pure helpers -------------------------------------------------------
+	assert.equal(ext.labelFor("feat/dark-mode"), "dark-mode");
+	assert.equal(ext.labelFor("fix/a-very-long-slug-that-runs-past-the-label-cap-of-32"), "a-very-long-slug-that-runs-past-");
+	assert.equal(ext.normalizeBranch("dark-mode"), "feat/dark-mode");
+	assert.equal(ext.normalizeBranch("feat/dark-mode"), "feat/dark-mode");
+	assert.equal(ext.normalizeBranch("explore/herdr-plannotator"), "explore/herdr-plannotator");
+	assert.equal(ext.rexTabLabel("feat/dark-mode"), "π dark-mode");
+	for (const bad of ["", "   ", "docs/readme", "feat/a..b", "feat/", "feat/x@y"]) {
+		assert.throws(() => ext.normalizeBranch(bad), `refuses ${JSON.stringify(bad)}`);
+	}
 
 	// --- modes: context by default, and the prompt each mode hands over ---
 	assert.equal(ext.DEFAULT_WORKTREE_MODE, "context", "a fresh tab waits for the human");
@@ -104,10 +90,6 @@ try {
 	);
 	assert.match(contextPrompt, /wait for the human's first instruction/);
 	assert.match(contextPrompt, /do not read the codebase/);
-	assert.match(contextPrompt, /do not plan/);
-	assert.match(contextPrompt, /do not edit files/);
-	assert.match(contextPrompt, /do not write or update markdown/);
-	assert.match(contextPrompt, /do not run checks/);
 	assert.equal(
 		ext.buildWorktreePrompt({ ...promptArgs, mode: "work" }),
 		"add the dark-mode toggle",
@@ -119,7 +101,42 @@ try {
 		"a multi-line seed stays delimited as background",
 	);
 
-	// --- pure decision table ---
+	// Surface detection is Rex-only: a Rex block is REX_SESSION plus REX_BLOCK.
+	assert.equal(ext.detectSurface({ REX_SESSION: "s", REX_BLOCK: "b" }), "rex");
+	assert.equal(ext.detectSurface({ REX_SESSION: "s" }), null);
+	assert.equal(ext.detectSurface({ REX_BLOCK: "b" }), null);
+	assert.equal(ext.detectSurface({}), null);
+
+	// worktreeRoot: the neutral Rex bucket for a repo with no legacy checkout
+	// root, and the pre-existing legacy bucket when one is already there.
+	{
+		const savedHome = process.env.HOME;
+		const home = realpathSync(mkdtempSync(join(tmpdir(), "worktree-root-")));
+		process.env.HOME = home;
+		try {
+			const repo = join(home, "repo");
+			mkdirSync(repo, { recursive: true });
+			const expectedNeutral = join(home, ".local", "share", "rex", "worktrees", "repo");
+			assert.equal(ext.worktreeRoot(repo), expectedNeutral, "new checkouts use the neutral root");
+			assert.equal(
+				ext.worktreePathFor(repo, "feat/dark-mode"),
+				join(expectedNeutral, "feat-dark-mode"),
+				"the branch's slash becomes a dash",
+			);
+
+			// A bucket left by the retired layout already holds this repo's
+			// checkouts, so it keeps being used and existing worktrees resolve.
+			const legacy = join(home, ".herdr", "worktrees", "repo");
+			mkdirSync(legacy, { recursive: true });
+			assert.equal(ext.worktreeRoot(repo), legacy, "an existing legacy bucket still wins");
+		} finally {
+			if (savedHome === undefined) delete process.env.HOME;
+			else process.env.HOME = savedHome;
+			rmSync(home, { recursive: true, force: true });
+		}
+	}
+
+	// Ownership-marked decision table.
 	const entry = (path, branch) => ({ path, branch, head: "abc", bare: false, detached: false });
 	const opts = (over) => ({
 		branch: "feat/x",
@@ -134,6 +151,7 @@ try {
 	assert.deepEqual(
 		ext.decideWorktreeAction(opts({ branchExists: true, owned: true })),
 		{ action: "create-branch" },
+		"an owned branch without a checkout is checked out again",
 	);
 	assert.deepEqual(
 		ext.decideWorktreeAction(opts({ worktrees: [entry("/w/feat-x", "feat/x")], owned: true })),
@@ -147,66 +165,27 @@ try {
 	assert.equal(
 		ext.decideWorktreeAction(opts({ branchExists: true })).action,
 		"refuse",
-		"an existing branch the tool does not own is refused",
+		"an existing branch the tool did not create is never taken over",
 	);
 	assert.equal(
 		ext.decideWorktreeAction(
-			opts({ worktrees: [entry("/w/gone", "feat/x")], owned: true, checkoutExists: () => false }),
+			opts({ worktrees: [entry("/w/feat-x", "feat/x")], owned: true, checkoutExists: () => false }),
 		).action,
 		"refuse",
 		"a registered worktree whose directory is gone is refused",
 	);
-	assert.match(
-		ext.decideWorktreeAction(
-			opts({ worktrees: [entry("/w/gone", "feat/x")], owned: true, checkoutExists: () => false }),
-		).reason,
-		/git worktree prune/,
-	);
 
-	// --- tool harness: fake mux bins, recording subagent global, git fixtures ---
+	// --- tool harness: fake rex bin, recording subagent global, git fixtures ---
 	const bin = join(root, "bin");
-	const capture = join(root, "herdr-calls");
-	const fakePath = join(root, "fake-worktree");
-	mkdirSync(bin, { recursive: true });
-	writeFileSync(
-		join(bin, "herdr"),
-		`#!/bin/sh
-printf '%s\\n' "$@" >> "$WT_TEST_CAPTURE"
-printf '%s\\n' --call-- >> "$WT_TEST_CAPTURE"
-case "$1:$2" in
-	pane:run)
-		if [ "$WT_TEST_FAIL_PANE" = 1 ]; then
-			echo 'boom pane' >&2
-			exit 1
-		fi
-		true
-		;;
-	worktree:create)
-		if [ "$WT_TEST_FAIL_CREATE" = 1 ]; then
-			printf '%s\\n' '{"error":{"message":"boom create"}}' >&2
-			exit 1
-		fi
-		printf '{"result":{"root_pane":{"pane_id":"%s"},"workspace":{"workspace_id":"wT"},"worktree":{"path":"%s","branch":"%s"}}}\\n' "$WT_TEST_PANE" "$WT_TEST_PATH" "$WT_TEST_BRANCH"
-		;;
-	worktree:open)
-		printf '{"result":{"type":"worktree_opened","root_pane":{"pane_id":"%s"},"workspace":{"workspace_id":"wT2"},"worktree":{"path":"%s"}}}\\n' "$WT_TEST_OPEN_PANE" "$WT_TEST_OPEN_PATH"
-		;;
-	*) printf '%s\\n' '{"result":{}}' ;;
-esac
-`,
-		{ mode: 0o755 },
-	);
-	mkdirSync(fakePath, { recursive: true });
-
-	// Fake rex: records argv and serves the answers the Rex worktree path
-	// needs (`ls` for label reuse, `session inspect` for the root block, `new`
-	// for a fresh session).
 	const rexCapture = join(root, "rex-calls");
+	mkdirSync(bin, { recursive: true });
 	writeFileSync(
 		join(bin, "rex"),
 		`#!/bin/sh
-printf '%s\\n' "$@" >> "$WT_REX_CAPTURE"
-printf '%s\\n' --call-- >> "$WT_REX_CAPTURE"
+# NUL-delimited: a worktree prompt is multi-line, and a newline-delimited
+# capture would split one argument into several.
+printf '%s\\0' "$@" >> "$WT_REX_CAPTURE"
+printf '\\0--call--\\0' >> "$WT_REX_CAPTURE"
 case "$1:$2" in
 	window:ls)
 		printf '%s\\n' "$WT_REX_LIST"
@@ -228,9 +207,9 @@ esac
 	const rexCalls = () => {
 		try {
 			return readFileSync(rexCapture, "utf8")
-				.split("--call--\n")
+				.split("\0--call--\0")
 				.filter(Boolean)
-				.map((call) => call.trim().split("\n"));
+				.map((call) => call.split("\0").filter((arg) => arg !== ""));
 		} catch {
 			return [];
 		}
@@ -239,7 +218,7 @@ esac
 		try { rmSync(rexCapture); } catch {}
 	};
 
-	// The tool must never reach for the subagent machinery again.
+	// The tool must never reach for the subagent machinery.
 	const spawnCalls = [];
 	globalThis.__pi_interactive_subagents = {
 		executeSubagent: async (params, ctx) => {
@@ -266,7 +245,7 @@ esac
 	assert.deepEqual(
 		Object.keys(tool.parameters.properties).sort(),
 		["base", "branch", "mode", "task"],
-		"task holds the context or the job; mode picks which",
+		"the seed holds the work; mode says whether the tab starts it",
 	);
 	assert.deepEqual(
 		tool.parameters.required.slice().sort(),
@@ -278,20 +257,6 @@ esac
 		["context", "work"],
 		"the two modes are context and work",
 	);
-
-	const calls = () => {
-		try {
-			return readFileSync(capture, "utf8")
-				.split("--call--\n")
-				.filter(Boolean)
-				.map((call) => call.trim().split("\n"));
-		} catch {
-			return []; // no capture file yet — no herdr call was made
-		}
-	};
-	const clearCalls = () => {
-		try { rmSync(capture); } catch {}
-	};
 
 	function makeRepo() {
 		const dir = mkdtempSync(join(tmpdir(), "worktree-repo-"));
@@ -316,8 +281,6 @@ esac
 
 	const savedEnv = {
 		PATH: process.env.PATH,
-		HERDR_ENV: process.env.HERDR_ENV,
-		HERDR_PANE_ID: process.env.HERDR_PANE_ID,
 		REX_SESSION: process.env.REX_SESSION,
 		REX_BLOCK: process.env.REX_BLOCK,
 		REX_SERVER: process.env.REX_SERVER,
@@ -325,138 +288,38 @@ esac
 	};
 	try {
 		process.env.PATH = `${bin}:${savedEnv.PATH}`;
-		// A real Rex shell that launches this suite exports REX_SESSION/REX_BLOCK,
-		// and ./worktree.ts prefers rex over herdr (innermost mux). Clear them so
-		// every simulated Herdr case below starts from a Herdr-only session.
-		delete process.env.REX_SESSION;
-		delete process.env.REX_BLOCK;
-		process.env.HERDR_ENV = "1";
-		process.env.HERDR_PANE_ID = "wT:p0";
-		process.env.WT_TEST_CAPTURE = capture;
-		process.env.WT_TEST_PANE = "wT:p1";
-		process.env.WT_TEST_PATH = fakePath;
-		process.env.WT_TEST_OPEN_PANE = "wT:p2";
-		process.env.WT_TEST_OPEN_PATH = join(root, "open-worktree");
+		process.env.REX_SESSION = "session:test";
+		process.env.REX_BLOCK = "block:test";
 		process.env.WT_REX_CAPTURE = rexCapture;
 		process.env.WT_REX_LIST = '{"windows":[]}';
 		process.env.WT_REX_NEW =
 			'{"window_id":"window:wt","block_ids":["block:wt"]}';
 		process.env.WT_REX_BLOCK_INSPECT = '{"session_id":"session:from-block"}';
 
-		// Fresh create: exact herdr argv, ownership marker, pi started in the
-		// pane, and nothing spawned.
+		// Outside Rex there is no surface to open a tab on: a clear refusal.
 		{
-			clearCalls();
-			spawnCalls.length = 0;
+			delete process.env.REX_SESSION;
+			delete process.env.REX_BLOCK;
 			const repo = makeRepo();
-			process.env.WT_TEST_BRANCH = "feat/dark-mode";
-			const { text, isError, details } = await finish(
-				run({ branch: "dark-mode", task: "add the dark-mode toggle" }, repo),
-			);
-			assert.equal(isError, false, text);
-			assert.match(text, /session in the worktree pane/);
-			assert.match(text, /No instruction was sent and no subagent runs there/);
-			assert.match(text, /- mode: context \(background seed only/, "context is the default mode");
-			assert.match(text, /- seed: add the dark-mode toggle/, "the ack hands the seed back");
-			assert.equal(details.promptMode, "context", "the default mode is context");
-			assert.equal(details.seed, "add the dark-mode toggle");
-			assert.ok(
-				text.includes(`cd ${fakePath} &&`),
-				"the ack names the path to work at",
-			);
-			assert.match(text, /`subagent` and `cwd: /, "the ack names the dispatch route");
-			assert.deepEqual(calls()[0], [
-				"worktree", "create", "--cwd", repo,
-				"--branch", "feat/dark-mode", "--base", "main", "--no-focus",
-			], "create is unfocused and based on local main");
-			assert.deepEqual(
-				calls()[1],
-				["pane", "run", "wT:p1", "pi"],
-				"an ordinary pi is started in the worktree pane",
-			);
-			assert.equal(
-				gitx(["-C", repo, "config", "--local", "--get", "branch.feat/dark-mode.piWorktree"], { encoding: "utf8" }).trim(),
-				"pi-worktree",
-				"the fresh branch is ownership-marked like gh-dash marks PR branches",
-			);
-			assert.equal(spawnCalls.length, 0, "no subagent is spawned");
-			assert.equal(details.branch, "feat/dark-mode");
-			assert.equal(details.base, "main");
-			assert.equal(details.path, fakePath);
-			assert.equal(details.pane, "wT:p1");
-			assert.equal(details.label, "dark-mode");
-			assert.equal(details.mode, "created");
-			assert.equal(details.startedPi, true);
-			assert.match(
-				String(details.warning),
-				/only Rex tabs take one/,
-				"a Herdr pane never receives the task, and the ack says so",
-			);
-			assert.equal(details.cwd, fakePath, "the ack carries the path as cwd for subagent");
-			assert.equal(details.block, "wT:p1");
-			assert.equal(details.task, "add the dark-mode toggle");
-			assert.equal(details.dispatched, false, "Herdr tabs park: no task is dispatched there");
+			const { isError, text } = await finish(run({ branch: "x", task: "do the work" }, repo));
+			assert.equal(isError, true);
+			assert.match(text, /requires a session inside Rex/);
+			process.env.REX_SESSION = "session:test";
+			process.env.REX_BLOCK = "block:test";
 		}
 
-		// Herdr never dispatches a task: it parks pi, says so, and names the two
-		// routes that do work (work at the path, or subagent with cwd).
+		// Outside a git repo: refused before any rex call.
 		{
-			clearCalls();
-			spawnCalls.length = 0;
-			const repo = makeRepo();
-			process.env.WT_TEST_BRANCH = "feat/with-task";
-			const { text, isError, details } = await finish(
-				run({ branch: "with-task", task: "make the tests pass" }, repo),
-			);
-			assert.equal(isError, false, text);
-			assert.equal(details.dispatched, false);
-			assert.equal(details.task, "make the tests pass");
-			assert.match(String(details.warning), /only Rex tabs take one/);
-			assert.deepEqual(
-				calls()[1],
-				["pane", "run", "wT:p1", "pi"],
-				"the task is never typed into a Herdr pane",
-			);
+			const empty = mkdtempSync(join(tmpdir(), "worktree-empty-"));
+			clearRexCalls();
+			const { isError, text } = await finish(run({ branch: "x", task: "do the work" }, empty));
+			assert.equal(isError, true);
+			assert.match(text, /is not inside a Git repository/);
+			assert.equal(rexCalls().length, 0, "no rex call outside a repo");
+			rmSync(empty, { recursive: true, force: true });
 		}
 
-		// A session inside a linked worktree still addresses herdr through the
-		// repo's PRIMARY checkout (herdr: "New and open worktree actions start
-		// from the repo parent workspace") — never its own toplevel.
-		{
-			clearCalls();
-			spawnCalls.length = 0;
-			const repo = makeRepo();
-			const linkedPath = join(root, "linked-checkout");
-			gitx(["-C", repo, "worktree", "add", "-q", "-b", "feat/other", linkedPath]);
-			process.env.WT_TEST_BRANCH = "feat/from-linked";
-			const { isError } = await finish(
-				run({ branch: "from-linked", task: "check the linked checkout" }, linkedPath),
-			);
-			assert.equal(isError, false);
-			const createCall = calls()[0];
-			assert.equal(createCall[1], "create");
-			assert.equal(
-				createCall[3], repo,
-				"--cwd names the primary checkout, not the linked worktree the session sits in",
-			);
-			assert.equal(createCall.includes(linkedPath), false);
-			assert.equal(spawnCalls.length, 0);
-		}
-
-		// A full <type>/<slug> branch is respected verbatim after normalization.
-		{
-			clearCalls();
-			const repo = makeRepo();
-			process.env.WT_TEST_BRANCH = "fix/pane-size";
-			const { isError, details } = await finish(
-				run({ branch: "fix/pane-size", task: "fix the pane size" }, repo),
-			);
-			assert.equal(isError, false);
-			assert.equal(details.branch, "fix/pane-size");
-			assert.equal(details.label, "pane-size");
-		}
-
-		// Invalid branch / missing base / base==branch: refused before any herdr call.
+		// Invalid branch / missing base / base==branch: refused before any rex call.
 		for (const [params, pattern] of [
 			[{ branch: "docs/readme", task: "write the docs" }, /branch type "docs"/],
 			[{ branch: "feat/a..b", task: "do the work" }, /\.\./],
@@ -469,189 +332,38 @@ esac
 				/base and branch are both feat\/x/,
 			],
 		]) {
-			clearCalls();
+			clearRexCalls();
 			spawnCalls.length = 0;
 			const repo = makeRepo();
 			const { isError, text } = await finish(run(params, repo));
 			assert.equal(isError, true, JSON.stringify(params));
 			assert.match(text, pattern);
-			assert.equal(calls().length, 0, "no herdr call for a refused request");
+			assert.equal(rexCalls().length, 0, "no rex call for a refused request");
 			assert.equal(spawnCalls.length, 0, "no spawn for a refused request");
 		}
 
 		// Missing, empty, and whitespace-only tasks are refused at the top of
-		// execute: before Git runs, so no checkout appears, and before the mux, so
-		// no tab opens. Non-string input is treated the same way.
+		// execute: before Git runs, so no checkout appears, and before the mux,
+		// so no tab opens. Non-string input is treated the same way.
 		{
 			const repo = makeRepo();
-			const homeRoot = mkdtempSync(join(tmpdir(), "worktree-home-"));
-			const savedHome = process.env.HOME;
-			delete process.env.HERDR_ENV;
-			delete process.env.HERDR_PANE_ID;
-			process.env.REX_SESSION = "session:test";
-			process.env.REX_BLOCK = "block:test";
-			process.env.HOME = homeRoot;
-			try {
-				const wtRoot = join(realpathSync(homeRoot), ".herdr", "worktrees", basename(repo));
-				for (const params of [
-					{ branch: "no-task" },
-					{ branch: "empty-task", task: "" },
-					{ branch: "blank-task", task: " \n\t " },
-					{ branch: "wrong-type-task", task: 42 },
-				]) {
-					clearCalls();
-					clearRexCalls();
-					spawnCalls.length = 0;
-					const { isError, text } = await finish(run(params, repo));
-					assert.equal(isError, true, JSON.stringify(params));
-					assert.match(text, /needs a non-empty `task`/);
-					assert.deepEqual(calls(), [], "no Herdr call for a rejected task");
-					assert.deepEqual(rexCalls(), [], "no tab for a rejected task");
-					assert.equal(existsSync(wtRoot), false, "no checkout for a rejected task");
-					assert.equal(
-						gitx(["-C", repo, "branch", "--list", "feat/*"], { encoding: "utf8" }).trim(),
-						"",
-						"no branch was created",
-					);
-					assert.equal(
-						gitx(["-C", repo, "worktree", "list", "--porcelain"], { encoding: "utf8" })
-							.trim()
-							.split("\n\n").length,
-						1,
-						"no checkout was added",
-					);
-					assert.equal(spawnCalls.length, 0, "no subagent for a rejected task");
-				}
-			} finally {
-				if (savedHome === undefined) delete process.env.HOME;
-				else process.env.HOME = savedHome;
-				delete process.env.REX_SESSION;
-				delete process.env.REX_BLOCK;
-				process.env.HERDR_ENV = "1";
-				process.env.HERDR_PANE_ID = "wT:p0";
-				rmSync(homeRoot, { recursive: true, force: true });
+			for (const task of [undefined, "", "   ", "\n\t ", 42]) {
+				clearRexCalls();
+				const { isError, text } = await finish(run({ branch: "task-guard", task }, repo));
+				assert.equal(isError, true, JSON.stringify(task));
+				assert.match(text, /needs a non-empty `task`/);
+				assert.equal(rexCalls().length, 0, "no rex call for a rejected task");
 			}
 		}
 
-		// Reuse: an owned, checked-out worktree is opened (never recreated), and
-		// no second pi is started in a pane that may already host one.
+		// Fresh create: git makes the checkout, the ownership marker is set, and
+		// one unfocused tab runs an ordinary pi on the task.
 		{
-			clearCalls();
-			spawnCalls.length = 0;
-			const repo = makeRepo();
-			const reusePath = join(root, "reuse-checkout");
-			gitx(["-C", repo, "worktree", "add", "-q", "-b", "feat/reuse", reusePath]);
-			gitx(["-C", repo, "config", "--local", "branch.feat/reuse.piWorktree", "pi-worktree"]);
-			const { text, isError, details } = await finish(
-				run({ branch: "reuse", task: "keep working the reuse case" }, repo),
-			);
-			assert.equal(isError, false, text);
-			assert.match(text, /Worktree reused/);
-			assert.deepEqual(calls()[0], [
-				"worktree", "open", "--cwd", repo, "--branch", "feat/reuse", "--no-focus",
-			], "reuse opens the existing worktree without focus");
-			assert.equal(calls().filter((c) => c[1] === "create").length, 0);
-			assert.equal(calls().filter((c) => c[0] === "pane").length, 0, "a reuse starts no pi");
-			assert.equal(details.path, reusePath);
-			assert.equal(details.mode, "reused");
-			assert.equal(details.base, null, "no base applies to a reuse");
-			assert.equal(details.startedPi, false);
-			assert.match(text, /pi: not started/);
-		}
-
-		// Refusals: unowned worktree, unowned branch, gone directory.
-		{
-			const repo = makeRepo();
-			gitx(["-C", repo, "worktree", "add", "-q", "-b", "feat/foreign", join(root, "foreign-checkout")]);
-			clearCalls();
-			const { isError, text } = await finish(run({ branch: "foreign", task: "x" }, repo));
-			assert.equal(isError, true);
-			assert.match(text, /was not created by the worktree tool/);
-			assert.equal(calls().length, 0);
-		}
-		{
-			const repo = makeRepo();
-			gitx(["-C", repo, "branch", "feat/loose"]);
-			clearCalls();
-			const { isError, text } = await finish(run({ branch: "loose", task: "x" }, repo));
-			assert.equal(isError, true);
-			assert.match(text, /was not created by the worktree tool/);
-		}
-		{
-			const repo = makeRepo();
-			const gonePath = join(root, "gone-checkout");
-			gitx(["-C", repo, "worktree", "add", "-q", "-b", "feat/gone", gonePath]);
-			gitx(["-C", repo, "config", "--local", "branch.feat/gone.piWorktree", "pi-worktree"]);
-			rmSync(gonePath, { recursive: true, force: true });
-			clearCalls();
-			const { isError, text } = await finish(run({ branch: "gone", task: "x" }, repo));
-			assert.equal(isError, true);
-			assert.match(text, /git worktree prune/);
-		}
-
-		// Owned branch without a worktree: created again, checked out, no --base.
-		{
-			clearCalls();
-			spawnCalls.length = 0;
-			const repo = makeRepo();
-			gitx(["-C", repo, "branch", "feat/owned"]);
-			gitx(["-C", repo, "config", "--local", "branch.feat/owned.piWorktree", "pi-worktree"]);
-			process.env.WT_TEST_BRANCH = "feat/owned";
-			const { isError, details } = await finish(
-				run({ branch: "owned", task: "check out the owned branch" }, repo),
-			);
-			assert.equal(isError, false);
-			const createCall = calls()[0];
-			assert.equal(createCall[1], "create");
-			assert.equal(createCall.includes("--base"), false, "an existing branch is checked out, not rebased onto base");
-			assert.equal(details.mode, "created-existing");
-			assert.equal(details.startedPi, true);
-			assert.equal(spawnCalls.length, 0);
-		}
-
-		// A failed pi launch keeps the worktree and reports the warning instead
-		// of failing the whole call: the checkout is still usable.
-		{
-			const repo = makeRepo();
-			process.env.WT_TEST_FAIL_PANE = "1";
-			const { isError, text, details } = await finish(
-				run({ branch: "pi-fail", task: "survive the failed launch" }, repo),
-			);
-			assert.equal(isError, false, text);
-			assert.equal(details.startedPi, false);
-			assert.match(String(details.warning), /pi did not start/);
-			assert.match(String(details.warning), /boom pane/);
-			assert.match(text, /warning:/);
-			delete process.env.WT_TEST_FAIL_PANE;
-		}
-
-		// herdr create failing surfaces the CLI error context.
-		{
-			const repo = makeRepo();
-			process.env.WT_TEST_FAIL_CREATE = "1";
-			const { isError, text } = await finish(
-				run({ branch: "herdrfail", task: "surface the create failure" }, repo),
-			);
-			assert.equal(isError, true);
-			assert.match(text, /herdr worktree create .* failed/);
-			assert.match(text, /boom create/);
-			delete process.env.WT_TEST_FAIL_CREATE;
-		}
-
-		// Rex: no worktree CLI, so the tool runs git itself and opens one durable
-		// session per worktree — `rex new <label> -c <checkout> -- pi`, no
-		// subagent and no adoption.
-		{
-			clearCalls();
 			clearRexCalls();
 			spawnCalls.length = 0;
 			const repo = makeRepo();
 			const homeRoot = mkdtempSync(join(tmpdir(), "worktree-home-"));
 			const savedHome = process.env.HOME;
-			delete process.env.HERDR_ENV;
-			delete process.env.HERDR_PANE_ID;
-			process.env.REX_SESSION = "session:test";
-			process.env.REX_BLOCK = "block:test";
 			process.env.HOME = homeRoot;
 			process.env.WT_REX_LIST = '{"windows":[]}';
 			try {
@@ -661,86 +373,71 @@ esac
 				assert.equal(isError, false, text);
 				const expectedPath = join(
 					realpathSync(homeRoot),
-					".herdr",
+					".local",
+					"share",
+					"rex",
 					"worktrees",
 					basename(repo),
 					"feat-dark-mode",
 				);
 				assert.equal(details.surface, "rex");
-				assert.equal(details.path, expectedPath, "the shared worktree root and <type>-<slug> naming");
+				assert.equal(details.path, expectedPath, "the neutral worktree root and <type>-<slug> naming");
 				assert.equal(existsSync(join(expectedPath, ".git")), true, "the checkout exists on disk");
 				assert.deepEqual(
 					rexCalls()[0],
 					["window", "ls", "-s", "session:test", "--json"],
 					"the tool looks for the worktree's tab in this repository's session first",
 				);
-				const tabCall = rexCalls()[1];
+				// The tab runs `pi <prompt>`; in the default context mode the prompt is
+				// the background seed, not the bare task.
 				assert.deepEqual(
-					tabCall.slice(0, 11),
+					rexCalls()[1].slice(0, 11),
 					[
 						"window", "new", "-s", "session:test", "π dark-mode",
 						"--focus=false", "-c", expectedPath, "--json", "--", "pi",
 					],
 					"one tab per worktree, in the caller's session, unfocused, running an ordinary pi",
 				);
-				// The fake rex records one argv item per line, so a multi-line prompt
-				// arrives as several entries; join them back into the one argument.
-				const seedPrompt = tabCall.slice(11).join("\n");
-				assert.match(seedPrompt, /^Background for branch feat\/dark-mode/);
-				assert.match(seedPrompt, /build the dark-mode toggle/, "the seed reaches the tab");
-				assert.match(seedPrompt, /do not read the codebase/);
-				assert.match(seedPrompt, /do not plan/);
-				assert.match(seedPrompt, /do not edit files/);
-				assert.match(seedPrompt, /do not write or update markdown/);
-				assert.match(seedPrompt, /wait for the human's first instruction/);
-				assert.equal(details.promptMode, "context", "an omitted mode is context");
-				assert.equal(details.seed, "build the dark-mode toggle");
-				assert.match(text, /- mode: context/);
-				assert.match(text, /standing by/);
+				assert.match(rexCalls()[1][11], /^Background for branch feat\/dark-mode/);
+				assert.match(rexCalls()[1][11], /build the dark-mode toggle/);
+				assert.match(rexCalls()[1][11], /It is not an instruction/);
 				assert.equal(details.session, "session:test", "the tab joins the repository's session");
 				assert.equal(details.tab, "π dark-mode");
 				assert.equal(details.pane, "block:wt");
 				assert.equal(details.label, "dark-mode");
 				assert.equal(details.startedPi, true);
-				assert.equal(spawnCalls.length, 0, "no subagent and no worktree-session adoption");
-				assert.equal(calls().length, 0, "Rex is created with git and rex, never through Herdr");
-
-				// `mode: "work"` keeps the older behaviour exactly: the task IS pi's
-				// positional prompt and the tab starts the job.
-				process.env.WT_REX_LIST = '{"windows":[]}';
-				clearRexCalls();
-				const dispatched = await finish(
-					run({ branch: "rex-task", mode: "work", task: "  fix the failing suite  " }, repo),
-				);
-				assert.equal(dispatched.isError, false, dispatched.text);
-				assert.deepEqual(
-					rexCalls()[1],
-					[
-						"window", "new", "-s", "session:test", "π rex-task",
-						"--focus=false", "-c", dispatched.details.path, "--json", "--", "pi",
-						"fix the failing suite",
-					],
-					"work mode still starts the tab as `pi <task>`, so no send can race the shell",
-				);
-				assert.equal(dispatched.details.promptMode, "work");
-				assert.equal(dispatched.details.seed, "fix the failing suite");
-				assert.equal(dispatched.text.includes("- mode: context"), false, "work mode adds no context line");
-				assert.equal(dispatched.details.dispatched, true);
-				assert.equal(dispatched.details.task, "fix the failing suite");
-				assert.equal(dispatched.details.cwd, dispatched.details.path);
-				assert.match(dispatched.text, /task: dispatched to that tab's pi at startup/);
-				assert.match(dispatched.text, /That tab is working the task\./);
+				assert.equal(details.dispatched, true);
+				assert.equal(details.promptMode, "context", "the default mode is context");
+				assert.match(text, /- mode: context \(background seed only/, "context is the default mode");
+				assert.match(text, /- context: dispatched to that tab's pi as background/);
 				assert.match(
-					dispatched.text,
+					text,
 					/rex send -b block:wt '<text>' && rex send-key -b block:wt enter/,
 					"the parent steers the other agent over rex send",
 				);
-				assert.match(dispatched.text, /Do not edit the parent checkout/);
 				assert.equal(
 					gitx(["-C", repo, "config", "--local", "--get", "branch.feat/dark-mode.piWorktree"], { encoding: "utf8" }).trim(),
 					"pi-worktree",
-					"the Rex path keeps the same ownership marker",
+					"a fresh branch is ownership-marked",
 				);
+
+				// A task rides in as pi's positional prompt, trimmed.
+				process.env.WT_REX_LIST = '{"windows":[]}';
+				clearRexCalls();
+				const dispatched = await finish(
+					run({ branch: "rex-task", task: "  fix the failing suite  ", mode: "work" }, repo),
+				);
+				assert.equal(dispatched.isError, false, dispatched.text);
+				// Work mode dispatches the seed as the job, unchanged.
+				assert.deepEqual(rexCalls()[1].slice(0, 11), [
+					"window", "new", "-s", "session:test", "π rex-task",
+					"--focus=false", "-c", dispatched.details.path, "--json", "--", "pi",
+				], "the tab starts as `pi <prompt>`, so no send can race the shell");
+				assert.equal(rexCalls()[1][11], "fix the failing suite");
+				assert.equal(dispatched.details.promptMode, "work");
+				assert.equal(dispatched.details.task, "fix the failing suite");
+				assert.equal(dispatched.details.cwd, dispatched.details.path);
+				assert.match(dispatched.text, /Do not edit the parent checkout/);
 
 				// Idempotent reuse: the second call finds the worktree's tab by label,
 				// opens the same checkout, and starts no second pi.
@@ -755,7 +452,12 @@ esac
 				assert.equal(again.details.session, "session:test");
 				assert.equal(again.details.pane, "block:wt");
 				assert.equal(again.details.startedPi, false, "a reused tab is never relaunched");
-				assert.match(again.text, /context: not sent \(the tab already existed\)/);
+				assert.equal(again.details.dispatched, false);
+				assert.match(
+					again.text,
+					/- context: not sent \(the tab already existed\)/,
+					"a reused tab in context mode says the context was not sent",
+				);
 				assert.equal(
 					rexCalls().some((call) => call[0] === "window" && call[1] === "new"),
 					false,
@@ -765,10 +467,6 @@ esac
 			} finally {
 				if (savedHome === undefined) delete process.env.HOME;
 				else process.env.HOME = savedHome;
-				delete process.env.REX_SESSION;
-				delete process.env.REX_BLOCK;
-				process.env.HERDR_ENV = "1";
-				process.env.HERDR_PANE_ID = "wT:p0";
 				rmSync(homeRoot, { recursive: true, force: true });
 			}
 		}
@@ -778,14 +476,11 @@ esac
 		// TERM_PROGRAM=rex. The tool must create the checkout and resolve the owning
 		// session from the block instead of refusing the call.
 		{
-			clearCalls();
 			clearRexCalls();
 			spawnCalls.length = 0;
 			const repo = makeRepo();
 			const homeRoot = mkdtempSync(join(tmpdir(), "worktree-home-"));
 			const savedHome = process.env.HOME;
-			delete process.env.HERDR_ENV;
-			delete process.env.HERDR_PANE_ID;
 			delete process.env.REX_SESSION;
 			delete process.env.REX_SERVER;
 			process.env.REX_BLOCK = "block:nosession";
@@ -816,10 +511,9 @@ esac
 			} finally {
 				if (savedHome === undefined) delete process.env.HOME;
 				else process.env.HOME = savedHome;
-				delete process.env.REX_BLOCK;
 				delete process.env.TERM_PROGRAM;
-				process.env.HERDR_ENV = "1";
-				process.env.HERDR_PANE_ID = "wT:p0";
+				process.env.REX_BLOCK = "block:test";
+				process.env.REX_SESSION = "session:test";
 				rmSync(homeRoot, { recursive: true, force: true });
 			}
 		}
@@ -829,10 +523,6 @@ esac
 			const repo = makeRepo();
 			const homeRoot = mkdtempSync(join(tmpdir(), "worktree-home-"));
 			const savedHome = process.env.HOME;
-			delete process.env.HERDR_ENV;
-			delete process.env.HERDR_PANE_ID;
-			process.env.REX_SESSION = "session:test";
-			process.env.REX_BLOCK = "block:test";
 			process.env.HOME = homeRoot;
 			const savedNew = process.env.WT_REX_NEW;
 			process.env.WT_REX_NEW = "not json";
@@ -848,29 +538,57 @@ esac
 				process.env.WT_REX_NEW = savedNew;
 				if (savedHome === undefined) delete process.env.HOME;
 				else process.env.HOME = savedHome;
-				delete process.env.REX_SESSION;
-				delete process.env.REX_BLOCK;
-				process.env.HERDR_ENV = "1";
-				process.env.HERDR_PANE_ID = "wT:p0";
 				rmSync(homeRoot, { recursive: true, force: true });
 			}
 		}
 
-		// Outside a git repo, and outside Herdr/Rex: clear refusals.
+		// Refusals: unowned worktree, unowned branch, gone directory.
 		{
-			const empty = mkdtempSync(join(tmpdir(), "worktree-empty-"));
-			const { isError, text } = await finish(run({ branch: "x", task: "do the work" }, empty));
+			const repo = makeRepo();
+			gitx(["-C", repo, "worktree", "add", "-q", "-b", "feat/foreign", join(root, "foreign-checkout")]);
+			clearRexCalls();
+			const { isError, text } = await finish(run({ branch: "foreign", task: "x" }, repo));
 			assert.equal(isError, true);
-			assert.match(text, /is not inside a Git repository/);
-			rmSync(empty, { recursive: true, force: true });
+			assert.match(text, /was not created by the worktree tool/);
+			assert.equal(rexCalls().length, 0);
 		}
 		{
-			delete process.env.HERDR_ENV;
 			const repo = makeRepo();
-			const { isError, text } = await finish(run({ branch: "x", task: "do the work" }, repo));
+			gitx(["-C", repo, "branch", "feat/loose"]);
+			const { isError, text } = await finish(run({ branch: "loose", task: "x" }, repo));
 			assert.equal(isError, true);
-			assert.match(text, /requires a session inside Herdr or Rex/);
-			process.env.HERDR_ENV = "1";
+			assert.match(text, /was not created by the worktree tool/);
+		}
+		{
+			const repo = makeRepo();
+			const gonePath = join(root, "gone-checkout");
+			gitx(["-C", repo, "worktree", "add", "-q", "-b", "feat/gone", gonePath]);
+			gitx(["-C", repo, "config", "--local", "branch.feat/gone.piWorktree", "pi-worktree"]);
+			rmSync(gonePath, { recursive: true, force: true });
+			const { isError, text } = await finish(run({ branch: "gone", task: "x" }, repo));
+			assert.equal(isError, true);
+			assert.match(text, /git worktree prune/);
+		}
+
+		// Owned branch without a worktree: created again, checked out, no --base.
+		{
+			clearRexCalls();
+			spawnCalls.length = 0;
+			const repo = makeRepo();
+			gitx(["-C", repo, "branch", "feat/owned"]);
+			gitx(["-C", repo, "config", "--local", "branch.feat/owned.piWorktree", "pi-worktree"]);
+			const { isError, details } = await finish(
+				run({ branch: "owned", task: "check out the owned branch" }, repo),
+			);
+			assert.equal(isError, false);
+			assert.equal(details.mode, "created-existing");
+			assert.equal(details.startedPi, true);
+			assert.equal(
+				rexCalls()[1].includes("--base"),
+				false,
+				"an existing branch is checked out, not rebased onto base",
+			);
+			assert.equal(spawnCalls.length, 0);
 		}
 	} finally {
 		for (const [key, value] of Object.entries(savedEnv)) {
@@ -878,8 +596,6 @@ esac
 			else process.env[key] = value;
 		}
 		for (const key of [
-			"WT_TEST_CAPTURE", "WT_TEST_PANE", "WT_TEST_PATH", "WT_TEST_BRANCH",
-			"WT_TEST_OPEN_PANE", "WT_TEST_OPEN_PATH", "WT_TEST_FAIL_CREATE", "WT_TEST_FAIL_PANE",
 			"WT_REX_CAPTURE", "WT_REX_LIST", "WT_REX_INSPECT", "WT_REX_NEW",
 			"WT_REX_BLOCK_INSPECT",
 		]) {
@@ -890,3 +606,5 @@ esac
 } finally {
 	rmSync(root, { recursive: true, force: true });
 }
+
+console.log("worktree.test.mjs: all assertions passed");

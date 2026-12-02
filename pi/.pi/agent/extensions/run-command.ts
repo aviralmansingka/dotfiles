@@ -45,7 +45,7 @@ interface RunCommandResponse {
 type RunCommandStatus = "answered" | "cancelled" | "unavailable";
 
 const execFileAsync = promisify(execFile);
-const HERDR_TIMEOUT_MS = 5000;
+const MUX_TIMEOUT_MS = 5000;
 const NVIM_START_TIMEOUT_MS = 10_000;
 const POLL_MS = 250;
 
@@ -91,7 +91,7 @@ function withTimeout(signal: AbortSignal | undefined, timeoutMs: number): { sign
 	};
 }
 
-async function execText(command: string, args: string[], signal: AbortSignal, timeout = HERDR_TIMEOUT_MS): Promise<string> {
+async function execText(command: string, args: string[], signal: AbortSignal, timeout = MUX_TIMEOUT_MS): Promise<string> {
 	const { stdout } = await execFileAsync(command, args, {
 		encoding: "utf8",
 		maxBuffer: 1024 * 1024,
@@ -99,23 +99,6 @@ async function execText(command: string, args: string[], signal: AbortSignal, ti
 		timeout,
 	});
 	return String(stdout);
-}
-
-async function herdrJson(args: string[], signal: AbortSignal): Promise<any | null> {
-	try {
-		return JSON.parse(await execText("herdr", args, signal));
-	} catch {
-		return null;
-	}
-}
-
-async function herdrOk(args: string[], signal: AbortSignal): Promise<boolean> {
-	try {
-		await execText("herdr", args, signal);
-		return true;
-	} catch {
-		return false;
-	}
 }
 
 async function nvimExpr(socket: string, expr: string, signal: AbortSignal): Promise<string> {
@@ -145,31 +128,11 @@ async function nvimLua(socket: string, chunk: string, signal: AbortSignal): Prom
 
 async function nvimLive(socket: string, signal: AbortSignal): Promise<boolean> {
 	try {
-		await execText("nvim", ["--server", socket, "--remote-expr", "1"], signal, HERDR_TIMEOUT_MS);
+		await execText("nvim", ["--server", socket, "--remote-expr", "1"], signal, MUX_TIMEOUT_MS);
 		return true;
 	} catch {
 		return false;
 	}
-}
-
-// Pull the `--listen <path>` RPC socket out of an nvim process's argv, handling
-// both `--listen /path` (separate arg) and `--listen=/path` (joined arg).
-function listenSocketFromArgv(argv: string[]): string | undefined {
-	for (let i = 0; i < argv.length; i++) {
-		const a = argv[i];
-		if (a === "--listen") return argv[i + 1];
-		if (a.startsWith("--listen=")) return a.slice("--listen=".length);
-	}
-	return undefined;
-}
-
-// nvim's default RPC socket when no `--listen` is passed (Linux/has-XDG_RUNTIME
-// only). On macOS nvim does not auto-open a socket, so this is a best-effort
-// fallback — the nvim skill's launcher always passes `--listen` explicitly.
-function defaultNvimSocketForPid(pid: number | string | undefined): string | undefined {
-	if (pid === undefined || pid === null) return undefined;
-	const runtime = process.env.XDG_RUNTIME_DIR ?? (process.getuid ? `/run/user/${process.getuid()}` : undefined);
-	return runtime ? `${runtime}/nvim.${pid}.0` : undefined;
 }
 
 async function waitForTerminalJob(socket: string, bufId: number, signal: AbortSignal): Promise<void> {
@@ -197,38 +160,13 @@ async function readNvimBuffer(socket: string, bufId: number, signal: AbortSignal
 	return nvimLua(socket, `return table.concat(vim.api.nvim_buf_get_lines(${bufId}, 0, -1, false), "\\n")`, signal);
 }
 
-// Find an already-open nvim the captain can see (e.g. a `/nvim` split in this
-// tab) and return its RPC socket. Preference order: the `NVIM_LISTEN_ADDRESS`
-// env override, then a Herdr pane whose foreground process is nvim — focused
-// pane first, then a pane in the agent's own tab, then any other. Returns null
-// when no drivable nvim is open, so the caller falls back to a fresh split.
+// Find an already-open nvim the captain can see and return its RPC socket.
+// Only the `NVIM_LISTEN_ADDRESS` env override is consulted: without a pane
+// API there is no way to scan a multiplexer for a foreground nvim. Returns
+// null when no drivable nvim is open, so the caller falls back to a split.
 async function discoverExistingNvim(signal: AbortSignal): Promise<{ socket: string; paneId?: string } | null> {
 	const envSock = process.env.NVIM_LISTEN_ADDRESS;
 	if (envSock && existsSync(envSock) && (await nvimLive(envSock, signal))) return { socket: envSock };
-
-	const current = await herdrJson(["pane", "current"], signal);
-	const myTab = current?.result?.pane?.tab_id;
-	const list = await herdrJson(["pane", "list"], signal);
-	const panes: any[] = Array.isArray(list?.result?.panes) ? list.result.panes : [];
-	if (panes.length === 0) return null;
-	// focused first, then same-tab, then everything else.
-	const ranked = [...panes].sort((a, b) => {
-		const f = Number(b?.focused ? 1 : 0) - Number(a?.focused ? 1 : 0);
-		if (f !== 0) return f;
-		return Number(a?.tab_id === myTab ? 0 : 1) - Number(b?.tab_id === myTab ? 0 : 1);
-	});
-	for (const pane of ranked) {
-		const paneId: string | undefined = pane?.pane_id;
-		if (!paneId) continue;
-		const info = await herdrJson(["pane", "process-info", "--pane", paneId], signal);
-		const procs: any[] = Array.isArray(info?.result?.process_info?.foreground_processes) ? info.result.process_info.foreground_processes : [];
-		for (const proc of procs) {
-			if (String(proc?.name ?? "") !== "nvim") continue;
-			const argv: string[] = Array.isArray(proc?.argv) ? proc.argv.map(String) : [];
-			const sock = listenSocketFromArgv(argv) ?? defaultNvimSocketForPid(proc?.pid);
-			if (sock && existsSync(sock) && (await nvimLive(sock, signal))) return { socket: sock, paneId };
-		}
-	}
 	return null;
 }
 
@@ -239,9 +177,9 @@ interface TerminalHandle {
 	cleanup: () => Promise<void>;
 }
 
-// Fallback path (no existing nvim open): split a new Herdr pane to the right
-// and launch a fresh `nvim +term dm` in it, exactly as before. Output still
-// streams live via the shared `tee` wrapper.
+// Fallback path (no existing nvim open): split a new tmux pane to the right
+// and launch a fresh `nvim +term dm` in it. Output still streams live via the
+// shared `tee` wrapper.
 async function openSplitPaneTerminal(cwd: string, signal: AbortSignal): Promise<TerminalHandle> {
 	// Keep the RPC socket path short: UNIX domain sockets cap at ~103 bytes
 	// (sun_path[104] minus NUL), and macOS' /var/folders/.../T tmpdir is already
@@ -249,11 +187,22 @@ async function openSplitPaneTerminal(cwd: string, signal: AbortSignal): Promise<
 	// `nvim --listen` silently fails to create the socket. Use a short prefix
 	// and a hyphen-less hex token so the full path stays well under the cap.
 	const socket = `${tmpdir()}/pi-rc-${randomUUID().replace(/-/g, "")}.sock`;
-	const split = await herdrJson(["pane", "split", "--current", "--direction", "right", "--cwd", cwd, "--focus"], signal);
-	const paneId = split?.result?.pane?.pane_id;
-	if (!paneId) throw new Error("Could not open a Herdr pane for Neovim");
-	const launched = await herdrOk(["pane", "run", paneId, "nvim", "--listen", socket, "-n", "+term dm", "+startinsert"], signal);
-	if (!launched) throw new Error("Could not launch Neovim in the new pane");
+	let paneId: string;
+	try {
+		paneId = (
+			await execText(
+				"tmux",
+				[
+					"split-window", "-h", "-P", "-F", "#{pane_id}", "-c", cwd,
+					`nvim --listen ${socket} -n '+term dm' '+startinsert'`,
+				],
+				signal,
+			)
+		).trim();
+	} catch {
+		throw new Error("Could not open a tmux pane for Neovim");
+	}
+	if (!paneId) throw new Error("Could not open a tmux pane for Neovim");
 	await waitForSocket(socket, signal);
 	const bufId = Number.parseInt((await nvimExpr(socket, "bufnr('%')", signal)).trim(), 10);
 	if (!Number.isFinite(bufId)) throw new Error("Could not resolve the Neovim terminal buffer");
@@ -262,7 +211,7 @@ async function openSplitPaneTerminal(cwd: string, signal: AbortSignal): Promise<
 		bufId,
 		paneId,
 		cleanup: async () => {
-			await herdrOk(["pane", "close", paneId], new AbortController().signal).catch(() => false);
+			await execText("tmux", ["kill-pane", "-t", paneId], new AbortController().signal).catch(() => "");
 		},
 	};
 }

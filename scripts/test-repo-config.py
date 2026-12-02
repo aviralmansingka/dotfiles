@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Paths: agents/.agents/skills/** pi/.pi/agent/settings.json herdr/.config/herdr/config.toml gh-dash/** nvim/.markdownlint-cli2.yaml install.sh Brewfile dependencies.json
+# Paths: agents/.agents/skills/** pi/.pi/agent/settings.json gh-dash/** nvim/.markdownlint-cli2.yaml install.sh Brewfile dependencies.json
 """repo-config regression suite — CI surfaces X7, X8, X8b, X12, X13.
 
 Offline and deterministic: no network, no $HOME mutation, no sleeps.
@@ -558,102 +558,6 @@ def check_pi_settings():
                   "every +extensions entry exists on disk"]
 
 
-# Keys actually used by herdr/.config/herdr/config.toml, vendored from the
-# current config (herdr 0.8.x era). Full schema validity against the herdr
-# binary stays host-only (#156-#158): when the config gains a key on
-# purpose, add it here in the same change; an unknown key fails here.
-HERDR_ALLOWED_KEYS = {
-    "advanced.scrollback_limit_bytes",
-    "experimental.switch_ascii_input_source_in_prefix",
-    "experimental.kitty_graphics",
-    "keys.command.command",
-    "keys.command.description",
-    "keys.command.key",
-    "keys.command.type",
-    "keys.copy_mode",
-    "keys.focus_pane_down",
-    "keys.focus_pane_left",
-    "keys.focus_pane_right",
-    "keys.focus_pane_up",
-    "keys.help",
-    "keys.last_pane",
-    "keys.navigate_workspace_down",
-    "keys.navigate_workspace_up",
-    "keys.next_tab",
-    "keys.open_notification_target",
-    "keys.prefix",
-    "keys.previous_tab",
-    "keys.rename_tab",
-    "keys.rename_workspace",
-    "keys.split_horizontal",
-    "keys.split_vertical",
-    "keys.workspace_picker",
-    "onboarding",
-    "terminal.new_cwd",
-    "theme.auto_switch",
-    "theme.custom.accent",
-    "theme.custom.green",
-    "theme.custom.mauve",
-    "theme.custom.panel_bg",
-    "theme.custom.peach",
-    "theme.custom.red",
-    "theme.custom.surface_dim",
-    "theme.custom.text",
-    "theme.custom.yellow",
-    "theme.name",
-    "ui.accent",
-    "ui.host_cursor",
-    "ui.mouse_capture",
-    "ui.pane_borders",
-    "ui.pane_gaps",
-    "ui.pane_scrollbars",
-    "ui.show_agent_labels_on_pane_borders",
-    "ui.sound.enabled",
-    "ui.toast.delay_seconds",
-    "ui.toast.delivery",
-}
-
-
-def check_herdr_config():
-    try:
-        import tomllib  # python 3.11+
-    except ImportError:  # python 3.9/3.10 (local macs)
-        return "SKIP", ["needs Python 3.11+ (tomllib)"]
-    rel = "herdr/.config/herdr/config.toml"
-    path = REPO / rel
-    try:
-        with path.open("rb") as fh:
-            cfg = tomllib.load(fh)
-    except Exception as exc:  # noqa: BLE001
-        return False, [f"FAIL {rel}: does not parse as TOML: {exc}"]
-
-    def leaf_paths(node, prefix=""):
-        for key, value in node.items():
-            p = f"{prefix}{key}"
-            if isinstance(value, dict):
-                yield from leaf_paths(value, p + ".")
-            elif isinstance(value, list) and value and \
-                    all(isinstance(x, dict) for x in value):
-                for table in value:
-                    for sub in table:
-                        yield f"{p}.{sub}"
-            else:
-                yield p
-
-    problems = []
-    for key in sorted(leaf_paths(cfg)):
-        if key not in HERDR_ALLOWED_KEYS:
-            problems.append(
-                f"FAIL {rel}: key '{key}' is not in the vendored allow-list "
-                f"in scripts/test-repo-config.py; unknown keys made herdr "
-                f"warn or fail across 0.7.5/0.8.0 (#156-#158). Add the key "
-                f"here in the same change, or remove it from the config.")
-    if problems:
-        return False, problems
-    return True, ["parses as TOML; every key is on the vendored allow-list "
-                  "(binary schema checks stay host-only)"]
-
-
 def check_brewfile_deps():
     rel = "dependencies.json"
     try:
@@ -695,7 +599,6 @@ CHECKS = [
     ("X8b gh-dash-config", check_ghdash_config),
     ("X12 markdownlint-config", check_markdownlint),
     ("X13 pi-settings", check_pi_settings),
-    ("X13 herdr-config", check_herdr_config),
     ("X13 brewfile-deps", check_brewfile_deps),
 ]
 

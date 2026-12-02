@@ -472,7 +472,7 @@ try {
   assert.ok(messageShown.includes("<dim>the child keeps running; its result arrives as a steer message</dim>"));
   const resumedMessage = render(message.renderResult(result("", { name: "scout", status: "started" }), { ...options, expanded: true }, styT, messageCtx));
   assert.ok(resumedMessage.includes("<accent>⟳ resumed · follow-up dispatched</accent>"));
-  assert.ok(resumedMessage.includes("<dim>waits for readiness on Herdr, dispatch on tmux</dim>"));
+  assert.ok(resumedMessage.includes("<dim>waits for readiness on Rex, dispatch on tmux</dim>"));
   for (const [text, banner] of [['Message delivered to running subagent "worker".', "✓ steered"], ['Session "worker" resumed.', "⟳ resumed"]]) {
     const sparse = render(message.renderResult(result(text), options, theme, context(`sparse-${banner}`, {}, quiet)));
     assert.ok(sparse.includes("├─ »  worker") && sparse.includes(banner));

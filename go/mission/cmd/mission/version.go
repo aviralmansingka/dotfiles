@@ -59,14 +59,14 @@ func stampLine(ld buildStamp, info *debug.BuildInfo, ok bool) string {
 	return fmt.Sprintf("mission %s rev %s time %s", version, revision, at)
 }
 
-// versionSummary is what a version event carries: this build's stamp and the
-// Herdr it launched on, so one line ties a run to both binaries. A Herdr no
-// source recorded reads unknown like every other field.
-func versionSummary(herdr string) string {
-	if herdr = strings.TrimSpace(herdr); herdr == "" {
-		herdr = versionUnknown
+// versionSummary is what a version event carries: this build's stamp and the Rex
+// it launched on, so one line ties a run to both binaries. A Rex no source
+// recorded reads unknown like every other field.
+func versionSummary(rex string) string {
+	if rex = strings.TrimSpace(rex); rex == "" {
+		rex = versionUnknown
 	}
-	return versionLine() + " on herdr " + herdr
+	return versionLine() + " on rex " + rex
 }
 
 // buildSetting reads one key out of the build's settings list.

@@ -25,7 +25,7 @@ const (
 	captainPrefix   = "captain-"
 )
 
-// labelRoom is the longest seat label this tool writes. Herdr agent names, and
+// labelRoom is the longest seat label this tool writes. Agent names, and
 // the Pi extension that creates them, keep to 32 characters of [a-z0-9_-], so a
 // seat label uses the same bound: plan, deploy, and the extension agree on one
 // name for one mission, and no adapter has to invent a shortening of its own.

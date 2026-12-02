@@ -50,8 +50,7 @@ import {
 
 // ── selectWrapper / resolveSkillDir ──
 
-assert.equal(selectWrapper({ HERDR_ENV: "1", HOME: "/h" }), "tuicr-wrapper-herdr.sh");
-assert.equal(selectWrapper({ TMUX: "/tmp/x", HERDR_ENV: "1", HOME: "/h" }), "tuicr-wrapper.sh");
+assert.equal(selectWrapper({ TMUX: "/tmp/x", HOME: "/h" }), "tuicr-wrapper.sh");
 assert.equal(selectWrapper({ CMUX_WORKSPACE_ID: "w", TMUX: "/tmp/x", HOME: "/h" }), "tuicr-wrapper-cmux.sh");
 assert.equal(selectWrapper({ ZELLIJ: "0", HOME: "/h" }), "tuicr-wrapper-zellij.sh");
 assert.equal(selectWrapper({ HOME: "/h" }), null);
@@ -721,11 +720,11 @@ if (args[0] === "pr" && args[1] === "list") {
 chmodSync(join(binDir, "gh"), 0o755);
 
 // fake wrapper script: logs its argv and marks the launch (never a real pane)
-writeFileSync(join(skillDir, "tuicr-wrapper-herdr.sh"), `#!/bin/sh
+writeFileSync(join(skillDir, "tuicr-wrapper.sh"), `#!/bin/sh
 printf '%s\\n' "$*" >> "$TUICR_FAKE_DIR/wrapper.log"
 : > "$TUICR_FAKE_DIR/launched"
 `);
-chmodSync(join(skillDir, "tuicr-wrapper-herdr.sh"), 0o755);
+chmodSync(join(skillDir, "tuicr-wrapper.sh"), 0o755);
 
 const stubAgent = join(extRoot, "pi-coding-agent.cjs");
 writeFileSync(stubAgent, "exports.defineTool = (t) => t;\n");
@@ -751,7 +750,7 @@ const savedEnv = { ...process.env };
 process.env.PATH = `${binDir}:${process.env.PATH}`;
 process.env.TUICR_SKILL_DIR = skillDir;
 process.env.TUICR_FAKE_DIR = stateDir;
-process.env.HERDR_ENV = "1"; // selects the (fake) herdr wrapper
+process.env.TMUX = "/tmp/fake-tmux,1,0"; // selects the (fake) tmux wrapper
 // ms-scale timers so the watcher loop is deterministic and fast
 process.env.TUICR_BG_POLL_MS = "20";
 process.env.TUICR_BG_COALESCE_MS = "40";
@@ -1143,12 +1142,12 @@ try {
 
 	// no multiplexer: launching a pane is refused, not faked
 	stage({ listInitial: [] });
-	const savedHerdr = process.env.HERDR_ENV;
-	delete process.env.HERDR_ENV;
+	const savedTmux = process.env.TMUX;
+	delete process.env.TMUX;
 	const noMux = await tuicrTool.execute("t-no-mux", { repo: repoDir }, undefined, undefined, harness.ctx);
 	assert.equal(noMux.isError, true);
 	assert.match(noMux.content[0].text, /No multiplexer detected/);
-	process.env.HERDR_ENV = savedHerdr;
+	process.env.TMUX = savedTmux;
 
 	// the wrapper script must exist where the skill dir points
 	const savedSkillDir = process.env.TUICR_SKILL_DIR;

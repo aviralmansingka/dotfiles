@@ -243,7 +243,7 @@ func TestTrooperReportsStayBackwardCompatible(t *testing.T) {
 }
 
 // Every mission launch owns `mission/<slug>` in a linked checkout under the
-// shared Herdr worktree root, marked with this mission's ownership key.
+// shared worktree root, marked with this mission's ownership key.
 func TestMissionWorkspaceOwnsMissionSlugBranch(t *testing.T) {
 	root := t.TempDir()
 	s, e := openApp(t, t.TempDir())
@@ -262,7 +262,7 @@ func TestMissionWorkspaceOwnsMissionSlugBranch(t *testing.T) {
 	git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "fixture")
 	_, e = s.addRepo("dotfiles", repo, "")
 	must(t, e)
-	m := mission.Mission{Repo: "dotfiles", Slug: "worktree-branch", Title: "Mission worktree", Goal: "Launch as a Herdr worktree", Kind: "implementation", Steps: []mission.Step{{Title: "Inspect", Output: "result.md"}}}
+	m := mission.Mission{Repo: "dotfiles", Slug: "worktree-branch", Title: "Mission worktree", Goal: "Launch as a linked worktree", Kind: "implementation", Steps: []mission.Step{{Title: "Inspect", Output: "result.md"}}}
 	r, e := s.create(m)
 	must(t, e)
 	w, e := s.workspace(r.Handle, "", "main", filepath.Join(root, "worktrees"))
@@ -327,7 +327,7 @@ func TestMissionWorkspaceRevivesDeletedCheckout(t *testing.T) {
 	must(t, e)
 	b := w.State.Runtime
 
-	// The user removed the checkout (Herdr worktree remove, or a manual delete).
+	// The user removed the checkout (a worktree remove, or a manual delete).
 	// Git still lists it as prunable, so the revive must prune before adding.
 	must(t, os.RemoveAll(b.Cwd))
 	revived, e := s.workspace(r.Handle, "", "main", worktrees)

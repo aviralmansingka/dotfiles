@@ -5,7 +5,7 @@
 #
 # Runs nvim/.config/nvim/tests/ci/ui_shape_spec.lua under
 # `nvim --headless -u NONE`: no plugin bootstrap, no network, no stowed
-# ~/.config resolution, no live tmux/herdr, no GUI. Every spec file is
+# ~/.config resolution, no live tmux, no GUI. Every spec file is
 # dofile'd as a plain table; opts keys are asserted against pinned
 # invariants. See docs/ci-tests/nvim-ui-shape.md.
 #

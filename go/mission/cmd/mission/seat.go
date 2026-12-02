@@ -11,9 +11,9 @@ import (
 )
 
 // A seat is one mux's vocabulary: the whole of what deploy asks a multiplexer to
-// do. There are two implementations, rexSeat and herdrSeat, and deploy picks one
-// by --mux. Deploy itself names no mux command and no mux noun: the plan owns the
-// labels, and an adapter only seats them.
+// do. rexSeat is the only implementation, and deploy selects it by --mux. Deploy
+// itself names no mux command and no mux noun: the plan owns the labels, and an
+// adapter only seats them.
 type seat interface {
 	// mux names the multiplexer this adapter seats.
 	mux() string
@@ -32,10 +32,8 @@ type seat interface {
 	focus(sessionID, windowID string) error
 	// clear closes a window whose captain is gone, so one label never names two.
 	clear(sessionID, windowID string) error
-	// place seats the captain in a new window or tab and verifies that pi runs
-	// there. A Rex deployment starts the captain as the window's own command; a
-	// Herdr deployment opens a tab on a login shell and types the exec line into
-	// it, because a Herdr tab has no command of its own.
+	// place seats the captain in a new window and verifies that pi runs there. A
+	// Rex deployment starts the captain as the window's own command.
 	place(p Plan, sessionID string) (seatIdentity, error)
 }
 
@@ -49,9 +47,9 @@ type seatWindow struct {
 	Live   bool
 }
 
-// seatIdentity is what a mux says about the captain it just seated: the window
-// (a Rex window, a Herdr tab), the block or pane the captain runs in, and the Pi
-// session file, where the mux reports one.
+// seatIdentity is what a mux says about the captain it just seated: the Rex
+// window, the block or pane the captain runs in, and the Pi session file, where
+// the mux reports one.
 type seatIdentity struct {
 	Window      string
 	Pane        string
@@ -64,22 +62,15 @@ func seatFor(mux string) (seat, error) {
 	switch mux {
 	case "rex":
 		return rexSeat{}, nil
-	case "herdr":
-		return herdrSeat{}, nil
 	}
-	return nil, mission.Problem("mux_unsupported", "deploy seats one plan in rex or herdr; --mux %q is neither", mux)
+	return nil, mission.Problem("mux_unsupported", "deploy seats one plan in rex; --mux %q is not rex", mux)
 }
 
-// The seat's waits are bounded: pi reaches the foreground once the login shell
-// has read the exec line, and a Herdr tab's shell has to be ready before the line
-// is typed into it. Neither wait may run forever, because a shell that never
-// listens and a captain that never starts are failures deploy reports, not races
-// it sleeps through. seatPoll and seatStartWait are shared, so one mux's seat
-// cannot wait twice as long as the other's; seatShellWait belongs to the Herdr
-// adapter, which is the only seat that still types into a shell.
+// The seat's waits are bounded: pi reaches the foreground once the window's
+// command has run. The wait may not run forever, because a captain that never
+// starts is a failure deploy reports, not a race it sleeps through.
 var (
 	seatPoll      = 100 * time.Millisecond
-	seatShellWait = 10 * time.Second
 	seatStartWait = 10 * time.Second
 )
 
