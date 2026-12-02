@@ -240,9 +240,11 @@ function rexSplit(cwd: string, files: string[], block: string): string | null {
 		"nvim", "--listen", shellQuote(socketPath),
 		...files.map(shellQuote),
 	].join(" ");
+	// Rex runs the `--` remainder as argv, not through a shell, so the line
+	// needs an explicit `sh -c`.
 	const splitArgs = [
 		"split", ...(scope ? ["-s", scope] : []), "-b", block,
-		"--split=right", "--focus=false", "--json", "--", line,
+		"--split=right", "--focus=false", "--json", "--", "sh", "-c", line,
 	];
 	let created = "";
 	try {
@@ -257,20 +259,20 @@ function rexSplit(cwd: string, files: string[], block: string): string | null {
 	return socketPath;
 }
 
-/** Read the block id out of a `rex split` JSON answer. */
+/** Read the block id out of a `rex split` / `rex window new` JSON answer. */
 function parseRexBlock(out: string): string | null {
 	try {
 		const parsed = JSON.parse(out) as {
-			block_id?: string;
-			block?: { block_id?: string };
-			result?: { block_id?: string; block?: { block_id?: string } };
+			block_ids?: unknown;
+			initial_windows?: Array<{ block_ids?: unknown }>;
 		};
-		const id =
-			parsed?.block_id ??
-			parsed?.block?.block_id ??
-			parsed?.result?.block_id ??
-			parsed?.result?.block?.block_id;
-		return typeof id === "string" && id !== "" ? id : null;
+		const direct = Array.isArray(parsed.block_ids) ? parsed.block_ids[0] : undefined;
+		if (typeof direct === "string" && direct !== "") return direct;
+		const initial = parsed.initial_windows?.[0]?.block_ids;
+		if (Array.isArray(initial) && typeof initial[0] === "string" && initial[0] !== "") {
+			return initial[0];
+		}
+		return null;
 	} catch {
 		return null;
 	}

@@ -117,7 +117,7 @@ try {
 		nvimOpen.__setExecSyncForTests((command, args) => {
 			calls.push([command, args]);
 			if (command === "rex" && args[0] === "split") {
-				return JSON.stringify({ block_id: "block:8" });
+				return JSON.stringify({ block_ids: ["block:8"] });
 			}
 			return "";
 		});
@@ -132,9 +132,10 @@ try {
 			"split", "-s", "session:9", "-b", "block:7", "--split=right",
 			"--focus=false", "--json",
 		]);
-		assert.equal(args[8], "--");
+		// Rex runs the remainder as argv, so the line goes through sh -c.
+		assert.deepEqual(args.slice(8, 11), ["--", "sh", "-c"]);
 		// The typed line starts the editor at the caller's cwd with an RPC socket.
-		const line = args[args.length - 1];
+		const line = args[11];
 		assert.match(line, /^cd '\/repo' && nvim --listen '.*pi-nvim-\d+-\d+\.sock' '\/repo\/notes\.md'$/);
 		const [entry] = readLog();
 		assert.match(entry, /outcome=split/);

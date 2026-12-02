@@ -142,13 +142,14 @@ fi
 if [[ -n "$REX_ANCHOR" ]] && command -v rex >/dev/null 2>&1; then
 	scope=()
 	[[ -n "${REX_SESSION:-}" ]] && scope=(-s "$REX_SESSION")
-	# `rex split` runs the command through the login shell, so one call places
-	# the block and starts the editor: nothing can race the new block's shell.
+	# Rex runs the `--` remainder as argv, not through a shell, so the line
+	# needs an explicit `sh -c`. One call places the block and starts the
+	# editor: nothing can race the new block's shell.
 	created="$(
 		timeout 5 rex split "${scope[@]}" -b "$REX_ANCHOR" \
 			--split=right --focus=false --json \
-			-- "cd $(printf '%q' "$CWD") && $NVIM_LINE" 2>/dev/null \
-			| python3 -c 'import sys,json;d=json.load(sys.stdin);print(d.get("block_id") or (d.get("block") or {}).get("block_id") or "")' 2>/dev/null || true
+			-- sh -c "cd $(printf '%q' "$CWD") && $NVIM_LINE" 2>/dev/null \
+			| python3 -c 'import sys,json;d=json.load(sys.stdin);b=(d.get("block_ids") or [""])[0];print(b or "")' 2>/dev/null || true
 	)"
 	if [[ -n "$created" ]]; then
 		log_launch split "$created" "$SOCKET"
