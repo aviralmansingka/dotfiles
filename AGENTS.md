@@ -36,16 +36,23 @@ checkout. A tab per worktree multiplies durable sessions, and a subagent inherit
 `pi/.pi/agent/extensions/worktree.ts` registers the `worktree`
 tool: it creates or reuses `~/.herdr/worktrees/<repo>/<type>-<slug>` from local `main` (always `--no-focus`) and
 opens that checkout as a tab in the repository's own session — `herdr pane run <pane> pi` under
-Herdr, `rex window new -s $REX_SESSION "π <slug>" --focus=false -c <checkout> -- pi "<task>"` under Rex. A Rex
+Herdr, `rex window new -s $REX_SESSION "π <slug>" --focus=false -c <checkout> -- pi "<prompt>"` under Rex. A Rex
 session is the analogue of a Herdr workspace, not of a worktree row, so a worktree never gets a session of its
 own; the tab
 is keyed by that label and reused on a repeat call. A reused worktree never starts a second pi.
 
-It takes `branch`, `base`, and a required, non-empty `task`, and it never spawns a subagent or registers a name.
+It takes `branch`, `base`, an optional `mode`, and a required, non-empty `task`, and it never spawns a subagent
+or registers a name. `task` means "context or task". Two modes:
+
+- `mode: "context"` (the default) seeds the tab with `task` as background only. The prompt it receives names the
+  branch, the path and the tab, tells it to report them and stop, and forbids reading the codebase, planning,
+  editing, writing markdown, and running checks. The tab then waits for the human's first instruction.
+- `mode: "work"` keeps the older behaviour: `task` is a job the tab starts at startup.
+
 A missing, empty, or whitespace-only task is refused before any Git or multiplexer call, so it creates no checkout
-and no tab; there is no idle mode. Under Rex, `task` rides in as pi's positional prompt (`-- pi "<task>"`), so the
-tab starts the work with no send racing shell startup; the result returns `details.cwd`, `details.block`,
-`details.dispatched`, and a copyable
+and no tab. Under Rex, the built prompt rides in as pi's positional argument (`-- pi "<prompt>"`), so the tab
+starts seeded with no send racing shell startup; the result returns `details.cwd`, `details.block`,
+`details.dispatched`, `details.promptMode`, the `seed`, and a copyable
 `rex send -b <block> '<text>' && rex send-key -b <block> enter` line. That line is the agent-to-agent channel: send
 text, then Enter, because `rex send` types without submitting. `rex capture -b <block>` reads the other side back.
 On the Herdr surface the task is not dispatched: the caller works at `details.cwd` with
@@ -57,9 +64,10 @@ is refused. Teardown after ship stays with `/cleanup`.
 `/worktree` is the human entry point, and it is a prompt template, not an extension command:
 `pi/.pi/agent/prompts/worktree.md`. The text after the command is either a branch (`feat/build-skill`) or a theme
 ("the changes in this conversation"). The agent derives the type and slug from that text and the conversation. It
-asks no questions and always passes `base: "main"` and a concrete `task`, so a worktree never starts from the
-current branch and never opens idle. It then reports the branch, the path, and the tab, and it continues the work
-in the session it just opened: steer that tab with the returned line, or work at `details.cwd`.
+asks no questions and always passes `base: "main"` and `mode: "context"` with a concrete `task` holding the
+context of the topic, so a worktree never starts from the current branch and never begins work on its own. It then
+reports the branch, the path, and the tab, and it stops. A follow-up steer continues from the same seed; the tab is
+not working and is not waiting to be watched.
 
 ## Captain prompt budget: deferred tools
 

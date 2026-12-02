@@ -1,5 +1,5 @@
 ---
-description: Start isolated work in a Pi tab for human follow-up
+description: Open an isolated Pi tab seeded with the topic, then wait for the human
 argument-hint: "[branch or theme]"
 ---
 Choose the dispatch surface from the current checkout. When the current
@@ -17,18 +17,16 @@ or a base.
   that name.
 - Otherwise derive `<type>/<slug>` from the text and the conversation. Pick the
   type from feat, fix, explore, chore, task.
-- Call the worktree tool with `base: "main"` and a required, non-empty
-  `task`. Include the goal, relevant context, and checks. The tool refuses a
-  missing, empty, or whitespace-only task, so always write one; there is no
-  idle tab.
+- Call the worktree tool with `base: "main"`, `mode: "context"`, and a
+  required, non-empty `task`. In that `task`, write the context of the thing
+  being worked on: the topic, what is already known, and the parts of the code
+  it touches. Do not write a job brief, a scope, a plan, or checks.
+- Pass `mode: "work"` only when the user asks for the work to start now.
 
-Opening a tab is not proof that the task was dispatched. Check the result:
+A context-mode tab greets the human with the branch, the path, and the tab, and
+then waits. That is the intended result. Do not send it an instruction, do not
+watch it, and do not do the work here.
 
-- If `details.dispatched` is true, the new Rex tab owns the task. Use the
-  returned steer line for follow-ups. Do not duplicate the work or poll it.
-- If dispatch did not happen, use the returned steer line if it targets an
-  existing Pi session. Otherwise, continue at `details.cwd` yourself or pass
-  it as the subagent's `cwd`. Run commands and edit files in that checkout.
-
-Do not do the task in the parent checkout. Report the branch, the path, and
-where the task is running.
+Report the branch, the path, and the tab, then stop and wait for the user's
+first instruction. If the user does ask for work now, use the returned steer
+line to send it; otherwise work at `details.cwd`, never in the parent checkout.

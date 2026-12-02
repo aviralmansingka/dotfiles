@@ -3,10 +3,18 @@
  * checkout, and open that checkout as a session: an unfocused Rex tab (or the
  * Herdr worktree pane) running an ordinary `pi` there.
  *
- * A `task` is required and dispatched into that tab: under Rex the tab starts
- * as `pi "<task>"`, and the ack returns a `rex send -b <block>` line that
+ * A `task` is required and reaches that tab: under Rex the tab starts as
+ * `pi "<prompt>"`, and the ack returns a `rex send -b <block>` line that
  * steers it later. A missing, empty, or whitespace-only task is refused before
- * any checkout or tab is made: there is no idle mode.
+ * any checkout or tab is made.
+ *
+ * Two modes, chosen by the optional `mode` parameter:
+ *   - `context` (DEFAULT): the tab is seeded with `task` as background only. It
+ *     reports the branch, the path and the tab, then waits for the human. It
+ *     does not read the codebase, plan, edit, or write markdown.
+ *   - `work`: `task` is a job and the tab starts it on startup.
+ * `task` therefore means "context or task"; the ack carries the same seed so a
+ * follow-up steer message continues from it.
  *
  * Why: an agent that edits directly in the main checkout moves the repo's
  * neutral `main` branch — the picker invariants, the line-diff totals
@@ -27,8 +35,9 @@
  *
  * No subagent. Nothing is spawned, registered, watched, or auto-exited, so
  * the tab carries no `PI_SUBAGENT_*` identity and never reports a completion
- * steer. The required `task` holds the work, and there is no `agent`
- * parameter, so a caller that wants a worker profile uses `subagent` instead.
+ * steer. The required `task` is the seed — context or job — and there is no
+ * `agent` parameter, so a caller that wants a worker profile uses `subagent`
+ * instead.
  *
  * Ownership: a fresh branch is marked `branch.<b>.piWorktree` in the repo's
  * local git config — the same pattern gh-dash-open-pr uses with
@@ -66,6 +75,50 @@ const DEFAULT_BRANCH_TYPE = "feat";
 const BRANCH_TYPES = ["feat", "fix", "explore", "chore", "task"] as const;
 const LABEL_MAX = 32;
 const OWNER_VALUE = "pi-worktree";
+
+/** How the spawned tab treats `task`: background seed, or a job to start. */
+export type WorktreeMode = "context" | "work";
+
+/** The tab waits for the human unless the caller explicitly asks for work. */
+export const DEFAULT_WORKTREE_MODE: WorktreeMode = "context";
+
+/** Resolve the `mode` parameter; anything but "work" means the safe default. */
+export function resolveWorktreeMode(input: unknown): WorktreeMode {
+	return input === "work" ? "work" : DEFAULT_WORKTREE_MODE;
+}
+
+/**
+ * Prompt handed to the tab's pi. In `work` mode the seed IS the job, unchanged
+ * from the older behaviour. In `context` mode the seed is background only, and
+ * the prompt forbids every kind of work so the tab stands by for the human.
+ */
+export function buildWorktreePrompt(opts: {
+	mode: WorktreeMode;
+	seed: string;
+	branch: string;
+	path: string;
+	tab: string;
+}): string {
+	if (opts.mode === "work") return opts.seed;
+	const background = opts.seed
+		.split("\n")
+		.map((line) => `| ${line}`)
+		.join("\n");
+	return [
+		`Background for branch ${opts.branch}, worktree ${opts.path}, tab "${opts.tab}".`,
+		"This is context only. It is not an instruction.",
+		"",
+		background,
+		"",
+		"Do exactly this much, then stop:",
+		`1. Report the branch (${opts.branch}), the path (${opts.path}), and the tab (${opts.tab}).`,
+		"2. End your turn and wait for the human's first instruction.",
+		"",
+		"In this first turn, do not read the codebase, do not plan, do not edit files,",
+		"do not write or update markdown, and do not run checks.",
+		"The human sends the first instruction when ready.",
+	].join("\n");
+}
 
 /** Which multiplexer this session runs under, or null when neither applies. */
 export type MuxSurface = "herdr" | "rex";
@@ -364,24 +417,25 @@ function rexWindowBlock(session: string, windowId: string): string | null {
  * a worktree is one more tab in the repo's session rather than a session of its
  * own. `--focus=false` keeps the human where they are, and the tab is keyed by
  * label so a repeat call reuses it instead of stacking a second one.
+ * `prompt` is what pi receives positionally; see `buildWorktreePrompt`.
  */
 export function openRexTab(
 	session: string,
 	branch: string,
 	cwd: string,
-	task: string,
+	prompt: string,
 ): { window: string; pane: string; created: boolean } {
 	const label = rexTabLabel(branch);
 	const existing = rexWindowByLabel(session, label);
 	if (existing) {
 		return { window: existing, pane: rexWindowBlock(session, existing) ?? "", created: false };
 	}
-	// The task rides in as pi's positional prompt, so the tab starts working it
+	// The prompt rides in as pi's positional argument, so the tab starts seeded
 	// without a typed line and without a send race against shell startup.
 	const out = mux("rex", [
 		"window", "new", "-s", session, label,
 		"--focus=false", "-c", cwd, "--json", "--", "pi",
-		task,
+		prompt,
 	]);
 	let parsed: any;
 	try {
@@ -415,19 +469,30 @@ const WorktreeParams = Type.Object({
 	),
 	task: Type.String({
 		description:
-			"Required. Concrete job for the worktree: goal, relevant context, and checks. New Rex " +
-			"tabs start with this prompt. Missing, empty, and whitespace-only tasks are refused; " +
-			"there is no idle mode. Use the current checkout or a `subagent` instead.",
+			"Required. The context or the task for the worktree: the topic being worked on in " +
+			"`context` mode, or the concrete job (goal, relevant context, checks) in `work` mode. " +
+			"New Rex tabs start seeded with this text. Missing, empty, and whitespace-only input " +
+			"is refused. Use the current checkout or a `subagent` instead when no Pi tab is needed.",
 	}),
+	mode: Type.Optional(
+		Type.Union([Type.Literal("context"), Type.Literal("work")], {
+			description:
+			'"context" (default): seed the tab with `task` as background only; it reports the ' +
+			'branch, the path and the tab, then waits for the human. "work": `task` is a job and ' +
+			"the tab starts it.",
+		}),
+	),
 });
 
 const DESCRIPTION =
 	"Open a Pi tab in a linked Git worktree based on local main. Use this when the user needs to " +
 	"review, steer, or resume work in its own tab and the work benefits from Git isolation. Honor " +
-	"explicit worktree requests and repository checkout rules. For other bounded work, use the " +
-	"current checkout or a subagent. On `main`, prefer this tool: it opens the owning tab. " +
-	"In a linked worktree, open no other tab; dispatch an interactive subagent with `cwd` set to " +
-	"that checkout. Pass a concrete `task` and check `details.dispatched`. If false, " +
+	"explicit worktree requests and repository checkout rules. The default `mode: \"context\"` " +
+	"seeds the tab with `task` as background and makes it wait for the human; pass " +
+	"`mode: \"work\"` only when the human asked for the job to start now. For other bounded " +
+	"work, use the current checkout or a subagent. On `main`, prefer this tool: it opens the " +
+	"owning tab. In a linked worktree, open no other tab; dispatch an interactive subagent with " +
+	"`cwd` set to that checkout. Pass a concrete `task` and check `details.dispatched`. If false, " +
 	"steer a running Pi with the returned line or continue at `details.cwd`, never in the parent " +
 	"checkout. Tear down with /cleanup after the work ships.";
 
@@ -438,7 +503,7 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 		description: DESCRIPTION,
 		promptSnippet:
 			"Open an isolated Pi tab for human follow-up or when the user or repo requires it. " +
-			"Pass a concrete `task` and continue the work in that checkout.",
+			"Pass a concrete `task`; the default context mode seeds the tab and waits for the human.",
 		parameters: WorktreeParams,
 		annotations: {
 			readOnlyHint: false,
@@ -455,17 +520,20 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 				details: { error: message, ...details },
 			});
 
-			// 0. Task guard — the tab exists to run one concrete job. Refuse a missing,
-			// empty, or whitespace-only task before any Git or multiplexer call, so a
-			// rejected input never leaves a checkout or a tab behind.
+			// 0. Task guard — the tab always carries a seed, either as background
+			// (context mode) or as a job (work mode). Refuse a missing, empty, or
+			// whitespace-only task before any Git or multiplexer call, so a rejected
+			// input never leaves a checkout or a tab behind.
 			const task = typeof params.task === "string" ? params.task.trim() : "";
 			if (!task) {
 				return fail(
-					"The worktree tool needs a non-empty `task`: the goal, relevant context, and " +
-						"checks for the work that runs in the new tab. There is no idle mode — use " +
-						"the current checkout, or `subagent` with a `cwd`, when no Pi tab is needed.",
+					"The worktree tool needs a non-empty `task`: the context or task for the new " +
+						"tab. In the default context mode it is background the tab waits on; in work " +
+						"mode it is the job it starts. Use the current checkout, or `subagent` with a " +
+						"`cwd`, when no Pi tab is needed.",
 				);
 			}
+			const tabMode = resolveWorktreeMode(params.mode);
 
 			// 1. Surface guard — Herdr drives worktrees through its workspace API;
 			// Rex has no worktree command, so this file runs git directly there.
@@ -571,8 +639,15 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 						{ branch, path: worktreePath, surface },
 					);
 				}
+				const prompt = buildWorktreePrompt({
+					mode: tabMode,
+					seed: task,
+					branch,
+					path: worktreePath,
+					tab: rexTabLabel(branch),
+				});
 				try {
-					const opened = openRexTab(rexSessionId, branch, worktreePath, task);
+					const opened = openRexTab(rexSessionId, branch, worktreePath, prompt);
 					rootPane = opened.pane;
 					surfaceSession = rexSessionId;
 					startedPi = opened.created;
@@ -662,7 +737,7 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 			const dispatched = startedPi && surface === "rex";
 			if (!dispatched && surface === "herdr") {
 				const dispatchWarning =
-					`the task was not dispatched: only Rex tabs take one. Work at ${worktreePath}, ` +
+					`the ${tabMode === "context" ? "context" : "task"} was not dispatched: only Rex tabs take one. Work at ${worktreePath}, ` +
 					`or hand it to \`subagent\` as \`cwd\`.`;
 				warning = warning ? `${warning}; ${dispatchWarning}` : dispatchWarning;
 			}
@@ -670,17 +745,32 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 				rootPane && surface === "rex"
 					? `\`rex send -b ${rootPane} '<text>' && rex send-key -b ${rootPane} enter\``
 					: null;
+			const noun = tabMode === "context" ? "context" : "task";
+			const modeLine =
+				tabMode === "context"
+					? "\n- mode: context (background seed only; the tab waits for the human)"
+					: "";
+			const seedLine =
+				tabMode === "context" ? `\n- seed: ${task.replace(/\n/g, "\n  ")}` : "";
 			const taskLine = dispatched
-				? "\n- task: dispatched to that tab's pi at startup"
+				? tabMode === "context"
+					? "\n- context: dispatched to that tab's pi as background; it reports the branch, path and tab, then waits"
+					: "\n- task: dispatched to that tab's pi at startup"
 				: surface === "herdr"
-					? "\n- task: not sent (Herdr panes do not take one)"
-					: `\n- task: not sent (the tab already existed)${steer ? ` — steer it with ${steer}` : ""}`;
+					? `\n- ${noun}: not sent (Herdr panes do not take one)`
+					: `\n- ${noun}: not sent (the tab already existed)${steer ? ` — steer it with ${steer}` : ""}`;
 			const steerLine = steer ? `\n- steer it: ${steer}` : "";
 			const closing = dispatched
-				? `That tab is working the task. Do not edit the parent checkout: keep the work in this ` +
-					`worktree, and send follow-ups with the steer line. Tear down with /cleanup from a session ` +
-					`in that worktree, or reopen it any time with ${reopenHint}.`
-				: `No task was sent and no subagent runs there. Do not edit the parent checkout: run commands ` +
+				? tabMode === "context"
+					? `That tab holds the context and is standing by: nothing has run there yet. Do not edit the ` +
+						`parent checkout: keep the work in this worktree, and send the human's first instruction with ` +
+						`the steer line. Tear down with /cleanup from a session in that worktree, or reopen it any ` +
+						`time with ${reopenHint}.`
+					: `That tab is working the task. Do not edit the parent checkout: keep the work in this ` +
+						`worktree, and send follow-ups with the steer line. Tear down with /cleanup from a session ` +
+						`in that worktree, or reopen it any time with ${reopenHint}.`
+				: `No ${tabMode === "context" ? "instruction" : "task"} was sent and no subagent runs there. ` +
+					`Do not edit the parent checkout: run commands ` +
 					`as \`cd ${worktreePath} && …\`, read and edit with absolute paths under it, or dispatch a ` +
 					`worker with \`subagent\` and \`cwd: ${worktreePath}\`. Tear down with /cleanup from a session ` +
 					`in that worktree, or reopen it any time with ${reopenHint}.`;
@@ -691,7 +781,7 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 						text:
 							`Worktree ${mode === "reused" ? "reused" : "created"}; session ${where}.\n` +
 							`- branch: ${branch}${mode === "created" ? ` (from ${base})` : ""}\n` +
-							`- path: ${worktreePath}${startHint}${taskLine}${steerLine}` +
+							`- path: ${worktreePath}${startHint}${modeLine}${seedLine}${taskLine}${steerLine}` +
 							(warning ? `\n- warning: ${warning}` : "") +
 							`\n\n${closing}`,
 					},
@@ -710,6 +800,8 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 					surface,
 					mode,
 					task,
+					promptMode: tabMode,
+					seed: task,
 					dispatched,
 					startedPi,
 					warning,
