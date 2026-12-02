@@ -54,12 +54,6 @@ H.run("workspace_spec", function()
   H.truthy(not vim.tbl_contains(members, unlisted) and not vim.tbl_contains(members, nofile),
     "the buffer list filters out unlisted and nofile buffers")
 
-  -- ── herdr identity survives bind_herdr ──────────────────────────────────
-  workspace.bind_herdr(second_tab, "w-herdr", "Herdr Label")
-  local got = workspace.get(second_tab)
-  H.eq(got.herdr_workspace_id, "w-herdr", "bind_herdr stores the workspace id")
-  H.eq(got.label, "beta", "bind_herdr keeps the tab label as the display label")
-
   -- ── snapshot / restore round trip ───────────────────────────────────────
   workspace.track(listed, second_tab) -- same buffer in two tabs must survive
   local snap = workspace.snapshot()
@@ -70,8 +64,6 @@ H.run("workspace_spec", function()
   end
   H.eq(by_cwd[tmp .. "/alpha"].label, "Alpha", "snapshot keeps labels")
   H.eq(by_cwd[tmp .. "/alpha"].buffers, { tmp .. "/alpha/one.lua" }, "snapshot stores buffer names")
-  H.eq(by_cwd[tmp .. "/beta"].herdr_workspace_id, "w-herdr", "snapshot keeps the herdr workspace id")
-  H.eq(by_cwd[tmp .. "/beta"].herdr_workspace_label, "Herdr Label", "snapshot keeps the herdr label")
 
   local restored = workspace.restore(snap)
   H.eq(restored, 2, "restore rebinds every snapshot entry")

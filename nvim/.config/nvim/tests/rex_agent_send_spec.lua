@@ -3,7 +3,7 @@
 -- Loads the WORKTREE copy of this config via the shared harness (env
 -- NVIM_TEST_CONFIG_ROOT or a walk up from this file), never a stowed
 -- ~/.config/nvim copy. Every rex call is stubbed through `rex.run`; no live
--- Rex, no live Herdr, no sleeps.
+-- Rex, no live multiplexer, no sleeps.
 
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
@@ -33,21 +33,24 @@ H.run("rex_agent_send_spec", function()
   local saved = {
     REX_SESSION = vim.env.REX_SESSION,
     REX_BLOCK = vim.env.REX_BLOCK,
-    HERDR_PANE_ID = vim.env.HERDR_PANE_ID,
   }
   local saved_run = rex.run
 
-  -- --- mux seam: the innermost mux owns the blocks ---
+  -- --- mux seam: a Rex block beside another Rex marker selects Rex ---
   vim.env.REX_SESSION = "session:test"
   vim.env.REX_BLOCK = "block:self"
-  vim.env.HERDR_PANE_ID = "w1:p1"
-  assert_eq(mux.kind(), "rex", "a Rex block inside a Herdr pane still resolves to Rex")
+  assert_eq(mux.kind(), "rex", "a Rex block with a session selects the Rex adapter")
 
   vim.env.REX_SESSION = ""
-  vim.env.REX_BLOCK = ""
-  assert_eq(mux.kind(), "herdr", "HERDR_PANE_ID alone selects the Herdr adapter")
+  vim.env.REX_SERVER = "socket:test"
+  assert_eq(mux.kind(), "rex", "a Rex block beside REX_SERVER still selects Rex")
 
-  vim.env.HERDR_PANE_ID = ""
+  vim.env.REX_SERVER = ""
+  vim.env.TERM_PROGRAM = ""
+  assert_eq(mux.kind(), nil, "a bare REX_BLOCK selects nothing")
+
+  vim.env.REX_BLOCK = ""
+  vim.env.TERM_PROGRAM = ""
   assert_eq(mux.kind(), nil, "no mux environment selects no adapter")
 
   -- --- rex.run: argv, decode, and failure ---

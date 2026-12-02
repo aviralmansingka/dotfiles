@@ -17,7 +17,7 @@ return {
             key = "w",
             desc = "Workspaces",
             action = function()
-              require("plugins.herdr.workspaces").open()
+              require("plugins.sidekick.internal").prompt_named_session("pi")
             end,
           },
           { icon = "󰊢 ", key = "g", desc = "LazyGit", action = ":lua Snacks.lazygit()" },

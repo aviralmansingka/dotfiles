@@ -80,7 +80,7 @@ INTENTIONAL_INHERIT = {
         },
     ],
     # Test harness: stderr passthrough lands in the suite runner's log.
-    # nvim-open.test.mjs needed entries while it staged fake herdr/nvim shell
+    # nvim-open.test.mjs needed entries while it staged fake shell
     # binaries; the rewritten suite drives the injected exec seam and spawns
     # nothing, so its entries were removed and the lint enforces the file again.
     "pi/.pi/agent/extensions/tool-call-renderer-public.test.mjs": [

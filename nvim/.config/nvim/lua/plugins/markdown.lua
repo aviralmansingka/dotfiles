@@ -56,7 +56,8 @@ return {
       linters = {
         ["markdownlint-cli2"] = {
           condition = function()
-            return not vim.b.herdr_scrollback
+            -- A terminal capture is not prose: never lint one.
+            return not vim.b.capture_buffer
           end,
           args = { "--config", vim.fn.expand("~/.markdownlint-cli2.yaml"), "-" },
         },
@@ -101,7 +102,6 @@ return {
     init = function()
       require("helpers.markdown_ansi").setup()
       require("helpers.mermaid_render").setup_inline()
-      require("helpers.herdr_scrollback").setup()
       -- Centered reading column for prose buffers (auto on wide windows).
       require("helpers.reader").setup()
     end,
@@ -250,27 +250,6 @@ return {
             format = "text",
             preview = "file",
             actions = {
-              backlog_agent = function(picker, item)
-                local work_items = require("helpers.vault_work_items")
-                local agent = work_items.send_to_backlog_agent(item)
-                if agent then
-                  picker:close()
-                  work_items.activate_backlog_agent(agent)
-                  vim.notify("Sent backlog item to " .. item.day, vim.log.levels.INFO)
-                end
-              end,
-            },
-            win = {
-              input = {
-                keys = {
-                  ["<c-a>"] = { "backlog_agent", mode = { "i", "n" } },
-                },
-              },
-              list = {
-                keys = {
-                  ["<c-a>"] = "backlog_agent",
-                },
-              },
             },
           })
         end,

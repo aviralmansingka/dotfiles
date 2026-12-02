@@ -1,4 +1,4 @@
--- Display-only Git branch lookup for Herdr-backed Sidekick sessions.
+-- Display-only Git branch lookup for Sidekick sessions.
 local M = {}
 
 local function system(cmd, cwd)

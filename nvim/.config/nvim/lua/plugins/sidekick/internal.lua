@@ -18,7 +18,7 @@ for rank, tool in ipairs(M.agent_order) do
   M.agent_rank[tool] = rank
 end
 
---- Env var passed to named Herdr agents so native tool integrations can keep
+--- Env var passed to named agents so native tool integrations can keep
 --- distinguishing named tools when Sidekick inspects their processes.
 M.named_env_var = "SIDEKICK_NAMED_SESSION"
 
@@ -76,7 +76,7 @@ end
 ---@param terminal_id? string
 function M.toggle_tool_session(name, focus, terminal_id)
   M.hide_tool_sessions(name)
-  local filter = terminal_id and { session = "herdr:" .. terminal_id } or nil
+  local filter = terminal_id and { session = terminal_id } or nil
   require("sidekick.cli").toggle({ name = name, focus = focus ~= false, filter = filter })
 end
 
@@ -110,7 +110,7 @@ function M.make_tool(cmd, cwd, url, extra)
   else
     out = { cmd = { cmd }, url = url }
   end
-  -- Unwrapped argv (executable + args) for backends like Herdr that launch the
+  -- Unwrapped argv (executable + args) for backends that launch the
   -- kind's canonical executable themselves and set cwd on the pane.
   out.raw_cmd = type(cmd) == "table" and vim.deepcopy(cmd) or { cmd }
   if extra then
@@ -205,44 +205,14 @@ function M.start_named_session(tool, label, cwd)
   local slug = M.normalize_label(label)
   local name = tool .. "-" .. slug
   local requested_cwd = M.normalize_cwd(cwd) or vim.fn.getcwd()
-  local herdr = require("plugins.sidekick.herdr")
-  local context = herdr.git_context(requested_cwd)
-  local existing, listed = herdr.agent_for_worktree(requested_cwd, context and context.branch == "main" and name or nil)
-  if listed == false then
-    vim.notify("Sidekick: could not verify whether this worktree already owns a durable session", vim.log.levels.ERROR)
-    return
-  end
-  if existing then
-    local target = existing.agent
-    if not (existing.name or ""):match("^sk%-") then
-      local registry = require("plugins.sidekick.registry")
-      registry.rehydrate()
-      local parsed = registry.parse_session_name(existing.name)
-      target = parsed and parsed.label or target
-    end
-    if target then
-      M.toggle_tool_session(target, true, existing.terminal_id)
-      require("plugins.sidekick.last_session").record(target)
-      vim.notify(string.format("Sidekick: reusing %s for this worktree", existing.name or target), vim.log.levels.INFO)
-      return
-    end
-    vim.notify("Sidekick: this worktree already owns a session", vim.log.levels.WARN)
-    return
-  end
   if slug == "" then
     vim.notify("Sidekick: session label cannot be empty", vim.log.levels.WARN)
     return
   end
   local config = require("sidekick.config")
   local command = M.tool_command_for_named_session(tool, slug)
-  local workspace_ok, workspace_id = pcall(
-    vim.api.nvim_tabpage_get_var,
-    vim.api.nvim_get_current_tabpage(),
-    "herdr_workspace_id"
-  )
   local extra = {
     env = { [M.named_env_var] = slug },
-    herdr_workspace_id = workspace_ok and type(workspace_id) == "string" and workspace_id or nil,
     is_proc = M.is_proc_named(slug),
   }
   config.cli.tools[name] =

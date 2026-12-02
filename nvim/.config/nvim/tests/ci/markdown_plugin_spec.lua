@@ -235,9 +235,7 @@ H.run("markdown_plugin_spec", function()
   restore_notify()
 
   -- ── init(): fence detection for auto-render + parser wiring ──────────────
-  -- herdr_scrollback is another cluster's module; stub it so this case owns
   -- only the markdown-layer wiring.
-  package.loaded["helpers.herdr_scrollback"] = { setup = function() end }
   rm.init()
 
   H.eq(rm.opts.custom_handlers.markdown.parse, require("helpers.markdown_markers").parse,
@@ -270,9 +268,9 @@ H.run("markdown_plugin_spec", function()
   local md_lint = lint.opts.linters["markdownlint-cli2"]
   H.eq(md_lint.args, { "--config", fake_home .. "/.markdownlint-cli2.yaml", "-" },
     "markdownlint runs with the user config against stdin")
-  vim.b.herdr_scrollback = true
-  H.eq(md_lint.condition(), false, "herdr scrollback buffers skip markdownlint")
-  vim.b.herdr_scrollback = nil
+  vim.b.capture_buffer = true
+  H.eq(md_lint.condition(), false, "capture buffers skip markdownlint")
+  vim.b.capture_buffer = nil
   H.eq(md_lint.condition(), true, "ordinary buffers lint normally")
 end)
 

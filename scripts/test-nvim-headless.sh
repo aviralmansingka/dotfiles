@@ -2,11 +2,11 @@
 # Offline headless-Neovim regression suite (CI test-surface plan row X11).
 #
 # Runs every lua case under `nvim --headless -u NONE`: no plugin bootstrap, no
-# network, no stowed ~/.config resolution, no live tmux/herdr. Cases load the
+# network, no stowed ~/.config resolution, no live multiplexer. Cases load the
 # WORKTREE copy of the config via NVIM_TEST_CONFIG_ROOT / package.path and stub
-# every external process (herdr, vim.system, Snacks) before import.
+# every external process (rex, vim.system, Snacks) before import.
 #
-# Discovery: nvim/tests/ci/*_spec.lua by glob, plus the two wired specs in
+# Discovery: nvim/tests/ci/*_spec.lua by glob, plus the wired specs in
 # nvim/tests/. obsidian_spec runs twice (DST and UTC) because os.date cannot
 # switch time zones inside one process.
 set -euo pipefail
@@ -85,7 +85,6 @@ run_case() {
 total_start="$(now_ms)"
 
 # Wired existing specs (load the worktree copy via the shared harness).
-run_case "$config_root/tests/herdr_agent_send_spec.lua" "herdr_agent_send_spec" "UTC"
 run_case "$config_root/tests/rex_agent_send_spec.lua" "rex_agent_send_spec" "UTC"
 run_case "$config_root/tests/sidekick_ask_cli_spec.lua" "sidekick_ask_cli_spec" "UTC"
 

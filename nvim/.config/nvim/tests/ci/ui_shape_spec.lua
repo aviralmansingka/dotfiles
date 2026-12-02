@@ -3,7 +3,7 @@
 -- Offline, headless, deterministic: every plugin spec is dofile'd as a plain
 -- table under `nvim --headless -u NONE` and its opts keys are asserted
 -- against the invariant list below. No plugin bootstrap, no network, no
--- live tmux/herdr, no GUI.
+-- live multiplexer, no GUI.
 --
 -- Regression classes this suite pins:
 --   * treesitter.lua: the file's own `tbl_deep_extend` note — table opts

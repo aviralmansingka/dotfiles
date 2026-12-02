@@ -15,7 +15,6 @@ return {
     cli = {
       win = {
         config = function(terminal)
-          require("plugins.sidekick.view_focus").configure(terminal)
           require("plugins.sidekick.branding").apply(terminal)
         end,
         layout = "float",
@@ -29,7 +28,6 @@ return {
         },
       },
       mux = {
-        backend = "herdr",
         enabled = true,
       },
       tools = {
@@ -39,10 +37,8 @@ return {
     },
   },
   config = function(_, opts)
-    require("plugins.sidekick.herdr_backend").apply()
     require("sidekick").setup(opts)
     require("plugins.sidekick.nes_off").apply()
-    require("plugins.sidekick.view_focus").setup()
     local config = require("sidekick.config")
     for tool in pairs(config.cli.tools) do
       if not internal.tool_commands[tool] then
@@ -50,7 +46,6 @@ return {
       end
     end
     require("plugins.sidekick.select_patch").apply()
-    require("plugins.sidekick.registry").rehydrate()
     require("plugins.sidekick.branding").ensure_highlights()
     vim.api.nvim_create_autocmd("ColorScheme", {
       group = vim.api.nvim_create_augroup("plugins.sidekick.branding", { clear = true }),
@@ -158,7 +153,6 @@ return {
       desc = "Ask: yank answer on current line",
     },
     -- <leader>at and <leader>tt are intentionally NOT bound here: they are
-    -- overridden in plugins/herdr-agent.lua. Visual <leader>at prompts for an
     -- instruction and quotes the selection, with a Sidekick fallback;
     -- <leader>tt exists only in visual mode and targets the floating terminal.
     {

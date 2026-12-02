@@ -14,7 +14,4 @@ scripts/test-osc52.sh
 # needs a real PTY (pyte renders a live terminal)
 scripts/test-pi-hidden-thinking-render.py
 
-# needs a live tmux session with a sidekick picker
-scripts/test-sidekick-view-focus.lua
-
 # needs the sidekick.nvim plugin clone under ~/.local/share/nvim/lazy

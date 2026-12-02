@@ -75,8 +75,8 @@ function M.eligible(buf)
   if not vim.api.nvim_buf_is_valid(buf) then
     return false
   end
-  -- Herdr scrollback captures: :write replays the capture, not prose.
-  if vim.b[buf].herdr_scrollback then
+  -- A non-prose buffer: :write must not replay whatever it holds.
+  if vim.b[buf].capture_buffer then
     return false
   end
   -- Octo buffers hold review threads and diffs, not prose.

@@ -1,31 +1,27 @@
 -- Which multiplexer this Neovim runs inside, and the adapter that knows its CLI.
 --
--- Rex sets $REX_SESSION and $REX_BLOCK on every process in a block, so a nested
--- Herdr pane inside a Rex block still resolves to Rex: the innermost mux owns
--- the blocks. Nothing here talks to a mux; the adapters do.
+-- Rex sets $REX_SESSION and $REX_BLOCK on every process in a block; a pane the
+-- app re-attached keeps REX_BLOCK and another Rex marker but loses the session
+-- id, so the block is what identifies the surface. Nothing here talks to a mux;
+-- the adapter does.
 local M = {}
 
----@return "rex"|"herdr"|nil
+---@return "rex"|nil
 function M.kind()
-  local rex_session = vim.env.REX_SESSION
-  local rex_block = vim.env.REX_BLOCK
-  if rex_session and rex_session ~= "" and rex_block and rex_block ~= "" then
-    return "rex"
+  local block = vim.env.REX_BLOCK
+  if not block or block == "" then
+    return nil
   end
-  if vim.env.HERDR_PANE_ID and vim.env.HERDR_PANE_ID ~= "" then
-    return "herdr"
-  end
-  return nil
+  local marked = (vim.env.REX_SESSION or "") ~= ""
+    or (vim.env.REX_SERVER or "") ~= ""
+    or (vim.env.TERM_PROGRAM or "") == "rex"
+  return marked and "rex" or nil
 end
 
 ---@return table|nil adapter
 function M.backend()
-  local kind = M.kind()
-  if kind == "rex" then
+  if M.kind() == "rex" then
     return require("plugins.agent.rex")
-  end
-  if kind == "herdr" then
-    return require("plugins.agent.herdr")
   end
   return nil
 end

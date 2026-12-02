@@ -10,7 +10,7 @@ coverage inventory, and known gaps.
 
 Companion suite: scripts/test-repo-config.py already covers SKILL.md
 frontmatter well-formedness, install.sh<->stow parity, gh-dash config,
-pi settings JSON validity, herdr TOML keys, and the Brewfile. This suite
+pi settings JSON validity and the Brewfile. This suite
 does not repeat those checks; it locks the surfaces that suite does not
 touch:
 

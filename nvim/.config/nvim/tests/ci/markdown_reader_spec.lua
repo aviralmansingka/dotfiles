@@ -1,6 +1,6 @@
 -- lua/helpers/reader.lua, exercised headless with a real window layout.
 -- Guards the centered reader column:
---   * the eligibility rules (herdr scrollback, octo, non-prose buftypes);
+--   * the eligibility rules (terminal captures, octo, non-prose buftypes);
 --   * the column arithmetic (the 'textwidth' the prose wraps at, window - 8,
 --     auto wherever it fits; a buffer without 'textwidth' falls back to 100,
 --     and a wider table or diagram line sets the column on its midpoint);
@@ -64,8 +64,8 @@ H.run("markdown_reader_spec", function()
   H.eq(reader.eligible(octo_name), false, "an octo:// buffer never uses the column")
 
   local scrollback = prose_buf()
-  vim.b[scrollback].herdr_scrollback = true
-  H.eq(reader.eligible(scrollback), false, "herdr scrollback captures never use the column")
+  vim.b[scrollback].capture_buffer = true
+  H.eq(reader.eligible(scrollback), false, "capture buffers never use the column")
 
   local quickfix = prose_buf()
   vim.bo[quickfix].buftype = "quickfix"
@@ -224,10 +224,10 @@ H.run("markdown_reader_spec", function()
   H.eq(win_count(), 1, "an octo buffer never auto-enables")
 
   local scrollback_buf = prose_buf()
-  vim.b[scrollback_buf].herdr_scrollback = true
+  vim.b[scrollback_buf].capture_buffer = true
   vim.api.nvim_win_set_buf(vim.api.nvim_get_current_win(), scrollback_buf)
   reader.maybe_auto(vim.api.nvim_get_current_win())
-  H.eq(win_count(), 1, "a herdr scrollback buffer never auto-enables")
+  H.eq(win_count(), 1, "a capture buffer never auto-enables")
 
   -- ── a resize re-cuts the fillers ────────────────────────────────────────
   local prose = prose_buf()

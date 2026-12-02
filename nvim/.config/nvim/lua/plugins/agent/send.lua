@@ -1,25 +1,16 @@
 -- Send the current buffer (or visual selection) to the agent that runs beside
 -- this Neovim, whichever multiplexer carries it.
 --
--- The mux seam is `plugins.agent.mux`: Rex when `$REX_SESSION`/`$REX_BLOCK` are
--- set, Herdr when `$HERDR_PANE_ID` is, and no adapter otherwise. The adapters
+-- The mux seam is `plugins.agent.mux`: Rex when a `$REX_BLOCK` sits beside
+-- another Rex marker, and no adapter otherwise. The adapters
 -- resolve a target and deliver text; this module owns only the payload: the
 -- header, the 64 KiB cap, and the Markdown quote for an instructed selection.
 --
 -- With no agent beside this Neovim, the caller's fallback runs (the Sidekick
 -- "Send This" stack), so `<leader>at` still does something useful.
 local mux = require("plugins.agent.mux")
-local herdr = require("plugins.agent.herdr")
 
 local M = {}
-
--- Back-compat: the Herdr helpers were this module's public surface before the
--- mux seam existed, and the headless specs still assert them here.
-M.agent_statuses = herdr.agent_statuses
-M.current_pane_id = herdr.current_pane_id
-M.is_agent_pane = herdr.is_agent_pane
-M.find_agent_pane = herdr.find_agent_pane
-M.resolve_target = herdr.resolve
 
 -- Guard against pasting a giant buffer into an agent prompt.
 M.max_bytes = 64 * 1024

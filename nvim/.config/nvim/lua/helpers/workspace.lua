@@ -6,8 +6,6 @@ local vars = {
   cwd = "workspace_cwd",
   label = "workspace_label",
   buffers = "workspace_buffers",
-  herdr_id = "herdr_workspace_id",
-  herdr_label = "herdr_workspace_label",
 }
 
 local function tab_get(tab, name)
@@ -34,14 +32,10 @@ end
 function M.get(tab)
   tab = tab or vim.api.nvim_get_current_tabpage()
   local cwd = tab_get(tab, vars.cwd)
-  local herdr_id = tab_get(tab, vars.herdr_id)
   if type(cwd) ~= "string" or cwd == "" then
-    if type(herdr_id) ~= "string" or herdr_id == "" then
-      return nil
-    end
-    cwd = normalize(vim.fn.getcwd(-1, vim.api.nvim_tabpage_get_number(tab)))
+    return nil
   end
-  local label = tab_get(tab, vars.label) or tab_get(tab, vars.herdr_label)
+  local label = tab_get(tab, vars.label)
   if type(label) ~= "string" or label == "" then
     label = vim.fn.fnamemodify(cwd, ":t")
   end
@@ -49,7 +43,6 @@ function M.get(tab)
     tab = tab,
     cwd = normalize(cwd),
     label = label,
-    herdr_workspace_id = type(herdr_id) == "string" and herdr_id ~= "" and herdr_id or nil,
   }
 end
 
@@ -62,13 +55,6 @@ function M.bind(tab, cwd, label)
     vim.cmd("tcd " .. vim.fn.fnameescape(cwd))
   end
   return M.get(tab)
-end
-
-function M.bind_herdr(tab, workspace_id, label)
-  local workspace = M.get(tab)
-  tab_set(tab, vars.herdr_id, workspace_id)
-  tab_set(tab, vars.herdr_label, label or (workspace and workspace.label) or workspace_id)
-  vim.cmd.redrawtabline()
 end
 
 function M.buffers(tab)
@@ -182,8 +168,6 @@ function M.snapshot()
         cwd = workspace.cwd,
         label = workspace.label,
         buffers = buffers,
-        herdr_workspace_id = workspace.herdr_workspace_id,
-        herdr_workspace_label = tab_get(tab, vars.herdr_label),
       }
     end
   end
@@ -210,10 +194,6 @@ function M.restore(snapshot)
           end
         end
         tab_set(tab, vars.buffers, buffers)
-        if type(entry.herdr_workspace_id) == "string" and entry.herdr_workspace_id ~= "" then
-          tab_set(tab, vars.herdr_id, entry.herdr_workspace_id)
-          tab_set(tab, vars.herdr_label, entry.herdr_workspace_label or entry.label)
-        end
         restored = restored + 1
       end
     end
