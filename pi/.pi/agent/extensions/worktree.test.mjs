@@ -61,7 +61,7 @@ try {
 	assert.equal(ext.labelFor("fix/a-very-long-slug-that-runs-past-the-label-cap-of-32"), "a-very-long-slug-that-runs-past-");
 	assert.equal(ext.normalizeBranch("dark-mode"), "feat/dark-mode");
 	assert.equal(ext.normalizeBranch("feat/dark-mode"), "feat/dark-mode");
-	assert.equal(ext.normalizeBranch("explore/herdr-plannotator"), "explore/herdr-plannotator");
+	assert.equal(ext.normalizeBranch("explore/rex-plannotator"), "explore/rex-plannotator");
 	assert.equal(ext.rexTabLabel("feat/dark-mode"), "π dark-mode");
 	for (const bad of ["", "   ", "docs/readme", "feat/a..b", "feat/", "feat/x@y"]) {
 		assert.throws(() => ext.normalizeBranch(bad), `refuses ${JSON.stringify(bad)}`);
