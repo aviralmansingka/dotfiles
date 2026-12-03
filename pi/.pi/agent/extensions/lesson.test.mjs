@@ -261,6 +261,8 @@ if (existsSync("/proc")) {
 		process.env.REX_SESSION = "session:1";
 		assert.ok(waitForListen(listener.pid), "the fake nvim listener must expose --listen");
 		writeFileSync(join(stateDir, "editor-pid"), String(listener.pid));
+		// The editor is reachable through the socket it exports.
+		process.env.NVIM_LISTEN_ADDRESS = join(stateDir, "listener.sock");
 
 		const sessionDir = mkdtempSync(join(tmpdir(), "lesson-ed-"));
 		const editorCtx = {
@@ -288,6 +290,7 @@ if (existsSync("/proc")) {
 		else process.env.XDG_RUNTIME_DIR = savedXdg;
 		delete process.env.REX_BLOCK;
 		delete process.env.REX_SESSION;
+		delete process.env.NVIM_LISTEN_ADDRESS;
 	}
 } else {
 	console.log("skip fake-editor opened path (no /proc)");

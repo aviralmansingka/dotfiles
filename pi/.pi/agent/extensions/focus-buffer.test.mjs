@@ -242,6 +242,9 @@ if (existsSync("/proc")) {
 		process.env.FAKE_NVIM_STATE = stateDir;
 		assert.ok(waitForListen(listener.pid), "the fake nvim listener must expose --listen");
 		writeFileSync(join(stateDir, "editor-pid"), String(listener.pid));
+		// resolveEditor reads the socket the editor exported; there is no pane
+		// scan any more, so the listener names itself here.
+		process.env.NVIM_LISTEN_ADDRESS = join(stateDir, "listener.sock");
 
 		const shown = showNodeBuffer("session-abc", "Node A", "Node A", "body");
 		assert.equal(shown.ok, true, shown.message);
@@ -276,6 +279,7 @@ if (existsSync("/proc")) {
 		else process.env.XDG_RUNTIME_DIR = savedHarnessXdg;
 		delete process.env.REX_BLOCK;
 		delete process.env.REX_SESSION;
+		delete process.env.NVIM_LISTEN_ADDRESS;
 		delete process.env.FAKE_NVIM_STATE;
 	}
 } else {
