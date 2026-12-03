@@ -155,13 +155,10 @@ if [ -n "$key" ]; then
     log tab-failed "$key $url $out"
 fi
 
-bounds=$(cfg layerBounds) || bounds="0.1,0.1,0.8,0.7"
-focus=$(cfg layerFocus) || focus="true"
-
 if [ -n "$window" ]; then
-    body=$(printf '{"session_id":"%s","window_id":"%s","focus":%s,"bounds":[%s],"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["terminal-browser","open","%s"]}}}}' "$sid" "$window" "$focus" "$bounds" "$url")
+    body=$(printf '{"session_id":"%s","window_id":"%s","bounds":[0.1,0.1,0.8,0.7],"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["terminal-browser","open","%s"]}}}}' "$sid" "$window" "$url")
 else
-    body=$(printf '{"session_id":"%s","focus":%s,"bounds":[%s],"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["terminal-browser","open","%s"]}}}}' "$sid" "$focus" "$bounds" "$url")
+    body=$(printf '{"session_id":"%s","bounds":[0.1,0.1,0.8,0.7],"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["terminal-browser","open","%s"]}}}}' "$sid" "$url")
 fi
 
 if reply=$(rex api call session.new_layer "$body" 2>&1); then

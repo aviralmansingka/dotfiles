@@ -51,25 +51,7 @@ build with `clang`.
   host equals an entry or ends with `.<entry>`.
 - `passkeyFallback` defaults to `true`. After the layer opens, the router probes
   the page and hands it to `fallbackApp` when the page asks for a passkey.
-- `layerBounds` defaults to `0.1,0.1,0.8,0.7`, the `[x, y, w, h]` fractions of
-  the window the layer covers.
-- `layerFocus` defaults to `true`, which makes the window active and focuses the
-  browser block. Set it to `false` to leave focus where it was.
-
-## Managing the layer
-
-A router layer is an ordinary Rex floating layer, so the existing shortcuts work
-on it unchanged:
-
-| Shortcut | Action |
-| --- | --- |
-| `cmd+shift+j` / `cmd+shift+k` | cycle floating layers, hiding the rest |
-| `ctrl+a>m` | minimize the focused layer |
-| `ctrl+a>shift+m` | minimize every layer |
-| `cmd+shift+=` / `cmd+shift+-` | grow or shrink the focused block |
-
-Because `layerFocus` is on, a freshly opened page is the focused layer, so a
-cycle or minimize acts on it straight away.
+- The layer uses bounds `[0.1, 0.1, 0.8, 0.7]`, fixed in `scripts/tb-router`.
 
 ## Passkey fallback
 
