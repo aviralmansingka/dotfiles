@@ -1,6 +1,6 @@
 {
-  "defaultProvider": "opengateway",
-  "defaultModel": "deepseek/deepseek-v4.1-flash-ultrafast",
+  "defaultProvider": "claude-code",
+  "defaultModel": "claude-opus-5-5",
   "defaultThinkingLevel": "max",
   "defaultTools": [
     "+tool_search",
