@@ -72,16 +72,7 @@ if [ -z "${sid:-}" ]; then
     [ -n "$sid" ] || fallback
 fi
 
-# Anchor the layer to the session's active window. Without it Rex picks a
-# window itself and the page can surface in a tab the human is not looking at.
-window=$(rex api call session.view "{\"session_id\":\"$sid\"}" 2>/dev/null |
-    sed -n 's/.*"active_window_id": *"\(window:[^"]*\)".*/\1/p' | head -1)
-
-if [ -n "$window" ]; then
-    body=$(printf '{"session_id":"%s","window_id":"%s","bounds":[0.1,0.1,0.8,0.7],"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["terminal-browser","open","%s"]}}}}' "$sid" "$window" "$url")
-else
-    body=$(printf '{"session_id":"%s","bounds":[0.1,0.1,0.8,0.7],"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["terminal-browser","open","%s"]}}}}' "$sid" "$url")
-fi
+body=$(printf '{"session_id":"%s","bounds":[0.1,0.1,0.8,0.7],"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["terminal-browser","open","%s"]}}}}' "$sid" "$url")
 
 # A page that asks for a passkey can never finish here: terminal-browser reports
 # isUserVerifyingPlatformAuthenticatorAvailable() === false. Detect it after the
@@ -122,7 +113,7 @@ if reply=$(rex api call session.new_layer "$body" 2>&1); then
         log passkey-fallback "${layer:-unknown} $url"
         fallback
     fi
-    log layer "${layer:-unknown} ${window:-no-window} $url"
+    log layer "${layer:-unknown} $url"
     exit 0
 fi
 
