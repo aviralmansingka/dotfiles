@@ -253,10 +253,13 @@ if (existsSync("/proc")) {
 	};
 	const savedHarnessTmpdir = process.env.TMPDIR;
 	const savedHarnessXdg = process.env.XDG_RUNTIME_DIR;
+	const savedListen = process.env.NVIM_LISTEN_ADDRESS;
 	try {
 		process.env.PATH = `${binDir}:${originalPath}`;
 		process.env.TMPDIR = harnessTmp;
 		process.env.XDG_RUNTIME_DIR = runDir;
+		// focus-buffer resolves the editor from NVIM_LISTEN_ADDRESS (no pane scan).
+		process.env.NVIM_LISTEN_ADDRESS = join(stateDir, "listener.sock");
 		process.env.FAKE_HERDR_STATE = stateDir;
 		process.env.FAKE_NVIM_STATE = stateDir;
 		assert.ok(waitForListen(listener.pid), "the fake nvim listener must expose --listen");
@@ -294,6 +297,8 @@ if (existsSync("/proc")) {
 		if (savedHarnessXdg === undefined) delete process.env.XDG_RUNTIME_DIR;
 		else process.env.XDG_RUNTIME_DIR = savedHarnessXdg;
 		delete process.env.FAKE_HERDR_STATE;
+		if (savedListen === undefined) delete process.env.NVIM_LISTEN_ADDRESS;
+		else process.env.NVIM_LISTEN_ADDRESS = savedListen;
 		delete process.env.FAKE_NVIM_STATE;
 	}
 } else {

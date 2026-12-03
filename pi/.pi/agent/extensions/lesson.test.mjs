@@ -279,10 +279,13 @@ if (existsSync("/proc")) {
 	const savedPath = process.env.PATH;
 	const savedTmpdir = process.env.TMPDIR;
 	const savedXdg = process.env.XDG_RUNTIME_DIR;
+	const savedListen = process.env.NVIM_LISTEN_ADDRESS;
 	try {
 		process.env.PATH = `${binDir}:${savedPath}`;
 		process.env.TMPDIR = harnessTmp;
 		process.env.XDG_RUNTIME_DIR = runDir;
+		// focus-buffer resolves the editor from NVIM_LISTEN_ADDRESS (no pane scan).
+		process.env.NVIM_LISTEN_ADDRESS = join(stateDir, "listener.sock");
 		process.env.FAKE_HERDR_STATE = stateDir;
 		assert.ok(waitForListen(listener.pid), "the fake nvim listener must expose --listen");
 		writeFileSync(join(stateDir, "editor-pid"), String(listener.pid));
@@ -312,6 +315,8 @@ if (existsSync("/proc")) {
 		if (savedXdg === undefined) delete process.env.XDG_RUNTIME_DIR;
 		else process.env.XDG_RUNTIME_DIR = savedXdg;
 		delete process.env.FAKE_HERDR_STATE;
+		if (savedListen === undefined) delete process.env.NVIM_LISTEN_ADDRESS;
+		else process.env.NVIM_LISTEN_ADDRESS = savedListen;
 	}
 } else {
 	console.log("skip fake-editor opened path (no /proc)");
