@@ -300,13 +300,13 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     },
   });
   pi.registerCommand("missions", {
-    description: "Open the mission desk in a Herdr pane",
+    description: "Open the mission desk in a Rex block of its own",
     handler: async (_args, ctx) => {
       // The Go desk owns its terminal, so it runs in a pane of its own and the
-      // command draws no picker here. Outside Herdr there is no pane to host
+      // command draws no picker here. Outside Rex there is no block to host
       // it, so the command reports that instead of falling back to a picker.
       try { ctx.ui.notify("Mission desk opened in " + (await bridge.openDesk()) + ".", "info"); }
-      catch (e: any) { ctx.ui.notify("The mission desk needs a Herdr pane: " + e.message, "warning"); }
+      catch (e: any) { ctx.ui.notify("The mission desk needs a Rex block: " + e.message, "warning"); }
     },
   });
 }

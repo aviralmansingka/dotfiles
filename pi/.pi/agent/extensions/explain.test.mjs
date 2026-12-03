@@ -16,7 +16,7 @@ const stubTui = join(tempRoot, "pi-tui.cjs");
 // explain imports md-log (journal shortcut), which imports nvim-open and
 // focus-buffer. Stub md-log itself via the jiti alias so the h/H shortcut
 // path never reaches a real journal file, editor socket, or pane — the test
-// stays hermetic even on a machine with a live herdr/nvim (the homelab).
+// stays hermetic even on a machine with a live editor (the homelab).
 const stubMdLog = join(tempRoot, "md-log.cjs");
 writeFileSync(stubMdLog, `
 exports.openNodeView = async () => ({ mode: "node", message: "node view" });
