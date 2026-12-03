@@ -411,5 +411,5 @@ choice, and an unrecorded one is a defect.
   corridor — add a level, never delete a relation.
 - No evidence for a relation — it is not drawn. Say which claim is
   unsupported and where you looked.
-- Outside Herdr (`HERDR_ENV` unset) — render to `--check` plus text dumps
+- Outside Rex (`REX_BLOCK` unset) — render to `--check` plus text dumps
   and say the pane capture did not run.

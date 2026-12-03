@@ -72,7 +72,7 @@ subagent gate fails on `rex`, and lifecycle calls fail with `spawn mission
 ENOENT`. Verify a seat with `command -v pi rex mission` in the captain's own
 block. A captain moved between multiplexers keeps its transcript but not its
 binding, so re-attach after the move; without it every call warns `Restore the
-mission's Herdr attachment before continuing`. Full contract:
+mission's attachment before continuing`. Full contract:
 `docs/pi-missions.md` § Seating a captain.
 
 ## Ask the commander
@@ -110,21 +110,21 @@ delivered asks. Full contract: `docs/pi-missions.md` § Ask the commander.
 ## Launch or attach in Pi
 
 Discover the deferred `mission` tool through `tool_search`. Humans can use
-`/missions` to open the mission desk in a Herdr pane, or
+`/missions` to open the mission desk in a Rex block, or
 `/mission start REPO/SLUG`. The desk is one mission list and one detail pane:
 `tab` moves the keys between them, `[` / `]` walk the list's state lane or the
 detail's five views, and `L` asks for a launch.
 
 - `mission {action:"start", handle:"REPO/SLUG"}` prepares the mission worktree
   (`mission workspace`) and hands the launch to the CLI: `mission deploy
-  REPO/SLUG --mux rex|herdr`, whichever mux this session runs in. The CLI seats
+  REPO/SLUG --mux rex`. The CLI seats
   the army session and the captain's window, and
   the worker it seats is a full Pi agent, not a subagent: no subagent identity,
   loadout, timer, or watchdog. The tool then reads the runtime back from
   `mission show`; a repeat press reports the live seat instead of a second one.
 - `mission {action:"attach", handle:"REPO/SLUG"}` adopts the current existing Pi
   session. It must already run at the root of an unowned non-main linked worktree,
-  in a Herdr pane whose cwd is that worktree (the shared `army` workspace holds
+  in a Rex block whose cwd is that worktree (the shared `army` session holds
   every captain, so the pane's cwd is the binding, not the workspace). It cannot
   move a live session's cwd.
 - `mission {action:"status", handle:"REPO/SLUG"}` and `action:"steps"` inspect work.
@@ -148,14 +148,14 @@ eligible step without a human message, and stops only at checkpoints, reviews,
 explicit. At a review, wait for the user to decide and direct continuation.
 
 One mission owns one persistent linked worktree and one durable Pi owner in one
-seat. In Herdr every mission's captain shares the `army` workspace (one tab per
+seat. Every mission's captain shares the `army` session (one tab per
 captain); in Rex the army session holds one captain window per mission, and each
 captain's troopers float inside its own window. Attempts
 belong to steps, not to new worktrees.
 Do not remove a worktree after a step. Never bypass a pending launch by launching
 again: a crash may have started the first session. Inspect its recorded session
-file and Herdr pane, then attach that session using the pending launch_id.
-A launch has one owner, the CLI, so a Rex mission and a Herdr mission cannot
+file and block, then attach that session using the pending launch_id.
+A launch has one owner, the CLI, so two seats cannot
 diverge: `mission deploy` reserves the intent, seats the captain, verifies that pi
 took the seat, retries the submit once, and acks. The seat's label is derived from
 the handle, so a second press focuses the live captain instead of seating
@@ -176,7 +176,7 @@ ordinary subagent: no mission identity, no timer, no watchdog.
   rank that sent it. Do not create a `mission-<slug>` Rex session, and never pass
   `session=mission-<slug>`: no such session exists, and a session argument moves
   the trooper out of the captain's window.
-- In Herdr the trooper opens as a tab beside the captain's tab.
+- The trooper opens as a tab beside the captain's tab.
 
 `PI_SUBAGENT_CWD` puts every trooper in the mission worktree, so a trooper call
 needs no `cwd`. The result of a trooper steers back to the captain that sent it.

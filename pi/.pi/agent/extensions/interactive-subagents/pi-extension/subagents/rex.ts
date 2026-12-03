@@ -1,7 +1,7 @@
 /**
  * Rex surface layer — tab, floating-layer and block control via `rex`.
  *
- * Mirrors the export contract of ./tmux.ts and ./herdr.ts so index.ts can
+ * Mirrors the export contract of ./tmux.ts so index.ts can
  * target any of the three through ./surface.ts. A launched subagent floats in
  * a layer over its parent's window, so the captain keeps the work in sight
  * without opening a tab per child. The rest of the extension addresses the
@@ -773,7 +773,7 @@ async function readProgramState(
 
 /**
  * Wait until the pi running in a block reports that it is at its prompt.
- * Mirrors ./herdr.ts: idle means ready, blocked fails the launch, and the
+ * Idle means ready, blocked fails the launch, and the
  * done sentinel means the child exited before it could take the prompt.
  */
 export async function waitForAgentReady(

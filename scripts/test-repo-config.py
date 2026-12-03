@@ -364,11 +364,6 @@ def check_install_stow():
             if "|| true" not in line:
                 problems.append(f"FAIL install.sh:{idx}: gh extension install "
                                 f"must keep `|| true` (idempotent, #199)")
-        if "herdr integration install codex" in line:
-            if "cmd:codex" not in guard_for_line(text, idx):
-                problems.append(f"FAIL install.sh:{idx}: herdr integration "
-                                f"install codex must stay behind a "
-                                f"`command -v codex` guard (#199)")
 
     if problems:
         return False, problems

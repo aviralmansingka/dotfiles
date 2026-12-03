@@ -225,7 +225,7 @@ Run `~/vault/scripts/verify-project-structure` after any project-structure chang
 ## Scope boundary
 
 This skill retrieves and edits vault content only. It never infers work from arbitrary prompts, creates worktrees,
-moves panes, launches execution crews, or renames Herdr workspaces, tabs, or agents. Use ordinary repository workflows
+moves blocks, launches execution crews, or renames sessions, tabs, or agents. Use ordinary repository workflows
 when the user explicitly asks to implement something described by a vault note.
 
 ## System cards

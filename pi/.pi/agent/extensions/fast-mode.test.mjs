@@ -4,7 +4,7 @@
 // PI_FAST_MODE=off at load, session override afterwards) and swaps Fireworks
 // models between base ids and their Fast router siblings. This suite pins the
 // payload rules, the sibling mapping, and the command contract — fake-only,
-// no live sessions, nvim, tmux, or herdr.
+// no live sessions, nvim, tmux, or rex.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
