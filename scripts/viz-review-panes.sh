@@ -5,10 +5,11 @@
 #   scripts/viz-review-panes.sh --round 02 [--baseline 01] [--case <case>]
 #                              [--bin /abs/rataflow-view] [--view N]
 #
-# Each tab gets two panes at natural zoom: the baseline round (left, "before")
-# and the evaluated round (right, "after"). --view picks which view pair to
-# show; panes.json records every available view so another pair can be opened
-# later. Panes stay open for the human: this script closes nothing.
+# Each tab is a Rex window in the caller's session (REX_SESSION), opened
+# unfocused, with two blocks at natural zoom: the baseline round (left,
+# "before") and the evaluated round (right, "after"). --view picks which view
+# pair to show; panes.json records every available view so another pair can be
+# opened later. Tabs stay open for the human: this script closes nothing.
 set -euo pipefail
 
 die() { printf 'viz-review-panes: %s\n' "$*" >&2; exit 1; }
@@ -23,13 +24,14 @@ while [ $# -gt 0 ]; do
     --before-bin) before_bin=${2:?}; shift 2 ;;
     --view) view=${2:?}; shift 2 ;;
     --repo) repo=${2:?}; shift 2 ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
 done
 [ -n "$round" ] || die "--round is required"
-[ "${HERDR_ENV:-}" = 1 ] || die "HERDR_ENV is not 1; review panes need Herdr"
-command -v herdr >/dev/null || die "herdr is not on PATH"
+[ -n "${REX_SESSION:-}" ] || die "REX_SESSION is not set; review tabs need a Rex session"
+command -v rex >/dev/null || die "rex is not on PATH"
+sess=$REX_SESSION
 command -v jq >/dev/null || die "jq is not on PATH"
 
 round_dir="$repo/docs/visualize-eval/rounds/$round"
@@ -94,6 +96,15 @@ collect_specs() { # collect_specs <case-dir> -> final spec paths, view order pre
   done
 }
 
+# Read the first block id out of a `rex window new` / `rex split` JSON answer.
+first_block() { jq -r '.block_ids[0] // .initial_windows[0].block_ids[0] // empty'; }
+
+# Type a command into a block and submit it (`rex send` types without Enter).
+run_in() { # run_in <block> <command line>
+  rex send -s "$sess" -b "$1" -- "$2" >/dev/null
+  rex send-key -s "$sess" -b "$1" enter >/dev/null
+}
+
 view_of() { # view_of <list-index> <dir> -> the Nth spec, empty when absent
   local wanted=$1 dir=$2 index=0 path
   while IFS= read -r path; do
@@ -114,33 +125,22 @@ for case_id in $cases; do
   before_spec=$(view_of "$view" "$before_dir" || true)
   [ -n "$after_spec" ] || { printf 'skip %s (no view %s after)\n' "$case_id" "$view" >&2; continue; }
 
-  # Bind the tab to the workspace that owns this checkout. Without an
-  # explicit --workspace, herdr attaches new tabs to the *focused*
-  # workspace, which can be a different worktree than the one running
-  # the review (seen in round 08: tabs landed in feat-learning-skills).
-  repo_root=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$repo")
-  repo_ws=$(herdr workspace list 2>/dev/null | jq -r \
-    --arg root "$repo_root" \
-    '.result.workspaces[]? | select(.worktree.checkout_path == $root) | .workspace_id' | head -1)
-  ws_args=()
-  [ -n "$repo_ws" ] && ws_args=(--workspace "$repo_ws")
-  created=$(herdr tab create --label "r$round $case_id v$view" --cwd "$repo" --no-focus "${ws_args[@]}")
-  tab=$(jq -r '.result.tab.tab_id // empty' <<<"$created")
-  root=$(jq -r '.result.root_pane.pane_id // empty' <<<"$created")
-  [ -n "$tab" ] && [ -n "$root" ] || die "could not create a tab for $case_id: $created"
+  # A new window in this Rex session; its first block is the left pane.
+  created=$(rex window new -s "$sess" "r$round $case_id v$view" --focus=false -c "$repo" --json)
+  root=$(first_block <<<"$created")
+  [ -n "$root" ] || die "could not create a tab for $case_id: $created"
+  tab=$(rex block inspect -s "$sess" "$root" --json | jq -r '.block.window_id // empty')
+  [ -n "$tab" ] || die "could not read the window id of block $root for $case_id"
 
   # Left: before, drawn by the baseline binary. Right: after, by the new one.
   if [ -n "$before_spec" ] && [ -n "$before_bin" ]; then
-    herdr pane run "$root" "$before_bin" "$before_spec" >/dev/null
-    herdr pane rename "$root" "before v$view" >/dev/null 2>&1 || true
+    run_in "$root" "$(printf '%q ' "$before_bin" "$before_spec")"
   else
-    herdr pane run "$root" "printf 'no renderable baseline view %s for %s\\n'" "$view" "$case_id" >/dev/null || true
+    run_in "$root" "printf 'no renderable baseline view %s for %s\\n' $(printf '%q %q' "$view" "$case_id")" || true
   fi
-  after_pane=$(herdr pane split "$root" --direction right --ratio 0.5 --cwd "$repo" --no-focus \
-    | jq -r '.result.pane.pane_id // empty')
+  after_pane=$(rex split -s "$sess" -b "$root" --split=right --focus=false --json | first_block)
   [ -n "$after_pane" ] || die "could not split a pane for $case_id"
-  herdr pane run "$after_pane" "$bin" "$after_spec" >/dev/null
-  herdr pane rename "$after_pane" "after v$view" >/dev/null 2>&1 || true
+  run_in "$after_pane" "$(printf '%q ' "$bin" "$after_spec")"
 
   before_all=$(collect_specs "$before_dir" | jq -R . | jq -s .)
   after_all=$(collect_specs "$after_dir" | jq -R . | jq -s .)
@@ -164,5 +164,5 @@ jq -n --arg round "$round" --arg baseline "$baseline" --arg bin "$bin" \
     note: "Panes stay open for human review. Left pane is the baseline round, right pane is the evaluated round.",
     cases: $cases}' > "$out_dir/panes.json"
 
-printf '\nreview tabs are open. Close one with: herdr tab close <tab-id>\n'
+printf '\nreview tabs are open. Close one with: rex window close -s %s <tab-id>\n' "$sess"
 printf 'manifest: %s\n' "$out_dir/panes.json"

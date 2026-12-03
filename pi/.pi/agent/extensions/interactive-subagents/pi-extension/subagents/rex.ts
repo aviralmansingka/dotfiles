@@ -1,8 +1,8 @@
 /**
  * Rex surface layer — tab, floating-layer and block control via `rex`.
  *
- * Mirrors the export contract of ./tmux.ts and ./herdr.ts so index.ts can
- * target any of the three through ./surface.ts. A launched subagent floats in
+ * Mirrors the export contract of ./tmux.ts so index.ts can target either
+ * through ./surface.ts. A launched subagent floats in
  * a layer over its parent's window, so the captain keeps the work in sight
  * without opening a tab per child. The rest of the extension addresses the
  * child by its block id (e.g. `block:01a1...`), which is Rex's pane.
@@ -773,7 +773,7 @@ async function readProgramState(
 
 /**
  * Wait until the pi running in a block reports that it is at its prompt.
- * Mirrors ./herdr.ts: idle means ready, blocked fails the launch, and the
+ * Idle means ready, blocked fails the launch, and the
  * done sentinel means the child exited before it could take the prompt.
  */
 export async function waitForAgentReady(
@@ -871,7 +871,7 @@ export function closeTabForPane(blockId: string): void {
 
 // ── Liveness ──
 
-/** Same contract as ./tmux.ts and ./herdr.ts. */
+/** Same contract as ./tmux.ts. */
 export interface PaneAgentProbe {
   paneExists: boolean;
   agentAlive: boolean | null;
@@ -960,7 +960,7 @@ function realDir(path: string): string | null {
  * Refuse to adopt a block that is not a safe subagent surface: the parent's
  * own block, a block where an agent already runs, a block that does not
  * exist, or a shell sitting in a different directory than the launch expects.
- * Same contract as the Herdr version, so index.ts can gate both identically.
+ * ./surface.ts dispatches here only under Rex; tmux refuses adoption outright.
  */
 export function assertAdoptablePane(paneId: string, expectCwd: string): void {
   requireRex();
@@ -1014,7 +1014,7 @@ export const __pollForExitTest__ = {
 
 /**
  * Poll until the subagent exits, with the same four-signal ladder and the
- * same three hard bounds as ./tmux.ts and ./herdr.ts:
+ * same three hard bounds as ./tmux.ts:
  * sidecar → sentinel file → screen sentinel → liveness fallback, bounded by
  * the hard deadline, the no-sighting grace window, and the read-failure
  * threshold.

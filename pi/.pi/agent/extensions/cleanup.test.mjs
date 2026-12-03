@@ -153,7 +153,7 @@ try {
 			"HEAD abc123",
 			"branch refs/heads/main",
 			"",
-			"worktree /home/user/.herdr/worktrees/dotfiles/fix-x",
+			"worktree /home/user/.local/share/rex/worktrees/dotfiles/fix-x",
 			"HEAD def456",
 			"branch refs/heads/fix-x",
 			"",

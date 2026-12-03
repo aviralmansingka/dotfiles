@@ -1,8 +1,8 @@
 ---
 name: nvimr
 description: >-
-  Drive a running Neovim session over its RPC socket: list sessions in Herdr
-  panes, open files, jump to lines, read buffers, get diagnostics, and run Ex
+  Drive a running Neovim session over its RPC socket: list sessions in Rex
+  blocks, open files, jump to lines, read buffers, get diagnostics, and run Ex
   commands. Use when the user asks to inspect or control an existing editor,
   check editor diagnostics, or says "in my editor" or "in Neovim".
 ---
@@ -11,8 +11,8 @@ description: >-
 
 Control a running neovim session through its RPC socket. The `nvimr` script
 auto-discovers the socket and runs lua via RPC, returning text output. It is
-**Herdr-aware**: it can enumerate nvim sessions running inside Herdr panes and
-target a specific pane's nvim.
+**Rex-aware**: it can enumerate nvim sessions running inside Rex blocks and
+target a specific block's nvim.
 
 ## Setup
 
@@ -25,34 +25,36 @@ Override knobs (env):
 
 - `NVIM_BIN=` — nvim binary path if `nvim` is not on `PATH`.
 - `NVIM_LISTEN_ADDRESS=` — force a specific socket path (wins over all auto-discovery).
-- `HERDR_TIMEOUT=` — seconds for herdr CLI calls (default 5).
 
 ## Discovery and targeting
 
 `nvimr` resolves a socket in this order:
 
 1. `NVIM_LISTEN_ADDRESS` (explicit env).
-2. The **focused Herdr pane's** nvim, if that pane is running nvim.
-3. Any Herdr pane running nvim (first live).
+2. An nvim in the **caller's own Rex session** (`REX_SESSION`), first live.
+3. Any Rex block running nvim (first live).
 4. Glob all nvim sockets (`/run/user/<uid>/nvim.*.0` and the nvim-skill temp
    dir), newest mtime first, first live one.
 
-To target a specific pane instead of auto-resolving:
+To target a specific block instead of auto-resolving (block ids come from
+`./nvimr sessions` or `rex block ls -s <session> --json`):
 
 ```bash
-./nvimr --pane w43:p6 state
-./nvimr --pane w43:p6 open ~/vault/AGENTS.md 23
+./nvimr --block block:01a1 state
+./nvimr --block block:01a1 open ~/vault/AGENTS.md 23
 ```
 
-To list every nvim session Herdr can see:
+To list every live nvim session and the Rex block it runs in:
 
 ```bash
 ./nvimr sessions
 ```
 
-A pane→socket link is made by reading the nvim process's `--listen <path>` from
-`/proc/<pid>/cmdline`, else falling back to nvim's default
-`/run/user/<uid>/nvim.<pid>.0` (the PID is embedded in the filename).
+Rex sets `REX_SESSION` and `REX_BLOCK` on every process in a block, so a
+block→nvim link is read from the nvim process's own environment. Its socket
+comes from the process's `--listen <path>` in `/proc/<pid>/cmdline`, else
+nvim's default `/run/user/<uid>/nvim.<pid>.0` (the PID is embedded in the
+filename).
 
 ## Commands
 
@@ -61,8 +63,8 @@ All commands run as `./nvimr <command> [args]` from this skill directory.
 ### Sessions and targeting
 
 ```bash
-./nvimr sessions            # List nvim sessions in herdr panes
-./nvimr --pane <id> <cmd>   # Run <cmd> against a specific pane's nvim
+./nvimr sessions             # List nvim sessions and their Rex blocks
+./nvimr --block <id> <cmd>   # Run <cmd> against a specific block's nvim
 ```
 
 ### Inspect editor state
@@ -87,7 +89,7 @@ All commands run as `./nvimr <command> [args]` from this skill directory.
 
 ## How it works
 
-- **Socket discovery**: prefers Herdr panes (see Discovery above), then globs
+- **Socket discovery**: prefers Rex blocks (see Discovery above), then globs
   `${TMPDIR}nvim.<user>/*/nvim.*.0` and `/run/user/<uid>/nvim.*.0`, tests each
   with `nvim --server SOCK --remote-expr '1'`, returns the first live one.
 - **Lua execution**: writes lua to a temp file, wraps it in a `print`-capturing
@@ -105,26 +107,26 @@ All commands run as `./nvimr <command> [args]` from this skill directory.
   `open`/`goto` for navigation.
 - **Socket is ephemeral.** The path changes every nvim session (PID / temp dir).
   The script re-discovers on every invocation, so this is fine.
-- **Herdr not running.** If herdr is unavailable, nvimr falls back to the socket
-  glob and `NVIM_LISTEN_ADDRESS`. `sessions` prints nothing.
-- **A pane's nvim must be the foreground process** for `--pane` and `sessions`
-  to see it. nvim embedded as a non-interactive subprocess (`nvim --embed` without
-  a tty in a pane) may show a socket but is not a drivable editor session —
-  `sessions` filters by the pane's foreground process being `nvim`.
+- **Outside Rex.** An nvim started outside a Rex block has no `REX_BLOCK`;
+  `sessions` lists it with block `-`, and auto-resolution reaches it through the
+  socket glob and `NVIM_LISTEN_ADDRESS`.
+- **Only nvim processes are listed.** `sessions` takes every process named
+  `nvim` with a live socket; an embedded nvim (`nvim --embed`) can answer on a
+  socket without being a drivable editor in a block.
 
 ## Usage examples
 
 ```bash
-# List nvim sessions across herdr panes
+# List nvim sessions across Rex blocks
 ./nvimr sessions
 
-# Target the focused pane's nvim
+# Auto-resolve (an nvim in this Rex session first)
 ./nvimr open ~/vault/AGENTS.md 23
 ./nvimr diag
 
-# Target a specific pane
-./nvimr --pane w3Z:p1 open src/main.ts 42
-./nvimr --pane w3Z:p1 read 0 20
+# Target a specific block
+./nvimr --block block:01a1 open src/main.ts 42
+./nvimr --block block:01a1 read 0 20
 
 # Inspect what's in the current buffer
 ./nvimr read 0 20

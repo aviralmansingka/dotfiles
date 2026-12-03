@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# nvimr — neovim remote control via RPC socket, Herdr-aware.
+# nvimr — neovim remote control via RPC socket, Rex-aware.
 #
-# Discovers nvim sessions (via herdr panes or socket glob) and runs lua
+# Discovers nvim sessions (via Rex blocks or socket glob) and runs lua
 # against a chosen session over its RPC socket.
 #
 # Usage:
-#   nvimr sessions            List nvim sessions found in herdr panes
+#   nvimr sessions            List nvim sessions and the Rex block each runs in
 #   nvimr socket              Print the resolved socket path
 #   nvimr state               Current buf, cursor, mode, cwd, windows
 #   nvimr buffers             List listed, loaded buffers
@@ -18,16 +18,19 @@
 #   nvimr keys <keys>         Send raw keystrokes (unreliable if terminal focus)
 #
 # Targeting:
-#   nvimr <command>                  Auto-resolve: focused pane's nvim, else
-#                                    newest live socket, else NVIM_LISTEN_ADDRESS.
-#   nvimr --pane <id> <command>      Target the nvim in a specific herdr pane.
+#   nvimr <command>                  Auto-resolve: NVIM_LISTEN_ADDRESS, else an
+#                                    nvim in this Rex session, else any Rex
+#                                    block's nvim, else the newest live socket.
+#   nvimr --block <id> <command>     Target the nvim in a specific Rex block.
 #   NVIM_LISTEN_ADDRESS=<path> nvimr ...   Force an explicit socket.
 set -euo pipefail
 
 # NOTE: nvim sets $NVIM to its socket path for its CHILDREN at runtime, but
-# does NOT export it in its own /proc/<pid>/environ. So we link a herdr pane's
-# nvim to its socket by: (a) reading --listen <path> from /proc/<pid>/cmdline,
-# else (b) nvim's default socket /run/user/<uid>/nvim.<pid>.0 (PID in name).
+# does NOT export it in its own environment. So we find an nvim's socket by:
+# (a) reading --listen <path> from /proc/<pid>/cmdline, else (b) nvim's default
+# socket /run/user/<uid>/nvim.<pid>.0 (PID in name). Rex sets REX_SESSION and
+# REX_BLOCK on every process in a block, so an nvim's own environment names
+# the block it runs in.
 NV="${NVIM_BIN:-$(command -v nvim)}"
 if [[ -z "$NV" ]]; then
   echo "nvimr: nvim binary not found (set NVIM_BIN= or add to PATH)" >&2
@@ -36,10 +39,6 @@ fi
 UID_NUM="$(id -u)"
 USER_NAME="$(id -un)"
 RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$UID_NUM}"
-HERDR_TIMEOUT="${HERDR_TIMEOUT:-5}"
-
-# --- Herdr helpers ----------------------------------------------------------
-herdr_json() { timeout "$HERDR_TIMEOUT" herdr "$@" 2>/dev/null || true; }
 
 # Liveness-check a socket: returns 0 if nvim answers, 1 otherwise.
 socket_live() {
@@ -64,110 +63,64 @@ socket_for_pid() {
   return 0
 }
 
-# Emit '<pane_id>\t<shell_pid>\t<cwd>\t<title>' for every herdr pane (cached).
-PANE_ROWS_CACHE=""
-pane_shell_rows() {
-  [[ -n "$PANE_ROWS_CACHE" ]] && { printf '%s\n' "$PANE_ROWS_CACHE"; return 0; }
-  local list pane_id cwd title proc_json ss out=""
-  list="$(herdr_json pane list)"
-  [[ -z "$list" ]] && return 0
-  while IFS=$'\t' read -r pane_id cwd title; do
-    [[ -z "$pane_id" ]] && continue
-    proc_json="$(herdr_json pane process-info --pane "$pane_id")"
-    ss="$(printf '%s' "$proc_json" | jq -r '.result.process_info.shell_pid // ""' 2>/dev/null)"
-    out+="${pane_id}"$'\t'"${ss}"$'\t'"${cwd}"$'\t'"${title}"$'\n'
-  done < <(printf '%s' "$list" | jq -r '.result.panes[] | [.pane_id, .cwd, .terminal_title_stripped] | @tsv')
-  PANE_ROWS_CACHE="$out"
-  printf '%s\n' "$PANE_ROWS_CACHE"
-}
-
-# Walk a pid's parent chain (up to 15 hops). Echo the ancestor pid that matches
-# a pane shell_pid, else empty. Sets PANE_LINK_ID / PANE_LINK_CWD / PANE_LINK_TITLE.
-PANE_LINK_ID=""; PANE_LINK_CWD=""; PANE_LINK_TITLE=""
-pane_for_pid() {
-  local pid="$1" ppid i row sh
-  PANE_LINK_ID=""; PANE_LINK_CWD=""; PANE_LINK_TITLE=""
-  local rows; rows="$(pane_shell_rows)"
-  [[ -z "$rows" ]] && return 1
-  for i in $(seq 1 15); do
-    ppid="$(grep '^PPid:' /proc/"$pid"/status 2>/dev/null | awk '{print $2}')"
-    [[ -z "$ppid" || "$ppid" == "0" || "$ppid" == "1" ]] && return 1
-    while IFS=$'\t' read -r pane_id sp cwd title; do
-      if [[ "$sp" == "$ppid" && -n "$sp" ]]; then
-        PANE_LINK_ID="$pane_id"; PANE_LINK_CWD="$cwd"; PANE_LINK_TITLE="$title"
-        return 0
-      fi
-    done <<< "$rows"
-    pid="$ppid"
-  done
-  return 1
+# Print one variable from a process's environment, or nothing. /proc on
+# Linux; `ps eww` (command line followed by its environment) elsewhere.
+env_of_pid() { # env_of_pid <pid> <NAME>
+  local pid="$1" name="$2"
+  if [[ -r /proc/"$pid"/environ ]]; then
+    tr '\0' '\n' < /proc/"$pid"/environ 2>/dev/null | awk -F= -v k="$name" '$1==k{sub(/^[^=]*=/,""); print; exit}'
+    return 0
+  fi
+  ps eww -o command= -p "$pid" 2>/dev/null | tr ' ' '\n' | awk -F= -v k="$name" '$1==k{sub(/^[^=]*=/,""); print; exit}'
 }
 
 # All nvim pids on the system (comm == nvim).
 nvim_pids() { pgrep -x nvim 2>/dev/null || true; }
 
-# Enumerate drivable nvim sessions: for each nvim pid with a live socket, link
-# it to a herdr pane via the parent chain. Emits:
-#   <pane_id|->\t<pid>\t<cwd>\t<socket>\t<title|->
+# Enumerate drivable nvim sessions: for each nvim pid with a live socket, read
+# the Rex block and session it runs in from its environment. Emits:
+#   <block|->\t<pid>\t<cwd>\t<socket>\t<session|->
 list_sessions() {
-  local pid sock cwd title pane_id
+  local pid sock cwd block session
   for pid in $(nvim_pids); do
     sock="$(socket_for_pid "$pid")"
     [[ -n "$sock" && -S "$sock" ]] || continue
     socket_live "$sock" || continue
     cwd="$(readlink /proc/"$pid"/cwd 2>/dev/null || echo "-")"
-    if pane_for_pid "$pid"; then
-      pane_id="$PANE_LINK_ID"; title="$PANE_LINK_TITLE"
-    else
-      pane_id="-"; title="-"
-    fi
-    printf '%s\t%s\t%s\t%s\t%s\n' "$pane_id" "$pid" "$cwd" "$sock" "$title"
+    block="$(env_of_pid "$pid" REX_BLOCK)"
+    session="$(env_of_pid "$pid" REX_SESSION)"
+    printf '%s\t%s\t%s\t%s\t%s\n' "${block:--}" "$pid" "$cwd" "$sock" "${session:--}"
   done
 }
 
-# Resolve a socket for a specific pane id: find an nvim pid whose parent
-# chain hits that pane's shell_pid.
-socket_for_pane() {
-  local target="$1" row pane_id sp pid sock
-  pane_shell_rows >/dev/null  # prime cache
-  while IFS=$'\t' read -r row; do
-    pane_id="$(printf '%s' "$row" | cut -f1)"
-    [[ "$pane_id" == "$target" ]] || continue
-    sp="$(printf '%s' "$row" | cut -f2)"
-    [[ -z "$sp" ]] && return 1
-    for pid in $(nvim_pids); do
-      if pane_for_pid "$pid" && [[ "$PANE_LINK_ID" == "$target" ]]; then
-        sock="$(socket_for_pid "$pid")"
-        if [[ -n "$sock" && -S "$sock" ]] && socket_live "$sock"; then
-          echo "$sock"; return 0
-        fi
-      fi
-    done
-    echo "nvimr: pane $target has no running nvim with a live RPC socket" >&2
-    return 1
-  done < <(pane_shell_rows)
-  echo "nvimr: pane $target not found" >&2
+# Resolve a socket for a specific Rex block id.
+socket_for_block() {
+  local target="$1" sock
+  sock="$(list_sessions | awk -F'\t' -v b="$target" '$1==b{print $4; exit}')"
+  if [[ -n "$sock" ]]; then echo "$sock"; return 0; fi
+  echo "nvimr: block $target has no running nvim with a live RPC socket" >&2
   return 1
 }
 
-# Auto-resolve the socket: prefer the focused herdr pane's nvim, else the
-# newest live socket by glob, else NVIM_LISTEN_ADDRESS.
+# Auto-resolve the socket: NVIM_LISTEN_ADDRESS, else an nvim in this Rex
+# session, else any Rex block's nvim, else the newest live socket by glob.
 find_socket() {
-  local pane_id sock user s
+  local sock s
   # 1. Explicit env override always wins.
   if [[ -n "${NVIM_LISTEN_ADDRESS:-}" && -S "$NVIM_LISTEN_ADDRESS" ]] && socket_live "$NVIM_LISTEN_ADDRESS"; then
     echo "$NVIM_LISTEN_ADDRESS"; return 0
   fi
-  # 2. Focused pane's nvim (if herdr is available and focused pane runs nvim).
-  if pane_id="$(herdr_json pane current | jq -r '.result.pane.pane_id // empty' 2>/dev/null)" && [[ -n "$pane_id" ]]; then
-    sock="$(socket_for_pane "$pane_id" 2>/dev/null || true)"
-    if [[ -n "$sock" ]] && socket_live "$sock"; then echo "$sock"; return 0; fi
+  local rows; rows="$(list_sessions)"
+  # 2. An nvim in the caller's own Rex session (first live).
+  if [[ -n "${REX_SESSION:-}" ]]; then
+    sock="$(printf '%s\n' "$rows" | awk -F'\t' -v s="$REX_SESSION" '$5==s{print $4; exit}')"
+    if [[ -n "$sock" ]]; then echo "$sock"; return 0; fi
   fi
-  # 3. Any herdr-pane-linked nvim session (first live; prefer linked over orphan).
-  sock="$(list_sessions | awk -F'\t' '$1!="-"{print $4; exit}')"
-  if [[ -n "$sock" ]] && socket_live "$sock"; then echo "$sock"; return 0; fi
+  # 3. Any Rex-block nvim session (prefer block-linked over orphan).
+  sock="$(printf '%s\n' "$rows" | awk -F'\t' '$1!="-" && $1!=""{print $4; exit}')"
+  if [[ -n "$sock" ]]; then echo "$sock"; return 0; fi
   # 4. Glob all nvim sockets, newest mtime first, first live one.
-  local sockets=() found
+  local sockets=()
   while IFS= read -r s; do sockets+=("$s"); done < <(
     ls -t "${TMPDIR:-/tmp}"nvim."$USER_NAME"/*/nvim.*.0 "$RUNTIME"/nvim.*.0 2>/dev/null)
   for s in "${sockets[@]:-}"; do
@@ -177,24 +130,24 @@ find_socket() {
   return 0
 }
 
-# --- Argument parsing: optional --pane <id> -------------------------------
-TARGET_PANE=""
-if [[ "${1:-}" == "--pane" ]]; then
-  TARGET_PANE="${2:?nvimr --pane: pane id required}"
+# --- Argument parsing: optional --block <id> ------------------------------
+TARGET_BLOCK=""
+if [[ "${1:-}" == "--block" ]]; then
+  TARGET_BLOCK="${2:?nvimr --block: block id required}"
   shift 2
 fi
 
 cmd="${1:-state}"; shift || true
 
-if [[ -n "$TARGET_PANE" ]]; then
-  SOCK="$(socket_for_pane "$TARGET_PANE")" || exit 1
+if [[ -n "$TARGET_BLOCK" ]]; then
+  SOCK="$(socket_for_block "$TARGET_BLOCK")" || exit 1
 else
   SOCK="$(find_socket)"
 fi
 if [[ -z "$SOCK" || ! -S "$SOCK" ]]; then
   echo "nvimr: no nvim RPC socket found." >&2
   echo "       Start nvim (it serves a default socket), or launch via the" >&2
-  echo "       nvim skill, or pass --pane <id>, or set NVIM_LISTEN_ADDRESS." >&2
+  echo "       nvim skill, or pass --block <id>, or set NVIM_LISTEN_ADDRESS." >&2
   exit 1
 fi
 if ! socket_live "$SOCK"; then
@@ -243,10 +196,8 @@ end
 # --- Subcommands ------------------------------------------------------------
 case "$cmd" in
   sessions)
-    printf 'PANE\tPID\tCWD\tSOCKET\tTITLE\n'
-    list_sessions | while IFS=$'\t' read -r pane_id pid cwd sock title; do
-      printf '%s\t%s\t%s\t%s\t%s\n' "$pane_id" "$pid" "$cwd" "$sock" "$title"
-    done
+    printf 'BLOCK\tPID\tCWD\tSOCKET\tSESSION\n'
+    list_sessions
     ;;
 
   socket)
@@ -369,7 +320,7 @@ print('ok')
   *)
     echo "nvimr: unknown command '$cmd'" >&2
     echo "commands: sessions socket state buffers open goto read diag cmd lua keys" >&2
-    echo "targeting: --pane <id>   env: NVIM_LISTEN_ADDRESS, NVIM_BIN" >&2
+    echo "targeting: --block <id>   env: NVIM_LISTEN_ADDRESS, NVIM_BIN" >&2
     exit 1
     ;;
 esac

@@ -30,7 +30,7 @@
 # reports FAIL there. This proves each check catches its regression.
 #
 # Offline and deterministic: unique `tmux -L` test socket per boot (the
-# live tmux/herdr server is never contacted), mktemp fake HOME with a
+# live tmux/rex server is never contacted), mktemp fake HOME with a
 # stub tpm so the config's plugin-manager branch never clones, no
 # network, no $HOME mutation, no sleeps. Every check prints
 # PASS/FAIL/SKIP with file and reason, plus per-check timing in ms.

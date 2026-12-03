@@ -12,7 +12,7 @@ paths.
 ## Overview
 
 `rataflow-view` renders a JSON node/edge spec as a live, pannable node
-graph in a herdr pane — the ratatui surface the mermaid skill cannot
+graph in a Rex block — the ratatui surface the mermaid skill cannot
 serve — with gruvbox styling and animated flow dots on edges that carry
 movement. The `visualize` skill documents it; the vendored `artifact` skill
 (upstream careerhackeralex/visualize, renamed) routes graph-shaped

@@ -52,10 +52,7 @@
  * One surface: Rex has no worktree command, so this file creates the checkout
  * with `git worktree add` itself and adds one tab to the repository's own
  * session. The checkout root is `~/.local/share/rex/worktrees/<repo>/<type>-<slug>`.
- * A root left by the retired Herdr-era layout (`~/.herdr/worktrees/<repo>`) is
- * still honoured when it already holds the repo's checkouts, so existing
- * worktrees keep working. That path is the only remaining reference to the old
- * multiplexer, and it is a read-only compatibility fallback. The base is the repo's LOCAL `main` by convention
+ * The base is the repo's LOCAL `main` by convention
  * (the picker diffs against it); pass `base` explicitly when a repo needs
  * another branch.
  */
@@ -219,28 +216,12 @@ export function primaryCheckout(worktrees: WorktreeEntry[]): string {
 	return first.path;
 }
 
-/** Neutral root that holds new worktree checkouts. */
-function neutralWorktreeRoot(primary: string): string {
-	return join(realHome(), ".local", "share", "rex", "worktrees", basename(primary));
-}
-
 /**
- * Root left by the retired layout, honoured read-only so checkouts made
- * before the move keep resolving. Never used to place a new checkout unless
- * it already holds this repo's worktrees.
- */
-function legacyWorktreeRoot(primary: string): string {
-	return join(realHome(), ".herdr", "worktrees", basename(primary));
-}
-
-/**
- * Root that holds every worktree checkout. `primary` picks the repo bucket;
- * an existing legacy bucket wins so pre-move checkouts still resolve, and a
- * repo without one starts under the neutral root.
+ * Root that holds every worktree checkout. `primary` picks the repo bucket
+ * under `~/.local/share/rex/worktrees`.
  */
 export function worktreeRoot(primary: string): string {
-	const legacy = legacyWorktreeRoot(primary);
-	return existsSync(legacy) ? legacy : neutralWorktreeRoot(primary);
+	return join(realHome(), ".local", "share", "rex", "worktrees", basename(primary));
 }
 
 /**

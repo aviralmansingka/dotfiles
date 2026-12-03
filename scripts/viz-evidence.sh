@@ -9,14 +9,18 @@
 # Writes into OUTDIR:
 #   bin.sha256                 absolute binary path + sha256 actually executed
 #   check.txt                  --check stdout+stderr
-#   LABEL-text.txt             visible pane text at natural zoom
-#   LABEL-ansi.ansi            visible pane ANSI (colors, borders)
-#   LABEL-selected.ansi        every node selected, ANSI
+#   LABEL-text.txt             visible block text at natural zoom (rex capture)
+#   LABEL-ansi.ansi            one frame with colour escapes, drawn in the block
+#                              at its own size (--frames 1 --frames-ansi)
+#   LABEL-selected.ansi        the same with every node selected (--select-all)
 #   LABEL-frames.txt           timestamped animation frames (with --frames)
 #   LABEL-77x47-frames.txt     pinned exact-size dump: the fit proof, and the
 #                              frames capture to audit when the pane is smaller
-#   manifest.json              hashes, pane ids, measured size, spec form,
+#   manifest.json              hashes, block id, measured size, spec form,
 #                              per-diagram titles/descriptions, cleanup proof
+#
+# Needs a Rex block (REX_SESSION + REX_BLOCK): the view runs in an unfocused
+# split beside the caller, which this script closes and proves gone.
 #
 # A multi-diagram spec (`{"diagrams": [{id, title, description, nodes, edges}]}`)
 # is one spec and one render, so it produces one bundle: the manifest records
@@ -108,7 +112,7 @@ while [ $# -gt 0 ]; do
     --pinned-frames) pinned_frames=${2:?}; shift 2 ;;
     --pinned-size) pinned_cols=${2%%x*}; pinned_rows=${2##*x}; shift 2 ;;
     --no-pinned) pinned_frames=0; shift ;;
-    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
 done
@@ -119,8 +123,9 @@ done
 [ -f "$spec" ] || die "spec not found: $spec"
 case "$bin" in /*) ;; *) die "--bin must be an absolute path, got: $bin" ;; esac
 [ -x "$bin" ] || die "binary not executable: $bin"
-[ "${HERDR_ENV:-}" = 1 ] || die "HERDR_ENV is not 1; this script needs Herdr panes"
-command -v herdr >/dev/null || die "herdr is not on PATH"
+[ -n "${REX_SESSION:-}" ] && [ -n "${REX_BLOCK:-}" ] \
+  || die "REX_SESSION/REX_BLOCK are not set; this script needs a Rex block"
+command -v rex >/dev/null || die "rex is not on PATH"
 command -v jq >/dev/null || die "jq is not on PATH"
 
 spec_abs=$(cd "$(dirname "$spec")" && pwd)/$(basename "$spec")
@@ -159,96 +164,92 @@ set -e
 check_end=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 [ "$check_status" -eq 0 ] || die "--check failed (exit $check_status); read $out_abs/check.txt"
 
-pane=''
+sess=$REX_SESSION
+block=''
+marks=$(mktemp -d)
 cleanup() {
-  [ -n "$pane" ] || return 0
-  herdr pane close "$pane" >/dev/null 2>&1 || true
+  rm -rf "$marks"
+  [ -n "$block" ] || return 0
+  rex block close -s "$sess" "$block" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-# 2. Split a half pane beside the caller, unfocused, and measure it.
-split_json=$(herdr pane split --current --direction right --ratio 0.5 \
-  --cwd "$(pwd)" --no-focus)
-pane=$(jq -r '.result.pane.pane_id // empty' <<<"$split_json")
-[ -n "$pane" ] || die "could not read the new pane id from: $split_json"
+# 2. Split a block beside the caller, unfocused. The app measures it itself:
+# its header token (`82x51 @100%`) is the size record, read back in step 7.
+split_json=$(rex split -s "$sess" -b "$REX_BLOCK" --split=right --focus=false --json)
+block=$(jq -r '.block_ids[0] // .initial_windows[0].block_ids[0] // empty' <<<"$split_json")
+[ -n "$block" ] || die "could not read the new block id from: $split_json"
 
-rect=$(herdr pane layout | jq -c --arg p "$pane" \
-  '.. | objects | select(.pane_id? == $p) | .rect' | head -1)
-rect_w=$(jq -r '.width // empty' <<<"$rect")
-rect_h=$(jq -r '.height // empty' <<<"$rect")
-viewport_rows=$(herdr pane get "$pane" | jq -r '.result.pane.scroll.viewport_rows // empty')
-# Herdr draws a 1-cell border around the pane, so the app sees rect minus 2.
-cols=''; rows=''
-if [ -n "$rect_w" ] && [ -n "$rect_h" ]; then
-  cols=$((rect_w - 2)); rows=$((rect_h - 2))
-fi
+capture() { rex capture -s "$sess" -b "$block" --trim --unwrap; }
+
+# Type a command into the block and submit it: `rex send` types without
+# submitting, so Enter follows. `--` keeps a leading `-` from reading as a flag.
+run_in_block() {
+  rex send -s "$sess" -b "$block" -- "$(printf '%q ' "$@")" >/dev/null
+  rex send-key -s "$sess" -b "$block" enter >/dev/null
+}
+
+# Run a --frames dump in the block, at the block's size, into OUT; wait until
+# the command has finished. Bounded so a stuck viewer fails loudly.
+frames_in_block() { # frames_in_block OUT ARGS...
+  local out=$1 mark waited=0; shift
+  mark="$marks/$(basename "$out").exit"
+  rex send -s "$sess" -b "$block" -- \
+    "$(printf '%q ' "$bin" "$@") > $(printf '%q' "$out"); echo \$? > $(printf '%q' "$mark")" >/dev/null
+  rex send-key -s "$sess" -b "$block" enter >/dev/null
+  while [ ! -s "$mark" ] && [ "$waited" -lt 60 ]; do
+    sleep 1
+    waited=$((waited + 1))
+  done
+  [ -s "$mark" ] || die "no --frames output in block $block after ${waited}s ($out)"
+  [ "$(cat "$mark")" = 0 ] || die "--frames run exited $(cat "$mark") in block $block ($out)"
+}
 
 wait_for_header() {
   # Poll for the app's OWN header line (` rataflow-view · 82x51 @100% · …`).
   # Matching the plain string 'rataflow-view' instead also matches the echo of
-  # the command line that pane run types, which returns before the app paints:
-  # every capture then lands on a bare prompt (and the follow-up `q` is
-  # buffered into the tty and kills the app as soon as it starts). Bounded so a
-  # viewer that never paints fails loudly instead of yielding an empty frame.
+  # the typed command line, which appears before the app paints: every capture
+  # then lands on a bare prompt (and the follow-up `q` is buffered into the tty
+  # and kills the app as soon as it starts). Bounded so a viewer that never
+  # paints fails loudly instead of yielding an empty frame.
   local waited=0
   while [ "$waited" -lt 60 ]; do
-    if herdr pane read "$pane" --source visible --format text 2>/dev/null \
-        | grep -q 'rataflow-view · '; then
+    if capture 2>/dev/null | grep -q 'rataflow-view · '; then
       sleep 0.3
       return 0
     fi
     sleep 1
     waited=$((waited + 1))
   done
-  printf 'viz-evidence: no "rataflow-view · " header in pane %s after %ss — the viewer never painted, refusing to capture an empty frame\n' \
-    "$pane" "$waited" >&2
+  printf 'viz-evidence: no "rataflow-view · " header in block %s after %ss — the viewer never painted, refusing to capture an empty frame\n' \
+    "$block" "$waited" >&2
   return 1
 }
 
-# 3. Natural-zoom frame, plain text and ANSI.
+# 3. Natural-zoom frame as the live block shows it, then the colour proof: one
+# frame with SGR escapes, drawn by the app at the block's size.
 launch_start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-herdr pane run "$pane" "$bin" "$spec_abs" >/dev/null
+run_in_block "$bin" "$spec_abs"
 wait_for_header
-herdr pane read "$pane" --source visible --format text > "$out_abs/$label-text.txt"
-herdr pane read "$pane" --source visible --format ansi > "$out_abs/$label-ansi.ansi"
-herdr pane send-keys "$pane" q >/dev/null 2>&1 || true
+capture > "$out_abs/$label-text.txt"
+rex send -s "$sess" -b "$block" -- q >/dev/null 2>&1 || true
 sleep 0.4
+frames_in_block "$out_abs/$label-ansi.ansi" "$spec_abs" --frames 1 --frames-ansi
 
 # 4. Every-node selected frame (proves each node's own selected border).
 if [ "$select" -eq 1 ]; then
-  herdr pane run "$pane" "$bin" "$spec_abs" --select-all >/dev/null
-  wait_for_header
-  herdr pane read "$pane" --source visible --format ansi > "$out_abs/$label-selected.ansi"
-  herdr pane send-keys "$pane" q >/dev/null 2>&1 || true
-  sleep 0.4
+  frames_in_block "$out_abs/$label-selected.ansi" "$spec_abs" --select-all --frames 1 --frames-ansi
 fi
 
-# 5. Timestamped animation frames (deterministic, no alias ambiguity).
+# 5. Timestamped animation frames (deterministic, no alias ambiguity). The app
+# writes them to the file itself, so no scrollback read is involved.
 if [ -n "$frames" ]; then
-  herdr pane run "$pane" "$bin" "$spec_abs" --frames "$frames" --step-ms "$step_ms" >/dev/null
-  # Same paint-latency bug as wait_for_header: a flat second is not enough for
-  # the viewer to start and print its last frame, so poll for that line too.
+  frames_in_block "$out_abs/$label-frames.txt" "$spec_abs" --frames "$frames" --step-ms "$step_ms"
+  frames_in_block "$out_abs/$label-frames.ansi" "$spec_abs" --frames "$frames" --step-ms "$step_ms" --frames-ansi
   last_frame=$((frames - 1))
   want_frame="frame $last_frame at $((last_frame * step_ms))ms"
-  waited=0
-  while [ "$waited" -lt 60 ]; do
-    if herdr pane read "$pane" --source recent --lines 4000 --format text 2>/dev/null \
-        | grep -qF "$want_frame"; then
-      sleep 0.3
-      break
-    fi
-    sleep 1
-    waited=$((waited + 1))
-  done
-  if [ "$waited" -ge 60 ]; then
-    printf 'viz-evidence: frames never printed in pane %s after %ss (wanted "%s"); refusing an empty frames capture\n' \
-      "$pane" "$waited" "$want_frame" >&2
-    exit 1
-  fi
-  herdr pane read "$pane" --source recent --lines 4000 --format text \
-    > "$out_abs/$label-frames.txt"
-  herdr pane read "$pane" --source recent --lines 4000 --format ansi \
-    > "$out_abs/$label-frames.ansi"
+  grep -qF "$want_frame" "$out_abs/$label-frames.txt" \
+    || die "frames capture lacks \"$want_frame\"; refusing an incomplete frames capture"
 fi
 launch_end=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
@@ -275,16 +276,21 @@ fi
 # token (the alternate screen erases the startup line in a live pane).
 applied_viewport=$(grep -m1 '^viewport: ' "$out_abs/$label-text.txt" 2>/dev/null || true)
 viewport_token=$(grep -om1 '[0-9]\+x[0-9]\+ @100%' "$out_abs/$label-text.txt" 2>/dev/null || true)
+cols=''; rows=''
+if [ -n "$viewport_token" ]; then
+  size=${viewport_token%% *}
+  cols=${size%x*}; rows=${size#*x}
+fi
 
-# 8. Close the pane and prove it is gone.
+# 8. Close the block and prove it is gone.
 closed='still_present'
-herdr pane close "$pane" >/dev/null 2>&1 || true
+rex block close -s "$sess" "$block" >/dev/null 2>&1 || true
 sleep 0.3
-if ! herdr pane get "$pane" >/dev/null 2>&1; then
+if ! rex block inspect -s "$sess" "$block" --json >/dev/null 2>&1; then
   closed='confirmed_closed'
 fi
-closed_pane=$pane
-pane=''
+closed_block=$block
+block=''
 
 # 9. Assemble the manifest.
 artifacts='{}'
@@ -299,9 +305,9 @@ jq -n \
   --arg spec "$spec_abs" --arg spec_sha "$spec_sha" \
   --arg bin "$bin" --arg bin_sha "$bin_sha" \
   --arg form "$spec_form" --argjson diagrams "$diagrams_json" \
-  --arg pane "$closed_pane" --arg rect "$rect" \
+  --arg pane "$closed_block" \
   --arg cols "$cols" --arg rows "$rows" \
-  --arg vp_rows "$viewport_rows" --arg viewport_line "$applied_viewport" \
+  --arg viewport_line "$applied_viewport" \
   --arg viewport_token "$viewport_token" \
   --arg cleanup "$closed" --arg c0 "$check_start" --arg c1 "$check_end" \
   --arg l0 "$launch_start" --arg l1 "$launch_end" \
@@ -314,9 +320,9 @@ jq -n \
      spec_path: $spec, spec_sha256: $spec_sha,
      spec_form: $form, diagrams: $diagrams,
      binary_path: $bin, binary_sha256: $bin_sha,
-     pane_id: $pane, pane_rect: ($rect | fromjson? // null),
+     pane_id: $pane, pane_rect: null,
      pane_cols: ($cols | tonumber? // null),
-     pane_rows: (($rows | tonumber?) // ($vp_rows | tonumber?) // null),
+     pane_rows: ($rows | tonumber? // null),
      viewport_line: (if $viewport_line == "" then null else $viewport_line end),
      viewport_token: (if $viewport_token == "" then null else $viewport_token end),
      check_exit: $check_exit, check_window: [$c0, $c1],

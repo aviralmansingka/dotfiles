@@ -1,6 +1,6 @@
 ---
 name: visualize
-description: Live, ratatui-rendered visualizations in terminal panes — today the rataflow node graph, drawn either as one view beside the chat text or as one large canvas of described sections with C4-style zoom-in containers, with semantic group colors, declared trunks, routed arrows, single-dot motion, and an independent Astra readability review. Build a JSON spec and open it with the rataflow-view binary in a herdr pane the human can drag, pan, and zoom. For HTML artifacts (decks, dashboards, infographics) use the artifact skill; for diagrams inside the chat reply use the mermaid tool; for static terminal art or PNG export use the mermaid skill.
+description: Live, ratatui-rendered visualizations in terminal panes — today the rataflow node graph, drawn either as one view beside the chat text or as one large canvas of described sections with C4-style zoom-in containers, with semantic group colors, declared trunks, routed arrows, single-dot motion, and an independent Astra readability review. Build a JSON spec and open it with the rataflow-view binary in a Rex block the human can drag, pan, and zoom. For HTML artifacts (decks, dashboards, infographics) use the artifact skill; for diagrams inside the chat reply use the mermaid tool; for static terminal art or PNG export use the mermaid skill.
 ---
 
 # visualize
@@ -334,21 +334,24 @@ every line; before opening the pane these must hold:
 - Per section on a canvas: its extent, its `double border` zoom parents,
   and its `enclosed` boxes or entrances when a level uses an enclosure.
 
-Then open the pane. Inside Herdr, split and launch:
+Then open the pane. Inside Rex, split beside the agent's block and launch:
 
 ```sh
-test "${HERDR_ENV:-}" = 1
-herdr pane split --current --direction right --ratio 0.5 --cwd "$PWD" --no-focus
-# the JSON response carries the new pane id at .result.pane.pane_id
-herdr pane run <pane-id> "rataflow-view <spec>; herdr pane close <pane-id>"
+test -n "${REX_SESSION:-}" && test -n "${REX_BLOCK:-}"
+rex split -s "$REX_SESSION" -b "$REX_BLOCK" --split=right --focus=false --json
+# the JSON response carries the new block id at .block_ids[0]
+rex send -s "$REX_SESSION" -b <block> -- \
+  'rataflow-view <spec>; rex block close -s "$REX_SESSION" "$REX_BLOCK"'
+rex send-key -s "$REX_SESSION" -b <block> enter
 ```
 
-- The launch command is self-cleaning: when the app exits — `q`, Esc, or
-  Ctrl+C — the trailing `herdr pane close` removes the pane.
-- `--ratio 0.5` is an even split. Split direction follows the herdr
-  geometry rule: `right` when the calling pane is wide, `down` when it is
-  narrow or tall.
-- Read the render with `herdr pane read <pane-id> --source visible`.
+- `rex send` types without submitting, so `send-key ... enter` follows it.
+- The launch command is self-cleaning: Rex sets `REX_SESSION` and
+  `REX_BLOCK` in the new block's shell, so when the app exits — `q`, Esc,
+  or Ctrl+C — the trailing `rex block close` removes that block.
+- Split direction follows the geometry rule: `right` when the calling
+  block is wide, `down` when it is narrow or tall.
+- Read the render with `rex capture -s "$REX_SESSION" -b <block> --trim --unwrap`.
   Check all of these:
   1. The `rataflow-view · …` header proves the app started, not readability.
   2. Every complete node box and relationship label on screen is whole —
@@ -360,7 +363,8 @@ herdr pane run <pane-id> "rataflow-view <spec>; herdr pane close <pane-id>"
      node border. Controls must not cover nodes, routes, or labels.
   5. Each node has four complete sides and corners. All border cells use
      that node's border color, including connection handles. Plain-text
-     capture cannot prove color: use `--format ansi` or buffer-cell tests.
+     capture cannot prove color: use `rataflow-view --frames 1 --frames-ansi <spec>`
+     (colour escapes, no pane needed) or buffer-cell tests.
   6. Every container box sits one cell outside its members: four corners,
      label set into the top edge, and no member border or edge clipped by
      it.
@@ -379,10 +383,10 @@ herdr pane run <pane-id> "rataflow-view <spec>; herdr pane close <pane-id>"
   node creates an edge; dragging an edge end reconnects it. Quitting
   closes the pane with the app. A dragged node's edge falls back to the
   library router until you reopen the spec.
-- Cleanup is automatic. Close a pane early with
-  `herdr pane close <pane-id>` only when replacing the graph with a new
-  spec or when a pane wedges.
-- Outside Herdr (`HERDR_ENV` unset): say so and offer the mermaid tool
+- Cleanup is automatic. Close a block early with
+  `rex block close -s "$REX_SESSION" <block>` only when replacing the graph
+  with a new spec or when a block wedges.
+- Outside Rex (`REX_SESSION` or `REX_BLOCK` unset): say so and offer the mermaid tool
   instead. Never run rataflow-view in the agent's own pane — the bash tool
   has no TTY there, and the call blocks until it times out.
 

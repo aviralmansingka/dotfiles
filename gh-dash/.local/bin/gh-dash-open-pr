@@ -23,17 +23,9 @@ pr_ref="refs/remotes/gh-dash/$repo_id/pull/$pr"
 owner_key="branch.$branch.ghDashPr"
 owner="$repo_name#$pr"
 
-# The checkout root: a neutral bucket for new worktrees, or the bucket a
-# retired layout already filled for this repository, so old checkouts resolve.
+# The checkout root: this repository's bucket under the Rex worktree root.
 worktree_root() {
-  repo_name=$(basename "$repo")
-  neutral="$HOME/.local/share/rex/worktrees/$repo_name"
-  legacy="$HOME/.herdr/worktrees/$repo_name"
-  if [ -d "$legacy" ]; then
-    printf '%s\n' "$legacy"
-  else
-    printf '%s\n' "$neutral"
-  fi
+  printf '%s\n' "$HOME/.local/share/rex/worktrees/$(basename "$repo")"
 }
 
 # One unfocused-or-focused tab per PR branch in this repository's Rex session,

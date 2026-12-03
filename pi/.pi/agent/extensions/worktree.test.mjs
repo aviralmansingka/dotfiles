@@ -61,7 +61,7 @@ try {
 	assert.equal(ext.labelFor("fix/a-very-long-slug-that-runs-past-the-label-cap-of-32"), "a-very-long-slug-that-runs-past-");
 	assert.equal(ext.normalizeBranch("dark-mode"), "feat/dark-mode");
 	assert.equal(ext.normalizeBranch("feat/dark-mode"), "feat/dark-mode");
-	assert.equal(ext.normalizeBranch("explore/herdr-plannotator"), "explore/herdr-plannotator");
+	assert.equal(ext.normalizeBranch("explore/plannotator-spike"), "explore/plannotator-spike");
 	assert.equal(ext.rexTabLabel("feat/dark-mode"), "π dark-mode");
 	for (const bad of ["", "   ", "docs/readme", "feat/a..b", "feat/", "feat/x@y"]) {
 		assert.throws(() => ext.normalizeBranch(bad), `refuses ${JSON.stringify(bad)}`);
@@ -107,8 +107,7 @@ try {
 	assert.equal(ext.detectSurface({ REX_BLOCK: "b" }), null);
 	assert.equal(ext.detectSurface({}), null);
 
-	// worktreeRoot: the neutral Rex bucket for a repo with no legacy checkout
-	// root, and the pre-existing legacy bucket when one is already there.
+	// worktreeRoot: every repo's checkouts live in its Rex bucket.
 	{
 		const savedHome = process.env.HOME;
 		const home = realpathSync(mkdtempSync(join(tmpdir(), "worktree-root-")));
@@ -124,11 +123,6 @@ try {
 				"the branch's slash becomes a dash",
 			);
 
-			// A bucket left by the retired layout already holds this repo's
-			// checkouts, so it keeps being used and existing worktrees resolve.
-			const legacy = join(home, ".herdr", "worktrees", "repo");
-			mkdirSync(legacy, { recursive: true });
-			assert.equal(ext.worktreeRoot(repo), legacy, "an existing legacy bucket still wins");
 		} finally {
 			if (savedHome === undefined) delete process.env.HOME;
 			else process.env.HOME = savedHome;
