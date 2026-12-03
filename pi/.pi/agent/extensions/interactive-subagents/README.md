@@ -1,12 +1,12 @@
 # pi-interactive-subagents
 
-Async subagents for [pi](https://github.com/badlogic/pi-mono), running in dedicated Herdr tabs or tmux panes. Spawn a sub-agent, keep working in the main session, and get the result steered back when it finishes. Sub-agent execution remains asynchronous after launch handoff.
+Async subagents for [pi](https://github.com/badlogic/pi-mono), running in dedicated Rex tabs or tmux panes. Spawn a sub-agent, keep working in the main session, and get the result steered back when it finishes. Sub-agent execution remains asynchronous after launch handoff.
 
-**Herdr/tmux fork.** See [Acknowledgements](#acknowledgements) for the upstream project, which also supports cmux, zellij, and WezTerm.
+**Rex/tmux fork.** See [Acknowledgements](#acknowledgements) for the upstream project, which also supports cmux, zellij, and WezTerm.
 
 ## How it works
 
-In Herdr, `subagent()` opens a new unfocused tab in the parent's workspace, starts the agent, waits for Herdr to report its interactive prompt ready, submits the task, and then returns. If startup fails before readiness, the task is not sent and the tab is closed. The tab is labeled `subagent: <name>`. Under tmux, the existing behavior is unchanged: the task is passed with the launch command in a right split off the parent pi pane. A live widget above the input tracks every running sub-agent, and when one finishes, its result is steered into the main session as a notification that triggers a new turn.
+In Rex, `subagent()` opens a new unfocused tab in the parent's session, starts the agent with the task as its positional prompt, and returns. The tab is labeled `subagent: <name>`. Under tmux, the task is passed with the launch command in a right split off the parent pi pane. A live widget above the input tracks every running sub-agent, and when one finishes, its result is steered into the main session as a notification that triggers a new turn.
 
 ```
 ╭─ Subagents ──────────────────────────── 2 running ─╮
@@ -29,7 +29,7 @@ export PI_SUBAGENT_SHELL_READY_DELAY_MS=2500   # default: 500
 
 | Tool | Description |
 | --- | --- |
-| `subagent` | Spawn a sub-agent in a dedicated Herdr tab or tmux pane (async) |
+| `subagent` | Spawn a sub-agent in a dedicated Rex tab or tmux pane (async) |
 | `subagent_message` | Message a sub-agent by name — steers it if running, resumes its session if finished |
 | `subagents_list` | List available agent definitions |
 | `ask_question` | *(sub-agent sessions only)* Ask the orchestrator a question and wait for the reply |
@@ -44,10 +44,10 @@ The tuicr extension's `tuicr_review` uses this to start the bundled
 reports whether such a spawn is still running (tuicr refuses a second reviewer
 for the same review target — another PR or range still runs concurrently).
 
-An extra internal `pane` field makes the subagent adopt an existing Herdr pane
+An extra internal `pane` field makes the subagent adopt an existing Rex block
 instead of opening a fresh tab:
 `executeSubagent({ agent, name, task, cwd, pane }, ctx)`. The worktree tool
-(`worktree.ts`, a sibling extension) passes the root pane from `herdr worktree
+(`worktree.ts`, a sibling extension) passes the first block of the worktree's
 create/open` so its worker runs in the worktree session's first tab. The field
 is extension-only — it is not part of the model-facing `subagent` schema — and
 `assertAdoptablePane` refuses the parent session's own pane, any pane already
@@ -80,7 +80,7 @@ subagent_message({ name: "scout", message: "Also check the auth middleware" });
 ```
 
 - **Running** — the message is typed into the live tab or pane (newlines flattened) and picked up at the next turn boundary. The call returns immediately; the eventual completion still arrives as a steer message.
-- **Finished** — the session is resumed with the message as the follow-up task, like a fresh spawn. Herdr waits for readiness before submitting the message; tmux retains its existing launch path. Execution is fire-and-forget and always autonomous, and the result is steered back later. The resumed run reclaims its original name.
+- **Finished** — the session is resumed with the message as the follow-up task, like a fresh spawn. Rex waits for readiness before submitting the message; tmux retains its existing launch path. Execution is fire-and-forget and always autonomous, and the result is steered back later. The resumed run reclaims its original name.
 
 Every spawn records name → session file in `artifacts/<sessionId>/subagent-registry.json`, so names stay addressable across pi restarts. A nested sub-agent that spawns children gets its own registry keyed by its own session id. Resume is refused with a clear error (listing known names) if the name isn't registered, the session file is gone, or the session predates sandboxed resume.
 
@@ -117,7 +117,7 @@ until the learner exits it. All of them carry their identity in the system promp
 The `tuicr-review` agent is started by the tuicr extension's `tuicr_review`
 tool / `/tuicr` command (see
 [README-tuicr.md](../README-tuicr.md)); it opens the tuicr pane inside its own
-tab (the wrapper it spawns inherits its `HERDR_PANE_ID`), parks in `waiting`
+tab (the wrapper it spawns inherits its `REX_BLOCK`), parks in `waiting`
 between comment batches — auto-exit is suppressed while its comment watcher
 is active — and closes itself after the TUI exits and its summary is
 delivered.
@@ -220,7 +220,7 @@ The widget tracks each sub-agent from a runtime activity snapshot written by the
 
 Press `Ctrl+S` in the main editor to toggle the widget between the full box and a one-line count summary — e.g. `3 running: 1 active · 1 waiting · 1 stalled`. Pi's own `Ctrl+S` defaults live inside pickers (session tree sort, model selector save), so there is no conflict; the toggle resets with the session.
 
-If a Herdr tab or tmux pane is closed before its completion sentinel appears, the run is marked failed instead of stalling forever. The parent receives a steer prompt asking whether to resume the saved session, launch a fresh sub-agent, or ignore it.
+If a Rex tab or tmux pane is closed before its completion sentinel appears, the run is marked failed instead of stalling forever. The parent receives a steer prompt asking whether to resume the saved session, launch a fresh sub-agent, or ignore it.
 
 Status display is configured via `config.json` in the extension directory (copy `config.json.example`; it's gitignored):
 
@@ -233,7 +233,7 @@ Status display is configured via `config.json` in the extension directory (copy 
 ## Requirements
 
 - [pi](https://github.com/badlogic/pi-mono)
-- A session running inside Herdr or [tmux](https://github.com/tmux/tmux)
+- A session running inside Rex or [tmux](https://github.com/tmux/tmux)
 
 For the tmux fallback:
 

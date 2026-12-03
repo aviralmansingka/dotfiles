@@ -1,6 +1,6 @@
 ---
 name: visualize
-description: Live, ratatui-rendered visualizations in terminal panes — today the rataflow node graph, drawn either as one view beside the chat text or as one large canvas of described sections with C4-style zoom-in containers, with semantic group colors, declared trunks, routed arrows, single-dot motion, and an independent Astra readability review. Build a JSON spec and open it with the rataflow-view binary in a herdr pane the human can drag, pan, and zoom. For HTML artifacts (decks, dashboards, infographics) use the artifact skill; for diagrams inside the chat reply use the mermaid tool; for static terminal art or PNG export use the mermaid skill.
+description: Live, ratatui-rendered visualizations in terminal panes — today the rataflow node graph, drawn either as one view beside the chat text or as one large canvas of described sections with C4-style zoom-in containers, with semantic group colors, declared trunks, routed arrows, single-dot motion, and an independent Astra readability review. Build a JSON spec and open it with the rataflow-view binary in a rex block the human can drag, pan, and zoom. For HTML artifacts (decks, dashboards, infographics) use the artifact skill; for diagrams inside the chat reply use the mermaid tool; for static terminal art or PNG export use the mermaid skill.
 ---
 
 # visualize
@@ -334,21 +334,21 @@ every line; before opening the pane these must hold:
 - Per section on a canvas: its extent, its `double border` zoom parents,
   and its `enclosed` boxes or entrances when a level uses an enclosure.
 
-Then open the pane. Inside Herdr, split and launch:
+Then open the block. Inside Rex, split and launch:
 
 ```sh
-test "${HERDR_ENV:-}" = 1
-herdr pane split --current --direction right --ratio 0.5 --cwd "$PWD" --no-focus
-# the JSON response carries the new pane id at .result.pane.pane_id
-herdr pane run <pane-id> "rataflow-view <spec>; herdr pane close <pane-id>"
+test -n "${REX_BLOCK:-}"
+rex split -b "$REX_BLOCK" --split=right --focus=false --json \
+  -- sh -c "rataflow-view <spec>; rex block close <block-id>"
+# the JSON response carries the new block id at .block_ids[0]
 ```
 
 - The launch command is self-cleaning: when the app exits — `q`, Esc, or
-  Ctrl+C — the trailing `herdr pane close` removes the pane.
-- `--ratio 0.5` is an even split. Split direction follows the herdr
+  Ctrl+C — the trailing `rex block close` removes the block.
+- `--split=right` is an even split. Split direction follows the
   geometry rule: `right` when the calling pane is wide, `down` when it is
   narrow or tall.
-- Read the render with `herdr pane read <pane-id> --source visible`.
+- Read the render with `rex capture -b <block-id>`.
   Check all of these:
   1. The `rataflow-view · …` header proves the app started, not readability.
   2. Every complete node box and relationship label on screen is whole —
@@ -377,13 +377,13 @@ herdr pane run <pane-id> "rataflow-view <spec>; herdr pane close <pane-id>"
   drag empty space to pan, scroll to zoom, `f` to fit, arrows or Tab to
   navigate, `q` (or Esc) to quit. Dragging from a node border to another
   node creates an edge; dragging an edge end reconnects it. Quitting
-  closes the pane with the app. A dragged node's edge falls back to the
+  closes the block with the app. A dragged node's edge falls back to the
   library router until you reopen the spec.
-- Cleanup is automatic. Close a pane early with
-  `herdr pane close <pane-id>` only when replacing the graph with a new
-  spec or when a pane wedges.
-- Outside Herdr (`HERDR_ENV` unset): say so and offer the mermaid tool
-  instead. Never run rataflow-view in the agent's own pane — the bash tool
+- Cleanup is automatic. Close a block early with
+  `rex block close <block-id>` only when replacing the graph with a new
+  spec or when a block wedges.
+- Outside Rex (`REX_BLOCK` unset): say so and offer the mermaid tool
+  instead. Never run rataflow-view in the agent's own block — the bash tool
   has no TTY there, and the call blocks until it times out.
 
 ## Independent readability review

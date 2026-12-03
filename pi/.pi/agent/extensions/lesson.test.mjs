@@ -12,7 +12,7 @@ const { createJiti } = require(jitiPath);
 
 // Peer stubs (house pattern from explain.test.mjs). md-log transitively
 // imports nvim-open (for openJournalInEditor), which imports defineTool and
-// Type — stub those. The editor-opening path itself is IO glue over herdr
+// Type — stub those. The editor-opening path itself is IO glue over rex
 // and is intentionally NOT exercised here.
 const tempRoot = mkdtempSync(join(tmpdir(), "lesson-test-"));
 const stubAgent = join(tempRoot, "pi-coding-agent.cjs");
@@ -77,7 +77,7 @@ assert.ok(tool.promptGuidelines.length >= 3, "should carry usage guidelines");
 // The lesson is file-based: no panel, no overlay, no UI lock.
 assert.ok(!("__piSharedUiLock" in globalThis) || true); // lock is quiz-side; nothing to assert here
 
-// ── journal resolution guards (pure, no herdr IO) ────────────────────────────
+// ── journal resolution guards (pure, no mux IO) ──────────────────────────────
 
 assert.equal(resolveJournalPath({ sessionManager: { getSessionFile: () => undefined } }), undefined);
 assert.equal(
@@ -111,7 +111,7 @@ assert.equal(unavailable.details.status, "unavailable");
 assert.ok(unavailable.content[0].text.includes("Restate"));
 
 // A written journal with no available editor surface stays unavailable.
-// Clear PATH so the executable boundary cannot reach herdr, tmux, or nvim.
+// Clear PATH so the executable boundary cannot reach rex, tmux, or nvim.
 // #294's provenance logging is redirected so the run never touches ~/.cache.
 const savedPath = process.env.PATH;
 const savedJournal = process.env.PI_LESSON_JOURNAL;
@@ -194,7 +194,7 @@ assert.ok(leaf.text.includes("lesson"), leaf.text);
 assert.ok(leaf.text.includes("Memory layout"), leaf.text);
 
 // ── the opened path: focus-buffer-first, journal fallback only headless ──
-// Fake herdr/nvim shell binaries on PATH (house pattern) plus a spawned
+// Fake rex/nvim shell binaries on PATH (house pattern) plus a spawned
 // listener whose /proc cmdline carries --listen, so presentLesson reaches
 // the node buffer exactly as in production and execute reports `opened`.
 if (existsSync("/proc")) {
@@ -228,40 +228,14 @@ if (existsSync("/proc")) {
 		"}",
 	].join("\n"), "utf-8");
 	chmodSync(join(binDir, "nvim"), 0o755);
-	writeFileSync(join(binDir, "herdr"), [
+	writeFileSync(join(binDir, "rex"), [
 		"#!/usr/bin/env node",
-		"const fs = require('node:fs');",
-		"const path = require('node:path');",
-		"const state = process.env.FAKE_HERDR_STATE;",
 		"const args = process.argv.slice(2);",
-		"const cmd = args.join(' ');",
-		"const out = (o) => { console.log(JSON.stringify(o)); process.exit(0); };",
-		"if (cmd === 'pane current') {",
-		"	out({ result: { pane: { pane_id: 'w1:p1', tab_id: 't1', cwd: '/tmp' } } });",
-		"} else if (cmd.startsWith('pane list')) {",
-		"	out({ result: { panes: [",
-		"		{ pane_id: 'w1:p1', tab_id: 't1', cwd: '/tmp' },",
-		"		{ pane_id: 'w1:p2', tab_id: 't1', cwd: '/tmp' } ] } });",
-		"} else if (cmd.startsWith('pane process-info')) {",
-		"	const pane = args[args.indexOf('--pane') + 1];",
-		"	const pid = Number(fs.readFileSync(path.join(state, 'editor-pid'), 'utf-8').trim());",
-		"	if (pane === 'w1:p2') {",
-		"		out({ result: { process_info: { pane_id: pane, foreground_processes: [{ name: 'nvim', pid, argv: ['nvim'] }] } } });",
-		"	} else {",
-		"		out({ result: { process_info: { pane_id: pane, foreground_processes: [{ name: 'zsh', pid: 4242, argv: ['zsh'] }] } } });",
-		"	}",
-		"} else if (cmd.startsWith('pane split')) {",
-		"	fs.writeFileSync(path.join(state, 'split-count'), String(Number(fs.readFileSync(path.join(state, 'split-count'), 'utf-8').trim() || '0') + 1));",
-		"	fs.writeFileSync(path.join(state, 'editor-live'), '1');",
-		"	out({ result: { pane: { pane_id: 'w1:p9' } } });",
-		"} else if (cmd.startsWith('pane send-text')) {",
-		"	process.exit(0);",
-		"} else if (cmd.startsWith('pane neighbor')) {",
-		"	out({ result: { neighbor: { neighbor_pane_id: 'w1:p2' } } });",
-		"}",
+		"if (args[0] === 'split') { console.log(JSON.stringify({ block_ids: ['block:9'] })); process.exit(0); }",
+		"if (args[0] === 'capture') { console.log(''); process.exit(0); }",
 		"process.exit(0);",
 	].join("\n"), "utf-8");
-	chmodSync(join(binDir, "herdr"), 0o755);
+	chmodSync(join(binDir, "rex"), 0o755);
 
 	const listener = spawn(join(binDir, "nvim"), ["--listen", join(stateDir, "listener.sock")], {
 		stdio: "ignore",
@@ -283,9 +257,12 @@ if (existsSync("/proc")) {
 		process.env.PATH = `${binDir}:${savedPath}`;
 		process.env.TMPDIR = harnessTmp;
 		process.env.XDG_RUNTIME_DIR = runDir;
-		process.env.FAKE_HERDR_STATE = stateDir;
+		process.env.REX_BLOCK = "block:1";
+		process.env.REX_SESSION = "session:1";
 		assert.ok(waitForListen(listener.pid), "the fake nvim listener must expose --listen");
 		writeFileSync(join(stateDir, "editor-pid"), String(listener.pid));
+		// The editor is reachable through the socket it exports.
+		process.env.NVIM_LISTEN_ADDRESS = join(stateDir, "listener.sock");
 
 		const sessionDir = mkdtempSync(join(tmpdir(), "lesson-ed-"));
 		const editorCtx = {
@@ -311,7 +288,9 @@ if (existsSync("/proc")) {
 		else process.env.TMPDIR = savedTmpdir;
 		if (savedXdg === undefined) delete process.env.XDG_RUNTIME_DIR;
 		else process.env.XDG_RUNTIME_DIR = savedXdg;
-		delete process.env.FAKE_HERDR_STATE;
+		delete process.env.REX_BLOCK;
+		delete process.env.REX_SESSION;
+		delete process.env.NVIM_LISTEN_ADDRESS;
 	}
 } else {
 	console.log("skip fake-editor opened path (no /proc)");
