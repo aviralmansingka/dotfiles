@@ -77,6 +77,7 @@ type RexInputCheck = {
  */
 export function missingRexInputs(options: RexInputCheck = {}): string[] {
   const env = options.env ?? process.env;
+  if (options.env === undefined) ensureRexSession(env);
   const present = options.commandAvailable ?? hasCommand;
   const missing: string[] = [];
   if (!env.REX_SESSION) missing.push("REX_SESSION");
@@ -171,6 +172,35 @@ function rexJsonOrNull<T>(args: string[]): T | null {
 function sessionArgs(): string[] {
   const session = process.env.REX_SESSION;
   return session ? ["-s", session] : [];
+}
+
+/** Cache for a session derived from the block, so probes run once. */
+let derivedSession: string | null | undefined;
+
+/**
+ * Read the session id from `rex block inspect`. Some Rex builds set `REX_BLOCK`
+ * and `REX_SERVER` but never export `REX_SESSION`, so the block is the only
+ * way to learn the session.
+ */
+function sessionFromBlock(blockId: string): string | null {
+  if (!blockId) return null;
+  try {
+    const out = rexSync(["block", "inspect", blockId.replace(/^block:/, "")]);
+    const match = out.match(/^session:\s*(session:\S+)/m);
+    return match ? match[1] : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fill `REX_SESSION` from the block when Rex did not export it. Mutates the
+ * real environment only: callers that pass their own env (tests) stay isolated.
+ */
+function ensureRexSession(env: NodeJS.ProcessEnv): void {
+  if (env.REX_SESSION || !env.REX_BLOCK) return;
+  if (derivedSession === undefined) derivedSession = sessionFromBlock(env.REX_BLOCK);
+  if (derivedSession) env.REX_SESSION = derivedSession;
 }
 
 /** Resolve one routing candidate (an id or a label) to a session id. */
