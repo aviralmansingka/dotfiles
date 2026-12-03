@@ -234,8 +234,6 @@ async function fixture(t, checkpoint=false) {
   await git("init","-b","main");
   await git("-c","user.name=Fixture","-c","user.email=test@example.invalid","-c","commit.gpgsign=false","commit","--allow-empty","-m","Fixture");
   const env={...process.env, MISSION_BIN:bin,MISSION_VAULT:vault,MISSION_STATE_DIR:cache,REX_SESSION:"session:repo",REX_BLOCK:"block:repo"};
-  // A Herdr identity in the test runner's own environment must not reach a case.
-  delete env.HERDR_ENV; delete env.HERDR_PANE_ID; delete env.HERDR_WORKSPACE_ID;
   // These fixtures act as the captain. An ambient subagent identity (the gate
   // runs inside a pi step agent) must not turn launches into a refusal.
   delete env.PI_SUBAGENT_NAME;
@@ -695,11 +693,11 @@ test("the driver's status answer is built from the ledger alone", () => {
   // A held mission reads its review, its passed steps, and its blocker.
   const held = driverStatus({ ...record, state: { ...record.state, status: "waiting", active_attempt: "", pending_checkpoint: "C01",
     steps: { S01: { status: "passed" }, S02: { status: "passed" } },
-    attempts: [{ id: "attempt-1", step: "S01", progress: [{ status: "blocked", summary: "Stopped", blocker: "The Herdr pane closed" }] }] } }).join("\n");
+    attempts: [{ id: "attempt-1", step: "S01", progress: [{ status: "blocked", summary: "Stopped", blocker: "The Rex block closed" }] }] } }).join("\n");
   assert.match(held, /Passed: S01 \(Inspect hooks\), S02 \(Implement recovery\)\./);
   assert.match(held, /Review C01 waits after S04: Take over the touchpoint/);
   assert.match(held, /Next: no step is left to run\./);
-  assert.match(held, /Blocker: The Herdr pane closed/);
+  assert.match(held, /Blocker: The Rex block closed/);
   assert.deepEqual(driverStatus(null), ["No mission record to report."]);
 });
 
@@ -832,7 +830,7 @@ test("a Rex block is a mission seat when it runs in the mission checkout", async
   const root=realpathSync(mkdtempSync(join(tmpdir(),"pi-mission-rex-")));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const calls=[];
-  // A Rex captain carries no Herdr pane, so any Herdr or Rex call would need a
+  // A Rex captain carries no seat outside Rex, so any mux call would need a
   // live session: the cwd the block reports is the whole binding.
   const bridge=new MissionBridge({env:{REX_SESSION:"rex-session",REX_BLOCK:"block-1"},
     run:async binary=>{calls.push(binary);throw Error("no live session in a test")}});
@@ -993,7 +991,7 @@ test("a Rex seat reports its own workspace and block on every hook event", async
   bridge.seatCwd = async () => root;
   const ctx = context(root, join(root, "session.jsonl"), "rex-pi");
   assert.deepEqual(await bridge.assertSurface(ctx), { workspace: "army", pane: "block:x" });
-  // The incident: Herdr variables are undefined in a Rex seat, so the CLI
+  // The incident: foreign seat variables are undefined in a Rex seat, so the CLI
   // refused every event with workspace_mismatch.
   assert.deepEqual(await recordedSeat(bridge, ctx), { pane_id: "block:x", workspace_id: "army" });
 });
@@ -1079,13 +1077,13 @@ test("a failing launch leaves a durable failed receipt and no retry", async t =>
   const bridge=new MissionBridge({env:captainEnv({MISSION_STATE_DIR:cache}),run:async()=>"[]"});
   bridge.sessionRepo=async()=>"dotfiles";
   let calls=0;
-  bridge.start=async()=>{calls++;throw Error("Herdr is not running")};
+  bridge.start=async()=>{calls++;throw Error("Rex is not running")};
   const file=launchRequest(cache,"dotfiles/desk-launch","dotfiles");
   await bridge.sweepLaunches(context("/tmp","/tmp/pi"));
   await bridge.sweepLaunches(context("/tmp","/tmp/pi"));
   assert.equal(calls,1);
   const receipt=JSON.parse(readFileSync(file,"utf8"));
-  assert.equal(receipt.state,"failed");assert.match(receipt.error,/Herdr is not running/);
+  assert.equal(receipt.state,"failed");assert.match(receipt.error,/Rex is not running/);
 });
 
 test("a sweep leaves another repository's request alone", async t => {
@@ -1101,7 +1099,7 @@ test("a sweep leaves another repository's request alone", async t => {
   assert.equal(bridge.pendingLaunches().length,1);
 });
 
-/** A Herdr seat and a checkout family, the two values the desk records. */
+/** A Rex seat and a checkout family, the two values the desk records. */
 function launchFixture(t, env) {
   const cache=realpathSync(mkdtempSync(join(tmpdir(),"mission-launch-")));
   t.after(()=>rmSync(cache,{recursive:true,force:true}));
@@ -1123,7 +1121,7 @@ test("a request addressed to this workspace is claimed here", async t => {
   assert.deepEqual(f.starts,["dotfiles/desk-launch"]);
   const receipt=JSON.parse(readFileSync(file,"utf8"));
   assert.equal(receipt.state,"started");
-  // The receipt names the Herdr agent the launch created, so the desk can show it.
+  // The receipt names the Rex agent the launch created, so the desk can show it.
   assert.equal(receipt.workspace,"w42");assert.equal(receipt.pane,"w42:p1");
 });
 
@@ -1247,7 +1245,7 @@ test("the driver contract carries the advance duty and no empty launch id", () =
   }
 });
 
-/** A mission CLI and a Herdr pane that answer without a binary: the attach path
+/** A mission CLI and a Rex block that answer without a binary: the attach path
  *  reads `show`, replays `attach`, and records one `hook`, and the seat is one
  *  pane in this session's cwd. A replayed attach recovers the same attempt,
  *  exactly as the CLI does, so a second attach starts no second writer. */
