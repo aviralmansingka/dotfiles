@@ -117,7 +117,7 @@ function rebalanceSurfaces(hintPane?: string): void {
 
 /**
  * Where a new child surface should live. Rex resolves both per call; tmux and
- * Herdr have no session concept, so they accept the same shape and ignore it.
+ * Rex sessions are resolved elsewhere, so they accept the same shape and ignore it.
  * Absent fields fall back to the environment (PI_SUBAGENT_REX_SESSION /
  * PI_SUBAGENT_CWD), which is how a captain fans work out without arguments.
  * A mission captain sets neither: its children follow it and float in its own
@@ -127,7 +127,7 @@ export interface SurfaceOptions {
   session?: string;
   cwd?: string;
   /** Block to anchor a child beside. Rex floats children in this block's
-   *  window when the child stays in the anchor's session; tmux and Herdr
+   *  window when the child stays in the anchor's session; tmux and Rex
    *  ignore it and use their own anchoring. */
   anchor?: string;
   /** Rex only: how a floating child opens. `minimized` (default) keeps the
@@ -288,7 +288,7 @@ export function closeSurface(surface: string): void {
 
 /**
  * Close the whole window holding a pane, so sibling panes close with it
- * (the tmux analogue of the Herdr tab close). Best-effort: falls back to
+ * (the tmux analogue of the Rex tab close). Best-effort: falls back to
  * killing just the pane.
  */
 export function closeTabForPane(paneId: string): void {
@@ -322,7 +322,7 @@ export function closeTabForPane(paneId: string): void {
  *  PI_SUBAGENT_STARTUP_GRACE_MS (no-sighting grace), and
  *  PI_SUBAGENT_PROCINFO_FAIL_LIMIT (consecutive read failures before a
  *  pane-existence probe) override a wait bound so tests run in milliseconds.
- *  They change no default behavior. Identical contract in ./herdr.ts. */
+ *  They change no default behavior. Identical contract in ./rex.ts. */
 export const DEFAULT_SUBAGENT_POLL_MS = 1000;
 export const DEFAULT_SUBAGENT_MAX_WAIT_MS = 30 * 60_000;
 export const DEFAULT_SUBAGENT_STALL_MS = 20 * 60_000;
@@ -452,7 +452,7 @@ function stallResult(): PollResult {
 // ── Liveness fallback ──
 
 /** Result of probing a subagent pane for adoption — same contract as
- *  ./herdr.ts (pane existence + pi-agent foreground presence). */
+ *  ./rex.ts (pane existence + pi-agent foreground presence). */
 export interface PaneAgentProbe {
   paneExists: boolean;
   agentAlive: boolean | null;
@@ -486,14 +486,14 @@ export async function probePaneAgent(
 }
 
 /** True when a foreground-process entry is the subagent pane's pi agent.
- *  Same matcher as ./herdr.ts (name or argv[0] basename). */
+ *  Same matcher as ./rex.ts (name or argv[0] basename). */
 export function isPiForegroundProcess(proc: { name?: string; argv?: string[] }): boolean {
   const argv0 = proc?.argv?.[0];
   const base = typeof argv0 === "string" ? argv0.replace(/^.*[\/\\]/, "") : "";
   return proc?.name === "pi" || base === "pi";
 }
 
-/** One liveness-fallback state step — identical semantics to ./herdr.ts:
+/** One liveness-fallback state step — identical semantics to ./rex.ts:
  *  `processes === null` (transient read failure) keeps the current state
  *  and never reports gone; seeing the pi agent marks seenAgent; once seen,
  *  its absence means the agent loop ended (agentGone). It never fires
@@ -511,10 +511,10 @@ export function updateAgentLiveness(
 }
 
 /** The pane's foreground process tree, or null when the read fails — the
- *  tmux analogue of herdr's `pane process-info`. tmux exposes the pane's
+ *  tmux analogue of a block's process probe. tmux exposes the pane's
  *  shell pid (`display-message #{pane_pid}`); `ps` then enumerates the
  *  pane's whole process tree (the shell, the launch script, the pi agent,
- *  and any tool children it spawned — the pgid-member analogue of herdr's
+ *  and any tool children it spawned — the pgid-member analogue of rex's
  *  foreground_processes, so a child listed alongside pi never counts as
  *  gone). A missing pane also answers null here — the screen read in the
  *  same poll tick is what turns that into the killed result. */
@@ -600,7 +600,7 @@ export const __pollForExitTest__ = {
 
 /**
  * Poll until the subagent exits — but never forever. Identical logic to
- * ./herdr.ts (sidecar → sentinel file → screen sentinel → liveness
+ * ./rex.ts (sidecar → sentinel file → screen sentinel → liveness
  * fallback) plus three hard bounds:
  *
  *   1. HARD DEADLINE (`maxWaitMs`, env PI_SUBAGENT_MAX_WAIT_MS, default
@@ -725,7 +725,7 @@ export async function pollForExit(
       return readExitSidecar(options.sessionFile) ?? paneKilledResult();
     }
 
-    // Liveness fallback — see ./herdr.ts for the full rationale.
+    // Liveness fallback — see ./rex.ts for the full rationale.
     const processes = await paneForegroundProcessesAsync(surface, signal);
     if (processes === null) {
       // Read failure (transient, or a pane that no longer answers). After

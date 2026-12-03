@@ -901,7 +901,7 @@ export function closeTabForPane(blockId: string): void {
 
 // ── Liveness ──
 
-/** Same contract as ./tmux.ts and ./herdr.ts. */
+/** Same contract as ./tmux.ts. */
 export interface PaneAgentProbe {
   paneExists: boolean;
   agentAlive: boolean | null;
@@ -990,7 +990,7 @@ function realDir(path: string): string | null {
  * Refuse to adopt a block that is not a safe subagent surface: the parent's
  * own block, a block where an agent already runs, a block that does not
  * exist, or a shell sitting in a different directory than the launch expects.
- * Same contract as the Herdr version, so index.ts can gate both identically.
+ * Same contract as the tmux version, so index.ts can gate both identically.
  */
 export function assertAdoptablePane(paneId: string, expectCwd: string): void {
   requireRex();
@@ -1044,7 +1044,7 @@ export const __pollForExitTest__ = {
 
 /**
  * Poll until the subagent exits, with the same four-signal ladder and the
- * same three hard bounds as ./tmux.ts and ./herdr.ts:
+ * same three hard bounds as ./tmux.ts:
  * sidecar → sentinel file → screen sentinel → liveness fallback, bounded by
  * the hard deadline, the no-sighting grace window, and the read-failure
  * threshold.
