@@ -19,10 +19,10 @@ function M.record(label, terminal_id)
 end
 
 --- Open the last active named session. With no record yet, fall back to
---- the cwd-scoped named-session picker so the keymap stays local by default.
+--- Sidekick's own session picker.
 function M.open()
   if not M.label or M.label == "" then
-    require("plugins.sidekick.cwd_picker").open()
+    require("sidekick.cli").select()
     return
   end
   require("plugins.sidekick.internal").toggle_tool_session(M.label, true, M.terminal_id)

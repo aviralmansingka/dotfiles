@@ -4,7 +4,7 @@
 
 This page documents the terminal test scripts. They check the tmux config,
 the Ghostty config, and the xterm-ghostty terminfo file. The scripts run
-offline and never contact the live tmux or herdr server.
+offline and never contact a live tmux or Rex server.
 
 ## Overview (merged PRs)
 

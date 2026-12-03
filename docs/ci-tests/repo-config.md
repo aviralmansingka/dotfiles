@@ -26,8 +26,7 @@ runs offline, never changes `$HOME`, and never uses the network.
   owns prose width, so a long line never draws a warning (#238).
 - **X13 config invariants.** `pi/.pi/agent/settings.json` holds valid
   JSON, sets `markdown.codeBlockIndent` to `""` (#166), and lists only
-  extensions that exist on disk. The herdr config parses as TOML and
-  keeps only vendored keys (#156-#158). Every `dependencies.json` pin
+  extensions that exist on disk. Every `dependencies.json` pin
   is in the Brewfile (#212). The former Claude-settings check was
   removed together with the claude stow package in the Claude Code
   uninstall.
@@ -54,7 +53,8 @@ Checked: the files listed above, plus the Brewfile and the three
 - pi keybindings, themes, and extension `package.json`: the extension
   loader smoke (A3). `mcp.json.example` is a host template.
 - App-owned configs with no proven drift class: starship, tuicr, hunk,
-  lazygit, stylua. The herdr config is the exception (#156-#158).
+  lazygit, stylua. (The vendored herdr key allow-list, #156-#158, left
+  with Herdr.)
 - `package-lock.json`. Its tool manages it. (`skills-lock.json` was
   removed with the B22 skills-store fix; the repo-parity suite owns
   the returning-lockfile contract.) Markdown bodies and `.lavish`
@@ -71,7 +71,6 @@ stow-shaped directory has a `stow` line. The former `kube/`,
 packages (claude in the Claude Code uninstall, which also removed the
 stow-claude dry-run evidence check).
 
-Two more gaps stay open. The gh-dash `C` binding overrides a gh-dash
+One more gap stays open. The gh-dash `C` binding overrides a gh-dash
 default key on purpose, so the suite does not compare keys against the
-full default set. The herdr allow-list is vendored; the binary checks
-the full schema on the host only.
+full default set.

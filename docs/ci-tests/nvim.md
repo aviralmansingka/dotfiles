@@ -5,18 +5,15 @@
 This suite runs the Neovim config code with no editor UI. It catches
 regressions that parse checks miss. Each case loads the WORKTREE copy of
 the config, never a stowed `~/.config/nvim` copy. It starts no plugin
-manager, opens no network socket, and runs no live tmux or herdr process.
+manager, opens no network socket, and runs no live tmux or Rex process.
 
 ## What the suite covers
 
-- cwd_picker rows: the suite asserts highlight groups, not only text.
-  Non-main rows carry the branch marker in `SidekickBranch`; main rows
-  carry no marker and no diff totals.
-- cwd_picker helpers: session filter, name precedence, metrics, scrub.
-- agent_send: allow-list with `blocked`, same-tab filter, kind choice.
-- agent_send: `HERDR_PANE_ID` fallback, visual range, 64 KiB truncation.
-- herdr adapter: `agent prompt` verb, raw stdout reads, bounded retry.
-- herdr_backend: `native_scroll`, idempotent identity, mark-seen, verbs.
+- agent mux seam: a `$REX_BLOCK` beside another Rex marker selects Rex.
+- Rex adapter (`rex_agent_send_spec`): `rex.run` argv/decode/failure,
+  same-window pi block before the session fallback, send then Enter (a
+  failed send never presses Enter), bracketed paste, and the send path's
+  fallback when no agent is found.
 - ask/cli: the `pi` argv contract and the result shape.
 - markdown_ansi: SGR parser, atomic rejects, decode/encode round trip.
 - obsidian: DST date math on a frozen clock; first-Log heading rule.
@@ -34,8 +31,9 @@ manager, opens no network socket, and runs no live tmux or herdr process.
 
 Run `scripts/test-nvim-headless.sh` from the repository root. The script
 finds nvim on `PATH`. It runs each case with
-`nvim --headless -u NONE`. It globs `nvim/tests/ci/*_spec.lua`, so a
-new case file runs with no list change. `obsidian_spec` runs twice: once
+`nvim --headless -u NONE`. It runs the wired `nvim/tests/rex_agent_send_spec.lua`
+and `nvim/tests/sidekick_ask_cli_spec.lua`, then globs
+`nvim/tests/ci/*_spec.lua`, so a new case file runs with no list change. `obsidian_spec` runs twice: once
 for `America/New_York` and once for `UTC`, because `os.date` cannot
 switch time zones inside one process. Each case must print `PASS` and
 exit zero. nvim exits zero even when a lua chunk fails, so the script
@@ -55,10 +53,7 @@ runs the export through a stub boundary or an indirect call.
 
 | Module | Covered | Not covered |
 |---|---|---|
-| cwd_picker | `list_items`, `open`, scrub, helpers | rename, kill, activate |
-| agent_send | all exports (`resolve_target` part) | — |
-| herdr adapter | verbs, `read`, `start`, names | `call`, `list_*` (stub) |
-| herdr_backend | 8 exports, `init`..`mark_seen` | `apply`, `start` |
+| agent mux / rex / send | `kind`, `backend`, `run`, resolve, deliver, `send` | live Rex (stubbed through `rex.run`) |
 | ask/cli | `spawn` | — |
 | markdown_ansi | `parse`, `decode`, `encode`, `setup` | — |
 | obsidian | all exports | — |
@@ -72,11 +67,8 @@ runs the export through a stub boundary or an indirect call.
 These surfaces stay out of the fast lane:
 
 - `term_paste_tilde_spec.lua` needs a real PTY. It stays Tier 2.
-- `herdr_agent_mapping_spec.lua` needs the installed sidekick.nvim plugin.
-- `herdr_term_send_spec.lua` and `lazygit_cwd_spec.lua` run offline, but
-  this entry does not own them. Wire them in a later PR.
-- The live `verify-nvim` routes need a real desktop session.
-- The cwd picker group rows and the preview swap need a live picker UI.
+- `lazygit_cwd_spec.lua` runs offline, but this entry does not own it.
+  Wire it in a later PR.
 - `mermaid_render.setup_inline` reads `stdpath("config")`, which points
   at the stowed copy under `-u NONE`. A case would test the wrong tree,
   so it stays out.

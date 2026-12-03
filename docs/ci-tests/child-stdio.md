@@ -65,10 +65,10 @@ set hold no unguarded captured call — the #291 fix wave guarded them.
 ## Known gaps
 
 - The subagent surfaces' stdio pass landed: every captured `execFileSync`
-  in `subagents/herdr.ts` (10 sites) and `subagents/tmux.ts` (9 sites)
-  now carries `stdio: ["pipe", "pipe", "pipe"]`, the two `allow_all`
-  entries were deleted, and the lint enforces both files (0 unguarded).
-  `subagents/index.ts` has no direct child calls.
+  in `subagents/rex.ts` and `subagents/tmux.ts` carries
+  `stdio: ["pipe", "pipe", "pipe"]`, the `allow_all` entries were deleted,
+  and the lint enforces both files (0 unguarded). `subagents/index.ts` has
+  no direct child calls.
 - Shell wrappers in `pi/bin` use `exec`, not a captured child; the lint
   does not scan `.sh` files. It also cannot see a stdio built at runtime
   from a variable — no such site exists in scope today.

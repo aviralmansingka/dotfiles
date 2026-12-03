@@ -53,14 +53,6 @@ return {
         require("plugins.sidekick.branding").ensure_highlights()
       end,
     })
-    vim.api.nvim_create_autocmd("VimLeavePre", {
-      group = vim.api.nvim_create_augroup("plugins.sidekick.search", { clear = true }),
-      callback = function()
-        pcall(function()
-          require("plugins.sidekick.search").cleanup()
-        end)
-      end,
-    })
   end,
   keys = {
     {
@@ -68,13 +60,13 @@ return {
       function()
         require("plugins.sidekick.last_session").open()
       end,
-      desc = "Sidekick Open Last Session (fallback: cwd sessions)",
+      desc = "Sidekick Open Last Session (fallback: session picker)",
       mode = { "n", "t", "i", "x" },
     },
     {
       "<c-;>",
       function()
-        require("plugins.sidekick.session_switch").open()
+        require("sidekick.cli").select()
       end,
       desc = "Sidekick Switch Agent Session",
       mode = { "n", "t", "i", "x" },

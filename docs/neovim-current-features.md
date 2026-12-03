@@ -11,7 +11,7 @@ workflow area rather than plugin files, Lua modules, or implementation structure
 - DAP virtual text is declared but disabled.
 - The old `<leader>qs` session-save mapping is gone; it now restores the current session.
 - The old `<leader>qd` session-delete mapping is gone; it now stops saving the current session.
-- Direct backend toggle mappings remain absent; `<C-;>` now opens the local session picker.
+- Direct backend toggle mappings remain absent; `<C-;>` opens Sidekick's session picker (`sidekick.cli.select`).
 - Modal-specific editor features are currently configured but should be removed from the editor surface:
   - Modal build dispatcher on `<leader>mb`.
   - Modal machine-manager build integration.
@@ -349,7 +349,7 @@ Per-filetype indent is declared explicitly in `lua/config/indent.lua` (sourced f
 ### Sidekick agent surface
 
 - Sidekick provides the canonical in-Neovim agent interface.
-- Sidekick uses Herdr as its mux backend.
+- Sidekick's mux integration is enabled with upstream's backend; the repo patches no mux backend of its own.
 - Sidekick tools are Pi and Codex.
 - Sidekick agent order is Pi, Codex.
 - Codex agent command uses bypass/sandbox flags as configured.
@@ -370,42 +370,21 @@ Per-filetype indent is declared explicitly in `lua/config/indent.lua` (sourced f
 - Sidekick floats use per-agent colored titles.
 - Sidekick splits use per-agent colored winbars.
 - Sidekick splits use per-agent colored window separators.
-- Sidekick cwd session picker uses transparent picker backgrounds so terminal previews stay visible.
 - Sidekick CLI picker shows right-aligned cwd.
 
 ### Agent sessions and routing
 
 - Sidekick tools default to floats.
-- Sidekick can match existing tmux panes to tools.
-- Sidekick can rehydrate its registry from tmux panes.
-- Sidekick named sessions are stored and identified through session labels and tmux environment.
-- Sidekick named-session prompts reuse a non-`main` worktree's existing durable session. The `main` checkout permits
-  multiple named durable sessions and reuses only an exact session-name match.
+- `<leader>aN` and `<leader>an` prompt for a session label and working directory, then start a named Pi or Codex
+  session there; the dashboard's `w` entry opens the same Pi prompt.
 - Pi named sessions receive native `--name <slug>` command arguments.
-- Sidekick branch metadata is stored in tmux environment.
-- `<C-.>` toggles the last picker-selected Sidekick session, falling back to the cwd session picker.
-- `<C-;>` opens the local session picker.
-- `<C-r>` renames the selected session in the picker.
-- `<C-x>` confirms before closing the selected agent from the local session picker.
-- `<leader>at` sends the current buffer/selection directly to the agent pane sharing the Herdr tab (a blocked agent
-  still owns its pane and is a valid target); when no agent pane shares the tab it falls back to Sidekick's native
-  `{this}` placeholder.
+- `<C-.>` toggles the last created named Sidekick session.
 - `<leader>ap` opens prompt selection.
-- Sidekick supports sending context, prompting, toggling float/split, opening local sessions, and creating named sessions.
-- Sidekick keymaps include ask/edit/apply/reject/yank, context/prompt sending, the local picker, and named-session creation.
-- Sidekick cwd session picker keeps the ordinary conversation preview full-width above its input, with
-  `Repositories / Worktrees` and `Current Worktree` panes across the bottom.
-- Repository headings expand into one row per durable worktree session. Non-`main` rows use the Git branch as worktree
-  identity, retain Herdr state, and prefix it with a Gruvbox-pink `` marker instead of backend color.
-- Non-`main` branch rows show tracked `+added −removed` totals against local `main`; neutral `main` checkout rows show
-  their durable Sidekick session names with agent backend chrome but have neither branch markers nor diff totals.
-  Non-Git rows also retain backend chrome.
-- The current-worktree pane shows the worktree's durable sessions: one for non-`main`, potentially multiple for `main`.
-  Internal Herdr agent names remain available for exact routing, rename, kill, and focus actions.
-- Ordinary preview polling and full-history scrolling continue while navigating either pane.
-- Sidekick global named-session picker includes previews.
-- Sidekick session pickers support killing sessions.
-- Sidekick can search captured named-session pane contents with ripgrep.
+- `<leader>av` toggles the Sidekick CLI between float and split.
+- Sidekick keymaps include ask/edit/apply/reject/yank and prompt selection.
+- `plugins/agent/send.lua` holds the buffer/selection send path to the pi block beside this Neovim in the same Rex
+  session (`plugins/agent/mux.lua` selects Rex when `$REX_BLOCK` sits beside another Rex marker); no keymap binds it
+  in the current config.
 
 ### Inline ask and edit
 
@@ -427,11 +406,11 @@ Per-filetype indent is declared explicitly in `lua/config/indent.lua` (sourced f
   tool, agent, launch, naming, and fallback behavior. The `/tuicr` review flow
   (tuicr pane + tuicr-review subagent) is documented in the
   [tuicr extension README](../pi/.pi/agent/extensions/README-tuicr.md).
-- On the captain's host pi runs under Herdr; tmux remains available as a fallback.
+- On the captain's host pi runs under Rex; tmux remains available as a fallback.
 - Extension deps are pi-runtime peer packages (`@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui`,
   `@earendil-works/pi-ai`); they need no separate installation beyond the Pi CLI setup in the
-  [README](../README.md#pi-agent). `interactive-subagents.test.mjs` smoke-loads the surface dispatcher and Herdr
-  detection.
+  [README](../README.md#pi-agent). `interactive-subagents.test.mjs` smoke-loads the surface dispatcher and its
+  Rex/tmux detection.
 
 ## Notetaking features
 
@@ -505,9 +484,6 @@ feat/nvim-mermaid change; `docs/neovim-mermaid-render.md` owns the full details.
   previews or opens every row at its exact source location. Completed `[x]` tasks are hidden.
 - `<leader>vt` opens unchecked items from `3_logs/*/backlog.md` only when they are under an exact
   `### Weekday, YYYY-MM-DD` heading; rows show the inferred date and todo text while retaining source preview.
-- Inside the `<leader>vt` picker, `<C-a>` creates or reuses a dated Pi agent in the `backlog` Herdr workspace and
-  pastes the selected item's exact `backlog.md:line` link without submitting it, then closes the picker and focuses
-  that agent's Sidekick window.
 - `<leader>ot` opens vault tags across frontmatter array tags, frontmatter list tags, and inline tags while skipping headings and code fences.
 - `<leader>ob` opens case-insensitive backlinks to the current note, including aliased wiki links.
 - `<leader>ol` opens outgoing wiki links from the current note, including unsaved-buffer and missing-target handling.
@@ -565,7 +541,7 @@ feat/nvim-mermaid change; `docs/neovim-mermaid-render.md` owns the full details.
 - Project handling syncs cwd/root, respects buffer cwd, and updates focused file.
 - Project/root behavior is pinned to the current working directory by default.
 - Sessions persist buffers, current directory, tabs, windows, folds, and globals.
-- Workspace tab identity (folder, label, tab buffers, and Herdr binding) is snapshotted into session globals and
+- Workspace tab identity (folder, label, and tab buffers) is snapshotted into session globals and
   restored on load.
 - Sessions are stored under Neovim state.
 - `<leader>qs` restores the current session.
@@ -629,23 +605,12 @@ feat/nvim-mermaid change; `docs/neovim-mermaid-render.md` owns the full details.
 - Tabby replaces Bufferline for tab and buffer display.
 - Bufferline is explicitly disabled.
 - Tabline shows tabs and the current tab's buffers with custom separators and modified indicators.
-- Workspace tabs own a folder identity independent of Herdr; launching Neovim binds the initial tab to the launch
-  folder, reusing an existing workspace tab that matches by path, then name.
-- Launching an agent from a workspace tab resolves or creates its Herdr workspace from the tab's folder, then label,
-  and binds the tab to that Herdr workspace.
-- `<leader>fw` opens a fresh, compact Herdr workspace picker titled `spaces`.
-- Herdr workspaces can be created, renamed, selected, and confirmed-closed from the picker; each selected workspace is
-  represented by at most one runtime Neovim tab keyed by its Herdr workspace ID.
-- Confirming a workspace creates or enters its tab, removes a truly empty unbound launch tab, then opens the scoped
-  Sidekick agent picker; meaningful source tabs are preserved.
-- Entering a bound workspace tab focuses the corresponding Herdr workspace; ordinary tabs and manually closed tabs do
-  not affect Herdr.
-- Workspace tabs initialize from stable Herdr pane cwd and preserve later tab-local cwd/layout changes.
-- Closing a Herdr workspace from the picker unbinds its Neovim tab, which keeps its folder identity.
+- Workspace tabs own a folder identity independent of any multiplexer; launching Neovim binds the initial tab to the
+  launch folder, reusing an existing workspace tab that matches by path, then name.
 - `<S-h>` and `<S-l>` cycle the current tab's buffers; `[b` and `]b` navigate global buffers.
 - `<S-q>` closes the current buffer.
-- Dashboard actions include finding files, creating a new file, restoring the last session, opening Herdr workspaces,
-  opening LazyGit, and quitting.
+- Dashboard actions include finding files, creating a new file, restoring the last session, starting a named Pi
+  session (`w`), opening LazyGit, and quitting.
 - Neovide has a custom font configuration.
 - Neovide maps left Option as Meta on macOS.
 - Neovide disables the bell.
@@ -670,18 +635,5 @@ feat/nvim-mermaid change; `docs/neovim-mermaid-render.md` owns the full details.
 
 ### Verification harness
 
-- A Neovim verification harness exists.
-- Verification resolves Neovim from PATH.
-- Verification runs headless checks from the dotfiles repository root.
-- Verification checks legacy agent keymaps stay removed.
-- Verification checks required Pi, Codex, local, and global mappings exist.
-- Verification checks Sidekick has no duplicate agent keymaps.
-- Verification checks Pi/Codex primary ordering.
-- Verification checks Pi tool registration.
-- Verification checks named Pi command construction.
-- Verification checks Sidekick registry parsing.
-- Verification checks Sidekick branding lookup.
-- Verification checks `<C-.>` local fallback.
-- Verification checks Herdr-backed Sidekick sessions, workspaces, and task routing.
-- Verification checks local picker visibility.
-- Verification checks search snapshot capture.
+- The offline headless specs under `nvim/.config/nvim/tests/ci/` run through the `scripts/test-nvim-*.sh` entries;
+  [docs/ci-tests/nvim.md](ci-tests/nvim.md) owns their coverage.

@@ -4,12 +4,12 @@ Development environment configuration for macOS and AWS devbox (Ubuntu), managed
 
 - **ghostty** - GPU-accelerated terminal emulator
 - **zsh** - Shell configuration, installed by Home Manager (Oh My Zsh, autosuggestions, syntax highlighting)
+- **rex** - Terminal multiplexer that hosts pi sessions, worktree tabs, and subagents
 - **tmux** - Terminal multiplexer with Gruvbox Material theme and TPM
 - **neovim** - LazyVim distribution
 - **aerospace** - Tiling window manager for macOS
 - **starship** - Cross-shell prompt
-- **herdr** - Agent-aware terminal multiplexer used by Neovim Sidekick
-- **gh-dash** - GitHub dashboard with Herdr pull-request worktree integration
+- **gh-dash** - GitHub dashboard with Rex pull-request worktree integration
 - **tuicr** - Vim-first terminal code review with agent-aware sessions
 
 ## Setup
@@ -22,13 +22,7 @@ cd ${HOME}/dotfiles/
 ./install.sh
 ```
 
-The script installs dependencies via Homebrew, deploys configurations with `stow`, sets up shell plugins, and
-installs pinned Herdr Flash, Annotate Lite, and a pinned, patched local reviewer.
-A failed reviewer build or missing Flash executable stops the installation.
-
-`Ctrl+a f` opens Herdr Flash: search visible pane text, jump by label, select with `v`/`V` and Vim motions,
-then yank with `y`. This supplements built-in copy mode (`Ctrl+a [` or `Ctrl+a i`); it does not provide
-Neovim text objects or full-scrollback search.
+The script installs dependencies via Homebrew, deploys configurations with `stow`, and sets up shell plugins.
 
 For manual package and configuration deployment (excluding installer-managed integrations and plugins):
 
@@ -36,14 +30,10 @@ For manual package and configuration deployment (excluding installer-managed int
 brew bundle
 gh extension install dlvhdr/gh-dash
 ./scripts/pi-settings-sync
-stow nvim tmux ghostty aerospace git starship gh-dash tuicr agents pi herdr
+stow nvim tmux rex ghostty aerospace git starship gh-dash tuicr agents pi
 ```
 
-On Linux (systemd) systems, deploy the user services with:
-
-```sh
-stow systemd
-```
+On Linux (systemd) systems, the user services ship with the Nix profile (`nix/services`), not stow.
 
 For a minimal stow deployment without agent configuration, omit `agents` and `pi`.
 
@@ -102,13 +92,11 @@ both binaries from the Nix profile.
 | `agents`     | Shared agent skills                                                         |
 | `ghostty`    | Ghostty terminal emulator                                                   |
 | `gh-dash`    | GitHub dashboard config and PR worktree launcher                            |
-| `herdr`      | Agent workspaces, notifications, and sound configuration                    |
 | `git`        | Git configuration                                                           |
 | `nvim`       | Neovim with LazyVim                                                         |
 | `profile`    | Login-shell PATH for sh/bash (`~/.profile`: pi and rex binaries)            |
 | `rex`        | Rex terminal multiplexer keybindings (`~/.config/rex`)                       |
 | `starship`   | Starship prompt                                                             |
-| `systemd`    | User systemd units (vault/dotfiles auto-sync, Pi/WhatsApp/Telegram bridges) |
 | `pi`         | Pi agent config, packages, themes, and messaging daemons                    |
 | `terminfo`   | Custom terminfo entries                                                     |
 | `tmux`       | Tmux configuration                                                          |
@@ -119,77 +107,9 @@ both binaries from the Nix profile.
 
 Run `ghd` to open gh-dash. In the pull-request view, press `C` to review the selected PR in tuicr.
 The stowed config resolves `owner/repo` to `/Users/aviral/:repo`. Press `O` to check out
-the selected PR as `pr/<number>` in a Herdr worktree, focus it, and start tuicr in the new worktree. Pressing `O`
-again focuses the existing workflow-owned worktree; a conflicting local branch is left untouched.
-
-## Sidekick / Herdr view sizing
-
-Sidekick releases its local writable Herdr attachment on Neovim `FocusLost` and reattaches the same running
-agent on `FocusGained`. Herdr can then size the agent for its own pane, including its sidebar and splits;
-returning to Neovim sizes it for the Sidekick window. Hidden Sidekick windows also release their attachments.
-Views in other Neovim tabs reopen when you return while the tab still exists. A tab whose Sidekick view was its
-only window closes during handoff and is not restored. No durable agent is stopped or restarted.
-
-If your terminal does not forward focus events, run `:SidekickRelease` before switching to Herdr, then use
-`<C-.>` or the session picker to reopen the view in Neovim. Manual release cancels automatic reopening.
-Handoff recreates the local terminal buffer, so local scrollback/selection is not retained; the server-owned
-agent and its conversation remain running. This is a direct-client detach/reattach workaround, not the planned
-Herdr attachment-lease controller. Float size remains unchanged at 80%; the active surface owns the actual grid.
-
-Regression check (installed Sidekick required; no live Herdr calls):
-`nvim --headless -u NONE -l scripts/test-sidekick-view-focus.lua`.
-
-## Herdr scrollback in Neovim
-
-`Ctrl+a e` opens the focused pane's scrollback through `$EDITOR` (`nvim`, from the Nix profile; that
-version must be installed). `helpers/herdr_scrollback.lua` recognizes Herdr's temporary files and
-re-captures the original pane via `HERDR_ACTIVE_PANE_ID` using ANSI, unwrapped output.
-
-Tree-shaped rows are grouped into `ansi` fences; prompts and output remain ordinary text outside
-them. The capture is stored in `~/.local/share/herdr/captures/conversation-<hash>.md` (respecting
-`XDG_DATA_HOME`). The hash uses Herdr's reported conversation identity, not the pane, timestamp,
-or worktree: each capture updates the same file for that conversation. Missing or changing
-conversation identity aborts the capture rather than mixing unrelated sessions.
-
-Neovim decodes ANSI to highlights so hidden bytes do not break wrapping or contaminate yanks.
-`:write` serializes tree colors back into the Markdown file; reopening a saved capture works
-without a running Herdr session. Files are private (0600), written atomically, and survive `:q`.
-Saving stale edits refuses to overwrite a newer capture unless explicitly forced with `:write!`.
-A fresh capture replaces the previous snapshot, including manual edits; save annotations separately.
-
-Soft wrapping follows each window's width. Terminal padding is removed, but indentation and hard
-line breaks remain. This is a terminal snapshot, not a reconstructed transcript: it cannot undo
-application-inserted line breaks or recover discarded history. Only capture buffers get wrapping
-overrides and disabled diagnostics/modelines. Failed reads leave the previous capture intact.
-
-Checks: `scripts/verify-nvim herdr-scrollback` and `scripts/verify-nvim markdown-ansi`.
-
-## Herdr Annotate pilot
-
-`./install.sh` installs upstream Annotate Lite for terminal comments and a separate local `annotate-review`
-plugin for Markdown/reply reviews. The local reviewer adds syntax highlighting and mouse-hover `y` to copy a
-whole code block; upstream plugin updates cannot replace it. Rebuild with `./scripts/install-herdr-annotate`.
-See [the installation and update runbook](ops/herdr-annotate-review/README.md).
-
-| Key              | Action                                |
-| ---------------- | ------------------------------------- |
-| `prefix+a`       | Annotate terminal text                |
-| `prefix+Shift+a` | Copy annotations as agent context     |
-| `prefix+m`       | Manage annotations                    |
-| `prefix+o`       | Review Markdown changed from local `main` |
-| `prefix+Shift+o` | Review the last agent reply           |
-
-## Herdr server handoff
-
-When replacing a Herdr server from a Codex tool subprocess, run:
-
-```sh
-herdr-clean-handoff
-```
-
-This performs a live handoff, preserving the repository workspace, exact worktree pane, and resumed Codex session.
-It removes Codex's inherited `NO_COLOR` only from the replacement Herdr server; the invoking process and its other
-subprocesses keep their existing environment.
+the selected PR as `pr/<number>` in a worktree under `~/.local/share/rex/worktrees/<repo>/`, then open a focused
+`pr <number>` tab in the Rex session (`$REX_SESSION`) running tuicr there. Pressing `O` again reuses the existing
+workflow-owned worktree; a conflicting local branch is left untouched.
 
 ## Git auto-sync services
 
@@ -216,8 +136,7 @@ tail -f ~/Library/Logs/com.aviral.vault-auto-sync.log
 ## Pi agent
 
 Vault-backed missions add persistent attempts, structured progress, and one
-`mission/<slug>` Herdr worktree per mission, linked under the repository's
-workspace. See the
+`mission/<slug>` worktree per mission. See the
 [Pi missions guide](docs/pi-missions.md) for setup, existing-session attachment,
 and the preview launcher.
 
@@ -286,8 +205,8 @@ See the
 [interactive-subagents status documentation](pi/.pi/agent/extensions/interactive-subagents/README.md#status-widget--configuration)
 for subagent widget display and fallback behavior.
 
-In Herdr-backed TUI sessions, an active Pi UI prompt reports the agent as blocked until the prompt closes, so
-Sidekick shows that Pi is waiting for user input.
+Under Rex, `pi/.pi/agent/extensions/program-status.ts` reports Pi's state over OSC 7501: working during a run,
+blocked while a Pi UI prompt is open, and idle once the run settles.
 
 For Pi over WhatsApp, copy `~/.config/pi-whatsapp.env.example` to `~/.config/pi-whatsapp.env`, fill in the allowed chat IDs, then enable the user services:
 

@@ -90,11 +90,10 @@ Everything else is owned by the flake or by Homebrew:
 
 | Install | Owner | Example |
 | --- | --- | --- |
-| User CLI tools and runtimes | Nix (`home.packages`) | `herdr`, `rustup`, `neovim`, `delta`, `gh-dash`, `claude-code`, `codex`, npm globals |
+| User CLI tools and runtimes | Nix (`home.packages`) | `rustup`, `neovim`, `delta`, `gh-dash`, `claude-code`, `codex`, npm globals |
 | Pi extension dependencies | Nix, built by the same derivation | `npm ci` for the Pi plugins |
-| Herdr plugins, Oh My Zsh, zsh plugins | Nix, as managed inputs | plugin trees and their versions |
+| Oh My Zsh, zsh plugins | Nix, as managed inputs | plugin trees and their versions |
 | Shell integrations: prompt, `cd` jumper, env switcher, fuzzy finder | Nix (`programs.starship`/`zoxide`/`direnv`/`fzf`) | no `eval "$(<tool> init zsh)"` line in `zsh/.zshrc` (S02) |
-| terminal-browser render settings | Nix, as a config file | `render.fps = 30` |
 | User services | Nix (`systemd.user.services`, `launchd.agents`) | the eight units (S05, `nix/services`), the four agents |
 | Fonts | nix-darwin (`fonts.packages`) | every font now installed by a Homebrew cask |
 | macOS system settings | nix-darwin (`system.defaults`) | dock, Finder, trackpad, keyboard, login window |
@@ -104,7 +103,7 @@ Everything else is owned by the flake or by Homebrew:
 Rules that follow:
 
 1. `install.sh` contains no `brew bundle`, `curl | sh` installer, `npm install
-   -g`, `cargo install`, `git clone`, or `herdr plugin install` once the flake
+   -g`, `cargo install`, or `git clone` once the flake
    lands. A reviewer can check that by reading the script.
 2. `brew bundle` stays a separate documented command. A person runs it for
    casks and applications; `install.sh` does not.

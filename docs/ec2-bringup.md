@@ -244,7 +244,7 @@ hand:
 
 ```sh
 git clone https://github.com/aviralmansingka/dotfiles.git ~/dotfiles
-for p in zsh tmux nvim starship ghostty aerospace rex gh-dash tuicr agents pi herdr git; do
+for p in zsh tmux nvim starship ghostty aerospace rex gh-dash tuicr agents pi git; do
   stow -d ~/dotfiles -t ~ "$p"
 done
 ```

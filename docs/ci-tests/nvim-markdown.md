@@ -44,10 +44,10 @@ It runs headless, offline, and with no plugin manager.
   Every `<leader>` key is present,
   and `<leader>mm` reaches the mermaid guard. The wiring sets the parser,
   the conceal options, and the fence-detection autocmds; markdownlint
-  skips herdr scrollback buffers.
+  skips buffers flagged `vim.b.capture_buffer`.
 - `markdown_reader_spec`: the reader column helper, against a real window
   layout. It asserts the eligibility rules (markdown only, never octo, never
-  a herdr scrollback capture, never a non-prose buftype), the 100-cell
+  a `capture_buffer`-flagged buffer, never a non-prose buftype), the 100-cell
   column and the 8-cell margin, and the auto rule (the column opens
   wherever it fits, and a narrow window stays alone). Open and
   close must leave two fillers, a centered text area, soft wrap off while

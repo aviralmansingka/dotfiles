@@ -50,8 +50,6 @@ All 5 tracked files in scope are checked:
 | `git/.config/lazygit/config.yml` | C3, C10, C14 |
 | `starship/.config/starship.toml` | C1, C4, C14 |
 
-The repo-config suite owns the herdr config class (#156-#158); this suite does not repeat it.
-
 ## Known gaps
 
 - The aerospace and lazygit allow-lists are vendored from the current files. Add a new value in

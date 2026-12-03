@@ -9,10 +9,10 @@ first), and a live but wedged pi with no deadline. Both waited forever.
 
 ## Overview
 
-The suite tests herdr.ts, tmux.ts, and index.ts in `interactive-subagents`.
-Every wait now has a bound. Both
-surfaces share one contract: herdr.ts reads `pane process-info`; tmux.ts
-reads the pane process tree with `pane_pid` plus `ps`.
+The suite tests the wait bounds and tmux.ts in `interactive-subagents`.
+Every wait now has a bound. Both surfaces share one contract: rex.ts reads
+`rex block call ... process`; tmux.ts reads the pane process tree with
+`pane_pid` plus `ps`.
 
 - Hard deadline. `pollForExit` stops at `PI_SUBAGENT_MAX_WAIT_MS` (default
   30 min). It tries one final harvest. Then it returns reason `timeout`.
@@ -31,25 +31,16 @@ Every death path funnels through one completion path in index.ts: harvest
 the session file, close the pane or tab, then send one `subagent_result`
 steer that carries `details.status`. The orchestrator runs as a subagent,
 so this watcher covers it; a timeout or a no-agent close kills its whole
-tab with the attach pane. In bridge.ts, `waitTabReady` and
-`discoverSessionFile` read `NM_TAB_READY_TIMEOUT_MS` and
-`NM_SESSION_DISCOVER_TIMEOUT_MS`.
+tab with the attach pane.
 
 ## What the suite covers
 
-- Bounds resolution: defaults stay unchanged; env knobs override both surfaces.
-- Herdr matrix: no-agent at grace expiry; agent-gone with the #294 tick
-  staging; a child next to pi stays alive; deadline harvest; a gone pane
-  after read failures gives killed; an alive pane keeps polling.
-- tmux twin: the same core matrix through fake `tmux` and `ps` bins, plus
-  the pure liveness state machine.
-- index.ts end to end: the real `subagent` tool runs against a staged herdr
-  bin. Each death path drives the real harvest, the clean tab close, and
-  one steer with the correct `details.status`. The timeout steer keeps the
-  partial session text. The watchdog sweep turns a wedged poll into a
-  timeout, never a wrong `cancelled`; a past-deadline entry aborts, a
-  future one does not.
-- Bridge: both waits reject at small env deadlines; a blocked tab rejects at once.
+- Bounds resolution: defaults stay unchanged; env knobs override, and an
+  explicit stall override wins over env.
+- tmux matrix through fake `tmux` and `ps` bins: no-agent at grace expiry;
+  agent-gone with the #294 tick staging; a child next to pi stays alive;
+  deadline harvest; a gone pane after read failures gives killed; an alive
+  pane keeps polling. Plus the pure liveness state machine.
 
 ## How to run
 
@@ -57,17 +48,16 @@ Run `node pi/.pi/agent/extensions/subagent-liveness.test.mjs`. Set
 `JITI_PATH` and `NODE_PATH` first (see `docs/ci-tests/README.md`; jiti
 resolves through the shared `test-lib/jiti.mjs` helper like every sibling
 suite). Fake
-`herdr`, `tmux`, and `ps` bins go on PATH before import; no network, no live
+`tmux` and `ps` bins go on PATH before import; no network, no live
 multiplexer; staged responses come from env vars and state files.
 
 ## Runtime and SLA
 
-2.5 s — inside the 5 s per-file SLA. Eight consecutive runs stayed green
-(2.44–2.51 s); no sleep goes over the code's own poll cadence.
+Inside the 5 s per-file SLA; no sleep goes over the code's own poll cadence.
 
 ## Coverage result
 
-All 25 scenarios pass (herdr/tmux polls, 4 e2e steers, watchdog, bridge).
+The bounds and tmux scenarios pass and the file prints `PASS subagent-liveness`.
 
 ## Known gaps
 
@@ -77,5 +67,8 @@ All 25 scenarios pass (herdr/tmux polls, 4 e2e steers, watchdog, bridge).
   wait, but tmux cannot tell `agent-gone` from `timeout`.
 - A pane whose process read always fails and stays alive ends as
   `timeout`, not `no-agent`: the grace rule needs one clean read.
-- Live panes, real herdr servers, and real wedged pi processes stay in
+- rex.ts `pollForExit`, the index.ts death-path steers, and the watchdog
+  sweep have no case in this file since the Herdr matrix and its staged
+  end-to-end runs were removed.
+- Live panes, real Rex servers, and real wedged pi processes stay in
   tier 2. CI never runs them.

@@ -76,6 +76,6 @@ statements 94.8 percent (merge baseline 92.5), branches 79.5, functions 95.2.
 
 - The thin `renderCall`/`renderResult` wrappers in `tuicr.ts` stay untested;
   the pure formatters in `tuicr-core.mjs` carry the load.
-- The real wrapper scripts and panes need live tmux or Herdr (manual tier).
+- The real wrapper scripts and panes need a live multiplexer (manual tier).
 - A revset launch resolves its session by baseline diff, not slug text.
 - The poll loop uses real 20 ms timers; intra-window races stay unasserted.

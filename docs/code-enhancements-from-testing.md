@@ -41,7 +41,8 @@ Status legend:
    (`pi/.pi/agent/extensions/md-log.ts`, dom-journal).
 10. **nvim-open.sh "no herdr → try tmux" branch was dead code** — `herdr_json`
     always exited 0 (`|| true`); the guard now tests the response text
-    (dom-subagents).
+    (dom-subagents). Superseded: the Herdr path was removed with Herdr
+    itself (4b671af); nvim-open now splits under Rex or tmux.
 11. **treesitter.lua `ensure_installed` carried tsx/typescript twice** —
     lazy.nvim table-merge followed by `vim.list_extend`; dedup tripwire added
     (nvim-ui-shape).
@@ -133,7 +134,8 @@ Status legend:
 31. ~~createSurface leaks a tab when `tab create` answers without a pane
     id~~ — FIXED (C31): the missing-pane-id path closes the tab the
     response names (best-effort) before rethrowing the parse failure;
-    regression-tested against a pane-less fake-herdr response.
+    regression-tested against a pane-less fake-herdr response. The Herdr
+    surface was later removed (4b671af); Rex and tmux remain.
 32. ~~Two pinned octo quirks~~ — FIXED by rel-nvim-fixes (see A19).
 33. ~~`dap_eval_hover` manual-focus branch~~ — FIXED by rel-nvim-fixes
     (deleted; see A20).
@@ -165,12 +167,8 @@ Status legend:
     All herdr-dependent steps (pi/codex integrations, Herdr Flash, the
     annotate reviewer) now sit behind one `command -v herdr` guard with a
     skip message. The install smoke asserts the guard statically and
-    dynamically (C36).
-
-36. **`herdr integration install pi` is unguarded in install.sh** —
-    [ready-to-file]
-    Unlike every other optional step it has no `command -v` guard; on hosts
-    without herdr it aborts under `set -e`. Flagged by dom-install.
+    dynamically (C36). Superseded: install.sh no longer has any herdr step
+    (4b671af removed Herdr).
 
 ## D. Test/process enhancements (not product code)
 

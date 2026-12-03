@@ -82,7 +82,7 @@ expect 2-3 minutes end to end (target: 5 or less); timeouts make hangs red.
 - apt neovim on noble is 0.9.5 (tree-sitter 0.20.8, parser ABI 14):
   never use it for the nvim lane; the nvim and pi jobs install a
   pinned official tarball (v0.12.6).
-- `nvim-tests` runs only the no-plugin specs (`verify-nvim` needs the
-  full set); `mermaid.corpus.mjs` needs real binaries — both stay local.
+- `nvim-tests` runs only the no-plugin specs; `mermaid.corpus.mjs` needs
+  real binaries and stays local.
 - Many agents share this worktree; tests go red mid-edit and green
   again — a clean checkout tells regressions from WIP.

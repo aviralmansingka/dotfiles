@@ -104,7 +104,7 @@ an unproven key.
 recipient identity is available — this Mac, with the admin key:
 
 ```sh
-cd ~/.herdr/worktrees/dotfiles/mission-sops-secrets
+cd ~/dotfiles
 sops updatekeys -y secrets/homelab.yaml
 just secrets-check
 grep -o 'recipient: age1[a-z0-9]*' secrets/homelab.yaml | sort -u
@@ -157,7 +157,7 @@ rule.
 how plaintext lands on disk and in git history.
 
 ```sh
-cd ~/.herdr/worktrees/dotfiles/mission-sops-secrets
+cd ~/dotfiles
 just secrets-edit secrets/homelab.yaml
 ```
 

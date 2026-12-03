@@ -36,8 +36,10 @@ when no tty can be re-opened (a real pane close) does it exit 129 as a last
 resort. The old exit-only guard (`stdin-death-guard.ts`) was superseded
 and removed.
 
-Still worth reporting upstream: Herdr's mid-session tty reset + Ctrl+D
-severance race, and pi's SIGHUP graceful shutdown hanging on a dead tty.
+Herdr has since been removed from the repo (Rex and tmux are the only
+multiplexers); `stdin-reattach.ts` remains as a multiplexer-agnostic
+guard against any pane pty swap. Still worth reporting upstream: pi's SIGHUP
+graceful shutdown hanging on a dead tty.
 
 No other open issues currently.
 

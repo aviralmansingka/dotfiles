@@ -89,7 +89,7 @@ nix/modules/
 - `programs.zsh.enable`, `environment.systemPackages = [ ]` (tools stay in the
   user layer; the system layer carries only what a user cannot own),
 - `go` and `nodejs` in the `home.packages` of that layer's Home Manager user.
-  `nix/modules/shared` carries lazygit and herdr but neither of these, and the
+  `nix/modules/shared` carries lazygit but neither of these, and the
   Ubuntu hosts took both from apt, so every NixOS host declares them here rather
   than in `shared` (which the Ubuntu and macOS profiles also import) or in a
   per-host module,
@@ -336,7 +336,7 @@ ssh homelab 'systemctl --failed'                     # 0 loaded failed units
 ssh homelab 'systemctl --user list-units --type=service --state=running'
 #   pi-stt-worker, pi-telegram, pi-whatsapp, whatsapp-bridge, vault-auto-sync,
 #   semianalysis-sync.timer
-ssh homelab 'command -v lazygit herdr go node just'  # every path under /nix/store
+ssh homelab 'command -v lazygit go node just'  # every path under /nix/store
 ssh homelab 'test ! -x /usr/bin/apt && echo apt-gone'
 ssh homelab 'command -v tree htop pandoc ffmpeg convert vim mosh screen byobu luarocks'  # the retired apt set, from /nix/store
 ssh homelab 'readlink -f ~/.zshrc'                   # ~/dotfiles/zsh/.zshrc
@@ -356,7 +356,7 @@ ssh devbox 'nixos-version'
 ssh devbox 'nixos-rebuild switch --flake .#devbox'    # second run: "no changes"
 ssh devbox 'systemctl --failed'
 ssh devbox 'systemctl --user is-active pi-stt-worker pi-telegram pi-whatsapp whatsapp-bridge vault-auto-sync'
-ssh devbox 'command -v lazygit herdr go node just aws terraform kubectl k9s gcloud'
+ssh devbox 'command -v lazygit go node just aws terraform kubectl k9s gcloud'
 ssh devbox 'command -v tree htop pandoc ffmpeg convert vim mosh screen byobu'  # from /nix/store
 ssh devbox 'readlink -f ~/.zshrc'
 nix eval --raw .#fleet.targets.devbox.kind            # nixos
@@ -478,7 +478,7 @@ All of it in `artifacts/<attempt>/step-03.md`, with the git sha the probe ran:
 | NixOS is running, and which release | `ssh probe 'nixos-version'` |
 | the configuration builds from the flake | `nix build .#nixosConfigurations.probe.config.system.build.toplevel` — store path, plus `nix path-info --json` or a package count for the closure |
 | idempotence | `ssh probe 'nixos-rebuild switch --flake .#probe'` twice, second run reports no changes. The checkout on the box must be a Git repo that *tracks* the NixOS modules: a flake path inside a repo the branch is not committed to fails with `Path 'nix/modules/nixos' in the repository … is not tracked by Git` |
-| the four tools resolve from the store | `ssh probe 'command -v lazygit herdr go node'` — every path under `/nix/store`. `command -v` alone shows `/etc/profiles/per-user/<user>/bin/…`, so read each one with `readlink -f` |
+| the three tools resolve from the store | `ssh probe 'command -v lazygit go node'` — every path under `/nix/store`. `command -v` alone shows `/etc/profiles/per-user/<user>/bin/…`, so read each one with `readlink -f` |
 | dotfiles are stowed | `ssh probe 'readlink -f ~/.zshrc'` → `~/dotfiles/zsh/.zshrc`; `ssh probe 'stow --version'`. Stow the checkout under test: `main` since #501 hands `zsh` to Home Manager, so a probe of an older revision stows `scripts/stow-packages` itself (`./install.sh --stow-only` from that revision) and never sees `main`'s list |
 | one user service runs | `ssh probe 'systemctl --user start dotfiles-auto-sync'` with no drop-in under `~/.config/systemd/user/*.d`, then `systemctl --user status dotfiles-auto-sync` and `journalctl --user -u dotfiles-auto-sync -n 20` |
 | nothing failed | `ssh probe 'systemctl --failed'` and `ssh probe 'systemctl --user --failed'` |

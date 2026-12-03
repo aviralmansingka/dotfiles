@@ -26,10 +26,10 @@ pi agent extensions (job `pi-tests`, gated on `pi/**` + `agents/**`):
 | Missions | missions/missions.test.mjs + scripts/test-missions.sh | see docs/ci-tests/missions.md | under 30 s warm |
 
 Neovim (job `nvim-tests`, gated on `nvim/**`): offline headless harness
-(`nvim/.config/nvim/tests/ci/`) + eleven entries `scripts/test-nvim-*.sh`;
-33 specs green in ~0.74 s. Domains: octo, dap-eval, markdown/mermaid/links,
-plugin-configs, ui-shape, picker-actions, ask-pipeline, workspaces,
-autoread, send-orchestration, base suite. Coverage is inventory-based: every
+(`nvim/.config/nvim/tests/ci/`) + eight entries `scripts/test-nvim-*.sh`;
+27 glob-discovered specs plus the wired Rex agent-send and ask-cli specs.
+Domains: octo, dap-eval, markdown/mermaid/links, plugin-configs, ui-shape,
+ask-pipeline, autoread, Rex agent send, base suite. Coverage is inventory-based: every
 behavior-relevant export is exercised or listed as a gap in its doc.
 
 Scripts, configs, infra (job `scripts-tests` + `ops-tests`):
@@ -40,7 +40,7 @@ Scripts, configs, infra (job `scripts-tests` + `ops-tests`):
 | tmux + ghostty + terminfo | test-tmux.sh, test-ghostty.sh | 17 + 11 | 0.36 s |
 | Config lint (starship, aerospace, git) | test-config-lint.py | 8, 5 files | 0.06 s |
 | install.sh | test-install-smoke.sh | 46 | 2.9 s |
-| Repo config (skills frontmatter, stow parity, gh-dash, settings, Brewfile, herdr TOML) | test-repo-config.py | 10 | 0.20 s |
+| Repo config (skills frontmatter, stow parity, gh-dash, settings, Brewfile) | test-repo-config.py | 10 | 0.20 s |
 | Repo parity (skills store, docs accuracy) | test-repo-parity.py | 3 suites | 0.37 s |
 | Terraform invariants | test-terraform.sh | 18 (20 w/ TF_VALIDATE=1) | 0.1–22 s |
 | systemd + launchd units | test-service-units.py | 47 | ~0.5 s |
@@ -56,7 +56,6 @@ Scripts, configs, infra (job `scripts-tests` + `ops-tests`):
 | tasktrace collector + waterfall | test-tasktrace.py | see docs/ci-tests/tasktrace.md | ~10 s (pytest suite included) |
 
 Existing wired suites (pre-wave): auto-git-sync, gh-dash-open-pr,
-herdr-clean-handoff, herdr-flash-copy, herdr-annotate-install,
 pi-live-config, pi-hidden-thinking. The merge-queue helper joins them; its
 flow is `docs/merge-queue.md`.
 
@@ -85,7 +84,7 @@ export JITI_PATH=/tmp/ci-jiti/node_modules/jiti/lib/jiti.cjs \
 
 ## Rules every suite follows
 
-- Offline, deterministic, hermetic: no network, no live herdr/tmux/nvim
+- Offline, deterministic, hermetic: no network, no live Rex/tmux/nvim
   server, no `$HOME` mutation, no sleeps over 100 ms, fake binaries on PATH
   before import, env saved and restored in `finally`.
 - Behavior assertions only — never source-text greps.
@@ -97,8 +96,7 @@ export JITI_PATH=/tmp/ci-jiti/node_modules/jiti/lib/jiti.cjs \
   (or `// Paths:` for .mjs) and the changes job routes those paths to the
   job that runs it. No hand-written test lists anywhere.
 - Tier 2 (live environment, never in CI) is recorded in
-  `scripts/ci-tier2-exclusions.txt`: osc52, hidden-thinking-render,
-  sidekick-view-focus, herdr_agent_mapping spec. The mermaid corpus
+  `scripts/ci-tier2-exclusions.txt`: osc52, hidden-thinking-render. The mermaid corpus
   (`mermaid.corpus.mjs`) is a pre-merge local gate, not CI.
 - Every domain doc follows the `/simple` style with the sections Purpose /
   Overview / What the suite covers / How to run / Runtime and SLA /
@@ -107,8 +105,8 @@ export JITI_PATH=/tmp/ci-jiti/node_modules/jiti/lib/jiti.cjs \
 ## Index of domain docs
 
 ci-meta · config-lint · install-smoke · journal · just-build · mermaid · nvim ·
-nvim-ask · nvim-autoread · nvim-dap · nvim-markdown · nvim-octo · nvim-picker ·
-nvim-plugin-configs · nvim-send · nvim-ui-shape · nvim-workspaces · ops ·
+nvim-ask · nvim-autoread · nvim-dap · nvim-markdown · nvim-octo ·
+nvim-plugin-configs · nvim-ui-shape · ops ·
 pi-dev · pi-mcp-adapter-patch · practice · python-tool · rataflow · renderer · repo-config · repo-parity ·
 sops-secrets · subagents · tasktrace · telegram · terminal · tuicr ·
 user-input · zsh

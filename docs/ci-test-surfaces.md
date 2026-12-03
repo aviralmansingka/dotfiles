@@ -45,9 +45,9 @@ These are meta-guards. Each one is proven by a real failure.
   and an inherited `HERDR_ENV=1` test that started a real
   listening bridge server both hung suites silently. Timeouts convert hangs to red.
 - **A7. Behavior over source-grep; hermetic fakes.** No assertions on source text
-  (#208 review ban; #286 restated). Install fake `herdr`/`tmux` binaries on
-  PATH *before* importing dispatchers; pin `HERDR_ENV`/`HERDR_PANE_ID`; save/restore
-  env in `finally`. A test run under real tmux once split a real pane.
+  (#208 review ban; #286 restated). Install fake `rex`/`tmux` binaries on
+  PATH *before* importing dispatchers; pin `REX_SESSION`/`REX_BLOCK`/`TMUX`/`TERM`;
+  save/restore env in `finally`. A test run under real tmux once split a real pane.
 - **A8. Skip-not-hang locally, fail-on-missing-tool in CI.** Different contexts,
   different policy (#293 STRICT=1 pattern).
 - **A9. Quarantine known-failing tests.** "Fails identically on baseline" was
@@ -96,7 +96,7 @@ renderer PR):
 | S3 | Editor-pane race suite (PR #294) | two concurrent `openEditor` → exactly one split; registry-first; duplicate close + route; shutdown closes subagent-owned pane exactly once | #294 (covered — keep) |
 | S4 | Uncovered #294 seams | lock mechanics cross-tab + error release; registry staleness/invalidation; `routeToExistingEditor` zero-file/failure branches; tmux `closeTabForPane`; agent-gone → harvest/steer end-to-end; `nvim-open.sh` flock + settle re-scan | #294 gaps |
 | S5 | Liveness pure fns | `updateAgentLiveness` state machine; `isPiForegroundProcess` | #294 |
-| S6 | Surface env matrix | `HERDR_ENV`+`HERDR_PANE_ID` → herdr; `TMUX` → tmux; else unavailable; fake binaries before import | #191/#193 |
+| S6 | Surface env matrix | tmux `TERM` → tmux; `REX_SESSION`+`REX_BLOCK` with `rex` on PATH → rex; `TMUX` → tmux; else unavailable; fake binaries before import | #191/#193 |
 | S7 | Agent profile loading | `tools:` allowlists parse; profile naming a nonexistent tool fails loudly; zero stale references on removal | #243 safe_bash removal |
 
 ### user-input / quiz / explain family (keep, extend)
@@ -153,8 +153,8 @@ renderer PR):
 | X10 | Terraform offline checks | `fmt -check`, `validate`, no hardcoded `profile =`, OIDC trust scoping | #6/#7/#8 |
 | X11 | nvim headless smoke (NEW job; `verify-nvim` offline subset already exists — wire it) | keymaps registered (octo `<leader>O*` silent drop), augroups exist (Lazy `init` clobber), cwd_picker pure fns + highlight groups (#139/#140 both pure regressions), `agent_send` allow-list incl. `blocked`, `markdown_ansi` SGR parser, indent stance, mermaid fence walk | #37, #138–#140, #220, #99, #188, #181/#182 |
 | X12 | markdownlint config check | no line-length rule, MD013 off, no custom rule dir | #238 |
-| X13 | Config consumer-shape lint | gh-dash scope/template fields; herdr config.toml key allow-list (vendored); `.claude` settings no stale refs | #199, #156–#158, #8/#9 |
-| X14 | Attachment-leases verifiers (offline candidates) | phase contracts on repo fixtures | audit-wiring |
+| X13 | Config consumer-shape lint | gh-dash scope/template fields; `.claude` settings no stale refs (the herdr config.toml allow-list left with Herdr) | #199, #156–#158, #8/#9 |
+| X14 | ~~Attachment-leases verifiers~~ | removed with Herdr (4b671af) | audit-wiring |
 
 ## Tier 2 — gated or manual (never in the fast lane)
 
@@ -165,8 +165,8 @@ renderer PR):
   (PTY/pyte), `test-sidekick-view-focus.lua` if it needs live tmux.
 - Live verifiers: `verify-pi-image-drop` (pins installed pi).
 - Terraform `plan` (creds + network), path-gated as today.
-- Real pane-split races, nvim RPC socket behavior, real `herdr tab close` with
-  sibling panes, macOS flock-missing fallback — provenance-log observation only.
+- Real pane-split races, nvim RPC socket behavior, real Rex window close with
+  sibling blocks, macOS flock-missing fallback — provenance-log observation only.
 - Optional pty boot smoke (one tool-call progress render) — the #277/#280
   `onUpdate`-partial-result crash class only reproduces in a real terminal.
 

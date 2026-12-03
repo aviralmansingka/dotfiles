@@ -30,10 +30,10 @@ proves that the deployment works, repeats safely, and fails safely.
   the only real files are what `pi-settings-sync` and `tic` write.
 - **Idempotence.** A second run exits 0, keeps the symlink set, prints
   no error about an existing target, and keeps the real `$HOME` intact.
-- **Guarded optional steps.** With `brew`, `gh`, `herdr`,
-  and `codex` absent from the path, each guarded step skips and does
-  not abort under `set -e`. The `|| true` and `||` fallbacks are also
-  checked in the text.
+- **Guarded optional steps.** The Nix bootstrap stays behind
+  `command -v nix` and `gh extension install` behind `command -v gh`, so
+  neither aborts under `set -e`; no package or plugin installer returns
+  to `install.sh`.
 - **Conflict.** A real file sits where stow wants a symlink. The run
   fails, prints the stow conflict, and keeps the file.
 - **Failure containment.** A stub `stow` passes one call, then fails.
@@ -59,8 +59,8 @@ One run takes about 1 s on Linux. The SLA is 60 s; a longer run fails.
 
 - Smoked: the `rm -f` pre-clean; the stow lines; `pi-settings-sync`;
   `tic` terminfo; `stow systemd` when `systemctl` exists; the hook link.
-- Guard smoked, step not run: `herdr integration install pi`;
-  `gh extension install`; `herdr integration install codex`.
+- Guard smoked, step not run: `gh extension install`; the Nix
+  bootstrap.
 - Skipped with reason: `stow launchd` (macOS-only).
 - Not stowed by design: `zsh`. Home Manager writes `~/.zshenv`,
   `~/.zprofile`, and `~/.zshrc` (`programs.zsh` reading `zsh/.zshenv` and
@@ -68,10 +68,6 @@ One run takes about 1 s on Linux. The SLA is 60 s; a longer run fails.
   `scripts/stow-packages` no longer lists the package.
 - Not smoked, network: Homebrew and `brew bundle`; the installer
   curls; rustup, cargo, `npm ci`; TPM.
-- Not smoked, live service: the guarded `herdr integration install pi`
-  (its `command -v herdr` guard is smoked statically and dynamically; the
-  live integration still needs a real herdr); Herdr Flash; the annotate
-  reviewer.
 
 ## Known gaps
 
