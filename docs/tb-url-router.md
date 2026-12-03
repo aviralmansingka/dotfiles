@@ -92,30 +92,12 @@ authenticator that terminal-browser lacks.
 
 ## Flow
 
-1. macOS launches `TB URL Router` with the URL as a `kAEGetURL` apple event, or
-   with `kAEOpenDocuments` for a local file.
+1. macOS launches `TB URL Router` with the URL as a `kAEGetURL` apple event.
 2. The app runs `tb-router <url>` and quits after 1.5 seconds.
-3. `tb-router` resolves the target tab, then adds a tab to the browser that
-   already lives there. Only a window with no browser gets a new floating layer,
-   and that layer is created in the same window.
+3. `tb-router` resolves the session, then calls
+   `rex api call session.new_layer` with a `com.superlogical.terminal.shell`
+   block that runs `terminal-browser open <url>`.
 4. Any failure opens the URL in `fallbackApp`.
-
-## One tab, always
-
-The page never appears in whichever window Rex calls active. The window is
-resolved in this order:
-
-1. `REX_BLOCK`, when the caller runs inside Rex: the window that owns the
-   caller's own block. An agent therefore always lands in its own tab.
-2. `~/.local/state/tb-router/tab`, the two-line pin (`session`, `window`)
-   written by the last caller. A click handled by LaunchServices has no block,
-   so it inherits the pinned tab.
-3. `active_window_id`, as a last resort.
-
-Inside that window the router reuses the browser already open there
-(`terminal-browser new-tab --browser <key>`), so a click never spawns a second
-browser in the same tab. Splits are gone: `rex split` anchors through the pane
-that asks, not the pane you are reading, and it opened pages at a 231% zoom.
 
 Every decision appends one line to
 `~/.local/state/tb-router/claims.log` (`layer`, `fallback`,

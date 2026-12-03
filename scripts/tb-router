@@ -72,38 +72,15 @@ if [ -z "${sid:-}" ]; then
     [ -n "$sid" ] || fallback
 fi
 
-# The page must land in the tab the caller lives in, never in whichever window
-# Rex calls active. Resolve the window from, in order: the caller's own block
-# (REX_BLOCK), the pinned tab written by the last caller, then the active window.
-view=$(rex api call session.view "{\"session_id\":\"$sid\"}" 2>/dev/null)
-pin="$STATE/tab"
-
-window=""
-anchor=""
-if [ -n "${REX_BLOCK:-}" ]; then
-    window=$(printf '%s' "$view" | jq -r --arg b "$REX_BLOCK" \
-        '.windows[]? | select([.. | strings] | index($b)) | .window_id' 2>/dev/null | head -1)
-    [ -n "$window" ] && anchor=$REX_BLOCK
-fi
-if [ -z "$window" ] && [ -f "$pin" ]; then
-    pinned_session=$(sed -n '1p' "$pin" 2>/dev/null)
-    pinned_window=$(sed -n '2p' "$pin" 2>/dev/null)
-    if [ "$pinned_session" = "$sid" ] && printf '%s' "$view" | jq -e --arg w "$pinned_window" \
-        '.windows[]? | select(.window_id == $w)' >/dev/null 2>&1; then
-        window=$pinned_window
-        anchor=$(printf '%s' "$view" | jq -r --arg w "$window" \
-            '.windows[]? | select(.window_id == $w) | .focused_block_id // empty' 2>/dev/null | head -1)
-    fi
-fi
-if [ -z "$window" ]; then
-    window=$(printf '%s' "$view" | jq -r '.active_window_id // empty' 2>/dev/null)
-    anchor=$(printf '%s' "$view" | jq -r --arg w "$window" \
-        '.windows[]? | select(.window_id == $w) | .focused_block_id // empty' 2>/dev/null | head -1)
-fi
+# Anchor the layer to the session's active window. Without it Rex picks a
+# window itself and the page can surface in a tab the human is not looking at.
+window=$(rex api call session.view "{\"session_id\":\"$sid\"}" 2>/dev/null |
+    sed -n 's/.*"active_window_id": *"\(window:[^"]*\)".*/\1/p' | head -1)
 
 if [ -n "$window" ]; then
-    mkdir -p "$STATE" 2>/dev/null || true
-    printf '%s\n%s\n' "$sid" "$window" >"$pin" 2>/dev/null || true
+    body=$(printf '{"session_id":"%s","window_id":"%s","bounds":[0.1,0.1,0.8,0.7],"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["terminal-browser","open","%s"]}}}}' "$sid" "$window" "$url")
+else
+    body=$(printf '{"session_id":"%s","bounds":[0.1,0.1,0.8,0.7],"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["terminal-browser","open","%s"]}}}}' "$sid" "$url")
 fi
 
 # A page that asks for a passkey can never finish here: terminal-browser reports
@@ -111,7 +88,6 @@ fi
 # page loads, close the layer, and hand the URL to Chrome instead.
 passkey_probe() {
     block=$1
-    [ -n "$block" ] || return 1
     key=""
     tries=0
     while [ "$tries" -lt 3 ] && [ -z "$key" ]; do
@@ -136,30 +112,6 @@ passkey_probe() {
     esac
     return 1
 }
-
-# Stay inside the caller's own tab: reuse a browser that already lives in this
-# window by adding a tab to it. Only when this window has no browser at all does
-# a new floating layer get created, and that layer is pinned to the same window.
-key=$(terminal-browser ls --all 2>/dev/null | awk -v w="$window" 'index($0, w) { print $1; exit }')
-
-if [ -n "$key" ]; then
-    if out=$(terminal-browser new-tab --browser "$key" "$url" 2>&1); then
-        enabled=$(cfg passkeyFallback) || enabled="true"
-        if [ "$enabled" = "true" ] && passkey_probe "$(printf '%s' "$out" | sed -n 's/.*block:\([0-9a-f-]*\).*/block:\1/p')"; then
-            log passkey-fallback "tab $key $url"
-            fallback
-        fi
-        log tab "$key ${window:-no-window} $url"
-        exit 0
-    fi
-    log tab-failed "$key $url $out"
-fi
-
-if [ -n "$window" ]; then
-    body=$(printf '{"session_id":"%s","window_id":"%s","bounds":[0.1,0.1,0.8,0.7],"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["terminal-browser","open","%s"]}}}}' "$sid" "$window" "$url")
-else
-    body=$(printf '{"session_id":"%s","bounds":[0.1,0.1,0.8,0.7],"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["terminal-browser","open","%s"]}}}}' "$sid" "$url")
-fi
 
 if reply=$(rex api call session.new_layer "$body" 2>&1); then
     layer=$(printf '%s' "$reply" | sed -n 's/.*"layer_id": *"\(layer:[^"]*\)".*/\1/p')
