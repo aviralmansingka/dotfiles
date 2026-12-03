@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -34,8 +34,8 @@ import { nvimServerAlive } from "./nvim-open";
 // (md-log); these buffers are the ephemeral "what am I working on right now"
 // views.
 //
-// Mechanism (same as the nvimr skill): resolve the editor pane's nvim RPC
-// socket, then run a lua file remotely via
+// Mechanism (same as the nvimr skill): take the editor's nvim RPC socket from
+// NVIM_LISTEN_ADDRESS, then run a lua file remotely via
 //   nvim --server SOCK --remote-expr 'luaeval("load(...)()", join(readfile(F), "\n"))'
 // The lua creates-or-reuses the buffer, opens it in a right-hand split, and
 // (for show*) sets its lines from a temp content file.
@@ -46,34 +46,6 @@ const RPC_TIMEOUT_MS = 4000;
 export interface FocusBufferResult {
 	ok: boolean;
 	message: string;
-}
-
-/** Resolve the live nvim RPC socket for a pane pid. */
-export function editorSocketPath(pid: number): string | undefined {
-	try {
-		const cmdline = readFileSync(`/proc/${pid}/cmdline`);
-		const args = cmdline.toString("utf-8").split("\0").filter(Boolean);
-		for (let i = 0; i < args.length - 1; i++) {
-			if (args[i] === "--listen") return args[i + 1];
-		}
-	} catch {
-		// Not Linux or process gone — fall through to platform defaults.
-	}
-	if (process.platform === "darwin" && process.env.USER) {
-		const root = join(tmpdir(), `nvim.${process.env.USER}`);
-		try {
-			for (const entry of readdirSync(root)) {
-				const socket = join(root, entry, `nvim.${pid}.0`);
-				if (existsSync(socket) && nvimServerAlive(socket)) return socket;
-			}
-		} catch {
-			// No Neovim socket directory — fall through to other defaults.
-		}
-	}
-	const uid = process.getuid?.();
-	if (uid === undefined) return undefined;
-	const fallback = `/run/user/${uid}/nvim.${pid}.0`;
-	return existsSync(fallback) ? fallback : undefined;
 }
 
 /** Sanitize a session key into a buffer-name-safe fragment. */
@@ -131,7 +103,6 @@ function resolveEditor(): EditorTarget | { error: string } {
 export function isEditorMissing(message: string): boolean {
 	return (
 		message.includes("no editor pane found") ||
-		message.includes("editor pane is not nvim") ||
 		message.includes("no live nvim RPC socket") ||
 		message.includes("focus buffer disabled")
 	);
