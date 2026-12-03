@@ -141,16 +141,6 @@ to attribute orphan editor panes; panes with no log line were launched outside p
 
 ## terminal-browser
 
-Clicked links route to terminal-browser through `TB URL Router`, a small
-http/https handler app: `docs/tb-url-router.md` owns the install, config, flow,
-and limits. It is opt-in (`scripts/install-tb-router`), because it replaces the
-machine's default browser handler; `scripts/install-tb-router --reset` hands
-http/https back to Chrome. Agents in Rex should set `TB_ROUTER_SESSION` and call
-`~/.local/bin/tb-router <url>` rather than opening Chrome. A page that asks for
-a passkey never stays in the layer: `tb-router` probes it after load and hands
-it to Chrome, which the agent then drives with
-`agent-browser --session <name> connect <port>`.
-
 The agent skill is repo-owned at `agents/.agents/skills/terminal-browser`: upstream
 v0.16.4's `skill/SKILL.md` verbatim, plus a repo-local "Placement under Rex"
 section that owns rex split/layer placement, block sizing and `action done`.
