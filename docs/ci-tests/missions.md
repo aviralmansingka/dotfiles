@@ -6,7 +6,7 @@ CI sets up Go from the module file and caches the dependencies.
 
 The suite runs Go tests and vet. It builds a temporary CLI binary. Node tests then
 call that binary with temporary vaults and Git worktrees. The suite does not open
-Herdr panes, call a model, or change the user's vault.
+Rex blocks, call a model, or change the user's vault.
 
 The tests check exclusive claims, stable worktree bindings, existing session
 attachment, launch intent deduplication, structured progress and evidence hashes,
@@ -127,35 +127,28 @@ with the presets they describe. Three cases still run real processes end to end
 through the ledger: the go-test case that holds the vault lock open, the two
 `cmd:` cases, and the truncation case.
 
-The deploy cases pin the seat seam. A recording Rex server and a recording Herdr
-server each satisfy one adapter, and every deploy case installs both: a `--mux
-rex` deployment makes no Herdr call and a `--mux herdr` one makes no Rex call, and
-an unknown mux is refused before either is asked. Both muxes answer the same plan
-decisions (army session, `captain-<slug>`), and a mission creates no session of
-its own: the Rex cases count one `session.create` and the exec line carries
+The deploy cases pin the seat seam. A recording Rex server satisfies the one
+adapter, and an unknown mux is refused before it is asked. The plan decides the
+army session and `captain-<slug>`, and a mission creates no session of its own:
+the Rex cases count one `session.create` and the exec line carries
 `PI_SUBAGENT_CWD` but no `PI_SUBAGENT_SESSION`, so no trooper is routed away from
-its captain. Both seats are
-built by the one `seatExecLine` — Rex adds only `REX_SESSION`, because it sets
-`REX_BLOCK` in the block's own environment. The Herdr cases pin the mapping (a
-workspace labeled `army` with a renamed `commander` root tab, the captain's tab in
-the mission worktree), the readiness poll before the write, the split write
-(`pane send-text`, then `pane send-keys enter`), one retried submit, a live
-captain that is focused and never duplicated, a dead one whose tab is closed
-before a fresh seat, and the session file Herdr reports. The Rex cases pin the
+its captain. The seat is built by `seatExecLine`, which adds only `REX_SESSION`,
+because Rex sets `REX_BLOCK` in the block's own environment. The Rex cases pin the
 window command (`$SHELL -l -c <exec line>`, the plan cwd, the login shell's base
 name) and that nothing is ever written into the block, the verification and its
 one retry, the block-and-window error text, focus, replacement, and the dead-seat
 clear.
 
 The extension's launch cases are one pair now: a launch calls `mission deploy
-<handle> --mux herdr|rex` for the mux its environment names, spawns no Herdr
-process at all, and adopts the runtime from `mission show`; a launch that found
-the captain already seated reports `launched: false`.
+<handle> --mux rex`, spawns no mux process at all, and adopts the runtime from
+`mission show`; a launch that found the captain already seated reports
+`launched: false`. The seat cases bind on the cwd the Rex block reports, and the
+desk case pins the one `rex split` that opens `mission ui` beside this block.
 
 The extension test file also runs in the Pi test job. Without MISSION_TEST_BIN,
 it runs only the pure adapter tests and marks CLI integration cases as skipped.
 The script test entry supplies the binary and runs those cases. A missing Go
 toolchain fails that entry. Its path header selects it for mission changes.
 
-These tests do not prove live Pi or Herdr behavior. Use a separate pilot for that.
+These tests do not prove live Pi or Rex behavior. Use a separate pilot for that.
 The expected local warm run is under 30 seconds. CI allows 120 seconds per entry.

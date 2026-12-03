@@ -2,7 +2,7 @@
 
 The mission CLI owns vault state. The Pi extension connects a session to an
 attempt, records lifecycle facts, and sends structured progress through the CLI.
-Herdr owns sessions, panes, and attachment. The missions skill teaches the agent
+Rex owns sessions, blocks, and attachment. The missions skill teaches the agent
 how to use these interfaces. No dispatcher or replacement session registry is added.
 
 Use Pi 1.5 or later. Completion uses its `agent_before_settle` and `agent_settled`
@@ -18,7 +18,7 @@ Build and preview without changing the main checkout or global Pi configuration:
 ./scripts/pi-missions
 ```
 
-Run the preview in a Herdr pane. It uses this checkout's Pi configuration, extension,
+Run the preview in a Rex block. It uses this checkout's Pi configuration, extension,
 and skill. Keep this checkout while its sessions
 are in use. Set `MISSION_VAULT` to a scratch vault for a pilot.
 
@@ -41,7 +41,9 @@ mission --json new dotfiles/session-progress --kind implementation \
   --checkpoint "S02:Review attachment behavior"
 ```
 
-In Pi, `/missions` opens the mission desk in a Herdr pane. `/mission start REPO/SLUG` launches
+In Pi, `/missions` opens the mission desk in a Rex split beside this block
+(`rex split -b "$REX_BLOCK" --split=right`, running `mission ui` in this checkout);
+outside a Rex block it warns instead. `/mission start REPO/SLUG` launches
 its owner. Agents use the deferred `mission` tool via `tool_search`. Its actions
 are `list`, `create`, `steps`, `edit`, `status`, `start`, `attach`, `next`, `progress`,
 `verify`, `judge`, `finish`, `fail`, and `retry`. Tool results never include claim
@@ -49,15 +51,14 @@ credentials.
 
 ## Workspace and ownership
 
-A repository keeps its existing primary Herdr workspace. A mission checkout is
-its own worktree, and `mission workspace` is the only thing that creates or
-revives it. Seating is a separate step with one owner, the CLI: `start` hands the
-launch to `mission deploy --mux <rex|herdr>` (see `Deploy a mission`), and the
-Herdr adapter seats the captain's tab in the shared `army` workspace with the
-mission worktree as its cwd. The extension registers no worktree and opens no
-tab, so a Rex mission and a Herdr mission take the same path.
+A mission checkout is its own worktree, and `mission workspace` is the only
+thing that creates or revives it. Seating is a separate step with one owner, the
+CLI: `start` hands the launch to `mission deploy --mux rex` (see `Deploy a
+mission`), and the Rex adapter seats the captain's window in the shared `army`
+session with the mission worktree as its cwd. The extension registers no
+worktree and opens no window.
 
-Each mission gets `~/.herdr/worktrees/<repo>/mission-<slug>` on
+Each mission gets `~/.local/share/rex/worktrees/<repo>/mission-<slug>` on
 `mission/<slug>`, initially from local `main`. The CLI creates the checkout and
 checks the branch name with `git check-ref-format --branch`; the base commit is
 recorded.
@@ -81,29 +82,25 @@ Ownership is single-host and exclusive across missions in that vault. Unrelated
 vaults do not share a lock or ownership index.
 
 For an already running Pi session, use `/mission attach REPO/SLUG` from the root
-of its non-main linked worktree, in a Herdr pane whose cwd is that worktree (the
-shared `army` workspace holds every captain, so the pane's cwd is the binding, not
-the workspace shape) or in a Rex block there. The CLI
+of its non-main linked worktree, in a Rex block whose cwd is that worktree (the
+shared `army` session holds every captain, so the block's cwd is the binding, not
+the session shape). The CLI
 checks the Pi session header, repository identity, cwd, durable owner, and active
 attempt. It adopts that worktree without copying code or moving the session.
 Attachment to main, a second mission in the same worktree, or a different owning
-session is refused. Herdr remains responsible for preventing duplicate live
-attachments to the same Pi session file.
+session is refused. The seat binding keeps one live attachment per Pi session
+file.
 
 `start` first prepares the mission worktree (`mission workspace`), then asks the
-CLI to seat the mission: `mission deploy REPO/SLUG --mux rex|herdr`, where the mux
-is the one this session runs in (`herdr` when the session carries a Herdr pane,
-`rex` when it carries a Rex block). The CLI reserves the launch intent, seats the
+CLI to seat the mission: `mission deploy REPO/SLUG --mux rex`. The CLI reserves the launch intent, seats the
 army session and the captain's window, acks the
 launch, and reports the deployment. `start` then reads the runtime back from
 `mission show`: the record, not the launch, is the authority on where the captain
 runs. A repeat press finds the captain already seated and focuses it; `start`
 reports `launched: false` and the desk receipt says the seat is live.
 
-The extension owns no mux command for a launch. It has no Herdr worktree, tab,
-agent, or prompt call: `herdr worktree open`, `tab create`, `agent start`,
-`agent wait`, `agent prompt`, and `agent get` are gone from the launch path, so
-the seat's behaviour is the CLI's for both muxes and cannot drift between them.
+The extension owns no mux command for a launch: the seat's behaviour is the
+CLI's, so it cannot drift between the launch paths.
 
 A launch receipt stores its session
 file. Repeating start returns the recorded runtime instead of launching again.
@@ -302,10 +299,10 @@ wants to look.
 
 ## Deploy a mission
 
-`mission deploy REPO/SLUG --mux rex|herdr` turns one plan into seats. Deploy owns
-the decisions and the adapters own the mux vocabulary: a small `seat` interface in
+`mission deploy REPO/SLUG --mux rex` turns one plan into seats. Deploy owns
+the decisions and the adapter owns the mux vocabulary: a small `seat` interface in
 `go/mission/cmd/mission/seat.go` asks for the sessions, the captain window, focus,
-clear, and the captain's placement, and `rexSeat` and `herdrSeat` implement it. An
+clear, and the captain's placement, and `rexSeat` implements it. An
 unknown `--mux` is refused with `mux_unsupported` before deploy reads anything.
 
 Deploy reads the plan, then reserves the launch intent (a `launch-<uid>` id), then
@@ -316,10 +313,8 @@ the plan's argv and a brief rendered from that reserved intent, so the captain
 attaches with the id the record holds. The ack lands last, with the plan's
 reserved intent beside its derived token.
 
-Both adapters seat the captain the same way, because the seat is the plan's and
-not the mux's: a login shell reads the plan's `exec env …` line, and deploy then
-verifies that pi took the foreground. What differs is only how the line reaches
-the shell and what seat identity it carries.
+The seat is the plan's and not the mux's: a login shell reads the plan's
+`exec env …` line, and deploy then verifies that pi took the foreground.
 
 A Rex window takes the captain as its own command, so that seat is one phase:
 `session.new_window` is asked for a window whose command is
@@ -356,7 +351,7 @@ would name two.
 
 The captain's window runs the human's login shell, `$SHELL -l` (`/bin/sh -l`
 when `$SHELL` is unset, or is not a runnable absolute path), with the exec line
-as its `-c` argument on Rex. The shell reads the account's profile before `exec`
+as its `-c` argument. The shell reads the account's profile before `exec`
 replaces it with pi. The captain's environment is then the human's environment:
 `PATH` comes from the login profile, not from the multiplexer and not from a list
 the seat carries.
@@ -372,49 +367,20 @@ pi is still named by absolute path (`captainPi`), so the seat never relies on a
 profile to find it; the login shell supplies everything else.
 
 A repeated deploy focuses the live captain window and creates nothing, so one key
-press cannot seat two captains. Liveness is the seat's own foreground process in
-both muxes, so a captain that has just arrived is never mistaken for a dead one.
+press cannot seat two captains. Liveness is the seat's own foreground process,
+so a captain that has just arrived is never mistaken for a dead one.
 A resumable deployment keeps its intent: a failure part way leaves the record
 unacknowledged, and the next press reserves nothing new and finishes the same
 deployment.
 
-### Seating in Herdr
+### Seat identity
 
-Herdr's units are not Rex's, so the adapter maps the plan onto them rather than
-inventing names:
-
-| Plan | Rex | Herdr |
-| --- | --- | --- |
-| army session `army` | a Rex session | a workspace labeled `army`, found by label and created once |
-| commander window `commander` | the army session's first window | the army workspace's root tab, renamed |
-| captain window `captain-<slug>` | a window in army | a tab in the army workspace, cwd the mission worktree |
-
-A deployment creates no third seat in either mux. Rex has no session object for a
-mission, because the captain's troopers float in the captain's own window; Herdr
-has none either, because its troopers are tabs beside their captain.
-
-Seating is two phases here, unlike Rex. `tab create` opens a tab on the human's
-login shell and names its pane; deploy polls `pane process-info` until that pane
-reports a foreground process, writes the exec line with `pane send-text`,
-submits it with `pane send-keys enter`, and polls the foreground until it is pi.
-If the shell is still the foreground it re-sends the Enter once, then fails with
-the pane, the tab, and what the foreground still reports. A Herdr tab has no
-window command of its own, so the tab can be brought up while its shell is still
-starting, and the readiness poll is what keeps a write from landing in a shell
-that does not yet read its terminal.
-
-The Herdr exec line carries no seat identity: Herdr sets `HERDR_PANE_ID` and
-`HERDR_WORKSPACE_ID` on the pane itself, so the captain reads its own seat from
-its environment. The Rex line names `REX_SESSION=army`, the session's label,
-because mission identities are labels; `REX_BLOCK` is Rex's own answer in the
-block's environment. Everything else is the one `seatExecLine`:
-`PI_SUBAGENT_CWD`, the plan's absolute pi, its `--tools`
-allowlist, and the brief last.
-
-Herdr reports the Pi session file for the agent it detects in the tab. Deploy
-records it on the reserved intent when Herdr answers with one, so a later launch
-or attach adopts that session instead of starting another; the captain records
-the same file itself when it attaches.
+The exec line names `REX_SESSION=army`, the session's label, because mission
+identities are labels; `REX_BLOCK` is Rex's own answer in the block's
+environment. Everything else is the one `seatExecLine`: `PI_SUBAGENT_CWD`, the
+plan's absolute pi, its `--tools` allowlist, and the brief last. A deployment
+creates no third seat: Rex has no session object for a mission, because the
+captain's troopers float in the captain's own window.
 
 `rex do mission_deploy_pick` opens the deployment picker: a floating layer
 listing `mission ready`, previewed with `mission show`. Enter deploys the chosen
@@ -455,14 +421,14 @@ the missing half, so read them literally:
 | `spawn mission ENOENT` | `~/.local/bin` is not on the captain's `PATH` |
 | `Subagents require a terminal multiplexer` | `rex` is not on its `PATH`, or `REX_SESSION`/`REX_BLOCK` are unset |
 | `executable "pi" not found in PATH` | deploy passed a bare `pi` instead of an absolute path |
-| `Restore the mission's Herdr attachment before continuing` | the record still points at the old seat; re-attach |
+| `Restore the mission's Rex attachment before continuing` | the record still points at the old seat; re-attach |
 
 ### Move a captain to another seat
 
 A seat is bound to a session id, and the extension checks that binding on every
-lifecycle call (`surfaceSession` in `core.mjs`). Moving a captain between Herdr
-and Rex therefore keeps the conversation but loses the binding, and the next
-lifecycle call refuses with `Restore the mission's Herdr attachment before
+lifecycle call (`surfaceSession` in `core.mjs`). Moving a captain to another
+Rex block therefore keeps the conversation but loses the binding, and the next
+lifecycle call refuses with `Restore the mission's Rex attachment before
 continuing`.
 
 Move it in three steps:
@@ -488,7 +454,6 @@ argument on the call.
 | Mux | Where the trooper appears | What it inherits |
 | --- | --- | --- |
 | Rex | a floating layer over the captain's own window, in the army session, minimized until restored | `PI_SUBAGENT_CWD`, the mission worktree |
-| Herdr | a tab beside the captain's tab | the mission worktree as the tab's cwd |
 
 Rex floats a child over the caller's block whenever the child stays in the
 caller's session. A captain runs in army and exports no routing label, so its
@@ -578,22 +543,22 @@ with `state: pending`, `handle`, `repo`, and its owner seat.
 The desk has no launch path of its own. A Pi session in that repository claims the
 request and calls the same `start` action the `mission` tool uses, so the worktree,
 the launch reservation, and the captain's seat come from one code path: the
-action hands the launch to `mission deploy --mux rex|herdr`, and the CLI seats it.
+action hands the launch to `mission deploy --mux rex`, and the CLI seats it.
 
-Each request carries the seat that asked: `owner_workspace` (`HERDR_WORKSPACE_ID`),
-`owner_label` (`HERDR_PANE_ID`), and `owner_common` (the absolute git common dir).
+Each request carries the seat that asked: `owner_workspace` (`REX_SESSION`),
+`owner_label` (`REX_BLOCK`), and `owner_common` (the absolute git common dir).
 The sweep picks one request per tick, in this order:
 
-1. A request addressed to this session's workspace. A captain that already owns a
-   mission still serves it, because its seat is a tab of that workspace.
-2. An unaddressed request, from a desk that ran outside Herdr. Any idle session of
+1. A request addressed to this session's Rex session. A captain that already owns
+   a mission still serves it, because its seat is a window of that session.
+2. An unaddressed request, from a desk that ran outside Rex. Any idle session of
    the repository may claim it.
-3. A request whose addressed workspace is gone. Only a session in the same checkout
+3. A request addressed to another Rex session. Only a session in the same checkout
    family adopts it, so a sibling clone never starts another checkout's mission.
 
-A request addressed to a live workspace elsewhere waits for that workspace. A
-request from another repository is left for that repository's session, and a driver
-never launches.
+No liveness probe gates an addressed request: a session in the same checkout
+family adopts it after its own and the unaddressed ones. A request from another
+repository is left for that repository's session, and a driver never launches.
 
 The session sweeps every two seconds while it is idle, and again after each turn
 settles.
@@ -601,10 +566,10 @@ settles.
 The claim is the file: a second reader finds `claimed` and stops, so one press
 cannot start two drivers. A second press on the desk finds a live request and
 rewrites nothing; the desk shows "Launch already pending" instead. The session
-writes `state: started` with the launch id and the Herdr agent it created
+writes `state: started` with the launch id and the Rex agent it created
 (`workspace`, `pane`, `session_file`), or `state: failed` with the error, and the
 desk shows either on its next two-second refresh. A started request reads
-`launch started · Herdr agent in <workspace>`. A failed request can be pressed for
+`launch started · Rex agent in <workspace>`. A failed request can be pressed for
 again.
 
 ## Progress and completion
@@ -752,8 +717,7 @@ driver can investigate its own tracking. Inactive steps block editing tools.
 
 Shutdown snapshots the transcript and parks the attempt without releasing its
 owner. Resume the same Pi session file in the mission worktree, in a seat of the
-same kind you left it in: a Rex block with `REX_SESSION` and `REX_BLOCK`, or a
-Herdr pane whose cwd is the mission worktree. Export the original `MISSION_VAULT`,
+same kind you left it in: a Rex block with `REX_SESSION` and `REX_BLOCK`. Export the original `MISSION_VAULT`,
 `MISSION_BIN`, and `MISSION_STATE_DIR` there.
 A launched driver reads those paths from its own pane environment, so they must
 be exported there when the layout is not the default: `MISSION_VAULT` defaults
@@ -761,9 +725,8 @@ to `~/vault`, `MISSION_BIN` to `mission` on PATH, and `MISSION_STATE_DIR` to
 `~/.local/state/pi-missions`. The preview launcher supplies its CLI and config
 automatically. `/mission attach`
 recovers a claim whose acknowledgement was lost. The driver is not a subagent
-registry entry: steer it with `rex send -s army -b <block> <text>` in Rex, or
-`herdr agent prompt <pane> <text>` in Herdr, or resume its session file in the
-same seat. A resume that changes seat kind, such as Herdr to Rex, also needs the
+registry entry: steer it with `rex send -s army -b <block> <text>`, or resume its
+session file in the same seat. A resume in another block also needs the
 re-attach described in [Seating a captain](#seating-a-captain).
 An operator must resolve a missing credential, abandoned launch, or crashed
 verifier. `mission abandon REPO/SLUG --attempt ID --note TEXT` is that operator's
@@ -774,7 +737,7 @@ lost process.
 Liveness is one probe, the attempt's own recorded process. Signal 0 asks whether
 that process exists, and only `ESRCH` proves it gone, so `abandon` refuses with
 `busy` while the process is live, and refuses an attempt whose process this host
-cannot judge at all: a Pi seat is Herdr's child with no reported pid, and a pid
+cannot judge at all: a Pi seat is the multiplexer's child with no reported pid, and a pid
 recorded on another host means nothing here. The second refusal names
 `mission repair`. A successful abandon sets the attempt `abandoned`, appends an
 `attempt-abandoned` event carrying the note, leaves the step failed, and clears
@@ -808,8 +771,8 @@ will not parse does not open the window. A live pid always keeps the attempt
 dead. The sum of `attempt-reconciled` events names the attempt, its step, and why
 repair judged it.
 
-The uninspectable case differs from `abandon` on purpose. A Pi seat is Herdr's
-child and reports no pid, so this host cannot prove its process gone; `abandon`
+The uninspectable case differs from `abandon` on purpose. A Pi seat is the
+multiplexer's child and reports no pid, so this host cannot prove its process gone; `abandon`
 refuses that attempt, and its refusal names `mission repair`. Repair ends it once
 the session file and the stream are quiet, because a wedged Pi attempt is exactly
 the record that must not stay unclosable. The event says whether the process was
@@ -836,7 +799,7 @@ existing repository workflow.
 ## Validation
 
 Run `bash scripts/test-missions.sh`. It uses the real Go CLI, temporary vaults and
-Git worktrees, and a simulated Pi/Herdr boundary. The extension loader smoke also
+Git worktrees, and a simulated Pi/Rex boundary. The extension loader smoke also
 imports the real factory with stubbed external packages. These tests prove the
-local adapter contract. They do not prove live Herdr attachment, model behavior,
+local adapter contract. They do not prove live Rex attachment, model behavior,
 or recovery from machine power loss. A live pilot is still needed before unattended use.

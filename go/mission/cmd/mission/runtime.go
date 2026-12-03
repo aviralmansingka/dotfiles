@@ -135,13 +135,7 @@ func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
 			}
 			if root == "" {
 				home, _ := os.UserHomeDir()
-				// The neutral root holds new checkouts. A bucket left by the retired
-				// layout is honoured so pre-move missions keep resolving.
 				root = filepath.Join(home, ".local", "share", "rex", "worktrees", r.Mission.Repo)
-				legacy := filepath.Join(home, ".herdr", "worktrees", r.Mission.Repo)
-				if _, e := os.Stat(legacy); e == nil {
-					root = legacy
-				}
 			}
 			root, e = filepath.Abs(root)
 			if e != nil {

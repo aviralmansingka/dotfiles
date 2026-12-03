@@ -340,20 +340,17 @@ function pwdPath(answer) {
  *  another checkout — so a captain refused in 57 ms could not say which one
  *  happened: a process environment is unreadable from outside on macOS. Each
  *  answer names the seat it saw, the cwd it reported, and the cwd this session
- *  runs in. `paneCwd` and `blockCwd` are only set when that seat answered. */
-function seatRefusal({ paneID, herdrSeat, blockID, paneCwd, blockCwd, cwd }) {
-  if (herdrSeat) return paneCwd === undefined
-    ? `Herdr pane ${paneID} is in no workspace Herdr lists. Move this session into the mission worktree's pane before attaching.`
-    : `Herdr pane ${paneID} reports ${paneCwd} but this session runs in ${cwd}. Move this session into the mission worktree's pane before attaching.`;
+ *  runs in. `blockCwd` is only set when the block was asked. */
+function seatRefusal({ blockID, blockCwd, cwd }) {
   if (blockCwd !== undefined) return blockCwd === null
     ? `Rex block ${blockID} reports no cwd, and this session runs in ${cwd}. Check the block still runs a shell in the mission worktree, or resume this session there.`
     : `Rex block ${blockID} reports ${blockCwd} but this session runs in ${cwd}. Resume this session in ${blockCwd}.`;
-  // Neither seat was reachable, so the inputs themselves are the answer.
-  const seen = [
-    paneID ? `HERDR_PANE_ID=${paneID} is set without HERDR_ENV=1` : "no Herdr pane (HERDR_PANE_ID empty)",
-    blockID ? `REX_BLOCK=${blockID} stays unread while HERDR_PANE_ID is set` : "no Rex block (REX_BLOCK empty)",
-  ];
-  return `No mission seat: ${seen.join(" and ")}. Start this session in the mission worktree's Herdr pane, or in a Rex block there.`;
+  return "No mission seat: no Rex block (REX_BLOCK empty). Start this session in a Rex block in the mission worktree.";
+}
+
+/** One argument for the `sh -c` line a Rex split runs. */
+function shellQuote(value) {
+  return "'" + String(value).replace(/'/g, "'\\''") + "'";
 }
 
 /** Credentials and an unacknowledged hook outbox are local transport state.
@@ -441,55 +438,35 @@ export class MissionBridge {
     if (existsSync(this.vault)) this.vault = realpathSync(this.vault);
     return r.data;
   }
-  async herdr(args) {
-    if (this.env.HERDR_ENV !== "1") throw new Error("Mission session control requires a Herdr pane.");
-    return JSON.parse(await this.run("herdr", args, { env: this.env })).result;
-  }
-  /** The mission desk owns its terminal, so it runs in a pane of its own. A
-   *  session outside Herdr cannot host it; the caller notifies instead. */
-  async openDesk() {
-    const split = await this.herdr(["pane", "split", "--current", "--direction", "right"]);
-    const pane = split?.pane?.pane_id || split?.root_pane?.pane_id;
-    if (!pane) throw new Error("Herdr returned no pane for the mission desk.");
-    // `pane run` answers with no JSON, so the desk launch sends only the command.
-    await this.run("herdr", ["pane", "run", pane, this.binary, "--vault", this.vault, "ui"], { env: this.env });
-    return pane;
+  /** The mission desk owns its terminal, so it runs in a Rex block of its own,
+   *  split to the right of this session's block. A session outside Rex cannot
+   *  host it; the caller notifies instead. */
+  async openDesk(cwd = process.cwd()) {
+    const block = this.env.REX_BLOCK || "";
+    if (!block) throw new Error("Mission desk requires a Rex block (REX_BLOCK empty).");
+    const scope = this.env.REX_SESSION || "";
+    // Rex runs the `--` remainder as argv, not through a shell, so one `sh -c`
+    // line places the desk in this checkout and starts it: nothing races the
+    // new block's shell.
+    const line = ["cd", shellQuote(cwd), "&&", shellQuote(this.binary), "--vault", shellQuote(this.vault), "ui"].join(" ");
+    const out = await this.run("rex", ["split", ...(scope ? ["-s", scope] : []), "-b", block,
+      "--split=right", "--focus=false", "--json", "--", "sh", "-c", line], { env: this.env });
+    let created = null;
+    try {
+      const parsed = JSON.parse(String(out));
+      created = (Array.isArray(parsed?.block_ids) ? parsed.block_ids[0] : undefined)
+        ?? parsed?.initial_windows?.[0]?.block_ids?.[0] ?? null;
+    } catch { created = null; }
+    if (typeof created !== "string" || !created) throw new Error("Rex returned no block for the mission desk.");
+    return created;
   }
   async common(cwd) { return realpathSync((await this.run("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"])).trim()); }
   async assertSurface(ctx) {
     const cwd = realpathSync(ctx.cwd);
-    const paneID = this.env.HERDR_PANE_ID || "";
-    // Only a session that carries a Herdr pane can ask Herdr about it: `herdr()`
-    // refuses for every other session, so the Rex seat below must be reachable
-    // without it.
-    const herdrSeat = this.env.HERDR_ENV === "1" && Boolean(paneID);
-    // What the pane reported when it is not this checkout: the refusal below
-    // names it, so a mismatch reads without a live probe of the process.
-    let paneCwd;
-    if (herdrSeat) {
-      // The binding is the pane's cwd, never the workspace's shape. A captain
-      // seated by `mission deploy` runs in the shared army workspace, which Herdr
-      // carries no worktree for, and that pane is as much the mission's seat as
-      // one in the worktree's own workspace. `pane list` answers for every
-      // workspace at once, so one call covers both shapes and the pane names the
-      // workspace it sits in.
-      const panes = (await this.herdr(["pane", "list"])).panes || [];
-      const pane = panes.find(p => p.pane_id === paneID);
-      if (pane) {
-        const here = realpathSync(pane.foreground_cwd || pane.cwd);
-        if (here === cwd) {
-          this.surfaceSession = ctx.sessionManager.getSessionId();
-          this.surface = { workspace: pane.workspace_id, pane: pane.pane_id };
-          return this.surface;
-        }
-        paneCwd = here;
-      }
-    }
-    // A Rex block is a seat too: the CLI accepts a session id and a block id
-    // as workspace and pane, so bind on the cwd the block reports.
+    // The seat is a Rex block: the CLI accepts a session id and a block id as
+    // workspace and pane, so bind on the cwd the block reports.
     const blockID = this.env.REX_BLOCK || "";
-    const rexSeat = !paneID && Boolean(blockID);
-    if (rexSeat) {
+    if (blockID) {
       const info = await this.seatCwd();
       // The refusal names the same form the decision compares, so a symlinked
       // block path never reads as a third directory.
@@ -499,9 +476,9 @@ export class MissionBridge {
         this.surface = { workspace: this.env.REX_SESSION, pane: blockID };
         return this.surface;
       }
-      throw new Error(seatRefusal({ paneID, herdrSeat, blockID, paneCwd, blockCwd: here, cwd }));
+      throw new Error(seatRefusal({ blockID, blockCwd: here, cwd }));
     }
-    throw new Error(seatRefusal({ paneID, herdrSeat, blockID, paneCwd, cwd }));
+    throw new Error(seatRefusal({ blockID, cwd }));
   }
   async restore(ctx) {
     this.hint = null; this.error = null; this.surfaceSession = null; this.expectedAttachment = false;
@@ -523,7 +500,7 @@ export class MissionBridge {
   }
   async current(ctx) {
     if (!this.hint) return null;
-    if (this.surfaceSession !== ctx.sessionManager.getSessionId()) throw new Error("Restore the mission's Herdr attachment before continuing.");
+    if (this.surfaceSession !== ctx.sessionManager.getSessionId()) throw new Error("Restore the mission's Rex attachment before continuing.");
     const r = await this.call(["show", this.hint.handle]);
     const b = r.state.runtime;
     if (!b || b.session_id !== ctx.sessionManager.getSessionId() || b.cwd !== realpathSync(ctx.cwd) || b.session_file !== realpathSync(ctx.sessionManager.getSessionFile() || ""))
@@ -718,15 +695,10 @@ export class MissionBridge {
       return this.call(["settle", this.hint.handle, "--attempt", current.attempt.id, "--session-id", ctx.sessionManager.getSessionId()], this.hint.token);
     }
   }
-  /** The mux this session runs in. Herdr names a workspace and a pane for every
-   *  session it hosts; anything else is a Rex block, which names its session and
-   *  block. Seating is the CLI's call for either, so this only says which. */
-  mux() { return this.env.HERDR_ENV === "1" && this.env.HERDR_PANE_ID ? "herdr" : "rex"; }
-  /** Launch one mission. Seating has one owner: the CLI. `mission deploy --mux`
-   *  reserves the intent, seats the army session, the captain's window and the
-   *  mission's subagent session, and acks it, for whichever mux this session runs
-   *  in. This extension owns no mux command for a launch, so a Rex mission and a
-   *  Herdr mission take the same path, and the launch reads the runtime back from
+  /** Launch one mission. Seating has one owner: the CLI. `mission deploy --mux
+   *  rex` reserves the intent, seats the army session, the captain's window and
+   *  the mission's subagent session, and acks it. This extension owns no mux
+   *  command for a launch, and the launch reads the runtime back from
    *  `mission show` instead of guessing it from the calls it made. */
   async start(ctx, handle) {
     if (this.env.PI_SUBAGENT_NAME) throw new Error("Launch missions from the captain; workers own only their assigned mission.");
@@ -739,7 +711,7 @@ export class MissionBridge {
     // revives the mission checkout the seat runs in, and deploy refuses a
     // mission without one.
     await this.call(["workspace", handle]);
-    const deployment = await this.call(["deploy", handle, "--mux", this.mux()]);
+    const deployment = await this.call(["deploy", handle, "--mux", "rex"]);
     const runtime = (await this.call(["show", handle])).state.runtime;
     // A repeat press finds the captain still seated and focuses it instead of
     // seating a second one, exactly as `mission deploy` reports.
@@ -794,17 +766,15 @@ export class MissionBridge {
     }
     return null;
   }
-  /** The Herdr seat this session occupies. The desk writes the same two values
-   *  into its request, so a request addressed to this workspace belongs here. */
-  seat() { return { workspace: this.env.HERDR_WORKSPACE_ID || "", label: this.env.HERDR_PANE_ID || "" }; }
+  /** The Rex seat this session occupies. The desk writes the same two values
+   *  (REX_SESSION, REX_BLOCK) into its request, so a request addressed to this
+   *  Rex session belongs here. */
+  seat() { return { workspace: this.env.REX_SESSION || "", label: this.env.REX_BLOCK || "" }; }
   /** The seat a hook event reports: the one assertSurface resolved, or the
-   *  environment that names it before an attach. A Rex seat carries no Herdr
-   *  variables, so reading Herdr alone left its workspace empty. */
+   *  environment that names it before an attach. */
   eventSeat() {
     if (this.surface) return this.surface;
-    return this.env.HERDR_ENV === "1"
-      ? { workspace: this.env.HERDR_WORKSPACE_ID, pane: this.env.HERDR_PANE_ID }
-      : { workspace: this.env.REX_SESSION, pane: this.env.REX_BLOCK };
+    return { workspace: this.env.REX_SESSION, pane: this.env.REX_BLOCK };
   }
   /** The working directory of one live process: `lsof` on macOS, `/proc` on
    *  Linux. This reads the real seat; no environment value can stand in. */
@@ -858,25 +828,15 @@ export class MissionBridge {
       return null;
     } catch { return null; }
   }
-  /** Whether an addressed Herdr workspace still exists. A request whose seat is
-   *  gone (the session quit, the pane closed) may be adopted; a live seat keeps
-   *  its own request. Outside Herdr nothing is live, so a repository session
-   *  adopts the request after the checkout-family check. */
-  async workspaceLive(workspace) {
-    if (!workspace || this.env.HERDR_ENV !== "1") return false;
-    try {
-      const list = (await this.herdr(["workspace", "list"])).workspaces || [];
-      return list.some(w => w.workspace_id === workspace);
-    } catch { return false; }
-  }
   /** Which pending request this session may claim. One request belongs to one
-   *  repository and one checkout family; the addressed workspace goes first, an
-   *  unaddressed request next, and a dead address inside the same family last. */
+   *  repository and one checkout family; the addressed Rex session goes first,
+   *  an unaddressed request next, and another session's address inside the same
+   *  family last. No liveness probe gates an address, so a repository session
+   *  adopts the request after the checkout-family check. */
   async mayClaim(request, repo, seat, common) {
     if (request.repo !== repo) return false;
     if (request.owner_common && common && request.owner_common !== common) return false;
-    if (!request.owner_workspace || request.owner_workspace === seat.workspace) return true;
-    return !(await this.workspaceLive(request.owner_workspace));
+    return true;
   }
   claimRank(request, seat) {
     if (request.owner_workspace && request.owner_workspace === seat.workspace) return 0;
@@ -1059,13 +1019,13 @@ export class CommanderInbox {
   }
 
   /** Resolve the seat through the Rex API the extension already reaches: the
-   *  block reports its window, and that window's label decides. A Herdr seat,
-   *  a session with no Rex block, or a Rex that cannot answer is not the
+   *  block reports its window, and that window's label decides. A session
+   *  with no Rex block, or a Rex that cannot answer is not the
    *  commander — the answer is false, never an error that stops a session. */
   async resolveCommander() {
     const session = this.env.REX_SESSION || "";
     const block = this.env.REX_BLOCK || "";
-    if (!session || !block || this.env.HERDR_ENV === "1") return false;
+    if (!session || !block) return false;
     try {
       const view = JSON.parse(await this.run("rex", ["block", "inspect", block, "--json"], { env: this.env }));
       const windowID = view?.block?.window_id;

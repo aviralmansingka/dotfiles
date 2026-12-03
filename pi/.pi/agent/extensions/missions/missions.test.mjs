@@ -233,40 +233,23 @@ async function fixture(t, checkpoint=false) {
   const git=async(...args)=>(await exec("git",["-C",repo,...args])).stdout;
   await git("init","-b","main");
   await git("-c","user.name=Fixture","-c","user.email=test@example.invalid","-c","commit.gpgsign=false","commit","--allow-empty","-m","Fixture");
-  const env={...process.env, MISSION_BIN:bin,MISSION_VAULT:vault,MISSION_STATE_DIR:cache,HERDR_ENV:"1",HERDR_PANE_ID:"repo:p2",HERDR_WORKSPACE_ID:"repo"};
+  const env={...process.env, MISSION_BIN:bin,MISSION_VAULT:vault,MISSION_STATE_DIR:cache,REX_SESSION:"repo",REX_BLOCK:"repo:p2"};
   // These fixtures act as the captain. An ambient subagent identity (the gate
   // runs inside a pi step agent) must not turn launches into a refusal.
   delete env.PI_SUBAGENT_NAME;
   // Parent credentials must not leak into requests or any spawned child.
   env.MISSION_TOKEN="unrelated-parent-token";env.MISSION_ATTEMPT="unrelated-parent-attempt";
   // The launch is the CLI's, so the fake covers what a session still asks
-  // Herdr for: the workspaces and panes it binds on, and the desk's own split.
-  const f={ env, hookFailures:0, hookIDs:[], reportFailures:0, reportRefusal:null, showFailures:0, reportCalls:[], workspaces:[], calls:[] };
+  // Rex for: the cwd its block reports, and the desk's own split.
+  const f={ env, hookFailures:0, hookIDs:[], reportFailures:0, reportRefusal:null, showFailures:0, reportCalls:[], calls:[] };
   const run=async(binary,args,options={})=>{
     f.calls.push({binary,args,env:options.env});
-    if(binary==="herdr") {
-      const common=await f.bridge.common(repo);
-      const flag=name=>{const i=args.indexOf(name);return i<0?undefined:args[i+1];};
-      let result;
-      if(args[0]==="workspace") result={workspaces:[{workspace_id:"repo",worktree:{repo_key:common,is_linked_worktree:false}},...f.workspaces]};
-      else if(args[0]==="pane" && args[1]==="split") {
-        // The mission desk opens here: /missions splits a pane and runs the Go UI in it.
-        result={pane:{pane_id:env.HERDR_PANE_ID+"-desk"}};
-      }
-      else {
-        // `pane list` answers for every workspace at once, and for one workspace
-        // when it is asked for it. Both the owner pane and a bystander pane ("-b"
-        // suffix) sit in the mission checkout, so the fake answers for both even
-        // when the caller carries a different HERDR_PANE_ID.
-        const workspace=flag("--workspace"), here=!workspace||workspace===(f.paneWorkspace||"repo"), cwd=f.paneCwd||f.cwd;
-        const wanted=options?.env?.HERDR_PANE_ID || env.HERDR_PANE_ID;
-        result={panes:here?[
-          {pane_id:env.HERDR_PANE_ID,workspace_id:workspace||"repo",cwd,foreground_cwd:cwd},
-          {pane_id:env.HERDR_PANE_ID+"-b",workspace_id:workspace||"repo",cwd,foreground_cwd:cwd},
-          ...(wanted&&wanted!==env.HERDR_PANE_ID&&wanted!==env.HERDR_PANE_ID+"-b"?[{pane_id:wanted,workspace_id:workspace||"repo",cwd,foreground_cwd:cwd}]:[]),
-        ]:[]};
-      }
-      return JSON.stringify({result});
+    if(binary==="rex") {
+      // The mission desk opens here: /missions splits a block and runs the Go UI in it.
+      if(args[0]==="split") return JSON.stringify({block_ids:[env.REX_BLOCK+"-desk"]});
+      // `rex block call -b <block> pwd` answers for any block in the mission checkout.
+      if(args[0]==="block" && args[1]==="call" && args.at(-1)==="pwd") return JSON.stringify({pwd:"file://host"+f.cwd});
+      throw Error(`unexpected rex ${args.join(" ")}`);
     }
     // A record the CLI cannot answer for: the session still runs, and the read
     // that breaks is the one the gate would otherwise trust.
@@ -700,11 +683,11 @@ test("the driver's status answer is built from the ledger alone", () => {
   // A held mission reads its review, its passed steps, and its blocker.
   const held = driverStatus({ ...record, state: { ...record.state, status: "waiting", active_attempt: "", pending_checkpoint: "C01",
     steps: { S01: { status: "passed" }, S02: { status: "passed" } },
-    attempts: [{ id: "attempt-1", step: "S01", progress: [{ status: "blocked", summary: "Stopped", blocker: "The Herdr pane closed" }] }] } }).join("\n");
+    attempts: [{ id: "attempt-1", step: "S01", progress: [{ status: "blocked", summary: "Stopped", blocker: "The Rex block closed" }] }] } }).join("\n");
   assert.match(held, /Passed: S01 \(Inspect hooks\), S02 \(Implement recovery\)\./);
   assert.match(held, /Review C01 waits after S04: Take over the touchpoint/);
   assert.match(held, /Next: no step is left to run\./);
-  assert.match(held, /Blocker: The Herdr pane closed/);
+  assert.match(held, /Blocker: The Rex block closed/);
   assert.deepEqual(driverStatus(null), ["No mission record to report."]);
 });
 
@@ -770,10 +753,10 @@ test("an attached seat is a captain when it answers a launch intent", needsCLI, 
   assert.equal((await launched.bridge.call(["show",launched.handle])).state.attempts[0].agent,CAPTAIN_AGENT);
 });
 
-test("a launch asks the CLI to deploy for this mux and adopts the runtime it records", async () => {
+test("a launch asks the CLI to deploy under Rex and adopts the runtime it records", async () => {
   // Seating has one owner now: the CLI. This session's job is to say which mux
   // it runs in, hand the launch over, and read the runtime back from
-  // `mission show` — no Herdr worktree, tab, agent, or prompt of its own.
+  // `mission show` — no Rex worktree, window, agent, or prompt of its own.
   const launch = async env => {
     const calls=[];
     const spawned=[];
@@ -793,21 +776,21 @@ test("a launch asks the CLI to deploy for this mux and adopts the runtime it rec
     const r=await bridge.start(context("/checkout","/checkout/s.jsonl"),"dotfiles/x");
     return {r,calls,spawned};
   };
-  const herdr=await launch({HERDR_ENV:"1",HERDR_PANE_ID:"w1:p1",HERDR_WORKSPACE_ID:"w1"});
   const rex=await launch({REX_SESSION:"army",REX_BLOCK:"block:1"});
-  // The mux is the environment's, and the deploy call names it.
+  // Rex is the only mux, and the deploy call names it even with no Rex block.
+  const bare=await launch({});
   const deploy=calls=>calls.find(a=>a[0]==="deploy");
-  assert.deepEqual(deploy(herdr.calls),["deploy","dotfiles/x","--mux","herdr"]);
   assert.deepEqual(deploy(rex.calls),["deploy","dotfiles/x","--mux","rex"]);
+  assert.deepEqual(deploy(bare.calls),["deploy","dotfiles/x","--mux","rex"]);
   // The launch is the CLI's: no reservation, no plan read, and no mux subprocess.
-  for(const {calls,spawned} of [herdr,rex]) {
+  for(const {calls,spawned} of [rex,bare]) {
     assert.deepEqual(spawned,[],"a launch spawned a mux");
     for(const gone of ["launch","plan"]) assert.equal(calls.some(a=>a[0]===gone),false,`the extension still calls ${gone}`);
     assert.deepEqual(calls.map(a=>a[0]),["show","repo","workspace","deploy","show"]);
   }
   // The runtime is the record's, not one the launch guessed: `mission show` is
   // the read the seat reports back through.
-  for(const {r} of [herdr,rex]) {
+  for(const {r} of [rex,bare]) {
     assert.equal(r.launched,true);
     assert.equal(r.runtime.launch_id,"launch-1");
     assert.equal(r.session_file,"/sessions/captain.jsonl");
@@ -820,7 +803,7 @@ test("a launch that found the captain already seated reports no second seat", as
   // as not launched, so the desk receipt says "already seated" instead of
   // claiming a launch that did not happen.
   const runtime={launch_id:"launch-1"};
-  const bridge=new MissionBridge({env:{MISSION_VAULT:"/vault",HERDR_ENV:"1",HERDR_PANE_ID:"w1:p1"},
+  const bridge=new MissionBridge({env:{MISSION_VAULT:"/vault",REX_SESSION:"w1",REX_BLOCK:"w1:p1"},
     run:async binary=>{throw Error(`a launch spawned ${binary}`)}});
   bridge.call=async args=>{
     if(args[0]==="show") return {mission:{repo:"dotfiles"},state:{runtime}};
@@ -839,8 +822,8 @@ test("a Rex block is a mission seat when it runs in the mission checkout", async
   const root=realpathSync(mkdtempSync(join(tmpdir(),"pi-mission-rex-")));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const calls=[];
-  // A Rex captain carries no Herdr pane, so any Herdr or Rex call would need a
-  // live session: the cwd the block reports is the whole binding.
+  // Any Rex call would need a live session: the cwd the block reports is the
+  // whole binding.
   const bridge=new MissionBridge({env:{REX_SESSION:"rex-session",REX_BLOCK:"block-1"},
     run:async binary=>{calls.push(binary);throw Error("no live session in a test")}});
   bridge.seatCwd=async()=>root;
@@ -868,15 +851,14 @@ test("a Rex block outside the mission checkout is refused with both paths", asyn
   assert.equal(bridge.surfaceSession,null);
 });
 
-test("a session in no seat names both missing inputs and asks nothing", async () => {
+test("a session in no seat names the missing Rex block and asks nothing", async () => {
   const calls=[];
   const bridge=new MissionBridge({env:{},run:async binary=>{calls.push(binary);throw Error("no seat to ask")}});
   await assert.rejects(bridge.assertSurface(context("/tmp",null)),(e)=>{
-    assert.match(e.message,/no Herdr pane \(HERDR_PANE_ID empty\)/);
     assert.match(e.message,/no Rex block \(REX_BLOCK empty\)/);
     return true;
   });
-  // Neither seat exists, so no probe runs: the environment is the whole answer.
+  // No block exists, so no probe runs: the environment is the whole answer.
   assert.deepEqual(calls,[]);
 });
 
@@ -984,44 +966,6 @@ test("a seat cwd reads lsof on macOS and /proc on Linux, never both", async () =
   assert.equal(seen.includes("readlink"),!darwin);
 });
 
-test("a Herdr pane still binds by pane cwd and never asks Rex", async t => {
-  const root=realpathSync(mkdtempSync(join(tmpdir(),"pi-mission-herdr-")));
-  t.after(()=>rmSync(root,{recursive:true,force:true}));
-  const calls=[];
-  const bridge=new MissionBridge({env:{HERDR_ENV:"1",HERDR_PANE_ID:"repo:p2",REX_BLOCK:"block-1"},run:async(binary,args)=>{
-    calls.push(binary);
-    if(binary!=="herdr") throw Error(`unexpected ${binary} in a Herdr seat`);
-    // One pane list covers every workspace, and the pane names its own: a
-    // captain in the shared army workspace binds exactly as one in a worktree
-    // workspace does.
-    const result={panes:[{pane_id:"repo:p2",workspace_id:"army",cwd:root,foreground_cwd:root}]};
-    return JSON.stringify({result});
-  }});
-  bridge.seatCwd=async()=>{throw Error("a Herdr seat never asks Rex")};
-  assert.deepEqual(await bridge.assertSurface(context(root,join(root,"session.jsonl"),"herdr-pi")),{workspace:"army",pane:"repo:p2"});
-  assert.equal(bridge.surfaceSession,"herdr-pi");assert.equal(calls.includes("rex"),false);
-  assert.deepEqual(calls,["herdr"],"the binding is one pane list and no workspace walk");
-});
-
-test("a Herdr pane outside the mission checkout is refused by its own seat", async t => {
-  const root=realpathSync(mkdtempSync(join(tmpdir(),"pi-mission-herdr-other-")));
-  t.after(()=>rmSync(root,{recursive:true,force:true}));
-  const mission=join(root,"mission"),repo=join(root,"repo");mkdirSync(mission);mkdirSync(repo);
-  const bridge=new MissionBridge({env:{HERDR_ENV:"1",HERDR_PANE_ID:"repo:p2",REX_BLOCK:"block-1"},run:async(binary,args)=>{
-    if(binary!=="herdr") throw Error(`unexpected ${binary} in a Herdr seat`);
-    const result={panes:[{pane_id:"repo:p2",workspace_id:"repo",cwd:repo,foreground_cwd:repo}]};
-    return JSON.stringify({result});
-  }});
-  bridge.seatCwd=async()=>{throw Error("a Herdr seat never asks Rex")};
-  await assert.rejects(bridge.assertSurface(context(mission,join(mission,"session.jsonl"))),(e)=>{
-    assert.match(e.message,/Herdr pane repo:p2 reports/);
-    assert.ok(e.message.includes(repo)&&e.message.includes(mission),`names both paths: ${e.message}`);
-    assert.doesNotMatch(e.message,/Rex block/,`a Herdr refusal never reads as a Rex one: ${e.message}`);
-    return true;
-  });
-  assert.equal(bridge.surfaceSession,null);
-});
-
 /** The seat one hook event reports, recorded without the CLI. The attempt the
  *  event names is the one the last ledger read listed, so the fixture sets that
  *  read's answer and not the persisted hint. */
@@ -1042,19 +986,9 @@ test("a Rex seat reports its own workspace and block on every hook event", async
   bridge.seatCwd = async () => root;
   const ctx = context(root, join(root, "session.jsonl"), "rex-pi");
   assert.deepEqual(await bridge.assertSurface(ctx), { workspace: "army", pane: "block:x" });
-  // The incident: Herdr variables are undefined in a Rex seat, so the CLI
+  // The incident: an event with no seat left its workspace empty, so the CLI
   // refused every event with workspace_mismatch.
   assert.deepEqual(await recordedSeat(bridge, ctx), { pane_id: "block:x", workspace_id: "army" });
-});
-
-test("a Herdr seat keeps recording its own pane and workspace", async t => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-mission-event-herdr-")));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const bridge = new MissionBridge({ env: { HERDR_ENV: "1", HERDR_PANE_ID: "repo:p2", HERDR_WORKSPACE_ID: "w-mission",
-    REX_SESSION: "army", REX_BLOCK: "block:x", MISSION_STATE_DIR: join(root, "state") },
-    run: async () => { throw Error("no live session in a test") } });
-  assert.deepEqual(await recordedSeat(bridge, context(root, join(root, "session.jsonl"), "herdr-pi")),
-    { pane_id: "repo:p2", workspace_id: "w-mission" });
 });
 
 test("a hook event before any attach still names the Rex seat", async t => {
@@ -1138,13 +1072,13 @@ test("a failing launch leaves a durable failed receipt and no retry", async t =>
   const bridge=new MissionBridge({env:captainEnv({MISSION_STATE_DIR:cache}),run:async()=>"[]"});
   bridge.sessionRepo=async()=>"dotfiles";
   let calls=0;
-  bridge.start=async()=>{calls++;throw Error("Herdr is not running")};
+  bridge.start=async()=>{calls++;throw Error("Rex is not running")};
   const file=launchRequest(cache,"dotfiles/desk-launch","dotfiles");
   await bridge.sweepLaunches(context("/tmp","/tmp/pi"));
   await bridge.sweepLaunches(context("/tmp","/tmp/pi"));
   assert.equal(calls,1);
   const receipt=JSON.parse(readFileSync(file,"utf8"));
-  assert.equal(receipt.state,"failed");assert.match(receipt.error,/Herdr is not running/);
+  assert.equal(receipt.state,"failed");assert.match(receipt.error,/Rex is not running/);
 });
 
 test("a sweep leaves another repository's request alone", async t => {
@@ -1160,7 +1094,7 @@ test("a sweep leaves another repository's request alone", async t => {
   assert.equal(bridge.pendingLaunches().length,1);
 });
 
-/** A Herdr seat and a checkout family, the two values the desk records. */
+/** A Rex seat and a checkout family, the two values the desk records. */
 function launchFixture(t, env) {
   const cache=realpathSync(mkdtempSync(join(tmpdir(),"mission-launch-")));
   t.after(()=>rmSync(cache,{recursive:true,force:true}));
@@ -1172,7 +1106,7 @@ function launchFixture(t, env) {
     return {launched:true,runtime:{launch_id:"launch-1"},workspace:"w42",pane:"w42:p1",session_file:"/tmp/worker.jsonl"}};
   return {bridge,cache,starts};
 }
-const seat=w=>({HERDR_ENV:"1",HERDR_WORKSPACE_ID:w,HERDR_PANE_ID:w+":p1"});
+const seat=w=>({REX_SESSION:w,REX_BLOCK:w+":p1"});
 
 test("a request addressed to this workspace is claimed here", async t => {
   const f=launchFixture(t,seat("w67"));
@@ -1182,22 +1116,21 @@ test("a request addressed to this workspace is claimed here", async t => {
   assert.deepEqual(f.starts,["dotfiles/desk-launch"]);
   const receipt=JSON.parse(readFileSync(file,"utf8"));
   assert.equal(receipt.state,"started");
-  // The receipt names the Herdr agent the launch created, so the desk can show it.
+  // The receipt names the seat the launch created, so the desk can show it.
   assert.equal(receipt.workspace,"w42");assert.equal(receipt.pane,"w42:p1");
 });
 
-test("a request addressed to a live workspace elsewhere waits for it", async t => {
+test("a request addressed to this Rex session goes before one addressed elsewhere", async t => {
   const f=launchFixture(t,seat("w67"));
-  f.bridge.workspaceLive=async id=>id==="w9";
-  launchRequest(f.cache,"dotfiles/desk-launch","dotfiles",{owner_workspace:"w9",owner_common:"/git/dotfiles"});
+  launchRequest(f.cache,"dotfiles/elsewhere","dotfiles",{owner_workspace:"w9",owner_common:"/git/dotfiles"});
+  launchRequest(f.cache,"dotfiles/here","dotfiles",{owner_workspace:"w67",owner_common:"/git/dotfiles"});
   await f.bridge.sweepLaunches(context("/tmp","/tmp/pi"));
-  assert.deepEqual(f.starts,[]);
-  assert.equal(f.bridge.pendingLaunches().length,1);
+  assert.deepEqual(f.starts,["dotfiles/here"]);
+  assert.deepEqual(f.bridge.pendingLaunches().map(r=>r.handle),["dotfiles/elsewhere"]);
 });
 
-test("a dead address is adopted only inside the same checkout family", async t => {
+test("another session's address is adopted only inside the same checkout family", async t => {
   const f=launchFixture(t,seat("w67"));
-  f.bridge.workspaceLive=async()=>false;
   launchRequest(f.cache,"dotfiles/foreign-family","dotfiles",{owner_workspace:"w9",owner_common:"/git/other"});
   launchRequest(f.cache,"dotfiles/own-family","dotfiles",{owner_workspace:"w9",owner_common:"/git/dotfiles"});
   await f.bridge.sweepLaunches(context("/tmp","/tmp/pi"));
@@ -1267,12 +1200,13 @@ test("Pi factory callbacks use final settlement and block only finish at a revie
   assert.match(finishBlock.reason,/Review C01 is waiting/);
   assert.match(finishBlock.reason,/mission checkpoint accept /);
   assert.equal(await events.tool_call({toolName:"mission",input:{action:"status"}},ctx),undefined);
-  // /missions opens the Go desk in a Herdr pane and draws no picker of its own,
+  // /missions opens the Go desk in a Rex split and draws no picker of its own,
   // even while a review is waiting: the desk, not this pop-up, selects missions.
   await commands.missions.handler("",ctx);
-  assert.ok(notifications.some(n=>n.includes("Mission desk opened in ")));
-  assert.ok(f.calls.some(c=>c.binary==="herdr"&&c.args[0]==="pane"&&c.args[1]==="split"));
-  assert.ok(f.calls.some(c=>c.binary==="herdr"&&c.args[1]==="run"&&c.args[3]===bin&&c.args.includes("ui")));
+  assert.ok(notifications.some(n=>n.includes("Mission desk opened in repo:p2-desk")));
+  const split=f.calls.find(c=>c.binary==="rex"&&c.args[0]==="split");
+  assert.ok(split,"the desk opens in a Rex split");
+  assert.ok(split.args.at(-1).includes(`'${bin}' --vault`)&&split.args.at(-1).endsWith(" ui"),split.args.at(-1));
   assert.equal(picks.length,0);
   await events.session_shutdown({},ctx);
   assert.ok(statuses.get("mission").includes("waiting"));
@@ -1306,9 +1240,9 @@ test("the driver contract carries the advance duty and no empty launch id", () =
   }
 });
 
-/** A mission CLI and a Herdr pane that answer without a binary: the attach path
+/** A mission CLI and a Rex block that answer without a binary: the attach path
  *  reads `show`, replays `attach`, and records one `hook`, and the seat is one
- *  pane in this session's cwd. A replayed attach recovers the same attempt,
+ *  block in this session's cwd. A replayed attach recovers the same attempt,
  *  exactly as the CLI does, so a second attach starts no second writer. */
 function attachFixture(t) {
   const root=realpathSync(mkdtempSync(join(tmpdir(),"pi-mission-attach-")));
@@ -1332,9 +1266,9 @@ function attachFixture(t) {
   const claimOf=a=>({handle,step:a.step,attempt:a,context:rendered(),driver,
     environment:{MISSION_ARTIFACT:join(root,"vault","artifact.md"),MISSION_BRIEF:join(root,"brief.md"),MISSION_ATTEMPT:a.id}});
   const env={MISSION_BIN:"mission-fake",MISSION_VAULT:join(root,"vault"),MISSION_STATE_DIR:join(root,"cache"),
-    HERDR_ENV:"1",HERDR_PANE_ID:"pane-1",HERDR_WORKSPACE_ID:"ws-1"};
+    REX_SESSION:"ws-1",REX_BLOCK:"pane-1"};
   const run=async(binary,args)=>{
-    if(binary==="herdr") return JSON.stringify({result:{panes:[{pane_id:"pane-1",workspace_id:"ws-1",cwd,foreground_cwd:cwd}]}});
+    if(binary==="rex") return JSON.stringify({pwd:"file://host"+cwd});
     const verb=args.find(a=>["show","attach","hook"].includes(a));
     if(verb==="show") return JSON.stringify({ok:true,data:{...record,context:rendered(),driver}});
     if(verb==="attach") {
@@ -1770,22 +1704,28 @@ test("a review decision carries one stable command with no revision", () => {
   assert.throws(() => checkpointArgs("dotfiles/mission-panel", record, { decision: "reject" }), /accept or revise/);
 });
 
-test("the panel opens the mission desk in a Herdr pane", async () => {
+test("the panel opens the mission desk in a Rex split", async () => {
   const calls = [];
-  const bridge = new MissionBridge({ env: { ...process.env, HERDR_ENV: "1", MISSION_VAULT: "/tmp/panel-vault" },
+  const bridge = new MissionBridge({ env: { ...process.env, REX_SESSION: "session:9", REX_BLOCK: "block:7", MISSION_VAULT: "/tmp/panel-vault" },
     run: async (bin, args) => {
       calls.push({ bin, args });
-      if (args[0] === "pane" && args[1] === "split") return JSON.stringify({ result: { pane: { pane_id: "w1:p9" } } });
-      // `pane run` answers with no JSON, so the desk launch must not parse it.
-      if (args[0] === "pane" && args[1] === "run") return "";
+      if (bin === "rex" && args[0] === "split") return JSON.stringify({ block_ids: ["block:8"] });
       throw Error("unexpected " + args.join(" "));
     } });
-  assert.equal(await bridge.openDesk(), "w1:p9");
-  assert.deepEqual(calls[0].args, ["pane", "split", "--current", "--direction", "right"]);
-  assert.deepEqual(calls[1].args, ["pane", "run", "w1:p9", bridge.binary, "--vault", bridge.vault, "ui"]);
-  // Outside Herdr the desk has no pane, so the caller notifies instead.
-  const outside = new MissionBridge({ env: { ...process.env, HERDR_ENV: "0" } });
-  await assert.rejects(outside.openDesk(), /Herdr pane/);
+  assert.equal(await bridge.openDesk("/repo"), "block:8");
+  assert.equal(calls.length, 1, "one split places the block and starts the desk");
+  // The same split nvim-open places: beside this block, unfocused, as argv
+  // through `sh -c` because Rex runs the remainder without a shell.
+  assert.deepEqual(calls[0].args.slice(0, 11), ["split", "-s", "session:9", "-b", "block:7",
+    "--split=right", "--focus=false", "--json", "--", "sh", "-c"]);
+  assert.equal(calls[0].args[11], `cd '/repo' && '${bridge.binary}' --vault '${bridge.vault}' ui`);
+  // A split with no block id in its answer is a failure, not a silent success.
+  const silent = new MissionBridge({ env: { ...process.env, REX_BLOCK: "block:7" }, run: async () => "{}" });
+  await assert.rejects(silent.openDesk("/repo"), /no block/);
+  // Outside Rex the desk has no block, so the caller notifies instead.
+  const env = { ...process.env }; delete env.REX_BLOCK;
+  const outside = new MissionBridge({ env, run: async () => { throw Error("outside Rex nothing is asked"); } });
+  await assert.rejects(outside.openDesk("/repo"), /Rex block/);
 });
 
 // The ask channel's fixtures: a vault with ask files, and a Rex seat that answers
@@ -1880,13 +1820,13 @@ test("a session that is not the commander drains nothing", async t => {
   assert.deepEqual(await inbox.drain("captain-session"), []);
   assert.deepEqual(sent, []);
   assert.equal(storedAsks(vault, "dotfiles/x")[0].delivered_at, undefined);
-  // A Herdr session is never the Rex commander, and it probes no Rex at all.
-  const herdr = new CommanderInbox({
-    vault, env: { HERDR_ENV: "1", HERDR_PANE_ID: "w:p1", REX_SESSION: "session:army", REX_BLOCK: "block:cmd" },
-    run: async () => { throw Error("a Herdr session must not probe Rex for the commander seat"); },
+  // A session with no Rex block is never the commander, and it probes no Rex at all.
+  const blockless = new CommanderInbox({
+    vault, env: { REX_SESSION: "session:army" },
+    run: async () => { throw Error("a session with no Rex block must not probe Rex for the commander seat"); },
     send: message => sent.push(message.content),
   });
-  assert.deepEqual(await herdr.drain("herdr-session"), []);
+  assert.deepEqual(await blockless.drain("blockless-session"), []);
   assert.deepEqual(sent, []);
 });
 

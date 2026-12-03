@@ -197,7 +197,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   // One key, one CLI call. A checkpoint decision is a human attestation, so the
   // panel signs it with this user's name and a fixed note.
   const actInPanel = async (ctx: any, action: string, handle: string, record: any) => {
-    if (action === "open") return "Mission desk opened in " + (await bridge.openDesk()) + ".";
+    if (action === "open") return "Mission desk opened in " + (await bridge.openDesk(ctx.cwd)) + ".";
     if (action === "start") await bridge.action(ctx, { action: "start", handle });
     else if (action === "retry") await bridge.call(["retry", handle]);
     else await bridge.call(checkpointArgs(handle, record, { decision: action }));
@@ -300,13 +300,13 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     },
   });
   pi.registerCommand("missions", {
-    description: "Open the mission desk in a Herdr pane",
+    description: "Open the mission desk in a Rex split",
     handler: async (_args, ctx) => {
-      // The Go desk owns its terminal, so it runs in a pane of its own and the
-      // command draws no picker here. Outside Herdr there is no pane to host
+      // The Go desk owns its terminal, so it runs in a Rex block of its own and
+      // the command draws no picker here. Outside Rex there is no block to host
       // it, so the command reports that instead of falling back to a picker.
-      try { ctx.ui.notify("Mission desk opened in " + (await bridge.openDesk()) + ".", "info"); }
-      catch (e: any) { ctx.ui.notify("The mission desk needs a Herdr pane: " + e.message, "warning"); }
+      try { ctx.ui.notify("Mission desk opened in " + (await bridge.openDesk(ctx.cwd)) + ".", "info"); }
+      catch (e: any) { ctx.ui.notify("The mission desk needs a Rex block: " + e.message, "warning"); }
     },
   });
 }
