@@ -8,7 +8,7 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAPTAIN_AGENT, CommanderInbox, FAILED_OUTBOX_LIMIT, MissionBridge, OUTBOX_FAILURE_LIMIT, WORKER_AGENT, askMessage, driverStatus, driverTask, droppableEventError, droppableReportError, isJudge, judgeTask, missionContinues, missionToolBlock, outboxErrorCode, quiescent, setAsideNotice, trackingFailureBlock, trooperLine, trooperName, trooperReport, trooperStatus } from "./core.mjs";
-import { actionForKey, buildPanelModel, checkpointArgs } from "./panel.mjs";
+import { actionForKey, buildPanelModel, checkpointArgs, editPreview, editableSteps, isCaptain, latestEntry, noteArgs, PANEL_WIDTH, renderPanel, stepEditArgs, stepsLine } from "./panel.mjs";
 import { missionLaunchConfig } from "../interactive-subagents/pi-extension/subagents/mission-launch.mjs";
 
 const exec = promisify(execFile);
@@ -291,6 +291,28 @@ async function fixture(t, checkpoint=false) {
   f.ctx=context(f.cwd,f.file);f.handle=handle;f.repo=repo;f.run=run;f.vault=vault;f.cache=cache;
   return f;
 }
+
+// The panel's captain edits run through the real CLI: the ledger claim names the
+// attached session, a note rides the token-checked hook, and a step edit is the
+// revision-guarded step edit — refused while a step runs, applied once it is idle.
+test("panel edits go through the CLI and the ledger claim names the captain", needsCLI, async t=>{
+  const f=await fixture(t), b=f.bridge;
+  const before=await b.call(["show",f.handle]);
+  assert.equal(isCaptain(before,f.ctx.sessionManager.getSessionId()),false,"no claim before attach");
+  await b.action(f.ctx,{action:"attach",handle:f.handle});
+  const r=await b.call(["show",f.handle]);
+  assert.equal(isCaptain(r,f.ctx.sessionManager.getSessionId()),true);
+  assert.equal(isCaptain(r,"someone-else"),false);
+  await b.call(noteArgs(f.handle,r.state.active_attempt,"Captain note from the panel","panel-note-1"),b.hint.token);
+  const noted=await b.call(["show",f.handle]);
+  const attempt=noted.state.attempts.find(a=>a.id===r.state.active_attempt);
+  assert.ok(attempt.events.some(e=>e.type==="note"&&e.summary==="Captain note from the panel"));
+  assert.equal(latestEntry(attempt).text,"Captain note from the panel");
+  // A note without the attempt token is refused by the CLI, not only the UI.
+  await assert.rejects(b.call(noteArgs(f.handle,r.state.active_attempt,"No token","panel-note-2")),/not_owner/);
+  // An edit while the attempt runs is refused by the CLI's own guard.
+  await assert.rejects(b.call(stepEditArgs(f.handle,noted,"S02","acceptance","Recovery replays the outbox")),/busy/);
+});
 
 test("existing session attaches, reports progress via CLI, and resumes across reload", needsCLI, async t=>{
   const f=await fixture(t,true), b=f.bridge;
@@ -1617,30 +1639,33 @@ const keysOf = model => Object.fromEntries(model.keys.map(key => [key.action, ke
 
 test("the panel shows a pending review as a waiting row", () => {
   const model = buildPanelModel({ record: waitingRecord(), now: Date.parse("2026-01-01T00:05:00Z") });
-  assert.equal(model.statusLine, "waiting · rev 6");
+  assert.equal(model.statusLine, "waiting · rev 6 · read-only");
   assert.deepEqual(rowsOf(model), [
     ["Goal", "Render a mission inside Pi", ""],
+    ["Steps", "1/2 passed  [S01 ✓] S02 ·", ""],
     ["Step", "S01 · Build the panel", "passed"],
-    ["Attempt", "attempt-1352 · scout", "succeeded"],
+    ["Attempt", "attempt-1352 · S01", "succeeded"],
+    ["Owner", "scout", ""],
     ["Review", "C01 · Is the layout right?", "waiting"],
-    ["Blocker", "none", ""],
   ]);
   // A hold on a checkpoint leaves the human one decision and no launch.
-  assert.deepEqual(keysOf(model), { accept: true, revise: true, start: false, retry: false, open: true, close: true });
+  assert.deepEqual(keysOf(model), { accept: true, revise: true, start: false, retry: false, open: true, edit: false, note: false, help: true, close: true });
   assert.match(model.keys.find(key => key.action === "start").reason, /review is waiting/);
 });
 
 test("the panel shows a running attempt with its run time", () => {
   const model = buildPanelModel({ record: runningRecord(), now: Date.parse("2026-01-01T10:03:00Z") });
-  assert.equal(model.statusLine, "running · rev 5");
+  assert.equal(model.statusLine, "running · rev 5 · read-only");
   assert.deepEqual(rowsOf(model), [
     ["Goal", "Render a mission inside Pi", ""],
+    ["Steps", "0/2 passed  [S01 ▶] S02 ·", ""],
     ["Step", "S01 · Build the panel", "in progress"],
-    ["Attempt", "attempt-eeb1 · worker", "running 3m"],
+    ["Attempt", "attempt-eeb1 · S01", "running 3m"],
+    ["Owner", "worker", ""],
     ["Blocker", "Waiting on the CI log", ""],
   ]);
   // A live attempt disables every other action, and the key row stays whole.
-  assert.deepEqual(keysOf(model), { accept: false, revise: false, start: false, retry: false, open: true, close: true });
+  assert.deepEqual(keysOf(model), { accept: false, revise: false, start: false, retry: false, open: true, edit: false, note: false, help: true, close: true });
   assert.match(model.keys.find(key => key.action === "retry").reason, /attempt is running/);
 });
 
@@ -1655,14 +1680,15 @@ test("the panel shows how many questions wait for a human", () => {
 
 test("the panel shows a finished mission without empty rows", () => {
   const model = buildPanelModel({ record: doneRecord(), now: Date.parse("2026-01-01T10:03:00Z") });
-  assert.equal(model.statusLine, "done · rev 9");
+  assert.equal(model.statusLine, "done · rev 9 · read-only");
   assert.deepEqual(rowsOf(model), [
     ["Goal", "Render a mission inside Pi", ""],
+    ["Steps", "2/2 passed  S01 ✓ [S02 ✓]", ""],
     ["Step", "S02 · Wire the command", "passed"],
-    ["Attempt", "attempt-99c0 · worker", "succeeded"],
-    ["Blocker", "none", ""],
+    ["Attempt", "attempt-99c0 · S02", "succeeded"],
+    ["Owner", "worker", ""],
   ]);
-  assert.deepEqual(keysOf(model), { accept: false, revise: false, start: false, retry: false, open: true, close: true });
+  assert.deepEqual(keysOf(model), { accept: false, revise: false, start: false, retry: false, open: true, edit: false, note: false, help: true, close: true });
   assert.match(model.keys.find(key => key.action === "start").reason, /no step to start/);
   // Every row states something: no labelled empty value ever reaches the panel.
   assert.ok(model.rows.every(row => row.label && row.value.length > 0));
@@ -1673,7 +1699,7 @@ test("an invalid action key is disabled, never hidden", () => {
   const accept = model.keys.find(key => key.action === "accept");
   assert.equal(accept.enabled, false);
   assert.match(accept.reason, /no pending review/);
-  assert.deepEqual(model.keys.map(key => key.key), ["a", "v", "s", "t", "o", "esc"]);
+  assert.deepEqual(model.keys.map(key => key.key), ["a", "v", "s", "t", "o", "e", "n", "?", "esc"]);
   assert.equal(actionForKey("a"), "accept");
   assert.equal(actionForKey("esc"), "close");
   assert.equal(actionForKey("z"), undefined);
@@ -1691,10 +1717,124 @@ test("a missing handle yields the error row instead of a throw", () => {
   const missing = buildPanelModel({ handle: "dotfiles/ghost", error: "not_found: mission dotfiles/ghost not found" });
   assert.equal(missing.handle, "dotfiles/ghost");
   assert.match(missing.error, /not_found/);
-  // A record with no mission and no state renders no labelled empty row.
+  // A record with no mission and no state renders no labelled empty row, and a
+  // missing blocker is not a row at all.
   const bare = buildPanelModel({ record: { handle: "dotfiles/bare" } });
-  assert.deepEqual(bare.rows.map(row => row.label), ["Blocker"]);
+  assert.deepEqual(bare.rows, []);
   assert.equal(bare.status, "unknown");
+});
+
+// The captain signal is the ledger claim alone, and it fails closed.
+const captainRecord = (over = {}) => panelRecord("dotfiles/mission-panel", {
+  state: { status: "ready", revision: 4, current_step: "S01", runtime: { session_id: "sess-captain", workspace_id: "army", pane_id: "blk-3" },
+    steps: { S01: { status: "pending" }, S02: { status: "pending" } }, checkpoints: { C01: { status: "not_reached" } }, attempts: [], ...over },
+});
+test("only the session the ledger names is a captain", () => {
+  assert.equal(isCaptain(captainRecord(), "sess-captain"), true);
+  assert.equal(isCaptain(captainRecord(), "sess-other"), false);
+  assert.equal(isCaptain(captainRecord(), ""), false);
+  assert.equal(isCaptain(panelRecord("dotfiles/mission-panel"), "sess-captain"), false, "no runtime claim, no captain");
+  assert.equal(isCaptain(undefined, "sess-captain"), false, "an unread ledger is never a captain");
+});
+
+test("edit keys stay visible and dim with a reason outside the captain", () => {
+  const reader = buildPanelModel({ record: captainRecord(), seat: { captain: false } });
+  assert.equal(reader.captain, false);
+  for (const action of ["edit", "note"]) {
+    const key = reader.keys.find(k => k.action === action);
+    assert.equal(key.enabled, false);
+    assert.equal(key.reason, "captain only");
+  }
+  // Review, start, retry, and the desk stay with every session.
+  assert.equal(reader.keys.find(k => k.action === "start").enabled, true);
+  const captain = buildPanelModel({ record: captainRecord(), seat: { captain: true } });
+  assert.match(captain.statusLine, /captain$/);
+  assert.equal(captain.keys.find(k => k.action === "edit").enabled, true);
+  assert.equal(captain.keys.find(k => k.action === "note").reason, "no running attempt");
+  assert.deepEqual(rowsOf(captain).find(r => r[0] === "Owner"), ["Owner", "session sess-cap · army blk-3", ""]);
+});
+
+test("a captain edits only unstarted steps and notes only a running attempt it holds", () => {
+  const running = captainRecord({ status: "running", active_attempt: "attempt-1", steps: { S01: { status: "running" }, S02: { status: "pending" } },
+    attempts: [{ id: "attempt-1", step: "S01", status: "running", agent: "mission-captain" }] });
+  const seat = { captain: true, attached: true };
+  const model = buildPanelModel({ record: running, seat });
+  assert.equal(model.keys.find(k => k.action === "edit").reason, "attempt is running");
+  assert.equal(model.keys.find(k => k.action === "note").enabled, true);
+  assert.equal(buildPanelModel({ record: running, seat: { captain: true } }).keys.find(k => k.action === "note").reason, "session not attached");
+  assert.deepEqual(editableSteps(running).map(s => s.id), ["S02"]);
+});
+
+test("step edits and notes map to one revision-guarded CLI command", () => {
+  const record = captainRecord();
+  assert.deepEqual(stepEditArgs("dotfiles/mission-panel", record, "S02", "acceptance", "  Every row has a value  "),
+    ["step", "edit", "dotfiles/mission-panel", "S02", "--acceptance", "Every row has a value", "--revision", "4"]);
+  assert.deepEqual(stepEditArgs("dotfiles/mission-panel", record, "S01", "checks", "nonempty-artifact, json-valid,"),
+    ["step", "edit", "dotfiles/mission-panel", "S01", "--checks", "nonempty-artifact,json-valid", "--revision", "4"]);
+  assert.throws(() => stepEditArgs("dotfiles/mission-panel", record, "S01", "checks", " , "), /cannot be empty/);
+  assert.throws(() => stepEditArgs("dotfiles/mission-panel", record, "S01", "body", "x"), /Unknown step field/);
+  const started = captainRecord({ attempts: [{ id: "a", step: "S01", status: "failed" }] });
+  assert.throws(() => stepEditArgs("dotfiles/mission-panel", started, "S01", "title", "x"), /not an unstarted step/);
+  assert.deepEqual(noteArgs("dotfiles/mission-panel", "attempt-1", " Check the CI log ", "ev-1"),
+    ["hook", "note", "--handle", "dotfiles/mission-panel", "--attempt", "attempt-1", "--event-id", "ev-1", "--message", "Check the CI log"]);
+  assert.throws(() => noteArgs("dotfiles/mission-panel", "attempt-1", "   ", "ev"), /empty/);
+  const preview = editPreview({ handle: "dotfiles/mission-panel", step: "S02", field: "acceptance check", before: "", after: "Every row",
+    args: ["step", "edit", "dotfiles/mission-panel", "S02", "--acceptance", "Every row", "--revision", "4"] });
+  assert.match(preview, /Before:\n\(empty\)/);
+  assert.match(preview, /After:\nEvery row/);
+  assert.match(preview, /Runs: mission step edit dotfiles\/mission-panel S02 --acceptance "Every row" --revision 4/);
+});
+
+test("the panel shows the plan, the checks with verdicts, and the latest line", () => {
+  const record = captainRecord({ status: "running", active_attempt: "attempt-2", current_step: "S02",
+    steps: { S01: { status: "passed" }, S02: { status: "verifying" } },
+    attempts: [{ id: "attempt-1", step: "S01", status: "succeeded" }, { id: "attempt-2", step: "S02", status: "running", agent: "mission-captain",
+      step_definition: { id: "S02", checks: ["nonempty-artifact", "json-valid"] },
+      verifications: [{ results: [{ check: "nonempty-artifact", verdict: "passed" }, { check: "json-valid", verdict: "failed" }] }],
+      progress: [{ at: "2026-01-01T10:00:00Z", summary: "Drafted" }],
+      reports: [{ at: "2026-01-01T10:05:00Z", trooper: "judge-S02", summary: "verdict: fail" }],
+      events: [{ type: "note", at: "2026-01-01T10:01:00Z", summary: "Note" }] }] });
+  assert.equal(stepsLine(record.mission, record.state), "1/2 passed  S01 ✓ [S02 ▶]");
+  const rows = rowsOf(buildPanelModel({ record, seat: { captain: true } }));
+  assert.deepEqual(rows.find(r => r[0] === "Checks"), ["Checks", "nonempty-artifact ✓  json-valid ✗", "✗ 1/2"]);
+  assert.deepEqual(rows.find(r => r[0] === "Attempt").slice(0, 2), ["Attempt", "attempt-2 · S02 (2 total)"]);
+  assert.deepEqual(rows.find(r => r[0] === "Latest"), ["Latest", "verdict: fail", "judge-S02"]);
+  assert.equal(latestEntry(undefined), undefined);
+});
+
+// The panel is a framed box: a capped width, grouped rows, one key footer, and
+// a help view that carries every reason the footer cannot hold.
+const plainTheme = { fg: (_tone, text) => text, bold: text => text };
+const plainTools = { visibleWidth: text => String(text).length, truncateToWidth: (text, size) => (String(text).length <= size ? text : String(text).slice(0, size - 1) + "…") };
+test("the panel renders as a capped box with one key footer", () => {
+  const model = buildPanelModel({ record: runningRecord(), now: Date.parse("2026-01-01T10:03:00Z") });
+  const lines = renderPanel(model, 140, plainTheme, plainTools);
+  assert.equal(lines[0].length, PANEL_WIDTH, "a wide pane does not stretch the box");
+  assert.match(lines[0], /^╭─ dotfiles\/mission-panel .* running · rev 5 · read-only ─╮$/);
+  const footer = lines.at(-1);
+  assert.equal(footer.length, PANEL_WIDTH);
+  assert.match(footer, /^╰─ o open in desk/);
+  assert.match(footer, /\? help   esc close ─+╯$/);
+  // A key that cannot run now is behind help, not in the footer.
+  assert.ok(!footer.includes("accept"));
+  // Rows stay inside the border, and a wide value is clipped, not wrapped.
+  assert.ok(lines.every(line => line.length <= PANEL_WIDTH));
+  assert.ok(lines.some(line => /^│ Blocker +Waiting on the CI log/.test(line)));
+  // A narrow pane shrinks the box instead of clipping its right border.
+  const narrow = renderPanel(model, 60, plainTheme, plainTools);
+  assert.equal(narrow[0].length, 60);
+  assert.ok(narrow.every(line => line.length <= 60));
+});
+test("help lists every key with its reason", () => {
+  const model = buildPanelModel({ record: runningRecord(), now: Date.parse("2026-01-01T10:03:00Z") });
+  const body = renderPanel(model, 100, plainTheme, plainTools, { help: true }).join("\n");
+  assert.match(body, /a +accept +no pending review/);
+  assert.match(body, /t +retry +attempt is running/);
+  // A ready key carries no reason word: only a blocked key explains itself.
+  assert.match(body, /^│ o   open in desk +│$/m);
+  assert.match(body, /^│ \?   help +│$/m);
+  const footer = body.split("\n").at(-1);
+  assert.match(footer, /\? back   esc close ─+╯$/);
 });
 
 test("a review decision carries one stable command with no revision", () => {

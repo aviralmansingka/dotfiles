@@ -47,6 +47,45 @@ are `list`, `create`, `steps`, `edit`, `status`, `start`, `attach`, `next`, `pro
 `verify`, `judge`, `finish`, `fail`, and `retry`. Tool results never include claim
 credentials.
 
+### The mission panel
+
+`/mission [REPO/SLUG]` opens the panel for the attached mission, or a picker.
+It reads one `mission --json show` and draws a capped box, at most 96 columns
+wide, so a wide pane keeps the eye on one block:
+
+```
+╭─ dotfiles/panel-run ───────────────────────────── running · rev 5 · captain ─╮
+│ Goal    Iterate on the mission panel inside a live pi session                │
+│ Steps   1/3 passed  S01 ✓ [S02 ▶] S03 ·                                      │
+│                                                                              │
+│ Step    S02  Settle completion and the onChange removal          in progress │
+│ Checks  nonempty-artifact ✓  json-valid ✗                              ✗ 1/2 │
+│ Attempt attempt-2 · S02 (2 total)                            running 22h 33m │
+│ Owner   mission-captain · session panel-pr · army blk-3                      │
+│                                                                              │
+│ Latest  Captain note, rechecked the trace writer                        note │
+╰─ o open in desk   ? help   esc close ────────────────────────────────────────╯
+```
+
+Rows are facts, in three groups: the mission (goal, plan), the current work
+(step, checks, attempt, owner), and what is new (latest line, review, asks,
+blocker). A blank line separates the groups. A plan mark is colored by its
+status, a check shows its newest verdict as `✓` or `✗`, and a `cmd:` preset
+reads `cmd check` because the exact command belongs to `mission step show`. An
+empty fact drops its row, so a trivial mission stays short.
+
+The footer holds only the keys that work now, then `? help` and `esc close`.
+`?` swaps the body for one line per key with the reason it is off, so a narrow
+pane never clips the key list. In the body, a before/after edit preview, a CLI
+error, or the outcome of an action arrives as one dim line above the footer.
+
+Keys `a` accept, `v` revise, `s` start, `t` retry, and `o` desk work in every
+session. Keys `e` edit step and `n` note are captain only. The captain is the
+session the ledger claim names: `state.runtime.session_id` equals this Pi
+session id. No environment fallback exists, and an unread ledger is not a
+captain. In other sessions the two keys are behind `?`, with the reason
+`captain only`.
+
 ## Workspace and ownership
 
 A repository keeps its existing primary Herdr workspace. A mission checkout is
