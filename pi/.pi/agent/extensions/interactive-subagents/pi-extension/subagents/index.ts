@@ -200,8 +200,9 @@ const SPAWNING_TOOLS = [
   "subagents_list",
 ] as const;
 
-/** Built-in tools pi provides natively — no extension needs to be loaded. */
-const BUILTIN_TOOLS = new Set(["read", "write", "edit", "bash", "grep", "find", "ls"]);
+/** Built-in tools pi provides natively — no extension needs to be loaded.
+ *  codemode is a pi core tool too (opt-in via defaultTools), not an extension. */
+const BUILTIN_TOOLS = new Set(["read", "write", "edit", "bash", "grep", "find", "ls", "codemode"]);
 
 /** Resolve the global agent config directory, respecting PI_CODING_AGENT_DIR. */
 function getAgentConfigDir(): string {

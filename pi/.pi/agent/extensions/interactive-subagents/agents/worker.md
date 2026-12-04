@@ -1,7 +1,7 @@
 ---
 name: worker
 description: General-purpose worker — reads, writes, and edits code
-tools: read, write, edit, bash, web_search, web_fetch, mermaid, tuicr, tuicr_reply
+tools: read, write, edit, bash, web_search, web_fetch, mermaid, tuicr, tuicr_reply, mcp, mcp__browserbase, mcp__oreilly, mcp__vanta, mcp__radius, mcp__google_workspace, mcp__icloud, mcp__granola, mcp__slack, mcp__whatsapp, mcp__mcp, mcp__www
 subagent_agents: scout, researcher
 thinking: high
 system-prompt: append
