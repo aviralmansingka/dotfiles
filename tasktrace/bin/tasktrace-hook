@@ -4,7 +4,7 @@
 # no argument the shim uses `focus`, so one config line covers app and
 # workspace focus.
 #
-# This is the dev shim: the stowed config calls `tasktrace-hook` from the nix
+# This is the dev shim: the linked config calls `tasktrace-hook` from the nix
 # profile, which needs no `uv` at all.  A hook runs with a bare PATH, so `uv` is
 # not on it; find it the same way the collector finds `aerospace` instead of
 # assuming a login shell.

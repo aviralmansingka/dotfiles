@@ -143,13 +143,16 @@ infocmp -x xterm-ghostty | ssh remote-server "tic -x -"
 ## Next Steps
 
 ### 1. Deploy Updated Configs
+The ghostty, tmux and nvim configs are live links into the checkout (the
+profile's dotLinks), so an edit applies as soon as the program rereads it. A
+new file under one of them needs a switch:
 ```bash
-stow ghostty tmux nvim
+just switch
 ```
 
 ### 2. SSH Config: Nothing to Deploy
 
-This repo ships no `ssh` stow package. The SSH configuration lives in the
+This repo ships no ssh config. The SSH configuration lives in the
 host-side `~/.ssh/config` and needs no OSC52 directives - the escape
 sequences pass through SSH transparently (see the SSH Configuration section
 of [OSC52.md](OSC52.md)).

@@ -93,7 +93,7 @@ function walkTsFiles(dir) {
   const out = [];
   for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     // Never descend into dependency dirs: a host-side node_modules under a
-    // stowed package (web-fetch/linkedom) is runtime state, not a repo
+    // linked extension (web-fetch/linkedom) is runtime state, not a repo
     // extension — importing its .d.ts files as factories is meaningless and
     // fails on files like types/dom/token-list.d.ts.
     if (entry.isDirectory()) {

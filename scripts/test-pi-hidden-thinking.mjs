@@ -50,7 +50,7 @@ if (!fs.existsSync(versionFile)) {
   assert(live.hideThinkingBlock !== true,
     `live settings hideThinkingBlock must not be true: hidden rows cannot show per-block titles`);
   assert(fs.existsSync(path.join(agentDir, 'extensions/thinking-title.ts')),
-    'live extensions dir must contain thinking-title.ts (stow pi/ or re-run install.sh)');
+    'live extensions dir must contain thinking-title.ts (run just switch)');
 
   // No patch residue anywhere: a .unpatched backup means someone re-applied
   // the retired bundle patch.

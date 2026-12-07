@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Preview this checkout's complete Pi integration without restowing or merging it.
+# Preview this checkout's complete Pi integration without switching or merging it.
 set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 binary=${MISSION_BIN:-"$repo_root/go/mission/bin/mission"}

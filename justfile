@@ -5,10 +5,11 @@
 #
 #   just switch                   # home-manager switch --flake .#<profile>
 #   just switch-build             # the same build, not activated
+#   just pi-bump 1.8.0            # move nix/packages/pi to another Pi release
 #
 #   just sandbox                      # Ubuntu box, best-latency region, 30 min
 #   just sandbox --nix                # the same, with Nix bootstrapped
-#   just sandbox --files              # Nix plus the dotfiles stowed
+#   just sandbox --files              # Nix plus the dotfiles linked
 #   just sandbox list
 #   just sandbox down --all
 
@@ -25,6 +26,12 @@ switch *flags:
 # Build this host's profile from this checkout without activating it.
 switch-build *flags:
     scripts/switch --build {{flags}}
+
+# Regenerates nix/packages/pi's package.json, package-lock.json and
+# npmDepsHash together (scripts/pi-bump); the same version is a no-op.
+# Move the Nix-built Pi to another npm version.
+pi-bump version:
+    scripts/pi-bump {{version}}
 
 # Spin up a short-lived Ubuntu EC2 sandbox in the lowest-latency region.
 # It terminates itself after 30 minutes (SANDBOX_MINUTES to change that).

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the CLI only. The Pi extension and skill use the existing pi/agents stow packages.
+# Build the CLI only. The Pi extension and skill reach $HOME through the profile's pi/agents dotLinks.
 set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 destination=${MISSION_BIN_DIR:-"$HOME/.local/bin"}

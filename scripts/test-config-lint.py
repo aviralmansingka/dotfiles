@@ -384,7 +384,7 @@ def check_git_config(repo):
             problems.append(
                 f"FAIL {rel}: '{key}' is missing or empty; commits would "
                 f"carry a guessed identity")
-    # B24: this file is stowed to every host, so it must not carry an
+    # B24: this file is linked to every host, so it must not carry an
     # OS-specific credential helper (osxkeychain exists only on macOS, and
     # Homebrew/Apple git already default to it in the system gitconfig).
     # Each host sets its helper in the local ~/.gitconfig instead; the
@@ -417,7 +417,7 @@ def check_git_config(repo):
         return False, problems
     return True, ["git config parses via `git config --list`; user identity "
                   "is set; the credential helper is a documented local-only "
-                  "choice (no OS-specific helper in the stowed config, B24) "
+                  "choice (no OS-specific helper in the linked config, B24) "
                   "and no no-op [editor] key remains; delta sections hold a "
                   "sane shape"]
 
@@ -488,7 +488,7 @@ def check_lazygit(repo):
 # C14 — portability tripwire (#8/#9)
 # --------------------------------------------------------------------------
 
-# Known gaps, recorded the same way as STOW_GAP_ALLOWLIST: the entry is
+# Known gaps, recorded the same way as DOTLINK_GAP_ALLOWLIST: the entry is
 # the durable record of a pending captain decision, not an endorsement.
 # Remove the entry in the same change that fixes the path.
 PORTABILITY_GAPS = {}

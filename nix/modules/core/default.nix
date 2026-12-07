@@ -15,6 +15,8 @@
 }:
 
 let
+  inherit (import ../../lib/dot-link.nix { inherit lib; }) dotLink dotLinkWith;
+
   # In-repo crate: the visualize skill's renderer. It arrives as a flake input
   # argument; when the module is evaluated outside the flake (a bare nix-build)
   # the package is simply absent instead of failing the whole profile.
@@ -40,25 +42,18 @@ let
 in
 
 {
-  imports = [ ./sops.nix ];
-
-  # The Pi coding agent, from `nix/packages/pi`, on every host. The default is
-  # the plain CLI with no key file; a profile that delivers the Open Gateway key
-  # replaces the package with one whose wrapper reads it
-  # (`nix/modules/linux/pi.nix`), so the profile never carries two `bin/pi`.
-  options.fleet.pi.package = lib.mkOption {
-    type = lib.types.package;
-    default = pkgs.callPackage ../../packages/pi { };
-    defaultText = lib.literalMD "the CLI from `nix/packages/pi`, built with no key file";
-    description = "The Pi CLI derivation core installs on every host.";
-  };
+  imports = [
+    ./sops.nix
+    # dotLink's link half: live links into the host's checkout, or store copies.
+    ./links.nix
+    # The Pi CLI, its agent tree and its materialized settings, on every host.
+    ./pi.nix
+  ];
 
   config = {
 
     home.stateVersion = "24.11";
 
-    # `stow` comes from the profile: install.sh bootstraps Nix, the profile
-    # installs stow, then install.sh stows the file packages with it.
     home.packages =
       [
         tb-vim
@@ -69,7 +64,6 @@ in
       ++ (
         with pkgs;
         [
-          stow
           # gh is a profile tool on both platforms: the remote profile installed
           # it from the apt-owned set, and the Mac used to get it from Homebrew.
           # One package here covers both, and the `ghd` alias below assumes it is
@@ -198,7 +192,29 @@ in
       }
     ];
 
-    # Ghostty's terminfo entry is a compiled file, not a stowed one. It used to be
+    # The repository's dotfiles every host carries, each placed by dotLink
+    # (nix/lib/dot-link.nix): a live link into the host's checkout, or a store
+    # copy on a pinned host (nix/modules/core/links.nix). These were the stow
+    # packages git, nvim, tmux, starship, profile, gh-dash and tuicr; ./pi.nix
+    # links the agents and pi packages, the platform layers the rest.
+    fleet.dotLinks =
+      # git and lazygit.
+      dotLink ".config/git" "git/.config/git"
+      // dotLink ".config/lazygit" "git/.config/lazygit"
+      // dotLink ".config/nvim" "nvim/.config/nvim"
+      # The global markdownlint config every project picks up (the nvim
+      # package's one root file).
+      // dotLink ".markdownlint-cli2.yaml" "nvim/.markdownlint-cli2.yaml"
+      // dotLink ".tmux.conf" "tmux/.tmux.conf"
+      // dotLink ".config/starship.toml" "starship/.config/starship.toml"
+      # Ubuntu's skeleton ships a ~/.profile, which would stop the first switch
+      # on a fresh host; the profile's copy replaces it.
+      // dotLinkWith { force = true; } ".profile" "profile/.profile"
+      // dotLink ".config/gh-dash" "gh-dash/.config/gh-dash"
+      // dotLink ".local/bin" "gh-dash/.local/bin"
+      // dotLink ".config/tuicr" "tuicr/.config/tuicr";
+
+    # Ghostty's terminfo entry is a compiled file, not a linked one. It used to be
     # a `tic` call in install.sh; the profile owns it now, so the activation
     # compiles it from the repo copy whenever `tic` is available.
     home.activation.ghosttyTerminfo = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
@@ -257,7 +273,7 @@ in
     ];
 
     # The shell is the profile's now: Home Manager writes ~/.zshenv, ~/.zprofile
-    # and ~/.zshrc, so `stow` no longer links the zsh package. The editable text
+    # and ~/.zshrc, so no link places the zsh directory. The editable text
     # stays in the repo and is read at evaluation time, which keeps the files the
     # single place a human edits them.
     programs.zsh = {

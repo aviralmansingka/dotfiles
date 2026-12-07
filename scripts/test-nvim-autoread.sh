@@ -5,7 +5,7 @@
 # Paths: nvim/.config/nvim/lua/config/autocmds.lua nvim/.config/nvim/tests/ci/autoread_spec.lua
 #
 # Runs nvim/.config/nvim/tests/ci/autoread_spec.lua under
-# `nvim --headless -u NONE`: no plugin bootstrap, no network, no stowed
+# `nvim --headless -u NONE`: no plugin bootstrap, no network, no linked
 # ~/.config resolution, no live tmux, no GUI. Every case uses real temp
 # files and fires the real FocusGained / BufEnter / CursorHold / BufWritePost
 # events, so the reload path itself is exercised. File timestamps are set
@@ -41,7 +41,7 @@ if [[ -z "$nvim_bin" ]]; then
   exit 0
 fi
 
-# Neutral XDG dirs: a stowed ~/.config/nvim must never leak into the default
+# Neutral XDG dirs: a linked ~/.config/nvim must never leak into the default
 # runtimepath and mask a worktree regression (harness invariant,
 # fix-markdown-line-length #238). Every case must load THIS worktree copy.
 # Cleaned up on exit via the trap below.

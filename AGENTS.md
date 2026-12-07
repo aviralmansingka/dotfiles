@@ -122,7 +122,8 @@ Re-vendor by taking the shipped copy from
 and re-inserting that section before `## Command reference`. The binary's own
 skill linking is declined via
 `~/.local/state/terminal-browser/skills-choice`, so it never replaces the
-stow-managed symlink — keep `TERMINAL_BROWSER_SKIP_SETUP=1` on any installer or
+skill the profile links (dotLink, `nix/lib/dot-link.nix`, which skips a tracked
+link that leaves the checkout) — keep `TERMINAL_BROWSER_SKIP_SETUP=1` on any installer or
 any installer run (its build step runs the installer, whose explicit `setup`
 ignores the decline). The macOS cask is provisioned by `install.sh`, which also
 pins `render.fps=30` (upstream issue #102: fps 60

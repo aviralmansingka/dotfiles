@@ -28,7 +28,7 @@
 #   homelab only       semianalysis-sync.service + .timer (nix/services/homelab.nix,
 #                      imported by nix/modules/control-plane)
 #
-# The launchers under `~/bin` stay file-deployed (stow); the unit files move to
+# The launchers under `~/bin` are dotLinks of pi/bin (nix/modules/core/pi.nix); the unit files move to
 # the flake. The three env files these units read used to be plaintext stow/
 # 1Password files under `~/.config`; S02 moved them to sops, so each unit reads
 # `~/.config/sops-nix/secrets/<name>` (declared in nix/modules/control-plane/default.nix,

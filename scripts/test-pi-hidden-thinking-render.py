@@ -8,7 +8,7 @@ Visible phase (live pi install): a fixture session with a short and a long
 thinking block, each before a bash call, must show each thinking run as ONE
 title row — the short block verbatim (codex-style), the long block as its
 first sentence. Between the two tool rows the gap must be exactly blank,
-title, blank. This catches deployment drift (extension not stowed, settings
+title, blank. This catches deployment drift (extension not linked, settings
 not synced, hideThinkingBlock back on) that state checks alone can miss.
 
 Hidden phase (isolated agent dir with hideThinkingBlock on): the same
@@ -218,7 +218,7 @@ def check_visible_rows(session: str) -> None:
         return
     if "+extensions/thinking-title.ts" not in settings.get("extensions", []):
         print("SKIP visible phase: thinking-title.ts is not enabled in live settings;"
-              " deploy first (merge + stow, or pi-settings-sync)")
+              " deploy first (just switch, or pi-settings-sync)")
         return
 
     raw = capture(["pi", "--session", session, "--tui-mode", "regular", "--offline"])

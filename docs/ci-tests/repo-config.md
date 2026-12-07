@@ -11,11 +11,13 @@ runs offline, never changes `$HOME`, and never uses the network.
 - **X7 Skill frontmatter.** Every tracked `agents/.agents/skills/**/SKILL.md`
   parses as YAML. The fields `name` and `description` are not empty. An
   unquoted colon made the nvimr skill invisible to agents (#203).
-- **X8 install.sh and stow.** Every `stow` line names a top-level
-  directory that exists (#197). Every stow-shaped directory has a stow
-  line or an entry in the `STOW_GAP_ALLOWLIST` constant (#197, #201).
-  No `rm -f` line removes binaries that nothing installs (#117).
-  Optional steps keep their `command -v` guards and `|| true` (#199).
+- **X8 dotfile packages and dotLink.** Every `dotLink` call under
+  `nix/modules` names a tracked file or directory (#197). Every
+  dotfile-shaped top-level directory (a tracked root-level dot entry) is
+  the source of a dotLink or an entry in the `DOTLINK_GAP_ALLOWLIST`
+  constant (#197, #201). No `rm -f` line in `install.sh` removes binaries
+  that nothing installs (#117). Optional steps keep their `command -v`
+  guards and `|| true` (#199).
 - **X8b gh-dash shape.** `gh-dash/.config/gh-dash/config.yml` parses as
   YAML. The keybindings live in the `prs` scope. A universal binding
   crashes gh-dash on `PrNumber` (#199). Keys stay unique and template
@@ -46,13 +48,14 @@ budget is 30 seconds. The suite removes every temporary directory.
 
 ## Coverage result
 
-Checked: the files listed above, plus the Brewfile and the three
-`.stow-local-ignore` files. Out of scope, with the reason:
+Checked: the files listed above, plus the Brewfile and the dotLink calls
+under `nix/modules`. Out of scope, with the reason:
 
 - Workflow YAML. The workflow-lint lane owns it (X9).
 - nvim Lua, lock files, and Lazy config: the nvim smoke lane (X11).
 - pi keybindings, themes, and extension `package.json`: the extension
-  loader smoke (A3). `mcp.json.example` is a host template.
+  loader smoke (A3). `mcp.json` (no secret value) is read by the
+  interactive-subagents test.
 - App-owned configs with no proven drift class: starship, tuicr, hunk,
   lazygit, stylua. The herdr config is the exception (#156-#158).
 - `package-lock.json`. Its tool manages it. (`skills-lock.json` was
@@ -62,11 +65,11 @@ Checked: the files listed above, plus the Brewfile and the three
 
 ## Known gaps
 
-The `STOW_GAP_ALLOWLIST` holds one entry: `zsh`. Home Manager installs
+The `DOTLINK_GAP_ALLOWLIST` holds one entry: `zsh`. Home Manager installs
 `~/.zshenv`, `~/.zprofile`, and `~/.zshrc` from `zsh/.zshenv` and
 `zsh/.zshrc` (mission zsh-to-nix S01), so the directory stays as the
-editable source while `install.sh` no longer stows it. Every other
-stow-shaped directory has a `stow` line. The former `kube/`,
+editable source and no link places it. Every other dotfile-shaped
+directory is a dotLink source (nix-common-core S05 replaced stow). The former `kube/`,
 `tmuxinator/`, `neovide/`, and `claude/` gaps were removed with their
 packages (claude in the Claude Code uninstall, which also removed the
 stow-claude dry-run evidence check).

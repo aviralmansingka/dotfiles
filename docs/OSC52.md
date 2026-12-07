@@ -283,7 +283,7 @@ echo $TERM
 4. **Mosh**: A mosh-server older than 1.4.0 drops OSC52 - upgrade it on the host
 
 **Solution:**
-1. Re-run `stow tmux ghostty nvim` to deploy updated configs (the SSH config is host-side; this repo ships no ssh stow package)
+1. The tmux, ghostty and nvim configs are live links into the checkout; run `just switch` only after adding a file (the SSH config is host-side; this repo ships no ssh config)
 2. Restart tmux: `tmux kill-server && tmux new-session`
 3. Test with direct OSC52 sequence
 

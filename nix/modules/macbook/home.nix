@@ -1,5 +1,8 @@
 { pkgs, config, lib, ... }:
 
+let
+  inherit (import ../../lib/dot-link.nix { inherit lib; }) dotLink;
+in
 {
   imports = [
     ../core
@@ -12,6 +15,18 @@
 
   home.username = "aviral";
   home.homeDirectory = "/Users/aviral";
+
+  # This Mac's dotfiles checkout (vault: 6_missions/dotfiles/repository.md).
+  # Setting it makes every dotLink a live link into it
+  # (nix/modules/core/links.nix), so an edit there needs no switch.
+  fleet.dotfiles.checkout = "/Users/aviral/dotfiles";
+
+  # The two Mac-only dotfiles (the ghostty and aerospace packages); every
+  # other link comes from ../core. The Rex lua configs are the linux layer's,
+  # so this host links core's set plus these two.
+  fleet.dotLinks =
+    dotLink ".config/ghostty/config" "ghostty/.config/ghostty/config"
+    // dotLink ".aerospace.toml" "aerospace/.aerospace.toml";
 
   # `go` and `node` come from ../core and are pinned in neither place: two
   # node derivations in the profile collide on bin/node in buildEnv. `bun` stays

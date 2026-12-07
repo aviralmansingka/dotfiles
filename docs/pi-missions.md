@@ -29,7 +29,7 @@ stay outside Git. Use an environment API key or `/login` once in that private
 configuration; the launcher does not copy your normal Pi credentials.
 
 After adopting the changes into the normal dotfiles checkout, run
-`./scripts/install-missions`. Existing `pi` and `agents` stow packages expose the
+`./scripts/install-missions`. The profile's `pi` and `agents` dotLinks expose the
 extension and skill; reload Pi to discover them. The binary must be on PATH or
 configured with `MISSION_BIN`. No real mission is created by installation.
 

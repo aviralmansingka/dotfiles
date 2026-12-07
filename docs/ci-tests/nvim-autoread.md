@@ -43,7 +43,7 @@ on the timestamp precision of the file system.
 ## How to run
 
 Run `scripts/test-nvim-autoread.sh` from the repository root. The script
-finds nvim on `PATH`. It runs with neutral XDG directories, so a stowed
+finds nvim on `PATH`. It runs with neutral XDG directories, so a linked
 `~/.config/nvim` copy cannot mask a worktree regression. Each case
 prints its own `PASS` line. The script exits non-zero when any case
 fails. When nvim is absent, the script prints `SKIP` and exits zero; set

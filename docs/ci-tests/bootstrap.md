@@ -23,7 +23,7 @@ nix-command flakes` behind a `grep -q '^experimental-features'` guard, then
 proves the eval. The switch is the flake's own pinned home-manager:
 `nix --extra-experimental-features "nix-command flakes" run <ref>#home-manager
 -- switch --flake <ref>#<profile>`. `BOOTSTRAP_SKIP_SWITCH=1` stops before the
-switch (`install.sh --stow-only` and `SKIP_DEPLOY=1`).
+switch (`SKIP_DEPLOY=1 ./install.sh`).
 
 Entry: `scripts/test-bootstrap.sh` (`# Paths: scripts/bootstrap.sh
 scripts/test-bootstrap.sh install.sh`), so it joins `scripts-tests`.

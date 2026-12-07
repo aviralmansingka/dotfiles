@@ -2,7 +2,7 @@
 // adapter itself derives them. Shared by the subagent spawn gate in index.ts
 // (findUnknownProfileTools, against the host's live config) and the
 // bundled-profile test (against the repository's settings.json and
-// mcp.json.example), so a profile `tools:` entry such as `mcp` or
+// mcp.json), so a profile `tools:` entry such as `mcp` or
 // `mcp__<server>` resolves by one rule in both places.
 //
 // The adapter (npm:pi-mcp-adapter 7.0.1) registers:

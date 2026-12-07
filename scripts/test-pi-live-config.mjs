@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Paths: pi/.pi/agent/** pi/.stow-local-ignore scripts/pi-settings-sync scripts/pi-extensions-drift-check
+// Paths: pi/.pi/agent/** scripts/pi-settings-sync scripts/pi-extensions-drift-check
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -89,9 +89,14 @@ try {
   fs.symlinkSync(path.join(source, 'a.ts'), path.join(extensions, 'a.ts'));
   fs.unlinkSync(path.join(extensions, 'web-fetch'));
   fs.mkdirSync(path.join(extensions, 'web-fetch'));
+  // A real directory is a container (the profile links file by file): only
+  // its missing tracked children are drift.
   const shadowed = drift(1);
-  assert.match(shadowed, /REAL directory: extensions\/web-fetch/);
+  assert.doesNotMatch(shadowed, /REAL directory/);
   assert.match(shadowed, /MISSING: extensions\/web-fetch\/index.ts/);
+  fs.symlinkSync(path.join(source, 'web-fetch/index.ts'), path.join(extensions, 'web-fetch/index.ts'));
+  assert.equal(drift(), '', 'a real directory of correct per-file links is clean');
+  fs.unlinkSync(path.join(extensions, 'web-fetch/index.ts'));
   fs.rmdirSync(path.join(extensions, 'web-fetch'));
   fs.symlinkSync(path.join(source, 'web-fetch'), path.join(extensions, 'web-fetch'));
   json(path.join(extensions, 'personal.ts'), {});
@@ -112,30 +117,7 @@ try {
   assert.equal(drift(), '', 'folded extension root covers descendants');
   fs.unlinkSync(extensions);
 
-  // Stow must leave settings and runtime metadata real, including on a fresh home.
-  fs.copyFileSync(path.join(checkout, 'pi/.stow-local-ignore'), path.join(repo, 'pi/.stow-local-ignore'));
-  json(path.join(base, 'mcp.json'), { old: true });
-  json(path.join(base, 'npm/package.json'), { old: true });
-  json(path.join(base, 'npm/package.json.example'), { example: true });
-  json(path.join(agent, 'npm/package.json'), { local: true });
-  const stow = spawnSync('stow', ['--version'], { encoding: 'utf8' });
-  assert.equal(stow.status, 0, 'Install GNU Stow to run the deployment fixtures');
-  run('stow', ['--dir', repo, '--target', home, 'pi']);
-  assert.equal(fs.readFileSync(path.join(agent, 'settings.json'), 'utf8'), liveBefore);
-  assert.deepEqual(read(path.join(agent, 'npm/package.json')), { local: true });
-  assert(!fs.existsSync(path.join(agent, 'mcp.json')));
-  assert(!fs.existsSync(path.join(agent, 'npm/package.json.example')));
-  assert(!fs.lstatSync(agent).isSymbolicLink());
-  assert.equal(drift(), '');
-  run('stow', ['--restow', '--dir', repo, '--target', home, 'pi']);
-  assert.deepEqual(read(path.join(agent, 'npm/package.json')), { local: true });
-
-  const fresh = path.join(tmp, 'fresh');
-  run(process.execPath, [path.join(checkout, 'scripts/pi-settings-sync'), '--repo', repo, '--agent-dir', path.join(fresh, '.pi/agent')]);
-  run('stow', ['--dir', repo, '--target', fresh, 'pi']);
-  assert(!fs.lstatSync(path.join(fresh, '.pi/agent/settings.json')).isSymbolicLink());
-  assert(!fs.existsSync(path.join(fresh, '.pi/agent/npm')));
-  console.log('pi live-config: settings, drift and Stow checks passed');
+  console.log('pi live-config: settings and drift checks passed');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

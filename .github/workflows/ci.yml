@@ -137,7 +137,7 @@ jobs:
           # Fixed gates (kept in sync with scripts/test-ci-self.mjs).
           pi_globs=('pi/*' 'agents/*' '.github/workflows/ci.yml')
           nvim_globs=('nvim/*' 'scripts/test-nvim-*' '.github/workflows/ci.yml')
-          scripts_globs=('scripts/*' 'install.sh' 'Brewfile' '.stowrc'
+          scripts_globs=('scripts/*' 'install.sh' 'Brewfile'
                          'dependencies.json'
                          'systemd/*' 'launchd/*' 'gh-dash/*')
           ops_globs=('ops/*' '.github/workflows/ci.yml')
@@ -158,7 +158,7 @@ jobs:
 
           # Docs-only rule: an UNDECLARED *.md change triggers nothing. A
           # path that an entry declares beats the strip (that entry guards
-          # the file, e.g. SKILL.md frontmatter, README stow tables).
+          # the file, e.g. SKILL.md frontmatter, the README package table).
           mapfile -t changed < <(
             # shellcheck disable=SC2053  # glob [[ == ]] is intentional
             for f in "${changed_all[@]}"; do
@@ -441,8 +441,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install stow and zsh
-        run: sudo apt-get update && sudo apt-get install -y stow zsh
+      - name: Install zsh
+        run: sudo apt-get update && sudo apt-get install -y zsh
 
       - name: Set up Node
         uses: actions/setup-node@v4

@@ -20,7 +20,7 @@
 #      nix run FLAKE_REF#home-manager -- switch --flake FLAKE_REF#PROFILE.
 #      An unchanged configuration reuses the current generation.
 #
-# BOOTSTRAP_SKIP_SWITCH=1 stops after step 3 (install.sh --stow-only uses it).
+# BOOTSTRAP_SKIP_SWITCH=1 stops after step 3 (`SKIP_DEPLOY=1 ./install.sh` uses it).
 # This script reads no secret file and prints no environment; it never runs
 # with `set -x`. POSIX sh: the provisioner runs it with Ubuntu's /bin/sh (dash).
 set -eu

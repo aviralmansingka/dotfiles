@@ -4,7 +4,7 @@
 # Paths: nvim/.config/nvim/lua/plugins/colorizer.lua nvim/.config/nvim/lua/plugins/fidget.lua nvim/.config/nvim/lua/plugins/gitsigns.lua nvim/.config/nvim/lua/plugins/trouble.lua nvim/.config/nvim/lua/plugins/treesitter.lua nvim/.config/nvim/lua/plugins/treesitter-context.lua nvim/.config/nvim/lua/plugins/which-key.lua nvim/.config/nvim/lua/plugins/snacks-picker.lua nvim/.config/nvim/lua/plugins/extend-mini-files.lua nvim/.config/nvim/lua/plugins/toggleterm.lua nvim/.config/nvim/lua/config/lazy.lua nvim/.config/nvim/lua/config/keymaps.lua nvim/.config/nvim/lua/config/autocmds.lua nvim/.config/nvim/after/ftplugin/markdown.lua nvim/.config/nvim/luasnippets/groovy.lua
 #
 # Runs nvim/.config/nvim/tests/ci/ui_shape_spec.lua under
-# `nvim --headless -u NONE`: no plugin bootstrap, no network, no stowed
+# `nvim --headless -u NONE`: no plugin bootstrap, no network, no linked
 # ~/.config resolution, no live tmux, no GUI. Every spec file is
 # dofile'd as a plain table; opts keys are asserted against pinned
 # invariants. See docs/ci-tests/nvim-ui-shape.md.
@@ -37,7 +37,7 @@ if [[ -z "$nvim_bin" ]]; then
   exit 0
 fi
 
-# Neutral XDG dirs: a stowed ~/.config/nvim must never leak into the default
+# Neutral XDG dirs: a linked ~/.config/nvim must never leak into the default
 # runtimepath and mask a worktree regression (harness invariant,
 # fix-markdown-line-length #238). Every case must load THIS worktree copy.
 # Cleaned up on exit via the trap below.
