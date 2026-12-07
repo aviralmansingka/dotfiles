@@ -366,8 +366,39 @@ let
     "macbook"
   ];
 
+  # Shared KV paths a host may read beyond its own tree, as data: host name ->
+  # paths under `secret/` (KV v2 logical paths, no `*`). The template stays one
+  # text for every host, and each grant here is an exact path, read only, plus
+  # its metadata. Kept in JSON so scripts/test-bao-hosts.sh loads the same grants
+  # the cluster gets. S03 gives the lab the Open Gateway key (Pi's wrapper reads
+  # it through bao-exec); S05 extends it to the devbox, the Mac and the fleet.
+  hostSharedReads = builtins.fromJSON (builtins.readFile ./openbao-host-shared.json);
+
+  sharedReadRules =
+    host:
+    lib.concatMapStrings (
+      path:
+      # An exact KV path: no glob, no `..`, nothing that widens the grant.
+      assert lib.assertMsg (
+        builtins.match "[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*" path != null
+        && !lib.hasInfix ".." path
+      ) "openbao-host-shared.json: '${path}' for ${host} is not an exact KV path";
+      ''
+
+      # Shared path, granted to this host in nix/services/openbao-host-shared.json.
+      path "secret/data/${path}" {
+        capabilities = ["read"]
+      }
+      path "secret/metadata/${path}" {
+        capabilities = ["read"]
+      }
+    ''
+    ) (hostSharedReads.${host} or [ ]);
+
   hostPolicy =
-    host: builtins.replaceStrings [ "@HOST@" ] [ host ] (builtins.readFile ./openbao-host-policy.hcl);
+    host:
+    builtins.replaceStrings [ "@HOST@" ] [ host ] (builtins.readFile ./openbao-host-policy.hcl)
+    + sharedReadRules host;
 
   # `writeShellApplication` renders the script body into a store path with a
   # shebang, `set -euo pipefail`, and a PATH built from runtimeInputs, so the

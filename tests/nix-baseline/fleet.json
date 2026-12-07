@@ -194,6 +194,7 @@
   "packages": [
     "1password-cli",
     "awscli2",
+    "bao-exec",
     "bat",
     "byobu",
     "claude-code",
