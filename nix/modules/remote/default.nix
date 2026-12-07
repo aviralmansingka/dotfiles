@@ -7,12 +7,12 @@
 
 {
   imports = [
-    ../shared
+    ../core
     # The eight user units, owned by the flake (S05).
     ../../services
     # The Pi coding agent plus this repository's extensions, prompts and skills.
     # Mac-only stow links on the workstation, profile files on a provisioned
-    # host: see the module header for why the file is not in ../shared.
+    # host: see the module header for why the file is not in ../core.
     ./pi.nix
   ];
 
@@ -36,6 +36,11 @@
   # so no recipient changes and nothing has to be rotated in.
   sops.age.keyFile = "${config.home.homeDirectory}/.config/sops/age/keys.txt";
 
+  # Generic Linux support tells Home Manager how to reach the system on a
+  # non-NixOS box (XDG dirs such as /usr/local/share, session variables). It
+  # names host paths, so it lives in this Linux module rather than in ../core.
+  targets.genericLinux.enable = lib.mkDefault true;
+
   home.packages = [
     pkgs.google-chrome
     pkgs.tailscale
@@ -43,9 +48,11 @@
 
   # The host toolchains are the Linux half of PATH: apt owns /usr/local/go and
   # the CUDA toolkit, so these directories are host state, not profile state.
-  # mkAfter keeps them behind the shared sessionPath, which starts with the Nix
-  # profile.
+  # mkAfter keeps them behind the core sessionPath, which starts with the Nix
+  # profile. /usr/local/bin is host state too, so it is declared here rather
+  # than in ../core, ahead of the two toolchain directories as before.
   home.sessionPath = lib.mkAfter [
+    "/usr/local/bin"
     "/usr/local/go/bin"
     "/usr/local/cuda/bin"
   ];

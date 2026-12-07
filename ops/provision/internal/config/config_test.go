@@ -290,7 +290,7 @@ func TestProfilesFileRejectsASharedBundlePath(t *testing.T) {
       owner: homelab
     secret_bundles:
       canary: "` + bundle + `"
-    flake_ref: .#homeConfigurations.remote-mumbai.activationPackage
+    flake_ref: .#fleet
 `
 		if err := os.WriteFile(path, []byte(document), 0o600); err != nil {
 			t.Fatalf("write profiles: %v", err)

@@ -63,6 +63,28 @@ printf '0.500'
 STUB
 chmod +x "$BIN/curl"
 
+# --------------------------------------------------------------- ssh stub ---
+# --nix waits on the box over ssh; answer at once so the test never dials out.
+cat >"$BIN/ssh" <<'STUB'
+#!/usr/bin/env bash
+echo "ssh $*" >>"$CALLS"
+case "$*" in
+*"test -e /var/log/sandbox-nix.ready"*) exit 0 ;;
+*"systemctl is-active nix-daemon"*) echo "active" ;;
+esac
+exit 0
+STUB
+chmod +x "$BIN/ssh"
+
+# -------------------------------------------------------- ssh-keygen stub ---
+# up only runs `ssh-keygen -R <ip>` to drop a stale known_hosts entry.
+cat >"$BIN/ssh-keygen" <<'STUB'
+#!/usr/bin/env bash
+echo "ssh-keygen $*" >>"$CALLS"
+exit 0
+STUB
+chmod +x "$BIN/ssh-keygen"
+
 # A key pair whose private key is present, next to one that is not.
 : >"$TMP/home/.ssh/rack-bench-iperf.pem"
 
@@ -89,6 +111,7 @@ expect_rc "up" 0
 expect_out "up" "region: ap-south-1" "chose the 11 ms region over 240 ms and 180 ms"
 expect_out "up" "key:    rack-bench-iperf" "picked the key pair whose private key exists"
 expect_out "up" "instance: i-test0001"
+expect_out "up" "next      ssh probe, then scripts/bootstrap.sh fleet in a checkout" "--nix ends with the fleet bootstrap hint"
 expect_call "up" "--key-name rack-bench-iperf" "passes the key pair at launch"
 expect_call "up" "--instance-initiated-shutdown-behavior terminate" "a shutdown terminates, not stops"
 expect_call "up" "--instance-type t3.micro" "cheap default type"

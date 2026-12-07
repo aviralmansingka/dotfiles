@@ -307,7 +307,7 @@ phase_deploy() {
   grep -q '^OK pi-settings-sync$' "$DEPLOY_OUT" && pass "deploy/pi-settings-sync" "ran offline against fake HOME" \
     || fail "deploy/pi-settings-sync" "did not run"
   # install.sh no longer compiles terminfo: the profile's activation owns it
-  # (nix/modules/shared/default.nix, home.activation.ghosttyTerminfo), so this
+  # (nix/modules/core/default.nix, home.activation.ghosttyTerminfo), so this
   # phase must not mirror a step the script does not run.
   if grep -q '^OK terminfo$' "$DEPLOY_OUT"; then
     fail "deploy/terminfo" "the mirror still runs a step install.sh dropped"

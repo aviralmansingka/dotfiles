@@ -32,12 +32,12 @@ profiles:
       # exactly this tree and nothing else; the canary is the approved
       # non-sensitive sentinel the acceptance check reads.
       canary: bao:secret/data/hosts/{host}/canary
-    # Approved flake target for this logical profile. This is the one definition
-    # of the mapping: the API's `rex` profile is built by
-    # `homeConfigurations.remote-mumbai`, whose shared Rex configuration is
-    # nix/modules/remote/rex-host.nix. The flake ref stays server-side, and
-    # internal/config/profiles_flake_test.go asserts it names an output the flake
-    # actually exposes.
+    # Approved flake for this logical profile. It names the flake and revision
+    # only, never an output: the deploy fetches scripts/bootstrap.sh at this
+    # revision and runs it with the `fleet` profile, which appends its own
+    # `#fleet`, so the domain refuses a reference that carries a fragment. The
+    # flake ref stays server-side, and internal/config/profiles_flake_test.go
+    # asserts its shape.
     #
     # The reference is fully qualified and revision-pinned. A provisioned host
     # has no checkout, so a relative `.#...` target cannot resolve there, and a
@@ -47,7 +47,7 @@ profiles:
     # shorthand cannot carry with an exact rev). The operator must push the
     # commit before a deploy, or the revision is not reachable on the remote and
     # the host cannot fetch it.
-    flake_ref: git+https://github.com/aviralmansingka/dotfiles?rev=704777b201e001fa6883426bd1205f1f18494f75#homeConfigurations.remote-mumbai.activationPackage
+    flake_ref: git+https://github.com/aviralmansingka/dotfiles?rev=704777b201e001fa6883426bd1205f1f18494f75
     # Tailnet tag every host of this profile joins with. This is the only source
     # of a tag: a create request has no field for one, the enrollment key is
     # minted with exactly this tag, and the device lookup searches by it, so a

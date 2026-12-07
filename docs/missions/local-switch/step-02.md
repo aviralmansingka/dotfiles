@@ -25,7 +25,7 @@ Mission: `6_missions/dotfiles/local-switch` (vault). Branch: `mission/local-swit
   `scripts/bootstrap.sh "$PROFILE"`. Profile choice: `FLEET_PROFILE`, else an existing profile
   file, else macOS → `macbook`, hostname `homelab` → `homelab`, `devbox`/`srv717581` → `devbox`,
   anything else → `fleet`. `--stow-only` and `SKIP_DEPLOY=1` install Nix and write the profile
-  but skip the switch. It no longer calls `scripts/nix-deploy` (S04 deletes that).
+  but skip the switch. It no longer calls the old push-deploy script (S04 deletes that).
 - `scripts/test-install-smoke.sh`: the old assertion required install.sh to fetch the
   Determinate installer itself. It now asserts that install.sh calls bootstrap.sh and downloads
   no installer.

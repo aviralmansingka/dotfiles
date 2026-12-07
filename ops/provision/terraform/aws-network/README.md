@@ -40,14 +40,14 @@ Every taggable resource carries `owner`, `fleet-test-run`, `ManagedBy`, and a
 ## Wiring: network first, then hosts
 
 Both `terraform` **1.17.1** and `aws` **2.36.31** come from this repository's
-flake profile (`nix/modules/shared/default.nix`), not from Homebrew or whatever
+flake profile (`nix/modules/core/default.nix`), not from Homebrew or whatever
 is on `PATH`. Before any command below:
 
 ```sh
 command -v terraform >/dev/null || {
-  echo "terraform is missing: it is a profile tool (nix/modules/shared/default.nix); run 'home-manager switch' for this host" >&2; exit 1; }
+  echo "terraform is missing: it is a profile tool (nix/modules/core/default.nix); run 'home-manager switch' for this host" >&2; exit 1; }
 command -v aws >/dev/null || {
-  echo "aws is missing: it is a profile tool (nix/modules/shared/default.nix, package awscli2); run 'home-manager switch' for this host" >&2; exit 1; }
+  echo "aws is missing: it is a profile tool (nix/modules/core/default.nix, package awscli2); run 'home-manager switch' for this host" >&2; exit 1; }
 terraform version | head -1   # must report Terraform v1.17.1
 ```
 

@@ -1,5 +1,5 @@
 # The shell's scaffolding belongs to the profile:
-# nix/modules/shared/default.nix enables programs.zsh (oh-my-zsh with the
+# nix/modules/core/default.nix enables programs.zsh (oh-my-zsh with the
 # plugin set this file used to list), programs.starship, programs.zoxide,
 # programs.direnv and programs.fzf, holds the aliases in
 # programs.zsh.shellAliases, and installs this file as ~/.zshrc with
@@ -19,7 +19,7 @@ if [[ -n $NVIM ]]; then
 fi
 
 # `nvim` is the profile's neovim (home.packages in
-# nix/modules/shared/default.nix); no version manager sits in front of it.
+# nix/modules/core/default.nix); no version manager sits in front of it.
 # Inside tmux the editor gets one --listen socket per session+window, so
 # `nvim --server <sock> --remote ...` from a pane reuses that instance.
 vim() {

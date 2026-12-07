@@ -149,4 +149,4 @@ fi
 
 echo "==> Bootstrap complete"
 echo "    Applications, casks and fonts: brew bundle --file \"$DOTFILES_DIR/Brewfile\""
-echo "    Offline checks:                 scripts/test-nix-deploy.sh"
+echo "    Later changes:                  just switch (from this checkout)"

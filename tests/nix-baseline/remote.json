@@ -138,6 +138,7 @@
     ".pi/agent/extensions/interactive-subagents/pi-extension/subagents/agent-definitions.mjs",
     ".pi/agent/extensions/interactive-subagents/pi-extension/subagents/index.ts",
     ".pi/agent/extensions/interactive-subagents/pi-extension/subagents/initial-prompt.ts",
+    ".pi/agent/extensions/interactive-subagents/pi-extension/subagents/mcp-tool-names.mjs",
     ".pi/agent/extensions/interactive-subagents/pi-extension/subagents/mission-launch.mjs",
     ".pi/agent/extensions/interactive-subagents/pi-extension/subagents/plugin/.claude-plugin/plugin.json",
     ".pi/agent/extensions/interactive-subagents/pi-extension/subagents/plugin/hooks/hooks.json",

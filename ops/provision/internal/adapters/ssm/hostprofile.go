@@ -71,8 +71,8 @@ const (
 )
 
 // HostBootstrapProfile is the profile scripts/bootstrap.sh activates on every
-// provisioned host. bootstrap.sh switches `<ref>#<profile>` itself, so the
-// catalog's attribute fragment names no part of the activation.
+// provisioned host. bootstrap.sh switches `<ref>#<profile>` itself, which is
+// why the catalog's reference names the flake alone and carries no fragment.
 const HostBootstrapProfile = "fleet"
 
 // DefaultBootstrapScriptDir is where the deploy stores scripts/bootstrap.sh,
