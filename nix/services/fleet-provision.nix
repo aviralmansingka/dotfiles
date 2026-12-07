@@ -10,10 +10,14 @@
 # One unit set covers both installation shapes.
 #
 # No secret is a Nix expression here. The PostgreSQL superuser password and the
-# Temporal database password are read at start from sops-deployed files (mode 0400,
-# decrypted outside the store) and written to 0600 files under $XDG_RUNTIME_DIR,
-# from where they are bind-mounted or env-filed into the container. No password
-# appears in a unit file, in an argument, or in a committed environment file.
+# Temporal database password come from OpenBao (mission openbao-secret-delivery,
+# S04): each unit that needs one runs `bao-exec <kv path> -- <script>`
+# (nix/lib/bao-exec.nix), so the value is in that script's environment alone.
+# The PostgreSQL password is then written to a 0600 file in a 0700 directory
+# under $XDG_RUNTIME_DIR, which the container bind-mounts; the Temporal password
+# reaches its containers by name (`docker run --env NAME`, the value taken from
+# the client's environment). No password appears in a unit file, in an argument,
+# or in an environment file.
 #
 # Ordering is explicit and every gate is its own unit, so `systemctl --user status`
 # names the step that is stuck:
@@ -29,7 +33,7 @@
 # The enable flag defaults to false. The homelab has no Docker today, and a unit
 # that starts against a missing docker binary only restarts until an operator
 # notices; the owner flips `fleet.services.fleetProvision.enable` after installing
-# Docker and placing the two password files. See docs/provisioning.md §8.
+# Docker and writing the two passwords into KV. See docs/provisioning.md §8.
 {
   config,
   lib,
@@ -71,6 +75,19 @@ let
     "FLEET_PROVISION_STATE_DIR=${cfg.stateDir}"
   ];
 
+  baoExec = import ../lib/bao-exec.nix { inherit lib pkgs; };
+
+  # A password-reading unit's [Service] half: ExecStart is `bao-exec PATH --
+  # SCRIPT`, so one start is one login and one audited read of PATH, plus the
+  # helper's restart settings and BAO_EXEC_ADDR beside the stack's environment.
+  # The [Unit] half carries `baoExec.startLimits`.
+  baoService =
+    path: script:
+    let
+      shape = (baoExec.service { inherit path; command = "${script}"; }).Service;
+    in
+    shape // { Environment = unitEnvironment ++ shape.Environment; };
+
   # One docker entry point for both installation shapes. A rootless install
   # publishes its socket into the user runtime directory; a rootful install leaves
   # the socket where the client looks by default, and works when the user is in the
@@ -85,30 +102,15 @@ let
     exec ${pkgs.docker-client}/bin/docker "$@"
   '';
 
-  # Materialise the two passwords out of their sops files into 0600 runtime files.
-  # Those files live on tmpfs, are recreated on every start, and are the only place
-  # the values exist outside the decrypted sops material.
-  postgresPassword = pkgs.writeShellScript "fleet-provision-postgres-password" ''
-    set -eu
-    runtime="''${FLEET_PROVISION_RUNTIME_DIR:?fleet-provision: the runtime directory is not set}"
-    : "''${FLEET_POSTGRES_PASSWORD:?fleet-provision: the sops-deployed postgres password is missing}"
+  # The PostgreSQL image takes its superuser password as a file
+  # (POSTGRES_PASSWORD_FILE), so it is materialised from bao-exec's environment
+  # into a 0600 file in a 0700 tmpfs directory, recreated on every start. That
+  # file is the only copy outside OpenBao. The Temporal password needs no file.
+  postgresPassword = ''
+    : "''${FLEET_POSTGRES_PASSWORD:?fleet-provision: FLEET_POSTGRES_PASSWORD is missing from ${cfg.postgresPasswordKvPath}}"
     ${pkgs.coreutils}/bin/install -d -m 0700 "$runtime"
-    umask 077
-    printf '%s' "$FLEET_POSTGRES_PASSWORD" > "$runtime/postgres-password"
-  '';
-
-  temporalPassword = pkgs.writeShellScript "fleet-provision-temporal-password" ''
-    set -eu
-    runtime="''${FLEET_PROVISION_RUNTIME_DIR:?fleet-provision: the runtime directory is not set}"
-    : "''${FLEET_TEMPORAL_DB_PASSWORD:?fleet-provision: the sops-deployed temporal database password is missing}"
-    ${pkgs.coreutils}/bin/install -d -m 0700 "$runtime"
-    umask 077
-    printf '%s' "$FLEET_TEMPORAL_DB_PASSWORD" > "$runtime/temporal-password"
-    # docker --env-file reads KEY=value lines, so the server's password reaches the
-    # container without passing through a command-line argument.
-    printf 'POSTGRES_PWD=%s\nVISIBILITY_POSTGRES_PWD=%s\n' \
-      "$FLEET_TEMPORAL_DB_PASSWORD" "$FLEET_TEMPORAL_DB_PASSWORD" > "$runtime/temporal-db.env"
-    chmod 0600 "$runtime/temporal-db.env"
+    ( umask 077; printf '%s' "$FLEET_POSTGRES_PASSWORD" > "$runtime/postgres-password" )
+    unset FLEET_POSTGRES_PASSWORD
   '';
 
   createNetwork = pkgs.writeShellScript "fleet-provision-network" ''
@@ -121,6 +123,7 @@ let
   startPostgres = pkgs.writeShellScript "fleet-provision-postgres-start" ''
     set -eu
     runtime="''${FLEET_PROVISION_RUNTIME_DIR:?fleet-provision: the runtime directory is not set}"
+    ${postgresPassword}
     ${dockerShim} volume inspect ${postgresVolume} >/dev/null 2>&1 \
       || ${dockerShim} volume create --label fleet-provision=1 ${postgresVolume} >/dev/null
     # The container is durable state, so it is created once and started afterwards;
@@ -179,15 +182,16 @@ let
   # against an empty database.
   temporalSchema = pkgs.writeShellScript "fleet-provision-temporal-schema" ''
     set -eu
-    : "''${FLEET_TEMPORAL_DB_PASSWORD:?fleet-provision: the sops-deployed temporal database password is missing}"
+    : "''${FLEET_TEMPORAL_DB_PASSWORD:?fleet-provision: FLEET_TEMPORAL_DB_PASSWORD is missing from ${cfg.temporalPasswordKvPath}}"
 
     psql() {
       ${dockerShim} exec -i ${postgresContainer} psql -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"
     }
 
     # The role's password travels over stdin, never in an argument, so it does not
-    # appear in a host process list. The schema tool below does take it as a flag;
-    # docs/provisioning.md §8 records that limitation and why it is bounded.
+    # appear in a host process list. The schema tool below gets it the same way:
+    # temporal-sql-tool reads SQL_PASSWORD when --password is absent, and
+    # `docker run --env SQL_PASSWORD` copies the value from this environment.
     psql <<SQL
     DO \$\$
     BEGIN
@@ -207,10 +211,11 @@ let
       fi
     done
 
+    export SQL_PASSWORD="$FLEET_TEMPORAL_DB_PASSWORD"
     sql_tool() {
-      ${dockerShim} run --rm --network ${network} ${cfg.temporalAdminToolsImage} \
+      ${dockerShim} run --rm --network ${network} --env SQL_PASSWORD ${cfg.temporalAdminToolsImage} \
         temporal-sql-tool --plugin postgres12 --ep ${postgresContainer} --port 5432 \
-        --user ${databaseUser} --password "$FLEET_TEMPORAL_DB_PASSWORD" "$@"
+        --user ${databaseUser} "$@"
     }
     # setup-schema -v 0.0 creates only the version tables; update-schema then applies
     # every embedded migration up to the newest one the image ships. Both are no-ops
@@ -227,6 +232,8 @@ let
   startTemporal = pkgs.writeShellScript "fleet-provision-temporal-start" ''
     set -eu
     runtime="''${FLEET_PROVISION_RUNTIME_DIR:?fleet-provision: the runtime directory is not set}"
+    : "''${FLEET_TEMPORAL_DB_PASSWORD:?fleet-provision: FLEET_TEMPORAL_DB_PASSWORD is missing from ${cfg.temporalPasswordKvPath}}"
+    ${pkgs.coreutils}/bin/install -d -m 0700 "$runtime"
     if ${dockerShim} container inspect ${temporalContainer} >/dev/null 2>&1; then
       ${dockerShim} start ${temporalContainer} >/dev/null
       exit 0
@@ -239,9 +246,11 @@ let
     # the frontend port never opens. An empty map is the whole dynamic config this
     # stack needs, so it is written here rather than baked into the image.
     #
-    # The database password arrives through a 0600 env file; BIND_ON_IP is what lets
-    # the published loopback port reach the frontend, and the frontend is the only
-    # published port in the stack.
+    # The database password reaches the container by name only: `--env NAME`
+    # makes the docker client copy the value from this environment, so it is in
+    # no argument and no file. BIND_ON_IP is what lets the published loopback
+    # port reach the frontend, and the frontend is the only published port.
+    export POSTGRES_PWD="$FLEET_TEMPORAL_DB_PASSWORD" VISIBILITY_POSTGRES_PWD="$FLEET_TEMPORAL_DB_PASSWORD"
     printf '{}\n' > "$runtime/dynamicconfig.yaml"
     chmod 0644 "$runtime/dynamicconfig.yaml"
     ${dockerShim} run -d \
@@ -249,7 +258,8 @@ let
       --network ${network} \
       --restart=no \
       --publish 127.0.0.1:${toString frontendPort}:${toString frontendPort} \
-      --env-file "$runtime/temporal-db.env" \
+      --env POSTGRES_PWD \
+      --env VISIBILITY_POSTGRES_PWD \
       --env DB=postgres12 \
       --env POSTGRES_SEEDS=${postgresContainer} \
       --env DB_PORT=5432 \
@@ -336,7 +346,7 @@ in
       description = ''
         Start the fleet provisioning stack (PostgreSQL, Temporal, the API, and the
         worker) as systemd user units. Off by default: the units need Docker and the
-        two sops-deployed password files, and a unit that starts without them only
+        two passwords in OpenBao KV, and a unit that starts without them only
         restarts until an operator notices. See docs/provisioning.md.
       '';
     };
@@ -367,21 +377,25 @@ in
       '';
     };
 
-    postgresPasswordFile = lib.mkOption {
+    # The two passwords live in OpenBao since S04 of openbao-secret-delivery. The
+    # former `*PasswordFile` options named sops-deployed env files; a KV path
+    # replaces each, read by bao-exec with the host's access file.
+    postgresPasswordKvPath = lib.mkOption {
       type = lib.types.str;
-      default = "%h/.config/sops-nix/secrets/fleet-provision-postgres.env";
+      default = "host/homelab/fleet-provision-postgres";
       description = ''
-        sops-deployed KEY=value file holding FLEET_POSTGRES_PASSWORD. Declared as a
-        sops secret in nix/modules/remote/homelab.nix with mode 0400.
+        KV v2 path (under secret/) holding FLEET_POSTGRES_PASSWORD, read through
+        bao-exec by the postgres unit at each start.
       '';
     };
 
-    temporalPasswordFile = lib.mkOption {
+    temporalPasswordKvPath = lib.mkOption {
       type = lib.types.str;
-      default = "%h/.config/sops-nix/secrets/fleet-provision-temporal.env";
+      default = "host/homelab/fleet-provision-temporal";
       description = ''
-        sops-deployed KEY=value file holding FLEET_TEMPORAL_DB_PASSWORD, the
-        password of the `temporal` database role.
+        KV v2 path (under secret/) holding FLEET_TEMPORAL_DB_PASSWORD, the password
+        of the `temporal` database role, read through bao-exec by the schema and
+        server units at each start.
       '';
     };
 
@@ -426,21 +440,18 @@ in
       };
 
       fleet-provision-postgres = {
-        Unit = {
+        Unit = baoExec.startLimits // {
           Description = "PostgreSQL holding Temporal persistence and the provisioning inventory";
-          After = [ "fleet-provision-network.service" ];
+          # sops-nix deploys the access file bao-exec logs in with.
+          After = [ "fleet-provision-network.service" "sops-nix.service" ];
           Requires = [ "fleet-provision-network.service" ];
-          Wants = [ "docker.socket" ];
+          Wants = [ "docker.socket" "sops-nix.service" ];
         };
-        Service = {
+        Service = baoService cfg.postgresPasswordKvPath startPostgres // {
           Type = "oneshot";
           RemainAfterExit = true;
-          EnvironmentFile = cfg.postgresPasswordFile;
-          ExecStartPre = "${postgresPassword}";
-          ExecStart = "${startPostgres}";
           ExecStop = "${dockerShim} stop ${postgresContainer}";
           TimeoutStartSec = "300";
-          Environment = unitEnvironment;
         };
         Install.WantedBy = [ "default.target" ];
       };
@@ -461,39 +472,32 @@ in
       };
 
       fleet-provision-temporal-schema = {
-        Unit = {
+        Unit = baoExec.startLimits // {
           Description = "Create the Temporal role, databases, and schemas";
-          After = [ "fleet-provision-postgres-healthy.service" ];
+          After = [ "fleet-provision-postgres-healthy.service" "sops-nix.service" ];
           Requires = [ "fleet-provision-postgres-healthy.service" ];
+          Wants = [ "sops-nix.service" ];
         };
-        Service = {
+        Service = baoService cfg.temporalPasswordKvPath temporalSchema // {
           Type = "oneshot";
           RemainAfterExit = true;
-          EnvironmentFile = cfg.temporalPasswordFile;
-          ExecStartPre = "${temporalPassword}";
-          ExecStart = "${temporalSchema}";
           # A schema migration against a cold PostgreSQL is the slowest step.
           TimeoutStartSec = "900";
-          Environment = unitEnvironment;
         };
       };
 
       fleet-provision-temporal = {
-        Unit = {
+        Unit = baoExec.startLimits // {
           Description = "Temporal server on 127.0.0.1:7233";
-          After = [ "fleet-provision-temporal-schema.service" ];
+          After = [ "fleet-provision-temporal-schema.service" "sops-nix.service" ];
           Requires = [ "fleet-provision-temporal-schema.service" ];
-          Wants = [ "docker.socket" ];
+          Wants = [ "docker.socket" "sops-nix.service" ];
         };
-        Service = {
+        Service = baoService cfg.temporalPasswordKvPath startTemporal // {
           Type = "oneshot";
           RemainAfterExit = true;
-          EnvironmentFile = cfg.temporalPasswordFile;
-          ExecStartPre = "${temporalPassword}";
-          ExecStart = "${startTemporal}";
           ExecStop = "${dockerShim} stop ${temporalContainer}";
           TimeoutStartSec = "300";
-          Environment = unitEnvironment;
         };
         Install.WantedBy = [ "default.target" ];
       };

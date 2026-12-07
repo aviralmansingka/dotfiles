@@ -1,11 +1,10 @@
-# Fleet recipes. `just deploy <profile> <target>` is the one deployment entry
-# point; see docs/nix-profiles.md.
+# Fleet recipes. `just switch` applies this checkout to the host you are on,
+# using the profile named in ~/.config/fleet/profile; see docs/nix-profiles.md.
+# Nothing here pushes to another machine: run `just switch` on that host, or
+# scripts/bootstrap.sh <profile> on a fresh one.
 #
-#   just deploy remote            # the machine you are on (target defaults to local)
-#   just deploy macbook           # the same, for the Mac profile
-#   just deploy remote homelab    # explicitly, another host
-#   just deploy remote devbox
-#   just deploy remote --dry-run
+#   just switch                   # home-manager switch --flake .#<profile>
+#   just switch-build             # the same build, not activated
 #
 #   just sandbox                      # Ubuntu box, best-latency region, 30 min
 #   just sandbox --nix                # the same, with Nix bootstrapped
@@ -17,10 +16,15 @@
 default:
     @just --list
 
-# Deploy a profile to a target host. The target defaults to `local`, which
-# means the machine this runs on; name a target to deploy over ssh instead.
-deploy profile target="local" *flags:
-    scripts/nix-deploy {{profile}} {{target}} {{flags}}
+# Reads ~/.config/fleet/profile and builds from this checkout, so uncommitted
+# edits apply. Prints the profile, then the new generation.
+# Switch this host to its profile from this checkout.
+switch *flags:
+    scripts/switch {{flags}}
+
+# Build this host's profile from this checkout without activating it.
+switch-build *flags:
+    scripts/switch --build {{flags}}
 
 # Spin up a short-lived Ubuntu EC2 sandbox in the lowest-latency region.
 # It terminates itself after 30 minutes (SANDBOX_MINUTES to change that).
@@ -35,18 +39,6 @@ sandbox-list:
 sandbox-down *args:
     scripts/sandbox down {{args}}
 
-# Print the deploy plan without changing anything.
-plan profile target="local":
-    scripts/nix-deploy {{profile}} {{target}} --dry-run
-
-# List the deploy targets the flake knows, with their platform.
-targets:
-    @nix --extra-experimental-features "nix-command flakes" eval --json .#fleet.targets | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(n, v["system"], v["kind"], v["attr"]) for n,v in sorted(d.items())]'
-
-# Offline test for the deploy script (no network, stub hosts).
-test-deploy:
-    scripts/test-nix-deploy.sh
-
 # ---- secrets: sops over the encrypted files in secrets/ ----
 #
 #   just secrets-edit secrets/homelab.yaml     # open in $EDITOR, re-encrypt on save
@@ -54,10 +46,6 @@ test-deploy:
 #   just secrets-check                         # offline: rules vs files, no keys
 #   just secrets-import pi-telegram=/tmp/x.env # move a plaintext env file into sops
 #   just secrets-import-dry                    # the same, printing no value
-#   just secrets-probe-recipient               # the probe's public age key
-#   just secrets-probe-add                     # rule + updatekeys, no value printed
-#   just secrets-probe-decrypt                 # decrypt one value on the probe
-#   just secrets-probe-verify                  # offline: refusals + hash round trip
 #
 # The recipients are in .sops.yaml and the runbook is docs/nix-profiles.md.
 # Editing needs the admin age key at ~/.config/sops/age/keys.txt; checking does
@@ -95,34 +83,13 @@ secrets-import *sources:
 secrets-import-dry *sources:
     python3 scripts/sops-import-env.py --dry-run {{sources}}
 
-# ---- secrets: the S03 decryption probe ----
-#
-# Prove a fresh EC2 box can read secrets/probe.yaml. The three steps are
-# separate on purpose: getting the key out of the instance and re-wrapping the
-# file fail for different reasons, and the artifact has to say which half broke.
-# The instance itself is ops/terraform/probe.tf (t3.micro, count-gated on
-# probe_enabled) and the exact apply/destroy block lives in the S03 artifact.
-# Nothing here prints a value: only recipients, sha256 and byte counts.
-
-# Print the probe's public age recipient. Needs the instance up; the host
-# defaults to `terraform output probe_ip` and the key is minted on first boot.
-secrets-probe-recipient *args:
-    python3 scripts/sops-probe.py recipient {{args}}
-
-# Add that recipient to the .sops.yaml rule and re-wrap the file for it, then
-# verify the file really wraps it. --dry-run prints the plan and changes nothing.
-secrets-probe-add *args:
-    python3 scripts/sops-probe.py add-recipient {{args}}
-
-# Copy secrets/probe.yaml to the probe, decrypt one value there, print only its
-# sha256 and byte count. The value never reaches this machine.
-secrets-probe-decrypt *args:
-    python3 scripts/sops-probe.py decrypt-check {{args}}
-
-# Offline proof: the script refuses bad recipients, plaintext files and probes
-# that answer with nothing, and a known value hashes to its pinned digest.
-secrets-probe-verify:
-    python3 scripts/sops-probe.py self-test
+# Mints a SecretID on the lab over ssh, stores it as `openbao-approle.json` in
+# secrets/HOST.yaml (creating the file under its .sops.yaml rule if needed),
+# then destroys the old SecretIDs. Prints path, bytes and sha256 only; deploy
+# HOST afterwards. Fleet hosts are refused. Runbook: docs/secrets.md.
+# Rotate one workstation's OpenBao credential (homelab, devbox, macbook)
+bao-rotate host:
+    python3 scripts/bao-rotate.py {{host}}
 
 # ---- from main: the build recipes ----
 

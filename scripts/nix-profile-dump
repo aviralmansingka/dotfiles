@@ -1,0 +1,412 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
+"""Dump what each Home Manager output deploys, without building anything.
+
+One `nix eval` over `homeConfigurations` reads every output's configuration and
+prints sorted JSON per output:
+
+    packages          names in home.packages (lib.getName), deduplicated
+    systemdUserUnits  "<name>.<kind>" -> its Install.WantedBy (Linux outputs only)
+    launchdAgents     enabled launchd.agents names (Darwin outputs only)
+    sopsSecrets       secret name -> its sopsFile, relative to the flake root
+    sessionVariables  home.sessionVariables, stringified
+    sessionPath       home.sessionPath
+    homeFiles         enabled home.file targets (xdg.configFile lands here too)
+
+Store paths are normalised to `/nix/store/<name>` (hash dropped) and the flake's
+own source to `./`, so a dump changes when a module changes, not when an input
+hash moves. systemd units are reported only where systemd runs (Linux) and
+launchd agents only where launchd runs (Darwin): sops-nix, for one, declares
+both on every platform and only one is ever activated.
+
+Usage (from anywhere inside the repo):
+
+    scripts/nix-profile-dump [OUTPUT...]     print outputs as JSON (default: all)
+    scripts/nix-profile-dump --write DIR     (re)write DIR/<output>.json for every
+                                             output (or the ones named)
+    scripts/nix-profile-dump --check DIR     regenerate every output, compare with
+                                             DIR, exit 1 on any unapproved change
+    scripts/nix-profile-dump --rex-args      print the `nix eval` arguments that
+                                             select the rex flake, one per line
+                                             (the rule below), and the usual
+                                             notice on stderr
+
+The outputs are discovered from the flake (`homeConfigurations`), never listed
+here, so a renamed or added output is noticed by --check.
+
+Which rex: the `rex` input is a tarball behind a host that offline and sandboxed
+machines cannot reach, so the dump may evaluate against the stub flake in
+tests/stubs/rex instead (`--override-input rex path:./tests/stubs/rex`). The
+rule, reusable by any script that evaluates the flake:
+
+    FLEET_REX_STUB=1    always use the stub
+    FLEET_REX_STUB=0    always use the locked input (fails if it cannot be fetched)
+    unset/other         use the locked input when it is already in the local
+                        store, else the stub. "In the store" means the fixed
+                        path of flake.lock's nodes.rex.locked.narHash,
+                        `nix-store --print-fixed-path --recursive sha256
+                        <narHash> source`, passes `nix-store --check-validity`
+                        (offline, no evaluation).
+
+One line on stderr names the choice. The stub mirrors the real module's dump
+shape (a `rex` package, a `rex.service` user unit), so baselines are the same
+either way as long as the real module keeps that shape. Another script applies
+the same rule through `--rex-args` instead of re-implementing it
+(scripts/test-nix-layers.sh does).
+
+--check: the expected dump of output O is DIR/<from>.json (from = O unless the
+deltas say otherwise) with DIR/approved-deltas.json applied. Actual must equal
+expected exactly; every flake output needs an expected dump, and every baseline
+file must be used by some output or listed as dropped. approved-deltas.json:
+
+    {
+      "outputs": {
+        "<output>": {
+          "from":   "<baseline stem>",         optional, for a rename/new output
+          "add":    { "<category>": ... },     list categories: a list of entries
+                                               map categories: {key: value}, which
+                                               also replaces a changed value
+          "remove": { "<category>": [...] }    list entries, or map keys
+        }
+      },
+      "dropped": ["<baseline stem>", ...]      baselines no longer an output
+    }
+
+`{}` means no approved difference. An approved delta that no longer matches the
+baseline (removing an absent entry, adding a present one) is itself a failure,
+so the file cannot drift into stale approvals. --write rewrites baselines from
+the current tree and does not touch approved-deltas.json; after a re-baseline the
+deltas it already covers must be removed by hand.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+DELTAS = "approved-deltas.json"
+NIX_FALLBACK = "/nix/var/nix/profiles/default/bin"
+LIST_CATEGORIES = ("packages", "launchdAgents", "sessionPath", "homeFiles")
+MAP_CATEGORIES = ("systemdUserUnits", "sopsSecrets", "sessionVariables")
+CATEGORIES = LIST_CATEGORIES + MAP_CATEGORIES
+
+# Evaluated with `nix eval --apply`: a function of the homeConfigurations set.
+# Only attribute values are read; nothing is built and no derivation is realised.
+APPLY = r"""
+hcs:
+let
+  inherit (builtins) attrNames filter listToAttrs map concatMap tryEval isAttrs
+    toString sort lessThan substring stringLength mapAttrs parseDrvName;
+  getName = p:
+    let r = tryEval (if isAttrs p
+      then (if p ? pname then p.pname else (parseDrvName p.name).name)
+      else toString p);
+    in if r.success then toString r.value else "<unevaluable>";
+  unitKinds = [ "services" "timers" "sockets" "paths" "targets" "slices" "mounts" "automounts" ];
+  dump = hc:
+    let
+      c = hc.config;
+      platform = hc.pkgs.stdenv.hostPlatform;
+      su = c.systemd.user or { };
+      units = listToAttrs (concatMap (k:
+        let kind = substring 0 (stringLength k - 1) k; set = su.${k} or { };
+        in map (n: {
+          name = "${n}.${kind}";
+          value = sort lessThan (map toString ((set.${n}.Install or { }).WantedBy or [ ]));
+        }) (attrNames set)) unitKinds);
+      agents = c.launchd.agents or { };
+      secrets = c.sops.secrets or { };
+      files = c.home.file or { };
+    in {
+      packages = map getName c.home.packages;
+      systemdUserUnits = if platform.isLinux then units else { };
+      launchdAgents = if platform.isDarwin
+        then filter (n: agents.${n}.enable or true) (attrNames agents) else [ ];
+      sopsSecrets = mapAttrs (n: s: toString (s.sopsFile or "")) secrets;
+      sessionVariables = mapAttrs (n: v: toString v) c.home.sessionVariables;
+      sessionPath = map toString c.home.sessionPath;
+      homeFiles = map (n: toString files.${n}.target)
+        (filter (n: files.${n}.enable or true) (attrNames files));
+    };
+in mapAttrs (n: hc: dump hc) hcs
+"""
+
+STORE_SOURCE = re.compile(r"/nix/store/[0-9a-z]{32}-source/")
+STORE_HASH = re.compile(r"/nix/store/[0-9a-z]{32}-")
+
+
+def die(msg: str) -> None:
+    print(f"nix-profile-dump: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def repo_root() -> Path:
+    here = Path(__file__).resolve().parent
+    out = subprocess.run(
+        ["git", "-C", str(here), "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+    )
+    if out.returncode != 0:
+        die("not inside a git checkout")
+    return Path(out.stdout.strip())
+
+
+def nix_bin() -> str:
+    found = shutil.which("nix")
+    if found:
+        return found
+    fallback = Path(NIX_FALLBACK) / "nix"
+    if fallback.exists():
+        return str(fallback)
+    die("nix not found on PATH")
+    return ""
+
+
+REX_STUB = "tests/stubs/rex"
+
+
+def rex_in_store(root: Path) -> tuple[bool, str]:
+    """Is the locked `rex` input already a valid store path? (offline check)"""
+    try:
+        lock = json.loads((root / "flake.lock").read_text())
+        nar_hash = lock["nodes"]["rex"]["locked"]["narHash"]
+    except (OSError, ValueError, KeyError) as e:
+        return False, f"no locked rex narHash ({e})"
+    store_tool = str(Path(nix_bin()).with_name("nix-store"))
+    fixed = subprocess.run(
+        [store_tool, "--print-fixed-path", "--recursive", "sha256", nar_hash, "source"],
+        capture_output=True,
+        text=True,
+    )
+    if fixed.returncode != 0:
+        return False, "could not compute the locked rex store path"
+    path = fixed.stdout.strip()
+    valid = subprocess.run([store_tool, "--check-validity", path], capture_output=True)
+    return valid.returncode == 0, path
+
+
+def rex_args(root: Path) -> list[str]:
+    """Extra `nix eval` arguments selecting the rex flake (see docstring)."""
+    mode = os.environ.get("FLEET_REX_STUB", "")
+    if mode == "1":
+        use_stub, why = True, "FLEET_REX_STUB=1"
+    elif mode == "0":
+        use_stub, why = False, "FLEET_REX_STUB=0"
+    else:
+        present, path = rex_in_store(root)
+        use_stub = not present
+        why = f"locked input in store: {path}" if present else f"locked input not in store: {path}"
+    if use_stub:
+        print(f"nix-profile-dump: rex = stub ./{REX_STUB} ({why})", file=sys.stderr)
+        return ["--override-input", "rex", f"path:./{REX_STUB}"]
+    print(f"nix-profile-dump: rex = locked flake input ({why})", file=sys.stderr)
+    return []
+
+
+def norm(s: str) -> str:
+    return STORE_HASH.sub("/nix/store/", STORE_SOURCE.sub("./", s))
+
+
+def normalise(raw: dict) -> dict:
+    out: dict = {}
+    for cat in LIST_CATEGORIES:
+        out[cat] = sorted({norm(x) for x in raw.get(cat, [])})
+    units = raw.get("systemdUserUnits", {})
+    out["systemdUserUnits"] = {k: sorted(set(v)) for k, v in sorted(units.items())}
+    for cat in ("sopsSecrets", "sessionVariables"):
+        out[cat] = {k: norm(v) for k, v in sorted(raw.get(cat, {}).items())}
+    return out
+
+
+def evaluate(root: Path, only: list[str] | None) -> dict[str, dict]:
+    apply = APPLY
+    if only:
+        wanted = " ".join(json.dumps(n) for n in only)
+        apply = f"hcs: ({APPLY}) (builtins.intersectAttrs (builtins.listToAttrs (map (n: {{ name = n; value = null; }}) [ {wanted} ])) hcs)"
+    cmd = [
+        nix_bin(),
+        "--extra-experimental-features",
+        "nix-command flakes",
+        "eval",
+        "--json",
+        "--no-write-lock-file",
+        *rex_args(root),
+        f"{root}#homeConfigurations",
+        "--apply",
+        apply,
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, cwd=root)
+    if res.returncode != 0:
+        sys.stderr.write(res.stderr)
+        die("nix eval failed")
+    data = json.loads(res.stdout)
+    if only:
+        missing = sorted(set(only) - set(data))
+        if missing:
+            die(f"no such homeConfigurations output: {', '.join(missing)}")
+    return {name: normalise(raw) for name, raw in sorted(data.items())}
+
+
+def dumps(obj) -> str:
+    return json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+def apply_delta(base: dict, delta: dict, who: str, errors: list[str]) -> dict:
+    out = json.loads(json.dumps(base))
+    for cat in delta.get("remove", {}):
+        if cat not in CATEGORIES:
+            errors.append(f"{who}: unknown category in remove: {cat}")
+    for cat in delta.get("add", {}):
+        if cat not in CATEGORIES:
+            errors.append(f"{who}: unknown category in add: {cat}")
+    for cat in CATEGORIES:
+        rem = delta.get("remove", {}).get(cat, [])
+        add = delta.get("add", {}).get(cat, [] if cat in LIST_CATEGORIES else {})
+        cur = out.get(cat, [] if cat in LIST_CATEGORIES else {})
+        if cat in LIST_CATEGORIES:
+            for e in rem:
+                if e in cur:
+                    cur.remove(e)
+                else:
+                    errors.append(f"{who}: approved removal of {cat} {e!r} is not in the baseline")
+            for e in add:
+                if e in cur:
+                    errors.append(f"{who}: approved addition of {cat} {e!r} is already in the baseline")
+                else:
+                    cur.append(e)
+            out[cat] = sorted(cur)
+        else:
+            for k in rem:
+                if k in cur:
+                    del cur[k]
+                else:
+                    errors.append(f"{who}: approved removal of {cat} key {k!r} is not in the baseline")
+            for k, v in add.items():
+                if cur.get(k) == v:
+                    errors.append(f"{who}: approved {cat} {k!r} = {v!r} is already in the baseline")
+                cur[k] = v
+            out[cat] = dict(sorted(cur.items()))
+    return out
+
+
+def diff_output(name: str, expected: dict, actual: dict) -> list[str]:
+    lines: list[str] = []
+    for cat in CATEGORIES:
+        e, a = expected.get(cat), actual.get(cat)
+        if e == a:
+            continue
+        lines.append(f"  {cat}:")
+        if cat in LIST_CATEGORIES:
+            for x in sorted(set(a) - set(e)):
+                lines.append(f"    + {x}")
+            for x in sorted(set(e) - set(a)):
+                lines.append(f"    - {x}")
+        else:
+            for k in sorted(set(a) | set(e)):
+                if k not in e:
+                    lines.append(f"    + {k}: {json.dumps(a[k])}")
+                elif k not in a:
+                    lines.append(f"    - {k}: {json.dumps(e[k])}")
+                elif e[k] != a[k]:
+                    lines.append(f"    ~ {k}: {json.dumps(e[k])} -> {json.dumps(a[k])}")
+    if lines:
+        lines.insert(0, f"{name}: differs from baseline + approved deltas")
+    return lines
+
+
+def check(root: Path, d: Path) -> int:
+    if not d.is_dir():
+        die(f"{d}: not a directory")
+    deltas_path = d / DELTAS
+    deltas = json.loads(deltas_path.read_text()) if deltas_path.exists() else {}
+    unknown = set(deltas) - {"outputs", "dropped"}
+    if unknown:
+        die(f"{deltas_path}: unknown keys {sorted(unknown)}")
+    per_output = deltas.get("outputs", {})
+    dropped = set(deltas.get("dropped", []))
+    baselines = {p.stem: p for p in d.glob("*.json") if p.name != DELTAS}
+
+    actual = evaluate(root, None)
+    errors: list[str] = []
+    used: set[str] = set()
+    for name in sorted(set(per_output) - set(actual)):
+        errors.append(f"{name}: approved deltas name an output the flake does not have")
+    for name, got in actual.items():
+        delta = per_output.get(name, {})
+        src = delta.get("from", name)
+        if src not in baselines:
+            errors.append(f"{name}: no baseline {src}.json in {d} (new output? record it under outputs.{name}.from or --write it)")
+            continue
+        used.add(src)
+        expected = apply_delta(json.loads(baselines[src].read_text()), delta, name, errors)
+        errors.extend(diff_output(name, expected, got))
+    for stem in sorted(set(baselines) - used - dropped):
+        errors.append(f"{stem}.json: baseline matches no flake output and is not listed in dropped")
+    for stem in sorted(dropped & used):
+        errors.append(f"{stem}: listed in dropped but still used by an output")
+    for stem in sorted(dropped - set(baselines)):
+        errors.append(f"{stem}: listed in dropped but has no baseline file")
+
+    if errors:
+        print("\n".join(errors))
+        print(f"\nnix-profile-dump --check: FAIL ({len(actual)} outputs checked against {d})")
+        return 1
+    print(f"nix-profile-dump --check: OK ({', '.join(actual)})")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(
+        description="Dump Home Manager outputs as JSON without building them.",
+        epilog="See the module docstring (head of this file) for the approved-deltas schema.",
+    )
+    ap.add_argument("outputs", nargs="*", help="homeConfigurations outputs (default: all)")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--check", metavar="DIR", help="compare every output with DIR")
+    mode.add_argument("--write", metavar="DIR", help="write DIR/<output>.json")
+    mode.add_argument(
+        "--rex-args",
+        action="store_true",
+        help="print the nix arguments selecting the rex flake, one per line",
+    )
+    args = ap.parse_args()
+
+    root = repo_root()
+    if args.rex_args:
+        if args.outputs:
+            die("--rex-args takes no outputs")
+        for a in rex_args(root):
+            print(a)
+        return 0
+    if args.check:
+        if args.outputs:
+            die("--check always regenerates every output; name none")
+        return check(root, Path(args.check))
+
+    dumped = evaluate(root, args.outputs or None)
+    if args.write:
+        d = Path(args.write)
+        d.mkdir(parents=True, exist_ok=True)
+        for name, data in dumped.items():
+            (d / f"{name}.json").write_text(dumps(data))
+            print(f"wrote {d / (name + '.json')}", file=sys.stderr)
+        return 0
+    sys.stdout.write(dumps(dumped if len(dumped) != 1 else next(iter(dumped.values()))))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except BrokenPipeError:
+        os._exit(0)

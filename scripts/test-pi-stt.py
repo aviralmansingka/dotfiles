@@ -67,6 +67,38 @@ def main() -> int:
     finally:
         token_path.unlink()
 
+    # The bao-exec path (S04): PI_STT_TOKENS holds the token lines, and when it
+    # is set the file is never opened, so a missing file is no error.
+    absent = Path(tempfile.gettempdir()) / "pi-stt-tokens-absent-for-test"
+    assert not absent.exists()
+    lines = f"# clients\naviral:{token}\n\nphone:{'c' * 32}\n"
+    assert worker.configured_tokens({"PI_STT_TOKENS": lines}, absent) == {
+        "aviral": token,
+        "phone": "c" * 32,
+    }
+    # The same rules as the file: short, duplicate and empty sets are refused,
+    # and the error names the variable and the line, never the token.
+    for bad, why in (
+        (f"aviral:{'d' * 31}", "invalid token entry at $PI_STT_TOKENS:1"),
+        (f"a:{token}\nb:{token}", "duplicate token at $PI_STT_TOKENS:2"),
+        ("# none\n", "no STT client tokens configured in $PI_STT_TOKENS"),
+        ("", "no STT client tokens configured in $PI_STT_TOKENS"),
+    ):
+        try:
+            worker.configured_tokens({"PI_STT_TOKENS": bad}, absent)
+        except RuntimeError as error:
+            assert str(error) == why, (str(error), why)
+            assert token not in str(error)
+        else:
+            raise AssertionError(f"accepted {why!r}")
+    # Unset variable: the file is still the fallback, with its mode rule.
+    try:
+        worker.configured_tokens({}, absent)
+    except FileNotFoundError:
+        pass
+    else:
+        raise AssertionError("no PI_STT_TOKENS and no file was accepted")
+
     server = worker.make_server("127.0.0.1", 0, Model(), {"aviral": token})
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

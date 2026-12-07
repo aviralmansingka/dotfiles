@@ -26,7 +26,8 @@ import (
 //     the two cannot drift silently;
 //  2. no `sys/` path wider than the two narrow ones the service needs is granted,
 //     because "add sudo on sys/* until it works" is exactly the shortcut the
-//     policy exists to prevent;
+//     policy exists to prevent, and no AppRole path but `fleet-host-*`, so the
+//     token cannot reach the workstation (`host-*`) or agent (`pi-*`) roles;
 //  3. the policy name is in the token's declared set, so the token a re-mint
 //     produces actually carries the document.
 //
@@ -49,7 +50,7 @@ func TestDeclaredServicePolicyGrantsAdapterEndpoints(t *testing.T) {
 		{domain.TokenAccessorsPath, []string{"sudo", "list"}, "ListTokenAccessors (identity.go)"},
 		{domain.TokenLookupAccessorPath, []string{"sudo", "update"}, "LookupTokenAccessor (identity.go)"},
 		{domain.TokenRevokeAccessorPath, []string{"sudo", "update"}, "RevokeTokenAccessor (identity.go)"},
-		{domain.AppRolePathPrefix + "*", []string{"create", "read", "update", "delete", "list"}, "EnsureAppRole, ReadAppRole, DeleteAppRole, MintSecretID"},
+		{domain.AppRolePathPrefix + domain.HostRolePrefix + "*", []string{"create", "read", "update", "delete", "list"}, "EnsureAppRole, ReadAppRole, DeleteAppRole, MintSecretID"},
 		{"sys/policies/acl/" + domain.HostPolicyPrefix + "*", []string{"create", "read", "update", "delete"}, "EnsurePolicy, DeletePolicy"},
 		{"secret/data/fleet/*", []string{"read"}, "tailscale-oauth reference"},
 		{"secret/metadata/fleet/*", []string{"read", "list"}, "role claim metadata"},
@@ -81,6 +82,19 @@ func TestDeclaredServicePolicyGrantsAdapterEndpoints(t *testing.T) {
 		}
 		if path != "sys/policies/acl/"+domain.HostPolicyPrefix+"*" {
 			t.Errorf("nix/services/openbao.nix: the declared service policy grants sys/ path %q; the service needs only sys/policies/acl/%s* and no wider sys/* access", path, domain.HostPolicyPrefix)
+		}
+	}
+
+	// The AppRole grant stays on the provisioner's own `fleet-host-` roles. Any
+	// other `auth/approle/role/...` rule (above all the bare `*`) would let the
+	// management token mint a SecretID for, or rebind, a workstation role
+	// (`host-homelab`) or an agent role (`pi-*`) and read that identity's secrets.
+	for _, path := range sortedKeys(rules) {
+		if !strings.HasPrefix(path, domain.AppRolePathPrefix) {
+			continue
+		}
+		if path != domain.AppRolePathPrefix+domain.HostRolePrefix+"*" {
+			t.Errorf("nix/services/openbao.nix: the declared service policy grants AppRole path %q; the service needs only %s%s* and must not reach the workstation or agent roles", path, domain.AppRolePathPrefix, domain.HostRolePrefix)
 		}
 	}
 

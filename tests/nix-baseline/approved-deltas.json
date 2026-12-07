@@ -1,0 +1,55 @@
+{
+  "outputs": {
+    "devbox": {
+      "from": "remote-devbox",
+      "add": {
+        "packages": [
+          "kubectl",
+          "kubernetes-helm",
+          "libvirt"
+        ],
+        "sessionVariables": {
+          "FLEET_HOST_CLASS": "remote"
+        }
+      },
+      "remove": {
+        "homeFiles": [
+          ".agents/skills/terminal-browser"
+        ],
+        "sessionVariables": [
+          "FLEET_PROFILE"
+        ]
+      }
+    },
+    "homelab": {
+      "from": "remote",
+      "add": {
+        "packages": [
+          "google-cloud-sdk"
+        ],
+        "sessionVariables": {
+          "FLEET_HOST_CLASS": "remote"
+        }
+      },
+      "remove": {
+        "homeFiles": [
+          ".agents/skills/terminal-browser"
+        ],
+        "sessionVariables": [
+          "FLEET_PROFILE"
+        ]
+      }
+    },
+    "macbook": {
+      "add": {
+        "packages": [
+          "google-cloud-sdk",
+          "k9s",
+          "kubectl",
+          "kubernetes-helm",
+          "pi-coding-agent"
+        ]
+      }
+    }
+  }
+}

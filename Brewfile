@@ -1,5 +1,5 @@
 # awscli and terraform are Nix profile tools now:
-# nix/modules/shared/default.nix. Do not re-add them here, a second copy
+# nix/modules/core/default.nix. Do not re-add them here, a second copy
 # shadows the profile one on PATH.
 
 brew "bun"

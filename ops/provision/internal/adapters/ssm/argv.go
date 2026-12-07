@@ -26,7 +26,7 @@ type command []string
 // `>`, `(`, `)`, `\`, `*`, `~`, `!`, `{`, `}`, or `^`. `#`, `?`, `=`, `+`, `,`,
 // `%`, `@`, `:`, `/`, `.`, `_`, and `-` stay, because flake references, store
 // paths, and env assignments need them. `#` stays because a flake attribute path
-// needs it (`...#homeConfigurations.remote-mumbai.activationPackage`), and `?`
+// needs it (`<ref>#fleet`), and `?`
 // stays because a flake reference carries its query (`git+https://...?rev=...`);
 // both are inert inside a quoted word, and neither can start a new word, a
 // command, or an expansion on its own.
@@ -82,24 +82,6 @@ func validateArg(arg string) error {
 	for _, r := range arg {
 		if !strings.ContainsRune(safeArgBytes, r) {
 			return fmt.Errorf("ssm: refusing argument %q: %q is not a bare word a shell cannot re-read", arg, r)
-		}
-	}
-	return nil
-}
-
-// validated normalizes an argv that arrives from configuration rather than from
-// this package's own constants, so a bad switch command fails at construction
-// instead of at the first deploy.
-func validateArgv(argv []string) error {
-	if len(argv) == 0 {
-		return errors.New("ssm: refusing an empty argument array")
-	}
-	for _, arg := range argv {
-		if arg == "" {
-			return errors.New("ssm: refusing an empty argument array element")
-		}
-		if err := validateArg(arg); err != nil {
-			return err
 		}
 	}
 	return nil

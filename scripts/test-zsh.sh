@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Paths: zsh/** nix/modules/shared/default.nix
+# Paths: zsh/** nix/modules/core/default.nix
 # zsh layer checks (CI surface: tracked shell dotfile contracts).
 #
 # Checks (PRs #13/#20/#21/#26, mission zsh-to-nix S01/S02):
@@ -56,7 +56,7 @@ HOST_ONLY_ALIASES=""
 # only what has no declarative form (mission zsh-to-nix S02). These checks read
 # the module that owns them. SHARED_NIX_FILE is overridable so the selftest can
 # point them at a mutated copy.
-SHARED_NIX_FILE="${SHARED_NIX_FILE:-$REPO_ROOT/nix/modules/shared/default.nix}"
+SHARED_NIX_FILE="${SHARED_NIX_FILE:-$REPO_ROOT/nix/modules/core/default.nix}"
 
 PASS_COUNT=0
 FAIL_COUNT=0
@@ -266,7 +266,7 @@ check_zshenv_path() {
     return $rc
 }
 
-# The environment belongs to the flake now: nix/modules/shared/default.nix
+# The environment belongs to the flake now: nix/modules/core/default.nix
 # declares home.sessionPath and home.sessionVariables. A tracked zsh file that
 # assigns PATH again silently overrides the profile, so it is a hard failure.
 check_env_owner() {
@@ -276,7 +276,7 @@ check_env_owner() {
         t0="$(now_ms)"
         hits="$(grep -nE '^[[:space:]]*(export[[:space:]]+)?PATH=' "$src/$f" 2>/dev/null | tr '\n' ' ')"
         if [ -n "$hits" ]; then
-            report FAIL env-owner "zsh/$f" "assigns PATH ($hits); home.sessionPath in nix/modules/shared/default.nix owns it" "$(( $(now_ms) - t0 ))"
+            report FAIL env-owner "zsh/$f" "assigns PATH ($hits); home.sessionPath in nix/modules/core/default.nix owns it" "$(( $(now_ms) - t0 ))"
             rc=1
         else
             report PASS env-owner "zsh/$f" "no PATH assignment; the profile owns PATH" "$(( $(now_ms) - t0 ))"
@@ -417,13 +417,13 @@ check_alias_targets() {
         [ -n "$pair" ] && pairs+=("$pair")
     done < <(alias_pairs_from_module)
     if [ "${#pairs[@]}" -eq 0 ]; then
-        report FAIL alias-targets "nix/modules/shared/default.nix" "no aliases found in programs.zsh.shellAliases (#26)" "$(( $(now_ms) - t0 ))"
+        report FAIL alias-targets "nix/modules/core/default.nix" "no aliases found in programs.zsh.shellAliases (#26)" "$(( $(now_ms) - t0 ))"
         return 1
     fi
     for pair in "${pairs[@]}"; do
         case $pair in
             UNPARSED:*)
-                report FAIL alias-targets "nix/modules/shared/default.nix" "unreadable programs.zsh.shellAliases line: ${pair#UNPARSED:}" "$(( $(now_ms) - t0 ))"
+                report FAIL alias-targets "nix/modules/core/default.nix" "unreadable programs.zsh.shellAliases line: ${pair#UNPARSED:}" "$(( $(now_ms) - t0 ))"
                 rc=1
                 continue ;;
         esac
@@ -434,11 +434,11 @@ check_alias_targets() {
             '$HOME'/*|'~'/*|/*)
                 rest="${word#\$HOME/}"; rest="${rest#\~/}"
                 if [ -f "$REPO_ROOT/$rest" ]; then
-                    report PASS alias-targets "nix/modules/shared/default.nix" "alias '$name': target is a tracked repo file" "$(( $(now_ms) - t0 ))"
+                    report PASS alias-targets "nix/modules/core/default.nix" "alias '$name': target is a tracked repo file" "$(( $(now_ms) - t0 ))"
                 elif [[ " $HOST_ONLY_ALIASES " == *" $name "* ]]; then
-                    report PASS alias-targets "nix/modules/shared/default.nix" "alias '$name': host-only target '$word' (home checkout, allowlisted)" "$(( $(now_ms) - t0 ))"
+                    report PASS alias-targets "nix/modules/core/default.nix" "alias '$name': host-only target '$word' (home checkout, allowlisted)" "$(( $(now_ms) - t0 ))"
                 else
-                    report FAIL alias-targets "nix/modules/shared/default.nix" "alias '$name' target '$word' is neither a repo file nor allowlisted (#26)" "$(( $(now_ms) - t0 ))"
+                    report FAIL alias-targets "nix/modules/core/default.nix" "alias '$name' target '$word' is neither a repo file nor allowlisted (#26)" "$(( $(now_ms) - t0 ))"
                     rc=1
                 fi ;;
             *)
@@ -448,9 +448,9 @@ check_alias_targets() {
                 if runzsh "$h" xterm-256color -c \
                     'PATH=$HOME/.local/bin:$PATH; command -v -- $1' \
                     zsh "$word" >/dev/null 2>&1; then
-                    report PASS alias-targets "nix/modules/shared/default.nix" "alias '$name': binary '$word' resolves in the stub PATH" "$(( $(now_ms) - t0 ))"
+                    report PASS alias-targets "nix/modules/core/default.nix" "alias '$name': binary '$word' resolves in the stub PATH" "$(( $(now_ms) - t0 ))"
                 else
-                    report FAIL alias-targets "nix/modules/shared/default.nix" "alias '$name': binary '$word' resolves nowhere (#26)" "$(( $(now_ms) - t0 ))"
+                    report FAIL alias-targets "nix/modules/core/default.nix" "alias '$name': binary '$word' resolves nowhere (#26)" "$(( $(now_ms) - t0 ))"
                     rc=1
                 fi ;;
         esac
@@ -494,9 +494,9 @@ check_profile_owner() {
         grep -Fq -- "$marker" "$SHARED_NIX_FILE" 2>/dev/null || missing+="$marker "
     done
     if [ -z "$missing" ]; then
-        report PASS profile-owner "nix/modules/shared/default.nix" "starship, zoxide, direnv and fzf are program modules; the aliases are shellAliases" "$(( $(now_ms) - t0 ))"
+        report PASS profile-owner "nix/modules/core/default.nix" "starship, zoxide, direnv and fzf are program modules; the aliases are shellAliases" "$(( $(now_ms) - t0 ))"
     else
-        report FAIL profile-owner "nix/modules/shared/default.nix" "the profile no longer declares: $missing" "$(( $(now_ms) - t0 ))"
+        report FAIL profile-owner "nix/modules/core/default.nix" "the profile no longer declares: $missing" "$(( $(now_ms) - t0 ))"
         rc=1
     fi
     while IFS= read -r f; do
@@ -604,9 +604,9 @@ if [ "$SELFTEST" = "1" ]; then
         fi
         rm -rf "$tmp"
         if [ "$caught" -eq 1 ]; then
-            report PASS "selftest-$label" "nix/modules/shared/default.nix" "mutation caught by $chk" 0
+            report PASS "selftest-$label" "nix/modules/core/default.nix" "mutation caught by $chk" 0
         else
-            report FAIL "selftest-$label" "nix/modules/shared/default.nix" "mutation NOT caught by $chk" 0
+            report FAIL "selftest-$label" "nix/modules/core/default.nix" "mutation NOT caught by $chk" 0
         fi
     }
     st_pristine() { # every check must pass on the pristine tree

@@ -16,7 +16,7 @@ checks.
 | `versions.tf` | Pinned provider (`hashicorp/aws` `5.100.0`), a **partial** `s3` backend block with nothing in it, one provider pinned to `ap-south-1` |
 | `variables.tf` | Host name, **required `vpc_id` and `subnet_id`**, profile, size key, resolved instance type and disk size, `owner` and test-run tag values, SSH **public** key, an **optional** bootstrap CIDR that is empty by default (= no ingress rule at all), and the enrollment parameter prefix the IAM grant is scoped to |
 | `main.tf` | AMI lookup, key pair, security group, SSM role with the scoped enrollment read grant, instance profile, instance, outputs |
-| `cloud-init.yaml` | Nix prerequisites, the multi-user Nix daemon, the system `tailscaled` daemon, and the AWS CLI the enrollment script needs. No secrets, no enrollment key, no tailnet tag |
+| `cloud-init.yaml` | The packages `scripts/bootstrap.sh` needs, the system `tailscaled` daemon, and the AWS CLI the enrollment script needs. No Nix: the deploy runs `scripts/bootstrap.sh` at the pinned revision with profile `fleet` over SSM. No secrets, no enrollment key, no tailnet tag |
 
 The network this root joins is not here: it is the dedicated fleet VPC in
 `ops/provision/terraform/aws-network/` (`10.99.0.0/16`, public subnet
@@ -309,7 +309,7 @@ account's own price list before approving a fleet budget.
 ### The two binaries come from the flake profile, not from `PATH`
 
 `terraform` and `aws` are **profile tools** in
-`nix/modules/shared/default.nix`, pinned there the same way the other profile tools are. Do not
+`nix/modules/core/default.nix`, pinned there the same way the other profile tools are. Do not
 install either from Homebrew, apt, or a downloaded zip: a run must not depend on
 whichever copy happens to be first on `PATH`.
 
@@ -328,9 +328,9 @@ a stray binary:
 
 ```sh
 command -v terraform >/dev/null || {
-  echo "terraform is missing: it is a profile tool (nix/modules/shared/default.nix); run 'home-manager switch' for this host, do not install it from Homebrew" >&2; exit 1; }
+  echo "terraform is missing: it is a profile tool (nix/modules/core/default.nix); run 'home-manager switch' for this host, do not install it from Homebrew" >&2; exit 1; }
 command -v aws >/dev/null || {
-  echo "aws is missing: it is a profile tool (nix/modules/shared/default.nix, package awscli2); run 'home-manager switch' for this host" >&2; exit 1; }
+  echo "aws is missing: it is a profile tool (nix/modules/core/default.nix, package awscli2); run 'home-manager switch' for this host" >&2; exit 1; }
 terraform version | head -1   # must report Terraform v1.17.1
 aws --version               # must report aws-cli/2.36.31
 ```

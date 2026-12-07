@@ -18,8 +18,9 @@
 #     user unit holds no capabilities, and OpenBao refuses to start when it
 #     cannot lock memory. The trade is that the server's heap can be swapped;
 #     on a single-user lab box with no swap pressure that is the honest cost.
-#   - both listeners are above 1024 — 8200/8201 were free on the lab when the
-#     preflight checked — so binding them needs no privilege either.
+#   - every port is above 1024 — 8200/8201 were free on the lab when the
+#     preflight checked, and 8210/8211 are the tailnet hop's pair — so binding
+#     them needs no privilege either.
 #
 # Unsealing is a separate oneshot (`openbao-unseal.service`, S03), not something
 # the server does to itself. `bao operator init` output is custody material: the
@@ -45,6 +46,33 @@ let
   # in the units — HCL expands neither `~` nor XDG variables.
   dataDir = "${home}/.local/share/openbao";
   stateDir = "${home}/.local/state/openbao";
+
+  # Two loopback listeners, and the reason there are two. Remote clients reach
+  # OpenBao through `tailscale serve` (openbao-serve.service below), which ends
+  # TLS at the tailnet certificate and forwards plain HTTP over loopback. For the
+  # audit log to name the real caller, the listener Serve forwards to has to
+  # trust Serve's X-Forwarded-For — and it then has to *require* that header, or
+  # the trust means nothing. A client on this host sends no such header, so it
+  # needs a listener that does not ask for one. Hence:
+  #
+  #   local      127.0.0.1:8200  no forwarded-for settings. The CLI on this host
+  #                              (BAO_ADDR), the unseal oneshot, the snapshot
+  #                              timer, the agents/fleet-token scripts and the
+  #                              fleet provisioner (`openbao.address` in its
+  #                              service.yaml) all stay here, unchanged.
+  #   forwarded  127.0.0.1:8210  Serve's backend and nothing else. A request
+  #                              without X-Forwarded-For, or from a peer other
+  #                              than 127.0.0.1, is refused with 400.
+  localAddr = "127.0.0.1:8200";
+  localClusterAddr = "127.0.0.1:8201";
+  forwardedAddr = "127.0.0.1:8210";
+  # Explicit, so it is visible: OpenBao binds a cluster port for every tcp
+  # listener, defaulting to the API port + 1 when this is unset.
+  forwardedClusterAddr = "127.0.0.1:8211";
+  localUrl = "http://${localAddr}";
+
+  # The tailnet side of the hop: https://<homelab tailnet name>:8200.
+  servePort = 8200;
 
   # Every unit in this tree starts with the profile on PATH, so a tool the
   # profile owns resolves instead of falling through to an apt copy.
@@ -101,23 +129,44 @@ let
     # trade this accepts.
     disable_mlock = true
 
-    # Loopback, because every client is local: the CLI on this host, and the
-    # AppRole consumer that S05 runs here too.
-    api_addr     = "http://127.0.0.1:8200"
-    cluster_addr = "http://127.0.0.1:8201"
+    # api_addr stays on the local listener, although remote clients use
+    # https://<homelab tailnet name>:${toString servePort}. It is what a node
+    # advertises to other nodes for client redirection, and what plugin
+    # backends call back into. This is one node, so there is no standby to
+    # redirect from, and a plugin call sent out through Serve would hairpin onto
+    # the forwarded listener. Remote clients set BAO_ADDR themselves and are
+    # never redirected.
+    api_addr     = "${localUrl}"
+    cluster_addr = "http://${localClusterAddr}"
 
-    # TLS is OFF, and that holds only while every client is local. The listener
-    # binds 127.0.0.1, so no packet leaves the loopback interface and nothing
-    # off-box can observe the traffic or reach the API. The first client that is
-    # not on this host — a remote agent, another machine's AppRole login, a proxy
-    # in front of the API — makes this stanza wrong, and a certificate has to
-    # exist before that client connects. Until then, reach the API from elsewhere
-    # over an ssh tunnel (`ssh -L 8200:127.0.0.1:8200 homelab`), which keeps the
-    # wire local.
+    # Every listener binds 127.0.0.1, so no plaintext leaves the loopback
+    # interface. TLS for remote clients ends in tailscaled, at the tailnet
+    # certificate `tailscale serve` holds; the only plaintext hop is tailscaled
+    # to the forwarded listener, over loopback. Nothing here binds the tailnet
+    # address or 0.0.0.0, so the tailnet ACL decides who reaches Serve's port.
+
+    # local: clients on this host. No forwarded-for settings, so a request is
+    # attributed to its own loopback peer (127.0.0.1 in the audit log).
     listener "tcp" {
-      address         = "127.0.0.1:8200"
-      cluster_address = "127.0.0.1:8201"
+      address         = "${localAddr}"
+      cluster_address = "${localClusterAddr}"
       tls_disable     = true
+    }
+
+    # forwarded: `tailscale serve`'s backend only. tailscaled *sets*
+    # X-Forwarded-For to the caller's tailnet address (one value, never an
+    # append; the client's own header is stripped first — docs/secrets.md,
+    # "OpenBao on the tailnet"), so hop_skips stays at its default 0 and the
+    # audit log's remote_address is that tailnet address. A request from any
+    # peer but 127.0.0.1, or without the header, is refused rather than served
+    # under the proxy's address.
+    listener "tcp" {
+      address                               = "${forwardedAddr}"
+      cluster_address                       = "${forwardedClusterAddr}"
+      tls_disable                           = true
+      x_forwarded_for_authorized_addrs      = "127.0.0.1"
+      x_forwarded_for_reject_not_present    = true
+      x_forwarded_for_reject_not_authorized = true
     }
 
     # The audit device is declarative, not an API call: OpenBao 2.7 refuses
@@ -177,7 +226,9 @@ let
   # ACL guard still refused those endpoints. This document supersedes `fleet-run`
   # for this token and is the only policy the token needs.
   #
-  # One `sys/` path, narrowed to `fleet-policy-*`, and no `sys/*`. The host-facing
+  # One `sys/` path, narrowed to `fleet-policy-*`, and no `sys/*`; likewise one
+  # AppRole path, narrowed to `fleet-host-*`, and no `auth/approle/role/*`, so
+  # the token cannot reach the workstation or agent roles. The host-facing
   # policy document (`ops/provision/internal/domain/identity.go`) explicitly
   # denies `sys/policies/acl*` and `auth/approle/role/*` to hosts, so nothing here
   # reaches a host token — this is the management token's own grant.
@@ -203,11 +254,19 @@ let
       capabilities = ["sudo", "update"]
     }
 
-    # The AppRole the service creates for a host, and the SecretID endpoints under
-    # it (`/secret-id`, `/secret-id-accessor/destroy`): the trailing `*` matches
-    # the rest of the path, which is why one rule covers minting, reading, and
-    # deleting the whole identity.
-    path "auth/approle/role/*" {
+    # The AppRoles the service creates for a host, and the SecretID endpoints
+    # under them (`/secret-id`, `/secret-id-accessor/destroy`). Narrowed to the
+    # provisioner's own `fleet-host-` prefix (`HostRolePrefix` and
+    # `roleNamePattern` in ops/provision/internal/domain/identity.go): the
+    # trailing `*` is a prefix match, so one rule still covers writing, reading,
+    # deleting, and minting a SecretID for `fleet-host-<id>`, and nothing else.
+    # A bare `auth/approle/role/*` would also reach the workstation roles
+    # (`host-devbox`, `host-homelab`, `host-macbook`, openbao-hosts.sh) and the
+    # agent roles (`pi-*`, openbao-agents.sh): this token could mint a SecretID
+    # for, or rebind the CIDRs of, the homelab's own role and then read the
+    # homelab's secrets. The service never LISTs `auth/approle/role` itself, so
+    # there is no grant on the directory.
+    path "auth/approle/role/fleet-host-*" {
       capabilities = ["create", "read", "update", "delete", "list"]
     }
 
@@ -292,10 +351,54 @@ let
     }
   '';
 
-  # The config the server reads, and the same derivation the unit names as a
-  # reload trigger, so a change to any stanza actually reaches the running
-  # process.
-  configFile = pkgs.writeText "openbao.hcl" configText;
+  # The workstations that log in to OpenBao as themselves, one AppRole each
+  # (mission openbao-secret-delivery, S02). An entry renders
+  # `~/.config/openbao/policies/host-<name>.hcl` from openbao-host-policy.hcl,
+  # and `openbao-hosts converge` turns it into the role `host-<name>`: a 15
+  # minute token, a SecretID with no expiry, both bound to the host's tailnet
+  # /32. The credential lives in that host's own sops file as
+  # `openbao-approle.json` (`just bao-rotate HOST`). Fleet hosts are not here:
+  # they keep the AppRole the provisioner creates (`fleet-host-<id>`).
+  # scripts/test-sops-secrets.py reads this list.
+  hosts = [
+    "devbox"
+    "homelab"
+    "macbook"
+  ];
+
+  # Shared KV paths a host may read beyond its own tree, as data: host name ->
+  # paths under `secret/` (KV v2 logical paths, no `*`). The template stays one
+  # text for every host, and each grant here is an exact path, read only, plus
+  # its metadata. Kept in JSON so scripts/test-bao-hosts.sh loads the same grants
+  # the cluster gets. S03 gives the lab the Open Gateway key (Pi's wrapper reads
+  # it through bao-exec); S05 extends it to the devbox, the Mac and the fleet.
+  hostSharedReads = builtins.fromJSON (builtins.readFile ./openbao-host-shared.json);
+
+  sharedReadRules =
+    host:
+    lib.concatMapStrings (
+      path:
+      # An exact KV path: no glob, no `..`, nothing that widens the grant.
+      assert lib.assertMsg (
+        builtins.match "[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*" path != null
+        && !lib.hasInfix ".." path
+      ) "openbao-host-shared.json: '${path}' for ${host} is not an exact KV path";
+      ''
+
+      # Shared path, granted to this host in nix/services/openbao-host-shared.json.
+      path "secret/data/${path}" {
+        capabilities = ["read"]
+      }
+      path "secret/metadata/${path}" {
+        capabilities = ["read"]
+      }
+    ''
+    ) (hostSharedReads.${host} or [ ]);
+
+  hostPolicy =
+    host:
+    builtins.replaceStrings [ "@HOST@" ] [ host ] (builtins.readFile ./openbao-host-policy.hcl)
+    + sharedReadRules host;
 
   # `writeShellApplication` renders the script body into a store path with a
   # shebang, `set -euo pipefail`, and a PATH built from runtimeInputs, so the
@@ -361,6 +464,57 @@ let
     ];
     text = builtins.readFile ./openbao-agents.sh;
   };
+
+  # The per-host AppRoles: converge, mint, prune, status. Like openbao-agents
+  # it reads the policy files the flake renders, so the host set is the `hosts`
+  # list above. No tailscale in runtimeInputs: the lab's own /usr/bin/tailscale
+  # resolves the /32 (a profile CLI against the apt daemon is the mismatch the
+  # serve unit avoids).
+  hostsScript = pkgs.writeShellApplication {
+    name = "openbao-hosts";
+    # sops and python3 for `seed` (S04): the env keys of the lab's sops file are
+    # read through `sops exec-file` and parsed into KV fields.
+    runtimeInputs = with pkgs; [
+      openbao
+      jq
+      coreutils
+      gnugrep
+      gnused
+      sops
+      python3
+    ];
+    text = builtins.readFile ./openbao-hosts.sh;
+  };
+
+  # `tailscale serve` for the forwarded listener. The mapping reaches the script
+  # through the unit's Environment, not baked into it, so the published port and
+  # backend are readable at evaluation time and the offline test can check that
+  # Serve targets the one listener that trusts X-Forwarded-For.
+  #
+  # The CLI that talks to the daemon it ships with: the lab's tailscaled comes
+  # from apt with /usr/bin/tailscale beside it, and the profile's copy is only
+  # the fallback (the fleet layer's rule — a newer CLI against an older daemon is
+  # how a Serve call fails for no visible reason). `tailscale wait` first,
+  # because a user unit can start before tailscaled has reconnected, and a
+  # oneshot that failed in that window stays failed.
+  serveScript = pkgs.writeShellScript "openbao-serve" ''
+    set -eu
+    cli=/usr/bin/tailscale
+    [ -x "$cli" ] || cli=${pkgs.tailscale}/bin/tailscale
+    case "''${1:-}" in
+      start)
+        "$cli" wait
+        exec "$cli" serve --bg --https="$OPENBAO_SERVE_PORT" "$OPENBAO_SERVE_TARGET"
+        ;;
+      stop)
+        exec "$cli" serve --https="$OPENBAO_SERVE_PORT" off
+        ;;
+      *)
+        echo "usage: openbao-serve start|stop" >&2
+        exit 2
+        ;;
+    esac
+  '';
 in
 {
   # `bao` on PATH is what makes the operator commands in the runbook — and the
@@ -382,6 +536,10 @@ in
     # user can already read, and the agent secrets, which come through
     # `sops exec-env` on this host.
     agentsScript
+    # The per-host AppRoles (docs/secrets.md, "One access file per host"). The
+    # root token comes from the same escrow; a SecretID goes to a file or a
+    # pipe, never to a terminal.
+    hostsScript
     # The management token the fleet provisioning service reads. It needs the
     # root token for the length of one `bao token create`, which the login user
     # can already read, and it writes a token — never prints one.
@@ -389,26 +547,35 @@ in
   ];
 
   xdg.configFile = {
-    "openbao/openbao.hcl".source = configFile;
+    # `text`, so the rendered config is readable at evaluation time
+    # (scripts/test-openbao-listeners.py asserts on it without a build).
+    "openbao/openbao.hcl".text = configText;
     "openbao/policies/periodic-snapshot.hcl".text = snapshotPolicy;
     # Declared, reviewed, and loaded from here; `openbao-fleet-token` reads the
     # same list the cluster is given.
     "openbao/policies/fleet-provision-service.hcl".text = fleetProvisionServicePolicy;
-  } // lib.listToAttrs (
+  }
+  // lib.listToAttrs (
     map (agent: {
       name = "openbao/policies/agent-${agent}.hcl";
       value.text = agentPolicy agent;
     }) agents
+  )
+  // lib.listToAttrs (
+    map (host: {
+      name = "openbao/policies/host-${host}.hcl";
+      value.text = hostPolicy host;
+    }) hosts
   );
 
   # Every `bao` command on this host talks to the local server. Home Manager
   # writes this into hm-session-vars.sh, which ~/.zshenv sources for shells that
   # never read ~/.zprofile — including the one sshd starts for `ssh homelab
   # 'bao status'`.
-  home.sessionVariables.BAO_ADDR = "http://127.0.0.1:8200";
+  home.sessionVariables.BAO_ADDR = localUrl;
 
-  # Two secrets this module reads, both declared in nix/modules/remote/homelab.nix
-  # (the file that names the secrets file they live in) at mode 0400:
+  # Two secrets this module reads, both declared in
+  # nix/modules/control-plane/default.nix at mode 0400:
   #   openbao-init.json         `bao operator init` output: five unseal shares,
   #                             threshold 3, and the root token. Escrowed the
   #                             minute it was produced. Read by
@@ -427,7 +594,9 @@ in
       # restart. SIGHUP is the reload OpenBao documents for exactly this
       # (listeners and audit devices); unlike a restart it does not re-seal the
       # node.
-      X-Reload-Triggers = [ configFile ];
+      # The trigger is the store file Home Manager renders from `configText`, so
+      # a change to any stanza actually reaches the running process.
+      X-Reload-Triggers = [ config.xdg.configFile."openbao/openbao.hcl".source ];
     };
     Service = {
       Type = "simple";
@@ -444,6 +613,50 @@ in
       # No sops dependency on purpose: a server that cannot unseal itself needs
       # neither a share nor a token to run.
       Environment = [ "PATH=${unitPath}" ];
+      StandardOutput = "journal";
+      StandardError = "journal";
+    };
+    Install.WantedBy = [ "default.target" ];
+  };
+
+  # Publishes the forwarded listener as https://<homelab tailnet name>:8200.
+  # `--bg` stores the mapping in tailscaled and replaces whatever that port had,
+  # so a restart re-asserts the same state rather than appending; stop turns off
+  # this one port and leaves any other Serve mapping on the host alone.
+  #
+  # Prerequisites, each a one-time owner action (the lab user has no sudo):
+  #   - the tailnet has MagicDNS and HTTPS certificates enabled (admin console,
+  #     DNS page), or Serve cannot obtain the tailnet certificate;
+  #   - `sudo tailscale set --operator=$USER` on the lab, so this user unit may
+  #     configure Serve at all. Without it the unit fails and logs why, which
+  #     is the honest state: OpenBao is up on loopback and simply unpublished.
+  # The tailnet policy, not this unit, decides who reaches the port (the grant
+  # is drafted in the mission artifact for S01).
+  #
+  # Not `PartOf=openbao.service`: a server restart must not unpublish the port,
+  # and a mapping whose backend is briefly down is the less surprising state.
+  systemd.user.services.openbao-serve = {
+    Unit = {
+      Description = "Publish OpenBao on the tailnet through Tailscale Serve";
+      After = [
+        "network-online.target"
+        "openbao.service"
+      ];
+      Wants = [ "network-online.target" ];
+    };
+    Service = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "/bin/bash ${serveScript} start";
+      # The leading `-` keeps a stop from failing when tailscaled is gone.
+      ExecStop = "-/bin/bash ${serveScript} stop";
+      Restart = "on-failure";
+      RestartSec = 5;
+      Environment = [
+        "PATH=${unitPath}"
+        "OPENBAO_SERVE_PORT=${toString servePort}"
+        "OPENBAO_SERVE_TARGET=http://${forwardedAddr}"
+      ];
       StandardOutput = "journal";
       StandardError = "journal";
     };
@@ -499,7 +712,7 @@ in
       # secret. No share, threshold included, is ever an environment value.
       Environment = [
         "PATH=${unitPath}"
-        "BAO_ADDR=http://127.0.0.1:8200"
+        "BAO_ADDR=${localUrl}"
         "OPENBAO_INIT_FILE=%h/.config/sops-nix/secrets/openbao-init.json"
       ];
       StandardOutput = "journal";
@@ -528,7 +741,7 @@ in
       ExecStart = "/bin/bash ${snapshotScript}/bin/openbao-snapshot --recipient ${adminRecipient}";
       Environment = [
         "PATH=${unitPath}"
-        "BAO_ADDR=http://127.0.0.1:8200"
+        "BAO_ADDR=${localUrl}"
         # The token is a periodic, snapshot-only token, not an unseal share: it
         # can read sys/storage/raft/snapshot and nothing else. It reaches the
         # script as a file path, so it never appears in the unit's argv.

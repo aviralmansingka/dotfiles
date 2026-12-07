@@ -72,8 +72,8 @@ PROFILE_PATHS = [
 # Last resort, see the module docstring.
 NIX_SOPS_ATTR = "nixpkgs#sops"
 
-# The same two directories `scripts/nix-deploy` puts ahead of PATH before it runs
-# nix on a target: a login shell can resolve an old system package whose store
+# The same two directories scripts/bootstrap.sh puts ahead of PATH before it runs
+# nix: a login shell can resolve an old system package whose store
 # that user cannot write (`creating directory '/nix/store/tmp-…': Permission
 # denied`), while the profile's nix builds fine. Prefer the profile.
 NIX_PATHS = [

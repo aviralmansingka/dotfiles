@@ -1,5 +1,7 @@
 # Rex ↔ Herdr coupling audit
 
+Status: historical audit; the Herdr pieces it names have since been removed.
+
 **Scope:** everything in `~/dotfiles` that links to Herdr.
 **Question:** can it work under Rex, and what must change?
 **Method:** five parallel read-only scout passes (nvim, pi extensions, skills, install/config, tests/docs), plus two live checks against the running Rex server.
@@ -37,7 +39,7 @@ Three themes account for most `partial` verdicts:
 
 | Path | Herdr coupling | Possible? | Change needed |
 | --- | --- | --- | --- |
-| `install.sh` (stow + plugin block) | Stows `herdr`; installs integrations, Flash, annotate | yes | Replace the guarded Herdr block with `rex server start`, and drop the `stow herdr` line. |
+| `install.sh` (stow + plugin block) | Stows `herdr`; installs integrations, Flash, annotate | yes | Replace the guarded Herdr block with `rex server start`, and drop the line that stows the herdr package. |
 | `install.sh` (lines 51-56) | Curl-installs the Herdr binary | yes | Delete; Rex installs as a macOS app. |
 | `herdr/.config/herdr/config.toml` | Entire file: keybindings, theme, workspace picker | no | Delete; Rex config is the stowed `rex/.config/rex/init.lua`. |
 | `herdr/.config/herdr/plugins/config/youguanxinqing.herdr-flash/config.toml` | Flash plugin colours | no | Delete with the rest of `herdr/`. |
@@ -56,7 +58,7 @@ Fresh Rex-only install would miss: the nvim sidebar and annotate-review workflow
 
 | File | Kind | Herdr coupling | Possible? | Change needed |
 | --- | --- | --- | --- | --- |
-| `agents/.agents/skills/tuicr/tuicr-wrapper-herdr.sh` | code | `pane split/run/close`, `pane wait-output --match` | yes (corrected) | Rewrite against `rex split/send/close`; replace `wait-output` with `rex wait` plus `last_exit`, guarding the ambiguous exit code 1. |
+| the removed Herdr tuicr wrapper (deleted in 4b671af) | code | `pane split/run/close`, `pane wait-output --match` | yes (corrected) | Rewrite against `rex split/send/close`; replace `wait-output` with `rex wait` plus `last_exit`, guarding the ambiguous exit code 1. |
 | `agents/.agents/skills/nvim/nvim-open.sh` | code | `workspace list`, `pane current/list/process-info/send-text/neighbor/focus/split/run` | partial | Map to `rex block ls/inspect`, `rex split`, `rex send`; `pane neighbor` geometry has no Rex equivalent. |
 | `agents/.agents/skills/nvimr/nvimr` | code | `pane list/process-info/current` for socket discovery | yes | Swap to `rex block ls/inspect`; the socket-glob fallback already covers Herdr-absent. |
 | `agents/.agents/skills/visualize/SKILL.md` | prose recipe | `pane split/run/close/read`, keyed on `HERDR_ENV` | yes | Replace with `rex split/send/capture/close`, gated on `REX_BLOCK`. |
@@ -72,26 +74,26 @@ Fresh Rex-only install would miss: the nvim sidebar and annotate-review workflow
 | --- | --- | --- | --- | --- |
 | `scripts/test-gh-dash-open-pr.sh` | CI | Fake `herdr` records `create/open/pane-run` argv | partial | Fake `rex` covering `window new/split/send` instead. |
 | `scripts/test-install-smoke.sh` | CI | Guards for integration install | partial | Drop Herdr guards, add Rex guards; keep the dynamic PATH-fake pattern. |
-| `scripts/verify-nvim.lua` | CI | Asserts backend == `herdr` and its methods | partial | Assert a rex-backed backend; needs the backend module first. |
-| `scripts/verify-nvim` | runner | `sidekick-herdr-live` needs a running Herdr server | partial | Add `sidekick-rex-live` using `rex events`/`rex block ls`. |
+| the removed nvim verifier spec (deleted in 6db34f5) | CI | Asserts backend == `herdr` and its methods | partial | Assert a rex-backed backend; needs the backend module first. |
+| the removed nvim verifier runner (deleted in 6db34f5) | runner | `sidekick-herdr-live` needs a running Herdr server | partial | Add `sidekick-rex-live` using `rex events`/`rex block ls`. |
 | `scripts/test-nvim-headless.sh` | CI | Runs `herdr_agent_send_spec.lua` and `rex_agent_send_spec.lua` | done | — |
-| `scripts/test-nvim-picker.sh` | CI | Stubs herdr workspace resolution | partial | Stub rex session/block resolution. |
-| `scripts/test-nvim-send.sh` | CI | Tests Herdr adapter verbs | partial | Port to `rex send`/`send-key` payloads. |
-| `scripts/test-nvim-workspaces.sh` | CI | Stubs `herdr.call`, workspace snapshot/reconcile | partial | Workspace-per-repo is Herdr-specific; test Rex tab bookkeeping instead. |
-| `scripts/test-sidekick-view-focus.lua` | CI | Stubs `Herdr.call`, registers `backends.herdr` | partial | Retarget to a `backends.rex` stub. |
+| the removed nvim picker test script (deleted in 6db34f5) | CI | Stubs herdr workspace resolution | partial | Stub rex session/block resolution. |
+| the removed nvim send test script (deleted in 6db34f5) | CI | Tests Herdr adapter verbs | partial | Port to `rex send`/`send-key` payloads. |
+| the removed nvim workspaces test script (deleted in 6db34f5) | CI | Stubs `herdr.call`, workspace snapshot/reconcile | partial | Workspace-per-repo is Herdr-specific; test Rex tab bookkeeping instead. |
+| the removed Sidekick view-focus test (deleted in 6db34f5) | CI | Stubs `Herdr.call`, registers `backends.herdr` | partial | Retarget to a `backends.rex` stub. |
 | `scripts/test-child-stdio.py` | CI | Fake herdr, `HERDR_ENV` dispatch | partial | Fake `rex`, dispatch on `REX_SESSION`/`REX_BLOCK`. |
 | `scripts/test-ci-self.mjs` | CI | Declares herdr config as a trigger | partial | Remove or repoint to the rex config path. |
 | `scripts/test-repo-parity.py` | CI | Checks herdr TOML keys | partial | Swap for rex config checks; drop the stale hook reference. |
 | `scripts/test-config-lint.py` | CI | Vendored herdr TOML key allow-list | no | Delete with the herdr config. |
-| `scripts/test-herdr-clean-handoff.sh` | CI | Exercises the handoff helper | no | Retire with Herdr; no Rex equivalent. |
-| `scripts/test-herdr-flash-copy.sh` | CI | Tests the Flash OSC52 bridge | no | Retire, or re-home `wl-copy` without herdr paths. |
-| `scripts/test-herdr-annotate-install.py` | CI | Fake herdr plugin link/install | no | Retire with the pilot. |
-| `scripts/install-herdr-annotate` | runtime | Installs Herdr plugins | no | Remove with the migration. |
+| the removed herdr clean-handoff test script (deleted in 4b671af) | CI | Exercises the handoff helper | no | Retire with Herdr; no Rex equivalent. |
+| the removed herdr Flash copy test script (deleted in 4b671af) | CI | Tests the Flash OSC52 bridge | no | Retire, or re-home `wl-copy` without herdr paths. |
+| the removed herdr annotate install test (deleted in 4b671af) | CI | Fake herdr plugin link/install | no | Retire with the pilot. |
+| the removed herdr annotate installer (deleted in 4b671af) | runtime | Installs Herdr plugins | no | Remove with the migration. |
 | `scripts/verify-herdr-attachment-leases-*` | CI | Execute frozen lease scenarios | no | Retire with the contract family. |
 | `scripts/fixtures/herdr-attachment-leases-{v1,v2,v3}` | fixture | Herdr session-source ids | no | Archive with the contracts. |
 | `docs/contracts/herdr-attachment-leases-v{0..3}.json` | contract | Herdr as session authority | no | Archive; the authority model is unimplemented under Rex. |
-| `docs/adr/0002-share-herdr-workspace-per-repository.md` | ADR | One workspace per repo, worktree cardinality | partial | Mark superseded; the worktree half now lives in the worktree tool. |
-| `docs/adr/0003-keep-attachment-authority-in-herdr.md` | ADR | Herdr owns session identity and arbitration | no | Record as superseded; the premise is contradicted. |
+| the removed ADR 0002, share a Herdr workspace per repository (deleted in 4b671af) | ADR | One workspace per repo, worktree cardinality | partial | Mark superseded; the worktree half now lives in the worktree tool. |
+| the removed ADR 0003, keep attachment authority in Herdr (deleted in 4b671af) | ADR | Herdr owns session identity and arbitration | no | Record as superseded; the premise is contradicted. |
 | `docs/adr/0004-require-holder-consent-for-healthy-lease-transfer.md` | ADR | Lease transfer consent | no | Supersede; Rex has no lease concept. |
 | `docs/herdr-attachment-leases-*.md` | spec | Full lease language | no | Archive, marked superseded. |
 | `docs/ci-test-surfaces.md` | prose | `HERDR_ENV`/`HERDR_PANE_ID` dispatch matrix | partial | Rewrite dispatch rows to `REX_SESSION`/`REX_BLOCK`; keep the hermetic fake-binary rule. |

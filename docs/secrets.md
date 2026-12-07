@@ -11,12 +11,11 @@ copy: what is true now, and what to type.
 
 | Piece | Where it is |
 | --- | --- |
-| Ciphertext | `secrets/homelab.yaml`, `secrets/probe.yaml` — tracked, one sops file per host |
+| Ciphertext | `secrets/homelab.yaml` — tracked, one sops file per host; devbox's and macbook's own sops files, one per host beside it, do not exist yet: the owner creates each with its first `just bao-rotate` (see "One access file per host" and `docs/missions/openbao-secret-delivery/step-02.md`) |
 | Recipients | `.sops.yaml`, one `creation_rules` entry per file, `path_regex` anchored at the file name |
 | admin identity | this Mac, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, recipient `age1pnuqwh5esr7cfz6q7re5xf8rjch47twtrmfpgxtgsgclf9h50edshlf3hg` |
 | lab identity | the homelab, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, `avirus:avirus`, recipient `age12yxjvnql2ecdrsd9jz465zhs3n6expd79jzksjf2ntjhxmsry90qmv85my` |
-| probe identity | minted by cloud-init on first boot (`ops/terraform/probe.tf`), `~/.config/sops/age/keys.txt`, 0600, owner `ubuntu`; its recipient is not in `.sops.yaml` yet |
-| Consumer secrets | `pi-stt-worker.env` (229 B), `pi-telegram.env` (1448 B), `pi-whatsapp.env` (390 B) — keys of `secrets/homelab.yaml`, declared in `nix/modules/remote/homelab.nix` with `mode = "0400"` |
+| Consumer secrets | in OpenBao KV since S04 of openbao-secret-delivery (see "Moving the homelab's secrets into OpenBao"). The seven env keys of `secrets/homelab.yaml` they came from (`pi-stt-worker.env` 229 B, `pi-telegram.env` 1448 B, `pi-whatsapp.env` 390 B, and four more) stay, still declared in `nix/modules/control-plane/default.nix`, until the owner deletes them |
 | Guard | `just secrets-check` — offline, key-free, no sops binary |
 | CI guard | `scripts/test-sops-secrets.py` (see `docs/ci-tests/sops-secrets.md`) |
 
@@ -41,12 +40,12 @@ Two consequences the runbooks rely on:
 
 - A host decrypts with the key file its profile names. The remote profile
   names `~/.config/sops/age/keys.txt` for every Linux host
-  (`nix/modules/remote/default.nix`), the MacBook names the same path for the
+  (`nix/modules/linux/default.nix`), the MacBook names the same path for the
   admin key (`nix/modules/macbook/home.nix`). The SSH host key is **not** fleet
   identity any more.
 - **Editing a secrets file changes nothing on a host** until the next
-  activation. The value reaches the host at `just deploy`, and the running
-  process picks it up only at a `systemctl --user restart`.
+  activation. The value reaches the host at the next `just switch` run on that
+  host, and the running process picks it up only at a `systemctl --user restart`.
 
 ### What not to type on this Mac
 
@@ -92,9 +91,6 @@ an unproven key.
 
 - the homelab: append the recipient to the `secrets/homelab.yaml` rule in
   `.sops.yaml`, keeping the admin recipient;
-- the probe: `just secrets-probe-recipient` prints its recipient and
-  `just secrets-probe-add` writes it into the rule, then re-wraps the file.
-  `--dry-run` prints the plan and changes nothing;
 - a new host that needs its own file: add a `creation_rules` entry whose
   `path_regex` is anchored at the file name, **and** the file itself, **and**
   the module that names it (`sops.defaultSopsFile`, plus `sops.secrets` with
@@ -112,7 +108,7 @@ grep -o 'recipient: age1[a-z0-9]*' secrets/homelab.yaml | sort -u
 
 `updatekeys` re-wraps the existing data key; no value is touched. Expected:
 sops reports the file updated, `just secrets-check` prints
-`ok secrets/homelab.yaml`, `ok secrets/probe.yaml` and the admin recipient
+`ok secrets/homelab.yaml` and the admin recipient
 line, and the grep lists exactly the recipients the rule now carries — the new
 one included. If the grep is missing it, the rule was edited and the file was
 not re-wrapped; the guard fails with the same message.
@@ -120,15 +116,20 @@ not re-wrapped; the guard fails with the same message.
 `-y` is not cosmetic: without it sops asks `Is this okay? (y/n)` and a
 non-interactive caller reads that as a failure.
 
-**4. Deploy.**
+**4. Switch the host.** Push the commit, then on the host itself, in its
+checkout:
 
 ```sh
-just deploy remote <host>
+cd ~/dotfiles && git pull --ff-only && just switch
 ```
 
-Expected: `==> switch complete on <host>` and exit 0. A new host needs the
-`secrets/` directory in the staged tree — it is, `secrets` is in the deploy
-tree.
+Expected: `profile: <profile> (from …/.config/fleet/profile)`, a
+`generation:` line, and exit 0. A host with no Nix or checkout yet runs
+`scripts/bootstrap.sh <profile>` from a fresh clone instead, which installs Nix
+and does the first switch. A provisioned fleet host is never switched again: it
+stays on the revision it was created at, so a recipient change for one means a
+new host at the new revision (the provisioner runs `bootstrap.sh` there with
+profile `fleet`).
 
 **5. Prove it on the host.** A `0400` secret is the acceptance item; sizes are
 the three migrated env files.
@@ -183,19 +184,22 @@ Expected: the two digests are identical, and `wc -c` prints the new byte count
 against the 1448 the old value had. A digest mismatch means the editor saved
 something else — reopen with `just secrets-edit` and fix it before committing.
 
-**3. Commit, deploy, restart the consumer.** The change is inert until both
-halves run:
+**3. Commit, switch the host, restart the consumer.** The change is inert
+until both halves run:
 
 ```sh
-git add secrets/homelab.yaml && git commit -m "sops: rotate <name>"
-just deploy remote homelab
+git add secrets/homelab.yaml && git commit -m "sops: rotate <name>" && git push
+# on homelab, in its checkout:
+cd ~/dotfiles && git pull --ff-only && just switch
+# back here:
 ssh homelab 'systemctl --user restart pi-telegram; sleep 5;
   systemctl --user is-active pi-telegram;
   stat -c "%a %U %s" "$(readlink -f ~/.config/sops-nix/secrets/pi-telegram.env)";
   journalctl --user -u pi-telegram --since "-2 min" --no-pager | tail -5'
 ```
 
-Expected: `==> switch complete on homelab`; `restart` exit 0; `active`; the
+Expected: `just switch` prints `profile: homelab` and a `generation:` line;
+`restart` exit 0; `active`; the
 `400 avirus <new size>` line; and a journal whose last lines include
 `Started pi-telegram.service - Pi over Telegram daemon.` with no
 `Failed to load environment file`.
@@ -213,7 +217,8 @@ SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt just secrets-rotate secrets/homela
 just secrets-check
 ```
 
-Expected: `ok secrets/homelab.yaml`, then the same deploy and restart as step 3.
+Expected: `ok secrets/homelab.yaml`, then the same `just switch` on the host and
+restart as step 3.
 Rotating needs a recipient identity on the machine that runs it; the admin key
 is that identity here.
 
@@ -245,7 +250,6 @@ if it is dropped.
 
 ```sh
 sops updatekeys -y secrets/homelab.yaml
-sops updatekeys -y secrets/probe.yaml      # only if its rule held the old key
 just secrets-check
 grep -o 'recipient: age1[a-z0-9]*' secrets/homelab.yaml | sort -u
 ```
@@ -265,11 +269,14 @@ Expected: a failure —
 `Recovery failed because no master key was able to decrypt the file.` — and
 nothing on stdout. If it decrypts, that file was not re-wrapped in step 4.
 
-**6. Prove no consumer broke.** Deploy and check every consumer, because a
-re-wrap that missed one file leaves that host unable to decrypt at activation:
+**6. Prove no consumer broke.** Switch each host and check every consumer,
+because a re-wrap that missed one file leaves that host unable to decrypt at
+activation:
 
 ```sh
-just deploy remote homelab
+# on homelab, in its checkout, after pushing the re-wrapped files:
+cd ~/dotfiles && git pull --ff-only && just switch
+# back here:
 ssh homelab 'systemctl --user show sops-nix -p Result -p ExecMainStatus;
   systemctl --user is-active pi-stt-worker pi-telegram pi-whatsapp;
   for s in pi-stt-worker pi-telegram pi-whatsapp; do
@@ -320,7 +327,7 @@ empty file that passed a `stat` check.
 **3. Put the new recipient on every rule** in `.sops.yaml`, in place of the
 lost one. The lab's recipient (`age12yxjv…`) stays where it is.
 
-**4. Re-wrap both files.** Neither can use the lost key, so the wrap has to
+**4. Re-wrap the file.** It cannot use the lost key, so the wrap has to
 run where a surviving recipient identity lives.
 
 *`secrets/homelab.yaml` — the lab's key still reads it,* so re-wrap on the
@@ -341,59 +348,219 @@ values are unrecoverable: rebuild it from the plaintext sources with
 `sops encrypt --age <recipients>`, as S02 did from the lab's env files, then
 confirm every consumer key is present.
 
-*`secrets/probe.yaml` — nothing reads it,* because its rule carried only the
-lost admin key. Rebuild the dummy value the record names:
-
-```sh
-umask 077
-printf 'dummy: probe-rebuilt-after-admin-key-remint\n' > /tmp/probe.plain.yaml
-sops encrypt --filename-override secrets/probe.yaml \
-  --input-type yaml --output-type yaml /tmp/probe.plain.yaml > secrets/probe.yaml
-shred -u /tmp/probe.plain.yaml 2>/dev/null || rm -f /tmp/probe.plain.yaml
-```
-
-`--filename-override` matters: `path_regex` matches the tracked path, not the
-temporary file. When a probe instance exists, `just secrets-probe-add` gives it
-a recipient and the next rebuild is a re-wrap instead.
-
 **5. Verify, then back the new key up before anything uses it.**
 
 ```sh
 just secrets-check
-SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt sops decrypt secrets/probe.yaml
 SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt \
   sops decrypt --extract '["pi-telegram.env"]' secrets/homelab.yaml | wc -c
 ```
 
-Expected: `ok secrets/homelab.yaml`, `ok secrets/probe.yaml` and the new admin
-recipient on the guard's last line; `dummy: probe-rebuilt-after-admin-key-remint`;
-and `1448` for the lab's file. Then **copy the key file into 1Password**
-before the next deploy, before the next secret, before anything else touches
+Expected: `ok secrets/homelab.yaml` and the new admin recipient on the guard's
+last line, and `1448` for the lab's file. Then **copy the key file into 1Password**
+before the next switch, before the next secret, before anything else touches
 it. One copy on one disk is exactly the state that cost the fleet the previous
 identity, and no repository change can fix it.
 
-**6. Deploy and prove the consumers** with runbook 3 step 6.
+**6. Switch the hosts and prove the consumers** with runbook 3 step 6 (`just
+switch` on each host).
+
+## OpenBao on the tailnet
+
+OpenBao on the homelab (`nix/services/openbao.nix`) binds loopback only, on
+two listeners:
+
+| Listener | Who uses it | Forwarded-for |
+| --- | --- | --- |
+| `127.0.0.1:8200` (cluster 8201) | everything on the host: `BAO_ADDR`, `openbao-unseal`, `openbao-snapshot`, `openbao-agents`, `openbao-fleet-token`, the fleet provisioner (`openbao.address` in its `service.yaml`) | none; the audit log shows `127.0.0.1` |
+| `127.0.0.1:8210` (cluster 8211) | `tailscale serve` only | trusts `127.0.0.1`, rejects a request without the header or from any other peer |
+
+`openbao-serve.service` (a user oneshot) runs
+`tailscale serve --bg --https=8200 http://127.0.0.1:8210`, so remote clients
+use `BAO_ADDR=https://<homelab tailnet name>:8200` and TLS ends at the tailnet
+certificate in tailscaled. `api_addr` stays `http://127.0.0.1:8200`: one node,
+nothing to redirect.
+
+Why the audit log can trust the header: tailscaled's Serve proxy
+(`ipn/ipnlocal/serve.go`, `reverseProxy.ServeHTTP` and
+`addProxyForwardedHeaders`, the same since at least v1.50) is a Go
+`httputil.ReverseProxy` with a `Rewrite` hook. That mode deletes any
+client-sent `X-Forwarded-For` before the hook runs, and the hook *sets* it to
+the connection's tailnet source address. So OpenBao sees one value, and
+`hop_skips` stays 0. The forwarded listener trusts it only from 127.0.0.1, so
+a tailnet peer cannot reach 8210 to forge it; a local process can, which is no
+more than it can already do on 8200.
+
+One-time owner prerequisites: MagicDNS and HTTPS certificates enabled for the
+tailnet, `sudo tailscale set --operator=avirus` on the lab, and the tailnet
+grant that limits `homelab:8200` to the workstations, the fleet and the
+owner's Mac. `tailscale serve status` on the lab shows the mapping. A new
+listener needs a server restart, not the SIGHUP a switch sends, and a restart
+re-seals: `systemctl --user restart openbao openbao-unseal`.
+`scripts/test-openbao-listeners.py` checks the rendered config offline.
+
+## One access file per host
+
+Each workstation logs in to OpenBao as itself. A fleet host keeps the
+credential file the provisioner delivers, and gets no sops file.
+
+| | |
+| --- | --- |
+| Hosts | the `hosts` list in `nix/services/openbao.nix`: `homelab`, `devbox`, `macbook` |
+| Policy | `host-<name>`, from `nix/services/openbao-host-policy.hcl`. It grants read on `secret/data/host/<name>/*` and `secret/metadata/host/<name>/*`, and `auth/token/lookup-self`. The prefix is singular because the fleet provisioner owns `secret/data/hosts/`. |
+| Role | `host-<name>`. The token TTL and max TTL are both 15m, with no `default` policy. The SecretID never expires and has unlimited uses. `token_bound_cidrs` and `secret_id_bound_cidrs` are the host's tailnet /32, and each SecretID repeats it. |
+| Credential | `openbao-approle.json` = `{"role_id","secret_id"}`, the only key in devbox's and macbook's own sops files (created by the owner with their first `just bao-rotate`; see `docs/missions/openbao-secret-delivery/step-02.md`). In `secrets/homelab.yaml` it sits beside `openbao-init.json`, `openbao-snapshot-token` and the keys S04 has not migrated yet. `scripts/test-sops-secrets.py` enforces the key set of each file. |
+
+The /32 is resolved on the lab when the command runs. `OPENBAO_HOST_CIDR_<HOST>`
+wins. Otherwise the script runs `tailscale ip -4 <name>`, where `<name>` is
+`OPENBAO_TAILNET_NAME_<HOST>` if set, or the host name. Anything but one
+address in 100.64.0.0/10 is refused. The binding is checked against the
+caller's tailnet address, which Serve passes on, so every host logs in through
+`https://<homelab tailnet name>:8200`. That includes the homelab itself: on
+`127.0.0.1:8200` its own credential is refused.
+
+**Set up or converge** (on the lab; it is idempotent, and SecretIDs survive):
+
+```sh
+ssh homelab openbao-hosts converge            # every host; prints each role and /32
+ssh homelab openbao-hosts status
+```
+
+**Rotate** (from the workstation that holds the admin key):
+
+```sh
+just bao-rotate devbox     # mint on the lab -> sops set -> read back -> prune the old
+git add secrets/ && git commit -m 'secrets: rotate devbox' && git push  # a first rotate creates a new file; push before switching
+ssh devbox 'cd ~/dotfiles && git pull --ff-only && just switch'  # the host receives the new value at activation
+```
+
+`bao-rotate` prints the path, the byte count and a sha256 prefix, never a
+value. If the sops write fails, nothing is pruned and the old SecretID keeps
+working. The first rotate for a host creates its file, but only once its
+`.sops.yaml` rule exists. `just secrets-check` fails when a rule has no file,
+and when a file has no rule, so commit the rule and the file together. When a
+host's tailnet IP changes: run `converge`, then `bao-rotate`.
+
+## Reading a secret: `bao-exec`
+
+`bao-exec PATH -- COMMAND` logs in with the host's access file and reads
+`secret/data/PATH`. It exports that entry's keys into COMMAND's environment
+alone, then execs COMMAND. The package is `nix/packages/bao-exec`, and it is in
+every profile.
+
+| | |
+| --- | --- |
+| Address | `BAO_EXEC_ADDR`, else `BAO_ADDR`. With neither set, it refuses to run. The Nix wrappers set `BAO_EXEC_ADDR=https://homelab.tail1b3b66.ts.net:8200` (`nix/lib/bao-exec.nix`) on every host, the lab included: the host roles are bound to the tailnet /32 that Serve forwards. `BAO_EXEC_ADDR` is stripped from the child, so the session's `BAO_ADDR` reaches the child unchanged. |
+| Access file | `BAO_EXEC_CREDENTIAL_FILE`, default `~/.config/sops-nix/secrets/openbao-approle.json` (`{"role_id","secret_id"}`, above). |
+| Child | Gets only the entry's keys, which must be valid identifiers that are not reserved (`PATH`, `LD_*`, `BAO_*`, `VAULT_*`, …). `BAO_TOKEN`, `VAULT_TOKEN` and `BAO_EXEC_*` are removed. The login body and the token travel as files in a 0700 `mktemp -d` dir, removed before exec. |
+| Failure | Exits non-zero with `bao-exec: <address>: <cause>; not running <command>`, within 10 s, and never runs the command. The codes are 64 usage, 65 no access file, 66 malformed access file, 69 unreachable (including a 502 from Serve when OpenBao is stopped), 70 sealed, 71 login denied, 72 read denied (403), 73 not found (404), 74 empty entry, 75 bad key or value, 76 unexpected answer, and 77 no temp dir. |
+| Units | `(import nix/lib/bao-exec.nix { inherit lib pkgs; }).service { path; command; }` gives `ExecStart = bao-exec PATH -- COMMAND`, `Restart=on-failure`, `RestartSec=10`, and a start limit (300 s / 40) that a 10 s retry loop never reaches, so a unit keeps retrying through an outage. `outerPaths` adds a layer per extra path. |
+| Nesting | One bao-exec reads one path; `bao-exec A -- bao-exec B -- CMD` reads two. When the command is itself bao-exec, the outer layer hands it `BAO_EXEC_ADDR`, `BAO_EXEC_CREDENTIAL_FILE` (a path) and `BAO_EXEC_DEADLINE_MS`, so the chain shares one 9 s budget. The final command gets both entries' keys (the inner wins a shared name) and no `BAO_EXEC_*`. |
+| Shared paths | A host reads its own `host/<name>/*` tree. Any other path is an exact grant in `nix/services/openbao-host-shared.json`, rendered into `host-<name>` and loaded by `openbao-hosts converge`. Today the only grant is homelab's `shared/opengateway`, the key Pi's wrapper reads. |
+
+The offline proof is `scripts/test-bao-exec.sh` (`docs/ci-tests/bao-exec.md`).
+
+## Moving the homelab's secrets into OpenBao
+
+S04 of openbao-secret-delivery switched every consumer of the homelab's env
+secrets to bao-exec. One KV path per secret, all in the lab's own tree
+(`secret/data/host/homelab/*`, which `host-homelab` reads), except the Open
+Gateway key, which stays at the shared path S03 created.
+
+| Was | KV path (under `secret/`) | Fields | Consumer, and how it reads now |
+| --- | --- | --- | --- |
+| sops `pi-stt-worker.env` | `host/homelab/pi-stt-worker` | the env file's | `pi-stt-worker.service`: `bao-exec …/pi-stt-tokens -- bao-exec …/pi-stt-worker -- pi-stt-worker-run` |
+| `~/.config/pi-stt-tokens` (read by path) | `host/homelab/pi-stt-tokens` | `PI_STT_TOKENS` (`client:token` lines) | the same unit; `pi-stt-worker.py` reads the variable, else its old file |
+| sops `pi-telegram.env` | `host/homelab/pi-telegram` | the env file's | `pi-telegram.service`: `bao-exec …/pi-stt-client -- bao-exec …/pi-telegram -- python …` |
+| `~/.config/pi-stt-client.env` | `host/homelab/pi-stt-client` | the env file's (`PI_STT_URL`, `PI_STT_TOKEN`, …) | the same unit: the daemon runs `pi-stt-client.py` as its voice command, which inherits them. The daemon's own entry is read last, so it wins a shared name |
+| sops `pi-whatsapp.env` | `host/homelab/pi-whatsapp` | the env file's | `pi-whatsapp.service` |
+| sops `pi-mcp-oauth.env` (sourced by every zsh) | `host/homelab/pi-mcp-oauth` | the env file's | Pi's wrapper: `bao-exec host/homelab/pi-mcp-oauth -- bao-exec shared/opengateway -- node …`. No shell carries it; run the adapter CLI by hand under `bao-exec host/homelab/pi-mcp-oauth --` |
+| sops `pi-opengateway.env` | `shared/opengateway` | `OPENGATEWAY_API_KEY` | Pi's wrapper (since S03) |
+| sops `fleet-provision-postgres.env` | `host/homelab/fleet-provision-postgres` | `FLEET_POSTGRES_PASSWORD` | `fleet-provision-postgres.service` (the stack is off on the lab) |
+| sops `fleet-provision-temporal.env` | `host/homelab/fleet-provision-temporal` | `FLEET_TEMPORAL_DB_PASSWORD` | `fleet-provision-temporal-schema` and `fleet-provision-temporal` |
+| `~/.config/pi-semianalysis-cookie` (read by path) | `host/homelab/pi-semianalysis-cookie` | `PI_SEMIANALYSIS_COOKIE` (`passport_session_id=…`) | `semianalysis-sync.service`; the script reads the variable, else its old file |
+| `~/.config/pi-browserbase.env` | `host/homelab/pi-browserbase` | the env file's | no consumer in this repo: the host's own MCP config, outside it |
+| `~/.config/pi-google-workspace.env` | `host/homelab/pi-google-workspace` | the env file's | the `google_workspace` MCP server; `pi/.pi/agent/mcp.json.example` shows the bao-exec form, the host's own copy needs the same edit |
+| `~/.config/pi-slack-mcp.env` | `host/homelab/pi-slack-mcp` | the env file's | no consumer in this repo: the host's own MCP config |
+
+An MCP server Pi starts does not inherit the address (bao-exec strips it), so
+its command names it: `BAO_EXEC_ADDR=https://homelab.tail1b3b66.ts.net:8200
+exec bao-exec host/homelab/<name> -- <command>`.
+
+`openbao-hosts` writes the entries, always from stdin, on the lab:
+
+| Command | What it writes |
+| --- | --- |
+| `openbao-hosts seed homelab [SOPS_KEY...]` | each sops env key of `secrets/homelab.yaml`, through `sops exec-file`, parsed into fields, at its path in the table. Prints paths, versions and field names only. Refuses a field bao-exec would refuse before writing anything |
+| `openbao-hosts put-env PATH < FILE` | one env file, parsed the same way |
+| `openbao-hosts put-value PATH KEY < FILE` | stdin, byte for byte, as the one field KEY |
+
+### Runbook 6 — switch a consumer, then delete its sops key
+
+The order is fixed: write the KV path from stdin, switch the consumer, verify
+it live, and only then `sops unset` the key and drop its declaration.
+**Switching before the KV path is written makes that daemon fail closed.**
+The switch is one generation for every unit, so every path is written first.
+
+**1. Write every path** (on the lab; the root token comes from the escrow):
+
+```sh
+ssh homelab
+cd ~/dotfiles && git pull --ff-only
+openbao-hosts seed homelab
+for n in pi-browserbase pi-google-workspace pi-slack-mcp pi-stt-client; do
+  openbao-hosts put-env "host/homelab/$n" < "$HOME/.config/$n.env"
+done
+openbao-hosts put-value host/homelab/pi-stt-tokens PI_STT_TOKENS < ~/.config/pi-stt-tokens
+# A fresh SemiAnalysis cookie (the old one answers 403): paste the
+# passport_session_id value at the silent prompt.
+IFS= read -rs c && printf 'passport_session_id=%s' "$c" |
+  openbao-hosts put-value host/homelab/pi-semianalysis-cookie PI_SEMIANALYSIS_COOKIE; unset c
+```
+
+Expected: one `wrote secret/<path> version <n> … field(s): …` line per entry,
+and no value anywhere.
+
+**2. Switch:** `ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch'`,
+then edit the host's own MCP config for the three MCP servers above.
+
+**3. Verify** each unit is active and its start read its path once (the
+audit-log count of S03), and that `ls ~/.config/*.env` lists none of the
+migrated files once they are shredded (`shred -u`).
+
+**4. Delete**, per key, only after its consumer is verified:
+
+```sh
+sops unset secrets/homelab.yaml '["pi-telegram.env"]'
+```
+
+then remove its `sops.secrets` entry from `nix/modules/control-plane/default.nix`
+and its name from `HOMELAB_PENDING_OWNER_DELETION` in
+`scripts/test-sops-secrets.py`, in the same change. Until then
+`scripts/test-sops-secrets.py` allows a pending key only while no module under
+`nix/` reads its deployed path; with the list empty, the lab's file holds
+exactly `openbao-approle.json`, `openbao-init.json` and
+`openbao-snapshot-token`.
 
 ## Open items
 
 Recorded here because they are the operator's, not the code's:
 
-1. **Four plaintext env files are not migrated.** On the homelab,
-   `pi-browserbase.env`, `pi-google-workspace.env`, `pi-slack-mcp.env` and
-   `pi-stt-client.env` still sit under `~/.config` as plaintext. `just
-   secrets-import NAME=PATH` moves one into `secrets/homelab.yaml` (one key per
-   file, named after it, decrypt-back verified); the unit, its
-   `EnvironmentFile` and its `sops.secrets` entry then follow. `secrets-import`
-   prints the path, byte count and sha256 of a value and never the value.
-2. **Two credentials are read by path, not by environment.** `pi-stt-tokens`
-   and `pi-semianalysis-cookie` are opened by name from inside the daemons, so
-   migrating them needs a script change, not an `EnvironmentFile` line. The
-   semianalysis 403 in its journal is that stale cookie.
-3. **The deploy's file half still fails on the homelab.** The profile half
-   lands (that is what carries the secrets) and the command exits 6 reporting
-   that the checkout on the lab has no `profile` package, plus
-   `zsh: command not found: git`. `git` is not on the non-interactive ssh PATH
-   there either. Owned by the deploy work, not by the secrets work.
+1. **The four plaintext env files go into KV, not sops.** `pi-browserbase.env`,
+   `pi-google-workspace.env`, `pi-slack-mcp.env` and `pi-stt-client.env` have
+   KV paths (Runbook 6); until the owner writes them and shreds the files they
+   still sit under `~/.config` on the lab. The browserbase, Slack and Google
+   Workspace MCP servers are configured outside this repo, so their switch is a
+   host edit.
+2. **The two path-read credentials read the environment now.**
+   `pi-stt-worker.py` reads `PI_STT_TOKENS` and `semianalysis_sync.py` reads
+   `PI_SEMIANALYSIS_COOKIE`, both from bao-exec. The semianalysis 403 is the
+   stale cookie: the owner writes a fresh one into KV (Runbook 6, step 1).
+3. **The old push deploy's file half failed on the homelab** (exit 6: no
+   `profile` package in the lab's checkout, and `git` missing from the
+   non-interactive ssh PATH). That push path is gone (local-switch S04): the
+   homelab now runs `just switch` in its own checkout, and stow stays with
+   `install.sh`.
 4. **The admin key has no backup.** `age1pnuq…` exists once, at
    `~/.config/sops/age/keys.txt` on this Mac. Put it in 1Password before the
    next rotation.

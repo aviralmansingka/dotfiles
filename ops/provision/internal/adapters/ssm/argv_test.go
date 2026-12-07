@@ -88,8 +88,8 @@ func TestCommandRenderRefusesShellMetacharacters(t *testing.T) {
 // the bytes that still have to be gone.
 func TestCommandRenderAcceptsAFlakeReference(t *testing.T) {
 	t.Parallel()
-	updated := "git+https://github.com/example/dotfiles?rev=0123456789abcdef0123456789abcdef01234567#homeConfigurations.remote-mumbai.activationPackage"
-	attribute := "git+https://github.com/example/dotfiles/archive/0123456789abcdef0123456789abcdef01234567.tar.gz#homeConfigurations.remote-mumbai.activationPackage"
+	updated := "git+https://github.com/example/dotfiles?rev=0123456789abcdef0123456789abcdef01234567#fleet"
+	attribute := "git+https://github.com/example/dotfiles/archive/0123456789abcdef0123456789abcdef01234567.tar.gz#fleet"
 	for _, arg := range []string{updated, attribute} {
 		arg := arg
 		t.Run("accepted", func(t *testing.T) {
@@ -132,21 +132,6 @@ func TestCommandRenderRefusesAnEmptyCommand(t *testing.T) {
 	blank := command{"tailscale", ""}
 	if _, err := blank.render(); err == nil {
 		t.Fatal("an empty argument was rendered: it would not survive as a word")
-	}
-}
-
-// TestConfiguredSwitchIsValidatedAtConstruction: the switch command comes from
-// configuration, so a bad one has to fail when the worker starts instead of at the
-// first deploy.
-func TestConfiguredSwitchIsValidatedAtConstruction(t *testing.T) {
-	t.Parallel()
-	if err := validateArgv([]string{"nix", "run"}); err != nil {
-		t.Fatalf("a safe argv was refused: %v", err)
-	}
-	for _, argv := range []command{{}, {"nix", "run; id"}, {"nix", ""}} {
-		if err := validateArgv(argv); err == nil {
-			t.Fatalf("argv %v was accepted", argv)
-		}
 	}
 }
 

@@ -53,12 +53,13 @@
       # Every host is a standalone Home Manager configuration: no system layer,
       # no NixOS, no macOS system module.
       homeConfigurations = {
-        remote = fleet.mkRemote "homelab";
-        remote-devbox = fleet.mkRemote "devbox";
-        remote-probe = fleet.mkRemote "probe";
-        # The Mumbai EC2 box: the fleet's Rex server host. Same shared remote
-        # profile plus the Rex home-manager module.
-        remote-mumbai = fleet.mkRemote "mumbai";
+        # core + linux + workstation + control-plane (nix/lib/fleet.nix).
+        homelab = fleet.mkLinux "homelab";
+        # core + linux + workstation: the homelab minus the control plane.
+        devbox = fleet.mkLinux "devbox";
+        # core + linux + fleet: every provisioned host, user ubuntu, managed
+        # Rex behind tailscale serve.
+        fleet = fleet.mkLinux "fleet";
         macbook = fleet.mkHome "macbook";
       };
 
@@ -73,45 +74,8 @@
         aarch64-darwin.pi = nixpkgs.legacyPackages.aarch64-darwin.callPackage ./nix/packages/pi { };
       };
 
-      fleet.hosts = fleet.hostNames;
-
-      fleet.targets = {
-        homelab = {
-          kind = "home-manager";
-          attr = "remote";
-          system = "x86_64-linux";
-          ssh = "homelab";
-          localNames = [ "homelab" ];
-        };
-        devbox = {
-          kind = "home-manager";
-          attr = "remote-devbox";
-          system = "x86_64-linux";
-          ssh = "devbox";
-          localNames = [ "devbox" "srv717581" ];
-          managedUser = "aviral";
-        };
-        probe = {
-          kind = "home-manager";
-          attr = "remote-probe";
-          system = "x86_64-linux";
-          ssh = "probe";
-          localNames = [ "probe" ];
-        };
-        mumbai = {
-          kind = "home-manager";
-          attr = "remote-mumbai";
-          system = "x86_64-linux";
-          ssh = "mumbai";
-          localNames = [ "mumbai" ];
-        };
-        mac = {
-          kind = "home-manager";
-          attr = "macbook";
-          system = "aarch64-darwin";
-          ssh = "mac";
-          localNames = [ "mac" "macbook" ];
-        };
-      };
+      # Each layer evaluated on its own, per system, for
+      # scripts/test-nix-layers.sh. Never deployed: no host names one.
+      fleet.layers = lib.mapAttrs (_: l: lib.genAttrs l.systems (fleet.mkLayer l.modules)) fleet.layers;
     };
 }

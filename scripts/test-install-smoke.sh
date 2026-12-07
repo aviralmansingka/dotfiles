@@ -307,7 +307,7 @@ phase_deploy() {
   grep -q '^OK pi-settings-sync$' "$DEPLOY_OUT" && pass "deploy/pi-settings-sync" "ran offline against fake HOME" \
     || fail "deploy/pi-settings-sync" "did not run"
   # install.sh no longer compiles terminfo: the profile's activation owns it
-  # (nix/modules/shared/default.nix, home.activation.ghosttyTerminfo), so this
+  # (nix/modules/core/default.nix, home.activation.ghosttyTerminfo), so this
   # phase must not mirror a step the script does not run.
   if grep -q '^OK terminfo$' "$DEPLOY_OUT"; then
     fail "deploy/terminfo" "the mirror still runs a step install.sh dropped"
@@ -406,9 +406,15 @@ phase_guards() {
     fail "guards/no-installers" "installer step returned to install.sh: $leaks"
   fi
 
-  # The Nix bootstrap is the one allowed download, and it must stay guarded by
-  # a `command -v nix` test so a second run does nothing.
-  guard_line 'install\.determinate\.systems' 'command -v nix' 6
+  # The Nix bootstrap lives in scripts/bootstrap.sh (scripts/test-bootstrap.sh
+  # proves it skips the installer when nix is present); install.sh only calls
+  # it and fetches no installer of its own.
+  if grep -q 'scripts/bootstrap.sh' "$INSTALL" &&
+    ! grep -qE 'install\.determinate\.systems|nixos\.org/nix/install' "$INSTALL"; then
+    pass "guards/nix-bootstrap" "install.sh delegates the Nix install to scripts/bootstrap.sh"
+  else
+    fail "guards/nix-bootstrap" "install.sh fetches a Nix installer itself or no longer calls scripts/bootstrap.sh"
+  fi
 
   # The gh-dash extension install is the one network step after stow; a host
   # whose profile switch has not landed yet has no gh, so it must stay behind

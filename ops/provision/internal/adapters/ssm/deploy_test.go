@@ -3,6 +3,8 @@ package ssm_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -64,9 +66,10 @@ func TestDeployActivatesTheProfileInTheOrderTheProfileNeeds(t *testing.T) {
 	}
 
 	want := []string{
-		"flake-metadata",
 		"recorded-deploy",
+		"fetch-bootstrap",
 		"activate",
+		"flake-metadata",
 		"rex-path",
 		"record-deploy",
 		"record-deploy",
@@ -89,12 +92,9 @@ func TestDeployActivatesTheProfileInTheOrderTheProfileNeeds(t *testing.T) {
 		t.Fatalf("the operator grant came after the Serve restart: %v", runner.steps())
 	}
 
-	// The activation runs as the profile's account, from a fully qualified target --
-	// named by its configuration, because that is what home-manager switches.
+	// The activation runs as the profile's account. Its exact argv is pinned by
+	// TestDeployActivatesWithBootstrapAtThePinnedRevision.
 	activate := argvOf(runner.programFor(t, "activate", 0))
-	if got, want := activate[len(activate)-2]+" "+activate[len(activate)-1], "--flake "+switchRef; got != want {
-		t.Fatalf("activation argv tail = %q, want %q (argv %v)", got, want, activate)
-	}
 	if !contains(activate, "runuser") || !contains(activate, account) {
 		t.Fatalf("activation argv does not run as %s: %v", account, activate)
 	}
@@ -116,75 +116,168 @@ func TestDeployActivatesTheProfileInTheOrderTheProfileNeeds(t *testing.T) {
 	assertArgvOnly(t, runner)
 }
 
+// TestDeployActivatesWithBootstrapAtThePinnedRevision pins the whole activation:
+// the host fetches scripts/bootstrap.sh from the pinned commit, then runs exactly
+// that script, as the account, with profile fleet and the pinned reference. No
+// other Nix install or switch command exists in this adapter, so both argvs are
+// asserted for equality, not for a substring.
+func TestDeployActivatesWithBootstrapAtThePinnedRevision(t *testing.T) {
+	t.Parallel()
+	runner := healthyProfile()
+	deployer := newDeployer(t, runner, onlineAgent(), &fakes.Logger{})
+	if _, err := deployer.DeployProfile(context.Background(), deployRequest()); err != nil {
+		t.Fatalf("DeployProfile: %v", err)
+	}
+
+	fetch := argvOf(runner.programFor(t, "fetch-bootstrap", 0))
+	wantFetch := []string{"curl", "-fsSL", "--proto", "=https", "--create-dirs", "-o", bootstrapPath, bootstrapURL}
+	if !equalArgv(fetch, wantFetch) {
+		t.Fatalf("bootstrap fetch argv = %q, want %q", fetch, wantFetch)
+	}
+
+	activate := argvOf(runner.programFor(t, "activate", 0))
+	wantActivate := []string{
+		"runuser", "-u", account, "--", "env",
+		"HOME=" + home, "USER=" + account, "LOGNAME=" + account,
+		"sh", bootstrapPath, "fleet", flakeRef,
+	}
+	if !equalArgv(activate, wantActivate) {
+		t.Fatalf("activation argv = %q, want exactly bootstrap.sh, profile fleet and the pinned revision: %q", activate, wantActivate)
+	}
+
+	// The activation carries the long control-plane bound; the fetch the short one.
+	if got, want := runner.timeoutFor(t, "activate"), time.Duration(ssm.DeployCommandTimeoutSeconds)*time.Second; got != want {
+		t.Fatalf("activation timeout = %s, want the deploy bound %s", got, want)
+	}
+	if got := runner.timeoutFor(t, "fetch-bootstrap"); got != time.Minute {
+		t.Fatalf("bootstrap fetch timeout = %s, want the configured command bound %s", got, time.Minute)
+	}
+
+	// Nothing else installs Nix or switches a profile. The installer names are
+	// split because a repository check forbids them anywhere under ops/provision.
+	for _, program := range runner.programs() {
+		for _, banned := range []string{"nixos.org/nix/" + "install", "install." + "determinate", "nix-" + "installer", "nix-community/home-manager", "'switch'"} {
+			if strings.Contains(program, banned) {
+				t.Fatalf("a deploy program carries %q outside bootstrap.sh: %q", banned, program)
+			}
+		}
+	}
+}
+
 // TestDeployResolvesTheFlakeWithoutTheAttributeFragment is the regression test for
 // the live-run defect of 2026-11-27: the deploy handed the whole catalog reference
 // -- fragment included -- to `nix flake metadata`, which resolves a flake and
 // refuses a fragment, so every job died at DeployProfile with `unexpected fragment
-// 'homeConfigurations...' in flake reference`. The resolution must see the target
-// alone, and the activation must still carry the attribute it runs.
+// 'homeConfigurations...' in flake reference`. Activation is now always
+// bootstrap.sh with the fleet profile, so the catalog reference carries no
+// fragment at all: a reference that still has one is refused before any remote
+// command runs, and an accepted one reaches the resolution and bootstrap.sh
+// verbatim, with no `#` in either argv.
 func TestDeployResolvesTheFlakeWithoutTheAttributeFragment(t *testing.T) {
 	t.Parallel()
+	for _, fragment := range []string{"#homeConfigurations.rex.activationPackage", "#fleet"} {
+		runner := healthyProfile()
+		agent := onlineAgent()
+		deployer := newDeployer(t, runner, agent, &fakes.Logger{})
+		req := deployRequest()
+		req.FlakeRef = flakeRef + fragment
+		_, err := deployer.DeployProfile(context.Background(), req)
+		if err == nil || !strings.Contains(err.Error(), "carries a fragment") {
+			t.Fatalf("a reference with fragment %q was not refused as a fragment: %v", fragment, err)
+		}
+		if got := len(runner.steps()); got != 0 || agent.calls != 0 {
+			t.Fatalf("the deploy reached the host before refusing a fragment (%d commands, %d agent calls): %v", got, agent.calls, runner.steps())
+		}
+	}
+
 	runner := healthyProfile()
 	deployer := newDeployer(t, runner, onlineAgent(), &fakes.Logger{})
 	if _, err := deployer.DeployProfile(context.Background(), deployRequest()); err != nil {
 		t.Fatalf("DeployProfile: %v", err)
 	}
-
-	target, fragment, ok := strings.Cut(flakeRef, "#")
-	if !ok || fragment == "" {
-		t.Fatalf("the test reference %q has no fragment, so this test proves nothing", flakeRef)
-	}
-
-	metadata := argvOf(runner.programFor(t, "flake-metadata", 0))
-	for _, arg := range metadata {
-		if strings.Contains(arg, "#") {
-			t.Fatalf("the metadata argv carries a fragment in %q: `nix flake metadata` refuses one (argv %v)", arg, metadata)
+	for _, step := range []string{"flake-metadata", "activate"} {
+		argv := argvOf(runner.programFor(t, step, 0))
+		for _, arg := range argv {
+			if strings.Contains(arg, "#") {
+				t.Fatalf("the %s argv carries a fragment in %q: `nix flake metadata` refuses one, and bootstrap.sh adds its own (argv %v)", step, arg, argv)
+			}
 		}
-	}
-	if !contains(metadata, target) {
-		t.Fatalf("the metadata argv does not name the flake target %q: %v", target, metadata)
-	}
-
-	// The attribute is not dropped, only moved: the switch names the configuration,
-	// and home-manager builds that configuration's activation package itself.
-	activate := argvOf(runner.programFor(t, "activate", 0))
-	if !contains(activate, switchRef) {
-		t.Fatalf("the activation argv does not name the configuration %q: %v", switchRef, activate)
+		if !contains(argv, flakeRef) {
+			t.Fatalf("the %s argv does not name the flake target %q: %v", step, flakeRef, argv)
+		}
 	}
 }
 
-// TestDeploySwitchesTheConfigurationNameAndBuildsTheFullAttribute is the
-// regression test for the live-run defect of 2026-11-27: the switch was handed the
-// catalog's full attribute path
-// (`#homeConfigurations.<name>.activationPackage`), and `home-manager switch
-// --flake` read that as a configuration *name*, so Nix refused with
-// `does not provide attribute 'packages.x86_64-linux.homeConf<...>'`. Home-manager
-// adds the attribute itself, so the switch gets `#<name>`; a reference that is not
-// a home-manager output is untouched, because a build needs every segment.
-func TestDeploySwitchesTheConfigurationNameAndBuildsTheFullAttribute(t *testing.T) {
+// TestDeployCarriesTheQueryByteIntactInOneArgument is the deploy-side half of the
+// `?` regression (the render-side half is TestCommandRenderAcceptsAFlakeReference):
+// the catalog pins its revision as a `?rev=` query, and a safe set without `?`
+// refused every deploy. The pinned reference must reach the activation and the
+// resolution as one quoted word, query included.
+func TestDeployCarriesTheQueryByteIntactInOneArgument(t *testing.T) {
+	t.Parallel()
+	if !strings.Contains(flakeRef, "?rev="+deployRevision) {
+		t.Fatalf("the test reference %q carries no ?rev= query, so this test proves nothing", flakeRef)
+	}
+	runner := healthyProfile()
+	deployer := newDeployer(t, runner, onlineAgent(), &fakes.Logger{})
+	if _, err := deployer.DeployProfile(context.Background(), deployRequest()); err != nil {
+		t.Fatalf("DeployProfile: %v", err)
+	}
+	for _, step := range []string{"activate", "flake-metadata"} {
+		program := runner.programFor(t, step, 0)
+		if !strings.HasSuffix(program, " '"+flakeRef+"'\n") {
+			t.Fatalf("the %s program does not end with %q as one quoted word: %q", step, flakeRef, program)
+		}
+		argv := argvOf(program)
+		if argv[len(argv)-1] != flakeRef {
+			t.Fatalf("the %s program's last argument is %q, want %q", step, argv[len(argv)-1], flakeRef)
+		}
+	}
+}
+
+// TestDeployRunsBootstrapBeforeTheFirstNixCommand guards the live-run defect of
+// 2026-11-26 where the fix now lives. The upstream installer rewrites
+// /etc/nix/nix.conf with only `build-users-group`, and the worker's
+// `nix flake metadata` then died with `experimental Nix feature 'nix-command' is
+// disabled`. cloud-init used to install Nix and carry the guarded restore; now
+// scripts/bootstrap.sh installs Nix and owns the restore, so the guard is two
+// facts that must both hold:
+//
+//  1. bootstrap.sh runs before any nix command the deploy issues itself, so the
+//     restore has happened before `nix flake metadata`;
+//  2. bootstrap.sh still restores the feature line after its installer, behind a
+//     grep guard (a duplicate scalar setting is itself a Nix error), and proves it
+//     with a network-free `nix eval`.
+func TestDeployRunsBootstrapBeforeTheFirstNixCommand(t *testing.T) {
 	t.Parallel()
 	runner := healthyProfile()
 	deployer := newDeployer(t, runner, onlineAgent(), &fakes.Logger{})
 	if _, err := deployer.DeployProfile(context.Background(), deployRequest()); err != nil {
 		t.Fatalf("DeployProfile: %v", err)
 	}
-
-	activate := argvOf(runner.programFor(t, "activate", 0))
-	if !contains(activate, switchRef) {
-		t.Fatalf("the switch argv does not carry the configuration name %q: %v", switchRef, activate)
-	}
-	for _, arg := range activate {
-		if strings.Contains(arg, "#"+homeManagerAttribute) {
-			t.Fatalf("the switch argv carries the full attribute path in %q; home-manager takes the configuration name and builds that attribute itself (argv %v)", arg, activate)
+	steps := runner.steps()
+	activate := indexOf(t, steps, "activate")
+	for i, program := range runner.programs() {
+		if i < activate && contains(argvOf(program), "nix") {
+			t.Fatalf("step %q runs nix before bootstrap.sh restored nix.conf (steps %v)", steps[i], steps)
 		}
 	}
+	if !contains(argvOf(runner.programFor(t, "activate", 0)), bootstrapPath) {
+		t.Fatal("the activation does not run bootstrap.sh, the script that owns the nix.conf restore")
+	}
 
-	// The catalog reference is not rewritten in place: the build-shaped form keeps
-	// its whole attribute path, which is the installable `nix build` resolves. That
-	// rewrite is a pure function, so its own table test sits beside the argv tests
-	// in the package that owns it.
-	if !strings.Contains(flakeRef, "#"+homeManagerAttribute) {
-		t.Fatalf("the test reference %q no longer names the activation package", flakeRef)
+	script := readBootstrapScript(t)
+	lines := strings.Split(script, "\n")
+	installer := lineIndex(t, lines, `sh "$tmp/nix-install.sh" --daemon --yes`)
+	guard := lineIndex(t, lines, `if ! grep -q '^experimental-features' "$NIX_CONF"`)
+	appendAt := lineIndex(t, lines, `"experimental-features = $NIX_FEATURES" | as_root tee -a "$NIX_CONF"`)
+	proof := lineIndex(t, lines, `test "$(nix eval --expr 1 --json)" = "1"`)
+	if !(installer < guard && guard < appendAt && appendAt < proof) {
+		t.Fatalf("bootstrap.sh restore order is installer %d, guard %d, append %d, proof %d; want installer < guard < append < proof",
+			installer+1, guard+1, appendAt+1, proof+1)
+	}
+	if !strings.Contains(script, `NIX_FEATURES="nix-command flakes"`) {
+		t.Fatal("bootstrap.sh no longer restores `nix-command flakes`, the features flake metadata needs")
 	}
 }
 
@@ -218,7 +311,10 @@ func TestDeployFailsClosedWithoutAnAddress(t *testing.T) {
 		"no profile":  func(req *ports.DeployRequest) { req.Profile = "" },
 		"bad name":    func(req *ports.DeployRequest) { req.Name = "REX;id" },
 		"no flake":    func(req *ports.DeployRequest) { req.FlakeRef = "" },
-		"local flake": func(req *ports.DeployRequest) { req.FlakeRef = ".#homeConfigurations.remote-mumbai.activationPackage" },
+		"local flake": func(req *ports.DeployRequest) { req.FlakeRef = ".#fleet" },
+		"not github": func(req *ports.DeployRequest) {
+			req.FlakeRef = "git+https://gitlab.com/aviralmansingka/dotfiles?rev=" + deployRevision
+		},
 	}
 	for name, mutate := range cases {
 		mutate := mutate
@@ -248,11 +344,11 @@ func TestDeployFailsClosedWithoutAnAddress(t *testing.T) {
 // they cannot log in to.
 func TestDeployRefusesARelativeFlakeTargetWithTheFix(t *testing.T) {
 	t.Parallel()
-	err := domain.ValidateRemoteFlakeRef(".#homeConfigurations.remote-mumbai.activationPackage")
+	err := domain.ValidateRemoteFlakeRef(".#fleet")
 	if err == nil {
 		t.Fatal("a relative flake target was accepted for a remote deploy")
 	}
-	for _, want := range []string{"git+https://", "?rev=", "#homeConfigurations."} {
+	for _, want := range []string{"git+https://", "?rev="} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("the refusal does not name the fix (%q missing): %v", want, err)
 		}
@@ -414,8 +510,8 @@ func TestDeployRefusesARevisionThatIsNotACommit(t *testing.T) {
 	if _, err := deployer.DeployProfile(context.Background(), deployRequest()); err == nil {
 		t.Fatal("the deploy accepted a revision that is not a commit hash")
 	}
-	if runner.countStep("activate") != 0 {
-		t.Fatal("the deploy activated the profile with an unusable revision")
+	if runner.countStep("record-deploy") != 0 || runner.countStep("serve-restart") != 0 {
+		t.Fatalf("the deploy recorded or published an unusable revision: %v", runner.steps())
 	}
 }
 
@@ -429,9 +525,89 @@ func TestDeployRefusesAFlakeTargetWithNoCommit(t *testing.T) {
 	if _, err := deployer.DeployProfile(context.Background(), deployRequest()); err == nil {
 		t.Fatal("the deploy accepted a flake target with no revision")
 	}
-	if runner.countStep("activate") != 0 {
-		t.Fatal("the deploy activated the profile without knowing what it was deploying")
+	if runner.countStep("record-deploy") != 0 || runner.countStep("serve-restart") != 0 {
+		t.Fatalf("the deploy recorded or published without knowing what it deployed: %v", runner.steps())
 	}
+}
+
+// TestDeployRefusesAResolvedRevisionThatIsNotThePin: the record is named by the
+// revision the host resolved, and that has to be the commit bootstrap.sh was
+// fetched from. A host that resolves anything else is refused before a record.
+func TestDeployRefusesAResolvedRevisionThatIsNotThePin(t *testing.T) {
+	t.Parallel()
+	runner := healthyProfile()
+	runner.resolvedRevision = otherRevision
+	deployer := newDeployer(t, runner, onlineAgent(), &fakes.Logger{})
+	_, err := deployer.DeployProfile(context.Background(), deployRequest())
+	if err == nil || !strings.Contains(err.Error(), "pins") {
+		t.Fatalf("error = %v, want a refusal naming the pin", err)
+	}
+	if runner.countStep("record-deploy") != 0 {
+		t.Fatalf("the deploy recorded a revision that is not the pin: %v", runner.steps())
+	}
+}
+
+// TestDeployFetchFailureStopsBeforeTheActivation: a pinned commit that is not on
+// the remote fails at the bootstrap.sh fetch, and nothing on the host changes.
+func TestDeployFetchFailureStopsBeforeTheActivation(t *testing.T) {
+	t.Parallel()
+	runner := healthyProfile()
+	runner.answer("fetch-bootstrap", func(ports.SSMRunRequest) (ports.SSMRunResult, error) {
+		return ports.SSMRunResult{Status: "Failed", ExitCode: 22, Stderr: "curl: (22) The requested URL returned error: 404"}, nil
+	})
+	deployer := newDeployer(t, runner, onlineAgent(), &fakes.Logger{})
+	if _, err := deployer.DeployProfile(context.Background(), deployRequest()); err == nil {
+		t.Fatal("the deploy continued after bootstrap.sh could not be fetched")
+	}
+	if runner.switchCalls != 0 {
+		t.Fatalf("the deploy activated %d times without its bootstrap script", runner.switchCalls)
+	}
+}
+
+// equalArgv reports whether two argument arrays are identical, element by element.
+func equalArgv(got, want []string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// repoBootstrapScript is scripts/bootstrap.sh in this checkout, relative to this
+// package directory (ops/provision/internal/adapters/ssm).
+const repoBootstrapScript = "../../../../../scripts/bootstrap.sh"
+
+// readBootstrapScript reads the script the deploy runs on a host.
+func readBootstrapScript(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Clean(repoBootstrapScript))
+	if err != nil {
+		t.Fatalf("read scripts/bootstrap.sh: %v", err)
+	}
+	return string(raw)
+}
+
+// lineIndex returns the index of the single non-comment line holding substr.
+func lineIndex(t *testing.T, lines []string, substr string) int {
+	t.Helper()
+	found := -1
+	for i, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") || !strings.Contains(line, substr) {
+			continue
+		}
+		if found >= 0 {
+			t.Fatalf("scripts/bootstrap.sh holds %q on more than one line (%d and %d)", substr, found+1, i+1)
+		}
+		found = i
+	}
+	if found < 0 {
+		t.Fatalf("scripts/bootstrap.sh is missing %q", substr)
+	}
+	return found
 }
 
 func indexOf(t *testing.T, values []string, want string) int {

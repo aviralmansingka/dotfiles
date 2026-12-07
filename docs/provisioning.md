@@ -183,7 +183,7 @@ The rules the service needs, and nothing wider:
 path "auth/token/accessors"          { capabilities = ["sudo", "list", "update"] }
 path "auth/token/lookup-accessor"    { capabilities = ["sudo", "update"] }
 path "auth/token/revoke-accessor"    { capabilities = ["sudo", "update"] }
-path "auth/approle/role/*"           { capabilities = ["create", "read", "update", "delete", "list"] }
+path "auth/approle/role/fleet-host-*" { capabilities = ["create", "read", "update", "delete", "list"] }
 path "sys/policies/acl/fleet-policy-*" { capabilities = ["create", "read", "update", "delete", "list"] }
 path "secret/data/fleet/*"           { capabilities = ["read"] }
 path "secret/metadata/fleet/*"       { capabilities = ["read", "list"] }
@@ -196,14 +196,19 @@ path "secret/metadata/hosts/*"       { capabilities = ["read", "list", "delete"]
 refuses those endpoints to a token that does not hold it; `list`/`update` alone are
 not enough. There is no `sys/*` grant: the only `sys/` path is
 `sys/policies/acl/fleet-policy-*`, so "make it work" cannot silently become
-"can rewrite every policy". The host-facing document above explicitly *denies*
+"can rewrite every policy". Likewise there is no `auth/approle/role/*` grant: the
+AppRole rule stops at the service's own `fleet-host-*` roles, so the token cannot
+mint a SecretID for, or rebind, a workstation role (`host-homelab`) or an agent
+role (`pi-*`). The host-facing document above explicitly *denies*
 `auth/approle/role/*` and `sys/policies/acl*`, so none of this reaches a host token.
 
-To apply it on the homelab (a deploy renders the policy file, the script mints the
+To apply it on the homelab (a switch renders the policy file, the script mints the
 token):
 
 ```bash
-scripts/nix-deploy remote homelab        # renders the policy file on the host
+# on homelab, in its checkout (~/dotfiles):
+cd ~/dotfiles && git pull --ff-only && just switch   # renders the policy file on the host
+# back on the operator machine:
 ssh homelab openbao-fleet-token          # loads it, mints the token, writes the file
 ssh homelab 'BAO_TOKEN=$(cat ~/.config/fleet-provision/openbao-token) bao list auth/token/accessors'
 ```
@@ -310,7 +315,7 @@ unit calls a small `docker` shim that prefers a rootless socket in
 `$XDG_RUNTIME_DIR` and falls back to the default socket, so one unit set is correct
 for both installs.
 
-`nix/services/fleet-provision.nix` is imported by `nix/modules/remote/homelab.nix`
+`nix/services/fleet-provision.nix` is imported by `nix/modules/control-plane/default.nix`
 in two parts:
 
 - the module always declares its options under `fleet.services.fleetProvision`;
@@ -373,20 +378,17 @@ Three decisions are load-bearing here.
 
 | Value | Source | What the container sees |
 |---|---|---|
-| PostgreSQL superuser password | sops key `fleet-provision-postgres.env` under `~/.config/sops-nix/secrets/`, mode 0400 | `POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password`, a bind mount of a 0600 tmpfs file |
-| `temporal` database role password | sops key `fleet-provision-temporal.env`, mode 0400 | `docker --env-file` of a 0600 tmpfs file (`POSTGRES_PWD`, `VISIBILITY_POSTGRES_PWD`) |
+| PostgreSQL superuser password | OpenBao KV `host/homelab/fleet-provision-postgres` (`FLEET_POSTGRES_PASSWORD`), read by bao-exec | `POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password`, a bind mount of a 0600 tmpfs file |
+| `temporal` database role password | OpenBao KV `host/homelab/fleet-provision-temporal` (`FLEET_TEMPORAL_DB_PASSWORD`), read by bao-exec | `docker run --env POSTGRES_PWD --env VISIBILITY_POSTGRES_PWD` (the schema tool: `--env SQL_PASSWORD`), names only, the values copied from the start script's environment |
 
-No password is a Nix expression, a unit-file argument, or a committed environment
-file. An `ExecStartPre` copies each value from the decrypted sops file into
-`$XDG_RUNTIME_DIR/fleet-provision/` (tmpfs, 0700, recreated on every start) and the
-container reads it from there.
-
-One limitation is worth naming: `temporal-sql-tool` accepts the database password
-only as `--password`, so the schema unit's argument vector carries it for the
-duration of that one `docker run --rm`. The exposure is bounded — the role can reach
-only the two Temporal databases, the container is removed on exit, and the step runs
-once per boot at most — but it is real, and it is the reason that step is not
-something to run while other users are on the host.
+No password is a Nix expression, a unit-file argument, a command-line argument, or
+an environment file. Each unit that needs one runs `bao-exec <kv path> -- <start
+script>` (S04 of openbao-secret-delivery), so the value is in that script's
+environment alone. Only the PostgreSQL password is written to disk, into
+`$XDG_RUNTIME_DIR/fleet-provision/` (tmpfs, 0700, the file 0600, recreated on
+every start), because the image takes it as a file. The schema tool reads
+`SQL_PASSWORD` when `--password` is absent, so it no longer takes the password
+as an argument.
 
 ### 7.5 Enabling it
 
@@ -394,15 +396,16 @@ something to run while other users are on the host.
 # One time, on the homelab, as the fleet user:
 #   1. install Docker (rootful with the user in the `docker` group, or rootless so
 #      the user manager owns docker.socket).
-#   2. add the two sops keys named above to secrets/homelab.yaml
-#      (`just secrets-edit homelab`).
+#   2. write the two KV entries named above, from stdin, on the lab:
+#      `openbao-hosts put-env host/homelab/fleet-provision-postgres < FILE`
+#      (and the same for fleet-provision-temporal); docs/secrets.md.
 #   3. build and install the binary. It is host state, not a flake output, so no
 #      vendor hash and no flake update is involved:
 cd ops/provision && go build -o ~/.local/bin/fleet-provision ./cmd/provision
 #   4. place the non-secret config (from config/service.example.yaml), the token
 #      digests (mode 0600), and profiles.yaml under ~/.config/fleet-provision/.
 #   5. flip `fleet.services.fleetProvision.enable = true;` in
-#      nix/modules/remote/homelab.nix and run `home-manager switch`.
+#      nix/modules/control-plane/default.nix and run `home-manager switch`.
 
 systemctl --user start fleet-provision          # walks the whole chain
 systemctl --user list-units 'fleet-provision*'  # each step, by name
@@ -618,10 +621,14 @@ The deploy, in order (`internal/adapters/ssm/deploy.go`):
    gate: enrollment waits for the host's own completion sentinel
    (`/var/lib/fleet/bootstrap-complete`), because an agent is Online about 25
    seconds into a boot while the installs it needs finish minutes later;
-3. ask the host which commit `nix flake metadata` resolves the target to, so the
-   recorded revision is what the host actually built;
-4. activate the profile as the account, unless the host already records this exact
-   revision as activated;
+3. activate, unless the host already records this exact revision as activated:
+   fetch `scripts/bootstrap.sh` at the pinned revision, then run it as the account
+   with profile `fleet` and the pinned reference. bootstrap.sh installs Nix when
+   absent and does the switch, the same script a hand-built host runs;
+4. ask the host which commit `nix flake metadata` resolves the reference to, and
+   refuse one that is not the pin, so the recorded revision is what the host
+   actually built. It runs after activation because a fresh host has no Nix until
+   bootstrap.sh installs it;
 5. write the deployment record: `/var/lib/fleet-profile/<revision>` is a symlink
    pointing at the rex binary that revision installed. It is written straight after
    the switch, so a retry after a Serve failure adopts it instead of rebuilding;
@@ -655,13 +662,15 @@ Two operator prerequisites the deploy does not invent:
 
 - the approved `flake_ref` must be **fully qualified** and **revision-pinned**. The
   shipped `rex` profile carries
-  `git+https://github.com/aviralmansingka/dotfiles?rev=<40-character sha>#homeConfigurations.remote-mumbai.activationPackage`:
+  `git+https://github.com/aviralmansingka/dotfiles?rev=<40-character sha>`:
   a `git+https` URL because the repository is public and the branch name contains a
-  slash, the full commit id because a branch name can move between the review and
-  the deploy, and a fragment because the host has to know which attribute to
-  activate. The catalog's old `.#...` form resolves against a checkout, and a
-  provisioned host has none, so a deploy refuses it and names the fix; a branch
-  name, a short rev, or a missing fragment is refused the same way. **The operator
+  slash, and the full commit id because a branch name can move between the review
+  and the deploy. It names no output: activation is always `scripts/bootstrap.sh`
+  with profile `fleet`, which appends its own `#fleet`, so a reference with a
+  fragment is refused (`nix flake metadata` would refuse it too). A relative `.#...`
+  form resolves against a checkout, and a provisioned host has none, so a deploy
+  refuses it and names the fix; a branch name or a short rev is refused the same
+  way. **The operator
   must push the branch that carries the pinned commit** before a live deploy:
   until then the revision is not on the remote, and the host cannot fetch it.
   A `git+https` revision that is not reachable fails on the host at the
@@ -670,8 +679,11 @@ Two operator prerequisites the deploy does not invent:
   `ssm.DeployCommandTimeoutSeconds` (2700 s), not the enrollment command's 180 s: the
   control plane cancels a command that outlives the `TimeoutSeconds` it was sent
   with. `cmd/provision/worker.go` builds the deploy's runner from the same client
-  configuration for exactly this reason. The host also needs `home-manager`, which
-  the first deploy fetches with `nix run`.
+  configuration for exactly this reason. The host needs no Nix beforehand:
+  bootstrap.sh installs it and runs the flake's pinned `home-manager` with `nix run`.
+
+A provisioned host is never switched again after creation: it stays on the
+revision it was created at. A new revision means a new host.
 
 The host records the revision it activated in `/var/lib/fleet-profile/<rev>`: one
 symlink per activated revision, named by the full commit id and pointing at the

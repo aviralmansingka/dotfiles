@@ -42,12 +42,16 @@ take effect on the next boot.
 
 This symlinks the worker scripts and unit from the checkout into `~/bin` and
 `~/.config/systemd/user/`, builds `~/.local/share/pi-stt/.venv` with `uv`
-(Python 3.13, pinned CUDA 12 runtime), and installs a mode-0600
-`~/.config/pi-stt-worker.env` from the example if absent.
+(Python 3.13, pinned CUDA 12 runtime).
 
-Auth: the worker refuses to start without `~/.config/pi-stt-tokens` (mode 0600,
-`client-id:token` per line). Tokens are deployment secrets and are intentionally
-absent from this repo.
+Settings and auth come from OpenBao (mission openbao-secret-delivery, S04): the
+unit runs `bao-exec host/homelab/pi-stt-tokens -- bao-exec host/homelab/pi-stt-worker
+-- …`, so the worker's settings (the fields of
+`pi/.config/pi-stt-worker.env.example`) and its client tokens (`PI_STT_TOKENS`,
+`client-id:token` per line) arrive in its environment. The worker refuses to
+start with no tokens. Off the unit, with `PI_STT_TOKENS` unset, it falls back to
+a mode-0600 token file (`PI_STT_TOKENS_FILE`). Tokens are deployment secrets and
+are intentionally absent from this repo.
 
 ## 3. Run
 
