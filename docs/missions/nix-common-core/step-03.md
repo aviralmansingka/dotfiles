@@ -143,6 +143,33 @@ are byte-identical again.
   this branch was `docs/missions/local-switch/step-05.md`. `git diff origin/main HEAD` equals the S03
   diff exactly.
 
+### openbao-secret-delivery S03 (#635) port
+
+main gained #635, which puts bao-exec in core. That merge was done normally, not with
+`-s ours`, and #635's edits to files this step moved or deleted were ported:
+
+- `remote/pi.nix` → `nix/modules/linux/pi.nix`: #635's version is taken whole (`fleet.pi.openGatewayKvPath`,
+  config block, bao-exec wiring). Only two comments differ.
+- `remote/homelab.nix` → `nix/modules/control-plane/default.nix`:
+  `fleet.pi.openGatewayKvPath = "shared/opengateway"` and #635's comment on the `pi-opengateway.env` secret.
+- `scripts/test-bao-exec.sh`'s `# Paths:` header and the comment in `nix/lib/bao-exec.nix` point at
+  `nix/modules/linux/pi.nix`.
+- Baselines: #635's `bao-exec` package lines merged cleanly into all five baseline files. No hand edit, no `--write`.
+- homelab's activation drvPath after the port
+  (`/nix/store/mrn0f42q32007z3nfyp34lygsi23hp82-home-manager-generation.drv`) is byte-identical to
+  main's `homeConfigurations.remote`. devbox differs from main's `remote-devbox` only by the approved
+  libvirt delta.
+- `nix/packages/pi/default.nix` keeps two comments that name `nix/modules/remote/pi.nix`. The package
+  builds from `src = ./.`, so editing them would change the Pi derivation on every host.
+
+| Command | Exit | Tail |
+|---|---|---|
+| `scripts/nix-profile-dump --check tests/nix-baseline` | 0 | `OK (devbox, homelab, macbook, remote-mumbai, remote-probe)` |
+| `scripts/test-nix-layers.sh core layers` | 0 | `33 passed, 0 failed` |
+| `STRICT=1 scripts/test-bao-exec.sh` | 0 | `58 passed, 0 failed` |
+| `STRICT=1 scripts/test-bao-hosts.sh` | 0 | `77 passed, 0 failed` |
+| openbao-listeners, sops-secrets, repo-parity, repo-config, ci-self, just-switch, bootstrap, provision, tasktrace, interactive-subagents | 0 | all pass |
+
 ## Owner notes
 
 - **devbox has no sops file.** `secrets/devbox.yaml` does not exist and `.sops.yaml` has no devbox
