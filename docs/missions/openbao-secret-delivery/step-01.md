@@ -46,7 +46,7 @@ All commands run from the repo root.
 | `STRICT=1 python3 scripts/test-openbao-listeners.py`, with `OPENBAO_TEST_NIX_FLAGS` pointing the flake inputs at local store copies | 0 | `passed 18, failed 0 (11.1 s)` |
 | `python3 scripts/test-openbao-listeners.py`, without the inputs available offline | 0 | `SKIP openbao-listeners: the flake does not evaluate offline` |
 | `python3 scripts/test-sops-secrets.py` | 0 | `4 check(s) passed, 0 skipped` |
-| `scripts/test-nix-deploy.sh` | 0 | 55 passed |
+| the push-deploy script's offline suite (since removed by local-switch S04) | 0 | 55 passed |
 | `scripts/test-service-units.py` | 0 | — |
 | `nix build` of the rendered unit files | 0 | — |
 | `bao server` with the rendered HCL | started | Listener 2 shows `x_forwarded_for_authorized_addrs: "[127.0.0.1]"`, `reject_not_present: true`, `reject_not_authorized: true`, `hop_skips: "0"` |

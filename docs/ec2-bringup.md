@@ -56,13 +56,13 @@ aws ec2 describe-instances --region ap-south-1 --instance-ids <instance-id> \
 # 6. note the instance id and the DNS name. The box has no Nix and no checkout
 ```
 
-## Step 2 — Name it like the flake does
+## Step 2 — Name it
 
 ```sh
 ssh ubuntu@<public-dns> sudo hostnamectl set-hostname probe
 ```
-The deploy script chooses between a local switch and a remote deploy from
-`hostname -s`, so the hostname must equal the target name.
+Nothing selects a profile by hostname any more (bootstrap.sh writes
+`~/.config/fleet/profile`), but a named box keeps prompts and logs readable.
 
 ## Step 2b — Add swap on a 1 GiB instance
 
@@ -77,26 +77,9 @@ ssh ubuntu@<public-dns> 'set -e
   free -m | grep Swap'
 ```
 
-## Step 3 — Install Nix
+## Step 3 — Point ssh at it
 
-```sh
-# Two installers work. `install.sh` on this branch runs the Determinate one:
-#   curl -fsSL https://install.determinate.systems/nix | sh -s -- install linux --init none --no-confirm
-# The recorded run used upstream's multi-user installer instead:
-ssh ubuntu@<public-dns> 'sh <(curl -sL https://nixos.org/nix/install) --daemon --yes'
-# Either way, the flake features for the daemon:
-ssh ubuntu@<public-dns> 'echo "experimental-features = nix-command flakes" | sudo tee -a /etc/nix/nix.conf'
-ssh ubuntu@<public-dns> 'sudo systemctl restart nix-daemon'
-# the two checks
-ssh ubuntu@<public-dns> 'nix --version'                   # a version string
-ssh ubuntu@<public-dns> 'systemctl is-active nix-daemon' # active
-```
-A new login shell puts `nix` on the PATH; `/etc/profile.d/nix.sh` owns that line.
-
-## Step 4 — Point ssh at it
-
-Put this in `~/.ssh/config` on the Mac. The deploy script resolves the target
-`probe` through this alias.
+Put this in `~/.ssh/config` on the Mac, so the later steps can say `ssh probe`.
 
 ```
 Host probe
@@ -105,15 +88,18 @@ Host probe
   IdentityFile ~/.ssh/<key-pair>.pem
 ```
 
-## Step 5 — Deploy the profile
+## Step 4 — Bootstrap the profile on the box
 
-From the Mac, in the flake checkout:
+Nothing is pushed from the Mac. The box clones the repository and runs
+`scripts/bootstrap.sh` itself, which installs Nix (the pinned upstream
+multi-user installer), restores `experimental-features` in `/etc/nix/nix.conf`,
+writes `~/.config/fleet/profile`, and runs the first switch:
 
 ```sh
-just deploy remote probe
+ssh probe 'git clone https://github.com/aviralmansingka/dotfiles ~/dotfiles'
+ssh probe '~/dotfiles/scripts/bootstrap.sh fleet'
 ```
-The script stages `~/.cache/nix-fleet-deploy/remote-remote-probe` on the box and
-switches there. Four checks show the result:
+Five checks show the result:
 
 ```sh
 ssh probe 'just --version'                           # from the profile
@@ -121,31 +107,32 @@ ssh probe 'command -v bat fd fzf rg tmux tree htop go node' # the shared set, fr
 ssh probe 'for t in bat fd fzf rg tmux tree htop go node; do readlink -f "$(command -v $t)"; done | grep -v /nix/store'  # no output
 ssh probe 'ls ~/.config/systemd/user/{dotfiles-auto-sync,vault-auto-sync,pi-stt-worker,pi-telegram,pi-whatsapp,whatsapp-bridge}.service'
 ssh probe 'ls ~/.config/systemd/user/default.target.wants 2>/dev/null | wc -l'  # 0
-ssh probe 'sha256sum ~/.cache/nix-fleet-deploy/remote-remote-probe/flake.lock'
+ssh probe 'sha256sum ~/dotfiles/flake.lock'
 shasum -a 256 flake.lock
 ```
 The second command names the core of the set `shared` installs; the third
 prints nothing when each of them resolves into `/nix/store` instead of
 `/usr/bin`. The fifth names the six unit files. The last two digests must match:
-the box then ran the homelab's lock.
+the box then built from the same lock as the Mac's checkout.
 
-## Step 6 — Deploy from the box itself
+## Step 5 — Later changes: `just switch` on the box
 
 ```sh
 ssh probe
-cd ~/.cache/nix-fleet-deploy/remote-remote-probe
-just deploy remote probe
+cd ~/dotfiles && git pull
+just switch
 ```
-`hostname -s` here equals the target, so the script runs a local switch.
+`just switch` reads `~/.config/fleet/profile` and switches this checkout on the
+box itself. There is no command that switches another machine.
 
-## Step 7 — The file half
+## Step 6 — The file half
 
 ```sh
-ssh probe 'git clone https://github.com/aviralmansingka/dotfiles ~/dotfiles'
 ssh probe '~/dotfiles/install.sh --stow-only'
 ```
-`install.sh` skips the Nix bootstrap when `nix` is already on the PATH, so this
-run only adds the file links.
+`install.sh --stow-only` still runs `scripts/bootstrap.sh`, which finds Nix and
+the profile file in place and skips the switch, so this run only adds the file
+links.
 
 ## What still needs a human
 
@@ -167,14 +154,14 @@ aws ec2 terminate-instances --region ap-south-1 --instance-ids <instance-id>
 
 | Symptom | Cause and fix |
 | --- | --- |
-| `just deploy` stops with "unknown target" | The target is absent from `nix/lib/fleet.nix` and from the script's target table. Add the host to both, or correct the spelling. |
-| The switch stops with "does not match the caller's username" | The profile's `home.username` differs from the ssh user. For `probe` both are `ubuntu`; fix `nix/modules/remote/probe.nix` or the `User` line in `~/.ssh/config`. |
+| `bootstrap.sh` stops with "unknown profile" | The profile must be one of `macbook`, `devbox`, `homelab`, `fleet`; an EC2 box is `fleet`. |
+| The switch stops with "does not match the caller's username" | The profile's `home.username` differs from the user running `bootstrap.sh`. On an EC2 box both are `ubuntu`; run it as that user, not root. |
 | The switch fails on a missing flake input | The box has no network, or no `nix-command flakes` feature. Check `curl -sI https://cache.nixos.org` and the `experimental-features` line in `/etc/nix/nix.conf`. |
 | The six units show as `linked` and inactive | That is the intended state on a fresh box. `probe` sets `fleet.services.enableUnits = false`, so the units ship as files with no enablement. |
 
 ## The sandbox recipe
 
-`just sandbox` does steps 1 to 4 for you: it measures TLS connect time against
+`just sandbox` does steps 1 to 3 for you: it measures TLS connect time against
 every enabled region's EC2 endpoint, picks the lowest, resolves the newest
 Ubuntu 24.04 image there, and launches a `t3.micro` with a 30 GiB disk.
 
@@ -193,8 +180,8 @@ Three properties worth knowing:
   user_data runs `shutdown -P +N`. The box kills itself even if the laptop
   sleeps or the agent dies. `SANDBOX_MINUTES` changes the default of 30.
 - **The box is the fleet's `probe` host.** Its hostname is `probe` and the ssh
-  alias is `probe`, so `ssh probe` and `just deploy remote probe` work with no
-  extra setup.
+  alias is `probe`, so `ssh probe` works with no extra setup; step 4
+  (`scripts/bootstrap.sh fleet` on the box) is the next thing to run.
 - **It clears a stale host key.** AWS recycles public addresses, so a previous
   sandbox can leave a `known_hosts` entry at the new box's IP and ssh then
   refuses with "Host key verification failed". The script removes that entry
@@ -228,8 +215,8 @@ The steps above were executed once, from a bare instance. The values:
 | Security group | `sg-0572582eda138f317`, SSH from the owner address only |
 | Image release | Ubuntu 24.04.5 LTS, x86_64, 2 vCPU, 909 MiB RAM, 29 GB root |
 | Nix | 2.35.4, multi-user, `nix-daemon` active |
-| Deploy from the Mac | `just deploy remote probe`, 6m27s, `switch complete on probe` |
-| Deploy from the box | same script in `~/.cache/nix-fleet-deploy/remote-remote-probe`, `switch complete` |
+| Push from the Mac | the push-deploy script this recipe used then (removed by local-switch S04), 6m27s, `switch complete on probe` |
+| Switch on the box | the same script from its staged copy on the box, `switch complete` |
 | Lock | `b7dfd2482e03fde36c5cf18b481a89111ab7f8320bd6a8e69b88473dd93cd040`, equal to the homelab |
 
 Checks after the deploy: `just 1.59.0`; both `just --version` and the shared set

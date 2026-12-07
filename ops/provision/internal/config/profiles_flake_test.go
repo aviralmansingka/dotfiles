@@ -2,9 +2,7 @@ package config_test
 
 import (
 	"errors"
-	"os"
 	"regexp"
-	"sort"
 	"strings"
 	"testing"
 
@@ -12,51 +10,30 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/domain"
 )
 
-// flakeFile is the flake the profiles' targets must exist in. The path is
-// relative to this package: ops/provision/internal/config -> repo root.
-const flakeFile = "../../../../flake.nix"
-
-// flakeTargetPattern is the one shape the service treats as a deploy target: the
-// fragment names a Home Manager activation package of an exposed
-// homeConfigurations output. The location itself is fully qualified and
-// revision-pinned (see TestShippedProfileFlakeRefIsFullyQualifiedAndPinned), so
-// only the fragment is matched here. The service never runs `nix` itself, so this
-// shape check plus the exposure check below is what keeps a shipped profile from
-// naming a target that cannot build.
-var flakeTargetPattern = regexp.MustCompile(`#homeConfigurations\.([A-Za-z0-9_-]+)\.activationPackage$`)
-
-// TestShippedProfilesNameExposedFlakeTargets closes the loop the API depends on:
-// a profile's flake_ref is resolved server-side from config/profiles.yaml, and
-// the flake is what the host actually builds. If the logical `rex` profile ever
-// points at an output the flake does not expose, the deploy step fails on a live
-// host with a Nix attribute error instead of at configuration load, so the
-// mapping is asserted here, offline, against flake.nix itself.
-func TestShippedProfilesNameExposedFlakeTargets(t *testing.T) {
+// TestShippedProfilesNameNoOutput: activation is always scripts/bootstrap.sh
+// with the fleet profile, which appends its own `#fleet`, so a profile's
+// flake_ref names a flake and a revision and never an output. A fragment here
+// would claim an output the deploy never activates, and the remote validator
+// refuses it, so the catalog is asserted fragment-free offline, at load.
+func TestShippedProfilesNameNoOutput(t *testing.T) {
 	t.Parallel()
 	catalog, err := config.LoadProfiles(shippedProfiles)
 	if err != nil {
 		t.Fatalf("LoadProfiles(%s): %v", shippedProfiles, err)
 	}
-	exposed, err := homeConfigurationNames(flakeFile)
-	if err != nil {
-		t.Fatalf("read flake outputs: %v", err)
-	}
 	for _, profile := range catalog.Profiles() {
-		match := flakeTargetPattern.FindStringSubmatch(profile.FlakeRef)
-		if match == nil {
-			t.Fatalf("profile %q flake_ref %q does not end in #homeConfigurations.<name>.activationPackage", profile.Name, profile.FlakeRef)
+		if strings.Contains(profile.FlakeRef, "#") {
+			t.Fatalf("profile %q flake_ref %q carries a fragment; the deploy activates the fleet profile through bootstrap.sh, so the reference names the flake alone", profile.Name, profile.FlakeRef)
 		}
-		if !exposed[match[1]] {
-			t.Fatalf("profile %q flake_ref %q names homeConfigurations.%s, which %s does not expose (exposed: %s)",
-				profile.Name, profile.FlakeRef, match[1], flakeFile, strings.Join(sortedNames(exposed), ", "))
+		if err := domain.ValidateRemoteFlakeRef(profile.FlakeRef); err != nil {
+			t.Fatalf("profile %q flake_ref is not deployable: %v", profile.Name, err)
 		}
 	}
 }
 
-// TestRexProfileMapsToTheManagedHostOutput pins the one mapping the provisioning
-// mission names: the logical profile `rex` is served by the flake's managed Rex
-// host output. It is the same assertion as above, stated as a contract, so a
-// rename of either side has to be a deliberate change in both files.
+// TestRexProfileMapsToTheManagedHostOutput pins the one reference the
+// provisioning mission names: the logical profile `rex` is served by the pinned
+// repository revision, stated as a contract so a change has to be deliberate.
 func TestRexProfileMapsToTheManagedHostOutput(t *testing.T) {
 	t.Parallel()
 	catalog, err := config.LoadProfiles(shippedProfiles)
@@ -75,22 +52,23 @@ func TestRexProfileMapsToTheManagedHostOutput(t *testing.T) {
 // pinnedFlakeRef is the approved reference the catalog ships. It is fully
 // qualified so a host with no checkout can fetch it, and it is pinned to one
 // commit, so the revision the host records is the revision this review approved.
-const pinnedFlakeRef = "git+https://github.com/aviralmansingka/dotfiles?rev=" + pinnedRevision + "#homeConfigurations.remote-mumbai.activationPackage"
+const pinnedFlakeRef = "git+https://github.com/aviralmansingka/dotfiles?rev=" + pinnedRevision
 
 // pinnedRevision is the deploy-adapter commit in full. A commit cannot pin
 // itself, so the catalog names the commit that carries the deploy path it runs.
 const pinnedRevision = "704777b201e001fa6883426bd1205f1f18494f75"
 
-// shippedFlakeRefPattern splits the shipped reference into the three parts a
-// deploy needs: the git URL it fetches, the exact revision, and the fragment it
-// activates. A part that does not match is a reference the host cannot use.
-var shippedFlakeRefPattern = regexp.MustCompile(`^(git\+https://[A-Za-z0-9.-]+/[A-Za-z0-9._/-]+)\?rev=([0-9a-f]{40})#(homeConfigurations\.[A-Za-z0-9_-]+\.activationPackage)$`)
+// shippedFlakeRefPattern splits the shipped reference into the two parts a
+// deploy needs: the git URL it fetches and the exact revision. Nothing may
+// follow the revision: bootstrap.sh appends its own fragment. A part that does
+// not match is a reference the host cannot use.
+var shippedFlakeRefPattern = regexp.MustCompile(`^(git\+https://[A-Za-z0-9.-]+/[A-Za-z0-9._/-]+)\?rev=([0-9a-f]{40})$`)
 
 // TestShippedProfileFlakeRefIsFullyQualifiedAndPinned is the blocker this change
 // closes, asserted on the file the API actually loads: the ref must be a git URL
 // (a host has no checkout to resolve a relative one against), must carry the full
-// 40-character commit (a branch can move), and must name the attribute to
-// activate. The repo is public, so the URL is the fetchable HTTPS form rather
+// 40-character commit (a branch can move), and must name no attribute (the
+// deploy activates the fleet profile). The repo is public, so the URL is the fetchable HTTPS form rather
 // than a path on the provisioning host.
 func TestShippedProfileFlakeRefIsFullyQualifiedAndPinned(t *testing.T) {
 	t.Parallel()
@@ -104,10 +82,10 @@ func TestShippedProfileFlakeRefIsFullyQualifiedAndPinned(t *testing.T) {
 	}
 	parts := shippedFlakeRefPattern.FindStringSubmatch(profile.FlakeRef)
 	if parts == nil {
-		t.Fatalf("profile %q flake_ref %q is not git+https://<host>/<path>?rev=<40 hex>#homeConfigurations.<name>.activationPackage",
+		t.Fatalf("profile %q flake_ref %q is not git+https://<host>/<path>?rev=<40 hex> with no fragment",
 			profile.Name, profile.FlakeRef)
 	}
-	url, rev, fragment := parts[1], parts[2], parts[3]
+	url, rev := parts[1], parts[2]
 	if url != "git+https://github.com/aviralmansingka/dotfiles" {
 		t.Fatalf("flake_ref git URL = %q, want the public repository", url)
 	}
@@ -116,9 +94,6 @@ func TestShippedProfileFlakeRefIsFullyQualifiedAndPinned(t *testing.T) {
 	}
 	if rev != pinnedRevision {
 		t.Fatalf("flake_ref revision = %q, want the deploy-adapter commit %q", rev, pinnedRevision)
-	}
-	if fragment != "homeConfigurations.remote-mumbai.activationPackage" {
-		t.Fatalf("flake_ref fragment = %q, want the managed Rex activation package", fragment)
 	}
 	// The refusal that blocks a live deploy is the remote validator's, not the
 	// catalog loader's: assert the same value passes it.
@@ -163,48 +138,4 @@ func TestUnknownProfileIsRejected(t *testing.T) {
 			}
 		})
 	}
-}
-
-// homeConfigurationNames reads the attribute names of the flake's
-// `homeConfigurations` output. It parses the file instead of running `nix`,
-// because the Go suite runs offline and on hosts without a Nix install; the
-// output block is a flat attrset, which is all this needs to understand.
-func homeConfigurationNames(path string) (map[string]bool, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	names := make(map[string]bool)
-	inside := false
-	for _, line := range strings.Split(string(raw), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		if !inside {
-			inside = strings.HasPrefix(trimmed, "homeConfigurations = {")
-			continue
-		}
-		if trimmed == "};" {
-			return names, nil
-		}
-		name, _, ok := strings.Cut(trimmed, "=")
-		if !ok {
-			continue
-		}
-		name = strings.TrimSpace(name)
-		if name != "" && !strings.ContainsAny(name, " \"{};") {
-			names[name] = true
-		}
-	}
-	return nil, errors.New("flake.nix has no homeConfigurations block")
-}
-
-func sortedNames(set map[string]bool) []string {
-	names := make([]string, 0, len(set))
-	for name := range set {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
 }

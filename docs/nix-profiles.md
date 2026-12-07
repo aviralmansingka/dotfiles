@@ -1,7 +1,7 @@
 # Nix fleet: two profiles, one flake
 
 This document is the profile model. It says which profile owns which host, what
-each ownership layer owns, and how a deploy runs. The MacBook reproduction
+each ownership layer owns, and how a host switches. The MacBook reproduction
 definition stays in the mission's `overview.md` scope table until the mission
 lands; this file carries the same model for the repository.
 
@@ -69,7 +69,7 @@ Consequences that shape every step:
   unit from the `remote` profile; on the Mac it is a launchd agent from the
   `macbook` profile.
 - `stow` itself comes from the Nix profile, so the topology is: bootstrap Nix,
-  deploy the profile, then stow with the binary the profile provides.
+  switch the profile, then stow with the binary the profile provides.
 - Fonts are a system concern, so they belong to nix-darwin on the Mac and to
   apt (or nothing) on the Linux hosts. They never come from Homebrew.
 
@@ -167,33 +167,32 @@ The boundary, stated plainly:
 somewhere else. The default stays outside every repository, and a repository
 path is refused unless `--allow-repo` is passed.
 
-## Targets
+## Hosts and profiles
 
-The flake owns the target table (`fleet.targets`) and `scripts/nix-deploy` reads
-it, so a new host is one entry and nothing else. `just targets` prints it.
+There is no target table and no push deploy. Each host names its own profile in
+`~/.config/fleet/profile` and switches itself from its own checkout. The valid
+profile names are `macbook`, `devbox`, `homelab` and `fleet` (every provisioned
+EC2 host); the flake's `homeConfigurations` hold their outputs, built by the
+constructors in `nix/lib/fleet.nix`.
 
-| Target | Platform | Constructor | Attribute |
-| --- | --- | --- | --- |
-| `homelab` | x86_64-linux | Home Manager | `homeConfigurations.remote` |
-| `devbox` | x86_64-linux | Home Manager | `homeConfigurations.remote-devbox` |
-| `probe` | x86_64-linux | Home Manager | `homeConfigurations.remote-probe` |
-| `mumbai` | x86_64-linux | Home Manager | `homeConfigurations.remote-mumbai` |
-| `mac` | aarch64-darwin | nix-darwin | `darwinConfigurations.macbook` |
-
-An entry may name `managedUser` when the ssh login user is not the user the
-profile manages: the devbox is dialled as `root` while its profile manages
-`aviral`, so the deploy stages into that user's cache and switches through its
-login shell.
+| Host | Profile | How it changes |
+| --- | --- | --- |
+| the MacBook | `macbook` | `just switch` in its checkout |
+| devbox | `devbox` | `just switch` in its checkout |
+| homelab | `homelab` | `just switch` in its checkout |
+| a provisioned EC2 host | `fleet` | never: it stays on its creation revision; a new revision is a new host |
 
 ### The API's `rex` profile
 
-`ops/provision` ships one logical profile, `rex`, and it maps to the flake
-target `homeConfigurations.remote-mumbai.activationPackage`. The mapping is
-defined in exactly one place, `ops/provision/config/profiles.yaml`; the Go suite
-(`internal/config/profiles_flake_test.go`) asserts that reference names a
-`homeConfigurations` output the flake exposes, so the two files cannot drift.
+`ops/provision` ships one logical profile, `rex`. Its `flake_ref` in
+`ops/provision/config/profiles.yaml` names the repository and a pinned 40-character
+revision, and no output: the deploy fetches `scripts/bootstrap.sh` at that revision
+and runs it with profile `fleet`, which appends its own `#fleet`. The domain refuses
+a reference that carries a fragment, and the Go suite
+(`internal/config/profiles_flake_test.go`) asserts the shipped reference is pinned
+and fragment-free.
 
-The shared configuration behind that output is `nix/modules/remote/rex-host.nix`,
+The shared configuration behind the Rex hosts is `nix/modules/remote/rex-host.nix`,
 parameterized by host name: system `tailscaled` only (one tailnet device per
 host), Rex on a loopback address, publication through `tailscale serve`, linger
 for the user service, and the Rex config file links. `mumbai.nix` is that module
@@ -217,25 +216,17 @@ guard, writes the profile file, and runs the flake's pinned home-manager
 defaults to the checkout; the provisioner passes a pinned github revision.
 `install.sh` calls it. Test: `scripts/test-bootstrap.sh`.
 
-### The target defaults to local
+Rules for a switch:
 
-```sh
-just deploy remote            # this machine
-just deploy macbook           # this machine, the Mac profile
-just deploy remote homelab    # another host, over ssh
-just deploy remote devbox
-just targets                  # what exists
-```
+1. A failed build changes nothing. A failed switch leaves the previous
+   generation active; rollback is one generation step back
+   (`home-manager generations`).
+2. A switch never touches apt packages, `stow` links, or Homebrew. Those keep
+   their own entry points (`install.sh`, `brew bundle`).
+3. Nothing switches a machine other than the one it runs on: to change the
+   homelab, run `just switch` on the homelab.
 
-`local` resolves by hostname against each entry's `localNames` (so `srv717581`
-means the devbox), and falls back to the platform when no entry claims the
-hostname. A typo stops before any work and prints the known targets.
-
-## The deploy command
-
-```sh
-just deploy <profile> <target>
-```
+### Layout
 
 The flake lives at the repository root (`flake.nix`), with its module tree under
 `nix/` and the in-repo `rataflow` crate as a locked path input. The flake sits at
@@ -244,35 +235,12 @@ the crate has to be part of the flake's own tree to be built by it.
 
 | Path | Contents |
 | --- | --- |
-| `flake.nix`, `flake.lock` | inputs and the two profile outputs |
-| `nix/lib/fleet.nix` | profile constructors, target-to-system map |
+| `flake.nix`, `flake.lock` | inputs and the profile outputs |
+| `nix/lib/fleet.nix` | profile constructors |
 | `nix/modules/core` | code every profile imports |
 | `nix/modules/remote`, `nix/modules/remote/<host>.nix` | the shared Linux profile and its per-host deltas |
-| `nix/modules/macbook` | nix-darwin system layer, Home Manager user layer |
+| `nix/modules/macbook` | the MacBook's Home Manager user layer |
 | `nix/pkgs/rataflow-view.nix` | the crate as a package |
-| `nix/darwin/system-defaults.nix` | generated; **not committed** (machine-private), regenerated by the deploy |
-
-| Part | Meaning |
-| --- | --- |
-| `<profile>` | `remote` or `macbook` |
-| `<target>` | the host to change: `homelab`, `devbox`, `mac`, or a name the flake maps to one of them |
-
-The command works on the target itself and from another machine. A remote deploy
-goes over SSH to a host the flake already knows. A local deploy needs no SSH.
-
-Deploy rules (the contract S03 implements):
-
-1. A deploy builds the profile for the target's system, then switches it.
-   `remote` switches with `home-manager switch`; `macbook` switches with
-   `darwin-rebuild switch`, which runs the system activation.
-2. A failed build changes nothing. A failed switch leaves the previous
-   generation active.
-3. Rollback is one generation step back; the step that first switches a host
-   records the exact command in its own artifact.
-4. A deploy never touches apt packages, `stow` links, or Homebrew. Those keep
-   their own entry points.
-5. The MacBook switch needs `sudo` for the system activation. It is the only
-   profile that does.
 
 ## MacBook scope
 

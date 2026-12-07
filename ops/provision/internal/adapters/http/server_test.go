@@ -253,7 +253,7 @@ func TestCreateRejectsUnknownJSONFields(t *testing.T) {
 		field string
 		value string
 	}{
-		{"flake_ref", ".#homeConfigurations.remote-mumbai.activationPackage"},
+		{"flake_ref", ".#fleet"},
 		{"flake_url", "github:attacker/repo#host"},
 		{"flake", "path:./evil#host"},
 		{"state_file", "/var/lib/fleet-provision/store.json"},

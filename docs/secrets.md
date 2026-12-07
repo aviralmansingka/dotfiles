@@ -11,7 +11,7 @@ copy: what is true now, and what to type.
 
 | Piece | Where it is |
 | --- | --- |
-| Ciphertext | `secrets/homelab.yaml`, `secrets/probe.yaml` — tracked, one sops file per host; `secrets/devbox.yaml` and `secrets/macbook.yaml` arrive with their first `just bao-rotate` (see "One access file per host") |
+| Ciphertext | `secrets/homelab.yaml`, `secrets/probe.yaml` — tracked, one sops file per host; devbox's and macbook's own sops files, one per host beside these, do not exist yet: the owner creates each with its first `just bao-rotate` (see "One access file per host" and `docs/missions/openbao-secret-delivery/step-02.md`) |
 | Recipients | `.sops.yaml`, one `creation_rules` entry per file, `path_regex` anchored at the file name |
 | admin identity | this Mac, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, recipient `age1pnuqwh5esr7cfz6q7re5xf8rjch47twtrmfpgxtgsgclf9h50edshlf3hg` |
 | lab identity | the homelab, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, `avirus:avirus`, recipient `age12yxjvnql2ecdrsd9jz465zhs3n6expd79jzksjf2ntjhxmsry90qmv85my` |
@@ -45,8 +45,8 @@ Two consequences the runbooks rely on:
   admin key (`nix/modules/macbook/home.nix`). The SSH host key is **not** fleet
   identity any more.
 - **Editing a secrets file changes nothing on a host** until the next
-  activation. The value reaches the host at `just deploy`, and the running
-  process picks it up only at a `systemctl --user restart`.
+  activation. The value reaches the host at the next `just switch` run on that
+  host, and the running process picks it up only at a `systemctl --user restart`.
 
 ### What not to type on this Mac
 
@@ -120,15 +120,20 @@ not re-wrapped; the guard fails with the same message.
 `-y` is not cosmetic: without it sops asks `Is this okay? (y/n)` and a
 non-interactive caller reads that as a failure.
 
-**4. Deploy.**
+**4. Switch the host.** Push the commit, then on the host itself, in its
+checkout:
 
 ```sh
-just deploy remote <host>
+cd ~/dotfiles && git pull --ff-only && just switch
 ```
 
-Expected: `==> switch complete on <host>` and exit 0. A new host needs the
-`secrets/` directory in the staged tree — it is, `secrets` is in the deploy
-tree.
+Expected: `profile: <profile> (from …/.config/fleet/profile)`, a
+`generation:` line, and exit 0. A host with no Nix or checkout yet runs
+`scripts/bootstrap.sh <profile>` from a fresh clone instead, which installs Nix
+and does the first switch. A provisioned fleet host is never switched again: it
+stays on the revision it was created at, so a recipient change for one means a
+new host at the new revision (the provisioner runs `bootstrap.sh` there with
+profile `fleet`).
 
 **5. Prove it on the host.** A `0400` secret is the acceptance item; sizes are
 the three migrated env files.
@@ -183,19 +188,22 @@ Expected: the two digests are identical, and `wc -c` prints the new byte count
 against the 1448 the old value had. A digest mismatch means the editor saved
 something else — reopen with `just secrets-edit` and fix it before committing.
 
-**3. Commit, deploy, restart the consumer.** The change is inert until both
-halves run:
+**3. Commit, switch the host, restart the consumer.** The change is inert
+until both halves run:
 
 ```sh
-git add secrets/homelab.yaml && git commit -m "sops: rotate <name>"
-just deploy remote homelab
+git add secrets/homelab.yaml && git commit -m "sops: rotate <name>" && git push
+# on homelab, in its checkout:
+cd ~/dotfiles && git pull --ff-only && just switch
+# back here:
 ssh homelab 'systemctl --user restart pi-telegram; sleep 5;
   systemctl --user is-active pi-telegram;
   stat -c "%a %U %s" "$(readlink -f ~/.config/sops-nix/secrets/pi-telegram.env)";
   journalctl --user -u pi-telegram --since "-2 min" --no-pager | tail -5'
 ```
 
-Expected: `==> switch complete on homelab`; `restart` exit 0; `active`; the
+Expected: `just switch` prints `profile: homelab` and a `generation:` line;
+`restart` exit 0; `active`; the
 `400 avirus <new size>` line; and a journal whose last lines include
 `Started pi-telegram.service - Pi over Telegram daemon.` with no
 `Failed to load environment file`.
@@ -213,7 +221,8 @@ SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt just secrets-rotate secrets/homela
 just secrets-check
 ```
 
-Expected: `ok secrets/homelab.yaml`, then the same deploy and restart as step 3.
+Expected: `ok secrets/homelab.yaml`, then the same `just switch` on the host and
+restart as step 3.
 Rotating needs a recipient identity on the machine that runs it; the admin key
 is that identity here.
 
@@ -265,11 +274,14 @@ Expected: a failure —
 `Recovery failed because no master key was able to decrypt the file.` — and
 nothing on stdout. If it decrypts, that file was not re-wrapped in step 4.
 
-**6. Prove no consumer broke.** Deploy and check every consumer, because a
-re-wrap that missed one file leaves that host unable to decrypt at activation:
+**6. Prove no consumer broke.** Switch each host and check every consumer,
+because a re-wrap that missed one file leaves that host unable to decrypt at
+activation:
 
 ```sh
-just deploy remote homelab
+# on homelab, in its checkout, after pushing the re-wrapped files:
+cd ~/dotfiles && git pull --ff-only && just switch
+# back here:
 ssh homelab 'systemctl --user show sops-nix -p Result -p ExecMainStatus;
   systemctl --user is-active pi-stt-worker pi-telegram pi-whatsapp;
   for s in pi-stt-worker pi-telegram pi-whatsapp; do
@@ -368,11 +380,12 @@ SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt \
 Expected: `ok secrets/homelab.yaml`, `ok secrets/probe.yaml` and the new admin
 recipient on the guard's last line; `dummy: probe-rebuilt-after-admin-key-remint`;
 and `1448` for the lab's file. Then **copy the key file into 1Password**
-before the next deploy, before the next secret, before anything else touches
+before the next switch, before the next secret, before anything else touches
 it. One copy on one disk is exactly the state that cost the fleet the previous
 identity, and no repository change can fix it.
 
-**6. Deploy and prove the consumers** with runbook 3 step 6.
+**6. Switch the hosts and prove the consumers** with runbook 3 step 6 (`just
+switch` on each host).
 
 ## OpenBao on the tailnet
 
@@ -418,7 +431,7 @@ credential file the provisioner delivers, and gets no sops file.
 | Hosts | the `hosts` list in `nix/services/openbao.nix`: `homelab`, `devbox`, `macbook` |
 | Policy | `host-<name>`, from `nix/services/openbao-host-policy.hcl`. It grants read on `secret/data/host/<name>/*` and `secret/metadata/host/<name>/*`, and `auth/token/lookup-self`. The prefix is singular because the fleet provisioner owns `secret/data/hosts/`. |
 | Role | `host-<name>`. The token TTL and max TTL are both 15m, with no `default` policy. The SecretID never expires and has unlimited uses. `token_bound_cidrs` and `secret_id_bound_cidrs` are the host's tailnet /32, and each SecretID repeats it. |
-| Credential | `openbao-approle.json` = `{"role_id","secret_id"}`, the only key in `secrets/devbox.yaml` and `secrets/macbook.yaml`. In `secrets/homelab.yaml` it sits beside `openbao-init.json`, `openbao-snapshot-token` and the keys S04 has not migrated yet. `scripts/test-sops-secrets.py` enforces the key set of each file. |
+| Credential | `openbao-approle.json` = `{"role_id","secret_id"}`, the only key in devbox's and macbook's own sops files (created by the owner with their first `just bao-rotate`; see `docs/missions/openbao-secret-delivery/step-02.md`). In `secrets/homelab.yaml` it sits beside `openbao-init.json`, `openbao-snapshot-token` and the keys S04 has not migrated yet. `scripts/test-sops-secrets.py` enforces the key set of each file. |
 
 The /32 is resolved on the lab when the command runs. `OPENBAO_HOST_CIDR_<HOST>`
 wins. Otherwise the script runs `tailscale ip -4 <name>`, where `<name>` is
@@ -439,7 +452,8 @@ ssh homelab openbao-hosts status
 
 ```sh
 just bao-rotate devbox     # mint on the lab -> sops set -> read back -> prune the old
-just deploy remote devbox  # the host receives the new value at activation
+git add secrets/ && git commit -m 'secrets: rotate devbox' && git push  # a first rotate creates a new file; push before switching
+ssh devbox 'cd ~/dotfiles && git pull --ff-only && just switch'  # the host receives the new value at activation
 ```
 
 `bao-rotate` prints the path, the byte count and a sha256 prefix, never a
@@ -464,11 +478,11 @@ Recorded here because they are the operator's, not the code's:
    and `pi-semianalysis-cookie` are opened by name from inside the daemons, so
    migrating them needs a script change, not an `EnvironmentFile` line. The
    semianalysis 403 in its journal is that stale cookie.
-3. **The deploy's file half still fails on the homelab.** The profile half
-   lands (that is what carries the secrets) and the command exits 6 reporting
-   that the checkout on the lab has no `profile` package, plus
-   `zsh: command not found: git`. `git` is not on the non-interactive ssh PATH
-   there either. Owned by the deploy work, not by the secrets work.
+3. **The old push deploy's file half failed on the homelab** (exit 6: no
+   `profile` package in the lab's checkout, and `git` missing from the
+   non-interactive ssh PATH). That push path is gone (local-switch S04): the
+   homelab now runs `just switch` in its own checkout, and stow stays with
+   `install.sh`.
 4. **The admin key has no backup.** `age1pnuq…` exists once, at
    `~/.config/sops/age/keys.txt` on this Mac. Put it in 1Password before the
    next rotation.
