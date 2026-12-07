@@ -135,21 +135,6 @@ func TestCommandRenderRefusesAnEmptyCommand(t *testing.T) {
 	}
 }
 
-// TestConfiguredSwitchIsValidatedAtConstruction: the switch command comes from
-// configuration, so a bad one has to fail when the worker starts instead of at the
-// first deploy.
-func TestConfiguredSwitchIsValidatedAtConstruction(t *testing.T) {
-	t.Parallel()
-	if err := validateArgv([]string{"nix", "run"}); err != nil {
-		t.Fatalf("a safe argv was refused: %v", err)
-	}
-	for _, argv := range []command{{}, {"nix", "run; id"}, {"nix", ""}} {
-		if err := validateArgv(argv); err == nil {
-			t.Fatalf("argv %v was accepted", argv)
-		}
-	}
-}
-
 // TestParseServeStatusReadsTheOperatorSurface pins the parser to the text
 // `tailscale serve status` prints, in both shapes the CLI has used, and refuses a
 // mapping that points anywhere but the profile's loopback listener.

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/adapters/ssm"
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
@@ -22,16 +23,18 @@ const (
 	// otherRevision is a second commit: the one a host that was left on an older
 	// generation reports.
 	otherRevision = "0a1b2c3d4e5f60718293a4b5c6d7e8f900112233"
-	// flakeRef is a fully qualified, deployable target. A relative reference is
-	// refused before any remote call, because a host has no checkout to resolve it
-	// against.
-	flakeRef = "github:aviralmansingka/dotfiles/" + deployRevision + "#homeConfigurations.remote-mumbai.activationPackage"
-	// switchRef is what `home-manager switch --flake` takes for that target: the
-	// configuration name, because home-manager builds the activation package itself.
-	switchRef = "github:aviralmansingka/dotfiles/" + deployRevision + "#remote-mumbai"
-	// homeManagerAttribute is the attribute path home-manager appends to switchRef. A
-	// switch argv that carries it is switching the wrong thing.
-	homeManagerAttribute = "homeConfigurations.remote-mumbai.activationPackage"
+	// flakeRef is a fully qualified, deployable target in the catalog's own shape:
+	// `git+https` with the pin as a `?rev=` query and an attribute fragment. A
+	// relative reference is refused before any remote call, because a host has no
+	// checkout to resolve it against.
+	flakeRef = "git+https://github.com/aviralmansingka/dotfiles?rev=" + deployRevision + "#homeConfigurations.remote-mumbai.activationPackage"
+	// flakeTargetRef is flakeRef without its fragment: what `nix flake metadata`
+	// resolves and what bootstrap.sh is handed (it appends its own fragments).
+	flakeTargetRef = "git+https://github.com/aviralmansingka/dotfiles?rev=" + deployRevision
+	// bootstrapURL is scripts/bootstrap.sh at the pinned revision.
+	bootstrapURL = "https://raw.githubusercontent.com/aviralmansingka/dotfiles/" + deployRevision + "/scripts/bootstrap.sh"
+	// bootstrapPath is where the deploy stores that script on the host.
+	bootstrapPath = ssm.DefaultBootstrapScriptDir + "/" + deployRevision + ".sh"
 	// rexStorePath is where the fake profile put the rex binary.
 	rexStorePath = "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-home-manager-generation/home-path/bin/rex"
 	// olderRexStorePath is the binary of an older generation.
@@ -65,6 +68,9 @@ func configLinks() []string {
 type profileRunner struct {
 	mu       sync.Mutex
 	requests []ports.SSMRunRequest
+	// budgets is the time each request's context had left when it arrived,
+	// keyed by step; the first request of a step wins.
+	budgets map[string]time.Duration
 	// answers overrides the default reply for one step.
 	answers map[string]func(req ports.SSMRunRequest) (ports.SSMRunResult, error)
 
@@ -131,9 +137,17 @@ func (r *profileRunner) answer(step string, reply func(req ports.SSMRunRequest) 
 }
 
 // RunCommand implements ports.SSMRunner.
-func (r *profileRunner) RunCommand(_ context.Context, req ports.SSMRunRequest) (ports.SSMRunResult, error) {
+func (r *profileRunner) RunCommand(ctx context.Context, req ports.SSMRunRequest) (ports.SSMRunResult, error) {
 	r.mu.Lock()
 	r.requests = append(r.requests, req)
+	if deadline, ok := ctx.Deadline(); ok {
+		if r.budgets == nil {
+			r.budgets = map[string]time.Duration{}
+		}
+		if _, seen := r.budgets[stepOf(req.Comment)]; !seen {
+			r.budgets[stepOf(req.Comment)] = time.Until(deadline)
+		}
+	}
 	r.mu.Unlock()
 
 	step := stepOf(req.Comment)
@@ -232,6 +246,19 @@ func (r *profileRunner) reply(step string, req ports.SSMRunRequest) (ports.SSMRu
 	default:
 		return ports.SSMRunResult{Status: "Success"}, nil
 	}
+}
+
+// timeoutFor reports the bound the first request of a step was sent with,
+// rounded up to the minute (the context's remaining time is a little under it).
+func (r *profileRunner) timeoutFor(t *testing.T, step string) time.Duration {
+	t.Helper()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	budget, ok := r.budgets[step]
+	if !ok {
+		t.Fatalf("step %q ran with no deadline", step)
+	}
+	return budget.Round(time.Minute)
 }
 
 // nextServeState walks the scripted is-active sequence and repeats its last value.
@@ -345,9 +372,11 @@ func argvOf(program string) []string {
 	}
 }
 
-// shellMetacharacters are the bytes no argument may carry. `#` is absent on
-// purpose: a flake attribute path needs it and it is inert inside a quoted word.
-const shellMetacharacters = " \t\r\n;|&$`'\"\\<>()*?!~{}[]"
+// shellMetacharacters are the bytes no argument may carry. `#` and `?` are
+// absent on purpose, matching the renderer's safe set: a flake attribute path
+// needs `#`, a pinned reference carries its `?rev=` query, and both are inert
+// inside a quoted word.
+const shellMetacharacters = " \t\r\n;|&$`'\"\\<>()*!~{}[]"
 
 // assertArgvOnly fails a test if any program the adapter sent carries shell syntax.
 func assertArgvOnly(t *testing.T, runner *profileRunner) {

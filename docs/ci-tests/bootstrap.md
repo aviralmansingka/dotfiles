@@ -5,16 +5,19 @@
 This suite locks `scripts/bootstrap.sh PROFILE [FLAKE_REF]`, the first bring-up
 of a fleet host: install Nix when absent, restore the flake features in
 `/etc/nix/nix.conf`, write `~/.config/fleet/profile`, and run the first Home
-Manager switch. `install.sh` calls it; the provisioner will call it with a
-pinned github revision.
+Manager switch. `install.sh` calls it; the provisioner's SSM deploy calls it
+with profile `fleet` and the pinned github revision.
 
 ## Overview
 
 `PROFILE` is one of `macbook`, `devbox`, `homelab`, `fleet` (the list
 `scripts/switch` reads). `FLAKE_REF` defaults to the checkout holding the
-script. Linux installs with the upstream multi-user installer
-(`https://nixos.org/nix/install --daemon --yes`, the one `ops/provision` uses);
-macOS with Determinate Nix. That installer rewrites `/etc/nix/nix.conf`, so when
+script. Linux installs with the upstream multi-user installer pinned to one
+release (`https://releases.nixos.org/nix/nix-2.28.3/install --daemon --yes`).
+Before it runs, its sha256 must equal the digest pinned in the script, and the
+release's published `install.sha256` must name the same digest; a mismatch or
+an empty file aborts without running it. macOS uses Determinate Nix. The Linux
+installer rewrites `/etc/nix/nix.conf`, so when
 `nix eval --expr 1 --json` fails the script appends `experimental-features =
 nix-command flakes` behind a `grep -q '^experimental-features'` guard, then
 proves the eval. The switch is the flake's own pinned home-manager:
@@ -27,14 +30,16 @@ scripts/test-bootstrap.sh install.sh`), so it joins `scripts-tests`.
 
 ## What the suite covers
 
-Stub `nix`, `curl`, `sudo` and a stub installer sit on a PATH that holds only
+Stub `nix`, `curl` (it serves the stub installer and its `.sha256`), `sudo`
+and a stub installer sit on a PATH that holds only
 the stubs and a few coreutils; `HOME`, the Nix default profile
 (`FLEET_NIX_DEFAULT_PROFILE`) and nix.conf (`FLEET_NIX_CONF`) are temporary.
 
 - **Usage and validation.** No profile exits 2; `remote` exits non-zero,
   names the bad value and lists the four. Neither calls anything or writes the
   profile file.
-- **Fresh host.** Fetches the upstream installer, runs it `--daemon --yes`,
+- **Fresh host.** Fetches the versioned installer and its published sha256,
+  runs it `--daemon --yes`,
   restores the feature line exactly once after the stub installer rewrites
   nix.conf, writes `fleet`, and ends with the exact switch argv against the
   checkout.
@@ -45,6 +50,11 @@ the stubs and a few coreutils; `HOME`, the Nix default profile
 - **Nix present.** A working Nix leaves a nix.conf without the line alone.
 - **Skip switch.** `BOOTSTRAP_SKIP_SWITCH=1` writes the profile, runs no
   `nix run`.
+- **Checksum refusals.** A pinned digest the download does not match, a
+  published sha256 that disagrees with the pin, and an empty published file
+  each exit non-zero with a message; the stub installer is never invoked, and
+  no Nix, profile file or switch follows. (`FLEET_NIX_INSTALLER_SHA256` swaps
+  the pin for the stub installer's digest; it is a test override only.)
 - **Static.** `#!/bin/sh`, no `set -x`; `install.sh` calls `bootstrap.sh` and
   fetches no installer itself.
 
@@ -66,9 +76,10 @@ About 0.2 s. Budget is 5 s.
 
 ## Coverage result
 
-16/16 checks pass. Each of these breaks fails the suite: dropping the profile
+19/19 checks pass. Each of these breaks fails the suite: dropping the profile
 validation, always running the installer, always rewriting the profile file,
-`switch` to `build`, and an unguarded unconditional nix.conf append.
+`switch` to `build`, an unguarded unconditional nix.conf append, and removing
+the installer checksum check (the three checksum cases fail).
 
 ## Known gaps
 

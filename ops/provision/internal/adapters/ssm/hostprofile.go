@@ -58,7 +58,8 @@ const (
 	DefaultDeployCommandTimeout = 5 * time.Minute
 
 	// DeployCommandTimeoutSeconds is the control-plane timeout one activation
-	// command is sent with.
+	// command (scripts/bootstrap.sh: the Nix install on a fresh host plus the
+	// first switch) is sent with.
 	//
 	// It is much larger than the enrollment command's 180 seconds because this is
 	// not an enrollment: a real profile deploy took 22 minutes on 2026-11-09 (a
@@ -69,44 +70,63 @@ const (
 	DeployCommandTimeoutSeconds = 2700
 )
 
-// DefaultSwitchArgv activates the profile.
-//
-// The host has Nix (cloud-init installs the multi-user daemon) but not
-// home-manager: this is a fresh machine the profile has never touched, so the
-// first deploy has to fetch the tool that switches the profile. `nix run` does
-// that without installing anything first, and the trailing `--` is what makes
-// `switch` an argument of home-manager rather than of `nix run`.
-var DefaultSwitchArgv = []string{"nix", "run", "github:nix-community/home-manager", "--", "switch"}
+// HostBootstrapProfile is the profile scripts/bootstrap.sh activates on every
+// provisioned host. bootstrap.sh switches `<ref>#<profile>` itself, so the
+// catalog's attribute fragment names no part of the activation.
+const HostBootstrapProfile = "fleet"
 
-// The flake output a home-manager configuration lives under, and the attribute a
-// switch ultimately builds.
-const (
-	homeManagerOutput   = "homeConfigurations"
-	homeManagerActivate = "activationPackage"
-)
+// DefaultBootstrapScriptDir is where the deploy stores scripts/bootstrap.sh,
+// one file per pinned revision. It sits beside the cloud-init sentinel, outside
+// DefaultDeployedRoot, whose entries the readback reads as deployment records.
+const DefaultBootstrapScriptDir = "/var/lib/fleet/bootstrap"
 
-// switchTarget is the reference the profile switch is handed.
+// bootstrapScriptRepoPath is the script's path inside the repository.
+const bootstrapScriptRepoPath = "scripts/bootstrap.sh"
+
+// rawGitHubPrefix serves one file of one commit. A commit id is immutable, so
+// the file fetched at the pinned revision is the file that revision reviewed.
+const rawGitHubPrefix = "https://raw.githubusercontent.com/"
+
+// githubRepoPart is one owner or repository segment of a github location.
+var githubRepoPart = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+// bootstrapScriptURL names scripts/bootstrap.sh at the pinned revision of the
+// repository a remote flake target points at.
 //
-// The catalog names the output to activate -- `#homeConfigurations.<name>.<activationPackage>`
-// -- which is the installable `nix build` takes. `home-manager switch --flake`
-// takes a *configuration name* instead and builds that attribute itself, so a full
-// attribute path in this position makes it look for
-// `homeConfigurations."homeConfigurations.<name>.<activationPackage>"`, and Nix
-// refuses with a candidate list (the live message started
-// `does not provide attribute 'packages.x86_64-linux.homeConf…`). The name is what
-// belongs here. A reference that is not a home-manager output is returned
-// unchanged, because a build-shaped switch needs every segment of its attribute
-// path.
-func switchTarget(ref string) string {
-	target, fragment, hasFragment := strings.Cut(ref, "#")
-	if !hasFragment {
-		return ref
+// The host gets the script the same way it gets the flake: from the pinned
+// commit, over HTTPS. Only github locations are understood (`git+https://github.com/
+// <owner>/<repo>[.git]?rev=...` and `github:<owner>/<repo>[/<rev>]`), because the
+// raw file endpoint is a github one; anything else is refused before a remote
+// call rather than guessed at.
+func bootstrapScriptURL(target, revision string) (string, error) {
+	location, _, _ := strings.Cut(target, "?")
+	var owner, repo string
+	switch {
+	case strings.HasPrefix(location, "git+https://github.com/"):
+		parts := strings.Split(strings.TrimPrefix(location, "git+https://github.com/"), "/")
+		if len(parts) != 2 {
+			return "", fmt.Errorf("ssm: %q is not a github repository location", target)
+		}
+		owner, repo = parts[0], strings.TrimSuffix(parts[1], ".git")
+	case strings.HasPrefix(location, "github:"):
+		parts := strings.Split(strings.TrimPrefix(location, "github:"), "/")
+		if len(parts) < 2 || len(parts) > 3 {
+			return "", fmt.Errorf("ssm: %q is not a github repository location", target)
+		}
+		owner, repo = parts[0], parts[1]
+	default:
+		return "", fmt.Errorf(
+			"ssm: the deploy fetches scripts/bootstrap.sh from github at the pinned revision, and %q is not a github location", target)
 	}
-	parts := strings.Split(fragment, ".")
-	if len(parts) == 3 && parts[0] == homeManagerOutput && parts[2] == homeManagerActivate && parts[1] != "" {
-		return target + "#" + parts[1]
+	if !githubRepoPart.MatchString(owner) || !githubRepoPart.MatchString(repo) {
+		return "", fmt.Errorf("ssm: %q is not a github repository location", target)
 	}
-	return ref
+	return rawGitHubPrefix + owner + "/" + repo + "/" + revision + "/" + bootstrapScriptRepoPath, nil
+}
+
+// bootstrapScript is where the deploy stores bootstrap.sh for one revision.
+func bootstrapScript(revision string) string {
+	return DefaultBootstrapScriptDir + "/" + revision + ".sh"
 }
 
 // profileHost is the resolved shape of the account and the paths a step talks to.
