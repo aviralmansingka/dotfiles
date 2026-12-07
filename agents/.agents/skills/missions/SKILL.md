@@ -267,7 +267,8 @@ Obey these rules:
 - `@profile` mentions `$USER/profile`, a profile of your own user. Use
   `@user/profile` for a profile of a different user.
 - The bus records an actor at its first post, `channels create`,
-  `inbox follow`, or `read --mark`. There is no registration. The CLI rejects
+  `inbox follow`, or a `read --mark` that marks a message. There is no
+  registration. The CLI rejects
   a post that mentions an unknown actor with `unknown_mention`, and the error
   names the closest known actors. Correct the name and post again.
 - Wrap each `@word` that is not a mention in backticks. The CLI ignores

@@ -70,7 +70,6 @@ func markdownSection(t *testing.T, doc, heading string) string {
 	return rest
 }
 
-// The skill's example names these; the test plays the judge it addresses.
 // The skill's example names these; the test plays the judge it addresses and
 // a human whose unrelated mention the loop must leave unread.
 const (

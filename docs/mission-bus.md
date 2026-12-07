@@ -49,7 +49,7 @@ An actor id is `$USER` or `$USER/PROFILE`. `--as PROFILE` overrides
 `$MISSION_ACTOR`, which supplies the profile otherwise. `mission whoami` prints
 the id, and `mission actors` lists every seen actor. There is no registration:
 the store records an actor at its first post, `channels create`,
-`inbox follow`, or `read --mark`. Identity is whatever `$USER` and `--as` (or
+`inbox follow`, or a `read --mark` that marks at least one message. Identity is whatever `$USER` and `--as` (or
 `$MISSION_ACTOR`) say. It is not authenticated: any process that can open the
 store can set them and act as any actor.
 
