@@ -186,11 +186,10 @@ output and every macbook module unchanged, so `nixosConfigurations.probe` and
 `homeConfigurations.remote-probe` describe the same box by two different
 constructors until the retirement commit.
 
-`fleet.targets` entries gain `kind = "nixos"`, and `scripts/nix-deploy` needs one
-branch for it: build `nixosConfigurations.<attr>`, then `nixos-rebuild switch
---flake .#<attr>` (or a copy of the deploy tree on the target, as it does now).
-`fleet.hosts` is unchanged: the target names stay `homelab`, `devbox`, `probe`,
-`mac`.
+There is no target table or push deploy to extend (local-switch S04 removed
+them): a NixOS host switches itself from its own checkout with `nixos-rebuild
+switch --flake .#<attr>`, the NixOS counterpart of `just switch`. The host names
+stay `homelab`, `devbox`, `probe`, `mac`.
 
 ## Retirements
 
@@ -198,10 +197,10 @@ branch for it: build `nixosConfigurations.<attr>`, then `nixos-rebuild switch
 | --- | --- | --- | --- |
 | `nix/lib/libvirt-domains.nix` (+ `fleet.libvirtDomains`, `scripts/capture-libvirt-domains.sh`) | already gone; the NixOS side uses `virtualisation.libvirtd` in `nix/modules/nixos/homelab.nix`. Guest definitions stay retired; the dumps in `~/libvirt-dumps/` are the record | already retired before this mission | `545a94d4` (PR #486, 2026-11-05) |
 | `nix/modules/remote/homelab.nix` | `nix/modules/nixos/homelab.nix` | homelab cutover | the homelab cutover commit |
-| `homeConfigurations.remote` = `mkRemote "homelab"` (`flake.nix:48`) and the `target == "homelab"` branch of `remoteOutput` (`nix/lib/fleet.nix:38`) | `nixosConfigurations.homelab` | homelab cutover | the homelab cutover commit |
+| `homeConfigurations.remote` = `mkRemote "homelab"` (`flake.nix:48`) | `nixosConfigurations.homelab` | homelab cutover | the homelab cutover commit |
 | `homeConfigurations.remote-probe` (`flake.nix:51`), `nix/modules/remote/probe.nix` | `nixosConfigurations.probe`, `nix/modules/nixos/probe.nix` (S02) | homelab cutover, once S03 has proven the probe | the homelab cutover commit |
 | the apt-name map (a `nix/lib` file, a `fleet` output in `flake.nix`, and the activation that wrote the state file in `nix/modules/remote/default.nix`) | nothing: the same tools are `home.packages` entries in `nix/modules/shared/default.nix`, so both Ubuntu profiles and every NixOS target install them from one list. The "apt names" check is a `command -v` → `/nix/store` check now | **already retired before the cutovers** — `shared` is imported by every target, so nothing waits for a host to move | the shared-set commit |
-| `nix/modules/remote/` (all four files), `mkRemote` and `remoteOutput` (`nix/lib/fleet.nix:38-63`), `homeConfigurations.remote-devbox` (`flake.nix:49`) | `nix/modules/nixos/{default,homelab,devbox}.nix` and `mkNixos` | devbox cutover | the devbox cutover commit |
+| `nix/modules/remote/` (all four files), `mkRemote` (`nix/lib/fleet.nix`), `homeConfigurations.remote-devbox` (`flake.nix:49`) | `nix/modules/nixos/{default,homelab,devbox}.nix` and `mkNixos` | devbox cutover | the devbox cutover commit |
 | `scripts/apt-accounting.py`, `scripts/apt-base-packages.txt` | nothing: no host runs apt | devbox cutover | the devbox cutover commit |
 | fence 1 of `docs/nix-profiles.md` ("Ubuntu stays on the homelab and the devbox") | this document, then `docs/nix-profiles.md` rewritten for three constructors | devbox cutover | the devbox cutover commit |
 | `docs/nix-profiles.md` targets table rows for `probe` and `homelab` | the `nixos` constructor and `nixosConfigurations` | with each cutover | homelab commit, devbox commit |
@@ -249,11 +248,10 @@ after the module tree has survived a real machine.
    commands below). Re-run the switch once: the second run must report no
    changes.
 7. **H7 — commit.** Delete `homeConfigurations.remote`,
-   `homeConfigurations.remote-probe`, `nix/modules/remote/{homelab,probe}.nix`,
-   the `homelab` branch of `remoteOutput`; add `nix/modules/nixos/homelab.nix`;
-   set `fleet.targets.homelab.kind = "nixos"` and
-   `fleet.targets.probe.kind = "nixos"`. That commit is "the homelab cutover
-   commit" every retirement row above names.
+   `homeConfigurations.remote-probe`, `nix/modules/remote/{homelab,probe}.nix`;
+   add `nix/modules/nixos/homelab.nix`. From then on the homelab switches with
+   `nixos-rebuild switch --flake .#homelab` in its own checkout. That commit is
+   "the homelab cutover commit" every retirement row above names.
 
 ### Devbox cutover (D1-D6)
 
@@ -274,7 +272,7 @@ after the module tree has survived a real machine.
    the NixOS instance; keep the old Ubuntu instance stopped (not terminated) for
    a soak period.
 6. **D6 — commit and cleanup.** Delete `nix/modules/remote/`, `mkRemote`,
-   `remoteOutput`, `homeConfigurations.remote-devbox`,
+   `homeConfigurations.remote-devbox`,
    `scripts/apt-accounting.py`, `scripts/apt-base-packages.txt`; rewrite fence 1
    of `docs/nix-profiles.md`.
    Terminate the stopped Ubuntu instance only after the soak, from a separate
@@ -297,7 +295,8 @@ Then, once Ubuntu is up, re-apply the user layer and the data:
 
 ```sh
 ssh homelab 'sudo tailscale up'        # the old node name resolves again
-just deploy remote homelab             # home-manager switch, Ubuntu profile
+# on homelab, in its checkout: home-manager switch, Ubuntu profile
+cd ~/dotfiles && git pull --ff-only && just switch
 # restore /var/lib/docker, /var/lib/rancher/k3s, ~/libvirt-dumps from H3
 ```
 
@@ -314,13 +313,14 @@ rollback.
 aws ec2 start-instances --instance-ids <old-instance-id>
 # point the `devbox` ssh alias (and DNS/Elastic IP) back at its address
 ssh devbox 'hostnamectl'      # Ubuntu 24.04 again
-just deploy remote devbox     # home-manager switch, Ubuntu profile
+# on devbox, in its checkout: home-manager switch, Ubuntu profile
+cd ~/dotfiles && git pull --ff-only && just switch
 ```
 
 If the old instance was terminated, `aws ec2 run-instances --image-id
 <devbox-pre-nixos-AMI> --instance-type <recorded type> --subnet-id <recorded>
---security-group-ids <recorded> --key-name <recorded>` reproduces it, and the
-profile deploy re-applies the user layer.
+--security-group-ids <recorded> --key-name <recorded>` reproduces it, and
+`just switch` in its checkout re-applies the user layer.
 
 ## Verification commands
 
@@ -343,7 +343,7 @@ ssh homelab 'readlink -f ~/.zshrc'                   # ~/dotfiles/zsh/.zshrc
 ssh homelab 'nvidia-smi -L'                          # the RTX 3060, driver from Nix
 ssh homelab 'docker info >/dev/null && systemctl is-active k3s'
 ssh homelab 'virsh -c qemu:///system list --all'     # client works, no domains
-nix eval --raw .#fleet.targets.homelab.kind          # nixos
+nix eval --json .#nixosConfigurations --apply builtins.attrNames  # includes "homelab"
 ```
 
 `systemctl --failed` empty and the second `nixos-rebuild` reporting no changes
@@ -359,13 +359,12 @@ ssh devbox 'systemctl --user is-active pi-stt-worker pi-telegram pi-whatsapp wha
 ssh devbox 'command -v lazygit herdr go node just aws terraform kubectl k9s gcloud'
 ssh devbox 'command -v tree htop pandoc ffmpeg convert vim mosh screen byobu'  # from /nix/store
 ssh devbox 'readlink -f ~/.zshrc'
-nix eval --raw .#fleet.targets.devbox.kind            # nixos
-just targets                                          # no home-manager rows left for Linux
+nix eval --json .#nixosConfigurations --apply builtins.attrNames  # includes "devbox"
+nix eval --json .#homeConfigurations --apply builtins.attrNames   # no Linux host left
 ```
 
-The last line is the retirement check: `just targets` prints one row per entry
-in `fleet.targets` (`justfile:43-44`), so a `nixos` kind on every Linux target
-and no `home-manager` row is the visible end of `mkRemote`.
+The last line is the retirement check: no Linux host left among the
+`homeConfigurations` is the visible end of `mkRemote`.
 
 ## Probe proof
 

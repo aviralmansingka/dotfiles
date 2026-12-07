@@ -21,7 +21,7 @@ func approvedProfile() domain.Profile {
 		},
 		Tags:          map[string]string{"owner": "homelab"},
 		SecretBundles: domain.SecretBundles{"canary": "bao:secret/data/hosts/{host}/canary"},
-		FlakeRef:      ".#homeConfigurations.remote-mumbai.activationPackage",
+		FlakeRef:      ".#fleet",
 	}
 }
 
@@ -30,7 +30,7 @@ func approvedProfile() domain.Profile {
 func TestValidateProfileAcceptsRealFlakeRefs(t *testing.T) {
 	t.Parallel()
 	accepted := []string{
-		".#homeConfigurations.remote-mumbai.activationPackage",
+		".#fleet",
 		"github:owner/repo#host",
 		"path:./nix#host",
 		"github:nixos/nixpkgs/nixos-24.05#nixosConfigurations.canary",
@@ -116,7 +116,7 @@ func TestCatalogResolveRejectsClientSuppliedCommandsAndPaths(t *testing.T) {
 	if err != nil {
 		t.Fatalf("baseline request must resolve: %v", err)
 	}
-	if spec.FlakeRef != ".#homeConfigurations.remote-mumbai.activationPackage" {
+	if spec.FlakeRef != ".#fleet" {
 		t.Fatalf("FlakeRef = %q, want the approved profile value", spec.FlakeRef)
 	}
 	if spec.InstanceType != "t3.medium" || spec.DiskGB != 40 {
@@ -166,21 +166,21 @@ func TestCatalogRejectsDuplicateAndEmptyProfileSets(t *testing.T) {
 }
 
 // pinnedCatalogRef is the reference the shipped catalog carries: fully
-// qualified, revision-pinned, and pointing at the managed Rex output. It is
+// qualified, revision-pinned, and naming the flake alone (no fragment). It is
 // spelled out here so a change to the other forms of a remote reference cannot
 // quietly stop accepting the one an operator ships.
-const pinnedCatalogRef = "git+https://github.com/aviralmansingka/dotfiles?rev=704777b201e001fa6883426bd1205f1f18494f75#homeConfigurations.remote-mumbai.activationPackage"
+const pinnedCatalogRef = "git+https://github.com/aviralmansingka/dotfiles?rev=704777b201e001fa6883426bd1205f1f18494f75"
 
 // TestValidateRemoteFlakeRefAcceptsThePinnedCatalogRef proves the shape the
-// catalog ships is deployable: a URL a host can fetch, the exact commit, and the
-// attribute path it activates. The forge-shorthand form is accepted too, because
+// catalog ships is deployable: a URL a host can fetch and the exact commit. The
+// output is never named: bootstrap.sh activates the fleet profile. The forge-shorthand form is accepted too, because
 // it names the same immutable revision.
 func TestValidateRemoteFlakeRefAcceptsThePinnedCatalogRef(t *testing.T) {
 	t.Parallel()
 	accepted := []string{
 		pinnedCatalogRef,
-		"github:aviralmansingka/dotfiles/704777b201e001fa6883426bd1205f1f18494f75#homeConfigurations.remote-mumbai.activationPackage",
-		"git+ssh://git@github.com/aviralmansingka/dotfiles?rev=704777b201e001fa6883426bd1205f1f18494f75#homeConfigurations.remote-mumbai.activationPackage",
+		"github:aviralmansingka/dotfiles/704777b201e001fa6883426bd1205f1f18494f75",
+		"git+ssh://git@github.com/aviralmansingka/dotfiles?rev=704777b201e001fa6883426bd1205f1f18494f75",
 	}
 	for _, ref := range accepted {
 		ref := ref
@@ -200,7 +200,7 @@ func TestValidateRemoteFlakeRefAcceptsThePinnedCatalogRef(t *testing.T) {
 // to.
 func TestValidateRemoteFlakeRefRefusesARelativeTargetWithTheFix(t *testing.T) {
 	t.Parallel()
-	err := domain.ValidateRemoteFlakeRef(".#homeConfigurations.remote-mumbai.activationPackage")
+	err := domain.ValidateRemoteFlakeRef(".#fleet")
 	if err == nil {
 		t.Fatal("a relative flake target was accepted for a remote deploy")
 	}
@@ -211,7 +211,7 @@ func TestValidateRemoteFlakeRefRefusesARelativeTargetWithTheFix(t *testing.T) {
 	if invalid.Field != "flake_ref" {
 		t.Fatalf("refusal field = %q, want %q", invalid.Field, "flake_ref")
 	}
-	for _, want := range []string{"git+https://", "?rev=", "#homeConfigurations."} {
+	for _, want := range []string{"git+https://", "?rev="} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("the refusal does not name the fix (%q missing): %v", want, err)
 		}
@@ -235,8 +235,8 @@ func TestValidateRemoteFlakeRefRefusesAnImpreciseRevision(t *testing.T) {
 		t.Run(label, func(t *testing.T) {
 			t.Parallel()
 			for _, ref := range []string{
-				"git+https://github.com/aviralmansingka/dotfiles?rev=" + bad + "#homeConfigurations.remote-mumbai.activationPackage",
-				"github:aviralmansingka/dotfiles/" + bad + "#homeConfigurations.remote-mumbai.activationPackage",
+				"git+https://github.com/aviralmansingka/dotfiles?rev=" + bad,
+				"github:aviralmansingka/dotfiles/" + bad,
 			} {
 				err := domain.ValidateRemoteFlakeRef(ref)
 				if err == nil {
@@ -250,26 +250,28 @@ func TestValidateRemoteFlakeRefRefusesAnImpreciseRevision(t *testing.T) {
 	}
 }
 
-// TestValidateRemoteFlakeRefRefusesATargetWithNoFragment: without a fragment the
-// host has nothing to activate, so the deploy refuses it instead of resolving the
-// flake's default output on the machine.
-func TestValidateRemoteFlakeRefRefusesATargetWithNoFragment(t *testing.T) {
+// TestValidateRemoteFlakeRefRefusesAFragment: activation is always
+// scripts/bootstrap.sh with the fleet profile, which appends its own fragments,
+// and `nix flake metadata` refuses a reference that carries one ("unexpected
+// fragment"). A catalog fragment -- even on an otherwise pinned, fetchable ref --
+// is refused here, so no fragment can ever reach the host's revision resolution.
+func TestValidateRemoteFlakeRefRefusesAFragment(t *testing.T) {
 	t.Parallel()
-	unfragmented := []string{
-		"git+https://github.com/aviralmansingka/dotfiles?rev=704777b201e001fa6883426bd1205f1f18494f75",
-		"github:aviralmansingka/dotfiles/704777b201e001fa6883426bd1205f1f18494f75",
-		"flake:nixpkgs",
+	fragmented := []string{
+		pinnedCatalogRef + "#homeConfigurations.rex.activationPackage",
+		pinnedCatalogRef + "#fleet",
+		"github:aviralmansingka/dotfiles/704777b201e001fa6883426bd1205f1f18494f75#fleet",
 	}
-	for _, ref := range unfragmented {
+	for _, ref := range fragmented {
 		ref := ref
 		t.Run(ref, func(t *testing.T) {
 			t.Parallel()
 			err := domain.ValidateRemoteFlakeRef(ref)
 			if err == nil {
-				t.Fatalf("ValidateRemoteFlakeRef(%q) accepted a target with no fragment", ref)
+				t.Fatalf("ValidateRemoteFlakeRef(%q) accepted a reference with a fragment", ref)
 			}
-			if !strings.Contains(err.Error(), "names no output") {
-				t.Fatalf("the refusal does not name the missing fragment: %v", err)
+			if !strings.Contains(err.Error(), "carries a fragment") {
+				t.Fatalf("the refusal does not name the fragment: %v", err)
 			}
 		})
 	}
@@ -281,11 +283,12 @@ func TestValidateRemoteFlakeRefRefusesATargetWithNoFragment(t *testing.T) {
 func TestValidateRemoteFlakeRefRefusesAFloatingBranch(t *testing.T) {
 	t.Parallel()
 	floating := []string{
-		"git+https://github.com/aviralmansingka/dotfiles?ref=mission/fleet-provisioning-api#homeConfigurations.remote-mumbai.activationPackage",
-		"git+https://github.com/aviralmansingka/dotfiles#homeConfigurations.remote-mumbai.activationPackage",
-		"github:aviralmansingka/dotfiles/main#homeConfigurations.remote-mumbai.activationPackage",
-		"github:aviralmansingka/dotfiles#homeConfigurations.remote-mumbai.activationPackage",
-		"path:./nix#homeConfigurations.remote-mumbai.activationPackage",
+		"git+https://github.com/aviralmansingka/dotfiles?ref=mission/fleet-provisioning-api",
+		"git+https://github.com/aviralmansingka/dotfiles",
+		"github:aviralmansingka/dotfiles/main",
+		"github:aviralmansingka/dotfiles",
+		"path:./nix",
+		"flake:nixpkgs",
 	}
 	for _, ref := range floating {
 		ref := ref

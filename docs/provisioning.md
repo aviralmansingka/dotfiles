@@ -199,11 +199,13 @@ not enough. There is no `sys/*` grant: the only `sys/` path is
 "can rewrite every policy". The host-facing document above explicitly *denies*
 `auth/approle/role/*` and `sys/policies/acl*`, so none of this reaches a host token.
 
-To apply it on the homelab (a deploy renders the policy file, the script mints the
+To apply it on the homelab (a switch renders the policy file, the script mints the
 token):
 
 ```bash
-scripts/nix-deploy remote homelab        # renders the policy file on the host
+# on homelab, in its checkout (~/dotfiles):
+cd ~/dotfiles && git pull --ff-only && just switch   # renders the policy file on the host
+# back on the operator machine:
 ssh homelab openbao-fleet-token          # loads it, mints the token, writes the file
 ssh homelab 'BAO_TOKEN=$(cat ~/.config/fleet-provision/openbao-token) bao list auth/token/accessors'
 ```
@@ -618,10 +620,14 @@ The deploy, in order (`internal/adapters/ssm/deploy.go`):
    gate: enrollment waits for the host's own completion sentinel
    (`/var/lib/fleet/bootstrap-complete`), because an agent is Online about 25
    seconds into a boot while the installs it needs finish minutes later;
-3. ask the host which commit `nix flake metadata` resolves the target to, so the
-   recorded revision is what the host actually built;
-4. activate the profile as the account, unless the host already records this exact
-   revision as activated;
+3. activate, unless the host already records this exact revision as activated:
+   fetch `scripts/bootstrap.sh` at the pinned revision, then run it as the account
+   with profile `fleet` and the pinned reference. bootstrap.sh installs Nix when
+   absent and does the switch, the same script a hand-built host runs;
+4. ask the host which commit `nix flake metadata` resolves the reference to, and
+   refuse one that is not the pin, so the recorded revision is what the host
+   actually built. It runs after activation because a fresh host has no Nix until
+   bootstrap.sh installs it;
 5. write the deployment record: `/var/lib/fleet-profile/<revision>` is a symlink
    pointing at the rex binary that revision installed. It is written straight after
    the switch, so a retry after a Serve failure adopts it instead of rebuilding;
@@ -655,13 +661,15 @@ Two operator prerequisites the deploy does not invent:
 
 - the approved `flake_ref` must be **fully qualified** and **revision-pinned**. The
   shipped `rex` profile carries
-  `git+https://github.com/aviralmansingka/dotfiles?rev=<40-character sha>#homeConfigurations.remote-mumbai.activationPackage`:
+  `git+https://github.com/aviralmansingka/dotfiles?rev=<40-character sha>`:
   a `git+https` URL because the repository is public and the branch name contains a
-  slash, the full commit id because a branch name can move between the review and
-  the deploy, and a fragment because the host has to know which attribute to
-  activate. The catalog's old `.#...` form resolves against a checkout, and a
-  provisioned host has none, so a deploy refuses it and names the fix; a branch
-  name, a short rev, or a missing fragment is refused the same way. **The operator
+  slash, and the full commit id because a branch name can move between the review
+  and the deploy. It names no output: activation is always `scripts/bootstrap.sh`
+  with profile `fleet`, which appends its own `#fleet`, so a reference with a
+  fragment is refused (`nix flake metadata` would refuse it too). A relative `.#...`
+  form resolves against a checkout, and a provisioned host has none, so a deploy
+  refuses it and names the fix; a branch name or a short rev is refused the same
+  way. **The operator
   must push the branch that carries the pinned commit** before a live deploy:
   until then the revision is not on the remote, and the host cannot fetch it.
   A `git+https` revision that is not reachable fails on the host at the
@@ -670,8 +678,11 @@ Two operator prerequisites the deploy does not invent:
   `ssm.DeployCommandTimeoutSeconds` (2700 s), not the enrollment command's 180 s: the
   control plane cancels a command that outlives the `TimeoutSeconds` it was sent
   with. `cmd/provision/worker.go` builds the deploy's runner from the same client
-  configuration for exactly this reason. The host also needs `home-manager`, which
-  the first deploy fetches with `nix run`.
+  configuration for exactly this reason. The host needs no Nix beforehand:
+  bootstrap.sh installs it and runs the flake's pinned `home-manager` with `nix run`.
+
+A provisioned host is never switched again after creation: it stays on the
+revision it was created at. A new revision means a new host.
 
 The host records the revision it activated in `/var/lib/fleet-profile/<rev>`: one
 symlink per activated revision, named by the full commit id and pointing at the

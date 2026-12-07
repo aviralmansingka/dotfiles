@@ -1,7 +1,7 @@
 # The stow file packages, in link order, one per line.
 #
-# One list, three readers: install.sh (bootstrap), scripts/nix-deploy (the file
-# half of a deploy) and the smoke test. Order matters twice:
+# One list, two readers: install.sh (bootstrap) and the smoke test.
+# Order matters twice:
 #   - `agents` before `pi`: pi's settings materialize between them
 #     (scripts/pi-settings-sync), because Pi has no user-local overlay
 #   - `git` last: its url.insteadOf rewrites HTTPS to SSH, and an early rewrite

@@ -222,7 +222,7 @@ STOW_MANIFEST_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 def read_stow_manifest(rel_path):
     """Return the package names in a stow manifest, in listed order.
 
-    Same convention as install.sh's stow_list() and scripts/nix-deploy:
+    Same convention as install.sh's stow_list():
     blank lines and `#` comments are skipped, one package per line. A line
     carrying anything else (shell logic, globs, several words) is not
     deterministically readable -- raise rather than guess.

@@ -77,6 +77,20 @@ terraform -chdir=ops/devbox destroy \
   -var="ssh_public_key=$(cat ~/.ssh/id_ed25519.pub)"
 ```
 
+### Applying changes to a host
+
+Every host switches itself from its own checkout; nothing pushes a profile to
+another machine.
+
+```sh
+cd ~/dotfiles && git pull --ff-only && just switch   # on the host you want to change
+scripts/bootstrap.sh <profile>                       # a fresh host: Nix, profile file, first switch
+```
+
+`<profile>` is one of `macbook`, `devbox`, `homelab`, `fleet`; `install.sh` calls
+`bootstrap.sh` for you. Provisioned fleet hosts stay on the revision they were
+created at; a new revision means a new host. See `docs/nix-profiles.md`.
+
 ## Build
 
 `mission` and `rataflow-view` build from this checkout with nothing but the Go and Rust toolchains: no

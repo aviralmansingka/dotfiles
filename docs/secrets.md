@@ -45,8 +45,8 @@ Two consequences the runbooks rely on:
   admin key (`nix/modules/macbook/home.nix`). The SSH host key is **not** fleet
   identity any more.
 - **Editing a secrets file changes nothing on a host** until the next
-  activation. The value reaches the host at `just deploy`, and the running
-  process picks it up only at a `systemctl --user restart`.
+  activation. The value reaches the host at the next `just switch` run on that
+  host, and the running process picks it up only at a `systemctl --user restart`.
 
 ### What not to type on this Mac
 
@@ -120,15 +120,20 @@ not re-wrapped; the guard fails with the same message.
 `-y` is not cosmetic: without it sops asks `Is this okay? (y/n)` and a
 non-interactive caller reads that as a failure.
 
-**4. Deploy.**
+**4. Switch the host.** Push the commit, then on the host itself, in its
+checkout:
 
 ```sh
-just deploy remote <host>
+cd ~/dotfiles && git pull --ff-only && just switch
 ```
 
-Expected: `==> switch complete on <host>` and exit 0. A new host needs the
-`secrets/` directory in the staged tree — it is, `secrets` is in the deploy
-tree.
+Expected: `profile: <profile> (from …/.config/fleet/profile)`, a
+`generation:` line, and exit 0. A host with no Nix or checkout yet runs
+`scripts/bootstrap.sh <profile>` from a fresh clone instead, which installs Nix
+and does the first switch. A provisioned fleet host is never switched again: it
+stays on the revision it was created at, so a recipient change for one means a
+new host at the new revision (the provisioner runs `bootstrap.sh` there with
+profile `fleet`).
 
 **5. Prove it on the host.** A `0400` secret is the acceptance item; sizes are
 the three migrated env files.
@@ -183,19 +188,22 @@ Expected: the two digests are identical, and `wc -c` prints the new byte count
 against the 1448 the old value had. A digest mismatch means the editor saved
 something else — reopen with `just secrets-edit` and fix it before committing.
 
-**3. Commit, deploy, restart the consumer.** The change is inert until both
-halves run:
+**3. Commit, switch the host, restart the consumer.** The change is inert
+until both halves run:
 
 ```sh
-git add secrets/homelab.yaml && git commit -m "sops: rotate <name>"
-just deploy remote homelab
+git add secrets/homelab.yaml && git commit -m "sops: rotate <name>" && git push
+# on homelab, in its checkout:
+cd ~/dotfiles && git pull --ff-only && just switch
+# back here:
 ssh homelab 'systemctl --user restart pi-telegram; sleep 5;
   systemctl --user is-active pi-telegram;
   stat -c "%a %U %s" "$(readlink -f ~/.config/sops-nix/secrets/pi-telegram.env)";
   journalctl --user -u pi-telegram --since "-2 min" --no-pager | tail -5'
 ```
 
-Expected: `==> switch complete on homelab`; `restart` exit 0; `active`; the
+Expected: `just switch` prints `profile: homelab` and a `generation:` line;
+`restart` exit 0; `active`; the
 `400 avirus <new size>` line; and a journal whose last lines include
 `Started pi-telegram.service - Pi over Telegram daemon.` with no
 `Failed to load environment file`.
@@ -213,7 +221,8 @@ SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt just secrets-rotate secrets/homela
 just secrets-check
 ```
 
-Expected: `ok secrets/homelab.yaml`, then the same deploy and restart as step 3.
+Expected: `ok secrets/homelab.yaml`, then the same `just switch` on the host and
+restart as step 3.
 Rotating needs a recipient identity on the machine that runs it; the admin key
 is that identity here.
 
@@ -265,11 +274,14 @@ Expected: a failure —
 `Recovery failed because no master key was able to decrypt the file.` — and
 nothing on stdout. If it decrypts, that file was not re-wrapped in step 4.
 
-**6. Prove no consumer broke.** Deploy and check every consumer, because a
-re-wrap that missed one file leaves that host unable to decrypt at activation:
+**6. Prove no consumer broke.** Switch each host and check every consumer,
+because a re-wrap that missed one file leaves that host unable to decrypt at
+activation:
 
 ```sh
-just deploy remote homelab
+# on homelab, in its checkout, after pushing the re-wrapped files:
+cd ~/dotfiles && git pull --ff-only && just switch
+# back here:
 ssh homelab 'systemctl --user show sops-nix -p Result -p ExecMainStatus;
   systemctl --user is-active pi-stt-worker pi-telegram pi-whatsapp;
   for s in pi-stt-worker pi-telegram pi-whatsapp; do
@@ -368,11 +380,12 @@ SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt \
 Expected: `ok secrets/homelab.yaml`, `ok secrets/probe.yaml` and the new admin
 recipient on the guard's last line; `dummy: probe-rebuilt-after-admin-key-remint`;
 and `1448` for the lab's file. Then **copy the key file into 1Password**
-before the next deploy, before the next secret, before anything else touches
+before the next switch, before the next secret, before anything else touches
 it. One copy on one disk is exactly the state that cost the fleet the previous
 identity, and no repository change can fix it.
 
-**6. Deploy and prove the consumers** with runbook 3 step 6.
+**6. Switch the hosts and prove the consumers** with runbook 3 step 6 (`just
+switch` on each host).
 
 ## OpenBao on the tailnet
 
@@ -423,11 +436,11 @@ Recorded here because they are the operator's, not the code's:
    and `pi-semianalysis-cookie` are opened by name from inside the daemons, so
    migrating them needs a script change, not an `EnvironmentFile` line. The
    semianalysis 403 in its journal is that stale cookie.
-3. **The deploy's file half still fails on the homelab.** The profile half
-   lands (that is what carries the secrets) and the command exits 6 reporting
-   that the checkout on the lab has no `profile` package, plus
-   `zsh: command not found: git`. `git` is not on the non-interactive ssh PATH
-   there either. Owned by the deploy work, not by the secrets work.
+3. **The old push deploy's file half failed on the homelab** (exit 6: no
+   `profile` package in the lab's checkout, and `git` missing from the
+   non-interactive ssh PATH). That push path is gone (local-switch S04): the
+   homelab now runs `just switch` in its own checkout, and stow stays with
+   `install.sh`.
 4. **The admin key has no backup.** `age1pnuq…` exists once, at
    `~/.config/sops/age/keys.txt` on this Mac. Put it in 1Password before the
    next rotation.

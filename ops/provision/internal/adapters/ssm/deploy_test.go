@@ -139,7 +139,7 @@ func TestDeployActivatesWithBootstrapAtThePinnedRevision(t *testing.T) {
 	wantActivate := []string{
 		"runuser", "-u", account, "--", "env",
 		"HOME=" + home, "USER=" + account, "LOGNAME=" + account,
-		"sh", bootstrapPath, "fleet", flakeTargetRef,
+		"sh", bootstrapPath, "fleet", flakeRef,
 	}
 	if !equalArgv(activate, wantActivate) {
 		t.Fatalf("activation argv = %q, want exactly bootstrap.sh, profile fleet and the pinned revision: %q", activate, wantActivate)
@@ -168,22 +168,33 @@ func TestDeployActivatesWithBootstrapAtThePinnedRevision(t *testing.T) {
 // the live-run defect of 2026-11-27: the deploy handed the whole catalog reference
 // -- fragment included -- to `nix flake metadata`, which resolves a flake and
 // refuses a fragment, so every job died at DeployProfile with `unexpected fragment
-// 'homeConfigurations...' in flake reference`. The resolution must see the target
-// alone. bootstrap.sh is handed the same fragment-free target, because it appends
-// `#home-manager` and `#fleet` itself.
+// 'homeConfigurations...' in flake reference`. Activation is now always
+// bootstrap.sh with the fleet profile, so the catalog reference carries no
+// fragment at all: a reference that still has one is refused before any remote
+// command runs, and an accepted one reaches the resolution and bootstrap.sh
+// verbatim, with no `#` in either argv.
 func TestDeployResolvesTheFlakeWithoutTheAttributeFragment(t *testing.T) {
 	t.Parallel()
+	for _, fragment := range []string{"#homeConfigurations.rex.activationPackage", "#fleet"} {
+		runner := healthyProfile()
+		agent := onlineAgent()
+		deployer := newDeployer(t, runner, agent, &fakes.Logger{})
+		req := deployRequest()
+		req.FlakeRef = flakeRef + fragment
+		_, err := deployer.DeployProfile(context.Background(), req)
+		if err == nil || !strings.Contains(err.Error(), "carries a fragment") {
+			t.Fatalf("a reference with fragment %q was not refused as a fragment: %v", fragment, err)
+		}
+		if got := len(runner.steps()); got != 0 || agent.calls != 0 {
+			t.Fatalf("the deploy reached the host before refusing a fragment (%d commands, %d agent calls): %v", got, agent.calls, runner.steps())
+		}
+	}
+
 	runner := healthyProfile()
 	deployer := newDeployer(t, runner, onlineAgent(), &fakes.Logger{})
 	if _, err := deployer.DeployProfile(context.Background(), deployRequest()); err != nil {
 		t.Fatalf("DeployProfile: %v", err)
 	}
-
-	target, fragment, ok := strings.Cut(flakeRef, "#")
-	if !ok || fragment == "" {
-		t.Fatalf("the test reference %q has no fragment, so this test proves nothing", flakeRef)
-	}
-
 	for _, step := range []string{"flake-metadata", "activate"} {
 		argv := argvOf(runner.programFor(t, step, 0))
 		for _, arg := range argv {
@@ -191,8 +202,8 @@ func TestDeployResolvesTheFlakeWithoutTheAttributeFragment(t *testing.T) {
 				t.Fatalf("the %s argv carries a fragment in %q: `nix flake metadata` refuses one, and bootstrap.sh adds its own (argv %v)", step, arg, argv)
 			}
 		}
-		if !contains(argv, target) {
-			t.Fatalf("the %s argv does not name the flake target %q: %v", step, target, argv)
+		if !contains(argv, flakeRef) {
+			t.Fatalf("the %s argv does not name the flake target %q: %v", step, flakeRef, argv)
 		}
 	}
 }
@@ -204,8 +215,8 @@ func TestDeployResolvesTheFlakeWithoutTheAttributeFragment(t *testing.T) {
 // resolution as one quoted word, query included.
 func TestDeployCarriesTheQueryByteIntactInOneArgument(t *testing.T) {
 	t.Parallel()
-	if !strings.Contains(flakeTargetRef, "?rev="+deployRevision) {
-		t.Fatalf("the test reference %q carries no ?rev= query, so this test proves nothing", flakeTargetRef)
+	if !strings.Contains(flakeRef, "?rev="+deployRevision) {
+		t.Fatalf("the test reference %q carries no ?rev= query, so this test proves nothing", flakeRef)
 	}
 	runner := healthyProfile()
 	deployer := newDeployer(t, runner, onlineAgent(), &fakes.Logger{})
@@ -214,12 +225,12 @@ func TestDeployCarriesTheQueryByteIntactInOneArgument(t *testing.T) {
 	}
 	for _, step := range []string{"activate", "flake-metadata"} {
 		program := runner.programFor(t, step, 0)
-		if !strings.HasSuffix(program, " '"+flakeTargetRef+"'\n") {
-			t.Fatalf("the %s program does not end with %q as one quoted word: %q", step, flakeTargetRef, program)
+		if !strings.HasSuffix(program, " '"+flakeRef+"'\n") {
+			t.Fatalf("the %s program does not end with %q as one quoted word: %q", step, flakeRef, program)
 		}
 		argv := argvOf(program)
-		if argv[len(argv)-1] != flakeTargetRef {
-			t.Fatalf("the %s program's last argument is %q, want %q", step, argv[len(argv)-1], flakeTargetRef)
+		if argv[len(argv)-1] != flakeRef {
+			t.Fatalf("the %s program's last argument is %q, want %q", step, argv[len(argv)-1], flakeRef)
 		}
 	}
 }
@@ -300,9 +311,9 @@ func TestDeployFailsClosedWithoutAnAddress(t *testing.T) {
 		"no profile":  func(req *ports.DeployRequest) { req.Profile = "" },
 		"bad name":    func(req *ports.DeployRequest) { req.Name = "REX;id" },
 		"no flake":    func(req *ports.DeployRequest) { req.FlakeRef = "" },
-		"local flake": func(req *ports.DeployRequest) { req.FlakeRef = ".#homeConfigurations.remote-mumbai.activationPackage" },
+		"local flake": func(req *ports.DeployRequest) { req.FlakeRef = ".#fleet" },
 		"not github": func(req *ports.DeployRequest) {
-			req.FlakeRef = "git+https://gitlab.com/aviralmansingka/dotfiles?rev=" + deployRevision + "#homeConfigurations.remote-mumbai.activationPackage"
+			req.FlakeRef = "git+https://gitlab.com/aviralmansingka/dotfiles?rev=" + deployRevision
 		},
 	}
 	for name, mutate := range cases {
@@ -333,11 +344,11 @@ func TestDeployFailsClosedWithoutAnAddress(t *testing.T) {
 // they cannot log in to.
 func TestDeployRefusesARelativeFlakeTargetWithTheFix(t *testing.T) {
 	t.Parallel()
-	err := domain.ValidateRemoteFlakeRef(".#homeConfigurations.remote-mumbai.activationPackage")
+	err := domain.ValidateRemoteFlakeRef(".#fleet")
 	if err == nil {
 		t.Fatal("a relative flake target was accepted for a remote deploy")
 	}
-	for _, want := range []string{"git+https://", "?rev=", "#homeConfigurations."} {
+	for _, want := range []string{"git+https://", "?rev="} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("the refusal does not name the fix (%q missing): %v", want, err)
 		}

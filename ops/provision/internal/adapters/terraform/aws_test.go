@@ -253,7 +253,7 @@ func testCatalog(t *testing.T) domain.Catalog {
 		},
 		Tags:          map[string]string{"owner": "homelab", "fleet-tier": "managed"},
 		SecretBundles: domain.SecretBundles{"canary": "bao:secret/data/hosts/{host}/canary"},
-		FlakeRef:      ".#homeConfigurations.remote-mumbai.activationPackage",
+		FlakeRef:      ".#fleet",
 	}})
 	if err != nil {
 		t.Fatalf("build catalog: %v", err)
