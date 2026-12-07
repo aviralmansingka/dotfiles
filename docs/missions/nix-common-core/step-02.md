@@ -170,6 +170,16 @@ Rest of the job after the fix:
   `UV_NATIVE_TLS` unset; it otherwise trips on uv's deprecation warning.
 - `python3 -m unittest discover -s pi/bin`: 239 OK.
 
+**Baselines.** The new extension file is a homeFile on the four Linux outputs (pi.nix links the
+extension tree). It is added to `remote`, `remote-devbox`, `remote-mumbai` and `remote-probe` in
+tests/nix-baseline as a non-mission change, the same way as the openbao re-baseline: the entry
+`.pi/agent/extensions/interactive-subagents/pi-extension/subagents/mcp-tool-names.mjs` is
+inserted, and nothing else changes. A plain `--write` would also fold the approved S02 deltas into
+the baselines and leave those deltas stale. After the change, `scripts/nix-profile-dump --check
+tests/nix-baseline` is OK for all five outputs, `test-nix-layers.sh core` passes 18/0, and
+`python3 scripts/test-tasktrace.py` passes 6/6. The CI Nix tests job caught the missing entry
+(job 146520214741).
+
 **For the owner.**
 - These worker.md servers are not in `mcp.json.example`, so only a host's own config backs them:
   `mcp__browserbase`, `mcp__oreilly`, `mcp__vanta`, `mcp__radius`, `mcp__icloud`, `mcp__slack`, `mcp__www`.
