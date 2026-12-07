@@ -374,6 +374,40 @@ identity, and no repository change can fix it.
 
 **6. Deploy and prove the consumers** with runbook 3 step 6.
 
+## OpenBao on the tailnet
+
+OpenBao on the homelab (`nix/services/openbao.nix`) binds loopback only, on
+two listeners:
+
+| Listener | Who uses it | Forwarded-for |
+| --- | --- | --- |
+| `127.0.0.1:8200` (cluster 8201) | everything on the host: `BAO_ADDR`, `openbao-unseal`, `openbao-snapshot`, `openbao-agents`, `openbao-fleet-token`, the fleet provisioner (`openbao.address` in its `service.yaml`) | none; the audit log shows `127.0.0.1` |
+| `127.0.0.1:8210` (cluster 8211) | `tailscale serve` only | trusts `127.0.0.1`, rejects a request without the header or from any other peer |
+
+`openbao-serve.service` (a user oneshot) runs
+`tailscale serve --bg --https=8200 http://127.0.0.1:8210`, so remote clients
+use `BAO_ADDR=https://<homelab tailnet name>:8200` and TLS ends at the tailnet
+certificate in tailscaled. `api_addr` stays `http://127.0.0.1:8200`: one node,
+nothing to redirect.
+
+Why the audit log can trust the header: tailscaled's Serve proxy
+(`ipn/ipnlocal/serve.go`, `reverseProxy.ServeHTTP` and
+`addProxyForwardedHeaders`, the same since at least v1.50) is a Go
+`httputil.ReverseProxy` with a `Rewrite` hook. That mode deletes any
+client-sent `X-Forwarded-For` before the hook runs, and the hook *sets* it to
+the connection's tailnet source address. So OpenBao sees one value, and
+`hop_skips` stays 0. The forwarded listener trusts it only from 127.0.0.1, so
+a tailnet peer cannot reach 8210 to forge it; a local process can, which is no
+more than it can already do on 8200.
+
+One-time owner prerequisites: MagicDNS and HTTPS certificates enabled for the
+tailnet, `sudo tailscale set --operator=avirus` on the lab, and the tailnet
+grant that limits `homelab:8200` to the workstations, the fleet and the
+owner's Mac. `tailscale serve status` on the lab shows the mapping. A new
+listener needs a server restart, not the SIGHUP a switch sends, and a restart
+re-seals: `systemctl --user restart openbao openbao-unseal`.
+`scripts/test-openbao-listeners.py` checks the rendered config offline.
+
 ## Open items
 
 Recorded here because they are the operator's, not the code's:
