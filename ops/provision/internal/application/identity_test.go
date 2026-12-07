@@ -46,14 +46,16 @@ func authorizeRequest(hostID, name string) ports.AuthorizeRequest {
 		HostID:        hostID,
 		Name:          name,
 		Profile:       "rex",
-		SecretBundles: []string{"bao:secret/data/hosts/" + hostID + "/canary"},
+		SecretBundles: []string{"bao:secret/data/hosts/" + domain.HostRolePrefix + hostID + "/canary"},
 	}
 }
 
-// TestAuthorizeHostCreatesOneRoleAndPolicyPerHost is property 2 at the use case:
-// each host gets its own role and policy, the role carries its claim, and two
-// hosts never share either.
-func TestAuthorizeHostCreatesOneRoleAndPolicyPerHost(t *testing.T) {
+// TestAuthorizeHostCreatesOneRolePerHostAndWritesNoPolicy is property 2 at the
+// use case: each host gets its own role, the role carries its claim, two hosts
+// never share one, and no host gets a policy of its own (the backend port has no
+// policy write left; every role carries the fixed `fleet-host` policy, whose
+// template keys the readable tree on the role name).
+func TestAuthorizeHostCreatesOneRolePerHostAndWritesNoPolicy(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
 	ctx := context.Background()
@@ -69,19 +71,15 @@ func TestAuthorizeHostCreatesOneRoleAndPolicyPerHost(t *testing.T) {
 	if len(roles) != 2 {
 		t.Fatalf("roles = %v, want one per host", roles)
 	}
-	policies := h.Backend.PolicyNames()
-	if len(policies) != 2 {
-		t.Fatalf("policies = %v, want one per host", policies)
-	}
-	if roles[0] == roles[1] || policies[0] == policies[1] {
-		t.Fatalf("two hosts shared an identity: roles=%v policies=%v", roles, policies)
+	if roles[0] == roles[1] {
+		t.Fatalf("two hosts shared an identity: roles=%v", roles)
 	}
 	role, ok := h.Backend.Role("fleet-host-host-0001")
 	if !ok {
 		t.Fatalf("role for host-0001 is missing (roles: %v)", roles)
 	}
-	if role.HostID != "host-0001" || role.PolicyName != "fleet-policy-host-0001" {
-		t.Fatalf("role = %+v, want the claim and policy of host-0001", role)
+	if role.HostID != "host-0001" {
+		t.Fatalf("role = %+v, want the claim of host-0001", role)
 	}
 	if role.TokenTTL <= 0 || role.TokenTTL > 900*time.Second || role.TokenMax > 900*time.Second {
 		t.Fatalf("role token lifetimes = ttl %s / max %s, want (0, 900s]", role.TokenTTL, role.TokenMax)
@@ -140,8 +138,13 @@ func TestAuthorizeHostMintsOneUseWrappedSecretIDAndNeverReturnsIt(t *testing.T) 
 		t.Fatalf("deliveries = %d, want 1", len(delivered))
 	}
 	material := delivered[0]
-	if material.HostID != "host-0001" || material.RoleID != "fleet-host-host-0001" {
-		t.Fatalf("delivery = %+v", material)
+	// The RoleID is the role's real RoleID, read from OpenBao, never the role
+	// name: the host writes it into {role_id, secret_id} and logs in with it.
+	if material.HostID != "host-0001" || material.RoleID != fakes.RoleIDFor("fleet-host-host-0001") {
+		t.Fatalf("delivery = %+v, want the RoleID of fleet-host-host-0001", material)
+	}
+	if material.RoleID == "fleet-host-host-0001" {
+		t.Fatal("the delivered RoleID is the role name; a login with it fails")
 	}
 	if material.WrapTok.Empty() {
 		t.Fatal("the delivery must carry the wrapping token")
@@ -172,39 +175,30 @@ func TestAuthorizeHostRefusesABundleOutsideTheHostOwnPath(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
 	req := authorizeRequest("host-0001", "canary-01")
-	req.SecretBundles = []string{"bao:secret/data/hosts/host-0002/canary"}
+	req.SecretBundles = []string{"bao:secret/data/hosts/fleet-host-host-0002/canary"}
 	if err := h.Service.AuthorizeHost(context.Background(), req); err == nil {
 		t.Fatal("AuthorizeHost must refuse a bundle outside the host's own path")
-	}
-	if names := h.Backend.PolicyNames(); len(names) != 0 {
-		t.Fatalf("a refused request wrote policies: %v", names)
 	}
 	if names := h.Backend.RoleNames(); len(names) != 0 {
 		t.Fatalf("a refused request wrote roles: %v", names)
 	}
 }
 
-// TestAuthorizeHostPolicyGrantsOnlyTheHostCanary is property 4 end to end through
-// the fake: the document the adapter would send allows the host's canary, denies
-// another host's path, and denies identity creation.
-func TestAuthorizeHostPolicyGrantsOnlyTheHostCanary(t *testing.T) {
+// TestAuthorizeHostDeliversARealRoleIDOrNothing: a RoleID read failure stops the
+// authorization before anything is minted, so no wrapping token is delivered
+// without the RoleID the host needs to use it.
+func TestAuthorizeHostDeliversARealRoleIDOrNothing(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
-	if err := h.Service.AuthorizeHost(context.Background(), authorizeRequest("host-0001", "canary-01")); err != nil {
-		t.Fatalf("AuthorizeHost: %v", err)
+	h.Backend.FailRoleIDReads(errors.New("status 403: permission denied"))
+	if err := h.Service.AuthorizeHost(context.Background(), authorizeRequest("host-0001", "canary-01")); err == nil {
+		t.Fatal("AuthorizeHost must fail when the RoleID cannot be read")
 	}
-	policy, ok := h.Backend.Policy("fleet-policy-host-0001")
-	if !ok {
-		t.Fatal("the host policy was not written")
+	if mints := h.Backend.Mints(); len(mints) != 0 {
+		t.Fatalf("a SecretID was minted without a RoleID to deliver: %v", mints)
 	}
-	if !strings.Contains(policy.Document, `path "secret/data/hosts/host-0001/*"`) {
-		t.Fatalf("policy does not scope to the host tree:\n%s", policy.Document)
-	}
-	if strings.Contains(policy.Document, "host-0002") {
-		t.Fatalf("policy names another host:\n%s", policy.Document)
-	}
-	if !strings.Contains(policy.Document, `path "auth/approle/role/*"`) {
-		t.Fatalf("policy does not deny identity creation:\n%s", policy.Document)
+	if delivered := h.Delivery.Deliveries(); len(delivered) != 0 {
+		t.Fatalf("a delivery happened without a RoleID: %d", len(delivered))
 	}
 }
 
@@ -233,13 +227,14 @@ func TestAuthorizeHostErrorCarriesNoCredential(t *testing.T) {
 	}
 }
 
-// TestRevokeHostRemovesTheRoleAndPolicy is the teardown side: revoking the login
-// credential deletes both halves of the identity and is idempotent.
+// TestRevokeHostRemovesTheRole is the teardown side: revoking the login
+// credential deletes the role (and with it every SecretID and the claim) and is
+// idempotent. There is no per-host policy left to delete.
 //
 // It also pins the asymmetry the docs state: deleting the AppRole removes the
 // ability to log in, and leaves a token that was already issued untouched. That is
 // why teardown revokes tokens in its own step.
-func TestRevokeHostRemovesTheRoleAndPolicy(t *testing.T) {
+func TestRevokeHostRemovesTheRole(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
 	ctx := context.Background()
@@ -247,22 +242,19 @@ func TestRevokeHostRemovesTheRoleAndPolicy(t *testing.T) {
 	if err := h.Service.AuthorizeHost(ctx, req); err != nil {
 		t.Fatalf("AuthorizeHost: %v", err)
 	}
-	// A token that was already issued before the teardown: it carries the host's
-	// policy, exactly as an AppRole login would.
+	// A token that was already issued before the teardown: it carries the
+	// host's role_name, exactly as an AppRole login would.
 	issued := h.Backend.IssueAppRoleToken("fleet-host-host-0001", "default")
 
 	report, err := h.Service.RevokeCredentials(ctx, req)
 	if err != nil {
 		t.Fatalf("RevokeCredentials: %v", err)
 	}
-	if !report.RoleDeleted || !report.PolicyDeleted {
-		t.Fatalf("revocation report = %+v, want both halves deleted", report)
+	if !report.RoleDeleted {
+		t.Fatalf("revocation report = %+v, want the role deleted", report)
 	}
 	if names := h.Backend.RoleNames(); len(names) != 0 {
 		t.Fatalf("roles survived revocation: %v", names)
-	}
-	if names := h.Backend.PolicyNames(); len(names) != 0 {
-		t.Fatalf("policies survived revocation: %v", names)
 	}
 	if tokens := h.Backend.Tokens(); len(tokens) != 1 || tokens[0] != issued {
 		t.Fatalf("issued tokens after deleting the role = %v, want the one already-issued token still present; deleting an AppRole does not invalidate it", tokens)
@@ -272,8 +264,8 @@ func TestRevokeHostRemovesTheRoleAndPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RevokeCredentials must be idempotent: %v", err)
 	}
-	if !second.RoleDeleted || !second.PolicyDeleted {
-		t.Fatalf("second revocation report = %+v, want both halves reported deleted", second)
+	if !second.RoleDeleted {
+		t.Fatalf("second revocation report = %+v, want the role reported deleted", second)
 	}
 }
 

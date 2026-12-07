@@ -213,8 +213,8 @@ check "macbook role: CIDRs resolved by tailscale ip -4 to 100.101.102.103/32" \
   want_role macbook 100.101.102.103/32
 
 policy_paths() { rootbao policy read "host-$1" | sed -n 's/^path "\([^"]*\)".*/\1/p' | tr '\n' ' '; }
-check "policy host-devbox names only devbox's tree" \
-  [ "$(policy_paths devbox)" = "secret/data/host/devbox/* secret/metadata/host/devbox/* auth/token/lookup-self " ]
+check "policy host-devbox names devbox's tree plus the shared opengateway pair" \
+  [ "$(policy_paths devbox)" = "secret/data/host/devbox/* secret/metadata/host/devbox/* auth/token/lookup-self secret/data/shared/opengateway secret/metadata/shared/opengateway " ]
 
 # ---------------------------------------------------------------------------
 # Mint and log in.
@@ -256,13 +256,20 @@ check "devbox reads its own metadata (200)" [ "$(get secret/metadata/host/devbox
 check "devbox reading homelab's path gets 403" [ "$(get secret/data/host/homelab/probe)" = 403 ]
 check "devbox reading the fleet's hosts/devbox tree gets 403" \
   [ "$(get secret/data/hosts/devbox/canary)" = 403 ]
-# S03: the Open Gateway key is a shared path, granted to homelab alone (S05
-# extends it). Devbox's own login is denied; homelab's policy is proved with a
-# token carrying exactly host-homelab, since its role is bound to a /32 this
-# test never connects from.
+# The Open Gateway key is a shared path: homelab since S03, devbox and the Mac
+# since S05. Devbox is proved through its own login; homelab's and macbook's
+# policies with tokens carrying exactly their policy, since their roles are
+# bound to /32s this test never connects from.
 rootbao kv put secret/shared/opengateway OPENGATEWAY_API_KEY=probe >/dev/null
-check "devbox reading shared/opengateway gets 403" [ "$(get secret/data/shared/opengateway)" = 403 ]
-check "devbox reading shared/opengateway's metadata gets 403" [ "$(get secret/metadata/shared/opengateway)" = 403 ]
+check "devbox reads shared/opengateway (200)" [ "$(get secret/data/shared/opengateway)" = 200 ]
+check "devbox reads shared/opengateway's metadata (200)" [ "$(get secret/metadata/shared/opengateway)" = 200 ]
+check "devbox still gets 403 on homelab's tree after the S05 grant" [ "$(get secret/data/host/homelab/probe)" = 403 ]
+rootbao token create -policy=host-macbook -no-default-policy -ttl=5m -field=token >"$tmp/mb.token"
+{ printf 'X-Vault-Token: '; cat "$tmp/mb.token"; printf '\n'; } >"$tmp/mb.hdr"
+rm -f -- "$tmp/mb.token"
+mb_get() { curl -sS -o /dev/null -w '%{http_code}' -H @"$tmp/mb.hdr" "$BAO_ADDR/v1/$1"; }
+check "host-macbook reads shared/opengateway (200)" [ "$(mb_get secret/data/shared/opengateway)" = 200 ]
+check "host-macbook gets 403 on homelab's tree" [ "$(mb_get secret/data/host/homelab/probe)" = 403 ]
 rootbao token create -policy=host-homelab -no-default-policy -ttl=5m -field=token >"$tmp/hl.token"
 { printf 'X-Vault-Token: '; cat "$tmp/hl.token"; printf '\n'; } >"$tmp/hl.hdr"
 rm -f -- "$tmp/hl.token"
@@ -272,11 +279,13 @@ check "host-homelab reads shared/opengateway's metadata (200)" [ "$(hl_get secre
 rootbao kv put secret/shared/other v=1 >/dev/null
 check "host-homelab gets 403 on any other shared path" [ "$(hl_get secret/data/shared/other)" = 403 ]
 check "host-homelab cannot list shared/ (403)" [ "$(hl_get 'secret/metadata/shared?list=true')" = 403 ]
-rm -f -- "$tmp/hl.hdr"
+check "host-macbook gets 403 on any other shared path" [ "$(mb_get secret/data/shared/other)" = 403 ]
+check "devbox gets 403 on any other shared path" [ "$(get secret/data/shared/other)" = 403 ]
+rm -f -- "$tmp/hl.hdr" "$tmp/mb.hdr"
 check "policy host-homelab adds exactly the shared opengateway pair" \
   [ "$(policy_paths homelab)" = "secret/data/host/homelab/* secret/metadata/host/homelab/* auth/token/lookup-self secret/data/shared/opengateway secret/metadata/shared/opengateway " ]
-check "policy host-macbook has no shared path yet" \
-  [ "$(policy_paths macbook)" = "secret/data/host/macbook/* secret/metadata/host/macbook/* auth/token/lookup-self " ]
+check "policy host-macbook adds exactly the shared opengateway pair" \
+  [ "$(policy_paths macbook)" = "secret/data/host/macbook/* secret/metadata/host/macbook/* auth/token/lookup-self secret/data/shared/opengateway secret/metadata/shared/opengateway " ]
 check "every shared grant is an exact path (no glob)" \
   jqe '[.[][]] | all(test("^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$") and (contains("..") | not))' "$SHARED"
 
@@ -374,7 +383,7 @@ check "the refused rebind left host-homelab's CIDRs alone" want_role homelab 100
 check "fleet token reading the host-homelab role-id gets 403" \
   [ "$(fleet_req GET auth/approle/role/host-homelab/role-id)" = 403 ]
 check "fleet token creates fleet-host-test01 (204)" \
-  [ "$(fleet_req POST auth/approle/role/fleet-host-test01 '{"token_policies":["fleet-policy-test01"],"token_ttl":600,"token_max_ttl":900,"bind_secret_id":true}')" = 204 ]
+  [ "$(fleet_req POST auth/approle/role/fleet-host-test01 '{"token_policies":"fleet-host","token_ttl":600,"token_max_ttl":900,"bind_secret_id":true}')" = 204 ]
 check "fleet token reads fleet-host-test01 (200)" \
   [ "$(fleet_req GET auth/approle/role/fleet-host-test01)" = 200 ]
 check "fleet token mints a SecretID for fleet-host-test01 (200)" \

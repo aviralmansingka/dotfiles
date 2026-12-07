@@ -1,3 +1,6 @@
 {
-  "homelab": ["shared/opengateway"]
+  "devbox": ["shared/opengateway"],
+  "fleet-host": ["shared/opengateway"],
+  "homelab": ["shared/opengateway"],
+  "macbook": ["shared/opengateway"]
 }

@@ -227,7 +227,7 @@ func newDeleteFixture(t *testing.T) *deleteFixture {
 			InstanceType:   "t3.medium",
 			DiskGB:         40,
 			Tags:           map[string]string{"owner": "fleet", "fleet-tier": "managed"},
-			SecretBundles:  []string{"bao:secret/data/hosts/" + host.id + "/canary"},
+			SecretBundles:  []string{"bao:secret/data/hosts/fleet-host-" + host.id + "/canary"},
 			OwnerClientID:  "test-client",
 			JobID:          "create-" + host.id,
 			State:          domain.HostStateReady,
@@ -290,7 +290,7 @@ func authorizeRequestFor(hostID, name string) ports.AuthorizeRequest {
 		HostID:        hostID,
 		Name:          name,
 		Profile:       "rex",
-		SecretBundles: []string{"bao:secret/data/hosts/" + hostID + "/canary"},
+		SecretBundles: []string{"bao:secret/data/hosts/fleet-host-" + hostID + "/canary"},
 	}
 }
 
@@ -300,16 +300,6 @@ func roleNameFor(t *testing.T, hostID string) string {
 	name, err := domain.HostRoleName(hostID)
 	if err != nil {
 		t.Fatalf("HostRoleName(%s): %v", hostID, err)
-	}
-	return name
-}
-
-// policyNameFor is the derived policy name for a host id.
-func policyNameFor(t *testing.T, hostID string) string {
-	t.Helper()
-	name, err := domain.HostPolicyName(hostID)
-	if err != nil {
-		t.Fatalf("HostPolicyName(%s): %v", hostID, err)
 	}
 	return name
 }
@@ -525,7 +515,7 @@ func TestPartialTeardownReportsIncompleteCleanupAndStaysRetryable(t *testing.T) 
 }
 
 // TestTeardownLeavesAForeignHostsIdentityUntouched is the isolation property, stated
-// at the identity level: a foreign host's Bao role and policy, its tailnet device,
+// at the identity level: a foreign host's Bao role, its tailnet device,
 // and its provider instance are identical before and after another host's teardown.
 func TestTeardownLeavesAForeignHostsIdentityUntouched(t *testing.T) {
 	t.Parallel()
@@ -534,14 +524,13 @@ func TestTeardownLeavesAForeignHostsIdentityUntouched(t *testing.T) {
 
 	beforeHost := f.host(foreignHost)
 	beforeRole, roleExisted := f.backend.Role(roleNameFor(t, foreignHost))
-	beforePolicy, policyExisted := f.backend.Policy(policyNameFor(t, foreignHost))
 	beforeDevice, deviceExisted := f.tailnet.DeviceByID(f.foreignDev)
 	beforeResource, resourceExisted := f.provider.Resource(foreignHost)
 	beforeTokens := f.backend.Tokens()
 
-	if !roleExisted || !policyExisted || !deviceExisted || !resourceExisted {
-		t.Fatalf("fixture is incomplete: role=%v policy=%v device=%v resource=%v",
-			roleExisted, policyExisted, deviceExisted, resourceExisted)
+	if !roleExisted || !deviceExisted || !resourceExisted {
+		t.Fatalf("fixture is incomplete: role=%v device=%v resource=%v",
+			roleExisted, deviceExisted, resourceExisted)
 	}
 
 	if _, workflowErr, elapsed := f.run(f.teardownInput(targetHost, targetName, f.targetDevice)); workflowErr != nil {
@@ -553,9 +542,6 @@ func TestTeardownLeavesAForeignHostsIdentityUntouched(t *testing.T) {
 
 	if role, ok := f.backend.Role(roleNameFor(t, foreignHost)); !ok || role.Name != beforeRole.Name || role.HostID != beforeRole.HostID {
 		t.Fatalf("the foreign host's role changed: %+v (found=%v), was %+v", role, ok, beforeRole)
-	}
-	if policy, ok := f.backend.Policy(policyNameFor(t, foreignHost)); !ok || policy.Document != beforePolicy.Document || policy.Name != beforePolicy.Name {
-		t.Fatalf("the foreign host's policy changed (found=%v)", ok)
 	}
 	if device, ok := f.tailnet.DeviceByID(f.foreignDev); !ok || device.ID != beforeDevice.ID || device.Name != beforeDevice.Name {
 		t.Fatalf("the foreign host's device changed: %+v (found=%v), was %+v", device, ok, beforeDevice)

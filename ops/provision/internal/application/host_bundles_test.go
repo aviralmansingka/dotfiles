@@ -37,7 +37,7 @@ func TestCreateHostRendersTheApprovedBundlesForItsOwnHost(t *testing.T) {
 	if len(host.SecretBundles) != 1 {
 		t.Fatalf("recorded bundles = %v, want the one approved bundle", host.SecretBundles)
 	}
-	want := "bao:secret/data/hosts/" + accepted.HostID + "/canary"
+	want := "bao:secret/data/hosts/fleet-host-" + accepted.HostID + "/canary"
 	if host.SecretBundles[0] != want {
 		t.Fatalf("recorded bundle = %q, want the host's own %q", host.SecretBundles[0], want)
 	}

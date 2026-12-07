@@ -15,6 +15,9 @@
       "add": {
         "packages": [
           "google-cloud-sdk"
+        ],
+        "homeFiles": [
+          ".config/openbao/policies/fleet-host.hcl"
         ]
       },
       "remove": {

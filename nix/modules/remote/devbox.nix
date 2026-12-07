@@ -3,6 +3,9 @@
 {
   fleet.services.enableUnits = false;
 
+  # Pi reads OPENGATEWAY_API_KEY from OpenBao through bao-exec (openbao-secret-delivery S05).
+  fleet.pi.openGatewayKvPath = "shared/opengateway";
+
   home.username = lib.mkDefault "aviral";
   home.homeDirectory = lib.mkDefault "/home/aviral";
 

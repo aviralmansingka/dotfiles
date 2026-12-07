@@ -13,21 +13,35 @@ import (
 // hosts can never land on the same role, policy, or KV prefix.
 const (
 	// HostKVPathPrefix is the KV v2 data prefix every per-host secret lives under.
-	// The next path segment is the host's own identity.
+	// The next path segment is the host's AppRole name (`fleet-host-<id>`): the
+	// fixed `fleet-host` policy (nix/services/openbao-fleet-host-policy.hcl)
+	// templates that segment on the role name OpenBao records at login, so the
+	// directory a host may read is the role it logged in as.
 	HostKVPathPrefix = "secret/data/hosts/"
 	// HostMetadataPathPrefix is the KV v2 metadata prefix for the same tree.
 	HostMetadataPathPrefix = "secret/metadata/hosts/"
 	// RoleClaimPathPrefix is the non-secret ownership record for one AppRole. It
 	// is what a second host collides with, and it holds no credential.
 	RoleClaimPathPrefix = "secret/data/fleet/identity/roles/"
-	// HostRolePrefix and HostPolicyPrefix are prepended to the host identity, so
-	// the role and the policy of a host carry its identity in their names.
-	HostRolePrefix   = "fleet-host-"
-	HostPolicyPrefix = "fleet-policy-"
+	// HostRolePrefix is prepended to the host identity, so the role of a host
+	// carries its identity in its name.
+	HostRolePrefix = "fleet-host-"
+	// FleetHostPolicyName is the one ACL policy every fleet host role carries.
+	// The service never writes it: Nix renders it and `openbao-hosts converge`
+	// loads it, and the service's own policy lets it attach exactly this value
+	// and nothing else (`allowed_parameters` on auth/approle/role/fleet-host-*).
+	FleetHostPolicyName = "fleet-host"
+	// LegacyHostPolicyPrefix names the per-host policies the service used to
+	// author (`fleet-policy-<id>`). Nothing writes one any more; the name stays
+	// only so a test can prove no code path does.
+	LegacyHostPolicyPrefix = "fleet-policy-"
 	// AppRolePathPrefix is the AppRole mount path.
 	AppRolePathPrefix = "auth/approle/role/"
 	// SecretIDPathSuffix is appended to a role path to mint or rotate a SecretID.
 	SecretIDPathSuffix = "/secret-id"
+	// RoleIDPathSuffix is appended to a role path to read its RoleID, which a
+	// host needs beside its SecretID to log in. A RoleID is not a secret.
+	RoleIDPathSuffix = "/role-id"
 	// AppRoleLoginPath is the login endpoint.
 	AppRoleLoginPath = "auth/approle/login"
 	// WrappingUnwrapPath unwraps a response-wrapped token. It is the only endpoint
@@ -107,23 +121,14 @@ func HostRoleName(hostID string) (string, error) {
 	return HostRolePrefix + hostID, nil
 }
 
-// HostPolicyName derives the ACL policy name from the host identity, by the same
-// rule as the role.
-func HostPolicyName(hostID string) (string, error) {
-	if err := ValidateHostID(hostID); err != nil {
-		return "", err
-	}
-	return HostPolicyPrefix + hostID, nil
-}
-
-// HostIdentity is the complete, derived identity of one host: its role, its
-// policy, and the KV tree it owns. It carries no credential and no client input.
+// HostIdentity is the complete, derived identity of one host: its role and the
+// KV tree it owns. It carries no credential and no client input. Its policy is
+// always FleetHostPolicyName, which is shared and fixed, so it is not a field.
 type HostIdentity struct {
-	HostID     string
-	HostName   string
-	RoleName   string
-	PolicyName string
-	// KVPath is the host's own data prefix, `secret/data/hosts/<host>`.
+	HostID   string
+	HostName string
+	RoleName string
+	// KVPath is the host's own data prefix, `secret/data/hosts/<role name>`.
 	KVPath string
 }
 
@@ -141,22 +146,24 @@ func NewHostIdentity(hostID, hostName string) (HostIdentity, error) {
 	if err != nil {
 		return HostIdentity{}, err
 	}
-	policyName, err := HostPolicyName(hostID)
-	if err != nil {
-		return HostIdentity{}, err
-	}
 	return HostIdentity{
-		HostID:     hostID,
-		HostName:   hostName,
-		RoleName:   roleName,
-		PolicyName: policyName,
-		KVPath:     HostKVPathPrefix + hostID,
+		HostID:   hostID,
+		HostName: hostName,
+		RoleName: roleName,
+		KVPath:   HostKVDir(roleName),
 	}, nil
+}
+
+// HostKVDir is the data prefix of one role's KV tree. It is the one place the
+// layout is decided: the segment after `hosts/` is the role name, because that
+// is what the fixed policy's template resolves to at login.
+func HostKVDir(roleName string) string {
+	return HostKVPathPrefix + roleName
 }
 
 // MetadataPath is the host's metadata prefix, which a reader needs for listing.
 func (h HostIdentity) MetadataPath() string {
-	return HostMetadataPathPrefix + h.HostID
+	return HostMetadataPathPrefix + h.RoleName
 }
 
 // CanaryPath is the approved non-sensitive sentinel secret of this host. It is
@@ -190,6 +197,24 @@ func RoleClaimPath(roleName string) (string, error) {
 // prefix plus a validated host identity.
 var roleNamePattern = regexp.MustCompile(`^fleet-host-[a-z][a-z0-9-]{2,63}$`)
 
+// roleIDPattern bounds a RoleID as OpenBao issues it (a UUID). The host-side
+// credential file is written by a POSIX script without a JSON encoder, so the
+// value must never need escaping; anything else is refused before delivery.
+var roleIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]{8,128}$`)
+
+// ValidateRoleID enforces the RoleID shape the bootstrap delivery accepts.
+// A value that starts with the role prefix is the role name, which is what the
+// delivery carried before the RoleID was read; a login with it always fails.
+func ValidateRoleID(roleID string) error {
+	if !roleIDPattern.MatchString(roleID) {
+		return Invalid("role_id", "must be 8 to 128 characters of [A-Za-z0-9-] as OpenBao issues it")
+	}
+	if strings.HasPrefix(roleID, HostRolePrefix) {
+		return Invalid("role_id", "is the role name, not the RoleID OpenBao issued for it")
+	}
+	return nil
+}
+
 // OwnsPath reports whether a `bao:` reference names this host's own KV tree.
 // Anything else — another host's tree, a shared path, a different scheme — is
 // not the host's to read.
@@ -213,160 +238,6 @@ func (h HostIdentity) ValidateHostBundle(ref string) error {
 		return Invalid("secret_bundles", fmt.Sprintf("%q is outside host %s's own KV path %s", ref, h.HostID, h.KVPath))
 	}
 	return nil
-}
-
-// PolicyCapability is one ACL capability in a rendered policy document.
-type PolicyCapability string
-
-// The capabilities a host policy uses. `deny` overrides every grant, which is
-// what makes the identity-mutation denials hold even if a broader grant is added
-// later.
-const (
-	CapabilityRead  PolicyCapability = "read"
-	CapabilityList  PolicyCapability = "list"
-	CapabilityDeny  PolicyCapability = "deny"
-	CapabilityAllow PolicyCapability = "*"
-)
-
-// PolicyRule is one path and its capabilities.
-type PolicyRule struct {
-	Path         string
-	Capabilities []PolicyCapability
-}
-
-// PolicyDocument is the complete, structured ACL policy for one host. The
-// adapter renders it with HCL and sends exactly that text; the tests assert the
-// structured rules and the rendered text agree.
-type PolicyDocument struct {
-	Name   string
-	HostID string
-	Rules  []PolicyRule
-}
-
-// identityMutationPaths are the endpoints a host must never call: creating or
-// changing an AppRole, minting or rotating a SecretID, creating a token, editing
-// a policy, touching an entity, or mounting an auth method. An explicit deny is
-// what makes the restriction independent of any future allow.
-var identityMutationPaths = []string{
-	AppRolePathPrefix + "*",
-	AppRolePathPrefix + "+" + SecretIDPathSuffix,
-	"auth/token/create*",
-	"auth/token/revoke*",
-	"auth/token/roles/*",
-	"sys/policies/acl*",
-	"sys/auth*",
-	"identity/*",
-}
-
-// HostPolicyDocument builds the policy a host logs in with. It allows reading
-// exactly the host's own KV tree (the canary and anything else under
-// `secret/data/hosts/<host>/`) plus the metadata listing of that tree, and it
-// denies every identity-mutation endpoint. Another host's path is not granted at
-// all, and an explicit deny overrides the grants if one is ever added.
-func HostPolicyDocument(identity HostIdentity, bundles []string) (PolicyDocument, error) {
-	if identity.HostID == "" {
-		return PolicyDocument{}, Invalid("host_id", "is required")
-	}
-	for _, ref := range bundles {
-		if err := identity.ValidateHostBundle(ref); err != nil {
-			return PolicyDocument{}, err
-		}
-	}
-	rules := []PolicyRule{
-		{
-			Path:         identity.KVPath + "/*",
-			Capabilities: []PolicyCapability{CapabilityRead},
-		},
-		{
-			Path:         identity.MetadataPath() + "/*",
-			Capabilities: []PolicyCapability{CapabilityRead, CapabilityList},
-		},
-	}
-	for _, path := range identityMutationPaths {
-		rules = append(rules, PolicyRule{Path: path, Capabilities: []PolicyCapability{CapabilityDeny}})
-	}
-	return PolicyDocument{Name: identity.PolicyName, HostID: identity.HostID, Rules: rules}, nil
-}
-
-// HCL renders the policy in the ACL policy language OpenBao accepts. The output
-// is deterministic: the rules are emitted in the order the document builds them.
-func (p PolicyDocument) HCL() string {
-	var out strings.Builder
-	fmt.Fprintf(&out, "# Fleet host policy for %s. Generated by the fleet provisioning service.\n", p.HostID)
-	for _, rule := range p.Rules {
-		capabilities := make([]string, 0, len(rule.Capabilities))
-		for _, capability := range rule.Capabilities {
-			capabilities = append(capabilities, string(capability))
-		}
-		fmt.Fprintf(&out, "path %q {\n  capabilities = [%s]\n}\n", rule.Path, quoteList(capabilities))
-	}
-	return out.String()
-}
-
-func quoteList(values []string) string {
-	quoted := make([]string, 0, len(values))
-	for _, value := range values {
-		quoted = append(quoted, fmt.Sprintf("%q", value))
-	}
-	return strings.Join(quoted, ", ")
-}
-
-// AllowsRead reports whether the policy grants a read of path. A deny on any
-// matching rule wins, which is the semantics OpenBao applies. It is used by tests
-// and by the use case to prove a policy is scoped to one host before it is sent.
-func (p PolicyDocument) AllowsRead(path string) bool {
-	allowed := false
-	for _, rule := range p.Rules {
-		if !policyPathMatches(rule.Path, path) {
-			continue
-		}
-		for _, capability := range rule.Capabilities {
-			switch capability {
-			case CapabilityDeny:
-				return false
-			case CapabilityRead, CapabilityAllow:
-				allowed = true
-			}
-		}
-	}
-	return allowed
-}
-
-// Denies reports whether an explicit deny rule matches path. Deny overrides every
-// grant in OpenBao, so this is the question a test asks about the policy's write
-// scoping.
-func (p PolicyDocument) Denies(path string) bool {
-	for _, rule := range p.Rules {
-		if !policyPathMatches(rule.Path, path) {
-			continue
-		}
-		for _, capability := range rule.Capabilities {
-			if capability == CapabilityDeny {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// policyPathMatches implements the subset of OpenBao path matching this package
-// emits: an exact path or one trailing `*` wildcard. A `+` segment matches
-// exactly one path segment, which is enough for the deny rules.
-func policyPathMatches(pattern, path string) bool {
-	if strings.HasSuffix(pattern, "*") {
-		return strings.HasPrefix(path, strings.TrimSuffix(pattern, "*"))
-	}
-	patternParts := strings.Split(pattern, "/")
-	pathParts := strings.Split(path, "/")
-	if len(patternParts) != len(pathParts) {
-		return false
-	}
-	for i := range patternParts {
-		if patternParts[i] != "+" && patternParts[i] != pathParts[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // TokenPolicy is the short-lived, renewable token policy a host role carries.
