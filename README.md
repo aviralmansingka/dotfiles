@@ -121,7 +121,7 @@ both binaries from the Nix profile.
 | `research`   | Not stowed: research notes, prompts, and pane captures                      |
 | `starship`   | Starship prompt                                                             |
 | `pi`         | Pi agent config, packages, themes, and messaging daemons                    |
-| `secrets`    | Not stowed: sops-encrypted per-host service env files (homelab, probe)      |
+| `secrets`    | Not stowed: sops-encrypted per-host service env files (homelab)             |
 | `tasktrace`  | Not stowed: attention-span tracker; built by `nix/pkgs/tasktrace.nix`       |
 | `terminfo`   | Custom terminfo entries                                                     |
 | `tests`      | Not stowed: Nix profile baselines (`tests/nix-baseline`) and flake stubs    |

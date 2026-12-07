@@ -57,10 +57,9 @@
         homelab = fleet.mkLinux "homelab";
         # core + linux + workstation: the homelab minus the control plane.
         devbox = fleet.mkLinux "devbox";
-        remote-probe = fleet.mkLinux "probe";
-        # The Mumbai EC2 box: the fleet's Rex server host. The probe's layers
-        # plus the Rex home-manager module.
-        remote-mumbai = fleet.mkLinux "mumbai";
+        # core + linux + fleet: every provisioned host, user ubuntu, managed
+        # Rex behind tailscale serve.
+        fleet = fleet.mkLinux "fleet";
         macbook = fleet.mkHome "macbook";
       };
 

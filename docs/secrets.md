@@ -11,11 +11,10 @@ copy: what is true now, and what to type.
 
 | Piece | Where it is |
 | --- | --- |
-| Ciphertext | `secrets/homelab.yaml`, `secrets/probe.yaml` — tracked, one sops file per host; devbox's and macbook's own sops files, one per host beside these, do not exist yet: the owner creates each with its first `just bao-rotate` (see "One access file per host" and `docs/missions/openbao-secret-delivery/step-02.md`) |
+| Ciphertext | `secrets/homelab.yaml` — tracked, one sops file per host; devbox's and macbook's own sops files, one per host beside it, do not exist yet: the owner creates each with its first `just bao-rotate` (see "One access file per host" and `docs/missions/openbao-secret-delivery/step-02.md`) |
 | Recipients | `.sops.yaml`, one `creation_rules` entry per file, `path_regex` anchored at the file name |
 | admin identity | this Mac, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, recipient `age1pnuqwh5esr7cfz6q7re5xf8rjch47twtrmfpgxtgsgclf9h50edshlf3hg` |
 | lab identity | the homelab, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, `avirus:avirus`, recipient `age12yxjvnql2ecdrsd9jz465zhs3n6expd79jzksjf2ntjhxmsry90qmv85my` |
-| probe identity | minted by cloud-init on first boot (`ops/terraform/probe.tf`), `~/.config/sops/age/keys.txt`, 0600, owner `ubuntu`; its recipient is not in `.sops.yaml` yet |
 | Consumer secrets | in OpenBao KV since S04 of openbao-secret-delivery (see "Moving the homelab's secrets into OpenBao"). The seven env keys of `secrets/homelab.yaml` they came from (`pi-stt-worker.env` 229 B, `pi-telegram.env` 1448 B, `pi-whatsapp.env` 390 B, and four more) stay, still declared in `nix/modules/control-plane/default.nix`, until the owner deletes them |
 | Guard | `just secrets-check` — offline, key-free, no sops binary |
 | CI guard | `scripts/test-sops-secrets.py` (see `docs/ci-tests/sops-secrets.md`) |
@@ -92,9 +91,6 @@ an unproven key.
 
 - the homelab: append the recipient to the `secrets/homelab.yaml` rule in
   `.sops.yaml`, keeping the admin recipient;
-- the probe: `just secrets-probe-recipient` prints its recipient and
-  `just secrets-probe-add` writes it into the rule, then re-wraps the file.
-  `--dry-run` prints the plan and changes nothing;
 - a new host that needs its own file: add a `creation_rules` entry whose
   `path_regex` is anchored at the file name, **and** the file itself, **and**
   the module that names it (`sops.defaultSopsFile`, plus `sops.secrets` with
@@ -112,7 +108,7 @@ grep -o 'recipient: age1[a-z0-9]*' secrets/homelab.yaml | sort -u
 
 `updatekeys` re-wraps the existing data key; no value is touched. Expected:
 sops reports the file updated, `just secrets-check` prints
-`ok secrets/homelab.yaml`, `ok secrets/probe.yaml` and the admin recipient
+`ok secrets/homelab.yaml` and the admin recipient
 line, and the grep lists exactly the recipients the rule now carries — the new
 one included. If the grep is missing it, the rule was edited and the file was
 not re-wrapped; the guard fails with the same message.
@@ -254,7 +250,6 @@ if it is dropped.
 
 ```sh
 sops updatekeys -y secrets/homelab.yaml
-sops updatekeys -y secrets/probe.yaml      # only if its rule held the old key
 just secrets-check
 grep -o 'recipient: age1[a-z0-9]*' secrets/homelab.yaml | sort -u
 ```
@@ -332,7 +327,7 @@ empty file that passed a `stat` check.
 **3. Put the new recipient on every rule** in `.sops.yaml`, in place of the
 lost one. The lab's recipient (`age12yxjv…`) stays where it is.
 
-**4. Re-wrap both files.** Neither can use the lost key, so the wrap has to
+**4. Re-wrap the file.** It cannot use the lost key, so the wrap has to
 run where a surviving recipient identity lives.
 
 *`secrets/homelab.yaml` — the lab's key still reads it,* so re-wrap on the
@@ -353,33 +348,16 @@ values are unrecoverable: rebuild it from the plaintext sources with
 `sops encrypt --age <recipients>`, as S02 did from the lab's env files, then
 confirm every consumer key is present.
 
-*`secrets/probe.yaml` — nothing reads it,* because its rule carried only the
-lost admin key. Rebuild the dummy value the record names:
-
-```sh
-umask 077
-printf 'dummy: probe-rebuilt-after-admin-key-remint\n' > /tmp/probe.plain.yaml
-sops encrypt --filename-override secrets/probe.yaml \
-  --input-type yaml --output-type yaml /tmp/probe.plain.yaml > secrets/probe.yaml
-shred -u /tmp/probe.plain.yaml 2>/dev/null || rm -f /tmp/probe.plain.yaml
-```
-
-`--filename-override` matters: `path_regex` matches the tracked path, not the
-temporary file. When a probe instance exists, `just secrets-probe-add` gives it
-a recipient and the next rebuild is a re-wrap instead.
-
 **5. Verify, then back the new key up before anything uses it.**
 
 ```sh
 just secrets-check
-SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt sops decrypt secrets/probe.yaml
 SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt \
   sops decrypt --extract '["pi-telegram.env"]' secrets/homelab.yaml | wc -c
 ```
 
-Expected: `ok secrets/homelab.yaml`, `ok secrets/probe.yaml` and the new admin
-recipient on the guard's last line; `dummy: probe-rebuilt-after-admin-key-remint`;
-and `1448` for the lab's file. Then **copy the key file into 1Password**
+Expected: `ok secrets/homelab.yaml` and the new admin recipient on the guard's
+last line, and `1448` for the lab's file. Then **copy the key file into 1Password**
 before the next switch, before the next secret, before anything else touches
 it. One copy on one disk is exactly the state that cost the fleet the previous
 identity, and no repository change can fix it.

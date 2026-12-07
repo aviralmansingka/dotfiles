@@ -15,13 +15,8 @@ let
   systems = {
     homelab = "x86_64-linux";
     devbox = "x86_64-linux";
-    # A vanilla Ubuntu 24.04 EC2 box, kept cheap and disposable. Its login user
-    # is the image default (`ubuntu`), so the profile manages that user and no
-    # `su` is needed the way the devbox needs it.
-    probe = "x86_64-linux";
-    # The Mumbai EC2 box (ap-south-1): the fleet's Rex server host, same shape
-    # as the probe — vanilla Ubuntu, image default user — but long-lived.
-    mumbai = "x86_64-linux";
+    # Every provisioned fleet host: vanilla Ubuntu 24.04 on x86_64 EC2.
+    fleet = "x86_64-linux";
     mac = "aarch64-darwin";
   };
 
@@ -29,8 +24,8 @@ let
 
   # Modules that need the in-repo crate receive it as an argument: the crate is
   # a flake input, so it is not reachable as a relative path from a module.
-  # `rexFlake` follows the same pattern, so a host module can import the Rex
-  # home-manager module without the flake knowing which hosts want Rex.
+  # `rexFlake` follows the same pattern, so the fleet layer can import the Rex
+  # home-manager module without the flake knowing which outputs want Rex.
   crateArgs = {
     inherit rataflowSrc;
     rexFlake = rex;
@@ -57,6 +52,10 @@ rec {
   #                                             units shipped with no WantedBy
   #   control-plane  nix/modules/control-plane  the homelab only: OpenBao,
   #                                             provisioning, the Pi daemons
+  #   fleet          nix/modules/fleet          a provisioned fleet host:
+  #                                             managed Rex behind tailscale
+  #                                             serve; stacked on core + linux
+  #                                             with no workstation layer
   #
   # The host file carries only what this host proves different (username,
   # home, secrets file). No layer imports another, so the stack is written
@@ -70,15 +69,11 @@ rec {
       layers = [ "core" "linux" "workstation" ];
       module = ../hosts/devbox.nix;
     };
-    # The probe and Mumbai keep their pre-layer shape until the generic fleet
-    # output replaces them.
-    probe = {
-      layers = [ "core" "linux" "workstation" ];
-      module = modules + "/remote/probe.nix";
-    };
-    mumbai = {
-      layers = [ "core" "linux" "workstation" ];
-      module = modules + "/remote/mumbai.nix";
+    # One output for every provisioned host: no workstation layer, so no
+    # CUDA, libvirt or nix/services unit, and no sops file.
+    fleet = {
+      layers = [ "core" "linux" "fleet" ];
+      module = ../hosts/fleet.nix;
     };
   };
 
@@ -157,7 +152,8 @@ rec {
   # `base` is Home Manager and sops-nix with none of this repository's modules:
   # what a layer is measured against, since Home Manager declares a few units
   # of its own (tray.target) on every configuration. Every other entry is a
-  # layer on the stack it needs (`workstation` is core + linux + workstation),
+  # layer on the stack it needs (`workstation` is core + linux + workstation,
+  # `fleet` is core + linux + fleet),
   # so what a layer adds is the difference between its entry and the one
   # below it. Each lists the systems it is built for: the Linux layers carry
   # Linux-only packages and are never evaluated for the Mac.
@@ -186,6 +182,10 @@ rec {
       control-plane = {
         systems = linux;
         modules = stack [ "core" "linux" "workstation" "control-plane" ];
+      };
+      fleet = {
+        systems = linux;
+        modules = stack [ "core" "linux" "fleet" ];
       };
     };
 

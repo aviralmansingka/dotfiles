@@ -27,7 +27,3 @@ creation_rules:
     age: >-
       age1pnuqwh5esr7cfz6q7re5xf8rjch47twtrmfpgxtgsgclf9h50edshlf3hg,
       age12yxjvnql2ecdrsd9jz465zhs3n6expd79jzksjf2ntjhxmsry90qmv85my
-
-  - path_regex: (^|/)secrets/probe\.yaml$
-    age: >-
-      age1pnuqwh5esr7cfz6q7re5xf8rjch47twtrmfpgxtgsgclf9h50edshlf3hg

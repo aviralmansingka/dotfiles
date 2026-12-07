@@ -11,7 +11,7 @@
 # What is a link and what is a real file is decided by what Pi writes:
 #   * extensions/, prompts/, themes/, keybindings.json, APPEND_SYSTEM.md and
 #     every skill are read-only inputs, so they are store symlinks (`home.file`),
-#     exactly like `rex-host.nix` links its lua configs.
+#     exactly like the fleet layer (`nix/modules/fleet`) links Rex's lua configs.
 #   * settings.json and models.json are rewritten by a running Pi (model choice,
 #     `/settings`, the changelog marker), so they are materialized as real files
 #     in an activation step. A store symlink would either fail that write or be

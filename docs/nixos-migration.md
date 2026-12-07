@@ -21,7 +21,7 @@ The flake has two constructors and four targets (the `systems` table in `nix/lib
 | --- | --- | --- | --- | --- |
 | `homelab` | `homeConfigurations.remote` | `mkRemote "homelab"` | `avirus` (`nix/hosts/homelab.nix`) | Ubuntu 24.04 |
 | `devbox` | `homeConfigurations.remote-devbox` | `mkRemote "devbox"` | `aviral`, dialled as `root` (`flake.nix:86-93`) | Ubuntu 24.04 (Packer AMI) |
-| `probe` | `homeConfigurations.remote-probe` | `mkRemote "probe"` | `ubuntu` (`nix/modules/remote/probe.nix`) | vanilla Ubuntu 24.04 EC2 |
+| `fleet` | `homeConfigurations.fleet` | `mkLinux "fleet"` | `ubuntu` (`nix/hosts/fleet.nix`) | vanilla Ubuntu 24.04 EC2, every provisioned host |
 | `mac` | `darwinConfigurations.macbook` | `mkMacbook` | `aviral` | macOS |
 
 On the three Linux hosts Nix owns **only the user layer**:
@@ -31,11 +31,11 @@ On the three Linux hosts Nix owns **only the user layer**:
   at line 27 is what tells Home Manager the host is not NixOS.
 - `nix/modules/linux/default.nix` and `nix/modules/workstation/default.nix`
   (one file before nix-common-core S03 split it) — the Ubuntu deltas:
-  `home.packages` holds only chrome and tailscale, plus `FLEET_PROFILE =
+  `home.packages` holds only chrome and tailscale, plus `FLEET_HOST_CLASS =
   "remote"`, and the workstation layer imports `nix/services` (the user units;
   the semianalysis pair in `nix/services/homelab.nix` is imported by
   `nix/modules/control-plane/default.nix`).
-- `nix/hosts/{homelab,devbox}.nix` and `nix/modules/remote/probe.nix` — per-host deltas only.
+- `nix/hosts/{homelab,devbox,fleet}.nix` — per-host deltas only.
 
 Everything a user profile cannot own stays with apt: kernel, NVIDIA driver,
 firmware, Docker, k3s, libvirt/QEMU, the display stack (`docs/nix-profiles.md`
@@ -105,8 +105,9 @@ the UEFI boot setup (systemd-boot with `boot.loader.efi.canTouchEfiVariables =
 false`, because the EC2 Nitro firmware keeps no EFI variables; see "Probe
 proof" for the measurement), the two filesystems the hand-partitioned disk
 carries by label (`/` ext4 on label `nixos`, `/boot` the vfat ESP on label
-`ESP`), and the probe user. Like the probe's home profile, it stacks no
-control-plane layer, so the user units ship with no WantedBy.
+`ESP`), and the probe user. Like the Ubuntu probe's home profile (nix-common-core
+S04 deleted that output), it stacks no control-plane layer, so the user units
+ship with no WantedBy.
 
 The per-host modules for the two real hosts arrive with their cutovers, not with
 S02: the planned NixOS homelab module owns `hardware.nvidia` (the RTX 3060 is
@@ -187,9 +188,8 @@ nixosConfigurations.probe = fleet.mkNixos "probe";     # S02
 `mkRemote` stays for as long as one Ubuntu host remains. During the migration
 both constructors coexist; that is what lets the homelab move without touching
 the devbox. S02 exposes only `nixosConfigurations.probe` and leaves every Ubuntu
-output and every macbook module unchanged, so `nixosConfigurations.probe` and
-`homeConfigurations.remote-probe` describe the same box by two different
-constructors until the retirement commit.
+output and every macbook module unchanged, so `nixosConfigurations.probe` is the only
+probe output: nix-common-core S04 deleted the Ubuntu one.
 
 There is no target table or push deploy to extend (local-switch S04 removed
 them): a NixOS host switches itself from its own checkout with `nixos-rebuild
@@ -203,9 +203,9 @@ stay `homelab`, `devbox`, `probe`, `mac`.
 | the libvirt domain-definitions file under `nix/lib` (+ `fleet.libvirtDomains`, the domain-capture script) | already gone; the NixOS side uses `virtualisation.libvirtd` in the planned NixOS homelab module. Guest definitions stay retired; the dumps in `~/libvirt-dumps/` are the record | already retired before this mission | `545a94d4` (PR #486, 2026-11-05) |
 | `nix/hosts/homelab.nix` and `nix/modules/control-plane/default.nix` | the planned NixOS homelab module | homelab cutover | the homelab cutover commit |
 | `homeConfigurations.remote` = `mkRemote "homelab"` (`flake.nix:48`) | `nixosConfigurations.homelab` | homelab cutover | the homelab cutover commit |
-| `homeConfigurations.remote-probe` (`flake.nix:51`), `nix/modules/remote/probe.nix` | `nixosConfigurations.probe`, the planned NixOS probe module (S02) | homelab cutover, once S03 has proven the probe | the homelab cutover commit |
+| the Ubuntu probe output and its host file | nothing: every provisioned host runs `homeConfigurations.fleet` | already retired | nix-common-core S04 |
 | the apt-name map (a `nix/lib` file, a `fleet` output in `flake.nix`, and the activation that wrote the state file in the shared Linux module) | nothing: the same tools are `home.packages` entries in `nix/modules/core/default.nix`, so both Ubuntu profiles and every NixOS target install them from one list. The "apt names" check is a `command -v` → `/nix/store` check now | **already retired before the cutovers** — `core` is imported by every target, so nothing waits for a host to move | the shared-set commit |
-| `nix/modules/remote/` (all four files), `mkRemote` (`nix/lib/fleet.nix`), `homeConfigurations.remote-devbox` (`flake.nix:49`) | `nix/modules/nixos/{default,homelab,devbox}.nix` and `mkNixos` | devbox cutover | the devbox cutover commit |
+| `nix/hosts/devbox.nix` and its `linuxHosts` entry (`nix/lib/fleet.nix`), `homeConfigurations.remote-devbox` (`flake.nix:49`) | `nix/modules/nixos/{default,homelab,devbox}.nix` and `mkNixos` | devbox cutover | the devbox cutover commit |
 | `scripts/apt-accounting.py`, `scripts/apt-base-packages.txt` | nothing: no host runs apt | devbox cutover | the devbox cutover commit |
 | fence 1 of `docs/nix-profiles.md` ("Ubuntu stays on the homelab and the devbox") | this document, then `docs/nix-profiles.md` rewritten for three constructors | devbox cutover | the devbox cutover commit |
 | `docs/nix-profiles.md` targets table rows for `probe` and `homelab` | the `nixos` constructor and `nixosConfigurations` | with each cutover | homelab commit, devbox commit |
@@ -253,7 +253,7 @@ after the module tree has survived a real machine.
    commands below). Re-run the switch once: the second run must report no
    changes.
 7. **H7 — commit.** Delete `homeConfigurations.remote`,
-   `homeConfigurations.remote-probe`, `nix/hosts/homelab.nix`, `nix/modules/remote/probe.nix`;
+   `nix/hosts/homelab.nix`;
    add the NixOS homelab module. From then on the homelab switches with
    `nixos-rebuild switch --flake .#homelab` in its own checkout. That commit is
    "the homelab cutover commit" every retirement row above names.
@@ -276,7 +276,7 @@ after the module tree has survived a real machine.
 5. **D5 — repoint.** Move the `devbox` ssh alias and any DNS or Elastic IP to
    the NixOS instance; keep the old Ubuntu instance stopped (not terminated) for
    a soak period.
-6. **D6 — commit and cleanup.** Delete `nix/modules/remote/`, `mkRemote`,
+6. **D6 — commit and cleanup.** Delete `nix/hosts/devbox.nix` and its `linuxHosts` entry,
    `homeConfigurations.remote-devbox`,
    `scripts/apt-accounting.py`, `scripts/apt-base-packages.txt`; rewrite fence 1
    of `docs/nix-profiles.md`.

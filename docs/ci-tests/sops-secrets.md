@@ -52,7 +52,6 @@ no sops, no age key and no Nix.
   - homelab holds `openbao-init.json` and `openbao-snapshot-token` (the
     approved exception), plus `openbao-approle.json` and the seven keys whose
     consumers S04 moved to OpenBao (`HOMELAB_PENDING_OWNER_DELETION`).
-  - probe holds `dummy`.
 
   A pending key is allowed only while no file under `nix/` consumes it. A
   consumer is a non-comment line that names the deployed path

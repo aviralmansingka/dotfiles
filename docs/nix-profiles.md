@@ -7,12 +7,13 @@ lands; this file carries the same model for the repository.
 
 ## The model
 
-One flake. Exactly two profiles. No third profile, and no profile per host.
+One flake. Three profiles, and no profile per host.
 
 | Profile | Hosts | Built with | Purpose |
 | --- | --- | --- | --- |
 | `remote` | homelab, devbox | Home Manager (`homeConfigurations.homelab`, `homeConfigurations.devbox`) | One shared user environment for both Ubuntu hosts |
 | `macbook` | every MacBook the owner has | nix-darwin plus Home Manager (`darwinConfigurations.macbook`) | One system and user environment that reproduces the live Mac |
+| `fleet` | every provisioned EC2 host | Home Manager (`homeConfigurations.fleet`) | core + linux + the fleet layer: managed Rex, user `ubuntu`, nothing of a workstation |
 
 The two hosts of the `remote` profile share the same layers (`nix/lib/fleet.nix`):
 `devbox` is core + linux + workstation, and `homelab` adds the control-plane
@@ -194,11 +195,13 @@ a reference that carries a fragment, and the Go suite
 (`internal/config/profiles_flake_test.go`) asserts the shipped reference is pinned
 and fragment-free.
 
-The shared configuration behind the Rex hosts is `nix/modules/remote/rex-host.nix`,
-parameterized by host name: system `tailscaled` only (one tailnet device per
-host), Rex on a loopback address, publication through `tailscale serve`, linger
-for the user service, and the Rex config file links. `mumbai.nix` is that module
-plus the host deltas; a numbered host imports the same module with its own name.
+Every provisioned host runs the one `fleet` output: core + linux + the fleet
+layer (`nix/modules/fleet`), managing the image user `ubuntu`. The fleet layer is
+the managed-Rex profile: system `tailscaled` only (one tailnet device per host),
+Rex on `127.0.0.1:7297`, publication through `tailscale serve` on HTTPS 443,
+linger for the user service, and the Rex config file links. It stacks no
+workstation layer (no CUDA, libvirt or `nix/services` unit) and declares no sops
+secret; `scripts/test-nix-layers.sh fleet` holds it to that.
 
 ### Switching the host you are on
 
@@ -240,9 +243,8 @@ the crate has to be part of the flake's own tree to be built by it.
 | `flake.nix`, `flake.lock` | inputs and the profile outputs |
 | `nix/lib/fleet.nix` | profile constructors |
 | `nix/modules/core` | code every profile imports |
-| `nix/modules/linux`, `nix/modules/workstation`, `nix/modules/control-plane` | the Linux layers, stacked per host by `nix/lib/fleet.nix` |
-| `nix/hosts/<host>.nix` | homelab and devbox: username, home directory, secrets file |
-| `nix/modules/remote` | the probe and Mumbai host files and `rex-host.nix` |
+| `nix/modules/linux`, `nix/modules/workstation`, `nix/modules/control-plane`, `nix/modules/fleet` | the Linux layers, stacked per output by `nix/lib/fleet.nix` |
+| `nix/hosts/<host>.nix` | homelab, devbox and fleet: username, home directory, secrets file |
 | `nix/modules/macbook` | the MacBook's Home Manager user layer |
 | `nix/pkgs/rataflow-view.nix` | the crate as a package |
 
