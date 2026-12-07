@@ -18,8 +18,8 @@ One flake. Three profiles, and no profile per host.
 The two hosts of the `remote` profile share the same layers (`nix/lib/fleet.nix`):
 `devbox` is core + linux + workstation, and `homelab` adds the control-plane
 layer on top. A small host file (`nix/hosts/<host>.nix`) carries only the
-username, home directory and secrets file. Nothing else about a host is
-declared per host.
+username, home directory, dotfiles checkout and secrets file. Nothing else
+about a host is declared per host.
 
 The `macbook` profile is not per machine either. A second MacBook gets the same
 profile; a real difference becomes a per-host module entry, with the evidence
@@ -54,7 +54,7 @@ Five owners keep state. Each owns one layer. No layer takes work from another.
 | Layer | Owner | Owns | Never owns |
 | --- | --- | --- | --- |
 | Linux system | apt | Kernel, drivers, firmware, Docker, k3s, libvirt/qemu, system daemons, display stack | User CLI tools, user services |
-| Files | stow | The configuration files in this repo, into `$HOME` | Package installs, services |
+| Files | Nix (Home Manager, dotLink) | The configuration files in this repo, into `$HOME` | Package installs, services |
 | Linux user packages | Nix (Home Manager) | CLI tools, language runtimes, systemd user units | Kernel-coupled packages, secrets |
 | Mac system | nix-darwin | `system.defaults`, `fonts.packages`, launchd agents, macOS system settings | Application bundles, secrets |
 | Mac applications | Homebrew | Applications, casks | Fonts, CLI formulae once Nix takes them (C02 decision) |
@@ -63,16 +63,13 @@ Consequences that shape every step:
 
 - A package tied to the kernel, the driver, or the boot chain stays with apt.
   The Nix store must not provide a second kernel module tree.
-- `stow` keeps the files. Nix keeps the packages. A Nix profile does not write
-  dotfiles: it installs the binary, and `install.sh` runs it.
-- `install.sh` does two things and no more: it bootstraps Nix when Nix is
-  absent, and it runs `stow` for the repository's file packages. Every other
-  install is a flake module, a Homebrew cask, or an apt package.
+- The profile places the files (see "Dotfiles: dotLink" below). There is no
+  second link tool: `install.sh` links nothing.
+- `install.sh` bootstraps Nix when Nix is absent and runs the first switch.
+  Every install is a flake module, a Homebrew cask, or an apt package.
 - A user service travels with its unit file. On Linux that is a systemd user
   unit from the `remote` profile; on the Mac it is a launchd agent from the
   `macbook` profile.
-- `stow` itself comes from the Nix profile, so the topology is: bootstrap Nix,
-  switch the profile, then stow with the binary the profile provides.
 - Fonts are a system concern, so they belong to nix-darwin on the Mac and to
   apt (or nothing) on the Linux hosts. They never come from Homebrew.
 
@@ -82,12 +79,14 @@ per-host step, or apt.
 
 ## What `install.sh` does
 
-`install.sh` is a bootstrap script, not an installer. It has two roles:
+`install.sh` is a bootstrap script, not an installer. It has one role, plus two
+small host steps:
 
 | Role | Action | Why it is here |
 | --- | --- | --- |
-| 1. Bootstrap | Run `scripts/bootstrap.sh <profile>`: Nix when absent, `~/.config/fleet/profile`, the first switch | Nothing else can install anything before Nix exists |
-| 2. Stow | Run `stow` for the file packages | Files are not a package; `stow` only links them |
+| 1. Bootstrap | Run `scripts/bootstrap.sh <profile>`: Nix when absent, `~/.config/fleet/profile`, the first switch (which also links every dotfile) | Nothing else can install anything before Nix exists |
+| 2. Pi | `scripts/pi-mcp-adapter-patch` | The adapter is installed by Pi at runtime, outside the profile |
+| 3. gh dash | `gh extension install dlvhdr/gh-dash`, behind `command -v gh` | A gh extension is not a Nix package |
 
 Everything else is owned by the flake or by Homebrew:
 
@@ -112,8 +111,38 @@ Rules that follow:
 2. `brew bundle` stays a separate documented command. A person runs it for
    casks and applications; `install.sh` does not.
 3. A new tool arrives as a flake change, not as a new line in `install.sh`.
-4. A deployed host is reproducible from the flake plus `stow`. The bootstrap is
-   the only step that needs the network before Nix exists.
+4. A deployed host is reproducible from the flake (plus, on a live host, its
+   checkout). The bootstrap is the only step that needs the network before Nix
+   exists.
+
+## Dotfiles: dotLink
+
+Every repository file reaches `$HOME` through one helper, `dotLink`
+(`nix/lib/dot-link.nix`), and one module decides what each link points at
+(`nix/modules/core/links.nix`):
+
+| Mode | Hosts | A link is | An edit in the checkout |
+| --- | --- | --- | --- |
+| live | macbook (`/Users/aviral/dotfiles`), devbox (`/home/aviral/dotfiles`), homelab (`/home/avirus/dotfiles`) | `mkOutOfStoreSymlink` to the file in the host's checkout, named by the host module (`fleet.dotfiles.checkout`) | takes effect at once; a new file needs `just switch` |
+| pinned | fleet | a store copy at the switched revision | needs a new revision and a switch |
+
+A directory is linked file by file, so both modes link the same paths. Which
+layer links what:
+
+| Layer | Links |
+| --- | --- |
+| core | git and lazygit config, nvim (and `~/.markdownlint-cli2.yaml`), tmux, starship, `~/.profile`, gh-dash (config and its `~/.local/bin` scripts), tuicr, `~/.agents/skills`, Pi's read-only agent tree (extensions, prompts, themes, `keybindings.json`, `APPEND_SYSTEM.md`, `mcp.json`), `pi/bin` and the `pi/.config/*.env.example` templates |
+| linux | the Rex lua configs (`~/.config/rex`, minus Rex's own `ssh_config`) |
+| macbook | ghostty, aerospace |
+
+So devbox, homelab and fleet link one set, and the macbook links it plus ghostty
+and aerospace, minus the Rex configs (`scripts/test-nix-layers.sh links`).
+`zsh/` is not linked: core's `programs.zsh` reads it. Pi's `settings.json` and
+`models.json` are activation copies with a base-hash stamp, not links, on every
+output (`scripts/test-nix-layers.sh pi`). A tracked link out of the checkout
+(the terminal-browser skill under `agents/.agents/skills`) is skipped, never linked. On a fleet
+host the web-fetch extension is linked from `nix/packages/web-fetch`, which puts
+its `node_modules` beside it.
 
 ### The capture budget (learned the hard way)
 

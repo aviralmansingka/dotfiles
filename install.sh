@@ -1,30 +1,26 @@
 #!/usr/bin/env bash
-# Fleet bootstrap. Two roles only:
+# Fleet bootstrap. One role: run scripts/bootstrap.sh (Nix when absent, the
+# profile file, the first home-manager switch), then the two small host steps
+# the profile cannot own (the pi-mcp-adapter patch and the gh dash extension).
 #
-#   1. run scripts/bootstrap.sh (Nix when absent, the profile file, the first
-#      home-manager switch), and
-#   2. run stow for this repository's file packages, with the stow binary the
-#      deployed profile provides.
-#
-# Every package and service install lives in the flake: see flake.nix and
-# docs/nix-profiles.md. Homebrew keeps applications, casks and fonts, and its
-# command (`brew bundle --file Brewfile`) is a documented separate step that
-# this script does not run.
+# Every package, service and dotfile lives in the flake: see flake.nix and
+# docs/nix-profiles.md. The switch places every repository file under $HOME
+# (dotLink, nix/lib/dot-link.nix): live links into this checkout on the macbook,
+# the devbox and the homelab, store copies on a fleet host. Homebrew keeps
+# applications, casks and fonts, and its command (`brew bundle --file
+# Brewfile`) is a documented separate step that this script does not run.
 #
 # Usage:
-#   ./install.sh                 # bootstrap Nix, switch the host's profile, stow
-#   ./install.sh --stow-only     # skip the profile switch (stow already present)
-#   SKIP_DEPLOY=1 ./install.sh   # bootstrap Nix and stow without switching
+#   ./install.sh                 # bootstrap Nix and switch the host's profile
+#   SKIP_DEPLOY=1 ./install.sh   # bootstrap Nix and the profile name, no switch
 #   FLEET_PROFILE=devbox ./install.sh   # name the profile (macbook devbox homelab fleet)
 set -euo pipefail
 
 DOTFILES_DIR="$(cd "$(dirname "$0")" && pwd)"
-STOW_ONLY=0
 for arg in "$@"; do
     case "$arg" in
-        --stow-only) STOW_ONLY=1 ;;
         -h | --help)
-            sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *)
@@ -61,7 +57,7 @@ else
     esac
 fi
 
-if [[ "$STOW_ONLY" = 0 && "${SKIP_DEPLOY:-0}" != 1 ]]; then
+if [[ "${SKIP_DEPLOY:-0}" != 1 ]]; then
     echo "==> Bootstrapping the $PROFILE profile"
     "$DOTFILES_DIR/scripts/bootstrap.sh" "$PROFILE"
 else
@@ -74,73 +70,21 @@ export PATH="$HOME/.nix-profile/bin:/nix/var/nix/profiles/default/bin:$PATH"
 export NIX_CONFIG="${NIX_CONFIG:-experimental-features = nix-command flakes}"
 
 ####################
-#  2. Stow         #
+#  2. Pi            #
 ####################
-# Files are not a package: stow links them. The binary comes from the profile
-# (home-manager installs it); install it into the profile only when the first
-# switch has not happened yet.
-
-if ! command -v stow >/dev/null 2>&1 && [[ ! -x "$HOME/.nix-profile/bin/stow" ]]; then
-    echo "==> Installing stow into the Nix profile"
-    nix profile install nixpkgs#stow
-fi
-export PATH="$HOME/.nix-profile/bin:$PATH"
-
-echo "==> Removing conflicting files"
-# ~/.zshenv and ~/.zshrc are absent on purpose: Home Manager writes both from
-# the profile, and deleting them here would leave the login shell without the
-# environment the switch just installed.
-rm -f "$HOME/.bashrc" "$HOME/.bash_logout" "$HOME/.profile"
-
-echo "==> Deploying dotfiles via stow"
-# The list lives in scripts/stow-packages so the deploy script links the same
-# set. `agents` must precede `pi` (settings materialize between them) and `git`
-# must come last.
-stow_list() {
-    local f
-    for f in $@; do
-        grep -vE '^\s*(#|$)' "$f" | while read -r pkg; do
-            printf '%s\n' "$pkg"
-        done
-    done
-}
-
-for pkg in $(stow_list "$DOTFILES_DIR/scripts/stow-packages"); do
-    case "$pkg" in
-    pi)
-        # Pi has no user-local overlay, so its settings are materialized from
-        # the repo base plus the live local preferences.
-        if [[ -x "$DOTFILES_DIR/scripts/pi-settings-sync" ]]; then
-            "$DOTFILES_DIR/scripts/pi-settings-sync"
-        fi
-        # A vendored upstream fix: pi-mcp-adapter's OAuth URL must reach the TUI.
-        if [[ -x "$DOTFILES_DIR/scripts/pi-mcp-adapter-patch" ]]; then
-            "$DOTFILES_DIR/scripts/pi-mcp-adapter-patch" || true
-        fi
-        stow -d "$DOTFILES_DIR" -t "$HOME" "$pkg"
-        ;;
-    git)
-        # Deferred to the end: git's url.insteadOf rewrites HTTPS to SSH, and an
-        # early rewrite breaks the installer-style fetches a fresh host may
-        # still need.
-        echo "==> Deploying git config"
-        stow -d "$DOTFILES_DIR" -t "$HOME" "$pkg"
-        ;;
-    *) stow -d "$DOTFILES_DIR" -t "$HOME" "$pkg" ;;
-    esac
-done
-
-if [[ "$(uname -s)" == "Darwin" ]]; then
-    for pkg in $(stow_list "$DOTFILES_DIR/scripts/stow-packages-darwin"); do
-        stow -d "$DOTFILES_DIR" -t "$HOME" "$pkg"
-    done
+# A vendored upstream fix: pi-mcp-adapter's OAuth URL must reach the TUI
+# (AGENTS.md, "pi-mcp-adapter OAuth URL patch"). Pi installs the adapter at
+# runtime under ~/.pi/agent/npm, outside the profile, so the patch is a host
+# step; it reports and skips when the adapter is not installed yet.
+if [[ -x "$DOTFILES_DIR/scripts/pi-mcp-adapter-patch" ]]; then
+    "$DOTFILES_DIR/scripts/pi-mcp-adapter-patch" || true
 fi
 
 ####################
 #  3. gh dash      #
 ####################
 # The gh binary comes from the profile or the Brewfile; the extension does
-# not, and the stowed gh-dash config is useless without `gh dash`.
+# not, and the linked gh-dash config is useless without `gh dash`.
 
 if command -v gh >/dev/null 2>&1; then
     echo "==> Installing the GitHub CLI extension"

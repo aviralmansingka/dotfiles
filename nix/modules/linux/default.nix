@@ -1,6 +1,6 @@
 # The linux layer: what every Linux host carries on top of ../core, whatever it
 # is for. A non-NixOS box (genericLinux), the tailscale client, the sops-nix
-# identity path, the host toolchain directories, and the Pi agent tree.
+# identity path, the host toolchain directories, and the Rex lua configs.
 #
 # Layers are stacked by the constructor in nix/lib/fleet.nix (core, linux,
 # workstation, control-plane); no layer imports another, so each one can be
@@ -12,13 +12,25 @@
   ...
 }:
 
+let
+  inherit (import ../../lib/dot-link.nix { inherit lib; }) dotLink;
+in
 {
-  imports = [
-    # The Pi coding agent plus this repository's extensions, prompts and skills.
-    # Mac-only stow links on the workstation, profile files on a provisioned
-    # host: see the module header for why the file is not in ../core.
-    ./pi.nix
-  ];
+  # The Rex lua configs (the rex package), on every Linux output: the fleet's
+  # managed Rex reads them, and the devbox and the homelab carried the same
+  # files before dotLink. So every Linux output links one set, and the macbook
+  # links that set minus these (nix-common-core S05; scripts/test-nix-layers.sh
+  # `links`). `ssh_config` is left out: `rex terminfo setup` writes it per
+  # machine (its Match block names that account's home), and Rex rewrites it,
+  # which a pinned store copy cannot take.
+  fleet.dotLinks =
+    dotLink ".config/rex/init.lua" "rex/.config/rex/init.lua"
+    // dotLink ".config/rex/missions.lua" "rex/.config/rex/missions.lua"
+    // dotLink ".config/rex/notes.lua" "rex/.config/rex/notes.lua"
+    // dotLink ".config/rex/notify-ntfy.lua" "rex/.config/rex/notify-ntfy.lua"
+    // dotLink ".config/rex/review.lua" "rex/.config/rex/review.lua"
+    // dotLink ".config/rex/tools.lua" "rex/.config/rex/tools.lua"
+    // dotLink ".config/rex/plugins" "rex/.config/rex/plugins";
 
   # A Linux box decrypts with a user-readable age key file, not with
   # /etc/ssh/ssh_host_ed25519_key. sops-nix's Home Manager module does the

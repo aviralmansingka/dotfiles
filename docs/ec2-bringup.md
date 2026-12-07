@@ -6,8 +6,10 @@ The profile half is deterministic: the `fleet` output (core + linux + the fleet
 layer) carries the shared tool set, the two Rex user units, and generated state
 files. The lock decides the result.
 
-The file half needs the checkout: `install.sh --stow-only` links the file packages
-into `$HOME`. Secrets and host data stay behind, as the last section lists.
+The files come with the profile: the `fleet` output has no checkout, so every
+dotfile is a store copy at the switched revision (dotLink,
+`nix/lib/dot-link.nix`). Secrets and host data stay behind, as the last section
+lists.
 
 ## Prerequisites
 
@@ -129,12 +131,8 @@ box itself. There is no command that switches another machine.
 
 ## Step 6 — The file half
 
-```sh
-ssh probe '~/dotfiles/install.sh --stow-only'
-```
-`install.sh --stow-only` still runs `scripts/bootstrap.sh`, which finds Nix and
-the profile file in place and skips the switch, so this run only adds the file
-links.
+Nothing to run: since nix-common-core S05 the switch in step 5 placed every
+dotfile (`ssh probe 'readlink ~/.tmux.conf'` leads into `/nix/store`).
 
 ## What still needs a human
 
@@ -227,9 +225,9 @@ Checks after the deploy: `just 1.59.0`; both `just --version` and the shared set
 so all six read `linked`/`inactive`; all seventeen probed tools resolve from the
 profile; `zsh -lic` works.
 
-The checkout lands on `main`, which predates this branch, so `install.sh
---stow-only` does not exist there yet. The file half ran as the same stow set by
-hand:
+The checkout landed on `main`, which predated this branch, so the file half
+ran as the stow set of the time, by hand (stow is gone since nix-common-core
+S05; the profile now links these files):
 
 ```sh
 git clone https://github.com/aviralmansingka/dotfiles.git ~/dotfiles
@@ -239,8 +237,7 @@ done
 ```
 
 After it, `~/.zshrc`, `~/.tmux.conf`, `~/.config/nvim` and 64 files under
-`~/.pi/agent/extensions` resolve into the checkout. Once the branch lands, the
-same two lines are `./install.sh --stow-only`.
+`~/.pi/agent/extensions` resolved into the checkout.
 
 Missing on a bare box, by design: `~/vault`, `~/projects/whatsapp-mcp`, the
 `.env` files, the uv venvs, and `Linger=no`. The profile ships the unit files

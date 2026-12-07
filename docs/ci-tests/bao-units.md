@@ -65,5 +65,6 @@ named checks.
 
 - CI has no Nix, so in CI the suite SKIPs. It is a local pre-merge gate.
 - Whether the daemons start is a live check (S04 acceptance (2) and (5)).
-- Consumers outside the profile (the host's own `~/.pi/agent/mcp.json`) are
-  not seen; see docs/secrets.md.
+- The `google_workspace` MCP server in the linked `~/.pi/agent/mcp.json`
+  runs bao-exec when Pi starts it, not as a unit, so the suite does not see
+  it; see docs/secrets.md.

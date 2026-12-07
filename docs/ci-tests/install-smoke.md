@@ -2,88 +2,71 @@
 
 ## Purpose
 
-`scripts/test-install-smoke.sh` runs the offline parts of `install.sh`
-against a `mktemp` fake `HOME`, with no service contact. The suite
-proves that the deployment works, repeats safely, and fails safely.
+`scripts/test-install-smoke.sh` is a static smoke for `install.sh` and the
+dotfile packages. Since nix-common-core S05, `install.sh` places no file: the
+Home Manager switch it runs links every repository file through dotLink
+(`nix/lib/dot-link.nix`), and `scripts/test-nix-layers.sh links` proves those
+links by evaluation. This suite keeps the checks that need neither Nix nor a
+network.
 
 ## Overview (merged PRs)
 
-- **#11** wrote the install pipeline. The stow list then drifted from
-  the package directories. This smoke reads the stow lines from
-  `install.sh` and runs them, so a new line changes what it does.
+- **#11** wrote the install pipeline. The package list then drifted from
+  the package directories. The coverage phase now ties every dotfile
+  package directory to a dotLink under `nix/modules`.
 - **#199** added guarded optional steps. A missing tool must make a
-  step skip, not abort under `set -e`. This smoke checks each guard
-  in the text and runs the guarded steps with the tools absent.
-- **#201** found stow-list drift in both directions. This smoke keeps
-  a sentinel per package; a stow line or a sentinel without its
-  partner fails the plan phase.
+  step skip, not abort under `set -e`. This smoke checks the gh guard in the
+  text.
+- **C35** found a stray file at the nvim package root, which lands in the
+  `$HOME` root. The pkgshape phase keeps that root to the config tree and
+  the markdownlint file.
+- **nix-common-core S05** replaced the stow deployment with dotLink. The
+  stow phases (plan, deploy, idempotence, conflict, failure containment)
+  went with it: Home Manager's own link check refuses to overwrite a file it
+  does not own, and the links are evaluated, not run, in `nix-layers`.
 
 ## What the suite covers
 
-- **Lint and plan.** `bash -n` accepts `install.sh`. The suite extracts
-  every `stow` line and gates each one as `install.sh` does:
-  `launchd` needs Darwin, `systemd` the `systemctl` command; the
-  phase-5 `stow -R` restow stays out.
-- **Deploy.** The suite runs the stow commands, `pi-settings-sync`,
-  `tic`, and the git stow in the order of `install.sh`. It checks
-  exit 0, that every symlink resolves into the repository, and that
-  the only real files are what `pi-settings-sync` and `tic` write.
-- **Idempotence.** A second run exits 0, keeps the symlink set, prints
-  no error about an existing target, and keeps the real `$HOME` intact.
-- **Guarded optional steps.** With `brew`, `gh`, `herdr`,
-  and `codex` absent from the path, each guarded step skips and does
-  not abort under `set -e`. The `|| true` and `||` fallbacks are also
-  checked in the text.
-- **Conflict.** A real file sits where stow wants a symlink. The run
-  fails, prints the stow conflict, and keeps the file.
-- **Failure containment.** A stub `stow` passes one call, then fails.
-  The failure surfaces, the rollback removes what the stub placed, and
-  no half-stowed tree stays. The hook link also runs twice in the
-  sandbox copy; the shared `.git` stays untouched.
+- **lint.** `bash -n` accepts `install.sh`.
+- **pkgshape.** Every tracked entry at the nvim package root is `.config`
+  or `.markdownlint-cli2.yaml`, and both are still tracked.
+- **coverage.** Each dotfile package (`profile tmux nvim starship ghostty
+  aerospace rex gh-dash tuicr agents pi git`) has tracked files and is the
+  source of a `dotLink` call in `nix/modules`. `zsh` is not one: core's
+  `programs.zsh` reads it. No stow package list is back.
+- **guards.** `install.sh` runs no package installer (`brew bundle`, npm,
+  cargo, go, `git clone`, rustup, pip, snap), no `stow` and no `ln -s`; it
+  delegates the Nix install to `scripts/bootstrap.sh`; it runs
+  `scripts/pi-mcp-adapter-patch` with `|| true`; and `gh extension install`
+  stays behind `command -v gh`.
 
 ## How to run
 
 ```bash
-scripts/test-install-smoke.sh            # missing stow or node gives SKIP
-STRICT=1 scripts/test-install-smoke.sh   # a missing tool gives FAIL
+scripts/test-install-smoke.sh
 ```
 
-Set `INSTALL_SH=<copy>` to point at a mutated copy of `install.sh`:
-a removed guard, a phantom package, or broken syntax exits 1.
+Set `INSTALL_SH=<copy>` to point at a mutated copy of `install.sh`: a removed
+guard, a returned `stow` line, or broken syntax exits 1.
 
 ## Runtime and SLA
 
-One run takes about 1 s on Linux. The SLA is 60 s; a longer run fails.
+One run takes well under 1 s. The SLA is 60 s; a longer run fails.
 
 ## Coverage result
 
-- Smoked: the `rm -f` pre-clean; the stow lines; `pi-settings-sync`;
-  `tic` terminfo; `stow systemd` when `systemctl` exists; the hook link.
-- Guard smoked, step not run: `herdr integration install pi`;
-  `gh extension install`; `herdr integration install codex`.
-- Skipped with reason: `stow launchd` (macOS-only).
-- Not stowed by design: `zsh`. Home Manager writes `~/.zshenv`,
-  `~/.zprofile`, and `~/.zshrc` (`programs.zsh` reading `zsh/.zshenv` and
-  `zsh/.zshrc`), so the pre-clean `rm -f` no longer names those two files and
-  `scripts/stow-packages` no longer lists the package.
-- Not smoked, network: Homebrew and `brew bundle`; the installer
-  curls; rustup, cargo, `npm ci`; TPM.
-- Not smoked, live service: the guarded `herdr integration install pi`
-  (its `command -v herdr` guard is smoked statically and dynamically; the
-  live integration still needs a real herdr); Herdr Flash; the annotate
-  reviewer.
+21 checks: 1 lint, 1 pkgshape, 12 package coverage plus the stow-list check,
+5 guards, and the SLA.
 
 ## Known gaps
 
-- **macOS-only phases.** `stow launchd` runs only on Darwin; the smoke
-  skips it with a reason. The `aerospace`
-  and `ghostty` configs stow on Linux, but the apps do not start.
-- **Silent guards.** `install.sh` skips a guarded step without a
-  message; the smoke prints the skip reason for each gated step.
-- **Intentional nvim root entries.** `stow nvim` links
-  `.markdownlint-cli2.yaml` into the `$HOME`
-  root on purpose: markdownlint-cli2 picks up `~/.markdownlint-cli2.yaml`
-  as the default config for every project, and nvim's conform/markdown
-  wiring passes that exact path. The stray `tool-call-rendering-prototypes.md`
-  that used to sit beside them was relocated to `docs/` (C35), and the
-  `pkgshape` phase fails if any other file lands at the nvim package root.
+- **Nothing runs.** The suite reads text. What the switch links, and where
+  each link leads, is `scripts/test-nix-layers.sh links`; whether a switch
+  activates is a live check on each host.
+- **Coverage is per directory.** A package directory with one dotLink passes
+  even if a file in it is never linked; `nix-layers` and the profile
+  baselines (`tests/nix-baseline`) carry the per-file set.
+- **Intentional nvim root entries.** Core links `.markdownlint-cli2.yaml`
+  into the `$HOME` root on purpose: markdownlint-cli2 picks up
+  `~/.markdownlint-cli2.yaml` as the default config for every project, and
+  nvim's conform/markdown wiring passes that exact path.

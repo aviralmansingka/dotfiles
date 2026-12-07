@@ -39,8 +39,8 @@ Scripts, configs, infra (job `scripts-tests` + `ops-tests` + `nix-tests`):
 | zsh layer | test-zsh.sh | 25 | 1.4 s |
 | tmux + ghostty + terminfo | test-tmux.sh, test-ghostty.sh | 17 + 11 | 0.36 s |
 | Config lint (starship, aerospace, git) | test-config-lint.py | 8, 5 files | 0.06 s |
-| install.sh | test-install-smoke.sh | 46 | 2.9 s |
-| Repo config (skills frontmatter, stow parity, gh-dash, settings, Brewfile, herdr TOML) | test-repo-config.py | 10 | 0.20 s |
+| install.sh (static: lint, nvim root, dotLink coverage, guards) | test-install-smoke.sh | 21 | 0.2 s |
+| Repo config (skills frontmatter, dotLink parity, gh-dash, settings, Brewfile, herdr TOML) | test-repo-config.py | 10 | 0.20 s |
 | Repo parity (skills store, docs accuracy) | test-repo-parity.py | 3 suites | 0.37 s |
 | Terraform invariants | test-terraform.sh | 18 (20 w/ TF_VALIDATE=1) | 0.1–22 s |
 | systemd + launchd units | test-service-units.py | 47 | ~0.5 s |
@@ -53,7 +53,7 @@ Scripts, configs, infra (job `scripts-tests` + `ops-tests` + `nix-tests`):
 | justfile switch recipes | test-just-switch.sh | see docs/ci-tests/just-switch.md | 0.2 s |
 | Host bootstrap (Nix, profile file, first switch, `approle` unwrap) | test-bootstrap.sh | see docs/ci-tests/bootstrap.md | 0.2 s |
 | Fleet secrets (sops) | test-sops-secrets.py | see docs/ci-tests/sops-secrets.md | 0.07 s |
-| Nix layers (core: every output's drvPath, Mac included; core host-free; core ⊆ every output; layers; fleet: Rex only, no secret, no CUDA) | test-nix-layers.sh (job `nix-tests`, which also runs `nix-profile-dump --check`) | see docs/ci-tests/nix-layers.md | ~12 s warm |
+| Nix layers (core: every output's drvPath, Mac included; core host-free; core ⊆ every output; layers; fleet: Rex only, no secret, no CUDA; pi: one nix/packages/pi, settings copied; links: live/pinned dotLinks, link sets, web-fetch node_modules) | test-nix-layers.sh (job `nix-tests`, which also runs `nix-profile-dump --check`) | see docs/ci-tests/nix-layers.md | ~15 s warm |
 | OpenBao listeners + tailnet Serve + unseal on every server start | test-openbao-listeners.py | see docs/ci-tests/openbao-listeners.md (SKIPs without Nix) | ~4 s warm |
 | OpenBao unseal after a server restart, against a real server (S06) | test-openbao-unseal.sh | see docs/ci-tests/openbao-unseal.md (SKIPs without bao) | ~45 s |
 | OpenBao per-host AppRoles + bao-rotate | test-bao-hosts.sh | see docs/ci-tests/bao-hosts.md (SKIPs without bao) | ~8 s |

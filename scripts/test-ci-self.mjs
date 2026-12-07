@@ -152,7 +152,7 @@ const FIXED_GATES = {
   pi: ["pi/*", "agents/*", ".github/workflows/ci.yml"],
   nvim: ["nvim/*", "scripts/test-nvim-*", ".github/workflows/ci.yml"],
   scripts: [
-    "scripts/*", "install.sh", "Brewfile", ".stowrc", "dependencies.json",
+    "scripts/*", "install.sh", "Brewfile", "dependencies.json",
     "systemd/*", "launchd/*", "gh-dash/*",
   ],
   ops: ["ops/*", ".github/workflows/ci.yml"],
@@ -211,7 +211,7 @@ function bashMatch(path, pattern) {
 const gateHits = (changed, globs) => changed.some((f) => globs.some((g) => bashMatch(f, g)));
 // Docs-only rule, mirroring the changes job: an UNDECLARED *.md change
 // triggers nothing; a path an entry declares beats the strip (SKILL.md
-// frontmatter, README stow tables are guarded by their entries).
+// frontmatter, the README package table are guarded by their entries).
 const effective = (files) =>
   files.filter((f) => !f.endsWith(".md") || declaredAll.some((g) => bashMatch(f, g)));
 
@@ -243,20 +243,20 @@ const synthetic = [
   { changed: ["ghostty/ghostty.config", "terminfo/xterm-ghostty.terminfo"], entry: "scripts/test-ghostty.sh", entryGlobs: ["ghostty/**", "terminfo/xterm-ghostty.terminfo"], job: "scripts" },
   { changed: ["starship/starship.toml"], entry: "scripts/test-config-lint.py", entryGlobs: ["starship/**"], job: "scripts" },
   { changed: ["install.sh", "Brewfile"], entry: "scripts/test-install-smoke.sh", entryGlobs: ["install.sh", "Brewfile"], job: "scripts" },
-  { changed: ["nvim/.config/nvim/init.lua"], expect: { nvim: true, scripts: true } }, // install-smoke declares nvim/** (install.sh stows nvim)
+  { changed: ["nvim/.config/nvim/init.lua"], expect: { nvim: true, scripts: true, nix: true } }, // install-smoke declares nvim/** (its nvim package-root shape check); core dotLinks the tree (test-nix-layers)
   { changed: ["scripts/test-nvim-octo.sh"], expect: { nvim: true, scripts: true } }, // scripts/* fixed glob also hits; the scripts job just skips routed entries
   { changed: ["ops/terraform/main.tf"], expect: { ops: true } },
   { changed: ["nix/modules/core/default.nix"], entry: "scripts/test-nix-layers.sh", entryGlobs: ["nix/**"], job: "nix" },
   { changed: ["flake.lock"], expect: { nix: true, scripts: true } }, // fixed nix gate: an input bump re-checks every output; openbao-listeners declares it too
   { changed: ["zsh/.zshrc"], expect: { scripts: true, nix: true } }, // core reads zsh/ at evaluation; test-nix-layers declares zsh/**
   { changed: ["pi/.pi/agent/settings.json"], expect: { pi: true, scripts: true, nix: true } }, // repo-config + live-config declare pi/.pi/agent paths; the flake links them (test-nix-layers)
-  { changed: ["pi/bin/pi-stt-worker.py"], expect: { pi: true, scripts: true } }, // test-pi-stt declares pi/bin/pi-stt*
-  { changed: ["pi/bin/pi-telegram-daemon.py"], expect: { pi: true, scripts: true } }, // test-child-stdio declares pi/bin/**
+  { changed: ["pi/bin/pi-stt-worker.py"], expect: { pi: true, scripts: true, nix: true } }, // test-pi-stt declares pi/bin/pi-stt*; core dotLinks pi/bin (test-nix-layers)
+  { changed: ["pi/bin/pi-telegram-daemon.py"], expect: { pi: true, scripts: true, nix: true } }, // test-child-stdio declares pi/bin/**; so does test-nix-layers
   { changed: ["pi/.pi/agent/extensions/usage.ts"], expect: { pi: true, scripts: true, nix: true } }, // child-stdio + live-config declare pi/.pi/agent/**; so does test-nix-layers
-  { changed: ["starship/starship.toml"], expect: { scripts: true } }, // test-config-lint declares starship/**
+  { changed: ["starship/starship.toml"], expect: { scripts: true, nix: true } }, // test-config-lint declares starship/**; so does test-nix-layers (a dotLink source)
   { changed: ["agents/.agents/skills/nvim/SKILL.md"], expect: { pi: true, scripts: true, nix: true } }, // declared agents/.agents/skills/** beats the *.md strip
-  { changed: ["nvim/.markdownlint-cli2.yaml"], expect: { nvim: true, scripts: true } }, // repo-config declares it; nvim/* fixed gate also hits
-  { changed: ["gh-dash/.config/gh-dash/config.yml"], expect: { scripts: true } }, // repo-config declares it
+  { changed: ["nvim/.markdownlint-cli2.yaml"], expect: { nvim: true, scripts: true, nix: true } }, // repo-config declares it; nvim/* fixed gate also hits; a dotLink source
+  { changed: ["gh-dash/.config/gh-dash/config.yml"], expect: { scripts: true, nix: true } }, // repo-config declares it; a dotLink source (test-nix-layers)
   { changed: ["scripts/auto-git-sync"], expect: { scripts: true } },
   { changed: ["BACKLOG.md", "CONTEXT.md"], expect: { pi: false, nvim: false, scripts: false, ops: false, nix: false } }, // UNdeclared *.md triggers nothing
   { changed: ["README.md"], expect: { scripts: true } }, // declared by test-repo-parity: declared paths beat the docs strip

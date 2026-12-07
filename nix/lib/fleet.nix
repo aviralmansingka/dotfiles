@@ -58,7 +58,7 @@ rec {
   #                                             with no workstation layer
   #
   # The host file carries only what this host proves different (username,
-  # home, secrets file). No layer imports another, so the stack is written
+  # home, dotfiles checkout, secrets file). No layer imports another, so the stack is written
   # out here and `layers` below can evaluate each one on its own stack.
   linuxHosts = {
     homelab = {

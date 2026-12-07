@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Move the Nix-built Pi (nix/packages/pi) to another npm version, regenerating
+# the three things that must change together:
+#
+#   package.json        the dependency root: `@earendil-works/pi-coding-agent`
+#                       at VERSION (and its own `version`)
+#   package-lock.json   `npm install --package-lock-only` over the current lock,
+#                       so transitive pins move only where VERSION needs it
+#   default.nix         `version` and `npmDepsHash` (prefetch-npm-deps over the
+#                       new lock)
+#
+# npm and prefetch-npm-deps come from the flake's own nixpkgs (`--inputs-from`
+# this checkout), so the lock is written by the npm the lock was made with, not
+# whatever is on PATH. It needs the npm registry and the Nix binary cache.
+# Every file is written in a temporary copy first; the package directory changes
+# only when all three are ready. Rerunning with the current version leaves the
+# tree byte-identical.
+#
+# Usage: scripts/pi-bump VERSION        (just pi-bump VERSION)
+set -euo pipefail
+
+die() { printf 'pi-bump: %s\n' "$*" >&2; exit 1; }
+
+[ "$#" -eq 1 ] || die "usage: scripts/pi-bump VERSION (e.g. 1.7.1)"
+version="$1"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]] || die "'$version' is not an exact npm version"
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+pkg="$repo/nix/packages/pi"
+for f in package.json package-lock.json default.nix; do
+  [ -f "$pkg/$f" ] || die "missing $pkg/$f"
+done
+
+nix_build() { # <installable> -> its out path
+  nix --extra-experimental-features "nix-command flakes" build --no-link --print-out-paths \
+    --inputs-from "$repo" "$1" | tail -1
+}
+node="$(nix_build nixpkgs#nodejs)" || die "cannot build nixpkgs#nodejs"
+prefetch="$(nix_build nixpkgs#prefetch-npm-deps)" || die "cannot build nixpkgs#prefetch-npm-deps"
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/pi-bump.XXXXXXXX")"
+trap 'rm -rf -- "$work"' EXIT
+cp "$pkg/package.json" "$pkg/package-lock.json" "$pkg/default.nix" "$work/"
+
+# package.json: the dependency and the root's own version, nothing else.
+"$node/bin/node" - "$work/package.json" "$version" <<'EOF'
+const fs = require("node:fs");
+const [file, version] = process.argv.slice(2);
+const json = JSON.parse(fs.readFileSync(file, "utf8"));
+json.version = version;
+json.dependencies["@earendil-works/pi-coding-agent"] = version;
+fs.writeFileSync(file, JSON.stringify(json, null, 2) + "\n");
+EOF
+
+(cd "$work" && PATH="$node/bin:$PATH" npm install --package-lock-only --ignore-scripts --no-audit --no-fund >/dev/null) ||
+  die "npm install --package-lock-only failed for $version"
+locked="$("$node/bin/node" -p 'require(process.argv[1]).packages["node_modules/@earendil-works/pi-coding-agent"].version' "$work/package-lock.json")"
+[ "$locked" = "$version" ] || die "the lock resolved pi-coding-agent $locked, not $version"
+
+hash="$("$prefetch/bin/prefetch-npm-deps" "$work/package-lock.json" 2>/dev/null | tail -1)"
+[[ "$hash" =~ ^sha256-[A-Za-z0-9+/]{43}=$ ]] || die "prefetch-npm-deps printed no hash ('$hash')"
+
+sed -i.bak -E \
+  -e "s|^(  version = )\"[^\"]*\";|\\1\"$version\";|" \
+  -e "s|^(  npmDepsHash = )\"[^\"]*\";|\\1\"$hash\";|" \
+  "$work/default.nix"
+grep -q "^  version = \"$version\";" "$work/default.nix" || die "could not set version in default.nix"
+grep -q "^  npmDepsHash = \"$hash\";" "$work/default.nix" || die "could not set npmDepsHash in default.nix"
+
+changed=0
+for f in package.json package-lock.json default.nix; do
+  if ! cmp -s "$work/$f" "$pkg/$f"; then
+    cp "$work/$f" "$pkg/$f"
+    changed=1
+  fi
+done
+if [ "$changed" = 0 ]; then
+  echo "pi-bump: nix/packages/pi already at $version ($hash); nothing changed"
+else
+  echo "pi-bump: nix/packages/pi -> $version, npmDepsHash $hash"
+  echo "pi-bump: check it builds: nix build .#packages.$(nix --extra-experimental-features nix-command eval --impure --raw --expr builtins.currentSystem).pi"
+fi

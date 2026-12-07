@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Paths: scripts/test-nix-layers.sh scripts/nix-profile-dump nix/** flake.nix flake.lock tests/nix-baseline/** tests/stubs/** zsh/** pi/.pi/agent/** agents/.agents/skills/** rex/.config/rex/** secrets/** terminfo/** rataflow/** tasktrace/** scripts/tb-vim/** docs/ci-tests/nix-layers.md
+# Paths: scripts/test-nix-layers.sh scripts/nix-profile-dump nix/** flake.nix flake.lock tests/nix-baseline/** tests/stubs/** zsh/** pi/** agents/** rex/** git/** nvim/** tmux/** starship/** profile/** gh-dash/** tuicr/** ghostty/** aerospace/** secrets/** terminfo/** rataflow/** tasktrace/** scripts/tb-vim/** docs/ci-tests/nix-layers.md
 #
 # nix-layers suite: what each Home Manager layer of the flake may and may not
-# carry, proved by evaluation (nothing is built or realised). Three modes.
+# carry, proved by evaluation (nothing is built or realised). Five modes.
 #
 # `core` (nix/modules/core, imported by every output):
 #
@@ -22,10 +22,12 @@
 # workstation + control-plane, devbox = core + linux + workstation):
 #
 #   (1) homelab's dump (scripts/nix-profile-dump) equals its baseline,
-#       tests/nix-baseline/remote.json, plus the S02 additions and the S04
-#       session-variable rename (FLEET_PROFILE -> FLEET_HOST_CLASS) and
-#       nothing else, and approved-deltas.json approves exactly that for it:
-#       no unit, secret, file or package moved on the homelab;
+#       tests/nix-baseline/remote.json, plus the S02 additions, the S04
+#       session-variable rename (FLEET_PROFILE -> FLEET_HOST_CLASS), the S05
+#       removal of the stow package and the S05 dotLinks (its `fleet.links`
+#       targets the baseline lacks, derived by evaluation) and nothing else,
+#       and approved-deltas.json approves exactly that for it: no unit,
+#       secret, other file or package moved on the homelab;
 #   (2) devbox's package set equals homelab's minus the control-plane
 #       packages, i.e. the packages `fleet.layers.control-plane` has and
 #       `fleet.layers.workstation` has not (derived, never listed here);
@@ -57,6 +59,37 @@
 #        What the real Rex module renders from services.rex (the server's own
 #        command line) is not visible here when the rex input is the stub.
 #
+# `pi` (every homeConfigurations output):
+#
+#   (P1) the output installs exactly one Pi, and it is `fleet.pi.package`;
+#   (P2) that package is the nix/packages/pi derivation: its src is the
+#        flake's nix/packages/pi and its name and version are the flake's
+#        `packages.<system>.pi`; an output with no OpenBao KV path installs
+#        exactly that drvPath (since openbao-secret-delivery S05 every output
+#        sets one, so each installs the keyed build of it);
+#   (P3) ~/.pi/agent/settings.json and models.json are activation copies:
+#        neither is a home.file entry or a dotLink, and the piAgentSettings
+#        activation installs each from its store base with the base-hash stamp
+#        (the hash it writes is the sha256 of the tracked file).
+#
+# `links` (every output's `fleet.links`, written by dotLink through
+# nix/modules/core/links.nix):
+#
+#   (L1) macbook, devbox and homelab are live, each with its pinned checkout
+#        path: every link leads into that checkout, never /nix/store, and its
+#        home.file source is an out-of-store symlink (one `ln -s <target>`);
+#   (L2) fleet is pinned: every link leads into /nix/store and its home.file
+#        source is that store path itself, not an out-of-store symlink;
+#   (L3) devbox, homelab and fleet link the same set of targets; macbook links
+#        that set plus ghostty and aerospace, minus the Rex configs
+#        (.config/rex/*, which only the Linux layer links);
+#   (L4) the web-fetch extension resolves in pinned mode: on fleet its linked
+#        files and the linked node_modules are siblings in the one
+#        nix/packages/web-fetch store path (Pi imports an extension from its
+#        real path), whose drvPath evaluates;
+#   (L5) agents/.agents/skills/terminal-browser (a tracked link out of the
+#        checkout) is linked on no output.
+#
 # Which rex: the flake's `rex` input may be unreachable (offline, sandboxed,
 # CI). The rule lives in scripts/nix-profile-dump and is applied through its
 # `--rex-args` entry point, so both scripts always evaluate the same flake.
@@ -64,7 +97,7 @@
 #   default   no nix/jq/uv -> SKIP, exit 0
 #   STRICT=1  no nix/jq/uv -> FAIL, exit 1
 #
-# Usage: scripts/test-nix-layers.sh [core] [layers] [fleet]
+# Usage: scripts/test-nix-layers.sh [core] [layers] [fleet] [pi] [links]
 #   no argument runs every mode (CI runs it that way)
 #   exit 0 pass/skip, 1 fail, 2 usage
 set -uo pipefail
@@ -72,18 +105,22 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 STRICT="${STRICT:-0}"
 # No argument runs every mode (CI runs it that way).
-ALL_MODES=(core layers fleet)
+ALL_MODES=(core layers fleet pi links)
 [ "$#" -gt 0 ] || set -- "${ALL_MODES[@]}"
 RUN_CORE=0
 RUN_LAYERS=0
 RUN_FLEET=0
+RUN_PI=0
+RUN_LINKS=0
 for m in "$@"; do
   case "$m" in
     core) RUN_CORE=1 ;;
     layers) RUN_LAYERS=1 ;;
     fleet) RUN_FLEET=1 ;;
+    pi) RUN_PI=1 ;;
+    links) RUN_LINKS=1 ;;
     *)
-      echo "usage: scripts/test-nix-layers.sh [core] [layers] [fleet]" >&2
+      echo "usage: scripts/test-nix-layers.sh [core] [layers] [fleet] [pi] [links]" >&2
       exit 2
       ;;
   esac
@@ -178,13 +215,15 @@ LAYER_APPLY="ls: let
 in layer"
 
 # --- layers mode --------------------------------------------------------------
-# The S02 additions and the S04 rename of the FLEET_PROFILE session variable
-# (to FLEET_HOST_CLASS, same value) are the only differences the homelab may
-# have from its baseline (remote.json, taken before the layer split). A step
-# that changes the homelab on purpose re-baselines it and updates this pin with
-# it.
+# The S02 additions, the S04 rename of the FLEET_PROFILE session variable (to
+# FLEET_HOST_CLASS, same value), the S05 removal of the stow package and the
+# S05 dotLinks are the only differences the homelab may have from its baseline
+# (remote.json, taken before the layer split). The dotLinks are not listed
+# here: the homeFiles the delta adds are exactly the homelab's `fleet.links`
+# targets the baseline lacks, read by evaluation. A step that changes the
+# homelab on purpose re-baselines it and updates this pin with it.
 HOMELAB_BASELINE=tests/nix-baseline/remote.json
-HOMELAB_DELTA='{"from":"remote","add":{"packages":["google-cloud-sdk"],"sessionVariables":{"FLEET_HOST_CLASS":"remote"}},"remove":{"homeFiles":[".agents/skills/terminal-browser"],"sessionVariables":["FLEET_PROFILE"]}}'
+HOMELAB_DELTA='{"from":"remote","add":{"packages":["google-cloud-sdk"],"sessionVariables":{"FLEET_HOST_CLASS":"remote"}},"remove":{"homeFiles":[".agents/skills/terminal-browser"],"packages":["stow"],"sessionVariables":["FLEET_PROFILE"]}}'
 PI_DAEMONS=(pi-stt-worker pi-telegram pi-whatsapp whatsapp-bridge vault-auto-sync)
 
 # What a layer stack declares on x86_64-linux: package names, every systemd
@@ -288,6 +327,69 @@ JQ_APPLY='
       if (.[$e.key] | type) == "array" then .[$e.key] -= $e.value
       else .[$e.key] |= with_entries(select(.key as $k | ($e.value | index($k)) | not)) end);'
 
+# --- pi mode ------------------------------------------------------------------
+# Per output: the Pi package option and every Pi in home.packages, any
+# home.file entry or dotLink at settings.json/models.json, and the activation
+# that materializes them.
+PI_APPLY="hcs: let
+  $GET_NAME
+  inherit (builtins) attrNames mapAttrs filter elem match toString;
+  isSettings = n: match \"\\\\.pi/agent/(settings|models)\\\\.json\" n != null;
+  one = hc: let c = hc.config; pkg = c.fleet.pi.package; act = c.home.activation.piAgentSettings or null; in {
+    system = hc.pkgs.stdenv.hostPlatform.system;
+    keyed = c.fleet.pi.openGatewayKvPath != \"\";
+    option = { drv = pkg.drvPath; name = getName pkg; version = pkg.version or null; src = toString (pkg.src or \"\"); };
+    piPackages = map (p: { name = getName p; drv = p.drvPath or null; })
+      (filter (p: elem (getName p) [ \"pi\" \"pi-coding-agent\" ]) c.home.packages);
+    files = filter isSettings (filter (n: c.home.file.\${n}.enable) (attrNames c.home.file));
+    links = filter isSettings (attrNames c.fleet.links);
+    activation = if act == null then null else act.data;
+  };
+in mapAttrs (_: one) hcs"
+PI_PACKAGES_APPLY='ps: builtins.mapAttrs (_: s: { drv = s.pi.drvPath; name = s.pi.pname; version = s.pi.version; src = toString s.pi.src; }) ps'
+
+# --- links mode ---------------------------------------------------------------
+# The checkout each live host must link into. Pinned here, not read from the
+# host modules: the check is that the modules still say this (the vault's
+# 6_missions/dotfiles/repository.md for the macbook and the homelab).
+declare -A LIVE_CHECKOUT=(
+  [macbook]=/Users/aviral/dotfiles
+  [devbox]=/home/aviral/dotfiles
+  [homelab]=/home/avirus/dotfiles
+)
+PINNED_OUTPUTS=(fleet)
+LINUX_OUTPUTS=(devbox homelab fleet)
+MAC_ONLY_LINKS='[".config/ghostty/config",".aerospace.toml"]'
+REX_LINK_PREFIX=.config/rex/
+WEB_FETCH=.pi/agent/extensions/web-fetch
+TERMINAL_BROWSER=.agents/skills/terminal-browser
+
+# Per output: its link mode and checkout, every dotLink with the target it
+# leads to and what its home.file source is, every enabled home.file target,
+# and the web-fetch build the pinned links use.
+LINKS_APPLY="hcs: let
+  inherit (builtins) attrNames mapAttrs isAttrs toString filter;
+  wf = \"$WEB_FETCH\";
+  one = hc: let c = hc.config; f = c.home.file; in {
+    system = hc.pkgs.stdenv.hostPlatform.system;
+    mode = c.fleet.dotfiles.mode;
+    checkout = c.fleet.dotfiles.checkout;
+    links = mapAttrs (t: l: let s = f.\${t}.source; in {
+      inherit (l) target mode;
+      enabled = f.\${t}.enable;
+      # An out-of-store symlink is a derivation whose whole build is one ln -s.
+      linkCommand = if isAttrs s then (s.buildCommand or null) else null;
+      source = toString s;
+    }) c.fleet.links;
+    homeFiles = filter (n: f.\${n}.enable) (attrNames f);
+    webFetch = {
+      out = toString c.fleet.pi.webFetch;
+      drv = c.fleet.pi.webFetch.drvPath;
+      nodeModules = if f ? \"\${wf}/node_modules\" then toString f.\"\${wf}/node_modules\".source else null;
+    };
+  };
+in mapAttrs (_: one) hcs"
+
 started="$(date +%s)"
 if [ "$RUN_CORE" = 1 ]; then
 
@@ -314,8 +416,22 @@ fi
 if [ "$RUN_LAYERS" = 1 ]; then
   "$REPO/scripts/nix-profile-dump" homelab devbox >"$tmp/dump.json" 2>"$tmp/dump.json.err" &
   dump_pid=$!
+  nix_eval "$tmp/homelab-links.json" homeConfigurations.homelab "hc: builtins.attrNames hc.config.fleet.links" &
+  homelab_links_pid=$!
   nix_eval "$tmp/stacks.json" fleet.layers "$STACK_APPLY" &
   stacks_pid=$!
+fi
+
+if [ "$RUN_PI" = 1 ]; then
+  nix_eval "$tmp/pi.json" homeConfigurations "$PI_APPLY" &
+  pi_pid=$!
+  nix_eval "$tmp/pi-packages.json" packages "$PI_PACKAGES_APPLY" &
+  pi_packages_pid=$!
+fi
+
+if [ "$RUN_LINKS" = 1 ]; then
+  nix_eval "$tmp/links.json" homeConfigurations "$LINKS_APPLY" &
+  links_pid=$!
 fi
 
 if [ "$RUN_FLEET" = 1 ]; then
@@ -400,13 +516,21 @@ if [ "$RUN_LAYERS" = 1 ]; then
     fail "layers: fleet.layers.{workstation,control-plane}.x86_64-linux do not evaluate: $(nix_error "$tmp/stacks.json")"
     layers_ok=0
   fi
+  if ! wait "$homelab_links_pid"; then
+    fail "layers: homeConfigurations.homelab.config.fleet.links does not evaluate: $(nix_error "$tmp/homelab-links.json")"
+    layers_ok=0
+  fi
 fi
 
 if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
   D="$tmp/dump.json"
   ST="$tmp/stacks.json"
 
-  # --- (1) homelab = its baseline + the S02 additions, nothing else ----------
+  # --- (1) homelab = its baseline + the pinned delta + its dotLinks -----------
+  # The pin, completed with the dotLinks the baseline lacks (sorted, as
+  # approved-deltas.json stores lists).
+  HOMELAB_DELTA="$(jq -cn --slurpfile base "$HOMELAB_BASELINE" --slurpfile links "$tmp/homelab-links.json" --argjson d "$HOMELAB_DELTA" '
+    $d | .add.homeFiles = (($links[0] - $base[0].homeFiles) | sort)')"
   jq -rn --slurpfile base "$HOMELAB_BASELINE" --slurpfile dump "$D" --argjson delta "$HOMELAB_DELTA" "$JQ_APPLY"'
     ($base[0] | apply($delta)) as $want | $dump[0].homelab as $got
     | ($want | keys) + ($got | keys) | unique[] as $cat
@@ -418,16 +542,19 @@ if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
         | "\($cat): \($k): \($want[$cat][$k] | tojson) -> \($got[$cat][$k] | tojson)"
       end' >"$tmp/homelab.diff"
   if [ -s "$tmp/homelab.diff" ]; then
-    fail "(1) homelab differs from $HOMELAB_BASELINE + the S02 additions and the S04 rename ($(wc -l <"$tmp/homelab.diff") line(s)):"
+    fail "(1) homelab differs from $HOMELAB_BASELINE + the S02 additions, the S04 rename and the S05 dotLinks ($(wc -l <"$tmp/homelab.diff") line(s)):"
     sed 's/^/       /' "$tmp/homelab.diff" | head -20
   else
-    pass "(1) homelab dump = $HOMELAB_BASELINE + the S02 additions and the S04 rename, nothing else"
+    pass "(1) homelab dump = $HOMELAB_BASELINE + the S02 additions, the S04 rename, the S05 stow removal and its $(jq '.add.homeFiles | length' <<<"$HOMELAB_DELTA") new dotLinks, nothing else"
   fi
   approved="$(jq -c '.outputs.homelab // null' tests/nix-baseline/approved-deltas.json)"
   if jq -en --argjson a "$approved" --argjson b "$HOMELAB_DELTA" '$a == $b' >/dev/null; then
-    pass "(1) approved-deltas.json approves the S02 additions and the S04 rename for homelab and nothing more"
+    pass "(1) approved-deltas.json approves exactly that for homelab and nothing more"
   else
-    fail "(1) approved-deltas.json outputs.homelab is $approved, expected $HOMELAB_DELTA"
+    fail "(1) approved-deltas.json outputs.homelab differs from the pinned delta: $(jq -cn --argjson a "$approved" --argjson b "$HOMELAB_DELTA" '
+      def files(x): x.add.homeFiles // [];
+      {approved_only: (files($a) - files($b)), expected_only: (files($b) - files($a)),
+       rest_equal: (($a | del(.add.homeFiles)) == ($b | del(.add.homeFiles)))}')"
   fi
 
   # --- (2) devbox packages = homelab's minus the control-plane layer's -------
@@ -567,6 +694,147 @@ if [ "$RUN_FLEET" = 1 ] && [ "$fleet_ok" = 1 ]; then
   rex_check "rex-serve.service ExecStop is the fleet layer's stop script, turning off only --https=$FLEET_SERVE_PORT" \
     '.serve.execStop == ("-" + .layer.serveStop)
      and ((.layer.stopText // "") | test("\"\\$cli\" +serve +.?--https=\($p).? +off( |\n|$)"))'
+fi
+
+if [ "$RUN_PI" = 1 ]; then
+  pi_ok=1
+  if ! wait "$pi_pid"; then
+    fail "pi: homeConfigurations does not evaluate: $(nix_error "$tmp/pi.json")"
+    pi_ok=0
+  fi
+  if ! wait "$pi_packages_pid"; then
+    fail "pi: packages.<system>.pi does not evaluate: $(nix_error "$tmp/pi-packages.json")"
+    pi_ok=0
+  fi
+fi
+
+if [ "$RUN_PI" = 1 ] && [ "$pi_ok" = 1 ]; then
+  P="$tmp/pi.json"
+  PP="$tmp/pi-packages.json"
+  settings_hash="$(sha256sum pi/.pi/agent/settings.json | cut -d' ' -f1)"
+  models_hash="$(sha256sum pi/.pi/agent/models.json | cut -d' ' -f1)"
+  for o in $(jq -r 'keys[]' "$P"); do
+    # --- (P1) one Pi, the option's ------------------------------------------
+    got="$(jq -r --arg o "$o" '.[$o] | .option.drv as $d | .piPackages
+      | if length == 1 and .[0].drv == $d then "" else map("\(.name) \(.drv)") | join(", ") end' "$P")"
+    if [ -z "$got" ]; then pass "(P1) $o: one Pi in home.packages, fleet.pi.package"; else fail "(P1) $o: Pi packages are [$got], expected only fleet.pi.package ($(jq -r --arg o "$o" '.[$o].option.drv' "$P"))"; fi
+
+    # --- (P2) it is nix/packages/pi -----------------------------------------
+    got="$(jq -rn --slurpfile p "$P" --slurpfile pp "$PP" --arg o "$o" '
+      $p[0][$o] as $x | $pp[0][$x.system] as $f
+      | [ (if ($x.option.src | endswith("-source/nix/packages/pi")) then empty else "src \($x.option.src) is not the flake'"'"'s nix/packages/pi" end),
+          (if $x.option.src == $f.src then empty else "src differs from packages.\($x.system).pi (\($f.src))" end),
+          (if $x.option.name == $f.name and $x.option.version == $f.version then empty else "\($x.option.name) \($x.option.version) != packages.\($x.system).pi \($f.name) \($f.version)" end),
+          (if $x.keyed or $x.option.drv == $f.drv then empty else "drvPath \($x.option.drv) != packages.\($x.system).pi \($f.drv)" end) ]
+      | join("; ")')"
+    how="$(jq -r --arg o "$o" 'if .[$o].keyed then "the keyed build of" else "exactly" end' "$P")"
+    if [ -z "$got" ]; then pass "(P2) $o: Pi is $how nix/packages/pi ($(jq -r --arg o "$o" '.[$o].option | "\(.name) \(.version)"' "$P"))"; else fail "(P2) $o: $got"; fi
+
+    # --- (P3) settings.json and models.json are activation copies -----------
+    got="$(jq -r --arg o "$o" '.[$o] | (.files + .links) | unique | join(", ")' "$P")"
+    if [ -z "$got" ]; then pass "(P3) $o: settings.json and models.json are not links"; else fail "(P3) $o: linked, not copied: $got"; fi
+    act="$(jq -r --arg o "$o" '.[$o].activation // ""' "$P")"
+    for f in "settings.json 0600 $settings_hash" "models.json 0644 $models_hash"; do
+      set -- $f
+      n="${1//./\\.}"
+      if grep -qE "^ *sync_pi_file /nix/store/[a-z0-9]{32}-$n \"\\\$HOME/\\.pi/agent/$n\" $2 $3\$" <<<"$act" &&
+        grep -q 'run install -m "\$3" "\$1" "\$2"' <<<"$act"; then
+        pass "(P3) $o: $1 is an activation copy (install -m $2 from its store base, stamp = sha256 of the tracked file)"
+      else
+        fail "(P3) $o: no activation copy of $1 with the base-hash stamp $3"
+      fi
+    done
+  done
+fi
+
+if [ "$RUN_LINKS" = 1 ]; then
+  links_ok=1
+  if ! wait "$links_pid"; then
+    fail "links: homeConfigurations does not evaluate: $(nix_error "$tmp/links.json")"
+    links_ok=0
+  fi
+fi
+
+if [ "$RUN_LINKS" = 1 ] && [ "$links_ok" = 1 ]; then
+  K="$tmp/links.json"
+
+  # --- (L1) live hosts link into their checkout ------------------------------
+  for o in "${!LIVE_CHECKOUT[@]}"; do
+    want="${LIVE_CHECKOUT[$o]}"
+    if ! jq -e --arg o "$o" 'has($o)' "$K" >/dev/null; then fail "(L1) $o: no such output"; continue; fi
+    got="$(jq -r --arg o "$o" '.[$o] | "\(.mode) \(.checkout)"' "$K")"
+    if [ "$got" = "live $want" ]; then pass "(L1) $o: live, checkout $want"; else fail "(L1) $o: mode/checkout is '$got', expected 'live $want'"; fi
+    bad="$(jq -r --arg o "$o" --arg c "$want/" '.[$o].links | to_entries
+      | map(select((.value.target | startswith($c) | not) or (.value.target | startswith("/nix/store")) or .value.mode != "live"))
+      | map("\(.key) -> \(.value.target)") | .[:5] | join(", ")' "$K")"
+    n="$(jq -r --arg o "$o" '.[$o].links | length' "$K")"
+    if [ "$n" -eq 0 ]; then fail "(L1) $o: links nothing"
+    elif [ -z "$bad" ]; then pass "(L1) $o: all $n links lead into $want, none into /nix/store"
+    else fail "(L1) $o: link(s) outside $want: $bad"; fi
+    bad="$(jq -r --arg o "$o" '.[$o].links | to_entries
+      | map(select(.value.linkCommand != ("ln -s " + (.value.target | if test("^[a-zA-Z0-9,._+:@%/-]+$") then . else "'"'"'" + . + "'"'"'" end) + " $out")))
+      | map("\(.key) (source \(.value.source))") | .[:5] | join(", ")' "$K")"
+    if [ -z "$bad" ]; then pass "(L1) $o: every home.file source is an out-of-store symlink to its target"
+    else fail "(L1) $o: home.file source is not mkOutOfStoreSymlink of the target: $bad"; fi
+  done
+
+  # --- (L2) pinned hosts link into the store ----------------------------------
+  for o in "${PINNED_OUTPUTS[@]}"; do
+    if ! jq -e --arg o "$o" 'has($o)' "$K" >/dev/null; then fail "(L2) $o: no such output"; continue; fi
+    got="$(jq -r --arg o "$o" '.[$o] | "\(.mode) \(.checkout)"' "$K")"
+    if [ "$got" = "pinned null" ]; then pass "(L2) $o: pinned, no checkout"; else fail "(L2) $o: mode/checkout is '$got', expected 'pinned null'"; fi
+    bad="$(jq -r --arg o "$o" '.[$o].links | to_entries
+      | map(select((.value.target | test("^/nix/store/[a-z0-9]{32}-") | not) or .value.mode != "pinned"
+                   or .value.linkCommand != null or .value.source != .value.target))
+      | map("\(.key) -> \(.value.target) (source \(.value.source)\(if .value.linkCommand then ", built by: \(.value.linkCommand)" else "" end))") | .[:5] | join(", ")' "$K")"
+    n="$(jq -r --arg o "$o" '.[$o].links | length' "$K")"
+    if [ "$n" -eq 0 ]; then fail "(L2) $o: links nothing"
+    elif [ -z "$bad" ]; then pass "(L2) $o: all $n links are store paths (home.file source = the store copy, no out-of-store symlink)"
+    else fail "(L2) $o: link(s) not a store copy: $bad"; fi
+  done
+
+  # --- (L3) one Linux set; the Mac's is it plus its two, minus Rex -----------
+  ref="${LINUX_OUTPUTS[0]}"
+  for o in "${LINUX_OUTPUTS[@]:1}"; do
+    got="$(jq -r --arg a "$ref" --arg b "$o" '(.[$a].links | keys) as $x | (.[$b].links | keys) as $y
+      | (($y - $x) | map("+ \(.)")) + (($x - $y) | map("- \(.)")) | .[:8] | join(", ")' "$K")"
+    if [ -z "$got" ]; then pass "(L3) $o links the same $(jq -r --arg o "$o" '.[$o].links | length' "$K") targets as $ref"
+    else fail "(L3) $o vs $ref: $got"; fi
+  done
+  rex_n="$(jq -r --arg o "$ref" --arg p "$REX_LINK_PREFIX" '.[$o].links | keys | map(select(startswith($p))) | length' "$K")"
+  if [ "$rex_n" -eq 0 ]; then
+    fail "(L3) $ref links no Rex config ($REX_LINK_PREFIX*): nothing to measure"
+  else
+    got="$(jq -r --arg a "$ref" --arg p "$REX_LINK_PREFIX" --argjson mac "$MAC_ONLY_LINKS" '
+      ((.[$a].links | keys | map(select(startswith($p) | not))) + $mac | unique) as $want | (.macbook.links | keys) as $got
+      | (($got - $want) | map("+ \(.)")) + (($want - $got) | map("- \(.)")) | .[:8] | join(", ")' "$K")"
+    if [ -z "$got" ]; then pass "(L3) macbook links $ref's set + ghostty and aerospace - the $rex_n Rex configs"
+    else fail "(L3) macbook vs $ref's set + ghostty/aerospace - Rex: $got"; fi
+  fi
+
+  # --- (L4) web-fetch resolves its node_modules in pinned mode ---------------
+  for o in "${PINNED_OUTPUTS[@]}"; do
+    got="$(jq -r --arg o "$o" --arg w "$WEB_FETCH/" '.[$o] as $x | $x.webFetch.out as $out
+      | ($x.links | to_entries | map(select(.key | startswith($w)))) as $files
+      | [ (if ($out | test("^/nix/store/[a-z0-9]{32}-pi-web-fetch")) then empty else "web-fetch build \($out) is not a store path" end),
+          (if ($x.webFetch.drv | test("^/nix/store/[a-z0-9]{32}-.*\\.drv$")) then empty else "no drvPath" end),
+          (if ($files | length) > 0 then empty else "no web-fetch file is linked" end),
+          (if ($files | any(.key == ($w + "index.ts"))) then empty else "index.ts is not linked" end),
+          ($files[] | select(.value.target != ($out + "/" + (.key | ltrimstr($w)))) | "\(.key) -> \(.value.target) is not in \($out)"),
+          (if $x.webFetch.nodeModules == ($out + "/node_modules") then empty else "node_modules is \($x.webFetch.nodeModules), expected \($out)/node_modules" end),
+          (if ($x.homeFiles | index($w + "node_modules")) != null then empty else "no home.file \($w)node_modules" end) ]
+      | join("; ")' "$K")"
+    if [ -z "$got" ]; then
+      pass "(L4) $o: $WEB_FETCH/{index.ts,…} and node_modules are siblings in $(jq -r --arg o "$o" '.[$o].webFetch.out' "$K") (drv $(jq -r --arg o "$o" '.[$o].webFetch.drv | sub("^/nix/store/"; "") | .[0:12]' "$K")…)"
+    else
+      fail "(L4) $o: $got"
+    fi
+  done
+
+  # --- (L5) terminal-browser is never linked ----------------------------------
+  got="$(jq -r --arg t "$TERMINAL_BROWSER" 'to_entries | map(.key as $o | (.value.homeFiles + (.value.links | keys))
+    | map(select(. == $t or startswith($t + "/"))) | unique | map("\($o): \(.)")) | add | join(", ")' "$K")"
+  if [ -z "$got" ]; then pass "(L5) $TERMINAL_BROWSER is linked on no output"; else fail "(L5) $TERMINAL_BROWSER linked: $got"; fi
 fi
 
 echo "nix-layers $MODE: $PASS passed, $FAIL failed in $(($(date +%s) - started)) s"

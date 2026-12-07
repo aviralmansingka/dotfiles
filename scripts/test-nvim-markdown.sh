@@ -15,7 +15,7 @@
 # bootstrap, no network, no mmdflux/grok-mermaid
 # binaries (all stubbed), no $HOME mutation: fixture trees are mktemp'd and
 # XDG_CONFIG_HOME is pinned to a temp copy so the treesitter query shadow
-# reads this worktree's file, never a stowed config.
+# reads this worktree's file, never a linked config.
 #
 # Dual mode: when nvim is missing, the entry reports SKIP and exits 0;
 # STRICT=1 turns that into a FAIL. SLA: each spec < 5 s, entry < 60 s.
@@ -49,7 +49,7 @@ export NVIM_TEST_CONFIG_ROOT="$config_root"
 export LC_ALL=C
 
 # Pin stdpath("config") to a temp copy so the mermaid images.scm query
-# shadow reads the WORKTREE file, never a stowed ~/.config/nvim.
+# shadow reads the WORKTREE file, never a linked ~/.config/nvim.
 xdg_root="$(mktemp -d)"
 trap 'rm -rf "$xdg_root"' EXIT
 mkdir -p "$xdg_root/nvim/queries/markdown"

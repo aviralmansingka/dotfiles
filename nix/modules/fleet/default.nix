@@ -33,8 +33,9 @@
 # ACL — not Rex — is the boundary.
 #
 # The Pi agent tree a fleet host needs (the CLI, extensions, prompts, skills and
-# the two materialized settings files) is not repeated here: ../linux/pi.nix
-# carries it for every Linux host, the fleet included.
+# the two materialized settings files) is not repeated here: ../core/pi.nix
+# carries it for every host. With no checkout on a fleet host, every dotLink is
+# a pinned store copy at the switched revision (../core/links.nix).
 {
   config,
   lib,
@@ -118,7 +119,7 @@ in
     # The Rex CLI, the xterm-rex terminfo entry, and the ssh guard that keeps
     # TERM=xterm-rex from reaching a host with no entry for it. The guard is
     # written through programs.ssh, so that module is on: home-manager owns
-    # ~/.ssh/config here, and no stow package ships one.
+    # ~/.ssh/config here, and no dotLink ships one.
     programs.rex.enable = true;
     programs.ssh.enable = true;
 
@@ -185,20 +186,9 @@ in
       Install.WantedBy = [ "default.target" ];
     };
 
-    # The files a managed Rex host must have linked. No `install.sh` stow run
-    # happens on a provisioned box — the profile owns what stow owns on the
-    # workstations — so `init.lua` and the module it requires come from the repo
-    # tree. `notify-ntfy.lua` sits in the same config directory and is read from
-    # there when a notifier is configured.
-    #
-    # `ssh_config` is deliberately absent: `rex terminfo setup` generates it per
-    # machine (its Match block names that account's home directory), and the guard
-    # itself already arrives from programs.rex.
-    home.file = {
-      ".config/rex/init.lua".source = ../../../rex/.config/rex/init.lua;
-      ".config/rex/missions.lua".source = ../../../rex/.config/rex/missions.lua;
-      ".config/rex/notify-ntfy.lua".source = ../../../rex/.config/rex/notify-ntfy.lua;
-    };
+    # The Rex lua configs Rex reads (`init.lua` and the modules it requires)
+    # are dotLinks of the linux layer (../linux), so every Linux output links
+    # the same set; on this output they are pinned store copies.
 
     # Rex is a user service, so it starts at boot only while the account lingers.
     # Lingering is logind state, not a profile file, so the switch asks for it when

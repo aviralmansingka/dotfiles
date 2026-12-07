@@ -5,7 +5,7 @@
 #
 # Runs the octo specs under `nvim --headless -u NONE` through the shared
 # offline harness (nvim/tests/ci/harness.lua): no plugin bootstrap, no
-# network, no live gh/GitQL, no stowed config resolution. Every stub is
+# network, no live gh/GitQL, no linked config resolution. Every stub is
 # installed before the module loads (house pattern A7).
 #
 # Dual mode: without nvim the entry SKIPs with a message and exits 0;

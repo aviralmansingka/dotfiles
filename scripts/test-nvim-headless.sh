@@ -2,7 +2,7 @@
 # Offline headless-Neovim regression suite (CI test-surface plan row X11).
 #
 # Runs every lua case under `nvim --headless -u NONE`: no plugin bootstrap, no
-# network, no stowed ~/.config resolution, no live multiplexer. Cases load the
+# network, no linked ~/.config resolution, no live multiplexer. Cases load the
 # WORKTREE copy of the config via NVIM_TEST_CONFIG_ROOT / package.path and stub
 # every external process (rex, vim.system, Snacks) before import.
 #

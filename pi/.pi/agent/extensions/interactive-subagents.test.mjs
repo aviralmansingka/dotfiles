@@ -966,13 +966,14 @@ assert.equal(
 	collectDeclared(extensionsRoot);
 	// pi-mcp-adapter tools, by the spawn gate's own derivation
 	// (mcp-tool-names.mjs): the repository's agent dir loads the adapter
-	// through settings.json `packages`, and its committed server template
-	// (mcp.json.example) gives `mcp` plus one `mcp__<server>` proxy each.
+	// through settings.json `packages`, and its tracked server config
+	// (mcp.json, linked to ~/.pi/agent/mcp.json on every host) gives `mcp`
+	// plus one `mcp__<server>` proxy each.
 	const repoAgentDir = join(extensionsRoot, "..");
 	assert.ok(isMcpAdapterEnabled(repoAgentDir), "settings.json loads npm:pi-mcp-adapter");
 	for (const name of mcpAdapterToolNames({
 		adapterEnabled: true,
-		serverNames: configuredMcpServerNames([join(repoAgentDir, "mcp.json.example")]),
+		serverNames: configuredMcpServerNames([join(repoAgentDir, "mcp.json")]),
 	})) {
 		knownTools.add(name);
 	}
@@ -1016,7 +1017,7 @@ assert.equal(
 	}
 	if (hostLocalMcpTools.size > 0) {
 		console.log(
-			`note: bundled profiles name MCP servers absent from mcp.json.example (host-local, checked at spawn): ${[...hostLocalMcpTools].join(", ")}`,
+			`note: bundled profiles name MCP servers absent from mcp.json (host-local, checked at spawn): ${[...hostLocalMcpTools].join(", ")}`,
 		);
 	}
 }

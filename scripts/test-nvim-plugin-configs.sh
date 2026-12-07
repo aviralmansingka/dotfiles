@@ -3,7 +3,7 @@
 #
 # Runs nvim/.config/nvim/tests/ci/plugin_configs_spec.lua under
 # `nvim --headless -u NONE`: no plugin bootstrap, no network, no Mason/Lazy
-# start, no $HOME mutation, no stowed ~/.config resolution. Every assert runs
+# start, no $HOME mutation, no linked ~/.config resolution. Every assert runs
 # on the dofile'd spec TABLES and pure config functions only — external
 # modules (neotest-java.model.path, jdtls.setup, lspconfig.util) are faked
 # via package.preload, and vim.fn/vim.system boundaries are stubbed.

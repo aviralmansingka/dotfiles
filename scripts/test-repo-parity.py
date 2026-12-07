@@ -9,7 +9,7 @@ non-zero when any check fails. See docs/ci-tests/repo-parity.md for scope,
 coverage inventory, and known gaps.
 
 Companion suite: scripts/test-repo-config.py already covers SKILL.md
-frontmatter well-formedness, install.sh<->stow parity, gh-dash config,
+frontmatter well-formedness, dotLink<->package parity, gh-dash config,
 pi settings JSON validity and the Brewfile. This suite
 does not repeat those checks; it locks the surfaces that suite does not
 touch:
@@ -17,9 +17,10 @@ touch:
   P1 skills store parity     repo-owned skill dirs keep name==dirname;
                                   the claude symlink-farm machinery (and
                                   its skills-lock.json) must not return
-  P4 docs accuracy lint           mechanical docs-vs-reality: stow table
-                                  parity, stow-package count claims,
-                                  `stow <pkg>` mentions, repo-anchored path
+  P4 docs accuracy lint           mechanical docs-vs-reality: package table
+                                  parity, package count claims, no
+                                  `stow <pkg>` command (stow is gone since
+                                  nix-common-core S05), repo-anchored path
                                   references, markdown link targets
   P5 negative sandbox self-test   sandbox copies prove each P1/P4 check
                                   catches its regression class
@@ -141,18 +142,18 @@ def check_skills_store(root: Path, tracked: set):
 # P4 — docs accuracy lint (grep-level, current truth)
 # --------------------------------------------------------------------------
 
-# Top-level dirs that are repo infrastructure, not stow packages. The README
-# "Stow Packages" table must list every other top-level dir, and nothing
+# Top-level dirs that are repo infrastructure, not dotfile packages. The
+# README "Packages" table must list every other top-level dir, and nothing
 # else. Remove an entry here in the same change that makes it a package.
 NON_PACKAGE_DIRS = {
-    "docs": "documentation tree, not a stow package",
-    "evals": "eval harness and task fixtures, not a stow package",
-    "go": "Go modules (the mission and quicknote CLIs), built by scripts/install-*, not a stow package",
-    "macos": "macOS app sources (the TB URL Router handler), built by scripts/install-tb-router, not a stow package",
-    "ops": "ops tooling (terraform/packer/stt), not a stow package",
-    "rataflow": "Rust crate built by install.sh (cargo install --path), not a stow package",
-    "scripts": "repo scripts and test suites, not a stow package",
-    "testdata": "test fixtures, not a stow package",
+    "docs": "documentation tree, not a dotfile package",
+    "evals": "eval harness and task fixtures, not a dotfile package",
+    "go": "Go modules (the mission and quicknote CLIs), built by scripts/install-*, not a dotfile package",
+    "macos": "macOS app sources (the TB URL Router handler), built by scripts/install-tb-router, not a dotfile package",
+    "ops": "ops tooling (terraform/packer/stt), not a dotfile package",
+    "rataflow": "Rust crate built by install.sh (cargo install --path), not a dotfile package",
+    "scripts": "repo scripts and test suites, not a dotfile package",
+    "testdata": "test fixtures, not a dotfile package",
 }
 
 # Backticked repo-anchored references that intentionally point outside this
@@ -172,12 +173,12 @@ UPSTREAM_DOC_REFS = {
     },
 }
 
-COUNT_CLAIM_RE = re.compile(r"(\d+)\s+stow(?:ed)?\s+packages?\b", re.I)
+COUNT_CLAIM_RE = re.compile(r"(\d+)\s+(?:stow(?:ed)?|dotfile)\s+packages?\b", re.I)
 
-# Documented `stow <pkg>` mentions whose package does not exist in the tree.
-# This allowlist is the durable record of known docs-vs-reality drift, not
-# an endorsement; remove the entry in the same change that adds the package
-# or fixes the doc. The last two entries (docs/OSC52.md and
+# Documented `stow <pkg>` commands. Stow is gone (nix-common-core S05: every
+# file reaches $HOME through dotLink), so any such command is drift; this
+# allowlist records a known one, not an endorsement. Remove the entry in the
+# same change that fixes the doc. The last two entries (docs/OSC52.md and
 # docs/OSC52-QUICKSTART.md telling the user to `stow ssh`) were removed
 # with the B22 fix: this repo never shipped an ssh package, and the docs'
 # own SSH section says ~/.ssh/config needs nothing from the repo - the
@@ -207,17 +208,17 @@ def scoped_docs(tracked: set) -> list:
 
 
 def parse_stow_table(readme_text: str):
-    """Return (ordered row names, problems) from the '## Stow Packages' table."""
+    """Return (ordered row names, problems) from the '## Packages' table."""
     lines = readme_text.split("\n")
     problems = []
     rows = []
     idx = None
     for i, line in enumerate(lines):
-        if re.match(r"^##\s+Stow Packages\s*$", line):
+        if re.match(r"^##\s+Packages\s*$", line):
             idx = i
             break
     if idx is None:
-        return [], ["FAIL README.md: no '## Stow Packages' section found"]
+        return [], ["FAIL README.md: no '## Packages' section found"]
     for line in lines[idx + 1:]:
         if not line.strip():
             continue
@@ -229,12 +230,12 @@ def parse_stow_table(readme_text: str):
             continue  # header or separator row
         m = re.match(r"`([^`]+)`", first)
         if not m:
-            problems.append(f"FAIL README.md: stow table row {line!r} has "
+            problems.append(f"FAIL README.md: package table row {line!r} has "
                             f"no backticked package name in its first cell")
             continue
         rows.append(m.group(1))
     if not rows:
-        problems.append("FAIL README.md: '## Stow Packages' table has no rows")
+        problems.append("FAIL README.md: '## Packages' table has no rows")
     return rows, problems
 
 
@@ -286,21 +287,21 @@ def check_docs_accuracy(root: Path, tracked: set):
         if pkg not in tracked and not any(t.startswith(pkg + "/") for t in tracked):
             problems.append(f"FAIL NON_PACKAGE_DIRS: '{pkg}' has no tracked files")
 
-    # (a) README stow table <-> top-level dirs, both directions
+    # (a) README package table <-> top-level dirs, both directions
     table_rows, tbl_problems = parse_stow_table(read_text(root / "README.md"))
     problems.extend(tbl_problems)
     if table_rows:
         for pkg in table_rows:
             if pkg not in dirs:
-                problems.append(f"FAIL README.md: stow table lists '{pkg}', "
+                problems.append(f"FAIL README.md: package table lists '{pkg}', "
                                 f"which is not a top-level dir")
             if pkg in NON_PACKAGE_DIRS:
-                problems.append(f"FAIL README.md: stow table lists '{pkg}', "
+                problems.append(f"FAIL README.md: package table lists '{pkg}', "
                                 f"which is exempted as a non-package dir")
         stowable = dirs - set(NON_PACKAGE_DIRS)
         for pkg in sorted(stowable - set(table_rows)):
             problems.append(f"FAIL README.md: top-level dir '{pkg}' is missing "
-                            f"from the Stow Packages table")
+                            f"from the Packages table")
         for pkg in sorted(set(table_rows) - stowable):
             if pkg in dirs:
                 problems.append(f"FAIL README.md: '{pkg}' is in the table but "
@@ -317,22 +318,23 @@ def check_docs_accuracy(root: Path, tracked: set):
             continue
         text = read_text(path)
 
-        # (b) numeric stow-package count claims must equal the table
+        # (b) numeric package count claims must equal the table
         for m in COUNT_CLAIM_RE.finditer(text):
             claimed = int(m.group(1))
             if table_rows and claimed != len(table_rows):
                 problems.append(
-                    f"FAIL {doc}: claims {claimed} stow packages; the README "
+                    f"FAIL {doc}: claims {claimed} dotfile packages; the README "
                     f"table lists {len(table_rows)} (the #11 drift class)")
 
-        # (c) `stow <pkg>` mentions must reference real top-level dirs
+        # (c) no `stow <pkg>` command: stow is gone, dotLink places files
         for ctx, pkg in stow_command_packages(text):
             if (doc, pkg) in DOC_STOW_MENTION_ALLOWLIST:
                 stow_mention_used.add((doc, pkg))
                 continue
-            if pkg not in dirs:
-                problems.append(f"FAIL {doc} ({ctx}): 'stow {pkg}' references "
-                                f"a nonexistent top-level dir")
+            where = "an existing" if pkg in dirs else "a nonexistent"
+            problems.append(f"FAIL {doc} ({ctx}): 'stow {pkg}' ({where} top-level "
+                            f"dir): stow is gone; the profile's dotLinks place "
+                            f"files (nix/lib/dot-link.nix, then `just switch`)")
 
         # (d) repo-anchored backticked path references must exist
         for m in re.finditer(r"`([^`\n]+)`", text):
@@ -381,9 +383,9 @@ def check_docs_accuracy(root: Path, tracked: set):
     return True, [
         f"{len(docs)} tracked docs checked ({', '.join(docs[:4])}"
         f"{'...' if len(docs) > 4 else ''}): "
-        f"stow table rows == top-level dirs minus {len(NON_PACKAGE_DIRS)} "
+        f"package table rows == top-level dirs minus {len(NON_PACKAGE_DIRS)} "
         f"exempted non-package dirs ({len(table_rows)} rows)",
-        "0 stow-package count claims, 0 dangling `stow <pkg>` mentions, "
+        "0 wrong package count claims, 0 `stow <pkg>` commands, "
         "0 dangling repo-anchored references or link targets "
         f"({len(exempt_used)} upstream-ref exemptions)",
     ]
@@ -550,7 +552,7 @@ def _negative_docs_cases():
         in_section = False
         for line in lines:
             out.append(line)
-            if re.match(r"^##\s+Stow Packages\s*$", line):
+            if re.match(r"^##\s+Packages\s*$", line):
                 in_section = True
             elif in_section and not inserted and line.strip().startswith("|") \
                     and set(line.strip()) <= set("|-: "):
@@ -571,11 +573,11 @@ def _negative_docs_cases():
         p = root / "README.md"
         p.write_text(p.read_text() + "\nSee [the missing doc](docs/missing-doc.md).\n")
 
-    return [("docs: wrong stow count claim", claim_bad_count, "stow packages"),
+    return [("docs: wrong stow count claim", claim_bad_count, "dotfile packages; the README"),
             ("docs: table row for missing dir", add_fake_table_row,
              "not a top-level dir"),
             ("docs: stow command for missing dir", add_fake_stow_command,
-             "nonexistent top-level dir"),
+             "stow is gone"),
             ("docs: dangling path reference", add_fake_path_ref,
              "does not exist in the repo"),
             ("docs: dangling link target", add_dead_link,

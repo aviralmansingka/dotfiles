@@ -28,7 +28,7 @@ local root = H.setup()
 -- A real config ships <config>/after as its own runtimepath entry (lazy.nvim
 -- adds it); H.setup prepends only the config root. Without this entry,
 -- `runtime!` never resolves after/ftplugin/*.lua under -u NONE, and the
--- markdown case silently passes only where a stowed ~/.config/nvim supplies
+-- markdown case silently passes only where a linked ~/.config/nvim supplies
 -- its own after dir (the #238 false-green class).
 vim.opt.runtimepath:append(root .. "/after")
 

@@ -5,7 +5,7 @@
 This suite checks the send paths that move text from Neovim to an agent:
 target resolution, send order, fallback, and the pending queue. It runs
 offline and headless. It starts no herdr or tmux process. Each case loads
-the WORKTREE copy of the config, never a stowed `~/.config/nvim` copy.
+the WORKTREE copy of the config, never a linked `~/.config/nvim` copy.
 
 ## Overview (merged PRs)
 

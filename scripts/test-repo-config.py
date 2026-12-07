@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Paths: agents/.agents/skills/** pi/.pi/agent/settings.json gh-dash/** nvim/.markdownlint-cli2.yaml install.sh Brewfile dependencies.json
+# Paths: agents/.agents/skills/** pi/.pi/agent/settings.json gh-dash/** nvim/.markdownlint-cli2.yaml install.sh Brewfile dependencies.json nix/modules/** nix/lib/dot-link.nix
 """repo-config regression suite — CI surfaces X7, X8, X8b, X12, X13.
 
 Offline and deterministic: no network, no $HOME mutation, no sleeps.
@@ -191,108 +191,39 @@ def check_skill_frontmatter():
 
 
 # --------------------------------------------------------------------------
-# X8 — install.sh <-> stow consistency
+# X8 — dotfile packages <-> dotLink consistency
 # --------------------------------------------------------------------------
 
-# Top-level dirs that are stow-shaped (tracked root-level dot entries) but
-# have no `stow` line in install.sh. This allowlist is the durable record of
-# a known gap, not an endorsement. Remove an entry from this set in the
-# same change that adds its stow line (or deletes the package). The former
-# kube/, tmuxinator/, neovide/, and claude/ entries were removed together
-# with their packages (claude in the Claude Code uninstall).
-STOW_GAP_ALLOWLIST = {
+# Top-level dirs that are dotfile-shaped (tracked root-level dot entries) but
+# that no dotLink places under $HOME. This allowlist is the durable record of
+# a known gap, not an endorsement. Remove an entry in the same change that
+# adds its dotLink (or deletes the package). Since nix-common-core S05 every
+# repository file reaches $HOME through dotLink (nix/lib/dot-link.nix), from a
+# layer under nix/modules; install.sh places none.
+DOTLINK_GAP_ALLOWLIST = {
     # zsh/ is the editable source Home Manager reads (programs.zsh reads
     # zsh/.zshenv and zsh/.zshrc and writes ~/.zshenv, ~/.zprofile and
-    # ~/.zshrc), so stow must not link those files (mission zsh-to-nix S01).
+    # ~/.zshrc), so no link may place those files (mission zsh-to-nix S01).
     "zsh",
 }
 
-STOW_OPTS_WITH_ARG = {"-d", "-t", "--dir", "--target"}
-
-# install.sh no longer spells each package on its own stow line; it loops over
-# the shared manifests (`for pkg in $(stow_list "$DOTFILES_DIR/scripts/...")`
-# and stows "$pkg"). A static reader has to expand that loop, or it sees the
-# literal `$pkg` and reports every stow-shaped dir as unstowed.
-STOW_MANIFEST_LOOP = re.compile(
-    r'^for\s+(\w+)\s+in\s+\$\(\s*stow_list\s+"?\$(?:\{DOTFILES_DIR\}|'
-    r'DOTFILES_DIR)/(scripts/stow-packages(?:-darwin)?)"?\s*\)\s*;?\s*do\b')
-STOW_MANIFEST_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+# `dotLink "<target>" "<source>"` or `dotLinkWith { ... } "<target>" "<source>"`
+# in a layer; the source is relative to the repository root.
+DOTLINK_CALL = re.compile(
+    r'\bdotLink(?:With\s+(?:\{[^}]*\}|\([^)]*\)))?\s+"([^"]+)"\s+"([^"]+)"', re.S)
 
 
-def read_stow_manifest(rel_path):
-    """Return the package names in a stow manifest, in listed order.
-
-    Same convention as install.sh's stow_list():
-    blank lines and `#` comments are skipped, one package per line. A line
-    carrying anything else (shell logic, globs, several words) is not
-    deterministically readable -- raise rather than guess.
-    """
-    path = REPO / rel_path
-    names = []
-    for lineno, raw in enumerate(path.read_text().split("\n"), start=1):
-        entry = raw.strip()
-        if not entry or entry.startswith("#"):
-            continue
-        if not STOW_MANIFEST_NAME.match(entry):
-            raise ValueError(
-                f"{rel_path}:{lineno}: not a plain package name, so the "
-                f"stow manifest cannot be read statically: {entry!r}")
-        names.append(entry)
-    return names
+def dotlink_calls():
+    """Return [(file, target, source)] for every dotLink call under nix/modules."""
+    calls = []
+    for rel in git_files():
+        if rel.startswith("nix/modules/") and rel.endswith(".nix") and (REPO / rel).is_file():
+            for m in DOTLINK_CALL.finditer((REPO / rel).read_text()):
+                calls.append((rel, m.group(1), m.group(2)))
+    return calls
 
 
-def parse_stow_lines(install_text):
-    """Return [(lineno, package, guard_stack)] for every stow invocation.
-
-    Expands a manifest loop into one entry per package, keeping the guard
-    stack of the stow line that links them.
-    """
-    lines = install_text.split("\n")
-    guards = []          # stack of (label, active)
-    manifests = {}       # "$pkg" -> [manifest path, ...]
-    stows = []
-    for idx, line in enumerate(lines, start=1):
-        stripped = line.strip()
-        loop = STOW_MANIFEST_LOOP.match(stripped)
-        if loop:
-            manifests.setdefault("$" + loop.group(1), []).append(loop.group(2))
-        if re.match(r"^if\s+!?\s*command -v (\S+)", stripped):
-            name = re.match(r"^if\s+!?\s*command -v (\S+)", stripped).group(1)
-            guards.append([f"cmd:{name}", True])
-        elif re.match(r'^if\s*\[\[\s*"\$\(uname -s\)"\s*==\s*"Darwin"', stripped):
-            guards.append(["darwin", True])
-        elif stripped.startswith("if "):
-            guards.append(["other", True])
-        elif stripped == "else" or stripped.startswith("elif "):
-            if guards:
-                guards[-1][1] = False
-        elif stripped == "fi":
-            if guards:
-                guards.pop()
-        if re.match(r"^\s*stow\b", line):
-            tokens = shlex.split(line)
-            packages = []
-            skip_next = False
-            for tok in tokens[1:]:
-                if skip_next:
-                    skip_next = False
-                    continue
-                if tok in STOW_OPTS_WITH_ARG:
-                    skip_next = True
-                elif tok.startswith("-"):
-                    continue
-                elif tok in manifests:
-                    for rel in manifests[tok]:
-                        packages.extend(read_stow_manifest(rel))
-                else:
-                    packages.append(tok)
-            active = [label for label, on in guards if on]
-            for pkg in packages:
-                stows.append((idx, pkg, active))
-    return stows, lines
-
-
-def stow_shaped_top_dirs():
+def dotfile_shaped_top_dirs():
     """Top-level dirs with at least one tracked root-level dot entry."""
     shaped = set()
     for f in git_files():
@@ -302,42 +233,39 @@ def stow_shaped_top_dirs():
     return shaped
 
 
-def check_install_stow():
-    install_path = REPO / "install.sh"
-    text = install_path.read_text()
+def check_dotlinks():
+    text = (REPO / "install.sh").read_text()
     problems = []
 
-    try:
-        stows, _lines = parse_stow_lines(text)
-    except (OSError, ValueError) as exc:
-        return False, [f"FAIL stow manifest: {exc}"]
-    if not stows:
-        return False, ["install.sh contains no stow invocations"]
-    stowed = {pkg for _ln, pkg, _g in stows}
-
-    # Direction 1: every stow line references an existing top-level dir.
-    for lineno, pkg, _guard in stows:
-        if not (REPO / pkg).is_dir():
+    calls = dotlink_calls()
+    if not calls:
+        return False, ["FAIL nix/modules: no dotLink call found"]
+    tracked = set(git_files())
+    linked = set()
+    # Direction 1: every dotLink source is a tracked file or directory.
+    for rel, target, source in calls:
+        if source not in tracked and not any(f.startswith(source + "/") for f in tracked):
             problems.append(
-                f"FAIL install.sh:{lineno}: stow package '{pkg}' has no "
-                f"top-level directory in the repo (#197)")
+                f"FAIL {rel}: dotLink \"{target}\" \"{source}\" names no tracked "
+                f"file or directory (#197)")
+        linked.add(source.split("/")[0])
 
-    # Direction 2: every stow-shaped dir is stowed or explicitly allowlisted.
-    shaped = stow_shaped_top_dirs()
-    for pkg in sorted(shaped - stowed - set(STOW_GAP_ALLOWLIST)):
+    # Direction 2: every dotfile-shaped dir is linked or explicitly allowlisted.
+    shaped = dotfile_shaped_top_dirs()
+    for pkg in sorted(shaped - linked - set(DOTLINK_GAP_ALLOWLIST)):
         problems.append(
-            f"FAIL {pkg}/: stow-shaped top-level dir with no install.sh stow "
-            f"line and no allowlist entry in scripts/test-repo-config.py "
-            f"(#197/#201). Add the stow line, or record the decision in "
-            f"STOW_GAP_ALLOWLIST.")
-    # Allowlist hygiene: entries must still be real, unstowed gaps.
-    for pkg in sorted(set(STOW_GAP_ALLOWLIST) - shaped):
+            f"FAIL {pkg}/: dotfile-shaped top-level dir that no dotLink under "
+            f"nix/modules places and no allowlist entry in "
+            f"scripts/test-repo-config.py (#197/#201). Add the dotLink, or "
+            f"record the decision in DOTLINK_GAP_ALLOWLIST.")
+    # Allowlist hygiene: entries must still be real, unlinked gaps.
+    for pkg in sorted(set(DOTLINK_GAP_ALLOWLIST) - shaped):
         problems.append(
-            f"FAIL STOW_GAP_ALLOWLIST: '{pkg}' is not stow-shaped anymore; "
+            f"FAIL DOTLINK_GAP_ALLOWLIST: '{pkg}' is not dotfile-shaped anymore; "
             f"remove the stale entry")
-    for pkg in sorted(set(STOW_GAP_ALLOWLIST) & stowed):
+    for pkg in sorted(set(DOTLINK_GAP_ALLOWLIST) & linked):
         problems.append(
-            f"FAIL STOW_GAP_ALLOWLIST: '{pkg}' is now stowed by install.sh; "
+            f"FAIL DOTLINK_GAP_ALLOWLIST: '{pkg}' is now dotLinked; "
             f"remove the entry in the same change")
 
     # No stale rm -f of binaries nothing installs (#117 Atlas residue).
@@ -349,13 +277,6 @@ def check_install_stow():
                 f"nothing installs anymore (#117 residue): {line.strip()}")
 
     # Optional steps stay command-guarded and idempotent (#199).
-    for lineno, pkg, guard in stows:
-        if pkg == "systemd" and "cmd:systemctl" not in guard:
-            problems.append(f"FAIL install.sh:{lineno}: stow systemd must stay "
-                            f"behind a `command -v systemctl` guard (#199)")
-        if pkg == "launchd" and "darwin" not in guard:
-            problems.append(f"FAIL install.sh:{lineno}: stow launchd must stay "
-                            f"behind the Darwin guard (#199)")
     for idx, line in enumerate(text.split("\n"), start=1):
         if "gh extension install" in line:
             if "cmd:gh" not in guard_for_line(text, idx):
@@ -368,9 +289,9 @@ def check_install_stow():
     if problems:
         return False, problems
     return True, [
-        f"{len(stowed)} stow lines all reference existing top-level dirs",
-        f"{len(shaped)} stow-shaped dirs are stowed or allowlisted "
-        f"({len(STOW_GAP_ALLOWLIST)} known-gap entries)",
+        f"{len(calls)} dotLink calls all name tracked sources",
+        f"{len(shaped)} dotfile-shaped dirs are dotLinked or allowlisted "
+        f"({len(DOTLINK_GAP_ALLOWLIST)} known-gap entries)",
         "no stale rm -f of uninstalled binaries; optional steps stay guarded",
     ]
 
@@ -590,7 +511,7 @@ def check_brewfile_deps():
 
 CHECKS = [
     ("X7 skill-frontmatter", check_skill_frontmatter),
-    ("X8 install-stow", check_install_stow),
+    ("X8 dotlink-coverage", check_dotlinks),
     ("X8b gh-dash-config", check_ghdash_config),
     ("X12 markdownlint-config", check_markdownlint),
     ("X13 pi-settings", check_pi_settings),

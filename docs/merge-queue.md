@@ -46,7 +46,7 @@ nothing`. The queue is the only record that can say what happened, so read it:
   `https://github.com/<owner>/<repo>/pull/<n>`. The queue itself, with its
   position and CI history, is <https://dashboard.mergify.com>.
 
-The helper is `gh-dash/.local/bin/gh-dash-enqueue-pr` (stowed to
+The helper is `gh-dash/.local/bin/gh-dash-enqueue-pr` (linked to
 `~/.local/bin`). Its suite is `scripts/test-gh-dash-enqueue-pr.sh`.
 
 ## What the queue does

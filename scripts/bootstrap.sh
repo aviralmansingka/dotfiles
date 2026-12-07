@@ -20,7 +20,7 @@
 #      nix run FLAKE_REF#home-manager -- switch --flake FLAKE_REF#PROFILE.
 #      An unchanged configuration reuses the current generation.
 #
-# BOOTSTRAP_SKIP_SWITCH=1 stops after step 3 (install.sh --stow-only uses it).
+# BOOTSTRAP_SKIP_SWITCH=1 stops after step 3 (`SKIP_DEPLOY=1 ./install.sh` uses it).
 #
 #   scripts/bootstrap.sh approle ROLE_ID [--force] < approle-wrap-token
 #

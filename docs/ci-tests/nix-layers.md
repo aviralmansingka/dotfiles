@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This suite guards the layers of the Home Manager flake. It has three modes.
+This suite guards the layers of the Home Manager flake. It has five modes.
 
 `core` checks `nix/modules/core`, which every output imports. Does every
 output still evaluate on its own system, the Mac included? Does core stay free
@@ -18,10 +18,19 @@ linux + fleet, user `ubuntu`. Does it carry only Rex (no workstation unit, no
 package outside its three layers, no sops secret, no CUDA path), and does it
 publish Rex on `127.0.0.1:7297` through `tailscale serve` on 443?
 
+`pi` checks Pi on every output: is the one Pi the `nix/packages/pi`
+derivation, and are `settings.json` and `models.json` activation copies, not
+links?
+
+`links` checks dotLink (`nix/lib/dot-link.nix`, `nix/modules/core/links.nix`):
+do the live hosts link into their checkout and the fleet into the store, do
+the outputs link the sets they should, and does the web-fetch extension
+resolve its `node_modules` on the pinned fleet?
+
 ## Overview
 
-`scripts/test-nix-layers.sh core layers fleet` evaluates the flake. It builds
-nothing.
+`scripts/test-nix-layers.sh core layers fleet pi links` evaluates the flake. It
+builds nothing.
 
 The flake exposes each layer per system as `fleet.layers.<layer>.<system>`
 (`nix/lib/fleet.nix`, `mkLayer`). A layer config holds the sops-nix option
@@ -63,11 +72,14 @@ of `fleet.layers.{workstation,control-plane}.x86_64-linux`:
 
 - **(1) Homelab unchanged.** The homelab dump equals
   `tests/nix-baseline/remote.json` plus the S02 additions (package
-  `google-cloud-sdk`, minus the `.agents/skills/terminal-browser` link) and
-  the S04 rename of the session variable `FLEET_PROFILE` to
-  `FLEET_HOST_CLASS` (same value, `remote`), and nothing else. `approved-deltas.json` must approve exactly that for
-  `homelab`. Both are pinned in the script; a step that changes the homelab
-  on purpose re-baselines it and updates the pin.
+  `google-cloud-sdk`, minus the `.agents/skills/terminal-browser` link), the
+  S04 rename of the session variable `FLEET_PROFILE` to `FLEET_HOST_CLASS`
+  (same value, `remote`), the S05 removal of the `stow` package and the S05
+  dotLinks, and nothing else. The dotLinks are the homelab's
+  `fleet.links` targets the baseline lacks, read by evaluation, so they are
+  not listed in the script. `approved-deltas.json` must approve exactly that
+  for `homelab`. The rest of the delta is pinned in the script; a step that
+  changes the homelab on purpose re-baselines it and updates the pin.
 - **(2) Packages.** The devbox package set equals the homelab's minus the
   control-plane packages: those in `fleet.layers.control-plane` and not in
   `fleet.layers.workstation`. The list is derived, never written down.
@@ -105,9 +117,47 @@ of `fleet.layers.{workstation,control-plane}.x86_64-linux`:
   command line, its unit's WantedBy) is checked only against the stub here;
   with `FLEET_REX_STUB=0` and the real input it is the real module's.
 
+`pi` reads one evaluation of every output's Pi option, Pi packages, settings
+files and activation, and one of the flake's `packages.<system>.pi`:
+
+- **(P1) One Pi.** Exactly one `pi`/`pi-coding-agent` package in
+  `home.packages`, and it is `fleet.pi.package`.
+- **(P2) nix/packages/pi.** Its `src` is the flake's `nix/packages/pi` and
+  equals `packages.<system>.pi`'s, with the same name and version. An output
+  with no OpenBao KV path installs exactly that drvPath; one with a path
+  (since openbao-secret-delivery S05, every output: `shared/opengateway`, plus
+  the MCP OAuth path on the homelab) installs the keyed build of the same
+  package, built by core's `pi.nix` from `fleet.pi.*KvPath`.
+- **(P3) Activation copies.** Neither `.pi/agent/settings.json` nor
+  `.pi/agent/models.json` is a `home.file` entry or a dotLink, and
+  `home.activation.piAgentSettings` runs `install -m` for each from its store
+  base, with the stamp set to the sha256 of the tracked file (0600 for
+  settings, 0644 for models).
+
+`links` reads one evaluation of every output's `fleet.dotfiles` mode and
+checkout, `fleet.links` (each link's intended target), each link's
+`home.file` source, the enabled `home.file` targets, and `fleet.pi.webFetch`:
+
+- **(L1) Live.** macbook, devbox and homelab are live, with the checkout
+  pinned in the script (`/Users/aviral/dotfiles`, `/home/aviral/dotfiles`,
+  `/home/avirus/dotfiles`). Every link leads inside that checkout and never
+  into `/nix/store`, and its `home.file` source is an out-of-store symlink
+  whose whole build is `ln -s <target> $out`.
+- **(L2) Pinned.** fleet is pinned with no checkout. Every link leads into
+  `/nix/store`, and its `home.file` source is that store path itself.
+- **(L3) Sets.** devbox, homelab and fleet link the same targets. macbook
+  links that set plus `.config/ghostty/config` and `.aerospace.toml`, minus
+  the Rex configs (`.config/rex/*`, linked by the linux layer).
+- **(L4) web-fetch.** On fleet, the linked web-fetch files lead into the
+  `nix/packages/web-fetch` output, `node_modules` is linked to that output's
+  `node_modules`, and its drvPath evaluates. Pi imports an extension from its
+  real path, so the siblings are what makes the imports resolve.
+- **(L5) terminal-browser.** `.agents/skills/terminal-browser` is neither a
+  `home.file` target nor a link on any output.
+
 Each evaluation runs in parallel: one per system for the core layer, one per
-output, the two-output dump, the layer stacks, and the fleet output with its
-stacks. A failure names the
+output, the two-output dump, the layer stacks, the fleet output with its
+stacks, and the `pi` and `links` evaluations. A failure names the
 system, output or check and gives nix's error line or the difference.
 
 ## How to run
@@ -115,7 +165,9 @@ system, output or check and gives nix's error line or the difference.
     scripts/test-nix-layers.sh core
     scripts/test-nix-layers.sh layers
     scripts/test-nix-layers.sh fleet
-    scripts/test-nix-layers.sh            # every mode: core layers fleet (CI)
+    scripts/test-nix-layers.sh pi
+    scripts/test-nix-layers.sh links
+    scripts/test-nix-layers.sh            # every mode: core layers fleet pi links (CI)
     STRICT=1 scripts/test-nix-layers.sh   # a missing nix/jq/uv fails
 
 The script needs `nix` (from PATH, or `/nix/var/nix/profiles/default/bin`),
@@ -133,9 +185,9 @@ reads (see the `# Paths:` header).
 
 ## Runtime and SLA
 
-About 11 s warm for all three modes on a 4-core box: four output
-evaluations, two core-layer evaluations, the two-output dump, the layer stacks
-and the fleet evaluations run in parallel. Locally the deadline is 120 s. In CI the first
+About 15 s warm for all five modes on a 4-core box: four output
+evaluations, two core-layer evaluations, the two-output dump, the layer stacks,
+the fleet evaluations and the `pi` and `links` evaluations run in parallel. Locally the deadline is 120 s. In CI the first
 run also fetches the flake inputs, and the step timeout is 600 s.
 
 ## Coverage result
@@ -143,7 +195,13 @@ run also fetches the flake inputs, and the step timeout is 600 s.
 `core`: 16/16 pass: 4 core checks for each of 2 systems, 4 drvPaths, and 4
 subsets. `layers`: 15/15 pass: 2 for (1), 1 for (2), 6 for (3), 5 for (4).
 `fleet`: 15/15 pass on the S04 tree: 1 for (F1), 2 for (F2), 2 for (F3), 1
-for (F4), 9 for (F5).
+for (F4), 9 for (F5). `pi`: 20/20 on the S05 tree, 5 per output (P1, P2, P3
+×3). `links`: 16/16: 9 for (L1), 2 for (L2), 3 for (L3), 1 for (L4), 1 for
+(L5).
+
+S05's break proofs: one homelab dotLink made a store copy fails (L1); one
+fleet dotLink made an out-of-store symlink fails (L2); `settings.json` linked
+instead of copied fails (P3).
 
 Importing `../services` (the workstation units) in `nix/hosts/fleet.nix`
 fails `(F1) fleet: user unit(s) other than Rex's: dotfiles-auto-sync.service,
@@ -180,4 +238,9 @@ the suite with named checks:
 - Nix has no readlink. A tracked symlink is linked into a profile only when
   it resolves to a directory inside the checkout (`nix/lib/source-files.nix`).
   The suite proves that the out-of-tree link in `agents/.agents/skills`
-  is skipped, because every Linux drvPath evaluates with the link in place.
+  is skipped: every drvPath evaluates with the link in place, and (L5).
+- `links` proves where a link leads, not that the file is there on the host:
+  a live link into a checkout that lacks the file dangles. That is a live
+  check on each host.
+- (L4) proves the layout by evaluation; it does not build the web-fetch
+  `node_modules` or load the extension in Pi.

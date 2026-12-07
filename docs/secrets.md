@@ -504,7 +504,7 @@ Gateway key, which stays at the shared path S03 created.
 | sops `fleet-provision-temporal.env` | `host/homelab/fleet-provision-temporal` | `FLEET_TEMPORAL_DB_PASSWORD` | `fleet-provision-temporal-schema` and `fleet-provision-temporal` |
 | `~/.config/pi-semianalysis-cookie` (read by path) | `host/homelab/pi-semianalysis-cookie` | `PI_SEMIANALYSIS_COOKIE` (`passport_session_id=…`) | `semianalysis-sync.service`; the script reads the variable, else its old file |
 | `~/.config/pi-browserbase.env` | `host/homelab/pi-browserbase` | the env file's | no consumer in this repo: the host's own MCP config, outside it |
-| `~/.config/pi-google-workspace.env` | `host/homelab/pi-google-workspace` | the env file's | the `google_workspace` MCP server; `pi/.pi/agent/mcp.json.example` shows the bao-exec form, the host's own copy needs the same edit |
+| `~/.config/pi-google-workspace.env` | `host/homelab/pi-google-workspace` | the env file's | the `google_workspace` MCP server; `pi/.pi/agent/mcp.json` (tracked, linked on every host) runs the bao-exec form; a host that kept its own `~/.pi/agent/mcp.json` replaces it with the link (docs/pi-live-config.md) |
 | `~/.config/pi-slack-mcp.env` | `host/homelab/pi-slack-mcp` | the env file's | no consumer in this repo: the host's own MCP config |
 
 An MCP server Pi starts does not inherit the address (bao-exec strips it), so
@@ -583,8 +583,8 @@ Recorded here because they are the operator's, not the code's:
 3. **The old push deploy's file half failed on the homelab** (exit 6: no
    `profile` package in the lab's checkout, and `git` missing from the
    non-interactive ssh PATH). That push path is gone (local-switch S04): the
-   homelab now runs `just switch` in its own checkout, and stow stays with
-   `install.sh`.
+   homelab now runs `just switch` in its own checkout, which also links the
+   files (nix-common-core S05 replaced stow with the profile's dotLinks).
 4. **The admin key has no backup.** `age1pnuq…` exists once, at
    `~/.config/sops/age/keys.txt` on this Mac. Put it in 1Password before the
    next rotation.

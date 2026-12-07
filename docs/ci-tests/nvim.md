@@ -4,7 +4,7 @@
 
 This suite runs the Neovim config code with no editor UI. It catches
 regressions that parse checks miss. Each case loads the WORKTREE copy of
-the config, never a stowed `~/.config/nvim` copy. It starts no plugin
+the config, never a linked `~/.config/nvim` copy. It starts no plugin
 manager, opens no network socket, and runs no live tmux or herdr process.
 
 ## What the suite covers
@@ -78,5 +78,5 @@ These surfaces stay out of the fast lane:
 - The live `verify-nvim` routes need a real desktop session.
 - The cwd picker group rows and the preview swap need a live picker UI.
 - `mermaid_render.setup_inline` reads `stdpath("config")`, which points
-  at the stowed copy under `-u NONE`. A case would test the wrong tree,
+  at the linked copy under `-u NONE`. A case would test the wrong tree,
   so it stays out.
