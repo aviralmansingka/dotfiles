@@ -37,11 +37,6 @@ in
     bun
     age
     age-plugin-se
-    # Charm's terminal recorder. The holotable mission renders a VHS tape on
-    # every step as a required check, so missions seated on this Mac need it.
-    # It drives a browser through ttyd; on the Mac that is the Chrome named by
-    # CHROME_PATH below.
-    vhs
   ];
 
   home.sessionVariables = {
