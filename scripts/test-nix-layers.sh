@@ -2,7 +2,7 @@
 # Paths: scripts/test-nix-layers.sh scripts/nix-profile-dump nix/** flake.nix flake.lock tests/nix-baseline/** tests/stubs/** zsh/** pi/.pi/agent/** agents/.agents/skills/** rex/.config/rex/** secrets/** terminfo/** rataflow/** tasktrace/** scripts/tb-vim/** docs/ci-tests/nix-layers.md
 #
 # nix-layers suite: what each Home Manager layer of the flake may and may not
-# carry, proved by evaluation (nothing is built or realised). Two modes.
+# carry, proved by evaluation (nothing is built or realised). Three modes.
 #
 # `core` (nix/modules/core, imported by every output):
 #
@@ -22,9 +22,10 @@
 # workstation + control-plane, devbox = core + linux + workstation):
 #
 #   (1) homelab's dump (scripts/nix-profile-dump) equals its baseline,
-#       tests/nix-baseline/remote.json, plus the S02 additions and nothing
-#       else, and approved-deltas.json approves exactly that for it: no unit,
-#       secret, variable, file or package moved on the homelab;
+#       tests/nix-baseline/remote.json, plus the S02 additions and the S04
+#       session-variable rename (FLEET_PROFILE -> FLEET_HOST_CLASS) and
+#       nothing else, and approved-deltas.json approves exactly that for it:
+#       no unit, secret, file or package moved on the homelab;
 #   (2) devbox's package set equals homelab's minus the control-plane
 #       packages, i.e. the packages `fleet.layers.control-plane` has and
 #       `fleet.layers.workstation` has not (derived, never listed here);
@@ -36,6 +37,26 @@
 #       pi-whatsapp, whatsapp-bridge, vault-auto-sync) with WantedBy
 #       default.target.
 #
+# `fleet` (homeConfigurations.fleet = core + linux + fleet, user ubuntu):
+#
+#   (F1) no systemd user unit beyond bare Home Manager's (`fleet.layers.base`)
+#        except Rex's two, rex.service and rex-serve.service;
+#   (F2) no package outside core + linux + fleet (`fleet.layers.fleet`,
+#        derived by evaluation), and none of the packages the workstation or
+#        control-plane layer adds;
+#   (F3) no sops secret and no sops.defaultSopsFile;
+#   (F4) no CUDA path: nothing matching "cuda" in session variables, PATH,
+#        search variables (LD_LIBRARY_PATH) or package names;
+#   (F5) Rex on 127.0.0.1:7297 behind tailscale serve on 443, as this
+#        repository configures it: programs.rex and services.rex enabled,
+#        Rex's embedded Tailscale off, extraListen exactly 127.0.0.1:7297,
+#        rex.service and rex-serve.service WantedBy default.target,
+#        rex-serve ordered after rex.service, its ExecStart the fleet layer's
+#        serve script, and that script running
+#        `tailscale serve --bg --https=443 http://127.0.0.1:7297` (no funnel).
+#        What the real Rex module renders from services.rex (the server's own
+#        command line) is not visible here when the rex input is the stub.
+#
 # Which rex: the flake's `rex` input may be unreachable (offline, sandboxed,
 # CI). The rule lives in scripts/nix-profile-dump and is applied through its
 # `--rex-args` entry point, so both scripts always evaluate the same flake.
@@ -43,7 +64,7 @@
 #   default   no nix/jq/uv -> SKIP, exit 0
 #   STRICT=1  no nix/jq/uv -> FAIL, exit 1
 #
-# Usage: scripts/test-nix-layers.sh [core] [layers]
+# Usage: scripts/test-nix-layers.sh [core] [layers] [fleet]
 #   no argument runs every mode (CI runs it that way)
 #   exit 0 pass/skip, 1 fail, 2 usage
 set -uo pipefail
@@ -51,16 +72,18 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 STRICT="${STRICT:-0}"
 # No argument runs every mode (CI runs it that way).
-ALL_MODES=(core layers)
+ALL_MODES=(core layers fleet)
 [ "$#" -gt 0 ] || set -- "${ALL_MODES[@]}"
 RUN_CORE=0
 RUN_LAYERS=0
+RUN_FLEET=0
 for m in "$@"; do
   case "$m" in
     core) RUN_CORE=1 ;;
     layers) RUN_LAYERS=1 ;;
+    fleet) RUN_FLEET=1 ;;
     *)
-      echo "usage: scripts/test-nix-layers.sh [core] [layers]" >&2
+      echo "usage: scripts/test-nix-layers.sh [core] [layers] [fleet]" >&2
       exit 2
       ;;
   esac
@@ -155,11 +178,13 @@ LAYER_APPLY="ls: let
 in layer"
 
 # --- layers mode --------------------------------------------------------------
-# The S02 additions are the only difference the homelab may have from its
-# baseline (remote.json, taken before the layer split). A step that changes the
-# homelab on purpose re-baselines it and updates this pin with it.
+# The S02 additions and the S04 rename of the FLEET_PROFILE session variable
+# (to FLEET_HOST_CLASS, same value) are the only differences the homelab may
+# have from its baseline (remote.json, taken before the layer split). A step
+# that changes the homelab on purpose re-baselines it and updates this pin with
+# it.
 HOMELAB_BASELINE=tests/nix-baseline/remote.json
-HOMELAB_DELTA='{"from":"remote","add":{"packages":["google-cloud-sdk"]},"remove":{"homeFiles":[".agents/skills/terminal-browser"]}}'
+HOMELAB_DELTA='{"from":"remote","add":{"packages":["google-cloud-sdk"],"sessionVariables":{"FLEET_HOST_CLASS":"remote"}},"remove":{"homeFiles":[".agents/skills/terminal-browser"],"sessionVariables":["FLEET_PROFILE"]}}'
 PI_DAEMONS=(pi-stt-worker pi-telegram pi-whatsapp whatsapp-bridge vault-auto-sync)
 
 # What a layer stack declares on x86_64-linux: package names, every systemd
@@ -178,6 +203,79 @@ STACK_APPLY="ls: let
     secrets = attrNames (hc.config.sops.secrets or { });
   };
 in { workstation = stack ls.workstation.x86_64-linux; controlPlane = stack ls.\"control-plane\".x86_64-linux; }"
+
+# --- fleet mode ---------------------------------------------------------------
+# The Rex endpoint the fleet output must publish. Pinned here, not read from the
+# module: the check is that the module still says this.
+FLEET_REX_LISTEN=127.0.0.1:7297
+FLEET_SERVE_PORT=443
+FLEET_REX_UNITS='["rex-serve.service","rex.service"]'
+
+# What homeConfigurations.fleet evaluates to: units with WantedBy, package
+# names, sops secrets and file, every session string a CUDA path could hide
+# in, and the Rex settings this repository makes.
+FLEET_APPLY="hc: let
+  $GET_NAME
+  inherit (builtins) attrNames concatMap listToAttrs map substring stringLength toString;
+  c = hc.config;
+  kinds = [ \"services\" \"timers\" \"sockets\" \"paths\" \"targets\" \"slices\" \"mounts\" \"automounts\" ];
+  su = c.systemd.user or { };
+  units = listToAttrs (concatMap (k:
+    let set = su.\${k} or { }; kind = substring 0 (stringLength k - 1) k; in
+    map (n: { name = \"\${n}.\${kind}\"; value = map toString ((set.\${n}.Install or { }).WantedBy or [ ]); })
+      (attrNames set)) kinds);
+  serve = su.services.rex-serve or null;
+  r = c.fleet.rex or null;
+in {
+  packages = map getName c.home.packages;
+  inherit units;
+  secrets = attrNames (c.sops.secrets or { });
+  # The option has no default: reading it unset throws, which means unset.
+  defaultSopsFile = let f = builtins.tryEval (c.sops.defaultSopsFile or null); in
+    if f.success && f.value != null then toString f.value else null;
+  strings =
+    map (n: \"home.sessionVariables.\${n}=\${toString c.home.sessionVariables.\${n}}\") (attrNames c.home.sessionVariables)
+    ++ map (p: \"home.sessionPath=\${p}\") c.home.sessionPath
+    ++ concatMap (n: map (p: \"home.sessionSearchVariables.\${n}=\${p}\") c.home.sessionSearchVariables.\${n})
+         (attrNames c.home.sessionSearchVariables)
+    ++ map (p: \"home.packages=\${getName p}\") c.home.packages;
+  rex = {
+    programs = c.programs.rex.enable or false;
+    enable = c.services.rex.enable or false;
+    tailscale = (c.services.rex.tailscale or { }).enable or null;
+    extraListen = c.services.rex.extraListen or null;
+    allowAnonymous = c.services.rex.allowAnonymous or null;
+    layer = if r == null then null else {
+      inherit (r) listenAddress servePort;
+      serveStart = toString r.serveStart;
+      serveText = r.serveStart.text or null;
+      serveStop = toString r.serveStop;
+      stopText = r.serveStop.text or null;
+    };
+    serve = if serve == null then null else {
+      execStart = map toString (if builtins.isList serve.Service.ExecStart then serve.Service.ExecStart else [ serve.Service.ExecStart ]);
+      execStop = toString (serve.Service.ExecStop or \"\");
+      after = serve.Unit.After or [ ];
+    };
+  };
+}"
+
+# The stacks the fleet output is measured against, on x86_64-linux.
+FLEET_STACKS_APPLY="ls: let
+  $GET_NAME
+  inherit (builtins) attrNames concatMap substring stringLength;
+  kinds = [ \"services\" \"timers\" \"sockets\" \"paths\" \"targets\" \"slices\" \"mounts\" \"automounts\" ];
+  units = hc: let su = hc.config.systemd.user or { }; in concatMap (k:
+    map (n: \"\${n}.\${substring 0 (stringLength k - 1) k}\") (attrNames (su.\${k} or { }))) kinds;
+  stack = hc: { packages = map getName hc.config.home.packages; units = units hc; };
+  x = \"x86_64-linux\";
+in {
+  base = stack ls.base.\${x};
+  linux = stack ls.linux.\${x};
+  workstation = stack ls.workstation.\${x};
+  controlPlane = stack ls.\"control-plane\".\${x};
+  fleet = stack ls.fleet.\${x};
+}"
 
 # jq: apply an approved-deltas entry to a dump (lists: add/remove entries,
 # maps: add/replace keys, remove keys), the rule scripts/nix-profile-dump uses.
@@ -218,6 +316,13 @@ if [ "$RUN_LAYERS" = 1 ]; then
   dump_pid=$!
   nix_eval "$tmp/stacks.json" fleet.layers "$STACK_APPLY" &
   stacks_pid=$!
+fi
+
+if [ "$RUN_FLEET" = 1 ]; then
+  nix_eval "$tmp/fleet.json" homeConfigurations.fleet "$FLEET_APPLY" &
+  fleet_pid=$!
+  nix_eval "$tmp/fleet-stacks.json" fleet.layers "$FLEET_STACKS_APPLY" &
+  fleet_stacks_pid=$!
 fi
 
 if [ "$RUN_CORE" = 1 ]; then
@@ -313,14 +418,14 @@ if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
         | "\($cat): \($k): \($want[$cat][$k] | tojson) -> \($got[$cat][$k] | tojson)"
       end' >"$tmp/homelab.diff"
   if [ -s "$tmp/homelab.diff" ]; then
-    fail "(1) homelab differs from $HOMELAB_BASELINE + the S02 additions ($(wc -l <"$tmp/homelab.diff") line(s)):"
+    fail "(1) homelab differs from $HOMELAB_BASELINE + the S02 additions and the S04 rename ($(wc -l <"$tmp/homelab.diff") line(s)):"
     sed 's/^/       /' "$tmp/homelab.diff" | head -20
   else
-    pass "(1) homelab dump = $HOMELAB_BASELINE + the S02 additions, nothing else"
+    pass "(1) homelab dump = $HOMELAB_BASELINE + the S02 additions and the S04 rename, nothing else"
   fi
   approved="$(jq -c '.outputs.homelab // null' tests/nix-baseline/approved-deltas.json)"
   if jq -en --argjson a "$approved" --argjson b "$HOMELAB_DELTA" '$a == $b' >/dev/null; then
-    pass "(1) approved-deltas.json approves the S02 additions for homelab and nothing more"
+    pass "(1) approved-deltas.json approves the S02 additions and the S04 rename for homelab and nothing more"
   else
     fail "(1) approved-deltas.json outputs.homelab is $approved, expected $HOMELAB_DELTA"
   fi
@@ -371,6 +476,97 @@ if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
       fail "(4) homelab: $d.service WantedBy [${w}], expected default.target"
     fi
   done
+fi
+
+if [ "$RUN_FLEET" = 1 ]; then
+  fleet_ok=1
+  if ! wait "$fleet_pid"; then
+    fail "fleet: homeConfigurations.fleet does not evaluate: $(nix_error "$tmp/fleet.json")"
+    fleet_ok=0
+  fi
+  if ! wait "$fleet_stacks_pid"; then
+    fail "fleet: fleet.layers.{base,linux,workstation,control-plane,fleet}.x86_64-linux do not evaluate: $(nix_error "$tmp/fleet-stacks.json")"
+    fleet_ok=0
+  fi
+fi
+
+if [ "$RUN_FLEET" = 1 ] && [ "$fleet_ok" = 1 ]; then
+  F="$tmp/fleet.json"
+  FS="$tmp/fleet-stacks.json"
+
+  # --- (F1) no user unit but Rex's -------------------------------------------
+  extra="$(jq -r --slurpfile st "$FS" --argjson rex "$FLEET_REX_UNITS" '
+    .units | keys | map(select(. as $u | ($st[0].base.units | index($u)) == null and ($rex | index($u)) == null))
+    | join(", ")' "$F")"
+  missing="$(jq -r --argjson rex "$FLEET_REX_UNITS" '.units as $u | $rex | map(. as $k | select(($u | has($k)) | not)) | join(", ")' "$F")"
+  if [ -n "$extra" ]; then
+    fail "(F1) fleet: user unit(s) other than Rex's: $extra"
+  elif [ -n "$missing" ]; then
+    fail "(F1) fleet: Rex unit(s) missing: $missing"
+  else
+    pass "(F1) fleet: no user unit beyond bare Home Manager's except $(jq -r 'join(" and ")' <<<"$FLEET_REX_UNITS")"
+  fi
+
+  # --- (F2) no package outside core + linux + fleet --------------------------
+  outside="$(jq -r --slurpfile st "$FS" '(.packages | unique) - ($st[0].fleet.packages | unique) | join(", ")' "$F")"
+  if [ -z "$outside" ]; then
+    pass "(F2) fleet: no package outside core + linux + fleet ($(jq -r '.packages | unique | length' "$F") packages, fleet.layers.fleet)"
+  else
+    fail "(F2) fleet: package(s) outside core + linux + fleet: $outside"
+  fi
+  foreign="$(jq -r --slurpfile st "$FS" '
+    ((($st[0].workstation.packages | unique) - ($st[0].linux.packages | unique))
+     + (($st[0].controlPlane.packages | unique) - ($st[0].workstation.packages | unique))) as $other
+    | .packages | unique | map(select(. as $p | $other | index($p))) | join(", ")' "$F")"
+  other="$(jq -r '((((.workstation.packages | unique) - (.linux.packages | unique)) + ((.controlPlane.packages | unique) - (.workstation.packages | unique))) | unique | join(", "))' "$FS")"
+  if [ -z "$other" ]; then
+    fail "(F2) the workstation and control-plane layers add no package: nothing to measure"
+  elif [ -z "$foreign" ]; then
+    pass "(F2) fleet: none of the workstation or control-plane layers' packages ($other)"
+  else
+    fail "(F2) fleet: carries workstation/control-plane package(s): $foreign"
+  fi
+
+  # --- (F3) no sops secret ----------------------------------------------------
+  got="$(jq -r '.secrets | join(", ")' "$F")"
+  if [ -z "$got" ]; then pass "(F3) fleet: no sops secret"; else fail "(F3) fleet: declares sops secret(s): $got"; fi
+  got="$(jq -r '.defaultSopsFile // empty' "$F")"
+  if [ -z "$got" ]; then pass "(F3) fleet: no sops.defaultSopsFile"; else fail "(F3) fleet: sops.defaultSopsFile = $got"; fi
+
+  # --- (F4) no CUDA path -------------------------------------------------------
+  got="$(jq -r '.strings | map(select(test("cuda"; "i"))) | join(", ")' "$F")"
+  if [ -z "$got" ]; then
+    pass "(F4) fleet: no CUDA path ($(jq -r '.strings | length' "$F") session strings and package names scanned)"
+  else
+    fail "(F4) fleet: CUDA path(s): $got"
+  fi
+
+  # --- (F5) Rex on 127.0.0.1:7297 behind tailscale serve on 443 ----------------
+  rex_check() { # <label> <jq boolean over .rex>
+    if jq -e --arg l "$FLEET_REX_LISTEN" --argjson p "$FLEET_SERVE_PORT" ".rex | $2" "$F" >/dev/null; then
+      pass "(F5) fleet: $1"
+    else
+      fail "(F5) fleet: $1 (got $(jq -c '.rex | del(.layer.serveText, .layer.stopText)' "$F"))"
+    fi
+  }
+  rex_check "programs.rex and services.rex enabled" '.programs == true and .enable == true'
+  rex_check "Rex's embedded Tailscale off (services.rex.tailscale.enable = false)" '.tailscale == false'
+  rex_check "services.rex.extraListen = [ \"$FLEET_REX_LISTEN\" ], allowAnonymous on loopback only" \
+    '.extraListen == [$l] and .allowAnonymous == true and .layer.listenAddress == $l'
+  for u in rex.service rex-serve.service; do
+    w="$(jq -r --arg u "$u" '.units[$u] // [] | join(" ")' "$F")"
+    if [[ " $w " == *" default.target "* ]]; then pass "(F5) fleet: $u WantedBy default.target"; else fail "(F5) fleet: $u WantedBy [$w], expected default.target"; fi
+  done
+  rex_check "rex-serve.service ordered after rex.service" '.serve.after | index("rex.service") != null'
+  rex_check "rex-serve.service ExecStart is the fleet layer's serve script" \
+    '.serve.execStart == [.layer.serveStart] and .layer.servePort == $p'
+  rex_check "the serve script runs tailscale serve --bg --https=$FLEET_SERVE_PORT http://$FLEET_REX_LISTEN, no funnel" \
+    '(.layer.serveText // "") as $t
+     | ($t | test("\"\\$cli\" +serve +--bg +.?--https=\($p).? +.?http://\($l | gsub("\\."; "\\."))/?.?( |\n|$)"))
+       and ($t | test("funnel") | not)'
+  rex_check "rex-serve.service ExecStop is the fleet layer's stop script, turning off only --https=$FLEET_SERVE_PORT" \
+    '.serve.execStop == ("-" + .layer.serveStop)
+     and ((.layer.stopText // "") | test("\"\\$cli\" +serve +.?--https=\($p).? +off( |\n|$)"))'
 fi
 
 echo "nix-layers $MODE: $PASS passed, $FAIL failed in $(($(date +%s) - started)) s"

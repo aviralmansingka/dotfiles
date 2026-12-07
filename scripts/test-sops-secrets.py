@@ -104,18 +104,16 @@ HOMELAB_NOT_YET_MIGRATED = frozenset({
 # macbook are pending the owner (their age recipients are not in the repo), so
 # an absent file passes, and the rule applies the moment the file exists.
 # homelab's openbao-approle.json is likewise owner-pending, so it is allowed
-# but not yet required. probe is the S03 decryption probe (one dummy value,
-# ops/terraform/probe.tf), not a host that logs in to OpenBao.
+# but not yet required.
 HOST_FILES = {
     "homelab": (HOMELAB_OPENBAO_KEYS,
                 {APPROLE_KEY} | HOMELAB_OPENBAO_KEYS | HOMELAB_NOT_YET_MIGRATED,
                 False),
     "devbox": (frozenset({APPROLE_KEY}), frozenset({APPROLE_KEY}), True),
     "macbook": (frozenset({APPROLE_KEY}), frozenset({APPROLE_KEY}), True),
-    "probe": (frozenset({"dummy"}), frozenset({"dummy"}), False),
 }
 
-# The workstations that get an AppRole: HOST_FILES minus the probe. Must equal
+# The workstations that get an AppRole: every HOST_FILES entry. Must equal
 # the `hosts` list in nix/services/openbao.nix.
 OPENBAO_NIX = NIX_DIR / "services" / "openbao.nix"
 HOSTS_LIST = re.compile(r"^\s*hosts\s*=\s*\[([^\]]*)\];", re.MULTILINE)
@@ -509,7 +507,7 @@ def check_host_key_sets(load_yaml):
             notes.append("homelab %s pending owner" % APPROLE_KEY)
 
     declared = openbao_hosts()
-    want = set(HOST_FILES) - {"probe"}
+    want = set(HOST_FILES)
     if declared is None:
         problems.append("%s: no `hosts = [ ... ];` list" % rel(OPENBAO_NIX))
     elif declared != want:

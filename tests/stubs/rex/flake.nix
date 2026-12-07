@@ -3,9 +3,9 @@
 # when the real tarball is not in the local store (or FLEET_REX_STUB=1).
 #
 # It mirrors only what this repo consumes from the real flake:
-# `homeManagerModules.default`, imported by nix/modules/remote/rex-host.nix
+# `homeManagerModules.default`, imported by nix/modules/fleet/default.nix
 # (via the `rexFlake` module argument from nix/lib/fleet.nix). The options are
-# the ones rex-host.nix sets, as freeform submodules so any further setting
+# the ones the fleet layer sets, as freeform submodules so any further setting
 # type-checks, and the config keeps the dump shape of the real module: one
 # package named `rex` in home.packages (programs.rex.enable) and one systemd
 # user service named `rex` wanted by default.target (services.rex.enable).
@@ -42,7 +42,7 @@
       in
       {
         # programs.rex.enable; services.rex.{enable, tailscale.enable,
-        # extraListen, allowAnonymous} are what rex-host.nix sets.
+        # extraListen, allowAnonymous} are what nix/modules/fleet sets.
         options.programs.rex = freeform "the Rex CLI (stub)";
         options.services.rex = freeform "the Rex server user service (stub)";
 

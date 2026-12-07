@@ -52,7 +52,6 @@
     ".agents/skills/rex/SKILL.md",
     ".agents/skills/simple/SKILL.md",
     ".agents/skills/tb-vim/SKILL.md",
-    ".agents/skills/terminal-browser",
     ".agents/skills/tuicr/SKILL.md",
     ".agents/skills/tuicr/_tuicr-common.sh",
     ".agents/skills/tuicr/tuicr-wrapper-cmux.sh",
@@ -69,15 +68,9 @@
     ".config/rex/notify-ntfy.lua",
     ".config/systemd/user/default.target.wants/rex-serve.service",
     ".config/systemd/user/default.target.wants/rex.service",
-    ".config/systemd/user/dotfiles-auto-sync.service",
-    ".config/systemd/user/pi-stt-worker.service",
-    ".config/systemd/user/pi-telegram.service",
-    ".config/systemd/user/pi-whatsapp.service",
     ".config/systemd/user/rex-serve.service",
     ".config/systemd/user/rex.service",
     ".config/systemd/user/tray.target",
-    ".config/systemd/user/vault-auto-sync.service",
-    ".config/systemd/user/whatsapp-bridge.service",
     ".local/state/.keep",
     ".pi/agent/APPEND_SYSTEM.md",
     ".pi/agent/extensions/README-tuicr.md",
@@ -222,6 +215,7 @@
     "gnused",
     "go",
     "google-chrome",
+    "google-cloud-sdk",
     "hm-session-vars.sh",
     "home-configuration-reference-manpage",
     "home-manager",
@@ -229,6 +223,9 @@
     "imagemagick",
     "jq",
     "just",
+    "k9s",
+    "kubectl",
+    "kubernetes-helm",
     "lazygit",
     "less",
     "luarocks",
@@ -278,15 +275,13 @@
     "$HOME/bin",
     "$HOME/go/bin",
     "/usr/local/bin",
-    "/usr/local/cuda/bin",
     "/usr/local/go/bin"
   ],
   "sessionVariables": {
     "CARGO_HOME": "/home/ubuntu/.cargo",
     "COLORTERM": "truecolor",
-    "CUDA_HOME": "/usr/local/cuda",
     "EDITOR": "nvim",
-    "FLEET_PROFILE": "remote",
+    "FLEET_HOST_CLASS": "remote",
     "FZF_DEFAULT_COMMAND": "rg --hidden --ignore .git -g \"\"",
     "GOPATH": "/home/ubuntu/go",
     "HOMEBREW_NO_AUTO_UPDATE": "1",
@@ -302,18 +297,12 @@
   },
   "sopsSecrets": {},
   "systemdUserUnits": {
-    "dotfiles-auto-sync.service": [],
-    "pi-stt-worker.service": [],
-    "pi-telegram.service": [],
-    "pi-whatsapp.service": [],
     "rex-serve.service": [
       "default.target"
     ],
     "rex.service": [
       "default.target"
     ],
-    "tray.target": [],
-    "vault-auto-sync.service": [],
-    "whatsapp-bridge.service": []
+    "tray.target": []
   }
 }

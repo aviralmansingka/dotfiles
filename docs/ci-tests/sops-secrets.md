@@ -52,7 +52,6 @@ no sops, no age key and no Nix.
   - homelab holds `openbao-init.json` and `openbao-snapshot-token` (the
     approved exception), plus `openbao-approle.json` and the keys S04 has not
     migrated yet (`HOMELAB_NOT_YET_MIGRATED`). S04 deletes entries there.
-  - probe holds `dummy`.
 
   Any other `secrets/*.yaml` fails: fleet hosts get no sops file. The `hosts`
   list in `nix/services/openbao.nix` must name the same workstations.

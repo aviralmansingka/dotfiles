@@ -14,7 +14,7 @@ import (
 
 // The host-side facts every profile step depends on. They are constants rather
 // than configuration because each one is a property of the profile the flake
-// ships (nix/modules/remote/rex-host.nix), not something an operator tunes: the
+// ships (nix/modules/fleet/default.nix), not something an operator tunes: the
 // account is the login user cloud-init creates, the Serve port and the loopback
 // address are the module's own, and the links are the module's `home.file` set.
 const (
@@ -48,7 +48,7 @@ const (
 
 	// servePort is the tailnet HTTPS port Serve publishes on, and
 	// rexListenAddress is the loopback endpoint it proxies. Both come from
-	// nix/modules/remote/rex-host.nix, and the readback refuses a mapping that
+	// nix/modules/fleet/default.nix, and the readback refuses a mapping that
 	// points anywhere else.
 	servePort        = "443"
 	rexListenAddress = "127.0.0.1:7297"
@@ -147,7 +147,7 @@ func (h profileHost) rexLink() string { return h.home + "/.nix-profile/bin/" + r
 // marker is the deployment record for one revision.
 func (h profileHost) marker(revision string) string { return h.deployedRoot + "/" + revision }
 
-// configLinks are the three profile files nix/modules/remote/rex-host.nix links
+// configLinks are the three profile files nix/modules/fleet/default.nix links
 // into the account's config directory. `install.sh` stow never runs on a
 // provisioned host, so these links are the whole delivery mechanism for them.
 func (h profileHost) configLinks() []string {

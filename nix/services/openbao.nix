@@ -457,7 +457,7 @@ let
   #
   # The CLI that talks to the daemon it ships with: the lab's tailscaled comes
   # from apt with /usr/bin/tailscale beside it, and the profile's copy is only
-  # the fallback (the rex-host.nix rule — a newer CLI against an older daemon is
+  # the fallback (the fleet layer's rule — a newer CLI against an older daemon is
   # how a Serve call fails for no visible reason). `tailscale wait` first,
   # because a user unit can start before tailscaled has reconnected, and a
   # oneshot that failed in that window stays failed.

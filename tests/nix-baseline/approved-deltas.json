@@ -7,11 +7,17 @@
           "kubectl",
           "kubernetes-helm",
           "libvirt"
-        ]
+        ],
+        "sessionVariables": {
+          "FLEET_HOST_CLASS": "remote"
+        }
       },
       "remove": {
         "homeFiles": [
           ".agents/skills/terminal-browser"
+        ],
+        "sessionVariables": [
+          "FLEET_PROFILE"
         ]
       }
     },
@@ -20,11 +26,17 @@
       "add": {
         "packages": [
           "google-cloud-sdk"
-        ]
+        ],
+        "sessionVariables": {
+          "FLEET_HOST_CLASS": "remote"
+        }
       },
       "remove": {
         "homeFiles": [
           ".agents/skills/terminal-browser"
+        ],
+        "sessionVariables": [
+          "FLEET_PROFILE"
         ]
       }
     },
@@ -36,38 +48,6 @@
           "kubectl",
           "kubernetes-helm",
           "pi-coding-agent"
-        ]
-      }
-    },
-    "remote-mumbai": {
-      "add": {
-        "packages": [
-          "google-cloud-sdk",
-          "k9s",
-          "kubectl",
-          "kubernetes-helm",
-          "libvirt"
-        ]
-      },
-      "remove": {
-        "homeFiles": [
-          ".agents/skills/terminal-browser"
-        ]
-      }
-    },
-    "remote-probe": {
-      "add": {
-        "packages": [
-          "google-cloud-sdk",
-          "k9s",
-          "kubectl",
-          "kubernetes-helm",
-          "libvirt"
-        ]
-      },
-      "remove": {
-        "homeFiles": [
-          ".agents/skills/terminal-browser"
         ]
       }
     }
