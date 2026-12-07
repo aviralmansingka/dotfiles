@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# Offline test for scripts/bootstrap.sh (first bring-up: Nix, profile, switch).
+# Paths: scripts/bootstrap.sh scripts/test-bootstrap.sh install.sh
+#
+# Stub `nix`, `curl`, `sudo` and a stub Nix installer stand in for the real
+# ones; HOME, the Nix default profile and nix.conf are temporary paths, and PATH
+# holds only the stubs plus a few coreutils, so a real Nix on the machine is
+# never found or run. Nothing is downloaded, built or activated.
+set -uo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BOOT="${BOOTSTRAP_SH:-$REPO/scripts/bootstrap.sh}"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+PASS=0
+FAIL=0
+pass() { echo "PASS $1"; PASS=$((PASS + 1)); }
+fail() { echo "FAIL $1: ${2:-}"; FAIL=$((FAIL + 1)); }
+
+# A PATH with only what bootstrap.sh needs from the system: no real nix.
+SYS="$TMP/sys"
+mkdir -p "$SYS"
+for tool in sh cat cp mkdir dirname mktemp rm grep sed id uname tee env pwd printf test; do
+  src="$(PATH=/usr/bin:/bin command -v "$tool" || true)"
+  [ -n "$src" ] && [ "${src#/}" != "$src" ] && ln -sf "$src" "$SYS/$tool"
+done
+
+STUB="$TMP/stub"      # on PATH from the start
+NIXSTUB="$TMP/nixsrc" # the nix stub the fake installer "installs"
+mkdir -p "$STUB" "$NIXSTUB"
+LOG="$TMP/log"
+export LOG
+
+# nix: records argv; `eval --expr 1` works only once nix.conf has the feature
+# line (or STUB_EVAL_OK=1), like a fresh upstream install.
+cat >"$NIXSTUB/nix" <<'STUB'
+#!/bin/sh
+printf 'nix %s\n' "$*" >>"$LOG"
+case "$1" in
+--version) echo "nix (Nix) 2.99.0-stub" ;;
+eval)
+  if [ "${STUB_EVAL_OK:-0}" = 1 ] || grep -q '^experimental-features' "$FLEET_NIX_CONF" 2>/dev/null; then
+    echo 1
+  else
+    echo "error: experimental Nix feature 'nix-command' is disabled" >&2; exit 1
+  fi ;;
+--extra-experimental-features) exit 0 ;;
+*) echo "stub nix: unexpected $*" >&2; exit 2 ;;
+esac
+STUB
+chmod +x "$NIXSTUB/nix"
+
+# curl: records argv, writes the fake installer to the -o path.
+cat >"$STUB/curl" <<STUB
+#!/bin/sh
+printf 'curl %s\n' "\$*" >>"\$LOG"
+out=""
+while [ \$# -gt 0 ]; do
+  [ "\$1" = -o ] && out="\$2"
+  shift
+done
+cat >"\$out" <<'INSTALLER'
+printf 'installer %s\n' "\$*" >>"\$LOG"
+mkdir -p "\$FLEET_NIX_DEFAULT_PROFILE/bin"
+cp "$NIXSTUB/nix" "\$FLEET_NIX_DEFAULT_PROFILE/bin/nix"
+# The upstream installer rewrites nix.conf with only build-users-group.
+printf 'build-users-group = nixbld\n' >"\$FLEET_NIX_CONF"
+INSTALLER
+STUB
+chmod +x "$STUB/curl"
+
+cat >"$STUB/sudo" <<'STUB'
+#!/bin/sh
+printf 'sudo %s\n' "$*" >>"$LOG"
+exec "$@"
+STUB
+chmod +x "$STUB/sudo"
+
+# run <home> <nixprofile> <conf> [args...]; RC, $TMP/out, $TMP/err, $LOG.
+run() {
+  local home="$1" nixp="$2" conf="$3"
+  shift 3
+  : >"$LOG"
+  env -i HOME="$home" USER=tester LOG="$LOG" PATH="$STUB:$SYS" \
+    FLEET_NIX_DEFAULT_PROFILE="$nixp" FLEET_NIX_CONF="$conf" \
+    ${STUB_EVAL_OK:+STUB_EVAL_OK="$STUB_EVAL_OK"} \
+    ${BOOTSTRAP_SKIP_SWITCH:+BOOTSTRAP_SKIP_SWITCH="$BOOTSTRAP_SKIP_SWITCH"} \
+    "$SYS/sh" "$BOOT" "$@" >"$TMP/out" 2>"$TMP/err"
+  RC=$?
+}
+
+switch_line() { # <ref> <profile>
+  printf 'nix --extra-experimental-features nix-command flakes run %s#home-manager -- switch --flake %s#%s' "$1" "$1" "$2"
+}
+
+# (1) Usage: no profile -> exit 2, nothing called.
+H="$TMP/h-usage"; mkdir -p "$H"
+run "$H" "$TMP/np-usage" "$TMP/conf-usage"
+if [ "$RC" -eq 2 ] && [ ! -s "$LOG" ] && grep -q 'usage:' "$TMP/err"; then
+  pass "usage: no PROFILE exits 2 and calls nothing"
+else
+  fail "usage" "exit $RC, log [$(cat "$LOG")], err $(cat "$TMP/err")"
+fi
+
+# (2) Unknown profile: non-zero, names it, lists the four, calls nothing.
+H="$TMP/h-bad"; mkdir -p "$H"
+run "$H" "$TMP/np-bad" "$TMP/conf-bad" remote
+missing=""
+for want in macbook devbox homelab fleet; do grep -qw "$want" "$TMP/err" || missing+=" $want"; done
+if [ "$RC" -ne 0 ] && [ -z "$missing" ] && grep -qF "'remote'" "$TMP/err" && [ ! -s "$LOG" ] &&
+  [ ! -e "$H/.config/fleet/profile" ]; then
+  pass "validation: unknown profile refused before any call (exit $RC)"
+else
+  fail "validation" "exit $RC, missing:$missing, log [$(cat "$LOG")], err $(cat "$TMP/err")"
+fi
+
+# (3) Fresh host: installs Nix, restores the feature line, writes the profile,
+# switches with the checkout as the flake.
+H="$TMP/h-fresh"; NP="$TMP/np-fresh"; CONF="$TMP/conf-fresh/nix.conf"
+mkdir -p "$H" "$(dirname "$CONF")"
+printf 'experimental-features = nix-command flakes\n' >"$CONF" # provisioner's pre-install write
+run "$H" "$NP" "$CONF" fleet
+t="fresh host"
+if [ "$RC" -ne 0 ]; then
+  fail "$t" "exit $RC: $(cat "$TMP/err")"
+else
+  grep -qx 'curl -fsSL https://nixos.org/nix/install -o .*' "$LOG" &&
+    pass "$t: fetches the upstream installer" || fail "$t: installer fetch" "$(cat "$LOG")"
+  grep -qx 'installer --daemon --yes' "$LOG" &&
+    pass "$t: runs it multi-user, non-interactive" || fail "$t: installer argv" "$(cat "$LOG")"
+  [ "$(grep -c '^experimental-features' "$CONF")" = 1 ] &&
+    pass "$t: feature line restored once after the installer rewrite" ||
+    fail "$t: nix.conf restore" "$(cat "$CONF")"
+  [ "$(cat "$H/.config/fleet/profile")" = fleet ] &&
+    pass "$t: profile file reads fleet" || fail "$t: profile file" "$(cat "$H/.config/fleet/profile" 2>&1)"
+  [ "$(tail -n1 "$LOG")" = "$(switch_line "$REPO" fleet)" ] &&
+    pass "$t: exact switch argv, default FLAKE_REF is the checkout" ||
+    fail "$t: switch argv" "got [$(tail -n1 "$LOG")], want [$(switch_line "$REPO" fleet)]"
+fi
+
+# (4) Second run on the same host: no installer, nix.conf and profile untouched,
+# the same switch.
+conf_before="$(cat "$CONF")"
+prof_stamp="$(ls -li --time-style=full-iso "$H/.config/fleet/profile")"
+sleep 0.01
+run "$H" "$NP" "$CONF" fleet
+t="second run"
+if [ "$RC" -ne 0 ]; then
+  fail "$t" "exit $RC: $(cat "$TMP/err")"
+else
+  grep -qE '^(curl|installer|sudo) ' "$LOG" &&
+    fail "$t: no install" "$(cat "$LOG")" || pass "$t: no curl, installer or sudo call"
+  [ "$(cat "$CONF")" = "$conf_before" ] &&
+    pass "$t: nix.conf unchanged" || fail "$t: nix.conf" "$(cat "$CONF")"
+  [ "$(ls -li --time-style=full-iso "$H/.config/fleet/profile")" = "$prof_stamp" ] &&
+    grep -q 'profile: fleet (unchanged' "$TMP/out" &&
+    pass "$t: profile file not rewritten" || fail "$t: profile rewrite" "$(cat "$TMP/out")"
+  [ "$(tail -n1 "$LOG")" = "$(switch_line "$REPO" fleet)" ] &&
+    pass "$t: same switch argv" || fail "$t: switch argv" "$(tail -n1 "$LOG")"
+fi
+
+# (5) Pinned FLAKE_REF and a profile change: the file is rewritten, the switch
+# names the pinned ref.
+REF='github:aviralmansingka/dotfiles?rev=0123456789abcdef0123456789abcdef01234567'
+run "$H" "$NP" "$CONF" devbox "$REF"
+t="pinned ref"
+if [ "$RC" -eq 0 ] && [ "$(cat "$H/.config/fleet/profile")" = devbox ] &&
+  [ "$(tail -n1 "$LOG")" = "$(switch_line "$REF" devbox)" ]; then
+  pass "$t: profile rewritten to devbox, switch uses the pinned ref"
+else
+  fail "$t" "exit $RC, profile $(cat "$H/.config/fleet/profile"), last [$(tail -n1 "$LOG")]"
+fi
+
+# (6) Nix present and working: a nix.conf without the line is left alone.
+H="$TMP/h-present"; NP="$TMP/np-present"; CONF="$TMP/conf-present"
+mkdir -p "$H" "$NP/bin"
+cp "$NIXSTUB/nix" "$NP/bin/nix"
+printf 'build-users-group = nixbld\n' >"$CONF"
+STUB_EVAL_OK=1 run "$H" "$NP" "$CONF" homelab
+t="nix present"
+if [ "$RC" -eq 0 ] && [ "$(cat "$CONF")" = 'build-users-group = nixbld' ] &&
+  ! grep -qE '^(curl|installer) ' "$LOG"; then
+  pass "$t: no install, working nix.conf untouched"
+else
+  fail "$t" "exit $RC, conf [$(cat "$CONF")], log [$(cat "$LOG")]"
+fi
+
+# (7) BOOTSTRAP_SKIP_SWITCH=1: profile written, no `nix run`.
+H="$TMP/h-skip"; mkdir -p "$H"
+BOOTSTRAP_SKIP_SWITCH=1 STUB_EVAL_OK=1 run "$H" "$NP" "$CONF" macbook
+if [ "$RC" -eq 0 ] && [ "$(cat "$H/.config/fleet/profile")" = macbook ] && ! grep -q ' run ' "$LOG"; then
+  pass "skip switch: profile written, home-manager not run"
+else
+  fail "skip switch" "exit $RC, log [$(cat "$LOG")]"
+fi
+
+# (8) Static rules: POSIX sh shebang, no xtrace, install.sh delegates.
+if head -n1 "$BOOT" | grep -qx '#!/bin/sh' && ! grep -qE '^[^#]*set -[a-z]*x' "$BOOT"; then
+  pass "static: #!/bin/sh and no set -x"
+else
+  fail "static" "shebang or xtrace"
+fi
+if grep -q 'scripts/bootstrap.sh' "$REPO/install.sh" &&
+  ! grep -qE 'install\.determinate\.systems|nixos\.org/nix/install' "$REPO/install.sh"; then
+  pass "static: install.sh calls bootstrap.sh and fetches no installer itself"
+else
+  fail "static" "install.sh still bootstraps Nix on its own"
+fi
+
+echo "---"
+echo "$PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]
