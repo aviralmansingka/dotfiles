@@ -116,6 +116,7 @@ in
         # "Runbook 5 — OpenBao on the lab".
         "openbao-init.json".mode = "0400";
         "openbao-snapshot-token".mode = "0400";
+        "openbao-approle.json".mode = "0400";
       };
 
       # The fleet provisioning stack's two database passwords, pending owner
