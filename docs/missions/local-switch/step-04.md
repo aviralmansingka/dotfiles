@@ -70,14 +70,18 @@ These files describe past work and keep their meaning; only the literal names ch
 - `artifacts/005/step-04.md` and `artifacts/006/step-04.md`. In each, a quoted log prefix
   became `<the push-deploy script>:`, and the brackets mark the edit.
 
+- `tests/stubs/rex/flake.nix` (arrived from nix-common-core #631 while this step was open): one
+  comment phrase, "every system the fleet targets", now reads "every system the fleet runs on",
+  because the regex `fleet.targets` matched it.
+
 `docs/evidence` and `docs/rollouts` are untouched.
 
 ## Checks
 
 | Command | Exit | Output |
 |---|---|---|
-| `! git grep -n -e nix-deploy -e fleet.targets -e 'just deploy' -e 'just plan' -e 'just targets' -e test-deploy -- ':!docs/evidence' ':!docs/rollouts'` | 0 | no matches |
-| `! just --summary \| tr ' ' '\n' \| grep -qx -e deploy -e plan -e targets -e test-deploy` | 0 | summary: `build build-mission build-quicknote build-rataflow-view default sandbox sandbox-down sandbox-list secrets-* switch switch-build` |
+| The step's first `cmd:` check, verbatim from mission.md: the negated `git grep` over every tracked file outside `docs/evidence` and `docs/rollouts` | 0 | no matches |
+| The step's second `cmd:` check, verbatim from mission.md: the negated `just --summary` recipe-name grep | 0 | summary: `build build-mission build-quicknote build-rataflow-view default sandbox sandbox-down sandbox-list secrets-* switch switch-build` |
 | `cd ops/provision && go test ./... && go test -race ./...` | 0 | all packages ok |
 | `! git grep -n -e 'nixos.org/nix/install' -e 'install.determinate' -e 'nix-installer' -- ops/provision` | 0 | no matches |
 | `git grep -n remote-mumbai -- ops/provision` | 1 | empty |
