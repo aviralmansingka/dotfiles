@@ -1,0 +1,381 @@
+#!/usr/bin/env bash
+# Paths: nix/services/openbao-hosts.sh nix/services/openbao-host-policy.hcl nix/services/openbao.nix scripts/bao-rotate.py scripts/sops-import-env.py scripts/test-bao-hosts.sh docs/ci-tests/bao-hosts.md
+#
+# bao-hosts suite: the per-host AppRoles of mission openbao-secret-delivery S02,
+# proved against a REAL OpenBao. It starts one throwaway `bao server -dev` on a
+# random 127.0.0.1 port (in-memory, HOME pointed at a temp dir so no token
+# helper file lands in the real one), runs nix/services/openbao-hosts.sh and the
+# policy template nix/services/openbao-host-policy.hcl against it, and kills it.
+# No network beyond loopback, no live session, no real host. The last section
+# runs scripts/bao-rotate.py end to end against a scratch repo and a throwaway
+# age key (it SKIPs without sops/age-keygen), never against secrets/.
+#
+#   default   no `bao` (or jq/curl) -> SKIP, exit 0
+#   STRICT=1  no `bao` (or jq/curl) -> FAIL, exit 1
+#
+# Dev mode logs in from 127.0.0.1, so the happy-path role (devbox) is bound to
+# 127.0.0.1/32 through OPENBAO_HOSTS_TEST_LOOPBACK=1, the only non-tailnet /32
+# the script admits, and only under that flag. The refusal role (homelab) is
+# bound to a tailnet /32 the test never connects from.
+#
+# Usage: scripts/test-bao-hosts.sh   (exit 0 pass/skip, 1 fail)
+# shellcheck disable=SC2016  # the bash -c bodies expand their own "$0"/"$1"
+# Shell tracing stays off on purpose: `set -x` would print tokens.
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+SCRIPT="$REPO/nix/services/openbao-hosts.sh"
+TEMPLATE="$REPO/nix/services/openbao-host-policy.hcl"
+STRICT="${STRICT:-0}"
+
+PASS=0
+FAIL=0
+started="$(date +%s)"
+
+pass() { PASS=$((PASS + 1)); echo "PASS $*"; }
+fail() { FAIL=$((FAIL + 1)); echo "FAIL $*"; }
+check() { # name, then a command; PASS when it exits 0
+  local name="$1"
+  shift
+  if "$@"; then pass "$name"; else fail "$name"; fi
+}
+
+BAO="${BAO_BIN:-}"
+if [ -z "$BAO" ]; then
+  BAO="$(command -v bao || true)"
+  [ -n "$BAO" ] || { [ -x "$HOME/.nix-profile/bin/bao" ] && BAO="$HOME/.nix-profile/bin/bao"; } || true
+fi
+missing=""
+[ -n "$BAO" ] && [ -x "$BAO" ] || missing="bao (nix profile install nixpkgs#openbao)"
+command -v jq >/dev/null 2>&1 || missing="${missing:+$missing, }jq"
+command -v curl >/dev/null 2>&1 || missing="${missing:+$missing, }curl"
+if [ -n "$missing" ]; then
+  if [ "$STRICT" = 1 ]; then
+    echo "FAIL bao-hosts: missing $missing (STRICT=1)"
+    exit 1
+  fi
+  echo "SKIP bao-hosts: missing $missing"
+  exit 0
+fi
+
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/bao-hosts-test.XXXXXXXX")"
+server_pid=""
+cleanup() {
+  if [ -n "$server_pid" ]; then
+    kill "$server_pid" 2>/dev/null || true
+    wait "$server_pid" 2>/dev/null || true
+  fi
+  rm -rf -- "$tmp"
+}
+trap cleanup EXIT
+
+mkdir -p "$tmp/home" "$tmp/policies" "$tmp/bin" "$tmp/run"
+port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+root="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+REAL_HOME="$HOME"
+export HOME="$tmp/home"
+export BAO_ADDR="http://127.0.0.1:$port"
+PATH="$(dirname "$BAO"):$PATH"
+export PATH
+
+"$BAO" server -dev -dev-no-store-token -dev-listen-address="127.0.0.1:$port" \
+  -dev-root-token-id="$root" >"$tmp/server.log" 2>&1 &
+server_pid=$!
+
+up=0
+for _ in $(seq 1 100); do
+  if BAO_TOKEN="$root" "$BAO" status >/dev/null 2>&1; then up=1; break; fi
+  kill -0 "$server_pid" 2>/dev/null || break
+  sleep 0.1
+done
+if [ "$up" != 1 ]; then
+  echo "FAIL bao-hosts: dev server did not come up on $BAO_ADDR"
+  tail -5 "$tmp/server.log"
+  exit 1
+fi
+echo "bao-hosts: $("$BAO" version | head -1), dev server on $BAO_ADDR"
+
+for h in devbox homelab macbook; do
+  sed "s/@HOST@/$h/g" "$TEMPLATE" >"$tmp/policies/host-$h.hcl"
+done
+
+# A stand-in `tailscale` for the resolution path: `ip -4 macbook` answers one
+# tailnet address, `ip -4 two` answers two, anything else fails.
+cat >"$tmp/bin/tailscale" <<'EOF'
+#!/bin/sh
+[ "$1" = ip ] && [ "$2" = -4 ] || exit 2
+case "$3" in
+  macbook) echo 100.101.102.103 ;;
+  two) printf '100.101.102.103\n100.101.102.104\n' ;;
+  *) echo "no such peer" >&2; exit 1 ;;
+esac
+EOF
+chmod +x "$tmp/bin/tailscale"
+
+# The script under test, with the root token in its environment (never argv).
+hosts() {
+  env BAO_TOKEN="$root" OPENBAO_POLICY_DIR="$tmp/policies" XDG_RUNTIME_DIR="$tmp/run" \
+    OPENBAO_TAILSCALE_BIN="$tmp/bin/tailscale" \
+    bash "$SCRIPT" "$@"
+}
+
+rootbao() { BAO_TOKEN="$root" "$BAO" "$@"; }
+jqe() { jq -e "$@" >/dev/null; }
+
+# POST auth/approle/login with the credential file as the body; prints the code
+# and leaves the response in $tmp/login.json.
+login() {
+  jq -c '{role_id, secret_id}' "$1" >"$tmp/body.json"
+  curl -sS -o "$tmp/login.json" -w '%{http_code}' -X POST \
+    -H 'Content-Type: application/json' --data-binary @"$tmp/body.json" \
+    "$BAO_ADDR/v1/auth/approle/login"
+  rm -f -- "$tmp/body.json"
+}
+
+# GET with the token from $tmp/token.hdr; prints the code.
+get() {
+  curl -sS -o /dev/null -w '%{http_code}' -H @"$tmp/token.hdr" "$BAO_ADDR/v1/$1"
+}
+
+role_json() { rootbao read -format=json "auth/approle/role/host-$1" | jq -c .data; }
+
+# ---------------------------------------------------------------------------
+# Refusals before anything exists: bad CIDRs, unknown hosts, unresolved names.
+# ---------------------------------------------------------------------------
+
+refuses() { # name, wanted message fragment, then env assignments for converge
+  local name="$1" want="$2" code=0
+  shift 2
+  out="$(env "$@" BAO_TOKEN="$root" OPENBAO_POLICY_DIR="$tmp/policies" XDG_RUNTIME_DIR="$tmp/run" \
+    OPENBAO_TAILSCALE_BIN="$tmp/bin/tailscale" bash "$SCRIPT" converge devbox 2>&1)" || code=$?
+  if [ "$code" = 1 ] && [[ "$out" == *"$want"* ]]; then
+    pass "$name"
+  else
+    fail "$name (exit $code: $out)"
+  fi
+}
+
+refuses "a private 10/8 address is refused" "refusing to bind" OPENBAO_HOST_CIDR_DEVBOX=10.0.0.5
+refuses "the whole tailnet range is refused" "refusing to bind" OPENBAO_HOST_CIDR_DEVBOX=100.64.0.0/10
+refuses "0.0.0.0/0 is refused" "refusing to bind" OPENBAO_HOST_CIDR_DEVBOX=0.0.0.0/0
+refuses "a tailnet /24 is refused" "refusing to bind" OPENBAO_HOST_CIDR_DEVBOX=100.101.102.0/24
+refuses "loopback without the test flag is refused" "refusing to bind" OPENBAO_HOST_CIDR_DEVBOX=127.0.0.1
+refuses "an unresolvable name is refused" "tailscale ip -4 devbox" OPENBAO_HOSTS_TEST_LOOPBACK=0
+refuses "an ambiguous lookup is refused" "more than one address" OPENBAO_TAILNET_NAME_DEVBOX=two
+
+code=0
+out="$(hosts converge mumbai 2>&1)" || code=$?
+if [ "$code" = 1 ] && [[ "$out" == *"not a workstation host"* ]]; then
+  pass "a fleet host name is refused"
+else
+  fail "a fleet host name is refused (exit $code: $out)"
+fi
+check "the refusals left no role behind" \
+  bash -c '! BAO_TOKEN="$0" "$1" read auth/approle/role/host-devbox >/dev/null 2>&1' "$root" "$BAO"
+
+# ---------------------------------------------------------------------------
+# Converge: devbox on loopback, homelab on a /32 the test never uses, macbook
+# through the (stand-in) tailscale lookup.
+# ---------------------------------------------------------------------------
+
+export OPENBAO_HOSTS_TEST_LOOPBACK=1
+export OPENBAO_HOST_CIDR_DEVBOX=127.0.0.1
+export OPENBAO_HOST_CIDR_HOMELAB=100.100.10.1/32
+
+code=0
+hosts converge >"$tmp/converge.out" 2>&1 || code=$?
+check "converge exits 0" [ "$code" = 0 ]
+
+want_role() { # host, cidr
+  role_json "$1" | jq -e --arg h "host-$1" --arg c "$2" '
+    .token_ttl == 900 and .token_max_ttl == 900 and .secret_id_ttl == 0
+    and .secret_id_num_uses == 0 and .token_num_uses == 0 and .bind_secret_id == true
+    and .token_policies == [$h] and .token_no_default_policy == true
+    and (.token_bound_cidrs | map(if test("/") then . else . + "/32" end)) == [$c]
+    and .secret_id_bound_cidrs == [$c]' >/dev/null
+}
+check "devbox role: ttl 900/900, secret_id_ttl 0, own policy only, CIDRs 127.0.0.1/32" \
+  want_role devbox 127.0.0.1/32
+check "homelab role: CIDRs 100.100.10.1/32" want_role homelab 100.100.10.1/32
+check "macbook role: CIDRs resolved by tailscale ip -4 to 100.101.102.103/32" \
+  want_role macbook 100.101.102.103/32
+
+policy_paths() { rootbao policy read "host-$1" | sed -n 's/^path "\([^"]*\)".*/\1/p' | tr '\n' ' '; }
+check "policy host-devbox names only devbox's tree" \
+  [ "$(policy_paths devbox)" = "secret/data/host/devbox/* secret/metadata/host/devbox/* auth/token/lookup-self " ]
+
+# ---------------------------------------------------------------------------
+# Mint and log in.
+# ---------------------------------------------------------------------------
+
+code=0
+hosts mint devbox --out "$tmp/devbox-1.json" 2>"$tmp/mint.err" || code=$?
+check "mint writes the credential file" bash -c '[ "$0" = 0 ] && [ -s "$1" ]' "$code" "$tmp/devbox-1.json"
+check "the credential holds exactly role_id and secret_id" \
+  jqe 'keys == ["role_id","secret_id"]' "$tmp/devbox-1.json"
+check "the credential file is 0600" [ "$(stat -c %a "$tmp/devbox-1.json")" = 600 ]
+check "mint reports the accessor on stderr" grep -q '^secret_id_accessor ' "$tmp/mint.err"
+acc1="$(sed -n 's/^secret_id_accessor //p' "$tmp/mint.err")"
+check "the minted SecretID repeats the role's /32" \
+  bash -c 'BAO_TOKEN="$0" "$1" write -format=json auth/approle/role/host-devbox/secret-id-accessor/lookup secret_id_accessor="$2" |
+    jq -e ".data.cidr_list == [\"127.0.0.1/32\"] and .data.token_bound_cidrs == [\"127.0.0.1/32\"] and .data.expiration_time == \"0001-01-01T00:00:00Z\"" >/dev/null' \
+  "$root" "$BAO" "$acc1"
+
+status="$(login "$tmp/devbox-1.json")"
+check "devbox logs in from its /32 (200)" [ "$status" = 200 ]
+{ printf 'X-Vault-Token: '; jq -j '.auth.client_token' "$tmp/login.json"; printf '\n'; } >"$tmp/token.hdr"
+jq -j '.auth.client_token' "$tmp/login.json" >"$tmp/token"
+
+BAO_TOKEN="$(cat "$tmp/token")" "$BAO" token lookup -format=json >"$tmp/lookup.json" 2>"$tmp/lookup.err" ||
+  echo '{}' >"$tmp/lookup.json"
+echo "     bao token lookup: $(jq -c '.data | {policies, ttl, creation_ttl, explicit_max_ttl, bound_cidrs}' "$tmp/lookup.json")"
+check "bao token lookup: policies == [host-devbox], no default" \
+  jqe '.data.policies == ["host-devbox"]' "$tmp/lookup.json"
+check "bao token lookup: ttl <= 900 and creation_ttl == 900" \
+  jqe '.data.ttl <= 900 and .data.creation_ttl == 900' "$tmp/lookup.json"
+check "bao token lookup: the token is bound to 127.0.0.1/32" \
+  jqe '.data.bound_cidrs | map(if test("/") then . else . + "/32" end) == ["127.0.0.1/32"]' "$tmp/lookup.json"
+
+rootbao kv put secret/host/devbox/probe v=devbox >/dev/null
+rootbao kv put secret/host/homelab/probe v=homelab >/dev/null
+rootbao kv put secret/hosts/devbox/canary v=fleet >/dev/null
+check "devbox reads its own path (200)" [ "$(get secret/data/host/devbox/probe)" = 200 ]
+check "devbox reads its own metadata (200)" [ "$(get secret/metadata/host/devbox/probe)" = 200 ]
+check "devbox reading homelab's path gets 403" [ "$(get secret/data/host/homelab/probe)" = 403 ]
+check "devbox reading the fleet's hosts/devbox tree gets 403" \
+  [ "$(get secret/data/hosts/devbox/canary)" = 403 ]
+check "devbox cannot list its own tree (403)" \
+  [ "$(get 'secret/metadata/host/devbox?list=true')" = 403 ]
+check "devbox cannot mint itself a SecretID (403)" \
+  [ "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H @"$tmp/token.hdr" "$BAO_ADDR/v1/auth/approle/role/host-devbox/secret-id")" = 403 ]
+
+# The CIDR binding: homelab's role and SecretID are bound to 100.100.10.1/32,
+# and this login comes from 127.0.0.1.
+hosts mint homelab --out "$tmp/homelab.json" 2>/dev/null || true
+status="$(login "$tmp/homelab.json")"
+check "homelab's credential used from another address is refused ($status)" \
+  bash -c '[ "$0" = 400 ] || [ "$0" = 403 ]' "$status"
+check "the refusal names the CIDR binding" \
+  grep -qi 'address.*not.*permitted\|cidr\|source address' "$tmp/login.json"
+
+code=0
+hosts mint devbox </dev/null >/dev/null 2>&1 || code=$?
+check "mint to a pipe works (exit 0)" [ "$code" = 0 ]
+if command -v script >/dev/null 2>&1; then
+  code=0
+  (
+    export BAO_TOKEN="$root" OPENBAO_POLICY_DIR="$tmp/policies" XDG_RUNTIME_DIR="$tmp/run"
+    script -qec "bash '$SCRIPT' mint devbox" /dev/null >"$tmp/tty.out" 2>&1
+  ) || code=$?
+  check "mint refuses a terminal stdout" grep -q 'refusing to print a SecretID on a terminal' "$tmp/tty.out"
+  check "nothing that looks like a SecretID reached the terminal" \
+    bash -c '! grep -q secret_id\" "$0"' "$tmp/tty.out"
+fi
+
+# ---------------------------------------------------------------------------
+# Converge is idempotent, rotate replaces, prune refuses to empty the role.
+# ---------------------------------------------------------------------------
+
+rid="$(rootbao read -field=role_id auth/approle/role/host-devbox/role-id)"
+hosts converge devbox >/dev/null 2>&1 || true
+check "a second converge keeps the role_id" \
+  [ "$(rootbao read -field=role_id auth/approle/role/host-devbox/role-id)" = "$rid" ]
+check "a second converge keeps existing SecretIDs working" [ "$(login "$tmp/devbox-1.json")" = 200 ]
+
+code=0
+hosts prune devbox --keep not-an-accessor >/dev/null 2>&1 || code=$?
+check "prune refuses an unknown --keep" [ "$code" = 1 ]
+check "the refused prune destroyed nothing" [ "$(login "$tmp/devbox-1.json")" = 200 ]
+
+code=0
+hosts rotate devbox --out "$tmp/devbox-2.json" >/dev/null 2>"$tmp/rotate.err" || code=$?
+check "rotate exits 0" [ "$code" = 0 ]
+check "after rotate the old SecretID fails" [ "$(login "$tmp/devbox-1.json")" != 200 ]
+check "after rotate the new SecretID works (200)" [ "$(login "$tmp/devbox-2.json")" = 200 ]
+check "after rotate devbox has exactly one SecretID" \
+  [ "$(rootbao list -format=json auth/approle/role/host-devbox/secret-id | jq length)" = 1 ]
+check "rotate printed no secret" bash -c '! grep -q "$0" "$1"' \
+  "$(jq -r .secret_id "$tmp/devbox-2.json")" "$tmp/rotate.err"
+
+status_line="$(hosts status devbox 2>&1)"
+echo "     status: $status_line"
+check "status shows one SecretID and the binding" \
+  bash -c '[[ "$0" == *"secret_id_bound_cidrs=127.0.0.1/32 secret_ids=1"* ]]' "$status_line"
+
+# ---------------------------------------------------------------------------
+# `just bao-rotate` end to end, in a scratch repo with a throwaway age key:
+# mint (run locally instead of over ssh), sops create/set, read back, prune.
+# ---------------------------------------------------------------------------
+
+SOPS="${SOPS_BIN:-$(command -v sops || true)}"
+[ -n "$SOPS" ] || { [ -x "$HOME/.nix-profile/bin/sops" ] && SOPS="$HOME/.nix-profile/bin/sops"; } || true
+[ -n "$SOPS" ] || { [ -x "$REAL_HOME/.nix-profile/bin/sops" ] && SOPS="$REAL_HOME/.nix-profile/bin/sops"; } || true
+if [ -z "$SOPS" ] || ! command -v age-keygen >/dev/null 2>&1; then
+  if [ "$STRICT" = 1 ]; then
+    fail "bao-rotate end to end: sops or age-keygen missing (STRICT=1)"
+  else
+    echo "SKIP bao-rotate end to end: sops or age-keygen missing"
+  fi
+else
+  repo="$tmp/repo"
+  mkdir -p "$repo/nix/services" "$repo/secrets" "$repo/scripts"
+  cp "$REPO/nix/services/openbao.nix" "$repo/nix/services/"
+  age-keygen -o "$tmp/age.key" 2>/dev/null
+  recipient="$(age-keygen -y "$tmp/age.key")"
+  printf 'creation_rules:\n  - path_regex: (^|/)secrets/devbox\\.yaml$\n    age: >-\n      %s\n' \
+    "$recipient" >"$repo/.sops.yaml"
+
+  rotate() {
+    env BAO_TOKEN="$root" OPENBAO_POLICY_DIR="$tmp/policies" XDG_RUNTIME_DIR="$tmp/run" \
+      BAO_ROTATE_ROOT="$repo" BAO_ROTATE_SSH="" BAO_ROTATE_CMD="bash $SCRIPT" \
+      SOPS_BIN="$SOPS" SOPS_AGE_KEY_FILE="$tmp/age.key" \
+      python3 "$REPO/scripts/bao-rotate.py" "$@"
+  }
+  extract() {
+    (cd "$repo" && SOPS_AGE_KEY_FILE="$tmp/age.key" "$SOPS" decrypt --extract '["openbao-approle.json"]' secrets/devbox.yaml) >"$1" 2>/dev/null ||
+      echo '{}' >"$1"
+  }
+
+  code=0
+  rotate devbox >"$tmp/r1.out" 2>&1 || code=$?
+  check "bao-rotate devbox creates secrets/devbox.yaml (exit $code)" \
+    bash -c '[ "$0" = 0 ] && [ -s "$1" ]' "$code" "$repo/secrets/devbox.yaml"
+  check "bao-rotate prints path, bytes and sha256" \
+    grep -q '^ok secrets/devbox.yaml openbao-approle.json: [0-9]* bytes, sha256:[0-9a-f]\{16\}, verified' "$tmp/r1.out"
+  extract "$tmp/r1.json"
+  check "the sops file holds only openbao-approle.json" \
+    bash -c '[ "$(grep -E "^[^ #][^:]*:" "$0" | cut -d: -f1 | tr "\n" " ")" = "openbao-approle.json sops " ]' \
+    "$repo/secrets/devbox.yaml"
+  check "the stored credential is {role_id, secret_id}" jqe 'keys == ["role_id","secret_id"]' "$tmp/r1.json"
+  check "bao-rotate printed no secret" bash -c '! grep -qF "$0" "$1"' \
+    "$(jq -r .secret_id "$tmp/r1.json")" "$tmp/r1.out"
+  check "the stored credential logs in (200)" [ "$(login "$tmp/r1.json")" = 200 ]
+  check "the rotate pruned every other SecretID" \
+    [ "$(rootbao list -format=json auth/approle/role/host-devbox/secret-id | jq length)" = 1 ]
+
+  code=0
+  rotate devbox >"$tmp/r2.out" 2>&1 || code=$?
+  extract "$tmp/r2.json"
+  check "a second bao-rotate re-encrypts with sops set (exit $code)" [ "$code" = 0 ]
+  check "after bao-rotate the old SecretID fails" [ "$(login "$tmp/r1.json")" != 200 ]
+  check "after bao-rotate the new SecretID works (200)" [ "$(login "$tmp/r2.json")" = 200 ]
+
+  code=0
+  out="$(rotate mumbai 2>&1)" || code=$?
+  check "bao-rotate refuses a fleet host" \
+    bash -c '[ "$0" = 1 ] && [[ "$1" == *"not a workstation host"* ]]' "$code" "$out"
+  code=0
+  out="$(rotate macbook 2>&1)" || code=$?
+  check "bao-rotate refuses a host whose .sops.yaml rule is not there yet" \
+    bash -c '[ "$0" = 1 ] && [[ "$1" == *"no .sops.yaml rule matches secrets/macbook.yaml"* ]]' "$code" "$out"
+  n="$(rootbao list -format=json auth/approle/role/host-macbook/secret-id 2>/dev/null | jq length 2>/dev/null || true)"
+  check "the refusals minted nothing for macbook" [ "${n:-0}" = 0 ]
+fi
+
+elapsed=$(($(date +%s) - started))
+echo
+if [ "$FAIL" -gt 0 ]; then
+  echo "bao-hosts: $FAIL failed, $PASS passed (${elapsed}s)"
+  exit 1
+fi
+echo "bao-hosts: $PASS passed, 0 failed (${elapsed}s)"
