@@ -71,8 +71,8 @@ These files describe past work and keep their meaning; only the literal names ch
   became `<the push-deploy script>:`, and the brackets mark the edit.
 
 - `tests/stubs/rex/flake.nix` (arrived from nix-common-core #631 while this step was open): one
-  comment phrase, "every system the fleet targets", now reads "every system the fleet runs on",
-  because the regex `fleet.targets` matched it.
+  comment phrase now reads "every system the fleet runs on"; its old wording matched the step's
+  grep, whose `.` matches any character.
 
 `docs/evidence` and `docs/rollouts` are untouched.
 
