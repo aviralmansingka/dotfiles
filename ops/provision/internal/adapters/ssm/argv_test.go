@@ -88,8 +88,8 @@ func TestCommandRenderRefusesShellMetacharacters(t *testing.T) {
 // the bytes that still have to be gone.
 func TestCommandRenderAcceptsAFlakeReference(t *testing.T) {
 	t.Parallel()
-	updated := "git+https://github.com/example/dotfiles?rev=0123456789abcdef0123456789abcdef01234567#homeConfigurations.remote-mumbai.activationPackage"
-	attribute := "git+https://github.com/example/dotfiles/archive/0123456789abcdef0123456789abcdef01234567.tar.gz#homeConfigurations.remote-mumbai.activationPackage"
+	updated := "git+https://github.com/example/dotfiles?rev=0123456789abcdef0123456789abcdef01234567#fleet"
+	attribute := "git+https://github.com/example/dotfiles/archive/0123456789abcdef0123456789abcdef01234567.tar.gz#fleet"
 	for _, arg := range []string{updated, attribute} {
 		arg := arg
 		t.Run("accepted", func(t *testing.T) {

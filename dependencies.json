@@ -68,9 +68,10 @@
     "macos": {
       "build-essential": null,
       "python3-pip": null,
-      "awscli": "awscli",
+      "awscli": null,
       "bun": "bun",
-      "neovim": null
+      "neovim": null,
+      "terraform": null
     }
   },
   "os_specific": {

@@ -146,7 +146,7 @@ in
         # Cloud CLIs, declared once for every host. The split this replaces was
         # accidental: devbox carried awscli2 and terraform, probe carried
         # awscli2, and the Mac carried neither except aws via the Brewfile. One
-        # list here means `just deploy <target>` installs the same two CLIs
+        # list here means `just switch` on any host installs the same two CLIs
         # everywhere, and no host module re-declares one. terraform is unfree
         # (BUSL) like the CLI above, which is why it needs the same
         # config.allowUnfree.

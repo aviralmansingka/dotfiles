@@ -368,7 +368,7 @@ func TestDeployProfileAddressesTheHostByInstanceID(t *testing.T) {
 		Name:       "rex-1",
 		Profile:    "rex",
 		ResourceID: testInstanceID,
-		FlakeRef:   "github:owner/repo/" + strings.Repeat("a", 40) + "#homeConfigurations.rex.activationPackage",
+		FlakeRef:   "github:owner/repo/" + strings.Repeat("a", 40),
 	})
 	if err != nil {
 		t.Fatalf("DeployProfile: %v", err)

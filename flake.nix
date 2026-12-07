@@ -72,46 +72,5 @@
         x86_64-linux.pi = nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/packages/pi { };
         aarch64-darwin.pi = nixpkgs.legacyPackages.aarch64-darwin.callPackage ./nix/packages/pi { };
       };
-
-      fleet.hosts = fleet.hostNames;
-
-      fleet.targets = {
-        homelab = {
-          kind = "home-manager";
-          attr = "remote";
-          system = "x86_64-linux";
-          ssh = "homelab";
-          localNames = [ "homelab" ];
-        };
-        devbox = {
-          kind = "home-manager";
-          attr = "remote-devbox";
-          system = "x86_64-linux";
-          ssh = "devbox";
-          localNames = [ "devbox" "srv717581" ];
-          managedUser = "aviral";
-        };
-        probe = {
-          kind = "home-manager";
-          attr = "remote-probe";
-          system = "x86_64-linux";
-          ssh = "probe";
-          localNames = [ "probe" ];
-        };
-        mumbai = {
-          kind = "home-manager";
-          attr = "remote-mumbai";
-          system = "x86_64-linux";
-          ssh = "mumbai";
-          localNames = [ "mumbai" ];
-        };
-        mac = {
-          kind = "home-manager";
-          attr = "macbook";
-          system = "aarch64-darwin";
-          ssh = "mac";
-          localNames = [ "mac" "macbook" ];
-        };
-      };
     };
 }

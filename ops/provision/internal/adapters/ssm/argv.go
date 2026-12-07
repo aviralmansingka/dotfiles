@@ -26,7 +26,7 @@ type command []string
 // `>`, `(`, `)`, `\`, `*`, `~`, `!`, `{`, `}`, or `^`. `#`, `?`, `=`, `+`, `,`,
 // `%`, `@`, `:`, `/`, `.`, `_`, and `-` stay, because flake references, store
 // paths, and env assignments need them. `#` stays because a flake attribute path
-// needs it (`...#homeConfigurations.remote-mumbai.activationPackage`), and `?`
+// needs it (`<ref>#fleet`), and `?`
 // stays because a flake reference carries its query (`git+https://...?rev=...`);
 // both are inert inside a quoted word, and neither can start a new word, a
 // command, or an expansion on its own.

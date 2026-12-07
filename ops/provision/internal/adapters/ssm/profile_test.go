@@ -24,13 +24,11 @@ const (
 	// generation reports.
 	otherRevision = "0a1b2c3d4e5f60718293a4b5c6d7e8f900112233"
 	// flakeRef is a fully qualified, deployable target in the catalog's own shape:
-	// `git+https` with the pin as a `?rev=` query and an attribute fragment. A
-	// relative reference is refused before any remote call, because a host has no
-	// checkout to resolve it against.
-	flakeRef = "git+https://github.com/aviralmansingka/dotfiles?rev=" + deployRevision + "#homeConfigurations.remote-mumbai.activationPackage"
-	// flakeTargetRef is flakeRef without its fragment: what `nix flake metadata`
-	// resolves and what bootstrap.sh is handed (it appends its own fragments).
-	flakeTargetRef = "git+https://github.com/aviralmansingka/dotfiles?rev=" + deployRevision
+	// `git+https` with the pin as a `?rev=` query and no fragment. It is what
+	// `nix flake metadata` resolves and what bootstrap.sh is handed (it appends
+	// its own fragments). A relative reference, or one with a fragment, is refused
+	// before any remote call.
+	flakeRef = "git+https://github.com/aviralmansingka/dotfiles?rev=" + deployRevision
 	// bootstrapURL is scripts/bootstrap.sh at the pinned revision.
 	bootstrapURL = "https://raw.githubusercontent.com/aviralmansingka/dotfiles/" + deployRevision + "/scripts/bootstrap.sh"
 	// bootstrapPath is where the deploy stores that script on the host.
