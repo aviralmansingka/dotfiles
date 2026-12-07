@@ -188,7 +188,11 @@
     ".pi/agent/prompts/tb.md",
     ".pi/agent/prompts/worktree.md",
     ".pi/agent/themes/gruvbox-material.json",
-    ".ssh/config"
+    ".ssh/config",
+    ".terminfo/72/rex",
+    ".terminfo/78/xterm-rex",
+    ".terminfo/r/rex",
+    ".terminfo/x/xterm-rex"
   ],
   "launchdAgents": [],
   "packages": [
