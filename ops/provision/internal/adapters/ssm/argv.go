@@ -86,21 +86,3 @@ func validateArg(arg string) error {
 	}
 	return nil
 }
-
-// validated normalizes an argv that arrives from configuration rather than from
-// this package's own constants, so a bad switch command fails at construction
-// instead of at the first deploy.
-func validateArgv(argv []string) error {
-	if len(argv) == 0 {
-		return errors.New("ssm: refusing an empty argument array")
-	}
-	for _, arg := range argv {
-		if arg == "" {
-			return errors.New("ssm: refusing an empty argument array element")
-		}
-		if err := validateArg(arg); err != nil {
-			return err
-		}
-	}
-	return nil
-}
