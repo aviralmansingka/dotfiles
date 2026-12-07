@@ -33,6 +33,24 @@ Usage (from anywhere inside the repo):
 The outputs are discovered from the flake (`homeConfigurations`), never listed
 here, so a renamed or added output is noticed by --check.
 
+Which rex: the `rex` input is a tarball behind a host that offline and sandboxed
+machines cannot reach, so the dump may evaluate against the stub flake in
+tests/stubs/rex instead (`--override-input rex path:./tests/stubs/rex`). The
+rule, reusable by any script that evaluates the flake:
+
+    FLEET_REX_STUB=1    always use the stub
+    FLEET_REX_STUB=0    always use the locked input (fails if it cannot be fetched)
+    unset/other         use the locked input when it is already in the local
+                        store, else the stub. "In the store" means the fixed
+                        path of flake.lock's nodes.rex.locked.narHash,
+                        `nix-store --print-fixed-path --recursive sha256
+                        <narHash> source`, passes `nix-store --check-validity`
+                        (offline, no evaluation).
+
+One line on stderr names the choice. The stub mirrors the real module's dump
+shape (a `rex` package, a `rex.service` user unit), so baselines are the same
+either way as long as the real module keeps that shape.
+
 --check: the expected dump of output O is DIR/<from>.json (from = O unless the
 deltas say otherwise) with DIR/approved-deltas.json applied. Actual must equal
 expected exactly; every flake output needs an expected dump, and every baseline
@@ -148,6 +166,47 @@ def nix_bin() -> str:
     return ""
 
 
+REX_STUB = "tests/stubs/rex"
+
+
+def rex_in_store(root: Path) -> tuple[bool, str]:
+    """Is the locked `rex` input already a valid store path? (offline check)"""
+    try:
+        lock = json.loads((root / "flake.lock").read_text())
+        nar_hash = lock["nodes"]["rex"]["locked"]["narHash"]
+    except (OSError, ValueError, KeyError) as e:
+        return False, f"no locked rex narHash ({e})"
+    store_tool = str(Path(nix_bin()).with_name("nix-store"))
+    fixed = subprocess.run(
+        [store_tool, "--print-fixed-path", "--recursive", "sha256", nar_hash, "source"],
+        capture_output=True,
+        text=True,
+    )
+    if fixed.returncode != 0:
+        return False, "could not compute the locked rex store path"
+    path = fixed.stdout.strip()
+    valid = subprocess.run([store_tool, "--check-validity", path], capture_output=True)
+    return valid.returncode == 0, path
+
+
+def rex_args(root: Path) -> list[str]:
+    """Extra `nix eval` arguments selecting the rex flake (see docstring)."""
+    mode = os.environ.get("FLEET_REX_STUB", "")
+    if mode == "1":
+        use_stub, why = True, "FLEET_REX_STUB=1"
+    elif mode == "0":
+        use_stub, why = False, "FLEET_REX_STUB=0"
+    else:
+        present, path = rex_in_store(root)
+        use_stub = not present
+        why = f"locked input in store: {path}" if present else f"locked input not in store: {path}"
+    if use_stub:
+        print(f"nix-profile-dump: rex = stub ./{REX_STUB} ({why})", file=sys.stderr)
+        return ["--override-input", "rex", f"path:./{REX_STUB}"]
+    print(f"nix-profile-dump: rex = locked flake input ({why})", file=sys.stderr)
+    return []
+
+
 def norm(s: str) -> str:
     return STORE_HASH.sub("/nix/store/", STORE_SOURCE.sub("./", s))
 
@@ -175,6 +234,7 @@ def evaluate(root: Path, only: list[str] | None) -> dict[str, dict]:
         "eval",
         "--json",
         "--no-write-lock-file",
+        *rex_args(root),
         f"{root}#homeConfigurations",
         "--apply",
         apply,
