@@ -1,0 +1,154 @@
+package holotable
+
+import (
+	"context"
+	"fmt"
+
+	"mission.local/prototype/internal/ports/bus"
+)
+
+// DemoUser is the human the demo store is written for. Run the demo with
+// USER=aviral (and no --as) to see it from the human's seat.
+const DemoUser = "aviral"
+
+// DemoActors are the actors the demo seed posts as.
+var DemoActors = []string{
+	"aviral",
+	"aviral/commander",
+	"aviral/captain-bus-store",
+	"aviral/captain-holotable-comms",
+	"aviral/trooper-bus-store-1",
+	"aviral/trooper-holotable-1",
+	"aviral/judge-bus-store-1",
+}
+
+// DemoChannels are the channels the demo seed creates.
+var DemoChannels = []string{"general", "commander", "m/dotfiles/bus-store", "m/dotfiles/holotable-comms"}
+
+// demoPost is one scripted post. key names a root so later posts can reply to
+// it with re; a reply inherits its channel from the root.
+type demoPost struct {
+	author, channel, key, re, text string
+	labels                         map[string]string
+}
+
+func step(s string) map[string]string { return map[string]string{"step": s} }
+func decision(s string) map[string]string {
+	l := map[string]string{"kind": "decision"}
+	if s != "" {
+		l["step"] = s
+	}
+	return l
+}
+
+const (
+	human  = "aviral"
+	cmdr   = "aviral/commander"
+	capBS  = "aviral/captain-bus-store"
+	capHC  = "aviral/captain-holotable-comms"
+	trpBS  = "aviral/trooper-bus-store-1"
+	trpHT  = "aviral/trooper-holotable-1"
+	judgBS = "aviral/judge-bus-store-1"
+	chBS   = "m/dotfiles/bus-store"
+	chHC   = "m/dotfiles/holotable-comms"
+)
+
+// demoScript is written in posting order: an actor is seen once it has posted,
+// so every @mention names an actor with an earlier post.
+var demoScript = []demoPost{
+	{author: human, channel: "general", key: "kickoff", text: "Morning. Two missions today: bus-store lands the chat store, holotable-comms builds the TUI on top of it."},
+	{author: cmdr, re: "kickoff", text: "Ack. Deploying captains for both. Bus-store goes first; holotable waits on the port freeze."},
+	{author: capBS, channel: chBS, key: "bs-plan", text: "Captain on deck. Plan: S01 port, S02 SQLite adapter, S03 CLI verbs.", labels: step("S01")},
+	{author: capHC, channel: chHC, key: "hc-plan", text: "Captain on deck. Holding until the bus port is frozen; reading the Vercel board for its shape."},
+	{author: cmdr, re: "kickoff", text: "@captain-bus-store @captain-holotable-comms status by end of day, please."},
+	{author: judgBS, channel: chBS, key: "judge-open", text: "Judge seat open for bus-store. I review against the acceptance, not taste."},
+	{author: trpBS, channel: chBS, key: "s01", text: "S01: drafted Store with Post, Read, Channels and Inbox. Threads are one level deep: replies point at the root.", labels: step("S01")},
+	{author: capBS, re: "s01", text: "Good. @judge-bus-store-1 can you review the threading rule before I accept?", labels: step("S01")},
+	{author: judgBS, re: "s01", text: "Threading is fine. One concern: ReplyTo must never pick the thread, or quoting breaks it. Add a test.", labels: step("S01")},
+	{author: trpBS, re: "s01", text: "Added a test that ReplyTo does not select the thread. Green.", labels: step("S01")},
+	{author: capBS, re: "s01", text: "Accepted. Decision: threads are one level; ReplyTo is quote-only.", labels: decision("S01")},
+	{author: capBS, channel: chBS, key: "s02", text: "S02 kicking off: SQLite via modernc, WAL, a 10s busy timeout. @trooper-bus-store-1 you have it.", labels: step("S02")},
+	{author: trpBS, re: "s02", text: "On it. Question: is the idempotency key scoped per author or global?", labels: step("S02")},
+	{author: capBS, re: "s02", text: "Per author. The same key with a different payload is a conflict, not a silent duplicate.", labels: decision("S02")},
+	{author: trpBS, re: "s02", text: "Done. Wait polls data_version every 50ms, so it sees writes from other processes.", labels: step("S02")},
+	{author: judgBS, re: "s02", text: "Ran the conformance suite against two handles. ConcurrentWriters passes. Approve.", labels: step("S02")},
+	{author: cmdr, channel: "commander", key: "daily", text: "Daily: bus-store is at S02 review, holotable-comms is blocked on the port freeze. No escalations."},
+	{author: human, re: "daily", text: "Thanks. Freeze the port after S02 lands; I don't want the UI chasing it."},
+	{author: cmdr, re: "daily", text: "Freezing after S02. @captain-holotable-comms you're clear to start S01 tomorrow.", labels: decision("")},
+	{author: capHC, re: "hc-plan", text: "Freeze confirmed. Starting S01: shell, layout, keymap, demo store.", labels: step("S01")},
+	{author: trpHT, channel: chHC, key: "frame", text: "Frame sketch: sidebar | main + composer | thread pane, status bar on the last row. Does it fit 80x24?", labels: step("S01")},
+	{author: capHC, re: "frame", text: "It must fit 80x24. The thread pane narrows first; the sidebar keeps at least 18 columns.", labels: decision("S01")},
+	{author: trpHT, re: "frame", text: "Keymap: one table drives dispatch and the ? overlay, so the help cannot drift.", labels: step("S01")},
+	{author: capHC, re: "frame", text: "Yes. Vim-flavoured: j/k, gg/G, ctrl+d/u, and tab or ctrl+h/l between panes.", labels: step("S01")},
+	{author: trpHT, channel: chHC, key: "seed", text: "Demo seed: about 40 messages across four channels, through the port only. No SQL in the UI.", labels: step("S01")},
+	{author: capHC, re: "seed", text: "@trooper-holotable-1 keep it realistic: real actors, and decisions labelled kind=decision.", labels: step("S01")},
+	{author: trpHT, re: "seed", text: "Will do. The seeder is exported so the tapes and the tests share it.", labels: step("S01")},
+	{author: human, channel: "general", key: "labels", text: "Reminder: label step chatter step=S0N, and anything we'd regret forgetting kind=decision."},
+	{author: capBS, re: "labels", text: "Noted for bus-store."},
+	{author: capHC, re: "labels", text: "Same for holotable."},
+	{author: capBS, channel: chBS, key: "s03", text: "S03: CLI verbs whoami, actors, channels, post, reply, read. --as picks the profile.", labels: step("S03")},
+	{author: trpBS, re: "s03", text: "@judge-bus-store-1 ready for review: JSON envelopes, and data.next on every read.", labels: step("S03")},
+	{author: judgBS, re: "s03", text: "One nit: --mark should advance each channel, not one global cursor. Otherwise approve.", labels: step("S03")},
+	{author: trpBS, re: "s03", text: "Fixed: --mark now advances each channel's read position.", labels: step("S03")},
+	{author: cmdr, channel: "commander", key: "merge", text: "@captain-bus-store the merge window is tonight. Anything blocking?"},
+	{author: capBS, re: "merge", text: "Nothing blocking. The judge approved S03 with one nit, fixed."},
+	{author: cmdr, re: "merge", text: "Merging after the tape renders.", labels: decision("")},
+	{author: trpHT, channel: "general", text: "The holotable shell is up on the demo store. Tape coming."},
+	{author: judgBS, channel: chBS, text: "Judge summary: S01 to S03 approved, three decisions recorded."},
+	{author: human, re: "frame", text: "Looks right. Keep the colours quiet."},
+	{author: cmdr, channel: "general", text: "Weekly: two missions active. Each mission channel keeps its own decision log; filter on kind=decision."},
+}
+
+// SeedDemo fills an empty store with a realistic mission conversation through
+// the bus port only: seven actors, four channels, threads with replies,
+// @mentions, and step and decision labels.
+func SeedDemo(ctx context.Context, s bus.Store) error {
+	for _, ch := range DemoChannels {
+		if err := s.CreateChannel(ctx, ch, false, human); err != nil {
+			return fmt.Errorf("seed channel %s: %w", ch, err)
+		}
+	}
+	follows := []struct {
+		actor string
+		t     bus.FollowTarget
+	}{
+		{human, bus.FollowTarget{Channel: "general"}},
+		{human, bus.FollowTarget{Channel: "commander"}},
+		{cmdr, bus.FollowTarget{Channel: chBS}},
+		{cmdr, bus.FollowTarget{Channel: chHC}},
+		{capBS, bus.FollowTarget{Channel: chBS}},
+		{capHC, bus.FollowTarget{Channel: chHC}},
+	}
+	for _, f := range follows {
+		if err := s.Follow(ctx, f.actor, f.t); err != nil {
+			return fmt.Errorf("seed follow: %w", err)
+		}
+	}
+	roots := map[string]int64{}
+	for i, p := range demoScript {
+		actors, err := s.Actors(ctx)
+		if err != nil {
+			return err
+		}
+		mentions, err := bus.ResolveMentions(p.author, p.text, actors)
+		if err != nil {
+			return fmt.Errorf("seed post %d: %w", i+1, err)
+		}
+		in := bus.PostInput{Channel: p.channel, Author: p.author, Text: p.text, Labels: p.labels, Mentions: mentions}
+		if p.re != "" {
+			root, ok := roots[p.re]
+			if !ok {
+				return fmt.Errorf("seed post %d: unknown thread %q", i+1, p.re)
+			}
+			in.Re = root
+		}
+		res, err := s.Post(ctx, in)
+		if err != nil {
+			return fmt.Errorf("seed post %d: %w", i+1, err)
+		}
+		if p.key != "" {
+			roots[p.key] = res.Message.ID
+		}
+	}
+	return nil
+}

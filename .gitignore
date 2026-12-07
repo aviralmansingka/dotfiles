@@ -64,3 +64,6 @@ keys.txt
 
 # TB URL Router build output (scripts/install-tb-router rebuilds it)
 /macos/tb-url-router/build/
+
+# VHS tape renders (go/mission/tapes/*.tape).
+/go/mission/tapes/out/

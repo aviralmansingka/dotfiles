@@ -83,6 +83,7 @@ const help = `mission — work that survives the agent
       [--handle REPO/SLUG] [--width 128] [--height 42] [--color]
 
 ` + busHelp + `
+` + holotableHelp + `
 Global: --vault PATH (default $MISSION_VAULT or ~/vault), --json, --as PROFILE
 All data commands return one JSON envelope. No command specified: list missions.
 --json guarantees JSON on stdout, even in a terminal, and disables prompts.
@@ -133,6 +134,10 @@ func execute(argv []string) int {
 	if isBusCommand(a.At(0)) {
 		// Chat uses its own SQLite store and never opens the mission vault.
 		return cmdBus(a, e)
+	}
+	if a.At(0) == "holotable" || a.At(0) == "holo" {
+		// The chat TUI also reads only the bus store, never the vault.
+		return cmdHolotable(a, e)
 	}
 	if e != nil {
 		return emit(nil, e)
