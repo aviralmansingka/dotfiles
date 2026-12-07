@@ -26,6 +26,12 @@ let
   # AeroSpace runs. AeroSpace hooks get a bare PATH, so this ships a wrapper
   # with python3 in it instead of a shim that would need `uv`.
   tasktrace = pkgs.callPackage ../../pkgs/tasktrace.nix { };
+
+  # `bao-exec PATH -- COMMAND`: read one OpenBao KV entry into one command's
+  # environment (mission openbao-secret-delivery, S03). Every host gets it,
+  # because every host has (or will have) an access file. It moves to the core
+  # module after the nix-common-core rename.
+  bao-exec = (import ../../lib/bao-exec.nix { inherit lib pkgs; }).package;
 in
 
 {
@@ -43,6 +49,7 @@ in
     [
       tb-vim
       tasktrace
+      bao-exec
     ]
     ++ lib.optional (rataflow-view != null) rataflow-view
     ++ (

@@ -54,7 +54,8 @@ Scripts, configs, infra (job `scripts-tests` + `ops-tests`):
 | Host bootstrap (Nix, profile file, first switch) | test-bootstrap.sh | see docs/ci-tests/bootstrap.md | 0.2 s |
 | Fleet secrets (sops) | test-sops-secrets.py | see docs/ci-tests/sops-secrets.md | 0.07 s |
 | OpenBao listeners + tailnet Serve | test-openbao-listeners.py | see docs/ci-tests/openbao-listeners.md (SKIPs without Nix) | ~2 s warm |
-| OpenBao per-host AppRoles + bao-rotate | test-bao-hosts.sh | see docs/ci-tests/bao-hosts.md (SKIPs without bao) | ~6 s |
+| OpenBao per-host AppRoles + bao-rotate | test-bao-hosts.sh | see docs/ci-tests/bao-hosts.md (SKIPs without bao) | ~8 s |
+| bao-exec (one KV entry into one command) | test-bao-exec.sh | see docs/ci-tests/bao-exec.md (SKIPs without bao) | ~11 s |
 | quicknote CLI + Rex chord | test-quicknote.sh | see docs/ci-tests/quicknote.md | 2 s warm |
 | Rex review layer + chord | test-rex-review.sh | see docs/ci-tests/rex-review.md | under 0.1 s |
 | tasktrace collector + waterfall | test-tasktrace.py | see docs/ci-tests/tasktrace.md | ~10 s (pytest suite included) |
@@ -110,7 +111,7 @@ export JITI_PATH=/tmp/ci-jiti/node_modules/jiti/lib/jiti.cjs \
 
 ## Index of domain docs
 
-bao-hosts · ci-meta · config-lint · install-smoke · journal · just-build · mermaid · nvim ·
+bao-exec · bao-hosts · ci-meta · config-lint · install-smoke · journal · just-build · mermaid · nvim ·
 nvim-ask · nvim-autoread · nvim-dap · nvim-markdown · nvim-octo · nvim-picker ·
 nvim-plugin-configs · nvim-send · nvim-ui-shape · nvim-workspaces · openbao-listeners · ops ·
 pi-dev · pi-mcp-adapter-patch · practice · python-tool · rataflow · renderer · repo-config · repo-parity ·

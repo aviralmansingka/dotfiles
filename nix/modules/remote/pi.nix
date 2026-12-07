@@ -28,15 +28,23 @@
 { config, lib, pkgs, ... }:
 
 let
-  # sops-nix's own per-user path for a secret named after the file: the same
-  # `~/.config/sops-nix/secrets/<name>` convention the `pi-*.env` units and
-  # `pi-mcp-oauth.env` in `nix/modules/remote/homelab.nix` use.
-  openGatewayEnv = "${config.home.homeDirectory}/.config/sops-nix/secrets/pi-opengateway.env";
+  cfg = config.fleet.pi;
+
+  # The address and the package (nix/lib/bao-exec.nix): the Serve name, because
+  # every host role is bound to the host's tailnet /32 as Serve forwards it.
+  baoExec = import ../../lib/bao-exec.nix { inherit lib pkgs; };
 
   # The CLI. `nix/packages/pi` builds it from the npm package at the version the
-  # lock file pins; the wrapper is the only reader of the Open Gateway key, so
-  # the value never reaches a shell environment, another process, or the store.
-  pi = pkgs.callPackage ../../packages/pi { sopsEnvFile = openGatewayEnv; };
+  # lock file pins. With a KV path set, its wrapper runs node through
+  # `bao-exec`, the only reader of the Open Gateway key, so the value never
+  # reaches a file, a shell environment, another process, or the store.
+  pi = pkgs.callPackage ../../packages/pi (
+    lib.optionalAttrs (cfg.openGatewayKvPath != "") {
+      baoExecPath = cfg.openGatewayKvPath;
+      baoExec = baoExec.package;
+      baoAddr = baoExec.addr;
+    }
+  );
 
   # One `home.file` entry per tracked file under a directory, named by its path
   # relative to that directory. Whole trees are linked rather than a hand-kept
@@ -65,37 +73,51 @@ let
   ];
 in
 {
-  home.packages = [ pi ];
+  # Mission openbao-secret-delivery, S03: the KV path (under `secret/`) holding
+  # OPENGATEWAY_API_KEY. A host sets it once its role can read the path
+  # (homelab.nix); every other host leaves it empty and runs pi keyless, as
+  # before. The sops key `pi-opengateway.env` stays declared on the lab until the
+  # owner retires it.
+  options.fleet.pi.openGatewayKvPath = lib.mkOption {
+    type = lib.types.str;
+    default = "";
+    example = "shared/opengateway";
+    description = "KV v2 path under secret/ that pi reads OPENGATEWAY_API_KEY from through bao-exec; empty for none.";
+  };
 
-  home.file =
-    linkTree ".pi/agent/extensions" ../../../pi/.pi/agent/extensions
-    // linkTree ".pi/agent/prompts" ../../../pi/.pi/agent/prompts
-    // linkTree ".pi/agent/themes" ../../../pi/.pi/agent/themes
-    // linkTree ".agents/skills" ../../../agents/.agents/skills
-    // {
-      ".pi/agent/keybindings.json".source = ../../../pi/.pi/agent/keybindings.json;
-      ".pi/agent/APPEND_SYSTEM.md".source = ../../../pi/.pi/agent/APPEND_SYSTEM.md;
-    };
+  config = {
+    home.packages = [ pi ];
 
-  # Materialize the two files Pi writes. The stamp holds the hash of the base
-  # that was copied last time, so a switch replaces a live file only when the
-  # checked-in base changed — a host's own model or settings edits survive an
-  # unchanged base instead of being reset on every activation.
-  home.activation.piAgentSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    pi_agent_dir="$HOME/.pi/agent"
-    run mkdir -p "$pi_agent_dir"
+    home.file =
+      linkTree ".pi/agent/extensions" ../../../pi/.pi/agent/extensions
+      // linkTree ".pi/agent/prompts" ../../../pi/.pi/agent/prompts
+      // linkTree ".pi/agent/themes" ../../../pi/.pi/agent/themes
+      // linkTree ".agents/skills" ../../../agents/.agents/skills
+      // {
+        ".pi/agent/keybindings.json".source = ../../../pi/.pi/agent/keybindings.json;
+        ".pi/agent/APPEND_SYSTEM.md".source = ../../../pi/.pi/agent/APPEND_SYSTEM.md;
+      };
 
-    # $1 base (a store path), $2 live path, $3 mode, $4 hash of the base.
-    sync_pi_file() {
-      stamp="$pi_agent_dir/.$(basename "$2").base"
-      if [ ! -e "$2" ] || [ "$(cat "$stamp" 2>/dev/null)" != "$4" ]; then
-        run install -m "$3" "$1" "$2"
-        printf '%s\n' "$4" > "$stamp"
-      fi
-    }
+    # Materialize the two files Pi writes. The stamp holds the hash of the base
+    # that was copied last time, so a switch replaces a live file only when the
+    # checked-in base changed — a host's own model or settings edits survive an
+    # unchanged base instead of being reset on every activation.
+    home.activation.piAgentSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      pi_agent_dir="$HOME/.pi/agent"
+      run mkdir -p "$pi_agent_dir"
 
-    ${lib.concatMapStringsSep "\n" (
-      target: ''sync_pi_file ${target.base} "$HOME/${target.live}" ${target.mode} ${builtins.hashFile "sha256" target.base}''
-    ) syncTargets}
-  '';
+      # $1 base (a store path), $2 live path, $3 mode, $4 hash of the base.
+      sync_pi_file() {
+        stamp="$pi_agent_dir/.$(basename "$2").base"
+        if [ ! -e "$2" ] || [ "$(cat "$stamp" 2>/dev/null)" != "$4" ]; then
+          run install -m "$3" "$1" "$2"
+          printf '%s\n' "$4" > "$stamp"
+        fi
+      }
+
+      ${lib.concatMapStringsSep "\n" (
+        target: ''sync_pi_file ${target.base} "$HOME/${target.live}" ${target.mode} ${builtins.hashFile "sha256" target.base}''
+      ) syncTargets}
+    '';
+  };
 }
