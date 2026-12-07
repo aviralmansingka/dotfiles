@@ -91,7 +91,7 @@ Budget is 5 s.
 
 5/5 checks pass on the shipped tree: `secrets/` holds two YAML files, both
 carry a `sops:` block, both are within their key sets (devbox, macbook and
-homelab's `openbao-approle.json` reported pending owner), three declared names (`pi-stt-worker.env`,
+homelab's `openbao-approle.json` reported pending owner), seven declared names (among them `pi-stt-worker.env`,
 `pi-telegram.env`, `pi-whatsapp.env`) resolve to keys in
 `secrets/homelab.yaml`, and the guard exits 0. `--selftest` matches all
 eleven cases.

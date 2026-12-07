@@ -39,6 +39,13 @@ loopback port, runs the script and the template against it, and kills it.
   tree, and minting a SecretID.
 - **CIDR binding.** homelab's credential, bound to a tailnet /32, is refused
   from 127.0.0.1 (400, "source address … unauthorized").
+- **Fleet service token.** The `fleetProvisionServicePolicy` text of
+  `nix/services/openbao.nix` is rendered as Nix would and loaded. It has no
+  `auth/approle/role/*` rule and has `auth/approle/role/fleet-host-*`. A token
+  carrying it gets 403 when it mints a SecretID for `host-homelab`, rebinds
+  that role's CIDRs, or reads its role-id, and the CIDRs stay as they were. The
+  same token creates, reads, mints a SecretID for, and deletes
+  `fleet-host-test01`.
 - **No terminal leak.** `mint` refuses a tty stdout (`script`) and works into a
   pipe.
 - **Rotate.** A second converge keeps the role_id and the existing SecretIDs.
@@ -68,10 +75,11 @@ Budget is 60 s.
 
 ## Coverage result
 
-57/57 pass with OpenBao 2.7.3 (nixpkgs pins 2.7.2). Each of these breaks
+68/68 pass with OpenBao 2.7.3 (nixpkgs pins 2.7.2). Each of these breaks
 fails it with named checks: token_max_ttl set to 1h, the CIDR bindings dropped
-(converge passes, and `mint` refuses the unbound role), and the policy widened
-to `secret/data/host/*` with `list`.
+(converge passes, and `mint` refuses the unbound role), the policy widened
+to `secret/data/host/*` with `list`, and the fleet service grant widened back
+to `auth/approle/role/*`.
 
 ## Known gaps
 

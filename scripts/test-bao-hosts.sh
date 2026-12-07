@@ -303,6 +303,54 @@ check "status shows one SecretID and the binding" \
   bash -c '[[ "$0" == *"secret_id_bound_cidrs=127.0.0.1/32 secret_ids=1"* ]]' "$status_line"
 
 # ---------------------------------------------------------------------------
+# The fleet provisioning service's management token stays on its own
+# `fleet-host-*` roles. The policy is the one nix/services/openbao.nix renders
+# (`fleetProvisionServicePolicy`), lifted out of the Nix indented string the way
+# Nix strips it, so the server judges the shipped text, not a copy.
+# ---------------------------------------------------------------------------
+
+python3 - "$REPO/nix/services/openbao.nix" >"$tmp/policies/fleet-provision-service.hcl" <<'PY'
+import sys, textwrap
+src = open(sys.argv[1]).read()
+marker = "fleetProvisionServicePolicy = ''"
+start = src.index(marker) + len(marker)
+end = src.index("'';", start)
+sys.stdout.write(textwrap.dedent(src[start:end]).lstrip("\n"))
+PY
+check "the rendered fleet-provision-service policy has no auth/approle/role/* rule" \
+  bash -c '! grep -q "^path \"auth/approle/role/\*\"" "$0"' "$tmp/policies/fleet-provision-service.hcl"
+check "the rendered fleet-provision-service policy grants auth/approle/role/fleet-host-*" \
+  grep -q '^path "auth/approle/role/fleet-host-\*"' "$tmp/policies/fleet-provision-service.hcl"
+rootbao policy write fleet-provision-service "$tmp/policies/fleet-provision-service.hcl" >/dev/null
+rootbao token create -policy=fleet-provision-service -no-default-policy -ttl=10m \
+  -field=token >"$tmp/fleet.token"
+{ printf 'X-Vault-Token: '; cat "$tmp/fleet.token"; printf '\n'; } >"$tmp/fleet.hdr"
+
+fleet_req() { # method, path, [json body]; prints the status code
+  curl -sS -o "$tmp/fleet.json" -w '%{http_code}' -X "$1" -H @"$tmp/fleet.hdr" \
+    -H 'Content-Type: application/json' --data-binary "${3:-{\}}" "$BAO_ADDR/v1/$2"
+}
+check "fleet token minting a SecretID for host-homelab gets 403" \
+  [ "$(fleet_req POST auth/approle/role/host-homelab/secret-id)" = 403 ]
+check "fleet token rebinding the host-homelab role gets 403" \
+  [ "$(fleet_req POST auth/approle/role/host-homelab '{"secret_id_bound_cidrs":["0.0.0.0/0"],"token_bound_cidrs":["0.0.0.0/0"]}')" = 403 ]
+check "the refused rebind left host-homelab's CIDRs alone" want_role homelab 100.100.10.1/32
+check "fleet token reading the host-homelab role-id gets 403" \
+  [ "$(fleet_req GET auth/approle/role/host-homelab/role-id)" = 403 ]
+check "fleet token creates fleet-host-test01 (204)" \
+  [ "$(fleet_req POST auth/approle/role/fleet-host-test01 '{"token_policies":["fleet-policy-test01"],"token_ttl":600,"token_max_ttl":900,"bind_secret_id":true}')" = 204 ]
+check "fleet token reads fleet-host-test01 (200)" \
+  [ "$(fleet_req GET auth/approle/role/fleet-host-test01)" = 200 ]
+check "fleet token mints a SecretID for fleet-host-test01 (200)" \
+  [ "$(fleet_req POST auth/approle/role/fleet-host-test01/secret-id)" = 200 ]
+rm -f -- "$tmp/fleet.json"
+check "fleet token deletes fleet-host-test01 (204)" \
+  [ "$(fleet_req DELETE auth/approle/role/fleet-host-test01)" = 204 ]
+check "fleet-host-test01 is gone" \
+  bash -c '! BAO_TOKEN="$0" "$1" read auth/approle/role/fleet-host-test01 >/dev/null 2>&1' "$root" "$BAO"
+rm -f -- "$tmp/fleet.token" "$tmp/fleet.hdr" "$tmp/fleet.json"
+
+# ---------------------------------------------------------------------------
 # `just bao-rotate` end to end, in a scratch repo with a throwaway age key:
 # mint (run locally instead of over ssh), sops create/set, read back, prune.
 # ---------------------------------------------------------------------------

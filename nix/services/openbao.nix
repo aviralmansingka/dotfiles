@@ -226,7 +226,9 @@ let
   # ACL guard still refused those endpoints. This document supersedes `fleet-run`
   # for this token and is the only policy the token needs.
   #
-  # One `sys/` path, narrowed to `fleet-policy-*`, and no `sys/*`. The host-facing
+  # One `sys/` path, narrowed to `fleet-policy-*`, and no `sys/*`; likewise one
+  # AppRole path, narrowed to `fleet-host-*`, and no `auth/approle/role/*`, so
+  # the token cannot reach the workstation or agent roles. The host-facing
   # policy document (`ops/provision/internal/domain/identity.go`) explicitly
   # denies `sys/policies/acl*` and `auth/approle/role/*` to hosts, so nothing here
   # reaches a host token — this is the management token's own grant.
@@ -252,11 +254,19 @@ let
       capabilities = ["sudo", "update"]
     }
 
-    # The AppRole the service creates for a host, and the SecretID endpoints under
-    # it (`/secret-id`, `/secret-id-accessor/destroy`): the trailing `*` matches
-    # the rest of the path, which is why one rule covers minting, reading, and
-    # deleting the whole identity.
-    path "auth/approle/role/*" {
+    # The AppRoles the service creates for a host, and the SecretID endpoints
+    # under them (`/secret-id`, `/secret-id-accessor/destroy`). Narrowed to the
+    # provisioner's own `fleet-host-` prefix (`HostRolePrefix` and
+    # `roleNamePattern` in ops/provision/internal/domain/identity.go): the
+    # trailing `*` is a prefix match, so one rule still covers writing, reading,
+    # deleting, and minting a SecretID for `fleet-host-<id>`, and nothing else.
+    # A bare `auth/approle/role/*` would also reach the workstation roles
+    # (`host-devbox`, `host-homelab`, `host-macbook`, openbao-hosts.sh) and the
+    # agent roles (`pi-*`, openbao-agents.sh): this token could mint a SecretID
+    # for, or rebind the CIDRs of, the homelab's own role and then read the
+    # homelab's secrets. The service never LISTs `auth/approle/role` itself, so
+    # there is no grant on the directory.
+    path "auth/approle/role/fleet-host-*" {
       capabilities = ["create", "read", "update", "delete", "list"]
     }
 
