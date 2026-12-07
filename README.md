@@ -36,14 +36,10 @@ For manual package and configuration deployment (excluding installer-managed int
 brew bundle
 gh extension install dlvhdr/gh-dash
 ./scripts/pi-settings-sync
-stow nvim tmux ghostty aerospace git starship gh-dash tuicr agents pi herdr
+stow nvim tmux ghostty aerospace git starship gh-dash tuicr agents pi
 ```
 
-On Linux (systemd) systems, deploy the user services with:
-
-```sh
-stow systemd
-```
+The Linux systemd user units are not a stow package: the Nix flake ships them.
 
 For a minimal stow deployment without agent configuration, omit `agents` and `pi`.
 
@@ -114,17 +110,21 @@ both binaries from the Nix profile.
 | ------------ | --------------------------------------------------------------------------- |
 | `aerospace`  | AeroSpace tiling window manager                                             |
 | `agents`     | Shared agent skills                                                         |
+| `artifacts`  | Not stowed: per-step mission evidence notes (`artifacts/<n>/step-<k>.md`)   |
 | `ghostty`    | Ghostty terminal emulator                                                   |
 | `gh-dash`    | GitHub dashboard config and PR worktree launcher                            |
-| `herdr`      | Agent workspaces, notifications, and sound configuration                    |
 | `git`        | Git configuration                                                           |
+| `nix`        | Not stowed: Nix modules, packages, and services the flake builds per host   |
 | `nvim`       | Neovim with LazyVim                                                         |
 | `profile`    | Login-shell PATH for sh/bash (`~/.profile`: pi and rex binaries)            |
 | `rex`        | Rex terminal multiplexer keybindings (`~/.config/rex`)                       |
+| `research`   | Not stowed: research notes, prompts, and pane captures                      |
 | `starship`   | Starship prompt                                                             |
-| `systemd`    | User systemd units (vault/dotfiles auto-sync, Pi/WhatsApp/Telegram bridges) |
 | `pi`         | Pi agent config, packages, themes, and messaging daemons                    |
+| `secrets`    | Not stowed: sops-encrypted per-host service env files (homelab, probe)      |
+| `tasktrace`  | Not stowed: attention-span tracker; built by `nix/pkgs/tasktrace.nix`       |
 | `terminfo`   | Custom terminfo entries                                                     |
+| `tests`      | Not stowed: Nix profile baselines (`tests/nix-baseline`) and flake stubs    |
 | `tmux`       | Tmux configuration                                                          |
 | `tuicr`      | Terminal pull-request review configuration                                  |
 | `zsh`        | Zsh shell source text; Home Manager installs `~/.zshenv` and `~/.zshrc`     |
@@ -183,7 +183,6 @@ Checks: `scripts/verify-nvim herdr-scrollback` and `scripts/verify-nvim markdown
 `./install.sh` installs upstream Annotate Lite for terminal comments and a separate local `annotate-review`
 plugin for Markdown/reply reviews. The local reviewer adds syntax highlighting and mouse-hover `y` to copy a
 whole code block; upstream plugin updates cannot replace it. Rebuild with `./scripts/install-herdr-annotate`.
-See [the installation and update runbook](ops/herdr-annotate-review/README.md).
 
 | Key              | Action                                |
 | ---------------- | ------------------------------------- |

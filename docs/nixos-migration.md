@@ -1,5 +1,7 @@
 # NixOS migration plan: homelab, then devbox
 
+Status: plan, not adopted. Paths named below as future work do not exist yet.
+
 This document is the plan, not the change. The homelab and the devbox stay on
 Ubuntu for the whole of this mission: S02 adds a NixOS configuration and S03
 proves it on a disposable AWS box. The two cutovers below run after C02, each as
@@ -12,14 +14,14 @@ amended in the devbox cutover commit.
 
 ## Current state
 
-The flake has two constructors and four targets (`nix/lib/fleet.nix:15-23`,
+The flake has two constructors and four targets (the `systems` table in `nix/lib/fleet.nix`,
 `flake.nix:47-56`):
 
 | Target | Output | Constructor | Managed user | Host OS |
 | --- | --- | --- | --- | --- |
-| `homelab` | `homeConfigurations.remote` | `mkRemote "homelab"` | `avirus` (`nix/modules/remote/homelab.nix:12-13`) | Ubuntu 24.04 |
+| `homelab` | `homeConfigurations.remote` | `mkRemote "homelab"` | `avirus` (`nix/modules/remote/homelab.nix`) | Ubuntu 24.04 |
 | `devbox` | `homeConfigurations.remote-devbox` | `mkRemote "devbox"` | `aviral`, dialled as `root` (`flake.nix:86-93`) | Ubuntu 24.04 (Packer AMI) |
-| `probe` | `homeConfigurations.remote-probe` | `mkRemote "probe"` | `ubuntu` (`nix/modules/remote/probe.nix:12-13`) | vanilla Ubuntu 24.04 EC2 |
+| `probe` | `homeConfigurations.remote-probe` | `mkRemote "probe"` | `ubuntu` (`nix/modules/remote/probe.nix`) | vanilla Ubuntu 24.04 EC2 |
 | `mac` | `darwinConfigurations.macbook` | `mkMacbook` | `aviral` | macOS |
 
 On the three Linux hosts Nix owns **only the user layer**:
@@ -35,8 +37,8 @@ On the three Linux hosts Nix owns **only the user layer**:
 
 Everything a user profile cannot own stays with apt: kernel, NVIDIA driver,
 firmware, Docker, k3s, libvirt/QEMU, the display stack (`docs/nix-profiles.md`
-ownership table, line 53). The reason is written down twice: `ops/pi-stt/README.md:3-11`
-for the GPU worker that shares the RTX 3060 with Steam, and `nix/services/default.nix:1-4`
+ownership table, line 53). The reason is written down twice: `ops/pi-stt/README.md`
+for the GPU worker that shares the RTX 3060 with Steam, and the header comment of `nix/services/default.nix`
 for the user units.
 
 The apt-name map is retired. A hand-kept list used to sit outside every module:
@@ -49,12 +51,12 @@ maintains an apt-name → attr map. The apt copies stay installed on the Ubuntu
 hosts — the profile packages are what a shell resolves. `scripts/apt-accounting.py`
 still audits every other `apt-mark showmanual` package against the same rule.
 
-`nix/lib/libvirt-domains.nix` no longer exists. It was deleted in `545a94d4`
+The libvirt domain-definitions file under `nix/lib` no longer exists. It was deleted in `545a94d4`
 ("refactor(libvirt): retire the nine homelab domain definitions", PR #486,
-2026-11-05) together with `scripts/capture-libvirt-domains.sh` and the
+2026-11-05) together with the domain-capture script and the
 `fleet.libvirtDomains` output, after all nine guests were undefined. The XML
 dumps are preserved on the host under `~/libvirt-dumps/2026-11-04` and
-`~/libvirt-dumps/2026-11-05`. `nix/modules/remote/homelab.nix:20-23` keeps only
+`~/libvirt-dumps/2026-11-05`. `nix/modules/remote/homelab.nix` keeps only
 the `libvirt` client as a capability.
 
 ## Module layout
@@ -76,12 +78,12 @@ nix/modules/
   services/               the eight user units, unchanged
 ```
 
-`nix/modules/nixos/default.nix` (S02) owns the system layer that apt owns today:
+The planned NixOS system module, `default.nix` in the new `nixos/` directory (S02), owns the system layer that apt owns today:
 
 - `system.stateVersion`, `networking.hostName` (per host, `mkDefault`),
 - `nix.settings.experimental-features = [ "nix-command" "flakes" ]` and
-  `nixpkgs.config.allowUnfree = true`, the same allowance `mkRemote` sets at
-  `nix/lib/fleet.nix:46-49` and `mkMacbook` sets at line 71,
+  `nixpkgs.config.allowUnfree = true`, the same allowance `mkRemote` sets in
+  `nix/lib/fleet.nix` and `mkMacbook` sets,
 - `services.openssh.enable = true` with the owner's key,
 - `users.users.<managed user>.isNormalUser = true` and
   `users.users.<managed user>.extraGroups` (wheel, docker where the host needs
@@ -93,28 +95,29 @@ nix/modules/
   Ubuntu hosts took both from apt, so every NixOS host declares them here rather
   than in `shared` (which the Ubuntu and macOS profiles also import) or in a
   per-host module,
-- a gc policy mirroring `nix/modules/macbook/default.nix:23-31`.
+- a gc policy mirroring the one the macbook system module carried (that
+  module has since been removed).
 
-`nix/modules/nixos/probe.nix` (S02) carries only: `networking.hostName = "probe"`,
+The planned NixOS probe module (S02) carries only: `networking.hostName = "probe"`,
 the UEFI boot setup (systemd-boot with `boot.loader.efi.canTouchEfiVariables =
 false`, because the EC2 Nitro firmware keeps no EFI variables; see "Probe
 proof" for the measurement), the two filesystems the hand-partitioned disk
 carries by label (`/` ext4 on label `nixos`, `/boot` the vfat ESP on label
 `ESP`), and the probe user. It sets `fleet.services.enableUnits = false` for the
-same reason `nix/modules/remote/probe.nix:8-10` does.
+same reason `nix/modules/remote/probe.nix` does.
 
 The per-host modules for the two real hosts arrive with their cutovers, not with
-S02: `nix/modules/nixos/homelab.nix` owns `hardware.nvidia` (the RTX 3060 is
+S02: the planned NixOS homelab module owns `hardware.nvidia` (the RTX 3060 is
 shared by native CUDA STT and Steam), `virtualisation.docker`,
 `services.k3s`, `virtualisation.libvirtd` and the Steam module;
-`nix/modules/nixos/devbox.nix` owns the cloud tooling and the devbox user.
+the planned NixOS devbox module owns the cloud tooling and the devbox user.
 
 ### `nix/modules/shared` becomes the Home Manager user layer
 
 No file moves. `home-manager.nixosModules.home-manager` makes Home Manager a
 NixOS module, and the existing `shared` module is imported as
 `home-manager.users.<user>.imports` exactly as `mkMacbook` does for
-`nix/modules/macbook/home.nix` (`nix/lib/fleet.nix:79-84`). So:
+`nix/modules/macbook/home.nix`. So:
 
 - `home.packages`, `home.sessionVariables`, `home.activation.ghosttyTerminfo`
   in `shared` are untouched and keep working.
@@ -164,7 +167,7 @@ mkNixos = host: nixpkgs.lib.nixosSystem {
 ```
 
 Signature: `mkNixos :: hostName -> nixosSystem`, where `hostName` must be a key
-of `systems` (`nix/lib/fleet.nix:15-23`) and of `users`. It composes the NixOS
+of `systems` (in `nix/lib/fleet.nix`) and of `users`. It composes the NixOS
 system module, the per-host delta, `home-manager.nixosModules.home-manager` with
 `useGlobalPkgs`/`useUserPackages`, and `nix/modules/shared` as the user layer.
 `useGlobalPkgs` is what keeps `nixpkgs.config.allowUnfree` a single system-level
@@ -195,10 +198,10 @@ stay `homelab`, `devbox`, `probe`, `mac`.
 
 | File or output | Replaced by | Retires at | Commit |
 | --- | --- | --- | --- |
-| `nix/lib/libvirt-domains.nix` (+ `fleet.libvirtDomains`, `scripts/capture-libvirt-domains.sh`) | already gone; the NixOS side uses `virtualisation.libvirtd` in `nix/modules/nixos/homelab.nix`. Guest definitions stay retired; the dumps in `~/libvirt-dumps/` are the record | already retired before this mission | `545a94d4` (PR #486, 2026-11-05) |
-| `nix/modules/remote/homelab.nix` | `nix/modules/nixos/homelab.nix` | homelab cutover | the homelab cutover commit |
+| the libvirt domain-definitions file under `nix/lib` (+ `fleet.libvirtDomains`, the domain-capture script) | already gone; the NixOS side uses `virtualisation.libvirtd` in the planned NixOS homelab module. Guest definitions stay retired; the dumps in `~/libvirt-dumps/` are the record | already retired before this mission | `545a94d4` (PR #486, 2026-11-05) |
+| `nix/modules/remote/homelab.nix` | the planned NixOS homelab module | homelab cutover | the homelab cutover commit |
 | `homeConfigurations.remote` = `mkRemote "homelab"` (`flake.nix:48`) | `nixosConfigurations.homelab` | homelab cutover | the homelab cutover commit |
-| `homeConfigurations.remote-probe` (`flake.nix:51`), `nix/modules/remote/probe.nix` | `nixosConfigurations.probe`, `nix/modules/nixos/probe.nix` (S02) | homelab cutover, once S03 has proven the probe | the homelab cutover commit |
+| `homeConfigurations.remote-probe` (`flake.nix:51`), `nix/modules/remote/probe.nix` | `nixosConfigurations.probe`, the planned NixOS probe module (S02) | homelab cutover, once S03 has proven the probe | the homelab cutover commit |
 | the apt-name map (a `nix/lib` file, a `fleet` output in `flake.nix`, and the activation that wrote the state file in `nix/modules/remote/default.nix`) | nothing: the same tools are `home.packages` entries in `nix/modules/shared/default.nix`, so both Ubuntu profiles and every NixOS target install them from one list. The "apt names" check is a `command -v` → `/nix/store` check now | **already retired before the cutovers** — `shared` is imported by every target, so nothing waits for a host to move | the shared-set commit |
 | `nix/modules/remote/` (all four files), `mkRemote` (`nix/lib/fleet.nix`), `homeConfigurations.remote-devbox` (`flake.nix:49`) | `nix/modules/nixos/{default,homelab,devbox}.nix` and `mkNixos` | devbox cutover | the devbox cutover commit |
 | `scripts/apt-accounting.py`, `scripts/apt-base-packages.txt` | nothing: no host runs apt | devbox cutover | the devbox cutover commit |
@@ -249,7 +252,7 @@ after the module tree has survived a real machine.
    changes.
 7. **H7 — commit.** Delete `homeConfigurations.remote`,
    `homeConfigurations.remote-probe`, `nix/modules/remote/{homelab,probe}.nix`;
-   add `nix/modules/nixos/homelab.nix`. From then on the homelab switches with
+   add the NixOS homelab module. From then on the homelab switches with
    `nixos-rebuild switch --flake .#homelab` in its own checkout. That commit is
    "the homelab cutover commit" every retirement row above names.
 
@@ -267,7 +270,7 @@ after the module tree has survived a real machine.
    instance's root device.
 4. **D4 — verify** (see Verification commands), including the devbox-only tools
    (`awscli2`, `google-cloud-sdk`, `terraform`, `k9s` from
-   `nix/modules/remote/devbox.nix:9-14`) and the six common user units.
+   `nix/modules/remote/devbox.nix`) and the six common user units.
 5. **D5 — repoint.** Move the `devbox` ssh alias and any DNS or Elastic IP to
    the NixOS instance; keep the old Ubuntu instance stopped (not terminated) for
    a soak period.
@@ -377,7 +380,7 @@ Why this one:
   the best-latency region, tags it `nix-fleet-sandbox`, writes the `probe` ssh
   alias with `User ubuntu`, and hard-stops it with `shutdown -P +N` plus
   `--instance-initiated-shutdown-behavior terminate`, so a killed laptop cannot
-  leak a running instance (`scripts/sandbox:1-13,216-221`).
+  leak a running instance (the header comment and the launch call in `scripts/sandbox`).
 - No NixOS AMI has to be built, published, and tracked per region, and fence 3
   of `docs/nix-profiles.md` ("`ops/packer` and the devbox AMI stay as they are")
   stays true.
@@ -484,7 +487,7 @@ All of it in `artifacts/<attempt>/step-03.md`, with the git sha the probe ran:
 | the box is gone | `scripts/sandbox list` shows no instance; the `aws ec2 terminate-instances` output and the instance id are recorded |
 
 `dotfiles-auto-sync` is the service to prove: it is the one unit with no
-`[Install]` section (`nix/services/default.nix:25-27`), so it is linked but never
+`[Install]` section (the state-policy comment in `nix/services/default.nix`), so it is linked but never
 enabled, which is exactly the "starts on demand, no secrets, no vault state"
 shape the probe needs. It runs `scripts/auto-git-sync`; point its `REPO_DIR` at a
 clone and its `TARGET_BRANCH` at a throwaway branch, or accept its no-op tick,
