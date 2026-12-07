@@ -3,7 +3,7 @@ package sqlitebus
 // migrations are forward-only. Index i holds the statements that move the
 // store from schema version i to i+1. Never edit a shipped entry; append one.
 var migrations = []string{
-	// 1: channels, actors, messages, labels, mentions, inbox, follows.
+	// 1: channels, actors, messages, labels, mentions, inbox, follows, read positions.
 	`
 CREATE TABLE actors (
 	id         TEXT PRIMARY KEY,
@@ -19,7 +19,7 @@ CREATE TABLE channels (
 	created_at TEXT NOT NULL
 ) WITHOUT ROWID;
 
--- id is AUTOINCREMENT so an id is never reused: it is the read cursor.
+-- id is an increasing read cursor. AUTOINCREMENT prevents reuse, not gaps.
 CREATE TABLE messages (
 	id              INTEGER PRIMARY KEY AUTOINCREMENT,
 	channel         TEXT NOT NULL REFERENCES channels(path),
@@ -28,9 +28,11 @@ CREATE TABLE messages (
 	author          TEXT NOT NULL REFERENCES actors(id),
 	text            TEXT NOT NULL,
 	idempotency_key TEXT,
+	payload_hash    BLOB,
 	created_at      TEXT NOT NULL,
 	CHECK (re IS NULL OR re < id),
-	CHECK (reply_to IS NULL OR reply_to < id)
+	CHECK (reply_to IS NULL OR reply_to < id),
+	CHECK ((idempotency_key IS NULL) = (payload_hash IS NULL))
 );
 CREATE UNIQUE INDEX messages_idempotency ON messages(author, idempotency_key)
 	WHERE idempotency_key IS NOT NULL;
@@ -38,7 +40,7 @@ CREATE INDEX messages_channel ON messages(channel, id);
 CREATE INDEX messages_thread  ON messages(re, id) WHERE re IS NOT NULL;
 CREATE INDEX messages_author  ON messages(author, id);
 
--- One value per key per message. mission.* keys are reserved by the port.
+-- One value per key per message.
 CREATE TABLE labels (
 	message INTEGER NOT NULL REFERENCES messages(id),
 	key     TEXT NOT NULL,
@@ -47,10 +49,9 @@ CREATE TABLE labels (
 ) WITHOUT ROWID;
 CREATE INDEX labels_key_value ON labels(key, value, message);
 
--- A mentioned actor need not have posted yet, so actor is not a foreign key.
 CREATE TABLE mentions (
 	message INTEGER NOT NULL REFERENCES messages(id),
-	actor   TEXT NOT NULL,
+	actor   TEXT NOT NULL REFERENCES actors(id),
 	PRIMARY KEY (message, actor)
 ) WITHOUT ROWID;
 CREATE INDEX mentions_actor ON mentions(actor, message);
@@ -76,6 +77,15 @@ CREATE TABLE follows (
 CREATE UNIQUE INDEX follows_channel ON follows(channel, actor) WHERE channel IS NOT NULL;
 CREATE UNIQUE INDEX follows_thread  ON follows(thread, actor)  WHERE thread IS NOT NULL;
 CREATE INDEX follows_actor ON follows(actor);
+
+-- A channel cursor is separate from individual inbox read marks.
+CREATE TABLE read_positions (
+	actor        TEXT NOT NULL REFERENCES actors(id),
+	channel      TEXT NOT NULL REFERENCES channels(path),
+	last_read_id INTEGER NOT NULL CHECK (last_read_id >= 0),
+	updated_at   TEXT NOT NULL,
+	PRIMARY KEY (actor, channel)
+) WITHOUT ROWID;
 `,
 }
 

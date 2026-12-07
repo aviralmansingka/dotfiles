@@ -30,13 +30,22 @@ const (
 var (
 	// ErrInvalid reports a malformed argument: a bad path, actor, or label.
 	ErrInvalid = errors.New("bus: invalid argument")
-	// ErrNotFound reports a referenced message that does not exist.
+	// ErrNotFound reports a referenced message or channel that does not exist.
 	ErrNotFound = errors.New("bus: not found")
+	// ErrUnknownMention reports a mention that does not resolve to a seen actor.
+	ErrUnknownMention = errors.New("unknown mention")
 	// ErrReservedLabel reports a mission.* label on a post that is not Reserved.
 	ErrReservedLabel = errors.New("bus: reserved label")
 	// ErrSchemaTooNew reports a store written by a newer schema than this build knows.
 	ErrSchemaTooNew = errors.New("bus: schema too new")
 )
+
+// IdempotencyConflict reports a key reused with a different post payload.
+type IdempotencyConflict struct{ OriginalID int64 }
+
+func (e *IdempotencyConflict) Error() string {
+	return fmt.Sprintf("idempotency key already used by message %d with a different payload", e.OriginalID)
+}
 
 // Actor is one participant: `<user>` or `<user>/<profile>`.
 type Actor struct {
@@ -48,7 +57,8 @@ type Actor struct {
 
 // Channel is a slash-separated path such as `general` or `m/dotfiles/bus-store`.
 type Channel struct {
-	Path      string    `json:"path"`
+	Path string `json:"path"`
+	// Private hides the channel from default listings. It is not access control.
 	Private   bool      `json:"private"`
 	CreatedBy string    `json:"created_by"`
 	CreatedAt time.Time `json:"created_at"`
@@ -56,16 +66,18 @@ type Channel struct {
 	LastID int64 `json:"last_id"`
 	// Count is the number of messages in the channel.
 	Count int64 `json:"count"`
+	// Unread counts messages after the requested actor's channel read position.
+	Unread int64 `json:"unread"`
 }
 
-// Message is one post. ID is monotonic and never reused, so it doubles as the
-// read cursor.
+// Message is one post.
 type Message struct {
+	// ID only increases and may have gaps. Use > to advance a cursor; never expect ID+1.
 	ID      int64  `json:"id"`
 	Channel string `json:"channel"`
-	// Re is the thread root id; 0 for a root message.
+	// Re is the thread root id; 0 for a root message. Threads are one level deep.
 	Re int64 `json:"re,omitempty"`
-	// ReplyTo is the message this one answers directly; 0 when none.
+	// ReplyTo is optional quoting context. It does not determine thread membership.
 	ReplyTo        int64             `json:"reply_to,omitempty"`
 	Author         string            `json:"author"`
 	Text           string            `json:"text"`
@@ -77,26 +89,28 @@ type Message struct {
 
 // PostInput describes one post.
 //
-// Channel may be empty when Re or ReplyTo names a message: the post joins that
-// message's channel. ReplyTo alone implies Re (the root of ReplyTo's thread).
+// If Re names a thread root, Channel may be omitted and is inherited from it.
+// ReplyTo only quotes a message; it never selects a thread or channel.
 // A post to an unknown channel creates it; Private applies only then.
 type PostInput struct {
-	Channel        string
-	Private        bool
-	Re             int64
-	ReplyTo        int64
-	Author         string
-	AuthorName     string
-	Text           string
-	Labels         map[string]string
+	Channel    string
+	Private    bool
+	Re         int64
+	ReplyTo    int64
+	Author     string
+	AuthorName string
+	Text       string
+	Labels     map[string]string
+	// Mentions contains resolved actor ids only. Store.Post does not parse Text.
 	Mentions       []string
 	IdempotencyKey string
-	// Reserved permits mission.* labels. Only the mission CLI sets it.
+	// Reserved permits mission.* labels by CLI convention only. It is not stored
+	// and does not authorize any operation. Only the mission CLI may set it.
 	Reserved bool
 }
 
-// PostResult is the stored message. Duplicate is true when the author's
-// idempotency key already existed and Message is that first message.
+// PostResult is the stored message. Duplicate is true when the author's key
+// and payload match a prior post, and Message is that first message.
 type PostResult struct {
 	Message   Message `json:"message"`
 	Duplicate bool    `json:"duplicate"`
@@ -109,14 +123,19 @@ type PostResult struct {
 // Limit after After. Results are always in ascending id order.
 type ReadFilter struct {
 	Channel string
-	// Thread selects a root and its replies.
+	// Prefix matches a channel and its descendants, not neighboring paths.
+	Prefix string
+	// Thread selects the root and replies of the thread containing this message id.
 	Thread int64
 	Author string
-	// Labels must all match.
-	Labels map[string]string
-	After  int64
-	Before int64
-	Limit  int
+	// Text is a case-sensitive, literal substring.
+	Text string
+	// Labels match exact values; LabelKeys match any value. All must match.
+	Labels    map[string]string
+	LabelKeys []string
+	After     int64
+	Before    int64
+	Limit     int
 }
 
 // ChannelFilter selects channels. Prefix matches the path itself and every
@@ -124,6 +143,16 @@ type ReadFilter struct {
 type ChannelFilter struct {
 	Prefix         string
 	IncludePrivate bool
+	// Actor selects whose Unread count to compute. Omit it to leave Unread at 0.
+	Actor string
+}
+
+// ReadPosition is an actor's high-water mark for one channel, separate from inbox state.
+type ReadPosition struct {
+	Actor      string    `json:"actor"`
+	Channel    string    `json:"channel"`
+	LastReadID int64     `json:"last_read_id"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 // InboxEntry is one message delivered to an actor.
@@ -152,13 +181,17 @@ type FollowTarget struct {
 type Store interface {
 	// Post stores a message, upserts its author, creates an unknown channel,
 	// and fans inbox entries out to mentioned actors and followers. A repeated
-	// (author, idempotency key) returns the first message unchanged.
+	// (author, idempotency key) returns the original if channel, root and text
+	// match, or an IdempotencyConflict otherwise.
 	Post(ctx context.Context, in PostInput) (PostResult, error)
 	// Read returns messages matching f.
 	Read(ctx context.Context, f ReadFilter) ([]Message, error)
 	// Channels lists channels in path order.
 	Channels(ctx context.Context, f ChannelFilter) ([]Channel, error)
-	// Actors lists every seen actor in id order.
+	// CreateChannel creates an empty channel. An existing channel is unchanged.
+	// Private only affects listings; anyone can read or post to a known path.
+	CreateChannel(ctx context.Context, path string, private bool, actor string) error
+	// Actors lists every seen actor in id order. There is no registration step.
 	Actors(ctx context.Context) ([]Actor, error)
 	// Inbox returns one actor's delivered messages.
 	Inbox(ctx context.Context, q InboxQuery) ([]InboxEntry, error)
@@ -167,9 +200,18 @@ type Store interface {
 	Follow(ctx context.Context, actor string, t FollowTarget) error
 	// Unfollow removes a follow; a missing follow is a no-op.
 	Unfollow(ctx context.Context, actor string, t FollowTarget) error
-	// MarkRead marks actor's unread inbox entries with message id <= through
-	// (every entry when through <= 0) as read and returns how many changed.
-	MarkRead(ctx context.Context, actor string, through int64) (int, error)
+	// Follows lists current targets: channels by path, then threads by id.
+	Follows(ctx context.Context, actor string) ([]FollowTarget, error)
+	// MarkRead marks the specified inbox entries as read and returns how many changed.
+	MarkRead(ctx context.Context, actor string, ids []int64) (int, error)
+	// MarkReadThrough marks entries with message id <= through (all when through is 0).
+	MarkReadThrough(ctx context.Context, actor string, through int64) (int, error)
+	// MarkUnread clears the read mark on the specified inbox entries.
+	MarkUnread(ctx context.Context, actor string, ids []int64) (int, error)
+	// SetReadPosition sets or advances a channel cursor. A stale cursor is a no-op.
+	SetReadPosition(ctx context.Context, actor, channel string, lastReadID int64) error
+	// ReadPositions lists stored positions for actor in channel path order.
+	ReadPositions(ctx context.Context, actor string) ([]ReadPosition, error)
 	// Head is the newest message id in the store, 0 when empty.
 	Head(ctx context.Context) (int64, error)
 	// Wait blocks until the store holds a message newer than after, then
@@ -217,40 +259,6 @@ func ValidLabels(labels map[string]string, reserved bool) error {
 		}
 	}
 	return nil
-}
-
-var mentionRe = regexp.MustCompile(`(^|[^A-Za-z0-9._/@-])@(` + segment + `(?:/` + segment + `)?)`)
-
-// ParseMentions returns the distinct `@actor` tokens in text, in order. A
-// trailing period is not part of the id, so `ping @ana.` mentions `ana`.
-func ParseMentions(text string) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, m := range mentionRe.FindAllStringSubmatch(text, -1) {
-		id := strings.TrimRight(m[2], ".")
-		if id != "" && ValidActor(id) == nil && !seen[id] {
-			seen[id] = true
-			out = append(out, id)
-		}
-	}
-	return out
-}
-
-// MergeMentions joins explicit mentions with those parsed from text, dropping
-// duplicates and the author.
-func MergeMentions(author string, explicit []string, text string) ([]string, error) {
-	var out []string
-	seen := map[string]bool{author: true}
-	for _, id := range append(append([]string{}, explicit...), ParseMentions(text)...) {
-		if err := ValidActor(id); err != nil {
-			return nil, err
-		}
-		if !seen[id] {
-			seen[id] = true
-			out = append(out, id)
-		}
-	}
-	return out, nil
 }
 
 // ValidTarget checks that t names exactly one well-formed target.

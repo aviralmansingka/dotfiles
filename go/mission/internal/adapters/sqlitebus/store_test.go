@@ -75,6 +75,44 @@ func TestMigrationsAreForwardOnlyAndIdempotent(t *testing.T) {
 	}
 }
 
+func TestCursorWithGap(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
+	ctx := context.Background()
+	in := bus.PostInput{Channel: "c", Author: "ana", Text: "first"}
+	first, err := s.Post(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gap := first.Message.ID + 10
+	if _, err := s.db.ExecContext(ctx, `UPDATE sqlite_sequence SET seq = ? WHERE name = 'messages'`, gap); err != nil {
+		t.Fatal(err)
+	}
+	in.Text = "after gap"
+	second, err := s.Post(ctx, in)
+	if err != nil || second.Message.ID <= gap {
+		t.Fatalf("post after gap: %+v, %v", second, err)
+	}
+	got, err := s.Read(ctx, bus.ReadFilter{After: first.Message.ID, Limit: 1})
+	if err != nil || len(got) != 1 || got[0].ID != second.Message.ID {
+		t.Fatalf("read after gap: %+v, %v", got, err)
+	}
+	if h, err := s.Wait(ctx, first.Message.ID); err != nil || h != second.Message.ID {
+		t.Fatalf("wait across gap = %d, %v", h, err)
+	}
+}
+
+func TestMentionsForeignKey(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
+	ctx := context.Background()
+	p, err := s.Post(ctx, bus.PostInput{Channel: "c", Author: "ana", Text: "first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO mentions(message, actor) VALUES (?, 'unseen')`, p.Message.ID); err == nil {
+		t.Fatal("foreign key accepted a mention of an unseen actor")
+	}
+}
+
 func TestDefaultPath(t *testing.T) {
 	t.Setenv("MISSION_BUS", "/tmp/x/bus.db")
 	if p, _ := DefaultPath(); p != "/tmp/x/bus.db" {

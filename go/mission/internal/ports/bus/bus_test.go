@@ -6,28 +6,26 @@ import (
 	"testing"
 )
 
-func TestParseMentions(t *testing.T) {
+func TestResolveMentions(t *testing.T) {
+	actors := []Actor{{ID: "ana/bo"}, {ID: "cy/pi"}}
 	cases := map[string]string{
-		"ping @ana.":                    "[ana]",
-		"@bo/pi and @ana, @bo/pi again": "[bo/pi ana]",
-		"mail me at x@example.com":      "[]",
-		"(@cy) @a/b/c":                  "[cy a/b]",
-		"no mentions":                   "[]",
+		"ping @bo.":                                   "[ana/bo]",
+		"@cy/pi and @bo, @ana/bo again":               "[cy/pi ana/bo]",
+		"mail me at x@example.com":                    "[]",
+		"`@skip` and ``inside ` @skip\nmore`` @bo":    "[ana/bo]",
+		"@bo\n```go\n@skip\n```\n@cy/pi":              "[ana/bo cy/pi]",
+		"   ~~~~ examples\n~~~\n@skip\n~~~~~\n@cy/pi": "[cy/pi]",
+		"@bo\n```\n@skip":                             "[ana/bo]",
+		"literal ` before @cy/pi":                     "[cy/pi]",
 	}
 	for in, want := range cases {
-		if got := fmt.Sprint(ParseMentions(in)); got != want {
-			t.Errorf("ParseMentions(%q) = %s, want %s", in, got, want)
+		got, err := ResolveMentions("ana/captain", in, actors)
+		if err != nil || fmt.Sprint(got) != want {
+			t.Errorf("ResolveMentions(%q) = %v, %v; want %s", in, got, err, want)
 		}
 	}
-}
-
-func TestMergeMentionsDropsAuthorAndDuplicates(t *testing.T) {
-	got, err := MergeMentions("ana", []string{"bo", "ana"}, "hi @bo @cy @ana")
-	if err != nil || fmt.Sprint(got) != "[bo cy]" {
-		t.Fatalf("got %v, %v", got, err)
-	}
-	if _, err := MergeMentions("ana", []string{"bad id"}, ""); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("bad mention: %v", err)
+	if _, err := ResolveMentions("ana", "@cy/pi/other", actors); !errors.Is(err, ErrUnknownMention) {
+		t.Fatalf("overqualified mention: %v", err)
 	}
 }
 

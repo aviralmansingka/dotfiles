@@ -4,7 +4,9 @@
 package sqlitebus
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -21,8 +23,7 @@ import (
 // BusyTimeout is how long a connection waits on another writer's lock.
 const BusyTimeout = 10 * time.Second
 
-// pollInterval is how often Wait re-reads the head. Posts from other
-// processes leave no in-process signal, so Wait polls one indexed read.
+// pollInterval is how often Wait checks SQLite's connection-local data_version.
 const pollInterval = 50 * time.Millisecond
 
 // timeLayout is fixed width, so stored times also sort as text.
@@ -181,18 +182,53 @@ func (s *Store) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, err
 	if err := bus.ValidLabels(in.Labels, in.Reserved); err != nil {
 		return bus.PostResult{}, err
 	}
-	mentions, err := bus.MergeMentions(in.Author, in.Mentions, in.Text)
-	if err != nil {
-		return bus.PostResult{}, err
+	mentions := make(map[string]bool, len(in.Mentions))
+	for _, actor := range in.Mentions {
+		if err := bus.ValidActor(actor); err != nil {
+			return bus.PostResult{}, err
+		}
+		mentions[actor] = true
 	}
 
 	var res bus.PostResult
-	err = s.tx(ctx, func(tx *sql.Tx) error {
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		channel, root := in.Channel, in.Re
+		if root != 0 {
+			var ch string
+			var re sql.NullInt64
+			err := tx.QueryRowContext(ctx, `SELECT channel, re FROM messages WHERE id = ?`, root).Scan(&ch, &re)
+			if errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("%w: message %d", bus.ErrNotFound, root)
+			}
+			if err != nil {
+				return err
+			}
+			if re.Valid {
+				return fmt.Errorf("%w: message %d is not a thread root", bus.ErrInvalid, root)
+			}
+			if channel != "" && channel != ch {
+				return fmt.Errorf("%w: thread %d is in channel %q, not %q", bus.ErrInvalid, root, ch, channel)
+			}
+			channel = ch
+		}
+		if channel == "" {
+			return fmt.Errorf("%w: a root message needs a channel", bus.ErrInvalid)
+		}
+
+		var payloadHash []byte
 		if in.IdempotencyKey != "" {
+			// ValidChannel forbids NUL, so these separators frame the tuple
+			// unambiguously even when the final field (text) contains NUL.
+			hash := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%s", channel, root, in.Text))
+			payloadHash = hash[:]
 			var id int64
-			err := tx.QueryRowContext(ctx, `SELECT id FROM messages WHERE author = ? AND idempotency_key = ?`,
-				in.Author, in.IdempotencyKey).Scan(&id)
+			var storedHash []byte
+			err := tx.QueryRowContext(ctx, `SELECT id, payload_hash FROM messages WHERE author = ? AND idempotency_key = ?`,
+				in.Author, in.IdempotencyKey).Scan(&id, &storedHash)
 			if err == nil {
+				if !bytes.Equal(payloadHash, storedHash) {
+					return &bus.IdempotencyConflict{OriginalID: id}
+				}
 				m, err := loadMessages(ctx, tx, `WHERE m.id = ?`, []any{id}, "m.id")
 				if err != nil {
 					return err
@@ -204,37 +240,10 @@ func (s *Store) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, err
 				return err
 			}
 		}
-
-		channel, root, replyTo := in.Channel, in.Re, in.ReplyTo
-		if replyTo != 0 || root != 0 {
-			anchor := replyTo
-			if anchor == 0 {
-				anchor = root
-			}
-			var ch string
-			var re sql.NullInt64
-			err := tx.QueryRowContext(ctx, `SELECT channel, re FROM messages WHERE id = ?`, anchor).Scan(&ch, &re)
-			if errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("%w: message %d", bus.ErrNotFound, anchor)
-			}
-			if err != nil {
+		if in.ReplyTo != 0 {
+			if _, err := threadRoot(ctx, tx, in.ReplyTo); err != nil {
 				return err
 			}
-			resolved := anchor
-			if re.Valid {
-				resolved = re.Int64
-			}
-			if root != 0 && root != resolved {
-				return fmt.Errorf("%w: re %d is not the thread root of %d (%d)", bus.ErrInvalid, root, anchor, resolved)
-			}
-			root = resolved
-			if channel != "" && channel != ch {
-				return fmt.Errorf("%w: thread %d is in channel %q, not %q", bus.ErrInvalid, root, ch, channel)
-			}
-			channel = ch
-		}
-		if channel == "" {
-			return fmt.Errorf("%w: a root message needs a channel", bus.ErrInvalid)
 		}
 
 		at := s.stamp()
@@ -244,8 +253,8 @@ func (s *Store) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, err
 		if err := ensureChannel(ctx, tx, channel, in.Private, in.Author, at); err != nil {
 			return err
 		}
-		r, err := tx.ExecContext(ctx, `INSERT INTO messages(channel, re, reply_to, author, text, idempotency_key, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)`, channel, nullID(root), nullID(replyTo), in.Author, in.Text, nullStr(in.IdempotencyKey), at)
+		r, err := tx.ExecContext(ctx, `INSERT INTO messages(channel, re, reply_to, author, text, idempotency_key, payload_hash, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, channel, nullID(root), nullID(in.ReplyTo), in.Author, in.Text, nullStr(in.IdempotencyKey), payloadHash, at)
 		if err != nil {
 			return err
 		}
@@ -258,9 +267,17 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`, channel, nullID(root), nullID(replyTo), in.Author
 				return err
 			}
 		}
-		for _, a := range mentions {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO mentions(message, actor) VALUES (?, ?)`, id, a); err != nil {
+		for a := range mentions {
+			r, err := tx.ExecContext(ctx, `INSERT INTO mentions(message, actor) SELECT ?, id FROM actors WHERE id = ?`, id, a)
+			if err != nil {
 				return err
+			}
+			n, err := r.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				return fmt.Errorf("%w: %s", bus.ErrUnknownMention, a)
 			}
 		}
 		// Posting in a thread follows it, so replies reach every participant.
@@ -274,8 +291,8 @@ ON CONFLICT DO NOTHING`, in.Author, thread, at); err != nil {
 		}
 		// Fan out strongest reason first; a weaker one never replaces it.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO inbox(actor, message, reason)
-SELECT actor, message, 'mention' FROM mentions WHERE message = ?
-ON CONFLICT DO NOTHING`, id); err != nil {
+SELECT actor, message, 'mention' FROM mentions WHERE message = ? AND actor <> ?
+ON CONFLICT DO NOTHING`, id, in.Author); err != nil {
 			return err
 		}
 		if root != 0 {
@@ -316,6 +333,10 @@ func nullStr(v string) any {
 
 type queryer interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+type rowQueryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 // loadMessages selects messages with their labels and mentions.
@@ -396,11 +417,27 @@ func (s *Store) Read(ctx context.Context, f bus.ReadFilter) ([]bus.Message, erro
 	if f.Channel != "" {
 		where, args = append(where, "m.channel = ?"), append(args, f.Channel)
 	}
+	if f.Prefix != "" {
+		p := strings.TrimSuffix(f.Prefix, "/")
+		where = append(where, "(m.channel = ? OR substr(m.channel, 1, ?) = ?)")
+		args = append(args, p, len(p)+1, p+"/")
+	}
 	if f.Thread != 0 {
-		where, args = append(where, "(m.id = ? OR m.re = ?)"), append(args, f.Thread, f.Thread)
+		root, err := threadRoot(ctx, s.db, f.Thread)
+		if err != nil {
+			return nil, err
+		}
+		where, args = append(where, "(m.id = ? OR m.re = ?)"), append(args, root, root)
 	}
 	if f.Author != "" {
 		where, args = append(where, "m.author = ?"), append(args, f.Author)
+	}
+	if f.Text != "" {
+		where, args = append(where, "instr(m.text, ?) > 0"), append(args, f.Text)
+	}
+	for _, k := range f.LabelKeys {
+		where = append(where, "EXISTS (SELECT 1 FROM labels l WHERE l.message = m.id AND l.key = ?)")
+		args = append(args, k)
 	}
 	for k, v := range f.Labels {
 		where = append(where, "EXISTS (SELECT 1 FROM labels l WHERE l.message = m.id AND l.key = ? AND l.value = ?)")
@@ -437,10 +474,32 @@ func (s *Store) Read(ctx context.Context, f bus.ReadFilter) ([]bus.Message, erro
 	return out, nil
 }
 
+// CreateChannel implements bus.Store.
+func (s *Store) CreateChannel(ctx context.Context, path string, private bool, actor string) error {
+	if err := bus.ValidChannel(path); err != nil {
+		return err
+	}
+	if err := bus.ValidActor(actor); err != nil {
+		return err
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		at := s.stamp()
+		if err := s.touchActor(ctx, tx, actor, "", at); err != nil {
+			return err
+		}
+		return ensureChannel(ctx, tx, path, private, actor, at)
+	})
+}
+
 // Channels implements bus.Store.
 func (s *Store) Channels(ctx context.Context, f bus.ChannelFilter) ([]bus.Channel, error) {
+	if f.Actor != "" {
+		if err := bus.ValidActor(f.Actor); err != nil {
+			return nil, err
+		}
+	}
 	var where []string
-	var args []any
+	args := []any{f.Actor, f.Actor}
 	if f.Prefix != "" {
 		p := strings.TrimSuffix(f.Prefix, "/")
 		where = append(where, "(c.path = ? OR substr(c.path, 1, ?) = ?)")
@@ -455,7 +514,11 @@ func (s *Store) Channels(ctx context.Context, f bus.ChannelFilter) ([]bus.Channe
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT c.path, c.private, c.created_by, c.created_at,
 	COALESCE((SELECT MAX(id) FROM messages WHERE channel = c.path), 0),
-	(SELECT COUNT(*) FROM messages WHERE channel = c.path)
+	(SELECT COUNT(*) FROM messages WHERE channel = c.path),
+	CASE WHEN ? = '' THEN 0 ELSE (
+		SELECT COUNT(*) FROM messages WHERE channel = c.path AND id > COALESCE(
+			(SELECT last_read_id FROM read_positions WHERE actor = ? AND channel = c.path), 0)
+	) END
 FROM channels c `+clause+` ORDER BY c.path`, args...)
 	if err != nil {
 		return nil, err
@@ -465,7 +528,7 @@ FROM channels c `+clause+` ORDER BY c.path`, args...)
 	for rows.Next() {
 		var c bus.Channel
 		var at string
-		if err := rows.Scan(&c.Path, &c.Private, &c.CreatedBy, &at, &c.LastID, &c.Count); err != nil {
+		if err := rows.Scan(&c.Path, &c.Private, &c.CreatedBy, &at, &c.LastID, &c.Count, &c.Unread); err != nil {
 			return nil, err
 		}
 		c.CreatedAt = parseTime(at)
@@ -589,9 +652,9 @@ func (s *Store) Follow(ctx context.Context, actor string, t bus.FollowTarget) er
 	})
 }
 
-func threadRoot(ctx context.Context, tx *sql.Tx, id int64) (int64, error) {
+func threadRoot(ctx context.Context, q rowQueryer, id int64) (int64, error) {
 	var re sql.NullInt64
-	err := tx.QueryRowContext(ctx, `SELECT re FROM messages WHERE id = ?`, id).Scan(&re)
+	err := q.QueryRowContext(ctx, `SELECT re FROM messages WHERE id = ?`, id).Scan(&re)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, fmt.Errorf("%w: message %d", bus.ErrNotFound, id)
 	}
@@ -629,10 +692,60 @@ func (s *Store) Unfollow(ctx context.Context, actor string, t bus.FollowTarget) 
 	})
 }
 
+// Follows implements bus.Store.
+func (s *Store) Follows(ctx context.Context, actor string) ([]bus.FollowTarget, error) {
+	if err := bus.ValidActor(actor); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT COALESCE(channel, ''), COALESCE(thread, 0)
+FROM follows WHERE actor = ? ORDER BY channel IS NULL, channel, thread`, actor)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []bus.FollowTarget
+	for rows.Next() {
+		var t bus.FollowTarget
+		if err := rows.Scan(&t.Channel, &t.Thread); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
 // MarkRead implements bus.Store.
-func (s *Store) MarkRead(ctx context.Context, actor string, through int64) (int, error) {
+func (s *Store) MarkRead(ctx context.Context, actor string, ids []int64) (int, error) {
+	return s.markEntries(ctx, actor, ids, s.stamp(), "read_at IS NULL")
+}
+
+// MarkUnread implements bus.Store.
+func (s *Store) MarkUnread(ctx context.Context, actor string, ids []int64) (int, error) {
+	return s.markEntries(ctx, actor, ids, nil, "read_at IS NOT NULL")
+}
+
+func (s *Store) markEntries(ctx context.Context, actor string, ids []int64, readAt any, condition string) (int, error) {
+	if err := bus.ValidActor(actor); err != nil || len(ids) == 0 {
+		return 0, err
+	}
+	query := `UPDATE inbox SET read_at = ? WHERE actor = ? AND ` + condition + ` AND message IN (?` + strings.Repeat(",?", len(ids)-1) + `)`
+	args := []any{readAt, actor}
+	for _, id := range ids {
+		if id <= 0 {
+			return 0, fmt.Errorf("%w: message id %d", bus.ErrInvalid, id)
+		}
+		args = append(args, id)
+	}
+	return affected(s.db.ExecContext(ctx, query, args...))
+}
+
+// MarkReadThrough implements bus.Store.
+func (s *Store) MarkReadThrough(ctx context.Context, actor string, through int64) (int, error) {
 	if err := bus.ValidActor(actor); err != nil {
 		return 0, err
+	}
+	if through < 0 {
+		return 0, fmt.Errorf("%w: message id %d", bus.ErrInvalid, through)
 	}
 	query := `UPDATE inbox SET read_at = ? WHERE actor = ? AND read_at IS NULL`
 	args := []any{s.stamp(), actor}
@@ -640,39 +753,110 @@ func (s *Store) MarkRead(ctx context.Context, actor string, through int64) (int,
 		query += ` AND message <= ?`
 		args = append(args, through)
 	}
-	var n int64
-	err := s.tx(ctx, func(tx *sql.Tx) error {
-		r, err := tx.ExecContext(ctx, query, args...)
-		if err != nil {
-			return err
-		}
-		n, err = r.RowsAffected()
-		return err
-	})
+	return affected(s.db.ExecContext(ctx, query, args...))
+}
+
+func affected(r sql.Result, err error) (int, error) {
+	if err != nil {
+		return 0, err
+	}
+	n, err := r.RowsAffected()
 	return int(n), err
 }
 
+// SetReadPosition implements bus.Store.
+func (s *Store) SetReadPosition(ctx context.Context, actor, channel string, lastReadID int64) error {
+	if err := bus.ValidActor(actor); err != nil {
+		return err
+	}
+	if err := bus.ValidChannel(channel); err != nil {
+		return err
+	}
+	if lastReadID < 0 {
+		return fmt.Errorf("%w: message id %d", bus.ErrInvalid, lastReadID)
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM channels WHERE path = ?)`, channel).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return fmt.Errorf("%w: channel %q", bus.ErrNotFound, channel)
+		}
+		at := s.stamp()
+		if err := s.touchActor(ctx, tx, actor, "", at); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO read_positions(actor, channel, last_read_id, updated_at)
+VALUES (?, ?, ?, ?) ON CONFLICT(actor, channel) DO UPDATE SET
+	last_read_id = excluded.last_read_id, updated_at = excluded.updated_at
+WHERE excluded.last_read_id > read_positions.last_read_id`, actor, channel, lastReadID, at)
+		return err
+	})
+}
+
+// ReadPositions implements bus.Store.
+func (s *Store) ReadPositions(ctx context.Context, actor string) ([]bus.ReadPosition, error) {
+	if err := bus.ValidActor(actor); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT channel, last_read_id, updated_at FROM read_positions WHERE actor = ? ORDER BY channel`, actor)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []bus.ReadPosition
+	for rows.Next() {
+		p := bus.ReadPosition{Actor: actor}
+		var at string
+		if err := rows.Scan(&p.Channel, &p.LastReadID, &at); err != nil {
+			return nil, err
+		}
+		p.UpdatedAt = parseTime(at)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // Head implements bus.Store.
-func (s *Store) Head(ctx context.Context) (int64, error) {
+func (s *Store) Head(ctx context.Context) (int64, error) { return head(ctx, s.db) }
+
+func head(ctx context.Context, q rowQueryer) (int64, error) {
 	var id int64
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM messages`).Scan(&id)
+	err := q.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM messages`).Scan(&id)
 	return id, err
 }
 
 // Wait implements bus.Store.
 func (s *Store) Wait(ctx context.Context, after int64) (int64, error) {
+	// A data_version is only comparable on the same connection. Reserving it
+	// also makes writes through this Store use a different SQLite connection.
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close()
 	t := time.NewTicker(pollInterval)
 	defer t.Stop()
-	for {
-		head, err := s.Head(ctx)
+	var last int64
+	for first := true; ; first = false {
+		var version int64
+		err := conn.QueryRowContext(ctx, `PRAGMA data_version`).Scan(&version)
+		if err == nil && (first || version != last) {
+			// Sample the version before the head, so a concurrent commit cannot
+			// get lost between the head read and the initial version sample.
+			last = version
+			var id int64
+			id, err = head(ctx, conn)
+			if err == nil && id > after {
+				return id, nil
+			}
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return 0, ctx.Err()
 			}
 			return 0, err
-		}
-		if head > after {
-			return head, nil
 		}
 		select {
 		case <-ctx.Done():
