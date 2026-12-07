@@ -92,7 +92,7 @@ func TestCreateHostReachesAuthorizedStateThroughTheAdapterPort(t *testing.T) {
 		InstanceType:  "t3.medium",
 		DiskGB:        40,
 		Tags:          map[string]string{"Name": "canary-01"},
-		SecretBundles: []string{"bao:secret/data/hosts/host-0001/canary"},
+		SecretBundles: []string{"bao:secret/data/hosts/fleet-host-host-0001/canary"},
 		OwnerClientID: "test-client",
 		JobID:         "create-host-0001",
 		State:         domain.HostStateProvisioning,
@@ -139,7 +139,7 @@ func TestCreateHostReachesAuthorizedStateThroughTheAdapterPort(t *testing.T) {
 	env.RegisterActivity(activities.AuthorizeHost)
 	env.RegisterActivity(activities.RecordHostMilestone)
 
-	bundles := []string{"bao:secret/data/hosts/host-0001/canary"}
+	bundles := []string{"bao:secret/data/hosts/fleet-host-host-0001/canary"}
 	env.ExecuteWorkflow(workflows.CreateHostWorkflow, workflows.CreateHostInput{
 		Spec: workflows.HostSpec{
 			HostID:        "host-0001",
@@ -238,7 +238,7 @@ func TestCreateHostFailsWhenTheAuthorizerRefuses(t *testing.T) {
 		InstanceType:  "t3.medium",
 		DiskGB:        40,
 		Tags:          map[string]string{"Name": "canary-01"},
-		SecretBundles: []string{"bao:secret/data/hosts/host-0001/canary"},
+		SecretBundles: []string{"bao:secret/data/hosts/fleet-host-host-0001/canary"},
 		OwnerClientID: "test-client",
 		JobID:         "create-host-0001",
 		State:         domain.HostStateProvisioning,
@@ -293,7 +293,7 @@ func TestCreateHostFailsWhenTheAuthorizerRefuses(t *testing.T) {
 			Size:          "standard",
 			InstanceType:  "t3.medium",
 			DiskGB:        40,
-			SecretBundles: []string{"bao:secret/data/hosts/host-0001/canary"},
+			SecretBundles: []string{"bao:secret/data/hosts/fleet-host-host-0001/canary"},
 		},
 		JobID: "create-host-0001",
 	})
@@ -373,7 +373,7 @@ func TestCreateHostNeverReachesReadyWhenActivationFails(t *testing.T) {
 		Size:          "standard",
 		InstanceType:  "t3.medium",
 		DiskGB:        40,
-		SecretBundles: []string{"bao:secret/data/hosts/host-0001/canary"},
+		SecretBundles: []string{"bao:secret/data/hosts/fleet-host-host-0001/canary"},
 		OwnerClientID: "test-client",
 		JobID:         "create-host-0001",
 		State:         domain.HostStateProvisioning,

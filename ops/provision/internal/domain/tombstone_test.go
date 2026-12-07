@@ -94,7 +94,7 @@ func TestCompleteTeardownClearsInfrastructureDetail(t *testing.T) {
 		InstanceType:   "t3.medium",
 		DiskGB:         40,
 		Tags:           map[string]string{"owner": "fleet"},
-		SecretBundles:  []string{"bao:secret/data/hosts/host-0001/canary"},
+		SecretBundles:  []string{"bao:secret/data/hosts/fleet-host-host-0001/canary"},
 		OwnerClientID:  "test-client",
 		State:          domain.HostStateDeleting,
 		ResourceID:     "i-0123456789abcdef0",

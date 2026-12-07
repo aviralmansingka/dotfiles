@@ -77,18 +77,23 @@ func NewIdentityService(deps IdentityDeps) (*IdentityService, error) {
 	}, nil
 }
 
-// AuthorizeHost creates the host's AppRole, applies its own-path policy, mints a
-// one-use response-wrapped SecretID, and delivers the wrapping token out of band.
+// AuthorizeHost creates the host's AppRole bound to the fixed `fleet-host`
+// policy, reads its RoleID, mints a one-use response-wrapped SecretID, and
+// delivers the wrapping token and the RoleID out of band.
 //
 // The order is the security property:
 //  1. derive the identity from the host id (not from the name, the profile, or any
 //     client input), so the role name is unique by construction;
 //  2. refuse a bundle that is not under the host's own KV path, before anything is
 //     written;
-//  3. write the policy, then the role; a role whose claim belongs to another host
-//     is refused here and nothing is minted;
-//  4. mint the SecretID wrapped, so the value never travels;
-//  5. deliver the wrapping token as a 0600 file outside every record store.
+//  3. write the role with exactly the `fleet-host` policy; a role whose claim
+//     belongs to another host is refused here and nothing is minted. No policy
+//     is written: the service cannot author one (its own policy has no
+//     `sys/policies/acl` grant), and the shared policy's template scopes each
+//     login to `secret/data/hosts/<role name>/`;
+//  4. read the RoleID, then mint the SecretID wrapped, so the value never travels;
+//  5. deliver the wrapping token and the RoleID as 0600 files outside every
+//     record store.
 //
 // No SecretID exists in this process at any point, so none can reach a payload, a
 // log, or an error.
@@ -103,23 +108,10 @@ func (s *IdentityService) AuthorizeHost(ctx context.Context, req ports.Authorize
 			return err
 		}
 	}
-	policy, err := domain.HostPolicyDocument(identity, bundles)
-	if err != nil {
-		return err
-	}
-	if err := s.backend.EnsurePolicy(ctx, ports.IdentityPolicy{
-		Name:     policy.Name,
-		HostID:   identity.HostID,
-		Document: policy.HCL(),
-	}); err != nil {
-		return identityFailure("policy", identity.HostID, err)
-	}
-
 	state, err := s.backend.EnsureAppRole(ctx, ports.IdentityRole{
 		Name:         identity.RoleName,
 		HostID:       identity.HostID,
 		HostName:     identity.HostName,
-		PolicyName:   identity.PolicyName,
 		TokenTTL:     s.tokenPolicy.TTL,
 		TokenMax:     s.tokenPolicy.MaxTTL,
 		Renewable:    s.tokenPolicy.Renewable,
@@ -137,6 +129,14 @@ func (s *IdentityService) AuthorizeHost(ctx context.Context, req ports.Authorize
 		}
 	}
 
+	roleID, err := s.backend.ReadRoleID(ctx, identity.RoleName)
+	if err != nil {
+		return identityFailure("read_role_id", identity.HostID, err)
+	}
+	if err := domain.ValidateRoleID(roleID); err != nil {
+		return identityFailure("read_role_id", identity.HostID, err)
+	}
+
 	wrapped, err := s.backend.MintWrappedSecretID(ctx, identity.RoleName, ports.IdentityWrapSpec{TTL: s.wrapTTL})
 	if err != nil {
 		return identityFailure("mint_wrapped_secret_id", identity.HostID, err)
@@ -147,7 +147,7 @@ func (s *IdentityService) AuthorizeHost(ctx context.Context, req ports.Authorize
 
 	path, err := s.delivery.DeliverBootstrap(ctx, ports.BootstrapMaterial{
 		HostID:  identity.HostID,
-		RoleID:  identity.RoleName,
+		RoleID:  roleID,
 		WrapTok: wrapped.WrapToken,
 		TTL:     wrapped.TTL,
 	})
@@ -158,7 +158,7 @@ func (s *IdentityService) AuthorizeHost(ctx context.Context, req ports.Authorize
 	s.log.Info("host.identity.authorized",
 		"host_id", identity.HostID,
 		"role", identity.RoleName,
-		"policy", identity.PolicyName,
+		"policy", domain.FleetHostPolicyName,
 		"bundles", len(bundles),
 		"wrap_ttl_seconds", int(wrapped.TTL.Seconds()),
 		"bootstrap_path", path,
@@ -166,15 +166,17 @@ func (s *IdentityService) AuthorizeHost(ctx context.Context, req ports.Authorize
 	return nil
 }
 
-// RevokeTokens invalidates every already-issued token that carries this host's
-// policy and reports how many it revoked and how many remain.
+// RevokeTokens invalidates every already-issued token that this host's role
+// issued and reports how many it revoked and how many remain.
 //
 // This is the step that deleting an AppRole cannot do. OpenBao keeps an issued
 // token alive until it expires; deleting the role it came from removes the ability
 // to log in again and leaves the existing session working. Revocation therefore
-// enumerates accessors, attributes each one by policy, and revokes the matches.
+// enumerates accessors, attributes each one by the `role_name` metadata AppRole
+// login stamps on it, and revokes the matches. The policy cannot attribute a
+// token any more: every fleet host token carries the same `fleet-host` policy.
 //
-// The call is idempotent: a second pass finds nothing carrying the policy and
+// The call is idempotent: a second pass finds nothing issued to the role and
 // reports zero revoked, zero remaining.
 func (s *IdentityService) RevokeTokens(ctx context.Context, req ports.AuthorizeRequest) (ports.TokenRevocation, error) {
 	identity, err := domain.NewHostIdentity(req.HostID, req.Name)
@@ -187,21 +189,20 @@ func (s *IdentityService) RevokeTokens(ctx context.Context, req ports.AuthorizeR
 	}
 	s.log.Info("host.identity.tokens_revoked",
 		"host_id", identity.HostID,
-		"policy", identity.PolicyName,
+		"role", identity.RoleName,
 		"accessors_revoked", revoked,
 		"accessors_remaining", remaining,
 	)
 	return ports.TokenRevocation{Revoked: revoked, Remaining: remaining}, nil
 }
 
-// RevokeCredentials deletes the AppRole and the ACL policy, which is what stops
-// every future login. It deliberately does not claim to invalidate anything that
-// was already issued: the returned struct reports only what it deleted, and the
-// docs state the distinction plainly.
-//
-// The AppRole goes first: OpenBao deletes every SecretID and the ownership claim
-// with it, so an interrupted run leaves no way to log in even if the policy is
-// still present.
+// RevokeCredentials deletes the AppRole, which is what stops every future
+// login. It deliberately does not claim to invalidate anything that was already
+// issued: the returned struct reports only what it deleted, and the docs state
+// the distinction plainly. OpenBao deletes every SecretID and the ownership
+// claim with the role. There is no per-host policy to delete; a legacy
+// `fleet-policy-<id>` left by an older release is removed by the operator
+// cleanup in docs/provisioning.md, because this token can no longer touch one.
 func (s *IdentityService) RevokeCredentials(ctx context.Context, req ports.AuthorizeRequest) (ports.CredentialRevocation, error) {
 	identity, err := domain.NewHostIdentity(req.HostID, req.Name)
 	if err != nil {
@@ -212,21 +213,16 @@ func (s *IdentityService) RevokeCredentials(ctx context.Context, req ports.Autho
 		return report, identityFailure("revoke_role", identity.HostID, err)
 	}
 	report.RoleDeleted = true
-	if err := s.backend.DeletePolicy(ctx, identity.PolicyName); err != nil {
-		return report, identityFailure("revoke_policy", identity.HostID, err)
-	}
-	report.PolicyDeleted = true
 	s.log.Info("host.identity.credentials_revoked",
 		"host_id", identity.HostID,
 		"role", identity.RoleName,
-		"policy", identity.PolicyName,
 	)
 	return report, nil
 }
 
-// revokeIssuedTokens invalidates every accessor carrying this host's policy. It
-// returns the number revoked and the number that still carry the policy
-// afterwards, so a partial revocation is reportable rather than silent.
+// revokeIssuedTokens invalidates every accessor this host's role issued. It
+// returns the number revoked and the number still left afterwards, so a partial
+// revocation is reportable rather than silent.
 //
 // A token that disappears between listing and lookup is skipped: it expired, which
 // is the outcome revocation wanted. A host with no tokens is the normal case for a
@@ -241,7 +237,7 @@ func (s *IdentityService) revokeIssuedTokens(ctx context.Context, identity domai
 		if lookupErr != nil {
 			return revoked, remaining, lookupErr
 		}
-		if !found || !containsString(info.Policies, identity.PolicyName) {
+		if !found || info.RoleName != identity.RoleName {
 			continue
 		}
 		if revokeErr := s.backend.RevokeTokenAccessor(ctx, accessor); revokeErr != nil {
@@ -281,14 +277,3 @@ func identityFailure(operation, hostID string, err error) error {
 // LoginCredentialPolicy reports the rotation policy in force, so an operator
 // command and a test read the same values the service uses.
 func (s *IdentityService) LoginCredentialPolicy() domain.LoginCredentialPolicy { return s.loginPolicy }
-
-// containsString reports whether values holds want. It is the one comparison
-// revocation needs: does this token carry the host's policy?
-func containsString(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
-}

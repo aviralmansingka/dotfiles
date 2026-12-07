@@ -234,6 +234,93 @@ PIN_SHA="$WRONG_SHA" checksum_case mismatch 'checksum mismatch'
 STUB_PUBLISHED_SHA="$WRONG_SHA" checksum_case published 'published Nix installer sha256'
 STUB_PUBLISHED_SHA="" checksum_case empty 'sha256 is empty'
 
+# (10)-(14) `bootstrap.sh approle ROLE_ID`: the fleet host's one unwrap. A stub
+# curl answers sys/wrapping/unwrap from STUB_UNWRAP_CODE/STUB_UNWRAP_BODY and
+# records its argv and the header file it was handed (scripts/test-bao-fleet.sh
+# runs the same mode against a real dev-mode OpenBao).
+ASTUB="$TMP/astub"; mkdir -p "$ASTUB"
+cat >"$ASTUB/curl" <<'STUB'
+#!/bin/sh
+printf 'curl %s\n' "$*" >>"$LOG"
+out=""; hdr=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+  -o) out="$2"; shift ;;
+  -H) case "$2" in @*) hdr="${2#@}" ;; esac; shift ;;
+  -w|-X|--connect-timeout|--max-time) shift ;;
+  esac
+  shift
+done
+[ -n "$hdr" ] && cp "$hdr" "$LOG.header"
+printf '%s' "${STUB_UNWRAP_BODY}" >"$out"
+printf '%s' "${STUB_UNWRAP_CODE:-200}"
+STUB
+chmod +x "$ASTUB/curl"
+ROLE_ID="423a2ecd-a9a6-8a5b-00b5-e4188265e173"
+WRAP="hvs.CAESIwrapTokenForTheTest0123456789"
+SID="5b1c2a3d-0000-4000-8000-1234567890ab"
+OK_BODY="{\"data\":{\"secret_id\":\"$SID\",\"secret_id_accessor\":\"acc\"}}"
+arun() { # <home> [args...] ; stdin is the token
+  local home="$1"
+  shift
+  : >"$LOG"; rm -f "$LOG.header"
+  env -i HOME="$home" USER=tester LOG="$LOG" PATH="$ASTUB:$SYS" BAO_EXEC_ADDR=https://bao.test:8200 \
+    STUB_UNWRAP_CODE="${STUB_UNWRAP_CODE:-200}" STUB_UNWRAP_BODY="${STUB_UNWRAP_BODY-$OK_BODY}" \
+    "$SYS/sh" "$BOOT" approle "$@" >"$TMP/out" 2>"$TMP/err"
+  RC=$?
+}
+for tool in stat chmod mv head; do
+  src="$(PATH=/usr/bin:/bin command -v "$tool" || true)"
+  [ -n "$src" ] && ln -sf "$src" "$SYS/$tool"
+done
+H="$TMP/h-approle"; mkdir -p "$H"
+CRED="$H/.config/sops-nix/secrets/openbao-approle.json"
+arun "$H" "$ROLE_ID" <<<"$WRAP"
+t="approle"
+if [ "$RC" -eq 0 ] && [ "$(cat "$CRED" 2>/dev/null)" = "{\"role_id\":\"$ROLE_ID\",\"secret_id\":\"$SID\"}" ]; then
+  pass "$t: writes {role_id, secret_id} to the bao-exec default path"
+else
+  fail "$t: credential" "exit $RC, err $(cat "$TMP/err"), file $(cat "$CRED" 2>&1)"
+fi
+[ "$(stat -c %a "$CRED" 2>/dev/null)" = 600 ] && [ "$(stat -c %a "$(dirname "$CRED")")" = 700 ] &&
+  pass "$t: file 0600 in a directory created 0700" ||
+  fail "$t: modes" "file $(stat -c %a "$CRED" 2>&1), dir $(stat -c %a "$(dirname "$CRED")" 2>&1)"
+grep -q 'https://bao.test:8200/v1/sys/wrapping/unwrap' "$LOG" && ! grep -qF "$WRAP" "$LOG" &&
+  [ "$(cat "$LOG.header" 2>/dev/null)" = "X-Vault-Token: $WRAP" ] &&
+  pass "$t: one POST to sys/wrapping/unwrap, token only in a header file, never in argv" ||
+  fail "$t: curl" "log [$(cat "$LOG")]"
+! grep -qF "$SID" "$TMP/out" "$TMP/err" && ! grep -qF "$WRAP" "$TMP/out" "$TMP/err" &&
+  pass "$t: prints neither the SecretID nor the token" || fail "$t: printed a secret" "$(cat "$TMP/out" "$TMP/err")"
+[ -z "$(ls -A "$H/.config/sops-nix/secrets" | grep -v '^openbao-approle.json$')" ] &&
+  pass "$t: leaves no temp file beside the credential" || fail "$t: leftovers" "$(ls -A "$H/.config/sops-nix/secrets")"
+
+before="$(cat "$CRED")"
+arun "$H" "$ROLE_ID" </dev/null
+[ "$RC" -eq 0 ] && [ ! -s "$LOG" ] && [ "$(cat "$CRED")" = "$before" ] && grep -q 'nothing unwrapped' "$TMP/out" &&
+  pass "$t: second run with the same RoleID: exit 0, no unwrap, file unchanged" ||
+  fail "$t: idempotence" "exit $RC, log [$(cat "$LOG")], out $(cat "$TMP/out")"
+
+arun "$H" "00000000-0000-4000-8000-000000000000" <<<"$WRAP"
+[ "$RC" -eq 1 ] && [ ! -s "$LOG" ] && [ "$(cat "$CRED")" = "$before" ] && grep -q 'refusing to replace' "$TMP/err" &&
+  pass "$t: another RoleID is refused without --force, nothing unwrapped" ||
+  fail "$t: overwrite refusal" "exit $RC, log [$(cat "$LOG")], err $(cat "$TMP/err")"
+
+H2="$TMP/h-approle-bad"; mkdir -p "$H2"
+bad_ok=1
+for rid in fleet-host-host-0001 'a"b-c-d-e-f-g' short ''; do
+  arun "$H2" "$rid" <<<"$WRAP"
+  { [ "$RC" -ne 0 ] && [ ! -s "$LOG" ]; } || bad_ok=0
+done
+[ "$bad_ok" = 1 ] && [ ! -e "$H2/.config/sops-nix" ] &&
+  pass "$t: a role name, a quote, a short or empty RoleID is refused before any call" ||
+  fail "$t: RoleID validation" "log [$(cat "$LOG")], err $(cat "$TMP/err")"
+
+STUB_UNWRAP_CODE=400 STUB_UNWRAP_BODY='{"errors":["wrapping token is not valid or does not exist"]}' arun "$H2" "$ROLE_ID" <<<"$WRAP"
+[ "$RC" -eq 1 ] && [ ! -e "$H2/.config/sops-nix/secrets/openbao-approle.json" ] &&
+  grep -q 'HTTP 400' "$TMP/err" && grep -q 'not valid or does not exist' "$TMP/err" &&
+  pass "$t: a spent token (HTTP 400) fails with the server's reason and writes no file" ||
+  fail "$t: spent token" "exit $RC, err $(cat "$TMP/err")"
+
 # (9) Static rules: POSIX sh shebang, no xtrace, install.sh delegates.
 if head -n1 "$BOOT" | grep -qx '#!/bin/sh' && ! grep -qE '^[^#]*set -[a-z]*x' "$BOOT"; then
   pass "static: #!/bin/sh and no set -x"

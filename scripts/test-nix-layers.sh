@@ -64,8 +64,9 @@
 #   (P1) the output installs exactly one Pi, and it is `fleet.pi.package`;
 #   (P2) that package is the nix/packages/pi derivation: its src is the
 #        flake's nix/packages/pi and its name and version are the flake's
-#        `packages.<system>.pi`; an output with no Open Gateway key path
-#        (every one but the homelab) installs exactly that drvPath;
+#        `packages.<system>.pi`; an output with no OpenBao KV path installs
+#        exactly that drvPath (since openbao-secret-delivery S05 every output
+#        sets one, so each installs the keyed build of it);
 #   (P3) ~/.pi/agent/settings.json and models.json are activation copies:
 #        neither is a home.file entry or a dotLink, and the piAgentSettings
 #        activation installs each from its store base with the base-hash stamp

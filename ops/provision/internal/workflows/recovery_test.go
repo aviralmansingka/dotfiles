@@ -296,7 +296,7 @@ func newRecoveryFixture(t *testing.T, spec faultSpec) *recoveryFixture {
 		InstanceType:  "t3.medium",
 		DiskGB:        40,
 		Tags:          map[string]string{"Name": "canary-01"},
-		SecretBundles: []string{"bao:secret/data/hosts/host-0001/canary"},
+		SecretBundles: []string{"bao:secret/data/hosts/fleet-host-host-0001/canary"},
 		OwnerClientID: "test-client",
 		JobID:         "create-host-0001",
 		State:         domain.HostStateProvisioning,
@@ -412,7 +412,7 @@ func (f *recoveryFixture) createInput() workflows.CreateHostInput {
 			Size:          "standard",
 			InstanceType:  "t3.medium",
 			DiskGB:        40,
-			SecretBundles: []string{"bao:secret/data/hosts/host-0001/canary"},
+			SecretBundles: []string{"bao:secret/data/hosts/fleet-host-host-0001/canary"},
 		},
 		JobID:          "create-host-0001",
 		IdempotencyKey: "idem-key-0001",
@@ -547,9 +547,6 @@ func TestRecoveryAfterCrashBetweenAuthorizationAndReady(t *testing.T) {
 	}
 	if roles := fixture.backend.RoleNames(); len(roles) != 1 || roles[0] != "fleet-host-host-0001" {
 		t.Fatalf("roles = %v, want exactly the host's own role", roles)
-	}
-	if policies := fixture.backend.PolicyNames(); len(policies) != 1 {
-		t.Fatalf("policies = %v, want exactly one", policies)
 	}
 	if mints := len(fixture.backend.Mints()); mints != 2 {
 		t.Fatalf("wrapped secret ids = %d, want one per authorization (a lost delivery is re-minted)", mints)

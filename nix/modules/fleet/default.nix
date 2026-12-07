@@ -123,6 +123,14 @@ in
     programs.rex.enable = true;
     programs.ssh.enable = true;
 
+    # Pi reads OPENGATEWAY_API_KEY from OpenBao through bao-exec (mission
+    # openbao-secret-delivery, S05): the fixed `fleet-host` policy grants every
+    # fleet host shared/opengateway. bao-exec reads the host's AppRole from
+    # ~/.config/sops-nix/secrets/openbao-approle.json, which
+    # `scripts/bootstrap.sh approle` writes (no sops-nix here), so Pi fails
+    # closed until that step has run.
+    fleet.pi.openGatewayKvPath = "shared/opengateway";
+
     # The personal server, as a systemd user unit named rex. It listens on this
     # account's own socket (no --listen, no --state-dir), so `rex ls` and
     # `rex server status` on the box reach it with no flags, and it gains the one

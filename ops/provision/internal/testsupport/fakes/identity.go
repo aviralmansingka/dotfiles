@@ -18,7 +18,6 @@ import (
 // accessors rather than trusting the role deletion.
 type IdentityBackend struct {
 	mu        sync.Mutex
-	policies  map[string]ports.IdentityPolicy
 	roles     map[string]ports.IdentityRole
 	claims    map[string]string
 	tokens    map[string]ports.TokenAccessorInfo
@@ -29,16 +28,16 @@ type IdentityBackend struct {
 	mintErr   error
 	lookupErr error
 	revokeErr error
+	roleIDErr error
 	wrapTok   string
 }
 
 // NewIdentityBackend builds an empty backend.
 func NewIdentityBackend() *IdentityBackend {
 	return &IdentityBackend{
-		policies: map[string]ports.IdentityPolicy{},
-		roles:    map[string]ports.IdentityRole{},
-		claims:   map[string]string{},
-		tokens:   map[string]ports.TokenAccessorInfo{},
+		roles:  map[string]ports.IdentityRole{},
+		claims: map[string]string{},
+		tokens: map[string]ports.TokenAccessorInfo{},
 	}
 }
 
@@ -49,6 +48,13 @@ func (b *IdentityBackend) FailWith(err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.err = err
+}
+
+// FailRoleIDReads makes ReadRoleID fail.
+func (b *IdentityBackend) FailRoleIDReads(err error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.roleIDErr = err
 }
 
 // FailMints makes SecretID minting fail.
@@ -75,17 +81,6 @@ func (b *IdentityBackend) SeedRoleClaim(roleName, hostID string) {
 	b.claims[roleName] = hostID
 }
 
-// EnsurePolicy implements ports.IdentityBackend.
-func (b *IdentityBackend) EnsurePolicy(_ context.Context, policy ports.IdentityPolicy) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.err != nil {
-		return b.err
-	}
-	b.policies[policy.Name] = policy
-	return nil
-}
-
 // EnsureAppRole implements ports.IdentityBackend.
 func (b *IdentityBackend) EnsureAppRole(_ context.Context, role ports.IdentityRole) (ports.IdentityRoleState, error) {
 	b.mu.Lock()
@@ -100,17 +95,37 @@ func (b *IdentityBackend) EnsureAppRole(_ context.Context, role ports.IdentityRo
 			RequestedBy: role.HostID,
 		}
 	}
-	existing, exists := b.roles[role.Name]
-	if exists && existing.PolicyName != role.PolicyName {
-		return ports.IdentityRoleState{}, &domain.RoleClaimError{
-			RoleName:    role.Name,
-			ClaimedHost: existing.HostID,
-			RequestedBy: role.HostID,
-		}
-	}
+	_, exists := b.roles[role.Name]
 	b.claims[role.Name] = role.HostID
 	b.roles[role.Name] = role
 	return ports.IdentityRoleState{Name: role.Name, HostID: role.HostID, Exists: exists}, nil
+}
+
+// ReadRoleID implements ports.IdentityBackend. The RoleID is a fixed, UUID-shaped
+// function of the role name, so a test can assert the delivered value is the
+// RoleID and not the role name.
+func (b *IdentityBackend) ReadRoleID(_ context.Context, roleName string) (string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.err != nil {
+		return "", b.err
+	}
+	if b.roleIDErr != nil {
+		return "", b.roleIDErr
+	}
+	if _, ok := b.roles[roleName]; !ok {
+		return "", fmt.Errorf("fake openbao: no role %s", roleName)
+	}
+	return RoleIDFor(roleName), nil
+}
+
+// RoleIDFor is the RoleID the fake reports for a role.
+func RoleIDFor(roleName string) string {
+	var sum uint32 = 2166136261
+	for i := 0; i < len(roleName); i++ {
+		sum = (sum ^ uint32(roleName[i])) * 16777619
+	}
+	return fmt.Sprintf("%08x-0000-4000-8000-%012x", sum, len(roleName))
 }
 
 // MintWrappedSecretID implements ports.IdentityBackend. It generates a
@@ -151,17 +166,6 @@ func (b *IdentityBackend) DeleteAppRole(_ context.Context, roleName string) erro
 	}
 	delete(b.roles, roleName)
 	delete(b.claims, roleName)
-	return nil
-}
-
-// DeletePolicy implements ports.IdentityBackend.
-func (b *IdentityBackend) DeletePolicy(_ context.Context, name string) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.err != nil {
-		return b.err
-	}
-	delete(b.policies, name)
 	return nil
 }
 
@@ -219,10 +223,11 @@ func (b *IdentityBackend) RevokeTokenAccessor(_ context.Context, accessor string
 	return nil
 }
 
-// IssueToken records an already-issued token carrying policies, which is what a
-// host that logged in before a teardown holds. It returns the accessor so a test
-// can assert on the exact value.
-func (b *IdentityBackend) IssueToken(policies ...string) string {
+// IssueToken records an already-issued token carrying policies and the AppRole
+// `role_name` metadata (empty for a non-AppRole token), which is what a host
+// that logged in before a teardown holds. It returns the accessor so a test can
+// assert on the exact value.
+func (b *IdentityBackend) IssueToken(roleName string, policies ...string) string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.accessor++
@@ -230,18 +235,17 @@ func (b *IdentityBackend) IssueToken(policies ...string) string {
 	b.tokens[accessor] = ports.TokenAccessorInfo{
 		Accessor: accessor,
 		Policies: append([]string(nil), policies...),
+		RoleName: roleName,
 	}
 	return accessor
 }
 
-// IssueAppRoleToken records an issued token carrying the AppRole's own policy set
-// plus the default policy, which is what a real AppRole login produces.
+// IssueAppRoleToken records an issued token for roleName: the shared
+// `fleet-host` policy plus the given defaults, and the `role_name` metadata a
+// real AppRole login stamps on it.
 func (b *IdentityBackend) IssueAppRoleToken(roleName string, defaults ...string) string {
-	policies := append([]string(nil), defaults...)
-	if role, ok := b.roles[roleName]; ok {
-		policies = append(policies, role.PolicyName)
-	}
-	return b.IssueToken(policies...)
+	policies := append(append([]string(nil), defaults...), domain.FleetHostPolicyName)
+	return b.IssueToken(roleName, policies...)
 }
 
 // Tokens returns the accessor of every token that is still valid.
@@ -285,21 +289,6 @@ func (b *IdentityBackend) FailListTokenAccessors(err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.lookupErr = err
-}
-
-// Policy returns the stored policy for a name.
-func (b *IdentityBackend) Policy(name string) (ports.IdentityPolicy, bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	policy, ok := b.policies[name]
-	return policy, ok
-}
-
-// PolicyNames returns the stored policy names.
-func (b *IdentityBackend) PolicyNames() []string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return sortedKeys(b.policies)
 }
 
 // Role returns the stored role for a name.

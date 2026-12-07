@@ -49,9 +49,11 @@ let
   # lock file pins. With a KV path set, its wrapper runs node through
   # `bao-exec`, the only reader of the Open Gateway key, so the value never
   # reaches a file, a shell environment, another process, or the store. Both
-  # paths default to empty, so only a host whose layer sets one (the homelab,
-  # through nix/modules/control-plane) gets the bao-exec wrapper; the macbook,
-  # the devbox and the fleet run plain node.
+  # paths default to empty (plain node, as in a layer evaluated alone); the
+  # outputs set them where the host can read them (openbao-secret-delivery
+  # S05): `shared/opengateway` on every host (nix/modules/control-plane,
+  # nix/hosts/devbox.nix, nix/modules/macbook, nix/modules/fleet), plus the MCP
+  # OAuth path on the homelab.
   #
   # The paths nest, outermost first: the MCP OAuth entry, then the Open Gateway
   # entry, so on a name both define the Open Gateway entry wins.
@@ -104,9 +106,9 @@ in
     };
 
     # Mission openbao-secret-delivery, S03: the KV path (under `secret/`) holding
-    # OPENGATEWAY_API_KEY. A host sets it once its role can read the path (the
-    # control-plane layer, nix/modules/control-plane); every other host leaves it
-    # empty and runs pi keyless. The sops key `pi-opengateway.env` stays declared
+    # OPENGATEWAY_API_KEY. A host sets it once its role can read the path (since
+    # openbao-secret-delivery S05 every output does); left empty, pi runs
+    # keyless. The sops key `pi-opengateway.env` stays declared
     # on the lab until the owner retires it.
     openGatewayKvPath = lib.mkOption {
       type = lib.types.str;

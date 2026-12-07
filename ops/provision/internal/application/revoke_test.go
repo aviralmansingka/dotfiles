@@ -72,8 +72,8 @@ func TestRevokeCredentialsDoesNotInvalidateIssuedTokens(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RevokeCredentials: %v", err)
 	}
-	if !report.RoleDeleted || !report.PolicyDeleted {
-		t.Fatalf("report = %+v, want both halves deleted", report)
+	if !report.RoleDeleted {
+		t.Fatalf("report = %+v, want the role deleted", report)
 	}
 	if names := h.Backend.RoleNames(); len(names) != 0 {
 		t.Fatalf("roles survived: %v", names)

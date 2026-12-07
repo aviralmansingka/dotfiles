@@ -21,8 +21,21 @@
 #      An unchanged configuration reuses the current generation.
 #
 # BOOTSTRAP_SKIP_SWITCH=1 stops after step 3 (`SKIP_DEPLOY=1 ./install.sh` uses it).
-# This script reads no secret file and prints no environment; it never runs
-# with `set -x`. POSIX sh: the provisioner runs it with Ubuntu's /bin/sh (dash).
+#
+#   scripts/bootstrap.sh approle ROLE_ID [--force] < approle-wrap-token
+#
+# The fleet host's OpenBao credential, once, after the provisioner authorized
+# it: unwrap the single-use response-wrapping token on stdin and write
+# {"role_id","secret_id"} (0600) to the file bao-exec reads,
+# BAO_EXEC_CREDENTIAL_FILE or ~/.config/sops-nix/secrets/openbao-approle.json,
+# creating a missing directory 0700. ROLE_ID is the provisioner's
+# approle-role-id beside the token. An existing file is never replaced and the
+# token is then never unwrapped: the same ROLE_ID is a no-op (exit 0), another
+# one is refused (exit 1) unless --force. OpenBao is BAO_EXEC_ADDR, else
+# BAO_ADDR, else the lab's Serve name.
+#
+# This script prints no secret and no environment; it never runs with `set -x`.
+# POSIX sh: the provisioner runs it with Ubuntu's /bin/sh (dash).
 set -eu
 
 VALID_PROFILES="macbook devbox homelab fleet"
@@ -51,8 +64,81 @@ usage() {
 }
 
 case "${1:-}" in
--h | --help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+-h | --help) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
+
+# ------------------------------------------- approle credential (S05) ------
+# The Serve name every host reaches OpenBao by (nix/lib/bao-exec.nix `addr`).
+BAO_SERVE_ADDR="https://homelab.tail1b3b66.ts.net:8200"
+
+approle_install() {
+  [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: scripts/bootstrap.sh approle ROLE_ID [--force] < approle-wrap-token"
+  role_id="$1"
+  force=0
+  if [ $# -eq 2 ]; then
+    [ "$2" = --force ] || die "usage: scripts/bootstrap.sh approle ROLE_ID [--force] < approle-wrap-token"
+    force=1
+  fi
+  # A RoleID as OpenBao issues it (a UUID): written into JSON with no encoder,
+  # so anything that would need escaping is refused, and so is the role name.
+  case "$role_id" in
+  "" | *[!A-Za-z0-9-]* | fleet-host-*) die "approle: '$role_id' is not a RoleID (want the contents of approle-role-id, not the role name)" ;;
+  esac
+  [ "${#role_id}" -ge 8 ] && [ "${#role_id}" -le 128 ] || die "approle: the RoleID must be 8 to 128 characters"
+  cred="${BAO_EXEC_CREDENTIAL_FILE:-$HOME/.config/sops-nix/secrets/openbao-approle.json}"
+  addr="${BAO_EXEC_ADDR:-${BAO_ADDR:-$BAO_SERVE_ADDR}}"
+  addr="${addr%/}"
+
+  # Never unwrap twice: an existing credential means the token on stdin is not
+  # read at all (it expires unused), whatever it is.
+  if [ -e "$cred" ] && [ "$force" -ne 1 ]; then
+    if grep -q "\"role_id\":\"$role_id\"" "$cred" 2>/dev/null; then
+      say "approle: $cred already holds RoleID $role_id; nothing unwrapped"
+      return 0
+    fi
+    die "approle: $cred already exists for another RoleID; refusing to replace it (pass --force)"
+  fi
+  [ ! -t 0 ] || die "approle: the wrapping token is read from stdin; redirect the approle-wrap-token file, never type it"
+  token=""
+  IFS= read -r token || [ -n "$token" ] || die "approle: stdin held no wrapping token"
+  case "$token" in
+  "" | *[!A-Za-z0-9._-]*) die "approle: stdin is not a wrapping token" ;;
+  esac
+
+  umask 077
+  dir="$(dirname "$cred")"
+  if [ ! -d "$dir" ]; then
+    mkdir -p "$dir" || die "approle: cannot create $dir"
+    chmod 700 "$dir"
+  fi
+  work="$(mktemp -d)" || die "approle: cannot create a private temp dir"
+  # The token goes to curl as a header file, never as an argument.
+  printf 'X-Vault-Token: %s\n' "$token" >"$work/header"
+  token=""
+  code="$(curl -sS --connect-timeout 3 --max-time 10 -X POST -H "@$work/header" \
+    -o "$work/reply" -w '%{http_code}' "$addr/v1/sys/wrapping/unwrap" 2>"$work/curl.err")" || code="000"
+  rm -f "$work/header"
+  if [ "$code" != 200 ]; then
+    why="$(sed -n 's/.*"errors":\[\("[^]]*"\)\].*/\1/p' "$work/reply" 2>/dev/null | head -c 300)"
+    [ -n "$why" ] || why="$(head -c 300 "$work/curl.err" 2>/dev/null)"
+    rm -rf "$work"
+    die "approle: unwrap at $addr failed (HTTP $code): $why; the token is single-use, so a spent or expired one needs a new authorization"
+  fi
+  secret_id="$(sed -n 's/.*"secret_id":"\([A-Za-z0-9-]*\)".*/\1/p' "$work/reply" | head -n1)"
+  rm -rf "$work"
+  [ -n "$secret_id" ] || die "approle: the unwrapped reply held no secret_id"
+  printf '{"role_id":"%s","secret_id":"%s"}\n' "$role_id" "$secret_id" >"$cred.tmp.$$"
+  secret_id=""
+  chmod 600 "$cred.tmp.$$"
+  mv -f "$cred.tmp.$$" "$cred" || die "approle: cannot write $cred"
+  say "approle: wrote $cred (RoleID $role_id, mode 0600); the wrapping token is now spent"
+}
+
+if [ "${1:-}" = approle ]; then
+  shift
+  approle_install "$@"
+  exit 0
+fi
 [ $# -ge 1 ] && [ $# -le 2 ] || usage
 
 PROFILE="$1"

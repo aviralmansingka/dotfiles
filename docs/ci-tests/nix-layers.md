@@ -124,8 +124,10 @@ files and activation, and one of the flake's `packages.<system>.pi`:
   `home.packages`, and it is `fleet.pi.package`.
 - **(P2) nix/packages/pi.** Its `src` is the flake's `nix/packages/pi` and
   equals `packages.<system>.pi`'s, with the same name and version. An output
-  with no Open Gateway key path installs exactly that drvPath; the homelab's
-  is the keyed build of the same package.
+  with no OpenBao KV path installs exactly that drvPath; one with a path
+  (since openbao-secret-delivery S05, every output: `shared/opengateway`, plus
+  the MCP OAuth path on the homelab) installs the keyed build of the same
+  package, built by core's `pi.nix` from `fleet.pi.*KvPath`.
 - **(P3) Activation copies.** Neither `.pi/agent/settings.json` nor
   `.pi/agent/models.json` is a `home.file` entry or a dotLink, and
   `home.activation.piAgentSettings` runs `install -m` for each from its store

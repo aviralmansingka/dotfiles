@@ -36,10 +36,13 @@ type IdentityConfig struct {
 	Timeout time.Duration
 }
 
-// IdentityAdmin implements ports.IdentityBackend against OpenBao's policy,
-// AppRole, and KV APIs. It decides nothing: every name, policy document, and
-// lifetime comes from the domain, and the SecretID it mints is wrapped
-// server-side, so the value exists only inside OpenBao until the host unwraps it.
+// IdentityAdmin implements ports.IdentityBackend against OpenBao's AppRole and
+// KV APIs. It decides nothing: every name and lifetime comes from the domain,
+// and the SecretID it mints is wrapped server-side, so the value exists only
+// inside OpenBao until the host unwraps it. It writes no ACL policy: the
+// management token holds no `sys/policies/acl` grant, and every role it writes
+// carries exactly the fixed `fleet-host` policy (nix/services/openbao.nix
+// restricts `token_policies` to that one value with `allowed_parameters`).
 type IdentityAdmin struct {
 	client *baoClient
 }
@@ -68,18 +71,6 @@ func NewIdentityAdmin(cfg IdentityConfig) (*IdentityAdmin, error) {
 	return &IdentityAdmin{client: client}, nil
 }
 
-// EnsurePolicy writes the host's ACL policy document exactly as rendered.
-func (a *IdentityAdmin) EnsurePolicy(ctx context.Context, policy ports.IdentityPolicy) error {
-	if policy.Name == "" || policy.Document == "" {
-		return errors.New("openbao: policy name and document are required")
-	}
-	body := map[string]any{"policy": policy.Document}
-	if err := a.client.write(ctx, http.MethodPut, "sys/policies/acl/"+policy.Name, body); err != nil {
-		return fmt.Errorf("openbao: write policy %s: %w", policy.Name, err)
-	}
-	return nil
-}
-
 // EnsureAppRole creates or updates the host's role, after checking the ownership
 // claim and the policy binding the role already carries.
 //
@@ -87,8 +78,8 @@ func (a *IdentityAdmin) EnsurePolicy(ctx context.Context, policy ports.IdentityP
 // It is written create-only, so the second host that reaches an existing role
 // name is refused instead of silently sharing it.
 func (a *IdentityAdmin) EnsureAppRole(ctx context.Context, role ports.IdentityRole) (ports.IdentityRoleState, error) {
-	if role.Name == "" || role.HostID == "" || role.PolicyName == "" {
-		return ports.IdentityRoleState{}, errors.New("openbao: role name, host id, and policy are required")
+	if role.Name == "" || role.HostID == "" {
+		return ports.IdentityRoleState{}, errors.New("openbao: role name and host id are required")
 	}
 	claimPath, err := domain.RoleClaimPath(role.Name)
 	if err != nil {
@@ -110,7 +101,11 @@ func (a *IdentityAdmin) EnsureAppRole(ctx context.Context, role ports.IdentityRo
 	if err != nil {
 		return ports.IdentityRoleState{}, err
 	}
-	if exists && !containsString(policies, role.PolicyName) {
+	// A role this service wrote carries exactly the shared policy. Anything else
+	// (a legacy `fleet-policy-<id>` role from before the fixed policy, or a role
+	// someone else wrote) is refused rather than rewritten: the operator cleanup
+	// in docs/provisioning.md migrates legacy roles first.
+	if exists && !(len(policies) == 1 && policies[0] == domain.FleetHostPolicyName) {
 		attributed := claimed
 		if attributed == "" {
 			attributed = "an unknown host"
@@ -122,17 +117,7 @@ func (a *IdentityAdmin) EnsureAppRole(ctx context.Context, role ports.IdentityRo
 		}
 	}
 
-	body := map[string]any{
-		"token_policies":          []string{role.PolicyName},
-		"token_ttl":               int64(role.TokenTTL / time.Second),
-		"token_max_ttl":           int64(role.TokenMax / time.Second),
-		"token_explicit_max_ttl":  int64(role.TokenMax / time.Second),
-		"token_no_default_policy": true,
-		"renewable":               role.Renewable,
-		"bind_secret_id":          true,
-		"secret_id_ttl":           int64(role.SecretIDTTL / time.Second),
-		"secret_id_num_uses":      role.SecretIDUses,
-	}
+	body := RoleWriteBody(role)
 	if err := a.client.write(ctx, http.MethodPost, domain.AppRolePathPrefix+role.Name, body); err != nil {
 		return ports.IdentityRoleState{}, fmt.Errorf("openbao: write role %s: %w", role.Name, err)
 	}
@@ -161,6 +146,51 @@ func (a *IdentityAdmin) EnsureAppRole(ctx context.Context, role ports.IdentityRo
 		}
 	}
 	return ports.IdentityRoleState{Name: role.Name, HostID: role.HostID, Exists: exists}, nil
+}
+
+// RoleWriteBody is the exact body EnsureAppRole sends. It is exported so the
+// policy declaration test can check every key against the `allowed_parameters`
+// of the service policy: a key that is not listed there is refused by OpenBao
+// with 403, and a value outside the listed ones is refused the same way.
+//
+// `token_policies` is the single string "fleet-host", not a JSON list: OpenBao
+// compares an `allowed_parameters` value with the request value as a whole, so
+// the list ["fleet-host"] would not equal the allowed string and is refused,
+// which is also why a list or a comma-joined string naming a second policy can
+// never pass. There is no `renewable` key: AppRole has no such field (token
+// renewability follows token_max_ttl), and an unlisted key is a 403.
+func RoleWriteBody(role ports.IdentityRole) map[string]any {
+	return map[string]any{
+		"token_policies":          domain.FleetHostPolicyName,
+		"token_ttl":               int64(role.TokenTTL / time.Second),
+		"token_max_ttl":           int64(role.TokenMax / time.Second),
+		"token_explicit_max_ttl":  int64(role.TokenMax / time.Second),
+		"token_no_default_policy": true,
+		"bind_secret_id":          true,
+		"secret_id_ttl":           int64(role.SecretIDTTL / time.Second),
+		"secret_id_num_uses":      role.SecretIDUses,
+	}
+}
+
+// ReadRoleID reads the role's RoleID. It is not a credential on its own (a
+// login needs the SecretID too), so it may be delivered and logged by path.
+func (a *IdentityAdmin) ReadRoleID(ctx context.Context, roleName string) (string, error) {
+	if roleName == "" {
+		return "", errors.New("openbao: role name is required")
+	}
+	var reply struct {
+		Data struct {
+			RoleID string `json:"role_id"`
+		} `json:"data"`
+	}
+	found, err := a.client.read(ctx, domain.AppRolePathPrefix+roleName+domain.RoleIDPathSuffix, &reply)
+	if err != nil {
+		return "", fmt.Errorf("openbao: read role id of %s: %w", roleName, err)
+	}
+	if !found || reply.Data.RoleID == "" {
+		return "", fmt.Errorf("openbao: role %s has no role id", roleName)
+	}
+	return reply.Data.RoleID, nil
 }
 
 // MintWrappedSecretID mints a SecretID with response wrapping and returns only
@@ -196,14 +226,6 @@ func (a *IdentityAdmin) DeleteAppRole(ctx context.Context, roleName string) erro
 	return nil
 }
 
-// DeletePolicy deletes the host's ACL policy.
-func (a *IdentityAdmin) DeletePolicy(ctx context.Context, name string) error {
-	if err := a.client.delete(ctx, "sys/policies/acl/"+name); err != nil {
-		return fmt.Errorf("openbao: delete policy %s: %w", name, err)
-	}
-	return nil
-}
-
 // ListTokenAccessors lists the accessor of every issued token.
 //
 // OpenBao has no endpoint that revokes "every token of this role", so revocation
@@ -227,7 +249,8 @@ func (a *IdentityAdmin) ListTokenAccessors(ctx context.Context) ([]string, error
 	return append([]string(nil), reply.Data.Keys...), nil
 }
 
-// LookupTokenAccessor reports the policies one accessor carries. A token that
+// LookupTokenAccessor reports the policies and the AppRole `role_name` one
+// accessor carries. A token that
 // expired between the listing and this call is reported as not found with no
 // error: it is already gone, which is the outcome revocation wanted.
 func (a *IdentityAdmin) LookupTokenAccessor(ctx context.Context, accessor string) (ports.TokenAccessorInfo, bool, error) {
@@ -236,8 +259,9 @@ func (a *IdentityAdmin) LookupTokenAccessor(ctx context.Context, accessor string
 	}
 	var reply struct {
 		Data struct {
-			Accessor string   `json:"accessor"`
-			Policies []string `json:"policies"`
+			Accessor string            `json:"accessor"`
+			Policies []string          `json:"policies"`
+			Meta     map[string]string `json:"meta"`
 		} `json:"data"`
 	}
 	found, err := a.client.writeIntoStatus(ctx, domain.TokenLookupAccessorPath, map[string]any{"accessor": accessor}, &reply)
@@ -250,6 +274,7 @@ func (a *IdentityAdmin) LookupTokenAccessor(ctx context.Context, accessor string
 	return ports.TokenAccessorInfo{
 		Accessor: firstNonEmptyString(reply.Data.Accessor, accessor),
 		Policies: append([]string(nil), reply.Data.Policies...),
+		RoleName: reply.Data.Meta["role_name"],
 	}, true, nil
 }
 
@@ -345,15 +370,6 @@ func (a *IdentityAdmin) readRolePolicies(ctx context.Context, roleName string) (
 		policies = reply.Data.Policies
 	}
 	return policies, true, nil
-}
-
-func containsString(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
 }
 
 // HostIdentityClient implements ports.HostSessionClient on the host: it
