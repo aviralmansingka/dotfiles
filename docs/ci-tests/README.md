@@ -50,6 +50,7 @@ Scripts, configs, infra (job `scripts-tests` + `ops-tests`):
 | pi-mcp-adapter OAuth patch | test-pi-mcp-adapter-patch.mjs | 7, fixture excerpt + temp agent dirs, no live session | 0.4 s |
 | rataflow-view + visualize/artifact skills | test-rataflow.py | 9 offline + 16 cargo (opt-in) | 0.05 s |
 | justfile build recipes | test-just-build.py | see docs/ci-tests/just-build.md | 0.02 s |
+| justfile switch recipes | test-just-switch.sh | see docs/ci-tests/just-switch.md | 0.2 s |
 | Fleet secrets (sops) | test-sops-secrets.py | see docs/ci-tests/sops-secrets.md | 0.07 s |
 | quicknote CLI + Rex chord | test-quicknote.sh | see docs/ci-tests/quicknote.md | 2 s warm |
 | Rex review layer + chord | test-rex-review.sh | see docs/ci-tests/rex-review.md | under 0.1 s |
