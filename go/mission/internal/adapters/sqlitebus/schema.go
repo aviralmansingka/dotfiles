@@ -1,0 +1,88 @@
+package sqlitebus
+
+// migrations are forward-only. Index i holds the statements that move the
+// store from schema version i to i+1. Never edit a shipped entry; append one.
+var migrations = []string{
+	// 1: channels, actors, messages, labels, mentions, inbox, follows.
+	`
+CREATE TABLE actors (
+	id         TEXT PRIMARY KEY,
+	name       TEXT NOT NULL DEFAULT '',
+	first_seen TEXT NOT NULL,
+	last_seen  TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE channels (
+	path       TEXT PRIMARY KEY,
+	private    INTEGER NOT NULL DEFAULT 0 CHECK (private IN (0, 1)),
+	created_by TEXT NOT NULL REFERENCES actors(id),
+	created_at TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- id is AUTOINCREMENT so an id is never reused: it is the read cursor.
+CREATE TABLE messages (
+	id              INTEGER PRIMARY KEY AUTOINCREMENT,
+	channel         TEXT NOT NULL REFERENCES channels(path),
+	re              INTEGER REFERENCES messages(id),
+	reply_to        INTEGER REFERENCES messages(id),
+	author          TEXT NOT NULL REFERENCES actors(id),
+	text            TEXT NOT NULL,
+	idempotency_key TEXT,
+	created_at      TEXT NOT NULL,
+	CHECK (re IS NULL OR re < id),
+	CHECK (reply_to IS NULL OR reply_to < id)
+);
+CREATE UNIQUE INDEX messages_idempotency ON messages(author, idempotency_key)
+	WHERE idempotency_key IS NOT NULL;
+CREATE INDEX messages_channel ON messages(channel, id);
+CREATE INDEX messages_thread  ON messages(re, id) WHERE re IS NOT NULL;
+CREATE INDEX messages_author  ON messages(author, id);
+
+-- One value per key per message. mission.* keys are reserved by the port.
+CREATE TABLE labels (
+	message INTEGER NOT NULL REFERENCES messages(id),
+	key     TEXT NOT NULL,
+	value   TEXT NOT NULL,
+	PRIMARY KEY (message, key)
+) WITHOUT ROWID;
+CREATE INDEX labels_key_value ON labels(key, value, message);
+
+-- A mentioned actor need not have posted yet, so actor is not a foreign key.
+CREATE TABLE mentions (
+	message INTEGER NOT NULL REFERENCES messages(id),
+	actor   TEXT NOT NULL,
+	PRIMARY KEY (message, actor)
+) WITHOUT ROWID;
+CREATE INDEX mentions_actor ON mentions(actor, message);
+
+-- One entry per (actor, message), holding the strongest reason.
+CREATE TABLE inbox (
+	actor   TEXT NOT NULL,
+	message INTEGER NOT NULL REFERENCES messages(id),
+	reason  TEXT NOT NULL CHECK (reason IN ('mention', 'thread', 'channel')),
+	read_at TEXT,
+	PRIMARY KEY (actor, message)
+) WITHOUT ROWID;
+CREATE INDEX inbox_unread ON inbox(actor, message) WHERE read_at IS NULL;
+
+-- A follow names exactly one of a channel or a thread root.
+CREATE TABLE follows (
+	actor      TEXT NOT NULL REFERENCES actors(id),
+	channel    TEXT REFERENCES channels(path),
+	thread     INTEGER REFERENCES messages(id),
+	created_at TEXT NOT NULL,
+	CHECK ((channel IS NULL) <> (thread IS NULL))
+);
+CREATE UNIQUE INDEX follows_channel ON follows(channel, actor) WHERE channel IS NOT NULL;
+CREATE UNIQUE INDEX follows_thread  ON follows(thread, actor)  WHERE thread IS NOT NULL;
+CREATE INDEX follows_actor ON follows(actor);
+`,
+}
+
+// schemaVersionTable is created outside the migration list, so its own shape
+// never needs a migration.
+const schemaVersionTable = `
+CREATE TABLE IF NOT EXISTS schema_version (
+	version    INTEGER PRIMARY KEY,
+	applied_at TEXT NOT NULL
+)`
