@@ -264,6 +264,14 @@ find ~ -maxdepth 4 -type l -lname '*dotfiles/*' -not -path "$HOME/dotfiles/*"
   `bao-exec` replaces it; `~/.local/bin/bao-exec` would otherwise shadow nothing but confuse you.
 - `find … -lname '*dotfiles/*' -not -path "$HOME/dotfiles/*"`: lists every symlink in your home that
   still points into the checkout. Expect **no output**. Anything listed is a stow leftover: remove it.
+- Old Home Manager generations may have linked a whole **directory** into their read-only
+  `home-manager-files` store path (seen on the homelab: `~/.pi/agent/extensions`). The new profile
+  links files *inside* such a directory and fails with `ln: … Permission denied`. List them, and
+  remove each directory link with a plain `rm <path>` (no `-r`, no trailing slash: removes only the
+  link; the switch recreates a real directory):
+  ```sh
+  find ~/.pi -maxdepth 3 -type l -lname '/nix/store/*-home-manager-files/*' -printf '%p -> %l\n'
+  ```
 - Between this step and H5 the homelab has no dotfile links (nvim/tmux/git config gone). Daemons are
   unaffected: units come from the Nix profile, not stow. Keep going without a long pause.
 
