@@ -23,10 +23,17 @@ import (
 
 const holotableHelp = `Holotable, the chat TUI over the same bus store:
   mission holotable [--as PROFILE] [--demo]   (alias: mission holo)
-      Sidebar of Inbox, Activity and channels; messages with a composer row;
-      a thread pane. Vim keys: j/k, gg/G, ctrl+d/u; tab or ctrl+h/l between
-      panes; enter opens; t toggles the thread; ? lists every binding.
-      --demo seeds a fresh temporary store (MISSION_BUS) and removes it on exit.
+      Sidebar of Inbox, Activity and the channel tree with unread counts;
+      threads with a composer row; a thread pane. Vim keys: j/k, gg/G,
+      ctrl+d/u; tab or ctrl+h/l between panes; enter opens; za folds;
+      ] and [ jump to the next and previous unread channel; t toggles the
+      thread; ? lists every binding. Posts from other processes show live.
+      Reading a channel to its bottom advances your read position.
+      Fold state is kept per actor in $MISSION_HOLOTABLE_STATE, else
+      $XDG_STATE_HOME/mission/holotable.json (~/.local/state/mission/).
+      --demo seeds a fresh temporary store (MISSION_BUS) and removes it on
+      exit. With MISSION_DEMO_BUS=PATH (a file that does not exist yet) it
+      seeds that file instead and keeps it, so other processes can post to it.
 `
 
 // holotableOptions are the only options holotable takes.
@@ -63,6 +70,12 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 	if err != nil {
 		return emit(nil, err)
 	}
+	demoBus := os.Getenv("MISSION_DEMO_BUS")
+	if a.Has("demo") && demoBus != "" {
+		if _, err := os.Stat(demoBus); err == nil {
+			return emit(nil, mission.Problem("usage", "MISSION_DEMO_BUS %s already exists; --demo seeds only a new store", demoBus))
+		}
+	}
 	if !platform.Terminal() {
 		return emit(nil, mission.Problem("usage", "holotable requires a terminal; use mission read for JSON"))
 	}
@@ -70,14 +83,21 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 	defer cancel()
 	cleanup := func() {}
 	if a.Has("demo") {
-		dir, err := os.MkdirTemp("", "holotable-demo-")
-		if err != nil {
-			return emit(nil, err)
+		if demoBus == "" {
+			dir, err := os.MkdirTemp("", "holotable-demo-")
+			if err != nil {
+				return emit(nil, err)
+			}
+			var once sync.Once
+			cleanup = func() { once.Do(func() { os.RemoveAll(dir) }) }
+			defer cleanup()
+			demoBus = filepath.Join(dir, "bus.db")
 		}
-		var once sync.Once
-		cleanup = func() { once.Do(func() { os.RemoveAll(dir) }) }
-		defer cleanup()
-		os.Setenv("MISSION_BUS", filepath.Join(dir, "bus.db"))
+		os.Setenv("MISSION_BUS", demoBus)
+		// The demo keeps its fold state beside its store, not in the real one.
+		if os.Getenv(holotable.StateEnv) == "" {
+			os.Setenv(holotable.StateEnv, demoBus+".holotable.json")
+		}
 	}
 	// A hang-up, kill, or interrupt cancels the program so the deferred
 	// cleanup runs; if it cannot wind down in time, the handler cleans up.

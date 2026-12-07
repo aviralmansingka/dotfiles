@@ -26,11 +26,14 @@ var DemoActors = []string{
 // DemoChannels are the channels the demo seed creates.
 var DemoChannels = []string{"general", "commander", "m/dotfiles/bus-store", "m/dotfiles/holotable-comms"}
 
-// demoPost is one scripted post. key names a root so later posts can reply to
-// it with re; a reply inherits its channel from the root.
+// demoPost is one scripted post. key names a post so later posts can reply in
+// its thread with re (a root) or quote it with quote; a reply inherits its
+// channel from the root. read advances the human's read position in the
+// post's channel through it, so the demo opens with some channels read.
 type demoPost struct {
-	author, channel, key, re, text string
-	labels                         map[string]string
+	author, channel, key, re, quote, text string
+	labels                                map[string]string
+	read                                  bool
 }
 
 func step(s string) map[string]string { return map[string]string{"step": s} }
@@ -66,20 +69,20 @@ var demoScript = []demoPost{
 	{author: judgBS, channel: chBS, key: "judge-open", text: "Judge seat open for bus-store. I review against the acceptance, not taste."},
 	{author: trpBS, channel: chBS, key: "s01", text: "S01: drafted Store with Post, Read, Channels and Inbox. Threads are one level deep: replies point at the root.", labels: step("S01")},
 	{author: capBS, re: "s01", text: "Good. @judge-bus-store-1 can you review the threading rule before I accept?", labels: step("S01")},
-	{author: judgBS, re: "s01", text: "Threading is fine. One concern: ReplyTo must never pick the thread, or quoting breaks it. Add a test.", labels: step("S01")},
-	{author: trpBS, re: "s01", text: "Added a test that ReplyTo does not select the thread. Green.", labels: step("S01")},
+	{author: judgBS, re: "s01", key: "s01-concern", text: "Threading is fine. One concern: ReplyTo must never pick the thread, or quoting breaks it. Add a test.", labels: step("S01")},
+	{author: trpBS, re: "s01", quote: "s01-concern", text: "Added a test that ReplyTo does not select the thread. Green.", labels: step("S01")},
 	{author: capBS, re: "s01", text: "Accepted. Decision: threads are one level; ReplyTo is quote-only.", labels: decision("S01")},
 	{author: capBS, channel: chBS, key: "s02", text: "S02 kicking off: SQLite via modernc, WAL, a 10s busy timeout. @trooper-bus-store-1 you have it.", labels: step("S02")},
-	{author: trpBS, re: "s02", text: "On it. Question: is the idempotency key scoped per author or global?", labels: step("S02")},
-	{author: capBS, re: "s02", text: "Per author. The same key with a different payload is a conflict, not a silent duplicate.", labels: decision("S02")},
+	{author: trpBS, re: "s02", key: "s02-q", text: "On it. Question: is the idempotency key scoped per author or global?", labels: step("S02")},
+	{author: capBS, re: "s02", quote: "s02-q", text: "Per author. The same key with a different payload is a conflict, not a silent duplicate.", labels: decision("S02")},
 	{author: trpBS, re: "s02", text: "Done. Wait polls data_version every 50ms, so it sees writes from other processes.", labels: step("S02")},
 	{author: judgBS, re: "s02", text: "Ran the conformance suite against two handles. ConcurrentWriters passes. Approve.", labels: step("S02")},
 	{author: cmdr, channel: "commander", key: "daily", text: "Daily: bus-store is at S02 review, holotable-comms is blocked on the port freeze. No escalations."},
-	{author: human, re: "daily", text: "Thanks. Freeze the port after S02 lands; I don't want the UI chasing it."},
+	{author: human, re: "daily", text: "Thanks. Freeze the port after S02 lands; I don't want the UI chasing it.", read: true},
 	{author: cmdr, re: "daily", text: "Freezing after S02. @captain-holotable-comms you're clear to start S01 tomorrow.", labels: decision("")},
 	{author: capHC, re: "hc-plan", text: "Freeze confirmed. Starting S01: shell, layout, keymap, demo store.", labels: step("S01")},
 	{author: trpHT, channel: chHC, key: "frame", text: "Frame sketch: sidebar | main + composer | thread pane, status bar on the last row. Does it fit 80x24?", labels: step("S01")},
-	{author: capHC, re: "frame", text: "It must fit 80x24. The thread pane narrows first; the sidebar keeps at least 18 columns.", labels: decision("S01")},
+	{author: capHC, re: "frame", key: "fit", text: "It must fit 80x24. The thread pane narrows first; the sidebar keeps at least 18 columns.", labels: decision("S01")},
 	{author: trpHT, re: "frame", text: "Keymap: one table drives dispatch and the ? overlay, so the help cannot drift.", labels: step("S01")},
 	{author: capHC, re: "frame", text: "Yes. Vim-flavoured: j/k, gg/G, ctrl+d/u, and tab or ctrl+h/l between panes.", labels: step("S01")},
 	{author: trpHT, channel: chHC, key: "seed", text: "Demo seed: about 40 messages across four channels, through the port only. No SQL in the UI.", labels: step("S01")},
@@ -90,24 +93,25 @@ var demoScript = []demoPost{
 	{author: trpHT2, re: "tree", text: "Done: alpha, beta/s01, gamma and a five-level path all nest under the right parents.", labels: step("S01")},
 	{author: human, channel: "general", key: "labels", text: "Reminder: label step chatter step=S0N, and anything we'd regret forgetting kind=decision."},
 	{author: capBS, re: "labels", text: "Noted for bus-store."},
-	{author: capHC, re: "labels", text: "Same for holotable."},
+	{author: capHC, re: "labels", text: "Same for holotable.", read: true},
 	{author: capBS, channel: chBS, key: "s03", text: "S03: CLI verbs whoami, actors, channels, post, reply, read. --as picks the profile.", labels: step("S03")},
 	{author: trpBS, re: "s03", text: "@judge-bus-store-1 ready for review: JSON envelopes, and data.next on every read.", labels: step("S03")},
-	{author: judgBS, re: "s03", text: "One nit: --mark should advance each channel, not one global cursor. Otherwise approve.", labels: step("S03")},
-	{author: trpBS, re: "s03", text: "Fixed: --mark now advances each channel's read position.", labels: step("S03")},
+	{author: judgBS, re: "s03", key: "nit", text: "One nit: --mark should advance each channel, not one global cursor. Otherwise approve.", labels: step("S03")},
+	{author: trpBS, re: "s03", quote: "nit", text: "Fixed: --mark now advances each channel's read position.", labels: step("S03")},
 	{author: cmdr, channel: "commander", key: "merge", text: "@captain-bus-store the merge window is tonight. Anything blocking?"},
 	{author: capBS, re: "merge", text: "Nothing blocking. The judge approved S03 with one nit, fixed."},
-	{author: cmdr, re: "merge", text: "Merging after the tape renders.", labels: decision("")},
+	{author: cmdr, re: "merge", text: "Merging after the tape renders. @aviral say if you want to watch it first.", labels: decision("")},
 	{author: trpHT, channel: "general", text: "The holotable shell is up on the demo store. Tape coming."},
-	{author: judgBS, channel: chBS, text: "Judge summary: S01 to S03 approved, three decisions recorded."},
-	{author: human, re: "frame", text: "Looks right. Keep the colours quiet."},
+	{author: judgBS, channel: chBS, text: "Judge summary for @aviral: S01 to S03 approved, three decisions recorded."},
+	{author: human, re: "frame", quote: "fit", text: "Looks right. Keep the colours quiet."},
 	{author: cmdr, channel: "general", text: "Weekly: two missions active. Each mission channel keeps its own decision log; filter on kind=decision."},
 }
 
 // SeedDemo fills an empty store with a realistic mission conversation through
 // the bus port only: eight actors (a commander, two captains, three
 // troopers and a judge besides the human), four channels, threads with replies,
-// @mentions, and step and decision labels.
+// quoted replies, @mentions (two of the human), step and decision labels, and
+// read positions that leave the human some channels read and some unread.
 func SeedDemo(ctx context.Context, s bus.Store) error {
 	for _, ch := range DemoChannels {
 		if err := s.CreateChannel(ctx, ch, false, human); err != nil {
@@ -130,7 +134,7 @@ func SeedDemo(ctx context.Context, s bus.Store) error {
 			return fmt.Errorf("seed follow: %w", err)
 		}
 	}
-	roots := map[string]int64{}
+	ids := map[string]int64{}
 	for i, p := range demoScript {
 		actors, err := s.Actors(ctx)
 		if err != nil {
@@ -141,19 +145,32 @@ func SeedDemo(ctx context.Context, s bus.Store) error {
 			return fmt.Errorf("seed post %d: %w", i+1, err)
 		}
 		in := bus.PostInput{Channel: p.channel, Author: p.author, Text: p.text, Labels: p.labels, Mentions: mentions}
-		if p.re != "" {
-			root, ok := roots[p.re]
-			if !ok {
-				return fmt.Errorf("seed post %d: unknown thread %q", i+1, p.re)
+		lookup := func(ref string) (int64, error) {
+			if ref == "" {
+				return 0, nil
 			}
-			in.Re = root
+			if id, ok := ids[ref]; ok {
+				return id, nil
+			}
+			return 0, fmt.Errorf("seed post %d: unknown post %q", i+1, ref)
+		}
+		if in.Re, err = lookup(p.re); err != nil {
+			return err
+		}
+		if in.ReplyTo, err = lookup(p.quote); err != nil {
+			return err
 		}
 		res, err := s.Post(ctx, in)
 		if err != nil {
 			return fmt.Errorf("seed post %d: %w", i+1, err)
 		}
 		if p.key != "" {
-			roots[p.key] = res.Message.ID
+			ids[p.key] = res.Message.ID
+		}
+		if p.read {
+			if err := s.SetReadPosition(ctx, human, res.Message.Channel, res.Message.ID); err != nil {
+				return fmt.Errorf("seed read position: %w", err)
+			}
 		}
 	}
 	return nil

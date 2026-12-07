@@ -27,10 +27,16 @@ func tempStore(t *testing.T) bus.Store {
 	return s
 }
 
-// open builds a model on s at w x h and delivers its initial loads.
+// open builds a model on s at w x h and delivers its initial loads. The live
+// follow is off, since the port's Wait blocks; TestLivePost runs it. The fold
+// state goes to a per-test file unless the test chose one.
 func open(t *testing.T, s bus.Store, actor string, w, h int) *Model {
 	t.Helper()
+	if os.Getenv(StateEnv) == "" {
+		t.Setenv(StateEnv, filepath.Join(t.TempDir(), "holotable.json"))
+	}
 	m := New(context.Background(), s, actor)
+	m.live = false
 	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	drain(m, m.Init())
 	if err := m.Err(); err != nil {
@@ -61,11 +67,12 @@ func drain(m *Model, cmd tea.Cmd) bool {
 			continue
 		}
 		switch msg := c().(type) {
+		case nil:
 		case tea.BatchMsg:
 			queue = append(queue, msg...)
 		case tea.QuitMsg:
 			quit = true
-		case sidebarMsg, itemsMsg, threadMsg:
+		default:
 			_, next := m.Update(msg)
 			queue = append(queue, next)
 		}
@@ -281,7 +288,7 @@ func TestThreadPaneToggle(t *testing.T) {
 	if !m.threadOpen || !strings.Contains(frame, "Thread · 0 replies") {
 		t.Fatalf("t did not open the thread pane:\n%s", frame)
 	}
-	press(m, "kk") // the labels reminder, with two replies
+	press(m, "k") // the labels reminder, with two replies
 	frame = strings.Join(plain(m), "\n")
 	if !strings.Contains(frame, "Thread · 2 replies") || !strings.Contains(frame, "Same for holotable.") {
 		t.Fatalf("thread pane does not follow the selection:\n%s", frame)
@@ -307,7 +314,7 @@ func TestThreadLabelsAreNotTruncated(t *testing.T) {
 	// #m/dotfiles/bus-store, S01 thread: its last reply is a decision.
 	press(m, "ctrl+h", "G", "k", "enter", "gg", "jj", "enter", "G")
 	frame := strings.Join(assertFrame(t, m, 80, 24), "\n")
-	if !strings.Contains(frame, "◆ decision  S01") {
+	if !strings.Contains(frame, "◆ decision S01") {
 		t.Fatalf("decision label is not whole in the thread pane:\n%s", frame)
 	}
 	if strings.Contains(frame, "◆ de…") {
@@ -345,8 +352,10 @@ func TestFocusMovement(t *testing.T) {
 
 func TestMovementWithinPanes(t *testing.T) {
 	m := seeded(t, 120, 40)
-	if m.mainCur != len(m.items)-1 {
-		t.Fatal("main cursor does not start on the newest thread")
+	// The human read #general through the labels thread: the cursor starts
+	// on the first thread after it.
+	if m.mainCur != 2 || !strings.HasPrefix(m.items[m.mainCur].msg.Text, "The holotable shell is up") {
+		t.Fatalf("main cursor starts on %d, not the first unread thread", m.mainCur)
 	}
 	press(m, "gg")
 	if m.mainCur != 0 {
@@ -401,7 +410,7 @@ func TestMovementWithinPanes(t *testing.T) {
 func TestStoreCallsAreCommands(t *testing.T) {
 	m := seeded(t, 120, 40)
 	m.Update(keyMsgs("ctrl+h")[0])
-	_, cmd := m.Update(keyMsgs("j")[0])
+	_, cmd := m.Update(keyMsgs("k")[0]) // #commander
 	if cmd == nil || !m.loading || len(m.items) != 0 {
 		t.Fatal("moving in the sidebar did not defer the read to a command")
 	}
@@ -484,16 +493,16 @@ func TestChannelTreeNestsEverySegment(t *testing.T) {
 		" Activity",
 		"",
 		" CHANNELS",
-		" a/",
-		"   b/",
-		"     c/",
-		"       d/",
+		" ▾ a/",
+		"   ▾ b/",
+		"     ▾ c/",
+		"       ▾ d/",
 		"         # e",
 		"▌# general",
-		" m/",
-		"   # dotfiles",
+		" ▾ m/",
+		"   ▾ # dotfiles",
 		"     # alpha",
-		"     beta/",
+		"     ▾ beta/",
 		"       # s01",
 		"     # gamma",
 	}, "\n")
@@ -501,7 +510,7 @@ func TestChannelTreeNestsEverySegment(t *testing.T) {
 		t.Fatalf("tree:\n%s\nwant:\n%s", got, want)
 	}
 	// Folding a node hides exactly its subtree.
-	nodes := buildTree([]bus.Channel{{Path: "m/dotfiles/alpha"}, {Path: "m/dotfiles/beta/s01"}, {Path: "m/dotfiles/gamma"}, {Path: "m/x"}})
+	nodes := buildTree([]bus.Channel{{Path: "m/dotfiles/alpha"}, {Path: "m/dotfiles/beta/s01"}, {Path: "m/dotfiles/gamma"}, {Path: "m/x"}}, nil)
 	nodes[0].Children[0].Children[1].Collapsed = true // beta
 	var names []string
 	for _, r := range flatten(nodes, 0, nil) {
@@ -611,6 +620,7 @@ func TestHelpScrollsOnShortTerminals(t *testing.T) {
 		t.Fatalf("a short help does not say it scrolls, or lost its footer:\n%s", first)
 	}
 	press(m, "esc")
+	cur := m.mainCur
 	seen := helpSeen(t, m)
 	for _, b := range Keymap {
 		if !strings.Contains(seen, b.Help().Key) || !strings.Contains(seen, b.Help().Desc) {
@@ -624,7 +634,7 @@ func TestHelpScrollsOnShortTerminals(t *testing.T) {
 	if m.helpOff != 0 {
 		t.Fatalf("gg in help: offset %d", m.helpOff)
 	}
-	if m.focus != PaneMain || m.mainCur != len(m.items)-1 {
+	if m.focus != PaneMain || m.mainCur != cur {
 		t.Fatal("help scrolling moved the panes behind it")
 	}
 }

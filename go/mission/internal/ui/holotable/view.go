@@ -2,7 +2,11 @@ package holotable
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
+	"sort"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
@@ -13,8 +17,6 @@ import (
 )
 
 const (
-	// itemLines is the height of one main-pane row: header, text, gap.
-	itemLines = 3
 	// composerRows is the composer box: a border above and below one text row.
 	composerRows = 3
 	// minWidth and minHeight are the smallest frame drawn; below them the
@@ -101,7 +103,7 @@ func (m *Model) Render() string {
 
 	cols := []string{m.box(sideW, bodyH, "Holotable", m.sideVP.View(), m.focus == PaneSidebar)}
 	title := m.Location()
-	if m.current >= 0 && m.side[m.current].kind == entryChannel && !m.loading {
+	if m.opened && m.view.kind == entryChannel && !m.loading {
 		title += fmt.Sprintf(" · %d threads", len(m.items))
 	}
 	main := m.box(mainW, listH, title, m.mainVP.View(), m.focus == PaneMain && m.mode == ModeNormal)
@@ -174,17 +176,15 @@ func (m *Model) marker(selected, focused bool) string {
 }
 
 // sidebarLines renders Inbox, Activity and the channel tree, and returns the
-// selected row's line span. A long name is truncated; its unread count never is.
+// selected row's line span. A group shows ▾ or ▸, and folded it shows the
+// unread count of what it hides. A long name is truncated; its unread count
+// never is.
 func (m *Model) sidebarLines(inner int) ([]string, int, int) {
 	lines := make([]string, 0, len(m.side))
 	for i, r := range m.side {
 		indent := strings.Repeat("  ", r.depth)
 		if r.kind == entryHeading {
-			style := m.pal.fg(m.pal.faint)
-			if r.depth == 0 && r.label == "CHANNELS" {
-				style = m.pal.fg(m.pal.muted)
-			}
-			lines = append(lines, fit(" "+indent+style.Render(r.label), inner))
+			lines = append(lines, fit(" "+indent+m.pal.fg(m.pal.muted).Render(r.label), inner))
 			continue
 		}
 		mark := m.marker(i == m.sideCur, m.focus == PaneSidebar)
@@ -192,57 +192,104 @@ func (m *Model) sidebarLines(inner int) ([]string, int, int) {
 		if r.unread > 0 {
 			count = " " + m.pal.fg(m.pal.accent).Render(fmt.Sprint(r.unread))
 		}
+		label := r.label
+		if r.foldable {
+			glyph := "▾ "
+			if r.folded {
+				glyph = "▸ "
+			}
+			label = glyph + label
+		}
 		nameW := max(1, inner-1-len(indent)-lg.Width(count))
 		style := m.pal.fg(m.pal.text)
-		if i == m.current {
+		switch {
+		case r.kind == entryGroup:
+			style = m.pal.fg(m.pal.muted)
+		case r.view() == m.view:
+			style = m.pal.fg(m.pal.accent).Bold(true)
+		case r.unread > 0:
 			style = style.Bold(true)
 		}
-		name := style.Render(ansi.Truncate(r.label, nameW, "…"))
+		name := style.Render(ansi.Truncate(label, nameW, "…"))
 		lines = append(lines, mark+indent+fit(name, nameW)+count)
 	}
 	return lines, m.sideCur, m.sideCur + 1
 }
 
-// mainLines renders the open view's rows and the selected row's span.
+// mainLines renders the open view's rows and the selected row's span. A
+// channel row is a thread root: the author, time, reply count and last reply
+// time, its labels as badges (on the header when they fit, else on a line
+// of their own), and the first line of text. A ● marks a thread with posts
+// from others since the channel was last read.
 func (m *Model) mainLines(inner int) ([]string, int, int) {
 	switch {
-	case m.loading || m.current < 0:
+	case m.loading || !m.opened:
 		return []string{m.pal.fg(m.pal.muted).Render("Loading…")}, 0, 1
 	case len(m.items) == 0:
 		return []string{m.pal.fg(m.pal.muted).Render("No messages yet.")}, 0, 1
 	}
-	withChannel := m.side[m.current].kind != entryChannel
+	inChannel := m.view.kind == entryChannel
 	focused := m.focus == PaneMain && m.mode == ModeNormal
 	var lines []string
+	start, end := 0, 0
 	for i, it := range m.items {
+		if i == m.mainCur {
+			start = len(lines)
+		}
 		var keep, tail []string
 		if it.replies > 0 {
-			keep = append(keep, m.pal.fg(m.pal.accent).Render(fmt.Sprintf("↳ %d", it.replies)))
+			keep = append(keep, m.pal.fg(m.pal.accent).Render(fmt.Sprintf("↳ %d · %s", it.replies, clock(it.lastReply))))
 		}
-		if withChannel {
+		if !inChannel {
 			tail = append(tail, m.pal.fg(m.pal.muted).Render("#"+it.msg.Channel))
-		}
-		if l := m.labels(it.msg); l != "" {
-			tail = append(tail, l)
+			if it.msg.Re != 0 {
+				tail = append(tail, m.pal.fg(m.pal.muted).Render("in thread"))
+			}
 		}
 		if it.reason != "" {
 			tail = append(tail, m.pal.fg(m.pal.muted).Render(it.reason))
 		}
-		head := m.marker(i == m.mainCur, focused) + m.header(it.msg, inner-1, keep, tail)
-		lines = append(lines, fit(head, inner), fit("  "+m.pal.fg(m.pal.text).Render(firstLine(it.msg.Text)), inner), "")
+		dot := " "
+		if inChannel && it.newest > m.seen {
+			dot = m.pal.fg(m.pal.insert).Render("●")
+		}
+		w := inner - 2
+		head := m.header(it.msg, w, keep, tail)
+		badges := m.labels(it.msg)
+		ownLine := false
+		if badges != "" {
+			if lg.Width(head)+2+lg.Width(badges) <= w {
+				head += "  " + badges
+			} else {
+				ownLine = true
+			}
+		}
+		lines = append(lines, fit(m.marker(i == m.mainCur, focused)+dot+head, inner))
+		if ownLine {
+			lines = append(lines, fit("  "+badges, inner))
+		}
+		lines = append(lines, fit("  "+m.highlight(it.msg, firstLine(it.msg.Text), m.pal.fg(m.pal.text)), inner), "")
+		if i == m.mainCur {
+			end = len(lines)
+		}
 	}
-	start := m.mainCur * itemLines
-	return lines, start, start + itemLines
+	m.mainRowLines = max(1, len(lines)/len(m.items))
+	return lines, start, end
 }
 
 // threadLines renders the root and replies. Labels get their own line, so a
-// narrow pane wraps nothing and truncates no label.
+// narrow pane wraps nothing and truncates no label; a reply that quotes a
+// message shows a short quote line above its text.
 func (m *Model) threadLines(inner int) ([]string, int, int) {
 	if inner <= 0 {
 		return nil, 0, 0
 	}
 	if len(m.thread) == 0 {
 		return []string{m.pal.fg(m.pal.muted).Render("Select a message and press enter.")}, 0, 1
+	}
+	byID := make(map[int64]bus.Message, len(m.thread))
+	for _, msg := range m.thread {
+		byID[msg.ID] = msg
 	}
 	var lines []string
 	start, end := 0, 0
@@ -254,9 +301,13 @@ func (m *Model) threadLines(inner int) ([]string, int, int) {
 		if l := m.labels(msg); l != "" {
 			lines = append(lines, "  "+l)
 		}
-		wrapped := lg.NewStyle().Width(max(1, inner-2)).Render(msg.Text)
+		if msg.ReplyTo != 0 {
+			lines = append(lines, fit("  "+m.quote(msg.ReplyTo, byID, inner-2), inner))
+		}
+		text := m.highlight(msg, msg.Text, m.pal.fg(m.pal.text))
+		wrapped := lg.NewStyle().Width(max(1, inner-2)).Render(text)
 		for _, line := range strings.Split(wrapped, "\n") {
-			lines = append(lines, "  "+m.pal.fg(m.pal.text).Render(strings.TrimRight(line, " ")))
+			lines = append(lines, "  "+strings.TrimRight(line, " "))
 		}
 		lines = append(lines, "")
 		if i == m.threadCur {
@@ -266,11 +317,27 @@ func (m *Model) threadLines(inner int) ([]string, int, int) {
 	return lines, start, end
 }
 
+// quote is the short line naming the message a reply quotes, in w columns.
+// The quoted author is truncated so at least quoteText columns of its text
+// show.
+func (m *Model) quote(id int64, byID map[int64]bus.Message, w int) string {
+	const quoteText = 12
+	q, ok := byID[id]
+	if !ok {
+		return m.pal.fg(m.pal.faint).Render(fmt.Sprintf("┃ ↪ #%d", id))
+	}
+	name := shortName(q.Author)
+	if room := w - 4 - 2 - quoteText; lg.Width(name) > room {
+		name = ansi.Truncate(name, max(4, room), "…")
+	}
+	return m.pal.fg(m.pal.faint).Render("┃ ↪ ") + m.pal.fg(m.pal.muted).Render(name+": "+firstLine(q.Text))
+}
+
 // header is one message's author and time in w columns, then keep, then
 // tail. The time and keep (the reply count) always stay whole: the author is
-// truncated first, and tail, the least important, is cut at the edge.
+// truncated first, and tail, the least important, gets only the room left.
 func (m *Model) header(msg bus.Message, w int, keep, tail []string) string {
-	right := m.pal.fg(m.pal.faint).Render("  " + msg.CreatedAt.Local().Format("15:04"))
+	right := m.pal.fg(m.pal.faint).Render("  " + clock(msg.CreatedAt))
 	for _, k := range keep {
 		right += "  " + k
 	}
@@ -281,27 +348,114 @@ func (m *Model) header(msg bus.Message, w int, keep, tail []string) string {
 	for _, t := range tail {
 		more += "  " + t
 	}
-	// The tail gets only the room left, so its cut never reaches the keep.
 	if room := w - lg.Width(head); room >= 4 {
 		head += ansi.Truncate(more, room, "…")
 	}
 	return head
 }
 
-// labels shows the decision marker and the step label, when present.
-func (m *Model) labels(msg bus.Message) string {
-	var parts []string
-	if msg.Labels["kind"] == "decision" {
-		parts = append(parts, m.pal.fg(m.pal.insert).Render("◆ decision"))
+// clock is a message time: HH:MM today, else the date too.
+func clock(t time.Time) string {
+	t = t.Local()
+	if y, mo, d := t.Date(); y == time.Now().Year() && mo == time.Now().Month() && d == time.Now().Day() {
+		return t.Format("15:04")
 	}
-	if st := msg.Labels["step"]; st != "" {
-		parts = append(parts, m.pal.fg(m.pal.muted).Render(st))
-	}
-	return strings.Join(parts, "  ")
+	return t.Format("Jan 2 15:04")
 }
 
-// displayName drops the user from `user/profile`; a bare user stays whole.
+// labels renders a message's labels as badges, in key order: kind=decision
+// is ◆ decision, step=S01 is S01, any other label is key=value.
+func (m *Model) labels(msg bus.Message) string {
+	keys := make([]string, 0, len(msg.Labels))
+	for k := range msg.Labels {
+		keys = append(keys, k)
+	}
+	rank := func(k string) int {
+		switch k {
+		case "kind":
+			return 0
+		case "step":
+			return 1
+		}
+		return 2
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if rank(keys[i]) != rank(keys[j]) {
+			return rank(keys[i]) < rank(keys[j])
+		}
+		return keys[i] < keys[j]
+	})
+	badge := lg.NewStyle().Background(m.pal.barBg)
+	var parts []string
+	for _, k := range keys {
+		v := msg.Labels[k]
+		switch {
+		case k == "kind" && v == "decision":
+			parts = append(parts, badge.Foreground(m.pal.insert).Render("◆ decision"))
+		case k == "step":
+			parts = append(parts, badge.Foreground(m.pal.accent).Render(v))
+		default:
+			parts = append(parts, badge.Foreground(m.pal.muted).Render(k+"="+v))
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+// mentionToken finds @tokens the way the bus does; trailing . - _ end a
+// sentence, not a name.
+var mentionToken = regexp.MustCompile(`(^|[^A-Za-z0-9._/@-])@([A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)?)`)
+
+// highlight styles text with base and marks each @token that resolved to a
+// mention of msg: the acting actor's own mention stands out most.
+func (m *Model) highlight(msg bus.Message, text string, base lg.Style) string {
+	if len(msg.Mentions) == 0 {
+		return base.Render(text)
+	}
+	user, _, _ := strings.Cut(msg.Author, "/")
+	var b strings.Builder
+	last := 0
+	for _, loc := range mentionToken.FindAllStringSubmatchIndex(text, -1) {
+		tokStart, tokEnd := loc[4], loc[5]
+		token := strings.TrimRight(text[tokStart:tokEnd], ".-_")
+		tokEnd = tokStart + len(token)
+		candidates := []string{token}
+		if !strings.Contains(token, "/") {
+			candidates = []string{user + "/" + token, token}
+		}
+		id := ""
+		for _, c := range candidates {
+			if slices.Contains(msg.Mentions, c) {
+				id = c
+				break
+			}
+		}
+		if id == "" {
+			continue
+		}
+		at := tokStart - 1 // the @
+		b.WriteString(base.Render(text[last:at]))
+		style := m.pal.fg(m.pal.accent).Bold(true)
+		if id == m.actor {
+			style = lg.NewStyle().Background(m.pal.insert).Foreground(m.pal.pillText).Bold(true)
+		}
+		b.WriteString(style.Render(text[at:tokEnd]))
+		last = tokEnd
+	}
+	b.WriteString(base.Render(text[last:]))
+	return b.String()
+}
+
+// displayName writes `user/profile` as "profile via user"; a bare user
+// stays whole.
 func displayName(actor string) string {
+	if user, profile, ok := strings.Cut(actor, "/"); ok {
+		return profile + " via " + user
+	}
+	return actor
+}
+
+// shortName is the profile alone, for quote lines.
+func shortName(actor string) string {
 	if _, profile, ok := strings.Cut(actor, "/"); ok {
 		return profile
 	}
@@ -326,6 +480,9 @@ func (m *Model) statusBar(w int) string {
 	right := "  as " + m.actor + "  ? help "
 	focus := "  ·  " + m.focus.String()
 	loc := m.Location()
+	if m.flash != "" {
+		loc = m.flash
+	}
 	if err := m.Err(); err != nil {
 		loc = errorText(err)
 	}

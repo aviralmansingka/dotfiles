@@ -30,6 +30,9 @@ const (
 	actOpen
 	actToggleThread
 	actInsert
+	actFold
+	actNextUnread
+	actPrevUnread
 )
 
 // Binding is one row of the keymap: a Bubbles key binding (keys plus help
@@ -58,7 +61,7 @@ var Keymap = []Binding{
 	bind("General", actInsert, "i", "insert mode in the composer", "i"),
 	bind("Focus", actFocusNext, "tab / ctrl+l", "focus the next pane", "tab", "ctrl+l"),
 	bind("Focus", actFocusPrev, "shift+tab / ctrl+h", "focus the previous pane", "shift+tab", "ctrl+h"),
-	bind("Focus", actOpen, "enter", "open: channel to main, message to thread", "enter"),
+	bind("Focus", actOpen, "enter", "open a channel or thread; fold a group", "enter"),
 	bind("Focus", actToggleThread, "t", "toggle the thread pane", "t"),
 	bind("Move", actDown, "j / down", "down", "j", "down"),
 	bind("Move", actUp, "k / up", "up", "k", "up"),
@@ -66,6 +69,9 @@ var Keymap = []Binding{
 	bind("Move", actBottom, "G", "bottom", "G"),
 	bind("Move", actHalfDown, "ctrl+d", "half a page down", "ctrl+d"),
 	bind("Move", actHalfUp, "ctrl+u", "half a page up", "ctrl+u"),
+	bind("Channels", actFold, "za", "fold or unfold the channel group", "z a"),
+	bind("Channels", actNextUnread, "]", "next channel with unread", "]"),
+	bind("Channels", actPrevUnread, "[", "previous channel with unread", "["),
 }
 
 // keyGroups lists the help groups in the order the overlay shows them.

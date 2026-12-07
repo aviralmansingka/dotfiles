@@ -9,8 +9,8 @@ import (
 
 // treeNode is one path segment of the channel tree. A node is a channel when
 // a channel has exactly its path; it may also have children, so `m` and
-// `m/dotfiles` can both be channels. Collapsed is the fold state a later step
-// toggles; flatten already honours it.
+// `m/dotfiles` can both be channels. Collapsed is the fold state; flatten
+// hides a collapsed node's subtree.
 type treeNode struct {
 	Name      string
 	Path      string
@@ -21,8 +21,9 @@ type treeNode struct {
 }
 
 // buildTree nests every segment of every channel path. Siblings are sorted by
-// name at each level, so a node's children always sit directly below it.
-func buildTree(channels []bus.Channel) []*treeNode {
+// name at each level, so a node's children always sit directly below it. A
+// node with children whose path is in folded starts collapsed.
+func buildTree(channels []bus.Channel, folded map[string]bool) []*treeNode {
 	root := &treeNode{}
 	for _, ch := range channels {
 		n := root
@@ -44,7 +45,47 @@ func buildTree(channels []bus.Channel) []*treeNode {
 		n.Channel, n.Unread = true, ch.Unread
 	}
 	sortTree(root.Children)
+	var fold func([]*treeNode)
+	fold = func(nodes []*treeNode) {
+		for _, n := range nodes {
+			n.Collapsed = folded[n.Path] && len(n.Children) > 0
+			fold(n.Children)
+		}
+	}
+	fold(root.Children)
 	return root.Children
+}
+
+// unreadBelow sums the unread counts of n's descendants, which a folded node
+// shows in place of its hidden rows.
+func unreadBelow(n *treeNode) int64 {
+	var sum int64
+	for _, c := range n.Children {
+		sum += c.Unread + unreadBelow(c)
+	}
+	return sum
+}
+
+// channelOrder lists every channel in tree order, folded or not.
+func channelOrder(nodes []*treeNode, out []*treeNode) []*treeNode {
+	for _, n := range nodes {
+		if n.Channel {
+			out = append(out, n)
+		}
+		out = channelOrder(n.Children, out)
+	}
+	return out
+}
+
+// ancestors lists the paths above p, outermost first: a/b/c gives a, a/b.
+func ancestors(p string) []string {
+	var out []string
+	for i := range len(p) {
+		if p[i] == '/' {
+			out = append(out, p[:i])
+		}
+	}
+	return out
 }
 
 func sortTree(nodes []*treeNode) {

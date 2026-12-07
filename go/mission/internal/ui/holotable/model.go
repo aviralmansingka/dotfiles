@@ -4,7 +4,10 @@ package holotable
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
+	"time"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textarea"
@@ -49,54 +52,113 @@ const (
 	entryInbox entryKind = iota
 	entryActivity
 	entryChannel
-	entryHeading // a label or tree group; never selected
+	entryGroup   // a channel tree path that is not itself a channel; folds
+	entryHeading // a blank or a label; never selected
 )
 
-// sideRow is one sidebar line. Inbox, Activity and channels are selectable;
-// headings (blank, CHANNELS, and tree groups) are not.
+// sideRow is one sidebar line. Inbox, Activity, channels and groups are
+// selectable; headings (blank and CHANNELS) are not.
 type sideRow struct {
-	kind   entryKind
-	label  string
-	path   string
-	depth  int
-	unread int64
+	kind     entryKind
+	label    string
+	path     string
+	depth    int
+	unread   int64
+	foldable bool // has children in the channel tree
+	folded   bool
 }
 
 func (r sideRow) selectable() bool { return r.kind != entryHeading }
 
-// item is one main-pane row: a root message with its reply count, or an
-// inbox entry carrying its delivery reason.
-type item struct {
-	msg     bus.Message
-	replies int
-	reason  string
+// view is what the main pane shows: inbox, activity, or one channel.
+type view struct {
+	kind entryKind
+	path string
 }
 
-// Store results arrive as messages, so a slow store never blocks a key and
-// S02's live updates can arrive the same way.
+// Location names a view the way the status bar shows it.
+func (v view) Location() string {
+	switch v.kind {
+	case entryInbox:
+		return "inbox"
+	case entryActivity:
+		return "activity"
+	case entryChannel:
+		return "#" + v.path
+	}
+	return "loading…"
+}
+
+func (r sideRow) view() view { return view{kind: r.kind, path: r.path} }
+
+// item is one main-pane row. In a channel it is a thread root with its reply
+// count, last reply time, and newest message id from another actor; in the
+// inbox it carries the delivery reason.
+type item struct {
+	msg       bus.Message
+	replies   int
+	lastReply time.Time
+	newest    int64
+	reason    string
+}
+
+// Store results arrive as messages, so a slow store never blocks a key, and
+// live updates arrive the same way.
 type (
+	startMsg struct {
+		head int64
+		err  error
+	}
 	sidebarMsg struct {
 		channels []bus.Channel
 		unread   int
 		err      error
 	}
 	itemsMsg struct {
-		loc   string
-		items []item
-		err   error
+		loc     string
+		refresh bool // a live re-read: keep the selection and scroll
+		items   []item
+		readPos int64 // the actor's read position in the channel
+		last    int64 // the newest message id in the channel
+		err     error
 	}
 	threadMsg struct {
+		id      int64
+		refresh bool
+		msgs    []bus.Message
+		err     error
+	}
+	// liveMsg is the answer of the port's Wait: the store's new head.
+	liveMsg struct {
+		head int64
+		err  error
+	}
+	liveRetryMsg struct{}
+	stateMsg     struct {
+		state actorState
+		err   error
+	}
+	savedMsg  struct{ err error }
+	markedMsg struct {
+		path string
 		id   int64
-		msgs []bus.Message
 		err  error
 	}
 )
 
+// liveRetry is how long a failed Wait rests before it is tried again.
+const liveRetry = time.Second
+
 // Model is the holotable program state.
 type Model struct {
-	ctx   context.Context
-	store bus.Store
-	actor string
+	ctx       context.Context
+	store     bus.Store
+	actor     string
+	statePath string
+	// live runs the port's Wait to follow other writers. Tests that step the
+	// model by hand turn it off, since Wait blocks until a post arrives.
+	live bool
+	head int64
 
 	width, height int
 	dark          bool
@@ -108,24 +170,34 @@ type Model struct {
 	help       bool
 	helpOff    int // first help body row shown when the table is taller than the terminal
 	pending    string
+	flash      string // a one-key notice in the status bar
 
-	side    []sideRow
-	sideCur int // selected row in side
-	current int // row of the open view; -1 until the sidebar loads
+	channels []bus.Channel
+	listed   bool // the channel list has arrived at least once
+	inbox    int
+	folded   map[string]bool
+	side     []sideRow
+	sideCur  int // selected row in side
+	opened   bool
+	view     view // the main pane's view
 
-	items     []item
-	loading   bool
-	mainCur   int
+	items    []item
+	loading  bool
+	mainCur  int
+	seen     int64 // the read position when the channel opened: older threads are not new
+	marked   int64 // the read position stored, or being stored
+	chanLast int64 // the newest message id in the open channel
+
 	thread    []bus.Message
 	threadID  int64 // the message whose thread is wanted
 	threadCur int
 
 	sideVP, mainVP, threadVP viewport.Model
 	composer                 textarea.Model
+	mainRowLines             int // average lines per main-pane row, for paging
 
-	// errs holds the last error of each store source. An answer sets or
-	// clears only its own source, so a good thread load never hides a failed
-	// channel read.
+	// errs holds the last error of each source. An answer sets or clears only
+	// its own source, so a good thread load never hides a failed channel read.
 	errs [numSources]error
 }
 
@@ -136,10 +208,13 @@ const (
 	srcSidebar source = iota
 	srcItems
 	srcThread
+	srcLive
+	srcRead
+	srcState
 	numSources
 )
 
-// Err is the first outstanding store error, in source order, or nil.
+// Err is the first outstanding error, in source order, or nil.
 func (m *Model) Err() error {
 	for _, err := range m.errs {
 		if err != nil {
@@ -149,10 +224,13 @@ func (m *Model) Err() error {
 	return nil
 }
 
-// New builds the model for actor over s. It touches no store: Init loads the
-// sidebar and the first view, #general when it exists.
+// New builds the model for actor over s. It touches no store and no file:
+// Init loads the fold state, the sidebar, and the first view, #general when
+// it exists, and starts following the store.
 func New(ctx context.Context, s bus.Store, actor string) *Model {
-	m := &Model{ctx: ctx, store: s, actor: actor, width: 80, height: 24, dark: true, focus: PaneMain, current: -1}
+	m := &Model{ctx: ctx, store: s, actor: actor, live: true, width: 80, height: 24, dark: true,
+		focus: PaneMain, folded: map[string]bool{}, mainRowLines: 3}
+	m.statePath, m.errs[srcState] = StatePath()
 	m.sideVP, m.mainVP, m.threadVP = viewport.New(), viewport.New(), viewport.New()
 	m.composer = textarea.New()
 	m.composer.ShowLineNumbers = false
@@ -165,8 +243,10 @@ func New(ctx context.Context, s bus.Store, actor string) *Model {
 	return m
 }
 
-// Run opens the holotable on the terminal until the user quits.
+// Run opens the holotable on the terminal until the user quits or ctx ends.
 func Run(ctx context.Context, s bus.Store, actor string) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel() // ends the pending Wait before the caller closes the store
 	_, err := tea.NewProgram(New(ctx, s, actor), tea.WithContext(ctx)).Run()
 	return err
 }
@@ -186,8 +266,61 @@ func (m *Model) setPalette(dark bool) {
 	m.composer.SetStyles(st)
 }
 
-// Init asks the terminal for its background and loads the sidebar.
-func (m *Model) Init() tea.Cmd { return tea.Batch(tea.RequestBackgroundColor, m.loadSidebar()) }
+// Init asks the terminal for its background, loads the fold state, and reads
+// the store's head, which starts the first loads and the live follow.
+func (m *Model) Init() tea.Cmd {
+	return tea.Batch(tea.RequestBackgroundColor, m.loadState(), m.start())
+}
+
+func (m *Model) start() tea.Cmd {
+	ctx, s := m.ctx, m.store
+	return func() tea.Msg {
+		head, err := s.Head(ctx)
+		return startMsg{head: head, err: err}
+	}
+}
+
+// watch waits in the port until the store holds a message newer than after.
+// The head is read before the first loads, so nothing posted after them is
+// missed.
+func (m *Model) watch(after int64) tea.Cmd {
+	if !m.live {
+		return nil
+	}
+	ctx, s := m.ctx, m.store
+	return func() tea.Msg {
+		head, err := s.Wait(ctx, after)
+		return liveMsg{head: head, err: err}
+	}
+}
+
+func (m *Model) loadState() tea.Cmd {
+	path, actor := m.statePath, m.actor
+	if path == "" {
+		return nil
+	}
+	return func() tea.Msg {
+		st, err := loadActorState(path, actor)
+		return stateMsg{state: st, err: err}
+	}
+}
+
+func (m *Model) saveState() tea.Cmd {
+	path, actor := m.statePath, m.actor
+	if path == "" {
+		return nil
+	}
+	var folded []string
+	for p, on := range m.folded {
+		if on {
+			folded = append(folded, p)
+		}
+	}
+	slices.Sort(folded)
+	return func() tea.Msg {
+		return savedMsg{err: saveActorState(path, actor, actorState{Folded: folded})}
+	}
+}
 
 func (m *Model) loadSidebar() tea.Cmd {
 	ctx, s, actor := m.ctx, m.store, m.actor
@@ -201,57 +334,99 @@ func (m *Model) loadSidebar() tea.Cmd {
 	}
 }
 
-// loadItems reads the main pane for the open view.
-func (m *Model) loadItems() tea.Cmd {
-	if m.current < 0 {
+// loadItems reads the main pane for the open view. A refresh keeps the rows
+// on screen until the answer arrives; a fresh load shows "Loading…".
+func (m *Model) loadItems(refresh bool) tea.Cmd {
+	if !m.opened {
 		return nil
 	}
-	m.items, m.loading, m.mainCur = nil, true, 0
-	ctx, s, actor, row, loc := m.ctx, m.store, m.actor, m.side[m.current], m.Location()
+	if !refresh {
+		m.items, m.loading, m.mainCur, m.chanLast, m.seen, m.marked = nil, true, 0, 0, 0, 0
+	}
+	ctx, s, actor, v := m.ctx, m.store, m.actor, m.view
 	return func() tea.Msg {
-		items, err := fetchItems(ctx, s, actor, row)
-		return itemsMsg{loc: loc, items: items, err: err}
+		msg := fetchItems(ctx, s, actor, v)
+		msg.refresh = refresh
+		return msg
 	}
 }
 
-func fetchItems(ctx context.Context, s bus.Store, actor string, row sideRow) ([]item, error) {
-	switch row.kind {
+func fetchItems(ctx context.Context, s bus.Store, actor string, v view) itemsMsg {
+	out := itemsMsg{loc: v.Location()}
+	switch v.kind {
 	case entryInbox:
 		entries, err := s.Inbox(ctx, bus.InboxQuery{Actor: actor, Limit: 200})
-		items := make([]item, 0, len(entries))
 		for _, en := range entries {
-			items = append(items, item{msg: en.Message, reason: en.Reason})
+			out.items = append(out.items, item{msg: en.Message, reason: en.Reason})
 		}
-		return items, err
+		out.err = err
+		return out
 	case entryActivity:
 		head, err := s.Head(ctx)
 		if err != nil || head == 0 {
-			return nil, err
+			out.err = err
+			return out
 		}
 		msgs, err := s.Read(ctx, bus.ReadFilter{Before: head + 1, Limit: 50})
-		items := make([]item, 0, len(msgs))
 		for _, msg := range msgs {
-			items = append(items, item{msg: msg})
+			out.items = append(out.items, item{msg: msg})
 		}
-		return items, err
+		out.err = err
+		return out
 	}
-	msgs, err := s.Read(ctx, bus.ReadFilter{Channel: row.path})
+	positions, err := s.ReadPositions(ctx, actor)
 	if err != nil {
-		return nil, err
+		out.err = err
+		return out
 	}
-	replies := map[int64]int{}
-	for _, msg := range msgs {
-		if msg.Re != 0 {
-			replies[msg.Re]++
+	for _, p := range positions {
+		if p.Channel == v.path {
+			out.readPos = p.LastReadID
 		}
 	}
+	msgs, err := s.Read(ctx, bus.ReadFilter{Channel: v.path})
+	if err != nil {
+		out.err = err
+		return out
+	}
+	out.items = groupThreads(msgs, actor)
+	for _, msg := range msgs {
+		out.last = max(out.last, msg.ID)
+	}
+	return out
+}
+
+// groupThreads turns a channel's messages, in id order, into its thread
+// roots in id order, each with its reply count, last reply time, and the
+// newest id posted by someone other than actor.
+func groupThreads(msgs []bus.Message, actor string) []item {
+	at := map[int64]int{}
 	var items []item
 	for _, msg := range msgs {
 		if msg.Re == 0 {
-			items = append(items, item{msg: msg, replies: replies[msg.ID]})
+			at[msg.ID] = len(items)
+			it := item{msg: msg}
+			if msg.Author != actor {
+				it.newest = msg.ID
+			}
+			items = append(items, it)
 		}
 	}
-	return items, nil
+	for _, msg := range msgs {
+		i, ok := at[msg.Re]
+		if msg.Re == 0 || !ok {
+			continue
+		}
+		it := &items[i]
+		it.replies++
+		if msg.CreatedAt.After(it.lastReply) {
+			it.lastReply = msg.CreatedAt
+		}
+		if msg.Author != actor {
+			it.newest = max(it.newest, msg.ID)
+		}
+	}
+	return items
 }
 
 // loadThread reads the thread of the selected main-pane message.
@@ -260,19 +435,31 @@ func (m *Model) loadThread() tea.Cmd {
 	if !m.threadOpen || len(m.items) == 0 {
 		return nil
 	}
-	ctx, s, id := m.ctx, m.store, m.items[m.mainCur].msg.ID
-	m.threadID = id
+	m.threadID = m.items[m.mainCur].msg.ID
+	return m.readThread(false)
+}
+
+func (m *Model) readThread(refresh bool) tea.Cmd {
+	if !m.threadOpen || m.threadID == 0 {
+		return nil
+	}
+	ctx, s, id := m.ctx, m.store, m.threadID
 	return func() tea.Msg {
 		msgs, err := s.Read(ctx, bus.ReadFilter{Thread: id})
-		return threadMsg{id: id, msgs: msgs, err: err}
+		return threadMsg{id: id, refresh: refresh, msgs: msgs, err: err}
 	}
 }
 
 // Update handles resizes, the background report, store results, and keys.
-// Every path ends in sync, so View only draws what Update settled.
+// Every path ends in sync, so View only draws what Update settled; then a
+// channel scrolled to its bottom advances the read position.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
 	m.sync()
+	if mark := m.markRead(); mark != nil {
+		m.sync() // the sidebar count changed
+		cmd = tea.Batch(cmd, mark)
+	}
 	return m, cmd
 }
 
@@ -282,68 +469,204 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.width, m.height = v.Width, v.Height
 	case tea.BackgroundColorMsg:
 		m.setPalette(v.IsDark())
+	case startMsg:
+		m.errs[srcLive] = v.err
+		m.head = v.head
+		return tea.Batch(m.loadSidebar(), m.watch(v.head))
+	case liveMsg:
+		return m.applyLive(v)
+	case liveRetryMsg:
+		return m.watch(m.head)
+	case stateMsg:
+		m.errs[srcState] = v.err
+		for _, p := range v.state.Folded {
+			m.folded[p] = true
+		}
+		return m.rebuildSide()
+	case savedMsg:
+		m.errs[srcState] = v.err
 	case sidebarMsg:
 		m.errs[srcSidebar] = v.err
 		if v.err != nil {
 			return nil
 		}
-		return m.applySidebar(v)
+		m.channels, m.inbox, m.listed = v.channels, v.unread, true
+		return m.rebuildSide()
 	case itemsMsg:
-		if v.loc != m.Location() {
-			return nil // a stale answer for a view the user already left
-		}
-		m.items, m.loading, m.errs[srcItems] = v.items, false, v.err
-		m.mainCur = max(0, len(m.items)-1)
-		return m.loadThread()
+		return m.applyItems(v)
 	case threadMsg:
 		if v.id != m.threadID {
 			return nil
 		}
-		m.thread, m.threadCur, m.errs[srcThread] = v.msgs, 0, v.err
+		m.errs[srcThread] = v.err
+		keep := int64(0)
+		if v.refresh && len(m.thread) > 0 {
+			keep = m.thread[m.threadCur].ID
+		} else {
+			keep = v.id // a reply opens with itself selected
+		}
+		m.thread, m.threadCur = v.msgs, 0
+		for i, msg := range m.thread {
+			if msg.ID == keep {
+				m.threadCur = i
+			}
+		}
+	case markedMsg:
+		m.errs[srcRead] = v.err
+		if v.err != nil {
+			return nil
+		}
+		return m.loadSidebar()
 	case tea.KeyPressMsg:
+		m.flash = ""
 		return m.key(v)
 	}
 	return nil
 }
 
-// applySidebar rebuilds the sidebar rows, keeping the open view when it
-// still exists, and loads the first view on the first answer.
-func (m *Model) applySidebar(v sidebarMsg) tea.Cmd {
-	prev := ""
-	if m.current >= 0 {
-		prev = m.Location()
-	}
-	m.side = []sideRow{{kind: entryInbox, label: "Inbox", unread: int64(v.unread)}, {kind: entryActivity, label: "Activity"}}
-	if len(v.channels) > 0 {
-		m.side = append(m.side, sideRow{kind: entryHeading}, sideRow{kind: entryHeading, label: "CHANNELS"})
-	}
-	for _, r := range flatten(buildTree(v.channels), 0, nil) {
-		if r.node.Channel {
-			m.side = append(m.side, sideRow{kind: entryChannel, label: "# " + r.node.Name, path: r.node.Path, depth: r.depth, unread: r.node.Unread})
-		} else {
-			m.side = append(m.side, sideRow{kind: entryHeading, label: r.node.Name + "/", depth: r.depth})
+// applyLive re-reads what is on screen after another writer posted, then
+// waits again. A failed Wait rests a second before it is tried again.
+func (m *Model) applyLive(v liveMsg) tea.Cmd {
+	if v.err != nil {
+		if m.ctx.Err() != nil || errors.Is(v.err, context.Canceled) {
+			return nil
 		}
+		m.errs[srcLive] = v.err
+		return tea.Tick(liveRetry, func(time.Time) tea.Msg { return liveRetryMsg{} })
 	}
-	want := -1
-	for i, r := range m.side {
-		if prev != "" {
-			if m.locationOf(r) == prev {
-				want = i
-			}
-			continue
-		}
-		if r.kind == entryChannel && (want < 0 || r.path == "general" && m.side[want].path != "general") {
-			want = i
-		}
+	m.errs[srcLive] = nil
+	m.head = max(m.head, v.head)
+	return tea.Batch(m.loadSidebar(), m.loadItems(true), m.readThread(true), m.watch(m.head))
+}
+
+// applyItems installs the main pane's rows. A fresh channel load selects the
+// first thread started after the read position, or the newest thread. A
+// refresh keeps the selected message, so the cursor and scroll stay put.
+func (m *Model) applyItems(v itemsMsg) tea.Cmd {
+	if v.loc != m.view.Location() {
+		return nil // a stale answer for a view the user already left
 	}
-	if want < 0 {
-		want = 0
-	}
-	m.current, m.sideCur = want, want
-	if m.locationOf(m.side[want]) == prev {
+	m.errs[srcItems] = v.err
+	if v.err != nil {
+		m.loading = false
 		return nil
 	}
-	return m.loadItems()
+	if v.refresh && !m.loading {
+		selected := int64(0)
+		if len(m.items) > 0 {
+			selected = m.items[m.mainCur].msg.ID
+		}
+		m.items, m.chanLast = v.items, v.last
+		m.marked = max(m.marked, v.readPos)
+		m.mainCur = clampMove(0, 0, len(m.items))
+		for i, it := range m.items {
+			if it.msg.ID <= selected {
+				m.mainCur = i
+			}
+		}
+		return nil
+	}
+	m.items, m.loading, m.chanLast = v.items, false, v.last
+	m.seen, m.marked = v.readPos, v.readPos
+	m.mainCur = max(0, len(m.items)-1)
+	if m.view.kind == entryChannel {
+		for i, it := range m.items {
+			if it.msg.ID > v.readPos && it.msg.Author != m.actor {
+				m.mainCur = i
+				break
+			}
+		}
+	}
+	return m.loadThread()
+}
+
+// markRead advances the actor's read position to the channel's newest
+// message once the main pane shows the channel's bottom.
+func (m *Model) markRead() tea.Cmd {
+	if m.view.kind != entryChannel || m.loading || m.chanLast <= m.marked || !m.mainVP.AtBottom() {
+		return nil
+	}
+	m.marked = m.chanLast
+	for i := range m.channels {
+		if m.channels[i].Path == m.view.path {
+			m.channels[i].Unread = 0
+		}
+	}
+	m.rebuildSide()
+	ctx, s, actor, path, id := m.ctx, m.store, m.actor, m.view.path, m.chanLast
+	return func() tea.Msg {
+		return markedMsg{path: path, id: id, err: s.SetReadPosition(ctx, actor, path, id)}
+	}
+}
+
+// rebuildSide redraws the sidebar rows from the last channel list and the
+// fold state, keeping the cursor on the same entry. The first build opens
+// #general, else the first channel, else the inbox.
+func (m *Model) rebuildSide() tea.Cmd {
+	cursor := sideRow{kind: entryHeading}
+	if m.sideCur < len(m.side) {
+		cursor = m.side[m.sideCur]
+	}
+	m.side = []sideRow{{kind: entryInbox, label: "Inbox", unread: int64(m.inbox)}, {kind: entryActivity, label: "Activity"}}
+	if len(m.channels) > 0 {
+		m.side = append(m.side, sideRow{kind: entryHeading}, sideRow{kind: entryHeading, label: "CHANNELS"})
+	}
+	for _, r := range flatten(buildTree(m.channels, m.folded), 0, nil) {
+		n := r.node
+		row := sideRow{kind: entryGroup, label: n.Name + "/", path: n.Path, depth: r.depth,
+			foldable: len(n.Children) > 0, folded: n.Collapsed}
+		if n.Channel {
+			row.kind, row.label, row.unread = entryChannel, "# "+n.Name, n.Unread
+		}
+		if n.Collapsed {
+			row.unread += unreadBelow(n)
+		}
+		m.side = append(m.side, row)
+	}
+	var open tea.Cmd
+	if !m.opened && m.listed {
+		first := view{kind: entryInbox}
+		for _, r := range m.side {
+			if r.kind == entryChannel && (first.kind != entryChannel || r.path == "general") {
+				first = r.view()
+			}
+		}
+		m.view, m.opened = first, true
+		cursor = sideRow{kind: first.kind, path: first.path}
+		open = m.loadItems(false)
+	}
+	m.sideCur = m.rowOf(cursor.kind, cursor.path)
+	return open
+}
+
+// rowOf is the sidebar row of an entry, else of the open view, else the first.
+func (m *Model) rowOf(kind entryKind, path string) int {
+	for _, want := range []view{{kind, path}, m.view} {
+		for i, r := range m.side {
+			if r.selectable() && r.kind == want.kind && r.path == want.path {
+				return i
+			}
+		}
+	}
+	return 0
+}
+
+// openView shows v in the main pane, unfolding the tree down to a channel so
+// its row is visible, and moves the sidebar cursor to it.
+func (m *Model) openView(v view) tea.Cmd {
+	var save tea.Cmd
+	if v.kind == entryChannel {
+		for _, p := range ancestors(v.path) {
+			if m.folded[p] {
+				delete(m.folded, p)
+				save = m.saveState()
+			}
+		}
+	}
+	m.view, m.opened = v, true
+	m.rebuildSide()
+	m.sideCur = m.rowOf(v.kind, v.path)
+	return tea.Batch(save, m.loadItems(false))
 }
 
 // key applies one key press. Insert mode hands keys to the composer, and the
@@ -406,6 +729,12 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.open()
 	case actToggleThread:
 		return m.toggleThread()
+	case actFold:
+		return m.fold()
+	case actNextUnread:
+		return m.jumpUnread(1)
+	case actPrevUnread:
+		return m.jumpUnread(-1)
 	case actDown:
 		return m.moveBy(1)
 	case actUp:
@@ -451,6 +780,9 @@ func (m *Model) toggleThread() tea.Cmd {
 func (m *Model) open() tea.Cmd {
 	switch m.focus {
 	case PaneSidebar:
+		if m.sideCur < len(m.side) && m.side[m.sideCur].kind == entryGroup {
+			return m.toggleFold(m.side[m.sideCur].path)
+		}
 		m.focus = PaneMain
 	case PaneMain:
 		if len(m.items) == 0 {
@@ -462,11 +794,76 @@ func (m *Model) open() tea.Cmd {
 	return nil
 }
 
+// fold toggles the sidebar entry under the cursor. On a leaf channel it
+// folds the group the channel sits in, as vim's za closes the fold around
+// the cursor, and moves the cursor to that group.
+func (m *Model) fold() tea.Cmd {
+	if m.sideCur >= len(m.side) {
+		return nil
+	}
+	r := m.side[m.sideCur]
+	switch {
+	case r.foldable:
+		return m.toggleFold(r.path)
+	case r.kind == entryChannel:
+		up := ancestors(r.path)
+		if len(up) == 0 {
+			return nil
+		}
+		parent := up[len(up)-1]
+		cmd := m.toggleFold(parent)
+		for i, row := range m.side {
+			if row.path == parent && row.kind != entryHeading {
+				m.sideCur = i
+			}
+		}
+		return cmd
+	}
+	return nil
+}
+
+func (m *Model) toggleFold(path string) tea.Cmd {
+	if m.folded[path] {
+		delete(m.folded, path)
+	} else {
+		m.folded[path] = true
+	}
+	m.rebuildSide()
+	return m.saveState()
+}
+
+// jumpUnread opens the next (dir 1) or previous (dir -1) channel in tree
+// order that has unread messages, wrapping around, folded groups included.
+func (m *Model) jumpUnread(dir int) tea.Cmd {
+	order := channelOrder(buildTree(m.channels, nil), nil)
+	n := len(order)
+	pos := -1
+	if dir < 0 {
+		pos = n
+	}
+	for i, c := range order {
+		if m.view.kind == entryChannel && c.Path == m.view.path {
+			pos = i
+		}
+	}
+	for step := 1; step <= n; step++ {
+		c := order[((pos+dir*step)%n+n)%n]
+		if c.Unread > 0 && !(m.view.kind == entryChannel && c.Path == m.view.path) {
+			if m.focus == PaneThread {
+				m.focus = PaneMain
+			}
+			return m.openView(view{kind: entryChannel, path: c.Path})
+		}
+	}
+	m.flash = "no other channel has unread messages"
+	return nil
+}
+
 // halfPage is half the focused pane's visible lines, counted in its rows.
 func (m *Model) halfPage() int {
 	switch m.focus {
 	case PaneMain:
-		return max(1, m.mainVP.Height()/2/itemLines)
+		return max(1, m.mainVP.Height()/2/max(1, m.mainRowLines))
 	case PaneThread:
 		return max(1, m.threadVP.Height()/2/3)
 	}
@@ -497,8 +894,13 @@ func (m *Model) moveBy(delta int) tea.Cmd {
 		if next == m.sideCur {
 			return nil
 		}
-		m.sideCur, m.current = next, next
-		return m.loadItems()
+		m.sideCur = next
+		r := m.side[next]
+		if r.kind == entryGroup || r.view() == m.view {
+			return nil // a group only folds; it opens no view
+		}
+		m.view = r.view()
+		return m.loadItems(false)
 	case PaneMain:
 		before := m.mainCur
 		m.mainCur = clampMove(m.mainCur, delta, len(m.items))
@@ -513,22 +915,10 @@ func (m *Model) moveBy(delta int) tea.Cmd {
 
 // Location names the open view the way the status bar shows it.
 func (m *Model) Location() string {
-	if m.current < 0 || m.current >= len(m.side) {
+	if !m.opened {
 		return "loading…"
 	}
-	return m.locationOf(m.side[m.current])
-}
-
-func (m *Model) locationOf(r sideRow) string {
-	switch r.kind {
-	case entryInbox:
-		return "inbox"
-	case entryActivity:
-		return "activity"
-	case entryChannel:
-		return "#" + r.path
-	}
-	return ""
+	return m.view.Location()
 }
 
 func errorText(err error) string { return fmt.Sprintf("error: %v", err) }

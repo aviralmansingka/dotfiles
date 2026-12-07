@@ -49,6 +49,24 @@ func TestHolotableCommandWiring(t *testing.T) {
 			t.Fatalf("mission %v: exit %d, %s: %s; want %s containing %q", c.argv, code, env.Error.Code, env.Error.Message, c.code, c.want)
 		}
 	}
+	// MISSION_DEMO_BUS names a new store for --demo; an existing one is refused.
+	existing := filepath.Join(t.TempDir(), "bus.db")
+	if err := os.WriteFile(existing, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MISSION_DEMO_BUS", existing)
+	var code int
+	out := captureStdout(t, func() { code = execute([]string{"holotable", "--demo"}) })
+	if code == 0 || !strings.Contains(out, "already exists; --demo seeds only a new store") {
+		t.Fatalf("an existing MISSION_DEMO_BUS was not refused: exit %d\n%s", code, out)
+	}
+	t.Setenv("MISSION_DEMO_BUS", filepath.Join(t.TempDir(), "new.db"))
+	out = captureStdout(t, func() { code = execute([]string{"holotable", "--demo"}) })
+	if !strings.Contains(out, "requires a terminal") {
+		t.Fatalf("a new MISSION_DEMO_BUS was refused: %s", out)
+	}
+	t.Setenv("MISSION_DEMO_BUS", "")
+
 	help := captureStdout(t, func() { execute([]string{"help"}) })
 	if !strings.Contains(help, "mission holotable [--as PROFILE] [--demo]") {
 		t.Fatal("mission help does not list holotable")
