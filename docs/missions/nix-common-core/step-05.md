@@ -276,3 +276,15 @@ The check numbers follow the mission's acceptance list.
 
 **Everywhere:** rerun all checks with the real rex input (`FLEET_REX_STUB=0`) once `dl.superlogical.com` is
 reachable.
+
+## Addendum: commander rulings on #644 (recorded in S06)
+
+1. **Rex configs in the linux layer are approved.** Acceptance (3) is explicit: the Mac links "minus the Rex
+   configs". Mac migration, extra step: **`~/.config/rex` disappears after the migration; remove any leftover
+   stow link** (`find ~/.config/rex -maxdepth 1 -type l -lname '*dotfiles*' -delete`).
+2. **The devbox checkout is approved as an assumption.** The first devbox pending-owner item, before its first
+   switch: `ls -d /home/aviral/dotfiles` must exist. If it doesn't, correct `nix/hosts/devbox.nix`.
+3. **Fleet must not get the `insteadOf` SSH rewrite.** Fixed in S06 (see step-06.md).
+4. **`google_workspace` in the shared `mcp.json` is a known limitation.** bao-exec fails closed and prints no
+   secret, so the server simply does not start off the homelab. Owner item: move it into a host-local MCP
+   config later.

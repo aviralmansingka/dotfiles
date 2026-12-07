@@ -1,0 +1,6 @@
+# Included by ./config. Linked only on hosts with a dotfiles checkout and a
+# GitHub SSH key (the macbook, the devbox, the homelab: dotLink's live mode,
+# nix/modules/core/default.nix). The fleet does not link it: a fleet host has
+# no GitHub SSH key, so this rewrite would break every HTTPS clone there.
+[url "git@github.com:"]
+	insteadOf = https://github.com/

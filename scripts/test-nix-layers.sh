@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Paths: scripts/test-nix-layers.sh scripts/nix-profile-dump nix/** flake.nix flake.lock tests/nix-baseline/** tests/stubs/** zsh/** pi/** agents/** rex/** git/** nvim/** tmux/** starship/** profile/** gh-dash/** tuicr/** ghostty/** aerospace/** secrets/** terminfo/** rataflow/** tasktrace/** scripts/tb-vim/** docs/ci-tests/nix-layers.md
+# Paths: scripts/test-nix-layers.sh scripts/nix-profile-dump nix/** flake.nix flake.lock tests/nix-baseline/** tests/stubs/** zsh/** pi/** agents/** rex/** git/** nvim/** tmux/** starship/** profile/** gh-dash/** tuicr/** ghostty/** aerospace/** secrets/** terminfo/** rataflow/** tasktrace/** scripts/tb-vim/** scripts/playwright-mcp scripts/agent-mcp-merge agent-mcp/** Brewfile docs/ci-tests/nix-layers.md
 #
 # nix-layers suite: what each Home Manager layer of the flake may and may not
-# carry, proved by evaluation (nothing is built or realised). Five modes.
+# carry, proved by evaluation (nothing is built or realised). Six modes.
 #
 # `core` (nix/modules/core, imported by every output):
 #
@@ -24,8 +24,10 @@
 #   (1) homelab's dump (scripts/nix-profile-dump) equals its baseline,
 #       tests/nix-baseline/remote.json, plus the S02 additions, the S04
 #       session-variable rename (FLEET_PROFILE -> FLEET_HOST_CLASS), the S05
-#       removal of the stow package and the S05 dotLinks (its `fleet.links`
-#       targets the baseline lacks, derived by evaluation) and nothing else,
+#       removal of the stow package, the S06 browser (chromium for
+#       google-chrome, CHROME_PATH, the playwright-mcp wrapper) and the
+#       dotLinks (its `fleet.links` targets the baseline lacks, derived by
+#       evaluation) and nothing else,
 #       and approved-deltas.json approves exactly that for it: no unit,
 #       secret, other file or package moved on the homelab;
 #   (2) devbox's package set equals homelab's minus the control-plane
@@ -80,15 +82,41 @@
 #        home.file source is an out-of-store symlink (one `ln -s <target>`);
 #   (L2) fleet is pinned: every link leads into /nix/store and its home.file
 #        source is that store path itself, not an out-of-store symlink;
-#   (L3) devbox, homelab and fleet link the same set of targets; macbook links
-#        that set plus ghostty and aerospace, minus the Rex configs
-#        (.config/rex/*, which only the Linux layer links);
+#   (L3) devbox and homelab link the same set of targets, and fleet links
+#        that set minus exactly .config/git/ssh-rewrite (live hosts only, L6);
+#        macbook links the devbox set plus ghostty and aerospace, minus the
+#        Rex configs (.config/rex/*, which only the Linux layer links);
 #   (L4) the web-fetch extension resolves in pinned mode: on fleet its linked
 #        files and the linked node_modules are siblings in the one
 #        nix/packages/web-fetch store path (Pi imports an extension from its
 #        real path), whose drvPath evaluates;
 #   (L5) agents/.agents/skills/terminal-browser (a tracked link out of the
-#        checkout) is linked on no output.
+#        checkout) is linked on no output;
+#   (L6) git's GitHub SSH rewrite reaches the live hosts only: the tracked
+#        git/.config/git/config sets user.name, carries no `insteadOf` and
+#        includes `ssh-rewrite` by a relative path; git/.config/git/ssh-rewrite
+#        carries the `insteadOf`; fleet links the config but not ssh-rewrite,
+#        and each live output links both. Then, per output, a temp HOME holding
+#        exactly that output's .config/git links (to the store files a pinned
+#        link leads to, or the tracked files for a live host's checkout) is
+#        asked `git config` for user.name and the url.* keys: every output has
+#        the name, the live ones the rewrite, fleet none (and no error).
+#
+# `browser` (nix-common-core S06: a headless browser for every agent):
+#
+#   (B1) every Linux output sets CHROME_PATH to <its pkgs.chromium>/bin/chromium,
+#        a /nix/store/<hash>-chromium-<version> path, and installs that
+#        chromium; none carries google-chrome;
+#   (B2) the core layer, on every system, installs no browser (no package
+#        named chromium, google-chrome or chrome, or a variant of them) and
+#        sets no CHROME_PATH;
+#   (B3) macbook sets CHROME_PATH to the Google Chrome app binary, installs no
+#        browser from Nix, and the Brewfile keeps the google-chrome cask;
+#   (B4) every output installs the playwright-mcp wrapper (its drvPath
+#        evaluates), whose script passes --executable-path "$CHROME_PATH";
+#        its agentMcpServers activation merges store copies of exactly the
+#        tracked agent-mcp/claude.json and agent-mcp/codex.toml, and both
+#        name `playwright-mcp` as the server's command.
 #
 # Which rex: the flake's `rex` input may be unreachable (offline, sandboxed,
 # CI). The rule lives in scripts/nix-profile-dump and is applied through its
@@ -97,7 +125,7 @@
 #   default   no nix/jq/uv -> SKIP, exit 0
 #   STRICT=1  no nix/jq/uv -> FAIL, exit 1
 #
-# Usage: scripts/test-nix-layers.sh [core] [layers] [fleet] [pi] [links]
+# Usage: scripts/test-nix-layers.sh [core] [layers] [fleet] [pi] [links] [browser]
 #   no argument runs every mode (CI runs it that way)
 #   exit 0 pass/skip, 1 fail, 2 usage
 set -uo pipefail
@@ -105,13 +133,14 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 STRICT="${STRICT:-0}"
 # No argument runs every mode (CI runs it that way).
-ALL_MODES=(core layers fleet pi links)
+ALL_MODES=(core layers fleet pi links browser)
 [ "$#" -gt 0 ] || set -- "${ALL_MODES[@]}"
 RUN_CORE=0
 RUN_LAYERS=0
 RUN_FLEET=0
 RUN_PI=0
 RUN_LINKS=0
+RUN_BROWSER=0
 for m in "$@"; do
   case "$m" in
     core) RUN_CORE=1 ;;
@@ -119,8 +148,9 @@ for m in "$@"; do
     fleet) RUN_FLEET=1 ;;
     pi) RUN_PI=1 ;;
     links) RUN_LINKS=1 ;;
+    browser) RUN_BROWSER=1 ;;
     *)
-      echo "usage: scripts/test-nix-layers.sh [core] [layers] [fleet] [pi] [links]" >&2
+      echo "usage: scripts/test-nix-layers.sh [core] [layers] [fleet] [pi] [links] [browser]" >&2
       exit 2
       ;;
   esac
@@ -216,14 +246,16 @@ in layer"
 
 # --- layers mode --------------------------------------------------------------
 # The S02 additions, the S04 rename of the FLEET_PROFILE session variable (to
-# FLEET_HOST_CLASS, same value), the S05 removal of the stow package and the
-# S05 dotLinks are the only differences the homelab may have from its baseline
+# FLEET_HOST_CLASS, same value), the S05 removal of the stow package, the S06
+# browser (chromium replaces google-chrome, CHROME_PATH names it, and core's
+# playwright-mcp wrapper) and the dotLinks are the only differences the
+# homelab may have from its baseline
 # (remote.json, taken before the layer split). The dotLinks are not listed
 # here: the homeFiles the delta adds are exactly the homelab's `fleet.links`
 # targets the baseline lacks, read by evaluation. A step that changes the
 # homelab on purpose re-baselines it and updates this pin with it.
 HOMELAB_BASELINE=tests/nix-baseline/remote.json
-HOMELAB_DELTA='{"from":"remote","add":{"packages":["google-cloud-sdk"],"sessionVariables":{"FLEET_HOST_CLASS":"remote"}},"remove":{"homeFiles":[".agents/skills/terminal-browser"],"packages":["stow"],"sessionVariables":["FLEET_PROFILE"]}}'
+HOMELAB_DELTA='{"from":"remote","add":{"packages":["chromium","google-cloud-sdk","playwright-mcp"],"sessionVariables":{"CHROME_PATH":"/nix/store/chromium-156.0.8078.79/bin/chromium","FLEET_HOST_CLASS":"remote"}},"remove":{"homeFiles":[".agents/skills/terminal-browser"],"packages":["google-chrome","stow"],"sessionVariables":["FLEET_PROFILE"]}}'
 PI_DAEMONS=(pi-stt-worker pi-telegram pi-whatsapp whatsapp-bridge vault-auto-sync)
 
 # What a layer stack declares on x86_64-linux: package names, every systemd
@@ -361,6 +393,12 @@ PINNED_OUTPUTS=(fleet)
 LINUX_OUTPUTS=(devbox homelab fleet)
 MAC_ONLY_LINKS='[".config/ghostty/config",".aerospace.toml"]'
 REX_LINK_PREFIX=.config/rex/
+# Linked on live outputs only (L3's one exception, L6).
+LIVE_ONLY_LINKS='[".config/git/ssh-rewrite"]'
+GIT_CONFIG_LINK=.config/git/config
+GIT_REWRITE_LINK=.config/git/ssh-rewrite
+GIT_CONFIG_SRC=git/.config/git/config
+GIT_REWRITE_SRC=git/.config/git/ssh-rewrite
 WEB_FETCH=.pi/agent/extensions/web-fetch
 TERMINAL_BROWSER=.agents/skills/terminal-browser
 
@@ -375,7 +413,7 @@ LINKS_APPLY="hcs: let
     mode = c.fleet.dotfiles.mode;
     checkout = c.fleet.dotfiles.checkout;
     links = mapAttrs (t: l: let s = f.\${t}.source; in {
-      inherit (l) target mode;
+      inherit (l) target mode path;
       enabled = f.\${t}.enable;
       # An out-of-store symlink is a derivation whose whole build is one ln -s.
       linkCommand = if isAttrs s then (s.buildCommand or null) else null;
@@ -389,6 +427,40 @@ LINKS_APPLY="hcs: let
     };
   };
 in mapAttrs (_: one) hcs"
+
+# --- browser mode -------------------------------------------------------------
+# The Mac's browser: the Google Chrome cask's app binary (Brewfile), pinned
+# here, not read from the module: the check is that the module still says this.
+MAC_CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+# A package name that is a browser.
+BROWSER_RE='^((ungoogled-)?chromium(-.*)?|google-chrome(-.*)?|chrome)$'
+
+# One output: CHROME_PATH, the output's own pkgs.chromium (Linux), the
+# chromium packages it installs, the playwright-mcp wrapper and the activation
+# that writes the MCP configs. Each output and each core system is evaluated
+# on its own, so one that fails to evaluate is named and the rest still report.
+BROWSER_APPLY="hc: let
+  $GET_NAME
+  inherit (builtins) map filter toString;
+  c = hc.config; p = hc.pkgs; linux = p.stdenv.hostPlatform.isLinux;
+  named = n: filter (x: getName x == n) c.home.packages;
+  act = c.home.activation.agentMcpServers or null;
+in {
+  system = p.stdenv.hostPlatform.system;
+  inherit linux;
+  chromePath = if c.home.sessionVariables ? CHROME_PATH then toString c.home.sessionVariables.CHROME_PATH else null;
+  chromium = if linux then { out = p.chromium.outPath; version = p.chromium.version; } else null;
+  chromiumOuts = map (x: x.outPath) (named \"chromium\");
+  packages = map getName c.home.packages;
+  playwright = map (x: x.drvPath) (named \"playwright-mcp\");
+  activation = if act == null then null else act.data;
+}"
+BROWSER_CORE_APPLY="hc: let
+  $GET_NAME
+in {
+  packages = map getName hc.config.home.packages;
+  chromePath = hc.config.home.sessionVariables.CHROME_PATH or null;
+}"
 
 started="$(date +%s)"
 if [ "$RUN_CORE" = 1 ]; then
@@ -432,6 +504,22 @@ fi
 if [ "$RUN_LINKS" = 1 ]; then
   nix_eval "$tmp/links.json" homeConfigurations "$LINKS_APPLY" &
   links_pid=$!
+fi
+
+if [ "$RUN_BROWSER" = 1 ]; then
+  mapfile -t browser_outputs < <("$NIX" --extra-experimental-features "nix-command flakes" eval --json \
+    --no-write-lock-file "${REX_ARGS[@]}" "$REPO#homeConfigurations" --apply builtins.attrNames 2>/dev/null | jq -r '.[]')
+  mapfile -t browser_systems < <("$NIX" --extra-experimental-features "nix-command flakes" eval --json \
+    --no-write-lock-file "${REX_ARGS[@]}" "$REPO#fleet.layers.core" --apply builtins.attrNames 2>/dev/null | jq -r '.[]')
+  declare -A browser_pid=() browser_core_pid=()
+  for o in "${browser_outputs[@]}"; do
+    nix_eval "$tmp/browser.$o.json" "homeConfigurations.\"$o\"" "$BROWSER_APPLY" &
+    browser_pid[$o]=$!
+  done
+  for sys in "${browser_systems[@]}"; do
+    nix_eval "$tmp/browser-core.$sys.json" "fleet.layers.core.$sys" "$BROWSER_CORE_APPLY" &
+    browser_core_pid[$sys]=$!
+  done
 fi
 
 if [ "$RUN_FLEET" = 1 ]; then
@@ -542,10 +630,10 @@ if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
         | "\($cat): \($k): \($want[$cat][$k] | tojson) -> \($got[$cat][$k] | tojson)"
       end' >"$tmp/homelab.diff"
   if [ -s "$tmp/homelab.diff" ]; then
-    fail "(1) homelab differs from $HOMELAB_BASELINE + the S02 additions, the S04 rename and the S05 dotLinks ($(wc -l <"$tmp/homelab.diff") line(s)):"
+    fail "(1) homelab differs from $HOMELAB_BASELINE + the S02 additions, the S04 rename, the S05 stow removal, the S06 browser and the dotLinks ($(wc -l <"$tmp/homelab.diff") line(s)):"
     sed 's/^/       /' "$tmp/homelab.diff" | head -20
   else
-    pass "(1) homelab dump = $HOMELAB_BASELINE + the S02 additions, the S04 rename, the S05 stow removal and its $(jq '.add.homeFiles | length' <<<"$HOMELAB_DELTA") new dotLinks, nothing else"
+    pass "(1) homelab dump = $HOMELAB_BASELINE + the S02 additions, the S04 rename, the S05 stow removal, the S06 browser and its $(jq '.add.homeFiles | length' <<<"$HOMELAB_DELTA") new dotLinks, nothing else"
   fi
   approved="$(jq -c '.outputs.homelab // null' tests/nix-baseline/approved-deltas.json)"
   if jq -en --argjson a "$approved" --argjson b "$HOMELAB_DELTA" '$a == $b' >/dev/null; then
@@ -794,13 +882,22 @@ if [ "$RUN_LINKS" = 1 ] && [ "$links_ok" = 1 ]; then
   done
 
   # --- (L3) one Linux set; the Mac's is it plus its two, minus Rex -----------
+  # The one exception: a pinned output (fleet) lacks the live-only links.
   ref="${LINUX_OUTPUTS[0]}"
   for o in "${LINUX_OUTPUTS[@]:1}"; do
-    got="$(jq -r --arg a "$ref" --arg b "$o" '(.[$a].links | keys) as $x | (.[$b].links | keys) as $y
+    pinned=false
+    [[ " ${PINNED_OUTPUTS[*]} " == *" $o "* ]] && pinned=true
+    got="$(jq -r --arg a "$ref" --arg b "$o" --argjson pinned "$pinned" --argjson live "$LIVE_ONLY_LINKS" '
+      (.[$a].links | keys | if $pinned then . - $live else . end) as $x | (.[$b].links | keys) as $y
       | (($y - $x) | map("+ \(.)")) + (($x - $y) | map("- \(.)")) | .[:8] | join(", ")' "$K")"
-    if [ -z "$got" ]; then pass "(L3) $o links the same $(jq -r --arg o "$o" '.[$o].links | length' "$K") targets as $ref"
-    else fail "(L3) $o vs $ref: $got"; fi
+    n="$(jq -r --arg o "$o" '.[$o].links | length' "$K")"
+    if [ -z "$got" ] && [ "$pinned" = true ]; then pass "(L3) $o links $ref's targets minus exactly the live-only $(jq -r 'join(", ")' <<<"$LIVE_ONLY_LINKS") ($n targets)"
+    elif [ -z "$got" ]; then pass "(L3) $o links the same $n targets as $ref"
+    else fail "(L3) $o vs $ref$([ "$pinned" = true ] && echo " minus the live-only links"): $got"; fi
   done
+  got="$(jq -r --arg a "$ref" --argjson live "$LIVE_ONLY_LINKS" '$live - (.[$a].links | keys) | join(", ")' "$K")"
+  if [ -z "$got" ]; then pass "(L3) $ref links every live-only target ($(jq -r 'join(", ")' <<<"$LIVE_ONLY_LINKS"))"
+  else fail "(L3) $ref lacks live-only target(s): $got"; fi
   rex_n="$(jq -r --arg o "$ref" --arg p "$REX_LINK_PREFIX" '.[$o].links | keys | map(select(startswith($p))) | length' "$K")"
   if [ "$rex_n" -eq 0 ]; then
     fail "(L3) $ref links no Rex config ($REX_LINK_PREFIX*): nothing to measure"
@@ -835,6 +932,142 @@ if [ "$RUN_LINKS" = 1 ] && [ "$links_ok" = 1 ]; then
   got="$(jq -r --arg t "$TERMINAL_BROWSER" 'to_entries | map(.key as $o | (.value.homeFiles + (.value.links | keys))
     | map(select(. == $t or startswith($t + "/"))) | unique | map("\($o): \(.)")) | add | join(", ")' "$K")"
   if [ -z "$got" ]; then pass "(L5) $TERMINAL_BROWSER is linked on no output"; else fail "(L5) $TERMINAL_BROWSER linked: $got"; fi
+
+  # --- (L6) the GitHub SSH rewrite reaches live hosts only ---------------------
+  if ! command -v git >/dev/null 2>&1; then
+    fail "(L6) git is not on PATH"
+  else
+    gitc() { git config -f "$REPO/$GIT_CONFIG_SRC" --no-includes "$@"; }
+    name="$(gitc --get user.name)"
+    if [ -n "$name" ]; then pass "(L6) $GIT_CONFIG_SRC sets user.name ($name)"; else fail "(L6) $GIT_CONFIG_SRC sets no user.name"; fi
+    got="$(gitc --get-regexp '^url\..*\.insteadof$')"
+    if [ -z "$got" ]; then pass "(L6) $GIT_CONFIG_SRC carries no insteadOf"; else fail "(L6) $GIT_CONFIG_SRC carries insteadOf: $got"; fi
+    if gitc --get-all include.path | grep -qx ssh-rewrite; then pass "(L6) $GIT_CONFIG_SRC includes ssh-rewrite by a relative path"; else fail "(L6) $GIT_CONFIG_SRC has no include.path = ssh-rewrite"; fi
+    rewrite="$(git config -f "$REPO/$GIT_REWRITE_SRC" --get-regexp '^url\..*\.insteadof$')"
+    if [ "$rewrite" = "url.git@github.com:.insteadof https://github.com/" ]; then pass "(L6) $GIT_REWRITE_SRC rewrites https://github.com/ to git@github.com:"
+    else fail "(L6) $GIT_REWRITE_SRC: '$rewrite', expected url.git@github.com:.insteadof https://github.com/"; fi
+    for o in $(jq -r 'keys[]' "$K"); do
+      mode="$(jq -r --arg o "$o" '.[$o].mode' "$K")"
+      has() { jq -e --arg o "$o" --arg t "$1" '.[$o].links | has($t)' "$K" >/dev/null; }
+      has "$GIT_CONFIG_LINK" || { fail "(L6) $o: does not link $GIT_CONFIG_LINK"; continue; }
+      if [ "$mode" = live ]; then
+        if has "$GIT_REWRITE_LINK"; then pass "(L6) $o (live): links $GIT_CONFIG_LINK and $GIT_REWRITE_LINK"; else fail "(L6) $o (live): does not link $GIT_REWRITE_LINK"; fi
+      else
+        if has "$GIT_REWRITE_LINK"; then fail "(L6) $o ($mode): links $GIT_REWRITE_LINK"; else pass "(L6) $o ($mode): links $GIT_CONFIG_LINK, not $GIT_REWRITE_LINK"; fi
+      fi
+      # The output's .config/git as git sees it: every link it makes there,
+      # leading to the store file (pinned) or the tracked file (live).
+      H="$tmp/git-home.$o"
+      mkdir -p "$H/.config/git"
+      missing=""
+      while IFS=$'\t' read -r t src; do
+        [ -e "$src" ] || { missing="$missing $src"; continue; }
+        ln -s "$src" "$H/$t"
+      done < <(jq -r --arg o "$o" --arg r "$REPO" '.[$o].links | to_entries[] | select(.key | startswith(".config/git/"))
+        | [.key, (if .value.mode == "live" then $r + "/" + .value.path else .value.target end)] | @tsv' "$K")
+      [ -z "$missing" ] || { fail "(L6) $o: link target(s) not on disk:$missing"; continue; }
+      g() { env -i HOME="$H" XDG_CONFIG_HOME="$H/.config" GIT_CONFIG_NOSYSTEM=1 PATH="$PATH" git "$@" 2>"$tmp/git-err.$o"; }
+      got_name="$(g config --get user.name)"
+      url="$(g ls-remote --get-url https://github.com/o/r)"
+      err="$(cat "$tmp/git-err.$o")"
+      if [ "$mode" = live ]; then want=git@github.com:o/r; else want=https://github.com/o/r; fi
+      if [ "$got_name" = "$name" ] && [ "$url" = "$want" ] && [ -z "$err" ]; then
+        pass "(L6) $o: git reads user.name, https://github.com/o/r -> $url"
+      else
+        fail "(L6) $o: user.name '$got_name', https://github.com/o/r -> '$url' (expected $want)${err:+, stderr: $err}"
+      fi
+    done
+  fi
+fi
+
+if [ "$RUN_BROWSER" = 1 ]; then
+  # Fold what evaluated into one object per kind; name what did not.
+  [ "${#browser_outputs[@]}" -gt 0 ] || fail "browser: homeConfigurations lists no output (or does not evaluate)"
+  [ "${#browser_systems[@]}" -gt 0 ] || fail "browser: fleet.layers.core lists no system (or does not evaluate)"
+  echo '{}' >"$tmp/browser.json"
+  for o in "${browser_outputs[@]}"; do
+    if wait "${browser_pid[$o]}"; then
+      jq --arg o "$o" --slurpfile v "$tmp/browser.$o.json" '.[$o] = $v[0]' "$tmp/browser.json" >"$tmp/browser.json.new" && mv "$tmp/browser.json.new" "$tmp/browser.json"
+    else
+      fail "browser: $o does not evaluate: $(nix_error "$tmp/browser.$o.json")"
+    fi
+  done
+  echo '{}' >"$tmp/browser-core.json"
+  for sys in "${browser_systems[@]}"; do
+    if wait "${browser_core_pid[$sys]}"; then
+      jq --arg s "$sys" --slurpfile v "$tmp/browser-core.$sys.json" '.[$s] = $v[0]' "$tmp/browser-core.json" >"$tmp/browser-core.json.new" && mv "$tmp/browser-core.json.new" "$tmp/browser-core.json"
+    else
+      fail "(B2) core/$sys: the core layer does not evaluate: $(nix_error "$tmp/browser-core.$sys.json")"
+    fi
+  done
+
+  B="$tmp/browser.json"
+  BC="$tmp/browser-core.json"
+
+  # --- (B1) Linux: CHROME_PATH is the output's own nixpkgs chromium ------------
+  n_linux=0
+  for o in $(jq -r 'to_entries[] | select(.value.linux) | .key' "$B"); do
+    n_linux=$((n_linux + 1))
+    got="$(jq -r --arg o "$o" '.[$o] as $x | ($x.chromium.out + "/bin/chromium") as $want
+      | [ (if $x.chromePath == null then "CHROME_PATH is not set"
+           elif ($x.chromePath | test("^/nix/store/[a-z0-9]{32}-chromium-[^/]+/bin/chromium$") | not) then "CHROME_PATH \($x.chromePath) is not a /nix/store/<hash>-chromium-<version>/bin/chromium path"
+           elif $x.chromePath != $want then "CHROME_PATH \($x.chromePath) is not this output'"'"'s pkgs.chromium (\($want))"
+           else empty end),
+          (if ($x.chromiumOuts | index($x.chromium.out)) != null then empty else "pkgs.chromium (\($x.chromium.out)) is not in home.packages" end)
+        ] | join("; ")' "$B")"
+    if [ -z "$got" ]; then pass "(B1) $o: CHROME_PATH = $(jq -r --arg o "$o" '.[$o].chromePath' "$B") (chromium $(jq -r --arg o "$o" '.[$o].chromium.version' "$B"), installed)"
+    else fail "(B1) $o: $got"; fi
+    got="$(jq -r --arg o "$o" '.[$o].packages | map(select(test("^google-chrome"))) | unique | join(", ")' "$B")"
+    if [ -z "$got" ]; then pass "(B1) $o: no google-chrome"; else fail "(B1) $o: carries $got"; fi
+  done
+  [ "$n_linux" -gt 0 ] || fail "(B1) no Linux output: nothing to measure"
+
+  # --- (B2) core carries no browser --------------------------------------------
+  for sys in $(jq -r 'keys[]' "$BC"); do
+    got="$(jq -r --arg s "$sys" --arg re "$BROWSER_RE" '.[$s].packages | map(select(test($re))) | unique | join(", ")' "$BC")"
+    n="$(jq -r --arg s "$sys" '.[$s].packages | unique | length' "$BC")"
+    if [ -z "$got" ]; then pass "(B2) core/$sys: no browser among its $n packages"; else fail "(B2) core/$sys: carries a browser: $got"; fi
+    got="$(jq -r --arg s "$sys" '.[$s].chromePath // empty' "$BC")"
+    if [ -z "$got" ]; then pass "(B2) core/$sys: sets no CHROME_PATH"; else fail "(B2) core/$sys: sets CHROME_PATH=$got"; fi
+  done
+
+  # --- (B3) the Mac: Chrome from the Homebrew cask -----------------------------
+  if ! jq -e 'has("macbook")' "$B" >/dev/null; then
+    fail "(B3) no macbook output (or it did not evaluate)"
+  else
+    got="$(jq -r '.macbook.chromePath // "unset"' "$B")"
+    if [ "$got" = "$MAC_CHROME" ]; then pass "(B3) macbook: CHROME_PATH = $MAC_CHROME"; else fail "(B3) macbook: CHROME_PATH is '$got', expected '$MAC_CHROME'"; fi
+    got="$(jq -r --arg re "$BROWSER_RE" '.macbook.packages | map(select(test($re))) | unique | join(", ")' "$B")"
+    if [ -z "$got" ]; then pass "(B3) macbook: no browser from Nix"; else fail "(B3) macbook: installs $got from Nix (Chrome is the Homebrew cask)"; fi
+    if grep -qx 'cask "google-chrome"' "$REPO/Brewfile"; then pass "(B3) Brewfile keeps cask \"google-chrome\""; else fail "(B3) Brewfile has no cask \"google-chrome\""; fi
+  fi
+
+  # --- (B4) the Playwright MCP wrapper and the agents' configs -----------------
+  if grep -q -- '--executable-path "\$chrome"' "$REPO/scripts/playwright-mcp" && grep -q 'chrome="\${CHROME_PATH:-}"' "$REPO/scripts/playwright-mcp"; then
+    pass "(B4) scripts/playwright-mcp passes --executable-path \"\$CHROME_PATH\""
+  else
+    fail "(B4) scripts/playwright-mcp does not pass --executable-path from CHROME_PATH"
+  fi
+  got="$(jq -r '.mcpServers.playwright.command // empty' "$REPO/agent-mcp/claude.json")"
+  if [ "$got" = playwright-mcp ]; then pass "(B4) agent-mcp/claude.json: playwright runs playwright-mcp"; else fail "(B4) agent-mcp/claude.json: playwright command is '$got'"; fi
+  if awk '/^\[mcp_servers\.playwright\]/ { t = 1; next } /^\[/ { t = 0 } t && $0 == "command = \"playwright-mcp\"" { ok = 1 } END { exit !ok }' "$REPO/agent-mcp/codex.toml"; then
+    pass "(B4) agent-mcp/codex.toml: [mcp_servers.playwright] runs playwright-mcp"
+  else
+    fail "(B4) agent-mcp/codex.toml: [mcp_servers.playwright] does not run playwright-mcp"
+  fi
+  for o in $(jq -r 'keys[]' "$B"); do
+    got="$(jq -r --arg o "$o" '.[$o].playwright | if length == 1 and (.[0] | test("^/nix/store/[a-z0-9]{32}-playwright-mcp\\.drv$")) then "" else "playwright-mcp packages: \(.)" end' "$B")"
+    if [ -z "$got" ]; then pass "(B4) $o: installs playwright-mcp ($(jq -r --arg o "$o" '.[$o].playwright[0] | sub("^/nix/store/"; "") | .[0:12]' "$B")…)"; else fail "(B4) $o: $got"; fi
+    act="$(jq -r --arg o "$o" '.[$o].activation // ""' "$B")"
+    files="$(grep -oE '/nix/store/[a-z0-9]{32}-(claude\.json|codex\.toml)' <<<"$act" | sort -u)"
+    bad=""
+    grep -qE '^ *run /nix/store/[a-z0-9]{32}-agent-mcp-merge/bin/agent-mcp-merge /nix/store/[a-z0-9]{32}-claude\.json /nix/store/[a-z0-9]{32}-codex\.toml$' <<<"$act" || bad="no agentMcpServers activation running agent-mcp-merge on claude.json and codex.toml"
+    for f in $files; do
+      case "$f" in *claude.json) src=agent-mcp/claude.json ;; *) src=agent-mcp/codex.toml ;; esac
+      cmp -s "$f" "$REPO/$src" || bad="${bad:+$bad; }$f is not $src"
+    done
+    if [ -z "$bad" ]; then pass "(B4) $o: agentMcpServers merges agent-mcp/claude.json and agent-mcp/codex.toml"; else fail "(B4) $o: $bad"; fi
+  done
 fi
 
 echo "nix-layers $MODE: $PASS passed, $FAIL failed in $(($(date +%s) - started)) s"

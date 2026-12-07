@@ -92,25 +92,51 @@ export async function evaluate(expression: string, index = 0, port = DEFAULT_POR
 	return r.value !== undefined ? r.value : r.description;
 }
 
-/** Which Chrome binary exists on this host. CHROME_BIN overrides the search. */
+/** The fixed install paths searched when neither CHROME_BIN nor CHROME_PATH names a binary. */
+export function fixedPaths(platform: NodeJS.Platform | string, home: string): string[] {
+	return platform === "darwin"
+		? [
+				"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+				"/Applications/Chromium.app/Contents/MacOS/Chromium",
+				join(home, "Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+			]
+		: [
+				"/usr/bin/google-chrome",
+				"/usr/bin/google-chrome-stable",
+				"/usr/bin/chromium",
+				"/usr/bin/chromium-browser",
+				"/snap/bin/chromium",
+				"/opt/google/chrome/chrome",
+			];
+}
+
+export interface ResolveInput {
+	env: Record<string, string | undefined>;
+	exists: (path: string) => boolean;
+	platform: NodeJS.Platform | string;
+	home: string;
+}
+
+/**
+ * Which Chrome binary to launch, in order:
+ *   1. CHROME_BIN, as given (an explicit per-session override, never checked);
+ *   2. CHROME_PATH, when that file exists: the Nix profile sets it on every
+ *      host (nixpkgs chromium on Linux, the Google Chrome app on the Mac);
+ *   3. the first fixed install path that exists.
+ * A CHROME_PATH that names no file falls through to the list, so a stale
+ * profile value never hides an installed browser. Pure: the caller passes the
+ * environment and the existence check (cdp.test.mjs).
+ */
+export function resolveBinary({ env, exists, platform, home }: ResolveInput): string | null {
+	if (env.CHROME_BIN) return env.CHROME_BIN;
+	const fromProfile = env.CHROME_PATH;
+	if (fromProfile && exists(fromProfile)) return fromProfile;
+	return fixedPaths(platform, home).find((p) => exists(p)) ?? null;
+}
+
+/** Which Chrome binary exists on this host (resolveBinary over the real environment). */
 export function binary(): string | null {
-	if (process.env.CHROME_BIN) return process.env.CHROME_BIN;
-	const candidates =
-		process.platform === "darwin"
-			? [
-					"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-					"/Applications/Chromium.app/Contents/MacOS/Chromium",
-					join(homedir(), "Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
-				]
-			: [
-					"/usr/bin/google-chrome",
-					"/usr/bin/google-chrome-stable",
-					"/usr/bin/chromium",
-					"/usr/bin/chromium-browser",
-					"/snap/bin/chromium",
-					"/opt/google/chrome/chrome",
-				];
-	return candidates.find((p) => existsSync(p)) ?? null;
+	return resolveBinary({ env: process.env, exists: existsSync, platform: process.platform, home: homedir() });
 }
 
 export interface LaunchOptions {
@@ -130,7 +156,7 @@ export async function launch(o: LaunchOptions = {}) {
 	const bin = binary();
 	if (!bin) {
 		throw new Error(
-			"Chrome or Chromium not found. Install Google Chrome, then retry. " +
+			"Chrome or Chromium not found. Set CHROME_PATH (the Nix profile does), or install Google Chrome, then retry. " +
 				(macOSHint() || ""),
 		);
 	}

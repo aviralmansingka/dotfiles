@@ -48,12 +48,13 @@ Scripts, configs, infra (job `scripts-tests` + `ops-tests` + `nix-tests`):
 | Merge queue submit helper | test-gh-dash-enqueue-pr.sh | 8, fake gh boundary | 0.1 s |
 | Worktree pi runner | test-pi-dev.sh | 19, fake pi on PATH, no live session | 0.9 s |
 | pi-mcp-adapter OAuth patch | test-pi-mcp-adapter-patch.mjs | 7, fixture excerpt + temp agent dirs, no live session | 0.4 s |
+| Playwright MCP wrapper and agent MCP merge (argv, headless rule, CHROME_PATH guard; ~/.claude.json and ~/.codex/config.toml merge) | test-playwright-mcp.sh | 33, stub npx/uname + temp HOMEs | 0.6 s |
 | rataflow-view + visualize/artifact skills | test-rataflow.py | 9 offline + 16 cargo (opt-in) | 0.05 s |
 | justfile build recipes | test-just-build.py | see docs/ci-tests/just-build.md | 0.02 s |
 | justfile switch recipes | test-just-switch.sh | see docs/ci-tests/just-switch.md | 0.2 s |
 | Host bootstrap (Nix, profile file, first switch, `approle` unwrap) | test-bootstrap.sh | see docs/ci-tests/bootstrap.md | 0.2 s |
 | Fleet secrets (sops) | test-sops-secrets.py | see docs/ci-tests/sops-secrets.md | 0.07 s |
-| Nix layers (core: every output's drvPath, Mac included; core host-free; core ⊆ every output; layers; fleet: Rex only, no secret, no CUDA; pi: one nix/packages/pi, settings copied; links: live/pinned dotLinks, link sets, web-fetch node_modules) | test-nix-layers.sh (job `nix-tests`, which also runs `nix-profile-dump --check`) | see docs/ci-tests/nix-layers.md | ~15 s warm |
+| Nix layers (core: every output's drvPath, Mac included; core host-free; core ⊆ every output; layers; fleet: Rex only, no secret, no CUDA; pi: one nix/packages/pi, settings copied; links: live/pinned dotLinks, link sets, web-fetch node_modules, GitHub SSH rewrite live-only; browser: CHROME_PATH per output, core browser-free, playwright-mcp) | test-nix-layers.sh (job `nix-tests`, which also runs `nix-profile-dump --check`) | see docs/ci-tests/nix-layers.md | ~20 s warm |
 | OpenBao listeners + tailnet Serve + unseal on every server start | test-openbao-listeners.py | see docs/ci-tests/openbao-listeners.md (SKIPs without Nix) | ~4 s warm |
 | OpenBao unseal after a server restart, against a real server (S06) | test-openbao-unseal.sh | see docs/ci-tests/openbao-unseal.md (SKIPs without bao) | ~45 s |
 | OpenBao per-host AppRoles + bao-rotate | test-bao-hosts.sh | see docs/ci-tests/bao-hosts.md (SKIPs without bao) | ~8 s |
@@ -119,7 +120,7 @@ export JITI_PATH=/tmp/ci-jiti/node_modules/jiti/lib/jiti.cjs \
 bao-exec · bao-fleet · bao-hosts · bao-units · ci-meta · config-lint · install-smoke · journal · just-build · mermaid · nvim ·
 nvim-ask · nvim-autoread · nvim-dap · nvim-markdown · nvim-octo · nvim-picker ·
 nvim-plugin-configs · nvim-send · nvim-ui-shape · nvim-workspaces · nix-layers · openbao-listeners · openbao-unseal · ops ·
-pi-dev · pi-mcp-adapter-patch · practice · python-tool · rataflow · renderer · repo-config · repo-parity ·
+pi-dev · pi-mcp-adapter-patch · playwright-mcp · practice · python-tool · rataflow · renderer · repo-config · repo-parity ·
 semianalysis-sync ·
 sops-secrets · subagents · tasktrace · telegram · terminal · tuicr ·
 user-input · zsh

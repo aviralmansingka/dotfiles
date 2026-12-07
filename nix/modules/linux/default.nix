@@ -1,6 +1,7 @@
 # The linux layer: what every Linux host carries on top of ../core, whatever it
 # is for. A non-NixOS box (genericLinux), the tailscale client, the sops-nix
-# identity path, the host toolchain directories, and the Rex lua configs.
+# identity path, the host toolchain directories, the Rex lua configs, and the
+# agents' browser (chromium, named by CHROME_PATH).
 #
 # Layers are stacked by the constructor in nix/lib/fleet.nix (core, linux,
 # workstation, control-plane); no layer imports another, so each one can be
@@ -57,7 +58,14 @@ in
   targets.genericLinux.enable = lib.mkDefault true;
 
   home.packages = [
-    pkgs.google-chrome
+    # The headless browser every agent drives (nix-common-core S06): the Pi
+    # chrome tool (pi/.pi/agent/extensions/chrome/cdp.ts) and the Playwright
+    # MCP server (`playwright-mcp`, ../core) both launch CHROME_PATH, below.
+    # nixpkgs chromium, not google-chrome: it is free, it builds for every
+    # Linux system, and it needs no vendor apt repository. ../core carries no
+    # browser (`scripts/test-nix-layers.sh browser`); the Mac's Google Chrome
+    # is a Homebrew cask (Brewfile), outside Nix.
+    pkgs.chromium
     # The client only: tailscaled itself is the host's (apt), joined once by
     # the enrollment step, so no auth key is stored in the profile.
     pkgs.tailscale
@@ -80,4 +88,8 @@ in
   # Linux login shell handed it "remote". Nothing in the repository reads this
   # variable; the profile name lives in ~/.config/fleet/profile.
   home.sessionVariables.FLEET_HOST_CLASS = "remote";
+
+  # The one browser binary agents launch. cdp.ts tries it before its fixed path
+  # list, and the playwright-mcp wrapper passes it as --executable-path.
+  home.sessionVariables.CHROME_PATH = "${pkgs.chromium}/bin/chromium";
 }

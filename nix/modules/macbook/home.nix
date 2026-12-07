@@ -41,6 +41,11 @@ in
 
   home.sessionVariables = {
     BUN_INSTALL = "/Users/aviral/.bun";
+    # The browser agents launch (the Pi chrome tool, the playwright-mcp
+    # wrapper). Google Chrome stays a Homebrew cask (Brewfile), outside Nix:
+    # nixpkgs has no Darwin Chromium, and Chrome keeps the Mac's passkeys and
+    # sign-ins. Linux outputs point this at nixpkgs chromium (../linux).
+    CHROME_PATH = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
   };
 
   # A host path, so it lives here and not in ../core; mkAfter keeps it behind
