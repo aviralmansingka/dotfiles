@@ -2,8 +2,8 @@
 --
 -- Every case runs `nvim --headless -u NONE` with NOIM_TEST_CONFIG_ROOT exported
 -- by scripts/test-nvim-headless.sh (fallback: walk up from this file). Cases
--- must always load THIS worktree copy of the config, never a stowed
--- ~/.config/nvim copy — stowed resolution made worktree verification
+-- must always load THIS worktree copy of the config, never a linked
+-- ~/.config/nvim copy — linked resolution made worktree verification
 -- misleading before (fix-markdown-line-length, #238).
 --
 -- nvim exits 0 even when a luafile chunk errors, so failures must call

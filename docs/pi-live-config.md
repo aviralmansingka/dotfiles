@@ -1,8 +1,11 @@
 # Pi live configuration
 
-`~/.pi/agent` is the runtime, not a second dotfiles checkout. Deploy extensions
-from one checkout (normally `~/dotfiles`); do not restow from a review worktree.
-Node 20+ and Git are enough for the scripts below. Stow is needed for deployment.
+`~/.pi/agent` is the runtime, not a second dotfiles checkout. The Home Manager
+profile places the agent tree there (`nix/modules/core/pi.nix`, through dotLink):
+on the macbook, the devbox and the homelab each file is a live link into the
+host's checkout (normally `~/dotfiles`), on a fleet host a store copy at the
+switched revision. Do not switch from a review worktree. Node 20+ and Git are
+enough for the scripts below.
 
 ## Settings: shared base, local preferences
 
@@ -15,15 +18,24 @@ overlay. A project override would not apply to every invocation.
 - `pi/.pi/agent/settings.json`: versioned shared packages, extensions, and skill
   exclusions only (`!skills/tuicr` keeps the shared tuicr skill hidden in Pi —
   the `tuicr` extension owns that surface — while other backends keep the skill).
-- `~/.pi/agent/settings.local.json`: un-stowed host preferences/overrides.
-- `~/.pi/agent/settings.json`: materialized, real runtime file; Pi may update it.
+- `~/.pi/agent/settings.local.json`: host preferences/overrides for the manual
+  sync below; no switch reads it.
+- `~/.pi/agent/settings.json` and `models.json`: materialized, real runtime files;
+  Pi may update them.
 
-`pi/.stow-local-ignore` excludes the base from Stow. Run from the deployed checkout:
+Every switch materializes `settings.json` and `models.json` from the tracked base
+(`home.activation.piAgentSettings`, every output, the Mac included). A stamp
+next to each (`.settings.json.base`, `.models.json.base`) holds the hash of the
+base it last copied, so a switch replaces the live file only when the tracked
+base changed; a host's own edits survive an unchanged base. Neither file is a
+link (`scripts/test-nix-layers.sh pi`).
+
+`scripts/pi-settings-sync` stays as a manual tool: it merges the base with
+`settings.local.json` into the live file. Run it after a switch that replaced
+the live file, when this host keeps local preferences:
 
 ```sh
-# Before Stow, create real .pi/agent directories and capture existing preferences.
 ./scripts/pi-settings-sync
-stow pi agents
 ./scripts/pi-extensions-drift-check
 ```
 
@@ -106,19 +118,19 @@ To review a worktree without deploying it, use an isolated temporary agent dir.
 
 Quiet exit 0 means clean; exit 1 prints drift or an operational error. The checker
 uses `git ls-files`, not generated `node_modules`, and checks every tracked
-extension path (except Stow-ignored `.gitignore`). A correct folded directory
-symlink covers its descendants. Relative and absolute links to the same target
+extension path (except `.gitignore`). A correct folded directory symlink covers
+its descendants; the profile links file by file. Relative and absolute links to the same target
 are equivalent; usual links look like
 `../../../dotfiles/pi/.pi/agent/extensions/web-fetch`.
 
-It reports missing paths, broken/wrong symlinks, real files or directories
-shadowing repository paths, and unrecognized local entries. Even a currently
-complete real extension directory is reported: it can hide new files on the next
-pull, as happened when a nested module under an extension directory was absent. This deliberately
-flags Stow's unfolded extension directories too; prefer folded extension links.
-A real **container** `extensions/` is fine.
+It reports missing paths, broken/wrong symlinks, real files shadowing repository
+paths, and unrecognized local entries. A real directory is a container: the
+profile links file by file, so every tracked file under it is checked on its own,
+and a new tracked file shows up as `MISSING` until the next switch (as happened
+when a nested module under an extension directory was absent).
 
-Example from the current host (both directories presently have linked children):
+Example from a host before nix-common-core S05 (a stow deployment whose two
+extension directories were real; today only their missing files are reported):
 
 ```text
 Pi extension/config drift (/home/avirus/dotfiles -> /home/avirus/.pi/agent):
@@ -132,8 +144,8 @@ Pi extension/config drift (/home/avirus/dotfiles -> /home/avirus/.pi/agent):
 
 The script does not repair anything. Inspect differences and preserve local
 contents **outside `extensions/`** before replacing a shadowing entry with the
-correct symlink; otherwise Pi may load the backup as another extension. Do not
-use `stow --adopt`: that imports mutable runtime files into the repository.
+correct symlink; otherwise Pi may load the backup as another extension. Never
+copy mutable runtime files back into the repository.
 
 ### Deliberate local ownership
 
@@ -145,11 +157,11 @@ entries; allowlisting never hides a broken root symlink:
 | --- | --- |
 | `auth.json`, `models.json`, `models-store.json`, `trust.json` | Credentials, host model catalog, project trust |
 | `settings*` | Generated settings, override, backups and transient writes |
-| `mcp.json`, `mcp-*.json` | Server config/adapter config, auth/cache/onboarding state |
+| `mcp-*.json` | Adapter config (`mcp-adapter.json`, where a server that needs a credential lives), auth/cache/onboarding state |
 | `npm/`, `node_modules/`, `git/` | Pi package-manager state and installed dependencies |
 | `install/`, `bin/` | Managed Pi releases and downloaded helper executables |
 | `sessions/`, `logs/`, `pi-crash.log` | Session history and diagnostics |
-| `themes/`, `skills/` | Theme/skill resources, not extensions (some are stowed) |
+| `themes/`, `skills/` | Theme/skill resources, not extensions (the tracked ones are linked) |
 | `scheduled-whatsapp/`, `pi-whatsapp-state.json`, `pi-telegram-state.json` | Local messaging jobs and cursors; scheduled directory reserved, not currently present |
 | `tirupati-*-watch.json` | Existing personal reminder state |
 | `.gitignore` | Pi-generated runtime ignore files |
@@ -162,19 +174,27 @@ directory exemption exists.
 
 ## Runtime files: templates, not commits
 
-MCP configuration and Pi's npm manifest/lockfile are **fully local-owned**:
+Pi's npm manifest/lockfile and the adapter's own config are **local-owned**; the
+shared MCP servers are tracked:
 
-- `mcp.json.example` retains the reusable server definitions without credentials;
-  adjust host paths and supply its external environment file yourself.
+- `mcp.json` holds the shared server definitions and no secret value: each server
+  reads its key at start (`google_workspace` through `bao-exec
+  host/homelab/pi-google-workspace`, so it starts only where that KV path is
+  readable), or keeps OAuth state in the adapter's local auth store. The profile links it to `~/.pi/agent/mcp.json` on every host.
+  A server that needs a literal credential goes in the host's `mcp-adapter.json`.
 - `npm/package.json.example` seeds the adapter dependency. `npm install` generates
   the local lockfile; a 3,400-line runtime lockfile is not a useful template.
-- Live `mcp-adapter.json` (adapter) and `mcp.json` (built-in Pi MCP) are different
-  files. This host uses the adapter and disables `builtin:mcp`; do not enable
-  both against the same servers unintentionally.
+- The adapter reads servers from both `mcp-adapter.json` and `mcp.json` (its
+  discovery list is in `interactive-subagents/.../mcp-tool-names.mjs`); Pi's
+  built-in MCP would read `mcp.json` too. The shared settings disable
+  `builtin:mcp`; do not enable both against the same servers unintentionally.
+- A host that kept its own real `~/.pi/agent/mcp.json` must move those servers
+  into `mcp-adapter.json` and delete the file before switching: the profile's
+  link would otherwise stop the switch (Home Manager refuses to overwrite it).
 
 There is no runtime-to-Git sync script. Ignoring and untracking these mutable,
 host-specific files avoids accidental endpoint/credential commits and npm churn.
-Both Git and Stow ignore them, even when old copies remain in a checkout.
+Git ignores them, and no link places them, even when old copies remain in a checkout.
 The web-fetch extension's own package/lockfile stays tracked: it is source-owned,
 not Pi's runtime package-manager state.
 
@@ -221,7 +241,7 @@ done
 ```
 
 Then update your deployed checkout normally, resolve any old tracked runtime
-copies using your preserved live files, run settings sync, and restow. Ignoring
+copies using your preserved live files, and switch (`just switch`). Ignoring
 files does not itself detach old symlinks or remove existing tracked changes.
 Do not stash/adopt runtime drift as the normal sync workflow.
 
@@ -229,7 +249,6 @@ Fresh setup (never overwrite existing live config):
 
 ```sh
 mkdir -p ~/.pi/agent/npm
-[ -e ~/.pi/agent/mcp-adapter.json ] || cp pi/.pi/agent/mcp.json.example ~/.pi/agent/mcp-adapter.json
 [ -e ~/.pi/agent/npm/package.json ] || cp pi/.pi/agent/npm/package.json.example ~/.pi/agent/npm/package.json
 (cd ~/.pi/agent/npm && npm install)
 ```
@@ -254,7 +273,7 @@ checkout and every other session stay unchanged.
 ```sh
 ./scripts/pi-settings-sync --help
 ./scripts/pi-extensions-drift-check --help
-node scripts/test-pi-live-config.mjs  # isolated settings/drift/Stow fixtures
+node scripts/test-pi-live-config.mjs  # isolated settings/drift fixtures
 ./scripts/pi-extensions-drift-check
 timeout 120 pi -p "Reply with just OK"
 ```

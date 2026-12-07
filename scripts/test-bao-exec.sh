@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Paths: nix/packages/bao-exec/bao-exec.sh nix/packages/bao-exec/default.nix nix/lib/bao-exec.nix nix/packages/pi/default.nix nix/modules/linux/pi.nix scripts/test-bao-exec.sh docs/ci-tests/bao-exec.md
+# Paths: nix/packages/bao-exec/bao-exec.sh nix/packages/bao-exec/default.nix nix/lib/bao-exec.nix nix/packages/pi/default.nix nix/modules/core/pi.nix scripts/test-bao-exec.sh docs/ci-tests/bao-exec.md
 #
 # bao-exec suite: `bao-exec PATH -- COMMAND` (mission openbao-secret-delivery,
 # S03) proved against a REAL OpenBao. It starts one throwaway `bao server -dev`

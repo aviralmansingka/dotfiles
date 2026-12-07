@@ -39,8 +39,8 @@ Scripts, configs, infra (job `scripts-tests` + `ops-tests` + `nix-tests`):
 | zsh layer | test-zsh.sh | 25 | 1.4 s |
 | tmux + ghostty + terminfo | test-tmux.sh, test-ghostty.sh | 17 + 11 | 0.36 s |
 | Config lint (starship, aerospace, git) | test-config-lint.py | 8, 5 files | 0.06 s |
-| install.sh | test-install-smoke.sh | 46 | 2.9 s |
-| Repo config (skills frontmatter, stow parity, gh-dash, settings, Brewfile) | test-repo-config.py | 10 | 0.20 s |
+| install.sh (static: lint, nvim root, dotLink coverage, guards) | test-install-smoke.sh | 21 | 0.2 s |
+| Repo config (skills frontmatter, dotLink parity, gh-dash, settings, Brewfile) | test-repo-config.py | 10 | 0.20 s |
 | Repo parity (skills store, docs accuracy) | test-repo-parity.py | 3 suites | 0.37 s |
 | Terraform invariants | test-terraform.sh | 18 (20 w/ TF_VALIDATE=1) | 0.1–22 s |
 | systemd + launchd units | test-service-units.py | 47 | ~0.5 s |
@@ -51,11 +51,13 @@ Scripts, configs, infra (job `scripts-tests` + `ops-tests` + `nix-tests`):
 | rataflow-view + visualize/artifact skills | test-rataflow.py | 9 offline + 16 cargo (opt-in) | 0.05 s |
 | justfile build recipes | test-just-build.py | see docs/ci-tests/just-build.md | 0.02 s |
 | justfile switch recipes | test-just-switch.sh | see docs/ci-tests/just-switch.md | 0.2 s |
-| Host bootstrap (Nix, profile file, first switch) | test-bootstrap.sh | see docs/ci-tests/bootstrap.md | 0.2 s |
+| Host bootstrap (Nix, profile file, first switch, `approle` unwrap) | test-bootstrap.sh | see docs/ci-tests/bootstrap.md | 0.2 s |
 | Fleet secrets (sops) | test-sops-secrets.py | see docs/ci-tests/sops-secrets.md | 0.07 s |
-| Nix layers (core: every output's drvPath, Mac included; core host-free; core ⊆ every output; layers; fleet: Rex only, no secret, no CUDA) | test-nix-layers.sh (job `nix-tests`, which also runs `nix-profile-dump --check`) | see docs/ci-tests/nix-layers.md | ~12 s warm |
-| OpenBao listeners + tailnet Serve | test-openbao-listeners.py | see docs/ci-tests/openbao-listeners.md (SKIPs without Nix) | ~2 s warm |
+| Nix layers (core: every output's drvPath, Mac included; core host-free; core ⊆ every output; layers; fleet: Rex only, no secret, no CUDA; pi: one nix/packages/pi, settings copied; links: live/pinned dotLinks, link sets, web-fetch node_modules) | test-nix-layers.sh (job `nix-tests`, which also runs `nix-profile-dump --check`) | see docs/ci-tests/nix-layers.md | ~15 s warm |
+| OpenBao listeners + tailnet Serve + unseal on every server start | test-openbao-listeners.py | see docs/ci-tests/openbao-listeners.md (SKIPs without Nix) | ~4 s warm |
+| OpenBao unseal after a server restart, against a real server (S06) | test-openbao-unseal.sh | see docs/ci-tests/openbao-unseal.md (SKIPs without bao) | ~45 s |
 | OpenBao per-host AppRoles + bao-rotate | test-bao-hosts.sh | see docs/ci-tests/bao-hosts.md (SKIPs without bao) | ~8 s |
+| Fleet host OpenBao identity: service-policy attacks, fixed `fleet-host` policy, host unwrap (S05) | test-bao-fleet.sh | see docs/ci-tests/bao-fleet.md (SKIPs without bao) | ~3 s |
 | bao-exec (one KV entry into one command) | test-bao-exec.sh | see docs/ci-tests/bao-exec.md (SKIPs without bao) | ~12 s |
 | Homelab units on bao-exec (S04) | test-bao-units.py | see docs/ci-tests/bao-units.md (SKIPs without Nix) | ~20 s cold, ~2 s warm |
 | SemiAnalysis cookie source | test-semianalysis-sync.py | see docs/ci-tests/semianalysis-sync.md | 0.1 s |
@@ -113,9 +115,9 @@ export JITI_PATH=/tmp/ci-jiti/node_modules/jiti/lib/jiti.cjs \
 
 ## Index of domain docs
 
-bao-exec · bao-hosts · bao-units · ci-meta · config-lint · install-smoke · journal · just-build · mermaid · nvim ·
+bao-exec · bao-fleet · bao-hosts · bao-units · ci-meta · config-lint · install-smoke · journal · just-build · mermaid · nvim ·
 nvim-ask · nvim-autoread · nvim-dap · nvim-markdown · nvim-octo · nvim-picker ·
-nvim-plugin-configs · nvim-send · nvim-ui-shape · nvim-workspaces · nix-layers · openbao-listeners · ops ·
+nvim-plugin-configs · nvim-send · nvim-ui-shape · nvim-workspaces · nix-layers · openbao-listeners · openbao-unseal · ops ·
 pi-dev · pi-mcp-adapter-patch · practice · python-tool · rataflow · renderer · repo-config · repo-parity ·
 semianalysis-sync ·
 sops-secrets · subagents · tasktrace · telegram · terminal · tuicr ·

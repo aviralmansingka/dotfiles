@@ -64,6 +64,3 @@ keys.txt
 
 # TB URL Router build output (scripts/install-tb-router rebuilds it)
 /macos/tb-url-router/build/
-
-# App-managed: terminal-browser links its own skill copy here (absolute path).
-agents/.agents/skills/terminal-browser

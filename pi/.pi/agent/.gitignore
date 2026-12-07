@@ -6,7 +6,6 @@ settings.local.json
 settings.json.backup-*
 settings.local.json.backup-*
 settings*.tmp-*
-mcp.json
 mcp-*.json
 install/
 logs/

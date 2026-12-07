@@ -1,7 +1,7 @@
 -- plugins/agent: mux seam, Rex adapter, and the shared send path.
 --
 -- Loads the WORKTREE copy of this config via the shared harness (env
--- NVIM_TEST_CONFIG_ROOT or a walk up from this file), never a stowed
+-- NVIM_TEST_CONFIG_ROOT or a walk up from this file), never a linked
 -- ~/.config/nvim copy. Every rex call is stubbed through `rex.run`; no live
 -- Rex, no live multiplexer, no sleeps.
 

@@ -28,8 +28,8 @@
 #   homelab only       semianalysis-sync.service + .timer (nix/services/homelab.nix,
 #                      imported by nix/modules/control-plane)
 #
-# The launchers under `~/bin` stay file-deployed (stow); the unit files move to
-# the flake. The three pi-* daemons read their environment from OpenBao (mission
+# The launchers under `~/bin` are dotLinks of pi/bin (nix/modules/core/pi.nix);
+# the unit files move to the flake. The three pi-* daemons read their environment from OpenBao (mission
 # openbao-secret-delivery, S04): each ExecStart is `bao-exec host/homelab/<name>
 # -- <launcher>`, rendered by nix/lib/bao-exec.nix's `service`, so the values
 # reach the daemon's environment alone and no file under ~/.config holds them.

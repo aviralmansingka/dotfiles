@@ -32,10 +32,12 @@ claude stow package in the Claude Code uninstall; the P3 notion-cli
 behavior matrix was removed with `pi/bin/notion-cli` in the dead-code
 cleanup.)
 - **P4 docs accuracy.** For `README.md`, `AGENTS.md`, and
-  the tracked top-level `docs/*.md`: the README stow table lists every
-  top-level dir except 5 exempted non-package dirs. A claim of the
-  form "N stow packages" must equal the table count, and every
-  `stow <pkg>` mention, repo-anchored path, and link target resolves.
+  the tracked top-level `docs/*.md`: the README package table lists every
+  top-level dir except the exempted non-package dirs. A claim of the
+  form "N stow packages" or "N dotfile packages" must equal the table
+  count. No doc gives a `stow <pkg>` command (stow is gone since
+  nix-common-core S05), and every repo-anchored path and link target
+  resolves.
 - **P5 negative sandbox.** A synthetic passing skills sandbox and
   the real README pass first. The suite then applies 7 mutations
   (2 skills-store, 5 docs) and proves that the matching check catches

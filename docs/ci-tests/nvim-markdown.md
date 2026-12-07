@@ -79,7 +79,7 @@ It runs headless, offline, and with no plugin manager.
 Run `scripts/test-nvim-markdown.sh` from the repository root. The script
 finds nvim on `PATH` and runs each spec
 with `nvim --headless -u NONE` and the shared harness. It pins
-`XDG_CONFIG_HOME` to a temp copy of the query shadow, so no stowed config
+`XDG_CONFIG_HOME` to a temp copy of the query shadow, so no linked config
 is read. A missing nvim prints SKIP and exits zero; `STRICT=1` makes it
 fail. The shared headless entry also runs these by glob.
 

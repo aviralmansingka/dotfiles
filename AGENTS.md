@@ -108,10 +108,10 @@ for a passkey never stays in the layer: `tb-router` probes it after load and
 hands it to Chrome, which the agent then drives with
 `agent-browser --session <name> connect <port>`.
 
-The terminal-browser skill is the app's own copy: the app links it into the skills
-store, and git ignores that link. Keep `TERMINAL_BROWSER_FPS` unset everywhere
-(upstream issue #102: fps 60 silently disables throttling and renders at the
-display rate). Ubuntu 24.04 hosts need one interactive `terminal-browser setup`
+The terminal-browser skill is the app's own copy, not repo content. Keep
+`TERMINAL_BROWSER_FPS` unset everywhere (upstream issue #102: fps 60 silently
+disables throttling and renders at the display rate). Ubuntu 24.04 hosts need
+one interactive `terminal-browser setup`
 (sudo) for the AppArmor userns profile.
 
 ## visualization and artifact skills

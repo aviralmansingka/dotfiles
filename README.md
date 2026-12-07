@@ -1,6 +1,6 @@
 # Dotfiles
 
-Development environment configuration for macOS and AWS devbox (Ubuntu), managed with [GNU Stow](https://www.gnu.org/software/stow/).
+Development environment configuration for macOS and Linux hosts, deployed by a Nix flake with Home Manager (`docs/nix-profiles.md`).
 
 - **ghostty** - GPU-accelerated terminal emulator
 - **zsh** - Shell configuration, installed by Home Manager (Oh My Zsh, autosuggestions, syntax highlighting)
@@ -22,26 +22,22 @@ cd ${HOME}/dotfiles/
 ./install.sh
 ```
 
-The script installs dependencies via Homebrew, deploys configurations with `stow`, sets up shell plugins, and
-installs pinned Herdr Flash, Annotate Lite, and a pinned, patched local reviewer.
-A failed reviewer build or missing Flash executable stops the installation.
+The script bootstraps Nix and switches the host's Home Manager profile, which installs the packages and
+places every configuration file under `$HOME` (dotLink, `nix/lib/dot-link.nix`): on the Mac, the devbox and the
+homelab each one is a live link into this checkout, so an edit takes effect without a switch. Homebrew applications,
+casks and fonts are a separate `brew bundle`.
 
 `Ctrl+a f` opens Herdr Flash: search visible pane text, jump by label, select with `v`/`V` and Vim motions,
 then yank with `y`. This supplements built-in copy mode (`Ctrl+a [` or `Ctrl+a i`); it does not provide
 Neovim text objects or full-scrollback search.
 
-For manual package and configuration deployment (excluding installer-managed integrations and plugins):
+Later changes to packages, services or the set of linked files apply with:
 
 ```sh
-brew bundle
-gh extension install dlvhdr/gh-dash
-./scripts/pi-settings-sync
-stow nvim tmux ghostty aerospace git starship gh-dash tuicr agents pi
+just switch
 ```
 
-The Linux systemd user units are not a stow package: the Nix flake ships them.
-
-For a minimal stow deployment without agent configuration, omit `agents` and `pi`.
+The Linux systemd user units, the launchd agents and every dotfile come from the flake; nothing is linked by hand.
 
 ### Option B: AWS Devbox
 
@@ -63,7 +59,7 @@ Then SSH in:
 ssh aviralmansingka@$(terraform -chdir=ops/devbox output -raw devbox_public_ip)
 ```
 
-The devbox comes with: zsh + Oh My Zsh, tmux + TPM, Neovim, Rust toolchain, Go, Node.js, Python, kubectl, k9s, lazygit, and all dotfiles stowed.
+The devbox comes with: zsh + Oh My Zsh, tmux + TPM, Neovim, Rust toolchain, Go, Node.js, Python, kubectl, k9s, lazygit, and all dotfiles linked.
 
 To tear down:
 
@@ -104,27 +100,27 @@ installed copy (`nix/pkgs/rataflow-view.nix`), so a local `just build` only leav
 crate's own gitignored target dir. The Go and Rust toolchains are the only requirements; a fresh machine gets
 both binaries from the Nix profile.
 
-## Stow Packages
+## Packages
 
 | Package      | Description                                                                 |
 | ------------ | --------------------------------------------------------------------------- |
 | `aerospace`  | AeroSpace tiling window manager                                             |
 | `agents`     | Shared agent skills                                                         |
-| `artifacts`  | Not stowed: per-step mission evidence notes (`artifacts/<n>/step-<k>.md`)   |
+| `artifacts`  | Not linked: per-step mission evidence notes (`artifacts/<n>/step-<k>.md`)   |
 | `ghostty`    | Ghostty terminal emulator                                                   |
 | `gh-dash`    | GitHub dashboard config and PR worktree launcher                            |
 | `git`        | Git configuration                                                           |
-| `nix`        | Not stowed: Nix modules, packages, and services the flake builds per host   |
+| `nix`        | Not linked: Nix modules, packages, and services the flake builds per host   |
 | `nvim`       | Neovim with LazyVim                                                         |
 | `profile`    | Login-shell PATH for sh/bash (`~/.profile`: pi and rex binaries)            |
 | `rex`        | Rex terminal multiplexer keybindings (`~/.config/rex`)                       |
-| `research`   | Not stowed: research notes, prompts, and pane captures                      |
+| `research`   | Not linked: research notes, prompts, and pane captures                      |
 | `starship`   | Starship prompt                                                             |
 | `pi`         | Pi agent config, packages, themes, and messaging daemons                    |
-| `secrets`    | Not stowed: sops-encrypted per-host service env files (homelab)             |
-| `tasktrace`  | Not stowed: attention-span tracker; built by `nix/pkgs/tasktrace.nix`       |
+| `secrets`    | Not linked: sops-encrypted per-host service env files (homelab)             |
+| `tasktrace`  | Not linked: attention-span tracker; built by `nix/pkgs/tasktrace.nix`       |
 | `terminfo`   | Custom terminfo entries                                                     |
-| `tests`      | Not stowed: Nix profile baselines (`tests/nix-baseline`) and flake stubs    |
+| `tests`      | Not linked: Nix profile baselines (`tests/nix-baseline`) and flake stubs    |
 | `tmux`       | Tmux configuration                                                          |
 | `tuicr`      | Terminal pull-request review configuration                                  |
 | `zsh`        | Zsh shell source text; Home Manager installs `~/.zshenv` and `~/.zshrc`     |
@@ -132,7 +128,7 @@ both binaries from the Nix profile.
 ## gh-dash PR worktrees
 
 Run `ghd` to open gh-dash. In the pull-request view, press `C` to review the selected PR in tuicr.
-The stowed config resolves `owner/repo` to `/Users/aviral/:repo`. Press `O` to check out
+The linked config resolves `owner/repo` to `/Users/aviral/:repo`. Press `O` to check out
 the selected PR as `pr/<number>` in a Herdr worktree, focus it, and start tuicr in the new worktree. Pressing `O`
 again focuses the existing workflow-owned worktree; a conflicting local branch is left untouched.
 
@@ -234,25 +230,17 @@ workspace. See the
 [Pi missions guide](docs/pi-missions.md) for setup, existing-session attachment,
 and the preview launcher.
 
-Install or upgrade the Pi CLI with npm (the global npm bin directory must be on `PATH`):
+The Pi CLI comes from the flake on every host (`nix/packages/pi`, the version its lock file pins); move it with
+`just pi-bump VERSION`. The switch links Pi's config and the shared skills (extensions, prompts, themes, skills,
+`keybindings.json`, `APPEND_SYSTEM.md`, `mcp.json`) and materializes `settings.json` and `models.json` as real
+files that Pi may rewrite: a switch replaces them only when the tracked base changed. Check the deployed tree with:
 
 ```sh
-npm install -g @earendil-works/pi-coding-agent@latest
-```
-
-Pi config and shared skills are deployed with:
-
-```sh
-./scripts/pi-settings-sync
-stow pi agents
 ./scripts/pi-extensions-drift-check
 ```
 
-Pi 1.1.0 has no user-local settings overlay. The checked-in settings are a shared
-base; the sync script preserves host preferences in un-stowed
-`~/.pi/agent/settings.local.json` and generates the live `settings.json`.
 See [Pi live-config ownership and migration](docs/pi-live-config.md) before
-updating an older deployment (especially its MCP/npm symlinks).
+updating an older deployment.
 
 The shared `vault` skill supports explicit project and knowledge-base lookup, note summaries, project overviews, and
 Wayfinder overviews. It preserves the vault's Project → Theme → Feature → Task ontology without installing an
@@ -286,7 +274,8 @@ model: `deepseek/deepseek-v4.1-flash-ultrafast`. It authenticates with the
 model with `/model`. Fireworks stays the default provider; cost metadata pins the gateway's list
 prices, which scheduled KST discount windows bill below.
 
-Install/update Pi packages and the local web-fetch dependencies:
+Install/update Pi packages, and on a live host the web-fetch dependencies in the checkout (Pi imports an
+extension from its real path; a fleet host links a Nix-built `node_modules` instead):
 
 ```sh
 mkdir -p ~/.pi/agent/npm
@@ -318,7 +307,7 @@ systemctl --user enable --now pi-telegram.service
 
 Voice notes from the iPhone Action Button shortcut arrive through a Telethon
 user session: a bot cannot write a voice note as you, and it cannot read Saved
-Messages. The unit runs the daemon through `~/bin/pi-telegram-run` (stowed from
+Messages. The unit runs the daemon through `~/bin/pi-telegram-run` (linked from
 `pi/bin/pi-telegram-run`), which execs the venv python at
 `~/.local/share/pi-telegram/.venv`; the venv carries Telethon and keeps it out of
 Ubuntu's PEP 668-managed system python. The launcher fails early with a hint when

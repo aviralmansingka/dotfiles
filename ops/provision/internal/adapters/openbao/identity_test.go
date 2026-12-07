@@ -30,22 +30,26 @@ type fakeBao struct {
 	server  *httptest.Server
 	baseURL string
 
-	policies map[string]string
-	roles    map[string]*fakeRole
-	claims   map[string]string
-	wraps    map[string]*fakeWrap
-	secretID map[string]*fakeSecretID
-	tokens   map[string]*fakeToken
+	// policyCalls counts every request to sys/policies/acl. The adapter must make
+	// none: the management token has no grant there any more.
+	policyCalls int
+	roles       map[string]*fakeRole
+	roleIDs     map[string]string
+	claims      map[string]string
+	wraps       map[string]*fakeWrap
+	secretID    map[string]*fakeSecretID
+	tokens      map[string]*fakeToken
 	// accessors is the issued-token table the revocation endpoints read:
-	// accessor -> the policies that token carries. It is separate from tokens
-	// (which models the value-addressed renew path) because an accessor is what
-	// revocation addresses.
-	accessors        map[string][]string
+	// accessor -> the policies and the role_name metadata that token carries. It
+	// is separate from tokens (which models the value-addressed renew path)
+	// because an accessor is what revocation addresses.
+	accessors        map[string]fakeAccessor
 	revokedAccessors []string
 	listedAccessors  int
 
 	unwraps            int
 	roleWrites         int
+	roleBodies         []map[string]any
 	mints              int
 	claimWrites        int
 	destroyedAccessors []string
@@ -63,6 +67,11 @@ type fakeRole struct {
 	SecretIDTTL   int64
 	SecretIDUses  int
 	Renewable     bool
+}
+
+type fakeAccessor struct {
+	Policies []string
+	RoleName string
 }
 
 type fakeWrap struct {
@@ -89,13 +98,13 @@ type fakeToken struct {
 func newFakeBao(t *testing.T) *fakeBao {
 	t.Helper()
 	f := &fakeBao{
-		policies:  map[string]string{},
 		roles:     map[string]*fakeRole{},
+		roleIDs:   map[string]string{},
 		claims:    map[string]string{},
 		wraps:     map[string]*fakeWrap{},
 		secretID:  map[string]*fakeSecretID{},
 		tokens:    map[string]*fakeToken{},
-		accessors: map[string][]string{},
+		accessors: map[string]fakeAccessor{},
 	}
 	f.server = httptest.NewServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.server.Close)
@@ -150,24 +159,10 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case strings.HasPrefix(path, "sys/policies/acl/"):
-		name := strings.TrimPrefix(path, "sys/policies/acl/")
-		switch r.Method {
-		case http.MethodPut:
-			var body struct {
-				Policy string `json:"policy"`
-			}
-			if !decodeRequest(w, r, &body) {
-				return
-			}
-			f.policies[name] = body.Policy
-			w.WriteHeader(http.StatusNoContent)
-		case http.MethodDelete:
-			delete(f.policies, name)
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		}
+	case strings.HasPrefix(path, "sys/policies/acl"):
+		// The real service policy grants nothing under sys/; model that.
+		f.policyCalls++
+		writeError(w, http.StatusForbidden, "permission denied")
 
 	case strings.HasPrefix(path, "secret/data/fleet/identity/roles/"):
 		role := strings.TrimPrefix(path, "secret/data/fleet/identity/roles/")
@@ -229,14 +224,19 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 		if !decodeRequest(w, r, &body) {
 			return
 		}
-		policies, ok := f.accessors[body.Accessor]
+		record, ok := f.accessors[body.Accessor]
 		if !ok {
 			writeError(w, http.StatusNotFound, "bad token accessor")
 			return
 		}
+		meta := map[string]any{}
+		if record.RoleName != "" {
+			meta["role_name"] = record.RoleName
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
 			"accessor": body.Accessor,
-			"policies": policies,
+			"policies": record.Policies,
+			"meta":     meta,
 		}})
 
 	case path == "auth/token/revoke-accessor":
@@ -263,12 +263,12 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		record, ok := f.secretID[body.SecretID]
-		if !ok || record.Destroyed || record.UsesLeft <= 0 || body.RoleID != record.Role {
+		if !ok || record.Destroyed || record.UsesLeft <= 0 || body.RoleID != f.roleIDs[record.Role] {
 			writeError(w, http.StatusBadRequest, "invalid role or secret id")
 			return
 		}
 		record.UsesLeft--
-		role := f.roles[body.RoleID]
+		role := f.roles[record.Role]
 		token := f.issueToken(role)
 		writeJSON(w, http.StatusOK, map[string]any{"auth": map[string]any{
 			"client_token":   token,
@@ -309,6 +309,21 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(path, "auth/approle/role/"):
 		rest := strings.TrimPrefix(path, "auth/approle/role/")
 		switch {
+		case strings.HasSuffix(rest, "/role-id"):
+			roleName := strings.TrimSuffix(rest, "/role-id")
+			if r.Method != http.MethodGet {
+				// The service policy allows no `role_id` parameter, so it can
+				// never set a custom RoleID.
+				writeError(w, http.StatusForbidden, "permission denied")
+				return
+			}
+			id, ok := f.roleIDs[roleName]
+			if !ok {
+				writeError(w, http.StatusNotFound, "no such role")
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"role_id": id}})
+
 		case strings.HasSuffix(rest, "/secret-id"):
 			roleName := strings.TrimSuffix(rest, "/secret-id")
 			if _, ok := f.roles[roleName]; !ok {
@@ -373,33 +388,42 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 					"secret_id_num_uses": role.SecretIDUses,
 				}})
 			case http.MethodPost:
-				var body struct {
-					TokenPolicies []string `json:"token_policies"`
-					TokenTTL      int64    `json:"token_ttl"`
-					TokenMaxTTL   int64    `json:"token_max_ttl"`
-					Renewable     *bool    `json:"renewable"`
-					SecretIDTTL   int64    `json:"secret_id_ttl"`
-					SecretIDUses  int      `json:"secret_id_num_uses"`
-				}
+				var body map[string]any
 				if !decodeRequest(w, r, &body) {
 					return
 				}
-				renewable := true
-				if body.Renewable != nil {
-					renewable = *body.Renewable
+				// The service policy's allowed_parameters, as OpenBao applies
+				// them: an unlisted key or a value other than the listed one is
+				// a 403. The real stanza is asserted in
+				// policy_declaration_test.go and proved in scripts/test-bao-fleet.sh.
+				for key, value := range body {
+					want, listed := fakeAllowedRoleParameters[key]
+					if !listed || (want != nil && value != want) {
+						writeError(w, http.StatusForbidden, "permission denied")
+						return
+					}
 				}
+				number := func(key string) int64 { v, _ := body[key].(float64); return int64(v) }
+				policy, _ := body["token_policies"].(string)
 				f.roles[roleName] = &fakeRole{
-					TokenPolicies: body.TokenPolicies,
-					TokenTTL:      body.TokenTTL,
-					TokenMaxTTL:   body.TokenMaxTTL,
-					SecretIDTTL:   body.SecretIDTTL,
-					SecretIDUses:  body.SecretIDUses,
-					Renewable:     renewable,
+					TokenPolicies: []string{policy},
+					TokenTTL:      number("token_ttl"),
+					TokenMaxTTL:   number("token_max_ttl"),
+					SecretIDTTL:   number("secret_id_ttl"),
+					SecretIDUses:  int(number("secret_id_num_uses")),
+					// AppRole tokens are renewable up to token_max_ttl.
+					Renewable: true,
 				}
+				if _, ok := f.roleIDs[roleName]; !ok {
+					f.next++
+					f.roleIDs[roleName] = fmt.Sprintf("%08d-0000-4000-8000-000000000000", f.next)
+				}
+				f.roleBodies = append(f.roleBodies, body)
 				f.roleWrites++
 				w.WriteHeader(http.StatusNoContent)
 			case http.MethodDelete:
 				delete(f.roles, roleName)
+				delete(f.roleIDs, roleName)
 				w.WriteHeader(http.StatusNoContent)
 			default:
 				writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -409,6 +433,19 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, http.StatusNotFound, "unknown path")
 	}
+}
+
+// fakeAllowedRoleParameters mirrors the allowed_parameters of the service
+// policy's auth/approle/role/fleet-host-* rule: nil means any value.
+var fakeAllowedRoleParameters = map[string]any{
+	"token_policies":          "fleet-host",
+	"token_ttl":               nil,
+	"token_max_ttl":           nil,
+	"token_explicit_max_ttl":  nil,
+	"token_no_default_policy": true,
+	"bind_secret_id":          true,
+	"secret_id_ttl":           nil,
+	"secret_id_num_uses":      nil,
 }
 
 func (f *fakeBao) issueToken(role *fakeRole) string {
@@ -438,9 +475,8 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]any{"errors": []string{message}})
 }
 
-// perHostPolicies calls the adapter for two hosts and returns the policy documents
-// and role definitions the server received.
-func perHostPolicies(t *testing.T, f *fakeBao) *openbao.IdentityAdmin {
+// perHostRoles calls the adapter for two hosts and returns the admin.
+func perHostRoles(t *testing.T, f *fakeBao) *openbao.IdentityAdmin {
 	t.Helper()
 	admin := f.admin(t)
 	ctx := context.Background()
@@ -449,57 +485,61 @@ func perHostPolicies(t *testing.T, f *fakeBao) *openbao.IdentityAdmin {
 		if err != nil {
 			t.Fatalf("NewHostIdentity(%s): %v", hostID, err)
 		}
-		policy, err := domain.HostPolicyDocument(identity, []string{identity.CanaryRef()})
-		if err != nil {
-			t.Fatalf("HostPolicyDocument(%s): %v", hostID, err)
-		}
-		if err := admin.EnsurePolicy(ctx, ports.IdentityPolicy{
-			Name: policy.Name, HostID: hostID, Document: policy.HCL(),
-		}); err != nil {
-			t.Fatalf("EnsurePolicy(%s): %v", hostID, err)
-		}
-		if _, err := admin.EnsureAppRole(ctx, ports.IdentityRole{
-			Name:         identity.RoleName,
-			HostID:       hostID,
-			HostName:     identity.HostName,
-			PolicyName:   identity.PolicyName,
-			TokenTTL:     domain.AuthorizationTokenTTL,
-			TokenMax:     domain.MaxAuthorizationTokenTTL,
-			Renewable:    true,
-			SecretIDTTL:  domain.LoginSecretIDTTL,
-			SecretIDUses: domain.LoginSecretIDUses,
-		}); err != nil {
+		if _, err := admin.EnsureAppRole(ctx, hostRole(identity)); err != nil {
 			t.Fatalf("EnsureAppRole(%s): %v", hostID, err)
 		}
 	}
 	return admin
 }
 
-// TestIdentityAdminCreatesAPerHostRoleWithAScopedPolicy is properties 2 and 4
-// against the real HTTP mechanics: one role and one policy per host, the policy
-// scoped to the host's own canary, and the role's lifetimes inside the bound.
-func TestIdentityAdminCreatesAPerHostRoleWithAScopedPolicy(t *testing.T) {
+func hostRole(identity domain.HostIdentity) ports.IdentityRole {
+	return ports.IdentityRole{
+		Name:         identity.RoleName,
+		HostID:       identity.HostID,
+		HostName:     identity.HostName,
+		TokenTTL:     domain.AuthorizationTokenTTL,
+		TokenMax:     domain.MaxAuthorizationTokenTTL,
+		Renewable:    true,
+		SecretIDTTL:  domain.LoginSecretIDTTL,
+		SecretIDUses: domain.LoginSecretIDUses,
+	}
+}
+
+// TestIdentityAdminCreatesAPerHostRoleOnTheFixedPolicy is properties 2 and 4
+// against the real HTTP mechanics: one role per host, each carrying exactly the
+// shared `fleet-host` policy as one string (the value the service policy's
+// allowed_parameters admits), the lifetimes inside the bound, and not a single
+// request to sys/policies/acl.
+func TestIdentityAdminCreatesAPerHostRoleOnTheFixedPolicy(t *testing.T) {
 	t.Parallel()
 	f := newFakeBao(t)
-	perHostPolicies(t, f)
+	perHostRoles(t, f)
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.roles) != 2 || len(f.policies) != 2 {
-		t.Fatalf("server holds %d roles and %d policies, want one of each per host", len(f.roles), len(f.policies))
+	if len(f.roles) != 2 {
+		t.Fatalf("server holds %d roles, want one per host", len(f.roles))
+	}
+	if f.policyCalls != 0 {
+		t.Fatalf("the adapter made %d request(s) to sys/policies/acl; it must author no policy", f.policyCalls)
 	}
 	role, ok := f.roles["fleet-host-host-0001"]
 	if !ok {
 		t.Fatalf("role names = %v", mapKeys(f.roles))
 	}
-	if len(role.TokenPolicies) != 1 || role.TokenPolicies[0] != "fleet-policy-host-0001" {
-		t.Fatalf("role policies = %v, want only the host's own policy", role.TokenPolicies)
+	if len(role.TokenPolicies) != 1 || role.TokenPolicies[0] != domain.FleetHostPolicyName {
+		t.Fatalf("role policies = %v, want exactly [%s]", role.TokenPolicies, domain.FleetHostPolicyName)
+	}
+	for _, body := range f.roleBodies {
+		if got, ok := body["token_policies"].(string); !ok || got != "fleet-host" {
+			t.Fatalf("token_policies was sent as %#v; it must be the single string \"fleet-host\" (a JSON list never equals the allowed value)", body["token_policies"])
+		}
+		if _, ok := body["policies"]; ok {
+			t.Fatal("the deprecated `policies` alias was sent")
+		}
 	}
 	if role.TokenTTL <= 0 || role.TokenTTL > 900 || role.TokenMaxTTL > 900 {
 		t.Fatalf("role TTLs = ttl %ds max %ds, want (0, 900]", role.TokenTTL, role.TokenMaxTTL)
-	}
-	if !role.Renewable {
-		t.Fatal("the role must be renewable")
 	}
 	if role.SecretIDTTL <= 0 || role.SecretIDUses < 2 {
 		t.Fatalf("login credential = ttl %ds uses %d, want a reboot-safe rotating credential", role.SecretIDTTL, role.SecretIDUses)
@@ -507,15 +547,54 @@ func TestIdentityAdminCreatesAPerHostRoleWithAScopedPolicy(t *testing.T) {
 	if f.claims["fleet-host-host-0001"] != "host-0001" {
 		t.Fatalf("role claim = %q, want host-0001", f.claims["fleet-host-host-0001"])
 	}
-	policy := f.policies["fleet-policy-host-0001"]
-	if !strings.Contains(policy, `path "secret/data/hosts/host-0001/*"`) {
-		t.Fatalf("policy does not scope to the host tree:\n%s", policy)
+}
+
+// TestIdentityAdminReadsTheRealRoleID: the RoleID the host logs in with is read
+// from the role, never derived from its name.
+func TestIdentityAdminReadsTheRealRoleID(t *testing.T) {
+	t.Parallel()
+	f := newFakeBao(t)
+	admin := perHostRoles(t, f)
+	roleID, err := admin.ReadRoleID(context.Background(), "fleet-host-host-0001")
+	if err != nil {
+		t.Fatalf("ReadRoleID: %v", err)
 	}
-	if strings.Contains(policy, "host-0002") {
-		t.Fatalf("policy names another host:\n%s", policy)
+	f.mu.Lock()
+	want := f.roleIDs["fleet-host-host-0001"]
+	f.mu.Unlock()
+	if roleID != want || roleID == "fleet-host-host-0001" {
+		t.Fatalf("RoleID = %q, want the server's %q", roleID, want)
 	}
-	if !strings.Contains(policy, `path "auth/approle/role/*"`) || !strings.Contains(policy, `capabilities = ["deny"]`) {
-		t.Fatalf("policy does not deny identity creation:\n%s", policy)
+	if err := domain.ValidateRoleID(roleID); err != nil {
+		t.Fatalf("the RoleID does not pass the delivery check: %v", err)
+	}
+	if _, err := admin.ReadRoleID(context.Background(), "fleet-host-host-0099"); err == nil {
+		t.Fatal("a missing role must not yield a RoleID")
+	}
+}
+
+// TestIdentityAdminRefusesALegacyRole: a role that carries anything but exactly
+// the shared policy (an older `fleet-policy-<id>` role) is refused rather than
+// silently rewritten, so the migration is the operator's explicit step.
+func TestIdentityAdminRefusesALegacyRole(t *testing.T) {
+	t.Parallel()
+	f := newFakeBao(t)
+	admin := f.admin(t)
+	identity, err := domain.NewHostIdentity("host-0001", "canary-01")
+	if err != nil {
+		t.Fatalf("NewHostIdentity: %v", err)
+	}
+	f.mu.Lock()
+	f.roles[identity.RoleName] = &fakeRole{TokenPolicies: []string{domain.LegacyHostPolicyPrefix + "host-0001"}}
+	f.claims[identity.RoleName] = "host-0001"
+	f.mu.Unlock()
+	_, err = admin.EnsureAppRole(context.Background(), hostRole(identity))
+	var claim *domain.RoleClaimError
+	if !errors.As(err, &claim) {
+		t.Fatalf("error = %T (%v), want *domain.RoleClaimError for a legacy role", err, err)
+	}
+	if _, roleWrites, _, _ := f.counts(); roleWrites != 0 {
+		t.Fatalf("a legacy role was rewritten (%d writes)", roleWrites)
 	}
 }
 
@@ -535,17 +614,7 @@ func TestIdentityAdminRefusesAnotherHostsRoleClaim(t *testing.T) {
 	f.claims[identity.RoleName] = "host-0001"
 	f.mu.Unlock()
 
-	_, err = admin.EnsureAppRole(context.Background(), ports.IdentityRole{
-		Name:         identity.RoleName,
-		HostID:       identity.HostID,
-		HostName:     identity.HostName,
-		PolicyName:   identity.PolicyName,
-		TokenTTL:     domain.AuthorizationTokenTTL,
-		TokenMax:     domain.MaxAuthorizationTokenTTL,
-		Renewable:    true,
-		SecretIDTTL:  domain.LoginSecretIDTTL,
-		SecretIDUses: domain.LoginSecretIDUses,
-	})
+	_, err = admin.EnsureAppRole(context.Background(), hostRole(identity))
 	if err == nil {
 		t.Fatal("EnsureAppRole must refuse a role claimed by another host")
 	}
@@ -567,7 +636,7 @@ func TestIdentityAdminRefusesAnotherHostsRoleClaim(t *testing.T) {
 func TestIdentityAdminMintsOnlyWrappedSecretIDs(t *testing.T) {
 	t.Parallel()
 	f := newFakeBao(t)
-	admin := perHostPolicies(t, f)
+	admin := perHostRoles(t, f)
 	wrapped, err := admin.MintWrappedSecretID(context.Background(), "fleet-host-host-0001",
 		ports.IdentityWrapSpec{TTL: domain.BootstrapWrapTTL})
 	if err != nil {
@@ -607,7 +676,7 @@ func TestIdentityAdminMintsOnlyWrappedSecretIDs(t *testing.T) {
 func TestIdentityAdminRefusesAnUnwrappedSecretID(t *testing.T) {
 	t.Parallel()
 	f := newFakeBao(t)
-	admin := perHostPolicies(t, f)
+	admin := perHostRoles(t, f)
 	f.mu.Lock()
 	f.ignoreWrapTTL = true
 	f.mu.Unlock()
@@ -637,7 +706,7 @@ func TestIdentityAdminRefusesAnUnwrappedSecretID(t *testing.T) {
 func TestHostClientUnwrapsOnceThenRefusesReplay(t *testing.T) {
 	t.Parallel()
 	f := newFakeBao(t)
-	admin := perHostPolicies(t, f)
+	admin := perHostRoles(t, f)
 	wrapped, err := admin.MintWrappedSecretID(context.Background(), "fleet-host-host-0001",
 		ports.IdentityWrapSpec{TTL: domain.BootstrapWrapTTL})
 	if err != nil {
@@ -681,7 +750,7 @@ func TestHostClientUnwrapsOnceThenRefusesReplay(t *testing.T) {
 func TestHostClientLoginRenewsAndRotates(t *testing.T) {
 	t.Parallel()
 	f := newFakeBao(t)
-	admin := perHostPolicies(t, f)
+	admin := perHostRoles(t, f)
 	wrapped, err := admin.MintWrappedSecretID(context.Background(), "fleet-host-host-0001",
 		ports.IdentityWrapSpec{TTL: domain.BootstrapWrapTTL})
 	if err != nil {
@@ -692,7 +761,11 @@ func TestHostClientLoginRenewsAndRotates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UnwrapSecretID: %v", err)
 	}
-	session, err := client.Login(context.Background(), "fleet-host-host-0001", secretID)
+	roleID, err := admin.ReadRoleID(context.Background(), "fleet-host-host-0001")
+	if err != nil {
+		t.Fatalf("ReadRoleID: %v", err)
+	}
+	session, err := client.Login(context.Background(), roleID, secretID)
 	if err != nil {
 		t.Fatalf("Login: %v", err)
 	}
@@ -727,29 +800,27 @@ func TestHostClientLoginRenewsAndRotates(t *testing.T) {
 		t.Fatalf("destroyed accessors = %v, want the previous %q", destroyed, wrapped.Accessor)
 	}
 	// The retired credential can no longer log in; the new one can.
-	if _, err := client.Login(context.Background(), "fleet-host-host-0001", secretID); err == nil {
+	if _, err := client.Login(context.Background(), roleID, secretID); err == nil {
 		t.Fatal("the retired SecretID must not log in")
 	}
 	freshID, err := client.UnwrapSecretID(context.Background(), rotated.WrapToken)
 	if err != nil {
 		t.Fatalf("unwrap rotated credential: %v", err)
 	}
-	if _, err := client.Login(context.Background(), "fleet-host-host-0001", freshID); err != nil {
+	if _, err := client.Login(context.Background(), roleID, freshID); err != nil {
 		t.Fatalf("the rotated credential must log in: %v", err)
 	}
 }
 
-// TestIdentityAdminRevokeDeletesRoleClaimAndPolicy is the teardown path: nothing
-// that could authorize the host survives.
-func TestIdentityAdminRevokeDeletesRoleClaimAndPolicy(t *testing.T) {
+// TestIdentityAdminRevokeDeletesRoleAndClaim is the teardown path: nothing that
+// could authorize the host survives, the other host's role is untouched, and no
+// policy request is made.
+func TestIdentityAdminRevokeDeletesRoleAndClaim(t *testing.T) {
 	t.Parallel()
 	f := newFakeBao(t)
-	admin := perHostPolicies(t, f)
+	admin := perHostRoles(t, f)
 	if err := admin.DeleteAppRole(context.Background(), "fleet-host-host-0001"); err != nil {
 		t.Fatalf("DeleteAppRole: %v", err)
-	}
-	if err := admin.DeletePolicy(context.Background(), "fleet-policy-host-0001"); err != nil {
-		t.Fatalf("DeletePolicy: %v", err)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -759,11 +830,11 @@ func TestIdentityAdminRevokeDeletesRoleClaimAndPolicy(t *testing.T) {
 	if _, ok := f.claims["fleet-host-host-0001"]; ok {
 		t.Fatal("the role claim survived revocation")
 	}
-	if _, ok := f.policies["fleet-policy-host-0001"]; ok {
-		t.Fatal("the revoked host's policy survived")
+	if _, ok := f.roles["fleet-host-host-0002"]; !ok {
+		t.Fatal("the other host's role was removed too")
 	}
-	if _, ok := f.policies["fleet-policy-host-0002"]; !ok {
-		t.Fatal("the other host's policy was removed too")
+	if f.policyCalls != 0 {
+		t.Fatalf("revocation made %d sys/policies/acl request(s)", f.policyCalls)
 	}
 }
 

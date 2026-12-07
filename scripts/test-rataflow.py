@@ -393,7 +393,7 @@ def check_install_wiring():
     """The binary is owned by the flake, not by install.sh.
 
     S03 moved every package install out of install.sh: it bootstraps Nix and
-    runs stow only. The crate therefore has to be built by the flake, through a
+    links nothing (the profile does). The crate therefore has to be built by the flake, through a
     derivation that points at the in-repo source, and install.sh must not carry
     a cargo install line again.
     """

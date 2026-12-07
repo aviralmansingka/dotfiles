@@ -395,14 +395,17 @@ One-time owner prerequisites: MagicDNS and HTTPS certificates enabled for the
 tailnet, `sudo tailscale set --operator=avirus` on the lab, and the tailnet
 grant that limits `homelab:8200` to the workstations, the fleet and the
 owner's Mac. `tailscale serve status` on the lab shows the mapping. A new
-listener needs a server restart, not the SIGHUP a switch sends, and a restart
-re-seals: `systemctl --user restart openbao openbao-unseal`.
+listener needs a server restart, not the SIGHUP a switch sends. A restart
+re-seals the node, and the server unit's own unseal step (an `ExecStartPost`
+that runs the same script as `openbao-unseal.service`) unseals it again, so
+`systemctl --user restart openbao` is enough; `bao status` shows
+`Sealed false` within a few seconds.
 `scripts/test-openbao-listeners.py` checks the rendered config offline.
 
 ## One access file per host
 
 Each workstation logs in to OpenBao as itself. A fleet host keeps the
-credential file the provisioner delivers, and gets no sops file.
+credential file the provisioner delivers, and gets no sops file (below).
 
 | | |
 | --- | --- |
@@ -441,6 +444,27 @@ working. The first rotate for a host creates its file, but only once its
 and when a file has no rule, so commit the rule and the file together. When a
 host's tailnet IP changes: run `converge`, then `bao-rotate`.
 
+### Fleet hosts: one fixed policy, one delivered file
+
+A provisioned fleet host has no sops age key and no sops file. Its OpenBao
+identity is the AppRole the provisioner creates, `fleet-host-<id>`. Every such
+role carries the one fixed policy `fleet-host`
+(`nix/services/openbao-fleet-host-policy.hcl`), which `openbao-hosts converge`
+loads with the AppRole mount accessor filled in. ACL templating on the login's
+`role_name` lets each host read `secret/data/hosts/fleet-host-<id>/*` and the
+shared paths `openbao-host-shared.json` lists under `fleet-host` (today
+`shared/opengateway`), read only. The provisioner can attach only that policy
+and cannot write any: docs/provisioning.md §1–§3.
+
+The host unwraps the provisioner's single-use token once, with
+`scripts/bootstrap.sh approle ROLE_ID < approle-wrap-token`. That writes
+`{"role_id","secret_id"}` (0600) to bao-exec's default path,
+`~/.config/sops-nix/secrets/openbao-approle.json`, creating the directory 0700.
+An existing file is never replaced without `--force`. The fleet host's Pi
+reads `OPENGATEWAY_API_KEY` through bao-exec from that file
+(`fleet.pi.openGatewayKvPath` in `nix/modules/fleet`), so nothing else on the
+host holds the key. The fleet output declares no sops secret for it.
+
 ## Reading a secret: `bao-exec`
 
 `bao-exec PATH -- COMMAND` logs in with the host's access file and reads
@@ -456,7 +480,7 @@ every profile.
 | Failure | Exits non-zero with `bao-exec: <address>: <cause>; not running <command>`, within 10 s, and never runs the command. The codes are 64 usage, 65 no access file, 66 malformed access file, 69 unreachable (including a 502 from Serve when OpenBao is stopped), 70 sealed, 71 login denied, 72 read denied (403), 73 not found (404), 74 empty entry, 75 bad key or value, 76 unexpected answer, and 77 no temp dir. |
 | Units | `(import nix/lib/bao-exec.nix { inherit lib pkgs; }).service { path; command; }` gives `ExecStart = bao-exec PATH -- COMMAND`, `Restart=on-failure`, `RestartSec=10`, and a start limit (300 s / 40) that a 10 s retry loop never reaches, so a unit keeps retrying through an outage. `outerPaths` adds a layer per extra path. |
 | Nesting | One bao-exec reads one path; `bao-exec A -- bao-exec B -- CMD` reads two. When the command is itself bao-exec, the outer layer hands it `BAO_EXEC_ADDR`, `BAO_EXEC_CREDENTIAL_FILE` (a path) and `BAO_EXEC_DEADLINE_MS`, so the chain shares one 9 s budget. The final command gets both entries' keys (the inner wins a shared name) and no `BAO_EXEC_*`. |
-| Shared paths | A host reads its own `host/<name>/*` tree. Any other path is an exact grant in `nix/services/openbao-host-shared.json`, rendered into `host-<name>` and loaded by `openbao-hosts converge`. Today the only grant is homelab's `shared/opengateway`, the key Pi's wrapper reads. |
+| Shared paths | A host reads its own `host/<name>/*` tree. Any other path is an exact grant in `nix/services/openbao-host-shared.json`, rendered into `host-<name>` and loaded by `openbao-hosts converge`. Since S05 devbox, homelab and macbook are granted `shared/opengateway`, the key Pi's wrapper reads, and so is every fleet host (the `fleet-host` entry). |
 
 The offline proof is `scripts/test-bao-exec.sh` (`docs/ci-tests/bao-exec.md`).
 
@@ -480,7 +504,7 @@ Gateway key, which stays at the shared path S03 created.
 | sops `fleet-provision-temporal.env` | `host/homelab/fleet-provision-temporal` | `FLEET_TEMPORAL_DB_PASSWORD` | `fleet-provision-temporal-schema` and `fleet-provision-temporal` |
 | `~/.config/pi-semianalysis-cookie` (read by path) | `host/homelab/pi-semianalysis-cookie` | `PI_SEMIANALYSIS_COOKIE` (`passport_session_id=…`) | `semianalysis-sync.service`; the script reads the variable, else its old file |
 | `~/.config/pi-browserbase.env` | `host/homelab/pi-browserbase` | the env file's | no consumer in this repo: the host's own MCP config, outside it |
-| `~/.config/pi-google-workspace.env` | `host/homelab/pi-google-workspace` | the env file's | the `google_workspace` MCP server; `pi/.pi/agent/mcp.json.example` shows the bao-exec form, the host's own copy needs the same edit |
+| `~/.config/pi-google-workspace.env` | `host/homelab/pi-google-workspace` | the env file's | the `google_workspace` MCP server; `pi/.pi/agent/mcp.json` (tracked, linked on every host) runs the bao-exec form; a host that kept its own `~/.pi/agent/mcp.json` replaces it with the link (docs/pi-live-config.md) |
 | `~/.config/pi-slack-mcp.env` | `host/homelab/pi-slack-mcp` | the env file's | no consumer in this repo: the host's own MCP config |
 
 An MCP server Pi starts does not inherit the address (bao-exec strips it), so
@@ -559,8 +583,8 @@ Recorded here because they are the operator's, not the code's:
 3. **The old push deploy's file half failed on the homelab** (exit 6: no
    `profile` package in the lab's checkout, and `git` missing from the
    non-interactive ssh PATH). That push path is gone (local-switch S04): the
-   homelab now runs `just switch` in its own checkout, and stow stays with
-   `install.sh`.
+   homelab now runs `just switch` in its own checkout, which also links the
+   files (nix-common-core S05 replaced stow with the profile's dotLinks).
 4. **The admin key has no backup.** `age1pnuq…` exists once, at
    `~/.config/sops/age/keys.txt` on this Mac. Put it in 1Password before the
    next rotation.

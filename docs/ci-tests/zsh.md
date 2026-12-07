@@ -92,7 +92,7 @@ files. Both get checks:
 
 `~/.zshenv`, `~/.zprofile`, and `~/.zshrc` are installed by Home Manager
 (`programs.zsh` with `envExtra`/`initContent` reading these two files), so the
-suite tests the text, not a stow link.
+suite tests the text, not a link.
 
 The `rg`, `ls`, `inv`, `ghd` aliases resolve in the stub PATH. (The former
 host-only `dvim` alias was removed with the dead-code cleanup; the allowlist

@@ -1,5 +1,5 @@
 # Global markdownlint configuration
-# Symlinked to ~/.markdownlint-cli2.yaml via stow
+# Linked to ~/.markdownlint-cli2.yaml by the profile (dotLink, nix/modules/core)
 #
 # Structural rules only: nothing here lints line length. The nvim wrap
 # (helpers/markdown_wrap) owns prose width and measures the rendered title,

@@ -16,8 +16,8 @@ try {
   if (values.help) {
     console.log(`Usage: pi-extensions-drift-check [--repo PATH] [--agent-dir PATH]
                                  [--allow-local EXTENSION_NAME ...]
-Check tracked extension paths against their deployed Stow targets. Report real
-files/directories, missing paths, wrong/broken links, and unknown local entries.
+Check tracked extension paths against their deployed link targets. Report real
+files, missing paths, wrong/broken links, and unknown local entries.
 Quiet success; exit 1 for drift/errors. Read-only: never repairs live files.
 --repo is the DEPLOYED checkout (default ~/dotfiles), not a review worktree.
 --allow-local explicitly permits a top-level local-only extension, never a
@@ -51,15 +51,18 @@ See docs/pi-live-config.md for the root runtime allowlist and repair procedure.`
     const expected = path.join(repo, prefix, name);
     const stat = fs.lstatSync(live, { throwIfNoEntry: false });
     if (!stat) return report('MISSING', name);
-    if (!stat.isSymbolicLink()) return report(stat.isDirectory() ? 'REAL directory' : 'REAL file', name);
+    // A real directory is a container: the profile links file by file (dotLink),
+    // so its tracked children are checked one by one below.
+    if (!stat.isSymbolicLink()) return stat.isDirectory() ? undefined : report('REAL file', name);
     if (!fs.existsSync(live)) return report('BROKEN symlink', name, fs.readlinkSync(live));
     if (!fs.existsSync(expected) || fs.realpathSync(live) !== fs.realpathSync(expected)) {
       return report('WRONG target', name, `${fs.readlinkSync(live)}; expected ${expected}`);
     }
     if (fs.statSync(live).isDirectory()) folded.push(name);
   }
-  // Stow may fold the entire extensions directory. Its children then inherit
-  // the correct target; demanding an additional link per child would be wrong.
+  // A folded directory link (the whole extensions directory, or one extension)
+  // gives its children the correct target; demanding an additional link per
+  // child would be wrong.
   const root = fs.lstatSync(path.join(agent, 'extensions'), { throwIfNoEntry: false });
   if (root?.isSymbolicLink()) check('extensions');
   for (const name of [...owned].sort()) {
