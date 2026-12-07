@@ -238,7 +238,7 @@ Prerequisites (all READ-ONLY):
 cat ~/.config/fleet/profile                              # expect: homelab
 bao status | grep Sealed                                 # expect: Sealed  false
 test -r ~/.config/sops-nix/secrets/openbao-init.json && echo escrow-ok   # expect: escrow-ok
-pgrep -af 'bin/pi|pi-coding-agent' || echo no-pi        # expect: no-pi (quit interactive Pi sessions first; the daemons may show)
+pgrep -af 'pi-coding-agent|/bin/pi( |$)' || echo no-pi   # expect: no-pi (quit interactive Pi sessions; the pi-* daemons are fine)
 ```
 - The profile file is what `just switch` reads to pick the output. If missing:
   `mkdir -p ~/.config/fleet && echo homelab > ~/.config/fleet/profile`.
