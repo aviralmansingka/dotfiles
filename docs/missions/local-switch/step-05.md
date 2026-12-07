@@ -70,23 +70,22 @@ bao status                                          # expect "Sealed  false"
 
 If it is still sealed, follow the unseal runbook in `docs/secrets.md`.
 
-Daemons. The mission says five Pi daemons. The Linux user units in this repo are:
-- in `nix/services/default.nix`: `pi-stt-worker`, `pi-telegram`, `pi-whatsapp`, `whatsapp-bridge`,
-  `vault-auto-sync`
-- in `nix/services/homelab.nix`, homelab only: `semianalysis-sync` (timer)
-
-This checkout does not confirm which five the mission means. First list what the profile
-installs, then check each one:
+Daemons. The commander confirmed these five as the homelab's Pi daemons: `pi-stt-worker`,
+`pi-telegram`, `pi-whatsapp`, `whatsapp-bridge` and `vault-auto-sync`. `semianalysis-sync` is a
+timer, so it is checked separately. Confirm the set against what the profile actually
+installed, then check each unit:
 
 ```
-systemctl --user list-units --type=service --all 'pi-*' 'whatsapp-bridge*' --no-pager
+systemctl --user list-units --type=service --all 'pi-*' 'whatsapp-bridge*' 'vault-auto-sync*' --no-pager
+# confirm the five appear, and record any that are missing or extra
 for u in pi-stt-worker pi-telegram pi-whatsapp whatsapp-bridge vault-auto-sync; do
   printf '%s ' "$u"; systemctl --user is-active "$u"
-done                                    # expect "active" for every Pi daemon in the list
+done                                    # expect "active" five times
+systemctl --user list-timers 'semianalysis-sync*' --no-pager   # expect the timer listed with a next run
 systemctl --user is-active openbao openbao-serve   # expect active, active
 ```
 
-Record the exact list and its states in this artifact when the switch runs.
+Record the list and each unit's state in this artifact when the switch runs.
 
 ### Rollback (homelab)
 
@@ -116,10 +115,12 @@ systemctl --user list-units --type=service --state=active 'pi-*' 'whatsapp-bridg
 # expect: 0 loaded units listed
 ```
 
-Flag for the commander: on main today, `nix/services/default.nix` says the pi-* daemons and
-`whatsapp-bridge` are "enabled + active" for devbox-aviral as well as the homelab. This check
-only holds if nix-common-core's devbox profile drops those units. If they still show as active
-after the switch, record that as a profile gap, not a switch failure.
+This check depends on nix-common-core S03/S04 having merged and been switched on the devbox. The
+owner decided the Pi daemons run only on the homelab, and nix-common-core's devbox profile drops
+them. Before that, `nix/services/default.nix` on main still marks the pi-* daemons and
+`whatsapp-bridge` "enabled + active" for devbox-aviral. So run this check only after a
+`just switch` from a main that includes nix-common-core S03/S04. If any of those daemons is still
+active after that switch, record it as a profile gap, not a switch failure.
 
 S01's live checks (4) and (5) also run here; see `step-01.md`:
 - (4) an uncommitted test variable appears after `just switch` and is gone after reverting it
