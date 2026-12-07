@@ -178,9 +178,9 @@ Pi's npm manifest/lockfile and the adapter's own config are **local-owned**; the
 shared MCP servers are tracked:
 
 - `mcp.json` holds the shared server definitions and no secret value: each server
-  reads its key from the environment or from a host file outside the repository
-  (`~/.config/pi-google-workspace.env`), or keeps OAuth state in the adapter's
-  local auth store. The profile links it to `~/.pi/agent/mcp.json` on every host.
+  reads its key at start (`google_workspace` through `bao-exec
+  host/homelab/pi-google-workspace`, so it starts only where that KV path is
+  readable), or keeps OAuth state in the adapter's local auth store. The profile links it to `~/.pi/agent/mcp.json` on every host.
   A server that needs a literal credential goes in the host's `mcp-adapter.json`.
 - `npm/package.json.example` seeds the adapter dependency. `npm install` generates
   the local lockfile; a 3,400-line runtime lockfile is not a useful template.

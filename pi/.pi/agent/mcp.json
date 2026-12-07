@@ -4,7 +4,7 @@
       "command": "bash",
       "args": [
         "-lc",
-        "source \"$HOME/.config/pi-google-workspace.env\" && exec uvx workspace-mcp --single-user --tools sheets forms gmail calendar"
+        "BAO_EXEC_ADDR=https://homelab.tail1b3b66.ts.net:8200 exec bao-exec host/homelab/pi-google-workspace -- uvx workspace-mcp --single-user --tools sheets forms gmail calendar"
       ]
     },
     "whatsapp": {

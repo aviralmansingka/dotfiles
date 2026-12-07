@@ -15,7 +15,7 @@ copy: what is true now, and what to type.
 | Recipients | `.sops.yaml`, one `creation_rules` entry per file, `path_regex` anchored at the file name |
 | admin identity | this Mac, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, recipient `age1pnuqwh5esr7cfz6q7re5xf8rjch47twtrmfpgxtgsgclf9h50edshlf3hg` |
 | lab identity | the homelab, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, `avirus:avirus`, recipient `age12yxjvnql2ecdrsd9jz465zhs3n6expd79jzksjf2ntjhxmsry90qmv85my` |
-| Consumer secrets | `pi-stt-worker.env` (229 B), `pi-telegram.env` (1448 B), `pi-whatsapp.env` (390 B) — keys of `secrets/homelab.yaml`, declared in `nix/modules/control-plane/default.nix` with `mode = "0400"` |
+| Consumer secrets | in OpenBao KV since S04 of openbao-secret-delivery (see "Moving the homelab's secrets into OpenBao"). The seven env keys of `secrets/homelab.yaml` they came from (`pi-stt-worker.env` 229 B, `pi-telegram.env` 1448 B, `pi-whatsapp.env` 390 B, and four more) stay, still declared in `nix/modules/control-plane/default.nix`, until the owner deletes them |
 | Guard | `just secrets-check` — offline, key-free, no sops binary |
 | CI guard | `scripts/test-sops-secrets.py` (see `docs/ci-tests/sops-secrets.md`) |
 
@@ -454,26 +454,108 @@ every profile.
 | Access file | `BAO_EXEC_CREDENTIAL_FILE`, default `~/.config/sops-nix/secrets/openbao-approle.json` (`{"role_id","secret_id"}`, above). |
 | Child | Gets only the entry's keys, which must be valid identifiers that are not reserved (`PATH`, `LD_*`, `BAO_*`, `VAULT_*`, …). `BAO_TOKEN`, `VAULT_TOKEN` and `BAO_EXEC_*` are removed. The login body and the token travel as files in a 0700 `mktemp -d` dir, removed before exec. |
 | Failure | Exits non-zero with `bao-exec: <address>: <cause>; not running <command>`, within 10 s, and never runs the command. The codes are 64 usage, 65 no access file, 66 malformed access file, 69 unreachable (including a 502 from Serve when OpenBao is stopped), 70 sealed, 71 login denied, 72 read denied (403), 73 not found (404), 74 empty entry, 75 bad key or value, 76 unexpected answer, and 77 no temp dir. |
-| Units | `(import nix/lib/bao-exec.nix { inherit lib pkgs; }).service { path; command; }` gives `ExecStart = bao-exec PATH -- COMMAND`, `Restart=on-failure`, `RestartSec=10`, and a start limit (300 s / 40) that a 10 s retry loop never reaches, so a unit keeps retrying through an outage. |
+| Units | `(import nix/lib/bao-exec.nix { inherit lib pkgs; }).service { path; command; }` gives `ExecStart = bao-exec PATH -- COMMAND`, `Restart=on-failure`, `RestartSec=10`, and a start limit (300 s / 40) that a 10 s retry loop never reaches, so a unit keeps retrying through an outage. `outerPaths` adds a layer per extra path. |
+| Nesting | One bao-exec reads one path; `bao-exec A -- bao-exec B -- CMD` reads two. When the command is itself bao-exec, the outer layer hands it `BAO_EXEC_ADDR`, `BAO_EXEC_CREDENTIAL_FILE` (a path) and `BAO_EXEC_DEADLINE_MS`, so the chain shares one 9 s budget. The final command gets both entries' keys (the inner wins a shared name) and no `BAO_EXEC_*`. |
 | Shared paths | A host reads its own `host/<name>/*` tree. Any other path is an exact grant in `nix/services/openbao-host-shared.json`, rendered into `host-<name>` and loaded by `openbao-hosts converge`. Today the only grant is homelab's `shared/opengateway`, the key Pi's wrapper reads. |
 
 The offline proof is `scripts/test-bao-exec.sh` (`docs/ci-tests/bao-exec.md`).
+
+## Moving the homelab's secrets into OpenBao
+
+S04 of openbao-secret-delivery switched every consumer of the homelab's env
+secrets to bao-exec. One KV path per secret, all in the lab's own tree
+(`secret/data/host/homelab/*`, which `host-homelab` reads), except the Open
+Gateway key, which stays at the shared path S03 created.
+
+| Was | KV path (under `secret/`) | Fields | Consumer, and how it reads now |
+| --- | --- | --- | --- |
+| sops `pi-stt-worker.env` | `host/homelab/pi-stt-worker` | the env file's | `pi-stt-worker.service`: `bao-exec …/pi-stt-tokens -- bao-exec …/pi-stt-worker -- pi-stt-worker-run` |
+| `~/.config/pi-stt-tokens` (read by path) | `host/homelab/pi-stt-tokens` | `PI_STT_TOKENS` (`client:token` lines) | the same unit; `pi-stt-worker.py` reads the variable, else its old file |
+| sops `pi-telegram.env` | `host/homelab/pi-telegram` | the env file's | `pi-telegram.service`: `bao-exec …/pi-stt-client -- bao-exec …/pi-telegram -- python …` |
+| `~/.config/pi-stt-client.env` | `host/homelab/pi-stt-client` | the env file's (`PI_STT_URL`, `PI_STT_TOKEN`, …) | the same unit: the daemon runs `pi-stt-client.py` as its voice command, which inherits them. The daemon's own entry is read last, so it wins a shared name |
+| sops `pi-whatsapp.env` | `host/homelab/pi-whatsapp` | the env file's | `pi-whatsapp.service` |
+| sops `pi-mcp-oauth.env` (sourced by every zsh) | `host/homelab/pi-mcp-oauth` | the env file's | Pi's wrapper: `bao-exec host/homelab/pi-mcp-oauth -- bao-exec shared/opengateway -- node …`. No shell carries it; run the adapter CLI by hand under `bao-exec host/homelab/pi-mcp-oauth --` |
+| sops `pi-opengateway.env` | `shared/opengateway` | `OPENGATEWAY_API_KEY` | Pi's wrapper (since S03) |
+| sops `fleet-provision-postgres.env` | `host/homelab/fleet-provision-postgres` | `FLEET_POSTGRES_PASSWORD` | `fleet-provision-postgres.service` (the stack is off on the lab) |
+| sops `fleet-provision-temporal.env` | `host/homelab/fleet-provision-temporal` | `FLEET_TEMPORAL_DB_PASSWORD` | `fleet-provision-temporal-schema` and `fleet-provision-temporal` |
+| `~/.config/pi-semianalysis-cookie` (read by path) | `host/homelab/pi-semianalysis-cookie` | `PI_SEMIANALYSIS_COOKIE` (`passport_session_id=…`) | `semianalysis-sync.service`; the script reads the variable, else its old file |
+| `~/.config/pi-browserbase.env` | `host/homelab/pi-browserbase` | the env file's | no consumer in this repo: the host's own MCP config, outside it |
+| `~/.config/pi-google-workspace.env` | `host/homelab/pi-google-workspace` | the env file's | the `google_workspace` MCP server; `pi/.pi/agent/mcp.json` (tracked, linked on every host) runs the bao-exec form; a host that kept its own `~/.pi/agent/mcp.json` replaces it with the link (docs/pi-live-config.md) |
+| `~/.config/pi-slack-mcp.env` | `host/homelab/pi-slack-mcp` | the env file's | no consumer in this repo: the host's own MCP config |
+
+An MCP server Pi starts does not inherit the address (bao-exec strips it), so
+its command names it: `BAO_EXEC_ADDR=https://homelab.tail1b3b66.ts.net:8200
+exec bao-exec host/homelab/<name> -- <command>`.
+
+`openbao-hosts` writes the entries, always from stdin, on the lab:
+
+| Command | What it writes |
+| --- | --- |
+| `openbao-hosts seed homelab [SOPS_KEY...]` | each sops env key of `secrets/homelab.yaml`, through `sops exec-file`, parsed into fields, at its path in the table. Prints paths, versions and field names only. Refuses a field bao-exec would refuse before writing anything |
+| `openbao-hosts put-env PATH < FILE` | one env file, parsed the same way |
+| `openbao-hosts put-value PATH KEY < FILE` | stdin, byte for byte, as the one field KEY |
+
+### Runbook 6 — switch a consumer, then delete its sops key
+
+The order is fixed: write the KV path from stdin, switch the consumer, verify
+it live, and only then `sops unset` the key and drop its declaration.
+**Switching before the KV path is written makes that daemon fail closed.**
+The switch is one generation for every unit, so every path is written first.
+
+**1. Write every path** (on the lab; the root token comes from the escrow):
+
+```sh
+ssh homelab
+cd ~/dotfiles && git pull --ff-only
+openbao-hosts seed homelab
+for n in pi-browserbase pi-google-workspace pi-slack-mcp pi-stt-client; do
+  openbao-hosts put-env "host/homelab/$n" < "$HOME/.config/$n.env"
+done
+openbao-hosts put-value host/homelab/pi-stt-tokens PI_STT_TOKENS < ~/.config/pi-stt-tokens
+# A fresh SemiAnalysis cookie (the old one answers 403): paste the
+# passport_session_id value at the silent prompt.
+IFS= read -rs c && printf 'passport_session_id=%s' "$c" |
+  openbao-hosts put-value host/homelab/pi-semianalysis-cookie PI_SEMIANALYSIS_COOKIE; unset c
+```
+
+Expected: one `wrote secret/<path> version <n> … field(s): …` line per entry,
+and no value anywhere.
+
+**2. Switch:** `ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch'`,
+then edit the host's own MCP config for the three MCP servers above.
+
+**3. Verify** each unit is active and its start read its path once (the
+audit-log count of S03), and that `ls ~/.config/*.env` lists none of the
+migrated files once they are shredded (`shred -u`).
+
+**4. Delete**, per key, only after its consumer is verified:
+
+```sh
+sops unset secrets/homelab.yaml '["pi-telegram.env"]'
+```
+
+then remove its `sops.secrets` entry from `nix/modules/control-plane/default.nix`
+and its name from `HOMELAB_PENDING_OWNER_DELETION` in
+`scripts/test-sops-secrets.py`, in the same change. Until then
+`scripts/test-sops-secrets.py` allows a pending key only while no module under
+`nix/` reads its deployed path; with the list empty, the lab's file holds
+exactly `openbao-approle.json`, `openbao-init.json` and
+`openbao-snapshot-token`.
 
 ## Open items
 
 Recorded here because they are the operator's, not the code's:
 
-1. **Four plaintext env files are not migrated.** On the homelab,
-   `pi-browserbase.env`, `pi-google-workspace.env`, `pi-slack-mcp.env` and
-   `pi-stt-client.env` still sit under `~/.config` as plaintext. `just
-   secrets-import NAME=PATH` moves one into `secrets/homelab.yaml` (one key per
-   file, named after it, decrypt-back verified); the unit, its
-   `EnvironmentFile` and its `sops.secrets` entry then follow. `secrets-import`
-   prints the path, byte count and sha256 of a value and never the value.
-2. **Two credentials are read by path, not by environment.** `pi-stt-tokens`
-   and `pi-semianalysis-cookie` are opened by name from inside the daemons, so
-   migrating them needs a script change, not an `EnvironmentFile` line. The
-   semianalysis 403 in its journal is that stale cookie.
+1. **The four plaintext env files go into KV, not sops.** `pi-browserbase.env`,
+   `pi-google-workspace.env`, `pi-slack-mcp.env` and `pi-stt-client.env` have
+   KV paths (Runbook 6); until the owner writes them and shreds the files they
+   still sit under `~/.config` on the lab. The browserbase, Slack and Google
+   Workspace MCP servers are configured outside this repo, so their switch is a
+   host edit.
+2. **The two path-read credentials read the environment now.**
+   `pi-stt-worker.py` reads `PI_STT_TOKENS` and `semianalysis_sync.py` reads
+   `PI_SEMIANALYSIS_COOKIE`, both from bao-exec. The semianalysis 403 is the
+   stale cookie: the owner writes a fresh one into KV (Runbook 6, step 1).
 3. **The old push deploy's file half failed on the homelab** (exit 6: no
    `profile` package in the lab's checkout, and `git` missing from the
    non-interactive ssh PATH). That push path is gone (local-switch S04): the

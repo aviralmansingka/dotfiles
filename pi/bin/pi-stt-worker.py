@@ -18,6 +18,10 @@ from typing import Any
 LISTEN_HOST = os.environ.get("PI_STT_HOST", "0.0.0.0")
 LISTEN_PORT = int(os.environ.get("PI_STT_PORT", "8767"))
 TOKENS_FILE = Path(os.environ.get("PI_STT_TOKENS_FILE", str(Path.home() / ".config/pi-stt-tokens")))
+# The homelab unit runs the worker under bao-exec, which puts the token lines
+# (`client:token`, one per line) into this variable from
+# host/homelab/pi-stt-tokens. When it is set, the file above is not read.
+TOKENS_ENV = "PI_STT_TOKENS"
 MAX_AUDIO_BYTES = int(os.environ.get("PI_STT_MAX_AUDIO_BYTES", str(20 * 1024 * 1024)))
 MODEL_NAME = os.environ.get("PI_STT_MODEL", "large-v3-turbo")
 MODEL_DEVICE = os.environ.get("PI_STT_DEVICE", "cuda")
@@ -25,25 +29,37 @@ MODEL_COMPUTE_TYPE = os.environ.get("PI_STT_COMPUTE_TYPE", "float16")
 MODEL_LANGUAGE = os.environ.get("PI_STT_LANGUAGE", "en") or None
 
 
-def load_tokens(path: Path) -> dict[str, str]:
-    mode = stat.S_IMODE(path.stat().st_mode)
-    if mode & 0o077:
-        raise RuntimeError(f"{path} must not be readable by group or others")
-
+def parse_tokens(text: str, source: str) -> dict[str, str]:
+    """`client:token` lines; `source` names where they came from in errors."""
     tokens: dict[str, str] = {}
-    for line_number, raw_line in enumerate(path.read_text().splitlines(), start=1):
+    for line_number, raw_line in enumerate(text.splitlines(), start=1):
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
         client_id, separator, token = line.partition(":")
         if not separator or not client_id.strip() or len(token.strip()) < 32:
-            raise RuntimeError(f"invalid token entry at {path}:{line_number}")
+            raise RuntimeError(f"invalid token entry at {source}:{line_number}")
         if token.strip() in tokens.values():
-            raise RuntimeError(f"duplicate token at {path}:{line_number}")
+            raise RuntimeError(f"duplicate token at {source}:{line_number}")
         tokens[client_id.strip()] = token.strip()
     if not tokens:
-        raise RuntimeError(f"no STT client tokens configured in {path}")
+        raise RuntimeError(f"no STT client tokens configured in {source}")
     return tokens
+
+
+def load_tokens(path: Path) -> dict[str, str]:
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if mode & 0o077:
+        raise RuntimeError(f"{path} must not be readable by group or others")
+    return parse_tokens(path.read_text(), str(path))
+
+
+def configured_tokens(environ: Any = os.environ, path: Path = TOKENS_FILE) -> dict[str, str]:
+    """The tokens from $PI_STT_TOKENS when it is set (bao-exec), else the file."""
+    text = environ.get(TOKENS_ENV)
+    if text is not None:
+        return parse_tokens(text, f"${TOKENS_ENV}")
+    return load_tokens(path)
 
 
 def authenticate(header: str, tokens: dict[str, str]) -> str:
@@ -149,7 +165,7 @@ def make_server(host: str, port: int, model: Any, tokens: dict[str, str]) -> Thr
 
 
 def main() -> int:
-    tokens = load_tokens(TOKENS_FILE)
+    tokens = configured_tokens()
     model = load_model()
     server = make_server(LISTEN_HOST, LISTEN_PORT, model, tokens)
     print(

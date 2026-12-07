@@ -8,12 +8,17 @@ Two streams:
 Writes one markdown file per post into the vault and appends a line to
 .semianalysis-sync.log. The vault auto-committer handles git.
 
-Cookie refresh (expires every few weeks):
-  Sign in at semianalysis.com with the institutional account, copy the
-  passport_session_id value from devtools, then write:
-      echo 'passport_session_id=<value>' > ~/.config/pi-semianalysis-cookie
-      chmod 600 ~/.config/pi-semianalysis-cookie
-  A 401/403 on the articles stream means the cookie went stale.
+Cookie (expires every few weeks): the articles stream sends the
+passport_session_id cookie. The homelab unit runs this script under
+`bao-exec host/homelab/pi-semianalysis-cookie`, which puts the cookie text
+(`passport_session_id=<value>`, `;`- or newline-separated pairs) into
+PI_SEMIANALYSIS_COOKIE. Off the unit, with that variable unset, the script
+falls back to the old file, ~/.config/pi-semianalysis-cookie.
+
+Refresh: sign in at semianalysis.com with the institutional account, copy the
+passport_session_id value from devtools, and write it into KV from stdin
+(docs/secrets.md, "Moving the homelab's secrets into OpenBao"). A 401/403 on
+the articles stream means the cookie went stale.
 """
 
 import argparse
@@ -30,6 +35,7 @@ from html.parser import HTMLParser
 
 VAULT = "/home/avirus/vault"
 BASE = "https://semianalysis.com/wp-json/wp/v2"
+COOKIE_ENV = "PI_SEMIANALYSIS_COOKIE"
 COOKIE_FILE = os.path.expanduser("~/.config/pi-semianalysis-cookie")
 LOG = os.path.join(VAULT, ".semianalysis-sync.log")
 UA = "Mozilla/5.0 (vault-sync)"
@@ -109,10 +115,20 @@ def log(msg):
         pass
 
 
+def cookie_source():
+    """Where the cookie comes from: the environment bao-exec fills, else the file."""
+    if os.environ.get(COOKIE_ENV) is not None:
+        return f"${COOKIE_ENV}"
+    return COOKIE_FILE
+
+
 def cookie_header():
-    if not os.path.exists(COOKIE_FILE):
-        return None
-    raw = open(COOKIE_FILE).read().strip()
+    raw = os.environ.get(COOKIE_ENV)
+    if raw is None:
+        if not os.path.exists(COOKIE_FILE):
+            return None
+        raw = open(COOKIE_FILE).read()
+    raw = raw.strip()
     if not raw:
         return None
     pairs = [p.strip() for p in re.split(r"[;\n]", raw) if p.strip()]
@@ -188,7 +204,7 @@ def sync(stream, directory, label):
     os.makedirs(directory, exist_ok=True)
     cookie = cookie_header() if stream == "articles" else None
     if stream == "articles" and not cookie:
-        log(f"{label}: skipped, no cookie at {COOKIE_FILE}")
+        log(f"{label}: skipped, no cookie in {cookie_source()}")
         return 0
     data, err = fetch(stream, cookie)
     if err:

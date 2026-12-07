@@ -35,6 +35,17 @@
 #   BAO_EXEC_CREDENTIAL_FILE  JSON {"role_id": "...", "secret_id": "..."}. Default:
 #                             ~/.config/sops-nix/secrets/openbao-approle.json, the
 #                             host access file of S02 (`just bao-rotate HOST`).
+#   BAO_EXEC_DEADLINE_MS      set only by an outer bao-exec (see "Nesting"): the
+#                             epoch-millisecond end of the shared time budget.
+#
+# Nesting (S04). One bao-exec reads one path. A consumer that needs two paths
+# chains them: `bao-exec A -- bao-exec B -- COMMAND`. When COMMAND's basename is
+# `bao-exec`, the outer layer hands the inner one exactly three variables:
+# BAO_EXEC_ADDR (the address the outer used), BAO_EXEC_CREDENTIAL_FILE (a path,
+# never the contents) and BAO_EXEC_DEADLINE_MS (the outer's deadline, so the
+# whole chain shares one 9 s budget). Every other BAO_EXEC_* is still stripped,
+# and the final, non-bao-exec command gets none of them. Keys from both entries
+# reach COMMAND; on a name both define, the inner (later) entry wins.
 #
 # Exit codes (COMMAND's own code once it runs):
 #
@@ -133,6 +144,11 @@ fi
 # up past the 10 s a unit start is allowed to take to fail.
 now_ms() { echo $(($(date +%s%N) / 1000000)); }
 deadline=$(($(now_ms) + 9000))
+# An outer bao-exec's deadline, when this run is nested inside one, can only
+# shorten the budget: a chain fails as fast as one bao-exec does.
+if [[ "${BAO_EXEC_DEADLINE_MS:-}" =~ ^[0-9]{1,15}$ ]] && [ "$BAO_EXEC_DEADLINE_MS" -lt "$deadline" ]; then
+  deadline="$BAO_EXEC_DEADLINE_MS"
+fi
 
 # request METHOD API-PATH OUT [header-file] [body-file]; sets $status to the HTTP
 # code, or fails 69 naming the transport cause.
@@ -259,6 +275,14 @@ unset BAO_TOKEN VAULT_TOKEN
 for __bao_exec_name in "${!BAO_EXEC_@}"; do
   unset "$__bao_exec_name"
 done
+
+# Nesting: an inner bao-exec gets the address, the access file's path and the
+# deadline back, and nothing else. These are set before any KV key is exported,
+# while $addr, $cred and $deadline are still this script's own, and BAO_* is a
+# reserved key, so no KV entry can overwrite them.
+if [ "${1##*/}" = bao-exec ]; then
+  export BAO_EXEC_ADDR="$addr" BAO_EXEC_CREDENTIAL_FILE="$cred" BAO_EXEC_DEADLINE_MS="$deadline"
+fi
 
 for ((__bao_exec_i = 0; __bao_exec_i < ${#__bao_exec_kv[@]}; __bao_exec_i += 2)); do
   export "${__bao_exec_kv[__bao_exec_i]}=${__bao_exec_kv[__bao_exec_i + 1]}"

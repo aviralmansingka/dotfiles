@@ -56,7 +56,9 @@ Scripts, configs, infra (job `scripts-tests` + `ops-tests` + `nix-tests`):
 | Nix layers (core: every output's drvPath, Mac included; core host-free; core ⊆ every output; layers; fleet: Rex only, no secret, no CUDA; pi: one nix/packages/pi, settings copied; links: live/pinned dotLinks, link sets, web-fetch node_modules) | test-nix-layers.sh (job `nix-tests`, which also runs `nix-profile-dump --check`) | see docs/ci-tests/nix-layers.md | ~15 s warm |
 | OpenBao listeners + tailnet Serve | test-openbao-listeners.py | see docs/ci-tests/openbao-listeners.md (SKIPs without Nix) | ~2 s warm |
 | OpenBao per-host AppRoles + bao-rotate | test-bao-hosts.sh | see docs/ci-tests/bao-hosts.md (SKIPs without bao) | ~8 s |
-| bao-exec (one KV entry into one command) | test-bao-exec.sh | see docs/ci-tests/bao-exec.md (SKIPs without bao) | ~11 s |
+| bao-exec (one KV entry into one command) | test-bao-exec.sh | see docs/ci-tests/bao-exec.md (SKIPs without bao) | ~12 s |
+| Homelab units on bao-exec (S04) | test-bao-units.py | see docs/ci-tests/bao-units.md (SKIPs without Nix) | ~20 s cold, ~2 s warm |
+| SemiAnalysis cookie source | test-semianalysis-sync.py | see docs/ci-tests/semianalysis-sync.md | 0.1 s |
 | quicknote CLI + Rex chord | test-quicknote.sh | see docs/ci-tests/quicknote.md | 2 s warm |
 | Rex review layer + chord | test-rex-review.sh | see docs/ci-tests/rex-review.md | under 0.1 s |
 | tasktrace collector + waterfall | test-tasktrace.py | see docs/ci-tests/tasktrace.md | ~10 s (pytest suite included) |
@@ -112,9 +114,10 @@ export JITI_PATH=/tmp/ci-jiti/node_modules/jiti/lib/jiti.cjs \
 
 ## Index of domain docs
 
-bao-exec · bao-hosts · ci-meta · config-lint · install-smoke · journal · just-build · mermaid · nvim ·
+bao-exec · bao-hosts · bao-units · ci-meta · config-lint · install-smoke · journal · just-build · mermaid · nvim ·
 nvim-ask · nvim-autoread · nvim-dap · nvim-markdown · nvim-octo · nvim-picker ·
 nvim-plugin-configs · nvim-send · nvim-ui-shape · nvim-workspaces · nix-layers · openbao-listeners · ops ·
 pi-dev · pi-mcp-adapter-patch · practice · python-tool · rataflow · renderer · repo-config · repo-parity ·
+semianalysis-sync ·
 sops-secrets · subagents · tasktrace · telegram · terminal · tuicr ·
 user-input · zsh

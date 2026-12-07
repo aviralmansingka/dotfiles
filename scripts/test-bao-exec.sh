@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Paths: nix/packages/bao-exec/bao-exec.sh nix/packages/bao-exec/default.nix nix/lib/bao-exec.nix nix/packages/pi/default.nix nix/modules/linux/pi.nix scripts/test-bao-exec.sh docs/ci-tests/bao-exec.md
+# Paths: nix/packages/bao-exec/bao-exec.sh nix/packages/bao-exec/default.nix nix/lib/bao-exec.nix nix/packages/pi/default.nix nix/modules/core/pi.nix scripts/test-bao-exec.sh docs/ci-tests/bao-exec.md
 #
 # bao-exec suite: `bao-exec PATH -- COMMAND` (mission openbao-secret-delivery,
 # S03) proved against a REAL OpenBao. It starts one throwaway `bao server -dev`
@@ -125,6 +125,7 @@ path "secret/data/test/empty" { capabilities = ["read"] }
 path "secret/data/test/badkey" { capabilities = ["read"] }
 path "secret/data/test/reserved" { capabilities = ["read"] }
 path "secret/data/test/missing" { capabilities = ["read"] }
+path "secret/data/test/inner" { capabilities = ["read"] }
 EOF
 rootbao policy write bao-exec-test "$tmp/policy.hcl" >/dev/null
 rootbao write auth/approle/role/bao-exec-test token_policies=bao-exec-test \
@@ -149,6 +150,12 @@ curl -sS -o /dev/null -X POST -H "X-Vault-Token: $root" -H 'Content-Type: applic
 rootbao kv put secret/test/badkey good=1 'not-an-identifier=2' >/dev/null
 rootbao kv put secret/test/reserved LD_PRELOAD=/tmp/evil.so >/dev/null
 rootbao kv put secret/test/other v=1 >/dev/null
+# The inner layer of the nesting check: its own key, and a key the outer entry
+# also defines (the inner value must win).
+INNER="inner-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+jq -n --arg v "$INNER" '{INNER_KEY: $v, PORT: "9090"}' >"$tmp/inner.json"
+rootbao kv put secret/test/inner @"$tmp/inner.json" >/dev/null
+rm -f -- "$tmp/inner.json"
 
 # The curl shim: logs every argument bao-exec passes, then runs the real curl.
 cat >"$tmp/shim/curl" <<EOF
@@ -238,6 +245,66 @@ check "the parent shell does not see the key ($parent)" [ "$parent" = "rc=0 key=
 # The child's exit code is the command's own: bao-exec execs, it does not wrap.
 run childcode -- test/app -- sh -c 'exit 42'
 check "the command's own exit code comes back (42, got $code)" [ "$code" = 42 ]
+
+# ---------------------------------------------------------------------------
+# (1b) Nesting (S04): `bao-exec A -- bao-exec B -- COMMAND`. The inner layer is
+# reached through a file named bao-exec, which is how the outer one recognises
+# it. Both entries' keys reach the command, the inner wins a shared name, and
+# the final command still gets no BAO_EXEC_*, no token and no credential.
+# ---------------------------------------------------------------------------
+
+mkdir -p "$tmp/nest"
+printf '#!/usr/bin/env bash\nexec %s "$@"\n' "$(printf '%q ' "${UNDER_TEST[@]}")" >"$tmp/nest/bao-exec"
+chmod +x "$tmp/nest/bao-exec"
+reads0="$(audited secret/data/test/app)"
+ireads0="$(audited secret/data/test/inner)"
+logins0="$(audited auth/approle/login)"
+rm -f -- "$tmp/child.env" "$tmp/child.argv" "$tmp/child.tmpdir"
+run nested -- test/app -- "$tmp/nest/bao-exec" test/inner -- bash "$tmp/child.sh" "$tmp/child"
+check "nested: exit 0 and the command ran (exit $code: $(err nested))" \
+  bash -c '[ "$0" = 0 ] && [ -s "$1" ]' "$code" "$tmp/child.env"
+check "nested: one audited read of each path and two logins" \
+  [ "$(($(audited secret/data/test/app) - reads0)) $(($(audited secret/data/test/inner) - ireads0)) $(($(audited auth/approle/login) - logins0))" = "1 1 2" ]
+check "nested: the outer layer's key reaches the command" [ "$(envval OPENGATEWAY_API_KEY)" = "$VALUE" ]
+check "nested: the inner layer's key reaches the command" [ "$(envval INNER_KEY)" = "$INNER" ]
+check "nested: on a shared name the inner entry wins" [ "$(envval PORT)" = 9090 ]
+check "nested: no BAO_EXEC_* reaches the final command" \
+  bash -c '! tr "\0" "\n" <"$0" | grep -q "^BAO_EXEC_"' "$tmp/child.env"
+check "nested: BAO_TOKEN and VAULT_TOKEN are stripped" \
+  [ "$(envval BAO_TOKEN)$(envval VAULT_TOKEN)" = "<unset><unset>" ]
+check "nested: no token, role_id or secret_id in the final environment" \
+  bash -c '! grep -aqF -e "$1" -e "$2" "$0" && ! tr "\0" "\n" <"$0" | grep -aqE "^[A-Za-z_][A-Za-z0-9_]*=(s|hvs|hvb)\.[A-Za-z0-9]{20,}"' \
+  "$tmp/child.env" "$ROLE_ID" "$SECRET_ID"
+check "nested: the command's argv is exactly the command given" \
+  bash -c '[ "$(tr "\0" " " <"$0")" = "$1 $2 " ]' "$tmp/child.argv" "$tmp/child.sh" "$tmp/child"
+check "nested: printed nothing" bash -c '[ ! -s "$0" ] && [ ! -s "$1" ]' "$tmp/out/nested.out" "$tmp/out/nested.err"
+
+# The address reaches the inner layer although BAO_EXEC_ADDR is otherwise
+# stripped and the session has no BAO_ADDR at all (the systemd unit shape).
+rm -f -- "$tmp/child.env" "$tmp/child.argv" "$tmp/child.tmpdir"
+run nested-exec-addr -u BAO_ADDR BAO_EXEC_ADDR="$BAO_ADDR" -- \
+  test/app -- "$tmp/nest/bao-exec" test/inner -- bash "$tmp/child.sh" "$tmp/child"
+check "nested with only BAO_EXEC_ADDR: the inner layer still finds the address (exit $code: $(err nested-exec-addr))" \
+  bash -c '[ "$0" = 0 ] && [ "$1" = "$2" ]' "$code" "$(envval INNER_KEY)" "$INNER"
+check "nested with only BAO_EXEC_ADDR: neither layer leaks it to the command" \
+  bash -c '! tr "\0" "\n" <"$0" | grep -q "^BAO_EXEC_\|^BAO_ADDR="' "$tmp/child.env"
+
+# The inner layer fails closed like the outer one: exit 73, the command never runs.
+rm -f -- "$tmp/marker"
+run nested-missing -- test/app -- "$tmp/nest/bao-exec" test/missing -- touch "$tmp/marker"
+check "nested: an inner 404 exits 73 and the command never runs (exit $code)" \
+  bash -c '[ "$0" = 73 ] && [ ! -e "$1" ] && [[ "$2" == *"secret/data/test/missing not found"* ]]' \
+  "$code" "$tmp/marker" "$(err nested-missing)"
+
+# One budget for the chain: a deadline already spent by the outer layer stops
+# the inner one before it sends anything (an inherited BAO_EXEC_DEADLINE_MS can
+# only shorten the budget).
+rm -f -- "$tmp/marker"
+run deadline-spent BAO_EXEC_DEADLINE_MS=1 -- test/app -- touch "$tmp/marker"
+check "an inherited, spent deadline fails closed with exit 69 (exit $code)" \
+  bash -c '[ "$0" = 69 ] && [ ! -e "$1" ] && [[ "$2" == *"time budget spent"* ]]' \
+  "$code" "$tmp/marker" "$(err deadline-spent)"
+check "nesting left no temp dir behind" bash -c '[ -z "$(ls -A "$0")" ]' "$tmp/bet"
 
 # ---------------------------------------------------------------------------
 # (2) Fail closed: each cause exits with its own code, names the address and
@@ -389,6 +456,15 @@ else
     jqe '.Unit.StartLimitIntervalSec > 0 and .Unit.StartLimitBurst > (.Unit.StartLimitIntervalSec / .Service.RestartSec + 1)' "$tmp/unit.json"
   check "BAO_EXEC_ADDR is the Serve name, not loopback" \
     jqe '.Service.Environment == ["BAO_EXEC_ADDR=https://homelab.tail1b3b66.ts.net:8200"]' "$tmp/unit.json"
+  code=0
+  "$NIX" --eval --strict --json -E "$stub (h.service { path = \"host/homelab/pi-telegram\"; outerPaths = [ \"host/homelab/pi-stt-client\" ]; command = \"/bin/run\"; }).Service.ExecStart" \
+    >"$tmp/unit-nested.json" 2>/dev/null || code=$?
+  check "outerPaths: one bao-exec layer per path, the unit's own path innermost (exit $code)" \
+    jqe '. == "/nix/store/00000000000000000000000000000000-bao-exec/bin/bao-exec host/homelab/pi-stt-client -- /nix/store/00000000000000000000000000000000-bao-exec/bin/bao-exec host/homelab/pi-telegram -- /bin/run"' "$tmp/unit-nested.json"
+  code=0
+  "$NIX" --eval --strict --json -E "$stub h.service { path = \"ok/path\"; outerPaths = [ \"../etc\" ]; command = \"x\"; }" >/dev/null 2>"$tmp/unit-bad.err" || code=$?
+  check "the helper refuses a bad outer path at evaluation time" \
+    bash -c '[ "$0" != 0 ] && grep -q "is not a KV path" "$1"' "$code" "$tmp/unit-bad.err"
   code=0
   "$NIX" --eval --strict --json -E "$stub h.service { path = \"../etc\"; command = \"x\"; }" >/dev/null 2>"$tmp/unit-bad.err" || code=$?
   check "the helper refuses a bad path at evaluation time" \
