@@ -279,6 +279,24 @@ find ~ -maxdepth 4 -type l -lname '*dotfiles/*' -not -path "$HOME/dotfiles/*"
 - Between this step and H5 the homelab has no dotfile links (nvim/tmux/git config gone). Daemons are
   unaffected: units come from the Nix profile, not stow. Keep going without a long pause.
 
+### H1b. Hard stop before any switch — READ-ONLY
+
+```sh
+find ~ -maxdepth 4 -xdev -type l -lname '*dotfiles/*' -not -path "$HOME/dotfiles/*" -printf '%p -> %l\n' 2>/dev/null
+find ~ -maxdepth 5 -xdev -type l -lname '/nix/store/*-home-manager-files/*' -xtype d -printf '%p -> %l\n' 2>/dev/null
+```
+Both must print **nothing**. Do not switch while either lists a path:
+- A link into the checkout, especially a **directory** link like `~/.config/rex -> ~/dotfiles/rex/.config/rex`
+  (stow "folds" whole directories), makes the switch write *through* it into the checkout. It turns
+  tracked files there into self-referencing links and drops `*.pre-s07` backups beside them (seen on
+  the homelab). Remove each listed link with `rm <path>` (the link only).
+- A directory link into an old `home-manager-files` store path blocks the switch (`Permission
+  denied`). Remove it the same way.
+
+If it already happened: `git -C ~/dotfiles diff --name-only -z --diff-filter=T | xargs -0 -r git -C ~/dotfiles restore --`
+puts the real files back; then delete each `*.pre-s07` in the checkout that `cmp -s` shows identical
+to its restored file, and keep any that differ (your uncommitted local edits).
+
 ### H2. Pull and build without activating — READ-ONLY for the host
 
 ```sh
@@ -601,6 +619,7 @@ test "$(home-manager generations | wc -l)" = "$before" && echo "build added no g
 just switch -b pre-s07; echo rc=$?
 home-manager generations | wc -l     # before+1
 ```
+- **Before `just switch`, run the H1b hard stop; both finds must print nothing.**
 - Same meaning as H1/H2/H5. The `test` line proves `switch-build` activates nothing (local-switch S01
   acceptance 5).
 
@@ -703,6 +722,7 @@ cd ~/dotfiles     # BEFORE git pull (or: git checkout 06582a02)
 stow -D -d ~/dotfiles -t ~ git pi agents tuicr gh-dash rex aerospace ghostty starship nvim tmux profile
 find ~ -maxdepth 4 -type l -lname '*dotfiles/*' -not -path "$HOME/dotfiles/*"   # nothing
 ```
+- Then run the H1b hard stop (both finds must print nothing) before M3.
 - From here until M3 your shell has no nvim/tmux/git/ghostty config. Do M3 straight away.
 
 ### M3. Pull and switch — CHANGES HOST
