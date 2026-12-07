@@ -16,6 +16,10 @@ import (
 // path, or a duration: there is no credential field, because nothing in this step
 // is secret. The profile is fetched from a Nix flake over the host's own network
 // identity, and the only authority used is the control plane's.
+//
+// There is no switch command to configure: the activation is always
+// scripts/bootstrap.sh at the pinned revision with profile HostBootstrapProfile,
+// the same script a hand-built host runs.
 type DeployConfig struct {
 	// Runner is the SSM Run Command transport. It is the same transport
 	// enrollment uses; there is no second control-plane client in this tree.
@@ -31,11 +35,6 @@ type DeployConfig struct {
 	Account string
 	// Home is that account's home directory. Defaults to /home/<account>.
 	Home string
-	// Switch is the argument array prefix that activates the profile, run as the
-	// account. Defaults to DefaultSwitchArgv. It is server configuration, never
-	// client input, and it is validated at construction so a bad value cannot
-	// reach a host.
-	Switch []string
 	// DeployedRoot is where the host records what it deployed. Defaults to
 	// DefaultDeployedRoot.
 	DeployedRoot string
@@ -48,7 +47,8 @@ type DeployConfig struct {
 	// CommandTimeout bounds one short remote call. Defaults to
 	// DefaultDeployCommandTimeout.
 	CommandTimeout time.Duration
-	// ActivationTimeout bounds the one call that switches the profile. Its default
+	// ActivationTimeout bounds the one call that runs bootstrap.sh: the Nix
+	// install on a fresh host plus the first switch. Its default
 	// is the control-plane bound the deploy's runner is built with
 	// (DeployCommandTimeoutSeconds), because a worker-side context that outlives
 	// the document's TimeoutSeconds would only wait for a command the control plane
@@ -72,15 +72,21 @@ const (
 //
 // The order is the security and the recovery property, and the tests assert it:
 //
-//  1. refuse a request with no instance id, no approved flake target, or a bad
-//     name — before a single remote call, because a deploy addressed by name has
-//     no transport at all;
+//  1. refuse a request with no instance id, no approved flake target, no pinned
+//     revision, a non-github source, or a bad name — before a single remote call,
+//     because a deploy addressed by name has no transport at all;
 //  2. wait for the host's SSM agent: an unregistered agent means no command can
 //     run, and there is no fallback transport;
-//  3. resolve the revision the approved flake target actually is, on the host,
-//     before anything is activated, so what is recorded is what was built;
-//  4. activate the profile, unless the host already records this exact revision
-//     as activated — a retry after a partial deploy does not switch twice;
+//  3. activate, unless the host already records the pinned revision as activated
+//     — a retry after a partial deploy does not switch twice. Activation is two
+//     calls: fetch scripts/bootstrap.sh at the pinned revision (a commit that is
+//     not on the remote fails here, before anything on the host changes), then
+//     run it as the account with profile HostBootstrapProfile and the fragment-free
+//     pinned reference. bootstrap.sh installs Nix when absent (cloud-init no
+//     longer does), restores the nix.conf feature line, and switches;
+//  4. resolve the revision the flake target actually is, on the host, and refuse
+//     one that is not the pin, so what is recorded is what was built. It runs after
+//     the activation because a fresh host has no Nix until bootstrap.sh installs it;
 //  5. record what landed: one symlink named by the revision, pointing at the rex
 //     binary that revision installed;
 //  6. grant the account the tailscaled operator role, then enable and restart
@@ -110,12 +116,6 @@ func NewDeployer(cfg DeployConfig) (*Deployer, error) {
 	host, err := resolveProfileHost(cfg.Account, cfg.Home, cfg.DeployedRoot)
 	if err != nil {
 		return nil, err
-	}
-	if len(cfg.Switch) == 0 {
-		cfg.Switch = append([]string(nil), DefaultSwitchArgv...)
-	}
-	if err := validateArgv(cfg.Switch); err != nil {
-		return nil, fmt.Errorf("ssm: switch command: %w", err)
 	}
 	if cfg.ServeDeadline <= 0 {
 		cfg.ServeDeadline = DefaultServeDeadline
@@ -156,18 +156,33 @@ func (d *Deployer) DeployProfile(ctx context.Context, req ports.DeployRequest) (
 		"ping_status", agent.PingStatus,
 	)
 
-	// 3. Resolve what the approved target actually is, on the host, before it is
-	// activated. The revision recorded later is this one, not a caller's claim.
+	// The pin validate accepted. It names the deployment record and the
+	// bootstrap.sh revision; step 4 proves the host resolves the same commit.
+	pinned, _ := domain.PinnedFlakeRevision(req.FlakeRef)
+
+	// 3. Activate, unless this exact revision is already recorded as activated.
+	recorded, err := d.activatedRexPath(ctx, req, pinned)
+	if err != nil {
+		return ports.DeployResult{}, err
+	}
+	if recorded == "" {
+		if err := d.activate(ctx, req, pinned); err != nil {
+			return ports.DeployResult{}, err
+		}
+	}
+
+	// 4. Resolve what the approved target actually is, on the host. The revision
+	// recorded is this one, and it must be the pin.
 	revision, err := d.resolveRevision(ctx, req)
 	if err != nil {
 		return ports.DeployResult{}, err
 	}
-
-	// 4. Activate, unless this exact revision is already recorded as activated.
-	recorded, err := d.activatedRexPath(ctx, req, revision)
-	if err != nil {
-		return ports.DeployResult{}, err
+	if revision != pinned {
+		return ports.DeployResult{}, fmt.Errorf(
+			"resolve the flake revision on %s: the host resolved %s, but the reference pins %s; refusing to record a revision that was not the one activated",
+			req.InstanceID, shortRevision(revision), shortRevision(pinned))
 	}
+
 	if recorded != "" {
 		logInfo(d.cfg.Logger, "host.deploy.adopted",
 			"host_id", req.HostID,
@@ -176,9 +191,6 @@ func (d *Deployer) DeployProfile(ctx context.Context, req ports.DeployRequest) (
 			"reason", "the host already records this revision as activated; a retry does not switch it again",
 		)
 	} else {
-		if err := d.activate(ctx, req); err != nil {
-			return ports.DeployResult{}, err
-		}
 		// 5. Record what landed. It happens immediately after the switch, before
 		// any Serve work, so a retry after a Serve failure adopts instead of
 		// rebuilding the profile for another twenty minutes.
@@ -229,7 +241,17 @@ func (d *Deployer) validate(req ports.DeployRequest) error {
 	if err := domain.ValidateInstanceID(req.InstanceID); err != nil {
 		return err
 	}
-	return domain.ValidateRemoteFlakeRef(req.FlakeRef)
+	if err := domain.ValidateRemoteFlakeRef(req.FlakeRef); err != nil {
+		return err
+	}
+	pinned, ok := domain.PinnedFlakeRevision(req.FlakeRef)
+	if !ok {
+		return missingSetting("flake_ref", "pins no revision")
+	}
+	if _, err := bootstrapScriptURL(flakeTarget(req.FlakeRef), pinned); err != nil {
+		return err
+	}
+	return nil
 }
 
 // call builds the runner for one step. The comment names the step so an operator
@@ -286,9 +308,10 @@ func flakeTarget(ref string) string {
 
 // resolveRevision asks the host which commit the approved flake target is.
 //
-// It runs as the account, because that is whose Nix profile and cache will build
-// the profile, and it runs before activation, so a flake target that does not
-// resolve fails the job before anything on the host is touched.
+// It runs as the account, because that is whose Nix profile and cache built the
+// profile. It runs after bootstrap.sh, which is what puts Nix on a fresh host;
+// a commit missing from the remote has already failed the job at the
+// bootstrap.sh fetch, before anything on the host was touched.
 func (d *Deployer) resolveRevision(ctx context.Context, req ports.DeployRequest) (string, error) {
 	argv := d.asAccount(command{"nix", "flake", "metadata", "--json", flakeTarget(req.FlakeRef)})
 	result, err := d.call(req, "flake-metadata", d.cfg.CommandTimeout).run(ctx, argv)
@@ -351,23 +374,43 @@ func (d *Deployer) activatedRexPath(ctx context.Context, req ports.DeployRequest
 	return recorded, nil
 }
 
-// activate switches the profile on the host.
+// activate brings the host to the pinned revision with scripts/bootstrap.sh.
 //
-// The switch is handed `switchTarget(req.FlakeRef)` rather than the catalog
-// reference: home-manager takes a configuration name where a build takes the
-// attribute path. The full reference is what the run records and what a
-// build-shaped switch receives, and `switchTarget` returns it unchanged for
-// anything that is not a home-manager output.
-func (d *Deployer) activate(ctx context.Context, req ports.DeployRequest) error {
-	target := switchTarget(req.FlakeRef)
-	argv := d.asAccount(append(append(command(nil), d.cfg.Switch...), "--flake", target))
+// Two calls. The first, as root, fetches bootstrap.sh from that exact commit
+// into DefaultBootstrapScriptDir; `--proto =https` keeps a redirect from
+// downgrading it. The second runs it as the account (whose home, Nix profile
+// and ~/.config/fleet/profile it manages) under the activation timeout:
+//
+//	sh <dir>/<rev>.sh fleet <flake target>
+//
+// The flake target is the catalog reference without its fragment: bootstrap.sh
+// appends `#home-manager` and `#fleet` itself, and a second fragment would make
+// both references invalid. The `?rev=` query stays, as one quoted word.
+func (d *Deployer) activate(ctx context.Context, req ports.DeployRequest, pinned string) error {
+	target := flakeTarget(req.FlakeRef)
+	url, err := bootstrapScriptURL(target, pinned)
+	if err != nil {
+		return err
+	}
+	script := bootstrapScript(pinned)
+	fetch := command{"curl", "-fsSL", "--proto", "=https", "--create-dirs", "-o", script, url}
+	result, err := d.call(req, "fetch-bootstrap", d.cfg.CommandTimeout).run(ctx, fetch)
+	if err != nil {
+		return fmt.Errorf("fetch scripts/bootstrap.sh at %s on %s: %w", shortRevision(pinned), req.InstanceID, err)
+	}
+	if err := succeeded("fetch scripts/bootstrap.sh at the pinned revision", result); err != nil {
+		return err
+	}
+
+	argv := d.asAccount(command{"sh", script, HostBootstrapProfile, target})
 	logInfo(d.cfg.Logger, "host.deploy.activating",
 		"host_id", req.HostID,
 		"flake_ref", req.FlakeRef,
-		"switch_target", target,
+		"bootstrap_profile", HostBootstrapProfile,
+		"flake_revision", shortRevision(pinned),
 		"account", d.host.account,
 	)
-	result, err := d.call(req, "activate", d.cfg.ActivationTimeout).run(ctx, argv)
+	result, err = d.call(req, "activate", d.cfg.ActivationTimeout).run(ctx, argv)
 	if err != nil {
 		return fmt.Errorf("activate the profile on %s: %w", req.InstanceID, err)
 	}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Paths: ops/provision/** scripts/test-provision.sh docs/ci-tests/provision.md
+# Paths: ops/provision/** nix/services/openbao.nix scripts/test-provision.sh scripts/bootstrap.sh docs/ci-tests/provision.md
 #
 # Offline CI suite for the fleet provisioner in ops/provision.
 #

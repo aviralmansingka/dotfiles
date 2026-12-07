@@ -183,7 +183,7 @@ The rules the service needs, and nothing wider:
 path "auth/token/accessors"          { capabilities = ["sudo", "list", "update"] }
 path "auth/token/lookup-accessor"    { capabilities = ["sudo", "update"] }
 path "auth/token/revoke-accessor"    { capabilities = ["sudo", "update"] }
-path "auth/approle/role/*"           { capabilities = ["create", "read", "update", "delete", "list"] }
+path "auth/approle/role/fleet-host-*" { capabilities = ["create", "read", "update", "delete", "list"] }
 path "sys/policies/acl/fleet-policy-*" { capabilities = ["create", "read", "update", "delete", "list"] }
 path "secret/data/fleet/*"           { capabilities = ["read"] }
 path "secret/metadata/fleet/*"       { capabilities = ["read", "list"] }
@@ -196,7 +196,10 @@ path "secret/metadata/hosts/*"       { capabilities = ["read", "list", "delete"]
 refuses those endpoints to a token that does not hold it; `list`/`update` alone are
 not enough. There is no `sys/*` grant: the only `sys/` path is
 `sys/policies/acl/fleet-policy-*`, so "make it work" cannot silently become
-"can rewrite every policy". The host-facing document above explicitly *denies*
+"can rewrite every policy". Likewise there is no `auth/approle/role/*` grant: the
+AppRole rule stops at the service's own `fleet-host-*` roles, so the token cannot
+mint a SecretID for, or rebind, a workstation role (`host-homelab`) or an agent
+role (`pi-*`). The host-facing document above explicitly *denies*
 `auth/approle/role/*` and `sys/policies/acl*`, so none of this reaches a host token.
 
 To apply it on the homelab (a deploy renders the policy file, the script mints the

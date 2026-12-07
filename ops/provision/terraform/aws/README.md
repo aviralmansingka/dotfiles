@@ -16,7 +16,7 @@ checks.
 | `versions.tf` | Pinned provider (`hashicorp/aws` `5.100.0`), a **partial** `s3` backend block with nothing in it, one provider pinned to `ap-south-1` |
 | `variables.tf` | Host name, **required `vpc_id` and `subnet_id`**, profile, size key, resolved instance type and disk size, `owner` and test-run tag values, SSH **public** key, an **optional** bootstrap CIDR that is empty by default (= no ingress rule at all), and the enrollment parameter prefix the IAM grant is scoped to |
 | `main.tf` | AMI lookup, key pair, security group, SSM role with the scoped enrollment read grant, instance profile, instance, outputs |
-| `cloud-init.yaml` | Nix prerequisites, the multi-user Nix daemon, the system `tailscaled` daemon, and the AWS CLI the enrollment script needs. No secrets, no enrollment key, no tailnet tag |
+| `cloud-init.yaml` | The packages `scripts/bootstrap.sh` needs, the system `tailscaled` daemon, and the AWS CLI the enrollment script needs. No Nix: the deploy runs `scripts/bootstrap.sh` at the pinned revision with profile `fleet` over SSM. No secrets, no enrollment key, no tailnet tag |
 
 The network this root joins is not here: it is the dedicated fleet VPC in
 `ops/provision/terraform/aws-network/` (`10.99.0.0/16`, public subnet

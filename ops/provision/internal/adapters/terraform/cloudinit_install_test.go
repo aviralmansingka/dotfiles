@@ -16,7 +16,13 @@ import (
 // of independent runcmd entries, and a static `final_message` printed "bootstrap
 // complete" over a host with no Nix.
 //
-// Everything here reads the tracked document. Nothing runs cloud-init, nothing
+// cloud-init no longer installs Nix: the deploy runs scripts/bootstrap.sh at the
+// pinned revision, and that script installs Nix (with HOME and USER on the
+// installer line) and restores nix.conf. The tests below keep the guarded shell
+// properties for what cloud-init still installs, and refuse a second, inline Nix
+// install coming back.
+//
+// Everything here reads tracked files. Nothing runs cloud-init, nothing
 // contacts AWS, and nothing needs a credential.
 
 // loadCloudInit reads the shipped document and returns its text plus the decoded
@@ -54,65 +60,91 @@ func lineContaining(t *testing.T, lines []string, substr string) int {
 	return found
 }
 
-// TestCloudInitNixInstallRunsWithExplicitHome is the regression test for the
-// observed failure: the installer must be invoked with HOME (and USER) set, both
-// in the shell that reaches it and on the invocation line itself.
-func TestCloudInitNixInstallRunsWithExplicitHome(t *testing.T) {
+// TestCloudInitInstallsNoNixAndBootstrapCarriesTheEnvironment is the 2026-11-09
+// regression where the installer now runs. cloud-init installs no Nix and runs no
+// nix command, so the one installer is the one in scripts/bootstrap.sh, and that
+// line must carry HOME and USER itself and keep the multi-user daemon. cloud-init
+// still exports HOME=/root and USER=root before the installers it does run.
+func TestCloudInitInstallsNoNixAndBootstrapCarriesTheEnvironment(t *testing.T) {
 	t.Parallel()
-	document, _ := loadCloudInit(t)
+	document, decoded := loadCloudInit(t)
 	lines := strings.Split(document, "\n")
 
-	installer := lineContaining(t, lines, "sh /tmp/nix-install.sh")
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		// The installer names are split because a repository check forbids them
+		// anywhere under ops/provision.
+		for _, banned := range []string{"nixos.org/nix/" + "install", "install." + "determinate", "nix-" + "installer", "nix-install.sh", "/etc/nix/nix.conf"} {
+			if strings.Contains(trimmed, banned) {
+				t.Fatalf("cloud-init line %d installs or configures Nix inline (%q); scripts/bootstrap.sh owns that: %q", i+1, banned, trimmed)
+			}
+		}
+		if regexp.MustCompile(`(^|[\s;&|(])nix(\s|$)`).MatchString(trimmed) {
+			t.Fatalf("cloud-init line %d runs nix; the host has no Nix until the deploy's bootstrap.sh: %q", i+1, trimmed)
+		}
+	}
+	if files, ok := decoded["write_files"].([]any); ok {
+		for _, entry := range files {
+			if body, ok := entry.(map[string]any); ok && strings.HasPrefix(body["path"].(string), "/etc/nix/") {
+				t.Fatalf("cloud-init writes %s; the Nix installer rewrites it, and bootstrap.sh restores it", body["path"])
+			}
+		}
+	}
 
-	// The environment is exported before the installer runs, so every step below
-	// it (and any step added later) inherits it.
+	tailscale := lineContaining(t, lines, "sh /tmp/tailscale-install.sh")
 	exported := regexp.MustCompile(`^(export )?HOME=/root$`)
 	homeExportedAt := -1
-	for i := 0; i < installer; i++ {
+	for i := 0; i < tailscale; i++ {
 		if exported.MatchString(strings.TrimSpace(lines[i])) {
 			homeExportedAt = i
 			break
 		}
 	}
 	if homeExportedAt < 0 {
-		t.Fatalf("cloud-init does not export HOME=/root before line %d (the Nix installer runs with no login environment and aborts with `$HOME is not set`)", installer+1)
+		t.Fatalf("cloud-init does not export HOME=/root before line %d (runcmd has no login environment)", tailscale+1)
 	}
-	if !regexp.MustCompile(`^(export )?USER=root$`).MatchString(strings.TrimSpace(lines[homeExportedAt+1])) &&
-		!regexp.MustCompile(`^(export )?USER=root$`).MatchString(strings.TrimSpace(lines[homeExportedAt+2])) {
+	if !regexp.MustCompile(`^(export )?USER=root$`).MatchString(strings.TrimSpace(lines[homeExportedAt+1])) {
 		t.Fatalf("cloud-init does not export USER=root next to HOME=/root at line %d", homeExportedAt+1)
 	}
 
-	// And on the invocation line itself: the installer is the step that reads it,
-	// so splitting these steps again must not silently drop the environment.
-	if !strings.Contains(lines[installer], "HOME=/root") {
-		t.Fatalf("the Nix installer line does not carry HOME=...: %q", strings.TrimSpace(lines[installer]))
+	script := readRepoBootstrap(t)
+	installer := ""
+	for _, line := range strings.Split(script, "\n") {
+		if strings.Contains(line, `"$tmp/nix-install.sh" --daemon`) && !strings.HasPrefix(strings.TrimSpace(line), "#") {
+			installer = line
+		}
 	}
-	if !strings.Contains(lines[installer], "USER=root") {
-		t.Fatalf("the Nix installer line does not carry USER=...: %q", strings.TrimSpace(lines[installer]))
+	if installer == "" {
+		t.Fatal("scripts/bootstrap.sh no longer runs the multi-user installer with --daemon")
 	}
-
-	// Multi-user (daemon) mode is unchanged.
-	if !strings.Contains(lines[installer], "--daemon") {
-		t.Fatalf("the Nix installer lost --daemon (the host needs the multi-user daemon): %q", strings.TrimSpace(lines[installer]))
+	for _, want := range []string{`HOME="$HOME"`, `USER="$USER"`} {
+		if !strings.Contains(installer, want) {
+			t.Fatalf("the bootstrap.sh installer line does not carry %s: %q", want, strings.TrimSpace(installer))
+		}
 	}
 }
 
-// TestCloudInitNixInstallIsVerifiedAfterInstall proves a Nix install that did not
-// deliver a client fails the boot instead of leaving a host that reports healthy.
-func TestCloudInitNixInstallIsVerifiedAfterInstall(t *testing.T) {
+// repoBootstrapScript is scripts/bootstrap.sh, relative to this package.
+const repoBootstrapScript = "../../../../../scripts/bootstrap.sh"
+
+func readRepoBootstrap(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Clean(repoBootstrapScript))
+	if err != nil {
+		t.Fatalf("read scripts/bootstrap.sh: %v", err)
+	}
+	return string(raw)
+}
+
+// TestCloudInitInstallsAreVerifiedUnderSetE proves a failed install fails the
+// boot instead of leaving a host that reports healthy.
+func TestCloudInitInstallsAreVerifiedUnderSetE(t *testing.T) {
 	t.Parallel()
 	document, decoded := loadCloudInit(t)
 	lines := strings.Split(document, "\n")
-
-	installer := lineContaining(t, lines, "sh /tmp/nix-install.sh")
-	presence := lineContaining(t, lines, "command -v nix")
-	version := lineContaining(t, lines, "nix --version")
-	if presence < installer {
-		t.Fatalf("`command -v nix` is on line %d, before the installer on line %d: it cannot verify anything", presence+1, installer+1)
-	}
-	if version < installer {
-		t.Fatalf("`nix --version` is on line %d, before the installer on line %d: it cannot verify anything", version+1, installer+1)
-	}
 
 	// With `set -e` in force, a failing check ends the boot. Without it the check
 	// is decoration, which is exactly how the original failure was hidden.
@@ -122,8 +154,8 @@ func TestCloudInitNixInstallIsVerifiedAfterInstall(t *testing.T) {
 	// The block is run by cloud-init with `#!/bin/sh`, which is dash on Ubuntu:
 	// `set -o pipefail` is a bash option there and dash exits 2 before the block's
 	// first real line. The first live host booted exactly that way — cloud-init
-	// status "error", `runcmd: 2: set: Illegal option -o pipefail`, no nix, no
-	// tailscaled, no aws cli — so the block itself is asserted, not the document.
+	// status "error", `runcmd: 2: set: Illegal option -o pipefail`, no tailscaled,
+	// no aws cli — so the block itself is asserted, not the document.
 	block, ok := decoded["runcmd"].([]any)[0].(string)
 	if !ok {
 		t.Fatal("runcmd is not a block scalar")
@@ -166,7 +198,7 @@ func TestCloudInitHasNoUnconditionalSuccessMessage(t *testing.T) {
 	// The success report exists, but only as the final line of the bootstrap: it
 	// is reached only after every check above passed.
 	report := lineContaining(t, lines, "bootstrap complete")
-	for _, guard := range []string{"command -v nix", "nix --version", "snap install aws-cli"} {
+	for _, guard := range []string{"systemctl start tailscaled", "snap install aws-cli", "aws --version"} {
 		if at := lineContaining(t, lines, guard); report < at {
 			t.Fatalf("the success report on line %d prints before %q on line %d", report+1, guard, at+1)
 		}
@@ -222,19 +254,18 @@ func TestCloudInitHoldsNoSecretOrPrivateKeyMaterial(t *testing.T) {
 }
 
 // TestCloudInitKeepsBootstrapStepOrder pins the order the reviewed bootstrap has:
-// Nix, then the tailscaled unit, then the AWS CLI the enrollment script needs.
+// the tailscaled unit, then the AWS CLI the enrollment script needs.
 func TestCloudInitKeepsBootstrapStepOrder(t *testing.T) {
 	t.Parallel()
 	document, _ := loadCloudInit(t)
 	lines := strings.Split(document, "\n")
 
-	nix := lineContaining(t, lines, "sh /tmp/nix-install.sh")
 	tailscale := lineContaining(t, lines, "sh /tmp/tailscale-install.sh")
 	awscli := lineContaining(t, lines, "snap install aws-cli --classic")
 
-	if !(nix < tailscale && tailscale < awscli) {
-		t.Fatalf("bootstrap step order changed: nix line %d, tailscaled line %d, aws-cli line %d (expected nix < tailscaled < aws-cli)",
-			nix+1, tailscale+1, awscli+1)
+	if !(tailscale < awscli) {
+		t.Fatalf("bootstrap step order changed: tailscaled line %d, aws-cli line %d (expected tailscaled < aws-cli)",
+			tailscale+1, awscli+1)
 	}
 
 	// The tailscaled step still ends with the socket readiness probe, and the CLI
@@ -254,40 +285,6 @@ func TestCloudInitKeepsBootstrapStepOrder(t *testing.T) {
 	}
 }
 
-// TestCloudInitRestoresExperimentalFeaturesAfterTheInstaller is the regression
-// test for the live-run defect of 2026-11-26: write_files puts the feature set
-// into /etc/nix/nix.conf before runcmd, the upstream installer rewrites that same
-// file with only `build-users-group`, and the worker's `nix flake metadata` then
-// died with `experimental Nix feature 'nix-command' is disabled`. The bootstrap
-// has to re-assert the setting after the installer, once, and prove it locally.
-func TestCloudInitRestoresExperimentalFeaturesAfterTheInstaller(t *testing.T) {
-	t.Parallel()
-	document, _ := loadCloudInit(t)
-	lines := strings.Split(document, "\n")
-
-	installer := lineContaining(t, lines, "sh /tmp/nix-install.sh")
-	restore := lineContaining(t, lines, ">> /etc/nix/nix.conf")
-	if restore < installer {
-		t.Fatalf("the feature restore is on line %d, before the installer on line %d: the installer rewrites the file after it", restore+1, installer+1)
-	}
-
-	// A blind append breaks a file the installer did preserve, because a duplicate
-	// scalar setting is itself a Nix error. The guard is the correctness property.
-	if !strings.Contains(lines[restore-1], "grep -q") {
-		t.Fatalf("the feature restore on line %d is not guarded by a grep: a preserved nix.conf would gain a duplicate scalar setting", restore+1)
-	}
-
-	// The proof reads no network: without the feature, `nix eval` does not run at
-	// all, so this line fails the boot for exactly the defect it guards.
-	proof := lineContaining(t, lines, "nix eval --expr 1 --json")
-	if proof < restore {
-		t.Fatalf("the eval proof is on line %d, before the restore on line %d: it cannot prove the restored setting", proof+1, restore+1)
-	}
-	if !strings.Contains(document, "set -eu\n") {
-		t.Fatal("cloud-init does not run the bootstrap under `set -eu`, so a failed feature restore cannot fail the boot")
-	}
-}
-
 // firstLine is the leading line of a block, for a failure message that names it.
 func firstLine(block string) string {
 	head, _, _ := strings.Cut(strings.TrimSpace(block), "\n")
@@ -297,7 +294,7 @@ func firstLine(block string) string {
 // bootstrapSentinel is the file the host writes as the last step of a complete
 // bootstrap. The control plane waits for this path, not for the SSM agent's ping
 // status: the agent registers about 25 seconds into a boot, while the ubuntu
-// archive, the Nix installer, tailscaled, and the AWS CLI need minutes.
+// archive, tailscaled, and the AWS CLI need minutes.
 const bootstrapSentinel = "/var/lib/fleet/bootstrap-complete"
 
 // TestCloudInitWritesTheBootstrapSentinelAsItsFinalStep is the regression test for
@@ -369,8 +366,7 @@ func TestCloudInitWritesTheBootstrapSentinelAsItsFinalStep(t *testing.T) {
 
 	// 4. Every step that has to succeed comes first.
 	for _, step := range []string{
-		"sh /tmp/nix-install.sh",
-		"nix eval --expr 1 --json",
+		"loginctl enable-linger ubuntu",
 		"systemctl start tailscaled",
 		"/var/run/tailscale/tailscaled.sock",
 		"snap install aws-cli --classic",

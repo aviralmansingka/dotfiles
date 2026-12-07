@@ -2,30 +2,38 @@
 # Public bootstrap for a fleet host (S02 prerequisites, S03 tailscaled, S04 SSM
 # enrollment prerequisites).
 #
-# This file installs Nix prerequisites, the multi-user Nix daemon, the system
-# `tailscaled` daemon, and the AWS CLI the host needs to read its own enrollment
-# parameter. It contains no secret, no token, no enrollment key, no auth key, and
-# no tailnet tag: the provisioning service mints a single-use key later, stores it
+# This file installs the packages scripts/bootstrap.sh and the Nix installer
+# need, the system `tailscaled` daemon, and the AWS CLI the host needs to read
+# its own enrollment parameter. It installs no Nix and switches no profile: the
+# provisioning worker's deploy step runs scripts/bootstrap.sh at the pinned
+# revision over SSM (profile `fleet`), and that one script installs the
+# multi-user Nix daemon, restores the nix.conf feature line, and switches.
+#
+# It contains no secret, no token, no enrollment key, no auth key, and no
+# tailnet tag: the provisioning service mints a single-use key later, stores it
 # as an encrypted SSM parameter, and runs `tailscale up` over SSM Run Command from
 # the worker. Nothing here opens, or needs, an inbound connection.
 #
 # The whole bootstrap is ONE runcmd shell (a block scalar) with `set -eu` and an
 # explicit root environment. cloud-init runs runcmd with `/bin/sh` and no login
-# environment, so HOME is unset; the upstream Nix installer aborts with
-# `$HOME is not set` on a real Ubuntu host, and a list of independent `runcmd`
-# entries let that failure be swallowed while the run still reported success.
+# environment, so HOME is unset; an installer that needs it (the upstream Nix
+# installer did, with `$HOME is not set`) aborts on a real Ubuntu host, and a list
+# of independent `runcmd` entries let that failure be swallowed while the run
+# still reported success.
 # Every install step below ends with a check that can fail the boot.
 #
 # `set -euo pipefail` was a live defect, not a preference: cloud-init writes its
 # runcmd script with `#!/bin/sh`, which is dash on Ubuntu, and dash rejects
 # `set -o pipefail` with exit 2 before the block's first real line. The first host
-# (fleet-s02-20261126t1015) booted with cloud-init status "error", no `nix`, no
-# `tailscaled`, and no `aws`, and cloud-init's own log line was
+# (fleet-s02-20261126t1015) booted with cloud-init status "error", no `tailscaled`,
+# and no `aws`, and cloud-init's own log line was
 # `/var/lib/cloud/instance/scripts/runcmd: 2: set: Illegal option -o pipefail`.
 # The block is therefore POSIX sh: `set -eu`, no `pipefail`, no `[[`, no arrays.
 package_update: true
 package_upgrade: false
 
+# curl fetches scripts/bootstrap.sh, git lets Nix fetch the `git+https` flake,
+# and xz-utils unpacks the Nix release tarball the installer downloads.
 packages:
   - ca-certificates
   - curl
@@ -33,56 +41,25 @@ packages:
   - iptables
   - xz-utils
 
-write_files:
-  # Flakes and the Nix command line, so `just deploy remote <host>` needs no
-  # manual edit on the box.
-  - path: /etc/nix/nix.conf
-    owner: root:root
-    permissions: "0644"
-    content: |
-      experimental-features = nix-command flakes
-      sandbox = true
-
 runcmd:
   # One shell, so `set -eu` covers every step and the first failure
   # stops the boot instead of being followed by a success line.
   - |
     set -eu
 
-    # cloud-init gives runcmd no login environment: HOME is unset and the Nix
-    # installer refuses to run. Set it explicitly, for this shell and for every
-    # step below. PATH is spelled out because a system shell here is not a login
-    # shell: without it the freshly installed `/nix` profile bin is unreachable.
+    # cloud-init gives runcmd no login environment: HOME is unset and an
+    # installer that reads it refuses to run. Set it explicitly, for this shell
+    # and for every step below. PATH is spelled out because a system shell here
+    # is not a login shell.
     export HOME=/root
     export USER=root
-    export PATH="/nix/var/nix/profiles/default/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
+    export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
 
-    # --- Nix daemon (S02) -----------------------------------------------------
-    # Upstream multi-user installer: daemon plus /nix, the same installer the
-    # EC2 bring-up notes use. `env HOME=/root USER=root` is spelled again on the
-    # installer line on purpose: that line is the one the installer reads, and a
-    # later edit that splits these steps must not lose the environment.
-    mkdir -p /nix
-    curl -fsSL https://nixos.org/nix/install -o /tmp/nix-install.sh
-    test -s /tmp/nix-install.sh
-    env HOME=/root USER=root sh /tmp/nix-install.sh --daemon --yes
-    rm -f /tmp/nix-install.sh
-    # Fails the boot when the installer did not deliver a usable client.
-    command -v nix
-    nix --version
-
-    # The upstream installer rewrites /etc/nix/nix.conf, so the write_files copy
-    # above is already gone here, and the file it leaves behind holds only
-    # `build-users-group`. A remote deploy then dies on
-    # `experimental Nix feature 'nix-command' is disabled`. Re-assert the feature
-    # set once: the guard is what keeps a preserved file from gaining a duplicate
-    # scalar setting, which Nix refuses on its own.
-    grep -q '^experimental-features' /etc/nix/nix.conf \
-      || printf '%s\n' 'experimental-features = nix-command flakes' >> /etc/nix/nix.conf
-    # Proven with an evaluation that needs no network, no flake, and no store: the
-    # command is unavailable until the feature is on, so a failed restore fails
-    # the boot here instead of at the first deploy.
-    test "$(nix eval --expr 1 --json)" = "1"
+    # --- Nix: not here --------------------------------------------------------
+    # The deploy step runs scripts/bootstrap.sh at the pinned revision as the
+    # login account; it installs the multi-user Nix daemon (a pinned, checksum-
+    # verified release), restores the nix.conf feature line the installer drops,
+    # and runs the first switch. Nothing here may install Nix a second way.
 
     # The remote deploy runs as a user unit with no login session.
     loginctl enable-linger ubuntu
@@ -123,15 +100,14 @@ runcmd:
     # Reached only when every step above passed. This is the success report: a
     # failed install exits non-zero above and never prints this line, and there is
     # no static message behind it that would print "complete" anyway.
-    echo "fleet bootstrap complete: nix daemon, tailscaled, and the aws cli are installed; the node is not enrolled yet"
+    echo "fleet bootstrap complete: tailscaled and the aws cli are installed; the node is not enrolled yet and Nix arrives with the deploy"
 
     # --- completion sentinel: the LAST step of the bootstrap ------------------
     # The provisioning worker waits for this file before it delivers an enrollment
     # key, so it must mean "every install above succeeded" and nothing weaker.
     #
     # The SSM agent is NOT that signal: it registers about 25 seconds into a boot,
-    # while this script needs minutes (ubuntu archive, Nix installer, tailscaled,
-    # AWS CLI). Live run 2026-11-30 (i-009f93451e0250269) gated enrollment on the
+    # while this script needs minutes (ubuntu archive, tailscaled, AWS CLI). Live run 2026-11-30 (i-009f93451e0250269) gated enrollment on the
     # agent's PingStatus, pushed the key at 28-44 s, and the host answered
     # `_script.sh: 20: aws: not found` at exit 127 because this block had not
     # finished; the bootstrap only completed at ~196 s.
