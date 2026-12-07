@@ -91,12 +91,6 @@ See `ops/pi-stt/README.md` for the runbook, GPU-return script, and the VM preser
 (`/var/lib/libvirt/images/pi-stt.qcow2` and `~/homelab-pi-stt-decommission/` are preserved; deleting them needs
 captain approval).
 
-## Sidekick picker presentation
-
-The nvim Sidekick picker was built on the Herdr agent registry and went with it; its tab-branch
-markers, line-diff totals, and previews no longer exist. Do not reintroduce a backend-specific
-picker without a backend to back it.
-
 ## terminal-browser
 
 terminal-browser is the default browser. Open a page with `/tb <url>`
@@ -114,21 +108,10 @@ for a passkey never stays in the layer: `tb-router` probes it after load and
 hands it to Chrome, which the agent then drives with
 `agent-browser --session <name> connect <port>`.
 
-The agent skill is repo-owned at `agents/.agents/skills/terminal-browser`: upstream
-v0.16.4's `skill/SKILL.md` verbatim, plus a repo-local "Placement under Rex"
-section that owns rex split/layer placement, block sizing and `action done`.
-Re-vendor by taking the shipped copy from
-`~/.local/share/terminal-browser/app/skills/default/terminal-browser/SKILL.md`
-and re-inserting that section before `## Command reference`. The binary's own
-skill linking is declined via
-`~/.local/state/terminal-browser/skills-choice`, so it never replaces the
-stow-managed symlink — keep `TERMINAL_BROWSER_SKIP_SETUP=1` on any installer or
-any installer run (its build step runs the installer, whose explicit `setup`
-ignores the decline). The macOS cask is provisioned by `install.sh`, which also
-pins `render.fps=30` (upstream issue #102: fps 60
-silently disables throttling and renders at the display rate; keep
-`TERMINAL_BROWSER_FPS` unset everywhere). Ubuntu 24.04 hosts need one
-interactive `terminal-browser setup`
+The terminal-browser skill is the app's own copy: the app links it into the skills
+store, and git ignores that link. Keep `TERMINAL_BROWSER_FPS` unset everywhere
+(upstream issue #102: fps 60 silently disables throttling and renders at the
+display rate). Ubuntu 24.04 hosts need one interactive `terminal-browser setup`
 (sudo) for the AppArmor userns profile.
 
 ## visualization and artifact skills
