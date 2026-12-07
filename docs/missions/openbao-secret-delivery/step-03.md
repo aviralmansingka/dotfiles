@@ -4,7 +4,7 @@ Mission: `dotfiles/openbao-secret-delivery`.
 
 **Status:** the offline half is done; live items (3)–(5) are **pending owner**.
 
-**Where bao-exec lives:** `nix/modules/core` is not on main yet, so bao-exec ships from `nix/modules/shared`. It moves to core after the nix-common-core rename.
+**Where bao-exec lives:** the core module, `nix/modules/core/default.nix`. It first shipped from `nix/modules/shared` and was ported to core when #636 (nix-common-core) renamed that module.
 
 **What it replaces:** an earlier wrapper that existed only on the homelab and was never merged (`~/.local/bin/bao-exec`, a `bao` stow package from mission openbao-foundation-and-first-consumer). It is rewritten from scratch, on the AppRole login + KV read pattern of `openbao-agents.sh`. One detail is kept from the old wrapper: the private temp dir for the token.
 
@@ -14,7 +14,7 @@ Mission: `dotfiles/openbao-secret-delivery`.
 |---|---|
 | `nix/packages/bao-exec/{bao-exec.sh,default.nix}` | **New.** `bao-exec PATH -- COMMAND [ARGS…]`. See "How bao-exec runs" below. |
 | `nix/lib/bao-exec.nix` | **New.** Holds the package, `addr` (the Serve name) and the unit helper `service { path; command; restartSec ? 10; … }`. The helper renders `ExecStart = bao-exec PATH -- CMD`, `Restart=on-failure`, `RestartSec=10`, `StartLimitIntervalSec=300`, `StartLimitBurst=40` (at most 31 starts per 300 s, so it keeps retrying through an outage) and `BAO_EXEC_ADDR=<serve>`. S04 uses it; no daemon is migrated here. |
-| `nix/modules/shared/default.nix` | bao-exec is added to `home.packages` on every host. |
+| `nix/modules/core/default.nix` | bao-exec is added to `home.packages` on every host. `nix/modules/remote/pi.nix` sets core's `fleet.pi.package` to the homelab's bao-exec-wrapped Pi build. |
 | `nix/packages/pi/default.nix`, `nix/modules/remote/pi.nix`, `nix/modules/remote/homelab.nix` | The Pi wrapper's `sopsEnvFile` hook is replaced by `baoExecPath`. On the homelab, `fleet.pi.openGatewayKvPath = "shared/opengateway"`, so the wrapper runs `bao-exec shared/opengateway -- node …cli.js`. Every other host keeps the empty default, and its wrapper is unchanged. The `pi-opengateway.env` sops key and its declaration are **kept**; deleting them waits for C02/S04. |
 | `nix/services/openbao-host-shared.json`, `openbao.nix`, `openbao-host-policy.hcl` | Per-host shared-path grants, kept as data: exact paths, read only, globs and `..` refused at evaluation. Only `host-homelab` gets `secret/data/shared/opengateway` (and its metadata). S05 grants devbox, the Mac and the fleet. |
 | `scripts/test-bao-exec.sh`, `docs/ci-tests/bao-exec.md` | **New.** The mission check: a dev-mode suite (see Checks). |
@@ -175,6 +175,22 @@ PASS the helper refuses a bad path at evaluation time
 
 bao-exec: 58 passed, 0 failed (11s)
 ```
+
+### Re-run after merging main with #633 and #636
+
+Each command below exited 0:
+
+| Command | Tail |
+|---|---|
+| `STRICT=1 scripts/test-bao-exec.sh` | `bao-exec: 58 passed, 0 failed (10s)` |
+| `STRICT=1 bash scripts/test-bao-hosts.sh` | `bao-hosts: 77 passed, 0 failed (8s)` |
+| `python3 scripts/test-sops-secrets.py` | `sops-secrets: 5 check(s) passed, 0 skipped` |
+| `python3 scripts/test-repo-parity.py` | `repo-parity suite: 3/3 checks passed, 0 failed` |
+| `python3 scripts/test-tasktrace.py` | `6/6 checks passed` |
+| `FLEET_REX_STUB=1 scripts/nix-profile-dump --check tests/nix-baseline` | `OK (macbook, remote, remote-devbox, remote-mumbai, remote-probe)` |
+| `bash scripts/test-nix-layers.sh core` | `nix-layers core: 18 passed, 0 failed` |
+
+The baselines needed no `--write`: the merge combined the `+ bao-exec` entries with main's re-baselined files, and `approved-deltas.json` is main's, unchanged.
 
 ## Live verification — pending owner
 

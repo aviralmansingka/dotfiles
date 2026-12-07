@@ -101,11 +101,8 @@
     mode = "0400";
   };
 
+  # kubectl, kubernetes-helm and k9s come from ../core now.
   home.packages = with pkgs; [
-    kubectl
-    kubernetes-helm
-    k9s
-
     # The libvirt client side, kept as a capability. The daemon, QEMU and the
     # kernel modules stay with apt; guest definitions are no longer tracked here.
     libvirt

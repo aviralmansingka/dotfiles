@@ -12,8 +12,8 @@
 //   - Routing: every scripts/test-* entry declares its trigger paths in a
 //     "# Paths: <globs>" header. The changes job harvests those headers
 //     into the gate of the job that RUNS the entry (test-nvim-*.sh ->
-//     nvim-tests, test-terraform* -> ops-tests, everything else ->
-//     scripts-tests). This script mirrors that logic and proves, with a
+//     nvim-tests, test-terraform* -> ops-tests, test-nix-layers* ->
+//     nix-tests, everything else -> scripts-tests). This script mirrors that logic and proves, with a
 //     synthetic diff, that a declared path triggers a job that runs the
 //     entry that declared it.
 //   - The aggregate `result` job must always report (if: !cancelled()).
@@ -74,7 +74,8 @@ for (const needle of [
   // Area routing: every scripts/test-nvim-*.sh belongs to the nvim job,
   // terraform entries to the ops job; the scripts loop filters them out.
   "scripts/test-nvim-*.sh",
-  "scripts/test-(nvim-.*|terraform.*)",
+  "scripts/test-nix-layers*",
+  "scripts/test-(nvim-.*|terraform.*|nix-layers.*)",
   // Path-header harvest: entries self-wire their trigger paths.
   "# Paths:",
   "// Paths:",
@@ -85,6 +86,11 @@ for (const needle of [
   // matters: apt on noble ships 0.9.5, which the suites do not support.
   "astral-sh/setup-uv",
   "hashicorp/setup-terraform",
+  // The nix job needs Nix with flakes, and it holds every output to the
+  // recorded baselines on each nix-touching PR.
+  "cachix/install-nix-action",
+  "experimental-features = nix-command flakes",
+  "scripts/nix-profile-dump --check tests/nix-baseline",
   "v0.12.6/nvim-linux-x86_64.tar.gz",
 ]) {
   assert.ok(ci.includes(needle), `ci.yml must wire: ${needle}`);
@@ -104,7 +110,7 @@ assert.ok(
 );
 
 // 5. Path gating: every area job must be gated on the changes job outputs.
-for (const job of ["pi-tests", "nvim-tests", "scripts-tests", "ops-tests"]) {
+for (const job of ["pi-tests", "nvim-tests", "scripts-tests", "ops-tests", "nix-tests"]) {
   const block = ci.slice(ci.indexOf(`  ${job}:`));
   const body = block.slice(0, block.indexOf("\n  result:") === -1 ? undefined : block.indexOf("\n  result:"));
   assert.ok(body.includes("needs: changes"), `${job} must depend on the changes job`);
@@ -127,6 +133,7 @@ const discovered = new Set([
   ...git("ls-files", "pi/bin").filter((f) => /^pi\/bin\/test_.*\.py$/.test(f)),
   ...git("ls-files", "nvim/.config/nvim/tests/").filter((f) => f.endsWith("_spec.lua")),
   ...git("ls-files", "scripts/test-terraform*"),
+  ...git("ls-files", "--cached", "--others", "--exclude-standard", "scripts/test-nix-layers*"),
 ]);
 assert.ok(discovered.size > 0, "discovery found no test files; the globs are broken");
 for (const entry of exclusions) {
@@ -149,6 +156,10 @@ const FIXED_GATES = {
     "systemd/*", "launchd/*", "gh-dash/*",
   ],
   ops: ["ops/*", ".github/workflows/ci.yml"],
+  nix: [
+    "nix/*", "flake.nix", "flake.lock", "tests/nix-baseline/*", "tests/stubs/*",
+    "scripts/nix-profile-dump", ".github/workflows/ci.yml",
+  ],
 };
 for (const [area, globs] of Object.entries(FIXED_GATES)) {
   for (const g of globs) {
@@ -172,6 +183,7 @@ function harvestHeader(file) {
 function runnerJob(file) {
   if (/^scripts\/test-nvim-.*\.sh$/.test(file)) return "nvim";
   if (/^scripts\/test-terraform/.test(file)) return "ops";
+  if (/^scripts\/test-nix-layers/.test(file)) return "nix";
   return "scripts";
 }
 
@@ -181,6 +193,7 @@ const gates = {
   nvim: [...FIXED_GATES.nvim],
   scripts: [...FIXED_GATES.scripts],
   ops: [...FIXED_GATES.ops],
+  nix: [...FIXED_GATES.nix],
 };
 for (const f of runnable) gates[runnerJob(f)].push(...harvestHeader(f));
 // Every header-declared glob (fixed gates excluded) — the docs rule
@@ -233,16 +246,19 @@ const synthetic = [
   { changed: ["nvim/.config/nvim/init.lua"], expect: { nvim: true, scripts: true } }, // install-smoke declares nvim/** (install.sh stows nvim)
   { changed: ["scripts/test-nvim-octo.sh"], expect: { nvim: true, scripts: true } }, // scripts/* fixed glob also hits; the scripts job just skips routed entries
   { changed: ["ops/terraform/main.tf"], expect: { ops: true } },
-  { changed: ["pi/.pi/agent/settings.json"], expect: { pi: true, scripts: true } }, // repo-config + live-config declare pi/.pi/agent paths
+  { changed: ["nix/modules/core/default.nix"], entry: "scripts/test-nix-layers.sh", entryGlobs: ["nix/**"], job: "nix" },
+  { changed: ["flake.lock"], expect: { nix: true, scripts: true } }, // fixed nix gate: an input bump re-checks every output; openbao-listeners declares it too
+  { changed: ["zsh/.zshrc"], expect: { scripts: true, nix: true } }, // core reads zsh/ at evaluation; test-nix-layers declares zsh/**
+  { changed: ["pi/.pi/agent/settings.json"], expect: { pi: true, scripts: true, nix: true } }, // repo-config + live-config declare pi/.pi/agent paths; the flake links them (test-nix-layers)
   { changed: ["pi/bin/pi-stt-worker.py"], expect: { pi: true, scripts: true } }, // test-pi-stt declares pi/bin/pi-stt*
   { changed: ["pi/bin/pi-telegram-daemon.py"], expect: { pi: true, scripts: true } }, // test-child-stdio declares pi/bin/**
-  { changed: ["pi/.pi/agent/extensions/usage.ts"], expect: { pi: true, scripts: true } }, // child-stdio + live-config declare pi/.pi/agent/**
+  { changed: ["pi/.pi/agent/extensions/usage.ts"], expect: { pi: true, scripts: true, nix: true } }, // child-stdio + live-config declare pi/.pi/agent/**; so does test-nix-layers
   { changed: ["starship/starship.toml"], expect: { scripts: true } }, // test-config-lint declares starship/**
-  { changed: ["agents/.agents/skills/nvim/SKILL.md"], expect: { pi: true, scripts: true } }, // declared agents/.agents/skills/** beats the *.md strip
+  { changed: ["agents/.agents/skills/nvim/SKILL.md"], expect: { pi: true, scripts: true, nix: true } }, // declared agents/.agents/skills/** beats the *.md strip
   { changed: ["nvim/.markdownlint-cli2.yaml"], expect: { nvim: true, scripts: true } }, // repo-config declares it; nvim/* fixed gate also hits
   { changed: ["gh-dash/.config/gh-dash/config.yml"], expect: { scripts: true } }, // repo-config declares it
   { changed: ["scripts/auto-git-sync"], expect: { scripts: true } },
-  { changed: ["BACKLOG.md", "CONTEXT.md"], expect: { pi: false, nvim: false, scripts: false, ops: false } }, // UNdeclared *.md triggers nothing
+  { changed: ["BACKLOG.md", "CONTEXT.md"], expect: { pi: false, nvim: false, scripts: false, ops: false, nix: false } }, // UNdeclared *.md triggers nothing
   { changed: ["README.md"], expect: { scripts: true } }, // declared by test-repo-parity: declared paths beat the docs strip
 ];
 for (const t of synthetic) {
@@ -274,7 +290,7 @@ for (const t of synthetic) {
     // matching path (mid-stack the justifying PR may not be merged yet).
     // "false" expectations are asserted unconditionally: nothing fixed or
     // declared can make them true.
-    const expected = { pi: false, nvim: false, scripts: false, ops: false, ...t.expect };
+    const expected = { pi: false, nvim: false, scripts: false, ops: false, nix: false, ...t.expect };
     for (const area of Object.keys(expected)) {
       if (expected[area] === false) {
         assert.equal(hits[area], false, `synthetic diff [${t.changed}] must not trigger ${area}`);

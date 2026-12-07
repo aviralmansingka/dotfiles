@@ -258,7 +258,7 @@ EOF
     if ssh -i "$key_path" -o BatchMode=yes -o ConnectTimeout=8 "$alias" \
       'systemctl is-active nix-daemon' 2>/dev/null | grep -qx active; then
       printf '  nix       ready after %s s (nix-daemon active)\n' "$waited"
-      printf '  next      just deploy remote probe\n'
+      printf '  next      ssh %s, then scripts/bootstrap.sh fleet in a checkout\n' "$alias"
     fi
   fi
 }

@@ -11,6 +11,8 @@ name: CI
 #   nvim-tests    - gated on nvim/** changes
 #   scripts-tests - gated on scripts/** or root config changes
 #   ops-tests     - gated on ops/** changes (terraform offline tests)
+#   nix-tests     - gated on nix/**, the flake, and every repo path the
+#                   flake reads (Nix installed; profile dump + layer checks)
 #   result        - ALWAYS reports (if: !cancelled()); make this the
 #                   required check, never the individual area jobs
 #
@@ -53,6 +55,7 @@ jobs:
       nvim: ${{ steps.filter.outputs.nvim }}
       scripts: ${{ steps.filter.outputs.scripts }}
       ops: ${{ steps.filter.outputs.ops }}
+      nix: ${{ steps.filter.outputs.nix }}
     steps:
       - name: Checkout (full history for merge-base)
         uses: actions/checkout@v4
@@ -87,6 +90,7 @@ jobs:
               echo "nvim=true"
               echo "scripts=true"
               echo "ops=true"
+              echo "nix=true"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -98,6 +102,7 @@ jobs:
           # union its globs into the gate of the job that RUNS the entry:
           #   scripts/test-nvim-*.sh   -> nvim-tests
           #   scripts/test-terraform*  -> ops-tests
+          #   scripts/test-nix-layers* -> nix-tests (needs Nix)
           #   every other runnable entry -> scripts-tests
           # New test entries then self-wire; nothing is hand-listed here.
           # scripts/test-ci-self.mjs enforces this contract.
@@ -118,12 +123,13 @@ jobs:
             done
           }
           mapfile -t entries < <(git ls-files --cached --others --exclude-standard 'scripts/test-*')
-          nvim_entries=() ; ops_entries=() ; scripts_entries=()
+          nvim_entries=() ; ops_entries=() ; nix_entries=() ; scripts_entries=()
           for f in "${entries[@]}"; do
             is_tier2 "$f" && continue
             case "$f" in
               scripts/test-nvim-*.sh)  nvim_entries+=("$f") ;;
               scripts/test-terraform*) ops_entries+=("$f") ;;
+              scripts/test-nix-layers*) nix_entries+=("$f") ;;
               *)                       scripts_entries+=("$f") ;;
             esac
           done
@@ -135,6 +141,9 @@ jobs:
                          'dependencies.json'
                          'systemd/*' 'launchd/*' 'gh-dash/*')
           ops_globs=('ops/*' '.github/workflows/ci.yml')
+          nix_globs=('nix/*' 'flake.nix' 'flake.lock' 'tests/nix-baseline/*'
+                     'tests/stubs/*' 'scripts/nix-profile-dump'
+                     '.github/workflows/ci.yml')
           # declared_all holds every header-declared glob (fixed gates
           # excluded) — the docs-only rule below consults it.
           declared_all=()
@@ -142,6 +151,8 @@ jobs:
           nvim_globs+=("${extra[@]}"); declared_all+=("${extra[@]}")
           mapfile -t extra < <(harvest "${ops_entries[@]}")
           ops_globs+=("${extra[@]}"); declared_all+=("${extra[@]}")
+          mapfile -t extra < <(harvest "${nix_entries[@]}")
+          nix_globs+=("${extra[@]}"); declared_all+=("${extra[@]}")
           mapfile -t extra < <(harvest "${scripts_entries[@]}")
           scripts_globs+=("${extra[@]}"); declared_all+=("${extra[@]}")
 
@@ -181,6 +192,7 @@ jobs:
             echo "nvim=$(hit "${nvim_globs[@]}")"
             echo "scripts=$(hit "${scripts_globs[@]}")"
             echo "ops=$(hit "${ops_globs[@]}")"
+            echo "nix=$(hit "${nix_globs[@]}")"
           } >> "$GITHUB_OUTPUT"
 
   lint:
@@ -471,10 +483,11 @@ jobs:
           fail=0
           tier2() { sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' scripts/ci-tier2-exclusions.txt; }
           # scripts/test-nvim-*.sh is routed to the nvim job;
-          # scripts/test-terraform* is routed to the ops job.
+          # scripts/test-terraform* is routed to the ops job;
+          # scripts/test-nix-layers* is routed to the nix job.
           routed() { git ls-files --cached --others --exclude-standard 'scripts/test-*' \
             | grep -vxFf <(tier2) \
-            | grep -vxE 'scripts/test-(nvim-.*|terraform.*)'; }
+            | grep -vxE 'scripts/test-(nvim-.*|terraform.*|nix-layers.*)'; }
           while IFS= read -r f; do
             case "$f" in
               *.mjs) runner=(node "$f") ;;
@@ -542,16 +555,63 @@ jobs:
           fi
           exit $fail
 
+  nix-tests:
+    name: Nix tests
+    needs: changes
+    if: needs.changes.outputs.nix == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Evaluation only: nothing is built or substituted. The flake inputs
+      # (nixpkgs, home-manager, sops-nix) are fetched from flake.lock; the
+      # `rex` input falls back to tests/stubs/rex when it is not in the
+      # store (the rule in scripts/nix-profile-dump, "Which rex").
+      - name: Install Nix (flakes enabled)
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      # scripts/nix-profile-dump is a `uv run --script` entry.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      # Every output's dump against tests/nix-baseline + approved-deltas.json.
+      # Any change that moves what an output deploys must update the
+      # baselines (or approve the delta) in the same PR.
+      - name: Profile dump check (scripts/nix-profile-dump --check)
+        run: timeout 600 scripts/nix-profile-dump --check tests/nix-baseline
+
+      - name: Nix layer suites (glob-discovered scripts/test-nix-layers*)
+        run: |
+          set +e
+          fail=0
+          tier2() { sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' scripts/ci-tier2-exclusions.txt; }
+          while IFS= read -r f; do
+            # STRICT=1: a missing nix/jq/uv fails in CI (locally it skips).
+            if STRICT=1 timeout 600 bash "$f"; then
+              echo "ok   $f"
+            else
+              echo "FAIL $f"
+              fail=1
+            fi
+          done < <(git ls-files --cached --others --exclude-standard 'scripts/test-nix-layers*' | grep -vxFf <(tier2))
+          [ "$fail" -eq 0 ] || exit 1
+          echo "discovered $(git ls-files --cached --others --exclude-standard 'scripts/test-nix-layers*' | grep -cvxFf <(tier2)) nix suite scripts"
+
   result:
     name: CI result
-    needs: [changes, lint, pi-tests, nvim-tests, scripts-tests, ops-tests]
+    needs: [changes, lint, pi-tests, nvim-tests, scripts-tests, ops-tests, nix-tests]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Report aggregate result
         run: |
-          echo "changes=${{ needs.changes.result }} lint=${{ needs.lint.result }} pi=${{ needs.pi-tests.result }} nvim=${{ needs.nvim-tests.result }} scripts=${{ needs.scripts-tests.result }} ops=${{ needs.ops-tests.result }}"
+          echo "changes=${{ needs.changes.result }} lint=${{ needs.lint.result }} pi=${{ needs.pi-tests.result }} nvim=${{ needs.nvim-tests.result }} scripts=${{ needs.scripts-tests.result }} ops=${{ needs.ops-tests.result }} nix=${{ needs.nix-tests.result }}"
           # Skipped area jobs are fine (path-gated); failure or cancellation
           # of any dependency fails the aggregate required check.
           if [ "${{ contains(needs.*.result, 'failure') }}" = "true" ] \

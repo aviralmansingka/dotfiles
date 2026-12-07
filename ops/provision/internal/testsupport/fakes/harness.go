@@ -81,7 +81,7 @@ func Catalog(t *testing.T) domain.Catalog {
 		},
 		Tags:          map[string]string{"fleet-tier": "managed"},
 		SecretBundles: domain.SecretBundles{"canary": "bao:secret/data/hosts/{host}/canary"},
-		FlakeRef:      ".#homeConfigurations.remote-mumbai.activationPackage",
+		FlakeRef:      ".#fleet",
 		TailnetTag:    domain.ApprovedTailnetTag,
 	}})
 	if err != nil {

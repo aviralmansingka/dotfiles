@@ -416,9 +416,9 @@ def check_install_wiring():
     fleet = (REPO / "nix/lib/fleet.nix").read_text()
     if "rataflowSrc," not in fleet:
         problems.append("nix/lib/fleet.nix: does not take the rataflowSrc argument")
-    shared = (REPO / "nix/modules/shared/default.nix").read_text()
+    shared = (REPO / "nix/modules/core/default.nix").read_text()
     if "rataflow-view" not in shared:
-        problems.append("nix/modules/shared/default.nix: does not install rataflow-view")
+        problems.append("nix/modules/core/default.nix: does not install rataflow-view")
     install = (REPO / "install.sh").read_text()
     if "cargo install" in install:
         problems.append("install.sh: carries a cargo install step again")

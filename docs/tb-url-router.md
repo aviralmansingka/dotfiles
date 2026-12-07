@@ -23,8 +23,8 @@ scripts/install-tb-router --check   # which app owns http and https
 scripts/install-tb-router --reset   # hand http and https back to Chrome
 ```
 
-The installer builds two small Objective-C binaries into
-`macos/tb-url-router/build/`, installs `TB URL Router.app` in
+The installer builds two small Objective-C binaries into a local `build`
+directory under `macos/tb-url-router` (gitignored, never committed), installs `TB URL Router.app` in
 `~/Applications`, copies `scripts/tb-router` to `~/.local/bin`, writes the
 config below when absent, and calls `LSSetDefaultHandlerForURLScheme` for
 `http` and `https`.

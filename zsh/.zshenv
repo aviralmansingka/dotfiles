@@ -1,7 +1,7 @@
 # Sourced by all zsh invocations (login, interactive, scripts).
 # Keep this minimal — only what must be available everywhere.
 #
-# Nix owns the environment: nix/modules/shared/default.nix declares every
+# Nix owns the environment: nix/modules/core/default.nix declares every
 # PATH entry in home.sessionPath and every export in home.sessionVariables,
 # and Home Manager writes them to ~/.nix-profile/etc/profile.d/
 # hm-session-vars.sh. Home Manager installs this file as ~/.zshenv, so the

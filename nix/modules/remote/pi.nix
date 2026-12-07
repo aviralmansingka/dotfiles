@@ -5,8 +5,8 @@
 # `home.file` link would collide with those stow symlinks — so this file is
 # imported by the Linux profile only (`nix/modules/remote/default.nix`). A
 # provisioned host runs no stow at all, which is the reason the profile owns the
-# files there: `nix-deploy` stages only the deploy tree, and nothing on a fleet
-# host links the checkout.
+# files there: bootstrap.sh switches from a pinned flake revision, and nothing on
+# a fleet host links the checkout.
 #
 # What is a link and what is a real file is decided by what Pi writes:
 #   * extensions/, prompts/, themes/, keybindings.json, APPEND_SYSTEM.md and
@@ -46,6 +46,10 @@ let
     }
   );
 
+  # Every file under a tracked directory, minus any symlink that leaves the
+  # checkout (`agents/.agents/skills` can carry one); see the helper's header.
+  listSourceFiles = import ../../lib/source-files.nix { inherit lib; };
+
   # One `home.file` entry per tracked file under a directory, named by its path
   # relative to that directory. Whole trees are linked rather than a hand-kept
   # list, so a new extension or skill ships with the next switch and the
@@ -56,13 +60,12 @@ let
       map (path: {
         name = targetRoot + "/" + lib.removePrefix "${toString sourceDir}/" (toString path);
         value.source = path;
-      }) (lib.filesystem.listFilesRecursive sourceDir)
+      }) (listSourceFiles sourceDir)
     );
 
   agentJson = name: {
-    # Paths stay relative to this file, so every read lands inside a top-level
-    # directory `scripts/nix-deploy` stages (`pi/`): a root-relative binding
-    # would read `.` and stage nothing.
+    # Paths stay relative to this file, so every read lands inside the flake's
+    # own `pi/` directory rather than a root-relative binding that reads `.`.
     base = ../../../pi/.pi/agent/${name};
     live = ".pi/agent/${name}";
     mode = if name == "settings.json" then "0600" else "0644";
@@ -86,7 +89,9 @@ in
   };
 
   config = {
-    home.packages = [ pi ];
+    # ../core installs `fleet.pi.package` on every host; a fleet host swaps in the
+    # build whose wrapper reads the Open Gateway key, so there is one `bin/pi`.
+    fleet.pi.package = pi;
 
     home.file =
       linkTree ".pi/agent/extensions" ../../../pi/.pi/agent/extensions

@@ -11,7 +11,7 @@
 # user service named `rex` wanted by default.target (services.rex.enable).
 #
 # No inputs: the module uses the `pkgs` Home Manager passes in, so the stub
-# evaluates offline on every system the fleet targets. Nothing here is ever
+# evaluates offline on every system the fleet runs on. Nothing here is ever
 # built or deployed.
 {
   description = "Test stub of the Rex flake: shape-faithful home-manager module, no binaries";

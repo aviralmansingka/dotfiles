@@ -8,8 +8,8 @@
 #
 # First boot, all public, in user_data:
 #   1. apt installs git and stow — the deploy's file half needs both,
-#   2. the multi-user Nix installer runs, so `just deploy remote mumbai` can
-#      switch on the box with no manual step,
+#   2. the multi-user Nix installer runs, so `just switch` in a checkout on
+#      the box can switch it with no manual step,
 #   3. `loginctl enable-linger ubuntu`, so the Rex user unit runs at boot
 #      without anyone logged in.
 # Rex itself is NOT installed here: the home-manager profile installs it from

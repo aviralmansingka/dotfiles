@@ -141,9 +141,9 @@ Prerequisite: the S01 runbook is done, so Serve is up and the C01 grant is appli
 
 ### Setup
 
-1. Deploy, then converge the roles on the lab:
+1. Switch the lab, then converge the roles on the lab:
    ```sh
-   just deploy remote homelab
+   ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch'
    ssh homelab 'OPENBAO_TAILNET_NAME_MACBOOK=<mac tailnet name> openbao-hosts converge'
    ```
 2. `ssh homelab openbao-hosts status` should show three roles at 900s/900s/0s, each with its own /32.

@@ -43,8 +43,8 @@ var (
 	regionPattern      = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]$`)
 	// flakeRefPattern is an allow-list for approved flake targets, not the
 	// host-name deny-list. A real target looks like
-	// `.#homeConfigurations.remote-mumbai.activationPackage`,
-	// `github:owner/repo#host`, or `path:./nix#host`: letters, digits, `.`, `-`,
+	// `git+https://github.com/owner/repo?rev=<sha>`, `github:owner/repo/<sha>`,
+	// or a local `path:./nix#host`: letters, digits, `.`, `-`,
 	// `_`, `~`, `:`, `/`, the URL-scheme characters `+ @ ? =`, and at most one `#`
 	// attribute-path separator. It must start with a letter, digit, or `.` (so it
 	// can never look like a CLI flag). Whitespace, newlines, `;` `$` backticks,
@@ -150,23 +150,25 @@ var remoteFlakeRevPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // remoteFlakeExample is the shape a deploy needs, quoted in every refusal so an
 // operator reading a failed job knows what to write in the catalog.
-const remoteFlakeExample = "git+https://github.com/owner/repo?rev=<40-character commit id>#homeConfigurations.<host>.activationPackage"
+const remoteFlakeExample = "git+https://github.com/owner/repo?rev=<40-character commit id>"
 
 // ValidateRemoteFlakeRef enforces the shape of a flake reference that can be
 // deployed to a host that is not this machine.
 //
-// The catalog's `flake_ref` is written for a deploy run inside a checkout
-// (`. #homeConfigurations...`), which is how `just deploy` works. A host created
-// by the provisioner has no checkout, so a relative reference resolves against a
-// directory that does not exist there. Rather than fail on the host with a
-// confusing Nix error, a deploy over the control plane refuses a relative
-// reference here and names the fix.
+// A host created by the provisioner has no checkout, so a relative reference
+// resolves against a directory that does not exist there. Rather than fail on
+// the host with a confusing Nix error, a deploy over the control plane refuses a
+// relative reference here and names the fix.
 //
 // Three rules make the reference deployable and reproducible, and each refusal
-// names what is missing:
+// names what is wrong:
 //
 //   - a fully qualified scheme, so the host can fetch the flake with no checkout;
-//   - a fragment naming the output to activate;
+//   - no fragment: the reference names a flake, never an output. Activation is
+//     always scripts/bootstrap.sh with the `fleet` profile, which appends its own
+//     `#home-manager` and `#fleet`, and `nix flake metadata` refuses a fragment
+//     outright, so a catalog fragment could only claim an output that is never
+//     activated or break the revision resolution;
 //   - an exact 40-character commit id, as a `?rev=` query parameter of a URL or as
 //     the final path segment of a forge shorthand. A floating branch resolves to
 //     whatever moved since the review, so it is refused rather than pinned late.
@@ -179,13 +181,12 @@ func ValidateRemoteFlakeRef(ref string) error {
 			"%q is a local reference; a host has no checkout to resolve it against, so the deploy needs a fully qualified one such as %s",
 			ref, remoteFlakeExample))
 	}
-	target, fragment, hasFragment := strings.Cut(ref, "#")
-	if !hasFragment || fragment == "" {
+	if strings.Contains(ref, "#") {
 		return Invalid("flake_ref", fmt.Sprintf(
-			"%q names no output; a host has to know which attribute to activate, so the deploy needs a fragment such as %s",
+			"%q carries a fragment; the deploy always activates the fleet profile through scripts/bootstrap.sh, so the reference names the flake alone, as in %s",
 			ref, remoteFlakeExample))
 	}
-	rev, hasRev := remoteFlakeRev(target)
+	rev, hasRev := remoteFlakeRev(ref)
 	if !hasRev {
 		return Invalid("flake_ref", fmt.Sprintf(
 			"%q is not revision-pinned; a branch or tag can move between the review and the deploy, so the deploy needs the exact commit it activates, as in %s",

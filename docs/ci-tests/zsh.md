@@ -14,7 +14,7 @@ dotfiles offline, with no network and no `$HOME` writes.
 - #26: every alias target must resolve.
 - mission zsh-to-nix S01: `PATH` and the machine-neutral exports belong to the
   flake (`home.sessionPath`/`home.sessionVariables` in
-  `nix/modules/shared/default.nix`). No tracked zsh file assigns `PATH`;
+  `nix/modules/core/default.nix`). No tracked zsh file assigns `PATH`;
   `.zshenv` sources the generated `hm-session-vars.sh` behind an existence
   check.
 - mission zsh-to-nix S02: the shell assembles itself from the same module.
@@ -45,7 +45,7 @@ dotfiles offline, with no network and no `$HOME` writes.
   google-cloud-sdk path and completion includes).
 - `alias-targets`: every `programs.zsh.shellAliases` target resolves. The
   reader takes `name = "value";` lines from the `shellAliases` block of
-  `nix/modules/shared/default.nix` and reports any line it cannot read as a
+  `nix/modules/core/default.nix` and reports any line it cannot read as a
   failure instead of skipping it. A binary target resolves in a stub PATH; a
   path target is a repo file or allowlisted.
 - `profile-owner`: the module declares `programs.starship.enable`,
@@ -87,7 +87,7 @@ files. Both get checks:
   leave-alone, no-ghostty, idempotence.
 - `zsh/.zshrc`: syntax, no PATH assignment, TERM export in both shell modes,
   no-ghostty, no dead tool block, no eval-based tool init, idempotence.
-- `nix/modules/shared/default.nix` (the `zsh/**` sibling this suite reads):
+- `nix/modules/core/default.nix` (the `zsh/**` sibling this suite reads):
   the program modules, `shellAliases`, and every alias target.
 
 `~/.zshenv`, `~/.zprofile`, and `~/.zshrc` are installed by Home Manager

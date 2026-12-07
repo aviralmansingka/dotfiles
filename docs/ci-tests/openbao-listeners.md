@@ -41,7 +41,7 @@ It reads the HCL from the file's `text` and the Serve mapping from the unit's
     python3 scripts/test-openbao-listeners.py
 
 It evaluates with `--offline`, so the flake's locked inputs must already be
-in the store (any earlier `nix-deploy` or build of the homelab profile puts
+in the store (any earlier `just switch` or build of the homelab profile puts
 them there). Extra flags, such as `--override-input`, come from
 `OPENBAO_TEST_NIX_FLAGS`.
 

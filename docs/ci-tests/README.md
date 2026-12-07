@@ -32,7 +32,7 @@ plugin-configs, ui-shape, picker-actions, ask-pipeline, workspaces,
 autoread, send-orchestration, base suite. Coverage is inventory-based: every
 behavior-relevant export is exercised or listed as a gap in its doc.
 
-Scripts, configs, infra (job `scripts-tests` + `ops-tests`):
+Scripts, configs, infra (job `scripts-tests` + `ops-tests` + `nix-tests`):
 
 | Component | Entry | Checks | Runtime |
 |---|---|---|---|
@@ -53,6 +53,7 @@ Scripts, configs, infra (job `scripts-tests` + `ops-tests`):
 | justfile switch recipes | test-just-switch.sh | see docs/ci-tests/just-switch.md | 0.2 s |
 | Host bootstrap (Nix, profile file, first switch) | test-bootstrap.sh | see docs/ci-tests/bootstrap.md | 0.2 s |
 | Fleet secrets (sops) | test-sops-secrets.py | see docs/ci-tests/sops-secrets.md | 0.07 s |
+| Nix layers (core: every output's drvPath, Mac included; core host-free; core ⊆ every output) | test-nix-layers.sh (job `nix-tests`, which also runs `nix-profile-dump --check`) | see docs/ci-tests/nix-layers.md | ~12 s warm |
 | OpenBao listeners + tailnet Serve | test-openbao-listeners.py | see docs/ci-tests/openbao-listeners.md (SKIPs without Nix) | ~2 s warm |
 | OpenBao per-host AppRoles + bao-rotate | test-bao-hosts.sh | see docs/ci-tests/bao-hosts.md (SKIPs without bao) | ~8 s |
 | bao-exec (one KV entry into one command) | test-bao-exec.sh | see docs/ci-tests/bao-exec.md (SKIPs without bao) | ~11 s |
@@ -113,7 +114,7 @@ export JITI_PATH=/tmp/ci-jiti/node_modules/jiti/lib/jiti.cjs \
 
 bao-exec · bao-hosts · ci-meta · config-lint · install-smoke · journal · just-build · mermaid · nvim ·
 nvim-ask · nvim-autoread · nvim-dap · nvim-markdown · nvim-octo · nvim-picker ·
-nvim-plugin-configs · nvim-send · nvim-ui-shape · nvim-workspaces · openbao-listeners · ops ·
+nvim-plugin-configs · nvim-send · nvim-ui-shape · nvim-workspaces · nix-layers · openbao-listeners · ops ·
 pi-dev · pi-mcp-adapter-patch · practice · python-tool · rataflow · renderer · repo-config · repo-parity ·
 sops-secrets · subagents · tasktrace · telegram · terminal · tuicr ·
 user-input · zsh
