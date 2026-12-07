@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This suite guards the layers of the Home Manager flake. It has five modes.
+This suite guards the layers of the Home Manager flake. It has six modes.
 
 `core` checks `nix/modules/core`, which every output imports. Does every
 output still evaluate on its own system, the Mac included? Does core stay free
@@ -24,12 +24,19 @@ links?
 
 `links` checks dotLink (`nix/lib/dot-link.nix`, `nix/modules/core/links.nix`):
 do the live hosts link into their checkout and the fleet into the store, do
-the outputs link the sets they should, and does the web-fetch extension
-resolve its `node_modules` on the pinned fleet?
+the outputs link the sets they should, does the web-fetch extension
+resolve its `node_modules` on the pinned fleet, and does git's GitHub SSH
+rewrite stay off the fleet?
+
+`browser` checks the agents' browser (nix-common-core S06): does every Linux
+output name its own nixpkgs chromium in `CHROME_PATH`, does the Mac name the
+Google Chrome app, does core stay browser-free, and does every output carry the
+`playwright-mcp` wrapper and the activation that hands it to Claude Code and
+Codex?
 
 ## Overview
 
-`scripts/test-nix-layers.sh core layers fleet pi links` evaluates the flake. It
+`scripts/test-nix-layers.sh core layers fleet pi links browser` evaluates the flake. It
 builds nothing.
 
 The flake exposes each layer per system as `fleet.layers.<layer>.<system>`
@@ -74,8 +81,10 @@ of `fleet.layers.{workstation,control-plane}.x86_64-linux`:
   `tests/nix-baseline/remote.json` plus the S02 additions (package
   `google-cloud-sdk`, minus the `.agents/skills/terminal-browser` link), the
   S04 rename of the session variable `FLEET_PROFILE` to `FLEET_HOST_CLASS`
-  (same value, `remote`), the S05 removal of the `stow` package and the S05
-  dotLinks, and nothing else. The dotLinks are the homelab's
+  (same value, `remote`), the S05 removal of the `stow` package, the S06
+  browser (package `chromium` for `google-chrome`, the session variable
+  `CHROME_PATH`, core's package `playwright-mcp`) and the dotLinks, and
+  nothing else. The dotLinks are the homelab's
   `fleet.links` targets the baseline lacks, read by evaluation, so they are
   not listed in the script. `approved-deltas.json` must approve exactly that
   for `homelab`. The rest of the delta is pinned in the script; a step that
@@ -145,19 +154,56 @@ checkout, `fleet.links` (each link's intended target), each link's
   whose whole build is `ln -s <target> $out`.
 - **(L2) Pinned.** fleet is pinned with no checkout. Every link leads into
   `/nix/store`, and its `home.file` source is that store path itself.
-- **(L3) Sets.** devbox, homelab and fleet link the same targets. macbook
-  links that set plus `.config/ghostty/config` and `.aerospace.toml`, minus
-  the Rex configs (`.config/rex/*`, linked by the linux layer).
+- **(L3) Sets.** devbox and homelab link the same targets. fleet links that
+  set minus exactly `.config/git/ssh-rewrite`, the one live-only link (L6),
+  which devbox must link. macbook links the devbox set plus
+  `.config/ghostty/config` and `.aerospace.toml`, minus the Rex configs
+  (`.config/rex/*`, linked by the linux layer).
 - **(L4) web-fetch.** On fleet, the linked web-fetch files lead into the
   `nix/packages/web-fetch` output, `node_modules` is linked to that output's
   `node_modules`, and its drvPath evaluates. Pi imports an extension from its
   real path, so the siblings are what makes the imports resolve.
 - **(L5) terminal-browser.** `.agents/skills/terminal-browser` is neither a
   `home.file` target nor a link on any output.
+- **(L6) GitHub SSH rewrite, live hosts only.** The tracked
+  `git/.config/git/config` sets `user.name`, carries no `insteadOf` and has
+  `include.path = ssh-rewrite`; `git/.config/git/ssh-rewrite` holds the
+  `url."git@github.com:".insteadOf https://github.com/` rewrite. Every output
+  links the config; the live ones also link `ssh-rewrite`, fleet does not.
+  Then, per output, a temp HOME gets exactly that output's `.config/git`
+  links (to the store file a pinned link leads to, or to the tracked file for
+  a live checkout), and `git` itself is asked: `user.name` is set everywhere,
+  and `git ls-remote --get-url https://github.com/o/r` gives
+  `git@github.com:o/r` on the live outputs and stays HTTPS on fleet, with
+  nothing on stderr. git resolves a relative include next to the file as it
+  opened it (`~/.config/git/config`), not next to its link target, so the
+  `ssh-rewrite` beside the fleet's store copy is never read.
+
+`browser` evaluates each output and each core system on its own (one that
+fails is named, the rest still report):
+
+- **(B1) Linux.** Every Linux output sets `CHROME_PATH` to
+  `<its pkgs.chromium>/bin/chromium`, a `/nix/store/<hash>-chromium-<version>`
+  path, and installs that chromium; none carries `google-chrome`.
+- **(B2) Core.** `fleet.layers.core.<system>`, on every system, installs no
+  package named `chromium`, `google-chrome` or `chrome` (or a variant) and sets
+  no `CHROME_PATH`.
+- **(B3) Mac.** macbook sets `CHROME_PATH` to
+  `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` (pinned in
+  the script), installs no browser from Nix, and the `Brewfile` keeps
+  `cask "google-chrome"`.
+- **(B4) Playwright MCP.** `scripts/playwright-mcp` passes
+  `--executable-path "$CHROME_PATH"`; `agent-mcp/claude.json` and
+  `agent-mcp/codex.toml` both run `playwright-mcp`; every output installs the
+  `playwright-mcp` package (its drvPath evaluates), and its `agentMcpServers`
+  activation runs `agent-mcp-merge` on store copies identical to those two
+  files. The wrapper's own argv and the merge are proved offline by
+  `scripts/test-playwright-mcp.sh` (docs/ci-tests/playwright-mcp.md).
 
 Each evaluation runs in parallel: one per system for the core layer, one per
 output, the two-output dump, the layer stacks, the fleet output with its
-stacks, and the `pi` and `links` evaluations. A failure names the
+stacks, the `pi` and `links` evaluations, and the `browser` evaluations (one
+per output, one per core system). A failure names the
 system, output or check and gives nix's error line or the difference.
 
 ## How to run
@@ -167,7 +213,8 @@ system, output or check and gives nix's error line or the difference.
     scripts/test-nix-layers.sh fleet
     scripts/test-nix-layers.sh pi
     scripts/test-nix-layers.sh links
-    scripts/test-nix-layers.sh            # every mode: core layers fleet pi links (CI)
+    scripts/test-nix-layers.sh browser
+    scripts/test-nix-layers.sh            # every mode: core layers fleet pi links browser (CI)
     STRICT=1 scripts/test-nix-layers.sh   # a missing nix/jq/uv fails
 
 The script needs `nix` (from PATH, or `/nix/var/nix/profiles/default/bin`),
@@ -185,9 +232,9 @@ reads (see the `# Paths:` header).
 
 ## Runtime and SLA
 
-About 15 s warm for all five modes on a 4-core box: four output
+About 20 s warm for all six modes on a 4-core box: four output
 evaluations, two core-layer evaluations, the two-output dump, the layer stacks,
-the fleet evaluations and the `pi` and `links` evaluations run in parallel. Locally the deadline is 120 s. In CI the first
+the fleet evaluations and the `pi`, `links` and `browser` evaluations run in parallel. Locally the deadline is 120 s. In CI the first
 run also fetches the flake inputs, and the step timeout is 600 s.
 
 ## Coverage result
@@ -196,8 +243,18 @@ run also fetches the flake inputs, and the step timeout is 600 s.
 subsets. `layers`: 15/15 pass: 2 for (1), 1 for (2), 6 for (3), 5 for (4).
 `fleet`: 15/15 pass on the S04 tree: 1 for (F1), 2 for (F2), 2 for (F3), 1
 for (F4), 9 for (F5). `pi`: 20/20 on the S05 tree, 5 per output (P1, P2, P3
-×3). `links`: 16/16: 9 for (L1), 2 for (L2), 3 for (L3), 1 for (L4), 1 for
-(L5).
+×3). `links`: 29/29 on the S06 tree: 9 for (L1), 2 for (L2), 4 for (L3), 1
+for (L4), 1 for (L5), 12 for (L6). `browser`: 24/24: 6 for (B1), 4 for (B2),
+3 for (B3), 11 for (B4).
+
+S06's break proofs: `pkgs.chromium` in core fails (B2) on both systems, and
+the macbook no longer evaluates (chromium is Linux-only), which also fails
+`core`'s macbook drvPath; the same package added to core on Linux only fails
+`(B2) core/x86_64-linux: carries a browser: chromium` alone. A homelab
+`CHROME_PATH` forced blank, to `/usr/bin/google-chrome`, or removed fails (B1)
+for homelab. Linking `ssh-rewrite` on fleet fails (L3) and (L6), and git then
+rewrites the fleet's HTTPS URL; putting the `insteadOf` back into the tracked
+config fails (L6) twice.
 
 S05's break proofs: one homelab dotLink made a store copy fails (L1); one
 fleet dotLink made an out-of-store symlink fails (L2); `settings.json` linked

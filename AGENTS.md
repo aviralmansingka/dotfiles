@@ -114,6 +114,13 @@ disables throttling and renders at the display rate). Ubuntu 24.04 hosts need
 one interactive `terminal-browser setup`
 (sudo) for the AppArmor userns profile.
 
+## Agent browser
+
+Agents launch the browser `CHROME_PATH` names: nixpkgs chromium on every Linux output, the Google
+Chrome cask on the Mac; core carries no browser. The Pi chrome tool tries it before its fixed path
+list; Claude Code and Codex reach it through the `playwright-mcp` wrapper, merged into their own
+configs from `agent-mcp/` at activation. Owner: `docs/nix-profiles.md` ("Agent browser").
+
 ## visualization and artifact skills
 
 `artifact` (vendored from upstream careerhackeralex/visualize v0.3.0, MIT, renamed)

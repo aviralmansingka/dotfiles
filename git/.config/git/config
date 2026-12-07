@@ -28,5 +28,11 @@
 # to it in their system gitconfig. Set a host-specific helper in the
 # host-local ~/.gitconfig instead (e.g. osxkeychain on macOS, libsecret or
 # store on Linux) - this file is linked to every host.
-[url "git@github.com:"]
-	insteadOf = https://github.com/
+# The SSH rewrite of GitHub URLs is not here: it lives in ssh-rewrite, next
+# to this file, and only hosts with a checkout (and a GitHub SSH key: the
+# macbook, the devbox, the homelab) link it. A fleet host links this file but
+# not that one, so its HTTPS clones stay HTTPS. git skips an include whose
+# file does not exist, and a relative path is read from the directory of the
+# file as git opened it (~/.config/git), not from its link target.
+[include]
+	path = ssh-rewrite

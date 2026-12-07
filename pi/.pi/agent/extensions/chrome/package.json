@@ -1,0 +1,12 @@
+{
+	"name": "pi-chrome",
+	"private": true,
+	"type": "module",
+	"description": "Pi loads ./index.ts (pi.extensions). `main` is only for `node --test pi/.pi/agent/extensions/chrome/`, which loads a directory as a module: it runs cdp.test.mjs.",
+	"main": "./cdp.test.mjs",
+	"pi": {
+		"extensions": [
+			"./index.ts"
+		]
+	}
+}

@@ -6,6 +6,7 @@
           ".config/gh-dash/config.yml",
           ".config/git/config",
           ".config/git/ignore",
+          ".config/git/ssh-rewrite",
           ".config/lazygit/config.yml",
           ".config/nvim/.gitignore",
           ".config/nvim/LICENSE",
@@ -147,6 +148,8 @@
           ".local/bin/gh-dash-enqueue-pr",
           ".local/bin/gh-dash-open-pr",
           ".markdownlint-cli2.yaml",
+          ".pi/agent/extensions/chrome/cdp.test.mjs",
+          ".pi/agent/extensions/chrome/package.json",
           ".pi/agent/mcp.json",
           ".profile",
           ".tmux.conf",
@@ -160,11 +163,14 @@
           "bin/test_pi_telegram_daemon.py"
         ],
         "packages": [
+          "chromium",
           "kubectl",
           "kubernetes-helm",
-          "libvirt"
+          "libvirt",
+          "playwright-mcp"
         ],
         "sessionVariables": {
+          "CHROME_PATH": "/nix/store/chromium-156.0.8078.79/bin/chromium",
           "FLEET_HOST_CLASS": "remote"
         }
       },
@@ -174,6 +180,7 @@
           ".agents/skills/terminal-browser"
         ],
         "packages": [
+          "google-chrome",
           "stow"
         ],
         "sessionVariables": [
@@ -325,6 +332,8 @@
           ".local/bin/gh-dash-enqueue-pr",
           ".local/bin/gh-dash-open-pr",
           ".markdownlint-cli2.yaml",
+          ".pi/agent/extensions/chrome/cdp.test.mjs",
+          ".pi/agent/extensions/chrome/package.json",
           ".pi/agent/extensions/web-fetch/node_modules",
           ".pi/agent/mcp.json",
           ".profile",
@@ -337,10 +346,18 @@
           "bin/pi-telegram-transcribe.py",
           "bin/pi-whatsapp-daemon.py",
           "bin/test_pi_telegram_daemon.py"
-        ]
+        ],
+        "packages": [
+          "chromium",
+          "playwright-mcp"
+        ],
+        "sessionVariables": {
+          "CHROME_PATH": "/nix/store/chromium-156.0.8078.79/bin/chromium"
+        }
       },
       "remove": {
         "packages": [
+          "google-chrome",
           "stow"
         ]
       }
@@ -351,6 +368,7 @@
           ".config/gh-dash/config.yml",
           ".config/git/config",
           ".config/git/ignore",
+          ".config/git/ssh-rewrite",
           ".config/lazygit/config.yml",
           ".config/nvim/.gitignore",
           ".config/nvim/LICENSE",
@@ -492,6 +510,8 @@
           ".local/bin/gh-dash-enqueue-pr",
           ".local/bin/gh-dash-open-pr",
           ".markdownlint-cli2.yaml",
+          ".pi/agent/extensions/chrome/cdp.test.mjs",
+          ".pi/agent/extensions/chrome/package.json",
           ".pi/agent/mcp.json",
           ".profile",
           ".tmux.conf",
@@ -505,9 +525,12 @@
           "bin/test_pi_telegram_daemon.py"
         ],
         "packages": [
-          "google-cloud-sdk"
+          "chromium",
+          "google-cloud-sdk",
+          "playwright-mcp"
         ],
         "sessionVariables": {
+          "CHROME_PATH": "/nix/store/chromium-156.0.8078.79/bin/chromium",
           "FLEET_HOST_CLASS": "remote"
         }
       },
@@ -517,6 +540,7 @@
           ".agents/skills/terminal-browser"
         ],
         "packages": [
+          "google-chrome",
           "stow"
         ],
         "sessionVariables": [
@@ -588,6 +612,7 @@
           ".config/ghostty/config",
           ".config/git/config",
           ".config/git/ignore",
+          ".config/git/ssh-rewrite",
           ".config/lazygit/config.yml",
           ".config/nvim/.gitignore",
           ".config/nvim/LICENSE",
@@ -727,8 +752,10 @@
           ".pi/agent/extensions/agents-profiles.test.mjs",
           ".pi/agent/extensions/ask-user-question.test.mjs",
           ".pi/agent/extensions/ask-user-question.ts",
+          ".pi/agent/extensions/chrome/cdp.test.mjs",
           ".pi/agent/extensions/chrome/cdp.ts",
           ".pi/agent/extensions/chrome/index.ts",
+          ".pi/agent/extensions/chrome/package.json",
           ".pi/agent/extensions/cleanup.test.mjs",
           ".pi/agent/extensions/cleanup.ts",
           ".pi/agent/extensions/explain.test.mjs",
@@ -855,8 +882,12 @@
           "k9s",
           "kubectl",
           "kubernetes-helm",
-          "pi-coding-agent"
-        ]
+          "pi-coding-agent",
+          "playwright-mcp"
+        ],
+        "sessionVariables": {
+          "CHROME_PATH": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+        }
       },
       "remove": {
         "packages": [

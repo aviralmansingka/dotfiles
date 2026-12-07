@@ -82,10 +82,10 @@ rec {
   mkLinux =
     host:
     home-manager.lib.homeManagerConfiguration {
-      # google-chrome is unfree. The flag belongs where pkgs is instantiated,
-      # not in a module: a standalone Home Manager configuration evaluates one
-      # pkgs set, so `nixpkgs.config` in a module would be a second, ignored
-      # decision.
+      # Core carries unfree packages (terraform, _1password-cli). The flag
+      # belongs where pkgs is instantiated, not in a module: a standalone Home
+      # Manager configuration evaluates one pkgs set, so `nixpkgs.config` in a
+      # module would be a second, ignored decision.
       pkgs = import nixpkgs {
         system = systems.${host};
         config.allowUnfree = true;

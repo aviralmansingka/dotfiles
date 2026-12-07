@@ -39,6 +39,25 @@ let
   # environment (mission openbao-secret-delivery, S03). Every host gets it,
   # because every host has, or will have, an OpenBao access file.
   bao-exec = (import ../../lib/bao-exec.nix { inherit lib pkgs; }).package;
+
+  # The Playwright MCP server on CHROME_PATH (nix-common-core S06). It names no
+  # browser, so core stays browser-free: the platform layer sets CHROME_PATH.
+  playwright-mcp = pkgs.callPackage ../../pkgs/playwright-mcp.nix { };
+
+  # Merges agent-mcp/{claude.json,codex.toml} into the two CLIs' own config
+  # files at activation (the agentMcpServers step below). Not on PATH.
+  agent-mcp-merge = pkgs.writeShellApplication {
+    name = "agent-mcp-merge";
+    runtimeInputs = with pkgs; [
+      jq
+      coreutils
+      gawk
+      gnused
+      gnugrep
+      diffutils
+    ];
+    text = builtins.readFile ../../../scripts/agent-mcp-merge;
+  };
 in
 
 {
@@ -59,6 +78,7 @@ in
         tb-vim
         tasktrace
         bao-exec
+        playwright-mcp
       ]
       ++ lib.optional (rataflow-view != null) rataflow-view
       ++ (
@@ -197,22 +217,44 @@ in
     # copy on a pinned host (nix/modules/core/links.nix). These were the stow
     # packages git, nvim, tmux, starship, profile, gh-dash and tuicr; ./pi.nix
     # links the agents and pi packages, the platform layers the rest.
-    fleet.dotLinks =
-      # git and lazygit.
-      dotLink ".config/git" "git/.config/git"
-      // dotLink ".config/lazygit" "git/.config/lazygit"
-      // dotLink ".config/nvim" "nvim/.config/nvim"
-      # The global markdownlint config every project picks up (the nvim
-      # package's one root file).
-      // dotLink ".markdownlint-cli2.yaml" "nvim/.markdownlint-cli2.yaml"
-      // dotLink ".tmux.conf" "tmux/.tmux.conf"
-      // dotLink ".config/starship.toml" "starship/.config/starship.toml"
-      # Ubuntu's skeleton ships a ~/.profile, which would stop the first switch
-      # on a fresh host; the profile's copy replaces it.
-      // dotLinkWith { force = true; } ".profile" "profile/.profile"
-      // dotLink ".config/gh-dash" "gh-dash/.config/gh-dash"
-      // dotLink ".local/bin" "gh-dash/.local/bin"
-      // dotLink ".config/tuicr" "tuicr/.config/tuicr";
+    fleet.dotLinks = lib.mkMerge [
+      (
+        # git and lazygit. ssh-rewrite (the `insteadOf` that turns GitHub
+        # HTTPS URLs into SSH ones) is held back here and linked below on live
+        # hosts only: a fleet host has no GitHub SSH key, so the rewrite would
+        # break its HTTPS clones. The tracked config includes it by a relative
+        # path, which git resolves next to ~/.config/git/config and skips when
+        # the file is not there (scripts/test-nix-layers.sh `links`, L6).
+        builtins.removeAttrs (dotLink ".config/git" "git/.config/git") [ ".config/git/ssh-rewrite" ]
+        // dotLink ".config/lazygit" "git/.config/lazygit"
+        // dotLink ".config/nvim" "nvim/.config/nvim"
+        # The global markdownlint config every project picks up (the nvim
+        # package's one root file).
+        // dotLink ".markdownlint-cli2.yaml" "nvim/.markdownlint-cli2.yaml"
+        // dotLink ".tmux.conf" "tmux/.tmux.conf"
+        // dotLink ".config/starship.toml" "starship/.config/starship.toml"
+        # Ubuntu's skeleton ships a ~/.profile, which would stop the first switch
+        # on a fresh host; the profile's copy replaces it.
+        // dotLinkWith { force = true; } ".profile" "profile/.profile"
+        // dotLink ".config/gh-dash" "gh-dash/.config/gh-dash"
+        // dotLink ".local/bin" "gh-dash/.local/bin"
+        // dotLink ".config/tuicr" "tuicr/.config/tuicr"
+      )
+      # Live hosts only (a checkout, and so a GitHub SSH key: the macbook, the
+      # devbox, the homelab).
+      (lib.mkIf (config.fleet.dotfiles.mode == "live") (
+        dotLink ".config/git/ssh-rewrite" "git/.config/git/ssh-rewrite"
+      ))
+    ];
+
+    # The repository's MCP servers for Claude Code and Codex (today the one
+    # Playwright server, `playwright-mcp` above), merged into each CLI's own
+    # config on every switch: ~/.claude.json and ~/.codex/config.toml are
+    # rewritten by the CLIs themselves, so neither can be a link
+    # (scripts/agent-mcp-merge says exactly what is replaced and what is kept).
+    home.activation.agentMcpServers = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      run ${lib.getExe agent-mcp-merge} ${../../../agent-mcp/claude.json} ${../../../agent-mcp/codex.toml}
+    '';
 
     # Ghostty's terminfo entry is a compiled file, not a linked one. It used to be
     # a `tic` call in install.sh; the profile owns it now, so the activation

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# playwright-mcp: the Playwright MCP server, pointed at this host's browser.
+#
+# Claude Code and Codex start it by name (agent-mcp/claude.json,
+# agent-mcp/codex.toml); the Nix profile puts it on PATH on every host
+# (nix/pkgs/playwright-mcp.nix, from ../core). It owns the two decisions a
+# config file cannot make:
+#
+#   browser   --executable-path "$CHROME_PATH". The profile sets CHROME_PATH:
+#             nixpkgs chromium on Linux (nix/modules/linux), the Google Chrome
+#             app binary on the Mac (nix/modules/macbook). Unset, or not an
+#             executable file: exit 1 with a message, never a silent download
+#             of Playwright's own browser.
+#   headless  PLAYWRIGHT_MCP_HEADLESS=1 forces --headless, =0 forces headed.
+#             Otherwise: on Linux, headless when neither DISPLAY nor
+#             WAYLAND_DISPLAY is set (no display to draw on); on macOS, headed
+#             (a logged-in Mac has a window server, and a visible Chrome is
+#             how the owner watches an agent there).
+#
+# Every server also gets --isolated: the profile lives in memory, so two agent
+# sessions never fight over one profile lock and nothing is left on disk.
+# Any further argument is passed through to the server.
+#
+# The server version is pinned here and fetched by npx on first use (cached
+# under ~/.npm afterwards). scripts/test-playwright-mcp.sh proves the argv.
+set -euo pipefail
+
+PLAYWRIGHT_MCP_VERSION=0.0.86
+
+die() {
+  echo "playwright-mcp: $*" >&2
+  exit 1
+}
+
+chrome="${CHROME_PATH:-}"
+[ -n "$chrome" ] || die "CHROME_PATH is not set. The Nix profile sets it (open a new login shell after \`just switch\`), or export it to a Chrome/Chromium binary."
+[ -f "$chrome" ] && [ -x "$chrome" ] || die "CHROME_PATH is not an executable file: $chrome"
+
+case "${PLAYWRIGHT_MCP_HEADLESS:-}" in
+  1) headless=1 ;;
+  0) headless=0 ;;
+  "")
+    if [ "$(uname -s)" = Linux ] && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+      headless=1
+    else
+      headless=0
+    fi
+    ;;
+  *) die "PLAYWRIGHT_MCP_HEADLESS must be 1, 0 or unset, got: $PLAYWRIGHT_MCP_HEADLESS" ;;
+esac
+
+args=(--executable-path "$chrome" --isolated)
+[ "$headless" = 0 ] || args+=(--headless)
+
+exec npx -y "@playwright/mcp@$PLAYWRIGHT_MCP_VERSION" "${args[@]}" "$@"

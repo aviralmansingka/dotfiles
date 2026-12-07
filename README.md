@@ -105,6 +105,7 @@ both binaries from the Nix profile.
 | Package      | Description                                                                 |
 | ------------ | --------------------------------------------------------------------------- |
 | `aerospace`  | AeroSpace tiling window manager                                             |
+| `agent-mcp`  | Not linked: Claude Code and Codex MCP servers, merged in at activation      |
 | `agents`     | Shared agent skills                                                         |
 | `artifacts`  | Not linked: per-step mission evidence notes (`artifacts/<n>/step-<k>.md`)   |
 | `ghostty`    | Ghostty terminal emulator                                                   |
