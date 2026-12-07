@@ -57,6 +57,23 @@ func ParseArgs(argv []string) (Args, error) {
 			}
 		case "channels":
 			busSwitch = k == "private"
+		case "tail":
+			switch k {
+			case "re", "by", "label", "after", "last":
+				busValue = true
+			}
+		case "wait":
+			switch k {
+			case "re", "by", "label", "after", "timeout":
+				busValue = true
+			}
+		case "inbox":
+			switch k {
+			case "reason", "wait", "after", "limit", "through":
+				busValue = true
+			case "unread":
+				busSwitch = true
+			}
 		}
 		if booleans[k] || busSwitch {
 			if eq && val != "true" {

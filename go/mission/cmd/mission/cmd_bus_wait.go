@@ -1,0 +1,393 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/platform"
+	"mission.local/prototype/internal/ports/bus"
+)
+
+// tailBatch bounds one catch-up read, so a long backlog streams in pages.
+const tailBatch = 500
+
+// defaultWaitTimeout is how long wait blocks without --timeout.
+const defaultWaitTimeout = 30 * time.Minute
+
+// filterArgs repeats a read target and its filters for a next command.
+func filterArgs(a platform.Args) string {
+	var out string
+	if target := a.At(1); target != "" {
+		out += " " + shellQuote(target)
+	}
+	for _, flag := range []string{"re", "by", "label", "text"} {
+		for _, v := range a.Flags[flag] {
+			out += " --" + flag + " " + shellQuote(v)
+		}
+	}
+	return out
+}
+
+func positiveInt(a platform.Args, flag string) (int, error) {
+	n, err := strconv.Atoi(a.Get(flag))
+	if err != nil || n <= 0 {
+		return 0, mission.Problem("usage", "--%s requires a positive integer", flag)
+	}
+	return n, nil
+}
+
+func positiveDuration(a platform.Args, flag string) (time.Duration, error) {
+	d, err := time.ParseDuration(a.Get(flag))
+	if err != nil || d <= 0 {
+		return 0, mission.Problem("usage", "--%s requires a positive duration such as 30s or 10m, got %q", flag, a.Get(flag))
+	}
+	return d, nil
+}
+
+// runTail prints matching messages as they arrive until ctx ends. It starts
+// after --after, with the newest --last N, or at the current head.
+func runTail(ctx context.Context, s bus.Store, a platform.Args, w io.Writer) error {
+	f, err := cliReadFilter(a)
+	if err != nil {
+		return err
+	}
+	_, hasAfter := a.Flags["after"]
+	_, hasLast := a.Flags["last"]
+	if hasAfter && hasLast {
+		return mission.Problem("usage", "use either --after or --last, not both")
+	}
+	print := func(m bus.Message) error {
+		if a.Has("json") {
+			b, err := json.Marshal(m)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(w, "%s\n", b)
+			return err
+		}
+		_, err := io.WriteString(w, messageLine(m))
+		return err
+	}
+	cursor := f.After
+	if !hasAfter {
+		head, err := s.Head(ctx)
+		if err != nil {
+			return err
+		}
+		if hasLast {
+			n, err := positiveInt(a, "last")
+			if err != nil {
+				return err
+			}
+			last := f
+			last.Before, last.Limit = head+1, n
+			messages, err := s.Read(ctx, last)
+			if err != nil {
+				return err
+			}
+			for _, m := range messages {
+				if err := print(m); err != nil {
+					return err
+				}
+			}
+		}
+		cursor = head
+	}
+	for {
+		head, err := s.Head(ctx)
+		if err != nil {
+			return tailEnd(ctx, err)
+		}
+		f.After, f.Limit = cursor, tailBatch
+		messages, err := s.Read(ctx, f)
+		if err != nil {
+			return tailEnd(ctx, err)
+		}
+		for _, m := range messages {
+			if err := print(m); err != nil {
+				return err
+			}
+			cursor = m.ID
+		}
+		if len(messages) == tailBatch {
+			continue
+		}
+		// Every match up to head was printed, so the scan may skip to it.
+		cursor = max(cursor, head)
+		if _, err := s.Wait(ctx, cursor); err != nil {
+			return tailEnd(ctx, err)
+		}
+	}
+}
+
+// tailEnd treats an interrupt as the normal end of a stream.
+func tailEnd(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+// messageLine is the human form of one message: id, channel, thread, time,
+// author, labels, then the text with continuation lines indented.
+func messageLine(m bus.Message) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "#%d %s", m.ID, m.Channel)
+	if m.Re != 0 {
+		fmt.Fprintf(&b, " re #%d", m.Re)
+	}
+	fmt.Fprintf(&b, " %s %s", m.CreatedAt.Local().Format("15:04:05"), m.Author)
+	if len(m.Labels) > 0 {
+		keys := make([]string, 0, len(m.Labels))
+		for k := range m.Labels {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for i, k := range keys {
+			keys[i] = k + "=" + m.Labels[k]
+		}
+		fmt.Fprintf(&b, " [%s]", strings.Join(keys, " "))
+	}
+	b.WriteString(": ")
+	b.WriteString(strings.ReplaceAll(strings.TrimRight(m.Text, "\n"), "\n", "\n    "))
+	b.WriteString("\n")
+	return b.String()
+}
+
+// runWait blocks until a matching message exists after the cursor and
+// returns the first one, with a next command whose cursor is past it.
+func runWait(ctx context.Context, s bus.Store, a platform.Args, base string, out busResponse) error {
+	f, err := cliReadFilter(a)
+	if err != nil {
+		return err
+	}
+	timeout := defaultWaitTimeout
+	if _, has := a.Flags["timeout"]; has {
+		if timeout, err = positiveDuration(a, "timeout"); err != nil {
+			return err
+		}
+	}
+	cursor := f.After
+	if _, has := a.Flags["after"]; !has {
+		if cursor, err = s.Head(ctx); err != nil {
+			return err
+		}
+	}
+	next := func(after int64) string {
+		n := base + " wait" + filterArgs(a) + " --after " + strconv.FormatInt(after, 10)
+		if _, has := a.Flags["timeout"]; has {
+			n += " --timeout " + shellQuote(a.Get("timeout"))
+		}
+		return n
+	}
+	out["next"] = next(cursor)
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	for {
+		head, err := s.Head(waitCtx)
+		if err == nil {
+			f.After, f.Limit = cursor, 1
+			var messages []bus.Message
+			if messages, err = s.Read(waitCtx, f); err == nil && len(messages) > 0 {
+				out["message"], out["next"] = messages[0], next(messages[0].ID)
+				return nil
+			}
+		}
+		if err == nil {
+			// Nothing up to head matched, so a retry may start there.
+			cursor = max(cursor, head)
+			out["next"] = next(cursor)
+			_, err = s.Wait(waitCtx, cursor)
+		}
+		if err != nil {
+			return waitError(ctx, waitCtx, err, "no matching message within "+timeout.String())
+		}
+	}
+}
+
+// waitError names why a bounded wait ended: an interrupt, its timeout, or a
+// store failure.
+func waitError(parent, waitCtx context.Context, err error, timedOut string) error {
+	switch {
+	case parent.Err() != nil:
+		return mission.Problem("interrupted", "interrupted while waiting")
+	case errors.Is(waitCtx.Err(), context.DeadlineExceeded):
+		return mission.Problem("timeout", "%s", timedOut)
+	}
+	return err
+}
+
+func runInbox(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
+	out["next"] = base + " inbox --unread"
+	switch a.At(1) {
+	case "mark":
+		return inboxMark(ctx, s, a, actor, base, out)
+	case "follow", "unfollow":
+		if len(a.Pos) != 3 || !onlyGlobal(a) {
+			return mission.Problem("usage", "inbox %s CHANNEL|ID", a.At(1))
+		}
+		t, err := followTarget(a.At(2))
+		if err != nil {
+			return err
+		}
+		if a.At(1) == "follow" {
+			err = s.Follow(ctx, actor, t)
+		} else {
+			err = s.Unfollow(ctx, actor, t)
+		}
+		if err != nil {
+			return err
+		}
+		out["target"], out["next"] = t, base+" inbox follows"
+		return nil
+	case "follows":
+		if len(a.Pos) != 2 || !onlyGlobal(a) {
+			return mission.Problem("usage", "inbox follows takes no arguments")
+		}
+		follows, err := s.Follows(ctx, actor)
+		if err == nil {
+			out["follows"] = jsonList(follows)
+		}
+		return err
+	case "":
+	default:
+		return mission.Problem("usage", "unknown inbox command %q; use mark, follow, unfollow, or follows", a.At(1))
+	}
+	if a.Has("through") {
+		return mission.Problem("usage", "--through belongs to inbox mark")
+	}
+	q := bus.InboxQuery{Actor: actor, UnreadOnly: a.Has("unread"), Reason: a.Get("reason")}
+	if _, has := a.Flags["reason"]; has {
+		if err := bus.ValidReason(q.Reason); err != nil {
+			return err
+		}
+	}
+	if _, has := a.Flags["after"]; has && a.Get("after") != "0" {
+		id, err := positiveID(a.Get("after"), "--after")
+		if err != nil {
+			return err
+		}
+		q.After = id
+	}
+	if _, has := a.Flags["limit"]; has {
+		n, err := positiveInt(a, "limit")
+		if err != nil {
+			return err
+		}
+		q.Limit = n
+	}
+	var wait time.Duration
+	if _, has := a.Flags["wait"]; has {
+		var err error
+		if wait, err = positiveDuration(a, "wait"); err != nil {
+			return err
+		}
+	}
+	next := func(after int64) string {
+		n := base + " inbox"
+		if q.UnreadOnly {
+			n += " --unread"
+		}
+		for _, flag := range []string{"reason", "wait", "limit"} {
+			if _, has := a.Flags[flag]; has {
+				n += " --" + flag + " " + shellQuote(a.Get(flag))
+			}
+		}
+		if after > 0 {
+			n += " --after " + strconv.FormatInt(after, 10)
+		}
+		return n
+	}
+	out["next"] = next(q.After)
+	waitCtx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	for {
+		head, err := s.Head(ctx)
+		if err != nil {
+			return err
+		}
+		entries, err := s.Inbox(ctx, q)
+		if err != nil {
+			return err
+		}
+		if len(entries) > 0 || wait == 0 {
+			out["entries"] = jsonList(entries)
+			if len(entries) > 0 {
+				out["next"] = next(entries[len(entries)-1].Message.ID)
+			}
+			return nil
+		}
+		// Fan-out commits with its message, so a new head can carry new entries.
+		if _, err := s.Wait(waitCtx, head); err != nil {
+			if ctx.Err() == nil && errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
+				out["entries"], out["timed_out"] = []bus.InboxEntry{}, true
+				return nil
+			}
+			return waitError(ctx, waitCtx, err, "")
+		}
+	}
+}
+
+// onlyGlobal reports whether a carries no options beyond --as and --json.
+func onlyGlobal(a platform.Args) bool {
+	for k := range a.Flags {
+		if k != "as" && k != "json" {
+			return false
+		}
+	}
+	return true
+}
+
+func followTarget(arg string) (bus.FollowTarget, error) {
+	if decimal(arg) {
+		id, err := positiveID(arg, "thread id")
+		return bus.FollowTarget{Thread: id}, err
+	}
+	return bus.FollowTarget{Channel: arg}, bus.ValidChannel(arg)
+}
+
+// inboxMark marks one entry read (or unread), or every entry through an id.
+func inboxMark(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
+	for k := range a.Flags {
+		if k != "as" && k != "json" && k != "through" && k != "unread" {
+			return mission.Problem("usage", "inbox mark takes only --through or --unread, not --%s", k)
+		}
+	}
+	_, through := a.Flags["through"]
+	var n int
+	var err error
+	switch {
+	case through && (len(a.Pos) != 2 || a.Has("unread")):
+		return mission.Problem("usage", "inbox mark --through ID takes no other id and no --unread")
+	case through:
+		var id int64
+		if id, err = positiveID(a.Get("through"), "--through"); err != nil {
+			return err
+		}
+		n, err = s.MarkReadThrough(ctx, actor, id)
+	case len(a.Pos) != 3:
+		return mission.Problem("usage", "inbox mark ID [--unread] | inbox mark --through ID")
+	default:
+		var id int64
+		if id, err = positiveID(a.At(2), "message id"); err != nil {
+			return err
+		}
+		if a.Has("unread") {
+			n, err = s.MarkUnread(ctx, actor, []int64{id})
+		} else {
+			n, err = s.MarkRead(ctx, actor, []int64{id})
+		}
+	}
+	if err == nil {
+		out["changed"], out["next"] = n, base+" inbox --unread"
+	}
+	return err
+}

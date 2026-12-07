@@ -167,8 +167,10 @@ type InboxEntry struct {
 type InboxQuery struct {
 	Actor      string
 	UnreadOnly bool
-	After      int64
-	Limit      int
+	// Reason keeps only entries with this reason; empty keeps every reason.
+	Reason string
+	After  int64
+	Limit  int
 }
 
 // FollowTarget is exactly one of a channel path or a thread root id.
@@ -259,6 +261,15 @@ func ValidLabels(labels map[string]string, reserved bool) error {
 		}
 	}
 	return nil
+}
+
+// ValidReason reports whether r is an inbox reason.
+func ValidReason(r string) error {
+	switch r {
+	case ReasonMention, ReasonThread, ReasonChannel:
+		return nil
+	}
+	return fmt.Errorf("%w: inbox reason %q (want mention, thread, or channel)", ErrInvalid, r)
 }
 
 // ValidTarget checks that t names exactly one well-formed target.

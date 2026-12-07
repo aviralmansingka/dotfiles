@@ -567,6 +567,13 @@ func (s *Store) Inbox(ctx context.Context, q bus.InboxQuery) ([]bus.InboxEntry, 
 	if q.UnreadOnly {
 		query += ` AND read_at IS NULL`
 	}
+	if q.Reason != "" {
+		if err := bus.ValidReason(q.Reason); err != nil {
+			return nil, err
+		}
+		query += ` AND reason = ?`
+		args = append(args, q.Reason)
+	}
 	if q.After > 0 {
 		query += ` AND message > ?`
 		args = append(args, q.After)

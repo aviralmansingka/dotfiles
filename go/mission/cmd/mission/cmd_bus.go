@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/domain/mission"
@@ -20,6 +22,16 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
   mission reply ID TEXT [same options as post]
   mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
       [--text S] [--after ID] [--before ID] [--limit N] [--mark]
+  mission tail [CHANNEL|CHANNEL/|ID] [read filters] [--after ID | --last N] [--json]
+      Stream matching messages until interrupted: one text line each, or one
+      JSON message per line with --json. Starts at the newest message.
+  mission wait [CHANNEL|CHANNEL/|ID] [read filters] [--after ID] [--timeout 30m]
+      Block until a matching message exists after the cursor (default: now) and
+      print it; data.next waits for the one after it. Exits 1 on timeout.
+  mission inbox [--unread] [--reason mention|thread|channel] [--wait D]
+      [--after ID] [--limit N]    --wait blocks up to D while the result is empty
+  mission inbox mark ID [--unread] | inbox mark --through ID
+  mission inbox follow|unfollow CHANNEL|ID | inbox follows
 
   --as PROFILE overrides $MISSION_ACTOR; identity is $USER/PROFILE or $USER.
   A trailing slash reads a channel and its descendants. An ID reads its thread.
@@ -28,14 +40,16 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
   Private channels are hidden from listings, not protected from reads or posts.
   --file supplies text (or appends it after TEXT); use a regular file up to 1 MiB.
   @profile mentions $USER/profile. Wrap literal @tokens in backticks.
-  All bus commands return JSON. data.next continues the read.
+  Mentions land in the inbox as mention; replies in a thread you posted in or
+  follow as thread; posts in a channel you follow as channel (strongest wins).
+  Bus commands return JSON (tail streams lines). data.next continues the read.
 `
 
 type busResponse map[string]any
 
 func isBusCommand(verb string) bool {
 	switch verb {
-	case "whoami", "actors", "channels", "post", "reply", "read":
+	case "whoami", "actors", "channels", "post", "reply", "read", "tail", "wait", "inbox":
 		return true
 	}
 	return false
@@ -76,12 +90,21 @@ func cmdBus(a platform.Args, parseErr error) int {
 		return emit(out, nil)
 	}
 
-	ctx := context.Background()
+	// tail and the waiting verbs end cleanly on an interrupt.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	s, err := sqlitebus.OpenDefault(ctx)
 	if err != nil {
 		return emit(out, busCLIError(err))
 	}
 	defer s.Close()
+	if a.At(0) == "tail" {
+		// tail owns stdout once it starts; only a startup error is an envelope.
+		if err := runTail(ctx, s, a, os.Stdout); err != nil {
+			return emit(out, busCLIError(err))
+		}
+		return 0
+	}
 	return emit(out, busCLIError(runBus(ctx, s, a, actor, base, out)))
 }
 
@@ -161,6 +184,10 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 		}
 		out["messages"], out["next"] = jsonList(messages), readNext(base, a, f)
 		return nil
+	case "wait":
+		return runWait(ctx, s, a, base, out)
+	case "inbox":
+		return runInbox(ctx, s, a, actor, base, out)
 	}
 	return mission.Problem("usage", "unknown bus command %q", a.At(0))
 }
@@ -264,7 +291,7 @@ func cliPost(ctx context.Context, s bus.Store, a platform.Args, actor string) (b
 func cliReadFilter(a platform.Args) (bus.ReadFilter, error) {
 	f := bus.ReadFilter{Author: a.Get("by"), Text: a.Get("text")}
 	if len(a.Pos) > 2 {
-		return f, mission.Problem("usage", "read [CHANNEL|CHANNEL/|ID]")
+		return f, mission.Problem("usage", "%s [CHANNEL|CHANNEL/|ID]", a.At(0))
 	}
 	target := a.At(1)
 	switch {

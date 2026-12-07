@@ -327,6 +327,12 @@ func inbox(t *testing.T, f Factory) {
 	r2 := post(t, s, bus.PostInput{Re: root.ID, ReplyTo: reply.ID, Author: "ana", Text: "thanks"})
 	check("dee", map[int64]string{root.ID: bus.ReasonMention, r2.ID: bus.ReasonThread})
 	check("bo/pi", map[int64]string{root.ID: bus.ReasonMention, r2.ID: bus.ReasonThread})
+	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "dee", Reason: bus.ReasonThread})).get(t); len(got) != 1 || got[0].Message.ID != r2.ID {
+		t.Fatalf("inbox(dee, thread) = %+v", got)
+	}
+	if _, err := s.Inbox(ctx, bus.InboxQuery{Actor: "dee", Reason: "dm"}); !errors.Is(err, bus.ErrInvalid) {
+		t.Fatalf("unknown reason: %v", err)
+	}
 
 	if n := ok(s.MarkRead(ctx, "cy", []int64{reply.ID})).get(t); n != 1 {
 		t.Fatalf("MarkRead one = %d", n)
