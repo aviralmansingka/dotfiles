@@ -67,6 +67,14 @@ in
       # longer supplies.
       fleet.services.fleetProvision.enable = false;
 
+      # Pi reads OPENGATEWAY_API_KEY through bao-exec, from
+      # `secret/data/shared/opengateway` (`pi/.pi/agent/models.json` names the
+      # variable, never the value). The host-homelab policy grants that one
+      # shared path (`hostSharedReads` in nix/services/openbao.nix). Until the
+      # owner writes the KV entry, `pi` on the lab exits 73 (not found) instead
+      # of starting.
+      fleet.pi.openGatewayKvPath = "shared/opengateway";
+
       # The three units that used to read a plaintext env file under ~/.config
       # now read a sops-deployed copy. One sops key per file, holding that
       # file's whole text, so the unit contract does not change: systemd still
@@ -93,12 +101,11 @@ in
         # Sourced from ~/.zshenv below so every shell — interactive pi sessions
         # and ssh commands alike — carries the key.
         "pi-mcp-oauth.env".mode = "0400";
-        # The Open Gateway key: `pi/.pi/agent/models.json` names it as
-        # `$OPENGATEWAY_API_KEY`, so the model entry carries the variable name
-        # and never the value. Unlike the files above, no shell sources this
-        # one — the Pi wrapper (`nix/packages/pi`, wired by
-        # `nix/modules/linux/pi.nix`) is its only reader, so exactly one process
-        # ever holds the value.
+        # The Open Gateway key's former home. Since S03 of
+        # openbao-secret-delivery the Pi wrapper reads the key from OpenBao
+        # (`fleet.pi.openGatewayKvPath` above), so nothing reads this file any
+        # more. It stays declared until the owner retires it (after C02 and
+        # S04); deleting it is not this step's call.
         "pi-opengateway.env".mode = "0400";
         # The two OpenBao keys are custody material, not unit environment:
         # `openbao-init.json` is `bao operator init`'s output (five unseal

@@ -37,6 +37,13 @@ loopback port, runs the script and the template against it, and kills it.
   and the bound CIDR. The token reads its own path (200), but gets 403 on
   homelab's path, the fleet's `secret/data/hosts/devbox`, a list of its own
   tree, and minting a SecretID.
+- **Shared paths (S03).** The suite renders each policy as `openbao.nix` does:
+  the template, plus the exact paths `nix/services/openbao-host-shared.json`
+  grants that host. A devbox login gets 403 on `shared/opengateway`, both data
+  and metadata. A token with exactly `host-homelab` reads both (200). It gets
+  403 on another shared path and on a list of `shared/`. `host-homelab` names
+  exactly that one extra pair, and `host-macbook` names none. Every grant in the
+  JSON is an exact path.
 - **CIDR binding.** homelab's credential, bound to a tailnet /32, is refused
   from 127.0.0.1 (400, "source address … unauthorized").
 - **Fleet service token.** The `fleetProvisionServicePolicy` text of
@@ -69,13 +76,13 @@ nixpkgs#openbao`). The `bao-rotate` section also needs `sops` and
 
 ## Runtime and SLA
 
-About 6 s. Loopback only, temp dirs only (HOME is pointed at one, so no token
+About 8 s. Loopback only, temp dirs only (HOME is pointed at one, so no token
 helper file lands in the real one), no real host, no sops file in the repo.
 Budget is 60 s.
 
 ## Coverage result
 
-68/68 pass with OpenBao 2.7.3 (nixpkgs pins 2.7.2). Each of these breaks
+77/77 pass with OpenBao 2.7.3 (nixpkgs pins 2.7.2). Each of these breaks
 fails it with named checks: token_max_ttl set to 1h, the CIDR bindings dropped
 (converge passes, and `mint` refuses the unbound role), the policy widened
 to `secret/data/host/*` with `list`, and the fleet service grant widened back

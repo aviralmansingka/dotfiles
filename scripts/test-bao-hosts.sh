@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Paths: nix/services/openbao-hosts.sh nix/services/openbao-host-policy.hcl nix/services/openbao.nix scripts/bao-rotate.py scripts/sops-import-env.py scripts/test-bao-hosts.sh docs/ci-tests/bao-hosts.md
+# Paths: nix/services/openbao-hosts.sh nix/services/openbao-host-policy.hcl nix/services/openbao-host-shared.json nix/services/openbao.nix scripts/bao-rotate.py scripts/sops-import-env.py scripts/test-bao-hosts.sh docs/ci-tests/bao-hosts.md
 #
 # bao-hosts suite: the per-host AppRoles of mission openbao-secret-delivery S02,
 # proved against a REAL OpenBao. It starts one throwaway `bao server -dev` on a
@@ -26,6 +26,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="$REPO/nix/services/openbao-hosts.sh"
 TEMPLATE="$REPO/nix/services/openbao-host-policy.hcl"
+SHARED="$REPO/nix/services/openbao-host-shared.json"
 STRICT="${STRICT:-0}"
 
 PASS=0
@@ -95,8 +96,19 @@ if [ "$up" != 1 ]; then
 fi
 echo "bao-hosts: $("$BAO" version | head -1), dev server on $BAO_ADDR"
 
+# The policy as nix/services/openbao.nix renders it: the template, then one
+# read-only data+metadata pair per shared path openbao-host-shared.json grants.
+render_policy() {
+  local p
+  sed "s/@HOST@/$1/g" "$TEMPLATE"
+  while IFS= read -r p; do
+    printf '\n# Shared path, granted to this host in nix/services/openbao-host-shared.json.\n'
+    printf 'path "secret/data/%s" {\n  capabilities = ["read"]\n}\n' "$p"
+    printf 'path "secret/metadata/%s" {\n  capabilities = ["read"]\n}\n' "$p"
+  done < <(jq -r --arg h "$1" '.[$h] // [] | .[]' "$SHARED")
+}
 for h in devbox homelab macbook; do
-  sed "s/@HOST@/$h/g" "$TEMPLATE" >"$tmp/policies/host-$h.hcl"
+  render_policy "$h" >"$tmp/policies/host-$h.hcl"
 done
 
 # A stand-in `tailscale` for the resolution path: `ip -4 macbook` answers one
@@ -244,6 +256,30 @@ check "devbox reads its own metadata (200)" [ "$(get secret/metadata/host/devbox
 check "devbox reading homelab's path gets 403" [ "$(get secret/data/host/homelab/probe)" = 403 ]
 check "devbox reading the fleet's hosts/devbox tree gets 403" \
   [ "$(get secret/data/hosts/devbox/canary)" = 403 ]
+# S03: the Open Gateway key is a shared path, granted to homelab alone (S05
+# extends it). Devbox's own login is denied; homelab's policy is proved with a
+# token carrying exactly host-homelab, since its role is bound to a /32 this
+# test never connects from.
+rootbao kv put secret/shared/opengateway OPENGATEWAY_API_KEY=probe >/dev/null
+check "devbox reading shared/opengateway gets 403" [ "$(get secret/data/shared/opengateway)" = 403 ]
+check "devbox reading shared/opengateway's metadata gets 403" [ "$(get secret/metadata/shared/opengateway)" = 403 ]
+rootbao token create -policy=host-homelab -no-default-policy -ttl=5m -field=token >"$tmp/hl.token"
+{ printf 'X-Vault-Token: '; cat "$tmp/hl.token"; printf '\n'; } >"$tmp/hl.hdr"
+rm -f -- "$tmp/hl.token"
+hl_get() { curl -sS -o /dev/null -w '%{http_code}' -H @"$tmp/hl.hdr" "$BAO_ADDR/v1/$1"; }
+check "host-homelab reads shared/opengateway (200)" [ "$(hl_get secret/data/shared/opengateway)" = 200 ]
+check "host-homelab reads shared/opengateway's metadata (200)" [ "$(hl_get secret/metadata/shared/opengateway)" = 200 ]
+rootbao kv put secret/shared/other v=1 >/dev/null
+check "host-homelab gets 403 on any other shared path" [ "$(hl_get secret/data/shared/other)" = 403 ]
+check "host-homelab cannot list shared/ (403)" [ "$(hl_get 'secret/metadata/shared?list=true')" = 403 ]
+rm -f -- "$tmp/hl.hdr"
+check "policy host-homelab adds exactly the shared opengateway pair" \
+  [ "$(policy_paths homelab)" = "secret/data/host/homelab/* secret/metadata/host/homelab/* auth/token/lookup-self secret/data/shared/opengateway secret/metadata/shared/opengateway " ]
+check "policy host-macbook has no shared path yet" \
+  [ "$(policy_paths macbook)" = "secret/data/host/macbook/* secret/metadata/host/macbook/* auth/token/lookup-self " ]
+check "every shared grant is an exact path (no glob)" \
+  jqe '[.[][]] | all(test("^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$") and (contains("..") | not))' "$SHARED"
+
 check "devbox cannot list its own tree (403)" \
   [ "$(get 'secret/metadata/host/devbox?list=true')" = 403 ]
 check "devbox cannot mint itself a SecretID (403)" \

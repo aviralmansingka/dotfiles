@@ -463,6 +463,24 @@ working. The first rotate for a host creates its file, but only once its
 and when a file has no rule, so commit the rule and the file together. When a
 host's tailnet IP changes: run `converge`, then `bao-rotate`.
 
+## Reading a secret: `bao-exec`
+
+`bao-exec PATH -- COMMAND` logs in with the host's access file and reads
+`secret/data/PATH`. It exports that entry's keys into COMMAND's environment
+alone, then execs COMMAND. The package is `nix/packages/bao-exec`, and it is in
+every profile.
+
+| | |
+| --- | --- |
+| Address | `BAO_EXEC_ADDR`, else `BAO_ADDR`. With neither set, it refuses to run. The Nix wrappers set `BAO_EXEC_ADDR=https://homelab.tail1b3b66.ts.net:8200` (`nix/lib/bao-exec.nix`) on every host, the lab included: the host roles are bound to the tailnet /32 that Serve forwards. `BAO_EXEC_ADDR` is stripped from the child, so the session's `BAO_ADDR` reaches the child unchanged. |
+| Access file | `BAO_EXEC_CREDENTIAL_FILE`, default `~/.config/sops-nix/secrets/openbao-approle.json` (`{"role_id","secret_id"}`, above). |
+| Child | Gets only the entry's keys, which must be valid identifiers that are not reserved (`PATH`, `LD_*`, `BAO_*`, `VAULT_*`, …). `BAO_TOKEN`, `VAULT_TOKEN` and `BAO_EXEC_*` are removed. The login body and the token travel as files in a 0700 `mktemp -d` dir, removed before exec. |
+| Failure | Exits non-zero with `bao-exec: <address>: <cause>; not running <command>`, within 10 s, and never runs the command. The codes are 64 usage, 65 no access file, 66 malformed access file, 69 unreachable (including a 502 from Serve when OpenBao is stopped), 70 sealed, 71 login denied, 72 read denied (403), 73 not found (404), 74 empty entry, 75 bad key or value, 76 unexpected answer, and 77 no temp dir. |
+| Units | `(import nix/lib/bao-exec.nix { inherit lib pkgs; }).service { path; command; }` gives `ExecStart = bao-exec PATH -- COMMAND`, `Restart=on-failure`, `RestartSec=10`, and a start limit (300 s / 40) that a 10 s retry loop never reaches, so a unit keeps retrying through an outage. |
+| Shared paths | A host reads its own `host/<name>/*` tree. Any other path is an exact grant in `nix/services/openbao-host-shared.json`, rendered into `host-<name>` and loaded by `openbao-hosts converge`. Today the only grant is homelab's `shared/opengateway`, the key Pi's wrapper reads. |
+
+The offline proof is `scripts/test-bao-exec.sh` (`docs/ci-tests/bao-exec.md`).
+
 ## Open items
 
 Recorded here because they are the operator's, not the code's:

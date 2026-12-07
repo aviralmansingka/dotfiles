@@ -105,8 +105,8 @@ the UEFI boot setup (systemd-boot with `boot.loader.efi.canTouchEfiVariables =
 false`, because the EC2 Nitro firmware keeps no EFI variables; see "Probe
 proof" for the measurement), the two filesystems the hand-partitioned disk
 carries by label (`/` ext4 on label `nixos`, `/boot` the vfat ESP on label
-`ESP`), and the probe user. It sets `fleet.services.enableUnits = false` for the
-same reason `nix/modules/remote/probe.nix` does.
+`ESP`), and the probe user. Like the probe's home profile, it stacks no
+control-plane layer, so the user units ship with no WantedBy.
 
 The per-host modules for the two real hosts arrive with their cutovers, not with
 S02: the planned NixOS homelab module owns `hardware.nvidia` (the RTX 3060 is
