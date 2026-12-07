@@ -199,6 +199,15 @@ func ValidateRemoteFlakeRef(ref string) error {
 	return nil
 }
 
+// PinnedFlakeRevision returns the commit a remote reference pins: the `rev=`
+// query parameter of a URL, or the final path segment of a forge shorthand. It
+// reads the part before any fragment and reports false when nothing is pinned.
+// A reference ValidateRemoteFlakeRef accepted always has one.
+func PinnedFlakeRevision(ref string) (string, bool) {
+	target, _, _ := strings.Cut(ref, "#")
+	return remoteFlakeRev(target)
+}
+
 // remoteFlakeRev extracts the revision a fully qualified reference pins: the
 // `rev=` query parameter, or the final path segment of a forge shorthand. It
 // reports false when the location names no revision at all.

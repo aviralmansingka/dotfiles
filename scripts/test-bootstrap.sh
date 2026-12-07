@@ -21,7 +21,7 @@ fail() { echo "FAIL $1: ${2:-}"; FAIL=$((FAIL + 1)); }
 # A PATH with only what bootstrap.sh needs from the system: no real nix.
 SYS="$TMP/sys"
 mkdir -p "$SYS"
-for tool in sh cat cp mkdir dirname mktemp rm grep sed id uname tee env pwd printf test; do
+for tool in sh cat cp mkdir dirname mktemp rm grep sed id uname tee env pwd printf test sha256sum; do
   src="$(PATH=/usr/bin:/bin command -v "$tool" || true)"
   [ -n "$src" ] && [ "${src#/}" != "$src" ] && ln -sf "$src" "$SYS/$tool"
 done
@@ -51,22 +51,37 @@ esac
 STUB
 chmod +x "$NIXSTUB/nix"
 
-# curl: records argv, writes the fake installer to the -o path.
-cat >"$STUB/curl" <<STUB
-#!/bin/sh
-printf 'curl %s\n' "\$*" >>"\$LOG"
-out=""
-while [ \$# -gt 0 ]; do
-  [ "\$1" = -o ] && out="\$2"
-  shift
-done
-cat >"\$out" <<'INSTALLER'
+# The fake installer: "installs" the nix stub and, like the upstream one,
+# rewrites nix.conf with only build-users-group.
+INSTALLER="$TMP/installer.sh"
+cat >"$INSTALLER" <<INSTALLER
 printf 'installer %s\n' "\$*" >>"\$LOG"
 mkdir -p "\$FLEET_NIX_DEFAULT_PROFILE/bin"
 cp "$NIXSTUB/nix" "\$FLEET_NIX_DEFAULT_PROFILE/bin/nix"
-# The upstream installer rewrites nix.conf with only build-users-group.
 printf 'build-users-group = nixbld\n' >"\$FLEET_NIX_CONF"
 INSTALLER
+INSTALLER_SHA="$(sha256sum <"$INSTALLER")"
+INSTALLER_SHA="${INSTALLER_SHA%% *}"
+WRONG_SHA="0000000000000000000000000000000000000000000000000000000000000000"
+
+# curl: records argv; a *.sha256 URL gets STUB_PUBLISHED_SHA (default: the fake
+# installer's real digest), anything else gets the fake installer.
+cat >"$STUB/curl" <<STUB
+#!/bin/sh
+printf 'curl %s\n' "\$*" >>"\$LOG"
+out=""; url=""
+while [ \$# -gt 0 ]; do
+  case "\$1" in
+  -o) out="\$2"; shift ;;
+  -*) ;;
+  *) url="\$1" ;;
+  esac
+  shift
+done
+case "\$url" in
+*.sha256) printf '%s' "\${STUB_PUBLISHED_SHA-$INSTALLER_SHA}" >"\$out" ;;
+*) cp "$INSTALLER" "\$out" ;;
+esac
 STUB
 chmod +x "$STUB/curl"
 
@@ -86,6 +101,8 @@ run() {
     FLEET_NIX_DEFAULT_PROFILE="$nixp" FLEET_NIX_CONF="$conf" \
     ${STUB_EVAL_OK:+STUB_EVAL_OK="$STUB_EVAL_OK"} \
     ${BOOTSTRAP_SKIP_SWITCH:+BOOTSTRAP_SKIP_SWITCH="$BOOTSTRAP_SKIP_SWITCH"} \
+    FLEET_NIX_INSTALLER_SHA256="${PIN_SHA-$INSTALLER_SHA}" \
+    ${STUB_PUBLISHED_SHA+STUB_PUBLISHED_SHA="$STUB_PUBLISHED_SHA"} \
     "$SYS/sh" "$BOOT" "$@" >"$TMP/out" 2>"$TMP/err"
   RC=$?
 }
@@ -125,8 +142,10 @@ t="fresh host"
 if [ "$RC" -ne 0 ]; then
   fail "$t" "exit $RC: $(cat "$TMP/err")"
 else
-  grep -qx 'curl -fsSL https://nixos.org/nix/install -o .*' "$LOG" &&
-    pass "$t: fetches the upstream installer" || fail "$t: installer fetch" "$(cat "$LOG")"
+  grep -qx 'curl -fsSL https://releases.nixos.org/nix/nix-[0-9.]*/install -o .*' "$LOG" &&
+    grep -qx 'curl -fsSL https://releases.nixos.org/nix/nix-[0-9.]*/install.sha256 -o .*' "$LOG" &&
+    pass "$t: fetches the versioned upstream installer and its published sha256" ||
+    fail "$t: installer fetch" "$(cat "$LOG")"
   grep -qx 'installer --daemon --yes' "$LOG" &&
     pass "$t: runs it multi-user, non-interactive" || fail "$t: installer argv" "$(cat "$LOG")"
   [ "$(grep -c '^experimental-features' "$CONF")" = 1 ] &&
@@ -195,7 +214,27 @@ else
   fail "skip switch" "exit $RC, log [$(cat "$LOG")]"
 fi
 
-# (8) Static rules: POSIX sh shebang, no xtrace, install.sh delegates.
+# (8) Checksum refusals: a pinned digest the download does not match, a
+# published sha256 that disagrees with the pin, and an empty published file
+# each stop the run before the installer executes: no installer call, no Nix,
+# no profile file, no switch.
+checksum_case() { # <label> <stderr pattern>
+  local label="$1" want="$2"
+  H="$TMP/h-sum-$label"; NP="$TMP/np-sum-$label"; CONF="$TMP/conf-sum-$label"
+  mkdir -p "$H"
+  run "$H" "$NP" "$CONF" fleet
+  if [ "$RC" -ne 0 ] && ! grep -q '^installer ' "$LOG" && [ ! -e "$NP/bin/nix" ] &&
+    [ ! -e "$H/.config/fleet/profile" ] && ! grep -q ' run ' "$LOG" && grep -q "$want" "$TMP/err"; then
+    pass "checksum $label: aborts before the installer runs (exit $RC)"
+  else
+    fail "checksum $label" "exit $RC, log [$(cat "$LOG")], err $(cat "$TMP/err")"
+  fi
+}
+PIN_SHA="$WRONG_SHA" checksum_case mismatch 'checksum mismatch'
+STUB_PUBLISHED_SHA="$WRONG_SHA" checksum_case published 'published Nix installer sha256'
+STUB_PUBLISHED_SHA="" checksum_case empty 'sha256 is empty'
+
+# (9) Static rules: POSIX sh shebang, no xtrace, install.sh delegates.
 if head -n1 "$BOOT" | grep -qx '#!/bin/sh' && ! grep -qE '^[^#]*set -[a-z]*x' "$BOOT"; then
   pass "static: #!/bin/sh and no set -x"
 else

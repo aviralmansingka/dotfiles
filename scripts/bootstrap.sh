@@ -9,8 +9,9 @@
 # FLAKE_REF defaults to the checkout that holds this script; the provisioner
 # passes a pinned github revision. Steps, each skipped when already done:
 #
-#   1. install Nix when absent: the upstream multi-user installer on Linux (the
-#      one ops/provision uses), Determinate Nix on macOS (what install.sh used);
+#   1. install Nix when absent: the upstream multi-user installer on Linux,
+#      pinned to one release and checked against its sha256 before it runs,
+#      Determinate Nix on macOS (what install.sh used);
 #   2. restore `experimental-features` in /etc/nix/nix.conf when Nix cannot run
 #      flake commands, guarded by grep so it is never appended twice;
 #   3. write PROFILE to ~/.config/fleet/profile (FLEET_PROFILE_FILE overrides),
@@ -21,15 +22,24 @@
 #
 # BOOTSTRAP_SKIP_SWITCH=1 stops after step 3 (install.sh --stow-only uses it).
 # This script reads no secret file and prints no environment; it never runs
-# with `set -x`. POSIX sh: the provisioner runs it from cloud-init's dash.
+# with `set -x`. POSIX sh: the provisioner runs it with Ubuntu's /bin/sh (dash).
 set -eu
 
 VALID_PROFILES="macbook devbox homelab fleet"
 NIX_FEATURES="nix-command flakes"
-NIX_LINUX_INSTALLER="https://nixos.org/nix/install"
+# The Linux installer is one release, never "latest": the versioned script and
+# the sha256 the release publishes beside it. NIX_LINUX_INSTALLER_SHA256 is the
+# pinned digest of that script; it is the authority. The published .sha256 is
+# fetched too and must agree with it, so a stale pin or a re-cut release stops
+# the bring-up instead of either side winning silently. The installer then
+# checks the Nix tarball it downloads against hashes embedded in itself.
+NIX_VERSION="2.28.3"
+NIX_LINUX_INSTALLER="https://releases.nixos.org/nix/nix-$NIX_VERSION/install"
 NIX_DARWIN_INSTALLER="https://install.determinate.systems/nix"
-# Overridable for the offline test only: where the multi-user profile lives and
-# which nix.conf the restore guards.
+# Overridable for the offline test only: the installer digest (a stub installer
+# has its own), where the multi-user profile lives and which nix.conf the
+# restore guards.
+NIX_LINUX_INSTALLER_SHA256="${FLEET_NIX_INSTALLER_SHA256:-46b8d7165dceb471f4346366b3a93f1009407b99729b843b8664918f4cc800a0}"
 NIX_DEFAULT_PROFILE="${FLEET_NIX_DEFAULT_PROFILE:-/nix/var/nix/profiles/default}"
 NIX_CONF="${FLEET_NIX_CONF:-/etc/nix/nix.conf}"
 
@@ -41,7 +51,7 @@ usage() {
 }
 
 case "${1:-}" in
--h | --help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+-h | --help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
 [ $# -ge 1 ] && [ $# -le 2 ] || usage
 
@@ -62,6 +72,24 @@ fi
 : "${HOME:?HOME must be set}"
 USER="${USER:-$(id -un)}"
 export HOME USER
+
+# verify_installer FILE SUMFILE: FILE's sha256 must equal the pinned digest, and
+# the published SUMFILE must name the same digest. Any mismatch, or an empty
+# file, ends the run before the installer is executed.
+verify_installer() {
+  [ -s "$1" ] || die "the Nix installer download is empty; refusing to run it"
+  [ -s "$2" ] || die "the published Nix installer sha256 is empty; refusing to run the installer"
+  actual="$(sha256sum <"$1")"
+  actual="${actual%% *}"
+  published=""
+  read -r published _ <"$2" || [ -n "$published" ] || die "cannot read the published Nix installer sha256"
+  if [ "$actual" != "$NIX_LINUX_INSTALLER_SHA256" ]; then
+    die "Nix installer checksum mismatch: got $actual, pinned $NIX_LINUX_INSTALLER_SHA256 (nix-$NIX_VERSION); refusing to run it"
+  fi
+  if [ "$published" != "$NIX_LINUX_INSTALLER_SHA256" ]; then
+    die "published Nix installer sha256 $published does not match the pinned $NIX_LINUX_INSTALLER_SHA256 (nix-$NIX_VERSION); refusing to run it"
+  fi
+}
 
 # Root runs privileged steps directly; anyone else goes through sudo.
 as_root() {
@@ -90,9 +118,10 @@ else
     sh "$tmp/nix-install.sh" install macos --no-confirm
     ;;
   *)
-    say "installing Nix (upstream multi-user installer)"
+    say "installing Nix $NIX_VERSION (upstream multi-user installer, sha256-pinned)"
     curl -fsSL "$NIX_LINUX_INSTALLER" -o "$tmp/nix-install.sh"
-    test -s "$tmp/nix-install.sh"
+    curl -fsSL "$NIX_LINUX_INSTALLER.sha256" -o "$tmp/nix-install.sh.sha256"
+    verify_installer "$tmp/nix-install.sh" "$tmp/nix-install.sh.sha256"
     # HOME and USER spelled out on the installer line: cloud-init gives none.
     env HOME="$HOME" USER="$USER" sh "$tmp/nix-install.sh" --daemon --yes
     ;;
