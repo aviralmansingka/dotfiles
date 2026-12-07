@@ -228,6 +228,58 @@ Stale prose that P4 does not flag, left as it is:
   awscli/terraform in the devbox module.
 - It still names some future paths inside code fences and a brace-glob.
 
+## CI fix 2: after merging main (openbao #634)
+
+On the merge with main, CI job 146508034004 failed in two places. Both are latent: they also
+fail on origin/main. CI ran these tests only because #633 touches `docs/` and `scripts/sandbox`.
+
+**Before:**
+
+```
+FAIL P4 docs accuracy: FAIL docs/secrets.md: references 'secrets/devbox.yaml', which does not exist in the repo
+FAIL P4 docs accuracy: FAIL docs/secrets.md: references 'secrets/macbook.yaml', which does not exist in the repo
+repo-parity suite: 2/3 checks passed, 1 failed                       (exit 1)
+timeout 60 bash scripts/test-sandbox.sh                              (exit 124 after 60 s; last line
+  "== up picks the lowest-latency region and launches a self-destructing box")
+```
+
+The step's grep check also matched two new lines from #634: a reference to the removed deploy
+recipe for devbox in the `docs/secrets.md` rotate block, and one for the homelab in
+`docs/missions/openbao-secret-delivery/step-02.md`.
+
+**Fixes:**
+
+- **`docs/secrets.md`, sops file references.** The two missing per-host sops files are described
+  in words: devbox's and macbook's own sops files, which the owner creates with the first
+  `just bao-rotate`, pointing to `docs/missions/openbao-secret-delivery/step-02.md`.
+- **`docs/secrets.md`, rotate block.** The step now commits and pushes, then switches on the host:
+  ```sh
+  git add secrets/ && git commit -m 'secrets: rotate devbox' && git push  # a first rotate creates a new file; push before switching
+  ssh devbox 'cd ~/dotfiles && git pull --ff-only && just switch'
+  ```
+- **`docs/missions/openbao-secret-delivery/step-02.md`, setup step 1.** "Switch the lab, then
+  converge", with `ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch'`. Nothing
+  else in that file changed.
+- **`scripts/test-sandbox.sh`.** The test now stubs `ssh` and `ssh-keygen` in `$BIN`, the same way
+  it stubs `aws` and `curl`. The `ssh` stub records each call, exits 0 for
+  `test -e /var/log/sandbox-nix.ready` and prints `active` for
+  `systemctl is-active nix-daemon`. The `ssh-keygen` stub records each call; `scripts/sandbox`
+  only runs `ssh-keygen -R`. The test also gained one assertion:
+  `expect_out "up" "next      ssh probe, then scripts/bootstrap.sh fleet in a checkout"`.
+  Nothing was removed, and `scripts/sandbox` is unchanged.
+  - Break proof: changing the hint in a copy of `scripts/sandbox` makes the copied test fail with
+    `FAIL up: output lacks 'next … scripts/bootstrap.sh fleet in a checkout'`, 29 passed / 1 failed.
+
+**After:**
+
+```
+python3 scripts/test-repo-parity.py   → exit 0, repo-parity suite: 3/3 checks passed, 0 failed
+timeout 60 bash scripts/test-sandbox.sh → exit 0 in 0.35 s, test-sandbox: 30 passed, 0 failed
+python3 scripts/test-repo-config.py   → exit 0, repo-config suite: 6/6 checks passed, 0 failed
+node scripts/test-ci-self.mjs         → exit 0
+the step's grep check                 → exit 0, no matches
+```
+
 ## Checkpoint C01 (after this step)
 
 Question: approve switching the homelab (it runs OpenBao and the provisioner) with `just switch`.
