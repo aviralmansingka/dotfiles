@@ -75,6 +75,10 @@
 
       fleet.hosts = fleet.hostNames;
 
+      # Each layer evaluated on its own, per system, for
+      # scripts/test-nix-layers.sh. Never deployed: no host names one.
+      fleet.layers = lib.mapAttrs (_: mk: lib.genAttrs fleet.layerSystems mk) fleet.layers;
+
       fleet.targets = {
         homelab = {
           kind = "home-manager";

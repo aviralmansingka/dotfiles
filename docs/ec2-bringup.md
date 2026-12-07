@@ -11,12 +11,12 @@ into `$HOME`. Secrets and host data stay behind, as the last section lists.
 ## Prerequisites
 
 - An AWS account with CLI access and working credentials. The `aws` CLI is a
-  profile tool (`awscli2`, pinned to 2.36.31 in `nix/modules/shared/default.nix`),
+  profile tool (`awscli2`, pinned to 2.36.31 in `nix/modules/core/default.nix`),
   so it comes from the flake profile and not from Homebrew:
 
   ```sh
   command -v aws >/dev/null || {
-    echo "aws is missing: it is a profile tool (nix/modules/shared/default.nix, package awscli2); run 'home-manager switch' for this host" >&2; exit 1; }
+    echo "aws is missing: it is a profile tool (nix/modules/core/default.nix, package awscli2); run 'home-manager switch' for this host" >&2; exit 1; }
   aws --version   # must report aws-cli/2.36.31
   ```
 

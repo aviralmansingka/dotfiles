@@ -71,10 +71,10 @@ rec {
       extraSpecialArgs = crateArgs;
       modules = [
         # Fleet secrets: the Home Manager module owns decryption at activation,
-        # and nix/modules/shared/sops.nix says where the age identity is.
+        # and nix/modules/core/sops.nix says where the age identity is.
         sops-nix.homeManagerModules.sops
         # Shared user environment: shell, editor defaults, common CLI tools.
-        (modules + "/shared")
+        (modules + "/core")
         # Everything the two Linux hosts agree on.
         (modules + "/remote")
         # Only what this host proves different, including username and home.
@@ -99,14 +99,51 @@ rec {
       };
       extraSpecialArgs = crateArgs;
       modules = [
-        # The sops module is a constructor argument, not something `shared`
+        # The sops module is a constructor argument, not something `core`
         # pulls in, so it is listed here for the same reason mkRemote lists it:
-        # nix/modules/shared/sops.nix sets `sops.*` options.
+        # nix/modules/core/sops.nix sets `sops.*` options.
         sops-nix.homeManagerModules.sops
-        (modules + "/shared")
+        (modules + "/core")
         homeHosts.${host}.module
       ];
     };
+
+  # A layer alone, for a system rather than a host: the sops module (an option
+  # set; it declares no secret by itself), the layer's modules, and a
+  # placeholder identity, because Home Manager needs a user and a home to
+  # evaluate at all. The placeholder home sits under no real home root (/home,
+  # /Users), so a host path that leaks into a layer is not hidden by the
+  # identity's own prefix. scripts/test-nix-layers.sh evaluates these; nothing
+  # deploys them.
+  mkLayer =
+    layerModules: system:
+    home-manager.lib.homeManagerConfiguration {
+      pkgs = import nixpkgs {
+        inherit system;
+        config.allowUnfree = true;
+      };
+      extraSpecialArgs = crateArgs;
+      modules = [
+        sops-nix.homeManagerModules.sops
+        {
+          home.username = "layer-check";
+          home.homeDirectory = "/var/empty/layer-check";
+          home.stateVersion = lib.mkDefault "24.11";
+        }
+      ]
+      ++ layerModules;
+    };
+
+  # `base` is Home Manager and sops-nix with none of this repository's modules:
+  # what a layer is measured against, since Home Manager declares a few units
+  # of its own (tray.target) on every configuration.
+  layers = {
+    base = mkLayer [ ];
+    core = mkLayer [ (modules + "/core") ];
+  };
+
+  # Every system an output is built for, once each.
+  layerSystems = lib.unique (builtins.attrValues systems);
 
   hostNames = builtins.attrNames systems;
 }

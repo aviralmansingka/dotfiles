@@ -24,7 +24,7 @@ The flake has two constructors and four targets (`nix/lib/fleet.nix:15-23`,
 
 On the three Linux hosts Nix owns **only the user layer**:
 
-- `nix/modules/shared/default.nix` — the common user environment (`home.packages`,
+- `nix/modules/core/default.nix` — the common user environment (`home.packages`,
   session variables, `EDITOR`, ghostty terminfo). `targets.genericLinux.enable`
   at line 27 is what tells Home Manager the host is not NixOS.
 - `nix/modules/remote/default.nix` — the Ubuntu deltas: `home.packages` holds
@@ -43,7 +43,7 @@ The apt-name map is retired. A hand-kept list used to sit outside every module:
 23 apt names for 22 packages, written by an activation of the remote profile to a
 state file under `~/.local/state` and compared against `command -v` by the
 deploy check (`docs/ec2-bringup.md`). That list and its accounting file are gone;
-the set is now `home.packages` entries in `nix/modules/shared/default.nix`, so
+the set is now `home.packages` entries in `nix/modules/core/default.nix`, so
 one declaration serves the Ubuntu profiles and every NixOS target, and nothing
 maintains an apt-name → attr map. The apt copies stay installed on the Ubuntu
 hosts — the profile packages are what a shell resolves. `scripts/apt-accounting.py`
@@ -65,7 +65,7 @@ for the user layer.
 
 ```
 nix/modules/
-  shared/                 the Home Manager user layer, every host
+  core/                   the Home Manager user layer, every host
   remote/                 Ubuntu user layer; retires with the devbox cutover
   macbook/                nix-darwin system layer + macbook/home.nix user layer
   nixos/                  NEW: NixOS system layer
@@ -89,9 +89,9 @@ nix/modules/
 - `programs.zsh.enable`, `environment.systemPackages = [ ]` (tools stay in the
   user layer; the system layer carries only what a user cannot own),
 - `go` and `nodejs` in the `home.packages` of that layer's Home Manager user.
-  `nix/modules/shared` carries lazygit and herdr but neither of these, and the
+  `nix/modules/core` carries lazygit and herdr but neither of these, and the
   Ubuntu hosts took both from apt, so every NixOS host declares them here rather
-  than in `shared` (which the Ubuntu and macOS profiles also import) or in a
+  than in `core` (which the Ubuntu and macOS profiles also import) or in a
   per-host module,
 - a gc policy mirroring `nix/modules/macbook/default.nix:23-31`.
 
@@ -109,18 +109,18 @@ shared by native CUDA STT and Steam), `virtualisation.docker`,
 `services.k3s`, `virtualisation.libvirtd` and the Steam module;
 `nix/modules/nixos/devbox.nix` owns the cloud tooling and the devbox user.
 
-### `nix/modules/shared` becomes the Home Manager user layer
+### `nix/modules/core` becomes the Home Manager user layer
 
 No file moves. `home-manager.nixosModules.home-manager` makes Home Manager a
-NixOS module, and the existing `shared` module is imported as
+NixOS module, and the existing `core` module is imported as
 `home-manager.users.<user>.imports` exactly as `mkMacbook` does for
 `nix/modules/macbook/home.nix` (`nix/lib/fleet.nix:79-84`). So:
 
 - `home.packages`, `home.sessionVariables`, `home.activation.ghosttyTerminfo`
-  in `shared` are untouched and keep working.
+  in `core` are untouched and keep working.
 - `targets.genericLinux.enable` (line 27) must be **false** on NixOS; the Ubuntu
   value exists only to teach Home Manager how to reach a non-NixOS system. The
-  `mkNixos` wrapper pins it with `lib.mkForce false`, so `shared` itself needs no
+  `mkNixos` wrapper pins it with `lib.mkForce false`, so `core` itself needs no
   edit and the Ubuntu hosts keep the default.
 - `home.username` / `home.homeDirectory` come from the per-host NixOS module, the
   same way `nix/modules/remote/homelab.nix` and `devbox.nix` set them today, and
@@ -155,7 +155,7 @@ mkNixos = host: nixpkgs.lib.nixosSystem {
       home-manager.useUserPackages = true;
       home-manager.extraSpecialArgs = crateArgs;
       home-manager.users.${users.${host}} = {
-        imports = [ (modules + "/shared") ];
+        imports = [ (modules + "/core") ];
         targets.genericLinux.enable = lib.mkForce false;
       };
     }
@@ -166,7 +166,7 @@ mkNixos = host: nixpkgs.lib.nixosSystem {
 Signature: `mkNixos :: hostName -> nixosSystem`, where `hostName` must be a key
 of `systems` (`nix/lib/fleet.nix:15-23`) and of `users`. It composes the NixOS
 system module, the per-host delta, `home-manager.nixosModules.home-manager` with
-`useGlobalPkgs`/`useUserPackages`, and `nix/modules/shared` as the user layer.
+`useGlobalPkgs`/`useUserPackages`, and `nix/modules/core` as the user layer.
 `useGlobalPkgs` is what keeps `nixpkgs.config.allowUnfree` a single system-level
 decision instead of a per-user package set.
 
@@ -200,7 +200,7 @@ branch for it: build `nixosConfigurations.<attr>`, then `nixos-rebuild switch
 | `nix/modules/remote/homelab.nix` | `nix/modules/nixos/homelab.nix` | homelab cutover | the homelab cutover commit |
 | `homeConfigurations.remote` = `mkRemote "homelab"` (`flake.nix:48`) and the `target == "homelab"` branch of `remoteOutput` (`nix/lib/fleet.nix:38`) | `nixosConfigurations.homelab` | homelab cutover | the homelab cutover commit |
 | `homeConfigurations.remote-probe` (`flake.nix:51`), `nix/modules/remote/probe.nix` | `nixosConfigurations.probe`, `nix/modules/nixos/probe.nix` (S02) | homelab cutover, once S03 has proven the probe | the homelab cutover commit |
-| the apt-name map (a `nix/lib` file, a `fleet` output in `flake.nix`, and the activation that wrote the state file in `nix/modules/remote/default.nix`) | nothing: the same tools are `home.packages` entries in `nix/modules/shared/default.nix`, so both Ubuntu profiles and every NixOS target install them from one list. The "apt names" check is a `command -v` → `/nix/store` check now | **already retired before the cutovers** — `shared` is imported by every target, so nothing waits for a host to move | the shared-set commit |
+| the apt-name map (a `nix/lib` file, a `fleet` output in `flake.nix`, and the activation that wrote the state file in `nix/modules/remote/default.nix`) | nothing: the same tools are `home.packages` entries in `nix/modules/core/default.nix`, so both Ubuntu profiles and every NixOS target install them from one list. The "apt names" check is a `command -v` → `/nix/store` check now | **already retired before the cutovers** — `core` is imported by every target, so nothing waits for a host to move | the shared-set commit |
 | `nix/modules/remote/` (all four files), `mkRemote` and `remoteOutput` (`nix/lib/fleet.nix:38-63`), `homeConfigurations.remote-devbox` (`flake.nix:49`) | `nix/modules/nixos/{default,homelab,devbox}.nix` and `mkNixos` | devbox cutover | the devbox cutover commit |
 | `scripts/apt-accounting.py`, `scripts/apt-base-packages.txt` | nothing: no host runs apt | devbox cutover | the devbox cutover commit |
 | fence 1 of `docs/nix-profiles.md` ("Ubuntu stays on the homelab and the devbox") | this document, then `docs/nix-profiles.md` rewritten for three constructors | devbox cutover | the devbox cutover commit |
@@ -208,7 +208,7 @@ branch for it: build `nixosConfigurations.<attr>`, then `nixos-rebuild switch
 
 The homelab cutover commit and the devbox cutover commit are two distinct
 commits. The apt-name map does not wait for either: it retired in its own commit
-before the cutovers, because `nix/modules/shared` is imported by every target and
+before the cutovers, because `nix/modules/core` is imported by every target and
 is the right home for a package every host wants. A stale apt-name accounting
 file left in `~/.local/state` on a host that ran the old profile is just a file;
 nothing reads or rewrites it.

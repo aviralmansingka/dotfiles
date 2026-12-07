@@ -29,6 +29,10 @@ Usage (from anywhere inside the repo):
                                              output (or the ones named)
     scripts/nix-profile-dump --check DIR     regenerate every output, compare with
                                              DIR, exit 1 on any unapproved change
+    scripts/nix-profile-dump --rex-args      print the `nix eval` arguments that
+                                             select the rex flake, one per line
+                                             (the rule below), and the usual
+                                             notice on stderr
 
 The outputs are discovered from the flake (`homeConfigurations`), never listed
 here, so a renamed or added output is noticed by --check.
@@ -49,7 +53,9 @@ rule, reusable by any script that evaluates the flake:
 
 One line on stderr names the choice. The stub mirrors the real module's dump
 shape (a `rex` package, a `rex.service` user unit), so baselines are the same
-either way as long as the real module keeps that shape.
+either way as long as the real module keeps that shape. Another script applies
+the same rule through `--rex-args` instead of re-implementing it
+(scripts/test-nix-layers.sh does).
 
 --check: the expected dump of output O is DIR/<from>.json (from = O unless the
 deltas say otherwise) with DIR/approved-deltas.json applied. Actual must equal
@@ -368,9 +374,20 @@ def main() -> int:
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--check", metavar="DIR", help="compare every output with DIR")
     mode.add_argument("--write", metavar="DIR", help="write DIR/<output>.json")
+    mode.add_argument(
+        "--rex-args",
+        action="store_true",
+        help="print the nix arguments selecting the rex flake, one per line",
+    )
     args = ap.parse_args()
 
     root = repo_root()
+    if args.rex_args:
+        if args.outputs:
+            die("--rex-args takes no outputs")
+        for a in rex_args(root):
+            print(a)
+        return 0
     if args.check:
         if args.outputs:
             die("--check always regenerates every output; name none")
