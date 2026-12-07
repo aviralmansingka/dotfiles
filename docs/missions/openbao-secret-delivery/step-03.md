@@ -180,7 +180,7 @@ bao-exec: 58 passed, 0 failed (11s)
 
 ### Prerequisites, in this order
 
-Pi on the homelab fails closed once this generation is deployed. It exits 65 until the access file exists and 73 until the KV value exists. So do steps 1–3 **before** step 4, the deploy.
+Pi on the homelab fails closed once this generation is switched in. It exits 65 until the access file exists and 73 until the KV value exists. So do steps 1–3 **before** step 4, the switch.
 
 1. The S01 and S02 live steps are done. Serve is up, the C01 grant is applied, `openbao-hosts converge` has run, and `just bao-rotate homelab` has added `openbao-approle.json` to homelab's sops file.
 2. Declare the access file in `nix/modules/remote/homelab.nix` with `sops.secrets."openbao-approle.json".mode = "0400";`, committed with the rotate output. Adding it before the key exists would break activation.
@@ -190,8 +190,8 @@ Pi on the homelab fails closed once this generation is deployed. It exits 65 unt
      BAO_TOKEN=$(jq -r .root_token ~/.config/sops-nix/secrets/openbao-init.json) bao kv put secret/shared/opengateway OPENGATEWAY_API_KEY=-'
    ```
    If the env file quotes the value, strip the quotes first.
-4. Deploy and load the policy: `just deploy remote homelab`, then `ssh homelab openbao-hosts converge homelab`.
-5. After deploy, remove the old wrapper that exists only on the homelab: `~/.local/bin/bao-exec` and the `bao` stow link (`stow -D bao` from the dotfiles checkout on the lab).
+4. Switch the homelab to this generation and load the policy: `ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch'`, then `ssh homelab openbao-hosts converge homelab`.
+5. After the switch, remove the old wrapper that exists only on the homelab: `~/.local/bin/bao-exec` and the `bao` stow link (`stow -D bao` from the dotfiles checkout on the lab).
 
 ### (3) The key is only in the child's environment
 
