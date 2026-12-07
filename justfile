@@ -87,6 +87,14 @@ secrets-import *sources:
 secrets-import-dry *sources:
     python3 scripts/sops-import-env.py --dry-run {{sources}}
 
+# Mints a SecretID on the lab over ssh, stores it as `openbao-approle.json` in
+# secrets/HOST.yaml (creating the file under its .sops.yaml rule if needed),
+# then destroys the old SecretIDs. Prints path, bytes and sha256 only; deploy
+# HOST afterwards. Fleet hosts are refused. Runbook: docs/secrets.md.
+# Rotate one workstation's OpenBao credential (homelab, devbox, macbook)
+bao-rotate host:
+    python3 scripts/bao-rotate.py {{host}}
+
 # ---- secrets: the S03 decryption probe ----
 #
 # Prove a fresh EC2 box can read secrets/probe.yaml. The three steps are

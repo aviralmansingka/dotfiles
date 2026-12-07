@@ -1,7 +1,9 @@
 # S01 — Publish OpenBao on the tailnet, locked down
 
-Mission: `dotfiles/openbao-secret-delivery`. Status: offline half done. Live
-items (1)–(6) are **pending owner**, and checkpoint C01, applying the ACL, needs a human.
+Mission: `dotfiles/openbao-secret-delivery`. Status: offline half done, merged in #629.
+Live items (1)–(6) are **pending owner**. At C01 the commander decided that applying the grant
+stays with the owner, written against `tag:aws-host`, and must happen before the
+`openbao-serve` deploy. The runbook below was updated to match in the S02 PR.
 
 Verdict on the forwarded address: **GO.** It is reliable, so no TLS listener on the tailnet IP
 is needed. The source evidence is below.
@@ -71,7 +73,8 @@ Each break was reverted afterwards, and the re-run was green.
 ```hujson
 "tagOwners": {
   "tag:workstation": ["autogroup:admin"],
-  "tag:fleet":       ["autogroup:admin"],
+  // tag:aws-host already exists: the provisioner enrolls fleet hosts with it
+  // (ops/provision/internal/domain/enrollment.go, ApprovedTailnetTag).
 },
 "hosts": {
   // PLACEHOLDER: `tailscale ip -4` on the homelab
@@ -81,9 +84,9 @@ Each break was reverted afterwards, and the re-run was green.
   "owner-mac": "100.OWNER.MAC.X",
 },
 "grants": [
-  // OpenBao through tailscale serve: only workstations, the fleet and the owner's Mac.
-  {"src": ["tag:workstation", "tag:fleet", "owner-mac"], "dst": ["homelab"], "ip": ["tcp:8200"]},
-  // OPTIONAL, to keep ssh and deploys to the lab working. tag:fleet is deliberately
+  // OpenBao through tailscale serve: only workstations, the fleet (tag:aws-host) and the owner's Mac.
+  {"src": ["tag:workstation", "tag:aws-host", "owner-mac"], "dst": ["homelab"], "ip": ["tcp:8200"]},
+  // OPTIONAL, to keep ssh and deploys to the lab working. tag:aws-host is deliberately
   // absent: it may reach nothing on homelab except 8200.
   // {"src": ["tag:workstation", "owner-mac"], "dst": ["homelab"], "ip": ["tcp:22"]},
 ],
@@ -91,14 +94,16 @@ Each break was reverted afterwards, and the re-run was green.
 
 Before applying it, the owner must check these:
 
-- **Fleet hosts are tagged `tag:aws-host` today** (`ops/provision/internal/domain/enrollment.go`, `ApprovedTailnetTag`). Either retag them `tag:fleet`, or use `tag:aws-host` in both rules.
+- **The grant is written against `tag:aws-host`**, the tag fleet hosts carry today, as the commander decided at C01. It plays the role the mission calls `tag:fleet`. Renaming it to `tag:fleet` later is optional, and would need a change to the provisioner's `ApprovedTailnetTag` and both rules.
 - **The devbox must carry `tag:workstation`**, or check (2) fails.
-- **Grants only ever allow.** Remove the default allow-all grant (or the legacy `acls` accept-all), and any `autogroup:member → *`, `* → homelab` or `tag:fleet → *` rule. Otherwise checks (5) and (6) cannot pass.
+- **Grants only ever allow.** Remove the default allow-all grant (or the legacy `acls` accept-all), and any `autogroup:member → *`, `* → homelab` or `tag:aws-host → *` rule. Otherwise checks (5) and (6) cannot pass.
 - **Tailscale SSH** to the lab still needs a network grant to port 22. Use the optional rule above.
 
 ## Live verification — pending owner
 
 Hostname used below: `H=homelab.tail1b3b66.ts.net`. The tailnet suffix comes from `artifacts/005/step-04.md`.
+
+**FIRST, before anything else: apply the grant (C01) BEFORE deploying the homelab generation that starts `openbao-serve`.** That means: tag the devbox `tag:workstation`, remove the allow-all grant, and fill in the `homelab` and `owner-mac` IPs. Until the grant is applied, the forwarded port 8200 is open to the whole tailnet.
 
 **Prerequisites:**
 - In the admin console, enable MagicDNS and HTTPS certificates.
@@ -128,7 +133,7 @@ Hostname used below: `H=homelab.tail1b3b66.ts.net`. The tailnet suffix comes fro
 **(5) After C01: an untagged node is refused.** From an untagged device that is not the owner's Mac:
 - `curl -m 10 https://$H:8200/v1/sys/health; echo exit=$?` → exit 28 (a timeout).
 
-**(6) After C01: a tag:fleet node cannot reach port 22.** From a tag:fleet node:
+**(6) After C01: a fleet node (`tag:aws-host`) cannot reach port 22.** From a `tag:aws-host` node:
 - `nc -vz -w 5 $H 22; echo exit=$?` → exit ≠ 0.
 - Contrast: `curl -sS https://$H:8200/v1/sys/health | jq .sealed` → `false`.
 
