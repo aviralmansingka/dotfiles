@@ -8,9 +8,10 @@ import (
 )
 
 // SecretBundleHostPlaceholder is the single placeholder an approved bundle
-// template may contain. The provisioning service replaces it with the host
-// identity, so the shipped profile names one mapping and every host derives its
-// own path from it.
+// template may contain. The provisioning service replaces it with the host's
+// KV directory name, which is its role name (`fleet-host-<host id>`, see
+// HostKVDir), so the shipped profile names one mapping and every host derives
+// its own path from it.
 const SecretBundleHostPlaceholder = "{host}"
 
 // bundleHostPathPrefix is the only KV namespace a bundle template may point into:
@@ -56,7 +57,7 @@ func validateSecretBundleTemplate(name, template string) error {
 	if strings.Contains(tail, SecretBundleHostPlaceholder) {
 		return fmt.Errorf("secret bundle %q must name the placeholder once, in the host position", name)
 	}
-	rendered := strings.ReplaceAll(template, SecretBundleHostPlaceholder, "host-0000")
+	rendered := strings.ReplaceAll(template, SecretBundleHostPlaceholder, HostRolePrefix+"host-0000")
 	if err := ValidateSecretRef(rendered); err != nil {
 		return fmt.Errorf("secret bundle %q: %w", name, err)
 	}
@@ -67,7 +68,8 @@ func validateSecretBundleTemplate(name, template string) error {
 // name. Two hosts always render different references: the placeholder occupies
 // the host segment, which no profile can move.
 func (b SecretBundles) Render(hostID string) ([]string, error) {
-	if err := ValidateHostID(hostID); err != nil {
+	roleName, err := HostRoleName(hostID)
+	if err != nil {
 		return nil, err
 	}
 	names := make([]string, 0, len(b))
@@ -81,7 +83,7 @@ func (b SecretBundles) Render(hostID string) ([]string, error) {
 		if err := validateSecretBundleTemplate(name, template); err != nil {
 			return nil, err
 		}
-		ref := strings.ReplaceAll(template, SecretBundleHostPlaceholder, hostID)
+		ref := strings.ReplaceAll(template, SecretBundleHostPlaceholder, roleName)
 		if err := ValidateSecretRef(ref); err != nil {
 			return nil, err
 		}

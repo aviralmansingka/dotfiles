@@ -11,7 +11,7 @@ import (
 // TestHostRoleNameIsDerivedFromHostIdentityAndNeverShared pins property 2 at the
 // rule: the role name is a pure function of the server-generated host id, so two
 // hosts cannot land on one role, and a name that could escape its segment is
-// refused before it becomes part of a role, a policy, or a KV path.
+// refused before it becomes part of a role or a KV path.
 func TestHostRoleNameIsDerivedFromHostIdentityAndNeverShared(t *testing.T) {
 	t.Parallel()
 	first, err := domain.HostRoleName("host-0001")
@@ -28,12 +28,8 @@ func TestHostRoleNameIsDerivedFromHostIdentityAndNeverShared(t *testing.T) {
 	if first != "fleet-host-host-0001" {
 		t.Fatalf("HostRoleName = %q, want fleet-host-<host id>", first)
 	}
-	policy, err := domain.HostPolicyName("host-0001")
-	if err != nil {
-		t.Fatalf("HostPolicyName: %v", err)
-	}
-	if policy == first {
-		t.Fatal("the role and the policy of one host must not share a name")
+	if first == domain.FleetHostPolicyName {
+		t.Fatal("a role name must never equal the shared policy name")
 	}
 	for _, bad := range []string{"", "Host-0001", "host/0001", "host-0001;id", "../host-0001", strings.Repeat("a", 80)} {
 		if _, err := domain.HostRoleName(bad); err == nil {
@@ -44,26 +40,37 @@ func TestHostRoleNameIsDerivedFromHostIdentityAndNeverShared(t *testing.T) {
 
 // TestHostIdentityOwnsOnlyItsOwnKVTree is the second half of property 2 and the
 // whole of property 4's path scoping: a bundle inside the host tree is owned, and
-// one that names another host, a shared path, or a different scheme is not.
+// one that names another host, a shared path, or a different scheme is not. The
+// tree is keyed by the role name, which is what the fixed `fleet-host` policy's
+// template resolves to at login.
 func TestHostIdentityOwnsOnlyItsOwnKVTree(t *testing.T) {
 	t.Parallel()
 	identity, err := domain.NewHostIdentity("host-0001", "canary-01")
 	if err != nil {
 		t.Fatalf("NewHostIdentity: %v", err)
 	}
-	if identity.KVPath != "secret/data/hosts/host-0001" {
-		t.Fatalf("KVPath = %q", identity.KVPath)
+	if identity.KVPath != "secret/data/hosts/fleet-host-host-0001" {
+		t.Fatalf("KVPath = %q, want secret/data/hosts/<role name>", identity.KVPath)
 	}
-	if !identity.OwnsPath("bao:secret/data/hosts/host-0001/canary") {
+	if identity.KVPath != domain.HostKVDir(identity.RoleName) {
+		t.Fatalf("KVPath %q is not HostKVDir(role) %q", identity.KVPath, domain.HostKVDir(identity.RoleName))
+	}
+	if identity.MetadataPath() != "secret/metadata/hosts/fleet-host-host-0001" {
+		t.Fatalf("MetadataPath = %q", identity.MetadataPath())
+	}
+	own := "bao:secret/data/hosts/fleet-host-host-0001/canary"
+	if !identity.OwnsPath(own) {
 		t.Fatal("the host must own its own canary path")
 	}
 	for _, ref := range []string{
-		"bao:secret/data/hosts/host-0002/canary",
-		"bao:secret/data/hosts/host-0001-other/canary",
+		"bao:secret/data/hosts/host-0001/canary",
+		"bao:secret/data/hosts/fleet-host-host-0002/canary",
+		"bao:secret/data/hosts/fleet-host-host-0001-other/canary",
 		"bao:secret/data/hosts/canary",
+		"bao:secret/data/shared/opengateway",
 		"bao:secret/data/fleet/tailscale-oauth",
-		"vault:secret/data/hosts/host-0001/canary",
-		"secret/data/hosts/host-0001/canary",
+		"vault:secret/data/hosts/fleet-host-host-0001/canary",
+		"secret/data/hosts/fleet-host-host-0001/canary",
 	} {
 		if identity.OwnsPath(ref) {
 			t.Fatalf("host-0001 must not own %q", ref)
@@ -72,105 +79,26 @@ func TestHostIdentityOwnsOnlyItsOwnKVTree(t *testing.T) {
 			t.Fatalf("ValidateHostBundle(%q) must fail", ref)
 		}
 	}
-	if err := identity.ValidateHostBundle("bao:secret/data/hosts/host-0001/canary"); err != nil {
+	if err := identity.ValidateHostBundle(own); err != nil {
 		t.Fatalf("ValidateHostBundle(own canary) = %v", err)
 	}
-}
-
-// TestHostPolicyAllowsOnlyTheHostOwnCanaryPath is property 4's read-scoping
-// proof: the policy grants this host's canary and denies every other host's path.
-func TestHostPolicyAllowsOnlyTheHostOwnCanaryPath(t *testing.T) {
-	t.Parallel()
-	identity, err := domain.NewHostIdentity("host-0001", "canary-01")
-	if err != nil {
-		t.Fatalf("NewHostIdentity: %v", err)
-	}
-	policy, err := domain.HostPolicyDocument(identity, []string{"bao:secret/data/hosts/host-0001/canary"})
-	if err != nil {
-		t.Fatalf("HostPolicyDocument: %v", err)
-	}
-	if !policy.AllowsRead("secret/data/hosts/host-0001/canary") {
-		t.Fatal("the policy must allow reading the host's own canary")
-	}
-	if !policy.AllowsRead("secret/data/hosts/host-0001/anything-else") {
-		t.Fatal("the policy must allow the host's own tree, which is what the wildcard is for")
-	}
-	for _, path := range []string{
-		"secret/data/hosts/host-0002/canary",
-		"secret/data/hosts/host-0001-other/canary",
-		"secret/data/hosts/canary",
-		"secret/data/fleet/tailscale-oauth",
-		"secret/data/hosts",
-	} {
-		if policy.AllowsRead(path) {
-			t.Fatalf("the policy must not allow reading %q", path)
-		}
-	}
-
-	rendered := policy.HCL()
-	if !strings.Contains(rendered, `path "secret/data/hosts/host-0001/*"`) {
-		t.Fatalf("rendered policy does not name the host tree:\n%s", rendered)
-	}
-	if strings.Contains(rendered, "host-0002") {
-		t.Fatalf("rendered policy mentions another host:\n%s", rendered)
+	if identity.CanaryRef() != own {
+		t.Fatalf("CanaryRef = %q, want %q", identity.CanaryRef(), own)
 	}
 }
 
-// TestHostPolicyDeniesCreatingAndChangingIdentities is property 4's write-scoping
-// proof: the host cannot create a role, mint a SecretID, create a token, edit a
-// policy, or mount an auth method, and a deny wins over any grant.
-func TestHostPolicyDeniesCreatingAndChangingIdentities(t *testing.T) {
+// TestRoleIDShapeIsWhatTheBootstrapScriptCanWrite pins the RoleID check the
+// delivery applies: OpenBao issues a UUID, and the host-side script writes it
+// into JSON without an encoder, so a quote, a space or a newline is refused.
+func TestRoleIDShapeIsWhatTheBootstrapScriptCanWrite(t *testing.T) {
 	t.Parallel()
-	identity, err := domain.NewHostIdentity("host-0001", "canary-01")
-	if err != nil {
-		t.Fatalf("NewHostIdentity: %v", err)
+	if err := domain.ValidateRoleID("423a2ecd-a9a6-8a5b-00b5-e4188265e173"); err != nil {
+		t.Fatalf("a UUID RoleID must pass: %v", err)
 	}
-	policy, err := domain.HostPolicyDocument(identity, nil)
-	if err != nil {
-		t.Fatalf("HostPolicyDocument: %v", err)
-	}
-	deniedPaths := []string{
-		"auth/approle/role/host-0002",
-		"auth/approle/role/host-0001",
-		"auth/approle/role/host-0001/secret-id",
-		"auth/token/create",
-		"auth/token/create-orphan",
-		"sys/policies/acl/fleet-policy-host-0002",
-		"identity/entity/id/0001",
-		"sys/auth/approle",
-	}
-	for _, path := range deniedPaths {
-		if !policy.Denies(path) {
-			t.Fatalf("policy has no deny rule covering %q", path)
+	for _, bad := range []string{"", "short", "fleet-host-host-0001", "fleet-host-host-0001\n", `a"b-c-d-e-f`, "abc def ghi", "role/../id", strings.Repeat("a", 129)} {
+		if err := domain.ValidateRoleID(bad); err == nil {
+			t.Fatalf("ValidateRoleID(%q) must fail", bad)
 		}
-		if policy.AllowsRead(path) {
-			t.Fatalf("the policy must not allow reading %q", path)
-		}
-	}
-	rendered := policy.HCL()
-	if !strings.Contains(rendered, `path "auth/approle/role/*"`) {
-		t.Fatalf("rendered policy does not deny AppRole management:\n%s", rendered)
-	}
-	for _, capability := range []string{`capabilities = ["read"]`, `capabilities = ["deny"]`} {
-		if !strings.Contains(rendered, capability) {
-			t.Fatalf("rendered policy is missing %s:\n%s", capability, rendered)
-		}
-	}
-}
-
-// TestHostPolicyRefusesABundleOutsideTheHostTree proves a wrong profile template
-// fails before a policy is built, not after a host has been authorized.
-func TestHostPolicyRefusesABundleOutsideTheHostTree(t *testing.T) {
-	t.Parallel()
-	identity, err := domain.NewHostIdentity("host-0001", "canary-01")
-	if err != nil {
-		t.Fatalf("NewHostIdentity: %v", err)
-	}
-	if _, err := domain.HostPolicyDocument(identity, []string{"bao:secret/data/hosts/host-0002/canary"}); err == nil {
-		t.Fatal("a bundle naming another host must be refused")
-	}
-	if _, err := domain.HostPolicyDocument(identity, []string{"bao:secret/data/fleet/tailscale-oauth"}); err == nil {
-		t.Fatal("a shared bundle must be refused")
 	}
 }
 
@@ -262,7 +190,7 @@ func TestSecretBundlesRenderAPerHostPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Render(host-0002): %v", err)
 	}
-	if len(first) != 2 || first[0] != "bao:secret/data/hosts/host-0001/canary" {
+	if len(first) != 2 || first[0] != "bao:secret/data/hosts/fleet-host-host-0001/canary" {
 		t.Fatalf("first render = %v", first)
 	}
 	for i := range first {

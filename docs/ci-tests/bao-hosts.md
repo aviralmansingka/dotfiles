@@ -29,8 +29,8 @@ loopback port, runs the script and the template against it, and kills it.
   secret_id_ttl 0, unlimited uses, `token_policies == [host-<name>]`, no
   default policy, and token and SecretID CIDRs equal to the /32 given. The Mac's
   /32 comes through the `tailscale ip -4` path, from a stand-in CLI.
-- **Policy.** `host-devbox` names `secret/{data,metadata}/host/devbox/*` and
-  `auth/token/lookup-self`, nothing else.
+- **Policy.** `host-devbox` names `secret/{data,metadata}/host/devbox/*`,
+  `auth/token/lookup-self` and the `shared/opengateway` pair, nothing else.
 - **Login.** The minted file holds exactly `role_id` and `secret_id` at mode
   0600, and its SecretID repeats the /32 and never expires. Login from the /32
   gives 200. `bao token lookup` shows `policies == [host-devbox]`, ttl ≤ 900
@@ -39,11 +39,13 @@ loopback port, runs the script and the template against it, and kills it.
   tree, and minting a SecretID.
 - **Shared paths (S03).** The suite renders each policy as `openbao.nix` does:
   the template, plus the exact paths `nix/services/openbao-host-shared.json`
-  grants that host. A devbox login gets 403 on `shared/opengateway`, both data
-  and metadata. A token with exactly `host-homelab` reads both (200). It gets
-  403 on another shared path and on a list of `shared/`. `host-homelab` names
-  exactly that one extra pair, and `host-macbook` names none. Every grant in the
-  JSON is an exact path.
+  grants that host. Since S05 devbox, homelab and macbook each read
+  `shared/opengateway`: a devbox login reads data and metadata (200) and still
+  gets 403 on homelab's tree; tokens with exactly `host-homelab` or
+  `host-macbook` read it (200), and every one of the three gets 403 on another
+  shared path (homelab also on a list of `shared/`). `host-homelab` and
+  `host-macbook` name exactly that one extra pair. Every grant in the JSON is
+  an exact path.
 - **CIDR binding.** homelab's credential, bound to a tailnet /32, is refused
   from 127.0.0.1 (400, "source address … unauthorized").
 - **Fleet service token.** The `fleetProvisionServicePolicy` text of
@@ -51,8 +53,9 @@ loopback port, runs the script and the template against it, and kills it.
   `auth/approle/role/*` rule and has `auth/approle/role/fleet-host-*`. A token
   carrying it gets 403 when it mints a SecretID for `host-homelab`, rebinds
   that role's CIDRs, or reads its role-id, and the CIDRs stay as they were. The
-  same token creates, reads, mints a SecretID for, and deletes
-  `fleet-host-test01`.
+  same token creates (with `token_policies` the string `fleet-host`), reads,
+  mints a SecretID for, and deletes `fleet-host-test01`. The attacks on that
+  policy are docs/ci-tests/bao-fleet.md.
 - **No terminal leak.** `mint` refuses a tty stdout (`script`) and works into a
   pipe.
 - **Rotate.** A second converge keeps the role_id and the existing SecretIDs.
@@ -94,7 +97,7 @@ Budget is 60 s.
 
 ## Coverage result
 
-102/102 pass with OpenBao 2.7.3 (nixpkgs pins 2.7.2). Each of these breaks
+107/107 pass with OpenBao 2.7.3 (nixpkgs pins 2.7.2). Each of these breaks
 fails it with named checks: token_max_ttl set to 1h, the CIDR bindings dropped
 (converge passes, and `mint` refuses the unbound role), the policy widened
 to `secret/data/host/*` with `list`, and the fleet service grant widened back

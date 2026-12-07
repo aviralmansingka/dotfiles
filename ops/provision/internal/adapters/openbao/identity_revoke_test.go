@@ -13,8 +13,10 @@ import (
 )
 
 // TestIdentityAdminRevokesIssuedTokensByAccessor is the adapter half of token
-// revocation: it lists accessors, attributes each one by policy, and revokes the
-// matches through the three documented endpoints.
+// revocation: it lists accessors, attributes each one by the `role_name`
+// metadata AppRole login stamps on it, and revokes the matches through the three
+// documented endpoints. Every fleet host token carries the same `fleet-host`
+// policy, so the policy list cannot tell two hosts apart; the role name can.
 //
 // It proves the mechanism, not just the outcome. OpenBao has no "revoke every token
 // of this role" endpoint, so the property that matters is that a token issued before
@@ -36,10 +38,12 @@ func TestIdentityAdminRevokesIssuedTokensByAccessor(t *testing.T) {
 		t.Fatalf("NewHostIdentity: %v", err)
 	}
 
-	// Two tokens already issued to this host, and one belonging to another host.
-	server.accessors["accessor-own-1"] = []string{"default", identity.PolicyName}
-	server.accessors["accessor-own-2"] = []string{identity.PolicyName}
-	server.accessors["accessor-foreign"] = []string{"default", foreign.PolicyName}
+	// Two tokens already issued to this host, and one belonging to another host:
+	// all three carry the same shared policy.
+	shared := domain.FleetHostPolicyName
+	server.accessors["accessor-own-1"] = fakeAccessor{Policies: []string{"default", shared}, RoleName: identity.RoleName}
+	server.accessors["accessor-own-2"] = fakeAccessor{Policies: []string{shared}, RoleName: identity.RoleName}
+	server.accessors["accessor-foreign"] = fakeAccessor{Policies: []string{"default", shared}, RoleName: foreign.RoleName}
 
 	accessors, err := admin.ListTokenAccessors(ctx)
 	if err != nil {
@@ -56,8 +60,8 @@ func TestIdentityAdminRevokesIssuedTokensByAccessor(t *testing.T) {
 	if !found || info.Accessor != "accessor-own-2" {
 		t.Fatalf("lookup = %+v, %v; want the accessor", info, found)
 	}
-	if len(info.Policies) != 1 || info.Policies[0] != identity.PolicyName {
-		t.Fatalf("policies = %v, want the host policy", info.Policies)
+	if info.RoleName != identity.RoleName {
+		t.Fatalf("role name = %q, want %q from the token's meta", info.RoleName, identity.RoleName)
 	}
 
 	// An accessor that is already gone is "not found", not an error.
@@ -132,8 +136,10 @@ func TestRevocationEndToEndInvalidatesIssuedTokensAndBlocksNewLogins(t *testing.
 		t.Fatalf("AuthorizeHost: %v", err)
 	}
 
-	// A token that was already issued to this host before the teardown.
-	server.accessors["accessor-issued"] = []string{"default", identity.PolicyName}
+	// A token that was already issued to this host before the teardown, and one
+	// of another host that carries the same shared policy.
+	server.accessors["accessor-issued"] = fakeAccessor{Policies: []string{"default", domain.FleetHostPolicyName}, RoleName: identity.RoleName}
+	server.accessors["accessor-other"] = fakeAccessor{Policies: []string{"default", domain.FleetHostPolicyName}, RoleName: "fleet-host-host-0002"}
 
 	report, err := service.RevokeTokens(ctx, req)
 	if err != nil {
@@ -148,6 +154,9 @@ func TestRevocationEndToEndInvalidatesIssuedTokensAndBlocksNewLogins(t *testing.
 	if _, found, err := admin.LookupTokenAccessor(ctx, "accessor-issued"); err != nil || found {
 		t.Fatalf("the issued token survived revocation (found=%v err=%v)", found, err)
 	}
+	if _, found, err := admin.LookupTokenAccessor(ctx, "accessor-other"); err != nil || !found {
+		t.Fatalf("another host's token was revoked (found=%v err=%v)", found, err)
+	}
 
 	// The AppRole is still there at this point, which is the reason the two steps
 	// are separate: token revocation first, credential revocation second.
@@ -155,8 +164,8 @@ func TestRevocationEndToEndInvalidatesIssuedTokensAndBlocksNewLogins(t *testing.
 	if err != nil {
 		t.Fatalf("RevokeCredentials: %v", err)
 	}
-	if !credentials.RoleDeleted || !credentials.PolicyDeleted {
-		t.Fatalf("credential revocation = %+v, want both halves deleted", credentials)
+	if !credentials.RoleDeleted {
+		t.Fatalf("credential revocation = %+v, want the role deleted", credentials)
 	}
 	if _, ok := server.roles[identity.RoleName]; ok {
 		t.Fatal("the AppRole survived credential revocation")
@@ -201,6 +210,6 @@ func authorizeRequestFor(hostID, name string) ports.AuthorizeRequest {
 		HostID:        hostID,
 		Name:          name,
 		Profile:       "rex",
-		SecretBundles: []string{"bao:secret/data/hosts/" + hostID + "/canary"},
+		SecretBundles: []string{"bao:secret/data/hosts/" + domain.HostRolePrefix + hostID + "/canary"},
 	}
 }

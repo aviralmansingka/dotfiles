@@ -13,12 +13,14 @@ The implementation lives in `ops/provision`, and the homelab units live in
 |---|---|---|
 | ports | `internal/ports/ports.go` | the contracts the use cases drive and the values they pass; a leaf, so an adapter implements them without importing the use cases |
 | ports | `internal/ports/codes.go` | the job failure-code vocabulary the workflows and adapters share |
-| domain | `internal/domain/identity.go` | host identity, role and policy names, policy document, token and login-credential lifetimes |
+| domain | `internal/domain/identity.go` | host identity, role name, KV layout, RoleID shape, token and login-credential lifetimes |
 | domain | `internal/domain/bundles.go` | the per-host bundle mapping from `config/profiles.yaml` |
-| application | `internal/application/identity.go` | the authorization use case: policy, role, wrapped SecretID, out-of-band delivery |
+| application | `internal/application/identity.go` | the authorization use case: role, RoleID, wrapped SecretID, out-of-band delivery |
 | hostsession | `internal/hostsession/session.go` | the host-side use case: unwrap once, log in, renew, rotate |
 | adapter | `internal/adapters/openbao/identity.go` | OpenBao HTTP mechanics, response wrapping, login and renewal |
-| adapter | `internal/adapters/openbao/bootstrap.go` | the mode-0600 bootstrap file |
+| adapter | `internal/adapters/openbao/bootstrap.go` | the mode-0600 bootstrap files (wrapping token, RoleID) |
+| policy | `nix/services/openbao-fleet-host-policy.hcl` | the one fixed `fleet-host` policy every fleet host role carries |
+| host | `scripts/bootstrap.sh approle` | the host's one unwrap into the credential file bao-exec reads |
 | wiring | `cmd/provision/main.go` | `newAuthorizer` builds the adapter for the worker |
 | wiring | `nix/services/fleet-provision.nix` | the homelab systemd user units: PostgreSQL, Temporal, the API, and the worker |
 | workflow | `internal/workflows/create_host.go` | the creation ladder, its cancellation outcome, and the milestone that keeps ownership |
@@ -32,30 +34,39 @@ OpenBao request shape, and the use case owns the order of operations.
 
 ## 1. Per-host AppRole creation
 
-The role name is a pure function of the server-generated host id:
+The role name is a pure function of the server-generated host id, and the
+host's KV tree is keyed by the role name:
 
 ```
-role   = fleet-host-<host id>       e.g. fleet-host-host-0001
-policy = fleet-policy-<host id>     e.g. fleet-policy-host-0001
-KV     = secret/data/hosts/<host id>/
+role   = fleet-host-<host id>                     e.g. fleet-host-host-0001
+policy = fleet-host (one fixed policy, all hosts)
+KV     = secret/data/hosts/fleet-host-<host id>/  e.g. secret/data/hosts/fleet-host-host-0001/canary
 ```
 
 `<host id>` is produced by the service (`host-0001`, …) and is never client input.
 The name is validated against `^[a-z][a-z0-9-]{2,63}$`, so two host identities can
 never produce the same role name, and no host name, profile name, or request field
-participates in it.
+participates in it. `config/profiles.yaml` bundle templates name the tree as
+`secret/data/hosts/{host}/…`; `{host}` renders to the role name.
 
 Authorization (`IdentityService.AuthorizeHost`) does this, in this order:
 
 1. derive the identity from the host id;
 2. refuse every bundle reference that is not under the host's own KV tree;
-3. write the ACL policy (`PUT /v1/sys/policies/acl/<policy>`);
-4. create or update the AppRole (`POST /v1/auth/approle/role/<role>`);
-5. write the ownership claim (`POST /v1/secret/data/fleet/identity/roles/<role>`
+3. create or update the AppRole (`POST /v1/auth/approle/role/<role>`) with
+   `token_policies` the single string `fleet-host` (§3.1 says why a string);
+4. write the ownership claim (`POST /v1/secret/data/fleet/identity/roles/<role>`
    with `cas: 0`);
+5. read the RoleID (`GET /v1/auth/approle/role/<role>/role-id`);
 6. mint a response-wrapped SecretID (`POST
    /v1/auth/approle/role/<role>/secret-id` with the `X-Vault-Wrap-TTL` header);
-7. deliver the wrapping token as a mode-0600 file.
+7. deliver the wrapping token and the RoleID as mode-0600 files.
+
+The service writes no ACL policy. Mission openbao-secret-delivery S05 removed
+that: its token could write `sys/policies/acl/fleet-policy-*` and attach any
+policy to a role it created, so it could read any KV path. An existing role
+that carries anything but exactly `[fleet-host]` is refused
+(`domain.RoleClaimError`), not rewritten; §3.2 migrates legacy roles.
 
 The ownership claim is a non-secret KV record. It is written create-only, and it is
 read before the role is written. A second host that reaches an existing role name is
@@ -63,10 +74,12 @@ refused with `domain.RoleClaimError` instead of silently sharing the role; nothi
 is minted for it. The claim is deleted when the role is revoked, so a host id can be
 provisioned again after a clean teardown.
 
-Credential revocation (`RevokeCredentials` → `DeleteAppRole`, `DeletePolicy`) deletes
-the role (which deletes every SecretID of the role and the claim) and then the
-policy. It is idempotent. It does **not** invalidate a token that was already
-issued: `RevokeTokens` does that, by accessor, and runs first in a teardown (§16).
+Credential revocation (`RevokeCredentials` → `DeleteAppRole`) deletes the role,
+which deletes every SecretID of the role and the claim. It is idempotent. It does
+**not** invalidate a token that was already issued: `RevokeTokens` does that, by
+accessor, and runs first in a teardown (§16). Every fleet host token carries the
+same policy, so `RevokeTokens` attributes a token by the `role_name` metadata
+AppRole login stamps on it (`lookup-accessor` → `meta.role_name`).
 
 ## 2. One-use wrapped SecretID delivery
 
@@ -77,10 +90,10 @@ The SecretID never exists on the provisioning host:
 - a reply without `wrap_info` is refused (`openbao: server did not response-wrap the
   secret id`), so a misconfigured server cannot hand over the value in the clear;
 - the wrapping token travels to the host as the file
-  `<bootstrap_dir>/<host id>/approle-wrap-token`, mode 0600, in a 0700 directory;
-- the host unwraps it exactly once. The host client marks the token consumed before
-  the request, so a replay is refused locally without a second call, and OpenBao
-  refuses a second unwrap independently.
+  `<bootstrap_dir>/<host id>/approle-wrap-token`, mode 0600, in a 0700 directory,
+  beside `approle-role-id`, which holds the role's real RoleID (not a secret; a
+  role name there is refused, because a login with it fails);
+- the host unwraps it exactly once. OpenBao refuses a second unwrap.
 
 No SecretID, wrapping token, or session token is a field of `AuthorizeRequest`,
 `AuthorizeHostInput`, any activity result, any workflow status, or any host record.
@@ -91,100 +104,113 @@ Bootstrap location rules are enforced twice (service configuration and the write
 absolute path, never `/nix/store`, never a `.git` or `.terraform` directory, never a
 `.tfstate` path, and never inside a Git checkout (the writer walks the parents).
 
-The host reads the file, unwraps, logs in, and deletes the file:
+On the host, `scripts/bootstrap.sh approle ROLE_ID` reads the wrapping token
+on stdin. It unwraps it (`POST /v1/sys/wrapping/unwrap`, the token in a header
+file, never in argv) and writes `{"role_id","secret_id"}` (0600) to the file
+bao-exec reads by default, `~/.config/sops-nix/secrets/openbao-approle.json`. It
+creates that directory 0700 when missing; a fleet host declares no sops-nix
+secret, so nothing else owns it. If the file already exists, it never reads
+the token: the same RoleID is a no-op (exit 0), and another one is refused
+unless `--force`. Run it within the token's 10 minutes, from the lab, with the
+bootstrap script the deploy left on the host:
 
 ```bash
-# on the host, after the provisioning job reached "ready"
-wrap="$(cat /var/lib/fleet-provision/bootstrap/<host id>/approle-wrap-token)"
-# The token travels in the environment, never in argv, and the unwrap is one-use:
-# the server refuses a second call. The host deletes the file afterwards.
-BAO_TOKEN="$wrap" bao unwrap
+# on the lab; <id> is the host id, <host> its ssh name, <bootstrap.sh> the
+# path the deploy fetched it to
+D=<bootstrap_dir>/<id>
+ssh <host> "sh <bootstrap.sh> approle $(cat "$D/approle-role-id")" <"$D/approle-wrap-token" &&
+  rm -f "$D/approle-wrap-token"
 ```
 
-The exact host command is owner-gated (see §12); the file must be deleted after use.
-Because the delivery file is a credential, copying it into a repo, a Nix store path,
-or a Terraform variable is always wrong.
+The token reaches the host on stdin, never on a command line. Because the
+delivery file is a credential, copying it into a repo, a Nix store path, or a
+Terraform variable is always wrong. Moving this hop into the workflow, after
+`AuthorizeHost`, is open work; today it is the operator's step.
 
 ## 3. Policy contents
 
-`domain.HostPolicyDocument` builds the policy and `PolicyDocument.HCL()` renders it.
-The document the adapter sends is exactly:
+Every fleet host role carries one policy, `fleet-host`. Nix renders it from
+`nix/services/openbao-fleet-host-policy.hcl`, plus the `fleet-host` entry of
+`nix/services/openbao-host-shared.json`, to
+`~/.config/openbao/policies/fleet-host.hcl` on the lab.
+`openbao-hosts converge` (or `openbao-hosts fleet-policy`) loads it. On the
+way it replaces `@APPROLE_ACCESSOR@` with the `approle/` mount's accessor,
+because that accessor exists only on the cluster:
 
 ```hcl
-# Fleet host policy for host-0001. Generated by the fleet provisioning service.
-path "secret/data/hosts/host-0001/*" {
+path "secret/data/hosts/{{identity.entity.aliases.<approle accessor>.metadata.role_name}}/*" {
   capabilities = ["read"]
 }
-path "secret/metadata/hosts/host-0001/*" {
-  capabilities = ["read", "list"]
+path "secret/metadata/hosts/{{identity.entity.aliases.<approle accessor>.metadata.role_name}}/*" {
+  capabilities = ["read"]
 }
-path "auth/approle/role/*" {
-  capabilities = ["deny"]
+path "auth/token/lookup-self" {
+  capabilities = ["read"]
 }
-path "auth/approle/role/+/secret-id" {
-  capabilities = ["deny"]
+path "secret/data/shared/opengateway" {
+  capabilities = ["read"]
 }
-path "auth/token/create*" {
-  capabilities = ["deny"]
-}
-path "auth/token/revoke*" {
-  capabilities = ["deny"]
-}
-path "auth/token/roles/*" {
-  capabilities = ["deny"]
-}
-path "sys/policies/acl*" {
-  capabilities = ["deny"]
-}
-path "sys/auth*" {
-  capabilities = ["deny"]
-}
-path "identity/*" {
-  capabilities = ["deny"]
+path "secret/metadata/shared/opengateway" {
+  capabilities = ["read"]
 }
 ```
 
-Properties, each with a test:
+AppRole login writes `role_name` into the entity alias metadata itself, after
+any SecretID metadata, so a SecretID cannot spoof it. A token of
+`fleet-host-host-0001` therefore reads `secret/data/hosts/fleet-host-host-0001/*`
+and nothing of another host. Role names cannot hold `/`, so the segment cannot
+leave `hosts/`. The role sets `token_no_default_policy`, so this is the token's
+whole grant: read only, no list, no write, no identity endpoint.
 
-- reading the host's own canary (`secret/data/hosts/<host>/canary`) is allowed;
-- reading another host's path is not granted at all — there is no allow rule that
-  can match `secret/data/hosts/<other>/...`;
-- creating or modifying an identity is explicitly denied (roles, SecretID minting,
-  token creation, policies, auth mounts, entities), and OpenBao's deny precedence
-  means a future broad grant cannot re-open them.
+Each property has a test:
 
-`PolicyDocument.AllowsRead` and `PolicyDocument.Denies` evaluate the same rules the
-HCL renders, so the test asserts the policy's behaviour, not just its text.
+- `fleet_host_policy_test.go` (Go, reads the template and the JSON) checks
+  that the policy grants read on `shared/opengateway` and nothing outside the
+  host's own paths, and that the template resolves to the directory the
+  provisioner writes;
+- `scripts/test-bao-fleet.sh` (dev-mode OpenBao) checks:
+  - its own canary 200;
+  - another host's tree, `host/homelab/*` and another shared path 403.
 
 ### 3.1 The service's own management policy
 
-Every policy above is what a *host* receives. The service itself calls OpenBao with
-a management token read from `~/.config/fleet-provision/openbao-token` (0600), and
-that token needs its own grant. It is declared in the repo, not typed onto the
-cluster:
+The service itself calls OpenBao with a management token read from
+`~/.config/fleet-provision/openbao-token` (0600), and that token needs its own
+grant. It is declared in the repo, not typed onto the cluster:
 
 | Where | What |
 |---|---|
 | `nix/services/openbao.nix`, `fleetProvisionServicePolicy` | the policy `fleet-provision-service`, rendered to `~/.config/openbao/policies/fleet-provision-service.hcl` |
 | `nix/services/openbao.nix`, `fleetProvisionTokenPolicies` | the whole policy set the token carries: `fleet-provision-service`, and nothing else |
 | `nix/services/openbao-fleet-token.sh` | `openbao-fleet-token`, which loads the rendered policy and mints the token with that set, from the root escrow, writing only the 0600 file |
-| `ops/provision/internal/adapters/openbao/policy_declaration_test.go` | the offline check that the declared policy still grants every endpoint the adapter calls |
+| `ops/provision/internal/adapters/openbao/policy_declaration_test.go` | the offline check that the declared policy grants every endpoint the adapter calls, no `sys/` path, and the `allowed_parameters` pin |
 
-Why it exists: an issued token's policies cannot be edited, so when the teardown
-needed three grants the token did not have, the fix was made on the cluster and the
-repo kept no record of it. Every teardown then failed with
-`openbao: list token accessors: status 403: {"errors":["permission denied"]}` and
-`openbao: delete role fleet-host-host-<id>: status 403: {"errors":["permission denied"]}`
+Why it exists: an issued token's policies cannot be edited. When the teardown
+needed three grants the token did not have, the fix was made on the cluster and
+the repo kept no record of it. Every teardown then failed with
+`openbao: list token accessors: status 403: {"errors":["permission denied"]}`
 (artifacts/006/step-04.md §10.2).
 
-The rules the service needs, and nothing wider:
+The rules, and nothing wider:
 
 ```hcl
 path "auth/token/accessors"          { capabilities = ["sudo", "list", "update"] }
 path "auth/token/lookup-accessor"    { capabilities = ["sudo", "update"] }
 path "auth/token/revoke-accessor"    { capabilities = ["sudo", "update"] }
-path "auth/approle/role/fleet-host-*" { capabilities = ["create", "read", "update", "delete", "list"] }
-path "sys/policies/acl/fleet-policy-*" { capabilities = ["create", "read", "update", "delete", "list"] }
+path "auth/approle/role/fleet-host-*" {
+  capabilities = ["create", "read", "update", "delete", "list"]
+  allowed_parameters = {
+    "token_policies"          = ["fleet-host"]
+    "token_no_default_policy" = [true]
+    "bind_secret_id"          = [true]
+    "token_ttl"               = []
+    "token_max_ttl"           = []
+    "token_explicit_max_ttl"  = []
+    "secret_id_ttl"           = []
+    "secret_id_num_uses"      = []
+    "secret_id_accessor"      = []
+  }
+}
 path "secret/data/fleet/*"           { capabilities = ["read"] }
 path "secret/metadata/fleet/*"       { capabilities = ["read", "list"] }
 path "secret/data/fleet/identity/roles/*" { capabilities = ["create", "read", "update", "delete"] }
@@ -192,33 +218,71 @@ path "secret/data/hosts/*"           { capabilities = ["create", "read", "update
 path "secret/metadata/hosts/*"       { capabilities = ["read", "list", "delete"] }
 ```
 
-`sudo` is on the three `auth/token/*accessor*` paths because OpenBao's own ACL guard
-refuses those endpoints to a token that does not hold it; `list`/`update` alone are
-not enough. There is no `sys/*` grant: the only `sys/` path is
-`sys/policies/acl/fleet-policy-*`, so "make it work" cannot silently become
-"can rewrite every policy". Likewise there is no `auth/approle/role/*` grant: the
-AppRole rule stops at the service's own `fleet-host-*` roles, so the token cannot
-mint a SecretID for, or rebind, a workstation role (`host-homelab`) or an agent
-role (`pi-*`). The host-facing document above explicitly *denies*
-`auth/approle/role/*` and `sys/policies/acl*`, so none of this reaches a host token.
+`sudo` is on the three `auth/token/*accessor*` paths because OpenBao's own ACL
+guard refuses those endpoints to a token that does not hold it. There is no
+`sys/` grant at all, and no `auth/approle/role/*` grant, so the token cannot
+reach a workstation role (`host-homelab`) or an agent role (`pi-*`).
 
-To apply it on the homelab (a switch renders the policy file, the script mints the
-token):
+`allowed_parameters` turns a request into a 403 when it carries an unlisted
+key, or a listed key whose value is not one of the listed ones. OpenBao
+compares the whole value:
+
+- `token_policies` admits only the string `fleet-host`. The provisioner sends
+  that string. The list `["fleet-host"]` is refused, and so are a list or a
+  comma-joined string that adds a policy.
+- `policies`, the deprecated alias, is unlisted, so it is refused.
+- `token_type`, `token_period`, CIDRs, a custom RoleID (`role_id`) or SecretID
+  (`secret_id`), and SecretID `metadata` or `cidr_list` are all unlisted, so
+  they are refused.
+
+The one rule covers the whole `fleet-host-*` subtree, so the same list governs
+SecretID minting (an empty body), the RoleID read and the per-field
+`…/policies` endpoint. A glob would not hold: a token policy of `fleet-host*`
+admits `"fleet-host,host-homelab"`, which the break proof in
+docs/ci-tests/bao-fleet.md shows. The before/after attack record is in the
+same suite.
+
+To apply it on the homelab (a switch renders the policy files, converge loads
+`fleet-host`, the token script loads the service policy and mints the token):
 
 ```bash
-# on homelab, in its checkout (~/dotfiles):
-cd ~/dotfiles && git pull --ff-only && just switch   # renders the policy file on the host
-# back on the operator machine:
-ssh homelab openbao-fleet-token          # loads it, mints the token, writes the file
-ssh homelab 'BAO_TOKEN=$(cat ~/.config/fleet-provision/openbao-token) bao list auth/token/accessors'
+ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch'
+ssh homelab openbao-hosts fleet-policy     # or a full `openbao-hosts converge`
+ssh homelab openbao-fleet-token
 ```
 
 The token is minted `-orphan` with a long `-period`, because the service reads the
-file once at start and nothing renews it: the store's 768 h default would make the
-service fail with 403 after a month with no code change. A re-mint does not revoke
-the previous token — the old value is not readable as an accessor, which is the
-point of the narrow grant — so the script prints the command that retires a
-leftover accessor and an operator runs it.
+file once at start and nothing renews it. A re-mint does not revoke the previous
+token, so the script prints the command that retires a leftover accessor.
+
+### 3.2 Migrating from per-host policies (one-shot, operator)
+
+Before S05, each host had a `fleet-policy-<id>` policy and its role carried
+it, with the tree at `secret/data/hosts/<id>/`. The new service token can
+neither touch those policies nor keep such a role (`EnsureAppRole` refuses
+it). Run this once on the lab with the root token, after the switch and
+`openbao-hosts fleet-policy`:
+
+```bash
+export BAO_TOKEN="$(jq -r .root_token ~/.config/sops-nix/secrets/openbao-init.json)"
+# 1. every legacy role: pin it to fleet-host, and move its tree to hosts/<role>/
+for r in $(bao list -format=json auth/approle/role | jq -r '.[] | select(startswith("fleet-host-"))'); do
+  id="${r#fleet-host-}"
+  bao write "auth/approle/role/$r/policies" token_policies=fleet-host
+  for k in $(bao kv list -format=json "secret/hosts/$id" 2>/dev/null | jq -r '.[]?'); do
+    bao kv get -format=json "secret/hosts/$id/$k" | jq '.data.data' | bao kv put "secret/hosts/$r/$k" -
+    bao kv metadata delete "secret/hosts/$id/$k"
+  done
+done
+# 2. the per-host policies
+bao policy list | grep '^fleet-policy-' | xargs -r -n1 bao policy delete
+bao policy list | grep -c '^fleet-policy-'     # → 0
+unset BAO_TOKEN
+```
+
+Re-mint the service token afterwards (`openbao-fleet-token`), so the running
+service carries the new policy. A host token issued before the migration
+expires within 15 minutes.
 
 ## 4. Token TTL and renewal
 
@@ -229,8 +293,7 @@ The role is created with:
 | `token_ttl` | 600 s |
 | `token_max_ttl` | 900 s |
 | `token_explicit_max_ttl` | 900 s |
-| `renewable` | true |
-| `token_policies` | the host's own policy only |
+| `token_policies` | `fleet-host` only (the shared fixed policy) |
 | `token_no_default_policy` | true |
 | `bind_secret_id` | true |
 
@@ -265,7 +328,7 @@ store), not in the repository, not in a job record, and never on a command line:
 3. on later boots, log in with the saved SecretID (this consumes one use);
 4. renew the token when the session is still running (`RenewSelf`).
 
-Reboot survival means the host identity (AppRole + policy + rotating SecretID) is
+Reboot survival means the host identity (AppRole + rotating SecretID) is
 durable; the session token is explicitly not, and a reboot costs one login.
 
 ## 6. Rotation and recovery
@@ -292,14 +355,14 @@ Recovery, in order of least privilege:
    hand, unwrap once, and rotate.
 3. **Lost bootstrap file**: the file is one-use and short-lived (10 minutes). If it
    is gone, its token is useless; re-run the authorization step for that host to
-   mint a new one. The role and policy are idempotent, so a re-run changes nothing
+   mint a new one. The role write is idempotent, so a re-run changes nothing
    else.
 4. **Role claimed by the wrong host**: do not delete the claim by hand. Revoke the
-   host (`RevokeCredentials`), which removes role, claim, and policy, then authorize
+   host (`RevokeCredentials`), which removes the role and its claim, then authorize
    again.
    A claim conflict is a permanent refusal and never a retryable failure.
 5. **Full teardown**: `DELETE /v1/hosts/<id>` runs the four cleanup steps in order —
-   revoke the issued tokens, revoke the role (with every SecretID) and the policy,
+   revoke the issued tokens, revoke the role (with every SecretID),
    remove the tailnet device, destroy this host's Terraform state — and writes a
    sanitized tombstone (§13). A stolen credential is not repaired by a teardown:
    §16.1. The host's own files must be deleted on the host, which nothing here can
@@ -728,7 +791,7 @@ Vault server, mints no real AppRole, SecretID, wrapped token, or token, and read
 real secret. These gates remain **BLOCKED** and require an owner-approved live run:
 
 1. **Own-canary read**: a real host with a real AppRole reads
-   `secret/data/hosts/<host>/canary` and receives the approved non-sensitive value.
+   `secret/data/hosts/fleet-host-<host id>/canary` and receives the approved non-sensitive value.
 2. **Another host's 403**: the same host reads another host's canary and is denied
    with 403 and no data, without printing any value even on a policy bug.
 3. **One approved real API call from a Rex session**: a live host, reachable over the
@@ -970,35 +1033,31 @@ id (the `ambiguous ownership` refusal, which needs the admin console).
 ### 14.3 The Bao accessors are revoked
 
 OpenBao has no endpoint that lists "the tokens of a role". Revocation enumerates
-accessors and attributes each one by policy, so the check is the same enumeration:
+accessors and attributes each one by its `role_name` metadata (every fleet host
+token carries the same `fleet-host` policy), so the check is the same enumeration:
 
 ```bash
 # Requires `sudo` on auth/token/accessors: the management token the service reads
 # already carries it, because revocation itself calls this endpoint.
 bao list -format=json auth/token/accessors | jq -r '.[]' >/tmp/fleet-accessors
 
-# Which of them carry the retired host's policy? Both names are derived from the
-# host id, by the same rule: fleet-host-<hostID> and fleet-policy-<hostID>.
-POLICY="fleet-policy-$HOST_ID"
+# Which of them did the retired host's role issue? The role is fleet-host-<hostID>.
+ROLE="fleet-host-$HOST_ID"
 while read -r accessor; do
-  policies=$(bao write -format=json auth/token/lookup-accessor accessor="$accessor" |
-    jq -r '.data.policies | join(" ")')
-  case "$policies" in
-    *"$POLICY"*) echo "STILL LIVE: $accessor carries $POLICY" ;;
-  esac
+  role=$(bao write -format=json auth/token/lookup-accessor accessor="$accessor" |
+    jq -r '.data.meta.role_name // empty')
+  [ "$role" = "$ROLE" ] && echo "STILL LIVE: $accessor was issued to $ROLE"
 done </tmp/fleet-accessors
 rm -f /tmp/fleet-accessors
 # → no output. Any "STILL LIVE" line is a failed teardown, and the accessor must be
 #   revoked by hand: bao write auth/token/revoke-accessor accessor=<id>
 ```
 
-The role and the policy must be gone as well:
+The role must be gone as well (there is no per-host policy to check):
 
 ```bash
 bao read "auth/approle/role/fleet-host-$HOST_ID" 2>&1 | head -2
 # → No value found at auth/approle/role/fleet-host-host-7f3c1d9a4b2e6f8c0d1a3b5e
-bao policy read "fleet-policy-$HOST_ID" 2>&1 | head -2
-# → No policy named fleet-policy-host-7f3c1d9a4b2e6f8c0d1a3b5e
 ```
 
 And the two things a compromised host would try:
@@ -1064,8 +1123,8 @@ calls and they answer different questions.
 | Operation | Invalidates | Does not invalidate |
 | --- | --- | --- |
 | `RotateSecretID` (§6) | the previous SecretID, by accessor | the session token already issued, until it expires |
-| `RevokeCredentials` | the AppRole, every SecretID, the ownership claim, and the policy | **every token already issued to that role** |
-| `RevokeTokens` | every issued token whose policy is this host's | nothing else — the role can still log in until `RevokeCredentials` runs |
+| `RevokeCredentials` | the AppRole, every SecretID, and the ownership claim | **every token already issued to that role** |
+| `RevokeTokens` | every issued token whose `role_name` is this host's role | nothing else — the role can still log in until `RevokeCredentials` runs |
 | Teardown (§13) | all of the above, in that order | a key that has already left the host |
 
 **Revoking an AppRole does not invalidate a token it already issued.** OpenBao keeps

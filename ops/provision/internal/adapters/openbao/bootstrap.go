@@ -13,9 +13,15 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// bootstrapFileName is the one file a host reads to unwrap its SecretID. The name
+// bootstrapFileName is the file a host reads to unwrap its SecretID. The name
 // is fixed so the host command needs no argument carrying anything.
 const bootstrapFileName = "approle-wrap-token"
+
+// RoleIDFileName sits beside the wrapping token and holds the role's RoleID.
+// The host writes both into the `{role_id, secret_id}` file bao-exec reads
+// (`scripts/bootstrap.sh approle`). A RoleID is not a secret, but it is written
+// with the same owner-only mode so the delivery directory has one rule.
+const RoleIDFileName = "approle-role-id"
 
 // bootstrapDirMode and bootstrapFileMode are the only modes this adapter creates.
 // A wrapping token is a credential: its directory is unreadable to group and
@@ -52,12 +58,16 @@ func NewBootstrapWriter(cfg BootstrapConfig) (*BootstrapWriter, error) {
 	return &BootstrapWriter{dir: dir}, nil
 }
 
-// DeliverBootstrap writes the wrapping token for one host and returns its path.
-// The path is safe to log and to hand to an operator; the token is not, and it is
-// never part of the return value.
+// DeliverBootstrap writes the wrapping token and the RoleID for one host and
+// returns the token's path. The path is safe to log and to hand to an operator;
+// the token is not, and it is never part of the return value. The RoleID file is
+// written first, so a token file never exists without the RoleID it needs.
 func (w *BootstrapWriter) DeliverBootstrap(_ context.Context, material ports.BootstrapMaterial) (string, error) {
 	if err := domain.ValidateHostID(material.HostID); err != nil {
 		return "", err
+	}
+	if err := domain.ValidateRoleID(material.RoleID); err != nil {
+		return "", fmt.Errorf("openbao: refusing to deliver: %w", err)
 	}
 	token := material.WrapTok.Bytes()
 	defer clear(token)
@@ -74,24 +84,35 @@ func (w *BootstrapWriter) DeliverBootstrap(_ context.Context, material ports.Boo
 	if err := os.Chmod(hostDir, bootstrapDirMode); err != nil {
 		return "", fmt.Errorf("openbao: set bootstrap directory mode: %w", err)
 	}
+	if err := writeOwnerOnly(filepath.Join(hostDir, RoleIDFileName), []byte(material.RoleID+"\n")); err != nil {
+		return "", err
+	}
 	path := filepath.Join(hostDir, bootstrapFileName)
+	if err := writeOwnerOnly(path, token); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// writeOwnerOnly writes one delivery file with mode 0600.
+func writeOwnerOnly(path string, contents []byte) error {
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, bootstrapFileMode)
 	if err != nil {
-		return "", fmt.Errorf("openbao: create bootstrap file: %w", err)
+		return fmt.Errorf("openbao: create bootstrap file: %w", err)
 	}
-	if _, err := file.Write(token); err != nil {
+	if _, err := file.Write(contents); err != nil {
 		_ = file.Close()
-		return "", fmt.Errorf("openbao: write bootstrap file: %w", err)
+		return fmt.Errorf("openbao: write bootstrap file: %w", err)
 	}
 	if err := file.Close(); err != nil {
-		return "", fmt.Errorf("openbao: close bootstrap file: %w", err)
+		return fmt.Errorf("openbao: close bootstrap file: %w", err)
 	}
 	// The creation mode is subject to the process umask, so assert the mode the
 	// contract requires rather than the mode that was requested.
 	if err := os.Chmod(path, bootstrapFileMode); err != nil {
-		return "", fmt.Errorf("openbao: set bootstrap file mode: %w", err)
+		return fmt.Errorf("openbao: set bootstrap file mode: %w", err)
 	}
-	return path, nil
+	return nil
 }
 
 // validateBootstrapDir enforces the delivery-location rules. Each rule exists

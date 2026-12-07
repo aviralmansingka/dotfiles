@@ -38,4 +38,7 @@
   # loud failure we want: no admin key, no editing. The Mac has no SSH host key
   # to derive an identity from, so keyFile is the whole story here.
   sops.age.keyFile = "${config.home.homeDirectory}/.config/sops/age/keys.txt";
+
+  # Pi reads OPENGATEWAY_API_KEY from OpenBao through bao-exec (openbao-secret-delivery S05).
+  fleet.pi.package = let b = import ../../lib/bao-exec.nix { inherit lib pkgs; }; in pkgs.callPackage ../../packages/pi { baoExecPaths = [ "shared/opengateway" ]; baoExec = b.package; baoAddr = b.addr; };
 }

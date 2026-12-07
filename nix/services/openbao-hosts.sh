@@ -11,7 +11,9 @@
 #                        secret_id_ttl = 0 (no expiry), unlimited uses,
 #                        token_bound_cidrs = secret_id_bound_cidrs = <tailnet ip>/32
 #
-#   openbao-hosts converge [HOST...]          policies + roles; no credential
+#   openbao-hosts converge [HOST...]          policies + roles; no credential;
+#                                             also loads the fleet-host policy
+#   openbao-hosts fleet-policy                load only the fleet-host policy
 #   openbao-hosts mint HOST [--out FILE]      a new SecretID; {"role_id","secret_id"}
 #   openbao-hosts prune HOST --keep ACCESSOR  destroy every other SecretID of HOST
 #   openbao-hosts rotate HOST --out FILE      mint, then prune (on-lab use)
@@ -29,6 +31,13 @@
 # before it switches that consumer. `put-env` and `put-value` are the same write
 # for a secret that is not in sops: a plaintext file on the lab, or a value the
 # owner pastes, always on stdin.
+#
+# The fleet-host policy (S05) is the one policy every fleet host role carries;
+# the fleet provisioner attaches it and cannot write any policy. Its file,
+# fleet-host.hcl beside the host policies, names the AppRole mount accessor as
+# @APPROLE_ACCESSOR@ (ACL templating keys each host's tree on the role name in
+# the login's alias metadata, and the accessor exists only on the cluster), so
+# it is substituted here, at load time, from `bao auth list`.
 #
 # `just bao-rotate HOST` drives mint and prune over ssh and stores the
 # credential in secrets/<HOST>.yaml; it prunes only after sops holds the new one.
@@ -72,7 +81,7 @@ die() {
 }
 
 usage() {
-  echo "usage: openbao-hosts {converge [HOST...]|mint HOST [--out FILE]|prune HOST --keep ACCESSOR|rotate HOST --out FILE|status [HOST...]|seed HOST [SOPS_KEY...]|put-env PATH|put-value PATH KEY}" >&2
+  echo "usage: openbao-hosts {converge [HOST...]|fleet-policy|mint HOST [--out FILE]|prune HOST --keep ACCESSOR|rotate HOST --out FILE|status [HOST...]|seed HOST [SOPS_KEY...]|put-env PATH|put-value PATH KEY}" >&2
   exit 2
 }
 
@@ -221,6 +230,36 @@ ensure_mounts() {
   fi
 }
 
+# Loads fleet-host.hcl as policy `fleet-host`, with the approle mount's
+# accessor in place of @APPROLE_ACCESSOR@. Needs $tmpdir and a root token.
+load_fleet_policy() {
+  local src="$policy_dir/fleet-host.hcl" accessor
+  if [ ! -r "$src" ]; then
+    note "no $src; the fleet-host policy was not loaded"
+    return 0
+  fi
+  bao auth list -format=json >"$tmpdir/auth.json" || die "cannot list auth methods"
+  accessor="$(jq -r '.["approle/"].accessor // empty' "$tmpdir/auth.json")"
+  [[ "$accessor" =~ ^auth_approle_[0-9a-f]+$ ]] ||
+    die "the approle/ mount has no accessor of the form auth_approle_<hex> ('$accessor'); refusing to load a policy whose template would match nothing"
+  grep -q '@APPROLE_ACCESSOR@' "$src" ||
+    die "$src has no @APPROLE_ACCESSOR@ placeholder; refusing to load a fleet-host policy that is not scoped per role"
+  sed "s/@APPROLE_ACCESSOR@/$accessor/g" "$src" >"$tmpdir/fleet-host.hcl"
+  if grep -q '@[A-Z_]*@' "$tmpdir/fleet-host.hcl"; then
+    die "$src still holds a placeholder after substitution"
+  fi
+  bao policy write fleet-host "$tmpdir/fleet-host.hcl" >/dev/null
+  rm -f -- "$tmpdir/fleet-host.hcl"
+  note "policy fleet-host: each fleet host reads secret/data/hosts/<its role name>/* (accessor $accessor) plus its shared paths"
+}
+
+cmd_fleet_policy() {
+  scratch
+  root_token
+  ensure_mounts
+  load_fleet_policy
+}
+
 cmd_converge() {
   local host role cidr
   local -a targets=("$@")
@@ -258,6 +297,7 @@ cmd_converge() {
       bind_secret_id=true >/dev/null
     note "role $role: policy $role, token_ttl=$token_ttl token_max_ttl=$token_max_ttl secret_id_ttl=$secret_id_ttl, bound to $cidr"
   done
+  load_fleet_policy
 }
 
 # Writes {"role_id","secret_id"} to $out (or a non-terminal stdout) and the new
@@ -529,6 +569,7 @@ parse_one() {
 
 case "$command" in
   converge) cmd_converge "$@" ;;
+  fleet-policy) [ "$#" -eq 0 ] || usage; cmd_fleet_policy ;;
   mint) parse_one "$@"; cmd_mint "$host" "$out" ;;
   prune) parse_one "$@"; cmd_prune "$host" "$keep" ;;
   rotate) parse_one "$@"; cmd_rotate "$host" "$out" ;;

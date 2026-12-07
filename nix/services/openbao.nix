@@ -226,12 +226,16 @@ let
   # ACL guard still refused those endpoints. This document supersedes `fleet-run`
   # for this token and is the only policy the token needs.
   #
-  # One `sys/` path, narrowed to `fleet-policy-*`, and no `sys/*`; likewise one
-  # AppRole path, narrowed to `fleet-host-*`, and no `auth/approle/role/*`, so
-  # the token cannot reach the workstation or agent roles. The host-facing
-  # policy document (`ops/provision/internal/domain/identity.go`) explicitly
-  # denies `sys/policies/acl*` and `auth/approle/role/*` to hosts, so nothing here
-  # reaches a host token — this is the management token's own grant.
+  # No `sys/` path at all, and one AppRole path, narrowed to `fleet-host-*`, so
+  # the token cannot reach the workstation or agent roles. Since S05 of mission
+  # openbao-secret-delivery the service authors no policy: every fleet host role
+  # carries the one fixed `fleet-host` policy below (`fleetHostPolicy`), which
+  # `openbao-hosts converge` loads, and `allowed_parameters` pins the role's
+  # `token_policies` to exactly that value. Before, the token could write
+  # `sys/policies/acl/fleet-policy-*` and attach any policy to a `fleet-host-*`
+  # role, so it could read any KV path through a role it created (both routes
+  # were proved against dev-mode OpenBao; scripts/test-bao-fleet.sh keeps the
+  # proof). This is the management token's own grant; no host token carries it.
   fleetProvisionServicePolicy = ''
     # Loaded by `openbao-fleet-token` from the root escrow, or by hand:
     #   bao policy write fleet-provision-service ${configDir}/policies/fleet-provision-service.hcl
@@ -254,27 +258,53 @@ let
       capabilities = ["sudo", "update"]
     }
 
-    # The AppRoles the service creates for a host, and the SecretID endpoints
-    # under them (`/secret-id`, `/secret-id-accessor/destroy`). Narrowed to the
+    # The AppRoles the service creates for a host, and every endpoint under them
+    # (`/role-id`, `/secret-id`, `/secret-id-accessor/destroy`). Narrowed to the
     # provisioner's own `fleet-host-` prefix (`HostRolePrefix` and
     # `roleNamePattern` in ops/provision/internal/domain/identity.go): the
-    # trailing `*` is a prefix match, so one rule still covers writing, reading,
-    # deleting, and minting a SecretID for `fleet-host-<id>`, and nothing else.
-    # A bare `auth/approle/role/*` would also reach the workstation roles
-    # (`host-devbox`, `host-homelab`, `host-macbook`, openbao-hosts.sh) and the
-    # agent roles (`pi-*`, openbao-agents.sh): this token could mint a SecretID
-    # for, or rebind the CIDRs of, the homelab's own role and then read the
-    # homelab's secrets. The service never LISTs `auth/approle/role` itself, so
-    # there is no grant on the directory.
+    # trailing `*` is a prefix match, so one rule covers writing, reading,
+    # deleting, reading the RoleID of, and minting a SecretID for
+    # `fleet-host-<id>`, and nothing else. A bare `auth/approle/role/*` would also
+    # reach the workstation roles (`host-devbox`, `host-homelab`, `host-macbook`,
+    # openbao-hosts.sh) and the agent roles (`pi-*`, openbao-agents.sh). The
+    # service never LISTs `auth/approle/role` itself, so there is no grant on the
+    # directory.
+    #
+    # `allowed_parameters` is what keeps a role the service writes from reading
+    # anything but its own tree. OpenBao refuses (403) a request that carries a
+    # key not listed here, or a listed key whose value is not one of the listed
+    # values; an empty list admits any value. It compares the value as a whole:
+    #   - `token_policies` admits only the string "fleet-host". A JSON list, a
+    #     comma-joined "fleet-host,host-homelab", or any other policy is refused,
+    #     so the provisioner sends the single string (identity.go, RoleWriteBody).
+    #   - `policies`, the deprecated alias of `token_policies`, is not listed, so
+    #     it is refused rather than a way round the pin.
+    #   - `token_no_default_policy` and `bind_secret_id` admit only `true`: no
+    #     `default` policy, and no login without a SecretID.
+    #   - nothing else that widens a role is listed: no `token_type`,
+    #     `token_period`, `token_bound_cidrs`, `secret_id_bound_cidrs`, `role_id`
+    #     (a custom RoleID), `secret_id` (a custom SecretID), `metadata` or
+    #     `cidr_list`. One rule covers the whole subtree, so the same list also
+    #     governs `/secret-id` (minting takes an empty body; SecretID `metadata`
+    #     is refused, and it could not set `role_name` anyway, which AppRole
+    #     stamps last), `/role-id` (a read; writing a RoleID needs `role_id`) and
+    #     `/policies` (the per-field endpoint, held to the same pin).
+    #   - `secret_id_accessor` is listed for `/secret-id-accessor/destroy`.
+    # The lifetimes stay open: they shorten or lengthen a token, they never
+    # widen what it reads.
     path "auth/approle/role/fleet-host-*" {
       capabilities = ["create", "read", "update", "delete", "list"]
-    }
-
-    # The policy the service writes for each host. Narrow on purpose: `list` is
-    # here because `bao policy list` is how an operator confirms a teardown left
-    # nothing behind, and it is the only `sys/` read the service needs.
-    path "sys/policies/acl/fleet-policy-*" {
-      capabilities = ["create", "read", "update", "delete", "list"]
+      allowed_parameters = {
+        "token_policies"          = ["fleet-host"]
+        "token_no_default_policy" = [true]
+        "bind_secret_id"          = [true]
+        "token_ttl"               = []
+        "token_max_ttl"           = []
+        "token_explicit_max_ttl"  = []
+        "secret_id_ttl"           = []
+        "secret_id_num_uses"      = []
+        "secret_id_accessor"      = []
+      }
     }
 
     # The service's own data: the tailnet OAuth reference and the per-role
@@ -295,7 +325,9 @@ let
     }
 
     # Host canaries and enrollment material, written when a host is created and
-    # removed with the identity when it is torn down.
+    # removed with the identity when it is torn down. A host's tree is
+    # `hosts/<role name>/` (`fleet-host-<id>`), the segment the `fleet-host`
+    # policy's template resolves to, so this one prefix covers every host.
     path "secret/data/hosts/*" {
       capabilities = ["create", "read", "update", "delete", "list"]
     }
@@ -358,7 +390,8 @@ let
   # minute token, a SecretID with no expiry, both bound to the host's tailnet
   # /32. The credential lives in that host's own sops file as
   # `openbao-approle.json` (`just bao-rotate HOST`). Fleet hosts are not here:
-  # they keep the AppRole the provisioner creates (`fleet-host-<id>`).
+  # they keep the AppRole the provisioner creates (`fleet-host-<id>`), bound to
+  # the fixed `fleetHostPolicy` below.
   # scripts/test-sops-secrets.py reads this list.
   hosts = [
     "devbox"
@@ -370,8 +403,9 @@ let
   # paths under `secret/` (KV v2 logical paths, no `*`). The template stays one
   # text for every host, and each grant here is an exact path, read only, plus
   # its metadata. Kept in JSON so scripts/test-bao-hosts.sh loads the same grants
-  # the cluster gets. S03 gives the lab the Open Gateway key (Pi's wrapper reads
-  # it through bao-exec); S05 extends it to the devbox, the Mac and the fleet.
+  # the cluster gets. S03 gave the lab the Open Gateway key (Pi's wrapper reads
+  # it through bao-exec); S05 extends it to the devbox, the Mac and, under the
+  # key "fleet-host", the fixed policy every fleet host carries.
   hostSharedReads = builtins.fromJSON (builtins.readFile ./openbao-host-shared.json);
 
   sharedReadRules =
@@ -399,6 +433,15 @@ let
     host:
     builtins.replaceStrings [ "@HOST@" ] [ host ] (builtins.readFile ./openbao-host-policy.hcl)
     + sharedReadRules host;
+
+  # The one policy every fleet host role carries (S05). Its own tree comes from
+  # ACL templating on the AppRole role name; `@APPROLE_ACCESSOR@` stays in the
+  # rendered file because the mount accessor exists only on the cluster, and
+  # `openbao-hosts converge` substitutes it when it loads the policy. The
+  # provisioning service attaches this name and cannot write any policy.
+  # ops/provision's fleet_host_policy_test.go reads the template and the
+  # "fleet-host" entry of the JSON above.
+  fleetHostPolicy = builtins.readFile ./openbao-fleet-host-policy.hcl + sharedReadRules "fleet-host";
 
   # `writeShellApplication` renders the script body into a store path with a
   # shebang, `set -euo pipefail`, and a PATH built from runtimeInputs, so the
@@ -566,7 +609,11 @@ in
       name = "openbao/policies/host-${host}.hcl";
       value.text = hostPolicy host;
     }) hosts
-  );
+  )
+  // {
+    # Not `host-*.hcl`: openbao-hosts reads that glob as its workstation list.
+    "openbao/policies/fleet-host.hcl".text = fleetHostPolicy;
+  };
 
   # Every `bao` command on this host talks to the local server. Home Manager
   # writes this into hm-session-vars.sh, which ~/.zshenv sources for shells that

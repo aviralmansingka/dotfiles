@@ -37,7 +37,7 @@ func TestBootstrapFileIsOwnerOnlyAndOutsideTheRecordStores(t *testing.T) {
 	}
 	path, err := writer.DeliverBootstrap(context.Background(), ports.BootstrapMaterial{
 		HostID:  "host-0001",
-		RoleID:  "fleet-host-host-0001",
+		RoleID:  testRoleID,
 		WrapTok: domain.NewSecret("test:wrapping-token", []byte(canarySentinel)),
 		TTL:     domain.BootstrapWrapTTL,
 	})
@@ -67,6 +67,52 @@ func TestBootstrapFileIsOwnerOnlyAndOutsideTheRecordStores(t *testing.T) {
 	}
 	if string(contents) != canarySentinel {
 		t.Fatal("the bootstrap file does not hold the delivered wrapping token")
+	}
+	// The RoleID travels beside the token, owner-only, as one line.
+	rolePath := filepath.Join(filepath.Dir(path), openbao.RoleIDFileName)
+	roleInfo, err := os.Stat(rolePath)
+	if err != nil {
+		t.Fatalf("stat role-id file: %v", err)
+	}
+	if mode := roleInfo.Mode().Perm(); mode != 0o600 {
+		t.Fatalf("role-id file mode = %04o, want 0600", mode)
+	}
+	roleID, err := os.ReadFile(rolePath)
+	if err != nil {
+		t.Fatalf("read role-id file: %v", err)
+	}
+	if string(roleID) != testRoleID+"\n" {
+		t.Fatalf("role-id file = %q, want the RoleID and a newline", roleID)
+	}
+}
+
+// testRoleID is a RoleID shaped like the ones OpenBao issues.
+const testRoleID = "423a2ecd-a9a6-8a5b-00b5-e4188265e173"
+
+// TestBootstrapWriterRefusesARoleNameAsRoleID: before S05 the delivery carried
+// the role name where the RoleID belongs, and a login with it fails. A value the
+// host script could not write into JSON is refused the same way, and nothing is
+// written.
+func TestBootstrapWriterRefusesARoleNameAsRoleID(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "bootstrap")
+	writer, err := openbao.NewBootstrapWriter(openbao.BootstrapConfig{Dir: dir})
+	if err != nil {
+		t.Fatalf("NewBootstrapWriter: %v", err)
+	}
+	for _, bad := range []string{"", "fleet-host-host-0001", `a"b-c-d-e-f-g`, "with space-in-it"} {
+		_, err := writer.DeliverBootstrap(context.Background(), ports.BootstrapMaterial{
+			HostID:  "host-0001",
+			RoleID:  bad,
+			WrapTok: domain.NewSecret("test:wrapping-token", []byte(canarySentinel)),
+			TTL:     domain.BootstrapWrapTTL,
+		})
+		if err == nil {
+			t.Fatalf("RoleID %q was delivered", bad)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "host-0001")); !os.IsNotExist(err) {
+		t.Fatalf("a refused delivery left files behind (stat err=%v)", err)
 	}
 }
 
@@ -129,7 +175,7 @@ func TestBootstrapTokenNeverReachesArgvLogsStateOrJobRecords(t *testing.T) {
 		HostID:        "host-0001",
 		Name:          "canary-01",
 		Profile:       "rex",
-		SecretBundles: []string{"bao:secret/data/hosts/host-0001/canary"},
+		SecretBundles: []string{"bao:secret/data/hosts/fleet-host-host-0001/canary"},
 	}
 	if err := service.AuthorizeHost(context.Background(), req); err != nil {
 		t.Fatalf("AuthorizeHost: %v", err)

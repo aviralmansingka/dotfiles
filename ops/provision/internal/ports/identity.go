@@ -7,29 +7,22 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/domain"
 )
 
-// IdentityPolicy is one ACL policy document, already rendered by the domain.
-// Document is policy text; it contains paths and capabilities, never a value.
+// IdentityRole is the AppRole definition for one host. Every lifetime is derived
+// from the domain policy types, and HostID is the claim that makes the role
+// unusable by any other host. The role's policy is not a field: every fleet host
+// role carries domain.FleetHostPolicyName, which the service attaches but never
+// writes.
 //
 // The identity contracts live here rather than in the use-case package so an
 // adapter can implement them without importing the use cases. No credential value
 // crosses any of them in the clear.
-type IdentityPolicy struct {
-	Name     string
-	HostID   string
-	Document string
-}
-
-// IdentityRole is the AppRole definition for one host. Every lifetime is derived
-// from the domain policy types, and HostID is the claim that makes the role
-// unusable by any other host.
 type IdentityRole struct {
-	Name       string
-	HostID     string
-	HostName   string
-	PolicyName string
-	TokenTTL   time.Duration
-	TokenMax   time.Duration
-	Renewable  bool
+	Name      string
+	HostID    string
+	HostName  string
+	TokenTTL  time.Duration
+	TokenMax  time.Duration
+	Renewable bool
 	// SecretIDTTL and SecretIDUses describe the rotating login SecretID. The
 	// one-use bootstrap SecretID is minted separately and is not part of the role
 	// definition.
@@ -68,10 +61,14 @@ type WrappedSecretID struct {
 }
 
 // TokenAccessorInfo is what OpenBao reports about one issued token, without the
-// token value. Policies is the only field this service decides on.
+// token value. RoleName is the only field this service decides on: it is the
+// `role_name` metadata OpenBao's AppRole login sets itself (after any SecretID
+// metadata, so a SecretID cannot spoof it). Every fleet host token carries the
+// same shared policy, so the policy list no longer tells two hosts apart.
 type TokenAccessorInfo struct {
 	Accessor string
 	Policies []string
+	RoleName string
 }
 
 // RevocationReport is the outcome of one full host revocation. Every field
@@ -88,8 +85,6 @@ type RevocationReport struct {
 	// CredentialsDeleted records that the AppRole (and with it every SecretID)
 	// is gone, so no future login can succeed.
 	CredentialsDeleted bool
-	// PolicyDeleted records that the host's ACL policy is gone.
-	PolicyDeleted bool
 }
 
 // TokenRevocation is one token-revocation pass.
@@ -101,14 +96,15 @@ type TokenRevocation struct {
 // CredentialRevocation is one login-credential revocation pass.
 type CredentialRevocation struct {
 	// RoleDeleted records that the AppRole is gone, which also deletes every
-	// SecretID belonging to it.
+	// SecretID belonging to it. There is no per-host policy to delete: the
+	// shared `fleet-host` policy is Nix-owned and outlives every host.
 	RoleDeleted bool
-	// PolicyDeleted records that the host's ACL policy is gone.
-	PolicyDeleted bool
 }
 
-// IdentityBackend is the OpenBao mechanics port: policies, AppRoles,
-// response-wrapped SecretIDs, and token revocation. It is implemented by the
+// IdentityBackend is the OpenBao mechanics port: AppRoles, RoleIDs,
+// response-wrapped SecretIDs, and token revocation. It writes no ACL policy:
+// the service's own policy no longer grants `sys/policies/acl`, so a host's
+// grant is the fixed, Nix-rendered `fleet-host` policy. It is implemented by the
 // openbao adapter and by an in-process fake in tests.
 //
 // EnsureAppRole must refuse a role whose claim belongs to another host
@@ -117,18 +113,20 @@ type CredentialRevocation struct {
 // The token methods exist because deleting an AppRole does not invalidate a token
 // that was already issued. OpenBao has no "revoke every token of this role"
 // endpoint, so revocation lists accessors, looks each one up, and revokes the
-// ones carrying this host's policy. ListTokenAccessors therefore needs the
+// ones whose `role_name` metadata is this host's role. ListTokenAccessors therefore needs the
 // management token to hold `sudo` on auth/token/accessors.
 type IdentityBackend interface {
-	EnsurePolicy(ctx context.Context, policy IdentityPolicy) error
 	EnsureAppRole(ctx context.Context, role IdentityRole) (IdentityRoleState, error)
+	// ReadRoleID returns the role's RoleID, which the host needs beside its
+	// SecretID to log in. A RoleID is an identifier, not a credential.
+	ReadRoleID(ctx context.Context, roleName string) (string, error)
 	MintWrappedSecretID(ctx context.Context, roleName string, spec IdentityWrapSpec) (WrappedSecretID, error)
 	DeleteAppRole(ctx context.Context, roleName string) error
-	DeletePolicy(ctx context.Context, name string) error
 	// ListTokenAccessors returns the accessor of every issued token. An accessor
 	// identifies a token for revocation without revealing it.
 	ListTokenAccessors(ctx context.Context) ([]string, error)
-	// LookupTokenAccessor reports the policies one accessor carries. A token that
+	// LookupTokenAccessor reports the policies and the AppRole role name one
+	// accessor carries. A token that
 	// expired between listing and lookup is reported as not found, not as an
 	// error.
 	LookupTokenAccessor(ctx context.Context, accessor string) (TokenAccessorInfo, bool, error)
@@ -139,7 +137,9 @@ type IdentityBackend interface {
 
 // BootstrapMaterial is the out-of-band delivery of one wrapping token. It is the
 // only type that carries the token, and it is never a job payload, a workflow
-// input, an activity result, or a log field.
+// input, an activity result, or a log field. RoleID is the role's real RoleID
+// (read from OpenBao, never the role name): it travels beside the token because
+// the host writes both into its `{role_id, secret_id}` credential file.
 type BootstrapMaterial struct {
 	HostID  string
 	RoleID  string
