@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This suite guards the layers of the Home Manager flake. It has two modes.
+This suite guards the layers of the Home Manager flake. It has three modes.
 
 `core` checks `nix/modules/core`, which every output imports. Does every
 output still evaluate on its own system, the Mac included? Does core stay free
@@ -13,9 +13,14 @@ linux + workstation + control-plane, `devbox` is core + linux + workstation.
 Did the split leave the homelab exactly as it was? Is the devbox the homelab
 minus the control plane, with nothing of it and nothing enabled?
 
+`fleet` checks the one output every provisioned host runs: `fleet` is core +
+linux + fleet, user `ubuntu`. Does it carry only Rex (no workstation unit, no
+package outside its three layers, no sops secret, no CUDA path), and does it
+publish Rex on `127.0.0.1:7297` through `tailscale serve` on 443?
+
 ## Overview
 
-`scripts/test-nix-layers.sh core layers` evaluates the flake. It builds
+`scripts/test-nix-layers.sh core layers fleet` evaluates the flake. It builds
 nothing.
 
 The flake exposes each layer per system as `fleet.layers.<layer>.<system>`
@@ -25,7 +30,8 @@ set, the layer's stack, and a placeholder user whose home is
 sops-nix. Home Manager declares some units of its own (for example
 `tray.target`), and the suite subtracts them using `base`. `core` is core
 alone; `linux`, `workstation` and `control-plane` are each that layer on the
-stack below it, for x86_64-linux only. What a layer adds is the difference
+stack below it, and `fleet` is the fleet layer on core + linux, for
+x86_64-linux only. What a layer adds is the difference
 between its entry and the one below it.
 
 The `rex` flake input may not be fetchable here. The suite gets the rex
@@ -58,7 +64,8 @@ of `fleet.layers.{workstation,control-plane}.x86_64-linux`:
 - **(1) Homelab unchanged.** The homelab dump equals
   `tests/nix-baseline/remote.json` plus the S02 additions (package
   `google-cloud-sdk`, minus the `.agents/skills/terminal-browser` link) and
-  nothing else. `approved-deltas.json` must approve exactly that for
+  the S04 rename of the session variable `FLEET_PROFILE` to
+  `FLEET_HOST_CLASS` (same value, `remote`), and nothing else. `approved-deltas.json` must approve exactly that for
   `homelab`. Both are pinned in the script; a step that changes the homelab
   on purpose re-baselines it and updates the pin.
 - **(2) Packages.** The devbox package set equals the homelab's minus the
@@ -73,15 +80,42 @@ of `fleet.layers.{workstation,control-plane}.x86_64-linux`:
   `default.target`. The control-plane switch
   `fleet.controlPlane.piDaemons.enable` adds that WantedBy.
 
+`fleet` reads one evaluation of `homeConfigurations.fleet` and one of
+`fleet.layers.{base,linux,workstation,control-plane,fleet}.x86_64-linux`:
+
+- **(F1) Units.** Beyond what bare Home Manager declares (`base`), the only
+  user units are `rex.service` and `rex-serve.service`, and both exist.
+- **(F2) Packages.** Every package is in `fleet.layers.fleet` (core + linux +
+  fleet, derived by evaluation), and none is one the workstation layer adds
+  over linux or the control-plane layer adds over workstation.
+- **(F3) Secrets.** No `sops.secrets` entry and no `sops.defaultSopsFile`.
+- **(F4) CUDA.** Nothing matching `cuda` (any case) in a session variable,
+  `home.sessionPath`, a `home.sessionSearchVariables` entry
+  (`LD_LIBRARY_PATH`) or a package name.
+- **(F5) Rex.** `programs.rex` and `services.rex` are enabled,
+  `services.rex.tailscale.enable` is false, `services.rex.extraListen` is
+  exactly `[ "127.0.0.1:7297" ]` with `allowAnonymous`, `rex.service` and
+  `rex-serve.service` are WantedBy `default.target`, rex-serve runs after
+  `rex.service`, and its ExecStart and ExecStop are the scripts the fleet
+  layer exposes as `fleet.rex` (read-only). The start script's text must run
+  `tailscale serve --bg --https=443 http://127.0.0.1:7297` and never
+  `funnel`; the stop script must turn off `--https=443` only. The listener
+  and the port are pinned in the script, not read from the module.
+  What the real Rex module renders from `services.rex` (the server's own
+  command line, its unit's WantedBy) is checked only against the stub here;
+  with `FLEET_REX_STUB=0` and the real input it is the real module's.
+
 Each evaluation runs in parallel: one per system for the core layer, one per
-output, the two-output dump, and the layer stacks. A failure names the
+output, the two-output dump, the layer stacks, and the fleet output with its
+stacks. A failure names the
 system, output or check and gives nix's error line or the difference.
 
 ## How to run
 
     scripts/test-nix-layers.sh core
     scripts/test-nix-layers.sh layers
-    scripts/test-nix-layers.sh            # every mode: core layers (CI)
+    scripts/test-nix-layers.sh fleet
+    scripts/test-nix-layers.sh            # every mode: core layers fleet (CI)
     STRICT=1 scripts/test-nix-layers.sh   # a missing nix/jq/uv fails
 
 The script needs `nix` (from PATH, or `/nix/var/nix/profiles/default/bin`),
@@ -99,16 +133,26 @@ reads (see the `# Paths:` header).
 
 ## Runtime and SLA
 
-About 15 s warm for both modes on a 4-core box: five output evaluations,
-two core-layer evaluations, the two-output dump and the layer stacks run in
-parallel. Locally the deadline is 120 s. In CI the first
+About 11 s warm for all three modes on a 4-core box: four output
+evaluations, two core-layer evaluations, the two-output dump, the layer stacks
+and the fleet evaluations run in parallel. Locally the deadline is 120 s. In CI the first
 run also fetches the flake inputs, and the step timeout is 600 s.
 
 ## Coverage result
 
-`core`: 18/18 pass: 4 core checks for each of 2 systems, 5 drvPaths, and 5
-subsets. `layers`: 15/15 pass on the S03 tree: 2 for (1), 1 for (2), 6 for
-(3), 5 for (4).
+`core`: 16/16 pass: 4 core checks for each of 2 systems, 4 drvPaths, and 4
+subsets. `layers`: 15/15 pass: 2 for (1), 1 for (2), 6 for (3), 5 for (4).
+`fleet`: 15/15 pass on the S04 tree: 1 for (F1), 2 for (F2), 2 for (F3), 1
+for (F4), 9 for (F5).
+
+Importing `../services` (the workstation units) in `nix/hosts/fleet.nix`
+fails `(F1) fleet: user unit(s) other than Rex's: dotfiles-auto-sync.service,
+…`. Importing `../workstation` in `nix/modules/fleet` also fails (F2) on
+`libvirt` and (F4) on `CUDA_HOME`, `/usr/local/cuda/bin` and
+`LD_LIBRARY_PATH`. Declaring a homelab secret there
+(`sops.defaultSopsFile = ../../secrets/homelab.yaml;`
+`sops.secrets."pi-telegram.env" = { };`) fails both (F3) checks and (F1) on
+`sops-nix.service`.
 
 Enabling one daemon in the workstation layer
 (`systemd.user.services.pi-telegram.Install.WantedBy = [ "default.target" ];`

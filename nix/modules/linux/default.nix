@@ -61,7 +61,11 @@
     "/usr/local/go/bin"
   ];
 
-  # The value predates the layer split; the hosts and their baselines read
-  # "remote", so it is kept as is.
-  home.sessionVariables.FLEET_PROFILE = "remote";
+  # The host class every Linux output has carried since before the layer split
+  # ("remote": a Linux box, not the Mac). It was named FLEET_PROFILE until
+  # nix-common-core S04, which collided with install.sh: that script reads
+  # FLEET_PROFILE as the profile *name* (macbook, devbox, homelab, fleet), so a
+  # Linux login shell handed it "remote". Nothing in the repository reads this
+  # variable; the profile name lives in ~/.config/fleet/profile.
+  home.sessionVariables.FLEET_HOST_CLASS = "remote";
 }

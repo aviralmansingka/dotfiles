@@ -69,6 +69,7 @@
     ".config/openbao/policies/agent-pi-stt-worker.hcl",
     ".config/openbao/policies/agent-pi-telegram.hcl",
     ".config/openbao/policies/agent-pi-whatsapp.hcl",
+    ".config/openbao/policies/fleet-host.hcl",
     ".config/openbao/policies/fleet-provision-service.hcl",
     ".config/openbao/policies/host-devbox.hcl",
     ".config/openbao/policies/host-homelab.hcl",

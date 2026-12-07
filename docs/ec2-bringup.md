@@ -2,8 +2,9 @@
 
 ## What this gives you
 
-The profile half is deterministic: `remote` for `probe` carries 23 owned tools,
-six unit files, and generated state files. The lock decides the result.
+The profile half is deterministic: the `fleet` output (core + linux + the fleet
+layer) carries the shared tool set, the two Rex user units, and generated state
+files. The lock decides the result.
 
 The file half needs the checkout: `install.sh --stow-only` links the file packages
 into `$HOME`. Secrets and host data stay behind, as the last section lists.
@@ -105,14 +106,15 @@ Five checks show the result:
 ssh probe 'just --version'                           # from the profile
 ssh probe 'command -v bat fd fzf rg tmux tree htop go node' # the shared set, from the profile
 ssh probe 'for t in bat fd fzf rg tmux tree htop go node; do readlink -f "$(command -v $t)"; done | grep -v /nix/store'  # no output
-ssh probe 'ls ~/.config/systemd/user/{dotfiles-auto-sync,vault-auto-sync,pi-stt-worker,pi-telegram,pi-whatsapp,whatsapp-bridge}.service'
-ssh probe 'ls ~/.config/systemd/user/default.target.wants 2>/dev/null | wc -l'  # 0
+ssh probe 'ls ~/.config/systemd/user/'                 # rex.service, rex-serve.service, default.target.wants
+ssh probe 'ls ~/.config/systemd/user/default.target.wants'  # rex.service, rex-serve.service
 ssh probe 'sha256sum ~/dotfiles/flake.lock'
 shasum -a 256 flake.lock
 ```
 The second command names the core of the set `shared` installs; the third
 prints nothing when each of them resolves into `/nix/store` instead of
-`/usr/bin`. The fifth names the six unit files. The last two digests must match:
+`/usr/bin`. The fourth and fifth show the only two user units the fleet output
+has, both enabled. The last two digests must match:
 the box then built from the same lock as the Mac's checkout.
 
 ## Step 5 — Later changes: `just switch` on the box
@@ -157,7 +159,7 @@ aws ec2 terminate-instances --region ap-south-1 --instance-ids <instance-id>
 | `bootstrap.sh` stops with "unknown profile" | The profile must be one of `macbook`, `devbox`, `homelab`, `fleet`; an EC2 box is `fleet`. |
 | The switch stops with "does not match the caller's username" | The profile's `home.username` differs from the user running `bootstrap.sh`. On an EC2 box both are `ubuntu`; run it as that user, not root. |
 | The switch fails on a missing flake input | The box has no network, or no `nix-command flakes` feature. Check `curl -sI https://cache.nixos.org` and the `experimental-features` line in `/etc/nix/nix.conf`. |
-| The six units show as `linked` and inactive | That is the intended state on a fresh box. `probe` stacks no control-plane layer (`nix/lib/fleet.nix`), so the units ship as files with no enablement. |
+| `rex-serve` failed | Expected until the box's own `tailscaled` is joined and the operator grant is made (`sudo tailscale set --operator=$USER`); see `nix/modules/fleet/default.nix`. A sandbox never joins the tailnet. |
 
 ## The sandbox recipe
 
