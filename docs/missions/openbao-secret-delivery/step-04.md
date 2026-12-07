@@ -165,7 +165,7 @@ should be active, with one audited read each of `host/homelab/fleet-provision-{p
 
 Do this per key, only after that key's consumer is verified. In one change:
 - `sops unset secrets/homelab.yaml '["<key>"]'`
-- remove its `sops.secrets` entry from `nix/modules/remote/homelab.nix`
+- remove its `sops.secrets` entry from `nix/modules/control-plane/default.nix`
 - remove its name from `HOMELAB_PENDING_OWNER_DELETION`
 
 | Key | Where its `sops.secrets` entry is |

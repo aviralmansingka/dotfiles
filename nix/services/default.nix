@@ -21,10 +21,12 @@
 # State policy, preserved from before the move (verified in the S04/S05
 # artifacts):
 #   enabled + active   pi-stt-worker, pi-telegram, pi-whatsapp, vault-auto-sync,
-#                      whatsapp-bridge (homelab and devbox-aviral)
+#                      whatsapp-bridge (homelab only: the control-plane layer
+#                      enables them; elsewhere they are unenabled files)
 #   linked, inactive   dotfiles-auto-sync (no [Install] enablement; it was never
 #                      started and the journal has no record of it — kept as-is)
-#   homelab only       semianalysis-sync.service + .timer (nix/services/homelab.nix)
+#   homelab only       semianalysis-sync.service + .timer (nix/services/homelab.nix,
+#                      imported by nix/modules/control-plane)
 #
 # The launchers under `~/bin` stay file-deployed (stow); the unit files move to
 # the flake. The three pi-* daemons read their environment from OpenBao (mission
@@ -35,9 +37,9 @@
 # files under ~/.config. The KV layout is the table in docs/secrets.md.
 #
 # `sops-nix.service` stays in After/Wants: it deploys the host access file
-# (`openbao-approle.json`) bao-exec logs in with.
+# (`openbao-approle.json`) bao-exec logs in with. The old env-file keys stay
+# declared in nix/modules/control-plane/default.nix until the owner deletes them.
 {
-  config,
   lib,
   pkgs,
   ...
@@ -74,18 +76,15 @@ let
   # @home@ is the shared placeholder for the user's home; systemd spells it %h.
   toHome = lib.replaceStrings [ "@home@" ] [ "%h" ];
 
-  # The systemd half of a job record. `enable.linux` is three-valued:
-  # "host" follows the per-host enablement switch, a boolean pins it.
+  # The systemd half of a job record. `enable.linux` is three-valued: `true`
+  # pins a WantedBy here, `false` and "host" render none. "host" leaves the
+  # decision to the control-plane layer's switch
+  # (`fleet.controlPlane.piDaemons.enable`, nix/modules/control-plane), which
+  # adds the WantedBy on the host that runs the job.
   render =
     job:
     let
-      wantedBy =
-        if job.enable.linux == "host" then
-          lib.optional config.fleet.services.enableUnits "default.target"
-        else if job.enable.linux then
-          [ "default.target" ]
-        else
-          [ ];
+      wantedBy = if job.enable.linux == true then [ "default.target" ] else [ ];
     in
     {
       Unit = {
@@ -110,17 +109,13 @@ let
 in
 
 {
-  # Enablement is per-host: the homelab runs these services today, so it
-  # enables them; aviral@devbox carries the same unit files but has none of
-  # their runtime state (no env files, no vault, no venvs — S01/S06), and its
-  # copies were unenabled files. `false` ships the units unenabled, matching
-  # the devbox's prior state exactly.
-  options.fleet.services.enableUnits = lib.mkOption {
-    type = lib.types.bool;
-    default = true;
-  };
-
-  config.systemd.user.services = lib.mapAttrs' (
+  # Enablement is not this file's: every unit below ships with no WantedBy.
+  # The homelab runs the daemons because the control-plane layer's one switch
+  # (`fleet.controlPlane.piDaemons.enable`, nix/modules/control-plane) adds
+  # `default.target` to them; aviral@devbox carries the same unit files but has
+  # none of their runtime state (no env files, no vault, no venvs — S01/S06),
+  # so it imports no control-plane layer and its copies stay unenabled files.
+  systemd.user.services = lib.mapAttrs' (
     _label: job: lib.nameValuePair job.name (render job)
   ) jobs // {
     # The STT worker reads two entries: its settings (PI_STT_HOST, _PORT,
@@ -148,7 +143,7 @@ in
           Type = "simple";
           Environment = [ "PATH=${unitPath}" ];
         };
-        Install.WantedBy = lib.optional config.fleet.services.enableUnits "default.target";
+        Install.WantedBy = [ ];
       };
     };
 
@@ -181,7 +176,7 @@ in
           TimeoutStopSec = "10";
           Environment = [ "PATH=%h/.nix-profile/bin:%h/.nvm/versions/node/v22.22.3/bin:%h/.local/bin:%h/go/bin:/usr/local/bin:/usr/bin:/bin" ];
         };
-        Install.WantedBy = lib.optional config.fleet.services.enableUnits "default.target";
+        Install.WantedBy = [ ];
       };
     };
 
@@ -218,7 +213,7 @@ in
             "PI_WHATSAPP_PI_BIN=%h/.local/bin/pi"
           ];
         };
-        Install.WantedBy = lib.optional config.fleet.services.enableUnits "default.target";
+        Install.WantedBy = [ ];
       };
     };
 
@@ -236,7 +231,7 @@ in
         RestartSec = "5";
         Environment = [ "PATH=%h/.nix-profile/bin:%h/.nvm/versions/node/v22.22.3/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin" ];
       };
-      Install.WantedBy = lib.optional config.fleet.services.enableUnits "default.target";
+      Install.WantedBy = [ ];
     };
   };
 }

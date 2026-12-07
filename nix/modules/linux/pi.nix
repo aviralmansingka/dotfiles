@@ -3,7 +3,7 @@
 # The Mac does not use this module. It installs Pi with its own npm installer and
 # links `~/.pi/agent` with `stow pi agents` (`scripts/stow-packages`), and a
 # `home.file` link would collide with those stow symlinks — so this file is
-# imported by the Linux profile only (`nix/modules/remote/default.nix`). A
+# imported by the Linux layer only (`nix/modules/linux/default.nix`). A
 # provisioned host runs no stow at all, which is the reason the profile owns the
 # files there: bootstrap.sh switches from a pinned flake revision, and nothing on
 # a fleet host links the checkout.
@@ -84,10 +84,10 @@ let
 in
 {
   # Mission openbao-secret-delivery, S03: the KV path (under `secret/`) holding
-  # OPENGATEWAY_API_KEY. A host sets it once its role can read the path
-  # (homelab.nix); every other host leaves it empty and runs pi keyless, as
-  # before. The sops key `pi-opengateway.env` stays declared on the lab until the
-  # owner retires it.
+  # OPENGATEWAY_API_KEY. A host sets it once its role can read the path (the
+  # control-plane layer, nix/modules/control-plane); every other host leaves it
+  # empty and runs pi keyless, as before. The sops key `pi-opengateway.env`
+  # stays declared on the lab until the owner retires it.
   options.fleet.pi.openGatewayKvPath = lib.mkOption {
     type = lib.types.str;
     default = "";

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-# Paths: nix/services/openbao.nix nix/modules/remote/homelab.nix flake.nix flake.lock scripts/test-openbao-listeners.py
+# Paths: nix/services/openbao.nix nix/modules/control-plane/default.nix nix/hosts/homelab.nix nix/lib/fleet.nix flake.nix flake.lock scripts/test-openbao-listeners.py
 """openbao-listeners suite — the homelab's rendered OpenBao config keeps every
 listener on loopback, and exactly one of them trusts X-Forwarded-For: the one
 `tailscale serve` forwards to.
 
 What it locks, all read from one `nix eval` of the homelab Home Manager
-configuration (`.#homeConfigurations.remote`), never from module source text:
+configuration (`.#homeConfigurations.homelab`), never from module source text:
 
   1. every `listener "tcp"` in the rendered openbao.hcl binds 127.0.0.1, and so
      does every cluster_address;
@@ -42,7 +42,7 @@ import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STRICT = os.environ.get("STRICT") == "1"
-ATTR = "homeConfigurations.remote"
+ATTR = "homeConfigurations.homelab"
 SERVE_PORT = "8200"
 
 PASS = 0

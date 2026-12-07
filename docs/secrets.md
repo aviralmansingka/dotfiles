@@ -16,7 +16,7 @@ copy: what is true now, and what to type.
 | admin identity | this Mac, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, recipient `age1pnuqwh5esr7cfz6q7re5xf8rjch47twtrmfpgxtgsgclf9h50edshlf3hg` |
 | lab identity | the homelab, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, `avirus:avirus`, recipient `age12yxjvnql2ecdrsd9jz465zhs3n6expd79jzksjf2ntjhxmsry90qmv85my` |
 | probe identity | minted by cloud-init on first boot (`ops/terraform/probe.tf`), `~/.config/sops/age/keys.txt`, 0600, owner `ubuntu`; its recipient is not in `.sops.yaml` yet |
-| Consumer secrets | in OpenBao KV since S04 of openbao-secret-delivery (see "Moving the homelab's secrets into OpenBao"). The seven env keys of `secrets/homelab.yaml` they came from (`pi-stt-worker.env` 229 B, `pi-telegram.env` 1448 B, `pi-whatsapp.env` 390 B, and four more) stay, still declared in `nix/modules/remote/homelab.nix`, until the owner deletes them |
+| Consumer secrets | in OpenBao KV since S04 of openbao-secret-delivery (see "Moving the homelab's secrets into OpenBao"). The seven env keys of `secrets/homelab.yaml` they came from (`pi-stt-worker.env` 229 B, `pi-telegram.env` 1448 B, `pi-whatsapp.env` 390 B, and four more) stay, still declared in `nix/modules/control-plane/default.nix`, until the owner deletes them |
 | Guard | `just secrets-check` — offline, key-free, no sops binary |
 | CI guard | `scripts/test-sops-secrets.py` (see `docs/ci-tests/sops-secrets.md`) |
 
@@ -41,7 +41,7 @@ Two consequences the runbooks rely on:
 
 - A host decrypts with the key file its profile names. The remote profile
   names `~/.config/sops/age/keys.txt` for every Linux host
-  (`nix/modules/remote/default.nix`), the MacBook names the same path for the
+  (`nix/modules/linux/default.nix`), the MacBook names the same path for the
   admin key (`nix/modules/macbook/home.nix`). The SSH host key is **not** fleet
   identity any more.
 - **Editing a secrets file changes nothing on a host** until the next
@@ -556,7 +556,7 @@ migrated files once they are shredded (`shred -u`).
 sops unset secrets/homelab.yaml '["pi-telegram.env"]'
 ```
 
-then remove its `sops.secrets` entry from `nix/modules/remote/homelab.nix`
+then remove its `sops.secrets` entry from `nix/modules/control-plane/default.nix`
 and its name from `HOMELAB_PENDING_OWNER_DELETION` in
 `scripts/test-sops-secrets.py`, in the same change. Until then
 `scripts/test-sops-secrets.py` allows a pending key only while no module under
