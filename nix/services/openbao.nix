@@ -22,10 +22,12 @@
 #     preflight checked, and 8210/8211 are the tailnet hop's pair — so binding
 #     them needs no privilege either.
 #
-# Unsealing is a separate oneshot (`openbao-unseal.service`, S03), not something
-# the server does to itself. `bao operator init` output is custody material: the
-# five shares live in secrets/homelab.yaml and in 1Password, and no file this
-# module renders contains one. The unit runs unattended custody — approved by
+# Unsealing is a separate script (`openbao-unseal`, S03), run by the boot oneshot
+# `openbao-unseal.service` and, since S06, by the server's own ExecStartPost, so
+# a restart of the server ends unsealed too. `bao operator init` output is
+# custody material: the five shares live in secrets/homelab.yaml and in
+# 1Password, and no file this module renders contains one. The script runs
+# unattended custody — approved by
 # the human for this mission and recorded in docs/secrets.md, "Unattended
 # unseal" — by reading the sops-deployed escrow and posting each share to
 # `POST /v1/sys/unseal` on stdin, so no share ever appears in argv or in a
@@ -461,6 +463,29 @@ let
     text = builtins.readFile ./openbao-unseal.sh;
   };
 
+  # The one unseal invocation, shared by the server's ExecStartPost and the boot
+  # oneshot so the two cannot drift: the same store path, the same three
+  # variables. The escrow reaches the script as a *path* and the address is not
+  # a secret; no share, threshold included, and no token is ever an environment
+  # value. BAO_ADDR is the local listener: the script sends no X-Forwarded-For,
+  # so the forwarded one would answer 400.
+  #
+  # `unsealWait` bounds the listener wait (seconds). Each request after it has
+  # its own 5 s timeout, so a run that never sees a server ends in about a
+  # minute at worst; `serverStartTimeout` is the server unit's TimeoutStartSec
+  # and leaves headroom above that, because an ExecStartPost that outlives it
+  # fails the start (the `-` forgives an exit code, not a timeout).
+  # scripts/test-openbao-listeners.py and scripts/test-openbao-unseal.sh read
+  # both.
+  unsealWait = 30;
+  serverStartTimeout = 90;
+  unsealEnv = [
+    "BAO_ADDR=${localUrl}"
+    "OPENBAO_INIT_FILE=%h/.config/sops-nix/secrets/openbao-init.json"
+    "OPENBAO_UNSEAL_WAIT=${toString unsealWait}"
+  ];
+  unsealCommand = "/bin/bash ${unsealScript}/bin/openbao-unseal";
+
   snapshotScript = pkgs.writeShellApplication {
     name = "openbao-snapshot";
     runtimeInputs = with pkgs; [
@@ -655,10 +680,24 @@ in
       ExecStart = "${pkgs.openbao}/bin/bao server -config=${configDir}/openbao.hcl";
       # The reload half of X-Reload-Triggers above.
       ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
+      # Unseal on every start, not only at boot (S06). The boot oneshot below
+      # runs once per boot and then stays "active", so before this a
+      # `systemctl --user stop/start openbao`, or a `Restart=always` after a
+      # crash, left the node sealed and every bao-exec consumer failing 70 until
+      # a human ran the unseal. `env` gives the script its three variables
+      # without putting them in the server's own environment, and the leading
+      # `-` means an unseal failure (no escrow yet at boot, a listener that
+      # never answered) never fails the server: the oneshot, or a human, is
+      # still there to finish the job.
+      ExecStartPost = "-${pkgs.coreutils}/bin/env ${lib.concatStringsSep " " unsealEnv} ${unsealCommand}";
+      # Covers ExecStartPre, the server's bind and the ExecStartPost above,
+      # whose worst case is about a minute (see `unsealWait`).
+      TimeoutStartSec = serverStartTimeout;
       Restart = "always";
       RestartSec = "5";
       # No sops dependency on purpose: a server that cannot unseal itself needs
-      # neither a share nor a token to run.
+      # neither a share nor a token to run. With the escrow missing the
+      # ExecStartPost exits 1 at once, and the `-` swallows it.
       Environment = [ "PATH=${unitPath}" ];
       StandardOutput = "journal";
       StandardError = "journal";
@@ -733,9 +772,17 @@ in
   # `RemainAfterExit = "yes"` keeps the unit green after it has done its job (the
   # oneshot exits once the node is unsealed, and an inactive unit after boot would
   # read as "the unseal did not happen"). The cost is that `start` is a no-op once
-  # it has run, so restoring a node that was re-sealed later is
+  # it has run, which is why the server also runs the same command as its
+  # ExecStartPost (S06): a server restart unseals itself. A node re-sealed by
+  # hand (`bao operator seal`) with the server still running is restored with
   # `systemctl --user restart openbao-unseal.service` — the idempotent guard makes
   # that safe when the node is already unsealed.
+  #
+  # The two paths do not race at boot: `After=openbao.service` orders this unit
+  # after the server's ExecStartPost has returned (a Type=simple unit is not
+  # "started" until then), so this oneshot sees the result and is a no-op, or
+  # unseals when the ExecStartPost found no escrow yet. A concurrent run by hand
+  # is safe too (openbao-unseal.sh, "Idempotent on purpose").
   systemd.user.services.openbao-unseal = {
     Unit = {
       Description = "Unseal OpenBao from the sops-deployed init escrow";
@@ -754,14 +801,9 @@ in
     Service = {
       Type = "oneshot";
       RemainAfterExit = "yes";
-      ExecStart = "/bin/bash ${unsealScript}/bin/openbao-unseal";
-      # The escrow reaches the script as a *path*, and the address is not a
-      # secret. No share, threshold included, is ever an environment value.
-      Environment = [
-        "PATH=${unitPath}"
-        "BAO_ADDR=${localUrl}"
-        "OPENBAO_INIT_FILE=%h/.config/sops-nix/secrets/openbao-init.json"
-      ];
+      ExecStart = unsealCommand;
+      # The same three variables as the server's ExecStartPost (`unsealEnv`).
+      Environment = [ "PATH=${unitPath}" ] ++ unsealEnv;
       StandardOutput = "journal";
       StandardError = "journal";
     };

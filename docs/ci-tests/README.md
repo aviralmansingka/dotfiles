@@ -54,7 +54,8 @@ Scripts, configs, infra (job `scripts-tests` + `ops-tests` + `nix-tests`):
 | Host bootstrap (Nix, profile file, first switch, `approle` unwrap) | test-bootstrap.sh | see docs/ci-tests/bootstrap.md | 0.2 s |
 | Fleet secrets (sops) | test-sops-secrets.py | see docs/ci-tests/sops-secrets.md | 0.07 s |
 | Nix layers (core: every output's drvPath, Mac included; core host-free; core ⊆ every output) | test-nix-layers.sh (job `nix-tests`, which also runs `nix-profile-dump --check`) | see docs/ci-tests/nix-layers.md | ~12 s warm |
-| OpenBao listeners + tailnet Serve | test-openbao-listeners.py | see docs/ci-tests/openbao-listeners.md (SKIPs without Nix) | ~2 s warm |
+| OpenBao listeners + tailnet Serve + unseal on every server start | test-openbao-listeners.py | see docs/ci-tests/openbao-listeners.md (SKIPs without Nix) | ~4 s warm |
+| OpenBao unseal after a server restart, against a real server (S06) | test-openbao-unseal.sh | see docs/ci-tests/openbao-unseal.md (SKIPs without bao) | ~45 s |
 | OpenBao per-host AppRoles + bao-rotate | test-bao-hosts.sh | see docs/ci-tests/bao-hosts.md (SKIPs without bao) | ~8 s |
 | Fleet host OpenBao identity: service-policy attacks, fixed `fleet-host` policy, host unwrap (S05) | test-bao-fleet.sh | see docs/ci-tests/bao-fleet.md (SKIPs without bao) | ~3 s |
 | bao-exec (one KV entry into one command) | test-bao-exec.sh | see docs/ci-tests/bao-exec.md (SKIPs without bao) | ~12 s |
@@ -117,7 +118,7 @@ export JITI_PATH=/tmp/ci-jiti/node_modules/jiti/lib/jiti.cjs \
 
 bao-exec · bao-fleet · bao-hosts · bao-units · ci-meta · config-lint · install-smoke · journal · just-build · mermaid · nvim ·
 nvim-ask · nvim-autoread · nvim-dap · nvim-markdown · nvim-octo · nvim-picker ·
-nvim-plugin-configs · nvim-send · nvim-ui-shape · nvim-workspaces · nix-layers · openbao-listeners · ops ·
+nvim-plugin-configs · nvim-send · nvim-ui-shape · nvim-workspaces · nix-layers · openbao-listeners · openbao-unseal · ops ·
 pi-dev · pi-mcp-adapter-patch · practice · python-tool · rataflow · renderer · repo-config · repo-parity ·
 semianalysis-sync ·
 sops-secrets · subagents · tasktrace · telegram · terminal · tuicr ·
