@@ -40,7 +40,7 @@ in
   # The Pi coding agent, from `nix/packages/pi`, on every host. The default is
   # the plain CLI with no key file; a profile that delivers the Open Gateway key
   # replaces the package with one whose wrapper reads it
-  # (`nix/modules/remote/pi.nix`), so the profile never carries two `bin/pi`.
+  # (`nix/modules/linux/pi.nix`), so the profile never carries two `bin/pi`.
   options.fleet.pi.package = lib.mkOption {
     type = lib.types.package;
     default = pkgs.callPackage ../../packages/pi { };
@@ -231,7 +231,7 @@ in
     # PATH, in Home Manager's one list: it prepends these to the inherited PATH in
     # this order, so the Nix profile comes first and beats a /usr/bin/nix a
     # distribution package may have left behind. Directories that belong to a
-    # single platform are added by that platform's module (see nix/modules/remote).
+    # single platform are added by that platform's module (see nix/modules/linux).
     #
     # `~/.cargo/bin` is deliberately absent: it held only cargo-installed
     # duplicates of tools the profile now ships (`bob`, `delta`, `rataflow-view`),
@@ -246,7 +246,7 @@ in
       "$HOME/bin"
       "$HOME/go/bin"
       "$HOME/.bun/bin"
-      # /usr/local/bin is a host path: the platform modules (nix/modules/remote,
+      # /usr/local/bin is a host path: the platform modules (nix/modules/linux,
       # nix/modules/macbook) append it, behind every entry above.
     ];
 

@@ -3,7 +3,7 @@
 # The Mac does not use this module. It installs Pi with its own npm installer and
 # links `~/.pi/agent` with `stow pi agents` (`scripts/stow-packages`), and a
 # `home.file` link would collide with those stow symlinks — so this file is
-# imported by the Linux profile only (`nix/modules/remote/default.nix`). A
+# imported by the Linux layer only (`nix/modules/linux/default.nix`). A
 # provisioned host runs no stow at all, which is the reason the profile owns the
 # files there: `nix-deploy` stages only the deploy tree, and nothing on a fleet
 # host links the checkout.
@@ -30,7 +30,7 @@
 let
   # sops-nix's own per-user path for a secret named after the file: the same
   # `~/.config/sops-nix/secrets/<name>` convention the `pi-*.env` units and
-  # `pi-mcp-oauth.env` in `nix/modules/remote/homelab.nix` use.
+  # `pi-mcp-oauth.env` in `nix/modules/control-plane/default.nix` use.
   openGatewayEnv = "${config.home.homeDirectory}/.config/sops-nix/secrets/pi-opengateway.env";
 
   # The CLI. `nix/packages/pi` builds it from the npm package at the version the

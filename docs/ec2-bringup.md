@@ -170,7 +170,7 @@ aws ec2 terminate-instances --region ap-south-1 --instance-ids <instance-id>
 | `just deploy` stops with "unknown target" | The target is absent from `nix/lib/fleet.nix` and from the script's target table. Add the host to both, or correct the spelling. |
 | The switch stops with "does not match the caller's username" | The profile's `home.username` differs from the ssh user. For `probe` both are `ubuntu`; fix `nix/modules/remote/probe.nix` or the `User` line in `~/.ssh/config`. |
 | The switch fails on a missing flake input | The box has no network, or no `nix-command flakes` feature. Check `curl -sI https://cache.nixos.org` and the `experimental-features` line in `/etc/nix/nix.conf`. |
-| The six units show as `linked` and inactive | That is the intended state on a fresh box. `probe` sets `fleet.services.enableUnits = false`, so the units ship as files with no enablement. |
+| The six units show as `linked` and inactive | That is the intended state on a fresh box. `probe` stacks no control-plane layer (`nix/lib/fleet.nix`), so the units ship as files with no enablement. |
 
 ## The sandbox recipe
 

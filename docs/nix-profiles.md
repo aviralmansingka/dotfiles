@@ -11,12 +11,14 @@ One flake. Exactly two profiles. No third profile, and no profile per host.
 
 | Profile | Hosts | Built with | Purpose |
 | --- | --- | --- | --- |
-| `remote` | homelab, devbox | Home Manager (`homeConfigurations.remote`) | One shared user environment for both Ubuntu hosts |
+| `remote` | homelab, devbox | Home Manager (`homeConfigurations.homelab`, `homeConfigurations.devbox`) | One shared user environment for both Ubuntu hosts |
 | `macbook` | every MacBook the owner has | nix-darwin plus Home Manager (`darwinConfigurations.macbook`) | One system and user environment that reproduces the live Mac |
 
-The two hosts of the `remote` profile share the profile output. A small per-host
-module carries only the differences a live inventory proves. Nothing else about
-a host is declared per host.
+The two hosts of the `remote` profile share the same layers (`nix/lib/fleet.nix`):
+`devbox` is core + linux + workstation, and `homelab` adds the control-plane
+layer on top. A small host file (`nix/hosts/<host>.nix`) carries only the
+username, home directory and secrets file. Nothing else about a host is
+declared per host.
 
 The `macbook` profile is not per machine either. A second MacBook gets the same
 profile; a real difference becomes a per-host module entry, with the evidence
@@ -174,8 +176,8 @@ it, so a new host is one entry and nothing else. `just targets` prints it.
 
 | Target | Platform | Constructor | Attribute |
 | --- | --- | --- | --- |
-| `homelab` | x86_64-linux | Home Manager | `homeConfigurations.remote` |
-| `devbox` | x86_64-linux | Home Manager | `homeConfigurations.remote-devbox` |
+| `homelab` | x86_64-linux | Home Manager | `homeConfigurations.homelab` |
+| `devbox` | x86_64-linux | Home Manager | `homeConfigurations.devbox` |
 | `probe` | x86_64-linux | Home Manager | `homeConfigurations.remote-probe` |
 | `mumbai` | x86_64-linux | Home Manager | `homeConfigurations.remote-mumbai` |
 | `mac` | aarch64-darwin | nix-darwin | `darwinConfigurations.macbook` |

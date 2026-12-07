@@ -111,8 +111,8 @@ fi
 # assert resolution without evaluating nixpkgs.
 if [ "${1:-}" = "eval" ]; then
   cat <<JSON
-{"devbox":{"attr":"remote-devbox","kind":"home-manager","localNames":["devbox","srv717581"],"managedUser":"aviral","ssh":"devbox","system":"x86_64-linux"},
- "homelab":{"attr":"remote","kind":"home-manager","localNames":["homelab"],"ssh":"homelab","system":"x86_64-linux"},
+{"devbox":{"attr":"devbox","kind":"home-manager","localNames":["devbox","srv717581"],"managedUser":"aviral","ssh":"devbox","system":"x86_64-linux"},
+ "homelab":{"attr":"homelab","kind":"home-manager","localNames":["homelab"],"ssh":"homelab","system":"x86_64-linux"},
  "mac":{"attr":"macbook","kind":"home-manager","localNames":["mac","macbook"],"ssh":"mac","system":"aarch64-darwin"},
  "probe":{"attr":"remote-probe","kind":"home-manager","localNames":["probe"],"ssh":"probe","system":"x86_64-linux"}}
 JSON
@@ -189,7 +189,7 @@ expect_no_call "dry local" "home-manager " "never calls a switch during a dry ru
 echo "== dry run, remote devbox from the mac"
 STUB_HOSTNAME=testmac run "dry remote" remote devbox --dry-run
 expect_rc "dry remote" 0 "exit 0"
-expect_contains "dry remote" "homeConfigurations.remote-devbox" "names the devbox attribute"
+expect_contains "dry remote" "homeConfigurations.devbox" "names the devbox attribute"
 expect_contains "dry remote" "remote switch over" "reports the remote mode"
 expect_contains "dry remote" "flake.nix flake.lock nix justfile scripts/nix-deploy rataflow tasktrace terminfo" "lists the deploy tree only"
 expect_contains "dry remote" "terminfo zsh secrets rex scripts/stow-packages" "stages the encrypted secrets the sops module reads at evaluation"
@@ -216,11 +216,11 @@ expect_no_call "local remote" "ssh " "no ssh for a local target"
 echo "== the target table decides, and local is the default shape"
 STUB_HOSTNAME=homelab run "local by name" remote local --dry-run
 expect_rc "local by name" 0 "exit 0"
-expect_contains "local by name" "attribute homeConfigurations.remote" "local resolves to homelab on the homelab"
+expect_contains "local by name" "attribute homeConfigurations.homelab" "local resolves to homelab on the homelab"
 
 STUB_HOSTNAME=srv717581 run "local by cloud hostname" remote local --dry-run
 expect_rc "local by cloud hostname" 0 "exit 0"
-expect_contains "local by cloud hostname" "attribute homeConfigurations.remote-devbox" "the cloud-init hostname resolves to devbox"
+expect_contains "local by cloud hostname" "attribute homeConfigurations.devbox" "the cloud-init hostname resolves to devbox"
 
 STUB_HOSTNAME=unknownbox STUB_UNAME=Darwin run "local by platform" macbook local --dry-run
 expect_rc "local by platform" 0 "exit 0"

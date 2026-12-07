@@ -2,8 +2,9 @@
 # Paths: scripts/test-nix-layers.sh scripts/nix-profile-dump nix/** flake.nix flake.lock tests/nix-baseline/** tests/stubs/** zsh/** pi/.pi/agent/** agents/.agents/skills/** rex/.config/rex/** secrets/** terminfo/** rataflow/** tasktrace/** scripts/tb-vim/** docs/ci-tests/nix-layers.md
 #
 # nix-layers suite: what each Home Manager layer of the flake may and may not
-# carry, proved by evaluation (nothing is built or realised). One mode per
-# layer; today there is `core` (nix/modules/core, imported by every output):
+# carry, proved by evaluation (nothing is built or realised). Two modes.
+#
+# `core` (nix/modules/core, imported by every output):
 #
 #   (a) every homeConfigurations output evaluates its activation package
 #       drvPath on its own system, the aarch64-darwin MacBook included, so a
@@ -17,6 +18,24 @@
 #       scripts or shell text;
 #   (c) the core package set is a subset of every output's packages.
 #
+# `layers` (the Linux stack in nix/lib/fleet.nix: homelab = core + linux +
+# workstation + control-plane, devbox = core + linux + workstation):
+#
+#   (1) homelab's dump (scripts/nix-profile-dump) equals its baseline,
+#       tests/nix-baseline/remote.json, plus the S02 additions and nothing
+#       else, and approved-deltas.json approves exactly that for it: no unit,
+#       secret, variable, file or package moved on the homelab;
+#   (2) devbox's package set equals homelab's minus the control-plane
+#       packages, i.e. the packages `fleet.layers.control-plane` has and
+#       `fleet.layers.workstation` has not (derived, never listed here);
+#   (3) devbox evaluates no OpenBao, fleet-provision or semianalysis-sync unit,
+#       no unit and no sops secret the control-plane layer declares, and no
+#       user unit with a WantedBy; the workstation layer itself gives no unit
+#       a WantedBy;
+#   (4) homelab evaluates every Pi daemon (pi-stt-worker, pi-telegram,
+#       pi-whatsapp, whatsapp-bridge, vault-auto-sync) with WantedBy
+#       default.target.
+#
 # Which rex: the flake's `rex` input may be unreachable (offline, sandboxed,
 # CI). The rule lives in scripts/nix-profile-dump and is applied through its
 # `--rex-args` entry point, so both scripts always evaluate the same flake.
@@ -24,21 +43,29 @@
 #   default   no nix/jq/uv -> SKIP, exit 0
 #   STRICT=1  no nix/jq/uv -> FAIL, exit 1
 #
-# Usage: scripts/test-nix-layers.sh [core]   (exit 0 pass/skip, 1 fail, 2 usage)
+# Usage: scripts/test-nix-layers.sh [core] [layers]
+#   no argument runs every mode (CI runs it that way)
+#   exit 0 pass/skip, 1 fail, 2 usage
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 STRICT="${STRICT:-0}"
-# No argument runs every mode (CI runs it that way); there is one mode today.
-MODE="${1:-core}"
-
-case "$MODE" in
-  core) ;;
-  *)
-    echo "usage: scripts/test-nix-layers.sh [core]" >&2
-    exit 2
-    ;;
-esac
+# No argument runs every mode (CI runs it that way).
+ALL_MODES=(core layers)
+[ "$#" -gt 0 ] || set -- "${ALL_MODES[@]}"
+RUN_CORE=0
+RUN_LAYERS=0
+for m in "$@"; do
+  case "$m" in
+    core) RUN_CORE=1 ;;
+    layers) RUN_LAYERS=1 ;;
+    *)
+      echo "usage: scripts/test-nix-layers.sh [core] [layers]" >&2
+      exit 2
+      ;;
+  esac
+done
+MODE="$*"
 
 PASS=0
 FAIL=0
@@ -127,7 +154,44 @@ LAYER_APPLY="ls: let
   };
 in layer"
 
+# --- layers mode --------------------------------------------------------------
+# The S02 additions are the only difference the homelab may have from its
+# baseline (remote.json, taken before the layer split). A step that changes the
+# homelab on purpose re-baselines it and updates this pin with it.
+HOMELAB_BASELINE=tests/nix-baseline/remote.json
+HOMELAB_DELTA='{"from":"remote","add":{"packages":["google-cloud-sdk"]},"remove":{"homeFiles":[".agents/skills/terminal-browser"]}}'
+PI_DAEMONS=(pi-stt-worker pi-telegram pi-whatsapp whatsapp-bridge vault-auto-sync)
+
+# What a layer stack declares on x86_64-linux: package names, every systemd
+# user unit with its WantedBy, and sops secret names.
+STACK_APPLY="ls: let
+  $GET_NAME
+  inherit (builtins) attrNames concatMap listToAttrs map substring stringLength;
+  kinds = [ \"services\" \"timers\" \"sockets\" \"paths\" \"targets\" \"slices\" \"mounts\" \"automounts\" ];
+  units = hc: let su = hc.config.systemd.user or { }; in listToAttrs (concatMap (k:
+    let set = su.\${k} or { }; kind = substring 0 (stringLength k - 1) k; in
+    map (n: { name = \"\${n}.\${kind}\"; value = map toString ((set.\${n}.Install or { }).WantedBy or [ ]); })
+      (attrNames set)) kinds);
+  stack = hc: {
+    packages = map getName hc.config.home.packages;
+    units = units hc;
+    secrets = attrNames (hc.config.sops.secrets or { });
+  };
+in { workstation = stack ls.workstation.x86_64-linux; controlPlane = stack ls.\"control-plane\".x86_64-linux; }"
+
+# jq: apply an approved-deltas entry to a dump (lists: add/remove entries,
+# maps: add/replace keys, remove keys), the rule scripts/nix-profile-dump uses.
+JQ_APPLY='
+  def apply($d):
+    reduce (($d.add // {}) | to_entries[]) as $e (.;
+      if (.[$e.key] | type) == "array" then .[$e.key] = ((.[$e.key] + $e.value) | unique)
+      else .[$e.key] += $e.value end)
+    | reduce (($d.remove // {}) | to_entries[]) as $e (.;
+      if (.[$e.key] | type) == "array" then .[$e.key] -= $e.value
+      else .[$e.key] |= with_entries(select(.key as $k | ($e.value | index($k)) | not)) end);'
+
 started="$(date +%s)"
+if [ "$RUN_CORE" = 1 ]; then
 
 # Every evaluation runs at once: the core layer per system, and each output on
 # its own, so a failure names the system or the output with its error.
@@ -147,7 +211,16 @@ for o in "${outputs[@]}"; do
   nix_eval "$tmp/out.$o.json" "homeConfigurations.\"$o\"" "$OUTPUT_APPLY" &
   out_pid[$o]=$!
 done
+fi
 
+if [ "$RUN_LAYERS" = 1 ]; then
+  "$REPO/scripts/nix-profile-dump" homelab devbox >"$tmp/dump.json" 2>"$tmp/dump.json.err" &
+  dump_pid=$!
+  nix_eval "$tmp/stacks.json" fleet.layers "$STACK_APPLY" &
+  stacks_pid=$!
+fi
+
+if [ "$RUN_CORE" = 1 ]; then
 # --- (b) the core layer alone ------------------------------------------------
 if [ "${#systems[@]}" -eq 0 ]; then
   fail "core layer: fleet.layers.core lists no system (or does not evaluate)"
@@ -210,6 +283,95 @@ for o in "${outputs[@]}"; do
     fail "subset $o: lacks core package(s): $lacking"
   fi
 done
+fi
+
+if [ "$RUN_LAYERS" = 1 ]; then
+  layers_ok=1
+  if ! wait "$dump_pid"; then
+    fail "layers: scripts/nix-profile-dump homelab devbox failed: $(grep -vE 'UV_NATIVE_TLS|rex = ' "$tmp/dump.json.err" | grep -E 'error' | tail -1)"
+    layers_ok=0
+  fi
+  if ! wait "$stacks_pid"; then
+    fail "layers: fleet.layers.{workstation,control-plane}.x86_64-linux do not evaluate: $(nix_error "$tmp/stacks.json")"
+    layers_ok=0
+  fi
+fi
+
+if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
+  D="$tmp/dump.json"
+  ST="$tmp/stacks.json"
+
+  # --- (1) homelab = its baseline + the S02 additions, nothing else ----------
+  jq -rn --slurpfile base "$HOMELAB_BASELINE" --slurpfile dump "$D" --argjson delta "$HOMELAB_DELTA" "$JQ_APPLY"'
+    ($base[0] | apply($delta)) as $want | $dump[0].homelab as $got
+    | ($want | keys) + ($got | keys) | unique[] as $cat
+    | select($want[$cat] != $got[$cat])
+    | if ($want[$cat] | type) == "array" then
+        (($got[$cat] - $want[$cat])[] | "\($cat): + \(.)"), (($want[$cat] - $got[$cat])[] | "\($cat): - \(.)")
+      else
+        (($want[$cat] + $got[$cat]) | keys[]) as $k | select($want[$cat][$k] != $got[$cat][$k])
+        | "\($cat): \($k): \($want[$cat][$k] | tojson) -> \($got[$cat][$k] | tojson)"
+      end' >"$tmp/homelab.diff"
+  if [ -s "$tmp/homelab.diff" ]; then
+    fail "(1) homelab differs from $HOMELAB_BASELINE + the S02 additions ($(wc -l <"$tmp/homelab.diff") line(s)):"
+    sed 's/^/       /' "$tmp/homelab.diff" | head -20
+  else
+    pass "(1) homelab dump = $HOMELAB_BASELINE + the S02 additions, nothing else"
+  fi
+  approved="$(jq -c '.outputs.homelab // null' tests/nix-baseline/approved-deltas.json)"
+  if jq -en --argjson a "$approved" --argjson b "$HOMELAB_DELTA" '$a == $b' >/dev/null; then
+    pass "(1) approved-deltas.json approves the S02 additions for homelab and nothing more"
+  else
+    fail "(1) approved-deltas.json outputs.homelab is $approved, expected $HOMELAB_DELTA"
+  fi
+
+  # --- (2) devbox packages = homelab's minus the control-plane layer's -------
+  cp_pkgs="$(jq -c '(.controlPlane.packages | unique) - (.workstation.packages | unique)' "$ST")"
+  if [ "$cp_pkgs" = "[]" ]; then
+    fail "(2) the control-plane layer adds no package (fleet.layers.control-plane vs workstation): nothing to measure"
+  else
+    jq -rn --slurpfile d "$D" --argjson cp "$cp_pkgs" '
+      ($d[0].homelab.packages - $cp) as $want | $d[0].devbox.packages as $got
+      | (($got - $want)[] | "+ \(.)"), (($want - $got)[] | "- \(.)")' >"$tmp/pkgs.diff"
+    if [ -s "$tmp/pkgs.diff" ]; then
+      fail "(2) devbox packages != homelab minus control-plane [$(jq -r 'join(", ")' <<<"$cp_pkgs")]: $(paste -sd' ' "$tmp/pkgs.diff")"
+    else
+      pass "(2) devbox packages = homelab minus control-plane ($(jq -r 'join(", ")' <<<"$cp_pkgs"))"
+    fi
+  fi
+
+  # --- (3) devbox carries nothing of the control plane ------------------------
+  for pat in openbao fleet-provision semianalysis-sync; do
+    got="$(jq -r --arg p "$pat" '.devbox.systemdUserUnits | keys | map(select(startswith($p))) | join(", ")' "$D")"
+    if [ -z "$got" ]; then pass "(3) devbox: no $pat unit"; else fail "(3) devbox: declares $pat unit(s): $got"; fi
+  done
+  got="$(jq -r --slurpfile st "$ST" '
+    (($st[0].controlPlane.units | keys) - ($st[0].workstation.units | keys)) as $cp
+    | .devbox.systemdUserUnits | keys | map(select(. as $u | $cp | index($u))) | join(", ")' "$D")"
+  cp_units="$(jq -r '(.controlPlane.units | keys) - (.workstation.units | keys) | length' "$ST")"
+  if [ -z "$got" ]; then pass "(3) devbox: none of the $cp_units units the control-plane layer declares"; else fail "(3) devbox: declares control-plane unit(s): $got"; fi
+  got="$(jq -r --slurpfile st "$ST" '
+    ($st[0].controlPlane.secrets - $st[0].workstation.secrets) as $cp
+    | .devbox.sopsSecrets | keys | map(select(. as $s | $cp | index($s))) | join(", ")' "$D")"
+  cp_secrets="$(jq -r '.controlPlane.secrets - .workstation.secrets | length' "$ST")"
+  if [ -z "$got" ]; then pass "(3) devbox: none of the $cp_secrets sops secrets the control-plane layer declares"; else fail "(3) devbox: declares control-plane sops secret(s): $got"; fi
+  got="$(jq -r '.devbox.systemdUserUnits | to_entries | map(select(.value | length > 0) | "\(.key) (WantedBy \(.value | join(" ")))") | join(", ")' "$D")"
+  if [ -z "$got" ]; then pass "(3) devbox: no user unit has a WantedBy"; else fail "(3) devbox: user unit(s) with a WantedBy: $got"; fi
+  got="$(jq -r '.workstation.units | to_entries | map(select(.value | length > 0) | "\(.key) (WantedBy \(.value | join(" ")))") | join(", ")' "$ST")"
+  if [ -z "$got" ]; then pass "(3) workstation layer: no user unit has a WantedBy"; else fail "(3) workstation layer: user unit(s) with a WantedBy: $got"; fi
+
+  # --- (4) homelab runs every Pi daemon --------------------------------------
+  for d in "${PI_DAEMONS[@]}"; do
+    w="$(jq -r --arg u "$d.service" '.homelab.systemdUserUnits[$u] // empty | join(" ")' "$D")"
+    if ! jq -e --arg u "$d.service" '.homelab.systemdUserUnits | has($u)' "$D" >/dev/null; then
+      fail "(4) homelab: no $d.service unit"
+    elif [[ " $w " == *" default.target "* ]]; then
+      pass "(4) homelab: $d.service WantedBy default.target"
+    else
+      fail "(4) homelab: $d.service WantedBy [${w}], expected default.target"
+    fi
+  done
+fi
 
 echo "nix-layers $MODE: $PASS passed, $FAIL failed in $(($(date +%s) - started)) s"
 [ "$FAIL" -eq 0 ]

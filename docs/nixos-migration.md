@@ -27,10 +27,12 @@ On the three Linux hosts Nix owns **only the user layer**:
 - `nix/modules/core/default.nix` — the common user environment (`home.packages`,
   session variables, `EDITOR`, ghostty terminfo). `targets.genericLinux.enable`
   at line 27 is what tells Home Manager the host is not NixOS.
-- `nix/modules/remote/default.nix` — the Ubuntu deltas: `home.packages` holds
-  only chrome and tailscale, plus `FLEET_PROFILE = "remote"` and the import of
-  `nix/services` (the eight user units; six here, the semianalysis pair in
-  `nix/services/homelab.nix`).
+- `nix/modules/linux/default.nix` and `nix/modules/workstation/default.nix`
+  (one file before nix-common-core S03 split it) — the Ubuntu deltas:
+  `home.packages` holds only chrome and tailscale, plus `FLEET_PROFILE =
+  "remote"`, and the workstation layer imports `nix/services` (the user units;
+  the semianalysis pair in `nix/services/homelab.nix` is imported by
+  `nix/modules/control-plane/default.nix`).
 - `nix/modules/remote/{homelab,devbox,probe}.nix` — per-host deltas only.
 
 Everything a user profile cannot own stays with apt: kernel, NVIDIA driver,
@@ -123,7 +125,7 @@ NixOS module, and the existing `core` module is imported as
   `mkNixos` wrapper pins it with `lib.mkForce false`, so `core` itself needs no
   edit and the Ubuntu hosts keep the default.
 - `home.username` / `home.homeDirectory` come from the per-host NixOS module, the
-  same way `nix/modules/remote/homelab.nix` and `devbox.nix` set them today, and
+  same way `nix/hosts/homelab.nix` and `devbox.nix` set them today, and
   must agree with `users.users.<name>`.
 - `rataflowSrc` still reaches the module as `extraSpecialArgs`, so
   `nix/pkgs/rataflow-view.nix` is unchanged.
@@ -197,10 +199,10 @@ branch for it: build `nixosConfigurations.<attr>`, then `nixos-rebuild switch
 | File or output | Replaced by | Retires at | Commit |
 | --- | --- | --- | --- |
 | `nix/lib/libvirt-domains.nix` (+ `fleet.libvirtDomains`, `scripts/capture-libvirt-domains.sh`) | already gone; the NixOS side uses `virtualisation.libvirtd` in `nix/modules/nixos/homelab.nix`. Guest definitions stay retired; the dumps in `~/libvirt-dumps/` are the record | already retired before this mission | `545a94d4` (PR #486, 2026-11-05) |
-| `nix/modules/remote/homelab.nix` | `nix/modules/nixos/homelab.nix` | homelab cutover | the homelab cutover commit |
+| `nix/hosts/homelab.nix` and `nix/modules/control-plane/default.nix` | `nix/modules/nixos/homelab.nix` | homelab cutover | the homelab cutover commit |
 | `homeConfigurations.remote` = `mkRemote "homelab"` (`flake.nix:48`) and the `target == "homelab"` branch of `remoteOutput` (`nix/lib/fleet.nix:38`) | `nixosConfigurations.homelab` | homelab cutover | the homelab cutover commit |
 | `homeConfigurations.remote-probe` (`flake.nix:51`), `nix/modules/remote/probe.nix` | `nixosConfigurations.probe`, `nix/modules/nixos/probe.nix` (S02) | homelab cutover, once S03 has proven the probe | the homelab cutover commit |
-| the apt-name map (a `nix/lib` file, a `fleet` output in `flake.nix`, and the activation that wrote the state file in `nix/modules/remote/default.nix`) | nothing: the same tools are `home.packages` entries in `nix/modules/core/default.nix`, so both Ubuntu profiles and every NixOS target install them from one list. The "apt names" check is a `command -v` → `/nix/store` check now | **already retired before the cutovers** — `core` is imported by every target, so nothing waits for a host to move | the shared-set commit |
+| the apt-name map (a `nix/lib` file, a `fleet` output in `flake.nix`, and the activation that wrote the state file in the shared Linux module) | nothing: the same tools are `home.packages` entries in `nix/modules/core/default.nix`, so both Ubuntu profiles and every NixOS target install them from one list. The "apt names" check is a `command -v` → `/nix/store` check now | **already retired before the cutovers** — `core` is imported by every target, so nothing waits for a host to move | the shared-set commit |
 | `nix/modules/remote/` (all four files), `mkRemote` and `remoteOutput` (`nix/lib/fleet.nix:38-63`), `homeConfigurations.remote-devbox` (`flake.nix:49`) | `nix/modules/nixos/{default,homelab,devbox}.nix` and `mkNixos` | devbox cutover | the devbox cutover commit |
 | `scripts/apt-accounting.py`, `scripts/apt-base-packages.txt` | nothing: no host runs apt | devbox cutover | the devbox cutover commit |
 | fence 1 of `docs/nix-profiles.md` ("Ubuntu stays on the homelab and the devbox") | this document, then `docs/nix-profiles.md` rewritten for three constructors | devbox cutover | the devbox cutover commit |

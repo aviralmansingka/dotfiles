@@ -23,10 +23,9 @@
   ];
 
   # A fresh EC2 box has none of the runtime state the fleet's user units need
-  # (no env files, no vault, no venvs), so the units ship unenabled. The Rex
-  # service is not one of them: it comes from the Rex module and rex-host.nix
-  # enables it.
-  fleet.services.enableUnits = false;
+  # (no env files, no vault, no venvs), so the profile stacks no control-plane
+  # layer (nix/lib/fleet.nix) and the units ship unenabled. The Rex service is
+  # not one of them: it comes from the Rex module and rex-host.nix enables it.
 
   # The image's default login user; the deploy needs no user switch.
   home.username = lib.mkDefault "ubuntu";
@@ -34,6 +33,6 @@
 
   # No sops secrets on this host: Rex needs none. The host's own tailscaled is
   # joined once by the enrollment step that hands it the tailnet, so no auth key
-  # is stored in the profile. The `tailscale` client is already in the shared
-  # remote profile (`nix/modules/remote/default.nix`), so this file adds none.
+  # is stored in the profile. The `tailscale` client is already in the linux
+  # layer (`nix/modules/linux/default.nix`), so this file adds none.
 }

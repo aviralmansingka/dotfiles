@@ -538,8 +538,8 @@ in
   # 'bao status'`.
   home.sessionVariables.BAO_ADDR = localUrl;
 
-  # Two secrets this module reads, both declared in nix/modules/remote/homelab.nix
-  # (the file that names the secrets file they live in) at mode 0400:
+  # Two secrets this module reads, both declared in
+  # nix/modules/control-plane/default.nix at mode 0400:
   #   openbao-init.json         `bao operator init` output: five unseal shares,
   #                             threshold 3, and the root token. Escrowed the
   #                             minute it was produced. Read by

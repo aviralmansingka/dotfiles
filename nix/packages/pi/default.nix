@@ -18,7 +18,7 @@
 # The package ships pre-bundled (`dist/bundle/cli.js`), so there is no build
 # step. Only the runtime tree, node, and a wrapper are installed; the agent's
 # extensions, skills and settings are repository files and are wired by
-# `nix/modules/remote/pi.nix`, never by this derivation.
+# `nix/modules/linux/pi.nix`, never by this derivation.
 {
   lib,
   buildNpmPackage,

@@ -320,7 +320,7 @@ REPORT
 # reads the admin age recipient out of it at evaluation time.
 # `pi/` and `agents/` travel because the remote profile owns the agent tree: its
 # extensions, prompts, themes, keybindings and APPEND_SYSTEM.md live under `pi/`,
-# and every skill under `agents/` (see `nix/modules/remote/pi.nix`).
+# and every skill under `agents/` (see `nix/modules/linux/pi.nix`).
 # Nothing else travels: the checkout stays where stow already reads it.
 deploy_tree() {
   printf '%s\n' flake.nix flake.lock nix justfile scripts/nix-deploy rataflow tasktrace terminfo \
