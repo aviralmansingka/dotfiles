@@ -79,6 +79,12 @@ import {
 } from "./agent-definitions.mjs";
 import { encodeSubagentInitialPrompt } from "./initial-prompt.ts";
 import { missionLaunchConfig } from "./mission-launch.mjs";
+import {
+  configuredMcpServerNames,
+  isMcpAdapterEnabled,
+  liveMcpConfigPaths,
+  mcpAdapterToolNames,
+} from "./mcp-tool-names.mjs";
 
 /** Absolute path to `pi-extension/subagents`. https://github.com/nodejs/node/issues/37845 */
 const SUBAGENTS_DIR = dirname(fileURLToPath(import.meta.url));
@@ -313,11 +319,29 @@ function discoverableExtensionToolNames(agentDir: string): Set<string> {
   return names;
 }
 
+/** Tool names pi-mcp-adapter can register for a child that resolves these
+ *  agent dirs: `mcp` plus one `mcp__<server>` namespace proxy per server in
+ *  the host's live MCP config, when any dir's settings.json loads the
+ *  adapter. The live registry alone is not enough: the adapter registers a
+ *  namespace proxy only once that server's metadata cache is valid, so a
+ *  configured server can be absent from it at spawn time. The child loads
+ *  the adapter itself through settings `packages`. Same derivation as the
+ *  bundled-profile test (./mcp-tool-names.mjs). */
+function mcpAdapterProfileToolNames(agentDirs: string[]): Set<string> {
+  const adapterEnabled = agentDirs.some((dir) => isMcpAdapterEnabled(dir));
+  const configPaths = agentDirs.flatMap((dir) => liveMcpConfigPaths(dir));
+  return mcpAdapterToolNames({
+    adapterEnabled,
+    serverNames: configuredMcpServerNames(configPaths),
+  });
+}
+
 /** Tools a profile's `tools:` list names that NO spawn source can provide:
  *  not a pi built-in, not this extension's spawning or control tools, not
  *  live in this process's tool registry, not runtime-registered, not in the
- *  conventional agent-extensions map, and not discoverable from the given
- *  agent dirs' extension roots. Returned in the profile's order; empty means
+ *  conventional agent-extensions map, not discoverable from the given
+ *  agent dirs' extension roots, and not a pi-mcp-adapter tool for the
+ *  servers those dirs' host config lists. Returned in the profile's order; empty means
  *  the list is sound. Exported for the regression test — the spawn gate in
  *  the subagent tool refuses a profile that names a nonexistent tool
  *  instead of silently passing it through `--tools` (C30). */
@@ -330,6 +354,7 @@ export function findUnknownProfileTools(
   for (const dir of discoverableDirs) {
     for (const name of discoverableExtensionToolNames(dir)) discoverable.add(name);
   }
+  for (const name of mcpAdapterProfileToolNames(discoverableDirs)) discoverable.add(name);
   const unknown: string[] = [];
   for (const tool of toolsCsv.split(",").map((t) => t.trim()).filter(Boolean)) {
     if (BUILTIN_TOOLS.has(tool)) continue;
