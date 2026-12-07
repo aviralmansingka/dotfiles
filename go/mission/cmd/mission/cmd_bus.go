@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -21,7 +22,8 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
   mission post CHANNEL|ID TEXT [--file F] [--label k=v]... [--idempotency-key K]
   mission reply ID TEXT [same options as post]
   mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
-      [--text S] [--after ID] [--before ID] [--limit N] [--mark]
+      [--text S] [--after ID] [--before ID] [--limit N] [--last N] [--mark]
+      --last N reads the newest N matches; it excludes --after, --before, --limit.
   mission tail [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
       [--text S] [--after ID | --last N] [--json]
       Stream matching messages until interrupted: one text line each, or one
@@ -84,6 +86,11 @@ func cmdBus(a platform.Args, parseErr error) int {
 	if strings.Contains(user, "/") || bus.ValidActor(actor) != nil {
 		return emit(out, mission.Problem("usage", "invalid actor %q; set USER and use a single profile in --as", actor))
 	}
+	for k := range a.Flags {
+		if !busOptionAllowed(a.At(0), a.At(1), k) {
+			return emit(out, mission.Problem("usage", "%s does not take --%s", busSubcommand(a.At(0), a.At(1)), k))
+		}
+	}
 	if a.At(0) == "whoami" {
 		if len(a.Pos) != 1 {
 			return emit(out, mission.Problem("usage", "whoami takes no arguments"))
@@ -110,6 +117,43 @@ func cmdBus(a platform.Args, parseErr error) int {
 	return emit(out, busCLIError(runBus(ctx, s, a, actor, base, out)))
 }
 
+// busSubOptions narrows the options platform.BusOption admits for a verb to
+// what one subcommand accepts. Global options (--as, --json, --help) remain.
+var busSubOptions = map[string][]string{
+	"channels":        {},
+	"channels create": {"private"},
+	"inbox":           {"unread", "reason", "wait", "after", "limit"},
+	"inbox mark":      {"through", "unread"},
+	"inbox follow":    {},
+	"inbox unfollow":  {},
+	"inbox follows":   {},
+}
+
+// busSubcommand names the subcommand a bus command line selects, such as
+// "inbox mark" or "channels create", or just the verb.
+func busSubcommand(verb, sub string) string {
+	switch {
+	case verb == "channels" && sub == "create",
+		verb == "inbox" && (sub == "mark" || sub == "follow" || sub == "unfollow" || sub == "follows"):
+		return verb + " " + sub
+	}
+	return verb
+}
+
+// busOptionAllowed reports whether the bus command verb (with subcommand sub)
+// accepts --key: the parser's per-verb scope narrowed by busSubOptions.
+func busOptionAllowed(verb, sub, key string) bool {
+	switch key {
+	case "as", "json", "help":
+		return true
+	}
+	if allowed, ok := busSubOptions[busSubcommand(verb, sub)]; ok {
+		return slices.Contains(allowed, key)
+	}
+	value, isSwitch := platform.BusOption(verb, key)
+	return value || isSwitch
+}
+
 func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
 	switch a.At(0) {
 	case "actors":
@@ -133,8 +177,8 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 			out["channel"], out["next"] = path, base+" read "+shellQuote(path)
 			return nil
 		}
-		if len(a.Pos) > 2 || a.Has("private") {
-			return mission.Problem("usage", "channels [prefix]; use --private only with channels create")
+		if len(a.Pos) > 2 {
+			return mission.Problem("usage", "channels [prefix] | channels create PATH [--private]")
 		}
 		prefix := strings.TrimSuffix(a.At(1), "/")
 		if a.At(1) != "" {
@@ -168,6 +212,24 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 			return err
 		}
 		out["next"] = readNext(base, a, f)
+		_, last := a.Flags["last"]
+		if last {
+			// --last N reads the newest N matches up to the head, in ascending order.
+			for _, k := range []string{"after", "before", "limit"} {
+				if _, has := a.Flags[k]; has {
+					return mission.Problem("usage", "use --last without --after, --before, or --limit")
+				}
+			}
+			n, err := positiveInt(a, "last")
+			if err != nil {
+				return err
+			}
+			head, err := s.Head(ctx)
+			if err != nil {
+				return err
+			}
+			f.Before, f.Limit = head+1, n
+		}
 		messages, err := s.Read(ctx, f)
 		if err != nil {
 			return err
@@ -177,12 +239,14 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 				return err
 			}
 		}
-		if len(messages) > 0 {
-			if f.Before > 0 && f.After == 0 {
-				f.Before = messages[0].ID
-			} else {
-				f.After = messages[len(messages)-1].ID
-			}
+		switch {
+		case last:
+			// The next read continues forward from the head this one covered.
+			f.Before, f.Limit, f.After = 0, 0, f.Before-1
+		case len(messages) > 0 && f.Before > 0 && f.After == 0:
+			f.Before = messages[0].ID
+		case len(messages) > 0:
+			f.After = messages[len(messages)-1].ID
 		}
 		out["messages"], out["next"] = jsonList(messages), readNext(base, a, f)
 		return nil

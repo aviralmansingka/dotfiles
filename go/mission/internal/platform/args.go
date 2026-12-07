@@ -44,37 +44,7 @@ func ParseArgs(argv []string) (Args, error) {
 		k, val, eq := strings.Cut(strings.TrimPrefix(v, "--"), "=")
 		// Bus options are scoped to their verbs; they do not change the options
 		// accepted by existing mission commands.
-		busValue, busSwitch := false, false
-		switch a.At(0) {
-		case "post", "reply":
-			busValue = k == "file" || k == "label" || k == "idempotency-key"
-		case "read":
-			switch k {
-			case "re", "by", "label", "after", "before", "limit":
-				busValue = true
-			case "mark":
-				busSwitch = true
-			}
-		case "channels":
-			busSwitch = k == "private"
-		case "tail":
-			switch k {
-			case "re", "by", "label", "after", "last":
-				busValue = true
-			}
-		case "wait":
-			switch k {
-			case "re", "by", "label", "after", "timeout":
-				busValue = true
-			}
-		case "inbox":
-			switch k {
-			case "reason", "wait", "after", "limit", "through":
-				busValue = true
-			case "unread":
-				busSwitch = true
-			}
-		}
+		busValue, busSwitch := BusOption(a.At(0), k)
 		if booleans[k] || busSwitch {
 			if eq && val != "true" {
 				return a, mission.Problem("usage", "--%s is a switch", k)
@@ -115,4 +85,41 @@ func (a Args) At(i int) string {
 		return ""
 	}
 	return a.Pos[i]
+}
+
+// BusOption reports whether a bus verb takes --key as a value option or as a
+// switch. Global options (--as, --json, --help) are accepted by every verb and
+// are not listed here. A subcommand can narrow this set further.
+func BusOption(verb, key string) (value, isSwitch bool) {
+	switch verb {
+	case "post", "reply":
+		return key == "file" || key == "label" || key == "idempotency-key", false
+	case "read":
+		switch key {
+		case "re", "by", "label", "text", "after", "before", "limit", "last":
+			return true, false
+		case "mark":
+			return false, true
+		}
+	case "channels":
+		return false, key == "private"
+	case "tail":
+		switch key {
+		case "re", "by", "label", "text", "after", "last":
+			return true, false
+		}
+	case "wait":
+		switch key {
+		case "re", "by", "label", "text", "after", "timeout":
+			return true, false
+		}
+	case "inbox":
+		switch key {
+		case "reason", "wait", "after", "limit", "through":
+			return true, false
+		case "unread":
+			return false, true
+		}
+	}
+	return false, false
 }

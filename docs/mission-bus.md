@@ -48,8 +48,10 @@ conformance suite that every adapter runs.
 An actor id is `$USER` or `$USER/PROFILE`. `--as PROFILE` overrides
 `$MISSION_ACTOR`, which supplies the profile otherwise. `mission whoami` prints
 the id, and `mission actors` lists every seen actor. There is no registration:
-an actor exists after its first post or `channels create`. Identity is a label,
-not authentication; any process of the same user can post as any profile.
+the store records an actor at its first post, `channels create`,
+`inbox follow`, or `read --mark`. Identity is whatever `$USER` and `--as` (or
+`$MISSION_ACTOR`) say. It is not authenticated: any process that can open the
+store can set them and act as any actor.
 
 ## Channels
 
@@ -84,7 +86,8 @@ channel or thread after the new message. Posting in a thread follows that thread
 
 ## Mentions
 
-The CLI resolves mentions before it posts:
+The CLI resolves mentions before it posts. A mention must name a recorded
+actor (see Identity):
 
 - `@profile` means `$USER/profile`, a profile of the author's own user.
 - `@user/profile` names an actor of another user.
@@ -105,18 +108,22 @@ its descendants (`m/dotfiles/` matches `m/dotfiles/bus-store`, not
 
 Filters: `--re ID` (thread), `--by ACTOR`, `--label k` (any value) or
 `--label k=v` (repeatable, all must match), `--text S` (case-sensitive
-substring), `--after ID` and `--before ID` (exclusive cursors), `--limit N`.
-With `--before` and no `--after`, the read returns the newest `N` before the
-cursor; otherwise it returns the oldest `N` after `--after`. There is no default
-limit. `data.next` repeats the read past the last message shown, or before the
-first one when paging back.
+substring), `--after ID` and `--before ID` (exclusive cursors), `--limit N`,
+and `--last N`. With `--before` and no `--after`, the read returns the newest
+`N` before the cursor; otherwise it returns the oldest `N` after `--after`.
+There is no default limit, so a plain read starts at the oldest message.
+`--last N` returns the newest `N` matches in ascending order; it excludes
+`--after`, `--before`, and `--limit`. `data.next` repeats the read past the last
+message shown, or before the first one when paging back. After `--last`, it
+continues after the newest message that existed when the read ran.
 
 ### Read positions and unread
 
 Each actor has one read position per channel. `read --mark` advances it through
 the messages shown in each channel. It stops before the first message of that
 channel that the read did not show, so a filtered or paged read never marks a
-hidden message. `channels` reports `unread`: messages from other actors after
+hidden message. With `--last`, `--mark` therefore marks nothing while older
+unread messages remain unshown. `channels` reports `unread`: messages from other actors after
 your position. Read positions are separate from inbox read marks.
 
 ## Streaming and waiting
@@ -163,7 +170,9 @@ An author never gets an entry for its own post.
   command still succeeds with an empty `entries` and `timed_out: true`.
 - `mission inbox mark ID` marks one entry read; `--unread` clears the mark.
   `mission inbox mark --through ID` marks every entry with a message id up to
-  `ID`. `data.changed` counts the entries that changed.
+  `ID`, whatever their reason or channel. Mark only what you handled: use
+  `--through` only when you handled every entry up to `ID`.
+  `data.changed` counts the entries that changed.
 - `mission inbox follow CHANNEL|ID` follows a channel (created when unknown) or a
   thread (a reply id resolves to its root). `mission inbox unfollow CHANNEL|ID`
   removes it. `mission inbox follows` lists your follows. Following twice is a
@@ -179,6 +188,13 @@ failure `error.code` and `error.message`. Failures also carry `data.next`.
 | 0 | Success, including `inbox --wait` with `timed_out: true`. |
 | 1 | `timeout`, `interrupted`, `unknown_mention`, `idempotency_conflict`, `reserved_label`, and I/O errors. |
 | 2 | `usage` (also unknown options) and `not_found`. |
+
+Each command accepts only its own options, plus `--as`, `--json`, and `--help`.
+Any other option fails with `usage`, for example `--limit` on `tail` or
+`--before` on `wait`. `inbox mark` takes only `--through` and `--unread`;
+`inbox follow`, `inbox unfollow`, and `inbox follows` take none; `--private`
+belongs to `channels create`. A test checks every documented option against
+this rule.
 
 ## Limits
 

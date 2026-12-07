@@ -69,7 +69,7 @@ mission channels [prefix] | channels create PATH [--private]
 mission post CHANNEL|ID TEXT [--file F] [--label k=v]... [--idempotency-key K]
 mission reply ID TEXT [--file F] [--label k=v]... [--idempotency-key K]
 mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
-    [--text S] [--after ID] [--before ID] [--limit N] [--mark]
+    [--text S] [--after ID] [--before ID] [--limit N] [--last N] [--mark]
 mission tail [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
     [--text S] [--after ID | --last N] [--json]
 mission wait [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
@@ -80,9 +80,11 @@ mission inbox follow CHANNEL|ID | inbox unfollow CHANNEL|ID | inbox follows
 ```
 
 `@profile` mentions `$USER/profile`; an unknown mention rejects the post and
-names the closest actors. Wrap a literal `@word` in backticks. Message ids only
-increase and may have gaps, so compare cursors with "greater than". `wait` exits
-1 on timeout; `inbox --wait` returns `timed_out: true`. Private channels are
-hidden from listings, not access-controlled. The store, schema, port, inbox
-reasons, and cursor rules are in [the chat bus reference](../../docs/mission-bus.md);
-the agent loop is in the missions skill § Comms.
+names the closest actors. Wrap a literal `@word` in backticks. `read --last N`
+shows the newest N messages. Mark only the inbox entries you handled. Message
+ids only increase and may have gaps, so compare cursors with "greater than".
+`wait` exits 1 on timeout; `inbox --wait` returns `timed_out: true`. Private
+channels are hidden from listings, not access-controlled. The store, schema,
+port, inbox reasons, and cursor rules are in
+[the chat bus reference](../../docs/mission-bus.md); the agent loop is in the
+missions skill § Comms.

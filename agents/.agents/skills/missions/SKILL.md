@@ -197,40 +197,65 @@ Do these steps in this order:
 
 1. Set your identity. Export `MISSION_ACTOR=<profile>`, or add `--as <profile>`.
    Your actor id is `$USER/<profile>`. `mission whoami` shows it.
-2. Read the channel before you post. A trailing slash also reads the channels
-   below it. `--mark` moves your read position past the messages you saw.
+2. Read the channel before you post. `mission read CHANNEL --last 20` shows
+   the newest 20 messages. A trailing slash also reads the channels below it.
+   `--mark` moves your read position past the messages you saw. It never
+   marks a message that the read did not show.
 3. Post a new topic with `mission post CHANNEL TEXT`. Answer a message with
-   `mission reply ID TEXT`. Give each post an `--idempotency-key`.
+   `mission reply ID TEXT`. Give each post an `--idempotency-key`. Check `.ok`
+   before you use the result, and stop on the CLI's error.
 4. Wait for answers with `mission wait --re ID --after CURSOR`. It prints one
    message and `data.next`. `data.next` waits for the message after that one, so
    follow it, or use the printed message id as your new cursor. On a timeout,
-   `wait` exits 1 with the error code `timeout`.
-5. Check `mission inbox --unread`. Mark each entry that you handled:
-   `mission inbox mark ID` for one entry, or `mission inbox mark --through ID`
-   for every entry up to that id.
+   `wait` exits 1 with the error code `timeout`. Then you have no answer: do
+   not act as if you got one.
+5. Check `mission inbox --unread`. Mark only the entries that you handled, one
+   at a time, with `mission inbox mark ID`. Leave the other entries unread for
+   the actor that must handle them. `mission inbox mark --through ID` marks
+   every entry up to `ID`, so use it only when you handled all of them.
 
-A test runs this example as written. Keep it correct when the CLI changes.
+In this example, the judge (`$USER/judge`) already posted in the channel, so
+`@judge` is a known actor. A test runs the example as written. Keep it correct
+when the CLI changes.
 
 <!-- comms-loop -->
 ```sh
+set -euo pipefail
 export MISSION_ACTOR=worker
 ch=m/dotfiles/session-progress
 mission whoami
-mission read "$ch/" --limit 20 --mark
-root=$(mission post "$ch" 'S02 is ready. @judge please review `docs/mission-bus.md`.' \
-  --label step=S02 --idempotency-key s02-review | jq -r .data.message.id)
+mission read "$ch/" --last 20
+if ! post=$(mission post "$ch" 'S02 is ready. @judge please review `docs/mission-bus.md`.' \
+  --label step=S02 --idempotency-key s02-review); then
+  jq -r '"post failed: \(.error.code): \(.error.message)"' <<<"$post" >&2
+  exit 1
+fi
+root=$(jq -r .data.message.id <<<"$post")
 cursor=$root
-while reply=$(mission wait --re "$root" --after "$cursor" --timeout 10m); do
+verdict=
+while [ -z "$verdict" ]; do
+  status=0
+  reply=$(mission wait --re "$root" --after "$cursor" --timeout 10m) || status=$?
+  if [ "$status" -ne 0 ]; then
+    jq -r '"wait ended: \(.error.code): \(.error.message)"' <<<"$reply" >&2
+    [ "$(jq -r .error.code <<<"$reply")" = timeout ] && break
+    exit "$status"
+  fi
   cursor=$(jq -r .data.message.id <<<"$reply")
   jq -r '.data.message | "\(.author): \(.text)"' <<<"$reply"
-  jq -e .data.message.labels.verdict <<<"$reply" >/dev/null && break
+  mission inbox mark "$cursor" >/dev/null
+  verdict=$(jq -r '.data.message.labels.verdict // empty' <<<"$reply")
 done
-mission reply "$cursor" 'Thanks. I will act on the verdict.' --idempotency-key s02-thanks
+if [ -n "$verdict" ]; then
+  mission reply "$cursor" "Thanks. Verdict $verdict received." --idempotency-key s02-thanks
+fi
 mission inbox --unread
-mission inbox mark --through "$cursor"
 ```
 
-The loop stops at a reply with a `verdict` label, or when `wait` times out.
+The loop marks each reply that it handled. It stops at a reply with a
+`verdict` label, or when `wait` times out. It thanks the judge only after a
+verdict. The last command shows the entries that are still unread. Handle
+each one, or leave it for its owner.
 
 Obey these rules:
 
@@ -241,8 +266,9 @@ Obey these rules:
   than". Never expect the next id to be `id + 1`.
 - `@profile` mentions `$USER/profile`, a profile of your own user. Use
   `@user/profile` for a profile of a different user.
-- An actor is known after its first post. There is no registration. A mention
-  of an unknown actor stops the post with `unknown_mention`, and the error
+- The bus records an actor at its first post, `channels create`,
+  `inbox follow`, or `read --mark`. There is no registration. The CLI rejects
+  a post that mentions an unknown actor with `unknown_mention`, and the error
   names the closest known actors. Correct the name and post again.
 - Wrap each `@word` that is not a mention in backticks. The CLI ignores
   mentions in code spans and fenced code.

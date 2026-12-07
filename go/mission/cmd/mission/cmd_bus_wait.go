@@ -231,7 +231,7 @@ func runInbox(ctx context.Context, s bus.Store, a platform.Args, actor, base str
 	case "mark":
 		return inboxMark(ctx, s, a, actor, base, out)
 	case "follow", "unfollow":
-		if len(a.Pos) != 3 || !onlyGlobal(a) {
+		if len(a.Pos) != 3 {
 			return mission.Problem("usage", "inbox %s CHANNEL|ID", a.At(1))
 		}
 		t, err := followTarget(a.At(2))
@@ -249,7 +249,7 @@ func runInbox(ctx context.Context, s bus.Store, a platform.Args, actor, base str
 		out["target"], out["next"] = t, base+" inbox follows"
 		return nil
 	case "follows":
-		if len(a.Pos) != 2 || !onlyGlobal(a) {
+		if len(a.Pos) != 2 {
 			return mission.Problem("usage", "inbox follows takes no arguments")
 		}
 		follows, err := s.Follows(ctx, actor)
@@ -260,9 +260,6 @@ func runInbox(ctx context.Context, s bus.Store, a platform.Args, actor, base str
 	case "":
 	default:
 		return mission.Problem("usage", "unknown inbox command %q; use mark, follow, unfollow, or follows", a.At(1))
-	}
-	if a.Has("through") {
-		return mission.Problem("usage", "--through belongs to inbox mark")
 	}
 	q := bus.InboxQuery{Actor: actor, UnreadOnly: a.Has("unread"), Reason: a.Get("reason")}
 	if _, has := a.Flags["reason"]; has {
@@ -336,16 +333,6 @@ func runInbox(ctx context.Context, s bus.Store, a platform.Args, actor, base str
 	}
 }
 
-// onlyGlobal reports whether a carries no options beyond --as and --json.
-func onlyGlobal(a platform.Args) bool {
-	for k := range a.Flags {
-		if k != "as" && k != "json" {
-			return false
-		}
-	}
-	return true
-}
-
 func followTarget(arg string) (bus.FollowTarget, error) {
 	if decimal(arg) {
 		id, err := positiveID(arg, "thread id")
@@ -356,11 +343,6 @@ func followTarget(arg string) (bus.FollowTarget, error) {
 
 // inboxMark marks one entry read (or unread), or every entry through an id.
 func inboxMark(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
-	for k := range a.Flags {
-		if k != "as" && k != "json" && k != "through" && k != "unread" {
-			return mission.Problem("usage", "inbox mark takes only --through or --unread, not --%s", k)
-		}
-	}
 	_, through := a.Flags["through"]
 	var n int
 	var err error

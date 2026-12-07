@@ -229,6 +229,15 @@ func TestBusUsageErrors(t *testing.T) {
 		{"post", "c", "x", "--label", "mission.step=S01"},
 		{"channels", "--private"},
 		{"whoami", "--as", "a/b"},
+		{"read", "c", "--last", "2", "--after", "1"},
+		{"read", "c", "--last", "2", "--limit", "3"},
+		{"read", "c", "--last", "0"},
+		{"tail", "c", "--limit", "3"},
+		{"wait", "c", "--before", "3"},
+		{"inbox", "--through", "3"},
+		{"inbox", "follows", "--unread"},
+		{"inbox", "mark", "3", "--limit", "1"},
+		{"whoami", "--vault", "/nonexistent"},
 	} {
 		if env := busRun(t, "ana", argv...); env.OK || env.Error.Code == "" {
 			t.Errorf("mission %v accepted: %+v", argv, env)
@@ -302,5 +311,34 @@ func TestBusReadMarkNeverMarksUnshown(t *testing.T) {
 	busOK(t, "bo", "read", "c", "--after", id(m1), "--mark")
 	if got := unread(); got != 0 {
 		t.Fatalf("full read left %d unread", got)
+	}
+}
+
+// TestBusReadLast reads the newest N matches in ascending order, and its next
+// command continues forward from the head that read covered.
+func TestBusReadLast(t *testing.T) {
+	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
+	t.Setenv("MISSION_ACTOR", "")
+	var ids []int64
+	for i := range 5 {
+		ids = append(ids, busOK(t, "ana", "post", "c", "m"+strconv.Itoa(i)).Data.Message.ID)
+	}
+	busOK(t, "ana", "post", "other", "elsewhere")
+	env := busOK(t, "ana", "read", "c", "--last", "2")
+	var got []int64
+	for _, m := range env.Data.Messages {
+		got = append(got, m.ID)
+	}
+	if !slices.Equal(got, ids[3:]) {
+		t.Fatalf("read --last 2 = %v, want %v", got, ids[3:])
+	}
+	if !strings.HasSuffix(env.Data.Next, " read 'c' --after "+strconv.FormatInt(ids[4]+1, 10)) {
+		t.Fatalf("next = %q", env.Data.Next)
+	}
+	if n := len(busOK(t, "ana", "read", "c", "--last", "9").Data.Messages); n != 5 {
+		t.Fatalf("read --last 9 returned %d messages, want all 5", n)
+	}
+	if n := len(busOK(t, "ana", "read", "empty", "--last", "3").Data.Messages); n != 0 {
+		t.Fatalf("read --last on an empty channel returned %d messages", n)
 	}
 }
