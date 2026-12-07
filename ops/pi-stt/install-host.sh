@@ -7,10 +7,12 @@
 #   ~/.config/systemd/user/pi-stt-worker.service  symlink into this checkout
 #   ~/.local/share/pi-stt/requirements.txt        copied from ops/pi-stt
 #   ~/.local/share/pi-stt/.venv                   uv venv (python 3.13, cu12 pins)
-#   ~/.config/pi-stt-worker.env       created from the example if absent (0600)
 #
-# The worker stays stopped until ~/.config/pi-stt-tokens (mode 0600,
-# "client-id:token" per line) exists and the GPU is on the host NVIDIA driver.
+# No env or token file: since S04 of openbao-secret-delivery the unit (owned by
+# the flake, nix/services/default.nix) reads the worker's settings and its
+# client tokens from OpenBao through bao-exec, so the worker stays stopped until
+# both KV entries are written (docs/secrets.md) and the GPU is on the host
+# NVIDIA driver.
 set -euo pipefail
 
 if [[ $(uname -s) != Linux ]]; then
@@ -42,15 +44,10 @@ cp "$repo_root/ops/pi-stt/requirements.txt" "$HOME/.local/share/pi-stt/requireme
   --python "$HOME/.local/share/pi-stt/.venv/bin/python" \
   --requirement "$HOME/.local/share/pi-stt/requirements.txt"
 
-if [[ ! -e $HOME/.config/pi-stt-worker.env ]]; then
-  install -m 0600 "$repo_root/pi/.config/pi-stt-worker.env.example" \
-    "$HOME/.config/pi-stt-worker.env"
-fi
-
 sudo loginctl enable-linger "$USER" 2>/dev/null || loginctl enable-linger "$USER" 2>/dev/null || true
 systemctl --user daemon-reload
 
 printf 'Worker installed. Next steps:\n'
-printf '  1. Ensure ~/.config/pi-stt-tokens exists with mode 0600.\n'
+printf '  1. Ensure the KV entries host/homelab/pi-stt-worker and host/homelab/pi-stt-tokens exist (docs/secrets.md).\n'
 printf '  2. Ensure the GPU is on the host NVIDIA driver (nvidia-smi).\n'
 printf '  3. systemctl --user enable --now pi-stt-worker.service\n'

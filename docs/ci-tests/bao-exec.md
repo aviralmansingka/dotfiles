@@ -60,6 +60,13 @@ goes through a `curl` shim that logs its argv.
   | no `--` | 64 |
   | no command | 64 |
   | sealed (`bao operator seal`) | 70 |
+- **Nesting (S04).** `bao-exec test/app -- <dir>/bao-exec test/inner -- CMD`:
+  both entries' keys reach the command and the inner one wins a shared name;
+  one audited read of each path and two logins; no `BAO_EXEC_*`, token,
+  role_id or secret_id in the final environment; the inner layer still finds
+  the address when the caller set only `BAO_EXEC_ADDR` (the unit shape); an
+  inner 404 exits 73 without running the command; and an inherited, spent
+  `BAO_EXEC_DEADLINE_MS` fails closed with 69, so the chain keeps one budget.
 - **Nothing printed, nothing in argv.** Across every run, stdout and stderr hold
   neither the secret value, the secret_id nor the role_id. No curl argument
   holds them, a token, or an `X-Vault-Token` header. Every curl call has
@@ -68,7 +75,9 @@ goes through a `curl` shim that logs its argv.
   `nix-instantiate`, a stub lib and a stub package, offline. `service` renders
   `ExecStart = …/bao-exec PATH -- COMMAND`, `Restart=on-failure`,
   `RestartSec=10`, and a start limit a 10 s retry loop never reaches, with
-  `BAO_EXEC_ADDR` set to the Serve name. A bad path fails the evaluation.
+  `BAO_EXEC_ADDR` set to the Serve name. `outerPaths` adds one bao-exec layer
+  per path outside the unit's own path. A bad path, own or outer, fails the
+  evaluation.
 
 ## How to run
 
@@ -89,12 +98,13 @@ file. The budget is 60 s.
 
 ## Coverage result
 
-58/58 pass with OpenBao 2.7.3, and 54/54 (with the curl checks skipped)
+75/75 pass with OpenBao 2.7.3, and 71/71 (with the curl checks skipped)
 against the built binary. Each of these breaks fails it with named checks:
 
 - a read failure falling back to running the command with an empty
   environment;
-- `BAO_TOKEN` no longer stripped.
+- `BAO_TOKEN` no longer stripped;
+- the outer layer no longer handing `BAO_EXEC_ADDR` to an inner bao-exec.
 
 ## Known gaps
 
@@ -102,5 +112,5 @@ against the built binary. Each of these breaks fails it with named checks:
 - Dev mode is plain HTTP on loopback. The TLS path through `tailscale serve`,
   and the host role's /32 binding behind it, are live checks (S03 acceptance
   (3)–(5)).
-- The Pi wrapper itself (`nix/packages/pi` with `baoExecPath`) is checked by
-  evaluation, not by a build, because the npm dependency tree needs network.
+- The Pi wrapper's nesting is checked by evaluation in
+  `scripts/test-bao-units.py` (docs/ci-tests/bao-units.md).

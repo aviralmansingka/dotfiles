@@ -27,10 +27,20 @@ What it locks, in the order it runs:
      `HOST_FILES` allows it. devbox and macbook hold exactly
      `openbao-approle.json` and may be absent until the owner creates them;
      homelab holds that, the OpenBao exception (`openbao-init.json`,
-     `openbao-snapshot-token`) and the keys S04 has not migrated yet. Fleet
-     hosts get no sops file. The host list in nix/services/openbao.nix must
-     name the same workstations. Key names are plaintext in sops YAML, so no
-     key is needed.
+     `openbao-snapshot-token`) and the keys pending owner deletion
+     (`HOMELAB_PENDING_OWNER_DELETION`). Fleet hosts get no sops file. The host
+     list in nix/services/openbao.nix must name the same workstations. Key
+     names are plaintext in sops YAML, so no key is needed.
+
+     A pending key is allowed only while nothing in nix/ still consumes it
+     (S04, decision C02). A consumer is any non-comment line of any file under
+     nix/ that names its deployed path, `sops-nix/secrets/<key>` (the shape of
+     `%h/.config/...`, `$HOME/.config/...` and `~/.config/...` alike), or reads
+     `config.sops.secrets."<key>".path` (quoted or bare). A bare declaration,
+     `sops.secrets."<key>"...` without `.path`, is not a consumer: sops-nix
+     needs it for as long as the key exists, so it goes with the owner's
+     `sops unset`. Once the list is empty, homelab holds exactly
+     {openbao-approle.json, openbao-init.json, openbao-snapshot-token}.
 
 Offline, deterministic, key-free, sub-second: no network, no sops, no Nix, no
 $HOME mutation, no sleeps. YAML comes from PyYAML when it is importable and
@@ -87,9 +97,12 @@ APPROLE_KEY = "openbao-approle.json"
 # file (unseal shares + root token, and the snapshot-only token).
 HOMELAB_OPENBAO_KEYS = frozenset({"openbao-init.json", "openbao-snapshot-token"})
 
-# homelab's keys that S04 moves into OpenBao. S04 deletes an entry here when it
-# migrates that key, which is how the allowed set tightens toward the end state.
-HOMELAB_NOT_YET_MIGRATED = frozenset({
+# homelab's keys whose consumers S04 moved to OpenBao. Each stays allowed in
+# secrets/homelab.yaml only while no Nix module consumes it (check 5), so the
+# owner can verify each consumer live before `sops unset`. The owner's final
+# change deletes the keys, their `sops.secrets` declarations, and this list;
+# with the list empty the file must hold exactly the three OpenBao keys.
+HOMELAB_PENDING_OWNER_DELETION = frozenset({
     "pi-stt-worker.env",
     "pi-telegram.env",
     "pi-whatsapp.env",
@@ -106,8 +119,11 @@ HOMELAB_NOT_YET_MIGRATED = frozenset({
 # homelab's openbao-approle.json is likewise owner-pending, so it is allowed
 # but not yet required.
 HOST_FILES = {
-    "homelab": (HOMELAB_OPENBAO_KEYS,
-                {APPROLE_KEY} | HOMELAB_OPENBAO_KEYS | HOMELAB_NOT_YET_MIGRATED,
+    # openbao-approle.json becomes required with the last pending deletion: the
+    # end state is exactly the three OpenBao keys.
+    "homelab": (HOMELAB_OPENBAO_KEYS | (frozenset() if HOMELAB_PENDING_OWNER_DELETION
+                                        else frozenset({APPROLE_KEY})),
+                {APPROLE_KEY} | HOMELAB_OPENBAO_KEYS | HOMELAB_PENDING_OWNER_DELETION,
                 False),
     "devbox": (frozenset({APPROLE_KEY}), frozenset({APPROLE_KEY}), True),
     "macbook": (frozenset({APPROLE_KEY}), frozenset({APPROLE_KEY}), True),
@@ -464,6 +480,38 @@ def openbao_hosts():
     return set(re.findall(r'"([^"]+)"', match.group(1)))
 
 
+def consumers_of(keys):
+    """{key: ["nix/<file>:<line>", ...]} for each key a nix/ file still consumes.
+
+    A consumer is a non-comment line naming `sops-nix/secrets/<key>` or reading
+    `config.sops.secrets."<key>".path` / `config.sops.secrets.<key>.path`. A bare
+    `sops.secrets."<key>"` declaration is not one.
+    """
+    patterns = {
+        key: re.compile(
+            r"sops-nix/secrets/%s(?![A-Za-z0-9_.-])"
+            r"|sops\.secrets\.(?:\"%s\"|%s)\s*\.\s*path\b"
+            % (re.escape(key), re.escape(key), re.escape(key))
+        )
+        for key in keys
+    }
+    found = {}
+    for path in sorted(NIX_DIR.rglob("*")):
+        if not path.is_file():
+            continue
+        try:
+            lines = path.read_text().splitlines()
+        except (UnicodeDecodeError, OSError):
+            continue
+        for number, line in enumerate(lines, start=1):
+            if line.lstrip().startswith("#"):
+                continue
+            for key, pattern in patterns.items():
+                if pattern.search(line):
+                    found.setdefault(key, []).append("%s:%d" % (rel(path), number))
+    return found
+
+
 def check_host_key_sets(load_yaml):
     problems = []
     notes = []
@@ -503,8 +551,20 @@ def check_host_key_sets(load_yaml):
             problems.append("%s: key(s) not allowed: %s" % (rel(path), ", ".join(extra)))
         if missing:
             problems.append("%s: missing required key(s): %s" % (rel(path), ", ".join(missing)))
-        if name == "homelab" and APPROLE_KEY not in keys:
+        if name == "homelab" and APPROLE_KEY not in keys and APPROLE_KEY not in required:
             notes.append("homelab %s pending owner" % APPROLE_KEY)
+        if name == "homelab":
+            pending = sorted(keys & HOMELAB_PENDING_OWNER_DELETION)
+            consumed = consumers_of(pending)
+            for key in pending:
+                if key in consumed:
+                    problems.append(
+                        "%s: %s is pending owner deletion but still consumed by %s; "
+                        "read it from OpenBao (bao-exec) or take it off the list"
+                        % (rel(path), key, ", ".join(consumed[key]))
+                    )
+            if pending:
+                notes.append("%d key(s) pending owner deletion, none consumed" % len(pending))
 
     declared = openbao_hosts()
     want = set(HOST_FILES)
@@ -639,6 +699,39 @@ def selftest():
     grow("a fleet host's sops file fails",
          lambda root: add_host_file(root, "mumbai", [APPROLE_KEY]),
          "secrets/mumbai.yaml: not a known host file")
+
+    # --- C02: the pending-deletion list and its consumer rule.
+
+    def add_consumer(line):
+        def mutate(root):
+            (root / "nix" / "services" / "consumer-fixture.nix").write_text(
+                "{ ... }:\n{\n  %s\n}\n" % line
+            )
+        return mutate
+
+    grow("a pending key still read through an EnvironmentFile fails",
+         add_consumer('systemd.user.services.x.Service.EnvironmentFile = '
+                      '"%h/.config/sops-nix/secrets/pi-telegram.env";'),
+         "pi-telegram.env is pending owner deletion but still consumed by "
+         "nix/services/consumer-fixture.nix:3")
+    grow("a pending key read through config.sops.secrets.<key>.path fails",
+         add_consumer('x = config.sops.secrets."pi-whatsapp.env".path;'),
+         "pi-whatsapp.env is pending owner deletion but still consumed")
+    grow("a pending key with only a declaration and a comment passes",
+         add_consumer('sops.secrets."pi-telegram.env".mode = "0400";\n'
+                      '  # was %h/.config/sops-nix/secrets/pi-telegram.env'), None)
+
+    def empty_pending_list(root):
+        script = root / "scripts" / "test-sops-secrets.py"
+        text = script.read_text()
+        start = text.index("HOMELAB_PENDING_OWNER_DELETION = frozenset({")
+        end = text.index("})", start) + 2
+        script.write_text(text[:start] + "HOMELAB_PENDING_OWNER_DELETION = frozenset()" + text[end:])
+
+    grow("with the pending list empty, a leftover env key fails",
+         empty_pending_list, "secrets/homelab.yaml: key(s) not allowed: fleet-provision-postgres.env")
+    grow("with the pending list empty, openbao-approle.json is required",
+         empty_pending_list, "secrets/homelab.yaml: missing required key(s): openbao-approle.json")
 
     def drop_macbook_host(root):
         module = root / "nix" / "services" / "openbao.nix"

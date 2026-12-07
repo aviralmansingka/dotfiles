@@ -1,4 +1,4 @@
-# Pi on a fleet host: the CLI, this repository's agent tree, and one sops secret.
+# Pi on a fleet host: the CLI, this repository's agent tree, and its OpenBao reads.
 #
 # The Mac does not use this module. It installs Pi with its own npm installer and
 # links `~/.pi/agent` with `stow pi agents` (`scripts/stow-packages`), and a
@@ -38,9 +38,16 @@ let
   # lock file pins. With a KV path set, its wrapper runs node through
   # `bao-exec`, the only reader of the Open Gateway key, so the value never
   # reaches a file, a shell environment, another process, or the store.
+  #
+  # The paths nest, outermost first: the MCP OAuth entry, then the Open Gateway
+  # entry, so on a name both define the Open Gateway entry wins.
+  baoExecPaths = lib.filter (p: p != "") [
+    cfg.mcpOAuthKvPath
+    cfg.openGatewayKvPath
+  ];
   pi = pkgs.callPackage ../../packages/pi (
-    lib.optionalAttrs (cfg.openGatewayKvPath != "") {
-      baoExecPath = cfg.openGatewayKvPath;
+    lib.optionalAttrs (baoExecPaths != [ ]) {
+      inherit baoExecPaths;
       baoExec = baoExec.package;
       baoAddr = baoExec.addr;
     }
@@ -79,13 +86,24 @@ in
   # Mission openbao-secret-delivery, S03: the KV path (under `secret/`) holding
   # OPENGATEWAY_API_KEY. A host sets it once its role can read the path (the
   # control-plane layer, nix/modules/control-plane); every other host leaves it
-  # empty and runs pi keyless, as before. The sops key `pi-opengateway.env` stays declared on the lab until the
-  # owner retires it.
+  # empty and runs pi keyless, as before. The sops key `pi-opengateway.env`
+  # stays declared on the lab until the owner retires it.
   options.fleet.pi.openGatewayKvPath = lib.mkOption {
     type = lib.types.str;
     default = "";
     example = "shared/opengateway";
     description = "KV v2 path under secret/ that pi reads OPENGATEWAY_API_KEY from through bao-exec; empty for none.";
+  };
+
+  # Mission openbao-secret-delivery, S04: the KV path holding the pi-mcp-adapter's
+  # OAuth store key (the adapter runs inside pi's node, so it reads the key from
+  # pi's environment). Before S04 the lab's ~/.zshenv sourced a sops-deployed
+  # env file into every shell; now only pi's node process holds it.
+  options.fleet.pi.mcpOAuthKvPath = lib.mkOption {
+    type = lib.types.str;
+    default = "";
+    example = "host/homelab/pi-mcp-oauth";
+    description = "KV v2 path under secret/ that pi reads the MCP adapter's OAuth store key from through bao-exec; empty for none.";
   };
 
   config = {
