@@ -41,6 +41,8 @@ no sops, no age key and no Nix.
 - **Declared names exist.** Every `sops.secrets."<name>"` in `nix/**` must be a
   top-level key in the secrets file that module references through
   `sops.defaultSopsFile` — its own, or one reachable through `imports`. A
+  layer (`nix/modules/<layer>/default.nix`) names no file; its secrets are
+  checked against the file of every host `nix/lib/fleet.nix` stacks it on. A
   missing `sops.defaultSopsFile`, a path that does not exist, and a declared
   name with no key each fail with the module path and the file.
 - **One access file per host.** `HOST_FILES` lists the files allowed in

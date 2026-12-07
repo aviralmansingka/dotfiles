@@ -10,7 +10,7 @@ profile still reads those files.
 ## Overview
 
 `scripts/test-bao-units.py` runs one `nix eval --offline` of
-`.#homeConfigurations.remote`, the homelab profile, with the fleet
+`.#homeConfigurations.homelab`, the homelab profile, with the fleet
 provisioning stack forced on through `extendModules` (the lab keeps it off),
 and checks the rendered units, not module text. Nothing is built.
 
@@ -37,6 +37,10 @@ and checks the rendered units, not module text. Nothing is built.
 - **Pi.** The wrapper runs `bao-exec host/homelab/pi-mcp-oauth -- bao-exec
   shared/opengateway -- node …`, with `BAO_EXEC_ADDR` set once. No zsh startup
   text sources a sops-deployed `pi-*` file.
+- **Still started.** On the homelab, pi-stt-worker, pi-telegram and
+  pi-whatsapp are `WantedBy=default.target` (the control-plane layer's
+  `fleet.controlPlane.piDaemons.enable` adds it; `nix/services` ships none), and
+  the semianalysis-sync timer is `WantedBy=timers.target`.
 
 ## How to run
 
@@ -54,7 +58,7 @@ host. Budget is 110 s.
 
 ## Coverage result
 
-60/60 pass. Restoring an `EnvironmentFile` on pi-telegram fails it with two
+64/64 pass. Restoring an `EnvironmentFile` on pi-telegram fails it with two
 named checks.
 
 ## Known gaps

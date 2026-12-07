@@ -110,8 +110,9 @@ in
 
     enable = {
       darwin = true;
-      # `"host"` defers to `fleet.services.enableUnits`: the homelab runs this
-      # job, the devbox and probe ship it unenabled.
+      # `"host"` defers to the control-plane layer's switch
+      # (`fleet.controlPlane.piDaemons.enable`): the homelab runs this job, the
+      # devbox and probe ship it unenabled.
       linux = "host";
     };
   };

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-# Paths: nix/services/default.nix nix/services/homelab.nix nix/services/fleet-provision.nix nix/lib/bao-exec.nix nix/packages/pi/default.nix nix/modules/remote/pi.nix nix/modules/remote/homelab.nix flake.nix flake.lock scripts/test-bao-units.py docs/ci-tests/bao-units.md
+# Paths: nix/services/default.nix nix/services/homelab.nix nix/services/fleet-provision.nix nix/lib/bao-exec.nix nix/packages/pi/default.nix nix/modules/linux/pi.nix nix/modules/control-plane/default.nix flake.nix flake.lock scripts/test-bao-units.py docs/ci-tests/bao-units.md
 """bao-units suite — every homelab consumer migrated in S04 of mission
 openbao-secret-delivery reads its secret through bao-exec, not through sops-nix.
 
 What it locks, all read from one `nix eval` of the homelab Home Manager
-configuration (`.#homeConfigurations.remote`, the fleet provisioning stack
+configuration (`.#homeConfigurations.homelab`, the fleet provisioning stack
 forced on through `extendModules`), never from module source text:
 
   1. each migrated unit's ExecStart is `<bao-exec>/bin/bao-exec PATH -- ...`,
@@ -15,7 +15,10 @@ forced on through `extendModules`), never from module source text:
   3. each migrated unit has Restart=on-failure, a RestartSec, the helper's
      start limits (a 10 s retry loop never reaches them) and BAO_EXEC_ADDR;
   4. Pi's wrapper nests the MCP OAuth path outside shared/opengateway, and no
-     zsh startup text sources a sops-deployed pi-* file.
+     zsh startup text sources a sops-deployed pi-* file;
+  5. the homelab still starts the migrated daemons: the three pi-* units are
+     WantedBy default.target (the control-plane layer's switch), and
+     semianalysis-sync's timer is WantedBy timers.target.
 
 Offline: `--offline`, nothing is built. It needs `nix` and the flake's locked
 inputs in the store. Rex follows the rule of scripts/nix-profile-dump:
@@ -52,6 +55,10 @@ MIGRATED = {
     "fleet-provision-temporal-schema": [f"host/{H}/fleet-provision-temporal"],
     "fleet-provision-temporal": [f"host/{H}/fleet-provision-temporal"],
 }
+# The migrated daemons the homelab starts at login: the control-plane layer's
+# switch (fleet.controlPlane.piDaemons.enable) adds their WantedBy.
+# semianalysis-sync is a oneshot its timer starts (nix/services/homelab.nix).
+STARTED = ["pi-stt-worker", "pi-telegram", "pi-whatsapp"]
 PI_LAYERS = [f"host/{H}/pi-mcp-oauth", "shared/opengateway"]
 ADDR = "BAO_EXEC_ADDR=https://homelab.tail1b3b66.ts.net:8200"
 
@@ -130,10 +137,12 @@ let
       restartSec = u.Service.RestartSec or null;
       limitInterval = u.Unit.StartLimitIntervalSec or null;
       limitBurst = u.Unit.StartLimitBurst or null;
+      wantedBy = u.Install.WantedBy or [ ];
     };
   pkgNamed = n: builtins.head (builtins.filter (p: (p.pname or (p.name or "")) == n) c.home.packages);
 in {
   migrated = lib.genAttrs (builtins.fromJSON ''@NAMES@'') pick;
+  semianalysisTimer = (c.systemd.user.timers.semianalysis-sync or { }).Install.WantedBy or [ ];
   envFiles = lib.mapAttrs (_: u: u.Service.EnvironmentFile or null) units;
   baoExec = "${pkgNamed "bao-exec"}";
   piInstall = (pkgNamed "pi-coding-agent").installPhase;
@@ -170,7 +179,7 @@ def main() -> int:
         skip("nix is not installed")
     expr = APPLY.replace("@NAMES@", json.dumps(sorted(MIGRATED)))
     cmd = [nix, "--extra-experimental-features", "nix-command flakes", "eval", "--offline",
-           "--no-write-lock-file", *rex_flags(), "--json", f"{REPO}#homeConfigurations.remote",
+           "--no-write-lock-file", *rex_flags(), "--json", f"{REPO}#homeConfigurations.homelab",
            "--apply", expr]
     got = subprocess.run(cmd, capture_output=True, text=True, timeout=110)
     if got.returncode != 0:
@@ -214,6 +223,14 @@ def main() -> int:
               f"StartLimitIntervalSec={interval!r} StartLimitBurst={burst!r} RestartSec={sec!r}")
         check(f"{name}: BAO_EXEC_ADDR is the Serve name", ADDR in unit["environment"],
               f"Environment = {unit['environment']!r}")
+        if name in STARTED:
+            check(f"{name}: WantedBy default.target on the homelab",
+                  "default.target" in as_list(unit["wantedBy"]),
+                  f"WantedBy = {unit['wantedBy']!r}")
+
+    check("semianalysis-sync: its timer is WantedBy timers.target on the homelab",
+          "timers.target" in as_list(data["semianalysisTimer"]),
+          f"WantedBy = {data['semianalysisTimer']!r}")
 
     sops_env = {u: f for u, f in data["envFiles"].items()
                 if f and "sops-nix/secrets" in " ".join(as_list(f))}

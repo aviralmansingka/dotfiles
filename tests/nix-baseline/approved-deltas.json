@@ -1,17 +1,22 @@
 {
   "outputs": {
-    "macbook": {
+    "devbox": {
+      "from": "remote-devbox",
       "add": {
         "packages": [
-          "google-cloud-sdk",
-          "k9s",
           "kubectl",
           "kubernetes-helm",
-          "pi-coding-agent"
+          "libvirt"
+        ]
+      },
+      "remove": {
+        "homeFiles": [
+          ".agents/skills/terminal-browser"
         ]
       }
     },
-    "remote": {
+    "homelab": {
+      "from": "remote",
       "add": {
         "packages": [
           "google-cloud-sdk"
@@ -26,16 +31,14 @@
         ]
       }
     },
-    "remote-devbox": {
+    "macbook": {
       "add": {
         "packages": [
+          "google-cloud-sdk",
+          "k9s",
           "kubectl",
-          "kubernetes-helm"
-        ]
-      },
-      "remove": {
-        "homeFiles": [
-          ".agents/skills/terminal-browser"
+          "kubernetes-helm",
+          "pi-coding-agent"
         ]
       }
     },
@@ -45,7 +48,8 @@
           "google-cloud-sdk",
           "k9s",
           "kubectl",
-          "kubernetes-helm"
+          "kubernetes-helm",
+          "libvirt"
         ]
       },
       "remove": {
@@ -60,7 +64,8 @@
           "google-cloud-sdk",
           "k9s",
           "kubectl",
-          "kubernetes-helm"
+          "kubernetes-helm",
+          "libvirt"
         ]
       },
       "remove": {

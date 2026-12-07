@@ -157,7 +157,7 @@ aws ec2 terminate-instances --region ap-south-1 --instance-ids <instance-id>
 | `bootstrap.sh` stops with "unknown profile" | The profile must be one of `macbook`, `devbox`, `homelab`, `fleet`; an EC2 box is `fleet`. |
 | The switch stops with "does not match the caller's username" | The profile's `home.username` differs from the user running `bootstrap.sh`. On an EC2 box both are `ubuntu`; run it as that user, not root. |
 | The switch fails on a missing flake input | The box has no network, or no `nix-command flakes` feature. Check `curl -sI https://cache.nixos.org` and the `experimental-features` line in `/etc/nix/nix.conf`. |
-| The six units show as `linked` and inactive | That is the intended state on a fresh box. `probe` sets `fleet.services.enableUnits = false`, so the units ship as files with no enablement. |
+| The six units show as `linked` and inactive | That is the intended state on a fresh box. `probe` stacks no control-plane layer (`nix/lib/fleet.nix`), so the units ship as files with no enablement. |
 
 ## The sandbox recipe
 

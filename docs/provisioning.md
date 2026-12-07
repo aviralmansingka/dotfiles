@@ -378,7 +378,7 @@ unit calls a small `docker` shim that prefers a rootless socket in
 `$XDG_RUNTIME_DIR` and falls back to the default socket, so one unit set is correct
 for both installs.
 
-`nix/services/fleet-provision.nix` is imported by `nix/modules/remote/homelab.nix`
+`nix/services/fleet-provision.nix` is imported by `nix/modules/control-plane/default.nix`
 in two parts:
 
 - the module always declares its options under `fleet.services.fleetProvision`;
@@ -468,7 +468,7 @@ cd ops/provision && go build -o ~/.local/bin/fleet-provision ./cmd/provision
 #   4. place the non-secret config (from config/service.example.yaml), the token
 #      digests (mode 0600), and profiles.yaml under ~/.config/fleet-provision/.
 #   5. flip `fleet.services.fleetProvision.enable = true;` in
-#      nix/modules/remote/homelab.nix and run `home-manager switch`.
+#      nix/modules/control-plane/default.nix and run `home-manager switch`.
 
 systemctl --user start fleet-provision          # walks the whole chain
 systemctl --user list-units 'fleet-provision*'  # each step, by name

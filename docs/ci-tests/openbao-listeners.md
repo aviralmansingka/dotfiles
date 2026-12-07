@@ -16,7 +16,7 @@ forwarded listener refuses any request without X-Forwarded-For, so a local
 client pointed at it gets 400, and a forwarded-for setting on the local
 listener would let any local process choose its own audited address. Both
 mistakes are one-line edits that a build does not catch. This suite catches
-them from one `nix eval` of `.#homeConfigurations.remote`.
+them from one `nix eval` of `.#homeConfigurations.homelab`.
 
 ## What the suite covers
 

@@ -100,7 +100,7 @@ mechanism stays armed for a future host-only alias.)
 
 The suite tests the shell text and the module that owns the rest. It does not
 evaluate the flake, so it cannot prove the generated `~/.zshrc` on its own;
-`nix eval --offline '.#homeConfigurations.remote.config.home.file."./.zshrc".text'`
+`nix eval --offline '.#homeConfigurations.homelab.config.home.file."./.zshrc".text'`
 is the manual check for that.
 
 ## Known gaps
