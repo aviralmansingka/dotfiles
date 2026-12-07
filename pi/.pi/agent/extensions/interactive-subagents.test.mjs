@@ -936,6 +936,17 @@ assert.equal(
 		}
 	};
 	collectDeclared(extensionsRoot);
+	// pi-mcp-adapter, loaded as a package in settings.json, registers the `mcp`
+	// proxy plus one `mcp__<server>` namespace proxy per configured server at
+	// startup; the live spawn gate sees them in the tool registry. The server
+	// list lives in the untracked mcp.json, so any mcp__ name is accepted.
+	const piSettings = JSON.parse(
+		readFileSync(fileURLToPath(new URL("../settings.json", import.meta.url)), "utf8"),
+	);
+	const loadsMcpAdapter = (piSettings.packages ?? []).includes("npm:pi-mcp-adapter");
+	if (loadsMcpAdapter) knownTools.add("mcp");
+	const isKnownTool = (tool) =>
+		knownTools.has(tool) || (loadsMcpAdapter && /^mcp__[a-z0-9_]+$/.test(tool));
 	for (const file of readdirSync(bundledAgentsDir).filter((name) => name.endsWith(".md"))) {
 		const parsed = parseAgentDefinition(
 			readFileSync(join(bundledAgentsDir, file), "utf8"),
@@ -957,7 +968,7 @@ assert.equal(
 				"safe_bash",
 				`${file} must not reference the removed safe_bash tool (#243)`,
 			);
-			assert.ok(knownTools.has(tool), `${file} references unknown tool "${tool}"`);
+			assert.ok(isKnownTool(tool), `${file} references unknown tool "${tool}"`);
 		}
 	}
 }
@@ -1507,6 +1518,14 @@ esac
 	for (const file of ["mermaid.ts", "tuicr.ts"]) {
 		writeFileSync(join(propConfigDir, "extensions", file), "export {};\n");
 	}
+	const mcpAdapterStub = join(propStubs, "pi-mcp-adapter.cjs");
+	writeFileSync(mcpAdapterStub, "module.exports = () => {};\n");
+	const workerMcpTools = (
+		parseAgentDefinition(readFileSync(join(bundledAgentsDir, "worker.md"), "utf8"), "worker").tools ?? ""
+	)
+		.split(",")
+		.map((tool) => tool.trim())
+		.filter((tool) => tool === "mcp" || tool.startsWith("mcp__"));
 	writeFileSync(join(propStubs, "agent.cjs"), "exports.defineTool = (tool) => tool;\nexports.keyHint = () => 'hint';\n");
 	writeFileSync(join(propStubs, "ai.cjs"), "exports.Type = new Proxy({}, { get: () => (...args) => ({ args }) });\n");
 	writeFileSync(
@@ -1567,7 +1586,9 @@ exit 0
 			registerShortcut() {},
 			on: (name, handler) => { handlers[name] = handler; },
 			events: { on() {}, emit() {} },
-			getAllTools: () => [],
+			// A real parent loads pi-mcp-adapter, which registers the MCP proxies
+			// the worker profile names; the C30 spawn gate finds them here.
+			getAllTools: () => workerMcpTools.map((name) => ({ name, sourceInfo: { path: mcpAdapterStub } })),
 			sendMessage() {},
 		};
 		const mod = createJiti(import.meta.url, {
