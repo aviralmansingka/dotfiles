@@ -131,12 +131,17 @@ layer links what:
 
 | Layer | Links |
 | --- | --- |
-| core | git and lazygit config, nvim (and `~/.markdownlint-cli2.yaml`), tmux, starship, `~/.profile`, gh-dash (config and its `~/.local/bin` scripts), tuicr, `~/.agents/skills`, Pi's read-only agent tree (extensions, prompts, themes, `keybindings.json`, `APPEND_SYSTEM.md`, `mcp.json`), `pi/bin` and the `pi/.config/*.env.example` templates |
+| core | git and lazygit config (the GitHub SSH rewrite, `ssh-rewrite`, on live hosts only), nvim (and `~/.markdownlint-cli2.yaml`), tmux, starship, `~/.profile`, gh-dash (config and its `~/.local/bin` scripts), tuicr, `~/.agents/skills`, Pi's read-only agent tree (extensions, prompts, themes, `keybindings.json`, `APPEND_SYSTEM.md`, `mcp.json`), `pi/bin` and the `pi/.config/*.env.example` templates |
 | linux | the Rex lua configs (`~/.config/rex`, minus Rex's own `ssh_config`) |
 | macbook | ghostty, aerospace |
 
-So devbox, homelab and fleet link one set, and the macbook links it plus ghostty
-and aerospace, minus the Rex configs (`scripts/test-nix-layers.sh links`).
+So devbox and homelab link one set, the fleet links it minus
+`~/.config/git/ssh-rewrite`, and the macbook links it plus ghostty and
+aerospace, minus the Rex configs (`scripts/test-nix-layers.sh links`).
+`ssh-rewrite` holds `url."git@github.com:".insteadOf https://github.com/`; the
+tracked git config includes it by a relative path, which git skips when the
+file is not there. A fleet host has no GitHub SSH key, so its HTTPS clones
+(Rex, agents) stay HTTPS.
 `zsh/` is not linked: core's `programs.zsh` reads it. Pi's `settings.json` and
 `models.json` are activation copies with a base-hash stamp, not links, on every
 output (`scripts/test-nix-layers.sh pi`). A tracked link out of the checkout
@@ -164,6 +169,44 @@ error: executing '/nix/store/…-bash-5.3p20/bin/bash': Undefined error: 0
 `Undefined error: 0` is `E2BIG` surfacing badly. The curated capture emits about
 37 KB of Nix and 228 KB of environment, and the system builds in seconds. The
 script now refuses to emit a module above 200 KB and explains why.
+
+## Agent browser
+
+Every host has one browser for agents, named by `CHROME_PATH`
+(nix-common-core S06; `scripts/test-nix-layers.sh browser`):
+
+| Output | Browser | `CHROME_PATH` |
+| --- | --- | --- |
+| devbox, homelab, fleet | nixpkgs `chromium`, from the linux layer (`nix/modules/linux`) | `/nix/store/<hash>-chromium-<version>/bin/chromium` |
+| macbook | Google Chrome, the Homebrew cask (`Brewfile`), outside Nix | `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` |
+
+Core carries no browser: nixpkgs chromium is Linux-only, and the Mac keeps the
+Chrome that holds its passkeys and sign-ins. The Linux profile no longer
+installs `google-chrome`.
+
+Two consumers read `CHROME_PATH`:
+
+- **The Pi chrome tool** (`pi/.pi/agent/extensions/chrome/cdp.ts`): `CHROME_BIN`
+  if set, else `CHROME_PATH` when that file exists, else its fixed list of
+  install paths. It runs headless on Linux with no display.
+- **Claude Code and Codex**, through the Playwright MCP server. Core installs
+  `playwright-mcp` (`scripts/playwright-mcp`, `nix/pkgs/playwright-mcp.nix`),
+  which runs the pinned `@playwright/mcp` with `--executable-path
+  "$CHROME_PATH" --isolated`, adding `--headless` on Linux when neither
+  `DISPLAY` nor `WAYLAND_DISPLAY` is set. macOS runs headed;
+  `PLAYWRIGHT_MCP_HEADLESS=1` or `0` overrides either way. The server itself
+  comes from npm through `npx` on first use.
+
+The servers live in `agent-mcp/claude.json` and `agent-mcp/codex.toml`. Neither
+CLI's config can be a link, because each CLI rewrites it, so the
+`agentMcpServers` activation merges them on every switch
+(`scripts/agent-mcp-merge`): the `playwright` key of `~/.claude.json`'s
+`mcpServers`, and a marked block in `~/.codex/config.toml`. Everything else in
+both files is left alone (`scripts/test-playwright-mcp.sh`). A CLI started
+outside a login shell (a GUI launch on the Mac) may not see `CHROME_PATH`; the
+wrapper then exits with a message instead of fetching a browser of its own.
+
+pi-browserbase (the hosted browser) is unchanged.
 
 ## How macOS settings become Nix
 
