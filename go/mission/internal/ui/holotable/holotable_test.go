@@ -536,7 +536,8 @@ func TestUnreadCountsSurviveLongNamesAt80x24(t *testing.T) {
 	for _, row := range sidebarRows(m) {
 		if strings.Contains(row, "# a-v") {
 			found = true
-			if !strings.Contains(row, "…") || !strings.HasSuffix(row, " 12") {
+			// Only the rows on screen count as seen, so some stay unread.
+			if !strings.Contains(row, "…") || !regexp.MustCompile(` \d+$`).MatchString(row) {
 				t.Fatalf("long channel row %q: want the name truncated and the count whole", row)
 			}
 		}
@@ -644,15 +645,15 @@ func TestHelpScrollsOnShortTerminals(t *testing.T) {
 func TestAnswersClearOnlyTheirOwnError(t *testing.T) {
 	m := seeded(t, 120, 40)
 	press(m, "t")
-	m.Update(itemsMsg{loc: m.Location(), err: errors.New("disk on fire")})
+	m.Update(itemsMsg{seq: 1 << 30, loc: m.Location(), err: errors.New("disk on fire")})
 	if !strings.Contains(statusRow(m), "disk on fire") {
 		t.Fatalf("status %q lacks the items error", statusRow(m))
 	}
-	m.Update(threadMsg{id: m.threadID})
+	m.Update(threadMsg{seq: 1 << 30, id: m.threadID, msgs: m.thread})
 	if !strings.Contains(statusRow(m), "disk on fire") {
 		t.Fatalf("a good thread load cleared the items error: %q", statusRow(m))
 	}
-	m.Update(itemsMsg{loc: m.Location(), items: []item{{msg: bus.Message{ID: 1, Author: "aviral", Text: "ok"}}}})
+	m.Update(itemsMsg{seq: 1<<30 + 1, loc: m.Location(), items: []item{{msg: bus.Message{ID: 1, Author: "aviral", Text: "ok"}}}})
 	if strings.Contains(statusRow(m), "error") {
 		t.Fatalf("a good items load did not clear its own error: %q", statusRow(m))
 	}

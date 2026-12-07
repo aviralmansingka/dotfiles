@@ -59,12 +59,12 @@ func (m *Model) sync() {
 	ensureVisible(&m.sideVP, start, end)
 
 	setSize(&m.mainVP, mainW-4, listH-2)
-	lines, start, end = m.mainLines(mainW - 4)
+	lines, m.mainStarts, start, end = m.mainLines(mainW - 4)
 	m.mainVP.SetContentLines(lines)
 	ensureVisible(&m.mainVP, start, end)
 
 	setSize(&m.threadVP, max(0, threadW-4), bodyH-2)
-	lines, start, end = m.threadLines(max(0, threadW-4))
+	lines, m.threadStarts, start, end = m.threadLines(max(0, threadW-4))
 	m.threadVP.SetContentLines(lines)
 	ensureVisible(&m.threadVP, start, end)
 
@@ -104,7 +104,7 @@ func (m *Model) Render() string {
 	cols := []string{m.box(sideW, bodyH, "Holotable", m.sideVP.View(), m.focus == PaneSidebar)}
 	title := m.Location()
 	if m.opened && m.view.kind == entryChannel && !m.loading {
-		title += fmt.Sprintf(" · %d threads", len(m.items))
+		title += " · " + plural(len(m.items), "thread", "threads")
 	}
 	main := m.box(mainW, listH, title, m.mainVP.View(), m.focus == PaneMain && m.mode == ModeNormal)
 	compose := m.box(mainW, composerRows, "", m.composer.View(), m.mode == ModeInsert)
@@ -112,7 +112,7 @@ func (m *Model) Render() string {
 	if threadW > 0 {
 		title := "Thread"
 		if len(m.thread) > 0 {
-			title = fmt.Sprintf("Thread · %d replies", len(m.thread)-1)
+			title = "Thread · " + plural(len(m.thread)-1, "reply", "replies")
 		}
 		cols = append(cols, m.box(threadW, bodyH, title, m.threadVP.View(), m.focus == PaneThread))
 	}
@@ -219,26 +219,36 @@ func (m *Model) sidebarLines(inner int) ([]string, int, int) {
 // mainLines renders the open view's rows and the selected row's span. A
 // channel row is a thread root: the author, time, reply count and last reply
 // time, its labels as badges (on the header when they fit, else on a line
-// of their own), and the first line of text. A ● marks a thread with posts
-// from others since the channel was last read.
-func (m *Model) mainLines(inner int) ([]string, int, int) {
+// of their own), and the first line of text. A ● marks a root that was
+// unread when the channel opened or a thread with unseen replies, and
+// "N new" counts those replies, which only the thread pane shows. It also returns each row's first line.
+func (m *Model) mainLines(inner int) ([]string, []int, int, int) {
 	switch {
 	case m.loading || !m.opened:
-		return []string{m.pal.fg(m.pal.muted).Render("Loading…")}, 0, 1
+		return []string{m.pal.fg(m.pal.muted).Render("Loading…")}, nil, 0, 1
 	case len(m.items) == 0:
-		return []string{m.pal.fg(m.pal.muted).Render("No messages yet.")}, 0, 1
+		return []string{m.pal.fg(m.pal.muted).Render("No messages yet.")}, nil, 0, 1
 	}
 	inChannel := m.view.kind == entryChannel
 	focused := m.focus == PaneMain && m.mode == ModeNormal
 	var lines []string
+	starts := make([]int, 0, len(m.items))
 	start, end := 0, 0
 	for i, it := range m.items {
+		starts = append(starts, len(lines))
 		if i == m.mainCur {
 			start = len(lines)
 		}
 		var keep, tail []string
+		fresh := 0
+		if inChannel {
+			fresh = m.newReplies(it)
+		}
 		if it.replies > 0 {
 			keep = append(keep, m.pal.fg(m.pal.accent).Render(fmt.Sprintf("↳ %d · %s", it.replies, clock(it.lastReply))))
+		}
+		if fresh > 0 {
+			keep = append(keep, m.pal.fg(m.pal.insert).Bold(true).Render(fmt.Sprintf("%d new", fresh)))
 		}
 		if !inChannel {
 			tail = append(tail, m.pal.fg(m.pal.muted).Render("#"+it.msg.Channel))
@@ -250,7 +260,7 @@ func (m *Model) mainLines(inner int) ([]string, int, int) {
 			tail = append(tail, m.pal.fg(m.pal.muted).Render(it.reason))
 		}
 		dot := " "
-		if inChannel && it.newest > m.seen {
+		if inChannel && (fresh > 0 || it.msg.ID > m.openBase && it.msg.Author != m.actor) {
 			dot = m.pal.fg(m.pal.insert).Render("●")
 		}
 		w := inner - 2
@@ -274,26 +284,28 @@ func (m *Model) mainLines(inner int) ([]string, int, int) {
 		}
 	}
 	m.mainRowLines = max(1, len(lines)/len(m.items))
-	return lines, start, end
+	return lines, starts, start, end
 }
 
 // threadLines renders the root and replies. Labels get their own line, so a
 // narrow pane wraps nothing and truncates no label; a reply that quotes a
 // message shows a short quote line above its text.
-func (m *Model) threadLines(inner int) ([]string, int, int) {
+func (m *Model) threadLines(inner int) ([]string, []int, int, int) {
 	if inner <= 0 {
-		return nil, 0, 0
+		return nil, nil, 0, 0
 	}
 	if len(m.thread) == 0 {
-		return []string{m.pal.fg(m.pal.muted).Render("Select a message and press enter.")}, 0, 1
+		return []string{m.pal.fg(m.pal.muted).Render("Select a message and press enter.")}, nil, 0, 1
 	}
 	byID := make(map[int64]bus.Message, len(m.thread))
 	for _, msg := range m.thread {
 		byID[msg.ID] = msg
 	}
 	var lines []string
+	starts := make([]int, 0, len(m.thread))
 	start, end := 0, 0
 	for i, msg := range m.thread {
+		starts = append(starts, len(lines))
 		if i == m.threadCur {
 			start = len(lines)
 		}
@@ -314,7 +326,7 @@ func (m *Model) threadLines(inner int) ([]string, int, int) {
 			end = len(lines)
 		}
 	}
-	return lines, start, end
+	return lines, starts, start, end
 }
 
 // quote is the short line naming the message a reply quotes, in w columns.
@@ -352,6 +364,14 @@ func (m *Model) header(msg bus.Message, w int, keep, tail []string) string {
 		head += ansi.Truncate(more, room, "…")
 	}
 	return head
+}
+
+// plural is "1 reply", "0 replies", "2 replies".
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, one)
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }
 
 // clock is a message time: HH:MM today, else the date too.

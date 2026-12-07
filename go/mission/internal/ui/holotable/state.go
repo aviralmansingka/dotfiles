@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 )
 
 // StateEnv names the environment variable that overrides the state file path.
@@ -77,9 +78,50 @@ func loadActorState(path, actor string) (actorState, error) {
 	return st, nil
 }
 
+// Lock timing for the state file: how long a writer waits for the lock, and
+// when a leftover lock from a crashed writer is taken over.
+const (
+	lockWait  = 2 * time.Second
+	lockStale = 10 * time.Second
+)
+
+// lockState takes path's lock file, created with O_EXCL, retrying briefly.
+// A lock older than lockStale is a crashed writer's and is removed.
+func lockState(path string) (unlock func(), err error) {
+	lock := path + ".lock"
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("holotable state: %w", err)
+	}
+	deadline := time.Now().Add(lockWait)
+	for {
+		f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			f.Close()
+			return func() { os.Remove(lock) }, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return nil, fmt.Errorf("holotable state lock: %w", err)
+		}
+		if info, err := os.Stat(lock); err == nil && time.Since(info.ModTime()) > lockStale {
+			os.Remove(lock)
+			continue
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("holotable state: %s is held by another writer", lock)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // saveActorState rewrites actor's entry and keeps every other actor and any
-// unknown key in that entry. The file is replaced atomically.
+// unknown key in that entry. It reads, merges, and atomically replaces the
+// file under a lock, so concurrent writers never lose each other's update.
 func saveActorState(path, actor string, st actorState) error {
+	unlock, err := lockState(path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	f, err := readStateFile(path)
 	if err != nil {
 		return err

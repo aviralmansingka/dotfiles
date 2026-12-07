@@ -167,13 +167,12 @@ func TestUnreadCountsAndReadingToTheBottom(t *testing.T) {
 	s := tempStore(t)
 	ctx := context.Background()
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "mine, so not unread"})
-	var last bus.Message
 	for i := range 12 {
-		last = post(t, s, bus.PostInput{Channel: "ops", Author: "aviral/captain", Text: fmt.Sprintf("ops update %d", i+1)})
+		post(t, s, bus.PostInput{Channel: "ops", Author: "aviral/captain", Text: fmt.Sprintf("ops update %d", i+1)})
 	}
 	root := post(t, s, bus.PostInput{Channel: "ops", Author: "aviral/captain", Text: "question for the room"})
 	post(t, s, bus.PostInput{Re: root.ID, Author: "aviral/trooper", Text: "answer one"})
-	last = post(t, s, bus.PostInput{Re: root.ID, Author: "aviral/judge", Text: "answer two"})
+	last := post(t, s, bus.PostInput{Re: root.ID, Author: "aviral/judge", Text: "answer two"})
 	post(t, s, bus.PostInput{Channel: "zeta", Author: "aviral/judge", Text: "over here"})
 
 	m := open(t, s, "aviral", 80, 24)
@@ -191,43 +190,57 @@ func TestUnreadCountsAndReadingToTheBottom(t *testing.T) {
 	if m.Location() != "#ops" {
 		t.Fatalf("] opened %s, want #ops", m.Location())
 	}
-	// The cursor starts on the first unread thread; the bottom is not on
-	// screen, so nothing is marked yet.
+	// The cursor starts on the first unread thread. Only the roots on screen
+	// are seen, so the position advances over them and no further.
 	frame := strings.Join(assertFrame(t, m, 80, 24), "\n")
 	if m.mainCur != 0 || !strings.Contains(frame, "●") {
 		t.Fatalf("ops opened at row %d without unread dots:\n%s", m.mainCur, frame)
 	}
-	if row, _ := sideLine(m, "# ops"); !strings.HasSuffix(row, " 15") {
-		t.Fatalf("opening ops marked it read: %q", row)
+	shown := readPosition(t, s, "aviral", "ops")
+	if shown == 0 || shown >= root.ID {
+		t.Fatalf("after opening, read position %d: want past the roots on screen, before %d", shown, root.ID)
 	}
-	if channelUnread(t, s, "aviral", "ops") != 15 {
-		t.Fatal("the store's unread changed before reading to the bottom")
-	}
-	press(m, "jjj")
-	if channelUnread(t, s, "aviral", "ops") != 15 {
-		t.Fatal("scrolling part way marked the channel read")
+	if n := channelUnread(t, s, "aviral", "ops"); n == 15 || n == 0 {
+		t.Fatalf("unread after opening: %d", n)
 	}
 
+	// G jumps over roots never drawn: they stay unread.
 	press(m, "G")
-	if row, _ := sideLine(m, "# ops"); strings.ContainsAny(strings.TrimPrefix(row, "▌"), "0123456789") {
-		t.Fatalf("ops row %q still counts unread after reading to the bottom", row)
+	if got := readPosition(t, s, "aviral", "ops"); got != shown {
+		t.Fatalf("G over undrawn roots moved the position from %d to %d", shown, got)
 	}
+	// Walking down draws every root; the thread with replies stays unread
+	// until its replies are shown.
+	press(m, "gg")
+	for range len(m.items) {
+		press(m, "j")
+	}
+	if got := readPosition(t, s, "aviral", "ops"); got != root.ID {
+		t.Fatalf("after drawing every root: position %d, want the last root %d", got, root.ID)
+	}
+	if n := channelUnread(t, s, "aviral", "ops"); n != 2 {
+		t.Fatalf("unread with two unseen replies: %d", n)
+	}
+	if row, _ := sideLine(m, "# ops"); !strings.HasSuffix(row, " 2") {
+		t.Fatalf("ops row %q: want the 2 unseen replies", row)
+	}
+	if !strings.Contains(mainColumn(m), "2 new") {
+		t.Fatalf("the root with unseen replies does not say so:\n%s", mainColumn(m))
+	}
+	press(m, "enter")
 	if n := channelUnread(t, s, "aviral", "ops"); n != 0 {
-		t.Fatalf("store unread after the bottom: %d", n)
+		t.Fatalf("unread after reading the thread: %d", n)
 	}
-	positions, _ := s.ReadPositions(ctx, "aviral")
-	through := int64(0)
-	for _, p := range positions {
-		if p.Channel == "ops" {
-			through = p.LastReadID
-		}
+	if got := readPosition(t, s, "aviral", "ops"); got != last.ID {
+		t.Fatalf("read position %d, want %d (the newest reply)", got, last.ID)
 	}
-	if through != last.ID {
-		t.Fatalf("read positions %+v, want ops through %d (the newest reply)", positions, last.ID)
+	if row, _ := sideLine(m, "# ops"); strings.ContainsAny(strings.TrimPrefix(row, "▌"), "0123456789") {
+		t.Fatalf("ops row %q still counts unread", row)
 	}
+	_ = ctx
 
 	// [ and ] walk the channels with unread, wrapping, and skip read ones.
-	press(m, "]")
+	press(m, "q", "]")
 	if m.Location() != "#zeta" {
 		t.Fatalf("] from ops opened %s", m.Location())
 	}
@@ -240,6 +253,204 @@ func TestUnreadCountsAndReadingToTheBottom(t *testing.T) {
 	press(m, "[")
 	if m.Location() != "#general" {
 		t.Fatalf("[ opened %s, want #general", m.Location())
+	}
+}
+
+func readPosition(t *testing.T, s bus.Store, actor, path string) int64 {
+	t.Helper()
+	positions, err := s.ReadPositions(context.Background(), actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range positions {
+		if p.Channel == path {
+			return p.LastReadID
+		}
+	}
+	return 0
+}
+
+// readStore is a store where #old's only unread messages are replies in a
+// thread the actor read up to its root, and #small holds two unread roots.
+func readStore(t *testing.T) (bus.Store, bus.Message, []bus.Message) {
+	s := tempStore(t)
+	ctx := context.Background()
+	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "hello"})
+	root := post(t, s, bus.PostInput{Channel: "old", Author: "aviral/captain", Text: "an old thread"})
+	post(t, s, bus.PostInput{Channel: "old", Author: "aviral/captain", Text: "a newer root"})
+	if err := s.SetReadPosition(ctx, "aviral", "old", root.ID+1); err != nil {
+		t.Fatal(err)
+	}
+	replies := []bus.Message{
+		post(t, s, bus.PostInput{Re: root.ID, Author: "aviral/trooper", Text: "late reply one"}),
+		post(t, s, bus.PostInput{Re: root.ID, Author: "aviral/judge", Text: "late reply two"}),
+	}
+	post(t, s, bus.PostInput{Channel: "small", Author: "aviral/judge", Text: "small one"})
+	post(t, s, bus.PostInput{Channel: "small", Author: "aviral/judge", Text: "small two"})
+	return s, root, replies
+}
+
+// (a) A channel whose only unread messages are replies in an old thread is
+// not marked by opening it; the thread says how many replies are new; the
+// replies count as read once the thread pane shows them.
+func TestUnseenRepliesKeepAnOldThreadUnread(t *testing.T) {
+	s, root, replies := readStore(t)
+	m := open(t, s, "aviral", 160, 45)
+	if row, _ := sideLine(m, "# old"); !strings.HasSuffix(row, " 2") {
+		t.Fatalf("old row %q: want 2 unread", row)
+	}
+	press(m, "]") // #old comes first in tree order
+	if m.Location() != "#old" {
+		t.Fatalf("] opened %s", m.Location())
+	}
+	if m.items[m.mainCur].msg.ID != root.ID {
+		t.Fatalf("cursor on %d, want the thread with unseen replies %d", m.items[m.mainCur].msg.ID, root.ID)
+	}
+	if got := readPosition(t, s, "aviral", "old"); got != root.ID+1 {
+		t.Fatalf("opening #old moved the position to %d", got)
+	}
+	main := mainColumn(m)
+	if !strings.Contains(main, "●") || !strings.Contains(main, "2 new") {
+		t.Fatalf("the old thread is not marked as having new replies:\n%s", main)
+	}
+	if row, _ := sideLine(m, "# old"); !strings.HasSuffix(row, " 2") {
+		t.Fatalf("old row %q after opening: want 2", row)
+	}
+	press(m, "enter")
+	if got := readPosition(t, s, "aviral", "old"); got != replies[1].ID {
+		t.Fatalf("after the thread pane showed the replies: position %d, want %d", got, replies[1].ID)
+	}
+	if strings.Contains(mainColumn(m), "2 new") {
+		t.Fatal("the new-reply count stayed after the replies were shown")
+	}
+	// A reply arriving in the open thread is shown, and its count clears in
+	// the same frame even while the channel has older unseen messages.
+	// An unseen reply in another thread holds the position back.
+	other := post(t, s, bus.PostInput{Channel: "old", Author: "aviral/judge", Text: "another thread"})
+	post(t, s, bus.PostInput{Re: other.ID, Author: "aviral/judge", Text: "unseen elsewhere"})
+	post(t, s, bus.PostInput{Re: root.ID, Author: "aviral/trooper", Text: "live into the open thread"})
+	// Deliver the re-read of the view and then of the thread by hand, with
+	// nothing after them, so the frame must already be right.
+	ctx := context.Background()
+	items := fetchItems(ctx, s, "aviral", m.view)
+	items.seq, items.refresh = m.seq+1, true
+	m.Update(items)
+	msgs, err := s.Read(ctx, bus.ReadFilter{Thread: root.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Update(threadMsg{seq: m.seq + 2, id: m.threadID, refresh: true, msgs: msgs})
+	rows := strings.Split(mainColumn(m), "\n")
+	for i, row := range rows {
+		if strings.Contains(row, "an old thread") && strings.Contains(rows[i-1], "new") {
+			t.Fatalf("a shown live reply still counts as new: %q", rows[i-1])
+		}
+	}
+	if !strings.Contains(threadColumn(m), "live into the open thread") || !strings.Contains(mainColumn(m), "1 new") {
+		t.Fatalf("want the live reply shown and the other thread's reply still new:\n%s", strings.Join(plain(m), "\n"))
+	}
+}
+
+// (b) Showing a channel that fits marks its roots, never its unseen
+// replies; a sidebar hover marks nothing until the channel is drawn.
+func TestHoverAndFittingChannels(t *testing.T) {
+	s, root, _ := readStore(t)
+	m := open(t, s, "aviral", 160, 45)
+	selectSide(t, m, "# general")
+	m.Update(keyMsgs("j")[0]) // hover #old: its read is pending
+	if got := readPosition(t, s, "aviral", "old"); got != root.ID+1 {
+		t.Fatalf("hovering #old moved its position to %d before it loaded", got)
+	}
+	_, cmd := m.Update(keyMsgs("j")[0]) // on to #small before #old ever loads
+	drain(m, cmd)
+	if got := readPosition(t, s, "aviral", "old"); got != root.ID+1 {
+		t.Fatalf("hovering past #old moved its position to %d", got)
+	}
+	// #small fits and has only roots: drawn, it is read.
+	if m.Location() != "#small" || channelUnread(t, s, "aviral", "small") != 0 {
+		t.Fatalf("at %s, #small unread %d: a drawn channel of roots should be read", m.Location(), channelUnread(t, s, "aviral", "small"))
+	}
+	// #old fits too, but its new replies are not on screen.
+	press(m, "k")
+	if m.Location() != "#old" || channelUnread(t, s, "aviral", "old") != 2 {
+		t.Fatalf("at %s, #old unread %d: want 2, its replies unseen", m.Location(), channelUnread(t, s, "aviral", "old"))
+	}
+}
+
+// (c) A live reply into an old thread is not read on arrival, even with the
+// channel's bottom on screen; a live root that is drawn is.
+func TestLiveReplyIntoAnOldThreadStaysUnread(t *testing.T) {
+	s := tempStore(t)
+	root := post(t, s, bus.PostInput{Channel: "general", Author: "aviral/captain", Text: "first thread"})
+	post(t, s, bus.PostInput{Channel: "general", Author: "aviral/captain", Text: "second thread"})
+	m := open(t, s, "aviral", 160, 45)
+	if channelUnread(t, s, "aviral", "general") != 0 || !m.mainVP.AtBottom() {
+		t.Fatal("setup: #general should be read with its bottom on screen")
+	}
+	before := readPosition(t, s, "aviral", "general")
+	reply := post(t, s, bus.PostInput{Re: root.ID, Author: "aviral/judge", Text: "a late reply"})
+	drain(m, func() tea.Msg { return liveMsg{head: reply.ID} })
+	if got := readPosition(t, s, "aviral", "general"); got != before {
+		t.Fatalf("a live reply moved the position from %d to %d", before, got)
+	}
+	if !strings.Contains(mainColumn(m), "1 new") {
+		t.Fatalf("the thread does not show its new reply:\n%s", mainColumn(m))
+	}
+	newRoot := post(t, s, bus.PostInput{Channel: "general", Author: "aviral/judge", Text: "a live root"})
+	drain(m, func() tea.Msg { return liveMsg{head: newRoot.ID} })
+	if got := readPosition(t, s, "aviral", "general"); got != before {
+		t.Fatalf("a drawn root after an unseen reply moved the position to %d", got)
+	}
+	if channelUnread(t, s, "aviral", "general") != 2 {
+		t.Fatalf("unread %d, want the reply and the root", channelUnread(t, s, "aviral", "general"))
+	}
+	press(m, "gg", "enter") // show the reply: now everything is seen
+	if got := readPosition(t, s, "aviral", "general"); got != newRoot.ID {
+		t.Fatalf("after showing the reply: position %d, want %d", got, newRoot.ID)
+	}
+}
+
+// Nothing is marked under the help overlay or below the minimum size.
+func TestHelpAndTinyTerminalsMarkNothing(t *testing.T) {
+	s := tempStore(t)
+	post(t, s, bus.PostInput{Channel: "general", Author: "aviral/captain", Text: "one"})
+	m := open(t, s, "aviral", 30, 8)
+	if got := readPosition(t, s, "aviral", "general"); got != 0 {
+		t.Fatalf("a too-small terminal marked #general through %d", got)
+	}
+	_, cmd := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	drain(m, cmd)
+	if channelUnread(t, s, "aviral", "general") != 0 {
+		t.Fatal("growing to 80x24 did not mark the drawn root")
+	}
+	press(m, "?")
+	p := post(t, s, bus.PostInput{Channel: "general", Author: "aviral/captain", Text: "two"})
+	drain(m, func() tea.Msg { return liveMsg{head: p.ID} })
+	if got := readPosition(t, s, "aviral", "general"); got == p.ID {
+		t.Fatal("a root that arrived under the help overlay was marked read")
+	}
+	_, cmd = m.Update(keyMsgs("esc")[0])
+	drain(m, cmd)
+	if got := readPosition(t, s, "aviral", "general"); got != p.ID {
+		t.Fatalf("closing help did not mark the drawn root: %d", got)
+	}
+}
+
+// Late answers lose to newer ones.
+func TestOlderAnswersAreDropped(t *testing.T) {
+	m := seeded(t, 120, 40)
+	loc := m.Location()
+	newer := itemsMsg{seq: m.seq + 2, loc: loc, refresh: true, items: m.items[:1]}
+	older := itemsMsg{seq: m.seq + 1, loc: loc, refresh: true, items: nil}
+	m.Update(newer)
+	m.Update(older)
+	if len(m.items) != 1 {
+		t.Fatalf("an older refresh replaced a newer one: %d items", len(m.items))
+	}
+	m.Update(sidebarMsg{seq: m.seq + 3, channels: m.channels[:1]})
+	m.Update(sidebarMsg{seq: m.seq + 1, channels: nil})
+	if len(m.channels) != 1 {
+		t.Fatal("an older sidebar answer replaced a newer one")
 	}
 }
 
@@ -513,6 +724,42 @@ func TestLivePostFromAnotherProcess(t *testing.T) {
 			t.Errorf("status error: %v", err)
 		}
 	})
+}
+
+// Concurrent saves by many actors all land: none is lost to another's
+// read-modify-write.
+func TestConcurrentStateSavesMerge(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "holotable.json")
+	const n = 24
+	errs := make(chan error, n)
+	for i := range n {
+		go func() {
+			errs <- saveActorState(path, fmt.Sprintf("aviral/p%d", i), actorState{Folded: []string{fmt.Sprintf("m/%d", i)}})
+		}()
+	}
+	for range n {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range n {
+		st, err := loadActorState(path, fmt.Sprintf("aviral/p%d", i))
+		if err != nil || len(st.Folded) != 1 || st.Folded[0] != fmt.Sprintf("m/%d", i) {
+			t.Fatalf("actor %d: %+v, %v", i, st, err)
+		}
+	}
+	if _, err := os.Stat(path + ".lock"); !os.IsNotExist(err) {
+		t.Fatal("the lock file was left behind")
+	}
+	// A stale lock from a crashed writer is taken over.
+	if err := os.WriteFile(path+".lock", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Minute)
+	os.Chtimes(path+".lock", old, old)
+	if err := saveActorState(path, "aviral", actorState{}); err != nil {
+		t.Fatalf("a stale lock blocked the save: %v", err)
+	}
 }
 
 func TestStatePathPrecedence(t *testing.T) {

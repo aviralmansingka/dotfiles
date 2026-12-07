@@ -160,3 +160,31 @@ func TestHolotableSignalCleansUp(t *testing.T) {
 		t.Fatal("the trap cleaned up after the program wound down")
 	}
 }
+
+// The demo always writes its fold state beside the demo store, even when
+// MISSION_HOLOTABLE_STATE points at the user's real state file.
+func TestDemoStateNeverTheUsersFile(t *testing.T) {
+	users := filepath.Join(t.TempDir(), "real-holotable.json")
+	t.Setenv(holotable.StateEnv, users)
+	t.Setenv("MISSION_BUS", "")
+	cleanup, err := setupDemo("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bus := os.Getenv("MISSION_BUS")
+	if got := os.Getenv(holotable.StateEnv); got == users || got != bus+".holotable.json" {
+		t.Fatalf("demo state %q with bus %q; the user's file is %q", got, bus, users)
+	}
+	cleanup()
+	if _, err := os.Stat(filepath.Dir(bus)); !os.IsNotExist(err) {
+		t.Fatal("cleanup left the temporary demo dir")
+	}
+	kept := filepath.Join(t.TempDir(), "demo.db")
+	t.Setenv(holotable.StateEnv, users)
+	if _, err := setupDemo(kept); err != nil {
+		t.Fatal(err)
+	}
+	if os.Getenv("MISSION_BUS") != kept || os.Getenv(holotable.StateEnv) != kept+".holotable.json" {
+		t.Fatalf("MISSION_DEMO_BUS: bus %q, state %q", os.Getenv("MISSION_BUS"), os.Getenv(holotable.StateEnv))
+	}
+}

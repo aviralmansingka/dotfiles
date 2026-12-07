@@ -28,7 +28,7 @@ Hide
 Type "go build -o tapes/out/mission ./cmd/mission && rm -rf /tmp/holotable-s02 && mkdir -p /tmp/holotable-s02 && clear && echo built"
 Enter
 Wait+Screen@120s /built/
-Type "(sleep 18; export MISSION_BUS=$MISSION_DEMO_BUS; tapes/out/mission --as captain-holotable-comms reply 29 'Live from another process: @aviral the S02 tape is rendering.'; sleep 2; tapes/out/mission --as commander post m/dotfiles/holotable-comms 'Live: S02 is in review. Judge, you are up.') >/dev/null 2>&1 &"
+Type "(sleep 30; export MISSION_BUS=$MISSION_DEMO_BUS; tapes/out/mission --as captain-holotable-comms reply 29 'Live from another process: @aviral the S02 tape is rendering.'; sleep 2; tapes/out/mission --as commander post m/dotfiles/holotable-comms 'Live: S02 is in review. Judge, you are up.') >/dev/null 2>&1 &"
 Enter
 Type "clear"
 Enter
@@ -41,12 +41,17 @@ Enter
 Sleep 2500ms
 Screenshot tapes/out/holotable-s02-main.png
 
-# ] jumps to the next channel with unread messages; reading it to the
-# bottom advances the read position and clears its count.
+# ] jumps to the next channel with unread messages, on its first unread
+# thread. Roots on screen count as read; a thread whose replies are new says
+# "N new" and keeps the channel unread until the thread pane shows them.
 Type "]"
-Sleep 1500ms
-Type "G"
-Sleep 1500ms
+Sleep 2000ms
+Type "jj"
+Sleep 700ms
+Enter
+Sleep 1800ms
+Type "q"
+Sleep 800ms
 
 # The channel tree folds by path segment: za (or enter on a group).
 Ctrl+H

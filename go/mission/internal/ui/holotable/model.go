@@ -92,14 +92,21 @@ func (v view) Location() string {
 func (r sideRow) view() view { return view{kind: r.kind, path: r.path} }
 
 // item is one main-pane row. In a channel it is a thread root with its reply
-// count, last reply time, and newest message id from another actor; in the
+// count, last reply time, and the ids of replies by other actors; in the
 // inbox it carries the delivery reason.
 type item struct {
 	msg       bus.Message
 	replies   int
 	lastReply time.Time
-	newest    int64
+	others    []int64 // replies by other actors, for the unread count
 	reason    string
+}
+
+// posted is one message of the open channel: enough to decide how far the
+// read position may advance.
+type posted struct {
+	id     int64
+	author string
 }
 
 // Store results arrive as messages, so a slow store never blocks a key, and
@@ -110,19 +117,22 @@ type (
 		err  error
 	}
 	sidebarMsg struct {
+		seq      int
 		channels []bus.Channel
 		unread   int
 		err      error
 	}
 	itemsMsg struct {
+		seq     int
 		loc     string
 		refresh bool // a live re-read: keep the selection and scroll
 		items   []item
-		readPos int64 // the actor's read position in the channel
-		last    int64 // the newest message id in the channel
+		readPos int64    // the actor's read position in the channel
+		posts   []posted // every message of the channel, in id order
 		err     error
 	}
 	threadMsg struct {
+		seq     int
 		id      int64
 		refresh bool
 		msgs    []bus.Message
@@ -181,12 +191,27 @@ type Model struct {
 	opened   bool
 	view     view // the main pane's view
 
-	items    []item
-	loading  bool
-	mainCur  int
-	seen     int64 // the read position when the channel opened: older threads are not new
+	items   []item
+	loading bool
+	mainCur int
+	// Reading: a channel's read position advances to N only when every
+	// message with id <= N is seen. A root is seen once its header shows in
+	// the main pane, a reply once it shows in the thread pane; the actor's
+	// own posts and anything at or below the stored position count as seen.
+	posts    []posted
+	seenBase int64
+	seenSet  map[int64]bool
+	openBase int64 // the read position when the channel opened, for the ● marks
 	marked   int64 // the read position stored, or being stored
-	chanLast int64 // the newest message id in the open channel
+
+	// Spans of the drawn rows: the first line of each main-pane item and
+	// thread message, so sync can tell which are on screen.
+	mainStarts, threadStarts []int
+
+	// seq numbers store requests; each answer kind keeps the newest seq it
+	// applied, and an older answer that finishes late is dropped.
+	seq                              int
+	sideSeq, itemsSeq, threadSeqDone int
 
 	thread    []bus.Message
 	threadID  int64 // the message whose thread is wanted
@@ -229,7 +254,7 @@ func (m *Model) Err() error {
 // it exists, and starts following the store.
 func New(ctx context.Context, s bus.Store, actor string) *Model {
 	m := &Model{ctx: ctx, store: s, actor: actor, live: true, width: 80, height: 24, dark: true,
-		focus: PaneMain, folded: map[string]bool{}, mainRowLines: 3}
+		focus: PaneMain, folded: map[string]bool{}, mainRowLines: 3, seenSet: map[int64]bool{}}
 	m.statePath, m.errs[srcState] = StatePath()
 	m.sideVP, m.mainVP, m.threadVP = viewport.New(), viewport.New(), viewport.New()
 	m.composer = textarea.New()
@@ -323,14 +348,15 @@ func (m *Model) saveState() tea.Cmd {
 }
 
 func (m *Model) loadSidebar() tea.Cmd {
-	ctx, s, actor := m.ctx, m.store, m.actor
+	m.seq++
+	ctx, s, actor, seq := m.ctx, m.store, m.actor, m.seq
 	return func() tea.Msg {
 		channels, err := s.Channels(ctx, bus.ChannelFilter{Actor: actor})
 		if err != nil {
-			return sidebarMsg{err: err}
+			return sidebarMsg{seq: seq, err: err}
 		}
 		inbox, err := s.Inbox(ctx, bus.InboxQuery{Actor: actor, UnreadOnly: true})
-		return sidebarMsg{channels: channels, unread: len(inbox), err: err}
+		return sidebarMsg{seq: seq, channels: channels, unread: len(inbox), err: err}
 	}
 }
 
@@ -341,12 +367,14 @@ func (m *Model) loadItems(refresh bool) tea.Cmd {
 		return nil
 	}
 	if !refresh {
-		m.items, m.loading, m.mainCur, m.chanLast, m.seen, m.marked = nil, true, 0, 0, 0, 0
+		m.items, m.loading, m.mainCur, m.posts, m.marked = nil, true, 0, nil, 0
+		m.seenBase, m.seenSet, m.openBase = 0, map[int64]bool{}, 0
 	}
-	ctx, s, actor, v := m.ctx, m.store, m.actor, m.view
+	m.seq++
+	ctx, s, actor, v, seq := m.ctx, m.store, m.actor, m.view, m.seq
 	return func() tea.Msg {
 		msg := fetchItems(ctx, s, actor, v)
-		msg.refresh = refresh
+		msg.refresh, msg.seq = refresh, seq
 		return msg
 	}
 }
@@ -391,25 +419,21 @@ func fetchItems(ctx context.Context, s bus.Store, actor string, v view) itemsMsg
 	}
 	out.items = groupThreads(msgs, actor)
 	for _, msg := range msgs {
-		out.last = max(out.last, msg.ID)
+		out.posts = append(out.posts, posted{id: msg.ID, author: msg.Author})
 	}
 	return out
 }
 
 // groupThreads turns a channel's messages, in id order, into its thread
-// roots in id order, each with its reply count, last reply time, and the
-// newest id posted by someone other than actor.
+// roots in id order, each with its reply count, last reply time, and the ids
+// of replies posted by someone other than actor.
 func groupThreads(msgs []bus.Message, actor string) []item {
 	at := map[int64]int{}
 	var items []item
 	for _, msg := range msgs {
 		if msg.Re == 0 {
 			at[msg.ID] = len(items)
-			it := item{msg: msg}
-			if msg.Author != actor {
-				it.newest = msg.ID
-			}
-			items = append(items, it)
+			items = append(items, item{msg: msg})
 		}
 	}
 	for _, msg := range msgs {
@@ -423,7 +447,7 @@ func groupThreads(msgs []bus.Message, actor string) []item {
 			it.lastReply = msg.CreatedAt
 		}
 		if msg.Author != actor {
-			it.newest = max(it.newest, msg.ID)
+			it.others = append(it.others, msg.ID)
 		}
 	}
 	return items
@@ -443,19 +467,23 @@ func (m *Model) readThread(refresh bool) tea.Cmd {
 	if !m.threadOpen || m.threadID == 0 {
 		return nil
 	}
-	ctx, s, id := m.ctx, m.store, m.threadID
+	m.seq++
+	ctx, s, id, seq := m.ctx, m.store, m.threadID, m.seq
 	return func() tea.Msg {
 		msgs, err := s.Read(ctx, bus.ReadFilter{Thread: id})
-		return threadMsg{id: id, refresh: refresh, msgs: msgs, err: err}
+		return threadMsg{seq: seq, id: id, refresh: refresh, msgs: msgs, err: err}
 	}
 }
 
 // Update handles resizes, the background report, store results, and keys.
-// Every path ends in sync, so View only draws what Update settled; then a
-// channel scrolled to its bottom advances the read position.
+// Every path ends in sync, so View only draws what Update settled; then what
+// is on screen counts as seen, and the read position advances over it.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
 	m.sync()
+	if m.observe() {
+		m.sync() // a "N new" count or ● changed with what was just seen
+	}
 	if mark := m.markRead(); mark != nil {
 		m.sync() // the sidebar count changed
 		cmd = tea.Batch(cmd, mark)
@@ -486,6 +514,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case savedMsg:
 		m.errs[srcState] = v.err
 	case sidebarMsg:
+		if v.seq < m.sideSeq {
+			return nil // an older answer that finished late
+		}
+		m.sideSeq = v.seq
 		m.errs[srcSidebar] = v.err
 		if v.err != nil {
 			return nil
@@ -495,9 +527,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case itemsMsg:
 		return m.applyItems(v)
 	case threadMsg:
-		if v.id != m.threadID {
+		if v.id != m.threadID || v.seq < m.threadSeqDone {
 			return nil
 		}
+		m.threadSeqDone = v.seq
 		m.errs[srcThread] = v.err
 		keep := int64(0)
 		if v.refresh && len(m.thread) > 0 {
@@ -543,9 +576,10 @@ func (m *Model) applyLive(v liveMsg) tea.Cmd {
 // first thread started after the read position, or the newest thread. A
 // refresh keeps the selected message, so the cursor and scroll stay put.
 func (m *Model) applyItems(v itemsMsg) tea.Cmd {
-	if v.loc != m.view.Location() {
-		return nil // a stale answer for a view the user already left
+	if v.loc != m.view.Location() || v.seq < m.itemsSeq {
+		return nil // a stale answer: a view the user left, or overtaken
 	}
+	m.itemsSeq = v.seq
 	m.errs[srcItems] = v.err
 	if v.err != nil {
 		m.loading = false
@@ -556,8 +590,9 @@ func (m *Model) applyItems(v itemsMsg) tea.Cmd {
 		if len(m.items) > 0 {
 			selected = m.items[m.mainCur].msg.ID
 		}
-		m.items, m.chanLast = v.items, v.last
+		m.items, m.posts = v.items, v.posts
 		m.marked = max(m.marked, v.readPos)
+		m.seenBase = max(m.seenBase, v.readPos)
 		m.mainCur = clampMove(0, 0, len(m.items))
 		for i, it := range m.items {
 			if it.msg.ID <= selected {
@@ -566,12 +601,12 @@ func (m *Model) applyItems(v itemsMsg) tea.Cmd {
 		}
 		return nil
 	}
-	m.items, m.loading, m.chanLast = v.items, false, v.last
-	m.seen, m.marked = v.readPos, v.readPos
+	m.items, m.loading, m.posts = v.items, false, v.posts
+	m.seenBase, m.marked, m.seenSet, m.openBase = v.readPos, v.readPos, map[int64]bool{}, v.readPos
 	m.mainCur = max(0, len(m.items)-1)
 	if m.view.kind == entryChannel {
 		for i, it := range m.items {
-			if it.msg.ID > v.readPos && it.msg.Author != m.actor {
+			if !m.rootSeen(it) || m.newReplies(it) > 0 {
 				m.mainCur = i
 				break
 			}
@@ -580,20 +615,97 @@ func (m *Model) applyItems(v itemsMsg) tea.Cmd {
 	return m.loadThread()
 }
 
-// markRead advances the actor's read position to the channel's newest
-// message once the main pane shows the channel's bottom.
+// seen reports whether the actor has seen a message of the open channel.
+func (m *Model) seen(id int64, author string) bool {
+	return author == m.actor || id <= m.seenBase || m.seenSet[id]
+}
+
+func (m *Model) rootSeen(it item) bool { return m.seen(it.msg.ID, it.msg.Author) }
+
+// newReplies counts the replies by others in it's thread not seen yet.
+func (m *Model) newReplies(it item) int {
+	n := 0
+	for _, id := range it.others {
+		if !m.seen(id, "") {
+			n++
+		}
+	}
+	return n
+}
+
+// watching reports whether the panes are really on screen: not under the
+// help overlay and not replaced by the too-small notice.
+func (m *Model) watching() bool {
+	return !m.help && m.width >= minWidth && m.height >= minHeight
+}
+
+// observe records what the visible panes show of the open channel: each main
+// row whose header line is on screen, and each thread message whose header
+// line is on screen while the thread pane is drawn. It reports whether
+// anything was newly seen.
+func (m *Model) observe() bool {
+	if m.view.kind != entryChannel || m.loading || !m.watching() {
+		return false
+	}
+	changed := false
+	see := func(msg bus.Message) {
+		if !m.seen(msg.ID, msg.Author) {
+			m.seenSet[msg.ID], changed = true, true
+		}
+	}
+	for i, start := range m.mainStarts {
+		if i < len(m.items) && onScreen(m.mainVP, start) {
+			see(m.items[i].msg)
+		}
+	}
+	if _, _, threadW := m.columns(); threadW > 0 && m.threadOpen {
+		for i, start := range m.threadStarts {
+			if i < len(m.thread) && m.thread[i].Channel == m.view.path && onScreen(m.threadVP, start) {
+				see(m.thread[i])
+			}
+		}
+	}
+	return changed
+}
+
+func onScreen(vp viewport.Model, line int) bool {
+	return line >= vp.YOffset() && line < vp.YOffset()+vp.Height()
+}
+
+// markRead advances the actor's read position over the seen prefix of the
+// channel: to the message before the first one not seen yet, or to the
+// newest message when every one is seen.
 func (m *Model) markRead() tea.Cmd {
-	if m.view.kind != entryChannel || m.loading || m.chanLast <= m.marked || !m.mainVP.AtBottom() {
+	if m.view.kind != entryChannel || m.loading || !m.watching() {
 		return nil
 	}
-	m.marked = m.chanLast
+	target := m.marked
+	for _, p := range m.posts {
+		if p.id <= m.marked {
+			continue
+		}
+		if !m.seen(p.id, p.author) {
+			break
+		}
+		target = p.id
+	}
+	if target <= m.marked {
+		return nil
+	}
+	m.marked = target
+	var unread int64
+	for _, p := range m.posts {
+		if p.id > target && p.author != m.actor {
+			unread++
+		}
+	}
 	for i := range m.channels {
 		if m.channels[i].Path == m.view.path {
-			m.channels[i].Unread = 0
+			m.channels[i].Unread = unread
 		}
 	}
 	m.rebuildSide()
-	ctx, s, actor, path, id := m.ctx, m.store, m.actor, m.view.path, m.chanLast
+	ctx, s, actor, path, id := m.ctx, m.store, m.actor, m.view.path, target
 	return func() tea.Msg {
 		return markedMsg{path: path, id: id, err: s.SetReadPosition(ctx, actor, path, id)}
 	}

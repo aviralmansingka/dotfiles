@@ -83,21 +83,11 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 	defer cancel()
 	cleanup := func() {}
 	if a.Has("demo") {
-		if demoBus == "" {
-			dir, err := os.MkdirTemp("", "holotable-demo-")
-			if err != nil {
-				return emit(nil, err)
-			}
-			var once sync.Once
-			cleanup = func() { once.Do(func() { os.RemoveAll(dir) }) }
-			defer cleanup()
-			demoBus = filepath.Join(dir, "bus.db")
+		var err error
+		if cleanup, err = setupDemo(demoBus); err != nil {
+			return emit(nil, err)
 		}
-		os.Setenv("MISSION_BUS", demoBus)
-		// The demo keeps its fold state beside its store, not in the real one.
-		if os.Getenv(holotable.StateEnv) == "" {
-			os.Setenv(holotable.StateEnv, demoBus+".holotable.json")
-		}
+		defer cleanup()
 	}
 	// A hang-up, kill, or interrupt cancels the program so the deferred
 	// cleanup runs; if it cannot wind down in time, the handler cleans up.
@@ -120,6 +110,26 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 		return emit(nil, err)
 	}
 	return 0
+}
+
+// setupDemo points MISSION_BUS at the demo store: demoBus when set, else a
+// new temporary directory that cleanup removes. The demo always keeps its
+// fold state beside its store, so it never writes the user's state file,
+// even when MISSION_HOLOTABLE_STATE names it.
+func setupDemo(demoBus string) (cleanup func(), err error) {
+	cleanup = func() {}
+	if demoBus == "" {
+		dir, err := os.MkdirTemp("", "holotable-demo-")
+		if err != nil {
+			return cleanup, err
+		}
+		var once sync.Once
+		cleanup = func() { once.Do(func() { os.RemoveAll(dir) }) }
+		demoBus = filepath.Join(dir, "bus.db")
+	}
+	os.Setenv("MISSION_BUS", demoBus)
+	os.Setenv(holotable.StateEnv, demoBus+".holotable.json")
+	return cleanup, nil
 }
 
 // trapSignals calls stop when one of sigs arrives. If release has not been
