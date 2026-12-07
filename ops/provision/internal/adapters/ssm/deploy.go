@@ -81,8 +81,8 @@ const (
 //     — a retry after a partial deploy does not switch twice. Activation is two
 //     calls: fetch scripts/bootstrap.sh at the pinned revision (a commit that is
 //     not on the remote fails here, before anything on the host changes), then
-//     run it as the account with profile HostBootstrapProfile and the fragment-free
-//     pinned reference. bootstrap.sh installs Nix when absent (cloud-init no
+//     run it as the account with profile HostBootstrapProfile and the pinned
+//     reference (the domain refuses one with a fragment). bootstrap.sh installs Nix when absent (cloud-init no
 //     longer does), restores the nix.conf feature line, and switches;
 //  4. resolve the revision the flake target actually is, on the host, and refuse
 //     one that is not the pin, so what is recorded is what was built. It runs after
@@ -248,7 +248,7 @@ func (d *Deployer) validate(req ports.DeployRequest) error {
 	if !ok {
 		return missingSetting("flake_ref", "pins no revision")
 	}
-	if _, err := bootstrapScriptURL(flakeTarget(req.FlakeRef), pinned); err != nil {
+	if _, err := bootstrapScriptURL(req.FlakeRef, pinned); err != nil {
 		return err
 	}
 	return nil
@@ -294,26 +294,19 @@ func (m flakeMetadata) rev() string {
 	return m.Locked.Rev
 }
 
-// flakeTarget is the part of a reference before the `#`: the flake itself.
+// resolveRevision asks the host which commit the approved flake target is.
 //
 // `nix flake metadata` resolves a flake and never an attribute, and it refuses a
 // reference that carries a fragment ("unexpected fragment 'x' in flake
-// reference"), so the resolution is handed the target alone. The fragment stays
-// with the command that runs an attribute -- `--flake <ref>#<attr>` in the
-// activation -- because that is the command that needs one.
-func flakeTarget(ref string) string {
-	target, _, _ := strings.Cut(ref, "#")
-	return target
-}
-
-// resolveRevision asks the host which commit the approved flake target is.
+// reference"). The reference is handed over verbatim because
+// domain.ValidateRemoteFlakeRef has already refused any reference with a `#`.
 //
 // It runs as the account, because that is whose Nix profile and cache built the
 // profile. It runs after bootstrap.sh, which is what puts Nix on a fresh host;
 // a commit missing from the remote has already failed the job at the
 // bootstrap.sh fetch, before anything on the host was touched.
 func (d *Deployer) resolveRevision(ctx context.Context, req ports.DeployRequest) (string, error) {
-	argv := d.asAccount(command{"nix", "flake", "metadata", "--json", flakeTarget(req.FlakeRef)})
+	argv := d.asAccount(command{"nix", "flake", "metadata", "--json", req.FlakeRef})
 	result, err := d.call(req, "flake-metadata", d.cfg.CommandTimeout).run(ctx, argv)
 	if err != nil {
 		return "", fmt.Errorf("resolve the flake revision on %s: %w", req.InstanceID, err)
@@ -383,11 +376,11 @@ func (d *Deployer) activatedRexPath(ctx context.Context, req ports.DeployRequest
 //
 //	sh <dir>/<rev>.sh fleet <flake target>
 //
-// The flake target is the catalog reference without its fragment: bootstrap.sh
-// appends `#home-manager` and `#fleet` itself, and a second fragment would make
-// both references invalid. The `?rev=` query stays, as one quoted word.
+// The flake target is the catalog reference as it stands: it carries no
+// fragment (the domain refuses one), because bootstrap.sh appends
+// `#home-manager` and `#fleet` itself. The `?rev=` query stays, as one quoted word.
 func (d *Deployer) activate(ctx context.Context, req ports.DeployRequest, pinned string) error {
-	target := flakeTarget(req.FlakeRef)
+	target := req.FlakeRef
 	url, err := bootstrapScriptURL(target, pinned)
 	if err != nil {
 		return err

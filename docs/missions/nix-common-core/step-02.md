@@ -130,6 +130,67 @@ test-repo-parity P4 and test-repo-config X13 (Brewfile awscli/terraform).
 
 After each revert (the file matches the saved copy): `nix-layers core: 18 passed, 0 failed`, exit 0.
 
+
+## CI fix: worker.md MCP tools (first run of "Pi & agents tests" on this PR)
+
+This PR's pi.nix/ci.yml change put `pi/.pi/agent/extensions/interactive-subagents.test.mjs` into its CI
+run. That test fails on main too: an auto-commit (3c143c5e, Dec 4) added `mcp, mcp__browserbase, …
+mcp__www` to the `tools:` line of `interactive-subagents/agents/worker.md`, and the suite had not run since.
+
+**Root cause, a live bug.**
+- The spawn gate (`findUnknownProfileTools` in `subagents/index.ts`) accepted a tool only if it was
+  registered in the live pi registry at that instant.
+- pi-mcp-adapter 7.0.1 registers `mcp`, plus one `mcp__<namespace>` per proxy-only server, and only
+  once that server's metadata cache is valid and it is not backing off.
+- So a worker spawn was refused ("unknown tool in profile") whenever any named server was still
+  connecting, waiting on OAuth, or backing off, and on every host without the adapter.
+- The suite's own worker-launch test hit the same refusal once the profile check stopped
+  short-circuiting it.
+
+**Fix.**
+- New `subagents/mcp-tool-names.mjs` ports the adapter's `formatServerNamespace`. It was checked
+  against the adapter's own source on 10 names.
+- It derives `mcp` + `mcp__<ns>` from the host's adapter config: `settings.json` must load
+  pi-mcp-adapter, and servers come from `mcpServers` in the adapter's config files, minus
+  `disabled: true`.
+- The runtime gate uses it for the spawning host's live config.
+- The test uses the same function on the committed `mcp.json.example`. It adds a regression test:
+  with no adapter, `mcp`/`mcp__*` are refused; with the adapter, configured servers resolve; disabled
+  and unconfigured ones are still refused.
+- worker.md is unchanged.
+
+| Command (CI's jiti@2 + typebox@1.3.27 bootstrap) | Exit | Tail |
+|---|---|---|
+| before: `node pi/.pi/agent/extensions/interactive-subagents.test.mjs` | 1 | `AssertionError [ERR_ASSERTION]: worker.md references unknown tool "mcp"` |
+| after: same | 0 | `interactive-subagents surface smoke passed` |
+| after: `node scripts/test-extension-loader.mjs` | 0 | `Passed: 23 top-level factories export default, 17 nested modules load, settings.json entries exist.` |
+
+Rest of the job after the fix:
+- glob-discovered `*.test.mjs`: 38/38 pass. `python.test.mjs` passes only with this sandbox's
+  `UV_NATIVE_TLS` unset; it otherwise trips on uv's deprecation warning.
+- `python3 -m unittest discover -s pi/bin`: 239 OK.
+
+**Baselines.** The new extension file is a homeFile on the four Linux outputs (pi.nix links the
+extension tree). It is added to `remote`, `remote-devbox`, `remote-mumbai` and `remote-probe` in
+tests/nix-baseline as a non-mission change, the same way as the openbao re-baseline: the entry
+`.pi/agent/extensions/interactive-subagents/pi-extension/subagents/mcp-tool-names.mjs` is
+inserted, and nothing else changes. A plain `--write` would also fold the approved S02 deltas into
+the baselines and leave those deltas stale. After the change, `scripts/nix-profile-dump --check
+tests/nix-baseline` is OK for all five outputs, `test-nix-layers.sh core` passes 18/0, and
+`python3 scripts/test-tasktrace.py` passes 6/6. The CI Nix tests job caught the missing entry
+(job 146520214741).
+
+**For the owner.**
+- These worker.md servers are not in `mcp.json.example`, so only a host's own config backs them:
+  `mcp__browserbase`, `mcp__oreilly`, `mcp__vanta`, `mcp__radius`, `mcp__icloud`, `mcp__slack`, `mcp__www`.
+  The test checks only that each is a name the adapter can produce, and prints them as host-local.
+  The spawn gate checks them against the real config.
+- `mcp__www` needs a server keyed literally `www`. Nothing in the repo or its history names one, so it
+  is probably stale. It was left in place for you to decide.
+- `mcp__mcp` is legitimate: the template has a server named `mcp`.
+- Pre-existing, unchanged: when `mcp` is live-registered, the child gets `-e <adapter>` and also loads
+  the adapter through settings packages, so it may load twice.
+
 ## Live verification — pending owner
 
 1. **Restore the repo-owned terminal-browser skill** (AGENTS.md, "terminal-browser"). An

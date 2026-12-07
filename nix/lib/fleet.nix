@@ -1,6 +1,5 @@
 # Profile constructors. One place knows how a profile becomes a flake output, so
-# the flake file stays a table of contents and the deploy script has one
-# attribute name to look up per target.
+# the flake file stays a table of contents.
 {
   nixpkgs,
   home-manager,
@@ -49,10 +48,6 @@ let
   };
 in
 rec {
-  # Target -> system. The deploy script refuses a target absent here, so an
-  # unknown host can never reach a switch.
-  hostSystems = systems;
-
   # A Linux host is a stack of layers plus one host file. The layers, in the
   # order they are stacked:
   #
@@ -108,11 +103,7 @@ rec {
         sops-nix.homeManagerModules.sops
       ]
       ++ map layerModule linuxHosts.${host}.layers
-      ++ [ linuxHosts.${host}.module ]
-      # A deploy to an ad-hoc ssh host stages its own identity module (the login
-      # user is only known at deploy time), so pick it up when it is there. It
-      # overrides the per-host defaults above.
-      ++ lib.optional (builtins.pathExists ../adhoc/identity.nix) ../adhoc/identity.nix;
+      ++ [ linuxHosts.${host}.module ];
     };
 
   # A macOS host: the same user layer as the Linux profile, built as a standalone
@@ -200,6 +191,4 @@ rec {
 
   # Every system an output is built for, once each.
   layerSystems = lib.unique (builtins.attrValues systems);
-
-  hostNames = builtins.attrNames systems;
 }

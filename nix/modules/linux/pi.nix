@@ -5,8 +5,8 @@
 # `home.file` link would collide with those stow symlinks — so this file is
 # imported by the Linux layer only (`nix/modules/linux/default.nix`). A
 # provisioned host runs no stow at all, which is the reason the profile owns the
-# files there: `nix-deploy` stages only the deploy tree, and nothing on a fleet
-# host links the checkout.
+# files there: bootstrap.sh switches from a pinned flake revision, and nothing on
+# a fleet host links the checkout.
 #
 # What is a link and what is a real file is decided by what Pi writes:
 #   * extensions/, prompts/, themes/, keybindings.json, APPEND_SYSTEM.md and
@@ -56,9 +56,8 @@ let
     );
 
   agentJson = name: {
-    # Paths stay relative to this file, so every read lands inside a top-level
-    # directory `scripts/nix-deploy` stages (`pi/`): a root-relative binding
-    # would read `.` and stage nothing.
+    # Paths stay relative to this file, so every read lands inside the flake's
+    # own `pi/` directory rather than a root-relative binding that reads `.`.
     base = ../../../pi/.pi/agent/${name};
     live = ".pi/agent/${name}";
     mode = if name == "settings.json" then "0600" else "0644";
