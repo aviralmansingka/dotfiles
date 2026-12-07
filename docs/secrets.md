@@ -395,8 +395,11 @@ One-time owner prerequisites: MagicDNS and HTTPS certificates enabled for the
 tailnet, `sudo tailscale set --operator=avirus` on the lab, and the tailnet
 grant that limits `homelab:8200` to the workstations, the fleet and the
 owner's Mac. `tailscale serve status` on the lab shows the mapping. A new
-listener needs a server restart, not the SIGHUP a switch sends, and a restart
-re-seals: `systemctl --user restart openbao openbao-unseal`.
+listener needs a server restart, not the SIGHUP a switch sends. A restart
+re-seals the node, and the server unit's own unseal step (an `ExecStartPost`
+that runs the same script as `openbao-unseal.service`) unseals it again, so
+`systemctl --user restart openbao` is enough; `bao status` shows
+`Sealed false` within a few seconds.
 `scripts/test-openbao-listeners.py` checks the rendered config offline.
 
 ## One access file per host
