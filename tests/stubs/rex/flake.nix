@@ -7,8 +7,10 @@
 # (via the `rexFlake` module argument from nix/lib/fleet.nix). The options are
 # the ones the fleet layer sets, as freeform submodules so any further setting
 # type-checks, and the config keeps the dump shape of the real module: one
-# package named `rex` in home.packages (programs.rex.enable) and one systemd
-# user service named `rex` wanted by default.target (services.rex.enable).
+# package named `rex` in home.packages plus the real module's four terminfo
+# files (.terminfo/{72,r}/rex and .terminfo/{78,x}/xterm-rex) in home.file
+# (programs.rex.enable), and one systemd user service named `rex` wanted by
+# default.target (services.rex.enable).
 #
 # No inputs: the module uses the `pkgs` Home Manager passes in, so the stub
 # evaluates offline on every system the fleet runs on. Nothing here is ever
@@ -39,6 +41,11 @@
           echo "rex: test stub from tests/stubs/rex, not the real binary" >&2
           exit 1
         '';
+        terminfo = name: {
+          source = pkgs.writeText "${name}-terminfo-stub" ''
+            ${name}: test stub from tests/stubs/rex, not a compiled terminfo entry
+          '';
+        };
       in
       {
         # programs.rex.enable; services.rex.{enable, tailscale.enable,
@@ -49,6 +56,12 @@
         config = lib.mkMerge [
           (lib.mkIf config.programs.rex.enable {
             home.packages = [ placeholder ];
+            home.file = {
+              ".terminfo/72/rex" = terminfo "rex";
+              ".terminfo/78/xterm-rex" = terminfo "xterm-rex";
+              ".terminfo/r/rex" = terminfo "rex";
+              ".terminfo/x/xterm-rex" = terminfo "xterm-rex";
+            };
           })
           (lib.mkIf config.services.rex.enable {
             systemd.user.services.rex = {
