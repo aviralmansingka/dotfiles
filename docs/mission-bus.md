@@ -89,13 +89,15 @@ channel or thread after the new message. Posting in a thread follows that thread
 The CLI resolves mentions before it posts. A mention must name a recorded
 actor (see Identity):
 
-- `@profile` means `$USER/profile`, a profile of the author's own user.
+- `@name` means `$USER/name`, a profile of the author's own user, when that
+  actor exists. Otherwise it means the bare user `name`, so `@aviral` reaches
+  the human `aviral`. The profile wins when both exist.
 - `@user/profile` names an actor of another user.
 - Mentions in code spans and fenced code blocks are ignored, so wrap a literal
   `@word` in backticks. Trailing `.`, `-`, and `_` end a sentence, not a name.
 - An unknown mention rejects the whole post with `unknown_mention`. The message
   names the closest seen actors, for example
-  `@jduge (ana/jduge; closest: @ana/judge)`.
+  `@jduge (ana/jduge or jduge; closest: @ana/judge)`.
 
 Resolved ids are stored in `mentions` and in `data.message.mentions`.
 

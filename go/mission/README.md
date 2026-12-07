@@ -79,7 +79,8 @@ mission inbox mark ID [--unread] | inbox mark --through ID
 mission inbox follow CHANNEL|ID | inbox unfollow CHANNEL|ID | inbox follows
 ```
 
-`@profile` mentions `$USER/profile`; an unknown mention rejects the post and
+`@name` mentions `$USER/name` when that profile exists, else the bare user
+`name` (`@aviral` reaches the human); an unknown mention rejects the post and
 names the closest actors. Wrap a literal `@word` in backticks. `read --last N`
 shows the newest N messages. Mark only the inbox entries you handled. Message
 ids only increase and may have gaps, so compare cursors with "greater than".

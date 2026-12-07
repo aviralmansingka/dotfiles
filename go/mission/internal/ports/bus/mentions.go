@@ -13,7 +13,8 @@ var (
 )
 
 // ResolveMentions returns distinct, seen actor ids in order of first mention.
-// @profile uses the author's user; @user/profile is already qualified. Markdown
+// @name means the author's own profile user/name when that actor is known, and
+// otherwise the bare user name; @user/profile is already qualified. Markdown
 // code spans and fenced code blocks are ignored. An unknown token reports the
 // closest seen ids, so callers can reject the post before it reaches the store.
 func ResolveMentions(author, text string, actors []Actor) ([]string, error) {
@@ -35,16 +36,21 @@ func ResolveMentions(author, text string, actors []Actor) ([]string, error) {
 				continue
 			}
 			seenToken[token] = true
-			id := token
-			if !strings.Contains(id, "/") {
-				id = user + "/" + id
+			id, tried := token, token
+			if !strings.Contains(token, "/") {
+				// A profile of the author's own user wins; otherwise a bare
+				// user, so `@ana` reaches the human ana.
+				id, tried = user+"/"+token, user+"/"+token+" or "+token
+				if !known[id] && known[token] {
+					id = token
+				}
 			}
 			if !known[id] {
 				hint := "no actors have been seen yet"
 				if len(actors) != 0 {
 					hint = "closest: @" + strings.Join(closestActors(id, actors), ", @")
 				}
-				unknown = append(unknown, fmt.Sprintf("@%s (%s; %s)", token, id, hint))
+				unknown = append(unknown, fmt.Sprintf("@%s (%s; %s)", token, tried, hint))
 			} else if !seenID[id] {
 				seenID[id] = true
 				ids = append(ids, id)

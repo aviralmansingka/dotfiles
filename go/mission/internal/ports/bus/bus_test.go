@@ -3,11 +3,12 @@ package bus
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 )
 
 func TestResolveMentions(t *testing.T) {
-	actors := []Actor{{ID: "ana/bo"}, {ID: "cy/pi"}}
+	actors := []Actor{{ID: "ana/bo"}, {ID: "cy/pi"}, {ID: "cy"}, {ID: "bo"}}
 	cases := map[string]string{
 		"ping @bo.":                                   "[ana/bo]",
 		"@cy/pi and @bo, @ana/bo again":               "[cy/pi ana/bo]",
@@ -18,6 +19,9 @@ func TestResolveMentions(t *testing.T) {
 		"@bo\n```\n@skip":                             "[ana/bo]",
 		"literal ` before @cy/pi":                     "[cy/pi]",
 		"thanks @bo- and @cy/pi_, done @bo...":        "[ana/bo cy/pi]",
+		"@cy, the human, and @cy/pi":                  "[cy cy/pi]",
+		"@bo prefers the profile over the user bo":    "[ana/bo]",
+		"@cy twice: @cy":                              "[cy]",
 	}
 	for in, want := range cases {
 		got, err := ResolveMentions("ana/captain", in, actors)
@@ -27,6 +31,10 @@ func TestResolveMentions(t *testing.T) {
 	}
 	if _, err := ResolveMentions("ana", "@cy/pi/other", actors); !errors.Is(err, ErrUnknownMention) {
 		t.Fatalf("overqualified mention: %v", err)
+	}
+	if _, err := ResolveMentions("ana/captain", "@dee", actors); !errors.Is(err, ErrUnknownMention) ||
+		!strings.Contains(err.Error(), "@dee (ana/dee or dee;") {
+		t.Fatalf("unknown bare mention: %v", err)
 	}
 }
 

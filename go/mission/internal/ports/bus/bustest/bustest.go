@@ -263,7 +263,7 @@ func mentionResolution(t *testing.T, f Factory) {
 	if _, err := bus.ResolveMentions("ana/captain", "@workr and @bo/judg", actors); !errors.Is(err, bus.ErrUnknownMention) {
 		t.Fatalf("unknown mentions: %v", err)
 	} else {
-		for _, want := range []string{"@workr (ana/workr; closest: @ana/worker", "@bo/judg (bo/judg; closest: @bo/judge", "wrap non-mentions in backticks"} {
+		for _, want := range []string{"@workr (ana/workr or workr; closest: @ana/worker", "@bo/judg (bo/judg; closest: @bo/judge", "wrap non-mentions in backticks"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Fatalf("unknown mentions: %v; missing %q", err, want)
 			}
