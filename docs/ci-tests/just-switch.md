@@ -17,6 +17,10 @@ not evaluated. `just switch` prints the profile, runs `home-manager switch
 generations`. `just switch-build` runs `home-manager build` with the same flake
 reference and activates nothing.
 
+A path flake only sees git-tracked files: uncommitted edits to tracked files
+apply, but a new untracked file needs `git add` before `just switch` (or
+`scripts/bootstrap.sh` with its default local flake) picks it up.
+
 Entry: `scripts/test-just-switch.sh` (`# Paths: justfile scripts/switch
 scripts/test-just-switch.sh`), so it joins `scripts-tests`.
 

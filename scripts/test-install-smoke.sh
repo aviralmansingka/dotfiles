@@ -406,9 +406,15 @@ phase_guards() {
     fail "guards/no-installers" "installer step returned to install.sh: $leaks"
   fi
 
-  # The Nix bootstrap is the one allowed download, and it must stay guarded by
-  # a `command -v nix` test so a second run does nothing.
-  guard_line 'install\.determinate\.systems' 'command -v nix' 6
+  # The Nix bootstrap lives in scripts/bootstrap.sh (scripts/test-bootstrap.sh
+  # proves it skips the installer when nix is present); install.sh only calls
+  # it and fetches no installer of its own.
+  if grep -q 'scripts/bootstrap.sh' "$INSTALL" &&
+    ! grep -qE 'install\.determinate\.systems|nixos\.org/nix/install' "$INSTALL"; then
+    pass "guards/nix-bootstrap" "install.sh delegates the Nix install to scripts/bootstrap.sh"
+  else
+    fail "guards/nix-bootstrap" "install.sh fetches a Nix installer itself or no longer calls scripts/bootstrap.sh"
+  fi
 
   # The gh-dash extension install is the one network step after stow; a host
   # whose profile switch has not landed yet has no gh, so it must stay behind
