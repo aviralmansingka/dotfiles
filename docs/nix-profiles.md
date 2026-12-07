@@ -83,7 +83,7 @@ per-host step, or apt.
 
 | Role | Action | Why it is here |
 | --- | --- | --- |
-| 1. Bootstrap | Install Nix when `nix` is absent | Nothing else can install anything before Nix exists |
+| 1. Bootstrap | Run `scripts/bootstrap.sh <profile>`: Nix when absent, `~/.config/fleet/profile`, the first switch | Nothing else can install anything before Nix exists |
 | 2. Stow | Run `stow` for the file packages | Files are not a package; `stow` only links them |
 
 Everything else is owned by the flake or by Homebrew:
@@ -198,6 +198,24 @@ parameterized by host name: system `tailscaled` only (one tailnet device per
 host), Rex on a loopback address, publication through `tailscale serve`, linger
 for the user service, and the Rex config file links. `mumbai.nix` is that module
 plus the host deltas; a numbered host imports the same module with its own name.
+
+### Switching the host you are on
+
+`just switch` reads the host's profile from `~/.config/fleet/profile` (one of
+`macbook`, `devbox`, `homelab`, `fleet`) and runs `home-manager switch --flake
+<checkout>#<profile>`, so uncommitted edits apply; `just switch-build` builds
+without activating. Logic: `scripts/switch`; test: `scripts/test-just-switch.sh`.
+A path flake only sees git-tracked files: uncommitted edits to tracked files
+apply, but a new untracked file needs `git add` before `just switch` (or
+`scripts/bootstrap.sh` with its default local flake) picks it up.
+
+A new host starts with `scripts/bootstrap.sh <profile> [flake-ref]`: it
+installs Nix when absent (upstream multi-user installer on Linux, Determinate on
+macOS), restores `experimental-features` in `/etc/nix/nix.conf` behind a grep
+guard, writes the profile file, and runs the flake's pinned home-manager
+(`nix run <ref>#home-manager -- switch --flake <ref>#<profile>`). The ref
+defaults to the checkout; the provisioner passes a pinned github revision.
+`install.sh` calls it. Test: `scripts/test-bootstrap.sh`.
 
 ### The target defaults to local
 
