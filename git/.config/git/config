@@ -15,7 +15,7 @@
 	verbose = true
 # No [editor] section: git's real key is core.editor, and it already
 # follows $EDITOR, which the profile sets to nvim (home.sessionVariables
-# in nix/modules/shared/default.nix), so an [editor] tool entry was a
+# in nix/modules/core/default.nix), so an [editor] tool entry was a
 # silent no-op.
 [alias]
 	d = difftool

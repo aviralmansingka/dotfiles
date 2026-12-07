@@ -17,6 +17,13 @@ import {
 	loadAgentDefaultsFromPaths,
 	parseAgentDefinition,
 } from "./interactive-subagents/pi-extension/subagents/agent-definitions.mjs";
+import {
+	configuredMcpServerNames,
+	formatServerNamespace,
+	isMcpAdapterEnabled,
+	MCP_NAMESPACE_PREFIX,
+	mcpAdapterToolNames,
+} from "./interactive-subagents/pi-extension/subagents/mcp-tool-names.mjs";
 import { HOMEBREW_JITI, NVM_JITI, resolveJiti } from "./test-lib/jiti.mjs";
 
 const require = createRequire(import.meta.url);
@@ -892,6 +899,27 @@ assert.equal(
 			[],
 			"every bundled-worker tool resolves through the discovery scan",
 		);
+		// pi-mcp-adapter tools resolve from the host's adapter config, the
+		// same derivation as the bundled-profile check: refused while the
+		// agent dir neither loads the adapter nor configures the server...
+		const mcpProfile = "read, mcp, mcp__some-server, mcp__unconfigured";
+		assert.deepEqual(
+			hooks.findUnknownProfileTools(mcpProfile, [agentConfigDir]),
+			["mcp", "mcp__some-server", "mcp__unconfigured"],
+			"no adapter: every MCP name is refused",
+		);
+		writeFileSync(join(agentConfigDir, "settings.json"), JSON.stringify({ packages: ["npm:pi-mcp-adapter"] }));
+		writeFileSync(
+			join(agentConfigDir, "mcp-adapter.json"),
+			JSON.stringify({ mcpServers: { "some-server": { command: "true" }, off: { command: "true", disabled: true } } }),
+		);
+		// ...and accepted under the adapter's own names once it is: a hyphen
+		// becomes `_` (mcp__some_server), a disabled server gets no proxy.
+		assert.deepEqual(
+			hooks.findUnknownProfileTools("read, mcp, mcp__some_server, mcp__off, mcp__unconfigured", [agentConfigDir]),
+			["mcp__off", "mcp__unconfigured"],
+			"adapter loaded: mcp and configured servers' proxies resolve",
+		);
 	} finally {
 		for (const [key, value] of Object.entries(savedLoadEnv)) {
 			if (value === undefined) delete process.env[key];
@@ -936,6 +964,28 @@ assert.equal(
 		}
 	};
 	collectDeclared(extensionsRoot);
+	// pi-mcp-adapter tools, by the spawn gate's own derivation
+	// (mcp-tool-names.mjs): the repository's agent dir loads the adapter
+	// through settings.json `packages`, and its committed server template
+	// (mcp.json.example) gives `mcp` plus one `mcp__<server>` proxy each.
+	const repoAgentDir = join(extensionsRoot, "..");
+	assert.ok(isMcpAdapterEnabled(repoAgentDir), "settings.json loads npm:pi-mcp-adapter");
+	for (const name of mcpAdapterToolNames({
+		adapterEnabled: true,
+		serverNames: configuredMcpServerNames([join(repoAgentDir, "mcp.json.example")]),
+	})) {
+		knownTools.add(name);
+	}
+	// MCP server config is host-local (docs/pi-live-config.md): the live
+	// mcp-adapter.json can list servers the template omits, and the spawn
+	// gate checks those against the host's config. Here such a name must at
+	// least be exactly the proxy name the adapter gives some server.
+	const isAdapterNamespaceProxy = (tool) => {
+		if (!tool.startsWith(MCP_NAMESPACE_PREFIX)) return false;
+		const namespace = tool.slice(MCP_NAMESPACE_PREFIX.length);
+		return namespace.length > 0 && formatServerNamespace(namespace) === namespace;
+	};
+	const hostLocalMcpTools = new Set();
 	for (const file of readdirSync(bundledAgentsDir).filter((name) => name.endsWith(".md"))) {
 		const parsed = parseAgentDefinition(
 			readFileSync(join(bundledAgentsDir, file), "utf8"),
@@ -957,8 +1007,17 @@ assert.equal(
 				"safe_bash",
 				`${file} must not reference the removed safe_bash tool (#243)`,
 			);
+			if (!knownTools.has(tool) && isAdapterNamespaceProxy(tool)) {
+				hostLocalMcpTools.add(tool);
+				continue;
+			}
 			assert.ok(knownTools.has(tool), `${file} references unknown tool "${tool}"`);
 		}
+	}
+	if (hostLocalMcpTools.size > 0) {
+		console.log(
+			`note: bundled profiles name MCP servers absent from mcp.json.example (host-local, checked at spawn): ${[...hostLocalMcpTools].join(", ")}`,
+		);
 	}
 }
 
@@ -1507,6 +1566,19 @@ esac
 	for (const file of ["mermaid.ts", "tuicr.ts"]) {
 		writeFileSync(join(propConfigDir, "extensions", file), "export {};\n");
 	}
+	// Its MCP tools (`mcp`, `mcp__<server>`) need a host that loads
+	// pi-mcp-adapter and configures those servers.
+	const workerMcpServers = parseAgentDefinition(
+		readFileSync(join(bundledAgentsDir, "worker.md"), "utf8"),
+		"worker",
+	).tools.split(",").map((tool) => tool.trim())
+		.filter((tool) => tool.startsWith(MCP_NAMESPACE_PREFIX))
+		.map((tool) => tool.slice(MCP_NAMESPACE_PREFIX.length));
+	writeFileSync(join(propConfigDir, "settings.json"), JSON.stringify({ packages: ["npm:pi-mcp-adapter"] }));
+	writeFileSync(
+		join(propConfigDir, "mcp-adapter.json"),
+		JSON.stringify({ mcpServers: Object.fromEntries(workerMcpServers.map((server) => [server, { command: "true" }])) }),
+	);
 	writeFileSync(join(propStubs, "agent.cjs"), "exports.defineTool = (tool) => tool;\nexports.keyHint = () => 'hint';\n");
 	writeFileSync(join(propStubs, "ai.cjs"), "exports.Type = new Proxy({}, { get: () => (...args) => ({ args }) });\n");
 	writeFileSync(

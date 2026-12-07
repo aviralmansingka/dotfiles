@@ -237,7 +237,7 @@ the crate has to be part of the flake's own tree to be built by it.
 | --- | --- |
 | `flake.nix`, `flake.lock` | inputs and the profile outputs |
 | `nix/lib/fleet.nix` | profile constructors |
-| `nix/modules/shared` | code every profile imports |
+| `nix/modules/core` | code every profile imports |
 | `nix/modules/remote`, `nix/modules/remote/<host>.nix` | the shared Linux profile and its per-host deltas |
 | `nix/modules/macbook` | the MacBook's Home Manager user layer |
 | `nix/pkgs/rataflow-view.nix` | the crate as a package |

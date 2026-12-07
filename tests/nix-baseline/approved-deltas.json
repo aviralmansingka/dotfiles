@@ -1,1 +1,70 @@
-{}
+{
+  "outputs": {
+    "macbook": {
+      "add": {
+        "packages": [
+          "google-cloud-sdk",
+          "k9s",
+          "kubectl",
+          "kubernetes-helm",
+          "pi-coding-agent"
+        ]
+      }
+    },
+    "remote": {
+      "add": {
+        "packages": [
+          "google-cloud-sdk"
+        ]
+      },
+      "remove": {
+        "homeFiles": [
+          ".agents/skills/terminal-browser"
+        ]
+      }
+    },
+    "remote-devbox": {
+      "add": {
+        "packages": [
+          "kubectl",
+          "kubernetes-helm"
+        ]
+      },
+      "remove": {
+        "homeFiles": [
+          ".agents/skills/terminal-browser"
+        ]
+      }
+    },
+    "remote-mumbai": {
+      "add": {
+        "packages": [
+          "google-cloud-sdk",
+          "k9s",
+          "kubectl",
+          "kubernetes-helm"
+        ]
+      },
+      "remove": {
+        "homeFiles": [
+          ".agents/skills/terminal-browser"
+        ]
+      }
+    },
+    "remote-probe": {
+      "add": {
+        "packages": [
+          "google-cloud-sdk",
+          "k9s",
+          "kubectl",
+          "kubernetes-helm"
+        ]
+      },
+      "remove": {
+        "homeFiles": [
+          ".agents/skills/terminal-browser"
+        ]
+      }
+    }
+  }
+}

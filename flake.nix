@@ -72,5 +72,9 @@
         x86_64-linux.pi = nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/packages/pi { };
         aarch64-darwin.pi = nixpkgs.legacyPackages.aarch64-darwin.callPackage ./nix/packages/pi { };
       };
+
+      # Each layer evaluated on its own, per system, for
+      # scripts/test-nix-layers.sh. Never deployed: no host names one.
+      fleet.layers = lib.mapAttrs (_: mk: lib.genAttrs fleet.layerSystems mk) fleet.layers;
     };
 }

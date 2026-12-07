@@ -70,7 +70,11 @@
     ".config/openbao/policies/agent-pi-telegram.hcl",
     ".config/openbao/policies/agent-pi-whatsapp.hcl",
     ".config/openbao/policies/fleet-provision-service.hcl",
+    ".config/openbao/policies/host-devbox.hcl",
+    ".config/openbao/policies/host-homelab.hcl",
+    ".config/openbao/policies/host-macbook.hcl",
     ".config/openbao/policies/periodic-snapshot.hcl",
+    ".config/systemd/user/default.target.wants/openbao-serve.service",
     ".config/systemd/user/default.target.wants/openbao-unseal.service",
     ".config/systemd/user/default.target.wants/openbao.service",
     ".config/systemd/user/default.target.wants/pi-stt-worker.service",
@@ -80,6 +84,7 @@
     ".config/systemd/user/default.target.wants/vault-auto-sync.service",
     ".config/systemd/user/default.target.wants/whatsapp-bridge.service",
     ".config/systemd/user/dotfiles-auto-sync.service",
+    ".config/systemd/user/openbao-serve.service",
     ".config/systemd/user/openbao-snapshot.service",
     ".config/systemd/user/openbao-snapshot.timer",
     ".config/systemd/user/openbao-unseal.service",
@@ -133,6 +138,7 @@
     ".pi/agent/extensions/interactive-subagents/pi-extension/subagents/agent-definitions.mjs",
     ".pi/agent/extensions/interactive-subagents/pi-extension/subagents/index.ts",
     ".pi/agent/extensions/interactive-subagents/pi-extension/subagents/initial-prompt.ts",
+    ".pi/agent/extensions/interactive-subagents/pi-extension/subagents/mcp-tool-names.mjs",
     ".pi/agent/extensions/interactive-subagents/pi-extension/subagents/mission-launch.mjs",
     ".pi/agent/extensions/interactive-subagents/pi-extension/subagents/plugin/.claude-plugin/plugin.json",
     ".pi/agent/extensions/interactive-subagents/pi-extension/subagents/plugin/hooks/hooks.json",
@@ -263,6 +269,7 @@
     "openbao",
     "openbao-agents",
     "openbao-fleet-token",
+    "openbao-hosts",
     "openbao-snapshot",
     "openbao-unseal",
     "openjdk-headless",
@@ -335,6 +342,9 @@
   },
   "systemdUserUnits": {
     "dotfiles-auto-sync.service": [],
+    "openbao-serve.service": [
+      "default.target"
+    ],
     "openbao-snapshot.service": [],
     "openbao-snapshot.timer": [
       "timers.target"

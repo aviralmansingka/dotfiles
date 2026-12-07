@@ -12,7 +12,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 CONFIG = REPO / "aerospace" / ".aerospace.toml"
 PKG = REPO / "nix" / "pkgs" / "tasktrace.nix"
-SHARED = REPO / "nix" / "modules" / "shared" / "default.nix"
+CORE = REPO / "nix" / "modules" / "core" / "default.nix"
 
 
 def test_the_aerospace_hook_line_is_a_bare_program_name():
@@ -52,8 +52,8 @@ def test_the_hook_wrapper_passes_entry_and_args_through():
     assert 'exec ${python3}/bin/python3 -m tasktrace hook "$@"' in hook
 
 
-def test_the_shared_module_declares_the_package_like_tb_vim():
-    text = SHARED.read_text()
+def test_the_core_module_declares_the_package_like_tb_vim():
+    text = CORE.read_text()
     assert "tasktrace = pkgs.callPackage ../../pkgs/tasktrace.nix { };" in text
     declared = text.split("home.packages =", 1)[1]
     assert "tb-vim" in declared.split("++", 1)[0]
