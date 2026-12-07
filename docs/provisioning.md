@@ -376,20 +376,17 @@ Three decisions are load-bearing here.
 
 | Value | Source | What the container sees |
 |---|---|---|
-| PostgreSQL superuser password | sops key `fleet-provision-postgres.env` under `~/.config/sops-nix/secrets/`, mode 0400 | `POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password`, a bind mount of a 0600 tmpfs file |
-| `temporal` database role password | sops key `fleet-provision-temporal.env`, mode 0400 | `docker --env-file` of a 0600 tmpfs file (`POSTGRES_PWD`, `VISIBILITY_POSTGRES_PWD`) |
+| PostgreSQL superuser password | OpenBao KV `host/homelab/fleet-provision-postgres` (`FLEET_POSTGRES_PASSWORD`), read by bao-exec | `POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password`, a bind mount of a 0600 tmpfs file |
+| `temporal` database role password | OpenBao KV `host/homelab/fleet-provision-temporal` (`FLEET_TEMPORAL_DB_PASSWORD`), read by bao-exec | `docker run --env POSTGRES_PWD --env VISIBILITY_POSTGRES_PWD` (the schema tool: `--env SQL_PASSWORD`), names only, the values copied from the start script's environment |
 
-No password is a Nix expression, a unit-file argument, or a committed environment
-file. An `ExecStartPre` copies each value from the decrypted sops file into
-`$XDG_RUNTIME_DIR/fleet-provision/` (tmpfs, 0700, recreated on every start) and the
-container reads it from there.
-
-One limitation is worth naming: `temporal-sql-tool` accepts the database password
-only as `--password`, so the schema unit's argument vector carries it for the
-duration of that one `docker run --rm`. The exposure is bounded — the role can reach
-only the two Temporal databases, the container is removed on exit, and the step runs
-once per boot at most — but it is real, and it is the reason that step is not
-something to run while other users are on the host.
+No password is a Nix expression, a unit-file argument, a command-line argument, or
+an environment file. Each unit that needs one runs `bao-exec <kv path> -- <start
+script>` (S04 of openbao-secret-delivery), so the value is in that script's
+environment alone. Only the PostgreSQL password is written to disk, into
+`$XDG_RUNTIME_DIR/fleet-provision/` (tmpfs, 0700, the file 0600, recreated on
+every start), because the image takes it as a file. The schema tool reads
+`SQL_PASSWORD` when `--password` is absent, so it no longer takes the password
+as an argument.
 
 ### 7.5 Enabling it
 
@@ -397,8 +394,9 @@ something to run while other users are on the host.
 # One time, on the homelab, as the fleet user:
 #   1. install Docker (rootful with the user in the `docker` group, or rootless so
 #      the user manager owns docker.socket).
-#   2. add the two sops keys named above to secrets/homelab.yaml
-#      (`just secrets-edit homelab`).
+#   2. write the two KV entries named above, from stdin, on the lab:
+#      `openbao-hosts put-env host/homelab/fleet-provision-postgres < FILE`
+#      (and the same for fleet-provision-temporal); docs/secrets.md.
 #   3. build and install the binary. It is host state, not a flake output, so no
 #      vendor hash and no flake update is involved:
 cd ops/provision && go build -o ~/.local/bin/fleet-provision ./cmd/provision

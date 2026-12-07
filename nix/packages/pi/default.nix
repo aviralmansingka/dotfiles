@@ -24,23 +24,29 @@
   buildNpmPackage,
   makeWrapper,
   nodejs,
-  # The KV path (under `secret/`) holding OPENGATEWAY_API_KEY, read through
-  # `bao-exec` (nix/packages/bao-exec) at every start. Empty (the default) means
-  # no key: the wrapper runs node directly, so hosts without the secret keep
-  # working. `models.json` references the variable by name only.
-  baoExecPath ? "",
+  # The KV paths (under `secret/`) whose keys node gets, read through `bao-exec`
+  # (nix/packages/bao-exec) at every start, one nested layer per path, the last
+  # path innermost: `bao-exec P1 -- bao-exec P2 -- node cli.js`. On the lab that
+  # is the MCP adapter's OAuth store key, then OPENGATEWAY_API_KEY. Empty (the
+  # default) means no key: the wrapper runs node directly, so hosts without the
+  # secrets keep working. `models.json` references the variable by name only.
+  baoExecPaths ? [ ],
   # The bao-exec package and the address it uses; both required when
-  # baoExecPath is set (nix/modules/remote/pi.nix passes nix/lib/bao-exec.nix's).
+  # baoExecPaths is not empty (nix/modules/remote/pi.nix passes nix/lib/bao-exec.nix's).
   baoExec ? null,
   baoAddr ? "",
 }:
 
 assert lib.assertMsg (
-  baoExecPath == "" || (baoExec != null && baoAddr != "")
-) "pi: baoExecPath needs baoExec and baoAddr";
+  baoExecPaths == [ ] || (baoExec != null && baoAddr != "")
+) "pi: baoExecPaths needs baoExec and baoAddr";
 
 let
   cli = "lib/node_modules/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js";
+  # Every layer after the first is the bao-exec binary again: the outer layer
+  # recognises it by name and hands it the address, the access-file path and the
+  # shared deadline, so the chain needs BAO_EXEC_ADDR set once, here.
+  innerLayers = lib.concatMapStrings (p: " --add-flags ${baoExec}/bin/bao-exec --add-flags ${lib.escapeShellArg p} --add-flags --") (lib.drop 1 baoExecPaths);
 in
 
 buildNpmPackage rec {
@@ -70,23 +76,24 @@ buildNpmPackage rec {
     mkdir -p $out/bin
   ''
   + (
-    if baoExecPath == "" then
+    if baoExecPaths == [ ] then
       ''
         makeWrapper ${nodejs}/bin/node $out/bin/pi --add-flags "$out/${cli}"
       ''
     else
-      # One process reads the Open Gateway key: bao-exec, which logs in with the
-      # host's access file, reads the one KV entry, and execs node with the key in
-      # node's environment alone. No file on disk holds it and no shell exports it.
-      # When OpenBao is down, sealed or refuses, `pi` exits non-zero within 10 s
-      # with bao-exec's message (address and cause); it never starts keyless.
+      # bao-exec reads the keys: each layer logs in with the host's access file,
+      # reads its one KV entry, and execs the next layer, the last one node, with
+      # the keys in node's environment alone. No file on disk holds them and no
+      # shell exports them. When OpenBao is down, sealed or refuses, `pi` exits
+      # non-zero within 10 s with bao-exec's message (address and cause); the
+      # layers share one budget, and pi never starts keyless.
       # BAO_EXEC_ADDR, not BAO_ADDR: bao-exec strips it from the child, so pi's
       # shells keep the session's BAO_ADDR (nix/lib/bao-exec.nix, `addr`).
       ''
         makeWrapper ${baoExec}/bin/bao-exec $out/bin/pi \
           --set BAO_EXEC_ADDR ${lib.escapeShellArg baoAddr} \
-          --add-flags ${lib.escapeShellArg baoExecPath} \
-          --add-flags -- \
+          --add-flags ${lib.escapeShellArg (builtins.head baoExecPaths)} \
+          --add-flags -- ${innerLayers} \
           --add-flags ${nodejs}/bin/node \
           --add-flags "$out/${cli}"
       ''

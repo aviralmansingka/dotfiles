@@ -456,6 +456,139 @@ else
   check "the refusals minted nothing for macbook" [ "${n:-0}" = 0 ]
 fi
 
+# ---------------------------------------------------------------------------
+# `openbao-hosts seed homelab` (S04): a scratch sops file with throwaway values
+# and a throwaway age key, pushed into the dev server's KV through sops
+# exec-file. Never secrets/homelab.yaml.
+# ---------------------------------------------------------------------------
+
+if [ -z "$SOPS" ] || ! command -v age-keygen >/dev/null 2>&1; then
+  if [ "$STRICT" = 1 ]; then
+    fail "seed end to end: sops or age-keygen missing (STRICT=1)"
+  else
+    echo "SKIP seed end to end: sops or age-keygen missing"
+  fi
+else
+  sk="$tmp/seed"
+  mkdir -p "$sk"
+  age-keygen -o "$sk/age.key" 2>/dev/null
+  canary="seedcanary$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+  # Seven env keys in the EnvironmentFile shape: comments, `export`, quotes.
+  python3 - "$sk/plain.yaml" "$canary" <<'PY'
+import json, sys
+path, c = sys.argv[1], sys.argv[2]
+env = {
+    "pi-stt-worker.env": "# settings\nPI_STT_PORT=8767\nPI_STT_MODEL=large-v3-turbo\n",
+    "pi-telegram.env": f"PI_TELEGRAM_BOT_TOKEN=\"{c}-tg\"\nexport PI_TELEGRAM_PREFIX='!pi'\n",
+    "pi-whatsapp.env": f"PI_WHATSAPP_PREFIX=!pi\nPI_WHATSAPP_API_BASE=http://127.0.0.1:8080/{c}\n",
+    "pi-mcp-oauth.env": f"MCP_OAUTH_KEY={c}-mcp\n",
+    "pi-opengateway.env": f"OPENGATEWAY_API_KEY={c}-ogw\n",
+    "fleet-provision-postgres.env": f"FLEET_POSTGRES_PASSWORD={c}-pg\n",
+    "fleet-provision-temporal.env": f"FLEET_TEMPORAL_DB_PASSWORD={c}-tmp\n",
+    "openbao-snapshot-token": "not-an-env-key",
+}
+with open(path, "w") as f:
+    for k, v in env.items():
+        f.write(f"{k}: {json.dumps(v)}\n")
+PY
+  # From inside the scratch dir: the repo's .sops.yaml has no rule for it.
+  (cd "$sk" && "$SOPS" encrypt --age "$(age-keygen -y age.key)" --input-type yaml --output-type yaml \
+    plain.yaml >homelab.yaml)
+  rm -f -- "$sk/plain.yaml"
+  seed() {
+    env BAO_TOKEN="$root" OPENBAO_POLICY_DIR="$tmp/policies" XDG_RUNTIME_DIR="$tmp/run" \
+      OPENBAO_SOPS_FILE="$sk/homelab.yaml" SOPS_AGE_KEY_FILE="$sk/age.key" PATH="$(dirname "$SOPS"):$PATH" \
+      bash "$SCRIPT" seed "$@"
+  }
+  kvfield() { rootbao kv get -format=json "secret/$1" | jq -r --arg f "$2" '.data.data[$f]'; }
+
+  code=0
+  seed homelab >"$sk/s1.out" 2>&1 || code=$?
+  check "seed homelab exits 0 (exit $code)" [ "$code" = 0 ]
+  check "seed wrote seven entries" [ "$(grep -c '^openbao-hosts: wrote secret/' "$sk/s1.out")" = 7 ]
+  check "pi-telegram.env becomes host/homelab/pi-telegram, quotes stripped" \
+    [ "$(kvfield host/homelab/pi-telegram PI_TELEGRAM_BOT_TOKEN)" = "$canary-tg" ]
+  check "an \`export\` line and single quotes are parsed" \
+    [ "$(kvfield host/homelab/pi-telegram PI_TELEGRAM_PREFIX)" = '!pi' ]
+  check "comments are skipped: pi-stt-worker has exactly its two fields" \
+    [ "$(rootbao kv get -format=json secret/host/homelab/pi-stt-worker | jq -c '.data.data | keys')" = '["PI_STT_MODEL","PI_STT_PORT"]' ]
+  check "pi-opengateway.env goes to shared/opengateway" \
+    [ "$(kvfield shared/opengateway OPENGATEWAY_API_KEY)" = "$canary-ogw" ]
+  check "pi-mcp-oauth.env goes to host/homelab/pi-mcp-oauth" \
+    [ "$(kvfield host/homelab/pi-mcp-oauth MCP_OAUTH_KEY)" = "$canary-mcp" ]
+  check "the fleet passwords go to their own host paths" \
+    [ "$(kvfield host/homelab/fleet-provision-postgres FLEET_POSTGRES_PASSWORD) $(kvfield host/homelab/fleet-provision-temporal FLEET_TEMPORAL_DB_PASSWORD)" = "$canary-pg $canary-tmp" ]
+  check "a key outside the map (openbao-snapshot-token) is never written" \
+    bash -c '! BAO_TOKEN="$0" "$1" kv get secret/host/homelab/openbao-snapshot-token >/dev/null 2>&1' "$root" "$BAO"
+  check "seed printed no value" bash -c '! grep -qF "$0" "$1"' "$canary" "$sk/s1.out"
+  check "seed names field names, not values" grep -q 'field(s): PI_TELEGRAM_BOT_TOKEN,PI_TELEGRAM_PREFIX' "$sk/s1.out"
+  check "seed left no scratch dir behind" bash -c '[ -z "$(ls -A "$0")" ]' "$tmp/run"
+  hl2="$(rootbao token create -policy=host-homelab -no-default-policy -ttl=5m -field=token)"
+  for p in host/homelab/pi-telegram shared/opengateway host/homelab/fleet-provision-temporal; do
+    check "host-homelab reads seeded secret/data/$p (200)" \
+      [ "$(curl -sS -o /dev/null -w '%{http_code}' -H "X-Vault-Token: $hl2" "$BAO_ADDR/v1/secret/data/$p")" = 200 ]
+  done
+  unset hl2
+
+  # One key at a time: the runbook seeds a path just before its consumer switches.
+  v0="$(rootbao kv metadata get -format=json secret/host/homelab/pi-whatsapp | jq .data.current_version)"
+  t0="$(rootbao kv metadata get -format=json secret/host/homelab/pi-telegram | jq .data.current_version)"
+  code=0
+  seed homelab pi-whatsapp.env >"$sk/s2.out" 2>&1 || code=$?
+  check "seed homelab pi-whatsapp.env writes only that path (exit $code)" \
+    [ "$code $(grep -c 'wrote secret/' "$sk/s2.out") $(rootbao kv metadata get -format=json secret/host/homelab/pi-whatsapp | jq .data.current_version) $(rootbao kv metadata get -format=json secret/host/homelab/pi-telegram | jq .data.current_version)" = "0 1 $((v0 + 1)) $t0" ]
+  code=0
+  out="$(seed homelab pi-slack-mcp.env 2>&1)" || code=$?
+  check "seed refuses a key outside the map" bash -c '[ "$0" = 1 ] && [[ "$1" == *"is not a sops env key of homelab"* ]]' "$code" "$out"
+  code=0
+  out="$(seed devbox 2>&1)" || code=$?
+  check "seed refuses a host with no env keys" bash -c '[ "$0" = 1 ] && [[ "$1" == *"no sops env keys to seed"* ]]' "$code" "$out"
+
+  # A key bao-exec would refuse stops the whole run before any write.
+  printf 'pi-whatsapp.env: "LD_PRELOAD=/tmp/x.so\\n"\n' >"$sk/bad.plain.yaml"
+  (cd "$sk" && "$SOPS" encrypt --age "$(age-keygen -y age.key)" --input-type yaml --output-type yaml \
+    bad.plain.yaml >bad.yaml)
+  rm -f -- "$sk/bad.plain.yaml"
+  v1="$(rootbao kv metadata get -format=json secret/host/homelab/pi-whatsapp | jq .data.current_version)"
+  code=0
+  out="$(env BAO_TOKEN="$root" OPENBAO_POLICY_DIR="$tmp/policies" XDG_RUNTIME_DIR="$tmp/run" \
+    OPENBAO_SOPS_FILE="$sk/bad.yaml" SOPS_AGE_KEY_FILE="$sk/age.key" PATH="$(dirname "$SOPS"):$PATH" \
+    bash "$SCRIPT" seed homelab pi-whatsapp.env 2>&1)" || code=$?
+  check "a reserved field name refuses the seed and writes nothing" \
+    bash -c '[ "$0" = 1 ] && [[ "$1" == *"field name(s) bao-exec refuses: LD_PRELOAD"* ]] && [ "$2" = "$3" ]' \
+    "$code" "$out" "$v1" "$(rootbao kv metadata get -format=json secret/host/homelab/pi-whatsapp | jq .data.current_version)"
+  rm -f -- "$sk/age.key"
+
+  # put-env / put-value: the plaintext files and the path-read credentials,
+  # which are not in sops, go in on stdin.
+  ophosts() {
+    env BAO_TOKEN="$root" OPENBAO_POLICY_DIR="$tmp/policies" XDG_RUNTIME_DIR="$tmp/run" bash "$SCRIPT" "$@"
+  }
+  printf '# browserbase\nBROWSERBASE_API_KEY="%s-bb"\nBROWSERBASE_PROJECT_ID=proj\n' "$canary" >"$sk/pi-browserbase.env"
+  code=0
+  ophosts put-env host/homelab/pi-browserbase <"$sk/pi-browserbase.env" >"$sk/p1.out" 2>&1 || code=$?
+  check "put-env writes an env file from stdin (exit $code)" \
+    [ "$(kvfield host/homelab/pi-browserbase BROWSERBASE_API_KEY) $(kvfield host/homelab/pi-browserbase BROWSERBASE_PROJECT_ID)" = "$canary-bb proj" ]
+  tokens="$(printf 'aviral:%s\nphone:%s\n' "$canary$canary" "$(printf 'c%.0s' $(seq 32))")"
+  code=0
+  printf '%s\n' "$tokens" | ophosts put-value host/homelab/pi-stt-tokens PI_STT_TOKENS >"$sk/p2.out" 2>&1 || code=$?
+  check "put-value stores a multi-line value byte for byte (exit $code)" \
+    [ "$(kvfield host/homelab/pi-stt-tokens PI_STT_TOKENS)" = "$tokens" ]
+  check "put-env and put-value printed no value" bash -c '! grep -qF "$0" "$1" "$2"' "$canary" "$sk/p1.out" "$sk/p2.out"
+  code=0
+  out="$(printf 'x' | ophosts put-value host/homelab/pi-stt-tokens LD_PRELOAD 2>&1)" || code=$?
+  check "put-value refuses a reserved field name" bash -c '[ "$0" = 1 ] && [[ "$1" == *"refusing field name"* ]]' "$code" "$out"
+  code=0
+  out="$(ophosts put-value host/homelab/pi-semianalysis-cookie PI_SEMIANALYSIS_COOKIE </dev/null 2>&1)" || code=$?
+  check "put-value refuses an empty stdin and writes nothing" \
+    bash -c '[ "$0" = 1 ] && [[ "$1" == *"stdin was empty"* ]] && ! BAO_TOKEN="$2" "$3" kv get secret/host/homelab/pi-semianalysis-cookie >/dev/null 2>&1' \
+    "$code" "$out" "$root" "$BAO"
+  code=0
+  out="$(printf 'a=1\n' | ophosts put-env ../etc 2>&1)" || code=$?
+  check "put-env refuses a bad KV path" bash -c '[ "$0" = 1 ] && [[ "$1" == *"refusing KV path"* ]]' "$code" "$out"
+  rm -f -- "$sk/pi-browserbase.env"
+fi
+
 elapsed=$(($(date +%s) - started))
 echo
 if [ "$FAIL" -gt 0 ]; then

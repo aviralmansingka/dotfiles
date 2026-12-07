@@ -39,26 +39,46 @@ rec {
   #     (for example, RestartSec overridden to 0).
   #
   # The two StartLimit* keys belong to [Unit]; the rest to [Service].
+  #
+  # `outerPaths` (S04): further KV paths the same command needs. Each becomes
+  # one more bao-exec layer *outside* `path`, so `path`, the unit's own entry,
+  # is read last and wins any name two entries share:
+  #
+  #   bao-exec OUTER1 -- bao-exec OUTER2 -- bao-exec PATH -- COMMAND
+  #
+  # The outer layer hands an inner bao-exec its address, access-file path and
+  # deadline (nix/packages/bao-exec/bao-exec.sh, "Nesting"), so the chain keeps
+  # one 9 s budget, and the command sees every layer's keys and no BAO_EXEC_*.
+  startLimits = {
+    StartLimitIntervalSec = 300;
+    StartLimitBurst = 40;
+  };
+
   service =
     {
       path,
       command,
+      outerPaths ? [ ],
       restartSec ? 10,
       credentialFile ? null,
     }:
-    # The same pattern bao-exec enforces at run time, so a bad path fails the
-    # evaluation instead of a unit start.
-    assert lib.assertMsg (
-      builtins.match "[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*" path != null
-      && !lib.hasInfix ".." path
-    ) "bao-exec.service: '${path}' is not a KV path like host/homelab/pi-telegram";
+    let
+      bin = "${package}/bin/bao-exec";
+      # The same pattern bao-exec enforces at run time, so a bad path fails the
+      # evaluation instead of a unit start.
+      checked =
+        p:
+        assert lib.assertMsg (
+          builtins.match "[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*" p != null
+          && !lib.hasInfix ".." p
+        ) "bao-exec.service: '${p}' is not a KV path like host/homelab/pi-telegram";
+        p;
+      layers = map checked (outerPaths ++ [ path ]);
+    in
     {
-      Unit = {
-        StartLimitIntervalSec = 300;
-        StartLimitBurst = 40;
-      };
+      Unit = startLimits;
       Service = {
-        ExecStart = "${package}/bin/bao-exec ${path} -- ${command}";
+        ExecStart = builtins.concatStringsSep " " (map (p: "${bin} ${p} --") layers) + " ${command}";
         Restart = "on-failure";
         RestartSec = restartSec;
         Environment = [

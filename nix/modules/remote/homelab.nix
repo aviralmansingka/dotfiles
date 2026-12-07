@@ -35,6 +35,13 @@
   # the KV entry, `pi` on the lab exits 73 (not found) instead of starting.
   fleet.pi.openGatewayKvPath = "shared/opengateway";
 
+  # The pi-mcp-adapter's OAuth store key (S04). The adapter runs inside pi's node
+  # process, so pi's wrapper nests a second bao-exec layer for it:
+  # `bao-exec host/homelab/pi-mcp-oauth -- bao-exec shared/opengateway -- node …`.
+  # It is a host path, not a shared one: shared/opengateway is read by other
+  # hosts too (S05), and this key is the lab's alone.
+  fleet.pi.mcpOAuthKvPath = "host/homelab/pi-mcp-oauth";
+
   home.username = lib.mkDefault "avirus";
   home.homeDirectory = lib.mkDefault "/home/avirus";
 
@@ -43,20 +50,15 @@
   # module below needs only its key name.
   sops.defaultSopsFile = ../../../secrets/homelab.yaml;
 
-  # The three units that used to read a plaintext env file under ~/.config now
-  # read a sops-deployed copy. One sops key per file, holding that file's whole
-  # text, so the unit contract does not change: systemd still parses KEY=value
-  # lines, and the daemons never learn where their environment came from.
-  #
-  # The key name is the file name, so the deployed path is
-  # ~/.config/sops-nix/secrets/<name>; nix/services/default.nix names exactly
-  # that path in EnvironmentFile.
-  #
-  # `mode` is declared rather than inherited: 0400 is the acceptance item, and
-  # sops-install-secrets writes the file with precisely this mode in
-  # `%r/secrets.d/<generation>/<name>`. The ~/.config path is a symlink to that
-  # file, so `stat "$(readlink -f ~/.config/sops-nix/secrets/pi-telegram.env)"`
-  # is the check that it holds.
+  # Pending owner deletion (mission openbao-secret-delivery, S04). Every consumer
+  # of these five keys reads OpenBao now: the three pi-* units run under bao-exec
+  # (nix/services/default.nix), the MCP OAuth key reaches pi through its wrapper
+  # (`fleet.pi.mcpOAuthKvPath` above), and the Open Gateway key since S03. No
+  # module reads ~/.config/sops-nix/secrets/<name> any more, which
+  # scripts/test-sops-secrets.py checks (HOMELAB_PENDING_OWNER_DELETION). The
+  # declarations stay until the owner runs `sops unset` on each key, because
+  # sops-nix refuses a declared key that is absent and a deployed key that is not
+  # declared is simply ignored; the owner drops both in one change.
   sops.secrets = {
     "pi-stt-worker.env".mode = "0400";
     "pi-telegram.env".mode = "0400";
@@ -64,14 +66,8 @@
     # The pi-mcp-adapter's encrypted OAuth store key (Notion and any other
     # OAuth MCP on this host). Headless Linux has no Secret Service, so the
     # adapter's `encrypted-file` backend is the only persistent store; this
-    # file is the external secret mechanism the adapter's docs require.
-    # Sourced from ~/.zshenv below so every shell — interactive pi sessions
-    # and ssh commands alike — carries the key.
+    # key is the external secret mechanism the adapter's docs require.
     "pi-mcp-oauth.env".mode = "0400";
-    # The Open Gateway key's former home. Since S03 of openbao-secret-delivery
-    # the Pi wrapper reads the key from OpenBao (`fleet.pi.openGatewayKvPath`
-    # below), so nothing reads this file any more. It stays declared until the
-    # owner retires it (after C02 and S04); deleting it is not this step's call.
     "pi-opengateway.env".mode = "0400";
     # The two OpenBao keys are custody material, not unit environment:
     # `openbao-init.json` is `bao operator init`'s output (five unseal shares,
@@ -83,17 +79,10 @@
     "openbao-snapshot-token".mode = "0400";
   };
 
-  # The fleet provisioning stack's two database passwords. Declared only when the
-  # stack is enabled: a missing key then fails activation with a clear message,
-  # which beats a unit that starts without its password and restarts in a loop —
-  # but the declaration must not fire on a host that runs no stack.
-  #
-  # Add to secrets/homelab.yaml when enabling (values never enter this repo):
-  #   fleet-provision-postgres.env   FLEET_POSTGRES_PASSWORD=<32 alnum chars>
-  #   fleet-provision-temporal.env   FLEET_TEMPORAL_DB_PASSWORD=<32 alnum chars>
-  #
-  # 0400 because each file is read once by an ExecStartPre that copies the value
-  # into a 0600 tmpfs file; no container ever reads the sops file itself.
+  # The fleet provisioning stack's two database passwords, pending owner deletion
+  # like the five above: since S04 the stack reads them from OpenBao
+  # (host/homelab/fleet-provision-{postgres,temporal}, through bao-exec), and no
+  # unit reads these files. Declared only when the stack is enabled, as before.
   sops.secrets."fleet-provision-postgres.env" = lib.mkIf config.fleet.services.fleetProvision.enable {
     mode = "0400";
   };
@@ -111,12 +100,7 @@
     libvirt
   ];
 
-  # Every zsh reads this, interactive or not, so the OAuth store key reaches
-  # the environment wherever pi or the adapter CLI runs. The guard keeps a
-  # missing deployment from breaking shells on a fresh box.
-  programs.zsh.envExtra = ''
-    if [ -f "$HOME/.config/sops-nix/secrets/pi-mcp-oauth.env" ]; then
-      source "$HOME/.config/sops-nix/secrets/pi-mcp-oauth.env"
-    fi
-  '';
+  # No shell carries the MCP OAuth store key any more (S04). Pi gets it through
+  # its wrapper; an adapter CLI run by hand runs under
+  # `bao-exec host/homelab/pi-mcp-oauth -- <command>` (docs/secrets.md).
 }
