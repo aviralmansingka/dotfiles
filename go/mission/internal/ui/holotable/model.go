@@ -106,6 +106,7 @@ type Model struct {
 	focus      Pane
 	threadOpen bool
 	help       bool
+	helpOff    int // first help body row shown when the table is taller than the terminal
 	pending    string
 
 	side    []sideRow
@@ -122,7 +123,30 @@ type Model struct {
 	sideVP, mainVP, threadVP viewport.Model
 	composer                 textarea.Model
 
-	err error
+	// errs holds the last error of each store source. An answer sets or
+	// clears only its own source, so a good thread load never hides a failed
+	// channel read.
+	errs [numSources]error
+}
+
+// source names who owns an error shown in the status bar.
+type source int
+
+const (
+	srcSidebar source = iota
+	srcItems
+	srcThread
+	numSources
+)
+
+// Err is the first outstanding store error, in source order, or nil.
+func (m *Model) Err() error {
+	for _, err := range m.errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // New builds the model for actor over s. It touches no store: Init loads the
@@ -259,8 +283,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.BackgroundColorMsg:
 		m.setPalette(v.IsDark())
 	case sidebarMsg:
+		m.errs[srcSidebar] = v.err
 		if v.err != nil {
-			m.err = v.err
 			return nil
 		}
 		return m.applySidebar(v)
@@ -268,14 +292,14 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if v.loc != m.Location() {
 			return nil // a stale answer for a view the user already left
 		}
-		m.items, m.loading, m.err = v.items, false, v.err
+		m.items, m.loading, m.errs[srcItems] = v.items, false, v.err
 		m.mainCur = max(0, len(m.items)-1)
 		return m.loadThread()
 	case threadMsg:
 		if v.id != m.threadID {
 			return nil
 		}
-		m.thread, m.threadCur, m.err = v.msgs, 0, v.err
+		m.thread, m.threadCur, m.errs[srcThread] = v.msgs, 0, v.err
 	case tea.KeyPressMsg:
 		return m.key(v)
 	}
@@ -344,6 +368,20 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return tea.Quit
 	}
 	if m.help {
+		switch act {
+		case actDown:
+			m.helpOff++
+		case actUp:
+			m.helpOff--
+		case actHalfDown:
+			m.helpOff += m.helpRows() / 2
+		case actHalfUp:
+			m.helpOff -= m.helpRows() / 2
+		case actTop:
+			m.helpOff = 0
+		case actBottom:
+			m.helpOff = 1 << 30
+		}
 		if b := binding(act); b.ClosesHelp {
 			m.help = false
 		}
@@ -351,7 +389,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	switch act {
 	case actHelp:
-		m.help = true
+		m.help, m.helpOff = true, 0
 	case actBack:
 		if !m.threadOpen {
 			return tea.Quit

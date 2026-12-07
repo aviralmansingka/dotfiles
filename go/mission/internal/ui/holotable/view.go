@@ -67,6 +67,9 @@ func (m *Model) sync() {
 	ensureVisible(&m.threadVP, start, end)
 
 	m.composer.SetWidth(max(1, mainW-4))
+
+	body, _ := m.helpBody()
+	m.helpOff = max(0, min(m.helpOff, len(body)-m.helpRows()))
 }
 
 func setSize(vp *viewport.Model, w, h int) {
@@ -212,19 +215,20 @@ func (m *Model) mainLines(inner int) ([]string, int, int) {
 	focused := m.focus == PaneMain && m.mode == ModeNormal
 	var lines []string
 	for i, it := range m.items {
-		head := m.marker(i == m.mainCur, focused) + m.header(it.msg)
-		if withChannel {
-			head += m.pal.fg(m.pal.muted).Render("  #" + it.msg.Channel)
-		}
+		var keep, tail []string
 		if it.replies > 0 {
-			head += m.pal.fg(m.pal.accent).Render(fmt.Sprintf("  ↳ %d", it.replies))
+			keep = append(keep, m.pal.fg(m.pal.accent).Render(fmt.Sprintf("↳ %d", it.replies)))
+		}
+		if withChannel {
+			tail = append(tail, m.pal.fg(m.pal.muted).Render("#"+it.msg.Channel))
 		}
 		if l := m.labels(it.msg); l != "" {
-			head += "  " + l
+			tail = append(tail, l)
 		}
 		if it.reason != "" {
-			head += m.pal.fg(m.pal.muted).Render("  " + it.reason)
+			tail = append(tail, m.pal.fg(m.pal.muted).Render(it.reason))
 		}
+		head := m.marker(i == m.mainCur, focused) + m.header(it.msg, inner-1, keep, tail)
 		lines = append(lines, fit(head, inner), fit("  "+m.pal.fg(m.pal.text).Render(firstLine(it.msg.Text)), inner), "")
 	}
 	start := m.mainCur * itemLines
@@ -246,7 +250,7 @@ func (m *Model) threadLines(inner int) ([]string, int, int) {
 		if i == m.threadCur {
 			start = len(lines)
 		}
-		lines = append(lines, fit(m.marker(i == m.threadCur, m.focus == PaneThread)+m.header(msg), inner))
+		lines = append(lines, fit(m.marker(i == m.threadCur, m.focus == PaneThread)+m.header(msg, inner-1, nil, nil), inner))
 		if l := m.labels(msg); l != "" {
 			lines = append(lines, "  "+l)
 		}
@@ -262,10 +266,26 @@ func (m *Model) threadLines(inner int) ([]string, int, int) {
 	return lines, start, end
 }
 
-// header is one message's author and time.
-func (m *Model) header(msg bus.Message) string {
-	return m.pal.fg(m.pal.author(msg.Author)).Bold(true).Render(displayName(msg.Author)) +
-		m.pal.fg(m.pal.faint).Render("  "+msg.CreatedAt.Local().Format("15:04"))
+// header is one message's author and time in w columns, then keep, then
+// tail. The time and keep (the reply count) always stay whole: the author is
+// truncated first, and tail, the least important, is cut at the edge.
+func (m *Model) header(msg bus.Message, w int, keep, tail []string) string {
+	right := m.pal.fg(m.pal.faint).Render("  " + msg.CreatedAt.Local().Format("15:04"))
+	for _, k := range keep {
+		right += "  " + k
+	}
+	name := displayName(msg.Author)
+	nameW := min(lg.Width(name), max(1, w-lg.Width(right)))
+	head := m.pal.fg(m.pal.author(msg.Author)).Bold(true).Render(ansi.Truncate(name, nameW, "…")) + right
+	more := ""
+	for _, t := range tail {
+		more += "  " + t
+	}
+	// The tail gets only the room left, so its cut never reaches the keep.
+	if room := w - lg.Width(head); room >= 4 {
+		head += ansi.Truncate(more, room, "…")
+	}
+	return head
 }
 
 // labels shows the decision marker and the step label, when present.
@@ -306,8 +326,8 @@ func (m *Model) statusBar(w int) string {
 	right := "  as " + m.actor + "  ? help "
 	focus := "  ·  " + m.focus.String()
 	loc := m.Location()
-	if m.err != nil {
-		loc = errorText(m.err)
+	if err := m.Err(); err != nil {
+		loc = errorText(err)
 	}
 	gap := w - lg.Width(pill) - lg.Width(right)
 	if gap < lg.Width(focus)+3 {
@@ -317,10 +337,10 @@ func (m *Model) statusBar(w int) string {
 	return pill + bar.Render(fit(middle, gap)+right)
 }
 
-// helpBox renders the keymap table: one row per binding, grouped, in two
-// columns when the terminal is wide enough, and the footer from the bindings
-// that close it.
-func (m *Model) helpBox() string {
+// helpBody renders the keymap table: one row per binding, grouped, in two
+// columns when the terminal is wide enough. It returns the rows and the
+// width of the widest one.
+func (m *Model) helpBody() ([]string, int) {
 	keyW, descW := 0, 0
 	for _, b := range Keymap {
 		keyW = max(keyW, lg.Width(b.Help().Key))
@@ -366,22 +386,29 @@ func (m *Model) helpBox() string {
 	for len(body) > 0 && body[len(body)-1] == "" {
 		body = body[:len(body)-1]
 	}
-	if len(body)+3 > m.height-2 {
-		// A short terminal drops the blank rows between groups first.
-		kept := body[:0]
-		for _, line := range body {
-			if line != "" {
-				kept = append(kept, line)
-			}
-		}
-		body = kept
-	} else {
-		body = append(body, "")
+	return body, colW
+}
+
+// helpRows is how many body rows the help box shows: the box loses two rows
+// to its border and two to the gap and footer under the body.
+func (m *Model) helpRows() int { return max(1, m.height-2-4) }
+
+// helpBox draws the help body from helpOff, a window of helpRows rows when the
+// table is taller than the terminal, with the footer pinned under it. The
+// title says which rows show, so a short terminal shows there is more.
+func (m *Model) helpBox() string {
+	body, colW := m.helpBody()
+	rows := m.helpRows()
+	title := "Keys"
+	if len(body) > rows {
+		end := min(len(body), m.helpOff+rows)
+		title = fmt.Sprintf("Keys %d–%d of %d · j/k scroll", m.helpOff+1, end, len(body))
+		body = body[m.helpOff:end]
 	}
-	body = append(body, m.pal.fg(m.pal.muted).Render(helpFooter()))
-	w := min(m.width-2, colW+4)
+	body = append(body, "", m.pal.fg(m.pal.muted).Render(helpFooter()))
+	w := min(m.width-2, max(colW, lg.Width(title)+2)+4)
 	h := min(m.height-2, len(body)+2)
-	return m.box(w, h, "Keys", strings.Join(body, "\n"), true)
+	return m.box(w, h, title, strings.Join(body, "\n"), true)
 }
 
 // overlay centres box over frame, splicing each covered row so the frame

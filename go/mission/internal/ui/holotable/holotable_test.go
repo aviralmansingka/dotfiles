@@ -2,6 +2,7 @@ package holotable
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,8 +33,8 @@ func open(t *testing.T, s bus.Store, actor string, w, h int) *Model {
 	m := New(context.Background(), s, actor)
 	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	drain(m, m.Init())
-	if m.err != nil {
-		t.Fatal(m.err)
+	if err := m.Err(); err != nil {
+		t.Fatal(err)
 	}
 	return m
 }
@@ -421,9 +422,7 @@ func TestStoreCallsAreCommands(t *testing.T) {
 func TestHelpOverlayListsEveryBinding(t *testing.T) {
 	for _, size := range [][2]int{{120, 40}, {80, 24}} {
 		m := seeded(t, size[0], size[1])
-		press(m, "?")
-		rows := assertFrame(t, m, size[0], size[1])
-		frame := strings.Join(rows, "\n")
+		frame := helpSeen(t, m)
 		for _, b := range Keymap {
 			if !strings.Contains(frame, b.Help().Key) || !strings.Contains(frame, b.Help().Desc) {
 				t.Fatalf("%dx%d: help lacks %q %q:\n%s", size[0], size[1], b.Help().Key, b.Help().Desc, frame)
@@ -589,4 +588,97 @@ func TestPrintFrames(t *testing.T) {
 	t.Log("\n" + strings.Join(plain(m), "\n"))
 	press(m, "?")
 	t.Log("\n" + strings.Join(plain(m), "\n"))
+}
+
+// helpSeen opens help, scrolls it to the end with j, and returns every plain
+// frame line seen on the way, checking each frame's size.
+func helpSeen(t *testing.T, m *Model) string {
+	t.Helper()
+	press(m, "?")
+	var seen []string
+	for range 60 {
+		seen = append(seen, assertFrame(t, m, m.width, m.height)...)
+		press(m, "j")
+	}
+	return strings.Join(seen, "\n")
+}
+
+func TestHelpScrollsOnShortTerminals(t *testing.T) {
+	m := seeded(t, 80, 16)
+	press(m, "?")
+	first := strings.Join(assertFrame(t, m, 80, 16), "\n")
+	if !strings.Contains(first, "j/k scroll") || !strings.Contains(first, "close this help") {
+		t.Fatalf("a short help does not say it scrolls, or lost its footer:\n%s", first)
+	}
+	press(m, "esc")
+	seen := helpSeen(t, m)
+	for _, b := range Keymap {
+		if !strings.Contains(seen, b.Help().Key) || !strings.Contains(seen, b.Help().Desc) {
+			t.Fatalf("80x16: scrolling never shows %q %q", b.Help().Key, b.Help().Desc)
+		}
+	}
+	if !strings.Contains(strings.Join(plain(m), "\n"), "close this help") {
+		t.Fatal("the footer scrolled away")
+	}
+	press(m, "gg")
+	if m.helpOff != 0 {
+		t.Fatalf("gg in help: offset %d", m.helpOff)
+	}
+	if m.focus != PaneMain || m.mainCur != len(m.items)-1 {
+		t.Fatal("help scrolling moved the panes behind it")
+	}
+}
+
+// TestAnswersClearOnlyTheirOwnError checks that a good thread load does not
+// hide an earlier failed channel read.
+func TestAnswersClearOnlyTheirOwnError(t *testing.T) {
+	m := seeded(t, 120, 40)
+	press(m, "t")
+	m.Update(itemsMsg{loc: m.Location(), err: errors.New("disk on fire")})
+	if !strings.Contains(statusRow(m), "disk on fire") {
+		t.Fatalf("status %q lacks the items error", statusRow(m))
+	}
+	m.Update(threadMsg{id: m.threadID})
+	if !strings.Contains(statusRow(m), "disk on fire") {
+		t.Fatalf("a good thread load cleared the items error: %q", statusRow(m))
+	}
+	m.Update(itemsMsg{loc: m.Location(), items: []item{{msg: bus.Message{ID: 1, Author: "aviral", Text: "ok"}}}})
+	if strings.Contains(statusRow(m), "error") {
+		t.Fatalf("a good items load did not clear its own error: %q", statusRow(m))
+	}
+}
+
+// TestHeadersKeepTimeAndRepliesAt80 opens the thread pane at 80 columns: the
+// main pane's headers keep the time and the reply count whole and truncate
+// the author instead.
+func TestHeadersKeepTimeAndRepliesAt80(t *testing.T) {
+	m := seeded(t, 80, 24)
+	press(m, "ctrl+h", "G", "enter", "t") // #m/dotfiles/holotable-comms
+	rows := assertFrame(t, m, 80, 24)
+	_, mainW, _ := m.columns()
+	sideW, _, _ := m.columns()
+	clock := regexp.MustCompile(`\d\d:\d\d`)
+	found, cut := 0, 0 // headers with a reply count, and those with a cut author
+	for _, row := range rows[1 : len(rows)-5] {
+		cells := []rune(row)
+		cell := string(cells[sideW : sideW+mainW])
+		if !clock.MatchString(cell) && !strings.Contains(cell, "↳") {
+			continue
+		}
+		if !clock.MatchString(cell) {
+			t.Fatalf("header lost its time: %q", cell)
+		}
+		if strings.Contains(cell, "↳") {
+			found++
+			if !regexp.MustCompile(`↳ \d+`).MatchString(cell) {
+				t.Fatalf("reply count truncated: %q", cell)
+			}
+			if strings.Contains(cell, "…") {
+				cut++
+			}
+		}
+	}
+	if found == 0 || cut == 0 {
+		t.Fatalf("want headers with reply counts and a truncated author:\n%s", strings.Join(rows, "\n"))
+	}
 }

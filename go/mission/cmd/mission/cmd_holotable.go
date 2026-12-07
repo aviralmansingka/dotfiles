@@ -2,9 +2,18 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"slices"
+	"sort"
+	"sync"
+	"syscall"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
 
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/domain/mission"
@@ -20,6 +29,13 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       --demo seeds a fresh temporary store (MISSION_BUS) and removes it on exit.
 `
 
+// holotableOptions are the only options holotable takes.
+var holotableOptions = []string{"as", "help", "demo"}
+
+// signalGrace is how long a signalled holotable gets to wind down through its
+// own deferred cleanup before the signal handler cleans up and exits.
+const signalGrace = 2 * time.Second
+
 // cmdHolotable runs the chat TUI. It owns the terminal, so it returns an exit
 // code; errors before the program starts are reported as a JSON envelope.
 func cmdHolotable(a platform.Args, parseErr error) int {
@@ -29,6 +45,16 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 	if a.Has("help") {
 		fmt.Print(holotableHelp)
 		return 0
+	}
+	keys := make([]string, 0, len(a.Flags))
+	for k := range a.Flags {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if !slices.Contains(holotableOptions, k) {
+			return emit(nil, mission.Problem("usage", "holotable does not take --%s; see mission holotable --help", k))
+		}
 	}
 	if len(a.Pos) > 1 || len(a.Command) > 0 {
 		return emit(nil, mission.Problem("usage", "holotable takes no arguments; see mission holotable --help"))
@@ -40,15 +66,23 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 	if !platform.Terminal() {
 		return emit(nil, mission.Problem("usage", "holotable requires a terminal; use mission read for JSON"))
 	}
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cleanup := func() {}
 	if a.Has("demo") {
 		dir, err := os.MkdirTemp("", "holotable-demo-")
 		if err != nil {
 			return emit(nil, err)
 		}
-		defer os.RemoveAll(dir)
+		var once sync.Once
+		cleanup = func() { once.Do(func() { os.RemoveAll(dir) }) }
+		defer cleanup()
 		os.Setenv("MISSION_BUS", filepath.Join(dir, "bus.db"))
 	}
+	// A hang-up, kill, or interrupt cancels the program so the deferred
+	// cleanup runs; if it cannot wind down in time, the handler cleans up.
+	signalled, release := trapSignals(cancel, cleanup, signalGrace, os.Exit, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
+	defer release()
 	s, err := sqlitebus.OpenDefault(ctx)
 	if err != nil {
 		return emit(nil, busCLIError(err))
@@ -60,7 +94,55 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 		}
 	}
 	if err := holotable.Run(ctx, s, actor); err != nil {
+		if signalled() || errors.Is(err, tea.ErrInterrupted) || errors.Is(err, tea.ErrProgramKilled) {
+			return 1
+		}
 		return emit(nil, err)
 	}
 	return 0
+}
+
+// trapSignals calls stop when one of sigs arrives. If release has not been
+// called grace later, it runs cleanup and exits with 128+signal, so a hung
+// terminal still leaves nothing behind. signalled reports whether a signal
+// arrived; release stops the trap.
+func trapSignals(stop, cleanup func(), grace time.Duration, exit func(int), sigs ...os.Signal) (signalled func() bool, release func()) {
+	ch := make(chan os.Signal, 1)
+	done := make(chan struct{})
+	var (
+		mu  sync.Mutex
+		got bool
+	)
+	signal.Notify(ch, sigs...)
+	go func() {
+		select {
+		case sig := <-ch:
+			mu.Lock()
+			got = true
+			mu.Unlock()
+			stop()
+			select {
+			case <-done:
+			case <-time.After(grace):
+				cleanup()
+				code := 1
+				if s, ok := sig.(syscall.Signal); ok {
+					code = 128 + int(s)
+				}
+				exit(code)
+			}
+		case <-done:
+		}
+	}()
+	var once sync.Once
+	return func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return got
+		}, func() {
+			once.Do(func() {
+				signal.Stop(ch)
+				close(done)
+			})
+		}
 }

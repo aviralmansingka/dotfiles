@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -30,6 +33,9 @@ func TestHolotableCommandWiring(t *testing.T) {
 		{"aviral", "usage", "invalid actor", []string{"holotable", "--as", "a/b"}},
 		{"aviral", "usage", "takes no arguments", []string{"holo", "general"}},
 		{"aviral", "usage", "unknown option --demo", []string{"read", "--demo"}},
+		{"aviral", "usage", "holotable does not take --handle", []string{"holotable", "--handle", "m-1"}},
+		{"aviral", "usage", "holotable does not take --vault", []string{"holo", "--vault", "/tmp/v", "--demo"}},
+		{"aviral", "usage", "holotable does not take --json", []string{"holotable", "--json"}},
 	}
 	for _, c := range cases {
 		t.Setenv("USER", c.user)
@@ -81,5 +87,58 @@ func TestHolotableStatusBarShowsTheBusIdentity(t *testing.T) {
 		if status := rows[len(rows)-1]; !strings.Contains(status, c.want) {
 			t.Fatalf("mission %v: status bar %q lacks %q", c.argv, status, c.want)
 		}
+	}
+}
+
+// TestHolotableSignalCleansUp checks the demo's signal trap: a hang-up stops
+// the program, and when the program does not wind down within the grace
+// period, the trap removes the demo store and exits with 128+signal. When the
+// program does wind down, the trap leaves the cleanup to it.
+func TestHolotableSignalCleansUp(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT} {
+		demo := filepath.Join(t.TempDir(), "holotable-demo")
+		if err := os.Mkdir(demo, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		stopped := make(chan struct{})
+		exited := make(chan int, 1)
+		signalled, release := trapSignals(func() { close(stopped) }, func() { os.RemoveAll(demo) },
+			50*time.Millisecond, func(code int) { exited <- code }, sig)
+		if signalled() {
+			t.Fatal("signalled before any signal")
+		}
+		if err := syscall.Kill(os.Getpid(), sig); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-stopped:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%v did not stop the program", sig)
+		}
+		select {
+		case code := <-exited:
+			if code != 128+int(sig) {
+				t.Fatalf("%v: exit %d", sig, code)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%v: the trap did not exit after the grace period", sig)
+		}
+		if _, err := os.Stat(demo); !os.IsNotExist(err) || !signalled() {
+			t.Fatalf("%v: demo dir left behind (%v) or signal not reported", sig, err)
+		}
+		release()
+	}
+
+	// A program that winds down in time keeps its own cleanup.
+	called := false
+	stopped := make(chan struct{})
+	_, release := trapSignals(func() { close(stopped) }, func() { called = true }, time.Second,
+		func(int) { t.Error("exit after release") }, syscall.SIGHUP)
+	syscall.Kill(os.Getpid(), syscall.SIGHUP)
+	<-stopped
+	release()
+	time.Sleep(1200 * time.Millisecond)
+	if called {
+		t.Fatal("the trap cleaned up after the program wound down")
 	}
 }
