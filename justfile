@@ -1,5 +1,8 @@
-# Fleet recipes. `just deploy <profile> <target>` is the one deployment entry
-# point; see docs/nix-profiles.md.
+# Fleet recipes. `just switch` applies this checkout to the host you are on,
+# using the profile named in ~/.config/fleet/profile; see docs/nix-profiles.md.
+#
+#   just switch                   # home-manager switch --flake .#<profile>
+#   just switch-build             # the same build, not activated
 #
 #   just deploy remote            # the machine you are on (target defaults to local)
 #   just deploy macbook           # the same, for the Mac profile
@@ -16,6 +19,16 @@
 # List recipes.
 default:
     @just --list
+
+# Reads ~/.config/fleet/profile and builds from this checkout, so uncommitted
+# edits apply. Prints the profile, then the new generation.
+# Switch this host to its profile from this checkout.
+switch *flags:
+    scripts/switch {{flags}}
+
+# Build this host's profile from this checkout without activating it.
+switch-build *flags:
+    scripts/switch --build {{flags}}
 
 # Deploy a profile to a target host. The target defaults to `local`, which
 # means the machine this runs on; name a target to deploy over ssh instead.

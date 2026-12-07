@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Apply this checkout's Home Manager profile on the machine you are on.
+#
+#   scripts/switch            # home-manager switch --flake <checkout>#<profile>
+#   scripts/switch --build    # home-manager build  --flake <checkout>#<profile>
+#
+# The host's profile is one word in ~/.config/fleet/profile (FLEET_PROFILE_FILE
+# overrides the path): macbook, devbox, homelab or fleet. The flake reference is
+# this checkout's absolute path, so uncommitted edits apply. `just switch` and
+# `just switch-build` call this; scripts/test-just-switch.sh tests it.
+set -euo pipefail
+
+VALID_PROFILES=(macbook devbox homelab fleet)
+
+die() { printf 'switch: %s\n' "$*" >&2; exit 1; }
+
+mode=switch
+case "${1:-}" in
+--build) mode=build; shift ;;
+-h | --help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+esac
+
+checkout="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+profile_file="${FLEET_PROFILE_FILE:-$HOME/.config/fleet/profile}"
+
+[ -e "$profile_file" ] ||
+  die "no profile file at $profile_file; write one of: ${VALID_PROFILES[*]} (e.g. echo devbox > $profile_file)"
+[ -r "$profile_file" ] || die "cannot read profile file $profile_file"
+
+content="$(cat "$profile_file")"
+# Trim leading and trailing whitespace (newlines included).
+profile="${content#"${content%%[![:space:]]*}"}"
+profile="${profile%"${profile##*[![:space:]]}"}"
+
+known=0
+for p in "${VALID_PROFILES[@]}"; do
+  [ "$profile" = "$p" ] && known=1
+done
+[ "$known" -eq 1 ] ||
+  die "unknown profile '$profile' in $profile_file; valid profiles: ${VALID_PROFILES[*]}"
+
+command -v home-manager >/dev/null 2>&1 || die "home-manager is not on PATH"
+
+flake="$checkout#$profile"
+echo "profile: $profile (from $profile_file)"
+echo "flake:   $flake"
+
+if [ "$mode" = build ]; then
+  home-manager build --flake "$flake" "$@"
+  exit 0
+fi
+
+home-manager switch --flake "$flake" "$@"
+# sed reads to EOF, so a long listing never dies of SIGPIPE under pipefail.
+generation="$(home-manager generations | sed -n 1p)" || generation=""
+echo "generation: ${generation:-unknown}"

@@ -199,6 +199,13 @@ host), Rex on a loopback address, publication through `tailscale serve`, linger
 for the user service, and the Rex config file links. `mumbai.nix` is that module
 plus the host deltas; a numbered host imports the same module with its own name.
 
+### Switching the host you are on
+
+`just switch` reads the host's profile from `~/.config/fleet/profile` (one of
+`macbook`, `devbox`, `homelab`, `fleet`) and runs `home-manager switch --flake
+<checkout>#<profile>`, so uncommitted edits apply; `just switch-build` builds
+without activating. Logic: `scripts/switch`; test: `scripts/test-just-switch.sh`.
+
 ### The target defaults to local
 
 ```sh
