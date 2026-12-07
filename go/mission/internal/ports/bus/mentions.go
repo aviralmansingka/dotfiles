@@ -29,7 +29,8 @@ func ResolveMentions(author, text string, actors []Actor) ([]string, error) {
 	seenToken, seenID := map[string]bool{}, map[string]bool{}
 	prose(text, func(fragment string) {
 		for _, m := range mentionRe.FindAllStringSubmatch(fragment, -1) {
-			token := strings.TrimRight(m[2], ".")
+			// Trailing punctuation ends a sentence, not a name: `@alpha-` is alpha.
+			token := strings.TrimRight(m[2], ".-_")
 			if seenToken[token] {
 				continue
 			}

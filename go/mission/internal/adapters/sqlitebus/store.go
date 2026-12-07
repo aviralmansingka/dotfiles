@@ -499,7 +499,7 @@ func (s *Store) Channels(ctx context.Context, f bus.ChannelFilter) ([]bus.Channe
 		}
 	}
 	var where []string
-	args := []any{f.Actor, f.Actor}
+	args := []any{f.Actor, f.Actor, f.Actor}
 	if f.Prefix != "" {
 		p := strings.TrimSuffix(f.Prefix, "/")
 		where = append(where, "(c.path = ? OR substr(c.path, 1, ?) = ?)")
@@ -516,7 +516,7 @@ func (s *Store) Channels(ctx context.Context, f bus.ChannelFilter) ([]bus.Channe
 	COALESCE((SELECT MAX(id) FROM messages WHERE channel = c.path), 0),
 	(SELECT COUNT(*) FROM messages WHERE channel = c.path),
 	CASE WHEN ? = '' THEN 0 ELSE (
-		SELECT COUNT(*) FROM messages WHERE channel = c.path AND id > COALESCE(
+		SELECT COUNT(*) FROM messages WHERE channel = c.path AND author <> ? AND id > COALESCE(
 			(SELECT last_read_id FROM read_positions WHERE actor = ? AND channel = c.path), 0)
 	) END
 FROM channels c `+clause+` ORDER BY c.path`, args...)

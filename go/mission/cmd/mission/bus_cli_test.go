@@ -190,14 +190,15 @@ func TestBusThreeActorConversation(t *testing.T) {
 		}
 		return got
 	}
-	if got := unread(bo, "judge"); got["m/demo/plan"] != 5 || got["m/demo/review"] != 1 || len(got) != 2 {
+	// The judge's own posts (r2 and the review channel) are never unread to them.
+	if got := unread(bo, "judge"); got["m/demo/plan"] != 4 || got["m/demo/review"] != 0 || len(got) != 2 {
 		t.Fatalf("unread before mark = %v (private ops must stay hidden)", got)
 	}
 	busOK(t, bo, "--as", "judge", "read", "m/demo/plan", "--limit", "2", "--mark")
-	if got := unread(bo, "judge"); got["m/demo/plan"] != 3 || got["m/demo/review"] != 1 {
+	if got := unread(bo, "judge"); got["m/demo/plan"] != 2 || got["m/demo/review"] != 0 {
 		t.Fatalf("unread after partial mark = %v", got)
 	}
-	if got := unread(ana, "captain"); got["m/demo/plan"] != 5 {
+	if got := unread(ana, "captain"); got["m/demo/plan"] != 3 {
 		t.Fatalf("another actor's unread = %v", got)
 	}
 	busOK(t, bo, "--as", "judge", "read", "m/demo/", "--mark")
@@ -239,5 +240,67 @@ func TestBusUsageErrors(t *testing.T) {
 	out := captureStdout(t, func() { execute([]string{"read", "--help"}) })
 	if !strings.Contains(out, "mission read [CHANNEL|CHANNEL/|ID]") {
 		t.Fatalf("read --help = %s", out)
+	}
+}
+
+// TestBusReadMarkNeverMarksUnshown reproduces the S02 review case: a thread
+// read with --mark must not mark newer roots of the same channel read, and a
+// filtered read advances only through the messages it showed.
+func TestBusReadMarkNeverMarksUnshown(t *testing.T) {
+	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
+	t.Setenv("MISSION_ACTOR", "")
+	id := func(m bus.Message) string { return strconv.FormatInt(m.ID, 10) }
+	unread := func() int64 {
+		for _, c := range busOK(t, "bo", "channels", "c").Data.Channels {
+			if c.Path == "c" {
+				return c.Unread
+			}
+		}
+		t.Fatal("channel c missing")
+		return 0
+	}
+	position := func() int64 {
+		chans := busOK(t, "bo", "channels", "c").Data.Channels
+		return chans[0].LastID - chans[0].Unread // valid while ids are contiguous
+	}
+	m1 := busOK(t, "ana", "post", "c", "one").Data.Message
+	m2 := busOK(t, "ana", "post", "c", "two").Data.Message
+	root := busOK(t, "ana", "post", "c", "thread root").Data.Message
+	r1 := busOK(t, "ana", "reply", id(root), "reply one").Data.Message
+	r2 := busOK(t, "ana", "reply", id(root), "reply two").Data.Message
+	n6 := busOK(t, "ana", "post", "c", "new root six").Data.Message
+	busOK(t, "ana", "post", "c", "new root seven")
+	r3 := busOK(t, "ana", "reply", id(root), "reply after the new roots").Data.Message
+	if r1.ID != 4 || r2.ID != 5 || n6.ID != 6 || r3.ID != 8 {
+		t.Fatalf("ids = %d %d %d %d", r1.ID, r2.ID, n6.ID, r3.ID)
+	}
+	// The thread read shows 3, 4, 5, 8. Messages 1 and 2 come before the
+	// thread and 6, 7 between its replies, so nothing is marked.
+	busOK(t, "bo", "read", id(root), "--mark")
+	if got := unread(); got != 8 {
+		t.Fatalf("thread read marked unshown messages: unread %d", got)
+	}
+	// A channel page through 2, then the thread: 3, 4, 5 are now contiguous.
+	busOK(t, "bo", "read", "c", "--limit", "2", "--mark")
+	if got := position(); got != m2.ID {
+		t.Fatalf("position after page = %d", got)
+	}
+	busOK(t, "bo", "read", id(root), "--mark")
+	if got := position(); got != r2.ID {
+		t.Fatalf("position after thread = %d, want %d (6 and 7 stay unread)", got, r2.ID)
+	}
+	if got := unread(); got != 3 {
+		t.Fatalf("unread = %d, want 6, 7, 8", got)
+	}
+	// A filtered read that skips 6 cannot pass it; an --after read that skips
+	// past the position cannot either.
+	busOK(t, "bo", "read", "c", "--text", "seven", "--mark")
+	busOK(t, "bo", "read", "c", "--after", id(n6), "--mark")
+	if got := position(); got != r2.ID {
+		t.Fatalf("position after skipping reads = %d", got)
+	}
+	busOK(t, "bo", "read", "c", "--after", id(m1), "--mark")
+	if got := unread(); got != 0 {
+		t.Fatalf("full read left %d unread", got)
 	}
 }

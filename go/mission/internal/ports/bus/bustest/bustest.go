@@ -426,12 +426,20 @@ func channelReadPositions(t *testing.T, f Factory) {
 	if got := counts("bo"); !eq(got, []int64{1, 0}) {
 		t.Fatalf("bo unread = %v", got)
 	}
-	if got := counts("ana"); !eq(got, []int64{2, 1}) {
+	if got := counts("cy"); !eq(got, []int64{2, 1}) {
 		t.Fatalf("another actor's unread = %v", got)
 	}
+	// An actor's own posts are never unread to them.
+	if got := counts("ana"); !eq(got, []int64{0, 0}) {
+		t.Fatalf("author's own unread = %v", got)
+	}
 	post(t, s, bus.PostInput{Channel: "b", Author: "ana", Text: "after cursor"})
+	post(t, s, bus.PostInput{Channel: "b", Author: "bo", Text: "bo's own"})
 	if got := counts("bo"); !eq(got, []int64{1, 1}) {
 		t.Fatalf("unread after post = %v", got)
+	}
+	if got := counts("cy"); !eq(got, []int64{2, 3}) {
+		t.Fatalf("another actor's unread after posts = %v", got)
 	}
 	if err := s.SetReadPosition(ctx, "bo", "missing", a.ID); !errors.Is(err, bus.ErrNotFound) {
 		t.Fatalf("position in unknown channel: %v", err)

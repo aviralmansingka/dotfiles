@@ -23,7 +23,8 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
 
   --as PROFILE overrides $MISSION_ACTOR; identity is $USER/PROFILE or $USER.
   A trailing slash reads a channel and its descendants. An ID reads its thread.
-  --mark advances your read position through the last result in each channel.
+  --mark advances your read position in each channel through the messages shown,
+  stopping before any message of that channel the read did not show.
   Private channels are hidden from listings, not protected from reads or posts.
   --file supplies text (or appends it after TEXT); use a regular file up to 1 MiB.
   @profile mentions $USER/profile. Wrap literal @tokens in backticks.
@@ -147,14 +148,8 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 			return err
 		}
 		if a.Has("mark") {
-			latest := map[string]int64{}
-			for _, m := range messages {
-				latest[m.Channel] = m.ID // Messages are in increasing order.
-			}
-			for channel, id := range latest {
-				if err := s.SetReadPosition(ctx, actor, channel, id); err != nil {
-					return err
-				}
+			if err := markShown(ctx, s, actor, messages); err != nil {
+				return err
 			}
 		}
 		if len(messages) > 0 {
@@ -168,6 +163,53 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 		return nil
 	}
 	return mission.Problem("usage", "unknown bus command %q", a.At(0))
+}
+
+// markShown advances each channel's read position through the messages a
+// read showed, stopping before the first message of that channel the read did
+// not show. A filtered or paged read therefore never marks a hidden message.
+func markShown(ctx context.Context, s bus.Store, actor string, shown []bus.Message) error {
+	positions, err := s.ReadPositions(ctx, actor)
+	if err != nil {
+		return err
+	}
+	pos := map[string]int64{}
+	for _, p := range positions {
+		pos[p.Channel] = p.LastReadID
+	}
+	seen := map[int64]bool{}
+	latest := map[string]int64{}
+	var channels []string
+	for _, m := range shown {
+		seen[m.ID] = true
+		if _, ok := latest[m.Channel]; !ok {
+			channels = append(channels, m.Channel)
+		}
+		latest[m.Channel] = max(latest[m.Channel], m.ID)
+	}
+	for _, channel := range channels {
+		from := pos[channel]
+		if latest[channel] <= from {
+			continue
+		}
+		pending, err := s.Read(ctx, bus.ReadFilter{Channel: channel, After: from, Before: latest[channel] + 1})
+		if err != nil {
+			return err
+		}
+		through := from
+		for _, m := range pending {
+			if !seen[m.ID] {
+				break
+			}
+			through = m.ID
+		}
+		if through > from {
+			if err := s.SetReadPosition(ctx, actor, channel, through); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func cliPost(ctx context.Context, s bus.Store, a platform.Args, actor string) (bus.PostResult, error) {

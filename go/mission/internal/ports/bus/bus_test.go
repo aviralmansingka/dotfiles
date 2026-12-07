@@ -17,6 +17,7 @@ func TestResolveMentions(t *testing.T) {
 		"   ~~~~ examples\n~~~\n@skip\n~~~~~\n@cy/pi": "[cy/pi]",
 		"@bo\n```\n@skip":                             "[ana/bo]",
 		"literal ` before @cy/pi":                     "[cy/pi]",
+		"thanks @bo- and @cy/pi_, done @bo...":        "[ana/bo cy/pi]",
 	}
 	for in, want := range cases {
 		got, err := ResolveMentions("ana/captain", in, actors)
