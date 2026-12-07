@@ -18,8 +18,9 @@
   # OpenBao access file (see the S05 runbook).
   fleet.pi.openGatewayKvPath = "shared/opengateway";
 
-  # No sops file: no layer this host imports declares a secret, and .sops.yaml
-  # has no rule for a devbox file. When the devbox needs one, add
-  # secrets/devbox.yaml with its own creation rule and set
-  # `sops.defaultSopsFile = ../../secrets/devbox.yaml;` here.
+  # This host's secrets file: the OpenBao access file and nothing else
+  # (scripts/test-sops-secrets.py). The .sops.yaml rule carries the admin key
+  # plus the devbox's own age identity; `just bao-rotate devbox` refreshes it.
+  sops.defaultSopsFile = ../../secrets/devbox.yaml;
+  sops.secrets."openbao-approle.json".mode = "0400";
 }

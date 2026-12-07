@@ -255,8 +255,13 @@ in layer"
 # targets the baseline lacks, read by evaluation. A step that changes the
 # homelab on purpose re-baselines it and updates this pin with it.
 HOMELAB_BASELINE=tests/nix-baseline/remote.json
-HOMELAB_DELTA='{"from":"remote","add":{"packages":["chromium","google-cloud-sdk","playwright-mcp"],"sessionVariables":{"CHROME_PATH":"/nix/store/chromium-156.0.8078.79/bin/chromium","FLEET_HOST_CLASS":"remote"}},"remove":{"homeFiles":[".agents/skills/terminal-browser"],"packages":["google-chrome","stow"],"sessionVariables":["FLEET_PROFILE"]}}'
+HOMELAB_DELTA='{"from":"remote","add":{"packages":["chromium","google-cloud-sdk","playwright-mcp"],"sessionVariables":{"CHROME_PATH":"/nix/store/chromium-156.0.8078.79/bin/chromium","FLEET_HOST_CLASS":"remote"},"sopsSecrets":{"openbao-approle.json":"./secrets/homelab.yaml"}},"remove":{"homeFiles":[".agents/skills/terminal-browser"],"packages":["google-chrome","stow"],"sessionVariables":["FLEET_PROFILE"]}}'
 PI_DAEMONS=(pi-stt-worker pi-telegram pi-whatsapp whatsapp-bridge vault-auto-sync)
+# Every workstation gets its own OpenBao access file through sops-nix, so the
+# devbox may carry sops-nix's unit (WantedBy default.target) and that one secret;
+# nothing else of the control plane.
+DEVBOX_HOST_UNITS='["sops-nix.service"]'
+DEVBOX_HOST_SECRETS='["openbao-approle.json"]'
 
 # What a layer stack declares on x86_64-linux: package names, every systemd
 # user unit with its WantedBy, and sops secret names.
@@ -665,18 +670,18 @@ if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
     got="$(jq -r --arg p "$pat" '.devbox.systemdUserUnits | keys | map(select(startswith($p))) | join(", ")' "$D")"
     if [ -z "$got" ]; then pass "(3) devbox: no $pat unit"; else fail "(3) devbox: declares $pat unit(s): $got"; fi
   done
-  got="$(jq -r --slurpfile st "$ST" '
-    (($st[0].controlPlane.units | keys) - ($st[0].workstation.units | keys)) as $cp
+  got="$(jq -r --slurpfile st "$ST" --argjson own "$DEVBOX_HOST_UNITS" '
+    (($st[0].controlPlane.units | keys) - ($st[0].workstation.units | keys) - $own) as $cp
     | .devbox.systemdUserUnits | keys | map(select(. as $u | $cp | index($u))) | join(", ")' "$D")"
   cp_units="$(jq -r '(.controlPlane.units | keys) - (.workstation.units | keys) | length' "$ST")"
   if [ -z "$got" ]; then pass "(3) devbox: none of the $cp_units units the control-plane layer declares"; else fail "(3) devbox: declares control-plane unit(s): $got"; fi
-  got="$(jq -r --slurpfile st "$ST" '
-    ($st[0].controlPlane.secrets - $st[0].workstation.secrets) as $cp
+  got="$(jq -r --slurpfile st "$ST" --argjson own "$DEVBOX_HOST_SECRETS" '
+    ($st[0].controlPlane.secrets - $st[0].workstation.secrets - $own) as $cp
     | .devbox.sopsSecrets | keys | map(select(. as $s | $cp | index($s))) | join(", ")' "$D")"
   cp_secrets="$(jq -r '.controlPlane.secrets - .workstation.secrets | length' "$ST")"
   if [ -z "$got" ]; then pass "(3) devbox: none of the $cp_secrets sops secrets the control-plane layer declares"; else fail "(3) devbox: declares control-plane sops secret(s): $got"; fi
-  got="$(jq -r '.devbox.systemdUserUnits | to_entries | map(select(.value | length > 0) | "\(.key) (WantedBy \(.value | join(" ")))") | join(", ")' "$D")"
-  if [ -z "$got" ]; then pass "(3) devbox: no user unit has a WantedBy"; else fail "(3) devbox: user unit(s) with a WantedBy: $got"; fi
+  got="$(jq -r --argjson own "$DEVBOX_HOST_UNITS" '.devbox.systemdUserUnits | to_entries | map(select(.value | length > 0) | select(.key as $k | $own | index($k) | not) | "\(.key) (WantedBy \(.value | join(" ")))") | join(", ")' "$D")"
+  if [ -z "$got" ]; then pass "(3) devbox: no user unit has a WantedBy (beyond its own sops-nix)"; else fail "(3) devbox: user unit(s) with a WantedBy: $got"; fi
   got="$(jq -r '.workstation.units | to_entries | map(select(.value | length > 0) | "\(.key) (WantedBy \(.value | join(" ")))") | join(", ")' "$ST")"
   if [ -z "$got" ]; then pass "(3) workstation layer: no user unit has a WantedBy"; else fail "(3) workstation layer: user unit(s) with a WantedBy: $got"; fi
 

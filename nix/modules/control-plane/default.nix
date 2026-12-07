@@ -94,6 +94,9 @@ in
       # key that is not declared is simply ignored; the owner drops both in one
       # change.
       sops.secrets = {
+        # The host's OpenBao AppRole access file, minted by `just bao-rotate homelab`;
+        # bao-exec reads it to fetch every daemon's env from KV.
+        "openbao-approle.json".mode = "0400";
         "pi-stt-worker.env".mode = "0400";
         "pi-telegram.env".mode = "0400";
         "pi-whatsapp.env".mode = "0400";

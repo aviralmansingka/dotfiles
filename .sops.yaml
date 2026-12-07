@@ -16,6 +16,8 @@
 #              retired: host-key material is no longer fleet identity, so a
 #              compromise of the login user no longer yields the host's SSH key
 #              and the SSH key's exposure no longer yields the secrets.
+#   devbox     a machine-local age identity minted on the devbox the same way
+#              (aviral's ~/.config/sops/age/keys.txt, 0600, never committed).
 #
 # A host is added by appending its recipient to its rule and running
 # `just secrets-rotate secrets/<host>.yaml` (sops updatekeys), then editing.
@@ -27,3 +29,7 @@ creation_rules:
     age: >-
       age1pnuqwh5esr7cfz6q7re5xf8rjch47twtrmfpgxtgsgclf9h50edshlf3hg,
       age12yxjvnql2ecdrsd9jz465zhs3n6expd79jzksjf2ntjhxmsry90qmv85my
+  - path_regex: (^|/)secrets/devbox\.yaml$
+    age: >-
+      age1pnuqwh5esr7cfz6q7re5xf8rjch47twtrmfpgxtgsgclf9h50edshlf3hg,
+      age1dt7sfz7l8zyelfpu77e97tqs4wr4e83yxqkdp0chdff34a45fy7s8scs97
