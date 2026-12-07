@@ -133,7 +133,8 @@ systemd user units (WantedBy):
    Expected: exit 0. Any difference must be confined to `remote-mumbai`, coming from the real
    rex module's own files or packages. If there is one, re-baseline with
    `FLEET_REX_STUB=0 scripts/nix-profile-dump --write tests/nix-baseline remote-mumbai` and
-   update the stub to match.
+   update the stub to match. (S04 replaced `remote-mumbai` with the `fleet` output; its baseline
+   is `tests/nix-baseline/fleet.json`, so the re-baseline target is now `fleet`.)
 
 ## Noted for later steps
 

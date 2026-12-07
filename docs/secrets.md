@@ -5,7 +5,10 @@ expected output, and the proof that it worked. Read the architecture section
 first: the runbooks assume it.
 
 The design is recorded in the mission artifacts. This file is the operator's
-copy: what is true now, and what to type.
+copy: what is true now, and what to type. Which output and layer declares a
+secret, an access file or a KV path is in `docs/nix-profiles.md` (the four
+outputs `macbook`, `devbox`, `homelab`, `fleet`, and the control-plane layer
+that only the homelab stacks).
 
 ## The architecture, as it is
 
@@ -38,8 +41,8 @@ activation.
 
 Two consequences the runbooks rely on:
 
-- A host decrypts with the key file its profile names. The remote profile
-  names `~/.config/sops/age/keys.txt` for every Linux host
+- A host decrypts with the key file its profile names. The linux layer
+  names `~/.config/sops/age/keys.txt` for every Linux output
   (`nix/modules/linux/default.nix`), the MacBook names the same path for the
   admin key (`nix/modules/macbook/home.nix`). The SSH host key is **not** fleet
   identity any more.

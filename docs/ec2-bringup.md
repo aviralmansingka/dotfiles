@@ -119,6 +119,19 @@ prints nothing when each of them resolves into `/nix/store` instead of
 has, both enabled. The last two digests must match:
 the box then built from the same lock as the Mac's checkout.
 
+Pi is installed but fails closed on a fresh box: its wrapper reads
+`OPENGATEWAY_API_KEY` through `bao-exec`, and the box has no OpenBao access
+file until the provisioner's approle step (`docs/provisioning.md` §2). So check
+the build, and expect the refusal:
+
+```sh
+ssh probe 'readlink -f "$(command -v pi)"'   # /nix/store/…-pi-coding-agent-<version>/bin/pi
+ssh probe 'pi --version; echo exit=$?'        # bao-exec: …: cannot read the credential file …/openbao-approle.json (missing or unreadable); not running …/bin/node, exit=65
+```
+
+`pi --version` prints the version, exit 0, only once the access file exists and
+`secret/shared/opengateway` is written.
+
 ## Step 5 — Later changes: `just switch` on the box
 
 ```sh
