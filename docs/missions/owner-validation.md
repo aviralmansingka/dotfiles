@@ -265,13 +265,17 @@ find ~ -maxdepth 4 -type l -lname '*dotfiles/*' -not -path "$HOME/dotfiles/*"
 - `find … -lname '*dotfiles/*' -not -path "$HOME/dotfiles/*"`: lists every symlink in your home that
   still points into the checkout. Expect **no output**. Anything listed is a stow leftover: remove it.
 - Old Home Manager generations may have linked a whole **directory** into their read-only
-  `home-manager-files` store path (seen on the homelab: `~/.pi/agent/extensions`). The new profile
-  links files *inside* such a directory and fails with `ln: … Permission denied`. List them, and
-  remove each directory link with a plain `rm <path>` (no `-r`, no trailing slash: removes only the
-  link; the switch recreates a real directory):
+  `home-manager-files` store path (seen on the homelab: `~/.pi/agent/{extensions,prompts,themes}`,
+  `~/.agents/skills/…`). The new profile links files *inside* such a directory (or `-b` tries to back
+  one up there) and fails with `Permission denied`. List every such directory link, check the list,
+  then remove the links (only the links: plain `rm`, the store is untouched; the switch recreates
+  real directories):
   ```sh
-  find ~/.pi -maxdepth 3 -type l -lname '/nix/store/*-home-manager-files/*' -printf '%p -> %l\n'
+  find ~ -maxdepth 5 -xdev -type l -lname '/nix/store/*-home-manager-files/*' -xtype d -printf '%p -> %l\n'
+  find ~ -maxdepth 5 -xdev -type l -lname '/nix/store/*-home-manager-files/*' -xtype d -print0 | xargs -0 -r rm
   ```
+  `-xtype d` keeps only links whose target is a directory; file links are fine and Home Manager
+  replaces them itself.
 - Between this step and H5 the homelab has no dotfile links (nvim/tmux/git config gone). Daemons are
   unaffected: units come from the Nix profile, not stow. Keep going without a long pause.
 
