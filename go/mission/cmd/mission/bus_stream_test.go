@@ -19,7 +19,14 @@ import (
 // missionProcess runs execute on the JSON argv in this variable and exits.
 const helperArgv = "MISSION_TEST_HELPER_ARGV"
 
+// cliMode makes the test binary act as the mission CLI on its own argv, so a
+// shell script can run it as `mission` (see TestSkillCommsLoopRuns).
+const cliMode = "MISSION_TEST_AS_CLI"
+
 func TestMain(m *testing.M) {
+	if os.Getenv(cliMode) == "1" {
+		os.Exit(execute(os.Args[1:]))
+	}
 	if raw := os.Getenv(helperArgv); raw != "" {
 		var argv []string
 		if err := json.Unmarshal([]byte(raw), &argv); err != nil {

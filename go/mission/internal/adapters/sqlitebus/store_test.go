@@ -75,6 +75,7 @@ func TestMigrationsAreForwardOnlyAndIdempotent(t *testing.T) {
 	}
 }
 
+// TestCursorWithGap stays in the adapter because the port cannot create an id gap (a failed post rolls its id back), so the gap is made by editing sqlite_sequence directly.
 func TestCursorWithGap(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
 	ctx := context.Background()

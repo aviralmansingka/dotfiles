@@ -22,10 +22,12 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
   mission reply ID TEXT [same options as post]
   mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
       [--text S] [--after ID] [--before ID] [--limit N] [--mark]
-  mission tail [CHANNEL|CHANNEL/|ID] [read filters] [--after ID | --last N] [--json]
+  mission tail [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
+      [--text S] [--after ID | --last N] [--json]
       Stream matching messages until interrupted: one text line each, or one
       JSON message per line with --json. Starts at the newest message.
-  mission wait [CHANNEL|CHANNEL/|ID] [read filters] [--after ID] [--timeout 30m]
+  mission wait [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
+      [--text S] [--after ID] [--timeout 30m]
       Block until a matching message exists after the cursor (default: now) and
       print it; data.next waits for the one after it. Exits 1 on timeout.
   mission inbox [--unread] [--reason mention|thread|channel] [--wait D]
