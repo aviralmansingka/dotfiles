@@ -99,6 +99,31 @@ Each break was reverted afterwards, and the suites were green again.
 | `EnvironmentFile = %h/.config/sops-nix/secrets/pi-telegram.env` restored on pi-telegram | bao-units exit 1 (`pi-telegram: no EnvironmentFile`, `no unit … EnvironmentFile under sops-nix`). sops-secrets exit 1 (`pi-telegram.env is pending owner deletion but still consumed by nix/services/default.nix:182`). |
 | The outer layer stops passing `BAO_EXEC_ADDR` to an inner bao-exec | bao-exec exit 1: `FAIL nested … exit 64 … neither BAO_EXEC_ADDR nor BAO_ADDR is set` |
 
+### Re-run after merging main (#635 and #639, the layer split)
+
+#639 moved the homelab module to `nix/modules/control-plane/default.nix` and Pi to `nix/modules/linux/pi.nix`. S04's changes are ported to both.
+
+- The daemons keep main's enablement model: `fleet.controlPlane.piDaemons.enable` adds `WantedBy`.
+- `scripts/test-bao-units.py` now evaluates `homeConfigurations.homelab`. It also asserts that `pi-stt-worker`, `pi-telegram` and `pi-whatsapp` are `WantedBy=default.target` there, and that the semianalysis timer is `timers.target`. On devbox none are enabled.
+
+Every command below exited 0:
+
+| Command | Tail |
+|---|---|
+| `python3 scripts/test-sops-secrets.py` (+ `--selftest`) | `5 check(s) passed`; `16/16` |
+| `STRICT=1 scripts/test-bao-exec.sh` | `75 passed, 0 failed` |
+| `STRICT=1 bash scripts/test-bao-hosts.sh` | `102 passed, 0 failed` |
+| `FLEET_REX_STUB=1 STRICT=1 python3 scripts/test-bao-units.py` | `64 passed, 0 failed` |
+| `python3 scripts/test-pi-stt.py`, `test-semianalysis-sync.py`, pi/bin unittests | ok, `11 passed`, `OK` |
+| `bash scripts/test-provision.sh` | `7 pass, 0 fail` |
+| `python3 scripts/test-repo-parity.py` | `3/3 checks passed` |
+| `python3 scripts/test-tasktrace.py` | `6/6` |
+| `FLEET_REX_STUB=1 scripts/nix-profile-dump --check tests/nix-baseline` | `OK (devbox, homelab, macbook, remote-mumbai, remote-probe)`, no baseline delta |
+| `bash scripts/test-nix-layers.sh layers` / `core` | `15 passed` / `18 passed` |
+| `bash scripts/test-pi-dev.sh`, `test-openbao-listeners.py`, `test-child-stdio.py`, `test-rataflow.py`, `test-pi-live-config.mjs` | all pass |
+
+`test-pi-live-config.mjs` needed GNU Stow on PATH, which this container lacks. It was run with a temporary stow from nixpkgs.
+
 ## Owner runbook
 
 **Order:** write each KV path from stdin first, then switch, then verify live, then unset the sops key.
