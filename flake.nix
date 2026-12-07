@@ -53,12 +53,14 @@
       # Every host is a standalone Home Manager configuration: no system layer,
       # no NixOS, no macOS system module.
       homeConfigurations = {
-        remote = fleet.mkRemote "homelab";
-        remote-devbox = fleet.mkRemote "devbox";
-        remote-probe = fleet.mkRemote "probe";
-        # The Mumbai EC2 box: the fleet's Rex server host. Same shared remote
-        # profile plus the Rex home-manager module.
-        remote-mumbai = fleet.mkRemote "mumbai";
+        # core + linux + workstation + control-plane (nix/lib/fleet.nix).
+        homelab = fleet.mkLinux "homelab";
+        # core + linux + workstation: the homelab minus the control plane.
+        devbox = fleet.mkLinux "devbox";
+        remote-probe = fleet.mkLinux "probe";
+        # The Mumbai EC2 box: the fleet's Rex server host. The probe's layers
+        # plus the Rex home-manager module.
+        remote-mumbai = fleet.mkLinux "mumbai";
         macbook = fleet.mkHome "macbook";
       };
 
@@ -75,6 +77,6 @@
 
       # Each layer evaluated on its own, per system, for
       # scripts/test-nix-layers.sh. Never deployed: no host names one.
-      fleet.layers = lib.mapAttrs (_: mk: lib.genAttrs fleet.layerSystems mk) fleet.layers;
+      fleet.layers = lib.mapAttrs (_: l: lib.genAttrs l.systems (fleet.mkLayer l.modules)) fleet.layers;
     };
 }

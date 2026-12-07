@@ -372,7 +372,7 @@ in
       default = "%h/.config/sops-nix/secrets/fleet-provision-postgres.env";
       description = ''
         sops-deployed KEY=value file holding FLEET_POSTGRES_PASSWORD. Declared as a
-        sops secret in nix/modules/remote/homelab.nix with mode 0400.
+        sops secret in nix/modules/control-plane/default.nix with mode 0400.
       '';
     };
 

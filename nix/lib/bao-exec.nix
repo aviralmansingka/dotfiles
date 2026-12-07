@@ -1,6 +1,6 @@
 # How a consumer reads a secret through `bao-exec` (nix/packages/bao-exec):
 # the address, and the systemd shape a unit that does so takes. Mission
-# openbao-secret-delivery, S03. The Pi wrapper (nix/modules/remote/pi.nix) uses
+# openbao-secret-delivery, S03. The Pi wrapper (nix/modules/linux/pi.nix) uses
 # `addr`; S04 moves the pi-* daemons onto `service`.
 #
 #   baoExec = import ../lib/bao-exec.nix { inherit lib pkgs; };

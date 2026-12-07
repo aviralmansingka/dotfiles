@@ -16,7 +16,7 @@ copy: what is true now, and what to type.
 | admin identity | this Mac, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, recipient `age1pnuqwh5esr7cfz6q7re5xf8rjch47twtrmfpgxtgsgclf9h50edshlf3hg` |
 | lab identity | the homelab, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, `avirus:avirus`, recipient `age12yxjvnql2ecdrsd9jz465zhs3n6expd79jzksjf2ntjhxmsry90qmv85my` |
 | probe identity | minted by cloud-init on first boot (`ops/terraform/probe.tf`), `~/.config/sops/age/keys.txt`, 0600, owner `ubuntu`; its recipient is not in `.sops.yaml` yet |
-| Consumer secrets | `pi-stt-worker.env` (229 B), `pi-telegram.env` (1448 B), `pi-whatsapp.env` (390 B) — keys of `secrets/homelab.yaml`, declared in `nix/modules/remote/homelab.nix` with `mode = "0400"` |
+| Consumer secrets | `pi-stt-worker.env` (229 B), `pi-telegram.env` (1448 B), `pi-whatsapp.env` (390 B) — keys of `secrets/homelab.yaml`, declared in `nix/modules/control-plane/default.nix` with `mode = "0400"` |
 | Guard | `just secrets-check` — offline, key-free, no sops binary |
 | CI guard | `scripts/test-sops-secrets.py` (see `docs/ci-tests/sops-secrets.md`) |
 
@@ -41,7 +41,7 @@ Two consequences the runbooks rely on:
 
 - A host decrypts with the key file its profile names. The remote profile
   names `~/.config/sops/age/keys.txt` for every Linux host
-  (`nix/modules/remote/default.nix`), the MacBook names the same path for the
+  (`nix/modules/linux/default.nix`), the MacBook names the same path for the
   admin key (`nix/modules/macbook/home.nix`). The SSH host key is **not** fleet
   identity any more.
 - **Editing a secrets file changes nothing on a host** until the next

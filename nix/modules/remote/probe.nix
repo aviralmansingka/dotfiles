@@ -6,8 +6,8 @@
 
 {
   # Nothing on a fresh box has the runtime state the user units need, so the
-  # units ship as files and stay unenabled.
-  fleet.services.enableUnits = false;
+  # profile stacks no control-plane layer (nix/lib/fleet.nix): the units ship
+  # as files and stay unenabled.
 
   home.username = lib.mkDefault "ubuntu";
   home.homeDirectory = lib.mkDefault "/home/ubuntu";

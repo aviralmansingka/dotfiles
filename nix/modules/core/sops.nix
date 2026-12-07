@@ -8,7 +8,7 @@
 #
 # Where the identity lives is per profile, because it differs — but both name a
 # `sops.age.keyFile` at ~/.config/sops/age/keys.txt: a Linux host the age form of
-# its SSH host key (nix/modules/remote/default.nix), the MacBook the admin age
+# its SSH host key (nix/modules/linux/default.nix), the MacBook the admin age
 # key (nix/modules/macbook/home.nix). Nothing is set here on purpose:
 # sops-install-secrets fails the whole activation when the file it names is
 # missing, so only a module that knows the machine holds the key may name it.

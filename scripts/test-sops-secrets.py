@@ -16,7 +16,9 @@ What it locks, in the order it runs:
      file, the admin recipient on every rule, no plaintext value.
   4. Every `sops.secrets.<name>` a Nix module declares has a matching
      top-level key in the secrets file that module references through
-     `sops.defaultSopsFile` (its own, or one it reaches through `imports`).
+     `sops.defaultSopsFile` (its own, or one it reaches through `imports`; for
+     a layer under nix/modules/<layer>, the file of every host nix/lib/fleet.nix
+     stacks that layer on).
      This is the gap the build catches only on a Linux host:
      `sops-install-secrets -check-mode=sopsfile` refuses a declared key that is
      absent, so a Mac-only edit looks fine until the deploy.
@@ -351,6 +353,40 @@ def referenced_sops_files(module):
     return found
 
 
+# One Linux host in nix/lib/fleet.nix: `<host> = { layers = [ ... ]; module = <expr>; };`
+HOST_ENTRY = re.compile(
+    r"(\w[\w-]*)\s*=\s*\{\s*layers\s*=\s*\[([^\]]*)\];\s*module\s*=\s*([^;]+);"
+)
+
+
+def stacking_hosts(module, root=None):
+    """[host module] for every host nix/lib/fleet.nix stacks `module`'s layer on.
+
+    A layer (nix/modules/<layer>/default.nix) declares secrets but never names a
+    secrets file: the host file does, and the constructor stacks the two. So the
+    file a layer's secrets live in is the one each stacking host names.
+    """
+    root = root or ROOT
+    fleet = root / "nix" / "lib" / "fleet.nix"
+    module = module.resolve()
+    if not fleet.is_file() or module.name != "default.nix":
+        return []
+    layer_dir = module.parent
+    if layer_dir.parent != (root / "nix" / "modules").resolve():
+        return []
+    hosts = []
+    for _name, layers, expr in HOST_ENTRY.findall(fleet.read_text()):
+        if layer_dir.name not in re.findall(r'"([^"]+)"', layers):
+            continue
+        expr = expr.strip()
+        concat = re.fullmatch(r'modules\s*\+\s*"/?([^"]+)"', expr)
+        if concat:
+            hosts.append((root / "nix" / "modules" / concat.group(1)).resolve())
+        elif RELATIVE_IMPORT.fullmatch(expr):
+            hosts.append((fleet.parent / expr).resolve())
+    return hosts
+
+
 def rel(path):
     """Repo-relative posix path when it is inside the tree, else the path."""
     try:
@@ -371,6 +407,10 @@ def check_declared_names(load_yaml):
         if not names:
             continue
         files = referenced_sops_files(module)
+        if not files:
+            # A layer: its secrets live in each stacking host's file.
+            for host in stacking_hosts(module):
+                files.extend(referenced_sops_files(host))
         if not files:
             problems.append(
                 "%s: declares sops.secrets but no sops.defaultSopsFile is "
@@ -541,12 +581,12 @@ def selftest():
          "plaintext file in secrets/")
 
     def seed_missing_key(root):
-        module = root / "nix" / "modules" / "remote" / "homelab.nix"
+        module = root / "nix" / "modules" / "control-plane" / "default.nix"
         text = module.read_text()
         text = text.replace(
-            '    "pi-whatsapp.env".mode = "0400";',
-            '    "pi-whatsapp.env".mode = "0400";\n'
-            '    "pi-slack-mcp.env".mode = "0400";',
+            '        "pi-whatsapp.env".mode = "0400";',
+            '        "pi-whatsapp.env".mode = "0400";\n'
+            '        "pi-slack-mcp.env".mode = "0400";',
         )
         module.write_text(text)
 

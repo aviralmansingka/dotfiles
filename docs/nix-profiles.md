@@ -11,12 +11,14 @@ One flake. Exactly two profiles. No third profile, and no profile per host.
 
 | Profile | Hosts | Built with | Purpose |
 | --- | --- | --- | --- |
-| `remote` | homelab, devbox | Home Manager (`homeConfigurations.remote`) | One shared user environment for both Ubuntu hosts |
+| `remote` | homelab, devbox | Home Manager (`homeConfigurations.homelab`, `homeConfigurations.devbox`) | One shared user environment for both Ubuntu hosts |
 | `macbook` | every MacBook the owner has | nix-darwin plus Home Manager (`darwinConfigurations.macbook`) | One system and user environment that reproduces the live Mac |
 
-The two hosts of the `remote` profile share the profile output. A small per-host
-module carries only the differences a live inventory proves. Nothing else about
-a host is declared per host.
+The two hosts of the `remote` profile share the same layers (`nix/lib/fleet.nix`):
+`devbox` is core + linux + workstation, and `homelab` adds the control-plane
+layer on top. A small host file (`nix/hosts/<host>.nix`) carries only the
+username, home directory and secrets file. Nothing else about a host is
+declared per host.
 
 The `macbook` profile is not per machine either. A second MacBook gets the same
 profile; a real difference becomes a per-host module entry, with the evidence
@@ -238,7 +240,9 @@ the crate has to be part of the flake's own tree to be built by it.
 | `flake.nix`, `flake.lock` | inputs and the profile outputs |
 | `nix/lib/fleet.nix` | profile constructors |
 | `nix/modules/core` | code every profile imports |
-| `nix/modules/remote`, `nix/modules/remote/<host>.nix` | the shared Linux profile and its per-host deltas |
+| `nix/modules/linux`, `nix/modules/workstation`, `nix/modules/control-plane` | the Linux layers, stacked per host by `nix/lib/fleet.nix` |
+| `nix/hosts/<host>.nix` | homelab and devbox: username, home directory, secrets file |
+| `nix/modules/remote` | the probe and Mumbai host files and `rex-host.nix` |
 | `nix/modules/macbook` | the MacBook's Home Manager user layer |
 | `nix/pkgs/rataflow-view.nix` | the crate as a package |
 

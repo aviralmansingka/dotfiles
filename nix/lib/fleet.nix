@@ -36,7 +36,7 @@ let
     rexFlake = rex;
   };
 
-  # Every host that is not a Linux `remote` profile: the system its packages are
+  # Every host that is not a Linux layer stack: the system its packages are
   # built for, and the one module that carries the host delta. A standalone Home
   # Manager configuration has no system layer to put anything else in, so this
   # stays a small explicit table rather than a hierarchy.
@@ -48,7 +48,43 @@ let
   };
 in
 rec {
-  mkRemote =
+  # A Linux host is a stack of layers plus one host file. The layers, in the
+  # order they are stacked:
+  #
+  #   core           nix/modules/core           every host, macOS included
+  #   linux          nix/modules/linux          every Linux host
+  #   workstation    nix/modules/workstation    a box a person works on; user
+  #                                             units shipped with no WantedBy
+  #   control-plane  nix/modules/control-plane  the homelab only: OpenBao,
+  #                                             provisioning, the Pi daemons
+  #
+  # The host file carries only what this host proves different (username,
+  # home, secrets file). No layer imports another, so the stack is written
+  # out here and `layers` below can evaluate each one on its own stack.
+  linuxHosts = {
+    homelab = {
+      layers = [ "core" "linux" "workstation" "control-plane" ];
+      module = ../hosts/homelab.nix;
+    };
+    devbox = {
+      layers = [ "core" "linux" "workstation" ];
+      module = ../hosts/devbox.nix;
+    };
+    # The probe and Mumbai keep their pre-layer shape until the generic fleet
+    # output replaces them.
+    probe = {
+      layers = [ "core" "linux" "workstation" ];
+      module = modules + "/remote/probe.nix";
+    };
+    mumbai = {
+      layers = [ "core" "linux" "workstation" ];
+      module = modules + "/remote/mumbai.nix";
+    };
+  };
+
+  layerModule = name: modules + "/${name}";
+
+  mkLinux =
     host:
     home-manager.lib.homeManagerConfiguration {
       # google-chrome is unfree. The flag belongs where pkgs is instantiated,
@@ -62,15 +98,12 @@ rec {
       extraSpecialArgs = crateArgs;
       modules = [
         # Fleet secrets: the Home Manager module owns decryption at activation,
-        # and nix/modules/core/sops.nix says where the age identity is.
+        # nix/modules/core/sops.nix and nix/modules/linux say where the age
+        # identity is.
         sops-nix.homeManagerModules.sops
-        # Shared user environment: shell, editor defaults, common CLI tools.
-        (modules + "/core")
-        # Everything the two Linux hosts agree on.
-        (modules + "/remote")
-        # Only what this host proves different, including username and home.
-        (modules + "/remote/${host}.nix")
-      ];
+      ]
+      ++ map layerModule linuxHosts.${host}.layers
+      ++ [ linuxHosts.${host}.module ];
     };
 
   # A macOS host: the same user layer as the Linux profile, built as a standalone
@@ -87,7 +120,7 @@ rec {
       extraSpecialArgs = crateArgs;
       modules = [
         # The sops module is a constructor argument, not something `core`
-        # pulls in, so it is listed here for the same reason mkRemote lists it:
+        # pulls in, so it is listed here for the same reason mkLinux lists it:
         # nix/modules/core/sops.nix sets `sops.*` options.
         sops-nix.homeManagerModules.sops
         (modules + "/core")
@@ -123,11 +156,38 @@ rec {
 
   # `base` is Home Manager and sops-nix with none of this repository's modules:
   # what a layer is measured against, since Home Manager declares a few units
-  # of its own (tray.target) on every configuration.
-  layers = {
-    base = mkLayer [ ];
-    core = mkLayer [ (modules + "/core") ];
-  };
+  # of its own (tray.target) on every configuration. Every other entry is a
+  # layer on the stack it needs (`workstation` is core + linux + workstation),
+  # so what a layer adds is the difference between its entry and the one
+  # below it. Each lists the systems it is built for: the Linux layers carry
+  # Linux-only packages and are never evaluated for the Mac.
+  layers =
+    let
+      linux = [ "x86_64-linux" ];
+      stack = names: map layerModule names;
+    in
+    {
+      base = {
+        systems = layerSystems;
+        modules = [ ];
+      };
+      core = {
+        systems = layerSystems;
+        modules = stack [ "core" ];
+      };
+      linux = {
+        systems = linux;
+        modules = stack [ "core" "linux" ];
+      };
+      workstation = {
+        systems = linux;
+        modules = stack [ "core" "linux" "workstation" ];
+      };
+      control-plane = {
+        systems = linux;
+        modules = stack [ "core" "linux" "workstation" "control-plane" ];
+      };
+    };
 
   # Every system an output is built for, once each.
   layerSystems = lib.unique (builtins.attrValues systems);
