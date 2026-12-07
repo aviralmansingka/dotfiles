@@ -79,7 +79,8 @@ const help = `mission — work that survives the agent
       [--filter ACTIVE|YOURS|READY|FAILED|DONE]
       [--handle REPO/SLUG] [--width 128] [--height 42] [--color]
 
-Global: --vault PATH (default $MISSION_VAULT or ~/vault), --json
+` + busHelp + `
+Global: --vault PATH (default $MISSION_VAULT or ~/vault), --json, --as PROFILE
 All data commands return one JSON envelope. No command specified: list missions.
 --json guarantees JSON on stdout, even in a terminal, and disables prompts.
 With --json, ui/render return the underlying mission records (use --handle
@@ -100,7 +101,8 @@ func emit(v any, e error) int {
 			key = d.Code
 		}
 		out["error"] = map[string]string{"code": key, "message": e.Error()}
-		if key == "checks_failed" && v != nil {
+		// Bus errors also carry a continuation in data.next.
+		if _, bus := v.(busResponse); v != nil && (key == "checks_failed" || bus) {
 			out["data"] = v
 		}
 		code = 1
@@ -125,6 +127,10 @@ func main() { os.Exit(execute(os.Args[1:])) }
 
 func execute(argv []string) int {
 	a, e := platform.ParseArgs(argv)
+	if isBusCommand(a.At(0)) {
+		// Chat uses its own SQLite store and never opens the mission vault.
+		return cmdBus(a, e)
+	}
 	if e != nil {
 		return emit(nil, e)
 	}

@@ -24,6 +24,7 @@ func ParseArgs(argv []string) (Args, error) {
 	values := map[string]bool{"vault": true, "checkout": true, "remote": true, "title": true, "goal": true, "step": true, "checkpoint": true, "kind": true, "from": true, "repo": true, "agent": true, "session-id": true, "session-file": true, "cwd": true, "attempt": true, "token": true, "event-id": true, "tool": true, "message": true, "note": true, "id": true, "decision": true, "actor": true, "revision": true, "view": true, "width": true, "height": true, "model": true, "pane": true, "workspace": true, "filter": true}
 	values["handle"] = true
 	values["text"] = true
+	values["as"] = true
 	for _, k := range []string{"instructions", "acceptance", "checks", "output"} {
 		values[k] = true
 	}
@@ -41,14 +42,30 @@ func ParseArgs(argv []string) (Args, error) {
 			continue
 		}
 		k, val, eq := strings.Cut(strings.TrimPrefix(v, "--"), "=")
-		if booleans[k] {
+		// Bus options are scoped to their verbs; they do not change the options
+		// accepted by existing mission commands.
+		busValue, busSwitch := false, false
+		switch a.At(0) {
+		case "post", "reply":
+			busValue = k == "file" || k == "label" || k == "idempotency-key"
+		case "read":
+			switch k {
+			case "re", "by", "label", "after", "before", "limit":
+				busValue = true
+			case "mark":
+				busSwitch = true
+			}
+		case "channels":
+			busSwitch = k == "private"
+		}
+		if booleans[k] || busSwitch {
 			if eq && val != "true" {
 				return a, mission.Problem("usage", "--%s is a switch", k)
 			}
 			a.Flags[k] = []string{"true"}
 			continue
 		}
-		if !values[k] {
+		if !values[k] && !busValue {
 			return a, mission.Problem("usage", "unknown option --%s", k)
 		}
 		if !eq {

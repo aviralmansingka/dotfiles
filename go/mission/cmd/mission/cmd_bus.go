@@ -1,0 +1,357 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strconv"
+	"strings"
+
+	"mission.local/prototype/internal/adapters/sqlitebus"
+	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/platform"
+	"mission.local/prototype/internal/ports/bus"
+)
+
+const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db, not the vault):
+  mission whoami | actors
+  mission channels [prefix] | channels create PATH [--private]
+  mission post CHANNEL|ID TEXT [--file F] [--label k=v]... [--idempotency-key K]
+  mission reply ID TEXT [same options as post]
+  mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
+      [--text S] [--after ID] [--before ID] [--limit N] [--mark]
+
+  --as PROFILE overrides $MISSION_ACTOR; identity is $USER/PROFILE or $USER.
+  A trailing slash reads a channel and its descendants. An ID reads its thread.
+  --mark advances your read position through the last result in each channel.
+  Private channels are hidden from listings, not protected from reads or posts.
+  --file supplies text (or appends it after TEXT); use a regular file up to 1 MiB.
+  @profile mentions $USER/profile. Wrap literal @tokens in backticks.
+  All bus commands return JSON. data.next continues the read.
+`
+
+type busResponse map[string]any
+
+func isBusCommand(verb string) bool {
+	switch verb {
+	case "whoami", "actors", "channels", "post", "reply", "read":
+		return true
+	}
+	return false
+}
+
+func cmdBus(a platform.Args, parseErr error) int {
+	profile := os.Getenv("MISSION_ACTOR")
+	if _, explicit := a.Flags["as"]; explicit {
+		profile = a.Get("as")
+	}
+	base := "mission"
+	if profile != "" || len(a.Flags["as"]) != 0 {
+		base += " --as " + shellQuote(profile)
+	}
+	out := busResponse{"next": base + " read"}
+	if parseErr != nil {
+		return emit(out, parseErr)
+	}
+	if a.Has("help") {
+		out["usage"] = busHelp
+		return emit(out, nil)
+	}
+	// For bus commands, -- permits positional text that starts with --.
+	a.Pos = append(a.Pos, a.Command...)
+	user := os.Getenv("USER")
+	actor := user
+	if profile != "" {
+		actor += "/" + profile
+	}
+	if strings.Contains(user, "/") || bus.ValidActor(actor) != nil {
+		return emit(out, mission.Problem("usage", "invalid actor %q; set USER and use a single profile in --as", actor))
+	}
+	if a.At(0) == "whoami" {
+		if len(a.Pos) != 1 {
+			return emit(out, mission.Problem("usage", "whoami takes no arguments"))
+		}
+		out["actor"] = actor
+		return emit(out, nil)
+	}
+
+	ctx := context.Background()
+	s, err := sqlitebus.OpenDefault(ctx)
+	if err != nil {
+		return emit(out, busCLIError(err))
+	}
+	defer s.Close()
+	return emit(out, busCLIError(runBus(ctx, s, a, actor, base, out)))
+}
+
+func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
+	switch a.At(0) {
+	case "actors":
+		if len(a.Pos) != 1 {
+			return mission.Problem("usage", "actors takes no arguments")
+		}
+		actors, err := s.Actors(ctx)
+		if err == nil {
+			out["actors"] = jsonList(actors)
+		}
+		return err
+	case "channels":
+		if a.At(1) == "create" {
+			if len(a.Pos) != 3 {
+				return mission.Problem("usage", "channels create PATH [--private]")
+			}
+			path := a.At(2)
+			if err := s.CreateChannel(ctx, path, a.Has("private"), actor); err != nil {
+				return err
+			}
+			out["channel"], out["next"] = path, base+" read "+shellQuote(path)
+			return nil
+		}
+		if len(a.Pos) > 2 || a.Has("private") {
+			return mission.Problem("usage", "channels [prefix]; use --private only with channels create")
+		}
+		prefix := strings.TrimSuffix(a.At(1), "/")
+		if a.At(1) != "" {
+			if err := bus.ValidChannel(prefix); err != nil {
+				return err
+			}
+		}
+		channels, err := s.Channels(ctx, bus.ChannelFilter{Prefix: prefix, Actor: actor})
+		if err == nil {
+			out["channels"] = jsonList(channels)
+			if prefix != "" {
+				out["next"] = base + " read " + shellQuote(prefix+"/")
+			}
+		}
+		return err
+	case "post", "reply":
+		p, err := cliPost(ctx, s, a, actor)
+		if err != nil {
+			return err
+		}
+		target := shellQuote(p.Message.Channel)
+		if p.Message.Re != 0 {
+			target = strconv.FormatInt(p.Message.Re, 10)
+		}
+		out["message"], out["duplicate"] = p.Message, p.Duplicate
+		out["next"] = base + " read " + target + " --after " + strconv.FormatInt(p.Message.ID, 10)
+		return nil
+	case "read":
+		f, err := cliReadFilter(a)
+		if err != nil {
+			return err
+		}
+		out["next"] = readNext(base, a, f)
+		messages, err := s.Read(ctx, f)
+		if err != nil {
+			return err
+		}
+		if a.Has("mark") {
+			latest := map[string]int64{}
+			for _, m := range messages {
+				latest[m.Channel] = m.ID // Messages are in increasing order.
+			}
+			for channel, id := range latest {
+				if err := s.SetReadPosition(ctx, actor, channel, id); err != nil {
+					return err
+				}
+			}
+		}
+		if len(messages) > 0 {
+			if f.Before > 0 && f.After == 0 {
+				f.Before = messages[0].ID
+			} else {
+				f.After = messages[len(messages)-1].ID
+			}
+		}
+		out["messages"], out["next"] = jsonList(messages), readNext(base, a, f)
+		return nil
+	}
+	return mission.Problem("usage", "unknown bus command %q", a.At(0))
+}
+
+func cliPost(ctx context.Context, s bus.Store, a platform.Args, actor string) (bus.PostResult, error) {
+	var zero bus.PostResult
+	target, text := a.At(1), a.At(2)
+	if target == "" || len(a.Pos) > 3 || (len(a.Pos) < 3 && !a.Has("file")) {
+		return zero, mission.Problem("usage", "%s CHANNEL|ID TEXT (or --file F)", a.At(0))
+	}
+	if _, supplied := a.Flags["file"]; supplied {
+		body, err := platform.BoundedFile(a.Get("file"), 1<<20)
+		if err != nil {
+			return zero, err
+		}
+		if text != "" {
+			text += "\n"
+		}
+		text += string(body)
+	}
+	in := bus.PostInput{Author: actor, Text: text, IdempotencyKey: a.Get("idempotency-key")}
+	if a.At(0) == "reply" || decimal(target) {
+		id, err := positiveID(target, "message id")
+		if err != nil {
+			return zero, err
+		}
+		thread, err := s.Read(ctx, bus.ReadFilter{Thread: id, Limit: 1})
+		if err != nil {
+			return zero, err
+		}
+		in.Re = thread[0].ID
+		if a.At(0) == "reply" {
+			in.ReplyTo = id
+		}
+	} else {
+		in.Channel = target
+	}
+	_, labels, err := busLabels(a.Flags["label"], false)
+	if err != nil {
+		return zero, err
+	}
+	in.Labels = labels
+	actors, err := s.Actors(ctx)
+	if err != nil {
+		return zero, err
+	}
+	in.Mentions, err = bus.ResolveMentions(actor, text, actors)
+	if err != nil {
+		return zero, err
+	}
+	return s.Post(ctx, in)
+}
+
+func cliReadFilter(a platform.Args) (bus.ReadFilter, error) {
+	f := bus.ReadFilter{Author: a.Get("by"), Text: a.Get("text")}
+	if len(a.Pos) > 2 {
+		return f, mission.Problem("usage", "read [CHANNEL|CHANNEL/|ID]")
+	}
+	target := a.At(1)
+	switch {
+	case decimal(target):
+		if _, has := a.Flags["re"]; has {
+			return f, mission.Problem("usage", "use either a positional thread id or --re ID, not both")
+		}
+		id, err := positiveID(target, "thread id")
+		if err != nil {
+			return f, err
+		}
+		f.Thread = id
+	case strings.HasSuffix(target, "/"):
+		f.Prefix = strings.TrimSuffix(target, "/")
+		if err := bus.ValidChannel(f.Prefix); err != nil {
+			return f, err
+		}
+	case target != "":
+		f.Channel = target
+		if err := bus.ValidChannel(f.Channel); err != nil {
+			return f, err
+		}
+	}
+	if _, has := a.Flags["by"]; has {
+		if err := bus.ValidActor(f.Author); err != nil {
+			return f, err
+		}
+	}
+	for _, opt := range []struct {
+		name string
+		dest *int64
+	}{{"re", &f.Thread}, {"after", &f.After}, {"before", &f.Before}} {
+		if _, has := a.Flags[opt.name]; !has {
+			continue
+		}
+		if opt.name == "after" && a.Get("after") == "0" {
+			continue // 0 is the initial cursor.
+		}
+		id, err := positiveID(a.Get(opt.name), "--"+opt.name)
+		if err != nil {
+			return f, err
+		}
+		*opt.dest = id
+	}
+	if _, has := a.Flags["limit"]; has {
+		n, err := strconv.Atoi(a.Get("limit"))
+		if err != nil || n <= 0 {
+			return f, mission.Problem("usage", "--limit requires a positive integer")
+		}
+		f.Limit = n
+	}
+	var err error
+	f.LabelKeys, f.Labels, err = busLabels(a.Flags["label"], true)
+	return f, err
+}
+
+func busLabels(values []string, reading bool) ([]string, map[string]string, error) {
+	var keys []string
+	labels := map[string]string{}
+	for _, v := range values {
+		k, val, exact := strings.Cut(v, "=")
+		if !exact && !reading {
+			return nil, nil, mission.Problem("usage", "--label on posts requires k=v, got %q", v)
+		}
+		if err := bus.ValidLabels(map[string]string{k: val}, reading); err != nil {
+			return nil, nil, err
+		}
+		if exact {
+			labels[k] = val
+		} else {
+			keys = append(keys, k)
+		}
+	}
+	return keys, labels, nil
+}
+
+func readNext(base string, a platform.Args, f bus.ReadFilter) string {
+	next := base + " read"
+	if target := a.At(1); target != "" {
+		next += " " + shellQuote(target)
+	}
+	for _, flag := range []string{"re", "by", "label", "text", "limit"} {
+		for _, v := range a.Flags[flag] {
+			next += " --" + flag + " " + shellQuote(v)
+		}
+	}
+	if f.After > 0 {
+		next += " --after " + strconv.FormatInt(f.After, 10)
+	}
+	if f.Before > 0 {
+		next += " --before " + strconv.FormatInt(f.Before, 10)
+	}
+	if a.Has("mark") {
+		next += " --mark"
+	}
+	return next
+}
+
+func decimal(s string) bool { return s != "" && strings.Trim(s, "0123456789") == "" }
+
+func positiveID(s, label string) (int64, error) {
+	id, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, mission.Problem("usage", "%s requires a positive message id, got %q", label, s)
+	}
+	return id, nil
+}
+
+func busCLIError(err error) error {
+	var conflict *bus.IdempotencyConflict
+	switch {
+	case errors.As(err, &conflict):
+		return mission.Problem("idempotency_conflict", "%s", err)
+	case errors.Is(err, bus.ErrUnknownMention):
+		return mission.Problem("unknown_mention", "%s", err)
+	case errors.Is(err, bus.ErrNotFound):
+		return mission.Problem("not_found", "%s", err)
+	case errors.Is(err, bus.ErrInvalid):
+		return mission.Problem("usage", "%s", err)
+	case errors.Is(err, bus.ErrReservedLabel):
+		return mission.Problem("reserved_label", "%s", err)
+	default:
+		return err
+	}
+}
+
+func jsonList[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
+}
