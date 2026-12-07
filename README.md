@@ -216,7 +216,7 @@ systemctl --user status vault-auto-sync.service dotfiles-auto-sync.service
 Manage macOS user agents:
 
 ```sh
-# The plists are rendered by nix-darwin into ~/Library/LaunchAgents by a switch.
+# The plists are rendered by Home Manager (nix/services/launchd.nix) into ~/Library/LaunchAgents by a switch.
 launchctl print "gui/$UID/com.aviral.vault-auto-sync"
 launchctl print "gui/$UID/com.aviral.dotfiles-auto-sync"
 # Logs, because launchd has no journal.

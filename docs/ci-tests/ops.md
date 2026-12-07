@@ -67,10 +67,10 @@ parse, keys, and repo-paths.
   removed together with their feature (the retired-units list in
   README.md records them).
 - `launchd/Library/LaunchAgents`: no tracked files any more. The two
-  `com.aviral.*-auto-sync` plists were a stow package; nix-darwin renders them
+  `com.aviral.*-auto-sync` plists were a stow package; Home Manager renders them
   now (`nix/services/launchd.nix`), so the suite has no plist in the checkout to
   parse. Their rendered shape is checked with `nix eval` of
-  `.#darwinConfigurations.macbook.config.launchd.user.agents`.
+  `.#homeConfigurations.macbook.config.launchd.agents`.
 
 ## Known gaps
 

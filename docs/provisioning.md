@@ -32,6 +32,11 @@ The implementation lives in `ops/provision`, and the homelab units live in
 Domain code imports neither the adapter nor any HTTP client. The adapter owns every
 OpenBao request shape, and the use case owns the order of operations.
 
+What a provisioned host runs is the flake's `fleet` output: the core, linux and fleet
+layers, user `ubuntu`, every dotfile a store copy at the pinned revision. The homelab
+that runs this service is the `homelab` output, the only one that stacks the
+control-plane layer. Both are described in `docs/nix-profiles.md`.
+
 ## 1. Per-host AppRole creation
 
 The role name is a pure function of the server-generated host id, and the
@@ -120,6 +125,20 @@ bootstrap script the deploy left on the host:
 D=<bootstrap_dir>/<id>
 ssh <host> "sh <bootstrap.sh> approle $(cat "$D/approle-role-id")" <"$D/approle-wrap-token" &&
   rm -f "$D/approle-wrap-token"
+```
+
+Until this step has run, the host's `pi` fails closed: its wrapper runs node under
+`bao-exec shared/opengateway`, which exits 65 with
+`bao-exec: https://homelab.tail1b3b66.ts.net:8200: cannot read the credential file
+/home/ubuntu/.config/sops-nix/secrets/openbao-approle.json (missing or unreadable);
+not running …/bin/node`. So a check on a fresh host proves the build, not a run:
+
+```bash
+ssh <host> 'readlink -f "$(command -v pi)"; grep -c bao-exec "$(readlink -f "$(command -v pi)")"'
+# -> /nix/store/…-pi-coding-agent-<version>/bin/pi, then a count of 1 or more
+ssh <host> 'pi --version; echo exit=$?'
+# before the approle step -> the bao-exec line above, exit=65
+# after it, with secret/shared/opengateway written -> the version, exit=0
 ```
 
 The token reaches the host on stdin, never on a command line. Because the

@@ -199,7 +199,7 @@ The baselines needed no `--write`: the merge combined the `+ bao-exec` entries w
 Pi on the homelab fails closed once this generation is switched in. It exits 65 until the access file exists and 73 until the KV value exists. So do steps 1–3 **before** step 4, the switch.
 
 1. The S01 and S02 live steps are done. Serve is up, the C01 grant is applied, `openbao-hosts converge` has run, and `just bao-rotate homelab` has added `openbao-approle.json` to homelab's sops file.
-2. Declare the access file in `nix/modules/remote/homelab.nix` with `sops.secrets."openbao-approle.json".mode = "0400";`, committed with the rotate output. Adding it before the key exists would break activation.
+2. Declare the access file in `nix/modules/control-plane/default.nix` with `sops.secrets."openbao-approle.json".mode = "0400";`, committed with the rotate output. Adding it before the key exists would break activation.
 3. Write the Open Gateway key into KV on the lab. The value goes in on stdin, never in argv:
    ```sh
    ssh homelab 'sed -n "s/^OPENGATEWAY_API_KEY=//p" ~/.config/sops-nix/secrets/pi-opengateway.env | tr -d "\n" |
