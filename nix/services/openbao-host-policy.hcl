@@ -11,7 +11,8 @@
 # glob on the whole path, so `hosts/*` never matches `host/…`.
 #
 # Read only, and only this host's tree: no list, no write, no other host's path.
-# Paths shared between hosts are added by the step that needs them. The role
+# Paths shared between hosts are appended per host from
+# nix/services/openbao-host-shared.json (exact paths, read only). The role
 # sets token_no_default_policy, so this document is the token's whole grant.
 path "secret/data/host/@HOST@/*" {
   capabilities = ["read"]

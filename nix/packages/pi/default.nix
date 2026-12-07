@@ -24,11 +24,24 @@
   buildNpmPackage,
   makeWrapper,
   nodejs,
-  # Absolute path of a sops-nix env file holding OPENGATEWAY_API_KEY. Empty (the
-  # default) means no key: the wrapper then reads nothing, so hosts without the
-  # secret keep working. `models.json` references the variable by name only.
-  sopsEnvFile ? "",
+  # The KV path (under `secret/`) holding OPENGATEWAY_API_KEY, read through
+  # `bao-exec` (nix/packages/bao-exec) at every start. Empty (the default) means
+  # no key: the wrapper runs node directly, so hosts without the secret keep
+  # working. `models.json` references the variable by name only.
+  baoExecPath ? "",
+  # The bao-exec package and the address it uses; both required when
+  # baoExecPath is set (nix/modules/remote/pi.nix passes nix/lib/bao-exec.nix's).
+  baoExec ? null,
+  baoAddr ? "",
 }:
+
+assert lib.assertMsg (
+  baoExecPath == "" || (baoExec != null && baoAddr != "")
+) "pi: baoExecPath needs baoExec and baoAddr";
+
+let
+  cli = "lib/node_modules/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js";
+in
 
 buildNpmPackage rec {
   pname = "pi-coding-agent";
@@ -55,20 +68,30 @@ buildNpmPackage rec {
     cp -r node_modules $out/lib/node_modules/pi/node_modules
 
     mkdir -p $out/bin
-    makeWrapper ${nodejs}/bin/node $out/bin/pi \
-      --add-flags "$out/lib/node_modules/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" \
-      ${lib.optionalString (sopsEnvFile != "") (lib.escapeShellArgs [
-        "--run"
-        ''
-          # One process reads the Open Gateway key: this wrapper, which exports it for
-          # the agent alone. Nothing else in the session environment carries it.
-          if [ -r ${lib.escapeShellArg sopsEnvFile} ]; then
-            set -a
-            . ${lib.escapeShellArg sopsEnvFile}
-            set +a
-          fi
-        ''
-      ])}
+  ''
+  + (
+    if baoExecPath == "" then
+      ''
+        makeWrapper ${nodejs}/bin/node $out/bin/pi --add-flags "$out/${cli}"
+      ''
+    else
+      # One process reads the Open Gateway key: bao-exec, which logs in with the
+      # host's access file, reads the one KV entry, and execs node with the key in
+      # node's environment alone. No file on disk holds it and no shell exports it.
+      # When OpenBao is down, sealed or refuses, `pi` exits non-zero within 10 s
+      # with bao-exec's message (address and cause); it never starts keyless.
+      # BAO_EXEC_ADDR, not BAO_ADDR: bao-exec strips it from the child, so pi's
+      # shells keep the session's BAO_ADDR (nix/lib/bao-exec.nix, `addr`).
+      ''
+        makeWrapper ${baoExec}/bin/bao-exec $out/bin/pi \
+          --set BAO_EXEC_ADDR ${lib.escapeShellArg baoAddr} \
+          --add-flags ${lib.escapeShellArg baoExecPath} \
+          --add-flags -- \
+          --add-flags ${nodejs}/bin/node \
+          --add-flags "$out/${cli}"
+      ''
+  )
+  + ''
 
     runHook postInstall
   '';
