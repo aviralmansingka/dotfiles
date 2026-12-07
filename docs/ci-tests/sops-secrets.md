@@ -43,10 +43,33 @@ no sops, no age key and no Nix.
   `sops.defaultSopsFile` — its own, or one reachable through `imports`. A
   missing `sops.defaultSopsFile`, a path that does not exist, and a declared
   name with no key each fail with the module path and the file.
+- **One access file per host.** `HOST_FILES` lists the files allowed in
+  `secrets/` and the keys each may hold:
+  - devbox and macbook hold exactly `openbao-approle.json`. Until the owner
+    creates them, they may be absent.
+  - homelab holds `openbao-init.json` and `openbao-snapshot-token` (the
+    approved exception), plus `openbao-approle.json` and the keys S04 has not
+    migrated yet (`HOMELAB_NOT_YET_MIGRATED`). S04 deletes entries there.
+  - probe holds `dummy`.
+
+  Any other `secrets/*.yaml` fails: fleet hosts get no sops file. The `hosts`
+  list in `nix/services/openbao.nix` must name the same workstations.
 - **Self-test.** `--selftest` copies `.sops.yaml`, `secrets/`, `nix/` and the
-  two scripts into a temporary tree and proves four cases: the clean copy
-  passes, a YAML file with no `sops:` block is rejected, a plaintext `.env`
-  under `secrets/` is rejected, and a declared name with no key is rejected.
+  two scripts into a temporary tree and proves eleven cases:
+  - the clean copy passes;
+  - a YAML file with no `sops:` block is rejected;
+  - a plaintext `.env` under `secrets/` is rejected;
+  - a declared name with no key is rejected.
+
+  The rest are the host files. A fixture uses `ENC[...]` leaves over homelab's
+  sops block, with an admin-only rule:
+  - a macbook.yaml with exactly `openbao-approle.json` passes;
+  - a homelab.yaml with that key added passes;
+  - a devbox.yaml with an extra key fails;
+  - a devbox.yaml without the key fails;
+  - a homelab key outside the set fails;
+  - a fleet host's file fails;
+  - a hosts list in openbao.nix that has drifted fails.
 
 ## How to run
 
@@ -60,17 +83,18 @@ Against the seeded failures, in a throwaway copy:
 
 About 0.07 s on the real tree with PyYAML (0.5 s through the `ruby -ryaml`
 fallback: four processes instead of one library call). The self-test copies a
-small tree four times and runs the suite four times: about 0.6 s. No network,
+small tree eleven times and runs the suite eleven times: about 1.3 s. No network,
 no writes outside a temporary directory, no `$HOME` mutation, no sleeps.
 Budget is 5 s.
 
 ## Coverage result
 
-4/4 checks pass on the shipped tree: `secrets/` holds two YAML files, both
-carry a `sops:` block, three declared names (`pi-stt-worker.env`,
+5/5 checks pass on the shipped tree: `secrets/` holds two YAML files, both
+carry a `sops:` block, both are within their key sets (devbox, macbook and
+homelab's `openbao-approle.json` reported pending owner), seven declared names (among them `pi-stt-worker.env`,
 `pi-telegram.env`, `pi-whatsapp.env`) resolve to keys in
-`secrets/homelab.yaml`, and the guard exits 0. `--selftest` matches all four
-cases.
+`secrets/homelab.yaml`, and the guard exits 0. `--selftest` matches all
+eleven cases.
 
 ## Known gaps
 

@@ -226,7 +226,9 @@ let
   # ACL guard still refused those endpoints. This document supersedes `fleet-run`
   # for this token and is the only policy the token needs.
   #
-  # One `sys/` path, narrowed to `fleet-policy-*`, and no `sys/*`. The host-facing
+  # One `sys/` path, narrowed to `fleet-policy-*`, and no `sys/*`; likewise one
+  # AppRole path, narrowed to `fleet-host-*`, and no `auth/approle/role/*`, so
+  # the token cannot reach the workstation or agent roles. The host-facing
   # policy document (`ops/provision/internal/domain/identity.go`) explicitly
   # denies `sys/policies/acl*` and `auth/approle/role/*` to hosts, so nothing here
   # reaches a host token — this is the management token's own grant.
@@ -252,11 +254,19 @@ let
       capabilities = ["sudo", "update"]
     }
 
-    # The AppRole the service creates for a host, and the SecretID endpoints under
-    # it (`/secret-id`, `/secret-id-accessor/destroy`): the trailing `*` matches
-    # the rest of the path, which is why one rule covers minting, reading, and
-    # deleting the whole identity.
-    path "auth/approle/role/*" {
+    # The AppRoles the service creates for a host, and the SecretID endpoints
+    # under them (`/secret-id`, `/secret-id-accessor/destroy`). Narrowed to the
+    # provisioner's own `fleet-host-` prefix (`HostRolePrefix` and
+    # `roleNamePattern` in ops/provision/internal/domain/identity.go): the
+    # trailing `*` is a prefix match, so one rule still covers writing, reading,
+    # deleting, and minting a SecretID for `fleet-host-<id>`, and nothing else.
+    # A bare `auth/approle/role/*` would also reach the workstation roles
+    # (`host-devbox`, `host-homelab`, `host-macbook`, openbao-hosts.sh) and the
+    # agent roles (`pi-*`, openbao-agents.sh): this token could mint a SecretID
+    # for, or rebind the CIDRs of, the homelab's own role and then read the
+    # homelab's secrets. The service never LISTs `auth/approle/role` itself, so
+    # there is no grant on the directory.
+    path "auth/approle/role/fleet-host-*" {
       capabilities = ["create", "read", "update", "delete", "list"]
     }
 
@@ -341,6 +351,24 @@ let
     }
   '';
 
+  # The workstations that log in to OpenBao as themselves, one AppRole each
+  # (mission openbao-secret-delivery, S02). An entry renders
+  # `~/.config/openbao/policies/host-<name>.hcl` from openbao-host-policy.hcl,
+  # and `openbao-hosts converge` turns it into the role `host-<name>`: a 15
+  # minute token, a SecretID with no expiry, both bound to the host's tailnet
+  # /32. The credential lives in that host's own sops file as
+  # `openbao-approle.json` (`just bao-rotate HOST`). Fleet hosts are not here:
+  # they keep the AppRole the provisioner creates (`fleet-host-<id>`).
+  # scripts/test-sops-secrets.py reads this list.
+  hosts = [
+    "devbox"
+    "homelab"
+    "macbook"
+  ];
+
+  hostPolicy =
+    host: builtins.replaceStrings [ "@HOST@" ] [ host ] (builtins.readFile ./openbao-host-policy.hcl);
+
   # `writeShellApplication` renders the script body into a store path with a
   # shebang, `set -euo pipefail`, and a PATH built from runtimeInputs, so the
   # unit does not have to trust whatever `age` or `bao` the profile carries.
@@ -406,6 +434,22 @@ let
     text = builtins.readFile ./openbao-agents.sh;
   };
 
+  # The per-host AppRoles: converge, mint, prune, status. Like openbao-agents
+  # it reads the policy files the flake renders, so the host set is the `hosts`
+  # list above. No tailscale in runtimeInputs: the lab's own /usr/bin/tailscale
+  # resolves the /32 (a profile CLI against the apt daemon is the mismatch the
+  # serve unit avoids).
+  hostsScript = pkgs.writeShellApplication {
+    name = "openbao-hosts";
+    runtimeInputs = with pkgs; [
+      openbao
+      jq
+      coreutils
+      gnugrep
+    ];
+    text = builtins.readFile ./openbao-hosts.sh;
+  };
+
   # `tailscale serve` for the forwarded listener. The mapping reaches the script
   # through the unit's Environment, not baked into it, so the published port and
   # backend are readable at evaluation time and the offline test can check that
@@ -456,6 +500,10 @@ in
     # user can already read, and the agent secrets, which come through
     # `sops exec-env` on this host.
     agentsScript
+    # The per-host AppRoles (docs/secrets.md, "One access file per host"). The
+    # root token comes from the same escrow; a SecretID goes to a file or a
+    # pipe, never to a terminal.
+    hostsScript
     # The management token the fleet provisioning service reads. It needs the
     # root token for the length of one `bao token create`, which the login user
     # can already read, and it writes a token — never prints one.
@@ -470,11 +518,18 @@ in
     # Declared, reviewed, and loaded from here; `openbao-fleet-token` reads the
     # same list the cluster is given.
     "openbao/policies/fleet-provision-service.hcl".text = fleetProvisionServicePolicy;
-  } // lib.listToAttrs (
+  }
+  // lib.listToAttrs (
     map (agent: {
       name = "openbao/policies/agent-${agent}.hcl";
       value.text = agentPolicy agent;
     }) agents
+  )
+  // lib.listToAttrs (
+    map (host: {
+      name = "openbao/policies/host-${host}.hcl";
+      value.text = hostPolicy host;
+    }) hosts
   );
 
   # Every `bao` command on this host talks to the local server. Home Manager

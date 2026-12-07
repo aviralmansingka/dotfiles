@@ -11,7 +11,7 @@ copy: what is true now, and what to type.
 
 | Piece | Where it is |
 | --- | --- |
-| Ciphertext | `secrets/homelab.yaml`, `secrets/probe.yaml` — tracked, one sops file per host |
+| Ciphertext | `secrets/homelab.yaml`, `secrets/probe.yaml` — tracked, one sops file per host; `secrets/devbox.yaml` and `secrets/macbook.yaml` arrive with their first `just bao-rotate` (see "One access file per host") |
 | Recipients | `.sops.yaml`, one `creation_rules` entry per file, `path_regex` anchored at the file name |
 | admin identity | this Mac, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, recipient `age1pnuqwh5esr7cfz6q7re5xf8rjch47twtrmfpgxtgsgclf9h50edshlf3hg` |
 | lab identity | the homelab, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, `avirus:avirus`, recipient `age12yxjvnql2ecdrsd9jz465zhs3n6expd79jzksjf2ntjhxmsry90qmv85my` |
@@ -407,6 +407,47 @@ owner's Mac. `tailscale serve status` on the lab shows the mapping. A new
 listener needs a server restart, not the SIGHUP a switch sends, and a restart
 re-seals: `systemctl --user restart openbao openbao-unseal`.
 `scripts/test-openbao-listeners.py` checks the rendered config offline.
+
+## One access file per host
+
+Each workstation logs in to OpenBao as itself. A fleet host keeps the
+credential file the provisioner delivers, and gets no sops file.
+
+| | |
+| --- | --- |
+| Hosts | the `hosts` list in `nix/services/openbao.nix`: `homelab`, `devbox`, `macbook` |
+| Policy | `host-<name>`, from `nix/services/openbao-host-policy.hcl`. It grants read on `secret/data/host/<name>/*` and `secret/metadata/host/<name>/*`, and `auth/token/lookup-self`. The prefix is singular because the fleet provisioner owns `secret/data/hosts/`. |
+| Role | `host-<name>`. The token TTL and max TTL are both 15m, with no `default` policy. The SecretID never expires and has unlimited uses. `token_bound_cidrs` and `secret_id_bound_cidrs` are the host's tailnet /32, and each SecretID repeats it. |
+| Credential | `openbao-approle.json` = `{"role_id","secret_id"}`, the only key in `secrets/devbox.yaml` and `secrets/macbook.yaml`. In `secrets/homelab.yaml` it sits beside `openbao-init.json`, `openbao-snapshot-token` and the keys S04 has not migrated yet. `scripts/test-sops-secrets.py` enforces the key set of each file. |
+
+The /32 is resolved on the lab when the command runs. `OPENBAO_HOST_CIDR_<HOST>`
+wins. Otherwise the script runs `tailscale ip -4 <name>`, where `<name>` is
+`OPENBAO_TAILNET_NAME_<HOST>` if set, or the host name. Anything but one
+address in 100.64.0.0/10 is refused. The binding is checked against the
+caller's tailnet address, which Serve passes on, so every host logs in through
+`https://<homelab tailnet name>:8200`. That includes the homelab itself: on
+`127.0.0.1:8200` its own credential is refused.
+
+**Set up or converge** (on the lab; it is idempotent, and SecretIDs survive):
+
+```sh
+ssh homelab openbao-hosts converge            # every host; prints each role and /32
+ssh homelab openbao-hosts status
+```
+
+**Rotate** (from the workstation that holds the admin key):
+
+```sh
+just bao-rotate devbox     # mint on the lab -> sops set -> read back -> prune the old
+just deploy remote devbox  # the host receives the new value at activation
+```
+
+`bao-rotate` prints the path, the byte count and a sha256 prefix, never a
+value. If the sops write fails, nothing is pruned and the old SecretID keeps
+working. The first rotate for a host creates its file, but only once its
+`.sops.yaml` rule exists. `just secrets-check` fails when a rule has no file,
+and when a file has no rule, so commit the rule and the file together. When a
+host's tailnet IP changes: run `converge`, then `bao-rotate`.
 
 ## Open items
 
