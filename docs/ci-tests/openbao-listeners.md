@@ -33,6 +33,16 @@ them from one `nix eval` of `.#homeConfigurations.homelab`.
   snapshot units' `BAO_ADDR`, and `api_addr` each name a listener without
   forwarded-for settings, never the forwarded one.
 
+- **Every server start unseals (S06).** `openbao.service` has exactly one
+  `ExecStartPost` that runs the unseal script. It starts with `-`, so an
+  unseal failure never fails the server. It runs the same command as the
+  boot oneshot, with the same `BAO_ADDR` (the local listener),
+  `OPENBAO_INIT_FILE` and `OPENBAO_UNSEAL_WAIT`. The wait is at most 30 s in
+  both, and the server's `TimeoutStartSec` exceeds it. Neither environment,
+  nor the server's own, carries anything beyond `PATH` and those three
+  variables. `openbao-unseal.service` is still a oneshot in
+  `default.target`.
+
 It reads the HCL from the file's `text` and the Serve mapping from the unit's
 `Environment`, so the evaluation builds nothing.
 
@@ -47,15 +57,18 @@ them there). Extra flags, such as `--override-input`, come from
 
 ## Runtime and SLA
 
-About 2 s warm (one `nix eval`). No network, no build, no service started,
-no `$HOME` mutation. Budget is 5 s.
+About 4 s warm (one `nix eval`). No network, no build, no service started,
+no `$HOME` mutation. Budget is 10 s.
 
 ## Coverage result
 
-18/18 checks pass on the shipped tree. Each of these breaks fails it with a
+32/32 checks pass on the shipped tree. Each of these breaks fails it with a
 named check: the forwarded listener on 0.0.0.0, `reject_not_present`
-removed, the unseal and snapshot units pointed at 8210, and Serve pointed at
-8200.
+removed, the unseal and snapshot units pointed at 8210, Serve pointed at
+8200, the `-` dropped from the unseal `ExecStartPost`, `unsealWait` raised to
+90, and `TimeoutStartSec` set below the wait. The script behind the
+`ExecStartPost` is run against a real server by
+`scripts/test-openbao-unseal.sh` (docs/ci-tests/openbao-unseal.md).
 
 ## Known gaps
 

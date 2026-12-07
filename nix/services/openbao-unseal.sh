@@ -18,19 +18,47 @@
 #     mode-600 `mktemp` file, and the requests are driven by `read` from that
 #     file. Nothing exports a share.
 #
+# Two callers run this same store path with the same three variables
+# (BAO_ADDR, OPENBAO_INIT_FILE, OPENBAO_UNSEAL_WAIT), since S06:
+#
+#   - openbao.service's `ExecStartPost=-`, so every server start — a boot, a
+#     `systemctl --user start`, a `Restart=always` after a crash — ends unsealed
+#     without a human. The `-` means a failure here never fails the server.
+#   - openbao-unseal.service, the boot oneshot. It is ordered after
+#     openbao.service, which is only "started" once its ExecStartPost has
+#     returned, so at boot it normally finds the node unsealed and is a no-op;
+#     it does the work when the escrow was not yet published at server start
+#     (sops-nix runs beside the server, not before it).
+#
 # Idempotent on purpose: a node that is already unsealed is a no-op, so
-# re-running the unit after `bao operator seal` (or by hand) is always safe. A
-# re-sealed node is restored with `systemctl --user restart
-# openbao-unseal.service`.
+# re-running it after `bao operator seal` (or by hand) is always safe. Two runs
+# at once are safe too: OpenBao ignores a share it already holds for the
+# current unseal attempt, and a share posted to an unsealed node changes
+# nothing, so both runs converge on the same final `bao status`.
+#
+# Bounded: the listener wait is OPENBAO_UNSEAL_WAIT seconds (30 by default and
+# in both units), every request after it has its own short timeout, so a run
+# ends within about a minute even when the server never answers. The server
+# unit's TimeoutStartSec leaves headroom above that.
+#
+# Output names states and counts only (sealed, progress n/t, unsealed); no line
+# this script writes carries a share, the root token or a response body other
+# than the server's error strings.
 #
 # Exit codes: 0 unsealed or deliberately skipped, 1 a real failure.
+
+# Tracing would print every share: `printf '%s' "$body"` expands one. Off even
+# when a caller runs this under `bash -x`.
+set +x
 umask 077
 
 init_file="${OPENBAO_INIT_FILE:-}"
 addr="${BAO_ADDR:-http://127.0.0.1:8200}"
-wait_seconds="${OPENBAO_UNSEAL_WAIT:-90}"
+wait_seconds="${OPENBAO_UNSEAL_WAIT:-30}"
 
 export BAO_ADDR="$addr"
+# `bao status` waits 60 s by default; the wait above is the only long one.
+export BAO_CLIENT_TIMEOUT=5
 
 if [ -z "$init_file" ] || [ ! -r "$init_file" ]; then
   echo "openbao-unseal: OPENBAO_INIT_FILE is unset or unreadable; the key openbao-init.json is missing from sops" >&2
@@ -71,7 +99,11 @@ keys="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/openbao-unseal.XXXXXXXX")"
 trap 'rm -f -- "$keys"' EXIT
 chmod 600 -- "$keys"
 
-jq -c '.unseal_keys_b64[0:(.unseal_threshold // 3)][] as $k | {key: $k}' "$init_file" >"$keys"
+# jq's stderr is dropped: an error such as "Cannot iterate over string (…)"
+# quotes the value it choked on, and here that value would be a share.
+if ! jq -c '.unseal_keys_b64[0:(.unseal_threshold // 3)][] as $k | {key: $k}' "$init_file" >"$keys" 2>/dev/null; then
+  : >"$keys"
+fi
 
 if [ ! -s "$keys" ]; then
   echo "openbao-unseal: $init_file holds no unseal_keys_b64; the escrow is not an init output" >&2
@@ -81,7 +113,7 @@ fi
 # One request per line, each body on stdin. A `while read` loop, not `head -1`:
 # head over-reads the pipe and would swallow the shares it does not print.
 while IFS= read -r body; do
-  response="$(printf '%s' "$body" | curl -sS --max-time 10 --data-binary @- \
+  response="$(printf '%s' "$body" | curl -sS --max-time 5 --data-binary @- \
     -H 'Content-Type: application/json' "$addr/v1/sys/unseal")"
   if [ -z "$response" ]; then
     # Not retried: submitting the same share twice could count twice. The final
