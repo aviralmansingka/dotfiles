@@ -64,6 +64,18 @@ loopback port, runs the script and the template against it, and kills it.
   The stored credential logs in. The second run uses `sops set`, and after it
   the old SecretID fails and the new one works. A fleet host is refused, and so
   is a host with no `.sops.yaml` rule, before anything is minted.
+- **`seed`, `put-env`, `put-value` (S04).** A scratch sops file (throwaway age
+  key, throwaway values with comments, `export` and quotes) holds homelab's
+  seven env keys plus one key outside the map. `openbao-hosts seed homelab`
+  writes seven entries, each at its mapped path (`pi-opengateway.env` to
+  `shared/opengateway`, the rest under `host/homelab/`), with exactly the
+  parsed fields; the key outside the map is never written; nothing printed
+  holds a value; a `host-homelab` token reads what was written. `seed homelab
+  pi-whatsapp.env` writes only that path. A key outside the map, a host with no
+  env keys, and an entry with a reserved field (`LD_PRELOAD`) are refused, the
+  last before any write. `put-env` writes an env file from stdin; `put-value`
+  stores a multi-line token list byte for byte; a reserved field name, an empty
+  stdin and a bad KV path are refused.
 
 ## How to run
 
@@ -71,18 +83,18 @@ loopback port, runs the script and the template against it, and kills it.
     STRICT=1 scripts/test-bao-hosts.sh   # a missing bao/jq/curl fails
 
 `bao` comes from PATH or `~/.nix-profile/bin` (`nix profile install
-nixpkgs#openbao`). The `bao-rotate` section also needs `sops` and
-`age-keygen`.
+nixpkgs#openbao`). The `bao-rotate` and `seed` sections also need `sops`
+and `age-keygen`.
 
 ## Runtime and SLA
 
-About 8 s. Loopback only, temp dirs only (HOME is pointed at one, so no token
+About 12 s. Loopback only, temp dirs only (HOME is pointed at one, so no token
 helper file lands in the real one), no real host, no sops file in the repo.
 Budget is 60 s.
 
 ## Coverage result
 
-77/77 pass with OpenBao 2.7.3 (nixpkgs pins 2.7.2). Each of these breaks
+102/102 pass with OpenBao 2.7.3 (nixpkgs pins 2.7.2). Each of these breaks
 fails it with named checks: token_max_ttl set to 1h, the CIDR bindings dropped
 (converge passes, and `mint` refuses the unbound role), the policy widened
 to `secret/data/host/*` with `list`, and the fleet service grant widened back

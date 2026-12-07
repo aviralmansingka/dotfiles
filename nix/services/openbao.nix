@@ -472,11 +472,16 @@ let
   # serve unit avoids).
   hostsScript = pkgs.writeShellApplication {
     name = "openbao-hosts";
+    # sops and python3 for `seed` (S04): the env keys of the lab's sops file are
+    # read through `sops exec-file` and parsed into KV fields.
     runtimeInputs = with pkgs; [
       openbao
       jq
       coreutils
       gnugrep
+      gnused
+      sops
+      python3
     ];
     text = builtins.readFile ./openbao-hosts.sh;
   };

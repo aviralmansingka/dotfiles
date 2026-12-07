@@ -16,6 +16,19 @@
 #   openbao-hosts prune HOST --keep ACCESSOR  destroy every other SecretID of HOST
 #   openbao-hosts rotate HOST --out FILE      mint, then prune (on-lab use)
 #   openbao-hosts status [HOST...]            roles, CIDRs, SecretID count
+#   openbao-hosts seed HOST [SOPS_KEY...]     push HOST's sops env keys into KV
+#   openbao-hosts put-env PATH < FILE         an env file on stdin -> one KV entry
+#   openbao-hosts put-value PATH KEY < FILE   stdin, verbatim, as field KEY of PATH
+#
+# `seed` (S04) reads the sops file through `sops exec-file`, so the plaintext is a
+# fifo, never an argument or a terminal line. Each sops key is one env file
+# (KEY=value lines, the EnvironmentFile shape); its fields become the fields of
+# one KV v2 entry, at the path `seed_map` names. It prints each path, its new
+# version and its field names, never a value. With SOPS_KEY arguments, only
+# those keys are written, which is how the per-consumer runbook seeds one path
+# before it switches that consumer. `put-env` and `put-value` are the same write
+# for a secret that is not in sops: a plaintext file on the lab, or a value the
+# owner pastes, always on stdin.
 #
 # `just bao-rotate HOST` drives mint and prune over ssh and stores the
 # credential in secrets/<HOST>.yaml; it prunes only after sops holds the new one.
@@ -42,6 +55,8 @@ umask 077
 addr="${BAO_ADDR:-http://127.0.0.1:8200}"
 policy_dir="${OPENBAO_POLICY_DIR:-$HOME/.config/openbao/policies}"
 init_file="${OPENBAO_INIT_FILE:-$HOME/.config/sops-nix/secrets/openbao-init.json}"
+sops_file="${OPENBAO_SOPS_FILE:-$HOME/dotfiles/secrets/homelab.yaml}"
+self="$0"
 
 # The mission's numbers, not knobs: a 15 minute token with no renewal past it,
 # and a SecretID that lives until `bao-rotate` replaces it.
@@ -57,7 +72,7 @@ die() {
 }
 
 usage() {
-  echo "usage: openbao-hosts {converge [HOST...]|mint HOST [--out FILE]|prune HOST --keep ACCESSOR|rotate HOST --out FILE|status [HOST...]}" >&2
+  echo "usage: openbao-hosts {converge [HOST...]|mint HOST [--out FILE]|prune HOST --keep ACCESSOR|rotate HOST --out FILE|status [HOST...]|seed HOST [SOPS_KEY...]|put-env PATH|put-value PATH KEY}" >&2
   exit 2
 }
 
@@ -335,6 +350,165 @@ cmd_status() {
   done
 }
 
+# The sops env keys of a host's file and the KV path (under secret/) each one
+# becomes: "<sops key> <kv path>" lines. One path per secret, all in the host's
+# own tree, except the Open Gateway key, which already lives at the shared path
+# S03 created. The table is the KV layout in docs/secrets.md.
+seed_map() {
+  case "$1" in
+    homelab)
+      cat <<'MAP'
+pi-stt-worker.env host/homelab/pi-stt-worker
+pi-telegram.env host/homelab/pi-telegram
+pi-whatsapp.env host/homelab/pi-whatsapp
+pi-mcp-oauth.env host/homelab/pi-mcp-oauth
+pi-opengateway.env shared/opengateway
+fleet-provision-postgres.env host/homelab/fleet-provision-postgres
+fleet-provision-temporal.env host/homelab/fleet-provision-temporal
+MAP
+      ;;
+    *) die "$1: no sops env keys to seed (seed_map knows homelab)" ;;
+  esac
+}
+
+# Runs under `sops exec-file`, which hands it the decrypted file as a fifo (or
+# with `-`, for put-env: stdin is the one env file, named `stdin` in the map).
+# Reads the map from OPENBAO_SEED_MAP and prints {"<kv path>": {fields}} on stdout,
+# which the caller keeps in its 0700 scratch dir. Refuses, naming only keys, any
+# field name bao-exec would refuse (not an identifier, or reserved).
+cmd_emit_seed() {
+  [ "$#" -eq 1 ] || die "__emit-seed takes the decrypted file path"
+  # The program is the heredoc on stdin, so the caller's stdin (put-env's env
+  # file) is handed over as fd 3.
+  python3 - "$1" 3<&0 <<'PY'
+import json
+import os
+import re
+import sys
+
+RESERVED = re.compile(r"^(PATH|HOME|IFS|ENV|BASH_ENV|SHELLOPTS|BASHOPTS|PS4|LD_.*|DYLD_.*|BAO_.*|VAULT_.*|__bao_exec_.*)$")
+IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def fields(text):
+    """KEY=value lines: comments, blanks, `export `, one layer of quotes."""
+    out = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):]
+        if "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        name, value = name.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        out[name] = value
+    return out
+
+
+if sys.argv[1] == "-":
+    with os.fdopen(3) as stdin:
+        secrets = {"stdin": stdin.read()}
+else:
+    secrets = json.load(open(sys.argv[1]))
+payload, failed = {}, False
+for line in os.environ["OPENBAO_SEED_MAP"].splitlines():
+    key, path = line.split()
+    raw = secrets.get(key)
+    if raw is None:
+        print(f"openbao-hosts: {key} is not in the secrets file; nothing to seed for {path}", file=sys.stderr)
+        failed = True
+        continue
+    values = fields(raw)
+    bad = sorted(n for n in values if not IDENT.match(n) or RESERVED.match(n))
+    if not values or bad:
+        why = "parsed to no fields" if not values else "has field name(s) bao-exec refuses: " + ", ".join(bad)
+        print(f"openbao-hosts: {key} {why}; refusing to seed {path}", file=sys.stderr)
+        failed = True
+        continue
+    payload[path] = values
+json.dump(payload, sys.stdout, sort_keys=True)
+sys.exit(1 if failed else 0)
+PY
+}
+
+cmd_seed() {
+  local host="$1" map line key
+  shift
+  map="$(seed_map "$host")"
+  if [ "$#" -gt 0 ]; then
+    for key in "$@"; do
+      line="$(printf '%s\n' "$map" | grep -E "^${key//./\\.} " || true)"
+      [ -n "$line" ] || die "$key is not a sops env key of $host (known: $(printf '%s\n' "$map" | cut -d' ' -f1 | tr '\n' ' '))"
+    done
+    map="$(printf '%s\n' "$map" | grep -E "^($(printf '%s\n' "$@" | sed 's/\./\\./g' | paste -sd'|' -)) ")"
+  fi
+  scratch
+  root_token
+  [ -r "$sops_file" ] || die "no secrets file at $sops_file"
+  note "reading $(printf '%s\n' "$map" | grep -c .) key(s) of $sops_file through sops exec-file (a fifo); no value is an argument"
+  # Nothing is written unless every requested key parses: a partial seed would
+  # leave the runbook unsure which consumers may switch.
+  OPENBAO_SEED_MAP="$map" sops exec-file --output-type json "$sops_file" \
+    "bash '$self' __emit-seed {}" >"$tmpdir/seed.json" ||
+    die "the secrets file did not yield every requested key; nothing was written"
+  write_payload "$map"
+}
+
+# One `bao kv put` per map line, from $tmpdir/seed.json ({"<path>": {fields}}).
+write_payload() {
+  local map="$1" line key path body
+  while IFS= read -r line; do
+    key="${line%% *}"
+    path="${line#* }"
+    body="$tmpdir/seed.body.json"
+    # A flat field map: `bao kv put PATH @file` stores its fields as the entry.
+    jq --arg p "$path" '.[$p]' "$tmpdir/seed.json" >"$body"
+    bao kv put "secret/$path" "@$body" >/dev/null || die "kv put failed for secret/$path"
+    rm -f -- "$body"
+    note "wrote secret/$path version $(bao kv metadata get -format=json "secret/$path" | jq -r '.data.current_version') from $key, field(s): $(jq -r --arg p "$path" '.[$p] | keys | join(",")' "$tmpdir/seed.json")"
+  done < <(printf '%s\n' "$map")
+  rm -f -- "$tmpdir/seed.json"
+}
+
+valid_kv_path() {
+  if ! [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$ ]] || [[ "$1" == *..* ]]; then
+    die "refusing KV path '$1': want a path like host/homelab/pi-browserbase"
+  fi
+}
+
+# An env file on stdin, parsed like a sops env key, written to PATH.
+cmd_put_env() {
+  [ "$#" -eq 1 ] || usage
+  valid_kv_path "$1"
+  [ ! -t 0 ] || die "put-env reads the env file on stdin; redirect it (< FILE), never type it"
+  scratch
+  root_token
+  OPENBAO_SEED_MAP="stdin $1" cmd_emit_seed - >"$tmpdir/seed.json" ||
+    die "stdin did not parse into fields bao-exec accepts; nothing was written"
+  write_payload "stdin $1"
+}
+
+# Stdin, byte for byte, as the one field KEY of PATH (a token list, a cookie).
+cmd_put_value() {
+  [ "$#" -eq 2 ] || usage
+  valid_kv_path "$1"
+  if ! [[ "$2" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] ||
+    [[ "$2" =~ ^(PATH|HOME|IFS|ENV|BASH_ENV|SHELLOPTS|BASHOPTS|PS4|LD_.*|DYLD_.*|BAO_.*|VAULT_.*|__bao_exec_.*)$ ]]; then
+    die "refusing field name '$2': bao-exec exports only unreserved identifiers"
+  fi
+  [ ! -t 0 ] || die "put-value reads the value on stdin; redirect or pipe it, never type it"
+  scratch
+  root_token
+  jq -Rs --arg p "$1" --arg k "$2" '{($p): {($k): .}}' >"$tmpdir/seed.json"
+  jq -e --arg p "$1" --arg k "$2" '.[$p][$k] | length > 0' "$tmpdir/seed.json" >/dev/null ||
+    die "stdin was empty; nothing was written"
+  write_payload "stdin $1"
+}
+
 [ "$#" -gt 0 ] || usage
 command="$1"
 shift
@@ -359,5 +533,10 @@ case "$command" in
   prune) parse_one "$@"; cmd_prune "$host" "$keep" ;;
   rotate) parse_one "$@"; cmd_rotate "$host" "$out" ;;
   status) cmd_status "$@" ;;
+  seed) [ "$#" -ge 1 ] || usage; cmd_seed "$@" ;;
+  # Internal: `sops exec-file` re-executes this script as __emit-seed.
+  put-env) cmd_put_env "$@" ;;
+  put-value) cmd_put_value "$@" ;;
+  __emit-seed) cmd_emit_seed "$@" ;;
   *) usage ;;
 esac
