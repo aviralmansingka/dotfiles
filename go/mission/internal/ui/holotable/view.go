@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -21,15 +22,12 @@ const (
 	minWidth, minHeight = 40, 10
 )
 
-// View renders the frame in the alternate screen.
+// View draws the frame Update settled; it changes no state.
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.Render())
 	v.AltScreen = true
 	return v
 }
-
-// bodySize is the area above the status bar.
-func (m *Model) bodySize() (int, int) { return m.width, max(0, m.height-1) }
 
 // columns splits the width into sidebar, main, and thread pane. The thread
 // pane narrows first so the main pane keeps a readable width.
@@ -45,17 +43,73 @@ func (m *Model) columns() (side, main, thread int) {
 	return side, w - side - thread, thread
 }
 
+// sync sizes the viewports and the composer, fills the viewports from the
+// current state, and scrolls each so its cursor is visible. Update calls it
+// after every message, so scroll state never changes during View.
+func (m *Model) sync() {
+	bodyH := max(0, m.height-1)
+	sideW, mainW, threadW := m.columns()
+	listH := max(2, bodyH-composerRows)
+
+	setSize(&m.sideVP, sideW-4, bodyH-2)
+	lines, start, end := m.sidebarLines(sideW - 4)
+	m.sideVP.SetContentLines(lines)
+	ensureVisible(&m.sideVP, start, end)
+
+	setSize(&m.mainVP, mainW-4, listH-2)
+	lines, start, end = m.mainLines(mainW - 4)
+	m.mainVP.SetContentLines(lines)
+	ensureVisible(&m.mainVP, start, end)
+
+	setSize(&m.threadVP, max(0, threadW-4), bodyH-2)
+	lines, start, end = m.threadLines(max(0, threadW-4))
+	m.threadVP.SetContentLines(lines)
+	ensureVisible(&m.threadVP, start, end)
+
+	m.composer.SetWidth(max(1, mainW-4))
+}
+
+func setSize(vp *viewport.Model, w, h int) {
+	vp.SetWidth(max(0, w))
+	vp.SetHeight(max(0, h))
+}
+
+// ensureVisible scrolls vp so lines [start, end) show, preferring the start
+// when the block is taller than the view.
+func ensureVisible(vp *viewport.Model, start, end int) {
+	y, h := vp.YOffset(), vp.Height()
+	switch {
+	case end-start > h || start < y:
+		vp.SetYOffset(start)
+	case end > y+h:
+		vp.SetYOffset(end - h)
+	}
+}
+
 // Render draws the whole frame: exactly width columns by height rows.
 func (m *Model) Render() string {
 	if m.width < minWidth || m.height < minHeight {
 		msg := fmt.Sprintf("holotable needs %dx%d; this terminal is %dx%d", minWidth, minHeight, m.width, m.height)
 		return lg.Place(max(1, m.width), max(1, m.height), lg.Center, lg.Center, fit(msg, max(1, m.width)))
 	}
-	_, bodyH := m.bodySize()
+	bodyH := max(0, m.height-1)
 	sideW, mainW, threadW := m.columns()
-	cols := []string{m.sidebar(sideW, bodyH), m.mainColumn(mainW, bodyH)}
+	listH := max(2, bodyH-composerRows)
+
+	cols := []string{m.box(sideW, bodyH, "Holotable", m.sideVP.View(), m.focus == PaneSidebar)}
+	title := m.Location()
+	if m.current >= 0 && m.side[m.current].kind == entryChannel && !m.loading {
+		title += fmt.Sprintf(" · %d threads", len(m.items))
+	}
+	main := m.box(mainW, listH, title, m.mainVP.View(), m.focus == PaneMain && m.mode == ModeNormal)
+	compose := m.box(mainW, composerRows, "", m.composer.View(), m.mode == ModeInsert)
+	cols = append(cols, main+"\n"+compose)
 	if threadW > 0 {
-		cols = append(cols, m.threadPane(threadW, bodyH))
+		title := "Thread"
+		if len(m.thread) > 0 {
+			title = fmt.Sprintf("Thread · %d replies", len(m.thread)-1)
+		}
+		cols = append(cols, m.box(threadW, bodyH, title, m.threadVP.View(), m.focus == PaneThread))
 	}
 	frame := lg.JoinHorizontal(lg.Top, cols...) + "\n" + m.statusBar(m.width)
 	if m.help {
@@ -76,9 +130,9 @@ func fit(s string, w int) string {
 	return s
 }
 
-// box draws a rounded border of exactly w by h with the title set into the
-// top edge. The focused box carries the accent border and title.
-func (m *Model) box(w, h int, title string, body []string, focused bool) string {
+// box draws a rounded border of exactly w by h around body, with the title
+// set into the top edge. The focused box carries the accent border and title.
+func (m *Model) box(w, h int, title, body string, focused bool) string {
 	if w < 4 || h < 2 {
 		return lg.NewStyle().Width(max(0, w)).Height(max(0, h)).Render("")
 	}
@@ -93,40 +147,17 @@ func (m *Model) box(w, h int, title string, body []string, focused bool) string 
 	}
 	top := es.Render("╭─") + m.pal.fg(ink).Bold(focused).Render(label) +
 		es.Render(strings.Repeat("─", max(0, w-3-lg.Width(label)))+"╮")
+	rows := strings.Split(body, "\n")
 	lines := []string{top}
 	for i := 0; i < h-2; i++ {
 		line := ""
-		if i < len(body) {
-			line = body[i]
+		if i < len(rows) {
+			line = rows[i]
 		}
 		lines = append(lines, es.Render("│")+" "+fit(line, w-4)+" "+es.Render("│"))
 	}
 	lines = append(lines, es.Render("╰"+strings.Repeat("─", w-2)+"╯"))
 	return strings.Join(lines, "\n")
-}
-
-// scroll keeps the cursor's block of lines inside a view of h rows and returns
-// the visible lines. Blocks are laid out top to bottom.
-func scroll(blocks [][]string, c *cursor, h int) []string {
-	var lines []string
-	start, end := 0, 0
-	for i, b := range blocks {
-		if i == c.pos {
-			start, end = len(lines), len(lines)+len(b)
-		}
-		lines = append(lines, b...)
-	}
-	switch {
-	case end-start > h || start < c.off:
-		c.off = start
-	case end > c.off+h:
-		c.off = end - h
-	}
-	c.off = max(0, min(c.off, len(lines)-h))
-	if c.off > len(lines) {
-		c.off = len(lines)
-	}
-	return lines[c.off:min(len(lines), c.off+h)]
 }
 
 func (m *Model) marker(selected, focused bool) string {
@@ -139,105 +170,114 @@ func (m *Model) marker(selected, focused bool) string {
 	return " "
 }
 
-// sidebar lists Inbox, Activity, and the channels as a placeholder tree: a
-// parent path is a dim heading and its channels sit indented below it.
-func (m *Model) sidebar(w, h int) string {
-	focused := m.focus == PaneSidebar
-	inner := w - 4
-	var blocks [][]string
-	shown := map[string]bool{}
-	for i, e := range m.side {
-		var block []string
-		if e.kind == entryChannel && i > 0 && m.side[i-1].kind != entryChannel {
-			block = append(block, "", m.pal.fg(m.pal.muted).Render("CHANNELS"))
-		}
-		indent, name := "", e.label()
-		if e.kind == entryChannel {
-			if parent, leaf, ok := cutLast(e.path); ok {
-				if !shown[parent] {
-					shown[parent] = true
-					block = append(block, m.pal.fg(m.pal.faint).Render(" "+parent+"/"))
-				}
-				indent, name = "  ", leaf
+// sidebarLines renders Inbox, Activity and the channel tree, and returns the
+// selected row's line span. A long name is truncated; its unread count never is.
+func (m *Model) sidebarLines(inner int) ([]string, int, int) {
+	lines := make([]string, 0, len(m.side))
+	for i, r := range m.side {
+		indent := strings.Repeat("  ", r.depth)
+		if r.kind == entryHeading {
+			style := m.pal.fg(m.pal.faint)
+			if r.depth == 0 && r.label == "CHANNELS" {
+				style = m.pal.fg(m.pal.muted)
 			}
-			name = "# " + name
+			lines = append(lines, fit(" "+indent+style.Render(r.label), inner))
+			continue
 		}
+		mark := m.marker(i == m.sideCur, m.focus == PaneSidebar)
+		count := ""
+		if r.unread > 0 {
+			count = " " + m.pal.fg(m.pal.accent).Render(fmt.Sprint(r.unread))
+		}
+		nameW := max(1, inner-1-len(indent)-lg.Width(count))
 		style := m.pal.fg(m.pal.text)
 		if i == m.current {
 			style = style.Bold(true)
 		}
-		row := m.marker(i == m.sideCur.pos, focused) + indent + style.Render(name)
-		if e.unread > 0 {
-			count := m.pal.fg(m.pal.accent).Render(fmt.Sprint(e.unread))
-			if gap := inner - lg.Width(row) - lg.Width(count); gap > 0 {
-				row += strings.Repeat(" ", gap) + count
-			}
-		}
-		blocks = append(blocks, append(block, row))
+		name := style.Render(ansi.Truncate(r.label, nameW, "…"))
+		lines = append(lines, mark+indent+fit(name, nameW)+count)
 	}
-	return m.box(w, h, "Holotable", scroll(blocks, &m.sideCur, h-2), focused)
+	return lines, m.sideCur, m.sideCur + 1
 }
 
-func cutLast(path string) (string, string, bool) {
-	i := strings.LastIndex(path, "/")
-	if i < 0 {
-		return "", path, false
+// mainLines renders the open view's rows and the selected row's span.
+func (m *Model) mainLines(inner int) ([]string, int, int) {
+	switch {
+	case m.loading || m.current < 0:
+		return []string{m.pal.fg(m.pal.muted).Render("Loading…")}, 0, 1
+	case len(m.items) == 0:
+		return []string{m.pal.fg(m.pal.muted).Render("No messages yet.")}, 0, 1
 	}
-	return path[:i], path[i+1:], true
-}
-
-// mainColumn stacks the message list over the composer row.
-func (m *Model) mainColumn(w, h int) string {
-	listH := max(2, h-composerRows)
+	withChannel := m.side[m.current].kind != entryChannel
 	focused := m.focus == PaneMain && m.mode == ModeNormal
-	inner := w - 4
-	var blocks [][]string
-	e := m.side[m.current]
+	var lines []string
 	for i, it := range m.items {
-		head := m.marker(i == m.mainCur.pos, focused) + m.header(it.msg, e.kind != entryChannel)
+		head := m.marker(i == m.mainCur, focused) + m.header(it.msg)
+		if withChannel {
+			head += m.pal.fg(m.pal.muted).Render("  #" + it.msg.Channel)
+		}
 		if it.replies > 0 {
 			head += m.pal.fg(m.pal.accent).Render(fmt.Sprintf("  ↳ %d", it.replies))
+		}
+		if l := m.labels(it.msg); l != "" {
+			head += "  " + l
 		}
 		if it.reason != "" {
 			head += m.pal.fg(m.pal.muted).Render("  " + it.reason)
 		}
-		text := m.pal.fg(m.pal.text).Render(firstLine(it.msg.Text))
-		blocks = append(blocks, []string{head, "  " + text, ""})
+		lines = append(lines, fit(head, inner), fit("  "+m.pal.fg(m.pal.text).Render(firstLine(it.msg.Text)), inner), "")
 	}
-	var body []string
-	if len(blocks) == 0 {
-		body = []string{m.pal.fg(m.pal.muted).Render("No messages yet.")}
-	} else {
-		body = scroll(blocks, &m.mainCur, listH-2)
-	}
-	title := m.Location()
-	if e.kind == entryChannel {
-		title += fmt.Sprintf(" · %d threads", len(m.items))
-	}
-	list := m.box(w, listH, title, body, focused)
-
-	prompt := m.pal.fg(m.pal.faint).Render("› ") + m.pal.fg(m.pal.muted).Render("press i to write · sending is not wired yet")
-	if m.mode == ModeInsert {
-		prompt = m.pal.fg(m.pal.insert).Render("› ▏") + m.pal.fg(m.pal.muted).Render("composer is inactive for now · esc returns")
-	}
-	compose := m.box(w, composerRows, "", []string{fit(prompt, inner)}, m.mode == ModeInsert)
-	return list + "\n" + compose
+	start := m.mainCur * itemLines
+	return lines, start, start + itemLines
 }
 
-// header is one message's author line: author, time, optional channel, labels.
-func (m *Model) header(msg bus.Message, withChannel bool) string {
-	s := m.pal.fg(m.pal.author(msg.Author)).Bold(true).Render(displayName(msg.Author))
-	s += m.pal.fg(m.pal.faint).Render("  " + msg.CreatedAt.Local().Format("15:04"))
-	if withChannel {
-		s += m.pal.fg(m.pal.muted).Render("  #" + msg.Channel)
+// threadLines renders the root and replies. Labels get their own line, so a
+// narrow pane wraps nothing and truncates no label.
+func (m *Model) threadLines(inner int) ([]string, int, int) {
+	if inner <= 0 {
+		return nil, 0, 0
 	}
+	if len(m.thread) == 0 {
+		return []string{m.pal.fg(m.pal.muted).Render("Select a message and press enter.")}, 0, 1
+	}
+	var lines []string
+	start, end := 0, 0
+	for i, msg := range m.thread {
+		if i == m.threadCur {
+			start = len(lines)
+		}
+		lines = append(lines, fit(m.marker(i == m.threadCur, m.focus == PaneThread)+m.header(msg), inner))
+		if l := m.labels(msg); l != "" {
+			lines = append(lines, "  "+l)
+		}
+		wrapped := lg.NewStyle().Width(max(1, inner-2)).Render(msg.Text)
+		for _, line := range strings.Split(wrapped, "\n") {
+			lines = append(lines, "  "+m.pal.fg(m.pal.text).Render(strings.TrimRight(line, " ")))
+		}
+		lines = append(lines, "")
+		if i == m.threadCur {
+			end = len(lines)
+		}
+	}
+	return lines, start, end
+}
+
+// header is one message's author and time.
+func (m *Model) header(msg bus.Message) string {
+	return m.pal.fg(m.pal.author(msg.Author)).Bold(true).Render(displayName(msg.Author)) +
+		m.pal.fg(m.pal.faint).Render("  "+msg.CreatedAt.Local().Format("15:04"))
+}
+
+// labels shows the decision marker and the step label, when present.
+func (m *Model) labels(msg bus.Message) string {
+	var parts []string
 	if msg.Labels["kind"] == "decision" {
-		s += m.pal.fg(m.pal.insert).Render("  ◆ decision")
+		parts = append(parts, m.pal.fg(m.pal.insert).Render("◆ decision"))
 	}
 	if st := msg.Labels["step"]; st != "" {
-		s += m.pal.fg(m.pal.muted).Render("  " + st)
+		parts = append(parts, m.pal.fg(m.pal.muted).Render(st))
 	}
-	return s
+	return strings.Join(parts, "  ")
 }
 
 // displayName drops the user from `user/profile`; a bare user stays whole.
@@ -253,31 +293,9 @@ func firstLine(s string) string {
 	return line
 }
 
-// threadPane shows the selected message's thread: the root, then replies.
-func (m *Model) threadPane(w, h int) string {
-	focused := m.focus == PaneThread
-	inner := w - 4
-	var blocks [][]string
-	for i, msg := range m.thread {
-		block := []string{m.marker(i == m.threadCur.pos, focused) + m.header(msg, false)}
-		wrapped := lg.NewStyle().Width(max(1, inner-2)).Render(msg.Text)
-		for _, line := range strings.Split(wrapped, "\n") {
-			block = append(block, "  "+m.pal.fg(m.pal.text).Render(strings.TrimRight(line, " ")))
-		}
-		blocks = append(blocks, append(block, ""))
-	}
-	var body []string
-	title := "Thread"
-	if len(blocks) == 0 {
-		body = []string{m.pal.fg(m.pal.muted).Render("Select a message and press enter.")}
-	} else {
-		title = fmt.Sprintf("Thread · %d replies", len(m.thread)-1)
-		body = scroll(blocks, &m.threadCur, h-2)
-	}
-	return m.box(w, h, title, body, focused)
-}
-
-// statusBar is the last row: mode, location, identity, and the help hint.
+// statusBar is the last row: mode, location and focused pane, identity, and
+// the help hint. The location is truncated first; the focused pane's name,
+// the identity and the hint stay whole.
 func (m *Model) statusBar(w int) string {
 	pillBg := m.pal.accent
 	if m.mode == ModeInsert {
@@ -285,35 +303,36 @@ func (m *Model) statusBar(w int) string {
 	}
 	bar := lg.NewStyle().Background(m.pal.barBg).Foreground(m.pal.barFg)
 	pill := lg.NewStyle().Background(pillBg).Foreground(m.pal.pillText).Bold(true).Padding(0, 1).Render(m.mode.String())
-	middle := " " + m.Location() + "  ·  " + m.focus.String()
+	right := "  as " + m.actor + "  ? help "
+	focus := "  ·  " + m.focus.String()
+	loc := m.Location()
 	if m.err != nil {
-		middle = " " + errorText(m.err)
+		loc = errorText(m.err)
 	}
-	right := "as " + m.actor + "  ? help "
 	gap := w - lg.Width(pill) - lg.Width(right)
-	if gap < 1 {
-		return fit(pill+bar.Render(fit(" "+right, max(0, w-lg.Width(pill)))), w)
+	if gap < lg.Width(focus)+3 {
+		return fit(pill+bar.Render(fit(right, max(0, w-lg.Width(pill)))), w)
 	}
+	middle := " " + ansi.Truncate(loc, gap-lg.Width(focus)-1, "…") + focus
 	return pill + bar.Render(fit(middle, gap)+right)
 }
 
 // helpBox renders the keymap table: one row per binding, grouped, in two
-// columns when the terminal is wide enough.
+// columns when the terminal is wide enough, and the footer from the bindings
+// that close it.
 func (m *Model) helpBox() string {
-	keyW := 0
+	keyW, descW := 0, 0
 	for _, b := range Keymap {
-		keyW = max(keyW, lg.Width(b.KeyLabel()))
+		keyW = max(keyW, lg.Width(b.Help().Key))
+		descW = max(descW, lg.Width(b.Help().Desc))
 	}
 	var groups [][]string
-	descW := 0
 	for _, g := range keyGroups() {
 		lines := []string{m.pal.fg(m.pal.accent).Bold(true).Render(g)}
 		for _, b := range Keymap {
-			if b.Group != g {
-				continue
+			if b.Group == g {
+				lines = append(lines, m.pal.fg(m.pal.insert).Render(fit(b.Help().Key, keyW))+"  "+m.pal.fg(m.pal.text).Render(b.Help().Desc))
 			}
-			descW = max(descW, lg.Width(b.Desc))
-			lines = append(lines, m.pal.fg(m.pal.insert).Render(fit(b.KeyLabel(), keyW))+"  "+m.pal.fg(m.pal.text).Render(b.Desc))
 		}
 		groups = append(groups, append(lines, ""))
 	}
@@ -336,7 +355,7 @@ func (m *Model) helpBox() string {
 			if i < len(right) {
 				r = right[i]
 			}
-			body = append(body, fit(l, colW)+"   "+r)
+			body = append(body, strings.TrimRight(fit(l, colW)+"   "+r, " "))
 		}
 		colW = 2*colW + 3
 	} else {
@@ -344,8 +363,10 @@ func (m *Model) helpBox() string {
 			body = append(body, g...)
 		}
 	}
-	body = append(body[:len(body)-1], m.pal.fg(m.pal.muted).Render("? esc q close this help"))
-	if len(body)+2 > m.height-2 {
+	for len(body) > 0 && body[len(body)-1] == "" {
+		body = body[:len(body)-1]
+	}
+	if len(body)+3 > m.height-2 {
 		// A short terminal drops the blank rows between groups first.
 		kept := body[:0]
 		for _, line := range body {
@@ -354,10 +375,13 @@ func (m *Model) helpBox() string {
 			}
 		}
 		body = kept
+	} else {
+		body = append(body, "")
 	}
+	body = append(body, m.pal.fg(m.pal.muted).Render(helpFooter()))
 	w := min(m.width-2, colW+4)
 	h := min(m.height-2, len(body)+2)
-	return m.box(w, h, "Keys", body, true)
+	return m.box(w, h, "Keys", strings.Join(body, "\n"), true)
 }
 
 // overlay centres box over frame, splicing each covered row so the frame

@@ -6,7 +6,11 @@ import (
 	"context"
 	"fmt"
 
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	lg "charm.land/lipgloss/v2"
 
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -45,14 +49,20 @@ const (
 	entryInbox entryKind = iota
 	entryActivity
 	entryChannel
+	entryHeading // a label or tree group; never selected
 )
 
-// sideEntry is one sidebar row: Inbox, Activity, or a channel.
-type sideEntry struct {
+// sideRow is one sidebar line. Inbox, Activity and channels are selectable;
+// headings (blank, CHANNELS, and tree groups) are not.
+type sideRow struct {
 	kind   entryKind
+	label  string
 	path   string
+	depth  int
 	unread int64
 }
+
+func (r sideRow) selectable() bool { return r.kind != entryHeading }
 
 // item is one main-pane row: a root message with its reply count, or an
 // inbox entry carrying its delivery reason.
@@ -62,12 +72,25 @@ type item struct {
 	reason  string
 }
 
-// cursor is a selection plus the first visible line of its pane.
-type cursor struct{ pos, off int }
-
-func (c *cursor) move(delta, n int) {
-	c.pos = max(0, min(n-1, c.pos+delta))
-}
+// Store results arrive as messages, so a slow store never blocks a key and
+// S02's live updates can arrive the same way.
+type (
+	sidebarMsg struct {
+		channels []bus.Channel
+		unread   int
+		err      error
+	}
+	itemsMsg struct {
+		loc   string
+		items []item
+		err   error
+	}
+	threadMsg struct {
+		id   int64
+		msgs []bus.Message
+		err  error
+	}
+)
 
 // Model is the holotable program state.
 type Model struct {
@@ -76,6 +99,7 @@ type Model struct {
 	actor string
 
 	width, height int
+	dark          bool
 	pal           palette
 
 	mode       Mode
@@ -84,94 +108,110 @@ type Model struct {
 	help       bool
 	pending    string
 
-	side    []sideEntry
-	sideCur cursor
-	current int // index into side of the open view
+	side    []sideRow
+	sideCur int // selected row in side
+	current int // row of the open view; -1 until the sidebar loads
 
-	items   []item
-	mainCur cursor
-
+	items     []item
+	loading   bool
+	mainCur   int
 	thread    []bus.Message
-	threadCur cursor
+	threadID  int64 // the message whose thread is wanted
+	threadCur int
+
+	sideVP, mainVP, threadVP viewport.Model
+	composer                 textarea.Model
 
 	err error
 }
 
-// New builds the model for actor over s and loads the first view: #general
-// when it exists, else the first channel, else the inbox.
-func New(ctx context.Context, s bus.Store, actor string) (*Model, error) {
-	m := &Model{ctx: ctx, store: s, actor: actor, width: 80, height: 24, pal: newPalette(true), focus: PaneMain}
-	if err := m.loadSidebar(); err != nil {
-		return nil, err
-	}
-	for i := len(m.side) - 1; i >= 0; i-- {
-		if e := m.side[i]; e.kind == entryChannel && (e.path == "general" || m.side[m.current].path != "general") {
-			m.current = i
-		}
-	}
-	m.sideCur.pos = m.current
-	m.openCurrent()
-	return m, m.err
+// New builds the model for actor over s. It touches no store: Init loads the
+// sidebar and the first view, #general when it exists.
+func New(ctx context.Context, s bus.Store, actor string) *Model {
+	m := &Model{ctx: ctx, store: s, actor: actor, width: 80, height: 24, dark: true, focus: PaneMain, current: -1}
+	m.sideVP, m.mainVP, m.threadVP = viewport.New(), viewport.New(), viewport.New()
+	m.composer = textarea.New()
+	m.composer.ShowLineNumbers = false
+	m.composer.Prompt = "› "
+	m.composer.Placeholder = "press i to write · sending arrives in S03"
+	m.composer.KeyMap.InsertNewline.SetEnabled(false)
+	m.composer.SetHeight(1)
+	m.setPalette(true)
+	m.sync()
+	return m
 }
 
 // Run opens the holotable on the terminal until the user quits.
 func Run(ctx context.Context, s bus.Store, actor string) error {
-	m, err := New(ctx, s, actor)
-	if err != nil {
-		return err
-	}
-	_, err = tea.NewProgram(m, tea.WithContext(ctx)).Run()
+	_, err := tea.NewProgram(New(ctx, s, actor), tea.WithContext(ctx)).Run()
 	return err
 }
 
-func (m *Model) loadSidebar() error {
-	channels, err := m.store.Channels(m.ctx, bus.ChannelFilter{Actor: m.actor})
-	if err != nil {
-		return err
+func (m *Model) setPalette(dark bool) {
+	m.dark, m.pal = dark, newPalette(dark)
+	st := textarea.DefaultStyles(dark)
+	st.Cursor.Blink = false
+	for _, s := range []*textarea.StyleState{&st.Focused, &st.Blurred} {
+		s.CursorLine = lg.NewStyle()
+		s.Base = lg.NewStyle()
+		s.Placeholder = lg.NewStyle().Foreground(m.pal.muted)
+		s.Text = lg.NewStyle().Foreground(m.pal.text)
 	}
-	inbox, err := m.store.Inbox(m.ctx, bus.InboxQuery{Actor: m.actor, UnreadOnly: true})
-	if err != nil {
-		return err
-	}
-	m.side = []sideEntry{{kind: entryInbox, unread: int64(len(inbox))}, {kind: entryActivity}}
-	for _, c := range channels {
-		m.side = append(m.side, sideEntry{kind: entryChannel, path: c.Path, unread: c.Unread})
-	}
-	return nil
+	st.Focused.Prompt = lg.NewStyle().Foreground(m.pal.insert)
+	st.Blurred.Prompt = lg.NewStyle().Foreground(m.pal.faint)
+	m.composer.SetStyles(st)
 }
 
-// openCurrent loads the main pane for the selected sidebar entry. The cursor
-// starts on the newest row, as in any chat.
-func (m *Model) openCurrent() {
-	m.items, m.err = m.loadItems(m.side[m.current])
-	m.mainCur = cursor{pos: max(0, len(m.items)-1)}
-	if m.threadOpen {
-		m.loadThread()
+// Init asks the terminal for its background and loads the sidebar.
+func (m *Model) Init() tea.Cmd { return tea.Batch(tea.RequestBackgroundColor, m.loadSidebar()) }
+
+func (m *Model) loadSidebar() tea.Cmd {
+	ctx, s, actor := m.ctx, m.store, m.actor
+	return func() tea.Msg {
+		channels, err := s.Channels(ctx, bus.ChannelFilter{Actor: actor})
+		if err != nil {
+			return sidebarMsg{err: err}
+		}
+		inbox, err := s.Inbox(ctx, bus.InboxQuery{Actor: actor, UnreadOnly: true})
+		return sidebarMsg{channels: channels, unread: len(inbox), err: err}
 	}
 }
 
-func (m *Model) loadItems(e sideEntry) ([]item, error) {
-	switch e.kind {
+// loadItems reads the main pane for the open view.
+func (m *Model) loadItems() tea.Cmd {
+	if m.current < 0 {
+		return nil
+	}
+	m.items, m.loading, m.mainCur = nil, true, 0
+	ctx, s, actor, row, loc := m.ctx, m.store, m.actor, m.side[m.current], m.Location()
+	return func() tea.Msg {
+		items, err := fetchItems(ctx, s, actor, row)
+		return itemsMsg{loc: loc, items: items, err: err}
+	}
+}
+
+func fetchItems(ctx context.Context, s bus.Store, actor string, row sideRow) ([]item, error) {
+	switch row.kind {
 	case entryInbox:
-		entries, err := m.store.Inbox(m.ctx, bus.InboxQuery{Actor: m.actor, Limit: 200})
+		entries, err := s.Inbox(ctx, bus.InboxQuery{Actor: actor, Limit: 200})
 		items := make([]item, 0, len(entries))
 		for _, en := range entries {
 			items = append(items, item{msg: en.Message, reason: en.Reason})
 		}
 		return items, err
 	case entryActivity:
-		head, err := m.store.Head(m.ctx)
+		head, err := s.Head(ctx)
 		if err != nil || head == 0 {
 			return nil, err
 		}
-		msgs, err := m.store.Read(m.ctx, bus.ReadFilter{Before: head + 1, Limit: 50})
+		msgs, err := s.Read(ctx, bus.ReadFilter{Before: head + 1, Limit: 50})
 		items := make([]item, 0, len(msgs))
 		for _, msg := range msgs {
 			items = append(items, item{msg: msg})
 		}
 		return items, err
 	}
-	msgs, err := m.store.Read(m.ctx, bus.ReadFilter{Channel: e.path})
+	msgs, err := s.Read(ctx, bus.ReadFilter{Channel: row.path})
 	if err != nil {
 		return nil, err
 	}
@@ -191,51 +231,120 @@ func (m *Model) loadItems(e sideEntry) ([]item, error) {
 }
 
 // loadThread reads the thread of the selected main-pane message.
-func (m *Model) loadThread() {
-	m.thread, m.threadCur = nil, cursor{}
-	if len(m.items) == 0 {
-		return
+func (m *Model) loadThread() tea.Cmd {
+	m.thread, m.threadCur, m.threadID = nil, 0, 0
+	if !m.threadOpen || len(m.items) == 0 {
+		return nil
 	}
-	msgs, err := m.store.Read(m.ctx, bus.ReadFilter{Thread: m.items[m.mainCur.pos].msg.ID})
-	if err != nil {
-		m.err = err
-		return
+	ctx, s, id := m.ctx, m.store, m.items[m.mainCur].msg.ID
+	m.threadID = id
+	return func() tea.Msg {
+		msgs, err := s.Read(ctx, bus.ReadFilter{Thread: id})
+		return threadMsg{id: id, msgs: msgs, err: err}
 	}
-	m.thread = msgs
 }
 
-// Init asks the terminal for its background so the palette can adapt.
-func (m *Model) Init() tea.Cmd { return tea.RequestBackgroundColor }
-
-// Update handles resizes, the background report, and keys.
+// Update handles resizes, the background report, store results, and keys.
+// Every path ends in sync, so View only draws what Update settled.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	cmd := m.update(msg)
+	m.sync()
+	return m, cmd
+}
+
+func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = v.Width, v.Height
 	case tea.BackgroundColorMsg:
-		m.pal = newPalette(v.IsDark())
+		m.setPalette(v.IsDark())
+	case sidebarMsg:
+		if v.err != nil {
+			m.err = v.err
+			return nil
+		}
+		return m.applySidebar(v)
+	case itemsMsg:
+		if v.loc != m.Location() {
+			return nil // a stale answer for a view the user already left
+		}
+		m.items, m.loading, m.err = v.items, false, v.err
+		m.mainCur = max(0, len(m.items)-1)
+		return m.loadThread()
+	case threadMsg:
+		if v.id != m.threadID {
+			return nil
+		}
+		m.thread, m.threadCur, m.err = v.msgs, 0, v.err
 	case tea.KeyPressMsg:
-		return m, m.key(v.String())
+		return m.key(v)
 	}
-	return m, nil
+	return nil
 }
 
-// key applies one key press. Insert mode and the help overlay swallow keys
-// they do not use, so a stray key never acts behind them.
-func (m *Model) key(k string) tea.Cmd {
-	act, pending := resolve(m.pending, k)
+// applySidebar rebuilds the sidebar rows, keeping the open view when it
+// still exists, and loads the first view on the first answer.
+func (m *Model) applySidebar(v sidebarMsg) tea.Cmd {
+	prev := ""
+	if m.current >= 0 {
+		prev = m.Location()
+	}
+	m.side = []sideRow{{kind: entryInbox, label: "Inbox", unread: int64(v.unread)}, {kind: entryActivity, label: "Activity"}}
+	if len(v.channels) > 0 {
+		m.side = append(m.side, sideRow{kind: entryHeading}, sideRow{kind: entryHeading, label: "CHANNELS"})
+	}
+	for _, r := range flatten(buildTree(v.channels), 0, nil) {
+		if r.node.Channel {
+			m.side = append(m.side, sideRow{kind: entryChannel, label: "# " + r.node.Name, path: r.node.Path, depth: r.depth, unread: r.node.Unread})
+		} else {
+			m.side = append(m.side, sideRow{kind: entryHeading, label: r.node.Name + "/", depth: r.depth})
+		}
+	}
+	want := -1
+	for i, r := range m.side {
+		if prev != "" {
+			if m.locationOf(r) == prev {
+				want = i
+			}
+			continue
+		}
+		if r.kind == entryChannel && (want < 0 || r.path == "general" && m.side[want].path != "general") {
+			want = i
+		}
+	}
+	if want < 0 {
+		want = 0
+	}
+	m.current, m.sideCur = want, want
+	if m.locationOf(m.side[want]) == prev {
+		return nil
+	}
+	return m.loadItems()
+}
+
+// key applies one key press. Insert mode hands keys to the composer, and the
+// help overlay swallows keys it does not use; ctrl+c quits from anywhere.
+func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
+	if m.mode == ModeInsert {
+		switch {
+		case key.Matches(msg, binding(actQuit).Binding):
+			return tea.Quit
+		case key.Matches(msg, binding(actEscape).Binding):
+			m.mode = ModeNormal
+			m.composer.Blur()
+			return nil
+		}
+		var cmd tea.Cmd
+		m.composer, cmd = m.composer.Update(msg)
+		return cmd
+	}
+	act, pending := resolve(m.pending, msg)
 	m.pending = pending
 	if act == actQuit {
 		return tea.Quit
 	}
-	if m.mode == ModeInsert {
-		if act == actEscape {
-			m.mode = ModeNormal
-		}
-		return nil
-	}
 	if m.help {
-		if act == actHelp || act == actEscape || act == actBack {
+		if b := binding(act); b.ClosesHelp {
 			m.help = false
 		}
 		return nil
@@ -247,29 +356,30 @@ func (m *Model) key(k string) tea.Cmd {
 		if !m.threadOpen {
 			return tea.Quit
 		}
-		m.toggleThread()
+		return m.toggleThread()
 	case actInsert:
 		m.mode, m.focus = ModeInsert, PaneMain
+		return m.composer.Focus()
 	case actFocusNext:
 		m.cycleFocus(1)
 	case actFocusPrev:
 		m.cycleFocus(-1)
 	case actOpen:
-		m.open()
+		return m.open()
 	case actToggleThread:
-		m.toggleThread()
+		return m.toggleThread()
 	case actDown:
-		m.moveBy(1)
+		return m.moveBy(1)
 	case actUp:
-		m.moveBy(-1)
+		return m.moveBy(-1)
 	case actTop:
-		m.moveTo(0)
+		return m.moveBy(-1 << 30)
 	case actBottom:
-		m.moveTo(1 << 30)
+		return m.moveBy(1 << 30)
 	case actHalfDown:
-		m.moveBy(m.halfPage())
+		return m.moveBy(m.halfPage())
 	case actHalfUp:
-		m.moveBy(-m.halfPage())
+		return m.moveBy(-m.halfPage())
 	}
 	return nil
 }
@@ -292,92 +402,95 @@ func (m *Model) cycleFocus(delta int) {
 	m.focus = PaneMain
 }
 
-func (m *Model) toggleThread() {
+func (m *Model) toggleThread() tea.Cmd {
 	m.threadOpen = !m.threadOpen
-	if m.threadOpen {
-		m.loadThread()
-	} else if m.focus == PaneThread {
+	if !m.threadOpen && m.focus == PaneThread {
 		m.focus = PaneMain
 	}
+	return m.loadThread()
 }
 
-func (m *Model) open() {
+func (m *Model) open() tea.Cmd {
 	switch m.focus {
 	case PaneSidebar:
 		m.focus = PaneMain
 	case PaneMain:
 		if len(m.items) == 0 {
-			return
+			return nil
 		}
-		m.threadOpen = true
-		m.loadThread()
-		m.focus = PaneThread
+		m.threadOpen, m.focus = true, PaneThread
+		return m.loadThread()
 	}
+	return nil
 }
 
-// halfPage is half the focused pane's visible rows, counted in its rows.
+// halfPage is half the focused pane's visible lines, counted in its rows.
 func (m *Model) halfPage() int {
-	_, bodyH := m.bodySize()
-	per := 1
-	if m.focus == PaneMain {
-		per = itemLines
-	} else if m.focus == PaneThread {
-		per = 3
-	}
-	return max(1, (bodyH-2)/2/per)
-}
-
-func (m *Model) moveTo(pos int) { m.moveBy(pos - m.focusedCursor().pos) }
-
-func (m *Model) focusedCursor() *cursor {
 	switch m.focus {
-	case PaneSidebar:
-		return &m.sideCur
-	case PaneThread:
-		return &m.threadCur
-	}
-	return &m.mainCur
-}
-
-func (m *Model) moveBy(delta int) {
-	switch m.focus {
-	case PaneSidebar:
-		m.sideCur.move(delta, len(m.side))
-		if m.sideCur.pos != m.current {
-			m.current = m.sideCur.pos
-			m.openCurrent()
-		}
 	case PaneMain:
-		before := m.mainCur.pos
-		m.mainCur.move(delta, len(m.items))
-		if m.threadOpen && m.mainCur.pos != before {
-			m.loadThread()
+		return max(1, m.mainVP.Height()/2/itemLines)
+	case PaneThread:
+		return max(1, m.threadVP.Height()/2/3)
+	}
+	return max(1, m.sideVP.Height()/2)
+}
+
+func clampMove(pos, delta, n int) int { return max(0, min(n-1, pos+delta)) }
+
+func (m *Model) moveBy(delta int) tea.Cmd {
+	switch m.focus {
+	case PaneSidebar:
+		next := m.sideCur
+		step := 1
+		if delta < 0 {
+			step = -1
+		}
+		// Walk selectable rows only, as far as delta allows.
+		for moved := 0; moved != delta; moved += step {
+			i := next + step
+			for i >= 0 && i < len(m.side) && !m.side[i].selectable() {
+				i += step
+			}
+			if i < 0 || i >= len(m.side) {
+				break
+			}
+			next = i
+		}
+		if next == m.sideCur {
+			return nil
+		}
+		m.sideCur, m.current = next, next
+		return m.loadItems()
+	case PaneMain:
+		before := m.mainCur
+		m.mainCur = clampMove(m.mainCur, delta, len(m.items))
+		if m.mainCur != before {
+			return m.loadThread()
 		}
 	case PaneThread:
-		m.threadCur.move(delta, len(m.thread))
+		m.threadCur = clampMove(m.threadCur, delta, len(m.thread))
 	}
+	return nil
 }
 
 // Location names the open view the way the status bar shows it.
 func (m *Model) Location() string {
-	e := m.side[m.current]
-	switch e.kind {
+	if m.current < 0 || m.current >= len(m.side) {
+		return "loading…"
+	}
+	return m.locationOf(m.side[m.current])
+}
+
+func (m *Model) locationOf(r sideRow) string {
+	switch r.kind {
 	case entryInbox:
 		return "inbox"
 	case entryActivity:
 		return "activity"
+	case entryChannel:
+		return "#" + r.path
 	}
-	return "#" + e.path
-}
-
-func (e sideEntry) label() string {
-	switch e.kind {
-	case entryInbox:
-		return "Inbox"
-	case entryActivity:
-		return "Activity"
-	}
-	return e.path
+	return ""
 }
 
 func errorText(err error) string { return fmt.Sprintf("error: %v", err) }

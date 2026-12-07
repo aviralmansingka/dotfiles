@@ -19,6 +19,7 @@ var DemoActors = []string{
 	"aviral/captain-holotable-comms",
 	"aviral/trooper-bus-store-1",
 	"aviral/trooper-holotable-1",
+	"aviral/trooper-holotable-2",
 	"aviral/judge-bus-store-1",
 }
 
@@ -48,6 +49,7 @@ const (
 	capHC  = "aviral/captain-holotable-comms"
 	trpBS  = "aviral/trooper-bus-store-1"
 	trpHT  = "aviral/trooper-holotable-1"
+	trpHT2 = "aviral/trooper-holotable-2"
 	judgBS = "aviral/judge-bus-store-1"
 	chBS   = "m/dotfiles/bus-store"
 	chHC   = "m/dotfiles/holotable-comms"
@@ -83,6 +85,9 @@ var demoScript = []demoPost{
 	{author: trpHT, channel: chHC, key: "seed", text: "Demo seed: about 40 messages across four channels, through the port only. No SQL in the UI.", labels: step("S01")},
 	{author: capHC, re: "seed", text: "@trooper-holotable-1 keep it realistic: real actors, and decisions labelled kind=decision.", labels: step("S01")},
 	{author: trpHT, re: "seed", text: "Will do. The seeder is exported so the tapes and the tests share it.", labels: step("S01")},
+	{author: trpHT2, channel: chHC, key: "tree", text: "Taking the channel tree: nest every path segment, so siblings never land under the wrong heading.", labels: step("S01")},
+	{author: capHC, re: "tree", text: "@trooper-holotable-2 add a five-level path to the test, and keep unread counts whole at 80 columns.", labels: step("S01")},
+	{author: trpHT2, re: "tree", text: "Done: alpha, beta/s01, gamma and a five-level path all nest under the right parents.", labels: step("S01")},
 	{author: human, channel: "general", key: "labels", text: "Reminder: label step chatter step=S0N, and anything we'd regret forgetting kind=decision."},
 	{author: capBS, re: "labels", text: "Noted for bus-store."},
 	{author: capHC, re: "labels", text: "Same for holotable."},
@@ -100,7 +105,8 @@ var demoScript = []demoPost{
 }
 
 // SeedDemo fills an empty store with a realistic mission conversation through
-// the bus port only: seven actors, four channels, threads with replies,
+// the bus port only: eight actors (a commander, two captains, three
+// troopers and a judge besides the human), four channels, threads with replies,
 // @mentions, and step and decision labels.
 func SeedDemo(ctx context.Context, s bus.Store) error {
 	for _, ch := range DemoChannels {

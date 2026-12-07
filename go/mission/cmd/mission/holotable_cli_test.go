@@ -1,10 +1,18 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"mission.local/prototype/internal/adapters/sqlitebus"
+	"mission.local/prototype/internal/platform"
+	"mission.local/prototype/internal/ui/holotable"
 )
 
 // TestHolotableCommandWiring checks the dispatch: holotable and holo accept
@@ -38,5 +46,40 @@ func TestHolotableCommandWiring(t *testing.T) {
 	help := captureStdout(t, func() { execute([]string{"help"}) })
 	if !strings.Contains(help, "mission holotable [--as PROFILE] [--demo]") {
 		t.Fatal("mission help does not list holotable")
+	}
+}
+
+// TestHolotableStatusBarShowsTheBusIdentity resolves the identity exactly as
+// cmdHolotable does and checks the status bar shows it: MISSION_ACTOR, then
+// --as overriding it.
+func TestHolotableStatusBarShowsTheBusIdentity(t *testing.T) {
+	s, err := sqlitebus.Open(context.Background(), filepath.Join(t.TempDir(), "bus.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	t.Setenv("USER", "aviral")
+	t.Setenv("MISSION_ACTOR", "captain-holotable-comms")
+	for _, c := range []struct {
+		argv []string
+		want string
+	}{
+		{[]string{"holotable"}, "as aviral/captain-holotable-comms"},
+		{[]string{"holo", "--as", "trooper-holotable-2"}, "as aviral/trooper-holotable-2"},
+	} {
+		a, err := platform.ParseArgs(c.argv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		actor, err := busActor(busProfile(a))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := holotable.New(context.Background(), s, actor)
+		m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+		rows := strings.Split(ansi.Strip(m.Render()), "\n")
+		if status := rows[len(rows)-1]; !strings.Contains(status, c.want) {
+			t.Fatalf("mission %v: status bar %q lacks %q", c.argv, status, c.want)
+		}
 	}
 }

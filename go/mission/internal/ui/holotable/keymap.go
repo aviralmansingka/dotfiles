@@ -1,10 +1,16 @@
 package holotable
 
-import "strings"
+import (
+	"slices"
+	"strings"
 
-// action is what one binding does. The keymap table below is the only place
-// that maps keys to actions, and the help overlay is rendered from it, so the
-// help cannot drift from the bindings.
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+)
+
+// action is what one binding does. The Keymap table below is the only place
+// that maps keys to actions, and the help overlay, footer included, is
+// rendered from it, so the help cannot drift from the bindings.
 type action int
 
 const (
@@ -26,84 +32,93 @@ const (
 	actInsert
 )
 
-// Binding is one row of the keymap: the keys that trigger it, the group it is
-// listed under in the help overlay, and its description. A key of several
-// printable characters, such as "gg", is a sequence typed in normal mode.
+// Binding is one row of the keymap: a Bubbles key binding (keys plus help
+// text), the help group it is listed under, and its action. A key written
+// with spaces, such as "g g", is a sequence typed one key at a time.
 type Binding struct {
-	Keys   []string
-	Group  string
-	Desc   string
-	action action
+	key.Binding
+	Group string
+	// ClosesHelp marks the bindings the help overlay's footer lists.
+	ClosesHelp bool
+	action     action
 }
+
+func bind(group string, act action, label, desc string, keys ...string) Binding {
+	return Binding{Binding: key.NewBinding(key.WithKeys(keys...), key.WithHelp(label, desc)), Group: group, action: act}
+}
+
+func closing(b Binding) Binding { b.ClosesHelp = true; return b }
 
 // Keymap is the holotable keymap in help order.
 var Keymap = []Binding{
-	{Keys: []string{"?"}, Group: "General", Desc: "toggle this help", action: actHelp},
-	{Keys: []string{"q"}, Group: "General", Desc: "back: close help or thread, else quit", action: actBack},
-	{Keys: []string{"ctrl+c"}, Group: "General", Desc: "quit", action: actQuit},
-	{Keys: []string{"esc"}, Group: "General", Desc: "close help, leave insert mode", action: actEscape},
-	{Keys: []string{"i"}, Group: "General", Desc: "insert mode in the composer", action: actInsert},
-	{Keys: []string{"tab", "ctrl+l"}, Group: "Focus", Desc: "focus the next pane", action: actFocusNext},
-	{Keys: []string{"shift+tab", "ctrl+h"}, Group: "Focus", Desc: "focus the previous pane", action: actFocusPrev},
-	{Keys: []string{"enter"}, Group: "Focus", Desc: "open: channel to main, message to thread", action: actOpen},
-	{Keys: []string{"t"}, Group: "Focus", Desc: "toggle the thread pane", action: actToggleThread},
-	{Keys: []string{"j", "down"}, Group: "Move", Desc: "down", action: actDown},
-	{Keys: []string{"k", "up"}, Group: "Move", Desc: "up", action: actUp},
-	{Keys: []string{"gg"}, Group: "Move", Desc: "top", action: actTop},
-	{Keys: []string{"G"}, Group: "Move", Desc: "bottom", action: actBottom},
-	{Keys: []string{"ctrl+d"}, Group: "Move", Desc: "half a page down", action: actHalfDown},
-	{Keys: []string{"ctrl+u"}, Group: "Move", Desc: "half a page up", action: actHalfUp},
+	closing(bind("General", actHelp, "?", "toggle this help", "?")),
+	closing(bind("General", actBack, "q", "back: close help or thread, else quit", "q")),
+	bind("General", actQuit, "ctrl+c", "quit, from anywhere", "ctrl+c"),
+	closing(bind("General", actEscape, "esc", "close help, leave insert mode", "esc")),
+	bind("General", actInsert, "i", "insert mode in the composer", "i"),
+	bind("Focus", actFocusNext, "tab / ctrl+l", "focus the next pane", "tab", "ctrl+l"),
+	bind("Focus", actFocusPrev, "shift+tab / ctrl+h", "focus the previous pane", "shift+tab", "ctrl+h"),
+	bind("Focus", actOpen, "enter", "open: channel to main, message to thread", "enter"),
+	bind("Focus", actToggleThread, "t", "toggle the thread pane", "t"),
+	bind("Move", actDown, "j / down", "down", "j", "down"),
+	bind("Move", actUp, "k / up", "up", "k", "up"),
+	bind("Move", actTop, "gg", "top", "g g"),
+	bind("Move", actBottom, "G", "bottom", "G"),
+	bind("Move", actHalfDown, "ctrl+d", "half a page down", "ctrl+d"),
+	bind("Move", actHalfUp, "ctrl+u", "half a page up", "ctrl+u"),
 }
 
 // keyGroups lists the help groups in the order the overlay shows them.
 func keyGroups() []string {
 	var groups []string
-	seen := map[string]bool{}
 	for _, b := range Keymap {
-		if !seen[b.Group] {
-			seen[b.Group] = true
+		if !slices.Contains(groups, b.Group) {
 			groups = append(groups, b.Group)
 		}
 	}
 	return groups
 }
 
-// KeyLabel is how the help overlay writes a binding's keys.
-func (b Binding) KeyLabel() string { return strings.Join(b.Keys, " / ") }
-
-var keyIndex = func() map[string]action {
-	idx := map[string]action{}
+// helpFooter is the overlay's last line, built from the bindings that close it.
+func helpFooter() string {
+	var keys []string
 	for _, b := range Keymap {
-		for _, k := range b.Keys {
-			idx[k] = b.action
+		if b.ClosesHelp {
+			keys = append(keys, b.Help().Key)
 		}
 	}
-	return idx
-}()
-
-// isSequence reports whether k is a multi-key sequence such as "gg", as opposed
-// to a named key such as "ctrl+d" or "enter".
-func isSequence(k string) bool {
-	return len(k) > 1 && !strings.Contains(k, "+") && !namedKeys[k]
+	return strings.Join(keys, " · ") + "  close this help"
 }
 
-var namedKeys = map[string]bool{"esc": true, "enter": true, "tab": true, "down": true, "up": true}
-
-// resolve maps one key press to an action, given the keys typed so far in an
-// unfinished sequence. It returns the pending prefix to keep.
-func resolve(pending, key string) (action, string) {
-	if pending != "" {
-		if act, ok := keyIndex[pending+key]; ok {
-			return act, ""
+func binding(act action) Binding {
+	for _, b := range Keymap {
+		if b.action == act {
+			return b
 		}
 	}
-	if act, ok := keyIndex[key]; ok {
-		return act, ""
+	return Binding{}
+}
+
+// resolve maps one key press to an action, given the first key of an
+// unfinished sequence. It returns the sequence prefix to keep.
+func resolve(pending string, msg tea.KeyPressMsg) (action, string) {
+	k := msg.String()
+	if pending != "" {
+		for _, b := range Keymap {
+			if b.Enabled() && slices.Contains(b.Keys(), pending+" "+k) {
+				return b.action, ""
+			}
+		}
 	}
-	if len([]rune(key)) == 1 {
-		for k := range keyIndex {
-			if isSequence(k) && strings.HasPrefix(k, key) {
-				return actNone, key
+	for _, b := range Keymap {
+		if key.Matches(msg, b.Binding) {
+			return b.action, ""
+		}
+	}
+	for _, b := range Keymap {
+		for _, seq := range b.Keys() {
+			if strings.HasPrefix(seq, k+" ") {
+				return actNone, k
 			}
 		}
 	}

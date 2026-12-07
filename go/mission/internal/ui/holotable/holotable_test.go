@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -15,37 +16,74 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-// seeded opens a temp store, seeds the demo through the port, and returns a
-// model for the demo human at width x height.
-func seeded(t *testing.T, w, h int) *Model {
+func tempStore(t *testing.T) bus.Store {
 	t.Helper()
-	ctx := context.Background()
-	s, err := sqlitebus.Open(ctx, filepath.Join(t.TempDir(), "bus.db"))
+	s, err := sqlitebus.Open(context.Background(), filepath.Join(t.TempDir(), "bus.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	if err := SeedDemo(ctx, s); err != nil {
-		t.Fatal(err)
-	}
-	m, err := New(ctx, s, DemoUser)
-	if err != nil {
-		t.Fatal(err)
-	}
+	return s
+}
+
+// open builds a model on s at w x h and delivers its initial loads.
+func open(t *testing.T, s bus.Store, actor string, w, h int) *Model {
+	t.Helper()
+	m := New(context.Background(), s, actor)
 	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	drain(m, m.Init())
+	if m.err != nil {
+		t.Fatal(m.err)
+	}
 	return m
 }
 
-// press sends a key script. Words are named keys ("tab", "ctrl+h", "enter");
-// a word of plain letters, such as "gg" or "jjk", is typed one key at a time.
-func press(m *Model, script ...string) tea.Cmd {
-	var cmd tea.Cmd
-	for _, k := range script {
-		for _, msg := range keyMsgs(k) {
-			_, cmd = m.Update(msg)
+// seeded opens a temp store seeded with the demo, as the demo human.
+func seeded(t *testing.T, w, h int) *Model {
+	t.Helper()
+	s := tempStore(t)
+	if err := SeedDemo(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	return open(t, s, DemoUser, w, h)
+}
+
+// drain runs commands the way the Bubble Tea runtime would, feeding store
+// results back into the model. It reports whether a command asked to quit.
+func drain(m *Model, cmd tea.Cmd) bool {
+	quit := false
+	queue := []tea.Cmd{cmd}
+	for len(queue) > 0 {
+		c := queue[0]
+		queue = queue[1:]
+		if c == nil {
+			continue
+		}
+		switch msg := c().(type) {
+		case tea.BatchMsg:
+			queue = append(queue, msg...)
+		case tea.QuitMsg:
+			quit = true
+		case sidebarMsg, itemsMsg, threadMsg:
+			_, next := m.Update(msg)
+			queue = append(queue, next)
 		}
 	}
-	return cmd
+	return quit
+}
+
+// press sends a key script and delivers the resulting loads. Words are named
+// keys ("tab", "ctrl+h", "enter"); a word of plain letters, such as "gg" or
+// "kk", is typed one key at a time. It reports whether any key quit.
+func press(m *Model, script ...string) bool {
+	quit := false
+	for _, k := range script {
+		for _, msg := range keyMsgs(k) {
+			_, cmd := m.Update(msg)
+			quit = drain(m, cmd) || quit
+		}
+	}
+	return quit
 }
 
 func keyMsgs(k string) []tea.KeyPressMsg {
@@ -72,6 +110,8 @@ func keyMsgs(k string) []tea.KeyPressMsg {
 
 func plain(m *Model) []string { return strings.Split(ansi.Strip(m.Render()), "\n") }
 
+func statusRow(m *Model) string { rows := plain(m); return rows[len(rows)-1] }
+
 // assertFrame checks the frame is exactly w by h with no row wider than w.
 func assertFrame(t *testing.T, m *Model, w, h int) []string {
 	t.Helper()
@@ -88,12 +128,15 @@ func assertFrame(t *testing.T, m *Model, w, h int) []string {
 	return strings.Split(ansi.Strip(out), "\n")
 }
 
-func isQuit(cmd tea.Cmd) bool {
-	if cmd == nil {
-		return false
+// sidebarRows is the sidebar column of a plain frame, borders removed.
+func sidebarRows(m *Model) []string {
+	sideW, _, _ := m.columns()
+	var out []string
+	for _, row := range plain(m)[1 : m.height-2] {
+		cells := []rune(row)
+		out = append(out, strings.TrimRight(string(cells[2:sideW-2]), " "))
 	}
-	_, ok := cmd().(tea.QuitMsg)
-	return ok
+	return out
 }
 
 func TestSeedDemoThroughThePort(t *testing.T) {
@@ -103,12 +146,24 @@ func TestSeedDemoThroughThePort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(msgs) < 38 || len(msgs) > 45 {
+	if len(msgs) < 38 || len(msgs) > 50 {
 		t.Fatalf("seeded %d messages, want about 40", len(msgs))
 	}
+	// The cast is checked from the store, not from DemoActors.
 	actors, _ := m.store.Actors(ctx)
-	if len(actors) != len(DemoActors) {
-		t.Fatalf("seeded %d actors, want %d", len(actors), len(DemoActors))
+	roles := map[string]int{}
+	role := regexp.MustCompile(`^aviral/(commander|captain|trooper|judge)\b`)
+	humans := 0
+	for _, a := range actors {
+		if a.ID == DemoUser {
+			humans++
+		}
+		if r := role.FindStringSubmatch(a.ID); r != nil {
+			roles[r[1]]++
+		}
+	}
+	if humans != 1 || roles["commander"] != 1 || roles["captain"] != 2 || roles["trooper"] < 3 || roles["judge"] < 1 {
+		t.Fatalf("cast is %d human, %v; want 1 human, 1 commander, 2 captains, >=3 troopers, a judge", humans, roles)
 	}
 	channels, _ := m.store.Channels(ctx, bus.ChannelFilter{})
 	if len(channels) != len(DemoChannels) {
@@ -143,14 +198,13 @@ func TestSeedDemoThroughThePort(t *testing.T) {
 func TestLayoutRegionsAndStatusBar(t *testing.T) {
 	m := seeded(t, 120, 40)
 	rows := assertFrame(t, m, 120, 40)
-	top := rows[0]
 	for _, want := range []string{"Holotable", "#general · 4 threads"} {
-		if !strings.Contains(top, want) {
-			t.Fatalf("top border %q lacks %q", top, want)
+		if !strings.Contains(rows[0], want) {
+			t.Fatalf("top border %q lacks %q", rows[0], want)
 		}
 	}
 	frame := strings.Join(rows, "\n")
-	for _, want := range []string{"Inbox", "Activity", "CHANNELS", "# general", "# commander", "m/dotfiles/", "# bus-store", "# holotable-comms"} {
+	for _, want := range []string{"Inbox", "Activity", "CHANNELS", "# general", "# commander", "dotfiles/", "# bus-store", "# holotable-com"} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("sidebar lacks %q:\n%s", want, frame)
 		}
@@ -158,12 +212,11 @@ func TestLayoutRegionsAndStatusBar(t *testing.T) {
 	if !strings.Contains(frame, "Weekly: two missions active") {
 		t.Fatalf("main pane lacks the newest #general thread:\n%s", frame)
 	}
-	composer := rows[len(rows)-3]
-	if !strings.Contains(composer, "press i to write") {
+	if composer := rows[len(rows)-3]; !strings.Contains(composer, "press i to write") {
 		t.Fatalf("composer row missing above the bottom border: %q", composer)
 	}
 	status := rows[len(rows)-1]
-	for _, want := range []string{"NORMAL", "#general", "as aviral", "? help"} {
+	for _, want := range []string{"NORMAL", "#general", "main", "as aviral", "? help"} {
 		if !strings.Contains(status, want) {
 			t.Fatalf("status bar %q lacks %q", status, want)
 		}
@@ -173,20 +226,50 @@ func TestLayoutRegionsAndStatusBar(t *testing.T) {
 	}
 }
 
-func TestInsertModeShowsInStatusBar(t *testing.T) {
+func TestInsertModeUsesTheComposer(t *testing.T) {
 	m := seeded(t, 100, 30)
 	press(m, "i")
-	rows := plain(m)
-	if m.mode != ModeInsert || !strings.Contains(rows[len(rows)-1], "INSERT") {
-		t.Fatalf("i did not enter insert mode: %q", rows[len(rows)-1])
+	if m.mode != ModeInsert || !strings.Contains(statusRow(m), "INSERT") || !m.composer.Focused() {
+		t.Fatalf("i did not enter insert mode: %q", statusRow(m))
 	}
-	press(m, "q", "j") // swallowed in insert mode
-	if m.mode != ModeInsert {
+	if press(m, "qjk") || m.mode != ModeInsert {
 		t.Fatal("a key left insert mode")
 	}
+	if got := m.composer.Value(); got != "qjk" {
+		t.Fatalf("composer holds %q, want the typed text", got)
+	}
+	if !strings.Contains(strings.Join(plain(m), "\n"), "› qjk") {
+		t.Fatal("composer text is not drawn")
+	}
 	press(m, "esc")
-	if rows := plain(m); m.mode != ModeNormal || !strings.Contains(rows[len(rows)-1], "NORMAL") {
+	if m.mode != ModeNormal || !strings.Contains(statusRow(m), "NORMAL") || m.composer.Focused() {
 		t.Fatal("esc did not return to normal mode")
+	}
+}
+
+func TestCtrlCQuitsFromAnywhere(t *testing.T) {
+	m := seeded(t, 100, 30)
+	if !press(m, "ctrl+c") {
+		t.Fatal("ctrl+c did not quit in normal mode")
+	}
+	press(m, "?")
+	if !m.help || !press(m, "ctrl+c") {
+		t.Fatal("ctrl+c did not quit under the help overlay")
+	}
+	press(m, "esc", "i")
+	if m.mode != ModeInsert || !press(m, "ctrl+c") {
+		t.Fatal("ctrl+c did not quit in insert mode")
+	}
+}
+
+func TestQClosesHelpBeforeQuitting(t *testing.T) {
+	m := seeded(t, 100, 30)
+	press(m, "?")
+	if press(m, "q") || m.help {
+		t.Fatal("q under help did not just close the help")
+	}
+	if !press(m, "q") {
+		t.Fatal("the second q did not quit")
 	}
 }
 
@@ -210,11 +293,24 @@ func TestThreadPaneToggle(t *testing.T) {
 	if !m.threadOpen || m.focus != PaneThread {
 		t.Fatal("enter on a message did not open and focus its thread")
 	}
-	if cmd := press(m, "q"); isQuit(cmd) || m.threadOpen || m.focus != PaneMain {
+	if press(m, "q") || m.threadOpen || m.focus != PaneMain {
 		t.Fatal("q did not step back from the thread pane")
 	}
-	if cmd := press(m, "q"); !isQuit(cmd) {
+	if !press(m, "q") {
 		t.Fatal("q with nothing open did not quit")
+	}
+}
+
+func TestThreadLabelsAreNotTruncated(t *testing.T) {
+	m := seeded(t, 80, 24)
+	// #m/dotfiles/bus-store, S01 thread: its last reply is a decision.
+	press(m, "ctrl+h", "G", "k", "enter", "gg", "jj", "enter", "G")
+	frame := strings.Join(assertFrame(t, m, 80, 24), "\n")
+	if !strings.Contains(frame, "◆ decision  S01") {
+		t.Fatalf("decision label is not whole in the thread pane:\n%s", frame)
+	}
+	if strings.Contains(frame, "◆ de…") {
+		t.Fatal("decision label truncated")
 	}
 }
 
@@ -240,40 +336,39 @@ func TestFocusMovement(t *testing.T) {
 		if m.focus != s.want {
 			t.Fatalf("step %d (%s): focus %s, want %s", i+1, s.key, m.focus, s.want)
 		}
-		rows := plain(m)
-		if !strings.Contains(rows[len(rows)-1], s.want.String()) {
-			t.Fatalf("step %d: status bar %q does not name the focus", i+1, rows[len(rows)-1])
+		if !strings.Contains(statusRow(m), s.want.String()) {
+			t.Fatalf("step %d: status bar %q does not name the focus", i+1, statusRow(m))
 		}
 	}
 }
 
 func TestMovementWithinPanes(t *testing.T) {
 	m := seeded(t, 120, 40)
-	if m.mainCur.pos != len(m.items)-1 {
+	if m.mainCur != len(m.items)-1 {
 		t.Fatal("main cursor does not start on the newest thread")
 	}
 	press(m, "gg")
-	if m.mainCur.pos != 0 {
-		t.Fatalf("gg: cursor %d", m.mainCur.pos)
+	if m.mainCur != 0 {
+		t.Fatalf("gg: cursor %d", m.mainCur)
 	}
 	press(m, "j")
-	if m.mainCur.pos != 1 {
-		t.Fatalf("j: cursor %d", m.mainCur.pos)
+	if m.mainCur != 1 {
+		t.Fatalf("j: cursor %d", m.mainCur)
 	}
 	press(m, "G")
-	if m.mainCur.pos != len(m.items)-1 {
-		t.Fatalf("G: cursor %d", m.mainCur.pos)
+	if m.mainCur != len(m.items)-1 {
+		t.Fatalf("G: cursor %d", m.mainCur)
 	}
 	press(m, "ctrl+u")
-	if m.mainCur.pos != max(0, len(m.items)-1-m.halfPage()) {
-		t.Fatalf("ctrl+u: cursor %d", m.mainCur.pos)
+	if m.mainCur != max(0, len(m.items)-1-m.halfPage()) {
+		t.Fatalf("ctrl+u: cursor %d", m.mainCur)
 	}
 	press(m, "ctrl+d")
-	if m.mainCur.pos != len(m.items)-1 {
-		t.Fatalf("ctrl+d: cursor %d", m.mainCur.pos)
+	if m.mainCur != len(m.items)-1 {
+		t.Fatalf("ctrl+d: cursor %d", m.mainCur)
 	}
 
-	// In the sidebar, moving selects and opens a view.
+	// In the sidebar, moving selects and opens a view, skipping headings.
 	press(m, "ctrl+h", "gg")
 	if m.Location() != "inbox" {
 		t.Fatalf("gg in the sidebar opened %s", m.Location())
@@ -282,21 +377,44 @@ func TestMovementWithinPanes(t *testing.T) {
 	if m.Location() != "activity" {
 		t.Fatalf("j in the sidebar opened %s", m.Location())
 	}
-	press(m, "G")
-	if m.Location() != "#m/dotfiles/holotable-comms" {
-		t.Fatalf("G in the sidebar opened %s", m.Location())
+	press(m, "j")
+	if m.Location() != "#commander" {
+		t.Fatalf("j past the CHANNELS heading opened %s", m.Location())
 	}
-	rows := plain(m)
-	if !strings.Contains(rows[len(rows)-1], "#m/dotfiles/holotable-comms") {
-		t.Fatalf("status bar does not show the channel: %q", rows[len(rows)-1])
+	press(m, "G")
+	if m.Location() != "#m/dotfiles/holotable-comms" || !strings.Contains(statusRow(m), "#m/dotfiles/holotable-comms") {
+		t.Fatalf("G in the sidebar opened %s; status %q", m.Location(), statusRow(m))
 	}
 	press(m, "enter", "gg", "j", "enter") // the frame sketch: four replies
 	if m.focus != PaneThread || len(m.thread) != 5 {
-		t.Fatalf("opening the first holotable-comms thread: focus %s, %d messages", m.focus, len(m.thread))
+		t.Fatalf("opening the frame-sketch thread: focus %s, %d messages", m.focus, len(m.thread))
 	}
 	press(m, "G")
-	if m.threadCur.pos != 4 {
-		t.Fatalf("G in the thread pane: cursor %d", m.threadCur.pos)
+	if m.threadCur != 4 {
+		t.Fatalf("G in the thread pane: cursor %d", m.threadCur)
+	}
+}
+
+// TestStoreCallsAreCommands checks that keys never read the store inline: a
+// move returns a command, and the view changes only when its result arrives.
+func TestStoreCallsAreCommands(t *testing.T) {
+	m := seeded(t, 120, 40)
+	m.Update(keyMsgs("ctrl+h")[0])
+	_, cmd := m.Update(keyMsgs("j")[0])
+	if cmd == nil || !m.loading || len(m.items) != 0 {
+		t.Fatal("moving in the sidebar did not defer the read to a command")
+	}
+	if !strings.Contains(strings.Join(plain(m), "\n"), "Loading…") {
+		t.Fatal("a pending view does not say it is loading")
+	}
+	drain(m, cmd)
+	if m.loading || len(m.items) == 0 {
+		t.Fatal("the read result was not applied")
+	}
+	// A stale answer for a view the user has left is dropped.
+	m.Update(itemsMsg{loc: "#elsewhere", items: nil})
+	if len(m.items) == 0 {
+		t.Fatal("a stale result replaced the open view")
 	}
 }
 
@@ -307,14 +425,17 @@ func TestHelpOverlayListsEveryBinding(t *testing.T) {
 		rows := assertFrame(t, m, size[0], size[1])
 		frame := strings.Join(rows, "\n")
 		for _, b := range Keymap {
-			if !strings.Contains(frame, b.KeyLabel()) || !strings.Contains(frame, b.Desc) {
-				t.Fatalf("%dx%d: help lacks %q %q:\n%s", size[0], size[1], b.KeyLabel(), b.Desc, frame)
+			if !strings.Contains(frame, b.Help().Key) || !strings.Contains(frame, b.Help().Desc) {
+				t.Fatalf("%dx%d: help lacks %q %q:\n%s", size[0], size[1], b.Help().Key, b.Help().Desc, frame)
 			}
 		}
 		for _, g := range keyGroups() {
 			if !strings.Contains(frame, g) {
 				t.Fatalf("help lacks group %s", g)
 			}
+		}
+		if !strings.Contains(frame, "? · q · esc  close this help") {
+			t.Fatalf("help footer is not built from the closing bindings:\n%s", frame)
 		}
 		press(m, "j", "tab") // swallowed while help is open
 		if m.focus != PaneMain || !m.help {
@@ -333,16 +454,107 @@ func TestHelpOverlayListsEveryBinding(t *testing.T) {
 
 func TestEveryBindingIsReachable(t *testing.T) {
 	for _, b := range Keymap {
-		for _, k := range b.Keys {
+		for _, k := range b.Keys() {
 			pending := ""
 			var act action
-			for _, msg := range keyMsgs(k) {
-				act, pending = resolve(pending, msg.String())
+			for _, word := range strings.Fields(k) {
+				for _, msg := range keyMsgs(word) {
+					act, pending = resolve(pending, msg)
+				}
 			}
 			if act != b.action {
-				t.Fatalf("key %q resolves to %d, want %d (%s)", k, act, b.action, b.Desc)
+				t.Fatalf("key %q resolves to %d, want %d (%s)", k, act, b.action, b.Help().Desc)
 			}
 		}
+	}
+}
+
+func TestChannelTreeNestsEverySegment(t *testing.T) {
+	s := tempStore(t)
+	ctx := context.Background()
+	paths := []string{"m/dotfiles/gamma", "a/b/c/d/e", "m/dotfiles/beta/s01", "general", "m/dotfiles/alpha", "m/dotfiles"}
+	for _, p := range paths {
+		if err := s.CreateChannel(ctx, p, false, "aviral"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := open(t, s, "aviral", 120, 40)
+	got := strings.Join(sidebarRows(m), "\n")
+	want := strings.Join([]string{
+		" Inbox",
+		" Activity",
+		"",
+		" CHANNELS",
+		" a/",
+		"   b/",
+		"     c/",
+		"       d/",
+		"         # e",
+		"▌# general",
+		" m/",
+		"   # dotfiles",
+		"     # alpha",
+		"     beta/",
+		"       # s01",
+		"     # gamma",
+	}, "\n")
+	if !strings.HasPrefix(got, want) {
+		t.Fatalf("tree:\n%s\nwant:\n%s", got, want)
+	}
+	// Folding a node hides exactly its subtree.
+	nodes := buildTree([]bus.Channel{{Path: "m/dotfiles/alpha"}, {Path: "m/dotfiles/beta/s01"}, {Path: "m/dotfiles/gamma"}, {Path: "m/x"}})
+	nodes[0].Children[0].Children[1].Collapsed = true // beta
+	var names []string
+	for _, r := range flatten(nodes, 0, nil) {
+		names = append(names, r.node.Path)
+	}
+	if strings.Join(names, " ") != "m m/dotfiles m/dotfiles/alpha m/dotfiles/beta m/dotfiles/gamma m/x" {
+		t.Fatalf("folded flatten: %v", names)
+	}
+}
+
+func TestUnreadCountsSurviveLongNamesAt80x24(t *testing.T) {
+	s := tempStore(t)
+	ctx := context.Background()
+	long := "m/dotfiles/a-very-long-channel-name-for-the-sidebar"
+	for i := 0; i < 12; i++ {
+		if _, err := s.Post(ctx, bus.PostInput{Channel: long, Author: "aviral/captain", Text: "hello"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := open(t, s, "aviral", 80, 24)
+	assertFrame(t, m, 80, 24)
+	found := false
+	for _, row := range sidebarRows(m) {
+		if strings.Contains(row, "# a-v") {
+			found = true
+			if !strings.Contains(row, "…") || !strings.HasSuffix(row, " 12") {
+				t.Fatalf("long channel row %q: want the name truncated and the count whole", row)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("long channel not in the sidebar")
+	}
+}
+
+func TestStatusBarTruncatesTheLocationOnly(t *testing.T) {
+	s := tempStore(t)
+	ctx := context.Background()
+	long := "m/dotfiles/" + strings.Repeat("deep-", 8) + "channel"
+	if _, err := s.Post(ctx, bus.PostInput{Channel: long, Author: "aviral/captain-holotable-comms", Text: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	m := open(t, s, "aviral/captain-holotable-comms", 80, 24)
+	assertFrame(t, m, 80, 24)
+	status := statusRow(m)
+	for _, want := range []string{"NORMAL", "#m/dotfiles/deep", "…", "·  main", "as aviral/captain-holotable-comms  ? help"} {
+		if !strings.Contains(status, want) {
+			t.Fatalf("status %q lacks %q", status, want)
+		}
+	}
+	if strings.Contains(status, "channel") {
+		t.Fatalf("status %q shows the whole long path", status)
 	}
 }
 
@@ -366,14 +578,14 @@ func TestResizeTo80x24(t *testing.T) {
 }
 
 // TestPrintFrames writes the frames to the test log for a human to look at:
-// go test -run PrintFrames -v.
+// HOLOTABLE_PRINT=1 go test -run PrintFrames -v.
 func TestPrintFrames(t *testing.T) {
 	if os.Getenv("HOLOTABLE_PRINT") == "" {
 		t.Skip("set HOLOTABLE_PRINT=1 to print frames")
 	}
 	m := seeded(t, 80, 24)
 	t.Log("\n" + strings.Join(plain(m), "\n"))
-	press(m, "t")
+	press(m, "ctrl+h", "G", "k", "enter", "gg", "jj", "enter", "G")
 	t.Log("\n" + strings.Join(plain(m), "\n"))
 	press(m, "?")
 	t.Log("\n" + strings.Join(plain(m), "\n"))
