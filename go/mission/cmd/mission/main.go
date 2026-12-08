@@ -57,6 +57,10 @@ const help = `mission — work that survives the agent
   mission settle REPO/SLUG --session-id ID  Settle a reported Pi attempt after idle
   mission hook agent-start --session-id ID --event-id ID
   mission finish [REPO/SLUG] | fail [REPO/SLUG] --note TEXT
+  mission record REPO/SLUG STEP --evidence REF [--evidence REF]... --note TEXT
+      [--cwd DIR] [--actor NAME]           Owner records a step done outside the
+      runner: REF is a PR URL, commit SHA, or vault path. No claim or token; the
+      step's checks run in --cwd (default: the registered checkout)
   mission ask REPO/SLUG --text TEXT [--step S02] [--attempt ID] [--kind decision]
                                            One durable question for the commander
   mission ask --list REPO/SLUG             Pending and delivered asks
@@ -257,6 +261,8 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 		return cmdAbandon(a, s)
 	case "run":
 		return cmdRun(a, s)
+	case "record":
+		return cmdRecord(a, s)
 	case "demo":
 		return seedDemo(s)
 	}

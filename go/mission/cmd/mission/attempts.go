@@ -32,7 +32,7 @@ func (s *App) hook(h, id, token string, ev mission.Event) (mission.Record, error
 		if e != nil {
 			return e
 		}
-		if e = authorize(a, token); e != nil {
+		if e = authorize(h, a, token); e != nil {
 			return e
 		}
 		for _, old := range a.Events {
@@ -148,7 +148,7 @@ func (s *App) finish(h, id, token string, failed bool, note string, observedExit
 		if e != nil {
 			return r, e
 		}
-		if e = authorize(a, token); e != nil {
+		if e = authorize(h, a, token); e != nil {
 			return r, e
 		}
 		if mission.Active(*a) && (!a.Managed || observedExit || settled) && !a.ReportedFailure {
@@ -176,7 +176,7 @@ func (s *App) finish(h, id, token string, failed bool, note string, observedExit
 		if e != nil {
 			return e
 		}
-		if e = authorize(a, token); e != nil {
+		if e = authorize(h, a, token); e != nil {
 			return e
 		}
 		if !mission.Active(*a) {

@@ -21,7 +21,7 @@ func (s *App) verify(h, id, token string) (mission.Record, error) {
 		if e != nil {
 			return e
 		}
-		if e = authorize(a, token); e != nil {
+		if e = authorize(h, a, token); e != nil {
 			return e
 		}
 		if !mission.Active(*a) || r.State.Active != id {
@@ -61,7 +61,7 @@ func (s *App) verify(h, id, token string) (mission.Record, error) {
 		if e != nil {
 			return e
 		}
-		if e = authorize(a, token); e != nil {
+		if e = authorize(h, a, token); e != nil {
 			return e
 		}
 		if a.Verifying != run.ID || r.State.Active != id {

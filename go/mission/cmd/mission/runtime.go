@@ -326,7 +326,7 @@ func (s *App) attach(h string, p mission.PiAttachment) (mission.Claim, error) {
 		if a.Execution != "pi" || a.SessionID != p.SessionID {
 			return mission.Problem("session_owned", "an active attempt already owns this mission; resume that session, or run mission repair %s if its session is gone", h)
 		}
-		if e = authorize(a, p.Token); e != nil {
+		if e = authorize(h, a, p.Token); e != nil {
 			return e
 		}
 		if e = s.attachBinding(r, p, p.Cwd, a.Branch); e != nil {

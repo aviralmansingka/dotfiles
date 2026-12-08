@@ -66,29 +66,14 @@ func (s *App) claim(h, agent, session, cwd string, managed bool, pi ...*mission.
 				return mission.Problem("evidence_changed", "previous step's checked input or evidence changed; reset and rerun that step")
 			}
 		}
-		d, _ := s.Repo.Dir(h)
-		b, e := os.ReadFile(filepath.Join(d, "mission.md"))
-		if e != nil {
+		if e := s.briefCurrent(*r); e != nil {
 			return e
-		}
-		if mission.Digest(b) != r.State.SpecHash {
-			return mission.Problem("brief_changed", "mission brief changed; explicit reconciliation required")
 		}
 		repo, e := s.Repo.Repo(r.Mission.Repo)
 		if e != nil {
 			return e
 		}
-		if cwd == "" {
-			cwd = repo.Bindings[s.Catalog.Machine()]
-		}
-		if cwd == "" {
-			return mission.Problem("no_checkout", "register a checkout binding on this machine")
-		}
-		cwd, e = filepath.Abs(cwd)
-		if e != nil {
-			return e
-		}
-		cwd, e = filepath.EvalSymlinks(cwd)
+		cwd, e = s.checkoutDir(repo, cwd)
 		if e != nil {
 			return e
 		}
@@ -154,12 +139,7 @@ func (s *App) claim(h, agent, session, cwd string, managed bool, pi ...*mission.
 				}
 			}
 		}
-		seq := len(r.State.Attempts) + 1
-		artifact := filepath.ToSlash(filepath.Join("artifacts", fmt.Sprintf("%03d", seq), st.Output))
-		if _, e = s.Repo.Path(r.Mission.Repo, r.Mission.Slug, artifact); e != nil {
-			return e
-		}
-		a := mission.Attempt{ID: mission.UID("attempt-"), Sequence: seq, Step: st.ID, Agent: agent, Status: "running", Started: mission.Now(), Updated: mission.Now(), Machine: s.Catalog.Machine(), SessionID: session, Cwd: cwd, Branch: branch, Managed: managed, TokenHash: mission.Digest([]byte(token)), SpecHash: r.State.SpecHash, Brief: r.Mission.Body, Artifact: artifact, Events: []mission.Event{}}
+		a := mission.Attempt{Agent: agent, SessionID: session, Cwd: cwd, Branch: branch, Managed: managed, TokenHash: mission.Digest([]byte(token))}
 		if attachment != nil {
 			if e := s.attachBinding(r, *attachment, cwd, branch); e != nil {
 				return e
@@ -167,20 +147,11 @@ func (s *App) claim(h, agent, session, cwd string, managed bool, pi ...*mission.
 			a.Execution = "pi"
 			a.SessionFile = attachment.SessionFile
 		}
-		a.Definition = &st
-		// The snapshot stays the step definition alone: the attempt line the
-		// seat reads is rendered from this record, never stored here.
-		a.Brief = assignedBrief(r.Mission, st)
-		// One version event per attempt: the build that claims and the Rex it
-		// runs on, read here so a later reader never has to infer either from
-		// timing.
-		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "version", At: mission.Now(), Tool: "mission", Summary: versionSummary(rexVersionRead())})
-		r.State.Attempts = append(r.State.Attempts, a)
-		r.State.Active = a.ID
-		r.State.Current = st.ID
-		r.State.Status = "running"
-		r.State.Steps[st.ID] = mission.StepState{Status: "running", Attempt: a.ID}
-		claim, e = s.emitClaim(*r, a, token)
+		started, e := s.startAttempt(r, st, a)
+		if e != nil {
+			return e
+		}
+		claim, e = s.emitClaim(*r, *started, token)
 		if e != nil {
 			return e
 		}
@@ -217,12 +188,68 @@ func (s *App) pickup(repo, agent, session, cwd string) (mission.Claim, error) {
 	}
 	return mission.Claim{}, mission.Problem("no_work", "no ready research work matches this agent; writer missions use run with a worktree")
 }
-func authorize(a *mission.Attempt, token string) error {
+func (s *App) briefCurrent(r mission.Record) error {
+	d, _ := s.Repo.Dir(r.Handle)
+	b, e := os.ReadFile(filepath.Join(d, "mission.md"))
+	if e != nil {
+		return e
+	}
+	if mission.Digest(b) != r.State.SpecHash {
+		return mission.Problem("brief_changed", "mission brief changed; explicit reconciliation required")
+	}
+	return nil
+}
+
+func (s *App) checkoutDir(repo mission.Repo, cwd string) (string, error) {
+	if cwd == "" {
+		cwd = repo.Bindings[s.Catalog.Machine()]
+	}
+	if cwd == "" {
+		return "", mission.Problem("no_checkout", "register a checkout binding on this machine")
+	}
+	cwd, e := filepath.Abs(cwd)
+	if e != nil {
+		return "", e
+	}
+	return filepath.EvalSymlinks(cwd)
+}
+
+func (s *App) startAttempt(r *mission.Record, st mission.Step, a mission.Attempt) (*mission.Attempt, error) {
+	seq := len(r.State.Attempts) + 1
+	artifact := filepath.ToSlash(filepath.Join("artifacts", fmt.Sprintf("%03d", seq), st.Output))
+	if _, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, artifact); e != nil {
+		return nil, e
+	}
+	a.ID, a.Sequence, a.Step, a.Status = mission.UID("attempt-"), seq, st.ID, "running"
+	a.Started, a.Updated, a.Machine = mission.Now(), mission.Now(), s.Catalog.Machine()
+	a.SpecHash, a.Artifact, a.Events = r.State.SpecHash, artifact, []mission.Event{}
+	a.Definition = &st
+	// The snapshot stays the step definition alone: the attempt line the
+	// seat reads is rendered from this record, never stored here.
+	a.Brief = assignedBrief(r.Mission, st)
+	// One version event per attempt: the build that claims and the Rex it
+	// runs on, read here so a later reader never has to infer either from
+	// timing.
+	a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "version", At: mission.Now(), Tool: "mission", Summary: versionSummary(rexVersionRead())})
+	r.State.Attempts = append(r.State.Attempts, a)
+	r.State.Active = a.ID
+	r.State.Current = st.ID
+	r.State.Status = "running"
+	r.State.Steps[st.ID] = mission.StepState{Status: "running", Attempt: a.ID}
+	return &r.State.Attempts[len(r.State.Attempts)-1], nil
+}
+
+const ownerKey = "\x00owner"
+
+func authorize(h string, a *mission.Attempt, token string) error {
+	if token == ownerKey {
+		return nil
+	}
 	if token == "" || subtle.ConstantTimeCompare([]byte(a.TokenHash), []byte(mission.Digest([]byte(token)))) != 1 {
-		return mission.Problem("not_owner", "attempt token does not match; use the token returned by claim")
+		return mission.Problem("not_owner", "attempt token does not match; use the token returned by claim, or close it as the owner with:\n  mission finish %s --attempt %s --owner", h, a.ID)
 	}
 	if a.Machine != platform.Machine() {
-		return mission.Problem("foreign_host", "this attempt belongs to another host")
+		return mission.Problem("foreign_host", "attempt %s belongs to host %s; close it from here as the owner with:\n  mission finish %s --attempt %s --owner", a.ID, a.Machine, h, a.ID)
 	}
 	return nil
 }
