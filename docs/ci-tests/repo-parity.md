@@ -64,7 +64,7 @@ the core docs and the tracked top-level `docs/*.md`.
 Out of scope: `docs/adr/`, `docs/agents/`, `docs/contracts/`,
 `docs/evidence/`, and `docs/superpowers/` are dated historical
 records. `docs/ci-tests/` and the untracked new docs are work in a
-shared tree. `BACKLOG.md`, `BUGS.md`, and `CONTEXT.md` are notes.
+shared tree. `BACKLOG.md` and `BUGS.md` are notes.
 The sibling suite `scripts/test-repo-config.py` owns the Brewfile,
 the dependency pins, `install.sh`, and the `/home/<user>` scan.
 

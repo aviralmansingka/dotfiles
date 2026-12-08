@@ -91,8 +91,8 @@
 #        files and the linked node_modules are siblings in the one
 #        nix/packages/web-fetch store path (Pi imports an extension from its
 #        real path), whose drvPath evaluates;
-#   (L5) agents/.agents/skills/terminal-browser (a tracked link out of the
-#        checkout) is linked on no output;
+#   (L5) .agents/skills/terminal-browser (the app's own skill copy, never
+#        repo content) is linked on no output;
 #   (L6) git's GitHub SSH rewrite reaches the live hosts only: the tracked
 #        git/.config/git/config sets user.name, carries no `insteadOf` and
 #        includes `ssh-rewrite` by a relative path; git/.config/git/ssh-rewrite

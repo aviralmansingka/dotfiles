@@ -40,7 +40,7 @@ Scripts, configs, infra (job `scripts-tests` + `ops-tests` + `nix-tests`):
 | tmux + ghostty + terminfo | test-tmux.sh, test-ghostty.sh | 17 + 11 | 0.36 s |
 | Config lint (starship, aerospace, git) | test-config-lint.py | 8, 5 files | 0.06 s |
 | install.sh (static: lint, nvim root, dotLink coverage, guards) | test-install-smoke.sh | 21 | 0.2 s |
-| Repo config (skills frontmatter, dotLink parity, gh-dash, settings, Brewfile, herdr TOML) | test-repo-config.py | 10 | 0.20 s |
+| Repo config (skills frontmatter, dotLink parity, gh-dash, settings, Brewfile) | test-repo-config.py | 10 | 0.20 s |
 | Repo parity (skills store, docs accuracy) | test-repo-parity.py | 3 suites | 0.37 s |
 | Terraform invariants | test-terraform.sh | 18 (20 w/ TF_VALIDATE=1) | 0.1–22 s |
 | systemd + launchd units | test-service-units.py | 47 | ~0.5 s |
@@ -67,7 +67,6 @@ Scripts, configs, infra (job `scripts-tests` + `ops-tests` + `nix-tests`):
 | tasktrace collector + waterfall | test-tasktrace.py | see docs/ci-tests/tasktrace.md | ~10 s (pytest suite included) |
 
 Existing wired suites (pre-wave): auto-git-sync, gh-dash-open-pr,
-herdr-clean-handoff, herdr-flash-copy, herdr-annotate-install,
 pi-live-config, pi-hidden-thinking. The merge-queue helper joins them; its
 flow is `docs/merge-queue.md`.
 
@@ -96,7 +95,7 @@ export JITI_PATH=/tmp/ci-jiti/node_modules/jiti/lib/jiti.cjs \
 
 ## Rules every suite follows
 
-- Offline, deterministic, hermetic: no network, no live herdr/tmux/nvim
+- Offline, deterministic, hermetic: no network, no live tmux/nvim
   server, no `$HOME` mutation, no sleeps over 100 ms, fake binaries on PATH
   before import, env saved and restored in `finally`.
 - Behavior assertions only — never source-text greps.
@@ -108,8 +107,8 @@ export JITI_PATH=/tmp/ci-jiti/node_modules/jiti/lib/jiti.cjs \
   (or `// Paths:` for .mjs) and the changes job routes those paths to the
   job that runs it. No hand-written test lists anywhere.
 - Tier 2 (live environment, never in CI) is recorded in
-  `scripts/ci-tier2-exclusions.txt`: osc52, hidden-thinking-render,
-  sidekick-view-focus, herdr_agent_mapping spec. The mermaid corpus
+  `scripts/ci-tier2-exclusions.txt`: osc52, hidden-thinking-render.
+  The mermaid corpus
   (`mermaid.corpus.mjs`) is a pre-merge local gate, not CI.
 - Every domain doc follows the `/simple` style with the sections Purpose /
   Overview / What the suite covers / How to run / Runtime and SLA /

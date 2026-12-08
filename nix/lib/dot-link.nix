@@ -16,8 +16,7 @@
 # A directory is linked file by file, never as one directory link, so a link
 # set has the same shape in both modes. Its files come from
 # nix/lib/source-files.nix, which skips any tracked symlink that leaves the
-# checkout (`agents/.agents/skills/terminal-browser`): such a link is never a
-# target on any output.
+# checkout: such a link is never a target on any output.
 #
 # `dotLinkWith opts target source` is the same helper with per-entry options
 # for the link module:
