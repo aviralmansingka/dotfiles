@@ -335,6 +335,13 @@ func (m *Model) mainHeadLines(w int) []string {
 		} else {
 			lines = append(lines, tabs, chips)
 		}
+	case m.opened && m.view.kind == entryActivity:
+		lines = append(lines, m.headLine(w, "activity", "the latest across every channel", focused, m.errs[srcLive] == nil))
+		if len(m.actChips) > 0 {
+			lines = append(lines, m.chipsLine(m.actChips, w))
+		} else {
+			lines = append(lines, fit(" "+m.bFaint().Render("/ filters by from: label: text:"), w))
+		}
 	default:
 		title, sub := m.paneHead()
 		lines = append(lines, fit(" "+m.titleStyle(focused).Render(title), w), fit(" "+m.pal.fg(m.pal.muted).Render(sub), w))

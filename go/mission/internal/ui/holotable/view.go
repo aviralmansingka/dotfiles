@@ -381,6 +381,9 @@ func (m *Model) placeholder() string {
 	if m.opened && m.view.kind == entryTasks {
 		return "start a task…"
 	}
+	if m.opened && m.view.kind == entryActivity {
+		return "start a thread…"
+	}
 	return "Open a channel to write"
 }
 
@@ -639,6 +642,8 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 	switch {
 	case m.opened && m.view.kind == entryTasks:
 		return m.taskLines(w)
+	case m.opened && m.view.kind == entryActivity:
+		return m.activityLines(w)
 	case m.loading || !m.opened:
 		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("Loading…"), w)}, nil, 0, 1
 	case len(m.items) == 0:

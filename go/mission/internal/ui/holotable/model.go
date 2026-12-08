@@ -256,8 +256,9 @@ type Model struct {
 	ticking bool
 	tick    func(time.Duration, func(time.Time) tea.Msg) tea.Cmd
 
-	// The / filter input.
-	filter textinput.Model
+	// The activity view's filter chips, and the / filter input.
+	actChips []chip
+	filter   textinput.Model
 	// wantSel selects a root when a channel opens from a link; wantOpen also
 	// opens its thread.
 	wantSel  int64
@@ -425,6 +426,9 @@ func (m *Model) loadItems(refresh bool) tea.Cmd {
 		m.items, m.loading, m.posts = nil, false, nil
 		return m.loadTasks()
 	}
+	if m.view.kind == entryActivity {
+		return m.loadActivity(refresh)
+	}
 	if !refresh {
 		m.items, m.loading, m.mainCur, m.posts, m.marked = nil, true, 0, nil, 0
 		m.seenBase, m.seenSet, m.openBase = 0, map[int64]bool{}, 0
@@ -445,18 +449,6 @@ func fetchItems(ctx context.Context, s bus.Store, actor string, v view) itemsMsg
 		entries, err := s.Inbox(ctx, bus.InboxQuery{Actor: actor, Limit: 200})
 		for _, en := range entries {
 			out.items = append(out.items, item{msg: en.Message, reason: en.Reason})
-		}
-		out.err = err
-		return out
-	case entryActivity:
-		head, err := s.Head(ctx)
-		if err != nil || head == 0 {
-			out.err = err
-			return out
-		}
-		msgs, err := s.Read(ctx, bus.ReadFilter{Before: head + 1, Limit: 50})
-		for _, msg := range msgs {
-			out.items = append(out.items, item{msg: msg})
 		}
 		out.err = err
 		return out
@@ -654,6 +646,10 @@ func (m *Model) applyItems(v itemsMsg) tea.Cmd {
 	m.errs[srcItems] = v.err
 	if v.err != nil {
 		m.loading = false
+		return nil
+	}
+	if m.view.kind == entryActivity && v.refresh && !m.loading {
+		m.mergeActivity(v.items)
 		return nil
 	}
 	if v.refresh && !m.loading {

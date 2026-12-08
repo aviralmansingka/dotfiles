@@ -278,14 +278,15 @@ func (m *Model) setTab(i int) {
 
 // filterKeys are the tokens each view's / filter takes.
 var filterKeys = map[entryKind][]string{
-	entryTasks: {"channel", "label", "owner", "for"},
+	entryTasks:    {"channel", "label", "owner", "for"},
+	entryActivity: {"from", "label", "text"},
 }
 
 // startFilter opens the / input on the composer row.
 func (m *Model) startFilter() tea.Cmd {
 	keys, ok := filterKeys[m.view.kind]
 	if !ok {
-		m.flash = "/ filters tasks"
+		m.flash = "/ filters tasks and activity"
 		return nil
 	}
 	m.mode, m.focus = ModeFilter, PaneMain
@@ -313,23 +314,42 @@ func (m *Model) filterKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 // applyFilter turns tokens into chips. A key that takes one value replaces
-// its chip; label adds one.
+// its chip; label adds one. In activity a bare word is text.
 func (m *Model) applyFilter(input string) tea.Cmd {
 	keys := filterKeys[m.view.kind]
 	chips := m.taskChips
+	if m.view.kind == entryActivity {
+		chips = m.actChips
+	}
+	var bare []string
 	for _, tok := range strings.Fields(input) {
 		k, v, ok := strings.Cut(tok, ":")
 		if !ok || !slices.Contains(keys, k) {
+			if m.view.kind == entryActivity && !ok {
+				bare = append(bare, tok)
+				continue
+			}
 			m.flash = "filter by " + strings.Join(keys, ": ") + ":"
 			return nil
 		}
 		if v == "" {
 			continue
 		}
+		if m.view.kind == entryActivity && k == "label" && strings.Contains(v, "|") {
+			m.flash = "activity takes one label value"
+			return nil
+		}
 		chips = addChip(chips, chip{k, v})
 	}
-	m.taskChips = chips
-	m.taskSel, m.mainCur = "", 0
+	if len(bare) > 0 {
+		chips = addChip(chips, chip{"text", strings.Join(bare, " ")})
+	}
+	if m.view.kind == entryActivity {
+		m.actChips = chips
+	} else {
+		m.taskChips = chips
+		m.taskSel, m.mainCur = "", 0
+	}
 	return m.loadItems(false)
 }
 
@@ -350,6 +370,11 @@ func (m *Model) removeChip() tea.Cmd {
 			return nil
 		}
 		m.taskChips = m.taskChips[:len(m.taskChips)-1]
+	case entryActivity:
+		if len(m.actChips) == 0 {
+			return nil
+		}
+		m.actChips = m.actChips[:len(m.actChips)-1]
 	default:
 		return nil
 	}
@@ -367,11 +392,14 @@ func chipText(c chip) string {
 			return "has " + k
 		}
 		return k + "=" + strings.ReplaceAll(v, "|", " or ")
+	case "text":
+		return "“" + c.val + "”"
 	}
 	return c.key + " " + c.val
 }
 
-// goLink follows o: from a task, its thread.
+// goLink follows o: from a task, its thread; from an activity message, its
+// channel, with the thread open for a reply.
 func (m *Model) goLink() tea.Cmd {
 	switch m.view.kind {
 	case entryTasks:
@@ -385,6 +413,17 @@ func (m *Model) goLink() tea.Cmd {
 		}
 		m.wantSel, m.wantOpen = t.Thread, true
 		return m.openView(view{kind: entryChannel, path: t.Channel})
+	case entryActivity:
+		if len(m.items) == 0 {
+			return nil
+		}
+		msg := m.items[m.mainCur].msg
+		m.wantSel, m.wantOpen = msg.ID, false
+		if msg.Re != 0 {
+			m.wantSel, m.wantOpen = msg.Re, true
+		}
+		m.focus = PaneMain
+		return m.openView(view{kind: entryChannel, path: msg.Channel})
 	}
 	return nil
 }
