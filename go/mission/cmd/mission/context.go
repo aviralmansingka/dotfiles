@@ -116,7 +116,7 @@ func (s *App) emitClaim(r mission.Record, a mission.Attempt) (mission.Claim, err
 	}
 	st := attemptDefinition(r, a)
 	brief := filepath.Join(d, "artifacts", fmt.Sprintf("%03d", a.Sequence), "brief.md")
-	text := stepBrief(r, st) + s.previousRuns(r, a)
+	text := stepBrief(r, st) + s.previousRuns(r, a) + finishBlock(r.Handle, a.Step, filepath.Join(d, filepath.FromSlash(a.Artifact)))
 	if e = os.MkdirAll(filepath.Dir(brief), 0o700); e != nil {
 		return mission.Claim{}, e
 	}
@@ -220,6 +220,12 @@ func (s *App) resumeMessage(r mission.Record, current, prev mission.Attempt) str
 	if commits := commitsSince(current.Cwd, platform.Fallback(prev.Ended, prev.Started)); commits != "" {
 		fmt.Fprintf(&b, " Commits since then:\n%s\n", commits)
 	}
-	fmt.Fprintf(&b, " Your run is now %s; the full brief is at $MISSION_BRIEF. Finish with: mission complete %s %s", current.ID, r.Handle, current.Step)
+	fmt.Fprintf(&b, " Your run is now %s, with a new artifact path; the full brief is at $MISSION_BRIEF.\n", current.ID)
+	d, _ := s.Repo.Dir(r.Handle)
+	b.WriteString(finishBlock(r.Handle, current.Step, filepath.Join(d, filepath.FromSlash(current.Artifact))))
 	return b.String()
+}
+
+func finishBlock(h, step, artifact string) string {
+	return fmt.Sprintf("\n## Finish\nWrite the step's result to %s.\nWhen it is ready, run:\n  mission complete %s %s\nThe step completes only when its required checks pass; a failed check keeps your claim, so fix the cause and run it again. If you cannot finish, run:\n  mission fail %s %s --note \"why\"\n", artifact, h, step, h, step)
 }

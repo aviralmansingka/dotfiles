@@ -236,3 +236,18 @@ func TestTerminalOutputIsOneLinePerResult(t *testing.T) {
 		t.Fatalf("JSON keeps the envelope and next_command: %s", out.String())
 	}
 }
+
+func TestAFailedCompleteOffersCompleteAgain(t *testing.T) {
+	s, checkout, _ := soloFixture(t)
+	h := "dotfiles/solo"
+	_, e := cli(t, s, "complete", h, "S01", "--evidence", "abc", "--actor", "owner")
+	must(t, e)
+	_, e = cli(t, s, "complete", h, "S02", "--evidence", "abc", "--actor", "owner")
+	wantCode(t, e, "checks_failed")
+	rows, e := s.board(h, "running")
+	must(t, e)
+	if len(rows) != 1 || rows[0].NextCommand == nil || *rows[0].NextCommand != "mission complete "+h+" S02" {
+		t.Fatalf("the kept claim offers complete again: %+v", rows)
+	}
+	_ = checkout
+}

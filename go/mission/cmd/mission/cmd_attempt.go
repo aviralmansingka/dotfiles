@@ -111,7 +111,7 @@ func cmdAbandon(a platform.Args, s *App) (any, error) {
 func cmdRun(a platform.Args, s *App) (any, error) {
 	if a.Has("harness") {
 		h, step, _ := stepArgs(a)
-		return s.runHarness(h, harnessRun{Step: step, Harness: a.Get("harness"), Agent: a.Get("agent"), Cwd: a.Get("cwd"), Headless: a.Has("headless"), Fresh: a.Has("fresh"), Take: a.Has("take"), Here: a.Has("here")})
+		return s.runHarness(h, harnessRun{Step: step, Harness: a.Get("harness"), Agent: a.Get("agent"), Cwd: a.Get("cwd"), Headless: a.Has("headless"), Fresh: a.Has("fresh"), Take: a.Has("take"), Here: a.Has("here"), Extra: a.Command})
 	}
 	h, step, _ := stepArgs(a)
 	if step != "" {

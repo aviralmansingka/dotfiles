@@ -110,6 +110,8 @@ func stepNext(r mission.Record, row stepRow) *string {
 	line := ""
 	switch {
 	case row.State == closedStatus:
+	case row.State == "running" && row.Claim != claimLive && strings.Contains(row.Checks, ": failed"):
+		line = "mission complete " + ref
 	case row.State == "running" && row.Claim == claimLive:
 		line = "mission open " + ref
 	case row.State == "running" && row.Claim == claimUnknown:

@@ -127,7 +127,7 @@ func TestRunResumesTheSameHarnessAndStartsFreshOtherwise(t *testing.T) {
 	_, e = s.runHarness(h, harnessRun{Harness: "claude", Headless: true})
 	must(t, e)
 	argv, _ := lastArgv(t, logs, "claude")
-	if len(argv) != 4 || argv[0] != "-p" || argv[1] != "--resume" || argv[2] != first.SessionID || !strings.HasPrefix(argv[3], "Resuming "+h+" S01") {
+	if len(argv) != 4 || argv[0] != "-p" || argv[1] != "--resume" || argv[2] != first.SessionID || !strings.HasPrefix(argv[3], "Resuming "+h+" S01") || !strings.Contains(argv[3], "artifacts/002/") || !strings.Contains(argv[3], "mission complete "+h+" S01") {
 		t.Fatalf("the same harness resumes its session: %q", argv)
 	}
 	if second := latestRun(t, s, h); second.SessionID != first.SessionID {

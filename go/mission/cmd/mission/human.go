@@ -34,6 +34,15 @@ func humanLines(v any, e error) []string {
 		return []string{withNext(line, x.NextCommand)}
 	case mission.Claim:
 		return []string{fmt.Sprintf("%s %s claimed by %s (run %s); brief %s; finish with: mission complete %s %s", x.Handle, x.Step.ID, x.Attempt.Agent, x.Attempt.ID, x.Environment["MISSION_BRIEF"], x.Handle, x.Step.ID)}
+	case openView:
+		line := fmt.Sprintf("%s %s run %s on %s: %s", x.Handle, x.Step, x.Run, x.Machine, x.Action)
+		if x.Window != "" {
+			line += " window " + x.Window
+		}
+		if x.Command != "" {
+			line += " → " + x.Command
+		}
+		return []string{line}
 	case closedView:
 		return []string{x.Handle + " " + x.Status + platformSuffix(x.CloseNote)}
 	case mission.Record:

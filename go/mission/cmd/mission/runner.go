@@ -38,6 +38,7 @@ type harnessRun struct {
 	Step, Harness, Agent, Cwd string
 	Headless, Fresh, Take     bool
 	Here                      bool
+	Extra                     []string
 }
 
 func (s *App) runHarness(h string, req harnessRun) (any, error) {
@@ -58,6 +59,9 @@ func (s *App) runHarness(h string, req harnessRun) (any, error) {
 		return nil, e
 	}
 	argv, e := s.harnessArgv(c, hs, req.Headless)
+	if e == nil && len(req.Extra) > 0 {
+		argv = append(append([]string{argv[0]}, req.Extra...), argv[1:]...)
+	}
 	if e != nil {
 		r, _ := s.release(c.Handle, "", c.Attempt.ID, "harness did not start: "+e.Error())
 		return r, e
@@ -161,6 +165,12 @@ func (s *App) openRunWindow(h string, req harnessRun) (any, error) {
 	seat := seatFromEnv()
 	session := rexSessionID(seat.Session)
 	line := strings.Join([]string{"exec", "env", shellQuote("MISSION_RUN=" + c.Attempt.ID), shellQuote(exe), "run", shellQuote(c.Handle), shellQuote(c.Step.ID), "--harness", shellQuote(hs.Name), "--here"}, " ")
+	if len(req.Extra) > 0 {
+		line += " --"
+		for _, x := range req.Extra {
+			line += " " + shellQuote(x)
+		}
+	}
 	label := fmt.Sprintf("%s %s %s", strings.SplitN(c.Handle, "/", 2)[1], c.Step.ID, c.Attempt.Agent)
 	v, e := rexAPI("session.new_window", map[string]any{
 		"session_id":   session,
@@ -213,6 +223,9 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
 	cmd.Stdin = os.Stdin
+	if !interactive && harnessOf(argv) != "" {
+		cmd.Stdin = nil
+	}
 	if interactive {
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	} else {
