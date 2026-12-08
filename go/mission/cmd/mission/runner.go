@@ -82,16 +82,28 @@ func (s *App) prepareRun(h string, hs harness, req harnessRun) (mission.Claim, e
 		}
 		prev := previousRun(*r, *a)
 		switch {
-		case !req.Fresh && prev != nil && prev.Harness == hs.Name && prev.SessionID != "" && hs.canResume():
+		case !req.Fresh && prev != nil && prev.Harness == hs.Name && prev.SessionID != "" && hs.canResume() && sessionWritten(*prev):
 			a.SessionID, a.SessionFile = prev.SessionID, prev.SessionFile
-		case hs.PresetSession:
-			a.SessionID = newUUID()
+		case hs.PresetSession != "":
+			a.SessionID = hs.presetSession(a.Cwd)
 			a.SessionFile = hs.transcript(a.Cwd, a.SessionID)
 		}
 		out, e = s.emitClaim(*r, *a)
 		return e
 	})
 	return out, e
+}
+
+// sessionWritten is whether a run's harness ever wrote the session it was given.
+// A harness writes its session file only after its first reply, so a run stopped
+// before then has nothing to resume, and the next run starts fresh with the full
+// brief. A run without a known file is taken at its word.
+func sessionWritten(a mission.Attempt) bool {
+	if a.SessionFile == "" {
+		return true
+	}
+	_, e := os.Stat(a.SessionFile)
+	return e == nil
 }
 
 func (s *App) adoptRun(h, id string) (mission.Claim, error) {
