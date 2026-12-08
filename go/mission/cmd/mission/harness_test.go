@@ -189,6 +189,24 @@ func TestAttachRecordsAnOutsideSessionAndItsSeat(t *testing.T) {
 	}
 }
 
+func TestRunInARexShellWithoutRexSessionFindsTheSessionFromTheBlock(t *testing.T) {
+	fakeHarnesses(t)
+	f := fakeRex(t)
+	f.sessions = append(f.sessions, "dotfiles")
+	t.Setenv("REX_SESSION", "")
+	t.Setenv("REX_BLOCK", "block:dotfiles/7")
+	s, h := fixture(t)
+	v, e := s.runHarness(h, harnessRun{Harness: "pi", Agent: "scout"})
+	must(t, e)
+	args := f.argsFor("session.new_window")
+	if len(args) != 1 || args[0]["session_id"] != "session:dotfiles" {
+		t.Fatalf("new_window must open in the session holding REX_BLOCK: %+v", args)
+	}
+	if a := runOf(t, s, h, v.(mission.Claim).Attempt.ID); a.Seat == nil || a.Seat.Session != "session:dotfiles" {
+		t.Fatalf("the seat records the resolved session: %+v", a.Seat)
+	}
+}
+
 func TestRunInRexOpensAWindowInTheWorktree(t *testing.T) {
 	fakeHarnesses(t)
 	f := fakeRex(t)

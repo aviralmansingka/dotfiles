@@ -163,7 +163,11 @@ func (s *App) openRunWindow(h string, req harnessRun) (any, error) {
 		return nil, e
 	}
 	seat := seatFromEnv()
-	session := rexSessionID(seat.Session)
+	session, e := rexSessionOf(seat)
+	if e != nil {
+		s.release(c.Handle, "", c.Attempt.ID, "rex window did not open: "+e.Error())
+		return nil, e
+	}
 	line := strings.Join([]string{"exec", "env", shellQuote("MISSION_RUN=" + c.Attempt.ID), shellQuote(exe), "run", shellQuote(c.Handle), shellQuote(c.Step.ID), "--harness", shellQuote(hs.Name), "--here"}, " ")
 	if len(req.Extra) > 0 {
 		line += " --"
@@ -188,7 +192,7 @@ func (s *App) openRunWindow(h string, req harnessRun) (any, error) {
 		if e != nil {
 			return e
 		}
-		a.Seat = &mission.Seat{Mux: "rex", Session: seat.Session, Window: text(v["window_id"]), Block: seatedBlock(v)}
+		a.Seat = &mission.Seat{Mux: "rex", Session: platform.Fallback(seat.Session, session), Window: text(v["window_id"]), Block: seatedBlock(v)}
 		c.Attempt = *a
 		return nil
 	})
