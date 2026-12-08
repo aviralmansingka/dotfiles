@@ -88,8 +88,15 @@ func (m *Model) headH() int { return max(headRows, len(m.mainHead)) }
 // composer; its / filter takes the composer's rows while it is open.
 func (m *Model) mainRows() int {
 	head := max(headRows, len(m.mainHead))
-	if m.view.kind == entryTasks && m.mode != ModeFilter {
-		return max(1, m.height-head)
+	if m.view.kind == entryTasks {
+		rows := m.height - head
+		if m.mode == ModeFilter {
+			rows -= composerRows
+		}
+		if m.taskHeadShown() {
+			rows -= taskHeadRows // the column headers stay put above the scrolling list
+		}
+		return max(1, rows)
 	}
 	return max(1, m.height-head-composerRows)
 }
@@ -586,6 +593,9 @@ func (m *Model) placeholder() string {
 // box; the tasks view has no composer.
 func (m *Model) mainPane(w, h int) []string {
 	var lines []string
+	if m.view.kind == entryTasks && m.taskHeadShown() {
+		lines = append(lines, fit(m.taskHead, w))
+	}
 	list := window(m.mainContent, m.mainVP, w, m.mainRows(), strings.Repeat(" ", w))
 	m.arrivalPill(list, len(m.arrivedMain), w)
 	lines = append(lines, list...)

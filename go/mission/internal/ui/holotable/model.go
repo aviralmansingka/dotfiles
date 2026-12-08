@@ -266,7 +266,9 @@ type Model struct {
 	// insert mode writes into it rather than the channel's composer.
 	reply        textarea.Model
 	replying     bool
-	mainRowLines int // average lines per main-pane row, for paging
+	mainRowLines int      // average lines per main-pane row, for paging
+	taskHead     string   // the tasks list's column headers, set by taskLines
+	taskCols     taskCols // the tasks list's column widths, set by taskLines
 
 	// errs holds the last error of each source. An answer sets or clears only
 	// its own source, so a good thread load never hides a failed channel read.

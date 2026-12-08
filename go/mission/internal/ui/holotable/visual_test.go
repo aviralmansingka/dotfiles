@@ -8,6 +8,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -414,7 +416,8 @@ func TestTasksHaveNoComposer(t *testing.T) {
 	if strings.Contains(frame, "start a task") || strings.Contains(frame, "Open a channel to write") {
 		t.Fatalf("the tasks view has a composer:\n%s", frame)
 	}
-	if m.mainRows() != m.height-m.headH() {
+	// All rows under the header box but the column headers' go to the list.
+	if m.mainRows() != m.height-m.headH()-taskHeadRows {
 		t.Fatalf("the list does not take the composer's rows: %d of %d", m.mainRows(), m.height)
 	}
 	press(m, "enter")
@@ -446,4 +449,68 @@ func stripANSI(s string) string {
 		b.WriteByte(s[i])
 	}
 	return b.String()
+}
+
+// The tasks list has a fixed row of column headers, lined up with the
+// rows' columns, that stays put while the list scrolls.
+func TestTaskColumnHeaders(t *testing.T) {
+	for _, size := range [][2]int{{160, 45}, {100, 30}, {80, 24}} {
+		m, _, _ := tasksAt(t, size[0], size[1])
+		rows := assertFrame(t, m, size[0], size[1])
+		head := rows[m.headH()]
+		want := []string{"state", "task", "age"}
+		if m.taskCols.wide {
+			want = []string{"state", "task", "status", "channel", "age"}
+		}
+		last := -1
+		for _, w := range want {
+			i := strings.Index(head, " "+w)
+			if i <= last {
+				t.Fatalf("%dx%d: column header %q missing or out of order: %q", size[0], size[1], w, head)
+			}
+			last = i
+		}
+		// "state" sits over the state's word, past its icon, and "task" over
+		// the step id.
+		col := func(s, sub string) int { return len([]rune(s[:strings.Index(s, sub)])) }
+		first := rows[m.headH()+taskHeadRows]
+		word := strings.TrimLeft(string([]rune(first)[col(head, "state")-2:]), " ")
+		if !strings.HasPrefix(string([]rune(first)[col(head, "state"):]), strings.Fields(word)[1]) ||
+			col(head, "task") != col(first, "S0") {
+			t.Fatalf("%dx%d: headers do not line up with the first row:\n%s\n%s", size[0], size[1], head, first)
+		}
+		press(m, "G")
+		if got := assertFrame(t, m, size[0], size[1])[m.headH()]; got != head {
+			t.Fatalf("%dx%d: the column headers scrolled away: %q", size[0], size[1], got)
+		}
+	}
+}
+
+// Every task is exactly two rows, with no blank row between tasks: the
+// columns, then its tags under the task column.
+func TestTaskRowsAreTwoLines(t *testing.T) {
+	for _, size := range [][2]int{{160, 45}, {80, 24}} {
+		m, _, _ := tasksAt(t, size[0], size[1])
+		lines, _, start, end := m.taskLines(m.mainVP.Width())
+		if len(lines) != 2*len(m.taskRows) || end-start != 2 {
+			t.Fatalf("%dx%d: %d lines for %d tasks, selection %d..%d", size[0], size[1], len(lines), len(m.taskRows), start, end)
+		}
+		for i, task := range m.taskRows {
+			first, second := ansi.Strip(lines[2*i]), ansi.Strip(lines[2*i+1])
+			if strings.TrimSpace(first) == "" {
+				t.Fatalf("%dx%d: task %d has a blank first row", size[0], size[1], i)
+			}
+			for k, v := range task.Labels {
+				if strings.HasPrefix(k, "board.") {
+					continue
+				}
+				if tag := k + "=" + v; strings.Contains(first, tag) {
+					t.Fatalf("%dx%d: tag %s is on the first row: %q", size[0], size[1], tag, first)
+				}
+			}
+			if task.Labels["area"] != "" && !strings.Contains(second, "area=") {
+				t.Fatalf("%dx%d: tags missing from the second row: %q", size[0], size[1], second)
+			}
+		}
+	}
 }

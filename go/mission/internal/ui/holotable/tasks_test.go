@@ -308,8 +308,15 @@ func TestTaskColumnsAndFormats(t *testing.T) {
 			t.Fatalf("age is not right-aligned: %q", row)
 		}
 	}
-	if !strings.Contains(rowOf(t, m, "S04 tail, wait"), "area=cli") {
-		t.Fatal("label chips are missing")
+	// Tags sit on the task's second row, under the task column.
+	frame := plain(m)
+	for i, r := range frame {
+		if strings.Contains(r, "S04 tail, wait") {
+			if strings.Contains(r, "area=cli") || i+1 >= len(frame) || !strings.Contains(frame[i+1], "area=cli") {
+				t.Fatalf("label chips are not on the second row:\n%s\n%s", r, frame[min(i+1, len(frame)-1)])
+			}
+			break
+		}
 	}
 	// State colours: failed in red, completed dim, ready bright.
 	out := m.Render()
@@ -330,13 +337,14 @@ func TestTaskColumnsAndFormats(t *testing.T) {
 	if !strings.Contains(rowOf(t, m, "S03 CLI verbs"), "9:31 left") {
 		t.Fatalf("countdown did not tick: %q", rowOf(t, m, "S03 CLI verbs"))
 	}
-	// Narrow: the fact goes under the title and the channel hides.
+	// Narrow: the fact follows the tags on the second row and the channel
+	// hides.
 	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	assertFrame(t, m, 80, 24)
 	rows := plain(m)
 	for i, r := range rows {
 		if strings.Contains(r, "S03 CLI verbs") {
-			if !strings.Contains(rows[i+1], "trooper-bus-store-1 · 9:31 left") || strings.Contains(r, "#bus-store") {
+			if !strings.Contains(rows[i+1], "area=cli") || !strings.Contains(rows[i+1], "trooper-bus-store-1 ·") || strings.Contains(r, "#bus-store") {
 				t.Fatalf("narrow row:\n%s\n%s", r, rows[i+1])
 			}
 		}

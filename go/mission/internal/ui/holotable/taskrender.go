@@ -182,17 +182,42 @@ func (m *Model) labelChips(labels map[string]string) string {
 // taskTitle is board's title column: the faint id, the first line, and the
 // label chips.
 func (m *Model) taskTitle(t Task) string {
-	s := m.bFaint().Render(t.Step) + " " + m.bBright().Render(firstLine(t.Title))
-	if chips := m.labelChips(t.Labels); chips != "" {
-		s += " " + chips
-	}
-	return s
+	return m.bFaint().Render(t.Step) + " " + m.bBright().Render(firstLine(t.Title))
 }
 
 // wideTasks is the width from which a row keeps board's five columns on one
 // line; below it the "now" fact wraps under the title and the channel hides,
 // as board's narrow layout does.
 const wideTasks = 90
+
+// taskCols is the tasks list's column layout, kept so the column headers
+// line up with the rows taskLines drew.
+type taskCols struct {
+	wide                          bool
+	state, title, now, where, age int
+}
+
+// taskHeadRows is the column-header row over the tasks list.
+const taskHeadRows = 1
+
+// taskHeadShown reports whether the tasks list has rows, and so column
+// headers above them.
+func (m *Model) taskHeadShown() bool {
+	return m.tasksSrc != nil && m.tasksLoaded && len(m.taskRows) > 0
+}
+
+// taskHeadLine is the muted column-header row over the tasks list.
+func (m *Model) taskHeadLine(w int) string {
+	c, h := m.taskCols, m.bFaint()
+	cell := func(s string, n int) string { return fit(h.Render(s), n) }
+	age := h.Render(fmt.Sprintf("%*s", c.age, "age"))
+	if c.wide {
+		return fit(" "+cell("  state", c.state)+"  "+cell("task", c.title)+"  "+cell("status", c.now)+"  "+
+			cell("channel", c.where)+"  "+age, w)
+	}
+	tw := max(1, w-1-c.state-2-2-c.age-1)
+	return fit(" "+cell("  state", c.state)+"  "+cell("task", tw)+"  "+age, w)
+}
 
 // taskLines renders the tasks list and returns the selected row's span.
 func (m *Model) taskLines(w int) ([]string, []int, int, int) {
@@ -214,6 +239,8 @@ func (m *Model) taskLines(w int) ([]string, []int, int, int) {
 		return empty("no tasks match")
 	}
 	at := m.at
+	m.taskHead = ""
+	defer func() { m.taskHead = m.taskHeadLine(w) }()
 	focused := m.focus == PaneMain && m.mode == ModeNormal
 	const stateW, ageW = 11, 3
 	where := func(t Task) string { return "#" + channelName(t.Channel) }
@@ -228,6 +255,7 @@ func (m *Model) taskLines(w int) ([]string, []int, int, int) {
 		titleW = w - (1 + stateW + 2 + 2 + nowW + 2 + whereW + 2 + ageW + 1)
 	}
 	wide := w >= wideTasks && titleW >= 16
+	m.taskCols = taskCols{wide: wide, state: stateW, title: titleW, now: nowW, where: whereW, age: ageW}
 	var lines []string
 	start, end := 0, 0
 	for i, t := range m.taskRows {
@@ -241,20 +269,29 @@ func (m *Model) taskLines(w int) ([]string, []int, int, int) {
 			title = m.bFaint().Render(t.Step + " " + firstLine(t.Title))
 			fact = func(w int) string { return ansi.Truncate(m.bFaint().Italic(true).Render(m.outNote), w, "…") }
 		}
+		// Every task is two rows: the columns, then its tags under the task
+		// column (and, when narrow, the status after them).
+		tags := m.labelChips(t.Labels)
 		var row []string
 		if wide {
-			row = []string{" " + fit(mark, stateW) + "  " + fit(title, titleW) + "  " +
-				fit(fact(nowW), nowW) + "  " + fit(m.bFaint().Render(where(t)), whereW) + "  " + age}
+			row = []string{
+				" " + fit(mark, stateW) + "  " + fit(title, titleW) + "  " +
+					fit(fact(nowW), nowW) + "  " + fit(m.bFaint().Render(where(t)), whereW) + "  " + age,
+				strings.Repeat(" ", 1+stateW+2) + ansi.Truncate(tags, titleW, "…"),
+			}
 		} else {
 			tw := max(1, w-1-stateW-2-2-ageW-1)
-			row = []string{" " + fit(mark, stateW) + "  " + fit(title, tw) + "  " + age}
-			if fact := fact(max(1, tw)); fact != "" {
-				row = append(row, strings.Repeat(" ", 1+stateW+2)+fact)
+			second := tags
+			if f := fact(max(1, tw)); f != "" {
+				if second != "" {
+					second += "  "
+				}
+				second += f
 			}
-		}
-		if i > 0 {
-			// A blank row between tasks, so the list doesn't read as one block.
-			lines = append(lines, strings.Repeat(" ", w))
+			row = []string{
+				" " + fit(mark, stateW) + "  " + fit(title, tw) + "  " + age,
+				strings.Repeat(" ", 1+stateW+2) + ansi.Truncate(second, max(1, w-1-stateW-2), "…"),
+			}
 		}
 		if i == m.mainCur {
 			start, end = len(lines), len(lines)+len(row)
