@@ -32,6 +32,8 @@ const help = `mission — work that survives the agent
   mission step show REPO/SLUG S01
   mission step edit REPO/SLUG S01 --instructions TEXT --acceptance TEXT
       --checks nonempty-artifact,json-valid --output result.json
+      A check written advisory:<check> runs and records its verdict and log
+      but never blocks the step; a cmd: tool that is not found is inconclusive
   mission checks                          List registered check presets
   mission verify [REPO/SLUG]               Run checks for the current attempt context
   mission claim REPO/SLUG --agent scout    Claim a research step; returns token
@@ -57,6 +59,14 @@ const help = `mission — work that survives the agent
   mission settle REPO/SLUG --session-id ID  Settle a reported Pi attempt after idle
   mission hook agent-start --session-id ID --event-id ID
   mission finish [REPO/SLUG] | fail [REPO/SLUG] --note TEXT
+  mission finish|fail REPO/SLUG --owner [--attempt ID] [--note TEXT] [--actor NAME]
+      [--cwd DIR]  Owner closes the active attempt with no token, from any host;
+      finish still runs the step's checks (in --cwd when given), fail needs --note.
+      Owner commands refuse to run inside an attempt (MISSION_TOKEN/ATTEMPT set)
+  mission record REPO/SLUG STEP --evidence REF [--evidence REF]... --note TEXT
+      [--cwd DIR] [--actor NAME]           Owner records a step done outside the
+      runner: REF is a PR URL, commit SHA, or vault path. No claim or token; the
+      step's checks run in --cwd (default: the registered checkout)
   mission ask REPO/SLUG --text TEXT [--step S02] [--attempt ID] [--kind decision]
                                            One durable question for the commander
   mission ask --list REPO/SLUG             Pending and delivered asks
@@ -72,9 +82,10 @@ const help = `mission — work that survives the agent
                                            Repair replays an edit, re-admits an
       orphaned attempt, and ends one whose process is gone and whose session
       file and event stream stayed quiet for ten minutes
-  mission abandon REPO/SLUG --attempt ID --note TEXT
+  mission abandon REPO/SLUG --attempt ID --note TEXT [--owner]
                                            End an attempt whose process is gone;
-                                           no attempt token, refuses a live one
+                                           no attempt token, refuses a live one.
+      --owner also releases one on another host or with unknown liveness
   mission close REPO/SLUG [--note TEXT] [--force]
                                            Retire the record; refuses open work
   mission demo --vault ./demo-vault         Seed isolated, simulated records
@@ -257,6 +268,8 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 		return cmdAbandon(a, s)
 	case "run":
 		return cmdRun(a, s)
+	case "record":
+		return cmdRecord(a, s)
 	case "demo":
 		return seedDemo(s)
 	}

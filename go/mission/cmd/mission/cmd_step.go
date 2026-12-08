@@ -24,6 +24,9 @@ func cmdStep(a platform.Args, s *App) (any, error) {
 
 func editStepFromArgs(s *App, a platform.Args) (mission.Record, error) {
 	h, id := a.At(2), a.At(3)
+	if e := s.rebaseline(h); e != nil {
+		return mission.Record{}, e
+	}
 	r, e := s.load(h)
 	if e != nil {
 		return r, e

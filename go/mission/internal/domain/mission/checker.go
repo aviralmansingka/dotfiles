@@ -107,7 +107,7 @@ func AllPassed(v Verification, st Step) bool {
 		return false
 	}
 	for i, c := range StepChecks(st) {
-		if v.Results[i].Check != c || v.Results[i].Verdict != "passed" {
+		if _, advisory := Advisory(c); v.Results[i].Check != c || (v.Results[i].Verdict != "passed" && !advisory) {
 			return false
 		}
 	}

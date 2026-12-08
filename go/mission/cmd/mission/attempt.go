@@ -80,7 +80,7 @@ func (s *App) progress(h, id, token, actor string, p mission.Progress, paths []s
 		if e != nil {
 			return e
 		}
-		if e = authorize(a, token); e != nil {
+		if e = authorize(h, a, token); e != nil {
 			return e
 		}
 		for _, old := range a.Progress {
@@ -95,7 +95,7 @@ func (s *App) progress(h, id, token, actor string, p mission.Progress, paths []s
 			}
 		}
 		if !mission.Active(*a) || r.State.Active != id {
-			return mission.Problem("stale_attempt", "progress needs the active attempt")
+			return staleAttempt(h, id)
 		}
 		if len(a.Progress) >= 1024 {
 			return mission.Problem("event_limit", "attempt progress limit reached")
@@ -174,7 +174,7 @@ func (s *App) settle(h, id, token, session string) (mission.Record, error) {
 	if e != nil {
 		return r, e
 	}
-	if e = authorize(a, token); e != nil {
+	if e = authorize(h, a, token); e != nil {
 		return r, e
 	}
 	if a.Execution != "pi" || a.SessionID != session {

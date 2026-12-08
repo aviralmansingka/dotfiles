@@ -121,3 +121,13 @@ func TestCappedOutputKeepsOneMiB(t *testing.T) {
 		t.Fatalf("copied %d, kept %d bytes, truncated %v", n, len(out.Bytes()), out.truncated)
 	}
 }
+
+func TestMissingToolIsInconclusiveAndNamed(t *testing.T) {
+	res, _, e := New().Run("cmd:true && no-such-tool-xyz --version", t.TempDir(), mission.Snapshot{})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if res.Verdict != "inconclusive" || !strings.Contains(res.Summary, "no-such-tool-xyz not found") {
+		t.Fatalf("missing tool: %+v", res)
+	}
+}
