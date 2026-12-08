@@ -5,7 +5,7 @@
 Offline and deterministic: no network, no $HOME mutation, no sleeps.
 Each check prints PASS or FAIL with the file and the reason, and the
 per-check and total run times. The script exits non-zero when any check
-fails. See docs/ci-tests/repo-config.md for scope and known gaps.
+fails.
 
 YAML parsing uses the best parser available (no pip installs):
   1. PyYAML when importable;

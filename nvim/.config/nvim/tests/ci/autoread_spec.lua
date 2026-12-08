@@ -8,8 +8,7 @@
 -- case depends on filesystem timestamp granularity or on elapsed wall time.
 --
 -- Two guards cannot be reached from a headless editor (no UI loop): insert
--- mode and the command-line window. Both are listed as known gaps in
--- docs/ci-tests/nvim-autoread.md.
+-- mode and the command-line window. Both are known gaps.
 
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here

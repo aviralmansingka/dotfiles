@@ -133,7 +133,7 @@ H.run("mermaid_render_spec", function()
   make_doc(doc, 3)
   mermaid.render_float()
   H.eq(#win_calls, 0, "no float opens when mmdflux is absent")
-  H.eq(notify_calls[1], "mmdflux not installed — see docs/neovim-mermaid-render.md",
+  H.eq(notify_calls[1], "mmdflux not installed — install.sh provisions it",
     "the mmdflux-absent notice points at the runbook")
 
   -- ── non-markdown buffer ─────────────────────────────────────────────────

@@ -32,8 +32,6 @@ missing the suite SKIPs (exit 0); under STRICT=1 it FAILs. Extra nix flags (for
 example `--override-input nixpkgs path:/…`) come from OPENBAO_TEST_NIX_FLAGS.
 
     python3 scripts/test-openbao-listeners.py
-
-See docs/ci-tests/openbao-listeners.md.
 """
 
 from __future__ import annotations

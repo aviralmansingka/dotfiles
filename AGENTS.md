@@ -12,7 +12,9 @@ skill frontmatter, test discovery. This file holds only what no check can catch.
   a new split yet. Keep `TERMINAL_BROWSER_FPS` unset everywhere (upstream issue #102).
 - Closeout: once a PR's `CI result` check is green, add the `queue` label (`M` in gh-dash) before
   reporting. Mergify squash-merges it; `docs/merge-queue.md` has the details.
-- Component runbooks own their own rules: `ops/pi-stt/README.md`, `docs/neovim-cuda-lsp.md`,
-  `docs/nix-profiles.md` (agent browser), `docs/ci-tests/README.md`.
+- Do not write docs or code comments; names, types, and tests carry the meaning. `# Paths:`
+  headers and lint directives are wiring, not comments.
+- Runbooks for manual work live in `docs/` (secrets, provisioning, EC2 bring-up, nix profiles,
+  merge queue, CUDA LSP, pi live config). Edit one only when its procedure changes.
 
 Keep this file under 2 KB. Before adding a line, try to make it a test or lint instead.

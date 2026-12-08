@@ -229,7 +229,7 @@ H.run("markdown_plugin_spec", function()
     return cmd == "mmdflux" and 0 or 0
   end)
   key_entry("<leader>mm")[2]()
-  H.eq(mm_notify, { "mmdflux not installed — see docs/neovim-mermaid-render.md" },
+  H.eq(mm_notify, { "mmdflux not installed — install.sh provisions it" },
     "<leader>mm reaches the mermaid binary-absent guard")
   restore_executable()
   restore_notify()

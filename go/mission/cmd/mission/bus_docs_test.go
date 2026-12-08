@@ -441,15 +441,14 @@ func usageProblems(name, doc string) []string {
 	return problems
 }
 
-// TestBusDocsMatchCLI keeps the bus help, docs/mission-bus.md, the README's
+// TestBusDocsMatchCLI keeps the bus help, the README's
 // Chat bus section, and the skill's Comms section on one set of commands and
 // options. Each documented `mission CMD ... --flag` must be accepted by the
-// CLI's own per-command option check. The docs page and README name every bus
+// CLI's own per-command option check. The README names every bus
 // option the help names, and every command form.
 func TestBusDocsMatchCLI(t *testing.T) {
 	helpFlags := docFlags(busHelp)
 	docs := map[string]string{
-		"docs/mission-bus.md":             readRepoFile(t, "docs/mission-bus.md"),
 		"go/mission/README.md § Chat bus": markdownSection(t, readRepoFile(t, "go/mission/README.md"), "## Chat bus"),
 		skillPath + " § Comms":            markdownSection(t, readRepoFile(t, skillPath), "## Comms"),
 	}

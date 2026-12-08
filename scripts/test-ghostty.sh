@@ -7,7 +7,7 @@
 # duplicate keys, a complete 0-15 palette, referenced font/color keys
 # present, and keybind actions from a small allow-list derived from the
 # current file. Full key/action validation needs the ghostty binary and
-# stays host-only (docs/ci-tests/terminal.md, Known gaps).
+# stays host-only.
 #
 # The terminfo checks are real: tic compiles xterm-ghostty.terminfo into a
 # mktemp dir (never $HOME), infocmp -x round-trips it through a second
@@ -99,7 +99,7 @@ norm_key() {
 
 # Known key allow-list, derived from the current config file. A typo'd key
 # fails here without the ghostty binary; adding a real new key means adding
-# it to this list (and to docs/ci-tests/terminal.md).
+# it to this list.
 KNOWN_KEYS="adjust-cell-height auto-update background clipboard-read
 clipboard-trim-trailing-spaces clipboard-write cursor-color custom-shader-animation
 font-family font-size font-thicken foreground link-url macos-titlebar-style mouse-hide-while-typing

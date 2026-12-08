@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Paths: nix/services/openbao-unseal.sh nix/services/openbao.nix scripts/test-openbao-unseal.sh docs/ci-tests/openbao-unseal.md
+# Paths: nix/services/openbao-unseal.sh nix/services/openbao.nix scripts/test-openbao-unseal.sh
 #
 # openbao-unseal suite (mission openbao-secret-delivery, S06): a restarted
 # OpenBao server unseals itself through the same script and the same command

@@ -3,7 +3,7 @@
 // Upstream calls console.log("MCP Auth: Open this URL ...") from mcp-auth-flow
 // when the caller passes no onAuthorizationUrl; in an interactive pi session
 // that raw stdout write lands mid-frame and corrupts the footer. Idempotent:
-// MARKER means an already patched file. See docs/ci-tests/pi-mcp-adapter-patch.md.
+// MARKER means an already patched file.
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");

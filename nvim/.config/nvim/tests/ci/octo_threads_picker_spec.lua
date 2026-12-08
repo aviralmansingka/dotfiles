@@ -6,7 +6,7 @@
 -- created M._render — never copies. The Snacks picker is stubbed to record
 -- options, so the render/toggle round trip runs the real closures offline.
 -- Live GraphQL halves (fetch_and_show, resolve_thread, M.open's gh query)
--- are documented as no-test in docs/ci-tests/nvim-octo.md.
+-- have no test.
 
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here

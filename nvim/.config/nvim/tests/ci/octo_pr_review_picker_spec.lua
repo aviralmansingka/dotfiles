@@ -5,8 +5,7 @@
 -- exact argv, the dedup/reason mapping runs in the real callbacks, and the
 -- completion path opens the stubbed picker. to_item / preview_lines /
 -- iso_days_ago are the real file-locals reached via H.upvalue. The live
--- `gh` process is never started; see docs/ci-tests/nvim-octo.md for the
--- no-test rows.
+-- `gh` process is never started.
 
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here

@@ -12,8 +12,6 @@ From the dotfiles checkout:
 mission --json help
 ```
 
-The Pi integration, lifecycle rules, preview launcher, and recovery instructions
-are documented in [Pi missions](../../docs/pi-missions.md).
 The agent protocol is in the [missions skill](../../agents/.agents/skills/missions/SKILL.md).
 
 Data lives under `$MISSION_VAULT/6_missions/<repo>/<mission-slug>/` (default
@@ -85,7 +83,4 @@ names the closest actors. Wrap a literal `@word` in backticks. `read --last N`
 shows the newest N messages. Mark only the inbox entries you handled. Message
 ids only increase and may have gaps, so compare cursors with "greater than".
 `wait` exits 1 on timeout; `inbox --wait` returns `timed_out: true`. Private
-channels are hidden from listings, not access-controlled. The store, schema,
-port, inbox reasons, and cursor rules are in
-[the chat bus reference](../../docs/mission-bus.md); the agent loop is in the
-missions skill § Comms.
+channels are hidden from listings, not access-controlled. The agent loop is in the missions skill § Comms.

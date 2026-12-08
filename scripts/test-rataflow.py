@@ -7,8 +7,7 @@ live node-graph viewer (crate `rataflow/`, ratatui skill
 
 Offline and deterministic: no network, no $HOME mutation, no sleeps. Each
 check prints PASS, FAIL, or SKIP with the reason, plus per-check and total
-run times. The script exits non-zero when any check fails. See
-docs/ci-tests/rataflow.md for scope and known gaps.
+run times. The script exits non-zero when any check fails.
 
 Behavior lives in the Rust crate (spec parsing, graph building, headless
 rendering, flow-dot animation) and is covered by `cargo test`; this suite

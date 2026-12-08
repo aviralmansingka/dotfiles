@@ -398,7 +398,7 @@ files, with store hashes normalised.
 
 **Layers.** `scripts/test-nix-layers.sh [mode...]` runs every mode with no
 argument (CI adds `STRICT=1`, which fails instead of skipping when nix, jq or uv
-is missing). `docs/ci-tests/nix-layers.md` has the full list.
+is missing).
 
 | Mode | Holds |
 | --- | --- |
@@ -514,11 +514,9 @@ the venvs are host state, like the 1Password items.
 2. No secret, token, or SSH material in the repo or the Nix store.
 3. `ops/packer` and the devbox AMI stay as they are.
 
-## Where the evidence lives
+## Related runbooks
 
 | Question | File |
 | --- | --- |
-| What did each step of the layer work change and prove? | `docs/missions/nix-common-core/step-01.md` to `step-07.md` |
-| How does a host switch, and how does it roll back? | `docs/missions/local-switch/step-05.md` |
-| How do the hosts read their secrets? | `docs/secrets.md`, `docs/missions/openbao-secret-delivery/` |
+| How do the hosts read their secrets? | `docs/secrets.md` |
 | How does a provisioned host get its identity and profile? | `docs/provisioning.md` |

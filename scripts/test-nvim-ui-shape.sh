@@ -7,7 +7,7 @@
 # `nvim --headless -u NONE`: no plugin bootstrap, no network, no linked
 # ~/.config resolution, no live tmux, no GUI. Every spec file is
 # dofile'd as a plain table; opts keys are asserted against pinned
-# invariants. See docs/ci-tests/nvim-ui-shape.md.
+# invariants.
 #
 # Dual mode: nvim missing -> SKIP (exit 0) by default; STRICT=1 makes the
 # missing binary a failure (exit 127), mirroring scripts/test-nvim-headless.sh.

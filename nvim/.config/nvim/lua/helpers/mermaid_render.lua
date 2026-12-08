@@ -15,7 +15,7 @@
 -- terminal is the cleaner, higher-fidelity choice for the float surface.
 --
 -- The image path (Snacks Image + mmdc + ImageMagick) was prototyped and
--- rejected; see docs/neovim-mermaid-render.md.
+-- rejected.
 
 local M = {}
 
@@ -93,7 +93,7 @@ function M.render_float()
   end
 
   if vim.fn.executable("mmdflux") == 0 then
-    vim.notify("mmdflux not installed — see docs/neovim-mermaid-render.md", vim.log.levels.WARN)
+    vim.notify("mmdflux not installed — install.sh provisions it", vim.log.levels.WARN)
     return
   end
 
@@ -116,8 +116,7 @@ function M.render_float()
   -- when stdin is a pipe. So we do NOT pass COLUMNS (it was a no-op); only
   -- TERM is preserved so color queries resolve. The float is sized to fit the
   -- output up to the editor width, and `wrap = false` lets the user scroll
-  -- left/right (zl/zh) for diagrams wider than the window instead of wrapping
-  -- (see docs/neovim-mermaid-render.md).
+  -- left/right (zl/zh) for diagrams wider than the window instead of wrapping.
   local result = vim
     .system({ "mmdflux" }, { stdin = body, text = true, env = { TERM = vim.env.TERM or "xterm-256color" } })
     :wait()

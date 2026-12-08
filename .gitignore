@@ -34,7 +34,6 @@ test-results/
 /go/quicknote/bin/
 /go/mission/prototype
 
-# Historical scratch feedback is archived in docs/professor-feedback.md.
 /professor_feedback.md
 
 # c8 / coverage.py transient artifacts
