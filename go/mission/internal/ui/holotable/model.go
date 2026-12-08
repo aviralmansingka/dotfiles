@@ -502,24 +502,34 @@ func threadReply(en bus.InboxEntry) bool {
 
 // rootCount is one channel's cached root-unread count: valid while the read
 // position and the channel's newest message are what it was counted at.
-// more is set when the read hit rootReadLimit, so n is a lower bound.
+// more is set when the count stopped at the read bound before reaching the
+// read position, so n is a lower bound.
 type rootCount struct {
 	pos, last int64
 	n         int64
 	more      bool
 }
 
-// rootReadLimit bounds the messages read to count one channel's unread
-// roots; past it the badge shows "99+" or "n+".
-const rootReadLimit = 500
+// rootReadLimit is one page of the backwards read that counts a channel's
+// unread roots, and rootReadPages how many pages it reads at most.
+const (
+	rootReadLimit = 500
+	rootReadPages = 4
+)
 
 // rootUnread replaces each channel's unread count, which the port counts
 // over every message after the read position, replies included, with the
 // count of thread roots by others after it, as Slack's badge counts: a reply
 // is unread in Threads, not in its channel. Only channels the port counts
-// as unread are read, at most rootReadLimit messages each, and a channel
-// whose position and newest message match cache is not read again. It
-// returns the counts as the next cache; cache itself is not changed.
+// as unread are read, and a channel whose position and newest message match
+// cache is not read again. It returns the counts as the next cache; cache
+// itself is not changed.
+//
+// The count reads backwards from the newest message, a page of
+// rootReadLimit at a time, and stops at the read position, or at the end of
+// the first page that holds a root, or after rootReadPages. Stopping short of the
+// position marks the count as a lower bound ("n+"), and a bounded channel
+// always counts as unread, at least 1, so its badge, folding and ] see it.
 func rootUnread(ctx context.Context, s bus.Store, actor string, channels []bus.Channel, cache map[string]rootCount) (map[string]rootCount, error) {
 	out := map[string]rootCount{}
 	var positions map[string]int64
@@ -540,21 +550,57 @@ func rootUnread(ctx context.Context, s bus.Store, actor string, channels []bus.C
 		pos := positions[ch.Path]
 		c, ok := cache[ch.Path]
 		if !ok || c.pos != pos || c.last != ch.LastID {
-			msgs, err := s.Read(ctx, bus.ReadFilter{Channel: ch.Path, After: pos, Limit: rootReadLimit})
-			if err != nil {
+			var err error
+			if c, err = countRoots(ctx, s, actor, ch, pos); err != nil {
 				return nil, err
-			}
-			c = rootCount{pos: pos, last: ch.LastID, more: len(msgs) == rootReadLimit}
-			for _, msg := range msgs {
-				if msg.Re == 0 && msg.Author != actor {
-					c.n++
-				}
 			}
 		}
 		out[ch.Path] = c
 		channels[i].Unread = c.n
+		if c.more && c.n == 0 {
+			channels[i].Unread = 1
+		}
 	}
 	return out, nil
+}
+
+// countRoots counts the roots by others after pos in ch, backwards from its
+// newest message; see rootUnread.
+func countRoots(ctx context.Context, s bus.Store, actor string, ch bus.Channel, pos int64) (rootCount, error) {
+	c := rootCount{pos: pos, last: ch.LastID}
+	before := ch.LastID + 1
+	for page := 0; ; page++ {
+		if page == rootReadPages {
+			c.more = true
+			return c, nil
+		}
+		// One more than a page tells a full page from the channel's start.
+		msgs, err := s.Read(ctx, bus.ReadFilter{Channel: ch.Path, Before: before, Limit: rootReadLimit + 1})
+		if err != nil {
+			return c, err
+		}
+		done := len(msgs) <= rootReadLimit // the channel starts in this page
+		if !done {
+			msgs = msgs[1:]
+		}
+		for _, msg := range msgs {
+			if msg.ID <= pos {
+				done = true
+				continue
+			}
+			if msg.Re == 0 && msg.Author != actor {
+				c.n++
+			}
+		}
+		if done {
+			return c, nil
+		}
+		if c.n > 0 {
+			c.more = true // roots found; older pages would only add to them
+			return c, nil
+		}
+		before = msgs[0].ID
+	}
 }
 
 // unreadMore reports whether a channel's root count stopped at the read
@@ -1336,9 +1382,9 @@ func (m *Model) jumpUnread(dir int) tea.Cmd {
 	for step := 1; step <= n; step++ {
 		c := order[((pos+dir*step)%n+n)%n]
 		if c.Unread > 0 && !(m.view.kind == entryChannel && c.Path == m.view.path) {
-			if m.focus == PaneThread {
-				m.focus = PaneMain
-			}
+			// A jump opens the channel, as Slack's does: focus moves into
+			// the main pane, so the channel stays engaged and marks.
+			m.focus = PaneMain
 			return m.openView(view{kind: entryChannel, path: c.Path})
 		}
 	}

@@ -23,22 +23,24 @@ import (
 
 const holotableHelp = `Holotable, the chat TUI over the same bus store:
   mission holotable [--as PROFILE] [--demo]   (alias: mission holo)
-      Slack-style: a sidebar of Inbox, Threads, Tasks, a Channels section
-      and one section per repo (m/<repo>/<slug> shows as # <slug>) with
-      unread badges; messages grouped by author with day and New dividers;
-      thread summaries under roots; a thread flyout. Vim keys: j/k, gg/G,
-      ctrl+d/u; tab or ctrl+h/l between panes; enter opens; za folds a
-      section; ] and [ jump to the next and previous unread channel; t
-      toggles the thread; gi and gt go to the inbox and tasks; ? lists
-      every binding. Posts from other processes show live; a pane at its
-      bottom follows them, else it shows "↓ N new". It starts on the
-      channel last opened (else #general) with focus in the sidebar, as a
-      preview: roots drawn advance your read position only once you open
-      the channel with enter or move focus into it; moving the sidebar
+      Slack-style: a sidebar of Inbox, Threads, Tasks, a Channels
+      section and one section per repo (m/<repo>/<slug> shows as
+      # <slug>) with unread badges; messages grouped by author with day
+      and New dividers; thread summaries under roots; a thread flyout.
+      Vim keys: j/k, gg/G, ctrl+d/u; tab or ctrl+h/l between panes;
+      enter opens; za folds a section; ] and [ open the next and
+      previous unread channel with focus in it; t toggles the thread; gi
+      and gt go to the inbox and tasks; ? lists every binding. Posts
+      from other processes show live; a pane at its bottom follows them,
+      else it shows "↓ N new". It starts on the channel last opened
+      (else #general) with focus in the sidebar, as a preview: roots
+      drawn advance your read position only once you open the channel
+      with enter, ] or [, or move focus into it; moving the sidebar
       cursor only previews and closes the thread flyout. G reads every
-      root; badges count unread roots. Replies are unread in Threads
-      (followed threads with new replies, mentions included) and as
-      "N new" on their thread until the thread pane draws them.
+      root; badges count unread roots (n+ when a channel has too many to
+      count). Replies are unread in Threads (followed threads with new
+      replies, mentions included) and as "N new" on their thread until
+      the thread pane draws them.
       Tasks never mark anything.
       Tasks (gt) is the Vercel board's task view over mission steps: state
       tabs open waiting ready claimed blocked completed failed canceled all

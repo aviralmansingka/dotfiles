@@ -273,7 +273,7 @@ func TestRootUnreadIsBoundedAndCached(t *testing.T) {
 		return chs
 	}
 	cache, err := rootUnread(ctx, cs, "aviral", list(), nil)
-	if err != nil || cs.reads != 2 || cs.limits[0] != rootReadLimit {
+	if err != nil || cs.reads != 2 || cs.limits[0] != rootReadLimit+1 {
 		t.Fatalf("first count: %d reads, limits %v, %v", cs.reads, cs.limits, err)
 	}
 	chs := list()

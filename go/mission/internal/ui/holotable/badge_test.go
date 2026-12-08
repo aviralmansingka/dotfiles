@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"mission.local/prototype/internal/ports/bus"
@@ -57,10 +58,14 @@ func TestRoleBadge(t *testing.T) {
 		{"aviral/x", "X  ", RoleUnknown, "", 0},
 		{"aviral/--", "?  ", RoleUnknown, "", 0},
 		{"a", "A  ", RoleHuman, "", 0},
+		// Wide characters count two cells: take what fits in three, then pad.
+		{"日本語", "日 ", RoleHuman, "", 0},
+		{"aviral/日本-x", "日 ", RoleUnknown, "", 0},
+		{"aviral/a日本", "A日", RoleUnknown, "", 0},
 	} {
 		badge, role, mission, n := RoleBadge(c.id)
-		if len([]rune(badge)) != badgeW {
-			t.Errorf("RoleBadge(%q) = %q is not %d characters", c.id, badge, badgeW)
+		if lg.Width(badge) != badgeW {
+			t.Errorf("RoleBadge(%q) = %q is not %d cells", c.id, badge, badgeW)
 		}
 		if badge != c.badge || role != c.role || mission != c.mission || n != c.n {
 			t.Errorf("RoleBadge(%q) = %q %s %q %d, want %q %s %q %d", c.id, badge, role, mission, n, c.badge, c.role, c.mission, c.n)

@@ -35,7 +35,7 @@ const badgeW = 3
 var roleLetters = map[Role]string{RoleTrooper: "T", RoleJudge: "J", RoleScout: "R"}
 
 // RoleBadge reads an actor id, user or user/profile, as a role badge of
-// exactly badgeW characters. The profile is <role>-<mission>[-<n>]: the
+// exactly badgeW cells. The profile is <role>-<mission>[-<n>]: the
 // first segment is the role, a last segment of digits is n, and the
 // segments between are the mission, so the parse never depends on the
 // mission's name.
@@ -95,8 +95,8 @@ func RoleBadge(actorID string) (badge string, role Role, mission string, n int) 
 	return fmt.Sprintf("%s%02d", roleLetters[role], n), role, mission, n
 }
 
-// padBadge pads a badge with spaces to badgeW characters.
-func padBadge(b string) string { return b + strings.Repeat(" ", max(0, badgeW-len([]rune(b)))) }
+// padBadge pads a badge with spaces to badgeW cells.
+func padBadge(b string) string { return b + strings.Repeat(" ", max(0, badgeW-lg.Width(b))) }
 
 func allDigits(s string) bool {
 	if s == "" {
@@ -110,21 +110,24 @@ func allDigits(s string) bool {
 	return true
 }
 
-// upperPrefix is the first n letters or digits of s, upper case.
+// upperPrefix is the leading letters or digits of s, upper case, that fit
+// in n cells: a wide character takes two.
 func upperPrefix(s string, n int) string {
-	var rs []rune
+	out := ""
 	for _, r := range s {
-		if len(rs) == n {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			continue
+		}
+		next := out + string(unicode.ToUpper(r))
+		if lg.Width(next) > n {
 			break
 		}
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			rs = append(rs, unicode.ToUpper(r))
-		}
+		out = next
 	}
-	if len(rs) == 0 {
+	if out == "" {
 		return "?"
 	}
-	return string(rs)
+	return out
 }
 
 // roleColor is the badge colour: by role, not by person; an unknown role

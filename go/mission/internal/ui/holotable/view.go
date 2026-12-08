@@ -278,10 +278,18 @@ func (m *Model) composerBox(w int, body string, focused bool) []string {
 func (m *Model) sidebarPane(w, h int) []string {
 	lines := m.sidebarBody(w-1, h)
 	edge := m.pal.fg(m.pal.sideEdge)
+	// A card that covers the main pane brings its own left border, right
+	// beside this column: the rail then ends in its background, so the two
+	// lines never draw ││.
+	_, mainW, threadW := m.columns()
+	adjacent := mainW == 0 && threadW > 0
 	for i := range lines {
-		if i == m.headH()-1 {
+		switch {
+		case i == m.headH()-1:
 			lines[i] += edge.Render("─")
-		} else {
+		case adjacent:
+			lines[i] += paint("", 1, m.pal.sideBg)
+		default:
 			lines[i] += edge.Render("│")
 		}
 	}
