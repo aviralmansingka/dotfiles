@@ -169,17 +169,20 @@ func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
 						head, _ := s.Catalog.Branch(cwd)
 						return mission.Problem("worktree_mismatch", "%s is on branch %s, not %s; move it aside first", cwd, platform.Fallback(head, "a detached HEAD"), branch)
 					default:
+						if mark != "" {
+							return mission.Problem("unowned_branch", "branch %s belongs to %s", branch, mark)
+						}
+						// An unmarked mission/<slug> branch was made by hand for
+						// this mission: adopt it, in the checkout that already
+						// holds it or in a new one at the mission path.
 						other, e := s.Catalog.Holder(checkout, branch)
 						if e != nil {
 							return e
 						}
 						if other != "" {
-							return mission.Problem("worktree_in_use", "branch %s is checked out at %s; inspect that checkout instead of adding a second one", branch, other)
+							cwd = other
 						}
-						if _, e := os.Stat(cwd); e == nil {
-							return mission.Problem("worktree_invalid", "%s exists and is not the mission checkout; move it aside first", cwd)
-						}
-						return mission.Problem("unowned_branch", "branch %s already exists without this mission's ownership marker", branch)
+						claim = true
 					}
 				}
 				baseCommit, e = s.Catalog.Ref(checkout, branch)
