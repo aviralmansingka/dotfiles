@@ -53,7 +53,7 @@ const background = new Map<string, Background>();
 // the delta here means a redraw with unchanged output repeats the previous
 // line instead of resetting the count to zero on every width or clock tick.
 const liveProgress = new Map<string, LiveProgress>();
-// Intent titles the harness requested from the session model for title-less
+// Intent titles the harness requested from the side model for title-less
 // output-tool calls, keyed by toolCallId. tool_result persists them into the
 // stored details as intentTitle, so reloaded sessions restore them without
 // another request.
@@ -649,10 +649,10 @@ function capTitle(title: string): string {
 }
 
 /**
- * Intent-title lift for bash, python, and mcpScript rows: the model opens
- * each call with one leading comment line (the APPEND_SYSTEM.md rule — `#`
- * for bash and python, `//` for mcpScript) and the row header carries it
- * as `— <title>` beside the tool name. Only a comment block that starts
+ * Intent-title lift for bash, python, and mcpScript rows: when the model
+ * opens a call with a leading comment line (`#` for bash and python, `//`
+ * for mcpScript), the row header carries it as `— <title>` beside the tool
+ * name; a title-less call is backfilled by requestTitle instead. Only a comment block that starts
  * the source lifts — a comment marker after any code stays body text, and
  * a heredoc body cannot start a script, so no heredoc scan is needed. The
  * `skip` predicate rules comment text out of title candidacy without
@@ -1276,10 +1276,17 @@ function component(draw: (width?: number) => string[]): Component {
 // path needs it to backfill titles but renders carry only a RenderContext.
 let extensionCtx: ExtensionContext | undefined;
 
+// Side calls (backfilled intent titles, Telegram result labels) go to a cheap
+// pinned router, never the session model: a title-less call would otherwise
+// cost one session-model request each. A registry without the router (an
+// older pi, a test stub) falls back to the session model.
+const SIDE_MODEL = { provider: "fireworks", id: "firerouter" };
+
 async function completeToolText(
   ctx: ExtensionContext, systemPrompt: string, source: string, signal: AbortSignal | undefined,
 ): Promise<string> {
-  const model = ctx.model;
+  const registry = ctx.modelRegistry as typeof ctx.modelRegistry & { find?: (provider: string, id: string) => unknown };
+  const model = (registry.find?.(SIDE_MODEL.provider, SIDE_MODEL.id) as typeof ctx.model) ?? ctx.model;
   if (!model) return "";
   const response = await ctx.modelRegistry.complete(model, {
     systemPrompt,
@@ -1291,7 +1298,7 @@ async function completeToolText(
     : "").replace(/^["'`]+|["'`]+$/g, "");
 }
 
-// Backfill: ask the session model for a one-line intent title only when a
+// Backfill: ask the side model for a one-line intent title only when a
 // LIVE row renders without one — the comment title from the original tool
 // message always wins, restored rows keep their dim preview, and streaming
 // rows wait for argsComplete. Fire-and-forget: the row keeps its dim preview

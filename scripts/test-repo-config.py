@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Paths: agents/.agents/skills/** pi/.pi/agent/settings.json gh-dash/** nvim/.markdownlint-cli2.yaml install.sh Brewfile dependencies.json nix/modules/** nix/lib/dot-link.nix
+# Paths: agents/.agents/skills/** pi/.pi/agent/settings.json gh-dash/** nvim/.markdownlint-cli2.yaml install.sh Brewfile dependencies.json nix/modules/** nix/lib/dot-link.nix **/pyproject.toml pi/.pi/agent/extensions/**
 """repo-config regression suite — CI surfaces X7, X8, X8b, X12, X13.
 
 Offline and deterministic: no network, no $HOME mutation, no sleeps.
@@ -447,6 +447,10 @@ def check_markdownlint():
 # X13 — config invariants (static, offline)
 # --------------------------------------------------------------------------
 
+GUARD_EXTENSIONS = ("extensions/python.ts",)
+DEFERRED_RE = re.compile(r'exposure:\s*"deferred"')
+
+
 def check_pi_settings():
     rel = "pi/.pi/agent/settings.json"
     path = REPO / rel
@@ -468,10 +472,23 @@ def check_pi_settings():
                 problems.append(
                     f"FAIL {rel}: extension entry '{entry}' has no file at "
                     f"pi/.pi/agent/{entry[1:]}")
+    # Guards that replace prompt prose (python.ts blocks bash-wrapped inline
+    # Python): the rule is enforced only while its extension stays enabled.
+    for guard in GUARD_EXTENSIONS:
+        if f"+{guard}" not in settings.get("extensions", []):
+            problems.append(f"FAIL {rel}: '+{guard}' is not enabled; its tool_call "
+                            f"guard enforces a rule no prompt states any more")
+    deferred = sorted(
+        t for t in git_files("pi/.pi/agent/extensions/**.ts")
+        if DEFERRED_RE.search((REPO / t).read_text()))
+    if deferred and "+tool_search" not in settings.get("defaultTools", []):
+        problems.append(f"FAIL {rel}: defaultTools lacks '+tool_search', so the "
+                        f"deferred tools in {', '.join(deferred)} are unreachable")
     if problems:
         return False, problems
     return True, ["valid JSON; markdown.codeBlockIndent is the empty string; "
-                  "every +extensions entry exists on disk"]
+                  "every +extensions entry exists on disk; guard extensions "
+                  f"enabled; tool_search reaches {len(deferred)} deferred-tool file(s)"]
 
 
 def check_brewfile_deps():
@@ -509,6 +526,30 @@ def check_brewfile_deps():
 # Runner
 # --------------------------------------------------------------------------
 
+def check_python_packaging():
+    """X14: every Python project builds with uv_build; Hatch never returns."""
+    import tomllib
+    problems = []
+    projects = git_files("*pyproject.toml")
+    for rel in projects:
+        try:
+            data = tomllib.loads((REPO / rel).read_text())
+        except Exception as exc:  # noqa: BLE001
+            problems.append(f"FAIL {rel}: does not parse as TOML: {exc}")
+            continue
+        build = data.get("build-system") or {}
+        if build.get("build-backend") != "uv_build":
+            problems.append(f"FAIL {rel}: build-backend is {build.get('build-backend')!r}; "
+                            f"use \"uv_build\" (uv for every Python project)")
+        if not any(str(r).startswith("uv_build") for r in build.get("requires", [])):
+            problems.append(f"FAIL {rel}: build-system requires does not list uv_build")
+        if "hatch" in (data.get("tool") or {}):
+            problems.append(f"FAIL {rel}: [tool.hatch] is configured; Hatch is not used here")
+    if problems:
+        return False, problems
+    return True, [f"{len(projects)} pyproject.toml file(s) build with uv_build, no Hatch"]
+
+
 CHECKS = [
     ("X7 skill-frontmatter", check_skill_frontmatter),
     ("X8 dotlink-coverage", check_dotlinks),
@@ -516,6 +557,7 @@ CHECKS = [
     ("X12 markdownlint-config", check_markdownlint),
     ("X13 pi-settings", check_pi_settings),
     ("X13 brewfile-deps", check_brewfile_deps),
+    ("X14 python-packaging", check_python_packaging),
 ]
 
 
