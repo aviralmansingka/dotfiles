@@ -68,8 +68,12 @@ Escape
 Sleep 300ms
 Type "r"
 Sleep 900ms
-Type "Tape attached: tapes/holotable-s03.tape"
-Sleep 400ms
+# alt+enter breaks the line; the Reply box grows and shows both lines.
+Type "Tape attached:"
+Alt+Enter
+Type "tapes/holotable-s03.tape"
+Sleep 900ms
+Screenshot tapes/out/holotable-s03-multiline.png
 Enter
 Sleep 1800ms
 Screenshot tapes/out/holotable-s03-reply.png

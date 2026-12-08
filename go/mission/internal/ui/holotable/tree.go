@@ -27,6 +27,9 @@ type sectionChannel struct {
 	Path   string
 	Name   string
 	Unread int64
+	// Private channels are listed for the actor who made one or posted in
+	// it, marked "private".
+	Private bool
 }
 
 // missionParts splits a mission channel path m/<repo>/<rest> into the repo
@@ -61,7 +64,7 @@ func buildSections(channels []bus.Channel) []section {
 	for _, ch := range channels {
 		repo, name, ok := missionParts(ch.Path)
 		if !ok {
-			general.Channels = append(general.Channels, sectionChannel{Path: ch.Path, Name: ch.Path, Unread: ch.Unread})
+			general.Channels = append(general.Channels, sectionChannel{Path: ch.Path, Name: ch.Path, Unread: ch.Unread, Private: ch.Private})
 			continue
 		}
 		sec := repos[repo]
@@ -69,7 +72,7 @@ func buildSections(channels []bus.Channel) []section {
 			sec = &section{Key: "m/" + repo, Name: repo}
 			repos[repo] = sec
 		}
-		sec.Channels = append(sec.Channels, sectionChannel{Path: ch.Path, Name: name, Unread: ch.Unread})
+		sec.Channels = append(sec.Channels, sectionChannel{Path: ch.Path, Name: name, Unread: ch.Unread, Private: ch.Private})
 	}
 	var out []section
 	if len(general.Channels) > 0 {

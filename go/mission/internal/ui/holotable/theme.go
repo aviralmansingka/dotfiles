@@ -207,6 +207,30 @@ func (p palette) lift(line string) string {
 	return strings.ReplaceAll(line, faint+";", muted+";")
 }
 
+// raise steps the fills of mentions and of tags (bg3 and the solid fill)
+// up to bg5, ends included, for a row on the unfocused selection, which is
+// bg3 itself.
+func (p palette) raise(line string) string {
+	up := sgrParams(p.selBg)
+	for _, c := range []color.Color{p.mentionBg, p.solid} {
+		from := sgrParams(c)
+		if from == "" || up == "" {
+			continue
+		}
+		for _, kind := range []string{"38;", "48;"} {
+			for _, end := range []string{"m", ";"} {
+				line = strings.ReplaceAll(line, kind+from+end, kind+up+end)
+			}
+		}
+	}
+	return line
+}
+
+// sgrParams is a colour's SGR parameters after the 38 or 48: "2;r;g;b".
+func sgrParams(c color.Color) string {
+	return strings.TrimPrefix(fgParams(c), "38;")
+}
+
 // paint fits a styled line to w columns and lays background bg under all of
 // it: after every reset inside the line the background is set again, so
 // styled spans keep their colours and the gaps between them keep bg. A span

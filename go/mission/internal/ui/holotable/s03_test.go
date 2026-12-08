@@ -3,6 +3,8 @@ package holotable
 import (
 	"context"
 	"errors"
+	"fmt"
+	"image/color"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -210,6 +214,11 @@ func TestCompletionCandidates(t *testing.T) {
 	press(m, "down", "tab")
 	if m.composer.Value() != "@ana/judge-x-1 " || m.comp != nil {
 		t.Fatalf("tab picked %q", m.composer.Value())
+	}
+	// The pick's space stands for a space typed after it.
+	press(m, " ")
+	if m.composer.Value() != "@ana/judge-x-1 " {
+		t.Fatalf("a space after the pick doubled: %q", m.composer.Value())
 	}
 	press(m, "#bus")
 	if got := inserts(); !slices.Equal(got, []string{"m/dotfiles/bus-store"}) {
@@ -427,5 +436,176 @@ func TestSentReplyArrivesLive(t *testing.T) {
 	t.Logf("the sent reply arrived after %v", took)
 	if n := strings.Count(rt.frame(m), "live reply"); n != 1 {
 		t.Fatalf("the reply is drawn %d times", n)
+	}
+}
+
+// viewLines is what a composer shows, row by row, without styling.
+func viewLines(v string) []string {
+	var out []string
+	for _, l := range strings.Split(ansi.Strip(v), "\n") {
+		out = append(out, strings.TrimRight(l, " "))
+	}
+	return out
+}
+
+// Review major 1: a multi-line draft shows every line from its first, with
+// no blank row; ctrl+e's two lines too.
+func TestComposerShowsEveryLine(t *testing.T) {
+	s, _, _ := composeStore(t)
+	m := openBusStore(t, s)
+	press(m, "i", "one", "alt+enter", "two")
+	if got := viewLines(m.composer.View()); !slices.Equal(got, []string{"one", "two"}) {
+		t.Fatalf("two lines show %q", got)
+	}
+	press(m, "shift+enter", "three")
+	if got := viewLines(m.composer.View()); !slices.Equal(got, []string{"one", "two", "three"}) {
+		t.Fatalf("three lines show %q", got)
+	}
+	frame := strings.Join(plain(m), "\n")
+	if !strings.Contains(frame, "│ one ") || !strings.Contains(frame, "│ three ") {
+		t.Fatalf("the box does not draw every line:\n%s", frame)
+	}
+	t.Setenv("VISUAL", "printf 'first\\nsecond\\n' >")
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl})
+	ready := cmd().(editReadyMsg)
+	if err := editorCommand(ready.path).Run(); err != nil {
+		t.Fatal(err)
+	}
+	_, cmd = m.Update(editDoneMsg{key: ready.key, path: ready.path})
+	drain(m, cmd)
+	if got := viewLines(m.composer.View()); m.composer.Value() != "first\nsecond" || !slices.Equal(got, []string{"first", "second"}) {
+		t.Fatalf("after ctrl+e: %q shows %q", m.composer.Value(), got)
+	}
+}
+
+// typeInto types keys into a composer as the model does: the key, then the
+// fit sync makes.
+func typeInto(ta *textarea.Model, fitted *string, w int, keys ...tea.KeyPressMsg) {
+	for _, k := range keys {
+		*ta, _ = ta.Update(k)
+		fitComposer(ta, w, fitted)
+	}
+}
+
+func runes(s string) []tea.KeyPressMsg {
+	var out []tea.KeyPressMsg
+	for _, r := range s {
+		out = append(out, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	return out
+}
+
+// Review major 1: the box takes its rows from the textarea's own word
+// wrap, and past the 5-row cap it scrolls only as far as the cursor needs.
+func TestComposerWrapsAndScrollsByItsOwnRows(t *testing.T) {
+	ta, fitted := newComposer(""), ""
+	ta.Focus()
+	fitComposer(&ta, 20, &fitted)
+	typeInto(&ta, &fitted, 20, runes("aaaa bbbbbbbbbbbbbbbb cccccccccccccccc")...)
+	if got := viewLines(ta.View()); !slices.Equal(got, []string{"aaaa", "bbbbbbbbbbbbbbbb", "cccccccccccccccc"}) {
+		t.Fatalf("a wrapped line at 20 shows %q", got)
+	}
+
+	ta, fitted = newComposer(""), ""
+	ta.Focus()
+	fitComposer(&ta, 20, &fitted)
+	for i := 1; i <= 7; i++ {
+		if i > 1 {
+			typeInto(&ta, &fitted, 20, tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModAlt})
+		}
+		typeInto(&ta, &fitted, 20, runes(fmt.Sprintf("line %d", i))...)
+	}
+	if got := viewLines(ta.View()); ta.Height() != maxDraftRows || !slices.Equal(got, []string{"line 3", "line 4", "line 5", "line 6", "line 7"}) {
+		t.Fatalf("seven lines at the cap show %q (height %d)", got, ta.Height())
+	}
+	for range 6 {
+		typeInto(&ta, &fitted, 20, tea.KeyPressMsg{Code: tea.KeyUp})
+	}
+	if got := viewLines(ta.View()); !slices.Equal(got, []string{"line 1", "line 2", "line 3", "line 4", "line 5"}) {
+		t.Fatalf("the cursor on line 1 shows %q", got)
+	}
+	// Deleting the last lines leaves no blank rows under the rest.
+	typeInto(&ta, &fitted, 20, tea.KeyPressMsg{Code: tea.KeyDown}, tea.KeyPressMsg{Code: tea.KeyDown})
+	ta.SetValue("line 1\nline 2")
+	fitComposer(&ta, 20, &fitted)
+	if got := viewLines(ta.View()); !slices.Equal(got, []string{"line 1", "line 2"}) {
+		t.Fatalf("shrunk to two lines: %q", got)
+	}
+}
+
+// Review major 2: a private channel stays listed for the actor who made it
+// or posted in it, marked private; others' private channels stay hidden.
+func TestPrivateChannelsStayFindable(t *testing.T) {
+	s, _, _ := composeStore(t)
+	ctx := context.Background()
+	for _, p := range []string{"ops-posted", "ops-hidden"} {
+		if err := s.CreateChannel(ctx, p, true, "ana"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	post(t, s, bus.PostInput{Channel: "ops-posted", Author: "aviral/commander", Text: "in here"})
+	m := openBusStore(t, s)
+	press(m, "i", "/new", " ", "m/dotfiles/secret", " ", "--private", "enter", "esc")
+	selectSide(t, m, "# general")
+	press(m, "enter")
+	selectSide(t, m, "# secret")
+	press(m, "enter")
+	if m.view.path != "m/dotfiles/secret" {
+		t.Fatalf("the private channel was not found again: %q", m.view.path)
+	}
+	side := strings.Join(sidebarRows(m), "\n")
+	if !strings.Contains(side, "# secret private") || !strings.Contains(side, "# ops-posted private") || strings.Contains(side, "ops-hidden") {
+		t.Fatalf("sidebar:\n%s", side)
+	}
+	if other := open(t, s, "ana/judge-x-1", 160, 45); strings.Contains(strings.Join(sidebarRows(other), "\n"), "secret") {
+		t.Fatal("another actor lists the private channel")
+	}
+}
+
+// Review minor: the suggestions are read from the bus's unknown-mention
+// error. This pins the wording they depend on, so a change fails here.
+func TestUnknownMentionWordingIsPinned(t *testing.T) {
+	actors := []bus.Actor{{ID: "aviral/judge-bus-store-1"}, {ID: "ana"}}
+	_, err := bus.ResolveMentions("aviral/commander", "hi @judge-bus-stor and @nobody", actors)
+	if !errors.Is(err, bus.ErrUnknownMention) {
+		t.Fatalf("err %v", err)
+	}
+	got := unknownMention.FindAllStringSubmatch(err.Error(), -1)
+	if len(got) != 2 || got[0][1] != "judge-bus-stor" || !strings.HasPrefix(got[0][2], "@aviral/judge-bus-store-1") || got[1][1] != "nobody" {
+		t.Fatalf("the bus's wording changed; the suggestions cannot be read from %q (%q)", err, got)
+	}
+	m := &Model{}
+	m.setPalette(true)
+	rows := strings.Join(viewLines(strings.Join(m.errorRows(err, 120), "\n")), "\n")
+	if !strings.Contains(rows, "did you mean "+pillCapLeft+"J01"+pillCapRight+" aviral/judge-bus-store-1") {
+		t.Fatalf("error rows:\n%s", rows)
+	}
+	_, err = bus.ResolveMentions("aviral/commander", "@x", nil)
+	if g := unknownMention.FindStringSubmatch(err.Error()); g == nil || g[1] != "x" || g[2] != "" {
+		t.Fatalf("no actors seen: %q (%q)", err, g)
+	}
+}
+
+// Review minor: a mention and a tag on the unfocused selection (bg3, the
+// mention's own fill) step up to bg5, so they keep a fill; on the focused
+// bar they keep theirs.
+func TestFillsOnTheSelection(t *testing.T) {
+	m := &Model{}
+	m.setPalette(true)
+	line := m.mentionPill(false, "@judge") + " " + m.tag(m.pal.solid, m.pal.accent, false, "S01")
+	dim, focused := m.selected(line, 30, false), m.selected(line, 30, true)
+	up := "48;" + sgrParams(m.pal.selBg)
+	if !strings.Contains(dim, up+"m") && !strings.Contains(dim, up+";") {
+		t.Fatal("the fills did not step up on the unfocused selection")
+	}
+	// The bar itself is bg3, so look at the row before the bar goes under.
+	raised := m.pal.raise(m.pal.lift(line))
+	for _, c := range []color.Color{m.pal.mentionBg, m.pal.solid} {
+		if strings.Contains(raised, "48;"+sgrParams(c)) || strings.Contains(raised, "38;"+sgrParams(c)) {
+			t.Fatalf("a fill of %s stayed on the unfocused bar", hexOf(c))
+		}
+		if !strings.Contains(focused, "48;"+sgrParams(c)) {
+			t.Fatalf("the focused bar lost the fill %s", hexOf(c))
+		}
 	}
 }

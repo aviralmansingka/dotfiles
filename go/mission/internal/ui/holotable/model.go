@@ -73,6 +73,7 @@ type sideRow struct {
 	foldable bool // a section header
 	folded   bool
 	count    int // a plain count at the right edge (open tasks); 0 shows none
+	private  bool
 }
 
 func (r sideRow) selectable() bool { return r.kind != entryHeading }
@@ -272,9 +273,12 @@ type Model struct {
 	// token esc closed it on, and actors the actors it completes over.
 	drafts             map[string]*draft
 	mainKey, threadKey string
-	comp               *completion
-	compOff            string
-	actors             []bus.Actor
+	// mainFit and replyFit are what each composer was last sized for.
+	mainFit, replyFit string
+	comp              *completion
+	compOff           string
+	picked            bool // the last key picked a completion
+	actors            []bus.Actor
 	// posted is the actor's last post, selected once a read brings it in.
 	posted       int64
 	mainRowLines int      // average lines per main-pane row, for paging
@@ -382,18 +386,7 @@ func New(ctx context.Context, s bus.Store, actor string, opts ...Option) *Model 
 	}
 	m.statePath, m.errs[srcState] = StatePath()
 	m.sideVP, m.mainVP, m.threadVP = viewport.New(), viewport.New(), viewport.New()
-	m.composer = textarea.New()
-	m.composer.ShowLineNumbers = false
-	m.composer.Prompt = ""
-	m.composer.Placeholder = "Message"
-	m.composer.KeyMap.InsertNewline = keyNewline
-	m.composer.SetHeight(1)
-	m.reply = textarea.New()
-	m.reply.ShowLineNumbers = false
-	m.reply.Prompt = ""
-	m.reply.Placeholder = "Reply…"
-	m.reply.KeyMap.InsertNewline = keyNewline
-	m.reply.SetHeight(1)
+	m.composer, m.reply = newComposer("Message"), newComposer("Reply…")
 	m.setPalette(true)
 	m.sync()
 	return m
@@ -512,7 +505,7 @@ func (m *Model) loadSidebar() tea.Cmd {
 	m.seq++
 	ctx, s, actor, seq, cache := m.ctx, m.store, m.actor, m.seq, m.rootCounts
 	return func() tea.Msg {
-		channels, err := s.Channels(ctx, bus.ChannelFilter{Actor: actor})
+		channels, err := ownChannels(ctx, s, actor)
 		if err != nil {
 			return sidebarMsg{seq: seq, err: err}
 		}
@@ -1167,7 +1160,7 @@ func (m *Model) rebuildSide() tea.Cmd {
 			if folded && ch.Unread == 0 && !(m.view.kind == entryChannel && m.view.path == ch.Path) {
 				continue
 			}
-			m.side = append(m.side, sideRow{kind: entryChannel, label: "# " + ch.Name, path: ch.Path, unread: ch.Unread})
+			m.side = append(m.side, sideRow{kind: entryChannel, label: "# " + ch.Name, path: ch.Path, unread: ch.Unread, private: ch.Private})
 		}
 	}
 	var open tea.Cmd
@@ -1647,3 +1640,27 @@ func (m *Model) Location() string {
 }
 
 func errorText(err error) string { return fmt.Sprintf("error: %v", err) }
+
+// ownChannels lists the channels for the sidebar: every public channel, and
+// the private channels the actor made or has posted in. Private only hides
+// a channel from listings, so this is a listing choice, not access control.
+func ownChannels(ctx context.Context, s bus.Store, actor string) ([]bus.Channel, error) {
+	all, err := s.Channels(ctx, bus.ChannelFilter{Actor: actor, IncludePrivate: true})
+	if err != nil {
+		return nil, err
+	}
+	out := all[:0:0]
+	for _, ch := range all {
+		if ch.Private && ch.CreatedBy != actor {
+			mine, err := s.Read(ctx, bus.ReadFilter{Channel: ch.Path, Author: actor, Limit: 1})
+			if err != nil {
+				return nil, err
+			}
+			if len(mine) == 0 {
+				continue
+			}
+		}
+		out = append(out, ch)
+	}
+	return out, nil
+}

@@ -124,10 +124,8 @@ func (m *Model) sync() {
 	m.at = now()
 	sideW, mainW, threadW := m.columns()
 	// The composers first: their rows set the lists' heights.
-	m.composer.SetWidth(max(1, mainW-6))
-	m.composer.SetHeight(draftRows(m.composer.Value(), max(1, mainW-6)))
-	m.reply.SetWidth(max(1, threadW-m.threadEdge()-6))
-	m.reply.SetHeight(draftRows(m.reply.Value(), max(1, threadW-m.threadEdge()-6)))
+	fitComposer(&m.composer, mainW-6, &m.mainFit)
+	fitComposer(&m.reply, threadW-m.threadEdge()-6, &m.replyFit)
 
 	if m.view.kind == entryTasks {
 		m.syncTaskRows()
@@ -480,11 +478,13 @@ func (m *Model) sidebarLines(w int) ([]string, int, int) {
 // selected lays the selection bar under a line w columns wide: bg5 in the
 // focused pane, bg3 elsewhere, with its greys brightened to keep contrast.
 func (m *Model) selected(line string, w int, focused bool) string {
-	bg := m.pal.selDim
-	if focused {
-		bg = m.pal.selBg
+	if !focused {
+		// The unfocused bar is bg3, a mention's own fill, and a shade from
+		// the tags' fill: those step up to bg5 so they keep a fill. On the
+		// focused bar (bg5) both read as a shade darker.
+		return paint(m.pal.raise(m.pal.lift(line)), w, m.pal.selDim)
 	}
-	return paint(m.pal.lift(line), w, bg)
+	return paint(m.pal.lift(line), w, m.pal.selBg)
 }
 
 // unreadText is a sidebar count: "99+" past 99, and "n+" when a channel's
@@ -544,7 +544,15 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 	if badge != "" {
 		room -= lg.Width(badge) + 1 // and one space before the badge
 	}
-	name := style.Render(ansi.Truncate(label, max(1, room), "…"))
+	// A private channel says so after its name; the name is cut first.
+	mark := ""
+	if r.private {
+		mark = m.pal.fg(m.pal.muted).Render(" private")
+		if room-lg.Width(mark) < 4 {
+			mark = ""
+		}
+	}
+	name := style.Render(ansi.Truncate(label, max(1, room-lg.Width(mark)), "…")) + mark
 	line := lead + name
 	if badge != "" {
 		line = fit(line, w-1-lg.Width(badge)) + badge

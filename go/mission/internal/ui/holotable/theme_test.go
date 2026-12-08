@@ -137,6 +137,11 @@ func TestGruvboxContrast(t *testing.T) {
 		{"unread pill", p.pillText, p.badge, 4.4},
 		{"self mention", p.pillText, p.selfBg, 4.5},
 		{"other mention", p.mentionFg, p.mentionBg, 4.5},
+		// On the unfocused selection, mentions and tags step up to bg5.
+		{"mention stepped up", p.mentionFg, p.selBg, 2.75},
+		{"step tag stepped up", p.accent, p.selBg, 2.75},
+		{"decision tag stepped up", p.decision, p.selBg, 2.75},
+		{"chip stepped up", p.chipText, p.selBg, 2.7},
 		{"chip", p.chipText, p.solid, 4},
 		{"composer text", p.text, p.solid, 7},
 		{"composer placeholder", p.grey2, p.solid, 4},

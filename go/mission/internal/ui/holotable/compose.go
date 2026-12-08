@@ -269,6 +269,12 @@ func (m *Model) startReply(quote bool) tea.Cmd {
 // writeKey handles a key while a composer has the cursor: the completion
 // list first, then send, $EDITOR, and the composer itself.
 func (m *Model) writeKey(msg tea.KeyPressMsg) tea.Cmd {
+	// A pick ends in a space; a space typed right after it is that space.
+	picked := m.picked
+	m.picked = false
+	if picked && msg.Text == " " {
+		return nil
+	}
 	if key.Matches(msg, binding(actEscape).Binding) {
 		if m.comp != nil {
 			m.compOff, m.comp = m.comp.at, nil
@@ -702,16 +708,43 @@ func (m *Model) pick() {
 		*ta, _ = ta.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	}
 	ta.InsertString(c.cands[c.sel].insert + " ")
+	m.picked = true
 }
 
-// draftRows is how many rows a composer w wide needs for text, at least
-// one and at most maxDraftRows.
-func draftRows(text string, w int) int {
-	rows := 0
-	for _, line := range strings.Split(text, "\n") {
-		rows += max(1, (lg.Width(line)+w-1)/max(1, w))
+// fitComposer sizes a composer to its draft as the textarea itself wraps
+// it: one row per wrapped row, at least one and at most maxDraftRows. It
+// runs when the draft or the width changed, after the key that changed it,
+// so it also undoes the scroll that key made in the old height: with the
+// rows all showing, the view starts at the first; past the cap, it scrolls
+// no further than keeps the cursor's row in sight. fitted holds what the
+// last fit was for.
+func fitComposer(ta *textarea.Model, w int, fitted *string) {
+	ta.SetWidth(max(1, w))
+	key := strconv.Itoa(ta.Width()) + "\x00" + ta.Value()
+	if *fitted == key {
+		return
 	}
-	return max(1, min(rows, maxDraftRows))
+	*fitted = key
+	row, col := ta.Line(), ta.Column()
+	ta.MoveToBegin()
+	rows := 0
+	for {
+		rows += max(1, ta.LineInfo().Height)
+		if ta.Line() >= ta.LineCount()-1 {
+			break
+		}
+		ta.CursorEnd()
+		ta.CursorDown()
+	}
+	h := max(1, min(rows, maxDraftRows))
+	ta.MoveToBegin() // the view back at the top
+	ta.SetHeight(h)
+	for ta.Line() < row {
+		ta.CursorEnd()
+		ta.CursorDown()
+	}
+	ta.SetCursorColumn(col)
+	ta.SetHeight(h) // scrolls just far enough for the cursor's row
 }
 
 // dock is what sits under a pane's list: the quote being replied to, the
@@ -832,4 +865,16 @@ func (m *Model) popup(list []string, w int, thread bool) {
 	for i, row := range box {
 		list[top+i] = fit(" "+row, w)
 	}
+}
+
+// newComposer is a composer's textarea: no prompt or line numbers, one row
+// to start, and the newline on alt+enter and shift+enter (enter sends).
+func newComposer(placeholder string) textarea.Model {
+	ta := textarea.New()
+	ta.ShowLineNumbers = false
+	ta.Prompt = ""
+	ta.Placeholder = placeholder
+	ta.KeyMap.InsertNewline = keyNewline
+	ta.SetHeight(1)
+	return ta
 }
