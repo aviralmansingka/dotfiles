@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, realpathSync, readdirSync, rmSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, renameSync, existsSync, realpathSync, readdirSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const exec = promisify(execFile);
@@ -36,12 +36,9 @@ export function driverTask(handle, launchID) {
 
 /** One judge subagent's task. The judge works on the artifact, not on code: it
  *  reads the result, runs the CLI check run itself, and records the verdict with
- *  reasons in the attempt's existing progress fields. The attempt token reaches
- *  the judge only as the private capability file path `capability`, never as a
- *  credential in this prompt. */
-export function judgeTask({ handle, attempt, step, artifact, evidence, acceptance, checks, capability, vault, binary = "mission", cwd }) {
+ *  reasons in the attempt's existing progress fields. */
+export function judgeTask({ handle, attempt, step, artifact, evidence, acceptance, checks, vault, binary = "mission", cwd }) {
   const cli = `"${binary}" --json --vault "${vault}"`;
-  const token = `--token "$(cat '${capability}')"`;
   return [
     `You are the judge for step ${step} of mission ${handle}. You are independent of the work subagent that produced the artifact. You edit no file and you write no step artifact.`,
     "",
@@ -51,10 +48,10 @@ export function judgeTask({ handle, attempt, step, artifact, evidence, acceptanc
     "",
     "1. Read the artifact in full. Judge it against the acceptance criteria, not against the subagent's summary.",
     "2. Run the CLI checks yourself:",
-    `   ${cli} verify ${handle} --attempt ${attempt} ${token}`,
+    `   ${cli} verify ${handle} --attempt ${attempt}`,
     "3. Read the verification it returns: every check verdict, its summary, and the evidence paths under the attempt's artifacts directory.",
     "4. Record your verdict with reasons as the attempt's progress, citing the artifact and the check logs you read:",
-    `   ${cli} progress ${handle} --attempt ${attempt} ${token} --event-id judge-${attempt} --status ready --summary "verdict: pass — <reasons>" --evidence ${evidence}`,
+    `   ${cli} progress ${handle} --attempt ${attempt} --event-id judge-${attempt} --status ready --summary "verdict: pass — <reasons>" --evidence ${evidence}`,
     "   A failed verdict records --status blocked --blocker \"<what must change>\" instead of --status ready. A passing verdict must still name what you checked.",
     "5. Return the same verdict as your final message: the decision, the reasons, and the check evidence you relied on. Report no progress on the step's behalf otherwise, do not call finish, and change no repository file.",
     "",
@@ -106,7 +103,7 @@ export const CLOSED_MISSION_STATUSES = new Set(["waiting", "review", "done", "fa
 const CONTINUABLE_STEP_STATUSES = new Set(["pending", "needs_changes"]);
 
 /** The plain-language status a driver speaks to the human. It reads only the
- *  ledger's existing fields, so the answer cannot drift from `mission show`:
+ *  ledger's existing fields, so the answer cannot drift from `mission steps --record`:
  *  what is running, what passed, what is next, and the review or blocker that
  *  needs the human. */
 export function driverStatus(record) {
@@ -161,7 +158,7 @@ export function missionToolBlock({ toolName, action, current = null, tracked = t
   const record = current?.record;
   const review = pendingReviewOf(record);
   if (review && toolName === "mission" && action === "finish") {
-    const next = record?.next_command || `mission checkpoint accept ${record?.handle} ${review.id} --note "Reviewed the evidence"`;
+    const next = record?.next_command || `mission review ${record?.handle} ${review.id} accept --note "Reviewed the evidence"`;
     return `Review ${review.id} is waiting. Decide with: ${next}`;
   }
   if (INSPECTION_TOOLS.has(toolName)) return undefined;
@@ -273,7 +270,7 @@ export function trooperReport(message) {
  *  on this list, so that line retries. A hook is dropped by the same rule as a
  *  report: an attempt the ledger stopped listing cannot take either one, and
  *  retrying it forever is how a wedged outbox held every later event. */
-export const DROPPABLE_EVENT_CODES = new Set(["event_conflict", "stale_attempt", "attempt_terminal", "closed", "not_found", "invalid_handle"]);
+export const DROPPABLE_EVENT_CODES = new Set(["event_conflict", "stale_attempt", "claim_lost", "attempt_terminal", "closed", "not_found", "invalid_handle"]);
 export function droppableEventError(message) {
   return DROPPABLE_EVENT_CODES.has(/^([a-z_]+): /.exec(String(message ?? ""))?.[1] ?? "");
 }
@@ -390,27 +387,12 @@ export class MissionBridge {
     const file = this.key(ctx), temp = file + "." + randomUUID();
     writeFileSync(temp, JSON.stringify(this.hint), { mode: 0o600 }); renameSync(temp, file);
   }
-  /** One judge subagent's one-shot capability: the directory holds this attempt's
-   *  token in a 0600 file, so the judge can run the CLI checks and record its
-   *  verdict while the credential never enters a prompt, a tool result, or a
-   *  child's environment. The driver hands over the path only. */
-  judgeDir(ctx) { return join(this.cacheDir, "judges", hash(this.vault + "\0" + ctx.sessionManager.getSessionId())); }
-  judgeCapability(ctx, attempt) {
-    const dir = this.judgeDir(ctx);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const file = join(dir, attempt + ".token");
-    writeFileSync(file, this.hint.token, { mode: 0o600 });
+  /** A mission brief for `mission create --file`: JSON is valid YAML, so the
+   *  frontmatter is the definition as JSON. */
+  briefFile(definition, body) {
+    const file = join(mkdtempSync(join(tmpdir(), "mission-brief-")), "brief.md");
+    writeFileSync(file, "---\n" + JSON.stringify(definition) + "\n---\n" + body, { mode: 0o600 });
     return file;
-  }
-  /** Drop the judge capabilities of one attempt, or every stale one at a session
-   *  start. A leftover file only outlives a crash; the next session clears it. */
-  releaseJudgeCapabilities(ctx, attempt) {
-    const dir = this.judgeDir(ctx);
-    if (!existsSync(dir)) return;
-    for (const name of readdirSync(dir)) {
-      if (attempt && name !== attempt + ".token") continue;
-      try { rmSync(join(dir, name), { force: true }); } catch { /* the next session start retries */ }
-    }
   }
   /** One file, one write, one rename: a reader never sees a half-written
    *  request, and the desk and this extension can both read at any moment. */
@@ -420,10 +402,9 @@ export class MissionBridge {
     writeFileSync(temp, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
     renameSync(temp, file);
   }
-  async call(args, token) {
+  async call(args) {
     const env = { ...this.env };
     for (const key of Object.keys(env)) if (key.startsWith("MISSION_")) delete env[key];
-    if (token) env.MISSION_TOKEN = token;
     let stdout;
     try { stdout = await this.run(this.binary, ["--json", "--vault", this.vault, ...args], { env }); }
     catch (e) { stdout = e.stdout; if (!stdout) throw new Error("Mission CLI unavailable: " + e.message); }
@@ -478,9 +459,6 @@ export class MissionBridge {
     this.hint = JSON.parse(readFileSync(file, "utf8"));
     if (this.hint.session !== ctx.sessionManager.getSessionId() || this.hint.vault !== this.vault)
       throw new Error("Mission credential cache identity mismatch");
-    // A judge capability belongs to one turn: at a session start every one of
-    // them is stale, and the token stays in this session's cache alone.
-    this.releaseJudgeCapabilities(ctx);
     await this.assertSurface(ctx);
     await this.flush(ctx);
     return this.current(ctx);
@@ -488,7 +466,7 @@ export class MissionBridge {
   async current(ctx) {
     if (!this.hint) return null;
     if (this.surfaceSession !== ctx.sessionManager.getSessionId()) throw new Error("Restore the mission's attachment before continuing.");
-    const r = await this.call(["show", this.hint.handle]);
+    const r = await this.call(["steps", this.hint.handle, "--record"]);
     const b = r.state.runtime;
     if (!b || b.session_id !== ctx.sessionManager.getSessionId() || b.cwd !== realpathSync(ctx.cwd) || b.session_file !== realpathSync(ctx.sessionManager.getSessionFile() || ""))
       throw new Error("Mission owner differs from this session; tracking is suspended.");
@@ -507,7 +485,7 @@ export class MissionBridge {
   async attach(ctx, handle, launchID, agent) {
     if (this.hint && this.hint.handle !== handle) throw new Error("This session already tracks another mission.");
     const surface = await this.assertSurface(ctx);
-    const record = await this.call(["show", handle]);
+    const record = await this.call(["steps", handle, "--record"]);
     const binding = record.state.runtime;
     if (binding && binding.cwd !== realpathSync(ctx.cwd)) throw new Error("This mission is bound to another worktree: " + binding.cwd);
     if (binding?.session_id && binding.session_id !== ctx.sessionManager.getSessionId()) throw new Error("Resume the existing Pi owner: " + binding.session_id);
@@ -516,16 +494,17 @@ export class MissionBridge {
     // holds the claim continues too: autonomy follows ownership, not how the
     // session arrived. PI_SUBAGENT_AGENT keeps the answer for a worker the old
     // spawn path started.
-    this.hint ||= { handle, token: randomUUID() + randomUUID(), session: ctx.sessionManager.getSessionId(), vault: this.vault, outbox: [],
+    this.hint ||= { handle, session: ctx.sessionManager.getSessionId(), vault: this.vault, outbox: [],
       autoContinue: Boolean(launchID) || this.env.PI_SUBAGENT_AGENT === "mission-worker" };
-    // Persist the capability BEFORE claiming, so a crash can replay attach.
+    // Persist the hint BEFORE claiming, so a crash can replay attach.
     this.save(ctx);
     try {
       const args = ["attach", handle, "--session-id", ctx.sessionManager.getSessionId(), "--session-file", ctx.sessionManager.getSessionFile() || "",
         "--cwd", ctx.cwd, "--workspace", surface.workspace, "--pane", surface.pane,
         "--agent", agent || (launchID ? CAPTAIN_AGENT : WORKER_AGENT)];
+      if (this.env.MISSION_RUN) args.push("--attempt", this.env.MISSION_RUN);
       if (launchID) args.push("--launch-id", launchID);
-      const c = await this.call(args, this.hint.token);
+      const c = await this.call(args);
       this.expectedAttachment = true;
       this.hint.attempt = c.attempt.id; this.hint.launchID = launchID;
       // The claim the CLI just rendered is the ledger's answer, so it is also
@@ -625,7 +604,7 @@ export class MissionBridge {
       args.push("--status", r.status, "--summary", r.summary);
       if (r.next) args.push("--next", r.next);
       if (r.blocker) args.push("--blocker", r.blocker);
-      return this.call(args, this.hint.token);
+      return this.call(args);
     }
     const e = item.event;
     const args = ["hook", e.type, "--handle", this.hint.handle, "--attempt", item.attempt, "--event-id", e.id,
@@ -633,7 +612,7 @@ export class MissionBridge {
     if (e.tool) args.push("--tool", e.tool);
     if (e.model) args.push("--model", e.model);
     if (e.quiescent) args.push("--quiescent");
-    return this.call(args, this.hint.token);
+    return this.call(args);
   }
   /** Record one finished trooper. The report queues in the same outbox as the
    *  lifecycle hooks and flushes at once, so a reload replays an unacknowledged
@@ -677,10 +656,6 @@ export class MissionBridge {
   }
   async settled(ctx, event) {
     await this.record(ctx, { type: "agent-settled", summary: "Pi run settled", quiescent: quiescent(event, ctx) });
-    const current = await this.current(ctx);
-    if (current?.attempt?.status === "reported" && quiescent(event, ctx)) {
-      return this.call(["settle", this.hint.handle, "--attempt", current.attempt.id, "--session-id", ctx.sessionManager.getSessionId()], this.hint.token);
-    }
   }
   /** The mux this session runs in: Rex, which names its session and block.
    *  Seating is the CLI's call, so this only says which. */
@@ -690,10 +665,10 @@ export class MissionBridge {
    *  mission's subagent session, and acks it. This extension owns no mux command
    *  for a launch, so every mission takes the same path, and the launch reads the
    *  runtime back from
-   *  `mission show` instead of guessing it from the calls it made. */
+   *  `mission steps --record` instead of guessing it from the calls it made. */
   async start(ctx, handle) {
     if (this.env.PI_SUBAGENT_NAME) throw new Error("Launch missions from the captain; workers own only their assigned mission.");
-    const initial = await this.call(["show", handle]);
+    const initial = await this.call(["steps", handle, "--record"]);
     const repos = await this.call(["repo", "list"]);
     const repo = repos.find(r => r.slug === initial.mission.repo);
     const checkout = repo?.checkouts?.[(await import("node:os")).hostname()];
@@ -703,7 +678,7 @@ export class MissionBridge {
     // mission without one.
     await this.call(["workspace", handle]);
     const deployment = await this.call(["deploy", handle, "--mux", this.mux()]);
-    const runtime = (await this.call(["show", handle])).state.runtime;
+    const runtime = (await this.call(["steps", handle, "--record"])).state.runtime;
     // A repeat press finds the captain still seated and focuses it instead of
     // seating a second one, exactly as `mission deploy` reports.
     if (deployment.focused) {
@@ -870,37 +845,36 @@ export class MissionBridge {
   }
   async action(ctx, p, eventID = randomUUID()) {
     const handle = p.handle || this.hint?.handle;
-    if (p.action === "list") return (await this.call(["list"])).map(r => ({handle:r.handle,title:r.mission.title,status:r.state.status,step:r.state.current_step,checkpoint:r.state.pending_checkpoint}));
+    if (p.action === "list") return (await this.call(["steps", "--record"])).map(r => ({handle:r.handle,title:r.mission.title,status:r.state.status,step:r.state.current_step,checkpoint:r.state.pending_checkpoint}));
     if (p.action === "create") {
       if (!p.repo || !p.title || !p.goal || !p.steps?.length) throw new Error("Create needs repo, title, goal, and step titles.");
-      const args = ["new", p.handle || `${p.repo}/${slug(p.title)}`, "--title", p.title, "--goal", p.goal, "--kind", p.kind || "implementation"];
-      for (const step of p.steps) args.push("--step", step);
-      return this.call(args);
+      const brief = { title: p.title, goal: p.goal, kind: p.kind || "implementation", steps: p.steps.map(title => ({ title })) };
+      return this.call(["create", p.handle || `${p.repo}/${slug(p.title)}`, "--file", this.briefFile(brief, "")]);
     }
     if (!handle) throw new Error("Choose a mission handle first.");
     if (p.action === "start") return this.start(ctx, handle);
     if (p.action === "attach" || p.action === "next") return this.attach(ctx, handle, p.launch_id || this.hint?.launchID, p.agent);
     if (p.action === "status") {
-      const record = await this.call(["show", handle]);
+      const record = await this.call(["steps", handle, "--record"]);
       return { ...record, summary: driverStatus(record) };
     }
     if (p.action === "steps") return this.call(["steps", handle]);
-    // Retry is the existing CLI command, exposed so the driver can steer a failed
-    // step back to pending without leaving this session.
-    if (p.action === "retry") return this.call(["retry", handle]);
+    // Reopen exposes the CLI command, so the driver can steer a failed step back
+    // to ready without leaving this session.
+    if (p.action === "retry") return this.call(["reopen", handle]);
     if (p.action === "edit") {
       if (!p.step) throw new Error("Edit needs a step id.");
-      const args = ["step", "edit", handle, p.step];
-      for (const key of ["instructions", "acceptance", "output"]) if (p[key] !== undefined) args.push("--"+key, p[key]);
-      if (p.checks) args.push("--checks", p.checks.join(","));
+      const record = await this.call(["steps", handle, "--record"]);
+      const steps = record.mission.steps.map(st => st.id !== p.step ? st : {
+        ...st, ...Object.fromEntries(["instructions", "acceptance", "output", "checks"].filter(k => p[k] !== undefined).map(k => [k, p[k]])) });
+      if (!steps.some(st => st.id === p.step)) throw new Error(`Step ${p.step} not found.`);
       // The revision guard from #426 stays load-bearing: the edit names the
       // revision the driver's answer was built from, so a write that landed in
       // between is refused instead of overwritten. A fresh read is the default,
-      // never a blind write.
-      const revision = Number.isInteger(p.revision) && p.revision > 0 ? p.revision : (await this.call(["show", handle])).state.revision;
-      args.push("--revision", String(revision));
-      // Reset is deliberately CLI-only: inspect history and obtain a user decision first.
-      return this.call(args);
+      // never a blind write. Reset stays CLI-only: it needs a user decision.
+      const revision = Number.isInteger(p.revision) && p.revision > 0 ? p.revision : record.state.revision;
+      const { title, goal, kind, checkpoints } = record.mission;
+      return this.call(["create", handle, "--file", this.briefFile({ title, goal, kind, steps, checkpoints }, record.mission.brief || ""), "--revision", String(revision)]);
     }
     if (!this.hint?.attempt || handle !== this.hint.handle) throw new Error("Attach this session before reporting progress.");
     await this.flush(ctx);
@@ -911,19 +885,18 @@ export class MissionBridge {
     // an attempt the ledger does not list.
     const attempt = current.attempt.id;
     // The judge reads the artifact, runs the check run itself, and records its
-    // verdict. Its capability is a file path; the token stays in this cache.
+    // verdict.
     if (p.action === "judge") {
       const a = current.attempt;
       const st = a.Definition || (current.record.mission.steps || []).find(s => s.id === a.step) || {};
       const checks = [...new Set(["nonempty-artifact", ...(st.checks || [])])];
       const artifact = join(this.vault, "6_missions", handle, a.artifact);
-      const capability = this.judgeCapability(ctx, attempt);
       const task = judgeTask({ handle, attempt, step: a.step, artifact, evidence: a.artifact,
-        acceptance: st.acceptance || "", checks, capability, vault: this.vault, binary: this.binary, cwd: a.cwd });
+        acceptance: st.acceptance || "", checks, vault: this.vault, binary: this.binary, cwd: a.cwd });
       return { handle, attempt, step: a.step, artifact, acceptance: st.acceptance || "", checks,
-        capability, agent: "worker", name: "judge-" + a.step, task };
+        agent: "worker", name: "judge-" + a.step, task };
     }
-    const args = [p.action, handle, "--attempt", attempt];
+    const args = [p.action === "finish" ? "complete" : p.action, handle, "--attempt", attempt];
     if (p.action === "progress") {
       args.push("--status", p.status || "working", "--summary", p.summary || "", "--event-id", p.event_id || eventID);
       if (p.actor) args.push("--actor", p.actor);
@@ -932,15 +905,12 @@ export class MissionBridge {
       for (const evidence of p.evidence || []) args.push("--evidence", evidence);
     } else if (p.action === "finish" || p.action === "fail") { if (p.summary) args.push("--note", p.summary); }
     else if (p.action !== "verify") throw new Error("Unknown mission action");
-    const r = await this.call(args, this.hint.token);
-    // The judge has finished once the driver verifies or reports: its one-shot
-    // capability must not outlive that, and a failed call keeps it for a retry.
-    if (["verify", "finish", "fail"].includes(p.action)) this.releaseJudgeCapabilities(ctx, attempt);
+    const r = await this.call(args);
     if (!r.state) return r;
     const a = (r.state.attempts || []).find(x => x.id === attempt) || current.attempt;
     return { handle, status:r.state.status, attempt: attempt, attempt_status:a.status, step:a.step, checkpoint:r.state.pending_checkpoint,
       progress:a.progress?.at(-1), verification:a.verifications?.at(-1),
-      message: p.action === "finish" || p.action === "fail" ? "Completion reported. Ownership remains until the turn settles; checks and checkpoints still apply." : undefined };
+      message: p.action === "finish" ? "Checks passed; the step is complete." : p.action === "fail" ? "The step is failed and the claim released." : undefined };
   }
 }
 
@@ -969,7 +939,7 @@ export function askLine(ask) {
  *  render no command. */
 export function askAnswer(ask) {
   return ask.kind === "decision"
-    ? `Answer with: mission checkpoint accept|revise ${ask.handle} C01 --note "…"`
+    ? `Answer with: mission review ${ask.handle} ${ask.step} accept|revise --note "…"`
     : null;
 }
 

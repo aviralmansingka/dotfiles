@@ -2,7 +2,6 @@ package main
 
 import (
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 )
@@ -15,7 +14,7 @@ func TestConcurrentClaimHasOneWinner(t *testing.T) {
 	errors := []error{}
 	for range 12 {
 		wg.Go(func() {
-			_, e := s.claim(h, "scout", "", "", false)
+			_, e := s.claim(h, "", runSpec{Actor: "scout"})
 			mu.Lock()
 			defer mu.Unlock()
 			if e == nil {
@@ -30,7 +29,7 @@ func TestConcurrentClaimHasOneWinner(t *testing.T) {
 		t.Fatalf("%d winners", wins)
 	}
 	for _, e := range errors {
-		wantCode(t, e, "busy")
+		wantCode(t, e, "claim_unknown")
 	}
 	r, e := s.load(h)
 	must(t, e)
@@ -49,14 +48,10 @@ func TestPiAttachmentIsIdempotentAndRejectsOtherOwners(t *testing.T) {
 		t.Fatal("attach created duplicate attempt")
 	}
 	wrong := p
-	wrong.Token = strings.Repeat("x", 40)
-	_, e = s.attach(h, wrong)
-	wantCode(t, e, "not_owner")
-	wrong = p
 	wrong.SessionID = "other"
 	piHeader(t, wrong)
 	_, e = s.attach(h, wrong)
-	wantCode(t, e, "session_owned")
+	wantCode(t, e, "claim_unknown")
 	piHeader(t, p)
 	r, e := s.load(h)
 	must(t, e)
@@ -66,7 +61,7 @@ func TestPiAttachmentIsIdempotentAndRejectsOtherOwners(t *testing.T) {
 	must(t, e)
 	_, e = s.workspace(other.Handle, p.Cwd, "", "")
 	wantCode(t, e, "worktree_busy")
-	_, e = s.claim(other.Handle, "scout", "untracked", p.Cwd, false)
+	_, e = s.claim(other.Handle, "", runSpec{Actor: "scout", SessionID: "untracked", Cwd: p.Cwd})
 	wantCode(t, e, "worktree_busy")
 	if len(r.State.Attempts) != 1 || r.State.Runtime.SessionID != p.SessionID {
 		t.Fatal("owner changed")

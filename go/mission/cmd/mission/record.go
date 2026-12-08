@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
@@ -10,10 +12,10 @@ import (
 
 const recordExecution = "record"
 
-type recordedStep struct {
+type completion struct {
 	Handle        string         `json:"handle"`
 	Step          string         `json:"step"`
-	Attempt       string         `json:"attempt"`
+	Attempt       string         `json:"run"`
 	Status        string         `json:"status"`
 	Checks        string         `json:"checks,omitempty"`
 	Already       bool           `json:"already,omitempty"`
@@ -21,78 +23,108 @@ type recordedStep struct {
 	NextCommand   *string        `json:"next_command"`
 }
 
-func (s *App) record(h, stepID string, refs []string, note, cwd, actor string) (recordedStep, error) {
-	out := recordedStep{Handle: h, Step: stepID}
+type completeReq struct {
+	Run, Note, Actor, Cwd string
+	Evidence              []string
+}
+
+func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
+	out := completion{Handle: h, Step: stepID}
 	evidence := []string{}
-	for _, ref := range refs {
+	for _, ref := range req.Evidence {
 		if ref = strings.TrimSpace(ref); ref != "" {
 			evidence = append(evidence, ref)
 		}
 	}
-	if note = trimNote(note); h == "" || stepID == "" || len(evidence) == 0 || note == "" {
-		return out, mission.Problem("usage", "record needs a step, evidence, and a note: mission record REPO/SLUG STEP --evidence REF --note TEXT")
-	}
-	if actor = strings.TrimSpace(actor); actor == "" {
-		actor = defaultActor()
-	}
-	if actor == "" {
-		return out, mission.Problem("actor_required", "record needs --actor NAME; it defaults to git user.name")
-	}
+	note := trimNote(req.Note)
 	if e := s.rebaseline(h); e != nil {
 		return out, e
 	}
-	_, e := s.update(h, func(r *mission.Record) error {
+	r, e := s.update(h, func(r *mission.Record) error {
 		if e := requireOpen(*r); e != nil {
 			return e
 		}
-		i, e := stepIndex(r.Mission, stepID)
-		if e != nil {
+		if stepID == "" && r.State.Active == "" && req.Run == "" {
+			return mission.Problem("usage", "name the step to complete: mission complete %s STEP --evidence REF", r.Handle)
+		}
+		if stepID != "" {
+			if _, e := stepIndex(r.Mission, stepID); e != nil {
+				return e
+			}
+			if ss := r.State.Steps[stepID]; ss.Status == "passed" {
+				out.Attempt, out.Status, out.Already = ss.Attempt, "succeeded", true
+				return mission.ErrNoWrite
+			}
+		}
+		var a *mission.Attempt
+		if req.Run != "" || r.State.Active != "" {
+			held, e := heldRun(r, stepID, req.Run)
+			if e != nil {
+				return e
+			}
+			a = held
+			if req.Cwd != "" {
+				dir, e := filepath.Abs(req.Cwd)
+				if e == nil {
+					_, e = os.Stat(dir)
+				}
+				if e != nil {
+					return mission.Problem("missing_checkout", "--cwd %s does not exist on this host", req.Cwd)
+				}
+				a.Cwd = dir
+			}
+		} else {
+			if len(evidence) == 0 {
+				return mission.Problem("usage", "completing an unclaimed step needs evidence: mission complete %s %s --evidence REF", r.Handle, stepID)
+			}
+			actor := platform.Fallback(strings.TrimSpace(req.Actor), defaultActor())
+			if actor == "" {
+				return mission.Problem("actor_required", "complete needs --actor NAME; it defaults to git user.name")
+			}
+			i, _ := stepIndex(r.Mission, stepID)
+			st := r.Mission.Steps[i]
+			if e := missingBefore(*r, st.ID); e != nil {
+				return e
+			}
+			if e := s.briefCurrent(*r); e != nil {
+				return e
+			}
+			repo, e := s.Repo.Repo(r.Mission.Repo)
+			if e != nil {
+				return e
+			}
+			dir, e := s.checkoutDir(repo, req.Cwd)
+			if e != nil {
+				return e
+			}
+			if a, e = s.startAttempt(r, st, mission.Attempt{Agent: actor, Execution: recordExecution, Cwd: dir}); e != nil {
+				return e
+			}
+			p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
+			if e != nil {
+				return e
+			}
+			if e := platform.AtomicWrite(p, []byte(recordArtifact(st, note, actor))); e != nil {
+				return e
+			}
+		}
+		out.Step, out.Attempt = a.Step, a.ID
+		if len(evidence) == 0 && note == "" {
+			if req.Cwd == "" {
+				return mission.ErrNoWrite
+			}
+			return nil
+		}
+		if e := s.addEvidence(*r, *a, evidence); e != nil {
 			return e
 		}
-		st := r.Mission.Steps[i]
-		if ss := r.State.Steps[st.ID]; ss.Status == "passed" {
-			out.Attempt, out.Status, out.Already = ss.Attempt, "succeeded", true
-			return mission.ErrNoWrite
-		}
-		if r.State.Active != "" {
-			return mission.Problem("busy", "attempt %s is active; release it with:\n  mission abandon %s --attempt %s --owner --note TEXT\nor close it with:\n  mission finish %s --owner", r.State.Active, r.Handle, r.State.Active, r.Handle)
-		}
-		if e := missingBefore(*r, st.ID); e != nil {
-			return e
-		}
-		if e := s.briefCurrent(*r); e != nil {
-			return e
-		}
-		repo, e := s.Repo.Repo(r.Mission.Repo)
-		if e != nil {
-			return e
-		}
-		dir, e := s.checkoutDir(repo, cwd)
-		if e != nil {
-			return e
-		}
-		a, e := s.startAttempt(r, st, mission.Attempt{Agent: actor, Execution: recordExecution, Cwd: dir})
-		if e != nil {
-			return e
-		}
-		p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
-		if e != nil {
-			return e
-		}
-		if e := platform.AtomicWrite(p, []byte(recordArtifact(st, note, actor, evidence))); e != nil {
-			return e
-		}
-		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "recorded", At: mission.Now(), Tool: "mission", Summary: note + "\nevidence: " + strings.Join(evidence, " ")})
-		out.Attempt = a.ID
+		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "evidence", At: mission.Now(), Tool: "mission", Summary: strings.TrimSpace(note + "\nevidence: " + strings.Join(evidence, " "))})
 		return nil
 	})
 	if e != nil || out.Already {
 		return out, e
 	}
-	r, e := s.finish(h, out.Attempt, ownerKey, false, note, false, 0)
-	if e != nil {
-		r, _ = s.finish(h, out.Attempt, ownerKey, true, "Completion rejected: "+e.Error(), false, 0)
-	}
+	r, e = s.finish(h, out.Attempt, false, platform.Fallback(note, "completed"))
 	if a, fe := mission.FindAttempt(&r.State, out.Attempt); fe == nil {
 		out.Status = a.Status
 		if len(a.Verifications) > 0 {
@@ -101,6 +133,39 @@ func (s *App) record(h, stepID string, refs []string, note, cwd, actor string) (
 	}
 	out.PendingReview, out.NextCommand = reviewOf(r), nextCommand(r)
 	return out, e
+}
+
+func (s *App) addEvidence(r mission.Record, a mission.Attempt, refs []string) error {
+	if len(refs) == 0 {
+		return nil
+	}
+	p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
+	if e != nil {
+		return e
+	}
+	b, e := os.ReadFile(p)
+	if e != nil && !os.IsNotExist(e) {
+		return e
+	}
+	text := string(b)
+	if !strings.Contains(text, "## Evidence\n") {
+		if text != "" && !strings.HasSuffix(text, "\n") {
+			text += "\n"
+		}
+		if text != "" {
+			text += "\n"
+		}
+		text += "## Evidence\n\n"
+	}
+	for _, ref := range refs {
+		if !strings.Contains(text, "- "+ref+"\n") {
+			text += "- " + ref + "\n"
+		}
+	}
+	if e := os.MkdirAll(filepath.Dir(p), 0o700); e != nil {
+		return e
+	}
+	return platform.AtomicWrite(p, []byte(text))
 }
 
 func missingBefore(r mission.Record, id string) error {
@@ -121,25 +186,13 @@ func missingBefore(r mission.Record, id string) error {
 	if len(missing) == 0 {
 		return nil
 	}
-	next := fmt.Sprintf("mission record %s %s --evidence REF --note TEXT", r.Handle, missing[0])
+	next := fmt.Sprintf("mission complete %s %s --evidence REF", r.Handle, missing[0])
 	if strings.HasPrefix(missing[0], "C") {
 		next = decisionLine(r.Handle, missing[0], "accept", "")
 	}
 	return mission.Problem("step_blocked", "%s waits on %s; record the earlier steps and accept their reviews first:\n  %s", id, strings.Join(missing, ", "), next)
 }
 
-func recordArtifact(st mission.Step, note, actor string, evidence []string) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# %s %s\n\nRecorded by %s at %s.\n\n%s\n\n## Evidence\n\n", st.ID, st.Title, actor, mission.Now(), note)
-	for _, ref := range evidence {
-		fmt.Fprintf(&b, "- %s\n", ref)
-	}
-	return b.String()
-}
-
-func cmdRecord(a platform.Args, s *App) (any, error) {
-	if e := ownerShell(); e != nil {
-		return nil, e
-	}
-	return s.record(a.At(1), a.At(2), a.Flags["evidence"], a.Get("note"), a.Get("cwd"), a.Get("actor"))
+func recordArtifact(st mission.Step, note, actor string) string {
+	return strings.TrimSpace(fmt.Sprintf("# %s %s\n\nCompleted by %s at %s.\n\n%s", st.ID, st.Title, actor, mission.Now(), note)) + "\n"
 }

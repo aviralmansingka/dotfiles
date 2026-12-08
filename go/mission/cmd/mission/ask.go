@@ -86,7 +86,7 @@ func (s *App) ask(h string, in askInput) (askFile, error) {
 	// A retired record takes no new work, and a question is work: the owner
 	// reads it as a request to act on a mission that no longer exists.
 	if r.State.Status == closedStatus {
-		return askFile{}, mission.Problem("closed_mission", "mission %s is closed; start a new mission with:\n  mission new %s/NAME --title TITLE --goal GOAL --step STEP", r.Handle, r.Mission.Repo)
+		return askFile{}, mission.Problem("closed_mission", "mission %s is closed; start a new mission with:\n  mission create %s/NAME --file BRIEF", r.Handle, r.Mission.Repo)
 	}
 	now := time.Now().UTC()
 	ask := Ask{ID: mission.UID("ask-"), Handle: h, Step: in.Step, Attempt: in.Attempt, Kind: kind, Text: text, At: now.Format(time.RFC3339Nano)}

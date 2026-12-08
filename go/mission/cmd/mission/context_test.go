@@ -43,7 +43,7 @@ func named(text string) []string { return attemptID.FindAllString(text, -1) }
 func reClaim(t *testing.T, s *App, h string) (mission.Claim, mission.Claim) {
 	t.Helper()
 	first := claimTest(t, s, h)
-	_, e := s.finish(h, first.Attempt.ID, first.Token, true, "owner tab closed", false, 1)
+	_, e := s.finish(h, first.Attempt.ID, true, "owner tab closed")
 	must(t, e)
 	_, e = s.retry(h)
 	must(t, e)
@@ -62,7 +62,7 @@ func reClaim(t *testing.T, s *App, h string) (mission.Claim, mission.Claim) {
 func TestContextNamesTheNewAttemptAfterReClaim(t *testing.T) {
 	s, h := fixture(t)
 	first := claimTest(t, s, h)
-	_, e := s.finish(h, first.Attempt.ID, first.Token, true, "owner tab closed", false, 1)
+	_, e := s.finish(h, first.Attempt.ID, true, "owner tab closed")
 	must(t, e)
 	// Nothing owns the mission between the two claims.
 	between := emittedContext(contextOf(ledger(t, s, h)))
@@ -138,7 +138,7 @@ func TestContextNeverNamesAnAttemptTheLedgerDoesNotList(t *testing.T) {
 		t.Fatalf("context named an unlisted attempt: %v", ids)
 	}
 	// The emitter refuses instead of naming one, so no seat receives it.
-	_, e := s.emitClaim(lost, c.Attempt, c.Token)
+	_, e := s.emitClaim(lost, c.Attempt)
 	wantCode(t, e, "stale_attempt")
 	// The record the ledger holds is untouched by any of the reads.
 	if got := ledger(t, s, h).State.Active; got != c.Attempt.ID {
@@ -193,23 +193,8 @@ func TestDriverLinesReadTheLedgerAttempt(t *testing.T) {
 	if !strings.Contains(live, "Attempt "+c.Attempt.ID+" on step S01 is running.") {
 		t.Fatalf("the driver lines did not name the listed attempt:\n%s", live)
 	}
-	// A reported attempt is one command away from completion, and the lines say
-	// which; the id is still the ledger's, never a value captured before.
-	_, e := s.mutate(h, func(r *mission.Record) error {
-		a, e := mission.FindAttempt(&r.State, c.Attempt.ID)
-		if e != nil {
-			return e
-		}
-		a.Status = "reported"
-		return nil
-	})
-	must(t, e)
-	reported := strings.Join(driverLines(ledger(t, s, h)), "\n")
-	if !strings.Contains(reported, "The next command: mission finish "+h) {
-		t.Fatalf("the driver lines lost the completion command:\n%s", reported)
-	}
 	// The one attempt id they name is the one the ledger lists.
-	if ids := named(reported); len(ids) != 1 || ids[0] != c.Attempt.ID {
+	if ids := named(live); len(ids) != 1 || ids[0] != c.Attempt.ID {
 		t.Fatalf("the driver lines named %v, the ledger lists %s", ids, c.Attempt.ID)
 	}
 }

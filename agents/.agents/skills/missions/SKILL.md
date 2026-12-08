@@ -6,43 +6,70 @@ description: Create, launch, attach, or work on vault-backed missions with the m
 # Missions
 
 Use the `mission` CLI as the authority for mission state. Use its `--json` output
-for agent work. Never edit state.md, attempt notes, or event projections directly.
+for agent work. Never edit state.md, run notes, or event projections directly.
 The vault stores one mission at `6_missions/<repo>/<mission-slug>/`; mission.md is
-the brief, state.md is the committed ledger, and attempts and artifacts preserve
-execution evidence. Credentials are private local transport state, outside the vault.
+the brief, state.md is the committed ledger, and runs and artifacts preserve
+execution evidence. Run heartbeats live in the bus store, outside the vault.
+
+A STEP is written `S01` (the mission comes from `$MISSION_HANDLE`),
+`REPO/SLUG S01`, or `REPO/SLUG/S01`. The commands are:
+
+| Command | Does |
+| --- | --- |
+| `mission steps [REPO[/SLUG]] [--state S]` | Every step: state, claim, holder, harness, last checks, `next_command` |
+| `mission steps [REPO/SLUG] --record` | The full ledger record: one mission, or every mission |
+| `mission create REPO/SLUG --file brief.md` | Make the mission, or edit its steps, checks, and checkpoints |
+| `mission run STEP --harness H` | Claim, brief, start the harness, heartbeat, resume |
+| `mission claim STEP` / `mission release STEP` | Hold a step by hand, or let it go |
+| `mission complete STEP --evidence REF` | Run the declared checks; complete only if they pass |
+| `mission fail STEP --note TEXT` / `mission reopen STEP` | End a step as failed, and make it ready again |
+| `mission cancel REPO/SLUG --note TEXT` | Release any claim and retire the mission |
+| `mission review STEP accept --note TEXT` | The checkpoint decision after STEP (or `revise`) |
+| `mission open STEP` | Jump into the step's run: its rex block, a resume, or its transcript |
+
+The bus commands (`post`, `reply`, `read`, `inbox`, `tail`, `wait`) are in Comms.
 
 ## Create and refine
 
 Register a repository checkout once. Each mission belongs to one repository.
-Groom the steps with the next section before you create the mission.
+Groom the steps with the next section, write them into a brief, and create the
+mission from it:
 
 ```sh
 mission --json repo add dotfiles --checkout /Users/aviral/dotfiles
-mission --json new dotfiles/session-progress --kind implementation \
-  --title "Preserve session progress" --goal "Recover work after a session restart" \
-  --step "Inspect lifecycle hooks" --step "Implement attachment" --step "Verify recovery"
+mission --json create dotfiles/session-progress --file brief.md
 mission --json steps dotfiles/session-progress
-mission --json step edit dotfiles/session-progress S02 \
-  --instructions "Reuse existing session ownership" \
-  --acceptance "Reject a second owner and preserve progress after reload" \
-  --checks nonempty-artifact,go-test
 ```
 
-Step titles alone are sufficient at creation. Defaults include a nonempty output
-artifact check. Inspect and customize steps before work starts. `mission checks`
-lists actual verifier presets; do not claim a prose acceptance statement is an
-automated check. Add human checkpoints at creation with
-`--checkpoint "S02:Review the attachment behavior"`. Use `--from` for a full brief.
-Do not reset started steps or weaken checks without a user decision.
-Prefix a check with `advisory:` (for example `advisory:cmd:vhs tapes/x.tape`) when
-it should run and record its verdict and log without blocking the step. A required
+The brief is markdown with YAML frontmatter: `title`, `kind` (`implementation`
+or `research`), `goal`, `steps` (each with `id`, `title`, `instructions`,
+`acceptance`, `checks`), and `checkpoints` (`id`, `after`, `kind: human`,
+`question`). Run `mission create` again with the edited brief to change the
+mission. A step that already ran changes only with `--reset`, which reopens it
+and every later step while it keeps their history. A hand edit to mission.md is
+refused as `brief_changed`.
+
+Every step checks for a nonempty artifact. `mission checks` lists the real
+presets; do not claim a prose acceptance statement is an automated check. Prefix
+a check with `advisory:` (for example `advisory:cmd:vhs tapes/x.tape`) when it
+should run and record its verdict and log without blocking the step. A required
 `cmd:` check whose tool is not installed reports `inconclusive` naming the tool,
-and still blocks.
+and still blocks. Do not reset started steps or weaken checks without a user
+decision.
+
+Two drafting rules:
+
+- Prove each `cmd:` check runnable on the unmodified tree before a step is
+  claimed. Run the command in the checkout; a check that cannot run fails every
+  run of the step, and the step can never complete.
+- Declare every human-only dependency as a checkpoint: a reboot, `sudo`,
+  credentials, or console access. An agent cannot supply them, so the step
+  before them ends at a checkpoint and the human does that part.
 
 ## Groom the mission first
 
 Never invent the steps alone. Groom the brief with `ask_user_question` before
-`mission new`. Each question, option, and description is the text the human
+`mission create`. Each question, option, and description is the text the human
 reads: write it at full ASD-STE100. Ask exactly one question per call, put the
 recommended option first, and offer three or four concrete options.
 
@@ -63,10 +90,96 @@ Cover these six, in this order:
 6. **Scope fence.** What this mission must not change.
 
 Then write the answers into a brief and create the mission with
-`mission new REPO/SLUG --from brief.md`, or pass `--step` and `--checkpoint`
-directly. Print `mission --json steps` and stop. Do not call `start` until the
+`mission create REPO/SLUG --file brief.md`. Print `mission --json steps` and
+stop. Do not call `start` until the
 human accepts the steps: a brief the agent wrote alone is not groomed. Reread
-`steps` after any `mission step edit`, before a launch.
+`steps` after any edit, before a launch.
+
+## Work a step
+
+`mission steps` is the board. Each row names the step's state (`ready`,
+`running`, `passed`, `failed`), its claim, its holder and harness, its last check
+summary, and the one `next_command` that advances it.
+
+A claim never expires. It is **live** while its run heartbeats (and, on the
+machine that holds it, while its process lives), **stale** once the beats stop,
+**unknown** when it never had a heartbeat, and **released** after `complete`,
+`fail`, or `release`. A live claim is refused and names its holder, its machine,
+and `mission open`. A stale claim is taken over, and the takeover is recorded on
+the old run. An unknown claim is taken over only with `--take`. A run that lost
+its claim gets `claim_lost` on its next heartbeat or command, and must stop.
+Nothing frees a step on a timer.
+
+Let a harness do a step:
+
+```sh
+mission run dotfiles/session-progress S02 --harness claude
+```
+
+`run` claims the step, writes `brief.md`, and starts the harness with the
+briefing as its first message: in a new rex window in the worktree when it runs
+inside rex, else in this terminal. `--headless` runs the harness's print mode
+here. The run heartbeats while the harness lives, records the harness, session,
+and seat, and releases the claim when the harness exits without completing. A
+step whose last run used the same harness resumes that session with a short
+"what changed" message; `--fresh` or another harness starts over, and the
+briefing gains a **Previous runs** section: each run's harness and actor, its
+progress notes, the tail of the last failed check log, and the commits on the
+branch since the step started. `mission run STEP -- COMMAND` runs any command,
+which reads `$MISSION_BRIEF`.
+
+Work a step by hand, or record work done elsewhere:
+
+```sh
+mission complete dotfiles/session-progress S02 \
+  --evidence https://github.com/aviralmansingka/dotfiles/pull/647
+```
+
+`complete` runs the step's declared checks, saves each verdict, log, and hash,
+and completes the step only if every required check passes. `--evidence` adds
+each reference to the step's artifact. A failed required check refuses the
+completion, logs the failure on the run, and keeps the claim: fix the cause and
+run `complete` again. Without a claim, `complete` is the owner's direct path; it
+needs `--evidence` and runs the same checks. `mission fail STEP --note TEXT`
+ends the run and fails the step; `mission reopen STEP` makes it ready again.
+`mission release STEP` lets a claim go without a verdict.
+
+`mission open STEP [RUN]` jumps into a run. It focuses the run's live rex block;
+otherwise it opens a rex window in the run's cwd titled `<slug> <step> <actor>`
+that shows the resume command (`--go` runs it); a run whose harness cannot resume
+opens its transcript in `less`; a run on another machine prints the command to
+run there. `open` never claims.
+
+## Harnesses
+
+One table in `go/mission/cmd/mission/harness.go` holds every harness: its name,
+the binary that recognizes it, an interactive and a headless start, a resume, and
+(for claude) the transcript path.
+
+| Harness | Start | Headless | Resume |
+| --- | --- | --- | --- |
+| claude | `claude --session-id ID "BRIEF"` | `claude -p --session-id ID "BRIEF"` | `claude --resume ID "MSG"` |
+| codex | `codex "BRIEF"` | `codex exec "BRIEF"` | `codex resume ID "MSG"` |
+| pi | `pi @brief.md` | `pi -p @brief.md` | `pi --session ID "MSG"` |
+| agy | `agy "BRIEF"` | `agy -p "BRIEF"` | `agy --conversation ID "MSG"` |
+
+Add a harness with one entry in that table. A harness without a resume leaves
+`Resume` empty and always gets fresh runs.
+
+`run` sets the claude session id itself. The other harnesses report theirs, and
+a session started outside `run` registers the same way:
+
+```sh
+mission attach REPO/SLUG --harness codex --session-id ID [--session-file PATH] [--pid PID]
+```
+
+Inside a run, `$MISSION_RUN` names the run, so attach records the session on it;
+outside one, attach claims the step. Inside rex the seat is read from the
+environment. For Claude Code, a `SessionStart` hook in `.claude/settings.json`
+can run `mission attach "$MISSION_HANDLE" --harness claude --session-id
+"$(jq -r .session_id)"` with the hook input on stdin. For Pi, the missions
+extension attaches each session itself and passes `$MISSION_RUN` as
+`--attempt`, so a Pi started by `run` adopts that run.
 
 ## Seat a captain
 
@@ -104,7 +217,7 @@ mission row carries `pending_asks`, and the desk shows an `Asks` row while one
 waits, so a question never hides behind a busy commander.
 
 The ask lands in the mission record, and the commander's own Pi session drains it
-into that conversation. No token is needed. Kinds are `blocked`, `question`, and
+into that conversation. Kinds are `blocked`, `question`, and
 `decision`; a decision ask renders the checkpoint command that answers it. Check
 what is waiting with `mission ask --list REPO/SLUG`, which lists pending and
 delivered asks.
@@ -123,7 +236,7 @@ detail's five views, and `L` asks for a launch.
   the army session and the captain's window, and
   the worker it seats is a full Pi agent, not a subagent: no subagent identity,
   loadout, timer, or watchdog. The tool then reads the runtime back from
-  `mission show`; a repeat press reports the live seat instead of a second one.
+  the ledger; a repeat press reports the live seat instead of a second one.
 - `mission {action:"attach", handle:"REPO/SLUG"}` adopts the current existing Pi
   session. It must already run at the root of an unowned non-main linked worktree,
   in a Rex block whose cwd is that worktree (the shared `army` session holds
@@ -139,8 +252,8 @@ that path is adopted in place when it is already on `mission/<slug>` or holds a
 clean detached HEAD at the branch tip; it is never recreated. Never create a
 second branch or checkout; a branch checked out elsewhere is reported, not
 duplicated.
-If an owner session is recorded, resume it. If the step failed, run
-`mission retry`, then `next`.
+If a run is recorded, `mission open` it. If the step failed, run
+`mission reopen`, then `next`.
 
 A started worker receives a continuation prompt after each verified step
 when no review is pending. A session that attaches and holds the claim runs
@@ -152,7 +265,7 @@ explicit. At a review, wait for the user to decide and direct continuation.
 One mission owns one persistent linked worktree and one durable Pi owner in one
 seat. Every mission's captain shares the `army` session (one tab per
 captain); in Rex the army session holds one captain window per mission, and each
-captain's troopers float inside its own window. Attempts
+captain's troopers float inside its own window. Runs
 belong to steps, not to new worktrees.
 Do not remove a worktree after a step. Never bypass a pending launch by launching
 again: a crash may have started the first session. Inspect its recorded session
@@ -287,7 +400,7 @@ Obey these rules:
 Read the context attachment returns: the assigned step brief followed by the
 attempt line, which names the attempt the ledger lists now. Stay within its scope
 and cwd. Use the mission tool to report meaningful changes; it sends structured
-records through the CLI without exposing credentials to the model:
+records through the CLI:
 
 ```json
 {"action":"progress","status":"working","summary":"Attachment validates the session header","next":"Test restart recovery"}
@@ -295,12 +408,12 @@ records through the CLI without exposing credentials to the model:
 
 Use `blocked` or `needs-input` with a `blocker` that identifies the missing
 decision. Optional `evidence` paths must be relative to the mission directory,
-inside the current attempt, for example `artifacts/001/step-01.md`. The CLI hashes
+inside the current run, for example `artifacts/001/step-01.md`. The CLI hashes
 them. Reuse an event_id when retrying the same report; change it for a new report.
 The extension records lifecycle metadata and snapshots the transcript separately.
 It does not interpret tool counts, elapsed time, or assistant prose as completion.
 
-Add `"actor": "<name>"` to record a trooper report: the attempt then also lists
+Add `"actor": "<name>"` to record a trooper report: the run then also lists
 who reported, so the sitrep can name the agent that finished the work. One
 report per trooper stands: a later report from the same name replaces the row,
 so a resumed run leaves its final state. The extension already does this for
@@ -311,20 +424,18 @@ The step's work subagent writes the required artifact to the exact path returned
 attach; the session that holds the claim sends that write out and never makes it
 itself. Call `mission {action:"verify"}` to inspect check verdicts and evidence.
 Call `mission {action:"finish",summary:"Implemented and verified attachment"}` when
-ready. This reports completion. The extension settles the attempt only after a
-normal Pi 1.5+ run settles without pending messages, child agents, or external waits, and
-the CLI's required checks pass. A failed check keeps the attempt owned; fix it
-and report again. `action:"fail"` reports an unsuccessful attempt.
+ready. It runs the step's required checks and completes the step only when they
+pass. A failed check keeps the claim; fix it and finish again. `action:"fail"`
+ends the run and fails the step.
 
 ### Judge the step before finishing
 
 A step's verification belongs to one judge subagent, never to the session that
 holds the claim. After the work reports, call `mission {action:"judge"}`. It
-returns the judge task plus the artifact path, the acceptance criteria, the check
-list, and a one-shot capability path. Spawn one judge subagent with that task
-verbatim, in its own session file and never the work subagent's. The judge
-reads the artifact, runs the CLI check run itself through `mission verify` with the
-capability, and records its verdict with reasons as progress citing the artifact.
+returns the judge task plus the artifact path, the acceptance criteria, and the
+check list. Spawn one judge subagent with that task verbatim, in its own session
+file and never the work subagent's. The judge reads the artifact, runs the CLI
+check run itself through `mission verify`, and records its verdict with reasons as progress citing the artifact.
 `verify` and `finish` follow a recorded pass only; a failed verdict leaves the step
 with its owner and names what must change.
 
@@ -335,15 +446,14 @@ answered with `mission {action:"status"}`, whose `summary` lines come from the
 ledger: what runs, what passed, what is next, and any review or blocker. An admin
 prompt is run through an existing command and confirmed from
 `mission {action:"steps"}`: `edit` for a step's words, `retry` after a failed step,
-`fail` to end an attempt. `edit` always names the revision your answer was built
+`fail` to end a run. `edit` always names the revision your answer was built
 from, so a concurrent write refuses with `revision_conflict` instead of being
-overwritten; re-read and re-apply the human's words. An active attempt or a pending
-review blocks `step edit`, so end or retry the attempt first and say that you did.
+overwritten; re-read and re-apply the human's words. An active run or a pending
+review blocks an edit, so end the run first and say that you did.
 A checkpoint decision happens only when the human gives it.
 
-`mission run` remains available for foreground process-managed agents. It owns
-completion through observed process exit. Do not use it to wrap an already
-running Pi session. For those agents, `mission progress` accepts status, summary,
+Do not use `mission run` to wrap an already running Pi session. A process
+started by `run` reports with `mission progress`, which accepts status, summary,
 next, blocker, evidence, and event-id with the wrapper's MISSION_* context.
 
 ## Test pi changes from a worktree
@@ -365,73 +475,32 @@ changes its config, and the main checkout stays untouched.
 ## Reviews, interruption, and recovery
 
 Stop at human reviews. Show the user the result and check evidence. Only an
-explicit user decision authorizes `mission checkpoint accept|revise REPO/SLUG
-[C01] --note TEXT`. `--actor` defaults to git user.name, and no revision is
-needed. The command records an attestation, not authentication. Never let an
+explicit user decision authorizes `mission review STEP accept --note TEXT` (or
+`revise`). `--actor` defaults to git user.name. The decision is bound to the
+evidence hash: when the evidence changed after the review opened, `review`
+rebinds it, re-runs the checks, and asks for the decision again. Never let an
 agent silently approve its own work.
 
-A waiting review never blocks your tools. It blocks the next step, `step edit`,
-and `finish`. Use the tools to investigate or fix your own result. `finish` fails
-with the review id and the exact command the user runs.
+A waiting review never blocks your tools. It blocks the next step, a mission
+edit, and `finish`. Use the tools to investigate or fix your own result.
 
 On Pi reload, the extension replays unacknowledged hooks with their original IDs
-and restores the attempt. A session shutdown preserves its owner and transcript;
-resume the same session file. If attach committed before its acknowledgement was
-saved, repeat attach from that same session. After a failed terminal attempt,
-inspect evidence, use `mission retry`, then explicitly pick up next. When an
-attempt's process is gone and its owner is gone with it, end it with
-`mission abandon REPO/SLUG --attempt ID --note TEXT`, then `mission retry`: no
-attempt token is needed, but a live process or a session this host cannot inspect
-is refused. When the attempt is a Pi seat that reports no process, run
-`mission repair REPO/SLUG`: it ends an active attempt whose session file and
-event stream stayed quiet past ten minutes, then `mission retry` offers the step
-again. It refuses to judge an attempt recorded on another host, and it never
-demotes a step that already passed. Do not edit
-the ledger to clear a stuck verifier, launch, or owner. Surface these for recovery.
-
-## Record work done outside the runner
-
-The ledger records what happened; it does not demand a re-enactment. Use a runner
-or Pi attempt when an agent does the step: it holds a claim and token and reports
-as it works. Use `mission record` when the step is already done elsewhere, such
-as a merged PR or a commit, and the owner only needs the ledger to say so:
-
-```sh
-mission --json record dotfiles/bus-store S02 \
-  --evidence https://github.com/aviralmansingka/dotfiles/pull/647 --note "Merged in #647"
-```
-
-`record` needs no claim or token; `--actor` defaults to git user.name. It writes
-an attempt with execution `record`, generates the step's artifact from the note
-and evidence, and runs the step's checks in `--cwd` (default: the registered
-checkout). The step passes only if its required checks pass. It refuses while
-another attempt is active and when an earlier step or review is still open, and a
-step that already passed is a no-op that names the earlier attempt. Record steps
-in order; the next review then waits for `mission checkpoint accept` as usual.
-
-The owner closes an attempt whose session is gone without its token, from any
-host: `mission finish REPO/SLUG --owner` runs the step's checks and passes only
-if they pass, and `mission fail REPO/SLUG --owner --note TEXT` fails it.
-`mission abandon REPO/SLUG --attempt ID --owner --note TEXT` releases an attempt
-on another host or with unknown liveness; a live local process is still refused.
-Agents keep their tokens: never use `--owner` without the user's decision.
-
-The local credential/outbox directory must survive a restart. Its loss requires
-operator recovery; this version deliberately has no automatic owner takeover.
-Follow the repository's normal CI validation and shipping workflow.
-Mission checks do not replace it, and agents must not start nested pipelines.
+and restores the run. A session shutdown keeps the claim and the transcript;
+resume the same session. When a run's harness is gone, its claim goes stale and
+the next `mission run` takes it over. Do not edit the ledger to clear a stuck
+verifier, launch, or claim. Follow the repository's normal CI validation and
+shipping workflow. Mission checks do not replace it, and agents must not start
+nested pipelines.
 
 ## Retire the mission
 
-A finished mission stays in the vault as a record. Close it when its work ships,
+A finished mission stays in the vault as a record. Retire it when its work ships,
 so the record stops offering work.
 
 ```sh
-mission --json close dotfiles/session-progress --note "Shipped in #430"
+mission --json cancel dotfiles/session-progress --note "Shipped in #430"
 ```
 
-`close` sets `status: closed`, `closed_at`, and the note. It refuses open work:
-an active attempt, or a step that is not `passed`. Add `--force` to close anyway.
-A second close is safe and returns `already: true`. A closed mission refuses
-`ask`, `claim`, `pickup`, `launch`, `plan`, `workspace`, `attach`, `next`, `finish`,
-`retry`, `repair`, and `abandon`. Start a new mission instead.
+`cancel` releases any claim and sets `status: closed`, `closed_at`, and the note.
+A second cancel is safe and returns `already: true`. A closed mission refuses new
+claims, runs, asks, and launches. Start a new mission instead.

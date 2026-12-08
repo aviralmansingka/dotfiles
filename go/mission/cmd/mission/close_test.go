@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 // completeFixture drives one mission through both steps and its checkpoint, so
@@ -15,17 +14,17 @@ func completeFixture(t *testing.T) (*App, string) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	result(t, s, c, "First evidence")
-	r, e := s.finish(h, c.Attempt.ID, c.Token, false, "", false, 0)
+	r, e := s.finish(h, c.Attempt.ID, false, "")
 	must(t, e)
-	r, e = s.checkpoint(h, "C01", "accept", "Reviewed the evidence", "aviral", true, r.State.Revision)
+	r, e = s.checkpoint(h, "C01", "accept", "Reviewed the evidence", "aviral", r.State.Revision)
 	must(t, e)
-	next, e := s.claim(h, "scout", "", "", false)
+	next, e := s.claim(h, "", runSpec{Actor: "scout"})
 	must(t, e)
 	if next.Step.ID != "S02" {
 		t.Fatalf("want S02, got %s", next.Step.ID)
 	}
 	result(t, s, next, "Second evidence")
-	r, e = s.finish(h, next.Attempt.ID, next.Token, false, "", false, 0)
+	r, e = s.finish(h, next.Attempt.ID, false, "")
 	must(t, e)
 	if r.State.Status != "done" {
 		t.Fatalf("fixture did not finish: %s", r.State.Status)
@@ -98,7 +97,7 @@ func TestCloseIsIdempotent(t *testing.T) {
 	must(t, e)
 	// The second close reports the earlier one instead of failing, and it keeps
 	// the first note and timestamp.
-	second, e := cmdClose(platform.Args{Pos: []string{"close", h}, Flags: map[string][]string{}}, s)
+	second, e := cli(t, s, "cancel", h, "--note", "again")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -118,7 +117,7 @@ func TestClosedMissionRefusesWork(t *testing.T) {
 	_, e := s.close(h, "retired", true)
 	must(t, e)
 
-	_, e = s.claim(h, "scout", "", "", false)
+	_, e = s.claim(h, "", runSpec{Actor: "scout"})
 	wantCode(t, e, "closed")
 	if !strings.Contains(e.Error(), "start a new mission") {
 		t.Fatalf("refusal should point at a new mission: %s", e.Error())
@@ -127,15 +126,15 @@ func TestClosedMissionRefusesWork(t *testing.T) {
 	wantCode(t, e, "closed")
 	_, e = s.launch(h, "", "")
 	wantCode(t, e, "closed")
-	_, e = s.release(h, "launch-1")
+	_, e = s.releaseLaunch(h, "launch-1")
 	wantCode(t, e, "closed")
 	_, e = s.retry(h)
 	wantCode(t, e, "closed")
 	_, e = s.repair(h)
 	wantCode(t, e, "closed")
-	_, e = s.finish(h, "attempt-missing", "token", false, "", false, 0)
+	_, e = s.finish(h, "attempt-missing", false, "")
 	wantCode(t, e, "closed")
-	_, e = s.attach(h, mission.PiAttachment{SessionID: "pi", SessionFile: "/tmp/pi.jsonl", Cwd: t.TempDir(), Workspace: "w1", Pane: "w1:p1", Token: strings.Repeat("private", 2)})
+	_, e = s.attach(h, mission.PiAttachment{SessionID: "pi", SessionFile: "/tmp/pi.jsonl", Cwd: t.TempDir(), Workspace: "w1", Pane: "w1:p1"})
 	wantCode(t, e, "closed")
 
 	work, e := s.ready("dotfiles")

@@ -10,25 +10,16 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-func (s *App) verify(h, id, token string) (mission.Record, error) {
+func (s *App) verify(h, id string) (mission.Record, error) {
 	var current mission.Record
 	var attempt mission.Attempt
 	var st mission.Step
 	var before mission.Snapshot
 	run := mission.Verification{ID: mission.UID("verify-"), Started: mission.Now(), Runner: "mission/checks@" + platform.Machine()}
 	_, e := s.update(h, func(r *mission.Record) error {
-		a, e := mission.FindAttempt(&r.State, id)
+		a, e := runFor(r, id)
 		if e != nil {
 			return e
-		}
-		if e = authorize(h, a, token); e != nil {
-			return e
-		}
-		if !mission.Active(*a) || r.State.Active != id {
-			return staleAttempt(h, id)
-		}
-		if a.Verifying != "" && token != ownerKey {
-			return mission.Problem("verification_busy", "check run %s already owns verification; inspect an interrupted runner before recovery", a.Verifying)
 		}
 		d, _ := s.Repo.Dir(h)
 		b, e := os.ReadFile(filepath.Join(d, "mission.md"))
@@ -60,15 +51,12 @@ func (s *App) verify(h, id, token string) (mission.Record, error) {
 	// Check processes run without the vault lock so other missions can make progress.
 	logs := s.executeChecks(st, attempt.Cwd, before, &run)
 	return s.update(h, func(r *mission.Record) error {
-		a, e := mission.FindAttempt(&r.State, id)
+		a, e := runFor(r, id)
 		if e != nil {
 			return e
 		}
-		if e = authorize(h, a, token); e != nil {
-			return e
-		}
-		if a.Verifying != run.ID || r.State.Active != id {
-			return mission.Problem("stale_attempt", "verification no longer owns this attempt")
+		if a.Verifying != run.ID {
+			return mission.Problem("stale_attempt", "a newer check run replaced this one")
 		}
 		return s.recordVerification(r, a, st, &run, before, logs)
 	})
@@ -167,7 +155,7 @@ func checkoutPresent(h string, a mission.Attempt, st mission.Step) error {
 			continue
 		}
 		if _, e := os.Stat(a.Cwd); e != nil {
-			return mission.Problem("missing_checkout", "checks run in %s, which does not exist on this host; run them in a checkout with:\n  mission finish %s --attempt %s --owner --cwd DIR", a.Cwd, h, a.ID)
+			return mission.Problem("missing_checkout", "checks run in %s, which does not exist on this host; run them in a checkout with:\n  mission complete %s %s --cwd DIR", a.Cwd, h, a.Step)
 		}
 		return nil
 	}
