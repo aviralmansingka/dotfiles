@@ -163,9 +163,7 @@ func TestPendingAskCountShowsOnEveryRow(t *testing.T) {
 			t.Fatalf("list pending_asks = %d, want 1", v.PendingAsks)
 		}
 	}
-	a, e := platform.ParseArgs([]string{"show", h})
-	must(t, e)
-	shown, e := cmdShow(a, s)
+	shown, e := cli(t, s, "steps", h, "--record")
 	must(t, e)
 	if got := shown.(contextView).PendingAsks; got != 1 {
 		t.Fatalf("show pending_asks = %d, want 1", got)

@@ -428,7 +428,7 @@ try {
 				{ handle: "dotfiles/unbound", mission: { steps: [] }, state: { status: "ready" } },
 			]);
 		});
-		assert.deepEqual(calls, ["--json list"]);
+		assert.deepEqual(calls, ["--json steps --record"]);
 		assert.deepEqual(binding, { handle: "dotfiles/nix-fleet", unfinished: ["S02"] });
 	}
 
@@ -453,7 +453,7 @@ try {
 			return JSON.stringify({ ok: true, data: { handle: "dotfiles/nix-fleet", status: "closed" } });
 		});
 		assert.deepEqual(calls, [
-			`--json close dotfiles/nix-fleet --note ${ext.MISSION_CLOSE_NOTE} --force`,
+			`--json cancel dotfiles/nix-fleet --note ${ext.MISSION_CLOSE_NOTE}`,
 		]);
 		assert.deepEqual(result, { ok: true, already: false });
 	}
@@ -495,7 +495,7 @@ try {
 			},
 		);
 		assert.deepEqual(timeline, [
-			`--json close dotfiles/nix-fleet --note ${ext.MISSION_CLOSE_NOTE} --force`,
+			`--json cancel dotfiles/nix-fleet --note ${ext.MISSION_CLOSE_NOTE}`,
 			"push team/origin --delete release",
 			"worktree remove /wt/fix-x",
 			"branch -D fix-x",
@@ -886,7 +886,7 @@ try {
 			return { repo, wt };
 		};
 		// A stub `mission` on PATH stands in for the real CLI: it logs its
-		// arguments, answers `--json list`, and answers the close call.
+		// arguments, answers `--json steps --record`, and answers the cancel call.
 		const stubMission = (name, { records, closeFails = false }) => {
 			const dir = mkdtempSync(join(tempRoot, `mission-bin-${name}-`));
 			const log = join(dir, "mission-calls.log");
@@ -898,7 +898,7 @@ try {
 				: `printf '%s' '${body}'\n`;
 			writeFileSync(
 				join(dir, "mission"),
-				`#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nif [ "$2" = "list" ]; then cat "${list}"; exit 0; fi\n${tail}`,
+				`#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nif [ "$2" = "steps" ]; then cat "${list}"; exit 0; fi\n${tail}`,
 			);
 			chmodSync(join(dir, "mission"), 0o755);
 			return { dir, log };
@@ -959,8 +959,8 @@ try {
 					assert.equal(notifications[0][1], "info");
 					const calls = readFileSync(stub.log, "utf8").trim().split("\n");
 					assert.deepEqual(calls, [
-						"--json list",
-						`--json close dotfiles/nix-fleet --note ${ext.MISSION_CLOSE_NOTE} --force`,
+						"--json steps --record",
+						`--json cancel dotfiles/nix-fleet --note ${ext.MISSION_CLOSE_NOTE}`,
 					]);
 					assert.equal(existsSync(wt), false);
 					assert.equal(gitRun(repo, ["branch", "--list", "feat-mission"]), "");
@@ -985,8 +985,8 @@ try {
 						/Mission record dotfiles\/nix-fleet not closed: .*dotfiles\/nix-fleet/,
 					);
 					assert.deepEqual(readFileSync(stub.log, "utf8").trim().split("\n"), [
-						"--json list",
-						`--json close dotfiles/nix-fleet --note ${ext.MISSION_CLOSE_NOTE} --force`,
+						"--json steps --record",
+						`--json cancel dotfiles/nix-fleet --note ${ext.MISSION_CLOSE_NOTE}`,
 					]);
 					assert.equal(existsSync(wt), false);
 					assert.equal(gitRun(repo, ["branch", "--list", "feat-mission"]), "");
@@ -1004,7 +1004,7 @@ try {
 					const { notifications, confirms } = await runHandler(wt);
 					assert.doesNotMatch(confirms[0], /Mission:/);
 					assert.doesNotMatch(notifications[0][0], /[Mm]ission/);
-					assert.deepEqual(readFileSync(stub.log, "utf8").trim().split("\n"), ["--json list"]);
+					assert.deepEqual(readFileSync(stub.log, "utf8").trim().split("\n"), ["--json steps --record"]);
 					assert.equal(existsSync(wt), false);
 				} finally {
 					rmSync(repo, { recursive: true, force: true });
@@ -1069,7 +1069,7 @@ try {
 				[
 					"#!/bin/sh",
 					`printf '%s\\n' "$*" >> "${log}"`,
-					`if [ "$2" = "list" ]; then cat "${listFile}"; exit 0; fi`,
+					`if [ "$2" = "steps" ]; then cat "${listFile}"; exit 0; fi`,
 					`printf '%s' '{"ok":true,"data":{"status":"closed"}}'`,
 					"",
 				].join("\n"),

@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 
@@ -18,19 +17,8 @@ func handleArg(a platform.Args) string {
 	return platform.Fallback(a.At(1), os.Getenv("MISSION_HANDLE"))
 }
 
-var stderr io.Writer = os.Stderr
-
-func deprecated(old, replacement string) {
-	fmt.Fprintf(stderr, "mission: %s is deprecated and will be removed next release; use: %s\n", old, replacement)
-}
-
 func cmdProgress(a platform.Args, s *App) (any, error) {
 	return s.progress(handleArg(a), runArg(a), a.Get("actor"), mission.Progress{ID: a.Get("event-id"), Status: a.Get("status"), Summary: a.Get("summary"), Next: a.Get("next"), Blocker: a.Get("blocker")}, a.Flags["evidence"], judgeRef{ID: a.Get("session-id"), File: a.Get("session-file")})
-}
-
-func cmdSettle(a platform.Args, s *App) (any, error) {
-	deprecated("mission settle", "nothing: a run's claim is released when its process exits")
-	return s.load(handleArg(a))
 }
 
 func cmdHeartbeat(a platform.Args, s *App) (any, error) {
@@ -62,25 +50,14 @@ func cmdHook(a platform.Args, s *App) (any, error) {
 	return map[string]any{"handle": r.Handle, "revision": r.State.Revision, "attempt": runArg(a), "event_type": ev.Type}, nil
 }
 
-func ownerFlag(a platform.Args, replacement string) {
-	if a.Has("owner") {
-		deprecated("--owner", replacement)
-	}
-}
-
 func cmdComplete(a platform.Args, s *App) (any, error) {
-	ownerFlag(a, "mission complete REPO/SLUG STEP")
 	h, step, _ := stepArgs(a)
 	return s.complete(h, step, completeReq{Run: runArg(a), Evidence: a.Flags["evidence"], Note: a.Get("note"), Actor: a.Get("actor"), Cwd: a.Get("cwd")})
 }
 
-func cmdFinish(cmd string, a platform.Args, s *App) (any, error) {
-	if cmd == "fail" {
-		ownerFlag(a, "mission fail REPO/SLUG STEP --note TEXT")
-		h, step, _ := stepArgs(a)
-		return s.fail(h, step, runArg(a), a.Get("note"))
-	}
-	return cmdComplete(a, s)
+func cmdFail(a platform.Args, s *App) (any, error) {
+	h, step, _ := stepArgs(a)
+	return s.fail(h, step, runArg(a), a.Get("note"))
 }
 
 func cmdRelease(a platform.Args, s *App) (any, error) {
@@ -98,15 +75,6 @@ func cmdReopen(a platform.Args, s *App) (any, error) {
 }
 
 func cmdCancel(a platform.Args, s *App) (any, error) { return s.cancel(a.At(1), a.Get("note")) }
-
-func cmdRetry(a platform.Args, s *App) (any, error) { return s.retry(a.At(1)) }
-
-func cmdRepair(a platform.Args, s *App) (any, error) { return s.repair(a.At(1)) }
-
-func cmdAbandon(a platform.Args, s *App) (any, error) {
-	ownerFlag(a, "mission release REPO/SLUG STEP")
-	return s.release(handleArg(a), "", runArg(a), a.Get("note"))
-}
 
 func cmdRun(a platform.Args, s *App) (any, error) {
 	if a.Has("harness") {

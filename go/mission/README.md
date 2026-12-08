@@ -24,7 +24,8 @@ check evidence, and transcript snapshots. Run heartbeats live in the bus store
 A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 
 - `mission steps [REPO[/SLUG]] [--state S]` lists every step with its state,
-  claim, holder, harness, last checks, and `next_command`.
+  claim, holder, harness, last checks, and `next_command`. With `--record` it
+  returns the full ledger record (one mission, or every mission) instead.
 - `mission create REPO/SLUG --file brief.md [--reset]` makes the mission or edits
   its steps, checks, and checkpoints. A step that already ran changes only with
   `--reset`; a hand edit to mission.md is refused as `brief_changed`.
@@ -51,11 +52,6 @@ this host), stale once the beats stop, unknown when it never beat, and released
 after complete, fail, or release. A stale claim is taken over and the takeover is
 recorded on the old run; an unknown one needs `--take`; a run that lost its claim
 gets `claim_lost`.
-
-Old names (`new`, `step`, `record`, `finish`, `pickup`, `abandon`, `repair`,
-`retry`, `checkpoint`, `close`, `list`, `next`, `show`) keep working for one
-release and print their replacement on stderr. `--owner` and `MISSION_TOKEN` are
-accepted and ignored for that release.
 
 ## Harnesses
 

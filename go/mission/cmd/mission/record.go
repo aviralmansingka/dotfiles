@@ -196,8 +196,3 @@ func missingBefore(r mission.Record, id string) error {
 func recordArtifact(st mission.Step, note, actor string) string {
 	return strings.TrimSpace(fmt.Sprintf("# %s %s\n\nCompleted by %s at %s.\n\n%s", st.ID, st.Title, actor, mission.Now(), note)) + "\n"
 }
-
-func cmdRecord(a platform.Args, s *App) (any, error) {
-	h, step, _ := stepArgs(a)
-	return s.complete(h, step, completeReq{Evidence: a.Flags["evidence"], Note: a.Get("note"), Actor: a.Get("actor"), Cwd: a.Get("cwd")})
-}

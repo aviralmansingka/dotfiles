@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 // pendingFixture finishes S01 so review C01 waits on the owner.
@@ -31,20 +30,6 @@ func TestDecisionNeedsNoRevision(t *testing.T) {
 	must(t, e)
 	if out.Record.State.Status != "ready" || len(out.Record.State.Decisions) != 1 {
 		t.Fatal("decision without a revision did not clear the review")
-	}
-}
-
-func TestDecisionRetriesOnceOnRevisionConflict(t *testing.T) {
-	s, h, _, r := pendingFixture(t)
-	_, e := s.hook(h, r.State.Attempts[0].ID, mission.Event{})
-	if e == nil {
-		t.Fatal("wrong token accepted")
-	}
-	stale := r.State.Revision - 1
-	out, e := s.decideRetry(decisionRequest{Handle: h, Decision: "accept", Note: "Reviewed", Actor: "aviral", Revision: stale, Legacy: true, Human: true})
-	must(t, e)
-	if len(out.Record.State.Decisions) != 1 {
-		t.Fatal("retried decision not recorded")
 	}
 }
 
@@ -131,29 +116,6 @@ func TestReviewReopenRebindsEvidence(t *testing.T) {
 	must(t, e)
 	if out.Record.State.Status != "ready" {
 		t.Fatal("accept after reopen did not move the mission")
-	}
-}
-
-func TestDecisionCommandsParseBothForms(t *testing.T) {
-	s, h, _, _ := pendingFixture(t)
-	a, e := platform.ParseArgs([]string{"checkpoint", "accept", h, "C01", "--note", "Looks good", "--actor", "aviral"})
-	must(t, e)
-	v, e := cmdCheckpoint(a, s)
-	must(t, e)
-	if dv, ok := v.(decisionView); !ok || dv.PendingReview != nil || dv.Revision < 1 {
-		t.Fatalf("verb form did not decide: %#v", v)
-	}
-
-	s2, h2, _, r2 := pendingFixture(t)
-	legacy, e := platform.ParseArgs([]string{"checkpoint", h2, "--id", "C01", "--decision", "accept", "--human", "--actor", "aviral", "--note", "Legacy", "--revision", "99999"})
-	must(t, e)
-	v2, e := cmdCheckpoint(legacy, s2)
-	must(t, e)
-	if dv, ok := v2.(decisionView); !ok || dv.PendingReview != nil {
-		t.Fatalf("legacy form with a stale revision did not retry: %#v", v2)
-	}
-	if r2.State.Checkpoints["C01"].Status != "pending" {
-		t.Fatal("stale read changed the pending review")
 	}
 }
 

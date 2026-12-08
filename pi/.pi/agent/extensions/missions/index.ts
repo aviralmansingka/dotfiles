@@ -110,7 +110,6 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     if (event.structuredContent !== undefined) patch.structuredContent = event.structuredContent;
     return patch;
   });
-  pi.on("agent_start", guarded(async (_e: any, ctx: any) => { await bridge.record(ctx, { type: "agent-start", summary: "Pi turn started" }); }));
   // A press in the desk lands between turns, so poll for it: a captain that sits
   // idle still starts a mission the human asked for. Two seconds is fast enough
   // for a keypress and quiet enough to cost one directory read.
@@ -180,12 +179,12 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   // terminal. A missing vault, handle, or field shows what exists plus a reason.
   const readRecord = async (handle?: string) => {
     if (!handle) return { error: "A mission handle is required." };
-    try { return { record: await bridge.call(["show", handle]) }; }
+    try { return { record: await bridge.call(["steps", handle, "--record"]) }; }
     catch (e: any) { return { error: e.message }; }
   };
   const pickHandle = async (ctx: any): Promise<string | undefined> => {
     try {
-      const records = await bridge.call(["list"]);
+      const records = await bridge.call(["steps", "--record"]);
       if (!records?.length) { ctx.ui?.notify?.("No missions in this vault.", "info"); return undefined; }
       if (records.length === 1) return records[0].handle;
       if (typeof ctx.ui?.select !== "function") return records[0].handle;
@@ -199,7 +198,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   const actInPanel = async (ctx: any, action: string, handle: string, record: any) => {
     if (action === "open") return "Mission desk opened in " + (await bridge.openDesk()) + ".";
     if (action === "start") await bridge.action(ctx, { action: "start", handle });
-    else if (action === "retry") await bridge.call(["retry", handle]);
+    else if (action === "retry") await bridge.call(["reopen", handle]);
     else await bridge.call(checkpointArgs(handle, record, { decision: action }));
     return action + " done.";
   };

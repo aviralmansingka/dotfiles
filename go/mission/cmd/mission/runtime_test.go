@@ -35,7 +35,7 @@ func TestPiRunCompletesOnPassingChecksAndKeepsItsWorktree(t *testing.T) {
 	}
 	_, e = s.attach(h, p)
 	wantCode(t, e, "review_pending")
-	r, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", true, r.State.Revision)
+	r, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", r.State.Revision)
 	must(t, e)
 	next, e := s.attach(h, p)
 	must(t, e)

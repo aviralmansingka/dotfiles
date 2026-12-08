@@ -91,10 +91,10 @@ func TestCheckEvidenceAndCompletionGate(t *testing.T) {
 	original, e := os.ReadFile(log)
 	must(t, e)
 	must(t, os.WriteFile(log, []byte("altered log"), 0600))
-	_, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", true, r.State.Revision)
+	_, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", r.State.Revision)
 	wantCode(t, e, "evidence_changed")
 	must(t, os.WriteFile(log, original, 0600))
-	_, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", true, r.State.Revision)
+	_, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", r.State.Revision)
 	must(t, e)
 }
 
@@ -104,7 +104,7 @@ func TestStepResetKeepsOldAttemptsAndDecisions(t *testing.T) {
 	result(t, s, c, "Original evidence")
 	r, e := s.finish(h, c.Attempt.ID, false, "")
 	must(t, e)
-	r, e = s.checkpoint(h, "C01", "accept", "Accept", "aviral", true, r.State.Revision)
+	r, e = s.checkpoint(h, "C01", "accept", "Accept", "aviral", r.State.Revision)
 	must(t, e)
 	next, e := s.claim(h, "", runSpec{Actor: "scout"})
 	must(t, e)
@@ -278,7 +278,7 @@ func TestFutureStepEditWaitsForReviewDecision(t *testing.T) {
 	st.Instructions = "Use the reviewed map"
 	_, e = s.editStep(h, "S02", st, r.State.Revision, false)
 	wantCode(t, e, "review_pending")
-	r, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", true, r.State.Revision)
+	r, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", r.State.Revision)
 	must(t, e)
 	if r.State.Pending != "" {
 		t.Fatal("decided review is still pending")

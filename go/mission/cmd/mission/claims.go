@@ -316,20 +316,6 @@ func (s *App) release(h, stepID, run, note string) (mission.Record, error) {
 	})
 }
 
-func (s *App) pickup(repo, agent string) (mission.Claim, error) {
-	work, e := s.ready(repo)
-	if e != nil {
-		return mission.Claim{}, e
-	}
-	for _, w := range work {
-		if w.Step.Agent != "any" && w.Step.Agent != agent {
-			continue
-		}
-		return s.claim(w.Handle, w.Step.ID, runSpec{Actor: agent})
-	}
-	return mission.Claim{}, mission.Problem("no_work", "no ready step matches this agent")
-}
-
 func (s *App) briefCurrent(r mission.Record) error {
 	d, _ := s.Repo.Dir(r.Handle)
 	b, e := os.ReadFile(filepath.Join(d, "mission.md"))

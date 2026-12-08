@@ -139,12 +139,24 @@ func reviewLine(h, step, decision, note string) string {
 }
 
 func cmdBoard(a platform.Args, s *App) (any, error) {
-	return s.board(a.At(1), a.Get("state"))
+	if !a.Has("record") {
+		return s.board(a.At(1), a.Get("state"))
+	}
+	if h := a.At(1); strings.Contains(h, "/") {
+		r, e := s.load(h)
+		if e != nil {
+			return nil, e
+		}
+		out := contextOf(r)
+		out.PendingAsks = s.askCount(r)
+		return out, nil
+	}
+	return s.listViews()
 }
 
 func cmdCreate(a platform.Args, s *App) (any, error) {
 	h := a.At(1)
-	file := platform.Fallback(a.Get("file"), a.Get("from"))
+	file := a.Get("file")
 	if h == "" || file == "" {
 		return nil, mission.Problem("usage", "create needs a handle and a brief: mission create REPO/SLUG --file brief.md")
 	}
@@ -247,7 +259,7 @@ func (s *App) reviewStep(h, stepID, decision, note, actor string) (decisionOutco
 	if id == "" {
 		return decisionOutcome{}, mission.Problem("not_found", "%s has no review after it", stepID)
 	}
-	out, e := s.decide(decisionRequest{Handle: h, ID: id, Decision: decision, Note: note, Actor: actor, Human: true})
+	out, e := s.decide(decisionRequest{Handle: h, ID: id, Decision: decision, Note: note, Actor: actor})
 	if d, ok := e.(*mission.DomainError); ok && d.Code == "evidence_changed" {
 		if _, re := s.reopen(h, id, "evidence changed before the decision"); re != nil {
 			return out, re
@@ -259,9 +271,6 @@ func (s *App) reviewStep(h, stepID, decision, note, actor string) (decisionOutco
 
 func cmdReviewStep(a platform.Args, s *App) (any, error) {
 	h, step, rest := stepArgs(a)
-	if len(rest) > 0 && rest[0] == "reopen" {
-		return cmdReview(a, s)
-	}
 	if step == "" || len(rest) == 0 {
 		return nil, mission.Problem("usage", "review needs a step and a decision: mission review REPO/SLUG STEP accept|revise --note TEXT")
 	}
@@ -270,31 +279,4 @@ func cmdReviewStep(a platform.Args, s *App) (any, error) {
 		return nil, e
 	}
 	return decisionView{recordView: viewOf(out.Record), AlreadyDecided: out.Already}, nil
-}
-
-var aliases = map[string]string{
-	"new":        "mission create REPO/SLUG --file BRIEF",
-	"step":       "mission create REPO/SLUG --file BRIEF, or mission steps REPO/SLUG",
-	"record":     "mission complete REPO/SLUG STEP --evidence REF",
-	"finish":     "mission complete REPO/SLUG STEP",
-	"pickup":     "mission claim REPO/SLUG STEP",
-	"abandon":    "mission release REPO/SLUG STEP",
-	"repair":     "mission create REPO/SLUG --file BRIEF",
-	"retry":      "mission reopen REPO/SLUG STEP",
-	"checkpoint": "mission review REPO/SLUG STEP accept|revise --note TEXT",
-	"close":      "mission cancel REPO/SLUG --note TEXT",
-	"list":       "mission steps",
-	"next":       "mission steps --state ready",
-	"ready":      "mission steps --state ready",
-	"show":       "mission steps REPO/SLUG",
-}
-
-func aliasNote(cmd string, a platform.Args) {
-	if cmd == "review" && a.At(1) == "reopen" {
-		deprecated("mission review reopen", "mission review REPO/SLUG STEP accept|revise --note TEXT")
-		return
-	}
-	if replacement, ok := aliases[cmd]; ok {
-		deprecated("mission "+cmd, replacement)
-	}
 }

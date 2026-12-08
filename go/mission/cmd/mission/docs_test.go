@@ -16,9 +16,17 @@ var (
 	commandPattern = regexp.MustCompile(`(?:^|[^/\w-])mission (?:--json |--as \S+ |--vault \S+ )*([a-z][a-z-]*)`)
 )
 
+var (
+	ownerFlagPattern = regexp.MustCompile(`--owner\b`)
+	removedCommands  = []string{"finish", "new", "step", "record", "pickup", "abandon", "repair", "retry", "checkpoint", "close", "list", "next", "ready", "show", "settle"}
+)
+
 func skillCommands(t *testing.T) []string {
 	t.Helper()
-	doc := readRepoFile(t, skillPath)
+	return codeCommands(readRepoFile(t, skillPath))
+}
+
+func codeCommands(doc string) []string {
 	code := []string{}
 	for _, m := range fencePattern.FindAllStringSubmatch(doc, -1) {
 		code = append(code, m[1])
@@ -55,7 +63,7 @@ func TestEveryCommandTheSkillNamesExists(t *testing.T) {
 	}
 }
 
-func TestOnlyTheDeprecationNoteMentionsMissionToken(t *testing.T) {
+func TestNoDocMentionsRemovedCommands(t *testing.T) {
 	root := repoRoot(t)
 	files := []string{skillPath, "go/mission/README.md"}
 	for _, pattern := range []string{"docs/*.md", "pi/.pi/agent/extensions/interactive-subagents/agents/*.md"} {
@@ -69,11 +77,13 @@ func TestOnlyTheDeprecationNoteMentionsMissionToken(t *testing.T) {
 	for _, f := range files {
 		lines := strings.Split(readRepoFile(t, f), "\n")
 		for i, line := range lines {
-			if !strings.Contains(line, "MISSION_TOKEN") {
-				continue
+			if strings.Contains(line, "MISSION_TOKEN") || ownerFlagPattern.MatchString(line) {
+				t.Errorf("%s:%d names a removed credential flag: %s", f, i+1, line)
 			}
-			if !strings.Contains(line+" "+strings.Join(lines[i+1:min(i+2, len(lines))], " "), "ignored") {
-				t.Errorf("%s:%d mentions MISSION_TOKEN outside the deprecation note: %s", f, i+1, line)
+		}
+		for _, name := range codeCommands(strings.Join(lines, "\n")) {
+			if slices.Contains(removedCommands, name) {
+				t.Errorf("%s names the removed `mission %s`", f, name)
 			}
 		}
 	}

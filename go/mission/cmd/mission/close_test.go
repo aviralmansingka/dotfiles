@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 // completeFixture drives one mission through both steps and its checkpoint, so
@@ -17,7 +16,7 @@ func completeFixture(t *testing.T) (*App, string) {
 	result(t, s, c, "First evidence")
 	r, e := s.finish(h, c.Attempt.ID, false, "")
 	must(t, e)
-	r, e = s.checkpoint(h, "C01", "accept", "Reviewed the evidence", "aviral", true, r.State.Revision)
+	r, e = s.checkpoint(h, "C01", "accept", "Reviewed the evidence", "aviral", r.State.Revision)
 	must(t, e)
 	next, e := s.claim(h, "", runSpec{Actor: "scout"})
 	must(t, e)
@@ -98,7 +97,7 @@ func TestCloseIsIdempotent(t *testing.T) {
 	must(t, e)
 	// The second close reports the earlier one instead of failing, and it keeps
 	// the first note and timestamp.
-	second, e := cmdClose(platform.Args{Pos: []string{"close", h}, Flags: map[string][]string{}}, s)
+	second, e := cli(t, s, "cancel", h, "--note", "again")
 	if e != nil {
 		t.Fatal(e)
 	}

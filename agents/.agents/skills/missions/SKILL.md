@@ -17,6 +17,7 @@ A STEP is written `S01` (the mission comes from `$MISSION_HANDLE`),
 | Command | Does |
 | --- | --- |
 | `mission steps [REPO[/SLUG]] [--state S]` | Every step: state, claim, holder, harness, last checks, `next_command` |
+| `mission steps [REPO/SLUG] --record` | The full ledger record: one mission, or every mission |
 | `mission create REPO/SLUG --file brief.md` | Make the mission, or edit its steps, checks, and checkpoints |
 | `mission run STEP --harness H` | Claim, brief, start the harness, heartbeat, resume |
 | `mission claim STEP` / `mission release STEP` | Hold a step by hand, or let it go |
@@ -503,8 +504,3 @@ mission --json cancel dotfiles/session-progress --note "Shipped in #430"
 `cancel` releases any claim and sets `status: closed`, `closed_at`, and the note.
 A second cancel is safe and returns `already: true`. A closed mission refuses new
 claims, runs, asks, and launches. Start a new mission instead.
-
-Old command names (`new`, `step edit`, `record`, `finish`, `pickup`, `abandon`,
-`repair`, `retry`, `checkpoint`, `close`, `list`, `next`, `show`) keep working for
-one release and print their replacement on stderr. `--owner` and
-`MISSION_TOKEN` are accepted and ignored for that release.

@@ -21,6 +21,8 @@ A STEP is S01, or REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SL
   mission steps [REPO[/SLUG]] [--state ready|running|failed|passed|live|stale|unknown]
       Every step with its state, claim (live, stale for how long, unknown,
       released), holder, harness, last checks, and next_command
+  mission steps [REPO/SLUG] --record       The full record instead: one mission
+      with its context and driver lines, or every mission
   mission create REPO/SLUG --file brief.md [--reset]
       Make the mission, or edit its steps, checks, and checkpoints. A step that
       already ran changes only with --reset; a hand edit to mission.md is refused
@@ -77,12 +79,6 @@ A STEP is S01, or REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SL
   mission ui                               Optional human mission desk
   mission render --view overview|attempts|activity|steps [--handle REPO/SLUG]
   mission demo --vault ./demo-vault        Seed isolated, simulated records
-
-Old names keep working for one release and print their replacement on stderr:
-  new, step edit → create; list, show, next, step show → steps;
-  record, finish → complete; pickup → claim; abandon → release;
-  retry → reopen; checkpoint, review reopen → review; close → cancel;
-  repair → create. --owner and MISSION_TOKEN are accepted and ignored.
 
 ` + busHelp + `
 Global: --vault PATH (default $MISSION_VAULT or ~/vault), --json, --as PROFILE
@@ -151,24 +147,20 @@ func execute(argv []string) int {
 	cmd := a.At(0)
 	if cmd == "help" || a.Has("help") {
 		if a.Has("json") {
-			return emit(map[string]string{"usage": help, "output": "json", "default_command": "list"}, nil)
+			return emit(map[string]string{"usage": help, "output": "json", "default_command": "steps"}, nil)
 		}
 		fmt.Print(help)
 		return 0
 	}
 	humanOutput = !a.Has("json") && platform.Terminal()
-	aliasNote(cmd, a)
 	// Agents get a useful read-only response by default. Charm is explicitly opt-in.
 	if cmd == "" {
-		cmd = "list"
+		cmd = "steps"
 	}
 	if a.Has("json") && (cmd == "ui" || cmd == "render") {
-		if a.Has("handle") {
-			a.Pos = []string{"show", a.Get("handle")}
-			cmd = "show"
-		} else {
-			cmd = "list"
-		}
+		a.Pos = []string{"steps", a.Get("handle")}
+		a.Flags["record"] = []string{"true"}
+		cmd = "steps"
 	}
 	vault := platform.Fallback(a.Get("vault"), platform.Fallback(os.Getenv("MISSION_VAULT"), "~/vault"))
 	if cmd == "demo" && !a.Has("vault") {
@@ -216,12 +208,6 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 	switch cmd {
 	case "repo":
 		return cmdRepo(a, s)
-	case "new":
-		return cmdNew(a, s)
-	case "list":
-		return s.listViews()
-	case "show":
-		return cmdShow(a, s)
 	case "checks":
 		return cmdChecks(a, s)
 	case "steps":
@@ -234,16 +220,10 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 		return cmdOpen(a, s)
 	case "cancel":
 		return cmdCancel(a, s)
-	case "step":
-		return cmdStep(a, s)
 	case "verify":
 		return cmdVerify(a, s)
-	case "next", "ready":
-		return s.ready(a.Get("repo"))
 	case "claim":
 		return cmdClaim(a, s)
-	case "pickup":
-		return cmdPickup(a, s)
 	case "workspace":
 		return cmdWorkspace(a, s)
 	case "attach":
@@ -256,12 +236,10 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 		return cmdLaunch(a, s)
 	case "progress":
 		return cmdProgress(a, s)
-	case "settle":
-		return cmdSettle(a, s)
 	case "hook":
 		return cmdHook(a, s)
-	case "finish", "fail":
-		return cmdFinish(cmd, a, s)
+	case "fail":
+		return cmdFail(a, s)
 	case "complete":
 		return cmdComplete(a, s)
 	case "release":
@@ -270,22 +248,10 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 		return cmdHeartbeat(a, s)
 	case "ask":
 		return cmdAsk(a, s)
-	case "checkpoint":
-		return cmdCheckpoint(a, s)
 	case "review":
 		return cmdReviewStep(a, s)
-	case "close":
-		return cmdClose(a, s)
-	case "retry":
-		return cmdRetry(a, s)
-	case "repair":
-		return cmdRepair(a, s)
-	case "abandon":
-		return cmdAbandon(a, s)
 	case "run":
 		return cmdRun(a, s)
-	case "record":
-		return cmdRecord(a, s)
 	case "demo":
 		return seedDemo(s)
 	}

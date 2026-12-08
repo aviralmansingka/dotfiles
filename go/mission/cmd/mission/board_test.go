@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,7 +29,6 @@ func cli(t *testing.T, s *App, argv ...string) (any, error) {
 	t.Helper()
 	a, e := platform.ParseArgs(argv)
 	must(t, e)
-	aliasNote(a.At(0), a)
 	return dispatch(a.At(0), a, s)
 }
 
@@ -161,53 +161,25 @@ func TestReviewRebindsChangedEvidence(t *testing.T) {
 	must(t, e)
 }
 
-func TestOldCommandsStillWorkAndNameTheirReplacement(t *testing.T) {
-	var notes bytes.Buffer
-	stderr = &notes
-	t.Cleanup(func() { stderr = os.Stderr })
+func TestOldNamesAndFlagsAreGone(t *testing.T) {
 	s, h := fixture(t)
-	brief := filepath.Join(t.TempDir(), "b.md")
-	must(t, os.WriteFile(brief, []byte(strings.Replace(soloBrief, "kind: implementation", "kind: research", 1)), 0600))
-	steps := [][]string{
-		{"list"}, {"next"}, {"show", h},
-		{"step", "show", h, "S01"},
-		{"step", "edit", h, "S01", "--acceptance", "Recorded"},
-		{"pickup", "--agent", "scout"},
-		{"abandon", h, "--attempt", "@run", "--note", "gone"},
-		{"record", h, "S01", "--evidence", "abc", "--note", "done", "--actor", "owner"},
-		{"checkpoint", "accept", h, "C01", "--note", "ok", "--actor", "owner"},
-		{"pickup", "--agent", "scout", "--repo", "dotfiles"},
-		{"fail", h, "--note", "stuck"},
-		{"retry", h},
-		{"pickup", "--agent", "scout", "--repo", "dotfiles"},
-		{"finish", h, "--evidence", "def5678"},
-		{"repair", h},
-		{"close", h, "--force", "--note", "done"},
-		{"new", "dotfiles/aliased", "--from", brief},
-	}
-	run := ""
-	for _, argv := range steps {
-		for i := range argv {
-			if argv[i] == "@run" {
-				argv[i] = run
-			}
-		}
-		notes.Reset()
-		v, e := cli(t, s, argv...)
-		if e != nil {
-			t.Fatalf("%v: %v", argv, e)
-		}
-		if c, ok := v.(mission.Claim); ok {
-			run = c.Attempt.ID
-		}
-		if replacement, ok := aliases[argv[0]]; ok && (!strings.Contains(notes.String(), replacement) || !strings.Contains(notes.String(), "deprecated")) {
-			t.Fatalf("%v printed %q, want %q", argv, notes.String(), replacement)
+	for _, name := range []string{"finish", "new", "step", "record", "pickup", "abandon", "repair", "retry", "checkpoint", "close", "list", "next", "ready", "show", "settle"} {
+		a, e := platform.ParseArgs([]string{name, h})
+		must(t, e)
+		_, e = dispatch(name, a, s)
+		wantCode(t, e, "usage")
+		if !strings.Contains(e.Error(), "unknown command") || emitTo(io.Discard, nil, e, false) != 2 {
+			t.Fatalf("mission %s must be an unknown command: %v", name, e)
 		}
 	}
-	notes.Reset()
-	if _, e := cli(t, s, "steps", h); e != nil || notes.Len() != 0 {
-		t.Fatalf("a new name prints no note: %q %v", notes.String(), e)
+	for _, flag := range []string{"--owner", "--token=x", "--from=b.md", "--human"} {
+		_, e := platform.ParseArgs([]string{"complete", h, "S01", flag})
+		wantCode(t, e, "usage")
 	}
+	_, e := s.hook(h, "attempt-x", mission.Event{Type: "agent-start"})
+	wantCode(t, e, "invalid_event")
+	_, e = cli(t, s, "review", "reopen", h)
+	wantCode(t, e, "usage")
 }
 
 func TestTerminalOutputIsOneLinePerResult(t *testing.T) {

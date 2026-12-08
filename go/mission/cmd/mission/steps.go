@@ -14,13 +14,6 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-type StepView struct {
-	Step         mission.Step          `json:"step"`
-	Status       string                `json:"status"`
-	Attempt      string                `json:"last_attempt,omitempty"`
-	Verification *mission.Verification `json:"verification,omitempty"`
-}
-
 func stepIndex(m mission.Mission, id string) (int, error) {
 	for i, s := range m.Steps {
 		if s.ID == id {
@@ -28,35 +21,6 @@ func stepIndex(m mission.Mission, id string) (int, error) {
 		}
 	}
 	return -1, mission.Problem("not_found", "step %s not found", id)
-}
-func (s *App) steps(h string) ([]StepView, error) {
-	r, e := s.load(h)
-	if e != nil {
-		return nil, e
-	}
-	out := []StepView{}
-	for _, st := range r.Mission.Steps {
-		ss := r.State.Steps[st.ID]
-		v := StepView{Step: st, Status: ss.Status, Attempt: ss.Attempt}
-		if a, e := mission.FindAttempt(&r.State, ss.Attempt); e == nil && len(a.Verifications) > 0 {
-			last := a.Verifications[len(a.Verifications)-1]
-			v.Verification = &last
-		}
-		out = append(out, v)
-	}
-	return out, nil
-}
-func (s *App) step(h, id string) (StepView, error) {
-	v, e := s.steps(h)
-	if e != nil {
-		return StepView{}, e
-	}
-	for _, st := range v {
-		if st.Step.ID == id {
-			return st, nil
-		}
-	}
-	return StepView{}, mission.Problem("not_found", "step %s not found", id)
 }
 
 // A small write-ahead record makes the mission.md + state.md edit recoverable.

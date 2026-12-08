@@ -12,10 +12,6 @@ func cmdClaim(a platform.Args, s *App) (any, error) {
 	return s.claim(h, step, runSpec{Actor: platform.Fallback(a.Get("agent"), defaultActor()), SessionID: a.Get("session-id"), Cwd: a.Get("cwd"), Take: a.Has("take")})
 }
 
-func cmdPickup(a platform.Args, s *App) (any, error) {
-	return s.pickup(a.Get("repo"), a.Get("agent"))
-}
-
 func cmdWorkspace(a platform.Args, s *App) (any, error) {
 	return s.workspace(a.At(1), a.Get("cwd"), a.Get("base"), a.Get("root"))
 }

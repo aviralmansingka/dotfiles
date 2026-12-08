@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, realpathSync, readdirSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, renameSync, existsSync, realpathSync, readdirSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const exec = promisify(execFile);
@@ -103,7 +103,7 @@ export const CLOSED_MISSION_STATUSES = new Set(["waiting", "review", "done", "fa
 const CONTINUABLE_STEP_STATUSES = new Set(["pending", "needs_changes"]);
 
 /** The plain-language status a driver speaks to the human. It reads only the
- *  ledger's existing fields, so the answer cannot drift from `mission show`:
+ *  ledger's existing fields, so the answer cannot drift from `mission steps --record`:
  *  what is running, what passed, what is next, and the review or blocker that
  *  needs the human. */
 export function driverStatus(record) {
@@ -387,6 +387,13 @@ export class MissionBridge {
     const file = this.key(ctx), temp = file + "." + randomUUID();
     writeFileSync(temp, JSON.stringify(this.hint), { mode: 0o600 }); renameSync(temp, file);
   }
+  /** A mission brief for `mission create --file`: JSON is valid YAML, so the
+   *  frontmatter is the definition as JSON. */
+  briefFile(definition, body) {
+    const file = join(mkdtempSync(join(tmpdir(), "mission-brief-")), "brief.md");
+    writeFileSync(file, "---\n" + JSON.stringify(definition) + "\n---\n" + body, { mode: 0o600 });
+    return file;
+  }
   /** One file, one write, one rename: a reader never sees a half-written
    *  request, and the desk and this extension can both read at any moment. */
   writeJSON(file, value) {
@@ -459,7 +466,7 @@ export class MissionBridge {
   async current(ctx) {
     if (!this.hint) return null;
     if (this.surfaceSession !== ctx.sessionManager.getSessionId()) throw new Error("Restore the mission's attachment before continuing.");
-    const r = await this.call(["show", this.hint.handle]);
+    const r = await this.call(["steps", this.hint.handle, "--record"]);
     const b = r.state.runtime;
     if (!b || b.session_id !== ctx.sessionManager.getSessionId() || b.cwd !== realpathSync(ctx.cwd) || b.session_file !== realpathSync(ctx.sessionManager.getSessionFile() || ""))
       throw new Error("Mission owner differs from this session; tracking is suspended.");
@@ -478,7 +485,7 @@ export class MissionBridge {
   async attach(ctx, handle, launchID, agent) {
     if (this.hint && this.hint.handle !== handle) throw new Error("This session already tracks another mission.");
     const surface = await this.assertSurface(ctx);
-    const record = await this.call(["show", handle]);
+    const record = await this.call(["steps", handle, "--record"]);
     const binding = record.state.runtime;
     if (binding && binding.cwd !== realpathSync(ctx.cwd)) throw new Error("This mission is bound to another worktree: " + binding.cwd);
     if (binding?.session_id && binding.session_id !== ctx.sessionManager.getSessionId()) throw new Error("Resume the existing Pi owner: " + binding.session_id);
@@ -658,10 +665,10 @@ export class MissionBridge {
    *  mission's subagent session, and acks it. This extension owns no mux command
    *  for a launch, so every mission takes the same path, and the launch reads the
    *  runtime back from
-   *  `mission show` instead of guessing it from the calls it made. */
+   *  `mission steps --record` instead of guessing it from the calls it made. */
   async start(ctx, handle) {
     if (this.env.PI_SUBAGENT_NAME) throw new Error("Launch missions from the captain; workers own only their assigned mission.");
-    const initial = await this.call(["show", handle]);
+    const initial = await this.call(["steps", handle, "--record"]);
     const repos = await this.call(["repo", "list"]);
     const repo = repos.find(r => r.slug === initial.mission.repo);
     const checkout = repo?.checkouts?.[(await import("node:os")).hostname()];
@@ -671,7 +678,7 @@ export class MissionBridge {
     // mission without one.
     await this.call(["workspace", handle]);
     const deployment = await this.call(["deploy", handle, "--mux", this.mux()]);
-    const runtime = (await this.call(["show", handle])).state.runtime;
+    const runtime = (await this.call(["steps", handle, "--record"])).state.runtime;
     // A repeat press finds the captain still seated and focuses it instead of
     // seating a second one, exactly as `mission deploy` reports.
     if (deployment.focused) {
@@ -838,37 +845,36 @@ export class MissionBridge {
   }
   async action(ctx, p, eventID = randomUUID()) {
     const handle = p.handle || this.hint?.handle;
-    if (p.action === "list") return (await this.call(["list"])).map(r => ({handle:r.handle,title:r.mission.title,status:r.state.status,step:r.state.current_step,checkpoint:r.state.pending_checkpoint}));
+    if (p.action === "list") return (await this.call(["steps", "--record"])).map(r => ({handle:r.handle,title:r.mission.title,status:r.state.status,step:r.state.current_step,checkpoint:r.state.pending_checkpoint}));
     if (p.action === "create") {
       if (!p.repo || !p.title || !p.goal || !p.steps?.length) throw new Error("Create needs repo, title, goal, and step titles.");
-      const args = ["new", p.handle || `${p.repo}/${slug(p.title)}`, "--title", p.title, "--goal", p.goal, "--kind", p.kind || "implementation"];
-      for (const step of p.steps) args.push("--step", step);
-      return this.call(args);
+      const brief = { title: p.title, goal: p.goal, kind: p.kind || "implementation", steps: p.steps.map(title => ({ title })) };
+      return this.call(["create", p.handle || `${p.repo}/${slug(p.title)}`, "--file", this.briefFile(brief, "")]);
     }
     if (!handle) throw new Error("Choose a mission handle first.");
     if (p.action === "start") return this.start(ctx, handle);
     if (p.action === "attach" || p.action === "next") return this.attach(ctx, handle, p.launch_id || this.hint?.launchID, p.agent);
     if (p.action === "status") {
-      const record = await this.call(["show", handle]);
+      const record = await this.call(["steps", handle, "--record"]);
       return { ...record, summary: driverStatus(record) };
     }
     if (p.action === "steps") return this.call(["steps", handle]);
-    // Retry is the existing CLI command, exposed so the driver can steer a failed
-    // step back to pending without leaving this session.
-    if (p.action === "retry") return this.call(["retry", handle]);
+    // Reopen exposes the CLI command, so the driver can steer a failed step back
+    // to ready without leaving this session.
+    if (p.action === "retry") return this.call(["reopen", handle]);
     if (p.action === "edit") {
       if (!p.step) throw new Error("Edit needs a step id.");
-      const args = ["step", "edit", handle, p.step];
-      for (const key of ["instructions", "acceptance", "output"]) if (p[key] !== undefined) args.push("--"+key, p[key]);
-      if (p.checks) args.push("--checks", p.checks.join(","));
+      const record = await this.call(["steps", handle, "--record"]);
+      const steps = record.mission.steps.map(st => st.id !== p.step ? st : {
+        ...st, ...Object.fromEntries(["instructions", "acceptance", "output", "checks"].filter(k => p[k] !== undefined).map(k => [k, p[k]])) });
+      if (!steps.some(st => st.id === p.step)) throw new Error(`Step ${p.step} not found.`);
       // The revision guard from #426 stays load-bearing: the edit names the
       // revision the driver's answer was built from, so a write that landed in
       // between is refused instead of overwritten. A fresh read is the default,
-      // never a blind write.
-      const revision = Number.isInteger(p.revision) && p.revision > 0 ? p.revision : (await this.call(["show", handle])).state.revision;
-      args.push("--revision", String(revision));
-      // Reset is deliberately CLI-only: inspect history and obtain a user decision first.
-      return this.call(args);
+      // never a blind write. Reset stays CLI-only: it needs a user decision.
+      const revision = Number.isInteger(p.revision) && p.revision > 0 ? p.revision : record.state.revision;
+      const { title, goal, kind, checkpoints } = record.mission;
+      return this.call(["create", handle, "--file", this.briefFile({ title, goal, kind, steps, checkpoints }, record.mission.brief || ""), "--revision", String(revision)]);
     }
     if (!this.hint?.attempt || handle !== this.hint.handle) throw new Error("Attach this session before reporting progress.");
     await this.flush(ctx);
@@ -890,7 +896,7 @@ export class MissionBridge {
       return { handle, attempt, step: a.step, artifact, acceptance: st.acceptance || "", checks,
         agent: "worker", name: "judge-" + a.step, task };
     }
-    const args = [p.action, handle, "--attempt", attempt];
+    const args = [p.action === "finish" ? "complete" : p.action, handle, "--attempt", attempt];
     if (p.action === "progress") {
       args.push("--status", p.status || "working", "--summary", p.summary || "", "--event-id", p.event_id || eventID);
       if (p.actor) args.push("--actor", p.actor);

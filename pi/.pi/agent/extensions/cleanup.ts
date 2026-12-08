@@ -2,7 +2,7 @@
  * `/cleanup` — tear down this worktree's session after its work ships.
  *
  * Deletes, in order:
- *   0. the vault mission record bound to this worktree (`mission close --force`)
+ *   0. the vault mission record bound to this worktree (`mission cancel`)
  *   1. the configured upstream branch, when one exists
  *   2. the current linked Git worktree
  *   3. the local branch (`git branch -D`, run from the main checkout)
@@ -22,7 +22,7 @@
  *
  * The mission step closes the record first, so a retired mission stops offering
  * work and cannot revive its deleted checkout on relaunch. The binding comes
- * from `mission --json list`; without a mission binary, a vault, or a matching
+ * from `mission --json steps --record`; without a mission binary, a vault, or a matching
  * `runtime.cwd`, the step is skipped and says nothing.
  *
  * Refuses to run on the main checkout, on `main`/`master`, outside a listed
@@ -284,7 +284,7 @@ function blockDirs(rex: RexContext, blockId: string): string[] {
 
 /** One vault mission bound to this worktree. */
 export interface MissionBinding {
-	/** `repo/slug` handle from `mission --json list`. */
+	/** `repo/slug` handle from `mission --json steps --record`. */
 	handle: string;
 	/** Step ids the ledger has not passed yet; empty when the mission is done. */
 	unfinished: string[];
@@ -403,7 +403,7 @@ export function detectMissionBinding(
 ): MissionBinding | null {
 	let listed: string;
 	try {
-		listed = run(["--json", "list"]);
+		listed = run(["--json", "steps", "--record"]);
 	} catch {
 		return null;
 	}
@@ -447,9 +447,9 @@ export function detectMissionBinding(
 /**
  * Close the mission record bound to this worktree.
  *
- * `--force` is deliberate: cleanup deletes the checkout either way, so the
- * record must never keep `running` and revive it later. The confirm dialog has
- * already shown the owner which steps are unfinished.
+ * `cancel` retires the record even with unfinished steps: cleanup deletes the
+ * checkout either way, so the record must never keep `running` and revive it
+ * later. The confirm dialog has already shown the owner which steps are unfinished.
  */
 export function closeMission(
 	binding: MissionBinding,
@@ -457,7 +457,7 @@ export function closeMission(
 ): StepResult {
 	let out: string;
 	try {
-		out = run(["--json", "close", binding.handle, "--note", MISSION_CLOSE_NOTE, "--force"]);
+		out = run(["--json", "cancel", binding.handle, "--note", MISSION_CLOSE_NOTE]);
 	} catch (error) {
 		const message = errorMessage(error);
 		return { ok: false, already: false, error: message };
@@ -466,7 +466,7 @@ export function closeMission(
 	try {
 		const payload = JSON.parse(out) as { data?: { already?: unknown }; ok?: unknown };
 		if (payload?.ok === false) {
-			return { ok: false, already: false, error: out.trim() || "mission close reported an error" };
+			return { ok: false, already: false, error: out.trim() || "mission cancel reported an error" };
 		}
 		already = payload?.data?.already === true;
 	} catch {

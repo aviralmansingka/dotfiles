@@ -13,7 +13,7 @@ import (
 )
 
 func (s *App) hook(h, id string, ev mission.Event) (mission.Record, error) {
-	allowed := map[string]bool{"session-start": true, "agent-start": true, "agent-end": true, "agent-settled": true, "tool-start": true, "tool-end": true, "session-end": true, "process-start": true, "process-exit": true, "note": true, "question": true}
+	allowed := map[string]bool{"session-start": true, "agent-end": true, "agent-settled": true, "tool-start": true, "tool-end": true, "session-end": true, "process-start": true, "process-exit": true, "note": true, "question": true}
 	if !allowed[ev.Type] {
 		return mission.Record{}, mission.Problem("invalid_event", "unsupported lifecycle event %s", ev.Type)
 	}
@@ -234,23 +234,4 @@ func (s *App) fail(h, stepID, run, note string) (mission.Record, error) {
 		return r, e
 	}
 	return s.finish(h, a.ID, true, note)
-}
-
-func (s *App) retry(h string) (mission.Record, error) {
-	return s.update(h, func(r *mission.Record) error {
-		if e := requireOpen(*r); e != nil {
-			return e
-		}
-		if r.State.Active != "" {
-			return mission.Problem("busy", "cannot retry an active attempt")
-		}
-		ss, ok := r.State.Steps[r.State.Current]
-		if !ok || ss.Status != "failed" {
-			return mission.Problem("not_failed", "current step is not failed")
-		}
-		ss.Status = "pending"
-		r.State.Steps[r.State.Current] = ss
-		r.State.Status = "ready"
-		return nil
-	})
 }

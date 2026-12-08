@@ -1,6 +1,6 @@
 /** Optional Pi extension. Not installed by the prototype.
  * Load in the tracked foreground process:
- *   mission run dotfiles/audit-hooks --agent scout -- pi -p -e /abs/pi-mission.ts "Read MISSION_BRIEF and do the assigned step"
+ *   mission run dotfiles/audit-hooks S01 --agent scout -- pi -p -e /abs/pi-mission.ts "Read MISSION_BRIEF and do the assigned step"
  * The run wrapper owns completion. agent_end only records a turn boundary.
  */
 import { spawnSync } from "node:child_process";
@@ -33,7 +33,6 @@ export default function missionHooks(pi: ExtensionAPI) {
     workspace_id: process.env.REX_SESSION,
     summary: "Pi session attached to attempt",
   }));
-  pi.on("agent_start", () => record({ type: "agent-start", summary: "Agent turn started" }));
   pi.on("agent_end", () => record({ type: "agent-end", summary: "Agent turn ended; attempt remains owned" }));
   pi.on("tool_execution_start", event => record({
     type: "tool-start", tool: event.toolName, summary: "Tool call " + event.toolCallId,

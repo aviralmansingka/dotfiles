@@ -117,16 +117,13 @@ func defaultActor() string {
 	return strings.TrimSpace(os.Getenv("USER"))
 }
 
-// decisionRequest is one owner decision. Legacy marks the old flag form, which
-// still requires an explicit --human.
+// decisionRequest is one owner decision.
 type decisionRequest struct {
 	Handle   string
 	ID       string
 	Decision string
 	Note     string
 	Actor    string
-	Human    bool
-	Legacy   bool
 	Revision int
 }
 
@@ -196,10 +193,6 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 	var out decisionOutcome
 	if req.Decision != "accept" && req.Decision != "revise" {
 		return out, mission.Problem("invalid_decision", "decision must be accept or revise")
-	}
-	if req.Legacy && !req.Human {
-		return out, mission.Problem("human_required", "the flag form records a human attestation; add --human or use:\n  %s",
-			decisionLine(req.Handle, req.ID, req.Decision, req.Note))
 	}
 	rec, e := s.update(req.Handle, func(r *mission.Record) error {
 		id, e := reviewTarget(*r, req.ID, req.Decision)
@@ -327,22 +320,6 @@ func decidedAlready(r mission.Record, id, decision, actor, note string) bool {
 	return false
 }
 
-// decideRetry drops one stale legacy revision and retries once.
-func (s *App) decideRetry(req decisionRequest) (decisionOutcome, error) {
-	out, e := s.decide(req)
-	if d, ok := e.(*mission.DomainError); ok && d.Code == "revision_conflict" && req.Revision > 0 {
-		req.Revision = 0
-		return s.decide(req)
-	}
-	return out, e
-}
-
-// checkpoint keeps the pre-review API for the existing callers and tests.
-func (s *App) checkpoint(h, id, decision, note, actor string, human bool, revision int) (mission.Record, error) {
-	out, e := s.decide(decisionRequest{Handle: h, ID: id, Decision: decision, Note: note, Actor: actor, Human: human, Legacy: true, Revision: revision})
-	return out.Record, e
-}
-
 // reopen rebinds a pending review to the current artifact. The owner still
 // decides; reopen re-runs the required checks, so the new content has fresh
 // verification before the decision.
@@ -428,30 +405,6 @@ func platformFallbackID(id string) string {
 	return id
 }
 
-// cmdCheckpoint accepts both surfaces: the review verb form, and the legacy
-// flag form. The verb form implies the human attestation.
-func cmdCheckpoint(a platform.Args, s *App) (any, error) {
-	h := platform.Fallback(a.At(1), os.Getenv("MISSION_HANDLE"))
-	if v := a.At(1); v == "accept" || v == "revise" {
-		req := decisionRequest{Handle: platform.Fallback(a.At(2), os.Getenv("MISSION_HANDLE")), ID: a.At(3), Decision: v, Note: a.Get("note"), Actor: a.Get("actor"), Human: true}
-		out, e := s.decideRetry(req)
-		if e != nil {
-			return nil, e
-		}
-		return decisionView{recordView: viewOf(out.Record), AlreadyDecided: out.Already}, nil
-	}
-	rev, e := revisionFlag(a.Get("revision"))
-	if e != nil {
-		return nil, e
-	}
-	out, e := s.decideRetry(decisionRequest{Handle: h, ID: a.Get("id"), Decision: a.Get("decision"), Note: a.Get("note"), Actor: a.Get("actor"), Human: a.Has("human"), Legacy: true, Revision: rev})
-	if e != nil {
-		return nil, e
-	}
-	return decisionView{recordView: viewOf(out.Record), AlreadyDecided: out.Already}, nil
-}
-
-// cmdReview owns the owner repair action for a changed evidence file.
 // revisionFlag parses the deprecated legacy revision. An empty value means
 // "resolve it from the review id".
 func revisionFlag(v string) (int, error) {
@@ -463,16 +416,4 @@ func revisionFlag(v string) (int, error) {
 		return 0, mission.Problem("usage", "--revision must be a positive integer")
 	}
 	return n, nil
-}
-
-func cmdReview(a platform.Args, s *App) (any, error) {
-	switch a.At(1) {
-	case "reopen":
-		r, e := s.reopen(platform.Fallback(a.At(2), os.Getenv("MISSION_HANDLE")), a.At(3), a.Get("note"))
-		if e != nil {
-			return nil, e
-		}
-		return viewOf(r), nil
-	}
-	return nil, mission.Problem("usage", "review subcommands: reopen REPO/SLUG [C01] --note TEXT")
 }
