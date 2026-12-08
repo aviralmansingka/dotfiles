@@ -252,6 +252,10 @@ func (m *Model) taskLines(w int) ([]string, []int, int, int) {
 				row = append(row, strings.Repeat(" ", 1+stateW+2)+fact)
 			}
 		}
+		if i > 0 {
+			// A blank row between tasks, so the list doesn't read as one block.
+			lines = append(lines, strings.Repeat(" ", w))
+		}
 		if i == m.mainCur {
 			start, end = len(lines), len(lines)+len(row)
 		}
