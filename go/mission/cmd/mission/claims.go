@@ -142,13 +142,6 @@ func (s *App) claim(h, stepID string, rs runSpec) (mission.Claim, error) {
 		if st.Agent != "any" && rs.Actor != st.Agent {
 			return mission.Problem("agent_mismatch", "%s expects agent %s", st.ID, st.Agent)
 		}
-		idx, _ := stepIndex(r.Mission, st.ID)
-		if idx > 0 {
-			prev := r.State.Steps[r.Mission.Steps[idx-1].ID]
-			if a, e := mission.FindAttempt(&r.State, prev.Attempt); e == nil && len(a.Verifications) > 0 && !s.verified(*r, *a) {
-				return mission.Problem("evidence_changed", "previous step's checked input or evidence changed; reset and rerun that step")
-			}
-		}
 		if e := s.briefCurrent(*r); e != nil {
 			return e
 		}
