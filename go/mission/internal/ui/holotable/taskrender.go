@@ -316,18 +316,36 @@ func (m *Model) tabsLine(w int) string {
 	return fit(line, w)
 }
 
+// chipPill is one filter chip with its ×, its text cut with … only when
+// the chip is wider than w columns; the × always stays.
+func (m *Model) chipPill(c chip, w int) string {
+	pill := lg.NewStyle().Background(m.pal.barBg).Foreground(m.pal.text)
+	x := pill.Foreground(m.pal.muted).Render("× ")
+	text := " " + chipText(c) + " "
+	if lg.Width(text)+lg.Width(x) > w {
+		text = ansi.Truncate(text, max(2, w-lg.Width(x)-1), "…") + " "
+	}
+	return pill.Render(text) + x
+}
+
+// chipsWidth is the width of the chips set on one row, uncut, with a
+// leading space and one space between them.
+func (m *Model) chipsWidth(chips []chip) int {
+	n := 0
+	for _, c := range chips {
+		n += 1 + lg.Width(m.chipPill(c, 1<<20))
+	}
+	return n
+}
+
 // chipsLines are the active filters as chips with an ×, wrapped onto as
 // many rows of w columns as they need, so none is hidden and x removes the
-// last one shown. A chip wider than a row is cut with ….
+// last one shown. Only a chip wider than a whole row is cut, its × kept.
 func (m *Model) chipsLines(chips []chip, w int) []string {
-	pill := lg.NewStyle().Background(m.pal.barBg).Foreground(m.pal.text)
 	var lines []string
 	line := ""
 	for _, c := range chips {
-		p := pill.Render(" "+chipText(c)+" ") + pill.Foreground(m.pal.muted).Render("× ")
-		if lg.Width(p) > w-1 {
-			p = ansi.Truncate(p, max(1, w-1), "…")
-		}
+		p := m.chipPill(c, w-1)
 		switch {
 		case line == "":
 			line = " " + p
@@ -360,9 +378,10 @@ func (m *Model) mainHeadLines(w int) []string {
 		}
 		// Board sets the chips on the tabs row when they fit there; else
 		// they wrap onto rows of their own.
+		// The fit is measured on the chips uncut, so none is cut to fit.
 		both := strings.TrimRight(ansi.Strip(tabs), " ")
-		if one := m.chipsLines(m.taskChips, w-lg.Width(both)); len(one) == 1 && !strings.HasSuffix(both, "›") &&
-			lg.Width(both)+lg.Width(strings.TrimRight(ansi.Strip(one[0]), " ")) <= w {
+		if !strings.HasSuffix(both, "›") && lg.Width(both)+m.chipsWidth(m.taskChips) <= w {
+			one := m.chipsLines(m.taskChips, w-lg.Width(both))
 			lines = append(lines, fit(ansi.Truncate(tabs, lg.Width(both), "")+one[0], w))
 		} else {
 			lines = append(append(lines, tabs), m.chipsLines(m.taskChips, w)...)

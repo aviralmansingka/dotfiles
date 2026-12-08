@@ -42,10 +42,16 @@ Enter
 Sleep 2500ms
 Screenshot tapes/out/holotable-s02-main.png
 
-# ] jumps to the next channel with unread messages, on its first unread
-# thread, under the red New divider. Roots on screen count as read; a thread
-# whose replies are new says "N new" on its summary line and keeps the
-# channel unread until the thread flyout shows them.
+# Startup previews #general with focus in the sidebar, marking nothing;
+# enter opens it.
+Enter
+Sleep 600ms
+
+# ] jumps to the next channel with unread roots, on its first unread
+# thread, under the red New divider. Roots on screen count as read, and the
+# channel's badge counts unread roots only. A thread whose replies are new
+# says "N new" on its summary line; replies never hold the channel unread,
+# they count in Threads until the thread flyout shows them.
 Type "]"
 Sleep 2000ms
 Type "jj"

@@ -31,11 +31,14 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       section; ] and [ jump to the next and previous unread channel; t
       toggles the thread; gi and gt go to the inbox and tasks; ? lists
       every binding. Posts from other processes show live; a pane at its
-      bottom follows them, else it shows "↓ N new". Roots drawn in an
-      opened channel advance your read position (moving the sidebar cursor
-      only previews), and G reads every root; badges count unread roots.
-      Replies are unread in Threads (followed threads with new replies)
-      and as "N new" on their thread until the thread pane draws them.
+      bottom follows them, else it shows "↓ N new". It starts on the
+      channel last opened (else #general) with focus in the sidebar, as a
+      preview: roots drawn advance your read position only once you open
+      the channel with enter or move focus into it; moving the sidebar
+      cursor only previews and closes the thread flyout. G reads every
+      root; badges count unread roots. Replies are unread in Threads
+      (followed threads with new replies, mentions included) and as
+      "N new" on their thread until the thread pane draws them.
       Tasks never mark anything.
       Tasks (gt) is the Vercel board's task view over mission steps: state
       tabs open waiting ready claimed blocked completed failed canceled all

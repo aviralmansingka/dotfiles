@@ -175,15 +175,15 @@ func (m *Model) via(actor string) string {
 // another user's actor.
 func (m *Model) who(actor string) string { return shortName(actor) + m.via(actor) }
 
-// missionSuffix is " · <mission>" for a numbered role (trooper, judge,
-// scout) in a cross-mission channel, one outside m/, where badges from two
-// missions would collide; empty otherwise.
+// missionSuffix is " · <mission>" for a mission role (captain, trooper,
+// judge, scout) in a cross-mission channel, one outside m/, where badges
+// from two missions would collide; empty otherwise.
 func missionSuffix(actor, channel string) string {
 	if strings.HasPrefix(channel, "m/") {
 		return ""
 	}
 	_, role, mission, _ := RoleBadge(actor)
-	if mission == "" || (role != RoleTrooper && role != RoleJudge && role != RoleScout) {
+	if mission == "" || (role != RoleCaptain && role != RoleTrooper && role != RoleJudge && role != RoleScout) {
 		return ""
 	}
 	return " · " + mission

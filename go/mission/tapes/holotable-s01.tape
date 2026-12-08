@@ -31,6 +31,11 @@ Enter
 Sleep 2s
 Screenshot tapes/out/holotable-s01-main.png
 
+# Startup previews #general with focus in the sidebar, marking nothing;
+# enter opens it.
+Enter
+Sleep 600ms
+
 # Walk the #general messages, then open one in the thread flyout.
 Type "k"
 Sleep 400ms

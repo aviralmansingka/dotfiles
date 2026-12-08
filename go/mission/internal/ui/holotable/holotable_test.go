@@ -33,6 +33,15 @@ func tempStore(t *testing.T) bus.Store {
 // state goes to a per-test file unless the test chose one.
 func open(t *testing.T, s bus.Store, actor string, w, h int, opts ...Option) *Model {
 	t.Helper()
+	m := openIdle(t, s, actor, w, h, opts...)
+	press(m, "enter") // the actor opens the start view, which engages it
+	return m
+}
+
+// openIdle starts the model as the binary does, with no key pressed: the
+// start view shows with focus in the sidebar, marking nothing.
+func openIdle(t *testing.T, s bus.Store, actor string, w, h int, opts ...Option) *Model {
+	t.Helper()
 	if os.Getenv(StateEnv) == "" {
 		t.Setenv(StateEnv, filepath.Join(t.TempDir(), "holotable.json"))
 	}
@@ -148,7 +157,7 @@ func sidebarRows(m *Model) []string {
 	var out []string
 	for _, row := range plain(m)[:m.height-1] {
 		cells := []rune(row)
-		out = append(out, strings.TrimRight(string(cells[1:sideW]), " "))
+		out = append(out, strings.TrimRight(string(cells[1:sideW-1]), " ")) // less the edge
 	}
 	return out
 }
@@ -508,7 +517,7 @@ func TestSidebarSections(t *testing.T) {
 	want := strings.Join([]string{
 		"holotable",
 		"AV aviral",
-		strings.Repeat("─", 29),
+		strings.Repeat("─", 28),
 		" @ Inbox",
 		" ↳ Threads",
 		" ◉ Tasks",

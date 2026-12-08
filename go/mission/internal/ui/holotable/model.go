@@ -135,7 +135,9 @@ type (
 		// message id, and threads how many threads they fall in.
 		threadIDs []int64
 		threads   int
-		err       error
+		// counts is the root-unread cache the answer was computed with.
+		counts map[string]rootCount
+		err    error
 	}
 	itemsMsg struct {
 		seq     int
@@ -204,7 +206,11 @@ type Model struct {
 	// unread thread inbox entries, which drawing a reply marks read.
 	threadsUnread int
 	threadInbox   map[int64]bool
-	folded        map[string]bool
+	// rootCounts caches each channel's root-unread count by its read
+	// position and newest message, so a refresh re-reads only channels
+	// that changed.
+	rootCounts map[string]rootCount
+	folded     map[string]bool
 	// stateLoaded is set once the saved state has been read (or failed to
 	// be), so the first view can be the saved last channel. last is the
 	// channel last opened, as saved.
@@ -332,7 +338,7 @@ func (m *Model) Err() error {
 // it exists, and starts following the store.
 func New(ctx context.Context, s bus.Store, actor string, opts ...Option) *Model {
 	m := &Model{ctx: ctx, store: s, actor: actor, live: true, width: 80, height: 24, dark: true,
-		focus: PaneMain, folded: map[string]bool{}, mainRowLines: 3, seenSet: map[int64]bool{}, tick: tea.Tick,
+		focus: PaneSidebar, folded: map[string]bool{}, mainRowLines: 3, seenSet: map[int64]bool{}, tick: tea.Tick,
 		threadInbox: map[int64]bool{}, arrivedMain: map[int64]bool{}, arrivedThread: map[int64]bool{}}
 	m.filter = textinput.New()
 	m.filter.Prompt = "/ "
@@ -462,20 +468,21 @@ func (m *Model) pruneFolds() bool {
 
 func (m *Model) loadSidebar() tea.Cmd {
 	m.seq++
-	ctx, s, actor, seq := m.ctx, m.store, m.actor, m.seq
+	ctx, s, actor, seq, cache := m.ctx, m.store, m.actor, m.seq, m.rootCounts
 	return func() tea.Msg {
 		channels, err := s.Channels(ctx, bus.ChannelFilter{Actor: actor})
 		if err != nil {
 			return sidebarMsg{seq: seq, err: err}
 		}
-		if err := rootUnread(ctx, s, actor, channels); err != nil {
+		counts, err := rootUnread(ctx, s, actor, channels, cache)
+		if err != nil {
 			return sidebarMsg{seq: seq, err: err}
 		}
 		inbox, err := s.Inbox(ctx, bus.InboxQuery{Actor: actor, UnreadOnly: true})
-		out := sidebarMsg{seq: seq, channels: channels, unread: len(inbox), err: err}
+		out := sidebarMsg{seq: seq, channels: channels, unread: len(inbox), counts: counts, err: err}
 		roots := map[int64]bool{}
 		for _, en := range inbox {
-			if en.Reason == bus.ReasonThread {
+			if threadReply(en) {
 				out.threadIDs = append(out.threadIDs, en.Message.ID)
 				roots[en.Message.Re] = true
 			}
@@ -485,12 +492,36 @@ func (m *Model) loadSidebar() tea.Cmd {
 	}
 }
 
+// threadReply reports whether an inbox entry is a reply in a thread the
+// Threads entry covers: reason thread, or a mention, which the bus records
+// as the stronger reason for a reply that both mentions the actor and falls
+// in a followed thread.
+func threadReply(en bus.InboxEntry) bool {
+	return en.Message.Re != 0 && (en.Reason == bus.ReasonThread || en.Reason == bus.ReasonMention)
+}
+
+// rootCount is one channel's cached root-unread count: valid while the read
+// position and the channel's newest message are what it was counted at.
+// more is set when the read hit rootReadLimit, so n is a lower bound.
+type rootCount struct {
+	pos, last int64
+	n         int64
+	more      bool
+}
+
+// rootReadLimit bounds the messages read to count one channel's unread
+// roots; past it the badge shows "99+" or "n+".
+const rootReadLimit = 500
+
 // rootUnread replaces each channel's unread count, which the port counts
 // over every message after the read position, replies included, with the
 // count of thread roots by others after it, as Slack's badge counts: a reply
 // is unread in Threads, not in its channel. Only channels the port counts
-// as unread are read.
-func rootUnread(ctx context.Context, s bus.Store, actor string, channels []bus.Channel) error {
+// as unread are read, at most rootReadLimit messages each, and a channel
+// whose position and newest message match cache is not read again. It
+// returns the counts as the next cache; cache itself is not changed.
+func rootUnread(ctx context.Context, s bus.Store, actor string, channels []bus.Channel, cache map[string]rootCount) (map[string]rootCount, error) {
+	out := map[string]rootCount{}
 	var positions map[string]int64
 	for i, ch := range channels {
 		if ch.Unread == 0 {
@@ -499,27 +530,36 @@ func rootUnread(ctx context.Context, s bus.Store, actor string, channels []bus.C
 		if positions == nil {
 			ps, err := s.ReadPositions(ctx, actor)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			positions = map[string]int64{}
 			for _, p := range ps {
 				positions[p.Channel] = p.LastReadID
 			}
 		}
-		msgs, err := s.Read(ctx, bus.ReadFilter{Channel: ch.Path, After: positions[ch.Path]})
-		if err != nil {
-			return err
-		}
-		var n int64
-		for _, msg := range msgs {
-			if msg.Re == 0 && msg.Author != actor {
-				n++
+		pos := positions[ch.Path]
+		c, ok := cache[ch.Path]
+		if !ok || c.pos != pos || c.last != ch.LastID {
+			msgs, err := s.Read(ctx, bus.ReadFilter{Channel: ch.Path, After: pos, Limit: rootReadLimit})
+			if err != nil {
+				return nil, err
+			}
+			c = rootCount{pos: pos, last: ch.LastID, more: len(msgs) == rootReadLimit}
+			for _, msg := range msgs {
+				if msg.Re == 0 && msg.Author != actor {
+					c.n++
+				}
 			}
 		}
-		channels[i].Unread = n
+		out[ch.Path] = c
+		channels[i].Unread = c.n
 	}
-	return nil
+	return out, nil
 }
+
+// unreadMore reports whether a channel's root count stopped at the read
+// limit, so its badge says "+".
+func (m *Model) unreadMore(path string) bool { return m.rootCounts[path].more }
 
 // loadItems reads the main pane for the open view. A refresh keeps the rows
 // on screen until the answer arrives; a fresh load shows "Loading…".
@@ -550,11 +590,11 @@ func fetchItems(ctx context.Context, s bus.Store, actor string, v view) itemsMsg
 	switch v.kind {
 	case entryInbox, entryThreads:
 		q := bus.InboxQuery{Actor: actor, Limit: 200}
-		if v.kind == entryThreads {
-			q.Reason = bus.ReasonThread
-		}
 		entries, err := s.Inbox(ctx, q)
 		for _, en := range entries {
+			if v.kind == entryThreads && !threadReply(en) {
+				continue
+			}
 			out.items = append(out.items, item{msg: en.Message, reason: en.Reason})
 		}
 		out.err = err
@@ -649,8 +689,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.focus != PaneSidebar {
 		m.engaged = true // the view is open, not previewed
 	}
-	// The channel the actor opens is saved, so the next start opens it.
-	if m.opened && m.stateLoaded && m.view.kind == entryChannel && m.view.path != m.last {
+	// The channel the actor opens is saved, so the next start opens it; a
+	// channel only hovered in the sidebar is not.
+	if m.opened && m.stateLoaded && m.engaged && m.view.kind == entryChannel && m.view.path != m.last {
 		m.last = m.view.path
 		cmd = tea.Batch(cmd, m.saveState())
 	}
@@ -707,7 +748,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if v.err != nil {
 			return nil
 		}
-		m.channels, m.inbox, m.listed = v.channels, v.unread, true
+		m.channels, m.inbox, m.listed, m.rootCounts = v.channels, v.unread, true, v.counts
 		m.threadsUnread, m.threadInbox = v.threads, map[int64]bool{}
 		for _, id := range v.threadIDs {
 			m.threadInbox[id] = true
@@ -1027,7 +1068,9 @@ func (m *Model) rebuildSide() tea.Cmd {
 				}
 			}
 		}
-		m.view, m.opened = first, true
+		// It shows with focus in the sidebar, a preview: nothing is marked
+		// until enter or focus moving into the main pane.
+		m.view, m.opened, m.focus, m.engaged = first, true, PaneSidebar, false
 		if first.kind == entryChannel {
 			m.last = first.path // opened, not chosen: nothing to save yet
 		}
@@ -1346,6 +1389,11 @@ func (m *Model) moveBy(delta int) tea.Cmd {
 		if r.kind == entryGroup || r.view() == m.view {
 			return nil // a section header only folds; it opens no view
 		}
+		// A preview closes the thread pane, so it never shows another
+		// channel's thread, nor marks one, while the main pane changes.
+		if m.threadOpen && m.view.kind != entryTasks {
+			m.threadOpen, m.thread, m.threadID = false, nil, 0
+		}
 		m.setView(r.view())
 		return m.loadItems(false)
 	case PaneMain:
@@ -1424,11 +1472,12 @@ func (m *Model) dropDrawnArrivals() {
 // threadReadMsg answers readThreadInbox.
 type threadReadMsg struct{ err error }
 
-// readThreadInbox marks read the unread thread inbox entries of replies
-// drawn in the thread pane, as Slack's Threads clears a thread once its
-// replies are seen. It uses the port's MarkRead in a Cmd.
+// readThreadInbox marks read the unread thread and mention inbox entries
+// of replies drawn in the thread pane, as Slack's Threads clears a thread
+// once its replies are seen. Only an engaged view marks: a sidebar preview
+// marks nothing. It uses the port's MarkRead in a Cmd.
 func (m *Model) readThreadInbox() tea.Cmd {
-	if len(m.threadInbox) == 0 || !m.threadOpen || !m.watching() {
+	if len(m.threadInbox) == 0 || !m.threadOpen || !m.watching() || !m.engaged {
 		return nil
 	}
 	if _, _, threadW := m.columns(); threadW == 0 {

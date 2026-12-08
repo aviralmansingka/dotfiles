@@ -154,8 +154,9 @@ func TestViaOnlyForOtherUsers(t *testing.T) {
 	}
 }
 
-// The mission follows a trooper's, judge's or scout's name only in a
-// cross-mission channel, where badges of two missions would collide.
+// The mission follows a captain's, trooper's, judge's or scout's name only
+// in a cross-mission channel, where badges of two missions would collide;
+// the commander and humans never get it.
 func TestMissionSuffixOnlyOutsideMissionChannels(t *testing.T) {
 	s := tempStore(t)
 	for _, ch := range []string{"general", "m/dotfiles/bus-store"} {
@@ -168,12 +169,12 @@ func TestMissionSuffixOnlyOutsideMissionChannels(t *testing.T) {
 	m := open(t, s, "aviral", 160, 45)
 	main := mainColumn(m)
 	for _, want := range []string{"trooper-bus-store-1 · bus-store  ", "judge-bus-store-2 · bus-store via ana  ",
-		"captain-bus-store  ", "commander  ", "pi-editor  "} {
+		"captain-bus-store · bus-store  ", "commander  ", "pi-editor  "} {
 		if !strings.Contains(main, want) {
 			t.Fatalf("#general lacks %q:\n%s", want, main)
 		}
 	}
-	for _, not := range []string{"captain-bus-store ·", "commander ·", "pi-editor ·"} {
+	for _, not := range []string{"commander ·", "pi-editor ·", "aviral ·"} {
 		if strings.Contains(main, not) {
 			t.Fatalf("#general has %q:\n%s", not, main)
 		}
@@ -184,6 +185,11 @@ func TestMissionSuffixOnlyOutsideMissionChannels(t *testing.T) {
 	}
 	if missionSuffix("aviral/scout-x-1", "commander") != " · x" || missionSuffix("aviral/scout-x-1", "m/r/x") != "" {
 		t.Fatal("missionSuffix")
+	}
+	// Captains get it too; the commander and humans never.
+	if missionSuffix("aviral/captain-x", "general") != " · x" || missionSuffix("aviral/captain-x", "m/r/x") != "" ||
+		missionSuffix("aviral/commander", "general") != "" || missionSuffix("aviral", "general") != "" {
+		t.Fatal("missionSuffix for captain, commander or human")
 	}
 }
 

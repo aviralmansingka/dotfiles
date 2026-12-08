@@ -19,7 +19,7 @@ func sideCells(m *Model) [][]rune {
 	sideW, _, _ := m.columns()
 	var out [][]rune
 	for _, row := range plain(m)[:m.height-1] {
-		out = append(out, []rune(row)[:sideW])
+		out = append(out, []rune(row)[:sideW-1]) // less the edge
 	}
 	return out
 }
@@ -57,7 +57,7 @@ func TestBadgeGapAndTruncation(t *testing.T) {
 			badges++
 			n := row[loc[2]:loc[3]]
 			pill := len([]rune(row[:loc[0]])) // the pill's first column
-			if pill != sideW-1-(len(n)+2) {
+			if pill != sideW-2-(len(n)+2) {
 				t.Fatalf("%dx%d row %d %q: the badge is not at the right edge", size[0], size[1], i, row)
 			}
 			if cells[pill-1] != ' ' {

@@ -655,8 +655,9 @@ func TestLivePostFromAnotherProcess(t *testing.T) {
 		t.Fatalf("the holotable did not load:\n%s", rt.frame(m))
 	}
 
-	// Select the kickoff thread and open it; note the selection and scroll.
-	for _, k := range []string{"g", "g", "t"} {
+	// Open #general (startup only previews it), then select the kickoff
+	// thread and open it; note the selection and scroll.
+	for _, k := range []string{"enter", "g", "g", "t"} {
 		rt.send(keyMsgs(k)[0])
 	}
 	var selected, root int64

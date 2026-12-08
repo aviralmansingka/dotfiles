@@ -540,7 +540,7 @@ func TestLiveTaskChangeKeepsSelection(t *testing.T) {
 	}
 	open := func() (n int) { rt.do(func() { n = m.openTaskCount() }); return n }
 	rt.do(func() { sel, cur = m.taskSel, m.mainCur })
-	if sel != "dotfiles/bus-store/S03" || open() != 8 || !strings.Contains(rt.frame(m), "Tasks                  8") {
+	if sel != "dotfiles/bus-store/S03" || open() != 8 || !strings.Contains(rt.frame(m), "Tasks                 8") {
 		t.Fatalf("selected %s; frame:\n%s", sel, rt.frame(m))
 	}
 
@@ -551,7 +551,7 @@ func TestLiveTaskChangeKeepsSelection(t *testing.T) {
 	took, ok := within(time.Second, func() bool {
 		f := rt.frame(m)
 		return strings.Contains(f, "✓ completed") && strings.Contains(f, "result Shipped live") &&
-			strings.Contains(f, "task completed by") && open() == 7 && strings.Contains(f, "Tasks                  7")
+			strings.Contains(f, "task completed by") && open() == 7 && strings.Contains(f, "Tasks                 7")
 	})
 	if !ok {
 		t.Fatalf("the live change did not appear:\n%s", rt.frame(m))

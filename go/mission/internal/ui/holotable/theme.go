@@ -19,6 +19,8 @@ type palette struct {
 	// The sidebar has its own background, like Slack's left rail. selBg is
 	// the selected sidebar row when the sidebar has focus, selDim when not.
 	sideBg, selBg, selDim color.Color
+	// sideEdge is the one-column line down the sidebar's right edge.
+	sideEdge color.Color
 	// hoverBg tints the selected message when its pane has focus, hoverDim
 	// when not.
 	hoverBg, hoverDim color.Color
@@ -50,9 +52,10 @@ func newPalette(dark bool) palette {
 		barBg:       c("#ebdbb2", "#3c3836"),
 		barFg:       c("#504945", "#a89984"),
 		pillText:    c("#fbf1c7", "#1d2021"),
-		sideBg:      c("#f2e5bc", "#252321"),
+		sideBg:      c("#f2e5bc", "#3d3a36"),
+		sideEdge:    c("#d5c4a1", "#504945"),
 		selBg:       c("#076678", "#2f5a66"),
-		selDim:      c("#d5c4a1", "#3a3633"),
+		selDim:      c("#d5c4a1", "#4f4943"),
 		hoverBg:     c("#e5d5ad", "#433d39"),
 		hoverDim:    c("#efe2c0", "#363230"),
 		badge:       c("#cc241d", "#ea6962"),

@@ -116,7 +116,7 @@ var demoSteps = []demoTask{
 		{at: 2*hr + 30*mi, typ: "claimed", by: trpHT2, until: -2*hr - 15*mi},
 		{at: 16 * mi, typ: "renewed", by: trpHT2, until: -47 * sec},
 	}},
-	{mission: "holotable-comms", step: "S04", title: "Inbox and activity views", labels: area("ui"), by: capHC, history: []demoEvent{
+	{mission: "holotable-comms", step: "S04", title: "Inbox, threads, and follows", labels: area("ui"), by: capHC, history: []demoEvent{
 		{at: 26*hr - 3*mi, typ: "created", by: capHC, needs: []string{"holotable-comms/S02", "holotable-comms/S03"}},
 	}},
 	{mission: "holotable-comms", step: "S05", title: "Jump and filters", labels: area("ui", "priority", "low"), by: capHC, history: []demoEvent{

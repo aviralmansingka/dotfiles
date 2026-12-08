@@ -101,8 +101,8 @@ func (m *Model) sync() {
 		m.mainHead = m.mainHeadLines(mainW)
 	}
 
-	setSize(&m.sideVP, sideW, bodyH-m.headH())
-	lines, start, end := m.sidebarLines(sideW)
+	setSize(&m.sideVP, sideW-1, bodyH-m.headH())
+	lines, start, end := m.sidebarLines(sideW - 1)
 	m.sideContent = lines
 	m.sideVP.SetContentLines(lines)
 	ensureVisible(&m.sideVP, start, end)
@@ -274,7 +274,24 @@ func (m *Model) composerBox(w int, body string, focused bool) []string {
 
 // sidebarPane is Slack's left rail on its own background: the workspace and
 // the acting actor, then Inbox, Tasks and the sections.
+//
+// Its last column is an edge line, so the rail reads as a rail; on the
+// header rule's row the edge continues the rule.
 func (m *Model) sidebarPane(w, h int) []string {
+	lines := m.sidebarBody(w-1, h)
+	edge := m.pal.fg(m.pal.sideEdge)
+	for i := range lines {
+		if i == m.headH()-1 {
+			lines[i] += edge.Render("─")
+		} else {
+			lines[i] += edge.Render("│")
+		}
+	}
+	return lines
+}
+
+// sidebarBody is the sidebar without its edge, w columns wide.
+func (m *Model) sidebarBody(w, h int) []string {
 	bg := m.pal.sideBg
 	focused := m.focus == PaneSidebar
 	lines := []string{
@@ -308,6 +325,18 @@ func (m *Model) sidebarLines(w int) ([]string, int, int) {
 		lines = append(lines, paint(m.sideRowText(r, w, selected), w, bg))
 	}
 	return lines, m.sideCur, m.sideCur + 1
+}
+
+// unreadText is a sidebar count: "99+" past 99, and "n+" when a channel's
+// count stopped at the read limit.
+func (m *Model) unreadText(r sideRow) string {
+	switch {
+	case r.unread > 99:
+		return "99+"
+	case r.kind == entryChannel && m.unreadMore(r.path):
+		return fmt.Sprintf("%d+", r.unread)
+	}
+	return fmt.Sprintf("%d", r.unread)
 }
 
 // sideRowText is one sidebar row's text, exactly w columns, without its
@@ -346,7 +375,7 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 	}
 	badge := ""
 	if r.unread > 0 {
-		badge = lg.NewStyle().Background(m.pal.badge).Foreground(m.pal.pillText).Bold(true).Render(fmt.Sprintf(" %d ", r.unread))
+		badge = lg.NewStyle().Background(m.pal.badge).Foreground(m.pal.pillText).Bold(true).Render(" " + m.unreadText(r) + " ")
 	} else if r.count > 0 {
 		// Board's open-task count is plain text, not an unread pill.
 		badge = m.pal.fg(m.pal.muted).Render(fmt.Sprintf("%d ", r.count))

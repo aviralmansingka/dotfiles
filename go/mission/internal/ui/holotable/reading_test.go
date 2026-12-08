@@ -90,7 +90,7 @@ func TestRootBadgesAndThreadsEntry(t *testing.T) {
 	}
 	// rootUnread itself.
 	chs := []bus.Channel{{Path: "ops", Unread: 3}, {Path: "general"}}
-	if err := rootUnread(ctx, s, "aviral", chs); err != nil || chs[0].Unread != 1 || chs[1].Unread != 0 {
+	if _, err := rootUnread(ctx, s, "aviral", chs, nil); err != nil || chs[0].Unread != 1 || chs[1].Unread != 0 {
 		t.Fatalf("rootUnread: %+v, %v", chs, err)
 	}
 }

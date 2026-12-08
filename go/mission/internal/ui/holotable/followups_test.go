@@ -128,8 +128,20 @@ func TestStartupOpensSavedOrGeneral(t *testing.T) {
 	if channelUnread(t, s, "aviral", "commander") != 1 {
 		t.Fatal("startup marked #commander")
 	}
-	// Choosing a channel saves it; the next start opens it.
+	// Hovering a channel is not choosing it: nothing is saved, and the
+	// next start opens #general again, marking nothing in bus-store.
 	selectSide(t, m, "# bus-store")
+	if st, _ := loadActorState(statePath, "aviral"); st.Last == "m/dotfiles/bus-store" {
+		t.Fatal("a hovered channel was saved as last")
+	}
+	if hovered := openIdle(t, s, "aviral", 120, 40); hovered.Location() != "#general" {
+		t.Fatalf("after a hover, startup opened %s", hovered.Location())
+	}
+	if channelUnread(t, s, "aviral", "m/dotfiles/bus-store") != 1 {
+		t.Fatal("a hovered channel was marked")
+	}
+	// Choosing it with enter saves it; the next start opens it.
+	press(m, "enter")
 	again := open(t, s, "aviral", 120, 40)
 	if again.Location() != "#m/dotfiles/bus-store" {
 		t.Fatalf("startup opened %s, want the saved last channel", again.Location())
@@ -197,7 +209,7 @@ func TestThreadDayDividers(t *testing.T) {
 	if strings.Join(labels, "|") != "Yesterday|Today" {
 		t.Fatalf("thread dividers %q:\n%s", labels, pane)
 	}
-	if !strings.Contains(pane, "captain-x  "+hhmm(yesterday)) || strings.Contains(pane, yesterday.Format("Jan 2")) {
+	if !strings.Contains(pane, "captain-x · x  "+hhmm(yesterday)) || strings.Contains(pane, yesterday.Format("Jan 2")) {
 		t.Fatalf("a header under Yesterday shows the date:\n%s", pane)
 	}
 	// The reply after the day changes starts a new group under its divider.
