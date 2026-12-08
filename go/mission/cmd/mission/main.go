@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 
 	"mission.local/prototype/internal/adapters/checks"
@@ -15,88 +16,63 @@ import (
 
 const help = `mission — work that survives the agent
 
-  mission --json list                     Agent interface: JSON, no prompts
-  mission --json steps REPO/SLUG
-  mission ui                              Optional human mission desk
-      tab moves the focus, [ and ] walk the focused pane's tabs,
-      j/k moves the selection, q quits. The mission list opens on ACTIVE:
-      the lane tabs narrow it by state: YOURS, READY, FAILED, DONE.
-  mission repo add dotfiles --checkout ~/dotfiles
-  mission new dotfiles/audit-hooks --title "Audit lifecycle hooks"
-      --goal "Document gaps" --step "Inspect current hooks"
-      --step "Propose changes" --checkpoint "S01:Does this cover the gaps?"
-  mission new                             Guided mission builder (TTY)
-  mission new dotfiles/audit-hooks --from brief.md
-  mission list | show REPO/SLUG | next [--repo REPO]
-  mission steps REPO/SLUG                  List steps, defaults and latest checks
-  mission step show REPO/SLUG S01
-  mission step edit REPO/SLUG S01 --instructions TEXT --acceptance TEXT
-      --checks nonempty-artifact,json-valid --output result.json
-      A check written advisory:<check> runs and records its verdict and log
-      but never blocks the step; a cmd: tool that is not found is inconclusive
-  mission checks                          List registered check presets
-  mission verify [REPO/SLUG]               Run checks for the current run context
-  mission claim REPO/SLUG [STEP] [--agent NAME] [--take]
-      Hold a step. A claim never expires: it is live while its run heartbeats
-      (or its pid lives on this host), stale once the beats stop, unknown when
-      it never beat, released after complete, fail, or release. A live claim
-      is refused naming its holder; a stale one is taken over and the takeover
-      is recorded on the old run; an unknown one needs --take
-  mission heartbeat [REPO/SLUG]            Beat for $MISSION_RUN; claim_lost if
-                                           another run took the step
-  mission complete REPO/SLUG STEP [--evidence REF]... [--note TEXT] [--cwd DIR]
+A STEP is S01, or REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SLUG).
+
+  mission steps [REPO[/SLUG]] [--state ready|running|failed|passed|live|stale|unknown]
+      Every step with its state, claim (live, stale for how long, unknown,
+      released), holder, harness, last checks, and next_command
+  mission create REPO/SLUG --file brief.md [--reset]
+      Make the mission, or edit its steps, checks, and checkpoints. A step that
+      already ran changes only with --reset; a hand edit to mission.md is refused
+  mission claim STEP [--agent NAME] [--take]
+      A claim never expires: live while its run heartbeats (or its pid lives on
+      this host), stale once the beats stop, unknown when it never beat,
+      released after complete, fail, or release. A live claim is refused
+      naming its holder; a stale one is taken over and recorded on the old
+      run; an unknown one needs --take. A run that lost its claim gets
+      claim_lost and must stop
+  mission release STEP [--note TEXT]
+  mission complete STEP [--evidence REF]... [--note TEXT] [--cwd DIR]
       Run the step's declared checks; complete only if every required one
       passes. A failure is logged on the run and the claim is kept. Without a
-      claim this is the owner's direct path
-  mission release REPO/SLUG [STEP] [--note TEXT]
-  mission fail REPO/SLUG [STEP] --note TEXT
-  mission pickup --repo dotfiles --agent scout   Claim the next ready step
+      claim this is the owner's direct path. A check written advisory:<check>
+      records its verdict but never blocks; a missing cmd: tool is inconclusive
+  mission fail STEP --note TEXT
+  mission reopen STEP                      A failed step becomes ready again
+  mission review STEP accept|revise --note TEXT
+      Decide the checkpoint after STEP. The decision is bound to the evidence
+      hash; changed evidence reopens the review for a fresh look
+  mission cancel REPO/SLUG --note TEXT     Release any claim and retire the mission
   mission run REPO/SLUG --agent worker --cwd WORKTREE -- COMMAND ARGS...
       Claims, heartbeats while the child lives, completes on a clean exit,
       and releases a claim whose process exits without completing
+  mission heartbeat [REPO/SLUG]            Beat for $MISSION_RUN
+  mission progress REPO/SLUG --status working --summary TEXT --event-id ID
+      [--actor TROOPER] [--next TEXT] [--blocker TEXT] [--evidence PATH]
+  mission verify [REPO/SLUG]               Run checks for $MISSION_RUN
+  mission checks                           List registered check presets
+  mission repo add dotfiles --checkout ~/dotfiles
   mission workspace REPO/SLUG [--base main] [--root PATH | --cwd EXISTING_WORKTREE]
   mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE
       --workspace ID --pane ID
-  mission progress REPO/SLUG --status working --summary TEXT --event-id ID
-      [--actor TROOPER] [--next TEXT] [--blocker TEXT]
-      [--evidence artifacts/001/result.md]
-                                           --actor also records one trooper
-                                           report on the run
-  mission plan REPO/SLUG [--mux rex]       Read-only launch description: army
-      session and window labels, captain argv and brief, worktree, ack token
-  mission deploy REPO/SLUG [--mux rex]     Seat the mission: army session, its
-      captain window, and the mission-<slug> session; a repeat focuses the seat
-  mission launch REPO/SLUG                 Reserve one launch; adapters only
-  mission launch REPO/SLUG --ack           Record the plan's ack token: the
-      seats exist. It never replaces the reserved launch intent
-  mission launch REPO/SLUG --release --launch-id ID
-                                           Drop a failed launch intent
-  mission finish|record|abandon            Deprecated: complete and release.
-      --owner and MISSION_TOKEN are accepted and ignored for one release
-  mission ask REPO/SLUG --text TEXT [--step S02] [--attempt ID] [--kind decision]
-                                           One durable question for the commander
-  mission ask --list REPO/SLUG             Pending and delivered asks
-  mission show REPO/SLUG                    Record plus revision, pending_review,
-      next_command                         one stable line for the owner
-  mission checkpoint accept|revise REPO/SLUG [C01] --note TEXT [--actor NAME]
-      Owner decision; no revision needed; --actor defaults to git user.name
-  mission checkpoint REPO/SLUG --id C01 --decision accept --human --actor NAME
-      --note TEXT [--revision N]           Legacy flag form, one release
-  mission review reopen REPO/SLUG [C01] --note TEXT
-      Rebind a review after its evidence changed
-  mission retry REPO/SLUG | repair REPO/SLUG
-                                           Retry reopens a failed step; repair
-      replays an interrupted step edit and re-admits orphaned runs
-  mission close REPO/SLUG [--note TEXT] [--force]
-                                           Retire the record; refuses open work
-  mission demo --vault ./demo-vault         Seed isolated, simulated records
-  mission render --view overview|attempts|activity|steps
-      [--filter ACTIVE|YOURS|READY|FAILED|DONE]
-      [--handle REPO/SLUG] [--width 128] [--height 42] [--color]
+  mission ask REPO/SLUG --text TEXT [--step S02] [--kind decision]
+  mission ask --list REPO/SLUG
+  mission plan | deploy REPO/SLUG [--mux rex]
+  mission launch REPO/SLUG [--ack | --release --launch-id ID]
+  mission ui                               Optional human mission desk
+  mission render --view overview|attempts|activity|steps [--handle REPO/SLUG]
+  mission demo --vault ./demo-vault        Seed isolated, simulated records
+
+Old names keep working for one release and print their replacement on stderr:
+  new, step edit → create; list, show, next, step show → steps;
+  record, finish → complete; pickup → claim; abandon → release;
+  retry → reopen; checkpoint, review reopen → review; close → cancel;
+  repair → create. --owner and MISSION_TOKEN are accepted and ignored.
 
 ` + busHelp + `
 Global: --vault PATH (default $MISSION_VAULT or ~/vault), --json, --as PROFILE
-All data commands return one JSON envelope. No command specified: list missions.
+Data commands print one readable line per result in a terminal and one JSON
+envelope (with next_command) otherwise. No command specified: list missions.
 --json guarantees JSON on stdout, even in a terminal, and disables prompts.
 With --json, ui/render return the underlying mission records (use --handle
 to select one). Human terminal rendering requires ui/render without --json.
@@ -105,7 +81,11 @@ The run wrapper supplies these plus MISSION_ARTIFACT, MISSION_BRIEF, MISSION_STE
 Use --kind implementation for writers; run requires an existing linked worktree.
 `
 
-func emit(v any, e error) int {
+var humanOutput = false
+
+func emit(v any, e error) int { return emitTo(os.Stdout, v, e, humanOutput) }
+
+func emitTo(w io.Writer, v any, e error, human bool) int {
 	out := map[string]any{"ok": e == nil}
 	code := 0
 	if e != nil {
@@ -128,7 +108,13 @@ func emit(v any, e error) int {
 	} else {
 		out["data"] = v
 	}
-	enc := json.NewEncoder(os.Stdout)
+	if human {
+		for _, line := range humanLines(v, e) {
+			fmt.Fprintln(w, line)
+		}
+		return code
+	}
+	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(out); err != nil {
 		return 1
@@ -155,6 +141,8 @@ func execute(argv []string) int {
 		fmt.Print(help)
 		return 0
 	}
+	humanOutput = !a.Has("json") && platform.Terminal()
+	aliasNote(cmd, a)
 	// Agents get a useful read-only response by default. Charm is explicitly opt-in.
 	if cmd == "" {
 		cmd = "list"
@@ -222,7 +210,13 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 	case "checks":
 		return cmdChecks(a, s)
 	case "steps":
-		return cmdSteps(a, s)
+		return cmdBoard(a, s)
+	case "create":
+		return cmdCreate(a, s)
+	case "reopen":
+		return cmdReopen(a, s)
+	case "cancel":
+		return cmdCancel(a, s)
 	case "step":
 		return cmdStep(a, s)
 	case "verify":
@@ -262,7 +256,7 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 	case "checkpoint":
 		return cmdCheckpoint(a, s)
 	case "review":
-		return cmdReview(a, s)
+		return cmdReviewStep(a, s)
 	case "close":
 		return cmdClose(a, s)
 	case "retry":

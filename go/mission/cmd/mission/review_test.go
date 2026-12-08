@@ -52,11 +52,11 @@ func TestDecisionErrorListsEveryRequirement(t *testing.T) {
 	s, h, _, r := pendingFixture(t)
 	_, e := s.decide(decisionRequest{Handle: h, ID: "C01", Decision: "accept", Actor: "aviral"})
 	wantCode(t, e, "note_required")
-	if !strings.Contains(e.Error(), "--note TEXT") || !strings.Contains(e.Error(), "mission checkpoint accept "+h+" C01 --note") {
+	if !strings.Contains(e.Error(), "--note TEXT") || !strings.Contains(e.Error(), "mission review "+h+" C01 accept --note") {
 		t.Fatalf("one error did not list the requirement and the example: %v", e)
 	}
 	msg := requirementMessage(h, "C01", "accept", []string{"--note TEXT", "--actor NAME"})
-	if !strings.Contains(msg, "--note TEXT") || !strings.Contains(msg, "--actor NAME") || !strings.Contains(msg, "mission checkpoint accept") {
+	if !strings.Contains(msg, "--note TEXT") || !strings.Contains(msg, "--actor NAME") || !strings.Contains(msg, "mission review") {
 		t.Fatalf("combined requirement message is incomplete: %s", msg)
 	}
 	if r.State.Checkpoints["C01"].Status != "pending" {
@@ -73,7 +73,7 @@ func TestShowEmitsRevisionPendingReviewNextCommand(t *testing.T) {
 	if v.PendingReview == nil || v.PendingReview.ID != "C01" || v.PendingReview.Question != "Proceed?" || v.PendingReview.Evidence != "artifacts/001/result.md" {
 		t.Fatalf("pending_review mismatch: %+v", v.PendingReview)
 	}
-	if v.NextCommand == nil || !strings.HasPrefix(*v.NextCommand, "mission checkpoint accept "+h+" C01 --note") {
+	if v.NextCommand == nil || !strings.HasPrefix(*v.NextCommand, "mission review "+h+" S01 accept --note") {
 		t.Fatalf("next_command mismatch: %v", v.NextCommand)
 	}
 }
@@ -116,7 +116,7 @@ func TestReviewReopenRebindsEvidence(t *testing.T) {
 	result(t, s, c, "Fixed evidence\n")
 	_, e := s.decide(decisionRequest{Handle: h, ID: "C01", Decision: "accept", Note: "Reviewed", Actor: "aviral"})
 	wantCode(t, e, "evidence_changed")
-	if !strings.Contains(e.Error(), "mission review reopen "+h+" C01") {
+	if !strings.Contains(e.Error(), "mission review "+h+" C01 accept") {
 		t.Fatalf("evidence error does not name the repair: %v", e)
 	}
 	reopened, e := s.reopen(h, "C01", "Refreshed after the worker fix")

@@ -61,14 +61,14 @@ test("a waiting review never blocks a worker tool and only stops finish", () => 
     mission: { checkpoints: [{ id: "C01", question: "Is the result right?" }] },
     state: { status: "waiting", pending_checkpoint: "C01", checkpoints: { C01: { status: "pending", evidence: "artifacts/001/result.md" } } },
     pending_review: { id: "C01", question: "Is the result right?", evidence: "artifacts/001/result.md" },
-    next_command: 'mission checkpoint accept dotfiles/reviewed C01 --note "Reviewed the evidence"',
+    next_command: 'mission review dotfiles/reviewed S01 accept --note "Reviewed the evidence"',
   };
   const current = { record };
   for (const toolName of ["bash", "edit", "write"])
     assert.equal(missionToolBlock({ toolName, current }), undefined, `${toolName} passes during a review`);
   const blocked = missionToolBlock({ toolName: "mission", action: "finish", current });
   assert.match(blocked, /Review C01 is waiting/);
-  assert.match(blocked, /mission checkpoint accept dotfiles\/reviewed C01/);
+  assert.match(blocked, /mission review dotfiles\/reviewed S01 accept/);
   assert.equal(missionToolBlock({ toolName: "mission", action: "status", current }), undefined);
   assert.equal(missionToolBlock({ toolName: "mission", action: "finish", current: null }), undefined);
   // A record without the derived field still resolves the stored review.
@@ -77,7 +77,7 @@ test("a waiting review never blocks a worker tool and only stops finish", () => 
   delete stored.next_command;
   const fallback = missionToolBlock({ toolName: "mission", action: "finish", current: { record: stored } });
   assert.match(fallback, /Review C01 is waiting/);
-  assert.match(fallback, /mission checkpoint accept dotfiles\/reviewed C01/);
+  assert.match(fallback, /mission review dotfiles\/reviewed C01 accept/);
 });
 
 test("a failed tracking record never stops reads and bash", () => {
@@ -710,7 +710,7 @@ test("the driver answers a status prompt from the ledger and steers a step edit 
   // An edit while the attempt runs is refused, never forced: the driver must end
   // the attempt before the human's change can land.
   await assert.rejects(b.action(f.ctx,{action:"edit",handle:f.handle,step:"S02",acceptance:"Reviewed mid-flight"},"edit-busy"),/busy/);
-  assert.equal((await b.call(["steps",f.handle])).find(v=>v.step.id==="S02").step.acceptance??"","");
+  assert.equal((await b.call(["show",f.handle])).mission.steps.find(v=>v.id==="S02").acceptance??"","");
   // The driver passes the running step, then reads the mission as ready.
   await b.action(f.ctx,{action:"finish",summary:"Hooks attached"});
   await b.settled(f.ctx,{aborted:false,outcome:"completed"});
@@ -725,10 +725,11 @@ test("the driver answers a status prompt from the ledger and steers a step edit 
   const revision=ready.state.revision;
   const edited=await b.action(f.ctx,{action:"edit",handle:f.handle,step:"S02",acceptance:"Reviewed mid-flight",revision});
   assert.equal(edited.state.revision,revision+1);
-  assert.equal((await b.action(f.ctx,{action:"steps",handle:f.handle})).find(v=>v.step.id==="S02").step.acceptance,"Reviewed mid-flight");
+  assert.equal((await b.call(["show",f.handle])).mission.steps.find(v=>v.id==="S02").acceptance,"Reviewed mid-flight");
+  assert.equal((await b.action(f.ctx,{action:"steps",handle:f.handle})).find(v=>v.step==="S02").state,"ready");
   // A stale revision is refused instead of overwriting the newer write.
   await assert.rejects(b.action(f.ctx,{action:"edit",handle:f.handle,step:"S02",acceptance:"Overwritten by a stale write",revision},"edit-stale"),/revision_conflict/);
-  assert.equal((await b.action(f.ctx,{action:"steps",handle:f.handle})).find(v=>v.step.id==="S02").step.acceptance,"Reviewed mid-flight");
+  assert.equal((await b.call(["show",f.handle])).mission.steps.find(v=>v.id==="S02").acceptance,"Reviewed mid-flight");
   // Admin: a failed step goes back to pending through the existing retry command.
   assert.equal((await b.action(f.ctx,{action:"next"})).step.id,"S02");
   await b.action(f.ctx,{action:"fail",summary:"Recovery needs a different approach"});
@@ -737,7 +738,7 @@ test("the driver answers a status prompt from the ledger and steers a step edit 
   assert.equal(failed.state.status,"failed");
   assert.match(failed.summary.join("\n"),/Current step S02 \(Implement recovery\) is failed\./);
   assert.equal((await b.action(f.ctx,{action:"retry",handle:f.handle})).state.status,"ready");
-  assert.equal((await b.call(["steps",f.handle])).find(v=>v.step.id==="S02").status,"pending");
+  assert.equal((await b.call(["steps",f.handle])).find(v=>v.step==="S02").state,"ready");
 });
 
 test("an attached seat is a captain when it answers a launch intent", needsCLI, async t=>{
@@ -1197,7 +1198,7 @@ test("Pi factory callbacks complete on finish and block only finish at a review"
   const finishBlock=await events.tool_call({toolName:"mission",input:{action:"finish"}},ctx);
   assert.equal(finishBlock.block,true);
   assert.match(finishBlock.reason,/Review C01 is waiting/);
-  assert.match(finishBlock.reason,/mission checkpoint accept /);
+  assert.match(finishBlock.reason,/mission review /);
   assert.equal(await events.tool_call({toolName:"mission",input:{action:"status"}},ctx),undefined);
   // /missions opens the Go desk in a Rex block and draws no picker of its own,
   // even while a review is waiting: the desk, not this pop-up, selects missions.
@@ -1693,7 +1694,7 @@ test("a missing handle yields the error row instead of a throw", () => {
 test("a review decision carries one stable command with no revision", () => {
   const record = waitingRecord();
   assert.deepEqual(checkpointArgs("dotfiles/mission-panel", record, { decision: "accept", note: "Layout reviewed" }),
-    ["checkpoint", "accept", "dotfiles/mission-panel", "C01", "--note", "Layout reviewed"]);
+    ["review", "dotfiles/mission-panel", "C01", "accept", "--note", "Layout reviewed"]);
   // The panel's own note names the surface that recorded the decision.
   const revise = checkpointArgs("dotfiles/mission-panel", record, { decision: "revise" });
   assert.match(revise[revise.indexOf("--note") + 1], /Revision requested in the Pi mission panel/);
@@ -1822,6 +1823,6 @@ test("a session that is not the commander drains nothing", async t => {
 test("a decision ask renders the checkpoint command", () => {
   assert.equal(askMessage([{ handle: "dotfiles/x", step: "S02", kind: "decision", text: "Accept the migration plan?" }]),
     "[mission dotfiles/x · S02 · decision] Accept the migration plan?\n" +
-    'Answer with: mission checkpoint accept|revise dotfiles/x C01 --note "…"');
-  assert.doesNotMatch(askMessage([{ handle: "dotfiles/x", step: "S02", kind: "blocked", text: "Stuck." }]), /checkpoint/);
+    'Answer with: mission review dotfiles/x S02 accept|revise --note "…"');
+  assert.doesNotMatch(askMessage([{ handle: "dotfiles/x", step: "S02", kind: "blocked", text: "Stuck." }]), /mission review/);
 });

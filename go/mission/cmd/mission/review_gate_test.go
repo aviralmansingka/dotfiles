@@ -9,7 +9,7 @@ func TestReviewGateNamesTheDecision(t *testing.T) {
 	s, h, _, _ := pendingFixture(t)
 	_, e := s.claim(h, "", runSpec{Actor: "worker"})
 	wantCode(t, e, "review_pending")
-	if !strings.Contains(e.Error(), "mission checkpoint accept "+h+" C01 --note") {
+	if !strings.Contains(e.Error(), "mission review "+h+" S01 accept --note") {
 		t.Fatalf("gate error does not name the decision line: %v", e)
 	}
 }
@@ -18,7 +18,7 @@ func TestFinishRefusesWhileReviewPending(t *testing.T) {
 	s, h, c, _ := pendingFixture(t)
 	_, e := s.finish(h, missionAttemptID(), false, "")
 	wantCode(t, e, "review_pending")
-	if !strings.Contains(e.Error(), "mission checkpoint accept "+h+" C01 --note") {
+	if !strings.Contains(e.Error(), "mission review "+h+" C01 accept --note") {
 		t.Fatalf("finish error does not name the decision line: %v", e)
 	}
 	// The attempt that opened the review remains a no-op, so settlement is safe.

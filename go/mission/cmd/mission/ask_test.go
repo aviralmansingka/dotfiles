@@ -93,7 +93,7 @@ func TestAskRefusesAClosedMission(t *testing.T) {
 	must(t, e)
 	_, e = askCmd(t, s, h, "--text", "Can I reopen this?", "--json")
 	wantCode(t, e, "closed_mission")
-	if !strings.Contains(e.Error(), "mission new dotfiles/NAME") {
+	if !strings.Contains(e.Error(), "mission create dotfiles/NAME") {
 		t.Fatalf("the refusal does not offer the new-mission hint: %v", e)
 	}
 	if asks := asksOf(t, s, h); len(asks) != 0 {

@@ -60,7 +60,13 @@ func reviewOf(r mission.Record) *pendingReview {
 // nextCommand is the one command that advances the mission now, or nil.
 func nextCommand(r mission.Record) *string {
 	if pr := reviewOf(r); pr != nil {
-		line := decisionLine(r.Handle, pr.ID, "accept", "")
+		step := pr.ID
+		for _, cp := range r.Mission.Checkpoints {
+			if cp.ID == pr.ID {
+				step = cp.After
+			}
+		}
+		line := reviewLine(r.Handle, step, "accept", "")
 		return &line
 	}
 	return nil
@@ -96,7 +102,7 @@ func decisionLine(h, id, decision, note string) string {
 	if strings.TrimSpace(note) == "" {
 		note = "Reviewed the evidence"
 	}
-	return fmt.Sprintf("mission checkpoint %s %s %s --note %q", decision, h, id, note)
+	return fmt.Sprintf("mission review %s %s %s --note %q", h, id, decision, note)
 }
 
 // defaultActor resolves the attestation name. Git's configured user wins, then
@@ -164,7 +170,7 @@ func reviewTarget(r mission.Record, given string, decision string) (string, erro
 				return given, nil
 			}
 		}
-		return "", mission.Problem("review_not_pending", "%s is not pending; inspect the mission with:\n  mission show %s", given, r.Handle)
+		return "", mission.Problem("review_not_pending", "%s is not pending; inspect the mission with:\n  mission steps %s", given, r.Handle)
 	}
 	switch {
 	case len(ids) == 1:
@@ -181,7 +187,7 @@ func reviewTarget(r mission.Record, given string, decision string) (string, erro
 	if pending != "" {
 		pr = " " + pending
 	}
-	return "", mission.Problem("review_not_pending", "no review is pending%s; inspect the mission with:\n  mission show %s", pr, r.Handle)
+	return "", mission.Problem("review_not_pending", "no review is pending%s; inspect the mission with:\n  mission steps %s", pr, r.Handle)
 }
 
 // decide records one owner decision. Revision is a legacy conflict check, not
@@ -237,7 +243,7 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 				out = decisionOutcome{Already: true}
 				return mission.ErrNoWrite
 			}
-			return mission.Problem("review_not_pending", "review %s is no longer pending; inspect the mission with:\n  mission show %s", id, r.Handle)
+			return mission.Problem("review_not_pending", "review %s is no longer pending; inspect the mission with:\n  mission steps %s", id, r.Handle)
 		}
 		if req.Revision > 0 && r.State.Revision != req.Revision {
 			return mission.Problem("revision_conflict", "expected revision %d, current %d", req.Revision, r.State.Revision)
@@ -248,7 +254,7 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 			return e
 		}
 		if mission.Digest(b) != r.State.SpecHash {
-			return mission.Problem("brief_changed", "the mission brief changed after the review opened; inspect it with:\n  mission show %s", r.Handle)
+			return mission.Problem("brief_changed", "the mission brief changed after the review opened; inspect it with:\n  mission steps %s", r.Handle)
 		}
 		p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, cs.Evidence)
 		if e != nil {
@@ -256,11 +262,11 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 		}
 		b, e = os.ReadFile(p)
 		if e != nil || mission.Digest(b) != cs.Hash {
-			return mission.Problem("evidence_changed", "the reviewed evidence changed; refresh the review with:\n  mission review reopen %s %s --note \"Refreshed after the worker fix\"", r.Handle, id)
+			return mission.Problem("evidence_changed", "the reviewed evidence changed; look at it and decide again with:\n  mission review %s %s accept --note \"Reviewed the new evidence\"", r.Handle, id)
 		}
 		if req.Decision == "accept" {
 			if a, e := mission.FindAttempt(&r.State, cs.Attempt); e == nil && len(a.Verifications) > 0 && !s.verified(*r, *a) {
-				return mission.Problem("evidence_changed", "checked input or verification evidence changed since this result; refresh the review with:\n  mission review reopen %s %s --note \"Refreshed after the worker fix\"", r.Handle, id)
+				return mission.Problem("evidence_changed", "checked input or verification evidence changed since this result; look at it and decide again with:\n  mission review %s %s accept --note \"Reviewed the new evidence\"", r.Handle, id)
 			}
 		}
 		cs.Actor = actor

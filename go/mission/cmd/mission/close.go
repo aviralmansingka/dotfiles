@@ -29,7 +29,7 @@ func requireOpen(r mission.Record) error {
 	if r.State.Status != closedStatus {
 		return nil
 	}
-	return mission.Problem("closed", "mission %s is closed; start a new mission with:\n  mission new %s/NAME --title TITLE --goal GOAL --step STEP", r.Handle, r.Mission.Repo)
+	return mission.Problem("closed", "mission %s is closed; start a new mission with:\n  mission create %s/NAME --file BRIEF", r.Handle, r.Mission.Repo)
 }
 
 // unfinishedSteps lists the defined steps the ledger has not passed yet.

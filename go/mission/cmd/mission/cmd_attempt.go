@@ -18,8 +18,10 @@ func handleArg(a platform.Args) string {
 	return platform.Fallback(a.At(1), os.Getenv("MISSION_HANDLE"))
 }
 
+var stderr io.Writer = os.Stderr
+
 func deprecated(old, replacement string) {
-	fmt.Fprintf(os.Stderr, "mission: %s is deprecated and will be removed next release; use: %s\n", old, replacement)
+	fmt.Fprintf(stderr, "mission: %s is deprecated and will be removed next release; use: %s\n", old, replacement)
 }
 
 func cmdProgress(a platform.Args, s *App) (any, error) {
@@ -68,20 +70,34 @@ func ownerFlag(a platform.Args, replacement string) {
 
 func cmdComplete(a platform.Args, s *App) (any, error) {
 	ownerFlag(a, "mission complete REPO/SLUG STEP")
-	return s.complete(handleArg(a), a.At(2), completeReq{Run: runArg(a), Evidence: a.Flags["evidence"], Note: a.Get("note"), Actor: a.Get("actor"), Cwd: a.Get("cwd")})
+	h, step, _ := stepArgs(a)
+	return s.complete(h, step, completeReq{Run: runArg(a), Evidence: a.Flags["evidence"], Note: a.Get("note"), Actor: a.Get("actor"), Cwd: a.Get("cwd")})
 }
 
 func cmdFinish(cmd string, a platform.Args, s *App) (any, error) {
 	if cmd == "fail" {
 		ownerFlag(a, "mission fail REPO/SLUG STEP --note TEXT")
-		return s.fail(handleArg(a), a.At(2), runArg(a), a.Get("note"))
+		h, step, _ := stepArgs(a)
+		return s.fail(h, step, runArg(a), a.Get("note"))
 	}
 	return cmdComplete(a, s)
 }
 
 func cmdRelease(a platform.Args, s *App) (any, error) {
-	return s.release(handleArg(a), a.At(2), runArg(a), a.Get("note"))
+	h, step, _ := stepArgs(a)
+	return s.release(h, step, runArg(a), a.Get("note"))
 }
+
+func cmdReopen(a platform.Args, s *App) (any, error) {
+	h, step, _ := stepArgs(a)
+	r, e := s.reopenStep(h, step)
+	if e != nil {
+		return nil, e
+	}
+	return viewOf(r), nil
+}
+
+func cmdCancel(a platform.Args, s *App) (any, error) { return s.cancel(a.At(1), a.Get("note")) }
 
 func cmdRetry(a platform.Args, s *App) (any, error) { return s.retry(a.At(1)) }
 

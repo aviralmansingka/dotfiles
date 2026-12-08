@@ -86,7 +86,7 @@ func TestAdvisoryPrefixAcceptedByStepEditAndNewFrom(t *testing.T) {
 }
 
 func TestHelpListsCompleteAndClaims(t *testing.T) {
-	for _, want := range []string{"mission complete REPO/SLUG STEP [--evidence REF]...", "--take", "advisory:", "MISSION_TOKEN are accepted and ignored"} {
+	for _, want := range []string{"mission complete STEP [--evidence REF]...", "--take", "advisory:", "MISSION_TOKEN are accepted and ignored"} {
 		if !strings.Contains(help, want) {
 			t.Fatalf("help misses %q", want)
 		}

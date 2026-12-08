@@ -6,7 +6,8 @@ import (
 )
 
 func cmdClaim(a platform.Args, s *App) (any, error) {
-	return s.claim(a.At(1), a.At(2), runSpec{Actor: platform.Fallback(a.Get("agent"), defaultActor()), SessionID: a.Get("session-id"), Cwd: a.Get("cwd"), Take: a.Has("take")})
+	h, step, _ := stepArgs(a)
+	return s.claim(h, step, runSpec{Actor: platform.Fallback(a.Get("agent"), defaultActor()), SessionID: a.Get("session-id"), Cwd: a.Get("cwd"), Take: a.Has("take")})
 }
 
 func cmdPickup(a platform.Args, s *App) (any, error) {

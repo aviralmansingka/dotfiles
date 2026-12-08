@@ -198,5 +198,6 @@ func recordArtifact(st mission.Step, note, actor string) string {
 }
 
 func cmdRecord(a platform.Args, s *App) (any, error) {
-	return s.complete(a.At(1), a.At(2), completeReq{Evidence: a.Flags["evidence"], Note: a.Get("note"), Actor: a.Get("actor"), Cwd: a.Get("cwd")})
+	h, step, _ := stepArgs(a)
+	return s.complete(h, step, completeReq{Evidence: a.Flags["evidence"], Note: a.Get("note"), Actor: a.Get("actor"), Cwd: a.Get("cwd")})
 }

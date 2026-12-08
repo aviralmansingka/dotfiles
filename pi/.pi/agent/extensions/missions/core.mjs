@@ -161,7 +161,7 @@ export function missionToolBlock({ toolName, action, current = null, tracked = t
   const record = current?.record;
   const review = pendingReviewOf(record);
   if (review && toolName === "mission" && action === "finish") {
-    const next = record?.next_command || `mission checkpoint accept ${record?.handle} ${review.id} --note "Reviewed the evidence"`;
+    const next = record?.next_command || `mission review ${record?.handle} ${review.id} accept --note "Reviewed the evidence"`;
     return `Review ${review.id} is waiting. Decide with: ${next}`;
   }
   if (INSPECTION_TOOLS.has(toolName)) return undefined;
@@ -965,7 +965,7 @@ export function askLine(ask) {
  *  render no command. */
 export function askAnswer(ask) {
   return ask.kind === "decision"
-    ? `Answer with: mission checkpoint accept|revise ${ask.handle} C01 --note "…"`
+    ? `Answer with: mission review ${ask.handle} ${ask.step} accept|revise --note "…"`
     : null;
 }
 
