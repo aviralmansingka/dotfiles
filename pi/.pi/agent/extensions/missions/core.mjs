@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, realpathSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, realpathSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -36,12 +36,9 @@ export function driverTask(handle, launchID) {
 
 /** One judge subagent's task. The judge works on the artifact, not on code: it
  *  reads the result, runs the CLI check run itself, and records the verdict with
- *  reasons in the attempt's existing progress fields. The attempt token reaches
- *  the judge only as the private capability file path `capability`, never as a
- *  credential in this prompt. */
-export function judgeTask({ handle, attempt, step, artifact, evidence, acceptance, checks, capability, vault, binary = "mission", cwd }) {
+ *  reasons in the attempt's existing progress fields. */
+export function judgeTask({ handle, attempt, step, artifact, evidence, acceptance, checks, vault, binary = "mission", cwd }) {
   const cli = `"${binary}" --json --vault "${vault}"`;
-  const token = `--token "$(cat '${capability}')"`;
   return [
     `You are the judge for step ${step} of mission ${handle}. You are independent of the work subagent that produced the artifact. You edit no file and you write no step artifact.`,
     "",
@@ -51,10 +48,10 @@ export function judgeTask({ handle, attempt, step, artifact, evidence, acceptanc
     "",
     "1. Read the artifact in full. Judge it against the acceptance criteria, not against the subagent's summary.",
     "2. Run the CLI checks yourself:",
-    `   ${cli} verify ${handle} --attempt ${attempt} ${token}`,
+    `   ${cli} verify ${handle} --attempt ${attempt}`,
     "3. Read the verification it returns: every check verdict, its summary, and the evidence paths under the attempt's artifacts directory.",
     "4. Record your verdict with reasons as the attempt's progress, citing the artifact and the check logs you read:",
-    `   ${cli} progress ${handle} --attempt ${attempt} ${token} --event-id judge-${attempt} --status ready --summary "verdict: pass — <reasons>" --evidence ${evidence}`,
+    `   ${cli} progress ${handle} --attempt ${attempt} --event-id judge-${attempt} --status ready --summary "verdict: pass — <reasons>" --evidence ${evidence}`,
     "   A failed verdict records --status blocked --blocker \"<what must change>\" instead of --status ready. A passing verdict must still name what you checked.",
     "5. Return the same verdict as your final message: the decision, the reasons, and the check evidence you relied on. Report no progress on the step's behalf otherwise, do not call finish, and change no repository file.",
     "",
@@ -390,28 +387,6 @@ export class MissionBridge {
     const file = this.key(ctx), temp = file + "." + randomUUID();
     writeFileSync(temp, JSON.stringify(this.hint), { mode: 0o600 }); renameSync(temp, file);
   }
-  /** One judge subagent's one-shot capability: the directory holds this attempt's
-   *  token in a 0600 file, so the judge can run the CLI checks and record its
-   *  verdict while the credential never enters a prompt, a tool result, or a
-   *  child's environment. The driver hands over the path only. */
-  judgeDir(ctx) { return join(this.cacheDir, "judges", hash(this.vault + "\0" + ctx.sessionManager.getSessionId())); }
-  judgeCapability(ctx, attempt) {
-    const dir = this.judgeDir(ctx);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const file = join(dir, attempt + ".token");
-    writeFileSync(file, this.hint.token, { mode: 0o600 });
-    return file;
-  }
-  /** Drop the judge capabilities of one attempt, or every stale one at a session
-   *  start. A leftover file only outlives a crash; the next session clears it. */
-  releaseJudgeCapabilities(ctx, attempt) {
-    const dir = this.judgeDir(ctx);
-    if (!existsSync(dir)) return;
-    for (const name of readdirSync(dir)) {
-      if (attempt && name !== attempt + ".token") continue;
-      try { rmSync(join(dir, name), { force: true }); } catch { /* the next session start retries */ }
-    }
-  }
   /** One file, one write, one rename: a reader never sees a half-written
    *  request, and the desk and this extension can both read at any moment. */
   writeJSON(file, value) {
@@ -420,10 +395,9 @@ export class MissionBridge {
     writeFileSync(temp, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
     renameSync(temp, file);
   }
-  async call(args, token) {
+  async call(args) {
     const env = { ...this.env };
     for (const key of Object.keys(env)) if (key.startsWith("MISSION_")) delete env[key];
-    if (token) env.MISSION_TOKEN = token;
     let stdout;
     try { stdout = await this.run(this.binary, ["--json", "--vault", this.vault, ...args], { env }); }
     catch (e) { stdout = e.stdout; if (!stdout) throw new Error("Mission CLI unavailable: " + e.message); }
@@ -478,9 +452,6 @@ export class MissionBridge {
     this.hint = JSON.parse(readFileSync(file, "utf8"));
     if (this.hint.session !== ctx.sessionManager.getSessionId() || this.hint.vault !== this.vault)
       throw new Error("Mission credential cache identity mismatch");
-    // A judge capability belongs to one turn: at a session start every one of
-    // them is stale, and the token stays in this session's cache alone.
-    this.releaseJudgeCapabilities(ctx);
     await this.assertSurface(ctx);
     await this.flush(ctx);
     return this.current(ctx);
@@ -516,16 +487,17 @@ export class MissionBridge {
     // holds the claim continues too: autonomy follows ownership, not how the
     // session arrived. PI_SUBAGENT_AGENT keeps the answer for a worker the old
     // spawn path started.
-    this.hint ||= { handle, token: randomUUID() + randomUUID(), session: ctx.sessionManager.getSessionId(), vault: this.vault, outbox: [],
+    this.hint ||= { handle, session: ctx.sessionManager.getSessionId(), vault: this.vault, outbox: [],
       autoContinue: Boolean(launchID) || this.env.PI_SUBAGENT_AGENT === "mission-worker" };
-    // Persist the capability BEFORE claiming, so a crash can replay attach.
+    // Persist the hint BEFORE claiming, so a crash can replay attach.
     this.save(ctx);
     try {
       const args = ["attach", handle, "--session-id", ctx.sessionManager.getSessionId(), "--session-file", ctx.sessionManager.getSessionFile() || "",
         "--cwd", ctx.cwd, "--workspace", surface.workspace, "--pane", surface.pane,
         "--agent", agent || (launchID ? CAPTAIN_AGENT : WORKER_AGENT)];
+      if (this.env.MISSION_RUN) args.push("--attempt", this.env.MISSION_RUN);
       if (launchID) args.push("--launch-id", launchID);
-      const c = await this.call(args, this.hint.token);
+      const c = await this.call(args);
       this.expectedAttachment = true;
       this.hint.attempt = c.attempt.id; this.hint.launchID = launchID;
       // The claim the CLI just rendered is the ledger's answer, so it is also
@@ -625,7 +597,7 @@ export class MissionBridge {
       args.push("--status", r.status, "--summary", r.summary);
       if (r.next) args.push("--next", r.next);
       if (r.blocker) args.push("--blocker", r.blocker);
-      return this.call(args, this.hint.token);
+      return this.call(args);
     }
     const e = item.event;
     const args = ["hook", e.type, "--handle", this.hint.handle, "--attempt", item.attempt, "--event-id", e.id,
@@ -633,7 +605,7 @@ export class MissionBridge {
     if (e.tool) args.push("--tool", e.tool);
     if (e.model) args.push("--model", e.model);
     if (e.quiescent) args.push("--quiescent");
-    return this.call(args, this.hint.token);
+    return this.call(args);
   }
   /** Record one finished trooper. The report queues in the same outbox as the
    *  lifecycle hooks and flushes at once, so a reload replays an unacknowledged
@@ -907,17 +879,16 @@ export class MissionBridge {
     // an attempt the ledger does not list.
     const attempt = current.attempt.id;
     // The judge reads the artifact, runs the check run itself, and records its
-    // verdict. Its capability is a file path; the token stays in this cache.
+    // verdict.
     if (p.action === "judge") {
       const a = current.attempt;
       const st = a.Definition || (current.record.mission.steps || []).find(s => s.id === a.step) || {};
       const checks = [...new Set(["nonempty-artifact", ...(st.checks || [])])];
       const artifact = join(this.vault, "6_missions", handle, a.artifact);
-      const capability = this.judgeCapability(ctx, attempt);
       const task = judgeTask({ handle, attempt, step: a.step, artifact, evidence: a.artifact,
-        acceptance: st.acceptance || "", checks, capability, vault: this.vault, binary: this.binary, cwd: a.cwd });
+        acceptance: st.acceptance || "", checks, vault: this.vault, binary: this.binary, cwd: a.cwd });
       return { handle, attempt, step: a.step, artifact, acceptance: st.acceptance || "", checks,
-        capability, agent: "worker", name: "judge-" + a.step, task };
+        agent: "worker", name: "judge-" + a.step, task };
     }
     const args = [p.action, handle, "--attempt", attempt];
     if (p.action === "progress") {
@@ -928,10 +899,7 @@ export class MissionBridge {
       for (const evidence of p.evidence || []) args.push("--evidence", evidence);
     } else if (p.action === "finish" || p.action === "fail") { if (p.summary) args.push("--note", p.summary); }
     else if (p.action !== "verify") throw new Error("Unknown mission action");
-    const r = await this.call(args, this.hint.token);
-    // The judge has finished once the driver verifies or reports: its one-shot
-    // capability must not outlive that, and a failed call keeps it for a retry.
-    if (["verify", "finish", "fail"].includes(p.action)) this.releaseJudgeCapabilities(ctx, attempt);
+    const r = await this.call(args);
     if (!r.state) return r;
     const a = (r.state.attempts || []).find(x => x.id === attempt) || current.attempt;
     return { handle, status:r.state.status, attempt: attempt, attempt_status:a.status, step:a.step, checkpoint:r.state.pending_checkpoint,

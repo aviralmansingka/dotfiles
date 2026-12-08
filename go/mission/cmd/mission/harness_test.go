@@ -233,7 +233,7 @@ func TestPiAttachAdoptsTheRunItWasStartedIn(t *testing.T) {
 	s, h, p := piFixture(t)
 	c, e := s.claim(h, "", runSpec{Actor: "pi", Harness: "pi", Cwd: p.Cwd})
 	must(t, e)
-	t.Setenv("MISSION_RUN", c.Attempt.ID)
+	p.Run = c.Attempt.ID
 	attached, e := s.attach(h, p)
 	must(t, e)
 	a := runOf(t, s, h, c.Attempt.ID)

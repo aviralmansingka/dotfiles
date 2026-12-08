@@ -324,7 +324,7 @@ func (s *App) attach(h string, p mission.PiAttachment) (mission.Claim, error) {
 			return e
 		}
 		if a.Execution != "pi" || a.SessionID != p.SessionID {
-			if os.Getenv("MISSION_RUN") != a.ID {
+			if p.Run != a.ID {
 				return mission.ErrNoWrite
 			}
 			a.Execution, a.Harness, a.SessionID, a.SessionFile = "pi", "pi", p.SessionID, p.SessionFile

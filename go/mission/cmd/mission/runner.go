@@ -159,10 +159,7 @@ func (s *App) openRunWindow(h string, req harnessRun) (any, error) {
 		return nil, e
 	}
 	seat := seatFromEnv()
-	session := seat.Session
-	if ids, e := (rexSeat{}).sessions(); e == nil && ids[session] != "" {
-		session = ids[session]
-	}
+	session := rexSessionID(seat.Session)
 	line := strings.Join([]string{"exec", "env", shellQuote("MISSION_RUN=" + c.Attempt.ID), shellQuote(exe), "run", shellQuote(c.Handle), shellQuote(c.Step.ID), "--harness", shellQuote(hs.Name), "--here"}, " ")
 	label := fmt.Sprintf("%s %s %s", strings.SplitN(c.Handle, "/", 2)[1], c.Step.ID, c.Attempt.Agent)
 	v, e := rexAPI("session.new_window", map[string]any{

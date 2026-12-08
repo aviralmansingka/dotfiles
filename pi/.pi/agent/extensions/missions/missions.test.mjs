@@ -318,9 +318,9 @@ test("existing session attaches, reports progress via CLI, and resumes across re
   const replay=await restored.action(f.ctx,{action:"attach"});assert.equal(replay.attempt,next.attempt);
   const credential=join(f.cache,readdirSync(f.cache)[0]);
   assert.equal(statSync(credential).mode & 0o777,0o600);
-  assert.ok(!JSON.stringify(claim).includes(restored.hint.token));
+  assert.equal(restored.hint.token,undefined);
   for(const call of f.calls.filter(c=>c.binary===bin)) {
-    assert.ok(!call.args.includes(restored.hint.token));assert.equal(call.env.MISSION_ATTEMPT,undefined);
+    assert.ok(!call.args.includes("--token"));assert.equal(call.env.MISSION_ATTEMPT,undefined);assert.equal(call.env.MISSION_TOKEN,undefined);
   }
 });
 
@@ -465,7 +465,7 @@ function outboxFixture(t, answer=()=>JSON.stringify({ok:true,data:{}})) {
   const calls=[];
   const bridge=new MissionBridge({env,run:async(binary,args)=>{calls.push({binary,args});return answer(args);}});
   const ctx={...context(join(dir,"work"),join(dir,"pi.jsonl")),cwd:join(dir,"work")};
-  bridge.hint={handle:"dotfiles/judge-report",attempt:"attempt-1",token:"token",session:"existing-pi",vault:bridge.vault,outbox:[]};
+  bridge.hint={handle:"dotfiles/judge-report",attempt:"attempt-1",session:"existing-pi",vault:bridge.vault,outbox:[]};
   // The queue source is the ledger's answer, not the attach hint: a fake-CLI
   // bridge performs no ledger read, so the fixture states the one attempt the
   // ledger would list. `hint.attempt` alone queues nothing — that is the rule
@@ -596,11 +596,11 @@ test("failed checks retain ownership and a corrected finish completes",needsCLI,
   const r=await f.bridge.call(["show",f.handle]);assert.equal(r.state.attempts[0].status,"succeeded");assert.equal(r.state.status,"ready");
 });
 
-test("the judge task hands the judge the artifact, the checks, and one capability path", () => {
+test("the judge task hands the judge the artifact and the checks, with no credential", () => {
   const task = judgeTask({ handle: "dotfiles/session-progress", attempt: "attempt-9", step: "S02",
     artifact: "/vault/6_missions/dotfiles/session-progress/artifacts/002/step-02.md", evidence: "artifacts/002/step-02.md",
     acceptance: "The verdict carries reasons.", checks: ["nonempty-artifact", "go-test"],
-    capability: "/state/judges/h/attempt-9.token", vault: "/vault", binary: "/bin/mission", cwd: "/work" });
+    vault: "/vault", binary: "/bin/mission", cwd: "/work" });
   // The judge is independent, and it is told what the step asks for.
   assert.match(task, /independent of the work subagent/);
   assert.match(task, /Artifact: \/vault\/6_missions\/dotfiles\/session-progress\/artifacts\/002\/step-02\.md/);
@@ -614,8 +614,7 @@ test("the judge task hands the judge the artifact, the checks, and one capabilit
   assert.match(task, /--evidence artifacts\/002\/step-02\.md/);
   assert.match(task, /--status blocked --blocker/);
   assert.match(task, /do not call finish/);
-  // The credential reaches the judge as a file path only.
-  assert.match(task, /--token "\$\(cat '\/state\/judges\/h\/attempt-9\.token'\)"/);
+  assert.doesNotMatch(task, /--token|MISSION_TOKEN/);
   assert.doesNotMatch(task, /sha256/);
 });
 
@@ -626,24 +625,19 @@ test("a judge subagent runs the checks itself and records its verdict in existin
   // No active step, no judge: the task belongs to an attached attempt.
   const empty=new MissionBridge({env:f.env,run:f.run});
   await assert.rejects(empty.action(f.ctx,{action:"judge",handle:f.handle}),/Attach this session/);
-  // The driver mints one judge task: the artifact, the criteria, the checks, and
-  // a capability path. The attempt token is not in the result.
+  // The driver mints one judge task: the artifact, the criteria, and the checks.
   const j=await b.action(f.ctx,{action:"judge",handle:f.handle});
   assert.equal(j.attempt,claim.attempt);assert.equal(j.step,"S01");
   assert.ok(j.artifact.endsWith("artifacts/001/step-01.md"));assert.equal(j.evidence,undefined);
   assert.deepEqual(j.checks,["nonempty-artifact"]);assert.equal(typeof j.acceptance,"string");
   assert.match(j.task,/Acceptance criteria: /);assert.match(j.task,/Check list: nonempty-artifact/);
-  assert.equal(statSync(j.capability).mode & 0o777,0o600);
-  assert.ok(!JSON.stringify(j).includes(b.hint.token));assert.ok(!j.task.includes(b.hint.token));
-  assert.ok(j.task.includes(j.capability));assert.equal(j.name,"judge-S01");
-  // The judge runs the CLI itself with that capability: the check run, then the
-  // verdict with reasons, citing the artifact it read.
-  const token=readFileSync(j.capability,"utf8").trim();
-  assert.equal(token,b.hint.token);
+  assert.equal(j.capability,undefined);assert.equal(j.name,"judge-S01");
+  // The judge runs the CLI itself: the check run, then the verdict with reasons,
+  // citing the artifact it read.
   const cli=async(...args)=>(await exec(bin,["--json","--vault",f.vault,...args],{cwd:f.cwd,encoding:"utf8"})).stdout;
-  const verify=JSON.parse(await cli("verify",f.handle,"--attempt",j.attempt,"--token",token));
+  const verify=JSON.parse(await cli("verify",f.handle,"--attempt",j.attempt));
   assert.equal(verify.data.passed,true);
-  await cli("progress",f.handle,"--attempt",j.attempt,"--token",token,"--event-id","judge-"+j.attempt,
+  await cli("progress",f.handle,"--attempt",j.attempt,"--event-id","judge-"+j.attempt,
     "--status","ready","--summary","verdict: pass — the artifact states the hooks and it is not empty",
     "--evidence","artifacts/001/step-01.md");
   const a=(await b.call(["show",f.handle])).state.attempts[0];
@@ -663,9 +657,9 @@ test("a judge subagent runs the checks itself and records its verdict in existin
   const state=readFileSync(join(f.vault,"6_missions",f.handle,"state.md"),"utf8");
   assert.match(state,/^\s+verifications:/m);assert.match(state,/subject_hash:/);
   assert.deepEqual(Object.keys((await b.call(["show",f.handle])).state.attempts[0].verifications.at(-1)),Object.keys(verification));
-  // The driver's own verify confirms that run and releases the one-shot capability.
+  // The driver's own verify confirms that run.
   const confirmed=await b.action(f.ctx,{action:"verify",handle:f.handle});
-  assert.equal(confirmed.verification.results[0].verdict,"passed");assert.equal(existsSync(j.capability),false);
+  assert.equal(confirmed.verification.results[0].verdict,"passed");
   await b.action(f.ctx,{action:"finish",summary:"Judge recorded a pass with reasons"});
   await b.settled(f.ctx,{aborted:false,outcome:"completed"});
   const done=(await b.call(["show",f.handle])).state.attempts[0];
@@ -970,7 +964,7 @@ test("a seat cwd reads lsof on macOS and /proc on Linux, never both", async () =
 });
 
 async function recordedSeat(bridge, ctx, event = { type: "session-start", summary: "Pi session attached" }) {
-  bridge.hint = { handle: "dotfiles/seat", attempt: "attempt-1", token: "token", outbox: [] };
+  bridge.hint = { handle: "dotfiles/seat", attempt: "attempt-1", outbox: [] };
   bridge.ledgerAttempt = "attempt-1";
   bridge.flush = async () => {};
   await bridge.record(ctx, event);
@@ -1141,7 +1135,7 @@ test("a dead address is adopted only inside the same checkout family", async t =
 
 test("a captain that owns a mission still serves its workspace's request", async t => {
   const f=launchFixture(t,seat("w67"));
-  f.bridge.hint={handle:"dotfiles/missions-desk-ui",attempt:"attempt-1",token:"token",outbox:[]};
+  f.bridge.hint={handle:"dotfiles/missions-desk-ui",attempt:"attempt-1",outbox:[]};
   launchRequest(f.cache,"dotfiles/start-a-timer","dotfiles",{owner_workspace:"w67",owner_common:"/git/dotfiles"});
   await f.bridge.sweepLaunches(context("/tmp","/tmp/pi"));
   assert.deepEqual(f.starts,["dotfiles/start-a-timer"]);
@@ -1179,7 +1173,7 @@ test("Pi factory callbacks complete on finish and block only finish at a review"
   assert.equal(c.isError,undefined);writeFileSync(c.details.artifact,"Factory integration evidence");
   const before=await events.before_agent_start({},ctx);
   assert.ok(before.message.content.includes("Inspect hooks"));
-  assert.ok(!before.message.content.includes(JSON.parse(readFileSync(join(f.cache,readdirSync(f.cache)[0]),"utf8")).token));
+  assert.doesNotMatch(before.message.content,/MISSION_TOKEN|--token/);
   await events.agent_start({},ctx);
   await events.tool_execution_start({toolName:"write",toolCallId:"write-call"},ctx);
   await events.tool_execution_end({toolName:"write",toolCallId:"write-call",isError:false},ctx);
@@ -1398,7 +1392,7 @@ test("a hook the ledger cannot take is dropped and a transient failure retries",
   const f=attachFixture(t);
   const b=new MissionBridge({env:f.env,run:f.run});
   await b.restore(f.ctx);
-  b.hint={handle:f.handle,token:"t",session:f.ctx.sessionManager.getSessionId(),vault:b.vault,attempt:"attempt-999",outbox:[]};
+  b.hint={handle:f.handle,session:f.ctx.sessionManager.getSessionId(),vault:b.vault,attempt:"attempt-999",outbox:[]};
   b.surfaceSession=f.ctx.sessionManager.getSessionId();
   b.ledgerAttempt="attempt-1";
   b.call=async()=>{throw new Error("not_found: attempt attempt-1 not found")};

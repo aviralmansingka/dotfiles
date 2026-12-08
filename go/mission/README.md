@@ -1,64 +1,94 @@
 # Mission CLI
 
-Vault-backed mission and attempt ledger, with JSON as the default agent interface.
-The optional Charm UI is available with `mission ui`. Requires Go 1.26+ on macOS or
-Linux. This source continues the earlier mission prototype; existing vault records
-remain readable and the process-managed `run` contract remains available.
+A vault-backed mission ledger behind a small step vocabulary. JSON is the agent
+interface; a terminal gets one readable line per result, and `mission ui` is the
+optional Charm desk. Requires Go 1.26+ on macOS or Linux.
 
 From the dotfiles checkout:
 
 ```sh
 ./scripts/install-missions
-mission --json help
+mission help
 ```
 
 The agent protocol is in the [missions skill](../../agents/.agents/skills/missions/SKILL.md).
 
 Data lives under `$MISSION_VAULT/6_missions/<repo>/<mission-slug>/` (default
 `~/vault`). `mission repo add` registers a checkout per host. Each mission stores
-its brief, ordered steps, human checkpoints, attempt history, structured progress,
-check evidence, and transcript snapshots. The local vault lock is single-host;
-synced copies do not provide a distributed claim protocol.
+its brief, ordered steps, human checkpoints, run history, structured progress,
+check evidence, and transcript snapshots. Run heartbeats live in the bus store
+(`~/.local/state/mission/bus.db`), not the vault.
 
-Use title-only `--step` arguments when creating work, then `steps` and `step edit`
-to customize it. Presets are `nonempty-artifact`, `json-valid`, `go-test`, `cmd:<command>`,
-and `advisory:<check>`.
-Checks run outside the vault lock and bind their evidence to the artifact and
-declared source fingerprint. They do not make arbitrary shell commands hermetic.
-Do not change the brief or edit generated state while an attempt is active.
+## Commands
 
-`workspace` prepares or adopts one linked worktree per mission. It accepts a local
-base branch, records the starting commit, and never creates a mux session.
-`close` retires a mission record: it sets `status: closed` with `closed_at` and a
-note, refuses open work unless you add `--force`, and reports `already: true` on a
-second close. A closed mission refuses every command that needs live work, so it
-never offers work or revives its deleted checkout. `/cleanup` calls it.
-`attach` binds an existing Pi session after checking its file header and worktree.
-`progress` stores status, summary, next action, blocker, and hashed evidence using
-stable event IDs. A `ready` report does not pass a step. `finish` reports completion;
-the Pi 1.5+ adapter later calls `settle` at its final settlement boundary, and the CLI runs checks.
+A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 
-`record` is the owner's way to log a step done outside the runner, such as a
-merged PR or a commit: it takes `--evidence REF` and `--note`, writes an attempt
-with execution `record` and no token or process, and runs the step's checks. Use a
-runner or Pi attempt when an agent does the work; use `record` when the work is
-already done. `finish --owner`, `fail --owner --note`, and `abandon --owner` let
-the owner close an attempt without its token or from another host. A check
-written `advisory:<check>` records its verdict and log but never blocks a step.
+- `mission steps [REPO[/SLUG]] [--state S]` lists every step with its state,
+  claim, holder, harness, last checks, and `next_command`.
+- `mission create REPO/SLUG --file brief.md [--reset]` makes the mission or edits
+  its steps, checks, and checkpoints. A step that already ran changes only with
+  `--reset`; a hand edit to mission.md is refused as `brief_changed`.
+- `mission run STEP --harness claude|codex|pi|agy [--headless] [--fresh]` claims
+  the step, writes `brief.md`, starts the harness with the briefing (in a new rex
+  window inside rex), heartbeats while it lives, and resumes the same harness's
+  session on a later run. `mission run STEP -- COMMAND` runs any command.
+- `mission claim STEP [--take]` and `mission release STEP` hold and drop a claim.
+- `mission complete STEP [--evidence REF]...` runs the step's declared checks and
+  completes it only when every required check passes; a failure keeps the claim.
+  Without a claim it is the owner's direct path.
+- `mission fail STEP --note TEXT`, `mission reopen STEP`, and
+  `mission cancel REPO/SLUG --note TEXT`.
+- `mission review STEP accept|revise --note TEXT` decides the checkpoint after
+  STEP, bound to the evidence hash.
+- `mission open STEP [RUN]` focuses the run's live rex block, opens a window with
+  its resume command (`--go` runs it), opens its transcript, or prints the
+  command for another machine.
+- `mission attach REPO/SLUG --harness H --session-id ID` registers a session
+  started outside `run`.
 
-Claims are local capabilities, not an OS security boundary. Same-user processes
-can read the vault and credential cache. The `--human` flag records an explicit
-attestation; it does not authenticate a human. Required checks and runtime hooks
-assume a trusted local adapter. This version does not automatically recover a
-lost credential, replace an owner, clear a crashed verifier, or retry an ambiguous
-launch. Preserve the ledger and inspect the existing owner first.
+A claim never expires: it is live while its run heartbeats (or its pid lives on
+this host), stale once the beats stop, unknown when it never beat, and released
+after complete, fail, or release. A stale claim is taken over and the takeover is
+recorded on the old run; an unknown one needs `--take`; a run that lost its claim
+gets `claim_lost`.
+
+Old names (`new`, `step`, `record`, `finish`, `pickup`, `abandon`, `repair`,
+`retry`, `checkpoint`, `close`, `list`, `next`, `show`) keep working for one
+release and print their replacement on stderr. `--owner` and `MISSION_TOKEN` are
+accepted and ignored for that release.
+
+## Harnesses
+
+`cmd/mission/harness.go` holds one table entry per harness: its name, its
+binary, an interactive and a headless start template, a resume template, and an
+optional transcript path. Templates use `{brief_text}`, `{brief_file}`,
+`{session}`, and `{message}`. Add a harness by adding one entry; leave `Resume`
+empty for a harness that cannot resume, and it always gets fresh runs. `claude`
+takes its session id from `run`; codex, pi, and agy report theirs through
+`mission attach --harness H --session-id ID` (the Pi missions extension does
+this itself, and a Claude Code `SessionStart` hook can do it for sessions
+started by hand).
+
+## Checks and the ledger
+
+Presets are `nonempty-artifact`, `json-valid`, `go-test`, `cmd:<command>`, and
+`advisory:<check>`. Checks run outside the vault lock and bind their evidence to
+the artifact and declared source fingerprint. They do not make arbitrary shell
+commands hermetic.
+
+`workspace` prepares or adopts one linked worktree per mission. `attach` binds an
+existing Pi session after checking its file header and worktree. `progress`
+stores status, summary, next action, blocker, and hashed evidence using stable
+event IDs; it is a status note, not a heartbeat.
+
+The vault is not an OS security boundary: same-user processes can read it. The
+review decision records an attestation; it does not authenticate a human.
 
 Every save carries the revision it was loaded from and refuses to replace a
 ledger that already moved; the failure code is `revision_conflict`. The mission
-directory keeps `journal.jsonl`, one line per save with the command, base revision,
-new revision, and attempt count. `mission repair` replays an interrupted step edit
-and re-admits `attempts/NNN.md` projections that the ledger lost, with the owning
-attempt and step restored.
+directory keeps `journal.jsonl`, one line per save with the command, base
+revision, new revision, and run count. `mission create` replays an interrupted
+edit before it applies a new one.
 
 Run `bash scripts/test-missions.sh` from the repository root for Go tests, vet,
 and the Pi adapter contract tests using a real CLI and isolated Git worktrees.

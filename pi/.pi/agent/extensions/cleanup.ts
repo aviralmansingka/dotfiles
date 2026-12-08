@@ -486,7 +486,7 @@ export interface SessionIdentity {
 	/** Set only for a spawned agent: a trooper, sergeant, or worker. */
 	subagentName?: string;
 	/** A mission claim this session holds, with the handle it names. */
-	claimToken?: string;
+	claimRun?: string;
 	claimHandle?: string;
 }
 
@@ -515,7 +515,7 @@ export function sessionIdentity(
 		sessionFile: read(ctx?.sessionManager?.getSessionFile),
 		pane: nonEmpty(env.REX_BLOCK),
 		subagentName: nonEmpty(env.PI_SUBAGENT_NAME),
-		claimToken: nonEmpty(env.MISSION_TOKEN),
+		claimRun: nonEmpty(env.MISSION_RUN),
 		claimHandle: nonEmpty(env.MISSION_HANDLE),
 	};
 }
@@ -532,7 +532,7 @@ function ownsBinding(binding: MissionBinding, identity: SessionIdentity): boolea
 
 /** True when this session holds a claim for this mission. */
 function holdsClaim(binding: MissionBinding, identity: SessionIdentity): boolean {
-	if (!identity.claimToken) return false;
+	if (!identity.claimRun) return false;
 	return identity.claimHandle === undefined || identity.claimHandle === binding.handle;
 }
 

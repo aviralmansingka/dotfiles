@@ -43,6 +43,11 @@ A STEP is S01, or REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SL
       Decide the checkpoint after STEP. The decision is bound to the evidence
       hash; changed evidence reopens the review for a fresh look
   mission cancel REPO/SLUG --note TEXT     Release any claim and retire the mission
+  mission open STEP [RUN] [--go]
+      Focus the run's live rex block; else open a rex window in its cwd titled
+      <slug> <step> <actor> showing the resume command (--go runs it); a run
+      that cannot resume opens its transcript; a run on another machine prints
+      the command to run there. Never claims
   mission run STEP --harness claude|codex|pi|agy [--headless] [--fresh] [--take]
       Claim the step, write brief.md, and start the harness with the briefing
       as its first message: in a new rex window in the worktree when run inside
@@ -225,6 +230,8 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 		return cmdCreate(a, s)
 	case "reopen":
 		return cmdReopen(a, s)
+	case "open":
+		return cmdOpen(a, s)
 	case "cancel":
 		return cmdCancel(a, s)
 	case "step":

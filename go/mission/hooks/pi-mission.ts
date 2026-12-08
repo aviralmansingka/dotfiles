@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export default function missionHooks(pi: ExtensionAPI) {
-  if (!process.env.MISSION_ATTEMPT || !process.env.MISSION_TOKEN) return;
+  if (!process.env.MISSION_RUN) return;
   const binary = process.env.MISSION_BIN || "mission";
   let warned = false;
   const record = (event: Record<string, unknown>) => {
