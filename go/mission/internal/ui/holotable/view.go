@@ -211,9 +211,9 @@ func (m *Model) Render() string {
 	sideW, mainW, threadW := m.columns()
 	side := m.sidebarPane(sideW, m.height)
 	// Like Slack, one header box spans the main pane and the thread pane;
-	// under it the two sit side by side, split by a divider that starts one
-	// row below the box, so its focus colour never touches the box's border,
-	// and runs to the last row.
+	// under it the two sit side by side, split by a divider that starts on
+	// the row under the box, without joining its border (so the divider's
+	// focus colour never changes the box's), and runs to the last row.
 	headH := m.headH()
 	bodyH := max(0, m.height-headH)
 	var main, thread []string
@@ -245,9 +245,7 @@ func (m *Model) Render() string {
 		if main != nil {
 			rows[i] += main[i-headH]
 		}
-		if split && i == headH {
-			rows[i] += " "
-		} else if split {
+		if split {
 			rows[i] += divider
 		}
 		if thread != nil {
@@ -821,8 +819,21 @@ func (m *Model) summary(it item, fresh, w int) string {
 	return line
 }
 
+// ruleInset keeps the horizontal rules one column clear of the borders
+// and the pane divider on either side, so they never run into them.
+func ruleInset(w int, rule func(int) string) string {
+	if w < 4 {
+		return rule(w)
+	}
+	return " " + rule(w-2) + " "
+}
+
 // dayRule is a centred day divider: "──── Today ────".
 func (m *Model) dayRule(t time.Time, w int) string {
+	return ruleInset(w, func(w int) string { return m.dayRuleAt(t, w) })
+}
+
+func (m *Model) dayRuleAt(t time.Time, w int) string {
 	label := " " + dayLabel(t) + " "
 	left := max(0, (w-lg.Width(label))/2)
 	right := max(0, w-lg.Width(label)-left)
@@ -833,12 +844,20 @@ func (m *Model) dayRule(t time.Time, w int) string {
 // newRule is the line above the first message not seen when the channel
 // opened: a red rule with "New" at its right end.
 func (m *Model) newRule(w int) string {
+	return ruleInset(w, m.newRuleAt)
+}
+
+func (m *Model) newRuleAt(w int) string {
 	st := m.pal.fg(m.pal.newLine)
 	return fit(st.Render(strings.Repeat("─", max(0, w-6)))+st.Bold(true).Render(" New "), w)
 }
 
 // repliesRule separates a thread's root from its replies: " 4 replies ───".
 func (m *Model) repliesRule(n, w int) string {
+	return ruleInset(w, func(w int) string { return m.repliesRuleAt(n, w) })
+}
+
+func (m *Model) repliesRuleAt(n, w int) string {
 	label := " " + plural(n, "reply", "replies") + " "
 	return fit(m.pal.fg(m.pal.muted).Render(label)+m.pal.fg(m.pal.line).Render(strings.Repeat("─", max(0, w-lg.Width(label)))), w)
 }

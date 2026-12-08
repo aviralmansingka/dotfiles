@@ -198,8 +198,9 @@ func TestSelectionLiftsTheGreys(t *testing.T) {
 // C01 visual 2, as round 2 revised it: one header box spans the main pane
 // and the thread pane or card, as Slack's channel header does: its title
 // row, a thin divider, then the meta line or the tabs and chips. The
-// divider between the panes starts one row below it, so its focus colour
-// never touches the box's border, and runs to the last row; the side pane starts with a plain title row.
+// divider between the panes starts on the row under it without joining its
+// border, so its focus colour never changes the box's, and runs to the
+// last row; the side pane starts with a plain title row.
 func TestSharedHeaderAndDivider(t *testing.T) {
 	m := seeded(t, 160, 45)
 	press(m, "enter")
@@ -218,10 +219,7 @@ func TestSharedHeaderAndDivider(t *testing.T) {
 	if c := []rune(rows[m.headH()-1])[at]; c != '─' {
 		t.Fatalf("the header's bottom edge is broken above the divider: %q", rows[m.headH()-1])
 	}
-	if c := []rune(rows[m.headH()])[at]; c != ' ' {
-		t.Fatalf("the divider touches the header box: %q", rows[m.headH()])
-	}
-	for y := m.headH() + 1; y < m.height; y++ {
+	for y := m.headH(); y < m.height; y++ {
 		if c := []rune(rows[y])[at]; c != '│' {
 			t.Fatalf("row %d: the divider has a gap at column %d: %q", y, at, rows[y])
 		}
@@ -244,7 +242,7 @@ func TestSharedHeaderAndDivider(t *testing.T) {
 	// Focus: the thread pane has it, so the divider is aqua and
 	// the header box is bg5; with the main pane focused, the reverse.
 	divider := func(c color.Color) bool {
-		for _, row := range strings.Split(m.Render(), "\n")[m.headH()+1:] {
+		for _, row := range strings.Split(m.Render(), "\n")[m.headH():] {
 			if !strings.Contains(row, m.pal.fg(c).Render("│")) {
 				return false
 			}

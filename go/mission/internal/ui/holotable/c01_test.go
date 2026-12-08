@@ -294,10 +294,10 @@ func TestThreadPaneLayout(t *testing.T) {
 	rows := strings.Split(threadColumn(m), "\n")
 	trim := func(i int) string { return strings.Trim(rows[i], " │") }
 	// The channel's header box spans the thread pane too; the divider
-	// stops short of its bottom edge, and the pane starts with a plain
-	// title row. No subtitle repeats the channel.
-	if !strings.HasPrefix(rows[4], "────") || !strings.HasSuffix(rows[4], "─╯") || !strings.HasPrefix(rows[5], " ") {
-		t.Fatalf("the divider touches the header box: %q / %q", rows[4], rows[5])
+	// starts under its bottom edge without joining it, and the pane starts
+	// with a plain title row. No subtitle repeats the channel.
+	if !strings.HasPrefix(rows[4], "────") || !strings.HasSuffix(rows[4], "─╯") || !strings.HasPrefix(rows[5], "│") {
+		t.Fatalf("the divider joins the header box or starts late: %q / %q", rows[4], rows[5])
 	}
 	if !strings.HasPrefix(trim(5), "Thread") || !strings.HasSuffix(trim(5), "q close") || strings.Contains(threadColumn(m), "# ops · 3 replies") {
 		t.Fatalf("thread title row %q", trim(5))
