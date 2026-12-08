@@ -447,7 +447,7 @@ def check_markdownlint():
 # X13 — config invariants (static, offline)
 # --------------------------------------------------------------------------
 
-GUARD_EXTENSIONS = ("extensions/python.ts", "extensions/call-shape.ts")
+GUARD_EXTENSIONS = ("extensions/python.ts",)
 DEFERRED_RE = re.compile(r'exposure:\s*"deferred"')
 
 
@@ -472,8 +472,8 @@ def check_pi_settings():
                 problems.append(
                     f"FAIL {rel}: extension entry '{entry}' has no file at "
                     f"pi/.pi/agent/{entry[1:]}")
-    # Guards that replace APPEND_SYSTEM.md prose: the rule is enforced only
-    # while its extension stays enabled.
+    # Guards that replace prompt prose (python.ts blocks bash-wrapped inline
+    # Python): the rule is enforced only while its extension stays enabled.
     for guard in GUARD_EXTENSIONS:
         if f"+{guard}" not in settings.get("extensions", []):
             problems.append(f"FAIL {rel}: '+{guard}' is not enabled; its tool_call "

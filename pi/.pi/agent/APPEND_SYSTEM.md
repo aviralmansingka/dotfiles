@@ -77,13 +77,6 @@ next decisions. Skip the section only for trivial acknowledgements (e.g. a bare
 When an answer presents a plan, a dependency structure, or a flow, call the
 `mermaid` tool; its own guidance covers the rest.
 
-## Tool calls
-
-Open every `bash` and `python` call with one `#` comment line that states its
-intent (an `mcpScript` call uses `//`). The `call-shape` extension blocks a call
-without one, and blocks an absolute edit path inside the session cwd. Inline
-Python goes through the `python` tool, not `bash`.
-
 ## Efficiency rules
 
 These rules override style preferences, and they apply to every turn.

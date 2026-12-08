@@ -3,8 +3,11 @@
 Status: implemented for bash, python, and mcpScript. Branch `feat/bash-summary`
 (mcpScript lift: `feat/mcpscript-rendering`),
 rebased on `main` `1846f04`. Rendering lives in
-`pi/.pi/agent/extensions/tool-call-renderer-public.ts`; the prompt rule
-lives in `pi/.pi/agent/APPEND_SYSTEM.md`. Powershell is out of scope:
+`pi/.pi/agent/extensions/tool-call-renderer-public.ts`. The prompt rule
+described below was removed from `APPEND_SYSTEM.md` (#657): a leading
+comment still wins when the model writes one, and every other live row is
+backfilled by `requestTitle` on the cheap `fireworks/firerouter` side model.
+Powershell is out of scope:
 session history shows zero powershell calls, so it keeps today's rows.
 
 ## Goal

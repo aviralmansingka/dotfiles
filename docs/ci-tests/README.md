@@ -14,7 +14,6 @@ pi agent extensions (job `pi-tests`, gated on `pi/**` + `agents/**`):
 |---|---|---|---|
 | Renderer core | tool-call-renderer-public.test.mjs (+ usage, thinking-title, web-fetch, web-search) | see docs/ci-tests/renderer.md | 2.5 s |
 | Python tool | python.test.mjs | see docs/ci-tests/python-tool.md | 2.35 s |
-| Call shape (title comment, relative edit path) | call-shape.test.mjs | tool_call guard: 7 blocked shapes, 6 allowed, edit paths | 0.1 s |
 | Subagents + editor | interactive-subagents.test.mjs, nvim-open.test.mjs | see docs/ci-tests/subagents.md | 1.1 s |
 | User input | user-input/** (10 files) + quiz/explain/ask | see docs/ci-tests/user-input.md | 0.48 s |
 | Lesson journal | md-log / lesson / focus-buffer tests | see docs/ci-tests/journal.md | 3.1 s |

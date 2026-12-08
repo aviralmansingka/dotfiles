@@ -1,7 +1,7 @@
 # Repository Agent Instructions
 
 CI (`.github/workflows/ci.yml`) enforces the mechanical rules: Python packaging, extension loading,
-tool-call shape, skill frontmatter, test discovery. This file holds only what no check can catch.
+skill frontmatter, test discovery. This file holds only what no check can catch.
 
 - A Git repository owns one Rex session; every worktree is a tab inside it, never a session of its
   own. Reuse an existing worktree tab instead of starting a second session for it.
