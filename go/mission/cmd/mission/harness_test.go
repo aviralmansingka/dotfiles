@@ -18,13 +18,31 @@ printf '%s' "$MISSION_RUN" > "$log.run"
 sleep "${FAKE_SLEEP:-0}"
 `
 
+const fakePiScript = `#!/bin/sh
+log="$FAKE_LOG/pi.$(date +%s%N)"
+for a in "$@"; do printf '%s\037' "$a"; done > "$log"
+printf '%s' "$MISSION_RUN" > "$log.run"
+while [ $# -gt 0 ]; do [ "$1" = --session ] && session=$2; shift; done
+case "$session" in
+"") ;;
+*/* | *.jsonl)
+	[ -e "$session" ] || { mkdir -p "$(dirname "$session")"; printf '{"type":"session","version":3,"id":"pi-%s","cwd":"%s"}\n' "$$" "$PWD" > "$session"; } ;;
+*) echo "No session found matching '$session'" >&2; exit 1 ;;
+esac
+`
+
 func fakeHarnesses(t *testing.T) string {
 	t.Helper()
 	bin, logs := t.TempDir(), t.TempDir()
 	for _, h := range harnesses {
-		must(t, os.WriteFile(filepath.Join(bin, h.Binary), []byte(fakeHarnessScript), 0o755))
+		script := fakeHarnessScript
+		if h.Name == "pi" {
+			script = fakePiScript
+		}
+		must(t, os.WriteFile(filepath.Join(bin, h.Binary), []byte(script), 0o755))
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("FAKE_LOG", logs)
 	for _, k := range []string{"REX_SESSION", "REX_WINDOW", "REX_BLOCK", "MISSION_RUN"} {
 		t.Setenv(k, "")
@@ -91,7 +109,7 @@ func TestRunStartsEachHarnessWithTheBriefing(t *testing.T) {
 			if !strings.Contains(joined, string(text)) && !strings.Contains(joined, "@"+brief) {
 				t.Fatalf("%s did not get the briefing as its first message: %q", hs.Name, argv)
 			}
-			if hs.PresetSession && (!uuidPattern.MatchString(a.SessionID) || !strings.Contains(joined, a.SessionID) || !strings.HasSuffix(a.SessionFile, a.SessionID+".jsonl")) {
+			if hs.PresetSession != "" && (!strings.Contains(joined, a.SessionID) || !uuidPattern.MatchString(strings.TrimSuffix(filepath.Base(a.SessionFile), ".jsonl"))) {
 				t.Fatalf("%s session not recorded: %q %+v", hs.Name, argv, a)
 			}
 		})
@@ -147,6 +165,42 @@ func TestRunResumesTheSameHarnessAndStartsFreshOtherwise(t *testing.T) {
 	argv, _ = lastArgv(t, logs, "codex")
 	if argv[0] != "exec" || !strings.Contains(argv[1], "## Previous runs") || !strings.Contains(argv[1], "run #3 · claude") {
 		t.Fatalf("another harness starts fresh with Previous runs: %q", argv)
+	}
+}
+
+func TestPiRunRecordsItsSessionFileAndResumesIt(t *testing.T) {
+	logs := fakeHarnesses(t)
+	s, h := fixture(t)
+	_, e := s.runHarness(h, harnessRun{Harness: "pi", Headless: true})
+	must(t, e)
+	first := latestRun(t, s, h)
+	home, _ := os.UserHomeDir()
+	dir := filepath.Join(home, ".pi", "agent", "sessions", "--"+strings.ReplaceAll(strings.TrimPrefix(first.Cwd, "/"), "/", "-")+"--")
+	if filepath.Dir(first.SessionFile) != dir || first.SessionID != first.SessionFile || !uuidPattern.MatchString(strings.TrimSuffix(filepath.Base(first.SessionFile), ".jsonl")) {
+		t.Fatalf("a pi run records the session file mission chose in pi's session dir %s: %+v", dir, first)
+	}
+	argv, _ := lastArgv(t, logs, "pi")
+	if len(argv) != 4 || argv[0] != "-p" || argv[1] != "--session" || argv[2] != first.SessionFile || !strings.HasPrefix(argv[3], "@") {
+		t.Fatalf("pi starts on the chosen session file: %q", argv)
+	}
+	if _, e := os.Stat(first.SessionFile); e != nil {
+		t.Fatalf("pi wrote its session where mission said: %v", e)
+	}
+
+	_, e = s.runHarness(h, harnessRun{Harness: "pi", Headless: true})
+	must(t, e)
+	argv, _ = lastArgv(t, logs, "pi")
+	if second := latestRun(t, s, h); second.SessionID != first.SessionID || second.SessionFile != first.SessionFile {
+		t.Fatalf("the resumed pi run records the same session: %+v", second)
+	}
+	if len(argv) != 4 || argv[0] != "-p" || argv[1] != "--session" || argv[2] != first.SessionFile || !strings.HasPrefix(argv[3], "Resuming "+h+" S01") {
+		t.Fatalf("a second pi run resumes its session: %q", argv)
+	}
+
+	v, e := s.open(h, "S01", "", false)
+	must(t, e)
+	if v.Action != "print" || v.Command != "pi --session "+shellWord(first.SessionFile) {
+		t.Fatalf("open on an ended pi run prints pi's resume command: %+v", v)
 	}
 }
 

@@ -13,7 +13,7 @@ type harness struct {
 	Name           string
 	Binary         string
 	Env            string
-	PresetSession  bool
+	PresetSession  string
 	Interactive    []string
 	Headless       []string
 	Resume         []string
@@ -23,7 +23,7 @@ type harness struct {
 
 var harnesses = []harness{
 	{
-		Name: "claude", Binary: "claude", Env: "CLAUDECODE", PresetSession: true,
+		Name: "claude", Binary: "claude", Env: "CLAUDECODE", PresetSession: "{uuid}",
 		Interactive:    []string{"claude", "--session-id", "{session}", "{brief_text}"},
 		Headless:       []string{"claude", "-p", "--session-id", "{session}", "{brief_text}"},
 		Resume:         []string{"claude", "--resume", "{session}", "{message}"},
@@ -38,11 +38,12 @@ var harnesses = []harness{
 		ResumeHeadless: []string{"codex", "exec", "resume", "{session}", "{message}"},
 	},
 	{
-		Name: "pi", Binary: "pi",
-		Interactive:    []string{"pi", "@{brief_file}"},
-		Headless:       []string{"pi", "-p", "@{brief_file}"},
+		Name: "pi", Binary: "pi", PresetSession: "~/.pi/agent/sessions/--{cwd_dashed}--/{uuid}.jsonl",
+		Interactive:    []string{"pi", "--session", "{session}", "@{brief_file}"},
+		Headless:       []string{"pi", "-p", "--session", "{session}", "@{brief_file}"},
 		Resume:         []string{"pi", "--session", "{session}", "{message}"},
 		ResumeHeadless: []string{"pi", "-p", "--session", "{session}", "{message}"},
+		Transcript:     "{session}",
 	},
 	{
 		Name: "agy", Binary: "agy",
@@ -98,14 +99,35 @@ func expand(template []string, vars map[string]string) []string {
 	return out
 }
 
+func fillPath(template, cwd, session string) string {
+	home, _ := os.UserHomeDir()
+	p := strings.NewReplacer(
+		"{cwd_slug}", strings.NewReplacer("/", "-", ".", "-").Replace(cwd),
+		"{cwd_dashed}", strings.NewReplacer("/", "-", "\\", "-", ":", "-").Replace(strings.TrimPrefix(cwd, "/")),
+		"{session}", session,
+		"{uuid}", newUUID(),
+	).Replace(template)
+	if strings.HasPrefix(p, "~/") {
+		p = home + p[1:]
+	}
+	return p
+}
+
+func (h harness) presetSession(cwd string) string {
+	if h.PresetSession == "" {
+		return ""
+	}
+	return fillPath(h.PresetSession, cwd, "")
+}
+
 func (h harness) transcript(cwd, session string) string {
 	if h.Transcript == "" || session == "" {
 		return ""
 	}
-	home, _ := os.UserHomeDir()
-	slug := strings.NewReplacer("/", "-", ".", "-").Replace(cwd)
-	p := strings.NewReplacer("{cwd_slug}", slug, "{session}", session).Replace(h.Transcript)
-	return strings.Replace(p, "~", home, 1)
+	if p := fillPath(h.Transcript, cwd, session); filepath.IsAbs(p) {
+		return p
+	}
+	return ""
 }
 
 func seatFromEnv() *mission.Seat {
