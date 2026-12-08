@@ -211,3 +211,24 @@ func TestCaptainBriefNamesTheAskChannel(t *testing.T) {
 		t.Fatalf("the captain cannot ask the human a question: %s", captainLoadout)
 	}
 }
+
+// The CLI routes `mission ask` to the ask handler: a captain's question must
+// not fail with "unknown command" before it reaches the record.
+func TestDispatchRoutesAsk(t *testing.T) {
+	s, h := fixture(t)
+	a, e := platform.ParseArgs([]string{"ask", h, "--text", "Which branch?", "--step", "S01", "--json"})
+	must(t, e)
+	v, e := dispatch("ask", a, s)
+	must(t, e)
+	if r, ok := v.(askFile); !ok || r.ID == "" {
+		t.Fatalf("dispatch ask = %#v", v)
+	}
+	a, e = platform.ParseArgs([]string{"ask", "--list", h, "--json"})
+	must(t, e)
+	if _, e := dispatch("ask", a, s); e != nil {
+		t.Fatalf("dispatch ask --list: %v", e)
+	}
+	if !strings.Contains(help, "mission ask REPO/SLUG --text") {
+		t.Fatal("help does not document mission ask")
+	}
+}
