@@ -57,6 +57,9 @@ const help = `mission — work that survives the agent
   mission settle REPO/SLUG --session-id ID  Settle a reported Pi attempt after idle
   mission hook agent-start --session-id ID --event-id ID
   mission finish [REPO/SLUG] | fail [REPO/SLUG] --note TEXT
+  mission ask REPO/SLUG --text TEXT [--step S02] [--attempt ID] [--kind decision]
+                                           One durable question for the commander
+  mission ask --list REPO/SLUG             Pending and delivered asks
   mission show REPO/SLUG                    Record plus revision, pending_review,
       next_command                         one stable line for the owner
   mission checkpoint accept|revise REPO/SLUG [C01] --note TEXT [--actor NAME]
@@ -238,6 +241,8 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 		return cmdHook(a, s)
 	case "finish", "fail":
 		return cmdFinish(cmd, a, s)
+	case "ask":
+		return cmdAsk(a, s)
 	case "checkpoint":
 		return cmdCheckpoint(a, s)
 	case "review":
