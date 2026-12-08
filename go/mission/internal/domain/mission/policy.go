@@ -85,14 +85,21 @@ type CheckPreset struct {
 // data, not a catalog entry.
 const CmdCheckPrefix = "cmd:"
 
+const AdvisoryCheckPrefix = "advisory:"
+
+func Advisory(name string) (string, bool) { return strings.CutPrefix(name, AdvisoryCheckPrefix) }
+
 // CheckCatalog is every check a mission may name.
 func CheckCatalog() []CheckPreset {
-	return []CheckPreset{{CheckNonemptyArtifact, "1", "Required: a nonempty UTF-8 result, limited to 16 MiB"}, {CheckJSONValid, "1", "Parse the result as exactly one JSON value"}, {CheckGoTest, "1", "Run go test ./... in the Go module under the attempt checkout, with a two-minute deadline"}, {CmdCheckPrefix + "<shell command>", "1", "Run the shell command in the attempt checkout, with a two-minute deadline"}}
+	return []CheckPreset{{CheckNonemptyArtifact, "1", "Required: a nonempty UTF-8 result, limited to 16 MiB"}, {CheckJSONValid, "1", "Parse the result as exactly one JSON value"}, {CheckGoTest, "1", "Run go test ./... in the Go module under the attempt checkout, with a two-minute deadline"}, {CmdCheckPrefix + "<shell command>", "1", "Run the shell command in the attempt checkout, with a two-minute deadline"}, {AdvisoryCheckPrefix + "<check>", "1", "Run the check and record its verdict and log, but never block the step"}}
 }
 
 // KnownCheck reports whether one step check names a registered preset or
 // carries a shell command.
 func KnownCheck(name string) bool {
+	if inner, ok := Advisory(name); ok {
+		return !strings.HasPrefix(inner, AdvisoryCheckPrefix) && KnownCheck(inner)
+	}
 	if cmd, ok := strings.CutPrefix(name, CmdCheckPrefix); ok {
 		return strings.TrimSpace(cmd) != ""
 	}
@@ -107,9 +114,21 @@ func KnownCheck(name string) bool {
 // VerificationSummary renders one check run as the line the ledger, the
 // attempt note, and the refusal message all show.
 func VerificationSummary(v Verification) string {
-	parts := []string{}
+	required, advisory := []string{}, []string{}
 	for _, r := range v.Results {
-		parts = append(parts, r.Check+": "+r.Verdict)
+		part := r.Check + ": " + r.Verdict
+		if r.Verdict == "inconclusive" && r.Summary != BlockedSummary {
+			part += " (" + strings.TrimPrefix(r.Summary, r.Check+": ") + ")"
+		}
+		if _, ok := Advisory(r.Check); ok {
+			advisory = append(advisory, part)
+		} else {
+			required = append(required, part)
+		}
 	}
-	return strings.Join(parts, ", ")
+	line := strings.Join(required, ", ")
+	if len(advisory) > 0 {
+		line += "; advisory: " + strings.Join(advisory, ", ")
+	}
+	return line
 }

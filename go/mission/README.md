@@ -21,7 +21,8 @@ check evidence, and transcript snapshots. The local vault lock is single-host;
 synced copies do not provide a distributed claim protocol.
 
 Use title-only `--step` arguments when creating work, then `steps` and `step edit`
-to customize it. Presets are `nonempty-artifact`, `json-valid`, and `go-test`.
+to customize it. Presets are `nonempty-artifact`, `json-valid`, `go-test`, `cmd:<command>`,
+and `advisory:<check>`.
 Checks run outside the vault lock and bind their evidence to the artifact and
 declared source fingerprint. They do not make arbitrary shell commands hermetic.
 Do not change the brief or edit generated state while an attempt is active.
@@ -36,6 +37,14 @@ never offers work or revives its deleted checkout. `/cleanup` calls it.
 `progress` stores status, summary, next action, blocker, and hashed evidence using
 stable event IDs. A `ready` report does not pass a step. `finish` reports completion;
 the Pi 1.5+ adapter later calls `settle` at its final settlement boundary, and the CLI runs checks.
+
+`record` is the owner's way to log a step done outside the runner, such as a
+merged PR or a commit: it takes `--evidence REF` and `--note`, writes an attempt
+with execution `record` and no token or process, and runs the step's checks. Use a
+runner or Pi attempt when an agent does the work; use `record` when the work is
+already done. `finish --owner`, `fail --owner --note`, and `abandon --owner` let
+the owner close an attempt without its token or from another host. A check
+written `advisory:<check>` records its verdict and log but never blocks a step.
 
 Claims are local capabilities, not an OS security boundary. Same-user processes
 can read the vault and credential cache. The `--human` flag records an explicit

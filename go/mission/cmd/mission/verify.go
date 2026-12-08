@@ -21,13 +21,13 @@ func (s *App) verify(h, id, token string) (mission.Record, error) {
 		if e != nil {
 			return e
 		}
-		if e = authorize(a, token); e != nil {
+		if e = authorize(h, a, token); e != nil {
 			return e
 		}
 		if !mission.Active(*a) || r.State.Active != id {
-			return mission.Problem("stale_attempt", "only the active attempt can run checks")
+			return staleAttempt(h, id)
 		}
-		if a.Verifying != "" {
+		if a.Verifying != "" && token != ownerKey {
 			return mission.Problem("verification_busy", "check run %s already owns verification; inspect an interrupted runner before recovery", a.Verifying)
 		}
 		d, _ := s.Repo.Dir(h)
@@ -39,6 +39,9 @@ func (s *App) verify(h, id, token string) (mission.Record, error) {
 			return mission.Problem("brief_changed", "mission changed since this attempt started")
 		}
 		st = attemptDefinition(*r, *a)
+		if e := checkoutPresent(r.Handle, *a, st); e != nil {
+			return e
+		}
 		before = s.subject(*r, *a, st)
 		run.SubjectHash = before.Hash
 		run.DefinitionHash = mission.DefinitionHash(st)
@@ -61,7 +64,7 @@ func (s *App) verify(h, id, token string) (mission.Record, error) {
 		if e != nil {
 			return e
 		}
-		if e = authorize(a, token); e != nil {
+		if e = authorize(h, a, token); e != nil {
 			return e
 		}
 		if a.Verifying != run.ID || r.State.Active != id {
@@ -82,14 +85,15 @@ func (s *App) executeChecks(st mission.Step, cwd string, before mission.Snapshot
 			res.Summary = mission.BlockedSummary
 			continue
 		}
-		if verdict, summary, ok := mission.PureCheck(res.Check, before); ok {
+		name, advisory := mission.Advisory(res.Check)
+		if verdict, summary, ok := mission.PureCheck(name, before); ok {
 			res.Verdict, res.Summary = verdict, summary
-		} else if out, log, e := s.Checks.Run(res.Check, cwd, before); e != nil {
+		} else if out, log, e := s.Checks.Run(name, cwd, before); e != nil {
 			res.Verdict, res.Summary = "inconclusive", e.Error()
 		} else {
 			res.Verdict, res.Summary, logs[i] = out.Verdict, out.Summary, log
 		}
-		if mission.Blocks(res.Verdict) {
+		if mission.Blocks(res.Verdict) && !advisory {
 			blocked = true
 		}
 	}
@@ -154,4 +158,18 @@ func checkLogName(name string) string {
 		return safe + "-" + strings.TrimPrefix(mission.Digest([]byte(name)), "sha256:")[:8] + ".log"
 	}
 	return b.String() + ".log"
+}
+
+func checkoutPresent(h string, a mission.Attempt, st mission.Step) error {
+	for _, name := range mission.StepChecks(st) {
+		inner, _ := mission.Advisory(name)
+		if _, _, pure := mission.PureCheck(inner, mission.Snapshot{}); pure {
+			continue
+		}
+		if _, e := os.Stat(a.Cwd); e != nil {
+			return mission.Problem("missing_checkout", "checks run in %s, which does not exist on this host; run them in a checkout with:\n  mission finish %s --attempt %s --owner --cwd DIR", a.Cwd, h, a.ID)
+		}
+		return nil
+	}
+	return nil
 }

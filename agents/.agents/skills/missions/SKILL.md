@@ -34,6 +34,10 @@ lists actual verifier presets; do not claim a prose acceptance statement is an
 automated check. Add human checkpoints at creation with
 `--checkpoint "S02:Review the attachment behavior"`. Use `--from` for a full brief.
 Do not reset started steps or weaken checks without a user decision.
+Prefix a check with `advisory:` (for example `advisory:cmd:vhs tapes/x.tape`) when
+it should run and record its verdict and log without blocking the step. A required
+`cmd:` check whose tool is not installed reports `inconclusive` naming the tool,
+and still blocks.
 
 ## Groom the mission first
 
@@ -384,6 +388,33 @@ event stream stayed quiet past ten minutes, then `mission retry` offers the step
 again. It refuses to judge an attempt recorded on another host, and it never
 demotes a step that already passed. Do not edit
 the ledger to clear a stuck verifier, launch, or owner. Surface these for recovery.
+
+## Record work done outside the runner
+
+The ledger records what happened; it does not demand a re-enactment. Use a runner
+or Pi attempt when an agent does the step: it holds a claim and token and reports
+as it works. Use `mission record` when the step is already done elsewhere, such
+as a merged PR or a commit, and the owner only needs the ledger to say so:
+
+```sh
+mission --json record dotfiles/bus-store S02 \
+  --evidence https://github.com/aviralmansingka/dotfiles/pull/647 --note "Merged in #647"
+```
+
+`record` needs no claim or token; `--actor` defaults to git user.name. It writes
+an attempt with execution `record`, generates the step's artifact from the note
+and evidence, and runs the step's checks in `--cwd` (default: the registered
+checkout). The step passes only if its required checks pass. It refuses while
+another attempt is active and when an earlier step or review is still open, and a
+step that already passed is a no-op that names the earlier attempt. Record steps
+in order; the next review then waits for `mission checkpoint accept` as usual.
+
+The owner closes an attempt whose session is gone without its token, from any
+host: `mission finish REPO/SLUG --owner` runs the step's checks and passes only
+if they pass, and `mission fail REPO/SLUG --owner --note TEXT` fails it.
+`mission abandon REPO/SLUG --attempt ID --owner --note TEXT` releases an attempt
+on another host or with unknown liveness; a live local process is still refused.
+Agents keep their tokens: never use `--owner` without the user's decision.
 
 The local credential/outbox directory must survive a restart. Its loss requires
 operator recovery; this version deliberately has no automatic owner takeover.

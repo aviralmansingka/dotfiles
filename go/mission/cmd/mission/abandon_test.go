@@ -48,7 +48,7 @@ func TestAbandonRefusesLiveProcess(t *testing.T) {
 	c := claimTest(t, s, h)
 	pid, _ := liveChild(t)
 	recordPID(t, s, h, c.Attempt.ID, pid)
-	_, e := s.abandon(h, c.Attempt.ID, "owner tab closed")
+	_, e := s.abandon(h, c.Attempt.ID, "owner tab closed", false)
 	wantCode(t, e, "busy")
 	if !strings.Contains(e.Error(), c.Attempt.ID) || !strings.Contains(e.Error(), "live process") {
 		t.Fatalf("the refusal does not name the attempt and its process: %v", e)
@@ -71,7 +71,7 @@ func TestAbandonReleasesAfterProcessExit(t *testing.T) {
 	pid, stop := liveChild(t)
 	recordPID(t, s, h, c.Attempt.ID, pid)
 	stop()
-	v, e := s.abandon(h, c.Attempt.ID, "trooper process gone; tab closed")
+	v, e := s.abandon(h, c.Attempt.ID, "trooper process gone; tab closed", false)
 	must(t, e)
 	if v.Handle != h || v.Attempt != c.Attempt.ID || v.Step != "S01" || v.Status != abandonedStatus {
 		t.Fatalf("abandon did not name the attempt and step: %+v", v)
@@ -110,7 +110,7 @@ func TestAbandonReleasesAfterProcessExit(t *testing.T) {
 func TestAbandonRefusesUninspectableSession(t *testing.T) {
 	s, h := ledgerFixture(t)
 	c := claimTest(t, s, h)
-	_, e := s.abandon(h, c.Attempt.ID, "owner gone")
+	_, e := s.abandon(h, c.Attempt.ID, "owner gone", false)
 	wantCode(t, e, "busy")
 	if !strings.Contains(e.Error(), "mission repair") {
 		t.Fatalf("the refusal names no way forward: %v", e)
@@ -126,7 +126,7 @@ func TestAbandonRefusesUninspectableSession(t *testing.T) {
 		return nil
 	})
 	must(t, e)
-	_, e = s.abandon(h, c.Attempt.ID, "owner gone")
+	_, e = s.abandon(h, c.Attempt.ID, "owner gone", false)
 	wantCode(t, e, "busy")
 }
 
@@ -139,10 +139,10 @@ func TestAbandonRepeatAndTerminal(t *testing.T) {
 	pid, stop := liveChild(t)
 	recordPID(t, s, h, c.Attempt.ID, pid)
 	stop()
-	_, e := s.abandon(h, c.Attempt.ID, "process gone")
+	_, e := s.abandon(h, c.Attempt.ID, "process gone", false)
 	must(t, e)
 	rev := ledger(t, s, h).State.Revision
-	again, e := s.abandon(h, c.Attempt.ID, "process gone")
+	again, e := s.abandon(h, c.Attempt.ID, "process gone", false)
 	must(t, e)
 	if !again.Already || again.Status != abandonedStatus || again.Attempt != c.Attempt.ID {
 		t.Fatalf("a repeat abandon did not report the earlier release: %+v", again)
@@ -158,7 +158,7 @@ func TestAbandonRepeatAndTerminal(t *testing.T) {
 		return nil
 	})
 	must(t, e)
-	_, e = other.abandon(oh, oc.Attempt.ID, "late")
+	_, e = other.abandon(oh, oc.Attempt.ID, "late", false)
 	wantCode(t, e, "attempt_terminal")
 }
 
@@ -167,22 +167,22 @@ func TestAbandonRepeatAndTerminal(t *testing.T) {
 func TestAbandonNeedsMissionAttemptAndNote(t *testing.T) {
 	s, h := ledgerFixture(t)
 	c := claimTest(t, s, h)
-	if _, e := s.abandon("", c.Attempt.ID, "note"); e == nil {
+	if _, e := s.abandon("", c.Attempt.ID, "note", false); e == nil {
 		t.Fatal("abandon accepted an empty mission")
 	} else {
 		wantCode(t, e, "usage")
 	}
-	if _, e := s.abandon(h, "", "note"); e == nil {
+	if _, e := s.abandon(h, "", "note", false); e == nil {
 		t.Fatal("abandon accepted an empty attempt")
 	} else {
 		wantCode(t, e, "usage")
 	}
-	if _, e := s.abandon(h, c.Attempt.ID, "  \n "); e == nil {
+	if _, e := s.abandon(h, c.Attempt.ID, "  \n ", false); e == nil {
 		t.Fatal("abandon accepted an empty note")
 	} else {
 		wantCode(t, e, "usage")
 	}
-	if _, e := s.abandon(h, "attempt-missing", "note"); e == nil {
+	if _, e := s.abandon(h, "attempt-missing", "note", false); e == nil {
 		t.Fatal("abandon accepted an unknown attempt")
 	} else {
 		wantCode(t, e, "not_found")
@@ -196,7 +196,7 @@ func TestAbandonRefusesClosedMission(t *testing.T) {
 	c := claimTest(t, s, h)
 	_, e := s.close(h, "retired", true)
 	must(t, e)
-	_, e = s.abandon(h, c.Attempt.ID, "process gone")
+	_, e = s.abandon(h, c.Attempt.ID, "process gone", false)
 	wantCode(t, e, "closed")
 }
 
