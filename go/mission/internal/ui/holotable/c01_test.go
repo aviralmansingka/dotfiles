@@ -68,9 +68,8 @@ func TestBadgeGapAndTruncation(t *testing.T) {
 					t.Fatalf("%dx%d: the long name is not truncated: %q", size[0], size[1], row)
 				}
 			}
-			// The pill is drawn in the badge colour.
-			styled := lg.NewStyle().Background(m.pal.badge).Foreground(m.pal.pillText).Bold(true).Render(" " + n + " ")
-			if !strings.Contains(m.Render(), styled) {
+			// The pill is drawn in the badge colour, with round ends.
+			if !strings.Contains(m.Render(), m.roundPill(n)) {
 				t.Fatalf("%dx%d: badge %q is not a filled pill", size[0], size[1], n)
 			}
 		}

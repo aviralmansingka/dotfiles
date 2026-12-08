@@ -131,7 +131,11 @@ func keyMsgs(k string) []tea.KeyPressMsg {
 	return msgs
 }
 
-func plain(m *Model) []string { return strings.Split(ansi.Strip(m.Render()), "\n") }
+func plain(m *Model) []string { return strings.Split(pillCaps.Replace(ansi.Strip(m.Render())), "\n") }
+
+// pillCaps reads the unread pills' round caps as the cells they occupy, so
+// text checks see " 13 " as they did when the pills were square.
+var pillCaps = strings.NewReplacer(pillCapLeft, " ", pillCapRight, " ")
 
 // statusRow stands in for the status bar the frame no longer has: the
 // mode, the location and the focused pane from the model, then the header

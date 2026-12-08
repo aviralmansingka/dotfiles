@@ -367,12 +367,14 @@ func TestCommanderIsOrangeAndNamesItsRepo(t *testing.T) {
 	if DemoActors[1] != "aviral/commander-dotfiles" {
 		t.Fatalf("the demo commander is %s", DemoActors[1])
 	}
-	// No red in the frame but the alerts: the pills and the New rule.
+	// No red in the frame but the alerts: the pills (with their round caps)
+	// and the New rule.
 	sm := seeded(t, 160, 45)
 	red := fgParams(sm.pal.alert)
 	for _, row := range strings.Split(sm.Render(), "\n") {
 		plainRow := strings.Join(strings.Fields(strings.TrimSpace(stripANSI(row))), " ")
-		if strings.Contains(row, red) && !strings.Contains(plainRow, "New") && !strings.Contains(plainRow, " new") {
+		if strings.Contains(row, red) && !strings.Contains(plainRow, "New") && !strings.Contains(plainRow, " new") &&
+			!strings.Contains(plainRow, pillCapLeft) {
 			t.Fatalf("red outside an alert: %q", plainRow)
 		}
 	}

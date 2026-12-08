@@ -530,7 +530,7 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 	}
 	badge := ""
 	if r.unread > 0 {
-		badge = lg.NewStyle().Background(m.pal.badge).Foreground(m.pal.pillText).Bold(true).Render(" " + m.unreadText(r) + " ")
+		badge = m.roundPill(m.unreadText(r))
 	} else if r.count > 0 {
 		// Board's open-task count is plain text, not an unread pill.
 		badge = m.pal.fg(m.pal.muted).Render(fmt.Sprintf("%d ", r.count))
@@ -545,6 +545,21 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		line = fit(line, w-1-lg.Width(badge)) + badge
 	}
 	return line
+}
+
+// Powerline half circles round off a pill's ends. They need a Nerd Font,
+// which the general's terminal has.
+const (
+	pillCapLeft  = "\ue0b6"
+	pillCapRight = "\ue0b4"
+)
+
+// roundPill is an unread count as a red pill with round ends.
+func (m *Model) roundPill(text string) string {
+	caps := m.pal.fg(m.pal.badge)
+	return caps.Render(pillCapLeft) +
+		lg.NewStyle().Background(m.pal.badge).Foreground(m.pal.pillText).Bold(true).Render(text) +
+		caps.Render(pillCapRight)
 }
 
 // paneHead is the main pane's title and subtitle in w columns: the channel's
