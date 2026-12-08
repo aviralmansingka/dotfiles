@@ -74,8 +74,8 @@ func TestNarrowThreadKeepsMentionsAndCount(t *testing.T) {
 	press(m, "enter", "enter")
 	rows := assertFrame(t, m, 80, 24)
 	pane := threadColumn(m)
-	if !strings.Contains(strings.Split(pane, "\n")[1], "· 1 reply") || !strings.Contains(strings.Split(pane, "\n")[1], "…") {
-		t.Fatalf("thread header lost its count or did not cut the name: %q", strings.Split(pane, "\n")[1])
+	if !strings.Contains(strings.Split(pane, "\n")[3], "· 1 reply") || !strings.Contains(strings.Split(pane, "\n")[3], "…") {
+		t.Fatalf("thread header lost its count or did not cut the name: %q", strings.Split(pane, "\n")[3])
 	}
 	if !strings.Contains(pane, "@judge-x-1") {
 		t.Fatalf("a mention that fits was split:\n%s", pane)
@@ -101,7 +101,7 @@ func TestNarrowThreadKeepsMentionsAndCount(t *testing.T) {
 		t.Fatalf("wrapWords: %q", got)
 	}
 	// The main header keeps its counts and cuts the path first.
-	if p := plain(m)[1]; !strings.Contains(p, "1 thread · 2 messages") || !strings.Contains(p, "…") {
+	if p := plain(m)[3]; !strings.Contains(p, "1 thread · 2 messages") || !strings.Contains(p, "…") {
 		t.Fatalf("main header %q", p)
 	}
 }

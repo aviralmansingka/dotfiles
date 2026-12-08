@@ -119,8 +119,9 @@ func TestExactlyALimitIsNotMore(t *testing.T) {
 	}
 }
 
-// MINOR 4: with the task card covering the main pane, the sidebar's edge
-// gives way to the card's border, so no row draws ││.
+// MINOR 4: with the task card covering the main pane, the card drops its
+// left edge under its header box and the sidebar's border stands for it, so
+// no list row draws ││.
 func TestNoDoubleEdgeBesideTheCard(t *testing.T) {
 	m, _, _ := tasksAt(t, 80, 24)
 	press(m, "enter")
@@ -129,17 +130,23 @@ func TestNoDoubleEdgeBesideTheCard(t *testing.T) {
 	}
 	sideW, _, _ := m.columns()
 	for i, row := range assertFrame(t, m, 80, 24) {
-		if strings.Contains(row, "││") {
-			t.Fatalf("row %d draws ││: %q", i, row)
-		}
-		if c := []rune(row)[sideW]; i < m.height-1 && i != m.headH()-1 && c != '│' {
-			t.Fatalf("row %d: the card's border is gone: %q", i, row)
+		cells := []rune(row)
+		switch {
+		case i < m.headH():
+			// Two boxes side by side: the sidebar's and the card's header.
+			if want := []rune("╭│├│╰")[min(i, 4)]; i < 5 && cells[sideW] != want && cells[sideW] != '│' {
+				t.Fatalf("row %d: the card's header box is not at column %d: %q", i, sideW, row)
+			}
+		case i < m.height-1:
+			if cells[sideW-1] != '│' || cells[sideW] == '│' || strings.Contains(row, "││") {
+				t.Fatalf("row %d draws ││ or lost the sidebar's border: %q", i, row)
+			}
 		}
 	}
-	// Beside the main pane the edge is back.
+	// Beside the main pane, the thread or card pane has its edge again.
 	press(m, "q")
-	if c := []rune(plain(m)[5])[sideW-1]; c != '│' {
-		t.Fatalf("the sidebar edge is missing beside the main pane: %q", plain(m)[5])
+	if c := []rune(plain(m)[8])[sideW-1]; c != '│' {
+		t.Fatalf("the sidebar's border is missing beside the main pane: %q", plain(m)[8])
 	}
 }
 

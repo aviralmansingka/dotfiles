@@ -2,6 +2,7 @@ package holotable
 
 import (
 	"fmt"
+	"image/color"
 	"regexp"
 	"slices"
 	"sort"
@@ -20,8 +21,9 @@ import (
 const (
 	// composerRows is a composer box: a border above and below one text row.
 	composerRows = 3
-	// headRows is a pane's header: a title, a muted subtitle, and a rule.
-	headRows = 3
+	// headRows is a pane's header box: its top edge, the title row, a
+	// divider, one section row, and its bottom edge.
+	headRows = 5
 	// minWidth and minHeight are the smallest frame drawn; below them the
 	// program asks for a larger terminal instead of breaking the frame.
 	minWidth, minHeight = 40, 10
@@ -62,35 +64,50 @@ func (m *Model) columns() (side, main, thread int) {
 	return side, w - side - thread, thread
 }
 
-// listRows is the height of the main and thread lists: the body less the
-// pane header and the composer.
-func (m *Model) listRows() int { return max(1, m.height-1-m.headH()-composerRows) }
-
-// headH is the height of every pane's header, rule included: the main
-// pane's, which grows by the task tabs' chip rows, and never less than
-// headRows. The sidebar and the thread or task pane pad theirs to it, so the
-// header rules line up across the frame.
-func (m *Model) headH() int { return max(headRows, len(m.mainHead)) }
-
-// padHead pads a pane's header rows, before its rule, with blank rows of w
-// columns to headH.
-func (m *Model) padHead(lines []string, w int) []string {
-	for len(lines) < m.headH()-1 {
-		lines = append(lines, strings.Repeat(" ", max(0, w)))
+// listRows is the height of the thread list: the frame less the pane
+// header and the reply composer. The task card has no composer.
+func (m *Model) listRows() int {
+	if m.view.kind == entryTasks {
+		return max(1, m.height-m.headH())
 	}
-	return lines
+	return max(1, m.height-m.headH()-composerRows)
 }
 
-// mainRows is the height of the main list: the body less its header, which
-// grows by the tabs and chips rows, and the composer.
-func (m *Model) mainRows() int { return max(1, m.height-1-len(m.mainHead)-composerRows) }
+// headH is the height of every pane's header box: the main pane's, which
+// grows by the task tabs' chip rows, and never less than headRows. The
+// sidebar and the thread or task pane pad theirs to it, so the boxes'
+// bottom edges line up across the frame.
+func (m *Model) headH() int { return max(headRows, len(m.mainHead)) }
+
+// mainRows is the height of the main list: the frame less its header, which
+// grows by the tabs and chips rows, and the composer. The tasks view has no
+// composer; its / filter takes the composer's rows while it is open.
+func (m *Model) mainRows() int {
+	head := max(headRows, len(m.mainHead))
+	if m.view.kind == entryTasks && m.mode != ModeFilter {
+		return max(1, m.height-head)
+	}
+	return max(1, m.height-head-composerRows)
+}
+
+// sideRows is the height of the sidebar's list: inside its border, under
+// its header.
+func (m *Model) sideRows() int { return max(0, m.height-m.headH()-1) }
+
+// threadEdge is the thread or task pane's left edge column: one, unless the
+// card covers the main pane and the sidebar's border is beside it.
+func (m *Model) threadEdge() int {
+	if _, mainW, _ := m.columns(); mainW == 0 {
+		return 0
+	}
+	return 1
+}
 
 // sync sizes the viewports and the composer, renders each pane's lines from
 // the current state, and scrolls each so its cursor is visible. Update calls
 // it after every message, so scroll state never changes during View.
 func (m *Model) sync() {
 	m.at = now()
-	bodyH := max(0, m.height-1)
 	sideW, mainW, threadW := m.columns()
 
 	if m.view.kind == entryTasks {
@@ -101,8 +118,8 @@ func (m *Model) sync() {
 		m.mainHead = m.mainHeadLines(mainW)
 	}
 
-	setSize(&m.sideVP, sideW-1, bodyH-m.headH())
-	lines, start, end := m.sidebarLines(sideW - 1)
+	setSize(&m.sideVP, sideW-2, m.sideRows())
+	lines, start, end := m.sidebarLines(sideW - 2)
 	m.sideContent = lines
 	m.sideVP.SetContentLines(lines)
 	ensureVisible(&m.sideVP, start, end)
@@ -111,9 +128,14 @@ func (m *Model) sync() {
 	lines, m.mainStarts, start, end = m.mainLines(mainW)
 	m.mainContent = lines
 	m.mainVP.SetContentLines(lines)
+	if m.wantMainAt != nil {
+		m.mainVP.SetYOffset(start - *m.wantMainAt)
+		m.wantMainAt = nil
+	}
 	ensureVisible(&m.mainVP, start, end)
+	m.mainSelAt = start - m.mainVP.YOffset()
 
-	tw := max(0, threadW-1) // the thread pane's first column is its edge
+	tw := max(0, threadW-m.threadEdge())
 	setSize(&m.threadVP, tw, m.listRows())
 	if m.view.kind == entryTasks {
 		m.threadText, m.threadStarts = m.detailLines(tw), nil
@@ -124,7 +146,12 @@ func (m *Model) sync() {
 		lines, m.threadStarts, start, end = m.threadLines(tw)
 		m.threadText = lines
 		m.threadVP.SetContentLines(lines)
+		if m.wantThreadAt != nil && len(m.thread) > 0 {
+			m.threadVP.SetYOffset(start - *m.wantThreadAt)
+			m.wantThreadAt = nil
+		}
 		ensureVisible(&m.threadVP, start, end)
+		m.threadSelAt = start - m.threadVP.YOffset()
 	}
 
 	m.composer.SetWidth(max(1, mainW-6))
@@ -173,7 +200,7 @@ func (m *Model) Render() string {
 		msg := fmt.Sprintf("holotable needs %dx%d; this terminal is %dx%d", minWidth, minHeight, m.width, m.height)
 		return lg.Place(max(1, m.width), max(1, m.height), lg.Center, lg.Center, fit(msg, max(1, m.width)))
 	}
-	bodyH := max(0, m.height-1)
+	bodyH := m.height
 	sideW, mainW, threadW := m.columns()
 	side := m.sidebarPane(sideW, bodyH)
 	var main, thread []string
@@ -197,7 +224,7 @@ func (m *Model) Render() string {
 			rows[i] += thread[i]
 		}
 	}
-	frame := strings.Join(rows, "\n") + "\n" + m.statusBar(m.width)
+	frame := strings.Join(rows, "\n")
 	if m.help {
 		frame = m.overlay(frame, m.helpBox())
 	}
@@ -222,11 +249,11 @@ func (m *Model) box(w, h int, title, body string, focused bool) string {
 	if w < 4 || h < 2 {
 		return lg.NewStyle().Width(max(0, w)).Height(max(0, h)).Render("")
 	}
-	edge, ink := m.pal.border, m.pal.muted
+	ink := m.pal.muted
 	if focused {
-		edge, ink = m.pal.borderFocus, m.pal.title
+		ink = m.pal.title
 	}
-	es := m.pal.fg(edge)
+	es := m.pal.fg(m.frameColor(focused))
 	label := ""
 	if title != "" && w > 6 {
 		label = " " + ansi.Truncate(title, w-6, "…") + " "
@@ -246,70 +273,128 @@ func (m *Model) box(w, h int, title, body string, focused bool) string {
 	return strings.Join(lines, "\n")
 }
 
-// rule is a pane header's bottom edge; the focused pane's is the accent.
-func (m *Model) rule(w int, focused bool) string {
-	c := m.pal.border
+// frameColor is a border's colour: brighter on the focused pane.
+func (m *Model) frameColor(focused bool) color.Color {
 	if focused {
-		c = m.pal.borderFocus
+		return m.pal.frameFocus
 	}
-	return m.pal.fg(c).Render(strings.Repeat("─", max(0, w)))
+	return m.pal.frame
 }
 
-// titleStyle is a pane title: orange, as the nvim FloatTitle; the focused
-// pane's rule says which pane has focus.
-func (m *Model) titleStyle(focused bool) lg.Style {
+// titleStyle is a pane title: bright and bold inside its box; the box's
+// border says which pane has focus.
+func (m *Model) titleStyle(bool) lg.Style {
 	return m.pal.fg(m.pal.title).Bold(true)
 }
 
-// composerBox is a composer: a rounded box one column in from each side.
-func (m *Model) composerBox(w int, body string, focused bool) []string {
-	var out []string
-	for _, line := range strings.Split(m.box(max(4, w-2), composerRows, "", body, focused), "\n") {
-		out = append(out, fit(" "+line, w))
-	}
-	return out
+// edges are a box's horizontal edges, w columns: top, divider, bottom.
+func (m *Model) edge(w int, left, right string, focused bool) string {
+	return m.pal.fg(m.frameColor(focused)).Render(left + strings.Repeat("─", max(0, w-2)) + right)
 }
 
-// sidebarPane is Slack's left rail on its own background: the workspace and
-// the acting actor, then Inbox, Tasks and the sections.
-//
-// Its last column is an edge line, so the rail reads as a rail; on the
-// header rule's row the edge continues the rule.
-func (m *Model) sidebarPane(w, h int) []string {
-	lines := m.sidebarBody(w-1, h)
-	edge := m.pal.fg(m.pal.sideEdge)
-	// A card that covers the main pane brings its own left border, right
-	// beside this column: the rail then ends in its background, so the two
-	// lines never draw ││.
-	_, mainW, threadW := m.columns()
-	adjacent := mainW == 0 && threadW > 0
-	for i := range lines {
-		switch {
-		case i == m.headH()-1:
-			lines[i] += edge.Render("─")
-		case adjacent:
-			lines[i] += paint("", 1, m.pal.sideBg)
-		default:
-			lines[i] += edge.Render("│")
+// bottomEdge is a box's bottom edge, w columns, with note set into it at
+// the right, cut with … when it does not fit.
+func (m *Model) bottomEdge(w int, note string, focused bool) string {
+	es := m.pal.fg(m.frameColor(focused))
+	inner := w - 2
+	if note == "" || inner < 8 {
+		return m.edge(w, "╰", "╯", focused)
+	}
+	if lg.Width(note)+4 > inner {
+		note = ansi.Truncate(note, inner-4, "…")
+	}
+	left := inner - lg.Width(note) - 3
+	return es.Render("╰"+strings.Repeat("─", left)+" ") + note + es.Render(" ─╯")
+}
+
+// headBox is a pane's header: a rounded box w columns wide and headH rows
+// high, holding the title row, a divider, then the sections, each row w-2
+// columns. Blank rows pad it so the boxes' bottom edges line up across the
+// frame; note, when set, sits in the bottom edge.
+func (m *Model) headBox(w int, title string, sections []string, focused bool, note string) []string {
+	if w < 4 {
+		out := make([]string, max(headRows, 4+len(sections)))
+		for i := range out {
+			out[i] = strings.Repeat(" ", max(0, w))
 		}
+		return out
 	}
-	return lines
-}
-
-// sidebarBody is the sidebar without its edge, w columns wide.
-func (m *Model) sidebarBody(w, h int) []string {
-	bg := m.pal.sideBg
-	focused := m.focus == PaneSidebar
-	lines := []string{
-		paint(" "+m.titleStyle(focused).Render(workspace), w, bg),
-		paint(" "+m.badge(m.actor)+" "+m.pal.fg(m.pal.text).Render(ansi.Truncate(m.who(m.actor), max(1, w-2-badgeW-1), "…")), w, bg),
+	es := m.pal.fg(m.frameColor(focused))
+	row := func(s string) string { return es.Render("│") + fit(s, w-2) + es.Render("│") }
+	lines := []string{m.edge(w, "╭", "╮", focused), row(title), m.edge(w, "├", "┤", focused)}
+	for _, sec := range sections {
+		lines = append(lines, row(sec))
 	}
 	for len(lines) < m.headH()-1 {
-		lines = append(lines, paint("", w, bg))
+		lines = append(lines, row(""))
 	}
-	lines = append(lines, paint(m.rule(w, focused), w, bg))
-	lines = append(lines, window(m.sideContent, m.sideVP, w, max(0, h-m.headH()), paint("", w, bg))...)
-	return lines[:h]
+	return append(lines, m.bottomEdge(w, note, focused))
+}
+
+// notice is the transient message or the outstanding error, styled, for the
+// one place it shows: the bottom edge of the main pane's header box, or of
+// the card's when the card covers the main pane.
+func (m *Model) notice() string {
+	if err := m.Err(); err != nil {
+		return m.pal.fg(m.pal.alert).Render(errorText(err))
+	}
+	if m.flash != "" {
+		return m.pal.fg(m.pal.grey2).Render(m.flash)
+	}
+	return ""
+}
+
+// noticeOn reports whether pane p's header carries the notice.
+func (m *Model) noticeOn(p Pane) bool {
+	_, mainW, _ := m.columns()
+	if mainW > 0 {
+		return p == PaneMain
+	}
+	return p == PaneThread
+}
+
+// composerBox is a composer: a rounded box one column in from each side,
+// its inside a solid fill.
+func (m *Model) composerBox(w int, body string, focused bool) []string {
+	bw := max(4, w-2)
+	es := m.pal.fg(m.frameColor(focused))
+	rows := []string{
+		m.edge(bw, "╭", "╮", focused),
+		es.Render("│") + paint(" "+fit(body, bw-4)+" ", bw-2, m.pal.solid) + es.Render("│"),
+		m.edge(bw, "╰", "╯", focused),
+	}
+	for i := range rows {
+		rows[i] = fit(" "+rows[i], w)
+	}
+	return rows
+}
+
+// sidebarPane is Slack's left rail in a rounded border, on the terminal's
+// own background: the workspace and the acting actor, a divider in line
+// with the panes' header boxes, then Inbox, Tasks and the sections. "? help"
+// sits in the border's bottom edge.
+func (m *Model) sidebarPane(w, h int) []string {
+	focused := m.focus == PaneSidebar
+	es := m.pal.fg(m.frameColor(focused))
+	inner := w - 2
+	row := func(s string) string { return es.Render("│") + fit(s, inner) + es.Render("│") }
+	lines := []string{
+		m.edge(w, "╭", "╮", focused),
+		row(" " + m.titleStyle(focused).Render(workspace)),
+		row(" " + m.badge(m.actor) + " " + m.pal.fg(m.pal.text).Render(ansi.Truncate(m.who(m.actor), max(1, inner-2-badgeW-1), "…"))),
+	}
+	for len(lines) < m.headH()-1 {
+		lines = append(lines, row(""))
+	}
+	lines = append(lines, m.edge(w, "├", "┤", focused))
+	for _, r := range window(m.sideContent, m.sideVP, inner, m.sideRows(), strings.Repeat(" ", inner)) {
+		lines = append(lines, es.Render("│")+r+es.Render("│"))
+	}
+	lines = append(lines, m.bottomEdge(w, m.pal.fg(m.pal.muted).Render("? help"), focused))
+	if len(lines) > h {
+		lines = append(lines[:h-1], lines[len(lines)-1])
+	}
+	return lines
 }
 
 // sidebarLines renders the sidebar rows and returns the selected row's span.
@@ -320,17 +405,26 @@ func (m *Model) sidebarBody(w, h int) []string {
 func (m *Model) sidebarLines(w int) ([]string, int, int) {
 	lines := make([]string, 0, len(m.side))
 	for i, r := range m.side {
-		bg := m.pal.sideBg
-		selected := i == m.sideCur
-		if selected && r.selectable() {
-			bg = m.pal.selDim
-			if m.focus == PaneSidebar {
-				bg = m.pal.selBg
-			}
+		selected := i == m.sideCur && r.selectable()
+		line := m.sideRowText(r, w, selected)
+		if selected {
+			line = m.selected(line, w, m.focus == PaneSidebar)
+		} else {
+			line = fit(line, w)
 		}
-		lines = append(lines, paint(m.sideRowText(r, w, selected), w, bg))
+		lines = append(lines, line)
 	}
 	return lines, m.sideCur, m.sideCur + 1
+}
+
+// selected lays the selection bar under a line w columns wide: bg5 in the
+// focused pane, bg3 elsewhere, with its greys brightened to keep contrast.
+func (m *Model) selected(line string, w int, focused bool) string {
+	bg := m.pal.selDim
+	if focused {
+		bg = m.pal.selBg
+	}
+	return paint(m.pal.lift(line), w, bg)
 }
 
 // unreadText is a sidebar count: "99+" past 99, and "n+" when a channel's
@@ -437,54 +531,67 @@ func (m *Model) placeholder() string {
 	if m.opened && m.view.kind == entryChannel {
 		return "Message #" + channelName(m.view.path)
 	}
-	if m.opened && m.view.kind == entryTasks {
-		return "start a task…"
-	}
 	return "Open a channel to write"
 }
 
-// mainPane is the channel header, the message list, and the composer.
+// mainPane is the header box, the message list, and the composer; the tasks
+// view has no composer.
 func (m *Model) mainPane(w, h int) []string {
 	lines := append([]string{}, m.mainHead...)
 	list := window(m.mainContent, m.mainVP, w, m.mainRows(), strings.Repeat(" ", w))
 	m.arrivalPill(list, len(m.arrivedMain), w)
 	lines = append(lines, list...)
-	if m.mode == ModeFilter {
+	switch {
+	case m.mode == ModeFilter:
 		lines = append(lines, m.composerBox(w, m.filter.View(), true)...)
-	} else {
+	case m.view.kind != entryTasks:
 		lines = append(lines, m.composerBox(w, m.composer.View(), m.mode == ModeInsert)...)
 	}
 	return lines[:h]
 }
 
-// threadPane is Slack's thread flyout: a "Thread" header naming the channel,
-// the root and its replies, and a reply composer, behind a left edge.
+// threadPane is Slack's thread flyout: a "Thread" header box naming the
+// channel, the root and its replies, and a reply composer, behind a left
+// edge under the header.
 func (m *Model) threadPane(w, h int) []string {
-	edge := m.pal.fg(m.pal.border).Render("│")
-	inner := w - 1
+	inner := w - m.threadEdge()
 	focused := m.focus == PaneThread
-	head := " " + m.titleStyle(focused).Render("Thread")
-	if hint := m.pal.fg(m.pal.muted).Render("q close "); lg.Width(head)+2+lg.Width(hint) <= inner {
-		head = fit(head, inner-lg.Width(hint)) + hint
-	}
 	// The reply count stays whole; the channel name is truncated first.
 	sub := ""
 	if len(m.thread) > 0 {
 		count := " · " + plural(len(m.thread)-1, "reply", "replies")
-		sub = "# " + ansi.Truncate(channelName(m.thread[0].Channel), max(1, inner-1-2-lg.Width(count)), "…") + count
+		sub = "# " + ansi.Truncate(channelName(m.thread[0].Channel), max(1, inner-2-1-2-lg.Width(count)), "…") + count
 	}
-	lines := []string{
-		fit(head, inner),
-		fit(" "+m.pal.fg(m.pal.muted).Render(sub), inner),
-	}
-	lines = m.padHead(lines, inner)
-	lines = append(lines, m.rule(inner, focused))
+	lines := m.headBox(inner, m.closeTitle("Thread", inner-2, focused), []string{" " + m.pal.fg(m.pal.muted).Render(sub)}, focused, "")
 	list := window(m.threadText, m.threadVP, inner, m.listRows(), strings.Repeat(" ", inner))
 	m.arrivalPill(list, len(m.arrivedThread), inner)
 	lines = append(lines, list...)
-	lines = append(lines, m.composerBox(inner, m.pal.fg(m.pal.muted).Render("Reply…"), false)...)
-	for i := range lines {
-		lines[i] = edge + lines[i]
+	lines = append(lines, m.composerBox(inner, m.pal.fg(m.pal.grey2).Render("Reply…"), false)...)
+	return m.withEdge(lines, h)
+}
+
+// closeTitle is a flyout's title row, w columns: the title, and "q close"
+// at the right when it fits.
+func (m *Model) closeTitle(title string, w int, focused bool) string {
+	head := " " + m.titleStyle(focused).Render(title)
+	if hint := m.pal.fg(m.pal.muted).Render("q close "); lg.Width(head)+2+lg.Width(hint) <= w {
+		head = fit(head, w-lg.Width(hint)) + hint
+	}
+	return head
+}
+
+// withEdge sets the flyout's left edge before its rows under the header
+// box, and a blank column before the box, then cuts the pane to h rows.
+func (m *Model) withEdge(lines []string, h int) []string {
+	if m.threadEdge() > 0 {
+		edge := m.pal.fg(m.pal.frame).Render("│")
+		for i := range lines {
+			if i < m.headH() {
+				lines[i] = " " + lines[i]
+			} else {
+				lines[i] = edge + lines[i]
+			}
+		}
 	}
 	return lines[:h]
 }
@@ -560,11 +667,7 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 	}
 	for i, line := range out {
 		if l.selected {
-			bg := m.pal.hoverDim
-			if l.focused {
-				bg = m.pal.hoverBg
-			}
-			out[i] = paint(line, w, bg)
+			out[i] = m.selected(line, w, l.focused)
 		} else {
 			out[i] = fit(line, w)
 		}
@@ -684,7 +787,7 @@ func (m *Model) dayRule(t time.Time, w int) string {
 	label := " " + dayLabel(t) + " "
 	left := max(0, (w-lg.Width(label))/2)
 	right := max(0, w-lg.Width(label)-left)
-	r := m.pal.fg(m.pal.border)
+	r := m.pal.fg(m.pal.line)
 	return fit(r.Render(strings.Repeat("─", left))+m.pal.fg(m.pal.dayLabel).Bold(true).Render(label)+r.Render(strings.Repeat("─", right)), w)
 }
 
@@ -698,7 +801,7 @@ func (m *Model) newRule(w int) string {
 // repliesRule separates a thread's root from its replies: " 4 replies ───".
 func (m *Model) repliesRule(n, w int) string {
 	label := " " + plural(n, "reply", "replies") + " "
-	return fit(m.pal.fg(m.pal.muted).Render(label)+m.pal.fg(m.pal.border).Render(strings.Repeat("─", max(0, w-lg.Width(label)))), w)
+	return fit(m.pal.fg(m.pal.muted).Render(label)+m.pal.fg(m.pal.line).Render(strings.Repeat("─", max(0, w-lg.Width(label)))), w)
 }
 
 // mainLines renders the open view's messages and returns the header line of
@@ -914,7 +1017,7 @@ func (m *Model) labels(msg bus.Message) string {
 		}
 		return keys[i] < keys[j]
 	})
-	badge := lg.NewStyle().Background(m.pal.chipBg).Padding(0, 1)
+	badge := lg.NewStyle().Background(m.pal.solid).Padding(0, 1)
 	var parts []string
 	for _, k := range keys {
 		v := msg.Labels[k]
@@ -1003,36 +1106,6 @@ func shortName(actor string) string {
 func firstLine(s string) string {
 	line, _, _ := strings.Cut(s, "\n")
 	return line
-}
-
-// statusBar is the last row: mode, location and focused pane, identity, and
-// the help hint. The location is truncated first; the focused pane's name,
-// the identity and the hint stay whole.
-func (m *Model) statusBar(w int) string {
-	pillBg := m.pal.modeNormal
-	switch m.mode {
-	case ModeInsert:
-		pillBg = m.pal.modeInsert
-	case ModeFilter:
-		pillBg = m.pal.modeFilter
-	}
-	bar := lg.NewStyle().Background(m.pal.barBg).Foreground(m.pal.barFg)
-	pill := lg.NewStyle().Background(pillBg).Foreground(m.pal.pillText).Bold(true).Padding(0, 1).Render(m.mode.String())
-	right := "  as " + m.actor + "  ? help "
-	focus := "  ·  " + m.focus.String()
-	loc := m.Location()
-	if m.flash != "" {
-		loc = m.flash
-	}
-	if err := m.Err(); err != nil {
-		loc = errorText(err)
-	}
-	gap := w - lg.Width(pill) - lg.Width(right)
-	if gap < lg.Width(focus)+3 {
-		return fit(pill+bar.Render(fit(right, max(0, w-lg.Width(pill)))), w)
-	}
-	middle := " " + ansi.Truncate(loc, gap-lg.Width(focus)-1, "…") + focus
-	return pill + bar.Render(fit(middle, gap)+right)
 }
 
 // helpBody renders the keymap table: one row per binding, grouped, in two

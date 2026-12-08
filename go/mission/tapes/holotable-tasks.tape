@@ -89,7 +89,11 @@ Sleep 2500ms
 Type "o"
 Sleep 2500ms
 
-# q closes the thread, then quits.
+# ctrl+o goes back where o came from: the tasks view, the card open.
+Ctrl+O
+Sleep 2500ms
+
+# q closes the card, then quits.
 Type "q"
 Sleep 600ms
 Type "q"

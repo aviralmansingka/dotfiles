@@ -3,6 +3,7 @@ package holotable
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -132,7 +133,13 @@ func keyMsgs(k string) []tea.KeyPressMsg {
 
 func plain(m *Model) []string { return strings.Split(ansi.Strip(m.Render()), "\n") }
 
-func statusRow(m *Model) string { rows := plain(m); return rows[len(rows)-1] }
+// statusRow stands in for the status bar the frame no longer has: the
+// mode, the location and the focused pane from the model, then the header
+// boxes' bottom-edge row as drawn, which carries any notice.
+func statusRow(m *Model) string {
+	rows := plain(m)
+	return fmt.Sprintf("%s %s  ·  %s  as %s  ? help | %s", m.mode, m.Location(), m.focus, m.actor, rows[min(len(rows)-1, m.headH()-1)])
+}
 
 // assertFrame checks the frame is exactly w by h with no row wider than w.
 func assertFrame(t *testing.T, m *Model, w, h int) []string {
@@ -150,14 +157,15 @@ func assertFrame(t *testing.T, m *Model, w, h int) []string {
 	return strings.Split(ansi.Strip(out), "\n")
 }
 
-// sidebarRows is the sidebar column of a plain frame, less its one-column
-// left margin and trailing blanks.
+// sidebarRows is the sidebar column of a plain frame inside its border,
+// less its one-column left margin and trailing blanks: the top and bottom
+// edges are left out, so row 0 is the workspace title.
 func sidebarRows(m *Model) []string {
 	sideW, _, _ := m.columns()
 	var out []string
-	for _, row := range plain(m)[:m.height-1] {
+	for _, row := range plain(m)[1 : m.height-1] {
 		cells := []rune(row)
-		out = append(out, strings.TrimRight(string(cells[1:sideW-1]), " ")) // less the edge
+		out = append(out, strings.TrimRight(string(cells[2:sideW-1]), " ")) // less the border
 	}
 	return out
 }
@@ -218,16 +226,19 @@ func TestSeedDemoThroughThePort(t *testing.T) {
 	}
 }
 
-func TestLayoutRegionsAndStatusBar(t *testing.T) {
+// The frame has no status bar: the sidebar's bordered box, the main
+// pane's header box, its list and its composer fill every row; "? help"
+// sits in the sidebar's bottom edge, and no mode is named anywhere.
+func TestLayoutRegionsWithoutAStatusBar(t *testing.T) {
 	m := seeded(t, 120, 40)
 	rows := assertFrame(t, m, 120, 40)
 	for _, want := range []string{"holotable", "# general"} {
-		if !strings.Contains(rows[0], want) {
-			t.Fatalf("header row %q lacks %q", rows[0], want)
+		if !strings.Contains(rows[1], want) {
+			t.Fatalf("title row %q lacks %q", rows[1], want)
 		}
 	}
-	if !strings.Contains(rows[1], " AVI aviral") || !strings.Contains(rows[1], "5 threads · 9 messages") {
-		t.Fatalf("second row %q: want the actor and the channel's counts", rows[1])
+	if !strings.Contains(rows[2], " AVI aviral") || !strings.Contains(rows[3], "5 threads · 9 messages") {
+		t.Fatalf("rows %q / %q: want the actor and the channel's counts", rows[2], rows[3])
 	}
 	frame := strings.Join(rows, "\n")
 	for _, want := range []string{"@ Inbox", "◉ Tasks", "▾ Channels", "# general", "# commander", "▾ dotfiles", "# bus-store", "# holotable-comms"} {
@@ -238,13 +249,20 @@ func TestLayoutRegionsAndStatusBar(t *testing.T) {
 	if !strings.Contains(frame, "Weekly: two missions active") {
 		t.Fatalf("main pane lacks the newest #general thread:\n%s", frame)
 	}
-	if composer := rows[len(rows)-3]; !strings.Contains(composer, "│ Message #general") {
+	if composer := rows[len(rows)-2]; !strings.Contains(composer, "│ Message #general") {
 		t.Fatalf("composer row missing above the bottom border: %q", composer)
 	}
-	status := rows[len(rows)-1]
-	for _, want := range []string{"NORMAL", "#general", "main", "as aviral", "? help"} {
-		if !strings.Contains(status, want) {
-			t.Fatalf("status bar %q lacks %q", status, want)
+	last := rows[len(rows)-1]
+	if !strings.Contains(last, " ? help ─╯") || !strings.Contains(last, "╰──") {
+		t.Fatalf("the last row is not the sidebar's and the composer's bottom edges: %q", last)
+	}
+	for _, mode := range []string{"NORMAL", "INSERT", "FILTER", "as aviral"} {
+		for _, keys := range [][]string{nil, {"i"}} {
+			press(m, keys...)
+			if strings.Contains(strings.Join(plain(m), "\n"), mode) {
+				t.Fatalf("the frame names %q after %v", mode, keys)
+			}
+			press(m, "esc")
 		}
 	}
 	if strings.Contains(frame, "q close") {
@@ -264,7 +282,7 @@ func TestInsertModeUsesTheComposer(t *testing.T) {
 	if got := m.composer.Value(); got != "qjk" {
 		t.Fatalf("composer holds %q, want the typed text", got)
 	}
-	if !strings.Contains(plain(m)[m.height-3], "│ qjk") {
+	if !strings.Contains(plain(m)[m.height-2], "│ qjk") {
 		t.Fatal("composer text is not drawn")
 	}
 	press(m, "esc")
@@ -517,7 +535,8 @@ func TestSidebarSections(t *testing.T) {
 	want := strings.Join([]string{
 		"holotable",
 		"AVI aviral",
-		strings.Repeat("─", 28),
+		"",
+		strings.Repeat("─", 27),
 		" @ Inbox",
 		" ↳ Threads",
 		" ◉ Tasks",
@@ -586,7 +605,8 @@ func TestUnreadCountsSurviveLongNamesAt80x24(t *testing.T) {
 	}
 }
 
-func TestStatusBarTruncatesTheLocationOnly(t *testing.T) {
+// A long channel path is cut in the header box; the counts stay whole.
+func TestHeaderTruncatesTheLocationOnly(t *testing.T) {
 	s := tempStore(t)
 	ctx := context.Background()
 	long := "m/dotfiles/" + strings.Repeat("deep-", 8) + "channel"
@@ -596,15 +616,14 @@ func TestStatusBarTruncatesTheLocationOnly(t *testing.T) {
 	m := open(t, s, "aviral/captain-holotable-comms", 80, 24)
 	selectSide(t, m, "# "+channelName(long)) // with no #general, startup opens the inbox
 	press(m, "enter")
-	assertFrame(t, m, 80, 24)
-	status := statusRow(m)
-	for _, want := range []string{"NORMAL", "#m/dotfiles/deep", "…", "·  main", "as aviral/captain-holotable-comms  ? help"} {
-		if !strings.Contains(status, want) {
-			t.Fatalf("status %q lacks %q", status, want)
-		}
+	rows := assertFrame(t, m, 80, 24)
+	sideW, mainW, _ := m.columns()
+	sub := string([]rune(rows[3])[sideW : sideW+mainW])
+	if !strings.Contains(sub, "m/dotfiles/deep") || !strings.Contains(sub, "…") || !strings.HasSuffix(strings.TrimRight(sub, " │"), "1 thread · 1 message") {
+		t.Fatalf("header %q: want the path cut and the counts whole", sub)
 	}
-	if strings.Contains(status, "channel") {
-		t.Fatalf("status %q shows the whole long path", status)
+	if !strings.HasSuffix(sub, "│") {
+		t.Fatalf("the header box's right edge was cut: %q", sub)
 	}
 }
 
@@ -615,11 +634,11 @@ func TestResizeTo80x24(t *testing.T) {
 	for _, script := range [][]string{nil, {"t"}, {"ctrl+h"}, {"G"}, {"t", "enter"}, {"i"}} {
 		press(m, script...)
 		rows := assertFrame(t, m, 80, 24)
-		if !strings.HasPrefix(rows[0], " holotable") || !strings.Contains(rows[22], "╰") || !strings.Contains(rows[20], "╭") {
+		if !strings.HasPrefix(rows[1], "│ holotable") || !strings.HasPrefix(rows[0], "╭") || !strings.Contains(rows[23], "╰") || !strings.Contains(rows[21], "╭") {
 			t.Fatalf("80x24 %v: frame borders broken:\n%s", script, strings.Join(rows, "\n"))
 		}
-		if !strings.Contains(rows[23], "as aviral") || !strings.Contains(rows[23], "? help") {
-			t.Fatalf("80x24 %v: status bar clipped: %q", script, rows[23])
+		if !strings.Contains(rows[23], " ? help ─╯") {
+			t.Fatalf("80x24 %v: ? help clipped: %q", script, rows[23])
 		}
 	}
 	// A terminal below the floor gets a message, still inside the frame.

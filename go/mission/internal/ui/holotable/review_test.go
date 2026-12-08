@@ -28,11 +28,13 @@ func TestFullWidthCardSlashAndInsert(t *testing.T) {
 	if _, mainW, _ := m.columns(); m.focus != PaneMain || mainW == 0 {
 		t.Fatalf("after esc focus is %s with main %d", m.focus, mainW)
 	}
+	// The tasks view has no composer: i says so where notices show, the
+	// card's header, and leaves the card open.
 	press(m, "enter", "i")
-	if m.threadOpen || m.mode != ModeInsert || m.focus != PaneMain || !strings.Contains(statusRow(m), "INSERT") {
-		t.Fatalf("i under the card: open %v mode %s focus %s", m.threadOpen, m.mode, m.focus)
+	if !m.threadOpen || m.mode != ModeNormal || m.focus != PaneThread || !strings.Contains(threadColumnOr(m), "tasks have no composer") {
+		t.Fatalf("i under the card: open %v mode %s focus %s:\n%s", m.threadOpen, m.mode, m.focus, threadColumnOr(m))
 	}
-	press(m, "esc")
+	press(m, "q")
 	// Focus never stays on the main pane while the card covers it.
 	press(m, "enter")
 	m.focus = PaneMain
@@ -106,18 +108,22 @@ func TestChipsWrapAndHeadersAlign(t *testing.T) {
 		if strings.Contains(strings.Join(plain(m), "\n"), "priority=low") || len(m.taskChips) != 4 {
 			t.Fatalf("%dx%d: x did not remove the last chip shown", w, h)
 		}
-		// The rules line up: sidebar, main, and the card.
+		// The header boxes line up: the sidebar's divider and the main
+		// pane's and the card's bottom edges share one row.
 		press(m, "enter")
 		rows := assertFrame(t, m, w, h)
 		rule := m.headH() - 1
 		sideW, mainW, _ := m.columns()
 		cells := []rune(rows[rule])
+		want := map[int]rune{0: '├', sideW - 1: '┤', len(cells) - 1: '╯'}
+		if mainW > 0 {
+			want[sideW], want[sideW+mainW-1], want[sideW+mainW+1] = '╰', '╯', '╰'
+		} else {
+			want[sideW] = '╰'
+		}
 		for i, c := range cells {
-			if i == sideW+mainW && mainW > 0 {
-				continue // the card's edge
-			}
-			if c != '─' && !(mainW == 0 && i == sideW) {
-				t.Fatalf("%dx%d: row %d is not a rule across the frame at column %d: %q", w, h, rule, i, rows[rule])
+			if r, ok := want[i]; ok && c != r || !ok && c != '─' && c != ' ' {
+				t.Fatalf("%dx%d: row %d is not the boxes' edges at column %d (%q): %q", w, h, rule, i, c, rows[rule])
 			}
 		}
 	}

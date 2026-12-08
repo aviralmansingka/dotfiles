@@ -41,6 +41,7 @@ const (
 	actFilter
 	actUnchip
 	actGoLink
+	actHistoryBack
 	actClaim
 	actComplete
 	actRelease
@@ -76,8 +77,8 @@ var Keymap = []Binding{
 	closing(bind("General", actHelp, "?", "toggle this help", "?")),
 	closing(bind("General", actBack, "q", "back: close help or thread, else quit", "q")),
 	bind("General", actQuit, "ctrl+c", "quit, from anywhere", "ctrl+c"),
-	closing(bind("General", actEscape, "esc", "close help, leave insert mode", "esc")),
-	bind("General", actInsert, "i", "insert mode in the composer", "i"),
+	closing(bind("General", actEscape, "esc", "close help; stop writing or filtering", "esc")),
+	bind("General", actInsert, "i", "write in the composer", "i"),
 	bind("Focus", actFocusNext, "tab / ctrl+l", "focus the next pane", "tab", "ctrl+l"),
 	bind("Focus", actFocusPrev, "shift+tab / ctrl+h", "focus the previous pane", "shift+tab", "ctrl+h"),
 	bind("Focus", actOpen, "enter", "open a channel or thread; fold a section", "enter"),
@@ -96,6 +97,7 @@ var Keymap = []Binding{
 	bind("Views", actFilter, "/", "filter tasks by tokens", "/"),
 	bind("Views", actUnchip, "x / backspace", "remove the last filter chip", "x", "backspace"),
 	bind("Views", actGoLink, "o", "open the task's thread", "o"),
+	bind("Views", actHistoryBack, "ctrl+o", "back to the previous place (no forward: ctrl+i is tab)", "ctrl+o"),
 	bind("Tasks", actTabPrev, "h", "previous state tab", "h"),
 	bind("Tasks", actTabNext, "l", "next state tab", "l"),
 	bind("Tasks", actTabN, "1–9", "state tab by number, open to all", "1", "2", "3", "4", "5", "6", "7", "8", "9"),

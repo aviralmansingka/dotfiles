@@ -22,8 +22,9 @@ func TestRoleBadge(t *testing.T) {
 		{"aviral", "AVI", RoleHuman, "", 0},
 		{"kanishk", "KAN", RoleHuman, "", 0},
 		{"ram", "RAM", RoleHuman, "", 0},
-		{"bo", "BO ", RoleHuman, "", 0}, // a shorter name is padded
-		{"aviral/commander", "COM", RoleCommander, "", 0},
+		{"bo", "BO ", RoleHuman, "", 0},                                    // a shorter name is padded
+		{"aviral/commander-dotfiles", "COM", RoleCommander, "dotfiles", 0}, // a repo's commander
+		{"aviral/commander", "COM", RoleCommander, "", 0},                  // a bare commander
 		{"aviral/captain-bus-store", "CAP", RoleCaptain, "bus-store", 0},
 		{"aviral/trooper-bus-store-1", "T01", RoleTrooper, "bus-store", 1},
 		{"aviral/trooper-bus-store-2", "T02", RoleTrooper, "bus-store", 2},
@@ -204,10 +205,19 @@ func TestMissionSuffixOnlyOutsideMissionChannels(t *testing.T) {
 	if missionSuffix("aviral/scout-x-1", "commander") != " · x" || missionSuffix("aviral/scout-x-1", "m/r/x") != "" {
 		t.Fatal("missionSuffix")
 	}
-	// Captains get it too; the commander and humans never.
+	// Captains get it too; humans and a bare commander never.
 	if missionSuffix("aviral/captain-x", "general") != " · x" || missionSuffix("aviral/captain-x", "m/r/x") != "" ||
 		missionSuffix("aviral/commander", "general") != "" || missionSuffix("aviral", "general") != "" {
 		t.Fatal("missionSuffix for captain, commander or human")
+	}
+	// A repo's commander names its repo outside that repo's channels only.
+	for ch, want := range map[string]string{
+		"general": " · dotfiles", "commander": " · dotfiles", "m/other/x": " · dotfiles", "m/dotfilesx/y": " · dotfiles",
+		"m/dotfiles": "", "m/dotfiles/bus-store": "",
+	} {
+		if got := missionSuffix("aviral/commander-dotfiles", ch); got != want {
+			t.Errorf("commander-dotfiles in %s: %q, want %q", ch, got, want)
+		}
 	}
 }
 

@@ -2,7 +2,6 @@ package holotable
 
 import (
 	"context"
-	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
@@ -162,40 +161,45 @@ func TestStartupMarksNothingUntilEngaged(t *testing.T) {
 	}
 }
 
-func luminance(c color.Color) float64 {
-	r, g, b, _ := c.RGBA()
-	return 0.2126*float64(r>>8) + 0.7152*float64(g>>8) + 0.0722*float64(b>>8)
-}
-
-// MAJOR 4: the dark sidebar is clearly lighter than the main pane's
-// #282828 (a step that survives a 256-colour terminal), with an edge line down its right side, and the selected row and
-// text still stand off it.
-func TestSidebarIsLighterWithAnEdge(t *testing.T) {
+// MAJOR 4, as C01 revised it: the sidebar paints no background of its own;
+// it is a rounded border, its divider in line with the header boxes' bottom
+// edges, and "? help" in its bottom edge.
+func TestSidebarIsBordered(t *testing.T) {
 	m := seeded(t, 120, 40)
-	p := newPalette(true)
-	mainBg := luminance(color.RGBA{0x28, 0x28, 0x28, 0xff})
-	side := luminance(p.sideBg)
-	if side-mainBg < 8 {
-		t.Fatalf("sidebar luma %.1f is not clearly above the main pane's %.1f", side, mainBg)
-	}
-	for _, c := range []struct {
-		name string
-		c    color.Color
-	}{{"selDim", p.selDim}, {"muted", p.muted}, {"text", p.text}} {
-		if luminance(c.c)-side < 8 {
-			t.Fatalf("%s does not stand off the sidebar", c.name)
-		}
-	}
 	sideW, _, _ := m.columns()
-	for i, row := range plain(m)[:m.height-1] {
-		edge := []rune(row)[sideW-1]
-		if want := '│'; i == m.headH()-1 {
-			if edge != '─' {
-				t.Fatalf("row %d: the edge breaks the rule: %q", i, edge)
-			}
-		} else if edge != want {
-			t.Fatalf("row %d: no edge at column %d: %q", i, sideW-1, row)
+	rows := plain(m)
+	for i, row := range rows {
+		r := []rune(row)
+		left, right := r[0], r[sideW-1]
+		want := [2]rune{'│', '│'}
+		switch i {
+		case 0:
+			want = [2]rune{'╭', '╮'}
+		case m.headH() - 1:
+			want = [2]rune{'├', '┤'}
+		case len(rows) - 1:
+			want = [2]rune{'╰', '╯'}
 		}
+		if left != want[0] || right != want[1] {
+			t.Fatalf("row %d: the sidebar's border is %q…%q, want %q…%q: %q", i, left, right, want[0], want[1], row)
+		}
+	}
+	last := string([]rune(rows[len(rows)-1])[:sideW])
+	if !strings.HasSuffix(last, " ? help ─╯") {
+		t.Fatalf("no ? help in the bottom edge: %q", last)
+	}
+	// The main pane's header box ends on the divider's row.
+	if r := []rune(rows[m.headH()-1]); r[sideW] != '╰' {
+		t.Fatalf("the header box's bottom edge is not in line with the divider: %q", rows[m.headH()-1])
+	}
+	// Unfocused, the border is bg5; focused, aqua.
+	press(m, "ctrl+h")
+	if m.focus != PaneSidebar || !strings.Contains(m.Render(), m.pal.fg(m.pal.frameFocus).Render("╭"+strings.Repeat("─", sideW-2)+"╮")) {
+		t.Fatal("the focused sidebar's border is not aqua")
+	}
+	press(m, "tab")
+	if !strings.Contains(m.Render(), m.pal.fg(m.pal.frame).Render("╭"+strings.Repeat("─", sideW-2)+"╮")) {
+		t.Fatal("the unfocused sidebar's border is not bg5")
 	}
 }
 

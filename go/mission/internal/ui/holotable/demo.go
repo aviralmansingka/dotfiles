@@ -14,7 +14,7 @@ const DemoUser = "aviral"
 // DemoActors are the actors the demo seed posts as.
 var DemoActors = []string{
 	"aviral",
-	"aviral/commander",
+	"aviral/commander-dotfiles",
 	"aviral/captain-bus-store",
 	"aviral/captain-holotable-comms",
 	"aviral/trooper-bus-store-1",
@@ -47,7 +47,7 @@ func decision(s string) map[string]string {
 
 const (
 	human  = "aviral"
-	cmdr   = "aviral/commander"
+	cmdr   = "aviral/commander-dotfiles"
 	capBS  = "aviral/captain-bus-store"
 	capHC  = "aviral/captain-holotable-comms"
 	trpBS  = "aviral/trooper-bus-store-1"

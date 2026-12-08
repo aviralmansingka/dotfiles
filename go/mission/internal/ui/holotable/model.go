@@ -302,6 +302,23 @@ type Model struct {
 	// opens its thread.
 	wantSel  int64
 	wantOpen bool
+	// history is the ctrl+o stack of places left, newest last. navFrom is
+	// the place a navigating key left, recorded once Update settles.
+	history    []place
+	navFrom    place
+	navigating bool
+	// backTo is a place ctrl+o is going back to, restored once its rows
+	// load; wantReply and wantThreadOff restore its thread's selection and
+	// scroll once the thread loads.
+	backTo    *place
+	wantReply int64
+	// wantMainAt and wantThreadAt are where on screen to put the selection
+	// once the pane's rows are drawn: the selected row's distance from the
+	// pane's top, which survives a divider added or gone above it. sync
+	// applies them, then keeps the selection visible. mainSelAt and
+	// threadSelAt are that distance now.
+	wantMainAt, wantThreadAt *int
+	mainSelAt, threadSelAt   int
 	// mainHead is the main pane's header lines, settled by sync.
 	mainHead []string
 	// at is the clock sync read, so every countdown in a frame agrees.
@@ -373,7 +390,7 @@ func (m *Model) setPalette(dark bool) {
 	for _, s := range []*textarea.StyleState{&st.Focused, &st.Blurred} {
 		s.CursorLine = lg.NewStyle()
 		s.Base = lg.NewStyle()
-		s.Placeholder = lg.NewStyle().Foreground(m.pal.muted)
+		s.Placeholder = lg.NewStyle().Foreground(m.pal.grey2) // on the composer's fill
 		s.Text = lg.NewStyle().Foreground(m.pal.text)
 	}
 	st.Focused.Prompt = lg.NewStyle().Foreground(m.pal.insert)
@@ -383,7 +400,7 @@ func (m *Model) setPalette(dark bool) {
 	fs.Cursor.Blink = false
 	fs.Focused.Prompt = lg.NewStyle().Foreground(m.pal.insert)
 	fs.Focused.Text = lg.NewStyle().Foreground(m.pal.text)
-	fs.Focused.Placeholder = lg.NewStyle().Foreground(m.pal.muted)
+	fs.Focused.Placeholder = lg.NewStyle().Foreground(m.pal.grey2)
 	m.filter.SetStyles(fs)
 }
 
@@ -735,6 +752,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.focus != PaneSidebar {
 		m.engaged = true // the view is open, not previewed
 	}
+	if m.navigating {
+		m.navigating = false
+		m.remember(m.navFrom)
+	}
 	// The channel the actor opens is saved, so the next start opens it; a
 	// channel only hovered in the sidebar is not.
 	if m.opened && m.stateLoaded && m.engaged && m.view.kind == entryChannel && m.view.path != m.last {
@@ -829,6 +850,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				}
 			}
 		}
+		if !v.refresh && m.wantReply != 0 {
+			keep = m.wantReply // ctrl+o back to a reply
+		} else {
+			m.wantThreadAt = nil
+		}
+		m.wantReply = 0
 		m.thread, m.threadCur = v.msgs, 0
 		for i, msg := range m.thread {
 			if msg.ID == keep {
@@ -943,6 +970,13 @@ func (m *Model) applyItems(v itemsMsg) tea.Cmd {
 			}
 			m.wantSel, m.wantOpen = 0, false
 		}
+	}
+	if p := m.backTo; p != nil {
+		m.backTo = nil
+		focus := p.focus
+		cmd := m.restoreRows(*p)
+		m.focus = focus
+		return cmd
 	}
 	return m.loadThread()
 }
@@ -1175,6 +1209,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if act == actQuit {
 		return tea.Quit
 	}
+	if !m.help && m.historyAct(act) {
+		m.navFrom, m.navigating = m.here(), true
+	}
 	if m.help {
 		switch act {
 		case actDown:
@@ -1203,7 +1240,13 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return tea.Quit
 		}
 		return m.toggleThread()
+	case actHistoryBack:
+		return m.goBack()
 	case actInsert:
+		if m.view.kind == entryTasks {
+			m.flash = "tasks have no composer: o opens the task's thread"
+			return nil
+		}
 		m.showMain()
 		m.mode, m.focus = ModeInsert, PaneMain
 		return m.composer.Focus()

@@ -32,7 +32,7 @@ Hide
 Type "go build -o tapes/out/mission ./cmd/mission && rm -rf /tmp/holotable-s02 && mkdir -p /tmp/holotable-s02 && clear && echo built"
 Enter
 Wait+Screen@120s /built/
-Type "(sleep 30; export MISSION_BUS=$MISSION_DEMO_BUS; tapes/out/mission --as captain-holotable-comms reply 29 'Live from another process: @aviral the S02 tape is rendering.'; sleep 2; tapes/out/mission --as commander post m/dotfiles/holotable-comms 'Live: S02 is in review. Judge, you are up.') >/dev/null 2>&1 &"
+Type "(sleep 30; export MISSION_BUS=$MISSION_DEMO_BUS; tapes/out/mission --as captain-holotable-comms reply 29 'Live from another process: @aviral the S02 tape is rendering.'; sleep 2; tapes/out/mission --as commander-dotfiles post m/dotfiles/holotable-comms 'Live: S02 is in review. Judge, you are up.') >/dev/null 2>&1 &"
 Enter
 Type "clear"
 Enter

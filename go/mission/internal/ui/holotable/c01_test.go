@@ -18,8 +18,8 @@ import (
 func sideCells(m *Model) [][]rune {
 	sideW, _, _ := m.columns()
 	var out [][]rune
-	for _, row := range plain(m)[:m.height-1] {
-		out = append(out, []rune(row)[:sideW-1]) // less the edge
+	for _, row := range plain(m)[1 : m.height-1] {
+		out = append(out, []rune(row)[1:sideW-1]) // inside the border
 	}
 	return out
 }
@@ -57,7 +57,7 @@ func TestBadgeGapAndTruncation(t *testing.T) {
 			badges++
 			n := row[loc[2]:loc[3]]
 			pill := len([]rune(row[:loc[0]])) // the pill's first column
-			if pill != sideW-2-(len(n)+2) {
+			if pill != sideW-3-(len(n)+2) {   // inside the border, one column of margin
 				t.Fatalf("%dx%d row %d %q: the badge is not at the right edge", size[0], size[1], i, row)
 			}
 			if cells[pill-1] != ' ' {
@@ -147,7 +147,7 @@ func TestConsecutiveMessagesGroup(t *testing.T) {
 		}
 	}
 	// The selection is a full-width tint, not a marker glyph.
-	sel := bgSeq(m.pal.hoverBg)
+	sel := bgSeq(m.pal.selBg)
 	n := 0
 	for _, row := range strings.Split(m.Render(), "\n") {
 		if strings.Contains(row, sel) {
@@ -292,29 +292,30 @@ func TestThreadPaneLayout(t *testing.T) {
 	selectSide(t, m, "# ops") // with no #general, startup opens the inbox
 	press(m, "enter", "enter")
 	rows := strings.Split(threadColumn(m), "\n")
-	trim := func(i int) string { return strings.TrimSpace(strings.TrimPrefix(rows[i], "│")) }
-	if !strings.HasPrefix(trim(0), "Thread") || !strings.HasSuffix(trim(0), "q close") {
-		t.Fatalf("thread header %q", trim(0))
+	trim := func(i int) string { return strings.Trim(rows[i], " │") }
+	// The header is a box: its title row, a divider, the subtitle.
+	if !strings.HasPrefix(trim(1), "Thread") || !strings.HasSuffix(trim(1), "q close") || !strings.HasPrefix(trim(2), "├─") {
+		t.Fatalf("thread header %q / divider %q", trim(1), trim(2))
 	}
-	if trim(1) != "# ops · 3 replies" || !strings.HasPrefix(trim(2), "───") {
-		t.Fatalf("thread subtitle %q / rule %q", trim(1), trim(2))
+	if trim(3) != "# ops · 3 replies" || !strings.HasPrefix(trim(4), "╰───") {
+		t.Fatalf("thread subtitle %q / bottom edge %q", trim(3), trim(4))
 	}
-	if !regexp.MustCompile(`^─+ Today ─+$`).MatchString(trim(3)) {
-		t.Fatalf("no day divider above the root: %q", trim(3))
+	if !regexp.MustCompile(`^─+ Today ─+$`).MatchString(trim(5)) {
+		t.Fatalf("no day divider above the root: %q", trim(5))
 	}
-	if !strings.HasPrefix(trim(4), "CAP  captain  ") || trim(5) != "the root" || trim(6) != "with a second line" {
+	if !strings.HasPrefix(trim(6), "CAP  captain  ") || trim(7) != "the root" || trim(8) != "with a second line" {
 		t.Fatalf("the root is not drawn in full:\n%s", threadColumn(m))
 	}
-	if !regexp.MustCompile(`^3 replies ─+$`).MatchString(trim(8)) {
-		t.Fatalf("no replies rule under the root: %q", trim(8))
+	if !regexp.MustCompile(`^3 replies ─+$`).MatchString(trim(10)) {
+		t.Fatalf("no replies rule under the root: %q", trim(10))
 	}
-	if !strings.HasPrefix(trim(9), "T01  trooper  ") || trim(10) != "first reply" || trim(11) != "same author, grouped" {
+	if !strings.HasPrefix(trim(11), "T01  trooper  ") || trim(12) != "first reply" || trim(13) != "same author, grouped" {
 		t.Fatalf("the trooper's two replies are not one group:\n%s", threadColumn(m))
 	}
-	if !strings.HasPrefix(trim(13), "J01  judge  ") || trim(14) != "┃ trooper: first reply" || !strings.HasPrefix(trim(15), "quoting the first") || !strings.Contains(trim(15), "◆ decision") {
+	if !strings.HasPrefix(trim(15), "J01  judge  ") || trim(16) != "┃ trooper: first reply" || !strings.HasPrefix(trim(17), "quoting the first") || !strings.Contains(trim(17), "◆ decision") {
 		t.Fatalf("the quote block or the labels are wrong:\n%s", threadColumn(m))
 	}
-	n := len(rows) - 1 // the last row is the status bar
+	n := len(rows) // the composer is the last three rows
 	if !strings.Contains(rows[n-3], "╭") || !strings.Contains(rows[n-2], "│ Reply…") || !strings.Contains(rows[n-1], "╰") {
 		t.Fatalf("no reply composer at the bottom:\n%s", threadColumn(m))
 	}
@@ -327,11 +328,11 @@ func TestThreadPaneLayout(t *testing.T) {
 		t.Fatalf("the root lacks its thread line:\n%s", main)
 	}
 	// The main pane names the channel like Slack, with its path as the topic.
-	if p := plain(m); !strings.Contains(p[0], "# ops") || !strings.Contains(p[1], "m/dotfiles/ops · 1 thread · 4 messages") {
+	if p := plain(m); !strings.Contains(p[1], "# ops") || !strings.Contains(p[3], "m/dotfiles/ops · 1 thread · 4 messages") {
 		t.Fatalf("channel header %q / %q", p[0], p[1])
 	}
-	if !strings.Contains(plain(m)[m.height-3], "Message #ops") {
-		t.Fatalf("composer placeholder: %q", plain(m)[m.height-3])
+	if !strings.Contains(plain(m)[m.height-2], "Message #ops") {
+		t.Fatalf("composer placeholder: %q", plain(m)[m.height-2])
 	}
 }
 

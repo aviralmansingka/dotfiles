@@ -167,7 +167,7 @@ func TestTaskFilterChips(t *testing.T) {
 	if m.taskSel != "dotfiles/bus-store/S02" {
 		t.Fatalf("a new filter selects its first row, not %s", m.taskSel)
 	}
-	head := plain(m)[1]
+	head := plain(m)[3] // under the header box's divider
 	if !strings.Contains(head, "open waiting") || !strings.Contains(head, "in #bus-store ×") {
 		t.Fatalf("the chip is not on the tabs row: %q", head)
 	}
@@ -360,10 +360,14 @@ func TestTaskDetailAndStubbedActions(t *testing.T) {
 	pane := threadColumn(m)
 	for _, want := range []string{"task", "q close", "in #holotable-comms", "S03 Composer: post and reply from the TUI",
 		"○ ready", "· T02 trooper-holotable-2's lease ran", "owner  AVI aviral", "needs  S01 completed",
-		" c claim ", "b  block for a person…", "a  assign…", "X  cancel the task…", stubbed, "history ─", "reply to thread…"} {
+		" c claim ", "b  block for a person…", "a  assign…", "X  cancel the task…", stubbed, "history ─"} {
 		if !strings.Contains(pane, want) {
 			t.Fatalf("detail lacks %q:\n%s", want, strings.Join(plain(m), "\n"))
 		}
+	}
+	// The card has no composer: o opens the thread, where a reply goes.
+	if strings.Contains(pane, "reply to thread") || strings.Contains(pane, "Reply…") {
+		t.Fatalf("the card has a composer:\n%s", pane)
 	}
 	for _, not := range []string{"unblock", "reopen", "release"} {
 		if strings.Contains(pane, not) {
@@ -527,7 +531,7 @@ func TestLiveTaskChangeKeepsSelection(t *testing.T) {
 		rt.send(keyMsgs(k)[0])
 	}
 	if _, ok := within(2*time.Second, func() bool {
-		return strings.Contains(rt.frame(m), "tasks · all") && strings.Contains(rt.frame(m), "S03 Poll asks")
+		return strings.Contains(rt.frame(m), "S03 Poll asks")
 	}); !ok {
 		t.Fatalf("tasks did not load:\n%s", rt.frame(m))
 	}
@@ -546,7 +550,7 @@ func TestLiveTaskChangeKeepsSelection(t *testing.T) {
 	}
 	open := func() (n int) { rt.do(func() { n = m.openTaskCount() }); return n }
 	rt.do(func() { sel, cur = m.taskSel, m.mainCur })
-	if sel != "dotfiles/bus-store/S03" || open() != 8 || !strings.Contains(rt.frame(m), "Tasks                 8") {
+	if sel != "dotfiles/bus-store/S03" || open() != 8 || !strings.Contains(rt.frame(m), "Tasks                8") {
 		t.Fatalf("selected %s; frame:\n%s", sel, rt.frame(m))
 	}
 
@@ -557,7 +561,7 @@ func TestLiveTaskChangeKeepsSelection(t *testing.T) {
 	took, ok := within(time.Second, func() bool {
 		f := rt.frame(m)
 		return strings.Contains(f, "✓ completed") && strings.Contains(f, "result Shipped live") &&
-			strings.Contains(f, "task completed by") && open() == 7 && strings.Contains(f, "Tasks                 7")
+			strings.Contains(f, "task completed by") && open() == 7 && strings.Contains(f, "Tasks                7")
 	})
 	if !ok {
 		t.Fatalf("the live change did not appear:\n%s", rt.frame(m))
@@ -630,13 +634,19 @@ func TestTaskFramesFit(t *testing.T) {
 			if m.help {
 				return // the overlay covers the panes
 			}
-			for i, r := range rows[:h-1] {
+			for i, r := range rows[1 : h-1] {
+				i++
 				cells := []rune(r)
-				// The sidebar ends where the main pane or the card begins.
-				if mainW == 0 && threadW > 0 && i >= 0 && cells[sideW] != '│' {
-					t.Fatalf("%dx%d %s: row %d: the card's edge is not at column %d: %q", w, h, what, i, sideW, r)
+				// The sidebar's border ends where the main pane or the card
+				// begins; under its header box, the card beside the main pane
+				// has an edge, and a card covering it has none.
+				if cells[sideW-1] != '│' && cells[sideW-1] != '┤' {
+					t.Fatalf("%dx%d %s: row %d: the sidebar's border is not at column %d: %q", w, h, what, i, sideW-1, r)
 				}
-				if mainW > 0 && threadW > 0 && cells[sideW+mainW] != '│' {
+				if mainW == 0 && threadW > 0 && i >= m.headH() && cells[sideW] == '│' {
+					t.Fatalf("%dx%d %s: row %d: a covering card draws ││: %q", w, h, what, i, r)
+				}
+				if mainW > 0 && threadW > 0 && i >= m.headH() && cells[sideW+mainW] != '│' {
 					t.Fatalf("%dx%d %s: row %d: the card's edge is not at column %d: %q", w, h, what, i, sideW+mainW, r)
 				}
 			}

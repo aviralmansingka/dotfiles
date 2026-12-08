@@ -73,10 +73,10 @@ func TestHolotableCommandWiring(t *testing.T) {
 	}
 }
 
-// TestHolotableStatusBarShowsTheBusIdentity resolves the identity exactly as
-// cmdHolotable does and checks the status bar shows it: MISSION_ACTOR, then
-// --as overriding it.
-func TestHolotableStatusBarShowsTheBusIdentity(t *testing.T) {
+// TestHolotableSidebarShowsTheBusIdentity resolves the identity exactly as
+// cmdHolotable does and checks the sidebar's header shows it, badge and
+// profile: MISSION_ACTOR, then --as overriding it.
+func TestHolotableSidebarShowsTheBusIdentity(t *testing.T) {
 	s, err := sqlitebus.Open(context.Background(), filepath.Join(t.TempDir(), "bus.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -88,8 +88,8 @@ func TestHolotableStatusBarShowsTheBusIdentity(t *testing.T) {
 		argv []string
 		want string
 	}{
-		{[]string{"holotable"}, "as aviral/captain-holotable-comms"},
-		{[]string{"holo", "--as", "trooper-holotable-2"}, "as aviral/trooper-holotable-2"},
+		{[]string{"holotable"}, "│ CAP captain-holotable-co"},
+		{[]string{"holo", "--as", "trooper-holotable-2"}, "│ T02 trooper-holotable-2 "},
 	} {
 		a, err := platform.ParseArgs(c.argv)
 		if err != nil {
@@ -100,10 +100,10 @@ func TestHolotableStatusBarShowsTheBusIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 		m := holotable.New(context.Background(), s, actor)
-		m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+		m.Update(tea.WindowSizeMsg{Width: 160, Height: 30})
 		rows := strings.Split(ansi.Strip(m.Render()), "\n")
-		if status := rows[len(rows)-1]; !strings.Contains(status, c.want) {
-			t.Fatalf("mission %v: status bar %q lacks %q", c.argv, status, c.want)
+		if who := rows[2]; !strings.HasPrefix(who, c.want) {
+			t.Fatalf("mission %v: the sidebar's identity row %q lacks %q", c.argv, who, c.want)
 		}
 	}
 }

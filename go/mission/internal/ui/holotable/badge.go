@@ -15,8 +15,8 @@ type Role int
 
 const (
 	RoleUnknown   Role = iota // a profile that names no known role
-	RoleHuman                 // a bare user, such as aviral
-	RoleCommander             // commander
+	RoleHuman                 // a bare user, such as aviral: a general
+	RoleCommander             // commander[-<repo>]
 	RoleCaptain               // captain-<mission>
 	RoleTrooper               // trooper-<mission>[-<n>]
 	RoleJudge                 // judge-<mission>[-<n>]
@@ -40,9 +40,11 @@ var roleLetters = map[Role]string{RoleTrooper: "T", RoleJudge: "J", RoleScout: "
 // segments between are the mission, so the parse never depends on the
 // mission's name.
 //
-//	aviral                       AVI  human: the user's first three letters
+//	aviral                       AVI  human, a general: the user's first
+//	                                  three letters
 //	bo                           BO   a shorter name is padded with spaces
-//	aviral/commander             COM  commander
+//	aviral/commander-dotfiles    COM  commander of the dotfiles repo
+//	aviral/commander             COM  a commander with no repo
 //	aviral/captain-bus-store     CAP  captain, one per mission, never numbered
 //	aviral/trooper-bus-store-12  T12  trooper: n zero-padded to two digits
 //	aviral/judge-bus-store-1     J01  judge
@@ -53,7 +55,8 @@ var roleLetters = map[Role]string{RoleTrooper: "T", RoleJudge: "J", RoleScout: "
 //	aviral/pi-editor             PIE  unknown: the profile's first three
 //	                                  letters or digits
 //
-// n is the profile's number, 0 when it has none; for a trooper, judge or
+// mission is the captain's, trooper's, judge's or scout's mission, and the
+// commander's repo. n is the profile's number, 0 when it has none; for a trooper, judge or
 // scout it is the number the badge shows, 1 when the profile has none. The role is
 // matched without regard to case; the badge is upper case. An empty profile
 // (aviral/) reads as the bare user.
@@ -184,13 +187,24 @@ func (m *Model) who(actor string) string { return shortName(actor) + m.via(actor
 
 // missionSuffix is " · <mission>" for a mission role (captain, trooper,
 // judge, scout) in a cross-mission channel, one outside m/, where badges
-// from two missions would collide; empty otherwise.
+// from two missions would collide; and " · <repo>" for a repo's commander
+// outside that repo's channels, m/<repo> and under it. Empty otherwise: a
+// bare commander has no repo to name.
 func missionSuffix(actor, channel string) string {
-	if strings.HasPrefix(channel, "m/") {
+	_, role, mission, _ := RoleBadge(actor)
+	if mission == "" {
 		return ""
 	}
-	_, role, mission, _ := RoleBadge(actor)
-	if mission == "" || (role != RoleCaptain && role != RoleTrooper && role != RoleJudge && role != RoleScout) {
+	switch role {
+	case RoleCommander:
+		if channel == "m/"+mission || strings.HasPrefix(channel, "m/"+mission+"/") {
+			return ""
+		}
+	case RoleCaptain, RoleTrooper, RoleJudge, RoleScout:
+		if strings.HasPrefix(channel, "m/") {
+			return ""
+		}
+	default:
 		return ""
 	}
 	return " · " + mission

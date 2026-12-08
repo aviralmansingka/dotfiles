@@ -121,7 +121,7 @@ func TestFollowTheBottom(t *testing.T) {
 		t.Fatalf("scrolled up: the selection or the position moved")
 	}
 	rows := strings.Split(mainColumn(m), "\n")
-	if pill := rows[len(rows)-5]; !strings.Contains(pill, "↓ 1 new") {
+	if pill := rows[len(rows)-4]; !strings.Contains(pill, "↓ 1 new") { // the list's last row, above the composer
 		t.Fatalf("no ↓ 1 new at the bottom edge: %q\n%s", pill, mainColumn(m))
 	}
 	press(m, "G")

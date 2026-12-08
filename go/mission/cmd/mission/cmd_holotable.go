@@ -30,7 +30,9 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       Vim keys: j/k, gg/G, ctrl+d/u; tab or ctrl+h/l between panes;
       enter opens; za folds a section; ] and [ open the next and
       previous unread channel with focus in it; t toggles the thread; gi
-      and gt go to the inbox and tasks; ? lists every binding. Posts
+      and gt go to the inbox and tasks; ctrl+o goes back to the previous
+      place (no forward key: ctrl+i is tab); i writes in the composer;
+      ? lists every binding. Posts
       from other processes show live; a pane at its bottom follows them,
       else it shows "↓ N new". It starts on the channel last opened
       (else #general) with focus in the sidebar, as a preview: roots
@@ -49,7 +51,8 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       / filters with channel: label: owner: for: tokens shown as chips; x
       or backspace removes the last. enter opens the task card (state,
       owner, for, needs, held, result, reason), board's actions (stubbed in
-      this prototype), the event history, and o opens the step's thread.
+      this prototype), the event history, and o opens the step's thread,
+      where replies go: the tasks view and the card have no composer.
       The task data is a prototype: only --demo has steps, from a demo
       source whose steps change on their own every
       $MISSION_DEMO_TASK_EVERY (default 20s).

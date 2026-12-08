@@ -495,8 +495,8 @@ func TestThreadGroupingAndThreadPane(t *testing.T) {
 	selectSide(t, m, "# bus-store")
 	press(m, "enter")
 	main := mainColumn(m)
-	if !strings.Contains(plain(m)[0], "# bus-store") || !strings.Contains(plain(m)[1], "m/dotfiles/bus-store · 6 threads · 17 messages") {
-		t.Fatalf("header %q / %q: want # bus-store and 6 threads", plain(m)[0], plain(m)[1])
+	if !strings.Contains(plain(m)[1], "# bus-store") || !strings.Contains(plain(m)[3], "m/dotfiles/bus-store · 6 threads · 17 messages") {
+		t.Fatalf("header %q / %q: want # bus-store and 6 threads", plain(m)[1], plain(m)[3])
 	}
 	for _, want := range []string{
 		"CAP  captain-bus-store  ", "T01  trooper-bus-store-1  ",

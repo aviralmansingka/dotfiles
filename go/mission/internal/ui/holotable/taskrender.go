@@ -12,13 +12,13 @@ import (
 )
 
 // Board's greys, on the holotable palette: board's bright, dim, muted and
-// faint map to bright, text, barFg and muted. Board's faint is darker than
+// faint map to bright, text, grey2 and muted. Board's faint is darker than
 // the palette's faint reads on a warm grey terminal, so it takes muted.
 func (m *Model) bBright() lg.Style { return m.pal.fg(m.pal.bright) }
 func (m *Model) bDim() lg.Style    { return m.pal.fg(m.pal.text) }
-func (m *Model) bMuted() lg.Style  { return m.pal.fg(m.pal.barFg) }
+func (m *Model) bMuted() lg.Style  { return m.pal.fg(m.pal.grey2) }
 func (m *Model) bFaint() lg.Style  { return m.pal.fg(m.pal.muted) }
-func (m *Model) bRed() lg.Style    { return m.pal.fg(m.pal.badge) }
+func (m *Model) bRed() lg.Style    { return m.pal.fg(m.pal.alert) }
 
 // stateIcons are board's lucide marks as terminal glyphs.
 var stateIcons = map[TaskState]string{
@@ -40,7 +40,7 @@ func (m *Model) stateColor(s TaskState) color.Color {
 	case TaskCompleted:
 		return m.pal.muted
 	case TaskFailed:
-		return m.pal.badge
+		return m.pal.alert
 	}
 	return m.pal.faint
 }
@@ -171,7 +171,7 @@ func (m *Model) labelChips(labels map[string]string) string {
 		}
 	}
 	sort.Strings(keys)
-	badge := lg.NewStyle().Background(m.pal.chipBg).Foreground(m.pal.chipText).Padding(0, 1)
+	badge := lg.NewStyle().Background(m.pal.solid).Foreground(m.pal.chipText).Padding(0, 1)
 	var parts []string
 	for _, k := range keys {
 		parts = append(parts, badge.Render(k+"="+labels[k]))
@@ -257,11 +257,7 @@ func (m *Model) taskLines(w int) ([]string, []int, int, int) {
 		}
 		for _, line := range row {
 			if i == m.mainCur {
-				bg := m.pal.hoverDim
-				if focused {
-					bg = m.pal.hoverBg
-				}
-				line = paint(line, w, bg)
+				line = m.selected(line, w, focused)
 			} else {
 				line = fit(line, w)
 			}
@@ -346,7 +342,7 @@ func (m *Model) tabsLine(w int) string {
 // chipPill is one filter chip with its ×, its text cut with … only when
 // the chip is wider than w columns; the × always stays.
 func (m *Model) chipPill(c chip, w int) string {
-	pill := lg.NewStyle().Background(m.pal.chipBg).Foreground(m.pal.text)
+	pill := lg.NewStyle().Background(m.pal.solid).Foreground(m.pal.text)
 	x := pill.Foreground(m.pal.muted).Render("× ")
 	text := " " + chipText(c) + " "
 	if lg.Width(text)+lg.Width(x) > w {
@@ -388,36 +384,37 @@ func (m *Model) chipsLines(chips []chip, w int) []string {
 	return lines
 }
 
-// mainHeadLines is the main pane's header: board's header and tabs for the
-// tasks view, else the channel title and topic; then a rule.
+// mainHeadLines is the main pane's header box: board's header, then under
+// the divider its tabs and chips, for the tasks view; else the channel's
+// title, then its path and counts.
 func (m *Model) mainHeadLines(w int) []string {
 	focused := m.focus == PaneMain && m.mode == ModeNormal
-	var lines []string
-	switch {
-	case m.opened && m.view.kind == entryTasks:
-		lines = append(lines, m.headLine(w, "tasks", "oldest first", focused, m.errs[srcTasks] == nil && m.tasksSrc != nil))
-		// Board sets the chips on the tabs row, after the tabs; when they do
-		// not fit there they get a row of their own.
-		tabs := m.tabsLine(w)
-		if len(m.taskChips) == 0 {
-			lines = append(lines, tabs)
-			break
-		}
-		// Board sets the chips on the tabs row when they fit there; else
-		// they wrap onto rows of their own.
-		// The fit is measured on the chips uncut, so none is cut to fit.
-		both := strings.TrimRight(ansi.Strip(tabs), " ")
-		if !strings.HasSuffix(both, "›") && lg.Width(both)+m.chipsWidth(m.taskChips) <= w {
-			one := m.chipsLines(m.taskChips, w-lg.Width(both))
-			lines = append(lines, fit(ansi.Truncate(tabs, lg.Width(both), "")+one[0], w))
-		} else {
-			lines = append(append(lines, tabs), m.chipsLines(m.taskChips, w)...)
-		}
-	default:
-		title, sub := m.paneHead(w)
-		lines = append(lines, fit(" "+m.titleStyle(focused).Render(title), w), fit(" "+m.pal.fg(m.pal.muted).Render(sub), w))
+	inner := w - 2
+	note := ""
+	if m.noticeOn(PaneMain) {
+		note = m.notice()
 	}
-	return append(lines, m.rule(w, focused))
+	if !(m.opened && m.view.kind == entryTasks) {
+		title, sub := m.paneHead(inner)
+		return m.headBox(w, " "+m.titleStyle(focused).Render(title), []string{" " + m.pal.fg(m.pal.muted).Render(sub)}, focused, note)
+	}
+	title := m.headLine(inner, "tasks", "oldest first", focused, m.errs[srcTasks] == nil && m.tasksSrc != nil)
+	// Board sets the chips on the tabs row when they fit there; else they
+	// wrap onto rows of their own. The fit is measured on the chips uncut,
+	// so none is cut to fit.
+	tabs := m.tabsLine(inner)
+	var sections []string
+	both := strings.TrimRight(ansi.Strip(tabs), " ")
+	switch {
+	case len(m.taskChips) == 0:
+		sections = []string{tabs}
+	case !strings.HasSuffix(both, "›") && lg.Width(both)+m.chipsWidth(m.taskChips) <= inner:
+		one := m.chipsLines(m.taskChips, inner-lg.Width(both))
+		sections = []string{fit(ansi.Truncate(tabs, lg.Width(both), "")+one[0], inner)}
+	default:
+		sections = append([]string{tabs}, m.chipsLines(m.taskChips, inner)...)
+	}
+	return m.headBox(w, title, sections, focused, note)
 }
 
 // eventTime is an event's time: HH:MM today, else the date too.
@@ -555,8 +552,8 @@ func (m *Model) detailLines(w int) []string {
 			b := binding(o.act).Help()
 			st := m.bDim()
 			if o.danger {
-				add(m.pal.fg(m.pal.border).Render(strings.Repeat("─", min(textW, 20))))
-				st = m.bRed()
+				add(m.pal.fg(m.pal.line).Render(strings.Repeat("─", min(textW, 20))))
+				st = m.pal.fg(m.pal.warn) // destructive, not an alert: orange
 			}
 			add(m.pal.fg(m.pal.insert).Render(fmt.Sprintf("%-2s", b.Key)) + " " + st.Render(b.Desc))
 		}
@@ -577,7 +574,7 @@ func (m *Model) detailLines(w int) []string {
 	// The history: every event, oldest first, in vb tail's words.
 	blank()
 	label := "history "
-	add(m.bFaint().Render(label) + m.pal.fg(m.pal.border).Render(strings.Repeat("─", max(0, textW-len(label)))))
+	add(m.bFaint().Render(label) + m.pal.fg(m.pal.line).Render(strings.Repeat("─", max(0, textW-len(label)))))
 	timeW := 0
 	for _, e := range m.detail.events {
 		timeW = max(timeW, lg.Width(eventTime(e.At)))
@@ -613,16 +610,12 @@ func (m *Model) detailLines(w int) []string {
 	return out
 }
 
-// taskPane is board's thread pane for a task: the header "task" with "in
-// #channel", the card, the history, and a reply box, behind a left edge.
+// taskPane is board's thread pane for a task: the header box "task" with
+// "in #channel", then the card and the history, behind a left edge. It has
+// no composer: o opens the step's thread, where a reply goes.
 func (m *Model) taskPane(w, h int) []string {
-	edge := m.pal.fg(m.pal.border).Render("│")
-	inner := w - 1
+	inner := w - m.threadEdge()
 	focused := m.focus == PaneThread
-	head := " " + m.titleStyle(focused).Render("task")
-	if hint := m.bFaint().Render("q close "); lg.Width(head)+2+lg.Width(hint) <= inner {
-		head = fit(head, inner-lg.Width(hint)) + hint
-	}
 	sub := ""
 	if m.detail.loaded {
 		sub = "in #" + channelName(m.detail.task.Channel)
@@ -630,16 +623,11 @@ func (m *Model) taskPane(w, h int) []string {
 			sub += " · " + m.outNote
 		}
 	}
-	lines := []string{
-		fit(head, inner),
-		fit(" "+m.bFaint().Render(sub), inner),
+	note := ""
+	if m.noticeOn(PaneThread) {
+		note = m.notice()
 	}
-	lines = m.padHead(lines, inner)
-	lines = append(lines, m.rule(inner, focused))
+	lines := m.headBox(inner, m.closeTitle("task", inner-2, focused), []string{" " + m.bFaint().Render(sub)}, focused, note)
 	lines = append(lines, window(m.threadText, m.threadVP, inner, m.listRows(), strings.Repeat(" ", inner))...)
-	lines = append(lines, m.composerBox(inner, m.pal.fg(m.pal.muted).Render("reply to thread…"), false)...)
-	for i := range lines {
-		lines[i] = edge + lines[i]
-	}
-	return lines[:h]
+	return m.withEdge(lines, h)
 }
