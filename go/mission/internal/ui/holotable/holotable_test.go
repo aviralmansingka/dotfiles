@@ -110,13 +110,15 @@ func press(m *Model, script ...string) bool {
 
 func keyMsgs(k string) []tea.KeyPressMsg {
 	named := map[string]tea.KeyPressMsg{
-		"tab":       {Code: tea.KeyTab},
-		"shift+tab": {Code: tea.KeyTab, Mod: tea.ModShift},
-		"enter":     {Code: tea.KeyEnter},
-		"esc":       {Code: tea.KeyEscape},
-		"down":      {Code: tea.KeyDown},
-		"backspace": {Code: tea.KeyBackspace},
-		"up":        {Code: tea.KeyUp},
+		"tab":         {Code: tea.KeyTab},
+		"shift+tab":   {Code: tea.KeyTab, Mod: tea.ModShift},
+		"enter":       {Code: tea.KeyEnter},
+		"shift+enter": {Code: tea.KeyEnter, Mod: tea.ModShift},
+		"alt+enter":   {Code: tea.KeyEnter, Mod: tea.ModAlt},
+		"esc":         {Code: tea.KeyEscape},
+		"down":        {Code: tea.KeyDown},
+		"backspace":   {Code: tea.KeyBackspace},
+		"up":          {Code: tea.KeyUp},
 	}
 	if msg, ok := named[k]; ok {
 		return []tea.KeyPressMsg{msg}

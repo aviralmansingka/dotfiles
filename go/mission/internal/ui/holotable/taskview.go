@@ -297,7 +297,9 @@ func (m *Model) setView(v view) {
 	m.view = v
 	m.backTo = nil
 	m.engaged = false // a preview until the actor opens it
-	m.mode, m.replying = ModeNormal, false
+	m.mode, m.replying, m.comp, m.posted = ModeNormal, false, nil, 0
+	m.composer.Blur()
+	m.reply.Blur()
 	m.filter.Blur()
 }
 

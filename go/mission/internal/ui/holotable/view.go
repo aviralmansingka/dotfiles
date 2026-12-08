@@ -65,8 +65,8 @@ func (m *Model) columns() (side, main, thread int) {
 }
 
 // listRows is the height of the thread list: the frame less the shared
-// header box, the side pane's title row, and the reply composer. The task
-// card has no composer.
+// header box, the side pane's title row, and the Reply composer's dock. The
+// task card has no composer.
 func (m *Model) listRows() int {
 	if m.view.kind == entryTasks {
 		if _, mainW, _ := m.columns(); mainW == 0 {
@@ -74,7 +74,8 @@ func (m *Model) listRows() int {
 		}
 		return max(1, m.height-m.headH()-1)
 	}
-	return max(1, m.height-m.headH()-1-composerRows)
+	_, _, threadW := m.columns()
+	return max(1, m.height-m.headH()-1-len(m.dock(max(0, threadW-m.threadEdge()), true)))
 }
 
 // headH is the height of every pane's header box: the main pane's, which
@@ -98,7 +99,8 @@ func (m *Model) mainRows() int {
 		}
 		return max(1, rows)
 	}
-	return max(1, m.height-head-composerRows)
+	_, mainW, _ := m.columns()
+	return max(1, m.height-head-len(m.dock(mainW, false)))
 }
 
 // sideRows is the height of the sidebar's list: inside its border, under
@@ -121,6 +123,11 @@ func (m *Model) threadEdge() int {
 func (m *Model) sync() {
 	m.at = now()
 	sideW, mainW, threadW := m.columns()
+	// The composers first: their rows set the lists' heights.
+	m.composer.SetWidth(max(1, mainW-6))
+	m.composer.SetHeight(draftRows(m.composer.Value(), max(1, mainW-6)))
+	m.reply.SetWidth(max(1, threadW-m.threadEdge()-6))
+	m.reply.SetHeight(draftRows(m.reply.Value(), max(1, threadW-m.threadEdge()-6)))
 
 	if m.view.kind == entryTasks {
 		m.syncTaskRows()
@@ -168,8 +175,6 @@ func (m *Model) sync() {
 		m.threadSelAt = start - m.threadVP.YOffset()
 	}
 
-	m.composer.SetWidth(max(1, mainW-6))
-	m.reply.SetWidth(max(1, tw-6))
 	m.filter.SetWidth(max(1, mainW-9))
 	m.composer.Placeholder = m.placeholder()
 
@@ -409,15 +414,15 @@ func (m *Model) notice() string {
 }
 
 // composerBox is a composer: a rounded box one column in from each side,
-// its inside a solid fill.
+// its inside a solid fill, one row per line of body.
 func (m *Model) composerBox(w int, body string, focused bool) []string {
 	bw := max(4, w-2)
 	es := m.pal.fg(m.frameColor(focused))
-	rows := []string{
-		m.edge(bw, "╭", "╮", focused),
-		es.Render("│") + paint(" "+fit(body, bw-4)+" ", bw-2, m.pal.solid) + es.Render("│"),
-		m.edge(bw, "╰", "╯", focused),
+	rows := []string{m.edge(bw, "╭", "╮", focused)}
+	for _, line := range strings.Split(body, "\n") {
+		rows = append(rows, es.Render("│")+paint(" "+fit(line, bw-4)+" ", bw-2, m.pal.solid)+es.Render("│"))
 	}
+	rows = append(rows, m.edge(bw, "╰", "╯", focused))
 	for i := range rows {
 		rows[i] = fit(" "+rows[i], w)
 	}
@@ -635,12 +640,16 @@ func (m *Model) mainPane(w, h int) []string {
 	}
 	list := window(m.mainContent, m.mainVP, w, m.mainRows(), strings.Repeat(" ", w))
 	m.arrivalPill(list, len(m.arrivedMain), w)
-	lines = append(lines, list...)
 	switch {
 	case m.mode == ModeFilter:
+		lines = append(lines, list...)
 		lines = append(lines, m.composerBox(w, m.filter.View(), true)...)
 	case m.view.kind != entryTasks:
-		lines = append(lines, m.composerBox(w, m.composer.View(), m.mode == ModeInsert && !m.replying)...)
+		m.popup(list, w, false)
+		lines = append(lines, list...)
+		lines = append(lines, m.dock(w, false)...)
+	default:
+		lines = append(lines, list...)
 	}
 	return lines[:h]
 }
@@ -652,8 +661,9 @@ func (m *Model) threadPane(w, h int) []string {
 	lines := []string{m.closeTitle("Thread", w, m.focus == PaneThread)}
 	list := window(m.threadText, m.threadVP, w, m.listRows(), strings.Repeat(" ", w))
 	m.arrivalPill(list, len(m.arrivedThread), w)
+	m.popup(list, w, true)
 	lines = append(lines, list...)
-	lines = append(lines, m.composerBox(w, m.reply.View(), m.mode == ModeInsert && m.replying)...)
+	lines = append(lines, m.dock(w, true)...)
 	return pad(lines, w, h)
 }
 

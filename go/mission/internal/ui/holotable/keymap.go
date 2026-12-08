@@ -53,6 +53,9 @@ const (
 	actAssign
 	actPool
 	actCancel
+	actReply
+	actReplyQuote
+	actWriteHelp // a help row for a composer key; it resolves from no key
 )
 
 // Binding is one row of the keymap: a Bubbles key binding (keys plus help
@@ -79,6 +82,18 @@ var Keymap = []Binding{
 	bind("General", actQuit, "ctrl+c", "quit, from anywhere", "ctrl+c"),
 	closing(bind("General", actEscape, "esc", "close help; stop writing or filtering", "esc")),
 	bind("General", actInsert, "i", "write in the composer; in a thread, its reply", "i"),
+	// r and R are the task actions' keys too: in the tasks view they
+	// release and reopen. The composer's keys act only while it has the
+	// cursor; these rows list them.
+	bind("Write", actWriteHelp, "r", "reply in the selected message's thread"),
+	bind("Write", actWriteHelp, "R", "reply quoting the selected message"),
+	bind("Write", actWriteHelp, "enter", "send; with a list open, pick"),
+	bind("Write", actWriteHelp, "alt+enter", "new line; shift+enter too"),
+	bind("Write", actWriteHelp, "@ / #", "complete an actor or a channel"),
+	bind("Write", actWriteHelp, "tab / ↑ ↓", "pick or move in the list"),
+	bind("Write", actWriteHelp, "ctrl+e", "edit the draft in $EDITOR"),
+	bind("Write", actWriteHelp, "/label k=v", "label the draft (k= removes)"),
+	bind("Write", actWriteHelp, "/new PATH", "create a channel (--private)"),
 	bind("Focus", actFocusNext, "tab / ctrl+l", "focus the next pane", "tab", "ctrl+l"),
 	bind("Focus", actFocusPrev, "shift+tab / ctrl+h", "focus the previous pane", "shift+tab", "ctrl+h"),
 	bind("Focus", actOpen, "enter", "open a channel or thread; fold a section", "enter"),

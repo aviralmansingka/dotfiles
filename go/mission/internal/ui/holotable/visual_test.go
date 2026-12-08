@@ -1,6 +1,7 @@
 package holotable
 
 import (
+	"context"
 	"fmt"
 	"image/color"
 	"strconv"
@@ -298,8 +299,8 @@ func TestSharedHeaderAndDivider(t *testing.T) {
 }
 
 // Round 2: i with the thread pane focused writes in the thread's Reply
-// composer, not the channel's; esc leaves it and enter sends nothing, as in
-// the channel composer. The draft stays with its thread.
+// composer, not the channel's; esc leaves it, as in the channel composer.
+// The draft stays with its thread. (S03: enter sends it.)
 func TestIInTheThreadWritesTheReply(t *testing.T) {
 	m := seeded(t, 160, 45)
 	press(m, "enter")
@@ -318,18 +319,21 @@ func TestIInTheThreadWritesTheReply(t *testing.T) {
 	if !strings.Contains(m.Render(), fgParams(m.pal.frameFocus)+"m╭") {
 		t.Fatal("the Reply composer is not drawn focused")
 	}
-	threadID, n := m.threadID, len(m.thread)
+	threadID := m.threadID
 	press(m, "enter", "jk")
-	if m.mode != ModeInsert || m.reply.Value() != "on itjk" || len(m.thread) != n || m.threadID != threadID {
-		t.Fatalf("enter or j/k left the composer or moved the thread: %q", m.reply.Value())
+	if m.mode != ModeInsert || m.reply.Value() != "jk" || m.threadID != threadID {
+		t.Fatalf("enter did not send, or j/k left the composer or moved the thread: %q", m.reply.Value())
+	}
+	if got, _ := m.store.Read(context.Background(), bus.ReadFilter{Thread: threadID}); got[len(got)-1].Text != "on it" || got[len(got)-1].Re != threadID {
+		t.Fatalf("enter in the Reply composer did not reply in the thread: %+v", got[len(got)-1])
 	}
 	press(m, "esc")
-	if m.mode != ModeNormal || m.replying || m.reply.Focused() || m.focus != PaneThread || m.reply.Value() != "on itjk" {
+	if m.mode != ModeNormal || m.replying || m.reply.Focused() || m.focus != PaneThread || m.reply.Value() != "jk" {
 		t.Fatal("esc did not leave the reply as the channel composer's esc does")
 	}
 	// From the main pane, i is the channel's composer again.
 	press(m, "shift+tab", "i", "x")
-	if m.replying || m.composer.Value() != "x" || m.reply.Value() != "on itjk" {
+	if m.replying || m.composer.Value() != "x" || m.reply.Value() != "jk" {
 		t.Fatal("i in the main pane did not write in the channel composer")
 	}
 	press(m, "esc")

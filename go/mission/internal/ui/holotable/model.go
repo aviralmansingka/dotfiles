@@ -264,8 +264,19 @@ type Model struct {
 	composer                 textarea.Model
 	// reply is the thread pane's Reply composer; replying is set while
 	// insert mode writes into it rather than the channel's composer.
-	reply        textarea.Model
-	replying     bool
+	reply    textarea.Model
+	replying bool
+	// drafts are the unsent posts by channel ("#path") and by thread
+	// ("^root"); mainKey and threadKey name the ones the composer and the
+	// Reply composer show. comp is the open completion list, compOff the
+	// token esc closed it on, and actors the actors it completes over.
+	drafts             map[string]*draft
+	mainKey, threadKey string
+	comp               *completion
+	compOff            string
+	actors             []bus.Actor
+	// posted is the actor's last post, selected once a read brings it in.
+	posted       int64
 	mainRowLines int      // average lines per main-pane row, for paging
 	taskHead     string   // the tasks list's column headers, set by taskLines
 	taskCols     taskCols // the tasks list's column widths, set by taskLines
@@ -362,7 +373,8 @@ func (m *Model) Err() error {
 func New(ctx context.Context, s bus.Store, actor string, opts ...Option) *Model {
 	m := &Model{ctx: ctx, store: s, actor: actor, live: true, width: 80, height: 24, dark: true,
 		focus: PaneSidebar, folded: map[string]bool{}, mainRowLines: 3, seenSet: map[int64]bool{}, tick: tea.Tick,
-		threadInbox: map[int64]bool{}, arrivedMain: map[int64]bool{}, arrivedThread: map[int64]bool{}}
+		threadInbox: map[int64]bool{}, arrivedMain: map[int64]bool{}, arrivedThread: map[int64]bool{},
+		drafts: map[string]*draft{}}
 	m.filter = textinput.New()
 	m.filter.Prompt = "/ "
 	for _, o := range opts {
@@ -374,13 +386,13 @@ func New(ctx context.Context, s bus.Store, actor string, opts ...Option) *Model 
 	m.composer.ShowLineNumbers = false
 	m.composer.Prompt = ""
 	m.composer.Placeholder = "Message"
-	m.composer.KeyMap.InsertNewline.SetEnabled(false)
+	m.composer.KeyMap.InsertNewline = keyNewline
 	m.composer.SetHeight(1)
 	m.reply = textarea.New()
 	m.reply.ShowLineNumbers = false
 	m.reply.Prompt = ""
 	m.reply.Placeholder = "Reply…"
-	m.reply.KeyMap.InsertNewline.SetEnabled(false)
+	m.reply.KeyMap.InsertNewline = keyNewline
 	m.reply.SetHeight(1)
 	m.setPalette(true)
 	m.sync()
@@ -731,15 +743,9 @@ func groupThreads(msgs []bus.Message, actor string) []item {
 }
 
 // loadThread reads the thread of the selected main-pane message. A reply
-// being written belongs to the thread it was started in, so a new thread
-// starts with an empty Reply composer.
+// being written belongs to the thread it was started in: syncDrafts puts
+// the Reply composer on the new thread's own draft.
 func (m *Model) loadThread() tea.Cmd {
-	before := m.threadID
-	defer func() {
-		if m.threadID != before {
-			m.reply.Reset()
-		}
-	}()
 	m.thread, m.threadCur, m.threadID = nil, 0, 0
 	m.arrivedThread = map[int64]bool{}
 	if m.view.kind == entryTasks {
@@ -769,6 +775,8 @@ func (m *Model) readThread(refresh bool) tea.Cmd {
 // is on screen counts as seen, and the read position advances over it.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
+	m.syncDrafts()
+	m.followPosted()
 	m.keepFocusVisible()
 	if m.focus != PaneSidebar {
 		m.engaged = true // the view is open, not previewed
@@ -803,6 +811,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
 	if cmd, ok := m.updateTasks(msg); ok {
+		return cmd
+	}
+	if cmd, ok := m.updateCompose(msg); ok {
 		return cmd
 	}
 	switch v := msg.(type) {
@@ -1213,25 +1224,23 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.filterKey(msg)
 	}
 	if m.mode == ModeInsert {
-		switch {
-		case key.Matches(msg, binding(actQuit).Binding):
+		if key.Matches(msg, binding(actQuit).Binding) {
 			return tea.Quit
-		case key.Matches(msg, binding(actEscape).Binding):
-			m.mode, m.replying = ModeNormal, false
-			m.composer.Blur()
-			m.reply.Blur()
-			return nil
 		}
-		var cmd tea.Cmd
-		if m.replying {
-			m.reply, cmd = m.reply.Update(msg)
-		} else {
-			m.composer, cmd = m.composer.Update(msg)
-		}
-		return cmd
+		return m.writeKey(msg)
 	}
 	act, pending := resolve(m.pending, msg)
 	m.pending = pending
+	// r and R are the task card's release and reopen in the tasks view;
+	// everywhere else they reply.
+	if m.view.kind != entryTasks {
+		switch act {
+		case actRelease:
+			act = actReply
+		case actReopen:
+			act = actReplyQuote
+		}
+	}
 	if act == actQuit {
 		return tea.Quit
 	}
@@ -1276,12 +1285,17 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		// In the thread pane, i writes in its Reply composer, as Slack's
 		// flyout does.
 		if _, _, threadW := m.columns(); m.focus == PaneThread && m.threadOpen && threadW > 0 {
-			m.mode, m.replying = ModeInsert, true
-			return m.reply.Focus()
+			return m.startWriting(true)
+		}
+		if m.mainDraftKey() == "" {
+			m.flash = "open a channel to write; r replies in the selected thread"
+			return nil
 		}
 		m.showMain()
-		m.mode, m.focus = ModeInsert, PaneMain
-		return m.composer.Focus()
+		m.focus = PaneMain
+		return m.startWriting(false)
+	case actReply, actReplyQuote:
+		return m.startReply(act == actReplyQuote)
 	case actFocusNext:
 		m.cycleFocus(1)
 	case actFocusPrev:

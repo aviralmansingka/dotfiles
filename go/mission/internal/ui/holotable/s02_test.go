@@ -562,6 +562,7 @@ type runtime struct {
 	msgs chan tea.Msg
 	ops  chan func()
 	stop chan struct{}
+	run  func(tea.Cmd) // runs a command off the model's goroutine
 }
 
 func startRuntime(t *testing.T, m *Model) *runtime {
@@ -586,6 +587,7 @@ func startRuntime(t *testing.T, m *Model) *runtime {
 			}
 		}()
 	}
+	rt.run = run
 	go func() {
 		run(m.Init())
 		for {
