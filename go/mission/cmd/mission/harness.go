@@ -109,7 +109,7 @@ func (h harness) transcript(cwd, session string) string {
 }
 
 func seatFromEnv() *mission.Seat {
-	s := mission.Seat{Session: os.Getenv("REX_SESSION"), Window: os.Getenv("REX_WINDOW"), Block: os.Getenv("REX_BLOCK")}
+	s := mission.Seat{Session: os.Getenv("REX_SESSION"), Block: os.Getenv("REX_BLOCK")}
 	if s.Session == "" && s.Block == "" {
 		return nil
 	}

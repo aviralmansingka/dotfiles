@@ -102,8 +102,9 @@ func (s *App) adoptRun(h, id string) (mission.Claim, error) {
 			return e
 		}
 		if seat := seatFromEnv(); seat != nil {
-			if a.Seat != nil && seat.Window == "" {
+			if a.Seat != nil {
 				seat.Window = a.Seat.Window
+				seat.Session = platform.Fallback(seat.Session, a.Seat.Session)
 			}
 			a.Seat = seat
 		}

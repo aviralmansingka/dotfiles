@@ -165,13 +165,12 @@ func TestRunRefusesALiveClaimWithMissionOpen(t *testing.T) {
 func TestAttachRecordsAnOutsideSessionAndItsSeat(t *testing.T) {
 	fakeHarnesses(t)
 	t.Setenv("REX_SESSION", "army")
-	t.Setenv("REX_WINDOW", "window:03")
 	t.Setenv("REX_BLOCK", "block:04")
 	s, h := fixture(t)
 	c, e := s.attachHarness(h, "", harnessAttach{Harness: "claude", SessionID: "c-1", PID: os.Getpid()})
 	must(t, e)
 	a := runOf(t, s, h, c.Attempt.ID)
-	if a.Harness != "claude" || a.SessionID != "c-1" || a.PID != os.Getpid() || a.Seat == nil || *a.Seat != (mission.Seat{Mux: "rex", Session: "army", Window: "window:03", Block: "block:04"}) {
+	if a.Harness != "claude" || a.SessionID != "c-1" || a.PID != os.Getpid() || a.Seat == nil || *a.Seat != (mission.Seat{Mux: "rex", Session: "army", Block: "block:04"}) {
 		t.Fatalf("attach: %+v %+v", a, a.Seat)
 	}
 	if got := claimState(t, s, h, a.ID); got != claimLive {
@@ -193,8 +192,9 @@ func TestRunInARexShellWithoutRexSessionFindsTheSessionFromTheBlock(t *testing.T
 	fakeHarnesses(t)
 	f := fakeRex(t)
 	f.sessions = append(f.sessions, "dotfiles")
+	f.windows["dotfiles"] = []string{"shell"}
 	t.Setenv("REX_SESSION", "")
-	t.Setenv("REX_BLOCK", "block:dotfiles/7")
+	t.Setenv("REX_BLOCK", f.rootBlock("dotfiles", "shell"))
 	s, h := fixture(t)
 	v, e := s.runHarness(h, harnessRun{Harness: "pi", Agent: "scout"})
 	must(t, e)

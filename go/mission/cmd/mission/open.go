@@ -41,13 +41,16 @@ func (s *App) open(h, stepID, runID string, run bool) (openView, error) {
 	if e != nil {
 		return out, e
 	}
-	if v.State == claimLive && a.Seat != nil && a.Seat.Mux == "rex" && a.Seat.Window != "" {
+	if v.State == claimLive && a.Seat != nil && a.Seat.Mux == "rex" && a.Seat.Block != "" {
+		// Focus the block, not the recorded window: rex moves blocks between
+		// windows and windows between sessions, and the block id is the one id
+		// that stays true.
 		session, e := rexSessionOf(a.Seat)
 		if e != nil {
 			return out, e
 		}
-		if _, e := rexAPI("session.focus_window", map[string]any{"session_id": session, "window_id": a.Seat.Window}); e != nil {
-			return out, rexProblem("session.focus_window", e)
+		if _, e := rexAPI("session.focus_block", map[string]any{"session_id": session, "block_id": a.Seat.Block}); e != nil {
+			return out, rexProblem("session.focus_block", e)
 		}
 		out.Action, out.Window = "focused", a.Seat.Window
 		return out, nil
@@ -138,26 +141,29 @@ func (s *App) vaultFile(r mission.Record, rel string) string {
 	return p
 }
 
-// rexSessionOf is the id of the rex session a seat sits in. A shell rex starts
-// carries REX_BLOCK but not always REX_SESSION, so a seat with only a block asks
-// rex which session holds that block.
+// rexSessionOf is the id of the rex session a seat sits in. Rex sets only
+// REX_BLOCK in a pane, and a block can move to another window or session while
+// it runs, so rex is asked which session holds the block now. A recorded or
+// REX_SESSION session is the fallback for a seat whose block is gone.
 func rexSessionOf(seat *mission.Seat) (string, error) {
+	if seat.Block != "" {
+		v, e := rexAPI("target.resolve", map[string]any{"kinds": []any{"session"}, "queries": []any{seat.Block}})
+		if e != nil {
+			return "", rexProblem("target.resolve", e)
+		}
+		results, _ := v["results"].([]any)
+		if len(results) == 1 {
+			r, _ := results[0].(map[string]any)
+			t, _ := r["target"].(map[string]any)
+			if id := text(t["session_id"]); id != "" {
+				return id, nil
+			}
+		}
+	}
 	if seat.Session != "" {
 		return rexSessionID(seat.Session), nil
 	}
-	v, e := rexAPI("target.resolve", map[string]any{"kinds": []any{"session"}, "queries": []any{seat.Block}})
-	if e != nil {
-		return "", rexProblem("target.resolve", e)
-	}
-	results, _ := v["results"].([]any)
-	if len(results) == 1 {
-		r, _ := results[0].(map[string]any)
-		t, _ := r["target"].(map[string]any)
-		if id := text(t["session_id"]); id != "" {
-			return id, nil
-		}
-	}
-	return "", mission.Problem("rex_error", "REX_SESSION is unset and rex found no session holding block %q", seat.Block)
+	return "", mission.Problem("rex_error", "rex has no session holding block %q, and REX_SESSION is unset", seat.Block)
 }
 
 func rexSessionID(label string) string {
