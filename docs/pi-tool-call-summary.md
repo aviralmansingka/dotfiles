@@ -54,7 +54,8 @@ stays primary; the harness backfills only when a LIVE row renders without
 one — for bash, python, and mcpScript rows alike (`requestTitle` is
 tool-agnostic; the mcpScript branch just passes `args.code`). The render
 path (argsComplete, not restored) fires exactly one
-`ctx.modelRegistry.complete()` request at the session model — system prompt
+`ctx.modelRegistry.complete()` request at `fireworks/firerouter` (session
+model if the registry lacks it) — system prompt
 demands ONLY a verb-first 10–15 word title — deduped per toolCallId with a
 pending set. The answer lands in `generatedTitles`, invalidates the row,
 and the redraw shows `— <title>`. `tool_result` persists it into the stored
