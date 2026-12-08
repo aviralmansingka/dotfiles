@@ -217,7 +217,7 @@ func TestLayoutRegionsAndStatusBar(t *testing.T) {
 			t.Fatalf("header row %q lacks %q", rows[0], want)
 		}
 	}
-	if !strings.Contains(rows[1], "● aviral") || !strings.Contains(rows[1], "5 threads · 9 messages") {
+	if !strings.Contains(rows[1], " AV aviral") || !strings.Contains(rows[1], "5 threads · 9 messages") {
 		t.Fatalf("second row %q: want the actor and the channel's counts", rows[1])
 	}
 	frame := strings.Join(rows, "\n")
@@ -507,7 +507,7 @@ func TestSidebarSections(t *testing.T) {
 	got := strings.Join(sidebarRows(m), "\n")
 	want := strings.Join([]string{
 		"holotable",
-		"● aviral",
+		"AV aviral",
 		strings.Repeat("─", 29),
 		" @ Inbox",
 		" ≡ Activity",
@@ -698,20 +698,24 @@ func TestHeadersKeepTimeAndRepliesAt80(t *testing.T) {
 	rows := assertFrame(t, m, 80, 24)
 	sideW, mainW, _ := m.columns()
 	clock := regexp.MustCompile(`\d\d:\d\d$`)
-	avatar := regexp.MustCompile(`^ [A-Z]{2} +\S`)
+	avatar := regexp.MustCompile(`^ [A-Z][A-Z0-9]{0,2} +\S`)
 	headers, cut, counts := 0, 0, 0
 	for _, row := range rows[headRows : len(rows)-1-composerRows] {
 		cells := []rune(row)
-		cell := strings.TrimRight(string(cells[sideW:sideW+mainW]), " ")
-		if avatar.MatchString(cell) {
-			headers++
-			if !clock.MatchString(cell) {
-				t.Fatalf("header lost its time: %q", cell)
-			}
-			if strings.Contains(cell, "…") || !strings.Contains(cell, " via ") {
-				cut++
+		main := strings.TrimRight(string(cells[sideW:sideW+mainW]), " ")
+		thread := strings.TrimRight(string(cells[sideW+mainW+1:]), " ")
+		for _, cell := range []string{main, thread} {
+			if avatar.MatchString(cell) {
+				headers++
+				if !clock.MatchString(cell) {
+					t.Fatalf("header lost its time: %q", cell)
+				}
+				if strings.Contains(cell, "…") {
+					cut++
+				}
 			}
 		}
+		cell := main
 		if strings.Contains(cell, "repl") {
 			if !regexp.MustCompile(`\d+ repl(y|ies)`).MatchString(cell) {
 				t.Fatalf("reply count truncated: %q", cell)

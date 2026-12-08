@@ -224,10 +224,12 @@ func noteLine(s string) string {
 }
 
 // eventLine is board's vb tail wording of a task event, after "task ".
-func eventLine(e TaskEvent, short func(string) string) string {
+// name gives an actor's shown name: board's nameOf, or the holotable rule
+// that drops "via user" for the acting user's actors.
+func eventLine(e TaskEvent, short, name func(string) string) string {
 	by := ""
 	if e.By != "" {
-		by = " by " + nameOf(e.By)
+		by = " by " + name(e.By)
 	}
 	more := func(parts ...string) string {
 		var out string

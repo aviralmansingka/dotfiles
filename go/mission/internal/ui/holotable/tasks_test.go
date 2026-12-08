@@ -289,7 +289,7 @@ func TestTaskColumnsAndFormats(t *testing.T) {
 		{"S04 tail, wait", "◌ waiting", "needs S02 blocked S03 claimed", "#bus-store", "2d"},
 		{"S03 Composer", "○ ready", "lease ran out", "#holotable-comms", "1d"},
 		{"S05 Jump and filters", "◫ blocked", "needs_input", "#holotable-comms", "1d"},
-		{"S01 Mirror mission", "○ ready", "for captain-ledger-to-bus", "#ledger-to-bus", "19h"},
+		{"S01 Mirror mission", "○ ready", "for C captain-ledger-to-bus", "#ledger-to-bus", "19h"},
 		{"S02 Import asks", "✗ failed", "A rerun double-posts", "#ledger-to-bus", "19h"},
 		{"S03 Poll asks", "⊘ canceled", "Superseded by inbox --wait", "#ledger-to-bus", "19h"},
 	}
@@ -353,7 +353,7 @@ func TestTaskDetailAndStubbedActions(t *testing.T) {
 	}
 	pane := threadColumn(m)
 	for _, want := range []string{"task", "q close", "in #holotable-comms", "S03 Composer: post and reply from the TUI",
-		"○ ready", "· trooper-holotable-2 via aviral's lease ran", "owner  aviral", "needs  S01 completed",
+		"○ ready", "· T2 trooper-holotable-2's lease ran", "owner  AV aviral", "needs  S01 completed",
 		" c claim ", "b  block for a person…", "a  assign…", "X  cancel the task…", stubbed, "history ─", "reply to thread…"} {
 		if !strings.Contains(pane, want) {
 			t.Fatalf("detail lacks %q:\n%s", want, strings.Join(plain(m), "\n"))
@@ -411,7 +411,7 @@ func TestTaskDetailAndStubbedActions(t *testing.T) {
 	press(m, "q")
 	selectTask(t, m, "dotfiles/bus-store/S03")
 	press(m, "enter")
-	if pane = threadColumn(m); !strings.Contains(pane, "◉ claimed · by trooper-bus-store-1 via aviral") || !strings.Contains(pane, "· 9:32 left") {
+	if pane = threadColumn(m); !strings.Contains(pane, "◉ claimed · by T1 trooper-bus-store-1") || !strings.Contains(pane, "· 9:32 left") {
 		t.Fatalf("claimed head line:\n%s", pane)
 	}
 
@@ -429,11 +429,11 @@ func TestTaskEventHistoryOrder(t *testing.T) {
 	selectTask(t, m, "dotfiles/bus-store/S03")
 	press(m, "enter")
 	want := []string{
-		"task created by captain-bus-store via aviral · needs S01",
+		"task created by captain-bus-store · needs S01",
 		"task ready",
-		"task claimed by trooper-bus-store-1 via aviral",
-		"task renewed by trooper-bus-store-1 via aviral",
-		"task renewed by trooper-bus-store-1 via aviral",
+		"task claimed by trooper-bus-store-1",
+		"task renewed by trooper-bus-store-1",
+		"task renewed by trooper-bus-store-1",
 	}
 	assertHistory(t, m, want)
 	// A new event lands last, with its time.
@@ -443,8 +443,8 @@ func TestTaskEventHistoryOrder(t *testing.T) {
 	}
 	drain(m, m.loadTasks())
 	drain(m, m.readDetail())
-	assertHistory(t, m, append(want, "task completed by trooper-bus-store-1 via aviral · Done"))
-	if !strings.Contains(threadColumn(m), hhmm(at)+"  task completed") {
+	assertHistory(t, m, append(want, "task completed by trooper-bus-store-1 · Done"))
+	if !strings.Contains(threadColumn(m), hhmm(at)+" T1  task completed") {
 		t.Fatalf("the event has no time:\n%s", threadColumn(m))
 	}
 	_, evs, _ := src.Get(context.Background(), "dotfiles/bus-store/S03")
@@ -466,7 +466,7 @@ func TestTaskEventHistoryOrder(t *testing.T) {
 		{Type: "unblocked", By: human}:            "unblocked by aviral",
 		{Type: "created", By: human, Needs: []string{"dotfiles/y/S01"}, For: capLB}: "created by aviral · needs y/S01 · for captain-ledger-to-bus",
 	} {
-		if got := eventLine(*e, short); got != want {
+		if got := eventLine(*e, short, nameOf); got != want {
 			t.Fatalf("eventLine: %q, want %q", got, want)
 		}
 	}

@@ -260,7 +260,7 @@ func (m *Model) sidebarPane(w, h int) []string {
 	focused := m.focus == PaneSidebar
 	lines := []string{
 		paint(" "+m.titleStyle(focused).Render(workspace), w, bg),
-		paint(" "+m.pal.fg(m.pal.accent).Render("●")+" "+m.pal.fg(m.pal.muted).Render(m.actor), w, bg),
+		paint(" "+m.badge(m.actor)+" "+m.pal.fg(m.pal.text).Render(ansi.Truncate(m.who(m.actor), max(1, w-2-badgeW-1), "…")), w, bg),
 		paint(m.rule(w, focused), w, bg),
 	}
 	lines = append(lines, window(m.sideContent, m.sideVP, w, max(0, h-headRows), paint("", w, bg))...)
@@ -436,13 +436,13 @@ type look struct {
 	summary  string   // the thread summary line, under the body
 }
 
-// gutter is the avatar column's width: room for a two-cell avatar, or for a
-// time on a grouped line, when the pane is wide enough.
+// gutter is the avatar column's width: room for a three-cell role badge and
+// a gap, and for a time on a grouped line when the pane is wide enough.
 func gutter(w int) int {
 	if w >= 40 {
 		return 6
 	}
-	return 4
+	return 5
 }
 
 // message renders one message Slack style, each line exactly w columns: the
@@ -456,7 +456,7 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 	blank := strings.Repeat(" ", g)
 	var out []string
 	if !l.grouped {
-		out = append(out, " "+m.avatar(msg.Author)+strings.Repeat(" ", g-3)+m.header(msg, textW, l.tail))
+		out = append(out, " "+m.avatar(msg.Author)+strings.Repeat(" ", g-1-badgeW)+m.header(msg, textW, l.tail))
 	}
 	if l.quote != "" {
 		out = append(out, blank+l.quote)
@@ -529,11 +529,6 @@ func wrapWords(text string, w int) []string {
 	return out
 }
 
-// avatar is an actor's two-cell block: initials on the actor's colour.
-func (m *Model) avatar(actor string) string {
-	return lg.NewStyle().Background(m.pal.author(actor)).Foreground(m.pal.pillText).Bold(true).Render(initials(actor, 2))
-}
-
 // initials are the first letters of the profile's first n words, or its
 // first n letters when it is one word.
 func initials(actor string, n int) string {
@@ -555,19 +550,28 @@ func initials(actor string, n int) string {
 }
 
 // header is a message's bold author and muted time in w columns, then tail.
-// The time always stays whole: "via user" goes first, then the profile is
-// truncated, and tail gets only the room that is left.
+// The author is the full profile; in a cross-mission channel a trooper,
+// judge or scout also names its mission, muted, and another user's actor
+// says "via user". The time always stays whole: "via user" goes first, then
+// the mission, then the profile is truncated, and tail gets only the room
+// that is left.
 func (m *Model) header(msg bus.Message, w int, tail []string) string {
 	t := m.pal.fg(m.pal.muted).Render(clock(msg.CreatedAt))
-	profile, via := msg.Author, ""
-	if user, p, ok := strings.Cut(msg.Author, "/"); ok {
-		profile, via = p, " via "+user
-	}
-	name := m.pal.fg(m.pal.bright).Bold(true)
+	profile, via, mission := shortName(msg.Author), m.via(msg.Author), missionSuffix(msg.Author, msg.Channel)
+	name, mu := m.pal.fg(m.pal.bright).Bold(true), m.pal.fg(m.pal.muted)
 	var head string
-	if lg.Width(profile+via)+2+lg.Width(t) <= w {
-		head = name.Render(profile) + m.pal.fg(m.pal.muted).Render(via)
-	} else {
+	switch {
+	case lg.Width(profile+mission+via)+2+lg.Width(t) <= w:
+		head = name.Render(profile)
+		if mission+via != "" {
+			head += mu.Render(mission + via)
+		}
+	case lg.Width(profile+mission)+2+lg.Width(t) <= w:
+		head = name.Render(profile)
+		if mission != "" {
+			head += mu.Render(mission)
+		}
+	default:
 		head = name.Render(ansi.Truncate(profile, max(1, w-2-lg.Width(t)), "…"))
 	}
 	head += "  " + t
@@ -581,26 +585,24 @@ func (m *Model) header(msg bus.Message, w int, tail []string) string {
 	return head
 }
 
-// summary is a thread root's Slack thread line: the reply authors' stacked
-// initials, "N replies" in link colour, "N new" for replies not seen yet,
+// summary is a thread root's Slack thread line: the reply authors' role
+// badges, "N replies" in link colour, "N new" for replies not seen yet,
 // and the last reply's time, muted. A narrow pane drops the time first.
 func (m *Model) summary(it item, fresh, w int) string {
 	if it.replies == 0 {
 		return ""
 	}
-	line := ""
-	for i, p := range it.participants {
-		if i == 3 {
+	count := m.pal.fg(m.pal.link).Bold(true).Render(plural(it.replies, "reply", "replies"))
+	if fresh > 0 {
+		count += "  " + m.pal.fg(m.pal.newLine).Bold(true).Render(fmt.Sprintf("%d new", fresh))
+	}
+	line := count
+	// The stack shrinks, then goes, before the reply count is ever cut.
+	for most := stackMost; most > 0; most-- {
+		if stack := m.badgeStack(it.participants, most); stack != "" && lg.Width(stack)+1+lg.Width(count) <= w {
+			line = stack + " " + count
 			break
 		}
-		line += lg.NewStyle().Background(m.pal.author(p)).Foreground(m.pal.pillText).Bold(true).Render(initials(p, 1))
-	}
-	if line != "" {
-		line += " "
-	}
-	line += m.pal.fg(m.pal.link).Bold(true).Render(plural(it.replies, "reply", "replies"))
-	if fresh > 0 {
-		line += "  " + m.pal.fg(m.pal.newLine).Bold(true).Render(fmt.Sprintf("%d new", fresh))
 	}
 	for _, last := range []string{"Last reply " + since(it.lastReply), since(it.lastReply), hhmm(it.lastReply)} {
 		if cand := "  " + m.pal.fg(m.pal.muted).Render(last); lg.Width(line+cand) <= w {

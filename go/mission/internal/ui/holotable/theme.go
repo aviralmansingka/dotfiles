@@ -27,7 +27,11 @@ type palette struct {
 	newLine           color.Color // the New divider and "N new"
 	mentionBg         color.Color // a mention of someone else
 	selfBg            color.Color // a mention of the acting actor
-	authors           []color.Color
+	// Role badge colours: by role, not by person. An unknown role takes an
+	// authors colour by hash.
+	roleHuman, roleCommander, roleCaptain color.Color
+	roleTrooper, roleJudge, roleScout     color.Color
+	authors                               []color.Color
 }
 
 func newPalette(dark bool) palette {
@@ -46,7 +50,7 @@ func newPalette(dark bool) palette {
 		barBg:       c("#ebdbb2", "#3c3836"),
 		barFg:       c("#504945", "#a89984"),
 		pillText:    c("#fbf1c7", "#1d2021"),
-		sideBg:      c("#ebdbb2", "#1f1d1b"),
+		sideBg:      c("#f2e5bc", "#252321"),
 		selBg:       c("#076678", "#2f5a66"),
 		selDim:      c("#d5c4a1", "#3a3633"),
 		hoverBg:     c("#e5d5ad", "#433d39"),
@@ -56,6 +60,13 @@ func newPalette(dark bool) palette {
 		newLine:     c("#cc241d", "#ea6962"),
 		mentionBg:   c("#d8e5e3", "#2e4148"),
 		selfBg:      c("#d79921", "#d8a657"),
+		// green, red, gold, blue, magenta, cyan
+		roleHuman:     c("#79740e", "#a9b665"),
+		roleCommander: c("#c14a4a", "#ea6962"),
+		roleCaptain:   c("#b57614", "#d8a657"),
+		roleTrooper:   c("#45707a", "#7daea3"),
+		roleJudge:     c("#945e80", "#d3869b"),
+		roleScout:     c("#4c7a5d", "#89b482"),
 		authors: []color.Color{
 			c("#427b58", "#89b482"),
 			c("#076678", "#7daea3"),

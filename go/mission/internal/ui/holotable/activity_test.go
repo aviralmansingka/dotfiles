@@ -3,6 +3,7 @@ package holotable
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -74,7 +75,7 @@ func TestActivityGroupingAndWhere(t *testing.T) {
 	frame := strings.Join(rows, "\n")
 	headers := 0
 	for _, r := range rows {
-		if strings.Contains(r, " via aviral ") {
+		if regexp.MustCompile(`(alice|bob)  \d\d:\d\d`).MatchString(r) {
 			headers++
 		}
 	}
@@ -82,7 +83,7 @@ func TestActivityGroupingAndWhere(t *testing.T) {
 	if headers != 4 {
 		t.Fatalf("%d headers, want 4:\n%s", headers, frame)
 	}
-	for _, want := range []string{"alice via aviral", "in #ops", "bob via aviral", "replied in #ops", "in #dev", "today ─"} {
+	for _, want := range []string{"AL   alice  ", "in #ops", "BO   bob  ", "replied in #ops", "in #dev", "today ─"} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("activity lacks %q:\n%s", want, frame)
 		}

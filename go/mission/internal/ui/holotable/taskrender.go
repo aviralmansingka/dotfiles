@@ -91,17 +91,22 @@ func (m *Model) needs(t Task, at time.Time) string {
 }
 
 // taskNow is board's "now" column: the one fact that matters for the state
-// the task is in now, at most w columns. A holder's "via user" goes before
-// the lease is cut.
+// the task is in now, at most w columns. A holder shows as its role badge and
+// long name, "T1 trooper-bus-store-1 · 9:28 left"; another user's "via user"
+// goes before the lease is cut.
 func (m *Model) taskNow(t Task, at time.Time, w int) string {
 	mu := m.bMuted()
 	switch stateNow(t, at) {
 	case TaskClaimed:
 		left := lease(t.Claim, at)
-		for _, name := range []string{nameOf(t.Claim.Actor), shortName(t.Claim.Actor)} {
-			if lg.Width(name)+3+lg.Width(left) <= w {
-				return mu.Render(name + " · " + left)
+		b := m.badge(t.Claim.Actor) + " "
+		for _, name := range []string{m.who(t.Claim.Actor), shortName(t.Claim.Actor)} {
+			if lg.Width(b)+lg.Width(name)+3+lg.Width(left) <= w {
+				return b + mu.Render(name+" · "+left)
 			}
+		}
+		if room := w - lg.Width(b) - 3 - lg.Width(left); room >= 4 {
+			return b + mu.Render(ansi.Truncate(shortName(t.Claim.Actor), room, "…")+" · "+left)
 		}
 		return mu.Render(ansi.Truncate(shortName(t.Claim.Actor), max(1, w-3-lg.Width(left)), "…") + " · " + left)
 	case TaskReady:
@@ -109,7 +114,7 @@ func (m *Model) taskNow(t Task, at time.Time, w int) string {
 			return mu.Render("lease ran out")
 		}
 		if t.For != "" {
-			return ansi.Truncate(mu.Render("for "+shortName(t.For)), w, "…")
+			return ansi.Truncate(mu.Render("for ")+m.badge(t.For)+mu.Render(" "+m.who(t.For)), w, "…")
 		}
 		return ""
 	case TaskWaiting:
@@ -384,25 +389,31 @@ func (m *Model) detailLines(w int) []string {
 	blank()
 
 	// The head line: the mark, then the holder and lease, or the lapse.
-	var parts []string
+	// A part's badge, when it has one, goes before its text.
+	type part struct{ pre, badge, text string }
+	var parts []part
 	switch {
 	case cur == TaskClaimed:
-		parts = []string{"by " + nameOf(t.Claim.Actor), lease(t.Claim, at)}
+		parts = []part{{"by ", m.badge(t.Claim.Actor), m.who(t.Claim.Actor)}, {"", "", lease(t.Claim, at)}}
 	case lapsed(t, at):
-		parts = []string{nameOf(t.Claim.Actor) + "'s lease ran out"}
+		parts = []part{{"", m.badge(t.Claim.Actor), m.who(t.Claim.Actor) + "'s lease ran out"}}
 	}
 	head := m.stateMark(cur, true)
 	for _, p := range parts {
-		if lg.Width(head)+3+len([]rune(p)) <= textW {
-			head += m.bFaint().Render(" · ") + m.bMuted().Render(p)
+		b := m.bMuted().Render(p.pre)
+		if p.badge != "" {
+			b += p.badge + " "
+		}
+		if lg.Width(head)+3+lg.Width(b)+len([]rune(p.text)) <= textW {
+			head += m.bFaint().Render(" · ") + b + m.bMuted().Render(p.text)
 			continue
 		}
 		add(head)
-		lines := wrapWords(p, max(1, textW-2))
+		lines := wrapWords(p.text, max(1, textW-2-lg.Width(b)))
 		for i, line := range lines {
-			lead := "  "
+			lead := "  " + strings.Repeat(" ", lg.Width(b))
 			if i == 0 {
-				lead = m.bFaint().Render("· ")
+				lead = m.bFaint().Render("· ") + b
 			}
 			if i < len(lines)-1 {
 				add(lead + m.bMuted().Render(line))
@@ -426,9 +437,14 @@ func (m *Model) detailLines(w int) []string {
 			add(lead + m.bDim().Render(line))
 		}
 	}
-	fact("owner", nameOf(t.Owner))
+	// An actor fact: the badge, then the long name.
+	actorFact := func(k, actor string) {
+		add(m.bFaint().Render(fmt.Sprintf("%-7s", k)) + m.badge(actor) + " " +
+			m.bDim().Render(ansi.Truncate(m.who(actor), max(1, textW-7-badgeW-1), "…")))
+	}
+	actorFact("owner", t.Owner)
 	if t.For != "" {
-		fact("for", nameOf(t.For))
+		actorFact("for", t.For)
 	}
 	if len(t.Needs) > 0 {
 		add(m.bFaint().Render(fmt.Sprintf("%-7s", "needs")) + ansi.Truncate(m.needs(t, at), max(1, textW-7), "…"))
@@ -488,14 +504,21 @@ func (m *Model) detailLines(w int) []string {
 	for _, e := range m.detail.events {
 		timeW = max(timeW, lg.Width(eventTime(e.At)))
 	}
+	// Each event: its time, the badge of who did it in the avatar column,
+	// then vb tail's words.
 	mission := missionOf(t.ID)
 	for _, e := range m.detail.events {
-		text := "task " + eventLine(e, func(id string) string { return shortStep(id, mission) })
-		lines := wrapWords(text, max(1, textW-timeW-2))
+		text := "task " + eventLine(e, func(id string) string { return shortStep(id, mission) }, m.who)
+		indent := timeW + 1 + badgeW + 1
+		lines := wrapWords(text, max(1, textW-indent))
 		for i, line := range lines {
-			lead := strings.Repeat(" ", timeW+2)
+			lead := strings.Repeat(" ", indent)
 			if i == 0 {
-				lead = m.bFaint().Render(fmt.Sprintf("%*s", timeW, eventTime(e.At))) + "  "
+				b := strings.Repeat(" ", badgeW)
+				if e.By != "" {
+					b = m.avatar(e.By)
+				}
+				lead = m.bFaint().Render(fmt.Sprintf("%*s", timeW, eventTime(e.At))) + " " + b + " "
 			}
 			add(lead + m.bDim().Render(line))
 		}
