@@ -206,14 +206,22 @@ func (m *Model) taskLines(w int) ([]string, []int, int, int) {
 	for i, t := range m.taskRows {
 		cur := stateNow(t, at)
 		age := m.bFaint().Render(fmt.Sprintf("%*s", ageW, ago(t.CreatedAt, at)))
+		mark, title, fact := m.stateMark(cur, false), m.taskTitle(t), func(w int) string { return m.taskNow(t, at, w) }
+		if t.ID == m.taskOut {
+			// The card's task, left out by the tab or the chips: muted, and
+			// saying so in place of its fact.
+			mark = m.bFaint().Render(stateIcons[cur] + " " + string(cur))
+			title = m.bFaint().Render(t.Step + " " + firstLine(t.Title))
+			fact = func(w int) string { return ansi.Truncate(m.bFaint().Italic(true).Render(m.outNote), w, "…") }
+		}
 		var row []string
 		if wide {
-			row = []string{" " + fit(m.stateMark(cur, false), stateW) + "  " + fit(m.taskTitle(t), titleW) + "  " +
-				fit(m.taskNow(t, at, nowW), nowW) + "  " + fit(m.bFaint().Render(where(t)), whereW) + "  " + age}
+			row = []string{" " + fit(mark, stateW) + "  " + fit(title, titleW) + "  " +
+				fit(fact(nowW), nowW) + "  " + fit(m.bFaint().Render(where(t)), whereW) + "  " + age}
 		} else {
 			tw := max(1, w-1-stateW-2-2-ageW-1)
-			row = []string{" " + fit(m.stateMark(cur, false), stateW) + "  " + fit(m.taskTitle(t), tw) + "  " + age}
-			if fact := m.taskNow(t, at, max(1, tw)); fact != "" {
+			row = []string{" " + fit(mark, stateW) + "  " + fit(title, tw) + "  " + age}
+			if fact := fact(max(1, tw)); fact != "" {
 				row = append(row, strings.Repeat(" ", 1+stateW+2)+fact)
 			}
 		}
@@ -308,14 +316,31 @@ func (m *Model) tabsLine(w int) string {
 	return fit(line, w)
 }
 
-// chipsLine is the active filters as chips with an ×; x removes the last.
-func (m *Model) chipsLine(chips []chip, w int) string {
+// chipsLines are the active filters as chips with an ×, wrapped onto as
+// many rows of w columns as they need, so none is hidden and x removes the
+// last one shown. A chip wider than a row is cut with ….
+func (m *Model) chipsLines(chips []chip, w int) []string {
 	pill := lg.NewStyle().Background(m.pal.barBg).Foreground(m.pal.text)
-	var parts []string
+	var lines []string
+	line := ""
 	for _, c := range chips {
-		parts = append(parts, pill.Render(" "+chipText(c)+" ")+pill.Foreground(m.pal.muted).Render("× "))
+		p := pill.Render(" "+chipText(c)+" ") + pill.Foreground(m.pal.muted).Render("× ")
+		if lg.Width(p) > w-1 {
+			p = ansi.Truncate(p, max(1, w-1), "…")
+		}
+		switch {
+		case line == "":
+			line = " " + p
+		case lg.Width(line)+1+lg.Width(p) <= w:
+			line += " " + p
+		default:
+			lines, line = append(lines, fit(line, w)), " "+p
+		}
 	}
-	return fit(" "+strings.Join(parts, " "), w)
+	if line != "" {
+		lines = append(lines, fit(line, w))
+	}
+	return lines
 }
 
 // mainHeadLines is the main pane's header: board's header and tabs for the
@@ -333,12 +358,14 @@ func (m *Model) mainHeadLines(w int) []string {
 			lines = append(lines, tabs)
 			break
 		}
-		chips := m.chipsLine(m.taskChips, w)
-		if both := strings.TrimRight(ansi.Strip(tabs), " "); len(m.taskChips) > 0 && lg.Width(both)+lg.Width(strings.TrimRight(ansi.Strip(chips), " "))+1 <= w &&
-			!strings.HasSuffix(both, "›") {
-			lines = append(lines, fit(ansi.Truncate(tabs, lg.Width(both), "")+" "+chips, w))
+		// Board sets the chips on the tabs row when they fit there; else
+		// they wrap onto rows of their own.
+		both := strings.TrimRight(ansi.Strip(tabs), " ")
+		if one := m.chipsLines(m.taskChips, w-lg.Width(both)); len(one) == 1 && !strings.HasSuffix(both, "›") &&
+			lg.Width(both)+lg.Width(strings.TrimRight(ansi.Strip(one[0]), " ")) <= w {
+			lines = append(lines, fit(ansi.Truncate(tabs, lg.Width(both), "")+one[0], w))
 		} else {
-			lines = append(lines, tabs, chips)
+			lines = append(append(lines, tabs), m.chipsLines(m.taskChips, w)...)
 		}
 	default:
 		title, sub := m.paneHead(w)
@@ -489,6 +516,15 @@ func (m *Model) detailLines(w int) []string {
 		}
 	}
 
+	// Board's hint for a claim the viewer holds from elsewhere. Board says
+	// "this tab", its browser tab; here that is this holotable.
+	if movesFor(t, m.actor, at).elsewhere {
+		blank()
+		for _, line := range wrapWords(elsewhereHint, textW) {
+			add(m.bFaint().Italic(true).Render(line))
+		}
+	}
+
 	// The history: every event, oldest first, in vb tail's words.
 	blank()
 	label := "history "
@@ -541,12 +577,16 @@ func (m *Model) taskPane(w, h int) []string {
 	sub := ""
 	if m.detail.loaded {
 		sub = "in #" + channelName(m.detail.task.Channel)
+		if m.taskOut == m.detail.id && m.outNote != "" {
+			sub += " · " + m.outNote
+		}
 	}
 	lines := []string{
 		fit(head, inner),
 		fit(" "+m.bFaint().Render(sub), inner),
-		m.rule(inner, focused),
 	}
+	lines = m.padHead(lines, inner)
+	lines = append(lines, m.rule(inner, focused))
 	lines = append(lines, window(m.threadText, m.threadVP, inner, m.listRows(), strings.Repeat(" ", inner))...)
 	lines = append(lines, m.composerBox(inner, m.pal.fg(m.pal.muted).Render("reply to thread…"), false)...)
 	for i := range lines {

@@ -1,9 +1,11 @@
 package holotable
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -163,12 +165,46 @@ func taskMatches(t Task, f TaskFilter, now time.Time) bool {
 	return true
 }
 
-// byWritten sorts oldest first, by creation time and then id.
+// byWritten sorts oldest first, by creation time and then id, with the
+// step's number compared as a number, so S9 sorts before S10.
 func byWritten(a, b Task) int {
 	if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
 		return c
 	}
-	return strings.Compare(a.ID, b.ID)
+	return compareIDs(a.ID, b.ID)
+}
+
+// compareIDs orders task ids by their mission path, then by step number
+// (S9 before S10), then as text.
+func compareIDs(a, b string) int {
+	ap, as, _ := cutLast(a, "/")
+	bp, bs, _ := cutLast(b, "/")
+	if c := strings.Compare(ap, bp); c != 0 {
+		return c
+	}
+	an, aok := stepNumber(as)
+	bn, bok := stepNumber(bs)
+	if aok && bok && an != bn {
+		return cmp.Compare(an, bn)
+	}
+	return strings.Compare(a, b)
+}
+
+func cutLast(s, sep string) (string, string, bool) {
+	if i := strings.LastIndex(s, sep); i >= 0 {
+		return s[:i], s[i+len(sep):], true
+	}
+	return "", s, false
+}
+
+// stepNumber is a step id's number: S09 is 9.
+func stepNumber(step string) (int, bool) {
+	digits := strings.TrimLeftFunc(step, func(r rune) bool { return r < '0' || r > '9' })
+	if digits == "" || len(digits) == len(step) {
+		return 0, false
+	}
+	n, err := strconv.Atoi(digits)
+	return n, err == nil
 }
 
 // nameOf is board's shown name: user/profile is "profile via user".
@@ -288,6 +324,9 @@ func eventLine(e TaskEvent, short, name func(string) string) string {
 // prototype holds no claims, so held never holds.
 type taskMoves struct {
 	claim, held, hold, unblock, reopen, assign, pool, cancel bool
+	// elsewhere is board's: the viewer holds the claim, but not from here,
+	// so it stays held until the lease ends.
+	elsewhere bool
 }
 
 func movesFor(t Task, viewer string, now time.Time) taskMoves {
@@ -297,12 +336,13 @@ func movesFor(t Task, viewer string, now time.Time) taskMoves {
 	// task as.
 	owns := viewer == t.Owner || viewer == t.By
 	return taskMoves{
-		claim:   cur == TaskReady && (t.For == "" || t.For == viewer),
-		hold:    owns && (cur == TaskWaiting || cur == TaskReady),
-		unblock: owns && cur == TaskBlocked,
-		reopen:  owns && cur == TaskFailed,
-		assign:  owns && !finished,
-		pool:    owns && !finished && t.For != "",
-		cancel:  owns && cur != TaskCompleted && cur != TaskCanceled,
+		elsewhere: cur == TaskClaimed && t.Claim != nil && t.Claim.Actor == viewer,
+		claim:     cur == TaskReady && (t.For == "" || t.For == viewer),
+		hold:      owns && (cur == TaskWaiting || cur == TaskReady),
+		unblock:   owns && cur == TaskBlocked,
+		reopen:    owns && cur == TaskFailed,
+		assign:    owns && !finished,
+		pool:      owns && !finished && t.For != "",
+		cancel:    owns && cur != TaskCompleted && cur != TaskCanceled,
 	}
 }

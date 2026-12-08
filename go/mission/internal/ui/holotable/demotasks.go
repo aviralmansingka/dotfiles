@@ -235,7 +235,9 @@ func (d *DemoTasks) fold(t *Task, e TaskEvent) {
 			t.State = TaskReady
 		}
 	case "claimed":
-		if t.State == TaskReady || (t.State == TaskClaimed && !t.Claim.Until.After(e.At)) {
+		// Only from ready, as board's fold: a lapsed claim is expired first
+		// (Apply records that), so the history says the lease ran out.
+		if t.State == TaskReady {
 			t.State, t.Epoch, t.Claim = TaskClaimed, t.Epoch+1, &TaskClaim{Actor: e.By, Until: e.Until}
 		}
 	case "renewed":
@@ -370,6 +372,12 @@ func (d *DemoTasks) Apply(id string, e TaskEvent) error {
 	}
 	if e.At.IsZero() {
 		e.At = time.Now()
+	}
+	// A claim on a lapsed lease: the lease ran out first, at its end.
+	if e.Type == "claimed" && t.State == TaskClaimed && t.Claim != nil && !t.Claim.Until.After(e.At) {
+		expired := TaskEvent{Type: "expired", At: t.Claim.Until}
+		d.fold(t, expired)
+		d.events[id] = append(d.events[id], expired)
 	}
 	d.fold(t, e)
 	d.events[id] = append(d.events[id], e)

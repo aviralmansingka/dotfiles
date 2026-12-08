@@ -64,7 +64,22 @@ func (m *Model) columns() (side, main, thread int) {
 
 // listRows is the height of the main and thread lists: the body less the
 // pane header and the composer.
-func (m *Model) listRows() int { return max(1, m.height-1-headRows-composerRows) }
+func (m *Model) listRows() int { return max(1, m.height-1-m.headH()-composerRows) }
+
+// headH is the height of every pane's header, rule included: the main
+// pane's, which grows by the task tabs' chip rows, and never less than
+// headRows. The sidebar and the thread or task pane pad theirs to it, so the
+// header rules line up across the frame.
+func (m *Model) headH() int { return max(headRows, len(m.mainHead)) }
+
+// padHead pads a pane's header rows, before its rule, with blank rows of w
+// columns to headH.
+func (m *Model) padHead(lines []string, w int) []string {
+	for len(lines) < m.headH()-1 {
+		lines = append(lines, strings.Repeat(" ", max(0, w)))
+	}
+	return lines
+}
 
 // mainRows is the height of the main list: the body less its header, which
 // grows by the tabs and chips rows, and the composer.
@@ -78,16 +93,20 @@ func (m *Model) sync() {
 	bodyH := max(0, m.height-1)
 	sideW, mainW, threadW := m.columns()
 
-	setSize(&m.sideVP, sideW, bodyH-headRows)
+	if m.view.kind == entryTasks {
+		m.syncTaskRows()
+	}
+	m.mainHead = nil
+	if mainW > 0 {
+		m.mainHead = m.mainHeadLines(mainW)
+	}
+
+	setSize(&m.sideVP, sideW, bodyH-m.headH())
 	lines, start, end := m.sidebarLines(sideW)
 	m.sideContent = lines
 	m.sideVP.SetContentLines(lines)
 	ensureVisible(&m.sideVP, start, end)
 
-	if m.view.kind == entryTasks {
-		m.syncTaskRows()
-	}
-	m.mainHead = m.mainHeadLines(mainW)
 	setSize(&m.mainVP, mainW, m.mainRows())
 	lines, m.mainStarts, start, end = m.mainLines(mainW)
 	m.mainContent = lines
@@ -261,9 +280,12 @@ func (m *Model) sidebarPane(w, h int) []string {
 	lines := []string{
 		paint(" "+m.titleStyle(focused).Render(workspace), w, bg),
 		paint(" "+m.badge(m.actor)+" "+m.pal.fg(m.pal.text).Render(ansi.Truncate(m.who(m.actor), max(1, w-2-badgeW-1), "…")), w, bg),
-		paint(m.rule(w, focused), w, bg),
 	}
-	lines = append(lines, window(m.sideContent, m.sideVP, w, max(0, h-headRows), paint("", w, bg))...)
+	for len(lines) < m.headH()-1 {
+		lines = append(lines, paint("", w, bg))
+	}
+	lines = append(lines, paint(m.rule(w, focused), w, bg))
+	lines = append(lines, window(m.sideContent, m.sideVP, w, max(0, h-m.headH()), paint("", w, bg))...)
 	return lines[:h]
 }
 
@@ -413,8 +435,9 @@ func (m *Model) threadPane(w, h int) []string {
 	lines := []string{
 		fit(head, inner),
 		fit(" "+m.pal.fg(m.pal.muted).Render(sub), inner),
-		m.rule(inner, focused),
 	}
+	lines = m.padHead(lines, inner)
+	lines = append(lines, m.rule(inner, focused))
 	lines = append(lines, window(m.threadText, m.threadVP, inner, m.listRows(), strings.Repeat(" ", inner))...)
 	lines = append(lines, m.composerBox(inner, m.pal.fg(m.pal.muted).Render("Reply…"), false)...)
 	for i := range lines {

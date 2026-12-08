@@ -18,7 +18,10 @@ type Option func(*Model)
 func WithTasks(src TaskSource) Option { return func(m *Model) { m.tasksSrc = src } }
 
 // stubbed is what a task action says in the prototype.
-const stubbed = "prototype: actions arrive in holotable-tasks"
+const stubbed = "prototype: no actions yet"
+
+// elsewhereHint is board's hint on a claim the viewer holds, but not here.
+const elsewhereHint = "Yours, but not from this holotable: it's held until the lease ends."
 
 // chip is one removable filter: a token's key and value.
 type chip struct{ key, val string }
@@ -183,7 +186,14 @@ func (m *Model) startTick() tea.Cmd {
 		return nil
 	}
 	m.ticking = true
-	return m.tick(time.Second, func(time.Time) tea.Msg { return taskTickMsg{} })
+	return m.tick(untilNextSecond(now()), func(time.Time) tea.Msg { return taskTickMsg{} })
+}
+
+// untilNextSecond is how long from t to the next wall-clock second, so each
+// tick lands on a second boundary: a lapse shows on time and no second of a
+// countdown is skipped. On a boundary it is a whole second.
+func untilNextSecond(t time.Time) time.Duration {
+	return t.Truncate(time.Second).Add(time.Second).Sub(t)
 }
 
 // openTaskCount is board's sidebar count: open tasks, once they are loaded.
@@ -211,6 +221,7 @@ func (m *Model) syncTaskRows() {
 			m.taskRows = append(m.taskRows, t)
 		}
 	}
+	m.keepCardTask()
 	if len(m.taskRows) == 0 {
 		m.mainCur = 0
 		return
@@ -223,6 +234,38 @@ func (m *Model) syncTaskRows() {
 	}
 	m.mainCur = clampMove(m.mainCur, 0, len(m.taskRows))
 	m.taskSel = m.taskRows[m.mainCur].ID
+}
+
+// keepCardTask keeps the open card's task in the rows when the tab or the
+// chips leave it out, marked as out, and selects it: the card and the list
+// highlight always name the same task. It is dropped once the card closes
+// or moves on.
+func (m *Model) keepCardTask() {
+	id := m.detail.id
+	if !m.threadOpen || id == "" {
+		m.taskOut, m.outNote, m.outFor = "", "", ""
+		return
+	}
+	if slices.ContainsFunc(m.taskRows, func(t Task) bool { return t.ID == id }) {
+		m.taskOut = ""
+		if m.tasksSeqDone >= m.noteSeq { // not while a filter's load is pending
+			m.outNote, m.outFor = "", ""
+		}
+		return
+	}
+	t, ok := m.findTask(id)
+	if !ok && m.detail.loaded {
+		t, ok = m.detail.task, true
+	}
+	if !ok {
+		return
+	}
+	if m.outNote == "" || m.outFor != id {
+		m.outNote, m.outFor = "no longer in this tab", id // a live change moved it out
+	}
+	m.taskOut, m.taskSel = id, id
+	at, _ := slices.BinarySearchFunc(m.taskRows, t, byWritten)
+	m.taskRows = slices.Insert(m.taskRows, at, t)
 }
 
 func (m *Model) moveTask(delta int) tea.Cmd {
@@ -274,6 +317,15 @@ func (m *Model) setTab(i int) {
 	m.taskTab = ((i % n) + n) % n
 	m.mainCur = 0
 	m.taskSel = ""
+	m.keepCardSelected("not in this tab")
+}
+
+// keepCardSelected keeps the selection on the open card's task across a
+// change of tab or chips; note says why it shows if it is left out.
+func (m *Model) keepCardSelected(note string) {
+	if m.threadOpen && m.detail.id != "" {
+		m.taskSel, m.taskOut, m.outNote, m.outFor = m.detail.id, m.detail.id, note, m.detail.id
+	}
 }
 
 // filterKeys are the tokens the tasks view's / filter takes.
@@ -286,6 +338,7 @@ func (m *Model) startFilter() tea.Cmd {
 		m.flash = "/ filters tasks"
 		return nil
 	}
+	m.showMain()
 	m.mode, m.focus = ModeFilter, PaneMain
 	m.filter.Reset()
 	m.filter.Placeholder = strings.Join(keys, ": ") + ":"
@@ -327,7 +380,10 @@ func (m *Model) applyFilter(input string) tea.Cmd {
 	}
 	m.taskChips = chips
 	m.taskSel, m.mainCur = "", 0
-	return m.loadItems(false)
+	m.keepCardSelected("not in this filter")
+	load := m.loadItems(false)
+	m.noteSeq = m.seq
+	return load
 }
 
 func addChip(chips []chip, c chip) []chip {
@@ -345,7 +401,10 @@ func (m *Model) removeChip() tea.Cmd {
 		return nil
 	}
 	m.taskChips = m.taskChips[:len(m.taskChips)-1]
-	return m.loadItems(false)
+	m.keepCardSelected("not in this filter")
+	load := m.loadItems(false)
+	m.noteSeq = m.seq
+	return load
 }
 
 // chipText is how a chip reads, in board's words.

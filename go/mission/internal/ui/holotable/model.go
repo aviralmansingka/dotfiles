@@ -246,14 +246,22 @@ type Model struct {
 	// The tasks view. tasks are the chips' matches in every state; the tab is
 	// applied as rows are drawn, since a lapsing lease moves a task between
 	// tabs with no event. allTasks feed the sidebar count and the needs.
-	tasksSrc      TaskSource
-	tasks         []Task
-	allTasks      []Task
-	tasksLoaded   bool
-	taskTab       int
-	taskChips     []chip
-	taskRows      []Task // the tab's rows, settled by sync
-	taskSel       string // the selected task's id
+	tasksSrc    TaskSource
+	tasks       []Task
+	allTasks    []Task
+	tasksLoaded bool
+	taskTab     int
+	taskChips   []chip
+	taskRows    []Task // the tab's rows, settled by sync
+	taskSel     string // the selected task's id
+	// taskOut is the open card's task while the tab or the chips leave it
+	// out: it stays listed, muted, with outNote, so the highlight and the
+	// card never disagree.
+	taskOut, outNote string
+	// outFor is the task outNote was set for, and noteSeq the task load a
+	// filter change asked for: until that load lands, the note stays.
+	outFor        string
+	noteSeq       int
 	detail        taskDetail
 	tasksSeqDone  int
 	detailSeqDone int
@@ -563,6 +571,7 @@ func (m *Model) readThread(refresh bool) tea.Cmd {
 // is on screen counts as seen, and the read position advances over it.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
+	m.keepFocusVisible()
 	// The channel the actor opens is saved, so the next start opens it.
 	if m.opened && m.stateLoaded && m.view.kind == entryChannel && m.view.path != m.last {
 		m.last = m.view.path
@@ -979,6 +988,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return m.toggleThread()
 	case actInsert:
+		m.showMain()
 		m.mode, m.focus = ModeInsert, PaneMain
 		return m.composer.Focus()
 	case actFocusNext:
@@ -1027,6 +1037,27 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.moveBy(-m.halfPage())
 	}
 	return nil
+}
+
+// showMain closes the task card when it covers the main pane, so a mode
+// that types into the main pane (insert, filter) types where it is seen.
+func (m *Model) showMain() {
+	if _, mainW, _ := m.columns(); mainW == 0 && m.threadOpen {
+		m.threadOpen = false
+		m.focus = PaneMain
+	}
+}
+
+// keepFocusVisible moves focus off a pane that is not drawn: never onto the
+// main pane under a full-width card, nor onto a closed thread pane.
+func (m *Model) keepFocusVisible() {
+	_, mainW, threadW := m.columns()
+	switch {
+	case m.focus == PaneMain && mainW == 0 && threadW > 0:
+		m.focus = PaneThread
+	case m.focus == PaneThread && (threadW == 0 || !m.threadOpen):
+		m.focus = PaneMain
+	}
 }
 
 func (m *Model) panes() []Pane {
