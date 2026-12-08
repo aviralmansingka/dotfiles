@@ -5,6 +5,7 @@
   home-manager,
   sops-nix,
   rex,
+  nix-index-database,
   rataflowSrc,
   lib,
 }:
@@ -96,6 +97,7 @@ rec {
         # nix/modules/core/sops.nix and nix/modules/linux say where the age
         # identity is.
         sops-nix.homeManagerModules.sops
+        nix-index-database.homeModules.nix-index
       ]
       ++ map layerModule linuxHosts.${host}.layers
       ++ [ linuxHosts.${host}.module ];
@@ -118,6 +120,7 @@ rec {
         # pulls in, so it is listed here for the same reason mkLinux lists it:
         # nix/modules/core/sops.nix sets `sops.*` options.
         sops-nix.homeManagerModules.sops
+        nix-index-database.homeModules.nix-index
         (modules + "/core")
         homeHosts.${host}.module
       ];
@@ -140,6 +143,7 @@ rec {
       extraSpecialArgs = crateArgs;
       modules = [
         sops-nix.homeManagerModules.sops
+        nix-index-database.homeModules.nix-index
         {
           home.username = "layer-check";
           home.homeDirectory = "/var/empty/layer-check";

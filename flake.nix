@@ -26,6 +26,11 @@
     # URL always serves that channel's newest release; flake.lock pins the
     # exact one, and `nix flake update rex` moves to the next.
     rex.url = "https://pkgs.superlogical.com/rex/nix/preview.tar.gz";
+
+    nix-index-database = {
+      url = "github:nix-community/nix-index-database";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -35,6 +40,7 @@
       home-manager,
       sops-nix,
       rex,
+      nix-index-database,
     }:
     let
       lib = nixpkgs.lib;
@@ -44,6 +50,7 @@
           home-manager
           sops-nix
           rex
+          nix-index-database
           lib
           ;
         rataflowSrc = ./rataflow;
