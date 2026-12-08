@@ -43,6 +43,9 @@ func cmdHook(a platform.Args, s *App) (any, error) {
 }
 
 func cmdFinish(cmd string, a platform.Args, s *App) (any, error) {
+	if a.Has("owner") {
+		return s.ownerClose(platform.Fallback(a.At(1), os.Getenv("MISSION_HANDLE")), a.Get("attempt"), cmd == "fail", a.Get("note"), a.Get("actor"))
+	}
 	return s.finish(platform.Fallback(a.At(1), os.Getenv("MISSION_HANDLE")), platform.Fallback(a.Get("attempt"), os.Getenv("MISSION_ATTEMPT")), platform.Fallback(a.Get("token"), os.Getenv("MISSION_TOKEN")), cmd == "fail", a.Get("note"), false, 0)
 }
 
@@ -53,7 +56,7 @@ func cmdRepair(a platform.Args, s *App) (any, error) { return s.repair(a.At(1)) 
 // cmdAbandon ends an attempt whose process is gone. It reads no token: the
 // commander, not the lost process, is the caller.
 func cmdAbandon(a platform.Args, s *App) (any, error) {
-	return s.abandon(platform.Fallback(a.At(1), os.Getenv("MISSION_HANDLE")), a.Get("attempt"), a.Get("note"))
+	return s.abandon(platform.Fallback(a.At(1), os.Getenv("MISSION_HANDLE")), a.Get("attempt"), a.Get("note"), a.Has("owner"))
 }
 
 func cmdRun(a platform.Args, s *App) (any, error) {

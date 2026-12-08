@@ -95,7 +95,7 @@ func (s *App) progress(h, id, token, actor string, p mission.Progress, paths []s
 			}
 		}
 		if !mission.Active(*a) || r.State.Active != id {
-			return mission.Problem("stale_attempt", "progress needs the active attempt")
+			return staleAttempt(h, id)
 		}
 		if len(a.Progress) >= 1024 {
 			return mission.Problem("event_limit", "attempt progress limit reached")

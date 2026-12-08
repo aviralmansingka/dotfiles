@@ -68,7 +68,7 @@ type abandonedView struct {
 // process, and it refuses an attempt whose process this host cannot inspect:
 // ending a live trooper's work on a guess is worse than leaving the record for
 // repair. It never edits mission.md and never replays an edit journal.
-func (s *App) abandon(h, id, note string) (abandonedView, error) {
+func (s *App) abandon(h, id, note string, owner bool) (abandonedView, error) {
 	var out abandonedView
 	if h == "" || id == "" {
 		return out, mission.Problem("usage", "abandon needs a mission and an attempt: mission abandon REPO/SLUG --attempt ATTEMPT --note TEXT")
@@ -100,7 +100,9 @@ func (s *App) abandon(h, id, note string) (abandonedView, error) {
 		case processLive:
 			return mission.Problem("busy", "attempt %s still has a live process (pid %d on %s); end it from its owner, or wait for that process to exit before abandoning", a.ID, a.PID, a.Machine)
 		case processUninspectable:
-			return mission.Problem("busy", "attempt %s records no process this host can inspect, so a live session cannot be ruled out; reconcile it with:\n  mission repair %s", a.ID, r.Handle)
+			if !owner {
+				return mission.Problem("busy", "attempt %s records no process this host can inspect, so a live session cannot be ruled out; reconcile it with:\n  mission repair %s\nor release it as the owner with:\n  mission abandon %s --attempt %s --owner --note TEXT", a.ID, r.Handle, r.Handle, a.ID)
+			}
 		}
 		at := mission.Now()
 		a.Status = abandonedStatus

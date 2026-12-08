@@ -25,9 +25,9 @@ func (s *App) verify(h, id, token string) (mission.Record, error) {
 			return e
 		}
 		if !mission.Active(*a) || r.State.Active != id {
-			return mission.Problem("stale_attempt", "only the active attempt can run checks")
+			return staleAttempt(h, id)
 		}
-		if a.Verifying != "" {
+		if a.Verifying != "" && token != ownerKey {
 			return mission.Problem("verification_busy", "check run %s already owns verification; inspect an interrupted runner before recovery", a.Verifying)
 		}
 		d, _ := s.Repo.Dir(h)

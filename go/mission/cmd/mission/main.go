@@ -57,6 +57,9 @@ const help = `mission — work that survives the agent
   mission settle REPO/SLUG --session-id ID  Settle a reported Pi attempt after idle
   mission hook agent-start --session-id ID --event-id ID
   mission finish [REPO/SLUG] | fail [REPO/SLUG] --note TEXT
+  mission finish|fail REPO/SLUG --owner [--attempt ID] [--note TEXT] [--actor NAME]
+      Owner closes the active attempt with no token, from any host; finish
+      still runs the step's checks, fail needs --note
   mission record REPO/SLUG STEP --evidence REF [--evidence REF]... --note TEXT
       [--cwd DIR] [--actor NAME]           Owner records a step done outside the
       runner: REF is a PR URL, commit SHA, or vault path. No claim or token; the
@@ -76,9 +79,10 @@ const help = `mission — work that survives the agent
                                            Repair replays an edit, re-admits an
       orphaned attempt, and ends one whose process is gone and whose session
       file and event stream stayed quiet for ten minutes
-  mission abandon REPO/SLUG --attempt ID --note TEXT
+  mission abandon REPO/SLUG --attempt ID --note TEXT [--owner]
                                            End an attempt whose process is gone;
-                                           no attempt token, refuses a live one
+                                           no attempt token, refuses a live one.
+      --owner also releases one on another host or with unknown liveness
   mission close REPO/SLUG [--note TEXT] [--force]
                                            Retire the record; refuses open work
   mission demo --vault ./demo-vault         Seed isolated, simulated records

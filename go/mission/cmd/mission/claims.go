@@ -241,6 +241,10 @@ func (s *App) startAttempt(r *mission.Record, st mission.Step, a mission.Attempt
 
 const ownerKey = "\x00owner"
 
+func staleAttempt(h, id string) error {
+	return mission.Problem("stale_attempt", "attempt %s is not the mission's active attempt; release it as the owner with:\n  mission abandon %s --attempt %s --owner --note TEXT", id, h, id)
+}
+
 func authorize(h string, a *mission.Attempt, token string) error {
 	if token == ownerKey {
 		return nil

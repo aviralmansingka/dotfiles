@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
@@ -129,6 +130,7 @@ func (s *App) snapshotTranscript(r *mission.Record, a *mission.Attempt) error {
 }
 func (s *App) finish(h, id, token string, failed bool, note string, observedExit bool, code int, piSettlement ...bool) (mission.Record, error) {
 	settled := len(piSettlement) > 0 && piSettlement[0]
+	owner := token == ownerKey
 	opening, e := s.load(h)
 	if e != nil {
 		return opening, e
@@ -151,7 +153,7 @@ func (s *App) finish(h, id, token string, failed bool, note string, observedExit
 		if e = authorize(h, a, token); e != nil {
 			return r, e
 		}
-		if mission.Active(*a) && (!a.Managed || observedExit || settled) && !a.ReportedFailure {
+		if mission.Active(*a) && (!a.Managed || observedExit || settled || owner) && (!a.ReportedFailure || owner) {
 			if !s.verified(r, *a) {
 				r, e = s.verify(h, id, token)
 				if e != nil {
@@ -186,19 +188,19 @@ func (s *App) finish(h, id, token string, failed bool, note string, observedExit
 			return mission.Problem("attempt_terminal", "attempt is already %s", a.Status)
 		}
 		if r.State.Active != id {
-			return mission.Problem("stale_attempt", "attempt is not the current owner")
+			return staleAttempt(h, id)
 		}
-		if a.Managed && !observedExit && !settled {
+		if a.Managed && !observedExit && !settled && !owner {
 			a.Status = "reported"
 			a.ReportedFailure = a.ReportedFailure || failed
 			a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "completion-reported", At: mission.Now(), Summary: note})
 			a.Updated = mission.Now()
 			return nil
 		}
-		if a.Verifying != "" {
+		if a.Verifying != "" && !owner {
 			return mission.Problem("verification_busy", "checks are still running; attempt ownership retained")
 		}
-		failed = failed || a.ReportedFailure
+		failed = failed || (a.ReportedFailure && !owner)
 		if settled {
 			if a.Execution != "pi" || a.Status != "reported" || !piQuiet(*a) {
 				return mission.Problem("runtime_busy", "Pi resumed during settlement; ownership retained")
@@ -209,7 +211,7 @@ func (s *App) finish(h, id, token string, failed bool, note string, observedExit
 			a.ProcessExited = true
 			a.ExitCode = code
 		}
-		if e = s.snapshotTranscript(r, a); e != nil {
+		if e = s.snapshotTranscript(r, a); e != nil && !owner {
 			return e
 		}
 		if !failed {
@@ -279,6 +281,32 @@ func (s *App) finish(h, id, token string, failed bool, note string, observedExit
 		return nil
 	})
 }
+func (s *App) ownerClose(h, id string, failed bool, note, actor string) (mission.Record, error) {
+	if note = trimNote(note); failed && note == "" {
+		return mission.Record{}, mission.Problem("usage", "fail --owner needs --note TEXT: the record keeps why the attempt failed")
+	}
+	if actor = strings.TrimSpace(actor); actor == "" {
+		actor = defaultActor()
+	}
+	if actor == "" {
+		return mission.Record{}, mission.Problem("actor_required", "an owner close needs --actor NAME; it defaults to git user.name")
+	}
+	if id == "" {
+		r, e := s.load(h)
+		if e != nil {
+			return r, e
+		}
+		if id = r.State.Active; id == "" {
+			return r, mission.Problem("not_found", "%s has no active attempt to close", h)
+		}
+	}
+	summary := "closed by owner " + actor
+	if note != "" {
+		summary += ": " + note
+	}
+	return s.finish(h, id, ownerKey, failed, summary, false, 0)
+}
+
 func (s *App) retry(h string) (mission.Record, error) {
 	return s.update(h, func(r *mission.Record) error {
 		if e := requireOpen(*r); e != nil {
