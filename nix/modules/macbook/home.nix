@@ -59,7 +59,8 @@ in
   # to derive an identity from, so keyFile is the whole story here.
   sops.age.keyFile = "${config.home.homeDirectory}/.config/sops/age/keys.txt";
 
-  # Pi reads OPENGATEWAY_API_KEY from OpenBao through bao-exec (openbao-secret-delivery S05).
-  # ../core/pi.nix builds the keyed wrapper from this path, as on every host.
-  fleet.pi.openGatewayKvPath = "shared/opengateway";
+  # A personal device: the Mac keeps its own secrets and reads nothing from
+  # OpenBao (no access file, no Tailscale dependency). Pi takes
+  # OPENGATEWAY_API_KEY, and only that, from ~/.env at start (../core/pi.nix).
+  fleet.pi.localEnvFile = ".env";
 }

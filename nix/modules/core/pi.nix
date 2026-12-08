@@ -67,6 +67,7 @@ let
       baoExec = baoExec.package;
       baoAddr = baoExec.addr;
     }
+    // lib.optionalAttrs (cfg.localEnvFile != "") { inherit (cfg) localEnvFile; }
   );
 
   webFetch = pkgs.callPackage ../../packages/web-fetch { };
@@ -115,6 +116,16 @@ in
       default = "";
       example = "shared/opengateway";
       description = "KV v2 path under secret/ that pi reads OPENGATEWAY_API_KEY from through bao-exec; empty for none.";
+    };
+
+    # A personal machine that keeps its secrets local instead of in OpenBao
+    # (the Mac): a file relative to $HOME whose OPENGATEWAY_API_KEY, and only
+    # that, pi gets at start (nix/packages/pi). Exclusive with the KV paths.
+    localEnvFile = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      example = ".env";
+      description = "File under $HOME that pi takes OPENGATEWAY_API_KEY from at start, instead of OpenBao; empty for none.";
     };
 
     # Mission openbao-secret-delivery, S04: the KV path holding the pi-mcp-adapter's
