@@ -226,7 +226,7 @@ func TestLayoutRegionsAndStatusBar(t *testing.T) {
 			t.Fatalf("header row %q lacks %q", rows[0], want)
 		}
 	}
-	if !strings.Contains(rows[1], " AV aviral") || !strings.Contains(rows[1], "5 threads · 9 messages") {
+	if !strings.Contains(rows[1], " AVI aviral") || !strings.Contains(rows[1], "5 threads · 9 messages") {
 		t.Fatalf("second row %q: want the actor and the channel's counts", rows[1])
 	}
 	frame := strings.Join(rows, "\n")
@@ -516,7 +516,7 @@ func TestSidebarSections(t *testing.T) {
 	got := strings.Join(sidebarRows(m), "\n")
 	want := strings.Join([]string{
 		"holotable",
-		"AV aviral",
+		"AVI aviral",
 		strings.Repeat("─", 28),
 		" @ Inbox",
 		" ↳ Threads",

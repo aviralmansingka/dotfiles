@@ -16,40 +16,51 @@ func TestRoleBadge(t *testing.T) {
 		mission   string
 		n         int
 	}{
-		// The human's table.
-		{"aviral", "AV", RoleHuman, "", 0},
-		{"aviral/commander", "CO", RoleCommander, "", 0},
-		{"aviral/captain-bus-store", "C", RoleCaptain, "bus-store", 0},
-		{"aviral/trooper-bus-store-1", "T1", RoleTrooper, "bus-store", 1},
-		{"aviral/trooper-bus-store-2", "T2", RoleTrooper, "bus-store", 2},
-		{"aviral/trooper-bus-store-3", "T3", RoleTrooper, "bus-store", 3},
+		// The human's table: every badge is exactly three characters.
+		{"aviral", "AVI", RoleHuman, "", 0},
+		{"kanishk", "KAN", RoleHuman, "", 0},
+		{"ram", "RAM", RoleHuman, "", 0},
+		{"bo", "BO ", RoleHuman, "", 0}, // a shorter name is padded
+		{"aviral/commander", "COM", RoleCommander, "", 0},
+		{"aviral/captain-bus-store", "CAP", RoleCaptain, "bus-store", 0},
+		{"aviral/trooper-bus-store-1", "T01", RoleTrooper, "bus-store", 1},
+		{"aviral/trooper-bus-store-2", "T02", RoleTrooper, "bus-store", 2},
 		{"aviral/trooper-bus-store-12", "T12", RoleTrooper, "bus-store", 12},
-		{"aviral/judge-bus-store-1", "J1", RoleJudge, "bus-store", 1},
-		{"aviral/judge-bus-store-2", "J2", RoleJudge, "bus-store", 2},
-		{"aviral/scout-bus-store-1", "R1", RoleScout, "bus-store", 1},
-		{"aviral/trooper-bus-store", "T", RoleTrooper, "bus-store", 0},
-		{"aviral/pi-editor", "PE", RoleUnknown, "", 0},
-		{"ana/judge-bus-store-1", "J1", RoleJudge, "bus-store", 1},
+		{"aviral/judge-bus-store-1", "J01", RoleJudge, "bus-store", 1},
+		{"aviral/judge-bus-store-2", "J02", RoleJudge, "bus-store", 2},
+		{"aviral/scout-bus-store-1", "R01", RoleScout, "bus-store", 1},
+		{"aviral/trooper-bus-store", "T01", RoleTrooper, "bus-store", 1}, // no number reads as 1
+		{"aviral/judge-bus-store-99", "J99", RoleJudge, "bus-store", 99},
+		{"aviral/judge-bus-store-100", "J++", RoleJudge, "bus-store", 100},
+		{"aviral/scout-x-1234", "R++", RoleScout, "x", 1234},
+		{"aviral/pi-editor", "PIE", RoleUnknown, "", 0}, // letters only, - skipped
+		{"ana/judge-bus-store-1", "J01", RoleJudge, "bus-store", 1},
 		// The parse does not depend on the mission's name.
-		{"aviral/trooper-holotable-1", "T1", RoleTrooper, "holotable", 1},
-		{"aviral/captain-holotable-comms", "C", RoleCaptain, "holotable-comms", 0},
-		{"aviral/judge-ledger-to-bus-2", "J2", RoleJudge, "ledger-to-bus", 2},
+		{"aviral/trooper-holotable-1", "T01", RoleTrooper, "holotable", 1},
+		{"aviral/captain-holotable-comms", "CAP", RoleCaptain, "holotable-comms", 0},
+		{"aviral/judge-ledger-to-bus-2", "J02", RoleJudge, "ledger-to-bus", 2},
 		// Edge cases.
-		{"aviral/judge-1", "J1", RoleJudge, "", 1}, // no mission
-		{"aviral/judge", "J", RoleJudge, "", 0},    // bare role
-		{"aviral/", "AV", RoleHuman, "", 0},        // empty profile: the user
-		{"", "?", RoleUnknown, "", 0},              // nothing at all
-		{"aviral/trooper-bus-store-007", "T7", RoleTrooper, "bus-store", 7},
-		{"aviral/TROOPER-Bus-Store-1", "T1", RoleTrooper, "Bus-Store", 1},
-		{"aviral/Commander", "CO", RoleCommander, "", 0},
-		{"Aviral", "AV", RoleHuman, "", 0},
-		{"aviral/captain-bus-store-2", "C", RoleCaptain, "bus-store", 2}, // a captain is never numbered
+		{"aviral/judge-1", "J01", RoleJudge, "", 1}, // no mission
+		{"aviral/judge", "J01", RoleJudge, "", 1},   // bare role
+		{"aviral/", "AVI", RoleHuman, "", 0},        // empty profile: the user
+		{"", "?  ", RoleUnknown, "", 0},             // nothing at all
+		{"aviral/trooper-bus-store-007", "T07", RoleTrooper, "bus-store", 7},
+		{"aviral/trooper-bus-store-0", "T00", RoleTrooper, "bus-store", 0},
+		{"aviral/TROOPER-Bus-Store-1", "T01", RoleTrooper, "Bus-Store", 1},
+		{"aviral/Commander", "COM", RoleCommander, "", 0},
+		{"Aviral", "AVI", RoleHuman, "", 0},
+		{"aviral/captain-bus-store-2", "CAP", RoleCaptain, "bus-store", 2}, // a captain is never numbered
 		{"aviral/scout-x-12", "R12", RoleScout, "x", 12},
-		{"aviral/editor", "ED", RoleUnknown, "", 0},
-		{"aviral/bus-store-1", "BS", RoleUnknown, "", 0},
-		{"a", "A", RoleHuman, "", 0},
+		{"aviral/editor", "EDI", RoleUnknown, "", 0},
+		{"aviral/bus-store-1", "BUS", RoleUnknown, "", 0},
+		{"aviral/x", "X  ", RoleUnknown, "", 0},
+		{"aviral/--", "?  ", RoleUnknown, "", 0},
+		{"a", "A  ", RoleHuman, "", 0},
 	} {
 		badge, role, mission, n := RoleBadge(c.id)
+		if len([]rune(badge)) != badgeW {
+			t.Errorf("RoleBadge(%q) = %q is not %d characters", c.id, badge, badgeW)
+		}
 		if badge != c.badge || role != c.role || mission != c.mission || n != c.n {
 			t.Errorf("RoleBadge(%q) = %q %s %q %d, want %q %s %q %d", c.id, badge, role, mission, n, c.badge, c.role, c.mission, c.n)
 		}
@@ -63,16 +74,16 @@ func TestBadgesInAvatarsStackAndSidebar(t *testing.T) {
 	m := seeded(t, 160, 45)
 	selectSide(t, m, "# bus-store")
 	main := mainColumn(m)
-	for _, want := range []string{" C    captain-bus-store  ", " J1   judge-bus-store-1  ", " T1   trooper-bus-store-1  ", "C J1 T1 4 replies"} {
+	for _, want := range []string{" CAP  captain-bus-store  ", " J01  judge-bus-store-1  ", " T01  trooper-bus-store-1  ", "CAP J01 T01 4 replies"} {
 		if !strings.Contains(main, want) {
 			t.Fatalf("channel lacks %q:\n%s", want, main)
 		}
 	}
 	frame := m.Render()
 	for _, c := range []struct{ actor, badge, bg string }{
-		{"aviral/judge-bus-store-1", "J1 ", bgSeq(m.pal.roleJudge)},
-		{"aviral/captain-bus-store", "C  ", bgSeq(m.pal.roleCaptain)},
-		{"aviral/trooper-bus-store-1", "T1 ", bgSeq(m.pal.roleTrooper)},
+		{"aviral/judge-bus-store-1", "J01", bgSeq(m.pal.roleJudge)},
+		{"aviral/captain-bus-store", "CAP", bgSeq(m.pal.roleCaptain)},
+		{"aviral/trooper-bus-store-1", "T01", bgSeq(m.pal.roleTrooper)},
 	} {
 		av := m.avatar(c.actor)
 		if ansi.Strip(av) != c.badge || !strings.Contains(av, bgCode(c.bg)) || !strings.Contains(frame, av) {
@@ -87,23 +98,23 @@ func TestBadgesInAvatarsStackAndSidebar(t *testing.T) {
 	}
 	// The summary stack: at most four, then +N.
 	it := item{replies: 6, participants: []string{"aviral/captain-x", "aviral/judge-x-1", "aviral/trooper-x-1", "aviral/trooper-x-2", "aviral/scout-x-1", "aviral"}}
-	if got := ansi.Strip(m.summary(it, 0, 80)); !strings.HasPrefix(got, "C J1 T1 T2 +2 6 replies") {
+	if got := ansi.Strip(m.summary(it, 0, 80)); !strings.HasPrefix(got, "CAP J01 T01 T02 +2 6 replies") {
 		t.Fatalf("stack %q", got)
 	}
 	// Sidebar header: the badge and the name, for the human and a profile.
-	if rows := sidebarRows(m); rows[1] != "AV aviral" {
+	if rows := sidebarRows(m); rows[1] != "AVI aviral" {
 		t.Fatalf("sidebar header %q", rows[1])
 	}
 	if !strings.Contains(m.Render(), m.badge("aviral")) || !strings.Contains(m.badge("aviral"), bgCode(bgSeq(m.pal.roleHuman))) {
 		t.Fatal("the human's badge is not green")
 	}
 	cmdr := open(t, tempStore(t), "aviral/commander", 80, 24)
-	if rows := sidebarRows(cmdr); rows[1] != "CO commander" {
+	if rows := sidebarRows(cmdr); rows[1] != "COM commander" {
 		t.Fatalf("commander's sidebar header %q", rows[1])
 	}
 	// The inbox uses the same avatars.
 	press(m, "gi")
-	if main := mainColumn(m); !strings.Contains(main, " J1   judge-bus-store-1  ") {
+	if main := mainColumn(m); !strings.Contains(main, " J01  judge-bus-store-1  ") {
 		t.Fatalf("the inbox lacks the badge avatar:\n%s", main)
 	}
 }
@@ -113,7 +124,7 @@ func TestBadgesInAvatarsStackAndSidebar(t *testing.T) {
 func TestBadgesInTasks(t *testing.T) {
 	m, _, _ := tasksAt(t, 160, 45)
 	row := rowOf(t, m, "S03 CLI verbs")
-	if !strings.Contains(row, "T1 trooper-bus-store-1 · 9:32 left") {
+	if !strings.Contains(row, "T01 trooper-bus-store-1 · 9:32 left") {
 		t.Fatalf("task row %q", row)
 	}
 	if !strings.Contains(m.Render(), m.badge("aviral/trooper-bus-store-1")+" "+m.bMuted().Render("trooper-bus-store-1 · 9:32 left")) {
@@ -122,7 +133,7 @@ func TestBadgesInTasks(t *testing.T) {
 	selectTask(t, m, "dotfiles/bus-store/S03")
 	press(m, "enter")
 	pane := threadColumn(m)
-	for _, want := range []string{"◉ claimed · by T1 trooper-bus-store-1", "· 9:32 left", "owner  AV aviral", "C   task created by", "T1  task claimed by"} {
+	for _, want := range []string{"◉ claimed · by T01 trooper-bus-store-1", "· 9:32 left", "owner  AVI aviral", "CAP task created by", "T01 task claimed by"} {
 		if !strings.Contains(pane, want) {
 			t.Fatalf("card lacks %q:\n%s", want, pane)
 		}
@@ -141,7 +152,7 @@ func TestViaOnlyForOtherUsers(t *testing.T) {
 	m := open(t, s, "aviral/commander", 160, 45)
 	selectSide(t, m, "# bus-store")
 	main := mainColumn(m)
-	for _, want := range []string{"J1   judge-bus-store-1  ", "J2   judge-bus-store-2 via ana  ", "AN   ana  "} {
+	for _, want := range []string{"J01  judge-bus-store-1  ", "J02  judge-bus-store-2 via ana  ", "ANA  ana  "} {
 		if !strings.Contains(main, want) {
 			t.Fatalf("channel lacks %q:\n%s", want, main)
 		}

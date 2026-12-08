@@ -159,7 +159,7 @@ func TestConsecutiveMessagesGroup(t *testing.T) {
 	}
 }
 
-// The thread line under a root: stacked participant initials, the reply
+// The thread line under a root: stacked participant badges, the reply
 // count, unseen replies as N new, and the last reply time.
 func TestThreadSummaryLine(t *testing.T) {
 	m := emptyGeneral(t, 120, 40)
@@ -172,16 +172,16 @@ func TestThreadSummaryLine(t *testing.T) {
 	b.replies, b.lastReply, b.participants = 1, today, []string{"aviral"}
 	inject(m, 4, a, b) // the replies of a were seen up to 4: nothing new
 	main := mainColumn(m)
-	want := "J1 T2 3 replies  Last reply yesterday at " + hhmm(yesterday)
+	want := "J01 T02 3 replies  Last reply yesterday at " + hhmm(yesterday)
 	if !strings.Contains(main, want) {
 		t.Fatalf("summary lacks %q:\n%s", want, main)
 	}
-	if !strings.Contains(main, "AV 1 reply  Last reply today at "+hhmm(today)) {
+	if !strings.Contains(main, "AVI 1 reply  Last reply today at "+hhmm(today)) {
 		t.Fatalf("today's summary is wrong:\n%s", main)
 	}
 	a.others = []int64{6, 7}
 	inject(m, 5, a, b)
-	if !strings.Contains(mainColumn(m), "J1 T2 3 replies  2 new  Last reply") {
+	if !strings.Contains(mainColumn(m), "J01 T02 3 replies  2 new  Last reply") {
 		t.Fatalf("unseen replies are not counted as new:\n%s", mainColumn(m))
 	}
 	// "N replies" is in the link colour, "N new" in the New colour.
@@ -190,7 +190,7 @@ func TestThreadSummaryLine(t *testing.T) {
 		t.Fatal("summary colours are wrong")
 	}
 	// Narrow, the time goes first and the count stays.
-	if got := ansi.Strip(m.summary(a, 2, 24)); got != "J1 T2 3 replies  2 new" {
+	if got := ansi.Strip(m.summary(a, 2, 24)); got != "J01 T02 3 replies  2 new" {
 		t.Fatalf("narrow summary %q", got)
 	}
 	// Narrower, the badge stack goes before the count is cut.
@@ -302,16 +302,16 @@ func TestThreadPaneLayout(t *testing.T) {
 	if !regexp.MustCompile(`^─+ Today ─+$`).MatchString(trim(3)) {
 		t.Fatalf("no day divider above the root: %q", trim(3))
 	}
-	if !strings.HasPrefix(trim(4), "C    captain  ") || trim(5) != "the root" || trim(6) != "with a second line" {
+	if !strings.HasPrefix(trim(4), "CAP  captain  ") || trim(5) != "the root" || trim(6) != "with a second line" {
 		t.Fatalf("the root is not drawn in full:\n%s", threadColumn(m))
 	}
 	if !regexp.MustCompile(`^3 replies ─+$`).MatchString(trim(8)) {
 		t.Fatalf("no replies rule under the root: %q", trim(8))
 	}
-	if !strings.HasPrefix(trim(9), "T    trooper  ") || trim(10) != "first reply" || trim(11) != "same author, grouped" {
+	if !strings.HasPrefix(trim(9), "T01  trooper  ") || trim(10) != "first reply" || trim(11) != "same author, grouped" {
 		t.Fatalf("the trooper's two replies are not one group:\n%s", threadColumn(m))
 	}
-	if !strings.HasPrefix(trim(13), "J    judge  ") || trim(14) != "┃ trooper: first reply" || !strings.HasPrefix(trim(15), "quoting the first") || !strings.Contains(trim(15), "◆ decision") {
+	if !strings.HasPrefix(trim(13), "J01  judge  ") || trim(14) != "┃ trooper: first reply" || !strings.HasPrefix(trim(15), "quoting the first") || !strings.Contains(trim(15), "◆ decision") {
 		t.Fatalf("the quote block or the labels are wrong:\n%s", threadColumn(m))
 	}
 	n := len(rows) - 1 // the last row is the status bar
@@ -323,7 +323,7 @@ func TestThreadPaneLayout(t *testing.T) {
 	if strings.Contains(main, "first reply") || strings.Contains(main, "quoting the first") {
 		t.Fatalf("a reply is in the channel stream:\n%s", main)
 	}
-	if !strings.Contains(main, "T J 3 replies") {
+	if !strings.Contains(main, "T01 J01 3 replies") {
 		t.Fatalf("the root lacks its thread line:\n%s", main)
 	}
 	// The main pane names the channel like Slack, with its path as the topic.

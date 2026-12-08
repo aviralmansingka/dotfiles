@@ -1,13 +1,13 @@
 package holotable
 
 import (
+	"fmt"
 	"image/color"
 	"strconv"
 	"strings"
 	"unicode"
 
 	lg "charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // Role is a mission actor's role, read from its profile name.
@@ -34,45 +34,49 @@ const badgeW = 3
 // recon, so its badge never reads as a step id such as S01.
 var roleLetters = map[Role]string{RoleTrooper: "T", RoleJudge: "J", RoleScout: "R"}
 
-// RoleBadge reads an actor id, user or user/profile, as a role badge. The
-// profile is <role>-<mission>[-<n>]: the first segment is the role, a last
-// segment of digits is n, and the segments between are the mission, so the
-// parse never depends on the mission's name.
+// RoleBadge reads an actor id, user or user/profile, as a role badge of
+// exactly badgeW characters. The profile is <role>-<mission>[-<n>]: the
+// first segment is the role, a last segment of digits is n, and the
+// segments between are the mission, so the parse never depends on the
+// mission's name.
 //
-//	aviral                       AV   human (the user's first two letters)
-//	aviral/commander             CO   commander
-//	aviral/captain-bus-store     C    captain, one per mission, never numbered
-//	aviral/trooper-bus-store-12  T12  trooper
-//	aviral/judge-bus-store-1     J1   judge
-//	aviral/scout-bus-store-1     R1   scout
-//	aviral/trooper-bus-store     T    trooper without a number
-//	aviral/pi-editor             PE   unknown: the profile's initials
+//	aviral                       AVI  human: the user's first three letters
+//	bo                           BO   a shorter name is padded with spaces
+//	aviral/commander             COM  commander
+//	aviral/captain-bus-store     CAP  captain, one per mission, never numbered
+//	aviral/trooper-bus-store-12  T12  trooper: n zero-padded to two digits
+//	aviral/judge-bus-store-1     J01  judge
+//	aviral/scout-bus-store-1     R01  scout
+//	aviral/trooper-bus-store     T01  no number reads as 1
+//	aviral/judge-bus-store-100   J++  100 and over: the full name beside it
+//	                                  tells them apart
+//	aviral/pi-editor             PIE  unknown: the profile's first three
+//	                                  letters or digits
 //
-// n is 0 when the profile has no number. The role is matched without regard
-// to case; the badge is upper case. An empty profile (aviral/) reads as the
-// bare user.
+// n is the profile's number, 0 when it has none; for a trooper, judge or
+// scout it is the number the badge shows, 1 when the profile has none. The role is
+// matched without regard to case; the badge is upper case. An empty profile
+// (aviral/) reads as the bare user.
 func RoleBadge(actorID string) (badge string, role Role, mission string, n int) {
 	user, profile, _ := strings.Cut(actorID, "/")
 	if profile == "" {
 		if user == "" {
-			return "?", RoleUnknown, "", 0
+			return padBadge("?"), RoleUnknown, "", 0
 		}
-		return upperPrefix(user, 2), RoleHuman, "", 0
+		return padBadge(upperPrefix(user, badgeW)), RoleHuman, "", 0
 	}
 	segs := strings.Split(profile, "-")
-	num := ""
+	numbered := false
 	if len(segs) >= 2 && allDigits(segs[len(segs)-1]) {
-		num = segs[len(segs)-1]
-		segs = segs[:len(segs)-1]
-		n, _ = strconv.Atoi(num)
-		num = strconv.Itoa(n) // 007 is 7
+		n, _ = strconv.Atoi(segs[len(segs)-1]) // 007 is 7
+		segs, numbered = segs[:len(segs)-1], true
 	}
 	mission = strings.Join(segs[1:], "-")
 	switch strings.ToLower(segs[0]) {
 	case "commander":
-		return "CO", RoleCommander, mission, n
+		return "COM", RoleCommander, mission, n
 	case "captain":
-		return "C", RoleCaptain, mission, n
+		return "CAP", RoleCaptain, mission, n
 	case "trooper":
 		role = RoleTrooper
 	case "judge":
@@ -80,13 +84,19 @@ func RoleBadge(actorID string) (badge string, role Role, mission string, n int) 
 	case "scout":
 		role = RoleScout
 	default:
-		return initials(actorID, 2), RoleUnknown, "", 0
+		return padBadge(upperPrefix(profile, badgeW)), RoleUnknown, "", 0
 	}
-	if num == "" {
-		return roleLetters[role], role, mission, 0
+	if !numbered {
+		n = 1
 	}
-	return roleLetters[role] + num, role, mission, n
+	if n >= 100 {
+		return roleLetters[role] + "++", role, mission, n
+	}
+	return fmt.Sprintf("%s%02d", roleLetters[role], n), role, mission, n
 }
+
+// padBadge pads a badge with spaces to badgeW characters.
+func padBadge(b string) string { return b + strings.Repeat(" ", max(0, badgeW-len([]rune(b)))) }
 
 func allDigits(s string) bool {
 	if s == "" {
@@ -137,22 +147,16 @@ func (m *Model) roleColor(actor string, role Role) color.Color {
 	return m.pal.author(actor)
 }
 
-// badge is an actor's role badge as a coloured block at its own width, at
-// most badgeW cells; a longer one (T1234) is cut with ….
+// badge is an actor's role badge as a coloured block, badgeW cells wide.
 func (m *Model) badge(actor string) string {
 	b, role, _, _ := RoleBadge(actor)
-	if lg.Width(b) > badgeW {
-		b = ansi.Truncate(b, badgeW, "…")
-	}
 	return lg.NewStyle().Background(m.roleColor(actor, role)).Foreground(m.pal.pillText).Bold(true).Render(b)
 }
 
-// avatar is the badge padded to badgeW cells, left-aligned, the padding in
-// the badge's colour: the avatar column of messages.
+// avatar is the badge in the avatar column of messages: every badge is
+// badgeW cells, so it fills the column exactly.
 func (m *Model) avatar(actor string) string {
 	b, role, _, _ := RoleBadge(actor)
-	b = ansi.Truncate(b, badgeW, "…")
-	b += strings.Repeat(" ", max(0, badgeW-lg.Width(b)))
 	return lg.NewStyle().Background(m.roleColor(actor, role)).Foreground(m.pal.pillText).Bold(true).Render(b)
 }
 

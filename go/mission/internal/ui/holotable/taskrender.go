@@ -92,7 +92,7 @@ func (m *Model) needs(t Task, at time.Time) string {
 
 // taskNow is board's "now" column: the one fact that matters for the state
 // the task is in now, at most w columns. A holder shows as its role badge and
-// long name, "T1 trooper-bus-store-1 · 9:28 left"; another user's "via user"
+// long name, "T01 trooper-bus-store-1 · 9:28 left"; another user's "via user"
 // goes before the lease is cut.
 func (m *Model) taskNow(t Task, at time.Time, w int) string {
 	mu := m.bMuted()

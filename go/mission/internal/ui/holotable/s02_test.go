@@ -499,7 +499,7 @@ func TestThreadGroupingAndThreadPane(t *testing.T) {
 		t.Fatalf("header %q / %q: want # bus-store and 6 threads", plain(m)[0], plain(m)[1])
 	}
 	for _, want := range []string{
-		"C    captain-bus-store  ", "T1   trooper-bus-store-1  ",
+		"CAP  captain-bus-store  ", "T01  trooper-bus-store-1  ",
 		"S01: drafted Store", "S02 kicking off", "Judge summary for @aviral",
 	} {
 		if !strings.Contains(main, want) {

@@ -609,29 +609,9 @@ func wrapWords(text string, w int) []string {
 	return out
 }
 
-// initials are the first letters of the profile's first n words, or its
-// first n letters when it is one word.
-func initials(actor string, n int) string {
-	name := shortName(actor)
-	words := strings.FieldsFunc(name, func(r rune) bool { return r == '-' || r == '_' || r == '.' || r == ' ' })
-	var rs []rune
-	for _, w := range words {
-		if len(rs) < n {
-			rs = append(rs, []rune(w)[0])
-		}
-	}
-	if len(words) == 1 {
-		rs = []rune(words[0])
-	}
-	for len(rs) < n {
-		rs = append(rs, ' ')
-	}
-	return strings.ToUpper(string(rs[:n]))
-}
-
 // header is a message's bold author and muted time in w columns, then tail.
-// The author is the full profile; in a cross-mission channel a trooper,
-// judge or scout also names its mission, muted, and another user's actor
+// The author is the full profile; in a cross-mission channel a captain,
+// trooper, judge or scout also names its mission, muted, and another user's actor
 // says "via user". The time always stays whole: "via user" goes first, then
 // the mission, then the profile is truncated, and tail gets only the room
 // that is left.
