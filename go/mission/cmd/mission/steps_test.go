@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func TestTitleOnlyStepsGetSafeDefaults(t *testing.T) {
@@ -78,14 +77,5 @@ func TestStepEditRejectsFailedValidation(t *testing.T) {
 	must(t, e)
 	if after.State.Revision != r.State.Revision {
 		t.Fatal("rejected edit changed the revision")
-	}
-}
-
-func TestNewCommandRejectsNoninteractiveEmpty(t *testing.T) {
-	cmd, e := platform.ParseArgs([]string{"new"})
-	must(t, e)
-	s, _ := fixture(t)
-	if _, e := cmdNew(cmd, s); e == nil {
-		t.Fatal("empty new accepted")
 	}
 }

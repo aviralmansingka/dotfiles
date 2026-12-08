@@ -87,6 +87,12 @@ CREATE TABLE read_positions (
 	PRIMARY KEY (actor, channel)
 ) WITHOUT ROWID;
 `,
+	`
+CREATE TABLE heartbeats (
+	run     TEXT PRIMARY KEY,
+	beat_at TEXT NOT NULL
+) WITHOUT ROWID;
+`,
 }
 
 // schemaVersionTable is created outside the migration list, so its own shape

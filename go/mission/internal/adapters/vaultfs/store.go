@@ -129,7 +129,7 @@ func (s *Store) read(handle string, throughEdit bool) (mission.Record, error) {
 			return r, pe
 		}
 		if _, pe = os.Stat(p); pe == nil {
-			return r, mission.Problem("edit_pending", "step edit was interrupted; run mission repair %s", handle)
+			return r, mission.Problem("edit_pending", "step edit was interrupted; replay it with mission create %s --file BRIEF", handle)
 		} else if !os.IsNotExist(pe) {
 			return r, pe
 		}
@@ -364,7 +364,7 @@ func (s *Store) saveFrom(r *mission.Record, base int, writer string) error {
 			return e
 		}
 		if e = platform.AtomicWrite(p, b); e != nil {
-			return mission.Problem("projection_failed", "state committed; attempt projection failed: %v; use mission repair", e)
+			return mission.Problem("projection_failed", "state committed; attempt projection failed: %v; replay it with mission create --file BRIEF", e)
 		}
 		var events bytes.Buffer
 		enc := json.NewEncoder(&events)

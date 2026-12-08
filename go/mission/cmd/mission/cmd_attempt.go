@@ -9,16 +9,24 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-// cmdProgress carries an optional --actor: the trooper that reported. One call
-// then appends both the structured progress and the trooper report, so the
-// sitrep can name who finished what. --session-id and --session-file name the
-// judge that reported, and a judge actor must supply the session id.
-func cmdProgress(a platform.Args, s *App) (any, error) {
-	return s.progress(platform.Fallback(a.At(1), os.Getenv("MISSION_HANDLE")), platform.Fallback(a.Get("attempt"), os.Getenv("MISSION_ATTEMPT")), platform.Fallback(a.Get("token"), os.Getenv("MISSION_TOKEN")), a.Get("actor"), mission.Progress{ID: a.Get("event-id"), Status: a.Get("status"), Summary: a.Get("summary"), Next: a.Get("next"), Blocker: a.Get("blocker")}, a.Flags["evidence"], judgeRef{ID: a.Get("session-id"), File: a.Get("session-file")})
+func runArg(a platform.Args) string {
+	return platform.Fallback(a.Get("attempt"), platform.Fallback(os.Getenv("MISSION_RUN"), os.Getenv("MISSION_ATTEMPT")))
 }
 
-func cmdSettle(a platform.Args, s *App) (any, error) {
-	return s.settle(platform.Fallback(a.At(1), os.Getenv("MISSION_HANDLE")), platform.Fallback(a.Get("attempt"), os.Getenv("MISSION_ATTEMPT")), platform.Fallback(a.Get("token"), os.Getenv("MISSION_TOKEN")), a.Get("session-id"))
+func handleArg(a platform.Args) string {
+	return platform.Fallback(a.At(1), os.Getenv("MISSION_HANDLE"))
+}
+
+func cmdProgress(a platform.Args, s *App) (any, error) {
+	return s.progress(handleArg(a), runArg(a), a.Get("actor"), mission.Progress{ID: a.Get("event-id"), Status: a.Get("status"), Summary: a.Get("summary"), Next: a.Get("next"), Blocker: a.Get("blocker")}, a.Flags["evidence"], judgeRef{ID: a.Get("session-id"), File: a.Get("session-file")})
+}
+
+func cmdHeartbeat(a platform.Args, s *App) (any, error) {
+	h, run := handleArg(a), runArg(a)
+	if e := s.beat(h, run); e != nil {
+		return nil, e
+	}
+	return map[string]string{"handle": h, "run": run, "claim": claimLive}, nil
 }
 
 func cmdHook(a platform.Args, s *App) (any, error) {
@@ -35,38 +43,47 @@ func cmdHook(a platform.Args, s *App) (any, error) {
 			return nil, e
 		}
 	}
-	r, e := s.hook(platform.Fallback(a.Get("handle"), os.Getenv("MISSION_HANDLE")), platform.Fallback(a.Get("attempt"), os.Getenv("MISSION_ATTEMPT")), platform.Fallback(a.Get("token"), os.Getenv("MISSION_TOKEN")), ev)
+	r, e := s.hook(platform.Fallback(a.Get("handle"), os.Getenv("MISSION_HANDLE")), runArg(a), ev)
 	if e != nil {
 		return nil, e
 	}
-	return map[string]any{"handle": r.Handle, "revision": r.State.Revision, "attempt": platform.Fallback(a.Get("attempt"), os.Getenv("MISSION_ATTEMPT")), "event_type": ev.Type}, nil
+	return map[string]any{"handle": r.Handle, "revision": r.State.Revision, "attempt": runArg(a), "event_type": ev.Type}, nil
 }
 
-func cmdFinish(cmd string, a platform.Args, s *App) (any, error) {
-	if a.Has("owner") {
-		if e := ownerShell(); e != nil {
-			return nil, e
-		}
-		return s.ownerClose(a.At(1), a.Get("attempt"), cmd == "fail", a.Get("note"), a.Get("actor"), a.Get("cwd"))
+func cmdComplete(a platform.Args, s *App) (any, error) {
+	h, step, _ := stepArgs(a)
+	return s.complete(h, step, completeReq{Run: runArg(a), Evidence: a.Flags["evidence"], Note: a.Get("note"), Actor: a.Get("actor"), Cwd: a.Get("cwd")})
+}
+
+func cmdFail(a platform.Args, s *App) (any, error) {
+	h, step, _ := stepArgs(a)
+	return s.fail(h, step, runArg(a), a.Get("note"))
+}
+
+func cmdRelease(a platform.Args, s *App) (any, error) {
+	h, step, _ := stepArgs(a)
+	return s.release(h, step, runArg(a), a.Get("note"))
+}
+
+func cmdReopen(a platform.Args, s *App) (any, error) {
+	h, step, _ := stepArgs(a)
+	r, e := s.reopenStep(h, step)
+	if e != nil {
+		return nil, e
 	}
-	return s.finish(platform.Fallback(a.At(1), os.Getenv("MISSION_HANDLE")), platform.Fallback(a.Get("attempt"), os.Getenv("MISSION_ATTEMPT")), platform.Fallback(a.Get("token"), os.Getenv("MISSION_TOKEN")), cmd == "fail", a.Get("note"), false, 0)
+	return viewOf(r), nil
 }
 
-func cmdRetry(a platform.Args, s *App) (any, error) { return s.retry(a.At(1)) }
-
-func cmdRepair(a platform.Args, s *App) (any, error) { return s.repair(a.At(1)) }
-
-// cmdAbandon ends an attempt whose process is gone. It reads no token: the
-// commander, not the lost process, is the caller.
-func cmdAbandon(a platform.Args, s *App) (any, error) {
-	if a.Has("owner") {
-		if e := ownerShell(); e != nil {
-			return nil, e
-		}
-	}
-	return s.abandon(platform.Fallback(a.At(1), os.Getenv("MISSION_HANDLE")), a.Get("attempt"), a.Get("note"), a.Has("owner"))
-}
+func cmdCancel(a platform.Args, s *App) (any, error) { return s.cancel(a.At(1), a.Get("note")) }
 
 func cmdRun(a platform.Args, s *App) (any, error) {
-	return runAgent(s, a.At(1), a.Get("agent"), a.Get("cwd"), a.Command)
+	if a.Has("harness") {
+		h, step, _ := stepArgs(a)
+		return s.runHarness(h, harnessRun{Step: step, Harness: a.Get("harness"), Agent: a.Get("agent"), Cwd: a.Get("cwd"), Headless: a.Has("headless"), Fresh: a.Has("fresh"), Take: a.Has("take"), Here: a.Has("here"), Extra: a.Command})
+	}
+	h, step, _ := stepArgs(a)
+	if step != "" {
+		h += "/" + step
+	}
+	return runAgent(s, h, a.Get("agent"), a.Get("cwd"), a.Command)
 }

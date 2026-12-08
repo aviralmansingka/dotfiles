@@ -263,8 +263,8 @@ func (s *App) attachBinding(r *mission.Record, p mission.PiAttachment, cwd, bran
 // validatePiSession is the attachment policy: a named session, in a session file
 // whose header names that same session and the worktree it claims.
 func (s *App) validatePiSession(p *mission.PiAttachment) error {
-	if p.SessionID == "" || p.SessionFile == "" || p.Cwd == "" || p.Workspace == "" || p.Pane == "" || len(p.Token) < 32 {
-		return mission.Problem("usage", "attach needs session-id, session-file, cwd, workspace, pane, and a private token of at least 32 characters")
+	if p.SessionID == "" || p.SessionFile == "" || p.Cwd == "" || p.Workspace == "" || p.Pane == "" {
+		return mission.Problem("usage", "attach needs session-id, session-file, cwd, workspace, and pane")
 	}
 	var e error
 	p.Cwd, e = filepath.Abs(p.Cwd)
@@ -324,15 +324,18 @@ func (s *App) attach(h string, p mission.PiAttachment) (mission.Claim, error) {
 			return e
 		}
 		if a.Execution != "pi" || a.SessionID != p.SessionID {
-			return mission.Problem("session_owned", "an active attempt already owns this mission; resume that session, or run mission repair %s if its session is gone", h)
-		}
-		if e = authorize(h, a, p.Token); e != nil {
-			return e
+			if p.Run != a.ID {
+				return mission.ErrNoWrite
+			}
+			a.Execution, a.Harness, a.SessionID, a.SessionFile = "pi", "pi", p.SessionID, p.SessionFile
+			if a.Branch == "" && r.State.Runtime != nil {
+				a.Branch = r.State.Runtime.Branch
+			}
 		}
 		if e = s.attachBinding(r, p, p.Cwd, a.Branch); e != nil {
 			return e
 		}
-		c, e = s.emitClaim(*r, *a, p.Token)
+		c, e = s.emitClaim(*r, *a)
 		if e != nil {
 			return e
 		}
@@ -342,14 +345,14 @@ func (s *App) attach(h string, p mission.PiAttachment) (mission.Claim, error) {
 	if e != nil || found {
 		return c, e
 	}
-	return s.claim(h, platform.Fallback(p.Agent, "mission-worker"), p.SessionID, p.Cwd, true, &p)
+	return s.claim(h, "", runSpec{Actor: platform.Fallback(p.Agent, "mission-worker"), Harness: "pi", SessionID: p.SessionID, SessionFile: p.SessionFile, Cwd: p.Cwd, Pi: &p, Seat: &mission.Seat{Mux: "rex", Session: p.Workspace, Block: p.Pane}})
 }
 
 // release drops one launch intent that its adapter could not use, so a later
 // launch may reserve again. A recorded session or session file keeps the
 // intent: a live owner is never taken over, and an intent this call did not
 // reserve is never released.
-func (s *App) release(h, launchID string) (map[string]any, error) {
+func (s *App) releaseLaunch(h, launchID string) (map[string]any, error) {
 	released := false
 	r, e := s.update(h, func(r *mission.Record) error {
 		if e := requireOpen(*r); e != nil {

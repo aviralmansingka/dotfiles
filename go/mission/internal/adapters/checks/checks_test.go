@@ -6,8 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"mission.local/prototype/internal/domain/mission"
 )
@@ -130,4 +133,41 @@ func TestMissingToolIsInconclusiveAndNamed(t *testing.T) {
 	if res.Verdict != "inconclusive" || !strings.Contains(res.Summary, "no-such-tool-xyz not found") {
 		t.Fatalf("missing tool: %+v", res)
 	}
+}
+
+func TestLeftoverProcessesAreStoppedAndDoNotChangeTheVerdict(t *testing.T) {
+	dir := t.TempDir()
+	pidfile := filepath.Join(dir, "sleep.pid")
+	res, log, e := New().Run("cmd:sleep 30 & echo $! > "+pidfile+"; exit 0", dir, mission.Snapshot{})
+	if e != nil || res.Verdict != "passed" || !strings.Contains(res.Summary, "stopped processes it left running") {
+		t.Fatalf("a check that exits 0 passes: %+v %v", res, e)
+	}
+	if !strings.Contains(string(log), "left processes running") {
+		t.Fatalf("the log notes the leftover processes: %s", log)
+	}
+	b, err := os.ReadFile(pidfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	deadline := time.Now().Add(2 * time.Second)
+	for syscall.Kill(pid, 0) == nil && !zombie(pid) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the detached sleep %d is still running", pid)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	res, _, _ = New().Run("cmd:sleep 30 & exit 3", dir, mission.Snapshot{})
+	if res.Verdict != "failed" || !strings.Contains(res.Summary, "exited 3") {
+		t.Fatalf("a failing exit still fails with leftovers: %+v", res)
+	}
+}
+
+func zombie(pid int) bool {
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return false
+	}
+	fields := strings.Fields(string(b[bytes.LastIndexByte(b, ')')+1:]))
+	return len(fields) > 0 && fields[0] == "Z"
 }

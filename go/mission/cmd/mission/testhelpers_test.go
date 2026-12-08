@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"mission.local/prototype/internal/adapters/checks"
@@ -89,7 +88,7 @@ func wantCode(t *testing.T, e error, code string) {
 
 func claimTest(t *testing.T, s *App, h string) mission.Claim {
 	t.Helper()
-	c, e := s.claim(h, "scout", "session-test", "", false)
+	c, e := s.claim(h, "", runSpec{Actor: "scout", SessionID: "session-test"})
 	must(t, e)
 	return c
 }
@@ -111,7 +110,7 @@ func piFixture(t *testing.T) (*App, string, mission.PiAttachment) {
 	must(t, e)
 	r, e := s.workspace(h, "", "main", t.TempDir())
 	must(t, e)
-	p := mission.PiAttachment{SessionID: "pi-session", Cwd: r.State.Runtime.Cwd, Workspace: "repo-workspace", Pane: "repo-workspace:p1", Token: strings.Repeat("private", 8), Agent: "scout"}
+	p := mission.PiAttachment{SessionID: "pi-session", Cwd: r.State.Runtime.Cwd, Workspace: "repo-workspace", Pane: "repo-workspace:p1", Agent: "scout"}
 	p.SessionFile = filepath.Join(t.TempDir(), "session.jsonl")
 	piHeader(t, p)
 	return s, h, p

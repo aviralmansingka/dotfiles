@@ -35,7 +35,7 @@ func seedDemo(s *App) ([]mission.Record, error) {
 			return nil, e
 		}
 	}
-	c, e := s.claim("dotfiles/lifecycle-hooks", "scout", "pi-demo-7f23", "", false)
+	c, e := s.claim("dotfiles/lifecycle-hooks", "", runSpec{Actor: "scout", SessionID: "pi-demo-7f23"})
 	if e != nil {
 		return nil, e
 	}
@@ -46,23 +46,23 @@ func seedDemo(s *App) ([]mission.Record, error) {
 	events := []mission.Event{{Type: "session-start", SessionID: "pi-demo-7f23", SessionFile: session, Summary: "Simulated Pi session bound to attempt"}, {Type: "agent-start", Summary: "Inspect lifecycle boundaries"}, {Type: "tool-start", Tool: "read", Summary: "Read interactive-subagents lifecycle handlers"}, {Type: "tool-end", Tool: "read", Summary: "Identified session, agent, tool and shutdown events"}, {Type: "agent-end", Summary: "Turn ended; attempt is still owned"}}
 	for i, ev := range events {
 		ev.ID = fmt.Sprintf("demo-event-%d", i)
-		if _, e = s.hook(c.Handle, c.Attempt.ID, c.Token, ev); e != nil {
+		if _, e = s.hook(c.Handle, c.Attempt.ID, ev); e != nil {
 			return nil, e
 		}
 	}
 	if e = platform.AtomicWrite(s.Repo.Artifacts(c), []byte("# Lifecycle map\n\nSIMULATED EVIDENCE\n\n- session_start binds the session.\n- agent_end ends a turn, not the attempt.\n- session_shutdown preserves the transcript.\n\nA real Pi compatibility pilot is still required.\n")); e != nil {
 		return nil, e
 	}
-	if _, e = s.finish(c.Handle, c.Attempt.ID, c.Token, false, "Simulated result ready for human review", false, 0); e != nil {
+	if _, e = s.finish(c.Handle, c.Attempt.ID, false, "Simulated result ready for human review"); e != nil {
 		return nil, e
 	}
-	c, e = s.claim("dotfiles/worktree-ownership", "scout", "pi-demo-9b41", "", false)
+	c, e = s.claim("dotfiles/worktree-ownership", "", runSpec{Actor: "scout", SessionID: "pi-demo-9b41"})
 	if e != nil {
 		return nil, e
 	}
 	for i, ev := range []mission.Event{{Type: "session-start", SessionID: "pi-demo-9b41", Summary: "SIMULATED: no process or pane was launched"}, {Type: "agent-start", Summary: "Inspecting durable owner records"}, {Type: "tool-start", Tool: "read", Summary: "Reading worktree.ts ownership checks"}} {
 		ev.ID = fmt.Sprintf("demo-owner-%d", i)
-		if _, e = s.hook(c.Handle, c.Attempt.ID, c.Token, ev); e != nil {
+		if _, e = s.hook(c.Handle, c.Attempt.ID, ev); e != nil {
 			return nil, e
 		}
 	}

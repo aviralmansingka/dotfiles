@@ -93,7 +93,7 @@ func TestAskRefusesAClosedMission(t *testing.T) {
 	must(t, e)
 	_, e = askCmd(t, s, h, "--text", "Can I reopen this?", "--json")
 	wantCode(t, e, "closed_mission")
-	if !strings.Contains(e.Error(), "mission new dotfiles/NAME") {
+	if !strings.Contains(e.Error(), "mission create dotfiles/NAME") {
 		t.Fatalf("the refusal does not offer the new-mission hint: %v", e)
 	}
 	if asks := asksOf(t, s, h); len(asks) != 0 {
@@ -163,9 +163,7 @@ func TestPendingAskCountShowsOnEveryRow(t *testing.T) {
 			t.Fatalf("list pending_asks = %d, want 1", v.PendingAsks)
 		}
 	}
-	a, e := platform.ParseArgs([]string{"show", h})
-	must(t, e)
-	shown, e := cmdShow(a, s)
+	shown, e := cli(t, s, "steps", h, "--record")
 	must(t, e)
 	if got := shown.(contextView).PendingAsks; got != 1 {
 		t.Fatalf("show pending_asks = %d, want 1", got)

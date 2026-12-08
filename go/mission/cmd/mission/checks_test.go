@@ -43,7 +43,7 @@ func TestTitlesOnlyStepsAndCustomization(t *testing.T) {
 	if one.Step.Instructions != st.Instructions || len(one.Step.Checks) != 2 {
 		t.Fatal("customization not saved")
 	}
-	c, e := s.claim(r.Handle, "scout", "", "", false)
+	c, e := s.claim(r.Handle, "", runSpec{Actor: "scout"})
 	must(t, e)
 	if c.Attempt.Definition.Acceptance != st.Acceptance || !strings.Contains(c.Attempt.Brief, st.Instructions) {
 		t.Fatal("attempt did not snapshot the customized step")
@@ -61,14 +61,14 @@ func TestCheckEvidenceAndCompletionGate(t *testing.T) {
 	r, e = s.editStep(h, "S01", st, r.State.Revision, false)
 	must(t, e)
 	c := claimTest(t, s, h)
-	r, e = s.verify(h, c.Attempt.ID, c.Token)
+	r, e = s.verify(h, c.Attempt.ID)
 	must(t, e)
 	v := r.State.Attempts[0].Verifications[0]
 	if v.Results[0].Verdict != "failed" || v.Results[1].Verdict != "not_run" {
 		t.Fatal("missing result did not prevent dependent checks")
 	}
 	result(t, s, c, "not JSON")
-	_, e = s.finish(h, c.Attempt.ID, c.Token, false, "", false, 0)
+	_, e = s.finish(h, c.Attempt.ID, false, "")
 	wantCode(t, e, "checks_failed")
 	r, e = s.load(h)
 	must(t, e)
@@ -76,7 +76,7 @@ func TestCheckEvidenceAndCompletionGate(t *testing.T) {
 		t.Fatal("failed checks advanced the step")
 	}
 	result(t, s, c, `{"events":["session-start"]}`)
-	r, e = s.finish(h, c.Attempt.ID, c.Token, false, "", false, 0)
+	r, e = s.finish(h, c.Attempt.ID, false, "")
 	must(t, e)
 	a := r.State.Attempts[0]
 	if len(a.Verifications) != 3 || !s.verified(r, a) {
@@ -91,10 +91,10 @@ func TestCheckEvidenceAndCompletionGate(t *testing.T) {
 	original, e := os.ReadFile(log)
 	must(t, e)
 	must(t, os.WriteFile(log, []byte("altered log"), 0600))
-	_, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", true, r.State.Revision)
+	_, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", r.State.Revision)
 	wantCode(t, e, "evidence_changed")
 	must(t, os.WriteFile(log, original, 0600))
-	_, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", true, r.State.Revision)
+	_, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", r.State.Revision)
 	must(t, e)
 }
 
@@ -102,14 +102,14 @@ func TestStepResetKeepsOldAttemptsAndDecisions(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	result(t, s, c, "Original evidence")
-	r, e := s.finish(h, c.Attempt.ID, c.Token, false, "", false, 0)
+	r, e := s.finish(h, c.Attempt.ID, false, "")
 	must(t, e)
-	r, e = s.checkpoint(h, "C01", "accept", "Accept", "aviral", true, r.State.Revision)
+	r, e = s.checkpoint(h, "C01", "accept", "Accept", "aviral", r.State.Revision)
 	must(t, e)
-	next, e := s.claim(h, "scout", "", "", false)
+	next, e := s.claim(h, "", runSpec{Actor: "scout"})
 	must(t, e)
 	result(t, s, next, "Final evidence")
-	r, e = s.finish(h, next.Attempt.ID, next.Token, false, "", false, 0)
+	r, e = s.finish(h, next.Attempt.ID, false, "")
 	must(t, e)
 	st := r.Mission.Steps[0]
 	st.Acceptance = "Also cover cancelled sessions"
@@ -128,7 +128,7 @@ func TestStepResetKeepsOldAttemptsAndDecisions(t *testing.T) {
 	if string(b) != "Original evidence" {
 		t.Fatal("old evidence changed")
 	}
-	newAttempt, e := s.claim(h, "scout", "", "", false)
+	newAttempt, e := s.claim(h, "", runSpec{Actor: "scout"})
 	must(t, e)
 	if newAttempt.Attempt.Sequence != 3 || newAttempt.Step.Acceptance != st.Acceptance {
 		t.Fatal("new attempt did not use edited step")
@@ -160,7 +160,7 @@ func TestInterruptedStepEditIsRepairable(t *testing.T) {
 	if r.Mission.Steps[0].Instructions != "Recovered customization" {
 		t.Fatal("edit not replayed")
 	}
-	_, e = s.claim(h, "scout", "", "", false)
+	_, e = s.claim(h, "", runSpec{Actor: "scout"})
 	must(t, e)
 }
 
@@ -211,7 +211,7 @@ func TestGoCheckAllowsOtherMissionsAndDetectsChangedSource(t *testing.T) {
 		e error
 	}
 	done := make(chan answer, 1)
-	go func() { r, e := s.verify(h, c.Attempt.ID, c.Token); done <- answer{r, e} }()
+	go func() { r, e := s.verify(h, c.Attempt.ID); done <- answer{r, e} }()
 	defer func() { _ = os.WriteFile(release, []byte("release"), 0600) }()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
@@ -247,7 +247,7 @@ func TestGoCheckAllowsOtherMissionsAndDetectsChangedSource(t *testing.T) {
 	if v.Results[1].Verdict != "inconclusive" {
 		t.Fatalf("changed source got verdict %s", v.Results[1].Verdict)
 	}
-	r, e = s.verify(h, c.Attempt.ID, c.Token)
+	r, e = s.verify(h, c.Attempt.ID)
 	must(t, e)
 	a := r.State.Attempts[0]
 	if !s.verified(r, a) {
@@ -264,7 +264,7 @@ func TestGoCheckAllowsOtherMissionsAndDetectsChangedSource(t *testing.T) {
 	if s.verified(r, a) {
 		t.Fatal("changed untracked source retained passing proof")
 	}
-	_, e = s.finish(h, c.Attempt.ID, c.Token, false, "", false, 0)
+	_, e = s.finish(h, c.Attempt.ID, false, "")
 	wantCode(t, e, "checks_failed")
 }
 
@@ -272,13 +272,13 @@ func TestFutureStepEditWaitsForReviewDecision(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	result(t, s, c, "Accepted input")
-	r, e := s.finish(h, c.Attempt.ID, c.Token, false, "", false, 0)
+	r, e := s.finish(h, c.Attempt.ID, false, "")
 	must(t, e)
 	st := r.Mission.Steps[1]
 	st.Instructions = "Use the reviewed map"
 	_, e = s.editStep(h, "S02", st, r.State.Revision, false)
 	wantCode(t, e, "review_pending")
-	r, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", true, r.State.Revision)
+	r, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", r.State.Revision)
 	must(t, e)
 	if r.State.Pending != "" {
 		t.Fatal("decided review is still pending")
@@ -287,9 +287,9 @@ func TestFutureStepEditWaitsForReviewDecision(t *testing.T) {
 	st.Instructions = "Use the reviewed map"
 	r, e = s.editStep(h, "S02", st, r.State.Revision, false)
 	must(t, e)
-	_, e = s.hook(h, c.Attempt.ID, c.Token, mission.Event{Type: "note", Summary: "late metadata on prior attempt"})
+	_, e = s.hook(h, c.Attempt.ID, mission.Event{Type: "note", Summary: "late metadata on prior attempt"})
 	must(t, e)
-	next, e := s.claim(h, "scout", "", "", false)
+	next, e := s.claim(h, "", runSpec{Actor: "scout"})
 	must(t, e)
 	if !strings.Contains(next.Attempt.Brief, st.Instructions) {
 		t.Fatal("future customization not applied")

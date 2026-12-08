@@ -81,7 +81,7 @@ func TestClaimStartsWithoutRex(t *testing.T) {
 	if got := rexVersion(); got != versionUnknown {
 		t.Fatalf("rex version without a rex binary = %q, want %q", got, versionUnknown)
 	}
-	c, e := s.claim(h, "scout", "session-test", "", false)
+	c, e := s.claim(h, "", runSpec{Actor: "scout", SessionID: "session-test"})
 	if e != nil {
 		t.Fatalf("a launch with no rex must start: %v", e)
 	}

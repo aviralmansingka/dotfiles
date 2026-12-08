@@ -138,39 +138,45 @@ type Event struct {
 	Workspace   string `yaml:"workspace_id,omitempty" json:"workspace_id,omitempty"`
 	Fingerprint string `yaml:"fingerprint,omitempty" json:"-"`
 }
+type Seat struct {
+	Mux     string `yaml:"mux,omitempty" json:"mux,omitempty"`
+	Session string `yaml:"session,omitempty" json:"session,omitempty"`
+	Window  string `yaml:"window,omitempty" json:"window,omitempty"`
+	Block   string `yaml:"block,omitempty" json:"block,omitempty"`
+}
 type Attempt struct {
-	Execution       string         `yaml:"execution,omitempty" json:"execution,omitempty"`
-	Progress        []Progress     `yaml:"progress,omitempty" json:"progress,omitempty"`
-	Reports         []Report       `yaml:"reports,omitempty" json:"reports,omitempty"`
-	Settled         bool           `yaml:"settled,omitempty" json:"settled,omitempty"`
-	ID              string         `yaml:"id" json:"id"`
-	Sequence        int            `yaml:"sequence" json:"sequence"`
-	Step            string         `yaml:"step" json:"step"`
-	Agent           string         `yaml:"agent" json:"agent"`
-	Status          string         `yaml:"status" json:"status"`
-	Started         string         `yaml:"started_at" json:"started_at"`
-	Updated         string         `yaml:"updated_at" json:"updated_at"`
-	Ended           string         `yaml:"ended_at,omitempty" json:"ended_at,omitempty"`
-	Machine         string         `yaml:"machine" json:"machine"`
-	SessionID       string         `yaml:"session_id,omitempty" json:"session_id,omitempty"`
-	SessionFile     string         `yaml:"session_file,omitempty" json:"session_file,omitempty"`
-	Transcript      string         `yaml:"transcript,omitempty" json:"transcript,omitempty"`
-	Cwd             string         `yaml:"cwd" json:"cwd"`
-	Branch          string         `yaml:"branch,omitempty" json:"branch,omitempty"`
-	Managed         bool           `yaml:"managed" json:"managed"`
-	ReportedFailure bool           `yaml:"reported_failure,omitempty" json:"reported_failure,omitempty"`
-	PID             int            `yaml:"pid,omitempty" json:"pid,omitempty"`
-	ProcessExited   bool           `yaml:"process_exited" json:"process_exited"`
-	TokenHash       string         `yaml:"token_hash" json:"-"`
-	SpecHash        string         `yaml:"spec_hash" json:"spec_hash"`
-	Brief           string         `yaml:"brief_snapshot" json:"brief_snapshot"`
-	Artifact        string         `yaml:"artifact" json:"artifact"`
-	ArtifactHash    string         `yaml:"artifact_hash,omitempty" json:"artifact_hash,omitempty"`
-	ExitCode        int            `yaml:"exit_code,omitempty" json:"exit_code,omitempty"`
-	Events          []Event        `yaml:"events" json:"events"`
-	Definition      *Step          `yaml:"step_definition,omitempty" json:"step_definition,omitempty"`
-	Verifying       string         `yaml:"verifying,omitempty" json:"verifying,omitempty"`
-	Verifications   []Verification `yaml:"verifications,omitempty" json:"verifications,omitempty"`
+	Execution     string         `yaml:"execution,omitempty" json:"execution,omitempty"`
+	Harness       string         `yaml:"harness,omitempty" json:"harness,omitempty"`
+	Progress      []Progress     `yaml:"progress,omitempty" json:"progress,omitempty"`
+	Reports       []Report       `yaml:"reports,omitempty" json:"reports,omitempty"`
+	ID            string         `yaml:"id" json:"id"`
+	Sequence      int            `yaml:"sequence" json:"sequence"`
+	Step          string         `yaml:"step" json:"step"`
+	Agent         string         `yaml:"agent" json:"agent"`
+	Status        string         `yaml:"status" json:"status"`
+	Started       string         `yaml:"started_at" json:"started_at"`
+	Updated       string         `yaml:"updated_at" json:"updated_at"`
+	Ended         string         `yaml:"ended_at,omitempty" json:"ended_at,omitempty"`
+	HeartbeatAt   string         `yaml:"heartbeat_at,omitempty" json:"heartbeat_at,omitempty"`
+	TakenOverBy   string         `yaml:"taken_over_by,omitempty" json:"taken_over_by,omitempty"`
+	Machine       string         `yaml:"machine" json:"machine"`
+	SessionID     string         `yaml:"session_id,omitempty" json:"session_id,omitempty"`
+	SessionFile   string         `yaml:"session_file,omitempty" json:"session_file,omitempty"`
+	Transcript    string         `yaml:"transcript,omitempty" json:"transcript,omitempty"`
+	Seat          *Seat          `yaml:"seat,omitempty" json:"seat,omitempty"`
+	Cwd           string         `yaml:"cwd" json:"cwd"`
+	Branch        string         `yaml:"branch,omitempty" json:"branch,omitempty"`
+	PID           int            `yaml:"pid,omitempty" json:"pid,omitempty"`
+	ProcessExited bool           `yaml:"process_exited,omitempty" json:"process_exited,omitempty"`
+	SpecHash      string         `yaml:"spec_hash" json:"spec_hash"`
+	Brief         string         `yaml:"brief_snapshot" json:"brief_snapshot"`
+	Artifact      string         `yaml:"artifact" json:"artifact"`
+	ArtifactHash  string         `yaml:"artifact_hash,omitempty" json:"artifact_hash,omitempty"`
+	ExitCode      int            `yaml:"exit_code,omitempty" json:"exit_code,omitempty"`
+	Events        []Event        `yaml:"events" json:"events"`
+	Definition    *Step          `yaml:"step_definition,omitempty" json:"step_definition,omitempty"`
+	Verifying     string         `yaml:"verifying,omitempty" json:"verifying,omitempty"`
+	Verifications []Verification `yaml:"verifications,omitempty" json:"verifications,omitempty"`
 }
 type State struct {
 	Runtime     *RuntimeBinding       `yaml:"runtime,omitempty" json:"runtime,omitempty"`
@@ -212,13 +218,9 @@ type Record struct {
 	State   State   `json:"state"`
 }
 type Claim struct {
-	Handle  string  `json:"handle"`
-	Step    Step    `json:"step"`
-	Attempt Attempt `json:"attempt"`
-	Token   string  `json:"token"`
-	// Context and Driver are the injected step context and the driver lines,
-	// rendered from the ledger record when the claim is emitted. They name the
-	// attempt the ledger lists at that moment, so a re-claim names the new one.
+	Handle      string            `json:"handle"`
+	Step        Step              `json:"step"`
+	Attempt     Attempt           `json:"attempt"`
 	Context     string            `json:"context,omitempty"`
 	Driver      []string          `json:"driver,omitempty"`
 	Environment map[string]string `json:"environment"`
@@ -258,10 +260,8 @@ func StateFor(m Mission, hash string) State {
 }
 func NextStep(m Mission, s State) (Step, error) {
 	if s.Active != "" {
-		// The refusal names the escapes: resume the owner, end the attempt,
-		// or reconcile it when that owner is gone and left no trace.
-		return Step{}, Problem("busy", "%s already has Active attempt %s; resume that session, or run mission repair %s/%s if it is gone, or mission abandon to end the attempt",
-			m.Slug, s.Active, m.Repo, m.Slug)
+		return Step{}, Problem("busy", "%s/%s is held by run %s; see it with mission open %s/%s",
+			m.Repo, m.Slug, s.Active, m.Repo, m.Slug)
 	}
 	for _, step := range m.Steps {
 		ss, ok := s.Steps[step.ID]
@@ -276,7 +276,7 @@ func NextStep(m Mission, s State) (Step, error) {
 		}
 		for _, cp := range m.Checkpoints {
 			if cp.After == step.ID && s.Checkpoints[cp.ID].Status != "accepted" {
-				return Step{}, Problem("review_pending", "%s needs review %s. Decide with:\n  mission checkpoint accept %s/%s %s --note \"Reviewed the evidence\"", step.ID, cp.ID, m.Repo, m.Slug, cp.ID)
+				return Step{}, Problem("review_pending", "%s needs review %s. Decide with:\n  mission review %s/%s %s accept --note \"Reviewed the evidence\"", step.ID, cp.ID, m.Repo, m.Slug, step.ID)
 			}
 		}
 	}
@@ -356,4 +356,4 @@ type Progress struct {
 	Fingerprint string     `yaml:"fingerprint,omitempty" json:"-"`
 }
 
-type PiAttachment struct{ SessionID, SessionFile, Cwd, Workspace, Pane, Token, Agent, LaunchID string }
+type PiAttachment struct{ SessionID, SessionFile, Cwd, Workspace, Pane, Agent, LaunchID, Run string }

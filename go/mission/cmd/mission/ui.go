@@ -1114,7 +1114,7 @@ func (m *desk) commitForm() {
 			m.notice = "Step saved. Next attempt will use this definition."
 		}
 	} else if m.formKind == "review" {
-		_, m.err = m.store.decide(decisionRequest{Handle: m.review.Handle, ID: m.review.State.Pending, Decision: m.decision, Note: m.note, Actor: m.actor, Human: true})
+		_, m.err = m.store.decide(decisionRequest{Handle: m.review.Handle, ID: m.review.State.Pending, Decision: m.decision, Note: m.note, Actor: m.actor})
 		if m.err == nil {
 			m.notice = "Review recorded; evidence and decision preserved."
 		}
@@ -1156,13 +1156,3 @@ func (m *desk) commitForm() {
 	}
 }
 func runUI(s *App) error { _, e := tea.NewProgram(newDesk(s)).Run(); return e }
-func runUIBuilder(s *App) error {
-	m := newDesk(s)
-	m.startBuilder()
-	if m.err != nil {
-		return m.err
-	}
-	m.quitAfterForm = true
-	_, e := tea.NewProgram(m).Run()
-	return e
-}
