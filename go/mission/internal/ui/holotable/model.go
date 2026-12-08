@@ -55,14 +55,13 @@ type entryKind int
 
 const (
 	entryInbox entryKind = iota
-	entryActivity
 	entryChannel
 	entryGroup   // a section header (Channels, or a repo); folds
 	entryHeading // a blank line; never selected
 	entryTasks   // board's task view over mission steps
 )
 
-// sideRow is one sidebar line. Inbox, Activity, channels and section
+// sideRow is one sidebar line. Inbox, Tasks, channels and section
 // headers are selectable; blank lines are not. A section header's path is
 // its fold key.
 type sideRow struct {
@@ -77,7 +76,7 @@ type sideRow struct {
 
 func (r sideRow) selectable() bool { return r.kind != entryHeading }
 
-// view is what the main pane shows: inbox, activity, or one channel.
+// view is what the main pane shows: inbox, tasks, or one channel.
 type view struct {
 	kind entryKind
 	path string
@@ -88,8 +87,6 @@ func (v view) Location() string {
 	switch v.kind {
 	case entryInbox:
 		return "inbox"
-	case entryActivity:
-		return "activity"
 	case entryTasks:
 		return "tasks"
 	case entryChannel:
@@ -266,9 +263,8 @@ type Model struct {
 	ticking bool
 	tick    func(time.Duration, func(time.Time) tea.Msg) tea.Cmd
 
-	// The activity view's filter chips, and the / filter input.
-	actChips []chip
-	filter   textinput.Model
+	// The / filter input.
+	filter textinput.Model
 	// wantSel selects a root when a channel opens from a link; wantOpen also
 	// opens its thread.
 	wantSel  int64
@@ -458,9 +454,6 @@ func (m *Model) loadItems(refresh bool) tea.Cmd {
 	if m.view.kind == entryTasks {
 		m.items, m.loading, m.posts = nil, false, nil
 		return m.loadTasks()
-	}
-	if m.view.kind == entryActivity {
-		return m.loadActivity(refresh)
 	}
 	if !refresh {
 		m.items, m.loading, m.mainCur, m.posts, m.marked = nil, true, 0, nil, 0
@@ -687,10 +680,6 @@ func (m *Model) applyItems(v itemsMsg) tea.Cmd {
 		m.loading = false
 		return nil
 	}
-	if m.view.kind == entryActivity && v.refresh && !m.loading {
-		m.mergeActivity(v.items)
-		return nil
-	}
 	if v.refresh && !m.loading {
 		selected, newest := int64(0), int64(0)
 		if len(m.items) > 0 {
@@ -877,7 +866,7 @@ func (m *Model) rebuildSide() tea.Cmd {
 	if m.sideCur < len(m.side) {
 		cursor = m.side[m.sideCur]
 	}
-	m.side = []sideRow{{kind: entryInbox, label: "Inbox", unread: int64(m.inbox)}, {kind: entryActivity, label: "Activity"},
+	m.side = []sideRow{{kind: entryInbox, label: "Inbox", unread: int64(m.inbox)},
 		{kind: entryTasks, label: "Tasks", count: m.openTaskCount()}}
 	for _, sec := range buildSections(m.channels) {
 		folded := m.folded[sec.Key]
@@ -1006,8 +995,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.jumpUnread(1)
 	case actPrevUnread:
 		return m.jumpUnread(-1)
-	case actGoActivity:
-		return m.goView(view{kind: entryActivity})
 	case actGoInbox:
 		return m.goView(view{kind: entryInbox})
 	case actGoTasks:

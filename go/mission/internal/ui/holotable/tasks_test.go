@@ -572,7 +572,7 @@ func TestCountdownTicksOnlyWhileVisible(t *testing.T) {
 	ticks := 0
 	m.tick = func(time.Duration, func(time.Time) tea.Msg) tea.Cmd { ticks++; return nil }
 	m.ticking = false
-	press(m, "ga") // activity: no tick (the g itself was typed on tasks)
+	press(m, "gi") // the inbox: no tick (the g itself was typed on tasks)
 	ticks = 0
 	m.Update(taskTickMsg{})
 	if ticks != 0 {
@@ -649,10 +649,7 @@ func TestTaskFramesFit(t *testing.T) {
 		}
 		press(m, "?")
 		check("help")
-		press(m, "?", "ga")
-		check("activity")
-		press(m, "enter")
-		check("activity thread")
+		press(m, "?")
 	}
 }
 

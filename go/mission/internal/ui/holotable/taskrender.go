@@ -319,7 +319,7 @@ func (m *Model) chipsLine(chips []chip, w int) string {
 }
 
 // mainHeadLines is the main pane's header: board's header and tabs for the
-// tasks and activity views, else the channel title and topic; then a rule.
+// tasks view, else the channel title and topic; then a rule.
 func (m *Model) mainHeadLines(w int) []string {
 	focused := m.focus == PaneMain && m.mode == ModeNormal
 	var lines []string
@@ -339,13 +339,6 @@ func (m *Model) mainHeadLines(w int) []string {
 			lines = append(lines, fit(ansi.Truncate(tabs, lg.Width(both), "")+" "+chips, w))
 		} else {
 			lines = append(lines, tabs, chips)
-		}
-	case m.opened && m.view.kind == entryActivity:
-		lines = append(lines, m.headLine(w, "activity", "the latest across every channel", focused, m.errs[srcLive] == nil))
-		if len(m.actChips) > 0 {
-			lines = append(lines, m.chipsLine(m.actChips, w))
-		} else {
-			lines = append(lines, fit(" "+m.bFaint().Render("/ filters by from: label: text:"), w))
 		}
 	default:
 		title, sub := m.paneHead(w)

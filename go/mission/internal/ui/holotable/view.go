@@ -254,7 +254,7 @@ func (m *Model) composerBox(w int, body string, focused bool) []string {
 }
 
 // sidebarPane is Slack's left rail on its own background: the workspace and
-// the acting actor, then Inbox, Activity and the sections.
+// the acting actor, then Inbox, Tasks and the sections.
 func (m *Model) sidebarPane(w, h int) []string {
 	bg := m.pal.sideBg
 	focused := m.focus == PaneSidebar
@@ -303,8 +303,6 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		lead, label = " "+caret+" ", r.label
 	case entryInbox:
 		lead, label = "  @ ", r.label
-	case entryActivity:
-		lead, label = "  ≡ ", r.label
 	case entryTasks:
 		lead, label = "  ◉ ", r.label
 	default:
@@ -316,7 +314,7 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		style = m.pal.fg(m.pal.muted)
 	case r.unread > 0:
 		style = m.pal.fg(m.pal.bright).Bold(true)
-	case r.kind == entryInbox || r.kind == entryActivity || r.kind == entryTasks:
+	case r.kind == entryInbox || r.kind == entryTasks:
 		style = m.pal.fg(m.pal.text)
 	}
 	if selected {
@@ -352,8 +350,6 @@ func (m *Model) paneHead(w int) (string, string) {
 	switch m.view.kind {
 	case entryInbox:
 		title, sub = "@ Inbox", "mentions and follows"
-	case entryActivity:
-		title, sub = "≡ Activity", "newest messages in every channel"
 	default:
 		title = "# " + channelName(m.view.path)
 		if m.view.path != channelName(m.view.path) {
@@ -382,9 +378,6 @@ func (m *Model) placeholder() string {
 	}
 	if m.opened && m.view.kind == entryTasks {
 		return "start a task…"
-	}
-	if m.opened && m.view.kind == entryActivity {
-		return "start a thread…"
 	}
 	return "Open a channel to write"
 }
@@ -653,13 +646,11 @@ func (m *Model) repliesRule(n, w int) string {
 // roots: a day divider opens each day, the New divider sits above the first
 // root not seen when the channel opened, consecutive roots by one author
 // within groupWindow form a group (unless the first has replies), and a root with replies carries its
-// thread summary. Inbox and Activity rows name their channel.
+// thread summary. Inbox rows name their channel.
 func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 	switch {
 	case m.opened && m.view.kind == entryTasks:
 		return m.taskLines(w)
-	case m.opened && m.view.kind == entryActivity:
-		return m.activityLines(w)
 	case m.loading || !m.opened:
 		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("Loading…"), w)}, nil, 0, 1
 	case len(m.items) == 0:

@@ -559,19 +559,19 @@ func TestThreadGroupingAndThreadPane(t *testing.T) {
 		t.Fatal("a mention of another actor is not highlighted in the thread")
 	}
 
-	// enter on a reply (here in Activity) opens its thread with it selected.
-	selectSide(t, m, "Activity")
+	// enter on a reply (here in the Inbox) opens its thread with it selected.
+	selectSide(t, m, "Inbox")
 	press(m, "enter", "G")
-	for m.items[m.mainCur].msg.Re == 0 {
+	for m.items[m.mainCur].msg.Re == 0 && m.mainCur > 0 {
 		press(m, "k")
+	}
+	if m.items[m.mainCur].msg.Re == 0 {
+		t.Fatal("setup: the inbox holds no reply")
 	}
 	reply := m.items[m.mainCur].msg
 	press(m, "enter")
 	if len(m.thread) < 2 || m.thread[0].ID != reply.Re || m.thread[m.threadCur].ID != reply.ID {
 		t.Fatalf("enter on reply %d: thread root %v, selected %v", reply.ID, m.thread[0].ID, m.thread[m.threadCur].ID)
-	}
-	if !strings.Contains(threadColumn(m), "┃ captain-holotable-comms: It must fit") {
-		t.Fatalf("the quoted reply's quote line is missing:\n%s", threadColumn(m))
 	}
 }
 

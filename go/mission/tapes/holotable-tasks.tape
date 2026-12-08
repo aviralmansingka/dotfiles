@@ -1,5 +1,5 @@
-# Holotable tasks and activity: the Vercel board's task view over mission
-# steps, from the prototype's demo task source, and board's activity feed.
+# Holotable tasks: the Vercel board's task view over mission steps, from
+# the prototype's demo task source.
 # Render from go/mission:  vhs tapes/holotable-tasks.tape
 #
 # The demo task source changes a step on its own every
@@ -86,15 +86,7 @@ Sleep 2500ms
 Type "o"
 Sleep 2500ms
 
-# g a goes to activity: every channel, oldest at the top, following the
-# bottom; "in #ch" or "replied in #ch" on each header.
-Type "ga"
-Sleep 2000ms
-Screenshot tapes/out/holotable-tasks-activity.png
-Type "kk"
-Sleep 700ms
-Enter
-Sleep 2500ms
+# q closes the thread, then quits.
 Type "q"
 Sleep 600ms
 Type "q"

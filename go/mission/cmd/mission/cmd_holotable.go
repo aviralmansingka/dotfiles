@@ -23,16 +23,15 @@ import (
 
 const holotableHelp = `Holotable, the chat TUI over the same bus store:
   mission holotable [--as PROFILE] [--demo]   (alias: mission holo)
-      Slack-style: a sidebar of Inbox, Activity, Tasks, a Channels section
+      Slack-style: a sidebar of Inbox, Tasks, a Channels section
       and one section per repo (m/<repo>/<slug> shows as # <slug>) with
       unread badges; messages grouped by author with day and New dividers;
       thread summaries under roots; a thread flyout. Vim keys: j/k, gg/G,
       ctrl+d/u; tab or ctrl+h/l between panes; enter opens; za folds a
       section; ] and [ jump to the next and previous unread channel; t
-      toggles the thread; ga, gi and gt go to activity, the inbox and tasks;
-      ? lists every binding. Posts from other processes show live. Messages
-      drawn on screen in a channel advance your read position; activity and
-      tasks never do.
+      toggles the thread; gi and gt go to the inbox and tasks; ? lists
+      every binding. Posts from other processes show live. Messages drawn
+      on screen in a channel advance your read position; tasks never do.
       Tasks (gt) is the Vercel board's task view over mission steps: state
       tabs open waiting ready claimed blocked completed failed canceled all
       (h/l or 1-9), oldest first, with each step's state, id and title,
@@ -41,8 +40,6 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       or backspace removes the last. enter opens the task card (state,
       owner, for, needs, held, result, reason), board's actions (stubbed in
       this prototype), the event history, and o opens the step's thread.
-      Activity (ga) is every channel's newest messages, oldest at the top;
-      / filters with from: label: text:; enter opens a thread, o its channel.
       The task data is a prototype: only --demo has steps, from a demo
       source whose steps change on their own every
       $MISSION_DEMO_TASK_EVERY (default 20s).

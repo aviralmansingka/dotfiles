@@ -101,10 +101,10 @@ func TestBadgesInAvatarsStackAndSidebar(t *testing.T) {
 	if rows := sidebarRows(cmdr); rows[1] != "CO commander" {
 		t.Fatalf("commander's sidebar header %q", rows[1])
 	}
-	// Activity uses the same avatars.
-	press(m, "ga")
+	// The inbox uses the same avatars.
+	press(m, "gi")
 	if main := mainColumn(m); !strings.Contains(main, " J1   judge-bus-store-1  ") {
-		t.Fatalf("activity lacks the badge avatar:\n%s", main)
+		t.Fatalf("the inbox lacks the badge avatar:\n%s", main)
 	}
 }
 

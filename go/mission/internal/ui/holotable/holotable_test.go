@@ -221,7 +221,7 @@ func TestLayoutRegionsAndStatusBar(t *testing.T) {
 		t.Fatalf("second row %q: want the actor and the channel's counts", rows[1])
 	}
 	frame := strings.Join(rows, "\n")
-	for _, want := range []string{"@ Inbox", "≡ Activity", "▾ Channels", "# general", "# commander", "▾ dotfiles", "# bus-store", "# holotable-comms"} {
+	for _, want := range []string{"@ Inbox", "◉ Tasks", "▾ Channels", "# general", "# commander", "▾ dotfiles", "# bus-store", "# holotable-comms"} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("sidebar lacks %q:\n%s", want, frame)
 		}
@@ -393,10 +393,6 @@ func TestMovementWithinPanes(t *testing.T) {
 		t.Fatalf("gg in the sidebar opened %s", m.Location())
 	}
 	press(m, "j")
-	if m.Location() != "activity" {
-		t.Fatalf("j in the sidebar opened %s", m.Location())
-	}
-	press(m, "j")
 	if m.Location() != "tasks · open" {
 		t.Fatalf("j in the sidebar opened %s", m.Location())
 	}
@@ -510,7 +506,6 @@ func TestSidebarSections(t *testing.T) {
 		"AV aviral",
 		strings.Repeat("─", 29),
 		" @ Inbox",
-		" ≡ Activity",
 		" ◉ Tasks",
 		"",
 		"▾ Channels",
