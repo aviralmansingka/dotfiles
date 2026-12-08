@@ -23,14 +23,27 @@ import (
 
 const holotableHelp = `Holotable, the chat TUI over the same bus store:
   mission holotable [--as PROFILE] [--demo]   (alias: mission holo)
-      Slack-style: a sidebar of Inbox, Activity, a Channels section and one
-      section per repo (m/<repo>/<slug> shows as # <slug>) with unread
-      badges; messages grouped by author with day and New dividers; thread
-      summaries under roots; a thread flyout. Vim keys: j/k, gg/G,
+      Slack-style: a sidebar of Inbox, Activity, Tasks, a Channels section
+      and one section per repo (m/<repo>/<slug> shows as # <slug>) with
+      unread badges; messages grouped by author with day and New dividers;
+      thread summaries under roots; a thread flyout. Vim keys: j/k, gg/G,
       ctrl+d/u; tab or ctrl+h/l between panes; enter opens; za folds a
       section; ] and [ jump to the next and previous unread channel; t
-      toggles the thread; ? lists every binding. Posts from other processes
-      show live. Messages drawn on screen advance your read position.
+      toggles the thread; ga, gi and gt go to activity, the inbox and tasks;
+      ? lists every binding. Posts from other processes show live. Messages
+      drawn on screen in a channel advance your read position; tasks never
+      do.
+      Tasks (gt) is the Vercel board's task view over mission steps: state
+      tabs open waiting ready claimed blocked completed failed canceled all
+      (h/l or 1-9), oldest first, with each step's state, id and title,
+      holder and live lease countdown or other state fact, channel and age.
+      / filters with channel: label: owner: for: tokens shown as chips; x
+      or backspace removes the last. enter opens the task card (state,
+      owner, for, needs, held, result, reason), board's actions (stubbed in
+      this prototype), the event history, and o opens the step's thread.
+      The task data is a prototype: only --demo has steps, from a demo
+      source whose steps change on their own every
+      $MISSION_DEMO_TASK_EVERY (default 20s).
       Fold state is kept per actor in $MISSION_HOLOTABLE_STATE, else
       $XDG_STATE_HOME/mission/holotable.json (~/.local/state/mission/).
       --demo seeds a fresh temporary store (MISSION_BUS) and removes it on
@@ -100,18 +113,43 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 		return emit(nil, busCLIError(err))
 	}
 	defer s.Close()
+	var opts []holotable.Option
 	if a.Has("demo") {
 		if err := holotable.SeedDemo(ctx, s); err != nil {
 			return emit(nil, busCLIError(err))
 		}
+		tasks, err := holotable.SeedDemoTasks(ctx, s)
+		if err != nil {
+			return emit(nil, busCLIError(err))
+		}
+		every, err := demoTaskEvery()
+		if err != nil {
+			return emit(nil, err)
+		}
+		go tasks.Run(ctx, every)
+		opts = append(opts, holotable.WithTasks(tasks))
 	}
-	if err := holotable.Run(ctx, s, actor); err != nil {
+	if err := holotable.Run(ctx, s, actor, opts...); err != nil {
 		if signalled() || errors.Is(err, tea.ErrInterrupted) || errors.Is(err, tea.ErrProgramKilled) {
 			return 1
 		}
 		return emit(nil, err)
 	}
 	return 0
+}
+
+// demoTaskEvery is how often the demo task source changes a step:
+// $MISSION_DEMO_TASK_EVERY as a Go duration, else 20s.
+func demoTaskEvery() (time.Duration, error) {
+	v := os.Getenv("MISSION_DEMO_TASK_EVERY")
+	if v == "" {
+		return 20 * time.Second, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, mission.Problem("usage", "MISSION_DEMO_TASK_EVERY %q is not a positive duration such as 20s", v)
+	}
+	return d, nil
 }
 
 // setupDemo points MISSION_BUS at the demo store: demoBus when set, else a

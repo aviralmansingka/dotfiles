@@ -33,6 +33,26 @@ const (
 	actFold
 	actNextUnread
 	actPrevUnread
+	actGoActivity
+	actGoInbox
+	actGoTasks
+	actTabPrev
+	actTabNext
+	actTabN
+	actFilter
+	actUnchip
+	actGoLink
+	actClaim
+	actComplete
+	actRelease
+	actRenew
+	actFail
+	actBlock
+	actUnblock
+	actReopen
+	actAssign
+	actPool
+	actCancel
 )
 
 // Binding is one row of the keymap: a Bubbles key binding (keys plus help
@@ -72,6 +92,26 @@ var Keymap = []Binding{
 	bind("Channels", actFold, "za", "fold or unfold the sidebar section", "z a"),
 	bind("Channels", actNextUnread, "]", "next channel with unread", "]"),
 	bind("Channels", actPrevUnread, "[", "previous channel with unread", "["),
+	bind("Views", actGoActivity, "ga", "go to activity", "g a"),
+	bind("Views", actGoInbox, "gi", "go to the inbox", "g i"),
+	bind("Views", actGoTasks, "gt", "go to tasks", "g t"),
+	bind("Views", actFilter, "/", "filter tasks by tokens", "/"),
+	bind("Views", actUnchip, "x / backspace", "remove the last filter chip", "x", "backspace"),
+	bind("Views", actGoLink, "o", "open the task's thread", "o"),
+	bind("Tasks", actTabPrev, "h", "previous state tab", "h"),
+	bind("Tasks", actTabNext, "l", "next state tab", "l"),
+	bind("Tasks", actTabN, "1–9", "state tab by number, open to all", "1", "2", "3", "4", "5", "6", "7", "8", "9"),
+	bind("Task actions (prototype)", actClaim, "c", "claim", "c"),
+	bind("Task actions (prototype)", actComplete, "C", "complete…", "C"),
+	bind("Task actions (prototype)", actRelease, "r", "release", "r"),
+	bind("Task actions (prototype)", actRenew, "n", "renew the lease", "n"),
+	bind("Task actions (prototype)", actFail, "f", "fail…", "f"),
+	bind("Task actions (prototype)", actBlock, "b", "block for a person…", "b"),
+	bind("Task actions (prototype)", actUnblock, "u", "unblock", "u"),
+	bind("Task actions (prototype)", actReopen, "R", "reopen", "R"),
+	bind("Task actions (prototype)", actAssign, "a", "assign…", "a"),
+	bind("Task actions (prototype)", actPool, "p", "back to the pool", "p"),
+	bind("Task actions (prototype)", actCancel, "X", "cancel the task…", "X"),
 }
 
 // keyGroups lists the help groups in the order the overlay shows them.

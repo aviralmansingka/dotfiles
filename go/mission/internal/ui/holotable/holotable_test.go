@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
@@ -30,13 +31,16 @@ func tempStore(t *testing.T) bus.Store {
 // open builds a model on s at w x h and delivers its initial loads. The live
 // follow is off, since the port's Wait blocks; TestLivePost runs it. The fold
 // state goes to a per-test file unless the test chose one.
-func open(t *testing.T, s bus.Store, actor string, w, h int) *Model {
+func open(t *testing.T, s bus.Store, actor string, w, h int, opts ...Option) *Model {
 	t.Helper()
 	if os.Getenv(StateEnv) == "" {
 		t.Setenv(StateEnv, filepath.Join(t.TempDir(), "holotable.json"))
 	}
-	m := New(context.Background(), s, actor)
+	m := New(context.Background(), s, actor, opts...)
 	m.live = false
+	// The countdown's tick would sleep a second in drain and then schedule
+	// the next; tests deliver taskTickMsg themselves.
+	m.tick = func(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil }
 	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	drain(m, m.Init())
 	if err := m.Err(); err != nil {
@@ -101,6 +105,7 @@ func keyMsgs(k string) []tea.KeyPressMsg {
 		"enter":     {Code: tea.KeyEnter},
 		"esc":       {Code: tea.KeyEscape},
 		"down":      {Code: tea.KeyDown},
+		"backspace": {Code: tea.KeyBackspace},
 		"up":        {Code: tea.KeyUp},
 	}
 	if msg, ok := named[k]; ok {
@@ -392,7 +397,11 @@ func TestMovementWithinPanes(t *testing.T) {
 		t.Fatalf("j in the sidebar opened %s", m.Location())
 	}
 	press(m, "j")
-	if m.Location() != "activity" || m.side[m.sideCur].label != "Channels" {
+	if m.Location() != "tasks · open" {
+		t.Fatalf("j in the sidebar opened %s", m.Location())
+	}
+	press(m, "j")
+	if m.Location() != "tasks · open" || m.side[m.sideCur].label != "Channels" {
 		t.Fatalf("j onto the Channels section header opened %s", m.Location())
 	}
 	press(m, "j")
@@ -502,6 +511,7 @@ func TestSidebarSections(t *testing.T) {
 		strings.Repeat("─", 29),
 		" @ Inbox",
 		" ≡ Activity",
+		" ◉ Tasks",
 		"",
 		"▾ Channels",
 		"  # a/b/c/d/e",

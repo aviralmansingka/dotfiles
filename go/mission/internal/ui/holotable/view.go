@@ -44,6 +44,15 @@ func (m *Model) View() tea.View {
 func (m *Model) columns() (side, main, thread int) {
 	w := m.width
 	side = max(18, min(30, w/4))
+	if m.threadOpen && m.opened && m.view.kind == entryTasks {
+		// Board's task pane goes full width below 900px; here the card takes
+		// the whole main area when the list would be too narrow beside it.
+		if w-side < 100 {
+			return side, 0, w - side
+		}
+		thread = max(40, min(52, w*3/10))
+		return side, w - side - thread, thread
+	}
 	if m.threadOpen {
 		thread = max(22, min(48, w*3/10))
 		if w-side-thread < 28 {
@@ -57,10 +66,15 @@ func (m *Model) columns() (side, main, thread int) {
 // pane header and the composer.
 func (m *Model) listRows() int { return max(1, m.height-1-headRows-composerRows) }
 
+// mainRows is the height of the main list: the body less its header, which
+// grows by the tabs and chips rows, and the composer.
+func (m *Model) mainRows() int { return max(1, m.height-1-len(m.mainHead)-composerRows) }
+
 // sync sizes the viewports and the composer, renders each pane's lines from
 // the current state, and scrolls each so its cursor is visible. Update calls
 // it after every message, so scroll state never changes during View.
 func (m *Model) sync() {
+	m.at = now()
 	bodyH := max(0, m.height-1)
 	sideW, mainW, threadW := m.columns()
 
@@ -70,7 +84,11 @@ func (m *Model) sync() {
 	m.sideVP.SetContentLines(lines)
 	ensureVisible(&m.sideVP, start, end)
 
-	setSize(&m.mainVP, mainW, m.listRows())
+	if m.view.kind == entryTasks {
+		m.syncTaskRows()
+	}
+	m.mainHead = m.mainHeadLines(mainW)
+	setSize(&m.mainVP, mainW, m.mainRows())
 	lines, m.mainStarts, start, end = m.mainLines(mainW)
 	m.mainContent = lines
 	m.mainVP.SetContentLines(lines)
@@ -78,12 +96,20 @@ func (m *Model) sync() {
 
 	tw := max(0, threadW-1) // the thread pane's first column is its edge
 	setSize(&m.threadVP, tw, m.listRows())
-	lines, m.threadStarts, start, end = m.threadLines(tw)
-	m.threadText = lines
-	m.threadVP.SetContentLines(lines)
-	ensureVisible(&m.threadVP, start, end)
+	if m.view.kind == entryTasks {
+		m.threadText, m.threadStarts = m.detailLines(tw), nil
+		m.threadVP.SetContentLines(m.threadText)
+		m.detail.off = max(0, min(m.detail.off, len(m.threadText)-m.threadVP.Height()))
+		m.threadVP.SetYOffset(m.detail.off)
+	} else {
+		lines, m.threadStarts, start, end = m.threadLines(tw)
+		m.threadText = lines
+		m.threadVP.SetContentLines(lines)
+		ensureVisible(&m.threadVP, start, end)
+	}
 
 	m.composer.SetWidth(max(1, mainW-6))
+	m.filter.SetWidth(max(1, mainW-9))
 	m.composer.Placeholder = m.placeholder()
 
 	body, _ := m.helpBody()
@@ -131,14 +157,23 @@ func (m *Model) Render() string {
 	bodyH := max(0, m.height-1)
 	sideW, mainW, threadW := m.columns()
 	side := m.sidebarPane(sideW, bodyH)
-	main := m.mainPane(mainW, bodyH)
-	var thread []string
+	var main, thread []string
+	if mainW > 0 {
+		main = m.mainPane(mainW, bodyH)
+	}
 	if threadW > 0 {
-		thread = m.threadPane(threadW, bodyH)
+		if m.view.kind == entryTasks {
+			thread = m.taskPane(threadW, bodyH)
+		} else {
+			thread = m.threadPane(threadW, bodyH)
+		}
 	}
 	rows := make([]string, bodyH)
 	for i := range rows {
-		rows[i] = side[i] + main[i]
+		rows[i] = side[i]
+		if main != nil {
+			rows[i] += main[i]
+		}
 		if thread != nil {
 			rows[i] += thread[i]
 		}
@@ -270,6 +305,8 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		lead, label = "  @ ", r.label
 	case entryActivity:
 		lead, label = "  ≡ ", r.label
+	case entryTasks:
+		lead, label = "  ◉ ", r.label
 	default:
 		lead, label = "   ", r.label
 	}
@@ -279,7 +316,7 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		style = m.pal.fg(m.pal.muted)
 	case r.unread > 0:
 		style = m.pal.fg(m.pal.bright).Bold(true)
-	case r.kind == entryInbox || r.kind == entryActivity:
+	case r.kind == entryInbox || r.kind == entryActivity || r.kind == entryTasks:
 		style = m.pal.fg(m.pal.text)
 	}
 	if selected {
@@ -288,6 +325,9 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 	badge := ""
 	if r.unread > 0 {
 		badge = lg.NewStyle().Background(m.pal.badge).Foreground(m.pal.pillText).Bold(true).Render(fmt.Sprintf(" %d ", r.unread))
+	} else if r.count > 0 {
+		// Board's open-task count is plain text, not an unread pill.
+		badge = m.pal.fg(m.pal.muted).Render(fmt.Sprintf("%d ", r.count))
 	}
 	room := w - lg.Width(lead) - 1 // one column of right margin
 	if badge != "" {
@@ -338,20 +378,21 @@ func (m *Model) placeholder() string {
 	if m.opened && m.view.kind == entryChannel {
 		return "Message #" + channelName(m.view.path)
 	}
+	if m.opened && m.view.kind == entryTasks {
+		return "start a task…"
+	}
 	return "Open a channel to write"
 }
 
 // mainPane is the channel header, the message list, and the composer.
 func (m *Model) mainPane(w, h int) []string {
-	focused := m.focus == PaneMain && m.mode == ModeNormal
-	title, sub := m.paneHead()
-	lines := []string{
-		fit(" "+m.titleStyle(focused).Render(title), w),
-		fit(" "+m.pal.fg(m.pal.muted).Render(sub), w),
-		m.rule(w, focused),
+	lines := append([]string{}, m.mainHead...)
+	lines = append(lines, window(m.mainContent, m.mainVP, w, m.mainRows(), strings.Repeat(" ", w))...)
+	if m.mode == ModeFilter {
+		lines = append(lines, m.composerBox(w, m.filter.View(), true)...)
+	} else {
+		lines = append(lines, m.composerBox(w, m.composer.View(), m.mode == ModeInsert)...)
 	}
-	lines = append(lines, window(m.mainContent, m.mainVP, w, m.listRows(), strings.Repeat(" ", w))...)
-	lines = append(lines, m.composerBox(w, m.composer.View(), m.mode == ModeInsert)...)
 	return lines[:h]
 }
 
@@ -596,6 +637,8 @@ func (m *Model) repliesRule(n, w int) string {
 // thread summary. Inbox and Activity rows name their channel.
 func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 	switch {
+	case m.opened && m.view.kind == entryTasks:
+		return m.taskLines(w)
 	case m.loading || !m.opened:
 		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("Loading…"), w)}, nil, 0, 1
 	case len(m.items) == 0:
@@ -873,7 +916,7 @@ func firstLine(s string) string {
 // the identity and the hint stay whole.
 func (m *Model) statusBar(w int) string {
 	pillBg := m.pal.accent
-	if m.mode == ModeInsert {
+	if m.mode != ModeNormal {
 		pillBg = m.pal.insert
 	}
 	bar := lg.NewStyle().Background(m.pal.barBg).Foreground(m.pal.barFg)

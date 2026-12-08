@@ -11,6 +11,7 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
@@ -37,11 +38,15 @@ type Mode int
 const (
 	ModeNormal Mode = iota
 	ModeInsert
+	ModeFilter // typing a / filter
 )
 
 func (m Mode) String() string {
-	if m == ModeInsert {
+	switch m {
+	case ModeInsert:
 		return "INSERT"
+	case ModeFilter:
+		return "FILTER"
 	}
 	return "NORMAL"
 }
@@ -54,6 +59,7 @@ const (
 	entryChannel
 	entryGroup   // a section header (Channels, or a repo); folds
 	entryHeading // a blank line; never selected
+	entryTasks   // board's task view over mission steps
 )
 
 // sideRow is one sidebar line. Inbox, Activity, channels and section
@@ -66,6 +72,7 @@ type sideRow struct {
 	unread   int64
 	foldable bool // a section header
 	folded   bool
+	count    int // a plain count at the right edge (open tasks); 0 shows none
 }
 
 func (r sideRow) selectable() bool { return r.kind != entryHeading }
@@ -83,6 +90,8 @@ func (v view) Location() string {
 		return "inbox"
 	case entryActivity:
 		return "activity"
+	case entryTasks:
+		return "tasks"
 	case entryChannel:
 		return "#" + v.path
 	}
@@ -226,6 +235,37 @@ type Model struct {
 	// errs holds the last error of each source. An answer sets or clears only
 	// its own source, so a good thread load never hides a failed channel read.
 	errs [numSources]error
+
+	// The tasks view. tasks are the chips' matches in every state; the tab is
+	// applied as rows are drawn, since a lapsing lease moves a task between
+	// tabs with no event. allTasks feed the sidebar count and the needs.
+	tasksSrc      TaskSource
+	tasks         []Task
+	allTasks      []Task
+	tasksLoaded   bool
+	taskTab       int
+	taskChips     []chip
+	taskRows      []Task // the tab's rows, settled by sync
+	taskSel       string // the selected task's id
+	detail        taskDetail
+	tasksSeqDone  int
+	detailSeqDone int
+	tasksVersion  int64
+	// ticking is set while the one countdown tick is pending; tick makes it,
+	// and tests swap in a recorder.
+	ticking bool
+	tick    func(time.Duration, func(time.Time) tea.Msg) tea.Cmd
+
+	// The / filter input.
+	filter textinput.Model
+	// wantSel selects a root when a channel opens from a link; wantOpen also
+	// opens its thread.
+	wantSel  int64
+	wantOpen bool
+	// mainHead is the main pane's header lines, settled by sync.
+	mainHead []string
+	// at is the clock sync read, so every countdown in a frame agrees.
+	at time.Time
 }
 
 // source names who owns an error shown in the status bar.
@@ -238,6 +278,8 @@ const (
 	srcLive
 	srcRead
 	srcState
+	srcTasks
+	srcDetail
 	numSources
 )
 
@@ -254,9 +296,14 @@ func (m *Model) Err() error {
 // New builds the model for actor over s. It touches no store and no file:
 // Init loads the fold state, the sidebar, and the first view, #general when
 // it exists, and starts following the store.
-func New(ctx context.Context, s bus.Store, actor string) *Model {
+func New(ctx context.Context, s bus.Store, actor string, opts ...Option) *Model {
 	m := &Model{ctx: ctx, store: s, actor: actor, live: true, width: 80, height: 24, dark: true,
-		focus: PaneMain, folded: map[string]bool{}, mainRowLines: 3, seenSet: map[int64]bool{}}
+		focus: PaneMain, folded: map[string]bool{}, mainRowLines: 3, seenSet: map[int64]bool{}, tick: tea.Tick}
+	m.filter = textinput.New()
+	m.filter.Prompt = "/ "
+	for _, o := range opts {
+		o(m)
+	}
 	m.statePath, m.errs[srcState] = StatePath()
 	m.sideVP, m.mainVP, m.threadVP = viewport.New(), viewport.New(), viewport.New()
 	m.composer = textarea.New()
@@ -271,10 +318,10 @@ func New(ctx context.Context, s bus.Store, actor string) *Model {
 }
 
 // Run opens the holotable on the terminal until the user quits or ctx ends.
-func Run(ctx context.Context, s bus.Store, actor string) error {
+func Run(ctx context.Context, s bus.Store, actor string, opts ...Option) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // ends the pending Wait before the caller closes the store
-	_, err := tea.NewProgram(New(ctx, s, actor), tea.WithContext(ctx)).Run()
+	_, err := tea.NewProgram(New(ctx, s, actor, opts...), tea.WithContext(ctx)).Run()
 	return err
 }
 
@@ -291,12 +338,18 @@ func (m *Model) setPalette(dark bool) {
 	st.Focused.Prompt = lg.NewStyle().Foreground(m.pal.insert)
 	st.Blurred.Prompt = lg.NewStyle().Foreground(m.pal.faint)
 	m.composer.SetStyles(st)
+	fs := textinput.DefaultStyles(dark)
+	fs.Cursor.Blink = false
+	fs.Focused.Prompt = lg.NewStyle().Foreground(m.pal.insert)
+	fs.Focused.Text = lg.NewStyle().Foreground(m.pal.text)
+	fs.Focused.Placeholder = lg.NewStyle().Foreground(m.pal.muted)
+	m.filter.SetStyles(fs)
 }
 
 // Init asks the terminal for its background, loads the fold state, and reads
 // the store's head, which starts the first loads and the live follow.
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, m.loadState(), m.start())
+	return tea.Batch(tea.RequestBackgroundColor, m.loadState(), m.start(), m.loadTasks(), m.watchTasks())
 }
 
 func (m *Model) start() tea.Cmd {
@@ -367,6 +420,10 @@ func (m *Model) loadSidebar() tea.Cmd {
 func (m *Model) loadItems(refresh bool) tea.Cmd {
 	if !m.opened {
 		return nil
+	}
+	if m.view.kind == entryTasks {
+		m.items, m.loading, m.posts = nil, false, nil
+		return m.loadTasks()
 	}
 	if !refresh {
 		m.items, m.loading, m.mainCur, m.posts, m.marked = nil, true, 0, nil, 0
@@ -461,6 +518,9 @@ func groupThreads(msgs []bus.Message, actor string) []item {
 // loadThread reads the thread of the selected main-pane message.
 func (m *Model) loadThread() tea.Cmd {
 	m.thread, m.threadCur, m.threadID = nil, 0, 0
+	if m.view.kind == entryTasks {
+		return m.loadDetail()
+	}
 	if !m.threadOpen || len(m.items) == 0 {
 		return nil
 	}
@@ -486,6 +546,9 @@ func (m *Model) readThread(refresh bool) tea.Cmd {
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
 	m.sync()
+	if tick := m.startTick(); tick != nil {
+		cmd = tea.Batch(cmd, tick)
+	}
 	if m.observe() {
 		m.sync() // an "N new" count changed with what was just seen
 	}
@@ -497,6 +560,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
+	if cmd, ok := m.updateTasks(msg); ok {
+		return cmd
+	}
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = v.Width, v.Height
@@ -616,6 +682,17 @@ func (m *Model) applyItems(v itemsMsg) tea.Cmd {
 				break
 			}
 		}
+		if m.wantSel != 0 {
+			for i, it := range m.items {
+				if it.msg.ID == m.wantSel {
+					m.mainCur = i
+				}
+			}
+			if m.wantOpen {
+				m.threadOpen, m.focus = true, PaneThread
+			}
+			m.wantSel, m.wantOpen = 0, false
+		}
 	}
 	return m.loadThread()
 }
@@ -724,7 +801,8 @@ func (m *Model) rebuildSide() tea.Cmd {
 	if m.sideCur < len(m.side) {
 		cursor = m.side[m.sideCur]
 	}
-	m.side = []sideRow{{kind: entryInbox, label: "Inbox", unread: int64(m.inbox)}, {kind: entryActivity, label: "Activity"}}
+	m.side = []sideRow{{kind: entryInbox, label: "Inbox", unread: int64(m.inbox)}, {kind: entryActivity, label: "Activity"},
+		{kind: entryTasks, label: "Tasks", count: m.openTaskCount()}}
 	for _, sec := range buildSections(m.channels) {
 		folded := m.folded[sec.Key]
 		m.side = append(m.side, sideRow{kind: entryHeading},
@@ -769,7 +847,8 @@ func (m *Model) rowOf(kind entryKind, path string) int {
 // openView shows v in the main pane and moves the sidebar cursor to it. A
 // channel in a folded section stays listed while it is open.
 func (m *Model) openView(v view) tea.Cmd {
-	m.view, m.opened = v, true
+	m.setView(v)
+	m.opened = true
 	m.rebuildSide()
 	m.sideCur = m.rowOf(v.kind, v.path)
 	return m.loadItems(false)
@@ -778,6 +857,9 @@ func (m *Model) openView(v view) tea.Cmd {
 // key applies one key press. Insert mode hands keys to the composer, and the
 // help overlay swallows keys it does not use; ctrl+c quits from anywhere.
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
+	if m.mode == ModeFilter {
+		return m.filterKey(msg)
+	}
 	if m.mode == ModeInsert {
 		switch {
 		case key.Matches(msg, binding(actQuit).Binding):
@@ -841,6 +923,26 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.jumpUnread(1)
 	case actPrevUnread:
 		return m.jumpUnread(-1)
+	case actGoActivity:
+		return m.goView(view{kind: entryActivity})
+	case actGoInbox:
+		return m.goView(view{kind: entryInbox})
+	case actGoTasks:
+		return m.goView(view{kind: entryTasks})
+	case actTabPrev:
+		m.setTab(m.taskTab - 1)
+	case actTabNext:
+		m.setTab(m.taskTab + 1)
+	case actTabN:
+		m.setTab(int(msg.Code - '1'))
+	case actFilter:
+		return m.startFilter()
+	case actUnchip:
+		return m.removeChip()
+	case actGoLink:
+		return m.goLink()
+	case actClaim, actComplete, actRelease, actRenew, actFail, actBlock, actUnblock, actReopen, actAssign, actPool, actCancel:
+		m.taskAction(act)
 	case actDown:
 		return m.moveBy(1)
 	case actUp:
@@ -858,6 +960,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) panes() []Pane {
+	if _, mainW, _ := m.columns(); m.threadOpen && mainW == 0 {
+		return []Pane{PaneSidebar, PaneThread}
+	}
 	if m.threadOpen {
 		return []Pane{PaneSidebar, PaneMain, PaneThread}
 	}
@@ -891,6 +996,13 @@ func (m *Model) open() tea.Cmd {
 		}
 		m.focus = PaneMain
 	case PaneMain:
+		if m.view.kind == entryTasks {
+			if len(m.taskRows) == 0 {
+				return nil
+			}
+			m.threadOpen, m.focus = true, PaneThread
+			return m.loadDetail()
+		}
 		if len(m.items) == 0 {
 			return nil
 		}
@@ -967,6 +1079,9 @@ func (m *Model) halfPage() int {
 	case PaneMain:
 		return max(1, m.mainVP.Height()/2/max(1, m.mainRowLines))
 	case PaneThread:
+		if m.view.kind == entryTasks {
+			return max(1, m.threadVP.Height()/2)
+		}
 		return max(1, m.threadVP.Height()/2/3)
 	}
 	return max(1, m.sideVP.Height()/2)
@@ -1001,15 +1116,22 @@ func (m *Model) moveBy(delta int) tea.Cmd {
 		if r.kind == entryGroup || r.view() == m.view {
 			return nil // a section header only folds; it opens no view
 		}
-		m.view = r.view()
+		m.setView(r.view())
 		return m.loadItems(false)
 	case PaneMain:
+		if m.view.kind == entryTasks {
+			return m.moveTask(delta)
+		}
 		before := m.mainCur
 		m.mainCur = clampMove(m.mainCur, delta, len(m.items))
 		if m.mainCur != before {
 			return m.loadThread()
 		}
 	case PaneThread:
+		if m.view.kind == entryTasks {
+			m.detail.off = max(0, m.detail.off+delta)
+			return nil
+		}
 		m.threadCur = clampMove(m.threadCur, delta, len(m.thread))
 	}
 	return nil
@@ -1019,6 +1141,9 @@ func (m *Model) moveBy(delta int) tea.Cmd {
 func (m *Model) Location() string {
 	if !m.opened {
 		return "loading…"
+	}
+	if m.view.kind == entryTasks {
+		return "tasks · " + taskTabs[m.taskTab]
 	}
 	return m.view.Location()
 }
