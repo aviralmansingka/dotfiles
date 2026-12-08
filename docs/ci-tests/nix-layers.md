@@ -77,18 +77,6 @@ the same flake and print the same one-line notice.
 `layers` reads `scripts/nix-profile-dump homelab devbox` and one evaluation
 of `fleet.layers.{workstation,control-plane}.x86_64-linux`:
 
-- **(1) Homelab unchanged.** The homelab dump equals
-  `tests/nix-baseline/remote.json` plus the S02 additions (package
-  `google-cloud-sdk`, minus the `.agents/skills/terminal-browser` link), the
-  S04 rename of the session variable `FLEET_PROFILE` to `FLEET_HOST_CLASS`
-  (same value, `remote`), the S05 removal of the `stow` package, the S06
-  browser (package `chromium` for `google-chrome`, the session variable
-  `CHROME_PATH`, core's package `playwright-mcp`) and the dotLinks, and
-  nothing else. The dotLinks are the homelab's
-  `fleet.links` targets the baseline lacks, read by evaluation, so they are
-  not listed in the script. `approved-deltas.json` must approve exactly that
-  for `homelab`. The rest of the delta is pinned in the script; a step that
-  changes the homelab on purpose re-baselines it and updates the pin.
 - **(2) Packages.** The devbox package set equals the homelab's minus the
   control-plane packages: those in `fleet.layers.control-plane` and not in
   `fleet.layers.workstation`. The list is derived, never written down.
@@ -223,12 +211,11 @@ home-manager, and sops-nix inputs come from `flake.lock`. Evaluation uses
 `--no-write-lock-file` and never writes `flake.lock`.
 
 In CI, the `nix-tests` job runs this suite. It installs Nix with flakes
-enabled (`cachix/install-nix-action`) and runs
-`scripts/nix-profile-dump --check tests/nix-baseline` first. Any PR that
-changes what an output deploys must therefore update `tests/nix-baseline`
-or approve the delta in the same PR. The job runs when the diff touches
-`nix/**`, the flake, the baselines, the rex stub, or a repo path the flake
-reads (see the `# Paths:` header).
+enabled (`cachix/install-nix-action`). The job runs when the diff touches
+`nix/**`, the flake, the rex stub, or a repo path the flake reads (see the
+`# Paths:` header). (1), which held the homelab to the migration-era
+baseline, is retired with those baselines; the numbering of (2) to (4)
+is kept.
 
 ## Runtime and SLA
 
@@ -240,7 +227,7 @@ run also fetches the flake inputs, and the step timeout is 600 s.
 ## Coverage result
 
 `core`: 16/16 pass: 4 core checks for each of 2 systems, 4 drvPaths, and 4
-subsets. `layers`: 15/15 pass: 2 for (1), 1 for (2), 6 for (3), 5 for (4).
+subsets. `layers`: 12/12 pass: 1 for (2), 6 for (3), 5 for (4).
 `fleet`: 15/15 pass on the S04 tree: 1 for (F1), 2 for (F2), 2 for (F3), 1
 for (F4), 9 for (F5). `pi`: 20/20 on the S05 tree, 5 per output (P1, P2, P3
 ×3). `links`: 29/29 on the S06 tree: 9 for (L1), 2 for (L2), 4 for (L3), 1

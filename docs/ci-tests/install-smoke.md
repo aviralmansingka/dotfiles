@@ -64,8 +64,7 @@ One run takes well under 1 s. The SLA is 60 s; a longer run fails.
   each link leads, is `scripts/test-nix-layers.sh links`; whether a switch
   activates is a live check on each host.
 - **Coverage is per directory.** A package directory with one dotLink passes
-  even if a file in it is never linked; `nix-layers` and the profile
-  baselines (`tests/nix-baseline`) carry the per-file set.
+  even if a file in it is never linked; `nix-layers` carries the per-file rules.
 - **Intentional nvim root entries.** Core links `.markdownlint-cli2.yaml`
   into the `$HOME` root on purpose: markdownlint-cli2 picks up
   `~/.markdownlint-cli2.yaml` as the default config for every project, and
