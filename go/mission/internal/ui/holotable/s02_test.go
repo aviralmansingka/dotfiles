@@ -195,8 +195,9 @@ func TestUnreadCountsAndReadingToTheBottom(t *testing.T) {
 	if m.Location() != "#general" {
 		t.Fatalf("opened %s", m.Location())
 	}
-	if row, _ := sideLine(m, "# ops"); !strings.HasSuffix(row, " 15") {
-		t.Fatalf("ops row %q: want 15 unread", row)
+	// The badge counts unread roots only (C01): 13, not the 15 messages.
+	if row, _ := sideLine(m, "# ops"); !strings.HasSuffix(row, " 13") {
+		t.Fatalf("ops row %q: want 13 unread roots", row)
 	}
 	if row, _ := sideLine(m, "# general"); strings.ContainsAny(row, "0123456789") {
 		t.Fatalf("general row %q shows unread for the actor's own post", row)
@@ -216,42 +217,23 @@ func TestUnreadCountsAndReadingToTheBottom(t *testing.T) {
 	if shown == 0 || shown >= root.ID {
 		t.Fatalf("after opening, read position %d: want past the roots on screen, before %d", shown, root.ID)
 	}
-	if n := channelUnread(t, s, "aviral", "ops"); n == 15 || n == 0 {
-		t.Fatalf("unread after opening: %d", n)
-	}
 
-	// G jumps over roots never drawn: they stay unread.
+	// G reads every root it passes, drawn or not (C01); the unseen replies
+	// do not hold the position back, so it reaches the newest message.
 	press(m, "G")
-	if got := readPosition(t, s, "aviral", "ops"); got != shown {
-		t.Fatalf("G over undrawn roots moved the position from %d to %d", shown, got)
+	if got := readPosition(t, s, "aviral", "ops"); got != last.ID {
+		t.Fatalf("after G: position %d, want %d", got, last.ID)
 	}
-	// Walking down draws every root; the thread with replies stays unread
-	// until its replies are shown.
-	press(m, "gg")
-	for range len(m.items) {
-		press(m, "j")
+	if row, _ := sideLine(m, "# ops"); strings.ContainsAny(row, "0123456789") {
+		t.Fatalf("ops row %q: replies are not channel unread", row)
 	}
-	if got := readPosition(t, s, "aviral", "ops"); got != root.ID {
-		t.Fatalf("after drawing every root: position %d, want the last root %d", got, root.ID)
-	}
-	if n := channelUnread(t, s, "aviral", "ops"); n != 2 {
-		t.Fatalf("unread with two unseen replies: %d", n)
-	}
-	if row, _ := sideLine(m, "# ops"); !strings.HasSuffix(row, " 2") {
-		t.Fatalf("ops row %q: want the 2 unseen replies", row)
-	}
+	// The thread still says its replies are new until they are drawn.
 	if !strings.Contains(mainColumn(m), "2 new") {
 		t.Fatalf("the root with unseen replies does not say so:\n%s", mainColumn(m))
 	}
 	press(m, "enter")
-	if n := channelUnread(t, s, "aviral", "ops"); n != 0 {
-		t.Fatalf("unread after reading the thread: %d", n)
-	}
-	if got := readPosition(t, s, "aviral", "ops"); got != last.ID {
-		t.Fatalf("read position %d, want %d (the newest reply)", got, last.ID)
-	}
-	if row, _ := sideLine(m, "# ops"); strings.ContainsAny(strings.TrimPrefix(row, "▌"), "0123456789") {
-		t.Fatalf("ops row %q still counts unread", row)
+	if strings.Contains(mainColumn(m), "2 new") {
+		t.Fatalf("the replies were drawn but still count as new:\n%s", mainColumn(m))
 	}
 	_ = ctx
 
@@ -306,42 +288,34 @@ func readStore(t *testing.T) (bus.Store, bus.Message, []bus.Message) {
 	return s, root, replies
 }
 
-// (a) A channel whose only unread messages are replies in an old thread is
-// not marked by opening it; the thread says how many replies are new; the
-// replies count as read once the thread pane shows them.
+// (a) Replies are not channel unread (C01): a channel whose only unread
+// messages are replies in an old thread has no badge; opening it advances
+// the position past them, while the thread says how many are new until the
+// thread pane draws them.
 func TestUnseenRepliesKeepAnOldThreadUnread(t *testing.T) {
 	s, root, replies := readStore(t)
 	m := open(t, s, "aviral", 160, 45)
-	if row, _ := sideLine(m, "# old"); !strings.HasSuffix(row, " 2") {
-		t.Fatalf("old row %q: want 2 unread", row)
+	if row, _ := sideLine(m, "# old"); strings.ContainsAny(row, "0123456789") {
+		t.Fatalf("old row %q: replies alone are not channel unread", row)
 	}
-	press(m, "]") // #old comes first in tree order
-	if m.Location() != "#old" {
-		t.Fatalf("] opened %s", m.Location())
+	selectSide(t, m, "# old")
+	press(m, "enter")
+	if m.Location() != "#old" || m.items[m.mainCur].msg.ID != root.ID {
+		t.Fatalf("at %s on %d, want #old on the thread with unseen replies %d", m.Location(), m.items[m.mainCur].msg.ID, root.ID)
 	}
-	if m.items[m.mainCur].msg.ID != root.ID {
-		t.Fatalf("cursor on %d, want the thread with unseen replies %d", m.items[m.mainCur].msg.ID, root.ID)
-	}
-	if got := readPosition(t, s, "aviral", "old"); got != root.ID+1 {
-		t.Fatalf("opening #old moved the position to %d", got)
+	if got := readPosition(t, s, "aviral", "old"); got != replies[1].ID {
+		t.Fatalf("opening #old: position %d, want past the replies at %d", got, replies[1].ID)
 	}
 	main := mainColumn(m)
 	if !strings.Contains(main, "2 replies  2 new") || strings.Contains(main, " New ") {
 		t.Fatalf("the old thread is not marked as having new replies:\n%s", main)
 	}
-	if row, _ := sideLine(m, "# old"); !strings.HasSuffix(row, " 2") {
-		t.Fatalf("old row %q after opening: want 2", row)
-	}
 	press(m, "enter")
-	if got := readPosition(t, s, "aviral", "old"); got != replies[1].ID {
-		t.Fatalf("after the thread pane showed the replies: position %d, want %d", got, replies[1].ID)
-	}
 	if strings.Contains(mainColumn(m), "2 new") {
 		t.Fatal("the new-reply count stayed after the replies were shown")
 	}
 	// A reply arriving in the open thread is shown, and its count clears in
-	// the same frame even while the channel has older unseen messages.
-	// An unseen reply in another thread holds the position back.
+	// the same frame; an unseen reply in another thread stays new.
 	other := post(t, s, bus.PostInput{Channel: "old", Author: "aviral/judge", Text: "another thread"})
 	post(t, s, bus.PostInput{Re: other.ID, Author: "aviral/judge", Text: "unseen elsewhere"})
 	post(t, s, bus.PostInput{Re: root.ID, Author: "aviral/trooper", Text: "live into the open thread"})
@@ -367,34 +341,41 @@ func TestUnseenRepliesKeepAnOldThreadUnread(t *testing.T) {
 	}
 }
 
-// (b) Showing a channel that fits marks its roots, never its unseen
-// replies; a sidebar hover marks nothing until the channel is drawn.
+// (b) Hover does not mark (C01): moving the sidebar cursor previews a
+// channel and marks nothing; enter, or moving focus into the main pane,
+// opens it, and from then on what is drawn is read.
 func TestHoverAndFittingChannels(t *testing.T) {
-	s, root, _ := readStore(t)
+	s, root, replies := readStore(t)
 	m := open(t, s, "aviral", 160, 45)
 	selectSide(t, m, "# general")
-	m.Update(keyMsgs("j")[0]) // hover #old: its read is pending
-	if got := readPosition(t, s, "aviral", "old"); got != root.ID+1 {
-		t.Fatalf("hovering #old moved its position to %d before it loaded", got)
+	press(m, "j", "j") // hover #old, then #small
+	if m.Location() != "#small" || !strings.Contains(mainColumn(m), "small two") {
+		t.Fatalf("hovering did not preview #small: %s", m.Location())
 	}
-	_, cmd := m.Update(keyMsgs("j")[0]) // on to #small before #old ever loads
-	drain(m, cmd)
 	if got := readPosition(t, s, "aviral", "old"); got != root.ID+1 {
 		t.Fatalf("hovering past #old moved its position to %d", got)
 	}
-	// #small fits and has only roots: drawn, it is read.
-	if m.Location() != "#small" || channelUnread(t, s, "aviral", "small") != 0 {
-		t.Fatalf("at %s, #small unread %d: a drawn channel of roots should be read", m.Location(), channelUnread(t, s, "aviral", "small"))
+	if n := channelUnread(t, s, "aviral", "small"); n != 2 {
+		t.Fatalf("a hovered #small was marked: unread %d", n)
 	}
-	// #old fits too, but its new replies are not on screen.
-	press(m, "k")
-	if m.Location() != "#old" || channelUnread(t, s, "aviral", "old") != 2 {
-		t.Fatalf("at %s, #old unread %d: want 2, its replies unseen", m.Location(), channelUnread(t, s, "aviral", "old"))
+	press(m, "enter") // open it: what is drawn is read
+	if m.focus != PaneMain || channelUnread(t, s, "aviral", "small") != 0 {
+		t.Fatalf("after enter: focus %s, #small unread %d", m.focus, channelUnread(t, s, "aviral", "small"))
+	}
+	// Focus moving into the main pane opens a previewed channel too.
+	selectSide(t, m, "# old")
+	if got := readPosition(t, s, "aviral", "old"); got != root.ID+1 {
+		t.Fatalf("hovering #old moved its position to %d", got)
+	}
+	press(m, "ctrl+l")
+	if got := readPosition(t, s, "aviral", "old"); got != replies[1].ID {
+		t.Fatalf("after focusing #old: position %d, want %d", got, replies[1].ID)
 	}
 }
 
-// (c) A live reply into an old thread is not read on arrival, even with the
-// channel's bottom on screen; a live root that is drawn is.
+// (c) A live reply into an old thread is not seen on arrival: the thread
+// says "1 new" until its replies are drawn, but it does not hold the
+// channel's position (C01); a live root that is drawn is read.
 func TestLiveReplyIntoAnOldThreadStaysUnread(t *testing.T) {
 	s := tempStore(t)
 	root := post(t, s, bus.PostInput{Channel: "general", Author: "aviral/captain", Text: "first thread"})
@@ -403,26 +384,25 @@ func TestLiveReplyIntoAnOldThreadStaysUnread(t *testing.T) {
 	if channelUnread(t, s, "aviral", "general") != 0 || !m.mainVP.AtBottom() {
 		t.Fatal("setup: #general should be read with its bottom on screen")
 	}
-	before := readPosition(t, s, "aviral", "general")
 	reply := post(t, s, bus.PostInput{Re: root.ID, Author: "aviral/judge", Text: "a late reply"})
 	drain(m, func() tea.Msg { return liveMsg{head: reply.ID} })
-	if got := readPosition(t, s, "aviral", "general"); got != before {
-		t.Fatalf("a live reply moved the position from %d to %d", before, got)
-	}
 	if !strings.Contains(mainColumn(m), "1 new") {
 		t.Fatalf("the thread does not show its new reply:\n%s", mainColumn(m))
 	}
+	if row, _ := sideLine(m, "# general"); strings.ContainsAny(row, "0123456789") {
+		t.Fatalf("general row %q counts a reply as channel unread", row)
+	}
 	newRoot := post(t, s, bus.PostInput{Channel: "general", Author: "aviral/judge", Text: "a live root"})
 	drain(m, func() tea.Msg { return liveMsg{head: newRoot.ID} })
-	if got := readPosition(t, s, "aviral", "general"); got != before {
-		t.Fatalf("a drawn root after an unseen reply moved the position to %d", got)
-	}
-	if channelUnread(t, s, "aviral", "general") != 2 {
-		t.Fatalf("unread %d, want the reply and the root", channelUnread(t, s, "aviral", "general"))
-	}
-	press(m, "gg", "enter") // show the reply: now everything is seen
 	if got := readPosition(t, s, "aviral", "general"); got != newRoot.ID {
-		t.Fatalf("after showing the reply: position %d, want %d", got, newRoot.ID)
+		t.Fatalf("a drawn live root: position %d, want %d", got, newRoot.ID)
+	}
+	if !strings.Contains(mainColumn(m), "1 new") {
+		t.Fatal("the unseen reply stopped counting as new")
+	}
+	press(m, "gg", "enter") // show the reply
+	if strings.Contains(mainColumn(m), "1 new") {
+		t.Fatalf("the drawn reply still counts as new:\n%s", mainColumn(m))
 	}
 }
 

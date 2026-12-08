@@ -393,6 +393,10 @@ func TestMovementWithinPanes(t *testing.T) {
 		t.Fatalf("gg in the sidebar opened %s", m.Location())
 	}
 	press(m, "j")
+	if m.Location() != "threads" {
+		t.Fatalf("j in the sidebar opened %s", m.Location())
+	}
+	press(m, "j")
 	if m.Location() != "tasks · open" {
 		t.Fatalf("j in the sidebar opened %s", m.Location())
 	}
@@ -506,6 +510,7 @@ func TestSidebarSections(t *testing.T) {
 		"AV aviral",
 		strings.Repeat("─", 29),
 		" @ Inbox",
+		" ↳ Threads",
 		" ◉ Tasks",
 		"",
 		"▾ Channels",

@@ -325,6 +325,8 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		lead, label = " "+caret+" ", r.label
 	case entryInbox:
 		lead, label = "  @ ", r.label
+	case entryThreads:
+		lead, label = "  ↳ ", r.label
 	case entryTasks:
 		lead, label = "  ◉ ", r.label
 	default:
@@ -336,7 +338,7 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		style = m.pal.fg(m.pal.muted)
 	case r.unread > 0:
 		style = m.pal.fg(m.pal.bright).Bold(true)
-	case r.kind == entryInbox || r.kind == entryTasks:
+	case r.kind == entryInbox || r.kind == entryThreads || r.kind == entryTasks:
 		style = m.pal.fg(m.pal.text)
 	}
 	if selected {
@@ -372,6 +374,8 @@ func (m *Model) paneHead(w int) (string, string) {
 	switch m.view.kind {
 	case entryInbox:
 		title, sub = "@ Inbox", "mentions and follows"
+	case entryThreads:
+		title, sub = "↳ Threads", "replies in threads you follow or posted in"
 	default:
 		title = "# " + channelName(m.view.path)
 		if m.view.path != channelName(m.view.path) {
@@ -407,7 +411,9 @@ func (m *Model) placeholder() string {
 // mainPane is the channel header, the message list, and the composer.
 func (m *Model) mainPane(w, h int) []string {
 	lines := append([]string{}, m.mainHead...)
-	lines = append(lines, window(m.mainContent, m.mainVP, w, m.mainRows(), strings.Repeat(" ", w))...)
+	list := window(m.mainContent, m.mainVP, w, m.mainRows(), strings.Repeat(" ", w))
+	m.arrivalPill(list, len(m.arrivedMain), w)
+	lines = append(lines, list...)
 	if m.mode == ModeFilter {
 		lines = append(lines, m.composerBox(w, m.filter.View(), true)...)
 	} else {
@@ -438,12 +444,28 @@ func (m *Model) threadPane(w, h int) []string {
 	}
 	lines = m.padHead(lines, inner)
 	lines = append(lines, m.rule(inner, focused))
-	lines = append(lines, window(m.threadText, m.threadVP, inner, m.listRows(), strings.Repeat(" ", inner))...)
+	list := window(m.threadText, m.threadVP, inner, m.listRows(), strings.Repeat(" ", inner))
+	m.arrivalPill(list, len(m.arrivedThread), inner)
+	lines = append(lines, list...)
 	lines = append(lines, m.composerBox(inner, m.pal.fg(m.pal.muted).Render("Reply…"), false)...)
 	for i := range lines {
 		lines[i] = edge + lines[i]
 	}
 	return lines[:h]
+}
+
+// arrivalPill sets "↓ N new" at the right of a list's last row when n live
+// posts arrived below the visible rows; G or scrolling clears it.
+func (m *Model) arrivalPill(list []string, n, w int) {
+	if n == 0 || len(list) == 0 {
+		return
+	}
+	pill := lg.NewStyle().Background(m.pal.newLine).Foreground(m.pal.pillText).Bold(true).Render(fmt.Sprintf(" ↓ %d new ", n))
+	if lg.Width(pill)+1 > w {
+		return
+	}
+	last := len(list) - 1
+	list[last] = fit(ansi.Truncate(list[last], w-lg.Width(pill)-1, ""), w-lg.Width(pill)-1) + pill + " "
 }
 
 // look is how one message is drawn.

@@ -295,6 +295,7 @@ func (m *Model) setView(v view) {
 		m.mainCur = 0 // another view's cursor; the selected task's id wins
 	}
 	m.view = v
+	m.engaged = false // a preview until the actor opens it
 	m.mode = ModeNormal
 	m.filter.Blur()
 }
