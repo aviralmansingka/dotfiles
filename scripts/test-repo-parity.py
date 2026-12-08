@@ -30,6 +30,7 @@ stow package (Claude Code uninstalled from every host); the P3 notion-cli
 behavior matrix was removed with pi/bin/notion-cli in the dead-code cleanup.
 """
 
+import os
 import re
 import shlex
 import subprocess
@@ -118,7 +119,16 @@ def check_skills_store(root: Path, tracked: set):
     elif (root / rel).exists():
         problems.append(f"FAIL {rel}: present on disk but not tracked; delete it")
 
-    # (b) repo-owned skills: every tracked skill dir keeps name==dirname.
+    # (b) no tracked symlink in the store: an app-managed link to an
+    # absolute install path dangles on every other host and flaps in
+    # auto-commits. Ignore it in .gitignore instead.
+    for t in sorted(tracked):
+        if t.startswith("agents/.agents/skills/") and (root / t).is_symlink():
+            problems.append(f"FAIL {t}: tracked symlink into "
+                            f"{os.readlink(root / t)!r}; skills must be repo "
+                            f"content - gitignore app-managed links")
+
+    # (c) repo-owned skills: every tracked skill dir keeps name==dirname.
     repo_skills = _repo_skill_dirs(tracked)
     if not repo_skills:
         problems.append("FAIL agents/.agents/skills/: no tracked repo-owned "
@@ -160,12 +170,6 @@ NON_PACKAGE_DIRS = {
 # tree. doc -> {ref: reason}. Remove an entry when the doc stops referencing
 # it (stale entries fail).
 UPSTREAM_DOC_REFS = {
-    "AGENTS.md": {
-        "agents/.agents/skills/terminal-browser": (
-            "tracked symlink into the terminal-browser app dist "
-            "(~/.local/share), not repo content; dangles in CI"
-        ),
-    },
     "docs/pi-live-config.md": {
         "docs/cli.md": "upstream pi package's installed docs/, not this repo's docs/",
         "docs/configuration.md": "upstream pi package's installed docs/",
@@ -420,8 +424,15 @@ def _negative_skills_cases():
         (root / "skills-lock.json").write_text("{}\n")
         tracked.add("skills-lock.json")
 
+    def tracked_symlink(root, tracked):
+        link = root / "agents" / ".agents" / "skills" / "app-linked"
+        link.symlink_to("/opt/homebrew/Caskroom/app/0.0.0/skills/app-linked")
+        tracked.add("agents/.agents/skills/app-linked")
+
     return [("skills: frontmatter name mismatch", name_mismatch,
              "frontmatter name is"),
+            ("skills: tracked symlink in the store", tracked_symlink,
+             "tracked symlink into"),
             ("skills: skills-lock.json returns", lock_returns,
              "tracked again")]
 
