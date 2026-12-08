@@ -62,5 +62,3 @@ keys.txt
 # Python virtualenvs (uv projects keep theirs in-tree)
 .venv/
 
-# TB URL Router build output (scripts/install-tb-router rebuilds it)
-/macos/tb-url-router/build/
