@@ -240,8 +240,7 @@ func (s *App) replayEdit(r *mission.Record, tx pendingEdit) error {
 }
 
 // repair replays an interrupted step edit, re-admits attempt projections the
-// ledger lost, reconciles an active attempt whose process is gone, and rewrites
-// the commit point.
+// ledger lost, and rewrites the commit point.
 func (s *App) repair(h string) (mission.Record, error) {
 	var r mission.Record
 	p, e := s.Repo.EditPath(h)
@@ -282,10 +281,6 @@ func (s *App) repair(h string) (mission.Record, error) {
 	default:
 		return r, e
 	}
-	// A dead attempt keeps its step unclosable until something ends it, so
-	// repair reconciles one whose process is gone and whose stream is quiet. A
-	// live process is never touched. Nothing to re-admit and nothing to
-	// reconcile leaves the record exactly as repair found it.
 	rec, e := s.update(h, func(r *mission.Record) error {
 		if e := requireOpen(*r); e != nil {
 			return e
@@ -294,7 +289,7 @@ func (s *App) repair(h string) (mission.Record, error) {
 		if e != nil {
 			return e
 		}
-		if adopted == 0 && s.reconcileAttempts(r) == 0 {
+		if adopted == 0 {
 			return mission.ErrNoWrite
 		}
 		return nil

@@ -137,7 +137,7 @@ func TestCheckBindingKeepsItsPolicyOrder(t *testing.T) {
 func TestTheCoreBindsAndRefusesByTheCatalogMachine(t *testing.T) {
 	s, h := fixture(t)
 	s.Catalog = fakeCatalog{machine: "other-host"}
-	c, e := s.claim(h, "scout", "session-other", t.TempDir(), false)
+	c, e := s.claim(h, "", runSpec{Actor: "scout", SessionID: "session-other", Cwd: t.TempDir()})
 	must(t, e)
 	r, e := s.load(h)
 	must(t, e)

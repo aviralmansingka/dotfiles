@@ -104,7 +104,7 @@ func contextOf(r mission.Record) contextView {
 // file, and the injected context. Everything here is computed from the record as
 // it stands, so a replayed attach after a re-claim names the new attempt, and a
 // report the seat sends names an attempt the ledger lists.
-func (s *App) emitClaim(r mission.Record, a mission.Attempt, token string) (mission.Claim, error) {
+func (s *App) emitClaim(r mission.Record, a mission.Attempt) (mission.Claim, error) {
 	listed := listedAttempt(r)
 	if listed == nil || listed.ID != a.ID {
 		return mission.Claim{}, mission.Problem("stale_attempt", "attempt %s is not the attempt the ledger lists", a.ID)
@@ -124,11 +124,11 @@ func (s *App) emitClaim(r mission.Record, a mission.Attempt, token string) (miss
 	}
 	artifact := filepath.Join(d, filepath.FromSlash(a.Artifact))
 	return mission.Claim{
-		Handle: r.Handle, Step: st, Attempt: a, Token: token,
+		Handle: r.Handle, Step: st, Attempt: a,
 		Context: text, Driver: driverLines(r),
 		Environment: map[string]string{
-			"MISSION_VAULT": s.Repo.VaultPath(), "MISSION_HANDLE": r.Handle, "MISSION_ATTEMPT": listed.ID,
-			"MISSION_TOKEN": token, "MISSION_ARTIFACT": artifact, "MISSION_BRIEF": brief, "MISSION_STEP": a.Step,
+			"MISSION_VAULT": s.Repo.VaultPath(), "MISSION_HANDLE": r.Handle, "MISSION_RUN": listed.ID, "MISSION_ATTEMPT": listed.ID,
+			"MISSION_ARTIFACT": artifact, "MISSION_BRIEF": brief, "MISSION_STEP": a.Step,
 		},
 	}, nil
 }

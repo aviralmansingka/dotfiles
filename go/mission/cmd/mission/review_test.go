@@ -14,7 +14,7 @@ func pendingFixture(t *testing.T) (*App, string, mission.Claim, mission.Record) 
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	result(t, s, c, "First evidence\n")
-	r, e := s.finish(h, c.Attempt.ID, c.Token, false, "", false, 0)
+	r, e := s.finish(h, c.Attempt.ID, false, "")
 	must(t, e)
 	return s, h, c, r
 }
@@ -24,7 +24,7 @@ func TestDecisionNeedsNoRevision(t *testing.T) {
 	// The worker keeps working while the owner reads: every hook advances the
 	// ledger. A revision the owner read is stale by the time of the decision.
 	for i := 0; i < 3; i++ {
-		_, e := s.hook(h, c.Attempt.ID, c.Token, mission.Event{ID: mission.UID("event-"), Type: "tool-end", Tool: "bash"})
+		_, e := s.hook(h, c.Attempt.ID, mission.Event{ID: mission.UID("event-"), Type: "tool-end", Tool: "bash"})
 		must(t, e)
 	}
 	out, e := s.decide(decisionRequest{Handle: h, Decision: "accept", Note: "Reviewed the evidence", Actor: "aviral"})
@@ -36,7 +36,7 @@ func TestDecisionNeedsNoRevision(t *testing.T) {
 
 func TestDecisionRetriesOnceOnRevisionConflict(t *testing.T) {
 	s, h, _, r := pendingFixture(t)
-	_, e := s.hook(h, r.State.Attempts[0].ID, r.State.Attempts[0].TokenHash, mission.Event{})
+	_, e := s.hook(h, r.State.Attempts[0].ID, mission.Event{})
 	if e == nil {
 		t.Fatal("wrong token accepted")
 	}

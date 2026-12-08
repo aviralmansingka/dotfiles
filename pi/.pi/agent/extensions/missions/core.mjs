@@ -273,7 +273,7 @@ export function trooperReport(message) {
  *  on this list, so that line retries. A hook is dropped by the same rule as a
  *  report: an attempt the ledger stopped listing cannot take either one, and
  *  retrying it forever is how a wedged outbox held every later event. */
-export const DROPPABLE_EVENT_CODES = new Set(["event_conflict", "stale_attempt", "attempt_terminal", "closed", "not_found", "invalid_handle"]);
+export const DROPPABLE_EVENT_CODES = new Set(["event_conflict", "stale_attempt", "claim_lost", "attempt_terminal", "closed", "not_found", "invalid_handle"]);
 export function droppableEventError(message) {
   return DROPPABLE_EVENT_CODES.has(/^([a-z_]+): /.exec(String(message ?? ""))?.[1] ?? "");
 }
@@ -677,10 +677,6 @@ export class MissionBridge {
   }
   async settled(ctx, event) {
     await this.record(ctx, { type: "agent-settled", summary: "Pi run settled", quiescent: quiescent(event, ctx) });
-    const current = await this.current(ctx);
-    if (current?.attempt?.status === "reported" && quiescent(event, ctx)) {
-      return this.call(["settle", this.hint.handle, "--attempt", current.attempt.id, "--session-id", ctx.sessionManager.getSessionId()], this.hint.token);
-    }
   }
   /** The mux this session runs in: Rex, which names its session and block.
    *  Seating is the CLI's call, so this only says which. */
@@ -940,7 +936,7 @@ export class MissionBridge {
     const a = (r.state.attempts || []).find(x => x.id === attempt) || current.attempt;
     return { handle, status:r.state.status, attempt: attempt, attempt_status:a.status, step:a.step, checkpoint:r.state.pending_checkpoint,
       progress:a.progress?.at(-1), verification:a.verifications?.at(-1),
-      message: p.action === "finish" || p.action === "fail" ? "Completion reported. Ownership remains until the turn settles; checks and checkpoints still apply." : undefined };
+      message: p.action === "finish" ? "Checks passed; the step is complete." : p.action === "fail" ? "The step is failed and the claim released." : undefined };
   }
 }
 

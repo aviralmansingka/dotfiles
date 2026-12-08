@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/bus/bustest"
@@ -148,5 +149,27 @@ func TestPostIsAtomic(t *testing.T) {
 		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(&n); err != nil || n != 0 {
 			t.Fatalf("%s rows = %d, %v", table, n, err)
 		}
+	}
+}
+
+func TestHeartbeatKeepsTheLatestBeatPerRun(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "bus.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, ok, err := s.LastBeat(ctx, "attempt-a"); ok || err != nil {
+		t.Fatalf("no beat yet: %v %v", ok, err)
+	}
+	first := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	for _, at := range []time.Time{first, first.Add(time.Minute)} {
+		if err := s.Beat(ctx, "attempt-a", at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, ok, err := s.LastBeat(ctx, "attempt-a")
+	if err != nil || !ok || !got.Equal(first.Add(time.Minute)) {
+		t.Fatalf("last beat %v %v %v", got, ok, err)
 	}
 }

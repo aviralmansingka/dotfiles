@@ -63,10 +63,6 @@ func nextCommand(r mission.Record) *string {
 		line := decisionLine(r.Handle, pr.ID, "accept", "")
 		return &line
 	}
-	if a, e := mission.FindAttempt(&r.State, r.State.Active); e == nil && a.Status == "reported" {
-		line := "mission finish " + r.Handle
-		return &line
-	}
 	return nil
 }
 

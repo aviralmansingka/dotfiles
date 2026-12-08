@@ -35,18 +35,33 @@ const help = `mission — work that survives the agent
       A check written advisory:<check> runs and records its verdict and log
       but never blocks the step; a cmd: tool that is not found is inconclusive
   mission checks                          List registered check presets
-  mission verify [REPO/SLUG]               Run checks for the current attempt context
-  mission claim REPO/SLUG --agent scout    Claim a research step; returns token
-  mission pickup --repo dotfiles --agent scout   Claim ready research work
+  mission verify [REPO/SLUG]               Run checks for the current run context
+  mission claim REPO/SLUG [STEP] [--agent NAME] [--take]
+      Hold a step. A claim never expires: it is live while its run heartbeats
+      (or its pid lives on this host), stale once the beats stop, unknown when
+      it never beat, released after complete, fail, or release. A live claim
+      is refused naming its holder; a stale one is taken over and the takeover
+      is recorded on the old run; an unknown one needs --take
+  mission heartbeat [REPO/SLUG]            Beat for $MISSION_RUN; claim_lost if
+                                           another run took the step
+  mission complete REPO/SLUG STEP [--evidence REF]... [--note TEXT] [--cwd DIR]
+      Run the step's declared checks; complete only if every required one
+      passes. A failure is logged on the run and the claim is kept. Without a
+      claim this is the owner's direct path
+  mission release REPO/SLUG [STEP] [--note TEXT]
+  mission fail REPO/SLUG [STEP] --note TEXT
+  mission pickup --repo dotfiles --agent scout   Claim the next ready step
   mission run REPO/SLUG --agent worker --cwd WORKTREE -- COMMAND ARGS...
+      Claims, heartbeats while the child lives, completes on a clean exit,
+      and releases a claim whose process exits without completing
   mission workspace REPO/SLUG [--base main] [--root PATH | --cwd EXISTING_WORKTREE]
   mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE
-      --workspace ID --pane ID             Private token in MISSION_TOKEN
+      --workspace ID --pane ID
   mission progress REPO/SLUG --status working --summary TEXT --event-id ID
       [--actor TROOPER] [--next TEXT] [--blocker TEXT]
       [--evidence artifacts/001/result.md]
                                            --actor also records one trooper
-                                           report on the attempt
+                                           report on the run
   mission plan REPO/SLUG [--mux rex]       Read-only launch description: army
       session and window labels, captain argv and brief, worktree, ack token
   mission deploy REPO/SLUG [--mux rex]     Seat the mission: army session, its
@@ -56,17 +71,8 @@ const help = `mission — work that survives the agent
       seats exist. It never replaces the reserved launch intent
   mission launch REPO/SLUG --release --launch-id ID
                                            Drop a failed launch intent
-  mission settle REPO/SLUG --session-id ID  Settle a reported Pi attempt after idle
-  mission hook agent-start --session-id ID --event-id ID
-  mission finish [REPO/SLUG] | fail [REPO/SLUG] --note TEXT
-  mission finish|fail REPO/SLUG --owner [--attempt ID] [--note TEXT] [--actor NAME]
-      [--cwd DIR]  Owner closes the active attempt with no token, from any host;
-      finish still runs the step's checks (in --cwd when given), fail needs --note.
-      Owner commands refuse to run inside an attempt (MISSION_TOKEN/ATTEMPT set)
-  mission record REPO/SLUG STEP --evidence REF [--evidence REF]... --note TEXT
-      [--cwd DIR] [--actor NAME]           Owner records a step done outside the
-      runner: REF is a PR URL, commit SHA, or vault path. No claim or token; the
-      step's checks run in --cwd (default: the registered checkout)
+  mission finish|record|abandon            Deprecated: complete and release.
+      --owner and MISSION_TOKEN are accepted and ignored for one release
   mission ask REPO/SLUG --text TEXT [--step S02] [--attempt ID] [--kind decision]
                                            One durable question for the commander
   mission ask --list REPO/SLUG             Pending and delivered asks
@@ -79,13 +85,8 @@ const help = `mission — work that survives the agent
   mission review reopen REPO/SLUG [C01] --note TEXT
       Rebind a review after its evidence changed
   mission retry REPO/SLUG | repair REPO/SLUG
-                                           Repair replays an edit, re-admits an
-      orphaned attempt, and ends one whose process is gone and whose session
-      file and event stream stayed quiet for ten minutes
-  mission abandon REPO/SLUG --attempt ID --note TEXT [--owner]
-                                           End an attempt whose process is gone;
-                                           no attempt token, refuses a live one.
-      --owner also releases one on another host or with unknown liveness
+                                           Retry reopens a failed step; repair
+      replays an interrupted step edit and re-admits orphaned runs
   mission close REPO/SLUG [--note TEXT] [--force]
                                            Retire the record; refuses open work
   mission demo --vault ./demo-vault         Seed isolated, simulated records
@@ -99,10 +100,8 @@ All data commands return one JSON envelope. No command specified: list missions.
 --json guarantees JSON on stdout, even in a terminal, and disables prompts.
 With --json, ui/render return the underlying mission records (use --handle
 to select one). Human terminal rendering requires ui/render without --json.
-Hook context: MISSION_HANDLE, MISSION_ATTEMPT, MISSION_TOKEN, MISSION_VAULT.
+Hook context: MISSION_HANDLE, MISSION_RUN, MISSION_VAULT.
 The run wrapper supplies these plus MISSION_ARTIFACT, MISSION_BRIEF, MISSION_STEP.
-Every emitted context names the attempt the ledger lists now: attach returns it
-as context and driver, and show renders both for each turn.
 Use --kind implementation for writers; run requires an existing linked worktree.
 `
 
@@ -123,7 +122,7 @@ func emit(v any, e error) int {
 		switch key {
 		case "usage", "invalid_handle", "not_found", "invalid_mission", "invalid_slug":
 			code = 2
-		case "busy", "checkpoint_pending", "review_pending", "step_blocked", "worktree_busy":
+		case "busy", "claim_held", "claim_unknown", "checkpoint_pending", "review_pending", "step_blocked", "worktree_busy":
 			code = 3
 		}
 	} else {
@@ -252,6 +251,12 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 		return cmdHook(a, s)
 	case "finish", "fail":
 		return cmdFinish(cmd, a, s)
+	case "complete":
+		return cmdComplete(a, s)
+	case "release":
+		return cmdRelease(a, s)
+	case "heartbeat":
+		return cmdHeartbeat(a, s)
 	case "ask":
 		return cmdAsk(a, s)
 	case "checkpoint":

@@ -29,13 +29,13 @@ func TestRecordStepsFromEvidenceThenAcceptCheckpoint(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(checkout, "built"), []byte("ok"), 0600))
 	pr := "https://github.com/aviralmansingka/dotfiles/pull/647"
 
-	_, e := s.record(h, "S02", []string{pr}, "Shipped in the PR", "", "owner")
+	_, e := s.complete(h, "S02", completeReq{Evidence: []string{pr}, Note: "Shipped in the PR", Cwd: "", Actor: "owner"})
 	wantCode(t, e, "step_blocked")
 	if !strings.Contains(e.Error(), "S01") {
 		t.Fatalf("refusal must name the missing step: %v", e)
 	}
 
-	out, e := s.record(h, "S01", []string{pr, "abc1234"}, "Built outside the runner", "", "owner")
+	out, e := s.complete(h, "S01", completeReq{Evidence: []string{pr, "abc1234"}, Note: "Built outside the runner", Cwd: "", Actor: "owner"})
 	must(t, e)
 	if out.Status != "succeeded" || out.Checks != "nonempty-artifact: passed, cmd:test -f built: passed" {
 		t.Fatalf("recorded S01: %+v", out)
@@ -44,7 +44,7 @@ func TestRecordStepsFromEvidenceThenAcceptCheckpoint(t *testing.T) {
 	must(t, e)
 	a, e := mission.FindAttempt(&r.State, out.Attempt)
 	must(t, e)
-	if a.Execution != recordExecution || a.PID != 0 || a.SessionID != "" || a.TokenHash != "" || a.Agent != "owner" || r.State.Steps["S01"].Status != "passed" || r.State.Active != "" {
+	if a.Execution != recordExecution || a.PID != 0 || a.SessionID != "" || a.Agent != "owner" || r.State.Steps["S01"].Status != "passed" || r.State.Active != "" {
 		t.Fatalf("record attempt: %+v state %+v", a, r.State)
 	}
 	p, e := s.path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
@@ -55,18 +55,18 @@ func TestRecordStepsFromEvidenceThenAcceptCheckpoint(t *testing.T) {
 		t.Fatalf("artifact misses the evidence: %s", b)
 	}
 
-	again, e := s.record(h, "S01", []string{pr}, "Again", "", "owner")
+	again, e := s.complete(h, "S01", completeReq{Evidence: []string{pr}, Note: "Again", Cwd: "", Actor: "owner"})
 	must(t, e)
 	if !again.Already || again.Attempt != out.Attempt {
 		t.Fatalf("a repeat record must report the earlier attempt: %+v", again)
 	}
 
-	out, e = s.record(h, "S02", []string{pr}, "Shipped in the PR", "", "owner")
+	out, e = s.complete(h, "S02", completeReq{Evidence: []string{pr}, Note: "Shipped in the PR", Cwd: "", Actor: "owner"})
 	must(t, e)
 	if out.Status != "succeeded" || out.PendingReview == nil || out.PendingReview.ID != "C01" {
 		t.Fatalf("S02 must open C01: %+v", out)
 	}
-	_, e = s.record(h, "S03", []string{pr}, "Tidied", "", "owner")
+	_, e = s.complete(h, "S03", completeReq{Evidence: []string{pr}, Note: "Tidied", Cwd: "", Actor: "owner"})
 	wantCode(t, e, "step_blocked")
 	if !strings.Contains(e.Error(), "C01") {
 		t.Fatalf("refusal must name the pending review: %v", e)
@@ -78,32 +78,39 @@ func TestRecordStepsFromEvidenceThenAcceptCheckpoint(t *testing.T) {
 	}
 }
 
-func TestRecordFailingCheckFailsTheAttempt(t *testing.T) {
+func TestOwnerCompleteFailingCheckKeepsTheClaim(t *testing.T) {
 	s, h, checkout := recordFixture(t, "cmd:test -f built")
-	out, e := s.record(h, "S01", []string{"abc1234"}, "Built", "", "owner")
+	out, e := s.complete(h, "S01", completeReq{Evidence: []string{"abc1234"}, Note: "Built", Cwd: "", Actor: "owner"})
 	wantCode(t, e, "checks_failed")
 	r, e := s.load(h)
 	must(t, e)
 	a, e := mission.FindAttempt(&r.State, out.Attempt)
 	must(t, e)
-	if a.Status != "failed" || r.State.Steps["S01"].Status != "failed" || r.State.Active != "" || len(a.Verifications) != 1 || a.Verifications[0].Results[1].Verdict != "failed" || len(a.Verifications[0].Results[1].Evidence) == 0 {
+	if a.Status != "running" || r.State.Active != a.ID || len(a.Verifications) != 1 || a.Verifications[0].Results[1].Verdict != "failed" || len(a.Verifications[0].Results[1].Evidence) == 0 {
 		t.Fatalf("failed record: %+v", a)
 	}
 
 	must(t, os.WriteFile(filepath.Join(checkout, "built"), []byte("ok"), 0600))
-	out, e = s.record(h, "S01", []string{"abc1234"}, "Built after the fix", "", "owner")
+	again, e := s.complete(h, "S01", completeReq{Evidence: []string{"def5678"}, Note: "Built after the fix", Actor: "owner"})
 	must(t, e)
-	if out.Status != "succeeded" {
-		t.Fatalf("a failed step can be recorded again: %+v", out)
+	if again.Status != "succeeded" || again.Attempt != out.Attempt {
+		t.Fatalf("the kept claim completes once its checks pass: %+v", again)
 	}
 }
 
-func TestRecordRefusedWhileAnotherAttemptIsActive(t *testing.T) {
+func TestCompleteOnAHeldStepCompletesTheHoldingRun(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
-	_, e := s.record(h, "S01", []string{"abc1234"}, "Done elsewhere", "", "owner")
-	wantCode(t, e, "busy")
-	if !strings.Contains(e.Error(), c.Attempt.ID) || !strings.Contains(e.Error(), "mission abandon "+h+" --attempt "+c.Attempt.ID+" --owner") {
-		t.Fatalf("refusal must name the attempt and its release: %v", e)
+	_, e := s.complete(h, "S01", completeReq{Run: "attempt-someone-else"})
+	wantCode(t, e, "not_found")
+	out, e := s.complete(h, "S01", completeReq{Evidence: []string{"abc1234"}, Note: "Done elsewhere", Actor: "owner"})
+	must(t, e)
+	if out.Attempt != c.Attempt.ID || out.Status != "succeeded" {
+		t.Fatalf("complete must close the holding run: %+v", out)
+	}
+	b, e := os.ReadFile(s.Artifacts(c))
+	must(t, e)
+	if !strings.Contains(string(b), "- abc1234") {
+		t.Fatalf("evidence missing from the artifact: %s", b)
 	}
 }

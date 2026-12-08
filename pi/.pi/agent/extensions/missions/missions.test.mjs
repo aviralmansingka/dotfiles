@@ -305,13 +305,8 @@ test("existing session attaches, reports progress via CLI, and resumes across re
   await b.end(f.ctx,{messages:[{role:"assistant",stopReason:"stop"}]});
   assert.equal((await b.current(f.ctx)).attempt.status,"running");
   await b.action(f.ctx,{action:"finish",summary:"Ready for review"});
-  await b.settled(f.ctx,{aborted:true,outcome:"aborted"});
-  assert.equal((await b.current(f.ctx)).attempt.status,"reported");
-  await b.end(f.ctx,{messages:[{role:"assistant",stopReason:"stop"}]});
-  assert.equal((await b.current(f.ctx)).attempt.status,"reported");
-  await b.settled(f.ctx,{aborted:false,outcome:"completed"});
   let r=await b.call(["show",f.handle]);
-  assert.equal(r.state.status,"waiting");assert.equal(r.state.pending_checkpoint,"C01");assert.equal(r.state.attempts[0].process_exited,false);
+  assert.equal(r.state.status,"waiting");assert.equal(r.state.pending_checkpoint,"C01");assert.equal(r.state.attempts[0].status,"succeeded");assert.ok(!r.state.attempts[0].process_exited);
   assert.equal(readFileSync(join(f.vault,"6_missions",f.handle,r.state.attempts[0].transcript),"utf8"),readFileSync(f.file,"utf8"));
   await assert.rejects(b.action(f.ctx,{action:"next"}),/review_pending/);
   await b.call(["checkpoint",f.handle,"--id","C01","--decision","accept","--human","--actor","fixture-user","--note","Reviewed","--revision",String(r.state.revision)]);
@@ -592,13 +587,12 @@ test("the tool call that sets an item aside succeeds and carries one line",needs
   await events.session_shutdown({},ctx);
 });
 
-test("failed checks retain ownership and successful correction settles it",needsCLI,async t=>{
+test("failed checks retain ownership and a corrected finish completes",needsCLI,async t=>{
   const f=await fixture(t);const c=await f.bridge.action(f.ctx,{action:"attach",handle:f.handle});
-  await f.bridge.action(f.ctx,{action:"finish"});
-  await assert.rejects(f.bridge.settled(f.ctx,{aborted:false,outcome:"completed"}),/missing_artifact/);
+  await assert.rejects(f.bridge.action(f.ctx,{action:"finish"}),/missing_artifact/);
   assert.equal((await f.bridge.current(f.ctx)).attempt.id,c.attempt);
   writeFileSync(c.artifact,"Corrected output");
-  await f.bridge.settled(f.ctx,{aborted:false,outcome:"completed"});
+  await f.bridge.action(f.ctx,{action:"finish"});
   const r=await f.bridge.call(["show",f.handle]);assert.equal(r.state.attempts[0].status,"succeeded");assert.equal(r.state.status,"ready");
 });
 
@@ -1170,7 +1164,7 @@ async function loadFactory() {
   return imported.default || imported;
 }
 
-test("Pi factory callbacks use final settlement and block only finish at a review",needsCLI,async t=>{
+test("Pi factory callbacks complete on finish and block only finish at a review",needsCLI,async t=>{
   const f=await fixture(t,true);
   f.env.PI_SUBAGENT_AGENT="mission-worker";
   const factory=await loadFactory();
@@ -1190,10 +1184,9 @@ test("Pi factory callbacks use final settlement and block only finish at a revie
   await events.tool_execution_end({toolName:"write",toolCallId:"write-call",isError:false},ctx);
   await tools.mission.execute("finish-call",{action:"finish",summary:"Ready"},null,null,ctx);
   await events.agent_end({messages:[{role:"assistant",stopReason:"stop"}]},ctx);
-  assert.equal((await f.bridge.call(["show",f.handle])).state.attempts[0].status,"reported");
   await events.agent_before_settle({outcome:"completed"},ctx);
   await events.agent_settled({aborted:false},ctx);
-  const r=await f.bridge.call(["show",f.handle]);assert.equal(r.state.pending_checkpoint,"C01");assert.equal(r.state.attempts[0].settled,true);
+  const r=await f.bridge.call(["show",f.handle]);assert.equal(r.state.pending_checkpoint,"C01");assert.equal(r.state.attempts[0].status,"succeeded");
   // A waiting review holds progression, not tools. Status decides, not the
   // active attempt: no attempt is active, yet every worker tool still passes.
   assert.equal(await events.tool_call({toolName:"bash"},ctx),undefined);

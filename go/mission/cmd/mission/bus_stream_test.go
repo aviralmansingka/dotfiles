@@ -34,6 +34,16 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(execute(argv))
 	}
+	if os.Getenv("MISSION_BUS") == "" {
+		dir, err := os.MkdirTemp("", "mission-bus-")
+		if err != nil {
+			panic(err)
+		}
+		os.Setenv("MISSION_BUS", filepath.Join(dir, "bus.db"))
+		code := m.Run()
+		os.RemoveAll(dir)
+		os.Exit(code)
+	}
 	os.Exit(m.Run())
 }
 

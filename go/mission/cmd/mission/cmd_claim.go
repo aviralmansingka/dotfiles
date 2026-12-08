@@ -1,18 +1,16 @@
 package main
 
 import (
-	"os"
-
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
 )
 
 func cmdClaim(a platform.Args, s *App) (any, error) {
-	return s.claim(a.At(1), a.Get("agent"), a.Get("session-id"), a.Get("cwd"), false)
+	return s.claim(a.At(1), a.At(2), runSpec{Actor: platform.Fallback(a.Get("agent"), defaultActor()), SessionID: a.Get("session-id"), Cwd: a.Get("cwd"), Take: a.Has("take")})
 }
 
 func cmdPickup(a platform.Args, s *App) (any, error) {
-	return s.pickup(a.Get("repo"), a.Get("agent"), a.Get("session-id"), a.Get("cwd"))
+	return s.pickup(a.Get("repo"), a.Get("agent"))
 }
 
 func cmdWorkspace(a platform.Args, s *App) (any, error) {
@@ -20,12 +18,12 @@ func cmdWorkspace(a platform.Args, s *App) (any, error) {
 }
 
 func cmdAttach(a platform.Args, s *App) (any, error) {
-	return s.attach(a.At(1), mission.PiAttachment{SessionID: a.Get("session-id"), SessionFile: a.Get("session-file"), Cwd: a.Get("cwd"), Workspace: a.Get("workspace"), Pane: a.Get("pane"), Agent: a.Get("agent"), LaunchID: a.Get("launch-id"), Token: platform.Fallback(a.Get("token"), os.Getenv("MISSION_TOKEN"))})
+	return s.attach(a.At(1), mission.PiAttachment{SessionID: a.Get("session-id"), SessionFile: a.Get("session-file"), Cwd: a.Get("cwd"), Workspace: a.Get("workspace"), Pane: a.Get("pane"), Agent: a.Get("agent"), LaunchID: a.Get("launch-id")})
 }
 
 func cmdLaunch(a platform.Args, s *App) (any, error) {
 	if a.Has("release") {
-		return s.release(a.At(1), a.Get("launch-id"))
+		return s.releaseLaunch(a.At(1), a.Get("launch-id"))
 	}
 	if a.Has("ack") {
 		return s.ack(a.At(1))

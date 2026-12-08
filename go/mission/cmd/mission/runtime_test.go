@@ -15,42 +15,24 @@ import (
 // nesting depth (state.md nests it under attempts, the attempt note does not).
 var reportsKey = regexp.MustCompile(`(?m)^\s*reports:`)
 
-func TestPiTurnDoesNotFinishWithoutReportAndQuietBoundary(t *testing.T) {
+func TestPiRunCompletesOnPassingChecksAndKeepsItsWorktree(t *testing.T) {
 	s, h, p := piFixture(t)
 	c, e := s.attach(h, p)
 	must(t, e)
-	quiet := mission.Event{ID: "end-1", Type: "agent-settled", SessionID: p.SessionID, Quiescent: true}
-	_, e = s.hook(h, c.Attempt.ID, p.Token, quiet)
+	_, e = s.hook(h, c.Attempt.ID, mission.Event{ID: "end-1", Type: "agent-settled", SessionID: p.SessionID, Quiescent: true})
 	must(t, e)
-	_, e = s.settle(h, c.Attempt.ID, p.Token, p.SessionID)
-	wantCode(t, e, "completion_required")
-	_, e = s.finish(h, c.Attempt.ID, p.Token, false, "ready", false, 0)
-	must(t, e)
-	_, e = s.hook(h, c.Attempt.ID, p.Token, mission.Event{Type: "agent-end", SessionID: p.SessionID, Quiescent: true})
-	must(t, e)
-	_, e = s.settle(h, c.Attempt.ID, p.Token, p.SessionID)
-	wantCode(t, e, "runtime_busy")
-	_, e = s.hook(h, c.Attempt.ID, p.Token, mission.Event{Type: "agent-start", SessionID: p.SessionID})
-	must(t, e)
-	_, e = s.settle(h, c.Attempt.ID, p.Token, p.SessionID)
-	wantCode(t, e, "runtime_busy")
-	quiet.ID = "end-2"
-	_, e = s.hook(h, c.Attempt.ID, p.Token, quiet)
-	must(t, e)
-	_, e = s.settle(h, c.Attempt.ID, p.Token, p.SessionID)
+	_, e = s.finish(h, c.Attempt.ID, false, "ready")
 	wantCode(t, e, "missing_artifact")
 	result(t, s, c, "Step result and evidence")
-	r, e := s.settle(h, c.Attempt.ID, p.Token, p.SessionID)
+	r, e := s.finish(h, c.Attempt.ID, false, "ready")
 	must(t, e)
 	a := r.State.Attempts[0]
-	if !a.Settled || a.ProcessExited || a.Status != "succeeded" || r.State.Pending != "C01" {
-		t.Fatal("invalid settlement or checkpoint")
+	if a.Status != "succeeded" || a.Harness != "pi" || r.State.Pending != "C01" {
+		t.Fatalf("invalid completion or checkpoint: %+v", a)
 	}
 	if a.Transcript == "" {
 		t.Fatal("transcript not preserved")
 	}
-	_, e = s.settle(h, c.Attempt.ID, p.Token, p.SessionID)
-	must(t, e)
 	_, e = s.attach(h, p)
 	wantCode(t, e, "review_pending")
 	r, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", true, r.State.Revision)
@@ -66,7 +48,7 @@ func TestPiShutdownAndReloadPreserveOwnership(t *testing.T) {
 	s, h, p := piFixture(t)
 	c, e := s.attach(h, p)
 	must(t, e)
-	_, e = s.hook(h, c.Attempt.ID, p.Token, mission.Event{Type: "session-end", SessionID: p.SessionID})
+	_, e = s.hook(h, c.Attempt.ID, mission.Event{Type: "session-end", SessionID: p.SessionID})
 	must(t, e)
 	s2, e := openApp(t, s.Repo.VaultPath())
 	must(t, e)
@@ -88,21 +70,21 @@ func TestProgressIsStructuredHashedAndReplaySafe(t *testing.T) {
 	must(t, e)
 	result(t, s, c, "Evidence")
 	progress := mission.Progress{ID: "report-1", Status: "blocked", Summary: "Need design review", Blocker: "Choose retention period", Next: "Implement retention"}
-	r, e := s.progress(h, c.Attempt.ID, p.Token, "", progress, []string{c.Attempt.Artifact})
+	r, e := s.progress(h, c.Attempt.ID, "", progress, []string{c.Attempt.Artifact})
 	must(t, e)
-	r, e = s.progress(h, c.Attempt.ID, p.Token, "", progress, []string{c.Attempt.Artifact})
+	r, e = s.progress(h, c.Attempt.ID, "", progress, []string{c.Attempt.Artifact})
 	must(t, e)
 	if r.State.Status != "waiting" || len(r.State.Attempts[0].Progress) != 1 || r.State.Attempts[0].Progress[0].Evidence[0].Hash != mission.Digest([]byte("Evidence")) {
 		t.Fatal("progress lost or duplicated")
 	}
 	progress.Summary = "different"
-	_, e = s.progress(h, c.Attempt.ID, p.Token, "", progress, []string{c.Attempt.Artifact})
+	_, e = s.progress(h, c.Attempt.ID, "", progress, []string{c.Attempt.Artifact})
 	wantCode(t, e, "event_conflict")
 	progress.ID = "report-2"
-	_, e = s.progress(h, c.Attempt.ID, p.Token, "", progress, []string{"../secret"})
+	_, e = s.progress(h, c.Attempt.ID, "", progress, []string{"../secret"})
 	wantCode(t, e, "invalid_evidence")
 	progress.Status = "ready"
-	r, e = s.progress(h, c.Attempt.ID, p.Token, "", progress, nil)
+	r, e = s.progress(h, c.Attempt.ID, "", progress, nil)
 	must(t, e)
 	if r.State.Active != c.Attempt.ID || r.State.Steps["S01"].Status != "running" {
 		t.Fatal("progress bypassed completion")
@@ -119,13 +101,13 @@ func TestProgressWithActorRecordsOneTrooperReport(t *testing.T) {
 	must(t, e)
 	result(t, s, c, "Evidence")
 	// The existing call keeps working and records no trooper report.
-	r, e := s.progress(h, c.Attempt.ID, p.Token, "", mission.Progress{ID: "event-1", Status: "working", Summary: "Reading hooks"}, nil)
+	r, e := s.progress(h, c.Attempt.ID, "", mission.Progress{ID: "event-1", Status: "working", Summary: "Reading hooks"}, nil)
 	must(t, e)
 	if n := len(r.State.Attempts[0].Reports); n != 0 {
 		t.Fatalf("progress without --actor recorded %d reports", n)
 	}
 	report := mission.Progress{ID: "event-2", Status: "ready", Summary: "Mapped the lifecycle hooks", Next: "Hand the diff to the captain"}
-	r, e = s.progress(h, c.Attempt.ID, p.Token, " trooper-S01 ", report, nil)
+	r, e = s.progress(h, c.Attempt.ID, " trooper-S01 ", report, nil)
 	must(t, e)
 	a := r.State.Attempts[0]
 	if len(a.Reports) != 1 {
@@ -140,13 +122,13 @@ func TestProgressWithActorRecordsOneTrooperReport(t *testing.T) {
 		t.Fatal("report time differs from the progress entry it came from")
 	}
 	// A repeated call is a replay, not a second report.
-	_, e = s.progress(h, c.Attempt.ID, p.Token, "trooper-S01", report, nil)
+	_, e = s.progress(h, c.Attempt.ID, "trooper-S01", report, nil)
 	must(t, e)
 	// A replayed call after a reload finds the existing progress entry and adds
 	// no second report either.
 	s2, e := openApp(t, s.Repo.VaultPath())
 	must(t, e)
-	_, e = s2.progress(h, c.Attempt.ID, p.Token, "trooper-S01", report, nil)
+	_, e = s2.progress(h, c.Attempt.ID, "trooper-S01", report, nil)
 	must(t, e)
 	r, e = s2.load(h)
 	must(t, e)
@@ -156,18 +138,18 @@ func TestProgressWithActorRecordsOneTrooperReport(t *testing.T) {
 	// The same ID with different content stays refused, so a report can never be
 	// silently rewritten.
 	report.Summary = "Different"
-	_, e = s2.progress(h, c.Attempt.ID, p.Token, "trooper-S01", report, nil)
+	_, e = s2.progress(h, c.Attempt.ID, "trooper-S01", report, nil)
 	wantCode(t, e, "event_conflict")
 	// A second trooper — the judge a judge step records — is a second row.
-	r, e = s2.progress(h, c.Attempt.ID, p.Token, "sergeant-S01", mission.Progress{ID: "event-3", Status: "working", Summary: "Reviewing the diff"}, nil)
+	r, e = s2.progress(h, c.Attempt.ID, "sergeant-S01", mission.Progress{ID: "event-3", Status: "working", Summary: "Reviewing the diff"}, nil)
 	must(t, e)
 	if len(r.State.Attempts[0].Reports) != 2 || r.State.Attempts[0].Reports[1].Trooper != "sergeant-S01" {
 		t.Fatalf("second trooper report lost: %+v", r.State.Attempts[0].Reports)
 	}
 	// The actor is bounded, and a blocked report still needs its blocker.
-	_, e = s2.progress(h, c.Attempt.ID, p.Token, strings.Repeat("x", 65), mission.Progress{ID: "event-4", Status: "working", Summary: "S"}, nil)
+	_, e = s2.progress(h, c.Attempt.ID, strings.Repeat("x", 65), mission.Progress{ID: "event-4", Status: "working", Summary: "S"}, nil)
 	wantCode(t, e, "usage")
-	_, e = s2.progress(h, c.Attempt.ID, p.Token, "trooper-S01", mission.Progress{ID: "event-5", Status: "blocked", Summary: "Stuck"}, nil)
+	_, e = s2.progress(h, c.Attempt.ID, "trooper-S01", mission.Progress{ID: "event-5", Status: "blocked", Summary: "Stuck"}, nil)
 	wantCode(t, e, "usage")
 }
 
@@ -179,14 +161,14 @@ func TestResumedTrooperReportReplacesItsEarlierRow(t *testing.T) {
 	c, e := s.attach(h, p)
 	must(t, e)
 	result(t, s, c, "Evidence")
-	r, e := s.progress(h, c.Attempt.ID, p.Token, "trooper-S01", mission.Progress{ID: "event-blocked", Status: "blocked", Summary: "Stopped at the fixture loader", Blocker: "Provider overload"}, nil)
+	r, e := s.progress(h, c.Attempt.ID, "trooper-S01", mission.Progress{ID: "event-blocked", Status: "blocked", Summary: "Stopped at the fixture loader", Blocker: "Provider overload"}, nil)
 	must(t, e)
 	if len(r.State.Attempts[0].Reports) != 1 || r.State.Attempts[0].Reports[0].Status != "blocked" {
 		t.Fatalf("blocked report lost: %+v", r.State.Attempts[0].Reports)
 	}
 	// The resume is a new completion of the same trooper, so its progress event
 	// carries a new ID; the report it writes is the one the attempt keeps.
-	r, e = s.progress(h, c.Attempt.ID, p.Token, "trooper-S01", mission.Progress{ID: "event-ready", Status: "ready", Summary: "Finished the fixture loader", Next: "Hand the diff to the captain"}, nil)
+	r, e = s.progress(h, c.Attempt.ID, "trooper-S01", mission.Progress{ID: "event-ready", Status: "ready", Summary: "Finished the fixture loader", Next: "Hand the diff to the captain"}, nil)
 	must(t, e)
 	a := r.State.Attempts[0]
 	if len(a.Reports) != 1 {
@@ -203,7 +185,7 @@ func TestResumedTrooperReportReplacesItsEarlierRow(t *testing.T) {
 	}
 	// A stale retry of the blocked call is a replay: it neither duplicates the
 	// row nor undoes the final state.
-	r, e = s.progress(h, c.Attempt.ID, p.Token, "trooper-S01", mission.Progress{ID: "event-blocked", Status: "blocked", Summary: "Stopped at the fixture loader", Blocker: "Provider overload"}, nil)
+	r, e = s.progress(h, c.Attempt.ID, "trooper-S01", mission.Progress{ID: "event-blocked", Status: "blocked", Summary: "Stopped at the fixture loader", Blocker: "Provider overload"}, nil)
 	must(t, e)
 	if len(r.State.Attempts[0].Reports) != 1 || r.State.Attempts[0].Reports[0].Status != "ready" {
 		t.Fatalf("a replayed stale report rewrote the row: %+v", r.State.Attempts[0].Reports)
@@ -231,7 +213,7 @@ func TestTrooperReportsStayBackwardCompatible(t *testing.T) {
 		t.Fatalf("an attempt without reports must not write the field:\n%s", state)
 	}
 	result(t, s, c, "Evidence")
-	_, e = s.progress(h, c.Attempt.ID, p.Token, "trooper-S01", mission.Progress{ID: "event-1", Status: "ready", Summary: "Done"}, nil)
+	_, e = s.progress(h, c.Attempt.ID, "trooper-S01", mission.Progress{ID: "event-1", Status: "ready", Summary: "Done"}, nil)
 	must(t, e)
 	for _, file := range []string{"state.md", "attempts/001.md"} {
 		b, e := os.ReadFile(filepath.Join(d, file))
@@ -569,11 +551,11 @@ func TestFailedLaunchIntentIsReleased(t *testing.T) {
 		t.Fatal("the reservation records no launch id")
 	}
 	// Only the intent this call reserved can be released.
-	_, e = s.release(h, "launch-other")
+	_, e = s.releaseLaunch(h, "launch-other")
 	wantCode(t, e, "launch_mismatch")
-	_, e = s.release(h, "")
+	_, e = s.releaseLaunch(h, "")
 	wantCode(t, e, "usage")
-	r, e := s.release(h, id)
+	r, e := s.releaseLaunch(h, id)
 	must(t, e)
 	if r["released"] != true {
 		t.Fatal("release did not free the intent")
@@ -596,6 +578,6 @@ func TestReleaseRefusesARecordedSession(t *testing.T) {
 	id := got["runtime"].(*mission.RuntimeBinding).LaunchID
 	_, e = s.launch(h, p.SessionFile, id)
 	must(t, e)
-	_, e = s.release(h, id)
+	_, e = s.releaseLaunch(h, id)
 	wantCode(t, e, "session_owned")
 }
