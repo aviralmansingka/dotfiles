@@ -196,10 +196,15 @@ type Model struct {
 	listed   bool // the channel list has arrived at least once
 	inbox    int
 	folded   map[string]bool
-	side     []sideRow
-	sideCur  int // selected row in side
-	opened   bool
-	view     view // the main pane's view
+	// stateLoaded is set once the saved state has been read (or failed to
+	// be), so the first view can be the saved last channel. last is the
+	// channel last opened, as saved.
+	stateLoaded bool
+	last        string
+	side        []sideRow
+	sideCur     int // selected row in side
+	opened      bool
+	view        view // the main pane's view
 
 	items   []item
 	loading bool
@@ -211,8 +216,13 @@ type Model struct {
 	posts    []posted
 	seenBase int64
 	seenSet  map[int64]bool
-	openBase int64 // the read position when the channel opened, for the New divider
-	marked   int64 // the read position stored, or being stored
+	openBase int64 // the read position when the channel opened
+	// newFrom is the root the New divider sits above, 0 for none. It is set
+	// from the read position the channel opened with, and stays put while
+	// the channel is open; a live post adds one only when it arrives out of
+	// sight, not while the newest message is on screen.
+	newFrom int64
+	marked  int64 // the read position stored, or being stored
 
 	// The header line of each main-pane item and thread message, so observe
 	// can tell which are on screen, and the rendered lines of each pane.
@@ -391,6 +401,7 @@ func (m *Model) saveState() tea.Cmd {
 	if path == "" {
 		return nil
 	}
+	m.pruneFolds()
 	var folded []string
 	for p, on := range m.folded {
 		if on {
@@ -398,9 +409,31 @@ func (m *Model) saveState() tea.Cmd {
 		}
 	}
 	slices.Sort(folded)
+	st := actorState{Folded: folded, Last: m.last}
 	return func() tea.Msg {
-		return savedMsg{err: saveActorState(path, actor, actorState{Folded: folded})}
+		return savedMsg{err: saveActorState(path, actor, st)}
 	}
+}
+
+// pruneFolds drops fold keys that name no section of the channel list, so
+// holotable.json never keeps a key for a repo that is gone. It reports
+// whether any key was dropped. Before the list arrives it drops nothing.
+func (m *Model) pruneFolds() bool {
+	if !m.listed {
+		return false
+	}
+	keys := map[string]bool{}
+	for _, sec := range buildSections(m.channels) {
+		keys[sec.Key] = true
+	}
+	pruned := false
+	for k := range m.folded {
+		if !keys[k] {
+			delete(m.folded, k)
+			pruned = true
+		}
+	}
+	return pruned
 }
 
 func (m *Model) loadSidebar() tea.Cmd {
@@ -431,7 +464,7 @@ func (m *Model) loadItems(refresh bool) tea.Cmd {
 	}
 	if !refresh {
 		m.items, m.loading, m.mainCur, m.posts, m.marked = nil, true, 0, nil, 0
-		m.seenBase, m.seenSet, m.openBase = 0, map[int64]bool{}, 0
+		m.seenBase, m.seenSet, m.openBase, m.newFrom = 0, map[int64]bool{}, 0, 0
 	}
 	m.seq++
 	ctx, s, actor, v, seq := m.ctx, m.store, m.actor, m.view, m.seq
@@ -537,6 +570,11 @@ func (m *Model) readThread(refresh bool) tea.Cmd {
 // is on screen counts as seen, and the read position advances over it.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
+	// The channel the actor opens is saved, so the next start opens it.
+	if m.opened && m.stateLoaded && m.view.kind == entryChannel && m.view.path != m.last {
+		m.last = m.view.path
+		cmd = tea.Batch(cmd, m.saveState())
+	}
 	m.sync()
 	if tick := m.startTick(); tick != nil {
 		cmd = tea.Batch(cmd, tick)
@@ -573,7 +611,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		for _, p := range v.state.Folded {
 			m.folded[p] = true
 		}
-		return m.rebuildSide()
+		m.stateLoaded, m.last = true, v.state.Last
+		return tea.Batch(m.rebuildSide(), m.saveIfPruned())
 	case savedMsg:
 		m.errs[srcState] = v.err
 	case sidebarMsg:
@@ -586,7 +625,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		m.channels, m.inbox, m.listed = v.channels, v.unread, true
-		return m.rebuildSide()
+		return tea.Batch(m.rebuildSide(), m.saveIfPruned())
 	case itemsMsg:
 		return m.applyItems(v)
 	case threadMsg:
@@ -653,10 +692,21 @@ func (m *Model) applyItems(v itemsMsg) tea.Cmd {
 		return nil
 	}
 	if v.refresh && !m.loading {
-		selected := int64(0)
+		selected, newest := int64(0), int64(0)
 		if len(m.items) > 0 {
-			selected = m.items[m.mainCur].msg.ID
+			selected, newest = m.items[m.mainCur].msg.ID, m.items[len(m.items)-1].msg.ID
 		}
+		if m.newFrom == 0 && m.view.kind == entryChannel && !m.watchingBottom() {
+			for _, it := range v.items {
+				if it.msg.ID > newest && it.msg.Author != m.actor {
+					m.newFrom = it.msg.ID
+					break
+				}
+			}
+		}
+		// Watching the newest root, the selection follows new roots down,
+		// so a post arrives on screen; otherwise it stays put.
+		follow := m.view.kind == entryChannel && len(m.items) > 0 && m.mainCur == len(m.items)-1 && m.watchingBottom()
 		m.items, m.posts = v.items, v.posts
 		m.marked = max(m.marked, v.readPos)
 		m.seenBase = max(m.seenBase, v.readPos)
@@ -666,10 +716,19 @@ func (m *Model) applyItems(v itemsMsg) tea.Cmd {
 				m.mainCur = i
 			}
 		}
+		if follow {
+			m.mainCur = len(m.items) - 1
+		}
 		return nil
 	}
 	m.items, m.loading, m.posts = v.items, false, v.posts
-	m.seenBase, m.marked, m.seenSet, m.openBase = v.readPos, v.readPos, map[int64]bool{}, v.readPos
+	m.seenBase, m.marked, m.seenSet, m.openBase, m.newFrom = v.readPos, v.readPos, map[int64]bool{}, v.readPos, 0
+	for _, it := range m.items {
+		if it.msg.ID > v.readPos && it.msg.Author != m.actor {
+			m.newFrom = it.msg.ID
+			break
+		}
+	}
 	m.mainCur = max(0, len(m.items)-1)
 	if m.view.kind == entryChannel {
 		for i, it := range m.items {
@@ -691,6 +750,16 @@ func (m *Model) applyItems(v itemsMsg) tea.Cmd {
 		}
 	}
 	return m.loadThread()
+}
+
+// watchingBottom reports whether the newest root's header is on screen in a
+// watched main pane, so a post arriving under it is seen as it arrives.
+func (m *Model) watchingBottom() bool {
+	if !m.watching() || len(m.items) == 0 {
+		return m.watching()
+	}
+	last := len(m.items) - 1
+	return last < len(m.mainStarts) && onScreen(m.mainVP, m.mainStarts[last])
 }
 
 // seen reports whether the actor has seen a message of the open channel.
@@ -789,9 +858,20 @@ func (m *Model) markRead() tea.Cmd {
 	}
 }
 
+// saveIfPruned saves the fold state when stale keys were dropped, once both
+// the saved state and the channel list are in.
+func (m *Model) saveIfPruned() tea.Cmd {
+	if m.stateLoaded && m.pruneFolds() {
+		return m.saveState()
+	}
+	return nil
+}
+
 // rebuildSide redraws the sidebar rows from the last channel list and the
-// fold state, keeping the cursor on the same entry. The first build opens
-// #general, else the first channel, else the inbox.
+// fold state, keeping the cursor on the same entry. The first build, once
+// the saved state and the channel list are in, opens the saved last
+// channel, else #general, folded section or not, else the inbox: never a
+// channel the actor did not choose, since opening one marks it read.
 func (m *Model) rebuildSide() tea.Cmd {
 	cursor := sideRow{kind: entryHeading}
 	if m.sideCur < len(m.side) {
@@ -813,14 +893,21 @@ func (m *Model) rebuildSide() tea.Cmd {
 		}
 	}
 	var open tea.Cmd
-	if !m.opened && m.listed {
+	if !m.opened && m.listed && (m.stateLoaded || m.statePath == "") {
 		first := view{kind: entryInbox}
-		for _, r := range m.side {
-			if r.kind == entryChannel && (first.kind != entryChannel || r.path == "general") {
-				first = r.view()
+		for _, want := range []string{"general", m.last} {
+			for _, ch := range m.channels {
+				if want != "" && ch.Path == want {
+					first = view{kind: entryChannel, path: want}
+				}
 			}
 		}
 		m.view, m.opened = first, true
+		if first.kind == entryChannel {
+			m.last = first.path // opened, not chosen: nothing to save yet
+		}
+		// The open channel is always listed, even in a folded section.
+		m.rebuildSide()
 		cursor = sideRow{kind: first.kind, path: first.path}
 		open = m.loadItems(false)
 	}

@@ -341,9 +341,10 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 	return line
 }
 
-// paneHead is the main pane's title and subtitle: the channel's name and
-// its path, thread and message counts, like a Slack channel header.
-func (m *Model) paneHead() (string, string) {
+// paneHead is the main pane's title and subtitle in w columns: the channel's
+// name and its path, thread and message counts, like a Slack channel header.
+// The counts stay whole; the path is truncated first.
+func (m *Model) paneHead(w int) (string, string) {
 	if !m.opened {
 		return "holotable", "loading…"
 	}
@@ -362,16 +363,17 @@ func (m *Model) paneHead() (string, string) {
 	if m.loading {
 		return title, "loading…"
 	}
-	var parts []string
-	if sub != "" {
-		parts = append(parts, sub)
-	}
+	counts := plural(len(m.items), "message", "messages")
 	if m.view.kind == entryChannel {
-		parts = append(parts, plural(len(m.items), "thread", "threads"), plural(len(m.posts), "message", "messages"))
-	} else {
-		parts = append(parts, plural(len(m.items), "message", "messages"))
+		counts = plural(len(m.items), "thread", "threads") + " · " + plural(len(m.posts), "message", "messages")
 	}
-	return title, strings.Join(parts, " · ")
+	if sub == "" {
+		return title, counts
+	}
+	if room := w - 1 - lg.Width(" · "+counts); room >= 4 {
+		sub = ansi.Truncate(sub, room, "…")
+	}
+	return title, sub + " · " + counts
 }
 
 func (m *Model) placeholder() string {
@@ -409,9 +411,11 @@ func (m *Model) threadPane(w, h int) []string {
 	if hint := m.pal.fg(m.pal.muted).Render("q close "); lg.Width(head)+2+lg.Width(hint) <= inner {
 		head = fit(head, inner-lg.Width(hint)) + hint
 	}
+	// The reply count stays whole; the channel name is truncated first.
 	sub := ""
 	if len(m.thread) > 0 {
-		sub = "# " + channelName(m.thread[0].Channel) + " · " + plural(len(m.thread)-1, "reply", "replies")
+		count := " · " + plural(len(m.thread)-1, "reply", "replies")
+		sub = "# " + ansi.Truncate(channelName(m.thread[0].Channel), max(1, inner-1-2-lg.Width(count)), "…") + count
 	}
 	lines := []string{
 		fit(head, inner),
@@ -495,14 +499,23 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 	return out
 }
 
-// wrapWords wraps plain text to w columns at spaces. A word wider than w
-// is cut; no other word is split, so a mention such as @trooper-bus-store-1
-// is never broken at its hyphens and is highlighted whole on its line.
+// wrapWords wraps plain text to w columns at word boundaries; no word that
+// fits is split, so a mention such as @trooper-bus-store-1 is never broken
+// at its hyphens and is highlighted whole on its line. A mention wider than
+// w goes on a line of its own, truncated with …, so its pill is never split
+// across lines. Any other word wider than w is cut.
 func wrapWords(text string, w int) []string {
 	var out []string
 	for _, para := range strings.Split(text, "\n") {
 		line := ""
 		for _, word := range strings.Fields(para) {
+			if strings.HasPrefix(word, "@") && lg.Width(word) > w && w > 1 {
+				if line != "" {
+					out = append(out, line)
+				}
+				out, line = append(out, ansi.Truncate(word, w, "…")), ""
+				continue
+			}
 			for lg.Width(word) > w {
 				if line != "" {
 					out, line = append(out, line), ""
@@ -556,7 +569,8 @@ func initials(actor string, n int) string {
 // the mission, then the profile is truncated, and tail gets only the room
 // that is left.
 func (m *Model) header(msg bus.Message, w int, tail []string) string {
-	t := m.pal.fg(m.pal.muted).Render(clock(msg.CreatedAt))
+	// Every message sits under a day divider, so the time is the clock alone.
+	t := m.pal.fg(m.pal.muted).Render(hhmm(msg.CreatedAt))
 	profile, via, mission := shortName(msg.Author), m.via(msg.Author), missionSuffix(msg.Author, msg.Channel)
 	name, mu := m.pal.fg(m.pal.bright).Bold(true), m.pal.fg(m.pal.muted)
 	var head string
@@ -669,7 +683,7 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 			lines = append(lines, m.dayRule(it.msg.CreatedAt, w))
 			fresh = true
 		}
-		if inChannel && !newShown && it.msg.ID > m.openBase && it.msg.Author != m.actor {
+		if inChannel && !newShown && m.newFrom != 0 && it.msg.ID >= m.newFrom && it.msg.Author != m.actor {
 			lines = append(lines, m.newRule(w))
 			newShown, fresh = true, true
 		}
@@ -703,8 +717,9 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 	return lines, heads, start, end
 }
 
-// threadLines renders the thread flyout's list: the root in full, an
-// "N replies" rule, then the replies, grouped like the channel. A reply that
+// threadLines renders the thread flyout's list: a day divider, the root in
+// full, an "N replies" rule, then the replies, grouped like the channel,
+// with a day divider wherever the day changes. A reply that
 // quotes a message shows the quote as a block above its text. It returns
 // each message's header line and the selected message's span.
 func (m *Model) threadLines(w int) ([]string, []int, int, int) {
@@ -725,10 +740,18 @@ func (m *Model) threadLines(w int) ([]string, []int, int, int) {
 	for i, msg := range m.thread {
 		span := len(lines)
 		grouped := false
+		newDay := i == 0 || !sameDay(m.thread[i-1].CreatedAt, msg.CreatedAt)
 		switch {
+		case i == 0:
+			lines = append(lines, m.dayRule(msg.CreatedAt, w))
 		case i == 1:
 			lines = append(lines, "", m.repliesRule(len(m.thread)-1, w))
-		case i > 1:
+			if newDay {
+				lines = append(lines, m.dayRule(msg.CreatedAt, w))
+			}
+		case newDay:
+			lines = append(lines, "", m.dayRule(msg.CreatedAt, w))
+		default:
 			prev := m.thread[i-1]
 			grouped = prev.Author == msg.Author && msg.CreatedAt.Sub(prev.CreatedAt) < groupWindow && !msg.CreatedAt.Before(prev.CreatedAt)
 			if !grouped {
@@ -880,7 +903,13 @@ func (m *Model) highlight(msg bus.Message, text string, base lg.Style) string {
 	last := 0
 	for _, loc := range mentionToken.FindAllStringSubmatchIndex(text, -1) {
 		tokStart, tokEnd := loc[4], loc[5]
-		token := strings.TrimRight(text[tokStart:tokEnd], ".-_")
+		// A mention cut by wrapWords ends in …: it matches by prefix,
+		// and the … is part of its pill.
+		cut := strings.HasPrefix(text[tokEnd:], "…")
+		token := text[tokStart:tokEnd]
+		if !cut {
+			token = strings.TrimRight(token, ".-_")
+		}
 		tokEnd = tokStart + len(token)
 		candidates := []string{token}
 		if !strings.Contains(token, "/") {
@@ -892,6 +921,13 @@ func (m *Model) highlight(msg bus.Message, text string, base lg.Style) string {
 				id = c
 				break
 			}
+			if i := slices.IndexFunc(msg.Mentions, func(mn string) bool { return strings.HasPrefix(mn, c) }); cut && i >= 0 {
+				id = msg.Mentions[i]
+				break
+			}
+		}
+		if cut && id != "" {
+			tokEnd += len("…")
 		}
 		if id == "" {
 			continue

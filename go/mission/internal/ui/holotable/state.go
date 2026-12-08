@@ -37,6 +37,8 @@ type actorState struct {
 	// Folded lists the folded sidebar sections by key ("#channels" or
 	// "m/<repo>"), in order.
 	Folded []string `json:"folded"`
+	// Last is the channel the actor last opened, which the next start opens.
+	Last string `json:"last,omitempty"`
 }
 
 // stateFile is the whole file: one entry per actor, so profiles sharing a
@@ -137,6 +139,9 @@ func saveActorState(path, actor string, st actorState) error {
 		folded = []string{}
 	}
 	entry["folded"], _ = json.Marshal(folded)
+	if st.Last != "" {
+		entry["last"], _ = json.Marshal(st.Last)
+	}
 	f.Actors[actor], _ = json.Marshal(entry)
 	f.Version = 1
 	data, err := json.MarshalIndent(f, "", "  ")

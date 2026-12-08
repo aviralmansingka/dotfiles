@@ -585,6 +585,8 @@ func TestStatusBarTruncatesTheLocationOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := open(t, s, "aviral/captain-holotable-comms", 80, 24)
+	selectSide(t, m, "# "+channelName(long)) // with no #general, startup opens the inbox
+	press(m, "enter")
 	assertFrame(t, m, 80, 24)
 	status := statusRow(m)
 	for _, want := range []string{"NORMAL", "#m/dotfiles/deep", "…", "·  main", "as aviral/captain-holotable-comms  ? help"} {

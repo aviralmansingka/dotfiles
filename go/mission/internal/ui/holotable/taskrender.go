@@ -348,7 +348,7 @@ func (m *Model) mainHeadLines(w int) []string {
 			lines = append(lines, fit(" "+m.bFaint().Render("/ filters by from: label: text:"), w))
 		}
 	default:
-		title, sub := m.paneHead()
+		title, sub := m.paneHead(w)
 		lines = append(lines, fit(" "+m.titleStyle(focused).Render(title), w), fit(" "+m.pal.fg(m.pal.muted).Render(sub), w))
 	}
 	return append(lines, m.rule(w, focused))

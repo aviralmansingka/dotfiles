@@ -289,7 +289,8 @@ func TestThreadPaneLayout(t *testing.T) {
 	post(t, s, bus.PostInput{Re: r.ID, Author: "aviral/trooper", Text: "same author, grouped"})
 	post(t, s, bus.PostInput{Re: r.ID, ReplyTo: q.ID, Author: "aviral/judge", Text: "quoting the first", Labels: map[string]string{"kind": "decision"}})
 	m := open(t, s, "aviral", 160, 45)
-	press(m, "enter")
+	selectSide(t, m, "# ops") // with no #general, startup opens the inbox
+	press(m, "enter", "enter")
 	rows := strings.Split(threadColumn(m), "\n")
 	trim := func(i int) string { return strings.TrimSpace(strings.TrimPrefix(rows[i], "│")) }
 	if !strings.HasPrefix(trim(0), "Thread") || !strings.HasSuffix(trim(0), "q close") {
@@ -298,16 +299,19 @@ func TestThreadPaneLayout(t *testing.T) {
 	if trim(1) != "# ops · 3 replies" || !strings.HasPrefix(trim(2), "───") {
 		t.Fatalf("thread subtitle %q / rule %q", trim(1), trim(2))
 	}
-	if !strings.HasPrefix(trim(3), "C    captain  ") || trim(4) != "the root" || trim(5) != "with a second line" {
+	if !regexp.MustCompile(`^─+ Today ─+$`).MatchString(trim(3)) {
+		t.Fatalf("no day divider above the root: %q", trim(3))
+	}
+	if !strings.HasPrefix(trim(4), "C    captain  ") || trim(5) != "the root" || trim(6) != "with a second line" {
 		t.Fatalf("the root is not drawn in full:\n%s", threadColumn(m))
 	}
-	if !regexp.MustCompile(`^3 replies ─+$`).MatchString(trim(7)) {
-		t.Fatalf("no replies rule under the root: %q", trim(7))
+	if !regexp.MustCompile(`^3 replies ─+$`).MatchString(trim(8)) {
+		t.Fatalf("no replies rule under the root: %q", trim(8))
 	}
-	if !strings.HasPrefix(trim(8), "T    trooper  ") || trim(9) != "first reply" || trim(10) != "same author, grouped" {
+	if !strings.HasPrefix(trim(9), "T    trooper  ") || trim(10) != "first reply" || trim(11) != "same author, grouped" {
 		t.Fatalf("the trooper's two replies are not one group:\n%s", threadColumn(m))
 	}
-	if !strings.HasPrefix(trim(12), "J    judge  ") || trim(13) != "┃ trooper: first reply" || !strings.HasPrefix(trim(14), "quoting the first") || !strings.Contains(trim(14), "◆ decision") {
+	if !strings.HasPrefix(trim(13), "J    judge  ") || trim(14) != "┃ trooper: first reply" || !strings.HasPrefix(trim(15), "quoting the first") || !strings.Contains(trim(15), "◆ decision") {
 		t.Fatalf("the quote block or the labels are wrong:\n%s", threadColumn(m))
 	}
 	n := len(rows) - 1 // the last row is the status bar
