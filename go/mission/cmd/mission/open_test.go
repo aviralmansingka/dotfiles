@@ -50,8 +50,8 @@ func TestOpenFocusesALiveBlock(t *testing.T) {
 	must(t, s.beat(h, c.Attempt.ID))
 	v, e := s.open(h, "S01", "", false)
 	must(t, e)
-	got := f.argsFor("session.focus_window")
-	if v.Action != "focused" || len(got) != 1 || got[0]["session_id"] != "session:army" || got[0]["window_id"] != "window:09" {
+	got := f.argsFor("session.focus_block")
+	if v.Action != "focused" || len(got) != 1 || got[0]["session_id"] != "session:army" || got[0]["block_id"] != "block:10" {
 		t.Fatalf("open must focus the live block: %+v %+v", v, got)
 	}
 	if r, _ := s.load(h); len(r.State.Attempts) != 1 {
@@ -59,18 +59,22 @@ func TestOpenFocusesALiveBlock(t *testing.T) {
 	}
 }
 
-func TestOpenFocusesALiveBlockWhoseSeatHasNoSession(t *testing.T) {
+func TestOpenFocusesALiveBlockWhereverRexHasMovedIt(t *testing.T) {
 	fakeHarnesses(t)
 	f := fakeRex(t)
-	f.sessions = append(f.sessions, "dotfiles")
+	f.sessions = append(f.sessions, "army", "dotfiles")
+	f.windows["dotfiles"] = []string{"moved"}
+	block := f.rootBlock("dotfiles", "moved")
 	s, h := fixture(t)
-	c, e := s.claim(h, "S01", runSpec{Actor: "pi", Harness: "pi", Seat: &mission.Seat{Mux: "rex", Window: "window:09", Block: "block:dotfiles/10"}})
+	// Recorded in army, without REX_SESSION; rex has since moved the block's
+	// window to the dotfiles session.
+	c, e := s.claim(h, "S01", runSpec{Actor: "pi", Harness: "pi", Seat: &mission.Seat{Mux: "rex", Session: "army", Window: "window:09", Block: block}})
 	must(t, e)
 	must(t, s.beat(h, c.Attempt.ID))
 	_, e = s.open(h, "S01", "", false)
 	must(t, e)
-	if got := f.argsFor("session.focus_window"); len(got) != 1 || got[0]["session_id"] != "session:dotfiles" {
-		t.Fatalf("open must find the session from the seat's block: %+v", got)
+	if got := f.argsFor("session.focus_block"); len(got) != 1 || got[0]["session_id"] != "session:dotfiles" || got[0]["block_id"] != block {
+		t.Fatalf("open must focus the block in the session that holds it now: %+v", got)
 	}
 }
 
