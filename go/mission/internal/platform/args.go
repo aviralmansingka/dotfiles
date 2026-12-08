@@ -24,6 +24,7 @@ func ParseArgs(argv []string) (Args, error) {
 	values := map[string]bool{"vault": true, "checkout": true, "remote": true, "title": true, "goal": true, "step": true, "checkpoint": true, "kind": true, "from": true, "repo": true, "agent": true, "session-id": true, "session-file": true, "cwd": true, "attempt": true, "token": true, "event-id": true, "tool": true, "message": true, "note": true, "id": true, "decision": true, "actor": true, "revision": true, "view": true, "width": true, "height": true, "model": true, "pane": true, "workspace": true, "filter": true}
 	values["handle"] = true
 	values["text"] = true
+	values["as"] = true
 	for _, k := range []string{"instructions", "acceptance", "checks", "output"} {
 		values[k] = true
 	}
@@ -41,14 +42,17 @@ func ParseArgs(argv []string) (Args, error) {
 			continue
 		}
 		k, val, eq := strings.Cut(strings.TrimPrefix(v, "--"), "=")
-		if booleans[k] {
+		// Bus options are scoped to their verbs; they do not change the options
+		// accepted by existing mission commands.
+		busValue, busSwitch := BusOption(a.At(0), k)
+		if booleans[k] || busSwitch {
 			if eq && val != "true" {
 				return a, mission.Problem("usage", "--%s is a switch", k)
 			}
 			a.Flags[k] = []string{"true"}
 			continue
 		}
-		if !values[k] {
+		if !values[k] && !busValue {
 			return a, mission.Problem("usage", "unknown option --%s", k)
 		}
 		if !eq {
@@ -81,4 +85,41 @@ func (a Args) At(i int) string {
 		return ""
 	}
 	return a.Pos[i]
+}
+
+// BusOption reports whether a bus verb takes --key as a value option or as a
+// switch. Global options (--as, --json, --help) are accepted by every verb and
+// are not listed here. A subcommand can narrow this set further.
+func BusOption(verb, key string) (value, isSwitch bool) {
+	switch verb {
+	case "post", "reply":
+		return key == "file" || key == "label" || key == "idempotency-key", false
+	case "read":
+		switch key {
+		case "re", "by", "label", "text", "after", "before", "limit", "last":
+			return true, false
+		case "mark":
+			return false, true
+		}
+	case "channels":
+		return false, key == "private"
+	case "tail":
+		switch key {
+		case "re", "by", "label", "text", "after", "last":
+			return true, false
+		}
+	case "wait":
+		switch key {
+		case "re", "by", "label", "text", "after", "timeout":
+			return true, false
+		}
+	case "inbox":
+		switch key {
+		case "reason", "wait", "after", "limit", "through":
+			return true, false
+		case "unread":
+			return false, true
+		}
+	}
+	return false, false
 }

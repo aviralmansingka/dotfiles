@@ -1,0 +1,152 @@
+package sqlitebus
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/bus/bustest"
+)
+
+func open(t *testing.T, path string) *Store {
+	t.Helper()
+	s, err := Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+// TestPortConformance runs the bus port suite against a temporary file. The
+// second handle is a separate Open, so its connections share only the file.
+func TestPortConformance(t *testing.T) {
+	bustest.Run(t, func(t *testing.T) (bus.Store, func(*testing.T) bus.Store) {
+		path := filepath.Join(t.TempDir(), "bus.db")
+		return open(t, path), func(t *testing.T) bus.Store { return open(t, path) }
+	})
+}
+
+func TestOpenCreatesDirectoryInWALModeWithBusyTimeout(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nested", "state", "bus.db")
+	s := open(t, path)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var mode string
+	var timeout int
+	if err := s.db.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&mode); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRowContext(ctx, `PRAGMA busy_timeout`).Scan(&timeout); err != nil {
+		t.Fatal(err)
+	}
+	if mode != "wal" || timeout != int(BusyTimeout.Milliseconds()) {
+		t.Fatalf("journal_mode = %q, busy_timeout = %d", mode, timeout)
+	}
+}
+
+func TestMigrationsAreForwardOnlyAndIdempotent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bus.db")
+	ctx := context.Background()
+	s := open(t, path)
+	if v, err := s.SchemaVersion(ctx); err != nil || v != len(migrations) {
+		t.Fatalf("version = %d, %v", v, err)
+	}
+	s.Close()
+	// Reopening applies nothing twice.
+	s = open(t, path)
+	var rows int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_version`).Scan(&rows); err != nil || rows != len(migrations) {
+		t.Fatalf("schema_version rows = %d, %v", rows, err)
+	}
+	// A store from a newer build is refused, not downgraded.
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_version(version, applied_at) VALUES (?, 'x')`, len(migrations)+1); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if _, err := Open(ctx, path); !errors.Is(err, bus.ErrSchemaTooNew) {
+		t.Fatalf("newer schema: %v", err)
+	}
+}
+
+// TestCursorWithGap stays in the adapter because the port cannot create an id
+// gap (a failed post rolls its id back), so the gap is made by editing
+// sqlite_sequence directly.
+func TestCursorWithGap(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
+	ctx := context.Background()
+	in := bus.PostInput{Channel: "c", Author: "ana", Text: "first"}
+	first, err := s.Post(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gap := first.Message.ID + 10
+	if _, err := s.db.ExecContext(ctx, `UPDATE sqlite_sequence SET seq = ? WHERE name = 'messages'`, gap); err != nil {
+		t.Fatal(err)
+	}
+	in.Text = "after gap"
+	second, err := s.Post(ctx, in)
+	if err != nil || second.Message.ID <= gap {
+		t.Fatalf("post after gap: %+v, %v", second, err)
+	}
+	got, err := s.Read(ctx, bus.ReadFilter{After: first.Message.ID, Limit: 1})
+	if err != nil || len(got) != 1 || got[0].ID != second.Message.ID {
+		t.Fatalf("read after gap: %+v, %v", got, err)
+	}
+	if h, err := s.Wait(ctx, first.Message.ID); err != nil || h != second.Message.ID {
+		t.Fatalf("wait across gap = %d, %v", h, err)
+	}
+}
+
+func TestMentionsForeignKey(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
+	ctx := context.Background()
+	p, err := s.Post(ctx, bus.PostInput{Channel: "c", Author: "ana", Text: "first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO mentions(message, actor) VALUES (?, 'unseen')`, p.Message.ID); err == nil {
+		t.Fatal("foreign key accepted a mention of an unseen actor")
+	}
+}
+
+func TestDefaultPath(t *testing.T) {
+	t.Setenv("MISSION_BUS", "/tmp/x/bus.db")
+	if p, _ := DefaultPath(); p != "/tmp/x/bus.db" {
+		t.Fatalf("MISSION_BUS path = %q", p)
+	}
+	home := t.TempDir()
+	t.Setenv("MISSION_BUS", "")
+	t.Setenv("HOME", home)
+	p, err := DefaultPath()
+	if err != nil || p != filepath.Join(home, ".local", "state", "mission", "bus.db") {
+		t.Fatalf("default path = %q, %v", p, err)
+	}
+	if strings.Contains(p, "vault") {
+		t.Fatalf("bus path points into the vault: %s", p)
+	}
+}
+
+func TestPostIsAtomic(t *testing.T) {
+	// A failing insert inside Post leaves no channel, actor, or message behind.
+	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
+	ctx := context.Background()
+	if _, err := s.db.ExecContext(ctx, `CREATE TRIGGER boom BEFORE INSERT ON labels BEGIN SELECT RAISE(ABORT, 'boom'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Post(ctx, bus.PostInput{Channel: "c", Author: "ana", Text: "x", Labels: map[string]string{"k": "v"}}); err == nil {
+		t.Fatal("post succeeded through the trigger")
+	}
+	for _, table := range []string{"messages", "channels", "actors", "follows"} {
+		var n int
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("%s rows = %d, %v", table, n, err)
+		}
+	}
+}
