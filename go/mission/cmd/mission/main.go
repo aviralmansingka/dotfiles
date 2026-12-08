@@ -32,7 +32,8 @@ A STEP is S01, or REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SL
       released after complete, fail, or release. A live claim is refused
       naming its holder; a stale one is taken over and recorded on the old
       run; an unknown one needs --take. A run that lost its claim gets
-      claim_lost and must stop
+      claim_lost and must stop. The first claim of an implementation mission
+      makes its worktree on mission/<slug>, adopting that branch if it exists
   mission release STEP [--note TEXT]
   mission complete STEP [--evidence REF]... [--note TEXT] [--cwd DIR]
       Run the step's declared checks; complete only if every required one

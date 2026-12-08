@@ -99,6 +99,13 @@ func (s *App) claim(h, stepID string, rs runSpec) (mission.Claim, error) {
 	if e := s.rebaseline(h); e != nil {
 		return claim, e
 	}
+	// An implementation mission works in its own worktree: the first claim
+	// makes (or adopts) it, so no one prepares it by hand.
+	if r, e := s.load(h); e == nil && rs.Cwd == "" && r.State.Runtime == nil && r.Mission.Kind == "implementation" {
+		if _, e := s.workspace(h, "", "", ""); e != nil {
+			return claim, e
+		}
+	}
 	_, e := s.update(h, func(r *mission.Record) error {
 		if e := requireOpen(*r); e != nil {
 			return e

@@ -274,8 +274,9 @@ func TestMissionWorkspaceOwnsMissionSlugBranch(t *testing.T) {
 	if again.State.Runtime.Cwd != b.Cwd || again.State.Runtime.Branch != b.Branch {
 		t.Fatal("relaunch replaced the mission checkout")
 	}
-	// An existing mission/<slug> branch without this mission's marker is refused.
+	// An existing mission/<slug> branch marked by another mission is refused.
 	git(repo, "branch", "mission/taken-slug", "main")
+	git(repo, "config", "branch.mission/taken-slug.missionOwner", "/other/vault:dotfiles/taken-slug")
 	m.Slug = "taken-slug"
 	second, e := s.create(m)
 	must(t, e)
@@ -496,8 +497,9 @@ func TestMissionWorkspaceRefusesOtherBranch(t *testing.T) {
 	}
 }
 
-// A checkout already on mission/<slug> without this mission's marker is adopted
-// and marked, while a branch owned elsewhere or a foreign path still refuses.
+// A mission/<slug> branch without a marker was made by hand for this mission:
+// it is adopted and marked wherever it is checked out, while a foreign path at
+// the mission path still refuses.
 func TestMissionWorkspaceAdoptsUnmarkedCheckout(t *testing.T) {
 	s, repo, worktrees := missionRepo(t)
 	h := addMission(t, s, "unmarked-slug")
@@ -517,12 +519,26 @@ func TestMissionWorkspaceAdoptsUnmarkedCheckout(t *testing.T) {
 		t.Fatalf("second workspace call rebound the mission: %+v", again.State.Runtime)
 	}
 
-	// The branch checked out in another worktree is never duplicated.
+	// A branch made by hand and checked out elsewhere is adopted where it is,
+	// never duplicated.
 	second := addMission(t, s, "unmarked-elsewhere")
 	gitFixture(t, repo, "branch", mission.MissionBranch("unmarked-elsewhere"), "main")
-	gitFixture(t, repo, "worktree", "add", filepath.Join(worktrees, "elsewhere"), mission.MissionBranch("unmarked-elsewhere"))
-	_, e = s.workspace(second, "", "main", worktrees)
-	wantCode(t, e, "worktree_in_use")
+	elsewhere := filepath.Join(worktrees, "elsewhere")
+	gitFixture(t, repo, "worktree", "add", elsewhere, mission.MissionBranch("unmarked-elsewhere"))
+	w, e = s.workspace(second, "", "main", worktrees)
+	must(t, e)
+	if w.State.Runtime.Cwd != realPath(t, elsewhere) {
+		t.Fatalf("hand-made checkout not adopted: %+v", w.State.Runtime)
+	}
+
+	// A hand-made branch with no checkout gets one at the mission path.
+	fourth := addMission(t, s, "unmarked-bare")
+	gitFixture(t, repo, "branch", mission.MissionBranch("unmarked-bare"), "main")
+	w, e = s.workspace(fourth, "", "main", worktrees)
+	must(t, e)
+	if w.State.Runtime.Cwd != realPath(t, filepath.Join(worktrees, "mission-unmarked-bare")) {
+		t.Fatalf("hand-made branch not checked out at the mission path: %+v", w.State.Runtime)
+	}
 
 	// A path that is not the mission checkout is reported, not adopted.
 	third := addMission(t, s, "unmarked-foreign")
@@ -580,4 +596,19 @@ func TestReleaseRefusesARecordedSession(t *testing.T) {
 	must(t, e)
 	_, e = s.releaseLaunch(h, id)
 	wantCode(t, e, "session_owned")
+}
+
+// The first claim of an implementation mission makes its worktree, so a run
+// needs no --cwd and no git commands beforehand.
+func TestFirstClaimMakesTheMissionWorktree(t *testing.T) {
+	s, _, _ := missionRepo(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	h := addMission(t, s, "auto-worktree")
+	c, e := s.claim(h, "", runSpec{Actor: "pi"})
+	must(t, e)
+	want := realPath(t, filepath.Join(home, ".local", "share", "rex", "worktrees", "dotfiles", "mission-auto-worktree"))
+	if c.Attempt.Cwd != want || c.Attempt.Branch != mission.MissionBranch("auto-worktree") {
+		t.Fatalf("claim ran in %s on %s, want the mission worktree %s", c.Attempt.Cwd, c.Attempt.Branch, want)
+	}
 }
