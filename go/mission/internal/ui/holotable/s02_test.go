@@ -526,7 +526,7 @@ func TestThreadGroupingAndThreadPane(t *testing.T) {
 	// enter on the S01 root opens root plus replies, quotes included.
 	press(m, "gg", "jj", "enter")
 	thread := threadColumn(m)
-	if m.focus != PaneThread || len(m.thread) != 5 || !strings.Contains(thread, "# bus-store · 4 replies") {
+	if m.focus != PaneThread || len(m.thread) != 5 || !strings.Contains(thread, " 4 replies ─") {
 		t.Fatalf("thread pane: focus %s, %d messages:\n%s", m.focus, len(m.thread), thread)
 	}
 	for _, want := range []string{"S01: drafted Store", "Added a test that ReplyTo", "┃ judge-bus-store-1: Threading is fine.", "◆ decision"} {
@@ -700,7 +700,7 @@ func TestLivePostFromAnotherProcess(t *testing.T) {
 		"HOLOTABLE_TEST_TEXT=Live reply: on it.")
 	took, ok = within(time.Second, func() bool {
 		f := rt.frame(m)
-		return strings.Contains(f, "Live reply: on it.") && strings.Contains(f, "# general · 3 replies") && strings.Contains(f, "3 replies  Last reply")
+		return strings.Contains(f, "Live reply: on it.") && strings.Contains(f, " 3 replies ─") && strings.Contains(f, "3 replies  Last reply")
 	})
 	if !ok {
 		t.Fatalf("the live reply did not appear within a second:\n%s", rt.frame(m))

@@ -103,8 +103,9 @@ func (m *Model) goBack() tea.Cmd {
 	}
 	p := m.history[n-1]
 	m.history = m.history[:n-1]
-	m.mode = ModeNormal
+	m.mode, m.replying = ModeNormal, false
 	m.composer.Blur()
+	m.reply.Blur()
 	m.filter.Blur()
 
 	var cmd tea.Cmd

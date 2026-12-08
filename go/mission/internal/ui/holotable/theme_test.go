@@ -68,7 +68,7 @@ func TestGruvboxThemeMapping(t *testing.T) {
 		{"other mention aqua", p.mentionFg, gbAqua},
 		{"other mention bg3", p.mentionBg, gbBg3},
 		{"chips grey2", p.chipText, gbGrey2},
-		{"decision orange", p.decision, gbOrng},
+		{"decision yellow", p.decision, gbYelw},
 		{"general green", p.roleHuman, gbGreen},
 		{"commander orange", p.roleCommander, gbOrng},
 		{"captain yellow", p.roleCaptain, gbYelw},

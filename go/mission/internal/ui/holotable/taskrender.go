@@ -299,12 +299,13 @@ func (m *Model) tabsLine(w int) string {
 		}
 		return m.bMuted().Render(taskTabs[i])
 	}
+	// Tabs are split by a muted │ with a space each side.
 	width := func(from, to int) int {
 		n := 0
 		for i := from; i < to; i++ {
-			n += len(taskTabs[i]) + 1
+			n += len(taskTabs[i]) + 3
 		}
-		return n
+		return n - 2
 	}
 	from, to := 0, len(taskTabs)
 	marks := func() int { // the lead, and ‹ and › when cut
@@ -329,9 +330,10 @@ func (m *Model) tabsLine(w int) string {
 	for i := from; i < to; i++ {
 		parts = append(parts, render(i))
 	}
-	line := " " + strings.Join(parts, " ")
+	sep := m.pal.fg(m.pal.frame).Render(" │ ")
+	line := " " + strings.Join(parts, sep)
 	if from > 0 {
-		line = m.bFaint().Render("‹ ") + strings.Join(parts, " ")
+		line = m.bFaint().Render("‹ ") + strings.Join(parts, sep)
 	}
 	if to < len(taskTabs) {
 		line += m.bFaint().Render(" ›")
@@ -387,18 +389,27 @@ func (m *Model) chipsLines(chips []chip, w int) []string {
 // mainHeadLines is the main pane's header box: board's header, then under
 // the divider its tabs and chips, for the tasks view; else the channel's
 // title, then its path and counts.
+//
+// It spans the main pane and the thread pane or card beside it, as Slack's
+// channel header does. When the card covers the main pane, the box's title
+// row is the card's, "task" and "q close", over the tasks view's tabs.
 func (m *Model) mainHeadLines(w int) []string {
 	focused := m.focus == PaneMain && m.mode == ModeNormal
 	inner := w - 2
-	note := ""
-	if m.noticeOn(PaneMain) {
-		note = m.notice()
+	note := m.notice()
+	_, mainW, _ := m.columns()
+	covered := mainW == 0
+	if covered {
+		focused = m.focus == PaneThread
 	}
 	if !(m.opened && m.view.kind == entryTasks) {
 		title, sub := m.paneHead(inner)
 		return m.headBox(w, " "+m.titleStyle(focused).Render(title), []string{" " + m.pal.fg(m.pal.muted).Render(sub)}, focused, note)
 	}
 	title := m.headLine(inner, "tasks", "oldest first", focused, m.errs[srcTasks] == nil && m.tasksSrc != nil)
+	if covered {
+		title = m.closeTitle("task", inner, focused, m.cardNote())
+	}
 	// Board sets the chips on the tabs row when they fit there; else they
 	// wrap onto rows of their own. The fit is measured on the chips uncut,
 	// so none is cut to fit.
@@ -610,24 +621,25 @@ func (m *Model) detailLines(w int) []string {
 	return out
 }
 
-// taskPane is board's thread pane for a task: the header box "task" with
-// "in #channel", then the card and the history, behind a left edge. It has
-// no composer: o opens the step's thread, where a reply goes.
+// cardNote says why the card's task is muted in the list, when a tab, the
+// chips or a live change left it out.
+func (m *Model) cardNote() string {
+	if m.taskOut == m.detail.id && m.detail.id != "" {
+		return m.outNote
+	}
+	return ""
+}
+
+// taskPane is board's thread pane for a task under the shared header box,
+// w columns: a "task" title row with "q close", then the card and the
+// history. It has no composer: o opens the step's thread, where a reply
+// goes. A card covering the main pane takes its title row from the header
+// box instead.
 func (m *Model) taskPane(w, h int) []string {
-	inner := w - m.threadEdge()
-	focused := m.focus == PaneThread
-	sub := ""
-	if m.detail.loaded {
-		sub = "in #" + channelName(m.detail.task.Channel)
-		if m.taskOut == m.detail.id && m.outNote != "" {
-			sub += " · " + m.outNote
-		}
+	var lines []string
+	if _, mainW, _ := m.columns(); mainW > 0 {
+		lines = append(lines, m.closeTitle("task", w, m.focus == PaneThread, m.cardNote()))
 	}
-	note := ""
-	if m.noticeOn(PaneThread) {
-		note = m.notice()
-	}
-	lines := m.headBox(inner, m.closeTitle("task", inner-2, focused), []string{" " + m.bFaint().Render(sub)}, focused, note)
-	lines = append(lines, window(m.threadText, m.threadVP, inner, m.listRows(), strings.Repeat(" ", inner))...)
-	return m.withEdge(lines, h)
+	lines = append(lines, window(m.threadText, m.threadVP, w, h-len(lines), strings.Repeat(" ", w))...)
+	return pad(lines, w, h)
 }

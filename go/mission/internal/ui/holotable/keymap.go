@@ -78,7 +78,7 @@ var Keymap = []Binding{
 	closing(bind("General", actBack, "q", "back: close help or thread, else quit", "q")),
 	bind("General", actQuit, "ctrl+c", "quit, from anywhere", "ctrl+c"),
 	closing(bind("General", actEscape, "esc", "close help; stop writing or filtering", "esc")),
-	bind("General", actInsert, "i", "write in the composer", "i"),
+	bind("General", actInsert, "i", "write in the composer; in a thread, its reply", "i"),
 	bind("Focus", actFocusNext, "tab / ctrl+l", "focus the next pane", "tab", "ctrl+l"),
 	bind("Focus", actFocusPrev, "shift+tab / ctrl+h", "focus the previous pane", "shift+tab", "ctrl+h"),
 	bind("Focus", actOpen, "enter", "open a channel or thread; fold a section", "enter"),

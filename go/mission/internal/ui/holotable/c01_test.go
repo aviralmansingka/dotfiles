@@ -293,26 +293,28 @@ func TestThreadPaneLayout(t *testing.T) {
 	press(m, "enter", "enter")
 	rows := strings.Split(threadColumn(m), "\n")
 	trim := func(i int) string { return strings.Trim(rows[i], " │") }
-	// The header is a box: its title row, a divider, the subtitle.
-	if !strings.HasPrefix(trim(1), "Thread") || !strings.HasSuffix(trim(1), "q close") || !strings.HasPrefix(trim(2), "├─") {
-		t.Fatalf("thread header %q / divider %q", trim(1), trim(2))
+	// The channel's header box spans the thread pane too; the divider
+	// joins its bottom edge with ┬, and the pane starts with a plain title
+	// row. No subtitle repeats the channel.
+	if !strings.HasPrefix(rows[4], "┬───") || !strings.HasSuffix(rows[4], "─╯") {
+		t.Fatalf("the divider does not join the header box: %q", rows[4])
 	}
-	if trim(3) != "# ops · 3 replies" || !strings.HasPrefix(trim(4), "╰───") {
-		t.Fatalf("thread subtitle %q / bottom edge %q", trim(3), trim(4))
+	if !strings.HasPrefix(trim(5), "Thread") || !strings.HasSuffix(trim(5), "q close") || strings.Contains(threadColumn(m), "# ops · 3 replies") {
+		t.Fatalf("thread title row %q", trim(5))
 	}
-	if !regexp.MustCompile(`^─+ Today ─+$`).MatchString(trim(5)) {
-		t.Fatalf("no day divider above the root: %q", trim(5))
+	if !regexp.MustCompile(`^─+ Today ─+$`).MatchString(trim(6)) {
+		t.Fatalf("no day divider above the root: %q", trim(6))
 	}
-	if !strings.HasPrefix(trim(6), "CAP  captain  ") || trim(7) != "the root" || trim(8) != "with a second line" {
+	if !strings.HasPrefix(trim(7), "CAP  captain  ") || trim(8) != "the root" || trim(9) != "with a second line" {
 		t.Fatalf("the root is not drawn in full:\n%s", threadColumn(m))
 	}
-	if !regexp.MustCompile(`^3 replies ─+$`).MatchString(trim(10)) {
-		t.Fatalf("no replies rule under the root: %q", trim(10))
+	if !regexp.MustCompile(`^3 replies ─+$`).MatchString(trim(11)) {
+		t.Fatalf("no replies rule under the root: %q", trim(11))
 	}
-	if !strings.HasPrefix(trim(11), "T01  trooper  ") || trim(12) != "first reply" || trim(13) != "same author, grouped" {
+	if !strings.HasPrefix(trim(12), "T01  trooper  ") || trim(13) != "first reply" || trim(14) != "same author, grouped" {
 		t.Fatalf("the trooper's two replies are not one group:\n%s", threadColumn(m))
 	}
-	if !strings.HasPrefix(trim(15), "J01  judge  ") || trim(16) != "┃ trooper: first reply" || !strings.HasPrefix(trim(17), "quoting the first") || !strings.Contains(trim(17), "◆ decision") {
+	if !strings.HasPrefix(trim(16), "J01  judge  ") || trim(17) != "┃ trooper: first reply" || !strings.HasPrefix(trim(18), "quoting the first") || !strings.Contains(trim(18), "◆ decision") {
 		t.Fatalf("the quote block or the labels are wrong:\n%s", threadColumn(m))
 	}
 	n := len(rows) // the composer is the last three rows

@@ -195,53 +195,145 @@ func TestSelectionLiftsTheGreys(t *testing.T) {
 	}
 }
 
-// C01 visual 2: every pane's header is a rounded box: its title row, a
-// thin divider, then the meta line or the tabs and chips. The bottom edges
-// line up across the frame, and the focused pane's box is the bright one.
-func TestHeaderBoxes(t *testing.T) {
+// C01 visual 2, as round 2 revised it: one header box spans the main pane
+// and the thread pane or card, as Slack's channel header does: its title
+// row, a thin divider, then the meta line or the tabs and chips. The
+// divider between the panes joins its bottom edge with ┬ and runs to the
+// last row; the side pane starts with a plain title row.
+func TestSharedHeaderAndDivider(t *testing.T) {
 	m := seeded(t, 160, 45)
 	press(m, "enter")
 	sideW, mainW, threadW := m.columns()
-	rows := plain(m)
+	rows := assertFrame(t, m, 160, 45)
 	cut := func(y, from, w int) string { return string([]rune(rows[y])[from : from+w]) }
-	main, thread := sideW, sideW+mainW+1
-	for _, c := range []struct {
-		x, w  int
-		title string
-		sub   string
-	}{
-		{main, mainW, "# general", "5 threads · 9 messages"},
-		{thread, threadW - 1, "Thread", "# general · "},
-	} {
-		if !strings.HasPrefix(cut(0, c.x, c.w), "╭─") || !strings.HasSuffix(cut(0, c.x, c.w), "─╮") ||
-			!strings.HasPrefix(cut(1, c.x, c.w), "│ "+c.title) ||
-			!strings.HasPrefix(cut(2, c.x, c.w), "├─") || !strings.HasSuffix(cut(2, c.x, c.w), "─┤") ||
-			!strings.HasPrefix(cut(3, c.x, c.w), "│ "+c.sub) ||
-			!strings.HasPrefix(cut(4, c.x, c.w), "╰─") || !strings.HasSuffix(cut(4, c.x, c.w), "─╯") {
-			t.Fatalf("%s's header is not a box with a divider:\n%s", c.title, strings.Join(rows[:6], "\n"))
+	full := mainW + threadW
+	if !strings.HasPrefix(cut(0, sideW, full), "╭─") || !strings.HasSuffix(cut(0, sideW, full), "─╮") ||
+		!strings.HasPrefix(cut(1, sideW, full), "│ # general") || !strings.HasSuffix(cut(1, sideW, full), "│") ||
+		!strings.HasPrefix(cut(2, sideW, full), "├─") || !strings.HasSuffix(cut(2, sideW, full), "─┤") ||
+		!strings.HasPrefix(cut(3, sideW, full), "│ 5 threads · 9 messages") ||
+		!strings.HasPrefix(cut(4, sideW, full), "╰─") || !strings.HasSuffix(cut(4, sideW, full), "─╯") {
+		t.Fatalf("the header box does not span the main and thread panes:\n%s", strings.Join(rows[:6], "\n"))
+	}
+	at := sideW + mainW
+	if c := []rune(rows[m.headH()-1])[at]; c != '┬' {
+		t.Fatalf("no ┬ where the divider meets the header: %q", rows[m.headH()-1])
+	}
+	for y := m.headH(); y < m.height; y++ {
+		if c := []rune(rows[y])[at]; c != '│' {
+			t.Fatalf("row %d: the divider has a gap at column %d: %q", y, at, rows[y])
 		}
 	}
-	// The thread has focus: its box is aqua, the main pane's bg5.
-	frame := m.Render()
-	if m.focus != PaneThread || !strings.Contains(frame, m.pal.fg(m.pal.frameFocus).Render("├"+strings.Repeat("─", threadW-3)+"┤")) ||
-		!strings.Contains(frame, m.pal.fg(m.pal.frame).Render("├"+strings.Repeat("─", mainW-2)+"┤")) {
-		t.Fatal("the focused box is not the bright one")
+	// The composers stay inside their panes, clear of the divider.
+	for y := m.height - composerRows; y < m.height; y++ {
+		r := []rune(rows[y])
+		if r[at-1] != ' ' || r[at+1] != ' ' || !strings.ContainsAny(string(r[sideW:at]), "╭│╰") || !strings.ContainsAny(string(r[at+1:]), "╭│╰") {
+			t.Fatalf("row %d: a composer runs into the divider: %q", y, rows[y])
+		}
 	}
-	if strings.Contains(frame, m.pal.fg(m.pal.title).Bold(true).Render("Thread")) == false {
+	title := strings.TrimSpace(cut(m.headH(), at+1, threadW-1))
+	if !strings.HasPrefix(title, "Thread") || !strings.HasSuffix(title, "q close") || strings.Contains(strings.Join(rows, "\n"), "# general · ") {
+		t.Fatalf("the thread pane's title row %q, or its subtitle is still drawn", title)
+	}
+	if !strings.Contains(m.Render(), m.pal.fg(m.pal.title).Bold(true).Render("Thread")) {
 		t.Fatal("the thread title is not bright and bold")
 	}
-	// Tasks: the title row, the divider, the tabs; chips under them.
+
+	// Focus: the thread pane has it, so the divider and its ┬ are aqua and
+	// the header box is bg5; with the main pane focused, the reverse.
+	divider := func(c color.Color) bool {
+		for _, row := range strings.Split(m.Render(), "\n")[m.headH():] {
+			if !strings.Contains(row, m.pal.fg(c).Render("│")) {
+				return false
+			}
+		}
+		return strings.Contains(m.Render(), m.pal.fg(c).Render("┬"))
+	}
+	box := func(c color.Color) bool {
+		return strings.Contains(m.Render(), m.pal.fg(c).Render("├"+strings.Repeat("─", full-2)+"┤"))
+	}
+	if m.focus != PaneThread || !divider(m.pal.frameFocus) || !box(m.pal.frame) {
+		t.Fatal("with the thread focused: the divider is not aqua, or the header is")
+	}
+	press(m, "shift+tab")
+	if m.focus != PaneMain || !divider(m.pal.frame) || !box(m.pal.frameFocus) {
+		t.Fatal("with the main pane focused: the header is not aqua, or the divider is")
+	}
+
+	// Tasks: the title row, the divider, the tabs split by muted │; the card
+	// beside the list has a title row of its own and no "in #channel".
 	tm, _, _ := tasksAt(t, 160, 45)
 	rows = plain(tm)
-	if !strings.Contains(rows[1], "│ tasks  oldest first") || !strings.Contains(rows[2], "├─") || !strings.Contains(rows[3], "│ open waiting ready") {
+	if !strings.Contains(rows[1], "│ tasks  oldest first") || !strings.Contains(rows[2], "├─") ||
+		!strings.Contains(rows[3], "│ open │ waiting │ ready │ claimed │ blocked │ completed │ failed │ canceled │ all ") {
 		t.Fatalf("the tasks header:\n%s", strings.Join(rows[:6], "\n"))
+	}
+	if !strings.Contains(tm.Render(), tm.pal.fg(tm.pal.frame).Render(" │ ")) {
+		t.Fatal("the tab dividers are not the border colour")
 	}
 	press(tm, "enter")
 	_, mainW, threadW = tm.columns()
 	rows = plain(tm)
-	card := sideW + mainW + 1
-	if !strings.HasPrefix(cut(1, card, threadW-1), "│ task ") || !strings.HasPrefix(cut(3, card, threadW-1), "│ in #") {
-		t.Fatalf("the card's header:\n%s", strings.Join(rows[:6], "\n"))
+	if c := []rune(rows[tm.headH()-1])[sideW+mainW]; c != '┬' || !strings.HasPrefix(cut(tm.headH(), sideW+mainW+1, threadW-1), " task ") {
+		t.Fatalf("the card beside the list:\n%s", strings.Join(rows[:8], "\n"))
+	}
+	if strings.Contains(strings.Join(rows, "\n"), "in #") && !strings.Contains(strings.Join(rows, "\n"), "open thread in #") {
+		t.Fatal("the card still says in #channel")
+	}
+	// At 80 columns the card covers the list: the header box carries its
+	// title and q close, over the tabs, and no divider is drawn.
+	nm, _, _ := tasksAt(t, 80, 24)
+	press(nm, "enter")
+	rows = assertFrame(t, nm, 80, 24)
+	sideW, _, _ = nm.columns()
+	if !strings.HasPrefix(cut(1, sideW, 80-sideW), "│ task") || !strings.HasSuffix(cut(1, sideW, 80-sideW), "q close │") ||
+		!strings.Contains(rows[3], "open │ waiting") || strings.ContainsRune(rows[nm.headH()-1], '┬') {
+		t.Fatalf("the covering card's header:\n%s", strings.Join(rows[:6], "\n"))
+	}
+	if !strings.Contains(nm.Render(), nm.pal.fg(nm.pal.frameFocus).Render("╭"+strings.Repeat("─", 80-sideW-2)+"╮")) {
+		t.Fatal("the covering card has focus, but its header box is not aqua")
+	}
+}
+
+// Round 2: i with the thread pane focused writes in the thread's Reply
+// composer, not the channel's; esc leaves it and enter sends nothing, as in
+// the channel composer. The draft stays with its thread.
+func TestIInTheThreadWritesTheReply(t *testing.T) {
+	m := seeded(t, 160, 45)
+	press(m, "enter")
+	if m.focus != PaneThread {
+		t.Fatal("setup: the thread pane has no focus")
+	}
+	press(m, "i", "on it")
+	if m.mode != ModeInsert || !m.replying || !m.reply.Focused() || m.composer.Focused() || m.reply.Value() != "on it" || m.composer.Value() != "" {
+		t.Fatalf("i in the thread: mode %s replying %v reply %q composer %q", m.mode, m.replying, m.reply.Value(), m.composer.Value())
+	}
+	rows := plain(m)
+	sideW, mainW, _ := m.columns()
+	if r := []rune(rows[m.height-2]); !strings.Contains(string(r[sideW+mainW:]), "│ on it") || strings.Contains(string(r[:sideW+mainW]), "on it") {
+		t.Fatalf("the reply is not drawn in the thread's composer: %q", rows[m.height-2])
+	}
+	if !strings.Contains(m.Render(), fgParams(m.pal.frameFocus)+"m╭") {
+		t.Fatal("the Reply composer is not drawn focused")
+	}
+	threadID, n := m.threadID, len(m.thread)
+	press(m, "enter", "jk")
+	if m.mode != ModeInsert || m.reply.Value() != "on itjk" || len(m.thread) != n || m.threadID != threadID {
+		t.Fatalf("enter or j/k left the composer or moved the thread: %q", m.reply.Value())
+	}
+	press(m, "esc")
+	if m.mode != ModeNormal || m.replying || m.reply.Focused() || m.focus != PaneThread || m.reply.Value() != "on itjk" {
+		t.Fatal("esc did not leave the reply as the channel composer's esc does")
+	}
+	// From the main pane, i is the channel's composer again.
+	press(m, "shift+tab", "i", "x")
+	if m.replying || m.composer.Value() != "x" || m.reply.Value() != "on itjk" {
+		t.Fatal("i in the main pane did not write in the channel composer")
+	}
+	press(m, "esc")
+	// Another thread starts with an empty Reply composer.
+	press(m, "k")
+	if m.threadID == threadID || m.reply.Value() != "" {
+		t.Fatal("the draft followed the selection into another thread")
 	}
 }
 

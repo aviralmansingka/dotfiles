@@ -321,12 +321,12 @@ func TestThreadPaneToggle(t *testing.T) {
 	m := seeded(t, 120, 40)
 	press(m, "t")
 	frame := strings.Join(assertFrame(t, m, 120, 40), "\n")
-	if !m.threadOpen || !strings.Contains(frame, "Thread") || !strings.Contains(frame, "# general · 0 replies") {
+	if !m.threadOpen || !strings.Contains(frame, "Thread") {
 		t.Fatalf("t did not open the thread pane:\n%s", frame)
 	}
 	press(m, "k") // the labels reminder, with two replies
 	frame = strings.Join(plain(m), "\n")
-	if !strings.Contains(frame, "# general · 2 replies") || !strings.Contains(frame, "Same for holotable.") {
+	if !strings.Contains(frame, " 2 replies ─") || !strings.Contains(frame, "Same for holotable.") {
 		t.Fatalf("thread pane does not follow the selection:\n%s", frame)
 	}
 	press(m, "t")

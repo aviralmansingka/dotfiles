@@ -81,7 +81,7 @@ type palette struct {
 	warn     color.Color // a destructive action: orange, not an alert
 	dayLabel color.Color // the day divider's label
 	chipText color.Color // label chips
-	decision color.Color // the decision label
+	decision color.Color // the ◆ decision label: yellow, as the decisions spec has it
 	// mentionBg and mentionFg are a mention of someone else; selfBg a
 	// mention of the acting actor.
 	mentionBg, mentionFg, selfBg color.Color
@@ -121,7 +121,7 @@ func newPalette(dark bool) palette {
 		warn:          c(gbLOrng, gbOrng),
 		dayLabel:      c(gbLGrey2, gbGrey2),
 		chipText:      c(gbLGrey2, gbGrey2),
-		decision:      c(gbLOrng, gbOrng),
+		decision:      c(gbLYelw, gbYelw), // pending decision: yellow; orange is the commander's
 		mentionBg:     c(gbLBg3, gbBg3),
 		mentionFg:     c(gbLAqua, gbAqua),
 		selfBg:        c(gbLYelw, gbYelw),

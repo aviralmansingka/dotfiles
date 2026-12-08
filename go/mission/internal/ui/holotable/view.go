@@ -64,13 +64,17 @@ func (m *Model) columns() (side, main, thread int) {
 	return side, w - side - thread, thread
 }
 
-// listRows is the height of the thread list: the frame less the pane
-// header and the reply composer. The task card has no composer.
+// listRows is the height of the thread list: the frame less the shared
+// header box, the side pane's title row, and the reply composer. The task
+// card has no composer.
 func (m *Model) listRows() int {
 	if m.view.kind == entryTasks {
-		return max(1, m.height-m.headH())
+		if _, mainW, _ := m.columns(); mainW == 0 {
+			return max(1, m.height-m.headH()) // the header box carries its title
+		}
+		return max(1, m.height-m.headH()-1)
 	}
-	return max(1, m.height-m.headH()-composerRows)
+	return max(1, m.height-m.headH()-1-composerRows)
 }
 
 // headH is the height of every pane's header box: the main pane's, which
@@ -94,8 +98,9 @@ func (m *Model) mainRows() int {
 // its header.
 func (m *Model) sideRows() int { return max(0, m.height-m.headH()-1) }
 
-// threadEdge is the thread or task pane's left edge column: one, unless the
-// card covers the main pane and the sidebar's border is beside it.
+// threadEdge is the divider between the main pane and the thread or task
+// pane: one column, unless the card covers the main pane and the sidebar's
+// border is beside it.
 func (m *Model) threadEdge() int {
 	if _, mainW, _ := m.columns(); mainW == 0 {
 		return 0
@@ -115,7 +120,9 @@ func (m *Model) sync() {
 	}
 	m.mainHead = nil
 	if mainW > 0 {
-		m.mainHead = m.mainHeadLines(mainW)
+		m.mainHead = m.mainHeadLines(mainW + threadW)
+	} else if threadW > 0 {
+		m.mainHead = m.mainHeadLines(threadW) // the card covers the main pane
 	}
 
 	setSize(&m.sideVP, sideW-2, m.sideRows())
@@ -155,6 +162,7 @@ func (m *Model) sync() {
 	}
 
 	m.composer.SetWidth(max(1, mainW-6))
+	m.reply.SetWidth(max(1, tw-6))
 	m.filter.SetWidth(max(1, mainW-9))
 	m.composer.Placeholder = m.placeholder()
 
@@ -200,28 +208,51 @@ func (m *Model) Render() string {
 		msg := fmt.Sprintf("holotable needs %dx%d; this terminal is %dx%d", minWidth, minHeight, m.width, m.height)
 		return lg.Place(max(1, m.width), max(1, m.height), lg.Center, lg.Center, fit(msg, max(1, m.width)))
 	}
-	bodyH := m.height
 	sideW, mainW, threadW := m.columns()
-	side := m.sidebarPane(sideW, bodyH)
+	side := m.sidebarPane(sideW, m.height)
+	// Like Slack, one header box spans the main pane and the thread pane;
+	// under it the two sit side by side, split by a divider that joins the
+	// box's bottom edge with ┬ and runs to the last row.
+	headH := m.headH()
+	bodyH := max(0, m.height-headH)
 	var main, thread []string
 	if mainW > 0 {
 		main = m.mainPane(mainW, bodyH)
 	}
+	tw := threadW - m.threadEdge()
 	if threadW > 0 {
 		if m.view.kind == entryTasks {
-			thread = m.taskPane(threadW, bodyH)
+			thread = m.taskPane(tw, bodyH)
 		} else {
-			thread = m.threadPane(threadW, bodyH)
+			thread = m.threadPane(tw, bodyH)
 		}
 	}
-	rows := make([]string, bodyH)
+	head := m.mainHead
+	split := main != nil && thread != nil
+	if split && len(head) > 0 {
+		head = append([]string{}, head...)
+		head[len(head)-1] = m.joinDivider(head[len(head)-1], mainW)
+	}
+	divider := m.pal.fg(m.dividerColor()).Render("│")
+	rows := make([]string, m.height)
 	for i := range rows {
 		rows[i] = side[i]
+		if i < headH {
+			if i < len(head) {
+				rows[i] += head[i]
+			} else {
+				rows[i] += strings.Repeat(" ", mainW+threadW)
+			}
+			continue
+		}
 		if main != nil {
-			rows[i] += main[i]
+			rows[i] += main[i-headH]
+		}
+		if split {
+			rows[i] += divider
 		}
 		if thread != nil {
-			rows[i] += thread[i]
+			rows[i] += thread[i-headH]
 		}
 	}
 	frame := strings.Join(rows, "\n")
@@ -229,6 +260,24 @@ func (m *Model) Render() string {
 		frame = m.overlay(frame, m.helpBox())
 	}
 	return frame
+}
+
+// dividerColor is the main/side divider's colour: the focused border's
+// while the thread pane or the card has focus.
+func (m *Model) dividerColor() color.Color {
+	if m.focus == PaneThread {
+		return m.pal.frameFocus
+	}
+	return m.pal.frame
+}
+
+// joinDivider sets ┬ into the header box's bottom edge at column at, where
+// the divider under it starts, in the divider's colour.
+func (m *Model) joinDivider(edge string, at int) string {
+	if at <= 0 || at >= lg.Width(edge)-1 {
+		return edge
+	}
+	return ansi.Truncate(edge, at, "") + m.pal.fg(m.dividerColor()).Render("┬") + ansi.TruncateLeft(edge, at+1, "")
 }
 
 // fit truncates a styled line to w columns and pads it to exactly w.
@@ -295,6 +344,16 @@ func (m *Model) edge(w int, left, right string, focused bool) string {
 // bottomEdge is a box's bottom edge, w columns, with note set into it at
 // the right, cut with … when it does not fit.
 func (m *Model) bottomEdge(w int, note string, focused bool) string {
+	return m.bottomEdgeAt(w, w, note, focused)
+}
+
+// bottomEdgeAt is bottomEdge with note set at the right of the first upTo
+// columns: left of the ┬ the divider joins at, so the two never collide.
+func (m *Model) bottomEdgeAt(w, upTo int, note string, focused bool) string {
+	if upTo < w && note != "" {
+		left := ansi.Truncate(m.bottomEdge(upTo+1, note, focused), upTo, "") // less its ╯
+		return left + m.pal.fg(m.frameColor(focused)).Render(strings.Repeat("─", w-upTo-1)+"╯")
+	}
 	es := m.pal.fg(m.frameColor(focused))
 	inner := w - 2
 	if note == "" || inner < 8 {
@@ -328,7 +387,17 @@ func (m *Model) headBox(w int, title string, sections []string, focused bool, no
 	for len(lines) < m.headH()-1 {
 		lines = append(lines, row(""))
 	}
-	return append(lines, m.bottomEdge(w, note, focused))
+	return append(lines, m.bottomEdgeAt(w, m.noteUpTo(w), note, focused))
+}
+
+// noteUpTo is how far along a header box of w columns its notice may sit:
+// left of the divider's ┬ when the thread pane or card is beside the main
+// pane.
+func (m *Model) noteUpTo(w int) int {
+	if _, mainW, threadW := m.columns(); mainW > 0 && threadW > 0 && mainW < w {
+		return mainW
+	}
+	return w
 }
 
 // notice is the transient message or the outstanding error, styled, for the
@@ -342,15 +411,6 @@ func (m *Model) notice() string {
 		return m.pal.fg(m.pal.grey2).Render(m.flash)
 	}
 	return ""
-}
-
-// noticeOn reports whether pane p's header carries the notice.
-func (m *Model) noticeOn(p Pane) bool {
-	_, mainW, _ := m.columns()
-	if mainW > 0 {
-		return p == PaneMain
-	}
-	return p == PaneThread
 }
 
 // composerBox is a composer: a rounded box one column in from each side,
@@ -534,10 +594,10 @@ func (m *Model) placeholder() string {
 	return "Open a channel to write"
 }
 
-// mainPane is the header box, the message list, and the composer; the tasks
-// view has no composer.
+// mainPane is the message list and the composer, under the shared header
+// box; the tasks view has no composer.
 func (m *Model) mainPane(w, h int) []string {
-	lines := append([]string{}, m.mainHead...)
+	var lines []string
 	list := window(m.mainContent, m.mainVP, w, m.mainRows(), strings.Repeat(" ", w))
 	m.arrivalPill(list, len(m.arrivedMain), w)
 	lines = append(lines, list...)
@@ -545,53 +605,42 @@ func (m *Model) mainPane(w, h int) []string {
 	case m.mode == ModeFilter:
 		lines = append(lines, m.composerBox(w, m.filter.View(), true)...)
 	case m.view.kind != entryTasks:
-		lines = append(lines, m.composerBox(w, m.composer.View(), m.mode == ModeInsert)...)
+		lines = append(lines, m.composerBox(w, m.composer.View(), m.mode == ModeInsert && !m.replying)...)
 	}
 	return lines[:h]
 }
 
-// threadPane is Slack's thread flyout: a "Thread" header box naming the
-// channel, the root and its replies, and a reply composer, behind a left
-// edge under the header.
+// threadPane is Slack's thread flyout under the shared header box, w
+// columns: a "Thread" title row with "q close", the root and its replies,
+// and the reply composer.
 func (m *Model) threadPane(w, h int) []string {
-	inner := w - m.threadEdge()
-	focused := m.focus == PaneThread
-	// The reply count stays whole; the channel name is truncated first.
-	sub := ""
-	if len(m.thread) > 0 {
-		count := " · " + plural(len(m.thread)-1, "reply", "replies")
-		sub = "# " + ansi.Truncate(channelName(m.thread[0].Channel), max(1, inner-2-1-2-lg.Width(count)), "…") + count
-	}
-	lines := m.headBox(inner, m.closeTitle("Thread", inner-2, focused), []string{" " + m.pal.fg(m.pal.muted).Render(sub)}, focused, "")
-	list := window(m.threadText, m.threadVP, inner, m.listRows(), strings.Repeat(" ", inner))
-	m.arrivalPill(list, len(m.arrivedThread), inner)
+	lines := []string{m.closeTitle("Thread", w, m.focus == PaneThread)}
+	list := window(m.threadText, m.threadVP, w, m.listRows(), strings.Repeat(" ", w))
+	m.arrivalPill(list, len(m.arrivedThread), w)
 	lines = append(lines, list...)
-	lines = append(lines, m.composerBox(inner, m.pal.fg(m.pal.grey2).Render("Reply…"), false)...)
-	return m.withEdge(lines, h)
+	lines = append(lines, m.composerBox(w, m.reply.View(), m.mode == ModeInsert && m.replying)...)
+	return pad(lines, w, h)
 }
 
-// closeTitle is a flyout's title row, w columns: the title, and "q close"
-// at the right when it fits.
-func (m *Model) closeTitle(title string, w int, focused bool) string {
+// closeTitle is a flyout's title row, w columns: the title, bold, and
+// "q close" muted at the right when it fits, as Slack's "Thread ×".
+func (m *Model) closeTitle(title string, w int, focused bool, note ...string) string {
 	head := " " + m.titleStyle(focused).Render(title)
+	for _, n := range note {
+		if n != "" {
+			head += m.pal.fg(m.pal.muted).Render(" · " + n)
+		}
+	}
 	if hint := m.pal.fg(m.pal.muted).Render("q close "); lg.Width(head)+2+lg.Width(hint) <= w {
 		head = fit(head, w-lg.Width(hint)) + hint
 	}
-	return head
+	return fit(head, w)
 }
 
-// withEdge sets the flyout's left edge before its rows under the header
-// box, and a blank column before the box, then cuts the pane to h rows.
-func (m *Model) withEdge(lines []string, h int) []string {
-	if m.threadEdge() > 0 {
-		edge := m.pal.fg(m.pal.frame).Render("│")
-		for i := range lines {
-			if i < m.headH() {
-				lines[i] = " " + lines[i]
-			} else {
-				lines[i] = edge + lines[i]
-			}
-		}
+// pad cuts or pads lines to exactly h rows of w columns.
+func pad(lines []string, w, h int) []string {
+	for len(lines) < h {
+		lines = append(lines, strings.Repeat(" ", max(0, w)))
 	}
 	return lines[:h]
 }

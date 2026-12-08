@@ -62,7 +62,7 @@ func TestCardAndHighlightStayInStep(t *testing.T) {
 	if row := mainRow(t, m, "S03 CLI verbs"); !strings.Contains(mainColumn(m), "no longer in this tab") || !strings.Contains(row, "completed") {
 		t.Fatalf("the out row is not marked:\n%s", mainColumn(m))
 	}
-	if !strings.Contains(threadColumn(m), "in #bus-store · no longer in this tab") {
+	if !strings.Contains(threadColumn(m), "task · no longer in this tab") {
 		t.Fatalf("the card does not say it left the tab:\n%s", threadColumn(m))
 	}
 	// A tab change with the card open keeps the card's task selected.

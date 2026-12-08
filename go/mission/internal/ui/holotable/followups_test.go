@@ -74,8 +74,10 @@ func TestNarrowThreadKeepsMentionsAndCount(t *testing.T) {
 	press(m, "enter", "enter")
 	rows := assertFrame(t, m, 80, 24)
 	pane := threadColumn(m)
-	if !strings.Contains(strings.Split(pane, "\n")[3], "· 1 reply") || !strings.Contains(strings.Split(pane, "\n")[3], "…") {
-		t.Fatalf("thread header lost its count or did not cut the name: %q", strings.Split(pane, "\n")[3])
+	// The thread's subtitle is gone (round 2); its count stays whole in the
+	// replies rule.
+	if !strings.Contains(pane, " 1 reply ─") {
+		t.Fatalf("the thread lost its reply count:\n%s", pane)
 	}
 	if !strings.Contains(pane, "@judge-x-1") {
 		t.Fatalf("a mention that fits was split:\n%s", pane)

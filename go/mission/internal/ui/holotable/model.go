@@ -262,7 +262,11 @@ type Model struct {
 
 	sideVP, mainVP, threadVP viewport.Model
 	composer                 textarea.Model
-	mainRowLines             int // average lines per main-pane row, for paging
+	// reply is the thread pane's Reply composer; replying is set while
+	// insert mode writes into it rather than the channel's composer.
+	reply        textarea.Model
+	replying     bool
+	mainRowLines int // average lines per main-pane row, for paging
 
 	// errs holds the last error of each source. An answer sets or clears only
 	// its own source, so a good thread load never hides a failed channel read.
@@ -370,6 +374,12 @@ func New(ctx context.Context, s bus.Store, actor string, opts ...Option) *Model 
 	m.composer.Placeholder = "Message"
 	m.composer.KeyMap.InsertNewline.SetEnabled(false)
 	m.composer.SetHeight(1)
+	m.reply = textarea.New()
+	m.reply.ShowLineNumbers = false
+	m.reply.Prompt = ""
+	m.reply.Placeholder = "Reply…"
+	m.reply.KeyMap.InsertNewline.SetEnabled(false)
+	m.reply.SetHeight(1)
 	m.setPalette(true)
 	m.sync()
 	return m
@@ -396,6 +406,7 @@ func (m *Model) setPalette(dark bool) {
 	st.Focused.Prompt = lg.NewStyle().Foreground(m.pal.insert)
 	st.Blurred.Prompt = lg.NewStyle().Foreground(m.pal.faint)
 	m.composer.SetStyles(st)
+	m.reply.SetStyles(st)
 	fs := textinput.DefaultStyles(dark)
 	fs.Cursor.Blink = false
 	fs.Focused.Prompt = lg.NewStyle().Foreground(m.pal.insert)
@@ -717,8 +728,16 @@ func groupThreads(msgs []bus.Message, actor string) []item {
 	return items
 }
 
-// loadThread reads the thread of the selected main-pane message.
+// loadThread reads the thread of the selected main-pane message. A reply
+// being written belongs to the thread it was started in, so a new thread
+// starts with an empty Reply composer.
 func (m *Model) loadThread() tea.Cmd {
+	before := m.threadID
+	defer func() {
+		if m.threadID != before {
+			m.reply.Reset()
+		}
+	}()
 	m.thread, m.threadCur, m.threadID = nil, 0, 0
 	m.arrivedThread = map[int64]bool{}
 	if m.view.kind == entryTasks {
@@ -1196,12 +1215,17 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		case key.Matches(msg, binding(actQuit).Binding):
 			return tea.Quit
 		case key.Matches(msg, binding(actEscape).Binding):
-			m.mode = ModeNormal
+			m.mode, m.replying = ModeNormal, false
 			m.composer.Blur()
+			m.reply.Blur()
 			return nil
 		}
 		var cmd tea.Cmd
-		m.composer, cmd = m.composer.Update(msg)
+		if m.replying {
+			m.reply, cmd = m.reply.Update(msg)
+		} else {
+			m.composer, cmd = m.composer.Update(msg)
+		}
 		return cmd
 	}
 	act, pending := resolve(m.pending, msg)
@@ -1246,6 +1270,12 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		if m.view.kind == entryTasks {
 			m.flash = "tasks have no composer: o opens the task's thread"
 			return nil
+		}
+		// In the thread pane, i writes in its Reply composer, as Slack's
+		// flyout does.
+		if _, _, threadW := m.columns(); m.focus == PaneThread && m.threadOpen && threadW > 0 {
+			m.mode, m.replying = ModeInsert, true
+			return m.reply.Focus()
 		}
 		m.showMain()
 		m.mode, m.focus = ModeInsert, PaneMain

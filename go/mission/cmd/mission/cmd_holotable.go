@@ -31,8 +31,9 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       enter opens; za folds a section; ] and [ open the next and
       previous unread channel with focus in it; t toggles the thread; gi
       and gt go to the inbox and tasks; ctrl+o goes back to the previous
-      place (no forward key: ctrl+i is tab); i writes in the composer;
-      ? lists every binding. Posts
+      place (no forward key: ctrl+i is tab); i writes in the composer,
+      or in the thread's reply box when the thread has focus; ? lists
+      every binding. Posts
       from other processes show live; a pane at its bottom follows them,
       else it shows "↓ N new". It starts on the channel last opened
       (else #general) with focus in the sidebar, as a preview: roots

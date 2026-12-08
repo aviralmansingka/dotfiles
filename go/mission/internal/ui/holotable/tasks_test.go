@@ -168,7 +168,7 @@ func TestTaskFilterChips(t *testing.T) {
 		t.Fatalf("a new filter selects its first row, not %s", m.taskSel)
 	}
 	head := plain(m)[3] // under the header box's divider
-	if !strings.Contains(head, "open waiting") || !strings.Contains(head, "in #bus-store ×") {
+	if !strings.Contains(head, "open │ waiting") || !strings.Contains(head, "in #bus-store ×") {
 		t.Fatalf("the chip is not on the tabs row: %q", head)
 	}
 	// A prefix with a trailing / and the full path match too.
@@ -358,7 +358,7 @@ func TestTaskDetailAndStubbedActions(t *testing.T) {
 		t.Fatalf("enter: focus %s, loaded %v", m.focus, m.detail.loaded)
 	}
 	pane := threadColumn(m)
-	for _, want := range []string{"task", "q close", "in #holotable-comms", "S03 Composer: post and reply from the TUI",
+	for _, want := range []string{"task", "q close", "S03 Composer: post and reply from the TUI",
 		"○ ready", "· T02 trooper-holotable-2's lease ran", "owner  AVI aviral", "needs  S01 completed",
 		" c claim ", "b  block for a person…", "a  assign…", "X  cancel the task…", stubbed, "history ─"} {
 		if !strings.Contains(pane, want) {
