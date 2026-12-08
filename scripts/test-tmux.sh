@@ -2,7 +2,7 @@
 # tmux regression suite — tmux/** tracked files, PR #21 hygiene surfaces.
 # Paths: tmux/**
 #
-# Covered assertions (docs/ci-tests/terminal.md):
+# Covered assertions:
 #   - .tmux.conf keys: default-terminal is the 256-color value (not
 #     xterm-ghostty), escape-time 10, update-environment carries
 #     SSH_AUTH_SOCK + TERM, terminal-overrides carry RGB for both outer
@@ -272,7 +272,7 @@ chk_copy_mode_keys() {
 chk_inventory() {
     # Coverage-equivalent inventory: every tracked file under tmux/** must
     # be covered by a check above. A new file fails this list until a check
-    # is added (docs/ci-tests/terminal.md keeps the mapping).
+    # is added.
     local expected actual
     expected="$(printf '%s\n' \
         'tmux/.tmux.conf' | sort)"

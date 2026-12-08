@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Paths: nix/services/openbao.nix nix/services/openbao-fleet-host-policy.hcl nix/services/openbao-host-shared.json nix/services/openbao-host-policy.hcl nix/services/openbao-hosts.sh nix/packages/bao-exec/bao-exec.sh scripts/bootstrap.sh scripts/test-bao-fleet.sh docs/ci-tests/bao-fleet.md
+# Paths: nix/services/openbao.nix nix/services/openbao-fleet-host-policy.hcl nix/services/openbao-host-shared.json nix/services/openbao-host-policy.hcl nix/services/openbao-hosts.sh nix/packages/bao-exec/bao-exec.sh scripts/bootstrap.sh scripts/test-bao-fleet.sh
 #
 # bao-fleet suite (mission openbao-secret-delivery, S05): the fleet provisioning
 # service's management token can no longer reach a KV path outside the fleet

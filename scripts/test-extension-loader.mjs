@@ -19,8 +19,8 @@
 // '@earendil-works/pi-ai', 'turndown', '@mozilla/readability', 'linkedom'.
 // 'typebox' resolves from NODE_PATH (pinned typebox@1.3.27 next to jiti).
 //
-// Offline, deterministic, no sleeps. Set JITI_PATH and NODE_PATH as in
-// docs/ci-tests/ci-meta.md.
+// Offline, deterministic, no sleeps. Set JITI_PATH and NODE_PATH as
+// .github/workflows/ci.yml does.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

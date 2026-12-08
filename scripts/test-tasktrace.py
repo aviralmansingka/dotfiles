@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Paths: tasktrace/** scripts/test-tasktrace.py docs/ci-tests/tasktrace.md
+# Paths: tasktrace/** scripts/test-tasktrace.py
 """tasktrace suite — the attention collector, the stitcher, and the waterfall.
 
 The behavior of the package lives in its own pytest suite
@@ -20,7 +20,7 @@ Offline and deterministic: no network, no live pi session, no nvim, no
 multiplexer server, no `$HOME` mutation (every store is under a temporary
 directory), no sleeps. Each check prints PASS, FAIL, or SKIP with the
 reason, plus per-check and total run times. The script exits non-zero when
-any check fails. See docs/ci-tests/tasktrace.md for scope and known gaps.
+any check fails.
 
 Dual mode: a missing tool (uv, tomllib) SKIPs with a notice by default and
 FAILs under STRICT=1, mirroring the repo rule. The macOS-only check inside
@@ -41,7 +41,6 @@ REPO = Path(__file__).resolve().parent.parent
 PROJECT = REPO / "tasktrace"
 SOURCE = PROJECT / "src"
 FIXTURE = PROJECT / "tests" / "fixtures" / "waterfall-events.jsonl"
-DOC = REPO / "docs" / "ci-tests" / "tasktrace.md"
 STRICT = os.environ.get("STRICT") == "1"
 
 try:
@@ -244,7 +243,7 @@ def check_waterfall_over_the_recording():
 
 
 def check_packaging():
-    """A uv project with the two console scripts, and the doc that ships with it."""
+    """A uv project with the two console scripts."""
     if tomllib is None:
         return None, ["tomllib unavailable (python < 3.11)"]
     problems = []
@@ -261,13 +260,6 @@ def check_packaging():
     scripts = sorted(project.get("project", {}).get("scripts", {}))
     if scripts != ["tasktrace", "tasktrace-hook"]:
         problems.append(f"console scripts are {scripts}")
-    if not DOC.is_file():
-        problems.append(f"{DOC.relative_to(REPO)}: missing")
-    else:
-        text = DOC.read_text()
-        for heading in ("## Purpose", "## Overview", "## What the suite covers"):
-            if heading not in text:
-                problems.append(f"{DOC.relative_to(REPO)}: no {heading!r} section")
     return (not problems), problems
 
 
@@ -279,7 +271,7 @@ def main():
         ("package imports and console scripts", check_imports),
         ("window default is one week", check_one_week_default),
         ("waterfall over the recorded capture", check_waterfall_over_the_recording),
-        ("packaging and domain doc", check_packaging),
+        ("packaging", check_packaging),
     ]
     for name, fn in checks:
         began = time.monotonic()

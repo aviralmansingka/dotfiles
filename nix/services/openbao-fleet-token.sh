@@ -11,7 +11,7 @@
 # service needed `sudo` on `auth/token/accessors` (its own teardown enumerates
 # and revokes issued tokens) the cluster had to be changed by hand, and the
 # repo kept no record of what the token carried — so the next reader could not
-# tell a policy defect from a code defect (artifacts/006/step-04.md §10.2). The
+# tell a policy defect from a code defect. The
 # policy documents are rendered by the flake, and this script is the only thing
 # that turns them into the token the service holds.
 #

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Paths: rex/.config/rex/review.lua rex/.config/rex/init.lua rex/.config/rex/notes.lua scripts/test-rex-review.sh docs/ci-tests/rex-review.md
+# Paths: rex/.config/rex/review.lua rex/.config/rex/init.lua rex/.config/rex/notes.lua scripts/test-rex-review.sh
 set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 review="$repo_root/rex/.config/rex/review.lua"

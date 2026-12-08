@@ -4,7 +4,7 @@ name: CI
 # touches: Pi TS extensions, agents skills, neovim lua config, and
 # shell/python/node scripts.
 #
-# Structure (see docs/ci-tests/ci-meta.md):
+# Structure:
 #   changes       - diffs against the merge base; area outputs gate jobs
 #   lint          - always runs; repo-wide syntax gates + CI self-check
 #   pi-tests      - gated on pi/** or agents/** changes

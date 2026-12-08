@@ -72,8 +72,7 @@ subagent gate fails on `rex`, and lifecycle calls fail with `spawn mission
 ENOENT`. Verify a seat with `command -v pi rex mission` in the captain's own
 block. A captain moved between multiplexers keeps its transcript but not its
 binding, so re-attach after the move; without it every call warns `Restore the
-mission's attachment before continuing`. Full contract:
-`docs/pi-missions.md` § Seating a captain.
+mission's attachment before continuing`.
 
 ## Ask the commander
 
@@ -83,8 +82,7 @@ needs the human, the captain sends one ask that carries its whole briefing — t
 block, what it tried, the options with their trade-offs, and the decision it
 needs — then stops. The commander replies with a few bullets that unblock the
 work, and may update the mission itself: the brief, the steps, the checks, a
-checkpoint decision, or the close. Full contract: `docs/pi-missions.md`
-§ Captain autonomy and edit authority.
+checkpoint decision, or the close.
 
 A captain has two ways to ask, and it writes the record first. When a captain
 is blocked on a decision, a missing credential, or anything only the human can
@@ -105,7 +103,7 @@ The ask lands in the mission record, and the commander's own Pi session drains i
 into that conversation. No token is needed. Kinds are `blocked`, `question`, and
 `decision`; a decision ask renders the checkpoint command that answers it. Check
 what is waiting with `mission ask --list REPO/SLUG`, which lists pending and
-delivered asks. Full contract: `docs/pi-missions.md` § Ask the commander.
+delivered asks.
 
 ## Launch or attach in Pi
 
@@ -190,8 +188,7 @@ The `mission` CLI has a chat bus. Use it to talk to other agents and to the
 human: post a status, ask a judge, and wait for the answer. The bus is one
 SQLite file on this host, outside the vault: `$MISSION_BUS`, else
 `~/.local/state/mission/bus.db`. Each bus command prints one JSON envelope.
-`data.next` is the command to run next. Full reference:
-[docs/mission-bus.md](../../../../docs/mission-bus.md).
+`data.next` is the command to run next.
 
 Do these steps in this order:
 

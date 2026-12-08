@@ -2747,7 +2747,7 @@ fn a_three_edge_fan_spreads_symmetrically_around_the_middle() {
 }
 
 /// The round-09 network view whose port order forced a bridge at (14,31).
-const NETWORK_V1: &str = include_str!("../../docs/visualize-eval/rounds/09/network/specs/v1.json");
+const NETWORK_V1: &str = include_str!("fixtures/network-v1.json");
 
 #[test]
 fn network_v1_orders_ports_by_target_and_drops_its_bridge() {
@@ -2779,7 +2779,7 @@ fn network_v1_orders_ports_by_target_and_drops_its_bridge() {
 
 /// The round-09 datacenter fabric: border-leaf <-> spine returns.
 const DATACENTER_V3: &str =
-    include_str!("../../docs/visualize-eval/rounds/09/datacenter-redundancy/views/v3.json");
+    include_str!("fixtures/datacenter-redundancy-v3.json");
 
 #[test]
 fn datacenter_returns_ride_the_inside_hop_instead_of_the_outer_rail() {
@@ -2881,11 +2881,11 @@ fn a_one_rank_return_hops_inside_and_a_far_one_still_uses_the_outer_rail() {
 /// The view the round-12 review named as the routing defect: `in-band` and
 /// `nvos -> nmxc` hugging OOB LAN until it read as connected.
 const GB300_A3: &str =
-    include_str!("../../docs/visualize-eval/rounds/11/gb300-rack-software/specs/v1-planes-a3.json");
+    include_str!("fixtures/gb300-v1-planes-a3.json");
 
 /// The OOB bus view whose trunk label had no owner for three rounds.
 const GB300_OOB_BUS: &str = include_str!(
-    "../../docs/visualize-eval/rounds/11/gb300-rack-software/specs/v2-oob-bus-a1.json"
+    "fixtures/gb300-v2-oob-bus-a1.json"
 );
 
 /// Round-13 margins, mirrored from `router.rs` (`NEAR_NODE_MARGIN`, the label

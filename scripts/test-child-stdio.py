@@ -36,7 +36,6 @@ never rot silently.
 Offline and deterministic: python3 stdlib only, no network, no $HOME
 mutation, no sleeps. Exit 0 when every captured call is guarded or
 allowlisted; exit 1 with file:line offenders otherwise.
-See docs/ci-tests/child-stdio.md for scope, coverage, and known gaps.
 """
 
 import re

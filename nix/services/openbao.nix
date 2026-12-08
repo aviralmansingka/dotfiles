@@ -218,7 +218,7 @@ let
   # teardown calls `LIST auth/token/accessors` (sudo), `revoke-accessor`, and
   # `DELETE auth/approle/role/fleet-host-<id>`, and the token it read had none of
   # them, so every teardown failed with `403 permission denied` while a human
-  # fixed the cluster by hand (artifacts/006/step-04.md §10.2).
+  # fixed the cluster by hand.
   #
   # Every capability below is one the service already exercises, so the policy is
   # a superset of the grant it replaces rather than a widening. That grant was

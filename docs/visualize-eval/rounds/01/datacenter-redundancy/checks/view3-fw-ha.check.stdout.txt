@@ -1,3 +1,0 @@
-ok: nodes=6 edges=8 flows=0 direction=lr theme=gruvbox
-layers=4 (explicit placement, sugiyama skipped)
-extent=67x12 cells

@@ -253,10 +253,8 @@ mkdir -p ~/.pi/agent/npm
 (cd ~/.pi/agent/npm && npm install)
 ```
 
-The former root `professor_feedback.md` contains real product/teaching requests,
-not machine config. Its snapshot is preserved in [professor-feedback.md](professor-feedback.md).
-The old scratch filename is ignored; promoting feedback into product behavior is
-separate work. Migration does not modify or delete another checkout's notes.
+The old root `professor_feedback.md` scratch file is ignored. Migration does not modify or
+delete another checkout's notes.
 
 ## Test a worktree
 

@@ -6,8 +6,7 @@ only from source in this checkout.
 Offline and deterministic: no network, no $HOME mutation, no sleeps, no
 installs (python3 stdlib only). Each check prints PASS, FAIL, or SKIP with
 the reason, plus per-check and total run times. The script exits non-zero
-when any check fails. See docs/ci-tests/just-build.md for scope and known
-gaps.
+when any check fails.
 
 The contract this locks (S01 inventory): the repo owns exactly two programs,
 `mission` (from `go/mission`) and `rataflow-view` (from the `rataflow`

@@ -8,8 +8,6 @@ which puts the cookie text into PI_SEMIANALYSIS_COOKIE. These checks pin that
 contract offline: no network, no vault, the cookie file pointed at a temp path.
 
     python3 scripts/test-semianalysis-sync.py
-
-See docs/ci-tests/semianalysis-sync.md.
 """
 
 from __future__ import annotations

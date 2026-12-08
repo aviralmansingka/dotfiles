@@ -14,13 +14,13 @@ that only the homelab stacks).
 
 | Piece | Where it is |
 | --- | --- |
-| Ciphertext | `secrets/homelab.yaml` — tracked, one sops file per host; devbox's and macbook's own sops files, one per host beside it, do not exist yet: the owner creates each with its first `just bao-rotate` (see "One access file per host" and `docs/missions/openbao-secret-delivery/step-02.md`) |
+| Ciphertext | `secrets/homelab.yaml` — tracked, one sops file per host; devbox's and macbook's own sops files, one per host beside it, do not exist yet: the owner creates each with its first `just bao-rotate` (see "One access file per host") |
 | Recipients | `.sops.yaml`, one `creation_rules` entry per file, `path_regex` anchored at the file name |
 | admin identity | this Mac, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, recipient `age1pnuqwh5esr7cfz6q7re5xf8rjch47twtrmfpgxtgsgclf9h50edshlf3hg` |
 | lab identity | the homelab, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, `avirus:avirus`, recipient `age12yxjvnql2ecdrsd9jz465zhs3n6expd79jzksjf2ntjhxmsry90qmv85my` |
 | Consumer secrets | in OpenBao KV since S04 of openbao-secret-delivery (see "Moving the homelab's secrets into OpenBao"). The seven env keys of `secrets/homelab.yaml` they came from (`pi-stt-worker.env` 229 B, `pi-telegram.env` 1448 B, `pi-whatsapp.env` 390 B, and four more) stay, still declared in `nix/modules/control-plane/default.nix`, until the owner deletes them |
 | Guard | `just secrets-check` — offline, key-free, no sops binary |
-| CI guard | `scripts/test-sops-secrets.py` (see `docs/ci-tests/sops-secrets.md`) |
+| CI guard | `scripts/test-sops-secrets.py` |
 
 The admin recipient is on every rule. It is the only identity that can read
 the whole fleet from a machine that is not a member, so losing it loses the
@@ -415,7 +415,7 @@ credential file the provisioner delivers, and gets no sops file (below).
 | Hosts | the `hosts` list in `nix/services/openbao.nix`: `homelab`, `devbox`, `macbook` |
 | Policy | `host-<name>`, from `nix/services/openbao-host-policy.hcl`. It grants read on `secret/data/host/<name>/*` and `secret/metadata/host/<name>/*`, and `auth/token/lookup-self`. The prefix is singular because the fleet provisioner owns `secret/data/hosts/`. |
 | Role | `host-<name>`. The token TTL and max TTL are both 15m, with no `default` policy. The SecretID never expires and has unlimited uses. `token_bound_cidrs` and `secret_id_bound_cidrs` are the host's tailnet /32, and each SecretID repeats it. |
-| Credential | `openbao-approle.json` = `{"role_id","secret_id"}`, the only key in devbox's and macbook's own sops files (created by the owner with their first `just bao-rotate`; see `docs/missions/openbao-secret-delivery/step-02.md`). In `secrets/homelab.yaml` it sits beside `openbao-init.json`, `openbao-snapshot-token` and the keys S04 has not migrated yet. `scripts/test-sops-secrets.py` enforces the key set of each file. |
+| Credential | `openbao-approle.json` = `{"role_id","secret_id"}`, the only key in devbox's and macbook's own sops files (created by the owner with their first `just bao-rotate`). In `secrets/homelab.yaml` it sits beside `openbao-init.json`, `openbao-snapshot-token` and the keys S04 has not migrated yet. `scripts/test-sops-secrets.py` enforces the key set of each file. |
 
 The /32 is resolved on the lab when the command runs. `OPENBAO_HOST_CIDR_<HOST>`
 wins. Otherwise the script runs `tailscale ip -4 <name>`, where `<name>` is
@@ -485,7 +485,7 @@ every profile.
 | Nesting | One bao-exec reads one path; `bao-exec A -- bao-exec B -- CMD` reads two. When the command is itself bao-exec, the outer layer hands it `BAO_EXEC_ADDR`, `BAO_EXEC_CREDENTIAL_FILE` (a path) and `BAO_EXEC_DEADLINE_MS`, so the chain shares one 9 s budget. The final command gets both entries' keys (the inner wins a shared name) and no `BAO_EXEC_*`. |
 | Shared paths | A host reads its own `host/<name>/*` tree. Any other path is an exact grant in `nix/services/openbao-host-shared.json`, rendered into `host-<name>` and loaded by `openbao-hosts converge`. Since S05 devbox, homelab and macbook are granted `shared/opengateway`, the key Pi's wrapper reads, and so is every fleet host (the `fleet-host` entry). |
 
-The offline proof is `scripts/test-bao-exec.sh` (`docs/ci-tests/bao-exec.md`).
+The offline proof is `scripts/test-bao-exec.sh`.
 
 ## Moving the homelab's secrets into OpenBao
 

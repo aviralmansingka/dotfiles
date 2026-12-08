@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Paths: nix/services/default.nix nix/services/homelab.nix nix/services/fleet-provision.nix nix/lib/bao-exec.nix nix/packages/pi/default.nix nix/modules/core/pi.nix nix/modules/control-plane/default.nix flake.nix flake.lock scripts/test-bao-units.py docs/ci-tests/bao-units.md
+# Paths: nix/services/default.nix nix/services/homelab.nix nix/services/fleet-provision.nix nix/lib/bao-exec.nix nix/packages/pi/default.nix nix/modules/core/pi.nix nix/modules/control-plane/default.nix flake.nix flake.lock scripts/test-bao-units.py
 """bao-units suite — every homelab consumer migrated in S04 of mission
 openbao-secret-delivery reads its secret through bao-exec, not through sops-nix.
 
@@ -28,8 +28,6 @@ when nix or the inputs are missing the suite SKIPs (exit 0); under STRICT=1 it
 FAILs.
 
     python3 scripts/test-bao-units.py
-
-See docs/ci-tests/bao-units.md.
 """
 
 from __future__ import annotations
