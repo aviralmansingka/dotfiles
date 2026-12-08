@@ -82,14 +82,15 @@ func (s *App) executeChecks(st mission.Step, cwd string, before mission.Snapshot
 			res.Summary = mission.BlockedSummary
 			continue
 		}
-		if verdict, summary, ok := mission.PureCheck(res.Check, before); ok {
+		name, advisory := mission.Advisory(res.Check)
+		if verdict, summary, ok := mission.PureCheck(name, before); ok {
 			res.Verdict, res.Summary = verdict, summary
-		} else if out, log, e := s.Checks.Run(res.Check, cwd, before); e != nil {
+		} else if out, log, e := s.Checks.Run(name, cwd, before); e != nil {
 			res.Verdict, res.Summary = "inconclusive", e.Error()
 		} else {
 			res.Verdict, res.Summary, logs[i] = out.Verdict, out.Summary, log
 		}
-		if mission.Blocks(res.Verdict) {
+		if mission.Blocks(res.Verdict) && !advisory {
 			blocked = true
 		}
 	}

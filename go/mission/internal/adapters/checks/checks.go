@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"syscall"
@@ -308,6 +309,9 @@ func cmdCheck(name, cwd string) (string, string, []byte) {
 	if v.deadline {
 		return "inconclusive", name + " exceeded the two-minute deadline", v.log
 	}
+	if v.exited && v.exit == 127 {
+		return "inconclusive", fmt.Sprintf("%s: required tool %s not found (exit 127)", name, missingTool(v.log)), v.log
+	}
 	if v.exited {
 		return "failed", fmt.Sprintf("%s exited %d", name, v.exit), v.log
 	}
@@ -319,4 +323,14 @@ func cmdCheck(name, cwd string) (string, string, []byte) {
 		summary += "; log truncated at 1 MiB"
 	}
 	return "passed", summary, v.log
+}
+
+var notFoundRE = regexp.MustCompile(`([^\s:]+): (?:command )?not found`)
+
+func missingTool(log []byte) string {
+	m := notFoundRE.FindAllSubmatch(log, -1)
+	if len(m) == 0 {
+		return "unknown"
+	}
+	return string(m[len(m)-1][1])
 }

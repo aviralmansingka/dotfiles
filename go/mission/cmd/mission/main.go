@@ -32,6 +32,8 @@ const help = `mission — work that survives the agent
   mission step show REPO/SLUG S01
   mission step edit REPO/SLUG S01 --instructions TEXT --acceptance TEXT
       --checks nonempty-artifact,json-valid --output result.json
+      A check written advisory:<check> runs and records its verdict and log
+      but never blocks the step; a cmd: tool that is not found is inconclusive
   mission checks                          List registered check presets
   mission verify [REPO/SLUG]               Run checks for the current attempt context
   mission claim REPO/SLUG --agent scout    Claim a research step; returns token
