@@ -129,6 +129,12 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 		return map[string]any{"window_id": f.windowID(label, win), "block_ids": []any{block}}, nil
 	case "session.focus_window":
 		return map[string]any{"window_id": text(a["window_id"])}, nil
+	case "target.resolve":
+		// A block id names the session that holds it; the fake's blocks are
+		// "block:<session label>/...".
+		q, _ := a["queries"].([]any)
+		label := strings.SplitN(strings.TrimPrefix(text(q[0]), "block:"), "/", 2)[0]
+		return map[string]any{"results": []any{map[string]any{"status": "resolved", "target": map[string]any{"kind": "session", "session_id": f.sessionID(label)}}}}, nil
 	}
 	return nil, fmt.Errorf("deploy called an unexpected method %q", method)
 }

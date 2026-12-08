@@ -63,9 +63,13 @@ func (s *App) open(h, stepID, runID string, run bool) (openView, error) {
 	if !run && !transcript {
 		line = fmt.Sprintf("printf '%%s\\n' %s; exec %s -l", shellQuote("Resume with: "+command), shellQuote(shell))
 	}
+	session, e := rexSessionOf(seat)
+	if e != nil {
+		return out, e
+	}
 	label := fmt.Sprintf("%s %s %s", r.Mission.Slug, a.Step, a.Agent)
 	w, e := rexAPI("session.new_window", map[string]any{
-		"session_id":   rexSessionID(seat.Session),
+		"session_id":   session,
 		"window_label": label,
 		"layout": map[string]any{"block": map[string]any{"flavor": terminalFlavor, "label": label,
 			"options": map[string]any{"command": []any{shell, "-l", "-c", line}, "cwd": a.Cwd, "shell": filepath.Base(shell)}}},
@@ -129,6 +133,28 @@ func (s *App) vaultFile(r mission.Record, rel string) string {
 		return ""
 	}
 	return p
+}
+
+// rexSessionOf is the id of the rex session a seat sits in. A shell rex starts
+// carries REX_BLOCK but not always REX_SESSION, so a seat with only a block asks
+// rex which session holds that block.
+func rexSessionOf(seat *mission.Seat) (string, error) {
+	if seat.Session != "" {
+		return rexSessionID(seat.Session), nil
+	}
+	v, e := rexAPI("target.resolve", map[string]any{"kinds": []any{"session"}, "queries": []any{seat.Block}})
+	if e != nil {
+		return "", rexProblem("target.resolve", e)
+	}
+	results, _ := v["results"].([]any)
+	if len(results) == 1 {
+		r, _ := results[0].(map[string]any)
+		t, _ := r["target"].(map[string]any)
+		if id := text(t["session_id"]); id != "" {
+			return id, nil
+		}
+	}
+	return "", mission.Problem("rex_error", "REX_SESSION is unset and rex found no session holding block %q", seat.Block)
 }
 
 func rexSessionID(label string) string {
