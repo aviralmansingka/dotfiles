@@ -42,7 +42,10 @@ func (s *App) open(h, stepID, runID string, run bool) (openView, error) {
 		return out, e
 	}
 	if v.State == claimLive && a.Seat != nil && a.Seat.Mux == "rex" && a.Seat.Window != "" {
-		session := rexSessionID(a.Seat.Session)
+		session, e := rexSessionOf(a.Seat)
+		if e != nil {
+			return out, e
+		}
 		if _, e := rexAPI("session.focus_window", map[string]any{"session_id": session, "window_id": a.Seat.Window}); e != nil {
 			return out, rexProblem("session.focus_window", e)
 		}

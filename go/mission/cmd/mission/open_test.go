@@ -59,6 +59,21 @@ func TestOpenFocusesALiveBlock(t *testing.T) {
 	}
 }
 
+func TestOpenFocusesALiveBlockWhoseSeatHasNoSession(t *testing.T) {
+	fakeHarnesses(t)
+	f := fakeRex(t)
+	f.sessions = append(f.sessions, "dotfiles")
+	s, h := fixture(t)
+	c, e := s.claim(h, "S01", runSpec{Actor: "pi", Harness: "pi", Seat: &mission.Seat{Mux: "rex", Window: "window:09", Block: "block:dotfiles/10"}})
+	must(t, e)
+	must(t, s.beat(h, c.Attempt.ID))
+	_, e = s.open(h, "S01", "", false)
+	must(t, e)
+	if got := f.argsFor("session.focus_window"); len(got) != 1 || got[0]["session_id"] != "session:dotfiles" {
+		t.Fatalf("open must find the session from the seat's block: %+v", got)
+	}
+}
+
 func TestOpenTypesTheResumeCommandInANewWindowPerHarness(t *testing.T) {
 	fakeHarnesses(t)
 	f := fakeRex(t)
