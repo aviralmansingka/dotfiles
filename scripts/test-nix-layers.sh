@@ -256,7 +256,7 @@ in layer"
 # targets the baseline lacks, read by evaluation. A step that changes the
 # homelab on purpose re-baselines it and updates this pin with it.
 HOMELAB_BASELINE=tests/nix-baseline/remote.json
-HOMELAB_DELTA='{"from":"remote","add":{"packages":["chromium","google-cloud-sdk","playwright-mcp"],"sessionVariables":{"CHROME_PATH":"/nix/store/chromium-156.0.8078.79/bin/chromium","FLEET_HOST_CLASS":"remote"},"sopsSecrets":{"openbao-approle.json":"./secrets/homelab.yaml"}},"remove":{"homeFiles":[".agents/skills/terminal-browser"],"packages":["google-chrome","stow"],"sessionVariables":["FLEET_PROFILE"]}}'
+HOMELAB_DELTA='{"from":"remote","add":{"packages":["antigravity-cli","chromium","google-cloud-sdk","playwright-mcp"],"sessionVariables":{"CHROME_PATH":"/nix/store/chromium-156.0.8078.79/bin/chromium","FLEET_HOST_CLASS":"remote"},"sopsSecrets":{"openbao-approle.json":"./secrets/homelab.yaml"}},"remove":{"homeFiles":[".agents/skills/terminal-browser"],"packages":["google-chrome","stow"],"sessionVariables":["FLEET_PROFILE"]}}'
 PI_DAEMONS=(pi-stt-worker pi-telegram pi-whatsapp whatsapp-bridge vault-auto-sync)
 # Every workstation gets its own OpenBao access file through sops-nix, so the
 # devbox may carry sops-nix's unit (WantedBy default.target) and that one secret;

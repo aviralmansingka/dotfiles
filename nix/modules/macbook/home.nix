@@ -37,6 +37,8 @@ in
     bun
     age
     age-plugin-se
+    # Antigravity's `agy`, as on the homelab and devbox (../workstation).
+    antigravity-cli
   ];
 
   home.sessionVariables = {

@@ -24,6 +24,10 @@
     # The libvirt client side, kept as a capability. The daemon, QEMU and the
     # kernel modules stay with apt; guest definitions are not tracked here.
     pkgs.libvirt
+    # Google's Antigravity agent CLI (`agy`). Unfree, prebuilt binary; the
+    # flake constructors set config.allowUnfree (nix/lib/fleet.nix). The Mac
+    # lists it in ../macbook/home.nix; fleet hosts do not get it.
+    pkgs.antigravity-cli
   ];
 
   # apt owns the CUDA toolkit under /usr/local/cuda, so these are host paths.
