@@ -188,6 +188,7 @@ in
           kubernetes-helm
           k9s
           google-cloud-sdk
+          antigravity-cli
         ]
       )
       ++ [ config.fleet.pi.package ];
