@@ -68,7 +68,8 @@
 #        flake's nix/packages/pi and its name and version are the flake's
 #        `packages.<system>.pi`; an output with no OpenBao KV path installs
 #        exactly that drvPath (since openbao-secret-delivery S05 every output
-#        sets one, so each installs the keyed build of it);
+#        but the macbook sets one, and the macbook sets a local env file, so
+#        each installs a keyed build of it);
 #   (P3) ~/.pi/agent/settings.json and models.json are activation copies:
 #        neither is a home.file entry or a dotLink, and the piAgentSettings
 #        activation installs each from its store base with the base-hash stamp
@@ -374,7 +375,7 @@ PI_APPLY="hcs: let
   isSettings = n: match \"\\\\.pi/agent/(settings|models)\\\\.json\" n != null;
   one = hc: let c = hc.config; pkg = c.fleet.pi.package; act = c.home.activation.piAgentSettings or null; in {
     system = hc.pkgs.stdenv.hostPlatform.system;
-    keyed = c.fleet.pi.openGatewayKvPath != \"\";
+    keyed = c.fleet.pi.openGatewayKvPath != \"\" || c.fleet.pi.localEnvFile != \"\";
     option = { drv = pkg.drvPath; name = getName pkg; version = pkg.version or null; src = toString (pkg.src or \"\"); };
     piPackages = map (p: { name = getName p; drv = p.drvPath or null; })
       (filter (p: elem (getName p) [ \"pi\" \"pi-coding-agent\" ]) c.home.packages);

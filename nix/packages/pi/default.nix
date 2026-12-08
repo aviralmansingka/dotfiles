@@ -33,17 +33,31 @@
   # baoExecPaths is not empty (nix/modules/core/pi.nix passes nix/lib/bao-exec.nix's).
   baoExec ? null,
   baoAddr ? "",
+  # A personal machine that keeps its own secrets (the Mac): a file under $HOME,
+  # sourced in a subshell at every start, from which only OPENGATEWAY_API_KEY is
+  # taken into node's environment (unless the caller already has one). No other
+  # variable of the file reaches pi, and nothing is read from OpenBao.
+  # Exclusive with baoExecPaths; empty means none.
+  localEnvFile ? "",
 }:
 
 assert lib.assertMsg (
   baoExecPaths == [ ] || (baoExec != null && baoAddr != "")
 ) "pi: baoExecPaths needs baoExec and baoAddr";
+assert lib.assertMsg (
+  baoExecPaths == [ ] || localEnvFile == ""
+) "pi: baoExecPaths and localEnvFile are exclusive";
 
 let
   cli = "lib/node_modules/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js";
   # Every layer after the first is the bao-exec binary again: the outer layer
   # recognises it by name and hands it the address, the access-file path and the
   # shared deadline, so the chain needs BAO_EXEC_ADDR set once, here.
+  envFile = "$HOME/${localEnvFile}";
+  loadLocalKey =
+    "if [ -z \"\${OPENGATEWAY_API_KEY:-}\" ] && [ -r \"${envFile}\" ]; then "
+    + "OPENGATEWAY_API_KEY=\"$( . \"${envFile}\" >/dev/null 2>&1; printf '%s' \"\${OPENGATEWAY_API_KEY:-}\")\"; "
+    + "if [ -n \"$OPENGATEWAY_API_KEY\" ]; then export OPENGATEWAY_API_KEY; else unset OPENGATEWAY_API_KEY; fi; fi";
   innerLayers = lib.concatMapStrings (p: " --add-flags ${baoExec}/bin/bao-exec --add-flags ${lib.escapeShellArg p} --add-flags --") (lib.drop 1 baoExecPaths);
 in
 
@@ -76,7 +90,9 @@ buildNpmPackage rec {
   + (
     if baoExecPaths == [ ] then
       ''
-        makeWrapper ${nodejs}/bin/node $out/bin/pi --add-flags "$out/${cli}"
+        makeWrapper ${nodejs}/bin/node $out/bin/pi --add-flags "$out/${cli}"${
+          lib.optionalString (localEnvFile != "") " --run ${lib.escapeShellArg loadLocalKey}"
+        }
       ''
     else
       # bao-exec reads the keys: each layer logs in with the host's access file,
