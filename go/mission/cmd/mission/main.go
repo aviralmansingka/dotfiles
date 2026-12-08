@@ -43,9 +43,19 @@ A STEP is S01, or REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SL
       Decide the checkpoint after STEP. The decision is bound to the evidence
       hash; changed evidence reopens the review for a fresh look
   mission cancel REPO/SLUG --note TEXT     Release any claim and retire the mission
-  mission run REPO/SLUG --agent worker --cwd WORKTREE -- COMMAND ARGS...
-      Claims, heartbeats while the child lives, completes on a clean exit,
-      and releases a claim whose process exits without completing
+  mission run STEP --harness claude|codex|pi|agy [--headless] [--fresh] [--take]
+      Claim the step, write brief.md, and start the harness with the briefing
+      as its first message: in a new rex window in the worktree when run inside
+      rex, else here. The run heartbeats while the harness lives and releases
+      the claim when it exits without completing. A step whose last run used
+      the same harness resumes that session; --fresh or another harness starts
+      over with a Previous runs section in the briefing
+  mission run STEP [--agent NAME] -- COMMAND ARGS...
+      Any command, which reads $MISSION_BRIEF; completes on a clean exit
+  mission attach REPO/SLUG [STEP] --harness H --session-id ID
+      [--session-file PATH] [--pid PID]   Register a session started outside
+      run (or name the session of $MISSION_RUN); inside rex the seat is read
+      from the environment
   mission heartbeat [REPO/SLUG]            Beat for $MISSION_RUN
   mission progress REPO/SLUG --status working --summary TEXT --event-id ID
       [--actor TROOPER] [--next TEXT] [--blocker TEXT] [--evidence PATH]
@@ -54,7 +64,7 @@ A STEP is S01, or REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SL
   mission repo add dotfiles --checkout ~/dotfiles
   mission workspace REPO/SLUG [--base main] [--root PATH | --cwd EXISTING_WORKTREE]
   mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE
-      --workspace ID --pane ID
+      --workspace ID --pane ID             The Pi extension's attach
   mission ask REPO/SLUG --text TEXT [--step S02] [--kind decision]
   mission ask --list REPO/SLUG
   mission plan | deploy REPO/SLUG [--mux rex]

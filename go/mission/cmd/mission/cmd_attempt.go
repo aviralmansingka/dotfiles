@@ -109,5 +109,13 @@ func cmdAbandon(a platform.Args, s *App) (any, error) {
 }
 
 func cmdRun(a platform.Args, s *App) (any, error) {
-	return runAgent(s, a.At(1), a.Get("agent"), a.Get("cwd"), a.Command)
+	if a.Has("harness") {
+		h, step, _ := stepArgs(a)
+		return s.runHarness(h, harnessRun{Step: step, Harness: a.Get("harness"), Agent: a.Get("agent"), Cwd: a.Get("cwd"), Headless: a.Has("headless"), Fresh: a.Has("fresh"), Take: a.Has("take"), Here: a.Has("here")})
+	}
+	h, step, _ := stepArgs(a)
+	if step != "" {
+		h += "/" + step
+	}
+	return runAgent(s, h, a.Get("agent"), a.Get("cwd"), a.Command)
 }

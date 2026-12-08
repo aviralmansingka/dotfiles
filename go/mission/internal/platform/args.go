@@ -23,9 +23,14 @@ func ParseArgs(argv []string) (Args, error) {
 	booleans["list"] = true
 	booleans["owner"] = true
 	booleans["take"] = true
+	booleans["headless"] = true
+	booleans["fresh"] = true
+	booleans["here"] = true
 	values := map[string]bool{"vault": true, "checkout": true, "remote": true, "title": true, "goal": true, "step": true, "checkpoint": true, "kind": true, "from": true, "repo": true, "agent": true, "session-id": true, "session-file": true, "cwd": true, "attempt": true, "token": true, "event-id": true, "tool": true, "message": true, "note": true, "id": true, "decision": true, "actor": true, "revision": true, "view": true, "width": true, "height": true, "model": true, "pane": true, "workspace": true, "filter": true}
 	values["handle"] = true
 	values["file"] = true
+	values["harness"] = true
+	values["pid"] = true
 	values["state"] = true
 	values["text"] = true
 	values["as"] = true

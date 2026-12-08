@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -115,7 +116,7 @@ func (s *App) emitClaim(r mission.Record, a mission.Attempt) (mission.Claim, err
 	}
 	st := attemptDefinition(r, a)
 	brief := filepath.Join(d, "artifacts", fmt.Sprintf("%03d", a.Sequence), "brief.md")
-	text := stepBrief(r, st)
+	text := stepBrief(r, st) + s.previousRuns(r, a)
 	if e = os.MkdirAll(filepath.Dir(brief), 0o700); e != nil {
 		return mission.Claim{}, e
 	}
@@ -131,4 +132,94 @@ func (s *App) emitClaim(r mission.Record, a mission.Attempt) (mission.Claim, err
 			"MISSION_ARTIFACT": artifact, "MISSION_BRIEF": brief, "MISSION_STEP": a.Step,
 		},
 	}, nil
+}
+
+func (s *App) previousRuns(r mission.Record, current mission.Attempt) string {
+	var b strings.Builder
+	first := ""
+	var failed *mission.Attempt
+	for i := range r.State.Attempts {
+		a := r.State.Attempts[i]
+		if a.Step != current.Step || a.ID == current.ID || a.Sequence > current.Sequence {
+			continue
+		}
+		if first == "" {
+			first = a.Started
+			b.WriteString("\n## Previous runs\n")
+		}
+		fmt.Fprintf(&b, "\n- run #%d · %s · %s · %s · started %s", a.Sequence, platform.Fallback(a.Harness, "no harness"), platform.Fallback(a.Agent, "unknown"), a.Status, a.Started)
+		if a.Ended != "" {
+			fmt.Fprintf(&b, " · ended %s", a.Ended)
+		}
+		b.WriteString("\n")
+		for _, p := range a.Progress {
+			fmt.Fprintf(&b, "  - %s: %s\n", p.Status, p.Summary)
+		}
+		if lastFailed(a) != nil {
+			failed = &r.State.Attempts[i]
+		}
+	}
+	if first == "" {
+		return ""
+	}
+	if failed != nil {
+		v := lastFailed(*failed)
+		fmt.Fprintf(&b, "\n### Last failed checks (run #%d)\n%s\n", failed.Sequence, mission.VerificationSummary(*v))
+		for _, res := range v.Results {
+			if _, advisory := mission.Advisory(res.Check); res.Verdict == "passed" || res.Summary == mission.BlockedSummary || advisory || len(res.Evidence) == 0 {
+				continue
+			}
+			if p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, res.Evidence[0].Path); e == nil {
+				if log, e := platform.BoundedFile(p, 1<<20); e == nil {
+					fmt.Fprintf(&b, "\n%s (tail):\n```\n%s\n```\n", res.Check, tail(string(log), 30))
+				}
+			}
+		}
+	}
+	if commits := commitsSince(current.Cwd, first); commits != "" {
+		fmt.Fprintf(&b, "\n### Commits on the branch since the step started\n%s\n", commits)
+	}
+	return b.String()
+}
+
+func lastFailed(a mission.Attempt) *mission.Verification {
+	for i := len(a.Verifications) - 1; i >= 0; i-- {
+		v := a.Verifications[i]
+		if v.Ended != "" && !mission.AllPassed(v, attemptDefinition(mission.Record{}, a)) {
+			return &a.Verifications[i]
+		}
+	}
+	return nil
+}
+
+func tail(text string, n int) string {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func commitsSince(cwd, since string) string {
+	if cwd == "" || since == "" {
+		return ""
+	}
+	out, e := exec.Command("git", "-C", cwd, "log", "--oneline", "-n", "20", "--since="+since).Output()
+	if e != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (s *App) resumeMessage(r mission.Record, current, prev mission.Attempt) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Resuming %s %s: your last run (#%d) ended %s (%s).", r.Handle, current.Step, prev.Sequence, platform.Fallback(prev.Ended, "without a clean stop"), prev.Status)
+	if v := lastFailed(prev); v != nil {
+		fmt.Fprintf(&b, " Its last checks: %s.", mission.VerificationSummary(*v))
+	}
+	if commits := commitsSince(current.Cwd, platform.Fallback(prev.Ended, prev.Started)); commits != "" {
+		fmt.Fprintf(&b, " Commits since then:\n%s\n", commits)
+	}
+	fmt.Fprintf(&b, " Your run is now %s; the full brief is at $MISSION_BRIEF. Finish with: mission complete %s %s", current.ID, r.Handle, current.Step)
+	return b.String()
 }

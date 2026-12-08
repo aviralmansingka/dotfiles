@@ -324,7 +324,13 @@ func (s *App) attach(h string, p mission.PiAttachment) (mission.Claim, error) {
 			return e
 		}
 		if a.Execution != "pi" || a.SessionID != p.SessionID {
-			return mission.ErrNoWrite
+			if os.Getenv("MISSION_RUN") != a.ID {
+				return mission.ErrNoWrite
+			}
+			a.Execution, a.Harness, a.SessionID, a.SessionFile = "pi", "pi", p.SessionID, p.SessionFile
+			if a.Branch == "" && r.State.Runtime != nil {
+				a.Branch = r.State.Runtime.Branch
+			}
 		}
 		if e = s.attachBinding(r, p, p.Cwd, a.Branch); e != nil {
 			return e
@@ -339,7 +345,7 @@ func (s *App) attach(h string, p mission.PiAttachment) (mission.Claim, error) {
 	if e != nil || found {
 		return c, e
 	}
-	return s.claim(h, "", runSpec{Actor: platform.Fallback(p.Agent, "mission-worker"), Harness: "pi", SessionID: p.SessionID, SessionFile: p.SessionFile, Cwd: p.Cwd, Pi: &p})
+	return s.claim(h, "", runSpec{Actor: platform.Fallback(p.Agent, "mission-worker"), Harness: "pi", SessionID: p.SessionID, SessionFile: p.SessionFile, Cwd: p.Cwd, Pi: &p, Seat: &mission.Seat{Mux: "rex", Session: p.Workspace, Block: p.Pane}})
 }
 
 // release drops one launch intent that its adapter could not use, so a later

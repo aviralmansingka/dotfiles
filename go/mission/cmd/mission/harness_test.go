@@ -1,0 +1,243 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"mission.local/prototype/internal/domain/mission"
+)
+
+const fakeHarnessScript = `#!/bin/sh
+log="$FAKE_LOG/$(basename "$0").$(date +%s%N)"
+for a in "$@"; do printf '%s\037' "$a"; done > "$log"
+printf '%s' "$MISSION_RUN" > "$log.run"
+sleep "${FAKE_SLEEP:-0}"
+`
+
+func fakeHarnesses(t *testing.T) string {
+	t.Helper()
+	bin, logs := t.TempDir(), t.TempDir()
+	for _, h := range harnesses {
+		must(t, os.WriteFile(filepath.Join(bin, h.Binary), []byte(fakeHarnessScript), 0o755))
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("FAKE_LOG", logs)
+	for _, k := range []string{"REX_SESSION", "REX_WINDOW", "REX_BLOCK", "MISSION_RUN"} {
+		t.Setenv(k, "")
+	}
+	return logs
+}
+
+func lastArgv(t *testing.T, logs, binary string) ([]string, string) {
+	t.Helper()
+	matches, _ := filepath.Glob(filepath.Join(logs, binary+".*[0-9]"))
+	if len(matches) == 0 {
+		t.Fatalf("%s never ran", binary)
+	}
+	latest := matches[len(matches)-1]
+	b, e := os.ReadFile(latest)
+	must(t, e)
+	run, e := os.ReadFile(latest + ".run")
+	must(t, e)
+	return strings.Split(strings.TrimSuffix(string(b), "\x1f"), "\x1f"), string(run)
+}
+
+func runOf(t *testing.T, s *App, h, id string) mission.Attempt {
+	t.Helper()
+	r, e := s.load(h)
+	must(t, e)
+	a, e := mission.FindAttempt(&r.State, id)
+	must(t, e)
+	return *a
+}
+
+func latestRun(t *testing.T, s *App, h string) mission.Attempt {
+	t.Helper()
+	r, e := s.load(h)
+	must(t, e)
+	return r.State.Attempts[len(r.State.Attempts)-1]
+}
+
+var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+func TestRunStartsEachHarnessWithTheBriefing(t *testing.T) {
+	logs := fakeHarnesses(t)
+	for _, hs := range harnesses {
+		t.Run(hs.Name, func(t *testing.T) {
+			s, h := fixture(t)
+			t.Setenv("REX_SESSION", "army")
+			t.Setenv("REX_BLOCK", "block:07")
+			_, e := s.runHarness(h, harnessRun{Harness: hs.Name, Headless: true})
+			must(t, e)
+			a := latestRun(t, s, h)
+			argv, run := lastArgv(t, logs, hs.Binary)
+			if run != a.ID || a.Harness != hs.Name || a.Agent != hs.Name || a.PID == 0 || !a.ProcessExited {
+				t.Fatalf("run record: %+v", a)
+			}
+			if a.Seat == nil || a.Seat.Mux != "rex" || a.Seat.Session != "army" || a.Seat.Block != "block:07" {
+				t.Fatalf("seat not recorded: %+v", a.Seat)
+			}
+			if a.Status != claimReleased {
+				t.Fatalf("an exit without completing releases the claim: %s", a.Status)
+			}
+			brief := filepath.Join(filepath.Dir(s.Artifacts(mission.Claim{Handle: h, Attempt: a})), "brief.md")
+			text, e := os.ReadFile(brief)
+			must(t, e)
+			joined := strings.Join(argv, " ")
+			if !strings.Contains(joined, string(text)) && !strings.Contains(joined, "@"+brief) {
+				t.Fatalf("%s did not get the briefing as its first message: %q", hs.Name, argv)
+			}
+			if hs.PresetSession && (!uuidPattern.MatchString(a.SessionID) || !strings.Contains(joined, a.SessionID) || !strings.HasSuffix(a.SessionFile, a.SessionID+".jsonl")) {
+				t.Fatalf("%s session not recorded: %q %+v", hs.Name, argv, a)
+			}
+		})
+	}
+}
+
+func TestHeartbeatKeepsALongRunLive(t *testing.T) {
+	fakeHarnesses(t)
+	t.Setenv("FAKE_SLEEP", "0.6")
+	interval := beatInterval
+	beatInterval = 50 * time.Millisecond
+	t.Cleanup(func() { beatInterval = interval })
+	s, h := fixture(t)
+	_, e := s.runHarness(h, harnessRun{Harness: "codex", Headless: true})
+	must(t, e)
+	a := latestRun(t, s, h)
+	started, _ := time.Parse(time.RFC3339Nano, a.Started)
+	beat, _ := time.Parse(time.RFC3339Nano, a.HeartbeatAt)
+	if beat.Sub(started) < 400*time.Millisecond {
+		t.Fatalf("the run stopped beating early: started %s, last beat %s", a.Started, a.HeartbeatAt)
+	}
+}
+
+func TestRunResumesTheSameHarnessAndStartsFreshOtherwise(t *testing.T) {
+	logs := fakeHarnesses(t)
+	s, h := fixture(t)
+	_, e := s.runHarness(h, harnessRun{Harness: "claude", Headless: true})
+	must(t, e)
+	first := latestRun(t, s, h)
+	_, e = s.progress(h, first.ID, "", mission.Progress{ID: "p1", Status: "working", Summary: "mapped the hooks"}, nil)
+	wantCode(t, e, "claim_lost")
+
+	_, e = s.runHarness(h, harnessRun{Harness: "claude", Headless: true})
+	must(t, e)
+	argv, _ := lastArgv(t, logs, "claude")
+	if len(argv) != 4 || argv[0] != "-p" || argv[1] != "--resume" || argv[2] != first.SessionID || !strings.HasPrefix(argv[3], "Resuming "+h+" S01") {
+		t.Fatalf("the same harness resumes its session: %q", argv)
+	}
+	if second := latestRun(t, s, h); second.SessionID != first.SessionID {
+		t.Fatalf("the resumed run records the same session: %+v", second)
+	}
+
+	_, e = s.runHarness(h, harnessRun{Harness: "claude", Headless: true, Fresh: true})
+	must(t, e)
+	argv, _ = lastArgv(t, logs, "claude")
+	fresh := latestRun(t, s, h)
+	if argv[1] != "--session-id" || fresh.SessionID == first.SessionID || !strings.Contains(argv[3], "## Previous runs") || !strings.Contains(argv[3], "run #1 · claude · claude · released") {
+		t.Fatalf("--fresh starts a new session with Previous runs: %q", argv)
+	}
+
+	_, e = s.runHarness(h, harnessRun{Harness: "codex", Headless: true})
+	must(t, e)
+	argv, _ = lastArgv(t, logs, "codex")
+	if argv[0] != "exec" || !strings.Contains(argv[1], "## Previous runs") || !strings.Contains(argv[1], "run #3 · claude") {
+		t.Fatalf("another harness starts fresh with Previous runs: %q", argv)
+	}
+}
+
+func TestRunRefusesALiveClaimWithMissionOpen(t *testing.T) {
+	fakeHarnesses(t)
+	s, h := fixture(t)
+	c := claimTest(t, s, h)
+	must(t, s.beat(h, c.Attempt.ID))
+	_, e := s.runHarness(h, harnessRun{Harness: "claude", Headless: true})
+	wantCode(t, e, "claim_held")
+	if !strings.Contains(e.Error(), "mission open "+h+" S01") {
+		t.Fatalf("refusal must point at mission open: %v", e)
+	}
+}
+
+func TestAttachRecordsAnOutsideSessionAndItsSeat(t *testing.T) {
+	fakeHarnesses(t)
+	t.Setenv("REX_SESSION", "army")
+	t.Setenv("REX_WINDOW", "window:03")
+	t.Setenv("REX_BLOCK", "block:04")
+	s, h := fixture(t)
+	c, e := s.attachHarness(h, "", harnessAttach{Harness: "claude", SessionID: "c-1", PID: os.Getpid()})
+	must(t, e)
+	a := runOf(t, s, h, c.Attempt.ID)
+	if a.Harness != "claude" || a.SessionID != "c-1" || a.PID != os.Getpid() || a.Seat == nil || *a.Seat != (mission.Seat{Mux: "rex", Session: "army", Window: "window:03", Block: "block:04"}) {
+		t.Fatalf("attach: %+v %+v", a, a.Seat)
+	}
+	if got := claimState(t, s, h, a.ID); got != claimLive {
+		t.Fatalf("a live attached pid keeps the claim live: %s", got)
+	}
+	again, e := s.attachHarness(h, "", harnessAttach{Harness: "claude", SessionID: "c-1"})
+	must(t, e)
+	if again.Attempt.ID != a.ID {
+		t.Fatal("a repeated attach must reuse the run")
+	}
+	_, e = s.attachHarness(h, "", harnessAttach{Harness: "codex", SessionID: "x-9", Run: a.ID})
+	must(t, e)
+	if got := runOf(t, s, h, a.ID); got.Harness != "codex" || got.SessionID != "x-9" {
+		t.Fatalf("attach --attempt updates the run a wrapper started: %+v", got)
+	}
+}
+
+func TestRunInRexOpensAWindowInTheWorktree(t *testing.T) {
+	fakeHarnesses(t)
+	f := fakeRex(t)
+	f.sessions = append(f.sessions, "army")
+	t.Setenv("REX_SESSION", "army")
+	s, h := fixture(t)
+	v, e := s.runHarness(h, harnessRun{Harness: "claude", Agent: "scout"})
+	must(t, e)
+	c := v.(mission.Claim)
+	args := f.argsFor("session.new_window")
+	if len(args) != 1 || args[0]["session_id"] != "session:army" || args[0]["window_label"] != "test-mission S01 scout" {
+		t.Fatalf("new_window: %+v", args)
+	}
+	opts := args[0]["layout"].(map[string]any)["block"].(map[string]any)["options"].(map[string]any)
+	line := opts["command"].([]any)[3].(string)
+	if opts["cwd"] != c.Attempt.Cwd || !strings.Contains(line, "MISSION_RUN="+c.Attempt.ID) || !strings.Contains(line, "--harness 'claude' --here") {
+		t.Fatalf("the window runs the wrapper in the worktree %s: %+v", c.Attempt.Cwd, opts)
+	}
+	a := runOf(t, s, h, c.Attempt.ID)
+	if a.Seat == nil || a.Seat.Window == "" || a.Seat.Block == "" || !mission.Active(a) || a.SessionID == "" {
+		t.Fatalf("the parent claims and records the seat: %+v", a)
+	}
+	t.Setenv("MISSION_RUN", a.ID)
+	_, e = s.runHarness(h, harnessRun{Step: "S01", Harness: "claude", Here: true})
+	must(t, e)
+	if got := latestRun(t, s, h); got.ID != a.ID || got.PID == 0 || got.Status != claimReleased {
+		t.Fatalf("the window's wrapper adopts the claimed run: %+v", got)
+	}
+}
+
+func TestRunCommandRecordsItsHarness(t *testing.T) {
+	fakeHarnesses(t)
+	s, h := fixture(t)
+	_, e := runAgent(s, h, "scout", "", []string{"codex", "exec", "hi"})
+	wantCode(t, e, "missing_artifact")
+	if a := latestRun(t, s, h); a.Harness != "codex" {
+		t.Fatalf("run -- codex records the harness: %+v", a)
+	}
+}
+
+func TestPiAttachAdoptsTheRunItWasStartedIn(t *testing.T) {
+	s, h, p := piFixture(t)
+	c, e := s.claim(h, "", runSpec{Actor: "pi", Harness: "pi", Cwd: p.Cwd})
+	must(t, e)
+	t.Setenv("MISSION_RUN", c.Attempt.ID)
+	attached, e := s.attach(h, p)
+	must(t, e)
+	a := runOf(t, s, h, c.Attempt.ID)
+	if attached.Attempt.ID != c.Attempt.ID || a.Harness != "pi" || a.SessionID != p.SessionID || a.SessionFile != p.SessionFile {
+		t.Fatalf("pi attach must adopt the wrapper's run: %+v", a)
+	}
+}
