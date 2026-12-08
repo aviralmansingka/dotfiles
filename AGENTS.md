@@ -93,20 +93,8 @@ captain approval).
 
 ## terminal-browser
 
-terminal-browser is the default browser. Open a page with `/tb <url>`
-(`pi/.pi/agent/prompts/tb.md`), which runs `tb-router` and keeps the page in
-this tab. Chrome is the fallback only: for a page that asks for a passkey, or a
-host listed in `fallbackHosts`.
-
-Clicked links reach terminal-browser through `TB URL Router`, a small
-http/https handler app: `docs/tb-url-router.md` owns the install, config, flow,
-and limits. It is opt-in (`scripts/install-tb-router`), because it replaces the
-machine's default browser handler; `scripts/install-tb-router --reset` hands
-http/https back to Chrome. Call `~/.local/bin/tb-router <url>` rather than
-opening Chrome, and never call `terminal-browser open --split`. A page that asks
-for a passkey never stays in the layer: `tb-router` probes it after load and
-hands it to Chrome, which the agent then drives with
-`agent-browser --session <name> connect <port>`.
+A resize can multiply page zoom up to 500% (issue #618), so a new split is not
+yet a safe place for a page.
 
 The terminal-browser skill is the app's own copy, not repo content. Keep
 `TERMINAL_BROWSER_FPS` unset everywhere (upstream issue #102: fps 60 silently
