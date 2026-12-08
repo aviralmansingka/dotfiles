@@ -195,6 +195,8 @@ in
 
     programs.home-manager.enable = true;
 
+    programs.nix-index.enable = true;
+
     # Exact-version gate for the provisioning toolchain. Terraform, the AWS CLI
     # and the OpenBao client are the binaries ops/provision's runbooks name, so an
     # unnoticed flake update must not change them underneath a live run.
