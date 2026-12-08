@@ -1,0 +1,492 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/signal"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+
+	"mission.local/prototype/internal/adapters/sqlitebus"
+	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/platform"
+	"mission.local/prototype/internal/ports/bus"
+)
+
+const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db, not the vault):
+  mission whoami | actors
+  mission channels [prefix] | channels create PATH [--private]
+  mission post CHANNEL|ID TEXT [--file F] [--label k=v]... [--idempotency-key K]
+  mission reply ID TEXT [same options as post]
+  mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
+      [--text S] [--after ID] [--before ID] [--limit N] [--last N] [--mark]
+      --last N reads the newest N matches; it excludes --after, --before, --limit.
+  mission tail [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
+      [--text S] [--after ID | --last N] [--json]
+      Stream matching messages until interrupted: one text line each, or one
+      JSON message per line with --json. Starts at the newest message.
+  mission wait [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
+      [--text S] [--after ID] [--timeout 30m]
+      Block until a matching message exists after the cursor (default: now) and
+      print it; data.next waits for the one after it. Exits 1 on timeout.
+  mission inbox [--unread] [--reason mention|thread|channel] [--wait D]
+      [--after ID] [--limit N]    --wait blocks up to D while the result is empty
+  mission inbox mark ID [--unread] | inbox mark --through ID
+  mission inbox follow|unfollow CHANNEL|ID | inbox follows
+
+  --as PROFILE overrides $MISSION_ACTOR; identity is $USER/PROFILE or $USER.
+  A trailing slash reads a channel and its descendants. An ID reads its thread.
+  --mark advances your read position in each channel through the messages shown,
+  stopping before any message of that channel the read did not show.
+  Private channels are hidden from listings, not protected from reads or posts.
+  --file supplies text (or appends it after TEXT); use a regular file up to 1 MiB.
+  @profile mentions $USER/profile. Wrap literal @tokens in backticks.
+  Mentions land in the inbox as mention; replies in a thread you posted in or
+  follow as thread; posts in a channel you follow as channel (strongest wins).
+  Bus commands return JSON (tail streams lines). data.next continues the read.
+`
+
+type busResponse map[string]any
+
+func isBusCommand(verb string) bool {
+	switch verb {
+	case "whoami", "actors", "channels", "post", "reply", "read", "tail", "wait", "inbox":
+		return true
+	}
+	return false
+}
+
+func cmdBus(a platform.Args, parseErr error) int {
+	profile := os.Getenv("MISSION_ACTOR")
+	if _, explicit := a.Flags["as"]; explicit {
+		profile = a.Get("as")
+	}
+	base := "mission"
+	if profile != "" || len(a.Flags["as"]) != 0 {
+		base += " --as " + shellQuote(profile)
+	}
+	out := busResponse{"next": base + " read"}
+	if parseErr != nil {
+		return emit(out, parseErr)
+	}
+	if a.Has("help") {
+		out["usage"] = busHelp
+		return emit(out, nil)
+	}
+	// For bus commands, -- permits positional text that starts with --.
+	a.Pos = append(a.Pos, a.Command...)
+	user := os.Getenv("USER")
+	actor := user
+	if profile != "" {
+		actor += "/" + profile
+	}
+	if strings.Contains(user, "/") || bus.ValidActor(actor) != nil {
+		return emit(out, mission.Problem("usage", "invalid actor %q; set USER and use a single profile in --as", actor))
+	}
+	for k := range a.Flags {
+		if !busOptionAllowed(a.At(0), a.At(1), k) {
+			return emit(out, mission.Problem("usage", "%s does not take --%s", busSubcommand(a.At(0), a.At(1)), k))
+		}
+	}
+	if a.At(0) == "whoami" {
+		if len(a.Pos) != 1 {
+			return emit(out, mission.Problem("usage", "whoami takes no arguments"))
+		}
+		out["actor"] = actor
+		return emit(out, nil)
+	}
+
+	// tail and the waiting verbs end cleanly on an interrupt.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	s, err := sqlitebus.OpenDefault(ctx)
+	if err != nil {
+		return emit(out, busCLIError(err))
+	}
+	defer s.Close()
+	if a.At(0) == "tail" {
+		// tail owns stdout once it starts; only a startup error is an envelope.
+		if err := runTail(ctx, s, a, os.Stdout); err != nil {
+			return emit(out, busCLIError(err))
+		}
+		return 0
+	}
+	return emit(out, busCLIError(runBus(ctx, s, a, actor, base, out)))
+}
+
+// busSubOptions narrows the options platform.BusOption admits for a verb to
+// what one subcommand accepts. Global options (--as, --json, --help) remain.
+var busSubOptions = map[string][]string{
+	"channels":        {},
+	"channels create": {"private"},
+	"inbox":           {"unread", "reason", "wait", "after", "limit"},
+	"inbox mark":      {"through", "unread"},
+	"inbox follow":    {},
+	"inbox unfollow":  {},
+	"inbox follows":   {},
+}
+
+// busSubcommand names the subcommand a bus command line selects, such as
+// "inbox mark" or "channels create", or just the verb.
+func busSubcommand(verb, sub string) string {
+	switch {
+	case verb == "channels" && sub == "create",
+		verb == "inbox" && (sub == "mark" || sub == "follow" || sub == "unfollow" || sub == "follows"):
+		return verb + " " + sub
+	}
+	return verb
+}
+
+// busOptionAllowed reports whether the bus command verb (with subcommand sub)
+// accepts --key: the parser's per-verb scope narrowed by busSubOptions.
+func busOptionAllowed(verb, sub, key string) bool {
+	switch key {
+	case "as", "json", "help":
+		return true
+	}
+	if allowed, ok := busSubOptions[busSubcommand(verb, sub)]; ok {
+		return slices.Contains(allowed, key)
+	}
+	value, isSwitch := platform.BusOption(verb, key)
+	return value || isSwitch
+}
+
+func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
+	switch a.At(0) {
+	case "actors":
+		if len(a.Pos) != 1 {
+			return mission.Problem("usage", "actors takes no arguments")
+		}
+		actors, err := s.Actors(ctx)
+		if err == nil {
+			out["actors"] = jsonList(actors)
+		}
+		return err
+	case "channels":
+		if a.At(1) == "create" {
+			if len(a.Pos) != 3 {
+				return mission.Problem("usage", "channels create PATH [--private]")
+			}
+			path := a.At(2)
+			if err := s.CreateChannel(ctx, path, a.Has("private"), actor); err != nil {
+				return err
+			}
+			out["channel"], out["next"] = path, base+" read "+shellQuote(path)
+			return nil
+		}
+		if len(a.Pos) > 2 {
+			return mission.Problem("usage", "channels [prefix] | channels create PATH [--private]")
+		}
+		prefix := strings.TrimSuffix(a.At(1), "/")
+		if a.At(1) != "" {
+			if err := bus.ValidChannel(prefix); err != nil {
+				return err
+			}
+		}
+		channels, err := s.Channels(ctx, bus.ChannelFilter{Prefix: prefix, Actor: actor})
+		if err == nil {
+			out["channels"] = jsonList(channels)
+			if prefix != "" {
+				out["next"] = base + " read " + shellQuote(prefix+"/")
+			}
+		}
+		return err
+	case "post", "reply":
+		p, err := cliPost(ctx, s, a, actor)
+		if err != nil {
+			return err
+		}
+		target := shellQuote(p.Message.Channel)
+		if p.Message.Re != 0 {
+			target = strconv.FormatInt(p.Message.Re, 10)
+		}
+		out["message"], out["duplicate"] = p.Message, p.Duplicate
+		out["next"] = base + " read " + target + " --after " + strconv.FormatInt(p.Message.ID, 10)
+		return nil
+	case "read":
+		f, err := cliReadFilter(a)
+		if err != nil {
+			return err
+		}
+		out["next"] = readNext(base, a, f)
+		_, last := a.Flags["last"]
+		if last {
+			// --last N reads the newest N matches up to the head, in ascending order.
+			for _, k := range []string{"after", "before", "limit"} {
+				if _, has := a.Flags[k]; has {
+					return mission.Problem("usage", "use --last without --after, --before, or --limit")
+				}
+			}
+			n, err := positiveInt(a, "last")
+			if err != nil {
+				return err
+			}
+			head, err := s.Head(ctx)
+			if err != nil {
+				return err
+			}
+			f.Before, f.Limit = head+1, n
+		}
+		messages, err := s.Read(ctx, f)
+		if err != nil {
+			return err
+		}
+		if a.Has("mark") {
+			if err := markShown(ctx, s, actor, messages); err != nil {
+				return err
+			}
+		}
+		switch {
+		case last:
+			// The next read continues forward from the head this one covered.
+			f.Before, f.Limit, f.After = 0, 0, f.Before-1
+		case len(messages) > 0 && f.Before > 0 && f.After == 0:
+			f.Before = messages[0].ID
+		case len(messages) > 0:
+			f.After = messages[len(messages)-1].ID
+		}
+		out["messages"], out["next"] = jsonList(messages), readNext(base, a, f)
+		return nil
+	case "wait":
+		return runWait(ctx, s, a, base, out)
+	case "inbox":
+		return runInbox(ctx, s, a, actor, base, out)
+	}
+	return mission.Problem("usage", "unknown bus command %q", a.At(0))
+}
+
+// markShown advances each channel's read position through the messages a
+// read showed, stopping before the first message of that channel the read did
+// not show. A filtered or paged read therefore never marks a hidden message.
+func markShown(ctx context.Context, s bus.Store, actor string, shown []bus.Message) error {
+	positions, err := s.ReadPositions(ctx, actor)
+	if err != nil {
+		return err
+	}
+	pos := map[string]int64{}
+	for _, p := range positions {
+		pos[p.Channel] = p.LastReadID
+	}
+	seen := map[int64]bool{}
+	latest := map[string]int64{}
+	var channels []string
+	for _, m := range shown {
+		seen[m.ID] = true
+		if _, ok := latest[m.Channel]; !ok {
+			channels = append(channels, m.Channel)
+		}
+		latest[m.Channel] = max(latest[m.Channel], m.ID)
+	}
+	for _, channel := range channels {
+		from := pos[channel]
+		if latest[channel] <= from {
+			continue
+		}
+		pending, err := s.Read(ctx, bus.ReadFilter{Channel: channel, After: from, Before: latest[channel] + 1})
+		if err != nil {
+			return err
+		}
+		through := from
+		for _, m := range pending {
+			if !seen[m.ID] {
+				break
+			}
+			through = m.ID
+		}
+		if through > from {
+			if err := s.SetReadPosition(ctx, actor, channel, through); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func cliPost(ctx context.Context, s bus.Store, a platform.Args, actor string) (bus.PostResult, error) {
+	var zero bus.PostResult
+	target, text := a.At(1), a.At(2)
+	if target == "" || len(a.Pos) > 3 || (len(a.Pos) < 3 && !a.Has("file")) {
+		return zero, mission.Problem("usage", "%s CHANNEL|ID TEXT (or --file F)", a.At(0))
+	}
+	if _, supplied := a.Flags["file"]; supplied {
+		body, err := platform.BoundedFile(a.Get("file"), 1<<20)
+		if err != nil {
+			return zero, err
+		}
+		if text != "" {
+			text += "\n"
+		}
+		text += string(body)
+	}
+	in := bus.PostInput{Author: actor, Text: text, IdempotencyKey: a.Get("idempotency-key")}
+	if a.At(0) == "reply" || decimal(target) {
+		id, err := positiveID(target, "message id")
+		if err != nil {
+			return zero, err
+		}
+		thread, err := s.Read(ctx, bus.ReadFilter{Thread: id, Limit: 1})
+		if err != nil {
+			return zero, err
+		}
+		in.Re = thread[0].ID
+		if a.At(0) == "reply" {
+			in.ReplyTo = id
+		}
+	} else {
+		in.Channel = target
+	}
+	_, labels, err := busLabels(a.Flags["label"], false)
+	if err != nil {
+		return zero, err
+	}
+	in.Labels = labels
+	actors, err := s.Actors(ctx)
+	if err != nil {
+		return zero, err
+	}
+	in.Mentions, err = bus.ResolveMentions(actor, text, actors)
+	if err != nil {
+		return zero, err
+	}
+	return s.Post(ctx, in)
+}
+
+func cliReadFilter(a platform.Args) (bus.ReadFilter, error) {
+	f := bus.ReadFilter{Author: a.Get("by"), Text: a.Get("text")}
+	if len(a.Pos) > 2 {
+		return f, mission.Problem("usage", "%s [CHANNEL|CHANNEL/|ID]", a.At(0))
+	}
+	target := a.At(1)
+	switch {
+	case decimal(target):
+		if _, has := a.Flags["re"]; has {
+			return f, mission.Problem("usage", "use either a positional thread id or --re ID, not both")
+		}
+		id, err := positiveID(target, "thread id")
+		if err != nil {
+			return f, err
+		}
+		f.Thread = id
+	case strings.HasSuffix(target, "/"):
+		f.Prefix = strings.TrimSuffix(target, "/")
+		if err := bus.ValidChannel(f.Prefix); err != nil {
+			return f, err
+		}
+	case target != "":
+		f.Channel = target
+		if err := bus.ValidChannel(f.Channel); err != nil {
+			return f, err
+		}
+	}
+	if _, has := a.Flags["by"]; has {
+		if err := bus.ValidActor(f.Author); err != nil {
+			return f, err
+		}
+	}
+	for _, opt := range []struct {
+		name string
+		dest *int64
+	}{{"re", &f.Thread}, {"after", &f.After}, {"before", &f.Before}} {
+		if _, has := a.Flags[opt.name]; !has {
+			continue
+		}
+		if opt.name == "after" && a.Get("after") == "0" {
+			continue // 0 is the initial cursor.
+		}
+		id, err := positiveID(a.Get(opt.name), "--"+opt.name)
+		if err != nil {
+			return f, err
+		}
+		*opt.dest = id
+	}
+	if _, has := a.Flags["limit"]; has {
+		n, err := strconv.Atoi(a.Get("limit"))
+		if err != nil || n <= 0 {
+			return f, mission.Problem("usage", "--limit requires a positive integer")
+		}
+		f.Limit = n
+	}
+	var err error
+	f.LabelKeys, f.Labels, err = busLabels(a.Flags["label"], true)
+	return f, err
+}
+
+func busLabels(values []string, reading bool) ([]string, map[string]string, error) {
+	var keys []string
+	labels := map[string]string{}
+	for _, v := range values {
+		k, val, exact := strings.Cut(v, "=")
+		if !exact && !reading {
+			return nil, nil, mission.Problem("usage", "--label on posts requires k=v, got %q", v)
+		}
+		if err := bus.ValidLabels(map[string]string{k: val}, reading); err != nil {
+			return nil, nil, err
+		}
+		if exact {
+			labels[k] = val
+		} else {
+			keys = append(keys, k)
+		}
+	}
+	return keys, labels, nil
+}
+
+func readNext(base string, a platform.Args, f bus.ReadFilter) string {
+	next := base + " read"
+	if target := a.At(1); target != "" {
+		next += " " + shellQuote(target)
+	}
+	for _, flag := range []string{"re", "by", "label", "text", "limit"} {
+		for _, v := range a.Flags[flag] {
+			next += " --" + flag + " " + shellQuote(v)
+		}
+	}
+	if f.After > 0 {
+		next += " --after " + strconv.FormatInt(f.After, 10)
+	}
+	if f.Before > 0 {
+		next += " --before " + strconv.FormatInt(f.Before, 10)
+	}
+	if a.Has("mark") {
+		next += " --mark"
+	}
+	return next
+}
+
+func decimal(s string) bool { return s != "" && strings.Trim(s, "0123456789") == "" }
+
+func positiveID(s, label string) (int64, error) {
+	id, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, mission.Problem("usage", "%s requires a positive message id, got %q", label, s)
+	}
+	return id, nil
+}
+
+func busCLIError(err error) error {
+	var conflict *bus.IdempotencyConflict
+	switch {
+	case errors.As(err, &conflict):
+		return mission.Problem("idempotency_conflict", "%s", err)
+	case errors.Is(err, bus.ErrUnknownMention):
+		return mission.Problem("unknown_mention", "%s", err)
+	case errors.Is(err, bus.ErrNotFound):
+		return mission.Problem("not_found", "%s", err)
+	case errors.Is(err, bus.ErrInvalid):
+		return mission.Problem("usage", "%s", err)
+	case errors.Is(err, bus.ErrReservedLabel):
+		return mission.Problem("reserved_label", "%s", err)
+	default:
+		return err
+	}
+}
+
+func jsonList[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
+}
