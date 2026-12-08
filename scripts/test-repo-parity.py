@@ -599,10 +599,27 @@ def _negative_docs_cases():
 # Runner
 # --------------------------------------------------------------------------
 
+# Root agent instructions load into every session: keep them to what no
+# check can catch, and turn new rules into tests or lints instead.
+ROOT_INSTRUCTION_BUDGETS = {"AGENTS.md": 2048}
+
+
+def check_instruction_budget(root: Path, _tracked: set):
+    problems, sizes = [], []
+    for rel, budget in ROOT_INSTRUCTION_BUDGETS.items():
+        size = len((root / rel).read_bytes())
+        sizes.append(f"{rel} {size}/{budget} B")
+        if size > budget:
+            problems.append(f"FAIL {rel}: {size} bytes, over its {budget}-byte budget; "
+                            f"move the new rule into a test, lint, or component doc")
+    return (False, problems) if problems else (True, ["within budget: " + ", ".join(sizes)])
+
+
 CHECKS = [
     ("P1 skills store parity", check_skills_store),
     ("P4 docs accuracy", check_docs_accuracy),
     ("P5 negative sandbox", check_negative_sandbox),
+    ("P6 instruction budget", check_instruction_budget),
 ]
 
 

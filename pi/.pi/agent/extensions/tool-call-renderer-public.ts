@@ -650,7 +650,7 @@ function capTitle(title: string): string {
 
 /**
  * Intent-title lift for bash, python, and mcpScript rows: the model opens
- * each call with one leading comment line (the APPEND_SYSTEM.md rule — `#`
+ * each call with one leading comment line (enforced by call-shape.ts — `#`
  * for bash and python, `//` for mcpScript) and the row header carries it
  * as `— <title>` beside the tool name. Only a comment block that starts
  * the source lifts — a comment marker after any code stays body text, and

@@ -11,6 +11,7 @@
     "npm:pi-mcp-adapter"
   ],
   "extensions": [
+    "+extensions/call-shape.ts",
     "+extensions/cleanup.ts",
     "+extensions/opengateway.ts",
     "+extensions/program-status.ts",

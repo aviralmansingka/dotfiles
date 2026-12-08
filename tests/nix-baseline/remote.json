@@ -107,6 +107,8 @@
     ".pi/agent/extensions/agents-profiles.test.mjs",
     ".pi/agent/extensions/ask-user-question.test.mjs",
     ".pi/agent/extensions/ask-user-question.ts",
+    ".pi/agent/extensions/call-shape.test.mjs",
+    ".pi/agent/extensions/call-shape.ts",
     ".pi/agent/extensions/chrome/cdp.ts",
     ".pi/agent/extensions/chrome/index.ts",
     ".pi/agent/extensions/cleanup.test.mjs",

@@ -154,3 +154,15 @@ Every decision appends one line to
   `isUserVerifyingPlatformAuthenticatorAvailable() === false`, so keep
   passkey-gated hosts in `fallbackHosts`.
 - A URL containing `"`, `\` or a newline goes to the fallback browser.
+
+## terminal-browser operations
+
+Agents open pages with `/tb <url>` (`pi/.pi/agent/prompts/tb.md`) and call
+`~/.local/bin/tb-router <url>` rather than opening Chrome. Never call
+`terminal-browser open --split`.
+
+The terminal-browser skill is the app's own copy, not repo content. Keep
+`TERMINAL_BROWSER_FPS` unset everywhere (upstream issue #102: fps 60 silently
+disables throttling and renders at the display rate). Ubuntu 24.04 hosts need
+one interactive `terminal-browser setup`
+(sudo) for the AppArmor userns profile.
