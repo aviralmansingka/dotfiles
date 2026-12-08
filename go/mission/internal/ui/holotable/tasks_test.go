@@ -646,7 +646,7 @@ func TestTaskFramesFit(t *testing.T) {
 				if mainW == 0 && threadW > 0 && i >= m.headH() && cells[sideW] == '│' {
 					t.Fatalf("%dx%d %s: row %d: a covering card draws ││: %q", w, h, what, i, r)
 				}
-				if mainW > 0 && threadW > 0 && i >= m.headH() && cells[sideW+mainW] != '│' {
+				if mainW > 0 && threadW > 0 && i > m.headH() && cells[sideW+mainW] != '│' {
 					t.Fatalf("%dx%d %s: row %d: the card's edge is not at column %d: %q", w, h, what, i, sideW+mainW, r)
 				}
 			}

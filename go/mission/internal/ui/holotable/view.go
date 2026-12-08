@@ -211,8 +211,9 @@ func (m *Model) Render() string {
 	sideW, mainW, threadW := m.columns()
 	side := m.sidebarPane(sideW, m.height)
 	// Like Slack, one header box spans the main pane and the thread pane;
-	// under it the two sit side by side, split by a divider that joins the
-	// box's bottom edge with ┬ and runs to the last row.
+	// under it the two sit side by side, split by a divider that starts one
+	// row below the box, so its focus colour never touches the box's border,
+	// and runs to the last row.
 	headH := m.headH()
 	bodyH := max(0, m.height-headH)
 	var main, thread []string
@@ -229,10 +230,6 @@ func (m *Model) Render() string {
 	}
 	head := m.mainHead
 	split := main != nil && thread != nil
-	if split && len(head) > 0 {
-		head = append([]string{}, head...)
-		head[len(head)-1] = m.joinDivider(head[len(head)-1], mainW)
-	}
 	divider := m.pal.fg(m.dividerColor()).Render("│")
 	rows := make([]string, m.height)
 	for i := range rows {
@@ -248,7 +245,9 @@ func (m *Model) Render() string {
 		if main != nil {
 			rows[i] += main[i-headH]
 		}
-		if split {
+		if split && i == headH {
+			rows[i] += " "
+		} else if split {
 			rows[i] += divider
 		}
 		if thread != nil {
@@ -269,15 +268,6 @@ func (m *Model) dividerColor() color.Color {
 		return m.pal.frameFocus
 	}
 	return m.pal.frame
-}
-
-// joinDivider sets ┬ into the header box's bottom edge at column at, where
-// the divider under it starts, in the divider's colour.
-func (m *Model) joinDivider(edge string, at int) string {
-	if at <= 0 || at >= lg.Width(edge)-1 {
-		return edge
-	}
-	return ansi.Truncate(edge, at, "") + m.pal.fg(m.dividerColor()).Render("┬") + ansi.TruncateLeft(edge, at+1, "")
 }
 
 // fit truncates a styled line to w columns and pads it to exactly w.
@@ -348,7 +338,7 @@ func (m *Model) bottomEdge(w int, note string, focused bool) string {
 }
 
 // bottomEdgeAt is bottomEdge with note set at the right of the first upTo
-// columns: left of the ┬ the divider joins at, so the two never collide.
+// columns: left of the column the divider runs under, so the two never collide.
 func (m *Model) bottomEdgeAt(w, upTo int, note string, focused bool) string {
 	if upTo < w && note != "" {
 		left := ansi.Truncate(m.bottomEdge(upTo+1, note, focused), upTo, "") // less its ╯
@@ -391,7 +381,7 @@ func (m *Model) headBox(w int, title string, sections []string, focused bool, no
 }
 
 // noteUpTo is how far along a header box of w columns its notice may sit:
-// left of the divider's ┬ when the thread pane or card is beside the main
+// left of the divider's column when the thread pane or card is beside the main
 // pane.
 func (m *Model) noteUpTo(w int) int {
 	if _, mainW, threadW := m.columns(); mainW > 0 && threadW > 0 && mainW < w {

@@ -198,8 +198,8 @@ func TestSelectionLiftsTheGreys(t *testing.T) {
 // C01 visual 2, as round 2 revised it: one header box spans the main pane
 // and the thread pane or card, as Slack's channel header does: its title
 // row, a thin divider, then the meta line or the tabs and chips. The
-// divider between the panes joins its bottom edge with ┬ and runs to the
-// last row; the side pane starts with a plain title row.
+// divider between the panes starts one row below it, so its focus colour
+// never touches the box's border, and runs to the last row; the side pane starts with a plain title row.
 func TestSharedHeaderAndDivider(t *testing.T) {
 	m := seeded(t, 160, 45)
 	press(m, "enter")
@@ -215,10 +215,13 @@ func TestSharedHeaderAndDivider(t *testing.T) {
 		t.Fatalf("the header box does not span the main and thread panes:\n%s", strings.Join(rows[:6], "\n"))
 	}
 	at := sideW + mainW
-	if c := []rune(rows[m.headH()-1])[at]; c != '┬' {
-		t.Fatalf("no ┬ where the divider meets the header: %q", rows[m.headH()-1])
+	if c := []rune(rows[m.headH()-1])[at]; c != '─' {
+		t.Fatalf("the header's bottom edge is broken above the divider: %q", rows[m.headH()-1])
 	}
-	for y := m.headH(); y < m.height; y++ {
+	if c := []rune(rows[m.headH()])[at]; c != ' ' {
+		t.Fatalf("the divider touches the header box: %q", rows[m.headH()])
+	}
+	for y := m.headH() + 1; y < m.height; y++ {
 		if c := []rune(rows[y])[at]; c != '│' {
 			t.Fatalf("row %d: the divider has a gap at column %d: %q", y, at, rows[y])
 		}
@@ -238,15 +241,15 @@ func TestSharedHeaderAndDivider(t *testing.T) {
 		t.Fatal("the thread title is not bright and bold")
 	}
 
-	// Focus: the thread pane has it, so the divider and its ┬ are aqua and
+	// Focus: the thread pane has it, so the divider is aqua and
 	// the header box is bg5; with the main pane focused, the reverse.
 	divider := func(c color.Color) bool {
-		for _, row := range strings.Split(m.Render(), "\n")[m.headH():] {
+		for _, row := range strings.Split(m.Render(), "\n")[m.headH()+1:] {
 			if !strings.Contains(row, m.pal.fg(c).Render("│")) {
 				return false
 			}
 		}
-		return strings.Contains(m.Render(), m.pal.fg(c).Render("┬"))
+		return !strings.Contains(m.Render(), "┬")
 	}
 	box := func(c color.Color) bool {
 		return strings.Contains(m.Render(), m.pal.fg(c).Render("├"+strings.Repeat("─", full-2)+"┤"))
@@ -273,7 +276,7 @@ func TestSharedHeaderAndDivider(t *testing.T) {
 	press(tm, "enter")
 	_, mainW, threadW = tm.columns()
 	rows = plain(tm)
-	if c := []rune(rows[tm.headH()-1])[sideW+mainW]; c != '┬' || !strings.HasPrefix(cut(tm.headH(), sideW+mainW+1, threadW-1), " task ") {
+	if c := []rune(rows[tm.headH()-1])[sideW+mainW]; c != '─' || !strings.HasPrefix(cut(tm.headH(), sideW+mainW+1, threadW-1), " task ") {
 		t.Fatalf("the card beside the list:\n%s", strings.Join(rows[:8], "\n"))
 	}
 	if strings.Contains(strings.Join(rows, "\n"), "in #") && !strings.Contains(strings.Join(rows, "\n"), "open thread in #") {
