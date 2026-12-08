@@ -32,22 +32,48 @@ var stateIcons = map[TaskState]string{
 }
 
 // stateColor is board's state colour: ready, claimed and blocked bright;
-// completed dim; failed red; waiting and canceled faint.
+// completed muted (grey1); failed red; waiting and canceled faint (grey0).
 func (m *Model) stateColor(s TaskState) color.Color {
 	switch s {
 	case TaskReady, TaskClaimed, TaskBlocked:
 		return m.pal.bright
 	case TaskCompleted:
-		return m.pal.text
+		return m.pal.muted
 	case TaskFailed:
 		return m.pal.badge
 	}
-	return m.pal.muted
+	return m.pal.faint
 }
 
-// stateMark is board's StateMark: the icon and the word, in the state's colour.
+// stateMark is board's StateMark: the icon and the word, in the state's
+// colour; ready, claimed and blocked keep a bright word beside an icon in
+// their own colour (green, yellow, orange).
 func (m *Model) stateMark(s TaskState, bold bool) string {
-	return m.pal.fg(m.stateColor(s)).Bold(bold).Render(stateIcons[s] + " " + string(s))
+	word := m.pal.fg(m.stateColor(s)).Bold(bold)
+	icon := word
+	switch s {
+	case TaskReady:
+		icon = m.pal.fg(m.pal.stateReady).Bold(bold)
+	case TaskClaimed:
+		icon = m.pal.fg(m.pal.stateClaimed).Bold(bold)
+	case TaskBlocked:
+		icon = m.pal.fg(m.pal.stateBlocked).Bold(bold)
+	default:
+		return word.Render(stateIcons[s] + " " + string(s))
+	}
+	return icon.Render(stateIcons[s]) + word.Render(" "+string(s))
+}
+
+// leaseStyle is the countdown's colour: yellow, red under a minute, and
+// muted once it ran out.
+func (m *Model) leaseStyle(c *TaskClaim, now time.Time) lg.Style {
+	switch {
+	case c == nil || !c.Until.After(now):
+		return m.bMuted()
+	case c.Until.Sub(now) < time.Minute:
+		return m.pal.fg(m.pal.leaseLow)
+	}
+	return m.pal.fg(m.pal.lease)
 }
 
 // needStyle is board's .need-state: faint, completed muted, failed red.
@@ -99,16 +125,17 @@ func (m *Model) taskNow(t Task, at time.Time, w int) string {
 	switch stateNow(t, at) {
 	case TaskClaimed:
 		left := lease(t.Claim, at)
+		ls := m.leaseStyle(t.Claim, at).Render(left)
 		b := m.badge(t.Claim.Actor) + " "
 		for _, name := range []string{m.who(t.Claim.Actor), shortName(t.Claim.Actor)} {
 			if lg.Width(b)+lg.Width(name)+3+lg.Width(left) <= w {
-				return b + mu.Render(name+" · "+left)
+				return b + mu.Render(name+" · ") + ls
 			}
 		}
 		if room := w - lg.Width(b) - 3 - lg.Width(left); room >= 4 {
-			return b + mu.Render(ansi.Truncate(shortName(t.Claim.Actor), room, "…")+" · "+left)
+			return b + mu.Render(ansi.Truncate(shortName(t.Claim.Actor), room, "…")+" · ") + ls
 		}
-		return mu.Render(ansi.Truncate(shortName(t.Claim.Actor), max(1, w-3-lg.Width(left)), "…") + " · " + left)
+		return mu.Render(ansi.Truncate(shortName(t.Claim.Actor), max(1, w-3-lg.Width(left)), "…")+" · ") + ls
 	case TaskReady:
 		if t.State == TaskClaimed {
 			return mu.Render("lease ran out")
@@ -144,7 +171,7 @@ func (m *Model) labelChips(labels map[string]string) string {
 		}
 	}
 	sort.Strings(keys)
-	badge := lg.NewStyle().Background(m.pal.barBg).Foreground(m.pal.muted).Padding(0, 1)
+	badge := lg.NewStyle().Background(m.pal.chipBg).Foreground(m.pal.chipText).Padding(0, 1)
 	var parts []string
 	for _, k := range keys {
 		parts = append(parts, badge.Render(k+"="+labels[k]))
@@ -319,7 +346,7 @@ func (m *Model) tabsLine(w int) string {
 // chipPill is one filter chip with its ×, its text cut with … only when
 // the chip is wider than w columns; the × always stays.
 func (m *Model) chipPill(c chip, w int) string {
-	pill := lg.NewStyle().Background(m.pal.barBg).Foreground(m.pal.text)
+	pill := lg.NewStyle().Background(m.pal.chipBg).Foreground(m.pal.text)
 	x := pill.Foreground(m.pal.muted).Render("× ")
 	text := " " + chipText(c) + " "
 	if lg.Width(text)+lg.Width(x) > w {
@@ -429,13 +456,16 @@ func (m *Model) detailLines(w int) []string {
 
 	// The head line: the mark, then the holder and lease, or the lapse.
 	// A part's badge, when it has one, goes before its text.
-	type part struct{ pre, badge, text string }
+	type part struct {
+		pre, badge, text string
+		st               lg.Style
+	}
 	var parts []part
 	switch {
 	case cur == TaskClaimed:
-		parts = []part{{"by ", m.badge(t.Claim.Actor), m.who(t.Claim.Actor)}, {"", "", lease(t.Claim, at)}}
+		parts = []part{{"by ", m.badge(t.Claim.Actor), m.who(t.Claim.Actor), m.bMuted()}, {"", "", lease(t.Claim, at), m.leaseStyle(t.Claim, at)}}
 	case lapsed(t, at):
-		parts = []part{{"", m.badge(t.Claim.Actor), m.who(t.Claim.Actor) + "'s lease ran out"}}
+		parts = []part{{"", m.badge(t.Claim.Actor), m.who(t.Claim.Actor) + "'s lease ran out", m.bMuted()}}
 	}
 	head := m.stateMark(cur, true)
 	for _, p := range parts {
@@ -444,7 +474,7 @@ func (m *Model) detailLines(w int) []string {
 			b += p.badge + " "
 		}
 		if lg.Width(head)+3+lg.Width(b)+len([]rune(p.text)) <= textW {
-			head += m.bFaint().Render(" · ") + b + m.bMuted().Render(p.text)
+			head += m.bFaint().Render(" · ") + b + p.st.Render(p.text)
 			continue
 		}
 		add(head)
@@ -455,9 +485,9 @@ func (m *Model) detailLines(w int) []string {
 				lead = m.bFaint().Render("· ") + b
 			}
 			if i < len(lines)-1 {
-				add(lead + m.bMuted().Render(line))
+				add(lead + p.st.Render(line))
 			} else {
-				head = lead + m.bMuted().Render(line)
+				head = lead + p.st.Render(line)
 			}
 		}
 	}

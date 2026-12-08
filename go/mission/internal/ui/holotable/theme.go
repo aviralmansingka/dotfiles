@@ -8,27 +8,83 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
-// palette is the holotable colour set, a warm Slack-like scheme that reads on
-// a warm grey dark terminal. Every colour has a light and a dark variant; the
-// model picks one when the terminal reports its background.
+// The gruvbox-material palette (sainnhe/gruvbox-material), as the human's
+// nvim config sets it: dark, background "medium", foreground "mix", with
+// their overrides (borders #504945, FloatTitle orange, terminal fg
+// #ebdbb2). The light variant is gruvbox-material's light medium palette.
+const (
+	gbBgDim = "#1b1b1b"
+	gbBg0   = "#282828" // the main pane, as the terminal's background
+	gbBg1   = "#32302f"
+	gbBg2   = "#3c3836" // between bg1 and bg3
+	gbBg3   = "#45403d" // selection, cursorline
+	gbBg5   = "#5a524c"
+	gbLine  = "#504945" // borders, VertSplit, rules
+	gbFg0   = "#e2cca9" // body text
+	gbFg    = "#ebdbb2" // emphasis and bold text
+	gbGrey0 = "#7c6f64" // faint
+	gbGrey1 = "#928374" // muted
+	gbGrey2 = "#a89984"
+	gbRed   = "#f2594b"
+	gbOrng  = "#f28534"
+	gbYelw  = "#e9b143"
+	gbGreen = "#b0b846"
+	gbAqua  = "#8bba7f"
+	gbBlue  = "#80aa9e"
+	gbPurp  = "#d3869b"
+
+	gbLBg0   = "#fbf1c7"
+	gbLBg1   = "#f4e8be"
+	gbLBg2   = "#f2e5bc"
+	gbLBg3   = "#eee0b7"
+	gbLBg5   = "#ddccab"
+	gbLLine  = "#d5c4a1"
+	gbLFg0   = "#654735"
+	gbLFg    = "#4f3829"
+	gbLGrey0 = "#a89984"
+	gbLGrey1 = "#928374"
+	gbLGrey2 = "#7c6f64"
+	gbLRed   = "#c14a4a"
+	gbLOrng  = "#c35e0a"
+	gbLYelw  = "#b47109"
+	gbLGreen = "#6c782e"
+	gbLAqua  = "#4c7a5d"
+	gbLBlue  = "#45707a"
+	gbLPurp  = "#945e80"
+)
+
+// palette is the holotable colour set, by use. Every colour has a light and
+// a dark variant; the model picks one when the terminal reports its
+// background.
 type palette struct {
-	text, bright, muted, faint color.Color
-	accent, insert, warn       color.Color
+	text, bright, muted, faint color.Color // fg0, fg, grey1, grey0
+	grey2                      color.Color
+	title                      color.Color // pane titles, as FloatTitle
+	accent                     color.Color // the live dot, the current tab, step labels, help groups
+	insert                     color.Color // key letters and prompts
 	border, borderFocus        color.Color
 	barBg, barFg, pillText     color.Color
-	// The sidebar has its own background, like Slack's left rail. selBg is
-	// the selected sidebar row when the sidebar has focus, selDim when not.
-	sideBg, selBg, selDim color.Color
-	// sideEdge is the one-column line down the sidebar's right edge.
-	sideEdge color.Color
+	// The status bar's mode block, afterglow-like: NORMAL, INSERT, FILTER.
+	modeNormal, modeInsert, modeFilter color.Color
+	// The sidebar has its own background, lighter than the main pane.
+	// selBg is the selected sidebar row when the sidebar has focus, selDim
+	// when not; sideEdge is the line down its right edge.
+	sideBg, selBg, selDim, sideEdge color.Color
 	// hoverBg tints the selected message when its pane has focus, hoverDim
 	// when not.
 	hoverBg, hoverDim color.Color
 	badge             color.Color // the unread count pill
 	link              color.Color // "N replies"
 	newLine           color.Color // the New divider and "N new"
+	dayLabel          color.Color // the day divider's label
+	chipBg, chipText  color.Color // label chips
+	decision          color.Color // the decision label
 	mentionBg         color.Color // a mention of someone else
+	mentionFg         color.Color
 	selfBg            color.Color // a mention of the acting actor
+	// Task state icons; the words of ready, claimed and blocked are bright.
+	stateReady, stateClaimed, stateBlocked color.Color
+	lease, leaseLow                        color.Color // the countdown, and under a minute
 	// Role badge colours: by role, not by person. An unknown role takes an
 	// authors colour by hash.
 	roleHuman, roleCommander, roleCaptain color.Color
@@ -40,48 +96,69 @@ func newPalette(dark bool) palette {
 	ld := lg.LightDark(dark)
 	c := func(light, darkHex string) color.Color { return ld(lg.Color(light), lg.Color(darkHex)) }
 	return palette{
-		text:        c("#3c3836", "#d4be98"),
-		bright:      c("#1d2021", "#f2e5bc"),
-		muted:       c("#7c6f64", "#928374"),
-		faint:       c("#a89984", "#5a524c"),
-		accent:      c("#427b58", "#89b482"),
-		insert:      c("#b57614", "#d8a657"),
-		warn:        c("#af3a03", "#e78a4e"),
-		border:      c("#d5c4a1", "#45403d"),
-		borderFocus: c("#427b58", "#89b482"),
-		barBg:       c("#ebdbb2", "#3c3836"),
-		barFg:       c("#504945", "#a89984"),
-		pillText:    c("#fbf1c7", "#1d2021"),
-		sideBg:      c("#f2e5bc", "#3d3a36"),
-		sideEdge:    c("#d5c4a1", "#504945"),
-		selBg:       c("#076678", "#2f5a66"),
-		selDim:      c("#d5c4a1", "#4f4943"),
-		hoverBg:     c("#e5d5ad", "#433d39"),
-		hoverDim:    c("#efe2c0", "#363230"),
-		badge:       c("#cc241d", "#ea6962"),
-		link:        c("#076678", "#7daea3"),
-		newLine:     c("#cc241d", "#ea6962"),
-		mentionBg:   c("#d8e5e3", "#2e4148"),
-		selfBg:      c("#d79921", "#d8a657"),
-		// green, red, gold, blue, magenta, cyan
-		roleHuman:     c("#79740e", "#a9b665"),
-		roleCommander: c("#c14a4a", "#ea6962"),
-		roleCaptain:   c("#b57614", "#d8a657"),
-		roleTrooper:   c("#45707a", "#7daea3"),
-		roleJudge:     c("#945e80", "#d3869b"),
-		roleScout:     c("#4c7a5d", "#89b482"),
+		text:          c(gbLFg0, gbFg0),
+		bright:        c(gbLFg, gbFg),
+		muted:         c(gbLGrey1, gbGrey1),
+		faint:         c(gbLGrey0, gbGrey0),
+		grey2:         c(gbLGrey2, gbGrey2),
+		title:         c(gbLOrng, gbOrng),
+		accent:        c(gbLGreen, gbGreen),
+		insert:        c(gbLYelw, gbYelw),
+		border:        c(gbLLine, gbLine),
+		borderFocus:   c(gbLGrey2, gbGrey2),
+		barBg:         c(gbLBg1, gbBg1),
+		barFg:         c(gbLGrey2, gbGrey2),
+		pillText:      c(gbLBg0, gbBg0),
+		modeNormal:    c(gbLGreen, gbGreen),
+		modeInsert:    c(gbLBlue, gbBlue),
+		modeFilter:    c(gbLPurp, gbPurp),
+		sideBg:        c(gbLBg2, sidebarBg),
+		selBg:         c(gbLBg5, gbBg5),
+		selDim:        c(gbLBg3, sidebarSelDim),
+		sideEdge:      c(gbLLine, gbLine),
+		hoverBg:       c(gbLBg3, gbBg3),
+		hoverDim:      c(gbLBg1, gbBg1),
+		badge:         c(gbLRed, gbRed),
+		link:          c(gbLBlue, gbBlue),
+		newLine:       c(gbLRed, gbRed),
+		dayLabel:      c(gbLGrey2, gbGrey2),
+		chipBg:        c(gbLBg3, gbBg1),
+		chipText:      c(gbLGrey2, gbGrey2),
+		decision:      c(gbLOrng, gbOrng),
+		mentionBg:     c(gbLBg3, gbBg3),
+		mentionFg:     c(gbLAqua, gbAqua),
+		selfBg:        c(gbLYelw, gbYelw),
+		stateReady:    c(gbLGreen, gbGreen),
+		stateClaimed:  c(gbLYelw, gbYelw),
+		stateBlocked:  c(gbLOrng, gbOrng),
+		lease:         c(gbLYelw, gbYelw),
+		leaseLow:      c(gbLRed, gbRed),
+		roleHuman:     c(gbLGreen, gbGreen),
+		roleCommander: c(gbLRed, gbRed),
+		roleCaptain:   c(gbLYelw, gbYelw),
+		roleTrooper:   c(gbLBlue, gbBlue),
+		roleJudge:     c(gbLPurp, gbPurp),
+		roleScout:     c(gbLAqua, gbAqua),
+		// An unknown role: orange, aqua, blue, purple, green by hash.
 		authors: []color.Color{
-			c("#427b58", "#89b482"),
-			c("#076678", "#7daea3"),
-			c("#8f3f71", "#d3869b"),
-			c("#b57614", "#d8a657"),
-			c("#79740e", "#a9b665"),
-			c("#af3a03", "#e78a4e"),
-			c("#9d0006", "#ea6962"),
-			c("#5b6c9e", "#a3b1e0"),
+			c(gbLOrng, gbOrng),
+			c(gbLAqua, gbAqua),
+			c(gbLBlue, gbBlue),
+			c(gbLPurp, gbPurp),
+			c(gbLGreen, gbGreen),
 		},
 	}
 }
+
+// The dark sidebar: lighter than the main pane's bg0, as the human asked.
+// bg1 (#32302f) is the nvim float shade but too subtle a step beside bg0 in
+// a screenshot, so the rail takes bg2 (#3c3836). Above it, the unfocused
+// selection is a step past bg3, the cursorline, and the focused selection
+// is bg5: bg3 alone is too close to bg2 to show.
+const (
+	sidebarBg     = gbBg2
+	sidebarSelDim = "#4b4541"
+)
 
 func (p palette) fg(c color.Color) lg.Style { return lg.NewStyle().Foreground(c) }
 

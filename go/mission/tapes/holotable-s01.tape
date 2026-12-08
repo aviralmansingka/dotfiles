@@ -13,6 +13,9 @@ Set Theme "GruvboxDark"
 Set TypingSpeed 60ms
 
 Env USER "aviral"
+# Truecolor, so the frames show the theme's exact hexes, not the nearest
+# of 256 colours.
+Env COLORTERM "truecolor"
 Env MISSION_ACTOR ""
 
 # Build once, off camera, so the tape shows the program and not the compiler.

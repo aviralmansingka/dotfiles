@@ -352,18 +352,25 @@ func TestWrapKeepsMentionsWhole(t *testing.T) {
 	}
 }
 
-// Every demo actor has a colour of its own, and colours are stable.
+// An unknown role's colour is a stable hash over the gruvbox accents, and
+// the six roles each have a colour of their own.
 func TestDistinctStableActorColours(t *testing.T) {
 	p := newPalette(true)
-	seen := map[string]string{}
-	for _, a := range DemoActors {
+	set := map[string]bool{}
+	for _, c := range p.authors {
+		set[fmt.Sprint(c)] = true
+	}
+	for _, a := range append(DemoActors, "aviral/pi-editor", "ana/editor", "x/y") {
 		c := fmt.Sprint(p.author(a))
-		if other, ok := seen[c]; ok {
-			t.Fatalf("%s and %s share a colour", a, other)
+		if !set[c] || fmt.Sprint(newPalette(true).author(a)) != c {
+			t.Fatalf("%s's colour %s is not a stable accent", a, c)
 		}
-		seen[c] = a
-		if fmt.Sprint(newPalette(true).author(a)) != c {
-			t.Fatalf("%s's colour is not stable", a)
-		}
+	}
+	roles := map[string]bool{}
+	for _, c := range []any{p.roleHuman, p.roleCommander, p.roleCaptain, p.roleTrooper, p.roleJudge, p.roleScout} {
+		roles[fmt.Sprint(c)] = true
+	}
+	if len(roles) != 6 {
+		t.Fatalf("the six roles share colours: %d distinct", len(roles))
 	}
 }

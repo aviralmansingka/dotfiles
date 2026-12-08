@@ -313,9 +313,15 @@ func TestTaskColumnsAndFormats(t *testing.T) {
 	}
 	// State colours: failed in red, completed dim, ready bright.
 	out := m.Render()
-	for s, c := range map[TaskState]string{TaskFailed: bgSeqFg(m.pal.badge), TaskCompleted: bgSeqFg(m.pal.text), TaskReady: bgSeqFg(m.pal.bright), TaskWaiting: bgSeqFg(m.pal.muted)} {
+	for s, c := range map[TaskState]string{TaskFailed: bgSeqFg(m.pal.badge), TaskCompleted: bgSeqFg(m.pal.muted), TaskWaiting: bgSeqFg(m.pal.faint)} {
 		if !strings.Contains(out, c+stateIcons[s]+" "+string(s)) {
 			t.Fatalf("%s is not in its colour", s)
+		}
+	}
+	// Ready, claimed and blocked: a coloured icon beside a bright word.
+	for s, c := range map[TaskState]color.Color{TaskReady: m.pal.stateReady, TaskClaimed: m.pal.stateClaimed, TaskBlocked: m.pal.stateBlocked} {
+		if !strings.Contains(out, bgSeqFg(c)+stateIcons[s]) || !strings.Contains(out, bgSeqFg(m.pal.bright)+" "+string(s)) {
+			t.Fatalf("%s's icon or word is not in its colour", s)
 		}
 	}
 	// The countdown ticks with the clock.

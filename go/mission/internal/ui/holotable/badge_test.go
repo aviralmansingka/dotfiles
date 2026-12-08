@@ -3,6 +3,7 @@ package holotable
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -127,7 +128,8 @@ func TestBadgesInTasks(t *testing.T) {
 	if !strings.Contains(row, "T01 trooper-bus-store-1 · 9:32 left") {
 		t.Fatalf("task row %q", row)
 	}
-	if !strings.Contains(m.Render(), m.badge("aviral/trooper-bus-store-1")+" "+m.bMuted().Render("trooper-bus-store-1 · 9:32 left")) {
+	claim := &TaskClaim{Until: time.Now().Add(time.Hour)}
+	if !strings.Contains(m.Render(), m.badge("aviral/trooper-bus-store-1")+" "+m.bMuted().Render("trooper-bus-store-1 · ")+m.leaseStyle(claim, time.Now()).Render("9:32 left")) {
 		t.Fatal("the row's badge is not styled")
 	}
 	selectTask(t, m, "dotfiles/bus-store/S03")

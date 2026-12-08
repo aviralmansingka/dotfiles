@@ -224,7 +224,7 @@ func (m *Model) box(w, h int, title, body string, focused bool) string {
 	}
 	edge, ink := m.pal.border, m.pal.muted
 	if focused {
-		edge, ink = m.pal.borderFocus, m.pal.accent
+		edge, ink = m.pal.borderFocus, m.pal.title
 	}
 	es := m.pal.fg(edge)
 	label := ""
@@ -255,12 +255,10 @@ func (m *Model) rule(w int, focused bool) string {
 	return m.pal.fg(c).Render(strings.Repeat("─", max(0, w)))
 }
 
-// titleStyle is a pane title: accent when the pane has focus.
+// titleStyle is a pane title: orange, as the nvim FloatTitle; the focused
+// pane's rule says which pane has focus.
 func (m *Model) titleStyle(focused bool) lg.Style {
-	if focused {
-		return m.pal.fg(m.pal.accent).Bold(true)
-	}
-	return m.pal.fg(m.pal.bright).Bold(true)
+	return m.pal.fg(m.pal.title).Bold(true)
 }
 
 // composerBox is a composer: a rounded box one column in from each side.
@@ -361,10 +359,10 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 	default:
 		lead, label = "   ", r.label
 	}
-	style := m.pal.fg(m.pal.barFg)
+	style := m.pal.fg(m.pal.muted) // a read channel: grey1
 	switch {
 	case r.kind == entryGroup:
-		style = m.pal.fg(m.pal.muted)
+		style = m.pal.fg(m.pal.grey2)
 	case r.unread > 0:
 		style = m.pal.fg(m.pal.bright).Bold(true)
 	case r.kind == entryInbox || r.kind == entryThreads || r.kind == entryTasks:
@@ -679,7 +677,7 @@ func (m *Model) dayRule(t time.Time, w int) string {
 	left := max(0, (w-lg.Width(label))/2)
 	right := max(0, w-lg.Width(label)-left)
 	r := m.pal.fg(m.pal.border)
-	return fit(r.Render(strings.Repeat("─", left))+m.pal.fg(m.pal.text).Bold(true).Render(label)+r.Render(strings.Repeat("─", right)), w)
+	return fit(r.Render(strings.Repeat("─", left))+m.pal.fg(m.pal.dayLabel).Bold(true).Render(label)+r.Render(strings.Repeat("─", right)), w)
 }
 
 // newRule is the line above the first message not seen when the channel
@@ -908,17 +906,17 @@ func (m *Model) labels(msg bus.Message) string {
 		}
 		return keys[i] < keys[j]
 	})
-	badge := lg.NewStyle().Background(m.pal.barBg).Padding(0, 1)
+	badge := lg.NewStyle().Background(m.pal.chipBg).Padding(0, 1)
 	var parts []string
 	for _, k := range keys {
 		v := msg.Labels[k]
 		switch {
 		case k == "kind" && v == "decision":
-			parts = append(parts, badge.Foreground(m.pal.insert).Render("◆ decision"))
+			parts = append(parts, badge.Foreground(m.pal.decision).Render("◆ decision"))
 		case k == "step":
 			parts = append(parts, badge.Foreground(m.pal.accent).Render(v))
 		default:
-			parts = append(parts, badge.Foreground(m.pal.muted).Render(k+"="+v))
+			parts = append(parts, badge.Foreground(m.pal.chipText).Render(k+"="+v))
 		}
 	}
 	return strings.Join(parts, " ")
@@ -928,13 +926,13 @@ func (m *Model) labels(msg bus.Message) string {
 // sentence, not a name.
 var mentionToken = regexp.MustCompile(`(^|[^A-Za-z0-9._/@-])@([A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)?)`)
 
-// mentionStyle is a mention pill: Slack's blue tint for someone else, and
-// its stronger yellow for the acting actor.
+// mentionStyle is a mention pill: aqua at low contrast for someone else,
+// and a yellow fill for the acting actor.
 func (m *Model) mentionStyle(self bool) lg.Style {
 	if self {
 		return lg.NewStyle().Background(m.pal.selfBg).Foreground(m.pal.pillText).Bold(true)
 	}
-	return lg.NewStyle().Background(m.pal.mentionBg).Foreground(m.pal.link).Bold(true)
+	return lg.NewStyle().Background(m.pal.mentionBg).Foreground(m.pal.mentionFg).Bold(true)
 }
 
 // highlight styles text with base and marks each @token that resolved to a
@@ -1003,9 +1001,12 @@ func firstLine(s string) string {
 // the help hint. The location is truncated first; the focused pane's name,
 // the identity and the hint stay whole.
 func (m *Model) statusBar(w int) string {
-	pillBg := m.pal.accent
-	if m.mode != ModeNormal {
-		pillBg = m.pal.insert
+	pillBg := m.pal.modeNormal
+	switch m.mode {
+	case ModeInsert:
+		pillBg = m.pal.modeInsert
+	case ModeFilter:
+		pillBg = m.pal.modeFilter
 	}
 	bar := lg.NewStyle().Background(m.pal.barBg).Foreground(m.pal.barFg)
 	pill := lg.NewStyle().Background(pillBg).Foreground(m.pal.pillText).Bold(true).Padding(0, 1).Render(m.mode.String())
@@ -1037,7 +1038,7 @@ func (m *Model) helpBody() ([]string, int) {
 	}
 	var groups [][]string
 	for _, g := range keyGroups() {
-		lines := []string{m.pal.fg(m.pal.accent).Bold(true).Render(g)}
+		lines := []string{m.pal.fg(m.pal.title).Bold(true).Render(g)}
 		for _, b := range Keymap {
 			if b.Group == g {
 				lines = append(lines, m.pal.fg(m.pal.insert).Render(fit(b.Help().Key, keyW))+"  "+m.pal.fg(m.pal.text).Render(b.Help().Desc))
