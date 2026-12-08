@@ -187,7 +187,6 @@
     ".pi/agent/extensions/worktree.test.mjs",
     ".pi/agent/extensions/worktree.ts",
     ".pi/agent/keybindings.json",
-    ".pi/agent/prompts/tb.md",
     ".pi/agent/prompts/worktree.md",
     ".pi/agent/themes/gruvbox-material.json",
     ".ssh/config",

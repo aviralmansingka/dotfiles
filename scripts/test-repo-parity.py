@@ -159,7 +159,6 @@ NON_PACKAGE_DIRS = {
     "docs": "documentation tree, not a dotfile package",
     "evals": "eval harness and task fixtures, not a dotfile package",
     "go": "Go modules (the mission and quicknote CLIs), built by scripts/install-*, not a dotfile package",
-    "macos": "macOS app sources (the TB URL Router handler), built by scripts/install-tb-router, not a dotfile package",
     "ops": "ops tooling (terraform/packer/stt), not a dotfile package",
     "rataflow": "Rust crate built by install.sh (cargo install --path), not a dotfile package",
     "scripts": "repo scripts and test suites, not a dotfile package",
