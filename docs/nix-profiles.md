@@ -381,8 +381,8 @@ a package is added: every output evaluates, the devbox and fleet carry nothing
 of the control plane, live hosts link into their checkout. It evaluates the
 flake and builds nothing; the CI `nix-tests` job runs it.
 
-The migration-era profile baselines (`tests/nix-baseline`, a snapshot every
-change had to re-approve) are retired. To see what a change deploys, diff the
+The migration-era profile baselines (a snapshot every change had to
+re-approve) are retired. To see what a change deploys, diff the
 dump by hand: `scripts/nix-profile-dump` evaluates every output and prints,
 per output, its packages, systemd user units and their `WantedBy`, launchd
 agents, sops secrets, session variables, PATH and home files, with store hashes

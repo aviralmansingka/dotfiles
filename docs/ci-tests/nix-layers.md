@@ -214,7 +214,7 @@ In CI, the `nix-tests` job runs this suite. It installs Nix with flakes
 enabled (`cachix/install-nix-action`). The job runs when the diff touches
 `nix/**`, the flake, the rex stub, or a repo path the flake reads (see the
 `# Paths:` header). (1), which held the homelab to the migration-era
-baseline, is retired with `tests/nix-baseline`; the numbering of (2) to (4)
+baseline, is retired with those baselines; the numbering of (2) to (4)
 is kept.
 
 ## Runtime and SLA
