@@ -61,14 +61,14 @@ test("a waiting review never blocks a worker tool and only stops finish", () => 
     mission: { checkpoints: [{ id: "C01", question: "Is the result right?" }] },
     state: { status: "waiting", pending_checkpoint: "C01", checkpoints: { C01: { status: "pending", evidence: "artifacts/001/result.md" } } },
     pending_review: { id: "C01", question: "Is the result right?", evidence: "artifacts/001/result.md" },
-    next_command: 'mission checkpoint accept dotfiles/reviewed C01 --note "Reviewed the evidence"',
+    next_command: 'mission review dotfiles/reviewed S01 accept --note "Reviewed the evidence"',
   };
   const current = { record };
   for (const toolName of ["bash", "edit", "write"])
     assert.equal(missionToolBlock({ toolName, current }), undefined, `${toolName} passes during a review`);
   const blocked = missionToolBlock({ toolName: "mission", action: "finish", current });
   assert.match(blocked, /Review C01 is waiting/);
-  assert.match(blocked, /mission checkpoint accept dotfiles\/reviewed C01/);
+  assert.match(blocked, /mission review dotfiles\/reviewed S01 accept/);
   assert.equal(missionToolBlock({ toolName: "mission", action: "status", current }), undefined);
   assert.equal(missionToolBlock({ toolName: "mission", action: "finish", current: null }), undefined);
   // A record without the derived field still resolves the stored review.
@@ -77,7 +77,7 @@ test("a waiting review never blocks a worker tool and only stops finish", () => 
   delete stored.next_command;
   const fallback = missionToolBlock({ toolName: "mission", action: "finish", current: { record: stored } });
   assert.match(fallback, /Review C01 is waiting/);
-  assert.match(fallback, /mission checkpoint accept dotfiles\/reviewed C01/);
+  assert.match(fallback, /mission review dotfiles\/reviewed C01 accept/);
 });
 
 test("a failed tracking record never stops reads and bash", () => {
@@ -263,7 +263,7 @@ async function fixture(t, checkpoint=false) {
     }
     // A record the CLI cannot answer for: the session still runs, and the read
     // that breaks is the one the gate would otherwise trust.
-    if(binary===bin && args.includes("show") && f.showFailures-->0)
+    if(binary===bin && args.includes("--record") && f.showFailures-->0)
       return JSON.stringify({ok:false,error:{code:"not_found",message:"mission vanished"}});
     if(binary===bin && args.includes("hook")) {
       f.hookIDs.push(args[args.indexOf("--event-id")+1]);
@@ -282,9 +282,9 @@ async function fixture(t, checkpoint=false) {
   f.bridge=new MissionBridge({env,run});
   await f.bridge.call(["repo","add","dotfiles","--checkout",repo]);
   const handle="dotfiles/session-progress";
-  const args=["new",handle,"--title","Session progress","--goal","Preserve attempts","--kind","implementation","--step","Inspect hooks","--step","Implement recovery"];
-  if(checkpoint)args.push("--checkpoint","S01:Review the evidence");
-  await f.bridge.call(args);
+  const brief={title:"Session progress",goal:"Preserve attempts",kind:"implementation",steps:[{title:"Inspect hooks"},{title:"Implement recovery"}]};
+  if(checkpoint)brief.checkpoints=[{id:"C01",after:"S01",kind:"human",question:"Review the evidence"}];
+  await f.bridge.call(["create",handle,"--file",f.bridge.briefFile(brief,"")]);
   const r=await f.bridge.call(["workspace",handle,"--root",worktrees]);
   f.cwd=r.state.runtime.cwd;f.file=join(root,"existing.jsonl");
   writeFileSync(f.file,JSON.stringify({type:"session",id:"existing-pi",cwd:f.cwd})+"\n");
@@ -300,21 +300,16 @@ test("existing session attaches, reports progress via CLI, and resumes across re
   const evidence="artifacts/001/step-01.md";
   await b.action(f.ctx,{action:"progress",status:"working",summary:"Mapped lifecycle hooks",next:"Test resume",evidence:[evidence]},"progress-stable");
   await b.action(f.ctx,{action:"progress",status:"working",summary:"Mapped lifecycle hooks",next:"Test resume",evidence:[evidence]},"progress-stable");
-  const before=await b.call(["show",f.handle]);
+  const before=await b.call(["steps",f.handle,"--record"]);
   assert.equal(before.state.attempts[0].progress.length,1);assert.match(before.state.attempts[0].progress[0].evidence[0].hash,/^sha256:/);
   await b.end(f.ctx,{messages:[{role:"assistant",stopReason:"stop"}]});
   assert.equal((await b.current(f.ctx)).attempt.status,"running");
   await b.action(f.ctx,{action:"finish",summary:"Ready for review"});
-  await b.settled(f.ctx,{aborted:true,outcome:"aborted"});
-  assert.equal((await b.current(f.ctx)).attempt.status,"reported");
-  await b.end(f.ctx,{messages:[{role:"assistant",stopReason:"stop"}]});
-  assert.equal((await b.current(f.ctx)).attempt.status,"reported");
-  await b.settled(f.ctx,{aborted:false,outcome:"completed"});
-  let r=await b.call(["show",f.handle]);
-  assert.equal(r.state.status,"waiting");assert.equal(r.state.pending_checkpoint,"C01");assert.equal(r.state.attempts[0].process_exited,false);
+  let r=await b.call(["steps",f.handle,"--record"]);
+  assert.equal(r.state.status,"waiting");assert.equal(r.state.pending_checkpoint,"C01");assert.equal(r.state.attempts[0].status,"succeeded");assert.ok(!r.state.attempts[0].process_exited);
   assert.equal(readFileSync(join(f.vault,"6_missions",f.handle,r.state.attempts[0].transcript),"utf8"),readFileSync(f.file,"utf8"));
   await assert.rejects(b.action(f.ctx,{action:"next"}),/review_pending/);
-  await b.call(["checkpoint",f.handle,"--id","C01","--decision","accept","--human","--actor","fixture-user","--note","Reviewed","--revision",String(r.state.revision)]);
+  await b.call(["review",f.handle,"S01","accept","--actor","fixture-user","--note","Reviewed"]);
   const next=await b.action(f.ctx,{action:"next"});assert.equal(next.step.id,"S02");assert.equal(next.cwd,claim.cwd);
   await b.record(f.ctx,{type:"session-end",summary:"Reload fixture"});
   const restored=new MissionBridge({env:f.env,run:f.run});
@@ -323,9 +318,9 @@ test("existing session attaches, reports progress via CLI, and resumes across re
   const replay=await restored.action(f.ctx,{action:"attach"});assert.equal(replay.attempt,next.attempt);
   const credential=join(f.cache,readdirSync(f.cache)[0]);
   assert.equal(statSync(credential).mode & 0o777,0o600);
-  assert.ok(!JSON.stringify(claim).includes(restored.hint.token));
+  assert.equal(restored.hint.token,undefined);
   for(const call of f.calls.filter(c=>c.binary===bin)) {
-    assert.ok(!call.args.includes(restored.hint.token));assert.equal(call.env.MISSION_ATTEMPT,undefined);
+    assert.ok(!call.args.includes("--token"));assert.equal(call.env.MISSION_ATTEMPT,undefined);assert.equal(call.env.MISSION_TOKEN,undefined);
   }
 });
 
@@ -335,11 +330,11 @@ test("unacknowledged lifecycle outbox retries the original ID without duplicatio
   await assert.rejects(f.bridge.record(f.ctx,{type:"tool-start",tool:"bash",summary:"Call fixture"}),/unavailable/);
   const failedID=f.hookIDs.at(-1);
   const restored=new MissionBridge({env:f.env,run:f.run});await restored.restore(f.ctx);
-  const r=await restored.call(["show",f.handle]);
+  const r=await restored.call(["steps",f.handle,"--record"]);
   assert.equal(r.state.attempts[0].events.filter(e=>e.id===failedID).length,1);assert.equal(f.hookIDs.at(-1),failedID);
   assert.equal(restored.hint.outbox.length,0);
   await Promise.all([restored.record(f.ctx,{type:"tool-start",tool:"read",summary:"Call A"}),restored.record(f.ctx,{type:"tool-end",tool:"read",summary:"Call B"})]);
-  const events=(await restored.call(["show",f.handle])).state.attempts[0].events;
+  const events=(await restored.call(["steps",f.handle,"--record"])).state.attempts[0].events;
   assert.equal(events.filter(e=>["Call A","Call B"].includes(e.summary)).length,2);
 });
 
@@ -354,7 +349,7 @@ test("a finished subagent leaves one report and a reload adds no duplicate",need
   const claim=await tools.mission.execute("attach",{action:"attach",handle:f.handle},null,null,ctx);
   assert.equal(claim.isError,undefined,claim.content?.[0]?.text);
   await events.message_end({message:trooperDone("trooper-S01")},ctx);
-  let r=await f.bridge.call(["show",f.handle]);
+  let r=await f.bridge.call(["steps",f.handle,"--record"]);
   let reports=r.state.attempts[0].reports;
   assert.equal(reports.length,1);
   // The recorded name is the subagent's own, in rank case.
@@ -369,7 +364,7 @@ test("a finished subagent leaves one report and a reload adds no duplicate",need
   // into this session — is the same report, never a second row.
   await events.message_end({message:trooperDone("trooper-S01")},ctx);
   await events.message_end({message:trooperDone("trooper-S01","agent-gone")},ctx);
-  r=await f.bridge.call(["show",f.handle]);
+  r=await f.bridge.call(["steps",f.handle,"--record"]);
   assert.equal(r.state.attempts[0].reports.length,1);
   // A reload replays the record and appends nothing, including for a completion
   // the outbox already delivered.
@@ -377,19 +372,19 @@ test("a finished subagent leaves one report and a reload adds no duplicate",need
   await restored.restore(ctx);
   assert.equal(restored.hint.outbox.length,0);
   await events.message_end({message:trooperDone("trooper-S01")},ctx);
-  r=await f.bridge.call(["show",f.handle]);
+  r=await f.bridge.call(["steps",f.handle,"--record"]);
   assert.equal(r.state.attempts[0].reports.length,1);
   // A judge step records the judge that finished, not the worker that spawned it.
   await events.message_end({message:trooperDone("sergeant-S01")},ctx);
   // A dead trooper is blocked and names its reason.
   await events.message_end({message:trooperDone("trooper-S02","error",{errorMessage:"provider overload"})},ctx);
-  r=await f.bridge.call(["show",f.handle]);
+  r=await f.bridge.call(["steps",f.handle,"--record"]);
   assert.deepEqual(r.state.attempts[0].reports.map(x=>[x.trooper,x.status]),[["trooper-S01","ready"],["sergeant-S01","ready"],["trooper-S02","blocked"]]);
   // The mission tool carries the actor too, so one call reports the trooper.
   const progress=await tools.mission.execute("progress-call",{action:"progress",status:"working",summary:"Reading the diff",actor:"trooper-S01"},null,null,ctx);
   assert.equal(progress.isError,undefined,progress.content?.[0]?.text);
   assert.equal(f.reportCalls.at(-1)[f.reportCalls.at(-1).indexOf("--actor")+1],"trooper-S01");
-  r=await f.bridge.call(["show",f.handle]);
+  r=await f.bridge.call(["steps",f.handle,"--record"]);
   // One row per trooper: the later call replaced trooper-S01's row in place.
   assert.deepEqual(r.state.attempts[0].reports.map(x=>[x.trooper,x.status]),[["trooper-S01","working"],["sergeant-S01","ready"],["trooper-S02","blocked"]]);
   await events.session_shutdown({},ctx);
@@ -409,14 +404,14 @@ test("a resumed trooper's report replaces the state it left behind",needsCLI,asy
   const blocked=trooperDone("trooper-S01","error",{errorMessage:"provider overload"});
   blocked.content=`Sub-agent "trooper-S01" failed after 2m (provider/agent error — auto-retry exhausted).\n\nError: provider overload\n\nThe subagent did not produce a result. You can retry by spawning a new subagent or resume the session with subagent_message.\n\nFollow up with subagent_message({ name: "trooper-S01", message: "…" })`;
   await events.message_end({message:blocked},ctx);
-  let r=await f.bridge.call(["show",f.handle]);
+  let r=await f.bridge.call(["steps",f.handle,"--record"]);
   assert.deepEqual(r.state.attempts[0].reports.map(x=>[x.trooper,x.status]),[["trooper-S01","blocked"]]);
   const blockedID=f.reportCalls.at(-1)[f.reportCalls.at(-1).indexOf("--event-id")+1];
   // The resume is a second completion of the same trooper: a new report ID, so
   // the CLI records it instead of refusing it as a conflict, and the attempt
   // keeps one row holding the final state.
   await events.message_end({message:trooperDone("trooper-S01")},ctx);
-  r=await f.bridge.call(["show",f.handle]);
+  r=await f.bridge.call(["steps",f.handle,"--record"]);
   assert.deepEqual(r.state.attempts[0].reports.map(x=>[x.trooper,x.status,x.summary]),[["trooper-S01","ready","Mapped the lifecycle hooks and listed 12 calls."]]);
   assert.notEqual(f.reportCalls.at(-1)[f.reportCalls.at(-1).indexOf("--event-id")+1],blockedID);
   // The replaced row is not lost history: both completions stay in the
@@ -434,7 +429,7 @@ test("an unacknowledged trooper report retries its original ID once",needsCLI,as
   const id=f.bridge.hint.outbox[0].report.id;
   const restored=new MissionBridge({env:f.env,run:f.run});
   await restored.restore(f.ctx);
-  const r=await restored.call(["show",f.handle]);
+  const r=await restored.call(["steps",f.handle,"--record"]);
   assert.equal(r.state.attempts[0].reports.length,1);
   assert.equal(r.state.attempts[0].reports[0].id,id);
   assert.equal(restored.hint.outbox.length,0);
@@ -449,13 +444,13 @@ test("a trooper that finishes after its attempt settled leaves no wedged outbox"
   writeFileSync(c.artifact,"Step evidence");
   await f.bridge.action(f.ctx,{action:"finish"});
   await f.bridge.settled(f.ctx,{aborted:false,outcome:"completed"});
-  assert.equal((await f.bridge.call(["show",f.handle])).state.attempts[0].status,"succeeded");
+  assert.equal((await f.bridge.call(["steps",f.handle,"--record"])).state.attempts[0].status,"succeeded");
   // The subagent finishes after the attempt closed: there is no attempt left to
   // report on, so the CLI refuses and the report leaves the outbox instead of
   // retrying forever.
   await f.bridge.report(f.ctx,trooperDone("trooper-S01-late"));
   assert.equal(f.bridge.hint.outbox.length,0);assert.equal(f.bridge.error,null);
-  const r=await f.bridge.call(["show",f.handle]);
+  const r=await f.bridge.call(["steps",f.handle,"--record"]);
   assert.equal(r.state.attempts[0].reports,undefined);
 });
 
@@ -470,7 +465,7 @@ function outboxFixture(t, answer=()=>JSON.stringify({ok:true,data:{}})) {
   const calls=[];
   const bridge=new MissionBridge({env,run:async(binary,args)=>{calls.push({binary,args});return answer(args);}});
   const ctx={...context(join(dir,"work"),join(dir,"pi.jsonl")),cwd:join(dir,"work")};
-  bridge.hint={handle:"dotfiles/judge-report",attempt:"attempt-1",token:"token",session:"existing-pi",vault:bridge.vault,outbox:[]};
+  bridge.hint={handle:"dotfiles/judge-report",attempt:"attempt-1",session:"existing-pi",vault:bridge.vault,outbox:[]};
   // The queue source is the ledger's answer, not the attach hint: a fake-CLI
   // bridge performs no ledger read, so the fixture states the one attempt the
   // ledger would list. `hint.attempt` alone queues nothing — that is the rule
@@ -592,21 +587,20 @@ test("the tool call that sets an item aside succeeds and carries one line",needs
   await events.session_shutdown({},ctx);
 });
 
-test("failed checks retain ownership and successful correction settles it",needsCLI,async t=>{
+test("failed checks retain ownership and a corrected finish completes",needsCLI,async t=>{
   const f=await fixture(t);const c=await f.bridge.action(f.ctx,{action:"attach",handle:f.handle});
-  await f.bridge.action(f.ctx,{action:"finish"});
-  await assert.rejects(f.bridge.settled(f.ctx,{aborted:false,outcome:"completed"}),/missing_artifact/);
+  await assert.rejects(f.bridge.action(f.ctx,{action:"finish"}),/missing_artifact/);
   assert.equal((await f.bridge.current(f.ctx)).attempt.id,c.attempt);
   writeFileSync(c.artifact,"Corrected output");
-  await f.bridge.settled(f.ctx,{aborted:false,outcome:"completed"});
-  const r=await f.bridge.call(["show",f.handle]);assert.equal(r.state.attempts[0].status,"succeeded");assert.equal(r.state.status,"ready");
+  await f.bridge.action(f.ctx,{action:"finish"});
+  const r=await f.bridge.call(["steps",f.handle,"--record"]);assert.equal(r.state.attempts[0].status,"succeeded");assert.equal(r.state.status,"ready");
 });
 
-test("the judge task hands the judge the artifact, the checks, and one capability path", () => {
+test("the judge task hands the judge the artifact and the checks, with no credential", () => {
   const task = judgeTask({ handle: "dotfiles/session-progress", attempt: "attempt-9", step: "S02",
     artifact: "/vault/6_missions/dotfiles/session-progress/artifacts/002/step-02.md", evidence: "artifacts/002/step-02.md",
     acceptance: "The verdict carries reasons.", checks: ["nonempty-artifact", "go-test"],
-    capability: "/state/judges/h/attempt-9.token", vault: "/vault", binary: "/bin/mission", cwd: "/work" });
+    vault: "/vault", binary: "/bin/mission", cwd: "/work" });
   // The judge is independent, and it is told what the step asks for.
   assert.match(task, /independent of the work subagent/);
   assert.match(task, /Artifact: \/vault\/6_missions\/dotfiles\/session-progress\/artifacts\/002\/step-02\.md/);
@@ -620,8 +614,7 @@ test("the judge task hands the judge the artifact, the checks, and one capabilit
   assert.match(task, /--evidence artifacts\/002\/step-02\.md/);
   assert.match(task, /--status blocked --blocker/);
   assert.match(task, /do not call finish/);
-  // The credential reaches the judge as a file path only.
-  assert.match(task, /--token "\$\(cat '\/state\/judges\/h\/attempt-9\.token'\)"/);
+  assert.doesNotMatch(task, /--token|MISSION_TOKEN/);
   assert.doesNotMatch(task, /sha256/);
 });
 
@@ -632,27 +625,22 @@ test("a judge subagent runs the checks itself and records its verdict in existin
   // No active step, no judge: the task belongs to an attached attempt.
   const empty=new MissionBridge({env:f.env,run:f.run});
   await assert.rejects(empty.action(f.ctx,{action:"judge",handle:f.handle}),/Attach this session/);
-  // The driver mints one judge task: the artifact, the criteria, the checks, and
-  // a capability path. The attempt token is not in the result.
+  // The driver mints one judge task: the artifact, the criteria, and the checks.
   const j=await b.action(f.ctx,{action:"judge",handle:f.handle});
   assert.equal(j.attempt,claim.attempt);assert.equal(j.step,"S01");
   assert.ok(j.artifact.endsWith("artifacts/001/step-01.md"));assert.equal(j.evidence,undefined);
   assert.deepEqual(j.checks,["nonempty-artifact"]);assert.equal(typeof j.acceptance,"string");
   assert.match(j.task,/Acceptance criteria: /);assert.match(j.task,/Check list: nonempty-artifact/);
-  assert.equal(statSync(j.capability).mode & 0o777,0o600);
-  assert.ok(!JSON.stringify(j).includes(b.hint.token));assert.ok(!j.task.includes(b.hint.token));
-  assert.ok(j.task.includes(j.capability));assert.equal(j.name,"judge-S01");
-  // The judge runs the CLI itself with that capability: the check run, then the
-  // verdict with reasons, citing the artifact it read.
-  const token=readFileSync(j.capability,"utf8").trim();
-  assert.equal(token,b.hint.token);
+  assert.equal(j.capability,undefined);assert.equal(j.name,"judge-S01");
+  // The judge runs the CLI itself: the check run, then the verdict with reasons,
+  // citing the artifact it read.
   const cli=async(...args)=>(await exec(bin,["--json","--vault",f.vault,...args],{cwd:f.cwd,encoding:"utf8"})).stdout;
-  const verify=JSON.parse(await cli("verify",f.handle,"--attempt",j.attempt,"--token",token));
+  const verify=JSON.parse(await cli("verify",f.handle,"--attempt",j.attempt));
   assert.equal(verify.data.passed,true);
-  await cli("progress",f.handle,"--attempt",j.attempt,"--token",token,"--event-id","judge-"+j.attempt,
+  await cli("progress",f.handle,"--attempt",j.attempt,"--event-id","judge-"+j.attempt,
     "--status","ready","--summary","verdict: pass — the artifact states the hooks and it is not empty",
     "--evidence","artifacts/001/step-01.md");
-  const a=(await b.call(["show",f.handle])).state.attempts[0];
+  const a=(await b.call(["steps",f.handle,"--record"])).state.attempts[0];
   const verification=a.verifications.at(-1),verdict=a.progress.at(-1);
   // The finished step's record carries the verdict text with reasons plus the
   // check evidence the judge read.
@@ -668,13 +656,13 @@ test("a judge subagent runs the checks itself and records its verdict in existin
   // state.md still carries that record and parses through the unchanged schema.
   const state=readFileSync(join(f.vault,"6_missions",f.handle,"state.md"),"utf8");
   assert.match(state,/^\s+verifications:/m);assert.match(state,/subject_hash:/);
-  assert.deepEqual(Object.keys((await b.call(["show",f.handle])).state.attempts[0].verifications.at(-1)),Object.keys(verification));
-  // The driver's own verify confirms that run and releases the one-shot capability.
+  assert.deepEqual(Object.keys((await b.call(["steps",f.handle,"--record"])).state.attempts[0].verifications.at(-1)),Object.keys(verification));
+  // The driver's own verify confirms that run.
   const confirmed=await b.action(f.ctx,{action:"verify",handle:f.handle});
-  assert.equal(confirmed.verification.results[0].verdict,"passed");assert.equal(existsSync(j.capability),false);
+  assert.equal(confirmed.verification.results[0].verdict,"passed");
   await b.action(f.ctx,{action:"finish",summary:"Judge recorded a pass with reasons"});
   await b.settled(f.ctx,{aborted:false,outcome:"completed"});
-  const done=(await b.call(["show",f.handle])).state.attempts[0];
+  const done=(await b.call(["steps",f.handle,"--record"])).state.attempts[0];
   assert.equal(done.status,"succeeded");assert.equal(done.progress.at(-1).id,"judge-"+done.id);
 });
 
@@ -716,7 +704,7 @@ test("the driver answers a status prompt from the ledger and steers a step edit 
   // An edit while the attempt runs is refused, never forced: the driver must end
   // the attempt before the human's change can land.
   await assert.rejects(b.action(f.ctx,{action:"edit",handle:f.handle,step:"S02",acceptance:"Reviewed mid-flight"},"edit-busy"),/busy/);
-  assert.equal((await b.call(["steps",f.handle])).find(v=>v.step.id==="S02").step.acceptance??"","");
+  assert.equal((await b.call(["steps",f.handle,"--record"])).mission.steps.find(v=>v.id==="S02").acceptance??"","");
   // The driver passes the running step, then reads the mission as ready.
   await b.action(f.ctx,{action:"finish",summary:"Hooks attached"});
   await b.settled(f.ctx,{aborted:false,outcome:"completed"});
@@ -731,10 +719,11 @@ test("the driver answers a status prompt from the ledger and steers a step edit 
   const revision=ready.state.revision;
   const edited=await b.action(f.ctx,{action:"edit",handle:f.handle,step:"S02",acceptance:"Reviewed mid-flight",revision});
   assert.equal(edited.state.revision,revision+1);
-  assert.equal((await b.action(f.ctx,{action:"steps",handle:f.handle})).find(v=>v.step.id==="S02").step.acceptance,"Reviewed mid-flight");
+  assert.equal((await b.call(["steps",f.handle,"--record"])).mission.steps.find(v=>v.id==="S02").acceptance,"Reviewed mid-flight");
+  assert.equal((await b.action(f.ctx,{action:"steps",handle:f.handle})).find(v=>v.step==="S02").state,"ready");
   // A stale revision is refused instead of overwriting the newer write.
   await assert.rejects(b.action(f.ctx,{action:"edit",handle:f.handle,step:"S02",acceptance:"Overwritten by a stale write",revision},"edit-stale"),/revision_conflict/);
-  assert.equal((await b.action(f.ctx,{action:"steps",handle:f.handle})).find(v=>v.step.id==="S02").step.acceptance,"Reviewed mid-flight");
+  assert.equal((await b.call(["steps",f.handle,"--record"])).mission.steps.find(v=>v.id==="S02").acceptance,"Reviewed mid-flight");
   // Admin: a failed step goes back to pending through the existing retry command.
   assert.equal((await b.action(f.ctx,{action:"next"})).step.id,"S02");
   await b.action(f.ctx,{action:"fail",summary:"Recovery needs a different approach"});
@@ -743,7 +732,7 @@ test("the driver answers a status prompt from the ledger and steers a step edit 
   assert.equal(failed.state.status,"failed");
   assert.match(failed.summary.join("\n"),/Current step S02 \(Implement recovery\) is failed\./);
   assert.equal((await b.action(f.ctx,{action:"retry",handle:f.handle})).state.status,"ready");
-  assert.equal((await b.call(["steps",f.handle])).find(v=>v.step.id==="S02").status,"pending");
+  assert.equal((await b.call(["steps",f.handle])).find(v=>v.step==="S02").state,"ready");
 });
 
 test("an attached seat is a captain when it answers a launch intent", needsCLI, async t=>{
@@ -760,12 +749,12 @@ test("an attached seat is a captain when it answers a launch intent", needsCLI, 
   await launched.bridge.attach(launched.ctx,launched.handle,"launch-fixture-1",undefined);
   const la=launched.calls.filter(c=>c.binary===bin&&c.args.includes("attach")).at(-1).args;
   assert.equal(la[la.indexOf("--agent")+1],CAPTAIN_AGENT);
-  assert.equal((await launched.bridge.call(["show",launched.handle])).state.attempts[0].agent,CAPTAIN_AGENT);
+  assert.equal((await launched.bridge.call(["steps",launched.handle,"--record"])).state.attempts[0].agent,CAPTAIN_AGENT);
 });
 
 test("a launch asks the CLI to deploy for this mux and adopts the runtime it records", async () => {
   // Seating has one owner now: the CLI. This session's job is to hand the
-  // launch over and read the runtime back from `mission show` — no worktree,
+  // launch over and read the runtime back from `mission steps --record` — no worktree,
   // tab, agent, or prompt of its own.
   const launch = async env => {
     const calls=[];
@@ -777,7 +766,7 @@ test("a launch asks the CLI to deploy for this mux and adopts the runtime it rec
       run:async binary=>{spawned.push(binary);throw Error(`a launch spawned ${binary}`)}});
     bridge.call=async args=>{
       calls.push(args);
-      if(args[0]==="show") return {mission:{repo:"dotfiles"},state:{runtime}};
+      if(args[0]==="steps") return {mission:{repo:"dotfiles"},state:{runtime}};
       if(args[0]==="repo") return [{slug:"dotfiles",checkouts:{[hostname()]:"/checkout"}}];
       if(args[0]==="workspace") return {state:{runtime:{cwd:"/checkout"}}};
       if(args[0]==="deploy") return {handle:"dotfiles/x",mux:args[args.indexOf("--mux")+1],focused:false,pane:"w1:p2"};
@@ -794,9 +783,9 @@ test("a launch asks the CLI to deploy for this mux and adopts the runtime it rec
   for(const {calls,spawned} of [rex]) {
     assert.deepEqual(spawned,[],"a launch spawned a mux");
     for(const gone of ["launch","plan"]) assert.equal(calls.some(a=>a[0]===gone),false,`the extension still calls ${gone}`);
-    assert.deepEqual(calls.map(a=>a[0]),["show","repo","workspace","deploy","show"]);
+    assert.deepEqual(calls.map(a=>a[0]),["steps","repo","workspace","deploy","steps"]);
   }
-  // The runtime is the record's, not one the launch guessed: `mission show` is
+  // The runtime is the record's, not one the launch guessed: `mission steps --record` is
   // the read the seat reports back through.
   for(const {r} of [rex]) {
     assert.equal(r.launched,true);
@@ -814,7 +803,7 @@ test("a launch that found the captain already seated reports no second seat", as
   const bridge=new MissionBridge({env:{MISSION_VAULT:"/vault",REX_SESSION:"session:w1",REX_BLOCK:"block:w1"},
     run:async binary=>{throw Error(`a launch spawned ${binary}`)}});
   bridge.call=async args=>{
-    if(args[0]==="show") return {mission:{repo:"dotfiles"},state:{runtime}};
+    if(args[0]==="steps") return {mission:{repo:"dotfiles"},state:{runtime}};
     if(args[0]==="repo") return [{slug:"dotfiles",checkouts:{[hostname()]:"/checkout"}}];
     if(args[0]==="workspace") return {state:{runtime:{cwd:"/checkout"}}};
     if(args[0]==="deploy") return {handle:"dotfiles/x",focused:true};
@@ -975,7 +964,7 @@ test("a seat cwd reads lsof on macOS and /proc on Linux, never both", async () =
 });
 
 async function recordedSeat(bridge, ctx, event = { type: "session-start", summary: "Pi session attached" }) {
-  bridge.hint = { handle: "dotfiles/seat", attempt: "attempt-1", token: "token", outbox: [] };
+  bridge.hint = { handle: "dotfiles/seat", attempt: "attempt-1", outbox: [] };
   bridge.ledgerAttempt = "attempt-1";
   bridge.flush = async () => {};
   await bridge.record(ctx, event);
@@ -1146,7 +1135,7 @@ test("a dead address is adopted only inside the same checkout family", async t =
 
 test("a captain that owns a mission still serves its workspace's request", async t => {
   const f=launchFixture(t,seat("w67"));
-  f.bridge.hint={handle:"dotfiles/missions-desk-ui",attempt:"attempt-1",token:"token",outbox:[]};
+  f.bridge.hint={handle:"dotfiles/missions-desk-ui",attempt:"attempt-1",outbox:[]};
   launchRequest(f.cache,"dotfiles/start-a-timer","dotfiles",{owner_workspace:"w67",owner_common:"/git/dotfiles"});
   await f.bridge.sweepLaunches(context("/tmp","/tmp/pi"));
   assert.deepEqual(f.starts,["dotfiles/start-a-timer"]);
@@ -1170,7 +1159,7 @@ async function loadFactory() {
   return imported.default || imported;
 }
 
-test("Pi factory callbacks use final settlement and block only finish at a review",needsCLI,async t=>{
+test("Pi factory callbacks complete on finish and block only finish at a review",needsCLI,async t=>{
   const f=await fixture(t,true);
   f.env.PI_SUBAGENT_AGENT="mission-worker";
   const factory=await loadFactory();
@@ -1184,16 +1173,14 @@ test("Pi factory callbacks use final settlement and block only finish at a revie
   assert.equal(c.isError,undefined);writeFileSync(c.details.artifact,"Factory integration evidence");
   const before=await events.before_agent_start({},ctx);
   assert.ok(before.message.content.includes("Inspect hooks"));
-  assert.ok(!before.message.content.includes(JSON.parse(readFileSync(join(f.cache,readdirSync(f.cache)[0]),"utf8")).token));
-  await events.agent_start({},ctx);
+  assert.doesNotMatch(before.message.content,/MISSION_TOKEN|--token/);
   await events.tool_execution_start({toolName:"write",toolCallId:"write-call"},ctx);
   await events.tool_execution_end({toolName:"write",toolCallId:"write-call",isError:false},ctx);
   await tools.mission.execute("finish-call",{action:"finish",summary:"Ready"},null,null,ctx);
   await events.agent_end({messages:[{role:"assistant",stopReason:"stop"}]},ctx);
-  assert.equal((await f.bridge.call(["show",f.handle])).state.attempts[0].status,"reported");
   await events.agent_before_settle({outcome:"completed"},ctx);
   await events.agent_settled({aborted:false},ctx);
-  const r=await f.bridge.call(["show",f.handle]);assert.equal(r.state.pending_checkpoint,"C01");assert.equal(r.state.attempts[0].settled,true);
+  const r=await f.bridge.call(["steps",f.handle,"--record"]);assert.equal(r.state.pending_checkpoint,"C01");assert.equal(r.state.attempts[0].status,"succeeded");
   // A waiting review holds progression, not tools. Status decides, not the
   // active attempt: no attempt is active, yet every worker tool still passes.
   assert.equal(await events.tool_call({toolName:"bash"},ctx),undefined);
@@ -1204,7 +1191,7 @@ test("Pi factory callbacks use final settlement and block only finish at a revie
   const finishBlock=await events.tool_call({toolName:"mission",input:{action:"finish"}},ctx);
   assert.equal(finishBlock.block,true);
   assert.match(finishBlock.reason,/Review C01 is waiting/);
-  assert.match(finishBlock.reason,/mission checkpoint accept /);
+  assert.match(finishBlock.reason,/mission review /);
   assert.equal(await events.tool_call({toolName:"mission",input:{action:"status"}},ctx),undefined);
   // /missions opens the Go desk in a Rex block and draws no picker of its own,
   // even while a review is waiting: the desk, not this pop-up, selects missions.
@@ -1274,8 +1261,8 @@ function attachFixture(t) {
     REX_SESSION:"session:ws-1",REX_BLOCK:"block:pane-1"};
   const run=async(binary,args)=>{
     if(binary==="rex") return JSON.stringify({block:{block_id:"block:pane-1",window_id:"window:ws-1"},foreground:{cwd}});
-    const verb=args.find(a=>["show","attach","hook"].includes(a));
-    if(verb==="show") return JSON.stringify({ok:true,data:{...record,context:rendered(),driver}});
+    const verb=args.find(a=>["steps","attach","hook"].includes(a));
+    if(verb==="steps") return JSON.stringify({ok:true,data:{...record,context:rendered(),driver}});
     if(verb==="attach") {
       if(!record.state.active_attempt) {
         const a={id:"attempt-"+(record.state.attempts.length+1),step:"S01",status:"running",session_id:session,brief_snapshot:"Inspect the lifecycle hooks.",cwd};
@@ -1404,7 +1391,7 @@ test("a hook the ledger cannot take is dropped and a transient failure retries",
   const f=attachFixture(t);
   const b=new MissionBridge({env:f.env,run:f.run});
   await b.restore(f.ctx);
-  b.hint={handle:f.handle,token:"t",session:f.ctx.sessionManager.getSessionId(),vault:b.vault,attempt:"attempt-999",outbox:[]};
+  b.hint={handle:f.handle,session:f.ctx.sessionManager.getSessionId(),vault:b.vault,attempt:"attempt-999",outbox:[]};
   b.surfaceSession=f.ctx.sessionManager.getSessionId();
   b.ledgerAttempt="attempt-1";
   b.call=async()=>{throw new Error("not_found: attempt attempt-1 not found")};
@@ -1464,10 +1451,10 @@ test("a closed mission still passes the session bash and edit tools",needsCLI,as
   assert.equal(finish.isError,undefined,finish.content?.[0]?.text);
   await events.agent_before_settle({outcome:"completed"},ctx);
   await events.agent_settled({aborted:false},ctx);
-  const settled=await f.bridge.call(["show",f.handle]);
+  const settled=await f.bridge.call(["steps",f.handle,"--record"]);
   assert.equal(settled.state.status,"ready");
   // The ship path closes the record before the worker reports its closeout.
-  const closed=await f.bridge.call(["close",f.handle,"--force","--note","worktree retired by /cleanup"]);
+  const closed=await f.bridge.call(["cancel",f.handle,"--note","worktree retired by /cleanup"]);
   assert.equal(closed.status,"closed");
   // Lifecycle hooks still record on a retired mission, so tracking never turns
   // into a second block after the close.
@@ -1481,7 +1468,7 @@ test("a closed mission still passes the session bash and edit tools",needsCLI,as
   // The gate never guards the vault record; the CLI does. A closed record takes
   // no new work, so the mission stays retired after the worker cleans up.
   await assert.rejects(f.bridge.call(["claim",f.handle,"--agent","scout"]),/closed: mission/);
-  assert.equal((await f.bridge.call(["show",f.handle])).state.status,"closed");
+  assert.equal((await f.bridge.call(["steps",f.handle,"--record"])).state.status,"closed");
   await events.session_shutdown({},ctx);
 });
 
@@ -1519,7 +1506,7 @@ test("owners continue eligible steps after attach; a foreign binding stays expli
     assert.equal(messages.length,1,`${mode} continues after a verified step`);
     assert.equal(messages[0].message.customType,"mission-next");
     assert.equal(messages[0].options.triggerTurn,true);
-    assert.equal((await f.bridge.call(["show",f.handle])).state.status,"ready");
+    assert.equal((await f.bridge.call(["steps",f.handle,"--record"])).state.status,"ready");
   }
   // A session that attaches while another session owns the binding never arms:
   // the refused attach sends no continuation.
@@ -1556,7 +1543,7 @@ test("finished missions release every tool and stop the next-step prompt",needsC
   await a.tools.mission.execute("finish",{action:"finish"},null,null,a.ctx);
   await a.events.agent_before_settle({outcome:"completed"},a.ctx);
   await a.events.agent_settled({aborted:false},a.ctx);
-  assert.equal((await a.f.bridge.call(["show",a.f.handle])).state.status,"ready");
+  assert.equal((await a.f.bridge.call(["steps",a.f.handle,"--record"])).state.status,"ready");
   assert.equal(a.messages.length,1);
   assert.match((await a.events.tool_call({toolName:"bash"},a.ctx)).reason,/No active mission step/);
   assert.equal(await a.events.tool_call({toolName:"grep"},a.ctx),undefined);
@@ -1568,7 +1555,7 @@ test("finished missions release every tool and stop the next-step prompt",needsC
   await a.events.agent_before_settle({outcome:"completed"},a.ctx);
   await a.events.agent_settled({aborted:false},a.ctx);
   // The last step ends the mission: every tool passes and nothing continues.
-  assert.equal((await a.f.bridge.call(["show",a.f.handle])).state.status,"done");
+  assert.equal((await a.f.bridge.call(["steps",a.f.handle,"--record"])).state.status,"done");
   assert.equal(a.messages.length,1);
   assert.equal(await a.events.tool_call({toolName:"bash"},a.ctx),undefined);
   assert.equal(await a.events.tool_call({toolName:"write"},a.ctx),undefined);
@@ -1578,7 +1565,7 @@ test("finished missions release every tool and stop the next-step prompt",needsC
   await b.tools.mission.execute("fail",{action:"fail",summary:"Blocked"},null,null,b.ctx);
   await b.events.agent_before_settle({outcome:"completed"},b.ctx);
   await b.events.agent_settled({aborted:false},b.ctx);
-  assert.equal((await b.f.bridge.call(["show",b.f.handle])).state.status,"failed");
+  assert.equal((await b.f.bridge.call(["steps",b.f.handle,"--record"])).state.status,"failed");
   assert.equal(b.messages.length,0);
   assert.equal(await b.events.tool_call({toolName:"bash"},b.ctx),undefined);
 });
@@ -1700,7 +1687,7 @@ test("a missing handle yields the error row instead of a throw", () => {
 test("a review decision carries one stable command with no revision", () => {
   const record = waitingRecord();
   assert.deepEqual(checkpointArgs("dotfiles/mission-panel", record, { decision: "accept", note: "Layout reviewed" }),
-    ["checkpoint", "accept", "dotfiles/mission-panel", "C01", "--note", "Layout reviewed"]);
+    ["review", "dotfiles/mission-panel", "C01", "accept", "--note", "Layout reviewed"]);
   // The panel's own note names the surface that recorded the decision.
   const revise = checkpointArgs("dotfiles/mission-panel", record, { decision: "revise" });
   assert.match(revise[revise.indexOf("--note") + 1], /Revision requested in the Pi mission panel/);
@@ -1829,6 +1816,6 @@ test("a session that is not the commander drains nothing", async t => {
 test("a decision ask renders the checkpoint command", () => {
   assert.equal(askMessage([{ handle: "dotfiles/x", step: "S02", kind: "decision", text: "Accept the migration plan?" }]),
     "[mission dotfiles/x · S02 · decision] Accept the migration plan?\n" +
-    'Answer with: mission checkpoint accept|revise dotfiles/x C01 --note "…"');
-  assert.doesNotMatch(askMessage([{ handle: "dotfiles/x", step: "S02", kind: "blocked", text: "Stuck." }]), /checkpoint/);
+    'Answer with: mission review dotfiles/x S02 accept|revise --note "…"');
+  assert.doesNotMatch(askMessage([{ handle: "dotfiles/x", step: "S02", kind: "blocked", text: "Stuck." }]), /mission review/);
 });

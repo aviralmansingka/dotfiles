@@ -14,13 +14,6 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-type StepView struct {
-	Step         mission.Step          `json:"step"`
-	Status       string                `json:"status"`
-	Attempt      string                `json:"last_attempt,omitempty"`
-	Verification *mission.Verification `json:"verification,omitempty"`
-}
-
 func stepIndex(m mission.Mission, id string) (int, error) {
 	for i, s := range m.Steps {
 		if s.ID == id {
@@ -28,35 +21,6 @@ func stepIndex(m mission.Mission, id string) (int, error) {
 		}
 	}
 	return -1, mission.Problem("not_found", "step %s not found", id)
-}
-func (s *App) steps(h string) ([]StepView, error) {
-	r, e := s.load(h)
-	if e != nil {
-		return nil, e
-	}
-	out := []StepView{}
-	for _, st := range r.Mission.Steps {
-		ss := r.State.Steps[st.ID]
-		v := StepView{Step: st, Status: ss.Status, Attempt: ss.Attempt}
-		if a, e := mission.FindAttempt(&r.State, ss.Attempt); e == nil && len(a.Verifications) > 0 {
-			last := a.Verifications[len(a.Verifications)-1]
-			v.Verification = &last
-		}
-		out = append(out, v)
-	}
-	return out, nil
-}
-func (s *App) step(h, id string) (StepView, error) {
-	v, e := s.steps(h)
-	if e != nil {
-		return StepView{}, e
-	}
-	for _, st := range v {
-		if st.Step.ID == id {
-			return st, nil
-		}
-	}
-	return StepView{}, mission.Problem("not_found", "step %s not found", id)
 }
 
 // A small write-ahead record makes the mission.md + state.md edit recoverable.
@@ -71,33 +35,37 @@ type pendingEdit struct {
 }
 
 func (s *App) editStep(h, id string, updated mission.Step, revision int, reset bool) (mission.Record, error) {
+	r, e := s.load(h)
+	if e != nil {
+		return r, e
+	}
+	idx, e := stepIndex(r.Mission, id)
+	if e != nil {
+		return r, e
+	}
+	if updated.ID != id {
+		return r, mission.Problem("invalid_step", "step IDs are stable; they cannot be edited")
+	}
+	next := r.Mission
+	next.Steps = append([]mission.Step{}, r.Mission.Steps...)
+	next.Steps[idx] = updated
+	if revision == 0 {
+		revision = -1
+	}
+	return s.editMission(h, next, revision, reset)
+}
+
+func (s *App) editMission(h string, next mission.Mission, revision int, reset bool) (mission.Record, error) {
 	var tx pendingEdit
 	r, e := s.update(h, func(r *mission.Record) error {
-		if revision != r.State.Revision {
+		if revision > 0 && revision != r.State.Revision || revision < 0 {
 			return mission.Problem("revision_conflict", "step changed since it was read; refresh and retry")
 		}
 		if r.State.Active != "" {
-			return mission.Problem("busy", "finish the active attempt before customizing steps")
+			return mission.Problem("busy", "run %s holds %s; release or complete it before editing the mission", r.State.Active, r.State.Current)
 		}
 		if r.State.Pending != "" {
-			return mission.Problem("review_pending", "review %s is waiting. Decide with:\n  mission checkpoint accept %s %s --note \"Reviewed the evidence\"", r.State.Pending, r.Handle, r.State.Pending)
-		}
-		idx, e := stepIndex(r.Mission, id)
-		if e != nil {
-			return e
-		}
-		before := r.Mission.Steps[idx]
-		if updated.ID != id {
-			return mission.Problem("invalid_step", "step IDs are stable; they cannot be edited")
-		}
-		started := false
-		for _, a := range r.State.Attempts {
-			if a.Step == id {
-				started = true
-			}
-		}
-		if started && !reset {
-			return mission.Problem("step_started", "%s already has attempts; use --reset to invalidate this step and later progress while preserving history", id)
+			return mission.Problem("review_pending", "review %s is waiting. Decide with:\n  %s", r.State.Pending, decisionLine(r.Handle, r.State.Pending, "accept", ""))
 		}
 		d, e := s.Repo.Dir(h)
 		if e != nil {
@@ -108,35 +76,85 @@ func (s *App) editStep(h, id string, updated mission.Step, revision int, reset b
 			return e
 		}
 		if mission.Digest(old) != r.State.SpecHash {
-			return mission.Problem("brief_changed", "mission.md changed outside the step editor; reconcile that change first")
+			return mission.Problem("brief_changed", "mission.md changed outside mission create; reconcile that change first")
 		}
-		baseRevision, baseHash := r.State.Revision, r.State.SpecHash
-		r.Mission.Steps[idx] = updated
-		mission.NormalizeMission(&r.Mission)
-		if e = mission.Validate(r.Mission); e != nil {
+		next.ID, next.Schema, next.Created, next.Repo, next.Slug = r.Mission.ID, r.Mission.Schema, r.Mission.Created, r.Mission.Repo, r.Mission.Slug
+		if next.Body == "" {
+			next.Body = r.Mission.Body
+		}
+		mission.NormalizeMission(&next)
+		if e = mission.Validate(next); e != nil {
 			return e
 		}
-		if reset {
-			for _, st := range r.Mission.Steps[idx:] {
+		started := map[string]bool{}
+		for _, a := range r.State.Attempts {
+			started[a.Step] = true
+		}
+		before := map[string]mission.Step{}
+		for _, st := range r.Mission.Steps {
+			before[st.ID] = st
+		}
+		kept := map[string]bool{}
+		resetFrom := -1
+		edits := []mission.StepEdit{}
+		for i, st := range next.Steps {
+			kept[st.ID] = true
+			old, ok := before[st.ID]
+			if !ok {
+				r.State.Steps[st.ID] = mission.StepState{Status: "pending"}
+				continue
+			}
+			if mission.DefinitionHash(old) == mission.DefinitionHash(st) {
+				continue
+			}
+			if started[st.ID] && !reset {
+				return mission.Problem("step_started", "%s already has runs; use --reset to invalidate this step and later progress while preserving history", st.ID)
+			}
+			if started[st.ID] && resetFrom < 0 {
+				resetFrom = i
+			}
+			edits = append(edits, mission.StepEdit{Step: st.ID, At: mission.Now(), Before: old, After: st, Reset: reset && started[st.ID]})
+		}
+		for id := range before {
+			if !kept[id] {
+				if started[id] {
+					return mission.Problem("step_started", "%s already has runs and cannot be removed", id)
+				}
+				delete(r.State.Steps, id)
+			}
+		}
+		cps := map[string]bool{}
+		for _, cp := range next.Checkpoints {
+			cps[cp.ID] = true
+			if _, ok := r.State.Checkpoints[cp.ID]; !ok {
+				r.State.Checkpoints[cp.ID] = mission.CheckState{Status: "not_reached"}
+			}
+		}
+		for id := range r.State.Checkpoints {
+			if !cps[id] {
+				delete(r.State.Checkpoints, id)
+			}
+		}
+		baseRevision, baseHash := r.State.Revision, r.State.SpecHash
+		r.Mission = next
+		if resetFrom >= 0 {
+			for _, st := range r.Mission.Steps[resetFrom:] {
 				r.State.Steps[st.ID] = mission.StepState{Status: "pending", Attempt: r.State.Steps[st.ID].Attempt}
 				for _, cp := range r.Mission.Checkpoints {
 					if cp.After == st.ID {
 						cs := r.State.Checkpoints[cp.ID]
 						cs.Status = "invalidated"
 						r.State.Checkpoints[cp.ID] = cs
-						if r.State.Pending == cp.ID {
-							r.State.Pending = ""
-						}
 					}
 				}
 			}
-			r.State.Current = id
+			r.State.Current = r.Mission.Steps[resetFrom].ID
 			r.State.Status = "ready"
-			if r.State.Pending != "" {
-				r.State.Status = "waiting"
-			}
 		}
-		r.State.Edits = append(r.State.Edits, mission.StepEdit{Step: id, At: mission.Now(), Before: before, After: r.Mission.Steps[idx], Reset: reset})
+		if _, e := mission.NextStep(r.Mission, r.State); e == nil && r.State.Status == "done" {
+			r.State.Status = "ready"
+		}
+		r.State.Edits = append(r.State.Edits, edits...)
 		b, e := platform.Markdown(r.Mission, r.Mission.Body)
 		if e != nil {
 			return e
@@ -240,8 +258,7 @@ func (s *App) replayEdit(r *mission.Record, tx pendingEdit) error {
 }
 
 // repair replays an interrupted step edit, re-admits attempt projections the
-// ledger lost, reconciles an active attempt whose process is gone, and rewrites
-// the commit point.
+// ledger lost, and rewrites the commit point.
 func (s *App) repair(h string) (mission.Record, error) {
 	var r mission.Record
 	p, e := s.Repo.EditPath(h)
@@ -282,10 +299,6 @@ func (s *App) repair(h string) (mission.Record, error) {
 	default:
 		return r, e
 	}
-	// A dead attempt keeps its step unclosable until something ends it, so
-	// repair reconciles one whose process is gone and whose stream is quiet. A
-	// live process is never touched. Nothing to re-admit and nothing to
-	// reconcile leaves the record exactly as repair found it.
 	rec, e := s.update(h, func(r *mission.Record) error {
 		if e := requireOpen(*r); e != nil {
 			return e
@@ -294,7 +307,7 @@ func (s *App) repair(h string) (mission.Record, error) {
 		if e != nil {
 			return e
 		}
-		if adopted == 0 && s.reconcileAttempts(r) == 0 {
+		if adopted == 0 {
 			return mission.ErrNoWrite
 		}
 		return nil

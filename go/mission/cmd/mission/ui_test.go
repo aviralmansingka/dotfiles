@@ -90,7 +90,7 @@ func TestDeskFillsTerminalAtThreeSizes(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	result(t, s, c, "Review this")
-	_, e := s.finish(h, c.Attempt.ID, c.Token, false, "", false, 0)
+	_, e := s.finish(h, c.Attempt.ID, false, "")
 	must(t, e)
 	m := deskOn(t, s, h)
 	for _, size := range layoutSizes {
@@ -113,7 +113,7 @@ func TestEveryFormFillsTerminalAtThreeSizes(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	result(t, s, c, "Review this")
-	_, e := s.finish(h, c.Attempt.ID, c.Token, false, "", false, 0)
+	_, e := s.finish(h, c.Attempt.ID, false, "")
 	must(t, e)
 	m := deskOn(t, s, h)
 	m.startBuilder()
@@ -167,7 +167,7 @@ func TestRenderFitsAndNavigationChangesViews(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	result(t, s, c, "Review this")
-	_, e := s.finish(h, c.Attempt.ID, c.Token, false, "", false, 0)
+	_, e := s.finish(h, c.Attempt.ID, false, "")
 	must(t, e)
 	m := deskOn(t, s, h)
 	for _, size := range [][2]int{{128, 42}, {80, 24}, {60, 24}} {
@@ -232,7 +232,7 @@ func TestStaticFormCaptureContainsFields(t *testing.T) {
 	m.form = nil
 	c := claimTest(t, s, h)
 	result(t, s, c, "Review result")
-	_, e := s.finish(h, c.Attempt.ID, c.Token, false, "", false, 0)
+	_, e := s.finish(h, c.Attempt.ID, false, "")
 	must(t, e)
 	m.refresh()
 	selectHandle(t, m, h)
@@ -401,7 +401,7 @@ func stateVault(t *testing.T) (*App, map[string]string) {
 		return c
 	}
 	finish := func(h string, c mission.Claim, failed bool) {
-		_, e := s.finish(h, c.Attempt.ID, c.Token, failed, "", false, 0)
+		_, e := s.finish(h, c.Attempt.ID, failed, "")
 		must(t, e)
 	}
 	handles := map[string]string{}
@@ -952,9 +952,9 @@ func TestTroopersViewRendersReports(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	result(t, s, c, "Review this")
-	_, e := s.progress(h, c.Attempt.ID, c.Token, "scout-1", mission.Progress{ID: "e1", Status: "ready", Summary: "Wrote the sitrep report"}, nil)
+	_, e := s.progress(h, c.Attempt.ID, "scout-1", mission.Progress{ID: "e1", Status: "ready", Summary: "Wrote the sitrep report"}, nil)
 	must(t, e)
-	_, e = s.progress(h, c.Attempt.ID, c.Token, "scout-2", mission.Progress{ID: "e2", Status: "blocked", Summary: "Waiting on review", Blocker: "human gate"}, nil)
+	_, e = s.progress(h, c.Attempt.ID, "scout-2", mission.Progress{ID: "e2", Status: "blocked", Summary: "Waiting on review", Blocker: "human gate"}, nil)
 	must(t, e)
 	m := deskOn(t, s, h)
 	m.width, m.height = 128, 42
@@ -1010,7 +1010,7 @@ func TestTroopersViewEmptyAndNarrow(t *testing.T) {
 	}
 	c := claimTest(t, s, h)
 	result(t, s, c, "Review this")
-	_, e := s.progress(h, c.Attempt.ID, c.Token, "trooper-with-a-long-name", mission.Progress{ID: "e1", Status: "ready", Summary: "A summary long enough to need clipping in any narrow detail pane"}, nil)
+	_, e := s.progress(h, c.Attempt.ID, "trooper-with-a-long-name", mission.Progress{ID: "e1", Status: "ready", Summary: "A summary long enough to need clipping in any narrow detail pane"}, nil)
 	must(t, e)
 	m.refresh()
 	selectHandle(t, m, h)
@@ -1085,9 +1085,9 @@ func TestHeaderShowsTheNewestTrooper(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	result(t, s, c, "Review this")
-	_, e := s.progress(h, c.Attempt.ID, c.Token, "scout-1", mission.Progress{ID: "e1", Status: "ready", Summary: "First trooper finished"}, nil)
+	_, e := s.progress(h, c.Attempt.ID, "scout-1", mission.Progress{ID: "e1", Status: "ready", Summary: "First trooper finished"}, nil)
 	must(t, e)
-	_, e = s.progress(h, c.Attempt.ID, c.Token, "scout-2", mission.Progress{ID: "e2", Status: "ready", Summary: "Second trooper finished"}, nil)
+	_, e = s.progress(h, c.Attempt.ID, "scout-2", mission.Progress{ID: "e2", Status: "ready", Summary: "Second trooper finished"}, nil)
 	must(t, e)
 	m := newDesk(s)
 	m.refresh()
@@ -1127,17 +1127,17 @@ func TestHeaderBlockedDiffersFromWorking(t *testing.T) {
 		lines := headerPlain(t, m)
 		return lines[len(lines)-1]
 	}
-	_, e := s.progress(h, c.Attempt.ID, c.Token, "scout-1", mission.Progress{ID: "e1", Status: "working", Summary: "Digging into the hooks"}, nil)
+	_, e := s.progress(h, c.Attempt.ID, "scout-1", mission.Progress{ID: "e1", Status: "working", Summary: "Digging into the hooks"}, nil)
 	must(t, e)
 	if l := line(); !strings.Contains(l, "◉") || strings.Contains(l, "◆") {
 		t.Fatalf("working header line %q lacks the aqua pulse", l)
 	}
-	_, e = s.progress(h, c.Attempt.ID, c.Token, "scout-1", mission.Progress{ID: "e2", Status: "blocked", Summary: "Waiting on the human gate", Blocker: "human gate"}, nil)
+	_, e = s.progress(h, c.Attempt.ID, "scout-1", mission.Progress{ID: "e2", Status: "blocked", Summary: "Waiting on the human gate", Blocker: "human gate"}, nil)
 	must(t, e)
 	if l := line(); !strings.Contains(l, "◆") || strings.Contains(l, "◉") {
 		t.Fatalf("blocked header line %q lacks the yellow diamond", l)
 	}
-	_, e = s.progress(h, c.Attempt.ID, c.Token, "scout-1", mission.Progress{ID: "e3", Status: "ready", Summary: "Resumed and finished"}, nil)
+	_, e = s.progress(h, c.Attempt.ID, "scout-1", mission.Progress{ID: "e3", Status: "ready", Summary: "Resumed and finished"}, nil)
 	must(t, e)
 	if l := line(); !strings.Contains(l, "✓") || !strings.Contains(l, "Resumed and finished") {
 		t.Fatalf("resumed header line %q is not the finished report", l)
@@ -1185,7 +1185,7 @@ func TestHeaderUpdatesOnTheRefreshTick(t *testing.T) {
 	if lines := headerPlain(t, m); len(lines) != 4 {
 		t.Fatalf("header has %d rows before any report, want 4", len(lines))
 	}
-	_, e := s.progress(h, c.Attempt.ID, c.Token, "scout-1", mission.Progress{ID: "e1", Status: "ready", Summary: "Finished without a key press"}, nil)
+	_, e := s.progress(h, c.Attempt.ID, "scout-1", mission.Progress{ID: "e1", Status: "ready", Summary: "Finished without a key press"}, nil)
 	must(t, e)
 	// Advance the refresh tick the way Bubble Tea would: deliver one pulse.
 	// The tick must come back scheduled, and the same desk must now carry the
@@ -1214,7 +1214,7 @@ func TestHeaderLineStaysInsideThePane(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	result(t, s, c, "Review this")
-	_, e := s.progress(h, c.Attempt.ID, c.Token, "long-trooper-name", mission.Progress{ID: "e1", Status: "ready", Summary: "A summary long enough that any narrow header must clip it somewhere"}, nil)
+	_, e := s.progress(h, c.Attempt.ID, "long-trooper-name", mission.Progress{ID: "e1", Status: "ready", Summary: "A summary long enough that any narrow header must clip it somewhere"}, nil)
 	must(t, e)
 	m := newDesk(s)
 	m.refresh()

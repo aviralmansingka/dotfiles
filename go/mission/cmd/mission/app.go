@@ -34,6 +34,7 @@ type App struct {
 	// Worktrees is the command side of the same port: the Git commands that
 	// create a mission branch and keep its checkout.
 	Worktrees mission.Workspace
+	Beats     Heartbeats
 	// writer names the command that produced a save. The revision journal uses
 	// it to show which command wrote a revision.
 	writer string
@@ -42,7 +43,7 @@ type App struct {
 // newApp wires the core to one store, one checker, one catalog, one workspace
 // command set, with the writer every save it makes.
 func newApp(v Vault, checks mission.Checker, catalog mission.Catalog, worktrees mission.Workspace, writer string) *App {
-	return &App{Repo: v, Checks: checks, Catalog: catalog, Worktrees: worktrees, writer: writer}
+	return &App{Repo: v, Checks: checks, Catalog: catalog, Worktrees: worktrees, Beats: &busBeats{}, writer: writer}
 }
 
 // load reads one record and checks it against domain policy: a stored mission

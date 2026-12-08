@@ -112,7 +112,7 @@ func TestRepairAdmitsOrphanedAttempt(t *testing.T) {
 	first := claimTest(t, s, h)
 	stale := ledger(t, s, h)
 	result(t, s, first, "First result")
-	_, e := s.finish(h, first.Attempt.ID, first.Token, false, "Done", false, 0)
+	_, e := s.finish(h, first.Attempt.ID, false, "Done")
 	must(t, e)
 	second := claimTest(t, s, h)
 	// The incident shape: a pre-claim snapshot replaces the ledger after the
@@ -157,7 +157,7 @@ func TestRepairKeepsAPassedStep(t *testing.T) {
 	stale := ledger(t, s, h)
 	first := claimTest(t, s, h)
 	result(t, s, first, "First result")
-	if _, e := s.finish(h, first.Attempt.ID, first.Token, false, "Done", false, 0); e != nil {
+	if _, e := s.finish(h, first.Attempt.ID, false, "Done"); e != nil {
 		t.Fatal(e)
 	}
 	second := claimTest(t, s, h)

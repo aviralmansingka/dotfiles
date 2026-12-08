@@ -46,7 +46,7 @@ func TestJudgeSessionRecorded(t *testing.T) {
 	// The judge reports the verdict through the CLI flags, the way an adapter
 	// does.
 	_, e := judgeProgress(t, s, "progress", h,
-		"--attempt", c.Attempt.ID, "--token", c.Token,
+		"--attempt", c.Attempt.ID,
 		"--actor", "judge-S03", "--event-id", "verdict-1", "--status", "ready",
 		"--summary", "Verdict: passed; both halves hold", "--session-id", "pi-judge-1",
 		"--session-file", file)
@@ -91,7 +91,7 @@ func TestJudgeSessionRecorded(t *testing.T) {
 
 	// A replay of the same event id adds nothing back.
 	_, e = judgeProgress(t, s, "progress", h,
-		"--attempt", c.Attempt.ID, "--token", c.Token,
+		"--attempt", c.Attempt.ID,
 		"--actor", "judge-S03", "--event-id", "verdict-1", "--status", "ready",
 		"--summary", "Verdict: passed; both halves hold", "--session-id", "pi-judge-1",
 		"--session-file", file)
@@ -103,7 +103,7 @@ func TestJudgeSessionRecorded(t *testing.T) {
 	// A non-judge actor names no session and appends no judge event, so the gate
 	// is the actor and not the flag.
 	_, e = judgeProgress(t, s, "progress", h,
-		"--attempt", c.Attempt.ID, "--token", c.Token,
+		"--attempt", c.Attempt.ID,
 		"--actor", "scout-1", "--event-id", "report-1", "--status", "ready",
 		"--summary", "Trooper finished", "--session-id", "pi-scout-1")
 	must(t, e)
@@ -114,7 +114,7 @@ func TestJudgeSessionRecorded(t *testing.T) {
 	// Half two: a judge with no session id is refused, and the refusal leaves
 	// the attempt exactly as it was.
 	_, err := judgeProgress(t, s, "progress", h,
-		"--attempt", c.Attempt.ID, "--token", c.Token,
+		"--attempt", c.Attempt.ID,
 		"--actor", "judge-S03", "--event-id", "verdict-2", "--status", "ready",
 		"--summary", "Verdict: passed")
 	wantCode(t, err, "usage")

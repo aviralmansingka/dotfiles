@@ -25,29 +25,24 @@ func lastAttempt(t *testing.T, s *App, h string) (*mission.Record, *mission.Atte
 func TestVerifyFailsUntilTheArtifactIsWritten(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
-	r, e := s.verify(h, c.Attempt.ID, c.Token)
+	r, e := s.verify(h, c.Attempt.ID)
 	must(t, e)
 	if s.verified(r, *lastRun(t, r)) {
 		t.Fatal("verified without an artifact")
 	}
 	result(t, s, c, "# Evidence\n\nThe suite reached the vault.\n")
-	r, e = s.verify(h, c.Attempt.ID, c.Token)
+	r, e = s.verify(h, c.Attempt.ID)
 	must(t, e)
 	if !s.verified(r, *lastRun(t, r)) {
 		t.Fatalf("valid artifact not verified: %+v", lastVerification(t, r).Results)
 	}
 }
 
-func TestVerifyRefusesForeignTokensAndStaleEvidence(t *testing.T) {
+func TestVerifyRefusesStaleEvidence(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
-	if _, e := s.verify(h, c.Attempt.ID, "wrong-token"); e == nil {
-		t.Fatal("foreign token accepted")
-	} else {
-		wantCode(t, e, "not_owner")
-	}
 	result(t, s, c, "{\"ok\":true}\n")
-	r, e := s.verify(h, c.Attempt.ID, c.Token)
+	r, e := s.verify(h, c.Attempt.ID)
 	must(t, e)
 	a := lastRun(t, r)
 	if !s.verified(r, *a) {
@@ -72,7 +67,7 @@ func TestVerifyRunsRegisteredChecksInOrder(t *testing.T) {
 	must(t, e)
 	c := claimTest(t, s, h)
 	result(t, s, c, "not json\n")
-	r, e = s.verify(h, c.Attempt.ID, c.Token)
+	r, e = s.verify(h, c.Attempt.ID)
 	must(t, e)
 	res := lastVerification(t, r).Results
 	verdict := map[string]string{}
@@ -184,7 +179,7 @@ func TestCommandCheck(t *testing.T) {
 	t.Run("passed", func(t *testing.T) {
 		s, h, dir := cmdCheckCheckout(t)
 		c := cmdCheckStep(t, s, h, dir, "cmd:exit 0")
-		r, e := s.verify(h, c.Attempt.ID, c.Token)
+		r, e := s.verify(h, c.Attempt.ID)
 		must(t, e)
 		res := lastVerification(t, r).Results
 		if len(res) != 2 {
@@ -210,7 +205,7 @@ func TestCommandCheck(t *testing.T) {
 	t.Run("failed", func(t *testing.T) {
 		s, h, dir := cmdCheckCheckout(t)
 		c := cmdCheckStep(t, s, h, dir, "cmd:exit 3", "cmd:exit 0")
-		r, e := s.verify(h, c.Attempt.ID, c.Token)
+		r, e := s.verify(h, c.Attempt.ID)
 		must(t, e)
 		res := lastVerification(t, r).Results
 		if len(res) != 3 {
@@ -232,7 +227,7 @@ func TestCommandCheck(t *testing.T) {
 		s, h, dir := cmdCheckCheckout(t)
 		c := cmdCheckStep(t, s, h, dir, "cmd:sleep 130")
 		start := time.Now()
-		r, e := s.verify(h, c.Attempt.ID, c.Token)
+		r, e := s.verify(h, c.Attempt.ID)
 		must(t, e)
 		if d := time.Since(start); d < 2*time.Minute {
 			t.Fatalf("cmd:sleep 130 returned after %s, before the deadline", d)
@@ -294,7 +289,7 @@ func cmdCheckStep(t *testing.T, s *App, h, dir string, checks ...string) mission
 	st.Checks = checks
 	_, e = s.editStep(h, "S01", st, r.State.Revision, false)
 	must(t, e)
-	c, e := s.claim(h, "scout", "session-test", dir, false)
+	c, e := s.claim(h, "", runSpec{Actor: "scout", SessionID: "session-test", Cwd: dir})
 	must(t, e)
 	result(t, s, c, "# Evidence\n\nThe command check ran.\n")
 	return c
@@ -320,7 +315,7 @@ func TestCmdCheckCapturesCombinedOutput(t *testing.T) {
 	s, h, dir := cmdCheckCheckout(t)
 	must(t, os.WriteFile(filepath.Join(dir, "probe.sh"), []byte("#!/bin/sh\necho probe-stdout\necho probe-stderr >&2\n"), 0o755))
 	c := cmdCheckStep(t, s, h, dir, "cmd:./probe.sh")
-	r, e := s.verify(h, c.Attempt.ID, c.Token)
+	r, e := s.verify(h, c.Attempt.ID)
 	must(t, e)
 	res := lastVerification(t, r).Results
 	if res[1].Verdict != "passed" {
@@ -342,7 +337,7 @@ func TestCmdCheckCapturesCombinedOutput(t *testing.T) {
 func TestCmdCheckTruncatesOutputAtOneMiB(t *testing.T) {
 	s, h, dir := cmdCheckCheckout(t)
 	c := cmdCheckStep(t, s, h, dir, "cmd:head -c 3000000 /dev/zero | tr '\\000' x")
-	r, e := s.verify(h, c.Attempt.ID, c.Token)
+	r, e := s.verify(h, c.Attempt.ID)
 	must(t, e)
 	res := lastVerification(t, r).Results
 	if res[1].Verdict != "passed" || !strings.Contains(res[1].Summary, "log truncated at 1 MiB") {
@@ -438,7 +433,7 @@ func TestCheckerPortDecidesTheVerdicts(t *testing.T) {
 		s, h, c := fakeStepCheckout(t, mission.CmdCheckPrefix+"false", mission.CheckGoTest)
 		f := &fakeChecker{hash: "sha256:input", verdicts: map[string]string{mission.CmdCheckPrefix + "false": "failed", mission.CheckGoTest: "passed"}}
 		s.Checks = f
-		r, e := s.verify(h, c.Attempt.ID, c.Token)
+		r, e := s.verify(h, c.Attempt.ID)
 		must(t, e)
 		res := lastVerification(t, r).Results
 		if len(res) != 3 {
@@ -462,7 +457,7 @@ func TestCheckerPortDecidesTheVerdicts(t *testing.T) {
 		s, h, c := fakeStepCheckout(t, mission.CmdCheckPrefix+"ok", mission.CheckGoTest)
 		f := &fakeChecker{hash: "sha256:input", moved: "sha256:moved", verdicts: map[string]string{mission.CmdCheckPrefix + "ok": "passed", mission.CheckGoTest: "passed"}, logs: map[string]string{mission.CmdCheckPrefix + "ok": "ok output\n"}}
 		s.Checks = f
-		r, e := s.verify(h, c.Attempt.ID, c.Token)
+		r, e := s.verify(h, c.Attempt.ID)
 		must(t, e)
 		res := lastVerification(t, r).Results
 		for _, i := range []int{1, 2} {
@@ -479,7 +474,7 @@ func TestCheckerPortDecidesTheVerdicts(t *testing.T) {
 		s, h, c := fakeStepCheckout(t, mission.CmdCheckPrefix+"ok", mission.CheckGoTest)
 		f := &fakeChecker{hash: "sha256:input", verdicts: map[string]string{mission.CmdCheckPrefix + "ok": "passed", mission.CheckGoTest: "passed"}, logs: map[string]string{mission.CmdCheckPrefix + "ok": "ok output\n", mission.CheckGoTest: "go output\n"}}
 		s.Checks = f
-		r, e := s.verify(h, c.Attempt.ID, c.Token)
+		r, e := s.verify(h, c.Attempt.ID)
 		must(t, e)
 		res := lastVerification(t, r).Results
 		if strings.Join(f.runs, ",") != mission.CmdCheckPrefix+"ok,"+mission.CheckGoTest {
@@ -503,7 +498,7 @@ func TestCheckerPortDecidesTheVerdicts(t *testing.T) {
 		s, h, c := fakeStepCheckout(t, mission.CmdCheckPrefix+"boom")
 		f := &fakeChecker{hash: "sha256:input", errs: map[string]error{mission.CmdCheckPrefix + "boom": errors.New("cannot start the command")}}
 		s.Checks = f
-		r, e := s.verify(h, c.Attempt.ID, c.Token)
+		r, e := s.verify(h, c.Attempt.ID)
 		must(t, e)
 		res := lastVerification(t, r).Results
 		if res[1].Verdict != "inconclusive" || res[1].Summary != "cannot start the command" {
