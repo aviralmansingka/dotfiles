@@ -500,7 +500,7 @@ func TestThreadGroupingAndThreadPane(t *testing.T) {
 	}
 	for _, want := range []string{
 		"CAP  captain-bus-store  ", "T01  trooper-bus-store-1  ",
-		"S01: drafted Store", "S02 kicking off", "Judge summary for @aviral",
+		"S01: drafted Store", "S02 kicking off", "Judge summary for  @aviral ",
 	} {
 		if !strings.Contains(main, want) {
 			t.Fatalf("channel pane lacks %q:\n%s", want, main)
@@ -700,7 +700,7 @@ func TestLivePostFromAnotherProcess(t *testing.T) {
 		"HOLOTABLE_TEST_TEXT=Live reply: on it.")
 	took, ok = within(time.Second, func() bool {
 		f := rt.frame(m)
-		return strings.Contains(f, "Live reply: on it.") && strings.Contains(f, " 3 replies ─") && strings.Contains(f, "3 replies  Last reply")
+		return strings.Contains(f, "Live reply: on it.") && strings.Contains(f, " 3 replies ─") && strings.Contains(f, "3 replies  today at")
 	})
 	if !ok {
 		t.Fatalf("the live reply did not appear within a second:\n%s", rt.frame(m))

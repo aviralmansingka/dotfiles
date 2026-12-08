@@ -171,10 +171,9 @@ func (m *Model) labelChips(labels map[string]string) string {
 		}
 	}
 	sort.Strings(keys)
-	badge := lg.NewStyle().Background(m.pal.solid).Foreground(m.pal.chipText).Padding(0, 1)
 	var parts []string
 	for _, k := range keys {
-		parts = append(parts, badge.Render(k+"="+labels[k]))
+		parts = append(parts, m.tag(m.pal.solid, m.pal.chipText, false, k+"="+labels[k]))
 	}
 	return strings.Join(parts, " ")
 }
@@ -247,7 +246,7 @@ func (m *Model) taskLines(w int) ([]string, []int, int, int) {
 	whereW, nowW := 0, 0
 	for _, t := range m.taskRows {
 		whereW = max(whereW, lg.Width(where(t)))
-		nowW = max(nowW, lg.Width(m.taskNow(t, at, 36)))
+		nowW = max(nowW, lg.Width(m.taskNow(t, at, 36+pillW-badgeW)))
 	}
 	titleW := w - (1 + stateW + 2 + 2 + nowW + 2 + whereW + 2 + ageW + 1)
 	if titleW < 24 {
@@ -382,16 +381,17 @@ func (m *Model) tabsLine(w int) string {
 	return fit(line, w)
 }
 
-// chipPill is one filter chip with its ×, its text cut with … only when
+// chipPill is one filter chip with its ×, a tag with half-block ends, its text cut with … only when
 // the chip is wider than w columns; the × always stays.
 func (m *Model) chipPill(c chip, w int) string {
-	pill := lg.NewStyle().Background(m.pal.solid).Foreground(m.pal.text)
-	x := pill.Foreground(m.pal.muted).Render("× ")
-	text := " " + chipText(c) + " "
-	if lg.Width(text)+lg.Width(x) > w {
-		text = ansi.Truncate(text, max(2, w-lg.Width(x)-1), "…") + " "
+	fill := lg.NewStyle().Background(m.pal.solid).Foreground(m.pal.text)
+	caps := m.pal.fg(m.pal.solid)
+	x := fill.Foreground(m.pal.muted).Render("×") + caps.Render(tagEndRight)
+	text := chipText(c) + " "
+	if 1+lg.Width(text)+lg.Width(x) > w {
+		text = ansi.Truncate(text, max(1, w-lg.Width(x)-2), "…") + " "
 	}
-	return pill.Render(text) + x
+	return caps.Render(tagEndLeft) + fill.Render(text) + x
 }
 
 // chipsWidth is the width of the chips set on one row, uncut, with a
@@ -558,7 +558,7 @@ func (m *Model) detailLines(w int) []string {
 	// An actor fact: the badge, then the long name.
 	actorFact := func(k, actor string) {
 		add(m.bFaint().Render(fmt.Sprintf("%-7s", k)) + m.badge(actor) + " " +
-			m.bDim().Render(ansi.Truncate(m.who(actor), max(1, textW-7-badgeW-1), "…")))
+			m.bDim().Render(ansi.Truncate(m.who(actor), max(1, textW-7-pillW-1), "…")))
 	}
 	actorFact("owner", t.Owner)
 	if t.For != "" {
@@ -590,8 +590,7 @@ func (m *Model) detailLines(w int) []string {
 		for _, o := range offers {
 			if o.primary {
 				b := binding(o.act).Help()
-				primary = append(primary, lg.NewStyle().Background(m.pal.bright).Foreground(m.pal.pillText).Bold(true).
-					Render(" "+b.Key+" "+b.Desc+" "))
+				primary = append(primary, m.tag(m.pal.bright, m.pal.pillText, true, b.Key+" "+b.Desc))
 			}
 		}
 		if len(primary) > 0 {
@@ -636,12 +635,12 @@ func (m *Model) detailLines(w int) []string {
 	mission := missionOf(t.ID)
 	for _, e := range m.detail.events {
 		text := "task " + eventLine(e, func(id string) string { return shortStep(id, mission) }, m.who)
-		indent := timeW + 1 + badgeW + 1
+		indent := timeW + 1 + pillW + 1
 		lines := wrapWords(text, max(1, textW-indent))
 		for i, line := range lines {
 			lead := strings.Repeat(" ", indent)
 			if i == 0 {
-				b := strings.Repeat(" ", badgeW)
+				b := strings.Repeat(" ", pillW)
 				if e.By != "" {
 					b = m.avatar(e.By)
 				}

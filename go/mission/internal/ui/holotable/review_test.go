@@ -133,12 +133,12 @@ func TestChipsWrapAndHeadersAlign(t *testing.T) {
 // elsewhere hint shows on a claim the viewer holds from elsewhere.
 func TestForFactAndElsewhereHint(t *testing.T) {
 	m, _, _ := tasksAt(t, 160, 45)
-	if row := rowOf(t, m, "S01 Mirror mission"); !strings.Contains(row, "for CAP captain-ledger-to-bus ") || strings.Contains(row, "via") {
+	if row := rowOf(t, m, "S01 Mirror mission"); !strings.Contains(row, "for  CAP  captain-ledger-to-bus ") || strings.Contains(row, "via") {
 		t.Fatalf("for fact %q", row)
 	}
 	selectTask(t, m, "dotfiles/ledger-to-bus/S01")
 	press(m, "enter")
-	if !strings.Contains(threadColumn(m), "for    CAP captain-ledger-to-bus") {
+	if !strings.Contains(threadColumn(m), "for     CAP  captain-ledger-to-bus") {
 		t.Fatalf("card for fact:\n%s", threadColumn(m))
 	}
 	press(m, "q")

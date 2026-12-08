@@ -81,7 +81,7 @@ func TestBadgesInAvatarsStackAndSidebar(t *testing.T) {
 	m := seeded(t, 160, 45)
 	selectSide(t, m, "# bus-store")
 	main := mainColumn(m)
-	for _, want := range []string{" CAP  captain-bus-store  ", " J01  judge-bus-store-1  ", " T01  trooper-bus-store-1  ", "CAP J01 T01 4 replies"} {
+	for _, want := range []string{" CAP  captain-bus-store  ", " J01  judge-bus-store-1  ", " T01  trooper-bus-store-1  ", "CAP   J01   T01  4 replies"} {
 		if !strings.Contains(main, want) {
 			t.Fatalf("channel lacks %q:\n%s", want, main)
 		}
@@ -93,8 +93,8 @@ func TestBadgesInAvatarsStackAndSidebar(t *testing.T) {
 		{"aviral/trooper-bus-store-1", "T01", bgSeq(m.pal.roleTrooper)},
 	} {
 		av := m.avatar(c.actor)
-		if ansi.Strip(av) != c.badge || !strings.Contains(av, bgCode(c.bg)) || !strings.Contains(frame, av) {
-			t.Fatalf("avatar %q is not drawn three cells wide on its role colour", c.badge)
+		if ansi.Strip(av) != pillCapLeft+c.badge+pillCapRight || !strings.Contains(av, bgCode(c.bg)) || !strings.Contains(frame, av) {
+			t.Fatalf("avatar %q is not a round pill on its role colour", c.badge)
 		}
 	}
 	if m.roleColor("ana/judge-x-2", RoleJudge) != m.roleColor("aviral/judge-y-1", RoleJudge) {
@@ -105,18 +105,19 @@ func TestBadgesInAvatarsStackAndSidebar(t *testing.T) {
 	}
 	// The summary stack: at most four, then +N.
 	it := item{replies: 6, participants: []string{"aviral/captain-x", "aviral/judge-x-1", "aviral/trooper-x-1", "aviral/trooper-x-2", "aviral/scout-x-1", "aviral"}}
-	if got := ansi.Strip(m.summary(it, 0, 80)); !strings.HasPrefix(got, "CAP J01 T01 T02 +2 6 replies") {
+	// Pills in a stack are one space apart; the count is one space after.
+	if got := pillCaps.Replace(ansi.Strip(m.summary(it, 0, 80))); !strings.HasPrefix(got, " CAP   J01   T01   T02  +2 6 replies") {
 		t.Fatalf("stack %q", got)
 	}
 	// Sidebar header: the badge and the name, for the human and a profile.
-	if rows := sidebarRows(m); rows[1] != "AVI aviral" {
+	if rows := sidebarRows(m); rows[1] != " AVI  aviral" {
 		t.Fatalf("sidebar header %q", rows[1])
 	}
 	if !strings.Contains(m.Render(), m.badge("aviral")) || !strings.Contains(m.badge("aviral"), bgCode(bgSeq(m.pal.roleHuman))) {
 		t.Fatal("the human's badge is not green")
 	}
 	cmdr := open(t, tempStore(t), "aviral/commander", 80, 24)
-	if rows := sidebarRows(cmdr); rows[1] != "COM commander" {
+	if rows := sidebarRows(cmdr); rows[1] != " COM  commander" {
 		t.Fatalf("commander's sidebar header %q", rows[1])
 	}
 	// The inbox uses the same avatars.
@@ -131,7 +132,7 @@ func TestBadgesInAvatarsStackAndSidebar(t *testing.T) {
 func TestBadgesInTasks(t *testing.T) {
 	m, _, _ := tasksAt(t, 160, 45)
 	row := rowOf(t, m, "S03 CLI verbs")
-	if !strings.Contains(row, "T01 trooper-bus-store-1 · 9:32 left") {
+	if !strings.Contains(row, " T01  trooper-bus-store-1 · 9:32 left") {
 		t.Fatalf("task row %q", row)
 	}
 	claim := &TaskClaim{Until: time.Now().Add(time.Hour)}
@@ -141,7 +142,7 @@ func TestBadgesInTasks(t *testing.T) {
 	selectTask(t, m, "dotfiles/bus-store/S03")
 	press(m, "enter")
 	pane := threadColumn(m)
-	for _, want := range []string{"◉ claimed · by T01 trooper-bus-store-1", "· 9:32 left", "owner  AVI aviral", "CAP task created by", "T01 task claimed by"} {
+	for _, want := range []string{"◉ claimed · by  T01  trooper-bus-store-1", "· 9:32 left", "owner   AVI  aviral", " CAP  task created by", " T01  task claimed by"} {
 		if !strings.Contains(pane, want) {
 			t.Fatalf("card lacks %q:\n%s", want, pane)
 		}
@@ -224,3 +225,38 @@ func TestMissionSuffixOnlyOutsideMissionChannels(t *testing.T) {
 // bgCode is a background's SGR parameters, as they show inside a combined
 // sequence such as bold, foreground and background together.
 func bgCode(seq string) string { return strings.TrimSuffix(strings.TrimPrefix(seq, "\x1b["), "m") }
+
+// Round pills are for alerts and users; every other chip is a half-block
+// tag. Both are the text plus two end cells drawn in the fill colour as
+// ink, with no background of their own.
+func TestPillAndTagShapes(t *testing.T) {
+	m := seeded(t, 120, 40)
+	for _, c := range []struct {
+		name, s, want string
+	}{
+		{"pill", m.pill(m.pal.roleCaptain, m.pal.pillText, true, "CAP"), pillCapLeft + "CAP" + pillCapRight},
+		{"tag", m.tag(m.pal.solid, m.pal.accent, false, "S01"), tagEndLeft + "S01" + tagEndRight},
+	} {
+		if got := ansi.Strip(c.s); got != c.want || lg.Width(c.s) != 5 {
+			t.Fatalf("%s %q: want its ends around the text, 5 cells", c.name, got)
+		}
+		bgs := cellBgs(c.s)[0]
+		if bgs[0] != "" || bgs[len(bgs)-1] != "" || bgs[1] == "" {
+			t.Fatalf("%s backgrounds %q: want the fill on the text only", c.name, bgs)
+		}
+	}
+	if !strings.HasPrefix(m.tag(m.pal.solid, m.pal.accent, false, "S01"), m.pal.fg(m.pal.solid).Render(tagEndLeft)) {
+		t.Fatal("the tag's end is not in the fill colour")
+	}
+	// Alerts and users are pills; labels and chips are tags.
+	frame := ansi.Strip(m.Render())
+	for _, want := range []string{pillCapLeft + "AVI" + pillCapRight, pillCapLeft + "13" + pillCapRight} {
+		if !strings.Contains(frame, want) {
+			t.Fatalf("frame lacks the pill %q", want)
+		}
+	}
+	press(m, "ctrl+h", "G", "k", "enter")
+	if frame := ansi.Strip(m.Render()); !strings.Contains(frame, tagEndLeft+"S01"+tagEndRight) || strings.Contains(frame, pillCapLeft+"S01") {
+		t.Fatal("a step label is not a half-block tag")
+	}
+}

@@ -27,8 +27,12 @@ func (r Role) String() string {
 	return [...]string{"unknown", "human", "commander", "captain", "trooper", "judge", "scout"}[r]
 }
 
-// badgeW is the avatar column's width: every badge is padded to it.
+// badgeW is a badge's text width: every badge is padded to it. Drawn as a
+// pill it takes pillW cells.
 const badgeW = 3
+
+// pillW is a role badge's drawn width: its text and two round ends.
+const pillW = badgeW + 2
 
 // roleLetters are the badge letters of the numbered roles. A scout is R, for
 // recon, so its badge never reads as a step id such as S01.
@@ -156,15 +160,12 @@ func (m *Model) roleColor(actor string, role Role) color.Color {
 // badge is an actor's role badge as a coloured block, badgeW cells wide.
 func (m *Model) badge(actor string) string {
 	b, role, _, _ := RoleBadge(actor)
-	return lg.NewStyle().Background(m.roleColor(actor, role)).Foreground(m.pal.pillText).Bold(true).Render(b)
+	return m.pill(m.roleColor(actor, role), m.pal.pillText, true, b)
 }
 
 // avatar is the badge in the avatar column of messages: every badge is
-// badgeW cells, so it fills the column exactly.
-func (m *Model) avatar(actor string) string {
-	b, role, _, _ := RoleBadge(actor)
-	return lg.NewStyle().Background(m.roleColor(actor, role)).Foreground(m.pal.pillText).Bold(true).Render(b)
-}
+// pillW cells, so it fills the column exactly.
+func (m *Model) avatar(actor string) string { return m.badge(actor) }
 
 // actingUser is the user part of the acting actor.
 func (m *Model) actingUser() string {

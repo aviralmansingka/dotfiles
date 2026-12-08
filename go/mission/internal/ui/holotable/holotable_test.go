@@ -133,9 +133,10 @@ func keyMsgs(k string) []tea.KeyPressMsg {
 
 func plain(m *Model) []string { return strings.Split(pillCaps.Replace(ansi.Strip(m.Render())), "\n") }
 
-// pillCaps reads the unread pills' round caps as the cells they occupy, so
-// text checks see " 13 " as they did when the pills were square.
-var pillCaps = strings.NewReplacer(pillCapLeft, " ", pillCapRight, " ")
+// pillCaps reads the pills' round caps and the tags' half-block ends as the
+// cells they occupy, so text checks see " 13 " as they did when the pills
+// were square.
+var pillCaps = strings.NewReplacer(pillCapLeft, " ", pillCapRight, " ", tagEndLeft, " ", tagEndRight, " ")
 
 // statusRow stands in for the status bar the frame no longer has: the
 // mode, the location and the focused pane from the model, then the header
@@ -241,7 +242,7 @@ func TestLayoutRegionsWithoutAStatusBar(t *testing.T) {
 			t.Fatalf("title row %q lacks %q", rows[1], want)
 		}
 	}
-	if !strings.Contains(rows[2], " AVI aviral") || !strings.Contains(rows[3], "5 threads · 9 messages") {
+	if !strings.Contains(pillCaps.Replace(rows[2]), "  AVI  aviral") || !strings.Contains(rows[3], "5 threads · 9 messages") {
 		t.Fatalf("rows %q / %q: want the actor and the channel's counts", rows[2], rows[3])
 	}
 	frame := strings.Join(rows, "\n")
@@ -354,8 +355,10 @@ func TestThreadLabelsAreNotTruncated(t *testing.T) {
 	// #m/dotfiles/bus-store, S01 thread: its last reply is a decision.
 	press(m, "ctrl+h", "G", "k", "enter", "gg", "jj", "enter", "G")
 	frame := strings.Join(assertFrame(t, m, 80, 24), "\n")
-	if !regexp.MustCompile(`◆ decision +S01`).MatchString(frame) {
-		t.Fatalf("decision label is not whole in the thread pane:\n%s", frame)
+	// Too narrow for both on one line, the step tag wraps whole under the
+	// decision tag rather than being cut.
+	if pane := threadColumn(m); !regexp.MustCompile(`◆ decision \s*\n│\s+S01 `).MatchString(pane) {
+		t.Fatalf("decision label is not whole in the thread pane:\n%s", pane)
 	}
 	if strings.Contains(frame, "◆ de…") {
 		t.Fatal("decision label truncated")
@@ -538,7 +541,7 @@ func TestSidebarSections(t *testing.T) {
 	got := strings.Join(sidebarRows(m), "\n")
 	want := strings.Join([]string{
 		"holotable",
-		"AVI aviral",
+		" AVI  aviral",
 		"",
 		strings.Repeat("─", 27),
 		" @ Inbox",
@@ -732,12 +735,13 @@ func TestHeadersKeepTimeAndRepliesAt80(t *testing.T) {
 	rows := assertFrame(t, m, 80, 24)
 	sideW, mainW, _ := m.columns()
 	clock := regexp.MustCompile(`\d\d:\d\d$`)
-	avatar := regexp.MustCompile(`^ [A-Z][A-Z0-9]{0,2} +\S`)
+	// The avatar pill reads as "  CAP  " with its round ends as spaces.
+	avatar := regexp.MustCompile(`^  [A-Z][A-Z0-9]{0,2}  +\S`)
 	headers, cut, counts := 0, 0, 0
 	for _, row := range rows[headRows : len(rows)-1-composerRows] {
 		cells := []rune(row)
-		main := strings.TrimRight(string(cells[sideW:sideW+mainW]), " ")
-		thread := strings.TrimRight(string(cells[sideW+mainW+1:]), " ")
+		main := strings.TrimRight(pillCaps.Replace(string(cells[sideW:sideW+mainW])), " ")
+		thread := strings.TrimRight(pillCaps.Replace(string(cells[sideW+mainW+1:])), " ")
 		for _, cell := range []string{main, thread} {
 			if avatar.MatchString(cell) {
 				headers++

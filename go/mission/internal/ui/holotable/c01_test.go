@@ -171,16 +171,16 @@ func TestThreadSummaryLine(t *testing.T) {
 	b.replies, b.lastReply, b.participants = 1, today, []string{"aviral"}
 	inject(m, 4, a, b) // the replies of a were seen up to 4: nothing new
 	main := mainColumn(m)
-	want := "J01 T02 3 replies  Last reply yesterday at " + hhmm(yesterday)
+	want := "J01   T02  3 replies  Last reply yesterday at " + hhmm(yesterday)
 	if !strings.Contains(main, want) {
 		t.Fatalf("summary lacks %q:\n%s", want, main)
 	}
-	if !strings.Contains(main, "AVI 1 reply  Last reply today at "+hhmm(today)) {
+	if !strings.Contains(main, "AVI  1 reply  Last reply today at "+hhmm(today)) {
 		t.Fatalf("today's summary is wrong:\n%s", main)
 	}
 	a.others = []int64{6, 7}
 	inject(m, 5, a, b)
-	if !strings.Contains(mainColumn(m), "J01 T02 3 replies  2 new  Last reply") {
+	if !strings.Contains(mainColumn(m), "J01   T02  3 replies  2 new  Last reply") {
 		t.Fatalf("unseen replies are not counted as new:\n%s", mainColumn(m))
 	}
 	// "N replies" is in the link colour, "N new" in the New colour.
@@ -189,7 +189,8 @@ func TestThreadSummaryLine(t *testing.T) {
 		t.Fatal("summary colours are wrong")
 	}
 	// Narrow, the time goes first and the count stays.
-	if got := ansi.Strip(m.summary(a, 2, 24)); got != "J01 T02 3 replies  2 new" {
+	// Two pills (5 cells each, a cell apart) and a cell before the count.
+	if got := pillCaps.Replace(ansi.Strip(m.summary(a, 2, 28))); got != " J01   T02  3 replies  2 new" {
 		t.Fatalf("narrow summary %q", got)
 	}
 	// Narrower, the badge stack goes before the count is cut.
@@ -325,7 +326,7 @@ func TestThreadPaneLayout(t *testing.T) {
 	if strings.Contains(main, "first reply") || strings.Contains(main, "quoting the first") {
 		t.Fatalf("a reply is in the channel stream:\n%s", main)
 	}
-	if !strings.Contains(main, "T01 J01 3 replies") {
+	if !strings.Contains(main, "T01   J01  3 replies") {
 		t.Fatalf("the root lacks its thread line:\n%s", main)
 	}
 	// The main pane names the channel like Slack, with its path as the topic.

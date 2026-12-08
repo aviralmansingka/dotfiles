@@ -217,8 +217,9 @@ func TestSingleChipWrapsUncut(t *testing.T) {
 	}
 	// A chip wider than a whole row is cut, but keeps its ×.
 	lines := m.chipsLines([]chip{{key: "channel", val: strings.Repeat("x", 80)}}, 30)
-	if len(lines) != 1 || !strings.Contains(ansi.Strip(lines[0]), "…") || !strings.HasSuffix(strings.TrimRight(ansi.Strip(lines[0]), " "), "×") {
-		t.Fatalf("a too-wide chip: %q", ansi.Strip(lines[0]))
+	cut := ansi.Strip(lines[0])
+	if len(lines) != 1 || !strings.Contains(cut, "…") || !strings.HasSuffix(strings.TrimRight(cut, " "), "×"+tagEndRight) || ansi.StringWidth(lines[0]) > 30 {
+		t.Fatalf("a too-wide chip: %q", cut)
 	}
 }
 

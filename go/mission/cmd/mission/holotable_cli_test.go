@@ -88,8 +88,9 @@ func TestHolotableSidebarShowsTheBusIdentity(t *testing.T) {
 		argv []string
 		want string
 	}{
-		{[]string{"holotable"}, "│ CAP captain-holotable-co"},
-		{[]string{"holo", "--as", "trooper-holotable-2"}, "│ T02 trooper-holotable-2 "},
+		// The badge is a round pill, its ends U+E0B6 and U+E0B4.
+		{[]string{"holotable"}, "│ \ue0b6CAP\ue0b4 captain-holotable-c"},
+		{[]string{"holo", "--as", "trooper-holotable-2"}, "│ \ue0b6T02\ue0b4 trooper-holotable-2 "},
 	} {
 		a, err := platform.ParseArgs(c.argv)
 		if err != nil {

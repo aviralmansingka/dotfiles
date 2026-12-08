@@ -436,7 +436,7 @@ func (m *Model) sidebarPane(w, h int) []string {
 	lines := []string{
 		m.edge(w, "╭", "╮", focused),
 		row(" " + m.titleStyle(focused).Render(workspace)),
-		row(" " + m.badge(m.actor) + " " + m.pal.fg(m.pal.text).Render(ansi.Truncate(m.who(m.actor), max(1, inner-2-badgeW-1), "…"))),
+		row(" " + m.badge(m.actor) + " " + m.pal.fg(m.pal.text).Render(ansi.Truncate(m.who(m.actor), max(1, inner-2-pillW-1), "…"))),
 	}
 	for len(lines) < m.headH()-1 {
 		lines = append(lines, row(""))
@@ -556,9 +556,31 @@ const (
 
 // roundPill is an unread count as a red pill with round ends.
 func (m *Model) roundPill(text string) string {
-	caps := m.pal.fg(m.pal.badge)
+	return m.pill(m.pal.badge, m.pal.pillText, true, text)
+}
+
+// Half-block ends for a tag: the fill's inner side meets the text.
+const (
+	tagEndLeft  = "▐"
+	tagEndRight = "▌"
+)
+
+// tag draws text on a solid fill with half-block ends, the same width as a
+// pill: labels, chips and the card's buttons. Round pills are kept for
+// alerts and users.
+func (m *Model) tag(bg, fg color.Color, bold bool, text string) string {
+	ends := m.pal.fg(bg)
+	return ends.Render(tagEndLeft) +
+		lg.NewStyle().Background(bg).Foreground(fg).Bold(bold).Render(text) +
+		ends.Render(tagEndRight)
+}
+
+// pill draws text on a solid fill with round ends, two cells wider than
+// the text: unread counts, ↓ N new, role badges and mentions.
+func (m *Model) pill(bg, fg color.Color, bold bool, text string) string {
+	caps := m.pal.fg(bg)
 	return caps.Render(pillCapLeft) +
-		lg.NewStyle().Background(m.pal.badge).Foreground(m.pal.pillText).Bold(true).Render(text) +
+		lg.NewStyle().Background(bg).Foreground(fg).Bold(bold).Render(text) +
 		caps.Render(pillCapRight)
 }
 
@@ -664,7 +686,7 @@ func (m *Model) arrivalPill(list []string, n, w int) {
 	if n == 0 || len(list) == 0 {
 		return
 	}
-	pill := lg.NewStyle().Background(m.pal.newLine).Foreground(m.pal.pillText).Bold(true).Render(fmt.Sprintf(" ↓ %d new ", n))
+	pill := m.pill(m.pal.newLine, m.pal.pillText, true, fmt.Sprintf("↓ %d new", n))
 	if lg.Width(pill)+1 > w {
 		return
 	}
@@ -682,14 +704,11 @@ type look struct {
 	summary  string   // the thread summary line, under the body
 }
 
-// gutter is the avatar column's width: room for a three-cell role badge and
-// a gap, and for a time on a grouped line when the pane is wide enough.
-func gutter(w int) int {
-	if w >= 40 {
-		return 6
-	}
-	return 5
-}
+// gutter is the avatar column's width: a cell of margin, the role badge
+// pill, and the one-cell gap a pill keeps before text, at every width, so
+// the name and the body start in the same column. A grouped line's time
+// fits in it.
+func gutter(int) int { return pillW + 2 }
 
 // message renders one message Slack style, each line exactly w columns: the
 // avatar in the gutter, the bold author and muted time, then the body
@@ -702,20 +721,28 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 	blank := strings.Repeat(" ", g)
 	var out []string
 	if !l.grouped {
-		out = append(out, " "+m.avatar(msg.Author)+strings.Repeat(" ", g-1-badgeW)+m.header(msg, textW, l.tail))
+		out = append(out, " "+m.avatar(msg.Author)+strings.Repeat(" ", g-1-pillW)+m.header(msg, textW, l.tail))
 	}
 	if l.quote != "" {
 		out = append(out, blank+l.quote)
 	}
 	var body []string
-	for _, line := range wrapWords(msg.Text, textW) {
+	for _, line := range wrapWords(msg.Text, textW, m.mentionCaps(msg)) {
 		body = append(body, m.highlight(msg, line, m.pal.fg(m.pal.text)))
 	}
-	if badges := m.labels(msg); badges != "" {
-		if last := len(body) - 1; lg.Width(body[last])+2+lg.Width(badges) <= textW {
-			body[last] += "  " + badges
-		} else {
-			body = append(body, badges)
+	// The labels follow the text two cells on, and wrap tag by tag, one
+	// cell apart, so none is cut where the pane is narrow.
+	if tags := m.labels(msg); len(tags) > 0 {
+		last, sep := len(body)-1, "  "
+		if lg.Width(body[last])+2+lg.Width(tags[0]) > textW {
+			body, last, sep = append(body, ""), last+1, ""
+		}
+		for _, tag := range tags {
+			if body[last] != "" && lg.Width(body[last])+lg.Width(sep)+lg.Width(tag) > textW {
+				body, last, sep = append(body, ""), last+1, ""
+			}
+			body[last] += sep + tag
+			sep = " "
 		}
 	}
 	for _, line := range body {
@@ -742,21 +769,30 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 // at its hyphens and is highlighted whole on its line. A mention wider than
 // w goes on a line of its own, truncated with …, so its pill is never split
 // across lines. Any other word wider than w is cut.
-func wrapWords(text string, w int) []string {
+//
+// extra, when given, is the cells a word takes beyond its text once drawn:
+// a mention pill's two round ends.
+func wrapWords(text string, w int, extra ...func(string) int) []string {
+	more := func(string) int { return 0 }
+	if len(extra) > 0 && extra[0] != nil {
+		more = extra[0]
+	}
+	width := func(word string) int { return lg.Width(word) + more(word) }
 	var out []string
 	for _, para := range strings.Split(text, "\n") {
-		line := ""
+		line, lineW := "", 0
 		for _, word := range strings.Fields(para) {
-			if strings.HasPrefix(word, "@") && lg.Width(word) > w && w > 1 {
+			if strings.HasPrefix(word, "@") && width(word) > w && w > 1 {
 				if line != "" {
 					out = append(out, line)
 				}
-				out, line = append(out, ansi.Truncate(word, w, "…")), ""
+				cut := ansi.Truncate(word, max(1, w-more(word)), "…")
+				out, line, lineW = append(out, cut), "", 0
 				continue
 			}
 			for lg.Width(word) > w {
 				if line != "" {
-					out, line = append(out, line), ""
+					out, line, lineW = append(out, line), "", 0
 				}
 				head := ansi.Truncate(word, w, "")
 				if head == "" { // a wide rune in a one-column pane
@@ -766,18 +802,36 @@ func wrapWords(text string, w int) []string {
 				out = append(out, head)
 				word = word[len(head):]
 			}
-			switch {
+			switch ww := width(word); {
 			case line == "":
-				line = word
-			case lg.Width(line)+1+lg.Width(word) <= w:
-				line += " " + word
+				line, lineW = word, ww
+			case lineW+1+ww <= w:
+				line, lineW = line+" "+word, lineW+1+ww
 			default:
-				out, line = append(out, line), word
+				out, line, lineW = append(out, line), word, ww
 			}
 		}
 		out = append(out, line)
 	}
 	return out
+}
+
+// mentionCaps is the extra cells each word of msg takes when drawn: two
+// for every @token in it that resolves to one of msg's mentions, since a
+// mention is a pill with round ends.
+func (m *Model) mentionCaps(msg bus.Message) func(string) int {
+	if len(msg.Mentions) == 0 {
+		return nil
+	}
+	return func(word string) int {
+		n := 0
+		for _, loc := range mentionToken.FindAllStringSubmatchIndex(word, -1) {
+			if id, _ := m.mentionID(msg, word, loc[4], loc[5]); id != "" {
+				n += 2
+			}
+		}
+		return n
+	}
 }
 
 // header is a message's bold author and muted time in w columns, then tail.
@@ -1078,9 +1132,9 @@ func dayLabel(t time.Time) string {
 	return t.Local().Format("Monday, January 2, 2006")
 }
 
-// labels renders a message's labels as subtle badges, in key order:
+// labels renders a message's labels as half-block tags, in key order:
 // kind=decision is ◆ decision, step=S01 is S01, any other label is key=value.
-func (m *Model) labels(msg bus.Message) string {
+func (m *Model) labels(msg bus.Message) []string {
 	keys := make([]string, 0, len(msg.Labels))
 	for k := range msg.Labels {
 		keys = append(keys, k)
@@ -1100,28 +1154,27 @@ func (m *Model) labels(msg bus.Message) string {
 		}
 		return keys[i] < keys[j]
 	})
-	badge := lg.NewStyle().Background(m.pal.solid).Padding(0, 1)
 	var parts []string
 	for _, k := range keys {
 		v := msg.Labels[k]
 		switch {
 		case k == "kind" && v == "decision":
-			parts = append(parts, badge.Foreground(m.pal.decision).Render("◆ decision"))
+			parts = append(parts, m.tag(m.pal.solid, m.pal.decision, false, "◆ decision"))
 		case k == "step":
-			parts = append(parts, badge.Foreground(m.pal.accent).Render(v))
+			parts = append(parts, m.tag(m.pal.solid, m.pal.accent, false, v))
 		default:
-			parts = append(parts, badge.Foreground(m.pal.chipText).Render(k+"="+v))
+			parts = append(parts, m.tag(m.pal.solid, m.pal.chipText, false, k+"="+v))
 		}
 	}
-	return strings.Join(parts, " ")
+	return parts
 }
 
 // mentionToken finds @tokens the way the bus does; trailing . - _ end a
 // sentence, not a name.
 var mentionToken = regexp.MustCompile(`(^|[^A-Za-z0-9._/@-])@([A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)?)`)
 
-// mentionStyle is a mention pill: aqua at low contrast for someone else,
-// and a yellow fill for the acting actor.
+// mentionStyle is a mention's fill and ink: aqua at low contrast for
+// someone else, and a yellow fill for the acting actor.
 func (m *Model) mentionStyle(self bool) lg.Style {
 	if self {
 		return lg.NewStyle().Background(m.pal.selfBg).Foreground(m.pal.pillText).Bold(true)
@@ -1129,49 +1182,59 @@ func (m *Model) mentionStyle(self bool) lg.Style {
 	return lg.NewStyle().Background(m.pal.mentionBg).Foreground(m.pal.mentionFg).Bold(true)
 }
 
-// highlight styles text with base and marks each @token that resolved to a
-// mention of msg as a pill.
+// mentionPill is a mention drawn as a pill with round ends.
+func (m *Model) mentionPill(self bool, text string) string {
+	st := m.mentionStyle(self)
+	return m.pill(st.GetBackground(), st.GetForeground(), true, text)
+}
+
+// mentionID resolves the @token at text[tokStart:tokEnd] to one of msg's
+// mentions, or "". A token cut by wrapWords ends in …: it matches by
+// prefix, and end then covers the … too, which is part of its pill.
+func (m *Model) mentionID(msg bus.Message, text string, tokStart, tokEnd int) (id string, end int) {
+	user, _, _ := strings.Cut(msg.Author, "/")
+	cut := strings.HasPrefix(text[tokEnd:], "…")
+	token := text[tokStart:tokEnd]
+	if !cut {
+		token = strings.TrimRight(token, ".-_")
+	}
+	tokEnd = tokStart + len(token)
+	candidates := []string{token}
+	if !strings.Contains(token, "/") {
+		candidates = []string{user + "/" + token, token}
+	}
+	for _, c := range candidates {
+		if slices.Contains(msg.Mentions, c) {
+			id = c
+			break
+		}
+		if i := slices.IndexFunc(msg.Mentions, func(mn string) bool { return strings.HasPrefix(mn, c) }); cut && i >= 0 {
+			id = msg.Mentions[i]
+			break
+		}
+	}
+	if cut && id != "" {
+		tokEnd += len("…")
+	}
+	return id, tokEnd
+}
+
+// highlight styles text with base and draws each @token that resolved to a
+// mention of msg as a pill; wrapWords left room for its round ends.
 func (m *Model) highlight(msg bus.Message, text string, base lg.Style) string {
 	if len(msg.Mentions) == 0 {
 		return base.Render(text)
 	}
-	user, _, _ := strings.Cut(msg.Author, "/")
 	var b strings.Builder
 	last := 0
 	for _, loc := range mentionToken.FindAllStringSubmatchIndex(text, -1) {
-		tokStart, tokEnd := loc[4], loc[5]
-		// A mention cut by wrapWords ends in …: it matches by prefix,
-		// and the … is part of its pill.
-		cut := strings.HasPrefix(text[tokEnd:], "…")
-		token := text[tokStart:tokEnd]
-		if !cut {
-			token = strings.TrimRight(token, ".-_")
-		}
-		tokEnd = tokStart + len(token)
-		candidates := []string{token}
-		if !strings.Contains(token, "/") {
-			candidates = []string{user + "/" + token, token}
-		}
-		id := ""
-		for _, c := range candidates {
-			if slices.Contains(msg.Mentions, c) {
-				id = c
-				break
-			}
-			if i := slices.IndexFunc(msg.Mentions, func(mn string) bool { return strings.HasPrefix(mn, c) }); cut && i >= 0 {
-				id = msg.Mentions[i]
-				break
-			}
-		}
-		if cut && id != "" {
-			tokEnd += len("…")
-		}
+		id, tokEnd := m.mentionID(msg, text, loc[4], loc[5])
 		if id == "" {
 			continue
 		}
-		at := tokStart - 1 // the @
+		at := loc[4] - 1 // the @
 		b.WriteString(base.Render(text[last:at]))
-		b.WriteString(m.mentionStyle(id == m.actor).Render(text[at:tokEnd]))
+		b.WriteString(m.mentionPill(id == m.actor, text[at:tokEnd]))
 		last = tokEnd
 	}
 	b.WriteString(base.Render(text[last:]))

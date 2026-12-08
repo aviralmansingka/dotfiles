@@ -72,7 +72,7 @@ func TestNarrowThreadKeepsMentionsAndCount(t *testing.T) {
 	m := open(t, s, "aviral", 80, 24)
 	selectSide(t, m, "# "+channelName(ch))
 	press(m, "enter", "enter")
-	rows := assertFrame(t, m, 80, 24)
+	_ = assertFrame(t, m, 80, 24)
 	pane := threadColumn(m)
 	// The thread's subtitle is gone (round 2); its count stays whole in the
 	// replies rule.
@@ -82,19 +82,20 @@ func TestNarrowThreadKeepsMentionsAndCount(t *testing.T) {
 	if !strings.Contains(pane, "@judge-x-1") {
 		t.Fatalf("a mention that fits was split:\n%s", pane)
 	}
-	cut := regexp.MustCompile(`(?m)^│\s+@judge-a-very-\S*…\s*$`)
+	cut := regexp.MustCompile(`(?m)^│\s+@judge-a-ver\S*…\s*$`)
 	if !cut.MatchString(pane) {
-		t.Fatalf("the long mention is not on its own line, truncated:\n%s", strings.Join(rows, "\n"))
+		t.Fatalf("the long mention is not on its own line, truncated:\n%q", pane)
 	}
 	// The truncated mention keeps its pill, … included.
 	frame := m.Render()
 	_, _, threadW := m.columns()
 	textW := threadW - 1 - gutter(threadW-1) - 1
-	pill := m.mentionStyle(false).Render(ansi.Truncate("@judge-a-very-long-mission-name-1", textW, "…"))
+	// The cut leaves room for the pill's two round ends.
+	pill := m.mentionPill(false, ansi.Truncate("@judge-a-very-long-mission-name-1", textW-2, "…"))
 	if !strings.Contains(frame, pill) {
 		t.Fatalf("the truncated mention has no pill: want %q", pill)
 	}
-	if !strings.Contains(frame, m.mentionStyle(false).Render("@judge-x-1")) {
+	if !strings.Contains(frame, m.mentionPill(false, "@judge-x-1")) {
 		t.Fatal("the mention that fits has no pill")
 	}
 	// wrapWords itself.
