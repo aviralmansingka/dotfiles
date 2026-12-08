@@ -42,6 +42,9 @@ func (s *App) claim(h, agent, session, cwd string, managed bool, pi ...*mission.
 	if agent == "" {
 		return claim, mission.Problem("agent_required", "--agent identifies the claiming agent")
 	}
+	if e := s.rebaseline(h); e != nil {
+		return claim, e
+	}
 	token := mission.UID("claim-")
 	var attachment *mission.PiAttachment
 	if len(pi) > 0 {
@@ -200,6 +203,30 @@ func (s *App) briefCurrent(r mission.Record) error {
 	return nil
 }
 
+func (s *App) rebaseline(h string) error {
+	_, e := s.Repo.Update(h, s.writer+": brief re-baselined", func(r *mission.Record) error {
+		if len(r.State.Attempts) > 0 || requireOpen(*r) != nil {
+			return mission.ErrNoWrite
+		}
+		d, e := s.Repo.Dir(r.Handle)
+		if e != nil {
+			return e
+		}
+		b, e := os.ReadFile(filepath.Join(d, "mission.md"))
+		if e != nil {
+			return e
+		}
+		if mission.Digest(b) == r.State.SpecHash {
+			return mission.ErrNoWrite
+		}
+		fresh := mission.StateFor(r.Mission, mission.Digest(b))
+		fresh.Revision, fresh.Runtime, fresh.Edits = r.State.Revision, r.State.Runtime, r.State.Edits
+		r.State = fresh
+		return nil
+	})
+	return e
+}
+
 func (s *App) checkoutDir(repo mission.Repo, cwd string) (string, error) {
 	if cwd == "" {
 		cwd = repo.Bindings[s.Catalog.Machine()]
@@ -240,6 +267,13 @@ func (s *App) startAttempt(r *mission.Record, st mission.Step, a mission.Attempt
 }
 
 const ownerKey = "\x00owner"
+
+func ownerShell() error {
+	if os.Getenv("MISSION_TOKEN") != "" || os.Getenv("MISSION_ATTEMPT") != "" {
+		return mission.Problem("owner_only", "owner commands are for the human, not a running attempt")
+	}
+	return nil
+}
 
 func staleAttempt(h, id string) error {
 	return mission.Problem("stale_attempt", "attempt %s is not the mission's active attempt; release it as the owner with:\n  mission abandon %s --attempt %s --owner --note TEXT", id, h, id)

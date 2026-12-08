@@ -60,8 +60,9 @@ const help = `mission — work that survives the agent
   mission hook agent-start --session-id ID --event-id ID
   mission finish [REPO/SLUG] | fail [REPO/SLUG] --note TEXT
   mission finish|fail REPO/SLUG --owner [--attempt ID] [--note TEXT] [--actor NAME]
-      Owner closes the active attempt with no token, from any host; finish
-      still runs the step's checks, fail needs --note
+      [--cwd DIR]  Owner closes the active attempt with no token, from any host;
+      finish still runs the step's checks (in --cwd when given), fail needs --note.
+      Owner commands refuse to run inside an attempt (MISSION_TOKEN/ATTEMPT set)
   mission record REPO/SLUG STEP --evidence REF [--evidence REF]... --note TEXT
       [--cwd DIR] [--actor NAME]           Owner records a step done outside the
       runner: REF is a PR URL, commit SHA, or vault path. No claim or token; the

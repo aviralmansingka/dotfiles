@@ -281,7 +281,7 @@ func (s *App) finish(h, id, token string, failed bool, note string, observedExit
 		return nil
 	})
 }
-func (s *App) ownerClose(h, id string, failed bool, note, actor string) (mission.Record, error) {
+func (s *App) ownerClose(h, id string, failed bool, note, actor, cwd string) (mission.Record, error) {
 	if note = trimNote(note); failed && note == "" {
 		return mission.Record{}, mission.Problem("usage", "fail --owner needs --note TEXT: the record keeps why the attempt failed")
 	}
@@ -298,6 +298,25 @@ func (s *App) ownerClose(h, id string, failed bool, note, actor string) (mission
 		}
 		if id = r.State.Active; id == "" {
 			return r, mission.Problem("not_found", "%s has no active attempt to close", h)
+		}
+	}
+	if cwd != "" {
+		dir, e := filepath.Abs(cwd)
+		if e == nil {
+			_, e = os.Stat(dir)
+		}
+		if e != nil {
+			return mission.Record{}, mission.Problem("missing_checkout", "--cwd %s does not exist on this host", cwd)
+		}
+		if _, e = s.update(h, func(r *mission.Record) error {
+			a, e := mission.FindAttempt(&r.State, id)
+			if e != nil {
+				return e
+			}
+			a.Cwd = dir
+			return nil
+		}); e != nil {
+			return mission.Record{}, e
 		}
 	}
 	summary := "closed by owner " + actor

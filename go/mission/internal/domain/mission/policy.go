@@ -116,10 +116,14 @@ func KnownCheck(name string) bool {
 func VerificationSummary(v Verification) string {
 	required, advisory := []string{}, []string{}
 	for _, r := range v.Results {
+		part := r.Check + ": " + r.Verdict
+		if r.Verdict == "inconclusive" && r.Summary != BlockedSummary {
+			part += " (" + strings.TrimPrefix(r.Summary, r.Check+": ") + ")"
+		}
 		if _, ok := Advisory(r.Check); ok {
-			advisory = append(advisory, r.Check+": "+r.Verdict)
+			advisory = append(advisory, part)
 		} else {
-			required = append(required, r.Check+": "+r.Verdict)
+			required = append(required, part)
 		}
 	}
 	line := strings.Join(required, ", ")

@@ -38,6 +38,9 @@ func (s *App) record(h, stepID string, refs []string, note, cwd, actor string) (
 	if actor == "" {
 		return out, mission.Problem("actor_required", "record needs --actor NAME; it defaults to git user.name")
 	}
+	if e := s.rebaseline(h); e != nil {
+		return out, e
+	}
 	_, e := s.update(h, func(r *mission.Record) error {
 		if e := requireOpen(*r); e != nil {
 			return e
@@ -135,5 +138,8 @@ func recordArtifact(st mission.Step, note, actor string, evidence []string) stri
 }
 
 func cmdRecord(a platform.Args, s *App) (any, error) {
+	if e := ownerShell(); e != nil {
+		return nil, e
+	}
 	return s.record(a.At(1), a.At(2), a.Flags["evidence"], a.Get("note"), a.Get("cwd"), a.Get("actor"))
 }

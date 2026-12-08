@@ -46,12 +46,16 @@ func TestMissingRequiredToolIsInconclusiveAndBlocks(t *testing.T) {
 	s, h, _ := recordFixture(t, "cmd:no-such-tool-xyz tapes/x.tape")
 	out, e := s.record(h, "S01", []string{"abc1234"}, "Built", "", "owner")
 	wantCode(t, e, "checks_failed")
+	failure := e
 	r, e := s.load(h)
 	must(t, e)
 	a, _ := mission.FindAttempt(&r.State, out.Attempt)
 	res := a.Verifications[0].Results[1]
 	if a.Status != "failed" || res.Verdict != "inconclusive" || !strings.Contains(res.Summary, "no-such-tool-xyz not found") {
 		t.Fatalf("missing tool: %+v", res)
+	}
+	if !strings.Contains(failure.Error(), "required tool no-such-tool-xyz not found") || !strings.Contains(out.Checks, "required tool no-such-tool-xyz not found") {
+		t.Fatalf("top-level error and checks line must name the tool: %v / %s", failure, out.Checks)
 	}
 }
 

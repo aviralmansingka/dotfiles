@@ -39,6 +39,9 @@ func (s *App) verify(h, id, token string) (mission.Record, error) {
 			return mission.Problem("brief_changed", "mission changed since this attempt started")
 		}
 		st = attemptDefinition(*r, *a)
+		if e := checkoutPresent(r.Handle, *a, st); e != nil {
+			return e
+		}
 		before = s.subject(*r, *a, st)
 		run.SubjectHash = before.Hash
 		run.DefinitionHash = mission.DefinitionHash(st)
@@ -155,4 +158,18 @@ func checkLogName(name string) string {
 		return safe + "-" + strings.TrimPrefix(mission.Digest([]byte(name)), "sha256:")[:8] + ".log"
 	}
 	return b.String() + ".log"
+}
+
+func checkoutPresent(h string, a mission.Attempt, st mission.Step) error {
+	for _, name := range mission.StepChecks(st) {
+		inner, _ := mission.Advisory(name)
+		if _, _, pure := mission.PureCheck(inner, mission.Snapshot{}); pure {
+			continue
+		}
+		if _, e := os.Stat(a.Cwd); e != nil {
+			return mission.Problem("missing_checkout", "checks run in %s, which does not exist on this host; run them in a checkout with:\n  mission finish %s --attempt %s --owner --cwd DIR", a.Cwd, h, a.ID)
+		}
+		return nil
+	}
+	return nil
 }
