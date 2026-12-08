@@ -23,12 +23,14 @@ import (
 
 const holotableHelp = `Holotable, the chat TUI over the same bus store:
   mission holotable [--as PROFILE] [--demo]   (alias: mission holo)
-      Sidebar of Inbox, Activity and the channel tree with unread counts;
-      threads with a composer row; a thread pane. Vim keys: j/k, gg/G,
-      ctrl+d/u; tab or ctrl+h/l between panes; enter opens; za folds;
-      ] and [ jump to the next and previous unread channel; t toggles the
-      thread; ? lists every binding. Posts from other processes show live.
-      Reading a channel to its bottom advances your read position.
+      Slack-style: a sidebar of Inbox, Activity, a Channels section and one
+      section per repo (m/<repo>/<slug> shows as # <slug>) with unread
+      badges; messages grouped by author with day and New dividers; thread
+      summaries under roots; a thread flyout. Vim keys: j/k, gg/G,
+      ctrl+d/u; tab or ctrl+h/l between panes; enter opens; za folds a
+      section; ] and [ jump to the next and previous unread channel; t
+      toggles the thread; ? lists every binding. Posts from other processes
+      show live. Messages drawn on screen advance your read position.
       Fold state is kept per actor in $MISSION_HOLOTABLE_STATE, else
       $XDG_STATE_HOME/mission/holotable.json (~/.local/state/mission/).
       --demo seeds a fresh temporary store (MISSION_BUS) and removes it on

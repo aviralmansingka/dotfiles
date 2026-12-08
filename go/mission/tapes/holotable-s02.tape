@@ -1,4 +1,5 @@
-# Holotable S02: the channel tree, unread counts, threads, and live posts.
+# Holotable S02: sidebar sections, unread badges, threads, and live posts,
+# in the Slack-style layout of C01.
 # Render from go/mission:  vhs tapes/holotable-s02.tape
 #
 # The demo store lives at a known path so a second process can post to it:
@@ -42,8 +43,9 @@ Sleep 2500ms
 Screenshot tapes/out/holotable-s02-main.png
 
 # ] jumps to the next channel with unread messages, on its first unread
-# thread. Roots on screen count as read; a thread whose replies are new says
-# "N new" and keeps the channel unread until the thread pane shows them.
+# thread, under the red New divider. Roots on screen count as read; a thread
+# whose replies are new says "N new" on its summary line and keeps the
+# channel unread until the thread flyout shows them.
 Type "]"
 Sleep 2000ms
 Type "jj"
@@ -53,7 +55,8 @@ Sleep 1800ms
 Type "q"
 Sleep 800ms
 
-# The channel tree folds by path segment: za (or enter on a group).
+# Sidebar sections fold like Slack's: za (or enter on the section header).
+# The folded dotfiles section still lists its unread channels.
 Ctrl+H
 Sleep 500ms
 Type "k"
@@ -65,11 +68,12 @@ Sleep 900ms
 Ctrl+L
 Sleep 500ms
 
-# ] again: the next channel with unread is #m/dotfiles/holotable-comms.
+# ] again: the next channel with unread is # holotable-comms (dotfiles).
 Type "]"
 Sleep 1500ms
 
-# Open the newest thread, the channel tree: its root and replies.
+# Open the newest thread, the channel tree: the flyout shows its root,
+# an "N replies" rule, and the replies.
 Type "G"
 Sleep 600ms
 Enter

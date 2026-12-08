@@ -14,7 +14,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"mission.local/prototype/internal/adapters/sqlitebus"
@@ -92,7 +91,7 @@ func TestTreeFoldingPersistsPerActor(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state", "holotable.json")
 	t.Setenv(StateEnv, statePath)
 	s := tempStore(t)
-	for _, ch := range []string{"general", "m/dotfiles/alpha", "m/dotfiles/beta", "m/other"} {
+	for _, ch := range []string{"general", "m/dotfiles/alpha", "m/dotfiles/beta", "m/other/one"} {
 		post(t, s, bus.PostInput{Channel: ch, Author: "aviral", Text: "hello " + ch})
 	}
 	for range 3 {
@@ -100,31 +99,43 @@ func TestTreeFoldingPersistsPerActor(t *testing.T) {
 	}
 	m := open(t, s, "aviral", 120, 40)
 
-	selectSide(t, m, "m/")
+	selectSide(t, m, "dotfiles")
 	if m.Location() != "#general" {
-		t.Fatalf("selecting a group opened %s", m.Location())
+		t.Fatalf("selecting a section header opened %s", m.Location())
 	}
 	press(m, "enter")
-	if _, ok := sideLine(m, "# alpha"); ok {
-		t.Fatalf("enter did not fold m/:\n%s", strings.Join(sidebarRows(m), "\n"))
+	if _, ok := sideLine(m, "# beta"); ok {
+		t.Fatalf("enter did not fold dotfiles:\n%s", strings.Join(sidebarRows(m), "\n"))
 	}
-	if row, _ := sideLine(m, "m/"); !strings.Contains(row, "▸ m/") || !strings.HasSuffix(row, " 3") {
-		t.Fatalf("folded m/ row %q: want ▸ and the 3 unread it hides", row)
+	// A folded section still lists its unread channels, as Slack does.
+	if row, ok := sideLine(m, "# alpha"); !ok || !strings.HasSuffix(row, " 3") {
+		t.Fatalf("folded dotfiles hid its unread #alpha:\n%s", strings.Join(sidebarRows(m), "\n"))
+	}
+	if row, _ := sideLine(m, "dotfiles"); !strings.Contains(row, "▸ dotfiles") {
+		t.Fatalf("folded section row %q: want ▸", row)
 	}
 	press(m, "z", "a")
-	if row, ok := sideLine(m, "# alpha"); !ok || !strings.HasSuffix(row, " 3") {
-		t.Fatalf("za did not unfold m/:\n%s", strings.Join(sidebarRows(m), "\n"))
+	if _, ok := sideLine(m, "# beta"); !ok {
+		t.Fatalf("za did not unfold dotfiles:\n%s", strings.Join(sidebarRows(m), "\n"))
 	}
 	press(m, "j")
-	if m.side[m.sideCur].label != "dotfiles/" {
-		t.Fatalf("cursor on %q, want dotfiles/", m.side[m.sideCur].label)
+	if m.side[m.sideCur].label != "# alpha" {
+		t.Fatalf("cursor on %q, want # alpha", m.side[m.sideCur].label)
 	}
+	// za on a channel folds its section and moves the cursor to the header;
+	// the open channel stays listed.
 	press(m, "za")
-	if _, ok := sideLine(m, "# beta"); ok {
-		t.Fatal("za did not fold m/dotfiles")
+	if m.side[m.sideCur].label != "dotfiles" || !m.side[m.sideCur].folded {
+		t.Fatalf("za on a channel: cursor on %q", m.side[m.sideCur].label)
 	}
-	if _, ok := sideLine(m, "# other"); !ok {
-		t.Fatal("folding m/dotfiles hid its sibling")
+	if _, ok := sideLine(m, "# beta"); ok {
+		t.Fatal("za did not fold dotfiles")
+	}
+	if _, ok := sideLine(m, "# alpha"); !ok {
+		t.Fatal("folding hid the open channel")
+	}
+	if _, ok := sideLine(m, "# one"); !ok {
+		t.Fatal("folding dotfiles hid another repo's section")
 	}
 
 	data, err := os.ReadFile(statePath)
@@ -143,23 +154,26 @@ func TestTreeFoldingPersistsPerActor(t *testing.T) {
 
 	// The fold comes back for the same actor and not for another.
 	again := open(t, s, "aviral", 120, 40)
-	if row, ok := sideLine(again, "dotfiles/"); !ok || !strings.Contains(row, "▸") {
+	if row, ok := sideLine(again, "dotfiles"); !ok || !strings.Contains(row, "▸") {
 		t.Fatalf("fold state not restored:\n%s", strings.Join(sidebarRows(again), "\n"))
+	}
+	if _, ok := sideLine(again, "# beta"); ok {
+		t.Fatal("the restored fold still lists a read channel")
 	}
 	other := open(t, s, "aviral/captain", 120, 40)
 	if _, ok := sideLine(other, "# beta"); !ok {
 		t.Fatal("another actor inherited the fold")
 	}
 
-	// za on a leaf folds the group around it and moves the cursor there.
-	selectSide(t, other, "# beta")
-	press(other, "za")
-	if _, ok := sideLine(other, "# beta"); ok || other.side[other.sideCur].label != "dotfiles/" {
-		t.Fatalf("za on a leaf: cursor on %q:\n%s", other.side[other.sideCur].label, strings.Join(sidebarRows(other), "\n"))
+	// The Channels section folds too, under its own key.
+	selectSide(t, other, "Channels")
+	press(other, "enter")
+	if row, _ := sideLine(other, "Channels"); !strings.Contains(row, "▸ Channels") {
+		t.Fatalf("Channels did not fold: %q", row)
 	}
 	data, _ = os.ReadFile(statePath)
-	if !strings.Contains(string(data), `"aviral/captain"`) || !strings.Contains(string(data), `"aviral"`) {
-		t.Fatalf("one actor's save dropped the other's:\n%s", data)
+	if !strings.Contains(string(data), `"aviral/captain"`) || !strings.Contains(string(data), `"aviral"`) || !strings.Contains(string(data), channelsSection) {
+		t.Fatalf("one actor's save dropped the other's, or Channels was not saved:\n%s", data)
 	}
 }
 
@@ -168,7 +182,9 @@ func TestUnreadCountsAndReadingToTheBottom(t *testing.T) {
 	ctx := context.Background()
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "mine, so not unread"})
 	for i := range 12 {
-		post(t, s, bus.PostInput{Channel: "ops", Author: "aviral/captain", Text: fmt.Sprintf("ops update %d", i+1)})
+		// Alternating authors: each root is a group of its own.
+		author := []string{"aviral/captain", "aviral/trooper"}[i%2]
+		post(t, s, bus.PostInput{Channel: "ops", Author: author, Text: fmt.Sprintf("ops update %d", i+1)})
 	}
 	root := post(t, s, bus.PostInput{Channel: "ops", Author: "aviral/captain", Text: "question for the room"})
 	post(t, s, bus.PostInput{Re: root.ID, Author: "aviral/trooper", Text: "answer one"})
@@ -193,8 +209,8 @@ func TestUnreadCountsAndReadingToTheBottom(t *testing.T) {
 	// The cursor starts on the first unread thread. Only the roots on screen
 	// are seen, so the position advances over them and no further.
 	frame := strings.Join(assertFrame(t, m, 80, 24), "\n")
-	if m.mainCur != 0 || !strings.Contains(frame, "●") {
-		t.Fatalf("ops opened at row %d without unread dots:\n%s", m.mainCur, frame)
+	if m.mainCur != 0 || !strings.Contains(frame, "─ New ") {
+		t.Fatalf("ops opened at row %d without the New divider:\n%s", m.mainCur, frame)
 	}
 	shown := readPosition(t, s, "aviral", "ops")
 	if shown == 0 || shown >= root.ID {
@@ -310,7 +326,7 @@ func TestUnseenRepliesKeepAnOldThreadUnread(t *testing.T) {
 		t.Fatalf("opening #old moved the position to %d", got)
 	}
 	main := mainColumn(m)
-	if !strings.Contains(main, "●") || !strings.Contains(main, "2 new") {
+	if !strings.Contains(main, "2 replies  2 new") || strings.Contains(main, " New ") {
 		t.Fatalf("the old thread is not marked as having new replies:\n%s", main)
 	}
 	if row, _ := sideLine(m, "# old"); !strings.HasSuffix(row, " 2") {
@@ -342,8 +358,8 @@ func TestUnseenRepliesKeepAnOldThreadUnread(t *testing.T) {
 	m.Update(threadMsg{seq: m.seq + 2, id: m.threadID, refresh: true, msgs: msgs})
 	rows := strings.Split(mainColumn(m), "\n")
 	for i, row := range rows {
-		if strings.Contains(row, "an old thread") && strings.Contains(rows[i-1], "new") {
-			t.Fatalf("a shown live reply still counts as new: %q", rows[i-1])
+		if strings.Contains(row, "an old thread") && strings.Contains(rows[i+1], "new") {
+			t.Fatalf("a shown live reply still counts as new: %q", rows[i+1])
 		}
 	}
 	if !strings.Contains(threadColumn(m), "live into the open thread") || !strings.Contains(mainColumn(m), "1 new") {
@@ -499,8 +515,8 @@ func TestThreadGroupingAndThreadPane(t *testing.T) {
 	selectSide(t, m, "# bus-store")
 	press(m, "enter")
 	main := mainColumn(m)
-	if !strings.Contains(plain(m)[0], "#m/dotfiles/bus-store · 6 threads") {
-		t.Fatalf("title %q: want 6 threads", plain(m)[0])
+	if !strings.Contains(plain(m)[0], "# bus-store") || !strings.Contains(plain(m)[1], "m/dotfiles/bus-store · 6 threads · 17 messages") {
+		t.Fatalf("header %q / %q: want # bus-store and 6 threads", plain(m)[0], plain(m)[1])
 	}
 	for _, want := range []string{
 		"captain-bus-store via aviral", "trooper-bus-store-1 via aviral",
@@ -515,14 +531,14 @@ func TestThreadGroupingAndThreadPane(t *testing.T) {
 	if strings.Contains(main, "Added a test that ReplyTo") {
 		t.Fatalf("a reply is listed in the channel pane:\n%s", main)
 	}
-	if !regexp.MustCompile(`↳ 4 · \d\d:\d\d`).MatchString(main) || !regexp.MustCompile(`↳ 3 · \d\d:\d\d`).MatchString(main) {
+	if !regexp.MustCompile(`4 replies +(\d new +)?Last reply today at \d\d:\d\d`).MatchString(main) || !regexp.MustCompile(`3 replies +(\d new +)?Last reply today at \d\d:\d\d`).MatchString(main) {
 		t.Fatalf("roots lack reply counts with the last reply time:\n%s", main)
 	}
 	if !strings.Contains(main, "S01") || !strings.Contains(main, "S03") {
 		t.Fatalf("step badges missing:\n%s", main)
 	}
 	// Mentions are highlighted; the acting actor's own stands out.
-	me := lg.NewStyle().Background(m.pal.insert).Foreground(m.pal.pillText).Bold(true).Render("@aviral")
+	me := m.mentionStyle(true).Render("@aviral")
 	if !strings.Contains(m.Render(), me) {
 		t.Fatal("the mention of the acting actor is not highlighted")
 	}
@@ -530,15 +546,15 @@ func TestThreadGroupingAndThreadPane(t *testing.T) {
 	// enter on the S01 root opens root plus replies, quotes included.
 	press(m, "gg", "jj", "enter")
 	thread := threadColumn(m)
-	if m.focus != PaneThread || len(m.thread) != 5 || !strings.Contains(thread, "Thread · 4 replies") {
+	if m.focus != PaneThread || len(m.thread) != 5 || !strings.Contains(thread, "# bus-store · 4 replies") {
 		t.Fatalf("thread pane: focus %s, %d messages:\n%s", m.focus, len(m.thread), thread)
 	}
-	for _, want := range []string{"S01: drafted Store", "Added a test that ReplyTo", "┃ ↪ judge-bus-store-1: Threading is fine.", "◆ decision"} {
+	for _, want := range []string{"S01: drafted Store", "Added a test that ReplyTo", "┃ judge-bus-store-1: Threading is fine.", "◆ decision"} {
 		if !strings.Contains(thread, want) {
 			t.Fatalf("thread pane lacks %q:\n%s", want, thread)
 		}
 	}
-	other := m.pal.fg(m.pal.accent).Bold(true).Render("@judge-bus-store-1")
+	other := m.mentionStyle(false).Render("@judge-bus-store-1")
 	if !strings.Contains(m.Render(), other) {
 		t.Fatal("a mention of another actor is not highlighted in the thread")
 	}
@@ -554,7 +570,7 @@ func TestThreadGroupingAndThreadPane(t *testing.T) {
 	if len(m.thread) < 2 || m.thread[0].ID != reply.Re || m.thread[m.threadCur].ID != reply.ID {
 		t.Fatalf("enter on reply %d: thread root %v, selected %v", reply.ID, m.thread[0].ID, m.thread[m.threadCur].ID)
 	}
-	if !strings.Contains(threadColumn(m), "┃ ↪ captain-holotable-comms: It must fit") {
+	if !strings.Contains(threadColumn(m), "┃ captain-holotable-comms: It must fit") {
 		t.Fatalf("the quoted reply's quote line is missing:\n%s", threadColumn(m))
 	}
 }
@@ -655,7 +671,7 @@ func TestLivePostFromAnotherProcess(t *testing.T) {
 	m := New(ctx, s, DemoUser)
 	rt := startRuntime(t, m)
 	rt.send(tea.WindowSizeMsg{Width: 120, Height: 40})
-	if _, ok := within(2*time.Second, func() bool { return strings.Contains(rt.frame(m), "#general · 4 threads") }); !ok {
+	if _, ok := within(2*time.Second, func() bool { return strings.Contains(rt.frame(m), "5 threads ·") }); !ok {
 		t.Fatalf("the holotable did not load:\n%s", rt.frame(m))
 	}
 
@@ -690,7 +706,7 @@ func TestLivePostFromAnotherProcess(t *testing.T) {
 	posted("HOLOTABLE_TEST_CHANNEL=general", "HOLOTABLE_TEST_AUTHOR=aviral/captain-holotable-comms",
 		"HOLOTABLE_TEST_TEXT=Live from another process: S02 is in review.")
 	took, ok := within(time.Second, func() bool {
-		return strings.Contains(rt.frame(m), "Live from another process") && strings.Contains(rt.frame(m), "#general · 5 threads")
+		return strings.Contains(rt.frame(m), "Live from another process") && strings.Contains(rt.frame(m), "6 threads ·")
 	})
 	if !ok {
 		t.Fatalf("the live post did not appear within a second:\n%s", rt.frame(m))
@@ -703,7 +719,7 @@ func TestLivePostFromAnotherProcess(t *testing.T) {
 		"HOLOTABLE_TEST_TEXT=Live reply: on it.")
 	took, ok = within(time.Second, func() bool {
 		f := rt.frame(m)
-		return strings.Contains(f, "Live reply: on it.") && strings.Contains(f, "Thread · 3 replies") && strings.Contains(f, "↳ 3 ·")
+		return strings.Contains(f, "Live reply: on it.") && strings.Contains(f, "# general · 3 replies") && strings.Contains(f, "3 replies  Last reply")
 	})
 	if !ok {
 		t.Fatalf("the live reply did not appear within a second:\n%s", rt.frame(m))

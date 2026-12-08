@@ -52,19 +52,19 @@ const (
 	entryInbox entryKind = iota
 	entryActivity
 	entryChannel
-	entryGroup   // a channel tree path that is not itself a channel; folds
-	entryHeading // a blank or a label; never selected
+	entryGroup   // a section header (Channels, or a repo); folds
+	entryHeading // a blank line; never selected
 )
 
-// sideRow is one sidebar line. Inbox, Activity, channels and groups are
-// selectable; headings (blank and CHANNELS) are not.
+// sideRow is one sidebar line. Inbox, Activity, channels and section
+// headers are selectable; blank lines are not. A section header's path is
+// its fold key.
 type sideRow struct {
 	kind     entryKind
 	label    string
 	path     string
-	depth    int
 	unread   int64
-	foldable bool // has children in the channel tree
+	foldable bool // a section header
 	folded   bool
 }
 
@@ -92,14 +92,15 @@ func (v view) Location() string {
 func (r sideRow) view() view { return view{kind: r.kind, path: r.path} }
 
 // item is one main-pane row. In a channel it is a thread root with its reply
-// count, last reply time, and the ids of replies by other actors; in the
-// inbox it carries the delivery reason.
+// count, last reply time, the reply authors, and the ids of replies by other
+// actors; in the inbox it carries the delivery reason.
 type item struct {
-	msg       bus.Message
-	replies   int
-	lastReply time.Time
-	others    []int64 // replies by other actors, for the unread count
-	reason    string
+	msg          bus.Message
+	replies      int
+	lastReply    time.Time
+	participants []string // reply authors, in order of their first reply
+	others       []int64  // replies by other actors, for the unread count
+	reason       string
 }
 
 // posted is one message of the open channel: enough to decide how far the
@@ -201,12 +202,13 @@ type Model struct {
 	posts    []posted
 	seenBase int64
 	seenSet  map[int64]bool
-	openBase int64 // the read position when the channel opened, for the ● marks
+	openBase int64 // the read position when the channel opened, for the New divider
 	marked   int64 // the read position stored, or being stored
 
-	// Spans of the drawn rows: the first line of each main-pane item and
-	// thread message, so sync can tell which are on screen.
-	mainStarts, threadStarts []int
+	// The header line of each main-pane item and thread message, so observe
+	// can tell which are on screen, and the rendered lines of each pane.
+	mainStarts, threadStarts             []int
+	sideContent, mainContent, threadText []string
 
 	// seq numbers store requests; each answer kind keeps the newest seq it
 	// applied, and an older answer that finishes late is dropped.
@@ -259,8 +261,8 @@ func New(ctx context.Context, s bus.Store, actor string) *Model {
 	m.sideVP, m.mainVP, m.threadVP = viewport.New(), viewport.New(), viewport.New()
 	m.composer = textarea.New()
 	m.composer.ShowLineNumbers = false
-	m.composer.Prompt = "› "
-	m.composer.Placeholder = "press i to write · sending arrives in S03"
+	m.composer.Prompt = ""
+	m.composer.Placeholder = "Message"
 	m.composer.KeyMap.InsertNewline.SetEnabled(false)
 	m.composer.SetHeight(1)
 	m.setPalette(true)
@@ -443,6 +445,9 @@ func groupThreads(msgs []bus.Message, actor string) []item {
 		}
 		it := &items[i]
 		it.replies++
+		if !slices.Contains(it.participants, msg.Author) {
+			it.participants = append(it.participants, msg.Author)
+		}
 		if msg.CreatedAt.After(it.lastReply) {
 			it.lastReply = msg.CreatedAt
 		}
@@ -482,7 +487,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
 	m.sync()
 	if m.observe() {
-		m.sync() // a "N new" count or ● changed with what was just seen
+		m.sync() // an "N new" count changed with what was just seen
 	}
 	if mark := m.markRead(); mark != nil {
 		m.sync() // the sidebar count changed
@@ -720,20 +725,18 @@ func (m *Model) rebuildSide() tea.Cmd {
 		cursor = m.side[m.sideCur]
 	}
 	m.side = []sideRow{{kind: entryInbox, label: "Inbox", unread: int64(m.inbox)}, {kind: entryActivity, label: "Activity"}}
-	if len(m.channels) > 0 {
-		m.side = append(m.side, sideRow{kind: entryHeading}, sideRow{kind: entryHeading, label: "CHANNELS"})
-	}
-	for _, r := range flatten(buildTree(m.channels, m.folded), 0, nil) {
-		n := r.node
-		row := sideRow{kind: entryGroup, label: n.Name + "/", path: n.Path, depth: r.depth,
-			foldable: len(n.Children) > 0, folded: n.Collapsed}
-		if n.Channel {
-			row.kind, row.label, row.unread = entryChannel, "# "+n.Name, n.Unread
+	for _, sec := range buildSections(m.channels) {
+		folded := m.folded[sec.Key]
+		m.side = append(m.side, sideRow{kind: entryHeading},
+			sideRow{kind: entryGroup, label: sec.Name, path: sec.Key, foldable: true, folded: folded})
+		for _, ch := range sec.Channels {
+			// A folded section still lists its unread channels and the open
+			// one, as Slack does, so folding never hides news.
+			if folded && ch.Unread == 0 && !(m.view.kind == entryChannel && m.view.path == ch.Path) {
+				continue
+			}
+			m.side = append(m.side, sideRow{kind: entryChannel, label: "# " + ch.Name, path: ch.Path, unread: ch.Unread})
 		}
-		if n.Collapsed {
-			row.unread += unreadBelow(n)
-		}
-		m.side = append(m.side, row)
 	}
 	var open tea.Cmd
 	if !m.opened && m.listed {
@@ -763,22 +766,13 @@ func (m *Model) rowOf(kind entryKind, path string) int {
 	return 0
 }
 
-// openView shows v in the main pane, unfolding the tree down to a channel so
-// its row is visible, and moves the sidebar cursor to it.
+// openView shows v in the main pane and moves the sidebar cursor to it. A
+// channel in a folded section stays listed while it is open.
 func (m *Model) openView(v view) tea.Cmd {
-	var save tea.Cmd
-	if v.kind == entryChannel {
-		for _, p := range ancestors(v.path) {
-			if m.folded[p] {
-				delete(m.folded, p)
-				save = m.saveState()
-			}
-		}
-	}
 	m.view, m.opened = v, true
 	m.rebuildSide()
 	m.sideCur = m.rowOf(v.kind, v.path)
-	return tea.Batch(save, m.loadItems(false))
+	return m.loadItems(false)
 }
 
 // key applies one key press. Insert mode hands keys to the composer, and the
@@ -906,9 +900,9 @@ func (m *Model) open() tea.Cmd {
 	return nil
 }
 
-// fold toggles the sidebar entry under the cursor. On a leaf channel it
-// folds the group the channel sits in, as vim's za closes the fold around
-// the cursor, and moves the cursor to that group.
+// fold toggles the section under the cursor. On a channel it folds the
+// section the channel sits in, as vim's za closes the fold around the
+// cursor, and moves the cursor to that section's header.
 func (m *Model) fold() tea.Cmd {
 	if m.sideCur >= len(m.side) {
 		return nil
@@ -918,14 +912,10 @@ func (m *Model) fold() tea.Cmd {
 	case r.foldable:
 		return m.toggleFold(r.path)
 	case r.kind == entryChannel:
-		up := ancestors(r.path)
-		if len(up) == 0 {
-			return nil
-		}
-		parent := up[len(up)-1]
+		parent := sectionOf(r.path)
 		cmd := m.toggleFold(parent)
 		for i, row := range m.side {
-			if row.path == parent && row.kind != entryHeading {
+			if row.path == parent && row.kind == entryGroup {
 				m.sideCur = i
 			}
 		}
@@ -944,10 +934,10 @@ func (m *Model) toggleFold(path string) tea.Cmd {
 	return m.saveState()
 }
 
-// jumpUnread opens the next (dir 1) or previous (dir -1) channel in tree
-// order that has unread messages, wrapping around, folded groups included.
+// jumpUnread opens the next (dir 1) or previous (dir -1) channel in sidebar
+// order that has unread messages, wrapping around, folded sections included.
 func (m *Model) jumpUnread(dir int) tea.Cmd {
-	order := channelOrder(buildTree(m.channels, nil), nil)
+	order := channelOrder(buildSections(m.channels))
 	n := len(order)
 	pos := -1
 	if dir < 0 {
@@ -1009,7 +999,7 @@ func (m *Model) moveBy(delta int) tea.Cmd {
 		m.sideCur = next
 		r := m.side[next]
 		if r.kind == entryGroup || r.view() == m.view {
-			return nil // a group only folds; it opens no view
+			return nil // a section header only folds; it opens no view
 		}
 		m.view = r.view()
 		return m.loadItems(false)

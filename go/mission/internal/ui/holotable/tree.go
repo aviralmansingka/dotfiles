@@ -7,107 +7,107 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-// treeNode is one path segment of the channel tree. A node is a channel when
-// a channel has exactly its path; it may also have children, so `m` and
-// `m/dotfiles` can both be channels. Collapsed is the fold state; flatten
-// hides a collapsed node's subtree.
-type treeNode struct {
-	Name      string
-	Path      string
-	Channel   bool
-	Unread    int64
-	Collapsed bool
-	Children  []*treeNode
+// channelsSection is the fold key of the "Channels" section, which holds
+// every channel that is not a mission channel. No channel path starts with
+// #, so it never collides with a repo section's key.
+const channelsSection = "#channels"
+
+// section is one Slack-style sidebar section. "Channels" holds the ordinary
+// channels; each repo gets a section of its own, named after the repo, that
+// holds its mission channels. Key is the fold key saved in holotable.json:
+// "#channels", or "m/<repo>" for a repo section.
+type section struct {
+	Key      string
+	Name     string
+	Channels []sectionChannel
 }
 
-// buildTree nests every segment of every channel path. Siblings are sorted by
-// name at each level, so a node's children always sit directly below it. A
-// node with children whose path is in folded starts collapsed.
-func buildTree(channels []bus.Channel, folded map[string]bool) []*treeNode {
-	root := &treeNode{}
+// sectionChannel is one channel row: its path and the name shown after #.
+type sectionChannel struct {
+	Path   string
+	Name   string
+	Unread int64
+}
+
+// missionParts splits a mission channel path m/<repo>/<rest> into the repo
+// and the name shown under the repo's section. m/<repo>/<slug>/x shows as
+// <slug>/x, and the channel m/<repo> itself shows as <repo>.
+func missionParts(path string) (repo, name string, ok bool) {
+	segs := strings.SplitN(path, "/", 3)
+	if len(segs) < 2 || segs[0] != "m" || segs[1] == "" {
+		return "", "", false
+	}
+	if len(segs) == 2 || segs[2] == "" {
+		return segs[1], segs[1], true
+	}
+	return segs[1], segs[2], true
+}
+
+// channelName is the name a channel shows after #: the part under its repo
+// for a mission channel, else the whole path.
+func channelName(path string) string {
+	if _, name, ok := missionParts(path); ok {
+		return name
+	}
+	return path
+}
+
+// buildSections groups channels into the Channels section, first, and one
+// section per repo, in repo order. Channels sort by name inside a section.
+// An empty Channels section is left out.
+func buildSections(channels []bus.Channel) []section {
+	general := section{Key: channelsSection, Name: "Channels"}
+	repos := map[string]*section{}
 	for _, ch := range channels {
-		n := root
-		segs := strings.Split(ch.Path, "/")
-		for i, seg := range segs {
-			var next *treeNode
-			for _, c := range n.Children {
-				if c.Name == seg {
-					next = c
-					break
-				}
+		repo, name, ok := missionParts(ch.Path)
+		if !ok {
+			general.Channels = append(general.Channels, sectionChannel{Path: ch.Path, Name: ch.Path, Unread: ch.Unread})
+			continue
+		}
+		sec := repos[repo]
+		if sec == nil {
+			sec = &section{Key: "m/" + repo, Name: repo}
+			repos[repo] = sec
+		}
+		sec.Channels = append(sec.Channels, sectionChannel{Path: ch.Path, Name: name, Unread: ch.Unread})
+	}
+	var out []section
+	if len(general.Channels) > 0 {
+		out = append(out, general)
+	}
+	names := make([]string, 0, len(repos))
+	for name := range repos {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		out = append(out, *repos[name])
+	}
+	for i := range out {
+		chs := out[i].Channels
+		sort.SliceStable(chs, func(a, b int) bool {
+			if chs[a].Name != chs[b].Name {
+				return chs[a].Name < chs[b].Name
 			}
-			if next == nil {
-				next = &treeNode{Name: seg, Path: strings.Join(segs[:i+1], "/")}
-				n.Children = append(n.Children, next)
-			}
-			n = next
-		}
-		n.Channel, n.Unread = true, ch.Unread
-	}
-	sortTree(root.Children)
-	var fold func([]*treeNode)
-	fold = func(nodes []*treeNode) {
-		for _, n := range nodes {
-			n.Collapsed = folded[n.Path] && len(n.Children) > 0
-			fold(n.Children)
-		}
-	}
-	fold(root.Children)
-	return root.Children
-}
-
-// unreadBelow sums the unread counts of n's descendants, which a folded node
-// shows in place of its hidden rows.
-func unreadBelow(n *treeNode) int64 {
-	var sum int64
-	for _, c := range n.Children {
-		sum += c.Unread + unreadBelow(c)
-	}
-	return sum
-}
-
-// channelOrder lists every channel in tree order, folded or not.
-func channelOrder(nodes []*treeNode, out []*treeNode) []*treeNode {
-	for _, n := range nodes {
-		if n.Channel {
-			out = append(out, n)
-		}
-		out = channelOrder(n.Children, out)
+			return chs[a].Path < chs[b].Path
+		})
 	}
 	return out
 }
 
-// ancestors lists the paths above p, outermost first: a/b/c gives a, a/b.
-func ancestors(p string) []string {
-	var out []string
-	for i := range len(p) {
-		if p[i] == '/' {
-			out = append(out, p[:i])
-		}
+// sectionOf is the fold key of the section a channel sits in.
+func sectionOf(path string) string {
+	if repo, _, ok := missionParts(path); ok {
+		return "m/" + repo
 	}
-	return out
+	return channelsSection
 }
 
-func sortTree(nodes []*treeNode) {
-	sort.Slice(nodes, func(i, j int) bool { return nodes[i].Name < nodes[j].Name })
-	for _, n := range nodes {
-		sortTree(n.Children)
-	}
-}
-
-// treeRow is one visible tree line at its depth.
-type treeRow struct {
-	depth int
-	node  *treeNode
-}
-
-// flatten lists the visible rows depth first; a collapsed node hides its children.
-func flatten(nodes []*treeNode, depth int, out []treeRow) []treeRow {
-	for _, n := range nodes {
-		out = append(out, treeRow{depth, n})
-		if !n.Collapsed {
-			out = flatten(n.Children, depth+1, out)
-		}
+// channelOrder lists every channel in sidebar order, folded sections included.
+func channelOrder(secs []section) []sectionChannel {
+	var out []sectionChannel
+	for _, s := range secs {
+		out = append(out, s.Channels...)
 	}
 	return out
 }

@@ -136,13 +136,14 @@ func assertFrame(t *testing.T, m *Model, w, h int) []string {
 	return strings.Split(ansi.Strip(out), "\n")
 }
 
-// sidebarRows is the sidebar column of a plain frame, borders removed.
+// sidebarRows is the sidebar column of a plain frame, less its one-column
+// left margin and trailing blanks.
 func sidebarRows(m *Model) []string {
 	sideW, _, _ := m.columns()
 	var out []string
-	for _, row := range plain(m)[1 : m.height-2] {
+	for _, row := range plain(m)[:m.height-1] {
 		cells := []rune(row)
-		out = append(out, strings.TrimRight(string(cells[2:sideW-2]), " "))
+		out = append(out, strings.TrimRight(string(cells[1:sideW]), " "))
 	}
 	return out
 }
@@ -206,13 +207,16 @@ func TestSeedDemoThroughThePort(t *testing.T) {
 func TestLayoutRegionsAndStatusBar(t *testing.T) {
 	m := seeded(t, 120, 40)
 	rows := assertFrame(t, m, 120, 40)
-	for _, want := range []string{"Holotable", "#general · 4 threads"} {
+	for _, want := range []string{"holotable", "# general"} {
 		if !strings.Contains(rows[0], want) {
-			t.Fatalf("top border %q lacks %q", rows[0], want)
+			t.Fatalf("header row %q lacks %q", rows[0], want)
 		}
 	}
+	if !strings.Contains(rows[1], "● aviral") || !strings.Contains(rows[1], "5 threads · 9 messages") {
+		t.Fatalf("second row %q: want the actor and the channel's counts", rows[1])
+	}
 	frame := strings.Join(rows, "\n")
-	for _, want := range []string{"Inbox", "Activity", "CHANNELS", "# general", "# commander", "dotfiles/", "# bus-store", "# holotable-com"} {
+	for _, want := range []string{"@ Inbox", "≡ Activity", "▾ Channels", "# general", "# commander", "▾ dotfiles", "# bus-store", "# holotable-comms"} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("sidebar lacks %q:\n%s", want, frame)
 		}
@@ -220,7 +224,7 @@ func TestLayoutRegionsAndStatusBar(t *testing.T) {
 	if !strings.Contains(frame, "Weekly: two missions active") {
 		t.Fatalf("main pane lacks the newest #general thread:\n%s", frame)
 	}
-	if composer := rows[len(rows)-3]; !strings.Contains(composer, "press i to write") {
+	if composer := rows[len(rows)-3]; !strings.Contains(composer, "│ Message #general") {
 		t.Fatalf("composer row missing above the bottom border: %q", composer)
 	}
 	status := rows[len(rows)-1]
@@ -229,7 +233,7 @@ func TestLayoutRegionsAndStatusBar(t *testing.T) {
 			t.Fatalf("status bar %q lacks %q", status, want)
 		}
 	}
-	if strings.Contains(frame, "Thread ·") {
+	if strings.Contains(frame, "q close") {
 		t.Fatal("thread pane is open before it is toggled")
 	}
 }
@@ -246,7 +250,7 @@ func TestInsertModeUsesTheComposer(t *testing.T) {
 	if got := m.composer.Value(); got != "qjk" {
 		t.Fatalf("composer holds %q, want the typed text", got)
 	}
-	if !strings.Contains(strings.Join(plain(m), "\n"), "› qjk") {
+	if !strings.Contains(plain(m)[m.height-3], "│ qjk") {
 		t.Fatal("composer text is not drawn")
 	}
 	press(m, "esc")
@@ -285,16 +289,16 @@ func TestThreadPaneToggle(t *testing.T) {
 	m := seeded(t, 120, 40)
 	press(m, "t")
 	frame := strings.Join(assertFrame(t, m, 120, 40), "\n")
-	if !m.threadOpen || !strings.Contains(frame, "Thread · 0 replies") {
+	if !m.threadOpen || !strings.Contains(frame, "Thread") || !strings.Contains(frame, "# general · 0 replies") {
 		t.Fatalf("t did not open the thread pane:\n%s", frame)
 	}
 	press(m, "k") // the labels reminder, with two replies
 	frame = strings.Join(plain(m), "\n")
-	if !strings.Contains(frame, "Thread · 2 replies") || !strings.Contains(frame, "Same for holotable.") {
+	if !strings.Contains(frame, "# general · 2 replies") || !strings.Contains(frame, "Same for holotable.") {
 		t.Fatalf("thread pane does not follow the selection:\n%s", frame)
 	}
 	press(m, "t")
-	if m.threadOpen || strings.Contains(strings.Join(plain(m), "\n"), "Thread ·") {
+	if m.threadOpen || strings.Contains(strings.Join(plain(m), "\n"), "q close") {
 		t.Fatal("t did not close the thread pane")
 	}
 	press(m, "enter")
@@ -314,7 +318,7 @@ func TestThreadLabelsAreNotTruncated(t *testing.T) {
 	// #m/dotfiles/bus-store, S01 thread: its last reply is a decision.
 	press(m, "ctrl+h", "G", "k", "enter", "gg", "jj", "enter", "G")
 	frame := strings.Join(assertFrame(t, m, 80, 24), "\n")
-	if !strings.Contains(frame, "◆ decision S01") {
+	if !regexp.MustCompile(`◆ decision +S01`).MatchString(frame) {
 		t.Fatalf("decision label is not whole in the thread pane:\n%s", frame)
 	}
 	if strings.Contains(frame, "◆ de…") {
@@ -388,8 +392,12 @@ func TestMovementWithinPanes(t *testing.T) {
 		t.Fatalf("j in the sidebar opened %s", m.Location())
 	}
 	press(m, "j")
+	if m.Location() != "activity" || m.side[m.sideCur].label != "Channels" {
+		t.Fatalf("j onto the Channels section header opened %s", m.Location())
+	}
+	press(m, "j")
 	if m.Location() != "#commander" {
-		t.Fatalf("j past the CHANNELS heading opened %s", m.Location())
+		t.Fatalf("j past the Channels header opened %s", m.Location())
 	}
 	press(m, "G")
 	if m.Location() != "#m/dotfiles/holotable-comms" || !strings.Contains(statusRow(m), "#m/dotfiles/holotable-comms") {
@@ -477,10 +485,10 @@ func TestEveryBindingIsReachable(t *testing.T) {
 	}
 }
 
-func TestChannelTreeNestsEverySegment(t *testing.T) {
+func TestSidebarSections(t *testing.T) {
 	s := tempStore(t)
 	ctx := context.Background()
-	paths := []string{"m/dotfiles/gamma", "a/b/c/d/e", "m/dotfiles/beta/s01", "general", "m/dotfiles/alpha", "m/dotfiles"}
+	paths := []string{"m/dotfiles/gamma", "a/b/c/d/e", "m/dotfiles/beta/s01", "general", "m/dotfiles/alpha", "m/zeta/one", "m/dotfiles"}
 	for _, p := range paths {
 		if err := s.CreateChannel(ctx, p, false, "aviral"); err != nil {
 			t.Fatal(err)
@@ -489,35 +497,45 @@ func TestChannelTreeNestsEverySegment(t *testing.T) {
 	m := open(t, s, "aviral", 120, 40)
 	got := strings.Join(sidebarRows(m), "\n")
 	want := strings.Join([]string{
-		" Inbox",
-		" Activity",
+		"holotable",
+		"● aviral",
+		strings.Repeat("─", 29),
+		" @ Inbox",
+		" ≡ Activity",
 		"",
-		" CHANNELS",
-		" ▾ a/",
-		"   ▾ b/",
-		"     ▾ c/",
-		"       ▾ d/",
-		"         # e",
-		"▌# general",
-		" ▾ m/",
-		"   ▾ # dotfiles",
-		"     # alpha",
-		"     ▾ beta/",
-		"       # s01",
-		"     # gamma",
+		"▾ Channels",
+		"  # a/b/c/d/e",
+		"  # general",
+		"",
+		"▾ dotfiles",
+		"  # alpha",
+		"  # beta/s01",
+		"  # dotfiles",
+		"  # gamma",
+		"",
+		"▾ zeta",
+		"  # one",
 	}, "\n")
 	if !strings.HasPrefix(got, want) {
-		t.Fatalf("tree:\n%s\nwant:\n%s", got, want)
+		t.Fatalf("sidebar:\n%s\nwant:\n%s", got, want)
 	}
-	// Folding a node hides exactly its subtree.
-	nodes := buildTree([]bus.Channel{{Path: "m/dotfiles/alpha"}, {Path: "m/dotfiles/beta/s01"}, {Path: "m/dotfiles/gamma"}, {Path: "m/x"}}, nil)
-	nodes[0].Children[0].Children[1].Collapsed = true // beta
+	// No path node: neither m/ nor dotfiles/ is a row.
+	for _, r := range m.side {
+		if strings.HasSuffix(r.label, "/") || r.label == "m" {
+			t.Fatalf("a path node %q is in the sidebar", r.label)
+		}
+	}
+	secs := buildSections([]bus.Channel{{Path: "m/dotfiles/alpha"}, {Path: "m/dotfiles/beta/s01/x"}, {Path: "ops"}, {Path: "m/aa/z"}})
 	var names []string
-	for _, r := range flatten(nodes, 0, nil) {
-		names = append(names, r.node.Path)
+	for _, sec := range secs {
+		var chs []string
+		for _, c := range sec.Channels {
+			chs = append(chs, c.Name)
+		}
+		names = append(names, sec.Key+"="+sec.Name+":"+strings.Join(chs, ","))
 	}
-	if strings.Join(names, " ") != "m m/dotfiles m/dotfiles/alpha m/dotfiles/beta m/dotfiles/gamma m/x" {
-		t.Fatalf("folded flatten: %v", names)
+	if g := strings.Join(names, " "); g != "#channels=Channels:ops m/aa=aa:z m/dotfiles=dotfiles:alpha,beta/s01/x" {
+		t.Fatalf("sections: %s", g)
 	}
 }
 
@@ -526,7 +544,9 @@ func TestUnreadCountsSurviveLongNamesAt80x24(t *testing.T) {
 	ctx := context.Background()
 	long := "m/dotfiles/a-very-long-channel-name-for-the-sidebar"
 	for i := 0; i < 12; i++ {
-		if _, err := s.Post(ctx, bus.PostInput{Channel: long, Author: "aviral/captain", Text: "hello"}); err != nil {
+		// Alternating authors make one group each, so not all fit on screen.
+		author := []string{"aviral/captain", "aviral/trooper"}[i%2]
+		if _, err := s.Post(ctx, bus.PostInput{Channel: long, Author: author, Text: "hello"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -537,7 +557,7 @@ func TestUnreadCountsSurviveLongNamesAt80x24(t *testing.T) {
 		if strings.Contains(row, "# a-v") {
 			found = true
 			// Only the rows on screen count as seen, so some stay unread.
-			if !strings.Contains(row, "…") || !regexp.MustCompile(` \d+$`).MatchString(row) {
+			if !regexp.MustCompile(`… +\d+$`).MatchString(row) {
 				t.Fatalf("long channel row %q: want the name truncated and the count whole", row)
 			}
 		}
@@ -574,7 +594,7 @@ func TestResizeTo80x24(t *testing.T) {
 	for _, script := range [][]string{nil, {"t"}, {"ctrl+h"}, {"G"}, {"t", "enter"}, {"i"}} {
 		press(m, script...)
 		rows := assertFrame(t, m, 80, 24)
-		if !strings.HasPrefix(rows[0], "╭") || !strings.HasPrefix(rows[22], "╰") {
+		if !strings.HasPrefix(rows[0], " holotable") || !strings.Contains(rows[22], "╰") || !strings.Contains(rows[20], "╭") {
 			t.Fatalf("80x24 %v: frame borders broken:\n%s", script, strings.Join(rows, "\n"))
 		}
 		if !strings.Contains(rows[23], "as aviral") || !strings.Contains(rows[23], "? help") {
@@ -659,37 +679,37 @@ func TestAnswersClearOnlyTheirOwnError(t *testing.T) {
 	}
 }
 
-// TestHeadersKeepTimeAndRepliesAt80 opens the thread pane at 80 columns: the
-// main pane's headers keep the time and the reply count whole and truncate
-// the author instead.
+// TestHeadersKeepTimeAndRepliesAt80 opens the thread pane at 80 columns:
+// the main pane's headers keep the time whole and shorten the author
+// instead, and the thread summaries keep their reply count whole.
 func TestHeadersKeepTimeAndRepliesAt80(t *testing.T) {
 	m := seeded(t, 80, 24)
 	press(m, "ctrl+h", "G", "enter", "t") // #m/dotfiles/holotable-comms
 	rows := assertFrame(t, m, 80, 24)
-	_, mainW, _ := m.columns()
-	sideW, _, _ := m.columns()
-	clock := regexp.MustCompile(`\d\d:\d\d`)
-	found, cut := 0, 0 // headers with a reply count, and those with a cut author
-	for _, row := range rows[1 : len(rows)-5] {
+	sideW, mainW, _ := m.columns()
+	clock := regexp.MustCompile(`\d\d:\d\d$`)
+	avatar := regexp.MustCompile(`^ [A-Z]{2} +\S`)
+	headers, cut, counts := 0, 0, 0
+	for _, row := range rows[headRows : len(rows)-1-composerRows] {
 		cells := []rune(row)
-		cell := string(cells[sideW : sideW+mainW])
-		if !clock.MatchString(cell) && !strings.Contains(cell, "↳") {
-			continue
-		}
-		if !clock.MatchString(cell) {
-			t.Fatalf("header lost its time: %q", cell)
-		}
-		if strings.Contains(cell, "↳") {
-			found++
-			if !regexp.MustCompile(`↳ \d+`).MatchString(cell) {
-				t.Fatalf("reply count truncated: %q", cell)
+		cell := strings.TrimRight(string(cells[sideW:sideW+mainW]), " ")
+		if avatar.MatchString(cell) {
+			headers++
+			if !clock.MatchString(cell) {
+				t.Fatalf("header lost its time: %q", cell)
 			}
-			if strings.Contains(cell, "…") {
+			if strings.Contains(cell, "…") || !strings.Contains(cell, " via ") {
 				cut++
 			}
 		}
+		if strings.Contains(cell, "repl") {
+			if !regexp.MustCompile(`\d+ repl(y|ies)`).MatchString(cell) {
+				t.Fatalf("reply count truncated: %q", cell)
+			}
+			counts++
+		}
 	}
-	if found == 0 || cut == 0 {
-		t.Fatalf("want headers with reply counts and a truncated author:\n%s", strings.Join(rows, "\n"))
+	if headers == 0 || cut == 0 || counts == 0 {
+		t.Fatalf("want headers, a shortened author, and reply counts:\n%s", strings.Join(rows, "\n"))
 	}
 }

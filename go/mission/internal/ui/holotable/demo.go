@@ -102,6 +102,7 @@ var demoScript = []demoPost{
 	{author: capBS, re: "merge", text: "Nothing blocking. The judge approved S03 with one nit, fixed."},
 	{author: cmdr, re: "merge", text: "Merging after the tape renders. @aviral say if you want to watch it first.", labels: decision("")},
 	{author: trpHT, channel: "general", text: "The holotable shell is up on the demo store. Tape coming."},
+	{author: trpHT, channel: "general", text: "Tape is up: the s01 GIF shows the layout at 80x24 and 160x45."},
 	{author: judgBS, channel: chBS, text: "Judge summary for @aviral: S01 to S03 approved, three decisions recorded."},
 	{author: human, re: "frame", quote: "fit", text: "Looks right. Keep the colours quiet."},
 	{author: cmdr, channel: "general", text: "Weekly: two missions active. Each mission channel keeps its own decision log; filter on kind=decision."},

@@ -31,7 +31,7 @@ Enter
 Sleep 2s
 Screenshot tapes/out/holotable-s01-main.png
 
-# Walk the #general threads, then open one in the thread pane.
+# Walk the #general messages, then open one in the thread flyout.
 Type "k"
 Sleep 400ms
 Type "k"
@@ -45,7 +45,7 @@ Sleep 600ms
 Tab
 Sleep 600ms
 
-# In the sidebar, j walks the channels and opens each one.
+# In the sidebar, j and k walk the sections' channels and open each one.
 Type "G"
 Sleep 800ms
 Type "k"

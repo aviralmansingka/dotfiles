@@ -34,7 +34,8 @@ func StatePath() (string, error) {
 
 // actorState is one actor's saved UI state. Later steps add fields here.
 type actorState struct {
-	// Folded lists the channel tree paths shown folded, in path order.
+	// Folded lists the folded sidebar sections by key ("#channels" or
+	// "m/<repo>"), in order.
 	Folded []string `json:"folded"`
 }
 
