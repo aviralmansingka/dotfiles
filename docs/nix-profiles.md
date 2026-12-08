@@ -374,27 +374,20 @@ built by it.
 | `nix/packages` | `pi`, `bao-exec`, `web-fetch` |
 | `nix/pkgs` | in-repo tools: `rataflow-view`, `tb-vim`, `tasktrace`, `playwright-mcp` |
 
-## Checks: baselines and layers
+## Checks: layers, and seeing what a change deploys
 
-Two offline checks hold the outputs and layers in place. Both evaluate the
-flake and build nothing; the CI `nix-tests` job runs them.
+The layer suite holds the outputs and layers to rules that do not change when
+a package is added: every output evaluates, the devbox and fleet carry nothing
+of the control plane, live hosts link into their checkout. It evaluates the
+flake and builds nothing; the CI `nix-tests` job runs it.
 
-**Baselines.** `scripts/nix-profile-dump` evaluates every output in one
-`nix eval` and prints, per output, its packages, systemd user units and their
-`WantedBy`, launchd agents, sops secrets, session variables, PATH and home
-files, with store hashes normalised.
-
-- `scripts/nix-profile-dump --check tests/nix-baseline` compares every output
-  the flake has with its baseline plus `tests/nix-baseline/approved-deltas.json`.
-  An unapproved difference, a missing or unused baseline, or a stale approved
-  delta fails it.
-- The baselines keep the names they were taken under: `remote.json` is the
-  homelab's and `remote-devbox.json` the devbox's (their deltas name them with
-  `"from"`), beside `fleet.json` and `macbook.json`.
-- A change to what an output deploys (a package, unit, variable, or a new file
-  under a linked tree such as `pi/.pi/agent`) updates the baseline with
-  `scripts/nix-profile-dump --write tests/nix-baseline` or approves the delta,
-  in the same change.
+The migration-era profile baselines (`tests/nix-baseline`, a snapshot every
+change had to re-approve) are retired. To see what a change deploys, diff the
+dump by hand: `scripts/nix-profile-dump` evaluates every output and prints,
+per output, its packages, systemd user units and their `WantedBy`, launchd
+agents, sops secrets, session variables, PATH and home files, with store hashes
+normalised. `scripts/nix-profile-dump --write DIR` before a change and
+`--check DIR` after it shows the difference; nothing in CI requires it.
 
 **Layers.** `scripts/test-nix-layers.sh [mode...]` runs every mode with no
 argument (CI adds `STRICT=1`, which fails instead of skipping when nix, jq or uv
@@ -403,7 +396,7 @@ is missing). `docs/ci-tests/nix-layers.md` has the full list.
 | Mode | Holds |
 | --- | --- |
 | `core` | every output evaluates on its own system, the Mac included; core alone declares no unit, agent, secret or host path; core's packages are in every output |
-| `layers` | the homelab equals its baseline plus the approved deltas; the devbox is the homelab minus the control-plane packages, with no OpenBao, provisioning or semianalysis unit and no `WantedBy`; the homelab starts the Pi daemons |
+| `layers` | the devbox is the homelab minus the control-plane packages, with no OpenBao, provisioning or semianalysis unit and no `WantedBy`; the homelab starts the Pi daemons |
 | `fleet` | only Rex's two units, no package outside core + linux + fleet, no sops secret, no CUDA path, Rex on `127.0.0.1:7297` behind `tailscale serve` on 443 |
 | `pi` | one Pi per output, the `nix/packages/pi` build (keyed where a KV path is set), settings as activation copies |
 | `links` | live links into each checkout, store links on the fleet, the link sets per output, web-fetch on the fleet, terminal-browser nowhere, the SSH rewrite on live hosts only |

@@ -14,7 +14,7 @@ This document explains the CI workflow, `.github/workflows/ci.yml`.
   `gh-dash/`, a root config, or a declared path changes.
 - `ops-tests` — runs only when files under `ops/` change.
 - `nix-tests` — runs only when `nix/`, `flake.nix`, `flake.lock`,
-  `tests/nix-baseline/`, `tests/stubs/`, `scripts/nix-profile-dump`, or a
+  `tests/stubs/`, `scripts/nix-profile-dump`, or a
   path `scripts/test-nix-layers.sh` declares changes.
 - `result` — always reports, with `if: !cancelled()`. Make it the
   required check; a skipped area job does not fail it, a failed one does.
@@ -49,8 +49,7 @@ CI discovers test files with `git ls-files` globs, never a written list
   `hashicorp/setup-terraform`); `TF_VALIDATE=1` stays off (it downloads
   providers).
 - `nix-tests`: installs Nix with flakes (`cachix/install-nix-action`) and
-  uv, runs `scripts/nix-profile-dump --check tests/nix-baseline`, then
-  every `scripts/test-nix-layers*` with `STRICT=1`. Evaluation only;
+  uv, then runs every `scripts/test-nix-layers*` with `STRICT=1`. Evaluation only;
   nothing is built.
 
 Self-wiring path headers: an entry declares its trigger paths in a

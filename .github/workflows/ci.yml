@@ -141,7 +141,7 @@ jobs:
                          'dependencies.json'
                          'systemd/*' 'launchd/*' 'gh-dash/*')
           ops_globs=('ops/*' '.github/workflows/ci.yml')
-          nix_globs=('nix/*' 'flake.nix' 'flake.lock' 'tests/nix-baseline/*'
+          nix_globs=('nix/*' 'flake.nix' 'flake.lock'
                      'tests/stubs/*' 'scripts/nix-profile-dump'
                      '.github/workflows/ci.yml')
           # declared_all holds every header-declared glob (fixed gates
@@ -578,12 +578,6 @@ jobs:
       # scripts/nix-profile-dump is a `uv run --script` entry.
       - name: Set up uv
         uses: astral-sh/setup-uv@v6
-
-      # Every output's dump against tests/nix-baseline + approved-deltas.json.
-      # Any change that moves what an output deploys must update the
-      # baselines (or approve the delta) in the same PR.
-      - name: Profile dump check (scripts/nix-profile-dump --check)
-        run: timeout 600 scripts/nix-profile-dump --check tests/nix-baseline
 
       - name: Nix layer suites (glob-discovered scripts/test-nix-layers*)
         run: |
