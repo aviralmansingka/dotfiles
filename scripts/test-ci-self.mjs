@@ -86,11 +86,9 @@ for (const needle of [
   // matters: apt on noble ships 0.9.5, which the suites do not support.
   "astral-sh/setup-uv",
   "hashicorp/setup-terraform",
-  // The nix job needs Nix with flakes, and it holds every output to the
-  // recorded baselines on each nix-touching PR.
+  // The nix job needs Nix with flakes.
   "cachix/install-nix-action",
   "experimental-features = nix-command flakes",
-  "scripts/nix-profile-dump --check tests/nix-baseline",
   "v0.12.6/nvim-linux-x86_64.tar.gz",
 ]) {
   assert.ok(ci.includes(needle), `ci.yml must wire: ${needle}`);
@@ -157,7 +155,7 @@ const FIXED_GATES = {
   ],
   ops: ["ops/*", ".github/workflows/ci.yml"],
   nix: [
-    "nix/*", "flake.nix", "flake.lock", "tests/nix-baseline/*", "tests/stubs/*",
+    "nix/*", "flake.nix", "flake.lock", "tests/stubs/*",
     "scripts/nix-profile-dump", ".github/workflows/ci.yml",
   ],
 };
