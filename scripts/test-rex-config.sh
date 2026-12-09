@@ -32,7 +32,7 @@ else
   fail "init.lua does not load cleanly: $(grep -E '^(error|Error)' <<<"$out" | head -3 | paste -sd' ')"
 fi
 
-for rule in pi claude codex-bare codex-args agy-bare agy-args; do
+for rule in pi claude codex-bare codex-resumed agy-bare; do
   if grep -qE "^  $rule( |$)" <<<"$out"; then
     pass "resume rule $rule is in force"
   else
@@ -53,5 +53,12 @@ for pair in "codex-bare:codex resume --last" "agy-bare:agy --continue"; do
     fail "$rule does not restart as: $run"
   fi
 done
+
+warnings=$(grep -E '^warning' <<<"$out")
+if [ -z "$warnings" ]; then
+  pass "init.lua loads with no warnings, so the Rex app shows no problems"
+else
+  fail "init.lua has warnings the Rex app shows as problems: $(head -2 <<<"$warnings" | paste -sd' ')"
+fi
 
 [ "$failures" -eq 0 ]

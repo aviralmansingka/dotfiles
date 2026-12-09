@@ -424,6 +424,8 @@ function M.setup(opts)
   }
 
   local function open_kinds()
+    local found = rex.exec({ "/bin/sh", "-c", 'command -v "$1" >/dev/null', "sh", bin[1] }, { env = env, timeout = 5 })
+    if found == nil or not found.ok then return {} end
     local result = rex.exec(argv("rex", "state"), { env = env, timeout = 5 })
     local kinds = {}
     if result ~= nil and result.ok then
