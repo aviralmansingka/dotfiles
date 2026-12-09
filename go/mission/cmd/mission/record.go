@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -73,6 +75,9 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 				}
 				a.Cwd = dir
 			}
+			if e := requireCommitted(*r, a.Cwd); e != nil {
+				return e
+			}
 		} else {
 			if len(evidence) == 0 {
 				return mission.Problem("usage", "completing an unclaimed step needs evidence: mission complete %s %s --evidence REF", r.Handle, stepID)
@@ -95,6 +100,9 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 			}
 			dir, e := s.checkoutDir(repo, req.Cwd)
 			if e != nil {
+				return e
+			}
+			if e := requireCommitted(*r, dir); e != nil {
 				return e
 			}
 			if a, e = s.startAttempt(r, st, mission.Attempt{Agent: actor, Execution: recordExecution, Cwd: dir}); e != nil {
@@ -166,6 +174,25 @@ func (s *App) addEvidence(r mission.Record, a mission.Attempt, refs []string) er
 		return e
 	}
 	return platform.AtomicWrite(p, []byte(text))
+}
+
+// requireCommitted refuses to complete an implementation step while its
+// checkout has uncommitted changes: the checks would pass on work that no
+// commit holds, and the branch would not carry the step. A cwd that is not a
+// git checkout has nothing to commit.
+func requireCommitted(r mission.Record, cwd string) error {
+	if r.Mission.Kind != "implementation" || cwd == "" {
+		return nil
+	}
+	out, e := exec.Command("git", "-C", cwd, "status", "--porcelain").Output()
+	if e != nil || len(bytes.TrimSpace(out)) == 0 {
+		return nil
+	}
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	if len(lines) > 10 {
+		lines = append(lines[:10], fmt.Sprintf("… and %d more", len(lines)-10))
+	}
+	return mission.Problem("uncommitted_changes", "%s has uncommitted changes; commit them on the mission branch, then complete again:\n%s", cwd, strings.Join(lines, "\n"))
 }
 
 func missingBefore(r mission.Record, id string) error {

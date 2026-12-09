@@ -227,5 +227,5 @@ func (s *App) resumeMessage(r mission.Record, current, prev mission.Attempt) str
 }
 
 func finishBlock(h, step, artifact string) string {
-	return fmt.Sprintf("\n## Finish\nWrite the step's result to %s.\nWhen it is ready, run:\n  mission complete %s %s\nThe step completes only when its required checks pass; a failed check keeps your claim, so fix the cause and run it again. If you cannot finish, run:\n  mission fail %s %s --note \"why\"\n", artifact, h, step, h, step)
+	return fmt.Sprintf("\n## Finish\nWrite the step's result to %s.\nWhen it is ready, commit your changes on the branch, then run:\n  mission complete %s %s\nThe step completes only when its changes are committed and its required checks pass; a failed check keeps your claim, so fix the cause and run it again. If you cannot finish, run:\n  mission fail %s %s --note \"why\"\n", artifact, h, step, h, step)
 }

@@ -139,7 +139,9 @@ mission complete dotfiles/session-progress S02 \
 and completes the step only if every required check passes. `--evidence` adds
 each reference to the step's artifact. A failed required check refuses the
 completion, logs the failure on the run, and keeps the claim: fix the cause and
-run `complete` again. Without a claim, `complete` is the owner's direct path; it
+run `complete` again. On an implementation step, `complete` first refuses with
+`uncommitted_changes` while the checkout has uncommitted or untracked files:
+commit the step's work on the mission branch, then complete. Without a claim, `complete` is the owner's direct path; it
 needs `--evidence` and runs the same checks. `mission fail STEP --note TEXT`
 ends the run and fails the step; `mission reopen STEP` makes it ready again.
 `mission release STEP` lets a claim go without a verdict.
