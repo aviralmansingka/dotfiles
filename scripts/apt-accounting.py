@@ -22,8 +22,6 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-# The 23 apt names S01 assigned to the remote profile. Two of them (`golang`,
-# `golang-go`) resolve to the same Nix package; the flake proves the store path.
 OWNED = (
     "bat",
     "fd-find",
@@ -61,8 +59,6 @@ class Rule:
         return re.fullmatch(self.pattern, name) is not None
 
 
-# Ordered rules: the first match wins. Reasons are short because the table is
-# read as evidence, not as prose.
 RULES = (
     Rule(
         "gpu",
@@ -137,9 +133,6 @@ RULES = (
     ),
 )
 
-# The base bucket is not a catch-all. The names above come from the stock image;
-# this file pins them, so a package that matches no specific rule AND is not in
-# the baseline fails the run instead of hiding in the last bucket.
 BASELINE_FILE = Path(__file__).with_name("apt-base-packages.txt")
 
 
@@ -195,8 +188,6 @@ def main() -> int:
     packages = sorted({line.strip() for line in raw.splitlines() if line.strip()})
 
     rows: list[tuple[str, str, str]] = []
-    # A name can be marked manual and still be absent from apt (apt keeps the
-    # mark after a removal), so the two sets are reported side by side.
     owned_present = [name for name in OWNED if name in packages]
     owned_absent = [name for name in OWNED if name not in packages]
     try:

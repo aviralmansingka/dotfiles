@@ -1,18 +1,3 @@
--- Push a phone notification when a program in any Rex session blocks.
---
--- Runs as a long-lived `rex do` script: it registers one handler and keeps
--- running, hearing every session, including ones created later. Install it
--- with the com.aviral.rex-notify launchd agent.
---
--- Delivery goes through ntfy. The topic is the secret: anyone who knows it can
--- publish to it, so it never lives in this file. It is read from
--- $REX_NTFY_TOPIC, or from ~/.local/state/rex-ntfy/topic (mode 600, outside
--- every repository). $REX_NTFY_SERVER overrides https://ntfy.sh for a
--- self-hosted server.
---
--- Only `blocked` and `error` states push, and only when a block's report
--- actually changes, so a status that re-reports the same message stays quiet.
-
 local home = os.getenv("HOME") or "/Users/aviral"
 local state_dir = home .. "/.local/state/rex-ntfy"
 
@@ -50,7 +35,6 @@ local function push(title, body, priority)
 	end
 end
 
--- The last report pushed per record id, so repeats stay quiet.
 local last_pushed = {}
 
 rex.on("terminal.program_status_changed", function(ctx, ev)

@@ -43,7 +43,6 @@ PER_PAGE = 20
 
 
 class Markdown(HTMLParser):
-    """Minimal HTML to markdown: headings, paragraphs, lists, links, images."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -54,14 +53,10 @@ class Markdown(HTMLParser):
         if tag in ("script", "style", "noscript"):
             self.skip += 1
         elif tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
-            # A heading cannot live inside link text; keep it inline there
             self.out.append(" " if self.href else "\n\n" + "#" * int(tag[1]) + " ")
         elif tag == "br":
             self.out.append("\n")
         elif tag in ("p", "div", "section", "tr"):
-            # Inside a link keep text inline: a blank line breaks the
-            # CommonMark link construct and the preview renders the
-            # brackets literally.
             self.out.append(" " if self.href else "\n\n")
         elif tag == "li":
             self.out.append(" " if self.href else "\n- ")
@@ -98,7 +93,7 @@ class Markdown(HTMLParser):
             self.out.append(data)
 
     def result(self):
-        text = re.sub(r"[ \t]+\n", "\n", "".join(self.out))  # MD009/MD012 noise
+        text = re.sub(r"[ \t]+\n", "\n", "".join(self.out))
         text = re.sub(r"\[ +", "[", text)
         text = re.sub(r" +\]\(", "](", text)
         return re.sub(r"\n{3,}", "\n\n", text).strip()
@@ -111,12 +106,11 @@ def log(msg):
     try:
         with open(LOG, "a") as f:
             f.write(line + "\n")
-    except OSError:  # e.g. --repair run off the sync host
+    except OSError:
         pass
 
 
 def cookie_source():
-    """Where the cookie comes from: the environment bao-exec fills, else the file."""
     if os.environ.get(COOKIE_ENV) is not None:
         return f"${COOKIE_ENV}"
     return COOKIE_FILE
@@ -153,7 +147,7 @@ def fetch(stream, cookie=None, tries=3):
                 time.sleep(15 * (attempt + 1))
                 continue
             return None, f"http {e.code}"
-        except Exception as e:  # network hiccup, retry
+        except Exception as e:
             time.sleep(5 * (attempt + 1))
             last = str(e)
     return None, "network"
@@ -181,8 +175,6 @@ def write_post(post, directory, stream):
     raw = post["content"]["rendered"]
     parser = Markdown()
     parser.feed(raw)
-    # Same conformance pipeline as --repair: one code path for new posts
-    # and existing files (whitespace, link text, emphasis, link collapse).
     body = conform(parser.result())
     title = html.unescape(re.sub(r"<[^>]+>", "", post["title"]["rendered"])).strip()
     date = post["date"][:10]
@@ -224,7 +216,6 @@ def sync(stream, directory, label):
 
 
 def last_unmatched_bracket(line):
-    """Index of the last '[' with no matching ']' on the line, else -1."""
     stack = []
     escaped = False
     for k, ch in enumerate(line):
@@ -240,13 +231,6 @@ def last_unmatched_bracket(line):
 
 
 def normalize_lines(lines):
-    """Mechanical markdown conformance fixes, skipping fenced code blocks.
-
-    - MD009: strip trailing spaces
-    - MD012: collapse runs of blank lines to one
-    - MD037: remove spaces inside emphasis markers ('** text **')
-    - MD039: remove spaces inside link text ('[ text ](url)')
-    """
     out, in_code = [], False
     for line in lines:
         if line.lstrip().startswith("```"):
@@ -257,16 +241,10 @@ def normalize_lines(lines):
             out.append(line)
             continue
         line = line.rstrip()
-        # MD039: spaces inside link text
         line = re.sub(r"\[\s+", "[", line)
         line = re.sub(r"\s+\]\(", "](", line)
-        # MD037: spaces inside emphasis markers. Only double markers
-        # ('** text **', '__ text __'): single '*'/'_' pairs are usually
-        # multiplication or math in this corpus, and the paired requirement
-        # spares math like '2 ** 3' that has no closing pair.
         line = re.sub(r"(\*\*|__) +(\S(?:[^*_\n]*\S)?) +\1", r"\1\2\1", line)
         out.append(line)
-    # MD012: collapse blank runs (outside nothing else changed them)
     collapsed, blank = [], False
     for line in out:
         is_blank = line.strip() == ""
@@ -278,13 +256,8 @@ def normalize_lines(lines):
 
 
 def collapse_links(lines):
-    """Collapse links written with newlines or blank lines inside the text.
-
-    CommonMark rejects a blank line inside link text, so viewers render
-    such constructs literally. This rewrites them back onto one line.
-    """
     out, i, in_code = [], 0, False
-    pending = None  # {"prefix", "texts", "start", "orig"} for an open link
+    pending = None
     while i < len(lines):
         line = lines[i]
         if not pending and line.lstrip().startswith("```"):
@@ -294,28 +267,24 @@ def collapse_links(lines):
             continue
         if pending is not None:
             if line.lstrip().startswith("```") or i - pending["start"] > 80:
-                out.extend(pending["orig"])  # not a link: restore raw lines
-                pending = None               # reprocess this line from the top
+                out.extend(pending["orig"])
+                pending = None
                 continue
-            if line.lstrip().startswith("#"):  # heading inside a pending link
+            if line.lstrip().startswith("#"):
                 if pending["empty_open"]:
-                    # card pattern: ']' alone opened the link, the heading is
-                    # card content; absorb it without the '#' markers
                     pending["orig"].append(line)
                     pending["texts"].append(line.lstrip().lstrip("#").strip())
                     i += 1
                     continue
-                out.extend(pending["orig"])  # a real heading is never link text
+                out.extend(pending["orig"])
                 pending = None
                 continue
-            if line.lstrip().startswith("]("):  # closer starts the line
+            if line.lstrip().startswith("]("):
                 pre, post = line.split("](", 1)
                 pending["texts"].append(pre)
                 text = " ".join(t.strip() for t in pending["texts"] if t.strip())
                 head = pending["prefix"] + text + "]("
                 if not in_code and post.rstrip().endswith("["):
-                    # same line opens the next link (chained anchors);
-                    # carry all raw lines so a later bail restores them
                     pending = {"prefix": head + post.rstrip(), "texts": [""],
                                "start": pending["start"],
                                "orig": pending["orig"] + [line],
@@ -331,11 +300,6 @@ def collapse_links(lines):
                 i += 1
                 continue
         k = last_unmatched_bracket(line) if not in_code else -1
-        # Only treat as a broken link opener when the unmatched '[' is at
-        # the start of the stripped line (e.g. '[ text') or at the end of
-        # the line (e.g. '](#a) ['). A mid-line unmatched '[' (table rows
-        # like '| [[name](url)') is a converter artifact; absorbing it
-        # would swallow following sections.
         if k >= 0 and (k == len(line) - 1 or line.lstrip().startswith("[")):
             pending = {"prefix": line[:k + 1], "texts": [line[k + 1:]],
                        "start": i, "orig": [line],
@@ -344,23 +308,21 @@ def collapse_links(lines):
             continue
         out.append(line)
         i += 1
-    if pending is not None:  # unclosed at EOF: restore raw lines
+    if pending is not None:
         out.extend(pending["orig"])
     return out
 
 
 def conform(text):
-    """Apply the full markdown conformance pipeline to converted text."""
     lines = normalize_lines(text.split("\n"))
     return "\n".join(collapse_links(lines))
 
 
 def repair_file(path):
-    """Bring one existing file up to the conformance pipeline (idempotent)."""
     with open(path) as f:
         raw = f.read()
     new_text = conform(raw)
-    if new_text == raw:  # content unchanged: no rewrite
+    if new_text == raw:
         return False
     with open(path, "w") as f:
         f.write(new_text)
@@ -402,8 +364,6 @@ def main():
                   "articles")
     if total == 0:
         log("sync: nothing new")
-    # Drift correction: the same conformance pipeline runs over the whole
-    # tree on every sync, so converter gaps and hand edits converge too.
     repair(vault)
     return 0
 

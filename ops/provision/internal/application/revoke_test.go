@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// TestRevokeTokensInvalidatesAlreadyIssuedTokens is the property revocation exists
-// for: a token that was handed out before the teardown stops working, and a token
-// belonging to another host is untouched.
 func TestRevokeTokensInvalidatesAlreadyIssuedTokens(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
@@ -53,10 +50,6 @@ func TestRevokeTokensInvalidatesAlreadyIssuedTokens(t *testing.T) {
 	}
 }
 
-// TestRevokeCredentialsDoesNotInvalidateIssuedTokens states the documented
-// asymmetry as a test: deleting the AppRole removes every SecretID and leaves an
-// already-issued token working. This is why the teardown has two credential steps
-// and why the docs say revoking an AppRole is not a revocation.
 func TestRevokeCredentialsDoesNotInvalidateIssuedTokens(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
@@ -78,8 +71,6 @@ func TestRevokeCredentialsDoesNotInvalidateIssuedTokens(t *testing.T) {
 	if names := h.Backend.RoleNames(); len(names) != 0 {
 		t.Fatalf("roles survived: %v", names)
 	}
-	// The point of the test: the issued token is still valid, because deleting an
-	// AppRole only stops future logins.
 	if tokens := h.Backend.Tokens(); len(tokens) != 1 || tokens[0] != issued {
 		t.Fatalf("issued tokens after RevokeCredentials = %v, want the token to survive; deleting an AppRole does not invalidate it", tokens)
 	}
@@ -88,8 +79,6 @@ func TestRevokeCredentialsDoesNotInvalidateIssuedTokens(t *testing.T) {
 	}
 }
 
-// TestRevokeTokensIsIdempotent proves a retried teardown re-runs the step without
-// error and reports nothing left to do.
 func TestRevokeTokensIsIdempotent(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
@@ -117,9 +106,6 @@ func TestRevokeTokensIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestRevokeTokensReportsWhatStayedWhenTheServerRefuses proves a partial revocation
-// is reported rather than reported as success: the count of tokens that still carry
-// the policy is what the teardown turns into an incomplete step.
 func TestRevokeTokensReportsWhatStayedWhenTheServerRefuses(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
@@ -144,9 +130,6 @@ func TestRevokeTokensReportsWhatStayedWhenTheServerRefuses(t *testing.T) {
 	}
 }
 
-// TestRevokeTokensRefusesWhenAccessorsCannotBeListed is the fail-closed half: if the
-// management token cannot list accessors, revocation cannot know what to revoke, so
-// it reports an error instead of claiming the host is cut off.
 func TestRevokeTokensRefusesWhenAccessorsCannotBeListed(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
@@ -163,9 +146,6 @@ func TestRevokeTokensRefusesWhenAccessorsCannotBeListed(t *testing.T) {
 	}
 }
 
-// TestRevokeCredentialsRefusesAnotherHostsRole keeps one host's teardown from
-// deleting another host's identity: the role name is derived from the host id, and
-// a claim that belongs elsewhere is refused by the backend.
 func TestRevokeCredentialsRefusesAnotherHostsRole(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
@@ -175,8 +155,6 @@ func TestRevokeCredentialsRefusesAnotherHostsRole(t *testing.T) {
 	if err := h.Service.AuthorizeHost(ctx, foreign); err != nil {
 		t.Fatalf("AuthorizeHost(host-0002): %v", err)
 	}
-	// A hostile or broken caller naming host-0001 must not be able to delete
-	// host-0002's role, so the roles must simply be different names.
 	own := authorizeRequest("host-0001", "canary-01")
 	if _, err := h.Service.RevokeCredentials(ctx, own); err != nil {
 		t.Fatalf("RevokeCredentials for a host that was never authorized: %v", err)
@@ -186,8 +164,6 @@ func TestRevokeCredentialsRefusesAnotherHostsRole(t *testing.T) {
 	}
 }
 
-// TestRevocationLogCarriesNoAccessorValue keeps the identifiers revocation works
-// on out of the log: the counts are reported, the accessor values are not.
 func TestRevocationLogCarriesNoAccessorValue(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
@@ -211,7 +187,6 @@ func TestRevocationLogCarriesNoAccessorValue(t *testing.T) {
 	}
 }
 
-// contains reports whether values holds want.
 func contains(values []string, want string) bool {
 	for _, value := range values {
 		if value == want {

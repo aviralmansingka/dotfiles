@@ -1,7 +1,3 @@
--- nvim/.config/nvim/lua/plugins/sidekick/last_session.lua
--- Tracks the most recently created or picker-selected named session so <C-.>
--- can jump straight back to it. Direct tool-toggle keymaps
--- Direct session toggles intentionally do not update this.
 local M = {}
 
 ---@type string|nil
@@ -18,8 +14,6 @@ function M.record(label, terminal_id)
   end
 end
 
---- Open the last active named session. With no record yet, fall back to
---- the cwd-scoped named-session picker so the keymap stays local by default.
 function M.open()
   if not M.label or M.label == "" then
     require("plugins.sidekick.cwd_picker").open()

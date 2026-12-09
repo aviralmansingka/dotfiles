@@ -1,4 +1,3 @@
--- nvim/.config/nvim/lua/plugins/sidekick/internal.lua
 local M = {}
 
 M.tool_urls = {
@@ -18,8 +17,6 @@ for rank, tool in ipairs(M.agent_order) do
   M.agent_rank[tool] = rank
 end
 
---- Env var passed to named agents so native tool integrations can keep
---- distinguishing named tools when Sidekick inspects their processes.
 M.named_env_var = "SIDEKICK_NAMED_SESSION"
 
 M.tool_is_proc_patterns = {
@@ -70,7 +67,6 @@ function M.command_to_shell(cmd)
   return table.concat(escaped, " ")
 end
 
---- Toggle a Sidekick tool session through the configured backend.
 ---@param name string
 ---@param focus boolean|nil
 ---@param terminal_id? string
@@ -80,7 +76,6 @@ function M.toggle_tool_session(name, focus, terminal_id)
   require("sidekick.cli").toggle({ name = name, focus = focus ~= false, filter = filter })
 end
 
---- Hide visible Sidekick terminals except an optional tool.
 ---@param except? string
 ---@return string|nil first hidden tool name
 function M.hide_tool_sessions(except)
@@ -110,8 +105,6 @@ function M.make_tool(cmd, cwd, url, extra)
   else
     out = { cmd = { cmd }, url = url }
   end
-  -- Unwrapped argv (executable + args) for backends that launch the
-  -- kind's canonical executable themselves and set cwd on the pane.
   out.raw_cmd = type(cmd) == "table" and vim.deepcopy(cmd) or { cmd }
   if extra then
     out = vim.tbl_deep_extend("force", out, extra)
@@ -119,8 +112,6 @@ function M.make_tool(cmd, cwd, url, extra)
   return out
 end
 
---- is_proc for a base tool: match the tool's cmd pattern, but reject any
---- proc carrying SIDEKICK_NAMED_SESSION (those belong to a named tool).
 ---@param pattern string vim regex matching the base tool's cmdline
 ---@return fun(self, proc): boolean
 function M.is_proc_base(pattern)
@@ -133,7 +124,6 @@ function M.is_proc_base(pattern)
   end
 end
 
---- is_proc for a named tool: match procs whose env var equals slug.
 ---@param slug string
 ---@return fun(self, proc): boolean
 function M.is_proc_named(slug)
@@ -142,9 +132,6 @@ function M.is_proc_named(slug)
   end
 end
 
---- Build the user-facing tool config for sidekick.config.cli.tools[<tool>].
---- Wires the base-pattern is_proc so default tool sessions don't collide
---- with named sessions in the cli picker.
 ---@param tool string
 function M.base_tool_config(tool)
   return M.make_tool(M.tool_commands[tool], nil, M.tool_urls[tool], {
@@ -152,8 +139,6 @@ function M.base_tool_config(tool)
   })
 end
 
---- Merge sk/cli/<base>.lua defaults (is_proc, mux_focus, etc.) into a dynamic tool entry.
---- Keys from `made` win so cmd/url from make_tool stay authoritative.
 ---@param base_tool_name string
 ---@param made table
 function M.merged_tool_config(base_tool_name, made)
@@ -185,7 +170,6 @@ function M.normalize_cwd(cwd)
   return expanded
 end
 
---- Build the spawn command for a named session.
 ---@param tool string
 ---@param slug string
 ---@return string[]

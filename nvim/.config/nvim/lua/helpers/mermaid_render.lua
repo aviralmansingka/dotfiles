@@ -1,26 +1,4 @@
--- Mermaid → ASCII/Unicode rendering: the `mmdflux` binary (float) and the
--- `grok-mermaid` engine (inline auto-render).
---
--- Reuses the treesitter fenced-code-block walk from helpers/markdown_ansi.lua
--- (content_node / language / visit pattern) but matches `mermaid` fences and
--- pipes the fence body to `mmdflux` (reads mermaid from stdin). Surfaces: the
--- on-demand Snacks float bound to `<leader>mm` (see plugins/markdown.lua) and
--- the inline auto-render below.
---
--- Why a `:terminal` float instead of parsing ANSI into nvim highlights:
--- mmdflux emits ANSI color for `classDef`/`linkStyle` (SGR, 256-color, possibly
--- truecolor). A :terminal buffer is a real terminal emulator that renders all
--- of that natively for free; reusing markdown_ansi.lua's SGR→highlight parser
--- would mean coupling to its mark-generation shape for a one-off float. The
--- terminal is the cleaner, higher-fidelity choice for the float surface.
---
--- The image path (Snacks Image + mmdc + ImageMagick) was prototyped and
--- rejected.
-
 local M = {}
-
--- Mirror of helpers/markdown_ansi.lua content_node / language helpers (kept
--- local so this helper stands alone without requiring markdown_ansi to load).
 
 local function language(node, buf)
   for child in node:iter_children() do
@@ -38,7 +16,6 @@ local function content_node(node)
   end
 end
 
----Find the `mermaid` fenced_code_block node containing 0-indexed buffer row `row`.
 ---@param buf integer
 ---@param row integer
 ---@return TSNode|nil
@@ -69,8 +46,6 @@ local function mermaid_fence_at(buf, row)
   return walk(root)
 end
 
----Extract the body text of a fenced_code_block (between the info string and the
----closing fence), mirroring markdown_ansi.lua's line-slice logic.
 ---@param buf integer
 ---@param node TSNode
 ---@return string|nil
@@ -84,8 +59,6 @@ local function fence_body(buf, node)
   return table.concat(lines, "\n")
 end
 
----On-demand: run mmdflux on the mermaid fence under the cursor and pop the
----ANSI/Unicode output in a Snacks terminal float (`<leader>mm`).
 function M.render_float()
   if vim.bo.filetype ~= "markdown" and vim.bo.filetype ~= "octo" then
     vim.notify("mermaid render: not a markdown buffer", vim.log.levels.INFO)
@@ -111,12 +84,6 @@ function M.render_float()
     return
   end
 
-  -- mmdflux renders at the graph's natural width: it has no --width flag
-  -- (`mmdflux --help` confirms) and ignores both COLUMNS env and tty winsize
-  -- when stdin is a pipe. So we do NOT pass COLUMNS (it was a no-op); only
-  -- TERM is preserved so color queries resolve. The float is sized to fit the
-  -- output up to the editor width, and `wrap = false` lets the user scroll
-  -- left/right (zl/zh) for diagrams wider than the window instead of wrapping.
   local result = vim
     .system({ "mmdflux" }, { stdin = body, text = true, env = { TERM = vim.env.TERM or "xterm-256color" } })
     :wait()
@@ -131,17 +98,9 @@ function M.render_float()
     return
   end
 
-  -- Hand the captured ANSI to a :terminal float so the terminal driver renders
-  -- SGR/256-color natively. vim.system already captured stdout; we re-emit it
-  -- through `cat` so the pty interprets the escapes (writing ANSI text directly
-  -- into a buffer does NOT get interpreted by the terminal emulator).
   local tmp = vim.fn.tempname()
   vim.fn.writefile(vim.split(out, "\n", { plain = true }), tmp)
 
-  -- Size the float to the diagram's natural width (strip ANSI SGR to measure
-  -- visible columns), capped at the editor width minus border room. Narrow
-  -- graphs get a narrow float; wide ones fill the editor and scroll via
-  -- `wrap = false` rather than being clamped/wrapped at a fixed 80.
   local visual = out:gsub("\x1b%[[0-9;]*m", "")
   local max_w = 1
   for line in visual:gmatch("[^\n]*") do
@@ -149,8 +108,6 @@ function M.render_float()
   end
   local width = math.min(math.max(1, vim.o.columns - 2), max_w)
 
-  -- No border: a borderless Snacks float shows no title (Snacks clears
-  -- title/footer when border is falsy), so none is passed.
   local win = Snacks.win({
     width = width,
     height = 0.8,
@@ -159,8 +116,6 @@ function M.render_float()
       number = false,
       relativenumber = false,
       signcolumn = "no",
-      -- Show the full natural-width art; long lines scroll left/right
-      -- (zl/zh) instead of wrapping at the window edge.
       wrap = false,
     },
   })
@@ -188,32 +143,17 @@ function M.render_float()
   vim.cmd("startinsert")
 end
 
--- ── Inline auto-render (pi-agent style) ─────────────────────────────────────
---
--- Every ```mermaid fence in a markdown buffer renders automatically as Unicode
--- box-drawing art in virtual lines — the same engine and look as the pi agent
--- TUI (npm package `grok-mermaid`). The engine returns `styled` spans tagged
--- with semantic classes (border/text/edge/edgeLabel/title); those map to
--- MermaidAscii* highlight groups below, so the art is colored, not one dim
--- gray. The fence itself folds to one dim line (foldmethod=expr, one fold per
--- fence) and opens while the cursor is inside it — art above, source hidden
--- until you step into it. PNG rendering of mermaid via snacks.image is
--- disabled by the query shadow in queries/markdown/images.scm (math rendering
--- is kept). Wired up in plugins/markdown.lua next to markdown_ansi.
-
 local ns = vim.api.nvim_create_namespace("mermaid-ascii")
-local ascii_cache = {} -- sha256(fence body) -> { styled = Span[][] } | { error = string }
+local ascii_cache = {}
 local pending = {}
 local grok_dist
 
--- Semantic class -> highlight group. Gruvbox hexes matching
--- ghostty/.config/ghostty/config so the art matches the terminal palette.
 local CLS_HL = {
-  border = "MermaidAsciiBorder", -- gray: box frames, dim like pi-agent
-  text = "MermaidAsciiText", -- fg: node/participant labels
-  edge = "MermaidAsciiEdge", -- aqua: connectors and arrowheads
-  edgeLabel = "MermaidAsciiEdgeLabel", -- yellow: text sitting on an edge
-  title = "MermaidAsciiTitle", -- pink: source-box headers
+  border = "MermaidAsciiBorder",
+  text = "MermaidAsciiText",
+  edge = "MermaidAsciiEdge",
+  edgeLabel = "MermaidAsciiEdgeLabel",
+  title = "MermaidAsciiTitle",
 }
 local CLS_FG = {
   border = "#7c6f64",
@@ -235,7 +175,6 @@ process.stdout.write(JSON.stringify(art
   : { error: "unsupported diagram type" }));
 ]==]
 
----Locate the grok-mermaid install: global npm first, then pi's bundled copy.
 local function find_grok_dist()
   if grok_dist then
     return grok_dist
@@ -252,7 +191,6 @@ local function find_grok_dist()
   return grok_dist
 end
 
----All `mermaid` fenced_code_block nodes in the buffer.
 local function mermaid_fences(buf)
   local fences = {}
   local ok, parser = pcall(vim.treesitter.get_parser, buf, "markdown")
@@ -280,10 +218,6 @@ local function place_inline(buf, node, cached)
   if end_col == 0 and end_row > start_row then
     end_row = end_row - 1
   end
-  -- anchor outside the fence fold: virt_lines on a folded line are hidden,
-  -- so the art anchors to the line ABOVE the fence (below it when the fence
-  -- starts the buffer or the line above sits inside another fence's fold;
-  -- inside as a last resort)
   local anchor = start_row
   local above = start_row - 1
   local above_folded = false
@@ -301,13 +235,11 @@ local function place_inline(buf, node, cached)
   elseif end_row + 1 < vim.api.nvim_buf_line_count(buf) then
     anchor = end_row + 1
   end
-  local virt = { { { "", "Comment" } } } -- one spacing line
+  local virt = { { { "", "Comment" } } }
   if cached.styled then
     for _, spans in ipairs(cached.styled) do
       local chunk = {}
       for _, span in ipairs(spans) do
-        -- every span's text is kept: "none" spans hold the blank filler that
-        -- positions boxes/edges — dropping them misaligns the art
         chunk[#chunk + 1] = { span.text, CLS_HL[span.cls] }
       end
       virt[#virt + 1] = #chunk > 0 and chunk or { { "" } }
@@ -318,8 +250,6 @@ local function place_inline(buf, node, cached)
   vim.api.nvim_buf_set_extmark(buf, ns, anchor, 0, { virt_lines = virt })
 end
 
----Open the fence fold when the cursor steps into the fence (the fold line
----counts); close it when the cursor leaves. Idempotent per fence.
 local function update_folds(buf)
   local fences = vim.b[buf] and vim.b[buf].mermaid_fences
   if not fences then
@@ -336,8 +266,6 @@ local function update_folds(buf)
             vim.cmd(start_l .. "foldopen")
           end
         elseif vim.fn.foldclosed(start_l) == -1 and vim.fn.foldlevel(start_l) > 0 then
-          -- foldlevel guards against closing an unrelated fold that merely
-          -- contains this line
           vim.cmd(start_l .. "," .. end_l .. "foldclose")
         end
       end)
@@ -345,7 +273,6 @@ local function update_folds(buf)
   end
 end
 
----foldmethod=expr: one fold per mermaid fence, fence lines included.
 function M.foldexpr()
   local fences = vim.b.mermaid_fences
   if not fences then
@@ -360,7 +287,6 @@ function M.foldexpr()
   return "0"
 end
 
----Closed fence folds show one dim line instead of the raw ```mermaid fence.
 function M.foldtext()
   local n = vim.v.foldend - vim.v.foldstart + 1
   return { { ("  ▸ mermaid source (%d lines) — cursor here to edit"):format(n), "Comment" } }
@@ -369,13 +295,8 @@ end
 local FOLD_EXPR = "v:lua.require('helpers.mermaid_render').foldexpr()"
 local FOLD_TEXT = "v:lua.require('helpers.mermaid_render').foldtext()"
 
----Take over a window's fold options for mermaid fence folding, saving the
----prior values once so they can be restored when the fences go away.
 local function apply_fold_opts(win)
   local wo = vim.wo[win]
-  -- Save the pre-mermaid values once per window. Never save when the window
-  -- already runs our foldexpr: nvim remembers window options per displayed
-  -- buffer, so on re-entry it can hand our own values back as "prior" ones.
   if not vim.w[win].mermaid_fold_saved and wo.foldexpr ~= FOLD_EXPR then
     vim.w[win].mermaid_fold_saved = {
       foldmethod = wo.foldmethod,
@@ -390,9 +311,6 @@ local function apply_fold_opts(win)
   wo.foldenable = true
 end
 
----Return a window's fold options to the values saved by apply_fold_opts.
---Only windows still running our foldexpr are restored, so user-made changes
---survive; the saved values stay (sticky) for later re-entry.
 local function restore_fold_opts(win)
   local saved = vim.w[win].mermaid_fold_saved
   if not saved or vim.wo[win].foldexpr ~= FOLD_EXPR then
@@ -412,9 +330,6 @@ local function render_buf(buf)
   local fences = mermaid_fences(buf)
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
 
-  -- fold ranges (0-based, inclusive) for foldexpr + cursor reveal.
-  -- TSNode ranges are half-open: when end_col == 0, end_row is one past the
-  -- last fence line — pull it back so the fold covers exactly the fence.
   local ranges = {}
   for _, node in ipairs(fences) do
     local sr, _, er, ec = node:range()
@@ -460,7 +375,7 @@ local function render_buf(buf)
                 end
                 ascii_cache[key] = art or { error = "render failed" }
                 if vim.api.nvim_buf_is_valid(buf) then
-                  render_buf(buf) -- cache is warm now; re-place all extmarks
+                  render_buf(buf)
                 end
               end)
             end
@@ -471,16 +386,7 @@ local function render_buf(buf)
   end
 end
 
----Register `queries/markdown/images.scm` as an explicit treesitter query.
----
----File placement alone cannot disable snacks.image's mermaid pipeline: snacks
----ships its own `queries/markdown/images.scm` with a leading `; extends`, so
----nvim MERGES the plugin file into our non-`extends` shadow instead of
----replacing it (the mermaid pattern survives and `math` matches twice).
----`query.set` text with no `; extends`/modeline header bypasses runtimepath
----merging entirely, so only the shadow (mermaid removed, math kept) is used.
 local function register_image_query_shadow()
-  -- treesitter query files live under `queries/` (plural) on the runtimepath
   local path = vim.fn.stdpath("config") .. "/queries/markdown/images.scm"
   local f = io.open(path, "r")
   if not f then
@@ -491,13 +397,11 @@ local function register_image_query_shadow()
   vim.treesitter.query.set("markdown", "images", content)
 end
 
----Enable auto-render of all ```mermaid fences in markdown buffers.
 function M.setup_inline()
   register_image_query_shadow()
   for cls, hl in pairs(CLS_HL) do
     vim.api.nvim_set_hl(0, hl, { fg = CLS_FG[cls], default = true })
   end
-  -- Re-apply after a colorscheme switch (set_hl clears user groups).
   vim.api.nvim_create_autocmd("ColorScheme", {
     group = vim.api.nvim_create_augroup("mermaid_ascii_hl", { clear = true }),
     callback = function()

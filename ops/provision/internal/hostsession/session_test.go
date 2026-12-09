@@ -23,9 +23,6 @@ func newSessionHarness(t *testing.T) (*fakes.HostSessions, *fakes.Logger, *hosts
 	return client, logger, service
 }
 
-// TestSessionLoginUnwrapsOnceAndLogsIn is property 3's host half: the wrapping
-// token is consumed by the first unwrap, and a replay is refused before a second
-// login happens.
 func TestSessionLoginUnwrapsOnceAndLogsIn(t *testing.T) {
 	t.Parallel()
 	client, logger, service := newSessionHarness(t)
@@ -64,8 +61,6 @@ func TestSessionLoginUnwrapsOnceAndLogsIn(t *testing.T) {
 	}
 }
 
-// TestSessionRefusesATokenLongerThanTheHardMaximum keeps a misconfigured role from
-// handing the host a token the service cannot bound.
 func TestSessionRefusesATokenLongerThanTheHardMaximum(t *testing.T) {
 	t.Parallel()
 	client, _, service := newSessionHarness(t)
@@ -86,8 +81,6 @@ func TestSessionRefusesATokenLongerThanTheHardMaximum(t *testing.T) {
 	}
 }
 
-// TestSessionRenewKeepsTheHardMaximum is property 5's renewal half: renewal
-// succeeds inside the bound and is refused outside it.
 func TestSessionRenewKeepsTheHardMaximum(t *testing.T) {
 	t.Parallel()
 	client, _, service := newSessionHarness(t)
@@ -106,9 +99,6 @@ func TestSessionRenewKeepsTheHardMaximum(t *testing.T) {
 	}
 }
 
-// TestSessionRotateMintsAFreshWrappedSecretID is property 5's rotation half: a
-// new credential arrives wrapped, and the previous accessor is retired only after
-// the new one exists.
 func TestSessionRotateMintsAFreshWrappedSecretID(t *testing.T) {
 	t.Parallel()
 	client, _, service := newSessionHarness(t)
@@ -131,8 +121,6 @@ func TestSessionRotateMintsAFreshWrappedSecretID(t *testing.T) {
 	}
 }
 
-// TestSessionRefusesAnEmptyCredential is the trivial fail-closed case: no
-// credential, no server call.
 func TestSessionRefusesAnEmptyCredential(t *testing.T) {
 	t.Parallel()
 	client, _, service := newSessionHarness(t)

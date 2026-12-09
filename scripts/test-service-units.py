@@ -1,19 +1,4 @@
 #!/usr/bin/env python3
-"""Systemd unit and launchd plist checks (CI surface X10c/X10d).
-
-Dual-mode pattern (PR #293 rule):
-  default : a missing tool prints SKIP with a message and does not fail.
-  STRICT=1: a missing tool FAILs. Use this mode in CI.
-
-Checks:
-  systemd: unit parse, explicit interpreter in ExecStart (the 203/EXEC
-  class, #142), repo-path references, timer -> service references, and
-  `systemd-analyze verify` when the binary exists.
-  launchd: plist parse (stdlib plistlib), required keys, and repo-path
-  references. Host-path existence stays host-side.
-
-Offline, deterministic (file lists come from git ls-files), stdlib only.
-"""
 
 import os
 import plistlib
@@ -72,11 +57,8 @@ def git_files(*dirs):
     return sorted(files)
 
 
-# ---------------------------------------------------------------- systemd
-
 
 def parse_systemd(text):
-    """Parse a unit file into {section: [(key, value), ...]}."""
     sections = {}
     cur = None
     buf = ""
@@ -113,11 +95,6 @@ def execstart_parts(sections):
 
 
 def exec_token_class(parts):
-    """Classify the ExecStart first token.
-
-    Returns (kind, token): kind is 'interpreter', 'repo-script',
-    'host-only', or 'missing'.
-    """
     if not parts:
         return "missing", ""
     tok = parts[0]
@@ -148,7 +125,6 @@ def check_systemd_unit(rel, service_names):
         emit("FAIL", "sysd-parse", rel, f"parse error: {exc}", 0)
         return None
 
-    # Parse check: expected sections and keys exist.
     problems = []
     if "Unit" not in sections:
         problems.append("no [Unit] section")
@@ -169,7 +145,6 @@ def check_systemd_unit(rel, service_names):
         emit("PASS", "sysd-parse", rel, "sections and keys parse",
              (time.perf_counter() - t0) * 1000)
 
-    # Explicit-interpreter rule (203/EXEC class, #142).
     if rel.endswith(".service"):
         t0 = time.perf_counter()
         parts = execstart_parts(sections)
@@ -196,7 +171,6 @@ def check_systemd_unit(rel, service_names):
                  f"host-only path ({tok}); verify the exec bit on the host",
                  (time.perf_counter() - t0) * 1000)
 
-    # Timer -> service reference.
     if rel.endswith(".timer"):
         t0 = time.perf_counter()
         target = None
@@ -217,7 +191,6 @@ def check_systemd_unit(rel, service_names):
                  f"Unit={target} has no tracked .service file",
                  (time.perf_counter() - t0) * 1000)
 
-    # Repo-path references must exist in the repo.
     t0 = time.perf_counter()
     missing = []
     for value in service_section_values(sections):
@@ -238,7 +211,6 @@ def check_systemd_unit(rel, service_names):
 
 
 def check_verify(units, parsed):
-    """Run `systemd-analyze verify` per unit (dual mode)."""
     t0 = time.perf_counter()
     tool = shutil.which("systemd-analyze")
     if tool is None:
@@ -262,11 +234,6 @@ def check_verify(units, parsed):
             emit("PASS", "sysd-verify", rel, "systemd-analyze verify clean", ms)
             continue
         lines = [ln for ln in (proc.stdout + proc.stderr).splitlines() if ln.strip()]
-        # `verify` also loads the units ours pull in and reports on THEM. Only
-        # diagnostics naming this unit are ours to fix: a distro dependency's
-        # deprecation notice (systemd >= 257 removed CPUAccounting, so
-        # /usr/lib/systemd/system/xfs_scrub_all.service now warns and verify
-        # exits nonzero) must never fail a unit we do not own.
         target = os.path.join(REPO, rel)
         own = [ln for ln in lines if target in ln or os.path.basename(rel) in ln]
         if not own:
@@ -285,12 +252,6 @@ def check_verify(units, parsed):
                  "verify on the target host",
                  ms)
         else:
-            # `systemd-analyze verify` exits non-zero for pure deprecation
-            # notices, and it pulls in the HOST's own units: a runner whose
-            # /usr/lib/systemd/system uses a since-removed option fails OUR
-            # unit through no fault of the repo (ubuntu-24.04 systemd 255 does
-            # exactly this with xfs_scrub_all.service's CPUAccounting=).
-            # Those lines are informational; only real problems fail.
             informational = ("has been removed and it is ignored",
                              "is ignored")
             real = [ln for ln in lines if not any(m in ln for m in informational)]
@@ -303,8 +264,6 @@ def check_verify(units, parsed):
             reason = (real or lines or [f"exit code {proc.returncode}"])[0]
             emit("FAIL", "sysd-verify", rel, reason, ms)
 
-
-# ---------------------------------------------------------------- launchd
 
 
 def plist_strings(obj):
@@ -335,7 +294,6 @@ def check_launchd_plist(rel):
     emit("PASS", "launchd-parse", rel, "plistlib parses the plist",
          (time.perf_counter() - t0) * 1000)
 
-    # Required keys.
     t0 = time.perf_counter()
     problems = []
     label = data.get("Label")
@@ -354,8 +312,6 @@ def check_launchd_plist(rel):
              "Label and ProgramArguments present, Label matches file name",
              (time.perf_counter() - t0) * 1000)
 
-    # Repo-path references must exist in the repo (a plist once pointed
-    # into a deleted worktree for ~2 months).
     t0 = time.perf_counter()
     missing = []
     for s in plist_strings(data):

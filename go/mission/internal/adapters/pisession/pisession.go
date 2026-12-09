@@ -1,10 +1,3 @@
-// Package pisession reads the identity a Pi session file records.
-//
-// A Pi session file is JSON lines, and its first line is the session header: the
-// type, the session id, and the working directory the session runs in. That
-// header is the only part the mission CLI reads, and the core decides what it
-// proves: the type must be a session, the id must be the attached session, and
-// the directory must be the mission worktree.
 package pisession
 
 import (
@@ -16,14 +9,8 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-// HeaderLimit bounds the first line a header read accepts. A session header is a
-// short identity record, so a longer first line is not one.
 const HeaderLimit = 65536
 
-// Header reads the session header. A file with no first line reports io.EOF in
-// mission.SessionHeader.HeaderErr, and a first line that does not decode reports
-// the decode error there, so the core keeps the refusal each one earns. Only a
-// file that cannot be opened reports an error instead of a header.
 func Header(file string) (mission.SessionHeader, error) {
 	f, e := os.Open(file)
 	if e != nil {

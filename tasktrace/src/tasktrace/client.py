@@ -1,5 +1,3 @@
-"""Talk to the collector over its unix socket."""
-
 from __future__ import annotations
 
 import json
@@ -11,7 +9,7 @@ from .schema import Event, SchemaError, build
 
 
 class ClientError(RuntimeError):
-    """The collector is not listening, or refused the line."""
+    pass
 
 
 def _connect(path: Path, timeout: float) -> socket.socket:
@@ -26,7 +24,6 @@ def _connect(path: Path, timeout: float) -> socket.socket:
 
 
 class Client:
-    """One connection, many lines.  Reconnects once when the server restarted."""
 
     def __init__(self, socket_path: Path | str, timeout: float = 2.0) -> None:
         self.socket_path = Path(socket_path)
@@ -61,7 +58,7 @@ class Client:
         else:  # pragma: no cover - defensive
             raise SchemaError("send_line takes an Event, a mapping or a JSON string")
         if not line.endswith("\n"):
-            line += "\n"  # the wire protocol is one newline terminated line per event
+            line += "\n"
         if self._conn is None:
             self.connect()
         assert self._conn is not None

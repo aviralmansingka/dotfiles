@@ -18,32 +18,20 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// maxResponseBytes bounds a KV reply.
 const maxResponseBytes = 1 << 20
 
-// SecretSourceConfig locates OpenBao and the access token file. It holds no
-// credential value: TokenFile is a path.
 type SecretSourceConfig struct {
-	// Address is the OpenBao base URL, for example http://127.0.0.1:8200.
 	Address string
-	// TokenFile is a file only the service user can read. The token is read once at
-	// construction; it is never an environment variable read at call time and never
-	// a command argument.
 	TokenFile string
-	// Namespace is optional (OpenBao Enterprise namespaces).
 	Namespace string
-	// HTTP defaults to a client with a bounded timeout.
 	HTTP HTTPClient
-	// Timeout bounds one read. Defaults to 10s.
 	Timeout time.Duration
 }
 
-// HTTPClient is the network surface this adapter needs.
 type HTTPClient interface {
 	Do(req *http.Request) (*http.Response, error)
 }
 
-// SecretSource implements ports.SecretSource against OpenBao's KV API.
 type SecretSource struct {
 	address   string
 	namespace string
@@ -53,7 +41,6 @@ type SecretSource struct {
 
 var _ ports.SecretSource = (*SecretSource)(nil)
 
-// NewSecretSource reads the access token file once and builds the source.
 func NewSecretSource(cfg SecretSourceConfig) (*SecretSource, error) {
 	address := strings.TrimRight(strings.TrimSpace(cfg.Address), "/")
 	if address == "" {
@@ -89,17 +76,11 @@ func NewSecretSource(cfg SecretSourceConfig) (*SecretSource, error) {
 	return &SecretSource{
 		address:   address,
 		namespace: cfg.Namespace,
-		// The token is held as a Secret: %v, %#v, and JSON all render a placeholder.
 		token: domain.NewSecret("openbao:access-token", []byte(token)),
 		http:  client,
 	}, nil
 }
 
-// FetchSecret implements ports.SecretSource.
-//
-// The reference is `bao:<kv-path>`; the scheme prefix is stripped and the rest is
-// appended to /v1/. The token travels in a header, so it is never in a URL, a log
-// line, or an argument.
 func (s *SecretSource) FetchSecret(ctx context.Context, ref string) (domain.Secret, error) {
 	if err := domain.ValidateSecretRef(ref); err != nil {
 		return domain.Secret{}, err
@@ -132,7 +113,6 @@ func (s *SecretSource) FetchSecret(ctx context.Context, ref string) (domain.Secr
 		return domain.Secret{}, fmt.Errorf("openbao: read %s: %w", kvPath, err)
 	}
 	if response.StatusCode != http.StatusOK {
-		// A failure body is quoted only after sanitizing: it can echo the request.
 		return domain.Secret{}, fmt.Errorf("openbao: read %s: status %d: %s",
 			kvPath, response.StatusCode, domain.SanitizeMessage(string(payload)))
 	}
@@ -144,8 +124,6 @@ func (s *SecretSource) FetchSecret(ctx context.Context, ref string) (domain.Secr
 	return domain.NewSecret(ref, []byte(value)), nil
 }
 
-// extractValue reads the credential field from a KV v2 (data.data.value) or KV v1
-// (data.value) reply.
 func extractValue(payload []byte) (string, error) {
 	var reply struct {
 		Data struct {

@@ -94,10 +94,6 @@ func (s *App) prepareRun(h string, hs harness, req harnessRun) (mission.Claim, e
 	return out, e
 }
 
-// sessionWritten is whether a run's harness ever wrote the session it was given.
-// A harness writes its session file only after its first reply, so a run stopped
-// before then has nothing to resume, and the next run starts fresh with the full
-// brief. A run without a known file is taken at its word.
 func sessionWritten(a mission.Attempt) bool {
 	if a.SessionFile == "" {
 		return true

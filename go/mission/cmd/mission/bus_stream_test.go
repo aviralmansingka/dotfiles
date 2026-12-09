@@ -15,12 +15,8 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-// helperArgv makes the test binary act as the mission CLI: a child started by
-// missionProcess runs execute on the JSON argv in this variable and exits.
 const helperArgv = "MISSION_TEST_HELPER_ARGV"
 
-// cliMode makes the test binary act as the mission CLI on its own argv, so a
-// shell script can run it as `mission` (see TestSkillCommsLoopRuns).
 const cliMode = "MISSION_TEST_AS_CLI"
 
 func TestMain(m *testing.M) {
@@ -47,8 +43,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// missionProcess starts the mission CLI in a separate process as $USER=user,
-// sharing this test's $MISSION_BUS.
 func missionProcess(t *testing.T, user string, argv ...string) (*exec.Cmd, io.ReadCloser) {
 	t.Helper()
 	raw, err := json.Marshal(argv)
@@ -87,7 +81,6 @@ type streamEnvelope struct {
 	} `json:"data"`
 }
 
-// busCode runs one in-process CLI invocation and returns its exit code too.
 func busCode(t *testing.T, user string, argv ...string) (streamEnvelope, int) {
 	t.Helper()
 	t.Setenv("USER", user)
@@ -119,9 +112,6 @@ func newBus(t *testing.T) {
 
 func idStr(id int64) string { return strconv.FormatInt(id, 10) }
 
-// TestBusWaitWakesOnPostFromAnotherProcess blocks `mission wait` in a child
-// process, posts from this one, and expects the child to print the matching
-// message within a second, with a next command whose cursor skips it.
 func TestBusWaitWakesOnPostFromAnotherProcess(t *testing.T) {
 	newBus(t)
 	busOK(t, "ana", "--as", "captain", "post", "m/demo/plan", "before the wait")
@@ -131,8 +121,7 @@ func TestBusWaitWakesOnPostFromAnotherProcess(t *testing.T) {
 		b, _ := io.ReadAll(stdout)
 		done <- b
 	}()
-	time.Sleep(700 * time.Millisecond) // let the child reach Wait
-	// A post that does not match must not end the wait.
+	time.Sleep(700 * time.Millisecond)
 	busOK(t, "ana", "--as", "captain", "post", "m/demo/other", "elsewhere")
 	select {
 	case b := <-done:
@@ -161,7 +150,6 @@ func TestBusWaitWakesOnPostFromAnotherProcess(t *testing.T) {
 	if env.Data.Message.ID != m.ID || env.Data.Message.Text != "wake up" || env.Data.Next != want {
 		t.Fatalf("wait = %+v, next %q", env.Data.Message, env.Data.Next)
 	}
-	// The next command's cursor is past the message, so it waits for a new one.
 	argv := strings.Fields(strings.ReplaceAll(strings.TrimPrefix(env.Data.Next, "mission "), "'", ""))
 	argv[len(argv)-1] = "200ms"
 	if env, code := busCode(t, "ana", argv...); code != 1 || env.Error.Code != "timeout" {
@@ -173,7 +161,6 @@ func TestBusWaitWakesOnPostFromAnotherProcess(t *testing.T) {
 	}
 }
 
-// TestBusWaitTimeoutExitsOne checks the timeout path and its continuation.
 func TestBusWaitTimeoutExitsOne(t *testing.T) {
 	newBus(t)
 	m := busOK(t, "ana", "post", "c", "old").Data.Message
@@ -188,7 +175,6 @@ func TestBusWaitTimeoutExitsOne(t *testing.T) {
 	if env.Data.Next != "mission wait 'c' --after "+idStr(m.ID)+" --timeout '150ms'" {
 		t.Fatalf("timeout next = %q", env.Data.Next)
 	}
-	// An existing match after the cursor returns at once; filters apply.
 	if got := streamOK(t, "ana", "wait", "c", "--after", "0").Data.Message.ID; got != m.ID {
 		t.Fatalf("wait --after 0 = %d", got)
 	}
@@ -206,8 +192,6 @@ func TestBusWaitTimeoutExitsOne(t *testing.T) {
 	}
 }
 
-// TestBusInboxReasonsAndFollows routes a mention, a followed-thread reply, and
-// a followed-channel post to the right inboxes with the right reasons.
 func TestBusInboxReasonsAndFollows(t *testing.T) {
 	newBus(t)
 	reasons := func(user, as string, extra ...string) map[int64]string {
@@ -229,22 +213,18 @@ func TestBusInboxReasonsAndFollows(t *testing.T) {
 			}
 		}
 	}
-	// Everyone appears by posting.
 	for _, as := range []string{"captain", "worker", "judge", "scout"} {
 		busOK(t, "ana", "--as", as, "post", "lobby", as+" online")
 	}
-	// The scout follows the channel; the judge follows the thread.
 	if f := streamOK(t, "ana", "--as", "scout", "inbox", "follow", "m/plan"); f.Data.Next != "mission --as 'scout' inbox follows" {
 		t.Fatalf("follow next = %q", f.Data.Next)
 	}
 	root := busOK(t, "ana", "--as", "captain", "post", "m/plan", "kickoff @worker").Data.Message
 	streamOK(t, "ana", "--as", "judge", "inbox", "follow", idStr(root.ID))
 	reply := busOK(t, "ana", "--as", "worker", "reply", idStr(root.ID), "on it").Data.Message
-	// A reply that mentions a thread follower stays a mention for them.
 	ping := busOK(t, "ana", "--as", "worker", "reply", idStr(root.ID), "@judge please check").Data.Message
 
 	same("worker", reasons("ana", "worker"), map[int64]string{root.ID: bus.ReasonMention})
-	// The captain posted the root, so they follow the thread.
 	same("captain", reasons("ana", "captain"), map[int64]string{reply.ID: bus.ReasonThread, ping.ID: bus.ReasonThread})
 	same("judge", reasons("ana", "judge"), map[int64]string{reply.ID: bus.ReasonThread, ping.ID: bus.ReasonMention})
 	same("scout", reasons("ana", "scout"), map[int64]string{
@@ -258,18 +238,15 @@ func TestBusInboxReasonsAndFollows(t *testing.T) {
 	}
 
 	follows := streamOK(t, "ana", "--as", "judge", "inbox", "follows").Data.Follows
-	// The judge follows the root it asked for and the thread of its own lobby post.
 	if len(follows) != 2 || follows[0].Thread >= root.ID || follows[1].Thread != root.ID {
 		t.Fatalf("judge follows = %+v", follows)
 	}
-	// Unfollowing the channel stops channel fan-out.
 	streamOK(t, "ana", "--as", "scout", "inbox", "unfollow", "m/plan")
 	quiet := busOK(t, "ana", "--as", "captain", "post", "m/plan", "quiet").Data.Message
 	if got := reasons("ana", "scout"); got[quiet.ID] != "" {
 		t.Fatalf("unfollowed channel still delivered: %v", got)
 	}
 
-	// inbox --wait blocks for a new entry; an empty wait reports timed_out.
 	empty := streamOK(t, "ana", "--as", "scout", "inbox", "--after", idStr(quiet.ID), "--wait", "100ms")
 	if !empty.Data.TimedOut || len(empty.Data.Entries) != 0 {
 		t.Fatalf("empty inbox wait = %+v", empty.Data)
@@ -310,7 +287,6 @@ func TestBusInboxReasonsAndFollows(t *testing.T) {
 	}
 }
 
-// TestBusInboxMark covers mark ID, mark ID --unread, and mark --through ID.
 func TestBusInboxMark(t *testing.T) {
 	newBus(t)
 	busOK(t, "ana", "--as", "judge", "post", "c", "judge online")
@@ -352,7 +328,6 @@ func TestBusInboxMark(t *testing.T) {
 	if got := unread(); len(got) != 1 || got[0] != ids[3] {
 		t.Fatalf("unread after --through = %v", got)
 	}
-	// Read entries stay listed without --unread, with read_at set.
 	all := streamOK(t, "ana", "--as", "judge", "inbox").Data.Entries
 	if len(all) != 4 || all[0].ReadAt == nil || all[3].ReadAt != nil {
 		t.Fatalf("inbox = %+v", all)
@@ -371,8 +346,6 @@ func TestBusInboxMark(t *testing.T) {
 	}
 }
 
-// TestBusTailLastThenFollows starts tail in a child process: it prints the
-// newest N matches, then each new match as it arrives.
 func TestBusTailLastThenFollows(t *testing.T) {
 	newBus(t)
 	var posted []int64
@@ -425,7 +398,6 @@ func TestBusTailLastThenFollows(t *testing.T) {
 		t.Fatalf("live tail line = %+v", m)
 	}
 
-	// Without --json each message is one human line; filters apply.
 	_, text := missionProcess(t, "ana", "tail", "--by", "ana/worker", "--last", "5")
 	tch := lines(text)
 	if l := next(tch); !strings.HasPrefix(l, "#"+idStr(live.ID)+" m/plan ") || !strings.HasSuffix(l, " ana/worker: live") {

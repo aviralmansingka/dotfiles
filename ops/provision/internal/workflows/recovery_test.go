@@ -1,24 +1,5 @@
 package workflows_test
 
-// Offline fault tests for restart recovery.
-//
-// Each test kills the worker at a different point in the creation ladder — between
-// allocation and the record, between enrollment and the record, and between
-// authorization and readiness — and then asserts the same three properties:
-//
-//   - no duplicate instance or device: the provider and the tailnet see one
-//     allocation and one join, never two;
-//   - no lost ownership: the durable inventory record still names the resource and
-//     the device, so a later run, a reconcile, or a teardown can find them;
-//   - no false ready: the record says "ready" only after a run in which the
-//     authorizing step actually ran.
-//
-// The fault is injected at the write, not by sleeping: the inventory discards a
-// write whose result matches the test's predicate and reports the failure an
-// activity sees when the process dies mid-step. Every run is bounded by
-// testEnvTimeout and by assertBounded, so a hung workflow fails the test instead
-// of passing slowly.
-
 import (
 	"context"
 	"errors"
@@ -41,35 +22,15 @@ import (
 )
 
 const (
-	// testEnvTimeout is the ceiling the test environment applies to one workflow
-	// execution. A workflow that would wait is failed, never waited on.
 	testEnvTimeout = 30 * time.Second
-	// boundedRun is the wall-clock ceiling for one execution in this file. The test
-	// environment runs on a virtual clock, so a correct run takes milliseconds; a
-	// run that approaches this bound is waiting on something real, which is a
-	// defect, not evidence.
 	boundedRun = 10 * time.Second
 )
 
-// faultSpec describes one injected write failure.
 type faultSpec struct {
-	// dropWhen selects the write to lose: it sees the host before and after the
-	// mutation, so a test can name the exact record — the allocation, the device,
-	// or the readiness write — instead of counting calls.
 	dropWhen func(before, after domain.Host) bool
-	// persistent keeps dropping every matching write. One shot (the default) models
-	// a single crash whose restarted worker is healthy; persistent models a worker
-	// that never gets to record, which is how a "no false ready" test can still
-	// inspect the record after the run.
 	persistent bool
 }
 
-// faultInventory is the durable inventory with a failure injected at the write.
-//
-// A write whose post-mutation host matches the fault is not persisted: the call
-// fails with the error an activity sees when the worker dies between doing the
-// work and recording it. Reads always pass through, so the fault models a lost
-// record rather than a broken database.
 type faultInventory struct {
 	inner    ports.HostRepository
 	dropWhen func(before, after domain.Host) bool
@@ -120,31 +81,22 @@ func (f *faultInventory) shouldDrop(before, after domain.Host) bool {
 	if f.persists {
 		return true
 	}
-	// One shot: the crash happened once, and the restarted worker is healthy.
 	f.dropWhen = nil
 	return true
 }
 
-// ClearFault stops injecting, which is what a resumed run after the fault clears
-// looks like.
 func (f *faultInventory) ClearFault() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.dropWhen = nil
 }
 
-// Dropped reports how many writes were lost.
 func (f *faultInventory) Dropped() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.dropped
 }
 
-// recordingProvider is an idempotent provider: one instance per host name, and it
-// counts allocations so a test can prove a resume did not ask for a second one.
-// That is the shape the Terraform adapter has — it re-reads recorded state before
-// planning an apply — so the counter models the real idempotency rather than
-// papering over a missing one.
 type recordingProvider struct {
 	mu        sync.Mutex
 	instances map[string]ports.ProviderResource
@@ -186,8 +138,6 @@ func (p *recordingProvider) DestroyHost(_ context.Context, req ports.ProviderDes
 	return nil
 }
 
-// StatusHost implements ports.HostProvider: it reads what the provider
-// already holds and creates nothing.
 func (p *recordingProvider) StatusHost(_ context.Context, req ports.ProviderStatusRequest) (ports.ProviderResourceStatus, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -217,9 +167,6 @@ func (p *recordingProvider) Destroys() int {
 	return p.destroys
 }
 
-// countingAuthorizer counts authorization calls in front of the real identity use
-// case, so a test can prove readiness was written by a run in which authorization
-// actually ran.
 type countingAuthorizer struct {
 	inner       ports.HostAuthorizer
 	mu          sync.Mutex
@@ -250,7 +197,6 @@ func (c *countingAuthorizer) RevokeCredentials(ctx context.Context, req ports.Au
 	return c.inner.RevokeCredentials(ctx, req)
 }
 
-// Revocations reports how many revocation calls crossed the port.
 func (c *countingAuthorizer) Revocations() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -263,8 +209,6 @@ func (c *countingAuthorizer) Calls() int {
 	return c.calls
 }
 
-// recoveryFixture is one host's worth of wired adapters over a real file-backed
-// store, with a fault that the test can clear and re-run.
 type recoveryFixture struct {
 	t          *testing.T
 	store      *jsonstore.Store
@@ -309,9 +253,6 @@ func newRecoveryFixture(t *testing.T, spec faultSpec) *recoveryFixture {
 	logger := &fakes.Logger{}
 	tailnet := fakes.NewTailnet()
 	enroller := fakes.NewEnroller(tailnet)
-	// The real enrollment use case, so the resume decision is the shipped one. A
-	// resumed enrollment consults the tailnet by name and tag and never joins a
-	// second device.
 	enrollment, err := application.NewEnrollmentService(application.EnrollmentDeps{
 		Profiles: fakes.Catalog(t),
 		Devices:  tailnet,
@@ -370,10 +311,6 @@ func (f *recoveryFixture) host() domain.Host {
 	return host
 }
 
-// runCreate executes one CreateHostWorkflow against the fixture's adapters and
-// returns its status and error. The execution is bounded twice: the environment
-// fails a workflow that would wait, and the elapsed check fails a test that spent
-// real time waiting.
 func (f *recoveryFixture) runCreate() (workflows.Status, error) {
 	f.t.Helper()
 	started := time.Now()
@@ -427,14 +364,9 @@ func assertBounded(t *testing.T, elapsed time.Duration) {
 	}
 }
 
-// TestRecoveryAfterCrashBetweenCreateAndRecord kills the worker after the provider
-// allocated the instance and before the record became durable. The activity's
-// retry must adopt the allocation: one instance exists, the record names it, and
-// the job still reaches ready.
 func TestRecoveryAfterCrashBetweenCreateAndRecord(t *testing.T) {
 	t.Parallel()
 	fixture := newRecoveryFixture(t, faultSpec{dropWhen: func(before, after domain.Host) bool {
-		// Exactly the write that would have recorded the allocation.
 		return before.ResourceID == "" && after.ResourceID != ""
 	}})
 
@@ -463,10 +395,6 @@ func TestRecoveryAfterCrashBetweenCreateAndRecord(t *testing.T) {
 	}
 }
 
-// TestRecoveryAfterCrashBetweenEnrollmentAndDeploy kills the worker after the
-// device joined the tailnet and before the device id became durable. The retry
-// must resume, not enroll again: one device exists, one enrollment ran, and the
-// record still names that device.
 func TestRecoveryAfterCrashBetweenEnrollmentAndDeploy(t *testing.T) {
 	t.Parallel()
 	fixture := newRecoveryFixture(t, faultSpec{dropWhen: func(before, after domain.Host) bool {
@@ -498,14 +426,8 @@ func TestRecoveryAfterCrashBetweenEnrollmentAndDeploy(t *testing.T) {
 	}
 }
 
-// TestRecoveryAfterCrashBetweenAuthorizationAndReady kills the worker after the
-// identity was authorized and before readiness became durable. Two things must
-// hold: the record does not claim ready, and the resumed run authorizes again with
-// the same role and reaches ready without a second identity.
 func TestRecoveryAfterCrashBetweenAuthorizationAndReady(t *testing.T) {
 	t.Parallel()
-	// Persistent: the worker never gets to record readiness, so the record can be
-	// inspected after the run without the retry quietly succeeding.
 	fixture := newRecoveryFixture(t, faultSpec{
 		dropWhen:   func(_, after domain.Host) bool { return after.State == domain.HostStateReady },
 		persistent: true,
@@ -521,8 +443,6 @@ func TestRecoveryAfterCrashBetweenAuthorizationAndReady(t *testing.T) {
 	if dropped := fixture.inventory.Dropped(); dropped == 0 {
 		t.Fatal("no readiness write was lost, so the test did not reach the case it names")
 	}
-	// No false ready: the durable record is what other jobs act on, and it did not
-	// receive the readiness write.
 	if host := fixture.host(); host.State == domain.HostStateReady {
 		t.Fatal("the record claims ready although its readiness write was lost")
 	}
@@ -559,14 +479,6 @@ func TestRecoveryAfterCrashBetweenAuthorizationAndReady(t *testing.T) {
 	}
 }
 
-// TestTeardownRefusesAmbiguousOwnership is the negative half of reconciliation: a
-// teardown whose record names no provider resource destroys nothing. Ambiguity is an
-// operator decision, not an automatic deletion.
-//
-// It also pins the reporting rule: the other cleanup steps still run (a token that
-// can be revoked should be revoked whatever the provider record says), the
-// terraform step is reported incomplete with the reason, and the record is not
-// tombstoned.
 func TestTeardownRefusesAmbiguousOwnership(t *testing.T) {
 	t.Parallel()
 	fixture := newRecoveryFixture(t, faultSpec{})
@@ -591,7 +503,6 @@ func TestTeardownRefusesAmbiguousOwnership(t *testing.T) {
 			Size:     "standard",
 		},
 		JobID: "delete-host-0001",
-		// No resource id and no device id: the record cannot prove what it owns.
 	})
 	if !env.IsWorkflowCompleted() {
 		t.Fatal("the teardown did not complete inside the bounded test environment")
@@ -632,9 +543,6 @@ func TestTeardownRefusesAmbiguousOwnership(t *testing.T) {
 	}
 }
 
-// blockingEnroller makes the worker stop mid-step: the activity waits for the
-// cancellation it is given and reports it, which is exactly what a cancelled
-// activity does.
 type blockingEnroller struct {
 	once    sync.Once
 	started chan struct{}
@@ -648,9 +556,6 @@ func (b *blockingEnroller) Enroll(ctx context.Context, _ ports.EnrollRequest) (p
 	return ports.EnrollResult{}, ctx.Err()
 }
 
-// TestCancellationKeepsOwnershipAndDropsNoResource proves the cancellation
-// property: a cancelled job reports "canceled", keeps the allocation it already
-// made, and destroys nothing.
 func TestCancellationKeepsOwnershipAndDropsNoResource(t *testing.T) {
 	t.Parallel()
 	fixture := newRecoveryFixture(t, faultSpec{})

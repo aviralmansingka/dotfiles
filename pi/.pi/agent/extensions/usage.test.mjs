@@ -5,10 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveJiti } from "./test-lib/jiti.mjs";
 
-// Exercises the REAL usage.ts: the extension factory, aggregate(), and the
-// UsageComponent the /usage command mounts. Stub-alias imports keep the run
-// offline and hermetic; the old version of this file re-implemented the
-// grid-width formula and kept passing while the implementation regressed.
 const require = createRequire(import.meta.url);
 const { jitiPath } = resolveJiti();
 const { createJiti } = require(jitiPath);
@@ -19,11 +15,7 @@ let emptyRoot;
 try {
   const agentStub = join(root, "agent.cjs");
   const tuiStub = join(root, "tui.cjs");
-  // usage.ts imports only types from @earendil-works/pi-coding-agent, so the
-  // stub needs no surface; the pi-tui stub supplies the two live functions.
   writeFileSync(agentStub, "module.exports = {};\n");
-  // matchesKey maps the raw escape sequences the handler receives; pad=true
-  // makes truncateToWidth pad content to the full width like the real one.
   writeFileSync(tuiStub, [
     "exports.matchesKey = (raw, key) => raw === key",
     '  || (key === "escape" && raw === "\\u001b")',
@@ -54,9 +46,6 @@ try {
   const usage = commands.get("usage");
   assert.equal(usage.description.length > 0, true, "the command carries a description");
 
-  // Session data: per-cwd subdirectories under the session-dir base, each
-  // holding session JSONL records. Timestamps come from the clock so the
-  // current-week and day-bucket logic stays deterministic for any run date.
   sessionsRoot = mkdtempSync(join(tmpdir(), "usage-sessions-"));
   const now = new Date();
   const iso = (offsetDays) => new Date(now.getTime() - offsetDays * 86400000).toISOString();
@@ -108,8 +97,6 @@ try {
   const visibleWidth = (line) => [...String(line).replace(ansi, "")].length;
   const renderAt = (width) => component.render(width).map((line) => String(line));
 
-  // Aggregate totals across every per-cwd session file: 5 usage records,
-  // 1052 tokens (40+2+7+1000+3), $1.87, 3 session files.
   const frame = renderAt(120).join("\n");
   assert.ok(frame.includes("/usage"), "the frame leads with the /usage title");
   assert.ok(frame.includes("$1.87"), "the frame shows the summed cost");
@@ -122,9 +109,6 @@ try {
   assert.ok(!frame.includes("model-b"), "a 40-day-old model stays out of the current week");
   assert.ok(!frame.includes("not a session"), "non-JSONL files never render");
 
-  // Width sweep: the component must fit every line inside the terminal
-  // width. usage.ts hard-exited pi twice from rows wider than the viewport,
-  // so this sweep is the regression net for that class.
   for (let width = 20; width <= 80; width++) {
     const lines = renderAt(width);
     assert.ok(lines.length > 0, `width=${width}: the frame renders lines`);
@@ -138,7 +122,6 @@ try {
     }
   }
 
-  // Render caching: the same width keeps its lines; a new width rebuilds.
   const cached = renderAt(60);
   assert.deepEqual(renderAt(60), cached, "the same width reuses its lines");
   const wide = renderAt(120);
@@ -147,8 +130,6 @@ try {
   component.invalidate();
   assert.deepEqual(component.render(60), beforeInvalidate, "invalidate forces a rebuild that yields the same lines");
 
-  // Scrolling: j/k/g/G move the viewport; q closes the widget. The rows
-  // count clamps the scroll so the frame never scrolls past its last line.
   tui.terminal.rows = 5;
   const first = renderAt(100);
   assert.equal(first.length, 5, "a 5-row terminal shows at most 5 lines");
@@ -171,7 +152,6 @@ try {
   assert.equal(widgets.get(WIDGET_KEY), undefined, "escape removes the widget");
   assert.equal(inputHandler, undefined, "escape unsubscribes the input handler");
 
-  // Toggle: a second /usage invocation closes an open dashboard.
   await open(cwdA);
   assert.ok(widgets.has(WIDGET_KEY));
   component = widgets.get(WIDGET_KEY)(tui, { name: "gruvbox-material" });
@@ -180,8 +160,6 @@ try {
   await usage.handler([], makeCtx(cwdA));
   assert.ok(widgets.has(WIDGET_KEY), "the third invocation toggles it open again");
 
-  // Degradation: empty session data and non-tui modes never mount a widget.
-  // The toggle above left the dashboard open; close it so the next call runs.
   await usage.handler([], makeCtx(cwdA));
   assert.equal(widgets.get(WIDGET_KEY), undefined, "the fourth invocation toggles it closed again");
   emptyRoot = mkdtempSync(join(tmpdir(), "usage-empty-"));

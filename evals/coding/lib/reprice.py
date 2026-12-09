@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Recompute cost_usd in a results.csv from its token columns.
-
-  uv run python evals/coding/lib/reprice.py <results.csv> --model glm-fast-latest [--write]
-
-Use it after a rate-table fix. pi runs keep pi's own cost; codex and claude runs
-are re-priced from tokens, which is how their cost is defined in the first place.
-"""
 from __future__ import annotations
 
 import argparse
@@ -29,7 +22,7 @@ def main() -> int:
     changed = 0
     for row in rows:
         if row["agent"] == "pi":
-            continue  # pi reports its own cost
+            continue
         tin, cached = float(row["tokens_in"]), float(row["tokens_cached"])
         fresh = tin - cached if row["agent"] == "codex" else tin
         cost = (fresh / 1e6 * rates["input"]

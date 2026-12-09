@@ -1,8 +1,6 @@
 return {
-  -- Disable LazyVim's default bufferline
   { "akinsho/bufferline.nvim", enabled = false },
 
-  -- tabby.nvim for tab management
   {
     "nanozuki/tabby.nvim",
     event = "VimEnter",
@@ -35,7 +33,6 @@ return {
     config = function()
       vim.o.showtabline = 2
 
-      -- Gruvbox Material colors (matching tmux config)
       local colors = {
         bg = "#282828",
         bg0 = "#32302f",

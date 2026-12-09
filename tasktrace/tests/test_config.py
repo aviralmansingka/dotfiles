@@ -1,5 +1,3 @@
-"""The single AeroSpace hook line calls the profile program, not a repo path."""
-
 from __future__ import annotations
 
 import tomllib
@@ -36,8 +34,6 @@ def test_hook_line_names_the_profile_program_and_the_focus_entry_point():
 
 
 def test_the_hook_line_carries_no_repo_path():
-    # AeroSpace runs hooks with PATH=/usr/bin:/bin:/usr/sbin:/sbin, so the only
-    # thing a config line may name is the program the profile installs.
     for forbidden in ("$HOME", "/Users", "dotfiles", "tasktrace/bin", "uv"):
         assert forbidden not in EXPECTED
 

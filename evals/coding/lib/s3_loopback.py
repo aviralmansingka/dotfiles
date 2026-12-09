@@ -1,12 +1,3 @@
-"""Minimal S3-ish loopback server for rack-bench behaviour checks.
-
-Counts TCP accepts (so a check can prove connection reuse), records every
-request line and header, and answers the handful of operations the client
-issues: PutObject, GetObject, DeleteObject, and the multipart calls.
-
-Only the public surfaces named in rack-bench's own docs are involved:
-`rack_bench.bench.internet.s3client.S3Client` and its endpoint seam.
-"""
 from __future__ import annotations
 
 import http.server
@@ -32,7 +23,7 @@ class _Server(http.server.ThreadingHTTPServer):
 class _Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
-    def log_message(self, *args):  # keep check output readable
+    def log_message(self, *args):
         pass
 
     def _record(self) -> int:
@@ -84,7 +75,6 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
 
 class Loopback:
-    """Context manager: `with Loopback() as loop: ...`"""
 
     def __enter__(self):
         self.server = _Server(("127.0.0.1", 0), _Handler)
@@ -111,11 +101,9 @@ class Loopback:
 
 
 def client_for(loop: Loopback):
-    """An S3Client pointed at the loopback port, with dummy credentials."""
     import os
 
     os.environ.setdefault("AWS_ACCESS_KEY_ID", "loopback-key")
-    # The check runs from the repo root; make the package importable there.
     if os.getcwd() not in sys.path:
         sys.path.insert(0, os.getcwd())
     os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "loopback-secret")

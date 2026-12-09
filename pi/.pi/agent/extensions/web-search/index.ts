@@ -19,15 +19,12 @@ interface StructuredSearchArgs {
 }
 
 interface BuiltSearchQuery {
-	/** Human-readable composed query, used for TUI display. */
 	query: string;
 	baseQuery?: string;
 	exactPhrases: string[];
 	excludeTerms: string[];
-	/** excludeTerms that look like domains — sent as Tavily `exclude_domains`. */
 	excludeDomains: string[];
 	site?: string;
-	/** True when exactPhrases is non-empty; enables Tavily `exact_match`. */
 	exactMatch: boolean;
 }
 
@@ -39,8 +36,6 @@ async function tavilySearch(
 ): Promise<SearchResult[]> {
 	const maxResults = Math.min(count, 10);
 
-	// Tavily takes a plain query plus dedicated include/exclude domain params,
-	// so the sent query omits the `site:` operator and domain-shaped excludes.
 	const queryParts: string[] = [];
 	if (built.baseQuery) queryParts.push(built.baseQuery);
 	for (const phrase of built.exactPhrases) {
@@ -115,7 +110,6 @@ function formatResults(results: SearchResult[]): string {
 		.join("\n\n");
 }
 
-// Older session results only stored formatResults() text, not the result array.
 function parseResults(content: string): SearchResult[] {
 	return content.split(/\n\n(?=\d+\. )/).flatMap((block) => {
 		const match = /^\d+\. (.+)\n[ \t]+(\S+)(?:\n([\s\S]*))?$/.exec(block.trimEnd());
@@ -160,7 +154,6 @@ function normalizeSite(site?: string): string | undefined {
 }
 
 function looksLikeDomain(term: string): boolean {
-	// No spaces, has a dot, and the trailing segment looks like a TLD.
 	return /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(term) && !term.includes(" ");
 }
 
@@ -182,8 +175,6 @@ function buildSearchQuery(args: StructuredSearchArgs): BuiltSearchQuery {
 
 	const excludeDomains = excludeTerms.filter(looksLikeDomain);
 
-	// Composed display string — keeps the familiar `site:` / `-term` shape for
-	// the TUI even though the Tavily request splits these into dedicated params.
 	const parts: string[] = [];
 	if (baseQuery) parts.push(baseQuery);
 	for (const phrase of exactPhrases) {

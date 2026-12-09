@@ -1,11 +1,3 @@
--- helpers/mermaid_render.lua fence walk + width math (CI row X11, #182).
---
--- The REAL mermaid_fence_at / fence_body walk runs against the bundled
--- markdown treesitter parser, and the REAL width formula in M.render_float
--- sizes the float — never a copied formula (the usage.test.mjs anti-pattern).
--- mmdflux is faked by stubbing vim.fn.executable + vim.system before the
--- render call; Snacks and termopen are stubbed so no UI or pty is touched.
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
 local H = dofile(vim.fs.dirname(here) .. "/harness.lua")
@@ -15,8 +7,6 @@ local mermaid = require("helpers.mermaid_render")
 
 local ESC = "\27["
 
--- Fake mmdflux output: two styled rows plus padding; the widest visible
--- line is 40 columns.
 local FAKE_ART = ESC .. "31m+--[ diagram: wide title ]----------+\27[0m   \n"
   .. ESC .. "32m| node A                     |\27[0m\n"
 
@@ -84,10 +74,9 @@ H.run("mermaid_render_spec", function()
     "tail",
   }
 
-  -- ── happy path: real fence walk feeds the real stdin pipe ───────────────
   win_calls = {}
   system_calls = {}
-  make_doc(doc, 3) -- cursor inside the mermaid fence
+  make_doc(doc, 3)
 
   vim.o.columns = 50
   mermaid.render_float()
@@ -105,28 +94,24 @@ H.run("mermaid_render_spec", function()
     "the captured output is written for the pty replay")
   H.eq(win_calls[1].bo.bufhidden, "wipe", "the float buffer wipes on close")
 
-  -- ── width cap: narrow editor clamps to columns - 2 ──────────────────────
   vim.o.columns = 20
   win_calls = {}
   mermaid.render_float()
   H.eq(win_calls[1].width, 18, "a 20-column editor caps the float at 18 columns")
 
-  -- ── cursor outside any mermaid fence ────────────────────────────────────
   notify_calls = {}
   win_calls = {}
-  make_doc(doc, 1) -- intro line
+  make_doc(doc, 1)
   mermaid.render_float()
   H.eq(#win_calls, 0, "no float opens outside a mermaid fence")
   H.eq(notify_calls[1], "cursor is not inside a ```mermaid fence",
     "the user learns the cursor is outside a fence")
 
-  -- ── an ansi fence is not a mermaid fence ────────────────────────────────
-  make_doc(doc, 7) -- inside the ansi fence
+  make_doc(doc, 7)
   mermaid.render_float()
   H.eq(#win_calls, 0, "the fence walk matches only mermaid info strings")
   H.eq(#notify_calls, 2, "the second miss also notifies")
 
-  -- ── mmdflux missing ─────────────────────────────────────────────────────
   mmdflux_present = false
   notify_calls = {}
   win_calls = {}
@@ -136,7 +121,6 @@ H.run("mermaid_render_spec", function()
   H.eq(notify_calls[1], "mmdflux not installed — install.sh provisions it",
     "the mmdflux-absent notice points at the runbook")
 
-  -- ── non-markdown buffer ─────────────────────────────────────────────────
   mmdflux_present = true
   local buf = make_doc(doc, 3)
   vim.bo[buf].filetype = "lua"
@@ -144,9 +128,6 @@ H.run("mermaid_render_spec", function()
   mermaid.render_float()
   H.eq(notify_calls[1], "mermaid render: not a markdown buffer", "non-markdown buffers are refused")
 
-  -- ── foldexpr contract: one fold per recorded fence ──────────────────────
-  -- foldexpr reads vim.v.lnum, which only the fold engine sets; the
-  -- assertions below drive it through the real fold machinery.
   vim.cmd("new")
   local foldbuf = vim.api.nvim_get_current_buf()
   vim.api.nvim_buf_set_lines(foldbuf, 0, -1, false, {

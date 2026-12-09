@@ -9,22 +9,12 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-// rexVersionArgs is the command that prints a Rex version line. It is a variable
-// so a test answers instead of reaching an installed binary.
 var rexVersionArgs = []string{"--version"}
 
-// rexVersionRead reads the Rex version. A test replaces it, so no test needs Rex
-// on the host.
 var rexVersionRead = rexVersion
 
-// rexVersionTimeout bounds the version read: the read is best effort, and a
-// wedged binary must never hold a launch.
 const rexVersionTimeout = 2 * time.Second
 
-// rexVersion names the Rex a launch runs on, as one version token, or unknown.
-// Every failure — no rex on this host, a refused command, the deadline,
-// unreadable output — reads unknown and is swallowed: a launch must start
-// without Rex.
 func rexVersion() string {
 	ctx, cancel := context.WithTimeout(context.Background(), rexVersionTimeout)
 	defer cancel()
@@ -35,9 +25,6 @@ func rexVersion() string {
 	return firstLine(string(out))
 }
 
-// firstLine keeps the first non-blank line of rex's answer as the version, so
-// what a record quotes stays one line whatever the binary printed. The program
-// name is dropped, because the summary already says "on rex".
 func firstLine(out string) string {
 	for _, l := range strings.Split(out, "\n") {
 		if l = strings.TrimSpace(l); l != "" {
@@ -51,8 +38,6 @@ func firstLine(out string) string {
 	return versionUnknown
 }
 
-// Deployment is what one deploy did, or found already done. The labels come from
-// the plan, so a reader sees the same names the captain brief carries.
 type Deployment struct {
 	Handle          string `json:"handle"`
 	Mux             string `json:"mux"`
@@ -60,45 +45,19 @@ type Deployment struct {
 	SessionCreated  bool   `json:"session_created"`
 	CaptainWindow   string `json:"captain_window"`
 	CaptainWindowID string `json:"captain_window_id,omitempty"`
-	// Pane is the block or pane the captain runs in, as the mux names it.
 	Pane string `json:"pane,omitempty"`
-	// SessionFile is the Pi session file the mux reported for the captain, where
-	// it reports one.
 	SessionFile string `json:"session_file,omitempty"`
-	// Focused marks a repeat press that found the captain still running: deploy
-	// focused that window instead of seating a second captain.
 	Focused bool `json:"focused"`
-	// LaunchID is the intent the captain brief names: the reservation deploy
-	// made, or the one an adapter made before it. Ack is the token that intent
-	// was acknowledged with, and Acknowledged marks the first deploy that
-	// recorded it.
 	LaunchID     string `json:"launch_id,omitempty"`
 	Ack          string `json:"ack"`
 	Acknowledged bool   `json:"acknowledged"`
 }
 
-// deploy turns one plan into seats. It reads the plan, reserves the launch
-// intent, then creates only what is missing: the army session and its commander,
-// and the captain window. A mission has no session of its own, because a
-// captain's troopers float in the captain's window, so the army session is the
-// whole of what a deployment creates. The brief is rendered
-// from the reserved intent, so the captain attaches with the id the record
-// holds. A live captain window is focused, never duplicated, so one key press
-// cannot seat two captains; a window whose captain is gone is not a seat, and
-// deploy clears it before seating a fresh one. The ack lands last, so a failure
-// part way leaves the record unacknowledged and a second press finishes the same
-// deployment with the same intent.
-//
-// Seating has one owner: this command. The mux is the only thing the adapter
-// changes, so every seat reads the same plan and makes the same decisions about
-// it; nothing below names a mux command.
 func (s *App) deploy(h, mux string) (Deployment, error) {
 	ad, e := seatFor(mux)
 	if e != nil {
 		return Deployment{}, e
 	}
-	// The plan first, so a mission that cannot be deployed is refused before this
-	// command writes anything. Plan itself stays read-only.
 	p, e := s.plan(h, mux, "")
 	if e != nil {
 		return Deployment{}, e
@@ -129,9 +88,6 @@ func (s *App) deploy(h, mux string) (Deployment, error) {
 		}
 		d.CaptainWindowID, d.Pane, d.Focused = st.Window, st.Block, true
 	} else if st.Window != "" {
-		// The label names a window, but no captain runs in it: the seat is dead.
-		// Close it, so one label never names two windows and no window is left
-		// holding a block nobody can reach, then seat a fresh captain below.
 		if e := ad.clear(army, st.Window); e != nil {
 			return d, e
 		}
@@ -143,9 +99,6 @@ func (s *App) deploy(h, mux string) (Deployment, error) {
 		}
 		d.CaptainWindowID, d.Pane, d.SessionFile = seat.Window, seat.Pane, seat.SessionFile
 		if seat.SessionFile != "" && d.LaunchID != "" {
-			// The seat's own session file is recorded on the intent that reserved
-			// it, as an adapter launch always did, so a later deploy or attach
-			// adopts the session that exists instead of starting another.
 			if _, e := s.launch(h, seat.SessionFile, d.LaunchID); e != nil {
 				return d, e
 			}
@@ -159,13 +112,6 @@ func (s *App) deploy(h, mux string) (Deployment, error) {
 	return d, nil
 }
 
-// reserveLaunch reserves the launch intent the captain brief names, and returns
-// the id the record holds: an intent that is already there, or a fresh
-// launch-<uid>. Deploy is the only seating path now, so this is where a launch
-// starts. It writes only when there is no intent yet, so a repeat press leaves
-// the record alone. A mission that already
-// recorded a session has no intent left to name, so it answers "" and the brief
-// falls back to the plan's derived ack.
 func (s *App) reserveLaunch(h string) (string, error) {
 	r, e := s.load(h)
 	if e != nil {

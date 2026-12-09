@@ -6,41 +6,6 @@ import { join } from "node:path";
 
 import { nvimServerAlive } from "./nvim-open";
 
-// ────────────────────────────────────────────────────────────────────────────
-// focus-buffer — the learner's scoped node views.
-//
-// Named scratch buffers (buftype=nofile, never written to disk) inside the
-// running nvim editor pane:
-//
-//   pi-focus://<key>/<node-slug>  — ONE BUFFER PER TEACHING NODE. Each
-//                                   `lesson` call creates or updates its
-//                                   node's buffer and focuses it. Earlier
-//                                   node buffers persist, so the learner can
-//                                   cycle them in nvim (:bnext/:bprev or
-//                                   personal buffer bindings) — no panel keys
-//                                   are claimed for cycling.
-//
-//   pi-focus://<key>/overview     — THE ARC AT A GLANCE: nodes taught in
-//                                   order, per-node quiz verdicts, and the
-//                                   current position. md-log rebuilds its
-//                                   content from the durable journal, so a
-//                                   refreshed or resumed session still shows
-//                                   where the learner is. This is what h and
-//                                   ctrl+h focus BEFORE the first lesson
-//                                   exists — the big journal file is never
-//                                   the fallback view.
-//
-// The durable record still lives in the session journal and the probes file
-// (md-log); these buffers are the ephemeral "what am I working on right now"
-// views.
-//
-// Mechanism (same as the nvimr skill): resolve the editor pane's nvim RPC
-// socket, then run a lua file remotely via
-//   nvim --server SOCK --remote-expr 'luaeval("load(...)()", join(readfile(F), "\n"))'
-// The lua creates-or-reuses the buffer, opens it in a right-hand split, and
-// (for show*) sets its lines from a temp content file.
-// ────────────────────────────────────────────────────────────────────────────
-
 const RPC_TIMEOUT_MS = 4000;
 
 export interface FocusBufferResult {
@@ -48,7 +13,6 @@ export interface FocusBufferResult {
 	message: string;
 }
 
-/** Resolve the live nvim RPC socket for a pane pid. */
 export function editorSocketPath(pid: number): string | undefined {
 	try {
 		const cmdline = readFileSync(`/proc/${pid}/cmdline`);
@@ -57,7 +21,6 @@ export function editorSocketPath(pid: number): string | undefined {
 			if (args[i] === "--listen") return args[i + 1];
 		}
 	} catch {
-		// Not Linux or process gone — fall through to platform defaults.
 	}
 	if (process.platform === "darwin" && process.env.USER) {
 		const root = join(tmpdir(), `nvim.${process.env.USER}`);
@@ -67,7 +30,6 @@ export function editorSocketPath(pid: number): string | undefined {
 				if (existsSync(socket) && nvimServerAlive(socket)) return socket;
 			}
 		} catch {
-			// No Neovim socket directory — fall through to other defaults.
 		}
 	}
 	const uid = process.getuid?.();
@@ -76,17 +38,10 @@ export function editorSocketPath(pid: number): string | undefined {
 	return existsSync(fallback) ? fallback : undefined;
 }
 
-/** Sanitize a session key into a buffer-name-safe fragment. */
 function safeKey(key: string): string {
 	return key.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 64) || "session";
 }
 
-/**
- * Sanitize a node title into a stable per-node buffer-name fragment. The
- * slug keeps letters, digits, dots, dashes — everything else collapses to
- * single dashes — so `Node E — ROV drop scope` and `Node E — ROV drop  scope`
- * land in the SAME buffer.
- */
 export function nodeSlug(node: string): string {
 	const slug = node
 		.trim()
@@ -97,12 +52,10 @@ export function nodeSlug(node: string): string {
 	return slug || "node";
 }
 
-/** The learner-side buffer name for one node of one session. */
 export function nodeBufferName(key: string, node: string): string {
 	return `pi-focus://${safeKey(key)}/${nodeSlug(node)}`;
 }
 
-/** The learner-side buffer name for a session's overview. */
 export function overviewBufferName(key: string): string {
 	return `pi-focus://${safeKey(key)}/overview`;
 }
@@ -111,14 +64,10 @@ interface EditorTarget {
 	socket: string;
 }
 
-/** Resolve the live editor socket or explain why it is unavailable. */
 function resolveEditor(): EditorTarget | { error: string } {
 	if (process.env.PI_DISABLE_FOCUS_BUFFER === "1") {
 		return { error: "focus buffer disabled (PI_DISABLE_FOCUS_BUFFER=1)" };
 	}
-	// The editor socket comes from the environment. Without a pane API there is
-	// nothing to scan for a foreground nvim, so an editor that did not export
-	// NVIM_LISTEN_ADDRESS is not reachable from here.
 	const socket = process.env.NVIM_LISTEN_ADDRESS;
 	if (!socket) return { error: "no editor pane found (NVIM_LISTEN_ADDRESS is not set)" };
 	if (!nvimServerAlive(socket)) {
@@ -127,7 +76,6 @@ function resolveEditor(): EditorTarget | { error: string } {
 	return { socket };
 }
 
-/** True when a focus-buffer failure means NO usable editor pane yet. */
 export function isEditorMissing(message: string): boolean {
 	return (
 		message.includes("no editor pane found") ||
@@ -137,11 +85,6 @@ export function isEditorMissing(message: string): boolean {
 	);
 }
 
-/**
- * Poll for a usable editor pane until `timeoutMs` passes — the caller
- * launches one (openEditor) first, then waits for nvim to boot and bind
- * its RPC socket. True when an editor is ready within the budget.
- */
 export async function ensureEditorReady(timeoutMs = 4000): Promise<boolean> {
 	const deadline = Date.now() + timeoutMs;
 	for (;;) {
@@ -151,7 +94,6 @@ export async function ensureEditorReady(timeoutMs = 4000): Promise<boolean> {
 	}
 }
 
-/** Run one lua file in the live nvim; returns its remote-expr result. */
 function runLua(socket: string, lua: string[]): string {
 	const dir = mkdtempSync(join(tmpdir(), "pi-focus-"));
 	const luaPath = join(dir, "node.lua");
@@ -168,11 +110,6 @@ function runLua(socket: string, lua: string[]): string {
 	}
 }
 
-/**
- * Shared lua preamble: create-or-reuse the buffer named `name`, open it in a
- * right-hand split unless a window already shows it. Lines:
- *   "local name = <quoted>" must be FIRST.
- */
 function bufferOpenLua(name: string): string[] {
 	return [
 		`local name = ${JSON.stringify(name)}`,
@@ -222,11 +159,6 @@ function bufferOptionsLua(): string[] {
 	];
 }
 
-/**
- * Show `title` + `body` in the session's buffer named `name`, replacing its
- * whole content and focusing it. Used for per-node lessons and for the
- * overview. `what` names the buffer in the result message.
- */
 function showBuffer(
 	key: string,
 	name: string,
@@ -242,8 +174,6 @@ function showBuffer(
 	try {
 		const heading = `# ${title.trim()}`;
 		writeFileSync(contentPath, `${heading}\n\n${body.trim()}\n`, "utf-8");
-		// The lua reads the content from the temp file, so the markdown never
-		// has to survive argv or lua-string escaping.
 		const result = runLua(target.socket, [
 			...bufferOpenLua(name),
 			"local lines = {}",
@@ -270,18 +200,10 @@ function showBuffer(
 	}
 }
 
-/**
- * Focus the session's EXISTING buffer named `name` without rewriting its
- * content: cursor to the top, split opened if no window shows it. Returns
- * ok:false when the buffer does not exist yet — the caller decides the
- * fallback (the overview, never the whole journal).
- */
 function focusExisting(key: string, name: string, what: string): FocusBufferResult {
 	const target = resolveEditor();
 	if ("error" in target) return { ok: false, message: target.error };
 	try {
-		// Pure focus: find the buffer, bail BEFORE any create or split when
-		// it does not exist — a missing node must not leave an empty buffer.
 		const result = runLua(target.socket, [
 			`local name = ${JSON.stringify(name)}`,
 			"local buf",
@@ -324,11 +246,6 @@ function focusExisting(key: string, name: string, what: string): FocusBufferResu
 	}
 }
 
-/**
- * Show one teaching node: creates or updates `pi-focus://<key>/<node-slug>`
- * with the node's content and focuses it. Earlier nodes' buffers persist for
- * nvim-side cycling. Used by the lesson tool.
- */
 export function showNodeBuffer(
 	key: string,
 	node: string,
@@ -338,28 +255,13 @@ export function showNodeBuffer(
 	return showBuffer(key, nodeBufferName(key, node), `node "${node.trim()}"`, title, body);
 }
 
-/**
- * Focus the session's existing node buffer without rewriting it. Returns
- * ok:false when that node was never shown — the caller falls back to the
- * overview buffer.
- */
 export function focusNodeBuffer(key: string, node: string): FocusBufferResult {
 	return focusExisting(key, nodeBufferName(key, node), `node "${node.trim()}"`);
 }
 
-/**
- * (Re)build and focus the session's overview buffer with `content` built by
- * md-log from the durable journal. This is the h/ctrl+h view before the
- * first lesson exists, and the fallback when a node buffer is gone (nvim
- * restarted).
- */
 export function showOverviewBuffer(key: string, title: string, content: string): FocusBufferResult {
 	return showBuffer(key, overviewBufferName(key), "overview", title, content);
 }
 
-// pi's extension loader scans every .ts file in this directory and requires
-// a default factory. This module is a library consumed by md-log and lesson;
-// register nothing, but keep a valid factory so the file loads cleanly.
 export default function focusBuffer(_pi: ExtensionAPI) {
-	// no commands, no tools, no listeners — see the functions above
 }

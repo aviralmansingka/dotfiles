@@ -1,6 +1,3 @@
-// Package sqlitebus implements the bus port on one local SQLite file through
-// the pure-Go modernc.org/sqlite driver, so the CLI still builds with
-// CGO_ENABLED=0. All SQL lives in this package.
 package sqlitebus
 
 import (
@@ -20,17 +17,12 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// BusyTimeout is how long a connection waits on another writer's lock.
 const BusyTimeout = 10 * time.Second
 
-// pollInterval is how often Wait checks SQLite's connection-local data_version.
 const pollInterval = 50 * time.Millisecond
 
-// timeLayout is fixed width, so stored times also sort as text.
 const timeLayout = "2006-01-02T15:04:05.000000000Z"
 
-// DefaultPath resolves the store: $MISSION_BUS, else
-// ~/.local/state/mission/bus.db. It never points into the vault.
 func DefaultPath() (string, error) {
 	if p := os.Getenv("MISSION_BUS"); p != "" {
 		return p, nil
@@ -42,7 +34,6 @@ func DefaultPath() (string, error) {
 	return filepath.Join(home, ".local", "state", "mission", "bus.db"), nil
 }
 
-// Store is the SQLite bus adapter.
 type Store struct {
 	db  *sql.DB
 	now func() time.Time
@@ -50,7 +41,6 @@ type Store struct {
 
 var _ bus.Store = (*Store)(nil)
 
-// OpenDefault opens the store at DefaultPath.
 func OpenDefault(ctx context.Context) (*Store, error) {
 	p, err := DefaultPath()
 	if err != nil {
@@ -59,9 +49,6 @@ func OpenDefault(ctx context.Context) (*Store, error) {
 	return Open(ctx, p)
 }
 
-// Open creates the parent directory, opens path in WAL mode with a busy
-// timeout, and applies pending migrations. Every Open is an independent
-// handle; several handles and processes may share one file.
 func Open(ctx context.Context, path string) (*Store, error) {
 	if path == "" {
 		return nil, fmt.Errorf("%w: empty bus path", bus.ErrInvalid)
@@ -78,8 +65,6 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "synchronous(NORMAL)")
 	q.Add("_pragma", "foreign_keys(ON)")
-	// Writers take the lock at BEGIN, so a busy writer waits on busy_timeout
-	// instead of failing a lock upgrade with SQLITE_BUSY mid-transaction.
 	q.Set("_txlock", "immediate")
 	db, err := sql.Open("sqlite", "file:"+abs+"?"+q.Encode())
 	if err != nil {
@@ -93,10 +78,8 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	return s, nil
 }
 
-// Close releases the handle.
 func (s *Store) Close() error { return s.db.Close() }
 
-// SchemaVersion is the newest applied migration.
 func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
 	var v int
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_version`).Scan(&v)
@@ -134,7 +117,6 @@ func parseTime(v string) time.Time {
 	return t
 }
 
-// tx runs fn in one BEGIN IMMEDIATE transaction.
 func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -163,7 +145,6 @@ ON CONFLICT(path) DO NOTHING`, path, private, by, at)
 	return err
 }
 
-// Post implements bus.Store.
 func (s *Store) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, error) {
 	if err := bus.ValidActor(in.Author); err != nil {
 		return bus.PostResult{}, err
@@ -217,8 +198,6 @@ func (s *Store) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, err
 
 		var payloadHash []byte
 		if in.IdempotencyKey != "" {
-			// ValidChannel forbids NUL, so these separators frame the tuple
-			// unambiguously even when the final field (text) contains NUL.
 			hash := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%s", channel, root, in.Text))
 			payloadHash = hash[:]
 			var id int64
@@ -280,7 +259,6 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, channel, nullID(root), nullID(in.ReplyTo), in.
 				return fmt.Errorf("%w: %s", bus.ErrUnknownMention, a)
 			}
 		}
-		// Posting in a thread follows it, so replies reach every participant.
 		thread := root
 		if thread == 0 {
 			thread = id
@@ -289,7 +267,6 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, channel, nullID(root), nullID(in.ReplyTo), in.
 ON CONFLICT DO NOTHING`, in.Author, thread, at); err != nil {
 			return err
 		}
-		// Fan out strongest reason first; a weaker one never replaces it.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO inbox(actor, message, reason)
 SELECT actor, message, 'mention' FROM mentions WHERE message = ? AND actor <> ?
 ON CONFLICT DO NOTHING`, id, in.Author); err != nil {
@@ -339,7 +316,6 @@ type rowQueryer interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// loadMessages selects messages with their labels and mentions.
 func loadMessages(ctx context.Context, q queryer, where string, args []any, order string) ([]bus.Message, error) {
 	rows, err := q.QueryContext(ctx, `SELECT m.id, m.channel, COALESCE(m.re, 0), COALESCE(m.reply_to, 0), m.author, m.text,
 	COALESCE(m.idempotency_key, ''), m.created_at FROM messages m `+where+` ORDER BY `+order, args...)
@@ -410,7 +386,6 @@ func loadMessages(ctx context.Context, q queryer, where string, args []any, orde
 	return out, mr.Err()
 }
 
-// Read implements bus.Store.
 func (s *Store) Read(ctx context.Context, f bus.ReadFilter) ([]bus.Message, error) {
 	var where []string
 	var args []any
@@ -474,7 +449,6 @@ func (s *Store) Read(ctx context.Context, f bus.ReadFilter) ([]bus.Message, erro
 	return out, nil
 }
 
-// CreateChannel implements bus.Store.
 func (s *Store) CreateChannel(ctx context.Context, path string, private bool, actor string) error {
 	if err := bus.ValidChannel(path); err != nil {
 		return err
@@ -491,7 +465,6 @@ func (s *Store) CreateChannel(ctx context.Context, path string, private bool, ac
 	})
 }
 
-// Channels implements bus.Store.
 func (s *Store) Channels(ctx context.Context, f bus.ChannelFilter) ([]bus.Channel, error) {
 	if f.Actor != "" {
 		if err := bus.ValidActor(f.Actor); err != nil {
@@ -537,7 +510,6 @@ FROM channels c `+clause+` ORDER BY c.path`, args...)
 	return out, rows.Err()
 }
 
-// Actors implements bus.Store.
 func (s *Store) Actors(ctx context.Context) ([]bus.Actor, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, name, first_seen, last_seen FROM actors ORDER BY id`)
 	if err != nil {
@@ -557,7 +529,6 @@ func (s *Store) Actors(ctx context.Context) ([]bus.Actor, error) {
 	return out, rows.Err()
 }
 
-// Inbox implements bus.Store.
 func (s *Store) Inbox(ctx context.Context, q bus.InboxQuery) ([]bus.InboxEntry, error) {
 	if err := bus.ValidActor(q.Actor); err != nil {
 		return nil, err
@@ -628,7 +599,6 @@ func (s *Store) Inbox(ctx context.Context, q bus.InboxQuery) ([]bus.InboxEntry, 
 	return entries, nil
 }
 
-// Follow implements bus.Store.
 func (s *Store) Follow(ctx context.Context, actor string, t bus.FollowTarget) error {
 	if err := bus.ValidActor(actor); err != nil {
 		return err
@@ -674,7 +644,6 @@ func threadRoot(ctx context.Context, q rowQueryer, id int64) (int64, error) {
 	return id, nil
 }
 
-// Unfollow implements bus.Store.
 func (s *Store) Unfollow(ctx context.Context, actor string, t bus.FollowTarget) error {
 	if err := bus.ValidActor(actor); err != nil {
 		return err
@@ -699,7 +668,6 @@ func (s *Store) Unfollow(ctx context.Context, actor string, t bus.FollowTarget) 
 	})
 }
 
-// Follows implements bus.Store.
 func (s *Store) Follows(ctx context.Context, actor string) ([]bus.FollowTarget, error) {
 	if err := bus.ValidActor(actor); err != nil {
 		return nil, err
@@ -721,12 +689,10 @@ FROM follows WHERE actor = ? ORDER BY channel IS NULL, channel, thread`, actor)
 	return out, rows.Err()
 }
 
-// MarkRead implements bus.Store.
 func (s *Store) MarkRead(ctx context.Context, actor string, ids []int64) (int, error) {
 	return s.markEntries(ctx, actor, ids, s.stamp(), "read_at IS NULL")
 }
 
-// MarkUnread implements bus.Store.
 func (s *Store) MarkUnread(ctx context.Context, actor string, ids []int64) (int, error) {
 	return s.markEntries(ctx, actor, ids, nil, "read_at IS NOT NULL")
 }
@@ -746,7 +712,6 @@ func (s *Store) markEntries(ctx context.Context, actor string, ids []int64, read
 	return affected(s.db.ExecContext(ctx, query, args...))
 }
 
-// MarkReadThrough implements bus.Store.
 func (s *Store) MarkReadThrough(ctx context.Context, actor string, through int64) (int, error) {
 	if err := bus.ValidActor(actor); err != nil {
 		return 0, err
@@ -771,7 +736,6 @@ func affected(r sql.Result, err error) (int, error) {
 	return int(n), err
 }
 
-// SetReadPosition implements bus.Store.
 func (s *Store) SetReadPosition(ctx context.Context, actor, channel string, lastReadID int64) error {
 	if err := bus.ValidActor(actor); err != nil {
 		return err
@@ -802,7 +766,6 @@ WHERE excluded.last_read_id > read_positions.last_read_id`, actor, channel, last
 	})
 }
 
-// ReadPositions implements bus.Store.
 func (s *Store) ReadPositions(ctx context.Context, actor string) ([]bus.ReadPosition, error) {
 	if err := bus.ValidActor(actor); err != nil {
 		return nil, err
@@ -825,7 +788,6 @@ func (s *Store) ReadPositions(ctx context.Context, actor string) ([]bus.ReadPosi
 	return out, rows.Err()
 }
 
-// Head implements bus.Store.
 func (s *Store) Head(ctx context.Context) (int64, error) { return head(ctx, s.db) }
 
 func head(ctx context.Context, q rowQueryer) (int64, error) {
@@ -834,10 +796,7 @@ func head(ctx context.Context, q rowQueryer) (int64, error) {
 	return id, err
 }
 
-// Wait implements bus.Store.
 func (s *Store) Wait(ctx context.Context, after int64) (int64, error) {
-	// A data_version is only comparable on the same connection. Reserving it
-	// also makes writes through this Store use a different SQLite connection.
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return 0, err
@@ -850,8 +809,6 @@ func (s *Store) Wait(ctx context.Context, after int64) (int64, error) {
 		var version int64
 		err := conn.QueryRowContext(ctx, `PRAGMA data_version`).Scan(&version)
 		if err == nil && (first || version != last) {
-			// Sample the version before the head, so a concurrent commit cannot
-			// get lost between the head read and the initial version sample.
 			last = version
 			var id int64
 			id, err = head(ctx, conn)

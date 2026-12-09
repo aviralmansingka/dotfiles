@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Authenticated faster-whisper HTTP worker for the dedicated STT VM."""
 
 from __future__ import annotations
 
@@ -18,9 +17,6 @@ from typing import Any
 LISTEN_HOST = os.environ.get("PI_STT_HOST", "0.0.0.0")
 LISTEN_PORT = int(os.environ.get("PI_STT_PORT", "8767"))
 TOKENS_FILE = Path(os.environ.get("PI_STT_TOKENS_FILE", str(Path.home() / ".config/pi-stt-tokens")))
-# The homelab unit runs the worker under bao-exec, which puts the token lines
-# (`client:token`, one per line) into this variable from
-# host/homelab/pi-stt-tokens. When it is set, the file above is not read.
 TOKENS_ENV = "PI_STT_TOKENS"
 MAX_AUDIO_BYTES = int(os.environ.get("PI_STT_MAX_AUDIO_BYTES", str(20 * 1024 * 1024)))
 MODEL_NAME = os.environ.get("PI_STT_MODEL", "large-v3-turbo")
@@ -30,7 +26,6 @@ MODEL_LANGUAGE = os.environ.get("PI_STT_LANGUAGE", "en") or None
 
 
 def parse_tokens(text: str, source: str) -> dict[str, str]:
-    """`client:token` lines; `source` names where they came from in errors."""
     tokens: dict[str, str] = {}
     for line_number, raw_line in enumerate(text.splitlines(), start=1):
         line = raw_line.strip()
@@ -55,7 +50,6 @@ def load_tokens(path: Path) -> dict[str, str]:
 
 
 def configured_tokens(environ: Any = os.environ, path: Path = TOKENS_FILE) -> dict[str, str]:
-    """The tokens from $PI_STT_TOKENS when it is set (bao-exec), else the file."""
     text = environ.get(TOKENS_ENV)
     if text is not None:
         return parse_tokens(text, f"${TOKENS_ENV}")
@@ -79,7 +73,6 @@ def load_model() -> Any:
 
 
 def make_server(host: str, port: int, model: Any, tokens: dict[str, str]) -> ThreadingHTTPServer:
-    # ponytail: one GPU lock is enough until measured demand requires per-device scheduling.
     inference_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):

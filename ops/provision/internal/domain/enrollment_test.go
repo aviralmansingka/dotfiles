@@ -8,8 +8,6 @@ import (
 
 const testInstanceID = "i-0123456789abcdef0"
 
-// TestApprovedAuthKeyPolicyIsTheFixedPolicy is the policy assertion: every field
-// of the typed value, not just the ones a caller happens to read.
 func TestApprovedAuthKeyPolicyIsTheFixedPolicy(t *testing.T) {
 	t.Parallel()
 	policy := domain.ApprovedAuthKeyPolicy()
@@ -34,8 +32,6 @@ func TestApprovedAuthKeyPolicyIsTheFixedPolicy(t *testing.T) {
 	}
 }
 
-// TestAuthKeyPolicyRefusesEveryRelaxation proves the policy cannot be weakened
-// one field at a time at a call site.
 func TestAuthKeyPolicyRefusesEveryRelaxation(t *testing.T) {
 	t.Parallel()
 	cases := map[string]func(p *domain.AuthKeyPolicy){
@@ -58,14 +54,10 @@ func TestAuthKeyPolicyRefusesEveryRelaxation(t *testing.T) {
 	}
 }
 
-// TestResolveEnrollmentRejectsAClientSuppliedTag is the "a client cannot select a
-// tag" rule: any tag arriving from a request is a rejection, never a hint.
 func TestResolveEnrollmentRejectsAClientSuppliedTag(t *testing.T) {
 	t.Parallel()
 	profile := approvedProfile()
 	profile.TailnetTag = domain.ApprovedTailnetTag
-	// A whitespace-only value cannot become a tag, so it counts as absent rather
-	// than as a selection; every value that could be a tag is rejected.
 	for _, tag := range []string{"tag:aws-host", "tag:evil", "tag:"} {
 		tag := tag
 		t.Run(tag, func(t *testing.T) {
@@ -83,8 +75,6 @@ func TestResolveEnrollmentRejectsAClientSuppliedTag(t *testing.T) {
 	}
 }
 
-// TestResolveTailnetTagFailsClosed proves an untagged profile cannot enroll, and
-// that a tag other than the approved one is refused even if it is well formed.
 func TestResolveTailnetTagFailsClosed(t *testing.T) {
 	t.Parallel()
 	untagged := approvedProfile()
@@ -107,8 +97,6 @@ func TestResolveTailnetTagFailsClosed(t *testing.T) {
 	}
 }
 
-// TestValidateTailnetTagRejectsNonTagShapes keeps free text, flags, and shell
-// words out of the value that is interpolated into a remote command.
 func TestValidateTailnetTagRejectsNonTagShapes(t *testing.T) {
 	t.Parallel()
 	for _, tag := range []string{"", "aws-host", "tag:", "tag:AWS", "tag:aws host", "tag:aws-host;rm", "tag:$(id)"} {
@@ -121,9 +109,6 @@ func TestValidateTailnetTagRejectsNonTagShapes(t *testing.T) {
 	}
 }
 
-// TestParseHostPublicKeyAcceptsOnlyThisInstancesKey is the forged-key rule: the
-// key must be a well-formed ed25519 key whose comment names the instance it was
-// fetched from.
 func TestValidateInstanceIDRejectsNonInstanceValues(t *testing.T) {
 	t.Parallel()
 	for _, value := range []string{"", "i-", "i-0123", "0123456789abcdef0", "i-0123456789ABCDEF0", "i-0123456789abcdef0;id"} {

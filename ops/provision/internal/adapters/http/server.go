@@ -1,6 +1,3 @@
-// Package httpapi is the client-facing transport: Bearer authentication,
-// idempotent host creation, job and inventory reads, and asynchronous deletion.
-// It binds to loopback by default and is published only through Tailscale Serve.
 package httpapi
 
 import (
@@ -17,21 +14,16 @@ import (
 )
 
 const (
-	// maxBodyBytes bounds every request body. The largest accepted document is a
-	// five-field create request.
 	maxBodyBytes = 16 << 10
-	// bearerRealm is the challenge realm for missing or invalid credentials.
 	bearerRealm = "fleet-provision"
 )
 
-// Server serves the v1 API.
 type Server struct {
 	svc     *application.Service
 	log     ports.Logger
 	handler http.Handler
 }
 
-// New builds the API handler tree.
 func New(svc *application.Service, log ports.Logger) (*Server, error) {
 	if svc == nil {
 		return nil, errors.New("httpapi: service is required")
@@ -41,9 +33,6 @@ func New(svc *application.Service, log ports.Logger) (*Server, error) {
 	}
 	server := &Server{svc: svc, log: log}
 	mux := http.NewServeMux()
-	// /healthz is the liveness probe: a probe cannot hold a bearer token, so this
-	// route answers without one and reports nothing but the fact that the process
-	// is serving. It touches no state.
 	mux.HandleFunc("GET /healthz", server.handleHealth)
 	mux.HandleFunc("POST /v1/hosts", server.handleCreateHost)
 	mux.HandleFunc("GET /v1/hosts", server.handleListHosts)
@@ -55,20 +44,15 @@ func New(svc *application.Service, log ports.Logger) (*Server, error) {
 	return server, nil
 }
 
-// Handler returns the authenticated handler.
 func (s *Server) Handler() http.Handler { return s.handler }
 
 type principalKey struct{}
 
-// withAuth enforces Bearer authentication on every route. A request without a
-// valid, unrevoked client token never reaches a handler.
 func (s *Server) withAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if r.URL.Path == "/healthz" {
-			// The liveness probe has no credential to present; only this one route
-			// skips the check, and only for the path the mux already limits to GET.
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -87,8 +71,6 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 	})
 }
 
-// bearerToken extracts a well-formed Bearer credential. The scheme comparison is
-// case-insensitive per RFC 7235; whitespace and empty tokens are rejected.
 func bearerToken(header string) (string, bool) {
 	header = strings.TrimSpace(header)
 	if header == "" {
@@ -185,8 +167,6 @@ func (s *Server) handleNotFound(w http.ResponseWriter, r *http.Request) {
 	}})
 }
 
-// handleHealth answers the liveness probe. It reads no state and names no
-// dependency, so a green answer means exactly "this process is serving".
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
@@ -196,9 +176,6 @@ func principalFrom(ctx context.Context) ports.Principal {
 	return principal
 }
 
-// decodeJSON decodes exactly one JSON object and rejects unknown fields. An
-// attempt to smuggle an executable, flake URL, state path, Bao path, or IAM role
-// is therefore a 400, not a silently ignored field.
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	if contentType := r.Header.Get("Content-Type"); contentType != "" {
 		mediaType := contentType
@@ -229,7 +206,6 @@ func decodeErrorMessage(err error) string {
 	case errors.Is(err, io.EOF):
 		return "is required"
 	case strings.HasPrefix(err.Error(), "json: unknown field "):
-		// The unknown field name comes from the caller's own input.
 		return "unknown field " + strings.TrimPrefix(err.Error(), "json: unknown field ") + " is not accepted"
 	case strings.Contains(err.Error(), "http: request body too large"):
 		return "must be at most 16 KiB"

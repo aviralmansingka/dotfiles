@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# Offline test for `just switch` / `just switch-build` (scripts/switch).
 # Paths: justfile scripts/switch scripts/test-just-switch.sh
-#
-# A stub home-manager on PATH records its argv; HOME is a temporary directory,
-# so nothing real is read, built or activated. Every case runs scripts/switch
-# directly (the hard gate) and, when `just` is on PATH, through the justfile
-# too. Without `just` the recipe layer SKIPs, or FAILs under STRICT=1.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,7 +19,6 @@ mkdir -p "$BIN"
 ARGV="$TMP/argv"
 export ARGV
 
-# The stub records one line per call: its arguments joined by single spaces.
 cat >"$BIN/home-manager" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$ARGV"
@@ -37,8 +30,6 @@ esac
 STUB
 chmod +x "$BIN/home-manager"
 
-# Runners take a label and the recipe (switch | switch-build) and leave the
-# exit code in RC, stdout in OUT, stderr in ERR. HOME and PATH are per call.
 run_script() {
   local home="$1" recipe="$2" args=()
   [ "$recipe" = switch-build ] && args=(--build)
@@ -55,7 +46,7 @@ run_just() {
   RC=$?
 }
 
-new_home() { # new_home <name> [profile-file-content]
+new_home() {
   local h="$TMP/home-$1"
   mkdir -p "$h"
   if [ $# -ge 2 ]; then
@@ -69,10 +60,9 @@ H_MISSING="$(new_home missing)"
 H_UNKNOWN="$(new_home unknown 'remote')"
 H_DEVBOX="$(new_home devbox $'  devbox\n\n')"
 
-check_all() { # check_all <layer> <runner>
+check_all() {
   local layer="$1" run="$2" recipe want
 
-  # (1) Missing profile file: non-zero, names the file, never calls home-manager.
   for recipe in switch switch-build; do
     "$run" "$H_MISSING" "$recipe"
     local t="$layer $recipe: missing profile file"
@@ -87,7 +77,6 @@ check_all() { # check_all <layer> <runner>
     fi
   done
 
-  # (2) Unknown profile: non-zero, lists the four valid names, no home-manager.
   for recipe in switch switch-build; do
     "$run" "$H_UNKNOWN" "$recipe"
     local t="$layer $recipe: unknown profile" missing_names=""
@@ -107,7 +96,6 @@ check_all() { # check_all <layer> <runner>
     fi
   done
 
-  # (3a) Valid profile, switch: exact argv, then the generation is printed.
   "$run" "$H_DEVBOX" switch
   local t="$layer switch: valid profile"
   want="$(printf 'switch --flake %s#devbox\ngenerations' "$REPO")"
@@ -123,7 +111,6 @@ check_all() { # check_all <layer> <runner>
     pass "$t ($(tr '\n' '|' <"$ARGV"))"
   fi
 
-  # (3b) Valid profile, switch-build: build with the same flake, nothing else.
   "$run" "$H_DEVBOX" switch-build
   t="$layer switch-build: valid profile"
   want="build --flake $REPO#devbox"
@@ -138,7 +125,6 @@ check_all() { # check_all <layer> <runner>
 
 check_all script run_script
 
-# FLEET_PROFILE_FILE overrides the default path.
 : >"$ARGV"
 printf 'homelab\n' >"$TMP/override-profile"
 HOME="$H_MISSING" FLEET_PROFILE_FILE="$TMP/override-profile" PATH="$BIN:$PATH" \

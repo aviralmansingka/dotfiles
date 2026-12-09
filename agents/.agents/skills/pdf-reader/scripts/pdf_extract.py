@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Extract text from PDF pages. Supports page ranges."""
 
 import sys
 import argparse
@@ -7,7 +6,6 @@ import pymupdf
 
 
 def parse_pages(spec: str, total: int) -> list[int]:
-    """Parse page spec like 'all', '1-5', '1,3,7', '3' into 0-indexed list."""
     if spec.strip().lower() == "all":
         return list(range(total))
 

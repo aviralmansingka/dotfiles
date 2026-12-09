@@ -11,15 +11,11 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/domain"
 )
 
-// Shipped files the configuration tests read.
 const (
 	shippedProfiles       = "../../config/profiles.yaml"
 	shippedServiceExample = "../../config/service.example.yaml"
 )
 
-// TestShippedProfilesLoadAndResolve is the D1 regression test at the level that
-// matters: the configuration file in the tree must load, and every approved
-// profile must resolve a realistic request end to end.
 func TestShippedProfilesLoadAndResolve(t *testing.T) {
 	t.Parallel()
 	catalog, err := config.LoadProfiles(shippedProfiles)
@@ -61,8 +57,6 @@ func TestShippedProfilesLoadAndResolve(t *testing.T) {
 	}
 }
 
-// TestShippedServiceExampleLoads keeps the documented service configuration
-// honest: it must pass the same validation the API applies at startup.
 func TestShippedServiceExampleLoads(t *testing.T) {
 	t.Parallel()
 	service, err := config.LoadService("../../config/service.example.yaml")
@@ -77,9 +71,6 @@ func TestShippedServiceExampleLoads(t *testing.T) {
 	}
 }
 
-// TestProfilesFileRejectsHostileFlakeRef proves the shipped-file path keeps the
-// injection guarantee: a profile document with a shell-shaped flake_ref is
-// refused at load time, before any request is served.
 func TestProfilesFileRejectsHostileFlakeRef(t *testing.T) {
 	t.Parallel()
 	hostile := []string{
@@ -120,8 +111,6 @@ func TestProfilesFileRejectsHostileFlakeRef(t *testing.T) {
 	}
 }
 
-// TestProfilesFileRejectsUnknownKeys keeps a secret value or an arbitrary field
-// from hiding in the profile document.
 func TestProfilesFileRejectsUnknownKeys(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "profiles.yaml")
@@ -145,9 +134,6 @@ func TestProfilesFileRejectsUnknownKeys(t *testing.T) {
 	}
 }
 
-// TestServiceRejectsUnapprovedProviderPolicy keeps the S02 boundary at the load
-// stage: the shipped example is the baseline, and every single-value change
-// below has to be refused before a worker starts.
 func TestServiceRejectsUnapprovedProviderPolicy(t *testing.T) {
 	t.Parallel()
 	service, err := config.LoadService("../../config/service.example.yaml")
@@ -200,11 +186,6 @@ func TestServiceRejectsUnapprovedProviderPolicy(t *testing.T) {
 	}
 }
 
-// TestEnrollmentHasNoKeySetting pins the owner decision of 2026-11-09: every
-// enrollment parameter is encrypted with the AWS-managed `alias/aws/ssm` key, so
-// no service setting names a key and no operator creates one. The struct check is
-// the structural half (a field cannot come back unnoticed); the file check keeps
-// the documented example honest.
 func TestEnrollmentHasNoKeySetting(t *testing.T) {
 	t.Parallel()
 	ssmType := reflect.TypeOf(config.SSMEnrollment{})
@@ -226,10 +207,6 @@ func TestEnrollmentHasNoKeySetting(t *testing.T) {
 	}
 }
 
-// TestShippedProfilesMapAPerHostBundlePath is the configuration half of the
-// per-host identity: the shipped profile names one bundle mapping whose template
-// renders a different KV path for every host, so two hosts can never share a
-// secret path and a literal shared path is refused at load time.
 func TestShippedProfilesMapAPerHostBundlePath(t *testing.T) {
 	t.Parallel()
 	catalog, err := config.LoadProfiles(shippedProfiles)
@@ -265,9 +242,6 @@ func TestShippedProfilesMapAPerHostBundlePath(t *testing.T) {
 	}
 }
 
-// TestProfilesFileRejectsASharedBundlePath keeps a literal, host-independent path
-// from loading: the per-host placeholder is what stops two hosts sharing one
-// secret tree.
 func TestProfilesFileRejectsASharedBundlePath(t *testing.T) {
 	t.Parallel()
 	shared := []string{
@@ -301,11 +275,6 @@ func TestProfilesFileRejectsASharedBundlePath(t *testing.T) {
 	}
 }
 
-// TestEnrollmentBoundsItsWaits pins the two waits the enrollment race of
-// 2026-11-30 needed: a ceiling on the wait for the host's bootstrap sentinel, and
-// a window in which a failed key delivery is retried. Both are configuration, so
-// an operator can lengthen them without a code change, and both are refused when
-// they are nonsense.
 func TestEnrollmentBoundsItsWaits(t *testing.T) {
 	t.Parallel()
 	service, err := config.LoadService("../../config/service.example.yaml")
@@ -316,8 +285,6 @@ func TestEnrollmentBoundsItsWaits(t *testing.T) {
 		t.Fatalf("the shipped example does not validate: %v", err)
 	}
 
-	// The shipped values are the documented defaults, and they are the numbers the
-	// workflow's enroll activity budget is sized from.
 	if got := service.Enrollment.SSM.BootstrapTimeoutSeconds; got != 900 {
 		t.Fatalf("enrollment.ssm.bootstrap_timeout_seconds = %d, want the documented 900", got)
 	}

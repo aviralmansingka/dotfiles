@@ -139,7 +139,6 @@ func TestRunResumesTheSameHarnessAndStartsFreshOtherwise(t *testing.T) {
 	_, e := s.runHarness(h, harnessRun{Harness: "claude", Headless: true})
 	must(t, e)
 	first := latestRun(t, s, h)
-	// Claude writes its transcript once it replies; the fake does not, so write it.
 	must(t, os.MkdirAll(filepath.Dir(first.SessionFile), 0o700))
 	must(t, os.WriteFile(first.SessionFile, []byte("{}\n"), 0o600))
 	_, e = s.progress(h, first.ID, "", mission.Progress{ID: "p1", Status: "working", Summary: "mapped the hooks"}, nil)
@@ -206,8 +205,6 @@ func TestPiRunRecordsItsSessionFileAndResumesIt(t *testing.T) {
 		t.Fatalf("open on an ended pi run prints pi's resume command: %+v", v)
 	}
 
-	// Stopped before pi's first reply: pi never wrote the file, so the next run
-	// starts a new session with the full brief instead of a resume message.
 	must(t, os.Remove(first.SessionFile))
 	_, e = s.runHarness(h, harnessRun{Harness: "pi", Headless: true})
 	must(t, e)

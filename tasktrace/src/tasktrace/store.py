@@ -1,5 +1,3 @@
-"""Durable sinks: one sqlite row per span, plus a daily JSONL file."""
-
 from __future__ import annotations
 
 import json
@@ -36,7 +34,6 @@ COLUMNS = ("id", "ts", "mono", "kind", "app", "bundle", "ws", "idle_s", "source"
 
 
 class Store:
-    """Thread-safe sqlite + daily JSONL sink."""
 
     def __init__(self, home: Path | str = DEFAULT_HOME) -> None:
         self.home = Path(home)

@@ -1,8 +1,4 @@
 # tb-vim: vim-style keyboard navigation for terminal-browser tabs.
-#
-# terminal-browser has no Chrome extension support yet, so this installs a small
-# page layer over the browser's CDP port instead. The wrapper keeps the Node
-# entry point and the page layer together, so `tb-vim` works from any directory.
 {
   lib,
   writeShellApplication,

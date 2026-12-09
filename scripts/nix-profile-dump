@@ -3,84 +3,6 @@
 # requires-python = ">=3.10"
 # dependencies = []
 # ///
-"""Dump what each Home Manager output deploys, without building anything.
-
-One `nix eval` over `homeConfigurations` reads every output's configuration and
-prints sorted JSON per output:
-
-    packages          names in home.packages (lib.getName), deduplicated
-    systemdUserUnits  "<name>.<kind>" -> its Install.WantedBy (Linux outputs only)
-    launchdAgents     enabled launchd.agents names (Darwin outputs only)
-    sopsSecrets       secret name -> its sopsFile, relative to the flake root
-    sessionVariables  home.sessionVariables, stringified
-    sessionPath       home.sessionPath
-    homeFiles         enabled home.file targets (xdg.configFile lands here too)
-
-Store paths are normalised to `/nix/store/<name>` (hash dropped) and the flake's
-own source to `./`, so a dump changes when a module changes, not when an input
-hash moves. systemd units are reported only where systemd runs (Linux) and
-launchd agents only where launchd runs (Darwin): sops-nix, for one, declares
-both on every platform and only one is ever activated.
-
-Usage (from anywhere inside the repo):
-
-    scripts/nix-profile-dump [OUTPUT...]     print outputs as JSON (default: all)
-    scripts/nix-profile-dump --write DIR     (re)write DIR/<output>.json for every
-                                             output (or the ones named)
-    scripts/nix-profile-dump --check DIR     regenerate every output, compare with
-                                             DIR, exit 1 on any unapproved change
-    scripts/nix-profile-dump --rex-args      print the `nix eval` arguments that
-                                             select the rex flake, one per line
-                                             (the rule below), and the usual
-                                             notice on stderr
-
-The outputs are discovered from the flake (`homeConfigurations`), never listed
-here, so a renamed or added output is noticed by --check.
-
-Which rex: the `rex` input is a tarball behind a host that offline and sandboxed
-machines cannot reach, so the dump may evaluate against the stub flake in
-tests/stubs/rex instead (`--override-input rex path:./tests/stubs/rex`). The
-rule, reusable by any script that evaluates the flake:
-
-    FLEET_REX_STUB=1    always use the stub
-    FLEET_REX_STUB=0    always use the locked input (fails if it cannot be fetched)
-    unset/other         use the locked input when it is already in the local
-                        store, else the stub. "In the store" means the fixed
-                        path of flake.lock's nodes.rex.locked.narHash,
-                        `nix-store --print-fixed-path --recursive sha256
-                        <narHash> source`, passes `nix-store --check-validity`
-                        (offline, no evaluation).
-
-One line on stderr names the choice. The stub mirrors the real module's dump
-shape (a `rex` package, a `rex.service` user unit), so baselines are the same
-either way as long as the real module keeps that shape. Another script applies
-the same rule through `--rex-args` instead of re-implementing it
-(scripts/test-nix-layers.sh does).
-
---check: the expected dump of output O is DIR/<from>.json (from = O unless the
-deltas say otherwise) with DIR/approved-deltas.json applied. Actual must equal
-expected exactly; every flake output needs an expected dump, and every baseline
-file must be used by some output or listed as dropped. approved-deltas.json:
-
-    {
-      "outputs": {
-        "<output>": {
-          "from":   "<baseline stem>",         optional, for a rename/new output
-          "add":    { "<category>": ... },     list categories: a list of entries
-                                               map categories: {key: value}, which
-                                               also replaces a changed value
-          "remove": { "<category>": [...] }    list entries, or map keys
-        }
-      },
-      "dropped": ["<baseline stem>", ...]      baselines no longer an output
-    }
-
-`{}` means no approved difference. An approved delta that no longer matches the
-baseline (removing an absent entry, adding a present one) is itself a failure,
-so the file cannot drift into stale approvals. --write rewrites baselines from
-the current tree and does not touch approved-deltas.json; after a re-baseline the
-deltas it already covers must be removed by hand.
-"""
 
 from __future__ import annotations
 
@@ -99,8 +21,6 @@ LIST_CATEGORIES = ("packages", "launchdAgents", "sessionPath", "homeFiles")
 MAP_CATEGORIES = ("systemdUserUnits", "sopsSecrets", "sessionVariables")
 CATEGORIES = LIST_CATEGORIES + MAP_CATEGORIES
 
-# Evaluated with `nix eval --apply`: a function of the homeConfigurations set.
-# Only attribute values are read; nothing is built and no derivation is realised.
 APPLY = r"""
 hcs:
 let
@@ -176,7 +96,6 @@ REX_STUB = "tests/stubs/rex"
 
 
 def rex_in_store(root: Path) -> tuple[bool, str]:
-    """Is the locked `rex` input already a valid store path? (offline check)"""
     try:
         lock = json.loads((root / "flake.lock").read_text())
         nar_hash = lock["nodes"]["rex"]["locked"]["narHash"]
@@ -196,7 +115,6 @@ def rex_in_store(root: Path) -> tuple[bool, str]:
 
 
 def rex_args(root: Path) -> list[str]:
-    """Extra `nix eval` arguments selecting the rex flake (see docstring)."""
     mode = os.environ.get("FLEET_REX_STUB", "")
     if mode == "1":
         use_stub, why = True, "FLEET_REX_STUB=1"

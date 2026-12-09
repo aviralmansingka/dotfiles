@@ -1,9 +1,3 @@
-// Package vaultfs is the mission ledger as files in the vault.
-//
-// It owns every storage fact: the mission directory layout, the YAML and
-// markdown bytes, the revision compare-and-swap, the journal, and the
-// machine-wide lock. It decides no policy; the core does that and calls in
-// through the mission.Repository port.
 package vaultfs
 
 import (
@@ -20,21 +14,15 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-// Store is one vault.
 type Store struct {
 	Vault string
-	// LockDir overrides the machine-wide lock directory. Tests use it to show
-	// two actors whose locks do not meet.
 	LockDir string
 }
 
-// Option changes one Store setting.
 type Option func(*Store)
 
-// WithLockDir puts this store's lock in d instead of the shared directory.
 func WithLockDir(d string) Option { return func(s *Store) { s.LockDir = d } }
 
-// Open resolves one vault path and creates it when it is missing.
 func Open(v string, opts ...Option) (*Store, error) {
 	if strings.HasPrefix(v, "~/") {
 		h, _ := os.UserHomeDir()
@@ -59,12 +47,8 @@ func Open(v string, opts ...Option) (*Store, error) {
 	return s, nil
 }
 
-// VaultPath is the resolved vault root.
 func (s *Store) VaultPath() string { return s.Vault }
 
-// Path resolves one path inside the mission collection. Reads and writes share
-// this check: a path that escapes the collection, or that crosses a symlink, is
-// refused rather than followed.
 func (s *Store) Path(parts ...string) (string, error) {
 	base := filepath.Join(s.Vault, "6_missions")
 	p := filepath.Join(append([]string{base}, parts...)...)
@@ -72,7 +56,6 @@ func (s *Store) Path(parts ...string) (string, error) {
 	if e != nil || r == ".." || strings.HasPrefix(r, ".."+string(os.PathSeparator)) {
 		return "", mission.Problem("invalid_path", "path escapes mission store")
 	}
-	// Reject symlink traversal, including the collection root.
 	cur := s.Vault
 	rel, _ := filepath.Rel(s.Vault, p)
 	for _, c := range strings.Split(rel, string(os.PathSeparator)) {
@@ -91,7 +74,6 @@ func (s *Store) Path(parts ...string) (string, error) {
 	return p, nil
 }
 
-// Dir is the mission directory of one record.
 func (s *Store) Dir(handle string) (string, error) {
 	r, m, e := mission.SplitHandle(handle)
 	if e != nil {
@@ -100,8 +82,6 @@ func (s *Store) Dir(handle string) (string, error) {
 	return s.Path(r, m)
 }
 
-// EditPath is the pending step-edit journal of one mission. It exists only
-// between an interrupted edit and the repair that replays it.
 func (s *Store) EditPath(handle string) (string, error) {
 	r, m, e := mission.SplitHandle(handle)
 	if e != nil {
@@ -110,17 +90,13 @@ func (s *Store) EditPath(handle string) (string, error) {
 	return s.Path(r, m, ".step-edit.yml")
 }
 
-// Artifacts is the path of one attempt's result inside its mission.
 func (s *Store) Artifacts(claim mission.Claim) string {
 	d, _ := s.Dir(claim.Handle)
 	return platform.ArtifactPath(d, claim.Attempt.Artifact)
 }
 
-// Read returns one record as stored. A pending step edit is a storage fact, so
-// the read refuses until repair replays it; policy checks belong to the core.
 func (s *Store) Read(handle string) (mission.Record, error) { return s.read(handle, false) }
 
-// read is Read, with the pending-edit refusal that repair's replay passes.
 func (s *Store) read(handle string, throughEdit bool) (mission.Record, error) {
 	var r mission.Record
 	if !throughEdit {
@@ -160,7 +136,6 @@ func (s *Store) read(handle string, throughEdit bool) (mission.Record, error) {
 	return r, nil
 }
 
-// List returns every stored record.
 func (s *Store) List() ([]mission.Record, error) {
 	repos, e := s.Repos()
 	if e != nil {
@@ -190,9 +165,6 @@ func (s *Store) List() ([]mission.Record, error) {
 	return out, nil
 }
 
-// Create writes one new mission record. The core stamps and validates the
-// mission first; the store refuses an existing directory and renames the new
-// directory into place as one step.
 func (s *Store) Create(m mission.Mission) (mission.Record, error) {
 	var rec mission.Record
 	e := s.locked(func() error {
@@ -230,16 +202,10 @@ func (s *Store) Create(m mission.Mission) (mission.Record, error) {
 	return rec, e
 }
 
-// Update reads one record under the lock, lets fn change it, and saves the
-// result with the revision it was read at as the base. fn returns ErrNoWrite to
-// leave the ledger, its revision, and the journal untouched.
 func (s *Store) Update(handle, writer string, fn func(*mission.Record) error) (mission.Record, error) {
 	return s.update(handle, writer, false, fn)
 }
 
-// UpdatePending is Update for a mission whose pending step edit is being
-// replayed: the interrupted edit is what it applies, so the read goes through
-// the journal. Repair is its only caller.
 func (s *Store) UpdatePending(handle, writer string, fn func(*mission.Record) error) (mission.Record, error) {
 	return s.update(handle, writer, true, fn)
 }
@@ -264,9 +230,6 @@ func (s *Store) update(handle, writer string, throughEdit bool, fn func(*mission
 	return r, e
 }
 
-// journalEntry records one save attempt. The ledger stays authoritative; the
-// journal shows which command wrote which revision, so a lost revision can be
-// traced to the writer that produced it.
 type journalEntry struct {
 	At       string `json:"at"`
 	Base     int    `json:"base_revision"`
@@ -276,8 +239,6 @@ type journalEntry struct {
 	Result   string `json:"result"`
 }
 
-// journal appends one line per save. It never fails a save: the ledger is the
-// commit point and the journal is evidence.
 func (s *Store) journal(r *mission.Record, base int, writer, result string) {
 	p, e := s.Path(r.Mission.Repo, r.Mission.Slug, "journal.jsonl")
 	if e != nil {
@@ -295,16 +256,10 @@ func (s *Store) journal(r *mission.Record, base int, writer, result string) {
 	_, _ = f.Write(append(b, '\n'))
 }
 
-// Save writes one record at the revision it carries, journaling it under one
-// writer. It is the commit point Update composes; a caller that already holds
-// the record writes through it and gets the same compare-and-swap refusal.
 func (s *Store) Save(r *mission.Record, writer string) error {
 	return s.saveFrom(r, r.State.Revision-1, writer)
 }
 
-// saveFrom refuses to replace a ledger that moved after this record was read.
-// A record carries the revision it was loaded from, so a stale snapshot cannot
-// drop an attempt that a claim already saved.
 func (s *Store) saveFrom(r *mission.Record, base int, writer string) error {
 	d, e := s.Dir(r.Handle)
 	if e != nil {
@@ -327,7 +282,6 @@ func (s *Store) saveFrom(r *mission.Record, base int, writer string) error {
 	if e != nil {
 		return e
 	}
-	// state.md is the single commit point; attempt notes and event streams are projections.
 	if e = platform.AtomicWrite(sp, b); e != nil {
 		return e
 	}
@@ -384,7 +338,6 @@ func (s *Store) saveFrom(r *mission.Record, base int, writer string) error {
 	return nil
 }
 
-// StateBody renders the human-readable progress body of one state.
 func stateBody(r mission.Record) string {
 	b := "# " + r.Mission.Title + "\n\n## Progress\n"
 	for _, st := range r.Mission.Steps {
@@ -414,13 +367,9 @@ func stateBody(r mission.Record) string {
 	return b + "\n## Brief\n[[./mission|Mission brief]]\n"
 }
 
-// StateBody is the progress body stored beside one record's state.
 func StateBody(r mission.Record) string { return stateBody(r) }
 
-// locked runs fn with the vault lock held. The lock is one file per real vault
-// path, so two actors agree through the filesystem and not through a process.
 func (s *Store) locked(fn func() error) error {
-	// ponytail: one local lock per real vault path; Git sync is not a distributed mutex.
 	d := s.LockDir
 	if d == "" {
 		d = filepath.Join(os.TempDir(), "mission-cli-locks")

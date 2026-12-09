@@ -48,7 +48,6 @@ func TestVerifyRefusesStaleEvidence(t *testing.T) {
 	if !s.verified(r, *a) {
 		t.Fatal("valid artifact not verified")
 	}
-	// The proof binds to the evidence bytes: a later edit invalidates it.
 	result(t, s, c, "{\"ok\":false}\n")
 	if s.verified(r, *a) {
 		t.Fatal("stale evidence still counts as verified")
@@ -79,9 +78,6 @@ func TestVerifyRunsRegisteredChecksInOrder(t *testing.T) {
 	}
 }
 
-// TestCmdCheckPresetAndNameRules pins the cmd: preset: it is listed in the
-// catalog, accepted with a command body, and refused when the body is empty or
-// the name is an unknown preset.
 func TestCmdCheckPresetAndNameRules(t *testing.T) {
 	var entry *mission.CheckPreset
 	for i := range mission.CheckCatalog() {
@@ -144,7 +140,6 @@ func TestCmdCheckPresetAndNameRules(t *testing.T) {
 	wantCode(t, e, "invalid_check")
 }
 
-// commandCheckMission is a minimal mission whose one step declares check.
 func commandCheckMission(check string) mission.Mission {
 	return mission.Mission{
 		Repo: "dotfiles", Slug: "cmd-check", Title: "Command check", Goal: "Prove the preset", Kind: "implementation",
@@ -152,10 +147,6 @@ func commandCheckMission(check string) mission.Mission {
 	}
 }
 
-// TestCommandCheck proves the catalog and the executor agree on the cmd:
-// preset. mission checks lists the name and validateMission accepts that same
-// name, then the three commands from S02 each record their verdict, their
-// summary, and an evidence log under artifacts/<n>/checks/<verify>/.
 func TestCommandCheck(t *testing.T) {
 	v, e := cmdChecks(platform.Args{}, nil)
 	must(t, e)
@@ -189,8 +180,6 @@ func TestCommandCheck(t *testing.T) {
 		if !s.verified(r, *lastRun(t, r)) {
 			t.Fatal("a passed cmd: check did not verify")
 		}
-		// The subject carries the repository hash, so a later checkout change
-		// invalidates this evidence exactly as it invalidates a go-test result.
 		a := *lastRun(t, r)
 		st, ver := attemptDefinition(r, a), lastVerification(t, r)
 		if s.subject(r, a, st).Hash != ver.SubjectHash {
@@ -240,9 +229,6 @@ func TestCommandCheck(t *testing.T) {
 	})
 }
 
-// wantCommandResult asserts one check's verdict, summary, and evidence log: the
-// log sits under artifacts/<n>/checks/<verify>/, its name is one safe path
-// component, and it repeats the verdict and the summary it recorded.
 func wantCommandResult(t *testing.T, s *App, r mission.Record, res mission.CheckResult, verdict, summary string) {
 	t.Helper()
 	if res.Verdict != verdict || res.Summary != summary {
@@ -264,10 +250,6 @@ func wantCommandResult(t *testing.T, s *App, r mission.Record, res mission.Check
 	}
 }
 
-// cmdCheckCheckout builds a Git checkout with one Go module and returns the
-// store, handle, and that checkout. The cmd: subject carries a repository hash,
-// so the test needs a real checkout to prove the binding; the command itself
-// runs in the checkout root, not the module.
 func cmdCheckCheckout(t *testing.T) (*App, string, string) {
 	t.Helper()
 	s, h := fixture(t)
@@ -277,8 +259,6 @@ func cmdCheckCheckout(t *testing.T) (*App, string, string) {
 	return s, h, dir
 }
 
-// cmdCheckStep replaces S01's checks with the given cmd: checks, claims the
-// step in the checkout, and writes a result.
 func cmdCheckStep(t *testing.T, s *App, h, dir string, checks ...string) mission.Claim {
 	t.Helper()
 	r, e := s.load(h)
@@ -295,7 +275,6 @@ func cmdCheckStep(t *testing.T, s *App, h, dir string, checks ...string) mission
 	return c
 }
 
-// checkLog reads one result's evidence log back from the vault.
 func checkLog(t *testing.T, s *App, r mission.Record, res mission.CheckResult) (string, string) {
 	t.Helper()
 	if len(res.Evidence) == 0 {
@@ -309,8 +288,6 @@ func checkLog(t *testing.T, s *App, r mission.Record, res mission.CheckResult) (
 	return rel, string(b)
 }
 
-// TestCmdCheckCapturesCombinedOutput proves the log holds stdout and stderr,
-// and that a command name with a slash still gets one evidence log file.
 func TestCmdCheckCapturesCombinedOutput(t *testing.T) {
 	s, h, dir := cmdCheckCheckout(t)
 	must(t, os.WriteFile(filepath.Join(dir, "probe.sh"), []byte("#!/bin/sh\necho probe-stdout\necho probe-stderr >&2\n"), 0o755))
@@ -332,8 +309,6 @@ func TestCmdCheckCapturesCombinedOutput(t *testing.T) {
 	}
 }
 
-// TestCmdCheckTruncatesOutputAtOneMiB proves a noisy command cannot fill the
-// vault: the evidence log stops at the cap and the summary says so.
 func TestCmdCheckTruncatesOutputAtOneMiB(t *testing.T) {
 	s, h, dir := cmdCheckCheckout(t)
 	c := cmdCheckStep(t, s, h, dir, "cmd:head -c 3000000 /dev/zero | tr '\\000' x")
@@ -370,18 +345,15 @@ func lastRun(t *testing.T, r mission.Record) *mission.Attempt {
 	return a
 }
 
-// fakeChecker is the checker port as a test holds it. It runs no process: the
-// snapshot it fingerprints and the verdict, summary, and log it reports are the
-// test's, so a verdict case proves the core's loop and not a shell.
 type fakeChecker struct {
-	hash     string            // the fingerprint before the checks ran
-	moved    string            // the fingerprint afterwards, when the input moved
-	repoErr  error             // what the checkout fingerprint failed with
-	fpErr    error             // a fingerprint the port could not complete at all
-	verdicts map[string]string // check name → the verdict it reports
-	errs     map[string]error  // check name → the failure it reports instead
-	logs     map[string]string // check name → the log bytes the record keeps
-	runs     []string          // every check the core sent here, in order
+	hash     string
+	moved    string
+	repoErr  error
+	fpErr    error
+	verdicts map[string]string
+	errs     map[string]error
+	logs     map[string]string
+	runs     []string
 }
 
 func (f *fakeChecker) Fingerprint(_ mission.Attempt, _ mission.Step, snap mission.Snapshot) (mission.Snapshot, error) {
@@ -404,9 +376,6 @@ func (f *fakeChecker) Run(name, _ string, _ mission.Snapshot) (mission.CheckResu
 	return mission.CheckResult{Check: name, Version: "1", Verdict: f.verdicts[name], Summary: name + " ran"}, []byte(f.logs[name]), nil
 }
 
-// fakeStepCheckout declares checks on S01 and returns the store, its handle, and
-// the claimed attempt with a result written, so every verdict case starts from
-// one frozen input.
 func fakeStepCheckout(t *testing.T, checks ...string) (*App, string, mission.Claim) {
 	t.Helper()
 	s, h := fixture(t)
@@ -423,11 +392,6 @@ func fakeStepCheckout(t *testing.T, checks ...string) (*App, string, mission.Cla
 	return s, h, c
 }
 
-// TestCheckerPortDecidesTheVerdicts pins the core's check loop against the port:
-// the declared order, the blocked-after-failure rule, the demotion of a passed
-// check whose input moved, a checker that refuses a check, and the evidence log
-// the record keeps. The port is a fake, so no process runs and no Git checkout
-// is needed: the local facts are the checker's business, not the loop's.
 func TestCheckerPortDecidesTheVerdicts(t *testing.T) {
 	t.Run("a check that did not pass blocks the ones after it", func(t *testing.T) {
 		s, h, c := fakeStepCheckout(t, mission.CmdCheckPrefix+"false", mission.CheckGoTest)

@@ -9,14 +9,6 @@ const require = createRequire(import.meta.url);
 const { jitiPath } = resolveJiti({ extraFallbacks: [HOMEBREW_JITI] });
 const { createJiti } = require(jitiPath);
 
-// U2 — input-mode cycling inside the quiz panel. Tab cycles four modes:
-// Answer (pick an option), Steering (Enter sends a live steer to the agent
-// and the quiz STAYS OPEN), Note (text rides with the eventual answer), and
-// Follow-up (Enter ends the quiz with a visible follow-up result). Steering
-// never eats the quiz: the question stays rendered, `o` still opens context
-// files on an empty buffer, and the send is confirmed in-panel. Hermetic:
-// pi-tui, ./nvim-open and ./md-log are all stubs, so no editor, pane, or
-// journal file is ever touched.
 const tempRoot = mkdtempSync(join(tmpdir(), "quiz-input-modes-test-"));
 try {
 	const stubAgent = join(tempRoot, "pi-coding-agent.cjs");
@@ -131,16 +123,11 @@ exports.wrapTextWithAnsi = (text, width) => {
 		return quizTool.execute("input-modes", runParams, signal, undefined, ctx);
 	}
 
-	// Tab cycles Answer -> Steering -> Note -> Follow-up -> Answer. The mode
-	// indicator and the question stay visible at every stop, so the captain
-	// always sees which mode is active before typing.
 	const cycle = await execute(params, [
 		{ data: "tab", selected: [/Pick beta[\s\S]*Mode: Steering/, /quiz stays open/, /› █/] },
 		{ data: "tab", selected: [/Pick beta[\s\S]*Mode: Note/, /Tab[\s\S]{0,30}follow-up • Esc answer/, /› █/] },
 		{ data: "tab", selected: [/Pick beta[\s\S]*Mode: Follow-up/, /Enter end quiz and send/, /› █/] },
 		{ data: "tab", selected: [/Mode: Answer[\s\S]*› answer/, /Tab steering/] },
-		// Enter walks select → thinking → feedback; the verdict waits for the
-		// thinking step to finish.
 		{ data: "enter", selected: [/Enter see verdict · Esc skip/, /› your thinking \(optional\)/] },
 		{ data: "enter", selected: [/› feedback/] },
 		{ data: "enter" },
@@ -148,10 +135,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	assert.equal(cycle.details.status, "answered");
 	assert.equal(cycle.details.answers[0].value, "alpha");
 
-	// Steering sends the text to the agent as a live steer and the quiz stays
-	// open: the question is still rendered, the send is confirmed in-panel,
-	// and the captain can keep typing (j/k are literal text here, never
-	// navigation) and finally answer the same question.
 	const steer = await execute(params, [
 		{ data: "tab", selected: [/Mode: Steering/] },
 		{ data: "h" }, { data: "e" }, { data: "y" },
@@ -159,8 +142,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 			data: "enter",
 			selected: [/Pick beta/, /Mode: Steering/, /✓ Steer sent — the quiz stays open/],
 		},
-		// The next interaction dismisses the confirmation; the editor is empty
-		// again and j is text, not navigation.
 		{ data: "j", selected: [/Mode: Steering[\s\S]*› j/], rejected: [/Steer sent/] },
 		{ data: "escape", selected: [/Mode: Answer[\s\S]*› answer/] },
 		{ data: "2", selected: [/● 2\. Beta/] },
@@ -172,8 +153,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	assert.equal(steer.details.correct, true, "answering after a steer still grades");
 	assert.deepEqual(sentSteers, [{ text: "hey", options: { deliverAs: "steer" } }]);
 
-	// Enter on an EMPTY steering buffer returns to Answer mode instead of
-	// sending an empty steer.
 	const emptySteer = await execute(params, [
 		{ data: "tab", selected: [/Mode: Steering/] },
 		{ data: "enter", selected: [/Mode: Answer[\s\S]*› answer/] },
@@ -182,9 +161,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	assert.equal(emptySteer.details.status, "cancelled");
 	assert.equal(sentSteers.length, 1, "an empty steering Enter sends nothing");
 
-	// With an empty steering buffer, `o` still opens the context files and the
-	// quiz stays open; once text is in the buffer, `o` is literal text again.
-	// The hint only promises `o` because this quiz has context files.
 	globalThis.__openedEditors = [];
 	const steerO = await execute({ ...params, contextFiles: ["notes.md"] }, [
 		{ data: "tab", selected: [/Mode: Steering/, /o open files/] },
@@ -200,8 +176,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	assert.deepEqual(globalThis.__openedEditors[0][1], ["notes.md"]);
 	assert.equal(sentSteers.at(-1).text, "xo", "non-empty-buffer o stays literal text");
 
-	// Note mode keeps the quiz open: Enter keeps the note and returns to the
-	// options, and the note rides with the eventual answer.
 	const noted = await execute(params, [
 		{ data: "tab" },
 		{ data: "tab", selected: [/Mode: Note/, /sent with your answer/] },
@@ -217,9 +191,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	assert.match(noted.content[0].text, /User's note: idk/);
 	assert.equal(sentSteers.length, 2, "note mode never sends a live steer");
 
-	// Follow-up mode is the only mode that ends the quiz — visibly, with a
-	// follow-up result the agent, the transcript, and the UI all show. A note
-	// typed earlier rides with the follow-up instead of being discarded.
 	const followUp = await execute(params, [
 		{ data: "tab" },
 		{ data: "tab" },
@@ -244,8 +215,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	assert.doesNotMatch(followUpView.text, /Correct/);
 	assert.equal(sentSteers.length, 2, "follow-up ends the quiz instead of sending a steer");
 
-	// Enter on an EMPTY follow-up buffer returns to Answer mode — the quiz is
-	// never closed silently.
 	const emptyFollowUp = await execute(params, [
 		{ data: "tab" },
 		{ data: "tab" },
@@ -255,9 +224,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	]);
 	assert.equal(emptyFollowUp.details.status, "cancelled");
 
-	// Ctrl+P still works from every mode — the too-hard escape hatch is never
-	// blocked by an open input box — and a note already typed rides with the
-	// too-hard result instead of being discarded.
 	const tooHardFromNote = await execute(params, [
 		{ data: "tab" },
 		{ data: "tab", selected: [/Mode: Note/] },
@@ -269,8 +235,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	assert.equal(tooHardFromNote.details.note, "hmm", "the note rides with the too-hard result");
 	assert.match(tooHardFromNote.content[0].text, /User's note: hmm/);
 
-	// Multi-select cycles the same modes: a steer keeps the quiz open and the
-	// captain can still toggle and submit an answer afterwards.
 	const multiSteer = await execute({ ...params, multiSelect: true }, [
 		{ data: "tab", selected: [/Mode: Steering/] },
 		{ data: "j" }, { data: "k", selected: [/› jk/] },

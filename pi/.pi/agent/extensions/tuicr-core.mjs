@@ -1,30 +1,9 @@
-/**
- * Pure logic for the tuicr extension.
- *
- * The extension solves two problems with asking an agent to open tuicr:
- *   1. The multiplexer wrapper scripts (tmux/Zellij/cmux) block until the
- *      TUI exits, parking the agent for the whole review. We spawn the
- *      wrapper detached instead, so the pane opens (splitting the caller's
- *      own pane — the wrapper inherits the caller's REX_BLOCK) but the
- *      tool returns.
- *   2. There is no push channel from tuicr to the agent. We poll
- *      `tuicr review comments` and steer new comments back into the session
- *      (`pi.sendMessage(..., { triggerTurn: true, deliverAs: "steer" })`).
- *
- * Review targets are honored exactly (see resolveTargetSession): a request
- * never silently attaches to an unrelated active session.
- *
- * Kept free of pi imports so it can be unit-tested with plain `node`.
- */
-
-/** Multiplexer detection, innermost-first (mirrors the tuicr skill). */
 export const WRAPPER_MARKERS = [
 	{ kind: "cmux", marker: "CMUX_WORKSPACE_ID", script: "tuicr-wrapper-cmux.sh" },
 	{ kind: "tmux", marker: "TMUX", script: "tuicr-wrapper.sh" },
 	{ kind: "zellij", marker: "ZELLIJ", script: "tuicr-wrapper-zellij.sh" },
 ];
 
-/** Pick the wrapper script for the current multiplexer, or null. */
 export function selectWrapper(env = process.env) {
 	for (const { marker, script } of WRAPPER_MARKERS) {
 		if (env[marker]) return script;
@@ -32,12 +11,10 @@ export function selectWrapper(env = process.env) {
 	return null;
 }
 
-/** Directory holding the tuicr skill's wrapper scripts. */
 export function resolveSkillDir(env = process.env) {
 	return env.TUICR_SKILL_DIR ?? `${env.HOME ?? ""}/.agents/skills/tuicr`;
 }
 
-/** Translate the tool's scope enum into tuicr passthrough args. */
 export function scopeToTuicrArgs(scope, revset, prNumber) {
 	if (scope === "working-tree") return ["-w"];
 	if (scope === "revset") {
@@ -57,20 +34,6 @@ export function scopeToTuicrArgs(scope, revset, prNumber) {
 	throw new Error(`Unknown scope: ${scope}`);
 }
 
-/**
- * Parse `/tuicr` command text.
- *
- * Grammar:
- *   /tuicr [open] [pr <N> | -r <revset> | -w] [repo-directory]   → subagent review flow (default)
- *   /tuicr watch [pr <N> | -r <revset> | -w] [repo-directory]     → internal chat-watcher mode
- *   /tuicr stop                                                  → stop the watcher
- *
- * `open` is the default action and may be omitted (`/tuicr pr 272`). A bare
- * call carries no scope: the target resolution treats it as "the current
- * branch's open PR, else the working tree".
- *
- * @returns {{ action: "open" | "watch", scope?: string, revset?: string, pr?: number, repo?: string } | { action: "stop" }} Parsed command; scope/revset/pr/repo are present only when given.
- */
 export function parseTuicrCommandArgs(raw) {
 	const tokens = String(raw ?? "").trim().split(/\s+/).filter(Boolean);
 	if (tokens.length === 0) return { action: "open" };
@@ -104,7 +67,6 @@ export function parseTuicrCommandArgs(raw) {
 			throw new Error(`Unknown /tuicr argument: ${token}`);
 		}
 	}
-	// Omit unset keys so deepStrictEqual comparisons stay shape-stable.
 	const result = { action: parsed.action };
 	if (parsed.scope !== undefined) result.scope = parsed.scope;
 	if (parsed.revset !== undefined) result.revset = parsed.revset;
@@ -113,17 +75,11 @@ export function parseTuicrCommandArgs(raw) {
 	return result;
 }
 
-/**
- * Arguments handed to the wrapper script: `[repo] -- <tuicr args>`.
- * The scope is always passed explicitly so the user never has to pick
- * staged/unstaged/commit-range manually inside the TUI.
- */
 export function buildWrapperArgs({ repo, tuicrArgs }) {
 	if (!repo || typeof repo !== "string") throw new Error("repo is required");
 	return [repo, "--", ...tuicrArgs];
 }
 
-/** Parse `tuicr review list` output (a JSON array of sessions). */
 export function parseSessionList(stdout) {
 	const data = JSON.parse(stdout);
 	if (!Array.isArray(data)) {
@@ -136,34 +92,6 @@ export function activeSessions(sessions) {
 	return sessions.filter((session) => session?.active === true);
 }
 
-/**
- * Resolve a review request into an action, honoring the requested target —
- * never silently attaching to an unrelated active session (#289:
- * tuicr_review pr:287 attached to PR-288's session). Consolidated from the
- * two #289 fixes: our explicit-target statuses plus main's decision matrix.
- * Pure: the caller supplies the `tuicr review list` sessions and, for a bare
- * call with no target, the current branch and its open PRs (git/gh results
- * injected by the caller).
- *
- * Rules:
- *   1. explicit sessionSlug → attach to exactly that session (missing →
- *      error); a slug ending in `/pr/<N>` also keys the review by that PR.
- *   2. explicit PR → attach only to an active session whose slug ends with
- *      `/pr/<N>` (two matches → error); none matches → launch for that PR.
- *   3. explicit revset → launch a new pane for the range.
- *   4. explicit working tree → launch a new pane with -w, even while other
- *      sessions are active.
- *   5. no target → the current branch's open PRs: exactly one → that PR
- *      (match-or-launch as above); none → working-tree launch; several →
- *      error listing them, asking for `pr` explicitly.
- *
- * @returns one of
- *   { status: "ok", session, target }   → attach to that session
- *   { status: "launch", target }        → launch a new pane for the target
- *   { status: "error", message }        → refuse, with an actionable message
- * where target is { type: "pr", pr } | { type: "revset", revset } |
- * { type: "working-tree" } | { type: "slug", slug }.
- */
 export function resolveTargetSession(
 	params = {},
 	{ repo = "", sessions = [], currentBranch = null, openPrs = [] } = {},
@@ -193,7 +121,6 @@ export function resolveTargetSession(
 	if (kind === "working-tree") {
 		return { status: "launch", target: { type: "working-tree" } };
 	}
-	// Bare call with no target: resolve the current worktree's open PR first.
 	const prs = Array.isArray(openPrs) ? openPrs : [];
 	if (prs.length === 1) return prMatchOrLaunch(requirePrNumber(prs[0]?.number), repo, sessions);
 	if (prs.length > 1) {
@@ -208,13 +135,6 @@ export function resolveTargetSession(
 	return { status: "launch", target: { type: "working-tree" } };
 }
 
-/**
- * Resolve which session to watch.
- * - explicit slug → that session, or `missing`
- * - exactly one active → it
- * - none active → `none`
- * - several active → `ambiguous` (caller must ask)
- */
 export function pickSession(sessions, slug) {
 	if (slug) {
 		const found = sessions.find((session) => session?.slug === slug);
@@ -226,14 +146,12 @@ export function pickSession(sessions, slug) {
 	return { status: "ambiguous", sessions: active };
 }
 
-/** Slugs of the currently active sessions, in list order. */
 export function activeSlugs(sessions) {
 	return activeSessions(sessions)
 		.map((session) => session?.slug)
 		.filter((slug) => typeof slug === "string");
 }
 
-/** PR number encoded at the end of a tuicr session slug (`…/pr/<N>`), or null. */
 export function prSessionNumber(slug) {
 	const match = /\/pr\/(\d+)$/.exec(String(slug ?? ""));
 	return match ? Number(match[1]) : null;
@@ -253,12 +171,6 @@ function requireRevset(revset) {
 	return trimmed;
 }
 
-/**
- * Which resolution rule applies to a review request.
- * - "session" — explicit sessionSlug: attach to exactly that session.
- * - "pr" / "revset" / "working-tree" — an explicit target.
- * - "default" — no target given: resolve the current branch's open PR.
- */
 export function classifyReviewRequest({ scope, sessionSlug } = {}) {
 	if (sessionSlug) return "session";
 	if (scope === undefined || scope === null) return "default";
@@ -283,13 +195,6 @@ function prMatchOrLaunch(pr, repo, sessions) {
 	return { status: "launch", target: { type: "pr", pr } };
 }
 
-/**
- * Resolve which session a just-launched pane created. The requested target
- * wins: with a PR target, an active session whose slug ends with `/pr/<N>`
- * is ours no matter how many other sessions are active. Otherwise the first
- * session that became active after launch (not in the baseline snapshot of
- * active slugs) is ours. None yet → `wait`; several → `ambiguous`.
- */
 export function resolveLaunchedSession({ sessions, baselineSlugs = [], pr = null }) {
 	if (pr != null) {
 		const matching = activeSessions(sessions).filter(
@@ -306,7 +211,6 @@ export function resolveLaunchedSession({ sessions, baselineSlugs = [], pr = null
 	return { status: "wait" };
 }
 
-/** Human-readable name for a review target. */
 export function describeReviewTarget(target) {
 	switch (target?.type) {
 		case "pr": return `PR ${target.pr}`;
@@ -317,7 +221,6 @@ export function describeReviewTarget(target) {
 	}
 }
 
-/** Registry key: one spawned reviewer per review target. */
 export function reviewTargetKey(target, repo) {
 	switch (target?.type) {
 		case "pr": return `pr:${target.pr}`;
@@ -340,11 +243,6 @@ function dirBasename(path) {
 	return String(path ?? "").split("/").filter(Boolean).pop() ?? "";
 }
 
-/**
- * Deterministic subagent name for a review target. Collisions (two reviews
- * of targets that sanitize identically) are uniquified upstream by
- * interactive-subagents; the spawn ack carries the actual name back.
- */
 export function reviewerSubagentName(target, repo) {
 	switch (target?.type) {
 		case "pr": return `tuicr-review-pr-${target.pr}`;
@@ -355,7 +253,6 @@ export function reviewerSubagentName(target, repo) {
 	}
 }
 
-/** Tuicr passthrough args for a resolved review target. */
 export function targetToScopeArgs(target) {
 	if (target?.type === "pr") return scopeToTuicrArgs("pr", undefined, target.pr);
 	if (target?.type === "revset") return scopeToTuicrArgs("revset", target.revset, undefined);
@@ -363,7 +260,6 @@ export function targetToScopeArgs(target) {
 	throw new Error(`Unknown review target type: ${target?.type}`);
 }
 
-/** Stable identity for a comment (falls back to a composite key). */
 export function commentKey(comment) {
 	if (comment?.id !== undefined && comment?.id !== null) return String(comment.id);
 	return [
@@ -380,25 +276,17 @@ export function collectSeenKeys(comments) {
 
 export const AGENT_USERNAME = "pi-agent";
 
-/** Comments not yet seen; never steer our replies back as user feedback. */
 export function newComments(seenKeys, comments, replyIds = new Set()) {
 	return comments.filter((comment) => comment?.author !== AGENT_USERNAME &&
 		!replyIds.has(commentKey(comment)) && !seenKeys.has(commentKey(comment)));
 }
 
-/**
- * Coalescing gate: deliver a pending batch only once the window since the
- * last delivery has elapsed, so a user typing comments one at a time does
- * not spawn a steer per comment. The final delivery (session ended) ignores
- * the gate and always flushes.
- */
 export function shouldDeliverBatch({ pendingCount, lastDeliveredAt, now, coalesceMs }) {
 	if (!Number.isFinite(pendingCount) || pendingCount <= 0) return false;
 	if (lastDeliveredAt === null || lastDeliveredAt === undefined) return true;
 	return now - lastDeliveredAt >= coalesceMs;
 }
 
-/** One-line rendering of a comment for steer content and the widget. */
 export function formatCommentLine(comment) {
 	const type = comment?.comment_type ?? "note";
 	const range =
@@ -421,7 +309,6 @@ export function truncateLines(lines, maxLines) {
 	return [...lines.slice(0, maxLines), `… +${lines.length - maxLines} more`];
 }
 
-/** Parse `tuicr review comments` output (JSON array, or an object wrapper). */
 export function parseCommentPayload(stdout) {
 	const data = JSON.parse(stdout);
 	if (Array.isArray(data)) return data;
@@ -432,11 +319,6 @@ export function parseCommentPayload(stdout) {
 const COMMENT_TYPE_GUIDANCE =
 	"Treat comment_type as: issue = fix first; suggestion = implement or explain why not; note = answer or acknowledge; praise = no action.";
 
-/**
- * Steer message content for a batch of new comments. Written for the model:
- * it names the session, the repo, how to treat each comment type, and how to
- * fetch the full JSON. Comment bodies are truncated to one line each.
- */
 export function formatSteerContent({ repo, slug, comments, final }) {
 	const batch = Array.isArray(comments) ? comments : [];
 	const lines = [];
@@ -461,7 +343,6 @@ export function formatSteerContent({ repo, slug, comments, final }) {
 	return lines.join("\n");
 }
 
-/** The transcript shows only the leading response line, never the full body. */
 export function firstNonEmptyLine(message) {
 	return String(message ?? "").split(/\r?\n/).find((line) => line.trim())?.trim() ?? "";
 }
@@ -471,7 +352,6 @@ function replyAnchor({ file, line, replyTo } = {}) {
 		: replyTo ? `comment ${replyTo}` : "review comments";
 }
 
-/** tuicr has no thread/reply flag; a visible reference precedes the full body. */
 export function buildReplyArgs({ repo, slug, message, file, line, replyTo }) {
 	return [
 		"review", "add", "--session", slug,
@@ -483,7 +363,6 @@ export function buildReplyArgs({ repo, slug, message, file, line, replyTo }) {
 	];
 }
 
-/** Inject execFile so the actual CLI flow is testable without a live review. */
 export async function postTuicrReply(params, { cwd, watch, execFile, signal, replyIds = new Set() }) {
 	try {
 		if (!firstNonEmptyLine(params.message)) throw new Error("Reply message must not be empty.");
@@ -514,8 +393,6 @@ export async function postTuicrReply(params, { cwd, watch, execFile, signal, rep
 			throw new Error("No matching user review comment to reply to. Read tuicr review comments and supply its replyTo id; never post preemptive self-review comments.");
 		}
 		const { stdout } = await run(buildReplyArgs({ ...params, repo, slug }));
-		// v0.24 omits authors from `review comments`; track the returned id so
-		// our replies cannot trigger another user-feedback steer.
 		const added = JSON.parse(stdout);
 		if (added.id) replyIds.add(String(added.id));
 		return {
@@ -553,13 +430,6 @@ function targetClause(target) {
 	return 'scope "working-tree"';
 }
 
-/**
- * Task prompt for the tuicr-review subagent spawned by `tuicr_review`. The
- * subagent owns the pane: on a launch task it opens the review pane itself
- * with the tuicr tool (the wrapper inherits its REX_BLOCK, so the split
- * lands in the subagent's own tab); on an attach task the session is already
- * active and it attaches with sessionSlug + attachOnly instead.
- */
 export function buildReviewSubagentTask({ repo, slug, target }) {
 	if (!repo || typeof repo !== "string") throw new Error("repo is required");
 	if (target?.type === "pr") requirePrNumber(target.pr);
@@ -585,7 +455,6 @@ export function buildReviewSubagentTask({ repo, slug, target }) {
 	return lines.join(" ");
 }
 
-/** Structured, model-facing summary returned by `tuicr_review` after spawn. */
 export function formatReviewLaunchResult({ repo, target, slug, subagent }) {
 	const desc = describeReviewTarget(target);
 	const opener = slug
@@ -599,7 +468,6 @@ export function formatReviewLaunchResult({ repo, target, slug, subagent }) {
 	);
 }
 
-/** Structured, model-facing summary returned by the tool itself. */
 export function formatLaunchResult({ repo, slug, attached, pending }) {
 	if (attached) {
 		return `Attached to active tuicr review session ${slug} (${repo}). ` +

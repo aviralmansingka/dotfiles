@@ -1,10 +1,3 @@
-// Rounded bar footer: the prompt bubble's token-speed label grows a `⚡ `
-// prefix while fast mode is on, driven by the shared fast-mode slot (not by a
-// local flag — the extension loader gives every extension its own module
-// instance). formatSpeedLabel is exported so the exact strings the border math
-// measures with visibleWidth are testable without a TUI; the wiring cases then
-// fake the footer/editor mount to prove the bolt follows the slot and that a
-// mid-session toggle repaints through requestRender.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -27,8 +20,6 @@ const stripAnsi = (text) => text.replace(ANSI, "");
 try {
 	const agentStub = join(root, "agent.cjs");
 	const tuiStub = join(root, "tui.cjs");
-	// The editor only needs a renderable base class; borderColor and paddingX
-	// are pass-throughs so the wrapper's own border math is what gets measured.
 	writeFileSync(
 		agentStub,
 		[
@@ -57,8 +48,6 @@ try {
 	});
 	const { default: registerFooter, formatSpeedLabel } = jiti("./rounded-bar-footer.ts");
 
-	// --- formatSpeedLabel (pure) ----------------------------------------------
-
 	const bolt = formatSpeedLabel(42, true, true);
 	assert.ok(bolt.startsWith("⚡ "), `fast label starts with the bolt: ${JSON.stringify(bolt)}`);
 	assert.ok(bolt.includes("42 tok/s"), "the rate survives verbatim");
@@ -68,12 +57,9 @@ try {
 	assert.equal(formatSpeedLabel(undefined, false, false), "-- tok/s", "no rate, fast off is unchanged");
 	assert.equal(formatSpeedLabel(null, true, false), "-- tok/s", "an explicit null rate is unchanged");
 
-	// Non-fast formatting is untouched by the feature.
 	assert.equal(formatSpeedLabel(42.4, false, false), "~42 tok/s", "estimated rates keep the tilde");
 	assert.equal(formatSpeedLabel(0.1, false, false), "~1 tok/s", "rates clamp at 1");
 	assert.equal(formatSpeedLabel(1234, true, false), "1234 tok/s", "exact rates have no tilde");
-
-	// --- mounting: editor label + footer repaint ------------------------------
 
 	delete globalThis[FAST_MODE_SLOT];
 	setFastModeEnabled(true);

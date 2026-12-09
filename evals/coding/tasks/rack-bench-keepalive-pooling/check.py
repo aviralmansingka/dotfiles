@@ -1,9 +1,3 @@
-"""Behaviour check for per-thread keep-alive pooling.
-
-Counts TCP accepts at a loopback server: a pooled client must reuse one
-connection for sequential requests on a thread, and open one per thread, not
-one per request. No helper name is imported.
-"""
 import pathlib
 import sys
 import threading
@@ -47,7 +41,7 @@ with Loopback() as loop:
     after = loop.accepts
     try:
         client.put_object("obj/after-close", s3.SeededPayload("seed", 2048))
-    except Exception as exc:  # a closed client may refuse; that is a valid choice
+    except Exception as exc:
         if "closed" not in str(exc).lower():
             fail(f"a request after close() failed unexpectedly: {type(exc).__name__}: {exc}")
     else:

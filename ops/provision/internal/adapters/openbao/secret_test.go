@@ -22,7 +22,6 @@ const (
 	secretRef   = "bao:secret/data/fleet/tailscale-oauth"
 )
 
-// kvServer is an offline OpenBao KV endpoint that records what it was asked for.
 type kvServer struct {
 	server *httptest.Server
 
@@ -59,8 +58,6 @@ func (kv *kvServer) requests() int {
 	return len(kv.paths)
 }
 
-// writeTokenFile writes the access token where the adapter expects it: a file the
-// service user can read, never an environment variable and never argv.
 func writeTokenFile(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "openbao-token")
@@ -83,9 +80,6 @@ func newSource(t *testing.T, kv *kvServer) *openbao.SecretSource {
 	return source
 }
 
-// TestFetchSecretReadsKVThroughAPort proves the OAuth credential comes from a
-// reference through the port, with the token in a header and the value redacted in
-// every non-explicit rendering.
 func TestFetchSecretReadsKVThroughAPort(t *testing.T) {
 	t.Parallel()
 	kv := newKVServer(t)
@@ -126,8 +120,6 @@ func TestFetchSecretReadsKVThroughAPort(t *testing.T) {
 	}
 }
 
-// TestFetchSecretRefusesUnsupportedRefs proves an unreferenceable value cannot
-// become a request: a flag, a URL, or a traversal path is rejected offline.
 func TestFetchSecretRefusesUnsupportedRefs(t *testing.T) {
 	t.Parallel()
 	kv := newKVServer(t)
@@ -142,8 +134,6 @@ func TestFetchSecretRefusesUnsupportedRefs(t *testing.T) {
 	}
 }
 
-// TestFetchSecretFailureIsSanitized proves an error body cannot echo a credential
-// into a job error.
 func TestFetchSecretFailureIsSanitized(t *testing.T) {
 	t.Parallel()
 	kv := newKVServer(t)
@@ -160,8 +150,6 @@ func TestFetchSecretFailureIsSanitized(t *testing.T) {
 	}
 }
 
-// TestSecretSourceRequiresAReadableTokenFile proves the adapter refuses to start
-// without the token, rather than reading one from the environment at call time.
 func TestSecretSourceRequiresAReadableTokenFile(t *testing.T) {
 	t.Parallel()
 	if _, err := openbao.NewSecretSource(openbao.SecretSourceConfig{
@@ -178,8 +166,6 @@ func TestSecretSourceRequiresAReadableTokenFile(t *testing.T) {
 	}
 }
 
-// TestFetchSecretFromRefusesEmptyValues proves an empty credential fails closed
-// instead of reaching a key-minting call.
 func TestFetchSecretFromRefusesEmptyValues(t *testing.T) {
 	t.Parallel()
 	kv := newKVServer(t)

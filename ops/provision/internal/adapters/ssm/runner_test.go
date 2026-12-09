@@ -13,8 +13,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// invocationJSON builds a get-command-invocation reply, so the embedded output is
-// escaped the way the control plane escapes it.
 func invocationJSON(status string, exitCode int, stdout, stderr string) string {
 	reply := map[string]any{
 		"CommandId":             "cmd-0001",
@@ -44,9 +42,6 @@ func newRunner(t *testing.T, executor *fakeExecutor) *ssm.Runner {
 	return runner
 }
 
-// TestRunCommandSendsByInstanceIDAndReadsTheInvocation asserts the two control
-// plane calls: send-command addressed by instance id, with the script in a JSON
-// input file (never as a flag), then get-command-invocation for the status.
 func TestRunCommandSendsByInstanceIDAndReadsTheInvocation(t *testing.T) {
 	t.Parallel()
 	executor := &fakeExecutor{respond: func(call int, _ ssm.Command) (ssm.Result, error) {
@@ -78,8 +73,6 @@ func TestRunCommandSendsByInstanceIDAndReadsTheInvocation(t *testing.T) {
 	if !strings.Contains(sendArgv, "ssm send-command") {
 		t.Fatalf("first call is not send-command: %s", sendArgv)
 	}
-	// The script is in a JSON document, so it is one value and cannot be
-	// interpreted as flags or shell words.
 	if !strings.Contains(sendArgv, "--cli-input-json file://") {
 		t.Fatalf("send-command does not use a JSON input file: %s", sendArgv)
 	}
@@ -105,7 +98,6 @@ func TestRunCommandSendsByInstanceIDAndReadsTheInvocation(t *testing.T) {
 			t.Fatalf("send-command input is missing %s: %s", required, input)
 		}
 	}
-	// The invocation is polled by command id and instance id, never by tag.
 	pollArgv := executor.argv(1)
 	for _, required := range []string{"ssm get-command-invocation", "--command-id cmd-0001", "--instance-id " + instanceID} {
 		if !strings.Contains(pollArgv, required) {
@@ -114,8 +106,6 @@ func TestRunCommandSendsByInstanceIDAndReadsTheInvocation(t *testing.T) {
 	}
 }
 
-// TestRunCommandPollsUntilTheInvocationIsTerminal covers the pending statuses: an
-// invocation that is still running is not an answer.
 func TestRunCommandPollsUntilTheInvocationIsTerminal(t *testing.T) {
 	t.Parallel()
 	statuses := []string{"Pending", "InProgress", "Success"}
@@ -139,8 +129,6 @@ func TestRunCommandPollsUntilTheInvocationIsTerminal(t *testing.T) {
 	}
 }
 
-// TestRunCommandToleratesAnInvocationThatDoesNotExistYet: the record is created
-// moments after send-command returns, so the first poll can legitimately 404.
 func TestRunCommandToleratesAnInvocationThatDoesNotExistYet(t *testing.T) {
 	t.Parallel()
 	executor := &fakeExecutor{respond: func(call int, _ ssm.Command) (ssm.Result, error) {
@@ -163,8 +151,6 @@ func TestRunCommandToleratesAnInvocationThatDoesNotExistYet(t *testing.T) {
 	}
 }
 
-// TestRunCommandRefusesAReplyForAnotherCommandOrInstance keeps a mismatched answer
-// from becoming a success.
 func TestRunCommandRefusesAReplyForAnotherCommandOrInstance(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
@@ -195,8 +181,6 @@ func TestRunCommandRefusesAReplyForAnotherCommandOrInstance(t *testing.T) {
 	}
 }
 
-// TestRunCommandReportsATerminalFailure is the failure the caller must be able to
-// distinguish: the command ran and exited non-zero.
 func TestRunCommandReportsATerminalFailure(t *testing.T) {
 	t.Parallel()
 	executor := &fakeExecutor{respond: func(call int, _ ssm.Command) (ssm.Result, error) {
@@ -222,8 +206,6 @@ func TestRunCommandReportsATerminalFailure(t *testing.T) {
 	}
 }
 
-// TestRunCommandRefusesAnEmptyCommandOrABadInstanceID keeps a malformed request
-// from reaching the control plane.
 func TestRunCommandRefusesAnEmptyCommandOrABadInstanceID(t *testing.T) {
 	t.Parallel()
 	executor := &fakeExecutor{}

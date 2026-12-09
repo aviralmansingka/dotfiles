@@ -12,8 +12,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/testsupport/fakes"
 )
 
-// readbackRequest is one readback: addressed by instance id, checking the revision
-// the deploy resolved.
 func readbackRequest() ports.ReadbackRequest {
 	return ports.ReadbackRequest{
 		HostID:        "host-0001",
@@ -32,8 +30,6 @@ func newReader(t *testing.T, runner *profileRunner) *ssm.Reader {
 	return reader
 }
 
-// TestReadbackProvesEveryFact is the only path to a ready host: all five facts hold,
-// and the result carries the address and the revision the host reported.
 func TestReadbackProvesEveryFact(t *testing.T) {
 	t.Parallel()
 	runner := deployedProfile()
@@ -71,12 +67,6 @@ func TestReadbackProvesEveryFact(t *testing.T) {
 	assertArgvOnly(t, runner)
 }
 
-// The five negative cases, one test each: every fact has to be load-bearing, so a
-// host that fails exactly one of them fails the job — and the failure names that
-// fact rather than saying only that the host was not ready.
-
-// TestReadbackRefusesRexOutsideNixStore: fact 1. A rex that came from a distro
-// package, a wrapper, or a different generation is not the deployed profile.
 func TestReadbackRefusesRexOutsideNixStore(t *testing.T) {
 	t.Parallel()
 	cases := map[string]func(*profileRunner){
@@ -97,7 +87,6 @@ func TestReadbackRefusesRexOutsideNixStore(t *testing.T) {
 	}
 }
 
-// TestReadbackRefusesAUnitThatIsNotActive: fact 2.
 func TestReadbackRefusesAUnitThatIsNotActive(t *testing.T) {
 	t.Parallel()
 	for _, state := range []string{"failed", "inactive", "activating", ""} {
@@ -111,9 +100,6 @@ func TestReadbackRefusesAUnitThatIsNotActive(t *testing.T) {
 	}
 }
 
-// TestReadbackRefusesAWrongServeMapping: fact 3. A mapping to another port is a
-// different service on the same tailnet name, and a mapping that is missing means
-// the private address does not exist.
 func TestReadbackRefusesAWrongServeMapping(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
@@ -132,8 +118,6 @@ func TestReadbackRefusesAWrongServeMapping(t *testing.T) {
 	}
 }
 
-// TestReadbackRefusesAMissingConfigLink: fact 4. Each of the three links is checked
-// on its own, because the profile delivers three separate files.
 func TestReadbackRefusesAMissingConfigLink(t *testing.T) {
 	t.Parallel()
 	for _, link := range configLinks() {
@@ -146,8 +130,6 @@ func TestReadbackRefusesAMissingConfigLink(t *testing.T) {
 			assertRefused(t, runner, ssm.FactProfileLinks)
 		})
 	}
-	// A link that exists but is not listed is just as missing: `ls -l` succeeding is
-	// not the whole answer.
 	t.Run("not listed", func(t *testing.T) {
 		t.Parallel()
 		runner := deployedProfile()
@@ -156,8 +138,6 @@ func TestReadbackRefusesAMissingConfigLink(t *testing.T) {
 	})
 }
 
-// TestReadbackRefusesLingerOff: fact 5. Without linger the user unit stops with the
-// last session and never starts at boot, so Rex would be gone after a reboot.
 func TestReadbackRefusesLingerOff(t *testing.T) {
 	t.Parallel()
 	for _, value := range []string{"Linger=no", "Linger=", ""} {
@@ -171,9 +151,6 @@ func TestReadbackRefusesLingerOff(t *testing.T) {
 	}
 }
 
-// TestReadbackRefusesAHostRecordingNoDeployment: the readback reports what the host
-// records, so a host that records nothing cannot be reported ready even if rex
-// happens to resolve.
 func TestReadbackRefusesAHostRecordingNoDeployment(t *testing.T) {
 	t.Parallel()
 	runner := deployedProfile()
@@ -181,9 +158,6 @@ func TestReadbackRefusesAHostRecordingNoDeployment(t *testing.T) {
 	assertRefused(t, runner, ssm.FactRexInStore)
 }
 
-// TestReadbackRefusesAHostRunningAnotherRevision: the record exists, rex resolves,
-// and both are consistent — but they belong to an older revision than the one that
-// was asked for. A host left on the previous generation is not ready.
 func TestReadbackRefusesAHostRunningAnotherRevision(t *testing.T) {
 	t.Parallel()
 	runner := deployedProfile()
@@ -198,8 +172,6 @@ func TestReadbackRefusesAHostRunningAnotherRevision(t *testing.T) {
 	if !errors.As(err, &notReady) || notReady.Fact != ssm.FactRexInStore {
 		t.Fatalf("error = %v, want a %s refusal", err, ssm.FactRexInStore)
 	}
-	// A message names commits by their conventional abbreviation: the scrubber every
-	// error passes through redacts a 40-character hex run as a credential shape.
 	want := []string{otherRevision[:12], deployRevision[:12]}
 	for _, revision := range want {
 		if !strings.Contains(err.Error(), revision) {
@@ -208,8 +180,6 @@ func TestReadbackRefusesAHostRunningAnotherRevision(t *testing.T) {
 	}
 }
 
-// TestReadbackFailsClosedWithoutAnAddress: the readback is addressed the same way
-// the deploy is, and refuses before any command when it is not.
 func TestReadbackFailsClosedWithoutAnAddress(t *testing.T) {
 	t.Parallel()
 	cases := map[string]func(*ports.ReadbackRequest){
@@ -239,8 +209,6 @@ func TestReadbackFailsClosedWithoutAnAddress(t *testing.T) {
 	}
 }
 
-// TestReadbackKeepsSecretsOutOfErrors: a fact failure quotes the host's own output,
-// so that output is sanitized before it can reach a job record.
 func TestReadbackKeepsSecretsOutOfErrors(t *testing.T) {
 	t.Parallel()
 	const secret = "tskey-auth-k7Q2F9aZ3xLmN0pQrStU4vWxY"
@@ -257,9 +225,6 @@ func TestReadbackKeepsSecretsOutOfErrors(t *testing.T) {
 	}
 }
 
-// assertRefused proves one fact is load-bearing: the readback fails, the error is a
-// profile-not-ready report naming that fact, and it is permanent, because a fact
-// that does not hold does not start holding on a third attempt.
 func assertRefused(t *testing.T, runner *profileRunner, fact string) {
 	t.Helper()
 	err := readbackError(t, runner)

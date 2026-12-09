@@ -1,10 +1,3 @@
-// Fast mode: gpt-* requests on the openai/openai-codex providers must carry
-// service_tier: "priority" while the session state is on, unless the payload
-// already sets a tier. The /fast command drives that state (default on,
-// PI_FAST_MODE=off at load, session override afterwards) and swaps Fireworks
-// models between base ids and their Fast router siblings. This suite pins the
-// payload rules, the sibling mapping, and the command contract — fake-only,
-// no live sessions, nvim, tmux, or rex.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -15,8 +8,6 @@ import { resolveJiti } from "./test-lib/jiti.mjs";
 const require = createRequire(import.meta.url);
 const { jitiPath } = resolveJiti();
 const { createJiti } = require(jitiPath);
-// The extension only type-imports the agent package; stub it so no value
-// import can reach for the real (unavailable) package in CI.
 const tempRoot = mkdtempSync(join(tmpdir(), "fast-mode-test-"));
 const stubPi = join(tempRoot, "pi-coding-agent.cjs");
 writeFileSync(stubPi, "module.exports = {};\n");
@@ -38,8 +29,6 @@ try {
 		default: fastMode,
 	} = jiti("./fast-mode.ts");
 
-	// --- payload rewrite -------------------------------------------------------
-
 	const gptModel = { provider: "openai", id: "gpt-5.5" };
 	const base = { model: "gpt-5.5", input: [{ role: "user", content: "hi" }] };
 
@@ -54,8 +43,6 @@ try {
 		{ model: "gpt-5.1-codex", service_tier: "priority" },
 		"openai-codex gpt model gets priority",
 	);
-
-	// --- untouched cases -------------------------------------------------------
 
 	assert.equal(applyFastMode({ model: "o3" }, { provider: "openai", id: "o3" }), undefined, "non-gpt id untouched");
 	assert.equal(
@@ -75,8 +62,6 @@ try {
 	assert.equal(applyFastMode(flex, gptModel, true), undefined, "an explicit tier wins");
 	assert.equal(flex.service_tier, "flex", "an explicit tier is preserved");
 
-	// --- session state replaces the raw env ------------------------------------
-
 	assert.equal(applyFastMode(base, gptModel, false), undefined, "off state leaves payloads untouched");
 	assert.deepEqual(applyFastMode(base, gptModel, true), { ...base, service_tier: "priority" }, "on state rewrites");
 	assert.deepEqual(applyFastMode(base, gptModel), { ...base, service_tier: "priority" }, "default state is on");
@@ -86,8 +71,6 @@ try {
 	}
 	assert.equal(fastModeEnabled({ PI_FAST_MODE: "1" }), true, "any other value keeps fast mode on");
 	assert.equal(fastModeEnabled({}), true, "unset keeps fast mode on");
-
-	// --- Fireworks sibling mapping ---------------------------------------------
 
 	assert.equal(fastVariantId("glm-latest"), "glm-fast-latest", "base -> fast inserts -fast before -latest");
 	assert.equal(fastVariantId("kimi-k3"), "kimi-k3-fast", "base -> fast appends -fast");
@@ -106,8 +89,6 @@ try {
 		assert.equal(fireworksSibling(alone, fwIds), undefined, `${alone} has no sibling and returns undefined`);
 	}
 	assert.equal(fireworksSibling("", fwIds), undefined, "empty id returns undefined");
-
-	// --- command + hook wiring (stub pi, stub ctx) ------------------------------
 
 	function makeSession(env) {
 		if (env === undefined) delete process.env.PI_FAST_MODE;
@@ -150,7 +131,6 @@ try {
 	assert.equal(typeof wiring.fast?.handler, "function", "registers the /fast command");
 	const hookThrough = () => wiring.hook({ payload: base }, { model: gptModel });
 
-	// default on; /fast off stops the rewrite; /fast on re-enables it
 	assert.equal(hookThrough().service_tier, "priority", "session default is on");
 	await wiring.fast.handler("off", wiring.makeCtx(gptModel));
 	assert.equal(hookThrough(), undefined, "/fast off stops the payload rewrite");
@@ -162,7 +142,6 @@ try {
 	await wiring.fast.handler("toggle", wiring.makeCtx(gptModel));
 	assert.equal(hookThrough().service_tier, "priority", "toggle flips off -> on");
 
-	// env-off default is overridden by /fast on
 	const envOff = makeSession("off");
 	assert.equal(envOff.hook({ payload: base }, { model: gptModel }), undefined, "PI_FAST_MODE=off disables at load");
 	await envOff.fast.handler("on", envOff.makeCtx(gptModel));
@@ -172,27 +151,23 @@ try {
 		"/fast on beats the env-off default",
 	);
 
-	// /fast on swaps a fireworks base model to its Fast sibling
 	const glm = makeSession();
 	await glm.fast.handler("on", glm.makeCtx({ provider: "fireworks", id: "glm-latest" }));
 	assert.deepEqual(glm.calls.setModel, [{ provider: "fireworks", id: "glm-fast-latest" }], "swaps to the Fast sibling");
 	assert.match(glm.calls.notify.at(-1).message, /glm-latest -> glm-fast-latest/, "reports the swap");
 	assert.equal(glm.calls.notify.at(-1).kind, "info");
 
-	// /fast off swaps back from a Fast sibling to the base model
 	const kimi = makeSession();
 	await kimi.fast.handler("off", kimi.makeCtx({ provider: "fireworks", id: "kimi-k3-fast" }));
 	assert.deepEqual(kimi.calls.setModel, [{ provider: "fireworks", id: "kimi-k3" }], "swaps back to the base model");
 	assert.match(kimi.calls.notify.at(-1).message, /kimi-k3-fast -> kimi-k3/, "reports the swap back");
 
-	// no-sibling ids never swap
 	const deepseek = makeSession();
 	await deepseek.fast.handler("on", deepseek.makeCtx({ provider: "fireworks", id: "deepseek-v3" }));
 	assert.equal(deepseek.calls.setModel.length, 0, "no sibling means no swap");
 	assert.match(deepseek.calls.notify.at(-1).message, /no Fast sibling/, "reports the missing sibling");
 	assert.equal(deepseek.calls.notify.at(-1).kind, "warning");
 
-	// setModel failure is reported, not swallowed
 	const failing = makeSession();
 	failing.setSetModelResult(false);
 	await failing.fast.handler("on", failing.makeCtx({ provider: "fireworks", id: "kimi-k3" }));
@@ -200,7 +175,6 @@ try {
 	assert.match(failing.calls.notify.at(-1).message, /could not switch/, "reports the failed switch");
 	assert.equal(failing.calls.notify.at(-1).kind, "warning");
 
-	// no-argument report: state, model id, and what fast mode does for it
 	const report = makeSession();
 	await report.fast.handler("", report.makeCtx(gptModel));
 	assert.equal(report.calls.notify.length, 1, "no-arg only reports");
@@ -213,7 +187,6 @@ try {
 	await report.fast.handler("", report.makeCtx({ provider: "anthropic", id: "claude-4" }));
 	assert.match(report.calls.notify.at(-1).message, /no fast variant/, "other providers report no fast variant");
 
-	// unknown argument prints usage and changes nothing
 	const usage = makeSession();
 	await usage.fast.handler("warp", usage.makeCtx(gptModel));
 	assert.equal(usage.calls.notify.length, 1, "usage is the only output");

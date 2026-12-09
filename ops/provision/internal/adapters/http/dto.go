@@ -7,10 +7,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// createHostRequest is the complete accepted create body. Unknown JSON fields are
-// rejected by the decoder, and this struct has no field for an executable, flake
-// URL, state path, Bao path, IAM role, tag, instance type, or disk size, so those
-// values cannot arrive at all.
 type createHostRequest struct {
 	Provider string `json:"provider"`
 	Name     string `json:"name"`
@@ -51,8 +47,6 @@ type jobResponse struct {
 	RunID     string            `json:"run_id,omitempty"`
 	CreatedAt string            `json:"created_at,omitempty"`
 	UpdatedAt string            `json:"updated_at,omitempty"`
-	// IncompleteCleanup names the teardown steps that did not finish, so a failed
-	// teardown says what is left rather than only that it failed.
 	IncompleteCleanup []string `json:"incomplete_cleanup,omitempty"`
 }
 
@@ -95,23 +89,13 @@ type hostResponse struct {
 	Tags           map[string]string `json:"tags,omitempty"`
 	CreatedAt      string            `json:"created_at,omitempty"`
 	UpdatedAt      string            `json:"updated_at,omitempty"`
-	// ResourceID and DeviceID are the provider instance id and the tailnet device
-	// id. They are identifiers, not credentials, and an operator needs them to
-	// check the three systems after a teardown.
 	ResourceID string `json:"resource_id,omitempty"`
 	DeviceID   string `json:"device_id,omitempty"`
-	// DeleteJobID is the teardown job that owns this record, so a repeat DELETE and
-	// a tombstoned record both answer with the job that did the work.
 	DeleteJobID string `json:"delete_job_id,omitempty"`
-	// PendingCleanup lists the teardown steps a failed delete has not finished.
 	PendingCleanup []string `json:"pending_cleanup,omitempty"`
-	// Tombstone is present only once a teardown finished every step.
 	Tombstone *tombstoneResponse `json:"tombstone,omitempty"`
 }
 
-// tombstoneResponse is the sanitized record a completed teardown leaves. It carries
-// identifiers, cleanup outcomes, and cost-relevant shape; it carries no address, no
-// URL, and no credential reference, because the record itself drops those.
 type tombstoneResponse struct {
 	DeletedAt             string   `json:"deleted_at"`
 	Released              []string `json:"released"`

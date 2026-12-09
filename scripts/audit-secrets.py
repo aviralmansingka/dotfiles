@@ -1,26 +1,4 @@
 #!/usr/bin/env python3
-"""Inventory the secrets on this machine without reading a single value out.
-
-The audit answers one question for the owner: which credentials exist on this
-Mac, where do they live, and what should happen to each one? It records file
-paths, key names, modes, ages, key types, and fingerprints. It never prints,
-stores, or copies a secret value.
-
-Duplicate detection uses a per-run HMAC fingerprint: two files that hold the same
-value produce the same digest inside one run, so the report can say "this value
-appears in three places". The salt never leaves memory, so fingerprints are not
-comparable across runs and cannot be looked up.
-
-Usage:
-    python3 scripts/audit-secrets.py [--out DIR] [--allow-repo] [--quiet]
-
-Exit codes:
-    0  inventory complete
-    1  scan failed, or the platform is not macOS
-    2  argument error, or the output path is inside a git repository
-
-Stdlib only. The script is read-only on every file it touches.
-"""
 
 from __future__ import annotations
 
@@ -38,8 +16,6 @@ import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-# Names that mark a variable or key as a credential. Used only to decide whether
-# a name is interesting; values are never matched.
 SECRET_NAME = re.compile(
     r"(?i)(?:^|[._\- ])("
     r"api[_-]?key|apikey|app[_-]?key|app[_-]?secret|access[_-]?key|secret|token|"
@@ -49,20 +25,16 @@ SECRET_NAME = re.compile(
     r")(?:$|[._\- ])"
 )
 
-# A name can look like a credential and still be configuration: a directory, a
-# URL base, a chat allow-list. Those are not secrets and must not be counted.
 NOT_SECRET_SUFFIX = re.compile(
     r"(?i)(_dir|_path|_endpoint|_host|_port|_prefix|_base|_chats|_uri|_transport|_dirs|_file|_sock|"
     r"_at|_time|_date|_ts|_signin|_expires|_expiry)$"
 )
 
-# A value that reads as an ISO timestamp is state, not a credential.
 ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}")
 
 ENV_STYLE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
 YAML_KEY = re.compile(r"^\s*([A-Za-z0-9_.\-]+)\s*:\s*(.*)$")
 
-# Files worth opening. Each entry is (glob, kind, may_hold_secrets).
 HOME_PATTERNS: list[tuple[str, str, bool]] = [
     ("~/.env", "env", True),
     ("~/.env.*", "env", True),
@@ -98,7 +70,6 @@ MAX_JSON_DEPTH = 4
 
 
 def run(cmd: list[str], timeout: int = 10) -> tuple[int, str, str]:
-    """Run a command, return exit code, stdout, stderr. Never raises on timeout."""
     try:
         proc = subprocess.run(cmd, capture_output=True, check=False, timeout=timeout)
     except (subprocess.TimeoutExpired, FileNotFoundError) as exc:
@@ -107,12 +78,10 @@ def run(cmd: list[str], timeout: int = 10) -> tuple[int, str, str]:
 
 
 def fingerprint(salt: bytes, value: str) -> str:
-    """Return a short, per-run HMAC of a value. The salt stays in memory only."""
     return hmac.new(salt, value.encode("utf-8", "ignore"), hashlib.sha256).hexdigest()[:12]
 
 
 def mode_string(path: Path) -> str:
-    """Return the ls-style mode string."""
     try:
         return stat.filemode(path.stat().st_mode)
     except OSError:
@@ -120,7 +89,6 @@ def mode_string(path: Path) -> str:
 
 
 def world_readable(path: Path) -> bool:
-    """True when a group or other bit is set on a secret-bearing file."""
     try:
         return bool(path.stat().st_mode & 0o077)
     except OSError:
@@ -128,7 +96,6 @@ def world_readable(path: Path) -> bool:
 
 
 def age_days(path: Path) -> int | None:
-    """Return the file age in whole days."""
     try:
         mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
     except OSError:
@@ -137,7 +104,6 @@ def age_days(path: Path) -> int | None:
 
 
 def parse_env(text: str) -> list[tuple[str, str]]:
-    """Return (name, value) pairs from an env-style file."""
     pairs: list[tuple[str, str]] = []
     for line in text.splitlines():
         match = ENV_STYLE.match(line)
@@ -150,7 +116,6 @@ def parse_env(text: str) -> list[tuple[str, str]]:
 
 
 def parse_yaml_like(text: str) -> list[tuple[str, str]]:
-    """Return (key, value) pairs from a flat YAML or INI-like file."""
     pairs: list[tuple[str, str]] = []
     for line in text.splitlines():
         if line.lstrip().startswith("#") or not line.strip():
@@ -162,7 +127,6 @@ def parse_yaml_like(text: str) -> list[tuple[str, str]]:
 
 
 def walk_json(value: object, prefix: str, out: list[tuple[str, str]], depth: int = 0) -> None:
-    """Collect leaf key paths and string values from a JSON document."""
     if depth > MAX_JSON_DEPTH:
         return
     if isinstance(value, dict):
@@ -176,7 +140,6 @@ def walk_json(value: object, prefix: str, out: list[tuple[str, str]], depth: int
 
 
 def parse_json(text: str) -> list[tuple[str, str]]:
-    """Return (key path, string value) pairs from JSON."""
     try:
         document = json.loads(text)
     except json.JSONDecodeError:
@@ -187,7 +150,6 @@ def parse_json(text: str) -> list[tuple[str, str]]:
 
 
 def parse_plist(path: Path) -> list[tuple[str, str]]:
-    """Return (key path, string value) pairs from a plist."""
     try:
         document = plistlib.loads(path.read_bytes())
     except Exception:  # noqa: BLE001 - a broken plist is not a failure
@@ -198,7 +160,6 @@ def parse_plist(path: Path) -> list[tuple[str, str]]:
 
 
 def collect_pairs(path: Path, kind: str) -> list[tuple[str, str]]:
-    """Return the credential-shaped (name, value) pairs of one file."""
     if path.stat().st_size > MAX_FILE_BYTES:
         return []
     if kind == "plist":
@@ -227,7 +188,6 @@ def collect_pairs(path: Path, kind: str) -> list[tuple[str, str]]:
 
 
 def ssh_key_record(path: Path) -> dict[str, object]:
-    """Describe an SSH key file without storing private key material."""
     is_public = path.suffix == ".pub"
     record: dict[str, object] = {
         "path": str(path),
@@ -254,8 +214,6 @@ def ssh_key_record(path: Path) -> dict[str, object]:
         record["reason"] = "public half; safe to keep, not a secret"
         return record
 
-    # Non-interactive protection check: -P '' never prompts, and the printed
-    # public key is discarded. Only the verdict is kept.
     code, _, _ = run(["ssh-keygen", "-y", "-P", "", "-f", str(path)])
     record["protection"] = "unencrypted" if code == 0 else "passphrase-protected or unreadable"
     if world_readable(path):
@@ -271,7 +229,6 @@ def ssh_key_record(path: Path) -> dict[str, object]:
 
 
 def ssh_text_record(path: Path, kind: str) -> dict[str, object]:
-    """Describe an SSH text file: config, known_hosts, authorized_keys."""
     record: dict[str, object] = {
         "path": str(path),
         "kind": kind,
@@ -299,7 +256,6 @@ def ssh_text_record(path: Path, kind: str) -> dict[str, object]:
 
 
 def scan() -> dict[str, object]:
-    """Walk the candidate paths and return the inventory."""
     salt = os.urandom(16)
     files: list[dict[str, object]] = []
     seen_paths: set[Path] = set()
@@ -446,7 +402,6 @@ def scan() -> dict[str, object]:
 
 
 def decide(inventory: dict[str, object]) -> list[dict[str, object]]:
-    """Apply the owner-facing rules and return one work item per secret file."""
     files: list[dict[str, object]] = inventory["files"]  # type: ignore[assignment]
     digests: dict[str, list[str]] = {}
     for record in files:
@@ -505,7 +460,6 @@ def decide(inventory: dict[str, object]) -> list[dict[str, object]]:
 
 
 def render_markdown(inventory: dict[str, object], work: list[dict[str, object]]) -> str:
-    """Render the owner-facing report. Values never appear."""
     secret_files = [item for item in work if item["key_count"]]
     total_keys = sum(int(item["key_count"]) for item in work)
     actions: dict[str, int] = {}

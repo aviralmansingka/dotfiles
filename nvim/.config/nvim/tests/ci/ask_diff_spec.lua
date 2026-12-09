@@ -1,10 +1,3 @@
--- sidekick/ask/diff.lua parse contract (offline, pure, table-driven).
---
--- The parser is the gate between the model reply and the buffer edit, so
--- every verdict is pinned: fenced replies, bare NOOP, single-hunk apply,
--- multi-hunk REJECT, malformed @@ headers, empty/nil replies, junk lines.
--- Pure module — no buffer, no stubs needed.
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
 local H = dofile(vim.fs.dirname(here) .. "/harness.lua")
@@ -14,7 +7,7 @@ local diff = require("plugins.sidekick.ask.diff")
 
 H.run("ask_diff_spec", function()
   local single_hunk = table.concat({
-    "Sure, here it is:", -- preamble before the diff is allowed
+    "Sure, here it is:",
     "",
     "--- a/foo.lua",
     "+++ b/foo.lua",
@@ -96,7 +89,6 @@ H.run("ask_diff_spec", function()
       input = "NOOP\n--- a/x\n+++ b/x\n@@ -1,1 +1,1 @@\n-a\n+b",
       added = { "b" },
     },
-    -- error verdicts: added == nil, err matches
     { name = "nil reply is rejected", input = nil, err = "empty reply" },
     { name = "empty reply is rejected", input = "", err = "empty reply" },
     { name = "whitespace-only reply is rejected", input = " \n\t ", err = "empty reply" },

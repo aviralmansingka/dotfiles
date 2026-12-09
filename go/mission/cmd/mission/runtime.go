@@ -26,10 +26,6 @@ func readBounded(path string, max int64) ([]byte, error) {
 	return b, nil
 }
 
-// checkBinding is the binding policy: an attempt runs only inside a checkout of
-// the registered repository, at the root of its own linked worktree, on a branch
-// that is not the mainline, and no other mission or attempt writes there. It
-// answers the repository's common Git directory that the binding records.
 func (s *App) checkBinding(r mission.Record, cwd, branch string) (string, error) {
 	repo, e := s.Repo.Repo(r.Mission.Repo)
 	if e != nil {
@@ -73,8 +69,6 @@ func (s *App) checkBinding(r mission.Record, cwd, branch string) (string, error)
 	return common, nil
 }
 
-// A mission keeps its worktree across steps, retries, and checkpoint revisions.
-// Existing sessions can adopt their current linked worktree with --cwd.
 func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
 	return s.update(h, func(r *mission.Record) error {
 		if e := requireOpen(*r); e != nil {
@@ -92,8 +86,6 @@ func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
 			if b.Machine != s.Catalog.Machine() {
 				return mission.Problem("wrong_machine", "worktree is bound on %s", b.Machine)
 			}
-			// A closed mux session or a deleted checkout revives on the
-			// recorded branch instead of failing the relaunch.
 			if e = s.Worktrees.Ensure(checkout, b.Cwd, b.Branch); e != nil {
 				return e
 			}
@@ -126,17 +118,12 @@ func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
 			if e != nil {
 				return e
 			}
-			// Missions own mission/<slug>. The checkout lives in the shared worktree
-			// root so the worktree registration (done by the Pi extension) finds an
-			// existing linked worktree instead of creating one.
 			branch = mission.MissionBranch(r.Mission.Slug)
 			if e = s.Catalog.ValidBranch(checkout, branch); e != nil {
 				return mission.Problem("invalid_branch", "%s is not a valid git branch name for mission slug %s", branch, r.Mission.Slug)
 			}
 			if root == "" {
 				home, _ := os.UserHomeDir()
-				// The neutral root holds new checkouts. A bucket left by the retired
-				// layout is honoured so pre-move missions keep resolving.
 				root = filepath.Join(home, ".local", "share", "rex", "worktrees", r.Mission.Repo)
 				legacy := filepath.Join(home, ".herdr", "worktrees", r.Mission.Repo)
 				if _, e := os.Stat(legacy); e == nil {
@@ -149,13 +136,10 @@ func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
 			}
 			cwd = filepath.Join(root, "mission-"+r.Mission.Slug)
 			owner := s.Repo.VaultPath() + ":" + h
-			claim := false // the branch is ours but its marker still needs writing
+			claim := false
 			if _, exists := s.Catalog.Ref(checkout, branch); exists == nil {
 				mark, _ := s.Catalog.Owner(checkout, branch)
 				if mark != owner {
-					// The checkout already sitting at the mission path is this
-					// mission's work in practice: adopt it and record the marker a
-					// fresh binding would have written instead of refusing.
 					state, e := s.Catalog.State(cwd, branch)
 					if e != nil {
 						return e
@@ -172,9 +156,6 @@ func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
 						if mark != "" {
 							return mission.Problem("unowned_branch", "branch %s belongs to %s", branch, mark)
 						}
-						// An unmarked mission/<slug> branch was made by hand for
-						// this mission: adopt it, in the checkout that already
-						// holds it or in a new one at the mission path.
 						other, e := s.Catalog.Holder(checkout, branch)
 						if e != nil {
 							return e
@@ -253,18 +234,10 @@ func (s *App) attachBinding(r *mission.Record, p mission.PiAttachment, cwd, bran
 	if b.SessionFile != "" && b.SessionFile != p.SessionFile {
 		return mission.Problem("session_owned", "mission already records a different session file")
 	}
-	// Workspace identity is per mission worktree, not per repository: the Pi
-	// extension registers each mission checkout as its own session seat, so two
-	// missions bound in one repository legitimately record different workspaces. Missions recorded before that change still share the
-	// repository's primary workspace, so the CLI accepts both shapes. The pane
-	// cwd remains the real binding: checkBinding already refuses a worktree two
-	// missions would share.
 	b.SessionID, b.SessionFile, b.Workspace, b.Pane = p.SessionID, p.SessionFile, p.Workspace, p.Pane
 	return nil
 }
 
-// validatePiSession is the attachment policy: a named session, in a session file
-// whose header names that same session and the worktree it claims.
 func (s *App) validatePiSession(p *mission.PiAttachment) error {
 	if p.SessionID == "" || p.SessionFile == "" || p.Cwd == "" || p.Workspace == "" || p.Pane == "" {
 		return mission.Problem("usage", "attach needs session-id, session-file, cwd, workspace, and pane")
@@ -312,7 +285,6 @@ func (s *App) attach(h string, p mission.PiAttachment) (mission.Claim, error) {
 	if e := s.validatePiSession(&p); e != nil {
 		return mission.Claim{}, e
 	}
-	// Replaying an attach recovers the same attempt, never a second writer.
 	var c mission.Claim
 	var found bool
 	_, e := s.update(h, func(r *mission.Record) error {
@@ -351,10 +323,6 @@ func (s *App) attach(h string, p mission.PiAttachment) (mission.Claim, error) {
 	return s.claim(h, "", runSpec{Actor: platform.Fallback(p.Agent, "mission-worker"), Harness: "pi", SessionID: p.SessionID, SessionFile: p.SessionFile, Cwd: p.Cwd, Pi: &p, Seat: &mission.Seat{Mux: "rex", Session: p.Workspace, Block: p.Pane}})
 }
 
-// release drops one launch intent that its adapter could not use, so a later
-// launch may reserve again. A recorded session or session file keeps the
-// intent: a live owner is never taken over, and an intent this call did not
-// reserve is never released.
 func (s *App) releaseLaunch(h, launchID string) (map[string]any, error) {
 	released := false
 	r, e := s.update(h, func(r *mission.Record) error {
@@ -381,11 +349,6 @@ func (s *App) releaseLaunch(h, launchID string) (map[string]any, error) {
 	return map[string]any{"released": released, "runtime": r.State.Runtime}, e
 }
 
-// ack records that an adapter deployed the mission its plan described. The ack
-// token is derived, so a reader finds the same token in the plan and in the
-// record; it is never written as the launch intent, because the intent is the
-// reservation a captain consumes, not a value a plan can derive. A second ack
-// writes nothing and says so, so a repeated deploy is harmless.
 func (s *App) ack(h string) (map[string]any, error) {
 	acknowledged, token := false, ""
 	r, e := s.update(h, func(r *mission.Record) error {
@@ -409,7 +372,6 @@ func (s *App) ack(h string) (map[string]any, error) {
 	return map[string]any{"acknowledged": acknowledged, "ack": token, "runtime": r.State.Runtime}, nil
 }
 
-// launch reserves one launch intent, or records the session file an adapter got.
 func (s *App) launch(h, file, launchID string) (map[string]any, error) {
 	if file != "" {
 		p, e := filepath.Abs(file)

@@ -23,19 +23,11 @@ const (
 	parameterPath = "/fleet/enroll/" + hostName + "/" + nonce
 )
 
-// nodeStatusJSON is the document `tailscale status --json` prints for a node that
-// joined the approved tag.
 const nodeStatusJSON = `{"Self":{"ID":"nABCDEF123","HostName":"` + hostName + `","Tags":["tag:aws-host"]}}`
 
-// fakeParameters models the SSM Parameter Store side of the handoff. It records
-// every value it was handed, so a test can prove the key arrived exactly once and
-// that the same path was deleted again.
 type fakeParameters struct {
 	puts    []ports.SecureParameterRequest
 	deletes []string
-	// values is what each write actually carried, copied at call time. The Secret
-	// the enroller passes is destroyed when the attempt ends, which erases the
-	// buffer a stored Secret would still point at.
 	values []string
 	putErr error
 	delErr error
@@ -60,7 +52,6 @@ func (f *fakeParameters) DeleteParameter(_ context.Context, name string) error {
 	return nil
 }
 
-// fakeAgent models the control plane's answer about a host's SSM agent.
 type fakeAgent struct {
 	status ports.SSMAgentStatus
 	err    error
@@ -85,9 +76,6 @@ func (f *fakeAgent) AwaitRegistration(_ context.Context, _ string) (ports.SSMAge
 	return f.status, nil
 }
 
-// fakeBootstrap models the host's own readiness signal: by default the sentinel
-// is already present, and a test can make the wait refuse or count how many times
-// the gate had to ask.
 type fakeBootstrap struct {
 	status ports.BootstrapStatus
 	err    error
@@ -112,14 +100,6 @@ func (f *fakeBootstrap) AwaitBootstrap(_ context.Context, _ string) (ports.Boots
 	return f.status, nil
 }
 
-// fakeHost models SSM Run Command together with the host behind it: it runs the
-// script the adapter built, with fake `aws` and `tailscale` binaries on PATH, and
-// records what those binaries observed. Nothing here reaches AWS.
-//
-// Two lines of the script necessarily differ from production, and only these two:
-// the key path (the test cannot write /run) and the PATH assignment (the fakes
-// live in a temporary directory). Everything the security tests care about —
-// umask, chmod, the trap, the nonce check, the single redirect — runs verbatim.
 type fakeHost struct {
 	t       *testing.T
 	bin     string
@@ -127,12 +107,9 @@ type fakeHost struct {
 	keyPath string
 
 	requests []ports.SSMRunRequest
-	// mutate rewrites the result the control plane reports.
 	mutate func(*ports.SSMRunResult)
-	// failCommand makes the transport fail before the host runs anything.
 	failCommand error
 
-	// Observations from the last run.
 	hostStdout    string
 	hostStderr    string
 	hostExit      int
@@ -152,10 +129,6 @@ func newFakeHost(t *testing.T) *fakeHost {
 	if err := os.WriteFile(filepath.Join(seen, "status.json"), []byte(nodeStatusJSON), 0o600); err != nil {
 		t.Fatalf("write status fixture: %v", err)
 	}
-	// The fake AWS CLI answers `get-parameter` with the enrollment key on stdout,
-	// exactly as `aws ssm get-parameter --with-decryption --query Parameter.Value
-	// --output text` does, and records its argv so a test can prove the value never
-	// became an argument.
 	writeFile(t, filepath.Join(bin, "aws"), `#!/bin/sh
 printf '%s\n' "$*" >> "$FAKE_SEEN/aws-argv"
 case "$*" in
@@ -163,9 +136,6 @@ case "$*" in
   *) echo "fake aws: unexpected arguments: $*" >&2; exit 1 ;;
 esac
 `)
-	// The fake Tailscale client copies the key file it was pointed at, so the test
-	// can assert the mode and content the host really had a moment before the
-	// script deleted it.
 	writeFile(t, filepath.Join(bin, "tailscale"), `#!/bin/sh
 printf '%s\n' "$*" >> "$FAKE_SEEN/tailscale-argv"
 case "$1" in
@@ -188,7 +158,6 @@ func writeFile(t *testing.T, path, body string) {
 	}
 }
 
-// RunCommand implements ports.SSMRunner.
 func (h *fakeHost) RunCommand(ctx context.Context, req ports.SSMRunRequest) (ports.SSMRunResult, error) {
 	h.requests = append(h.requests, req)
 	if h.failCommand != nil {
@@ -214,8 +183,6 @@ func (h *fakeHost) RunCommand(ctx context.Context, req ports.SSMRunRequest) (por
 	return result, nil
 }
 
-// runScript executes the built program against the fakes and records what the
-// host observed while it ran.
 func (h *fakeHost) runScript(ctx context.Context, script string) {
 	script = strings.ReplaceAll(script, ssm.DefaultHostKeyPath, h.keyPath)
 	script = replacePathLine(script, h.bin)
@@ -254,11 +221,6 @@ func (h *fakeHost) runScript(ctx context.Context, script string) {
 	h.keyRemoved = os.IsNotExist(statErr)
 }
 
-// replacePathLine points the script's own PATH assignment at the fake binaries,
-// keeping the system directories the fakes themselves need. This is the second of
-// the two lines the offline simulation must rewrite; the rest of the program —
-// `set +x`, `umask 077`, the trap, the nonce check, the single redirect, `chmod
-// 600`, the removal and the absence check — runs exactly as it ships.
 func replacePathLine(script, bin string) string {
 	lines := strings.Split(script, "\n")
 	for i, line := range lines {
@@ -270,15 +232,10 @@ func replacePathLine(script, bin string) string {
 	return strings.Join(lines, "\n")
 }
 
-// fixture is one enrollment's collaborators.
 type fixture struct {
 	params    *fakeParameters
 	bootstrap *fakeBootstrap
-	// gate replaces the fake bootstrap with a real gate, for the tests that drive
-	// the sentinel over a fake clock.
 	gate ports.BootstrapGate
-	// enrollClock and retryWindow drive the delivery retry, so a ten-minute window
-	// is asserted in microseconds.
 	enrollClock *fakeClock
 	retryWindow time.Duration
 	host        *fakeHost
@@ -318,13 +275,7 @@ func (f *fixture) enroller(t *testing.T) *ssm.Enroller {
 		Parameters: f.params,
 		Bootstrap:  bootstrap,
 		Minter:     f.minter,
-		// A fixed nonce makes the parameter path assertable; production mints 128
-		// random bits.
 		Nonce: func() (string, error) { return nonce, nil },
-		// One delivery attempt. These fixtures assert the lifecycle of a single
-		// attempt — one key, one parameter, one command, deleted again — and the
-		// retry window has its own test, so the window here stops before the first
-		// backoff is even offered.
 		DeliveryRetryWindow: time.Second,
 		Logger:              f.logger,
 	}
@@ -342,14 +293,9 @@ func (f *fixture) enroller(t *testing.T) *ssm.Enroller {
 	return enroller
 }
 
-// fakeExecutor records every AWS CLI invocation and answers from respond, so the
-// adapter's exact argument arrays are asserted without a process or an account.
 type fakeExecutor struct {
 	calls []ssm.Command
-	// respond answers one call; an error short-circuits.
 	respond func(call int, cmd ssm.Command) (ssm.Result, error)
-	// readFiles captures the content of every file:// argument before the adapter
-	// deletes it.
 	readFiles map[string]string
 }
 
@@ -374,7 +320,6 @@ func (f *fakeExecutor) Exec(_ context.Context, cmd ssm.Command) (ssm.Result, err
 	return f.respond(index, cmd)
 }
 
-// argv renders one recorded invocation's arguments for substring assertions.
 func (f *fakeExecutor) argv(i int) string {
 	return strings.Join(f.calls[i].Args, " ")
 }

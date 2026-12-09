@@ -7,9 +7,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// SanitizeError converts any error into a client-safe JobError. Unknown errors
-// are retryable; a domain validation error or an unimplemented capability is
-// not, because retrying cannot change the outcome.
 func SanitizeError(err error) domain.JobError {
 	if err == nil {
 		return domain.JobError{Code: ports.CodeProvisioningFailed, Message: "operation failed", Retryable: true}
@@ -38,9 +35,6 @@ func SanitizeError(err error) domain.JobError {
 			Retryable: false,
 		}
 	}
-	// A host whose bootstrap never finished is not enrolled and cannot be: the
-	// failure names the sentinel, the wait, and the last cloud-init line, and it is
-	// reported permanently so the job does not re-wait the same window.
 	var bootstrap *domain.BootstrapIncompleteError
 	if errors.As(err, &bootstrap) {
 		return domain.JobError{
@@ -49,9 +43,6 @@ func SanitizeError(err error) domain.JobError {
 			Retryable: false,
 		}
 	}
-	// Identity refusals are permanent: a role already claimed by another host, a
-	// consumed wrapping token, or a policy refusal cannot be fixed by retrying.
-	// The message is already sanitized by the identity use case.
 	var identityErr *domain.IdentityError
 	if errors.As(err, &identityErr) {
 		return domain.JobError{
@@ -60,9 +51,6 @@ func SanitizeError(err error) domain.JobError {
 			Retryable: false,
 		}
 	}
-	// Ambiguous ownership is a permanent refusal: an operator has to reconcile the
-	// provider record by hand, and retrying the same destroy cannot make the
-	// mapping less ambiguous.
 	var ambiguous *domain.AmbiguousOwnershipError
 	if errors.As(err, &ambiguous) {
 		return domain.JobError{

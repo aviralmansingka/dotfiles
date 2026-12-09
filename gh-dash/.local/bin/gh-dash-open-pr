@@ -23,8 +23,6 @@ pr_ref="refs/remotes/gh-dash/$repo_id/pull/$pr"
 owner_key="branch.$branch.ghDashPr"
 owner="$repo_name#$pr"
 
-# The checkout root: a neutral bucket for new worktrees, or the bucket a
-# retired layout already filled for this repository, so old checkouts resolve.
 worktree_root() {
   repo_name=$(basename "$repo")
   neutral="$HOME/.local/share/rex/worktrees/$repo_name"
@@ -36,10 +34,7 @@ worktree_root() {
   fi
 }
 
-# One unfocused-or-focused tab per PR branch in this repository's Rex session,
-# running tuicr on the PR. A worktree without a session is still usable, so a
-# refused tab only warns.
-open_review_tab() { # $1 branch, $2 checkout, $3 label
+open_review_tab() {
   sess=${REX_SESSION:-}
   if [ -z "$sess" ]; then
     printf 'No REX_SESSION: review %s manually in %s\n' "$2" "$1" >&2
@@ -49,7 +44,7 @@ open_review_tab() { # $1 branch, $2 checkout, $3 label
     tuicr pr "$owner" --no-update-check >/dev/null
 }
 
-create_and_review() { # --base <ref> when the branch must be created
+create_and_review() {
   base=
   while [ "$#" -gt 0 ]; do
     case "$1" in

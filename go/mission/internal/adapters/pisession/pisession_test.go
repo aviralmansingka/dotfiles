@@ -10,7 +10,6 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-// sessionFile writes the given lines to a new file and returns its path.
 func sessionFile(t *testing.T, lines ...string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "session.jsonl")
@@ -24,8 +23,6 @@ func sessionFile(t *testing.T, lines ...string) string {
 	return p
 }
 
-// TestHeaderReadsTheFirstLine pins the identity a session file proves: only the
-// first line is the header, and the rest of the transcript is never parsed.
 func TestHeaderReadsTheFirstLine(t *testing.T) {
 	p := sessionFile(t, `{"type":"session","id":"pi-1","cwd":"/work/tree"}`, `{"type":"message"}`)
 	h, e := Header(p)
@@ -37,9 +34,6 @@ func TestHeaderReadsTheFirstLine(t *testing.T) {
 	}
 }
 
-// TestHeaderReportsWhyThereIsNoIdentity pins the two failures the core refuses
-// with its own words: a file with no first line, and a first line that is not a
-// header.
 func TestHeaderReportsWhyThereIsNoIdentity(t *testing.T) {
 	h, e := Header(sessionFile(t))
 	if e != nil {
@@ -55,8 +49,6 @@ func TestHeaderReportsWhyThereIsNoIdentity(t *testing.T) {
 	if h.HeaderErr == nil || errors.Is(h.HeaderErr, io.EOF) {
 		t.Fatalf("undecodable header HeaderErr = %v, want a decode error", h.HeaderErr)
 	}
-	// A header of the wrong shape decodes into fields the core compares and
-	// refuses; the read itself is not an error.
 	h, e = Header(sessionFile(t, `{"type":"message","id":"pi-1"}`))
 	if e != nil {
 		t.Fatal(e)
@@ -66,8 +58,6 @@ func TestHeaderReportsWhyThereIsNoIdentity(t *testing.T) {
 	}
 }
 
-// TestHeaderReportsAnUnreadableFile pins the one case the read reports as an
-// error instead of a header, so a caller keeps the underlying reason.
 func TestHeaderReportsAnUnreadableFile(t *testing.T) {
 	_, e := Header(filepath.Join(t.TempDir(), "missing.jsonl"))
 	if e == nil {

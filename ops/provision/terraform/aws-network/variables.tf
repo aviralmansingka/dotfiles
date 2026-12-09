@@ -1,8 +1,3 @@
-# The network root's only inputs are the two approved tag values. The VPC CIDR,
-# the subnet CIDR, the zone, and the gateway are fixed here on purpose: the
-# owner approved one dedicated fleet network, so no input can widen it or point
-# it at another VPC.
-
 variable "owner" {
   description = "Value of the `owner` tag written to every taggable resource. Fleet metadata, never a person's identity document."
   type        = string

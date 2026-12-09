@@ -1,39 +1,6 @@
 name: CI
 
-# Fast, deterministic, offline checks for the surfaces an agent actually
-# touches: Pi TS extensions, agents skills, neovim lua config, and
-# shell/python/node scripts.
-#
-# Structure:
-#   changes       - diffs against the merge base; area outputs gate jobs
-#   lint          - always runs; repo-wide syntax gates + CI self-check
-#   pi-tests      - gated on pi/** or agents/** changes
-#   nvim-tests    - gated on nvim/** changes
-#   scripts-tests - gated on scripts/** or root config changes
-#   ops-tests     - gated on ops/** changes (terraform offline tests)
-#   nix-tests     - gated on nix/**, the flake, and every repo path the
-#                   flake reads (Nix installed; profile dump + layer checks)
-#   result        - ALWAYS reports (if: !cancelled()); make this the
-#                   required check, never the individual area jobs
-#
-# This workflow owns required checks, so its trigger has NO paths filter.
-# PR #175: a trigger-level paths filter stops a required check from
-# reporting on PRs that do not touch those paths, and blocks merges.
-# Area gating happens in the `changes` job instead. Docs-only changes
-# (*.md) never trigger the heavy suites.
-#
-# `merge_group` is mandatory, not optional: a merge-queue entry checks out
-# the synthetic gh-readonly-queue/{base}/pr-{n} merge commit, and the
 # "CI result" required check must report on that ref. Without this trigger
-# a queued PR waits on a check that never arrives.
-#
-# Test files are DISCOVERED by git ls-files globs, never hand-listed
-# (PRs #227, #257, #279: hand-written lists drift silently). Live-env
-# tests are excluded in scripts/ci-tier2-exclusions.txt; the exclusion
-# table is enforced by scripts/test-ci-self.mjs (deletion lockstep).
-#
-# The Packer AMI pipeline was removed; Terraform plan/apply stays
-# path-gated in its own workflow (terraform.yml owns no required check).
 
 on:
   push:
@@ -70,9 +37,6 @@ jobs:
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = "merge_group" ]; then
-            # A queue entry has an empty base_ref and a null "before". Its
-            # base_sha is the target tip the synthetic merge commit sits on,
-            # so it is also the merge base: the diff stays the PR's own files.
             base="$MERGE_GROUP_BASE"
           elif [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             base="origin/$BASE_REF"
@@ -83,7 +47,6 @@ jobs:
           fi
           merge_base="$(git merge-base "$base" HEAD 2>/dev/null || true)"
           if [ -z "$merge_base" ]; then
-            # No usable base (first push, force push): run everything.
             echo "no merge base found; running all suites"
             {
               echo "pi=true"
@@ -96,23 +59,13 @@ jobs:
           fi
           mapfile -t changed_all < <(git diff --name-only "$merge_base" HEAD || true)
 
-          # --- dynamic gates ---------------------------------------------
-          # A scripts/test-* entry may declare its own trigger paths in a
           # "# Paths: <globs>" header comment. Harvest every header and
-          # union its globs into the gate of the job that RUNS the entry:
-          #   scripts/test-nvim-*.sh   -> nvim-tests
-          #   scripts/test-terraform*  -> ops-tests
-          #   scripts/test-nix-layers* -> nix-tests (needs Nix)
-          #   every other runnable entry -> scripts-tests
-          # New test entries then self-wire; nothing is hand-listed here.
-          # scripts/test-ci-self.mjs enforces this contract.
           tier2() { sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' scripts/ci-tier2-exclusions.txt; }
           is_tier2() { grep -xFq "$1" <(tier2); }
           # shellcheck disable=SC2020,SC2053  # tr char-set and glob [[ == ]] are intentional
-          harvest() { # emit one declared glob per line for the given entries
+          harvest() {
             # Canonical header per file type: "# Paths:" for .sh/.py,
             # "// Paths:" for .mjs (node rejects "#" comments). Any other
-            # form fails loudly in scripts/test-ci-self.mjs.
             local f line
             for f in "$@"; do
               case "$f" in
@@ -134,7 +87,6 @@ jobs:
             esac
           done
 
-          # Fixed gates (kept in sync with scripts/test-ci-self.mjs).
           pi_globs=('pi/*' 'agents/*' '.github/workflows/ci.yml')
           nvim_globs=('nvim/*' 'scripts/test-nvim-*' '.github/workflows/ci.yml')
           scripts_globs=('scripts/*' 'install.sh' 'Brewfile'
@@ -144,8 +96,6 @@ jobs:
           nix_globs=('nix/*' 'flake.nix' 'flake.lock'
                      'tests/stubs/*' 'scripts/nix-profile-dump'
                      '.github/workflows/ci.yml')
-          # declared_all holds every header-declared glob (fixed gates
-          # excluded) — the docs-only rule below consults it.
           declared_all=()
           mapfile -t extra < <(harvest "${nvim_entries[@]}")
           nvim_globs+=("${extra[@]}"); declared_all+=("${extra[@]}")
@@ -156,9 +106,6 @@ jobs:
           mapfile -t extra < <(harvest "${scripts_entries[@]}")
           scripts_globs+=("${extra[@]}"); declared_all+=("${extra[@]}")
 
-          # Docs-only rule: an UNDECLARED *.md change triggers nothing. A
-          # path that an entry declares beats the strip (that entry guards
-          # the file, e.g. SKILL.md frontmatter, the README package table).
           mapfile -t changed < <(
             # shellcheck disable=SC2053  # glob [[ == ]] is intentional
             for f in "${changed_all[@]}"; do
@@ -175,9 +122,8 @@ jobs:
             done
           )
 
-          # Bash pattern matching: * crosses / (git-pathspec semantics).
           # shellcheck disable=SC2053  # glob [[ == ]] is intentional
-          gate_hits() { # true when any changed file matches any glob
+          gate_hits() {
             local f g
             for f in "${changed[@]}"; do
               for g in "$@"; do
@@ -215,7 +161,6 @@ jobs:
         run: |
           set +e
           fail=0
-          # .sh files plus extensionless scripts under scripts/ with a bash/sh shebang.
           while IFS= read -r f; do
             sb=$(head -1 "$f")
             case "$sb" in
@@ -254,8 +199,6 @@ jobs:
         run: |
           set +e
           fail=0
-          # Extensionless scripts (e.g. scripts/pi-settings-sync) fall through
-          # the *.sh/*.py loops above.
           while IFS= read -r f; do
             sb=$(head -1 "$f" 2>/dev/null)
             case "$sb" in
@@ -271,8 +214,6 @@ jobs:
         run: |
           set +e
           fail=0
-          # Parse-only via loadfile: catches syntax errors in neovim's lua
-          # dialect without bootstrapping plugins (deterministic, no network).
           while IFS= read -r f; do
             nvim --headless -u NONE -c "lua local fn,err=loadfile('$f'); if not fn then io.stderr:write(tostring(err)..'\n'); vim.cmd('cquit 1') else vim.cmd('qa') end" 2>&1 \
               || { echo "FAIL $f"; fail=1; }
@@ -300,14 +241,9 @@ jobs:
       - name: Install jiti and typebox
         run: npm install --prefix "$RUNNER_TEMP/jiti-root" jiti@2 typebox@1.3.27
 
-      # python.test.mjs spawns `uv run python -`.
       - name: Set up uv
         uses: astral-sh/setup-uv@v6
 
-      # The nvim suites (and nvim-open's .sh e2e scenarios in the pi
-      # job) are authored against modern nvim. apt on noble
-      # ships 0.9.5 (tree-sitter 0.20.8, parser ABI <= 14) — never use it
-      # for the nvim lane. Install the pinned official stable tarball.
       - name: Install pinned Neovim (v0.12.6)
         run: |
           curl -sSL -o "$RUNNER_TEMP/nvim.tar.gz" \
@@ -362,9 +298,6 @@ jobs:
         with:
           node-version: '20'
 
-      # The nvim suites are authored against modern nvim. apt on noble
-      # ships 0.9.5 (tree-sitter 0.20.8, parser ABI <= 14) — never use it
-      # for the nvim lane. Install the pinned official stable tarball.
       - name: Install pinned Neovim (v0.12.6)
         run: |
           curl -sSL -o "$RUNNER_TEMP/nvim.tar.gz" \
@@ -374,10 +307,6 @@ jobs:
           sudo ln -sf /usr/local/nvim-v0.12.6/bin/nvim /usr/local/bin/nvim
           nvim --version | head -1
 
-      # dap_eval_spec:range_contains parses a go buffer with core
-      # treesitter; the go parser is host-installed on the fleet but
-      # absent on fresh runners. Build the pinned grammar into the
-      # runner's site parser dir (default runtimepath picks it up).
       - name: Provision treesitter go parser
         run: |
           npm install --prefix "$RUNNER_TEMP/ts-go" tree-sitter-cli@0.27.1 tree-sitter-go@0.25.0
@@ -407,11 +336,6 @@ jobs:
           set +e
           fail=0
           tier2() { sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' scripts/ci-tier2-exclusions.txt; }
-          # Specs resolve config modules relative to the nvim config root,
-          # so run with cwd nvim/.config/nvim and NVIM_TEST_CONFIG_ROOT set
-          # (the shared harness contract of test-nvim-headless.sh). pcall +
-          # cquit converts a failed assertion into a non-zero exit (nvim
-          # alone exits 0).
           config_root="$PWD/nvim/.config/nvim"
           while IFS= read -r f; do
             b="$(basename "$f")"
@@ -421,9 +345,6 @@ jobs:
               echo "FAIL $f"
               fail=1
             fi
-          # Top-level legacy specs only: tests/ci/*_spec.lua belong to
-          # scripts/test-nvim-headless.sh (shared harness contract) and
-          # must not run twice.
           done < <(git ls-files 'nvim/.config/nvim/tests/*' \
             | grep '_spec\.lua$' \
             | grep -v '^nvim/.config/nvim/tests/ci/' \
@@ -452,10 +373,6 @@ jobs:
       - name: Install jiti and typebox
         run: npm install --prefix "$RUNNER_TEMP/jiti-root" jiti@2 typebox@1.3.27
 
-      # scripts/test-tasktrace.py runs the tasktrace pytest suite through
-      # `uv run --project tasktrace`, the runner tasktrace/pyproject.toml
-      # declares. Without uv that check SKIPs, so the package's own behavior
-      # would go untested here.
       - name: Set up uv
         uses: astral-sh/setup-uv@v6
 
@@ -473,7 +390,6 @@ jobs:
         working-directory: go/quicknote
         run: go mod download
 
-      # ruby is preinstalled on ubuntu runners (test-gh-dash-open-pr.sh).
       - name: Scripts tests (glob-discovered, dispatch by suffix)
         env:
           JITI_PATH: ${{ runner.temp }}/jiti-root/node_modules/jiti/lib/jiti.cjs
@@ -482,9 +398,6 @@ jobs:
           set +e
           fail=0
           tier2() { sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' scripts/ci-tier2-exclusions.txt; }
-          # scripts/test-nvim-*.sh is routed to the nvim job;
-          # scripts/test-terraform* is routed to the ops job;
-          # scripts/test-nix-layers* is routed to the nix job.
           routed() { git ls-files --cached --others --exclude-standard 'scripts/test-*' \
             | grep -vxFf <(tier2) \
             | grep -vxE 'scripts/test-(nvim-.*|terraform.*|nix-layers.*)'; }
@@ -522,8 +435,6 @@ jobs:
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
 
-      # Offline terraform checks (fmt/validate etc.) arrive as
-      # scripts/test-terraform.*; discovery tolerates their absence.
       - name: Terraform offline tests (glob-discovered)
         run: |
           set +e
@@ -541,8 +452,6 @@ jobs:
                 continue
                 ;;
             esac
-            # STRICT=1: a missing tool fails in CI (locally it skips).
-            # The offline lane runs; terraform init stays opt-in (TF_VALIDATE).
             if STRICT=1 timeout 300 "${runner[@]}"; then
               echo "ok   $f"
             else
@@ -565,17 +474,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Evaluation only: nothing is built or substituted. The flake inputs
-      # (nixpkgs, home-manager, sops-nix) are fetched from flake.lock; the
-      # `rex` input falls back to tests/stubs/rex when it is not in the
-      # store (the rule in scripts/nix-profile-dump, "Which rex").
       - name: Install Nix (flakes enabled)
         uses: cachix/install-nix-action@v31
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
 
-      # scripts/nix-profile-dump is a `uv run --script` entry.
       - name: Set up uv
         uses: astral-sh/setup-uv@v6
 
@@ -585,7 +489,6 @@ jobs:
           fail=0
           tier2() { sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' scripts/ci-tier2-exclusions.txt; }
           while IFS= read -r f; do
-            # STRICT=1: a missing nix/jq/uv fails in CI (locally it skips).
             if STRICT=1 timeout 600 bash "$f"; then
               echo "ok   $f"
             else
@@ -606,8 +509,6 @@ jobs:
       - name: Report aggregate result
         run: |
           echo "changes=${{ needs.changes.result }} lint=${{ needs.lint.result }} pi=${{ needs.pi-tests.result }} nvim=${{ needs.nvim-tests.result }} scripts=${{ needs.scripts-tests.result }} ops=${{ needs.ops-tests.result }} nix=${{ needs.nix-tests.result }}"
-          # Skipped area jobs are fine (path-gated); failure or cancellation
-          # of any dependency fails the aggregate required check.
           if [ "${{ contains(needs.*.result, 'failure') }}" = "true" ] \
             || [ "${{ contains(needs.*.result, 'cancelled') }}" = "true" ]; then
             echo "one or more CI jobs failed or were cancelled"

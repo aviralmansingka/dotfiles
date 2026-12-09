@@ -1,12 +1,3 @@
--- plugins/octo/comment_templates.lua compose guard chain (offline harness).
---
--- The real module loads with no octo present; compose() only reaches
--- octo.reviews through a pcall'd require, so every guard branch runs
--- offline against stub modules preloaded in package.loaded (pattern A7).
--- Assertions check the notify level, the absence of side effects
--- (no comment buffer, no scheduled feedkeys), and the happy-path
--- prefix fed into the compose buffer.
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
 local H = dofile(vim.fs.dirname(here) .. "/harness.lua")
@@ -15,7 +6,6 @@ local root = H.setup()
 local M = require("plugins.octo.comment_templates")
 
 H.run("octo_comment_templates_spec", function()
-  -- ── PREFIXES map (the four wired <localleader>c* keymaps) ──────────────
   local PREFIXES = H.upvalue(M.compose, "PREFIXES")
   H.eq(PREFIXES, {
     nit = "nit: ",
@@ -24,7 +14,6 @@ H.run("octo_comment_templates_spec", function()
     ["+"] = "+1, ",
   }, "PREFIXES pins the four keymap prefixes")
 
-  -- ── recording stubs ────────────────────────────────────────────────────
   local notify_calls, restore_notify = H.capture_notify()
   local scheduled = {}
   local restore_schedule = H.replace(vim, "schedule", function(fn)
@@ -46,7 +35,6 @@ H.run("octo_comment_templates_spec", function()
   }
   package.loaded["octo.reviews"] = reviews
 
-  -- ── unknown kind → ERROR notify, no side effect ────────────────────────
   M.compose("bogus")
   H.eq(#notify_calls, 1, "unknown kind notifies once")
   H.eq(notify_calls[1].level, vim.log.levels.ERROR, "unknown kind notifies at ERROR")
@@ -55,7 +43,6 @@ H.run("octo_comment_templates_spec", function()
   H.eq(#state.add_calls, 0, "unknown kind opens no comment buffer")
   H.eq(#scheduled, 0, "unknown keymap schedules nothing")
 
-  -- ── no review session → WARN, no side effect ───────────────────────────
   state.review = nil
   M.compose("nit")
   H.eq(#notify_calls, 2, "missing review notifies once")
@@ -65,7 +52,6 @@ H.run("octo_comment_templates_spec", function()
   H.eq(#state.add_calls, 0, "missing review opens no comment buffer")
   H.eq(#scheduled, 0, "missing review schedules nothing")
 
-  -- ── review.id == -1 (no pending review created yet) → same WARN ────────
   state.review = { id = -1 }
   M.compose("q")
   H.eq(#notify_calls, 3, "a -1 review id notifies once")
@@ -73,7 +59,6 @@ H.run("octo_comment_templates_spec", function()
   H.eq(#state.add_calls, 0, "a -1 review id opens no comment buffer")
   H.eq(#scheduled, 0, "a -1 review id schedules nothing")
 
-  -- ── octo.reviews require fails → ERROR via the pcall, no crash ─────────
   package.loaded["octo.reviews"] = nil
   package.preload["octo.reviews"] = function()
     error("octo module exploded")
@@ -87,7 +72,6 @@ H.run("octo_comment_templates_spec", function()
   H.eq(#scheduled, 0, "a failed require schedules nothing")
   package.preload["octo.reviews"] = nil
 
-  -- ── happy path: buffer opens, prefix feeds one tick later ──────────────
   package.loaded["octo.reviews"] = reviews
   state.review = { id = "RR_1" }
   for kind in pairs(PREFIXES) do

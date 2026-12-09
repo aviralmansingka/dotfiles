@@ -16,11 +16,6 @@ variable "github_token" {
   sensitive   = true
 }
 
-# ---- Mumbai Rex host (mumbai.tf) ------------------------------------------
-# Enabled by default: the box is a long-lived fleet host. Set
-# mumbai_enabled=false to destroy it without touching anything else this root
-# manages.
-
 variable "mumbai_enabled" {
   type        = bool
   description = "Create the Mumbai EC2 Rex host"

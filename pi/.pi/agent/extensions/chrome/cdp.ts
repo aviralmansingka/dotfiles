@@ -1,8 +1,3 @@
-/**
- * Chrome DevTools Protocol client, no dependencies.
- * Works on macOS and Linux. Chrome is spawned with a dedicated profile.
- */
-
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -39,7 +34,6 @@ export async function pages(port = DEFAULT_PORT): Promise<Page[]> {
 		.map((t) => ({ id: t.id, title: t.title, url: t.url, ws: t.webSocketDebuggerUrl }));
 }
 
-/** Send one CDP command to the page at `index` and resolve its result. */
 export async function send(
 	method: string,
 	params: Record<string, unknown> = {},
@@ -76,7 +70,6 @@ export async function send(
 	}
 }
 
-/** Evaluate JS in the page and return the value. */
 export async function evaluate(expression: string, index = 0, port = DEFAULT_PORT) {
 	const out = await send(
 		"Runtime.evaluate",
@@ -92,7 +85,6 @@ export async function evaluate(expression: string, index = 0, port = DEFAULT_POR
 	return r.value !== undefined ? r.value : r.description;
 }
 
-/** The fixed install paths searched when neither CHROME_BIN nor CHROME_PATH names a binary. */
 export function fixedPaths(platform: NodeJS.Platform | string, home: string): string[] {
 	return platform === "darwin"
 		? [
@@ -117,16 +109,6 @@ export interface ResolveInput {
 	home: string;
 }
 
-/**
- * Which Chrome binary to launch, in order:
- *   1. CHROME_BIN, as given (an explicit per-session override, never checked);
- *   2. CHROME_PATH, when that file exists: the Nix profile sets it on every
- *      host (nixpkgs chromium on Linux, the Google Chrome app on the Mac);
- *   3. the first fixed install path that exists.
- * A CHROME_PATH that names no file falls through to the list, so a stale
- * profile value never hides an installed browser. Pure: the caller passes the
- * environment and the existence check (cdp.test.mjs).
- */
 export function resolveBinary({ env, exists, platform, home }: ResolveInput): string | null {
 	if (env.CHROME_BIN) return env.CHROME_BIN;
 	const fromProfile = env.CHROME_PATH;
@@ -134,7 +116,6 @@ export function resolveBinary({ env, exists, platform, home }: ResolveInput): st
 	return fixedPaths(platform, home).find((p) => exists(p)) ?? null;
 }
 
-/** Which Chrome binary exists on this host (resolveBinary over the real environment). */
 export function binary(): string | null {
 	return resolveBinary({ env: process.env, exists: existsSync, platform: process.platform, home: homedir() });
 }
@@ -146,7 +127,6 @@ export interface LaunchOptions {
 	url?: string;
 }
 
-/** Start Chrome on the CDP port. No-op when it already listens. */
 export async function launch(o: LaunchOptions = {}) {
 	const port = o.port ?? DEFAULT_PORT;
 	const profile = o.profile ?? DEFAULT_PROFILE;
@@ -161,14 +141,12 @@ export async function launch(o: LaunchOptions = {}) {
 		);
 	}
 	mkdirSync(profile, { recursive: true });
-	// A Linux box with no display can only run headless.
 	const headless = o.headless ?? (process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY);
 	const args = [
 		`--remote-debugging-port=${port}`,
 		`--user-data-dir=${profile}`,
 		"--no-first-run",
 		"--no-default-browser-check",
-		// Chrome refuses to start its sandbox as root, which is common in containers.
 		...(process.getuid?.() === 0 ? ["--no-sandbox"] : []),
 		...(headless ? ["--headless=new", "--disable-gpu"] : []),
 		...(o.url ? [o.url] : []),

@@ -7,8 +7,6 @@ import { join } from "node:path";
 import { HOMEBREW_JITI, NVM_JITI, resolveJiti } from "./test-lib/jiti.mjs";
 
 const require = createRequire(import.meta.url);
-// Historical host fallbacks (macOS homebrew, homelab nvm) — this file's old
-// list had no pi-install entry, so pass them through extraFallbacks.
 const { jitiPath } = resolveJiti({ extraFallbacks: [HOMEBREW_JITI, NVM_JITI] });
 const { createJiti } = require(jitiPath);
 const source = readFileSync(new URL("./tool-call-renderer-public.ts", import.meta.url), "utf8");
@@ -19,9 +17,6 @@ for (const [, specifier] of source.matchAll(/from\s+["']([^"']+)["']/g)) {
   assert.ok(specifier.startsWith("node:") || ["@earendil-works/pi-coding-agent", "@earendil-works/pi-tui", "./shell-classify.mjs"].includes(specifier));
 }
 
-// realpath: git rev-parse reports the physical repo root (/private/var/...
-// on macOS), so the fixture must use the same spelling or the renderer
-// cannot shorten absolute paths against it.
 const tempRoot = mkdtempSync(join(realpathSync(tmpdir()), "tool-call-renderer-public-test-"));
 let shutdown;
 try {
@@ -33,8 +28,6 @@ try {
     'let hlInited = false;',
     'exports.themeNames = [];',
     'exports.initTheme = (name) => { hlInited = true; exports.lastInitName = name; exports.themeNames.push(name); };',
-    // mirrors the real dual-instance trap: uninitiated highlightCode silently
-    // returns plain lines even for valid languages
     'exports.highlightCode = (code, lang) => (hlInited && lang) ? String(code).split("\\n").map((l) => l ? `<hl:${lang}>${l}` : l) : String(code).split("\\n");',
     'exports.truncateToVisualLines = (text, maxLines, width, _padding, keep = "end") => {',
     '  if (String(text).includes("FORCE-WRAP-THROW")) throw new Error("stub: force the wrapLine fallback");',
@@ -134,7 +127,6 @@ try {
   };
   assert.equal(resolver("tuicr_reply", () => replyRenderer), replyRenderer, "tuicr replies own call and result rows even when collapsed");
   const bash = resolver("bash", () => undefined);
-  // Ctrl+Q command-visibility toggle: every launch starts hidden.
   assert.ok(shortcut, "ctrl+q shortcut is registered");
   assert.equal(shortcut.key, "ctrl+q");
   assert.equal(typeof shortcut.handler, "function");
@@ -212,8 +204,6 @@ try {
   const pyBlank = render(python.renderCall({ code: "\n\nimport os\n" }, theme, context("py-blank", {}, quiet)));
   assert.match(pyBlank, /└─ \$ {2}<hl:python>import os/, "leading and trailing blank lines do not steal the leaf");
   assert.ok(!render(python.renderCall({ code: "   " }, theme, context("py-empty", {}, quiet))).includes("├─"), "blank-only code renders no leaves");
-  // Intent-title lift: the leading `#` comment becomes the row title; the
-  // next non-comment line takes the $ leaf. Bash and python only.
   const bashTitle = render(bash.renderCall({ command: "# list files changed on this branch against main\ngit diff --name-only main...HEAD" }, theme, context("bash-title", {}, quiet)));
   assert.match(bashTitle, /^ ◇ bash — list files changed on this branch against main$/m, "a lifted bash title renders a bare header row, even for a single command");
   assert.match(bashTitle, /└─ \$ {2}<hl:bash>git diff --name-only main\.\.\.HEAD/, "a titled single command rides its own railed $ leaf");
@@ -303,7 +293,6 @@ try {
   assert.equal(invalidations, afterDone, "settled results disarm their clocks");
   assert.match(render(call), /◆/);
   assert.doesNotMatch(render(call), /\d+ms/, "sub-second elapsed is suppressed");
-  // Live progress: one dim line on a running output-tool row, updated in place.
   const progressTheme = { ...theme, fg: (color, text) => color === "dim" ? `<dim>${text}</dim>`
     : color === "borderMuted" && text === "│" ? `<bm>│</bm>` : text };
   const progressCtx = context("live-progress", { command: "npm test" }, { executionStarted: true });
@@ -338,7 +327,6 @@ try {
   const pyLive = render(python.renderResult(result("import os\nprint(os.getcwd())"),
     { ...options, isPartial: true }, progressTheme, pyLiveCtx));
   assert.match(pyLive, /· 2 new lines · last: print\(os\.getcwd\(\)\)<\/dim>$/, "python rows carry the same line");
-  // Settle every live row so no row clock outlives this block.
   render(python.renderResult(result("import os\nprint(os.getcwd())"), options, progressTheme, pyLiveCtx));
   const settledOut = render(bash.renderResult(streamed, options, progressTheme, progressCtx));
   assert.doesNotMatch(settledOut, /new line|waiting for output/, "a settled row drops the progress line");
@@ -713,7 +701,6 @@ try {
   const grepLiteralArgs = { pattern: "a.b", literal: true };
   const grepLiteral = render(grep.renderResult(result("f:1:a.b axb a.b"), { ...options, expanded: true }, styT, context("grep-literal", grepLiteralArgs, quiet)));
   assert.ok(grepLiteral.includes("<b>a.b</b> axb <b>a.b</b>"));
-  // A new partial source or theme must invalidate the per-call row cache.
   const grepChanged = render(grep.renderResult(result("new:4:new needle"), { ...options, expanded: true }, theme, grepCtx));
   assert.match(grepChanged, /new:4:new needle/);
   assert.ok(!grepChanged.includes("<b>"));
@@ -747,8 +734,6 @@ try {
 
   const ls = resolver("ls", () => undefined);
   const lsCtx = context("ls-list", { path: "." }, quiet);
-  // Real session results omit details normally; limited results only carry
-  // entryLimitReached (and optionally truncation), never an entries array.
   const listing = result(".git/\nREADME.md\nsrc/\ntest.mjs");
   delete listing.details;
   assert.match(render(ls.renderResult(listing, options, styT, lsCtx)), /2 dirs · 2 files/);
@@ -883,8 +868,6 @@ try {
   const sumOut = render(sumRow);
   assert.match(sumOut, /<success>exit 0<\/success><dim> · 2 lines<\/dim>/, "minimized summary: exit status keeps its color, the line count dims");
   assert.ok(!sumOut.includes("<success>exit 0 · 2 lines</success>"), "the count never rides the status color");
-  // Edit rows render repo-relative paths: an absolute path under the
-  // session cwd's git root strips to that root; other paths stay as-is.
   const gitRoot = mkdtempSync(join(tempRoot, "git-"));
   execSync("git init --quiet", { cwd: gitRoot });
   const editRow = resolver("edit", () => undefined);
@@ -908,10 +891,6 @@ try {
   ));
   assert.match(relative, /◇ edit src\/main\.rs · 1 edit/, "an already-relative path stays unchanged");
 
-  // Harness-requested titles: the comment title from the original tool
-  // message stays primary; a live title-less row backfills exactly one
-  // model request at render time, and tool_result persists the answer
-  // into the stored details as intentTitle.
   const titleRequests = [];
   const sessionWith = (id, entries = [], extra = {}) => handlers.get("session_start")({}, {
     sessionManager: { getSessionId: () => id, getEntries: () => entries },
@@ -960,7 +939,6 @@ try {
   assert.match(restoredRow, /— measure the working tree size/, "a stored intentTitle restores the title on reload without a request");
   assert.equal(titleRequests.length, 1, "restoring never fires a new request");
 
-  // Telegram uses the same generator without waiting for it or changing TUI rows.
   const oldTelegramTitles = process.env.PI_TELEGRAM_TOOL_TITLES;
   try {
     process.env.PI_TELEGRAM_TOOL_TITLES = "1";
@@ -1148,14 +1126,12 @@ try {
     else process.env.PI_TELEGRAM_TOOL_TITLES = oldTelegramTitles;
   }
 
-  // --- R7: muted states keep failure rows error-colored while hidden.
   const fhOut = render(bash.renderResult(result("boom\nmore detail", { exitCode: 2 }), options, colorTheme, context("fh", {}, quiet)));
   assert.match(fhOut, /└─<\/borderMuted> <error>boom<\/error>/, "a hidden failure row keeps its whole summary in error color");
   assert.ok(!fhOut.includes("<success>"), "a failed row never renders a success-colored status while hidden");
   const rhOut = render(bash.renderResult(result("partial"), { ...options, isPartial: true }, colorTheme, context("rh", {}, quiet)));
   assert.match(rhOut, /└─<\/borderMuted> <muted>running<\/muted>/, "a hidden running row stays muted, never success-colored");
 
-  // --- R1 extras: the remaining heredoc/operator shapes that shipped broken.
   shortcut.handler(shortcutCtx);
   const dashHeredoc = render(bash.renderCall({ command: "cat <<-EOF\nbody line\nEOF\necho done" }, theme, context("hdash", {}, quiet)));
   assert.match(dashHeredoc, /├─ \$ {2}<hl:bash>cat <<-EOF/, "a dash-prefixed heredoc tag opens a heredoc");
@@ -1186,7 +1162,6 @@ try {
   assert.match(trailing, /│ {5}body/);
   assert.match(trailing, /│ {5}EOF/);
 
-  // --- R5: initTheme re-syncs when the theme name changes.
   const agentModule = require(stubAgent);
   const namesBefore = agentModule.themeNames.length;
   render(read.renderResult(result("# A\n\nbody"), { ...options, expanded: true }, { ...theme, name: "sync-a" }, context("sync-a", { path: "notes.md" })));
@@ -1195,7 +1170,6 @@ try {
   assert.equal(agentModule.themeNames.at(-1), "sync-b", "a different theme name re-syncs our highlight instance");
   assert.ok(agentModule.themeNames.length >= namesBefore + 2, "both named themes actually reached initTheme");
 
-  // --- R6: details-contract degradation shapes.
   const launchTool = resolver("mcp__server__deploy_thing", () => undefined);
   const launchedOk = render(launchTool.renderResult(result("pane requested", { launched: false, paneId: 7 }), options, styT, context("mcp-launched", {}, quiet)));
   assert.ok(launchedOk.includes("<success>✓ done</success>"), "launched:false stays a success shape, not a failure");
@@ -1216,7 +1190,6 @@ try {
   assert.match(thrown, /2 │ FORCE-WRAP-THROW/, "the truncateToVisualLines failure falls back to a rendered row");
   assert.ok(!thrown.includes("qrstuvwxyz"), "the fallback truncates the line to the available width");
 
-  // --- R8: narrow-viewport sweep across every custom component family.
   const sweepComponents = [
     ["bash call", bash.renderCall({ command: "git status --short && git log --oneline -1" }, theme, context("sw-bash", {}, quiet))],
     ["bash result", bash.renderResult(result(Array.from({ length: 80 }, (_, i) => `out ${i}`).join("\n"), { exitCode: 0 }), { ...options, expanded: true }, theme, context("sw-bashr", {}, quiet))],
@@ -1245,7 +1218,6 @@ try {
     }
   }
 
-  // --- R2 extras: powershell backfills like bash.
   sessionWith("model-session-2", [], {
     model: { id: "stub-model" }, signal: undefined,
     modelRegistry: { complete: async (model, request) => {

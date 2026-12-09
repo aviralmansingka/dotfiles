@@ -1,13 +1,3 @@
-"""Build and launch the NSWorkspace activation agent.
-
-The agent is a small Objective-C program (`agent/AppFocus.m`) in this repo.  It
-is compiled once into the collector home and then run as a long-lived
-LaunchAgent or a `tasktrace app-agent` child.  Nothing here runs in tests.
-
-clang compiles it, not swiftc: the CommandLineTools Swift compiler on this host
-is older than the installed macOS SDK and cannot build any Swift program.
-"""
-
 from __future__ import annotations
 
 import os
@@ -16,7 +6,7 @@ from pathlib import Path
 
 
 class AgentError(RuntimeError):
-    """The agent source or compiler is missing."""
+    pass
 
 
 def source_path() -> Path:
@@ -67,7 +57,6 @@ def run_argv(home: Path | str) -> list[str]:
 
 
 def launch(home: Path | str, socket_path: Path | str) -> None:
-    """exec the agent, inheriting stdout/stderr; the caller's process becomes it."""
     binary = ensure_binary(home)
     env = dict(os.environ)
     env["TASKTRACE_SOCK"] = str(socket_path)

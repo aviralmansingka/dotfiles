@@ -13,8 +13,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/testsupport/fakes"
 )
 
-// identityHarness wires the OpenBao identity use case to in-process fakes. No
-// server, no credential, no network.
 type identityHarness struct {
 	Backend  *fakes.IdentityBackend
 	Delivery *fakes.Bootstrap
@@ -50,11 +48,6 @@ func authorizeRequest(hostID, name string) ports.AuthorizeRequest {
 	}
 }
 
-// TestAuthorizeHostCreatesOneRolePerHostAndWritesNoPolicy is property 2 at the
-// use case: each host gets its own role, the role carries its claim, two hosts
-// never share one, and no host gets a policy of its own (the backend port has no
-// policy write left; every role carries the fixed `fleet-host` policy, whose
-// template keys the readable tree on the role name).
 func TestAuthorizeHostCreatesOneRolePerHostAndWritesNoPolicy(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
@@ -92,14 +85,9 @@ func TestAuthorizeHostCreatesOneRolePerHostAndWritesNoPolicy(t *testing.T) {
 	}
 }
 
-// TestAuthorizeHostRefusesASecondHostClaimingAnExistingRole is property 2's
-// refusal: a role name already bound to one host cannot be claimed by another,
-// and the refused host gets no SecretID.
 func TestAuthorizeHostRefusesASecondHostClaimingAnExistingRole(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
-	// Model a role that already exists outside this run: the derived name for
-	// host-0002 is claimed by host-0001.
 	h.Backend.SeedRoleClaim("fleet-host-host-0002", "host-0001")
 
 	err := h.Service.AuthorizeHost(context.Background(), authorizeRequest("host-0002", "canary-02"))
@@ -121,9 +109,6 @@ func TestAuthorizeHostRefusesASecondHostClaimingAnExistingRole(t *testing.T) {
 	}
 }
 
-// TestAuthorizeHostMintsOneUseWrappedSecretIDAndNeverReturnsIt is property 3 at
-// the use case: the mandate is delivered as a wrapping token, only once, and no
-// SecretID appears in the delivery, the log, or the returned error.
 func TestAuthorizeHostMintsOneUseWrappedSecretIDAndNeverReturnsIt(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
@@ -138,8 +123,6 @@ func TestAuthorizeHostMintsOneUseWrappedSecretIDAndNeverReturnsIt(t *testing.T) 
 		t.Fatalf("deliveries = %d, want 1", len(delivered))
 	}
 	material := delivered[0]
-	// The RoleID is the role's real RoleID, read from OpenBao, never the role
-	// name: the host writes it into {role_id, secret_id} and logs in with it.
 	if material.HostID != "host-0001" || material.RoleID != fakes.RoleIDFor("fleet-host-host-0001") {
 		t.Fatalf("delivery = %+v, want the RoleID of fleet-host-host-0001", material)
 	}
@@ -169,8 +152,6 @@ func TestAuthorizeHostMintsOneUseWrappedSecretIDAndNeverReturnsIt(t *testing.T) 
 	}
 }
 
-// TestAuthorizeHostRefusesABundleOutsideTheHostOwnPath is property 4's refusal at
-// the use case: a bundle naming another host never reaches a policy or a role.
 func TestAuthorizeHostRefusesABundleOutsideTheHostOwnPath(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
@@ -184,9 +165,6 @@ func TestAuthorizeHostRefusesABundleOutsideTheHostOwnPath(t *testing.T) {
 	}
 }
 
-// TestAuthorizeHostDeliversARealRoleIDOrNothing: a RoleID read failure stops the
-// authorization before anything is minted, so no wrapping token is delivered
-// without the RoleID the host needs to use it.
 func TestAuthorizeHostDeliversARealRoleIDOrNothing(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
@@ -202,9 +180,6 @@ func TestAuthorizeHostDeliversARealRoleIDOrNothing(t *testing.T) {
 	}
 }
 
-// TestAuthorizeHostErrorCarriesNoCredential is the error-path half of the leak
-// canary: a backend failure whose message contains a SecretID must reach the
-// caller sanitized, never verbatim.
 func TestAuthorizeHostErrorCarriesNoCredential(t *testing.T) {
 	t.Parallel()
 	const canary = "s.verySecretSecretIDValue0123456789"
@@ -227,13 +202,6 @@ func TestAuthorizeHostErrorCarriesNoCredential(t *testing.T) {
 	}
 }
 
-// TestRevokeHostRemovesTheRole is the teardown side: revoking the login
-// credential deletes the role (and with it every SecretID and the claim) and is
-// idempotent. There is no per-host policy left to delete.
-//
-// It also pins the asymmetry the docs state: deleting the AppRole removes the
-// ability to log in, and leaves a token that was already issued untouched. That is
-// why teardown revokes tokens in its own step.
 func TestRevokeHostRemovesTheRole(t *testing.T) {
 	t.Parallel()
 	h := newIdentityHarness(t)
@@ -242,8 +210,6 @@ func TestRevokeHostRemovesTheRole(t *testing.T) {
 	if err := h.Service.AuthorizeHost(ctx, req); err != nil {
 		t.Fatalf("AuthorizeHost: %v", err)
 	}
-	// A token that was already issued before the teardown: it carries the
-	// host's role_name, exactly as an AppRole login would.
 	issued := h.Backend.IssueAppRoleToken("fleet-host-host-0001", "default")
 
 	report, err := h.Service.RevokeCredentials(ctx, req)
@@ -269,8 +235,6 @@ func TestRevokeHostRemovesTheRole(t *testing.T) {
 	}
 }
 
-// TestNewIdentityServiceRefusesATokenPolicyAboveTheHardMaximum keeps a
-// misconfiguration from becoming a long-lived host token.
 func TestNewIdentityServiceRefusesATokenPolicyAboveTheHardMaximum(t *testing.T) {
 	t.Parallel()
 	_, err := application.NewIdentityService(application.IdentityDeps{

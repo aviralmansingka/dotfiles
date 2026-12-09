@@ -1,5 +1,3 @@
-"""CLI end to end against a real socket server, with every live probe stubbed."""
-
 from __future__ import annotations
 
 import json
@@ -26,7 +24,6 @@ def collector(tmp_path):
 
 
 def args(collector, *rest):
-    """Point the CLI at the fixture's home and socket."""
     return ["--home", str(collector.home), "--socket", str(collector.socket_path), *rest]
 
 

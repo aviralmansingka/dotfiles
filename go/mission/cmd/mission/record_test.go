@@ -115,9 +115,6 @@ func TestCompleteOnAHeldStepCompletesTheHoldingRun(t *testing.T) {
 	}
 }
 
-// A step recorded in a checkout that is gone (another machine, a removed
-// worktree) does not block claiming the next step: its checks decided when
-// it completed, and the next step is claimed in a checkout of its own.
 func TestClaimAfterAStepRecordedInAGoneCheckout(t *testing.T) {
 	s, h, checkout := recordFixture(t, "cmd:test -f built")
 	gone := t.TempDir()

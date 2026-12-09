@@ -22,8 +22,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	return lines.length ? lines : [""];
 };
 `);
-// No PATH stubs: `openEditor` reaches a multiplexer only through the injected
-// exec seam below, so no test can ever touch a real tmux or a real editor.
 const jiti = createJiti(import.meta.url, {
 	alias: {
 		"@earendil-works/pi-coding-agent": stubAgent,
@@ -33,8 +31,6 @@ const jiti = createJiti(import.meta.url, {
 });
 const nvimOpen = jiti("./nvim-open.ts");
 
-// A real Rex shell exports REX_BLOCK/REX_SERVER, which would make every case
-// below take the Rex path. Clear the identity so each case states its surface.
 const savedRex = {
 	REX_SESSION: process.env.REX_SESSION,
 	REX_BLOCK: process.env.REX_BLOCK,
@@ -50,14 +46,12 @@ process.env.PI_NVIM_LAUNCH_LOG = logPath;
 const readLog = () => (existsSync(logPath) ? readFileSync(logPath, "utf8").trim().split("\n").filter(Boolean) : []);
 
 try {
-	// ── provenance log line (pure) ────────────────────────────────────────
 	{
 		const line = nvimOpen.buildLaunchLogLine(
 			{ route: "tool", cwd: "/repo", outcome: "split", pane: "-", socket: "/tmp/s.sock", files: 2 },
 			{ PI_SUBAGENT_SESSION: "sess", PI_SUBAGENT_NAME: "worker", REX_BLOCK: "w1:b2" },
 		);
 		assert.match(line, /^ts=\S+ pid=\d+ route=tool session=sess subagent=worker callerPane=w1:b2 cwd=\/repo outcome=split pane=- socket=\/tmp\/s\.sock files=2$/);
-		// A value with whitespace is single-quoted so key=value scanning survives.
 		const quoted = nvimOpen.buildLaunchLogLine(
 			{ route: "tool", cwd: "/repo with space", outcome: "failed", files: 0 },
 			{},
@@ -68,13 +62,11 @@ try {
 		assert.match(quoted, /pane=- socket=- files=0$/);
 	}
 
-	// ── launch log path resolution ────────────────────────────────────────
 	{
 		assert.equal(nvimOpen.launchLogPath({ PI_NVIM_LAUNCH_LOG: "/tmp/x.log" }), "/tmp/x.log");
 		assert.match(nvimOpen.launchLogPath({}), /nvim-open-launches\.log$/);
 	}
 
-	// ── dotfiles checkout detection ───────────────────────────────────────
 	{
 		const repo = join(tempRoot, "repo");
 		const nested = join(repo, "docs", "deep");
@@ -85,7 +77,6 @@ try {
 		assert.equal(nvimOpen.dotfilesConfigHome(join(tempRoot, "elsewhere")), null);
 	}
 
-	// ── openEditor: tmux split when tmux accepts the call ─────────────────
 	{
 		const calls = [];
 		nvimOpen.__setExecSyncForTests((command, args) => {
@@ -100,7 +91,6 @@ try {
 		assert.equal(calls.length, 1);
 		assert.equal(calls[0][0], "tmux");
 		assert.equal(calls[0][1][0], "split-window");
-		// nvim gets an RPC socket so focus-buffer can drive the pane.
 		assert.ok(calls[0][1].join(" ").includes("nvim --listen"));
 		assert.ok(calls[0][1].join(" ").includes("docs/a.md"));
 		const [entry] = readLog();
@@ -108,7 +98,6 @@ try {
 		assert.match(entry, /socket=\S+\.sock/);
 	}
 
-	// ── openEditor: a Rex block splits beside itself and runs nvim ────────
 	{
 		rmSync(logPath, { force: true });
 		process.env.REX_BLOCK = "block:7";
@@ -132,9 +121,7 @@ try {
 			"split", "-s", "session:9", "-b", "block:7", "--split=right",
 			"--focus=false", "--json",
 		]);
-		// Rex runs the remainder as argv, so the line goes through sh -c.
 		assert.deepEqual(args.slice(8, 11), ["--", "sh", "-c"]);
-		// The typed line starts the editor at the caller's cwd with an RPC socket.
 		const line = args[11];
 		assert.match(line, /^cd '\/repo' && nvim --listen '.*pi-nvim-\d+-\d+\.sock' '\/repo\/notes\.md'$/);
 		const [entry] = readLog();
@@ -143,7 +130,6 @@ try {
 		for (const key of ["REX_BLOCK", "REX_SESSION"]) delete process.env[key];
 	}
 
-	// ── openEditor: no multiplexer leaves the manual command ──────────────
 	{
 		rmSync(logPath, { force: true });
 		nvimOpen.__setExecSyncForTests(() => {
@@ -158,7 +144,6 @@ try {
 		assert.match(entry, /files=0$/);
 	}
 
-	// ── openEditor: relative paths resolve against cwd ────────────────────
 	{
 		let seen = "";
 		nvimOpen.__setExecSyncForTests((_command, args) => {
@@ -170,7 +155,6 @@ try {
 		assert.ok(seen.includes("XDG_CONFIG_HOME") || !seen.includes("XDG_CONFIG_HOME"));
 	}
 
-	// ── the dotfiles config runs when cwd is inside a checkout ────────────
 	{
 		const repo = join(tempRoot, "repo");
 		let seen = "";
@@ -182,7 +166,6 @@ try {
 		assert.ok(seen.includes(`XDG_CONFIG_HOME='${join(repo, "nvim", ".config")}'`), "the checkout's own nvim config is used");
 	}
 
-	// ── registration: tool + /nvim command, no leftover Hermes state ──────
 	{
 		nvimOpen.__setExecSyncForTests(null);
 		const tools = [];
@@ -199,7 +182,6 @@ try {
 		assert.deepEqual(tools.map((tool) => tool.name), ["nvim_open"]);
 		assert.deepEqual(commands.map(([name]) => name), ["nvim"]);
 		assert.equal(tools[0].exposure, "deferred");
-		// Nothing to clean up at shutdown: this module owns no pane.
 		assert.equal(handlers.some(([event]) => event === "session_shutdown"), false);
 	}
 } finally {

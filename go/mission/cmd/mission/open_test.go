@@ -66,8 +66,6 @@ func TestOpenFocusesALiveBlockWhereverRexHasMovedIt(t *testing.T) {
 	f.windows["dotfiles"] = []string{"moved"}
 	block := f.rootBlock("dotfiles", "moved")
 	s, h := fixture(t)
-	// Recorded in army, without REX_SESSION; rex has since moved the block's
-	// window to the dotfiles session.
 	c, e := s.claim(h, "S01", runSpec{Actor: "pi", Harness: "pi", Seat: &mission.Seat{Mux: "rex", Session: "army", Window: "window:09", Block: block}})
 	must(t, e)
 	must(t, s.beat(h, c.Attempt.ID))

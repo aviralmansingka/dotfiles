@@ -48,7 +48,6 @@ func (s *App) verify(h, id string) (mission.Record, error) {
 	if e != nil {
 		return current, e
 	}
-	// Check processes run without the vault lock so other missions can make progress.
 	logs := s.executeChecks(st, attempt.Cwd, before, &run)
 	return s.update(h, func(r *mission.Record) error {
 		a, e := runFor(r, id)
@@ -62,7 +61,6 @@ func (s *App) verify(h, id string) (mission.Record, error) {
 	})
 }
 
-// executeChecks runs the required checks on one frozen subject snapshot.
 func (s *App) executeChecks(st mission.Step, cwd string, before mission.Snapshot, run *mission.Verification) [][]byte {
 	logs := make([][]byte, len(run.Results))
 	blocked := false
@@ -88,7 +86,6 @@ func (s *App) executeChecks(st mission.Step, cwd string, before mission.Snapshot
 	return logs
 }
 
-// recordVerification finalizes one check run on an attempt.
 func (s *App) recordVerification(r *mission.Record, a *mission.Attempt, st mission.Step, run *mission.Verification, before mission.Snapshot, logs [][]byte) error {
 	after := s.subject(*r, *a, st)
 	if after.Hash != before.Hash {
@@ -128,10 +125,6 @@ func (s *App) recordVerification(r *mission.Record, a *mission.Attempt, st missi
 	return nil
 }
 
-// checkLogName turns a check name into one safe evidence log file name. A cmd:
-// name is free text and can hold spaces or slashes, which must not become a path
-// or a missing directory; a name that sanitization changed carries a digest tail
-// so two different commands can never share one log.
 func checkLogName(name string) string {
 	var b strings.Builder
 	for _, r := range name {

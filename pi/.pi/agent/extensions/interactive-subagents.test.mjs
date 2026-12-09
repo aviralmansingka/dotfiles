@@ -28,27 +28,17 @@ import { HOMEBREW_JITI, NVM_JITI, resolveJiti } from "./test-lib/jiti.mjs";
 
 const require = createRequire(import.meta.url);
 
-// Shared jiti resolution (test-lib): JITI_PATH/NODE_PATH or the pi-managed
-// install; this file's historical macOS homebrew and homelab nvm installs
-// stay as caller fallbacks.
 const { jitiPath } = resolveJiti({ extraFallbacks: [HOMEBREW_JITI, NVM_JITI] });
 const { createJiti } = require(jitiPath);
 const jiti = createJiti(import.meta.url);
 
-// Every surface is simulated explicitly below (fake rex/tmux binaries on
-// PATH). ./surface.ts selects its surface per call from the environment, so a
-// real Rex shell that launches this suite exports REX_SESSION/REX_BLOCK and
-// would make ./rex.ts win every dispatch. Clear them up front so the suite is
-// hermetic.
 const savedRexSession = process.env.REX_SESSION;
 const savedRexBlock = process.env.REX_BLOCK;
 delete process.env.REX_SESSION;
 delete process.env.REX_BLOCK;
 
-// --- Surface dispatcher loads cleanly and re-exports the index.ts contract ---
 const surface = jiti("./interactive-subagents/pi-extension/subagents/surface.ts");
 
-// Every symbol index.ts imports from ./surface.ts must be present.
 for (const name of [
 	"isMuxAvailable",
 	"muxSetupHint",
@@ -68,11 +58,9 @@ for (const name of [
 assert.equal(typeof surface.readScreenAsync, "function", "surface.readScreenAsync must be a function");
 assert.equal(typeof surface.__pollForExitTest__, "object", "surface.__pollForExitTest__ must be exported");
 
-// shellEscape is a pure string helper shared by both surfaces.
 assert.equal(surface.shellEscape("simple"), "'simple'");
 assert.equal(surface.shellEscape("it's"), "'it'\\''s'");
 
-// muxSetupHint never throws and returns a non-empty string regardless of surface.
 assert.ok(typeof surface.muxSetupHint() === "string" && surface.muxSetupHint().length > 0);
 
 const initialPrompt = jiti("./interactive-subagents/pi-extension/subagents/initial-prompt.ts");
@@ -100,7 +88,6 @@ assert.throws(
 	/Subagent skill not found: professor/,
 );
 
-// Invalid payloads are rejected, never decoded into a broken prompt (#216).
 const shapePayload = (value) => Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
 assert.throws(
 	() => initialPrompt.buildSubagentInitialPrompt(
@@ -122,7 +109,6 @@ for (const bad of [
 		JSON.stringify(bad),
 	);
 }
-// A payload with no skills round-trips to just the task text.
 assert.equal(
 	initialPrompt.buildSubagentInitialPrompt(
 		initialPrompt.encodeSubagentInitialPrompt({ skills: [], task: "Only the task." }),
@@ -132,7 +118,6 @@ assert.equal(
 	"Only the task.",
 );
 
-// --- Arbitrary explicit names remain registered and deduplicate ---
 const session = jiti("./interactive-subagents/pi-extension/subagents/session.ts");
 const registryDir = mkdtempSync(join(tmpdir(), "subagent-name-registry-test-"));
 try {
@@ -143,32 +128,27 @@ try {
 	assert.deepEqual([...registryNames], ["__proto__"]);
 	assert.equal(session.uniqueSubagentName("__proto__", registryNames), "__proto__-2");
 
-	// A corrupt registry file reads as empty, never crashes the spawner (#209).
 	writeFileSync(session.nameRegistryPath(registryDir), "{not json");
 	const corrupt = session.readNameRegistry(registryDir);
 	assert.equal(Object.getPrototypeOf(corrupt), null, "registry keeps a null prototype");
 	assert.deepEqual(Object.keys(corrupt), []);
-	// An entry without a usable sessionFile does not resolve.
 	writeFileSync(
 		session.nameRegistryPath(registryDir),
 		JSON.stringify({ bad: { sessionFile: 5, sessionId: null } }),
 	);
 	assert.equal(session.resolveNameInRegistry(registryDir, "bad"), null);
-	// Registration overwrites an existing name mapping.
 	session.registerName(registryDir, "worker", { sessionFile: "/tmp/a.jsonl", sessionId: "a" });
 	session.registerName(registryDir, "worker", { sessionFile: "/tmp/b.jsonl", sessionId: "b" });
 	assert.deepEqual(session.resolveNameInRegistry(registryDir, "worker"), {
 		sessionFile: "/tmp/b.jsonl",
 		sessionId: "b",
 	});
-	// Disambiguation walks the -2, -3, … chain without gaps.
 	assert.equal(session.uniqueSubagentName("worker", new Set(["worker", "worker-2"])), "worker-3");
 	assert.equal(session.uniqueSubagentName("fresh", new Set(["worker"])), "fresh");
 } finally {
 	rmSync(registryDir, { recursive: true, force: true });
 }
 
-// --- pollForExit sidecar decoding (surface-agnostic logic) ---
 const { interpretExitSidecar } = surface.__pollForExitTest__;
 assert.deepEqual(interpretExitSidecar({ type: "error", errorMessage: "boom" }), {
 	reason: "error",
@@ -186,7 +166,6 @@ assert.deepEqual(surface.__pollForExitTest__.paneKilledResult(), {
 	exitCode: 130,
 });
 
-// --- Runtime profile resolution: bundled defaults, then project overrides ---
 assert.deepEqual(agentIsolationArgs("researcher"), []);
 assert.deepEqual(agentIsolationArgs("tuicr-review"), []);
 const profileRoot = mkdtempSync(join(tmpdir(), "subagent-profile-test-"));
@@ -206,14 +185,11 @@ try {
 		"read, write, edit, bash, grep, find, ls, tuicr, tuicr_reply",
 	);
 	assert.equal(reviewer.autoExit, true);
-	// The reviewer's own instructions must sweep pre-attach comments and stop
-	// on any final steer, matching the task the tuicr extension builds.
 	assert.match(reviewer.body, /existed before the watcher attached/);
 	assert.match(reviewer.body, /tuicr review comments --session <slug> --repo <repo>/);
 	assert.match(reviewer.body, /no pi-agent reply/);
 	assert.match(reviewer.body, /watcher\s+stopped\s+early/);
 
-	// A project-local profile now overrides the bundled one (no special case).
 	writeFileSync(
 		join(profileAgentDir, "tuicr-review.md"),
 		"---\nname: tuicr-review\ntools: read\n---\nOverride\n",
@@ -226,7 +202,6 @@ try {
 	assert.equal(overridden.tools, "read");
 	assert.equal(overridden.body, "Override");
 
-	// agent-dir frontmatter: "parent" is the only supported policy value.
 	assert.equal(parseAgentDefinition("---\nname: x\nagent-dir: parent\n---\nBody").agentDir, "parent");
 	assert.equal(parseAgentDefinition("---\nname: x\n---\nBody").agentDir, undefined, "omission parses to undefined");
 	assert.equal(parseAgentDefinition("---\nname: x\nagent-dir: repo\n---\nBody").agentDir, undefined, "unsupported value parses to undefined");
@@ -252,8 +227,6 @@ try {
 	assert.equal(professor.skills, "professor");
 	assert.equal(professor.autoExit, false);
 
-	// A mission worker inherits the parent's full tool set, so its profile must
-	// not narrow it: no `tools:` list means no `--tools` flag reaches the child.
 	const missionWorker = loadAgentDefaultsFromPaths("mission-worker", {
 		cwd: profileRoot,
 		configDir: join(profileRoot, "global-agent-config"),
@@ -261,13 +234,11 @@ try {
 	});
 	assert.equal(missionWorker.tools, undefined);
 	assert.equal(missionWorker.agentDir, "parent");
-	// A trooper ends after its step: parking it leaves the captain waiting forever.
 	assert.equal(missionWorker.autoExit, true);
 } finally {
 	rmSync(profileRoot, { recursive: true, force: true });
 }
 
-// --- Bundled agents inherit the session model; per-agent thinking stays ---
 {
 	const expectedThinking = {
 		scout: "low",
@@ -286,18 +257,8 @@ try {
 		assert.equal(defs.model, undefined, `${name} inherits the session model (no model pin)`);
 		assert.equal(defs.thinking, thinking, `${name} keeps its thinking level on the inherited model`);
 	}
-	// With no model pin, the standalone --thinking behavior is asserted for
-	// real through the whole-load __test__ hooks in the applySandboxToParts
-	// section of the index.ts whole-load block below.
 }
 
-// --- List rendering, baseline renderer, and applySandboxToParts behavior ---
-// These were the last source-string-split eval blocks (C29): index.ts is
-// whole-loadable through __test__ hooks and a registered-tools harness, so
-// the assertions now drive the loaded module's real functions inside the
-// whole-load block below (list renderer via the registered subagents_list
-// tool; baseline + sandbox via __test__ hooks with a fixture agent dir).
-// --- session.ts: seeding, id resolution, result extraction, stats ---
 {
 	const sessionRoot = mkdtempSync(join(tmpdir(), "subagent-session-core-"));
 	try {
@@ -329,7 +290,6 @@ try {
 			].join("\n") + "\n",
 		);
 
-		// A fork keeps history before the last user turn, minus session headers.
 		const fork = join(sessionRoot, "fork.jsonl");
 		session.seedSubagentSessionFile({
 			mode: "fork",
@@ -344,7 +304,6 @@ try {
 		assert.equal(forkEntries[0].cwd, sessionRoot);
 		assert.deepEqual(forkEntries.slice(1).map((entry) => entry.id), ["m1", "m2"]);
 
-		// Lineage-only seeds just the header — no history copy.
 		const lineage = join(sessionRoot, "lineage.jsonl");
 		session.seedSubagentSessionFile({
 			mode: "lineage-only",
@@ -360,8 +319,6 @@ try {
 		assert.equal(session.getLeafId(parent), "m3");
 		assert.equal(session.getSessionId(join(sessionRoot, "missing.jsonl")), null);
 
-		// The last assistant text wins; an error stop with no text falls back to
-		// the error message; no assistant at all returns null.
 		assert.equal(session.findLastAssistantMessage(session.getNewEntries(parent, 0)), "working");
 		const errored = [
 			JSON.stringify({ type: "message", id: "e1", message: { role: "assistant", content: [{ type: "text", text: " " }], stopReason: "error", errorMessage: "rate limited" } }),
@@ -377,7 +334,6 @@ try {
 			null,
 		);
 
-		// Session id resolution: exact, then prefix; unknown ids miss.
 		const sessionsDir = join(sessionRoot, "sessions");
 		mkdirSync(sessionsDir, { recursive: true });
 		const fileA = join(sessionsDir, "a.jsonl");
@@ -391,7 +347,6 @@ try {
 		assert.equal(session.resolveSessionFileById("", sessionsDir), null);
 		assert.equal(await session.resolveSessionFileByIdAsync("abc123", sessionsDir), fileA);
 
-		// Aggregate stats: model, token usage, context size, cost.
 		assert.deepEqual(session.summarizeSessionStats(parent), {
 			model: "test-model",
 			toolCount: 0,
@@ -404,7 +359,6 @@ try {
 		});
 		assert.equal(session.summarizeSessionStats(join(sessionRoot, "missing.jsonl")), null);
 
-		// Entry counting and merging drive the resume path.
 		assert.equal(session.countSessionEntryLines(parent), 4);
 		const mergeTarget = join(sessionRoot, "merged.jsonl");
 		const merged = session.mergeNewEntries(parent, mergeTarget, 3);
@@ -418,7 +372,6 @@ try {
 	}
 }
 
-// --- Agent definition parsing: every frontmatter key, and loud misses ---
 assert.equal(parseAgentDefinition("no frontmatter here", "fallback"), null);
 const richProfile = parseAgentDefinition(
 	[
@@ -459,7 +412,6 @@ assert.equal(richProfile.cwd, "/work");
 assert.equal(richProfile.cli, "pi");
 assert.equal(richProfile.disableModelInvocation, true);
 assert.equal(richProfile.body, "Body text.");
-// Unsupported enum values parse to undefined, never to a bad string.
 const looseProfile = parseAgentDefinition(
 	"---\nname: loose\nsystem-prompt: merge\nsession-mode: hybrid\nauto-exit: yes\n---\n",
 	"loose",
@@ -468,8 +420,6 @@ assert.equal(looseProfile.systemPromptMode, undefined);
 assert.equal(looseProfile.sessionMode, undefined);
 assert.equal(looseProfile.autoExit, false, "any value except true parses to an explicit false");
 assert.equal(parseAgentDefinition("---\nname: unset\n---\n", "unset").autoExit, undefined, "an omitted flag stays undefined");
-// An unknown agent name resolves to nothing — callers must treat that as a
-// missing profile, never as an unrestricted spawn.
 assert.equal(
 	loadAgentDefaultsFromPaths("ghost-agent", {
 		cwd: tmpdir(),
@@ -479,10 +429,6 @@ assert.equal(
 	null,
 );
 
-// --- index.ts loads whole under stub aliases: __test__ hooks are real behavior ---
-// The pi-package imports are stubbed the same way nvim-open.test.mjs stubs
-// them, so the module's own test hooks can be exercised directly instead of
-// string-splitting the source.
 {
 	const loadRoot = mkdtempSync(join(tmpdir(), "subagent-index-load-"));
 	const loadBin = join(loadRoot, "bin");
@@ -534,14 +480,12 @@ assert.equal(
 		})(new URL("./interactive-subagents/pi-extension/subagents/index.ts", import.meta.url).href);
 		const hooks = index.__test__;
 
-		// Parallel-spawn name reservation: reserve, disambiguate, release (#209).
 		hooks.reservedNames.add("worker");
 		assert.equal(hooks.uniqueRunningName("worker"), "worker-2");
 		assert.equal(hooks.uniqueRunningName("worker", new Set(["worker", "worker-2"])), "worker-3");
 		hooks.reservedNames.delete("worker");
 		assert.equal(hooks.uniqueRunningName("worker"), "worker");
 
-		// Tool allowlist construction: empty stays unrestricted; grants are additive.
 		assert.equal(hooks.buildSubagentToolAllowlist(undefined), null);
 		assert.equal(hooks.buildSubagentToolAllowlist("read, bash"), "read,bash,ask_question");
 		assert.deepEqual(
@@ -549,8 +493,6 @@ assert.equal(
 			["ask_question", "read", "subagent", "subagent_message", "subagents_list"],
 		);
 
-		// Every surface takes the task as a positional prompt, so the skills
-		// and the task ride the same argv the child's pi parses (#216).
 		assert.deepEqual(
 			hooks.buildPiPromptArgs({
 				effectiveSkills: "professor, demo-skill",
@@ -564,9 +506,6 @@ assert.equal(
 			["Plain."],
 		);
 
-		// Minimized widget: the full box collapses to one line that counts
-		// every live state; names and per-agent rows disappear. (No keybind
-		// since pi 1.2.0; the render path and toggle hook remain tested.)
 		{
 			const now = Date.now();
 			const mkState = (over = {}) => ({
@@ -623,16 +562,10 @@ assert.equal(
 			assert.match(minimized[0], /3 running: 1 active · 1 waiting · 1 stalled/);
 			assert.ok(!minimized[0].includes("planner"), "minimized line drops agent names");
 
-			// The toggle hook flips module state; the next render picks it up.
 			assert.equal(hooks.toggleWidgetMinimized(), true);
 			assert.equal(hooks.toggleWidgetMinimized(), false);
 		}
 
-		// Loadout REPLAY behavior: a recorded allowlist naming a tool with no
-		// backing extension still lands in --tools but gets no -e helper pair
-		// (the resume path replays snapshots exactly). A PROFILE can no longer
-		// produce such an allowlist — the C30 spawn gate below refuses it
-		// loudly before any surface is created.
 		const unknownToolParts = [];
 		hooks.applySandboxToParts(
 			unknownToolParts,
@@ -661,8 +594,6 @@ assert.equal(
 			"an unknown tool gets no helper extension",
 		);
 
-		// ── list renderer (migrated from the source-split eval, C29): the REAL ──
-		// ── registered subagents_list tool renders the grouped list ──────────
 		const loadTools = [];
 		const loadCommands = new Map();
 		const loadHandlers = new Map();
@@ -680,8 +611,6 @@ assert.equal(
 			getAllTools: () => [],
 		};
 		index.default(loadPi);
-		// The widget minimize keybind was removed (pi 1.2.0 conflict);
-		// loading must register no shortcuts.
 		assert.equal(loadShortcuts.size, 0, "no shortcuts are registered");
 		const listTool = loadTools.find((tool) => tool.name === "subagents_list");
 		assert.ok(listTool, "the subagents_list tool is registered");
@@ -714,14 +643,10 @@ assert.equal(
 		assert.equal(renderList([]), "<dim>No subagent definitions found.</dim>");
 		assert.equal(renderList(undefined), "<dim>No subagent definitions found.</dim>");
 
-		// ── baseline renderer (migrated from the source-split eval, C29): the ──
-		// ── REAL baselineSubagentExtensionArgs hook ────────────────────────
 		const baselineRoot = join(loadRoot, "baseline");
-		// Missing renderer → no baseline args.
 		const emptyAgentDir = join(baselineRoot, "agent");
 		mkdirSync(emptyAgentDir, { recursive: true });
 		assert.deepEqual(hooks.baselineSubagentExtensionArgs(emptyAgentDir), []);
-		// Present renderer → exactly one shell-escaped -e pair.
 		const rendererDir = join(baselineRoot, "agent-with-renderer", "extensions");
 		mkdirSync(rendererDir, { recursive: true });
 		writeFileSync(join(rendererDir, "tool-call-renderer-public.ts"), "export {};\n");
@@ -729,7 +654,6 @@ assert.equal(
 			"-e",
 			`'${join(rendererDir, "tool-call-renderer-public.ts")}'`,
 		]);
-		// A parent dir with spaces and an apostrophe is correctly quoted.
 		const weirdDir = join(baselineRoot, "par ent's dir", "agent", "extensions");
 		mkdirSync(weirdDir, { recursive: true });
 		writeFileSync(join(weirdDir, "tool-call-renderer-public.ts"), "export {};\n");
@@ -740,7 +664,6 @@ assert.equal(
 			`'${join(weirdDir, "tool-call-renderer-public.ts").replace(/'/g, "'\\''")}'`,
 			"spaces stay quoted and the apostrophe is escaped shell-style",
 		);
-		// A relative agent dir resolves against the process cwd to an absolute path.
 		const relRoot = join(baselineRoot, "rel-cwd");
 		mkdirSync(join(relRoot, "agent", "extensions"), { recursive: true });
 		writeFileSync(join(relRoot, "agent", "extensions", "tool-call-renderer-public.ts"), "export {};\n");
@@ -759,9 +682,6 @@ assert.equal(
 			process.chdir(previousCwd);
 		}
 
-		// ── applySandboxToParts behavior (migrated from the source-split eval, ──
-		// ── C29): the REAL hook, with a fixture agent dir behind
-		// ── PI_CODING_AGENT_DIR and a runtime-registered helper extension ────
 		const sandboxRoot = join(loadRoot, "sandbox");
 		const fixtureAgentDir = join(sandboxRoot, "agent");
 		mkdirSync(join(fixtureAgentDir, "extensions"), { recursive: true });
@@ -774,8 +694,6 @@ assert.equal(
 		const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 		process.env.PI_CODING_AGENT_DIR = fixtureAgentDir;
 		try {
-			// (a) No model pin: the agent's thinking level rides the inherited
-			// default model as a standalone --thinking pair — no --model flag.
 			const thinkingParts = [];
 			hooks.applySandboxToParts(
 				thinkingParts,
@@ -791,8 +709,6 @@ assert.equal(
 			);
 			assert.ok(!thinkingParts.includes("--model"), "no model pin means no --model flag");
 
-			// (b) The baseline renderer's -e pair is pushed BEFORE the granted
-			// tool's helper-extension -e pair, regardless of source layout.
 			const toolParts = [];
 			hooks.applySandboxToParts(
 				toolParts,
@@ -813,18 +729,12 @@ assert.equal(
 			else process.env.PI_CODING_AGENT_DIR = savedAgentDir;
 		}
 
-		// ── auto-exit tab close decision (migrated from the source-split eval, ──
-		// ── C29): the REAL pure hook. Clean auto-exit closes the whole tab; ──
-		// ── interactive, killed, errored, or non-zero exit do not. ────────────
 		assert.equal(hooks.shouldCloseSubagentTab(false, { exitCode: 0 }), true, "clean auto-exit → close the tab");
 		assert.equal(hooks.shouldCloseSubagentTab(true, { exitCode: 0 }), false, "interactive → park for the user");
 		assert.equal(hooks.shouldCloseSubagentTab(false, { exitCode: 1 }), false);
 		assert.equal(hooks.shouldCloseSubagentTab(false, { exitCode: 0, killed: true }), false);
 		assert.equal(hooks.shouldCloseSubagentTab(false, { exitCode: 0, errorMessage: "overload" }), false);
 
-		// ── Durable runs: a stall keeps the tab AND is never rendered as an ──
-		// ── error or a timeout (nothing is settled; the CLI attempt the ────
-		// ── pane owns survives). ──────────────────────────────────────────
 		assert.equal(
 			hooks.shouldCloseSubagentTab(false, { exitCode: 0, reason: "stalled" }),
 			false,
@@ -856,10 +766,6 @@ assert.equal(
 			);
 		}
 
-		// ── C30: an agent profile naming a nonexistent tool fails LOUDLY at ──
-		// ── spawn, before any surface exists — never a silent --tools ───────
-		// ── pass-through. A fixture profile in the configured agent dir ────
-		// names one real built-in and two bogus tools.
 		const brokenProfileDir = join(agentConfigDir, "agents");
 		mkdirSync(brokenProfileDir, { recursive: true });
 		writeFileSync(
@@ -884,9 +790,6 @@ assert.equal(
 			agent: "broken-tool",
 			tools: ["definitely_not_a_tool", "also_missing"],
 		});
-		// A SOUND profile in the same environment passes the gate: the bundled
-		// worker names only built-ins plus tools the fixture agent dir
-		// provides through normal extension discovery.
 		const fixtureExts = join(agentConfigDir, "extensions");
 		mkdirSync(join(fixtureExts, "web-search"), { recursive: true });
 		writeFileSync(join(fixtureExts, "web-search", "index.ts"), "export {};\n");
@@ -899,9 +802,6 @@ assert.equal(
 			[],
 			"every bundled-worker tool resolves through the discovery scan",
 		);
-		// pi-mcp-adapter tools resolve from the host's adapter config, the
-		// same derivation as the bundled-profile check: refused while the
-		// agent dir neither loads the adapter nor configures the server...
 		const mcpProfile = "read, mcp, mcp__some-server, mcp__unconfigured";
 		assert.deepEqual(
 			hooks.findUnknownProfileTools(mcpProfile, [agentConfigDir]),
@@ -913,8 +813,6 @@ assert.equal(
 			join(agentConfigDir, "mcp-adapter.json"),
 			JSON.stringify({ mcpServers: { "some-server": { command: "true" }, off: { command: "true", disabled: true } } }),
 		);
-		// ...and accepted under the adapter's own names once it is: a hyphen
-		// becomes `_` (mcp__some_server), a disabled server gets no proxy.
 		assert.deepEqual(
 			hooks.findUnknownProfileTools("read, mcp, mcp__some_server, mcp__off, mcp__unconfigured", [agentConfigDir]),
 			["mcp__off", "mcp__unconfigured"],
@@ -929,16 +827,10 @@ assert.equal(
 	}
 }
 
-// --- S7: bundled agent profiles hold zero stale tool references (#243) ---
 {
-	// Names this repo or pi can provide: pi built-ins, this extension's own
-	// tools, the conventional extension map in index.ts, every `name:` a repo
-	// extension declares, and every extension file/dir basename.
 	const knownTools = new Set([
 		"read", "write", "edit", "bash", "grep", "find", "ls",
 		"subagent", "subagent_message", "subagents_list", "ask_question",
-		// pi's tool search: how a deferred tool (mission) is reached without
-		// listing it, enabled through defaultTools in settings.json.
 		"tool_search",
 		"web_search", "web_fetch", "video_extract", "youtube_search",
 		"google_image_search", "tuicr", "tuicr_reply",
@@ -964,11 +856,6 @@ assert.equal(
 		}
 	};
 	collectDeclared(extensionsRoot);
-	// pi-mcp-adapter tools, by the spawn gate's own derivation
-	// (mcp-tool-names.mjs): the repository's agent dir loads the adapter
-	// through settings.json `packages`, and its tracked server config
-	// (mcp.json, linked to ~/.pi/agent/mcp.json on every host) gives `mcp`
-	// plus one `mcp__<server>` proxy each.
 	const repoAgentDir = join(extensionsRoot, "..");
 	assert.ok(isMcpAdapterEnabled(repoAgentDir), "settings.json loads npm:pi-mcp-adapter");
 	for (const name of mcpAdapterToolNames({
@@ -977,10 +864,6 @@ assert.equal(
 	})) {
 		knownTools.add(name);
 	}
-	// MCP server config is host-local (docs/pi-live-config.md): the live
-	// mcp-adapter.json can list servers the template omits, and the spawn
-	// gate checks those against the host's config. Here such a name must at
-	// least be exactly the proxy name the adapter gives some server.
 	const isAdapterNamespaceProxy = (tool) => {
 		if (!tool.startsWith(MCP_NAMESPACE_PREFIX)) return false;
 		const namespace = tool.slice(MCP_NAMESPACE_PREFIX.length);
@@ -993,9 +876,6 @@ assert.equal(
 			file.replace(/\.md$/, ""),
 		);
 		assert.ok(parsed, `${file} has parseable frontmatter`);
-		// mission-worker declares no tools list on purpose: it inherits the
-		// parent's full tool set, so no --tools flag narrows the child. Every
-		// other bundled profile narrows its tools, and each named tool resolves.
 		const inheritsParentTools = file === "mission-worker.md";
 		assert.equal(
 			Boolean(parsed.tools),
@@ -1022,18 +902,10 @@ assert.equal(
 	}
 }
 
-// --- S6: surface dispatch matrix — rex, tmux, neither (#191/#193) ---
-// A tmux createSurface schedules a debounced select-layout that may fire
-// after this block ends. The fake tmux bin stays first on PATH for the rest
-// of this process so that late fire can never reach a real tmux; the bin dir
-// is therefore intentionally kept until process exit.
 const matrixRoot = mkdtempSync(join(tmpdir(), "subagent-surface-matrix-"));
 const matrixBin = join(matrixRoot, "bin");
 mkdirSync(matrixBin, { recursive: true });
 const matrixTmuxCapture = join(matrixRoot, "tmux-calls");
-// A rex on PATH is all the Rex surface needs to be selectable; the matrix
-// exercises dispatch, not Rex's own command choreography (that lives in the
-// Rex sections below).
 writeFileSync(join(matrixBin, "rex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
 writeFileSync(
 	join(matrixBin, "tmux"),
@@ -1063,7 +935,6 @@ const savedMatrixEnv = {
 process.env.MATRIX_TMUX_CAPTURE = matrixTmuxCapture;
 process.env.PATH = `${matrixBin}:${process.env.PATH}`;
 try {
-	// REX_SESSION + REX_BLOCK + rex on PATH → the Rex surface.
 	process.env.REX_SESSION = "session:matrix";
 	process.env.REX_BLOCK = "block:matrix";
 	process.env.TERM = "xterm-rex";
@@ -1076,7 +947,6 @@ try {
 	assert.equal(rexMatrix.isMuxAvailable(), true);
 	assert.equal(rexMatrix.assertAdoptablePane !== undefined, true);
 
-	// No Rex identity + TMUX set + tmux on PATH → the tmux surface.
 	delete process.env.REX_SESSION;
 	delete process.env.REX_BLOCK;
 	process.env.TMUX = "/tmp/fake-matrix-socket,1,0";
@@ -1105,8 +975,6 @@ try {
 			["kill-pane", "-t", "%12"],
 		],
 	);
-	// The same exit polling on the tmux surface: sidecar fast path, and an
-	// already-aborted signal that touches no panes.
 	const tmuxSidecarSession = join(matrixRoot, "sidecar-session.jsonl");
 	writeFileSync(`${tmuxSidecarSession}.exit`, JSON.stringify({ type: "error", errorMessage: "boom" }));
 	assert.deepEqual(
@@ -1124,7 +992,6 @@ try {
 		/Aborted while waiting/,
 	);
 	assert.equal(matrixCalls(matrixTmuxCapture).length, tmuxCallsBefore, "an aborted poll touches no panes");
-	// Direction mapping and the sync screen reader on the tmux surface.
 	assert.equal(tmuxMatrix.createSurfaceSplit("matrix-split", "up"), "%12");
 	assert.equal(tmuxMatrix.readScreen("%12", 5), "__SUBAGENT_DONE_3__\n");
 	const tmuxLongScript = tmuxMatrix.sendLongCommand("%12", "echo hi", {
@@ -1139,7 +1006,6 @@ try {
 	assert.deepEqual(tmuxTail[2], ["send-keys", "-t", "%12", "-l", `bash '${tmuxLongScript}'`]);
 	assert.deepEqual(tmuxTail[3], ["send-keys", "-t", "%12", "Enter"]);
 
-	// Neither env var → no surface, and the hint names both multiplexers.
 	delete process.env.TMUX;
 	delete process.env.TMUX_PANE;
 	const noneMatrix = createJiti(import.meta.url, { moduleCache: false })(
@@ -1156,16 +1022,10 @@ try {
 		else process.env[key] = value;
 	}
 	delete process.env.MATRIX_TMUX_SCREEN;
-	// MATRIX_TMUX_CAPTURE stays set: the debounced select-layout writes into
-	// the kept matrixRoot after this block, and must not print to stderr.
-	// matrixRoot is intentionally kept: see the comment above this block.
 }
 
 
 
-// --- tmux closeTabForPane: list-panes → kill-window, with kill-pane fallback ---
-// The tmux tab close: resolve the pane's window, kill the
-// window so sibling panes die with it, and fall back to killing just the pane.
 {
 	const tabCloseBin = mkdtempSync(join(tmpdir(), "subagent-tmux-tabclose-"));
 	const tabCloseCapture = join(tabCloseBin, "calls");
@@ -1206,12 +1066,10 @@ exit 0
 			["list-panes", "-t", "%12", "-F", "#{window_id}"],
 			["kill-window", "-t", "@3"],
 		]);
-		// A failed window lookup falls back to killing just the pane.
 		process.env.TAB_CLOSE_LIST_FAIL = "1";
 		tmuxTabClose.closeTabForPane("%12");
 		delete process.env.TAB_CLOSE_LIST_FAIL;
 		assert.deepEqual(readTabCloseCalls().at(-1), ["kill-pane", "-t", "%12"]);
-		// An empty window id also falls back to the pane kill.
 		process.env.TAB_CLOSE_EMPTY = "1";
 		tmuxTabClose.closeTabForPane("%12");
 		delete process.env.TAB_CLOSE_EMPTY;
@@ -1229,7 +1087,6 @@ exit 0
 
 
 
-// --- Rex surface: selection and the nested-mux tie-break ---
 {
 	const savedRexSelectionEnv = {
 		REX_SESSION: process.env.REX_SESSION,
@@ -1238,8 +1095,6 @@ exit 0
 		TERM: process.env.TERM,
 		PATH: process.env.PATH,
 	};
-	// Selection also requires `rex` on PATH, so stub it here: this suite must
-	// not depend on the host having Rex installed.
 	const rexSelectionRoot = mkdtempSync(join(tmpdir(), "rex-surface-test-"));
 	const rexSelectionBin = join(rexSelectionRoot, "bin");
 	mkdirSync(rexSelectionBin, { recursive: true });
@@ -1249,7 +1104,6 @@ exit 0
 			"./interactive-subagents/pi-extension/subagents/surface.ts",
 		);
 	try {
-		// A Rex block selects the rex surface.
 		delete process.env.TMUX;
 		process.env.TERM = "xterm-rex";
 		process.env.REX_SESSION = "session:test";
@@ -1260,18 +1114,14 @@ exit 0
 		assert.equal(rexSelection.isMuxAvailable(), true);
 		assert.match(rexSelection.muxSetupHint(), /Rex/);
 
-		// tmux running inside a Rex block still splits with tmux: TERM names
-		// the innermost multiplexer, so the outer tmux owns the panes.
 		process.env.TMUX = "/tmp/tmux-501/default,1,0";
 		process.env.TERM = "tmux-256color";
 		assert.equal(loadSurface().activeSurface(), "tmux");
 
-		// Rex running inside tmux splits with Rex (xterm-rex is innermost).
 		process.env.TMUX = "/tmp/tmux-501/default,1,0";
 		process.env.TERM = "xterm-rex";
 		assert.equal(loadSurface().activeSurface(), "rex");
 
-		// With no identity at all there is no surface left to select.
 		delete process.env.REX_SESSION;
 		delete process.env.REX_BLOCK;
 		delete process.env.TMUX;
@@ -1285,7 +1135,6 @@ exit 0
 	}
 }
 
-// --- Rex session surface: reuse, creation, and cross-session scoping ---
 {
 	const savedRexSessionEnv = {
 		REX_SESSION: process.env.REX_SESSION,
@@ -1332,7 +1181,6 @@ esac
 		process.env.PATH = `${rexBin}:${savedRexSessionEnv.PATH}`;
 		process.env.REX_TEST_CAPTURE = rexLog;
 
-		// An existing session with the same label is reused, never duplicated.
 		process.env.REX_TEST_LIST = '{"sessions":[{"session_id":"session:dark","label":"dark-mode"}]}';
 		const rex = loadRex();
 		const reused = rex.createSession("dark-mode", "/tmp/worktree");
@@ -1343,7 +1191,6 @@ esac
 			"a labeled session means no second `rex new`",
 		);
 
-		// No match creates one session rooted at the worktree.
 		process.env.REX_TEST_LIST = '{"sessions":[]}';
 		const rex2 = loadRex();
 		const made = rex2.createSession("other-mode", "/tmp/other");
@@ -1354,8 +1201,6 @@ esac
 			"the new session is rooted at the worktree checkout",
 		);
 
-		// A block created on another session is addressed with that session's
-		// scope, or Rex reports "block target not found".
 		process.env.REX_TEST_PROCESS = '{"foreground":{"name":"zsh","argv0":"-zsh","cwd":"/tmp/other"}}';
 		rex2.closeTabForPane("block:new");
 		assert.equal(
@@ -1364,16 +1209,12 @@ esac
 			"cross-session block calls carry -s",
 		);
 
-		// A subagent tab keeps pi's glyph, because a named window shows its
-		// label instead of the terminal title.
 		process.env.REX_TEST_WINDOW = '{"block_ids":["block:newtab"]}';
 		assert.equal(rex2.createSurface("probe"), "block:newtab");
 		const windowCall = rexCallsFor().find((call) => call.startsWith("window new"));
 		assert.ok(windowCall, "`rex window new` is called for the tab");
 		assert.ok(windowCall.includes("π probe"), `the tab label keeps the π glyph: ${windowCall}`);
 
-		// A long command runs under an interactive bash so the foreground job owns
-		// the terminal, and the script is sourced to keep its done sentinel.
 		rex2.sendLongCommand("block:new", "echo hi", { scriptPath: join(rexRoot, "long-cmd.sh") });
 		const longSend = rexCallsFor().find(
 			(call) => call.startsWith("send ") && call.includes("long-cmd.sh"),
@@ -1388,12 +1229,10 @@ esac
 			`the script is sourced, not executed: ${longSend}`,
 		);
 
-		// The parent's own block is never adoptable.
 		assert.throws(
 			() => rex2.assertAdoptablePane("block:caller", "/tmp/other"),
 			/parent session's own block/,
 		);
-		// A live agent is never adoptable.
 		process.env.REX_TEST_PROCESS = '{"foreground":{"name":"node","argv0":"pi","cwd":"/tmp/other"}}';
 		assert.throws(
 			() => rex2.assertAdoptablePane("block:new", "/tmp/other"),
@@ -1411,14 +1250,6 @@ esac
 	}
 }
 
-// --- Rex routing: a child's session file is never a session target ---
-// `PI_SUBAGENT_SESSION` carries the child's pi session FILE
-// (`…/2026-…_abc.jsonl`) for subagent-done and the resume path, while
-// `PI_SUBAGENT_REX_SESSION` carries the Rex label a child should join. A child
-// that spawned a grandchild used to hand its own .jsonl path to the label
-// lookup, find nothing, and create a tab with no `-s` scope at all — Rex then
-// placed that tab wherever it liked. The lookup must also never be cached on a
-// miss, or a corrected environment is ignored for the life of the process.
 {
 	const savedRexRoutingEnv = {
 		REX_SESSION: process.env.REX_SESSION,
@@ -1446,8 +1277,6 @@ esac
 `,
 		{ mode: 0o755 },
 	);
-	// A fresh module per case: the session cache is module-level, so reusing an
-	// instance would test the cache instead of the environment.
 	const loadRoutingRex = () =>
 		createJiti(import.meta.url, { moduleCache: false })(
 			"./interactive-subagents/pi-extension/subagents/rex.ts",
@@ -1471,7 +1300,6 @@ esac
 		process.env.PATH = `${routingBin}:${savedRexRoutingEnv.PATH}`;
 		process.env.REX_TEST_CAPTURE = routingLog;
 
-		// 1. The routing variable names the session the child joins.
 		process.env.REX_TEST_LIST = '{"sessions":[{"session_id":"session:x","label":"mission-x"}]}';
 		process.env.PI_SUBAGENT_REX_SESSION = "mission-x";
 		loadRoutingRex().createSurface("trooper-x");
@@ -1481,8 +1309,6 @@ esac
 			"PI_SUBAGENT_REX_SESSION routes the tab to the mission session",
 		);
 
-		// 2. A child's pi session file is not a session target. A grandchild
-		// used to get no scope at all here; now it falls back to the caller.
 		delete process.env.PI_SUBAGENT_REX_SESSION;
 		process.env.PI_SUBAGENT_SESSION =
 			"/Users/x/.pi/agent/sessions/--a--/2026-01-01T00-00-00-000Z_abc.jsonl";
@@ -1491,10 +1317,6 @@ esac
 		assert.match(pathCall, /-s session:caller/, "a session file path is ignored for routing");
 		assert.doesNotMatch(pathCall, /\.jsonl/, "the child's session file never reaches rex");
 
-		// 3. A plain label in PI_SUBAGENT_SESSION is not a session target either.
-		// The variable names the child's own pi session file, so a label there used
-		// to send troopers to a mission session nobody watched. It follows the
-		// caller now.
 		process.env.PI_SUBAGENT_SESSION = "mission-y";
 		process.env.REX_TEST_LIST =
 			'{"sessions":[{"session_id":"session:x","label":"mission-x"},{"session_id":"session:y","label":"mission-y"}]}';
@@ -1505,7 +1327,6 @@ esac
 			"a plain label in PI_SUBAGENT_SESSION never routes a child",
 		);
 
-		// 4. No routing variable at all: the child follows the caller.
 		delete process.env.PI_SUBAGENT_SESSION;
 		loadRoutingRex().createSurface("trooper-caller");
 		assert.match(
@@ -1514,7 +1335,6 @@ esac
 			"no routing variable means the caller's own session",
 		);
 
-		// 5. An explicit session argument beats both variables.
 		process.env.PI_SUBAGENT_REX_SESSION = "mission-y";
 		process.env.PI_SUBAGENT_SESSION = "mission-x";
 		loadRoutingRex().createSurface("trooper-explicit", { session: "mission-x" });
@@ -1522,8 +1342,6 @@ esac
 		delete process.env.PI_SUBAGENT_REX_SESSION;
 		delete process.env.PI_SUBAGENT_SESSION;
 
-		// 6. A miss is never cached: one module instance recomputes the lookup
-		// once the session exists.
 		process.env.REX_TEST_LIST = '{"sessions":[]}';
 		process.env.PI_SUBAGENT_REX_SESSION = "mission-late";
 		const lateRex = loadRoutingRex();
@@ -1544,11 +1362,6 @@ esac
 	}
 }
 
-// --- The Rex routing variable survives into a launched child ---
-// A child that spawns a grandchild routes with its own environment, so the
-// launch script must carry PI_SUBAGENT_REX_SESSION when the caller had it —
-// and must not write the variable at all when it did not (an empty or
-// path-shaped value would re-break routing one generation down).
 {
 	const propRoot = mkdtempSync(join(tmpdir(), "subagent-rex-propagation-"));
 	const propBin = join(propRoot, "bin");
@@ -1557,9 +1370,6 @@ esac
 	mkdirSync(propBin, { recursive: true });
 	mkdirSync(propStubs, { recursive: true });
 	mkdirSync(propConfigDir, { recursive: true });
-	// The worker profile's extension tools must be discoverable in the child's
-	// agent dir — the spawn gate refuses a profile naming tools no source
-	// provides.
 	for (const dir of ["web-search", "web-fetch"]) {
 		mkdirSync(join(propConfigDir, "extensions", dir), { recursive: true });
 		writeFileSync(join(propConfigDir, "extensions", dir, "index.ts"), "export {};\n");
@@ -1567,8 +1377,6 @@ esac
 	for (const file of ["mermaid.ts", "tuicr.ts"]) {
 		writeFileSync(join(propConfigDir, "extensions", file), "export {};\n");
 	}
-	// Its MCP tools (`mcp`, `mcp__<server>`) need a host that loads
-	// pi-mcp-adapter and configures those servers.
 	const workerMcpServers = parseAgentDefinition(
 		readFileSync(join(bundledAgentsDir, "worker.md"), "utf8"),
 		"worker",
@@ -1619,8 +1427,6 @@ exit 0
 		PI_SUBAGENT_SESSION: process.env.PI_SUBAGENT_SESSION,
 		PI_SUBAGENT_SHELL_READY_DELAY_MS: process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS,
 	};
-	// Launch one worker on a fake tmux surface and return the launch script
-	// index.ts wrote for it (the command line the child actually runs).
 	const launchScriptFor = async (label) => {
 		const sessionDir = join(propRoot, `sessions-${label}`);
 		mkdirSync(sessionDir, { recursive: true });
@@ -1671,14 +1477,12 @@ exit 0
 				},
 			);
 		} finally {
-			// No watcher outlives the case (the suite must exit on its own).
 			handlers.session_shutdown?.({}, {});
 		}
 		const calls = readFileSync(capture, "utf8")
 			.split("--call--\n")
 			.filter(Boolean)
 			.map((call) => call.trim().split("\n"));
-		// tmux delivers the launch as `send-keys -t <pane> -l "bash '<script>'"`.
 		const sent = calls.find((call) => call[0] === "send-keys" && call.includes("-l"));
 		assert.ok(sent, `the ${label} launch reached a pane`);
 		const payload = sent[sent.indexOf("-l") + 1] ?? "";
@@ -1693,8 +1497,6 @@ exit 0
 		delete process.env.PI_SUBAGENT_ALLOWED;
 		delete process.env.PI_SUBAGENT_SESSION;
 		process.env.PATH = `${propBin}:${savedPropEnv.PATH}`;
-		// A plain tmux entry puts this process on the tmux surface without a
-		// real server: the fake above answers every call.
 		process.env.TERM = "screen-256color";
 		process.env.TMUX = "/tmp/fake-prop-socket,1,0";
 		process.env.TMUX_PANE = "%7";
@@ -1731,7 +1533,6 @@ exit 0
 	}
 }
 
-// --- The mux gate is lazy: the surface follows the environment per call ---
 {
 	const savedGateEnv = {
 		REX_SESSION: process.env.REX_SESSION,
@@ -1740,9 +1541,6 @@ exit 0
 		TERM: process.env.TERM,
 		PATH: process.env.PATH,
 	};
-	// Selection needs `rex` on PATH and no competing surface. Stub the binary
-	// and neutralise Rex/tmux *before* the single load below, so the one
-	// cached PATH probe sees it.
 	const gateRoot = mkdtempSync(join(tmpdir(), "mux-gate-test-"));
 	const gateBin = join(gateRoot, "bin");
 	mkdirSync(gateBin, { recursive: true });
@@ -1754,36 +1552,29 @@ exit 0
 		delete process.env.REX_BLOCK;
 		process.env.TERM = "xterm-mux-gate";
 
-		// One load for the whole block: the gate must follow the environment
-		// without a reload, which a load-time constant cannot do.
 		const gate = createJiti(import.meta.url, { moduleCache: false })(
 			"./interactive-subagents/pi-extension/subagents/surface.ts",
 		);
 		assert.equal(gate.isMuxAvailable(), false, "no REX_SESSION/REX_BLOCK → unavailable");
 		assert.equal(gate.activeSurface(), "none");
-		// With no Rex identity at all the hint names every supported surface.
 		const noIdentityHint = gate.muxSetupHint();
 		assert.match(noIdentityHint, /Rex/);
 		assert.match(noIdentityHint, /Start pi inside Rex/);
 		assert.match(noIdentityHint, /tmux/);
 
-		// Half an identity: the refusal names the exact missing inputs in turn.
 		process.env.REX_SESSION = "session:gate";
 		assert.equal(gate.isMuxAvailable(), false);
 		const halfHint = gate.muxSetupHint();
 		assert.match(halfHint, /missing REX_BLOCK/, "names the missing REX_BLOCK");
 		assert.doesNotMatch(halfHint, /REX_SESSION/, "does not blame the variable that is set");
 
-		// The identity completes; the same module instance now spawns.
 		process.env.REX_BLOCK = "block:gate";
 		assert.equal(gate.isMuxAvailable(), true, "same module load, now available");
 		assert.equal(gate.activeSurface(), "rex");
 
-		// Losing the identity flips it back: nothing about the environment is cached.
 		delete process.env.REX_BLOCK;
 		assert.equal(gate.isMuxAvailable(), false);
 
-		// Each of the three inputs named in turn, with no PATH change and no session.
 		const rexModule = jiti("./interactive-subagents/pi-extension/subagents/rex.ts");
 		const noCommand = () => false;
 		const yesCommand = () => true;
@@ -1810,10 +1601,8 @@ exit 0
 			const detail = rexModule.rexRefusalDetail({ env, commandAvailable: noCommand });
 			assert.match(detail, wanted, `refusal names ${wanted}`);
 		}
-		// A wholly absent identity is not a Rex shortfall: no detail to report.
 		assert.equal(rexModule.rexRefusalDetail({ env: {}, commandAvailable: yesCommand }), null);
 
-		// The requireRex refusal carries the same detail, before it runs `rex`.
 		assert.throws(
 			() => rexModule.createSurface("gate-refusal"),
 			/rex is required for subagents; missing REX_BLOCK/,

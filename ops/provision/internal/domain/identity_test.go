@@ -8,10 +8,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/domain"
 )
 
-// TestHostRoleNameIsDerivedFromHostIdentityAndNeverShared pins property 2 at the
-// rule: the role name is a pure function of the server-generated host id, so two
-// hosts cannot land on one role, and a name that could escape its segment is
-// refused before it becomes part of a role or a KV path.
 func TestHostRoleNameIsDerivedFromHostIdentityAndNeverShared(t *testing.T) {
 	t.Parallel()
 	first, err := domain.HostRoleName("host-0001")
@@ -38,11 +34,6 @@ func TestHostRoleNameIsDerivedFromHostIdentityAndNeverShared(t *testing.T) {
 	}
 }
 
-// TestHostIdentityOwnsOnlyItsOwnKVTree is the second half of property 2 and the
-// whole of property 4's path scoping: a bundle inside the host tree is owned, and
-// one that names another host, a shared path, or a different scheme is not. The
-// tree is keyed by the role name, which is what the fixed `fleet-host` policy's
-// template resolves to at login.
 func TestHostIdentityOwnsOnlyItsOwnKVTree(t *testing.T) {
 	t.Parallel()
 	identity, err := domain.NewHostIdentity("host-0001", "canary-01")
@@ -87,9 +78,6 @@ func TestHostIdentityOwnsOnlyItsOwnKVTree(t *testing.T) {
 	}
 }
 
-// TestRoleIDShapeIsWhatTheBootstrapScriptCanWrite pins the RoleID check the
-// delivery applies: OpenBao issues a UUID, and the host-side script writes it
-// into JSON without an encoder, so a quote, a space or a newline is refused.
 func TestRoleIDShapeIsWhatTheBootstrapScriptCanWrite(t *testing.T) {
 	t.Parallel()
 	if err := domain.ValidateRoleID("423a2ecd-a9a6-8a5b-00b5-e4188265e173"); err != nil {
@@ -102,9 +90,6 @@ func TestRoleIDShapeIsWhatTheBootstrapScriptCanWrite(t *testing.T) {
 	}
 }
 
-// TestTokenPolicyRequiresAShortLivedBoundedRenewableToken is property 5's lifetime
-// bound at the rule: a host token expires, it can be renewed, and it can never be
-// valid past 900 seconds.
 func TestTokenPolicyRequiresAShortLivedBoundedRenewableToken(t *testing.T) {
 	t.Parallel()
 	policy := domain.DefaultTokenPolicy()
@@ -135,9 +120,6 @@ func TestTokenPolicyRequiresAShortLivedBoundedRenewableToken(t *testing.T) {
 	}
 }
 
-// TestLoginCredentialPolicySurvivesARebootWithSpareUses is property 5's other
-// half: the rotating SecretID has a real lifetime and enough uses for a reboot,
-// and rotation happens before expiry.
 func TestLoginCredentialPolicySurvivesARebootWithSpareUses(t *testing.T) {
 	t.Parallel()
 	policy := domain.DefaultLoginCredentialPolicy()
@@ -173,9 +155,6 @@ func TestLoginCredentialPolicySurvivesARebootWithSpareUses(t *testing.T) {
 	}
 }
 
-// TestSecretBundlesRenderAPerHostPath is property 4's configuration half: the
-// shipped mapping renders a different path for each host, and a literal shared
-// path is refused at load time.
 func TestSecretBundlesRenderAPerHostPath(t *testing.T) {
 	t.Parallel()
 	bundles := domain.SecretBundles{
@@ -200,9 +179,6 @@ func TestSecretBundlesRenderAPerHostPath(t *testing.T) {
 	}
 }
 
-// TestSecretBundlesRejectASharedOrMalformedTemplate proves every shape that could
-// give two hosts one path is refused: no placeholder, a placeholder outside the
-// host segment, two placeholders, traversal, and an empty tail.
 func TestSecretBundlesRejectASharedOrMalformedTemplate(t *testing.T) {
 	t.Parallel()
 	rejected := []domain.SecretBundles{

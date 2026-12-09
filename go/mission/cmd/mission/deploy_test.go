@@ -12,25 +12,17 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-// rexFake is a Rex server that records what deploy asked it to do. Tests read
-// the call log instead of reaching the live server, so no test opens a session.
 type rexFake struct {
-	sessions []string            // labels, in creation order
-	windows  map[string][]string // session label -> window labels
+	sessions []string
+	windows  map[string][]string
 	calls    []string
 	args     map[string]map[string]any
-	log      [][2]any // every call, method then args, in order
+	log      [][2]any
 	fail     map[string]error
 	next     int
-	// blocks gives each window's root block a fresh id, so a replaced window
-	// never inherits the block of the window it replaced. dead marks the blocks
-	// whose captain is gone: the window stays in the view, but its block answers
-	// not_found, as the dead army seat did.
-	blocks map[string]string // "session/window" -> that window's root block id
-	ids    map[string]string // "session/window" -> that window's id
+	blocks map[string]string
+	ids    map[string]string
 	dead   map[string]bool
-	// shellForeground makes the block's process answer with the login shell
-	// instead of pi, the seat that never became the captain.
 	shellForeground bool
 }
 
@@ -88,8 +80,6 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 		}
 		return map[string]any{"label": label, "windows": out}, nil
 	case "block.method":
-		// The API form of `rex block call <block> process`, which is how the seat
-		// verifies the captain and how deploy reads a live window's liveness.
 		block := text(a["block_id"])
 		if f.dead[block] || !f.holds(block) {
 			return nil, fmt.Errorf("stream response \"control-2\" failed: block not found: %s (status=404 code=not_found)", block)
@@ -121,7 +111,6 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 	case "session.new_window":
 		label := f.labelOf(text(a["session_id"]))
 		win := text(a["window_label"])
-		// A fresh window, with its own id and its own block.
 		delete(f.ids, label+"/"+win)
 		delete(f.blocks, label+"/"+win)
 		f.windows[label] = append(f.windows[label], win)
@@ -132,8 +121,6 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 	case "session.focus_block":
 		return map[string]any{"block_id": text(a["block_id"])}, nil
 	case "target.resolve":
-		// A block id names the session that holds it now; a block rex does not
-		// hold is not found.
 		q, _ := a["queries"].([]any)
 		for label, wins := range f.windows {
 			for _, win := range wins {
@@ -151,8 +138,6 @@ func (f *rexFake) sessionID(label string) string { return "session:" + label }
 
 func (f *rexFake) labelOf(sessionID string) string { return strings.TrimPrefix(sessionID, "session:") }
 
-// windowID is one window's id. Each window gets its own, so a window that
-// replaced another is a different window, as it is in Rex.
 func (f *rexFake) windowID(label, win string) string {
 	key := label + "/" + win
 	if id, ok := f.ids[key]; ok {
@@ -164,8 +149,6 @@ func (f *rexFake) windowID(label, win string) string {
 	return id
 }
 
-// rootBlock is the root block of one window: the block a captain runs in. Each
-// window gets its own id once, so a window that replaced another has its own.
 func (f *rexFake) rootBlock(label, win string) string {
 	key := label + "/" + win
 	if id, ok := f.blocks[key]; ok {
@@ -177,7 +160,6 @@ func (f *rexFake) rootBlock(label, win string) string {
 	return id
 }
 
-// holds reports whether some window still carries that block.
 func (f *rexFake) holds(block string) bool {
 	for label, wins := range f.windows {
 		for _, win := range wins {
@@ -189,7 +171,6 @@ func (f *rexFake) holds(block string) bool {
 	return false
 }
 
-// seats counts the windows one label names in a session.
 func (f *rexFake) seats(session, label string) int {
 	n := 0
 	for _, win := range f.windows[session] {
@@ -200,17 +181,12 @@ func (f *rexFake) seats(session, label string) int {
 	return n
 }
 
-// killCaptain makes the window's block dead: the window stays in the view, but
-// its block answers not_found, exactly as the live army seat did.
 func (f *rexFake) killCaptain(session, label string) string {
 	block := f.rootBlock(session, label)
 	f.dead[block] = true
 	return block
 }
 
-// execLine is the exec line the seat started the captain with: the last argument
-// of the captain window's own command. Deploy writes nothing into a Rex block, so
-// the window's command is the only place the line exists.
 func (f *rexFake) execLine() string {
 	argv := f.captainCommand()
 	if len(argv) == 0 {
@@ -219,14 +195,11 @@ func (f *rexFake) execLine() string {
 	return text(argv[len(argv)-1])
 }
 
-// captainCommand is the command the captain window was created with.
 func (f *rexFake) captainCommand() []any {
 	command, _ := f.captainOptions()["command"].([]any)
 	return command
 }
 
-// captainOptions are the options of the block the captain window was created
-// with.
 func (f *rexFake) captainOptions() map[string]any {
 	layout, _ := f.args["session.new_window"]["layout"].(map[string]any)
 	block, _ := layout["block"].(map[string]any)
@@ -234,9 +207,6 @@ func (f *rexFake) captainOptions() map[string]any {
 	return options
 }
 
-// writes counts the block.method writes the seat asked for. The seat starts the
-// captain as the window's own command, so this must stay zero: a write into a
-// starting shell is exactly the race that lost four captains.
 func (f *rexFake) writes() int {
 	n := 0
 	for _, a := range f.argsFor("block.method") {
@@ -247,8 +217,6 @@ func (f *rexFake) writes() int {
 	return n
 }
 
-// steps is what the seat asked Rex, in order: session methods by name, and each
-// block method by the block method's own name.
 func (f *rexFake) steps() []string {
 	out := []string{}
 	for _, c := range f.log {
@@ -263,8 +231,6 @@ func (f *rexFake) steps() []string {
 	return out
 }
 
-// fastSeat keeps the seat's waits short, so a test that has to time out does not
-// wait the deploy's own seconds. Every other test lets the waits stand.
 func fastSeat(t *testing.T) {
 	t.Helper()
 	poll, start := seatPoll, seatStartWait
@@ -272,9 +238,6 @@ func fastSeat(t *testing.T) {
 	t.Cleanup(func() { seatPoll, seatStartWait = poll, start })
 }
 
-// onePollSeat makes each bounded wait in the seat ask Rex exactly once: a zero
-// deadline passes after the first read, so a verification round is one `process`
-// call. That makes the retry countable instead of a matter of timing.
 func onePollSeat(t *testing.T) {
 	t.Helper()
 	poll, start := seatPoll, seatStartWait
@@ -282,7 +245,6 @@ func onePollSeat(t *testing.T) {
 	t.Cleanup(func() { seatPoll, seatStartWait = poll, start })
 }
 
-// argsFor returns the arguments of every call of one method, in order.
 func (f *rexFake) argsFor(method string) []map[string]any {
 	out := []map[string]any{}
 	for _, c := range f.log {
@@ -302,7 +264,6 @@ func (f *rexFake) used(method string) bool {
 	return false
 }
 
-// fakeRex installs the recording server for one test.
 func fakeRex(t *testing.T) *rexFake {
 	t.Helper()
 	f := newRexFake()
@@ -312,10 +273,6 @@ func fakeRex(t *testing.T) *rexFake {
 	return f
 }
 
-// The first press seats everything: the army session with its commander, and the
-// captain window running the plan's argv and brief in the mission worktree. A
-// mission gets no session of its own, because its troopers float in its captain's
-// window. Then it acks with the plan's own token.
 func TestDeploySeatsTheArmy(t *testing.T) {
 	s, h, _ := piFixture(t)
 	f := fakeRex(t)
@@ -330,11 +287,6 @@ func TestDeploySeatsTheArmy(t *testing.T) {
 	if d.Session != "army" || d.CaptainWindow != "captain-test-mission" {
 		t.Fatalf("labels = %s %s", d.Session, d.CaptainWindow)
 	}
-	// The army comes first, with the commander seated; then the captain window,
-	// last, so it takes the human's focus. The captain window is created with the
-	// captain as its own command, and the seat verifies the block's foreground:
-	// nothing is ever typed into a shell. One session is created, never a second
-	// one for troopers.
 	want := []string{"session.list", "session.create", "session.new_window", "process"}
 	if got := f.steps(); strings.Join(got, ", ") != strings.Join(want, ", ") {
 		t.Fatalf("calls = %v", got)
@@ -359,9 +311,6 @@ func TestDeploySeatsTheArmy(t *testing.T) {
 	}
 	block, _ := win["layout"].(map[string]any)["block"].(map[string]any)
 	opts, _ := block["options"].(map[string]any)
-	// The captain is the window's own command: the login shell reads the exec
-	// line as its -c argument, so pi is the block's foreground from the start and
-	// there is no prompt to race.
 	argv, _ := opts["command"].([]any)
 	if len(argv) != 4 || text(argv[0]) != loginShell() || text(argv[1]) != "-l" || text(argv[2]) != "-c" {
 		t.Fatalf("captain window command = %v, want %s -l -c <exec line>", argv, loginShell())
@@ -376,22 +325,15 @@ func TestDeploySeatsTheArmy(t *testing.T) {
 	if d.Pane != f.rootBlock("army", p.CaptainWindow) {
 		t.Fatalf("the deployment reports pane %q, want the seat's own block", d.Pane)
 	}
-	// The brief names the launch intent deploy reserved, not the derived ack
-	// token: the record holds the same id, so the captain's attach matches.
 	if !strings.HasPrefix(d.LaunchID, "launch-") || !strings.Contains(line, "launch_id="+d.LaunchID) {
 		t.Fatalf("launch id %q, line = %q", d.LaunchID, line)
 	}
-	// The seat names the shell and opens it as a login shell. Naming it matters:
-	// "none" makes Rex run the command through /usr/bin/login, and login reports
-	// no cwd, so the mission extension cannot bind the seat to this plan.
 	if opts["cwd"] != p.Cwd {
 		t.Fatalf("captain cwd = %v, want the plan cwd %q", opts["cwd"], p.Cwd)
 	}
 	if want := filepath.Base(loginShell()); opts["shell"] != want {
 		t.Fatalf("captain shell = %v, want the login shell %q: a named shell is the shape that reports a cwd", opts["shell"], want)
 	}
-	// The ack is the plan's derived token, recorded beside the intent it did not
-	// replace, so a reader sees both what was reserved and what was seated.
 	r, e := s.load(h)
 	must(t, e)
 	if !d.Acknowledged || d.Ack != p.Ack {
@@ -402,8 +344,6 @@ func TestDeploySeatsTheArmy(t *testing.T) {
 	}
 }
 
-// An intent an adapter already reserved is the one the captain reads: deploy
-// never mints a second one over it, so the brief names the id the record holds.
 func TestDeployNamesTheReservedIntent(t *testing.T) {
 	s, h, _ := piFixture(t)
 	reserved, e := s.launch(h, "", "")
@@ -421,11 +361,6 @@ func TestDeployNamesTheReservedIntent(t *testing.T) {
 	}
 }
 
-// The seat is one phase now: the captain window is created with the captain as
-// its command. Rex assigns the block id as it creates the window and sets
-// REX_BLOCK in the environment of the program it starts there, so the exec line
-// carries the session label and needs no block id of its own — a window command
-// cannot name an id that does not exist until the window has been created.
 func TestDeployStartsTheCaptainAsTheWindowCommand(t *testing.T) {
 	s, h, _ := piFixture(t)
 	f := fakeRex(t)
@@ -446,51 +381,28 @@ func TestDeployStartsTheCaptainAsTheWindowCommand(t *testing.T) {
 			t.Fatalf("the exec line does not carry %q:\n%s", want, line)
 		}
 	}
-	// The seat carries no PI_SUBAGENT_SESSION: that variable names a child's own
-	// pi session file, and a captain that inherited a label in it was treated as
-	// a trooper by the editor extension and by Rex routing alike. Troopers need no
-	// label now, because they float in the captain's own window.
 	if strings.Contains(line, "PI_SUBAGENT_SESSION") {
 		t.Fatalf("the exec line routes troopers into a session of their own:\n%s", line)
 	}
-	// REX_BLOCK is Rex's own answer, not the seat's guess: the mux sets it in the
-	// block's environment, so naming it here would mean naming an id the seat
-	// cannot know before the window exists.
 	if strings.Contains(line, "REX_BLOCK") {
 		t.Fatalf("the exec line names a REX_BLOCK the seat cannot know yet:\n%s", line)
 	}
-	// The pane deploy reports is the block Rex created for the window, read back
-	// from the creation result, so the verification and the record agree.
 	if d, e := s.deploy(h, "rex"); e != nil {
 		t.Fatal(e)
 	} else if d.Pane != block {
 		t.Fatalf("the deployment reports pane %q, want the seat's block %q", d.Pane, block)
 	}
-	// The seat's PATH is the login shell's, so the exec line carries no PATH of its
-	// own: a hand-rolled list is exactly what dropped `mission` and `rex`.
 	if strings.Contains(line, "PATH=") {
 		t.Fatalf("the exec line hand-rolls a PATH:\n%s", line)
 	}
-	// The brief stays the first message: it is the last argument pi receives, so
-	// the line ends inside its last sentence.
 	if !strings.HasSuffix(strings.TrimSpace(line), "keep this session and worktree for later steps.'") {
 		t.Fatalf("the brief is not the last argument:\n%s", line)
 	}
-	// One line, and the window passes it as one argv element: a shell reading it
-	// as its -c argument runs it whole, quotes and all.
 	if strings.Contains(line, "\n") {
 		t.Fatalf("the exec line spans lines:\n%s", line)
 	}
 }
 
-// The captain's window runs the human's login shell, so the exec line that
-// replaces it starts pi with the human's own PATH. That is the fix for PATH
-// parity: a captain seated from the multiplexer's minimal PATH lost `mission`
-// (`spawn mission ENOENT`, mission tracking unavailable), lost `rex` (the
-// subagent gate stayed closed, so no trooper could be deployed at all), and
-// answered `mission deploy` with executable "pi" not found in PATH. The seat
-// carries no PATH list of its own, so one machine's profile cannot drift from
-// another's.
 func TestDeploySeatsTheCaptainUnderTheLoginShell(t *testing.T) {
 	s, h, _ := piFixture(t)
 	f := fakeRex(t)
@@ -526,13 +438,9 @@ func TestDeploySeatsTheCaptainUnderTheLoginShell(t *testing.T) {
 			t.Fatalf("the seat's exec line does not carry %q:\n%s", want, line)
 		}
 	}
-	// No PATH list: the login shell's profile owns PATH, and a hand-rolled copy is
-	// what dropped `mission`, `rex`, and `pi` from the captain.
 	if strings.Contains(line, "PATH=") {
 		t.Fatalf("the exec line hand-rolls a PATH:\n%s", line)
 	}
-	// The pi in the line is the plan's absolute resolution, not a bare name the
-	// captain's environment would have to find.
 	if pi, e := exec.LookPath("pi"); e == nil {
 		abs, e := filepath.Abs(pi)
 		must(t, e)
@@ -542,9 +450,6 @@ func TestDeploySeatsTheCaptainUnderTheLoginShell(t *testing.T) {
 	}
 }
 
-// $SHELL names the shell the captain's block opens, and a value the machine
-// cannot run falls back to /bin/sh. A seat never starts a shell that is not
-// there, because then no captain starts at all.
 func TestLoginShellFollowsTheUsersShell(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
 	if got := loginShell(); got != "/bin/sh" {
@@ -558,9 +463,6 @@ func TestLoginShellFollowsTheUsersShell(t *testing.T) {
 	}
 }
 
-// A repeat press focuses the live captain window and creates nothing, so one
-// mission never gets a second seat. Liveness is the block's own answer: the
-// foreground process is still pi, so the seat is live.
 func TestDeployFocusesTheLiveCaptain(t *testing.T) {
 	s, h, _ := piFixture(t)
 	f := fakeRex(t)
@@ -573,8 +475,6 @@ func TestDeployFocusesTheLiveCaptain(t *testing.T) {
 	if !second.Focused || second.CaptainWindowID != first.CaptainWindowID {
 		t.Fatalf("second deployment = %+v", second)
 	}
-	// The view says the window is there; the block says a captain still runs in
-	// it, so the press focuses it and stops.
 	want := "session.list session.view block.method session.focus_window"
 	if strings.Join(f.calls, " ") != want {
 		t.Fatalf("a repeat press called %v", f.calls)
@@ -590,8 +490,6 @@ func TestDeployFocusesTheLiveCaptain(t *testing.T) {
 	}
 }
 
-// A window with the captain's label is not a seat when no captain runs in it.
-// The label alone must not turn a dead window into a successful press.
 func TestDeployDoesNotTreatADeadSeatAsASeat(t *testing.T) {
 	s, h, _ := piFixture(t)
 	f := fakeRex(t)
@@ -609,7 +507,6 @@ func TestDeployDoesNotTreatADeadSeatAsASeat(t *testing.T) {
 	if f.used("session.focus_window") {
 		t.Fatalf("a dead seat was focused: %v", f.calls)
 	}
-	// The dead window is cleared, not kept beside a fresh seat.
 	if !f.used("session.close_window") || !f.used("session.new_window") {
 		t.Fatalf("a dead seat was not replaced: %v", f.calls)
 	}
@@ -624,8 +521,6 @@ func TestDeployDoesNotTreatADeadSeatAsASeat(t *testing.T) {
 	}
 }
 
-// A dead seat leads to a fresh window that runs the captain, and only then to
-// the ack: the press reports success because a captain was really seated.
 func TestDeployReplacesADeadSeatAndAcks(t *testing.T) {
 	s, h, _ := piFixture(t)
 	f := fakeRex(t)
@@ -636,15 +531,9 @@ func TestDeployReplacesADeadSeatAndAcks(t *testing.T) {
 
 	d, e := s.deploy(h, "rex")
 	must(t, e)
-	// The first press already acknowledged this launch, so the replace carries
-	// the same ack instead of writing a second one; what matters is that the
-	// ack came after the fresh window, not before it.
 	if d.Ack == "" {
 		t.Fatalf("a replaced seat was not acked: %+v", d)
 	}
-	// Close the dead window, seat the fresh one, then ack. Nothing is focused. The
-	// fresh window is created with the captain as its own command, and the seat
-	// checks that pi took the foreground.
 	want := "session.list session.view process session.close_window session.new_window process"
 	if got := strings.Join(f.steps(), " "); got != want {
 		t.Fatalf("the replace called %v", got)
@@ -673,8 +562,6 @@ func TestDeployReplacesADeadSeatAndAcks(t *testing.T) {
 	}
 }
 
-// A liveness read that fails for any reason other than a missing block stops
-// deploy: a second captain must never be seated on a guess, and nothing is acked.
 func TestDeployStopsBeforeTheAckWhenTheSeatCannotBeRead(t *testing.T) {
 	s, h, _ := piFixture(t)
 	f := fakeRex(t)
@@ -698,8 +585,6 @@ func TestDeployStopsBeforeTheAckWhenTheSeatCannotBeRead(t *testing.T) {
 	}
 }
 
-// A failure part way leaves the record unacknowledged, and the intent it
-// reserved stays, so a later press finishes the same deployment.
 func TestDeployStopsBeforeTheAckWhenRexFails(t *testing.T) {
 	s, h, _ := piFixture(t)
 	f := fakeRex(t)
@@ -718,8 +603,6 @@ func TestDeployStopsBeforeTheAckWhenRexFails(t *testing.T) {
 	if !strings.HasPrefix(reserved, "launch-") {
 		t.Fatalf("a failed deploy reserved no intent: %+v", r.State.Runtime)
 	}
-	// The retry reuses that intent instead of reserving another, and the captain
-	// it seats names it.
 	delete(f.fail, "session.new_window")
 	d, e := s.deploy(h, "rex")
 	must(t, e)
@@ -732,7 +615,6 @@ func TestDeployStopsBeforeTheAckWhenRexFails(t *testing.T) {
 	}
 }
 
-// Deploy describes nothing it cannot seat: no worktree, no seats.
 func TestDeployNeedsAWorktree(t *testing.T) {
 	s, h := fixture(t)
 	f := fakeRex(t)
@@ -743,9 +625,6 @@ func TestDeployNeedsAWorktree(t *testing.T) {
 	}
 }
 
-// Two adapters, and an unknown mux is named, not silently treated as one of
-// them. It is refused before deploy reads the record, so a mission with no
-// worktree still hears the mux's own name.
 func TestDeployRefusesAnUnknownMux(t *testing.T) {
 	s, h := fixture(t)
 	_, e := s.deploy(h, "tmux")
@@ -757,7 +636,6 @@ func TestDeployRefusesAnUnknownMux(t *testing.T) {
 	}
 }
 
-// A closed mission deploys nothing, and the error is the record's own.
 func TestDeployRefusesAClosedMission(t *testing.T) {
 	s, h, _ := piFixture(t)
 	_, e := s.close(h, "retired for the deploy test", true)
@@ -767,7 +645,6 @@ func TestDeployRefusesAClosedMission(t *testing.T) {
 	wantCode(t, e, "closed")
 }
 
-// The command path: `mission deploy` reaches the seat, with rex as the only mux.
 func TestDeployCommandUsesRexByDefault(t *testing.T) {
 	s, h, _ := piFixture(t)
 	f := fakeRex(t)
@@ -783,12 +660,10 @@ func TestDeployCommandUsesRexByDefault(t *testing.T) {
 	}
 }
 
-// forget clears the call record, so a test reads only the steps it cares about.
 func (f *rexFake) forget() {
 	f.calls, f.log = nil, nil
 }
 
-// countSteps counts how many times the seat took one step.
 func countSteps(f *rexFake, want string) int {
 	n := 0
 	for _, got := range f.steps() {
@@ -799,11 +674,6 @@ func countSteps(f *rexFake, want string) int {
 	return n
 }
 
-// A window Rex creates is not yet a seated captain: Rex accepting the window says
-// only that the window exists. The seat waits, bounded, for the block to report
-// pi, retries that wait once, then fails naming the block, the window, and what
-// the block still runs. It never opens a second window, because the label would
-// name two.
 func TestDeployFailsWhenPiNeverTakesTheSeat(t *testing.T) {
 	onePollSeat(t)
 	s, h, _ := piFixture(t)
@@ -821,9 +691,6 @@ func TestDeployFailsWhenPiNeverTakesTheSeat(t *testing.T) {
 			t.Fatalf("the failure does not report %q: %v", want, e)
 		}
 	}
-	// Each bounded wait is one read here, so two reads are the first check and its
-	// one retry: no more, and no submit to re-send, because the captain is the
-	// window's own command.
 	if n := countSteps(f, "process"); n != seatVerifyTries {
 		t.Fatalf("the seat checked the captain %d times, want one check and one retry: %v", n, f.steps())
 	}

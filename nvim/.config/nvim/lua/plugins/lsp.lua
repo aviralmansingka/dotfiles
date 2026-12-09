@@ -1,5 +1,4 @@
 return {
-  -- Extend LazyVim's LSP configuration
   "neovim/nvim-lspconfig",
   opts = function(_, opts)
     vim.lsp.handlers["textDocument/signatureHelp"] = function(err, result, ctx, config)
@@ -8,13 +7,10 @@ return {
       }))
     end
 
-    -- Custom server configurations using LazyVim's approach
     opts.servers = opts.servers or {}
 
-    -- Copilot is unwanted here, and a stray Mason package must not resurrect it.
     opts.servers.copilot = { enabled = false }
 
-    -- Lua language server configuration
     opts.servers.lua_ls = {
       filetypes = { "lua" },
       settings = {

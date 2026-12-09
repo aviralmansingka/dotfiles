@@ -76,7 +76,6 @@ func cmdBus(a platform.Args, parseErr error) int {
 		out["usage"] = busHelp
 		return emit(out, nil)
 	}
-	// For bus commands, -- permits positional text that starts with --.
 	a.Pos = append(a.Pos, a.Command...)
 	user := os.Getenv("USER")
 	actor := user
@@ -99,7 +98,6 @@ func cmdBus(a platform.Args, parseErr error) int {
 		return emit(out, nil)
 	}
 
-	// tail and the waiting verbs end cleanly on an interrupt.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	s, err := sqlitebus.OpenDefault(ctx)
@@ -108,7 +106,6 @@ func cmdBus(a platform.Args, parseErr error) int {
 	}
 	defer s.Close()
 	if a.At(0) == "tail" {
-		// tail owns stdout once it starts; only a startup error is an envelope.
 		if err := runTail(ctx, s, a, os.Stdout); err != nil {
 			return emit(out, busCLIError(err))
 		}
@@ -117,8 +114,6 @@ func cmdBus(a platform.Args, parseErr error) int {
 	return emit(out, busCLIError(runBus(ctx, s, a, actor, base, out)))
 }
 
-// busSubOptions narrows the options platform.BusOption admits for a verb to
-// what one subcommand accepts. Global options (--as, --json, --help) remain.
 var busSubOptions = map[string][]string{
 	"channels":        {},
 	"channels create": {"private"},
@@ -129,8 +124,6 @@ var busSubOptions = map[string][]string{
 	"inbox follows":   {},
 }
 
-// busSubcommand names the subcommand a bus command line selects, such as
-// "inbox mark" or "channels create", or just the verb.
 func busSubcommand(verb, sub string) string {
 	switch {
 	case verb == "channels" && sub == "create",
@@ -140,8 +133,6 @@ func busSubcommand(verb, sub string) string {
 	return verb
 }
 
-// busOptionAllowed reports whether the bus command verb (with subcommand sub)
-// accepts --key: the parser's per-verb scope narrowed by busSubOptions.
 func busOptionAllowed(verb, sub, key string) bool {
 	switch key {
 	case "as", "json", "help":
@@ -214,7 +205,6 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 		out["next"] = readNext(base, a, f)
 		_, last := a.Flags["last"]
 		if last {
-			// --last N reads the newest N matches up to the head, in ascending order.
 			for _, k := range []string{"after", "before", "limit"} {
 				if _, has := a.Flags[k]; has {
 					return mission.Problem("usage", "use --last without --after, --before, or --limit")
@@ -241,7 +231,6 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 		}
 		switch {
 		case last:
-			// The next read continues forward from the head this one covered.
 			f.Before, f.Limit, f.After = 0, 0, f.Before-1
 		case len(messages) > 0 && f.Before > 0 && f.After == 0:
 			f.Before = messages[0].ID
@@ -258,9 +247,6 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 	return mission.Problem("usage", "unknown bus command %q", a.At(0))
 }
 
-// markShown advances each channel's read position through the messages a
-// read showed, stopping before the first message of that channel the read did
-// not show. A filtered or paged read therefore never marks a hidden message.
 func markShown(ctx context.Context, s bus.Store, actor string, shown []bus.Message) error {
 	positions, err := s.ReadPositions(ctx, actor)
 	if err != nil {
@@ -394,7 +380,7 @@ func cliReadFilter(a platform.Args) (bus.ReadFilter, error) {
 			continue
 		}
 		if opt.name == "after" && a.Get("after") == "0" {
-			continue // 0 is the initial cursor.
+			continue
 		}
 		id, err := positiveID(a.Get(opt.name), "--"+opt.name)
 		if err != nil {

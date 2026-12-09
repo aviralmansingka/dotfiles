@@ -21,7 +21,6 @@ func TestFinishRefusesWhileReviewPending(t *testing.T) {
 	if !strings.Contains(e.Error(), "mission review "+h+" C01 accept --note") {
 		t.Fatalf("finish error does not name the decision line: %v", e)
 	}
-	// The attempt that opened the review remains a no-op, so settlement is safe.
 	r, e := s.finish(h, c.Attempt.ID, false, "")
 	must(t, e)
 	if r.State.Checkpoints["C01"].Status != "pending" || r.State.Pending != "C01" {
@@ -36,5 +35,4 @@ func TestStepEditRefusesWhileReviewPending(t *testing.T) {
 	wantCode(t, e, "review_pending")
 }
 
-// missionAttemptID is any id that is not the covering attempt.
 func missionAttemptID() string { return "attempt-other" }

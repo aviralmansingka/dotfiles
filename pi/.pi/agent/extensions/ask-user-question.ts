@@ -49,7 +49,6 @@ interface OtherAnswer {
 	value: string;
 }
 
-/** Ctrl+P: the user does not understand the question and wants the concepts first. */
 interface ExplainAnswer {
 	type: "explain";
 	label: string;
@@ -163,7 +162,6 @@ function answerSortRank(answer: AskAnswer): number {
 	}
 }
 
-/** Ctrl+P result: the marker every prompt returns, and the brief the agent reads. */
 const EXPLAIN_ANSWER: ExplainAnswer = {
 	type: "explain",
 	label: "Explain the question first",
@@ -302,8 +300,6 @@ async function askSingleChoice(
 				return;
 			}
 
-			// The escape hatch: ask for the concepts instead of an answer. Checked
-			// before the number shortcuts so Ctrl+P is never read as a selection.
 			if (matchesKey(data, Key.ctrl("p"))) {
 				done({ ...EXPLAIN_ANSWER });
 				return;
@@ -342,10 +338,6 @@ async function askSingleChoice(
 		}
 
 		function render(width: number): string[] {
-			// The cache MUST be keyed on width: pi-tui calls requestRender() but NOT
-			// invalidate() on terminal resize, so render() can be re-entered with a
-			// new width. Returning stale wider lines trips the TUI width guard and
-			// crashes the process.
 			if (cachedLines && cachedWidth === width) return cachedLines;
 
 			const tw = Math.max(8, width - 8);
@@ -484,8 +476,6 @@ async function askMultiChoice(
 				return;
 			}
 
-			// The escape hatch works in multi-select too, so a long question can be
-			// unpacked before any box is ticked.
 			if (matchesKey(data, Key.ctrl("p"))) {
 				done([{ ...EXPLAIN_ANSWER }]);
 				return;
@@ -545,10 +535,6 @@ async function askMultiChoice(
 		}
 
 		function render(width: number): string[] {
-			// The cache MUST be keyed on width: pi-tui calls requestRender() but NOT
-			// invalidate() on terminal resize, so render() can be re-entered with a
-			// new width. Returning stale wider lines trips the TUI width guard and
-			// crashes the process.
 			if (cachedLines && cachedWidth === width) return cachedLines;
 
 			const tw = Math.max(8, width - 8);
@@ -638,10 +624,6 @@ async function askMultiChoice(
 	});
 }
 
-// Render the panel as two merged rounded boxes over the prompt area: a narrow
-// content box (inset 2 columns each side) on top, its bottom corners becoming
-// tees in the top border of a full-width, prompt-styled input box below.
-// Top content must be laid out at (width - 8) columns, bottom at (width - 4).
 export function frameMerged(top: string[], bottom: string[], width: number, theme: any): string[] {
 	const promptLines = bottom.length > 0 ? bottom : [""];
 	if (width < 24) return [...top, ...promptLines.map((line) => truncateToWidth(` ${line}`, width))];
@@ -664,7 +646,6 @@ export function frameMerged(top: string[], bottom: string[], width: number, them
 			accent("─") +
 			accent("╮"),
 	);
-	// Every prompt gets a content row and one column of left padding.
 	for (const line of promptLines) {
 		const pad = Math.max(0, bw - visibleWidth(line));
 		out.push(`${accent("│")} ${line}${" ".repeat(pad)} ${accent("│")}`);
@@ -673,9 +654,6 @@ export function frameMerged(top: string[], bottom: string[], width: number, them
 	return out;
 }
 
-// Strip the Editor's own flat ─ borders (and scroll-rule variants) so the
-// outer rounded box is the only frame — the bottom box then reads as a clean
-// prompt, exactly like the real one.
 export function editorInnerLines(editor: any, width: number): string[] {
 	const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 	return editor
@@ -683,11 +661,6 @@ export function editorInnerLines(editor: any, width: number): string[] {
 		.filter((l: string) => !/^─+$/.test(stripAnsi(l)) && !/^─── [↑↓] \d+ more /.test(stripAnsi(l)));
 }
 
-// Shared UI mutex. ctx.ui.custom()/editor can only handle one active call at
-// a time, so ALL pop-up-style tools (ask_user_question, quiz, ...) must
-// serialize against each other, not just against themselves. We stash one
-// mutex on globalThis so separate extension files can share it without
-// importing each other.
 const SHARED_UI_LOCK_KEY = "__piSharedUiLock";
 function getSharedUiLock() {
 	const g = globalThis as any;
@@ -710,9 +683,6 @@ function withUILock<T>(fn: () => Promise<T>): Promise<T> {
 	return sharedUiLock.withLock(fn);
 }
 
-// Free-text mode: same merged UI — question bubble on top, the answer typed in
-// the prompt-styled box below. Replaces pi's built-in ctx.ui.editor dialog so
-// every user-input surface shares one look.
 async function askFreeText(
 	ctx: any,
 	question: string,

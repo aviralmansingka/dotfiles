@@ -20,18 +20,12 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// The offline OpenBao substitute. It implements the endpoints this adapter calls
-// and the two server-side properties the contract depends on: a wrapping token is
-// consumed by exactly one unwrap, and a SecretID is only ever handed out inside a
-// wrapped response. No network leaves the test process.
 type fakeBao struct {
 	mu      sync.Mutex
 	next    int
 	server  *httptest.Server
 	baseURL string
 
-	// policyCalls counts every request to sys/policies/acl. The adapter must make
-	// none: the management token has no grant there any more.
 	policyCalls int
 	roles       map[string]*fakeRole
 	roleIDs     map[string]string
@@ -39,10 +33,6 @@ type fakeBao struct {
 	wraps       map[string]*fakeWrap
 	secretID    map[string]*fakeSecretID
 	tokens      map[string]*fakeToken
-	// accessors is the issued-token table the revocation endpoints read:
-	// accessor -> the policies and the role_name metadata that token carries. It
-	// is separate from tokens (which models the value-addressed renew path)
-	// because an accessor is what revocation addresses.
 	accessors        map[string]fakeAccessor
 	revokedAccessors []string
 	listedAccessors  int
@@ -54,8 +44,6 @@ type fakeBao struct {
 	claimWrites        int
 	destroyedAccessors []string
 	wrapTTLSeen        string
-	// ignoreWrapTTL makes the server behave like one that does not wrap, which is
-	// the misconfiguration the adapter must refuse.
 	ignoreWrapTTL bool
 	failNext      int
 }
@@ -160,7 +148,6 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case strings.HasPrefix(path, "sys/policies/acl"):
-		// The real service policy grants nothing under sys/; model that.
 		f.policyCalls++
 		writeError(w, http.StatusForbidden, "permission denied")
 
@@ -204,7 +191,6 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 
 	case path == "auth/token/accessors":
-		// LIST is a GET with `?list=true`, which is how the adapter spells it.
 		if r.Method != http.MethodGet || !strings.Contains(r.URL.RawQuery, "list=true") {
 			writeError(w, http.StatusMethodNotAllowed, "accessor listing must be a LIST")
 			return
@@ -312,8 +298,6 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 		case strings.HasSuffix(rest, "/role-id"):
 			roleName := strings.TrimSuffix(rest, "/role-id")
 			if r.Method != http.MethodGet {
-				// The service policy allows no `role_id` parameter, so it can
-				// never set a custom RoleID.
 				writeError(w, http.StatusForbidden, "permission denied")
 				return
 			}
@@ -349,8 +333,6 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 				}})
 				return
 			}
-			// No wrap header honoured: the value is in the clear, which the adapter
-			// must refuse.
 			writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
 				"secret_id":          secretID,
 				"secret_id_accessor": accessor,
@@ -392,10 +374,6 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 				if !decodeRequest(w, r, &body) {
 					return
 				}
-				// The service policy's allowed_parameters, as OpenBao applies
-				// them: an unlisted key or a value other than the listed one is
-				// a 403. The real stanza is asserted in
-				// policy_declaration_test.go and proved in scripts/test-bao-fleet.sh.
 				for key, value := range body {
 					want, listed := fakeAllowedRoleParameters[key]
 					if !listed || (want != nil && value != want) {
@@ -411,7 +389,6 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 					TokenMaxTTL:   number("token_max_ttl"),
 					SecretIDTTL:   number("secret_id_ttl"),
 					SecretIDUses:  int(number("secret_id_num_uses")),
-					// AppRole tokens are renewable up to token_max_ttl.
 					Renewable: true,
 				}
 				if _, ok := f.roleIDs[roleName]; !ok {
@@ -435,8 +412,6 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// fakeAllowedRoleParameters mirrors the allowed_parameters of the service
-// policy's auth/approle/role/fleet-host-* rule: nil means any value.
 var fakeAllowedRoleParameters = map[string]any{
 	"token_policies":          "fleet-host",
 	"token_ttl":               nil,
@@ -455,8 +430,6 @@ func (f *fakeBao) issueToken(role *fakeRole) string {
 	return token
 }
 
-// decodeRequest decodes a request body. It reports the failure itself, because the
-// handler runs on the server goroutine where t.Fatalf is not allowed.
 func decodeRequest(w http.ResponseWriter, r *http.Request, out any) bool {
 	if err := json.NewDecoder(r.Body).Decode(out); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -475,7 +448,6 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]any{"errors": []string{message}})
 }
 
-// perHostRoles calls the adapter for two hosts and returns the admin.
 func perHostRoles(t *testing.T, f *fakeBao) *openbao.IdentityAdmin {
 	t.Helper()
 	admin := f.admin(t)
@@ -505,11 +477,6 @@ func hostRole(identity domain.HostIdentity) ports.IdentityRole {
 	}
 }
 
-// TestIdentityAdminCreatesAPerHostRoleOnTheFixedPolicy is properties 2 and 4
-// against the real HTTP mechanics: one role per host, each carrying exactly the
-// shared `fleet-host` policy as one string (the value the service policy's
-// allowed_parameters admits), the lifetimes inside the bound, and not a single
-// request to sys/policies/acl.
 func TestIdentityAdminCreatesAPerHostRoleOnTheFixedPolicy(t *testing.T) {
 	t.Parallel()
 	f := newFakeBao(t)
@@ -549,8 +516,6 @@ func TestIdentityAdminCreatesAPerHostRoleOnTheFixedPolicy(t *testing.T) {
 	}
 }
 
-// TestIdentityAdminReadsTheRealRoleID: the RoleID the host logs in with is read
-// from the role, never derived from its name.
 func TestIdentityAdminReadsTheRealRoleID(t *testing.T) {
 	t.Parallel()
 	f := newFakeBao(t)
@@ -573,9 +538,6 @@ func TestIdentityAdminReadsTheRealRoleID(t *testing.T) {
 	}
 }
 
-// TestIdentityAdminRefusesALegacyRole: a role that carries anything but exactly
-// the shared policy (an older `fleet-policy-<id>` role) is refused rather than
-// silently rewritten, so the migration is the operator's explicit step.
 func TestIdentityAdminRefusesALegacyRole(t *testing.T) {
 	t.Parallel()
 	f := newFakeBao(t)
@@ -598,14 +560,10 @@ func TestIdentityAdminRefusesALegacyRole(t *testing.T) {
 	}
 }
 
-// TestIdentityAdminRefusesAnotherHostsRoleClaim is property 2's refusal against
-// the server: an existing claim for the derived role name stops authorization
-// before a role is written.
 func TestIdentityAdminRefusesAnotherHostsRoleClaim(t *testing.T) {
 	t.Parallel()
 	f := newFakeBao(t)
 	admin := f.admin(t)
-	// The claim exists outside this run and belongs to a different host.
 	identity, err := domain.NewHostIdentity("host-0002", "canary-02")
 	if err != nil {
 		t.Fatalf("NewHostIdentity: %v", err)
@@ -630,9 +588,6 @@ func TestIdentityAdminRefusesAnotherHostsRoleClaim(t *testing.T) {
 	}
 }
 
-// TestIdentityAdminMintsOnlyWrappedSecretIDs is property 3 against the server: the
-// wrap TTL travels in the header, the reply is a wrapping token, and no SecretID
-// reaches the caller.
 func TestIdentityAdminMintsOnlyWrappedSecretIDs(t *testing.T) {
 	t.Parallel()
 	f := newFakeBao(t)
@@ -670,9 +625,6 @@ func TestIdentityAdminMintsOnlyWrappedSecretIDs(t *testing.T) {
 	}
 }
 
-// TestIdentityAdminRefusesAnUnwrappedSecretID is property 3's fail-closed case: a
-// server that does not wrap would hand over the value in the clear, so the adapter
-// refuses and never echoes it.
 func TestIdentityAdminRefusesAnUnwrappedSecretID(t *testing.T) {
 	t.Parallel()
 	f := newFakeBao(t)
@@ -700,9 +652,6 @@ func TestIdentityAdminRefusesAnUnwrappedSecretID(t *testing.T) {
 	}
 }
 
-// TestHostClientUnwrapsOnceThenRefusesReplay is property 3's host half against the
-// server: the first unwrap returns a SecretID, a replay is refused locally without
-// a second request, and a fresh client is refused by the server's own one-use rule.
 func TestHostClientUnwrapsOnceThenRefusesReplay(t *testing.T) {
 	t.Parallel()
 	f := newFakeBao(t)
@@ -733,8 +682,6 @@ func TestHostClientUnwrapsOnceThenRefusesReplay(t *testing.T) {
 		t.Fatalf("server unwraps = %d, want 1: the replay must not reach the server", unwraps)
 	}
 
-	// A second host process has no local memory, so the server's one-use rule is
-	// what refuses it.
 	other := f.hostClient(t)
 	if _, err := other.UnwrapSecretID(context.Background(), wrapped.WrapToken); err == nil {
 		t.Fatal("a second unwrap from a fresh client must be refused by the server")
@@ -744,9 +691,6 @@ func TestHostClientUnwrapsOnceThenRefusesReplay(t *testing.T) {
 	}
 }
 
-// TestHostClientLoginRenewsAndRotates is property 5 against the server: login
-// issues a short-lived renewable token, renewal stays inside the bound, and
-// rotation retires the previous credential only after the new one exists.
 func TestHostClientLoginRenewsAndRotates(t *testing.T) {
 	t.Parallel()
 	f := newFakeBao(t)
@@ -799,7 +743,6 @@ func TestHostClientLoginRenewsAndRotates(t *testing.T) {
 	if len(destroyed) != 1 || destroyed[0] != wrapped.Accessor {
 		t.Fatalf("destroyed accessors = %v, want the previous %q", destroyed, wrapped.Accessor)
 	}
-	// The retired credential can no longer log in; the new one can.
 	if _, err := client.Login(context.Background(), roleID, secretID); err == nil {
 		t.Fatal("the retired SecretID must not log in")
 	}
@@ -812,9 +755,6 @@ func TestHostClientLoginRenewsAndRotates(t *testing.T) {
 	}
 }
 
-// TestIdentityAdminRevokeDeletesRoleAndClaim is the teardown path: nothing that
-// could authorize the host survives, the other host's role is untouched, and no
-// policy request is made.
 func TestIdentityAdminRevokeDeletesRoleAndClaim(t *testing.T) {
 	t.Parallel()
 	f := newFakeBao(t)

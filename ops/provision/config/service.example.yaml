@@ -1,20 +1,3 @@
-# Example non-secret service configuration for the fleet provisioning API.
-#
-# Copy to /etc/fleet-provision/service.yaml and adjust the paths. This file holds
-# NO credential values: only file paths and OpenBao *references*. Client bearer
-# tokens are stored as SHA-256 digests in the tokens file (mode 0600); the
-# plaintext token lives in the operator's mode-0600 curl config.
-#
-# The homelab units built by nix/services/fleet-provision.nix run as the fleet user
-# and read `~/.config/fleet-provision/service.yaml`, so a deployment there rewrites
-# the /etc paths below to that directory and points storage.state_file at
-# `~/.local/state/fleet-provision/store.json` (docs/provisioning.md §7.5).
-#
-# Publication model: the backend binds to loopback and is published only through
-# Tailscale Serve on the tailnet hostname (https://provision.<tailnet>.ts.net).
-# Tailscale Serve terminates TLS, so the loopback hop needs no certificate. Set
-# api.tls.cert_file/key_file if you front it with a real certificate instead;
-# binding off loopback requires both TLS files and allow_non_loopback: true.
 api:
   listen: 127.0.0.1:8080
   allow_non_loopback: false
@@ -28,17 +11,9 @@ temporal:
   task_queue: fleet-provision
 
 storage:
-  # Durable host inventory and idempotency reservations. Job execution itself lives
-  # in Temporal. This document stays a JSON file: the PostgreSQL store adapter is
-  # not part of this delivery, so the stack creates no `fleet_provision` database
-  # (docs/provisioning.md §8). The homelab user units read it from
-  # `~/.local/state/fleet-provision/store.json`; a system install can keep
-  # /var/lib/fleet-provision.
   state_file: /var/lib/fleet-provision/store.json
 
 tokens:
-  # YAML document with client_id, token_sha256 (64 hex), description, revoked.
-  # Mode 0600; at least one digest is required.
   file: /etc/fleet-provision/tokens.yaml
 
 profiles_file: /etc/fleet-provision/profiles.yaml
@@ -50,124 +25,53 @@ limits:
 
 providers:
   aws:
-    # The only approved region. Anything else is refused at load time and again
-    # by the provider adapter.
     region: ap-south-1
     credentials:
-      # Credentials are acquired inside activities from OpenBao. These are
-      # references, never values, and never reach a workflow payload.
       kind: openbao_approle
       role_id_ref: bao:kv/homelab/provision/aws/role-id
       secret_id_ref: bao:kv/homelab/provision/aws/secret-id
     bootstrap:
-      # Where the operator keeps the approved SSH source CIDR (OpenBao, as a
-      # reference — never a value in this document).
       ssh_source_ref: bao:kv/homelab/provision/bootstrap/ssh-source-cidr
-      # Approved bootstrap SSH source (homelab egress). Optional and empty by
-      # default: with it empty the host gets NO ingress rule at all, so nothing
-      # reaches port 22 from the internet or from the homelab. Enrollment does not
-      # need it either — enrollment runs over SSM, not over SSH — so an empty value
-      # is the whole normal case and only a human debugging session argues for one
-      # CIDR. Never 0.0.0.0/0 or ::/0: anything wider than /8, and both wildcards,
-      # are refused at load time and again by the Terraform variables.
       ssh_source_cidr: ""
-      # A .pub file. The adapter reads it and refuses private key material; no
-      # key material is stored in this document.
       ssh_public_key_file: /etc/fleet-provision/ssh/host-bootstrap.pub
     terraform:
-      # The isolated per-host entry point. Read-only: the worker copies these
-      # files into <run_dir>/<host> and runs Terraform there, so no two hosts
-      # share a working directory or a state object.
       dir: /opt/fleet-provision/terraform/aws
       run_dir: /var/lib/fleet-provision/terraform-runs
       binary: terraform
       timeout_seconds: 1800
-      # Owner-approved network: the dedicated fleet VPC that
-      # ops/provision/terraform/aws-network creates once, before any host
-      # (vpc 10.99.0.0/16, subnet 10.99.1.0/24 in ap-south-1a). Both values are
-      # required and neither falls back to a default VPC: this account has no
-      # default VPC in ap-south-1, and an implicit lookup would silently pick the
-      # wrong network. The owner chooses these; no client request can.
       vpc_id: vpc-0123456789abcdef0
       subnet_id: subnet-0123456789abcdef0
-      # State: the existing dotfiles bucket, one object per host at
-      # fleet-hosts/<host>/terraform.tfstate. state_region is the bucket's own
-      # region, not the resource region.
       state_bucket: aviral-dotfiles-terraform-state
       state_region: us-east-1
-      # `owner` and `fleet-test-run` tag values on every taggable resource, so an
-      # acceptance run can find and destroy exactly its own hosts.
       owner_tag: homelab
       test_run_tag: manual
 
 enrollment:
-  # Enrollment is SSM-only (S04 fix). The tailnet tag is not here on purpose: it
-  # comes from the approved profile in profiles.yaml, so no request and no config
-  # value outside the profile can choose it.
   tailscale:
     base_url: https://api.tailscale.com
     # "-" means the tailnet the OAuth client belongs to.
     tailnet: "-"
-    # Public client id. The client secret is read from OpenBao through the
-    # reference below, at call time, and only into the token request body.
     oauth_client_id: kExampleClientId
     oauth_secret_ref: bao:secret/data/fleet/tailscale-oauth
   openbao:
     address: http://127.0.0.1:8200
-    # Mode 0600, read once at start-up. No token value appears in this file.
     token_file: /etc/fleet-provision/openbao-token
   ssm:
-    # The region of the parameter, the command, and the host. SSM names are
-    # regional, so the host script passes it explicitly.
     region: ap-south-1
-    # Where an enrollment key waits for the host: <prefix>/<host_name>/<nonce>.
-    # terraform/aws/main.tf scopes the instance role to exactly this prefix plus
-    # the host's own name, so one host cannot read another host's parameter.
     parameter_prefix: /fleet/enroll
-    # There is no KMS key to name, and no operator key-creation step: every
-    # enrollment parameter is a SecureString encrypted with the AWS-managed
-    # `alias/aws/ssm` key the account already has. The instance role's
-    # kms:Decrypt grant is limited by a via-service condition instead of a key
-    # ARN, and the fleet creates no key, alias, or key policy of its own.
-    #
-    # On the host: tmpfs, mode 0600, removed by the script after `tailscale up` and
-    # by a trap on every other exit path.
     host_key_path: /run/fleet-enroll.key
-    # The pinned AWS CLI v2 from the flake profile. The host needs the same binary
-    # (cloud-init installs it) to read its own parameter.
     binary: aws
-    # Wait this long for the host's SSM agent to register before the deploy steps
-    # give up. There is no SSH fallback: an agent that never registers fails the
-    # job. NOTE: this is not the enrollment gate. An agent is Online about 25
-    # seconds into a boot and the host's tools arrive minutes later.
     agent_timeout_seconds: 240
-    # The enrollment gate: how long to wait for the host's cloud-init completion
-    # sentinel, /var/lib/fleet/bootstrap-complete (written by
-    # terraform/aws/cloud-init.yaml as its last step). Nothing is minted and no
-    # command is sent before it appears. A live create on 2026-11-30 gated on the
-    # agent instead, delivered a key at 28-44 s against a bootstrap that finished at
-    # ~196 s, and the host answered `aws: not found` (exit 127). Default 900.
     bootstrap_timeout_seconds: 900
-    # Defence in depth behind that gate: the window in which a failed key delivery
-    # is retried with a fresh single-use key per attempt, so one control-plane
-    # hiccup or one last package lock cannot alone fail a create. Default 600.
     key_delivery_retry_seconds: 600
     command_timeout_seconds: 180
     poll_interval_seconds: 5
 
 openbao:
-  # Per-host identity (S05). When this block is absent the worker keeps a refusing
-  # stub, so no job can reach "ready" through an unconfigured identity.
   address: http://127.0.0.1:8200
-  # Mode 0600, read once at start-up. The management token is never an argument and
-  # never a log field.
   token_file: /etc/fleet-provision/openbao-admin-token
   namespace: ""
-  # One 0600 file per host holding a one-use wrapping token, written outside the
-  # Nix store, Git, Terraform state, and every job record.
   bootstrap_dir: /var/lib/fleet-provision/bootstrap
-  # Short-lived and renewable, with a hard maximum the service refuses to exceed:
-  # a host token is never valid for more than 900 seconds.
   token_ttl_seconds: 600
   max_token_ttl_seconds: 900
 

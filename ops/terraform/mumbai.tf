@@ -1,23 +1,6 @@
-# The Mumbai Rex host: one long-lived EC2 instance in ap-south-1.
-#
-# It lives in this root because the provider alias (`ap_south_1` in
-# providers.tf) and the S3 backend are here. It is gated on `mumbai_enabled`
-# (default true): the box is the fleet's Rex server, so an ordinary apply
-# creates it. The instance is the only long-lived object; its key pair,
-# security group and Elastic IP exist for it and terminate with it.
-#
-# First boot, all public, in user_data:
-#   1. apt installs git and stow — the deploy's file half needs both,
-#   2. the multi-user Nix installer runs, so `just switch` in a checkout on
-#      the box can switch it with no manual step,
-#   3. `loginctl enable-linger ubuntu`, so the Rex user unit runs at boot
-#      without anyone logged in.
-# Rex itself is NOT installed here: the home-manager profile installs it from
-# the nix flake input, which is the point of this host.
-
 data "aws_ami" "mumbai_ubuntu" {
   most_recent = true
-  owners      = ["099720109477"] # Canonical
+  owners      = ["099720109477"]
 
   filter {
     name   = "name"
@@ -80,7 +63,6 @@ resource "aws_instance" "mumbai" {
   key_name               = aws_key_pair.mumbai[0].key_name
   vpc_security_group_ids = [aws_security_group.mumbai[0].id]
 
-  # The instance carries its own identity, so IMDSv1 stays off.
   metadata_options {
     http_endpoint = "enabled"
     http_tokens   = "required"
@@ -118,8 +100,6 @@ resource "aws_instance" "mumbai" {
   }
 }
 
-# A stable address: the ssh config names it, so a reboot or recreate never
-# rewrites ~/.ssh/config.
 resource "aws_eip" "mumbai" {
   provider = aws.ap_south_1
   count    = var.mumbai_enabled ? 1 : 0

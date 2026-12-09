@@ -1,25 +1,4 @@
 #!/usr/bin/env bash
-# evals/professor/run.sh — run one professor eval task headless.
-#
-# Usage: evals/professor/run.sh <task> <skill-dir> [model]
-#
-#   task   name under evals/professor/tasks/ (no .json)
-#   skill-dir  professor skill directory to load (a variant)
-#   model      pi model pattern (default: fireworks glm-5p3-fast)
-#
-# Writes every artifact under evals/professor/runs/<stamp>-<task>-<tag>/:
-#   professor/     the skill variant that ran, copied verbatim
-#   task.json      the task definition
-#   calls.jsonl    one row per instrument call (stubs.ts)
-#   state.json     the user simulator's final state
-#   stdout.txt     the professor's visible text
-#   sessions/      the pi session file
-#   meta.json      model, skill hash, git commit, date
-#
-# Six "continue" follow-ups follow the opening prompt. The skill parks for
-# the learner after the probe report and after the plan; without them a headless
-# run ends at the first park with no teaching.
-#   score.json     metrics from score.mjs
 
 set -uo pipefail
 
@@ -47,8 +26,6 @@ mkdir -p "$out/workspace" "$out/vault/2_knowledge/propositions"
 cp -R "$skill_dir" "$out/professor"
 cp "$task_file" "$out/task.json"
 
-# The skill names the installed path (~/.agents/skills/professor/). Point the
-# copy at itself, so the harness tests this variant and never the installed one.
 python3 - "$out/professor" "$out/professor" <<'PY'
 import pathlib, sys
 root, dest = pathlib.Path(sys.argv[1]), sys.argv[2]
@@ -59,8 +36,6 @@ for f in root.glob("*.md"):
         f.write_text(new)
 PY
 
-# Reproducibility header: a score with no model, skill hash, or commit cannot
-# be compared with a later run.
 skill_hash=$(cat "$out/professor"/*.md | shasum -a 256 | cut -d' ' -f1)
 git_sha=$(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo none)
 python3 - "$out/meta.json" "$model" "$skill_hash" "$git_sha" "$task" <<'META'
@@ -75,9 +50,6 @@ json.dump({
 }, open(path, "w"), indent=2)
 META
 
-# Hermetic workspace: an empty professor-lessons tree and a private vault, so
-# the real vault and its open arcs cannot leak into the run. A task may seed
-# both: `vault` copies proposition notes, `workspace` copies a fixture tree.
 mkdir -p "$out/workspace/professor-lessons"
 
 has_vault=$(python3 -c 'import json,sys; print("yes" if json.load(open(sys.argv[1])).get("vault") else "")' "$task_file")

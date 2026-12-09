@@ -65,10 +65,6 @@ export bin_path="$HOME/.local/bin"
 curl -sfL https://direnv.net/install.sh | bash
 
 echo "==> Installing mmdflux (pinned release binary)"
-# Mermaid ASCII renderer for pi's mermaid-extension gates and nvim's
-# <leader>mm float. ~/.local/bin is the first candidate path in pi's
-# mermaid extension and mermaid.corpus.mjs, so the corpus pre-merge gate
-# works unattended. kevinswiber/mmdflux ships linux-x86_64 only.
 MMDFLUX_VERSION=v2.6.1
 if [ "$ARCH" = "amd64" ]; then
   curl -fsSL -o /tmp/mmdflux.tar.gz "https://github.com/kevinswiber/mmdflux/releases/download/mmdflux-${MMDFLUX_VERSION}/mmdflux-${MMDFLUX_VERSION}-linux-x86_64.tar.gz"
@@ -80,5 +76,4 @@ else
 fi
 
 echo "==> Installing grok-mermaid (nvim inline mermaid engine)"
-# apt npm's global root (/usr/lib/node_modules) needs sudo to write.
 sudo npm install -g grok-mermaid

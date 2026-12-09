@@ -30,7 +30,6 @@ const jiti = createJiti(import.meta.url, {
 const gitRun = (cwd, args) =>
 	execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }).trim();
 
-/** A temp repository with one linked worktree, named by the caller. */
 const tempRepo = (prefix, worktreeName) => {
 	const repo = mkdtempSync(join(tempRoot, prefix));
 	gitRun(repo, ["init", "-q", "-b", "main"]);
@@ -48,18 +47,9 @@ const tempRepo = (prefix, worktreeName) => {
 try {
 	const ext = jiti("./cleanup.ts");
 
-	// --- /cleanup handler: the spawn guard -------------------------------------
-	//
-	// The guard keys on PI_SUBAGENT_NAME alone. A captain that `mission launch`
-	// deployed carries PI_SUBAGENT_SESSION as a child-target hint, so it must be
-	// allowed to clean up; a trooper carries PI_SUBAGENT_NAME and is refused.
-	// Both calls run against a temp repository with a stub `mission` on PATH, so
-	// neither one can reach this checkout's teardown.
 	{
 		const { repo, wt, branch } = tempRepo("cleanup-guard-", "wt-guard");
 		const stubDir = mkdtempSync(join(tempRoot, "guard-bin-"));
-		// An empty mission list keeps the real vault out of the test; the Rex step
-		// is skipped because REX_SESSION is cleared.
 		writeFileSync(join(stubDir, "mission"), '#!/bin/sh\nprintf \'%s\' \'{"ok":true,"data":[]}\'\n');
 		chmodSync(join(stubDir, "mission"), 0o755);
 		const saved = {
@@ -91,7 +81,6 @@ try {
 				},
 				shutdown: () => events.push("shutdown"),
 			});
-			// Let the deferred closers and the shutdown run before assertions.
 			await new Promise((resolveDelay) => setTimeout(resolveDelay, 900));
 			return { events, notifications, confirmed };
 		};
@@ -101,7 +90,6 @@ try {
 			delete process.env.REX_SESSION;
 			delete process.env.REX_BIN;
 
-			// A spawned agent is refused before anything is listed or deleted.
 			process.env.PI_SUBAGENT_NAME = "trooper-s03";
 			process.env.PI_SUBAGENT_SESSION = "/tmp/trooper-s03.jsonl";
 			const refused = await runHandler(wt);
@@ -115,8 +103,6 @@ try {
 			assert.equal(refused.confirmed, false);
 			assert.equal(existsSync(wt), true);
 
-			// A captain carrying the hint is a durable session: it cleans up. Against
-			// the old PI_SUBAGENT_SESSION guard this call would be refused instead.
 			delete process.env.PI_SUBAGENT_NAME;
 			process.env.PI_SUBAGENT_SESSION = "/tmp/captain.jsonl";
 			const allowed = await runHandler(wt);
@@ -145,8 +131,6 @@ try {
 		}
 	}
 
-	// --- parseWorktreeList ----------------------------------------------------
-
 	{
 		const porcelain = [
 			"worktree /home/user/dotfiles",
@@ -169,8 +153,6 @@ try {
 		assert.equal(entries[1].branch, "fix-x");
 		assert.equal(entries[2].bare, true);
 	}
-
-	// --- buildConfirmMessage ----------------------------------------------------
 
 	{
 		const message = ext.buildConfirmMessage(
@@ -212,7 +194,6 @@ try {
 	}
 
 	{
-		// The remote branch was deleted upstream: say so instead of refusing.
 		const message = ext.buildConfirmMessage({
 			worktreePath: "/wt/fix-x",
 			mainPath: "/repo",
@@ -228,7 +209,6 @@ try {
 	}
 
 	{
-		// A bound mission is named, and unfinished steps are a warning.
 		const message = ext.buildConfirmMessage(
 			{
 				worktreePath: "/wt/fix-x",
@@ -245,7 +225,6 @@ try {
 		assert.match(message, /Mission:   dotfiles\/nix-fleet closes too/);
 		assert.match(message, /mission steps not passed: S02, S03/);
 
-		// A finished mission says nothing about steps.
 		const finishedFacts = {
 			worktreePath: "/wt/fix-x",
 			mainPath: "/repo",
@@ -262,11 +241,8 @@ try {
 		});
 		assert.match(done, /Mission:   dotfiles\/nix-fleet closes too/);
 		assert.doesNotMatch(done, /steps not passed/);
-		// No binding: the dialog says nothing about a mission.
 		assert.doesNotMatch(ext.buildConfirmMessage(finishedFacts), /Mission:/);
 	}
-
-	// --- executeCleanup step order ---------------------------------------------
 
 	const stepOrderFacts = {
 		worktreePath: "/wt/fix-x",
@@ -309,7 +285,6 @@ try {
 	}
 
 	{
-		// No upstream: remote step skipped. Dirty worktree: remove gets --force.
 		const calls = [];
 		const report = ext.executeCleanup(
 			{
@@ -334,7 +309,6 @@ try {
 	}
 
 	{
-		// An already-deleted remote branch must not stop the local teardown.
 		const calls = [];
 		const report = ext.executeCleanup(stepOrderFacts, (cwd, args) => {
 			calls.push(args.join(" "));
@@ -359,7 +333,6 @@ try {
 	}
 
 	{
-		// An already-removed worktree must not stop the branch deletion.
 		const calls = [];
 		const report = ext.executeCleanup(stepOrderFacts, (cwd, args) => {
 			calls.push(args.join(" "));
@@ -378,7 +351,6 @@ try {
 	}
 
 	{
-		// A real remote error is recorded, and the later steps still run.
 		const calls = [];
 		const report = ext.executeCleanup(stepOrderFacts, (cwd, args) => {
 			calls.push(args.join(" "));
@@ -401,8 +373,6 @@ try {
 		);
 	}
 
-	// --- mission record step ---------------------------------------------------
-
 	const missionDir = mkdtempSync(join(tempRoot, "mission-wt-"));
 	const otherDir = mkdtempSync(join(tempRoot, "mission-other-"));
 	const listedRecord = (cwd, handle = "dotfiles/nix-fleet", stepStatus = { S01: "passed", S02: "pending" }) => ({
@@ -417,14 +387,12 @@ try {
 	const listed = (records) => JSON.stringify({ ok: true, data: records });
 
 	{
-		// The binding is the record whose runtime.cwd is this worktree, by realpath.
 		const calls = [];
 		const binding = ext.detectMissionBinding(missionDir, (args) => {
 			calls.push(args.join(" "));
 			return listed([
 				listedRecord(otherDir),
 				listedRecord(missionDir),
-				// A record with no runtime binding never matches.
 				{ handle: "dotfiles/unbound", mission: { steps: [] }, state: { status: "ready" } },
 			]);
 		});
@@ -433,7 +401,6 @@ try {
 	}
 
 	{
-		// No matching record, no binary, and unreadable output all skip the step.
 		assert.equal(ext.detectMissionBinding(missionDir, () => listed([listedRecord(otherDir)])), null);
 		assert.equal(
 			ext.detectMissionBinding(missionDir, () => {
@@ -446,7 +413,6 @@ try {
 	}
 
 	{
-		// close runs the documented force contract with the cleanup note.
 		const calls = [];
 		const result = ext.closeMission({ handle: "dotfiles/nix-fleet", unfinished: ["S02"] }, (args) => {
 			calls.push(args.join(" "));
@@ -459,7 +425,6 @@ try {
 	}
 
 	{
-		// A second close is reported as already closed, never as a failure.
 		const result = ext.closeMission({ handle: "dotfiles/nix-fleet", unfinished: [] }, () =>
 			JSON.stringify({ ok: true, data: { handle: "dotfiles/nix-fleet", status: "closed", already: true } }),
 		);
@@ -467,7 +432,6 @@ try {
 	}
 
 	{
-		// A real close failure is recorded with its message.
 		const thrown = ext.closeMission({ handle: "dotfiles/nix-fleet", unfinished: [] }, () => {
 			throw new Error("Error: mission close dotfiles/nix-fleet: vault is locked");
 		});
@@ -481,7 +445,6 @@ try {
 	}
 
 	{
-		// The mission step runs first, then the git steps, then the workspace.
 		const timeline = [];
 		const report = ext.executeCleanup(
 			stepOrderFacts,
@@ -510,7 +473,6 @@ try {
 	}
 
 	{
-		// No binding: the step is skipped and the report says nothing about it.
 		const timeline = [];
 		const report = ext.executeCleanup(
 			stepOrderFacts,
@@ -521,14 +483,12 @@ try {
 		assert.equal(report.missionClosed, false);
 		assert.equal(report.missionHandle, null);
 		assert.doesNotMatch(ext.describeCleanupReport(report), /[Mm]ission/);
-		// Called without a mission context at all, the report is unchanged too.
 		const plain = ext.executeCleanup(stepOrderFacts, () => {});
 		assert.deepEqual(plain.steps.mission, { ok: true, already: false, skipped: true });
 		assert.doesNotMatch(ext.describeCleanupReport(plain), /[Mm]ission/);
 	}
 
 	{
-		// A failed close is a best-effort step: everything else still runs.
 		const timeline = [];
 		const report = ext.executeCleanup(
 			stepOrderFacts,
@@ -554,10 +514,7 @@ try {
 		);
 	}
 
-	// --- Rex session teardown --------------------------------------------------
-
 	{
-		// The worktree directory name is the session label, mission-<slug>.
 		const rexRoot = mkdtempSync(join(tempRoot, "rex-wt-"));
 		const rexWt = join(rexRoot, "mission-fix-x");
 		const nested = join(rexWt, "sub");
@@ -565,16 +522,12 @@ try {
 		const rexFacts = { ...stepOrderFacts, worktreePath: rexWt, mainPath: rexRoot };
 		const bound = { handle: "dotfiles/fix-x", unfinished: [] };
 
-		// The label is `mission-<slug of the handle>`; a handle that names nothing
-		// has no label, so the step refuses instead of guessing.
 		assert.equal(ext.missionSessionLabel("dotfiles/cleanup-rex-sessions"), "mission-cleanup-rex-sessions");
 		assert.equal(ext.missionSessionLabel("dotfiles/Fix X"), "mission-fix-x");
 		assert.equal(ext.missionSessionLabel("dotfiles/..."), null);
 		assert.equal(ext.missionSessionLabel(""), null);
-		// No derivation can produce the army, so it is never a target.
 		assert.notEqual(ext.missionSessionLabel("dotfiles/army"), "army");
 
-		// Only the worktree's own mission label is a target, and only by exact name.
 		assert.deepEqual(ext.rexTarget(rexFacts, null), {
 			ok: false,
 			reason: "no mission record is bound to this worktree, so no session label is known",
@@ -585,7 +538,6 @@ try {
 			reason: "session mission-other does not match worktree mission-fix-x",
 		});
 
-		// The environment picks the session and the binary; no session, no Rex.
 		const fromEnv = ext.rexContext({ REX_SESSION: "mission-fix-x", REX_BIN: "/opt/rex" });
 		assert.equal(fromEnv.session, "mission-fix-x");
 		assert.equal(fromEnv.bin, "/opt/rex");
@@ -602,7 +554,6 @@ try {
 			});
 		const blockProcess = (cwd, ancestors = []) =>
 			JSON.stringify({ foreground: { cwd }, ancestors: ancestors.map((dir) => ({ cwd: dir })) });
-		// Injected Rex runner: records every argv and answers from the case.
 		const rexStub = (answers) => {
 			const calls = [];
 			const run = (bin, args) => {
@@ -619,8 +570,6 @@ try {
 		const kills = (calls) => calls.filter(([, cmd]) => cmd.startsWith("session kill")).length;
 
 		{
-			// The matching mission session is inspected, checked block by block,
-			// then killed by the id that inspect printed.
 			const stub = rexStub((args) =>
 				args[0] === "session" ? inspected() : blockProcess(nested),
 			);
@@ -628,7 +577,6 @@ try {
 			assert.deepEqual(result, { ok: true, already: false });
 			assert.deepEqual(stub.calls, [
 				["rex", "session inspect mission-fix-x --json"],
-				// A block's cwd comes from `rex block call … process`, not inspect.
 				["rex", "block call -b b1 process"],
 				["rex", "block call -b b2 process"],
 				["rex", "session kill rex-1"],
@@ -637,8 +585,6 @@ try {
 		}
 
 		{
-			// The army session is never destroyed: its label is not this worktree's
-			// mission label, so the kill never runs.
 			const stub = rexStub((args) =>
 				args[0] === "session" ? inspected({ label: "army", session_id: "army-1" }) : blockProcess(nested),
 			);
@@ -651,8 +597,6 @@ try {
 		}
 
 		{
-			// A session that holds a block running in another checkout is refused,
-			// because this session does not own every window in it.
 			const stub = rexStub((args) =>
 				args[0] === "session" ? inspected() : blockProcess(otherDir),
 			);
@@ -666,7 +610,6 @@ try {
 		}
 
 		{
-			// A missing binary is a soft failure: a report line, never a throw.
 			const stub = rexStub(() => {
 				const error = new Error("spawnSync rex ENOENT");
 				error.code = "ENOENT";
@@ -679,7 +622,6 @@ try {
 		}
 
 		{
-			// An already-gone session and unreadable output are both soft failures.
 			const gone = rexStub(
 				() => new Error('rex session inspect mission-fix-x --json: {"error":{"message":"session mission-fix-x not found"}}'),
 			);
@@ -696,7 +638,6 @@ try {
 				error: "rex session inspect printed no JSON",
 			});
 
-			// A block whose directory cannot be read blocks the kill as well.
 			const unreadable = rexStub((args) => {
 				if (args[0] === "session") return inspected();
 				return new Error("rex block call -b b1 process: boom");
@@ -708,8 +649,6 @@ try {
 		}
 
 		{
-			// No Rex session means the step says nothing at all; a session that
-			// hosts the main checkout is named but never destroyed.
 			const noSession = rexStub(() => assert.fail("no session must not run rex"));
 			assert.deepEqual(ext.closeRexSession(rexFacts, bound, noSession.ctx({ session: null })), {
 				ok: true,
@@ -725,8 +664,6 @@ try {
 		}
 
 		{
-			// A deferred close runs nothing here and reports `pending`, so the report
-			// says the session closes next; the worktree is already gone by then.
 			const stub = rexStub(() => assert.fail("a deferred rex close must not run"));
 			const report = ext.executeCleanup(
 				rexFacts,
@@ -739,14 +676,11 @@ try {
 			assert.equal(report.rexSessionDestroyed, false);
 			assert.match(ext.describeCleanupReport(report), /Rex session closes next\.$/);
 
-			// Without a Rex context the step is skipped, and the report stays silent.
 			const plain = ext.executeCleanup(rexFacts, () => {});
 			assert.deepEqual(plain.rex, { ok: true, already: false, skipped: true });
 			assert.doesNotMatch(ext.describeCleanupReport(plain), /\bRex\b/);
 		}
 	}
-
-	// --- collectCleanupFacts against a real temp repository --------------------
 
 	{
 		const run = (cwd, args) =>
@@ -765,7 +699,6 @@ try {
 			const wt = join(repo, "wt");
 			run(repo, ["worktree", "add", "-q", "-b", "feature-x", wt]);
 
-			// Main checkout and its subdirectories refuse.
 			const mainResult = ext.collectCleanupFacts(repo);
 			assert.equal(mainResult.ok, false);
 			assert.match(mainResult.reason, /main checkout/);
@@ -775,7 +708,6 @@ try {
 			assert.equal(mainSubdirResult.ok, false);
 			assert.match(mainSubdirResult.reason, /main checkout/);
 
-			// Worktree facts use the listed root, even from a subdirectory.
 			const wtSubdir = join(wt, "subdir");
 			mkdirSync(wtSubdir);
 			const wtResult = ext.collectCleanupFacts(wtSubdir);
@@ -787,7 +719,6 @@ try {
 			assert.equal(wtResult.facts.remoteBranch, null);
 			assert.equal(wtResult.facts.dirtyCount, 0);
 
-			// Every safety lookup fails closed.
 			for (const failedCommand of ["for-each-ref", "status"]) {
 				const failedResult = ext.collectCleanupFacts(wt, (cwd, args) => {
 					if (args[0] === failedCommand) throw new Error("lookup failed");
@@ -796,7 +727,6 @@ try {
 				assert.equal(failedResult.ok, false);
 			}
 
-			// A remote name can contain slashes, and its branch can differ locally.
 			const remoteRepo = join(tempRoot, "remote.git");
 			mkdirSync(remoteRepo);
 			run(remoteRepo, ["init", "-q", "--bare"]);
@@ -810,8 +740,6 @@ try {
 			assert.equal(upstreamResult.facts.aheadCount, 0);
 			assert.equal(upstreamResult.facts.upstreamGone, false);
 
-			// A pruned upstream ref (deleted on the remote) is not a refusal: it just
-			// means there is nothing to compare against.
 			const revListFailure = ext.collectCleanupFacts(wt, (cwd, args) => {
 				if (args[0] === "rev-list") {
 					throw new Error("fatal: bad revision 'refs/remotes/team/origin/release..HEAD'");
@@ -827,7 +755,6 @@ try {
 			);
 			assert.equal(revListFailure.facts.dirtyCount, upstreamResult.facts.dirtyCount);
 
-			// Non-throwing garbage output still fails closed.
 			const revListGarbage = ext.collectCleanupFacts(wt, (cwd, args) => {
 				if (args[0] === "rev-list") return "not-a-number";
 				return run(cwd, args);
@@ -856,7 +783,6 @@ try {
 			assert.match(mixedRemoteResult.reason, /points to this repository/);
 			run(wt, ["config", "--unset-all", "remote.team/origin.pushurl"]);
 
-			// Dirty state counts tracked and ignored data.
 			writeFileSync(join(wt, "f.txt"), "changed");
 			writeFileSync(join(wt, ".env"), "secret");
 			const dirtyResult = ext.collectCleanupFacts(wt);
@@ -867,8 +793,6 @@ try {
 			rmSync(repo, { recursive: true, force: true });
 		}
 	}
-
-	// --- /cleanup handler: the mission record closes with the worktree --------
 
 	{
 		const gitRun = (cwd, args) =>
@@ -885,8 +809,6 @@ try {
 			gitRun(repo, ["worktree", "add", "-q", "-b", "feat-mission", wt]);
 			return { repo, wt };
 		};
-		// A stub `mission` on PATH stands in for the real CLI: it logs its
-		// arguments, answers `--json steps --record`, and answers the cancel call.
 		const stubMission = (name, { records, closeFails = false }) => {
 			const dir = mkdtempSync(join(tempRoot, `mission-bin-${name}-`));
 			const log = join(dir, "mission-calls.log");
@@ -924,7 +846,6 @@ try {
 				},
 				shutdown: () => events.push("shutdown"),
 			});
-			// Let the deferred workspace close and shutdown run before cleanup.
 			await new Promise((resolveDelay) => setTimeout(resolveDelay, 900));
 			return { events, notifications, confirms };
 		};
@@ -938,12 +859,9 @@ try {
 		try {
 			delete process.env.MISSION_BIN;
 			delete process.env.PI_SUBAGENT_SESSION;
-			// A suite that runs inside a subagent carries PI_SUBAGENT_NAME, which
-			// would refuse the cleanup; REX_SESSION would add a report line.
 			delete process.env.PI_SUBAGENT_NAME;
 			delete process.env.REX_SESSION;
 
-			// Case 1: a bound mission with an unfinished step is named, then closed.
 			{
 				const { repo, wt } = handlerRepo();
 				const stub = stubMission("bound", {
@@ -969,7 +887,6 @@ try {
 				}
 			}
 
-			// Case 2: a failed close is reported, and the worktree still goes.
 			{
 				const { repo, wt } = handlerRepo();
 				const stub = stubMission("failing", {
@@ -995,7 +912,6 @@ try {
 				}
 			}
 
-			// Case 3: no binding for this worktree means no close and no mention.
 			{
 				const { repo, wt } = handlerRepo();
 				const stub = stubMission("unbound", { records: [listedRecord(otherDir)] });
@@ -1024,15 +940,7 @@ try {
 		}
 	}
 
-	// --- /cleanup handler: the Rex session teardown ----------------------------
-	//
-	// The kill is `rex session kill <session_id>`, on the id printed by
-	// `rex session inspect <REX_SESSION> --json`, and it runs from the shutdown
-	// callback after the worktree is gone. A stub `rex` on PATH logs every argv,
-	// so no real session can be touched and every path stays offline.
 	{
-		// A stub `rex`: logs its argv, answers inspect and block call from files,
-		// and records whether the worktree was still there when the kill ran.
 		const stubRex = ({ inspect, blockCwd, worktree }) => {
 			const dir = mkdtempSync(join(tempRoot, "rex-bin-"));
 			const log = join(dir, "rex-calls.log");
@@ -1058,7 +966,6 @@ try {
 			chmodSync(join(dir, "rex"), 0o755);
 			return { dir, log };
 		};
-		// A stub `mission`: answers `--json list` for this worktree and the close.
 		const stubMission = (records) => {
 			const dir = mkdtempSync(join(tempRoot, "rex-mission-bin-"));
 			const log = join(dir, "mission-calls.log");
@@ -1096,7 +1003,6 @@ try {
 				},
 				shutdown: () => events.push("shutdown"),
 			});
-			// The Rex kill and the workspace close run from the timer.
 			await new Promise((resolveDelay) => setTimeout(resolveDelay, 1000));
 			return { events, notifications };
 		};
@@ -1115,11 +1021,8 @@ try {
 		try {
 			delete process.env.MISSION_BIN;
 			delete process.env.PI_SUBAGENT_SESSION;
-			// The suite can itself run inside a subagent, and inside a Rex session.
 			delete process.env.PI_SUBAGENT_NAME;
 
-			// Case 1: the matching mission session is inspected, then killed by id,
-			// after the worktree is gone.
 			{
 				const { repo, wt, branch } = tempRepo("cleanup-rex-", "mission-fix-x");
 				const missionStub = stubMission([listedRecord(realpathSync(wt), "dotfiles/fix-x")]);
@@ -1139,14 +1042,12 @@ try {
 					const { events, notifications } = await runHandler(wt);
 					assert.equal(events.at(-1), "shutdown");
 					assert.equal(notifications[0][1], "info");
-					// Deferred: the report says the session closes next.
 					assert.match(notifications[0][0], /Mission record dotfiles\/fix-x closed/);
 					assert.match(notifications[0][0], /Rex session closes next\./);
 					assert.equal(
 						notifications.some(([message]) => /Rex session not destroyed/.test(message)),
 						false,
 					);
-					// The real argv, in order, and no other Rex call.
 					assert.deepEqual(readFileSync(rex.log, "utf8").trim().split("\n"), [
 						"session inspect mission-fix-x --json",
 						"block call -b b1 process",
@@ -1161,8 +1062,6 @@ try {
 				}
 			}
 
-			// Case 2: the army session is never destroyed: its label is not this
-			// worktree's mission label, so no kill argv exists at all.
 			{
 				const { repo, wt } = tempRepo("cleanup-rex-army-", "mission-fix-x");
 				const missionStub = stubMission([listedRecord(realpathSync(wt), "dotfiles/fix-x")]);
@@ -1200,8 +1099,6 @@ try {
 				}
 			}
 
-			// Case 3: a missing `rex` binary is a soft failure — a warning line and a
-			// clean shutdown, never a throw.
 			{
 				const { repo, wt } = tempRepo("cleanup-rex-missing-", "mission-fix-x");
 				const missionStub = stubMission([listedRecord(realpathSync(wt), "dotfiles/fix-x")]);

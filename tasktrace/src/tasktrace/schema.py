@@ -1,18 +1,3 @@
-"""Canonical span event shape.
-
-One event is one JSON object, one line.  Every row records:
-
-    ts      wall clock, ISO 8601 with the local offset
-    mono     monotonic clock in seconds (survives wall clock jumps)
-    kind    what changed: app, ws, rex, monitor, mode, window, boot, bind, ...
-    app     application display name, when known
-    bundle  bundle identifier, when known
-    ws      AeroSpace workspace, when known
-    idle_s  seconds since the last user input, when known
-    source  which emitter produced the row
-    detail  free-form extras (window id, rex block, previous workspace, ...)
-"""
-
 from __future__ import annotations
 
 import json
@@ -40,7 +25,7 @@ FIELDS = ("ts", "mono", "kind", "app", "bundle", "ws", "idle_s", "source", "deta
 
 
 class SchemaError(ValueError):
-    """A line that does not describe a span event."""
+    pass
 
 
 def now_ts() -> str:
@@ -106,7 +91,6 @@ def _detail(value: Any) -> dict[str, Any]:
 
 
 def build(payload: Mapping[str, Any], *, ts: str | None = None, mono: float | None = None) -> Event:
-    """Validate a loose mapping and fill ts/mono when the emitter left them out."""
     if not isinstance(payload, Mapping):
         raise SchemaError("an event must be a JSON object")
 

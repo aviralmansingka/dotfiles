@@ -1,42 +1,5 @@
 #!/usr/bin/env python3
 # Paths: pi/.pi/agent/extensions/** pi/bin/**
-"""child-stdio structural lint: a captured child may never inherit stderr.
-
-The #291 class: `execFileSync` (and `execSync`) capture stdout but, without
-an explicit `stdio` option, Node routes the child's stderr to the parent's
-stderr — the agent's TTY. The agent_not_found JSON splattered over the
-orchestrator panes was one instance. The fix shape is
-`stdio: ["pipe", "pipe", "pipe"]` (or deliberate `ignore`) plus
-null-on-failure at the call site.
-
-Why a source scan is allowed: the repo bans BEHAVIOR assertions made by
-source-text greps (a grep cannot prove what a program does). This entry is
-a STRUCTURAL lint, like `bash -n` or `py_compile`: it asserts a safety
-property of the CALL SHAPE only — every captured child-process call in
-scope carries an explicit `stdio` (JS) or a redirected `stderr` (Python).
-It never claims to prove runtime behavior.
-
-Leak model (each line verified against the real runtimes, offline):
-- JS `execFileSync`/`execSync` without `stdio`: child stderr reaches the
-  parent's TTY while stdout is captured. FLAGGED.
-- JS `spawnSync`/`spawn`: default stdio is "pipe"; stderr lands in
-  `result.stderr`, never the TTY. Exempt.
-- JS async `execFile`/`exec`: stderr is delivered through the callback
-  error/stderr argument, never the TTY. Exempt (the sites must still
-  handle that error; the domain suites pin that behavior).
-- Python `subprocess` calls that capture stdout but leave `stderr=None`:
-  the child's stderr inherits the parent's TTY. FLAGGED.
-  `capture_output=True` and `stderr=PIPE`/`stderr=STDOUT` are safe shapes.
-  `os.popen` captures stdout with stderr inherited. FLAGGED.
-
-Intentional passthrough is pinned in INTENTIONAL_INHERIT below (file +
-call-site reason). A stale allowlist entry is a failure, so the list can
-never rot silently.
-
-Offline and deterministic: python3 stdlib only, no network, no $HOME
-mutation, no sleeps. Exit 0 when every captured call is guarded or
-allowlisted; exit 1 with file:line offenders otherwise.
-"""
 
 import re
 import subprocess
@@ -52,23 +15,10 @@ PY_STDOUT_PIPE_RE = re.compile(r"\bstdout\s*=\s*(?:subprocess\.)?PIPE\b")
 PY_STDERR_RE = re.compile(r"\bstderr\s*=")
 STDIO_RE = re.compile(r"\bstdio\b")
 
-REGION_CAP = 4000  # chars; guards runaway scans on unbalanced text
+REGION_CAP = 4000
 
-# Call sites that intentionally let child stderr reach the terminal, or
-# test-harness sites whose stderr passthrough lands in the suite runner's
-# own log (never a user TTY). Keys are repo-relative paths.
-#   {"allow_all": True, "reason": ...}  -> suppress every flag in the file
-#   {"needle": ..., "reason": ...}      -> suppress the flagged call whose
-#     argument region contains the needle (content-anchored, survives line
-#     drift). An entry that suppresses nothing is a stale-entry failure.
 INTENTIONAL_INHERIT = {
-    # (tmux.ts previously sat here as allow_all while its
-    # stdio pass was in flight; the pass landed — every captured
-    # execFileSync in both files now carries stdio: ["pipe", "pipe",
     # "pipe"] — so the entries were deleted and the lint enforces the
-    # files.)
-    # Injectable seam wrapper: the call shape has no stdio of its own —
-    # every caller passes one (audited: 6 sites, all explicit).
     "pi/.pi/agent/extensions/nvim-open.ts": [
         {
             "needle": "(command, args, options)",
@@ -78,10 +28,6 @@ INTENTIONAL_INHERIT = {
             ),
         },
     ],
-    # Test harness: stderr passthrough lands in the suite runner's log.
-    # nvim-open.test.mjs needed entries while it staged fake shell
-    # binaries; the rewritten suite drives the injected exec seam and spawns
-    # nothing, so its entries were removed and the lint enforces the file again.
     "pi/.pi/agent/extensions/tool-call-renderer-public.test.mjs": [
         {
             "needle": "git init --quiet",
@@ -92,7 +38,6 @@ INTENTIONAL_INHERIT = {
 
 
 def call_region(text: str, open_idx: int) -> str:
-    """Return the balanced-paren argument region starting at open_idx."""
     depth = 0
     i = open_idx
     n = len(text)
@@ -114,7 +59,6 @@ def line_is_comment(line_text: str) -> bool:
 
 
 def scan_js(text: str):
-    """Yield (lineno, fn, region) for each captured sync call without stdio."""
     for match in JS_SYNC_RE.finditer(text):
         line_start = text.rfind("\n", 0, match.start()) + 1
         line_end = text.find("\n", match.start())
@@ -128,8 +72,6 @@ def scan_js(text: str):
 
 
 def scan_py(text: str):
-    """Yield (lineno, fn, region) for each captured subprocess call whose
-    stderr is not redirected."""
     for match in PY_CALL_RE.finditer(text):
         line_start = text.rfind("\n", 0, match.start()) + 1
         line_end = text.find("\n", match.start())
@@ -140,18 +82,14 @@ def scan_py(text: str):
         region = call_region(text, match.end() - 1)
         fn = match.group(0)[:-1].strip()
         if fn == "os.popen":
-            # Captures stdout; stderr is always inherited and cannot be
-            # redirected through this API.
             yield (text.count("\n", 0, match.start()) + 1, fn, region)
         elif "capture_output" in region:
-            continue  # captures stderr too
+            continue
         elif PY_STDOUT_PIPE_RE.search(region) and not PY_STDERR_RE.search(region):
             yield (text.count("\n", 0, match.start()) + 1, fn, region)
 
 
 def tracked_scope():
-    """Every tracked .ts/.mjs/.py under the extensions tree and pi/bin, plus
-    extensionless python-shebang scripts under pi/bin."""
     if subprocess.run(
         ["git", "rev-parse", "--is-inside-work-tree"],
         cwd=REPO, capture_output=True,
@@ -177,7 +115,7 @@ def tracked_scope():
 def main() -> int:
     started = time.monotonic()
     files = tracked_scope()
-    flags = []  # (path, lineno, fn, region)
+    flags = []
     scanned_calls = 0
     for rel in files:
         path = REPO / rel

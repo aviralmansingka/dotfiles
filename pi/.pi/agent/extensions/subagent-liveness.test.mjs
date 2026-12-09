@@ -12,27 +12,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Subagent-liveness hardening — the two observed live failure classes:
-//   (1) a pane where pi NEVER started (bare shell from a failed delegation
-//       launch) used to wait forever, because the #294 liveness fallback
-//       only fires after pi was seen once;
-//   (2) a live-but-wedged pi used to wait forever, because pollForExit had
-//       no deadline.
-// Every wait is now bounded (hard deadline, no-sighting grace, read-failure
-// threshold with a pane-existence probe) on BOTH surfaces, the index.ts
-// watcher registers a module watchdog as belt-and-braces, and every death
-// path funnels through one completion that harvests partial output, closes
-// the pane cleanly, and steers the reason. Offline and deterministic: fake
-// tmux/ps bins go on PATH before import, staged responses come from
-// env + state files, and the wait bounds shrink to milliseconds through the
-// PI_SUBAGENT_* / NM_* testability knobs (no sleep in any test exceeds the
-// poll cadence the production code itself runs at).
-
 const require = createRequire(import.meta.url);
 
-// Shared jiti resolution (test-lib): the validated JITI_PATH / NODE_PATH
-// contract, this file's historical macOS homebrew fallback, and pi's managed
-// install (which covers the old hardcoded 1.1.0 release path).
 const { HOMEBREW_JITI, resolveJiti } = await import("./test-lib/jiti.mjs");
 const { jitiPath } = resolveJiti({ extraFallbacks: [HOMEBREW_JITI] });
 const { createJiti } = require(jitiPath);
@@ -54,9 +35,6 @@ const withTimeout = (promise, ms, label) =>
 		}),
 	]);
 
-// ---------------------------------------------------------------------------
-// Wait-bounds resolution: defaults unchanged, env knobs override.
-// ---------------------------------------------------------------------------
 {
 	const tmux = freshJiti()("./interactive-subagents/pi-extension/subagents/tmux.ts");
 	const saved = {
@@ -121,10 +99,6 @@ const withTimeout = (promise, ms, label) =>
 }
 
 
-// ---------------------------------------------------------------------------
-// tmux twin — the same core matrix through fake tmux + fake ps bins (tmux
-// has no process-info: the pane tree comes from pane_pid + ps).
-// ---------------------------------------------------------------------------
 {
 	const root = mkdtempSync(join(tmpdir(), "subagent-liveness-tmux-"));
 	const bin = join(root, "bin");
@@ -214,7 +188,6 @@ esac
 		delete process.env.LIV_PS_STAGED;
 		const tmux = freshJiti()("./interactive-subagents/pi-extension/subagents/tmux.ts");
 
-		// The pure state machine matches the tmux contract exactly.
 		assert.equal(tmux.isPiForegroundProcess({ name: "pi", argv: ["pi"] }), true);
 		assert.equal(tmux.isPiForegroundProcess({ name: "bash", argv: ["/usr/local/bin/pi"] }), true);
 		assert.equal(tmux.isPiForegroundProcess({ name: "nvim", argv: ["nvim"] }), false);
@@ -231,7 +204,6 @@ esac
 			agentGone: false,
 		}, "transient foreground-read failure keeps polling");
 
-		// Failure class 1: bare pane (shell tree, no pi) + grace → no-agent.
 		process.env.LIV_PS_MODE = "shell";
 		const noAgent = await withTimeout(
 			tmux.pollForExit("%12", new AbortController().signal, {
@@ -244,8 +216,6 @@ esac
 		);
 		assert.deepEqual(noAgent, { reason: "no-agent", exitCode: null });
 
-		// Seen-then-gone: the staged ps tree shows pi on tick 1, only the
-		// shell afterwards → clean agent-gone completion.
 		rmSync(stageFile, { force: true });
 		process.env.LIV_PS_STAGED = "1";
 		assert.deepEqual(
@@ -254,7 +224,6 @@ esac
 		);
 		delete process.env.LIV_PS_STAGED;
 
-		// A tool child in pi's process tree is NOT gone (pgid members).
 		process.env.LIV_PS_MODE = "pi-child";
 		assert.deepEqual(
 			await tmux.pollForExit("%12", new AbortController().signal, {
@@ -266,7 +235,6 @@ esac
 			"a child alongside pi keeps the watcher waiting (until the deadline)",
 		);
 
-		// Failure class 2 + deadline harvest, deterministic at a zero deadline.
 		process.env.LIV_PS_MODE = "pi";
 		assert.deepEqual(
 			await tmux.pollForExit("%12", new AbortController().signal, { interval: 20, maxWaitMs: 0 }),
@@ -279,8 +247,6 @@ esac
 		);
 		delete process.env.LIV_SCREEN;
 
-		// Read-failure threshold with a gone pane → killed; with an alive
-		// pane → keep polling past the threshold until the deadline.
 		process.env.LIV_PS_MODE = "pi";
 		process.env.LIV_PANE_PID_FAIL = "1";
 		process.env.LIV_PANE_GONE = "1";

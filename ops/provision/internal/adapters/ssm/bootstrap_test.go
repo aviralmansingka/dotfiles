@@ -13,19 +13,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// These tests guard the live defect of 2026-11-30 (instance
-// i-009f93451e0250269): enrollment was gated on the SSM agent's PingStatus ==
-// Online, which a fresh host satisfies about 25 seconds into a boot, while its
-// cloud-init bootstrap (ubuntu packages, Nix, tailscaled, AWS CLI) finished at
-// ~196 seconds. The key was pushed at 28-44 s, the delivery command ran
-// `_script.sh: 20: aws: not found`, exited 127, and the job retried three times
-// inside a few seconds and failed a host that was, in fact, coming up.
-//
-// The gate is now the host's own completion sentinel. Every test here drives a
-// fake clock, so a fifteen-minute ceiling is asserted in microseconds.
-
-// fakeClock is the gate's clock: it advances only when the gate sleeps, so the
-// elapsed time is the sum of the backoffs the gate chose.
 type fakeClock struct {
 	now    time.Time
 	sleeps []time.Duration
@@ -54,22 +41,10 @@ func (c *fakeClock) elapsed() time.Duration {
 	return total
 }
 
-// sentinelRunner is the fake control plane for the gate. It answers the gate's
-// commands only, and it models the two facts that caused the incident:
-//
-//   - the control plane reports this instance's agent Online from the first
-//     second, because the AMI's agent registers in ~25 s; and
-//   - the sentinel is absent until the bootstrap finishes, minutes later.
 type sentinelRunner struct {
-	// online is the control-plane ping status. It is Online by default, which is
-	// exactly the answer the old gate delivered a key on.
 	online string
-	// appearsAfter is the probe on which the sentinel appears; 0 means never.
 	appearsAfter int
-	// offlinePolls makes the first N probes look like a host whose agent has not
-	// registered yet: the transport has no invocation to report.
 	offlinePolls int
-	// logTail is what `tail -n 1` of the cloud-init logs answers.
 	logTail string
 
 	polls      int
@@ -90,8 +65,6 @@ func (r *sentinelRunner) RunCommand(_ context.Context, req ports.SSMRunRequest) 
 	r.polls++
 	r.probes = append(r.probes, req.Command)
 	if r.polls <= r.offlinePolls {
-		// The control plane has no invocation yet: send-command to a host whose
-		// agent has not registered produces nothing to poll.
 		return ports.SSMRunResult{}, errors.New("ssm: poll invocation abc: InvocationDoesNotExist")
 	}
 	if r.appearsAfter == 0 || r.polls < r.appearsAfter {
@@ -111,7 +84,6 @@ func (r *sentinelRunner) RunCommand(_ context.Context, req ports.SSMRunRequest) 
 	}, nil
 }
 
-// newGate builds the production gate against the fake runner and the fake clock.
 func newGate(t *testing.T, runner *sentinelRunner, clock *fakeClock, timeout time.Duration, sentinel string) *ssm.BootstrapGate {
 	t.Helper()
 	gate, err := ssm.NewBootstrapGate(ssm.BootstrapConfig{
@@ -129,10 +101,6 @@ func newGate(t *testing.T, runner *sentinelRunner, clock *fakeClock, timeout tim
 	return gate
 }
 
-// TestGateTreatsAnOnlineAgentWithoutTheSentinelAsNotReady is the incident itself.
-// The control plane says Online — which the old gate accepted — and the host has
-// not written its sentinel, so the gate must not release and no enrollment key
-// may be minted, stored, or delivered.
 func TestGateTreatsAnOnlineAgentWithoutTheSentinelAsNotReady(t *testing.T) {
 	t.Parallel()
 	runner := &sentinelRunner{online: "Online", appearsAfter: 0, logTail: "Cloud-init v. 24.1 running 'modules:final'"}
@@ -154,8 +122,6 @@ func TestGateTreatsAnOnlineAgentWithoutTheSentinelAsNotReady(t *testing.T) {
 		t.Fatalf("probes = %d, want the gate to keep asking rather than believing the ping status", runner.polls)
 	}
 
-	// The real defect: with this control plane the old gate would have delivered a
-	// key at once. Nothing may be minted, stored, or sent.
 	f := newFixture(t)
 	f.bootstrap.err = err
 	if _, enrollErr := f.enroller(t).Enroll(context.Background(), f.request); enrollErr == nil {
@@ -172,9 +138,6 @@ func TestGateTreatsAnOnlineAgentWithoutTheSentinelAsNotReady(t *testing.T) {
 	}
 }
 
-// TestGateDeliversOnceWhenTheSentinelAppearsOnTheThirdPoll is the other half of
-// the gate: a sentinel that shows up while the gate is waiting releases it, the
-// backoff is exponential from 5 s, and the key is delivered exactly once.
 func TestGateDeliversOnceWhenTheSentinelAppearsOnTheThirdPoll(t *testing.T) {
 	t.Parallel()
 	runner := &sentinelRunner{appearsAfter: 3}
@@ -192,11 +155,9 @@ func TestGateDeliversOnceWhenTheSentinelAppearsOnTheThirdPoll(t *testing.T) {
 		t.Fatalf("device id = %q, want the id the host reported", result.DeviceID)
 	}
 
-	// Three polls, exactly.
 	if runner.polls != 3 {
 		t.Fatalf("sentinel probes = %d, want 3", runner.polls)
 	}
-	// Exponential from 5 s: 5 s, then 10 s.
 	want := []time.Duration{5 * time.Second, 10 * time.Second}
 	if len(clock.sleeps) != len(want) {
 		t.Fatalf("backoffs = %v, want %v", clock.sleeps, want)
@@ -207,7 +168,6 @@ func TestGateDeliversOnceWhenTheSentinelAppearsOnTheThirdPoll(t *testing.T) {
 		}
 	}
 
-	// Delivered exactly once: one key, one parameter, one command.
 	if f.minter.MintCount() != 1 {
 		t.Fatalf("mints = %d, want 1", f.minter.MintCount())
 	}
@@ -217,7 +177,6 @@ func TestGateDeliversOnceWhenTheSentinelAppearsOnTheThirdPoll(t *testing.T) {
 	if len(f.host.requests) != 1 {
 		t.Fatalf("delivery commands = %d, want 1", len(f.host.requests))
 	}
-	// The gate's own probes never carry a parameter path or a key.
 	for _, probe := range runner.probes {
 		if strings.Contains(probe, "/fleet/enroll") || strings.Contains(probe, fakeAuthKey) {
 			t.Fatalf("a sentinel probe carries enrollment material: %q", probe)
@@ -225,11 +184,6 @@ func TestGateDeliversOnceWhenTheSentinelAppearsOnTheThirdPoll(t *testing.T) {
 	}
 }
 
-// TestGateFailsInsideItsCeilingWithTheSentinelAndTheCloudInitTail is the timeout:
-// a sentinel that never appears fails the wait within fifteen simulated minutes,
-// and the message names the sentinel path, the elapsed wait, and the last
-// cloud-init line. The alternative is what the live run reported — a bare
-// `aws: not found`, exit 127, which names the symptom and not the cause.
 func TestGateFailsInsideItsCeilingWithTheSentinelAndTheCloudInitTail(t *testing.T) {
 	t.Parallel()
 	const tail = "/var/lib/cloud/instance/scripts/runcmd: nix: command not found"
@@ -257,7 +211,6 @@ func TestGateFailsInsideItsCeilingWithTheSentinelAndTheCloudInitTail(t *testing.
 	if runner.polls < 5 {
 		t.Fatalf("probes = %d, want the gate to keep polling across the window", runner.polls)
 	}
-	// The backoff is exponential and settles at 60 s, never above it.
 	for i, d := range clock.sleeps {
 		if d > 60*time.Second {
 			t.Fatalf("backoff %d = %s, over the 60s cap", i+1, d)
@@ -272,7 +225,6 @@ func TestGateFailsInsideItsCeilingWithTheSentinelAndTheCloudInitTail(t *testing.
 		t.Fatalf("error does not wrap BootstrapIncompleteError: %v", err)
 	}
 	message := err.Error()
-	// The elapsed time is what was spent, and it is named in the message.
 	elapsedText := incomplete.Waited.Round(time.Second).String()
 	for _, want := range []string{sentinel, elapsedText, tail} {
 		if !strings.Contains(message, want) {
@@ -290,9 +242,6 @@ func TestGateFailsInsideItsCeilingWithTheSentinelAndTheCloudInitTail(t *testing.
 	}
 }
 
-// TestGateKeepsWaitingWhileTheAgentHasNotRegistered covers the first seconds of a
-// boot: send-command to a host whose agent is not registered produces no
-// invocation at all, which is a "not yet" and not a failure.
 func TestGateKeepsWaitingWhileTheAgentHasNotRegistered(t *testing.T) {
 	t.Parallel()
 	runner := &sentinelRunner{offlinePolls: 2, appearsAfter: 4}
@@ -311,8 +260,6 @@ func TestGateKeepsWaitingWhileTheAgentHasNotRegistered(t *testing.T) {
 	}
 }
 
-// TestGateRefusesAPathThatIsNotOneShellWord keeps the sentinel a validated path:
-// it is interpolated into a probe command, so it must not be able to become two.
 func TestGateRefusesAPathThatIsNotOneShellWord(t *testing.T) {
 	t.Parallel()
 	runner := &sentinelRunner{}
@@ -326,7 +273,6 @@ func TestGateRefusesAPathThatIsNotOneShellWord(t *testing.T) {
 			t.Fatalf("%s: NewBootstrapGate accepted %q", name, sentinel)
 		}
 	}
-	// A transport is required, and a probe may not outlive the wait.
 	if _, err := ssm.NewBootstrapGate(ssm.BootstrapConfig{}); err == nil {
 		t.Fatal("NewBootstrapGate accepted a nil transport")
 	}

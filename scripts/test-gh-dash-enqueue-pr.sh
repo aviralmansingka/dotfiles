@@ -50,11 +50,6 @@ state_file="$test_dir/state"
 stderr_file="$test_dir/stderr"
 : > "$log"
 
-# Fake `gh`: the external boundary. `pr view` serves the pull request state and
-# applies the helper's own --jq filter to it; `pr edit` records and applies the
-# label edit, so a second run reads what the first one wrote. STATE_AFTER_EDIT,
-# when set, replaces the served state right after an edit: that is Mergify
-# dropping the entry between the helper's submit and its report.
 cat > "$bin/gh" <<'FAKE'
 #!/bin/sh
 printf '%s\n' "$*" >> "$GH_LOG"
@@ -101,7 +96,7 @@ out=""
 err=""
 after_edit=""
 
-run() { # run the helper with the fake gh on PATH; capture status, stdout, stderr
+run() {
   status=0
   out=$(PATH="$bin:$PATH" GH_LOG="$log" STATE_FILE="$state_file" \
     STATE_AFTER_EDIT="$after_edit" "$helper" "$@" 2>"$stderr_file") || status=$?
@@ -129,13 +124,13 @@ expect_err() {
   esac
 }
 
-expect_no_out() { # assert the helper claims nothing it did not observe
+expect_no_out() {
   case "$out" in
     *"$1"*) printf 'FAIL %s: stdout claims %s: %s\n' "$case_name" "$1" "$out"; fail=1 ;;
   esac
 }
 
-expect_views() { # assert the helper read the pull request exactly N times
+expect_views() {
   n=$(grep -c '^pr view' "$log" || :)
   if [ "${n:-0}" -ne "$1" ]; then
     printf 'FAIL %s: expected %s "pr view" reads, got %s\n' "$case_name" "$1" "${n:-0}"
@@ -151,7 +146,7 @@ expect_no_edit() {
   fi
 }
 
-expect_edit() { # assert the exact gh invocation that submits
+expect_edit() {
   if ! grep -Fxq "$1" "$log"; then
     printf 'FAIL %s: no "%s" call\n' "$case_name" "$1"
     printf 'calls:\n%s\n' "$(cat "$log")"
@@ -159,7 +154,7 @@ expect_edit() { # assert the exact gh invocation that submits
   fi
 }
 
-expect_label() { # assert the served pull request carries the label
+expect_label() {
   if ! jq -e --arg l "$1" 'any(.labels[]; .name == $l)' "$state_file" >/dev/null; then
     printf 'FAIL %s: pull request does not carry %s: %s\n' "$case_name" "$1" "$(cat "$state_file")"
     fail=1
@@ -173,8 +168,6 @@ expect_no_label() {
   fi
 }
 
-# Names every case in the output; a case that already failed stays unnamed
-# behind its FAIL lines.
 done_case() {
   if [ "$fail" -eq 0 ]; then printf 'PASS %s\n' "$case_name"; fi
 }
@@ -183,7 +176,7 @@ reset() { : > "$log"; printf '%s\n' "$1" > "$state_file"; after_edit=""; }
 
 labels_json() { pr_json OPEN MERGEABLE "$@"; }
 
-pr_json() { # pr_json STATE MERGEABLE [label...]
+pr_json() {
   local state=$1 mergeable=$2
   shift 2
   jq -n --arg state "$state" --arg mergeable "$mergeable" --args \
@@ -191,7 +184,6 @@ pr_json() { # pr_json STATE MERGEABLE [label...]
       labels: [$ARGS.positional[] | {name: .}]}' "$@"
 }
 
-# 1. Argument validation never reaches gh.
 case_name="usage"
 reset '{"state":"OPEN","labels":[]}'
 run
@@ -212,10 +204,6 @@ expect_status 2
 expect_err "Invalid repository name: dotfiles"
 done_case
 
-# 2. States that need no submit stay no-ops.
-#
-# A `queue` label is not proof of a working submit: a dropped entry keeps it.
-# The helper reports the label and points at the queue, and claims no success.
 case_name="stale queue label is reported, not claimed"
 reset "$(labels_json queue)"
 run aviralmansingka/dotfiles 42
@@ -228,8 +216,6 @@ expect_no_edit
 expect_views 1
 done_case
 
-# An unmergeable pull request is refused before any label changes, because
-# Mergify would only drop the entry and the human would see nothing happen.
 case_name="conflicting pr is refused"
 reset "$(pr_json OPEN CONFLICTING)"
 run aviralmansingka/dotfiles 42
@@ -250,7 +236,6 @@ expect_err "is not open"
 expect_no_edit
 done_case
 
-# 3. An unlabelled open PR gets the label, and a second submit is a no-op.
 case_name="unlabelled pr gets the label"
 reset '{"state":"OPEN","mergeable":"MERGEABLE","baseRefName":"main","labels":[]}'
 run aviralmansingka/dotfiles 42
@@ -269,8 +254,6 @@ expect_out "already carries the queue label"
 expect_no_edit
 done_case
 
-# Mergify drops an entry it cannot keep. The report follows the read, so the
-# drop is named instead of reported as a success.
 case_name="dropped entry after submit is reported"
 reset '{"state":"OPEN","mergeable":"MERGEABLE","baseRefName":"main","labels":[]}'
 printf '%s\n' "$(labels_json queue dequeued)" > "$test_dir/after"
@@ -282,7 +265,6 @@ expect_no_out "entered the merge queue"
 expect_edit "pr edit 42 --repo aviralmansingka/dotfiles --add-label queue"
 done_case
 
-# Mergify's own `queued` label is not the submit, so it must not short-circuit one.
 case_name="mergify queued label is not the submit"
 reset "$(labels_json queued)"
 run aviralmansingka/dotfiles 42
@@ -292,7 +274,6 @@ expect_edit "pr edit 42 --repo aviralmansingka/dotfiles --add-label queue"
 expect_label queue
 done_case
 
-# 4. A dropped attempt is resubmitted: the stale mark comes off in the same edit.
 case_name="dropped pr resubmitted"
 reset "$(labels_json queue dequeued)"
 run aviralmansingka/dotfiles 42

@@ -14,41 +14,14 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// This file is the regression test for the defect that made every live teardown
-// fail with `403 permission denied`: the
-// management token this adapter reads did not carry the capabilities its own
-// revocation path calls, and nothing in the repository said which capabilities it
-// should carry, so a policy defect and a code defect looked identical from the
-// outside.
-//
-// The policy now lives in `nix/services/openbao.nix` (`fleetProvisionServicePolicy`)
-// and names the token's whole policy set (`fleetProvisionTokenPolicies`). This
-// test reads that declaration — the file, not a copy of it — and asserts:
-//
-//  1. every endpoint the adapter calls has its capability in the declaration, so
-//     the two cannot drift silently;
-//  2. no `sys/` path is granted at all (since S05 of openbao-secret-delivery the
-//     service authors no policy; before, `sys/policies/acl/fleet-policy-*` let
-//     it write a policy for any path and attach it to a role it created), and
-//     no AppRole path but `fleet-host-*`, so the token cannot reach the
-//     workstation (`host-*`) or agent (`pi-*`) roles;
-//  3. the policy name is in the token's declared set, so the token a re-mint
-//     produces actually carries the document.
-//
-// It reads text only: no OpenBao, no cluster, no network. An offline test cannot
-// prove the cluster agrees; the live capability proof does that (docs/provisioning.md
-// §13.5).
 func TestDeclaredServicePolicyGrantsAdapterEndpoints(t *testing.T) {
 	source := readOpenBaoModule(t)
 	policy := extractNixString(t, source, "fleetProvisionServicePolicy")
 	rules := parsePolicyRules(t, policy)
 
-	// The adapter's own endpoints, expressed with the domain constants so a
-	// renamed path fails here as well as at the live cluster.
 	required := []struct {
 		path string
 		caps []string
-		// why is the call site that needs this grant.
 		why string
 	}{
 		{domain.TokenAccessorsPath, []string{"sudo", "list"}, "ListTokenAccessors (identity.go)"},
@@ -88,10 +61,6 @@ func TestDeclaredServicePolicyGrantsAdapterEndpoints(t *testing.T) {
 		t.Errorf("nix/services/openbao.nix: the declared service policy still names %s*; the per-host policies are retired", domain.LegacyHostPolicyPrefix)
 	}
 
-	// The AppRole grant stays on the provisioner's own `fleet-host-` roles. Any
-	// other `auth/approle/role/...` rule (above all the bare `*`) would let the
-	// management token mint a SecretID for, or rebind, a workstation role
-	// (`host-homelab`) or an agent role (`pi-*`) and read that identity's secrets.
 	for _, path := range sortedKeys(rules) {
 		if !strings.HasPrefix(path, domain.AppRolePathPrefix) {
 			continue
@@ -107,10 +76,6 @@ func TestDeclaredServicePolicyGrantsAdapterEndpoints(t *testing.T) {
 	}
 }
 
-// readOpenBaoModule returns the text of the module that declares the policy. The
-// test runs with the package directory as its working directory, so the module is
-// five levels up. A missing file is a failure, not a skip: the declaration is the
-// thing under test.
 func readOpenBaoModule(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join("..", "..", "..", "..", "..", "nix", "services", "openbao.nix")
@@ -121,9 +86,6 @@ func readOpenBaoModule(t *testing.T) string {
 	return string(raw)
 }
 
-// nixIndentedString pulls the body of `name = ” … ”;` out of a Nix file. The
-// policies in that module are all Nix indented strings, so the body is the policy
-// document verbatim.
 func extractNixString(t *testing.T, source, name string) string {
 	t.Helper()
 	marker := name + " = ''"
@@ -139,7 +101,6 @@ func extractNixString(t *testing.T, source, name string) string {
 	return body[:end]
 }
 
-// extractNixList pulls the string entries out of `name = [ "a" "b" ];`.
 func extractNixList(t *testing.T, source, name string) []string {
 	t.Helper()
 	start := strings.Index(source, name+" = [")
@@ -161,7 +122,6 @@ func extractNixList(t *testing.T, source, name string) []string {
 var policyRuleRE = regexp.MustCompile(`(?s)path\s+"([^"]+)"\s*\{([^}]*)\}`)
 var capabilityRE = regexp.MustCompile(`"([a-z]+)"`)
 
-// parsePolicyRules reads the HCL rules into path → capabilities.
 func parsePolicyRules(t *testing.T, document string) map[string][]string {
 	t.Helper()
 	rules := map[string][]string{}
@@ -201,14 +161,6 @@ func contains(values []string, want string) bool {
 	return false
 }
 
-// TestDeclaredServicePolicyPinsTheFleetHostRole is the S05 half of the
-// declaration test: the AppRole rule carries `allowed_parameters`, its
-// `token_policies` admits exactly the string "fleet-host" (no glob, no second
-// value), the deprecated `policies` alias and every key that would widen a role
-// are absent, and every key the adapter sends is listed with a value the adapter
-// actually sends. OpenBao refuses an unlisted key or value with 403, so a drift
-// either way fails here first. scripts/test-bao-fleet.sh proves the same
-// stanza against a real dev-mode server.
 func TestDeclaredServicePolicyPinsTheFleetHostRole(t *testing.T) {
 	source := readOpenBaoModule(t)
 	policy := extractNixString(t, source, "fleetProvisionServicePolicy")
@@ -240,7 +192,6 @@ func TestDeclaredServicePolicyPinsTheFleetHostRole(t *testing.T) {
 		}
 	}
 
-	// Every key the adapter sends, with the value it sends, must pass.
 	sent := openbao.RoleWriteBody(ports.IdentityRole{
 		TokenTTL: domain.AuthorizationTokenTTL, TokenMax: domain.MaxAuthorizationTokenTTL,
 		SecretIDTTL: domain.LoginSecretIDTTL, SecretIDUses: domain.LoginSecretIDUses,
@@ -262,15 +213,11 @@ func TestDeclaredServicePolicyPinsTheFleetHostRole(t *testing.T) {
 			t.Errorf("the adapter sends %s = %s, which allowed_parameters (%v) refuses", key, rendered, values)
 		}
 	}
-	// The SecretID destroy body is the other write under this rule.
 	if _, ok := allowed["secret_id_accessor"]; !ok {
 		t.Error("allowed_parameters does not list secret_id_accessor, so retiring a SecretID by accessor would be a 403")
 	}
 }
 
-// ruleBody returns the text between the braces of `path "<path>" { … }`,
-// matching nested braces, so a rule with an allowed_parameters block is read
-// whole.
 func ruleBody(t *testing.T, document, path string) string {
 	t.Helper()
 	marker := fmt.Sprintf("path %q", path)
@@ -301,9 +248,6 @@ func ruleBody(t *testing.T, document, path string) string {
 var allowedEntryRE = regexp.MustCompile(`"([^"]+)"\s*=\s*\[([^\]]*)\]`)
 var allowedValueRE = regexp.MustCompile(`"[^"]*"|[^\s,]+`)
 
-// allowedParameters parses `allowed_parameters = { "k" = [v, …] … }` into key ->
-// the raw HCL values (strings keep their quotes, so "true" and true differ).
-// It returns nil when the rule has no such block.
 func allowedParameters(t *testing.T, body string) map[string][]string {
 	t.Helper()
 	start := strings.Index(body, "allowed_parameters")

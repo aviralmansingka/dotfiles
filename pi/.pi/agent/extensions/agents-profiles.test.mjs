@@ -1,9 +1,4 @@
 // Paths: pi/.pi/agent/extensions/interactive-subagents/agents/**
-// Role split for auto-exit. A child-role profile parks at the end of its
-// step, so the session that waits for its result never wakes. Durable and
-// teaching profiles must park: they wait on the human. This suite pins both
-// sides, fails if a role list names a profile that does not exist, and fails
-// if a shipped profile belongs to no role list.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -38,14 +33,12 @@ const ROLE_LISTS = [
 	},
 ];
 
-/** Read one shipped profile through the real parser; return null if absent. */
 function readProfile(name) {
 	const file = join(agentsDir, `${name}.md`);
 	if (!existsSync(file)) return null;
 	return parseAgentDefinition(readFileSync(file, "utf8"), name);
 }
 
-/** Render the flag for a failure message, including a missing line. */
 function showAutoExit(value) {
 	return value === undefined ? "no auto-exit line in the frontmatter" : `auto-exit: ${value}`;
 }

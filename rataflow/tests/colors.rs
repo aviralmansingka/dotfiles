@@ -1,10 +1,3 @@
-//! Group hue assignment: collision-free inside one spec, deterministic across
-//! runs, and stable across the views of one case.
-//!
-//! A group is a logical tag. It orders sibling blocks and picks a hue family
-//! for its members' borders; it never draws a box, a border, or a title (that
-//! contract lives in `tests/render.rs`).
-
 use rataflow_view::{
     GROUP_FAMILIES, Spec, build_flow_with_report, group_families, group_family, group_family_color,
     group_family_hue,
@@ -12,9 +5,6 @@ use rataflow_view::{
 use ratatui::style::Color;
 use std::collections::BTreeSet;
 
-/// The round-09 verdict collisions, as one spec: `compute` and `control` once
-/// shared RGB 211;134;155, `fabric` and `app` 125;174;163, and
-/// `orchestration`/`storage` 125;160;184.
 const ADVERSARIAL_SPEC: &str = r#"{
   "direction": "tb",
   "nodes": [
@@ -32,8 +22,6 @@ const ADVERSARIAL_SPEC: &str = r#"{
   ]
 }"#;
 
-/// The same six groups, declared in another order, with different nodes and
-/// edges: two views of one case.
 const SAME_GROUPS_OTHER_VIEW: &str = r#"{
   "direction": "lr",
   "nodes": [
@@ -53,7 +41,6 @@ const SAME_GROUPS_OTHER_VIEW: &str = r#"{
   ]
 }"#;
 
-/// The mission's adversarial names, as declared in that spec.
 const ADVERSARIAL_NAMES: [&str; 6] = [
     "compute",
     "fabric",
@@ -63,7 +50,6 @@ const ADVERSARIAL_NAMES: [&str; 6] = [
     "storage",
 ];
 
-/// Renders one spec and returns `(node id, border color)` in spec order.
 fn borders(spec_json: &str) -> Vec<(String, Color)> {
     let spec = Spec::from_json(spec_json).expect("spec should parse");
     let (flow, _) = build_flow_with_report(&spec).expect("flow should build");
@@ -82,7 +68,6 @@ fn borders(spec_json: &str) -> Vec<(String, Color)> {
         .collect()
 }
 
-/// The hue of an RGB color, in degrees.
 fn hue(color: Color) -> f64 {
     let Color::Rgb(r, g, b) = color else {
         panic!("group colors are RGB, got {color:?}");
@@ -109,7 +94,6 @@ fn hue_gap(a: f64, b: f64) -> f64 {
     difference.min(360.0 - difference)
 }
 
-/// The names a spec declares as groups, in declaration order.
 fn declared_groups(spec_json: &str) -> Vec<String> {
     let spec = Spec::from_json(spec_json).expect("spec should parse");
     let mut names: Vec<String> = Vec::new();
@@ -124,12 +108,8 @@ fn declared_groups(spec_json: &str) -> Vec<String> {
     names
 }
 
-/// The round-09 collision set: its names collide in the name hash, and the
-/// per-spec pass must still give every group its own family.
 #[test]
 fn adversarial_group_names_get_pairwise_distinct_families() {
-    // The precondition, so this test fails loudly if the hash ever stops
-    // colliding here and the set stops being adversarial.
     assert_eq!(
         group_family("compute"),
         group_family("fabric"),
@@ -150,7 +130,6 @@ fn adversarial_group_names_get_pairwise_distinct_families() {
         "every declared group needs its own family, got {families:?}"
     );
 
-    // And the painting agrees: six distinct border colors, all hue-separated.
     let colors = borders(ADVERSARIAL_SPEC);
     let distinct_colors: BTreeSet<(u8, u8, u8)> = colors
         .iter()
@@ -175,7 +154,6 @@ fn adversarial_group_names_get_pairwise_distinct_families() {
     }
 }
 
-/// Same spec, same groups, same hues: run to run and view to view.
 #[test]
 fn group_hues_are_deterministic_across_runs() {
     for spec in [ADVERSARIAL_SPEC, SAME_GROUPS_OTHER_VIEW] {
@@ -192,9 +170,6 @@ fn group_hues_are_deterministic_across_runs() {
     }
 }
 
-/// Two views of one case, declaring the same groups in other orders and
-/// shapes: each group keeps its family, so a reader who learned the colors in
-/// one view reads the other without relearning them.
 #[test]
 fn a_group_keeps_its_family_across_the_views_of_one_case() {
     let first = group_families(declared_groups(ADVERSARIAL_SPEC));
@@ -204,8 +179,6 @@ fn a_group_keeps_its_family_across_the_views_of_one_case() {
         "the same group names must resolve to the same families in both views"
     );
 
-    // The paint agrees: each group's first member carries the family's own
-    // hue in both views.
     let family_hue = |spec_json: &str, group: &str| -> f64 {
         let spec = Spec::from_json(spec_json).expect("spec");
         let id = spec
@@ -240,8 +213,6 @@ fn a_group_keeps_its_family_across_the_views_of_one_case() {
     }
 }
 
-/// The wheel is evenly spaced, so any two families of a spec are at least
-/// this far apart: eight groups take all eight families.
 #[test]
 fn the_family_wheel_is_evenly_spaced() {
     let hues: Vec<f64> = (0..GROUP_FAMILIES).map(group_family_hue).collect();
@@ -266,7 +237,6 @@ fn the_family_wheel_is_evenly_spaced() {
         "the wheel steps {step} degrees"
     );
 
-    // Members share their family's hue and differ by shade.
     let shades: Vec<Color> = (0..4).map(|member| group_family_color(3, member)).collect();
     for (member, color) in shades.iter().enumerate() {
         assert!(
@@ -281,8 +251,6 @@ fn the_family_wheel_is_evenly_spaced() {
     }
 }
 
-/// A spec with more groups than families stays deterministic: the eighth
-/// family is reused at the far end of the wheel, never at a neighbour's hue.
 #[test]
 fn groups_past_the_wheel_capacity_stay_deterministic() {
     let names: Vec<String> = (0..GROUP_FAMILIES + 3)
@@ -304,7 +272,6 @@ fn groups_past_the_wheel_capacity_stay_deterministic() {
         .filter_map(|node| node.group.as_deref())
         .collect();
     let resolved = {
-        // Names arrive in an order the pass must not depend on.
         let mut reversed: Vec<&str> = declared.clone();
         reversed.reverse();
         let forward = group_families(declared);
@@ -321,14 +288,9 @@ fn groups_past_the_wheel_capacity_stay_deterministic() {
         GROUP_FAMILIES,
         "every family is used before one repeats: {resolved:?}"
     );
-    // Rendering twice agrees, so the repeated family is chosen the same way
-    // every run.
     assert_eq!(borders(&spec_json), borders(&spec_json));
 }
 
-/// Prints one truecolor swatch per node border. A manual harness, not an
-/// assertion: run it with `--ignored --nocapture` to eyeball, or to record,
-/// the palette a set of group names resolves to.
 #[test]
 #[ignore]
 fn ansi_dump_group_borders() {
