@@ -17,11 +17,15 @@ resource "aws_key_pair" "mumbai" {
   count = var.mumbai_enabled ? 1 : 0
 
   key_name   = "dotfiles-mumbai"
-  public_key = file(pathexpand(var.mumbai_ssh_public_key_path))
+  public_key = try(file(pathexpand(var.mumbai_ssh_public_key_path)), "")
 
   tags = {
     Name      = "dotfiles-mumbai"
     ManagedBy = "terraform"
+  }
+
+  lifecycle {
+    ignore_changes = [public_key]
   }
 }
 
