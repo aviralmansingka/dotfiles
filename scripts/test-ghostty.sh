@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Paths: ghostty/** terminfo/xterm-ghostty.terminfo
+# Paths: ghostty/**
 
 set -uo pipefail
 
@@ -9,7 +9,6 @@ SANDBOX="${SANDBOX:-0}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 CONF="$REPO_ROOT/ghostty/.config/ghostty/config"
-TERMINFO_SRC="$REPO_ROOT/terminfo/xterm-ghostty.terminfo"
 
 PASS_COUNT=0
 FAIL_COUNT=0
@@ -160,52 +159,10 @@ chk_inventory() {
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-TI1="$WORK/ti1"
-TI2="$WORK/ti2"
-mkdir -p "$TI1" "$TI2"
-
-chk_terminfo_compile() {
-    local out entry
-    out="$(tic -o "$TI1" "$1" 2>&1)"
-    [[ $? -eq 0 ]] || { echo "tic failed: $out"; return 1; }
-    [[ -z "$out" ]] || { echo "tic emitted warnings: $out"; return 1; }
-    entry="$(find "$TI1" -type f -name xterm-ghostty | head -1)"
-    [[ -n "$entry" ]] || { echo "compiled terminfo entry not found under $TI1"; return 1; }
-}
-
-chk_terminfo_roundtrip() {
-    TERMINFO="$TI1" infocmp -1 -x xterm-ghostty 2>/dev/null \
-        | grep -v '^#' >"$WORK/rt1" || { echo "infocmp failed on first dump"; return 1; }
-    tic -o "$TI2" "$WORK/rt1" >/dev/null 2>&1 || { echo "second tic compile failed"; return 1; }
-    TERMINFO="$TI2" infocmp -1 -x xterm-ghostty 2>/dev/null \
-        | grep -v '^#' >"$WORK/rt2" || { echo "infocmp failed on second dump"; return 1; }
-    cmp -s "$WORK/rt1" "$WORK/rt2" \
-        || { echo "round-trip drift between the two infocmp dumps"; return 1; }
-}
-
-chk_terminfo_key_caps() {
-    local dump="$WORK/rt1"
-    [[ -s "$dump" ]] || { echo "no compiled dump available"; return 1; }
-    local colors
-    colors="$(awk -F'[#,]' '/^[[:space:]]*colors#/ {print $2; exit}' "$dump")"
-    [[ -n "$colors" ]] || { echo "colors# capability missing"; return 1; }
-    colors=$(( colors ))
-    [[ "$colors" -eq 256 ]] || { echo "colors#$colors, expected 256"; return 1; }
-    grep -qE '^\s*cols#80,' "$dump" || { echo "cols#80 missing"; return 1; }
-    grep -qE '^\s*lines#24,' "$dump" || { echo "lines#24 missing"; return 1; }
-    grep -qE '^\s*setab=.*48;5;' "$dump" || { echo "setab lacks 256-color SGR (48;5)"; return 1; }
-    grep -qE '^\s*setaf=.*38;5;' "$dump" || { echo "setaf lacks 256-color SGR (38;5)"; return 1; }
-    grep -qE '^\s*initc=.*rgb' "$dump" || { echo "initc lacks rgb: (direct-color init)"; return 1; }
-    grep -qE '^\s*kmous=' "$dump" || { echo "kmous missing (mouse reporting)"; return 1; }
-    local n
-    n="$(grep -cE '^\s*kf[0-9]+=' "$dump")"
-    [[ "$n" -eq 63 ]] || { echo "kf* capability count is $n, expected 63 (kf1..kf63)"; return 1; }
-}
-
 main() {
     local total_t0
     total_t0="$(now_ms)"
-    echo "== ghostty + terminfo checks (STRICT=$STRICT SANDBOX=$SANDBOX) =="
+    echo "== ghostty checks (STRICT=$STRICT SANDBOX=$SANDBOX) =="
 
     run_check ghostty-config-shape "$CONF" chk_shape "$CONF"
     run_check ghostty-known-keys "$CONF" chk_known_keys "$CONF"
@@ -216,28 +173,11 @@ main() {
     run_check ghostty-clipboard-osc52 "$CONF" chk_clipboard_osc52 "$CONF"
     run_check ghostty-inventory "ghostty/**" chk_inventory
 
-    if command -v tic >/dev/null 2>&1 && command -v infocmp >/dev/null 2>&1; then
-        run_check terminfo-compile "$TERMINFO_SRC" chk_terminfo_compile "$TERMINFO_SRC"
-        run_check terminfo-roundtrip "$TERMINFO_SRC" chk_terminfo_roundtrip "$TERMINFO_SRC"
-        run_check terminfo-key-caps "$TERMINFO_SRC" chk_terminfo_key_caps
-    else
-        local reason="tic/infocmp not found; install ncurses to run this check"
-        local names=(terminfo-compile terminfo-roundtrip terminfo-key-caps)
-        local n
-        for n in "${names[@]}"; do
-            if [[ "$STRICT" = "1" ]]; then
-                report FAIL "$n" "$TERMINFO_SRC" "tic/infocmp not found (STRICT=1)" 0
-            else
-                report SKIP "$n" "$TERMINFO_SRC" "$reason" 0
-            fi
-        done
-    fi
-
     if [[ "$SANDBOX" = "1" ]]; then
         sandbox
     fi
 
-    echo "== ghostty + terminfo checks: $PASS_COUNT pass, $FAIL_COUNT fail, $SKIP_COUNT skip ($(( $(now_ms) - total_t0 )) ms) =="
+    echo "== ghostty checks: $PASS_COUNT pass, $FAIL_COUNT fail, $SKIP_COUNT skip ($(( $(now_ms) - total_t0 )) ms) =="
     [[ "$FAIL_COUNT" -eq 0 ]]
 }
 
@@ -252,13 +192,6 @@ expect_fail() {
     else
         report FAIL "sbx-$label" "mktemp-mutation" "NOT caught: mutation still passes" "$(( $(now_ms) - t0 ))"
     fi
-}
-
-rebuild_dump() {
-    rm -rf "$TI1"; mkdir -p "$TI1"
-    tic -o "$TI1" "$1" >/dev/null 2>&1 || return 1
-    TERMINFO="$TI1" infocmp -1 -x xterm-ghostty 2>/dev/null \
-        | grep -v '^#' >"$WORK/rt1"
 }
 
 sandbox() {
@@ -288,20 +221,6 @@ sandbox() {
     cp "$CONF" "$m/noclip.config"
     sed -i '/^clipboard-read =/d' "$m/noclip.config"
     expect_fail clipboard-osc52 chk_clipboard_osc52 "$m/noclip.config"
-
-    cp "$TERMINFO_SRC" "$m/lowcolor.terminfo"
-    sed -i 's/colors#256/colors#8/' "$m/lowcolor.terminfo"
-    rebuild_dump "$m/lowcolor.terminfo" || { echo "lowcolor mutation failed to compile"; }
-    expect_fail terminfo-key-caps-lowcolor chk_terminfo_key_caps
-
-    cp "$TERMINFO_SRC" "$m/nomouse.terminfo"
-    sed -i 's/kmous=\\E\[M, //' "$m/nomouse.terminfo"
-    rebuild_dump "$m/nomouse.terminfo" || { echo "nomouse mutation failed to compile"; }
-    expect_fail terminfo-key-caps-nomouse chk_terminfo_key_caps
-
-    cp "$TERMINFO_SRC" "$m/garbage.terminfo"
-    printf 'not valid terminfo syntax!!!\n' >>"$m/garbage.terminfo"
-    expect_fail terminfo-compile-garbage chk_terminfo_compile "$m/garbage.terminfo"
 }
 
 main "$@"

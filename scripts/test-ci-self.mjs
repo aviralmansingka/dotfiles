@@ -168,7 +168,7 @@ for (const f of runnable) {
 const synthetic = [
   { changed: ["zsh/.zshrc"], entry: "scripts/test-zsh.sh", entryGlobs: ["zsh/**"], job: "scripts" },
   { changed: ["tmux/tmux.conf"], entry: "scripts/test-tmux.sh", entryGlobs: ["tmux/**"], job: "scripts" },
-  { changed: ["ghostty/ghostty.config", "terminfo/xterm-ghostty.terminfo"], entry: "scripts/test-ghostty.sh", entryGlobs: ["ghostty/**", "terminfo/xterm-ghostty.terminfo"], job: "scripts" },
+  { changed: ["ghostty/ghostty.config"], entry: "scripts/test-ghostty.sh", entryGlobs: ["ghostty/**"], job: "scripts" },
   { changed: ["starship/starship.toml"], entry: "scripts/test-config-lint.py", entryGlobs: ["starship/**"], job: "scripts" },
   { changed: ["install.sh", "Brewfile"], entry: "scripts/test-install-smoke.sh", entryGlobs: ["install.sh", "Brewfile"], job: "scripts" },
   { changed: ["nvim/.config/nvim/init.lua"], expect: { nvim: true, scripts: true, nix: true } },

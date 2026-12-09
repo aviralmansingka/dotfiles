@@ -31,10 +31,6 @@ if command -v gh >/dev/null 2>&1; then
     gh extension install dlvhdr/gh-dash 2>/dev/null || true
 fi
 
-echo "==> Installing custom terminfo entries"
-mkdir -p "$HOME/.terminfo"
-tic -x -w "$DOTFILES_DIR/terminfo/xterm-ghostty.terminfo"
-
 echo "==> Installing Neovim plugins via lazy.nvim"
 if command -v nvim >/dev/null 2>&1; then
   echo "    Using nvim at: $(command -v nvim)"

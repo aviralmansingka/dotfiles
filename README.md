@@ -118,7 +118,6 @@ both binaries from the Nix profile.
 | `pi`         | Pi agent config, packages, themes, and messaging daemons                    |
 | `secrets`    | Not linked: sops-encrypted per-host service env files (homelab)             |
 | `tasktrace`  | Not linked: attention-span tracker; built by `nix/pkgs/tasktrace.nix`       |
-| `terminfo`   | Custom terminfo entries                                                     |
 | `tests`      | Not linked: flake stubs for the Nix checks                                  |
 | `tmux`       | Tmux configuration                                                          |
 | `tuicr`      | Terminal pull-request review configuration                                  |
