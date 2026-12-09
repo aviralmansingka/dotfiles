@@ -3,6 +3,7 @@
   pkgs,
   lib,
   rataflowSrc ? null,
+  rexFlake,
   ...
 }:
 
@@ -39,6 +40,7 @@ in
 
 {
   imports = [
+    rexFlake.homeManagerModules.default
     ./sops.nix
     ./links.nix
     ./pi.nix
@@ -120,6 +122,11 @@ in
     programs.home-manager.enable = true;
 
     programs.nix-index.enable = true;
+
+    programs.rex = {
+      enable = true;
+      sshGuard = lib.mkDefault config.programs.ssh.enable;
+    };
 
     assertions = [
       {
