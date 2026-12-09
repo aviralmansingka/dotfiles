@@ -2,7 +2,6 @@
   config,
   lib,
   pkgs,
-  rexFlake,
   ...
 }:
 
@@ -36,10 +35,6 @@ let
   '';
 in
 {
-  imports = [
-    rexFlake.homeManagerModules.default
-  ];
-
   options.fleet.rex = lib.mkOption {
     internal = true;
     readOnly = true;
@@ -53,7 +48,6 @@ in
   };
 
   config = {
-    programs.rex.enable = true;
     programs.ssh.enable = true;
 
     fleet.pi.openGatewayKvPath = "shared/opengateway";
