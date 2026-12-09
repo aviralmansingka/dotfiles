@@ -7,12 +7,6 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import { resolveJiti } from "./test-lib/jiti.mjs";
 
-// stdin-reattach: arms only on a tty stdin, arms once per process, registers
-// a zero-height widget to capture the TUI, and never arms in piped modes.
-// (The full recovery path — reopen, rewire, repaint — is exercised by the
-// repro harness against a real pty, not here: triggering 'end' in-process
-// would attempt real device opens.)
-
 const require = createRequire(import.meta.url);
 const { jitiPath } = resolveJiti();
 const { createJiti } = require(jitiPath);
@@ -32,9 +26,6 @@ const jiti = createJiti(import.meta.url, {
 	},
 });
 
-// Guard under test. REATTACH_GUARD_PATH (unset in normal runs) lets a
-// regression run point this same suite at a modified copy of the guard —
-// used to prove below that the size assertions fail on a stale width.
 const EXT =
 	process.env.REATTACH_GUARD_PATH || new URL("./stdin-reattach.ts", import.meta.url).pathname;
 const ARMED = Symbol.for("pi-extensions/stdin-reattach");
@@ -55,19 +46,6 @@ async function withStdinTTY(tty, fn) {
 	}
 }
 
-// ── Recovery-path stubs ────────────────────────────────────────────────
-// Drives the guard's reattach path (reopen the pane tty, patch the output
-// streams, re-read the winsize) against a fake pty. Only what the guard
-// calls is stubbed:
-//   fs.openSync / fs.closeSync — the reopened slave fds
-//   fs.readlinkSync            — the pane's tty path (ttyName() probes it)
-//   tty.isatty, tty.WriteStream, tty.ReadStream — the fake pty itself
-// The guard imports fs by *name*, and a builtin's named bindings are the
-// originals on node 26 — patching `require("node:fs").openSync` is invisible
-// to it — so the seam is the libuv binding its wrappers call, scoped to the
-// fake path/descriptors so ordinary fs traffic passes through untouched.
-// `tty` is a default import (a plain object), so its properties patch
-// directly. Nothing here opens a real device.
 const fsBinding = process.binding("fs");
 const ttyModule = require("node:tty");
 const FAKE_TTY_PATH = "/dev/ttys999";
@@ -77,15 +55,12 @@ function restoreProp(target, key, descriptor) {
 	else delete target[key];
 }
 
-// `state.size` is what the winsize ioctl answers; a non-zero `state.errno`
-// makes it fail the way libuv reports it (negative): -9 is EBADF.
 async function withReattachedGuard(run) {
 	const state = { size: [40, 24], errno: 0, openFds: [], lines: [] };
 	let nextFd = 41;
 	class FakeWriteStream {
 		constructor(fd) {
 			this.fd = fd;
-			// Exactly the call the guard makes: handle.getWindowSize([c, r]) -> errno.
 			this._handle = {
 				getWindowSize: (winSize) => {
 					if (state.errno !== 0) return state.errno;
@@ -95,7 +70,6 @@ async function withReattachedGuard(run) {
 				},
 			};
 		}
-		// Read once, at construction: the frozen launch size the patch exists for.
 		get columns() {
 			return state.size[0];
 		}
@@ -148,12 +122,9 @@ async function withReattachedGuard(run) {
 	};
 	fsBinding.readlink = (path, encoding) =>
 		path === "/dev/fd/0" ? FAKE_TTY_PATH : saved.bindReadlink(path, encoding);
-	// A stub can otherwise take the whole runner down with it.
 	process.exit = (code) => {
 		throw new Error(`guard called process.exit(${code})`);
 	};
-	// Every guard line lands here: its pre-patch trace on stderr, then the
-	// writes of the streams it patched.
 	process.stderr.write = (chunk) => {
 		state.lines.push({ fd: "stderr", text: String(chunk) });
 		return true;
@@ -164,8 +135,6 @@ async function withReattachedGuard(run) {
 	let forcedRepaints = 0;
 	try {
 		return await withStdinTTY(true, async () => {
-			// Earlier loads leave their own stdin handlers armed; a stale one
-			// would run its recovery (and its exit fallback) on our trigger.
 			process.stdin.removeAllListeners("end");
 			process.stdin.removeAllListeners("close");
 			const mod = await freshLoad();
@@ -190,8 +159,6 @@ async function withReattachedGuard(run) {
 				},
 			};
 			mod.default(pi);
-			// pi-tui repaints on `process.stdout` 'resize' (dist/terminal.js:136),
-			// so this listener is the repaint path a real session would take.
 			process.stdout.on("resize", onResize);
 			process.stdin.emit("end");
 			return await run({ state, emits, repaints: () => forcedRepaints });
@@ -229,17 +196,12 @@ async function withReattachedGuard(run) {
 	}
 }
 
-// The tty-name probe must never throw or block in a non-tty test runner.
 const realReadlink = (await import("node:fs")).readlinkSync;
 
 async function main() {
-	// Baseline listener counts: the runner's own stdin plumbing may hold
-	// listeners of its own (a node-version detail), so the assertions below
-	// measure the load's delta, not an absolute count.
 	const endBase = process.stdin.listenerCount("end");
 	const closeBase = process.stdin.listenerCount("close");
 
-	// 1. Piped stdin: no listeners, no widget.
 	const widgets1 = [];
 	await withStdinTTY(false, async () => {
 		const mod = await freshLoad();
@@ -254,8 +216,6 @@ async function main() {
 	assert.equal(process.stdin.listenerCount("end"), endBase, "piped stdin must not arm end");
 	assert.equal(process.stdin.listenerCount("SIGHUP") > 0, false, "piped stdin must not arm SIGHUP");
 
-	// 2. TTY stdin: arms end/close + SIGHUP, registers the capture widget,
-	//    and the widget factory yields a zero-text component.
 	const widgets2 = [];
 	await withStdinTTY(true, async () => {
 		const mod = await freshLoad();
@@ -275,7 +235,6 @@ async function main() {
 	assert.equal(process.stdin.listenerCount("close"), closeBase + 1, "tty arms one close listener");
 	assert.ok(process.listenerCount("SIGHUP") >= 1, "tty arms SIGHUP handling");
 
-	// 3. Arm-once across reloads.
 	await withStdinTTY(true, async () => {
 		const mod = await jiti.import(EXT);
 		mod.default({ on: () => {} });
@@ -283,10 +242,6 @@ async function main() {
 	assert.equal(process.stdin.listenerCount("end"), endBase + 1, "reload must not double-arm");
 	assert.equal(process.stdin.listenerCount("close"), closeBase + 1, "reload must not double-arm close");
 
-	// 4. Sizes come from the live fd after a reattach: the first read after a
-	//    widen answers 120x30, exactly one `resize` per real change (pi-tui's
-	//    repaint path), and repeated no-op reads emit nothing. The one forced
-	//    repaint is the guard's own requestRender(true) at reattach.
 	await withReattachedGuard(async ({ state, emits, repaints }) => {
 		assert.equal(process.stdout.columns, 40, "reattach keeps the launch columns (40)");
 		assert.equal(process.stdout.rows, 24, "reattach keeps the launch rows (24)");
@@ -294,44 +249,35 @@ async function main() {
 		assert.equal(state.openFds.length, 3, "reattach reopens a write fd, a reader fd and a stderr fd");
 		assert.equal(emits.length, 0, "reattach emits no resize of its own");
 
-		// The widen, with no read in between: the very next read must be 120x30.
 		state.size = [120, 30];
 		assert.equal(process.stdout.columns, 120, "next columns read is the widened 120");
 		assert.equal(process.stdout.rows, 30, "next rows read is the widened 30");
 		assert.equal(emits.length, 1, "one size change -> exactly one resize emit");
 		assert.equal(repaints(), 1, "the widen repaints through resize, not requestRender");
 
-		// Same size: free. No per-frame emit.
 		for (let i = 0; i < 5; i++) {
 			process.stdout.columns;
 			process.stdout.rows;
 		}
 		assert.equal(emits.length, 1, "no-op reads at the same size emit nothing");
 
-		// A second change is a second emit.
 		state.size = [100, 20];
 		assert.equal(process.stdout.columns, 100);
 		assert.equal(process.stdout.rows, 20);
 		assert.equal(emits.length, 2, "second change -> second emit");
 
-		// The SIGWINCH path does the same work when no render is pending.
 		state.size = [140, 40];
 		process.emit("SIGWINCH");
 		assert.equal(process.stdout.columns, 140, "SIGWINCH refreshes the size");
 		assert.equal(emits.length, 3, "SIGWINCH emits once for the change");
 	});
 
-	// 5. Dead fd: the winsize read fails loudly, the last known size is kept
-	//    (so pi-tui never reaches its `COLUMNS || 80` fallback), and repeated
-	//    failed reads stay quiet. The unhandled `write EBADF` this fd produces
-	//    one write later is a known pre-existing defect (judge S03, D1) — it is
-	//    deliberately not asserted here so the suite cannot green-light it.
 	await withReattachedGuard(async ({ state }) => {
 		state.size = [120, 30];
 		assert.equal(process.stdout.columns, 120);
-		process.env.COLUMNS = "999"; // must stay unused
+		process.env.COLUMNS = "999";
 		try {
-			state.errno = -9; // libuv form of EBADF
+			state.errno = -9;
 			for (let i = 0; i < 3; i++) {
 				process.stdout.columns;
 				process.stdout.rows;
@@ -347,7 +293,6 @@ async function main() {
 		}
 	});
 
-	// Leave nothing armed for later suites.
 	process.stdin.removeAllListeners("end");
 	process.stdin.removeAllListeners("close");
 	delete globalThis[ARMED];

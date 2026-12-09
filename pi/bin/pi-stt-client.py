@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Send one audio file to the authenticated Pi STT worker."""
 
 from __future__ import annotations
 

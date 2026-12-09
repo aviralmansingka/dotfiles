@@ -1,5 +1,3 @@
-# ─── IAM Users ────────────────────────────────────────────────────────────────
-
 resource "aws_iam_user" "aviral" {
   name = "aviral"
 
@@ -8,13 +6,9 @@ resource "aws_iam_user" "aviral" {
   }
 }
 
-# ─── IAM Group ────────────────────────────────────────────────────────────────
-
 resource "aws_iam_group" "admin" {
   name = "admin"
 }
-
-# ─── Group Memberships ───────────────────────────────────────────────────────
 
 resource "aws_iam_group_membership" "admin" {
   name  = "admin-group-membership"
@@ -25,14 +19,10 @@ resource "aws_iam_group_membership" "admin" {
   ]
 }
 
-# ─── Group Policy Attachments ────────────────────────────────────────────────
-
 resource "aws_iam_group_policy_attachment" "admin_administrator_access" {
   group      = aws_iam_group.admin.name
   policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
 }
-
-# ─── User Policy Attachments ────────────────────────────────────────────────
 
 resource "aws_iam_user_policy_attachment" "aviral_change_password" {
   user       = aws_iam_user.aviral.name

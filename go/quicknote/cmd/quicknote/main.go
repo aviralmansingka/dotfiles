@@ -57,8 +57,6 @@ UI flags:
 `)
 }
 
-// cmdCapture is the non-interactive path. It never draws, so an agent or a pipe
-// can use it.
 func cmdCapture(args []string) int {
 	fs := flag.NewFlagSet("quicknote", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
@@ -71,7 +69,6 @@ func cmdCapture(args []string) int {
 	}
 	text := strings.Join(fs.Args(), " ")
 	if len(fs.Args()) == 0 && strings.TrimSpace(text) == "" {
-		// A pipe supplies the note; a bare terminal means the human wants the box.
 		if terminal(os.Stdin) {
 			return cmdUIWith(*vault, false, "", false, false, 0, 0)
 		}
@@ -81,7 +78,6 @@ func cmdCapture(args []string) int {
 		}
 		text = string(piped)
 	}
-	// The first line names the note; every line after it is detail.
 	parts := strings.SplitN(strings.ReplaceAll(text, "\r\n", "\n"), "\n", 2)
 	title := strings.TrimSpace(parts[0])
 	body := strings.TrimSpace(*detail)
@@ -121,8 +117,6 @@ func cmdUI(args []string) int {
 	return cmdUIWith(*vault, *dry, *text, *render, *blurred, *width, *height)
 }
 
-// cmdReview is the processing pass: it walks the captures that are due and turns
-// them into atomic notes, snoozes them, or retires them.
 func cmdReview(args []string) int {
 	fs := flag.NewFlagSet("quicknote review", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
@@ -166,8 +160,6 @@ func jsonText(v any) string {
 	return string(b)
 }
 
-// terminal reports whether f is a character device, so the box never opens into
-// a pipe.
 func terminal(f *os.File) bool {
 	info, err := f.Stat()
 	if err != nil {

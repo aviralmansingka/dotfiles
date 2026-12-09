@@ -23,8 +23,6 @@ func (s *App) ready(repo string) ([]mission.Work, error) {
 		if repo != "" && r.Mission.Repo != repo {
 			continue
 		}
-		// A closed mission is retired work: `/cleanup` closed its record, so it
-		// never appears as ready work again.
 		if r.State.Status == closedStatus {
 			continue
 		}
@@ -99,8 +97,6 @@ func (s *App) claim(h, stepID string, rs runSpec) (mission.Claim, error) {
 	if e := s.rebaseline(h); e != nil {
 		return claim, e
 	}
-	// An implementation mission works in its own worktree: the first claim
-	// makes (or adopts) it, so no one prepares it by hand.
 	if r, e := s.load(h); e == nil && rs.Cwd == "" && r.State.Runtime == nil && r.Mission.Kind == "implementation" {
 		if _, e := s.workspace(h, "", "", ""); e != nil {
 			return claim, e
@@ -376,12 +372,7 @@ func (s *App) startAttempt(r *mission.Record, st mission.Step, a mission.Attempt
 	a.Started, a.Updated, a.Machine = mission.Now(), mission.Now(), s.Catalog.Machine()
 	a.SpecHash, a.Artifact, a.Events = r.State.SpecHash, artifact, []mission.Event{}
 	a.Definition = &st
-	// The snapshot stays the step definition alone: the attempt line the
-	// seat reads is rendered from this record, never stored here.
 	a.Brief = assignedBrief(r.Mission, st)
-	// One version event per attempt: the build that claims and the Rex it
-	// runs on, read here so a later reader never has to infer either from
-	// timing.
 	a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "version", At: mission.Now(), Tool: "mission", Summary: versionSummary(rexVersionRead())})
 	r.State.Attempts = append(r.State.Attempts, a)
 	r.State.Active = a.ID

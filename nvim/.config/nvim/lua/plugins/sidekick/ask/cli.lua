@@ -1,5 +1,3 @@
--- nvim/.config/nvim/lua/plugins/sidekick/ask/cli.lua
--- Spawn the pi agent for inline ask/edit prompts and read its final answer.
 local M = {}
 
 local PI_PROVIDER = "fireworks"

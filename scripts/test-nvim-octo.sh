@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# Offline Octo-cluster Neovim regression suite (CI test-surface plan).
-#
 # Paths: nvim/.config/nvim/lua/plugins/octo.lua nvim/.config/nvim/lua/plugins/octo/**
-#
-# Runs the octo specs under `nvim --headless -u NONE` through the shared
-# offline harness (nvim/tests/ci/harness.lua): no plugin bootstrap, no
-# network, no live gh/GitQL, no linked config resolution. Every stub is
-# installed before the module loads (house pattern A7).
-#
-# Dual mode: without nvim the entry SKIPs with a message and exits 0;
-# STRICT=1 turns the missing binary into a FAIL.
-#
-# SLA: the whole entry stays under 60 s and each spec under 5 s.
 
 set -euo pipefail
 
@@ -19,7 +7,6 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/.." && pwd)"
 config_root="$repo_root/nvim/.config/nvim"
 
-# --- nvim discovery: the profile installs nvim, so PATH is the only source
 find_nvim() {
   if command -v nvim >/dev/null 2>&1; then
     command -v nvim
@@ -90,7 +77,6 @@ run_case() {
     echo "--- $label FAILED (exit $rc) ---"
     printf '%s\n' "$out" | tail -n 20
   elif [[ "$out" != *"PASS "* ]]; then
-    # nvim exits 0 even when a luafile chunk errors: require the PASS marker.
     failed=$((failed + 1))
     results+=("FAIL $label (${ms} ms, no PASS marker)")
     echo "--- $label FAILED (no PASS marker; case did not complete) ---"

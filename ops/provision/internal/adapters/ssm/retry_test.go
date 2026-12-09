@@ -10,19 +10,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// These tests cover the defence in depth behind the bootstrap gate: a delivery
-// that fails for a reason another attempt could fix is retried inside a
-// configured window, and every attempt mints its own single-use key.
-//
-// The window exists because the live run of 2026-11-30 did the opposite: three
-// attempts inside a few seconds, all against the same host that was still
-// installing its packages. A slow apt could alone fail a create. Reusing one key
-// across attempts would be worse in the other direction — a host that consumed the
-// key mid-join would answer "key already used" and a joined host would be reported
-// broken — so each attempt mints a fresh key.
-
-// retryFixture is the happy-path fixture with a fake clock and a configurable
-// window, so a ten-minute retry window is asserted in microseconds.
 func retryFixture(t *testing.T, window time.Duration, host *fakeHost) (*fixture, *fakeClock) {
 	t.Helper()
 	f := newFixture(t)
@@ -33,10 +20,6 @@ func retryFixture(t *testing.T, window time.Duration, host *fakeHost) (*fixture,
 	return f, clock
 }
 
-// TestDeliveryRetriesInsideItsWindowWithAFreshKeyEveryTime proves the window: a
-// delivery that keeps failing is attempted again after a growing backoff, each
-// attempt mints its own key and cleans up its own parameter, and the wait stops at
-// the window instead of running forever.
 func TestDeliveryRetriesInsideItsWindowWithAFreshKeyEveryTime(t *testing.T) {
 	t.Parallel()
 	host := newFakeHost(t)
@@ -59,7 +42,6 @@ func TestDeliveryRetriesInsideItsWindowWithAFreshKeyEveryTime(t *testing.T) {
 	if attempts < 2 {
 		t.Fatalf("delivery attempts = %d, want more than one: a transient failure must be retried", attempts)
 	}
-	// The window is the ceiling, and the backoff is exponential from 15 s.
 	elapsed := clock.elapsed()
 	if elapsed > 5*time.Minute {
 		t.Fatalf("retrying lasted %s, past the %s window", elapsed, 5*time.Minute)
@@ -79,8 +61,6 @@ func TestDeliveryRetriesInsideItsWindowWithAFreshKeyEveryTime(t *testing.T) {
 		}
 	}
 
-	// One fresh key per attempt, one parameter per attempt, one deletion per
-	// attempt: nothing is reused and nothing is left behind.
 	if f.minter.MintCount() != attempts {
 		t.Fatalf("mints = %d for %d attempts, want one fresh key per attempt", f.minter.MintCount(), attempts)
 	}
@@ -97,9 +77,6 @@ func TestDeliveryRetriesInsideItsWindowWithAFreshKeyEveryTime(t *testing.T) {
 	}
 }
 
-// TestDeliveryRetryStopsOnSuccess proves the retry does not double a successful
-// delivery: the first attempt fails on the transport, the second joins, and the
-// result is the one the host reported.
 func TestDeliveryRetryStopsOnSuccess(t *testing.T) {
 	t.Parallel()
 	host := newFakeHost(t)
@@ -132,9 +109,6 @@ func TestDeliveryRetryStopsOnSuccess(t *testing.T) {
 	}
 }
 
-// TestDeliveryDoesNotRetryAnIdentityRefusal keeps the window from spending keys on
-// a refusal no retry can change: a node that joined with another tag is reported
-// once, and the window does not re-mint.
 func TestDeliveryDoesNotRetryAnIdentityRefusal(t *testing.T) {
 	t.Parallel()
 	host := newFakeHost(t)

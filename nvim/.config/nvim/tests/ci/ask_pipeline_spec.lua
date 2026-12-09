@@ -1,18 +1,3 @@
--- sidekick/ask/init.lua pipeline spec (offline).
---
--- Drives the real ask/edit lifecycle with stubs at the process boundary
--- only: ui.open_prompt is captured (never opens a float), cli.spawn is
--- replaced (no pi process ever runs), and vim.uv.new_timer is faked so the
--- spinner arms no real timer. Everything between — state, signs, diff
--- parsing, edit_span, apply/reject — runs for real on scratch buffers.
---
--- Race contract pinned here (PR evidence from the feat-hunk session):
---   * a LATE or duplicate callback must not downgrade/remove an entry
---     that already completed (the duplicate-reply race);
---   * EOF/data=nil results fail closed — the entry leaves `pending`, it
---     never waits forever;
---   * a callback for a stale (removed) entry no-ops without error.
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
 local H = dofile(vim.fs.dirname(here) .. "/harness.lua")
@@ -24,13 +9,12 @@ local signs = require("plugins.sidekick.ask.signs")
 local ui = require("plugins.sidekick.ask.ui")
 local cli = require("plugins.sidekick.ask.cli")
 
--- ── stubs ─────────────────────────────────────────────────────────────
-local prompts = {} -- captured open_prompt opts
+local prompts = {}
 local restore_prompt = H.replace(ui, "open_prompt", function(opts)
   prompts[#prompts + 1] = opts
 end)
 
-local spawns = {} -- captured cli.spawn calls
+local spawns = {}
 local restore_spawn = H.replace(cli, "spawn", function(prompt, on_done, opts)
   local kill_log = {}
   local sysobj = {
@@ -54,7 +38,6 @@ end)
 
 local notify_calls, restore_notify = H.capture_notify()
 
--- ── helpers ───────────────────────────────────────────────────────────
 local function fresh_buffer(lines, name)
   local buf = vim.api.nvim_create_buf(false, true)
   if name then
@@ -71,7 +54,6 @@ local function mark_details(buf, id)
   if not pos or pos[1] == nil then
     return nil
   end
-  -- nvim pads sign_text to two display cells; compare the real glyph.
   local sign = ((pos[3] or {}).sign_text or ""):gsub("%s+$", "")
   return { line = pos[1], sign = sign }
 end
@@ -99,7 +81,6 @@ local function count_notify(sub)
   return n
 end
 
---- Run a full ask submission on `buf`; returns the captured spawn call.
 local function submit_ask(buf, question)
   local prompts_before = #prompts
   askmod.ask()
@@ -108,7 +89,6 @@ local function submit_ask(buf, question)
   return spawns[#spawns]
 end
 
---- Run a full edit submission on a NAMED buffer; returns the spawn call.
 local function submit_edit(buf, instruction)
   local prompts_before = #prompts
   askmod.edit()
@@ -122,7 +102,6 @@ local function lines_of(buf)
 end
 
 H.run("ask_pipeline_spec", function()
-  -- ══ 1. ask lifecycle + the duplicate-reply race ══════════════════════
   local buf = fresh_buffer({ "local x = 1", "print(x)" })
   local call = submit_ask(buf, "what does this do?")
 
@@ -145,7 +124,6 @@ H.run("ask_pipeline_spec", function()
   H.eq(entry.sysobj, nil, "sysobj released after completion")
   H.eq(mark_details(buf, entry.extmark_id).sign, "?", "done icon replaces the spinner")
 
-  -- LATE FAILED after done: must NOT downgrade or remove the entry.
   local notify_before = #notify_calls
   call.on_done({ ok = false, err = "late race failure" })
   H.eq(entry.status, "done", "a late FAILED callback does not downgrade a done entry")
@@ -153,18 +131,14 @@ H.run("ask_pipeline_spec", function()
   H.eq(state.entries(buf)[id], entry, "a late FAILED callback does not remove a done entry")
   H.eq(#notify_calls, notify_before, "a late FAILED callback on a done entry stays silent")
 
-  -- duplicate successful reply: equally a no-op
   call.on_done({ ok = true, result = "duplicate reply", duration_ms = 1, tokens = { input = 0, output = 0 } })
   H.eq(entry.answer, "it sets x and prints it", "a duplicate reply does not overwrite the answer")
 
-  -- stale entry (removed elsewhere): callback no-ops without error
   state.remove(buf, id)
   call.on_done({ ok = false, err = "too late" })
   H.eq(state.entries(buf)[id], nil, "a stale callback does not resurrect the entry")
   H.eq(#notify_calls, notify_before, "a stale callback stays silent")
 
-  -- ══ 2. ask fail-closed contract (EOF / data=nil / ambiguous) ════════
-  -- Every terminal shape must leave no pending entry behind.
   local function fail_closed_case(label, result, want_notify)
     local b = fresh_buffer({ "code line" })
     local c = submit_ask(b, "q")
@@ -189,7 +163,6 @@ H.run("ask_pipeline_spec", function()
   fail_closed_case("EOF with no data", { ok = true, result = nil }, "ask: pi: no result data")
   fail_closed_case("failure with no err text", { ok = false }, "ask: pi failed")
 
-  -- ══ 3. edit lifecycle: parse verdicts ═══════════════════════════════
   local ebuf = fresh_buffer({ "one", "two", "three", "four", "five" }, "ask_pipeline_probe.lua")
   local ecall = submit_edit(ebuf, "make it loud")
 
@@ -212,14 +185,12 @@ H.run("ask_pipeline_spec", function()
   H.eq(eentry.added, { "ONE", "TWO" }, "the + lines become the replacement")
   H.eq(mark_details(ebuf, eentry.extmark_id).sign, "±", "edit done icon is ±")
 
-  -- late failed on a done edit: no downgrade either
   local notify_before = #notify_calls
   ecall.on_done({ ok = false, err = "late race failure" })
   H.eq(eentry.status, "done", "a late FAILED callback does not downgrade a done edit entry")
   H.eq(eentry.added, { "ONE", "TWO" }, "the parsed replacement survives a late failure")
   H.eq(#notify_calls, notify_before, "late failure on done edit stays silent")
 
-  -- NOOP verdict
   local nbuf = fresh_buffer({ "stay" }, "noop_probe.lua")
   local ncall = submit_edit(nbuf, "change nothing")
   local _, nentry = sole_entry(nbuf)
@@ -227,18 +198,16 @@ H.run("ask_pipeline_spec", function()
   H.eq(nentry.status, "done", "NOOP completes the entry")
   H.eq(nentry.added, {}, "NOOP parses to an empty replacement")
   H.truthy(count_notify("edit: model returned NOOP") >= 1, "NOOP notifies the user once")
-  askmod.apply_line() -- cursor is still on the anchored line
+  askmod.apply_line()
   H.eq(lines_of(nbuf), { "stay" }, "applying a NOOP writes nothing")
   H.eq(next(state.entries(nbuf)), nil, "apply removes the NOOP entry")
 
-  -- unparseable reply: fail closed with the parse error
   local pbuf = fresh_buffer({ "keep" }, "parse_probe.lua")
   local pcall = submit_edit(pbuf, "do a thing")
   pcall.on_done({ ok = true, result = "I would rather explain than edit." })
   H.eq(next(state.entries(pbuf)), nil, "an unparseable reply removes the entry")
   H.truthy(count_notify("no diff or NOOP found") >= 1, "the parse error surfaces via notify")
 
-  -- EOF/data=nil on the edit path: fail closed too
   local e2buf = fresh_buffer({ "keep" }, "eof_probe.lua")
   local e2call = submit_edit(e2buf, "edit it")
   local notify_e2 = #notify_calls
@@ -246,7 +215,6 @@ H.run("ask_pipeline_spec", function()
   H.eq(next(state.entries(e2buf)), nil, "an EOF edit reply leaves no pending entry")
   H.truthy(#notify_calls > notify_e2, "the EOF edit reply surfaces an error")
 
-  -- ══ 4. edit_span recomputes from live extmarks ══════════════════════
   local edit_span = H.upvalue(askmod.apply_line, "edit_span")
   local sbuf = fresh_buffer({ "a", "b", "c", "d", "e", "f" })
   local anchor = vim.api.nvim_buf_set_extmark(sbuf, signs.ns, 2, 0, {})
@@ -254,17 +222,16 @@ H.run("ask_pipeline_spec", function()
   local r2 = vim.api.nvim_buf_set_extmark(sbuf, signs.ns, 4, 0, {})
   local sentry = { kind = "range", mode = "edit", extmark_id = anchor, range_extmarks = { r1, r2 } }
   H.eq({ edit_span(sbuf, sentry) }, { 2, 4 }, "span reads the live extmark positions")
-  vim.api.nvim_buf_set_lines(sbuf, 0, 0, false, { "x", "y" }) -- edit ABOVE the block
+  vim.api.nvim_buf_set_lines(sbuf, 0, 0, false, { "x", "y" })
   H.eq({ edit_span(sbuf, sentry) }, { 4, 6 }, "span follows the extmarks after an edit above")
   vim.api.nvim_buf_del_extmark(sbuf, signs.ns, anchor)
   H.eq({ edit_span(sbuf, sentry) }, { nil, nil }, "a deleted anchor yields no span")
 
-  -- ══ 5. apply_line writes the drifted span exactly once ══════════════
   local abuf = fresh_buffer({ "one", "two", "three", "four", "five" }, "apply_probe.lua")
   local acall = submit_edit(abuf, "make it loud")
   local _, aentry = sole_entry(abuf)
   acall.on_done({ ok = true, result = good_diff, duration_ms = 2 })
-  vim.api.nvim_buf_set_lines(abuf, 0, 0, false, { "x", "y" }) -- drift the block down by 2
+  vim.api.nvim_buf_set_lines(abuf, 0, 0, false, { "x", "y" })
 
   local writes = {}
   local real_setlines = vim.api.nvim_buf_set_lines
@@ -275,7 +242,7 @@ H.run("ask_pipeline_spec", function()
     return real_setlines(b, s, e, strict, repl)
   end)
 
-  vim.api.nvim_win_set_cursor(0, { 3, 0 }) -- 0-based line 2 = drifted block start
+  vim.api.nvim_win_set_cursor(0, { 3, 0 })
   askmod.apply_line()
   restore_setlines()
 
@@ -288,7 +255,6 @@ H.run("ask_pipeline_spec", function()
     H.eq(mark_details(abuf, rid), nil, "apply clears the range bar")
   end
 
-  -- guards: pending entry / no entry
   local gbuf = fresh_buffer({ "wait" }, "guard_probe.lua")
   local gcall = submit_edit(gbuf, "slow edit")
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
@@ -303,7 +269,6 @@ H.run("ask_pipeline_spec", function()
   askmod.apply_line()
   H.truthy(count_notify("no diff on this line") >= 1, "apply with no entry warns the user")
 
-  -- ══ 6. reject_line kills the running process ════════════════════════
   local rbuf = fresh_buffer({ "reject me" }, "reject_probe.lua")
   local rcall = submit_edit(rbuf, "edit that will be rejected")
   local _, rentry = sole_entry(rbuf)
@@ -318,7 +283,6 @@ H.run("ask_pipeline_spec", function()
   askmod.reject_line()
   H.truthy(count_notify("no diff on this line") >= 1, "reject with no entry warns the user")
 
-  -- ══ 7. clear_line and yank_line ═════════════════════════════════════
   local cbuf = fresh_buffer({ "clear me" })
   local ccall = submit_ask(cbuf, "clear question")
   local _, centry = sole_entry(cbuf)
@@ -336,15 +300,12 @@ H.run("ask_pipeline_spec", function()
   H.truthy(count_notify("answer yanked") >= 1, "yank_line reports the yank")
   local _, yentry = sole_entry(ybuf)
   H.eq(yentry.answer, "yanked answer", "yank_line keeps the entry (repeatable)")
-  -- yank with nothing done: warns instead of erroring
   local y2 = fresh_buffer({ "no answer" })
   submit_ask(y2, "pending question")
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
   askmod.yank_line()
   H.truthy(count_notify("no answer on this line") >= 1, "yank without an answer warns")
 
-  -- ══ 8. setup wiring: autocmds + buffer-wipe cleanup ═════════════════
-  -- setup ran the highlight definitions (signs.setup_highlights)
   H.eq(vim.fn.hlexists("SidekickAskSign"), 1, "ask sign highlight is defined")
   H.eq(vim.fn.hlexists("SidekickEditSign"), 1, "edit sign highlight is defined")
   H.eq(vim.fn.hlexists("SidekickEditRange"), 1, "edit range highlight is defined")
@@ -363,7 +324,6 @@ H.run("ask_pipeline_spec", function()
   H.eq(wcall.kill_log, { "sigterm" }, "wiping the buffer sigterms its sysobj")
   H.eq(state.state[wbuf], nil, "wiping the buffer clears its anchor table")
 
-  -- restore the stubbed boundaries
   restore_prompt()
   restore_spawn()
   restore_timer()

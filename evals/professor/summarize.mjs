@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// evals/professor/summarize.mjs — table of scores for a set of runs.
-//
-// Usage: summarize.mjs evals/professor/runs/<dir> ...
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

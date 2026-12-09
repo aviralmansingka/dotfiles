@@ -1,17 +1,3 @@
-// cdp.ts browser resolution: CHROME_PATH before the fixed path list
-// (nix-common-core S06). Run either way:
-//
-//   node pi/.pi/agent/extensions/chrome/cdp.test.mjs   (CI's glob runner)
-//   node --test pi/.pi/agent/extensions/chrome/         (the step's check)
-//
-// `node --test <dir>` loads the directory as a module, so chrome/package.json
-// names this file as its `main`; Pi itself reads that package.json's
-// `pi.extensions` (./index.ts) and never `main`.
-//
-// cdp.ts is loaded through jiti when one resolves (test-lib/jiti.mjs: JITI_PATH,
-// NODE_PATH, Pi's install), else through Node's own type stripping (Node
-// 22.18+). No top-level await: `node --test <dir>` require()s this file.
-
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -40,7 +26,6 @@ function loadCdp() {
 }
 
 const LINUX_HOME = "/home/agent";
-// exists() over a fixed set of paths, recording every probe.
 const fs = (...present) => {
 	const probed = [];
 	const set = new Set(present);
@@ -51,7 +36,6 @@ test("CHROME_PATH wins over the fixed list when it exists", async () => {
 	const { resolveBinary, fixedPaths } = await loadCdp();
 	const list = fixedPaths("linux", LINUX_HOME);
 	const nixChromium = "/nix/store/0000000000000000000000000000000-chromium-156/bin/chromium";
-	// Every fixed path exists too: CHROME_PATH must still be chosen, before any is probed.
 	const f = fs(nixChromium, ...list);
 	const got = resolveBinary({ env: { CHROME_PATH: nixChromium }, exists: f.exists, platform: "linux", home: LINUX_HOME });
 	assert.equal(got, nixChromium);
@@ -71,11 +55,9 @@ test("CHROME_PATH wins on macOS too (the Chrome app binary)", async () => {
 test("no CHROME_PATH: the first fixed path that exists", async () => {
 	const { resolveBinary, fixedPaths } = await loadCdp();
 	const list = fixedPaths("linux", LINUX_HOME);
-	// Only the third and the last entries exist: the third is first in list order.
 	const f = fs(list[2], list[list.length - 1]);
 	assert.equal(resolveBinary({ env: {}, exists: f.exists, platform: "linux", home: LINUX_HOME }), list[2]);
 	assert.deepEqual(f.probed, list.slice(0, 3), "the list is probed in order and stops at the first hit");
-	// An empty CHROME_PATH is no CHROME_PATH.
 	const g = fs(list[0]);
 	assert.equal(resolveBinary({ env: { CHROME_PATH: "" }, exists: g.exists, platform: "linux", home: LINUX_HOME }), list[0]);
 	assert.deepEqual(g.probed, [list[0]]);
@@ -88,7 +70,6 @@ test("a CHROME_PATH that names no file falls back to the fixed list", async () =
 	const f = fs(list[1]);
 	assert.equal(resolveBinary({ env: { CHROME_PATH: stale }, exists: f.exists, platform: "linux", home: LINUX_HOME }), list[1]);
 	assert.deepEqual(f.probed, [stale, list[0], list[1]], "CHROME_PATH first, then the list in order");
-	// Nothing anywhere: null, not the stale CHROME_PATH.
 	const g = fs();
 	assert.equal(resolveBinary({ env: { CHROME_PATH: stale }, exists: g.exists, platform: "linux", home: LINUX_HOME }), null);
 });

@@ -1,10 +1,4 @@
 #!/home/avirus/.local/share/pi-telegram-voice/.venv/bin/python
-"""Transcribe Telegram voice notes for pi-telegram-daemon.
-
-This script is intentionally small and dependency-light. It uses faster-whisper
-from a dedicated venv under ~/.local/share/pi-telegram-voice and prints only the
-transcript to stdout so the Telegram bridge can pass it to Pi.
-"""
 
 from __future__ import annotations
 
@@ -23,8 +17,6 @@ def transcribe_once(audio_path: Path, *, model_name: str, device: str, compute_t
         vad_filter=True,
         beam_size=5,
     )
-    # faster-whisper does most of the actual inference while this generator is
-    # consumed, so CUDA failures can happen here rather than during model init.
     return " ".join(segment.text.strip() for segment in segments if segment.text.strip()).strip()
 
 

@@ -1,11 +1,3 @@
--- sidekick/ask/state.lua anchor table spec (offline).
---
--- Covers: add/remove/entries lifecycle, find_at anchor math with a stubbed
--- nvim_buf_get_extmark_by_id (line + range boundaries), anchor drift
--- detection (a deleted extmark removes the entry — real nvim returns {}
--- for a deleted mark, both against the real API and the stub), and
--- cleanup_buffer/cleanup_all killing sysobj processes (the orphan class).
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
 local H = dofile(vim.fs.dirname(here) .. "/harness.lua")
@@ -34,7 +26,6 @@ local function fake_sysobj(log)
 end
 
 H.run("ask_state_spec", function()
-  -- ── add / entries / remove lifecycle ────────────────────────────────
   local buf = fresh_buffer({ "one", "two", "three", "four", "five", "six", "seven" })
   local e1 = { kind = "line", mode = "ask", extmark_id = 501, question = "q1", status = "pending" }
   local id1 = state.add(buf, e1)
@@ -52,19 +43,15 @@ H.run("ask_state_spec", function()
   state.remove(buf, id2)
   H.eq(state.state[buf], nil, "removing the last entry clears the buffer key")
   H.eq(state.by_extmark[buf], nil, "by_extmark buffer key cleared too")
-  state.remove(buf, 9999) -- unknown anchor: must not error
-  state.remove(424242, 1) -- unknown buffer: must not error
+  state.remove(buf, 9999)
+  state.remove(424242, 1)
 
-  -- ── find_at anchor math with a stubbed extmark reader ───────────────
-  -- Synthetic buffer id 9001; extmark positions served from a map so the
-  -- boundary math is exact. Unknown/deleted marks return {} (the real
-  -- nvim_buf_get_extmark_by_id return for a deleted mark).
   local SYN = 9001
   local positions = {
-    [101] = { 5, 0 }, -- line-kind anchor
-    [201] = { 10, 0 }, -- range-kind anchor
+    [101] = { 5, 0 },
+    [201] = { 10, 0 },
     [202] = { 11, 0 },
-    [203] = { 12, 0 }, -- last range extmark
+    [203] = { 12, 0 },
   }
   local restore_get = H.replace(vim.api, "nvim_buf_get_extmark_by_id", function(b, _, mark, _)
     if b ~= SYN then
@@ -95,10 +82,8 @@ H.run("ask_state_spec", function()
   end
   H.eq(first_id(state.find_at(SYN, 9, ns)), nil, "line above the range does not match")
   H.eq(first_id(state.find_at(SYN, 13, ns)), nil, "line below the range does not match")
-  -- the line-kind entry is still found independently
   H.eq(first_id(state.find_at(SYN, 5, ns)), line_id, "entries do not shadow each other")
 
-  -- ── anchor drift: a deleted anchor extmark removes the entry ────────
   positions[101] = nil
   H.eq(first_id(state.find_at(SYN, 5, ns)), nil, "a drifted anchor no longer matches")
   H.eq(state.entries(SYN)[line_id], nil, "the drifted entry was removed by find_at")
@@ -106,7 +91,6 @@ H.run("ask_state_spec", function()
 
   restore_get()
 
-  -- ── drift against the REAL nvim api ─────────────────────────────────
   local buf2 = fresh_buffer({ "a", "b", "c" })
   local mark = vim.api.nvim_buf_set_extmark(buf2, ns, 1, 0, {})
   local real_entry = { kind = "line", mode = "ask", extmark_id = mark, status = "pending" }
@@ -116,7 +100,6 @@ H.run("ask_state_spec", function()
   H.eq(first_id(state.find_at(buf2, 1, ns)), nil, "deleted real extmark no longer matches")
   H.eq(state.entries(buf2)[real_id], nil, "deleted real extmark removed its entry (drift)")
 
-  -- ── cleanup_buffer kills sysobj processes (orphan class) ────────────
   local kill_log = {}
   local p1 = fake_sysobj(kill_log)
   local p2 = fake_sysobj(kill_log)
@@ -127,10 +110,9 @@ H.run("ask_state_spec", function()
   H.eq(kill_log, { "sigterm", "sigterm" }, "cleanup_buffer sigterms every sysobj")
   H.eq(state.state[cbuf], nil, "cleanup_buffer clears the anchor table")
   H.eq(state.by_extmark[cbuf], nil, "cleanup_buffer clears by_extmark")
-  state.cleanup_buffer(cbuf) -- idempotent on an already-clean buffer
-  state.cleanup_buffer(555555) -- unknown buffer: must not error
+  state.cleanup_buffer(cbuf)
+  state.cleanup_buffer(555555)
 
-  -- a sysobj whose kill() throws must not abort cleanup of the rest
   local kill_log2 = {}
   local bad = { kill = function() error("already dead") end }
   local good = fake_sysobj(kill_log2)
@@ -141,7 +123,6 @@ H.run("ask_state_spec", function()
   H.eq(kill_log2, { "sigterm" }, "a throwing sysobj kill is isolated via pcall")
   H.eq(state.state[cbuf2], nil, "cleanup completes despite a throwing kill")
 
-  -- ── cleanup_all sweeps every buffer ─────────────────────────────────
   local kill_log3 = {}
   local b1 = fresh_buffer({ "x" })
   local b2 = fresh_buffer({ "x" })

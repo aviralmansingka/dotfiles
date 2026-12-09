@@ -1,7 +1,3 @@
-// Package main records fleeting notes into the vault.
-//
-// One binary, two audiences: a plain capture for agents and pipes, and a small
-// Charm UI for the human capture box.
 package main
 
 import (
@@ -14,14 +10,11 @@ import (
 	"unicode"
 )
 
-// Entry is one capture, before it becomes a note. The title names the file; the
-// body is the optional detail the second input collects.
 type Entry struct {
 	Title string
 	Body  string
 }
 
-// Result is what a capture reports, in both plain and JSON form.
 type Result struct {
 	OK        bool   `json:"ok"`
 	Path      string `json:"path"`
@@ -32,13 +25,8 @@ type Result struct {
 	DryRun    bool   `json:"dry_run,omitempty"`
 }
 
-// fleetingTag is the note type. The system keeps four tags and no folders, so a
-// capture only ever claims this one.
 const fleetingTag = "fleeting"
 
-// noteBody is the note: the type tag in frontmatter, then a callout holding the
-// thought in the words it was captured with, so the original survives any later
-// rewrite into an atomic note.
 func noteBody(slug, title, detail string, captured time.Time) string {
 	var quoted strings.Builder
 	fmt.Fprintf(&quoted, "> [!FLEETING] %s", strings.TrimSpace(title))
@@ -49,7 +37,6 @@ func noteBody(slug, title, detail string, captured time.Time) string {
 		"]\ncaptured: " + captured.Format(time.RFC3339) + "\n---\n\n" + quoted.String() + "\n"
 }
 
-// quoteLines splits detail into the lines a callout can hold.
 func quoteLines(detail string) []string {
 	var out []string
 	for _, line := range strings.Split(strings.ReplaceAll(detail, "\r\n", "\n"), "\n") {
@@ -60,8 +47,6 @@ func quoteLines(detail string) []string {
 	return out
 }
 
-// slug turns the thought into its filename. The name is identity here, so it
-// stays human readable: the first words of the thought, kebab-cased.
 func slug(text string) string {
 	var words []string
 	var word strings.Builder
@@ -83,8 +68,6 @@ func slug(text string) string {
 	}
 	flush()
 	name := strings.Join(words, "-")
-	// Long thoughts keep the words up to the last whole one that fits, so the
-	// name stays a readable summary instead of a cut-off phrase.
 	if len(name) > 60 {
 		name = strings.Trim(name[:60], "-")
 		if i := strings.LastIndex(name, "-"); i > 0 {
@@ -97,8 +80,6 @@ func slug(text string) string {
 	return name
 }
 
-// vaultDir resolves the vault root: the flag wins, then the environment, then
-// the usual ~/vault.
 func vaultDir(flagValue string) string {
 	if flagValue != "" {
 		return flagValue
@@ -115,7 +96,6 @@ func vaultDir(flagValue string) string {
 	return filepath.Join(home, "vault")
 }
 
-// relPath shortens a path under the home directory for display.
 func relPath(path string) string {
 	home, err := os.UserHomeDir()
 	if err == nil && strings.HasPrefix(path, home+string(os.PathSeparator)) {
@@ -124,14 +104,10 @@ func relPath(path string) string {
 	return path
 }
 
-// noteFile is where a capture lands: one note per thought, named after it.
 func noteFile(vault string, e Entry) string {
 	return filepath.Join(vault, "0_inbox", fleetingTag, slug(e.Title)+".md")
 }
 
-// Append writes one note and reports where it went. Capturing the same thought
-// twice returns the first note instead of a second copy; a different thought
-// that slugs the same way gets a numbered sibling.
 func Append(vault string, e Entry, dry bool) (Result, error) {
 	title := strings.TrimSpace(e.Title)
 	if title == "" {
@@ -140,8 +116,6 @@ func Append(vault string, e Entry, dry bool) (Result, error) {
 	path := noteFile(vault, e)
 	res := Result{OK: true, Path: path, Title: title, Created: true, DryRun: dry}
 
-	// The capture time is the note's own, so a later snooze rewrite cannot make
-	// an old thought look new.
 	body := noteBody(slug(title), title, e.Body, time.Now())
 	for i := 2; ; i++ {
 		existing, err := os.ReadFile(path)
@@ -151,8 +125,6 @@ func Append(vault string, e Entry, dry bool) (Result, error) {
 		if err != nil {
 			return res, err
 		}
-		// The same callout means the same thought. New detail still belongs in
-		// that note, so it is appended rather than dropped.
 		if strings.Contains(string(existing), "> [!FLEETING] "+title) {
 			res.Created = false
 			res.Duplicate = true
@@ -177,7 +149,6 @@ func Append(vault string, e Entry, dry bool) (Result, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return res, err
 	}
-	// O_EXCL keeps a race from overwriting a note that appeared meanwhile.
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
 		return res, err
@@ -189,7 +160,6 @@ func Append(vault string, e Entry, dry bool) (Result, error) {
 	return res, nil
 }
 
-// appendLines adds detail lines to an existing note's callout.
 func appendLines(path string, lines []string) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {

@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Structural check for the cloud-lab runbook task.
-#
-# The brief names the sections; this asserts they exist, that the schema draft
-# covers the --config surface, that quoted commands look runnable, and that no
-# secret material landed in docs.
 set -uo pipefail
 root=$(git rev-parse --show-toplevel) || exit 1
 cd "$root" || exit 1

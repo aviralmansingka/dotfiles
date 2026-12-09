@@ -23,7 +23,6 @@ return {
           filename_first = true,
         },
       },
-      -- Configure layout similar to Telescope's horizontal layout
       layout = {
         preset = "telescope",
         cycle = true,
@@ -45,7 +44,6 @@ return {
     },
   },
   keys = {
-    -- Find Project functionality
     {
       "<leader>fp",
       function()

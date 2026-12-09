@@ -8,10 +8,8 @@ import (
 
 var slugRE = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
-// ValidSlug reports whether one repository or mission slug is well formed.
 func ValidSlug(s string) bool { return len(s) >= 3 && len(s) <= 64 && slugRE.MatchString(s) }
 
-// SplitHandle splits a qualified REPO/SLUG handle.
 func SplitHandle(h string) (string, string, error) {
 	p := strings.Split(h, "/")
 	if len(p) != 2 || !ValidSlug(p[0]) || !ValidSlug(p[1]) {
@@ -20,14 +18,8 @@ func SplitHandle(h string) (string, string, error) {
 	return p[0], p[1], nil
 }
 
-// MissionBranch is the branch a mission owns. Slugs are validated as
-// [a-z0-9]+(-[a-z0-9]+)*, so the name is a legal ref component; the core still
-// has the catalog confirm it with Git, because the branch name is a durable,
-// user-visible identity that other tooling matches on.
 func MissionBranch(slug string) string { return "mission/" + slug }
 
-// Validate is the mission definition policy: every stored mission, and every
-// mission about to be written, must still satisfy it.
 func Validate(m Mission) error {
 	if !ValidSlug(m.Repo) || !ValidSlug(m.Slug) {
 		return Problem("invalid_slug", "repository and mission slugs must be 3–64 lowercase letters/digits/hyphens")
@@ -74,28 +66,22 @@ func Validate(m Mission) error {
 	return nil
 }
 
-// CheckPreset is one registered check the CLI offers by name.
 type CheckPreset struct {
 	Name        string `json:"name"`
 	Version     string `json:"version"`
 	Description string `json:"description"`
 }
 
-// CmdCheckPrefix marks a preset that carries its own command, so its name is
-// data, not a catalog entry.
 const CmdCheckPrefix = "cmd:"
 
 const AdvisoryCheckPrefix = "advisory:"
 
 func Advisory(name string) (string, bool) { return strings.CutPrefix(name, AdvisoryCheckPrefix) }
 
-// CheckCatalog is every check a mission may name.
 func CheckCatalog() []CheckPreset {
 	return []CheckPreset{{CheckNonemptyArtifact, "1", "Required: a nonempty UTF-8 result, limited to 16 MiB"}, {CheckJSONValid, "1", "Parse the result as exactly one JSON value"}, {CheckGoTest, "1", "Run go test ./... in the Go module under the attempt checkout, with a two-minute deadline"}, {CmdCheckPrefix + "<shell command>", "1", "Run the shell command in the attempt checkout, with a two-minute deadline"}, {AdvisoryCheckPrefix + "<check>", "1", "Run the check and record its verdict and log, but never block the step"}}
 }
 
-// KnownCheck reports whether one step check names a registered preset or
-// carries a shell command.
 func KnownCheck(name string) bool {
 	if inner, ok := Advisory(name); ok {
 		return !strings.HasPrefix(inner, AdvisoryCheckPrefix) && KnownCheck(inner)
@@ -111,8 +97,6 @@ func KnownCheck(name string) bool {
 	return false
 }
 
-// VerificationSummary renders one check run as the line the ledger, the
-// attempt note, and the refusal message all show.
 func VerificationSummary(v Verification) string {
 	required, advisory := []string{}, []string{}
 	for _, r := range v.Results {

@@ -66,8 +66,6 @@ func status(s string) string {
 	return paint(c, strings.ToUpper(s))
 }
 
-// fitLines clips every rendered line to a column budget, so a panel body never
-// wraps into a second row and never pushes the frame past the terminal.
 func fitLines(s string, n int) string {
 	if n < 1 {
 		return s
@@ -80,20 +78,10 @@ func fitLines(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-// panel draws a bordered box of an exact size. Callers pass the box size, not
-// the text size: the border and the padding are inside w and h. Rows are spent
-// bottom-up, so a short box drops its blank line before its title and its title
-// before the bottom border. A tall box keeps the title, one blank, then as much
-// body as fits. The box is exactly w by h in every case.
 func panel(w, h int, title, body string) string { return panelFocus(w, h, title, body, true) }
 
-// panelFocus draws the same box and says whether it owns the keys. The focused
-// box carries an aqua title and border; the idle box stays muted, so tab shows
-// where j/k and pgup/pgdown land without a second legend row.
 func panelFocus(w, h int, title, body string, focused bool) string {
 	if w < 8 || h < 4 {
-		// Too short for a border and padding: keep the exact height anyway, so the
-		// caller's row budget still holds.
 		lines := strings.Split(fitLines(body, max(1, w)), "\n")
 		if len(lines) > h {
 			lines = lines[:max(0, h)]
@@ -107,13 +95,11 @@ func panelFocus(w, h int, title, body string, focused bool) string {
 		}
 		return strings.Join(lines, "\n")
 	}
-	// A six-row box is the smallest that holds a border, the padding, and a line
-	// of body. Below that, drop the padding before the border.
 	pad := 1
 	if h < 6 {
 		pad = 0
 	}
-	content := max(0, h-2-2*pad) // rows inside the border and padding
+	content := max(0, h-2-2*pad)
 	lines := strings.Split(fitLines(body, max(1, w-4)), "\n")
 	titleInk, border := muted, edge
 	if focused {
@@ -135,8 +121,6 @@ func panelFocus(w, h int, title, body string, focused bool) string {
 }
 func heading(s string) string { return lg.NewStyle().Bold(true).Foreground(ink).Render(s) }
 
-// launchColor paints a launch state: waiting is yellow, a started mission is
-// aqua, and a refusal is orange.
 func launchColor(state string) color.Color {
 	switch state {
 	case launchStarted:
@@ -147,42 +131,31 @@ func launchColor(state string) color.Color {
 	return yellow
 }
 
-// marker is the two-column selection bar. The block glyph measures two columns,
-// and the list keeps its column by joining rows, never trimming them.
 func marker() string { return paint(aqua, "▌ ") }
 
-// selectedTitle paints the focused row's title: same weight, aqua instead of ink,
-// so the eye lands on the bar and the title together.
 func selectedTitle(s string) string {
 	return lg.NewStyle().Bold(true).Foreground(aqua).Render(s)
 }
 
 const (
-	// minCols is the width floor. Below it the desk stops being readable.
 	minCols   = 48
 	minRows   = 12
-	wideDesk  = 110 // a second column fits beside the form
-	splitDesk = 94  // the mission list fits beside the detail panel
+	wideDesk  = 110
+	splitDesk = 94
 )
 
-// frameSize is the footprint the desk paints: the whole terminal, held to the
-// 48-column floor and a 12-row floor.
 func (m *desk) frameSize() (int, int) { return max(minCols, m.width), max(minRows, m.height) }
 
-// innerSize is the content box inside the outer frame padding: two columns on
-// each side. The frame claims every terminal row, so the height is unchanged.
 func (m *desk) innerSize() (int, int) {
 	w, h := m.frameSize()
 	return w - 4, h
 }
 
-// pageStep scrolls half the visible body at a time.
 func (m *desk) pageStep() int {
 	_, h := m.innerSize()
 	return max(4, h/2)
 }
 
-// formLeftWidth is the form panel width for a content box that wide.
 func (m *desk) formLeftWidth(w int) int {
 	if w < wideDesk {
 		return w
@@ -190,29 +163,18 @@ func (m *desk) formLeftWidth(w int) int {
 	return min(76, max(40, w*56/100))
 }
 
-// formWidth sizes the Huh form to the panel it is drawn in.
 func (m *desk) formWidth() int {
 	w, _ := m.innerSize()
 	return max(24, m.formLeftWidth(w)-6)
 }
 
-// bodyHeight is the rows the body panels get. The frame is header rows, one
-// blank, the panels, one deliberate blank, then the footer rows. The panels
-// therefore reach the separator above the footer, and the legend is the last row.
 func (m *desk) bodyHeight() int {
 	w, h := m.innerSize()
-	// One row is the least the frame can give the panels without pushing the
-	// footer past the last row; the header, both separators, and the footer rows
-	// are already spent above.
 	return max(1, h-len(m.headerLines(w))-len(m.footerLines(w))-2)
 }
 
-// formHeight is the rows the Huh form may use inside its panel: the border, the
-// padding, the hint line, and the form help line are already spent.
 func (m *desk) formHeight() int { return max(4, m.bodyHeight()-9) }
 
-// sizeForm gives the form the current panel width and height. Huh keeps its
-// first window size, so every resize reapplies both.
 func (m *desk) sizeForm() {
 	if m.form == nil {
 		return
@@ -222,18 +184,11 @@ func (m *desk) sizeForm() {
 	_, _ = m.form.Update(tea.WindowSizeMsg{Width: m.formWidth(), Height: m.formHeight()})
 }
 
-// deskFilter is one state the mission list can be narrowed to: the list pane's
-// tabs. [ and ] walk them in order while the list owns the keys, and the cycle
-// wraps, so every state is one key away from every other.
 type deskFilter struct {
 	Label string
 	Match func(mission.Record) bool
 }
 
-// deskFilters is the whole lane: five state groups the human acts on, in the
-// order the desk opens and cycles. The first entry is the opening filter, so a
-// desk left alone shows the work that is moving. There is no ALL tab: every
-// entry narrows the list, and DONE is one key away at the end of the cycle.
 var deskFilters = []deskFilter{
 	{Label: "ACTIVE", Match: func(r mission.Record) bool { return r.State.Status == "running" }},
 	{Label: "YOURS", Match: func(r mission.Record) bool { return r.State.Status == "waiting" || r.State.Status == "review" }},
@@ -242,9 +197,6 @@ var deskFilters = []deskFilter{
 	{Label: "DONE", Match: func(r mission.Record) bool { return r.State.Status == "done" || r.State.Status == closedStatus }},
 }
 
-// filterRecords keeps the missions one filter names, in vault order. Every
-// index filters: an index outside the lane falls back to the first entry, so no
-// caller can widen the list by accident.
 func filterRecords(records []mission.Record, index int) []mission.Record {
 	if index < 0 || index >= len(deskFilters) {
 		index = 0
@@ -259,8 +211,6 @@ func filterRecords(records []mission.Record, index int) []mission.Record {
 	return out
 }
 
-// filterIndex resolves a filter label, for the render command and its usage
-// error.
 func filterIndex(label string) (int, bool) {
 	for i, f := range deskFilters {
 		if strings.EqualFold(f.Label, label) {
@@ -270,7 +220,6 @@ func filterIndex(label string) (int, bool) {
 	return 0, false
 }
 
-// filterLabels lists every filter label once, in cycle order.
 func filterLabels() string {
 	labels := make([]string, 0, len(deskFilters))
 	for _, f := range deskFilters {
@@ -290,10 +239,10 @@ type draft struct {
 type desk struct {
 	store                        *App
 	records                      []mission.Record
-	view                         []mission.Record // records that pass the filter
+	view                         []mission.Record
 	selected, tab, width, height int
-	filter                       int // index into deskFilters
-	focus                        int // 0 the mission list owns the keys, 1 the details
+	filter                       int
+	focus                        int
 	scroll                       int
 	err                          error
 	notice                       string
@@ -316,7 +265,6 @@ func newDesk(s *App) *desk {
 	return &desk{store: s, width: 128, height: 42, launchDir: launchStateDir(), launches: map[string]Launch{}}
 }
 
-// current is the selected mission inside the active filter.
 func (m *desk) current() (mission.Record, bool) {
 	if m.selected < 0 || m.selected >= len(m.view) {
 		return mission.Record{}, false
@@ -324,8 +272,6 @@ func (m *desk) current() (mission.Record, bool) {
 	return m.view[m.selected], true
 }
 
-// setFilter narrows the list to one state and puts the selection back on its
-// first row, so a filter never leaves the marker on a hidden mission.
 func (m *desk) setFilter(index int) {
 	if index < 0 || index >= len(deskFilters) {
 		index = 0
@@ -335,7 +281,6 @@ func (m *desk) setFilter(index int) {
 	m.selected, m.selectedStep, m.scroll = 0, 0, 0
 }
 
-// cycleFilter walks the filters, wrapping at either end.
 func (m *desk) cycleFilter(step int) {
 	m.setFilter((m.filter + step + len(deskFilters)) % len(deskFilters))
 }
@@ -357,23 +302,16 @@ func (m *desk) refresh() {
 	m.launches = launches(m.launchDir)
 }
 
-// filterLane is the one-row state filter, the list pane's tab strip. The active
-// chip leads, so a narrow list still shows which state it is narrowed to; the
-// remaining chips follow in cycle order, as many as the row holds, and a
-// counter says where the cycle stands when the row cannot show every tab.
 func (m *desk) filterLane(w int) string {
 	out, shown := m.laneChips(w)
 	if shown >= len(deskFilters) {
 		return out
 	}
 	counter := paint(edge, " · ") + paint(muted, fmt.Sprintf("%d/%d", m.filter+1, len(deskFilters)))
-	// The counter is part of the row: reserve its columns before fitting chips.
 	out, _ = m.laneChips(w - lg.Width(stripANSI(counter)))
 	return out + counter
 }
 
-// laneChips joins as many filter chips as the width holds, active chip first,
-// and reports how many chips fit.
 func (m *desk) laneChips(w int) (string, int) {
 	order := make([]int, 0, len(deskFilters))
 	order = append(order, m.filter)
@@ -404,9 +342,6 @@ func (m *desk) laneChips(w int) (string, int) {
 	return out, shown
 }
 
-// nextTab moves the tab of the pane that owns the keys: the mission list on
-// the pane's first focus tab walks the state filters, the details walk their
-// five views. The other pane keeps its own tab untouched.
 func (m *desk) nextTab(step int) {
 	if m.focus == 0 {
 		m.cycleFilter(step)
@@ -416,13 +351,8 @@ func (m *desk) nextTab(step int) {
 	m.scroll = 0
 }
 
-// detailTabs is the number of views the detail pane holds: Overview, Troopers,
-// Attempts, Activity, Steps. The Steps view is always the last one.
 const detailTabs = 5
 
-// moveDown and moveUp apply the arrow keys to whichever pane owns them: the
-// mission list moves its selection, the step list moves its step, and any other
-// detail view scrolls one line.
 func (m *desk) moveDown() {
 	switch {
 	case m.focus == 1 && m.tab == detailTabs-1:
@@ -453,11 +383,6 @@ func (m *desk) moveUp() {
 	}
 }
 
-// launchSelected writes the launch request for the selected mission. The desk
-// has no launch path of its own: the owning Pi session claims the request and
-// runs the same start action the mission tool and the /mission command use. A
-// live request is never rewritten, so a second press cannot start a second
-// worker.
 func (m *desk) launchSelected() {
 	r, ok := m.current()
 	if !ok {
@@ -515,8 +440,6 @@ func (m *desk) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "q":
 				return m, tea.Quit
 			case "tab":
-				// Tab moves the keys between the mission selector and the
-				// details; each pane keeps its own tab.
 				m.focus = (m.focus + 1) % 2
 				m.scroll = 0
 			case "]", "right":
@@ -578,9 +501,6 @@ func (m *desk) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 func (m *desk) View() tea.View { v := tea.NewView(m.render()); v.AltScreen = true; return v }
 
-// render fills the whole terminal: the frame is exactly the clamped terminal
-// size, the panels take every row between header and footer, and the status line
-// and legend sit on the last rows.
 func (m *desk) render() string {
 	fw, fh := m.frameSize()
 	w, _ := m.innerSize()
@@ -604,23 +524,12 @@ func (m *desk) headerLines(w int) []string {
 	}
 	bar := paint(aqua, fmt.Sprintf("%02d active", counts["running"])) + paint(muted, "   ·   ") + paint(yellow, fmt.Sprintf("%02d need you", counts["waiting"]+counts["review"])) + paint(muted, "   ·   ") + paint(green, fmt.Sprintf("%02d ready", counts["ready"]))
 	out := []string{fitLines(title, w), paint(muted, "VAULT  ") + clip(m.store.Repo.VaultPath(), max(8, w-8)), "", fitLines(bar, w)}
-	// The trooper line is a header row only when a report exists; bodyHeight
-	// spends rows from len(headerLines), so the quiet header gives the rows
-	// back to the panels instead of holding a placeholder.
 	if line := m.trooperHeader(w); line != "" {
 		out = append(out, fitLines(line, w))
 	}
 	return out
 }
 
-// trooperHeader renders the selected mission's newest trooper report as one
-// header row, so the human reads the ground without opening the Troopers tab.
-// It carries the state glyph, the trooper's name, the age, and the summary.
-// A blocked or needs-input trooper rides reportGlyph's yellow diamond while a
-// working one pulses aqua and a finished one ticks green, so trouble reads at
-// a glance even in a one-line header. No report anywhere means no line at
-// all: no placeholder, no empty brackets — the header keeps its four quiet
-// rows. The row is clipped to the same pane width every other header row uses.
 func (m *desk) trooperHeader(w int) string {
 	r, ok := m.current()
 	if !ok {
@@ -635,10 +544,6 @@ func (m *desk) trooperHeader(w int) string {
 	name := clip(rep.Trooper, 24)
 	age := paint(muted, "  ·  "+reportAge(rep.At))
 	ageW := lg.Width(stripANSI(age))
-	// Budget the row by hand so the head never reaches the pane edge: the name
-	// shrinks from its tab budget of 24 first, the age is dropped next, and
-	// only the summary is left for fitLines to clip. A wide pane fits all of
-	// it; a narrow one keeps the name and loses the summary tail.
 	if w-used-ageW-lg.Width(stripANSI(name)) < 2 {
 		if narrow := w - used - ageW - 2; narrow >= 3 {
 			name = clip(rep.Trooper, narrow)
@@ -654,14 +559,6 @@ func (m *desk) trooperHeader(w int) string {
 	return line
 }
 
-// newestReport picks the newest report from the attempt reportAttempt chooses
-// (the same active-first, else newest-with-reports source the Troopers tab
-// reads — one source, not a second one). Reports are keyed by trooper name and
-// replaced in place, so list order is insertion order, not time order: the
-// winner is the report with the latest At stamp. A stamp that will not parse
-// sorts oldest, so a broken clock can never promote itself; an exact tie goes
-// to the later list slot, which is the row a replace-in-place update just
-// rewrote.
 func newestReport(r mission.Record) *mission.Report {
 	a := reportAttempt(r)
 	if a == nil {
@@ -684,10 +581,6 @@ func newestReport(r mission.Record) *mission.Report {
 	return &a.Reports[best]
 }
 
-// footerKeys joins as many key hints as the footer row holds, most useful
-// first, so a narrow terminal loses a hint instead of clipping one. The hints
-// follow the keys: tab moves the focus, and [ ] walk the focused pane's tabs.
-// Quitting stays near the front: a narrow footer must keep the way out.
 func (m *desk) footerKeys(w int) string {
 	hints := []string{"j/k select", "[/] filter", "q quit", "tab details", "L launch", "n new", "a review", "pgdn scroll"}
 	switch {
@@ -733,10 +626,8 @@ func (m *desk) body(w, h int) string {
 func (m *desk) deskBody(w, h int) string {
 	sideW := min(56, max(24, w/3))
 	detailW := w - sideW - 2
-	// panel() spends two content rows on the title and its blank line.
 	textH := max(1, h-6)
 	if w < splitDesk || detailW < 30 {
-		// Too narrow for two panes: one pane at a time, and tab swaps them.
 		if m.focus == 1 {
 			return panelFocus(w, h, "MISSION DESK", m.detailText(w-4, textH), true)
 		}
@@ -747,10 +638,6 @@ func (m *desk) deskBody(w, h int) string {
 		panelFocus(detailW, h, "MISSION DESK", m.detailText(detailW-4, textH), m.focus == 1))
 }
 
-// listBody renders the filter lane, then as many mission rows as the panel
-// height holds, keeping the selection inside that window. Rows are joined,
-// never trimmed: a trim would eat the leading indent of the first row when that
-// row is not selected, and the title would jump a column left of its neighbours.
 func (m *desk) listBody(w, h int) string {
 	lane := m.filterLane(w)
 	if len(m.records) == 0 {
@@ -759,8 +646,6 @@ func (m *desk) listBody(w, h int) string {
 	if len(m.view) == 0 {
 		return lane + "\n" + paint(muted, "No mission in "+deskFilters[m.filter].Label+".\n\nPress ] for the next state.")
 	}
-	// Each mission spends three lines and one separator; the lane spends the
-	// separator, so the same h/4 rows still fit.
 	visible := max(1, h/4)
 	start := min(max(0, m.selected-visible+1), max(0, len(m.view)-visible))
 	rows := make([]string, 0, visible)
@@ -772,8 +657,6 @@ func (m *desk) listBody(w, h int) string {
 			prefix = marker()
 			title = selectedTitle(clip(r.Mission.Title, w-2))
 		}
-		// The launch badge leads the row: a narrow list drops the tail, and the
-		// one fact that changes while the human watches must survive that.
 		line := status(r.State.Status) + paint(muted, "  ·  "+fmt.Sprint(len(r.State.Attempts))+" attempts")
 		if l, ok := m.launches[r.Handle]; ok {
 			if label, _ := launchSummary(l); label != "" {
@@ -785,7 +668,6 @@ func (m *desk) listBody(w, h int) string {
 	return lane + "\n" + strings.Join(rows, "\n\n")
 }
 
-// detailText scrolls the detail panel to its own height, not to the terminal.
 func (m *desk) detailText(w, h int) string {
 	if len(m.records) == 0 {
 		return paint(muted, "Create a mission to begin.")
@@ -815,8 +697,6 @@ func (m *desk) formHeading() (string, string) {
 	return "CREATE A MISSION", "A short brief becomes a durable, claimable unit of work."
 }
 
-// formBody gives the form every row the body has, beside a reference column on
-// wide terminals.
 func (m *desk) formBody(w, h int) string {
 	label, hint := m.formHeading()
 	form := m.form.View()
@@ -938,10 +818,6 @@ func (m *desk) detail(r mission.Record, w int) string {
 	return s
 }
 
-// troopersDetail renders the Troopers tab: one row per report from the attempt
-// the operator cares about right now. reportGlyph paints the state, then the
-// trooper, its age, and the summary clipped to one line, so a narrow pane loses
-// the tail of a summary and never a row.
 func (m *desk) troopersDetail(r mission.Record, w int) string {
 	a := reportAttempt(r)
 	if a == nil {
@@ -960,10 +836,6 @@ func (m *desk) troopersDetail(r mission.Record, w int) string {
 	return s
 }
 
-// reportAttempt picks the attempt whose reports the Troopers tab shows: the
-// active attempt when it already carries reports, else the newest attempt with
-// a nonempty list — a finished attempt's reports outlive its active slot, so
-// the operator still reads who did what after the attempt closes.
 func reportAttempt(r mission.Record) *mission.Attempt {
 	if r.State.Active != "" {
 		if a, e := mission.FindAttempt(&r.State, r.State.Active); e == nil && len(a.Reports) > 0 {
@@ -978,9 +850,6 @@ func reportAttempt(r mission.Record) *mission.Attempt {
 	return nil
 }
 
-// reportGlyph paints the one-character state for a trooper report, matching the
-// step icons: a finished report ticks green, work in progress pulses aqua, and
-// a blocker stays yellow until it clears.
 func reportGlyph(status string) string {
 	switch status {
 	case "ready":
@@ -993,8 +862,6 @@ func reportGlyph(status string) string {
 	return paint(muted, "○")
 }
 
-// reportAge renders a report stamp as a short relative age; a stamp that will
-// not parse falls back to its raw text, so the record is never hidden.
 func reportAge(at string) string {
 	t, e := time.Parse(time.RFC3339Nano, at)
 	if e != nil {
@@ -1037,8 +904,6 @@ func formTheme() huh.Theme {
 	})
 }
 
-// Init prepares field views; WindowSize gives Huh's internal viewport a height.
-// The snapshot path does not run Bubble Tea's terminal event loop.
 func (m *desk) prepareFormRender() {
 	if m.form == nil {
 		return

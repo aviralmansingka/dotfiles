@@ -1,33 +1,5 @@
 #!/usr/bin/env python3
 # Paths: tasktrace/** scripts/test-tasktrace.py
-"""tasktrace suite — the attention collector, the stitcher, and the waterfall.
-
-The behavior of the package lives in its own pytest suite
-(`tasktrace/tests/`): the collector, the probes, the stitcher, the waterfall,
-and the nix packaging. This entry is what CI runs for the same paths, so it
-guards three things an offline runner can check without a live session:
-
-  - the pytest suite itself, when `uv` is available (it is the runner the
-    package declares in `tasktrace/pyproject.toml`);
-  - the module wiring: the package imports from source, and the two console
-    scripts in `pyproject.toml` name functions that exist;
-  - the view over the committed recording: the real capture under
-    `tasktrace/tests/fixtures/` is loaded into a throwaway sqlite store and
-    the waterfall is rendered through the real CLI entry point. That is
-    stdlib only, so it runs even when `uv` is not installed.
-
-Offline and deterministic: no network, no live pi session, no nvim, no
-multiplexer server, no `$HOME` mutation (every store is under a temporary
-directory), no sleeps. Each check prints PASS, FAIL, or SKIP with the
-reason, plus per-check and total run times. The script exits non-zero when
-any check fails.
-
-Dual mode: a missing tool (uv, tomllib) SKIPs with a notice by default and
-FAILs under STRICT=1, mirroring the repo rule. The macOS-only check inside
-the suite — `test_the_agent_builds_on_macos`, the one that really compiles
-the NSWorkspace agent — is guarded with a platform skip, and this entry
-proves the skip is a skip, never a silent pass.
-"""
 
 import json
 import os
@@ -44,8 +16,8 @@ FIXTURE = PROJECT / "tests" / "fixtures" / "waterfall-events.jsonl"
 STRICT = os.environ.get("STRICT") == "1"
 
 try:
-    import tomllib  # python 3.11+
-except ImportError:  # python 3.9/3.10 (local macs)
+    import tomllib
+except ImportError:
     tomllib = None
 
 RESULTS = []
@@ -59,7 +31,6 @@ def record(name, ok, reason=""):
 
 
 def python(*argv, env=None, timeout=180):
-    """Run a python snippet in a child process, with the package on the path."""
     merged = {**os.environ, "PYTHONPATH": str(SOURCE), "PYTHONDONTWRITEBYTECODE": "1"}
     merged.update(env or {})
     return subprocess.run(
@@ -73,7 +44,6 @@ def python(*argv, env=None, timeout=180):
 
 
 def snippet(code):
-    """Run a python source string in a child, so a failure cannot leak here."""
     return python("-c", code)
 
 
@@ -97,7 +67,6 @@ def uv_available():
 
 
 def check_pytest():
-    """The package's own suite, run the way `pyproject.toml` declares."""
     uv = uv_available()
     if uv is None:
         return None, ["uv is not installed; the pytest suite needs the project runner"]
@@ -116,7 +85,6 @@ def check_pytest():
 
 
 def check_macos_guard():
-    """The agent compile test must SKIP off macOS, never silently pass."""
     uv = uv_available()
     if uv is None:
         return None, ["uv is not installed; the guard check needs the project runner"]
@@ -150,7 +118,6 @@ def check_macos_guard():
 
 
 def check_imports():
-    """The package imports from source and both console scripts resolve."""
     done = snippet(
         "import importlib\n"
         "for name in ('tasktrace.schema', 'tasktrace.store', 'tasktrace.stitch',\n"
@@ -168,7 +135,6 @@ def check_imports():
 
 
 def check_one_week_default():
-    """The window defaults to one week and stays adjustable."""
     done = snippet(
         "from datetime import datetime, timedelta, timezone\n"
         "from tasktrace import waterfall\n"
@@ -189,7 +155,6 @@ def check_one_week_default():
 
 
 def check_waterfall_over_the_recording():
-    """Load the committed real capture into sqlite and render the real view."""
     if not FIXTURE.is_file():
         return False, [f"{FIXTURE.relative_to(REPO)}: missing"]
     with tempfile.TemporaryDirectory() as home:
@@ -221,7 +186,6 @@ def check_waterfall_over_the_recording():
             problems.append(f"the view never printed {expected!r}")
     if "┌─" not in text:
         problems.append("no task box was drawn")
-    # The JSON form must agree with the text form on the task count.
     dumps = [
         json.loads(line)
         for line in text.splitlines()
@@ -243,7 +207,6 @@ def check_waterfall_over_the_recording():
 
 
 def check_packaging():
-    """A uv project with the two console scripts."""
     if tomllib is None:
         return None, ["tomllib unavailable (python < 3.11)"]
     problems = []
@@ -279,8 +242,6 @@ def main():
         record(name, ok, "; ".join(problems) if problems else "")
         print(f"     {time.monotonic() - began:.2f} s")
         if ok is None and STRICT:
-            # A SKIP that is only allowed because a tool is missing becomes a
-            # failure under STRICT (CI), mirroring the repo's dual mode.
             RESULTS[-1] = (name, False, f"SKIP not allowed under STRICT=1: {problems}")
     elapsed = time.monotonic() - started
     failed = [result for result in RESULTS if result[1] is False]

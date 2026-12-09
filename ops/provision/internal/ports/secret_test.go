@@ -9,22 +9,18 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// failingSource is a SecretSource that always fails.
 type failingSource struct{}
 
 func (failingSource) FetchSecret(context.Context, string) (domain.Secret, error) {
 	return domain.Secret{}, errors.New("openbao: permission denied")
 }
 
-// emptySource returns an empty value.
 type emptySource struct{}
 
 func (emptySource) FetchSecret(context.Context, string) (domain.Secret, error) {
 	return domain.NewSecret("bao:secret/data/fleet/x", nil), nil
 }
 
-// TestFetchSecretFromFailsClosed proves every failure mode of a credential read is
-// an error, so a blank key can never be delivered to a host.
 func TestFetchSecretFromFailsClosed(t *testing.T) {
 	t.Parallel()
 	const ref = "bao:secret/data/fleet/x"

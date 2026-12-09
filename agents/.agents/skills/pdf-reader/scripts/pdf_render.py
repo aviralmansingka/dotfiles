@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Render PDF pages to PNG images for visual inspection."""
 
 import sys
 import os
@@ -9,7 +8,6 @@ import pymupdf
 
 
 def parse_pages(spec: str, total: int) -> list[int]:
-    """Parse page spec like 'all', '1-5', '1,3,7', '3' into 0-indexed list."""
     if spec.strip().lower() == "all":
         return list(range(total))
 
@@ -32,7 +30,6 @@ def render(path: str, page_spec: str = "all", dpi: int = 150) -> list[str]:
     doc = pymupdf.open(path)
     pages = parse_pages(page_spec, len(doc))
 
-    # Create output directory based on file hash for caching
     file_hash = hashlib.md5(os.path.abspath(path).encode()).hexdigest()[:10]
     out_dir = os.path.join("/tmp", f"pi-pdf-{file_hash}")
     os.makedirs(out_dir, exist_ok=True)

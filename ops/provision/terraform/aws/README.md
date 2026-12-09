@@ -26,7 +26,7 @@ Reused from `ops/terraform` rather than duplicated: the provider-alias shape,
 the Canonical Ubuntu 24.04 `hvm-ssd-gp3` AMI filter, the encrypted gp3 root
 volume, IMDSv2, and the shared state bucket (as a `-backend-config` value, not
 as a literal in the tracked files). It is a separate root on purpose —
-`ops/terraform` owns the long-lived Mumbai Rex host and the account-level IAM
+`ops/terraform` owns the account-level IAM
 and DNS objects, and this root must not be able to reach them.
 
 ## Network is required input, never a lookup
@@ -166,7 +166,7 @@ backend      : partial — nothing but the backend type is in versions.tf
   directory is only ever read.
 * `terraform destroy` opens exactly one state object: the one keyed by the host
   in the destroy request. It has no `-target`, no `-state`, and no way to reach
-  a sibling host, the Mumbai Rex host, or an account-level resource.
+  a sibling host or an account-level resource.
 
 ## Tailscaled bootstrap step (S03)
 

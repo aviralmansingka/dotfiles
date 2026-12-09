@@ -1,57 +1,5 @@
 #!/usr/bin/env python3
 # Paths: secrets/** .sops.yaml nix/** scripts/sops-check.py scripts/test-sops-secrets.py scripts/bao-rotate.py
-"""sops-secrets suite — the fleet's encrypted files and the names the Nix
-modules read out of them agree, offline and without a key.
-
-What it locks, in the order it runs:
-
-  1. `secrets/` holds only sops-encrypted YAML. A plaintext file seeded there
-     (an `.env`, a backup, a hand-decrypted copy) fails. The two names the root
-     `.gitignore` reserves for local scratch (`keys.txt`, `*.dec.*`) are out of
-     scope: they cannot be committed.
-  2. Every `secrets/*.yaml` parses and carries a `sops:` metadata block with a
-     version. A YAML file without one is plaintext that got tracked.
-  3. `scripts/sops-check.py` (the `just secrets-check` guard) passes on the
-     tree: one creation rule per file, every rule's recipients wrapped in the
-     file, the admin recipient on every rule, no plaintext value.
-  4. Every `sops.secrets.<name>` a Nix module declares has a matching
-     top-level key in the secrets file that module references through
-     `sops.defaultSopsFile` (its own, or one it reaches through `imports`; for
-     a layer under nix/modules/<layer>, the file of every host nix/lib/fleet.nix
-     stacks that layer on).
-     This is the gap the build catches only on a Linux host:
-     `sops-install-secrets -check-mode=sopsfile` refuses a declared key that is
-     absent, so a Mac-only edit looks fine until the deploy.
-  5. One access file per host (mission openbao-secret-delivery, S02): every
-     `secrets/*.yaml` is a known host file and holds only the keys
-     `HOST_FILES` allows it. devbox and macbook hold exactly
-     `openbao-approle.json` and may be absent until the owner creates them;
-     homelab holds that, the OpenBao exception (`openbao-init.json`,
-     `openbao-snapshot-token`) and the keys pending owner deletion
-     (`HOMELAB_PENDING_OWNER_DELETION`). Fleet hosts get no sops file. The host
-     list in nix/services/openbao.nix must name the same workstations. Key
-     names are plaintext in sops YAML, so no key is needed.
-
-     A pending key is allowed only while nothing in nix/ still consumes it
-     (S04, decision C02). A consumer is any non-comment line of any file under
-     nix/ that names its deployed path, `sops-nix/secrets/<key>` (the shape of
-     `%h/.config/...`, `$HOME/.config/...` and `~/.config/...` alike), or reads
-     `config.sops.secrets."<key>".path` (quoted or bare). A bare declaration,
-     `sops.secrets."<key>"...` without `.path`, is not a consumer: sops-nix
-     needs it for as long as the key exists, so it goes with the owner's
-     `sops unset`. Once the list is empty, homelab holds exactly
-     {openbao-approle.json, openbao-init.json, openbao-snapshot-token}.
-
-Offline, deterministic, key-free, sub-second: no network, no sops, no Nix, no
-$HOME mutation, no sleeps. YAML comes from PyYAML when it is importable and
-from `ruby -ryaml` otherwise (the pattern scripts/sops-check.py uses), so the
-suite runs on the CI runner and on a bare macOS python3 alike. A missing YAML
-parser SKIPs the parse-dependent checks locally and FAILs under `STRICT=1`,
-the repo's dual-mode rule. See docs/secrets.md for the runbooks.
-
-    python3 scripts/test-sops-secrets.py              # the real tree
-    python3 scripts/test-sops-secrets.py --selftest   # seeded failures, tmp copy
-"""
 
 from __future__ import annotations
 
@@ -69,11 +17,9 @@ ROOT = Path(__file__).resolve().parent.parent
 SECRETS_DIR = ROOT / "secrets"
 NIX_DIR = ROOT / "nix"
 SOPS_CHECK = ROOT / "scripts" / "sops-check.py"
-CHECK_TIMEOUT = 30  # per subprocess call, seconds
+CHECK_TIMEOUT = 30
 STRICT = os.environ.get("STRICT") == "1"
 
-# Names the root .gitignore reserves for local scratch under secrets/. They can
-# never be committed, so they are not this suite's business.
 SCRATCH_NAMES = ("keys.txt",)
 SCRATCH_MARKERS = (".dec.",)
 
@@ -85,22 +31,10 @@ RELATIVE_IMPORT = re.compile(r"(?:\.{1,2}/[\w./+-]+)")
 
 RESULTS = []
 
-# --------------------------------------------------------------------------
-# Check 5 data: the allowed key set per secrets file (S02, "one access file
-# per host"). Key names are plaintext in sops YAML, so this is offline.
-# --------------------------------------------------------------------------
-
 APPROLE_KEY = "openbao-approle.json"
 
-# The approved exception: OpenBao's own custody material stays in the lab's
-# file (unseal shares + root token, and the snapshot-only token).
 HOMELAB_OPENBAO_KEYS = frozenset({"openbao-init.json", "openbao-snapshot-token"})
 
-# homelab's keys whose consumers S04 moved to OpenBao. Each stays allowed in
-# secrets/homelab.yaml only while no Nix module consumes it (check 5), so the
-# owner can verify each consumer live before `sops unset`. The owner's final
-# change deletes the keys and this list;
-# with the list empty the file must hold exactly the three OpenBao keys.
 HOMELAB_PENDING_OWNER_DELETION = frozenset({
     "pi-stt-worker.env",
     "pi-telegram.env",
@@ -111,15 +45,7 @@ HOMELAB_PENDING_OWNER_DELETION = frozenset({
     "fleet-provision-temporal.env",
 })
 
-# name -> (required keys, allowed keys, may the file be absent?)
-# `required` must all be present; nothing outside `allowed` may be. devbox and
-# macbook are pending the owner (their age recipients are not in the repo), so
-# an absent file passes, and the rule applies the moment the file exists.
-# homelab's openbao-approle.json is likewise owner-pending, so it is allowed
-# but not yet required.
 HOST_FILES = {
-    # openbao-approle.json becomes required with the last pending deletion: the
-    # end state is exactly the three OpenBao keys.
     "homelab": (HOMELAB_OPENBAO_KEYS | (frozenset() if HOMELAB_PENDING_OWNER_DELETION
                                         else frozenset({APPROLE_KEY})),
                 {APPROLE_KEY} | HOMELAB_OPENBAO_KEYS | HOMELAB_PENDING_OWNER_DELETION,
@@ -128,8 +54,6 @@ HOST_FILES = {
     "macbook": (frozenset({APPROLE_KEY}), frozenset({APPROLE_KEY}), True),
 }
 
-# The workstations that get an AppRole: every HOST_FILES entry. Must equal
-# the `hosts` list in nix/services/openbao.nix.
 OPENBAO_NIX = NIX_DIR / "services" / "openbao.nix"
 HOSTS_LIST = re.compile(r"^\s*hosts\s*=\s*\[([^\]]*)\];", re.MULTILINE)
 
@@ -142,10 +66,6 @@ def record(name, ok, reason="", secs=None):
     print("%s %s%s%s" % (label, name, suffix, timing))
 
 
-# --------------------------------------------------------------------------
-# YAML: PyYAML, else ruby. Never pip-installs, never touches the network.
-# --------------------------------------------------------------------------
-
 try:
     import yaml as _pyyaml  # noqa: N813
 except ImportError:  # pragma: no cover - depends on the interpreter image
@@ -153,7 +73,6 @@ except ImportError:  # pragma: no cover - depends on the interpreter image
 
 
 def yaml_parser():
-    """Return a callable `text -> object`, or None when no parser exists."""
     if _pyyaml is not None:
         return lambda text: _pyyaml.safe_load(text)
     if shutil.which("ruby"):
@@ -172,13 +91,8 @@ def yaml_parser():
     return None
 
 
-# --------------------------------------------------------------------------
-# Check 1 — only encrypted YAML lives under secrets/
-# --------------------------------------------------------------------------
-
 
 def secrets_entries():
-    """Every non-scratch file under secrets/, recursively."""
     entries = []
     if not SECRETS_DIR.is_dir():
         return entries
@@ -209,10 +123,6 @@ def check_secrets_tree_shape():
     return True, "%d file(s), all *.yaml" % len(secrets_entries())
 
 
-# --------------------------------------------------------------------------
-# Check 2 — every secrets YAML has a sops metadata block
-# --------------------------------------------------------------------------
-
 
 def check_sops_blocks(load_yaml):
     files = [p for p in secrets_entries() if p.suffix in (".yaml", ".yml")]
@@ -240,10 +150,6 @@ def check_sops_blocks(load_yaml):
     return True, "%d file(s) carry a sops block" % len(files)
 
 
-# --------------------------------------------------------------------------
-# Check 3 — the guard itself (just secrets-check) is green
-# --------------------------------------------------------------------------
-
 
 def check_guard_script():
     if not SOPS_CHECK.is_file():
@@ -264,16 +170,11 @@ def check_guard_script():
     return True, tail[0] if tail else "exit 0", secs
 
 
-# --------------------------------------------------------------------------
-# Check 4 — every sops.secrets name exists in the file its module references
-# --------------------------------------------------------------------------
-
 
 CLOSERS = {"{": "}", "[": "]"}
 
 
 def bracket_at(text, index):
-    """The balanced `{ ... }` / `[ ... ]` slice starting at `index`, quotes respected."""
     start = index
     opener = text[index]
     closer = CLOSERS[opener]
@@ -295,7 +196,6 @@ def bracket_at(text, index):
 
 
 def declared_secrets(text):
-    """(names, unsupported) from a module's text."""
     names = set()
     unsupported = []
     match = SECRETS_BLOCK.search(text)
@@ -314,7 +214,6 @@ def declared_secrets(text):
 
 
 def modules_with_secrets():
-    """[(module path, names, unsupported)] for every Nix file declaring secrets."""
     found = []
     if not NIX_DIR.is_dir():
         return found
@@ -326,7 +225,6 @@ def modules_with_secrets():
 
 
 def imports_of(text):
-    """Relative nix paths a module pulls in (`imports = [ ... ]`, `import x`)."""
     tokens = []
     for match in re.finditer(r"\bimports\s*=\s*\[", text):
         block = bracket_at(text, match.end() - 1)
@@ -346,7 +244,6 @@ def resolve_import(parent, token):
 
 
 def referenced_sops_files(module):
-    """[(secrets file, the module that names it)] reachable from `module`."""
     seen = set()
     queue = [module.resolve()]
     found = []
@@ -366,19 +263,12 @@ def referenced_sops_files(module):
     return found
 
 
-# One Linux host in nix/lib/fleet.nix: `<host> = { layers = [ ... ]; module = <expr>; };`
 HOST_ENTRY = re.compile(
     r"(\w[\w-]*)\s*=\s*\{\s*layers\s*=\s*\[([^\]]*)\];\s*module\s*=\s*([^;]+);"
 )
 
 
 def stacking_hosts(module, root=None):
-    """[host module] for every host nix/lib/fleet.nix stacks `module`'s layer on.
-
-    A layer (nix/modules/<layer>/default.nix) declares secrets but never names a
-    secrets file: the host file does, and the constructor stacks the two. So the
-    file a layer's secrets live in is the one each stacking host names.
-    """
     root = root or ROOT
     fleet = root / "nix" / "lib" / "fleet.nix"
     module = module.resolve()
@@ -401,7 +291,6 @@ def stacking_hosts(module, root=None):
 
 
 def rel(path):
-    """Repo-relative posix path when it is inside the tree, else the path."""
     try:
         return path.relative_to(ROOT).as_posix()
     except ValueError:
@@ -421,7 +310,6 @@ def check_declared_names(load_yaml):
             continue
         files = referenced_sops_files(module)
         if not files:
-            # A layer: its secrets live in each stacking host's file.
             for host in stacking_hosts(module):
                 files.extend(referenced_sops_files(host))
         if not files:
@@ -464,13 +352,8 @@ def check_declared_names(load_yaml):
     return True, "%d declared name(s) found in their secrets file" % checked
 
 
-# --------------------------------------------------------------------------
-# Check 5 — one access file per host, and only the keys it is allowed
-# --------------------------------------------------------------------------
-
 
 def openbao_hosts():
-    """The `hosts` list in nix/services/openbao.nix, or None when absent."""
     if not OPENBAO_NIX.is_file():
         return None
     match = HOSTS_LIST.search(OPENBAO_NIX.read_text())
@@ -480,12 +363,6 @@ def openbao_hosts():
 
 
 def consumers_of(keys):
-    """{key: ["nix/<file>:<line>", ...]} for each key a nix/ file still consumes.
-
-    A consumer is a non-comment line naming `sops-nix/secrets/<key>` or reading
-    `config.sops.secrets."<key>".path` / `config.sops.secrets.<key>.path`. A bare
-    `sops.secrets."<key>"` declaration is not one.
-    """
     patterns = {
         key: re.compile(
             r"sops-nix/secrets/%s(?![A-Za-z0-9_.-])"
@@ -517,7 +394,7 @@ def check_host_key_sets(load_yaml):
     present = {}
     for path in secrets_entries():
         if path.suffix not in (".yaml", ".yml"):
-            continue  # check 1 owns stray files
+            continue
         name = path.relative_to(SECRETS_DIR).as_posix().rsplit(".", 1)[0]
         if name not in HOST_FILES:
             problems.append(
@@ -542,7 +419,7 @@ def check_host_key_sets(load_yaml):
             problems.append("%s: does not parse: %s" % (rel(path), exc))
             continue
         if not isinstance(doc, dict):
-            continue  # check 2 reports it
+            continue
         keys = {k for k in doc if isinstance(k, str)} - {"sops"}
         extra = sorted(keys - set(allowed))
         missing = sorted(set(required) - keys)
@@ -583,16 +460,11 @@ def check_host_key_sets(load_yaml):
     return True, summary
 
 
-# --------------------------------------------------------------------------
-# The selftest: seeded failures in a throwaway copy
-# --------------------------------------------------------------------------
-
 COPY_PATHS = (".sops.yaml", "secrets", "nix", "scripts/sops-check.py",
               "scripts/test-sops-secrets.py")
 
 
 def make_copy(base):
-    """A minimal tree the suite can run against: config, secrets, modules."""
     root = Path(base) / "repo"
     (root / "scripts").mkdir(parents=True)
     for relative in COPY_PATHS:
@@ -650,11 +522,6 @@ def selftest():
     grow("sops.secrets name with no key in its file", seed_missing_key,
          'sops.secrets."pi-slack-mcp.env" has no key')
 
-    # --- check 5 fixtures. A host file is a few `ENC[...]` leaves over the
-    # homelab file's own sops block (ciphertext only; no MAC is checked
-    # offline), plus a creation rule for it carrying the admin recipient, so
-    # `scripts/sops-check.py` sees a well-formed pair and only check 5 decides.
-
     def add_host_file(root, name, keys):
         homelab = (root / "secrets" / "homelab.yaml").read_text()
         block = homelab[homelab.index("\nsops:") + 1:]
@@ -698,8 +565,6 @@ def selftest():
     grow("a fleet host's sops file fails",
          lambda root: add_host_file(root, "mumbai", [APPROLE_KEY]),
          "secrets/mumbai.yaml: not a known host file")
-
-    # --- C02: the pending-deletion list and its consumer rule.
 
     def add_consumer(line):
         def mutate(root):
@@ -777,10 +642,6 @@ def selftest():
     return 0 if failures == 0 else 1
 
 
-# --------------------------------------------------------------------------
-# main
-# --------------------------------------------------------------------------
-
 
 def main(argv):
     if argv[1:2] == ["--selftest"]:
@@ -794,7 +655,6 @@ def main(argv):
     load_yaml = yaml_parser()
     if load_yaml is None:
         reason = "no YAML parser (PyYAML or ruby) available"
-        # Parse-dependent checks: SKIP locally, FAIL in CI (STRICT=1).
         for name in ("every secrets yaml has a sops block",
                      "declared sops.secrets names exist in their file",
                      "one access file per host, allowed keys only"):

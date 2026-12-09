@@ -78,8 +78,6 @@ assert.equal(typeof __resetPracticeState, "function", "the test seam is exported
 const theme = { fg: (_color, text) => text, bold: (text) => text };
 const signal = new AbortController().signal;
 
-// Every panel render is captured BEFORE the scripted keystrokes run, so a test
-// can assert what the learner actually saw when the panel opened.
 function contextFor(sessionFile, inputs) {
 	const panels = [];
 	const ctx = {
@@ -98,8 +96,6 @@ function contextFor(sessionFile, inputs) {
 	return { ctx, panels };
 }
 
-// A context that FAILS if any panel opens: rejection guards must decide before
-// a single keystroke reaches the learner.
 function noPanelContext(sessionFile) {
 	const ctx = {
 		hasUI: true,
@@ -130,7 +126,6 @@ const otherParams = {
 	mode: "composition",
 };
 
-// ── first pose ──────────────────────────────────────────────────────────────
 __resetPracticeState();
 const sessionA = "/tmp/practice-a/session.jsonl";
 let run = contextFor(sessionA, ["l", "e", "v", "e", "r", "enter"]);
@@ -139,19 +134,15 @@ const first = await problemTool.execute("pose-1", params, signal, undefined, run
 assert.equal(first.details.status, "submitted");
 assert.equal(first.details.attempt, 1);
 assert.equal(run.panels.length, 1, "the first pose opens exactly one panel");
-// The panel shows the demand and never the committed solution.
 assert.match(run.panels[0], /Locked door/);
 assert.match(run.panels[0], /The latch is jammed and the household is out\./);
 assert.match(run.panels[0], /your working/);
 assert.match(run.panels[0], /Enter submit · Esc close/);
 assert.ok(!run.panels[0].includes(solution), "the panel never shows the committed solution");
-// The tool result carries the working, never the solution.
 assert.equal(first.details.work, "lever");
 assert.match(first.content[0].text, /Attempt 1 — the learner's working:\nlever/);
 assert.match(first.content[0].text, /Targets: latch-spring, service-key/);
 assert.ok(!first.content[0].text.includes(solution), "the result never leaks the solution");
-// The streaming-time render must not leak it either: the commitment is in the
-// tool-call arguments, so renderCall has to drop it.
 const callView = problemTool.renderCall(params, theme).text;
 assert.match(callView, /problem /);
 assert.match(callView, /Locked door/);
@@ -159,7 +150,6 @@ assert.match(callView, /\[recall\]/);
 assert.match(callView, /\(2 targets\)/);
 assert.ok(!callView.includes(solution), "renderCall must not leak the committed solution");
 
-// ── second pose, same problem: a new attempt keeps the commitment ────────────
 run = contextFor(sessionA, ["a", "g", "a", "i", "n", "enter"]);
 const second = await problemTool.execute("pose-2", params, signal, undefined, run.ctx);
 assert.equal(second.details.status, "submitted");
@@ -168,7 +158,6 @@ assert.equal(second.details.work, "again");
 assert.match(second.content[0].text, /Attempt 2 — the learner's working:/);
 assert.deepEqual(second.details.targets, ["latch-spring", "service-key"]);
 
-// ── a changed commitment is rejected, and no panel opens ────────────────────
 const changed = await problemTool.execute(
 	"pose-changed",
 	{ ...params, modelSolution: "A different, freshly invented commitment." },
@@ -180,12 +169,10 @@ assert.equal(changed.isError, true, "a changed commitment is an error result");
 assert.match(changed.content[0].text, /commitment cannot change/);
 assert.equal(changed.details.status, "error");
 
-// ── a different problem while one is active is rejected ─────────────────────
 const blocked = await problemTool.execute("pose-other", otherParams, signal, undefined, noPanelContext(sessionA));
 assert.equal(blocked.isError, true);
 assert.equal(blocked.content[0].text, "A problem is already active (Locked door). Call conclude before posing another.");
 
-// ── conclude reveals the solution, clears the state, reports attempts ───────
 run = contextFor(sessionA, ["enter"]);
 const concluded = await concludeTool.execute(
 	"conclude-1",
@@ -214,13 +201,11 @@ assert.ok(
 	concluded.content[0].text.indexOf(solution) > concluded.content[0].text.indexOf("Model solution"),
 	"the solution follows its label",
 );
-// The reveal panel shows the committed solution to the learner.
 assert.equal(run.panels.length, 1, "conclude opens the reveal panel");
 assert.ok(run.panels[0].includes(solution), "the reveal panel shows the committed solution");
 assert.match(run.panels[0], /Locked door/);
 assert.match(run.panels[0], /solved/);
 
-// The state is cleared: a different problem is accepted again, at attempt 1.
 run = contextFor(sessionA, ["4", "2", "enter"]);
 const fresh = await problemTool.execute("pose-fresh", otherParams, signal, undefined, run.ctx);
 assert.equal(fresh.details.status, "submitted");
@@ -236,7 +221,6 @@ assert.deepEqual(fresh.details, {
 	work: "42",
 });
 
-// ── conclude with nothing active is rejected ───────────────────────────────
 const nothing = await concludeTool.execute(
 	"conclude-none",
 	{ outcome: "unsolved" },
@@ -247,7 +231,6 @@ const nothing = await concludeTool.execute(
 assert.equal(nothing.isError, true);
 assert.match(nothing.content[0].text, /No problem is active/);
 
-// ── cancel keeps the problem active ────────────────────────────────────────
 const sessionC = "/tmp/practice-c/session.jsonl";
 run = contextFor(sessionC, ["escape"]);
 const cancelled = await problemTool.execute("pose-cancel", params, signal, undefined, run.ctx);
@@ -258,7 +241,6 @@ assert.equal(
 	"The learner closed the problem without submitting. It is still active.",
 );
 
-// Still active: another problem stays refused …
 const stillBlocked = await problemTool.execute(
 	"pose-blocked-after-cancel",
 	otherParams,
@@ -271,12 +253,10 @@ assert.equal(
 	stillBlocked.content[0].text,
 	"A problem is already active (Locked door). Call conclude before posing another.",
 );
-// … and a re-pose continues the same problem at attempt 2.
 run = contextFor(sessionC, ["x", "enter"]);
 const secondAttempt = await problemTool.execute("pose-2-after-cancel", params, signal, undefined, run.ctx);
 assert.equal(secondAttempt.details.attempt, 2, "a cancelled pose still counted as the first attempt");
 
-// Concluding the cancelled problem reports its attempts and no verdict.
 run = contextFor(sessionC, ["escape"]);
 const dismissed = await concludeTool.execute("conclude-cancel", { outcome: "dismissed" }, signal, undefined, run.ctx);
 assert.equal(dismissed.details.status, "concluded");
@@ -293,7 +273,6 @@ assert.deepEqual(dismissed.details, {
 	verdict: undefined,
 });
 
-// ── state is keyed per session ─────────────────────────────────────────────
 const sessionD = "/tmp/practice-d/session.jsonl";
 run = contextFor(sessionD, ["escape"]);
 await problemTool.execute("pose-d", params, signal, undefined, run.ctx);
@@ -306,9 +285,6 @@ const isolated = await concludeTool.execute(
 );
 assert.equal(isolated.isError, true, "a problem posed in one session is not active in another");
 
-// ── guard paths ────────────────────────────────────────────────────────────
-// An already-aborted turn never poses: nothing is stored, no panel opens, and
-// the attempt count does not advance.
 const aborted = new AbortController();
 aborted.abort();
 const abortedPose = await problemTool.execute(
@@ -349,7 +325,6 @@ const noUi = await problemTool.execute(
 assert.equal(noUi.isError, true);
 assert.match(noUi.content[0].text, /interactive mode UI/);
 
-// The cwd, then "anon", key the state when there is no session file.
 __resetPracticeState();
 const cwdRun = contextFor(undefined, ["c", "enter"]);
 cwdRun.ctx.cwd = "/tmp/practice-cwd";
@@ -373,7 +348,6 @@ const cwdConclude = await concludeTool.execute(
 assert.equal(cwdConclude.details.status, "concluded", "a cwd-keyed problem concludes without a session file");
 assert.equal(cwdConclude.details.attempts, 1);
 
-// ── transcript renders ─────────────────────────────────────────────────────
 const render = (tool, result) => tool.renderResult(result, {}, theme).text;
 const submittedRow = render(problemTool, first);
 assert.match(submittedRow, /problem /);
@@ -387,11 +361,9 @@ assert.match(render(concludeTool, concluded), /concluded /);
 assert.match(render(concludeTool, concluded), /solved/);
 assert.ok(render(concludeTool, concluded).includes(solution), "the concluded row shows the solution");
 assert.match(render(concludeTool, nothing), /No problem is active/);
-// A result with no structured details falls back to its text content.
 assert.equal(render(problemTool, { content: [{ type: "text", text: "plain" }] }), "plain");
 assert.equal(render(concludeTool, { content: [{ type: "text", text: "plain" }] }), "plain");
 
-// Empty working is still a submission, and renders as such.
 __resetPracticeState();
 run = contextFor("/tmp/practice-f/session.jsonl", ["enter"]);
 const emptyWork = await problemTool.execute(

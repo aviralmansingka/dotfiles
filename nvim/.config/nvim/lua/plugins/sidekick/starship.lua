@@ -1,14 +1,9 @@
--- Render `starship prompt` output into the sidekick float's winbar.
--- Subshells starship per pane cwd, parses SGR escape sequences into nvim
--- highlight groups, caches the resulting winbar string with a short TTL.
 local M = {}
 
-local TTL_NS = 5 * 1e9 -- 5 seconds
+local TTL_NS = 5 * 1e9
 local STRIPPED_NON_SGR = "\27%[[?]?[%d;]*[A-LN-Za-ln-z]"
 local OSC_BEL = "\27%].-\7"
 
--- gruvbox-aligned standard 16 colors so basic ANSI (30-37 / 90-97) renders
--- consistently with the rest of the editor.
 local ANSI_BASIC = {
   [30] = "#3c3836",
   [31] = "#cc241d",
@@ -46,8 +41,6 @@ local function xterm256_to_hex(n)
   end
 end
 
---- Idempotently define SidekickStarship<RRGGBB> for `hex` (#RRGGBB) and
---- return the group name.
 ---@param hex string
 ---@return string
 local function ensure_hl(hex)
@@ -94,18 +87,13 @@ local function escape_winbar(text)
   return (text:gsub("%%", "%%%%"))
 end
 
---- Emit `%#Hl#text%*` segments by walking SGR escape sequences. Non-SGR
---- escape sequences are stripped before parsing.
 ---@param input string raw starship output
 ---@return string winbar-formatted statusline text
 function M.parse(input)
   if not input or input == "" then
     return ""
   end
-  -- Drop OSC + non-SGR CSI sequences (cursor moves, mode switches, etc.).
   input = input:gsub(OSC_BEL, ""):gsub(STRIPPED_NON_SGR, "")
-  -- Starship prefixes a leading newline and may emit a trailing one; pick the
-  -- first non-empty line so we don't lose the prompt to a leading "\n".
   input = input:match("[^\n]+") or ""
 
   local out, state, pos = {}, { fg = nil }, 1
@@ -153,8 +141,6 @@ function M.invalidate(cwd)
   end
 end
 
---- Render starship for `cwd` with TTL caching. Returns "" if starship is
---- unavailable or fails.
 ---@param cwd string|nil
 ---@return string
 function M.render(cwd)
@@ -173,9 +159,6 @@ function M.render(cwd)
   if entry and (now - entry.rendered_at) < TTL_NS then
     return entry.winbar
   end
-  -- Override STARSHIP_SHELL so starship doesn't wrap output in zsh prompt
-  -- escapes (`%{...%}`). Also override PWD — starship reads it for its
-  -- directory and git modules even when the subprocess's cwd is set.
   local env = vim.fn.environ()
   env.STARSHIP_SHELL = ""
   env.PWD = cwd

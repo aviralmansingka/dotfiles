@@ -1,9 +1,3 @@
-// Package terraform holds the AWS EC2 compute-provider adapter.
-//
-// AWS is the real provider, built on the isolated per-host Terraform root in
-// ops/provision/terraform/aws (S02). Stub stays as the explicit refusal used by
-// tests and by any composition that must not allocate resources at all: a
-// missing provider must never look like a successful one.
 package terraform
 
 import (
@@ -13,17 +7,12 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// Stub refuses every provider operation. It exists so the workflow, activity,
-// and API layers can be exercised without ever allocating a resource, and so a
-// missing provider can never look like a successful one.
 type Stub struct{}
 
-// NewStub builds the provider stub.
 func NewStub() *Stub { return &Stub{} }
 
 var _ ports.HostProvider = (*Stub)(nil)
 
-// CreateHost implements ports.HostProvider by refusing.
 func (*Stub) CreateHost(_ context.Context, _ ports.ProviderCreateRequest) (ports.ProviderResource, error) {
 	return ports.ProviderResource{}, &domain.NotImplementedError{
 		Component: "terraform aws provider stub",
@@ -31,7 +20,6 @@ func (*Stub) CreateHost(_ context.Context, _ ports.ProviderCreateRequest) (ports
 	}
 }
 
-// StatusHost implements ports.HostProvider by refusing.
 func (*Stub) StatusHost(_ context.Context, _ ports.ProviderStatusRequest) (ports.ProviderResourceStatus, error) {
 	return ports.ProviderResourceStatus{}, &domain.NotImplementedError{
 		Component: "terraform aws provider stub",
@@ -39,7 +27,6 @@ func (*Stub) StatusHost(_ context.Context, _ ports.ProviderStatusRequest) (ports
 	}
 }
 
-// DestroyHost implements ports.HostProvider by refusing.
 func (*Stub) DestroyHost(_ context.Context, _ ports.ProviderDestroyRequest) error {
 	return &domain.NotImplementedError{
 		Component: "terraform aws provider stub",

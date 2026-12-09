@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Probe an attached Neovim session to confirm gopls is wired up for a Modal workspace.
-# Usage: probe-gopls.sh [socket]
-#   socket defaults to the most recently modified live nvim socket whose process cwd is under ~/modal.
-#
-# Pass criteria (all must hold):
-#   - nvim-lspconfig loaded
-#   - vim.lsp.config["gopls"].before_init is a function
-#   - directoryFilters include "-bazel-bin" and "-bazel-modal" (workspace-dependent for the latter)
-#   - attached gopls client has GOPACKAGESDRIVER set in settings.gopls.env
-#
-# Exits 0 on PASS, 1 on FAIL.
 
 set -euo pipefail
 
@@ -41,7 +30,6 @@ probe() {
   nvim --server "$socket" --remote-expr "luaeval('$1')"
 }
 
-# Single round trip — collect everything we need into one JSON blob.
 expr='vim.json.encode({
   lspconfig_loaded = require("lazy.core.config").plugins["nvim-lspconfig"]._.loaded ~= nil,
   before_init = type((vim.lsp.config["gopls"] or {}).before_init),
@@ -63,7 +51,6 @@ expr_oneline="$(printf '%s' "$expr" | tr -d '\n' | sed "s/'/''/g")"
 raw="$(nvim --server "$socket" --remote-expr "luaeval('$expr_oneline')")"
 echo "probe-gopls: raw=$raw"
 
-# Parse via python for portability.
 python3 - "$raw" <<'PY'
 import json
 import sys

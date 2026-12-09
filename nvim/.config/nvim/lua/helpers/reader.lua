@@ -1,31 +1,15 @@
--- Reader mode: centers a prose buffer in a fixed-width column.
---
--- Two filler windows sit on each side of the editing window. The editing
--- window stays a normal split window, so editing, LSP, and :w keep working.
--- A single float was measured and rejected: the window below stays visible in
--- the margins, so the markdown text shows twice (head on the left, tail on
--- the right).
---
--- wrap stays off for prose while the reader is open: the save hook keeps
--- every line inside the column, so the column never needs a soft wrap.
--- linebreak is set too, inert until someone turns wrap back on. Both entry
--- values come back on exit, and the markdown FileType keeps its own
--- wrap=false.
-
 local M = {}
 
-local COLUMN = 100 -- hard limit; prose wraps at 99, so no line reaches it
-local MIN_COLUMN = 40 -- a column below this width gains nothing
-local MARGIN = 8 -- cells kept free for the two filler windows
+local COLUMN = 100
+local MIN_COLUMN = 40
+local MARGIN = 8
 
-local session -- { win, buf, left, right, wrap, linebreak }
+local session
 
 local function notify(message)
   vim.notify("Reader: " .. message, vim.log.levels.INFO)
 end
 
---- The width the buffer wraps prose at: 'textwidth', else the fallback column.
---- The formatter and `gq` use the same number, so the column matches the text.
 function M.text_width(buf)
   buf = (buf == nil or buf == 0) and vim.api.nvim_get_current_buf() or buf
   local tw = vim.bo[buf].textwidth
@@ -37,9 +21,6 @@ end
 
 local text = require("helpers.markdown_text")
 
---- The widest line in `buf`, in display cells. Tables and diagrams never
---- wrap, so a long one sets the column on its own midpoint. Link syntax counts
---- as its title, not its destination.
 function M.content_width(buf)
   buf = (buf == nil or buf == 0) and vim.api.nvim_get_current_buf() or buf
   local width = 0
@@ -52,34 +33,26 @@ function M.content_width(buf)
   return width
 end
 
---- The column the buffer asks for: the prose width, or a wider line when the
---- buffer holds one.
 function M.wanted_width(buf)
   return math.max(M.text_width(buf), M.content_width(buf))
 end
 
---- Wanted text width for a window that offers `width` cells.
 function M.column_width(width, preferred)
   return math.min(preferred or COLUMN, width - MARGIN)
 end
 
---- Auto-enable rule. The column is the default for reading markdown. Auto-enable
---- it wherever it fits: the window must hold MIN_COLUMN cells or more.
 function M.should_auto(width, preferred)
   return M.column_width(width, preferred) >= MIN_COLUMN
 end
 
---- A prose buffer can use the reader column.
 function M.eligible(buf)
   buf = (buf == nil or buf == 0) and vim.api.nvim_get_current_buf() or buf
   if not vim.api.nvim_buf_is_valid(buf) then
     return false
   end
-  -- A non-prose buffer: :write must not replay whatever it holds.
   if vim.b[buf].capture_buffer then
     return false
   end
-  -- Octo buffers hold review threads and diffs, not prose.
   if vim.bo[buf].filetype == "octo" or vim.api.nvim_buf_get_name(buf):match("^octo://") then
     return false
   end
@@ -105,7 +78,7 @@ local function blank_vert(value)
       parts[#parts + 1] = part
     end
   end
-  parts[#parts + 1] = "vert: " -- no separator line beside the column
+  parts[#parts + 1] = "vert: "
   return table.concat(parts, ",")
 end
 
@@ -118,7 +91,7 @@ local function filler(win, side, width)
   wo.winbar, wo.colorcolumn = "", ""
   wo.wrap, wo.linebreak, wo.list, wo.spell = false, false, false, false
   wo.cursorline, wo.cursorcolumn = false, false
-  wo.fillchars = "eob: ,vert: " -- empty column, no ~ marks
+  wo.fillchars = "eob: ,vert: "
   wo.winhl = "Normal:Normal"
   return pad
 end
@@ -129,8 +102,6 @@ local function set_pad_width(pad, width)
   vim.wo[pad].winfixwidth = true
 end
 
--- Cut the column out of `avail` cells. The text area is centered, not the
--- window: 'statuscolumn' and the sign column stay in the left margin.
 local function metrics(win, avail)
   local off = text_offset(win)
   local column = M.column_width(avail, M.wanted_width(vim.api.nvim_win_get_buf(win)))
@@ -145,8 +116,6 @@ local function metrics(win, avail)
   return { column = column, target = target, left = left }
 end
 
--- Size the two fillers and the editing window. The right filler takes what is
--- left over, so only the left filler and the editing window need a width.
 local function layout()
   local win = session.win
   local left = session.left
@@ -165,15 +134,12 @@ local function layout()
   return true
 end
 
--- The reader window options. A later FileType callback (the markdown wrap
--- reset) or a global option write can undo them, so every sync calls this.
 local function dress(win)
   vim.wo[win].wrap = false
-  vim.wo[win].linebreak = true -- inert until someone turns wrap back on
+  vim.wo[win].linebreak = true
   vim.wo[win].fillchars = blank_vert(session.fillchars)
 end
 
--- Keep the column in step with the buffer that lands in the editing window.
 local function sync(win, buf)
   if not M.is_open() then
     M.maybe_auto(win)
@@ -183,13 +149,12 @@ local function sync(win, buf)
     return
   end
   if not M.eligible(buf) then
-    M.close() -- review threads, scrollback, quickfix: no column
+    M.close()
     return
   end
   dress(win)
 end
 
---- Open the reader column on `win`. Returns false when the window cannot hold it.
 function M.enable(win)
   win = win or vim.api.nvim_get_current_win()
   if M.is_open() then
@@ -210,7 +175,6 @@ function M.enable(win)
     linebreak = vim.wo[win].linebreak,
     fillchars = vim.wo[win].fillchars,
   }
-  -- Prose reads in the column; the saved values come back on close.
   dress(win)
   local pad = vim.api.nvim_win_get_width(win) - cut.left - cut.target - 2
   session.left = filler(win, "left", cut.left)
@@ -233,7 +197,6 @@ local function unmap(buf)
   end
 end
 
---- Close the reader column and restore the window options.
 function M.close()
   if not session then
     return
@@ -270,14 +233,13 @@ function M.toggle()
   end
 end
 
---- Enable the reader when `win` shows prose in a window that fits the column.
 function M.maybe_auto(win)
   win = win or vim.api.nvim_get_current_win()
   if M.is_open() or not vim.api.nvim_win_is_valid(win) then
     return
   end
   if vim.api.nvim_win_get_config(win).relative ~= "" then
-    return -- floats (picker preview, notifications) stay as they are
+    return
   end
   if not M.eligible(vim.api.nvim_win_get_buf(win)) then
     return
@@ -290,8 +252,6 @@ end
 function M.setup()
   local group = vim.api.nvim_create_augroup("nvim_reader", { clear = true })
 
-  -- A markdown file opened in a window that fits gets the column on its own.
-  -- The same event re-applies the column options to the open reader.
   vim.api.nvim_create_autocmd("FileType", {
     group = group,
     pattern = "markdown",
@@ -308,7 +268,6 @@ function M.setup()
     end,
   })
 
-  -- A filetype already set on the buffer skips FileType, so watch the window.
   vim.api.nvim_create_autocmd("BufWinEnter", {
     group = group,
     callback = function(event)
@@ -324,7 +283,6 @@ function M.setup()
     end,
   })
 
-  -- A resized terminal re-cuts the two fillers.
   vim.api.nvim_create_autocmd("VimResized", {
     group = group,
     callback = function()
@@ -339,7 +297,6 @@ function M.setup()
     end,
   })
 
-  -- The editing window closed (:q, :wq, :bd): drop the fillers with it.
   vim.api.nvim_create_autocmd("WinClosed", {
     group = group,
     callback = function(event)

@@ -1,39 +1,3 @@
-# Fleet provisioning stack for the homelab: PostgreSQL, Temporal, and the
-# provision API and worker as systemd *user* units.
-#
-# Why units and not `virtualisation.oci-containers`: the homelab is a Home Manager
-# profile on Ubuntu, so there is no NixOS system layer to hold a container
-# declaration, and Docker comes from apt (rootful) or from the user's own rootless
-# install. Every container is therefore started by `docker run` from a unit, and
-# the docker endpoint is resolved at run time (see `dockerShim`): a rootless socket
-# in $XDG_RUNTIME_DIR wins when it exists, otherwise the default socket is used.
-# One unit set covers both installation shapes.
-#
-# No secret is a Nix expression here. The PostgreSQL superuser password and the
-# Temporal database password come from OpenBao (mission openbao-secret-delivery,
-# S04): each unit that needs one runs `bao-exec <kv path> -- <script>`
-# (nix/lib/bao-exec.nix), so the value is in that script's environment alone.
-# The PostgreSQL password is then written to a 0600 file in a 0700 directory
-# under $XDG_RUNTIME_DIR, which the container bind-mounts; the Temporal password
-# reaches its containers by name (`docker run --env NAME`, the value taken from
-# the client's environment). No password appears in a unit file, in an argument,
-# or in an environment file.
-#
-# Ordering is explicit and every gate is its own unit, so `systemctl --user status`
-# names the step that is stuck:
-#
-#   network -> postgres -> postgres-healthy -> temporal-schema -> temporal
-#           -> temporal-ready -> fleet-provision (api) + fleet-provision-worker
-#
-# Images are pinned by digest. The PostgreSQL major is 16 rather than 17 on
-# purpose: 16.6 is the newest major in Temporal's documented tested persistence
-# matrix (13.18 / 14.15 / 15.10 / 16.6) and 16 is inside PostgreSQL's own support
-# window, so 16 is the one major both projects claim.
-#
-# The enable flag defaults to false. The homelab has no Docker today, and a unit
-# that starts against a missing docker binary only restarts until an operator
-# notices; the owner flips `fleet.services.fleetProvision.enable` after installing
-# Docker and writing the two passwords into KV. See docs/provisioning.md §8.
 {
   config,
   lib,
@@ -44,9 +8,6 @@
 let
   cfg = config.fleet.services.fleetProvision;
 
-  # Container, volume, and network names are constants rather than options: the
-  # docs, the backup procedure, and every operator command name them, so they must
-  # not drift per host.
   postgresContainer = "fleet-provision-postgres";
   temporalContainer = "fleet-provision-temporal";
   postgresVolume = "fleet-provision-postgres-data";
@@ -56,19 +17,6 @@ let
   databaseName = "temporal";
   visibilityDatabaseName = "temporal_visibility";
 
-  # The profile's binaries first, exactly like every other unit in this repo: a
-  # unit that resolves its own PATH sees only /usr/local/bin:/usr/bin:/bin.
-  #
-  # The two directory variables are passed through the environment because systemd
-  # expands %t and %h in unit directives only — a script in the Nix store that
-  # spelled "%t" itself would hand that literal string to bash.
-  #
-  # No AWS identity is passed to either unit. The stack used to read
-  # `%h/.config/fleet-provision/aws-credentials` through AWS_SHARED_CREDENTIALS_FILE
-  # and AWS_PROFILE; both variables and that file were removed when the fleet was
-  # torn down (S04 of the fleet-live-validation mission), because a disabled stack
-  # must not keep a host AWS identity in its environment or on disk. A re-enable
-  # has to provision a credential source deliberately, not inherit a stale one.
   unitEnvironment = [
     "PATH=%h/.nix-profile/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
     "FLEET_PROVISION_RUNTIME_DIR=%t/fleet-provision"
@@ -77,10 +25,6 @@ let
 
   baoExec = import ../lib/bao-exec.nix { inherit lib pkgs; };
 
-  # A password-reading unit's [Service] half: ExecStart is `bao-exec PATH --
-  # SCRIPT`, so one start is one login and one audited read of PATH, plus the
-  # helper's restart settings and BAO_EXEC_ADDR beside the stack's environment.
-  # The [Unit] half carries `baoExec.startLimits`.
   baoService =
     path: script:
     let
@@ -88,11 +32,6 @@ let
     in
     shape // { Environment = unitEnvironment ++ shape.Environment; };
 
-  # One docker entry point for both installation shapes. A rootless install
-  # publishes its socket into the user runtime directory; a rootful install leaves
-  # the socket where the client looks by default, and works when the user is in the
-  # docker group. The shim only decides which socket to use, so no unit has to know
-  # which install it is on.
   dockerShim = pkgs.writeShellScript "fleet-provision-docker" ''
     set -eu
     runtime="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
@@ -102,10 +41,6 @@ let
     exec ${pkgs.docker-client}/bin/docker "$@"
   '';
 
-  # The PostgreSQL image takes its superuser password as a file
-  # (POSTGRES_PASSWORD_FILE), so it is materialised from bao-exec's environment
-  # into a 0600 file in a 0700 tmpfs directory, recreated on every start. That
-  # file is the only copy outside OpenBao. The Temporal password needs no file.
   postgresPassword = ''
     : "''${FLEET_POSTGRES_PASSWORD:?fleet-provision: FLEET_POSTGRES_PASSWORD is missing from ${cfg.postgresPasswordKvPath}}"
     ${pkgs.coreutils}/bin/install -d -m 0700 "$runtime"
@@ -153,8 +88,6 @@ let
       ${cfg.postgresImage} >/dev/null
   '';
 
-  # The health gate. It is a unit rather than a flag inside another unit, so a
-  # stuck database is reported by name and nothing downstream starts.
   postgresHealthy = pkgs.writeShellScript "fleet-provision-postgres-healthy" ''
     set -eu
     timeout=${toString cfg.healthTimeoutSeconds}
@@ -176,10 +109,6 @@ let
     done
   '';
 
-  # Schema init is explicit and idempotent: the role and the two databases are
-  # created only when missing, and the schema tool is versioned with the server
-  # release it ships from. It runs before the server, so the server never boots
-  # against an empty database.
   temporalSchema = pkgs.writeShellScript "fleet-provision-temporal-schema" ''
     set -eu
     : "''${FLEET_TEMPORAL_DB_PASSWORD:?fleet-provision: FLEET_TEMPORAL_DB_PASSWORD is missing from ${cfg.temporalPasswordKvPath}}"
@@ -271,9 +200,6 @@ let
       ${cfg.temporalServerImage} >/dev/null
   '';
 
-  # A bounded readiness wait on the published frontend port: an accepted TCP
-  # connection is the frontend's own listener. The wait is bounded so a dead server
-  # fails the unit instead of hanging the boot target.
   temporalReady = pkgs.writeShellScript "fleet-provision-temporal-ready" ''
     set -eu
     timeout=${toString cfg.healthTimeoutSeconds}
@@ -291,17 +217,12 @@ let
     done
   '';
 
-  # The unit's own state: the inventory document, the Terraform run directories,
-  # and the bootstrap delivery directory. Host state, never the store.
   prepareState = pkgs.writeShellScript "fleet-provision-state-dir" ''
     set -eu
     state="''${FLEET_PROVISION_STATE_DIR:?fleet-provision: the state directory is not set}"
     ${pkgs.coreutils}/bin/install -d -m 0700 "$state" "$state/terraform-runs" "$state/bootstrap"
   '';
 
-  # The API and the worker share one shape: the same binary, the same non-secret
-  # config file, the same journal, and the same restart policy. They differ only in
-  # the subcommand.
   mkService =
     { subcommand, description }:
     {
@@ -315,8 +236,6 @@ let
         Wants = [
           "network-online.target"
           "sops-nix.service"
-          # Rootless Docker runs its socket from the user manager. A missing unit is
-          # ignored here, so the same line is harmless on a rootful install.
           "docker.socket"
         ];
         Requires = [ "fleet-provision-temporal-ready.service" ];
@@ -327,8 +246,6 @@ let
         ExecStart = "${cfg.binaryPath} ${subcommand} --config ${cfg.configFile}";
         Restart = "always";
         RestartSec = "5";
-        # A stop asks the process to finish its in-flight activity; the workflow and
-        # its history stay in Temporal, so a restart never abandons a record.
         KillSignal = "SIGTERM";
         TimeoutStopSec = "30";
         Environment = unitEnvironment;
@@ -377,9 +294,6 @@ in
       '';
     };
 
-    # The two passwords live in OpenBao since S04 of openbao-secret-delivery. The
-    # former `*PasswordFile` options named sops-deployed env files; a KV path
-    # replaces each, read by bao-exec with the host's access file.
     postgresPasswordKvPath = lib.mkOption {
       type = lib.types.str;
       default = "host/homelab/fleet-provision-postgres";
@@ -442,7 +356,6 @@ in
       fleet-provision-postgres = {
         Unit = baoExec.startLimits // {
           Description = "PostgreSQL holding Temporal persistence and the provisioning inventory";
-          # sops-nix deploys the access file bao-exec logs in with.
           After = [ "fleet-provision-network.service" "sops-nix.service" ];
           Requires = [ "fleet-provision-network.service" ];
           Wants = [ "docker.socket" "sops-nix.service" ];
@@ -481,7 +394,6 @@ in
         Service = baoService cfg.temporalPasswordKvPath temporalSchema // {
           Type = "oneshot";
           RemainAfterExit = true;
-          # A schema migration against a cold PostgreSQL is the slowest step.
           TimeoutStartSec = "900";
         };
       };
@@ -517,9 +429,6 @@ in
         };
       };
 
-      # `systemctl --user restart fleet-provision` restarts the API, which is the
-      # unit the service is named after. The worker is a separate unit so its
-      # concurrency limits and its log stream stay separable.
       fleet-provision = mkService {
         subcommand = "api";
         description = "Fleet provisioning API (loopback, published through Tailscale Serve)";

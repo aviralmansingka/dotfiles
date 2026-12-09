@@ -1,18 +1,4 @@
 #!/usr/bin/env bash
-# Install the pi-stt worker natively on the homelab host (no VM).
-#
-# Layout it creates (all user-level, no root):
-#   ~/bin/pi-stt-worker.py            symlink into this checkout's pi/bin
-#   ~/bin/pi-stt-worker-run           symlink into this checkout's pi/bin
-#   ~/.config/systemd/user/pi-stt-worker.service  symlink into this checkout
-#   ~/.local/share/pi-stt/requirements.txt        copied from ops/pi-stt
-#   ~/.local/share/pi-stt/.venv                   uv venv (python 3.13, cu12 pins)
-#
-# No env or token file: since S04 of openbao-secret-delivery the unit (owned by
-# the flake, nix/services/default.nix) reads the worker's settings and its
-# client tokens from OpenBao through bao-exec, so the worker stays stopped until
-# both KV entries are written (docs/secrets.md) and the GPU is on the host
-# NVIDIA driver.
 set -euo pipefail
 
 if [[ $(uname -s) != Linux ]]; then

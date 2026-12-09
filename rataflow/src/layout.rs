@@ -1,99 +1,35 @@
-//! The layered layout engine: a Sugiyama/dagre pipeline over a plain directed
-//! graph, so a spec never has to say where anything goes.
-//!
-//! The five passes are the ones Mermaid's dagre prints use, in order:
-//!
-//! 1. **Break cycles.** A DFS reverses only true back edges, so the ranking
-//!    sees a DAG while the renderer still draws the arrow the author wrote.
-//! 2. **Rank.** Longest-path ranking puts every node in a row; a balancing
-//!    sweep then moves each node to the feasible rank that shortens its
-//!    edges.
-//! 3. **Order.** Nodes are reordered *within* their rank by barycenter
-//!    sweeps (median of the adjacent rank, down then up), the best order is
-//!    kept, and the search stops after four sweeps without improvement.
-//!    Crossings are counted with an accumulator tree (Barth–Jünger–Mutzel),
-//!    and the objective charges bends above crossings: a path nobody can
-//!    follow is worse than a tidy diagram with intersections.
-//! 4. **Coordinates.** Every rank is laid out independently, sized by its
-//!    own contents, and the ranks are centred on one axis. Long edges get a
-//!    dummy slot per rank they cross, so they run straight instead of
-//!    wandering; a labelled edge gets a slot sized to its label, so the
-//!    label owns its space instead of fighting for it afterwards.
-//! 5. **Reserve.** The control palette's corner is kept free of node boxes,
-//!    so the legend never paints over a border.
-//!
-//! A `group` is a logical tag, never a drawn box: it costs no cells and no
-//! border. It drives two things only. Group blocks are the one constraint
-//! ordering may not break: the members of a group stay contiguous in every
-//! rank and sibling groups keep one stable left-to-right order, so a group
-//! reads as one block wherever it appears. And a group's hue derives from its
-//! NAME, so it keeps its color in every view of a case.
-//!
-//! Two declarative constraints ride on top of the automatic passes:
-//!
-//! - **Rank pins.** A node may declare its rank. A pin is a hard boundary:
-//!   the ranking never moves a pinned node, and it treats the pin as a wall
-//!   that unpinned nodes rank around. Ordering inside a rank stays
-//!   automatic, so a pinned tier keeps its own order free.
-//! - **`minlen` gaps.** An edge may ask for more than one rank of
-//!   separation, which widens the channel a label or a trunk corridor needs.
-//!   When declared pins cannot give an edge its gap, the conflict is
-//!   reported instead of the pin being silently overruled.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::Direction;
 
-/// Cells the control palette covers at the bottom-left of the canvas,
-/// including its one-cell margin. The layout keeps node boxes out of this
-/// rectangle so the legend can never paint over a border.
 pub const PALETTE_W: i32 = 10;
 pub const PALETTE_H: i32 = 6;
 
-/// Blank cells between two slots of one rank, across the flow. A `tb` rank is
-/// a row, and neighbours need room for their ports and arrows.
 const ACROSS_GAP_TB: f64 = 3.0;
-/// In `lr` a rank is a column, and neighbours only need one blank cell.
 const ACROSS_GAP_LR: f64 = 1.0;
-/// Smallest channel between two ranks, along the flow.
 const ALONG_GAP_MIN: i32 = 3;
-/// Extra channel per pair of edges crossing a gap.
 const ALONG_GAP_PER_EDGE: i32 = 1;
-/// How many sweeps the ordering may run at most.
 const MAX_SWEEPS: usize = 24;
-/// How many sweeps without improvement before the search stops.
 const SWEEP_PATIENCE: usize = 4;
-/// Bend penalties: 0, 0, 5, 12, 30, then doubling. A bend costs more than a
-/// crossing, and the curve makes two bends much worse than one.
 const BEND_PENALTY: [i64; 8] = [0, 0, 5, 12, 30, 60, 120, 240];
-/// One node the layout must place.
 #[derive(Debug, Clone)]
 pub struct LayoutNode {
     pub id: String,
-    /// Box size in cells: width and height.
     pub w: f64,
     pub h: f64,
-    /// Semantic group name, when the spec declares one.
     pub group: Option<String>,
 }
 
-/// One relationship the layout must route around.
 #[derive(Debug, Clone)]
 pub struct LayoutEdge {
     pub from: String,
     pub to: String,
-    /// Width of the edge label in cells, when it has one.
     pub label_width: Option<usize>,
-    /// True when the label asks for a horizontal gutter band beside its own
-    /// run (`label_slot`) instead of a rank gap as tall as the text is wide.
     pub label_gutter: bool,
-    /// Rank gaps this edge needs at least: 1 (the default) means the ends
-    /// sit in consecutive ranks, 2 leaves one empty rank between them.
     pub minlen: usize,
 }
 
 impl LayoutEdge {
-    /// An edge that asks only for the default one-rank separation.
     pub fn new(from: impl Into<String>, to: impl Into<String>) -> Self {
         Self {
             from: from.into(),
@@ -104,49 +40,37 @@ impl LayoutEdge {
         }
     }
 
-    /// Attaches a label width, which buys the edge its own slot on the rank
-    /// it spans.
     pub fn with_label_width(mut self, width: usize) -> Self {
         self.label_width = Some(width);
         self
     }
 
-    /// Asks for `minlen` rank gaps. A value below 1 means the default.
     pub fn with_minlen(mut self, minlen: usize) -> Self {
         self.minlen = minlen.max(1);
         self
     }
 }
 
-/// Declarative constraints the engine must honor, one optional pin per node
-/// (same order as the `nodes` slice).
 #[derive(Debug, Clone, Default)]
 pub struct Options {
-    /// Declared rank per node. `None` leaves the node to the ranking pass.
     pub pins: Vec<Option<usize>>,
 }
 
 impl Options {
-    /// Pins some nodes; the rest rank automatically.
     pub fn with_pins(pins: Vec<Option<usize>>) -> Self {
         Self { pins }
     }
 }
 
-/// An edge whose declared pins cannot give it the rank gap it asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PinConflict {
     pub from: String,
     pub to: String,
-    /// Rank gaps the edge declared through `minlen`.
     pub minlen: usize,
-    /// Rank gaps the pins actually leave between the two ends.
     pub available: usize,
 }
 
 impl PinConflict {
-    /// The `--check` line for this conflict: the exact numbers, so the spec
-    /// author can fix the tiers instead of guessing.
     pub fn line(&self) -> String {
         format!(
             "pins-conflict: edge {} -> {} needs {} rank gaps, the declared ranks give {}",
@@ -155,68 +79,44 @@ impl PinConflict {
     }
 }
 
-/// What the engine produced: node positions, the rank each node landed in,
-/// and the label slot every labelled edge owns.
 #[derive(Debug, Clone, Default)]
 pub struct Placement {
-    /// Top-left cell of every node box.
     pub positions: BTreeMap<String, (f64, f64)>,
-    /// Node ids per rank, in left-to-right (across) order.
     pub ranks: Vec<Vec<String>>,
-    /// Label slot anchor per edge index.
     pub labels: BTreeMap<usize, (i32, i32)>,
-    /// Crossings the same graph would draw in declaration order.
     pub crossings_before: usize,
-    /// Crossings the ordered layout draws.
     pub crossings_after: usize,
-    /// Size of the drawing in cells.
     pub extent: (i32, i32),
-    /// The palette rectangle the layout kept clear, in graph coordinates.
     pub palette: (i32, i32, i32, i32),
-    /// Edges whose pins cannot satisfy their declared `minlen`, in spec
-    /// order. Empty when every declared gap is honored.
     pub conflicts: Vec<PinConflict>,
 }
 
-/// One slot of a rank: a real node, a long-edge dummy, or a label dummy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SlotKind {
     Node,
-    /// A long edge passing through this rank.
     Dummy,
-    /// The label of a long edge, which owns space on this rank.
     Label,
 }
 
 #[derive(Debug, Clone)]
 struct Slot {
     kind: SlotKind,
-    /// Index into the spec's node list, for a real node.
     node: Option<usize>,
-    /// Across extent in cells: a node's height in `lr`, its width in `tb`.
     across: f64,
-    /// Cells this slot adds along the flow, for a rank that must be wide
-    /// enough to hold a label.
     along_pad: i32,
 }
 
-/// The graph the passes work on.
 struct Engine<'a> {
     nodes: &'a [LayoutNode],
-    /// Successors, deduplicated, in the cycle-broken direction.
     down: Vec<Vec<usize>>,
     up: Vec<Vec<usize>>,
-    /// Rank gaps an edge asks for, keyed by its cycle-broken ends.
     span: HashMap<(usize, usize), usize>,
 }
 
-/// Lays the graph out automatically: ranks, order, coordinates, and label
-/// slots.
 pub fn layout(nodes: &[LayoutNode], edges: &[LayoutEdge], axis: Direction) -> Placement {
     layout_with(nodes, edges, axis, &Options::default())
 }
 
-/// Lays the graph out with declared pins and `minlen` gaps honored.
 pub fn layout_with(
     nodes: &[LayoutNode],
     edges: &[LayoutEdge],
@@ -231,8 +131,6 @@ pub fn layout_with(
         .enumerate()
         .map(|(index, node)| (node.id.as_str(), index))
         .collect();
-    // Keep only edges whose ends are both known: an unknown id would place a
-    // node the spec never declared.
     let edges: Vec<LayoutEdge> = edges
         .iter()
         .filter(|edge| {
@@ -252,16 +150,13 @@ impl<'a> Engine<'a> {
         for edge in edges {
             let (u, v) = (index[edge.from.as_str()], index[edge.to.as_str()]);
             if u == v {
-                continue; // a self edge ranks in place
+                continue;
             }
             if !raw[u].contains(&v) {
                 raw[u].push(v);
             }
         }
-        // Break cycles: a DFS reverses only true back edges, so the ranking
-        // sees a DAG. The reversal is a ranking device; the renderer still
-        // draws the arrow the author wrote.
-        let mut state = vec![0u8; n]; // 0 unvisited, 1 on stack, 2 done
+        let mut state = vec![0u8; n];
         let mut reversed: HashSet<(usize, usize)> = HashSet::new();
         for start in 0..n {
             if state[start] != 0 {
@@ -303,8 +198,6 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        // The declared gap belongs to the edge's DAG direction: a reversed
-        // edge is a ranking device, so its `minlen` follows the reversal.
         for edge in edges {
             let (u, v) = (index[edge.from.as_str()], index[edge.to.as_str()]);
             if u == v {
@@ -332,16 +225,12 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// Rank gaps the edge `u -> v` asks for (1 when it declares nothing).
     fn span(&self, u: usize, v: usize) -> usize {
         self.span.get(&(u, v)).copied().unwrap_or(1)
     }
 
-    /// Longest-path ranking with `minlen` gaps, then the pins, then the
-    /// balancing sweep.
     fn rank(&self, pins: &[Option<usize>]) -> Vec<usize> {
         let n = self.nodes.len();
-        // Topological order of the DAG (Kahn), sources first.
         let mut indegree: Vec<usize> = (0..n).map(|v| self.up[v].len()).collect();
         let mut queue: Vec<usize> = (0..n).filter(|&v| indegree[v] == 0).collect();
         let mut order: Vec<usize> = Vec::with_capacity(n);
@@ -354,8 +243,6 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        // A cycle the DFS missed (should not happen) keeps its declaration
-        // order rather than dropping nodes.
         for v in 0..n {
             if !order.contains(&v) {
                 order.push(v);
@@ -367,8 +254,6 @@ impl<'a> Engine<'a> {
                 rank[v] = rank[v].max(rank[u] + self.span(u, v));
             }
         }
-        // A pin is a wall: the declared rank wins outright, and the unpinned
-        // nodes around it move instead. Never the other way round.
         for (v, slot) in rank.iter_mut().enumerate() {
             if let Some(pin) = pin_of(pins, v) {
                 *slot = pin;
@@ -386,8 +271,6 @@ impl<'a> Engine<'a> {
                         rank[v] = need;
                         changed = true;
                     } else if pin_of(pins, u).is_none() {
-                        // The target is pinned: pull the free source up as
-                        // far as its own predecessors allow.
                         let floor = self.up[u]
                             .iter()
                             .map(|&p| rank[p] + self.span(p, u))
@@ -409,9 +292,6 @@ impl<'a> Engine<'a> {
         rank
     }
 
-    /// Moves each free node to the feasible rank that shortens its edges. A
-    /// pinned node is not a candidate: the spec's tier is not the engine's to
-    /// move.
     fn balance(&self, rank: &mut [usize], order: &[usize], pins: &[Option<usize>]) {
         for sweep in 0..8 {
             let mut changed = false;
@@ -429,9 +309,6 @@ impl<'a> Engine<'a> {
                     .map(|&p| rank[p] + self.span(p, node))
                     .max()
                     .unwrap_or(0);
-                // A sink has no successor pulling it down, so its own rank is
-                // the upper bound: `usize::MAX` here would sweep the whole
-                // address space instead of one candidate.
                 let high = self.down[node]
                     .iter()
                     .map(|&s| rank[s].saturating_sub(self.span(node, s)))
@@ -467,7 +344,6 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// Runs every pass and returns the placement.
     fn run(
         self,
         nodes: &[LayoutNode],
@@ -478,8 +354,6 @@ impl<'a> Engine<'a> {
         let pins = &options.pins;
         let rank = self.rank(pins);
         let rank_count = rank.iter().copied().max().map(|r| r + 1).unwrap_or(1);
-        // Edges whose declared gap the pins cannot give. Reported, never
-        // repaired by moving a pinned node.
         let mut conflicts: Vec<PinConflict> = Vec::new();
         for edge in edges {
             let Some((u, v)) = edge_ends(nodes, edge) else {
@@ -499,8 +373,6 @@ impl<'a> Engine<'a> {
             }
         }
 
-        // Slots: real nodes first, then one dummy per rank a long edge
-        // crosses. A labelled edge's middle dummy carries the label.
         let mut slots: Vec<Slot> = nodes
             .iter()
             .map(|node| Slot {
@@ -516,9 +388,7 @@ impl<'a> Engine<'a> {
         for (index, slot) in slots.iter_mut().enumerate() {
             slot.node = Some(index);
         }
-        // The rank of every slot, real or dummy.
         let mut slot_rank: Vec<usize> = rank.clone();
-        // Chains of slot ids per edge, in travel order.
         let mut chains: Vec<Vec<usize>> = Vec::with_capacity(edges.len());
         let mut label_slot_of: Vec<Option<usize>> = vec![None; edges.len()];
         for (index, edge) in edges.iter().enumerate() {
@@ -575,7 +445,6 @@ impl<'a> Engine<'a> {
             chain.push(v);
             chains.push(chain);
         }
-        // Dummy adjacency: consecutive slots of a chain.
         let mut down_slots: Vec<Vec<usize>> = vec![Vec::new(); slots.len()];
         let mut up_slots: Vec<Vec<usize>> = vec![Vec::new(); slots.len()];
         for chain in &chains {
@@ -589,8 +458,6 @@ impl<'a> Engine<'a> {
             }
         }
 
-        // Group blocks: one atomic unit per group, plus one per ungrouped
-        // node. Group order is fixed across every rank.
         let mut group_names: Vec<String> = Vec::new();
         for node in nodes {
             if let Some(group) = node.group.as_deref()
@@ -605,7 +472,6 @@ impl<'a> Engine<'a> {
             .map(|(index, name)| (name.as_str(), index))
             .collect();
 
-        // The group of every slot: only a real node can carry one.
         let slot_group: Vec<Option<usize>> = slots
             .iter()
             .map(|slot| {
@@ -615,8 +481,6 @@ impl<'a> Engine<'a> {
             })
             .collect();
 
-        // Initial order: rank 0 by declaration, later ranks by the average
-        // position of their predecessors.
         let mut layers: Vec<Vec<usize>> = vec![Vec::new(); rank_count];
         for (id, _) in slots.iter().enumerate() {
             layers[slot_rank[id]].push(id);
@@ -652,8 +516,6 @@ impl<'a> Engine<'a> {
             });
         }
 
-        // Declaration order is the "before" reading: the same graph without
-        // the barycenter pass. It is what `--check` compares against.
         let declaration: Vec<Vec<usize>> = {
             let mut layers = vec![Vec::new(); rank_count];
             for (id, _) in slots.iter().enumerate() {
@@ -666,9 +528,6 @@ impl<'a> Engine<'a> {
         };
         let crossings_before = self.crossings(&declaration, &up_slots, &down_slots);
 
-        // One global block order, decided once from the members' mean
-        // positions across every rank: sibling groups keep this order in
-        // every rank, so their blocks can never swap sides.
         let block_order: Vec<usize> = {
             let mut place: HashMap<usize, usize> = HashMap::new();
             for layer in layers.iter() {
@@ -695,7 +554,6 @@ impl<'a> Engine<'a> {
             scored.into_iter().map(|(_, g)| g).collect()
         };
 
-        // Barycenter sweeps, keeping the best order seen.
         let mut best = layers.clone();
         let mut best_cost = self.cost(&layers, &up_slots, &down_slots, &chains);
         let mut stale = 0;
@@ -743,9 +601,6 @@ impl<'a> Engine<'a> {
         let layers = best;
         let crossings_after = self.crossings(&layers, &up_slots, &down_slots);
 
-        // Across positions per rank, then centre every rank on one axis.
-        // This happens before the along positions because a rank gap is
-        // sized from the real across distance each crossing edge travels.
         let across_gap = match axis {
             Direction::TopToBottom => ACROSS_GAP_TB,
             Direction::LeftToRight => ACROSS_GAP_LR,
@@ -771,7 +626,6 @@ impl<'a> Engine<'a> {
             }
         }
 
-        // Coordinates.
         let along_gap = |rank_index: usize| -> i32 {
             let crossings = edges
                 .iter()
@@ -804,7 +658,6 @@ impl<'a> Engine<'a> {
                 .max(label_room)
         };
 
-        // Rank size along the flow: the widest slot, or a label's own room.
         let mut rank_along = vec![0i32; rank_count];
         for (rank_index, layer) in layers.iter().enumerate() {
             for &id in layer {
@@ -824,7 +677,6 @@ impl<'a> Engine<'a> {
                 along[rank_index - 1] + rank_along[rank_index - 1] + along_gap(rank_index - 1);
         }
 
-        // Real nodes take their own top-left cell.
         let mut positions: BTreeMap<String, (f64, f64)> = BTreeMap::new();
         for (id, slot) in slots.iter().enumerate() {
             let Some(node) = slot.node else {
@@ -845,7 +697,6 @@ impl<'a> Engine<'a> {
             positions.insert(nodes[node].id.clone(), (x.round(), y.round()));
         }
 
-        // Label slots: one reserved rectangle per labelled edge.
         let mut occupied: Vec<(i32, i32, i32)> = Vec::new();
         let mut labels: BTreeMap<usize, (i32, i32)> = BTreeMap::new();
         for (index, edge) in edges.iter().enumerate() {
@@ -878,7 +729,6 @@ impl<'a> Engine<'a> {
             labels.insert(index, anchor);
         }
 
-        // Extent, then reserve the palette corner.
         let mut extent = (0i32, 0i32);
         for node in nodes {
             if let Some(&(x, y)) = positions.get(&node.id) {
@@ -896,8 +746,6 @@ impl<'a> Engine<'a> {
             .iter()
             .any(|&(x, y, w, h)| overlaps(x, y, w, h, palette));
         if collides {
-            // Shift the whole graph right by the palette width: the corner
-            // of the drawing is then blank, whatever the canvas does.
             let shift = PALETTE_W as f64 + 1.0;
             for position in positions.values_mut() {
                 position.0 += shift;
@@ -929,7 +777,6 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// Total crossings + bend penalties for one ordering.
     fn cost(
         &self,
         layers: &[Vec<usize>],
@@ -964,7 +811,6 @@ impl<'a> Engine<'a> {
         crossings + bend_cost(bends)
     }
 
-    /// Crossings between adjacent ranks, counted with an accumulator tree.
     fn crossings(&self, layers: &[Vec<usize>], _up: &[Vec<usize>], down: &[Vec<usize>]) -> usize {
         let mut position: HashMap<usize, usize> = HashMap::new();
         for layer in layers {
@@ -974,7 +820,6 @@ impl<'a> Engine<'a> {
         }
         let mut total = 0;
         for rank_index in 0..layers.len().saturating_sub(1) {
-            // Segments from this rank to the next, ordered by the upper end.
             let mut segments: Vec<(usize, usize)> = Vec::new();
             for &u in &layers[rank_index] {
                 for &v in &down[u] {
@@ -990,9 +835,6 @@ impl<'a> Engine<'a> {
     }
 }
 
-/// Crossings of a set of segments sorted by their upper endpoint, counted
-/// with an accumulator tree: `tree` sums the lower endpoints already seen
-/// greater than the current one.
 fn accumulator_crossings(segments: &[(usize, usize)], lower_width: usize) -> usize {
     if segments.len() < 2 {
         return 0;
@@ -1015,15 +857,12 @@ fn accumulator_crossings(segments: &[(usize, usize)], lower_width: usize) -> usi
     };
     let mut crossings = 0;
     for (seen, &(_, lower)) in segments.iter().enumerate() {
-        // Everything already placed with a lower endpoint greater than this
-        // one crosses it.
         crossings += seen - sum(&tree, lower + 1);
         add(&mut tree, lower);
     }
     crossings
 }
 
-/// Bend penalty for `bends` bends: 0, 0, 5, 12, 30, then doubling.
 fn bend_cost(bends: i64) -> i64 {
     if bends < 0 {
         return 0;
@@ -1039,7 +878,6 @@ fn bend_cost(bends: i64) -> i64 {
     cost
 }
 
-/// A total order over floats that never panics on a NaN.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Ordered(f64);
 
@@ -1059,17 +897,10 @@ impl Ord for Ordered {
     }
 }
 
-/// The pinned rank of `node`, when it declares one.
 fn pin_of(pins: &[Option<usize>], node: usize) -> Option<usize> {
     pins.get(node).copied().flatten()
 }
 
-/// Reorders one rank by barycenter, keeping every group block whole and the
-/// group blocks in one stable order.
-///
-/// The block order comes from the caller's rank order, which is itself the
-/// order the blocks appear in every other rank, so sibling groups never swap
-/// places: a group reads as the same block wherever it appears.
 fn reorder(
     layer: &[usize],
     neighbour_layer: &[usize],
@@ -1098,7 +929,6 @@ fn reorder(
     };
     let order_of = |slot: usize| layer.iter().position(|&id| id == slot).unwrap_or(0);
 
-    // Members by group; singles carry their own barycenter score.
     let mut members: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut singles: Vec<(Ordered, usize, usize)> = Vec::new();
     for &slot in layer {
@@ -1112,10 +942,6 @@ fn reorder(
             }
         }
     }
-    // Each block keeps only an ANCHOR (its mean barycenter) from this
-    // pass. The block SEQUENCE always comes from the caller's global
-    // `block_order`, so sibling groups keep one stable left-to-right
-    // order in every rank and their blocks can never swap sides.
     let mut anchors: HashMap<usize, Ordered> = HashMap::new();
     for (group, list) in members.iter() {
         let mut total = 0.0;
@@ -1131,9 +957,6 @@ fn reorder(
         .filter(|group| members.contains_key(group))
         .collect();
 
-    // Singles settle into the gap their barycenter points at, counted
-    // against the ENFORCED block sequence's anchors; the blocks
-    // themselves keep the global `block_order`.
     let mut gaps: Vec<Vec<usize>> = vec![Vec::new(); present.len() + 1];
     for (_, _, slot) in singles {
         let score = barycenter(slot).unwrap_or(f64::MAX / 4.0);
@@ -1166,7 +989,6 @@ fn reorder(
             out.extend(list);
         }
     }
-    // Nothing is ever dropped: a slot the pass did not place keeps its rank.
     for &slot in layer {
         if !out.contains(&slot) {
             out.push(slot);
@@ -1175,22 +997,12 @@ fn reorder(
     out
 }
 
-/// The `(from, to)` node indexes of one edge.
 fn edge_ends(nodes: &[LayoutNode], edge: &LayoutEdge) -> Option<(usize, usize)> {
     let u = nodes.iter().position(|node| node.id == edge.from)?;
     let v = nodes.iter().position(|node| node.id == edge.to)?;
     Some((u, v))
 }
 
-/// How wide a rank gap must be to carry every parallel relation that crosses
-/// it: two free rows for the ports plus one lane per overlapping across span.
-///
-/// An edge that only runs straight through a gap needs no lane. An edge that
-/// moves sideways needs one row for that run, and two edges whose sideways
-/// runs overlap on the across axis cannot share a row without one of them
-/// bridging the other: the number of lanes is the deepest overlap of those
-/// runs (interval-graph colouring), and an unused gap stays at
-/// [`ALONG_GAP_MIN`].
 fn gap_lanes(
     nodes: &[LayoutNode],
     edges: &[LayoutEdge],
@@ -1200,8 +1012,6 @@ fn gap_lanes(
     gap: usize,
 ) -> i32 {
     let far_end = |node: usize| (across[node], across[node] + slots[node].across);
-    // One sideways run per edge: from the with-flow end it leaves to the one
-    // it enters, on the across axis.
     let mut runs: Vec<(f64, f64)> = Vec::new();
     for edge in edges {
         let Some((u, v)) = edge_ends(nodes, edge) else {
@@ -1217,9 +1027,6 @@ fn gap_lanes(
             runs.push((lo, hi));
         }
     }
-    // Depth of the deepest overlap: a half-open span that ends where another
-    // begins still needs its own row, because the far edge's lane cell there
-    // is that edge's own port column.
     let mut deepest = 0usize;
     for &(lo, _) in &runs {
         let depth = runs
@@ -1231,7 +1038,6 @@ fn gap_lanes(
     (2 + deepest as i32).max(ALONG_GAP_MIN)
 }
 
-/// Chooses the cell one edge label owns, or `None` when no clear cell exists.
 #[allow(clippy::too_many_arguments)]
 fn label_anchor(
     nodes: &[LayoutNode],
@@ -1251,8 +1057,6 @@ fn label_anchor(
     let (u, v) = ends;
     let mut candidates: Vec<(i32, i32)> = Vec::new();
     if let Some(slot) = label_slot {
-        // A long labelled edge owns its own rank: the label sits inside that
-        // rank's band, centred on the slot the ordering reserved for it.
         let rank_index = slot_rank[slot];
         let start = across[slot];
         let centre_across = start + slots[slot].across / 2.0;
@@ -1263,8 +1067,6 @@ fn label_anchor(
         };
         candidates.push((x, y));
     }
-    // The short span: the label lives in the channel between the two ranks,
-    // beside the edge's own run.
     let (rank_u, rank_v) = (slot_rank[u], slot_rank[v]);
     let (low, high) = (rank_u.min(rank_v), rank_u.max(rank_v));
     if high > low {
@@ -1275,7 +1077,6 @@ fn label_anchor(
             let source = positions.get(&nodes[u].id).copied().unwrap_or((0.0, 0.0));
             match axis {
                 Direction::TopToBottom => {
-                    // The text starts two cells right of the vertical run.
                     let run = source.0.round() as i32 + nodes[u].w.round() as i32 / 2;
                     candidates.push((run + 2 + width / 2, along_cell));
                     candidates.push((run - 2 - width / 2, along_cell));
@@ -1294,7 +1095,6 @@ fn label_anchor(
         if lo < 0 || cy < 0 {
             return false;
         }
-        // Off every node box and every other label.
         if node_rects(nodes, positions).iter().any(|&(x, y, w, h)| {
             (lo..lo + width).any(|cell| cell >= x && cell < x + w) && cy >= y && cy < y + h
         }) {
@@ -1306,7 +1106,6 @@ fn label_anchor(
     })
 }
 
-/// `(x, y, w, h)` of every placed node box.
 fn node_rects(
     nodes: &[LayoutNode],
     positions: &BTreeMap<String, (f64, f64)>,
@@ -1380,7 +1179,6 @@ mod tests {
 
     #[test]
     fn barycenter_orders_a_braided_fan_better_than_declaration_order() {
-        // A fan whose declaration order zig-zags: root -> a, d, b, c.
         let mut nodes = vec![node("root", 6.0, 3.0)];
         for id in ["a", "b", "c", "d"] {
             nodes.push(node(id, 4.0, 3.0));
@@ -1394,7 +1192,6 @@ mod tests {
         let mut placed = layout(&nodes, &edges, Direction::TopToBottom);
         assert_eq!(placed.crossings_before, 0, "a fan cannot braid by itself");
         assert_eq!(placed.crossings_after, 0);
-        // A braid needs two ranks: middle -> out, declared out of order.
         let mut nodes = vec![node("root", 6.0, 3.0)];
         for id in ["m1", "m2", "m3", "out1", "out2", "out3"] {
             nodes.push(node(id, 4.0, 3.0));
@@ -1434,7 +1231,6 @@ mod tests {
         ];
         let placed = layout(&nodes, &edges, Direction::TopToBottom);
         assert_eq!(placed.ranks.len(), 4);
-        // Every rank still holds exactly one real node.
         for rank in &placed.ranks {
             assert_eq!(rank.len(), 1, "{rank:?}");
         }
@@ -1497,7 +1293,6 @@ mod tests {
         }
     }
 
-    /// The palette rectangle in graph coordinates.
     fn planted_palette(placed: &Placement) -> (i32, i32, i32, i32) {
         (
             0,
@@ -1520,8 +1315,6 @@ mod tests {
 
     #[test]
     fn the_accumulator_tree_counts_inversions() {
-        // Segments sorted by their upper end; the lower ends 2,1,0 invert
-        // three times.
         let segments = vec![(0, 2), (1, 1), (2, 0)];
         assert_eq!(accumulator_crossings(&segments, 3), 3);
         let parallel = vec![(0, 0), (1, 1), (2, 2)];

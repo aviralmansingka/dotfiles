@@ -1,23 +1,11 @@
 #!/usr/bin/env bash
-# Offline headless-Neovim suite for the sidekick ask/edit inline pipeline.
 # Paths: nvim/.config/nvim/lua/plugins/sidekick/ask/**
-#
-# Runs the ask-pipeline specs under `nvim --headless -u NONE`: no plugin
-# bootstrap, no network, no live pi process (cli.spawn and vim.system are
-# stubbed inside the specs), no real spinner timers (vim.uv.new_timer is
-# faked). Cases load the WORKTREE copy of the config via
-# NVIM_TEST_CONFIG_ROOT / the shared tests/ci/harness.lua.
-#
-# Dual mode: when nvim is missing the entry SKIPs (exit 0) by default and
-# FAILs when STRICT=1, so CI lanes without a nvim binary stay green while
-# a strict lane still catches a broken toolchain.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/.." && pwd)"
 config_root="$repo_root/nvim/.config/nvim"
 
-# --- nvim discovery: PATH first, then the pinned dev build -------
 find_nvim() {
   if command -v nvim >/dev/null 2>&1; then
     command -v nvim
@@ -65,7 +53,6 @@ if command -v timeout >/dev/null 2>&1; then
   run_prefix=("timeout" "$case_timeout")
 fi
 
-# The ask-pipeline cases, explicitly listed (this entry owns exactly these).
 cases=(
   ask_diff_spec.lua
   ask_state_spec.lua
@@ -97,7 +84,6 @@ run_case() {
     echo "--- $label FAILED (exit $rc) ---"
     printf '%s\n' "$out" | tail -n 25
   elif [[ "$out" != *"PASS "* ]]; then
-    # nvim exits 0 even when a luafile chunk errors: require the PASS marker.
     failed=$((failed + 1))
     results+=("FAIL $label (${ms} ms, no PASS marker)")
     echo "--- $label FAILED (no PASS marker; case did not complete) ---"

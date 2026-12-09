@@ -1,38 +1,5 @@
 #!/usr/bin/env python3
 # Paths: nix/services/openbao.nix nix/modules/control-plane/default.nix nix/hosts/homelab.nix nix/lib/fleet.nix flake.nix flake.lock scripts/test-openbao-listeners.py
-"""openbao-listeners suite — the homelab's rendered OpenBao config keeps every
-listener on loopback, and exactly one of them trusts X-Forwarded-For: the one
-`tailscale serve` forwards to.
-
-What it locks, all read from one `nix eval` of the homelab Home Manager
-configuration (`.#homeConfigurations.homelab`), never from module source text:
-
-  1. every `listener "tcp"` in the rendered openbao.hcl binds 127.0.0.1, and so
-     does every cluster_address;
-  2. exactly one listener carries x_forwarded_for_* settings, and they are the
-     locked-down set: authorized_addrs "127.0.0.1", reject_not_present true,
-     reject_not_authorized true, hop_skips unset or 0;
-  3. openbao-serve.service publishes HTTPS port 8200 and targets exactly that
-     listener, and is ordered after openbao.service;
-  4. the clients with no forwarded header — the session BAO_ADDR, the unseal
-     oneshot, the server's unseal ExecStartPost, the snapshot timer — and
-     api_addr all point at a listener with no x_forwarded_for_* settings, never
-     at the forwarded one;
-  5. every server start unseals (S06): openbao.service has an ExecStartPost
-     that starts with `-` and runs the same unseal script, with the same
-     OPENBAO_INIT_FILE, as the boot oneshot; the listener wait
-     (OPENBAO_UNSEAL_WAIT) is set and at most 30 s in both; the server's
-     TimeoutStartSec exceeds it; no share or token rides in either environment;
-     and the oneshot is still installed in default.target.
-
-Offline: the evaluation runs with `--offline` and builds nothing (the HCL is the
-file's `text`, the serve mapping is the unit's Environment). It needs `nix` and
-the flake's locked inputs already in the store. Dual mode: when either is
-missing the suite SKIPs (exit 0); under STRICT=1 it FAILs. Extra nix flags (for
-example `--override-input nixpkgs path:/…`) come from OPENBAO_TEST_NIX_FLAGS.
-
-    python3 scripts/test-openbao-listeners.py
-"""
 
 from __future__ import annotations
 
@@ -50,8 +17,6 @@ STRICT = os.environ.get("STRICT") == "1"
 ATTR = "homeConfigurations.homelab"
 SERVE_PORT = "8200"
 MAX_UNSEAL_WAIT = 30
-# The only variables the unseal step may receive. Anything else — a share, a
-# root token, BAO_TOKEN — fails check 5.
 UNSEAL_VARS = {"PATH", "BAO_ADDR", "OPENBAO_INIT_FILE", "OPENBAO_UNSEAL_WAIT"}
 
 PASS = 0
@@ -105,8 +70,6 @@ def nix_eval(nix: str, apply: str) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True, timeout=110)
 
 
-# ------------------------------------------------------------------ HCL parse
-
 VALUE = re.compile(r'^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+?)\s*$')
 
 
@@ -137,7 +100,6 @@ def top_level_scalars(text: str) -> dict:
 
 
 def listeners(text: str) -> list[dict]:
-    """Every `listener "tcp" { … }` block as {key: value}."""
     blocks = []
     lines = strip_comments(text).splitlines()
     i = 0
@@ -170,15 +132,12 @@ def env_value(env: list[str], key: str) -> str | None:
     return None
 
 
-# ---------------------------------------------------------------------- main
-
 
 def check_unseal_on_start(data: dict, plain_urls: set) -> None:
     oneshot = as_list(data["unsealExecStart"])
     oneshot_cmd = shlex.split(oneshot[0]) if len(oneshot) == 1 else []
     oneshot_env = {k: v for k, _, v in (e.partition("=") for e in data["unsealEnv"])}
 
-    # The boot oneshot is still there.
     if "default.target" in data["unsealWantedBy"] and data["unsealType"] == "oneshot":
         ok("unseal oneshot", "openbao-unseal.service is a oneshot in default.target")
     else:
@@ -216,8 +175,6 @@ def check_unseal_on_start(data: dict, plain_urls: set) -> None:
     else:
         ok("unseal local listener", f"ExecStartPost BAO_ADDR = {addr}")
 
-    # Only paths and numbers: nothing else, and no share or token, in either
-    # environment.
     for name, keys in (
         ("ExecStartPost env", set(env)),
         ("openbao-unseal Environment", set(oneshot_env)),
@@ -276,10 +233,6 @@ def as_list(value) -> list:
 
 
 def parse_env_call(line: str) -> tuple[bool, dict, list[str]]:
-    """`-/nix/store/…/env K=V … CMD ARGS` -> (ignore-failure, {K: V}, CMD ARGS).
-
-    The unit line is split the way systemd does for unquoted words. A line that
-    does not go through `env` yields no variables and its whole argv."""
     ignore = line.startswith("-")
     words = shlex.split(line.lstrip("-"))
     env: dict = {}
@@ -292,7 +245,6 @@ def parse_env_call(line: str) -> tuple[bool, dict, list[str]]:
 
 
 def seconds(value) -> float | None:
-    """A systemd time span as seconds: 90, "90", "90s", "1min 30s"."""
     if isinstance(value, (int, float)):
         return float(value)
     if not isinstance(value, str):
@@ -314,9 +266,7 @@ def main() -> int:
 
     got = nix_eval(nix, APPLY)
     if got.returncode != 0:
-        # Tell "this machine cannot evaluate the flake offline" (SKIP) from
         # "the module is broken" (FAIL): the probe reads one attribute that
-        # does not touch any OpenBao file.
         probe = nix_eval(nix, "c: c.home.username")
         if probe.returncode != 0:
             tail = probe.stderr.strip().splitlines()[-1][:200] if probe.stderr.strip() else "no output"
@@ -327,7 +277,6 @@ def main() -> int:
     hcl = data["hcl"]
     blocks = listeners(hcl)
 
-    # 1. loopback only
     if len(blocks) < 2:
         bad("listener count", f"expected a local and a forwarded listener, found {len(blocks)}")
     else:
@@ -341,7 +290,6 @@ def main() -> int:
         if "address" not in b:
             bad("loopback only", f"listener without an address: {b}")
 
-    # 2. exactly one forwarded listener, locked down
     xff = [b for b in blocks if any(k.startswith("x_forwarded_for_") for k in b)]
     plain = [b for b in blocks if b not in xff]
     forwarded = None
@@ -367,7 +315,6 @@ def main() -> int:
     if not plain:
         bad("local listener", "no listener without x_forwarded_for_* settings; local clients would be refused")
 
-    # 3. Serve targets the forwarded listener
     serve_env = data["serveEnv"]
     target = env_value(serve_env, "OPENBAO_SERVE_TARGET")
     port = env_value(serve_env, "OPENBAO_SERVE_PORT")
@@ -391,7 +338,6 @@ def main() -> int:
     else:
         ok("serve order", "openbao-serve.service is ordered after openbao.service")
 
-    # 4. local clients stay on a plain listener
     plain_urls = {f"http://{b['address']}" for b in plain if "address" in b}
     forwarded_url = f"http://{forwarded['address']}" if forwarded else None
     clients = {
@@ -409,7 +355,6 @@ def main() -> int:
         else:
             ok("local clients", f"{name} = {url}")
 
-    # 5. every server start unseals
     check_unseal_on_start(data, plain_urls)
 
     print(f"\npassed {PASS}, failed {FAIL} ({(time.perf_counter() - START):.1f} s)")

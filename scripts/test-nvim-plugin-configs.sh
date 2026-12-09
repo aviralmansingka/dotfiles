@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
-# Offline plugin-config contract suite (CI: small plugin-config contracts).
-#
-# Runs nvim/.config/nvim/tests/ci/plugin_configs_spec.lua under
-# `nvim --headless -u NONE`: no plugin bootstrap, no network, no Mason/Lazy
-# start, no $HOME mutation, no linked ~/.config resolution. Every assert runs
-# on the dofile'd spec TABLES and pure config functions only — external
-# modules (neotest-java.model.path, jdtls.setup, lspconfig.util) are faked
-# via package.preload, and vim.fn/vim.system boundaries are stubbed.
-#
 # Paths: nvim/.config/nvim/lua/plugins/java.lua nvim/.config/nvim/lua/plugins/neovide.lua nvim/.config/nvim/lua/plugins/mason.lua nvim/.config/nvim/lua/plugins/conform.lua nvim/.config/nvim/lua/plugins/lsp.lua nvim/.config/nvim/lua/plugins/c.lua nvim/.config/nvim/lua/plugins/build-files.lua nvim/.config/nvim/lua/plugins/jdtls.lua nvim/.config/nvim/lua/plugins/obsidian.lua nvim/.config/nvim/lua/plugins/blink-cmp.lua nvim/.config/nvim/lua/plugins/sidekick.lua nvim/.config/nvim/lua/plugins/sidekick/nes_off.lua nvim/.config/nvim/lua/plugins/spring-boot.lua
-#
-# Dual mode: when nvim cannot be found, the entry SKIPs (exit 0) by default;
-# STRICT=1 turns the missing binary into a FAIL (exit 1).
-#
-# SLA: the whole entry stays under 60 s and each spec under 5 s.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,7 +8,6 @@ config_root="$repo_root/nvim/.config/nvim"
 spec_file="$config_root/tests/ci/plugin_configs_spec.lua"
 spec_name="plugin_configs_spec"
 
-# --- nvim discovery: PATH first, then the pinned dev build -------
 find_nvim() {
   if command -v nvim >/dev/null 2>&1; then
     command -v nvim
@@ -79,7 +64,6 @@ out="$(TZ=UTC env "${run_prefix[@]}" "$nvim_bin" --headless -u NONE \
 end="$(now_ms)"
 ms=$((end - start))
 
-# Per-case lines from the spec itself (each H.run prints PASS <case>).
 printf '%s\n' "$out" | grep -E '^(PASS|FAIL) ' || true
 
 failed=0
@@ -88,7 +72,6 @@ if [[ $rc -ne 0 ]]; then
   echo "--- $spec_name FAILED (exit $rc) ---" >&2
   printf '%s\n' "$out" | tail -n 20 >&2
 elif [[ "$out" != *"PASS "* ]]; then
-  # nvim exits 0 even when a luafile chunk errors: require the PASS marker.
   failed=1
   echo "--- $spec_name FAILED (no PASS marker; spec did not complete) ---" >&2
   printf '%s\n' "$out" | tail -n 20 >&2

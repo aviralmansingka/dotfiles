@@ -7,8 +7,6 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-// stampBuild pins the -X stamp and the fake Rex answer for one test, so a
-// record can be read for exactly the strings this build would print.
 func stampBuild(t *testing.T, revision, at, rex string) {
 	t.Helper()
 	swapRevision, swapTime, swapRex := buildRevision, buildTime, rexVersionRead
@@ -17,7 +15,6 @@ func stampBuild(t *testing.T, revision, at, rex string) {
 	rexVersionRead = func() string { return rex }
 }
 
-// versionEventsOf returns every version event the attempt carries.
 func versionEventsOf(t *testing.T, s *App, handle, attempt string) []mission.Event {
 	t.Helper()
 	r, e := s.load(handle)
@@ -33,9 +30,6 @@ func versionEventsOf(t *testing.T, s *App, handle, attempt string) []mission.Eve
 	return out
 }
 
-// TestClaimRecordsOneVersionEvent is the first half of the acceptance line: a
-// fresh attempt carries exactly one version event, and its summary names both
-// the mission stamp and the Rex version.
 func TestClaimRecordsOneVersionEvent(t *testing.T) {
 	s, h := fixture(t)
 	stampBuild(t, "deadbeefcafe", "2026-11-05T19:00:00+00:00", "0.9.3")
@@ -67,12 +61,8 @@ func TestClaimRecordsOneVersionEvent(t *testing.T) {
 	}
 }
 
-// TestClaimStartsWithoutRex is the second half: with no rex binary on PATH the
-// launch still starts and still records the stamp, reading rex as unknown.
 func TestClaimStartsWithoutRex(t *testing.T) {
 	s, h := fixture(t)
-	// A PATH with nothing on it is a host with no rex binary; a research claim
-	// needs no other command, so this is the whole launch path.
 	t.Setenv("PATH", t.TempDir())
 	revision, at := buildRevision, buildTime
 	t.Cleanup(func() { buildRevision, buildTime = revision, at })
@@ -96,8 +86,6 @@ func TestClaimStartsWithoutRex(t *testing.T) {
 	}
 }
 
-// TestVersionSummaryReadsUnknownForAnEmptyRex keeps the summary honest when a
-// caller has nothing to say about rex.
 func TestVersionSummaryReadsUnknownForAnEmptyRex(t *testing.T) {
 	stampBuild(t, "deadbeefcafe", "2026-11-05T19:00:00+00:00", "")
 	got := versionSummary("  ")
@@ -106,8 +94,6 @@ func TestVersionSummaryReadsUnknownForAnEmptyRex(t *testing.T) {
 	}
 }
 
-// TestFirstLineKeepsOneVersionLine proves the quoted rex answer may not break
-// the one-line record, whatever the binary printed.
 func TestFirstLineKeepsOneVersionLine(t *testing.T) {
 	for name, tc := range map[string]struct{ out, want string }{
 		"program name dropped": {"rex 0.9.3\n", "0.9.3"},

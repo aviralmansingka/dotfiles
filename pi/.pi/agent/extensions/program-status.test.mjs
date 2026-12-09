@@ -75,7 +75,6 @@ test("reporting needs a terminal and a Rex block unless it is forced", () => {
 	assert.equal(shouldReport({ PI_PROGRAM_STATUS: "1" }, true), true);
 });
 
-/** A minimal pi stub: it stores handlers and lets a test fire them. */
 function fakePi() {
 	const handlers = new Map();
 	return {

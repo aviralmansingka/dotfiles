@@ -1,5 +1,3 @@
-"""Stitching rules: one task per (workspace, project), one trace per run of attention."""
-
 from __future__ import annotations
 
 import json
@@ -41,28 +39,18 @@ def row(
     return payload
 
 
-# --- the project root comes from the window title -------------------------------
-
 
 @pytest.mark.parametrize(
     "title,app,expected",
     [
-        # Real titles read from the live AeroSpace server on 2026-11-26:
-        #   8749|Rex Beta|1|dotfiles - dotfiles
-        #   100|Google Chrome|2|leaf - Google Chrome - Aviral (Mohzi)
-        #   54|Slack|S|core (Channel) - Mohzi - Slack
-        #   19484|ChatGPT|C|Private Stock Sale Strategy
         ("dotfiles - dotfiles", "Rex Beta", "dotfiles"),
         ("leaf - Google Chrome - Aviral (Mohzi)", "Google Chrome", "leaf"),
         ("core (Channel) - Mohzi - Slack", "Slack", "core"),
         ("Private Stock Sale Strategy", "ChatGPT", "Private Stock Sale Strategy"),
-        # A path-shaped segment names the root, not the file inside it.
         ("~/dotfiles/src/tasktrace/cli.py - nvim", "Neovim", "dotfiles"),
         ("/Users/aviral/vault/notes.md — Obsidian", "Obsidian", "vault"),
         ("cli.py - dotfiles - Visual Studio Code", "Code", "dotfiles"),
-        # A dirty marker is not part of the name.
         ("dotfiles* - pi", "pi", "dotfiles"),
-        # The title is only the app's own name: no project.
         ("Ghostty", "Ghostty", None),
         ("Slack", "Slack", None),
         ("Untitled", "TextEdit", None),
@@ -85,8 +73,6 @@ def test_title_is_read_from_the_span_detail_then_the_row():
     assert stitch.title_of({"title": "leaf", "detail": {}}) == "leaf"
     assert stitch.title_of({"detail": {}}) is None
 
-
-# --- the task key ---------------------------------------------------------------
 
 
 def test_task_id_is_the_same_for_the_same_workspace_and_project():
@@ -111,8 +97,6 @@ def test_task_key_names_the_pair():
     assert stitch.task_key(None, "dotfiles") == "-/dotfiles"
     assert stitch.task_key("2", None) == "2/-"
 
-
-# --- merging and splitting -------------------------------------------------------
 
 
 def rows_of(task):
@@ -179,7 +163,6 @@ def test_an_explicit_done_closes_the_trace_and_keeps_the_task():
 
 
 def test_spans_without_a_workspace_join_the_open_trace():
-    # The NSWorkspace agent and the rex bridge carry no workspace of their own.
     rows = [
         row(0, app="Ghostty", ws=None, title="dotfiles - pi"),
         row(5, app=None, ws=None, kind="rex"),
@@ -209,7 +192,6 @@ def test_a_titleless_span_keeps_the_trace_project_but_records_a_null_project():
     (task,) = stitch.stitch(rows)
     assert task.project == "dotfiles"
     assert [span["project"] for span in task.traces[0].spans] == ["dotfiles", None]
-    # The key still names the task the span joined.
     assert {span["task_id"] for span in task.traces[0].spans} == {task.task_id}
 
 
@@ -256,8 +238,6 @@ def test_every_span_gets_a_task_id():
     assert all(span["task_id"] and span["key"] and span["trace"] for span in annotated)
     assert [span["key"] for span in annotated] == ["1/dotfiles", "1/dotfiles", "2/leaf"]
 
-
-# --- the one CLI verb -----------------------------------------------------------
 
 
 def write(home, rows) -> None:

@@ -11,7 +11,6 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
-// seedKnowledge writes one note under the knowledge folder the picker reads.
 func seedKnowledge(t *testing.T, vault, slug, body string) string {
 	t.Helper()
 	dir := filepath.Join(vault, "2_knowledge")
@@ -68,7 +67,6 @@ tags: [proposition]
 	if block := bySlug["wgmma-definition"]; len(block.Aliases) != 1 {
 		t.Errorf("block aliases = %v", block.Aliases)
 	}
-	// A note with no heading still offers its filename, dashes read as spaces.
 	seedKnowledge(t, vault, "bare-note", "no heading here\n")
 	got, err = loadTargets(vault)
 	if err != nil {
@@ -100,10 +98,10 @@ func TestRankTargetsMatchesTitleAliasAndSlug(t *testing.T) {
 		want  string
 	}{
 		{"amdahl", "amdahls-law"},
-		{"amdah", "amdahls-law"},      // a prefix still finds it
-		{"scaling", "gustafsons-law"}, // an alias reaches it
+		{"amdah", "amdahls-law"},
+		{"scaling", "gustafsons-law"},
 		{"container host", "container-vs-host"},
-		{"", "amdahls-law"}, // empty query is the alphabetical index
+		{"", "amdahls-law"},
 	}
 	for _, c := range cases {
 		got := rankTargets(targets, c.query)
@@ -160,7 +158,6 @@ func TestPromoteWritesLinksBlock(t *testing.T) {
 		"## Links",
 		"- [[amdahls-law]] — this bounds what the rewrite can win",
 		"- [[gustafsons-law]]\n",
-		// The links sit between the heading and the capture they came from.
 		"> [!CAPTURE] Writer's block is caused by reader's block",
 	} {
 		if !strings.Contains(body, want) {
@@ -171,7 +168,6 @@ func TestPromoteWritesLinksBlock(t *testing.T) {
 		t.Errorf("links must come before the capture:\n%s", body)
 	}
 
-	// Nothing picked means no empty heading.
 	bare, err := promote(vault, c, "Nothing linked yet", nil, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -205,7 +201,6 @@ func TestTitleWarningNeedsASecondEnter(t *testing.T) {
 		t.Errorf("pending title = %q", m.pending)
 	}
 
-	// Typing again clears the warning, so a rewritten title is checked afresh.
 	m.input.SetValue("Notes are reread")
 	m.titleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.stage != stageLinks || m.claim != "" {
@@ -234,20 +229,16 @@ func TestLinkStagePicksWithTab(t *testing.T) {
 	if len(m.picked) != 2 {
 		t.Fatalf("second tab picked %v", m.picked)
 	}
-	// Tab on a taken note takes it back out.
 	m.linksKey(tea.KeyPressMsg{Code: tea.KeyTab})
 	if len(m.picked) != 1 {
 		t.Fatalf("untake left %v", m.picked)
 	}
-	// Esc returns to the words, keeping them.
 	m.linksKey(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.stage != stageTitle {
 		t.Errorf("esc left stage %v, want the title row", m.stage)
 	}
 }
 
-// The picker must fit the floating layer rex/notes.lua cuts for the review pass,
-// or the bottom border falls off the box.
 func TestLinkStageFitsTheLayer(t *testing.T) {
 	vault := t.TempDir()
 	for slug, title := range map[string]string{

@@ -10,22 +10,15 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// IdentityDeps are the collaborators of the authorization use case.
 type IdentityDeps struct {
-	Backend  ports.IdentityBackend
-	Delivery ports.BootstrapDelivery
-	Logger   ports.Logger
-	// TokenPolicy defaults to domain.DefaultTokenPolicy.
+	Backend     ports.IdentityBackend
+	Delivery    ports.BootstrapDelivery
+	Logger      ports.Logger
 	TokenPolicy domain.TokenPolicy
-	// LoginPolicy defaults to domain.DefaultLoginCredentialPolicy.
 	LoginPolicy domain.LoginCredentialPolicy
-	// WrapTTL defaults to domain.BootstrapWrapTTL.
-	WrapTTL time.Duration
+	WrapTTL     time.Duration
 }
 
-// IdentityService is the per-host OpenBao authorization use case. It implements
-// the HostAuthorizer port, so the workflow and the activity stay unaware of
-// AppRoles, policies, and response wrapping.
 type IdentityService struct {
 	backend     ports.IdentityBackend
 	delivery    ports.BootstrapDelivery
@@ -37,9 +30,6 @@ type IdentityService struct {
 
 var _ ports.HostAuthorizer = (*IdentityService)(nil)
 
-// NewIdentityService validates the dependencies and the lifetime policies before
-// any identity is created: a token policy above the hard maximum is a
-// configuration error, not a runtime surprise.
 func NewIdentityService(deps IdentityDeps) (*IdentityService, error) {
 	switch {
 	case deps.Backend == nil:
@@ -77,26 +67,6 @@ func NewIdentityService(deps IdentityDeps) (*IdentityService, error) {
 	}, nil
 }
 
-// AuthorizeHost creates the host's AppRole bound to the fixed `fleet-host`
-// policy, reads its RoleID, mints a one-use response-wrapped SecretID, and
-// delivers the wrapping token and the RoleID out of band.
-//
-// The order is the security property:
-//  1. derive the identity from the host id (not from the name, the profile, or any
-//     client input), so the role name is unique by construction;
-//  2. refuse a bundle that is not under the host's own KV path, before anything is
-//     written;
-//  3. write the role with exactly the `fleet-host` policy; a role whose claim
-//     belongs to another host is refused here and nothing is minted. No policy
-//     is written: the service cannot author one (its own policy has no
-//     `sys/policies/acl` grant), and the shared policy's template scopes each
-//     login to `secret/data/hosts/<role name>/`;
-//  4. read the RoleID, then mint the SecretID wrapped, so the value never travels;
-//  5. deliver the wrapping token and the RoleID as 0600 files outside every
-//     record store.
-//
-// No SecretID exists in this process at any point, so none can reach a payload, a
-// log, or an error.
 func (s *IdentityService) AuthorizeHost(ctx context.Context, req ports.AuthorizeRequest) error {
 	identity, err := domain.NewHostIdentity(req.HostID, req.Name)
 	if err != nil {
@@ -141,8 +111,6 @@ func (s *IdentityService) AuthorizeHost(ctx context.Context, req ports.Authorize
 	if err != nil {
 		return identityFailure("mint_wrapped_secret_id", identity.HostID, err)
 	}
-	// The wrapping token is destroyed before this call returns: the delivered file
-	// is the host's copy, and this process keeps none.
 	defer wrapped.WrapToken.Destroy()
 
 	path, err := s.delivery.DeliverBootstrap(ctx, ports.BootstrapMaterial{
@@ -166,18 +134,6 @@ func (s *IdentityService) AuthorizeHost(ctx context.Context, req ports.Authorize
 	return nil
 }
 
-// RevokeTokens invalidates every already-issued token that this host's role
-// issued and reports how many it revoked and how many remain.
-//
-// This is the step that deleting an AppRole cannot do. OpenBao keeps an issued
-// token alive until it expires; deleting the role it came from removes the ability
-// to log in again and leaves the existing session working. Revocation therefore
-// enumerates accessors, attributes each one by the `role_name` metadata AppRole
-// login stamps on it, and revokes the matches. The policy cannot attribute a
-// token any more: every fleet host token carries the same `fleet-host` policy.
-//
-// The call is idempotent: a second pass finds nothing issued to the role and
-// reports zero revoked, zero remaining.
 func (s *IdentityService) RevokeTokens(ctx context.Context, req ports.AuthorizeRequest) (ports.TokenRevocation, error) {
 	identity, err := domain.NewHostIdentity(req.HostID, req.Name)
 	if err != nil {
@@ -196,13 +152,6 @@ func (s *IdentityService) RevokeTokens(ctx context.Context, req ports.AuthorizeR
 	return ports.TokenRevocation{Revoked: revoked, Remaining: remaining}, nil
 }
 
-// RevokeCredentials deletes the AppRole, which is what stops every future
-// login. It deliberately does not claim to invalidate anything that was already
-// issued: the returned struct reports only what it deleted, and the docs state
-// the distinction plainly. OpenBao deletes every SecretID and the ownership
-// claim with the role. There is no per-host policy to delete; a legacy
-// `fleet-policy-<id>` left by an older release is removed by the operator
-// cleanup in docs/provisioning.md, because this token can no longer touch one.
 func (s *IdentityService) RevokeCredentials(ctx context.Context, req ports.AuthorizeRequest) (ports.CredentialRevocation, error) {
 	identity, err := domain.NewHostIdentity(req.HostID, req.Name)
 	if err != nil {
@@ -220,13 +169,6 @@ func (s *IdentityService) RevokeCredentials(ctx context.Context, req ports.Autho
 	return report, nil
 }
 
-// revokeIssuedTokens invalidates every accessor this host's role issued. It
-// returns the number revoked and the number still left afterwards, so a partial
-// revocation is reportable rather than silent.
-//
-// A token that disappears between listing and lookup is skipped: it expired, which
-// is the outcome revocation wanted. A host with no tokens is the normal case for a
-// host that never logged in, and it is not an error.
 func (s *IdentityService) revokeIssuedTokens(ctx context.Context, identity domain.HostIdentity) (revoked, remaining int, err error) {
 	accessors, err := s.backend.ListTokenAccessors(ctx)
 	if err != nil {
@@ -249,11 +191,6 @@ func (s *IdentityService) revokeIssuedTokens(ctx context.Context, identity domai
 	return revoked, remaining, nil
 }
 
-// identityFailure converts a backend failure into a bounded, credential-free
-// error. Typed refusals (a role claimed by another host, a consumed wrapping
-// token, an invalid request) survive as themselves; anything else — including a
-// server message that echoed a request — is sanitized, so no SecretID, wrapping
-// token, or token value can reach a job record, a workflow error, or a log line.
 func identityFailure(operation, hostID string, err error) error {
 	var claim *domain.RoleClaimError
 	if errors.As(err, &claim) {
@@ -274,6 +211,4 @@ func identityFailure(operation, hostID string, err error) error {
 	return &domain.IdentityError{Operation: operation, HostID: hostID, Reason: domain.SanitizeMessage(err.Error())}
 }
 
-// LoginCredentialPolicy reports the rotation policy in force, so an operator
-// command and a test read the same values the service uses.
 func (s *IdentityService) LoginCredentialPolicy() domain.LoginCredentialPolicy { return s.loginPolicy }

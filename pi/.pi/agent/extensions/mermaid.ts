@@ -7,29 +7,6 @@ import { Type } from "typebox";
 import { Text } from "@earendil-works/pi-tui";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-// ────────────────────────────────────────────────────────────────────────
-// `mermaid` v2 — deterministic emit, local validation, zero nested calls.
-//
-// The agent passes nodes and edges as data, filled from full conversation
-// context. The tool emits canonical Mermaid syntax (the emitter only
-// produces what the validators accept, so the default path cannot fail to
-// parse), then enforces three local gates, ~0.5 s total:
-//   1. mmdflux strict parse (a parse failure from the emitter is a bug,
-//      never retried; from `freeform` it is returned for one model retry).
-//   2. structure diff: MMDS JSON nodes/edges/labels must equal the params
-//      exactly — replaces the old nested checker against the real truth.
-//   3. grok-mermaid render — the chat's own renderer, resolved from the pi
-//      managed install (PI_MERMAID_GROK overrides): must not crash, trimmed
-//      art width must fit the pane, and warnings must be empty (the chat
-//      blocks rendering on warnings). Width overrun re-emits TD once, locally.
-//      Displayed art is trimmed to its smallest bounding box, from either
-//      engine — no blank margins, no wasted rows or columns.
-// This replaces both inline fence generation (which shipped diagrams that
-// did not parse, warned, or overflowed the pane) and the v1 nested
-// gpt-6.1-sol writer/checker loop (8.5 min mean per call, 67% failure).
-// Budget: params cost about one inline fence; all gates are local.
-// ────────────────────────────────────────────────────────────────────────
-
 const MMDFLUX_TIMEOUT_MS = 30_000;
 const OUTPUT_CAP = 512 * 1024;
 const DEFAULT_PANE_WIDTH = 100;
@@ -74,21 +51,15 @@ interface ValidatedParams {
 	type: DiagramType;
 	direction: Direction;
 	params: MermaidParams;
-	/** param id → emitted id (ids are sanitized; collisions suffixed). */
 	ids: Map<string, string>;
-	/** param id → expected rendered label (label ?? id). */
 	labels: Map<string, string>;
 }
 
-// ── id and label handling ───────────────────────────────────────────────
-
-/** Sanitize a param id into a safe Mermaid identifier. */
 export function sanitizeId(raw: string, index: number): string {
 	const cleaned = String(raw).replace(/[^A-Za-z0-9_]/g, "_").replace(/^_+/, "").slice(0, 40);
 	return cleaned || `n${index + 1}`;
 }
 
-/** Newlines become <br/>; backticks and control characters are stripped. */
 export function escapeLabel(label: string): string {
 	return String(label)
 		.replace(/[\u0000-\u0008\u000b-\u001f\u007f`]/g, "")
@@ -102,8 +73,6 @@ function checkLabel(where: string, label: string | undefined): string | null {
 	if (!escapeLabel(label)) return `${where}: label is empty after cleanup`;
 	return null;
 }
-
-// ── param validation ────────────────────────────────────────────────────
 
 export function validateParams(input: MermaidParams): { ok: true; value: ValidatedParams } | { ok: false; error: string } {
 	const type = input.type;
@@ -175,7 +144,6 @@ export function validateParams(input: MermaidParams): { ok: true; value: Validat
 	} else {
 		register(input.classes?.map((c) => ({ id: c.id, label: c.name })), "class");
 		if (!input.classes?.length) problems.push("classDiagram needs at least one class");
-		// classDiagram: the emitted identifier is the class NAME, not the param id.
 		const taken = new Set<string>();
 		for (const c of input.classes ?? []) {
 			let em = sanitizeId(String(c.name ?? c.id), 0);
@@ -202,9 +170,6 @@ export function validateParams(input: MermaidParams): { ok: true; value: Validat
 	return { ok: true, value: { kind: "structured", type, direction, params: input, ids, labels } };
 }
 
-// ── emitter ─────────────────────────────────────────────────────────────
-
-/** Emit canonical Mermaid source from validated params. Never invents or drops content. */
 export function emitMermaid(valid: ValidatedParams, directionOverride?: Direction): string {
 	const { type, params, ids, labels } = valid;
 	const direction = directionOverride ?? valid.direction;
@@ -249,7 +214,6 @@ export function emitMermaid(valid: ValidatedParams, directionOverride?: Directio
 		return lines.join("\n");
 	}
 
-	// classDiagram
 	const lines = ["classDiagram"];
 	for (const c of params.classes ?? []) {
 		lines.push(`  class ${ID(c.id)} {`);
@@ -272,13 +236,10 @@ export function emitMermaid(valid: ValidatedParams, directionOverride?: Directio
 	return lines.join("\n");
 }
 
-/** Pull the mermaid source out of a model reply that wrapped it in a fence. */
 export function extractMermaidSource(raw: string): string | null {
 	const body = /```mermaid\s*\n([\s\S]*?)```/.exec(raw)?.[1]?.trim();
 	return body || null;
 }
-
-// ── gate 1 + 2: mmdflux (strict parse, MMDS structure) ─────────────────
 
 export type MmdfluxResult =
 	| { ok: true; format: "text"; art: string }
@@ -317,7 +278,7 @@ function spawnMmdflux(bin: string, source: string, format: "text" | "mmds", sign
 			const art = out.trimEnd();
 			if (code === 0 && art) {
 				if (format === "mmds") {
-					try { resolve({ ok: true, format: "mmds", mmds: JSON.parse(art) }); return; } catch { /* fall through */ }
+					try { resolve({ ok: true, format: "mmds", mmds: JSON.parse(art) }); return; } catch { }
 				} else {
 					resolve({ ok: true, format: "text", art }); return;
 				}
@@ -328,12 +289,11 @@ function spawnMmdflux(bin: string, source: string, format: "text" | "mmds", sign
 			}
 			resolve({ ok: false, kind: "parse", error: (err || out || `mmdflux exited with code ${code}`).trim() });
 		});
-		child.stdin.on("error", () => { /* EPIPE when the binary is missing */ });
+		child.stdin.on("error", () => { });
 		child.stdin.end(source);
 	});
 }
 
-/** Validate (and optionally render) a mermaid source with mmdflux. Never throws except on abort. */
 export async function runMmdflux(source: string, format: "text" | "mmds" = "text", signal?: AbortSignal): Promise<MmdfluxResult> {
 	for (const bin of mmdfluxCandidates()) {
 		try {
@@ -347,14 +307,12 @@ export async function runMmdflux(source: string, format: "text" | "mmds" = "text
 	return { ok: false, kind: "environment", error: "mmdflux binary not found; set PI_MERMAID_MMDFLUX to its path" };
 }
 
-/** Diff the MMDS structure against the params. Returns a list of problems (empty = exact match). */
 export function diffStructure(mmds: any, valid: ValidatedParams): string[] {
 	const { type, params, ids, labels } = valid;
 	const problems: string[] = [];
 	const mNodes: any[] = Array.isArray(mmds?.nodes) ? mmds.nodes : [];
 	const mEdges: any[] = Array.isArray(mmds?.edges) ? mmds.edges : [];
 	const mLabel = (n: any) => String(n?.label ?? n?.id ?? "");
-	// mmds renders <br/> as a real newline; compare in that form.
 	const mmdsLabel = (label: string) => escapeLabel(label).replace(/<br\/>/g, "\n");
 	const groupIds = new Set((params.groups ?? []).map((g) => ids.get(g.id) ?? g.id));
 
@@ -372,9 +330,6 @@ export function diffStructure(mmds: any, valid: ValidatedParams): string[] {
 		for (const e of expectedEdges) {
 			const from = ids.get(e.from) ?? e.from;
 			const to = ids.get(e.to) ?? e.to;
-			// Flowchart edges are directed truth: A->B is not B->A. Class
-			// relations may come back in either orientation (`W <|-- B`), so
-			// only they may fall back to a reversed match.
 			const exact = (x: any) => x?.source === from && x?.target === to;
 			const reversed = (x: any) => x?.source === to && x?.target === from;
 			const hit = type === "flowchart" ? mEdges.find(exact) : (mEdges.find(exact) ?? mEdges.find(reversed));
@@ -399,13 +354,10 @@ export function diffStructure(mmds: any, valid: ValidatedParams): string[] {
 			else if (t.label && String(hit.label ?? "") !== mmdsLabel(t.label)) problems.push(`transition ${t.from}->${t.to} label rendered as "${hit.label}" instead of "${escapeLabel(t.label)}"`);
 		}
 	} else {
-		// sequenceDiagram: MMDS exposes nothing; the art-containment check in
-		// the execute path covers it against the rendered text.
 	}
 	return problems;
 }
 
-/** Every actor label and message text must appear in the rendered art. */
 export function diffArtContainment(art: string, valid: ValidatedParams): string[] {
 	const { params, labels } = valid;
 	const problems: string[] = [];
@@ -421,15 +373,12 @@ export function diffArtContainment(art: string, valid: ValidatedParams): string[
 	return problems;
 }
 
-// ── gate 3: grok-mermaid (the chat's own renderer) ──────────────────────
-
 export type GrokRender =
 	| { ok: true; width: number; warnings: string[]; art: string }
 	| { ok: false; kind: "unavailable" | "crash"; error: string };
 
 let grokRender: ((src: string) => any) | null | undefined;
 
-/** Managed-install release versions, current first, then newest-first. */
 function listReleases(root: string): string[] {
 	try {
 		const current = readFileSync(join(root, "current-version"), "utf8").trim();
@@ -441,10 +390,6 @@ function listReleases(root: string): string[] {
 	}
 }
 
-/** grok-mermaid locations to try, most authoritative first: the
- *  PI_MERMAID_GROK override, then the managed pi install's bundled copies
- *  (the exact renderer the chat itself draws with). A bare `import()`
- *  specifier is appended by the caller as the last candidate. */
 export function grokCandidates(): string[] {
 	const list: string[] = [];
 	const env = process.env.PI_MERMAID_GROK;
@@ -454,15 +399,11 @@ export function grokCandidates(): string[] {
 	return list;
 }
 
-/** Import one candidate: a package dir (its dist/index.js), a module file,
- *  or a bare specifier. Returns the render function, or null when the
- *  candidate loads but exports no render. Throws when it cannot load. */
 async function importGrok(candidate: string): Promise<((src: string) => any) | null> {
 	let target = candidate;
 	try {
 		if (statSync(candidate).isDirectory()) target = join(candidate, "dist", "index.js");
 	} catch {
-		// not a path on disk — a bare specifier, imported as-is
 	}
 	const mod: any = await import(target.includes("/") ? pathToFileURL(target).href : target);
 	return typeof mod?.render === "function" ? mod.render : null;
@@ -470,13 +411,6 @@ async function importGrok(candidate: string): Promise<((src: string) => any) | n
 
 async function loadGrok(): Promise<((src: string) => any) | null> {
 	if (grokRender !== undefined) return grokRender;
-	// A bare dynamic `import("grok-mermaid")` does not resolve from a
-	// jiti-loaded extension (its lookup path is the extension's own dir),
-	// which silently demoted every real session to the mmdflux fallback —
-	// the spacious renderer, ~40% wider and taller than the chat's. Try the
-	// explicit candidates first; keep the bare specifier as a last resort
-	// (it still resolves where an alias table maps it, e.g. under jiti in
-	// tests).
 	for (const candidate of [...grokCandidates(), "grok-mermaid"]) {
 		try {
 			const render = await importGrok(candidate);
@@ -485,16 +419,12 @@ async function loadGrok(): Promise<((src: string) => any) | null> {
 				return render;
 			}
 		} catch {
-			// try the next candidate
 		}
 	}
 	grokRender = null;
 	return null;
 }
 
-/** Cut rendered art to the smallest box that holds every glyph: no trailing
- *  spaces, no blank edge rows, no blank edge columns. Interior spacing —
- *  the engine's lane gaps — is left alone. */
 export function trimArt(art: string): { art: string; width: number; height: number } {
 	const rows = art.split("\n").map((l) => l.replace(/[ \t]+$/, ""));
 	const first = rows.findIndex((l) => l.length > 0);
@@ -513,7 +443,6 @@ export function trimArt(art: string): { art: string; width: number; height: numb
 	return { art: cut.join("\n"), width: tail - lead, height: cut.length };
 }
 
-/** Render with the chat's own renderer. Width and warnings mirror the chat's display rules. */
 export async function renderWithGrok(source: string): Promise<GrokRender> {
 	const render = await loadGrok();
 	if (!render) return { ok: false, kind: "unavailable", error: "grok-mermaid is not importable in this process" };
@@ -531,7 +460,6 @@ export async function renderWithGrok(source: string): Promise<GrokRender> {
 	}
 }
 
-/** The pane width the chat will render into: env override, else stdout columns minus chrome. */
 export function paneWidth(): number {
 	const env = Number(process.env.PI_MERMAID_WIDTH);
 	if (Number.isFinite(env) && env >= 40) return Math.floor(env);
@@ -540,8 +468,6 @@ export function paneWidth(): number {
 	return DEFAULT_PANE_WIDTH;
 }
 
-// ── tool ────────────────────────────────────────────────────────────────
-
 interface MermaidDetails {
 	source?: string;
 	art?: string;
@@ -549,7 +475,6 @@ interface MermaidDetails {
 	paneWidth?: number;
 	ms?: number;
 	path?: "structured" | "freeform";
-	/** Which engine drew the displayed art: "grok-mermaid" or "mmdflux". */
 	engine?: string;
 	problems?: string[];
 	error?: string;
@@ -600,13 +525,9 @@ const MermaidParams = Type.Object({
 	freeform: Type.Optional(Type.String({ description: "Escape hatch: hand-written Mermaid source, validated by the same gates. Use only when the structured params cannot express the diagram." })),
 });
 
-/** The custom message type that displays a validated diagram as a transcript row. */
 export const MERMAID_DISPLAY_TYPE = "mermaid_diagram";
 
 export default function (pi: ExtensionAPI) {
-	// The diagram the user sees: a transcript row rendered from the persisted
-	// custom message, never locked inside the tool-result row. Registered at
-	// load so resumed sessions re-render their diagram rows too.
 	pi.registerMessageRenderer(MERMAID_DISPLAY_TYPE, (message, options, theme) => {
 		const details = message.details as MermaidDetails | undefined;
 		if (!details?.art) return undefined;
@@ -661,7 +582,6 @@ export default function (pi: ExtensionAPI) {
 					| { ok: false; error: string; problems?: string[] }
 					| { ok: true; width: number; warnings: string[]; art: string; mmdsArt: string; engine: string }
 			> => {
-				// Gate 1: strict parse via mmdflux (MMDS output parses only on success).
 				const mmds = await runMmdflux(source, "mmds", signal);
 				if (!mmds.ok) {
 					if (mmds.kind === "environment") return { ok: false, error: `environment failure, not retried: ${mmds.error}` };
@@ -672,11 +592,9 @@ export default function (pi: ExtensionAPI) {
 							: `internal emitter bug — validated params produced source that does not parse: ${mmds.error}. File an issue; do not retry.`,
 					};
 				}
-				// mmdflux text art for the tool-result row (also a second parse confirmation).
 				const textRun = await runMmdflux(source, "text", signal);
 				if (!textRun.ok) return { ok: false, error: `environment failure in text render, not retried: ${textRun.ok === false ? textRun.error : ""}` };
 
-				// Gate 2: exact structure match against the params.
 				let problems: string[] = [];
 				if (valid) {
 					problems = valid.type === "sequenceDiagram"
@@ -687,12 +605,9 @@ export default function (pi: ExtensionAPI) {
 					}
 				}
 
-				// Gate 3: the chat's own renderer — no crash, zero warnings, pane fit.
 				const grok = await renderWithGrok(source);
 				if (!grok.ok) {
 					if (grok.kind === "unavailable") {
-						// Cannot guarantee chat rendering without the chat renderer; fall back
-						// to the trimmed mmdflux art as the best local proxy and say so.
 						const trimmed = trimArt(textRun.art);
 						if (trimmed.width > pane) return { ok: false, error: `art is ${trimmed.width} cols, pane is ${pane}. Cut nodes or shorten labels and call once more.` };
 						return { ok: true, width: trimmed.width, warnings: [], art: trimmed.art, mmdsArt: textRun.art, engine: "mmdflux" };
@@ -711,7 +626,6 @@ export default function (pi: ExtensionAPI) {
 			};
 
 			try {
-				// Emit (or take freeform) and run the gates; one local TD variant on LR width overrun.
 				let source = freeformSource ?? emitMermaid(valid!);
 				const directionForVariant = valid?.direction ?? "TD";
 				let gates = await runGates(source, directionForVariant);
@@ -724,10 +638,6 @@ export default function (pi: ExtensionAPI) {
 				if (signal?.aborted) return fail("mermaid tool: aborted.");
 				if (!gates.ok) return fail(`mermaid tool: ${gates.error.replace(/^WIDTH_OVERRUN:\d+/, "")}`, { problems: (gates as any).problems, source });
 				const ms = Date.now() - started;
-				// Display guarantee: a transcript row the user sees without expanding
-				// anything. Mid-turn sendMessage with triggerTurn:false is deferred by
-				// pi to a sanctioned boundary (turn_end), so it never lands between a
-				// tool call and its result. Best-effort: the fence stays in the result.
 				try {
 					pi.sendMessage(
 						{
@@ -744,7 +654,6 @@ export default function (pi: ExtensionAPI) {
 						{ triggerTurn: false },
 					);
 				} catch {
-					// Display is best-effort; the validated fence remains in the tool result.
 				}
 				return {
 					content: textContent(

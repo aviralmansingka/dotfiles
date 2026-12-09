@@ -10,11 +10,8 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-// attemptID matches one attempt id in rendered text, so a test can assert on
-// what a seat actually reads instead of on the field that produced it.
 var attemptID = regexp.MustCompile(`attempt-[0-9a-f]{24}`)
 
-// rendered is the text one emitter hands a seat: the JSON the CLI prints.
 func rendered(t *testing.T, v any) string {
 	t.Helper()
 	b, e := json.MarshalIndent(v, "", "  ")
@@ -22,24 +19,14 @@ func rendered(t *testing.T, v any) string {
 	return string(b)
 }
 
-// emittedContext is the injected text of one context view: the step context and
-// the driver lines a seat reads. The record the view also carries is ledger data
-// (its attempts list names every attempt, current or ended), not injected text,
-// so a test that checks what a seat reads reads exactly this.
 func emittedContext(v contextView) string { return v.Context + strings.Join(v.Driver, "\n") }
 
-// emittedClaim is the injected text of one claim: the context, the driver lines,
-// and the environment line that names an attempt.
 func emittedClaim(c mission.Claim) string {
 	return c.Context + strings.Join(c.Driver, "\n") + c.Environment["MISSION_ATTEMPT"]
 }
 
-// named is every attempt id the rendered text names.
 func named(text string) []string { return attemptID.FindAllString(text, -1) }
 
-// reClaim ends the attempt a claim opened, the way a dead owner leaves it, and
-// claims the same step again. It returns both claims, so a test can compare the
-// text each one emitted.
 func reClaim(t *testing.T, s *App, h string) (mission.Claim, mission.Claim) {
 	t.Helper()
 	first := claimTest(t, s, h)
@@ -54,17 +41,11 @@ func reClaim(t *testing.T, s *App, h string) (mission.Claim, mission.Claim) {
 	return first, second
 }
 
-// TestContextNamesTheNewAttemptAfterReClaim pins the acceptance case: context
-// emitted after a re-claim names the new attempt id, in the claim a seat reads,
-// in the context `show` renders, and in the brief file MISSION_BRIEF points at.
-// Between the two claims the ledger lists no owner, and nothing emitted then
-// names an attempt at all — a captured snapshot would.
 func TestContextNamesTheNewAttemptAfterReClaim(t *testing.T) {
 	s, h := fixture(t)
 	first := claimTest(t, s, h)
 	_, e := s.finish(h, first.Attempt.ID, true, "owner tab closed")
 	must(t, e)
-	// Nothing owns the mission between the two claims.
 	between := emittedContext(contextOf(ledger(t, s, h)))
 	if ids := named(between); len(ids) != 0 {
 		t.Fatalf("the idle ledger's context named %v", ids)
@@ -82,16 +63,13 @@ func TestContextNamesTheNewAttemptAfterReClaim(t *testing.T) {
 	if !strings.Contains(after, second.Attempt.ID) {
 		t.Fatalf("the emitted claim does not name the new attempt %s:\n%s", second.Attempt.ID, after)
 	}
-	// The old attempt is no longer the owner, so no emitted line may name it.
 	if strings.Contains(after, first.Attempt.ID) {
 		t.Fatalf("the emitted claim still names the previous attempt %s:\n%s", first.Attempt.ID, after)
 	}
-	// The same record at render time, through the surface the extension reads.
 	live := emittedContext(contextOf(ledger(t, s, h)))
 	if !strings.Contains(live, second.Attempt.ID) || strings.Contains(live, first.Attempt.ID) {
 		t.Fatalf("`show` rendered the wrong attempt for %s:\n%s", h, live)
 	}
-	// And the brief file the seat is pointed at was re-rendered with it.
 	file, e := os.ReadFile(second.Environment["MISSION_BRIEF"])
 	must(t, e)
 	if !strings.Contains(string(file), second.Attempt.ID) {
@@ -103,20 +81,14 @@ func TestContextNamesTheNewAttemptAfterReClaim(t *testing.T) {
 	if string(file) != second.Context {
 		t.Fatalf("the brief file and the emitted context disagree:\n%s\n---\n%s", file, second.Context)
 	}
-	// The environment line names the same attempt the ledger lists.
 	if got := second.Environment["MISSION_ATTEMPT"]; got != second.Attempt.ID {
 		t.Fatalf("MISSION_ATTEMPT names %s, the ledger lists %s", got, second.Attempt.ID)
 	}
 }
 
-// TestContextNeverNamesAnAttemptTheLedgerDoesNotList pins the other half: a
-// ledger whose active_attempt names nothing the attempts list holds emits no
-// attempt id anywhere, and the emitter refuses to hand a seat a claim for it
-// rather than naming a phantom.
 func TestContextNeverNamesAnAttemptTheLedgerDoesNotList(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
-	// The incident's shape: active_attempt survives, the attempt record does not.
 	lost := ledger(t, s, h)
 	lost.State.Attempts = nil
 	for _, text := range []string{
@@ -131,24 +103,18 @@ func TestContextNeverNamesAnAttemptTheLedgerDoesNotList(t *testing.T) {
 			t.Fatalf("context did not say the ledger lists no attempt:\n%s", text)
 		}
 	}
-	// An attempt id from an earlier sequence is not the owner either.
 	older := ledger(t, s, h)
 	older.State.Active = "attempt-000000000000000000000000"
 	if ids := named(emittedContext(contextOf(older))); len(ids) != 0 {
 		t.Fatalf("context named an unlisted attempt: %v", ids)
 	}
-	// The emitter refuses instead of naming one, so no seat receives it.
 	_, e := s.emitClaim(lost, c.Attempt)
 	wantCode(t, e, "stale_attempt")
-	// The record the ledger holds is untouched by any of the reads.
 	if got := ledger(t, s, h).State.Active; got != c.Attempt.ID {
 		t.Fatalf("a read changed the ledger's owner to %q", got)
 	}
 }
 
-// TestBriefNamesTheLedgerAttempt pins the brief: the text MISSION_BRIEF points
-// at is rendered from the ledger when it is emitted, so each claim's brief names
-// its own attempt and no brief names one the ledger dropped.
 func TestBriefNamesTheLedgerAttempt(t *testing.T) {
 	s, h := fixture(t)
 	first, second := reClaim(t, s, h)
@@ -165,7 +131,6 @@ func TestBriefNamesTheLedgerAttempt(t *testing.T) {
 	if strings.Contains(two, first.Attempt.ID) {
 		t.Fatalf("the re-claim's brief still names the previous attempt:\n%s", two)
 	}
-	// Both briefs carry the step the attempt runs, so a seat is told what to do.
 	for _, text := range []string{one, two} {
 		if !strings.Contains(text, "# Assigned step: S01") {
 			t.Fatalf("the brief lost its step:\n%s", text)
@@ -176,9 +141,6 @@ func TestBriefNamesTheLedgerAttempt(t *testing.T) {
 	}
 }
 
-// TestDriverLinesReadTheLedgerAttempt pins the driver and continuation lines:
-// they name the attempt the ledger lists now, name none when it lists none, and
-// hand the seat the one command that advances the mission.
 func TestDriverLinesReadTheLedgerAttempt(t *testing.T) {
 	s, h := fixture(t)
 	idle := strings.Join(driverLines(ledger(t, s, h)), "\n")
@@ -193,7 +155,6 @@ func TestDriverLinesReadTheLedgerAttempt(t *testing.T) {
 	if !strings.Contains(live, "Attempt "+c.Attempt.ID+" on step S01 is running.") {
 		t.Fatalf("the driver lines did not name the listed attempt:\n%s", live)
 	}
-	// The one attempt id they name is the one the ledger lists.
 	if ids := named(live); len(ids) != 1 || ids[0] != c.Attempt.ID {
 		t.Fatalf("the driver lines named %v, the ledger lists %s", ids, c.Attempt.ID)
 	}

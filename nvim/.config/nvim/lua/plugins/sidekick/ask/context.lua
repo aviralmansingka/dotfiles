@@ -1,5 +1,3 @@
--- nvim/.config/nvim/lua/plugins/sidekick/ask/context.lua
--- Pure builder: assemble {code, scope_kind, symbols} from the buffer.
 local M = {}
 
 local IDENT_NODE_TYPES = {
@@ -201,10 +199,6 @@ function M.render_symbols_block(symbols)
   return table.concat(out, '\n')
 end
 
----Render the scope with right-aligned 1-based file line numbers and a
----`│` separator (non-whitespace, so the model can't confuse it with
----indentation). Content begins at the byte IMMEDIATELY after `│` — every
----leading whitespace byte after `│` belongs to the line content.
 ---@param code string
 ---@param start_line0 integer  0-based file line of the first snippet line
 ---@return string

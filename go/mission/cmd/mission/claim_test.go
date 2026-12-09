@@ -141,6 +141,12 @@ func TestCompleteRunsDeclaredChecksAndKeepsTheClaimOnFailure(t *testing.T) {
 		t.Fatalf("a failed check must be logged on the run and keep its claim: %+v", a)
 	}
 	must(t, os.WriteFile(filepath.Join(c.Attempt.Cwd, "built"), []byte("ok"), 0600))
+	_, e = s.complete(h, "S01", completeReq{Run: c.Attempt.ID, Evidence: []string{"abc1234"}})
+	wantCode(t, e, "uncommitted_changes")
+	if !strings.Contains(e.Error(), "built") {
+		t.Fatalf("the refusal names the uncommitted files: %v", e)
+	}
+	commitAll(t, c.Attempt.Cwd)
 	out, e := s.complete(h, "S01", completeReq{Run: c.Attempt.ID, Evidence: []string{"abc1234"}})
 	must(t, e)
 	if out.Status != "succeeded" || !strings.Contains(out.Checks, "advisory: advisory:cmd:false: failed") {
@@ -160,6 +166,12 @@ func TestCompleteRunsDeclaredChecksAndKeepsTheClaimOnFailure(t *testing.T) {
 	if r.State.Active != "" || r.State.Steps["S01"].Status != "passed" || claimState(t, s, h, c.Attempt.ID) != claimReleased {
 		t.Fatalf("a passing complete releases the claim: %+v", r.State)
 	}
+}
+
+func commitAll(t *testing.T, dir string) {
+	t.Helper()
+	gitFixture(t, dir, "add", "-A")
+	gitFixture(t, dir, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "work")
 }
 
 func worktreeFor(t *testing.T, s *App, checkout string) string {

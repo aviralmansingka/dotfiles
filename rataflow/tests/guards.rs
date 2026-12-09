@@ -1,13 +1,3 @@
-//! Guard-rail fixtures for structure the engine must never silently give up:
-//!
-//! - **pins**: a datacenter-style fabric whose two spines are pinned above a
-//!   shared leaf row must render the spines strictly above that row.
-//! - **trunk**: one bus with two branches must split ONCE, so the drawing
-//!   carries exactly one junction glyph.
-//!
-//! Both are rendered through the real `draw` path, so the guard is on the
-//! pixels, not only on the plan.
-
 use rataflow::FitViewOptions;
 use rataflow_view::{Graph, Report, Spec, build_flow_with_report, draw};
 use ratatui::Terminal;
@@ -17,8 +7,6 @@ use ratatui::buffer::Cell;
 const WIDTH: u16 = 90;
 const HEIGHT: u16 = 40;
 
-/// Renders one frame at the given animation phase, the way the event loop
-/// does: the phase is pushed into every edge, then the graph is drawn.
 fn render_full(spec_json: &str, phase: usize) -> (Vec<Cell>, Graph) {
     let spec = Spec::from_json(spec_json).expect("spec should parse");
     let (mut flow, _) = build_flow_with_report(&spec).expect("flow should build");
@@ -42,7 +30,6 @@ fn build(spec_json: &str) -> (Graph, Report) {
     build_flow_with_report(&spec).expect("flow should build")
 }
 
-/// `(x, y, w, h)` of one node box, in graph cells.
 fn node_box(flow: &Graph, id: &str) -> (i32, i32, i32, i32) {
     let bounds = flow
         .nodes()
@@ -57,8 +44,6 @@ fn node_box(flow: &Graph, id: &str) -> (i32, i32, i32, i32) {
     )
 }
 
-/// Two spines pinned into one rank above a shared leaf row: the fabric shape
-/// a datacenter view declares with `layers`.
 const FABRIC_PINS_SPEC: &str = r#"{
   "direction": "tb",
   "nodes": [{"id":"spine-a","label":"Spine A"},
@@ -83,10 +68,7 @@ fn pinned_spines_render_strictly_above_the_shared_leaf_row() {
     let (sx_b, sy_b, _, sh_b) = node_box(&flow, "spine-b");
     let (_, leaf_y, _, _) = node_box(&flow, "leaf");
 
-    // One pinned rank: both spines share the same row.
     assert_eq!(sy_a, sy_b, "both spines sit in the declared rank");
-    // Strictly above: the last spine row is above the leaf's first row, with
-    // at least one row of channel between them for the two ports and heads.
     let spine_bottom = sy_a.max(sy_b) + sh_a.max(sh_b) - 1;
     assert!(
         spine_bottom + 1 < leaf_y,
@@ -94,8 +76,6 @@ fn pinned_spines_render_strictly_above_the_shared_leaf_row() {
          leaf top {leaf_y} (spines at x {sx_a}/{sx_b})"
     );
 
-    // The pixels agree with the boxes: the leaf's label row renders below the
-    // spine rank's own rows.
     let (cells, drawn) = render_full(FABRIC_PINS_SPEC, 0);
     let leaf_cell = drawn.world_to_terminal(rataflow::Position::new(0.0, leaf_y as f64));
     let text: String = cells
@@ -115,8 +95,6 @@ fn pinned_spines_render_strictly_above_the_shared_leaf_row() {
     );
 }
 
-/// One bus from `spine` to `gateway` with two branches: the split-once
-/// shape the round-08 GB300 case asked for.
 const TRUNK_ONE_SPLIT_SPEC: &str = r#"{
   "direction": "tb",
   "nodes": [{"id":"spine","label":"Spine"},
@@ -128,7 +106,6 @@ const TRUNK_ONE_SPLIT_SPEC: &str = r#"{
   "trunks": [{"id":"bus","from":"spine","to":"gateway","branches":["leaf-a","leaf-b"]}]
 }"#;
 
-/// Glyphs that mean "strokes meet here".
 const JUNCTION_GLYPHS: [&str; 5] = ["┬", "┴", "├", "┤", "┼"];
 
 fn junction_cells(cells: &[Cell]) -> Vec<(usize, usize)> {
@@ -165,7 +142,6 @@ fn one_bus_with_two_branches_renders_exactly_one_junction() {
         corridor.junctions[0].1 as usize,
     );
 
-    // Every drawn frame carries the junction, and only that one.
     for phase in 0..4 {
         let (cells, drawn) = render_full(TRUNK_ONE_SPLIT_SPEC, phase);
         let found = junction_cells(&cells);

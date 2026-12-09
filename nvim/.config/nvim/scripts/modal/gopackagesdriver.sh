@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Modal-only Bazel go/packages driver launcher (tracks dotfiles instead of ~/modal/tools).
-# Neovim sets GOPACKAGESDRIVER only when the Bazel root directory is named `modal`; this script is a
-# second guardrail: it resolves the workspace upward and refuses other repo names.
-#
-# rules_go (bzlmod): https://github.com/bazelbuild/rules_go/blob/master/docs/editors.md
 
 set -euo pipefail
 
@@ -20,11 +15,6 @@ for _ in {1..64}; do
       echo "gopackagesdriver(dotfiles): Bazel root at ${dir} is not named modal (basename=${base})" >&2
       exit 1
     fi
-    # tools/bazel is a Bazelisk wrapper: it expects $BAZEL_REAL to be set by
-    # bazelisk before being exec'd (modal/tools/bazel:185 uses `set -u`).
-    # Invoking it directly explodes with `BAZEL_REAL: unbound variable`, which
-    # surfaces in gopls as `initial workspace load failed`. Go through bazelisk
-    # instead — it sets BAZEL_REAL and re-execs tools/bazel correctly.
     cd "$dir"
     bazel_bin="$(command -v bazelisk || command -v bazel)"
     if [[ -z "$bazel_bin" ]]; then

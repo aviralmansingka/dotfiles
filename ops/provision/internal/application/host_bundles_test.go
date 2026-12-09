@@ -9,11 +9,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/testsupport/fakes"
 )
 
-// TestCreateHostRendersTheApprovedBundlesForItsOwnHost proves the profile's
-// per-host mapping is rendered against the generated host identity before
-// anything is recorded: the persisted host names its own KV paths, and the
-// approved shared template never reaches a record, a workflow payload, or the
-// OpenBao policy.
 func TestCreateHostRendersTheApprovedBundlesForItsOwnHost(t *testing.T) {
 	t.Parallel()
 	harness := fakes.NewHarness(t)

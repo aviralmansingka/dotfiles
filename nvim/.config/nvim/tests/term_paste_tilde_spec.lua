@@ -1,10 +1,6 @@
---- Regression coverage for terminal paste behavior. See lua/config/options.lua.
-
--- Tests are run from the nvim config root (nvim/.config/nvim/).
 local config_root = vim.fn.getcwd()
 package.path = config_root .. "/lua/?.lua;" .. config_root .. "/lua/?/init.lua;" .. package.path
 
--- Load options.lua (defines the vim.paste override and terminal-job wrappers)
 dofile(config_root .. "/lua/config/options.lua")
 
 local function make_term(cmd)
@@ -26,7 +22,7 @@ local function make_builtin_term(cmd)
 end
 
 local function close_term(buf, chan)
-  vim.api.nvim_chan_send(chan, "\4") -- Ctrl-D: EOF for cat
+  vim.api.nvim_chan_send(chan, "\4")
   vim.wait(300)
   pcall(vim.fn.chanclose, chan)
   vim.wait(300)
@@ -45,8 +41,6 @@ end
 
 local tests = {}
 
---- Pasting into a :term running cat (no bracketed paste) must not produce
---- visible tilde characters from bracketed-paste markers.
 function tests.test_no_tildes_when_bp_disabled()
   local buf, chan = make_term("cat")
   vim.paste({ "echo hello", "ls -la" }, -1)
@@ -57,7 +51,6 @@ function tests.test_no_tildes_when_bp_disabled()
   print("PASS: no tildes when bracketed paste is not enabled")
 end
 
---- Vimscript :terminal bypasses tracked callbacks, so paste remains raw.
 function tests.test_builtin_terminal_uses_raw_paste()
   local buf, chan = make_builtin_term("cat")
   vim.paste({ "echo hello", "ls -la" }, -1)
@@ -71,7 +64,7 @@ end
 function tests.test_markers_sent_when_bp_enabled()
   local tmp = vim.fn.tempname()
   local buf, chan = make_term(string.format("bash -c 'printf \"\\x1b[?2004h\"; cat > %s'", vim.fn.shellescape(tmp)))
-  vim.wait(800) -- wait for BP enable to be detected via on_stdout
+  vim.wait(800)
   vim.paste({ "echo " }, 1)
   vim.paste({ "hello" }, 2)
   vim.paste({ "" }, 3)
@@ -148,7 +141,6 @@ function tests.test_jobstart_tracks_ordered_split_bp_output()
   print("PASS: jobstart tracks ordered split bracketed-paste output")
 end
 
---- Pasting into a regular (non-terminal) buffer should use the default handler.
 function tests.test_regular_buffer_uses_default_paste()
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_set_current_buf(buf)
@@ -160,8 +152,6 @@ function tests.test_regular_buffer_uses_default_paste()
   print("PASS: regular buffer paste uses default handler")
 end
 
---- Multi-phase paste (simulates SSH chunked delivery) must reassemble content
---- correctly without tildes when BP is not enabled.
 function tests.test_multiphase_no_tildes_when_bp_disabled()
   local tmp = vim.fn.tempname()
   local buf, chan = make_term(string.format("cat > %s", vim.fn.shellescape(tmp)))
@@ -184,7 +174,6 @@ function tests.test_multiphase_no_tildes_when_bp_disabled()
   print("PASS: multi-phase paste reassembles correctly without tildes")
 end
 
--- Run all tests
 local failures = 0
 for name, fn in pairs(tests) do
   local ok, err = pcall(fn)

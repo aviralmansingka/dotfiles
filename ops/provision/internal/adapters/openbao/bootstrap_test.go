@@ -19,15 +19,8 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/workflows"
 )
 
-// canarySentinel is the value the canary test follows. It is long and random
-// shaped so a substring match proves the value itself reached a surface, not a
-// coincidence.
 const canarySentinel = "wrapped-sentinel-8f14e45fceea167a5a36dedd4bea2543"
 
-// TestBootstrapFileIsOwnerOnlyAndOutsideTheRecordStores is property 6's file
-// contract: the wrapping token is written 0600 in a 0700 directory, and the
-// directory is refused if it is in the Nix store, a Git checkout, or Terraform
-// state.
 func TestBootstrapFileIsOwnerOnlyAndOutsideTheRecordStores(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -68,7 +61,6 @@ func TestBootstrapFileIsOwnerOnlyAndOutsideTheRecordStores(t *testing.T) {
 	if string(contents) != canarySentinel {
 		t.Fatal("the bootstrap file does not hold the delivered wrapping token")
 	}
-	// The RoleID travels beside the token, owner-only, as one line.
 	rolePath := filepath.Join(filepath.Dir(path), openbao.RoleIDFileName)
 	roleInfo, err := os.Stat(rolePath)
 	if err != nil {
@@ -86,13 +78,8 @@ func TestBootstrapFileIsOwnerOnlyAndOutsideTheRecordStores(t *testing.T) {
 	}
 }
 
-// testRoleID is a RoleID shaped like the ones OpenBao issues.
 const testRoleID = "423a2ecd-a9a6-8a5b-00b5-e4188265e173"
 
-// TestBootstrapWriterRefusesARoleNameAsRoleID: before S05 the delivery carried
-// the role name where the RoleID belongs, and a login with it fails. A value the
-// host script could not write into JSON is refused the same way, and nothing is
-// written.
 func TestBootstrapWriterRefusesARoleNameAsRoleID(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "bootstrap")
@@ -116,9 +103,6 @@ func TestBootstrapWriterRefusesARoleNameAsRoleID(t *testing.T) {
 	}
 }
 
-// TestBootstrapWriterRefusesCredentialHostileDirectories proves the location rules
-// fail closed. Each refused directory is a place a credential is world-readable,
-// committed, or uploaded.
 func TestBootstrapWriterRefusesCredentialHostileDirectories(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
@@ -147,11 +131,6 @@ func TestBootstrapWriterRefusesCredentialHostileDirectories(t *testing.T) {
 	}
 }
 
-// TestBootstrapTokenNeverReachesArgvLogsStateOrJobRecords is the canary sentinel
-// test for property 6. One known wrapping token is authorized, delivered, and then
-// searched for in every surface that must never hold it: process arguments, log
-// lines, a workflow/activity payload, a persisted host (job) record, and a
-// Terraform state file. The only file that may hold it is the 0600 delivery file.
 func TestBootstrapTokenNeverReachesArgvLogsStateOrJobRecords(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -190,7 +169,6 @@ func TestBootstrapTokenNeverReachesArgvLogsStateOrJobRecords(t *testing.T) {
 		t.Fatal("the delivered file does not hold the minted wrapping token")
 	}
 
-	// Workflow input and status: the payload shapes that travel in Temporal.
 	inputPayload, err := json.Marshal(workflows.AuthorizeHostInput{
 		HostID:        req.HostID,
 		Name:          req.Name,
@@ -216,7 +194,6 @@ func TestBootstrapTokenNeverReachesArgvLogsStateOrJobRecords(t *testing.T) {
 	}
 	assertNoSentinel(t, "job view", string(viewPayload))
 
-	// The persisted host record is the job record: it carries references only.
 	store, err := jsonstore.Open(filepath.Join(root, "state", "store.json"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -241,8 +218,6 @@ func TestBootstrapTokenNeverReachesArgvLogsStateOrJobRecords(t *testing.T) {
 		t.Fatalf("record host: %v", err)
 	}
 
-	// A Terraform state file is written from the same resolved values and still
-	// holds no credential.
 	tfstatePath := filepath.Join(root, "terraform-runs", req.HostID, "terraform.tfstate")
 	if err := os.MkdirAll(filepath.Dir(tfstatePath), 0o700); err != nil {
 		t.Fatalf("create run dir: %v", err)
@@ -251,16 +226,12 @@ func TestBootstrapTokenNeverReachesArgvLogsStateOrJobRecords(t *testing.T) {
 		t.Fatalf("write tfstate: %v", err)
 	}
 
-	// Process arguments: nothing here builds a command line, and nothing carries
-	// the token.
 	assertNoSentinel(t, "process arguments", strings.Join(os.Args, " "))
 
-	// Every log line the service emitted.
 	for _, line := range logger.Lines() {
 		assertNoSentinel(t, "log line", line)
 	}
 
-	// Every file under the test root except the one 0600 delivery file.
 	err = filepath.Walk(root, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil {
 			return walkErr

@@ -1,5 +1,3 @@
--- Prettier formats everything it can parse. Markdown is the exception: it
--- keeps the prose line breaks it has, so helpers.markdown_wrap owns width.
 local prettier_fts = {
   "css",
   "graphql",
@@ -24,15 +22,12 @@ local by_ft = {
   java = { "google-java-format" },
   go = { "goimports", "gofumpt" },
   bzl = { "buildifier" },
-  -- Mirrors `inv lint --fix`: ruff check --fix, then ruff format
   python = { "ruff_fix", "ruff_format" },
 }
 for _, ft in ipairs(prettier_fts) do
   by_ft[ft] = { "prettier" }
 end
 
---- Prefer the project venv's ruff so behavior tracks pyproject ruff config;
---- falls back to Mason ruff outside a uv project.
 local function ruff_command(_, ctx)
   local found = vim.fs.find(".venv/bin/ruff", {
     upward = true,

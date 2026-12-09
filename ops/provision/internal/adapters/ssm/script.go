@@ -7,44 +7,15 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/domain"
 )
 
-// ScriptOptions is everything the host-side program needs. Every field is a
-// server-resolved value: the parameter path and the nonce identify the attempt,
-// the tag and host name are the approved ones, and the key path is fixed
-// configuration. No field can be a client value.
 type ScriptOptions struct {
-	// ParameterName is the store path the host reads. It is the only thing about
-	// the key that reaches SSM command history.
 	ParameterName string
-	// Nonce is the last segment of ParameterName. The script refuses a path that
-	// does not carry it, so a replayed command cannot read another attempt's key.
-	Nonce string
-	// Region is the parameter's region, passed explicitly: SSM names are
-	// regional, and the host may carry no default region.
-	Region string
-	// HostKeyPath is where the key is written, on tmpfs, mode 0600.
-	HostKeyPath string
-	// HostName is the tailnet hostname the node joins with.
-	HostName string
-	// Tag is the approved tailnet tag.
-	Tag string
+	Nonce         string
+	Region        string
+	HostKeyPath   string
+	HostName      string
+	Tag           string
 }
 
-// Script builds the host-side program text that one SSM Run Command runs.
-//
-// The value never appears here, and nothing in the program can print it:
-//
-//   - `set +x` disables shell tracing before anything else runs, so a traced
-//     command line can never reach the invocation's stderr and from there SSM
-//     command history;
-//   - the parameter value is captured in an unexported shell variable and written
-//     with one redirect, so it never becomes an argument, a process environment
-//     entry, or a line of output;
-//   - the key file is created under `umask 077`, asserted 0600, and removed with a
-//     trap on every exit path;
-//   - the last steps prove the file is gone before the node status is printed.
-//
-// The program prints exactly one thing on success: `tailscale status --json`.
-// The worker reads the device id and the tags from it and nothing else.
 func Script(opts ScriptOptions) (string, error) {
 	if err := ValidateParameterName(opts.ParameterName); err != nil {
 		return "", err
@@ -76,9 +47,6 @@ func Script(opts ScriptOptions) (string, error) {
 	b.WriteString("set -eu\n")
 	b.WriteString("set +x\n")
 	b.WriteString("umask 077\n")
-	// The SSM agent runs as root with a minimal environment: snap-installed aws
-	// lives in /snap/bin, and the official Tailscale installer links the client
-	// into /usr/bin.
 	b.WriteString("PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin'\n")
 	b.WriteString("export PATH\n")
 	b.WriteString("PARAM='" + opts.ParameterName + "'\n")

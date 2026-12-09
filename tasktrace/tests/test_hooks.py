@@ -1,5 +1,3 @@
-"""The nine hook entry points and their AeroSpace field mapping."""
-
 from __future__ import annotations
 
 import pytest
@@ -119,8 +117,6 @@ def test_entry_point_kinds(name, kind):
 
 
 def test_only_documented_aero_space_variables_are_read():
-    # AeroSpace documents exactly four: WINDOW_ID, WORKSPACE, FOCUSED_WORKSPACE,
-    # PREV_WORKSPACE.  Anything else must not leak into the row as fake context.
     event = hooks.build_event("mode", {"AEROSPACE_MODE": "service", "AEROSPACE_MONITOR": "main"})
     assert event.detail == {"hook": "mode"}
     assert event.ws is None

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Preview this checkout's complete Pi integration without switching or merging it.
 set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 binary=${MISSION_BIN:-"$repo_root/go/mission/bin/mission"}
@@ -8,8 +7,6 @@ if [ ! -x "$binary" ]; then
   exit 1
 fi
 export MISSION_BIN="$binary"
-# Pi writes auth and session files into its agent directory. Keep them outside
-# the Git checkout and leave the user's normal credentials/configuration alone.
 preview_key=$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex").slice(0,16))' "$repo_root")
 preview_dir=${MISSION_PREVIEW_DIR:-"${XDG_STATE_HOME:-$HOME/.local/state}/pi-missions-preview/$preview_key"}
 umask 077

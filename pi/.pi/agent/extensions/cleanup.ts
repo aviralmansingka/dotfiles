@@ -1,51 +1,3 @@
-/**
- * `/cleanup` — tear down this worktree's session after its work ships.
- *
- * Deletes, in order:
- *   0. the vault mission record bound to this worktree (`mission cancel`)
- *   1. the configured upstream branch, when one exists
- *   2. the current linked Git worktree
- *   3. the local branch (`git branch -D`, run from the main checkout)
- *   4. the Rex session that hosts the worktree (`rex session kill <id>`), when
- *      it is exactly this worktree's mission session
- * then closes the pi session gracefully via `ctx.shutdown()`. The Rex close runs
- * last, from the shutdown callback, because this session's pane dies with it.
- *
- * Rex has no `session destroy`: the kill is `rex session kill <session_id>`, on
- * the id read back from `rex session inspect <REX_SESSION> --json`. It destroys
- * one session only — the one whose label is exactly `mission-<slug>` for the
- * handle bound to this worktree and whose name is the worktree directory, and
- * whose every block runs in this worktree. The army session is never destroyed,
- * and neither is a session that holds a block running anywhere else. Outside Rex
- * the step is skipped, and it is a soft failure: a missing binary, a mismatched
- * label, or a non-zero exit is reported and nothing throws.
- *
- * The mission step closes the record first, so a retired mission stops offering
- * work and cannot revive its deleted checkout on relaunch. The binding comes
- * from `mission --json steps --record`; without a mission binary, a vault, or a matching
- * `runtime.cwd`, the step is skipped and says nothing.
- *
- * Refuses to run on the main checkout, on `main`/`master`, outside a listed
- * linked worktree, in a spawned subagent, or in a session that neither owns the
- * worktree's mission binding nor holds its claim. A record that names no session
- * of its own cannot contradict a durable caller, so absence alone never refuses
- * it. A confirm dialog lists the exact targets plus local-file and
- * upstream-ahead warnings. The destructive steps are best-effort and idempotent:
- * an already-deleted remote branch, an already removed worktree, or an already
- * deleted local branch counts as done, and any other git failure is reported
- * without stopping the remaining steps. The session always closes once the
- * pre-flight checks pass.
- *
- * The spawn test keys on `PI_SUBAGENT_NAME`, never on `PI_SUBAGENT_SESSION`.
- * PI_SUBAGENT_SESSION is a child-target hint, not an identity marker: a Rex
- * captain starts as a plain pi session (`rex window new`) with no subagent
- * identity and no parent, and `mission launch` sets that hint in its tab only so
- * the troopers it deploys land in the mission session. A trooper or sergeant is
- * a real interactive subagent and carries PI_SUBAGENT_NAME. The older guard
- * refused whenever the hint existed, so every launched captain was locked out
- * of its own cleanup (hit on captain-pi-resize). Outside a mission there is no
- * binding to own, so any durable session may still clean up its worktree.
- */
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -57,13 +9,9 @@ const MISSION_TIMEOUT_MS = 30_000;
 const REX_TIMEOUT_MS = 30_000;
 const DEFAULT_MISSION_BIN = "mission";
 const DEFAULT_REX_BIN = "rex";
-/** The session the human's own work lives in. `/cleanup` never destroys it. */
 const ARMY_LABEL = "army";
-/** The note every `/cleanup` close records, so the vault says why. */
 export const MISSION_CLOSE_NOTE = "worktree retired by /cleanup";
 const PROTECTED_BRANCHES = new Set(["main", "master"]);
-
-// --- git helpers -------------------------------------------------------------
 
 function git(cwd: string, args: string[]): string {
 	return execFileSync("git", args, {
@@ -108,21 +56,12 @@ export function parseWorktreeList(porcelain: string): WorktreeEntry[] {
 	return entries;
 }
 
-// --- rex helpers ---------------------------------------------------------------
-
 export type RexRunner = (bin: string, args: string[]) => string;
 
 export interface RexContext {
-	/** Session id or label from REX_SESSION, or null outside Rex. */
 	session: string | null;
-	/** Binary from REX_BIN, else `rex` on `PATH`. */
 	bin: string;
-	/** Run the Rex CLI. Throw on a non-zero exit or a missing binary. */
 	run: RexRunner;
-	/**
-	 * Report the kill as pending and let the caller run it. `/cleanup` sets this
-	 * so the kill follows the worktree removal, from the shutdown callback.
-	 */
 	deferClose?: boolean;
 }
 
@@ -135,7 +74,6 @@ function runRex(bin: string, args: string[]): string {
 	});
 }
 
-/** Read the Rex identity from the environment. No session means no Rex teardown. */
 export function rexContext(
 	env: NodeJS.ProcessEnv = process.env,
 	run: RexRunner = runRex,
@@ -147,12 +85,6 @@ export function rexContext(
 	};
 }
 
-/**
- * The Rex session label this worktree's mission owns, from its handle:
- * `dotfiles/cleanup-rex-sessions` → `mission-cleanup-rex-sessions`. That is the
- * label the mission plan gives the session (`seatLabel`), and the worktree
- * directory carries the same string. A handle that names nothing gives null.
- */
 export function missionSessionLabel(handle: string): string | null {
 	const slug = (handle.split("/").pop() ?? "")
 		.trim()
@@ -162,15 +94,8 @@ export function missionSessionLabel(handle: string): string | null {
 	return slug ? `mission-${slug}` : null;
 }
 
-/** The session `/cleanup` may destroy, or the reason it may not. */
 export type RexTarget = { ok: true; label: string } | { ok: false; reason: string };
 
-/**
- * Decide which Rex session this worktree may destroy — by name, and by nothing
- * else. Every branch below refuses rather than guesses, and no match is ever a
- * prefix or a fuzzy one: the label is `mission-<slug>` for the bound handle and
- * must equal the worktree directory name.
- */
 export function rexTarget(facts: CleanupFacts, mission: MissionBinding | null): RexTarget {
 	if (!mission) {
 		return {
@@ -182,13 +107,9 @@ export function rexTarget(facts: CleanupFacts, mission: MissionBinding | null): 
 	if (!label) {
 		return { ok: false, reason: `mission ${mission.handle} names no session label` };
 	}
-	// The human's own session is never a cleanup target. The derivation below
-	// cannot produce this label, and the rule stays stated so that a later change
-	// to it cannot reach the army by accident.
 	if (label === ARMY_LABEL) {
 		return { ok: false, reason: "the army session is never destroyed" };
 	}
-	// Only a mission's own label counts, never a substring or a neighbour.
 	if (!label.startsWith("mission-")) {
 		return { ok: false, reason: `session ${label} is not a mission session label` };
 	}
@@ -199,12 +120,6 @@ export function rexTarget(facts: CleanupFacts, mission: MissionBinding | null): 
 	return { ok: true, label };
 }
 
-/**
- * A path with its live prefix canonicalized. The worktree is already gone when
- * the Rex guard runs on it, so `realpathSync` cannot resolve the whole path; the
- * deepest ancestor that still exists carries the symlinks (`/var` → `/private/var`
- * on macOS) and the deleted tail is appended as written.
- */
 export function canonicalPath(path: string): string {
 	const tail: string[] = [];
 	let head = resolve(path);
@@ -221,21 +136,18 @@ export function canonicalPath(path: string): string {
 	}
 }
 
-/** True when `path` is `dir` or inside it, compared after canonicalization. */
 export function insideDir(path: string, dir: string): boolean {
 	const target = canonicalPath(dir);
 	const candidate = canonicalPath(path);
 	return candidate === target || candidate.startsWith(`${target.replace(/\/+$/, "")}/`);
 }
 
-/** The `rex session inspect --json` fields the teardown reads. */
 interface RexInspect {
 	session_id?: unknown;
 	label?: unknown;
 	windows?: Array<{ layers?: Array<{ blocks?: Array<{ block_id?: unknown }> }> }>;
 }
 
-/** Every block id of one inspected session, across all windows and layers. */
 function sessionBlocks(inspected: RexInspect): string[] {
 	const ids: string[] = [];
 	for (const window of inspected?.windows ?? []) {
@@ -249,11 +161,6 @@ function sessionBlocks(inspected: RexInspect): string[] {
 	return ids;
 }
 
-/**
- * The directories one block's process runs in: its foreground and its ancestors.
- * `/cleanup` needs this to prove a session holds no window but this worktree's,
- * and `rex block inspect` carries no directory, so the process read answers it.
- */
 function blockDirs(rex: RexContext, blockId: string): string[] {
 	let out: string;
 	try {
@@ -280,33 +187,18 @@ function blockDirs(rex: RexContext, blockId: string): string[] {
 	return dirs;
 }
 
-// --- mission helpers -----------------------------------------------------------
-
-/** One vault mission bound to this worktree. */
 export interface MissionBinding {
-	/** `repo/slug` handle from `mission --json steps --record`. */
 	handle: string;
-	/** Step ids the ledger has not passed yet; empty when the mission is done. */
 	unfinished: string[];
-	/**
-	 * Session identities the record names for itself, when it names any: the
-	 * runtime binding plus every attempt. A session matching one of these owns
-	 * the mission; a record that names none leaves ownership unrecorded.
-	 */
 	owners?: MissionOwner[];
 }
 
-/** One session identity a mission record names for itself. */
 export interface MissionOwner {
-	/** Pi session id recorded by attach or claim. */
 	sessionId?: string;
-	/** Pi session file recorded by attach or claim. */
 	sessionFile?: string;
-	/** Rex block that hosted the attaching session. */
 	pane?: string;
 }
 
-/** Run the mission CLI and return its stdout. Throw on a non-zero exit. */
 export type MissionRunner = (args: string[]) => string;
 
 export function missionBin(env: NodeJS.ProcessEnv = process.env): string {
@@ -333,12 +225,10 @@ interface ListedRecord {
 	};
 }
 
-/** A trimmed non-empty string, or undefined for anything else. */
 function nonEmpty(value: unknown): string | undefined {
 	return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
 }
 
-/** One named identity, or null when the source names nothing. */
 function namedOwner(
 	sessionId: unknown,
 	sessionFile: unknown,
@@ -352,7 +242,6 @@ function namedOwner(
 	return owner.sessionId || owner.sessionFile || owner.pane ? owner : null;
 }
 
-/** Session identities a listed record names: its runtime binding and its attempts. */
 function ownerIdentities(record: ListedRecord): MissionOwner[] {
 	const owners: MissionOwner[] = [];
 	const add = (owner: MissionOwner | null) => {
@@ -374,7 +263,6 @@ function ownerIdentities(record: ListedRecord): MissionOwner[] {
 	return owners;
 }
 
-/** Unfinished step ids of one listed record, in mission order. */
 function unfinishedSteps(record: ListedRecord): string[] {
 	const steps = Array.isArray(record.mission?.steps) ? record.mission.steps : [];
 	const states = record.state?.steps;
@@ -390,13 +278,6 @@ function unfinishedSteps(record: ListedRecord): string[] {
 		});
 }
 
-/**
- * Find the mission whose `runtime.cwd` is this worktree.
- *
- * No mission binary, no readable vault, or no matching record means there is
- * nothing to close: the caller skips the step and says nothing. The vault is
- * never parsed here; the CLI owns its format.
- */
 export function detectMissionBinding(
 	worktreePath: string,
 	run: MissionRunner = runMission,
@@ -444,13 +325,6 @@ export function detectMissionBinding(
 	return null;
 }
 
-/**
- * Close the mission record bound to this worktree.
- *
- * `cancel` retires the record even with unfinished steps: cleanup deletes the
- * checkout either way, so the record must never keep `running` and revive it
- * later. The confirm dialog has already shown the owner which steps are unfinished.
- */
 export function closeMission(
 	binding: MissionBinding,
 	run: MissionRunner = runMission,
@@ -470,27 +344,19 @@ export function closeMission(
 		}
 		already = payload?.data?.already === true;
 	} catch {
-		// A close that exits zero but prints no JSON still closed the record.
 	}
 	return { ok: true, already };
 }
 
-// --- durable owner ------------------------------------------------------------
-
-/** What this session answers to, read from the session manager and the environment. */
 export interface SessionIdentity {
 	sessionId?: string;
 	sessionFile?: string;
-	/** The Rex block that hosts this session; it survives a resume. */
 	pane?: string;
-	/** Set only for a spawned agent: a trooper, sergeant, or worker. */
 	subagentName?: string;
-	/** A mission claim this session holds, with the handle it names. */
 	claimRun?: string;
 	claimHandle?: string;
 }
 
-/** The part of the command context the owner test reads. */
 export interface SessionContextLike {
 	sessionManager?: {
 		getSessionId?: () => string;
@@ -498,7 +364,6 @@ export interface SessionContextLike {
 	};
 }
 
-/** Read the running session's identity. A session manager that throws reads as absent. */
 export function sessionIdentity(
 	ctx: SessionContextLike,
 	env: NodeJS.ProcessEnv = process.env,
@@ -520,7 +385,6 @@ export function sessionIdentity(
 	};
 }
 
-/** True when the record names this session among its owners. */
 function ownsBinding(binding: MissionBinding, identity: SessionIdentity): boolean {
 	return (binding.owners ?? []).some(
 		(owner) =>
@@ -530,35 +394,16 @@ function ownsBinding(binding: MissionBinding, identity: SessionIdentity): boolea
 	);
 }
 
-/** True when this session holds a claim for this mission. */
 function holdsClaim(binding: MissionBinding, identity: SessionIdentity): boolean {
 	if (!identity.claimRun) return false;
 	return identity.claimHandle === undefined || identity.claimHandle === binding.handle;
 }
 
-/**
- * Why a spawned agent may not run `/cleanup`, or null for a durable session.
- *
- * Only `PI_SUBAGENT_NAME` marks a spawn: a trooper or sergeant is an
- * interactive subagent and carries it. `PI_SUBAGENT_SESSION` is a child-target
- * hint that a launched captain carries too, so it decides nothing here.
- */
 export function subagentRefusal(identity: SessionIdentity): string | null {
 	if (!identity.subagentName) return null;
 	return `Cleanup runs in the session that owns this worktree; this session is the subagent "${identity.subagentName}".`;
 }
 
-/**
- * Why this session does not own the worktree's mission, or null when it does.
- *
- * A worktree with no mission record has no binding to own, so any durable
- * session may clean it up, and a record that names no session of its own leaves
- * nothing to contradict. A record that names a session, its file, or its pane
- * belongs to that session, or to whoever holds its claim: a session that is
- * neither says so instead of deleting the record and its checkout. Ownership is
- * never refused on absence alone, because a resumed or never-attached owner is
- * exactly the case this test must not strand.
- */
 export function ownerRefusal(
 	mission: MissionBinding | null,
 	identity: SessionIdentity,
@@ -569,21 +414,14 @@ export function ownerRefusal(
 	return `Cleanup runs in the session that owns this worktree; mission ${mission.handle} names another session and this one holds no claim.`;
 }
 
-// --- cleanup facts -------------------------------------------------------------
-
 export interface CleanupFacts {
 	worktreePath: string;
 	mainPath: string;
 	branch: string;
-	/** Configured upstream remote, or null when no upstream exists. */
 	remote: string | null;
-	/** Branch name on the upstream remote, or null when no upstream exists. */
 	remoteBranch: string | null;
-	/** Local file count reported by Git, including ignored files. */
 	dirtyCount: number;
-	/** Commits on HEAD not on the upstream, or null without an upstream. */
 	aheadCount: number | null;
-	/** The configured upstream ref no longer exists (deleted and pruned remotely). */
 	upstreamGone: boolean;
 }
 
@@ -708,9 +546,6 @@ export function collectCleanupFacts(
 		try {
 			aheadRaw = runGit(worktreePath, ["rev-list", "--count", `${upstreamRef}..HEAD`]);
 		} catch {
-			// The upstream ref is configured but no longer exists locally, which is
-			// what a remotely deleted (and pruned) branch looks like. Nothing to
-			// compare against, and nothing fatal: continue with local teardown.
 			upstreamGone = true;
 		}
 		if (aheadRaw !== null) {
@@ -735,8 +570,6 @@ export function collectCleanupFacts(
 		},
 	};
 }
-
-// --- confirm message -----------------------------------------------------------
 
 export function buildConfirmMessage(
 	facts: CleanupFacts,
@@ -781,20 +614,12 @@ export function buildConfirmMessage(
 	return lines.join("\n");
 }
 
-// --- execution ---------------------------------------------------------------
-
 export interface StepResult {
-	/** The step completed, or there was nothing left for it to do. */
 	ok: boolean;
-	/** Git reported the target as already absent. */
 	already: boolean;
-	/** The caller runs this step later; nothing ran here. */
 	pending?: boolean;
-	/** There is nothing to do here, and the report says nothing about it. */
 	skipped?: boolean;
-	/** Why the step did not run. */
 	reason?: string;
-	/** Real failure message, when `ok` is false. */
 	error?: string;
 }
 
@@ -802,13 +627,9 @@ export interface CleanupStepReport {
 	remoteDeleted: boolean;
 	worktreeRemoved: boolean;
 	localBranchDeleted: boolean;
-	/** The mission record bound to this worktree is now closed. */
 	missionClosed: boolean;
-	/** Handle of the closed mission, or null when no mission was bound. */
 	missionHandle: string | null;
-	/** The Rex session that hosted this worktree is now destroyed. */
 	rexSessionDestroyed: boolean;
-	/** The Rex teardown step; skipped when the caller has no Rex context. */
 	rex: StepResult;
 	steps: {
 		mission: StepResult;
@@ -818,10 +639,8 @@ export interface CleanupStepReport {
 	};
 }
 
-/** The git steps. The mission and workspace steps have their own semantics. */
 type GitStep = "remote" | "worktree" | "branch";
 
-/** Git error messages that mean "the thing you asked to delete is not there". */
 const ALREADY_GONE: Record<GitStep, RegExp[]> = {
 	remote: [/remote ref does not exist/i, /unable to delete/i, /does not match any/i],
 	worktree: [/is not a working tree/i, /not registered/i],
@@ -851,48 +670,31 @@ function attemptStep(
 	}
 }
 
-/** Rex errors that mean "the session you asked for is not there". */
 const REX_GONE = /not found|does not exist|no such session/i;
 
-/** A failed CLI call: its message, and whether the target was already gone. */
 interface CliFailure {
 	message: string;
-	/** The target is already gone, so the step did its job. */
 	already: boolean;
 }
 
 function cliFailure(error: unknown, bin: string, gone: RegExp): CliFailure {
 	const record = error as { code?: string; stderr?: unknown; message?: string } | null;
 	if (record?.code === "ENOENT") return { message: `${bin} not found`, already: false };
-	// The CLI prints a JSON error object on stderr. Prefer its message.
 	const stderr = typeof record?.stderr === "string" ? record.stderr.trim() : "";
 	let detail = stderr || record?.message || String(error);
 	try {
 		const parsed = JSON.parse(stderr);
 		if (parsed?.error?.message) detail = String(parsed.error.message);
 	} catch {
-		// Not JSON; keep the raw text.
 	}
 	return { message: detail, already: gone.test(detail) };
 }
 
-/** The mission step needs a binding and a runner; a null binding skips it. */
 export interface MissionContext {
 	binding: MissionBinding | null;
 	run: MissionRunner;
 }
 
-/**
- * Destroy the Rex session that hosts this worktree.
- *
- * Rex has no `session destroy`, so the kill is `rex session kill <session_id>`,
- * on the id read back from `rex session inspect`. Every check below is a hard
- * stop, and a stop is a soft failure: the session survives, the report says why,
- * and nothing throws. A session is destroyed only when its label is exactly this
- * worktree's mission label, it exists under that same label, and every block it
- * holds runs inside the worktree — the army session and a session shared with
- * another checkout are therefore out of reach.
- */
 export function closeRexSession(
 	facts: CleanupFacts,
 	mission: MissionBinding | null,
@@ -902,9 +704,6 @@ export function closeRexSession(
 		return { ok: true, already: false, reason: "the session hosts the main checkout" };
 	}
 	const session = rex.session;
-	// Outside Rex there is no session of this worktree's to destroy, so the step
-	// says nothing at all — the same silence the mission step keeps when nothing
-	// is bound to the checkout.
 	if (!session) return { ok: true, already: false, skipped: true };
 	const target = rexTarget(facts, mission);
 	if (!target.ok) return { ok: true, already: false, reason: target.reason };
@@ -924,7 +723,6 @@ export function closeRexSession(
 	} catch {
 		return { ok: false, already: false, error: "rex session inspect printed no JSON" };
 	}
-	// The live label must be the derived one, exactly: no prefix, no resemblance.
 	const label = nonEmpty(inspected?.label) ?? "";
 	if (label !== target.label) {
 		return {
@@ -974,7 +772,6 @@ export function closeRexSession(
 	}
 }
 
-/** Run the destructive steps. Exposed for tests with injected git and Rex runners. */
 export function executeCleanup(
 	facts: CleanupFacts,
 	run: (cwd: string, args: string[]) => void,
@@ -998,14 +795,11 @@ export function executeCleanup(
 		},
 	};
 
-	// 0. Mission record — first, so the vault never keeps a live record for a
-	// checkout that is about to disappear. No binding means nothing to say.
 	if (mission && mission.binding) {
 		report.steps.mission = closeMission(mission.binding, mission.run);
 		report.missionClosed = report.steps.mission.ok && !report.steps.mission.already;
 	}
 
-	// 1. Remote branch — from the still-existing worktree.
 	if (hasRemote) {
 		report.steps.remote = attemptStep(
 			run,
@@ -1016,7 +810,6 @@ export function executeCleanup(
 		report.remoteDeleted = report.steps.remote.ok;
 	}
 
-	// 2. Worktree — driven from the main checkout so it survives its own removal.
 	report.steps.worktree = attemptStep(
 		run,
 		facts.mainPath,
@@ -1025,7 +818,6 @@ export function executeCleanup(
 	);
 	report.worktreeRemoved = report.steps.worktree.ok;
 
-	// 3. Local branch — only deletable once no worktree has it checked out.
 	report.steps.branch = attemptStep(
 		run,
 		facts.mainPath,
@@ -1034,9 +826,6 @@ export function executeCleanup(
 	);
 	report.localBranchDeleted = report.steps.branch.ok;
 
-	// 4. Rex session — reported here, killed by the shutdown callback once the
-	// worktree is gone, because the kill takes this session's own pane with it.
-	// No Rex context means no Rex teardown to report, so the step says nothing.
 	report.rex = rex
 		? closeRexSession(facts, mission?.binding ?? null, rex)
 		: { ok: true, already: false, skipped: true };
@@ -1051,7 +840,6 @@ export function executeCleanup(
 	return report;
 }
 
-/** One phrase for the mission step. A skipped step says nothing at all. */
 export function describeMissionStep(
 	step: StepResult,
 	handle: string | null = null,
@@ -1064,7 +852,6 @@ export function describeMissionStep(
 	return `${name} closed`;
 }
 
-/** One phrase for the Rex session step. A skipped step says nothing at all. */
 export function describeRexStep(step: StepResult): string {
 	if (step.skipped) return "";
 	if (step.reason !== undefined) return `Rex session not destroyed: ${step.reason}`;
@@ -1074,7 +861,6 @@ export function describeRexStep(step: StepResult): string {
 	return "Rex session destroyed";
 }
 
-/** One notification line summarising what happened, including notes and errors. */
 export function describeCleanupReport(report: CleanupStepReport): string {
 	const done = [
 		report.remoteDeleted ? "remote branch" : null,
@@ -1100,8 +886,6 @@ export function describeCleanupReport(report: CleanupStepReport): string {
 	if (rexNote) all.push(rexNote);
 	return all.length > 0 ? `${base} ${all.join("; ")}.` : base;
 }
-
-// --- extension ----------------------------------------------------------------
 
 const SHUTDOWN_DELAY_MS = 750;
 
@@ -1140,9 +924,6 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			try {
-				// The Rex close waits for the shutdown callback below: this session lives in
-				// that session, so the report must reach the screen first, and the worktree
-				// must be gone before the kill.
 				const report = executeCleanup(
 					facts,
 					(cwd, args) => {
@@ -1159,16 +940,11 @@ export default function (pi: ExtensionAPI) {
 					!report.rex.ok;
 				ctx.ui.notify(describeCleanupReport(report), failed ? "warning" : "info");
 			} catch (error) {
-				// The steps are individually guarded, so this is unexpected — but the
-				// owner wants the session dead either way.
 				ctx.ui.notify(`Cleanup failed: ${errorMessage(error)}`, "error");
 			}
 
 			ctx.ui.notify("Closing session.", "info");
 
-			// Give the notification a moment on screen before the TUI exits, then destroy
-			// the Rex session (already stripped of its worktree). Every pane this session
-			// owns dies with it.
 			setTimeout(() => {
 				try {
 					const killed = closeRexSession(facts, mission, rex);

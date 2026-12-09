@@ -30,8 +30,6 @@ const (
 	approvedTagOnly = domain.ApprovedTailnetTag
 )
 
-// mintBody mirrors the documented API shape so the test asserts the wire body,
-// not an adapter struct.
 type mintBody struct {
 	Capabilities struct {
 		Devices struct {
@@ -47,9 +45,6 @@ type mintBody struct {
 	Description   string `json:"description"`
 }
 
-// fakeAPI is an offline stand-in for the Tailscale API. It records every request
-// so a test can assert what left the process without performing a network call to
-// a real service.
 type fakeAPI struct {
 	t      *testing.T
 	server *httptest.Server
@@ -169,8 +164,6 @@ func defaultSecrets() *fakes.Secrets {
 	return fakes.NewSecrets(map[string]string{oauthRef: oauthSecret})
 }
 
-// TestMintedRequestCarriesTheApprovedPolicyAndTag asserts the whole wire body:
-// every policy field, the single approved tag, and the expiry within the bound.
 func TestMintedRequestCarriesTheApprovedPolicyAndTag(t *testing.T) {
 	t.Parallel()
 	api := newFakeAPI(t)
@@ -238,8 +231,6 @@ func TestMintedRequestCarriesTheApprovedPolicyAndTag(t *testing.T) {
 	}
 }
 
-// TestAuthKeyCannotBeRendered is the "credentials never reach a log or a state
-// document" assertion for the minted value itself.
 func TestAuthKeyCannotBeRendered(t *testing.T) {
 	t.Parallel()
 	api := newFakeAPI(t)
@@ -274,8 +265,6 @@ func TestAuthKeyCannotBeRendered(t *testing.T) {
 	}
 }
 
-// TestClientSuppliedTagCannotReachTheBody proves a tag that is not the approved
-// one never produces a request at all — the body cannot even be built.
 func TestClientSuppliedTagCannotReachTheBody(t *testing.T) {
 	t.Parallel()
 	for _, tag := range []string{"tag:evil", "tag:aws-host-evil", "aws-host", "", "tag:AWS-HOST"} {
@@ -300,8 +289,6 @@ func TestClientSuppliedTagCannotReachTheBody(t *testing.T) {
 	}
 }
 
-// TestRelaxedPolicyIsRefusedBeforeAnyRequest proves a weakened policy cannot
-// even produce a network call.
 func TestRelaxedPolicyIsRefusedBeforeAnyRequest(t *testing.T) {
 	t.Parallel()
 	cases := map[string]func(*domain.AuthKeyPolicy){
@@ -330,12 +317,10 @@ func TestRelaxedPolicyIsRefusedBeforeAnyRequest(t *testing.T) {
 	}
 }
 
-// TestKeyExpiryBeyondThePolicyWindowIsRefused proves the service does not accept
-// a key whose reported life exceeds the policy it asked for.
 func TestKeyExpiryBeyondThePolicyWindowIsRefused(t *testing.T) {
 	t.Parallel()
 	api := newFakeAPI(t)
-	api.keyExpiry = "2026-11-08T14:00:00Z" // two hours, far beyond the ten-minute policy
+	api.keyExpiry = "2026-11-08T14:00:00Z"
 	minter, _ := newMinter(t, api, defaultSecrets())
 	if _, err := minter.MintAuthKey(context.Background(), ports.AuthKeyRequest{
 		HostID: hostID, HostName: hostName, Tag: domain.ApprovedTailnetTag, Policy: domain.ApprovedAuthKeyPolicy(),
@@ -344,8 +329,6 @@ func TestKeyExpiryBeyondThePolicyWindowIsRefused(t *testing.T) {
 	}
 }
 
-// TestSecretSourceFailureIsReportedWithoutLeaking proves a secret read failure
-// aborts before the key endpoint and names only the reference.
 func TestSecretSourceFailureIsReportedWithoutLeaking(t *testing.T) {
 	t.Parallel()
 	api := newFakeAPI(t)
@@ -366,9 +349,6 @@ func TestSecretSourceFailureIsReportedWithoutLeaking(t *testing.T) {
 	}
 }
 
-// TestReplayAwareTailnetRejectsSecondUseOfTheSameKey proves single-use is
-// enforced: the key the service minted registers one device and a replay of that
-// same key is refused.
 func TestReplayAwareTailnetRejectsSecondUseOfTheSameKey(t *testing.T) {
 	t.Parallel()
 	api := newFakeAPI(t)
@@ -395,8 +375,6 @@ func TestReplayAwareTailnetRejectsSecondUseOfTheSameKey(t *testing.T) {
 	}
 }
 
-// TestLookupDeviceMatchesNameAndApprovedTag proves the retry lookup keys on both,
-// so a same-named device under another tag is not resumed as this host.
 func TestLookupDeviceMatchesNameAndApprovedTag(t *testing.T) {
 	t.Parallel()
 	api := newFakeAPI(t)
@@ -446,9 +424,6 @@ func TestLookupDeviceMatchesNameAndApprovedTag(t *testing.T) {
 	}
 }
 
-// TestLookupDeviceReportsRegisteredWhenNotConnected proves a device that exists
-// but is not connected to the control plane is not reported as running, so the
-// enrollment retries instead of resuming a host that never came up.
 func TestLookupDeviceReportsRegisteredWhenNotConnected(t *testing.T) {
 	t.Parallel()
 	api := newFakeAPI(t)
@@ -477,12 +452,6 @@ func TestLookupDeviceReportsRegisteredWhenNotConnected(t *testing.T) {
 	}
 }
 
-// TestOAuthClientSecretIsTrimmedBeforeTheExchange reproduces the first live run's
-// failure: the KV value `secret/data/fleet/tailscale-oauth` carries a trailing
-// newline (64 bytes for a 63-byte secret), Tailscale answers `401 API token
-// invalid` for the untrimmed value, and the job died in EnrollHost as if the
-// credential had been revoked. The fake API asserts the form field equals the
-// secret exactly, so a value that still carried the newline fails this test.
 func TestOAuthClientSecretIsTrimmedBeforeTheExchange(t *testing.T) {
 	t.Parallel()
 	api := newFakeAPI(t)

@@ -89,8 +89,6 @@ try {
   fs.symlinkSync(path.join(source, 'a.ts'), path.join(extensions, 'a.ts'));
   fs.unlinkSync(path.join(extensions, 'web-fetch'));
   fs.mkdirSync(path.join(extensions, 'web-fetch'));
-  // A real directory is a container (the profile links file by file): only
-  // its missing tracked children are drift.
   const shadowed = drift(1);
   assert.doesNotMatch(shadowed, /REAL directory/);
   assert.match(shadowed, /MISSING: extensions\/web-fetch\/index.ts/);

@@ -1,18 +1,3 @@
-# Body of `openbao-snapshot`, rendered by pkgs.writeShellApplication from
-# nix/services/openbao.nix — which supplies the shebang, `set -euo pipefail`, and
-# a PATH built from the runtimeInputs (`bao`, `age`, coreutils, grep, find).
-#
-# One raft snapshot, age-encrypted to the fleet admin before it is readable
-# anywhere it would survive. The readable copy is a mode-600 file in a mktemp
-# directory, removed by the trap on every exit path, so a crash mid-save leaves
-# no plaintext behind.
-#
-# The recipients are the admin age key, and only the admin age key: a snapshot is
-# the whole cluster's KV data, tokens included, so it must not be readable by a
-# host identity that a compromise of that host would hand over. The address is
-# passed by the unit from .sops.yaml (see the module), never written down here.
-#
-# Exit codes: 0 saved or deliberately skipped, 1 a real failure, 2 usage.
 umask 077
 
 recipient=""
@@ -52,10 +37,6 @@ case "$keep" in
     ;;
 esac
 
-# A sealed or unreachable server has nothing to hand out, and that is not a
-# failure: the timer keeps its schedule while the server sits sealed (S02's end
-# state) and becomes useful the moment S03's unseal chain lands. `bao status`
-# exits 2 while sealed, which is why the value is read rather than the code.
 sealed="$(bao status -field=sealed 2>/dev/null || true)"
 case "$sealed" in
   false) ;;
@@ -69,8 +50,6 @@ case "$sealed" in
     ;;
 esac
 
-# The token comes from a file, never from argv. `bao` reads BAO_TOKEN, so the
-# value is exported for exactly this process tree and the file stays 0400.
 if [ -z "$token_file" ] || [ ! -r "$token_file" ]; then
   echo "openbao-snapshot: BAO_TOKEN_FILE is unset or unreadable; the token openbao-snapshot-token is missing from sops" >&2
   exit 1
@@ -78,10 +57,6 @@ fi
 BAO_TOKEN="$(<"$token_file")"
 export BAO_TOKEN
 
-# Keep the periodic token alive: a periodic token dies one `period` after its
-# last renewal, and this timer is the only thing that touches it. A failure here
-# is not fatal — the snapshot below is the real work, and an expired token shows
-# up as a failed save, never as a silently missing one.
 bao token renew >/dev/null 2>&1 || true
 
 mkdir -p -- "$snapshot_dir"
@@ -90,8 +65,6 @@ trap 'rm -f -- "$plain"' EXIT
 
 bao operator raft snapshot save "$plain"
 
-# The timestamp sorts lexicographically in the same order as it sorts in time,
-# which is what makes the prune below a plain array slice.
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 out="$snapshot_dir/openbao-$stamp.snapshot.age"
 age --encrypt --recipient "$recipient" --output "$out" "$plain"

@@ -1,22 +1,3 @@
-/**
- * Public-API work-step renderer experiment. Load with pi -ne -e <this file>.
- * Owns the call row and collapsed summary for every tool (built-ins ship
- * their own renderers in pi 1.0.4, so `next() ?? mine` would never apply).
- * Expanded bodies: connected tools, file-shaped tools (read, write), and
- * bash/powershell/python keep OUR expansion — chips and recentTools trees,
- * numbered syntax-highlighted content, and status-framed command output
- * (✓/✗ exit banner + railed head-and-tail fold). Inspection tools own
- * their query/results too; pedagogy tools own question leaves and verdicts.
- * Message, review, and tuicr receipts own leaves, never agent chips.
- * MCP tools own neutral server badges and read/send/default result bodies.
- * Other tools delegate to
- * downstream renderResult when present.
- * Ctrl+Q toggles command visibility for bash/powershell/python: hidden
- * (the launch default), the intent title is the row; visible, the numbered
- * body returns.
- * No assistant-message grouping or native expanded output: each tool owns its
- * row, and expansion is bounded text/details (images are described, not drawn).
- */
 import { execSync } from "node:child_process";
 import {
   getLanguageFromPath,
@@ -49,21 +30,11 @@ type Background = { result: Result; done: boolean };
 type LiveProgress = { count: number; tail: string; fresh: number };
 const rows = new Map<string, Row>();
 const background = new Map<string, Background>();
-// What the running output-tool row last reported, keyed by toolCallId. Keeping
-// the delta here means a redraw with unchanged output repeats the previous
-// line instead of resetting the count to zero on every width or clock tick.
 const liveProgress = new Map<string, LiveProgress>();
-// Intent titles the harness requested from the side model for title-less
-// output-tool calls, keyed by toolCallId. tool_result persists them into the
-// stored details as intentTitle, so reloaded sessions restore them without
-// another request.
 const generatedTitles = new Map<string, string>();
 const pendingTitles = new Set<string>();
-// Ctrl+Q state: every pi launch starts with command bodies minimized. The
-// toggle is process state, not row state, so session switches keep it.
 let commandsHidden = true;
 const CONNECTED = new Set(["subagent"]);
-// Launch/message/review receipts are not agent runs: never route them through chips.
 const RECEIPT_TOOLS = new Set(["subagent_message", "tuicr"]);
 const FILE_TOOLS = new Set(["read", "write"]);
 const OUTPUT_TOOLS = new Set(["bash", "powershell", "python"]);
@@ -113,9 +84,6 @@ function formatElapsed(milliseconds: number): string {
   return `${Math.floor(milliseconds / 60000)}m${Math.floor((milliseconds % 60000) / 1000)}s`;
 }
 
-// Repository roots for path display, cached per session cwd. An absolute
-// path under the repo root renders relative to that root, so edit rows stay
-// short and stable no matter which worktree the session runs in.
 const repoRoots = new Map<string, string | null>();
 function repoRoot(cwd: string): string | undefined {
   if (!repoRoots.has(cwd)) {
@@ -220,9 +188,6 @@ type GrepLine = { path: string; line: string; content: string; match: boolean };
 function grepLines(text: string): GrepLine[] {
   return text.split("\n").flatMap((raw) => {
     const line = safeLine(raw);
-    // Prefer pi's native separator (it adds a space before content), so
-    // numeric colon groups in content do not become part of the filename.
-    // The raw-rg fallback is greedy to tolerate colons in paths.
     const native = /^(.*?)(:|-)(\d+)\2( .*)$/.exec(line);
     if (native) return [{ path: native[1], line: native[3], content: native[4], match: native[2] === ":" }];
     const hit = /^(.*):(\d+):(.*)$/.exec(line);
@@ -241,7 +206,6 @@ function grepBodies(theme: Theme, id: string, args: RecordValue, text: string): 
   const ignoreCase = args.ignoreCase === true;
   const cached = highlightedGrep.get(id);
   if (cached && cached.source === text && cached.pattern === pattern && cached.ignoreCase === ignoreCase && cached.theme === theme) return cached.rows;
-  // Highlight literal occurrences, not a JS reinterpretation of ripgrep's regex dialect.
   const needle = ignoreCase ? pattern.toLowerCase() : pattern;
   const bodies = grepLines(text).map((hit) => {
     if (!hit.match) return { body: theme.fg("dim", `${hit.path}-${hit.line}-${hit.content}`), match: false };
@@ -296,7 +260,6 @@ function inspectionPaths(result: Result, empty: string): string[] {
   let text = textContent(result);
   if (truncation.truncated && typeof truncation.content === "string") text = truncation.content;
   else if (details.resultLimitReached || details.entryLimitReached || truncation.truncated) {
-    // Native tools append a notice after a blank line; it is not a path.
     text = text.replace(/\n\n\[[^\n]*\]$/, "");
   }
   if (text === empty) return [];
@@ -337,7 +300,6 @@ function findTree(theme: Theme, id: string, paths: string[]): string[] {
     });
     return lines;
   };
-  // Fold the complete result subtree once, keeping hidden line counts exact.
   const rendered = foldInspection(drawTree(root, ""), theme).map((line) => `    ${line}`);
   inspectionTrees.set(id, { source, theme, rows: rendered });
   return rendered;
@@ -347,8 +309,6 @@ function lsListing(theme: Theme, id: string, paths: string[]): string[] {
   const source = JSON.stringify(paths);
   const cached = inspectionTrees.get(id);
   if (cached && cached.source === source && cached.theme === theme) return cached.rows;
-  // Native ls exposes only names and trailing /, not lstat metadata. Do not
-  // invent sizes, symlink targets, or directory child counts from those names.
   const rendered = paths.map((path, index) => {
     const label = path.endsWith("/") ? theme.fg("accent", theme.bold(path)) : theme.fg("toolOutput", path);
     return `    ${theme.fg("borderMuted", index === paths.length - 1 ? "└── " : "├── ")}${label}`;
@@ -423,13 +383,6 @@ function renderConnectedChips(args: RecordValue, result: Result, expanded: boole
   });
 }
 
-/**
- * highlightCode colors through its OWN module instance's theme singleton. The
- * running pi initializes a different instance of that module (bundled
- * chunks), so our import starts uninitialized and would silently return
- * plain lines. Sync our instance from the Theme pi hands to renderers, once
- * per theme name (renders fire every frame; keep this a string compare).
- */
 let syncedThemeName: string | undefined;
 function ensureHighlightTheme(theme: Theme): void {
   const name = theme.name ?? "";
@@ -438,18 +391,15 @@ function ensureHighlightTheme(theme: Theme): void {
   try {
     initTheme(theme.name);
   } catch {
-    // Stay uninitialized; plain lines still render.
   }
 }
 
-/** Map a fenced-block info string (```ts, ~~~python) to a highlight language. */
 function resolveInfoLanguage(info: string): string | undefined {
   const name = clean(info).split(/\s+/)[0].toLowerCase();
   if (!name || !/^[a-z0-9+#.-]+$/.test(name)) return undefined;
   return getLanguageFromPath(`x.${name}`) ?? name;
 }
 
-/** Inline markdown styling: code spans, bold, emphasis, links. */
 function styleMarkdownInline(theme: Theme, text: string): string {
   return text.replace(/(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\([^)\s]+\))/g, (match, code, bold, italic, link) => {
     if (code) return theme.fg("success", code);
@@ -464,12 +414,6 @@ function styleMarkdownInline(theme: Theme, text: string): string {
   });
 }
 
-/**
- * Line-anchored markdown styling on the live Theme. pi's cli-highlight theme
- * maps no markdown scopes — the grammar renders everything in flat fg — so
- * prose is styled here instead: accent-bold headings, accent list markers,
- * muted quotes, dim rules, inline spans via styleMarkdownInline.
- */
 function styleMarkdownLine(theme: Theme, line: string): string {
   const heading = /^(#{1,6}\s+.*)$/.exec(line);
   if (heading) return theme.fg("accent", theme.bold(heading[1]));
@@ -481,12 +425,6 @@ function styleMarkdownLine(theme: Theme, line: string): string {
   return styleMarkdownInline(theme, line);
 }
 
-/**
- * Markdown with treesitter-style injection: fenced code blocks highlight
- * with their info-string language through the engine; prose is styled by
- * styleMarkdownLine on the live Theme — the closest public-API approximation
- * of Neovim's markdown highlighting.
- */
 function highlightMarkdown(theme: Theme, text: string): string[] {
   const out: string[] = [];
   let prose: string[] = [];
@@ -531,24 +469,8 @@ function highlightMarkdown(theme: Theme, text: string): string[] {
 
 type CommandRow = { text: string; command: boolean; op: string };
 
-/**
- * Split a bash command into rows, tracking quote, heredoc, backslash, and
- * paren (subshell/$(…)) state across lines. Each line is scanned in two
- * phases: a continuation prefix (quoted string, heredoc body, backslash
- * wrap) renders dim, and a construct that CLOSES mid-line hands the rest of
- * the line to command context — so `…message." && git log` yields a dim
- * message row plus an executable `&& git log` row. Command context splits
- * into executable segments at top-level `&&`, `||`, and `|`; each segment
- * after the first starts with the operator that joins it to the previous
- * step. `;` is not split mid-line (it would break for/if headers) but a
- * leading `;` is stripped as the joining operator; an operator ending a
- * line carries to the next command line.
- */
 function commandRows(command: string): CommandRow[] {
   const rows: CommandRow[] = [];
-  // Shared shell-grammar state (quote, paren depth) lives in the
-  // shell-classify scanner; the heredoc tag, the backslash-wrap flag, and
-  // the operator carry are this renderer's row policy.
   const state = { quote: "", parenDepth: 0 };
   let heredoc: string | undefined;
   let continued = false;
@@ -560,17 +482,10 @@ function commandRows(command: string): CommandRow[] {
       if (isHeredocTerminator(heredoc, line)) heredoc = undefined;
       continue;
     }
-    // A line that merely completes a backslash-continued segment after an
-    // operator (a line ending in `&& \` whose next line holds the operand)
-    // is executable: it takes the carried operator instead of rendering as
-    // a dim continuation.
     const completesCarried = continued && Boolean(carriedOp) && !state.quote;
     const startsContinued = (Boolean(state.quote) || continued) && !completesCarried;
     if (!startsContinued && !completesCarried && !line.trim()) continue;
 
-    // Phase 1 — continuation prefix: everything up to where the continued
-    // construct closes renders dim. The close scan is the shared
-    // shell-classify machine (escape-aware, single-quote literal).
     let i = 0;
     if (startsContinued) {
       if (state.quote) {
@@ -578,9 +493,6 @@ function commandRows(command: string): CommandRow[] {
         i = close.closeIndex;
         state.quote = close.quote;
       } else {
-        // Backslash wrap: the whole line continues its segment. Re-scan it
-        // for constructs that outlive it (opened quotes, another wrap, a
-        // heredoc opener) through the shared scanner.
         const scan = scanCommandContext(line, state);
         state.quote = scan.quote;
         state.parenDepth = scan.parenDepth;
@@ -593,9 +505,6 @@ function commandRows(command: string): CommandRow[] {
       rows.push({ text: line.slice(0, i), command: false, op: "" });
     }
 
-    // Phase 2 — command context for the remainder: split into executable
-    // segments at the top-level operators the shared scanner reports;
-    // quote and paren state persist across lines.
     const rest = startsContinued ? line.slice(i) : line;
     let pendingOp: string | undefined = carriedOp;
     carriedOp = undefined;
@@ -628,16 +537,6 @@ function commandRows(command: string): CommandRow[] {
   return rows;
 }
 
-/**
- * Bash/powershell call rows render each executable segment separately:
- * commands behind a dim operator marker (`$` for the first, then the
- * `&&`/`||`/`|` that joins them) with bash-grammar highlighting;
- * continuation lines between command leaves carry the connecting `│` rail
- * (bare indent after the last command) with dim, unhighlighted text —
- * highlighting prose as bash would be a lie. Cached per toolCallId and
- * theme: renders fire every frame, and only a changed command (streaming
- * args) or theme switch recomputes.
- */
 const TITLE_CAP = 60;
 type CommandBody = { body: string; command: boolean; op: string };
 type CommandRender = { rows: CommandBody[]; title?: string };
@@ -648,19 +547,6 @@ function capTitle(title: string): string {
   return chars.length <= TITLE_CAP ? title : `${chars.slice(0, TITLE_CAP - 1).join("")}…`;
 }
 
-/**
- * Intent-title lift for bash, python, and mcpScript rows: when the model
- * opens a call with a leading comment line (`#` for bash and python, `//`
- * for mcpScript), the row header carries it as `— <title>` beside the tool
- * name; a title-less call is backfilled by requestTitle instead. Only a comment block that starts
- * the source lifts — a comment marker after any code stays body text, and
- * a heredoc body cannot start a script, so no heredoc scan is needed. The
- * `skip` predicate rules comment text out of title candidacy without
- * stopping the block scan (mcpScript's `// @options:` directive line), so
- * both the rule-following title-first order and the legacy @options-first
- * order title correctly. The title is the first comment text `skip` keeps;
- * the body starts at the first line that is neither comment nor blank.
- */
 function liftLeadingComment(
   source: string,
   marker: string,
@@ -698,7 +584,6 @@ function commandBodies(theme: Theme, toolCallId: string, tool: string, command: 
       try {
         body = highlightCode(part.text, lang)[0] ?? part.text;
       } catch {
-        // Highlighting needs pi's theme runtime; the plain line still renders.
       }
     } else {
       body = theme.fg("dim", part.text);
@@ -709,17 +594,6 @@ function commandBodies(theme: Theme, toolCallId: string, tool: string, command: 
   return { rows, title: lift?.title };
 }
 
-/**
- * Python and mcpScript call rows borrow the bash leaf semantics: the first
- * non-blank code line is the executable `$` leaf, every other line rides
- * the `│` spine the way quoted/heredoc continuations do. The whole script
- * highlights through the language grammar in ONE call, so multi-line
- * strings and blocks keep their context line to line — the structured
- * `code` arg is what makes this deterministic where bash heredoc bodies
- * cannot be. A leading comment block (marker per language) lifts into the
- * row title exactly like bash. Cached beside the bash rows: same per-frame
- * render pressure, same changed-source-or-theme rule.
- */
 function codeBodies(
   theme: Theme,
   toolCallId: string,
@@ -744,7 +618,6 @@ function codeBodies(
     const styled = highlightCode(lines.join("\n"), lang);
     if (styled.length === lines.length) highlighted = styled;
   } catch {
-    // Highlighting needs pi's theme runtime; plain lines still render.
   }
   const rows = lines.map((line, index) => ({
     body: highlighted[index] ?? line,
@@ -758,28 +631,12 @@ function codeBodies(
 function wrapLine(line: string, avail: number, keep: "start" | "end" = "end", maxLines = OUTPUT_WRAP_LINES): { chunks: string[]; skipped: number } {
   try {
     const { visualLines, skippedCount } = truncateToVisualLines(line, maxLines, Math.max(8, avail), 0, keep);
-    // The real truncateToVisualLines returns [] for blank lines; keep the
-    // row so its number prefix renders and numbering stays file-aligned.
     return { chunks: visualLines.length ? visualLines : [""], skipped: skippedCount };
   } catch {
     return { chunks: [truncateToWidth(line, Math.max(8, avail))], skipped: 0 };
   }
 }
 
-/**
- * Expanded body for tools without downstream renderers. File-shaped tools
- * (read/write) get dim line numbers and pi's public syntax highlighting
- * (`highlightCode` + `getLanguageFromPath` — cli-highlight under the hood,
- * same engine as pi's native read renderer); edit gets +/− colored diffs;
- * other output is plain railed text. Long lines soft-wrap behind the rail
- * instead of hard-truncating; one pathological line folds after
- * OUTPUT_WRAP_LINES visual lines.
- */
-/**
- * Status banner replacing the collapsed summary when a bash/powershell row
- * is expanded: bold ✓/✗ exit mark in success/error color, dim line count
- * and elapsed. Collapsed rows keep the plain `exit N · M lines` summary.
- */
 function statusBanner(theme: Theme, result: Result, row: Row): string {
   const code = exitCode(result);
   const text = textContent(result);
@@ -795,23 +652,12 @@ function statusBanner(theme: Theme, result: Result, row: Row): string {
 
 const PROGRESS_TAIL = 60;
 
-/**
- * Newest non-empty output line, whitespace-collapsed and clipped: the whole
- * point of the row is one glanceable line, so a wrapped or overlong tail must
- * never push it over a single transcript row.
- */
 function outputTail(text: string): string {
   const last = [...clean(text.split("\n").filter((line) => line.trim()).at(-1))];
   return last.length <= PROGRESS_TAIL ? last.join("")
     : `${last.slice(0, PROGRESS_TAIL - 1).join("")}…`;
 }
 
-/**
- * One dim line summarising a still-running output-tool call: elapsed time, the
- * lines that arrived since the previous draw, and the newest output line. The
- * caller recomputes it on every render, so it updates in place. Settled rows
- * drop it — their exit banner and line count already tell the final story.
- */
 function liveProgressLine(result: Result, row: Row, theme: Theme, toolCallId: string): string | undefined {
   const text = textContent(result).replace(/\n$/, "");
   const count = text ? text.split("\n").length : 0;
@@ -823,8 +669,6 @@ function liveProgressLine(result: Result, row: Row, theme: Theme, toolCallId: st
   liveProgress.set(toolCallId, state);
   const elapsedValue = !row.restored && finiteNumber(row.startedAt)
     ? formatElapsed(Math.max(0, (row.completedAt ?? Date.now()) - row.startedAt)) : "";
-  // The ellipsis carries the "still arriving" sense before the first second
-  // of elapsed time is worth printing.
   const parts = [elapsedValue ? `…${elapsedValue}` : "…"];
   if (!count) parts.push("waiting for output");
   else {
@@ -839,11 +683,7 @@ function expandedOutput(tool: string, result: Result, theme: Theme, context: Ren
   const details = asRecord(result.details);
   const text = textContent(result);
   if (OUTPUT_TOOLS.has(tool)) {
-    // Command output behind a bare rail, head-and-tail folded so both the
-    // opening context and the trailing errors stay visible.
     if (!text) return [];
-    // Plain indentation, no rail glyph: rail characters pollute terminal
-    // selections and make the output hard to copy out.
     const prefix = "    ";
     const out: string[] = [];
     const emit = (line: string): void => {
@@ -874,7 +714,6 @@ function expandedOutput(tool: string, result: Result, theme: Theme, context: Ren
       const lang = getLanguageFromPath(path);
       lines = lang === "markdown" ? highlightMarkdown(theme, text) : highlightCode(text, lang);
     } catch {
-      // Highlighting needs pi's theme runtime; plain lines still render.
     }
   } else {
     color = (line) => theme.fg("toolOutput", safeLine(line));
@@ -904,7 +743,6 @@ function expandedOutput(tool: string, result: Result, theme: Theme, context: Ren
   return shown;
 }
 
-// Pedagogy leaves share the command gutter: a two-column marker, then text.
 function shortPedagogy(value: unknown, width: number): string {
   const text = firstLine(value);
   const more = asString(value).trim().split("\n").length > 1;
@@ -930,7 +768,6 @@ function questionLeaf(theme: Theme, question: unknown, expanded: boolean, width:
 
 type PedagogyVerdict = { label: string; color: "success" | "error" | "mdLink" | "dim"; body: string[] };
 
-// Option indices in both interactive tools are one-based display positions.
 function optionRefs(text: string): RecordValue[] {
   return [...text.matchAll(/(?:^|\n|,\s*)(?:-\s*)?(\d+)\.\s*([^\n]*?)(?=,\s*\d+\.\s|\n|$)/g)]
     .map((match) => ({ index: Number(match[1]), label: match[2] }));
@@ -948,7 +785,6 @@ function askVerdict(args: RecordValue, details: RecordValue, text: string, expan
   if (!Array.isArray(details.answers)) {
     for (const match of selected.matchAll(/(?:^|\n)(?:-\s*)?Other:\s*(.*)/g)) answers.push({ label: match[1] });
   }
-  // Older transcripts can contain labels without numbered references.
   if (!Array.isArray(details.answers) && !answers.length && selected) {
     const choice = choices.find((option) => clean(option.label) === clean(selected));
     answers.push(choice ?? { label: selected.replace(/^Other:\s*/, "") });
@@ -969,9 +805,6 @@ function askVerdict(args: RecordValue, details: RecordValue, text: string, expan
   return { label, color: label.startsWith("✓") ? "success" : "dim", body };
 }
 
-// Quiz shuffles before its partial update. Retain that displayed order for
-// Ctrl+P/cancel results, whose final details omit options. Never mistake input
-// positions for shuffled indices when restoring older text-only transcripts.
 const quizDisplayOptions = new Map<string, RecordValue[]>();
 function quizVerdict(args: RecordValue, details: RecordValue, text: string, expanded: boolean, theme: Theme, width: number, id: string): PedagogyVerdict {
   const selectedRefs = optionRefs(/^Selected:\s*(.*)$/m.exec(text)?.[1] ?? "");
@@ -1036,9 +869,6 @@ function explainVerdict(args: RecordValue, details: RecordValue, text: string, e
     const claims = expectedClaims(args.expected);
     const keys = claims.map(claimKey);
     const answerClaims = expectedClaims(answer).map(claimKey);
-    // Refinements have no claim IDs or per-claim verdicts. Only exact,
-    // unique clause matches with a real answer quote justify a mapping;
-    // do not turn lexical similarity (or a global grade) into claim scores.
     const mapped = refinements.map((refinement) => {
       const correction = claimKey(refinement.correction);
       const quote = claimKey(refinement.quote);
@@ -1264,22 +1094,14 @@ function disposeState(): void {
 }
 
 function component(draw: (width?: number) => string[]): Component {
-  // Recompute on render, not just on renderer invocation: public invalidation
-  // can redraw an already-returned component after a background bus update.
   return {
     render: (width) => draw(width).map((line) => truncateToWidth(line, Math.max(0, width))),
     invalidate() {},
   };
 }
 
-// The live ExtensionContext, refreshed on every session_start; the render
-// path needs it to backfill titles but renders carry only a RenderContext.
 let extensionCtx: ExtensionContext | undefined;
 
-// Side calls (backfilled intent titles, Telegram result labels) go to a cheap
-// pinned router, never the session model: a title-less call would otherwise
-// cost one session-model request each. A registry without the router (an
-// older pi, a test stub) falls back to the session model.
 const SIDE_MODEL = { provider: "fireworks", id: "firerouter" };
 
 async function completeToolText(
@@ -1298,11 +1120,6 @@ async function completeToolText(
     : "").replace(/^["'`]+|["'`]+$/g, "");
 }
 
-// Backfill: ask the side model for a one-line intent title only when a
-// LIVE row renders without one — the comment title from the original tool
-// message always wins, restored rows keep their dim preview, and streaming
-// rows wait for argsComplete. Fire-and-forget: the row keeps its dim preview
-// until the answer lands, then invalidates and redraws titled.
 function requestTitle(
   toolCallId: string, tool: string, source: string,
   telegram?: { signal: AbortSignal; onTitle: (title: string) => void },
@@ -1330,15 +1147,12 @@ function requestTitle(
         telegram?.onTitle(capped);
       }
     } catch {
-      // No title beats a broken render; the dim preview row stays.
     } finally {
       pendingTitles.delete(toolCallId);
     }
   })();
 }
 
-// Telegram only shows intent titles. A script comment supplies one without
-// another model call; all other top-level calls need the shared generator.
 function telegramTitleSource(tool: string, args: unknown): string | undefined {
   const record = asRecord(args);
   const script = ({
@@ -1362,11 +1176,9 @@ export default function (pi: ExtensionAPI) {
   let telegramActive = false;
   let telegramRun = 0;
   let telegramAbort = new AbortController();
-  // ponytail: four request lanes bound model concurrency; use a shared queue if latency matters.
   let telegramLanes = Array.from({ length: 4 }, () => Promise.resolve());
   let telegramNextLane = 0;
   let telegramHasResult = false;
-  // ponytail: 25 UTF-16 units plus the Telegram tree prefix fit the 28-unit budget.
   const telegramSummaryMax = 25;
   const telegramCalls = new Map<string, string>();
   function resetTelegramRun(): void {
@@ -1384,7 +1196,7 @@ export default function (pi: ExtensionAPI) {
     const lane = telegramNextLane++ % telegramLanes.length;
     const next = telegramLanes[lane].then(async () => {
       if (!telegramActive || telegramRun !== run) return;
-      try { await work(run); } catch { /* Never let a summary affect the tool or later requests. */ }
+      try { await work(run); } catch { }
     });
     telegramLanes[lane] = next;
   }
@@ -1398,8 +1210,6 @@ export default function (pi: ExtensionAPI) {
     disposeState();
     extensionCtx = ctx;
     sessionId = nextId;
-    // Stored calls do not own clocks. Their stored results still flow through
-    // the same renderer; no transcript reconstruction or component lookup.
     for (const entry of ctx.sessionManager.getEntries()) {
       const message = asRecord(asRecord(entry).message);
       if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
@@ -1495,11 +1305,9 @@ export default function (pi: ExtensionAPI) {
   const unsubscribe = pi.events.on("subagent:background-update", (payload: unknown) => {
     const event = asRecord(payload);
     if (typeof event.toolCallId !== "string" || !event.result || typeof event.result !== "object") return;
-    // Ignore late notifications belonging to the session we just left.
     const row = rows.get(event.toolCallId);
     if (!row) return;
     const root = asRecord(event.result);
-    // The producer sends a root {progress, output, stats}, NOT AgentToolResult.
     const result = Array.isArray(root.content) ? root as unknown as Result : {
       content: [{ type: "text" as const, text: asString(root.output) }],
       details: { results: [root] },
@@ -1523,11 +1331,10 @@ export default function (pi: ExtensionAPI) {
     unsubscribe();
   });
 
-  pi.registerShortcut("ctrl+q", { // frees ctrl+e for move-to-line-end
+  pi.registerShortcut("ctrl+q", {
     description: "Toggle command row visibility",
     handler(ctx) {
       commandsHidden = !commandsHidden;
-      // Redraw every mounted call row so the transcript flips in place.
       for (const row of rows.values()) row.invalidate?.();
       ctx.ui?.notify(
         commandsHidden ? "Commands hidden" : "Commands shown",
@@ -1574,28 +1381,17 @@ export default function (pi: ExtensionAPI) {
               : toolName === "mcpScript"
                 ? codeBodies(theme, context.toolCallId, source, "javascript", "//", (text) => text.startsWith("@options"))
                 : commandBodies(theme, context.toolCallId, toolName, source);
-            // A missing comment title falls back to the harness-requested one.
             const title = lifted ?? generatedTitles.get(context.toolCallId);
             if (!title && context.argsComplete !== false && !row.restored) {
               requestTitle(context.toolCallId, toolName, source);
             }
-            // The intent title is the row's primary content (Ctrl+E hides
-            // the body), so it renders muted — stronger than dim, a step
-            // below the main text fg.
             const label = title ? ` ${theme.fg("muted", `— ${capTitle(title)}`)}` : "";
             if (commandsHidden) {
-              // Ctrl+Q hide, orthogonal to Ctrl+O: the intent title is the
-              // row in collapsed AND expanded views; a title-less call keeps
-              // a dim one-line preview so the row stays identifiable.
               if (title) return [` ${glyph} ${name}${label}${theme.fg("dim", elapsed)}`];
               const room = width - clean(toolName).length - 12;
               return [` ${glyph} ${name} ${theme.fg("dim", `$ ${shortPedagogy(source, room)}`)}${theme.fg("dim", elapsed)}`];
             }
             if (commands.length === 1 && commands[0].command && !title) {
-              // Inline `$ command` stays for title-less calls only: a lifted
-              // title never shares its row with the command, so a titled
-              // single command rides the same bare-header + railed-leaf
-              // layout as multi-command calls.
               return [` ${glyph} ${name} ${theme.fg("dim", "$")} ${commands[0].body}${theme.fg("dim", elapsed)}`];
             }
             if (commands.length > 0) {
@@ -1604,10 +1400,6 @@ export default function (pi: ExtensionAPI) {
               return [
                 ` ${glyph} ${name}${label}${theme.fg("dim", elapsed)}`,
                 ...commands.map((row, index) => {
-                  // A leaf (├─/└─) only where a `$` command starts; every
-                  // other row — operator-joined segments and quoted/heredoc
-                  // continuations — rides a bare `│` spine with no
-                  // horizontal arm, all text aligned in one column.
                   const followed = index < commands.length - 1;
                   if (!row.command) {
                     return ` ${theme.fg("borderMuted", "│")}     ${row.body}`;
@@ -1620,8 +1412,6 @@ export default function (pi: ExtensionAPI) {
               ];
             }
             if (title) {
-              // Comment-only call: no executable row survives the lift, so
-              // the title is the whole row.
               return [` ${glyph} ${name}${label}${theme.fg("dim", elapsed)}`];
             }
           }
@@ -1640,8 +1430,6 @@ export default function (pi: ExtensionAPI) {
       },
       renderResult(result, { expanded, isPartial }, theme, context) {
         const row = capture(context);
-        // Reloaded sessions restore harness-requested titles from the stored
-        // result details; seed the map before drawing so this very draw sees it.
         const storedTitle = asString(asRecord(asRecord(result).details).intentTitle);
         if (storedTitle && !generatedTitles.has(context.toolCallId)) {
           generatedTitles.set(context.toolCallId, storedTitle);
@@ -1649,8 +1437,6 @@ export default function (pi: ExtensionAPI) {
         }
         const draw = (width = 200) => {
           const live = background.get(context.toolCallId);
-          // Retain the last done update too: the parent's stored return value
-          // only says "started" and must not replace the final chip on redraw.
           const effective = live?.result ?? result;
           const partial = live ? !live.done : isPartial;
           const running = partial || (CONNECTED.has(toolName) && !live?.done
@@ -1686,9 +1472,6 @@ export default function (pi: ExtensionAPI) {
             ...(!row.failed ? (toolName === "find" ? findTree : lsListing)(theme, context.toolCallId,
               inspectionPaths(effective, toolName === "find" ? "No files found matching pattern" : "(empty directory)")) : []),
           ];
-          // Minimized rows keep the exit status in its status color but dim
-          // the line-count tail, so the muted intent title stays the row's
-          // focus instead of competing with a full-brightness summary.
           const collapsedSummary = ():
             string => {
             if (!commandsHidden || row.failed || running || !OUTPUT_TOOLS.has(toolName)) {
@@ -1703,8 +1486,6 @@ export default function (pi: ExtensionAPI) {
               ? statusBanner(theme, effective, row)
               : ` ${theme.fg("borderMuted", "└─")} ${collapsedSummary()}`];
           if (expanded) lines.push(...expandedOutput(toolName, effective, theme, context, width));
-          // A running output tool appends exactly one line saying what is new;
-          // settling clears the cache so the next launch starts from zero again.
           if (OUTPUT_TOOLS.has(toolName)) {
             if (row.settled) liveProgress.delete(context.toolCallId);
             else {
@@ -1714,22 +1495,12 @@ export default function (pi: ExtensionAPI) {
           }
           return lines;
         };
-        // Settle clocks immediately even if pi hasn't rendered the component yet.
         draw();
         return component(draw);
       },
     };
-    // Connected tools never delegate: our chips and recentTools tree are
-    // richer than the subagent extension's own result render, which would
-    // otherwise show a stale "⟳ name — started" line on expand. File tools
-    // and bash/powershell/python keep their expansion ours too: the native file
-    // render proved near-uncolored, and the native bash output view has no
-    // framing — ours adds the exit banner plus the railed head-and-tail fold.
-    // Inspection, pedagogy, receipt, and MCP tools keep their own bodies too.
     const other = CONNECTED.has(toolName) || FILE_TOOLS.has(toolName) || OUTPUT_TOOLS.has(toolName) || INSPECT_TOOLS.has(toolName) || PEDAGOGY_TOOLS.has(toolName) || RECEIPT_TOOLS.has(toolName) || toolName.startsWith("mcp__") ? undefined : next();
     if (!other?.renderResult) return mine;
-    // Reply receipts own both rows: their leading line and tuicr target are
-    // more useful than the generic tool summary, even while collapsed.
     if (toolName === "tuicr_reply" && other.renderCall) return other;
     return {
       renderShell: "self",

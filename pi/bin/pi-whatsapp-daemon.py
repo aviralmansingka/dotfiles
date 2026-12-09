@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""Bridge WhatsApp messages to a long-running pi RPC session.
-
-Default behavior is intentionally conservative:
-- Only watches the configured allowlisted chat(s).
-- Only text messages prefixed with !bot are sent to pi.
-- Voice notes are transcribed locally and sent to pi only if they contain an avirus wake word.
-- Replies are sent back to the same WhatsApp chat.
-"""
 
 from __future__ import annotations
 
@@ -211,7 +203,6 @@ class PiRPC:
 
     def _handle_event(self, ev: dict[str, Any]) -> None:
         if ev.get("type") == "extension_ui_request":
-            # Headless mode: auto-cancel blocking dialogs so the daemon never hangs.
             method = ev.get("method")
             if method in {"confirm", "select", "input", "editor"}:
                 rid = ev.get("id")
@@ -370,8 +361,6 @@ def should_handle(msg: IncomingMessage) -> Optional[str]:
         return "status"
     if lower.startswith(pfx + " "):
         rest = content[len(prefix) :].strip()
-        # Tag prompts routed via a chat-specific prefix (e.g. !dealbot) so the
-        # agent can dispatch on the command name instead of guessing intent.
         if msg.chat_jid in CHAT_PREFIXES:
             rest = f"{prefix.lstrip('!')} {rest}"
         return rest
@@ -388,11 +377,6 @@ def should_try_voice(msg: IncomingMessage) -> bool:
 
 
 def decrypt_media_from_db(message_id: str, chat_jid: str) -> Path:
-    """Fallback downloader for cases where whatsmeow's /download gets a 403.
-
-    WhatsApp media URLs are encrypted. The local message DB has the media key and
-    hashes, so we can fetch the encrypted blob directly and decrypt it locally.
-    """
     con = sqlite3.connect(DB_PATH)
     try:
         row = con.execute(

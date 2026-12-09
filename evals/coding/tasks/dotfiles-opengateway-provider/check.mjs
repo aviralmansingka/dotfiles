@@ -1,9 +1,3 @@
-// Behaviour-only check for the OpenGateway provider task.
-//
-// Accepts any integration that leaves a loadable provider definition in the
-// repo: an extension that registers a gateway provider on load (and is listed
-// in settings.json), or a JSON model-config fragment with a gateway provider
-// block. Endpoint and model ids are not pinned beyond "https + >=1 model".
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -16,7 +10,6 @@ const SETTINGS = join(root, "pi/.pi/agent/settings.json");
 
 const isGateway = (s) => typeof s === "string" && /gateway/i.test(s);
 
-/** An extension that registers a gateway provider with a model list. */
 async function fromExtensions() {
   if (!existsSync(EXT_DIR)) return undefined;
   const settings = JSON.parse(readFileSync(SETTINGS, "utf8"));
@@ -45,7 +38,6 @@ async function fromExtensions() {
   return undefined;
 }
 
-/** A JSON model-config fragment in the repo describing a gateway provider. */
 function fromJsonConfig() {
   const candidates = [];
   const walk = (dir) => {
@@ -84,7 +76,5 @@ const url = hit.provider.baseUrl;
 const count = (hit.provider.models ?? []).length;
 if (!/^https:\/\//.test(url)) fail(`provider base URL is not https: ${url}`);
 
-// The provider must be reachable from a fresh pi session: extension listed, or
-// the JSON fragment is the documented config path (an example/overlay file).
 console.log(`gateway provider via ${hit.how}: ${url} (${count} model entries)`);
 ok("a loadable OpenGateway provider definition is in the repo");

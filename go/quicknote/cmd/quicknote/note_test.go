@@ -22,7 +22,6 @@ func TestSlug(t *testing.T) {
 			t.Errorf("slug(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
-	// Long thoughts keep whole words and stay under the cap.
 	long := slug("The single most important thing about spaced repetition is that you must review a note right before you forget it")
 	if len(long) > 60 {
 		t.Errorf("slug too long: %d chars: %q", len(long), long)
@@ -45,7 +44,6 @@ func TestNoteBody(t *testing.T) {
 			t.Errorf("body missing %q:\n%s", want, got)
 		}
 	}
-	// No detail still writes a note with just the title line.
 	if plain := noteBody("x", "Just a title", "", now); strings.Count(plain, ">") != 1 {
 		t.Errorf("title-only body has extra quote lines:\n%s", plain)
 	}
@@ -71,7 +69,6 @@ func TestAppendWritesOneNotePerThought(t *testing.T) {
 		t.Errorf("note body wrong:\n%s", data)
 	}
 
-	// The same thought again reports the existing note and writes nothing.
 	again, err := Append(vault, Entry{Title: "Writer's block is caused by reader's block"}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +96,6 @@ func TestAppendAddsNewDetailToTheSameThought(t *testing.T) {
 	if !strings.Contains(string(data), "> the barista one") {
 		t.Errorf("detail missing from note:\n%s", data)
 	}
-	// The same detail twice does not duplicate itself.
 	if third, err := Append(vault, entry, false); err != nil || third.Appended {
 		t.Errorf("detail appended twice: %+v err=%v", third, err)
 	}
@@ -107,7 +103,6 @@ func TestAppendAddsNewDetailToTheSameThought(t *testing.T) {
 
 func TestAppendNumbersAnUnrelatedClash(t *testing.T) {
 	vault := t.TempDir()
-	// Two thoughts that share the first 60 characters: the cap makes one slug.
 	first, err := Append(vault, Entry{Title: "The single most important thing about spaced repetition is that you must review often"}, false)
 	if err != nil {
 		t.Fatal(err)

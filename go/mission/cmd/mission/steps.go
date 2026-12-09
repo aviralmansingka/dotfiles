@@ -23,8 +23,6 @@ func stepIndex(m mission.Mission, id string) (int, error) {
 	return -1, mission.Problem("not_found", "step %s not found", id)
 }
 
-// A small write-ahead record makes the mission.md + state.md edit recoverable.
-// Readers refuse an interrupted edit until repair replays this exact transaction.
 type pendingEdit struct {
 	Handle       string          `yaml:"handle"`
 	Mission      mission.Mission `yaml:"mission"`
@@ -160,8 +158,6 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 			return e
 		}
 		r.State.SpecHash = mission.Digest(b)
-		// The journal carries the state this edit commits, one revision on, so
-		// repair replays exactly this transaction.
 		next := r.State
 		next.Revision = baseRevision + 1
 		tx = pendingEdit{Handle: h, Mission: r.Mission, Body: r.Mission.Body, State: next, BaseRevision: baseRevision, BaseHash: baseHash}
@@ -179,14 +175,11 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 		if e = platform.AtomicWrite(p, jb); e != nil {
 			return e
 		}
-		// The brief is written before the state it is paired with: a crash
-		// between the two leaves the journal for repair to replay.
 		return platform.AtomicWrite(filepath.Join(d, "mission.md"), b)
 	})
 	if e != nil {
 		return r, e
 	}
-	// The state this journal describes is committed, so the journal can go.
 	p, e := s.Repo.EditPath(h)
 	if e != nil {
 		return r, e
@@ -194,10 +187,6 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 	return r, os.Remove(p)
 }
 
-// replayEdit applies one interrupted step edit inside a write transaction. The
-// store read through the journal, so the check below is against the state on
-// disk: a transaction that meets neither its base nor its own result is a
-// conflict, not a replay.
 func (s *App) replayEdit(r *mission.Record, tx pendingEdit) error {
 	rec := mission.Record{Handle: tx.Handle, Mission: tx.Mission, State: tx.State}
 	rec.Mission.Body = tx.Body
@@ -244,10 +233,6 @@ func (s *App) replayEdit(r *mission.Record, tx pendingEdit) error {
 	if e = platform.AtomicWrite(filepath.Join(d, "mission.md"), b); e != nil {
 		return e
 	}
-	// The transaction writes the revision after the base, which is the one the
-	// interrupted edit meant to write itself. A replay that meets its own new
-	// revision has nothing left to write: the transaction commits it and only
-	// removes the journal.
 	if newState {
 		*r = rec
 		return mission.ErrNoWrite
@@ -257,8 +242,6 @@ func (s *App) replayEdit(r *mission.Record, tx pendingEdit) error {
 	return nil
 }
 
-// repair replays an interrupted step edit, re-admits attempt projections the
-// ledger lost, and rewrites the commit point.
 func (s *App) repair(h string) (mission.Record, error) {
 	var r mission.Record
 	p, e := s.Repo.EditPath(h)
@@ -278,14 +261,12 @@ func (s *App) repair(h string) (mission.Record, error) {
 		if tx.Handle != h {
 			return r, mission.Problem("identity_mismatch", "edit journal belongs to another mission")
 		}
-		// A retired mission never replays an edit, even an interrupted one.
 		if e = requireOpen(mission.Record{Handle: h, Mission: tx.Mission, State: tx.State}); e != nil {
 			return r, e
 		}
 		if r, e = s.updateThroughEdit(h, func(rec *mission.Record) error { return s.replayEdit(rec, tx) }); e != nil {
 			return r, e
 		}
-		// The journal goes only after the state it describes is committed.
 		if e = os.Remove(p); e != nil {
 			return r, e
 		}
@@ -318,9 +299,6 @@ func (s *App) repair(h string) (mission.Record, error) {
 	return rec, nil
 }
 
-// adoptOrphans re-admits attempt projections that the ledger no longer lists.
-// A claim saves state.md before its projection, so a projection without a
-// ledger entry is an attempt that a stale writer dropped.
 func (s *App) adoptOrphans(r *mission.Record) (int, error) {
 	d, e := s.Repo.Dir(r.Handle)
 	if e != nil {
@@ -366,8 +344,6 @@ func (s *App) adoptOrphans(r *mission.Record) (int, error) {
 		return 0, nil
 	}
 	sort.Slice(r.State.Attempts, func(i, j int) bool { return r.State.Attempts[i].Sequence < r.State.Attempts[j].Sequence })
-	// A re-admitted attempt that passed its checks restores its step, so a
-	// completed step is not replayed.
 	for _, a := range r.State.Attempts {
 		if a.Status != "succeeded" || len(a.Verifications) == 0 || r.State.Steps[a.Step].Status == "passed" {
 			continue
@@ -376,8 +352,6 @@ func (s *App) adoptOrphans(r *mission.Record) (int, error) {
 			r.State.Steps[a.Step] = mission.StepState{Status: "passed", Attempt: a.ID, Evidence: a.Artifact}
 		}
 	}
-	// The newest open attempt owns the mission again; any other open attempt
-	// lost the ledger and cannot own it. A passed step keeps its passed status.
 	owner := ""
 	for i := len(r.State.Attempts) - 1; i >= 0; i-- {
 		a := r.State.Attempts[i]

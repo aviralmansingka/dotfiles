@@ -1,5 +1,3 @@
-// Package fakes provides in-memory implementations of the ports contracts for
-// offline tests. It never touches a network, a cloud account, or Temporal.
 package fakes
 
 import (
@@ -14,42 +12,34 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/token"
 )
 
-// TestToken is the plaintext bearer token used by offline tests. Only its digest
-// is ever handed to the service.
 const TestToken = "offline-test-token-4f2c9a1b7e"
 
-// Clock is a fixed clock.
 type Clock struct {
 	mu sync.Mutex
 	t  time.Time
 }
 
-// NewClock returns a clock pinned to a fixed instant.
 func NewClock() *Clock {
 	return &Clock{t: time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)}
 }
 
-// Now implements ports.Clock.
 func (c *Clock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.t
 }
 
-// Advance moves the clock forward.
 func (c *Clock) Advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.t = c.t.Add(d)
 }
 
-// IDs is a deterministic identifier generator.
 type IDs struct {
 	mu sync.Mutex
 	n  int
 }
 
-// NewID implements ports.IDGenerator.
 func (i *IDs) NewID(prefix string) string {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -57,19 +47,15 @@ func (i *IDs) NewID(prefix string) string {
 	return fmt.Sprintf("%s-%04d", prefix, i.n)
 }
 
-// Logger records sanitized log lines so tests can prove no secret leaked.
 type Logger struct {
 	mu    sync.Mutex
 	lines []string
 }
 
-// Info implements ports.Logger.
 func (l *Logger) Info(msg string, kv ...any) { l.record("INFO", msg, kv...) }
 
-// Warn implements ports.Logger.
 func (l *Logger) Warn(msg string, kv ...any) { l.record("WARN", msg, kv...) }
 
-// Error implements ports.Logger.
 func (l *Logger) Error(msg string, kv ...any) { l.record("ERROR", msg, kv...) }
 
 func (l *Logger) record(level, msg string, kv ...any) {
@@ -78,15 +64,12 @@ func (l *Logger) record(level, msg string, kv ...any) {
 	l.lines = append(l.lines, fmt.Sprintf("%s %s %v", level, msg, kv))
 }
 
-// Lines returns a copy of every recorded line.
 func (l *Logger) Lines() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return append([]string(nil), l.lines...)
 }
 
-// Orchestrator is an in-memory job orchestrator. Starts are counted per job ID,
-// so a test can prove duplicate requests created exactly one durable operation.
 type Orchestrator struct {
 	mu          sync.Mutex
 	starts      map[string]int
@@ -96,7 +79,6 @@ type Orchestrator struct {
 	startErr    error
 }
 
-// NewOrchestrator builds an empty fake orchestrator.
 func NewOrchestrator() *Orchestrator {
 	return &Orchestrator{
 		starts: map[string]int{},
@@ -106,19 +88,16 @@ func NewOrchestrator() *Orchestrator {
 
 var _ ports.JobOrchestrator = (*Orchestrator)(nil)
 
-// FailStarts makes every subsequent start return err.
 func (o *Orchestrator) FailStarts(err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.startErr = err
 }
 
-// StartCreateHost implements ports.JobOrchestrator.
 func (o *Orchestrator) StartCreateHost(_ context.Context, spec ports.CreateHostSpec) (ports.JobRef, error) {
 	return o.start("create", spec.JobID, spec.HostID, domain.JobKindCreate, domain.StageQueued, domain.JobQueued)
 }
 
-// StartDeleteHost implements ports.JobOrchestrator.
 func (o *Orchestrator) StartDeleteHost(_ context.Context, spec ports.DeleteHostSpec) (ports.JobRef, error) {
 	o.mu.Lock()
 	o.deleteSpecs = append(o.deleteSpecs, spec)
@@ -126,8 +105,6 @@ func (o *Orchestrator) StartDeleteHost(_ context.Context, spec ports.DeleteHostS
 	return o.start("delete", spec.JobID, spec.HostID, domain.JobKindDelete, domain.StageQueued, domain.JobQueued)
 }
 
-// DeleteSpecs returns every teardown spec that reached the orchestrator, so a test
-// can assert what a delete job was actually handed.
 func (o *Orchestrator) DeleteSpecs() []ports.DeleteHostSpec {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -155,7 +132,6 @@ func (o *Orchestrator) start(_ string, jobID, hostID string, kind domain.JobKind
 	return ports.JobRef{JobID: jobID, HostID: hostID, RunID: "run-" + jobID}, nil
 }
 
-// DescribeJob implements ports.JobOrchestrator.
 func (o *Orchestrator) DescribeJob(_ context.Context, handle ports.JobHandle) (ports.JobView, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -166,22 +142,18 @@ func (o *Orchestrator) DescribeJob(_ context.Context, handle ports.JobHandle) (p
 	return view, nil
 }
 
-// SetJob replaces the reported view for a job, which lets a test model a
-// workflow that progressed or failed.
 func (o *Orchestrator) SetJob(view ports.JobView) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.views[view.JobID] = view
 }
 
-// StartCount reports how many times a job was actually started.
 func (o *Orchestrator) StartCount(jobID string) int {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.starts[jobID]
 }
 
-// TotalStarts reports every start call that produced a durable operation.
 func (o *Orchestrator) TotalStarts() int {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -192,8 +164,6 @@ func (o *Orchestrator) TotalStarts() int {
 	return total
 }
 
-// TokenStore returns a token store holding the digest of TestToken for client
-// "test-client", plus a second client so revocation and isolation can be tested.
 func TokenStore(t interface{ Fatalf(string, ...any) }) *tokenstore.File {
 	store, err := tokenstore.New([]tokenstore.Client{
 		{
@@ -219,8 +189,6 @@ func TokenStore(t interface{ Fatalf(string, ...any) }) *tokenstore.File {
 	return store
 }
 
-// OtherToken belongs to a different client, for ownership assertions.
 const OtherToken = "offline-other-token-77cd0e15a9"
 
-// RevokedToken is a valid digest whose record is revoked.
 const RevokedToken = "offline-revoked-token-1a2b3c4d5e"

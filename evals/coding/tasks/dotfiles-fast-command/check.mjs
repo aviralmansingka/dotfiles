@@ -1,9 +1,3 @@
-// Behaviour-only check for the /fast command.
-//
-// Drives the registered command and the payload hook the way pi does, and
-// asserts the session state machine, the Fireworks sibling swap and the
-// payload rewrite. Helper names are never imported, so any internal design
-// that behaves correctly passes.
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { callHook, commandCtx, fail, loadExtension, ok } from "../../lib/pi-harness.mjs";
@@ -27,7 +21,6 @@ async function boot() {
   return { ...surface, cmd };
 }
 
-// Phase 2 runs with PI_FAST_MODE=off: the env default must be overridable.
 if (process.env.FAST_OFF_PHASE === "1") {
   const { handlers, commands, cmd } = await boot();
   if (drive(handlers) !== undefined) fail("PI_FAST_MODE=off did not switch fast mode off at load");
@@ -56,7 +49,6 @@ if (drive(handlers) !== undefined) fail("/fast off did not stop the payload rewr
 await run("on", gptCtx);
 if (!drive(handlers)) fail("/fast on did not restart the payload rewrite");
 
-// Fireworks: sibling swap through the registry.
 await run("on", { provider: "fireworks", id: "glm-latest" });
 if (swapped.at(-1)?.id !== "glm-fast-latest") fail(`no swap to the Fast sibling, got ${JSON.stringify(swapped.at(-1))}`);
 await run("off", { provider: "fireworks", id: "glm-fast-latest" });

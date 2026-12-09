@@ -10,15 +10,6 @@ import (
 	"sync"
 )
 
-// HostKeyStore is a file-backed HostKeySource.
-//
-// The file is a JSON object keyed by host id. It holds public key material only —
-// an algorithm and a SHA256 fingerprint — so it is not a secret store and reading
-// it grants nothing. It is written mode 0600 all the same: the fingerprints name
-// which machines exist, which is inventory.
-//
-// The location is outside the Nix store, Git, Terraform state, and every job
-// record, because it is host state that changes at runtime.
 type HostKeyStore struct {
 	path string
 
@@ -27,17 +18,12 @@ type HostKeyStore struct {
 	resources map[string]string
 }
 
-// recordedHostKey is one entry as it appears on disk. Known is not stored: a record
-// that exists is known by construction.
 type recordedHostKey struct {
 	Algorithm   string `json:"algorithm"`
 	Fingerprint string `json:"fingerprint"`
 	ResourceID  string `json:"resource_id,omitempty"`
 }
 
-// OpenHostKeyStore loads the file, creating an empty store when it does not exist
-// yet. A malformed file is refused rather than treated as empty: silently dropping
-// recorded keys would make every host look unverified.
 func OpenHostKeyStore(path string) (*HostKeyStore, error) {
 	if path == "" {
 		return nil, errors.New("provider: host key store path is required")
@@ -68,11 +54,6 @@ func OpenHostKeyStore(path string) (*HostKeyStore, error) {
 	return store, nil
 }
 
-// TrustedHostKey implements HostKeySource.
-//
-// A record whose resource id disagrees with the caller's is reported as not found.
-// The key belongs to a machine; when the machine changed, the old key must not be
-// reused to verify the new one.
 func (s *HostKeyStore) TrustedHostKey(_ context.Context, hostID, resourceID string) (HostKey, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -80,17 +61,12 @@ func (s *HostKeyStore) TrustedHostKey(_ context.Context, hostID, resourceID stri
 	if !ok {
 		return HostKey{}, false, nil
 	}
-	// The peer resource id is checked against the stored entry, not the other way
-	// round: an entry that names a different machine is a stale key.
 	if recorded, hasResource := s.resources[hostID]; hasResource && resourceID != "" && recorded != resourceID {
 		return HostKey{}, false, nil
 	}
 	return key, true, nil
 }
 
-// Record stores the host key a bootstrap step observed. It is the write half of
-// the source; the operation itself is not part of the contract, because only the
-// bootstrap step produces a key.
 func (s *HostKeyStore) Record(ctx context.Context, hostID, resourceID string, key HostKey) error {
 	if hostID == "" {
 		return errors.New("provider: host id is required to record a host key")
@@ -105,12 +81,8 @@ func (s *HostKeyStore) Record(ctx context.Context, hostID, resourceID string, ke
 	return s.flushLocked()
 }
 
-// Path reports where the store lives, which is safe to log: it is a location, not a
-// value.
 func (s *HostKeyStore) Path() string { return s.path }
 
-// flushLocked writes the store atomically with mode 0600. A partial write would
-// lose keys, so the file is written beside the target and renamed into place.
 func (s *HostKeyStore) flushLocked() error {
 	entries := make(map[string]recordedHostKey, len(s.keys))
 	for hostID, key := range s.keys {

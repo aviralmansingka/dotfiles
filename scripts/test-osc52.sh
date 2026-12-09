@@ -1,22 +1,15 @@
 #!/bin/bash
 
-# OSC52 Clipboard Configuration Testing Script
-# Tests OSC52 support across terminals (Ghostty, Blink), Tmux, and Neovim.
-# Live-env manual suite (excluded from CI — see scripts/ci-tier2-exclusions.txt).
-# Usage: ./scripts/test-osc52.sh
-
 echo "╔════════════════════════════════════════════════════════════╗"
 echo "║         OSC52 Clipboard Configuration Tests                ║"
 echo "╚════════════════════════════════════════════════════════════╝"
 echo ""
 
-# Colors for output
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 RED='\033[0;31m'
-NC='\033[0m' # No Color
+NC='\033[0m'
 
-# Test counters
 PASS=0
 FAIL=0
 
@@ -30,7 +23,6 @@ test_result() {
   fi
 }
 
-# Test 1: Terminal Emulator
 echo "1. Terminal Emulator"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
@@ -58,7 +50,6 @@ fi
 
 echo ""
 
-# Test 2: Tmux Configuration
 echo "2. Tmux Configuration"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
@@ -69,8 +60,6 @@ TMUX_CONF="$HOME/.tmux.conf"
 if [ ! -f "$TMUX_CONF" ] && [ -f "$HOME/.config/tmux/.tmux.conf" ]; then
   TMUX_CONF="$HOME/.config/tmux/.tmux.conf"
 fi
-# Prefer the repo checkout when present, so a worktree run tests the branch's
-# config; fall back to the linked $HOME file on hosts without a checkout.
 REPO_CONF="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)/tmux/.tmux.conf"
 [ -f "$REPO_CONF" ] && TMUX_CONF="$REPO_CONF"
 
@@ -94,7 +83,6 @@ fi
 
 echo ""
 
-# Test 3: Neovim Configuration
 echo "3. Neovim Configuration"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
@@ -115,8 +103,6 @@ else
 fi
 
 NVIM_CONF="$HOME/.config/nvim/lua/config/options.lua"
-# Prefer the repo checkout when present (worktree runs test the branch's
-# config); fall back to the linked file on hosts without a checkout.
 REPO_NVIM_CONF="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)/nvim/.config/nvim/lua/config/options.lua"
 [ -f "$REPO_NVIM_CONF" ] && NVIM_CONF="$REPO_NVIM_CONF"
 if [ -f "$NVIM_CONF" ]; then
@@ -142,7 +128,6 @@ fi
 
 echo ""
 
-# Test 4: SSH Configuration
 echo "4. SSH Configuration"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
@@ -156,7 +141,6 @@ fi
 
 echo ""
 
-# Test 5: Environment Check
 echo "5. Runtime Environment"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
@@ -184,7 +168,6 @@ fi
 
 echo ""
 
-# Test 6: Direct OSC52 Test
 echo "6. Direct OSC52 Test"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
@@ -198,7 +181,6 @@ echo "  Linux:  xclip -o or wl-paste"
 
 echo ""
 
-# Summary
 echo "╔════════════════════════════════════════════════════════════╗"
 echo "║                    Test Summary                            ║"
 echo "╚════════════════════════════════════════════════════════════╝"

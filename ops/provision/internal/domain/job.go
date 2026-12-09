@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// JobKind distinguishes the two asynchronous operations.
 type JobKind string
 
 const (
@@ -13,7 +12,6 @@ const (
 	JobKindDelete JobKind = "delete_host"
 )
 
-// JobState is the coarse lifecycle state of an asynchronous job.
 type JobState string
 
 const (
@@ -21,15 +19,10 @@ const (
 	JobInProgress JobState = "in_progress"
 	JobReady      JobState = "ready"
 	JobFailed     JobState = "failed"
-	// JobCanceled is a cancellation, not a failure and not a deletion. A canceled
-	// job keeps whatever it allocated: ownership is never dropped silently, so a
-	// later reconcile or an explicit teardown can still see the resource.
-	JobCanceled JobState = "canceled"
-	JobDeleted  JobState = "deleted"
+	JobCanceled   JobState = "canceled"
+	JobDeleted    JobState = "deleted"
 )
 
-// Stage is the fine-grained milestone reported by the job API and by the
-// deterministic Temporal status query.
 type Stage string
 
 const (
@@ -40,17 +33,12 @@ const (
 	StageAuthorizing Stage = "authorizing"
 	StageReady       Stage = "ready"
 
-	// Deletion has its own progression: access is revoked and the device is
-	// removed before provider resources are destroyed.
 	StageRevokingAccess Stage = "revoking_access"
 	StageRemovingDevice Stage = "removing_device"
 	StageDestroying     Stage = "destroying"
 	StageDeleted        Stage = "deleted"
 )
 
-// createLadder and deleteLadder are the only legal progressions. A stage may
-// also be repeated (an activity retry re-reports the same stage) and any
-// non-terminal job may move to failed.
 var (
 	createLadder = []Stage{
 		StageQueued, StageCreating, StageEnrolling, StageDeploying, StageAuthorizing, StageReady,
@@ -60,7 +48,6 @@ var (
 	}
 )
 
-// Ladder returns the legal stage progression for a job kind.
 func Ladder(kind JobKind) ([]Stage, error) {
 	switch kind {
 	case JobKindCreate:
@@ -72,7 +59,6 @@ func Ladder(kind JobKind) ([]Stage, error) {
 	}
 }
 
-// NextStage returns the stage after current on the ladder.
 func NextStage(kind JobKind, current Stage) (Stage, bool) {
 	ladder, err := Ladder(kind)
 	if err != nil {
@@ -86,8 +72,6 @@ func NextStage(kind JobKind, current Stage) (Stage, bool) {
 	return "", false
 }
 
-// CanTransition reports whether from→to is legal for the job kind. Repeating a
-// stage is legal; so is advancing one or more rungs forward.
 func CanTransition(kind JobKind, from, to Stage) bool {
 	if from == to {
 		return true
@@ -111,16 +95,12 @@ func CanTransition(kind JobKind, from, to Stage) bool {
 	return toIdx > fromIdx
 }
 
-// JobError is a sanitized, client-safe failure description. It never carries a
-// credential, stack trace, host path, or provider payload.
 type JobError struct {
 	Code      string `json:"code"`
 	Message   string `json:"message"`
 	Retryable bool   `json:"retryable"`
 }
 
-// Job is the durable view of an asynchronous operation. Execution is owned by
-// Temporal; this struct is what the API may report.
 type Job struct {
 	ID        string    `json:"id"`
 	HostID    string    `json:"host_id"`
@@ -132,7 +112,6 @@ type Job struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// NewJob builds a queued job for a host.
 func NewJob(id, hostID string, kind JobKind, now time.Time) Job {
 	return Job{
 		ID:        id,
@@ -145,7 +124,6 @@ func NewJob(id, hostID string, kind JobKind, now time.Time) Job {
 	}
 }
 
-// Advance moves a job to a new stage, refusing an illegal transition.
 func (j *Job) Advance(stage Stage, now time.Time) error {
 	if !CanTransition(j.Kind, j.Stage, stage) {
 		return fmt.Errorf("job %s: illegal %s transition %q -> %q", j.ID, j.Kind, j.Stage, stage)
@@ -165,15 +143,12 @@ func (j *Job) Advance(stage Stage, now time.Time) error {
 	return nil
 }
 
-// Fail marks a job failed while keeping the last attempted stage visible. A
-// failed job is never reported as ready.
 func (j *Job) Fail(jobErr JobError, now time.Time) {
 	j.State = JobFailed
 	j.Error = &jobErr
 	j.UpdatedAt = now.UTC()
 }
 
-// Terminal reports whether no further transition is expected.
 func (j Job) Terminal() bool {
 	switch j.State {
 	case JobReady, JobFailed, JobDeleted:

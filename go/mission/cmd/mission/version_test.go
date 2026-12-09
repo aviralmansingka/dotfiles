@@ -22,8 +22,6 @@ func TestVersionLineNamesBuildFields(t *testing.T) {
 	}
 }
 
-// TestVersionLinePrefersLinkerStamp proves the path a linked worktree needs: go
-// build records no vcs.revision there, so the -X stamp alone must reach the line.
 func TestVersionLinePrefersLinkerStamp(t *testing.T) {
 	ld := buildStamp{revision: "fedcba9876543210", time: "2026-11-05T18:00:00+00:00"}
 	got := stampLine(ld, &debug.BuildInfo{}, true)
@@ -32,7 +30,6 @@ func TestVersionLinePrefersLinkerStamp(t *testing.T) {
 		t.Fatalf("stamp without build info = %q, want %q", got, want)
 	}
 
-	// Both sources present: the -X stamp wins, field by field.
 	info := &debug.BuildInfo{
 		Main:     debug.Module{Version: "(devel)"},
 		Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "0123456789abcdef"}, {Key: "vcs.time", Value: "2026-11-05T17:08:38Z"}},
@@ -44,8 +41,6 @@ func TestVersionLinePrefersLinkerStamp(t *testing.T) {
 	}
 }
 
-// TestVersionLineFallsBackToUnknown covers the third path: neither source said
-// anything, so every field reads unknown rather than a guess.
 func TestVersionLineFallsBackToUnknown(t *testing.T) {
 	for name, tc := range map[string]struct {
 		ld   buildStamp
@@ -62,8 +57,6 @@ func TestVersionLineFallsBackToUnknown(t *testing.T) {
 	}
 }
 
-// TestVersionStampVarsAreWired proves the package vars the installer sets with
-// -X are the ones versionLine prints.
 func TestVersionStampVarsAreWired(t *testing.T) {
 	revision, at := buildRevision, buildTime
 	t.Cleanup(func() { buildRevision, buildTime = revision, at })
@@ -77,8 +70,6 @@ func TestVersionStampVarsAreWired(t *testing.T) {
 	}
 }
 
-// TestVersionLineIsOneLine guards the acceptance line: the stamp the CLI prints
-// must stay one line, whatever the build recorded.
 func TestVersionLineIsOneLine(t *testing.T) {
 	got := versionLine()
 	if got == "" {

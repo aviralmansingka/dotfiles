@@ -1,9 +1,3 @@
-"""Behaviour check for the checksum / signed-header fixes.
-
-Drives the real client against a loopback S3 server and inspects what actually
-goes on the wire: exactly one non-default checksum per upload, and a
-content-length that is sent but never signed. No helper name is imported.
-"""
 import pathlib
 import sys
 

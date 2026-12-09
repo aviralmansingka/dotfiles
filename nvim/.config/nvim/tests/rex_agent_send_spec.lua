@@ -1,10 +1,3 @@
--- plugins/agent: mux seam, Rex adapter, and the shared send path.
---
--- Loads the WORKTREE copy of this config via the shared harness (env
--- NVIM_TEST_CONFIG_ROOT or a walk up from this file), never a linked
--- ~/.config/nvim copy. Every rex call is stubbed through `rex.run`; no live
--- Rex, no live multiplexer, no sleeps.
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
 local H = dofile(vim.fs.dirname(here) .. "/ci/harness.lua")
@@ -36,7 +29,6 @@ H.run("rex_agent_send_spec", function()
   }
   local saved_run = rex.run
 
-  -- --- mux seam: a Rex block beside another Rex marker selects Rex ---
   vim.env.REX_SESSION = "session:test"
   vim.env.REX_BLOCK = "block:self"
   assert_eq(mux.kind(), "rex", "a Rex block with a session selects the Rex adapter")
@@ -53,7 +45,6 @@ H.run("rex_agent_send_spec", function()
   vim.env.TERM_PROGRAM = ""
   assert_eq(mux.kind(), nil, "no mux environment selects no adapter")
 
-  -- --- rex.run: argv, decode, and failure ---
   local calls = {}
   rex.run = function(args, quiet)
     table.insert(calls, { args = args, quiet = quiet })
@@ -62,7 +53,6 @@ H.run("rex_agent_send_spec", function()
   assert_table(rex.run({ "block", "ls", "-s", "s", "--json" }, true).blocks and {} or {}, {}, "stub passthrough")
   assert_table(calls[1].args, { "block", "ls", "-s", "s", "--json" }, "the adapter passes argv through unchanged")
 
-  -- --- resolve: same-window pi wins, session fallback second ---
   vim.env.REX_SESSION = "session:test"
   vim.env.REX_BLOCK = "block:self"
   local function stub(blocks, agents)
@@ -106,7 +96,6 @@ H.run("rex_agent_send_spec", function()
   assert(outside_err:match("Not running inside a Rex block") ~= nil, "the error names the missing block")
   vim.env.REX_BLOCK = "block:self"
 
-  -- --- deliver: send, then Enter; a failed send never presses Enter ---
   calls = {}
   rex.run = function(args)
     table.insert(calls, args)
@@ -129,11 +118,9 @@ H.run("rex_agent_send_spec", function()
   assert_eq(rex.deliver({ id = "block:pi" }, "hello"), false, "a failed send reports failure")
   assert_eq(#calls, 1, "a failed send never presses Enter")
 
-  -- --- paste: bracketed, and the closing marker cannot leak in ---
   assert_eq(rex.paste("a\nb"), "\27[200~a\nb\27[201~", "multi-line text is one bracketed paste")
   assert_eq(rex.paste("x\27[201~y"), "\27[200~xy\27[201~", "a forged closing marker is stripped")
 
-  -- --- send: resolves through the mux, falls back when no agent ---
   stub({
     { block_id = "block:self", window_id = "window:a" },
     { block_id = "block:pi", window_id = "window:a" },

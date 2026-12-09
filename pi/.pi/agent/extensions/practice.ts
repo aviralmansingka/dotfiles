@@ -11,24 +11,6 @@ import {
 } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
-// ────────────────────────────────────────────────────────────────────────────
-// practice — retrieval demands for earned propositions (revision mode).
-//
-// `problem` poses ONE practice demand: a fresh situation whose solution runs
-// through named target propositions. The learner's working comes back as the
-// tool result. The committed model solution stays hidden — from the panel, from
-// the transcript render, and from the tool result — until `conclude` reveals it.
-//
-// Re-calling `problem` with the SAME statement, targets, and mode is the next
-// attempt on the same problem: the attempt counter advances and the original
-// commitment stands. A different problem is refused until `conclude` closes the
-// active one. One problem at a time; the commitment never changes mid-problem.
-//
-// State is per session: the active problem lives in a module-level map keyed by
-// the session file (cwd, then "anon"), so a resumed session or a parallel one
-// never shares a problem.
-// ────────────────────────────────────────────────────────────────────────────
-
 export type PracticeMode = "recall" | "discrimination" | "composition";
 
 export interface ActiveProblem {
@@ -40,21 +22,17 @@ export interface ActiveProblem {
 	attempt: number;
 }
 
-// The single active problem per practice session.
 const activeProblems = new Map<string, ActiveProblem>();
 
-/** Test seam: forget every active problem. */
 export function __resetPracticeState(): void {
 	activeProblems.clear();
 }
 
-/** Session identity for the active-problem map: session file, then cwd, then "anon". */
 function stateKey(ctx: any): string {
 	try {
 		const file = ctx?.sessionManager?.getSessionFile?.();
 		if (typeof file === "string" && file.length > 0) return file;
 	} catch {
-		// A failing session manager falls through to the cwd.
 	}
 	const cwd = ctx?.cwd;
 	return typeof cwd === "string" && cwd.length > 0 ? cwd : "anon";
@@ -120,10 +98,6 @@ function addWrapped(lines: string[], text: string, width: number, indent = ""): 
 	}
 }
 
-// Render the panel as two merged rounded boxes over the prompt area: a narrow
-// content box (inset 2 columns each side) on top, its bottom corners becoming
-// tees in the top border of a full-width, prompt-styled input box below.
-// Top content must be laid out at (width - 8) columns, bottom at (width - 4).
 function frameMerged(top: string[], bottom: string[], width: number, theme: any): string[] {
 	const promptLines = bottom.length > 0 ? bottom : [""];
 	if (width < 24) return [...top, ...promptLines.map((line) => truncateToWidth(` ${line}`, width))];
@@ -154,9 +128,6 @@ function frameMerged(top: string[], bottom: string[], width: number, theme: any)
 	return out;
 }
 
-// Strip the Editor's own flat ─ borders (and scroll-rule variants) so the
-// outer rounded box is the only frame — the bottom box then reads as a clean
-// prompt, exactly like the real one.
 function editorInnerLines(editor: Editor, width: number): string[] {
 	const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 	return editor
@@ -164,11 +135,6 @@ function editorInnerLines(editor: Editor, width: number): string[] {
 		.filter((l) => !/^─+$/.test(stripAnsi(l)) && !/^─── [↑↓] \d+ more /.test(stripAnsi(l)));
 }
 
-// Shared UI mutex. ctx.ui.custom()/editor can only handle one active call at
-// a time, so ALL pop-up-style tools (quiz, ask_user_question, explain,
-// practice, ...) must serialize against each other, not just against
-// themselves. We stash one mutex on globalThis so separate extension files can
-// share it without importing each other.
 const SHARED_UI_LOCK_KEY = "__piSharedUiLock";
 function getSharedUiLock() {
 	const g = globalThis as any;
@@ -203,9 +169,6 @@ function errorResult(message: string, details: Record<string, unknown> = {}) {
 
 const CANCELLED_TEXT = "The learner closed the problem without submitting. It is still active.";
 
-// The demand panel: title, the fresh statement, and one editor for the
-// learner's working. No solution, no verdict, no explanation — there is
-// nothing to read here but the situation to solve.
 function askForWork(ctx: any, title: string, statement: string): Promise<string | null> {
 	return ctx.ui.custom<string | null>((tui: any, theme: any, _kb: any, done: (result: string | null) => void) => {
 		const editor = new Editor(tui, createEditorTheme(theme));
@@ -254,9 +217,6 @@ interface RevealView {
 	verdict?: string;
 }
 
-// The reveal panel: the committed solution, shown only after the problem has
-// concluded. The solution renders as a Text block so markdown/LaTeX prose wraps
-// on its own terms instead of being folded into a hint line.
 function showSolution(ctx: any, view: RevealView): Promise<void> {
 	return ctx.ui.custom<void>((tui: any, theme: any, _kb: any, done: () => void) => {
 		const solutionText = new Text(theme.fg("text", view.solution), 1, 0);
@@ -333,8 +293,6 @@ export default function practice(pi: ExtensionAPI) {
 			const active = activeProblems.get(key);
 
 			if (signal?.aborted) {
-				// The turn was interrupted before the panel opened: nothing was posed, so
-				// the attempt count does not advance and the stored problem stands.
 				return {
 					content: [{ type: "text" as const, text: CANCELLED_TEXT }],
 					details: { status: "cancelled", title: active?.title ?? title, attempt: active?.attempt ?? 1 },
@@ -359,8 +317,6 @@ export default function practice(pi: ExtensionAPI) {
 				attempt = active.attempt + 1;
 			}
 
-			// Store the problem (or the advanced attempt) before the panel opens: the
-			// demand exists whether or not the learner submits it.
 			activeProblems.set(key, { title, statement, modelSolution, targets, mode, attempt });
 
 			const work = await withUILock(() => askForWork(ctx, title, statement));
@@ -390,8 +346,6 @@ export default function practice(pi: ExtensionAPI) {
 		},
 
 		renderCall(args, theme) {
-			// NEVER render modelSolution here: it would leak the commitment into
-			// the transcript before the learner has worked the problem.
 			let text = theme.fg("toolTitle", theme.bold("problem "));
 			if (args.title) text += theme.fg("accent", String(args.title)) + " ";
 			if (args.mode) text += theme.fg("dim", `[${args.mode}]`);
@@ -453,8 +407,6 @@ export default function practice(pi: ExtensionAPI) {
 			const outcome = params.outcome;
 			const verdict = params.verdict?.trim() || undefined;
 
-			// Clear the state first: the problem is closed the moment conclude is
-			// called, even if the learner leaves the reveal panel untouched.
 			activeProblems.delete(key);
 
 			if (ctx.hasUI) {
@@ -469,8 +421,6 @@ export default function practice(pi: ExtensionAPI) {
 						}),
 					);
 				} catch {
-					// The reveal panel is a courtesy: a UI failure never blocks the
-					// result the agent needs.
 				}
 			}
 

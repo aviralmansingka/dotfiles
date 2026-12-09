@@ -8,8 +8,6 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-// AddRepo registers one checkout binding for a repository slug, refreshing the
-// binding this machine already had.
 func (s *Store) AddRepo(slug, checkout, remote string) (mission.Repo, error) {
 	var r mission.Repo
 	if !mission.ValidSlug(slug) {
@@ -57,7 +55,6 @@ func (s *Store) AddRepo(slug, checkout, remote string) (mission.Repo, error) {
 	return r, err
 }
 
-// Repos is every registered repository, by slug.
 func (s *Store) Repos() ([]mission.Repo, error) {
 	p, e := s.Path()
 	if e != nil {
@@ -84,7 +81,6 @@ func (s *Store) Repos() ([]mission.Repo, error) {
 	return out, nil
 }
 
-// Repo is one registered repository.
 func (s *Store) Repo(slug string) (mission.Repo, error) {
 	var r mission.Repo
 	p, e := s.Path(slug, "repository.md")
