@@ -36,6 +36,8 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 - `mission claim STEP [--take]` and `mission release STEP` hold and drop a claim.
 - `mission complete STEP [--evidence REF]...` runs the step's declared checks and
   completes it only when every required check passes; a failure keeps the claim.
+  On an implementation step it refuses with `uncommitted_changes` until the
+  checkout's changes are committed.
   Without a claim it is the owner's direct path.
 - `mission fail STEP --note TEXT`, `mission reopen STEP`, and
   `mission cancel REPO/SLUG --note TEXT`.

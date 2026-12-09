@@ -124,6 +124,7 @@ func TestClaimAfterAStepRecordedInAGoneCheckout(t *testing.T) {
 	gitFixture(t, gone, "init", "-b", "main")
 	must(t, os.WriteFile(filepath.Join(gone, "go.mod"), []byte("module gone\n"), 0600))
 	must(t, os.WriteFile(filepath.Join(gone, "built"), []byte("ok"), 0600))
+	commitAll(t, gone)
 	gone, e0 := filepath.EvalSymlinks(gone)
 	must(t, e0)
 	_, e := s.complete(h, "S01", completeReq{Evidence: []string{"abc1234"}, Note: "Built elsewhere", Cwd: gone, Actor: "owner"})
