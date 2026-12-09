@@ -21,13 +21,17 @@ type Mission struct {
 	Created     string       `yaml:"created" json:"created"`
 	Steps       []Step       `yaml:"steps" json:"steps"`
 	Checkpoints []Checkpoint `yaml:"checkpoints,omitempty" json:"checkpoints,omitempty"`
+	Labels      Labels       `yaml:"labels,omitempty" json:"labels,omitempty"`
 	Body        string       `yaml:"-" json:"brief"`
 }
 type Step struct {
-	ID           string   `yaml:"id" json:"id"`
-	Title        string   `yaml:"title" json:"title"`
-	Agent        string   `yaml:"agent" json:"agent"`
+	ID    string `yaml:"id" json:"id"`
+	Title string `yaml:"title" json:"title"`
+	// Deprecated: use labels harness and model
+	Agent string `yaml:"agent" json:"agent"`
+	// Deprecated: the step briefing is the output
 	Output       string   `yaml:"output" json:"output"`
+	Labels       Labels   `yaml:"labels,omitempty" json:"labels,omitempty"`
 	Check        string   `yaml:"check,omitempty" json:"check,omitempty"`
 	Checks       []string `yaml:"checks,omitempty" json:"checks"`
 	Instructions string   `yaml:"instructions,omitempty" json:"instructions,omitempty"`
@@ -115,6 +119,8 @@ type StepState struct {
 	Status   string `yaml:"status" json:"status"`
 	Attempt  string `yaml:"last_attempt,omitempty" json:"last_attempt,omitempty"`
 	Evidence string `yaml:"evidence,omitempty" json:"evidence,omitempty"`
+	Attempts int    `yaml:"attempts,omitempty" json:"attempts,omitempty"`
+	Base     string `yaml:"base_commit,omitempty" json:"base_commit,omitempty"`
 }
 type CheckState struct {
 	Status   string `yaml:"status" json:"status"`
@@ -151,6 +157,7 @@ type Attempt struct {
 	Reports       []Report       `yaml:"reports,omitempty" json:"reports,omitempty"`
 	ID            string         `yaml:"id" json:"id"`
 	Sequence      int            `yaml:"sequence" json:"sequence"`
+	Sortie        int            `yaml:"sortie,omitempty" json:"sortie,omitempty"`
 	Step          string         `yaml:"step" json:"step"`
 	Agent         string         `yaml:"agent" json:"agent"`
 	Status        string         `yaml:"status" json:"status"`
@@ -185,6 +192,10 @@ type State struct {
 	Revision    int                   `yaml:"revision" json:"revision"`
 	SpecHash    string                `yaml:"spec_hash" json:"spec_hash"`
 	Status      string                `yaml:"status" json:"status"`
+	Stopped     string                `yaml:"stopped_from,omitempty" json:"stopped_from,omitempty"`
+	Question    string                `yaml:"question,omitempty" json:"question,omitempty"`
+	Sortie      int                   `yaml:"sortie,omitempty" json:"sortie,omitempty"`
+	Sorties     []Sortie              `yaml:"sorties,omitempty" json:"sorties,omitempty"`
 	ClosedAt    string                `yaml:"closed_at,omitempty" json:"closed_at,omitempty"`
 	CloseNote   string                `yaml:"close_note,omitempty" json:"close_note,omitempty"`
 	Current     string                `yaml:"current_step,omitempty" json:"current_step,omitempty"`
@@ -249,7 +260,7 @@ func UID(prefix string) string {
 func Digest(b []byte) string { d := sha256.Sum256(b); return "sha256:" + hex.EncodeToString(d[:]) }
 func Active(a Attempt) bool  { return a.Status == "running" || a.Status == "reported" }
 func StateFor(m Mission, hash string) State {
-	s := State{Schema: 1, Mission: m.ID, Revision: 1, SpecHash: hash, Status: "ready", Steps: map[string]StepState{}, Checkpoints: map[string]CheckState{}, Attempts: []Attempt{}}
+	s := State{Schema: StateSchema, Mission: m.ID, Revision: 1, SpecHash: hash, Status: "ready", Steps: map[string]StepState{}, Checkpoints: map[string]CheckState{}, Attempts: []Attempt{}}
 	for _, v := range m.Steps {
 		s.Steps[v.ID] = StepState{Status: "pending"}
 	}

@@ -30,8 +30,14 @@ func Validate(m Mission) error {
 	if m.Kind != "research" && m.Kind != "implementation" {
 		return Problem("invalid_mission", "kind must be research or implementation")
 	}
+	if e := validLabels(m.Labels, RoleCaptain, "captain_harness"); e != nil {
+		return e
+	}
 	ids := map[string]bool{}
 	for _, st := range m.Steps {
+		if e := validLabels(st.Labels, RoleTrooper, "harness"); e != nil {
+			return e
+		}
 		if !regexp.MustCompile(`^S[0-9]{2,}$`).MatchString(st.ID) || ids[st.ID] {
 			return Problem("invalid_step", "step IDs must be unique S01-style IDs")
 		}

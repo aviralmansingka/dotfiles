@@ -133,6 +133,7 @@ func (s *Store) read(handle string, throughEdit bool) (mission.Record, error) {
 	if e != nil {
 		return r, e
 	}
+	mission.MigrateState(r.Mission, &r.State)
 	return r, nil
 }
 
@@ -278,6 +279,7 @@ func (s *Store) saveFrom(r *mission.Record, base int, writer string) error {
 	} else if !os.IsNotExist(e) {
 		return e
 	}
+	r.State.Schema = mission.StateSchema
 	b, e := platform.Markdown(r.State, stateBody(*r))
 	if e != nil {
 		return e

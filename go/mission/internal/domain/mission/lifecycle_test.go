@@ -248,7 +248,7 @@ func TestStateInvariants(t *testing.T) {
 	actors := []string{general, "", commander, captain, trooper, scout, judge, "nobody"}
 	reached := map[string]bool{}
 	events := 0
-	for seed := int64(1); seed <= 40; seed++ {
+	for seed := int64(1); seed <= 200; seed++ {
 		rng := rand.New(rand.NewSource(seed))
 		steps := 1 + rng.Intn(3)
 		var after []string
@@ -264,7 +264,14 @@ func TestStateInvariants(t *testing.T) {
 		r := fresh(m)
 		for i := 0; i < 250; i++ {
 			events++
-			move := mission.Move{Event: mission.Events[rng.Intn(len(mission.Events))], Step: m.Steps[rng.Intn(len(m.Steps))].ID, Scratch: rng.Intn(2) == 0, Captain: captain, Note: "note", At: time.Unix(int64(i), 0).UTC().Format(time.RFC3339)}
+			if r.State.Status == "succeeded" && rng.Intn(10) == 0 {
+				r = fresh(m)
+			}
+			event := mission.Events[rng.Intn(len(mission.Events))]
+			if rng.Intn(2) == 0 {
+				event = []string{"claim", "complete", "fail"}[rng.Intn(3)]
+			}
+			move := mission.Move{Event: event, Step: m.Steps[rng.Intn(len(m.Steps))].ID, Scratch: rng.Intn(2) == 0, Captain: captain, Note: "note", At: time.Unix(int64(i), 0).UTC().Format(time.RFC3339)}
 			actor := actorFor(move.Event)
 			if rng.Intn(5) == 0 {
 				actor = actors[rng.Intn(len(actors))]
