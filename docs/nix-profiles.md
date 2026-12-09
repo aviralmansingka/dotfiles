@@ -75,9 +75,7 @@ now has another owner:
 
 - **Fonts** are Homebrew casks (`Brewfile`, the `font-*-nerd-font` casks).
 - **System settings** (dock, Finder, trackpad, login window) belong to macOS
-  itself. `scripts/capture-macos-defaults.py` still captures them, redacted,
-  and can still emit a `system.defaults` module, but no output imports that
-  module. Treat the capture as a record of the live Mac, not as configuration.
+  itself. Nothing captures or manages them; the setup is Home Manager only.
 - **Applications** are Homebrew casks, from the documented `brew bundle` step.
 - **Per-user agents** are Home Manager's `launchd.agents`
   (`nix/services/launchd.nix`), written into `~/Library/LaunchAgents`.
@@ -433,8 +431,6 @@ the file and never the value:
 | `tailscale.state`, `/etc/sudoers.d/*` | per-host; never copied |
 
 A capture script must redact by key name before its output leaves the machine.
-`scripts/capture-macos-defaults.py` follows that rule, and its Nix output is
-built only from redacted values.
 
 ### The inventory and the 1Password target
 
