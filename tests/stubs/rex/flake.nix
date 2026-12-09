@@ -35,6 +35,7 @@
         options.services.rex = freeform "the Rex server user service (stub)";
 
         config = lib.mkMerge [
+          { programs.rex.package = lib.mkDefault placeholder; }
           (lib.mkIf config.programs.rex.enable {
             home.packages = [ placeholder ];
             home.file = {
