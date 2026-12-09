@@ -82,6 +82,7 @@ A STEP is S01, or REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SL
   mission demo --vault ./demo-vault        Seed isolated, simulated records
 
 ` + busHelp + `
+` + holotableHelp + `
 Global: --vault PATH (default $MISSION_VAULT or ~/vault), --json, --as PROFILE
 Data commands print one readable line per result in a terminal and one JSON
 envelope (with next_command) otherwise. No command specified: list missions.
@@ -139,6 +140,10 @@ func execute(argv []string) int {
 	a, e := platform.ParseArgs(argv)
 	if isBusCommand(a.At(0)) {
 		return cmdBus(a, e)
+	}
+	if a.At(0) == "holotable" || a.At(0) == "holo" {
+		// The chat TUI also reads only the bus store, never the vault.
+		return cmdHolotable(a, e)
 	}
 	if e != nil {
 		return emit(nil, e)

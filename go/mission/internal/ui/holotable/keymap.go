@@ -1,0 +1,210 @@
+package holotable
+
+import (
+	"slices"
+	"strings"
+
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+)
+
+// action is what one binding does. The Keymap table below is the only place
+// that maps keys to actions, and the help overlay, footer included, is
+// rendered from it, so the help cannot drift from the bindings.
+type action int
+
+const (
+	actNone action = iota
+	actHelp
+	actBack
+	actQuit
+	actEscape
+	actFocusNext
+	actFocusPrev
+	actDown
+	actUp
+	actTop
+	actBottom
+	actHalfDown
+	actHalfUp
+	actOpen
+	actToggleThread
+	actInsert
+	actFold
+	actNextUnread
+	actPrevUnread
+	actGoInbox
+	actGoTasks
+	actTabPrev
+	actTabNext
+	actTabN
+	actFilter
+	actUnchip
+	actGoLink
+	actHistoryBack
+	actClaim
+	actComplete
+	actRelease
+	actRenew
+	actFail
+	actBlock
+	actUnblock
+	actReopen
+	actAssign
+	actPool
+	actCancel
+	actReply
+	actReplyQuote
+	actFollow
+	actMarkRead
+	actMarkUnread
+	actMarkThrough
+	actInboxUnread
+	actJump
+	actGoChannel
+	actProfile
+	actYank
+	actYankCmd
+	actWriteHelp // a help row for a composer key; it resolves from no key
+)
+
+// Binding is one row of the keymap: a Bubbles key binding (keys plus help
+// text), the help group it is listed under, and its action. A key written
+// with spaces, such as "g g", is a sequence typed one key at a time.
+type Binding struct {
+	key.Binding
+	Group string
+	// ClosesHelp marks the bindings the help overlay's footer lists.
+	ClosesHelp bool
+	action     action
+}
+
+func bind(group string, act action, label, desc string, keys ...string) Binding {
+	return Binding{Binding: key.NewBinding(key.WithKeys(keys...), key.WithHelp(label, desc)), Group: group, action: act}
+}
+
+func closing(b Binding) Binding { b.ClosesHelp = true; return b }
+
+// Keymap is the holotable keymap in help order.
+var Keymap = []Binding{
+	closing(bind("General", actHelp, "?", "toggle this help", "?")),
+	closing(bind("General", actBack, "q", "back: close help or thread, else quit", "q")),
+	bind("General", actQuit, "ctrl+c", "quit, from anywhere", "ctrl+c"),
+	closing(bind("General", actEscape, "esc", "close help; stop writing; clear the filter", "esc")),
+	bind("General", actProfile, "ctrl+a", "switch the acting profile, or type a new one", "ctrl+a"),
+	bind("General", actInsert, "i", "write in the composer; in a thread, its reply", "i"),
+	// r and R are the task actions' keys too: in the tasks view they
+	// release and reopen. The composer's keys act only while it has the
+	// cursor; these rows list them.
+	bind("Write", actWriteHelp, "r", "reply in the selected message's thread"),
+	bind("Write", actWriteHelp, "R", "reply quoting the selected message"),
+	bind("Write", actWriteHelp, "enter", "send; with a list open, pick"),
+	bind("Write", actWriteHelp, "alt+enter", "new line; shift+enter too"),
+	bind("Write", actWriteHelp, "@ / #", "complete an actor or a channel"),
+	bind("Write", actWriteHelp, "tab / ↑ ↓", "pick or move in the list"),
+	bind("Write", actWriteHelp, "ctrl+e", "edit the draft in $EDITOR"),
+	bind("Write", actWriteHelp, "/label k=v", "label the draft (k= removes)"),
+	bind("Write", actWriteHelp, "/new PATH", "create a channel (--private)"),
+	bind("Focus", actFocusNext, "tab / ctrl+l", "focus the next pane", "tab", "ctrl+l"),
+	bind("Focus", actFocusPrev, "shift+tab / ctrl+h", "focus the previous pane", "shift+tab", "ctrl+h"),
+	bind("Focus", actOpen, "enter", "open a channel or thread; fold a section", "enter"),
+	bind("Focus", actToggleThread, "t", "toggle the thread flyout", "t"),
+	bind("Move", actDown, "j / down", "down", "j", "down"),
+	bind("Move", actUp, "k / up", "up", "k", "up"),
+	bind("Move", actTop, "gg", "top", "g g"),
+	bind("Move", actBottom, "G", "bottom", "G"),
+	bind("Move", actHalfDown, "ctrl+d", "half a page down", "ctrl+d"),
+	bind("Move", actHalfUp, "ctrl+u", "half a page up", "ctrl+u"),
+	bind("Channels", actFold, "za", "fold or unfold the sidebar section", "z a"),
+	bind("Channels", actNextUnread, "]", "open the next channel with unread", "]"),
+	bind("Channels", actPrevUnread, "[", "open the previous channel with unread", "["),
+	bind("Views", actJump, "ctrl+k / ctrl+p", "jump to a channel, thread, actor or view", "ctrl+k", "ctrl+p"),
+	bind("Views", actGoInbox, "gi", "go to the inbox", "g i"),
+	bind("Views", actGoChannel, "gc", "focus the channels to pick one (j/k, enter)", "g c"),
+	bind("Views", actYank, "y", "yank the selected message id (OSC 52)", "y"),
+	bind("Views", actYankCmd, "yy", "yank its mission read ID command", "y y"),
+	bind("Inbox and follows", actMarkRead, "m", "mark selected inbox entry read", "m"),
+	bind("Inbox and follows", actMarkThrough, "M", "mark all entries through selected id read", "M"),
+	bind("Inbox and follows", actMarkUnread, "u", "mark selected inbox entry unread (outside tasks)"),
+	bind("Inbox and follows", actInboxUnread, "U", "toggle unread-only inbox", "U"),
+	bind("Inbox and follows", actWriteHelp, "1 / 2 / 3 / 4", "inbox: all / mention / thread / channel"),
+	bind("Inbox and follows", actFollow, "f", "follow sidebar channel or selected thread"),
+	bind("Views", actGoTasks, "gt", "go to tasks", "g t"),
+	bind("Views", actFilter, "/", "filter: by: label:k=v text: reason: (tasks: their own)", "/"),
+	bind("Views", actUnchip, "x / backspace", "remove the last filter chip", "x", "backspace"),
+	bind("Views", actGoLink, "o", "open the task's thread", "o"),
+	bind("Views", actHistoryBack, "ctrl+o", "back to the previous place (no forward: ctrl+i is tab)", "ctrl+o"),
+	bind("Tasks", actTabPrev, "h", "previous state tab", "h"),
+	bind("Tasks", actTabNext, "l", "next state tab", "l"),
+	bind("Tasks", actTabN, "1–9", "state tab by number, open to all", "1", "2", "3", "4", "5", "6", "7", "8", "9"),
+	bind("Task actions (prototype)", actClaim, "c", "claim", "c"),
+	bind("Task actions (prototype)", actComplete, "C", "complete…", "C"),
+	bind("Task actions (prototype)", actRelease, "r", "release", "r"),
+	bind("Task actions (prototype)", actRenew, "n", "renew the lease", "n"),
+	bind("Task actions (prototype)", actFail, "f", "fail…", "f"),
+	bind("Task actions (prototype)", actBlock, "b", "block for a person…", "b"),
+	bind("Task actions (prototype)", actUnblock, "u", "unblock", "u"),
+	bind("Task actions (prototype)", actReopen, "R", "reopen", "R"),
+	bind("Task actions (prototype)", actAssign, "a", "assign…", "a"),
+	bind("Task actions (prototype)", actPool, "p", "back to the pool", "p"),
+	bind("Task actions (prototype)", actCancel, "X", "cancel the task…", "X"),
+}
+
+// keyGroups lists the help groups in the order the overlay shows them.
+func keyGroups() []string {
+	var groups []string
+	for _, b := range Keymap {
+		if !slices.Contains(groups, b.Group) {
+			groups = append(groups, b.Group)
+		}
+	}
+	return groups
+}
+
+// helpFooter is the overlay's last line, built from the bindings that close it.
+func helpFooter() string {
+	var keys []string
+	for _, b := range Keymap {
+		if b.ClosesHelp {
+			keys = append(keys, b.Help().Key)
+		}
+	}
+	return strings.Join(keys, " · ") + "  close this help"
+}
+
+func binding(act action) Binding {
+	for _, b := range Keymap {
+		if b.action == act {
+			return b
+		}
+	}
+	return Binding{}
+}
+
+// resolve maps one key press to an action, given the first key of an
+// unfinished sequence. It returns the sequence prefix to keep: a key that
+// acts on its own and also starts a sequence, as y and y y, keeps itself.
+func resolve(pending string, msg tea.KeyPressMsg) (action, string) {
+	k := msg.String()
+	if pending != "" {
+		for _, b := range Keymap {
+			if b.Enabled() && slices.Contains(b.Keys(), pending+" "+k) {
+				return b.action, ""
+			}
+		}
+	}
+	prefix := ""
+	for _, b := range Keymap {
+		for _, seq := range b.Keys() {
+			if strings.HasPrefix(seq, k+" ") {
+				prefix = k
+			}
+		}
+	}
+	for _, b := range Keymap {
+		if key.Matches(msg, b.Binding) {
+			return b.action, prefix
+		}
+	}
+	return actNone, prefix
+}

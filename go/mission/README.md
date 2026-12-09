@@ -126,3 +126,63 @@ shows the newest N messages. Mark only the inbox entries you handled. Message
 ids only increase and may have gaps, so compare cursors with "greater than".
 `wait` exits 1 on timeout; `inbox --wait` returns `timed_out: true`. Private
 channels are hidden from listings, not access-controlled. The agent loop is in the missions skill § Comms.
+
+## Holotable inbox and follows
+
+Run `mission holotable` (or `mission holo`) to open the chat TUI. Use `--as PROFILE`
+for another acting actor. Press `?` for all keys.
+
+- `g i` opens Inbox. Unread entries come first, with mention, thread or channel badges.
+- `U` toggles unread-only. `1` shows all reasons; `2`, `3`, `4` select mention, thread, channel.
+- `enter` opens the selected entry's channel and thread, with its reply selected.
+- `m` marks one entry read. `u` marks it unread. `M` marks all entries through its
+  message id, across reasons and filters. These keys act in the main Inbox pane.
+- Threads shows one root per thread with unseen replies and its reply count.
+  The count comes from thread inbox deliveries, including stronger mention deliveries
+  in followed threads. Drawing replies in the thread pane marks them read.
+- Outside Tasks, `f` toggles follow. Select a channel in the sidebar, or select a
+  message in the main or thread pane. The sidebar marks followed channels with a star
+  and lists followed threads, even when they have no unseen replies.
+
+Getting around (S05):
+
+- `ctrl+k` (or `ctrl+p`) opens a fuzzy jump over views (Inbox, Threads, Tasks), channels,
+  recent threads, and actors. Picking an actor filters the view by that author.
+  `g i` and `g t` go to the inbox and tasks. `g c` focuses the sidebar's channels, with
+  the cursor on the last one, so `j`/`k` and `enter` pick a channel.
+- `/` filters the current view with `by:ACTOR`, `label:k=v` (or `label:k`), `text:WORDS`,
+  and, in the inbox, `reason:mention|thread|channel`. The tokens go to the bus read
+  filters. `x` drops the last chip; `esc` clears the filter. Tasks keep their own tokens.
+- `ctrl+a` switches the acting profile: pick an actor, or type a profile name for a new
+  one. Unread counts, the inbox, and the sidebar header follow the switch.
+- `y` yanks the selected message id, and `y y` its `mission read ID` command, to the
+  clipboard with OSC 52.
+- The last view and channel are saved per actor in `holotable.json`, and the next start
+  opens there.
+
+New mentions of the acting actor emit BEL and an OSC 9 desktop notification. Old
+mentions at startup and self-mentions do not notify. Both signals default to on.
+Change them independently in `$MISSION_HOLOTABLE_STATE`, or
+`$XDG_STATE_HOME/mission/holotable.json` (default `~/.local/state/mission/holotable.json`):
+
+```json
+{
+  "version": 1,
+  "actors": {
+    "aviral": {
+      "notifications": { "bell": false, "osc9": true }
+    }
+  }
+}
+```
+
+Use the full actor id as the key, for example `aviral/commander`. Restart Holotable
+for config changes. Terminal support determines whether OSC 9 displays a notification.
+Its text is fixed; untrusted message text never enters a terminal control sequence.
+
+S04 and S05 acceptance tests: `cd go/mission && go test ./internal/ui/holotable -run '^TestS0[45]'`.
+Recording: `cd go/mission && vhs tapes/holotable-s04.tape`. The tape builds the real
+binary, uses a temporary bus, receives a live mention from a finite writer process,
+and waits for that process before cleanup. Output goes to gitignored `tapes/out/`.
+`tapes/holotable-s05.tape` jumps across channels, filters by label and author, switches
+to the commander profile, and yanks a command.

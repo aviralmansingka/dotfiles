@@ -59,11 +59,30 @@ func isBusCommand(verb string) bool {
 	return false
 }
 
-func cmdBus(a platform.Args, parseErr error) int {
-	profile := os.Getenv("MISSION_ACTOR")
+// busProfile is the profile from --as, else $MISSION_ACTOR. An explicit empty
+// --as selects the bare $USER identity.
+func busProfile(a platform.Args) string {
 	if _, explicit := a.Flags["as"]; explicit {
-		profile = a.Get("as")
+		return a.Get("as")
 	}
+	return os.Getenv("MISSION_ACTOR")
+}
+
+// busActor is the bus identity for a profile: $USER/PROFILE, or $USER alone.
+func busActor(profile string) (string, error) {
+	user := os.Getenv("USER")
+	actor := user
+	if profile != "" {
+		actor += "/" + profile
+	}
+	if strings.Contains(user, "/") || bus.ValidActor(actor) != nil {
+		return "", mission.Problem("usage", "invalid actor %q; set USER and use a single profile in --as", actor)
+	}
+	return actor, nil
+}
+
+func cmdBus(a platform.Args, parseErr error) int {
+	profile := busProfile(a)
 	base := "mission"
 	if profile != "" || len(a.Flags["as"]) != 0 {
 		base += " --as " + shellQuote(profile)
@@ -77,13 +96,9 @@ func cmdBus(a platform.Args, parseErr error) int {
 		return emit(out, nil)
 	}
 	a.Pos = append(a.Pos, a.Command...)
-	user := os.Getenv("USER")
-	actor := user
-	if profile != "" {
-		actor += "/" + profile
-	}
-	if strings.Contains(user, "/") || bus.ValidActor(actor) != nil {
-		return emit(out, mission.Problem("usage", "invalid actor %q; set USER and use a single profile in --as", actor))
+	actor, err := busActor(profile)
+	if err != nil {
+		return emit(out, err)
 	}
 	for k := range a.Flags {
 		if !busOptionAllowed(a.At(0), a.At(1), k) {
