@@ -3,18 +3,16 @@
 The network half of the fleet provisioning API. Created **once**, before any
 host, and destroyed only when the fleet is retired.
 
-**Owner decision (2026-11-09):** fleet hosts join a **dedicated fleet VPC**, not
-the pre-existing Mumbai VPC (`vpc-00d2dd5dcd01d0bc5`, `10.98.0.0/24`, already in
-use by the long-lived infrastructure). No host ever uses the account's default
-VPC — in `ap-south-1` there is none (`default-vpc` attribute is `none`), which
-is what failed the live smoke with `VPCIdNotSpecified`.
+**Owner decision (2026-11-09):** fleet hosts join a **dedicated fleet VPC** in
+`us-east-1`. No host ever uses the account's default VPC or any other existing
+network; the subnet is required input, never a lookup.
 
 ## What it creates
 
 | Resource | Value |
 | --- | --- |
 | `aws_vpc.fleet` | `10.99.0.0/16`, DNS support enabled, DNS hostnames enabled |
-| `aws_subnet.public` | `10.99.1.0/24` in `ap-south-1a`, `map_public_ip_on_launch = true` |
+| `aws_subnet.public` | `10.99.1.0/24` in `us-east-1a`, `map_public_ip_on_launch = true` |
 | `aws_internet_gateway.fleet` | attached to the fleet VPC |
 | `aws_route_table.public` + association | `0.0.0.0/0` → the fleet internet gateway |
 | outputs | `vpc_id`, `subnet_id`, `vpc_cidr`, `subnet_cidr`, `region` |

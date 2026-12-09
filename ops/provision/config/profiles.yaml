@@ -3,7 +3,7 @@ profiles:
     display_name: Managed Rex host
     provider: aws
     regions:
-      - ap-south-1
+      - us-east-1
     sizes:
       standard:
         instance_type: t3.medium

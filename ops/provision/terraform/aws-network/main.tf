@@ -12,8 +12,8 @@ terraform {
 }
 
 provider "aws" {
-  alias  = "ap_south_1"
-  region = "ap-south-1"
+  alias  = "us_east_1"
+  region = "us-east-1"
 }
 
 locals {
@@ -26,7 +26,7 @@ locals {
 }
 
 resource "aws_vpc" "fleet" {
-  provider = aws.ap_south_1
+  provider = aws.us_east_1
 
   cidr_block           = "10.99.0.0/16"
   enable_dns_support   = true
@@ -36,18 +36,18 @@ resource "aws_vpc" "fleet" {
 }
 
 resource "aws_subnet" "public" {
-  provider = aws.ap_south_1
+  provider = aws.us_east_1
 
   vpc_id                  = aws_vpc.fleet.id
   cidr_block              = "10.99.1.0/24"
-  availability_zone       = "ap-south-1a"
+  availability_zone       = "us-east-1a"
   map_public_ip_on_launch = true
 
   tags = merge(local.tags, { Name = "fleet-public-1a" })
 }
 
 resource "aws_internet_gateway" "fleet" {
-  provider = aws.ap_south_1
+  provider = aws.us_east_1
 
   vpc_id = aws_vpc.fleet.id
 
@@ -55,7 +55,7 @@ resource "aws_internet_gateway" "fleet" {
 }
 
 resource "aws_route_table" "public" {
-  provider = aws.ap_south_1
+  provider = aws.us_east_1
 
   vpc_id = aws_vpc.fleet.id
 
@@ -68,7 +68,7 @@ resource "aws_route_table" "public" {
 }
 
 resource "aws_route_table_association" "public" {
-  provider = aws.ap_south_1
+  provider = aws.us_east_1
 
   subnet_id      = aws_subnet.public.id
   route_table_id = aws_route_table.public.id
@@ -96,5 +96,5 @@ output "subnet_cidr" {
 
 output "region" {
   description = "Region this network lives in"
-  value       = "ap-south-1"
+  value       = "us-east-1"
 }

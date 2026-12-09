@@ -31,7 +31,7 @@ var restartRequest = domain.CreateHostRequest{
 	Provider: "aws",
 	Name:     restartName,
 	Profile:  "rex",
-	Region:   "ap-south-1",
+	Region:   "us-east-1",
 	Size:     "standard",
 }
 

@@ -12,7 +12,7 @@ import (
 )
 
 var createRequest = domain.CreateHostRequest{
-	Provider: "aws", Name: "canary-01", Profile: "rex", Region: "ap-south-1", Size: "standard",
+	Provider: "aws", Name: "canary-01", Profile: "rex", Region: "us-east-1", Size: "standard",
 }
 
 func TestAuthorizeAcceptsOnlyIssuedDigests(t *testing.T) {

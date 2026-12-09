@@ -95,7 +95,7 @@ func (f *fakeTerraform) Run(ctx context.Context, cmd terraform.Command) (terrafo
 		payload := map[string]any{
 			"instance_id": map[string]any{"value": instanceID, "type": "string"},
 			"private_ip":  map[string]any{"value": "10.0.1.20", "type": "string"},
-			"region":      map[string]any{"value": "ap-south-1", "type": "string"},
+			"region":      map[string]any{"value": "us-east-1", "type": "string"},
 		}
 		encoded, err := json.Marshal(payload)
 		if err != nil {
@@ -229,7 +229,7 @@ func testCatalog(t *testing.T) domain.Catalog {
 		Name:        "rex",
 		DisplayName: "Managed Rex host",
 		Provider:    domain.ProviderAWS,
-		Regions:     []string{"ap-south-1"},
+		Regions:     []string{"us-east-1"},
 		Sizes: map[string]domain.SizeSpec{
 			"standard": {Name: "standard", InstanceType: "t3.medium", DiskGB: 40},
 		},
@@ -249,7 +249,7 @@ func createRequest(name string) ports.ProviderCreateRequest {
 		Name:     name,
 		Provider: domain.ProviderAWS,
 		Profile:  "rex",
-		Region:   "ap-south-1",
+		Region:   "us-east-1",
 		Size:     "standard",
 		Tags:     map[string]string{"owner": "homelab", "Name": name},
 	}
@@ -261,7 +261,7 @@ func destroyRequest(name, resourceID string) ports.ProviderDestroyRequest {
 		Name:       name,
 		Provider:   domain.ProviderAWS,
 		Profile:    "rex",
-		Region:     "ap-south-1",
+		Region:     "us-east-1",
 		Size:       "standard",
 		ResourceID: resourceID,
 	}
@@ -394,7 +394,7 @@ func TestCreateHostRejectsUnknownSize(t *testing.T) {
 
 func TestCreateHostRejectsUnapprovedRegion(t *testing.T) {
 	t.Parallel()
-	for _, region := range []string{"us-east-1", "ap-southeast-1", "eu-west-1", "", "moon-1"} {
+	for _, region := range []string{"ap-south-1", "ap-southeast-1", "eu-west-1", "", "moon-1"} {
 		region := region
 		t.Run(region, func(t *testing.T) {
 			t.Parallel()
@@ -866,7 +866,7 @@ func statusRequest(name, resourceID string) ports.ProviderStatusRequest {
 		Name:       name,
 		Provider:   domain.ProviderAWS,
 		Profile:    "rex",
-		Region:     "ap-south-1",
+		Region:     "us-east-1",
 		Size:       "standard",
 		ResourceID: resourceID,
 	}
