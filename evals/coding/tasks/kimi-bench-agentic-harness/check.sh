@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Behaviour check for the agentic load harness.
-#
-# The brief names the surfaces: five traffic patterns, --list-patterns, a
-# dry-run that prints payloads instead of hitting the network, --streaming, and
-# a OpenAI-compatible target. This drives those and never needs a server.
 set -uo pipefail
 root=$(git rev-parse --show-toplevel) || exit 1
 cd "$root" || exit 1
@@ -27,7 +22,6 @@ for p in shared-prefix multi-turn-growth tool-loop fan-out poisson; do
   printf '%s' "$out" | grep -q '[{[]' || fail "--dry-run for $p printed no payload"
 done
 
-# No network during a dry run: it must finish quickly with no server present.
 start=$(date +%s)
 "${PY[@]}" "$BENCH" --pattern poisson --dry-run >/dev/null 2>&1 || fail "--dry-run for poisson failed on the second run"
 [ $(( $(date +%s) - start )) -le 90 ] || fail "a dry run took longer than 90 s, so it is not offline"

@@ -9,11 +9,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/config"
 )
 
-// TestServiceRefusesAConcurrencyBoundOutsideTheApprovedRange is the offline half of
-// the bounded-concurrency property: the numbers the worker is built from cannot be
-// zero (no work) or unbounded (a burst of API calls fanning out Terraform, SSM, and
-// provider calls without limit). The worker takes its two concurrency limits
-// straight from these fields, so refusing bad values here is what keeps the bound.
 func TestServiceRefusesAConcurrencyBoundOutsideTheApprovedRange(t *testing.T) {
 	t.Parallel()
 	base, err := os.ReadFile("../../config/service.example.yaml")

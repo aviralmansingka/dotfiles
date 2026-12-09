@@ -10,12 +10,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// IdentityBackend is an in-process fake of the OpenBao identity mechanics. It
-// reproduces the three properties the use case depends on: a role name is claimed
-// by exactly one host, a SecretID is only ever handed out response-wrapped, and a
-// token that was already issued survives the deletion of its AppRole until it is
-// revoked by accessor. That last one is the whole reason revocation enumerates
-// accessors rather than trusting the role deletion.
 type IdentityBackend struct {
 	mu        sync.Mutex
 	roles     map[string]ports.IdentityRole
@@ -32,7 +26,6 @@ type IdentityBackend struct {
 	wrapTok   string
 }
 
-// NewIdentityBackend builds an empty backend.
 func NewIdentityBackend() *IdentityBackend {
 	return &IdentityBackend{
 		roles:  map[string]ports.IdentityRole{},
@@ -43,45 +36,36 @@ func NewIdentityBackend() *IdentityBackend {
 
 var _ ports.IdentityBackend = (*IdentityBackend)(nil)
 
-// FailWith makes every call fail.
 func (b *IdentityBackend) FailWith(err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.err = err
 }
 
-// FailRoleIDReads makes ReadRoleID fail.
 func (b *IdentityBackend) FailRoleIDReads(err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.roleIDErr = err
 }
 
-// FailMints makes SecretID minting fail.
 func (b *IdentityBackend) FailMints(err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.mintErr = err
 }
 
-// SetWrapToken fixes the wrapping token value the backend hands out, so a test can
-// follow one exact value through delivery and assert it reaches no record.
 func (b *IdentityBackend) SetWrapToken(value string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.wrapTok = value
 }
 
-// SeedRoleClaim records that roleName is already bound to hostID. A test uses it
-// to model a role that exists outside this service, or an inventory restored from
-// a backup, and prove a second host is refused.
 func (b *IdentityBackend) SeedRoleClaim(roleName, hostID string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.claims[roleName] = hostID
 }
 
-// EnsureAppRole implements ports.IdentityBackend.
 func (b *IdentityBackend) EnsureAppRole(_ context.Context, role ports.IdentityRole) (ports.IdentityRoleState, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -101,9 +85,6 @@ func (b *IdentityBackend) EnsureAppRole(_ context.Context, role ports.IdentityRo
 	return ports.IdentityRoleState{Name: role.Name, HostID: role.HostID, Exists: exists}, nil
 }
 
-// ReadRoleID implements ports.IdentityBackend. The RoleID is a fixed, UUID-shaped
-// function of the role name, so a test can assert the delivered value is the
-// RoleID and not the role name.
 func (b *IdentityBackend) ReadRoleID(_ context.Context, roleName string) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -119,7 +100,6 @@ func (b *IdentityBackend) ReadRoleID(_ context.Context, roleName string) (string
 	return RoleIDFor(roleName), nil
 }
 
-// RoleIDFor is the RoleID the fake reports for a role.
 func RoleIDFor(roleName string) string {
 	var sum uint32 = 2166136261
 	for i := 0; i < len(roleName); i++ {
@@ -128,9 +108,6 @@ func RoleIDFor(roleName string) string {
 	return fmt.Sprintf("%08x-0000-4000-8000-%012x", sum, len(roleName))
 }
 
-// MintWrappedSecretID implements ports.IdentityBackend. It generates a
-// SecretID, keeps it on the fake's side, and returns only a wrapping token: the
-// caller never sees the value.
 func (b *IdentityBackend) MintWrappedSecretID(_ context.Context, roleName string, spec ports.IdentityWrapSpec) (ports.WrappedSecretID, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -157,7 +134,6 @@ func (b *IdentityBackend) MintWrappedSecretID(_ context.Context, roleName string
 	}, nil
 }
 
-// DeleteAppRole implements ports.IdentityBackend.
 func (b *IdentityBackend) DeleteAppRole(_ context.Context, roleName string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -169,7 +145,6 @@ func (b *IdentityBackend) DeleteAppRole(_ context.Context, roleName string) erro
 	return nil
 }
 
-// ListTokenAccessors implements ports.IdentityBackend.
 func (b *IdentityBackend) ListTokenAccessors(_ context.Context) ([]string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -183,7 +158,6 @@ func (b *IdentityBackend) ListTokenAccessors(_ context.Context) ([]string, error
 	for accessor := range b.tokens {
 		accessors = append(accessors, accessor)
 	}
-	// Deterministic order: a test asserts the exact revocation sequence.
 	for i := 1; i < len(accessors); i++ {
 		for j := i; j > 0 && accessors[j] < accessors[j-1]; j-- {
 			accessors[j], accessors[j-1] = accessors[j-1], accessors[j]
@@ -192,9 +166,6 @@ func (b *IdentityBackend) ListTokenAccessors(_ context.Context) ([]string, error
 	return accessors, nil
 }
 
-// LookupTokenAccessor implements ports.IdentityBackend. A token that is
-// gone is reported as not found rather than as an error, exactly as the real
-// server reports an expired token.
 func (b *IdentityBackend) LookupTokenAccessor(_ context.Context, accessor string) (ports.TokenAccessorInfo, bool, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -208,7 +179,6 @@ func (b *IdentityBackend) LookupTokenAccessor(_ context.Context, accessor string
 	return info, ok, nil
 }
 
-// RevokeTokenAccessor implements ports.IdentityBackend.
 func (b *IdentityBackend) RevokeTokenAccessor(_ context.Context, accessor string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -223,10 +193,6 @@ func (b *IdentityBackend) RevokeTokenAccessor(_ context.Context, accessor string
 	return nil
 }
 
-// IssueToken records an already-issued token carrying policies and the AppRole
-// `role_name` metadata (empty for a non-AppRole token), which is what a host
-// that logged in before a teardown holds. It returns the accessor so a test can
-// assert on the exact value.
 func (b *IdentityBackend) IssueToken(roleName string, policies ...string) string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -240,15 +206,11 @@ func (b *IdentityBackend) IssueToken(roleName string, policies ...string) string
 	return accessor
 }
 
-// IssueAppRoleToken records an issued token for roleName: the shared
-// `fleet-host` policy plus the given defaults, and the `role_name` metadata a
-// real AppRole login stamps on it.
 func (b *IdentityBackend) IssueAppRoleToken(roleName string, defaults ...string) string {
 	policies := append(append([]string(nil), defaults...), domain.FleetHostPolicyName)
 	return b.IssueToken(roleName, policies...)
 }
 
-// Tokens returns the accessor of every token that is still valid.
 func (b *IdentityBackend) Tokens() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -259,39 +221,30 @@ func (b *IdentityBackend) Tokens() []string {
 	return accessors
 }
 
-// Revoked returns the accessors this backend invalidated, in the order they were
-// revoked.
 func (b *IdentityBackend) Revoked() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return append([]string(nil), b.revoked...)
 }
 
-// FailRevokes makes every accessor revocation fail, which models a management
-// token without `sudo` on auth/token/revoke-accessor.
 func (b *IdentityBackend) FailRevokes(err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.revokeErr = err
 }
 
-// FailLookups makes listing and looking up token accessors fail.
 func (b *IdentityBackend) FailLookups(err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.lookupErr = err
 }
 
-// FailListTokenAccessors makes listing token accessors fail while leaving lookup
-// and revocation alone, which is the shape of a management token that lacks
-// `sudo` on auth/token/accessors.
 func (b *IdentityBackend) FailListTokenAccessors(err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.lookupErr = err
 }
 
-// Role returns the stored role for a name.
 func (b *IdentityBackend) Role(name string) (ports.IdentityRole, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -299,14 +252,12 @@ func (b *IdentityBackend) Role(name string) (ports.IdentityRole, bool) {
 	return role, ok
 }
 
-// RoleNames returns the stored role names.
 func (b *IdentityBackend) RoleNames() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return sortedKeys(b.roles)
 }
 
-// Mints returns the role names a SecretID was minted for.
 func (b *IdentityBackend) Mints() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -318,7 +269,6 @@ func sortedKeys[V any](values map[string]V) []string {
 	for key := range values {
 		keys = append(keys, key)
 	}
-	// Small maps; a plain insertion sort keeps the helper dependency-free.
 	for i := 1; i < len(keys); i++ {
 		for j := i; j > 0 && keys[j] < keys[j-1]; j-- {
 			keys[j], keys[j-1] = keys[j-1], keys[j]
@@ -327,9 +277,6 @@ func sortedKeys[V any](values map[string]V) []string {
 	return keys
 }
 
-// Bootstrap is a fake BootstrapDelivery. It records the material it was given so
-// a test can assert the delivery happened, and it keeps the token in a Secret so
-// an accidental format verb prints a placeholder.
 type Bootstrap struct {
 	mu         sync.Mutex
 	deliveries []ports.BootstrapMaterial
@@ -337,19 +284,16 @@ type Bootstrap struct {
 	err        error
 }
 
-// NewBootstrap builds an empty fake delivery.
 func NewBootstrap() *Bootstrap { return &Bootstrap{} }
 
 var _ ports.BootstrapDelivery = (*Bootstrap)(nil)
 
-// FailWith makes every delivery fail.
 func (b *Bootstrap) FailWith(err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.err = err
 }
 
-// DeliverBootstrap implements ports.BootstrapDelivery.
 func (b *Bootstrap) DeliverBootstrap(_ context.Context, material ports.BootstrapMaterial) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -362,23 +306,18 @@ func (b *Bootstrap) DeliverBootstrap(_ context.Context, material ports.Bootstrap
 	return path, nil
 }
 
-// Deliveries returns the delivered material.
 func (b *Bootstrap) Deliveries() []ports.BootstrapMaterial {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return append([]ports.BootstrapMaterial(nil), b.deliveries...)
 }
 
-// Paths returns the delivered paths.
 func (b *Bootstrap) Paths() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return append([]string(nil), b.paths...)
 }
 
-// HostSessions is a fake HostSessionClient: one-use unwrap, a configurable login
-// and renewal TTL, and rotation. It holds no real credential and makes no network
-// call.
 type HostSessions struct {
 	mu            sync.Mutex
 	issued        map[string]string
@@ -395,7 +334,6 @@ type HostSessions struct {
 	issuesSession int
 }
 
-// NewHostSessions builds a fake host-side client with a 10 minute login TTL.
 func NewHostSessions() *HostSessions {
 	return &HostSessions{
 		issued:    map[string]string{},
@@ -408,51 +346,42 @@ func NewHostSessions() *HostSessions {
 
 var _ ports.HostSessionClient = (*HostSessions)(nil)
 
-// IssueWrapToken registers a wrapping token that unwraps to a fake SecretID.
 func (h *HostSessions) IssueWrapToken(wrapToken string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.issued[wrapToken] = "secret-id-value"
 }
 
-// SetLoginTTL changes the lifetime a login reports.
 func (h *HostSessions) SetLoginTTL(ttl time.Duration) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.loginTTL = ttl
 }
 
-// SetRenewTTL changes the lifetime a renewal reports.
 func (h *HostSessions) SetRenewTTL(ttl time.Duration) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.renewTTL = ttl
 }
 
-// SetRenewable changes whether issued sessions report as renewable.
 func (h *HostSessions) SetRenewable(renewable bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.renewable = renewable
 }
 
-// FailWith makes every call fail.
 func (h *HostSessions) FailWith(err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.err = err
 }
 
-// FailUnwrap makes unwrapping fail.
 func (h *HostSessions) FailUnwrap(err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.unwrapErr = err
 }
 
-// UnwrapSecretID implements ports.HostSessionClient. A wrapping token that
-// was already consumed is refused before anything else, which is the replay
-// guard.
 func (h *HostSessions) UnwrapSecretID(_ context.Context, wrapToken domain.Secret) (domain.Secret, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -475,7 +404,6 @@ func (h *HostSessions) UnwrapSecretID(_ context.Context, wrapToken domain.Secret
 	return domain.NewSecret("fake:secret-id", []byte(secretID)), nil
 }
 
-// Login implements ports.HostSessionClient.
 func (h *HostSessions) Login(_ context.Context, roleID string, secretID domain.Secret) (ports.HostSession, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -495,7 +423,6 @@ func (h *HostSessions) Login(_ context.Context, roleID string, secretID domain.S
 	}, nil
 }
 
-// RenewSelf implements ports.HostSessionClient.
 func (h *HostSessions) RenewSelf(_ context.Context, token domain.Secret) (ports.HostSession, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -514,7 +441,6 @@ func (h *HostSessions) RenewSelf(_ context.Context, token domain.Secret) (ports.
 	}, nil
 }
 
-// RotateSecretID implements ports.HostSessionClient.
 func (h *HostSessions) RotateSecretID(_ context.Context, roleName, previousAccessor string) (ports.WrappedSecretID, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -530,21 +456,18 @@ func (h *HostSessions) RotateSecretID(_ context.Context, roleName, previousAcces
 	}, nil
 }
 
-// LoginCount reports how many logins ran.
 func (h *HostSessions) LoginCount() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return len(h.logins)
 }
 
-// UnwrapCount reports how many unwraps succeeded.
 func (h *HostSessions) UnwrapCount() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.unwraps
 }
 
-// Rotations returns the rotation calls, as role|accessor.
 func (h *HostSessions) Rotations() []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()

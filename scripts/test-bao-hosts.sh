@@ -1,26 +1,6 @@
 #!/usr/bin/env bash
 # Paths: nix/services/openbao-hosts.sh nix/services/openbao-host-policy.hcl nix/services/openbao-host-shared.json nix/services/openbao.nix scripts/bao-rotate.py scripts/sops-import-env.py scripts/test-bao-hosts.sh
-#
-# bao-hosts suite: the per-host AppRoles of mission openbao-secret-delivery S02,
-# proved against a REAL OpenBao. It starts one throwaway `bao server -dev` on a
-# random 127.0.0.1 port (in-memory, HOME pointed at a temp dir so no token
-# helper file lands in the real one), runs nix/services/openbao-hosts.sh and the
-# policy template nix/services/openbao-host-policy.hcl against it, and kills it.
-# No network beyond loopback, no live session, no real host. The last section
-# runs scripts/bao-rotate.py end to end against a scratch repo and a throwaway
-# age key (it SKIPs without sops/age-keygen), never against secrets/.
-#
-#   default   no `bao` (or jq/curl) -> SKIP, exit 0
-#   STRICT=1  no `bao` (or jq/curl) -> FAIL, exit 1
-#
-# Dev mode logs in from 127.0.0.1, so the happy-path role (devbox) is bound to
-# 127.0.0.1/32 through OPENBAO_HOSTS_TEST_LOOPBACK=1, the only non-tailnet /32
-# the script admits, and only under that flag. The refusal role (homelab) is
-# bound to a tailnet /32 the test never connects from.
-#
-# Usage: scripts/test-bao-hosts.sh   (exit 0 pass/skip, 1 fail)
 # shellcheck disable=SC2016  # the bash -c bodies expand their own "$0"/"$1"
-# Shell tracing stays off on purpose: `set -x` would print tokens.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -35,7 +15,7 @@ started="$(date +%s)"
 
 pass() { PASS=$((PASS + 1)); echo "PASS $*"; }
 fail() { FAIL=$((FAIL + 1)); echo "FAIL $*"; }
-check() { # name, then a command; PASS when it exits 0
+check() {
   local name="$1"
   shift
   if "$@"; then pass "$name"; else fail "$name"; fi
@@ -96,8 +76,6 @@ if [ "$up" != 1 ]; then
 fi
 echo "bao-hosts: $("$BAO" version | head -1), dev server on $BAO_ADDR"
 
-# The policy as nix/services/openbao.nix renders it: the template, then one
-# read-only data+metadata pair per shared path openbao-host-shared.json grants.
 render_policy() {
   local p
   sed "s/@HOST@/$1/g" "$TEMPLATE"
@@ -111,8 +89,6 @@ for h in devbox homelab macbook; do
   render_policy "$h" >"$tmp/policies/host-$h.hcl"
 done
 
-# A stand-in `tailscale` for the resolution path: `ip -4 macbook` answers one
-# tailnet address, `ip -4 two` answers two, anything else fails.
 cat >"$tmp/bin/tailscale" <<'EOF'
 #!/bin/sh
 [ "$1" = ip ] && [ "$2" = -4 ] || exit 2
@@ -124,7 +100,6 @@ esac
 EOF
 chmod +x "$tmp/bin/tailscale"
 
-# The script under test, with the root token in its environment (never argv).
 hosts() {
   env BAO_TOKEN="$root" OPENBAO_POLICY_DIR="$tmp/policies" XDG_RUNTIME_DIR="$tmp/run" \
     OPENBAO_TAILSCALE_BIN="$tmp/bin/tailscale" \
@@ -134,8 +109,6 @@ hosts() {
 rootbao() { BAO_TOKEN="$root" "$BAO" "$@"; }
 jqe() { jq -e "$@" >/dev/null; }
 
-# POST auth/approle/login with the credential file as the body; prints the code
-# and leaves the response in $tmp/login.json.
 login() {
   jq -c '{role_id, secret_id}' "$1" >"$tmp/body.json"
   curl -sS -o "$tmp/login.json" -w '%{http_code}' -X POST \
@@ -144,18 +117,13 @@ login() {
   rm -f -- "$tmp/body.json"
 }
 
-# GET with the token from $tmp/token.hdr; prints the code.
 get() {
   curl -sS -o /dev/null -w '%{http_code}' -H @"$tmp/token.hdr" "$BAO_ADDR/v1/$1"
 }
 
 role_json() { rootbao read -format=json "auth/approle/role/host-$1" | jq -c .data; }
 
-# ---------------------------------------------------------------------------
-# Refusals before anything exists: bad CIDRs, unknown hosts, unresolved names.
-# ---------------------------------------------------------------------------
-
-refuses() { # name, wanted message fragment, then env assignments for converge
+refuses() {
   local name="$1" want="$2" code=0
   shift 2
   out="$(env "$@" BAO_TOKEN="$root" OPENBAO_POLICY_DIR="$tmp/policies" XDG_RUNTIME_DIR="$tmp/run" \
@@ -185,11 +153,6 @@ fi
 check "the refusals left no role behind" \
   bash -c '! BAO_TOKEN="$0" "$1" read auth/approle/role/host-devbox >/dev/null 2>&1' "$root" "$BAO"
 
-# ---------------------------------------------------------------------------
-# Converge: devbox on loopback, homelab on a /32 the test never uses, macbook
-# through the (stand-in) tailscale lookup.
-# ---------------------------------------------------------------------------
-
 export OPENBAO_HOSTS_TEST_LOOPBACK=1
 export OPENBAO_HOST_CIDR_DEVBOX=127.0.0.1
 export OPENBAO_HOST_CIDR_HOMELAB=100.100.10.1/32
@@ -198,7 +161,7 @@ code=0
 hosts converge >"$tmp/converge.out" 2>&1 || code=$?
 check "converge exits 0" [ "$code" = 0 ]
 
-want_role() { # host, cidr
+want_role() {
   role_json "$1" | jq -e --arg h "host-$1" --arg c "$2" '
     .token_ttl == 900 and .token_max_ttl == 900 and .secret_id_ttl == 0
     and .secret_id_num_uses == 0 and .token_num_uses == 0 and .bind_secret_id == true
@@ -215,10 +178,6 @@ check "macbook role: CIDRs resolved by tailscale ip -4 to 100.101.102.103/32" \
 policy_paths() { rootbao policy read "host-$1" | sed -n 's/^path "\([^"]*\)".*/\1/p' | tr '\n' ' '; }
 check "policy host-devbox names devbox's tree plus the shared opengateway pair" \
   [ "$(policy_paths devbox)" = "secret/data/host/devbox/* secret/metadata/host/devbox/* auth/token/lookup-self secret/data/shared/opengateway secret/metadata/shared/opengateway " ]
-
-# ---------------------------------------------------------------------------
-# Mint and log in.
-# ---------------------------------------------------------------------------
 
 code=0
 hosts mint devbox --out "$tmp/devbox-1.json" 2>"$tmp/mint.err" || code=$?
@@ -256,10 +215,6 @@ check "devbox reads its own metadata (200)" [ "$(get secret/metadata/host/devbox
 check "devbox reading homelab's path gets 403" [ "$(get secret/data/host/homelab/probe)" = 403 ]
 check "devbox reading the fleet's hosts/devbox tree gets 403" \
   [ "$(get secret/data/hosts/devbox/canary)" = 403 ]
-# The Open Gateway key is a shared path: homelab since S03, devbox and the Mac
-# since S05. Devbox is proved through its own login; homelab's and macbook's
-# policies with tokens carrying exactly their policy, since their roles are
-# bound to /32s this test never connects from.
 rootbao kv put secret/shared/opengateway OPENGATEWAY_API_KEY=probe >/dev/null
 check "devbox reads shared/opengateway (200)" [ "$(get secret/data/shared/opengateway)" = 200 ]
 check "devbox reads shared/opengateway's metadata (200)" [ "$(get secret/metadata/shared/opengateway)" = 200 ]
@@ -294,8 +249,6 @@ check "devbox cannot list its own tree (403)" \
 check "devbox cannot mint itself a SecretID (403)" \
   [ "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H @"$tmp/token.hdr" "$BAO_ADDR/v1/auth/approle/role/host-devbox/secret-id")" = 403 ]
 
-# The CIDR binding: homelab's role and SecretID are bound to 100.100.10.1/32,
-# and this login comes from 127.0.0.1.
 hosts mint homelab --out "$tmp/homelab.json" 2>/dev/null || true
 status="$(login "$tmp/homelab.json")"
 check "homelab's credential used from another address is refused ($status)" \
@@ -316,10 +269,6 @@ if command -v script >/dev/null 2>&1; then
   check "nothing that looks like a SecretID reached the terminal" \
     bash -c '! grep -q secret_id\" "$0"' "$tmp/tty.out"
 fi
-
-# ---------------------------------------------------------------------------
-# Converge is idempotent, rotate replaces, prune refuses to empty the role.
-# ---------------------------------------------------------------------------
 
 rid="$(rootbao read -field=role_id auth/approle/role/host-devbox/role-id)"
 hosts converge devbox >/dev/null 2>&1 || true
@@ -347,13 +296,6 @@ echo "     status: $status_line"
 check "status shows one SecretID and the binding" \
   bash -c '[[ "$0" == *"secret_id_bound_cidrs=127.0.0.1/32 secret_ids=1"* ]]' "$status_line"
 
-# ---------------------------------------------------------------------------
-# The fleet provisioning service's management token stays on its own
-# `fleet-host-*` roles. The policy is the one nix/services/openbao.nix renders
-# (`fleetProvisionServicePolicy`), lifted out of the Nix indented string the way
-# Nix strips it, so the server judges the shipped text, not a copy.
-# ---------------------------------------------------------------------------
-
 python3 - "$REPO/nix/services/openbao.nix" >"$tmp/policies/fleet-provision-service.hcl" <<'PY'
 import sys, textwrap
 src = open(sys.argv[1]).read()
@@ -371,7 +313,7 @@ rootbao token create -policy=fleet-provision-service -no-default-policy -ttl=10m
   -field=token >"$tmp/fleet.token"
 { printf 'X-Vault-Token: '; cat "$tmp/fleet.token"; printf '\n'; } >"$tmp/fleet.hdr"
 
-fleet_req() { # method, path, [json body]; prints the status code
+fleet_req() {
   curl -sS -o "$tmp/fleet.json" -w '%{http_code}' -X "$1" -H @"$tmp/fleet.hdr" \
     -H 'Content-Type: application/json' --data-binary "${3:-{\}}" "$BAO_ADDR/v1/$2"
 }

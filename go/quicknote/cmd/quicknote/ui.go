@@ -11,8 +11,6 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
-// The accent is the warm gruvbox green, and chipBg is that green blended a
-// quarter of the way off the background: the pill Obsidian draws.
 var (
 	ink    = lg.Color("#d4be98")
 	muted  = lg.Color("#928374")
@@ -33,7 +31,6 @@ func clamp(v, lo, hi int) int {
 	return v
 }
 
-// fit clips every line to n columns, so a widget can never widen the frame.
 func fit(s string, n int) string {
 	cut := lg.NewStyle().MaxWidth(n)
 	lines := strings.Split(s, "\n")
@@ -43,8 +40,6 @@ func fit(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-// fitMiddle keeps both ends of a long path, so the filename stays readable when
-// the card is narrow.
 func fitMiddle(s string, n int) string {
 	r := []rune(s)
 	if len(r) <= n || n <= 1 {
@@ -65,10 +60,10 @@ func padRight(s string, n int) string {
 }
 
 type model struct {
-	input   textinput.Model // the title: the thought itself
-	detail  textinput.Model // optional extra text, revealed by the first Tab
-	shown   bool            // whether the detail field is on screen
-	onBody  bool            // focus is in the detail field
+	input   textinput.Model
+	detail  textinput.Model
+	shown   bool
+	onBody  bool
 	w, h    int
 	vault   string
 	dry     bool
@@ -82,10 +77,8 @@ func newModel(dry bool, title, vault string) *model {
 	m := &model{vault: vault, dry: dry, w: 64, h: 11}
 	m.input = newInput("what just happened?", title)
 	m.detail = newInput("add as much detail as you like", "")
-	// A thin bar keeps the detail row reading as part of the title, not a peer.
 	m.detail.Prompt = "▏ "
 	m.input.Focus()
-	// Only the field that owns the keys may draw a cursor.
 	m.detail.Blur()
 	m.style()
 	return m
@@ -100,8 +93,6 @@ func newInput(placeholder, value string) textinput.Model {
 	return in
 }
 
-// style paints both inputs. The focused field takes the accent prompt, so the
-// small box still says where the keys go.
 func (m *model) style() {
 	for _, field := range []struct {
 		in      *textinput.Model
@@ -124,7 +115,6 @@ func (m *model) style() {
 	}
 }
 
-// lift brightens one color, so a dimmed pane keeps its contrast.
 func lift(c color.Color) color.Color {
 	r, g, b, _ := c.RGBA()
 	up := func(v uint32) uint8 {
@@ -134,9 +124,6 @@ func lift(c color.Color) color.Color {
 	return lg.Color(fmt.Sprintf("#%02x%02x%02x", up(r), up(g), up(b)))
 }
 
-// light compensates for the dimming Rex applies to an unfocused block. Every
-// color the pane draws passes through here, so the whole frame dims and lifts as
-// one instead of some elements losing contrast before others.
 func (m *model) light(c color.Color) color.Color {
 	if !m.blurred {
 		return c
@@ -148,10 +135,6 @@ func (m *model) paint(c color.Color, s string) string {
 	return lg.NewStyle().Foreground(m.light(c)).Render(s)
 }
 
-// cardWidth is the text width the card draws to. It takes the pane's width (the
-// number is the chrome: two columns of padding, a border, and a column of padding
-// inside it), so the frame reaches both edges instead of leaving a strip of empty
-// pane to its right.
 func cardWidth(w int) int { return clamp(w-8, 26, 400) }
 
 func (m *model) layout() {
@@ -190,8 +173,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.submit()
 			return m, tea.Quit
 		case "tab":
-			// The first Tab adds the detail field and goes there. After that Tab
-			// swaps between the two fields.
 			if !m.shown {
 				m.shown = true
 				m.onBody = true
@@ -212,8 +193,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// focus puts the keys in one field and blurs the other, so the box never draws
-// two cursors at once.
 func (m *model) focus() {
 	if m.onBody {
 		m.input.Blur()
@@ -225,8 +204,6 @@ func (m *model) focus() {
 	m.style()
 }
 
-// submit writes the note. The title names the file; the detail becomes the rest
-// of the callout.
 func (m *model) submit() {
 	res, err := Append(m.vault, Entry{Title: m.input.Value(), Body: m.detail.Value()}, m.dry)
 	if err != nil {
@@ -240,18 +217,14 @@ func (m *model) submit() {
 func (m *model) View() tea.View {
 	v := tea.NewView(m.frame())
 	v.AltScreen = true
-	// Focus reporting is what lets a blurred pane lift its own colors.
 	v.ReportFocus = true
 	return v
 }
 
-// frame draws the pane. It paints no background and clips to the terminal, so
-// nothing of ours can sit at a different value than the pane around it.
 func (m *model) frame() string {
 	return lg.NewStyle().MaxWidth(m.w).MaxHeight(m.h).Render(m.card())
 }
 
-// destination previews the note path as the title is typed.
 func (m *model) destination(n int) string {
 	if strings.TrimSpace(m.input.Value()) == "" {
 		return fitMiddle(relPath(filepath.Join(m.vault, "0_inbox", fleetingTag))+"/", n)
@@ -263,8 +236,6 @@ func (m *model) destination(n int) string {
 	return fitMiddle(path, n)
 }
 
-// card is a rounded panel: title and count, the title input, the detail input
-// once it exists, the note type chip, where the note lands, and the keys.
 func (m *model) card() string {
 	inner := cardWidth(m.w)
 	count := fmt.Sprintf("%d", len([]rune(m.input.Value())))
@@ -282,12 +253,9 @@ func (m *model) card() string {
 		lines = append(lines, fit(m.detail.View(), inner))
 	}
 
-	// The capture carries one fixed type tag, so the chip reports it instead of
-	// asking. Topic tags are written later, while processing.
 	chip := lg.NewStyle().Background(m.light(chipBg)).Foreground(m.light(green)).
 		Render(" #" + fleetingTag + " ")
 
-	// The arrow costs two columns, so the path budget is the rest of the row.
 	where := m.paint(green, "→") + " " + m.paint(muted, m.destination(inner-2))
 	next := "tab detail"
 	if m.shown {
@@ -299,9 +267,6 @@ func (m *model) card() string {
 		hint = m.paint(amber, "a title is required")
 	}
 
-	// The keys, the note type, and the destination belong against the bottom
-	// border, so a pane taller than the text grows the gap in the middle instead
-	// of pushing them up.
 	for len(lines) < max(len(lines), m.h-2-4) {
 		lines = append(lines, "")
 	}
@@ -312,8 +277,6 @@ func (m *model) card() string {
 	return lg.NewStyle().Padding(0, 2).Render(box)
 }
 
-// runUI opens the capture box. render prints one frame instead, which is how a
-// design is judged without a terminal.
 func runUI(dry bool, title, vault string, render, blurred bool, width, height int) (*model, error) {
 	m := newModel(dry, title, vault)
 	m.w, m.h = width, height

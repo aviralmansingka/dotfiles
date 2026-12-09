@@ -1,23 +1,9 @@
--- leaf for Rex: read documents in a pane, ask an agent pane about a
--- selection, review diffs, and read aloud in a voice picked from the palette.
---
--- `leaf rex install` loads this from Rex's config (~/.config/rex/init.lua):
---
---   dofile("/path/to/plugins/leaf/init.lua").setup({ bin = { "/path/to/leaf" } })
---
--- Rex runs these actions on this machine even for a session on a remote
--- host; their pane and block calls go to the host. So a pane opened there
--- runs leaf there, installing it with cargo first when the host has none,
--- and commands reach a reader by being typed into its pane: F12, one line,
--- enter. Nothing here touches the files of the machine a document is on.
-
 local M = {}
 
 local SHELL = "com.superlogical.terminal.shell"
 local TERMINAL = "com.superlogical.terminal"
 local RECORD = "leaf/reader"
 local DIFF_RECORD = "leaf/diff"
--- Asks the agent pane about the selection, in a document or a diff.
 local ASK_KEY = "shift+cmd+a"
 local WAKE = "\27[24~"
 
@@ -30,7 +16,6 @@ local DEFAULT_PATH = table.concat({
   "/bin",
 }, ":")
 
--- Runs leaf on the host, installing it with cargo when it isn't there.
 local BOOTSTRAP = [[
 leaf=$(command -v leaf 2>/dev/null || true)
 [ -n "$leaf" ] || leaf="$HOME/.cargo/bin/leaf"
@@ -63,7 +48,6 @@ function M.setup(opts)
     return out
   end
 
-  -- The command for a pane: this machine's leaf, or the host's.
   local function pane_command(ctx, ...)
     if ctx.server == nil then return argv(...) end
     local out = { "sh", "-c", BOOTSTRAP, "leaf" }
@@ -80,8 +64,6 @@ function M.setup(opts)
     end))
   end
 
-  -- Where the program in front works, which is right for a reader too; or
-  -- else what the shell last reported.
   local function cwd(ctx)
     if ctx.block_id == nil then return nil end
     local info = rex.block.call(TERMINAL, "process", { block_id = ctx.block_id })
@@ -113,16 +95,11 @@ function M.setup(opts)
     if err ~= nil then error("leaf: couldn't open a pane: " .. tostring(err), 0) end
   end
 
-  -- Runs leaf in the pane the palette was called from: typed at its prompt,
-  -- or in place of the document it shows; beside it when it's busy. On a
-  -- remote host, a new pane beside, which can install leaf there first.
   local function place(ctx, label, ...)
     if ctx.server ~= nil or ctx.block_id == nil then
       open_pane(ctx, label, pane_command(ctx, ...), cwd(ctx))
       return
     end
-    -- Detached: closing a reader there reloads this config, which would
-    -- stop a command this action is still waiting on.
     local merged = { REX_SESSION = ctx.session_id or "" }
     for key, value in pairs(env) do merged[key] = value end
     local _, err = rex.exec.start(argv("rex", "place", ctx.block_id, label, "--", ...),
@@ -132,8 +109,6 @@ function M.setup(opts)
     end
   end
 
-  -- A picker floating over the window, like Rex's own; it closes when its
-  -- program exits.
   local function popover(ctx, label, command, dir)
     local options = { command = command }
     if dir ~= nil and dir ~= "" then options.cwd = dir end
@@ -145,24 +120,12 @@ function M.setup(opts)
     if err ~= nil then error("leaf: couldn't open the picker: " .. tostring(err), 0) end
   end
 
-  -- Asking in Rex's palette -------------------------------------------------
-  --
-  -- Rex 17 and later can ask a question in its own command palette
-  -- (`rex.ui.pick`). Pickers ask there, and fall back to leaf's popover when
-  -- no app can show the question or the Rex here is older. leaf prints the
-  -- rows as JSON. On a remote host the files and agents are the host's, so
-  -- those keep the popover, which runs leaf there.
-
-  -- Reasons a prompt couldn't be shown, for which leaf's own picker stands in.
   local FALL_BACK = { unsupported = true, failed = true }
 
-  -- Whether this Rex has palette prompts at all, checked before listing
-  -- anything slow, so an older Rex goes straight to leaf's picker.
   local function can_ask()
     return type(rex.ui) == "table" and type(rex.ui.pick) == "function"
   end
 
-  -- The answer; or nil and a reason, `fallback` when leaf's picker should ask.
   local function ask(spec)
     if not can_ask() then return nil, "fallback" end
     local answer, reason, detail = rex.ui.pick(spec)
@@ -174,11 +137,9 @@ function M.setup(opts)
     if reason == "busy" then
       error("leaf: Rex is already asking something else. Answer or close that, then try again.", 0)
     end
-    -- cancelled, timeout, or no app connected to answer: nothing to do.
     return nil, reason
   end
 
-  -- What leaf prints as JSON for `...`, or nil and why it couldn't.
   local function leaf_json(...)
     local result = rex.exec(argv(...), { env = env, timeout = 15 })
     if result == nil then return nil, "leaf didn't start" end
@@ -193,8 +154,6 @@ function M.setup(opts)
     return value
   end
 
-  -- Asks with the rows `leaf <command> --list` prints; `fallback` when the
-  -- palette can't ask or the list didn't come, so leaf's picker still opens.
   local function ask_from(command, spec)
     if not can_ask() then return nil, "fallback" end
     local items, err = leaf_json(command, "--list")
@@ -206,10 +165,6 @@ function M.setup(opts)
     return ask(spec)
   end
 
-  -- Browses for a document in the palette, from `dir`: folders open in place,
-  -- and a path or link can be typed. The target; or nil and a reason.
-  -- A first listing that fails (the pane's folder is gone, say) hands over to
-  -- leaf's home screen; a later one keeps the folder shown and says why.
   local function pick_document(dir)
     if not can_ask() then return nil, "fallback" end
     local listing, err = leaf_json("open", "--list", dir, "--recent")
@@ -248,10 +203,6 @@ function M.setup(opts)
     end
   end
 
-  -- Readers -----------------------------------------------------------------
-
-  -- A pane shows a leaf document (or, with `diffs`, a diff) while the record
-  -- leaf left is owned by the process in front.
   local function reader_in(block_id, diffs)
     local status = rex.block.call(TERMINAL, "program_status", { block_id = block_id })
     if type(status) ~= "table" or type(status.records) ~= "table" then return nil end
@@ -268,7 +219,6 @@ function M.setup(opts)
     return { block_id = block_id }
   end
 
-  -- The focused pane when it is a reader, or else the first reader in the session.
   local function find_reader(ctx, diffs)
     if ctx.block_id ~= nil then
       local here = reader_in(ctx.block_id, diffs)
@@ -302,8 +252,6 @@ function M.setup(opts)
     rex.session.focus_block{ block_id = block_id }
   end
 
-  -- Opening -----------------------------------------------------------------
-
   rex.action{
     name = "leaf_browser",
     title = "Leaf: Open Browser",
@@ -334,8 +282,6 @@ function M.setup(opts)
     args = { target = "string?" },
     run = function(ctx, args)
       local target = args.target or ""
-      -- Nothing named: browse in Rex's palette; or leaf's home screen, in
-      -- this pane (beside it when busy), when the palette can't ask.
       if target == "" then
         if ctx.server == nil then
           local picked, reason = pick_document(cwd(ctx) or os.getenv("HOME") or "/")
@@ -477,12 +423,6 @@ function M.setup(opts)
     end,
   }
 
-  -- While a document or a diff is open --------------------------------------------
-  --
-  -- Rex can't hide an action per pane, so these are only defined while leaf
-  -- shows something on this machine: leaf reloads Rex's config when what's
-  -- open changes, and this asks it what that is ("document diff", or "idle").
-
   local function open_kinds()
     local result = rex.exec(argv("rex", "state"), { env = env, timeout = 5 })
     local kinds = {}
@@ -494,10 +434,6 @@ function M.setup(opts)
 
   local open = open_kinds()
 
-  -- Rex's palette has no checkbox, so the title says whether the page is
-  -- drawn edge to edge. `leaf browser bar toggle` saves the choice, every
-  -- open browser pane picks it up, and leaf reloads this config so the
-  -- title follows. Off unless leaf says it's on.
   local minimal_bar = open.minimal == true
   rex.action{
     name = "leaf_browser_bar",
@@ -509,8 +445,6 @@ function M.setup(opts)
     category = "Leaf",
     keywords = "leaf browser address bar url chrome toolbar hide hover minimal compact omnibox",
     run = function()
-      -- Detached: switching reloads this config, which would stop a command
-      -- this action is still waiting on.
       local _, err = rex.exec.start(argv("browser", "bar", "toggle"), { env = env, detach = true })
       if err ~= nil then
         error("leaf: couldn't switch the address bar (" .. tostring(err) .. "). It is unchanged.", 0)
@@ -542,8 +476,6 @@ function M.setup(opts)
   end
 
   local function reading_actions()
-
-  -- Reading aloud -------------------------------------------------------------
 
   local function reader_action(spec)
     rex.action{
@@ -588,7 +520,6 @@ function M.setup(opts)
           title = "Read aloud in",
           placeholder = "Search by name, language or gender",
         })
-        -- The reader switches, and saves it as the default.
         if picked ~= nil then tell(reader, "voice " .. picked) return end
         if reason ~= "fallback" then return end
       end
@@ -596,17 +527,10 @@ function M.setup(opts)
     end,
   }
 
-  end -- reading_actions
+  end
 
   if open.document then reading_actions() end
 
-  -- The look ------------------------------------------------------------------
-  --
-  -- Rex's palette has no checkbox, so the title says whether the dither UI
-  -- is on. `leaf ui toggle` saves the choice, every open leaf picks it up,
-  -- and leaf reloads this config so the title follows.
-
-  -- Off unless leaf says it's on: the classic look is the default.
   local dither = open.dither == true
   rex.action{
     name = "leaf_ui",
@@ -618,8 +542,6 @@ function M.setup(opts)
     category = "Leaf",
     keywords = "leaf dither ui look style classic old toggle appearance theme on off",
     run = function()
-      -- Detached: switching reloads this config, which would stop a command
-      -- this action is still waiting on.
       local _, err = rex.exec.start(argv("ui", "toggle"), { env = env, detach = true })
       if err ~= nil then
         error("leaf: couldn't switch the look (" .. tostring(err) .. "). It is unchanged.", 0)

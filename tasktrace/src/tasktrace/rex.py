@@ -1,14 +1,3 @@
-"""Bridge over `rex events --json`.
-
-`rex events` writes one JSON object per line, either a server level event or a
-`session_event` wrapping the session's own event.  The bridge keeps block
-lifecycle changes (a block appearing, closing, changing hands or state) and
-drops the client connect/disconnect noise that would otherwise swamp the trace.
-
-The bridge is also usable as a replay filter (`tasktrace rex --stdin < capture`),
-which is how the recorded sample is produced without a live server.
-"""
-
 from __future__ import annotations
 
 import json
@@ -33,7 +22,6 @@ BLOCK_EVENTS = frozenset(
 
 SESSION_EVENTS = frozenset({"session_created", "session_removed", "session_closed"})
 
-# Detail keys worth carrying over from the rex payload, in output order.
 PASSTHROUGH = ("block_id", "reason", "owner", "previous", "title", "name", "status", "kind")
 
 
@@ -54,7 +42,6 @@ def _detail(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def event_from_rex(line: str, *, idle_s: float | None = None) -> Event | None:
-    """Map one rex event line to a span event, or None when it is noise."""
     line = line.strip()
     if not line:
         return None
@@ -76,7 +63,6 @@ def event_from_rex(line: str, *, idle_s: float | None = None) -> Event | None:
             return None
         detail = {"rex_type": rex_type, "session": _short(payload.get("session_id"))}
         detail.update(_detail(inner_payload))
-        # A custom event names itself in payload.name; keep it addressable.
         return build(
             {
                 "kind": "rex",
@@ -109,7 +95,6 @@ def events_from_lines(lines: Iterable[str], *, idle_s: float | None = None) -> I
 
 
 def bridge(argv: list[str], *, idle_s: float | None = None) -> Iterator[Event]:
-    """Run `rex events --json` and yield span events until rex exits."""
     import subprocess
 
     process = subprocess.Popen(

@@ -48,16 +48,12 @@ import {
 	truncateLines,
 } from "./tuicr-core.mjs";
 
-// ── selectWrapper / resolveSkillDir ──
-
 assert.equal(selectWrapper({ TMUX: "/tmp/x", HOME: "/h" }), "tuicr-wrapper.sh");
 assert.equal(selectWrapper({ CMUX_WORKSPACE_ID: "w", TMUX: "/tmp/x", HOME: "/h" }), "tuicr-wrapper-cmux.sh");
 assert.equal(selectWrapper({ ZELLIJ: "0", HOME: "/h" }), "tuicr-wrapper-zellij.sh");
 assert.equal(selectWrapper({ HOME: "/h" }), null);
 assert.equal(resolveSkillDir({ TUICR_SKILL_DIR: "/custom", HOME: "/h" }), "/custom");
 assert.equal(resolveSkillDir({ HOME: "/h" }), "/h/.agents/skills/tuicr");
-
-// ── scope / wrapper args ──
 
 assert.deepEqual(scopeToTuicrArgs("working-tree"), ["-w"]);
 assert.deepEqual(scopeToTuicrArgs("revset", "main..@-"), ["-r", "main..@-"]);
@@ -74,10 +70,6 @@ assert.deepEqual(buildWrapperArgs({ repo: "/repo", tuicrArgs: ["pr", "272"] }), 
 	"272",
 ]);
 
-// ── /tuicr command grammar ──
-
-// A bare call carries no scope: the default target resolution (open PR of
-// the current branch, else the working tree) applies.
 assert.deepEqual(parseTuicrCommandArgs(""), { action: "open" });
 assert.deepEqual(parseTuicrCommandArgs("open"), { action: "open" });
 assert.deepEqual(parseTuicrCommandArgs("open pr 272"), {
@@ -109,9 +101,6 @@ assert.throws(() => parseTuicrCommandArgs("open pr abc"), /positive PR number/);
 assert.throws(() => parseTuicrCommandArgs("open -r"), /-r <revset>/);
 assert.throws(() => parseTuicrCommandArgs("open --bogus"), /Unknown \/tuicr argument/);
 
-// ── review subagent task and launch result (the subagent owns the pane) ──
-
-// Launch task: the subagent opens the pane in its OWN tab, never attachOnly.
 const taskLaunchPr = buildReviewSubagentTask({
 	repo: "/repo", slug: null, target: { type: "pr", pr: 272 },
 });
@@ -123,7 +112,6 @@ assert.match(taskLaunchPr, /Do not pass attachOnly/);
 assert.doesNotMatch(taskLaunchPr, /attachOnly true/);
 assert.match(taskLaunchPr, /tuicr_reply/);
 assert.match(taskLaunchPr, /merge or review later/);
-// The sweep and final-steer contracts are kept.
 assert.match(taskLaunchPr, /existed before the watcher attached/);
 assert.match(taskLaunchPr, /tuicr review comments --session <slug> --repo <repo>/);
 assert.match(taskLaunchPr, /no pi-agent reply/);
@@ -141,8 +129,6 @@ const taskLaunchWt = buildReviewSubagentTask({
 assert.match(taskLaunchWt, /the working tree/);
 assert.match(taskLaunchWt, /scope "working-tree"/);
 
-// Attach task (session already active): sessionSlug + attachOnly, never a
-// second pane.
 const taskAttach = buildReviewSubagentTask({
 	repo: "/repo", slug: "gh:o/r/pr/272", target: { type: "pr", pr: 272 },
 });
@@ -157,7 +143,6 @@ const taskAttachSlug = buildReviewSubagentTask({
 assert.match(taskAttachSlug, /active tuicr session s1 in \/repo/);
 assert.doesNotMatch(taskAttachSlug, /\(session s1\)/);
 
-// Target validation happens on the task path too.
 assert.throws(
 	() => buildReviewSubagentTask({ repo: "/repo", slug: null, target: { type: "pr" } }),
 	/pr is required/,
@@ -190,8 +175,6 @@ assert.deepEqual(buildWrapperArgs({ repo: "/repo", tuicrArgs: ["-w"] }), [
 ]);
 assert.throws(() => buildWrapperArgs({ repo: "", tuicrArgs: [] }), /repo is required/);
 
-// ── session list / picking ──
-
 const sessions = parseSessionList(
 	JSON.stringify([
 		{ slug: "a", active: false },
@@ -207,8 +190,6 @@ assert.equal(pickSession([{ slug: "only", active: true }]).status, "ok");
 assert.equal(pickSession([{ slug: "only", active: false }]).status, "none");
 assert.throws(() => parseSessionList('{"sessions":[]}'), /Unexpected/);
 
-// ── comment keys / diffing ──
-
 const c1 = { id: 1, path: "a.ts", start_line: 3, comment_type: "issue", content: "fix" };
 const c2 = { id: 2, path: "b.ts", comment_type: "note", content: "why?" };
 assert.equal(commentKey(c1), "1");
@@ -217,18 +198,13 @@ const seen = collectSeenKeys([c1]);
 assert.deepEqual(newComments(seen, [c1, c2]), [c2]);
 assert.deepEqual(newComments(seen, [c1]), []);
 
-// composite keys stay stable across identical re-emissions
 const composite = { path: "x", start_line: 1, end_line: 2, content: "y" };
 assert.deepEqual(newComments(collectSeenKeys([composite]), [composite]), []);
-
-// ── payload parsing ──
 
 assert.deepEqual(parseCommentPayload("[]"), []);
 assert.deepEqual(parseCommentPayload(JSON.stringify([c1])), [c1]);
 assert.deepEqual(parseCommentPayload(JSON.stringify({ comments: [c2] })), [c2]);
 assert.throws(() => parseCommentPayload('{"nope":1}'), /Unexpected/);
-
-// ── batch coalescing ──
 
 assert.equal(shouldDeliverBatch({ pendingCount: 0, lastDeliveredAt: null, now: 0, coalesceMs: 1000 }), false);
 assert.equal(shouldDeliverBatch({ pendingCount: 2, lastDeliveredAt: null, now: 0, coalesceMs: 1000 }), true);
@@ -240,8 +216,6 @@ assert.equal(
 	shouldDeliverBatch({ pendingCount: 2, lastDeliveredAt: 1000, now: 2000, coalesceMs: 1000 }),
 	true,
 );
-
-// ── formatting ──
 
 assert.equal(
 	formatCommentLine({
@@ -280,8 +254,6 @@ assert.match(launchAttached, /Attached to active tuicr review session s/);
 const launchNew = formatLaunchResult({ repo: "/r", slug: null, attached: false, pending: true });
 assert.match(launchNew, /did not block/);
 assert.match(launchNew, /still being resolved/);
-
-// ── reply CLI flow: no subprocess or live review required ──
 
 const reply = { message: "\nFixed the empty case.\n\nFull explanation here.", file: "src/main.rs", line: 42, replyTo: "user-1" };
 const userComment = { id: "user-1", author: "user", path: "src/main.rs", start_line: 42, content: "Handle empty input" };
@@ -342,7 +314,6 @@ assert.deepEqual(buildReplyArgs({ repo: "/r", slug: "s", file: "src/main.rs", me
 for (const [sessions, expected] of [
 	[[], /No active tuicr session/],
 	[[{ slug: "stale", active: false }], /No active tuicr session/],
-	// The ambiguity error lists the active slugs so the caller can pick one.
 	[
 		[{ slug: "a", active: true }, { slug: "b", active: true }],
 		/Multiple active tuicr sessions under \/cwd:\n  a\n  b\nPass sessionSlug to choose one\./,
@@ -378,7 +349,6 @@ const failed = await postTuicrReply(reply, { cwd: "/cwd", execFile: errorCli.exe
 assert.equal(failed.isError, true);
 assert.equal(failed.content[0].text, "error: session is read-only\nMore details");
 
-// ── compact renderCall/renderResult snapshots, including theme tokens ──
 const theme = { fg: (color, text) => `<${color}>${text}</${color}>` };
 assert.equal(formatReplyCall(reply, theme),
 	"<toolTitle>◇ tuicr_reply</toolTitle>\n └─ <toolTitle>✎</toolTitle> <dim>re: src/main.rs:42 — </dim><toolTitle>Fixed the empty case.</toolTitle>");
@@ -389,8 +359,6 @@ assert.equal(formatReplyCall({}, theme),
 	"<toolTitle>◇ tuicr_reply</toolTitle>\n └─ <toolTitle>✎</toolTitle> <dim>re: review comments — </dim><toolTitle></toolTitle>");
 assert.equal(formatReplyResult({ content: [], details: {} }, theme), "<dim> └─ posting reply…</dim>");
 
-// ── firstNonEmptyLine (#246: transcript shows only the leading line) ──
-
 assert.equal(firstNonEmptyLine("Re: src/main.rs:42\n\nFull body."), "Re: src/main.rs:42");
 assert.equal(firstNonEmptyLine("\n \n\ttab-indented lead"), "tab-indented lead");
 assert.equal(firstNonEmptyLine("  padded  "), "padded");
@@ -399,23 +367,14 @@ assert.equal(firstNonEmptyLine(null), "");
 assert.equal(firstNonEmptyLine(undefined), "");
 assert.equal(firstNonEmptyLine("\n \n"), "");
 
-// ── reply-loop prevention (#246): own replies never steer back ──
-
-// author filter alone excludes the agent's own comments
 const ownAuthored = { id: "a1", author: "pi-agent", path: "a.ts", content: "Re: answer" };
 assert.deepEqual(newComments(new Set(), [ownAuthored]), []);
-// v0.24 omits authors: the tracked reply id excludes the round trip
 const ownUnattributed = { id: "a2", path: "a.ts", content: "Re: answer" };
 assert.deepEqual(newComments(new Set(), [ownUnattributed], new Set(["a2"])), []);
-// unknown id + no author is treated as a user comment
 assert.deepEqual(newComments(new Set(), [ownUnattributed]), [ownUnattributed]);
-// a user comment keeps flowing even while a reply is tracked
 const userFlow = { id: "u9", author: "user", path: "a.ts", content: "next" };
 assert.deepEqual(newComments(new Set(), [ownUnattributed, userFlow], new Set(["a2"])), [userFlow]);
-// both exclusion layers compose with the seen baseline
 assert.deepEqual(newComments(collectSeenKeys([userFlow]), [ownAuthored, ownUnattributed, userFlow], new Set(["a2"])), []);
-
-// ── target classification (#289) ──
 
 assert.equal(classifyReviewRequest({}), "default");
 assert.equal(classifyReviewRequest({ scope: undefined }), "default");
@@ -425,10 +384,8 @@ assert.equal(classifyReviewRequest({ scope: "revset", revset: "main..@-" }), "re
 assert.equal(classifyReviewRequest({ scope: "working-tree" }), "working-tree");
 assert.throws(() => classifyReviewRequest({ scope: "staged" }), /Unknown scope/);
 
-// ── PR slug suffix parsing (#289: no prefix confusion) ──
-
 assert.equal(prSessionNumber("gh:owner/repo/pr/287"), 287);
-assert.equal(prSessionNumber("gh:owner/repo/pr/28"), 28); // no prefix confusion with 287
+assert.equal(prSessionNumber("gh:owner/repo/pr/28"), 28);
 assert.equal(prSessionNumber("gh:owner/repo/pr/287/extra"), null);
 assert.equal(prSessionNumber("slug@x/commits/1..1"), null);
 assert.equal(prSessionNumber(null), null);
@@ -441,37 +398,26 @@ assert.deepEqual(
 	["a", "c"],
 );
 
-// ── resolveTargetSession (#289): the requested target is always honored ──
-// Consolidated API: ours (name + status shape) carrying main's decision
-// matrix — attach / launch / error, never any-active attach.
-
 const s288 = { slug: "gh:owner/repo/pr/288", active: true, kind: "pr" };
 const s287 = { slug: "gh:owner/repo/pr/287", active: true, kind: "pr" };
 const repo = "/repo";
 
-// THE INCIDENT: an explicit PR never attaches to an unrelated active
-// session — no match launches a pane for the requested PR instead.
 assert.deepEqual(
 	resolveTargetSession({ scope: "pr", pr: 287 }, { repo, sessions: [s288] }),
 	{ status: "launch", target: { type: "pr", pr: 287 } },
 );
-// An explicit working-tree review launches even while a session is active.
 assert.deepEqual(
 	resolveTargetSession({ scope: "working-tree" }, { repo, sessions: [s288] }),
 	{ status: "launch", target: { type: "working-tree" } },
 );
-// A matching PR session is attached to.
 assert.deepEqual(
 	resolveTargetSession({ scope: "pr", pr: 288 }, { repo, sessions: [s288] }),
 	{ status: "ok", session: s288, target: { type: "pr", pr: 288 } },
 );
-// An explicit revset always launches a new pane — never a suffix attach.
 assert.deepEqual(
 	resolveTargetSession({ scope: "revset", revset: "main..@-" }, { repo, sessions: [s288] }),
 	{ status: "launch", target: { type: "revset", revset: "main..@-" } },
 );
-// An explicit slug attaches to exactly that session — active or not — and
-// keys the review by its PR when the slug encodes one.
 assert.deepEqual(
 	resolveTargetSession({ sessionSlug: "s1" }, { repo, sessions: [{ slug: "s1", active: false }] }),
 	{ status: "ok", session: { slug: "s1", active: false }, target: { type: "slug", slug: "s1" } },
@@ -484,7 +430,6 @@ assert.match(
 	resolveTargetSession({ sessionSlug: "zz" }, { repo, sessions: [s288] }).message,
 	/No tuicr session named zz under \/repo.*tuicr review list --repo \/repo/s,
 );
-// Two active sessions for the same PR cannot be told apart.
 assert.equal(
 	resolveTargetSession({ scope: "pr", pr: 288 }, {
 		repo,
@@ -500,8 +445,6 @@ assert.match(
 	/Multiple active tuicr sessions for PR 288[\s\S]*gh:o2\/r2\/pr\/288[\s\S]*sessionSlug/,
 );
 
-// Bare default rules (injected git/gh results).
-// Exactly one open PR → that PR, match-or-launch.
 assert.deepEqual(
 	resolveTargetSession({}, {
 		repo, sessions: [s288], currentBranch: "fix/a", openPrs: [{ number: 288, title: "t" }],
@@ -514,17 +457,14 @@ assert.deepEqual(
 	}),
 	{ status: "launch", target: { type: "pr", pr: 287 } },
 );
-// Zero open PRs → working-tree review, never the unrelated active session.
 assert.deepEqual(
 	resolveTargetSession({}, { repo, sessions: [s288], currentBranch: "main", openPrs: [] }),
 	{ status: "launch", target: { type: "working-tree" } },
 );
-// Detached HEAD (no branch) → working-tree review.
 assert.deepEqual(
 	resolveTargetSession({}, { repo, sessions: [], currentBranch: "", openPrs: [] }),
 	{ status: "launch", target: { type: "working-tree" } },
 );
-// Several open PRs → error listing them, asking for pr explicitly.
 const several = resolveTargetSession({}, {
 	repo,
 	sessions: [],
@@ -540,20 +480,15 @@ assert.match(several.message, /#287 chore: remove historical docs/);
 assert.match(several.message, /#288 fix\(agents\): \/simple/);
 assert.match(several.message, /Pass pr explicitly/);
 
-// Invalid combos throw before any decision.
 assert.throws(() => resolveTargetSession({ scope: "pr" }, { repo }), /pr is required/);
 assert.throws(() => resolveTargetSession({ scope: "revset" }, { repo }), /revset is required/);
 assert.throws(() => resolveTargetSession({ scope: "staged" }, { repo }), /Unknown scope/);
-
-// ── keys and deterministic subagent names (one reviewer per target) ──
 
 assert.equal(reviewTargetKey({ type: "pr", pr: 287 }, repo), "pr:287");
 assert.equal(reviewTargetKey({ type: "revset", revset: "main..@-" }, repo), "rev:main..@-");
 assert.equal(reviewTargetKey({ type: "working-tree" }, "/home/u/dotfiles"), "wt:/home/u/dotfiles");
 assert.equal(reviewTargetKey({ type: "slug", slug: "s1" }, repo), "slug:s1");
 assert.equal(reviewerSubagentName({ type: "pr", pr: 287 }, repo), "tuicr-review-pr-287");
-// Non-alphanumeric runs collapse to a single dash (lossy but deterministic;
-// collisions are uniquified upstream by interactive-subagents).
 assert.equal(reviewerSubagentName({ type: "revset", revset: "main..@-" }, repo), "tuicr-review-rev-main");
 assert.equal(reviewerSubagentName({ type: "revset", revset: "main..HEAD" }, repo), "tuicr-review-rev-main-HEAD");
 assert.equal(reviewerSubagentName({ type: "working-tree" }, "/home/u/dotfiles"), "tuicr-review-wt-dotfiles");
@@ -561,8 +496,6 @@ assert.equal(
 	reviewerSubagentName({ type: "slug", slug: "gh:o/r/pr/288" }, repo),
 	"tuicr-review-slug-gh-o-r-pr-288",
 );
-// Same target → same key (duplicate refused); different targets → different
-// keys (concurrent reviewers).
 assert.equal(
 	reviewTargetKey({ type: "pr", pr: 287 }, repo),
 	reviewTargetKey({ type: "pr", pr: 287 }, "/other"),
@@ -584,9 +517,6 @@ assert.deepEqual(targetToScopeArgs({ type: "revset", revset: "main..@-" }), ["-r
 assert.deepEqual(targetToScopeArgs({ type: "working-tree" }), ["-w"]);
 assert.throws(() => targetToScopeArgs({ type: "staged" }), /Unknown review target type/);
 
-// ── watcher ambiguity resolution by target (#289) ──
-
-// A PR target resolves by slug suffix even with several sessions active.
 assert.deepEqual(
 	resolveLaunchedSession({
 		sessions: [s288, s287],
@@ -595,12 +525,10 @@ assert.deepEqual(
 	}),
 	{ status: "ok", session: s287 },
 );
-// No matching PR session yet → wait (the pane may still be launching).
 assert.equal(
 	resolveLaunchedSession({ sessions: [s288], baselineSlugs: [], pr: 287 }).status,
 	"wait",
 );
-// Several matching PR sessions → ambiguous.
 assert.equal(
 	resolveLaunchedSession({
 		sessions: [{ slug: "gh:a/r/pr/288", active: true }, { slug: "gh:b/r/pr/288", active: true }],
@@ -608,8 +536,6 @@ assert.equal(
 	}).status,
 	"ambiguous",
 );
-// A non-PR launch owns the session that appeared after it, not one that was
-// already active.
 assert.deepEqual(
 	resolveLaunchedSession({
 		sessions: [s288, { slug: "new@x/commits/1..1", active: true }],
@@ -617,12 +543,10 @@ assert.deepEqual(
 	}),
 	{ status: "ok", session: { slug: "new@x/commits/1..1", active: true } },
 );
-// Nothing new yet → wait.
 assert.equal(
 	resolveLaunchedSession({ sessions: [s288], baselineSlugs: ["gh:owner/repo/pr/288"] }).status,
 	"wait",
 );
-// Several new sessions → ambiguous.
 assert.equal(
 	resolveLaunchedSession({
 		sessions: [{ slug: "n1", active: true }, { slug: "n2", active: true }],
@@ -631,17 +555,7 @@ assert.equal(
 	"ambiguous",
 );
 
-// ── extension behavior: jiti + fake tuicr/git binaries + stubbed peers ──
-// House pattern (mermaid style): the tuicr/gh/git CLIs never run
-// for real — fake binaries land on PATH before the extension imports, the
-// wrapper script is a stub under TUICR_SKILL_DIR, and every scenario stages
-// the comment/session fixtures the fake CLI serves. No network, no panes.
-
 const require = createRequire(import.meta.url);
-// Same contract as the sibling suites (test-lib/jiti.mjs): re-derive
-// NODE_PATH from the resolved jiti root so typebox resolves when jiti comes
-// from pi's managed install — the tuicr extension and the shared keep-open
-// module both need typebox on NODE_PATH.
 const { jitiPath, nodePath } = resolveJiti();
 process.env.NODE_PATH = nodePath;
 require("node:module").Module._initPaths();
@@ -657,8 +571,6 @@ mkdirSync(skillDir);
 mkdirSync(stateDir);
 mkdirSync(repoDir);
 
-// fake tuicr CLI: serves staged session/comment JSON, logs every call,
-// switches to the post-launch list once the wrapper marks its launch
 writeFileSync(join(binDir, "tuicr"), `#!/usr/bin/env node
 const fs = require("node:fs");
 const path = require("node:path");
@@ -681,8 +593,6 @@ if (sub === "list") {
 `);
 chmodSync(join(binDir, "tuicr"), 0o755);
 
-// fake git: rev-parse --show-toplevel echoes the -C directory;
-// branch --show-current serves the staged branch (empty = detached)
 writeFileSync(join(binDir, "git"), `#!/bin/sh
 root=""
 cmd=""
@@ -702,7 +612,6 @@ esac
 `);
 chmodSync(join(binDir, "git"), 0o755);
 
-// fake gh: pr list serves the staged open-PR JSON, logs every call
 writeFileSync(join(binDir, "gh"), `#!/usr/bin/env node
 const fs = require("node:fs");
 const path = require("node:path");
@@ -719,7 +628,6 @@ if (args[0] === "pr" && args[1] === "list") {
 `);
 chmodSync(join(binDir, "gh"), 0o755);
 
-// fake wrapper script: logs its argv and marks the launch (never a real pane)
 writeFileSync(join(skillDir, "tuicr-wrapper.sh"), `#!/bin/sh
 printf '%s\\n' "$*" >> "$TUICR_FAKE_DIR/wrapper.log"
 : > "$TUICR_FAKE_DIR/launched"
@@ -750,8 +658,7 @@ const savedEnv = { ...process.env };
 process.env.PATH = `${binDir}:${process.env.PATH}`;
 process.env.TUICR_SKILL_DIR = skillDir;
 process.env.TUICR_FAKE_DIR = stateDir;
-process.env.TMUX = "/tmp/fake-tmux,1,0"; // selects the (fake) tmux wrapper
-// ms-scale timers so the watcher loop is deterministic and fast
+process.env.TMUX = "/tmp/fake-tmux,1,0";
 process.env.TUICR_BG_POLL_MS = "20";
 process.env.TUICR_BG_COALESCE_MS = "40";
 process.env.TUICR_BG_LAUNCH_WAIT_MS = "90";
@@ -764,8 +671,6 @@ function restoreEnv() {
 }
 
 try {
-	// moduleCache:false → every loadExtension() re-evaluates tuicr.ts, which
-	// the keep-open composition scenarios need (fresh publish per load).
 	const jitiOpts = {
 		moduleCache: false,
 		alias: {
@@ -844,7 +749,6 @@ try {
 		return { tools, commands, renderers, handlers, sent, notifications, ui, pi, ctx };
 	}
 
-	// interactive-subagents seam: spawn + liveness, fully controlled by the test
 	const isas = { running: false, spawned: [] };
 	globalThis.__pi_interactive_subagents = {
 		isSubagentRunning: () => isas.running,
@@ -863,11 +767,6 @@ try {
 	assert.ok(tuicrTool && reviewTool && replyTool, "registers the three tuicr tools");
 	assert.ok(harness.commands.has("tuicr"), "registers the /tuicr command");
 
-	// ── T2 through tuicr_review: the subagent owns the pane (#289) ──
-
-	// THE INCIDENT: pr:287 while PR-288's session is the only active one →
-	// the parent opens NO pane and attaches to NOTHING; the reviewer subagent
-	// gets a launch task for PR 287 and opens the pane in its own tab.
 	stage({ listInitial: [s288] });
 	const wrongPr = await reviewTool.execute("t-wrong-pr", { repo: repoDir, scope: "pr", pr: 287 }, undefined, undefined, harness.ctx);
 	assert.equal(wrongPr.isError, undefined);
@@ -887,7 +786,6 @@ try {
 	assert.match(wrongPr.content[0].text, /opens the tuicr pane inside its own tab/);
 	assert.equal(keepOpenCount(), 0, "the review flow leaves the parent watcher-free");
 
-	// pr:287 with both PR sessions active → attaches to the RIGHT one
 	stage({ listInitial: [s287, s288] });
 	const rightPr = await reviewTool.execute("t-right-pr", { repo: repoDir, scope: "pr", pr: 287 }, undefined, undefined, harness.ctx);
 	assert.equal(rightPr.isError, undefined);
@@ -900,7 +798,6 @@ try {
 	assert.match(isas.spawned[1].task, /attachOnly true/);
 	assert.deepEqual(wrapperCalls(), [], "attach never launches a wrapper");
 
-	// duplicate-reviewer refusal is per TARGET; a different target runs concurrently
 	isas.running = true;
 	const duplicate = await reviewTool.execute("t-dup", { repo: repoDir, scope: "pr", pr: 287 }, undefined, undefined, harness.ctx);
 	assert.equal(duplicate.isError, true);
@@ -916,7 +813,6 @@ try {
 	assert.equal(resumed.isError, undefined);
 	assert.equal(isas.spawned.length, 4, "a finished reviewer no longer blocks the same target");
 
-	// explicit revset always launches — even with an active session present
 	stage({ listInitial: [s288] });
 	const revsetLaunch = await reviewTool.execute("t-revset", { repo: repoDir, scope: "revset", revset: "main..@-" }, undefined, undefined, harness.ctx);
 	assert.equal(revsetLaunch.isError, undefined);
@@ -926,14 +822,12 @@ try {
 	assert.match(isas.spawned[4].task, /commit range main\.\.@-/);
 	assert.deepEqual(wrapperCalls(), [], "the review flow leaves wrapper launches to the subagent");
 
-	// invalid scope fails fast — even with an active session to attach to
 	stage({ listInitial: [s288] });
 	const badScope = await reviewTool.execute("t-bad-scope", { repo: repoDir, scope: "pr" }, undefined, undefined, harness.ctx);
 	assert.equal(badScope.isError, true);
 	assert.match(badScope.content[0].text, /pr is required/);
 	assert.equal(isas.spawned.length, 5, "an invalid scope spawns no reviewer");
 
-	// an explicit missing slug errors, and an explicit slug attaches active-or-not
 	stage({ listInitial: [s288] });
 	const slugMissing = await reviewTool.execute("t-slug-missing", { repo: repoDir, sessionSlug: "zz" }, undefined, undefined, harness.ctx);
 	assert.equal(slugMissing.isError, true);
@@ -946,7 +840,6 @@ try {
 	assert.equal(isas.spawned[5].name, "tuicr-review-slug-s1");
 	assert.match(isas.spawned[5].task, /sessionSlug "s1"/);
 
-	// bare call with several open PRs → error listing them, asking for pr
 	stage({ listInitial: [], branch: "fix/a", openPrs: [
 		{ number: 287, title: "chore: remove historical docs" },
 		{ number: 288, title: "fix(agents): /simple" },
@@ -958,7 +851,6 @@ try {
 	assert.match(severalPrs.content[0].text, /Pass pr explicitly/);
 	assert.deepEqual(ghCalls().at(-1), ["pr", "list", "--head", "fix/a", "--state", "open", "--json", "number,title"]);
 
-	// bare call with exactly one open PR matching an active session → attach
 	stage({ listInitial: [s288], branch: "fix/a", openPrs: [{ number: 288, title: "t" }] });
 	const defaultAttach = await reviewTool.execute("t-default-attach", { repo: repoDir }, undefined, undefined, harness.ctx);
 	assert.equal(defaultAttach.isError, undefined);
@@ -967,9 +859,6 @@ try {
 	assert.equal(isas.spawned.length, 7);
 	assert.equal(isas.spawned[6].name, "tuicr-review-pr-288");
 
-	// ── T2 through the plain tuicr tool: parent launches, resolves by target ──
-
-	// attachOnly never opens a pane; the refusal names the requested target
 	stage({ listInitial: [s288] });
 	const attachFail = await tuicrTool.execute("t-attach-fail", { repo: repoDir, attachOnly: true, scope: "pr", pr: 287 }, undefined, undefined, harness.ctx);
 	assert.equal(attachFail.isError, true);
@@ -977,13 +866,9 @@ try {
 	assert.match(attachFail.content[0].text, /do not launch one/);
 	assert.deepEqual(wrapperCalls(), []);
 
-	// pr:287 while PR-288 is active: the parent launches a pane for PR 287
-	// and the watcher resolves THAT session by slug suffix — never PR-288's
 	stage({ listInitial: [s288], listAfter: [s288, s287] });
 	const prLaunch = await tuicrTool.execute("t-pr-launch", { repo: repoDir, scope: "pr", pr: 287 }, undefined, undefined, harness.ctx);
 	assert.equal(prLaunch.isError, undefined);
-	// The wrapper spawns detached, so its log line lands asynchronously —
-	// bounded poll before asserting (slow-host race, seen on macOS).
 	await until(() => wrapperCalls().length >= 1, "wrapper launch for the explicit pr target");
 	assert.deepEqual(wrapperCalls(), [`${repoDir} -- pr 287`], "wrapper receives the repo and the explicit pr target");
 	assert.equal(prLaunch.details.slug, "gh:owner/repo/pr/287", "the PR target resolves its own session, not PR-288's");
@@ -991,9 +876,6 @@ try {
 	harness.commands.get("tuicr").handler("stop", harness.ctx);
 	assert.equal(keepOpenCount(), 0);
 
-	// bare call with no open PR: a working-tree pane launches even while
-	// PR-288's session is active, and the watcher attaches to the session
-	// that APPEARED after the launch — never to the pre-active one
 	stage({ listInitial: [s288], listAfter: [s288, { slug: "wt-new", active: true }], branch: "main", openPrs: [] });
 	const wtLaunch = await tuicrTool.execute("t-wt-launch", { repo: repoDir }, undefined, undefined, harness.ctx);
 	assert.equal(wtLaunch.isError, undefined);
@@ -1004,7 +886,6 @@ try {
 	harness.commands.get("tuicr").handler("stop", harness.ctx);
 	assert.equal(keepOpenCount(), 0);
 
-	// the subagent-side attach: attachOnly resolves the pane it owns
 	stage({ listInitial: [s287] });
 	const attachOk = await tuicrTool.execute("t-attach-ok", { repo: repoDir, attachOnly: true, sessionSlug: "gh:owner/repo/pr/287" }, undefined, undefined, harness.ctx);
 	assert.equal(attachOk.isError, undefined);
@@ -1018,8 +899,6 @@ try {
 	harness.commands.get("tuicr").handler("open pr abc", harness.ctx);
 	assert.match(harness.notifications.at(-1).message, /positive PR number/);
 
-	// ── T1: watcher loop end-to-end — steer, reply, no self-steer, final ──
-
 	const baselineComment = { id: "u1", author: "user", path: "a.ts", start_line: 3, comment_type: "issue", content: "baseline comment" };
 	const secondComment = { id: "u2", author: "user", path: "b.ts", start_line: 7, comment_type: "suggestion", content: "second comment" };
 	const thirdComment = { id: "u3", author: "user", path: "c.ts", comment_type: "note", content: "third comment" };
@@ -1030,7 +909,6 @@ try {
 	assert.match(attach.content[0].text, /Attached to active tuicr review session watched-s1/);
 	assert.equal(keepOpenCount(), 1);
 
-	// a new user comment steers in as tuicr_review_comments; baseline does not
 	writeFileSync(join(stateDir, "comments.json"), JSON.stringify([baselineComment, secondComment]));
 	await until(
 		() => harness.sent.some((entry) => entry.message.customType === "tuicr_review_comments"),
@@ -1044,7 +922,6 @@ try {
 	assert.equal(firstSteer.options.deliverAs, "steer");
 	assert.equal(firstSteer.options.triggerTurn, true);
 
-	// the reply posts with a visible Re: anchor and a tracked reply id
 	const replyResult = await replyTool.execute(
 		"t-reply",
 		{ message: "Fixed.\n\nDetails here.", file: "b.ts", line: 7, replyTo: "u2" },
@@ -1061,8 +938,6 @@ try {
 		"--target-file", "b.ts", "--line", "7", "--", "Re: b.ts:7\n\nFixed.\n\nDetails here.",
 	]);
 
-	// v0.24 shape: the agent reply carries no author, only the tracked id —
-	// the watcher must keep steering NEW user comments but never its own reply
 	const ownReplyEcho = { id: "agent-1", path: "b.ts", start_line: 7, content: "Re: b.ts:7 — Fixed." };
 	writeFileSync(join(stateDir, "comments.json"), JSON.stringify([baselineComment, secondComment, ownReplyEcho, thirdComment]));
 	await until(
@@ -1076,7 +951,6 @@ try {
 	assert.match(secondSteer.message.content, /- \[note\] c\.ts: third comment/);
 	assert.doesNotMatch(secondSteer.message.content, /Fixed\./, "the agent's own reply never steers back (#246)");
 
-	// the review ends: one final steer, the watcher stops, the slot releases
 	const endedSession = { slug: "watched-s1", active: false };
 	writeFileSync(join(stateDir, "list-initial.json"), JSON.stringify([endedSession]));
 	writeFileSync(join(stateDir, "list-after.json"), JSON.stringify([endedSession]));
@@ -1093,9 +967,6 @@ try {
 	harness.handlers.get("session_shutdown")();
 	assert.equal(keepOpenCount(), 0, "session shutdown is idempotent after the watcher stopped");
 
-	// ── watcher launch-window robustness (unresolved slug) ──
-
-	// ambiguity after launch: the watcher refuses to guess and steers once
 	stage({ listInitial: [], listAfter: [{ slug: "a", active: true }, { slug: "b", active: true }] });
 	const amb = await tuicrTool.execute("t-amb", { repo: repoDir }, undefined, undefined, harness.ctx);
 	assert.equal(amb.isError, undefined);
@@ -1107,7 +978,6 @@ try {
 	);
 	assert.equal(keepOpenCount(), 0);
 
-	// no session ever activates: the watcher gives up and steers once
 	stage({ listInitial: [], listAfter: [] });
 	const gaveUp = await tuicrTool.execute("t-giveup", { repo: repoDir }, undefined, undefined, harness.ctx);
 	assert.equal(gaveUp.isError, undefined);
@@ -1117,9 +987,6 @@ try {
 	);
 	assert.equal(keepOpenCount(), 0);
 
-	// ── failure paths: CLI outages, missing peers, missing wrapper ──
-
-	// repeated tuicr CLI failures stop the watcher with exactly one final steer
 	stage({ listInitial: [watchedSession], listAfter: [watchedSession], comments: [baselineComment] });
 	const flakyAttach = await tuicrTool.execute("t-flaky", { repo: repoDir, sessionSlug: "watched-s1" }, undefined, undefined, harness.ctx);
 	assert.equal(flakyAttach.isError, undefined);
@@ -1132,7 +999,6 @@ try {
 	);
 	assert.equal(keepOpenCount(), 0, "a failed watcher releases its keep-open slot");
 
-	// the review flow fails loudly when interactive-subagents is not loaded
 	const subagentsSeam = globalThis.__pi_interactive_subagents;
 	delete globalThis.__pi_interactive_subagents;
 	const noBridge = await reviewTool.execute("t-no-bridge", { repo: repoDir }, undefined, undefined, harness.ctx);
@@ -1140,7 +1006,6 @@ try {
 	assert.match(noBridge.content[0].text, /interactive-subagents is not loaded/);
 	globalThis.__pi_interactive_subagents = subagentsSeam;
 
-	// no multiplexer: launching a pane is refused, not faked
 	stage({ listInitial: [] });
 	const savedTmux = process.env.TMUX;
 	delete process.env.TMUX;
@@ -1149,7 +1014,6 @@ try {
 	assert.match(noMux.content[0].text, /No multiplexer detected/);
 	process.env.TMUX = savedTmux;
 
-	// the wrapper script must exist where the skill dir points
 	const savedSkillDir = process.env.TUICR_SKILL_DIR;
 	process.env.TUICR_SKILL_DIR = join(extRoot, "missing-skill");
 	const noWrapper = await tuicrTool.execute("t-no-wrapper", { repo: repoDir }, undefined, undefined, harness.ctx);
@@ -1157,8 +1021,6 @@ try {
 	assert.match(noWrapper.content[0].text, /wrapper not found/);
 	process.env.TUICR_SKILL_DIR = savedSkillDir;
 
-	// /tuicr watch (bare) drives the internal chat-watcher path end to end:
-	// the branch's single open PR resolves to its matching active session
 	stage({ listInitial: [s287], branch: "fix/a", openPrs: [{ number: 287, title: "t" }], comments: [baselineComment] });
 	await harness.commands.get("tuicr").handler("watch", harness.ctx);
 	assert.equal(keepOpenCount(), 1, "/tuicr watch starts the internal watcher");
@@ -1166,13 +1028,11 @@ try {
 	harness.commands.get("tuicr").handler("stop", harness.ctx);
 	assert.equal(keepOpenCount(), 0);
 
-	// /tuicr open (the default action) drives the review flow, parent stays watcher-free
 	stage({ listInitial: [s287, s288] });
 	await harness.commands.get("tuicr").handler("open pr 287", harness.ctx);
 	assert.equal(keepOpenCount(), 0, "/tuicr open leaves the parent watcher-free");
 	assert.match(harness.notifications.at(-1).message, /Spawned the "tuicr-review-pr-287" subagent for PR 287/);
 
-	// transcript renderer for comment batches renders without a real TUI
 	const batchRenderer = harness.renderers.get("tuicr_review_comments");
 	assert.ok(batchRenderer, "registers a tuicr_review_comments renderer");
 	const renderedLines = batchRenderer(
@@ -1182,9 +1042,6 @@ try {
 	).render(60);
 	assert.ok(renderedLines.join("\n").includes("2 new review comment"), "renderer surfaces the batch count");
 
-	// ── keep-open slot composition (#286 shared Symbol.for contract) ──
-
-	// a numeric previous owner composes: its count survives, ours adds on top
 	const previousOwner = () => 3;
 	globalThis[KEEP_OPEN] = previousOwner;
 	const modB = loadExtension();
@@ -1192,7 +1049,6 @@ try {
 	assert.notEqual(composingCount, previousOwner, "tuicr republishes a composing wrapper, not a clobber");
 	assert.equal(composingCount(), 3, "the previous owner's open count survives the load");
 
-	// increment/release symmetry through a real watcher start/stop
 	const harnessB = makeHarness();
 	modB.default(harnessB.pi);
 	const toolB = harnessB.tools.find((tool) => tool.name === "tuicr");
@@ -1203,30 +1059,21 @@ try {
 	harnessB.commands.get("tuicr").handler("stop", harnessB.ctx);
 	assert.equal(composingCount(), 3, "stopping releases exactly that slot — symmetric");
 
-	// repeated session_start (factory) invocations stay idempotent
 	modB.default(makeHarness().pi);
 	modB.default(makeHarness().pi);
 	assert.equal(globalThis[KEEP_OPEN], composingCount, "repeated factory calls never re-publish the slot");
 	assert.equal(composingCount(), 3);
 
-	// a broken previous owner counts as 0 instead of crashing every read
 	globalThis[KEEP_OPEN] = () => {
 		throw new Error("broken owner");
 	};
 	const modC = loadExtension();
 	assert.equal(globalThis[KEEP_OPEN](), 0, "a broken previous owner reads as 0");
 
-	// a non-function previous value counts as 0 too
 	globalThis[KEEP_OPEN] = 42;
 	const modD = loadExtension();
 	assert.equal(globalThis[KEEP_OPEN](), 0, "a non-function previous value reads as 0");
 
-	// ── cross-load-order composition (C28): the shared keep-open-slot module ──
-	// Both writers publish through one module (keep-open-slot.mjs), so either
-	// load order must sum both counts, repeated publishes must REPLACE (never
-	// stack) their own entry, and each side releases exactly its own slot.
-	// This drives the REAL tuicr watcher against a second owner that publishes
-	// through a second jiti instance of the shared module — both load orders.
 	{
 		const HOLDER_KEY = Symbol.for("pi-subagents/keep-open-slot-holder");
 		const savedHolder = globalThis[HOLDER_KEY];
@@ -1238,7 +1085,6 @@ try {
 			else globalThis[key] = value;
 		};
 		try {
-			// Order A: the pane owner publishes FIRST, tuicr loads second.
 			restoreKey(KEEP_OPEN, undefined);
 			restoreKey(HOLDER_KEY, undefined);
 			const slotA = loadSlot();
@@ -1255,18 +1101,14 @@ try {
 			assert.equal(globalThis[KEEP_OPEN](), 2, "pane-first: a running watcher sums with the pane's count");
 			harnessA.commands.get("tuicr").handler("stop", harnessA.ctx);
 			assert.equal(globalThis[KEEP_OPEN](), 1, "pane-first: stopping releases exactly the watcher's slot");
-			// Repeated publishes of one owner key replace — the old
-			// capture-and-wrap design stacked a layer per reload; the shared
-			// module cannot.
 			slotA.publishKeepOpenCount("pane", () => 1);
 			slotA.publishKeepOpenCount("pane", () => 1);
 			assert.equal(globalThis[KEEP_OPEN](), 1, "repeated pane publishes never stack their own count");
 			slotA.releaseKeepOpenCount("pane");
 			assert.equal(globalThis[KEEP_OPEN](), 0, "the pane side releases with its own slot");
 
-			// Order B: tuicr loads FIRST, the pane owner second.
 			restoreKey(KEEP_OPEN, undefined);
-			restoreKey(HOLDER_KEY, undefined); // fresh holder for the fresh composition
+			restoreKey(HOLDER_KEY, undefined);
 			const modB2 = loadExtension();
 			const harnessB2 = makeHarness();
 			modB2.default(harnessB2.pi);

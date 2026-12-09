@@ -10,12 +10,11 @@ const require = createRequire(import.meta.url);
 const { jitiPath } = resolveJiti({ extraFallbacks: [HOMEBREW_JITI, NVM_JITI] });
 const { createJiti } = require(jitiPath);
 
-// md-log imports nvim-open (value imports from the peers), so stub them.
 const tempRoot = mkdtempSync(join(tmpdir(), "md-log-test-"));
 const stubAgent = join(tempRoot, "pi-coding-agent.cjs");
 const stubAi = join(tempRoot, "pi-ai.cjs");
 const stubTui = join(tempRoot, "pi-tui.cjs");
-writeFileSync(stubTui, "module.exports = {};\n"); // nvim-open rendering is not exercised here.
+writeFileSync(stubTui, "module.exports = {};\n");
 writeFileSync(stubAgent, "exports.defineTool = (t) => t;\n");
 writeFileSync(stubAi, "exports.Type = new Proxy({}, { get: () => (...args) => ({ args }) });\n");
 const jiti = createJiti(import.meta.url, {
@@ -46,8 +45,6 @@ const {
 } = mdLog;
 const extension = mdLog.default;
 
-// ── pure helpers ─────────────────────────────────────────────────────────────
-
 assert.equal(journalPathFor("/a/b/xyz.jsonl"), "/a/b/xyz.md");
 assert.equal(probesPathFor("/a/b/xyz.md"), "/a/b/xyz-probes.md");
 assert.equal(journalPathFor("/a/b/session"), "/a/b/session.md");
@@ -63,8 +60,6 @@ assert.equal(
 if (savedJournalOverride === undefined) delete process.env.PI_LESSON_JOURNAL;
 else process.env.PI_LESSON_JOURNAL = savedJournalOverride;
 
-// L1: the override is read PER EVENT — an absolute override wins verbatim,
-// and clearing it restores session-file resolution on the next call.
 const savedOverrideForL1 = process.env.PI_LESSON_JOURNAL;
 try {
 	process.env.PI_LESSON_JOURNAL = "/abs/course.md";
@@ -79,8 +74,6 @@ try {
 		"/tmp/s/x.md",
 		"clearing the override restores session resolution on the very next call",
 	);
-	// Guards: a relative session file is not a journal; a failing session
-	// manager means no journal, never a throw.
 	assert.equal(
 		resolveJournalPath({ sessionManager: { getSessionFile: () => "relative.jsonl" } }),
 		undefined,
@@ -96,8 +89,6 @@ try {
 	else process.env.PI_LESSON_JOURNAL = savedOverrideForL1;
 }
 
-// Probes stay separate whatever the journal is named (PI_LESSON_JOURNAL can
-// name a non-.md file): the probe log is a sibling file, never the journal.
 assert.equal(probesPathFor("/a/b/xyz.md"), "/a/b/xyz-probes.md");
 assert.equal(
 	probesPathFor("/a/b/course.markdown"),
@@ -107,22 +98,15 @@ assert.equal(
 assert.equal(probesPathFor("/a/b/notes"), "/a/b/notes-probes.md");
 
 const lesson = formatLessonEntry("Priority ladder", "blocked > working > idle");
-// The heading is the lesson's own title — no timestamp in headings. The
-// stamp and entry type ride a metadata line under the heading.
 assert.ok(lesson.startsWith("## Priority ladder\n"), lesson);
 assert.ok(lesson.includes("_Lesson · "), lesson);
 assert.ok(lesson.includes(" UTC_"), lesson);
 assert.ok(lesson.includes("blocked > working > idle"));
-// The stamp still carries the date, not just the time (arcs span days).
 assert.match(lesson, /_Lesson · \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC_/m);
-// No timestamp in the heading itself.
 assert.doesNotMatch(lesson, /^## \d{4}/m);
 
-// A lesson body's own headings are demoted one level under the entry heading.
 const nestedLesson = formatLessonEntry("T", "## Section\nbody");
 assert.ok(nestedLesson.includes("\n### Section\n"), nestedLesson);
-// Demotion caps at ###### — a level-6 body heading stays level 6, and no
-// seventh hash is ever produced.
 const cappedLesson = formatLessonEntry("T", "# Top\n##### Deep\n###### Max");
 assert.ok(cappedLesson.includes("\n## Top\n"), "a body H1 demotes under the ## entry heading");
 assert.ok(cappedLesson.includes("\n###### Deep\n"), cappedLesson);
@@ -133,8 +117,6 @@ assert.ok(
 	"seven hashes are not a heading and stay verbatim",
 );
 
-// Entry stamps carry the DATE, and each entry is stamped from the clock at
-// its own format call — next-day entries must not read as same-day.
 const RealDate = Date;
 let fakeNow = Date.UTC(2026, 9, 8, 23, 59);
 globalThis.Date = class extends RealDate {
@@ -164,7 +146,6 @@ const quizEntry = formatQuizEntry({
 	correct: true,
 	explanation: "blockedCount > 0 takes priority.",
 });
-// The heading is the quiz's own short title (node + teaching goal).
 assert.ok(quizEntry.startsWith("## Node A — state priority\n"), quizEntry);
 assert.ok(quizEntry.includes("_Quiz · ✓ Correct · "), quizEntry);
 assert.ok(!/^## \d{4}/m.test(quizEntry), "no timestamp in the heading");
@@ -172,8 +153,6 @@ assert.ok(quizEntry.includes("**Question:** What state does desiredState() repor
 assert.ok(quizEntry.includes("- ✓ **2.** blocked"), "selected-and-correct option is marked and bolded");
 assert.ok(quizEntry.includes("\n- 1. working"), "unselected incorrect option stays plain, no mark");
 assert.ok(quizEntry.includes("**Why:** blockedCount > 0 takes priority."));
-// The learner's optional thinking is journaled verbatim as a blockquote,
-// between the option list and the explanation.
 const thinkingQuiz = formatQuizEntry({
 	status: "answered",
 	title: "Node A — state priority",
@@ -198,13 +177,11 @@ assert.ok(
 	thinkingQuiz.indexOf("**Your thinking:**") < thinkingQuiz.indexOf("**Why:**"),
 	"thinking sits before the explanation",
 );
-// An empty or missing thinking field adds nothing to the entry.
 assert.ok(!quizEntry.includes("**Your thinking:**"));
 assert.ok(
 	!formatQuizEntry({ status: "answered", question: "Q?", thinking: "   " }).includes("**Your thinking:**"),
 	"blank thinking is never journaled",
 );
-// Emphasis metacharacters in option labels are escaped (M*K is multiplication).
 const starredQuiz = formatQuizEntry({
 	status: "answered",
 	question: "Q?",
@@ -215,8 +192,6 @@ const starredQuiz = formatQuizEntry({
 });
 assert.ok(starredQuiz.includes("M\\*K"), starredQuiz);
 assert.ok(!starredQuiz.includes("M*K +"), "unescaped * would render as emphasis");
-// Underscores are the same italics bug class: word underscores in option
-// labels (state_machine) must be escaped, not rendered as emphasis.
 const underscoredQuiz = formatQuizEntry({
 	status: "answered",
 	question: "Q?",
@@ -227,7 +202,6 @@ const underscoredQuiz = formatQuizEntry({
 });
 assert.ok(underscoredQuiz.includes("state\\_machine"), underscoredQuiz);
 assert.ok(!underscoredQuiz.includes("state_machine"), "unescaped _ would render as emphasis");
-// Inline-code backticks in labels are escaped too.
 const backtickedQuiz = formatQuizEntry({
 	status: "answered",
 	question: "Q?",
@@ -237,7 +211,6 @@ const backtickedQuiz = formatQuizEntry({
 	correct: true,
 });
 assert.ok(backtickedQuiz.includes("a\\`b\\`c"), backtickedQuiz);
-// The quiz context/details field is journaled too.
 assert.ok(
 	formatQuizEntry({ status: "answered", question: "Q?", context: "use the ladder" })
 		.includes("**Context:** use the ladder"),
@@ -253,7 +226,6 @@ const dontKnowEntry = formatQuizEntry({
 assert.ok(dontKnowEntry.includes("Quiz · ◐ Other — I don't know"));
 assert.ok(dontKnowEntry.startsWith("## Quiz\n"), "untitled quiz falls back to a plain heading");
 
-// L2: verdict glyphs and option marks across the multi-select matrix.
 const multiSelect = formatQuizEntry({
 	status: "answered",
 	mode: "multi-select",
@@ -274,7 +246,6 @@ assert.ok(multiSelect.includes("_multi-select · "), multiSelect);
 assert.ok(multiSelect.includes("- ✓ **1.** blocked"), "selected-and-correct keeps its mark and bold index");
 assert.ok(multiSelect.includes("\n- ✓ 2. working"), "correct-but-unselected is marked, never bolded as chosen");
 assert.ok(multiSelect.includes("- ✗ **3.** dreaming"), "selected-but-incorrect carries the wrong mark");
-// Without `options`, the answers list is what was displayed.
 const answersOnly = formatQuizEntry({
 	status: "answered",
 	question: "Q?",
@@ -283,17 +254,14 @@ const answersOnly = formatQuizEntry({
 	correct: true,
 });
 assert.ok(answersOnly.includes("- ✓ **1.** journal"), answersOnly);
-// A non-answered quiz passes its status through as the verdict.
 assert.ok(
 	formatQuizEntry({ status: "cancelled", question: "Q?" }).includes("Quiz · cancelled"),
 	"a cancelled quiz records the status, not a verdict glyph",
 );
-// The follow-up field is journaled as a labeled line.
 assert.ok(
 	formatQuizEntry({ status: "answered", question: "Q?", followUp: "rebuild the ladder" })
 		.includes("**Follow-up:** rebuild the ladder"),
 );
-// The note field rides with answered and follow-up quizzes alike.
 assert.ok(
 	formatQuizEntry({ status: "answered", question: "Q?", note: "guessing from the diagram" })
 		.includes("**Note:** guessing from the diagram"),
@@ -356,10 +324,6 @@ for (const status of ["cancelled", "unavailable"]) {
 	assert.ok(!incompleteEntry.includes("I don't know"));
 }
 
-// ── practice entries (revision mode) ────────────────────────────────────────
-// A submitted attempt records the fresh statement and the learner's working,
-// quoted. The committed solution is not part of this entry: it is journaled
-// only by the conclude entry, after the learner can no longer generate.
 const problemEntry = formatProblemEntry({
 	status: "submitted",
 	title: "Locked door",
@@ -377,7 +341,6 @@ assert.ok(problemEntry.includes("The latch is jammed and the household is out.")
 assert.ok(problemEntry.includes("**Targets:** latch-spring, service-key"));
 assert.ok(problemEntry.includes("> lever the spring\n> with the shim"), "every working line is quoted");
 assert.ok(!problemEntry.includes("Model solution"), "a posed problem never carries the solution label");
-// Even a malformed result carrying the commitment must not journal it.
 const leakyProblem = formatProblemEntry({
 	status: "submitted",
 	title: "Locked door",
@@ -387,7 +350,6 @@ const leakyProblem = formatProblemEntry({
 	solution: "KINDLE-THE-LAMP-SECRET",
 });
 assert.ok(!leakyProblem.includes("KINDLE-THE-LAMP-SECRET"), "the solution never appears before conclude");
-// Untitled and empty-working attempts still produce a readable entry.
 const bareProblem = formatProblemEntry({ status: "submitted", statement: "S" });
 assert.ok(bareProblem.startsWith("## Problem\n"), bareProblem);
 assert.ok(bareProblem.includes("> _(submitted empty)_"));
@@ -409,7 +371,6 @@ assert.ok(concludeEntry.includes("**Verdict:** clean run, no wasted move"));
 assert.ok(concludeEntry.includes("**Targets:** latch-spring"));
 assert.ok(concludeEntry.includes("**Model solution (committed before posing):**"));
 assert.ok(concludeEntry.includes("Kindle the lamp, then read the latch spring tension."));
-// One attempt reads singular, and an absent verdict adds no empty label.
 const shortConclude = formatConcludeEntry({
 	status: "concluded",
 	title: "Locked door",
@@ -419,8 +380,6 @@ const shortConclude = formatConcludeEntry({
 });
 assert.ok(shortConclude.includes("**Outcome:** unsolved \u00b7 1 attempt\n"), shortConclude);
 assert.ok(!shortConclude.includes("**Verdict:**"), "a missing verdict adds no label");
-
-// ── extension wiring ─────────────────────────────────────────────────────────
 
 const dir = mkdtempSync(join(tmpdir(), "md-log-"));
 let sessionFile = join(dir, "sub", "session-abc.jsonl");
@@ -441,8 +400,6 @@ const pi = {
 };
 extension(pi);
 
-// The any-time commands: /lessons opens the journal, /probes the probe log,
-// /extract hands the journal to the vault extraction contract.
 assert.equal(commands.size, 3);
 assert.ok(commands.has("lessons"), "/lessons command should be registered");
 assert.equal(typeof commands.get("lessons").handler, "function");
@@ -451,8 +408,6 @@ assert.equal(typeof commands.get("probes").handler, "function");
 assert.ok(commands.has("extract"), "/extract command should be registered");
 assert.equal(typeof commands.get("extract").handler, "function");
 
-// /extract's prompt is self-contained: the journal to read, the propositions
-// directory to link or create in, and the skill section that owns the format.
 {
 	const prompt = buildExtractionPrompt("/sessions/session-abc.md", "/home/learner/vault");
 	assert.ok(prompt.includes("/sessions/session-abc.md"), "the prompt names the journal");
@@ -469,7 +424,6 @@ assert.equal(typeof commands.get("extract").handler, "function");
 	assert.match(prompt, /review fields of an existing note/i);
 }
 
-// The vault root follows PI_VAULT_DIR, else ~/vault.
 {
 	const savedVault = process.env.PI_VAULT_DIR;
 	try {
@@ -483,8 +437,6 @@ assert.equal(typeof commands.get("extract").handler, "function");
 	}
 }
 
-// The global shortcut: ctrl+h focuses the current view (node buffer, else
-// overview) — never the whole journal file.
 assert.equal(shortcuts.size, 1);
 assert.ok(shortcuts.has("ctrl+h"), "ctrl+h global shortcut should be registered");
 assert.equal(typeof shortcuts.get("ctrl+h").handler, "function");
@@ -495,12 +447,10 @@ const ctx = {
 
 assert.equal(handlers.has("session_start"), false, "journal logging is event-only");
 
-// A lesson fires before its quiz — journal order must match conversation order.
 handlers.get("tool_execution_start")(
 	{ toolName: "lesson", args: { title: "Priority ladder", body: "blocked > working > idle" } },
 	ctx,
 );
-// Non-journal tools are ignored.
 handlers.get("tool_execution_start")(
 	{ toolName: "bash", args: { command: "ls" } },
 	ctx,
@@ -554,9 +504,7 @@ assert.ok(contents.includes("blocked > working > idle"));
 assert.ok(contents.includes("Quiz · ✓ Correct"));
 assert.ok(contents.includes("**Question:** What state wins?"));
 assert.ok(contents.includes("Explain · ✗ incorrect — grade D"));
-// Entries are separated by horizontal rules.
 assert.ok(contents.includes("\n---\n\n## "), "entries are rule-separated");
-// Conversation order preserved: lesson before quiz before explain.
 const lessonIndex = contents.indexOf("## Priority ladder");
 const quizIndex = contents.indexOf("**Question:** What state wins?");
 const explainIndex = contents.indexOf("**Question:** Where does the state go?");
@@ -569,7 +517,6 @@ assert.ok(
 );
 assert.ok(!contents.includes("bash"), "non-journal tools must not be logged");
 
-// Probe-stage checks land in the probe log, never the journal.
 const journalBeforeProbe = readFileSync(journal, "utf-8");
 handlers.get("tool_execution_start")(
 	{ toolCallId: "probe-1", toolName: "quiz", args: { stage: "probe" } },
@@ -607,7 +554,6 @@ assert.equal(
 	"a probe must not append to the teaching journal",
 );
 
-// A quiz whose start event was never seen defaults to the journal.
 handlers.get("tool_execution_end")(
 	{
 		toolCallId: "unseen-1",
@@ -636,8 +582,6 @@ assert.ok(
 	"the untagged entry must not reach the probe log",
 );
 
-// The overview rebuilds the arc from the journal: current position and
-// per-node verdicts — the resumable view h/ctrl+h show before a live node.
 const overview = buildOverview(journal);
 assert.ok(overview.includes("Current position: Priority ladder"), "overview names the current node");
 assert.ok(overview.includes("- Priority ladder ✓✗"), "overview carries per-node verdict marks");
@@ -647,8 +591,6 @@ assert.ok(
 	emptyOverview.includes("No lesson history yet"),
 	"an absent journal yields the pre-lesson overview",
 );
-// A journal that exists but carries no lessons yields the same pre-lesson
-// view (isolated directory, so no arc fallback can kick in).
 const lessonlessDir = mkdtempSync(join(tmpdir(), "md-log-empty-"));
 const lessonless = join(lessonlessDir, "e.md");
 writeFileSync(lessonless, "# Lesson journal\n\n");
@@ -658,8 +600,6 @@ assert.ok(
 );
 rmSync(lessonlessDir, { recursive: true, force: true });
 
-// The durable current-node fallback: the LAST lesson's node title, read
-// from the journal — what a fresh process or a resumed session uses.
 assert.equal(lastLessonFromJournal(undefined), undefined);
 assert.equal(lastLessonFromJournal(join(dir, "nope.md")), undefined);
 assert.equal(
@@ -693,9 +633,6 @@ assert.ok(
 	"a changed session must not append to the previous journal",
 );
 
-// L1 regression class: after a session switch (/resume, /new, /fork), every
-// LATER event resolves the journal again — quizzes land in the NEW session's
-// journal and probes in the NEW session's probe log, never the old ones.
 handlers.get("tool_execution_end")(
 	{
 		toolCallId: "def-quiz",
@@ -753,7 +690,6 @@ assert.ok(
 	"the new session's probes must never reach the old probe log",
 );
 
-// A non-.md journal override still keeps probes out of the journal itself.
 const savedOverrideForProbes = process.env.PI_LESSON_JOURNAL;
 const overrideJournal = join(dir, "ovr", "course.txt");
 try {
@@ -793,7 +729,6 @@ try {
 	else process.env.PI_LESSON_JOURNAL = savedOverrideForProbes;
 }
 
-// Without a session file and without PI_LESSON_JOURNAL, appends are no-ops.
 const noSessionHandlers = new Map();
 const pi2 = {
 	on: (e, h) => noSessionHandlers.set(e, h),
@@ -805,17 +740,11 @@ const noCtx = { sessionManager: { getSessionFile: () => undefined } };
 noSessionHandlers.get("tool_execution_start")(
 	{ toolName: "lesson", args: { title: "T", body: "B" } },
 	noCtx,
-); // must not throw
+);
 
-// ── cross-session continuity ───────────────────────────────────────
-// A fresh session's journal has no lessons; the overview must fall back to
-// the most recent lesson-bearing journal in the same session directory, so
-// a restarted or resumed professor still sees the arc.
 const emptyJournal = journalPathFor(join(dir, "sub", "session-fresh.jsonl"));
 writeFileSync(emptyJournal, "# Lesson journal\n\n");
 const resumedOverview = buildOverview(emptyJournal);
-// session-def.md is the most recently written lesson-bearing journal in
-// the directory at this point, so the arc position is its last lesson.
 assert.ok(
 	resumedOverview.includes("Current position: New session"),
 	"a fresh session's overview falls back to the arc journal",
@@ -824,13 +753,6 @@ assert.ok(
 	resumedOverview.includes("Node progress:"),
 	"the fallback overview carries the arc's node list",
 );
-// Regression: journals written in quick succession can share an mtime (the
-// kernel records inode timestamps on a coarse tick grid, so a restarted
-// professor's second journal can land in the same tick as the first — this
-// exact tie flaked CI nondeterministically). The fallback must stay
-// deterministic on a tie: name order, never readdirSync hash order. The tie
-// is pinned one second into the past so a later writeFileSync (whose mtime
-// comes from the coarse clock) is always strictly newer.
 const tieDir = mkdtempSync(join(tmpdir(), "md-log-tie-"));
 const tieAbc = join(tieDir, "session-abc.md");
 const tieDef = join(tieDir, "session-def.md");
@@ -846,7 +768,6 @@ assert.ok(
 	"an mtime tie falls back deterministically, never by readdir order",
 );
 rmSync(tieDir, { recursive: true, force: true });
-// The fallback prefers the NEWEST lesson-bearing journal in the directory.
 const newerArc = journalPathFor(join(dir, "sub", "session-newer.jsonl"));
 writeFileSync(
 	newerArc,
@@ -859,9 +780,6 @@ assert.ok(
 );
 
 
-// ── practice entries in the journal (revision mode) ────────────────────────
-// A submitted attempt and a concluded problem both ride the teaching journal,
-// never the probe log. The committed solution appears only after conclude.
 const practiceSession = join(dir, "sub", "session-practice.jsonl");
 const practiceCtx = { sessionManager: { getSessionFile: () => practiceSession } };
 const committed = "Kindle the lamp, then read the latch spring tension.";
@@ -896,7 +814,6 @@ assert.ok(
 	"practice entries never reach a probe log",
 );
 
-// A closed problem (cancel) and a refused pose write nothing.
 handlers.get("tool_execution_end")(
 	{ toolCallId: "practice-cancel", toolName: "problem", result: { details: { status: "cancelled", title: "Locked door", attempt: 1 } } },
 	practiceCtx,
@@ -911,7 +828,6 @@ assert.equal(
 	"a closed or refused problem writes no journal entry",
 );
 
-// Conclude writes the outcome, the verdict, the attempt count, and the solution.
 handlers.get("tool_execution_end")(
 	{
 		toolCallId: "practice-conclude",

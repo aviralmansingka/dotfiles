@@ -11,8 +11,6 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-// reportsKey finds the reports field in a projected record's frontmatter, at any
-// nesting depth (state.md nests it under attempts, the attempt note does not).
 var reportsKey = regexp.MustCompile(`(?m)^\s*reports:`)
 
 func TestPiRunCompletesOnPassingChecksAndKeepsItsWorktree(t *testing.T) {
@@ -91,16 +89,11 @@ func TestProgressIsStructuredHashedAndReplaySafe(t *testing.T) {
 	}
 }
 
-// A trooper report rides one progress call that names its actor. The call keeps
-// the earlier behavior without an actor, and one trooper keeps one row even when
-// the call is replayed or the record is reloaded. Names are pinned in rank case
-// (`trooper-S01`), the way a sitrep records them.
 func TestProgressWithActorRecordsOneTrooperReport(t *testing.T) {
 	s, h, p := piFixture(t)
 	c, e := s.attach(h, p)
 	must(t, e)
 	result(t, s, c, "Evidence")
-	// The existing call keeps working and records no trooper report.
 	r, e := s.progress(h, c.Attempt.ID, "", mission.Progress{ID: "event-1", Status: "working", Summary: "Reading hooks"}, nil)
 	must(t, e)
 	if n := len(r.State.Attempts[0].Reports); n != 0 {
@@ -114,18 +107,14 @@ func TestProgressWithActorRecordsOneTrooperReport(t *testing.T) {
 		t.Fatalf("want one trooper report, got %d", len(a.Reports))
 	}
 	got := a.Reports[0]
-	// The name is the subagent's own, case preserved.
 	if got.ID != "event-2" || got.Trooper != "trooper-S01" || got.Status != "ready" || got.Summary != "Mapped the lifecycle hooks" || got.Next != "Hand the diff to the captain" || got.At == "" {
 		t.Fatalf("trooper report lost a field: %+v", got)
 	}
 	if got.At != a.Progress[len(a.Progress)-1].At {
 		t.Fatal("report time differs from the progress entry it came from")
 	}
-	// A repeated call is a replay, not a second report.
 	_, e = s.progress(h, c.Attempt.ID, "trooper-S01", report, nil)
 	must(t, e)
-	// A replayed call after a reload finds the existing progress entry and adds
-	// no second report either.
 	s2, e := openApp(t, s.Repo.VaultPath())
 	must(t, e)
 	_, e = s2.progress(h, c.Attempt.ID, "trooper-S01", report, nil)
@@ -135,27 +124,20 @@ func TestProgressWithActorRecordsOneTrooperReport(t *testing.T) {
 	if len(r.State.Attempts[0].Reports) != 1 {
 		t.Fatalf("replay or reload duplicated the report: %d", len(r.State.Attempts[0].Reports))
 	}
-	// The same ID with different content stays refused, so a report can never be
-	// silently rewritten.
 	report.Summary = "Different"
 	_, e = s2.progress(h, c.Attempt.ID, "trooper-S01", report, nil)
 	wantCode(t, e, "event_conflict")
-	// A second trooper — the judge a judge step records — is a second row.
 	r, e = s2.progress(h, c.Attempt.ID, "sergeant-S01", mission.Progress{ID: "event-3", Status: "working", Summary: "Reviewing the diff"}, nil)
 	must(t, e)
 	if len(r.State.Attempts[0].Reports) != 2 || r.State.Attempts[0].Reports[1].Trooper != "sergeant-S01" {
 		t.Fatalf("second trooper report lost: %+v", r.State.Attempts[0].Reports)
 	}
-	// The actor is bounded, and a blocked report still needs its blocker.
 	_, e = s2.progress(h, c.Attempt.ID, strings.Repeat("x", 65), mission.Progress{ID: "event-4", Status: "working", Summary: "S"}, nil)
 	wantCode(t, e, "usage")
 	_, e = s2.progress(h, c.Attempt.ID, "trooper-S01", mission.Progress{ID: "event-5", Status: "blocked", Summary: "Stuck"}, nil)
 	wantCode(t, e, "usage")
 }
 
-// A trooper that finishes blocked, is resumed, and then finishes ready reports
-// twice under its own name: the attempt keeps one row, and that row is the
-// state it finished in.
 func TestResumedTrooperReportReplacesItsEarlierRow(t *testing.T) {
 	s, h, p := piFixture(t)
 	c, e := s.attach(h, p)
@@ -166,8 +148,6 @@ func TestResumedTrooperReportReplacesItsEarlierRow(t *testing.T) {
 	if len(r.State.Attempts[0].Reports) != 1 || r.State.Attempts[0].Reports[0].Status != "blocked" {
 		t.Fatalf("blocked report lost: %+v", r.State.Attempts[0].Reports)
 	}
-	// The resume is a new completion of the same trooper, so its progress event
-	// carries a new ID; the report it writes is the one the attempt keeps.
 	r, e = s.progress(h, c.Attempt.ID, "trooper-S01", mission.Progress{ID: "event-ready", Status: "ready", Summary: "Finished the fixture loader", Next: "Hand the diff to the captain"}, nil)
 	must(t, e)
 	a := r.State.Attempts[0]
@@ -178,13 +158,9 @@ func TestResumedTrooperReportReplacesItsEarlierRow(t *testing.T) {
 	if final.ID != "event-ready" || final.Status != "ready" || final.Summary != "Finished the fixture loader" || final.Next != "Hand the diff to the captain" {
 		t.Fatalf("the surviving report is not the final one: %+v", final)
 	}
-	// Both completions stay in the append-only progress stream, so the history
-	// of the resume is not lost with the replaced row.
 	if len(a.Progress) != 2 {
 		t.Fatalf("progress history lost: %d entries", len(a.Progress))
 	}
-	// A stale retry of the blocked call is a replay: it neither duplicates the
-	// row nor undoes the final state.
 	r, e = s.progress(h, c.Attempt.ID, "trooper-S01", mission.Progress{ID: "event-blocked", Status: "blocked", Summary: "Stopped at the fixture loader", Blocker: "Provider overload"}, nil)
 	must(t, e)
 	if len(r.State.Attempts[0].Reports) != 1 || r.State.Attempts[0].Reports[0].Status != "ready" {
@@ -192,8 +168,6 @@ func TestResumedTrooperReportReplacesItsEarlierRow(t *testing.T) {
 	}
 }
 
-// A record written before reports existed loads unchanged, and its projection
-// carries the report a later call adds — in both the ledger and the attempt note.
 func TestTrooperReportsStayBackwardCompatible(t *testing.T) {
 	s, h, p := piFixture(t)
 	c, e := s.attach(h, p)
@@ -207,8 +181,6 @@ func TestTrooperReportsStayBackwardCompatible(t *testing.T) {
 	must(t, e)
 	state, e := os.ReadFile(filepath.Join(d, "state.md"))
 	must(t, e)
-	// The projected frontmatter must not carry the key at all: an attempt with
-	// no reports reads exactly as it did before the field existed.
 	if reportsKey.Match(state) {
 		t.Fatalf("an attempt without reports must not write the field:\n%s", state)
 	}
@@ -224,8 +196,6 @@ func TestTrooperReportsStayBackwardCompatible(t *testing.T) {
 	}
 }
 
-// Every mission launch owns `mission/<slug>` in a linked checkout under the
-// shared worktree root, marked with this mission's ownership key.
 func TestMissionWorkspaceOwnsMissionSlugBranch(t *testing.T) {
 	root := t.TempDir()
 	s, e := openApp(t, t.TempDir())
@@ -268,13 +238,11 @@ func TestMissionWorkspaceOwnsMissionSlugBranch(t *testing.T) {
 	if mark := git(repo, "config", "--get", "branch.mission/worktree-branch.missionOwner"); mark != s.Repo.VaultPath()+":"+r.Handle {
 		t.Fatalf("ownership marker = %q", mark)
 	}
-	// A second visit reuses the same checkout and branch instead of creating one.
 	again, e := s.workspace(r.Handle, "", "main", filepath.Join(root, "worktrees"))
 	must(t, e)
 	if again.State.Runtime.Cwd != b.Cwd || again.State.Runtime.Branch != b.Branch {
 		t.Fatal("relaunch replaced the mission checkout")
 	}
-	// An existing mission/<slug> branch marked by another mission is refused.
 	git(repo, "branch", "mission/taken-slug", "main")
 	git(repo, "config", "branch.mission/taken-slug.missionOwner", "/other/vault:dotfiles/taken-slug")
 	m.Slug = "taken-slug"
@@ -310,8 +278,6 @@ func TestMissionWorkspaceRevivesDeletedCheckout(t *testing.T) {
 	must(t, e)
 	b := w.State.Runtime
 
-	// The user removed the checkout (a worktree remove, or a manual delete).
-	// Git still lists it as prunable, so the revive must prune before adding.
 	must(t, os.RemoveAll(b.Cwd))
 	revived, e := s.workspace(r.Handle, "", "main", worktrees)
 	must(t, e)
@@ -325,7 +291,6 @@ func TestMissionWorkspaceRevivesDeletedCheckout(t *testing.T) {
 		t.Fatalf("revive left a prunable registration: %s", list)
 	}
 
-	// A leftover empty directory is replaced by the checkout.
 	must(t, os.RemoveAll(b.Cwd))
 	must(t, os.MkdirAll(b.Cwd, 0700))
 	revived, e = s.workspace(r.Handle, "", "main", worktrees)
@@ -334,7 +299,6 @@ func TestMissionWorkspaceRevivesDeletedCheckout(t *testing.T) {
 		t.Fatalf("empty-directory revive HEAD = %q, want %q", head, b.Branch)
 	}
 
-	// Foreign content at the path is never deleted.
 	must(t, os.RemoveAll(b.Cwd))
 	must(t, os.MkdirAll(b.Cwd, 0700))
 	must(t, os.WriteFile(filepath.Join(b.Cwd, "notes.txt"), []byte("keep me"), 0600))
@@ -342,7 +306,6 @@ func TestMissionWorkspaceRevivesDeletedCheckout(t *testing.T) {
 	wantCode(t, e, "worktree_invalid")
 	must(t, os.RemoveAll(b.Cwd))
 
-	// The branch checked out elsewhere is reported, never duplicated.
 	revived, e = s.workspace(r.Handle, "", "main", worktrees)
 	must(t, e)
 	git(repo, "worktree", "remove", "--force", revived.State.Runtime.Cwd)
@@ -352,8 +315,6 @@ func TestMissionWorkspaceRevivesDeletedCheckout(t *testing.T) {
 	wantCode(t, e, "worktree_in_use")
 }
 
-// missionRepo registers one repository with a tracked file and returns the
-// store, the primary checkout, and the shared worktree root.
 func missionRepo(t *testing.T) (*App, string, string) {
 	t.Helper()
 	s, e := openApp(t, t.TempDir())
@@ -392,9 +353,6 @@ func addMission(t *testing.T, s *App, slug string) string {
 	return r.Handle
 }
 
-// missionCheckout pre-creates mission/<slug> and a linked checkout at the path
-// workspace expects. It commits a sentinel file so the tree starts clean and
-// adoption is provably in-place.
 func missionCheckout(t *testing.T, s *App, h, repo, worktrees, slug string, mark bool) string {
 	t.Helper()
 	branch := mission.MissionBranch(slug)
@@ -417,8 +375,6 @@ func realPath(t *testing.T, p string) string {
 	return r
 }
 
-// An existing checkout already on mission/<slug> is adopted in place: no
-// recreate, no prune, no second checkout, and the binding stays single.
 func TestMissionWorkspaceAdoptsCheckoutOnBranch(t *testing.T) {
 	s, repo, worktrees := missionRepo(t)
 	h := addMission(t, s, "adopt-same")
@@ -449,8 +405,6 @@ func TestMissionWorkspaceAdoptsCheckoutOnBranch(t *testing.T) {
 	}
 }
 
-// A checkout whose HEAD is detached at the branch tip is carried onto the
-// branch when it is clean, and refused without touching files when it is dirty.
 func TestMissionWorkspaceAdoptsDetachedCheckout(t *testing.T) {
 	s, repo, worktrees := missionRepo(t)
 	h := addMission(t, s, "adopt-detached")
@@ -466,7 +420,6 @@ func TestMissionWorkspaceAdoptsDetachedCheckout(t *testing.T) {
 		t.Fatal("detached adoption recreated the checkout")
 	}
 
-	// The same checkout, detached again with uncommitted work, is refused.
 	gitFixture(t, cwd, "checkout", "--detach")
 	must(t, os.WriteFile(filepath.Join(cwd, "README.md"), []byte("local edit\n"), 0600))
 	_, e = s.workspace(h, "", "main", worktrees)
@@ -479,8 +432,6 @@ func TestMissionWorkspaceAdoptsDetachedCheckout(t *testing.T) {
 	}
 }
 
-// A checkout sitting on another branch is reported, never switched over
-// uncommitted work.
 func TestMissionWorkspaceRefusesOtherBranch(t *testing.T) {
 	s, repo, worktrees := missionRepo(t)
 	h := addMission(t, s, "other-branch")
@@ -497,9 +448,6 @@ func TestMissionWorkspaceRefusesOtherBranch(t *testing.T) {
 	}
 }
 
-// A mission/<slug> branch without a marker was made by hand for this mission:
-// it is adopted and marked wherever it is checked out, while a foreign path at
-// the mission path still refuses.
 func TestMissionWorkspaceAdoptsUnmarkedCheckout(t *testing.T) {
 	s, repo, worktrees := missionRepo(t)
 	h := addMission(t, s, "unmarked-slug")
@@ -519,8 +467,6 @@ func TestMissionWorkspaceAdoptsUnmarkedCheckout(t *testing.T) {
 		t.Fatalf("second workspace call rebound the mission: %+v", again.State.Runtime)
 	}
 
-	// A branch made by hand and checked out elsewhere is adopted where it is,
-	// never duplicated.
 	second := addMission(t, s, "unmarked-elsewhere")
 	gitFixture(t, repo, "branch", mission.MissionBranch("unmarked-elsewhere"), "main")
 	elsewhere := filepath.Join(worktrees, "elsewhere")
@@ -531,7 +477,6 @@ func TestMissionWorkspaceAdoptsUnmarkedCheckout(t *testing.T) {
 		t.Fatalf("hand-made checkout not adopted: %+v", w.State.Runtime)
 	}
 
-	// A hand-made branch with no checkout gets one at the mission path.
 	fourth := addMission(t, s, "unmarked-bare")
 	gitFixture(t, repo, "branch", mission.MissionBranch("unmarked-bare"), "main")
 	w, e = s.workspace(fourth, "", "main", worktrees)
@@ -540,7 +485,6 @@ func TestMissionWorkspaceAdoptsUnmarkedCheckout(t *testing.T) {
 		t.Fatalf("hand-made branch not checked out at the mission path: %+v", w.State.Runtime)
 	}
 
-	// A path that is not the mission checkout is reported, not adopted.
 	third := addMission(t, s, "unmarked-foreign")
 	gitFixture(t, repo, "branch", mission.MissionBranch("unmarked-foreign"), "main")
 	foreign := filepath.Join(worktrees, "mission-unmarked-foreign")
@@ -553,8 +497,6 @@ func TestMissionWorkspaceAdoptsUnmarkedCheckout(t *testing.T) {
 	}
 }
 
-// A failed launch must stay retryable. The adapter releases the intent it
-// reserved, and the next launch reserves again without a hand edit.
 func TestFailedLaunchIntentIsReleased(t *testing.T) {
 	s, h, _ := piFixture(t)
 	got, e := s.launch(h, "", "")
@@ -566,7 +508,6 @@ func TestFailedLaunchIntentIsReleased(t *testing.T) {
 	if id == "" {
 		t.Fatal("the reservation records no launch id")
 	}
-	// Only the intent this call reserved can be released.
 	_, e = s.releaseLaunch(h, "launch-other")
 	wantCode(t, e, "launch_mismatch")
 	_, e = s.releaseLaunch(h, "")
@@ -586,7 +527,6 @@ func TestFailedLaunchIntentIsReleased(t *testing.T) {
 	}
 }
 
-// A live owner keeps its intent. Release never frees a recorded session.
 func TestReleaseRefusesARecordedSession(t *testing.T) {
 	s, h, p := piFixture(t)
 	got, e := s.launch(h, "", "")
@@ -598,8 +538,6 @@ func TestReleaseRefusesARecordedSession(t *testing.T) {
 	wantCode(t, e, "session_owned")
 }
 
-// The first claim of an implementation mission makes its worktree, so a run
-// needs no --cwd and no git commands beforehand.
 func TestFirstClaimMakesTheMissionWorktree(t *testing.T) {
 	s, _, _ := missionRepo(t)
 	home := t.TempDir()

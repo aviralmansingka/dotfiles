@@ -1,5 +1,3 @@
-"""The waterfall: one box per task, one span per dwell, and the counts."""
-
 from __future__ import annotations
 
 import json
@@ -45,8 +43,6 @@ def only(view: waterfall.Waterfall) -> waterfall.Box:
     return view.boxes[0]
 
 
-# ----------------------------------------------------------------------------- build
-
 
 def test_one_box_per_task():
     view = waterfall.build(
@@ -79,7 +75,6 @@ def test_one_span_per_dwell_labelled_with_app_and_workspace():
         ("Rex Beta", "1", 4.5),
         ("Slack", "1", 0.0),
     ]
-    # The last dwell of a trace is open: nothing recorded where it ended.
     assert [bar.open for bar in box.bars] == [False, False, True]
 
 
@@ -108,11 +103,10 @@ def test_notify_and_agent_done_are_span_events_inside_the_dwell():
             view=waterfall.window(everything=True),
         )
     )
-    # Two dwells, and the two events marked inside the first one.
     assert [bar.app for bar in box.bars] == ["Rex Beta", "Ghostty"]
     assert [mark.kind for mark in box.bars[0].marks] == ["notify", "agent_done"]
     assert box.bars[1].marks == ()
-    assert box.bars[0].duration_s == 9.0  # the events do not cut the dwell
+    assert box.bars[0].duration_s == 9.0
     assert (box.spans, box.events) == (4, 2)
     assert not any(bar.is_event for bar in box.bars)
 
@@ -134,14 +128,14 @@ def test_task_wall_time_is_attention_time():
     rows = [
         row(0, app="Ghostty", ws="1"),
         row(10, app="Ghostty", ws="1"),
-        row(400, app="Ghostty", ws="1"),  # a 390 s gap splits the run
+        row(400, app="Ghostty", ws="1"),
         row(410, app="Ghostty", ws="1"),
     ]
     view = waterfall.build(rows, view=waterfall.window(everything=True))
     box = only(view)
     assert box.runs == 2
-    assert box.dwell_s == 20.0  # 10 + 10
-    assert box.wall_s == 20.0  # 10 + 10, the gap between the runs never counts
+    assert box.dwell_s == 20.0
+    assert box.wall_s == 20.0
     stitched = stitch.stitch(rows)
     assert box.wall_s == round(sum(task.wall_s for task in stitched), 3)
 
@@ -158,8 +152,8 @@ def test_an_open_dwell_leaves_the_wall_time_wider_than_the_dwells():
         )
     )
     assert box.bars[-1].open is True
-    assert box.dwell_s == 10.0  # the open dwell recorded no end
-    assert box.wall_s == 30.0  # the run still reaches the agent_done row
+    assert box.dwell_s == 10.0
+    assert box.wall_s == 30.0
 
 
 def test_the_longest_span_is_the_widest_dwell():
@@ -176,8 +170,6 @@ def test_the_longest_span_is_the_widest_dwell():
     assert box.wall_s == 60.0
     assert view.longest == (50.0, "Rex Beta", "1/dotfiles")
 
-
-# ---------------------------------------------------------------------------- window
 
 
 def test_the_default_window_is_one_week():
@@ -210,8 +202,6 @@ def test_the_window_drops_rows_it_does_not_hold_and_counts_them():
 def test_a_bare_stamp_is_read_as_local_time():
     assert waterfall.parse_when("2026-11-26T09:00:00").tzinfo is not None
 
-
-# ---------------------------------------------------------------------------- render
 
 
 def test_render_prints_one_box_per_task_with_its_counts():
@@ -266,8 +256,6 @@ def test_the_json_dump_carries_the_boxes_and_the_totals():
     assert box["rows"][1]["open"] is True
 
 
-# ------------------------------------------------------------------------------- cli
-
 
 @pytest.fixture()
 def store(tmp_path):
@@ -321,8 +309,6 @@ def test_the_cli_verb_prints_json(store, capsys):
     assert found["tasks"] == 1 and found["boxes"][0]["key"] == "1/dotfiles"
 
 
-# ------------------------------------------------------------------ the real recording
-
 
 def recorded() -> list[dict]:
     return [
@@ -334,7 +320,6 @@ def test_the_recording_is_a_real_capture_of_app_events():
     rows = recorded()
     assert len(rows) >= 8
     assert {row["kind"] for row in rows} >= {"app", "notify", "agent_done"}
-    # The hook rows carry the probe's workspace, window id and window title.
     hooked = [row for row in rows if row["source"] == "aerospace"]
     assert hooked and all(row["ws"] for row in hooked)
     assert all(row["detail"]["window_id"] for row in hooked)

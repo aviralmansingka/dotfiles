@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""Upgrade a legacy rollout results.csv with token, cost and time columns.
-
-Early runs recorded only agent/task/return codes/seconds/diff. This reads one or
-more run directories, recomputes usage from the transcripts with lib/usage.py,
-and writes the current column order so costs.py can summarise old and new runs
-together.
-
-Usage:
-  uv run python evals/coding/lib/backfill.py <run-dir> [<run-dir> ...] --out <file>
-"""
 from __future__ import annotations
 
 import argparse
@@ -24,7 +14,6 @@ COLUMNS = ["agent", "task", "agent_rc", "verify_rc", "agent_seconds", "grade_sec
 
 
 def legacy_rows(path: str) -> list[dict]:
-    """Parse an early results.csv: no quoting, so the diff field holds commas."""
     import re
 
     rows = []
@@ -58,7 +47,6 @@ def rows_for(run_dir: str, codex_model: str, rescore: dict | None = None) -> lis
         if agent == "pi":
             got = usage.pi_usage(os.path.join(run_dir, "sessions", f"pi-{row['task']}"))
             if got["source"].endswith("missing"):
-                # rerun directories keep their own session layout
                 got = usage.pi_usage(os.path.join(run_dir, "sessions", row["task"]))
         else:
             got = usage.codex_usage(worktree, run_dir, codex_model)

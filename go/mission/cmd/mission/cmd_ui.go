@@ -8,8 +8,6 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-// cmdUI runs the interactive mission desk. It owns the terminal, so it returns
-// an exit code instead of a value for emit.
 func cmdUI(a platform.Args, s *App) int {
 	if !platform.Terminal() {
 		return emit(nil, mission.Problem("usage", "interactive UI requires a terminal; use list, show, next, or render"))
@@ -20,7 +18,6 @@ func cmdUI(a platform.Args, s *App) int {
 	return 0
 }
 
-// cmdRender prints one static frame of the desk and returns an exit code.
 func cmdRender(a platform.Args, s *App) int {
 	w := 128
 	h := 42

@@ -1,18 +1,5 @@
--- Rex adapter for the agent send path.
---
--- Target contract:
---   * this block:  $REX_BLOCK, inside $REX_SESSION
---   * candidates:  `rex block ls -s <session> --json` -> blocks
---   * is an agent: `rex block call -s <session> -b <block> process` reports
---                  foreground.argv0 == "pi" (Rex has no agent-status field)
---   * delivery:    `rex send -- <text>` + `rex send-key ... enter`
---
--- Preference: a pi block in THIS window, else the first pi block in the
--- session. Sending stays inside the session, so it never types into another
--- repository's agent.
 local M = {}
 
----Run one rex call and decode its JSON. Returns nil plus the error on failure.
 ---@param args string[]
 ---@param quiet? boolean
 ---@return table|nil decoded
@@ -62,7 +49,6 @@ function M.blocks()
   return (listed and listed.blocks) or {}
 end
 
----True when pi owns the block's foreground process.
 ---@param block_id string
 ---@return boolean
 function M.is_agent_block(block_id)
@@ -78,7 +64,6 @@ function M.is_agent_block(block_id)
   return foreground.argv0 == "pi" or foreground.name == "pi"
 end
 
----Resolve the agent block to send to.
 ---@return table|nil target { id, label, window, mux }
 ---@return string|nil error
 function M.resolve()
@@ -110,14 +95,12 @@ function M.resolve()
   return nil, "No pi block found in this Rex session"
 end
 
----Bracketed paste keeps a multi-line payload from submitting line by line.
 ---@param text string
 ---@return string
 function M.paste(text)
   return "\27[200~" .. (text:gsub("\27%[201~", "")) .. "\27[201~"
 end
 
----Type the text into the target block, then submit it.
 ---@param target table
 ---@param text string
 ---@return boolean sent

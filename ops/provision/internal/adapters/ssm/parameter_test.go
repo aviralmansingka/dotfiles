@@ -24,9 +24,6 @@ func newParameterStore(t *testing.T, executor *fakeExecutor) *ssm.ParameterStore
 	return store
 }
 
-// TestPutSecureParameterKeepsTheValueOutOfArgv is the handoff rule at the CLI
-// boundary: the key reaches Parameter Store as a SecureString under the AWS-managed
-// SSM key, and it never becomes an argument, a description, or a hint.
 func TestPutSecureParameterKeepsTheValueOutOfArgv(t *testing.T) {
 	t.Parallel()
 	executor := &fakeExecutor{}
@@ -58,7 +55,6 @@ func TestPutSecureParameterKeepsTheValueOutOfArgv(t *testing.T) {
 	if strings.Contains(argv, fakeAuthKey) {
 		t.Fatalf("the key reached the CLI argv: %s", argv)
 	}
-	// The value travelled as a private file, and that file held exactly the key.
 	var valueFile string
 	for _, arg := range call.Args {
 		if path, ok := strings.CutPrefix(arg, "file://"); ok {
@@ -71,23 +67,17 @@ func TestPutSecureParameterKeepsTheValueOutOfArgv(t *testing.T) {
 	if got := executor.readFiles[valueFile]; got != fakeAuthKey {
 		t.Fatalf("the handoff file did not hold the key")
 	}
-	// And it is gone before the call returns: the value does not outlive the store.
 	if _, err := os.Stat(valueFile); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the handoff file still exists at %s", valueFile)
 	}
-	// The region is pinned on the environment, not left to the box.
 	if !containsLine(call.Env, "AWS_DEFAULT_REGION="+ssm.DefaultRegion) {
 		t.Fatalf("the CLI call does not pin the region: %v", call.Env)
 	}
-	// No description field: parameter metadata is no place for a credential or a
-	// hint about one.
 	if strings.Contains(argv, "--description") {
 		t.Fatalf("put-parameter carries a description: %s", argv)
 	}
 }
 
-// TestPutSecureParameterRefusesAnEmptyKey: an empty value would create a
-// parameter that silently fails the join later.
 func TestPutSecureParameterRefusesAnEmptyKey(t *testing.T) {
 	t.Parallel()
 	executor := &fakeExecutor{}
@@ -104,8 +94,6 @@ func TestPutSecureParameterRefusesAnEmptyKey(t *testing.T) {
 	}
 }
 
-// TestPutSecureParameterRefusesAnUnsafePath keeps a name that could end a shell
-// word out of the host script.
 func TestPutSecureParameterRefusesAnUnsafePath(t *testing.T) {
 	t.Parallel()
 	executor := &fakeExecutor{}
@@ -124,9 +112,6 @@ func TestPutSecureParameterRefusesAnUnsafePath(t *testing.T) {
 	}
 }
 
-// TestDeleteParameterNamesThePathAndToleratesMissing covers both cleanup paths'
-// needs: delete by exact path, and treat "already gone" as success so a retry is
-// not an error.
 func TestDeleteParameterNamesThePathAndToleratesMissing(t *testing.T) {
 	t.Parallel()
 	t.Run("deleted", func(t *testing.T) {
@@ -162,10 +147,6 @@ func TestDeleteParameterNamesThePathAndToleratesMissing(t *testing.T) {
 	})
 }
 
-// TestPutSecureParameterNamesTheAWSManagedKey pins the owner decision of
-// 2026-11-09: the parameter is encrypted with the AWS-managed `alias/aws/ssm`
-// key, so the fleet creates no key, holds no key ARN, and has no rotation step.
-// The write names the key explicitly instead of borrowing a CLI default.
 func TestPutSecureParameterNamesTheAWSManagedKey(t *testing.T) {
 	t.Parallel()
 	executor := &fakeExecutor{}
@@ -183,8 +164,6 @@ func TestPutSecureParameterNamesTheAWSManagedKey(t *testing.T) {
 	if ssm.DefaultKMSKeyID != "alias/aws/ssm" {
 		t.Fatalf("the adapter key is %q, want the aws-managed ssm key", ssm.DefaultKMSKeyID)
 	}
-	// No configurable key remains: a store is built from the client alone, so no
-	// service setting can point an enrollment parameter at another key.
 	if _, err := ssm.NewParameterStore(ssm.ParameterStoreConfig{Client: ssm.ClientConfig{Executor: executor}}); err != nil {
 		t.Fatalf("NewParameterStore with no key setting: %v", err)
 	}

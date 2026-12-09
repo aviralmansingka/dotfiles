@@ -10,21 +10,14 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// clockSkewGrace tolerates a few seconds of clock difference between this host
-// and the API when the issued expiry is compared against the policy bound.
 const clockSkewGrace = 60 * time.Second
 
-// Minter mints one enrollment key per host through the Tailscale API.
-//
-// The request body is built from the domain policy value and the server-resolved
-// tag; it is never built from request fields a client could influence.
 type Minter struct {
 	api *apiClient
 }
 
 var _ ports.AuthKeyMinter = (*Minter)(nil)
 
-// NewMinter builds the key minter.
 func NewMinter(cfg ClientConfig) (*Minter, error) {
 	api, err := newAPIClient(cfg)
 	if err != nil {
@@ -33,8 +26,6 @@ func NewMinter(cfg ClientConfig) (*Minter, error) {
 	return &Minter{api: api}, nil
 }
 
-// mintKeyRequest is the exact API body. It mirrors the API shape one field at a
-// time so a test can assert every option the service mints with.
 type mintKeyRequest struct {
 	Capabilities  mintCapabilities `json:"capabilities"`
 	ExpirySeconds int              `json:"expirySeconds"`
@@ -62,7 +53,6 @@ type mintKeyResponse struct {
 	Expires string `json:"expires"`
 }
 
-// newMintKeyRequest renders the policy and the approved tag into a body.
 func newMintKeyRequest(policy domain.AuthKeyPolicy, tag, description string) mintKeyRequest {
 	return mintKeyRequest{
 		Capabilities: mintCapabilities{Devices: mintDevices{Create: mintCreate{
@@ -76,11 +66,6 @@ func newMintKeyRequest(policy domain.AuthKeyPolicy, tag, description string) min
 	}
 }
 
-// MintAuthKey implements ports.AuthKeyMinter.
-//
-// It refuses before it opens a connection when the tag is not the approved one or
-// the policy is not the approved shape, so a weakened or client-chosen value
-// cannot produce a network call at all.
 func (m *Minter) MintAuthKey(ctx context.Context, req ports.AuthKeyRequest) (ports.AuthKey, error) {
 	if err := domain.ValidateHostName(req.HostName); err != nil {
 		return ports.AuthKey{}, err
@@ -136,9 +121,6 @@ func (m *Minter) MintAuthKey(ctx context.Context, req ports.AuthKeyRequest) (por
 	}, nil
 }
 
-// issuedExpiry bounds the life of the key the API actually issued. A key with no
-// reported expiry, an expiry in the past, or an expiry beyond the policy window is
-// refused rather than delivered.
 func (m *Minter) issuedExpiry(raw string, policy domain.AuthKeyPolicy) (time.Time, error) {
 	now := m.api.now()
 	limit := now.Add(time.Duration(policy.ExpirySeconds)*time.Second + clockSkewGrace)

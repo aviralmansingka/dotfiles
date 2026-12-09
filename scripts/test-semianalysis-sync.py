@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
 # Paths: scripts/semianalysis_sync.py scripts/test-semianalysis-sync.py
-"""semianalysis-sync suite: where the passport cookie comes from.
-
-Since S04 of mission openbao-secret-delivery the homelab unit runs
-scripts/semianalysis_sync.py under `bao-exec host/homelab/pi-semianalysis-cookie`,
-which puts the cookie text into PI_SEMIANALYSIS_COOKIE. These checks pin that
-contract offline: no network, no vault, the cookie file pointed at a temp path.
-
-    python3 scripts/test-semianalysis-sync.py
-"""
 
 from __future__ import annotations
 
@@ -73,8 +64,6 @@ def main() -> int:
             cookie_file.unlink()
             check("unset variable and no file: no cookie", sync.cookie_header() is None)
 
-            # The articles stream is skipped without a cookie; the log names the
-            # source and never fetches.
             sync.fetch = lambda *a, **k: (_ for _ in ()).throw(AssertionError("fetched"))
             with_env("")
             got = sync.sync("articles", os.path.join(tmp, "articles"), "articles")
@@ -86,7 +75,6 @@ def main() -> int:
             check("with the variable unset the skip names the file",
                   logged[-1] == f"articles: skipped, no cookie in {cookie_file}", repr(logged[-1]))
 
-            # A cookie from the environment is what the request carries.
             seen = {}
 
             def fake_fetch(stream, cookie=None, tries=3):

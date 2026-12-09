@@ -1,6 +1,3 @@
-// Package tailscale holds the tailnet adapters. S03 mints enrollment keys
-// (mint.go) and looks up existing devices (devices.go); S07 removes devices, and
-// the stub below still refuses that.
 package tailscale
 
 import (
@@ -10,15 +7,12 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// Stub refuses device operations.
 type Stub struct{}
 
-// NewStub builds the tailnet stub.
 func NewStub() *Stub { return &Stub{} }
 
 var _ ports.TailnetDeviceManager = (*Stub)(nil)
 
-// RemoveDevice implements ports.TailnetDeviceManager by refusing.
 func (*Stub) RemoveDevice(_ context.Context, _ ports.RemoveDeviceRequest) error {
 	return &domain.NotImplementedError{
 		Component: "tailscale device manager",

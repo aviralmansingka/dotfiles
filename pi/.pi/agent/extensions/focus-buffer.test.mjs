@@ -10,14 +10,11 @@ const require = createRequire(import.meta.url);
 const { jitiPath } = resolveJiti({ extraFallbacks: [HOMEBREW_JITI, NVM_JITI] });
 const { createJiti } = require(jitiPath);
 
-// Peer stubs (house pattern). focus-buffer imports nvim-open, which imports
-// defineTool and Type — stub those. The rex/nvim IO paths are intentionally
-// NOT exercised here (same policy as lesson tests).
 const tempRoot = mkdtempSync(join(tmpdir(), "focus-buffer-test-"));
 const stubAgent = join(tempRoot, "pi-coding-agent.cjs");
 const stubAi = join(tempRoot, "pi-ai.cjs");
 const stubTui = join(tempRoot, "pi-tui.cjs");
-writeFileSync(stubTui, "module.exports = {};\n"); // nvim-open rendering is not exercised here.
+writeFileSync(stubTui, "module.exports = {};\n");
 writeFileSync(stubAgent, "exports.defineTool = (t) => t;\n");
 writeFileSync(stubAi, "exports.Type = new Proxy({}, { get: () => (...args) => ({ args }) });\n");
 const jiti = createJiti(import.meta.url, {
@@ -39,18 +36,12 @@ const {
 	showOverviewBuffer,
 } = jiti("./focus-buffer.ts");
 
-// ── buffer naming (pure) ─────────────────────────────────────────────
-
-// One stable buffer per node: the slug collapses separators and case, so
-// the same node always lands in the same buffer.
 assert.equal(nodeSlug("Node E — ROV drop scope"), "node-e-rov-drop-scope");
 assert.equal(nodeSlug("Node E — ROV drop  scope!"), "node-e-rov-drop-scope");
 assert.equal(nodeSlug("  "), "node");
 assert.equal(nodeBufferName("session-abc", "Node E — ROV drop scope"), "pi-focus://session-abc/node-e-rov-drop-scope");
 assert.equal(overviewBufferName("session-abc"), "pi-focus://session-abc/overview");
 assert.equal(nodeBufferName("a b", "x"), nodeBufferName("a-b", "x"), "session keys sanitize to the same buffer family");
-// Slug edges: disallowed runs collapse to single dashes, edges trim, keys
-// and slugs cap at 64 chars, non-ASCII falls away, empty never yields "".
 assert.equal(nodeSlug("Node_A/B: C!"), "node_a-b-c");
 assert.equal(nodeSlug("--trim me--"), "trim-me");
 assert.equal(nodeSlug("x".repeat(80)), "x".repeat(64), "node slugs cap at 64 chars");
@@ -63,9 +54,6 @@ assert.equal(
 );
 assert.equal(nodeBufferName("", "x"), "pi-focus://session/x", "an empty session key still names a family");
 
-// ── socket resolution (pure) ─────────────────────────────────────────────────
-
-// A pid with no /proc entry and no default socket resolves to undefined.
 assert.equal(editorSocketPath(999_999_999), undefined);
 
 const originalPlatform = process.platform;
@@ -100,10 +88,6 @@ try {
 	process.env.PATH = originalPath;
 }
 
-// ── hard off-switch ──────────────────────────────────────────────────────────
-
-// PI_DISABLE_FOCUS_BUFFER=1 must never touch a live editor pane: it returns
-// before any rex/nvim call. This is what keeps tests and headless runs safe.
 process.env.PI_DISABLE_FOCUS_BUFFER = "1";
 const disabled = showNodeBuffer("session-abc", "Node A", "Node A", "body");
 assert.equal(disabled.ok, false);
@@ -113,10 +97,6 @@ assert.equal(disabledFocus.ok, false);
 assert.ok(disabledFocus.message.includes("disabled"));
 delete process.env.PI_DISABLE_FOCUS_BUFFER;
 
-// Without the guard, the very first step is editor detection; with rex
-// unavailable on PATH this fails cleanly rather than throwing. (On a machine
-// WITH rex the call is safe: it only splits a block and would proceed to the
-// buffer update — which is the production behavior under test elsewhere.)
 process.env.PATH = "/nonexistent";
 const noEditor = showNodeBuffer("session-abc", "Node A", "Node A", "body");
 assert.equal(noEditor.ok, false);
@@ -126,9 +106,6 @@ assert.equal(noEditorFocus.ok, false);
 assert.ok(noEditorFocus.message.length > 0);
 process.env.PATH = originalPath;
 
-// ── editor-missing classification ──────────────────────────────────
-// Only the four no-editor classes count as "launch one": a missing node
-// buffer or a failed RPC must NOT trigger an editor launch.
 assert.equal(isEditorMissing("no editor pane found"), true);
 assert.equal(isEditorMissing("editor pane is not nvim (no RPC socket)"), true);
 assert.equal(isEditorMissing("no live nvim RPC socket for the editor pane"), true);
@@ -136,9 +113,6 @@ assert.equal(isEditorMissing("focus buffer disabled (PI_DISABLE_FOCUS_BUFFER=1)"
 assert.equal(isEditorMissing('no node "Node A" buffer yet'), false, "a missing buffer is not a missing editor");
 assert.equal(isEditorMissing('node "A" buffer update failed: boom'), false, "a failed update is not a missing editor");
 
-// ── readiness poll under the off-switch ─────────────────────────────
-// With the buffer disabled there is never a usable editor: the poll must
-// return false within its own budget, not hang or throw.
 const savedDisable = process.env.PI_DISABLE_FOCUS_BUFFER;
 try {
 	process.env.PI_DISABLE_FOCUS_BUFFER = "1";
@@ -150,7 +124,6 @@ try {
 	else process.env.PI_DISABLE_FOCUS_BUFFER = savedDisable;
 }
 
-// ── Linux runtime-dir socket fallback ───────────────────────────────────
 const uid = process.getuid?.();
 if (typeof uid === "number" && existsSync(`/run/user/${uid}`)) {
 	const fakePid = 987_654_321;
@@ -170,12 +143,6 @@ if (typeof uid === "number" && existsSync(`/run/user/${uid}`)) {
 }
 assert.equal(editorSocketPath(987_654_320), undefined, "no socket anywhere means no editor socket");
 
-// ── live fake editor: show/focus round trip ─────────────────────────
-// Fake rex/nvim shell binaries on PATH (house pattern); a real spawned
-// listener carries --listen in /proc/<pid>/cmdline so editorSocketPath
-// resolves its socket exactly as in production. The fake nvim answers
-// "missing" for pure-focus lua and "ok" otherwise, and a state marker
-// makes it fail to cover RPC-failure handling.
 if (existsSync("/proc")) {
 	const binDir = join(tempRoot, "bin");
 	const stateDir = join(tempRoot, "state");
@@ -242,8 +209,6 @@ if (existsSync("/proc")) {
 		process.env.FAKE_NVIM_STATE = stateDir;
 		assert.ok(waitForListen(listener.pid), "the fake nvim listener must expose --listen");
 		writeFileSync(join(stateDir, "editor-pid"), String(listener.pid));
-		// resolveEditor reads the socket the editor exported; there is no pane
-		// scan any more, so the listener names itself here.
 		process.env.NVIM_LISTEN_ADDRESS = join(stateDir, "listener.sock");
 
 		const shown = showNodeBuffer("session-abc", "Node A", "Node A", "body");
@@ -254,21 +219,16 @@ if (existsSync("/proc")) {
 		assert.equal(overviewShown.ok, true, overviewShown.message);
 		assert.ok(overviewShown.message.includes('overview buffer "Arc overview" updated'), overviewShown.message);
 
-		// Pure focus on a never-shown buffer reports it missing — the caller
-		// falls back to the overview, and an empty buffer is never created.
 		const missing = focusNodeBuffer("session-abc", "Node A");
 		assert.equal(missing.ok, false);
 		assert.ok(missing.message.includes('no node "Node A" buffer yet'), missing.message);
 
-		// An RPC failure (nvim exits nonzero) surfaces as a failed update,
-		// never as a throw into the conversation.
 		writeFileSync(join(stateDir, "nvim-fail"), "1");
 		const rpcFailed = showNodeBuffer("session-abc", "Node B", "Node B", "body");
 		assert.equal(rpcFailed.ok, false);
 		assert.ok(rpcFailed.message.includes("buffer update failed"), rpcFailed.message);
 		rmSync(join(stateDir, "nvim-fail"), { force: true });
 
-		// With a live editor pane the readiness poll succeeds at once.
 		assert.equal(await ensureEditorReady(1000), true);
 	} finally {
 		listener.kill();

@@ -9,7 +9,6 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-// judgeEventsOf returns every judge event the attempt carries.
 func judgeEventsOf(t *testing.T, s *App, handle, attempt string) []mission.Event {
 	t.Helper()
 	r, e := s.load(handle)
@@ -25,8 +24,6 @@ func judgeEventsOf(t *testing.T, s *App, handle, attempt string) []mission.Event
 	return out
 }
 
-// judgeProgress runs one CLI progress call with a judge actor, so the test
-// proves the flags reach the store and not only the store method.
 func judgeProgress(t *testing.T, s *App, argv ...string) (any, error) {
 	t.Helper()
 	a, e := platform.ParseArgs(argv)
@@ -34,17 +31,11 @@ func judgeProgress(t *testing.T, s *App, argv ...string) (any, error) {
 	return cmdProgress(a, s)
 }
 
-// TestJudgeSessionRecorded is the acceptance line for S03, both halves. A judge
-// that names its session leaves exactly one judge event with that session id
-// and file beside the verdict row, which keeps its own status and summary; a
-// judge that names no session is refused and records nothing.
 func TestJudgeSessionRecorded(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	file := filepath.Join(t.TempDir(), "judge-session.jsonl")
 
-	// The judge reports the verdict through the CLI flags, the way an adapter
-	// does.
 	_, e := judgeProgress(t, s, "progress", h,
 		"--attempt", c.Attempt.ID,
 		"--actor", "judge-S03", "--event-id", "verdict-1", "--status", "ready",
@@ -70,8 +61,6 @@ func TestJudgeSessionRecorded(t *testing.T) {
 		t.Fatalf("judge event summary = %q, want it to name the verdict row and keep the verdict out", ev.Summary)
 	}
 
-	// The verdict row is untouched: the judge event sits beside it, not in place
-	// of it.
 	r, e := s.load(h)
 	must(t, e)
 	a, e := mission.FindAttempt(&r.State, c.Attempt.ID)
@@ -89,7 +78,6 @@ func TestJudgeSessionRecorded(t *testing.T) {
 		t.Fatalf("verdict row = %+v, want the status and summary the judge reported", row)
 	}
 
-	// A replay of the same event id adds nothing back.
 	_, e = judgeProgress(t, s, "progress", h,
 		"--attempt", c.Attempt.ID,
 		"--actor", "judge-S03", "--event-id", "verdict-1", "--status", "ready",
@@ -100,8 +88,6 @@ func TestJudgeSessionRecorded(t *testing.T) {
 		t.Fatalf("%d judge events after a replay, want exactly 1", len(events))
 	}
 
-	// A non-judge actor names no session and appends no judge event, so the gate
-	// is the actor and not the flag.
 	_, e = judgeProgress(t, s, "progress", h,
 		"--attempt", c.Attempt.ID,
 		"--actor", "scout-1", "--event-id", "report-1", "--status", "ready",
@@ -111,8 +97,6 @@ func TestJudgeSessionRecorded(t *testing.T) {
 		t.Fatalf("%d judge events after a trooper report, want exactly 1", len(events))
 	}
 
-	// Half two: a judge with no session id is refused, and the refusal leaves
-	// the attempt exactly as it was.
 	_, err := judgeProgress(t, s, "progress", h,
 		"--attempt", c.Attempt.ID,
 		"--actor", "judge-S03", "--event-id", "verdict-2", "--status", "ready",
@@ -131,7 +115,6 @@ func TestJudgeSessionRecorded(t *testing.T) {
 		}
 	}
 
-	// The record itself, quoted in the step artifact.
 	b, m := json.MarshalIndent(map[string]any{"judge_event": events[0], "verdict_row": *row, "refused": err.Error()}, "", "  ")
 	must(t, m)
 	t.Logf("judge record:\n%s", b)

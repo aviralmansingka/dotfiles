@@ -1,18 +1,3 @@
-//! The `rataflow-view` binary renders a JSON graph spec as a live,
-//! pannable node graph in the current terminal pane. Open it in a
-//! pane so the human sees it beside the conversation:
-//!
-//! ```text
-//! rex split --direction right --ratio 0.5
-//! rex run -b <block> "rataflow-view graph.json"
-//! ```
-//!
-//! `rataflow-view --check graph.json` validates a spec and prints a
-//! summary without needing a terminal — the pre-flight check for agents.
-//! `rataflow-view --frames 8 --step-ms 100 graph.json` prints eight
-//! timestamped frames as plain text, so a harness can count dots per
-//! frame without a pane.
-
 use std::io::stdout;
 use std::time::{Duration, Instant};
 
@@ -74,10 +59,8 @@ style: solid (default) or dashed — dashed marks an unconfirmed fact
 trunks: one corridor from \"from\" to \"to\" plus one spur per branch node
 ";
 
-/// Frames rendered when `--check` looks for dot-rule violations.
 const DOT_CHECK_FRAMES: usize = 24;
 
-/// The drawing area used when no terminal can be measured (piped output).
 const FALLBACK_COLS: u16 = 100;
 const FALLBACK_ROWS: u16 = 40;
 
@@ -92,13 +75,10 @@ fn main() {
     std::process::exit(code);
 }
 
-/// Parsed command line.
 struct Cli {
     check: bool,
     select_all: bool,
     frames: Option<usize>,
-    /// Print the frames with SGR colour escapes: a whole-canvas colour
-    /// capture for a bundle whose live pane is smaller than the drawing.
     frames_ansi: bool,
     step_ms: u64,
     path: String,
@@ -120,7 +100,6 @@ fn run() -> Result<()> {
     let spec = Spec::from_json(&text)?;
     let (mut flow, report) = build_flow_with_report(&spec)?;
 
-    // A dropped label is never silent: name the edge it belongs to.
     for (edge, label) in &report.skipped_labels {
         eprintln!(
             "warning: edge {edge} label \"{label}\" had no clear cell; \
@@ -154,7 +133,6 @@ fn run() -> Result<()> {
     result
 }
 
-/// Reads the flags in any order. Exactly one spec path is required.
 fn parse_args(args: &[String]) -> Result<Cli> {
     let mut cli = Cli {
         check: false,
@@ -205,9 +183,6 @@ fn parse_args(args: &[String]) -> Result<Cli> {
     Ok(cli)
 }
 
-/// The drawing area this app measured for itself, chrome removed. A piped
-/// stdout has no measurable terminal, so the documented fallback applies —
-/// and the viewport line always reports the numbers actually used.
 fn measured_area() -> (u16, u16) {
     match terminal::size() {
         Ok((cols, rows)) if cols >= 20 && rows > HEADER_HEIGHT + 4 => (cols, rows - HEADER_HEIGHT),
@@ -215,15 +190,12 @@ fn measured_area() -> (u16, u16) {
     }
 }
 
-/// `--check`: the machine-readable summary, no terminal needed.
 fn check(spec: &Spec, flow: &mut Graph, report: &Report) -> Result<()> {
     println!("{}", viewport_unknown());
     let mut direction = match spec.direction {
         rataflow_view::Direction::TopToBottom => "tb",
         rataflow_view::Direction::LeftToRight => "lr",
     };
-    // A canvas whose diagrams flow in different directions says so instead of
-    // claiming one of them.
     if spec.is_canvas() {
         let mut directions: Vec<&str> = spec
             .diagrams
@@ -249,9 +221,6 @@ fn check(spec: &Spec, flow: &mut Graph, report: &Report) -> Result<()> {
         spec.theme_label(),
     );
     if spec.is_canvas() {
-        // The reader navigates ONE canvas, so every diagram's own extent and
-        // its place on the canvas are reported next to the total: a large
-        // canvas is a size the reader pans, not a failure.
         println!(
             "canvas: {} diagrams on one canvas, drawn whole at 100%",
             report.sections.len()
@@ -299,8 +268,6 @@ fn check(spec: &Spec, flow: &mut Graph, report: &Report) -> Result<()> {
             report.pinned
         );
     }
-    // A declared `minlen` the pins cannot give is a conflict, never a silent
-    // rearrangement of the source's tiers.
     if report.pinned > 0 || !report.pins.is_empty() {
         println!(
             "pins: {} pinned, {} conflict(s)",
@@ -323,10 +290,6 @@ fn check(spec: &Spec, flow: &mut Graph, report: &Report) -> Result<()> {
         "crossings: {} bridges, {} touching bends",
         report.crossings, report.touching_bends
     );
-    // Readability budgets: these do not fail the check, they name the
-    // exact change that makes a diagram readable. On a canvas the budget is
-    // judged per diagram: a large canvas is the point, a crowded section is
-    // not.
     if spec.is_canvas() {
         for section in &report.sections {
             if section.nodes > 12 || section.edges > 16 {
@@ -363,9 +326,6 @@ fn check(spec: &Spec, flow: &mut Graph, report: &Report) -> Result<()> {
             report.labels_skipped
         );
     }
-    // A route that runs inside the margin of a node it does not serve reads as
-    // a relation to that node (the round-13 gb300 defect). The total is named
-    // first so a reader can quote one number, then every offending pair.
     let bus_cells: usize = report
         .near_misses
         .iter()
@@ -427,8 +387,6 @@ fn check(spec: &Spec, flow: &mut Graph, report: &Report) -> Result<()> {
     }
     println!("groups:{}", list_suffix(&counted(&report.groups)));
     println!("trunks:{}", list_suffix(&trunk_list(report)));
-    // A route too short to show motion is named instead of being animated
-    // ambiguously: the spec can lengthen it or drop its dots.
     for short in &report.short_routes {
         println!(
             "warning: route {} ({} -> {}) has {} dot cell(s); fewer than {} cannot show motion",
@@ -463,8 +421,6 @@ fn trunk_list(report: &rataflow_view::Report) -> Vec<String> {
         .collect()
 }
 
-/// One diagram of a canvas, as `--check` reports it: where it sits on the
-/// canvas and how big its own drawing is.
 fn section_line(section: &SectionReport) -> String {
     format!(
         "diagram {} \"{}\" at {},{}: extent={}x{} nodes={} edges={} routes={}",
@@ -480,9 +436,6 @@ fn section_line(section: &SectionReport) -> String {
     )
 }
 
-/// The dot hue proof: how many routes took their source end's hue, how many
-/// their destination's, and how many routes still share one hue. The two
-/// whole-graph counts say why the choice was made.
 fn dot_hue_line(report: &Report) -> String {
     format!(
         "dot hues: {} by source, {} by destination, {} shared-hue pair(s) \
@@ -517,9 +470,6 @@ fn dot_line(stats: &DotStats) -> String {
     )
 }
 
-/// The origin proof: a real check that every animated route's first dot cell
-/// is the first drawn cell after its source port. A route that fails is also
-/// counted in the `dots` line's violation total.
 fn origin_line(stats: &DotStats) -> String {
     format!(
         "origins: {}/{} routes start at their arrow origin",
@@ -527,9 +477,6 @@ fn origin_line(stats: &DotStats) -> String {
     )
 }
 
-/// The arrival proof, the same-arrival counterpart of the origin line: on the
-/// final step every such route's dot sits on its arrowhead cell and the head
-/// glyph is still drawn there.
 fn arrival_line(stats: &DotStats) -> String {
     format!(
         "arrivals: {}/{} same-arrival routes show their dot at the arrowhead on the final step",
@@ -537,9 +484,6 @@ fn arrival_line(stats: &DotStats) -> String {
     )
 }
 
-/// `--frames`: successive frames as plain text, no pane and no terminal.
-/// One SGR sequence for a foreground/background colour pair. Truecolor when
-/// the palette is RGB, indexed otherwise; the default colour emits nothing.
 fn sgr(fg: ratatui::style::Color, bg: ratatui::style::Color) -> String {
     use ratatui::style::Color;
     fn one(code: &str, color: Color) -> Option<String> {
@@ -608,8 +552,6 @@ fn write_frames(
             })
             .context("drawing a frame")?;
         if anchor_pending {
-            // One anchored redraw: a drawing too large for the pane starts at
-            // its first cell, in reading order.
             anchor_pending = false;
             if anchor_origin(flow) {
                 terminal
@@ -628,8 +570,6 @@ fn write_frames(
         let width = buffer.area.width as usize;
         for row in buffer.content.chunks(width) {
             if ansi {
-                // The colour proof: every cell carries its own SGR pair, so a
-                // reader can verify group hues and dot binding off-canvas.
                 let mut line = String::new();
                 let mut last: Option<(ratatui::style::Color, ratatui::style::Color)> = None;
                 for cell in row {
@@ -657,18 +597,6 @@ fn write_frames(
     Ok(())
 }
 
-/// The event loop: draw, then drain every pending input event before the
-/// next frame (raw mouse streams at up to 1000 Hz and lags visibly if the
-/// queue is not drained — the rataflow README's one operational gotcha).
-///
-/// Each frame also advances the flow-dot clock — a 3-step phase counter
-/// stepped every [`ANIMATION_STEP_MS`] — and pushes the phase into every
-/// edge, so the dots keep moving even when no input arrives. rataflow's
-/// own animation clock stays crate-private, so the phase lives here.
-/// Fit capped at zoom 1.0 in both directions: node boxes keep their
-/// natural size. Zooming below 1 shrinks a box under its label width and
-/// truncates the text, which is worse than letting the human pan. An
-/// overflowing graph gets a badge instead.
 fn live(
     terminal: &mut DefaultTerminal,
     flow: &mut Graph,
@@ -676,8 +604,6 @@ fn live(
     sections: &[SectionReport],
 ) -> Result<()> {
     fit_natural(flow);
-    // A canvas too large for the pane opens at its first cell, so the reader
-    // lands on a heading instead of the middle of a drawing.
     let mut anchor_pending = true;
     let mut last_tick = Instant::now();
     let mut anim_leftover_ms: u64 = 0;
@@ -691,8 +617,6 @@ fn live(
         anim_leftover_ms += elapsed.as_millis() as u64;
         while anim_leftover_ms >= ANIMATION_STEP_MS {
             anim_leftover_ms -= ANIMATION_STEP_MS;
-            // Unbounded on purpose: an ever-growing phase keeps dot motion
-            // free of wrap seams and aliasing at every speed.
             anim_phase = anim_phase.wrapping_add(1);
         }
         for (_, content) in flow.edges_content_mut() {
@@ -747,8 +671,6 @@ fn live(
                     }
                 }
                 CtEvent::Resize(..) => {
-                    // A resize usually means the human changed the layout:
-                    // refit so the whole graph stays visible.
                     fit_natural(flow);
                     anchor_pending = true;
                 }
@@ -762,9 +684,6 @@ fn live(
     Ok(())
 }
 
-/// The header carries the measured terminal viewport and the fixed zoom, so a
-/// pane capture proves both. The startup `viewport:` line is erased by the
-/// alternate screen, so the proof must live in the header too.
 fn header_line(
     flow: &Graph,
     spec: &Spec,
@@ -777,13 +696,9 @@ fn header_line(
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("spec");
-    // A drawing larger than the pane reports its own extent beside the pane
-    // size: it is a navigable size, not a failure, and the reader sees both
-    // numbers at a glance. A drawing that fits keeps the header unchanged.
     let (canvas_w, canvas_h) = if report.sections.is_empty() {
         graph_extent(flow)
     } else {
-        // A canvas extent covers its heading bands too.
         rataflow_view::sections_extent(&report.sections)
     };
     let overflows = canvas_w > cols as i32 || canvas_h > rows.saturating_sub(HEADER_HEIGHT) as i32;
@@ -792,8 +707,6 @@ fn header_line(
     } else {
         String::new()
     };
-    // The diagram count stays in `--check`: the header is one line on a narrow
-    // pane, and every section already carries its own title.
     let node_count = flow.nodes().count();
     format!(
         " rataflow-view · {cols}x{rows} @100%{extent} · {name} · {node_count} nodes \

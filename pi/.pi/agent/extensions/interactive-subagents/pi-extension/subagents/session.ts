@@ -45,7 +45,6 @@ function getForkContentLines(parentSessionFile: string): string[] {
         break;
       }
     } catch {
-      // ignore malformed lines
     }
   }
 
@@ -80,60 +79,32 @@ export function seedSubagentSessionFile(params: {
   writeFileSync(params.childSessionFile, lines.join("\n") + "\n", "utf8");
 }
 
-/**
- * A snapshot of everything needed to reconstruct a subagent's sandbox when its
- * session is later resumed via `subagent_message({ sessionId })`.
- *
- * Written next to the session file as `<sessionFile>.loadout.json` at spawn
- * time. Resume replays this exact snapshot so the reincarnated process gets the
- * same `--tools` restriction, model, identity, spawn whitelist, cwd, and config
- * dir it originally ran with while keeping normal extension discovery enabled.
- * Storing the resolved loadout (rather than re-deriving from the agent `.md` by
- * name) keeps resume faithful even if the agent definition is later edited,
- * moved, or deleted.
- */
 export interface SubagentLoadout {
-  /** Agent profile name (for PI_SUBAGENT_AGENT); null for agentless spawns. */
   agent: string | null;
-  /** The `--tools` allowlist string, or null when the spawn was unrestricted. */
   toolAllowlist: string | null;
-  /** Model id (without thinking suffix), or null to use the session default. */
   model: string | null;
-  /** Thinking level appended to the model as `model:level`, or null. */
   thinking: string | null;
-  /** How the identity text was applied: append/replace, or null. */
   systemPromptMode: "append" | "replace" | null;
-  /** The system-prompt/identity text, only when it lived in the system prompt. */
   identity: string | null;
-  /** Agents this subagent was allowed to spawn (for PI_SUBAGENT_ALLOWED). */
   spawnable: string[] | null;
-  /** Whether the agent auto-exits (informational; resume forces autonomous). */
   autoExit: boolean;
-  /** Working directory the subagent ran in, or null. */
   cwd: string | null;
-  /** PI_CODING_AGENT_DIR the subagent resolved config/extensions from, or null. */
   agentDir: string | null;
 
-  /** Non-secret mission transport paths. Claims stay in the local credential cache. */
   missionEnv?: { MISSION_VAULT: string; MISSION_BIN: string; MISSION_STATE_DIR: string };
 }
 
-/** Path of the loadout sidecar written next to a subagent session file. */
 export function loadoutSidecarPath(sessionFile: string): string {
   return `${sessionFile}.loadout.json`;
 }
 
-/** Persist a subagent's resolved sandbox loadout beside its session file. */
 export function writeSubagentLoadout(sessionFile: string, loadout: SubagentLoadout): void {
   try {
     writeFileSync(loadoutSidecarPath(sessionFile), JSON.stringify(loadout), "utf8");
   } catch {
-    // Best-effort: a missing snapshot only means resume will refuse, never that
-    // it launches unrestricted.
   }
 }
 
-/** Read a subagent's loadout snapshot, or null if absent/unparseable. */
 export function readSubagentLoadout(sessionFile: string): SubagentLoadout | null {
   try {
     const p = loadoutSidecarPath(sessionFile);
@@ -146,53 +117,25 @@ export function readSubagentLoadout(sessionFile: string): SubagentLoadout | null
   }
 }
 
-// ── Name registry ────────────────────────────────────────────────────────────
-// Each spawner session (the top-level pi session, or a worker that spawns its
-// own children) gets a registry mapping a subagent's display name to the
-// session file it ran in. Names are unique per spawner session and persist on
-// disk, so `subagent_message({ name })` can steer a running subagent or resume
-// a finished one by the same handle — even across a pi restart. The registry
-// lives in the spawner's own artifact dir, which is directly addressable from
-// the spawner's session id (no sessions-tree scan, so resume stays fast).
-
 export interface NameRegistryEntry {
-  /** Absolute path to the subagent's session .jsonl file. */
   sessionFile: string;
-  /** Canonical session header id (kept for display/lineage). */
   sessionId: string | null;
-  /** Root pane id of the subagent's surface. Set at spawn/resume so a
-   *  restarted parent can probe the pane and adopt or finalize the run. */
   paneId?: string | null;
-  /** True from spawn/resume until the watcher delivers its result. A stale
-   *  true (parent died mid-run) is self-healing: the next session_start
-   *  probes the pane — alive adopts it, dead finalizes and closes the tab. */
   running?: boolean;
-  /** Epoch-ms spawn (or resume) time, for elapsed reporting at adoption. */
   spawnedAt?: number | null;
-  /** Epoch-ms time the result steer was delivered. Informational. */
   resultDeliveredAt?: number | null;
-  /** Interactive (parking) subagents are steered by the human, not reaped. */
   interactive?: boolean | null;
-  /** Agent frontmatter `auto-exit`. `false` marks a DURABLE run: a restarted
-   *  parent re-adopts it with no wall-clock deadline (adoption defaults a
-   *  missing value to an auto-exit, deadline-bounded run). */
   autoExit?: boolean | null;
-  /** Agent could spawn its own children (orchestrator-class). */
   canSpawnChildren?: boolean | null;
-  /** Non-pi CLI runner (e.g. "claude"). Adoption skips these: the liveness
-   *  probe matches the pi process, so a live claude session would read as
-   *  "no agent" and get finalized while it still runs. */
   cli?: string | null;
 }
 
 export type NameRegistry = Record<string, NameRegistryEntry>;
 
-/** Path of the name registry for a given spawner session's artifact dir. */
 export function nameRegistryPath(artifactDir: string): string {
   return join(artifactDir, "subagent-registry.json");
 }
 
-/** Read a spawner session's name registry, or {} if absent/corrupt. */
 export function readNameRegistry(artifactDir: string): NameRegistry {
   const registry = Object.create(null) as NameRegistry;
   try {
@@ -206,11 +149,6 @@ export function readNameRegistry(artifactDir: string): NameRegistry {
   }
 }
 
-/**
- * Register (or overwrite) a name → session mapping for a spawner session.
- * Writes atomically (temp file + rename) so a concurrent reader never sees a
- * partial registry.
- */
 export function registerName(
   artifactDir: string,
   name: string,
@@ -225,12 +163,9 @@ export function registerName(
     writeFileSync(tmp, JSON.stringify(registry, null, 2), "utf8");
     renameSync(tmp, p);
   } catch {
-    // Best-effort: a failed registration only means resume-by-name won't find
-    // this subagent later; it never breaks the spawn itself.
   }
 }
 
-/** Resolve a name to its registry entry within a spawner session, or null. */
 export function resolveNameInRegistry(
   artifactDir: string,
   name: string,
@@ -239,11 +174,6 @@ export function resolveNameInRegistry(
   return entry && typeof entry.sessionFile === "string" ? entry : null;
 }
 
-/**
- * Patch selected fields of an existing registry entry (spawn/resume state,
- * completion marks). Atomic like registerName; a no-op when the name is not
- * registered. Callers pass only the fields that changed.
- */
 export function updateNameRegistryEntry(
   artifactDir: string,
   name: string,
@@ -259,8 +189,6 @@ export function updateNameRegistryEntry(
     writeFileSync(tmp, JSON.stringify(registry, null, 2), "utf8");
     renameSync(tmp, p);
   } catch {
-    // Best-effort: a failed patch only means adoption may re-probe a dead
-    // entry later (self-healing) — it never breaks the caller's flow.
   }
 }
 
@@ -279,28 +207,11 @@ function readEntries(sessionFile: string): SessionEntry[] {
     .map((line) => JSON.parse(line) as SessionEntry);
 }
 
-/**
- * Return the id of the last entry in the session file (current branch point / leaf).
- */
 export function getLeafId(sessionFile: string): string | null {
   const entries = readEntries(sessionFile);
   return entries.length > 0 ? entries[entries.length - 1].id : null;
 }
 
-/**
- * Read the canonical session id from a session file's header.
- *
- * pi's `--session <id>` flag resolves against this header `id` (exact match,
- * then prefix), NOT the filename — so this is the value to hand back to the
- * orchestrator for follow-ups.
- */
-/**
- * Read only the first line of a file without loading the whole thing into
- * memory. Session files grow to many MB, but the header we need is always the
- * first JSON line, so reading a small prefix keeps header lookups cheap — this
- * is what makes scanning a large session tree fast enough to avoid blocking the
- * event loop. Returns the first line (sans trailing newline), or null.
- */
 function readFirstLine(path: string, maxBytes = 65536): string | null {
   let fd: number | undefined;
   try {
@@ -308,7 +219,7 @@ function readFirstLine(path: string, maxBytes = 65536): string | null {
     const buf = Buffer.allocUnsafe(maxBytes);
     const bytes = readSync(fd, buf, 0, maxBytes, 0);
     if (bytes <= 0) return null;
-    const nl = buf.indexOf(0x0a); // '\n'
+    const nl = buf.indexOf(0x0a);
     const end = nl === -1 || nl >= bytes ? bytes : nl;
     return buf.toString("utf8", 0, end);
   } catch {
@@ -318,7 +229,6 @@ function readFirstLine(path: string, maxBytes = 65536): string | null {
       try {
         closeSync(fd);
       } catch {
-        /* ignore */
       }
     }
   }
@@ -339,30 +249,9 @@ function readHeaderId(sessionFile: string): string | null {
   }
 }
 
-/**
- * Resolve a session id (or id prefix) to a session file path by scanning every
- * `*.jsonl` under `sessionsRoot` and matching the header `id`. Mirrors pi's own
- * resolution order: exact match first, then prefix match. Most recently
- * modified file wins on ties. Returns null when nothing matches.
- */
-/**
- * In-process index of session id → session file, per sessions root.
- *
- * Resolving a session id naively walks every `.jsonl` under the sessions tree
- * and reads each header. With a few thousand sessions that is thousands of
- * synchronous open/read/stat syscalls — on the extension host's single thread
- * that blocks the entire terminal UI for many seconds (measured ~67s on a
- * 2010-file tree). To avoid that, we build the index once per root and cache
- * it; subsequent lookups are O(1). The cache is validated cheaply (a directory
- * listing plus statSync-only mtime checks) on every call, so new sessions are
- * picked up without re-reading unchanged headers and without ever freezing the
- * UI again.
- */
 interface SessionIndex {
   idToFile: Map<string, { path: string; mtime: number }>;
-  /** file path → mtime when indexed (staleness detection). */
   files: Map<string, number>;
-  /** top-level dir signature used to detect newly added cwd dirs. */
   topSig: string;
 }
 const sessionIndexCache = new Map<string, SessionIndex>();
@@ -382,7 +271,6 @@ function topLevelSignature(root: string): string {
       try {
         m = statSync(full).mtimeMs;
       } catch {
-        /* ignore */
       }
       parts.push(`d:${e.name}:${m}`);
     } else if (e.isFile() && e.name.endsWith(".jsonl")) {
@@ -393,7 +281,6 @@ function topLevelSignature(root: string): string {
   return parts.join("|");
 }
 
-/** Recursively index new/changed .jsonl files under dir into idx. */
 function indexDir(dir: string, idx: SessionIndex): void {
   let entries: import("node:fs").Dirent[];
   try {
@@ -413,8 +300,8 @@ function indexDir(dir: string, idx: SessionIndex): void {
         continue;
       }
       const known = idx.files.get(full);
-      if (known !== undefined && known === mtime) continue; // unchanged
-      const id = readHeaderId(full); // only read headers for new/changed files
+      if (known !== undefined && known === mtime) continue;
+      const id = readHeaderId(full);
       idx.files.set(full, mtime);
       if (!id) continue;
       const prev = idx.idToFile.get(id);
@@ -431,12 +318,12 @@ function getSessionIndex(sessionsRoot: string): SessionIndex {
   if (!idx) {
     idx = { idToFile: new Map(), files: new Map(), topSig: sig };
     sessionIndexCache.set(sessionsRoot, idx);
-    indexDir(sessionsRoot, idx); // first build: full scan, once per process
+    indexDir(sessionsRoot, idx);
   } else if (idx.topSig !== sig) {
     idx.topSig = sig;
-    indexDir(sessionsRoot, idx); // a cwd dir was added/changed: incremental rescan
+    indexDir(sessionsRoot, idx);
   } else {
-    indexDir(sessionsRoot, idx); // cheap: stats files, reads only new/changed headers
+    indexDir(sessionsRoot, idx);
   }
   return idx;
 }
@@ -451,12 +338,9 @@ function lookupSessionIndex(
   idx: { idToFile: Map<string, { path: string; mtime: number }> },
   sessionId: string,
 ): string | null {
-  // Exact match first.
   const exact = idx.idToFile.get(sessionId);
   if (exact && existsSync(exact.path)) return exact.path;
 
-  // Prefix match: most recently modified wins (ids are unique in practice, so
-  // this is only a convenience for hand-typed short prefixes).
   let best: { path: string; mtime: number } | null = null;
   for (const [id, rec] of idx.idToFile) {
     if (!id.startsWith(sessionId)) continue;
@@ -466,45 +350,23 @@ function lookupSessionIndex(
   return best ? best.path : null;
 }
 
-/**
- * Async variant used by the interactive resume path. Index building/refresh is
- * synchronous I/O, which can take many seconds on a cold OS page cache with a
- * few thousand sessions; running it synchronously would block the extension
- * host's single thread and freeze the terminal UI. Deferring to a macrotask
- * keeps the event loop responsive. The heavy work only happens on the first
- * resolution per process (and incrementally thereafter); warm lookups are ~50ms.
- */
 export async function resolveSessionFileByIdAsync(
   sessionId: string,
   sessionsRoot: string,
 ): Promise<string | null> {
   if (!sessionId || !existsSync(sessionsRoot)) return null;
-  // Let the event loop breathe (and the UI repaint) before the sync scan.
   await new Promise<void>((r) => setImmediate(r));
   const idx = getSessionIndex(sessionsRoot);
   return lookupSessionIndex(idx, sessionId);
 }
 
-/** Test hook: drop the cached session index so tests start clean. */
 export function resetSessionIndexCache(): void {
   sessionIndexCache.clear();
 }
 
-/**
- * Return entries added after `afterLine` (1-indexed count of existing entries).
- */
-/**
- * Count the number of entry lines in a session file without parsing each line
- * into an object. Used by the resume path, which only needs the *count* of
- * pre-existing entries (so it can later slice out the new ones). Parsing every
- * line of a large resumed transcript synchronously at resume time would block
- * the UI; counting newlines is dramatically cheaper.
- */
 export function countSessionEntryLines(sessionFile: string): number {
   try {
     const raw = readFileSync(sessionFile, "utf8");
-    // Count non-blank lines, mirroring getNewEntries' `.filter(line => line.trim())`
-    // but skipping the per-line JSON.parse that makes resume slow on big files.
     let count = 0;
     for (const line of raw.split("\n")) {
       if (line.trim()) count++;
@@ -521,14 +383,6 @@ export function getNewEntries(sessionFile: string, afterLine: number): SessionEn
   return lines.slice(afterLine).map((line) => JSON.parse(line) as SessionEntry);
 }
 
-/**
- * Find the last assistant message text in a list of entries.
- *
- * Falls back to the `errorMessage` field when the last assistant message has
- * `stopReason: "error"` and no usable text content — this happens when
- * auto-retry exhausts on a provider overload / rate limit / server error, and
- * without this fallback the parent would silently see a stale earlier message.
- */
 export function findLastAssistantMessage(entries: SessionEntry[]): string | null {
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i];
@@ -558,10 +412,6 @@ export function findLastAssistantMessage(entries: SessionEntry[]): string | null
   return null;
 }
 
-/**
- * Append a branch_summary entry to the session file.
- * Returns the new entry's id.
- */
 export function appendBranchSummary(
   sessionFile: string,
   branchPointId: string,
@@ -581,10 +431,6 @@ export function appendBranchSummary(
   return id;
 }
 
-/**
- * Copy the session file to destDir for parallel worker isolation.
- * Returns the path of the copy.
- */
 export function copySessionFile(sessionFile: string, destDir: string): string {
   const id = randomBytes(4).toString("hex");
   const dest = join(destDir, `subagent-${id}.jsonl`);
@@ -592,10 +438,6 @@ export function copySessionFile(sessionFile: string, destDir: string): string {
   return dest;
 }
 
-/**
- * Read new entries from sourceFile (after afterLine), append them to targetFile.
- * Returns the appended entries.
- */
 export function mergeNewEntries(
   sourceFile: string,
   targetFile: string,
@@ -611,24 +453,14 @@ export function mergeNewEntries(
 export interface SessionStats {
   model: string | null;
   toolCount: number;
-  /** Cumulative token usage across all assistant turns. */
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
-  /** Current context size: the last assistant turn's totalTokens. */
   contextTokens: number;
-  /** Cumulative cost in USD across all assistant turns. */
   cost: number;
 }
 
-/**
- * Parse a completed subagent session JSONL into aggregate stats for display:
- * model, tool-call count, cumulative token usage + cost, and current context
- * size. Cumulative usage fields are summed across every assistant turn; the
- * context size is taken from the last assistant turn's `totalTokens` (the live
- * context window occupancy). Returns null if the file can't be read.
- */
 export function summarizeSessionStats(sessionFile: string): SessionStats | null {
   let entries: SessionEntry[];
   try {

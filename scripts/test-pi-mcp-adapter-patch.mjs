@@ -1,13 +1,4 @@
 // Paths: scripts/pi-mcp-adapter-patch scripts/test-pi-mcp-adapter-patch.mjs
-// Offline suite for scripts/pi-mcp-adapter-patch, the vendored fix that sends
-// pi-mcp-adapter's OAuth URL to the TUI instead of console.log.
-//
-// The patch is exact string matching against upstream proxy-modes.ts, so this
-// suite proves the three anchors still land on the committed fixture excerpt:
-// a pristine copy gets patched, a second run is a no-op, --check reports both
-// states and never writes, one missing anchor aborts with the file untouched,
-// a missing package dir exits 0, and PI_CODING_AGENT_DIR resolution works.
-// No network, no live pi session, no nvim, no tmux.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -45,7 +36,6 @@ try {
   const pristine = readFileSync(fixture, "utf8");
   assert.ok(!pristine.includes(MARKER), "fixture must ship unpatched");
 
-  // 1. A pristine fixture gets all three edits.
   const dir = join(tmp, "work", "pi-mcp-adapter");
   const target = writePackage(dir, pristine, "7.0.1");
   const first = run(["--file", target]);
@@ -61,21 +51,18 @@ try {
   assert.ok(patched.includes("signal ? { ...autoAuthOptions, signal } : autoAuthOptions"), "auto-auth collapsed");
   ok("pristine fixture is patched");
 
-  // 2. A second run writes nothing.
   const second = run(["--file", target]);
   assert.equal(second.status, 0, second.stderr);
   assert.equal(second.stdout.trim(), "already patched (7.0.1)");
   assert.equal(readFileSync(target, "utf8"), patched, "already patched file is unchanged");
   ok("second run is a no-op");
 
-  // 3. --check reports patched, exit 0, and never writes.
   const checkPatched = run(["--check", "--file", target]);
   assert.equal(checkPatched.status, 0, checkPatched.stderr);
   assert.equal(checkPatched.stdout, "patched\n");
   assert.equal(readFileSync(target, "utf8"), patched);
   ok("--check reports patched without writing");
 
-  // 4. --check reports unpatched, exit 1, and never writes.
   const clean = writePackage(join(tmp, "check", "pi-mcp-adapter"), pristine);
   const checkClean = run(["--check", "--file", clean]);
   assert.equal(checkClean.status, 1);
@@ -83,7 +70,6 @@ try {
   assert.equal(readFileSync(clean, "utf8"), pristine, "--check must not write");
   ok("--check reports unpatched without writing");
 
-  // 5. One missing anchor: exit 1, the anchor is named, the file stays intact.
   const line = "    openAuthorizationUrl: state.openBrowser,\n";
   assert.equal(pristine.split(line).length - 1, 1, "anchor line must be unique in the fixture");
   const brokenSource = pristine.replace(line, "");
@@ -96,13 +82,11 @@ try {
   assert.equal(readFileSync(broken, "utf8"), brokenSource, "a failed run must not write");
   ok("missing anchor fails with exit 1 and no write");
 
-  // 6. No adapter installed: exit 0 so install.sh never fails.
   const absent = run(["--check"]);
   assert.equal(absent.status, 0, "missing package dir must not fail");
   assert.equal(absent.stdout, "pi-mcp-adapter not installed\n");
   ok("missing package dir exits 0");
 
-  // 7. Default path resolution through PI_CODING_AGENT_DIR.
   const agent = join(tmp, "agent");
   writePackage(join(agent, "npm", "node_modules", "pi-mcp-adapter"), pristine, "9.9.9");
   const resolved = run([], agent);

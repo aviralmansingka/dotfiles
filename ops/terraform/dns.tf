@@ -1,5 +1,3 @@
-# ─── aviralmansingka.me ──────────────────────────────────────────────────────
-
 resource "hostinger_dns_record" "am_a_root" {
   zone  = "aviralmansingka.me"
   name  = "@"
@@ -15,8 +13,6 @@ resource "hostinger_dns_record" "am_a_wildcard" {
   value = hostinger_vps.dev.ipv4_address
   ttl   = 50
 }
-
-# ─── avirus.xyz ──────────────────────────────────────────────────────────────
 
 resource "hostinger_dns_record" "ax_a_root" {
   zone  = "avirus.xyz"

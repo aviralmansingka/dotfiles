@@ -1,15 +1,5 @@
 #!/usr/bin/env node
 // Paths: pi/.pi/agent/extensions/thinking-title.ts pi/.pi/agent/extensions/thinking-title.test.mjs pi/.pi/agent/settings.json scripts/test-pi-hidden-thinking-render.py
-// Thinking rows render spinner-then-title through the thinking-title
-// extension, with no bundle patching: the extension transformer owns the
-// assistant-thinking markdown, so `pi update` can no longer drop the fix.
-// Hiding rows keeps no stray bullet row: the extension hands pi an empty
-// hidden label on 1.5.0 and newer, and a visible label on 1.4.0 (an empty
-// label there leaves blank rows behind). This guard pins the wiring
-// (settings entries, extension files, retired patch artifacts) and checks
-// the live install read-only. The unit rules live in
-// thinking-title.test.mjs; the rendered transcript contract lives in
-// scripts/test-pi-hidden-thinking-render.py.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -35,7 +25,6 @@ assert(!base.extensions.some((entry) => entry.includes('thinking-blank')),
 assert(base.hideThinkingBlock !== true,
   'repo settings must not hide thinking blocks: the transformer only runs on the visible markdown path');
 
-// Live install, read-only: the deployment failure this suite exists for.
 const agentDir = process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), '.pi/agent');
 const versionFile = path.join(agentDir, 'install/current-version');
 if (!fs.existsSync(versionFile)) {
@@ -52,8 +41,6 @@ if (!fs.existsSync(versionFile)) {
   assert(fs.existsSync(path.join(agentDir, 'extensions/thinking-title.ts')),
     'live extensions dir must contain thinking-title.ts (run just switch)');
 
-  // No patch residue anywhere: a .unpatched backup means someone re-applied
-  // the retired bundle patch.
   const releasesDir = path.join(agentDir, 'install/releases');
   const backups = fs.readdirSync(releasesDir).flatMap((release) => {
     const chunks = path.join(releasesDir, release,

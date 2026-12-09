@@ -1,23 +1,5 @@
 #!/usr/bin/env python3
 # Paths: starship/** aerospace/** git/**
-"""config-lint suite — parse gates and structural invariants for every
-remaining config surface with no suite of its own.
-
-Offline and deterministic: no network, no $HOME mutation, no sleeps, no
-pip installs. Each check prints PASS, FAIL, or SKIP with the file and
-the reason, plus per-check and total run times. The script exits
-non-zero when any check fails.
-
-Run `--selftest` to prove every check fails on a mutated sandbox copy
-built in a mktemp directory (the sandbox is a throwaway git repo; the
-real worktree is never touched).
-
-YAML parsing uses the best parser available (same tiers as
-scripts/test-repo-config.py, never pip-installing):
-  1. PyYAML when importable;
-  2. `ruby -ryaml` (GitHub ubuntu runners ship ruby);
-  3. otherwise the suite fails loudly and says what to install.
-"""
 
 import re
 import shlex
@@ -32,10 +14,6 @@ REPO = Path(__file__).resolve().parent.parent
 
 SCOPE_DIRS = ("starship", "aerospace", "git")
 
-# --------------------------------------------------------------------------
-# YAML loading (PyYAML -> ruby -> loud failure)
-# --------------------------------------------------------------------------
-
 try:
     import yaml as _pyyaml  # noqa: N813
 except ImportError:
@@ -43,7 +21,6 @@ except ImportError:
 
 
 def yaml_load_file(path: Path):
-    """Parse a YAML file with a real parser (PyYAML or ruby)."""
     if _pyyaml is not None:
         return _pyyaml.safe_load(path.read_text())
     if shutil.which("ruby"):
@@ -63,8 +40,8 @@ def yaml_load_file(path: Path):
 
 
 try:
-    import tomllib  # python 3.11+
-except ImportError:  # python 3.9/3.10 (local macs)
+    import tomllib
+except ImportError:
     tomllib = None
 
 
@@ -74,10 +51,6 @@ def toml_load_file(path: Path):
     with path.open("rb") as fh:
         return tomllib.load(fh)
 
-
-# --------------------------------------------------------------------------
-# Helpers
-# --------------------------------------------------------------------------
 
 def git_files(repo, *pathspecs):
     out = subprocess.run(
@@ -95,10 +68,6 @@ def run_ok(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True,
                           timeout=30, **kw)
 
-
-# --------------------------------------------------------------------------
-# C1/C2/C3 — parse gates (one malformed file must fail with its name)
-# --------------------------------------------------------------------------
 
 def check_toml_parse(repo):
     if tomllib is None:
@@ -148,11 +117,6 @@ def check_yaml_parse(repo):
                   f"(anchors and aliases resolve)"]
 
 
-# --------------------------------------------------------------------------
-# C4 — starship structure
-# --------------------------------------------------------------------------
-
-# Starship module names, vendored from the starship configuration docs.
 STARSHIP_MODULES = {
     "aws", "azure", "buf", "bun", "c", "clang", "cobol", "conda",
     "container", "crystal", "daml", "dart", "deno", "directory", "direnv",
@@ -169,12 +133,10 @@ STARSHIP_MODULES = {
     "terraform", "time", "typst", "username", "vagrant", "vcsh", "vlang",
     "zig",
 }
-# Top-level keys that are settings, not module blocks.
 STARSHIP_TOP_KEYS = {
     "add_newline", "format", "right_format", "continuation_prompt",
     "palette", "command_timeout", "scan_timeout",
 }
-# Tokens allowed inside format strings beyond module names.
 STARSHIP_FORMAT_SPECIALS = {"all", "custom", "env", "meta"}
 
 FORMAT_TOKEN_RE = re.compile(r"\$\{?([A-Za-z0-9_-]+)\}?")
@@ -199,7 +161,6 @@ def check_starship(repo):
                     f"FAIL {rel}: table '{key}' is not a known starship "
                     f"module or top-level setting; unknown module blocks "
                     f"silently do nothing")
-        # Modules named inside any format string must exist as modules.
         def walk(node):
             if isinstance(node, dict):
                 for v in node.values():
@@ -221,13 +182,6 @@ def check_starship(repo):
                   f"is a known starship module"]
 
 
-# --------------------------------------------------------------------------
-# C5 — aerospace structure
-# --------------------------------------------------------------------------
-
-# Commands vendored from the current aerospace/.aerospace.toml. A new
-# command fails here until it joins this list (same pattern as the
-# vendored key allow-lists, #156-#158).
 AEROSPACE_COMMANDS = {
     "close-all-windows-but-current", "exec-and-forget",
     "flatten-workspace-tree", "focus", "join-with", "layout", "mode", "move",
@@ -247,7 +201,7 @@ def _aerospace_command_problems(rel, commands, problems):
         head = words[0]
         if head == "mode":
             target = words[1] if len(words) > 1 else ""
-            yield target  # caller checks mode existence
+            yield target
             continue
         if head not in AEROSPACE_COMMANDS:
             problems.append(
@@ -282,7 +236,6 @@ def check_aerospace(repo):
                 f"FAIL {rel}: mode '{name}' has no non-empty binding table")
             continue
         for key, value in binding.items():
-            # Key shape: modifiers + one plain key.
             parts = key.split("-")
             mods, final = parts[:-1], parts[-1]
             if any(m not in AEROSPACE_MODIFIERS for m in mods) or \
@@ -305,8 +258,6 @@ def check_aerospace(repo):
                 f"FAIL {rel}: keybinding targets mode '{target}', which is "
                 f"not declared as [mode.{target}]")
 
-    # Startup hooks: each entry must resolve to a repo file or a known
-    # binary/command.
     for opt in ("after-login-command", "after-startup-command"):
         entries = cfg.get(opt)
         if entries is None:
@@ -329,7 +280,6 @@ def check_aerospace(repo):
                 f"FAIL {rel}: {opt} entry '{entry}' resolves to neither an "
                 f"aerospace command, a binary on PATH, nor a repo file")
 
-    # on-window-detected callbacks: run list with valid commands.
     owd = cfg.get("on-window-detected")
     if owd is not None:
         if not isinstance(owd, list):
@@ -359,10 +309,6 @@ def check_aerospace(repo):
                   "startup hooks resolve"]
 
 
-# --------------------------------------------------------------------------
-# C9 — git config structure
-# --------------------------------------------------------------------------
-
 def check_git_config(repo):
     rel = "git/.config/git/config"
     path = repo / rel
@@ -383,11 +329,6 @@ def check_git_config(repo):
             problems.append(
                 f"FAIL {rel}: '{key}' is missing or empty; commits would "
                 f"carry a guessed identity")
-    # B24: this file is linked to every host, so it must not carry an
-    # OS-specific credential helper (osxkeychain exists only on macOS, and
-    # Homebrew/Apple git already default to it in the system gitconfig).
-    # Each host sets its helper in the local ~/.gitconfig instead; the
-    # explanatory comment must stay where the key used to live.
     text = path.read_text()
     helper = settings.get("credential.helper")
     if helper is not None:
@@ -400,13 +341,10 @@ def check_git_config(repo):
             f"FAIL {rel}: no credential.helper and the local-only helper "
             f"pattern is undocumented; keep the explanatory comment where "
             f"the key used to live (B24)")
-    # B24: '[editor] tool' was a silent no-op (git reads core.editor and
-    # $EDITOR, which zsh/.zshrc already sets); it must not come back.
     if "editor.tool" in settings:
         problems.append(
             f"FAIL {rel}: '[editor] tool' is a no-op key (git reads "
             f"core.editor / $EDITOR); remove it (B24)")
-    # If a delta section appears, it must carry settings (shape, not wish).
     delta_keys = [k for k in settings if k.startswith("delta.")]
     sections = set(k.split(".")[0] for k in settings)
     if "delta" in sections and not delta_keys:
@@ -421,11 +359,6 @@ def check_git_config(repo):
                   "sane shape"]
 
 
-# --------------------------------------------------------------------------
-# C10 — lazygit structure
-# --------------------------------------------------------------------------
-
-# Vendored from lazygit's documented top-level config keys.
 LAZYGIT_TOP_KEYS = {
     "gui", "git", "keybinding", "update", "customCommands", "services",
     "notARepository", "promptToReturnFromSubprocess", "os",
@@ -483,13 +416,6 @@ def check_lazygit(repo):
                   "keybinding and diffRenderer shapes are sane"]
 
 
-# --------------------------------------------------------------------------
-# C14 — portability tripwire (#8/#9)
-# --------------------------------------------------------------------------
-
-# Known gaps, recorded the same way as DOTLINK_GAP_ALLOWLIST: the entry is
-# the durable record of a pending captain decision, not an endorsement.
-# Remove the entry in the same change that fixes the path.
 PORTABILITY_GAPS = {}
 
 ABS_USER_PATH_RE = re.compile(
@@ -519,10 +445,6 @@ def check_portability(repo):
         messages.append(f"known gap (captain decision pending): {gaps}")
     return True, messages
 
-
-# --------------------------------------------------------------------------
-# Runner
-# --------------------------------------------------------------------------
 
 CHECKS = [
     ("C1 toml-parse", check_toml_parse),
@@ -571,10 +493,6 @@ def main():
     return 0
 
 
-# --------------------------------------------------------------------------
-# Selftest — every check must FAIL on a mutated sandbox copy
-# --------------------------------------------------------------------------
-
 def _build_sandbox(tmp):
     sandbox = Path(tmp) / "sandbox"
     sandbox.mkdir()
@@ -614,8 +532,6 @@ def _mut_replace(rel, old, new):
     return mutate
 
 
-# Each entry: (check, mutation, description, required tool or None).
-# A tool-gated mutation self-reports SKIP on hosts without the tool.
 SELFTEST_MUTATIONS = [
     ("C1 toml-parse",
      _mut_append("starship/.config/starship.toml", "\nbroken [[\n"),
@@ -665,13 +581,11 @@ def selftest():
     skipped = 0
     with tempfile.TemporaryDirectory(prefix="config-lint-selftest-") as tmp:
         sandbox = _build_sandbox(tmp)
-        # Baseline: every check passes on the pristine sandbox.
         for name, _fn in CHECKS:
             status, messages = run_check(sandbox, name)
             if status is False:
                 failures.append(f"baseline: {name} fails on a pristine "
                                 f"copy: {messages}")
-        # Mutations: the targeted check must fail, with the file named.
         for name, mutate, description, tool in SELFTEST_MUTATIONS:
             t0 = time.monotonic()
             if tool and not shutil.which(tool):

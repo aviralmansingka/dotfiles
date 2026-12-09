@@ -1,21 +1,5 @@
 #!/usr/bin/env bash
-# DAP eval-helper regression suite (nvim CI cluster B).
 # Paths: nvim/.config/nvim/lua/plugins/dap.lua
-#
-# Runs nvim/tests/ci/dap_eval_spec.lua under `nvim --headless -u NONE` via
-# the shared offline harness: no plugin bootstrap, no Mason, no network, no
-# real debugger session. The spec pins the eval-helper symbols through the
-# real module closures (H.upvalue) — this is the test that would have
-# blocked the #27 merge-clobber (an accidental revert shipped inside #24)
-# and guards the #23 E565 duplicate-setup class plus the #29 java STRINGIFY
-# wrapper.
-#
-# Dual-mode (PR #293 rule):
-#   default : nvim missing prints SKIP and exits 0.
-#   STRICT=1: nvim missing FAILs (CI can pin a nightly).
-#
-# SLA: whole entry < 60 s, each spec < 5 s. Exit non-zero on any FAIL.
-# Offline and deterministic: no network, no $HOME mutation, no sleeps.
 
 set -uo pipefail
 
@@ -25,7 +9,6 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/.." && pwd)"
 config_root="$repo_root/nvim/.config/nvim"
 
-# --- nvim discovery: the profile installs nvim, so PATH is the only source
 find_nvim() {
   if command -v nvim >/dev/null 2>&1; then
     command -v nvim
@@ -84,10 +67,6 @@ run_spec() {
   end="$(now_ms)"
   ms=$((end - start))
 
-  # nvim exits 0 even when a luafile chunk errors: require the PASS marker
-  # and treat any FAIL line (harness writes them to stderr) as failure.
-  # (The harness print() joins args with a tab — squeeze whitespace runs
-  # to single spaces before matching.)
   local clean
   clean="$(printf '%s' "$out" | tr -s '[:space:]' ' ')"
   local spec_failed=0
@@ -113,7 +92,6 @@ run_spec() {
     printf '%s\n' "$out" | tail -n 30
   else
     passed=$((passed + 1))
-    # Surface the per-case PASS lines (each H.run case prints its own).
     printf '%s\n' "$out" | grep '^PASS ' || true
   fi
 }

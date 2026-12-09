@@ -23,8 +23,6 @@ func open(t *testing.T, path string) *Store {
 	return s
 }
 
-// TestPortConformance runs the bus port suite against a temporary file. The
-// second handle is a separate Open, so its connections share only the file.
 func TestPortConformance(t *testing.T) {
 	bustest.Run(t, func(t *testing.T) (bus.Store, func(*testing.T) bus.Store) {
 		path := filepath.Join(t.TempDir(), "bus.db")
@@ -60,13 +58,11 @@ func TestMigrationsAreForwardOnlyAndIdempotent(t *testing.T) {
 		t.Fatalf("version = %d, %v", v, err)
 	}
 	s.Close()
-	// Reopening applies nothing twice.
 	s = open(t, path)
 	var rows int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_version`).Scan(&rows); err != nil || rows != len(migrations) {
 		t.Fatalf("schema_version rows = %d, %v", rows, err)
 	}
-	// A store from a newer build is refused, not downgraded.
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_version(version, applied_at) VALUES (?, 'x')`, len(migrations)+1); err != nil {
 		t.Fatal(err)
 	}
@@ -76,9 +72,6 @@ func TestMigrationsAreForwardOnlyAndIdempotent(t *testing.T) {
 	}
 }
 
-// TestCursorWithGap stays in the adapter because the port cannot create an id
-// gap (a failed post rolls its id back), so the gap is made by editing
-// sqlite_sequence directly.
 func TestCursorWithGap(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
 	ctx := context.Background()
@@ -135,7 +128,6 @@ func TestDefaultPath(t *testing.T) {
 }
 
 func TestPostIsAtomic(t *testing.T) {
-	// A failing insert inside Post leaves no channel, actor, or message behind.
 	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
 	ctx := context.Background()
 	if _, err := s.db.ExecContext(ctx, `CREATE TRIGGER boom BEFORE INSERT ON labels BEGIN SELECT RAISE(ABORT, 'boom'); END`); err != nil {

@@ -1,21 +1,4 @@
 #!/usr/bin/env bash
-# Run a model on eval tasks and grade the result.
-#
-#   rollout.sh list                       # task ids
-#   rollout.sh one <task> <pi|codex>      # one worktree, one agent, one grade
-#   rollout.sh matrix [--pool N] [--agents pi,codex]   # every task x agents, bounded pool
-#
-# Environment:
-#   EVAL_ROLL_DIR   run directory (default: a fresh temp dir; printed at start)
-#   MODEL_CODEX     codex model (default gpt-6.1-sol, no priority tier)
-#   MODEL_PI        optional pi --model override (default: pi's configured model)
-#   ROLLOUT_TIMEOUT per-run timeout in seconds (default 3600)
-#   POOL            parallel runs for matrix mode (default 8)
-#
-# Each run appends one row to $EVAL_ROLL_DIR/results.csv:
-#   agent,task,agent_rc,verify_rc,agent_seconds,grade_seconds,
-#   tokens_in,tokens_out,tokens_cached,cost_usd,commits,diff,worktree
-# Summarise with: uv run python evals/coding/costs.py $EVAL_ROLL_DIR/results.csv
 set -uo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -87,7 +70,6 @@ run_one() {
     mkdir -p "$(dirname "$wt")"
     git -C "$repo" worktree add --detach "$wt" "$base" >>"$log" 2>&1 \
       || { echo "$agent,$task,worktree-failed" >>"$ROLL/results.csv"; return 2; }
-    # rack-bench briefs quote `.venv/bin/python`; give them the reference layout
     case "$repo" in *rack-bench) ( cd "$wt" && uv venv --python 3.14 >/dev/null 2>&1 ) ;; esac
   fi
 

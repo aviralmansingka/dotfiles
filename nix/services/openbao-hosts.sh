@@ -1,62 +1,3 @@
-# Body of `openbao-hosts`, rendered by pkgs.writeShellApplication from
-# nix/services/openbao.nix (shebang, `set -euo pipefail`, and a PATH that puts
-# `bao`, `jq` and coreutils ahead of the login PATH).
-#
-# One AppRole per workstation: homelab, devbox, the Mac. The host set is the
-# policy files the flake renders, `~/.config/openbao/policies/host-<name>.hcl`
-# (the `hosts` list in openbao.nix), and each host gets:
-#
-#   policy host-<name>   read on secret/{data,metadata}/host/<name>/* only
-#   role   host-<name>   token_ttl = token_max_ttl = 15m, no default policy,
-#                        secret_id_ttl = 0 (no expiry), unlimited uses,
-#                        token_bound_cidrs = secret_id_bound_cidrs = <tailnet ip>/32
-#
-#   openbao-hosts converge [HOST...]          policies + roles; no credential;
-#                                             also loads the fleet-host policy
-#   openbao-hosts fleet-policy                load only the fleet-host policy
-#   openbao-hosts mint HOST [--out FILE]      a new SecretID; {"role_id","secret_id"}
-#   openbao-hosts prune HOST --keep ACCESSOR  destroy every other SecretID of HOST
-#   openbao-hosts rotate HOST --out FILE      mint, then prune (on-lab use)
-#   openbao-hosts status [HOST...]            roles, CIDRs, SecretID count
-#   openbao-hosts seed HOST [SOPS_KEY...]     push HOST's sops env keys into KV
-#   openbao-hosts put-env PATH < FILE         an env file on stdin -> one KV entry
-#   openbao-hosts put-value PATH KEY < FILE   stdin, verbatim, as field KEY of PATH
-#
-# `seed` (S04) reads the sops file through `sops exec-file`, so the plaintext is a
-# fifo, never an argument or a terminal line. Each sops key is one env file
-# (KEY=value lines, the EnvironmentFile shape); its fields become the fields of
-# one KV v2 entry, at the path `seed_map` names. It prints each path, its new
-# version and its field names, never a value. With SOPS_KEY arguments, only
-# those keys are written, which is how the per-consumer runbook seeds one path
-# before it switches that consumer. `put-env` and `put-value` are the same write
-# for a secret that is not in sops: a plaintext file on the lab, or a value the
-# owner pastes, always on stdin.
-#
-# The fleet-host policy (S05) is the one policy every fleet host role carries;
-# the fleet provisioner attaches it and cannot write any policy. Its file,
-# fleet-host.hcl beside the host policies, names the AppRole mount accessor as
-# @APPROLE_ACCESSOR@ (ACL templating keys each host's tree on the role name in
-# the login's alias metadata, and the accessor exists only on the cluster), so
-# it is substituted here, at load time, from `bao auth list`.
-#
-# `just bao-rotate HOST` drives mint and prune over ssh and stores the
-# credential in secrets/<HOST>.yaml; it prunes only after sops holds the new one.
-#
-# The tailnet /32 is resolved here, at run time, because it is not in the repo:
-# OPENBAO_HOST_CIDR_<HOST> (e.g. OPENBAO_HOST_CIDR_DEVBOX=100.101.102.103) wins,
-# else `tailscale ip -4 <name>` with <name> = OPENBAO_TAILNET_NAME_<HOST> or the
-# host name. The result must be one IPv4 in 100.64.0.0/10, written as /32; any
-# other shape is refused, and there is no default. `mint` takes the CIDR from
-# the role, so a credential is always bound to what `converge` wrote.
-# OPENBAO_HOSTS_TEST_LOOPBACK=1 additionally admits exactly 127.0.0.1/32: the
-# dev-mode test logs in from loopback. Never set it on the lab.
-#
-# No secret value is an argument or a terminal line. The root token comes from
-# BAO_TOKEN when the caller set it, else from the init escrow straight into the
-# environment (openbao-agents does the same). A SecretID is written to --out
-# (0600) or to a stdout that is not a terminal.
-#
-# Exit codes: 0 success, 1 failure, 2 usage.
 set -euo pipefail
 
 umask 077
@@ -67,8 +8,6 @@ init_file="${OPENBAO_INIT_FILE:-$HOME/.config/sops-nix/secrets/openbao-init.json
 sops_file="${OPENBAO_SOPS_FILE:-$HOME/dotfiles/secrets/homelab.yaml}"
 self="$0"
 
-# The mission's numbers, not knobs: a 15 minute token with no renewal past it,
-# and a SecretID that lives until `bao-rotate` replaces it.
 token_ttl="15m"
 token_max_ttl="15m"
 secret_id_ttl="0"
@@ -134,8 +73,6 @@ scratch() {
   fi
 }
 
-# One IPv4 /32 inside the tailnet's CGNAT range 100.64.0.0/10, or (test only)
-# 127.0.0.1/32. Prints the normalized "a.b.c.d/32"; refuses everything else.
 valid_cidr() {
   local raw="$1" ip a b c d
   ip="${raw%/32}"
@@ -183,7 +120,6 @@ resolve_cidr() {
       die "$host: no tailscale CLI to resolve its tailnet address; set OPENBAO_HOST_CIDR_$upper=100.x.y.z"
     raw="$("$cli" ip -4 "$name" 2>/dev/null)" ||
       die "$host: \`tailscale ip -4 $name\` failed; set OPENBAO_TAILNET_NAME_$upper or OPENBAO_HOST_CIDR_$upper"
-    # More than one line is an ambiguity, not a choice to make here.
     [ "$(printf '%s\n' "$raw" | grep -c .)" -eq 1 ] ||
       die "$host: \`tailscale ip -4 $name\` returned more than one address"
   fi
@@ -192,15 +128,11 @@ resolve_cidr() {
   printf '%s' "$cidr"
 }
 
-# The role's own binding, re-validated: the SecretID repeats it, and a role whose
-# CIDR list is anything but one tailnet /32 is not minted for.
 role_cidr() {
   local host="$1" role sid tok
   role="$(role_of "$host")"
   bao read -format=json "auth/approle/role/$role" >"$tmpdir/role.json" 2>/dev/null ||
     die "$host: no role $role; run \`openbao-hosts converge $host\` first"
-  # OpenBao stores a token CIDR of a single address without its /32, so both
-  # lists are normalized before they are compared.
   sid="$(jq -r '(.data.secret_id_bound_cidrs // []) | join(",")' "$tmpdir/role.json")"
   tok="$(jq -r '(.data.token_bound_cidrs // []) | join(",")' "$tmpdir/role.json")"
   sid="$(valid_cidr "$sid")" ||
@@ -230,8 +162,6 @@ ensure_mounts() {
   fi
 }
 
-# Loads fleet-host.hcl as policy `fleet-host`, with the approle mount's
-# accessor in place of @APPROLE_ACCESSOR@. Needs $tmpdir and a root token.
 load_fleet_policy() {
   local src="$policy_dir/fleet-host.hcl" accessor
   if [ ! -r "$src" ]; then
@@ -269,8 +199,6 @@ cmd_converge() {
     mapfile -t targets < <(hosts)
   fi
   [ "${#targets[@]}" -gt 0 ] || die "no host-*.hcl in $policy_dir"
-  # Resolve every CIDR before changing anything, so one unresolved host stops
-  # the run with the cluster untouched.
   declare -A want=()
   for host in "${targets[@]}"; do
     require_host "$host"
@@ -281,8 +209,6 @@ cmd_converge() {
     role="$(role_of "$host")"
     cidr="${want[$host]}"
     bao policy write "$role" "$policy_dir/$role.hcl" >/dev/null
-    # One policy and no `default`: the token reaches exactly what host-<name>
-    # names. Writing the role again converges every field; SecretIDs survive.
     bao write "auth/approle/role/$role" \
       token_policies="$role" \
       token_no_default_policy=true \
@@ -300,9 +226,6 @@ cmd_converge() {
   load_fleet_policy
 }
 
-# Writes {"role_id","secret_id"} to $out (or a non-terminal stdout) and the new
-# accessor to stderr as `secret_id_accessor <accessor>` (also kept in
-# $minted_accessor for rotate). An accessor cannot log in, so it may be seen.
 minted_accessor=""
 cmd_mint() {
   local host="$1" out="${2:-}" role cidr accessor
@@ -390,10 +313,6 @@ cmd_status() {
   done
 }
 
-# The sops env keys of a host's file and the KV path (under secret/) each one
-# becomes: "<sops key> <kv path>" lines. One path per secret, all in the host's
-# own tree, except the Open Gateway key, which already lives at the shared path
-# S03 created. The table is the KV layout in docs/secrets.md.
 seed_map() {
   case "$1" in
     homelab)
@@ -411,15 +330,8 @@ MAP
   esac
 }
 
-# Runs under `sops exec-file`, which hands it the decrypted file as a fifo (or
-# with `-`, for put-env: stdin is the one env file, named `stdin` in the map).
-# Reads the map from OPENBAO_SEED_MAP and prints {"<kv path>": {fields}} on stdout,
-# which the caller keeps in its 0700 scratch dir. Refuses, naming only keys, any
-# field name bao-exec would refuse (not an identifier, or reserved).
 cmd_emit_seed() {
   [ "$#" -eq 1 ] || die "__emit-seed takes the decrypted file path"
-  # The program is the heredoc on stdin, so the caller's stdin (put-env's env
-  # file) is handed over as fd 3.
   python3 - "$1" 3<&0 <<'PY'
 import json
 import os
@@ -490,22 +402,18 @@ cmd_seed() {
   root_token
   [ -r "$sops_file" ] || die "no secrets file at $sops_file"
   note "reading $(printf '%s\n' "$map" | grep -c .) key(s) of $sops_file through sops exec-file (a fifo); no value is an argument"
-  # Nothing is written unless every requested key parses: a partial seed would
-  # leave the runbook unsure which consumers may switch.
   OPENBAO_SEED_MAP="$map" sops exec-file --output-type json "$sops_file" \
     "bash '$self' __emit-seed {}" >"$tmpdir/seed.json" ||
     die "the secrets file did not yield every requested key; nothing was written"
   write_payload "$map"
 }
 
-# One `bao kv put` per map line, from $tmpdir/seed.json ({"<path>": {fields}}).
 write_payload() {
   local map="$1" line key path body
   while IFS= read -r line; do
     key="${line%% *}"
     path="${line#* }"
     body="$tmpdir/seed.body.json"
-    # A flat field map: `bao kv put PATH @file` stores its fields as the entry.
     jq --arg p "$path" '.[$p]' "$tmpdir/seed.json" >"$body"
     bao kv put "secret/$path" "@$body" >/dev/null || die "kv put failed for secret/$path"
     rm -f -- "$body"
@@ -520,7 +428,6 @@ valid_kv_path() {
   fi
 }
 
-# An env file on stdin, parsed like a sops env key, written to PATH.
 cmd_put_env() {
   [ "$#" -eq 1 ] || usage
   valid_kv_path "$1"
@@ -532,7 +439,6 @@ cmd_put_env() {
   write_payload "stdin $1"
 }
 
-# Stdin, byte for byte, as the one field KEY of PATH (a token list, a cookie).
 cmd_put_value() {
   [ "$#" -eq 2 ] || usage
   valid_kv_path "$1"
@@ -575,7 +481,6 @@ case "$command" in
   rotate) parse_one "$@"; cmd_rotate "$host" "$out" ;;
   status) cmd_status "$@" ;;
   seed) [ "$#" -ge 1 ] || usage; cmd_seed "$@" ;;
-  # Internal: `sops exec-file` re-executes this script as __emit-seed.
   put-env) cmd_put_env "$@" ;;
   put-value) cmd_put_value "$@" ;;
   __emit-seed) cmd_emit_seed "$@" ;;

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Pi has no user-local overlay: materialize the shared base plus local preferences.
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -36,7 +35,6 @@ Defaults: repo containing this script; PI_CODING_AGENT_DIR or ~/.pi/agent.`);
     return value;
   }
   const base = read(baseFile);
-  // Never follow a folded agent directory and accidentally write into dotfiles.
   fs.mkdirSync(agent, { recursive: true });
   if (fs.realpathSync(agent) !== agent) throw new Error(`${agent}: symlinked parent/directory; unfold it before syncing`);
   const live = fs.existsSync(liveFile) ? read(liveFile) : {};
@@ -62,7 +60,6 @@ Defaults: repo containing this script; PI_CODING_AGENT_DIR or ~/.pi/agent.`);
     const stat = fs.lstatSync(file, { throwIfNoEntry: false });
     if (stat && !stat.isSymbolicLink() && fs.readFileSync(file, 'utf8') === text) return;
     if (stat) {
-      // Copy contents, not the symlink. Atomic rename below never writes its target.
       const backup = `${file}.backup-${Date.now()}-${process.pid}`;
       fs.writeFileSync(backup, fs.readFileSync(file), { mode: 0o600, flag: 'wx' });
       console.log(`Backup: ${backup}`);

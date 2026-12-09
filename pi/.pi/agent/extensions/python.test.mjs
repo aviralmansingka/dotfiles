@@ -8,11 +8,8 @@ import { resolveJiti } from "./test-lib/jiti.mjs";
 const require = createRequire(import.meta.url);
 const { jitiPath } = resolveJiti();
 const { createJiti } = require(jitiPath);
-// realpath: the spawned python's os.getcwd() reports the physical path
-// (/private/var/... on macOS), so the fixture must use the same spelling.
 const root = mkdtempSync(join(realpathSync(tmpdir()), "python-tool-test-"));
 try {
-	// typebox stub: parameter schemas only need to load, not validate here.
 	const typebox = join(root, "typebox.cjs");
 	writeFileSync(typebox, "exports.Type = new Proxy({}, { get: () => (value) => value });\n");
 	const agent = join(root, "agent.cjs");
@@ -41,7 +38,6 @@ try {
 	};
 
 	{
-		// stdout round-trip and cwd plumbing.
 		const { text, isError, details } = await finish(run({ code: "import os\nprint(os.getcwd())" }));
 		assert.equal(isError, false);
 		assert.equal(details.exitCode, 0);
@@ -53,7 +49,6 @@ try {
 	}
 
 	{
-		// Output above the 256 KiB cap is cut and flagged, never unbounded.
 		const CAP = 256 * 1024;
 		const { text, isError, details } = await finish(run({ code: `print("x" * ${CAP + 40 * 1024})` }));
 		assert.equal(isError, false);
@@ -64,7 +59,6 @@ try {
 	}
 
 	{
-		// stderr stays separate; nonzero exit marks the result as error.
 		const { text, isError, details } = await finish(run({
 			code: 'import sys\nprint("out")\nprint("err", file=sys.stderr)\nsys.exit(3)',
 		}));
@@ -76,7 +70,6 @@ try {
 	}
 
 	{
-		// The timeout kills the child instead of hanging the session.
 		const startedAt = Date.now();
 		const { text, isError, details } = await finish(run({ code: "import time\ntime.sleep(30)", timeoutMs: 1000 }));
 		assert.equal(isError, true);
@@ -87,7 +80,6 @@ try {
 	}
 
 	{
-		// timeoutMs below the 1 s floor clamps up to the floor, not down.
 		const { text, isError, details } = await finish(run({ code: "import time\ntime.sleep(30)", timeoutMs: 50 }));
 		assert.equal(isError, true);
 		assert.equal(details.timedOut, true);
@@ -95,7 +87,6 @@ try {
 	}
 
 	{
-		// A missing uv binary surfaces as a structured error, not a crash.
 		const savedPath = process.env.PATH;
 		process.env.PATH = "/nonexistent-python-tool-test";
 		try {
@@ -112,7 +103,6 @@ try {
 	}
 
 	{
-		// The abort signal kills the child mid-run.
 		const controller = new AbortController();
 		const pending = run({ code: "import time\ntime.sleep(30)" }, controller.signal);
 		setTimeout(() => controller.abort(), 200);
@@ -123,7 +113,6 @@ try {
 	}
 
 	{
-		// Empty code never spawns a child.
 		for (const code of ["", "   ", "\n\t"]) {
 			const { text, isError, details } = await finish(run({ code }));
 			assert.equal(isError, true);
@@ -132,8 +121,6 @@ try {
 		}
 	}
 
-	// tool_call guard: bash-wrapped inline Python is blocked with a
-	// corrective reason; everything else passes untouched.
 	const guard = handlers.get("tool_call");
 	assert.ok(guard, "the extension registers a tool_call handler");
 	const blocked = (command) => guard({ toolName: "bash", input: { command } });

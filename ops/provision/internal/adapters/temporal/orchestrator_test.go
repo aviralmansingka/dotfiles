@@ -17,7 +17,6 @@ import (
 
 const testDeleteDeviceID = "device-7f3c9a"
 
-// captureRun is a client.WorkflowRun that never reaches a server.
 type captureRun struct{ id, runID string }
 
 func (r captureRun) GetID() string                      { return r.id }
@@ -28,9 +27,6 @@ func (r captureRun) GetWithOptions(context.Context, any, client.WorkflowRunGetOp
 	return errors.New("capture: no result")
 }
 
-// captureClient records what a start sends. It embeds the client interface and
-// overrides the single method the orchestrator calls, so a test observes the
-// exact payload without a live Temporal server.
 type captureClient struct {
 	client.Client
 	workflowType string
@@ -45,11 +41,6 @@ func (c *captureClient) ExecuteWorkflow(_ context.Context, options client.StartW
 	return captureRun{id: options.ID, runID: "run-" + options.ID}, nil
 }
 
-// TestStartDeleteHostForwardsTheWholeDeleteSpec: every field the use case fills
-// on ports.DeleteHostSpec has to reach the workflow input. A teardown that
-// arrives without Profile, Size, DeviceID, or Attempt cannot re-derive the
-// Terraform variables, cannot remove the tailnet device, and cannot tell a retry
-// from the run it retries, so the live provider refuses the destroy.
 func TestStartDeleteHostForwardsTheWholeDeleteSpec(t *testing.T) {
 	t.Parallel()
 

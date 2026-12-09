@@ -51,18 +51,6 @@ func runWorker(args []string) error {
 		return err
 	}
 
-	// Profile deployment is the real SSM adapter: the approved flake target is
-	// resolved on the host, the profile is activated, the account is granted the
-	// tailscaled operator role, rex-serve is enabled and restarted, and the host is
-	// polled to active. A second step then asks the host what landed, and only that
-	// step's answer is recorded as the deployed revision. Enrollment is SSM-only too:
-	// the host's own bootstrap sentinel gates it, the key travels as an encrypted
-	// parameter, and the command carries a parameter path. The authorizing and revoking stages are the
-	// real OpenBao adapter: per-host AppRole, own-path policy, one-use wrapped
-	// SecretID delivered as a 0600 file, and token revocation by accessor. Device
-	// removal is the real Tailscale adapter when enrollment is configured, and the
-	// refusing stub otherwise, so a teardown can never report a device removed that
-	// it never touched.
 	activities := &temporaladapter.Activities{
 		Inventory:  state.store,
 		Providers:  provider,
@@ -90,16 +78,6 @@ func runWorker(args []string) error {
 	return bounded.Run(worker.InterruptCh())
 }
 
-// newEnrollment builds the SSM-only enrollment chain from the approved
-// configuration: the OpenBao secret source, the Tailscale key minter and device
-// manager, the encrypted-parameter handoff, the run-command transport, and the
-// bootstrap gate that holds all of them back until the host's cloud-init finished.
-//
-// It returns the enroller, the agent probe, and the tailnet device manager
-// separately because each is its own activity. A half-configured block is refused
-// at load time. When enrollment is not configured at all the refusing stubs are
-// kept, so no job can reach "ready" without a real enrollment step and no teardown
-// can claim a device was removed by a component that is not wired.
 func newEnrollment(state *loaded) (ports.HostEnroller, ports.SSMAgentProbe, ports.TailnetDeviceManager, error) {
 	cfg := state.service.Enrollment
 	if !cfg.Configured() {
@@ -135,9 +113,6 @@ func newEnrollment(state *loaded) (ports.HostEnroller, ports.SSMAgentProbe, port
 		return nil, nil, nil, fmt.Errorf("enrollment device lookup: %w", err)
 	}
 
-	// One SSM configuration for every call: the same region and the same pinned CLI
-	// binary. There is no credential field and no key field anywhere in it,
-	// because the AWS CLI runs with the worker's own credential source.
 	pollInterval := time.Duration(cfg.SSM.PollIntervalSeconds) * time.Second
 	ssmClient := ssm.ClientConfig{Binary: cfg.SSM.Binary, Region: cfg.SSM.Region, Executor: ssm.CLIExecutor{}}
 	parameters, err := ssm.NewParameterStore(ssm.ParameterStoreConfig{Client: ssmClient})
@@ -160,17 +135,8 @@ func newEnrollment(state *loaded) (ports.HostEnroller, ports.SSMAgentProbe, port
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("enrollment agent probe: %w", err)
 	}
-	// The enrollment gate is the host's own completion sentinel, read over SSM Run
-	// Command. The agent probe above answers a different question — can the control
-	// plane reach the host at all — and it stays wired for the deploy and readback
-	// steps. Enrollment waits for cloud-init, because an Online agent on a host that
-	// is still installing the AWS CLI is exactly the live failure of 2026-11-30:
-	// the key was delivered at 28-44 s and the host answered `aws: not found`.
 	bootstrap, err := ssm.NewBootstrapGate(ssm.BootstrapConfig{
-		Runner: runner,
-		// The sentinel path and the ceiling belong to the contract with
-		// terraform/aws/cloud-init.yaml: it writes that file as its last step, and
-		// nothing else writes it.
+		Runner:   runner,
 		Sentinel: ssm.DefaultBootstrapSentinelPath,
 		Timeout:  time.Duration(cfg.SSM.BootstrapTimeoutSeconds) * time.Second,
 		Logger:   state.log,
@@ -201,24 +167,9 @@ func newEnrollment(state *loaded) (ports.HostEnroller, ports.SSMAgentProbe, port
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	// The same adapter answers device removal: it is the only component that holds
-	// the tailnet credential and knows a device id from a name.
 	return service, agent, devices, nil
 }
 
-// newProfileSteps builds the profile deploy and the readback that proves it.
-//
-// Both run over SSM Run Command, addressed by instance id, and both use one runner
-// built from the same client configuration as enrollment — with one difference:
-// the control-plane command timeout is the deploy's, not enrollment's. A profile
-// deploy took 22 minutes on 2026-11-09, and SSM cancels a command that outlives
-// the TimeoutSeconds it was sent with, so reusing the enrollment runner's 180
-// seconds would kill every real deploy regardless of what the worker's own context
-// allowed.
-//
-// It fails rather than falling back to a refusing stub, for the same reason the
-// authorizer does: a worker that cannot deploy would create an instance and then
-// fail every job at the last stage, leaving a paid host with no profile.
 func newProfileSteps(state *loaded) (ports.ProfileDeployer, ports.ProfileReadback, error) {
 	cfg := state.service.Enrollment.SSM
 	if cfg.Region == "" || cfg.ParameterPrefix == "" {
@@ -260,13 +211,6 @@ func newProfileSteps(state *loaded) (ports.ProfileDeployer, ports.ProfileReadbac
 	return deployer, readback, nil
 }
 
-// newAuthorizer builds the per-host OpenBao identity adapter.
-//
-// It fails rather than falling back to the refusing stub: a worker that cannot
-// authorize a host would create the AWS resource and then fail the job at the last
-// stage, leaving a real instance with no identity. The management token is read
-// once from a 0600 file, and bootstrap material is written as 0600 files outside
-// the Nix store, Git, Terraform state, and every job record.
 func newAuthorizer(state *loaded) (ports.HostAuthorizer, error) {
 	cfg := state.service.OpenBao
 	if !cfg.Configured() {
@@ -301,9 +245,6 @@ func newAuthorizer(state *loaded) (ports.HostAuthorizer, error) {
 	return authorizer, nil
 }
 
-// newHostProvider builds the AWS compute provider from the approved
-// configuration. It fails rather than falling back to the refusing stub: a
-// worker that cannot create hosts must not start and must not report success.
 func newHostProvider(state *loaded) (ports.HostProvider, error) {
 	aws := state.service.Providers["aws"]
 	provider, err := terraform.NewAWS(terraform.AWSConfig{

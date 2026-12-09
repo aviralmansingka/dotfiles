@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// TestCreateRejectsClientSuppliedTailnetTag covers the S03 tag rule at the
-// transport: the create body has no field for a tailnet tag, so a request that
-// carries one — even the approved value — is refused before the service runs.
 func TestCreateRejectsClientSuppliedTailnetTag(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{

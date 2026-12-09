@@ -1,26 +1,7 @@
--- Imports LazyVim's lang.go (gopls, conform, dap-go, neotest-golang, nvim-lint) and
--- none-ls for gomodifytags / impl. Buffer keymaps + Bazel wiring mirror java.lua / jdtls.lua.
---
--- Project root for :cd / file paths: use project.nvim + BUILD.bazel (see project.lua) when you
--- launch under rules_go dirs. For gopls: nvim-lspconfig defaults prefer go.work before go.mod; Modal
--- has go.work at the monorepo root (~/modal) but the Go module lives in ~/modal/go. Without fixing
--- root_dir, gopls attaches at ~/modal and type-check can miss sibling files under the jobs package.
---
--- GOPACKAGESDRIVER contract (default: OFF — plain `go list` is much faster, and we accept manual
--- proto regen as the trade-off):
---   unset / "" / "off"  → no driver injected (gopls + neotest both use plain `go list`)
---   "auto"              → auto-discover Bazel driver; on Modal-named workspaces this resolves
---                          to ~/.config/nvim/scripts/modal/gopackagesdriver.sh
---   "/path/to/driver"   → mirror the explicit path into settings.gopls.env
--- Flip to "auto" for a session when you need Bazel-resolved metadata (codegen-heavy packages,
--- dep-version divergence vs CI). Note: this only affects gopls; neotest's subprocesses inherit
--- vim.env, so `GOPACKAGESDRIVER=auto nvim` would NOT propagate to neotest — that's intentional.
-
 local M = {}
 
 local BAZEL_ROOT_MARKERS = { "MODULE.bazel", "WORKSPACE", "WORKSPACE.bazel" }
 
---- Walk parents from `start` for a rules_go-ish Bazel repo root.
 ---@param start string absolute directory
 ---@return string?
 function M.bazel_workspace_root(start)
@@ -47,7 +28,6 @@ function M.bazel_workspace_root(start)
   return nil
 end
 
---- Relative paths repo owners commonly use for GOPACKAGESDRIVER (rules_go wiki).
 local DRIVER_REL_PATHS = {
   "tools/gopackagesdriver.sh",
   "tools/gopackagesdriver.bash",
@@ -56,7 +36,6 @@ local DRIVER_REL_PATHS = {
   "scripts/gopackagesdriver.sh",
 }
 
---- Prefer an executable path; fallback to readable script (shell will need +x externally).
 ---@param monorepo string absolute workspace root containing MODULE.bazel / WORKSPACE
 ---@return string?
 function M.gopackages_driver_path(monorepo)
@@ -78,8 +57,6 @@ function M.gopackages_driver_path(monorepo)
   return nil
 end
 
---- True if ws is contained in (or walks up/down to) some go.mod/go.work subtree.
---- (gopls root may be ~/modal while go.work lives under ~/modal/go.)
 ---@param ws string absolute path (typically gopls workspace folder)
 ---@return boolean
 function M.workspace_has_go_module(ws)
@@ -115,7 +92,6 @@ local function modal_merge_gopls_build_settings(gps)
   })
 end
 
---- Bazel workspace directory basename is exactly `modal` (typical ~/…/modal clone).
 ---@param monorepo string?
 ---@return boolean
 function M.is_modal_named_bazel_workspace(monorepo)
@@ -125,7 +101,6 @@ function M.is_modal_named_bazel_workspace(monorepo)
   return vim.fs.basename(monorepo) == "modal"
 end
 
---- Dotfiles-hosted driver; resolves Bazel workspace at runtime (~/.config/nvim/scripts/modal/…).
 ---@return string?
 function M.modal_dotfiles_gopackages_driver()
   local script = vim.fn.fnamemodify(vim.fs.joinpath(vim.fn.stdpath("config"), "scripts", "modal", "gopackagesdriver.sh"), ":p")
@@ -135,7 +110,6 @@ function M.modal_dotfiles_gopackages_driver()
   return nil
 end
 
---- Prefer the dotfiles driver when the workspace folder is literally `modal`; else repo-local paths.
 ---@param monorepo string?
 ---@return string?
 function M.resolve_gopackages_driver(monorepo)
@@ -148,10 +122,6 @@ function M.resolve_gopackages_driver(monorepo)
   return M.gopackages_driver_path(monorepo)
 end
 
---- Inject GOPACKAGESDRIVER into settings.gopls.env (Go `build.env`: options embedded as `env`).
---- Default is OFF (plain `go list`). Opt in via GOPACKAGESDRIVER=auto for Bazel auto-discovery,
---- or set an explicit driver path. See the file header for the full contract.
---- See golang.org/x/tools gopls `UserOptions` / `BuildOptions.Env`.
 ---@param params lsp.InitializeParams
 ---@param config vim.lsp.ClientConfig
 function M.before_init_packages_driver(params, config)
@@ -175,7 +145,6 @@ function M.before_init_packages_driver(params, config)
   config.settings.gopls = config.settings.gopls or {}
 
   if env_gpd ~= "auto" then
-    --- Explicit path: mirror env value into settings so gopls' `go list` subprocess matches intent.
     local gps = vim.deepcopy(config.settings.gopls)
     local env = vim.deepcopy(gps.env or {})
     if env.GOPACKAGESDRIVER and env.GOPACKAGESDRIVER ~= "" then
@@ -201,7 +170,6 @@ function M.before_init_packages_driver(params, config)
     return
   end
 
-  --- Modal clone: enrich gopls Bazel knobs + GOPACKAGESDRIVER from dotfiles (before client init).
   if M.is_modal_named_bazel_workspace(monorepo) then
     config.settings.gopls = modal_merge_gopls_build_settings(vim.deepcopy(config.settings.gopls or {}))
   end
@@ -217,18 +185,10 @@ function M.before_init_packages_driver(params, config)
   config.settings.gopls = vim.tbl_deep_extend("force", gps, { env = env })
 end
 
---- rules_go-friendly directoryFilters added on top of LazyVim defaults; merged here so the
---- post-merge hook can re-apply if a later vim.lsp.config call wipes them.
 local BAZEL_DIR_FILTERS = { "-bazel-bin", "-bazel-out", "-bazel-testlogs" }
 
---- Stash the wrapper we install via vim.lsp.config so a second call is a no-op
---- (BufReadPre fires per file; we don't want to grow a chain of wrappers).
 M._modal_before_init_wrapper = nil
 
---- Idempotent post-merge hook (Approach B in the spec): wraps gopls.before_init via
---- vim.lsp.config so packagesdriver injection survives LazyVim's opts.setup.gopls chaining
---- being lost across spec merges, Lazy reload, and LspRestart cycles. Also re-extends
---- directoryFilters with rules_go artifact dirs.
 function M.apply_post_merge_overrides()
   local current = vim.lsp.config["gopls"]
   if not current then
@@ -237,7 +197,6 @@ function M.apply_post_merge_overrides()
 
   local prev = current.before_init
   if prev and prev == M._modal_before_init_wrapper then
-    --- Already wrapped on a prior call; bail.
     return
   end
 
@@ -272,10 +231,6 @@ return {
   { import = "lazyvim.plugins.extras.lang.go" },
   { import = "lazyvim.plugins.extras.lsp.none-ls" },
 
-  --- Drop golangci-lint as a live diagnostic source: its `typecheck` prerequisite produces
-  --- false-positive "undefined" cascades on multi-module go.work workspaces (it runs from a
-  --- single module root and can't see siblings). Gopls already covers in-editor type
-  --- diagnostics; keep golangci-lint installed via mason for CLI / pre-commit use.
   {
     "mfussenegger/nvim-lint",
     optional = true,
@@ -291,7 +246,6 @@ return {
     init = function()
       local warned = {}
 
-      --- When rules_go + no driver discovered and no GOPACKAGESDRIVER, nudge toward rules_go wiki.
       local function maybe_warn_bazel_go(workspace_root)
         if not workspace_root then
           return
@@ -304,14 +258,11 @@ return {
           return
         end
 
-        --- Default is OFF; only nag when the user explicitly asked for auto-discovery
-        --- but we couldn't resolve a driver to satisfy it.
         if vim.env.GOPACKAGESDRIVER ~= "auto" then
           return
         end
 
         if M.resolve_gopackages_driver(monorepo) then
-          -- before_init will set settings.gopls.env; no editor-level warning needed.
           return
         end
 
@@ -357,10 +308,6 @@ return {
         end,
       })
 
-      --- Approach B (post-merge vim.lsp.config hook): apply our before_init wrapper *after*
-      --- nvim-lspconfig (and LazyVim) have set vim.lsp.config["gopls"]. Lazy.nvim re-fires
-      --- BufReadPre to other autocmd groups after loading plugins triggered by the same
-      --- event, so a separate-augroup autocmd here observes the post-load state.
       local post_merge_group = vim.api.nvim_create_augroup("modal_gopls_post_merge", { clear = true })
       vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile" }, {
         group = post_merge_group,
@@ -369,8 +316,6 @@ return {
           M.apply_post_merge_overrides()
         end,
       })
-      --- :Lazy reload nvim-lspconfig recomputes vim.lsp.config["gopls"] without our wrapper;
-      --- clear the sentinel and re-apply on next tick (after LazyVim's config() finishes).
       vim.api.nvim_create_autocmd("User", {
         group = post_merge_group,
         pattern = "LazyReload",
@@ -385,17 +330,12 @@ return {
       })
     end,
 
-    --- Prefer nearest **go.mod** over **go.work** so repos like ~/modal keep gopls at ~/modal/go
-    --- when go.work wraps ./go from the parent directory. Wire `before_init` via `opts.setup.gopls`
-    --- so it survives LazyVim's merge into vim.lsp.config (see docs: LazyVim lsp/configure).
     opts = function(_, opts)
       opts.servers = opts.servers or {}
       local laz = opts.servers.gopls or {}
       local laz_settings = laz.settings or {}
       local laz_gp = laz_settings.gopls or {}
 
-      --- Keep LazyVim's directoryFilters; drop common rules_go artifact dirs inside the workspace.
-      --- (tbl_deep_extend replaces list fields, so duplicate + extend manually.)
       local filters = vim.deepcopy(laz_gp.directoryFilters or {})
       vim.list_extend(filters, {
         "-bazel-bin",
@@ -405,7 +345,6 @@ return {
 
       opts.setup = opts.setup or {}
       local prev_gopls_setup = opts.setup.gopls
-      --- Stash chained before_init on the resolved vim.lsp.config entry (LazyVim calls setup(server, sopts)).
       opts.setup.gopls = function(_, sopts)
         if prev_gopls_setup then
           prev_gopls_setup(_, sopts)
@@ -441,17 +380,6 @@ return {
     end,
   },
 
-  --- Drop -race from the inner TDD loop. Adapter default is { "-v", "-race", "-count=1" };
-  --- -race is 2–10x slower and -count=1 disables Go's PASS cache. Use <leader>tR for
-  --- a race-detect pass when you want it.
-  ---
-  --- Also pins neotest-golang's adapter root to the nearest go.mod (default matches
-  --- go.work or go.mod and caches the first hit globally — so opening a Go file outside
-  --- ~/modal/go/ once would scope the summary + run-all to the entire workspace forever).
-  --- The override runs from a User LazyLoad autocmd: doing it directly via a `config`
-  --- callback on neotest-golang triggered "loop or previous error loading module" because
-  --- Lazy's plugin loader is mid-flight when our config fires; deferring to the post-load
-  --- event sidesteps that.
   {
     "nvim-neotest/neotest",
     optional = true,
@@ -469,19 +397,6 @@ return {
             end
           end
 
-          --- Scope neotest-golang's `go list` from "./..." to "." for single-file
-          --- and single-test runspecs. Profile (May 2026) showed this discovery
-          --- step dominates <leader>tt at 5-18s in the Modal monorepo: Go's
-          --- module-graph load (go.work + sibling modules) is paid in full even
-          --- when only one package's metadata is needed, and "./..." makes go list
-          --- walk the whole subtree on top of that. `<leader>tT` (directory runs)
-          --- keeps "./..." since it legitimately needs to enumerate sub-packages.
-          ---
-          --- Implementation: flip a module-local scope flag before each runspec's
-          --- M.build call, restore it after. The wrapped golist_command consults
-          --- the flag and rewrites the trailing "./..." arg to "." in single-
-          --- package mode. Guarded by _modal_scope_patched so double-loads are
-          --- a no-op.
           local cmd_ok, cmd = pcall(require, "neotest-golang.lib.cmd")
           if
             cmd_ok
@@ -505,9 +420,6 @@ return {
               if ok then
                 return true, mod
               end
-              --- "loop or previous error" sticks until cleared; retry once.
-              --- Defensive for long-lived nvim sessions that hit a transient
-              --- init failure and cached it.
               package.loaded[modname] = nil
               return pcall(require, modname)
             end
@@ -552,8 +464,6 @@ return {
         end,
         desc = "Run Nearest with -race (Neotest)",
       },
-      --- Override LazyVim's <leader>tT (vim.uv.cwd()) to resolve to the nearest go.mod
-      --- from the current buffer, so "run all" works regardless of where nvim was launched.
       {
         "<leader>tT",
         function()
@@ -564,12 +474,6 @@ return {
         end,
         desc = "Run All Tests in Go Module (Neotest)",
       },
-      --- Scope the neotest summary to the current buffer's module root (nearest go.mod /
-      --- pyproject.toml / pom.xml). Default <leader>ts opens a summary that fans out to
-      --- every adapter starting at cwd — on `~/modal` that means Go + Python + Java trees
-      --- walking the whole repo. Anchor discovery at the module by temporarily setting
-      --- cwd for the toggle call, then restore. Adapters whose markers aren't under the
-      --- module root effectively drop out (their `root()` returns nil from there).
       {
         "<leader>ts",
         function()

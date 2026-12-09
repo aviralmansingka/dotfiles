@@ -1,22 +1,5 @@
 package workflows_test
 
-// Offline teardown tests.
-//
-// Each test runs the real DeleteHostWorkflow against real activities wired to
-// in-process adapters, and asserts one of the four teardown properties:
-//
-//   - order: already-issued tokens are revoked before the login credential, the
-//     device, and the provider resource;
-//   - idempotent steps with a sanitized tombstone: a completed teardown leaves a
-//     record that keeps its identifiers and drops everything that described a
-//     machine which no longer exists;
-//   - reportable partial teardown: a failing step does not abort the rest, and the
-//     record and the job error both name what is left;
-//   - isolation: a foreign host's identity is byte-for-byte unchanged.
-//
-// No test here contacts AWS, Tailscale, OpenBao, a multiplexer, or a real
-// credential.
-
 import (
 	"context"
 	"encoding/json"
@@ -38,8 +21,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/workflows"
 )
 
-// recorder records the teardown steps in the order the adapters were called, so a
-// test proves the sequence instead of inferring it from end state.
 type recorder struct {
 	mu    sync.Mutex
 	steps []string
@@ -51,18 +32,15 @@ func (r *recorder) add(step string) {
 	r.steps = append(r.steps, step)
 }
 
-// Steps returns the recorded steps.
 func (r *recorder) Steps() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]string(nil), r.steps...)
 }
 
-// orderedAuthorizer records the OpenBao steps before delegating.
 type orderedAuthorizer struct {
-	inner ports.HostAuthorizer
-	rec   *recorder
-	// failTokens and failCredentials inject a refusal at that step.
+	inner           ports.HostAuthorizer
+	rec             *recorder
 	failTokens      error
 	failCredentials error
 }
@@ -89,7 +67,6 @@ func (o *orderedAuthorizer) RevokeCredentials(ctx context.Context, req ports.Aut
 	return o.inner.RevokeCredentials(ctx, req)
 }
 
-// orderedTailnet records the device step before delegating.
 type orderedTailnet struct {
 	inner ports.TailnetDeviceManager
 	rec   *recorder
@@ -106,7 +83,6 @@ func (o *orderedTailnet) RemoveDevice(ctx context.Context, req ports.RemoveDevic
 	return o.inner.RemoveDevice(ctx, req)
 }
 
-// orderedProvider records the provider step before delegating.
 type orderedProvider struct {
 	inner ports.HostProvider
 	rec   *recorder
@@ -131,9 +107,6 @@ func (o *orderedProvider) DestroyHost(ctx context.Context, req ports.ProviderDes
 	return o.inner.DestroyHost(ctx, req)
 }
 
-// deleteFixture is two hosts' worth of adapters: one to tear down, one that must
-// stay untouched, both in one inventory, one provider, one tailnet, and one OpenBao
-// backend.
 type deleteFixture struct {
 	t          *testing.T
 	store      *jsonstore.Store
@@ -185,8 +158,6 @@ func newDeleteFixture(t *testing.T) *deleteFixture {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
 
-	// Two provider allocations and two joined devices, so the records hold the real
-	// identifiers a teardown consumes.
 	resource, err := f.provider.CreateHost(ctx, ports.ProviderCreateRequest{
 		HostID: targetHost, Name: targetName, Provider: domain.ProviderAWS,
 		Profile: "rex", Region: "ap-south-1", Size: "standard",
@@ -252,8 +223,6 @@ func newDeleteFixture(t *testing.T) *deleteFixture {
 	if err != nil {
 		t.Fatalf("build identity service: %v", err)
 	}
-	// Both hosts are authorized, so both own a role and a policy. The teardown of
-	// one must not touch the other.
 	for _, host := range []struct{ id, name string }{
 		{targetHost, targetName},
 		{foreignHost, foreignName},
@@ -261,7 +230,6 @@ func newDeleteFixture(t *testing.T) *deleteFixture {
 		if err := identity.AuthorizeHost(ctx, authorizeRequestFor(host.id, host.name)); err != nil {
 			t.Fatalf("authorize %s: %v", host.id, err)
 		}
-		// One already-issued token each: the thing revocation has to invalidate.
 		token := f.backend.IssueAppRoleToken(roleNameFor(t, host.id), "default")
 		if host.id == targetHost {
 			f.targetToken = token
@@ -284,7 +252,6 @@ func newDeleteFixture(t *testing.T) *deleteFixture {
 	return f
 }
 
-// authorizeRequestFor builds the revocation request for one host.
 func authorizeRequestFor(hostID, name string) ports.AuthorizeRequest {
 	return ports.AuthorizeRequest{
 		HostID:        hostID,
@@ -294,7 +261,6 @@ func authorizeRequestFor(hostID, name string) ports.AuthorizeRequest {
 	}
 }
 
-// roleNameFor is the derived AppRole name for a host id.
 func roleNameFor(t *testing.T, hostID string) string {
 	t.Helper()
 	name, err := domain.HostRoleName(hostID)
@@ -304,7 +270,6 @@ func roleNameFor(t *testing.T, hostID string) string {
 	return name
 }
 
-// teardownInput builds the workflow input a service would produce for one host.
 func (f *deleteFixture) teardownInput(hostID, name, deviceID string) workflows.DeleteHostInput {
 	host, err := f.store.GetHost(context.Background(), hostID)
 	if err != nil {
@@ -326,8 +291,6 @@ func (f *deleteFixture) teardownInput(hostID, name, deviceID string) workflows.D
 	}
 }
 
-// run executes the teardown workflow in a bounded test environment and returns the
-// status, the workflow error, and the elapsed wall clock.
 func (f *deleteFixture) run(in workflows.DeleteHostInput) (workflows.Status, error, time.Duration) {
 	f.t.Helper()
 	started := time.Now()
@@ -346,8 +309,6 @@ func (f *deleteFixture) run(in workflows.DeleteHostInput) (workflows.Status, err
 	}
 	var status workflows.Status
 	if err := env.GetWorkflowResult(&status); err != nil {
-		// The result is still decoded on a failed workflow; only an undecodable
-		// result is a real problem here.
 		var appErr *temporal.ApplicationError
 		if !errors.As(err, &appErr) && !errors.Is(err, context.Canceled) {
 			f.t.Logf("workflow result was not decoded: %v", err)
@@ -356,7 +317,6 @@ func (f *deleteFixture) run(in workflows.DeleteHostInput) (workflows.Status, err
 	return status, env.GetWorkflowError(), time.Since(started)
 }
 
-// host reads one inventory record.
 func (f *deleteFixture) host(hostID string) domain.Host {
 	f.t.Helper()
 	host, err := f.store.GetHost(context.Background(), hostID)
@@ -366,10 +326,6 @@ func (f *deleteFixture) host(hostID string) domain.Host {
 	return host
 }
 
-// TestTeardownRevokesTokensThenTheLoginCredentialThenTheDeviceThenTheResource
-// proves the order the security argument depends on: the already-issued tokens go
-// first, because that is the only step that cuts off a running session, and the
-// billable resource goes last.
 func TestTeardownRevokesTokensThenTheLoginCredentialThenTheDeviceThenTheResource(t *testing.T) {
 	t.Parallel()
 	f := newDeleteFixture(t)
@@ -401,9 +357,6 @@ func TestTeardownRevokesTokensThenTheLoginCredentialThenTheDeviceThenTheResource
 	}
 }
 
-// TestTeardownWritesASanitizedTombstone proves the record a completed teardown
-// leaves: identifiers and cost-relevant shape stay, and every field that described
-// a machine which no longer exists is gone.
 func TestTeardownWritesASanitizedTombstone(t *testing.T) {
 	t.Parallel()
 	f := newDeleteFixture(t)
@@ -432,14 +385,12 @@ func TestTeardownWritesASanitizedTombstone(t *testing.T) {
 	if host.Tombstone.TokenAccessorsRevoked != 1 {
 		t.Fatalf("tombstone token count = %d, want 1", host.Tombstone.TokenAccessorsRevoked)
 	}
-	// Identifiers stay: they are what proves which instance was destroyed.
 	if host.ResourceID != before.ResourceID {
 		t.Fatalf("resource id = %q, want the destroyed instance id %q kept for audit", host.ResourceID, before.ResourceID)
 	}
 	if host.DeviceID != before.DeviceID {
 		t.Fatalf("device id = %q, want the removed device id %q kept for audit", host.DeviceID, before.DeviceID)
 	}
-	// Everything that pointed at a machine which no longer exists is cleared.
 	for _, field := range []struct {
 		name  string
 		value string
@@ -470,9 +421,6 @@ func TestTeardownWritesASanitizedTombstone(t *testing.T) {
 	}
 }
 
-// TestPartialTeardownReportsIncompleteCleanupAndStaysRetryable proves the reporting
-// rule: a failing device removal does not abort the rest, the record says which
-// cleanup is left, the instance is still destroyed, and the failure is retryable.
 func TestPartialTeardownReportsIncompleteCleanupAndStaysRetryable(t *testing.T) {
 	t.Parallel()
 	f := newDeleteFixture(t)
@@ -494,13 +442,9 @@ func TestPartialTeardownReportsIncompleteCleanupAndStaysRetryable(t *testing.T) 
 		t.Fatalf("the failure does not name the incomplete step: %s", appErr.Message())
 	}
 
-	// The later step still ran: a failing Bao or Tailscale endpoint must not leave a
-	// billable instance behind.
 	if destroys := f.provider.Destroys(); destroys != 1 {
 		t.Fatalf("destroys = %d, want the resource destroyed despite the earlier failure", destroys)
 	}
-	// A failed workflow's result is not decodable through the test environment, so
-	// the durable half of the report is what this asserts: the record's own list.
 	if incomplete := status.IncompleteSteps(); len(incomplete) != 0 {
 		t.Fatalf("incomplete steps on a failed result = %v, want none (the result is not returned on failure)", incomplete)
 	}
@@ -514,9 +458,6 @@ func TestPartialTeardownReportsIncompleteCleanupAndStaysRetryable(t *testing.T) 
 	}
 }
 
-// TestTeardownLeavesAForeignHostsIdentityUntouched is the isolation property, stated
-// at the identity level: a foreign host's Bao role, its tailnet device,
-// and its provider instance are identical before and after another host's teardown.
 func TestTeardownLeavesAForeignHostsIdentityUntouched(t *testing.T) {
 	t.Parallel()
 	f := newDeleteFixture(t)
@@ -565,7 +506,6 @@ func TestTeardownLeavesAForeignHostsIdentityUntouched(t *testing.T) {
 	} else if containsString(after, f.targetToken) {
 		t.Fatalf("the target host's issued token survived its own teardown: %v", after)
 	}
-	// The target host's own double was removed exactly once, and only its own.
 	if removals := f.tailnet.Removals(); removals != 1 {
 		t.Fatalf("device removals = %d, want exactly the target's", removals)
 	}
@@ -574,9 +514,6 @@ func TestTeardownLeavesAForeignHostsIdentityUntouched(t *testing.T) {
 	}
 }
 
-// TestSecondTeardownOfTheSameHostsStepsIsHarmless proves every step is idempotent,
-// which is what makes a retried partial teardown safe. The second run finds nothing
-// to revoke, no device, and no state, and still completes.
 func TestSecondTeardownOfTheSameHostsStepsIsHarmless(t *testing.T) {
 	t.Parallel()
 	f := newDeleteFixture(t)
@@ -615,7 +552,6 @@ func TestSecondTeardownOfTheSameHostsStepsIsHarmless(t *testing.T) {
 	}
 }
 
-// containsString reports whether values holds want.
 func containsString(values []string, want string) bool {
 	for _, value := range values {
 		if value == want {

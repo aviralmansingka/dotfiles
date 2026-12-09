@@ -1,40 +1,4 @@
 #!/usr/bin/env python3
-"""Rotate one workstation's OpenBao SecretID and re-encrypt it into its sops file.
-
-`just bao-rotate HOST` runs this. HOST is one of the workstations in the
-`hosts` list of nix/services/openbao.nix (homelab, devbox, macbook); a fleet
-host, or any other name, is refused: fleet hosts keep the AppRole credential
-the provisioner delivers and have no sops file.
-
-The order is what makes a failed run safe:
-
-  1. mint    `ssh homelab openbao-hosts mint HOST` — a new SecretID bound to
-             the role's tailnet /32. The credential, {"role_id","secret_id"},
-             comes back on the ssh pipe into this process's memory; the new
-             accessor (not a secret) comes back on stderr.
-  2. store   `sops set --value-stdin secrets/HOST.yaml '["openbao-approle.json"]'`
-             (or, for a file that does not exist yet, `sops encrypt` from stdin
-             into it, which needs the owner's .sops.yaml rule first), then
-             decrypt the key back and compare.
-  3. prune   `ssh homelab openbao-hosts prune HOST --keep <new accessor>` —
-             only now are the old SecretIDs destroyed. If step 2 failed, the
-             old SecretID still works and the new one was never written
-             anywhere; the next successful rotate prunes it.
-
-No value is printed, passed in argv, or written to disk in plaintext: the
-output is the path, the byte count and a sha256 prefix, as `secrets-import`
-prints. The host receives the new value at its next deploy.
-
-Environment:
-  BAO_ROTATE_SSH   ssh target that runs openbao-hosts (default: homelab);
-                   empty runs it on this machine (when this is the lab)
-  BAO_ROTATE_CMD   the command on that side (default: openbao-hosts)
-  BAO_ROTATE_ROOT  repository root (default: this checkout; the offline test
-                   points it at a scratch copy)
-  SOPS_BIN         as for secrets-import
-
-Exit codes: 0 rotated, 1 failure, 2 usage.
-"""
 
 from __future__ import annotations
 
@@ -95,7 +59,6 @@ def has_rule(rel: str) -> bool:
 
 
 def sops_bin() -> str:
-    """The same resolution `secrets-import` uses (and prints)."""
     spec = importlib.util.spec_from_file_location("sops_import_env", HERE / "sops-import-env.py")
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
@@ -107,7 +70,6 @@ def remote(args: list[str], stdin=subprocess.DEVNULL) -> subprocess.CompletedPro
     cmd = shlex.split(os.environ.get("BAO_ROTATE_CMD", "openbao-hosts")) + args
     target = os.environ.get("BAO_ROTATE_SSH", "homelab")
     if target:
-        # One quoted command line for the remote shell; nothing secret is in it.
         cmd = ["ssh", "-o", "BatchMode=yes", target, " ".join(shlex.quote(c) for c in cmd)]
     return subprocess.run(cmd, stdin=stdin, capture_output=True, timeout=120)
 
@@ -132,8 +94,6 @@ def store(sops: str, rel: str, value: str) -> None:
         if result.returncode != 0:
             fail(f"sops set failed ({result.returncode}): {result.stderr.decode(errors='replace').strip()}")
         return
-    # A new file: one key, encrypted from stdin under the .sops.yaml rule. The
-    # value is a JSON string scalar, which is also a valid YAML scalar.
     doc = f"{KEY}: {json.dumps(value)}\n".encode()
     result = subprocess.run(
         [sops, "--config", str(ROOT / ".sops.yaml"), "encrypt",

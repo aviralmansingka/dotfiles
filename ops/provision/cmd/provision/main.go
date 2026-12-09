@@ -1,9 +1,3 @@
-// Command provision runs the private fleet provisioning API and its Temporal
-// worker.
-//
-//	provision api     --config /etc/fleet-provision/service.yaml
-//	provision worker  --config /etc/fleet-provision/service.yaml
-//	provision token-digest < client-token
 package main
 
 import (
@@ -90,7 +84,6 @@ func newLogger(cfg config.Logging) ports.Logger {
 	return application.NewRedactingLogger(slogLogger{logger: slog.New(handler)})
 }
 
-// loaded is the composition shared by the api and worker subcommands.
 type loaded struct {
 	service  *config.Service
 	catalog  domain.Catalog

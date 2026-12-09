@@ -1,12 +1,3 @@
-# tasktrace: attention spans from app focus and AeroSpace, and the hook that feeds them.
-#
-# AeroSpace runs its hooks with PATH=/usr/bin:/bin:/usr/sbin:/sbin, so the hook
-# cannot reach `uv` in the profile and a `uv run` shim dies with 127. The package
-# is stdlib-only Python, so the wrapper carries its own interpreter instead:
-# `tasktrace` is the CLI, `tasktrace-hook` is the same CLI with `hook` applied.
-#
-# One derivation carries both names, because AeroSpace's `exec-and-forget` line
-# and the CLI it feeds have to arrive together on PATH.
 {
   lib,
   python3,
@@ -17,8 +8,6 @@
 let
   src = ../../tasktrace;
 
-  # `python3 -m tasktrace` is the same entry point as the console script; the
-  # package tree is on PYTHONPATH so no wheel install is needed at runtime.
   cli = writeShellApplication {
     name = "tasktrace";
     runtimeInputs = [ python3 ];

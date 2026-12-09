@@ -1,4 +1,3 @@
--- Display-only Git branch lookup for Sidekick sessions.
 local M = {}
 
 local function system(cmd, cwd)
@@ -15,7 +14,6 @@ local function trim(s)
   return (s or ""):gsub("^%s+", ""):gsub("%s+$", "")
 end
 
---- Return current git branch for `cwd`, or nil if `cwd` is not a git repo.
 ---@param cwd string|nil
 ---@return string|nil
 function M.current(cwd)

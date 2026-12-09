@@ -1,13 +1,3 @@
--- plugins/octo/threads_picker.lua pure functions (offline harness).
---
--- one_line_preview / thread_line / thread_author / thread_preview /
--- build_items / thread_browser_url are file-locals; the real functions are
--- reached through the closure graph (H.upvalue) after render_picker() has
--- created M._render — never copies. The Snacks picker is stubbed to record
--- options, so the render/toggle round trip runs the real closures offline.
--- Live GraphQL halves (fetch_and_show, resolve_thread, M.open's gh query)
--- have no test.
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
 local H = dofile(vim.fs.dirname(here) .. "/harness.lua")
@@ -16,7 +6,6 @@ local root = H.setup()
 local M = require("plugins.octo.threads_picker")
 
 H.run("octo_threads_picker_spec", function()
-  -- ── fixtures ───────────────────────────────────────────────────────────
   local THREADS = {
     {
       id = "T1", path = "a.lua", line = 5, isResolved = false, isOutdated = false,
@@ -33,7 +22,6 @@ H.run("octo_threads_picker_spec", function()
   }
   local PR = { number = 42, url = "https://github.com/owner/name/pull/42" }
 
-  -- ── stub Snacks + notify before the real render path runs ──────────────
   local pick_calls = {}
   package.loaded["snacks"] = {
     picker = {
@@ -44,8 +32,6 @@ H.run("octo_threads_picker_spec", function()
   }
   local notify_calls, restore_notify = H.capture_notify()
 
-  -- render_picker is a file-local upvalue of fetch_and_show, itself an
-  -- upvalue of M.open; running it once creates M._render.
   local render_picker = H.upvalue(M.open, "render_picker")
   render_picker(THREADS, PR)
 
@@ -66,7 +52,6 @@ H.run("octo_threads_picker_spec", function()
   H.eq(opts.items[2].author, "", "a thread with no comments renders an empty author")
   H.eq(opts.items[2].preview, "", "a thread with no comments renders an empty preview")
 
-  -- ── real pure functions through the closure graph ──────────────────────
   local build_items = H.upvalue(M._render, "build_items")
   local thread_line = H.upvalue(build_items, "thread_line")
   local thread_author = H.upvalue(build_items, "thread_author")
@@ -75,7 +60,6 @@ H.run("octo_threads_picker_spec", function()
   local open_browser = opts.actions.open_browser
   local thread_browser_url = H.upvalue(open_browser, "thread_browser_url")
 
-  -- one_line_preview: empty, truncation, line endings
   H.eq(one_line_preview(nil), "", "nil body previews empty")
   H.eq(one_line_preview(""), "", "empty body previews empty")
   H.eq(one_line_preview("single line"), "single line")
@@ -86,32 +70,26 @@ H.run("octo_threads_picker_spec", function()
   H.eq(#one_line_preview(string.rep("y", 200)), 80, "the preview never exceeds 80 chars")
   H.eq(one_line_preview("l1\r\nl2"), "l1", "CRLF bodies keep the first line")
   H.eq(one_line_preview("l1\nl2"), "l1", "LF bodies keep the first line")
-  -- C32b fixed: a body of only newlines has no first line — empty preview,
-  -- never the raw body.
   H.eq(one_line_preview("\n\n"), "",
     "a body of only newlines previews empty")
   H.eq(one_line_preview("\r\n\r\n"), "", "CRLF-only bodies also preview empty")
 
-  -- thread_line fallback chain
   H.eq(thread_line({ line = 5 }), 5, "line wins first")
   H.eq(thread_line({ originalLine = 7 }), 7, "originalLine backs up line")
   H.eq(thread_line({ startLine = 3 }), 3, "startLine backs up both")
   H.eq(thread_line({ originalStartLine = 9 }), 9, "originalStartLine is the last fallback")
   H.eq(thread_line({}), 1, "no line info resolves to 1")
 
-  -- thread_author
   H.eq(thread_author(THREADS[1]), "alice", "the first comment's author is the thread author")
   H.eq(thread_author({ comments = { nodes = {} } }), "", "no comments resolve no author")
   H.eq(thread_author({ comments = nil }), "", "a missing comments table resolves no author")
   H.eq(thread_author({ comments = { nodes = { { author = nil } } } }), "",
     "a comment without author resolves no author")
 
-  -- thread_preview
   H.eq(thread_preview(THREADS[1]), "first line", "the preview one-lines the first comment")
   H.eq(thread_preview({ comments = { nodes = {} } }), "", "no comments preview empty")
   H.eq(thread_preview({ comments = nil }), "", "a missing comments table previews empty")
 
-  -- build_items resolved filter
   local all = build_items(THREADS, true)
   H.eq(#all, 3, "show_resolved keeps every thread")
   H.eq(all[2].line, 9, "originalLine backs up a missing line")
@@ -123,12 +101,10 @@ H.run("octo_threads_picker_spec", function()
   local unresolved = build_items(THREADS, false)
   H.eq(#unresolved, 2, "the default filter drops resolved threads")
 
-  -- thread_browser_url
   H.eq(thread_browser_url("https://github.com/o/n/pull/42", "TID_abc"),
     "https://github.com/o/n/pull/42/files",
     "the browser url opens the PR Files tab")
 
-  -- ── toggle_resolved round trip through the real closures ───────────────
   local closed = 0
   local fake_picker = { close = function()
     closed = closed + 1
@@ -143,7 +119,6 @@ H.run("octo_threads_picker_spec", function()
   H.eq(pick_calls[3].title, "PR #42 review threads (unresolved)", "the filter flips back")
   H.eq(#pick_calls[3].items, 2)
 
-  -- ── empty thread list notifies instead of opening a picker ─────────────
   render_picker({}, PR)
   H.eq(#pick_calls, 3, "no picker opens for an empty list")
   H.eq(#notify_calls, 1, "the empty list notifies once")
@@ -152,7 +127,6 @@ H.run("octo_threads_picker_spec", function()
   H.truthy(tostring(notify_calls[1].msg):find("unresolved", 1, true),
     "the notify names the active filter")
 
-  -- ── confirm: close, edit the file, land on the thread line ─────────────
   local tmpf = vim.fn.tempname() .. "-thread.lua"
   vim.fn.writefile({ "one", "two", "three", "four" }, tmpf)
   local confirm_closed = 0

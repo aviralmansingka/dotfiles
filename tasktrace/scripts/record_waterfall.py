@@ -1,23 +1,4 @@
 #!/usr/bin/env python3
-"""Record a real waterfall capture: one collector, real windows, real waiting.
-
-This is the S03 evidence recorder.  It starts the real collector on a temporary
-home, fires the real focus hook through the shim exactly as `exec-and-forget`
-does, and sends `tasktrace send` rows for other real windows whose app name,
-workspace and window title are read from the live AeroSpace server.  The waits
-between the rows are real sleeps, so every dwell in the result is elapsed wall
-clock, not a fabricated timestamp.
-
-It writes the collector's daily JSONL to `tasktrace/tests/fixtures/`, which is
-what the offline test reads: `test_waterfall.py` loads it into a throwaway
-sqlite store and renders the waterfall, so the suite proves the view over a
-real recording without a live session.
-
-Run it from the repository root (macOS: it needs AeroSpace and the apps it
-names):
-
-    uv run --project tasktrace python tasktrace/scripts/record_waterfall.py
-"""
 
 from __future__ import annotations
 
@@ -52,7 +33,6 @@ def aerospace() -> str:
 
 
 def windows() -> dict[str, dict[str, str]]:
-    """Every open window on this host, keyed by app name."""
     out = subprocess.run(
         [aerospace(), "list-windows", "--all", "--format", WINDOW_FORMAT],
         capture_output=True,
@@ -99,7 +79,6 @@ class Recorder:
         self.rows = 0
 
     def hook(self, window_id: str) -> None:
-        """Fire the real focus hook the way AeroSpace's exec-and-forget does."""
         env = {**self.env, "AEROSPACE_WINDOW_ID": window_id}
         done = subprocess.run(
             ["/bin/bash", "-c", f'exec "{SHIM}" focus'],
@@ -122,7 +101,6 @@ class Recorder:
         source: str = "cli",
         note: str | None = None,
     ) -> None:
-        """One `tasktrace send` row through the real CLI."""
         detail: dict[str, object] = {}
         if title:
             detail["title"] = title

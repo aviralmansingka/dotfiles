@@ -37,10 +37,8 @@ seed="$test_dir/seed"
 repo="$test_dir/repo"
 home_root="$test_dir/home"
 mkdir -p "$home_root"
-# macOS reports /private/var; normalize once so path comparisons match.
 home_root=$(cd "$home_root" && pwd -P)
 export HOME="$home_root"
-# The helper places a new checkout under the neutral Rex worktree root.
 worktree="$home_root/.local/share/rex/worktrees/repo/pr-42"
 rex_log="$test_dir/rex.log"
 gh_log="$test_dir/gh.log"

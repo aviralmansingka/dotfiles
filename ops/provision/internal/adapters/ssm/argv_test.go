@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// TestCommandRenderKeepsEveryArgumentOneWord is the argv property, stated as an
-// assertion: a rendered call is `exec` plus one single-quoted word per element, so
-// the shell that finally runs it cannot split, expand, or redirect any of them.
 func TestCommandRenderKeepsEveryArgumentOneWord(t *testing.T) {
 	t.Parallel()
 	argv := command{
@@ -30,7 +27,6 @@ func TestCommandRenderKeepsEveryArgumentOneWord(t *testing.T) {
 	if got, want := line, "'systemctl' '--user' '-M' 'ubuntu@.host' 'is-active' 'rex-serve'"; got != want {
 		t.Fatalf("program line = %s, want %s", got, want)
 	}
-	// Round-trip: the words the shell will see are exactly the arguments.
 	words := quotedWords(t, line)
 	if len(words) != len(argv) {
 		t.Fatalf("rendered %d words, want %d", len(words), len(argv))
@@ -42,9 +38,6 @@ func TestCommandRenderKeepsEveryArgumentOneWord(t *testing.T) {
 	}
 }
 
-// TestCommandRenderRefusesShellMetacharacters is the other half of that property:
-// a value that carries shell syntax is refused rather than escaped, so no argument
-// can ever become a second command, a pipeline, a redirection, or an expansion.
 func TestCommandRenderRefusesShellMetacharacters(t *testing.T) {
 	t.Parallel()
 	bad := map[string]string{
@@ -80,12 +73,6 @@ func TestCommandRenderRefusesShellMetacharacters(t *testing.T) {
 	}
 }
 
-// TestCommandRenderAcceptsAFlakeReference pins the documented contract of the safe
-// set against the value that actually has to reach a remote host: a flake
-// reference carries both a query (`?rev=`) and an attribute path (`#`), and a
-// refusal of either byte refuses the whole deploy. The `#` case is here beside the
-// `?` case so the two exceptions cannot drift apart, and the refusals below it are
-// the bytes that still have to be gone.
 func TestCommandRenderAcceptsAFlakeReference(t *testing.T) {
 	t.Parallel()
 	updated := "git+https://github.com/example/dotfiles?rev=0123456789abcdef0123456789abcdef01234567#fleet"
@@ -121,8 +108,6 @@ func TestCommandRenderAcceptsAFlakeReference(t *testing.T) {
 	}
 }
 
-// TestCommandRenderRefusesAnEmptyCommand: there is no such thing as a program with
-// no program.
 func TestCommandRenderRefusesAnEmptyCommand(t *testing.T) {
 	t.Parallel()
 	empty := command{}
@@ -135,9 +120,6 @@ func TestCommandRenderRefusesAnEmptyCommand(t *testing.T) {
 	}
 }
 
-// TestParseServeStatusReadsTheOperatorSurface pins the parser to the text
-// `tailscale serve status` prints, in both shapes the CLI has used, and refuses a
-// mapping that points anywhere but the profile's loopback listener.
 func TestParseServeStatusReadsTheOperatorSurface(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -198,9 +180,6 @@ func TestParseServeStatusReadsTheOperatorSurface(t *testing.T) {
 	}
 }
 
-// TestRenderedProgramIsSafeInARealShell executes a rendered call through /bin/sh
-// and checks what the program actually received. It is the end-to-end proof that
-// the quoting holds: no test double stands between the renderer and a shell.
 func TestRenderedProgramIsSafeInARealShell(t *testing.T) {
 	t.Parallel()
 	witness := t.TempDir() + "/witness.sh"
@@ -230,9 +209,6 @@ func TestRenderedProgramIsSafeInARealShell(t *testing.T) {
 	}
 }
 
-// quotedWords recovers the words a rendered program line passes to its program.
-// No argument may contain a quote — that is what the renderer refuses — so a
-// single-quote scan is exact.
 func quotedWords(t *testing.T, line string) []string {
 	t.Helper()
 	var words []string
@@ -251,7 +227,6 @@ func quotedWords(t *testing.T, line string) []string {
 	}
 }
 
-// writeExecutable writes one helper program for the real-shell test.
 func writeExecutable(path, body string) error {
 	return os.WriteFile(path, []byte(body), 0o700)
 }

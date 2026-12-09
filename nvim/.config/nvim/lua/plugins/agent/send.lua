@@ -1,18 +1,7 @@
--- Send the current buffer (or visual selection) to the agent that runs beside
--- this Neovim, whichever multiplexer carries it.
---
--- The mux seam is `plugins.agent.mux`: Rex when a `$REX_BLOCK` sits beside
--- another Rex marker, and no adapter otherwise. The adapters
--- resolve a target and deliver text; this module owns only the payload: the
--- header, the 64 KiB cap, and the Markdown quote for an instructed selection.
---
--- With no agent beside this Neovim, the caller's fallback runs (the Sidekick
--- "Send This" stack), so `<leader>at` still does something useful.
 local mux = require("plugins.agent.mux")
 
 local M = {}
 
--- Guard against pasting a giant buffer into an agent prompt.
 M.max_bytes = 64 * 1024
 
 local function notify(message, level)
@@ -131,8 +120,6 @@ function M.send(opts)
     err = "Not running inside a multiplexer"
   end
   if not target then
-    -- When no agent sits beside this pane, hand off to the caller's fallback
-    -- (e.g. the original sidekick "Send This" stack) instead of warning.
     if opts.fallback then
       return opts.fallback(opts.payload, opts.label) == true
     end

@@ -1,16 +1,3 @@
-/**
- * Program Status Protocol (OSC 7501) reporter.
- *
- * Rex reads this sequence and shows what the block is doing: a spinner on the
- * tab of a working agent, a symbol when the agent waits for the user, and a badge
- * in the session picker. Terminals that do not know the sequence ignore it.
- * Spec: https://www.superlogical.com/rex/docs/build/program-status
- *
- * The record belongs to the terminal, not to the screen. A report replaces its
- * record whole, so every report repeats `app`. Root record only: one pi process
- * owns one terminal.
- */
-
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const OSC_OPEN = "\u001b]7501;";
@@ -22,7 +9,6 @@ export type RunState = "idle" | "working" | "blocked" | "clear";
 export type BlockedKind = "permission" | "question" | "auth";
 export type WriteFn = (text: string) => void;
 
-/** Strip control characters and fold whitespace: the spec forbids both. */
 export function singleLine(text: string): string {
 	return String(text ?? "")
 		.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
@@ -30,7 +16,6 @@ export function singleLine(text: string): string {
 		.trim();
 }
 
-/** Cut a message at a UTF-8 byte limit without splitting a character. */
 export function truncateUtf8(text: string, limit = MSG_LIMIT): string {
 	if (Buffer.byteLength(text, "utf8") <= limit) return text;
 	let out = "";
@@ -41,7 +26,6 @@ export function truncateUtf8(text: string, limit = MSG_LIMIT): string {
 	return out;
 }
 
-/** The protocol encodes free text as standard base64 of UTF-8. */
 export function encodeText(text: string): string {
 	return Buffer.from(truncateUtf8(singleLine(text)), "utf8").toString("base64");
 }
@@ -54,7 +38,6 @@ export type ReportFields = {
 	title?: string;
 };
 
-/** One report as `key=value` pairs. Absent keys are absent, never empty. */
 export function encodeReport(fields: ReportFields): string {
 	const pairs = [`state=${fields.state}`, `app=${APP}`];
 	if (fields.kind) pairs.push(`kind=${fields.kind}`);
@@ -67,10 +50,6 @@ export function encodeReport(fields: ReportFields): string {
 	return OSC_OPEN + pairs.join(":") + OSC_CLOSE;
 }
 
-/**
- * Report only on a real terminal and only under Rex, unless the operator says
- * otherwise: `PI_PROGRAM_STATUS=1` forces it on, `0` keeps it off.
- */
 export function shouldReport(
 	env: Record<string, string | undefined> = process.env,
 	isTTY: boolean = Boolean(process.stdout.isTTY),
@@ -90,10 +69,6 @@ export type Reporter = {
 	last: () => string | null;
 };
 
-/**
- * Make a reporter over one write function. Identical reports are written once:
- * the protocol asks programs to be quiet when nothing changed.
- */
 export function createReporter(write: WriteFn): Reporter {
 	let last: string | null = null;
 	const send = (fields: ReportFields) => {
@@ -111,10 +86,6 @@ export function createReporter(write: WriteFn): Reporter {
 	};
 }
 
-/**
- * Wire the reporter to pi's lifecycle. Exported with overrides so a test can
- * drive it without a terminal.
- */
 export function defineProgramStatus(
 	pi: ExtensionAPI,
 	options: { write?: WriteFn; env?: Record<string, string | undefined>; isTTY?: boolean } = {},
@@ -123,13 +94,11 @@ export function defineProgramStatus(
 	const write = options.write ?? (text => process.stdout.write(text));
 	const reporter = createReporter(write);
 	pi.on("agent_start", () => reporter.working());
-	// A run may retry, compact, or continue, so only the settled event is final.
 	pi.on("agent_settled", () => reporter.idle());
 	pi.on("ui_prompt_start", event => {
 		reporter.blocked(event?.title?.trim() || "Waiting for input");
 	});
 	pi.on("ui_prompt_end", () => reporter.working());
-	// A record outlives the process, so remove it on a clean quit.
 	pi.on("session_shutdown", () => reporter.clear());
 	return reporter;
 }

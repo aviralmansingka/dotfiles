@@ -1,41 +1,7 @@
 #!/usr/bin/env bash
 # Paths: nix/services/openbao.nix nix/services/openbao-fleet-host-policy.hcl nix/services/openbao-host-shared.json nix/services/openbao-host-policy.hcl nix/services/openbao-hosts.sh nix/packages/bao-exec/bao-exec.sh scripts/bootstrap.sh scripts/test-bao-fleet.sh
-#
-# bao-fleet suite (mission openbao-secret-delivery, S05): the fleet provisioning
-# service's management token can no longer reach a KV path outside the fleet
-# hosts' own trees, and a fleet host reads its own tree plus the shared Open
-# Gateway key and nothing else. Proved against a REAL OpenBao: one throwaway
-# `bao server -dev` on a random 127.0.0.1 port, HOME in a temp dir, killed at
-# the end. No network beyond loopback, no live session, no real host.
-#
-# The service policy is the one nix/services/openbao.nix renders
-# (`fleetProvisionServicePolicy`), lifted out of the Nix string. Every attack
-# runs with a token that holds ONLY that policy:
-#   A    a fleet-host-* role with token_policies="host-homelab"
-#   A'   token_policies="fleet-host,host-homelab" (one comma-joined string)
-#   A''  token_policies=["fleet-host","host-homelab"] (a JSON list)
-#   A''' policies="host-homelab" (the deprecated alias)
-#   A4   the per-field endpoint …/fleet-host-x/policies
-#   B    write sys/policies/acl/fleet-policy-x for secret/data/host/homelab/*,
-#        then attach it to a fleet-host-* role
-# Each attack then mints a SecretID, reads the RoleID, logs in and reads the
-# homelab probe, so "refused" means the read is unreachable, not only that one
-# call failed.
-#
-#   default                   the attacks must FAIL and the legitimate flow
-#                             must work: fleet-host-test01 with exactly
 #                             "fleet-host", a wrapped SecretID unwrapped by
-#                             `scripts/bootstrap.sh approle` into the 0600
-#                             credential file, its own tree and
-#                             shared/opengateway readable, everything else 403
-#   SERVICE_POLICY_REV=<rev>  the BEFORE run: the policy from that git
-#                             revision, and the attacks must SUCCEED (the
-#                             legitimate flow is skipped)
-#   no `bao`/jq/curl          SKIP, exit 0; STRICT=1 makes it FAIL
-#
-# Usage: scripts/test-bao-fleet.sh   (exit 0 pass/skip, 1 fail)
 # shellcheck disable=SC2016  # the bash -c bodies expand their own "$0"/"$1"
-# Shell tracing stays off on purpose: `set -x` would print tokens.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -107,14 +73,8 @@ fi
 echo "bao-fleet: $("$BAO" version | head -1), dev server on $BAO_ADDR"
 
 rootbao() { BAO_TOKEN="$root" "$BAO" "$@"; }
-# Dev mode mounts secret/ as KV v2 already; AppRole is enabled here.
 rootbao auth enable approle >/dev/null
 
-# ---------------------------------------------------------------------------
-# Policies: the service policy (HEAD's file, or SERVICE_POLICY_REV's), the
-# workstation host-homelab policy the attacks aim at, and fleet-host loaded
-# through `openbao-hosts fleet-policy` exactly as converge loads it.
-# ---------------------------------------------------------------------------
 if [ -n "$REV" ]; then
   git -C "$REPO" show "$REV:nix/services/openbao.nix" >"$tmp/openbao.nix" ||
     { echo "FAIL bao-fleet: cannot read nix/services/openbao.nix at $REV"; exit 1; }
@@ -134,7 +94,7 @@ print(textwrap.dedent(src[start:end]).strip("\n"))
 PY
 rootbao policy write fleet-provision-service "$tmp/service.hcl" >/dev/null
 
-render_shared() { # key in openbao-host-shared.json -> the rules Nix appends
+render_shared() {
   local p
   while IFS= read -r p; do
     printf '\n# Shared path, granted in nix/services/openbao-host-shared.json.\n'
@@ -168,19 +128,15 @@ rootbao token create -policy=fleet-provision-service -no-default-policy -ttl=10m
 { printf 'X-Vault-Token: '; cat "$tmp/svc.token"; printf '\n'; } >"$tmp/svc.hdr"
 rm -f -- "$tmp/svc.token"
 
-# svc METHOD PATH [BODY] -> prints the status code; the reply is $tmp/svc.json.
 svc() {
   curl -sS -o "$tmp/svc.json" -w '%{http_code}' -X "$1" -H @"$tmp/svc.hdr" \
     ${3:+-d "$3"} "$BAO_ADDR/v1/$2"
 }
 errtext() { jq -r '(.errors // []) | join("; ") | gsub("\n|\t"; " ") | gsub("  +"; " ")' "$tmp/svc.json" 2>/dev/null | head -c 80; }
 
-# as_token TOKENFILE PATH -> the status code of a GET with that token.
 as_token() { curl -sS -o /dev/null -w '%{http_code}' -H "X-Vault-Token: $(cat "$1")" "$BAO_ADDR/v1/$2"; }
 
-# After a role write, try to turn the role into a homelab read with the service
-# token alone: role-id, a SecretID, a login, the read. Prints "<write> <read>".
-exploit() { # label role write-method write-path body
+exploit() {
   local label="$1" role="$2" method="$3" path="$4" body="$5" wcode werr rcode="-" rid sid tok
   wcode="$(svc "$method" "$path" "$body")"
   werr="$(errtext)"
@@ -225,7 +181,6 @@ echo "     attack table ($mode):"
 sed 's/^/     /' "$tmp/table"
 
 if [ -n "$REV" ]; then
-  # BEFORE: every route reaches the homelab probe.
   for v in A A1 A2 A3 A4 B; do
     read -r w r <<<"${R[$v]}"
     check "before: attack $v is accepted and reads host/homelab/probe (write $w, read $r)" \
@@ -246,7 +201,6 @@ else
   check "after: fleet-host-xe still carries exactly [fleet-host]" \
     bash -c '[ "$(BAO_TOKEN="$0" "$1" read -format=json auth/approle/role/fleet-host-xe | jq -c .data.token_policies)" = "[\"fleet-host\"]" ]' "$root" "$BAO"
 
-  # Every other way to widen a role the service writes.
   check "after: a JSON list [\"fleet-host\"] is refused too (403): the provisioner sends the string" \
     [ "$(svc POST auth/approle/role/fleet-host-xg '{"token_policies":["fleet-host"]}')" = 403 ]
   check "after: token_no_default_policy=false is refused (403)" \
@@ -268,9 +222,6 @@ else
   check "after: reading any policy is refused (403)" \
     [ "$(svc GET sys/policies/acl/fleet-host)" = 403 ]
 
-  # -------------------------------------------------------------------------
-  # The legitimate flow, as the provisioner and the host run it.
-  # -------------------------------------------------------------------------
   body='{"token_policies":"fleet-host","token_ttl":600,"token_max_ttl":900,"token_explicit_max_ttl":900,"token_no_default_policy":true,"bind_secret_id":true,"secret_id_ttl":43200,"secret_id_num_uses":8}'
   check "legit: create fleet-host-test01 with exactly \"fleet-host\" (the provisioner's body) (204)" \
     [ "$(svc POST auth/approle/role/fleet-host-test01 "$body")" = 204 ]
@@ -285,9 +236,6 @@ else
   jq -j .wrap_info.token "$tmp/wrap.json" >"$tmp/approle-wrap-token"
   rm -f -- "$tmp/wrap.json"
 
-  # The host side: scripts/bootstrap.sh approle unwraps once into the file
-  # bao-exec reads. The directory does not exist (a fleet host has no sops-nix
-  # secrets), so it must be created 0700.
   cred="$tmp/host/.config/sops-nix/secrets/openbao-approle.json"
   approle() { env HOME="$tmp/host" BAO_EXEC_ADDR="$BAO_ADDR" PATH="$PATH" sh "$REPO/scripts/bootstrap.sh" approle "$@"; }
   mkdir -p "$tmp/host"
@@ -315,7 +263,6 @@ else
   check "host: the role name is refused as a RoleID (exit 1)" [ "$rc" = 1 ]
   rm -f -- "$tmp/approle-wrap-token"
 
-  # Log in with the file, as bao-exec does, and read.
   tok="$(jq -c '{role_id, secret_id}' "$cred" | curl -sS -X POST -d @- "$BAO_ADDR/v1/auth/approle/login" | jq -r '.auth.client_token // empty')"
   printf '%s' "$tok" >"$tmp/host.token"
   check "legit: the host logs in with its credential file" [ -n "$tok" ]
@@ -342,14 +289,12 @@ else
   check "legit: the fleet's own data (secret/data/fleet/*) is 403" \
     [ "$(as_token "$tmp/host.token" secret/data/fleet/identity/roles/fleet-host-test01)" = 403 ]
 
-  # Revocation attributes tokens by role_name (every host shares the policy).
   accessor_of="$(BAO_TOKEN="$(cat "$tmp/host.token")" "$BAO" token lookup -format=json | jq -r .data.accessor)"
   check "legit: the service's lookup-accessor reports meta.role_name = fleet-host-test01" \
     bash -c '[ "$(curl -sS -X POST -H @"$0" -d "{\"accessor\":\"$1\"}" "$2/v1/auth/token/lookup-accessor" | jq -r .data.meta.role_name)" = fleet-host-test01 ]' \
     "$tmp/svc.hdr" "$accessor_of" "$BAO_ADDR"
   rm -f -- "$tmp/host.token"
 
-  # End to end: bao-exec with the credential file hands the child the key.
   if env HOME="$tmp/host" BAO_EXEC_ADDR="$BAO_ADDR" bash "$REPO/nix/packages/bao-exec/bao-exec.sh" shared/opengateway -- \
     sh -c '[ "$OPENGATEWAY_API_KEY" = probe-ogw ]' 2>"$tmp/bao-exec.err"; then
     pass "legit: bao-exec shared/opengateway with the default credential file gives the child OPENGATEWAY_API_KEY"

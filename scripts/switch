@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# Apply this checkout's Home Manager profile on the machine you are on.
-#
-#   scripts/switch            # home-manager switch --flake <checkout>#<profile>
-#   scripts/switch --build    # home-manager build  --flake <checkout>#<profile>
-#
-# The host's profile is one word in ~/.config/fleet/profile (FLEET_PROFILE_FILE
-# overrides the path): macbook, devbox, homelab or fleet. The flake reference is
-# this checkout's absolute path, so uncommitted edits apply. `just switch` and
-# `just switch-build` call this; scripts/test-just-switch.sh tests it.
 set -euo pipefail
 
 VALID_PROFILES=(macbook devbox homelab fleet)
@@ -28,7 +19,6 @@ profile_file="${FLEET_PROFILE_FILE:-$HOME/.config/fleet/profile}"
 [ -r "$profile_file" ] || die "cannot read profile file $profile_file"
 
 content="$(cat "$profile_file")"
-# Trim leading and trailing whitespace (newlines included).
 profile="${content#"${content%%[![:space:]]*}"}"
 profile="${profile%"${profile##*[![:space:]]}"}"
 
@@ -51,6 +41,5 @@ if [ "$mode" = build ]; then
 fi
 
 home-manager switch --flake "$flake" "$@"
-# sed reads to EOF, so a long listing never dies of SIGPIPE under pipefail.
 generation="$(home-manager generations | sed -n 1p)" || generation=""
 echo "generation: ${generation:-unknown}"

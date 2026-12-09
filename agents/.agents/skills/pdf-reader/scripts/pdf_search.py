@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Search within PDF text content by keyword or regex."""
 
 import sys
 import re
@@ -30,7 +29,6 @@ def search(path: str, query: str, context_lines: int = 3, literal: bool = False)
                 total_matches += 1
                 print(f"\n=== Page {i + 1}, line {line_num + 1} ===")
 
-                # Show context
                 start = max(0, line_num - context_lines)
                 end = min(len(lines), line_num + context_lines + 1)
                 for j in range(start, end):

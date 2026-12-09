@@ -3,24 +3,6 @@ import { type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import { wrapsInlinePython } from "./shell-classify.mjs";
 
-// ────────────────────────────────────────────────────────────────────────────
-// python — a codemode-style sibling of the bash tool.
-//
-// The house style runs exploratory Python constantly (~3,100 `python3 - <<`
-// heredocs across the session history), and every one of those renders dim
-// and unhighlighted because the bash row scanner cannot know a heredoc's
-// language. A structured `code` parameter dissolves that ambiguity: the
-// renderer (tool-call-renderer-public.ts) highlights it with the python
-// grammar, and execution gets a clean contract —
-//   - `uv run python -` honors the AGENTS.md uv invariant and picks up a
-//     surrounding project's dependencies via the session cwd;
-//   - stdout and stderr are captured separately and capped;
-//   - the abort signal and a bounded timeout kill the child (SIGTERM, then
-//     SIGKILL after a grace period);
-//   - details carry exitCode/stdout/stderr/durationMs so the renderer's
-//     exit banner and line counts work unchanged.
-// ────────────────────────────────────────────────────────────────────────────
-
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_TIMEOUT_MS = 600_000;
 const MIN_TIMEOUT_MS = 1_000;
@@ -53,23 +35,6 @@ export type PythonDetails = {
 
 type Child = ReturnType<typeof spawn>;
 
-// ────────────────────────────────────────────────────────────────────────────
-// tool_call guard — bash-wrapped inline Python is a python-tool call in
-// disguise. The tool's own prompt guidance steers most calls, but session
-// history still shows ~240 `python3 - <<` / `python -c` bash calls per 1,100
-// bash calls, which render dim and unhighlighted. The guard blocks the
-// clear-cut cases — an invocation line that is only `python[3] [-] <<HEREDOC`
-// or `python[3] -c …` (env assignments and `uv run` allowed) — and returns a
-// corrective reason so the model re-issues the same code through the python
-// tool. Chained or piped invocation lines stay allowed: anything that does
-// more than run inline Python is not ours to block, and running an existing
-// script file (`python3 script.py`) keeps working in bash.
-//
-// The decision table (invocation pattern, quote-aware chain-char detection,
-// heredoc judgment) is delegated to shell-classify.mjs — the shared pure
-// classifier the tool-call renderer also uses, so both
-// parsers cannot drift apart again (#242, `786c2d3`).
-// ────────────────────────────────────────────────────────────────────────
 export default function pythonTool(pi: ExtensionAPI) {
 	pi.on("tool_call", (event) => {
 		if (event.toolName !== "bash") return;
@@ -92,7 +57,6 @@ export default function pythonTool(pi: ExtensionAPI) {
 			"One snippet per call. print() the values you need — stdout returns to you.",
 			"Code runs with `uv run python -` in the session cwd, so a surrounding project's dependencies apply.",
 		],
-		// Honest hints for any permission extension: this executes arbitrary code.
 		annotations: { readOnlyHint: false, destructiveHint: true },
 
 		parameters: PythonParams,
@@ -130,10 +94,6 @@ export default function pythonTool(pi: ExtensionAPI) {
 				};
 				let child: Child;
 				try {
-					// `detached` makes the child its own process-group leader so
-					// kills reach `uv run`'s python grandchild too — a SIGKILL to
-					// uv alone leaves that grandchild holding the stdio pipes,
-					// and the close event then waits out its full run.
 					child = spawn("uv", ["run", "python", "-"], {
 						cwd: ctx?.cwd,
 						stdio: ["pipe", "pipe", "pipe"],
@@ -147,11 +107,6 @@ export default function pythonTool(pi: ExtensionAPI) {
 					});
 					return;
 				}
-				// Kill the whole process group: `uv run` sits between us and
-				// the python child, and a grandchild that traps SIGTERM only
-				// dies to SIGKILL. `killed` makes repeated soft kills
-				// idempotent, but the hard kill must still fire — gating
-				// SIGKILL on `killed` would break the escalation.
 				let killed = false;
 				const kill = (sig: NodeJS.Signals): void => {
 					if (!child.pid) return;
@@ -160,7 +115,6 @@ export default function pythonTool(pi: ExtensionAPI) {
 					try {
 						process.kill(-child.pid, sig);
 					} catch {
-						// Already dead; the close event settles the promise.
 					}
 				};
 				const timer = setTimeout(() => {
@@ -225,8 +179,6 @@ export default function pythonTool(pi: ExtensionAPI) {
 					});
 				});
 				child.on("close", (exitCode) => finish(exitCode));
-				// The child can exit before stdin accepts the script (syntax
-				// errors report fast); EPIPE on stdin must not reject.
 				child.stdin?.on("error", () => {});
 				child.stdin?.end(code);
 			});

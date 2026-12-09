@@ -1,24 +1,3 @@
-# How a repository file reaches $HOME on every host: the link half of dotLink
-# (nix/lib/dot-link.nix). A layer names what to link with
-#
-#   fleet.dotLinks = dotLink ".config/nvim" "nvim/.config/nvim";
-#
-# and this module decides what each link points at, once, for the whole host:
-#
-#   live    `fleet.dotfiles.checkout` is set (the macbook, the devbox, the
-#           homelab: the host module names its checkout). Each target is
-#           `config.lib.file.mkOutOfStoreSymlink "<checkout>/<path>"`, so the
-#           link resolves into the working tree and an edit there takes effect
-#           with no switch, as the stow links it replaces did.
-#   pinned  no checkout (the fleet, and every layer evaluated alone). Each
-#           target is a store copy of the file at the flake's revision, so a
-#           provisioned host runs exactly the revision it was switched to and
-#           needs no checkout at all.
-#
-# `fleet.links` records every link with its intended target, so
-# scripts/test-nix-layers.sh (`links`) proves both modes by evaluation, without
-# a build: an out-of-store symlink's own source is a tiny store derivation, and
-# only this record says where it leads.
 {
   config,
   lib,
@@ -27,19 +6,11 @@
 
 let
   cfg = config.fleet;
-  root = ../../..; # the repository root, relative to nix/modules/core
+  root = ../../..;
   live = cfg.dotfiles.checkout != null;
 
-  # A package directory (the first component of a source path, `pi`, `nvim`,
-  # ...) as one store path at the flake's revision.
   pinnedPackage = pkg: "${root + "/${pkg}"}";
 
-  # What the link at a target leads to: a path in the host's checkout (live),
-  # or a path inside its package's store copy (pinned). The pinned string keeps
-  # its store context, so Home Manager links that exact path instead of copying
-  # each file into a store path of its own: a linked file's real path stays
-  # inside its package's tree, where a relative import between two files (a Pi
-  # extension's modules) still resolves.
   linkTarget =
     l:
     let

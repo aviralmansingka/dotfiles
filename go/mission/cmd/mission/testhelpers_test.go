@@ -13,8 +13,6 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-// openApp builds one core over a real vault, with the writer a test command
-// makes its saves under.
 func openApp(t *testing.T, vault string) (*App, error) {
 	t.Helper()
 	store, e := vaultfs.Open(vault)
@@ -24,7 +22,6 @@ func openApp(t *testing.T, vault string) (*App, error) {
 	return newApp(store, checks.New(), hostCatalog{}, gitworktree.Workspace{}, "mission"), nil
 }
 
-// fixture builds a vault with one registered repository and one mission.
 func fixture(t *testing.T) (*App, string) {
 	t.Helper()
 	s, e := openApp(t, t.TempDir())
@@ -44,9 +41,6 @@ func must(t *testing.T, e error) {
 	}
 }
 
-// deskOn builds the desk and opens the lane that holds handle, so a test that
-// is not about the filter lane still sees the record it seeded. The desk
-// itself opens on the lane's first entry, ACTIVE.
 func deskOn(t *testing.T, s *App, handle string) *desk {
 	t.Helper()
 	m := newDesk(s)
@@ -55,10 +49,6 @@ func deskOn(t *testing.T, s *App, handle string) *desk {
 	return m
 }
 
-// selectHandle moves the desk to the lane that holds handle and puts the marker
-// on its row. A test that changes a record's state between refreshes calls it
-// again, because refresh keeps the lane and drops a record the lane no longer
-// matches.
 func selectHandle(t *testing.T, m *desk, handle string) {
 	t.Helper()
 	r, e := m.store.load(handle)
@@ -98,8 +88,6 @@ func result(t *testing.T, s *App, c mission.Claim, text string) {
 	must(t, platform.AtomicWrite(s.Artifacts(c), []byte(text)))
 }
 
-// piFixture builds a real Git worktree for a mission and a session file whose
-// header matches it.
 func piFixture(t *testing.T) (*App, string, mission.PiAttachment) {
 	t.Helper()
 	s, h := fixture(t)

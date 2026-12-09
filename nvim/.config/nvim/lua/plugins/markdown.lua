@@ -1,4 +1,3 @@
--- W1: Centralized vault paths
 local VAULT_DIR = vim.fn.expand("~/vault/")
 local LEGACY_TODO_PREFIXES = {
   VAULT_DIR .. "journal/",
@@ -56,7 +55,6 @@ return {
       linters = {
         ["markdownlint-cli2"] = {
           condition = function()
-            -- A terminal capture is not prose: never lint one.
             return not vim.b.capture_buffer
           end,
           args = { "--config", vim.fn.expand("~/.markdownlint-cli2.yaml"), "-" },
@@ -65,30 +63,19 @@ return {
     },
   },
   {
-    -- Smart list continuation and auto-formatting for markdown
     "gaoDean/autolist.nvim",
     ft = { "markdown" },
     config = function(_, opts)
       require("autolist").setup(opts)
-      -- Insert-mode Tab and Shift-Tab live in after/ftplugin/markdown.lua: they
-      -- are buffer-local there, so they cannot leak into every other filetype
-      -- once the first markdown buffer loads this plugin.
-      -- vim.keymap.set("i", "<c-t>", "<c-t><cmd>AutolistRecalculate<cr>") -- an example of using <c-t> to indent
       vim.keymap.set("i", "<CR>", "<CR><cmd>AutolistNewBullet<cr>")
       vim.keymap.set("n", "o", "o<cmd>AutolistNewBullet<cr>")
       vim.keymap.set("n", "O", "O<cmd>AutolistNewBulletBefore<cr>")
       vim.keymap.set("n", "<CR>", "<cmd>AutolistToggleCheckbox<CR>")
       vim.keymap.set("n", "<C-r>", "<cmd>AutolistRecalculate<cr>")
 
-      -- cycle list types with dot-repeat
       vim.keymap.set("n", "<leader>cn", require("autolist").cycle_next_dr, { expr = true })
       vim.keymap.set("n", "<leader>cp", require("autolist").cycle_prev_dr, { expr = true })
 
-      -- if you don't want dot-repeat
-      -- vim.keymap.set("n", "<leader>cn", "<cmd>AutolistCycleNext<cr>")
-      -- vim.keymap.set("n", "<leader>cp", "<cmd>AutolistCycleNext<cr>")
-
-      -- functions to recalculate list on edit
       vim.keymap.set("n", ">>", ">><cmd>AutolistRecalculate<cr>")
       vim.keymap.set("n", "<<", "<<<cmd>AutolistRecalculate<cr>")
       vim.keymap.set("n", "dd", "dd<cmd>AutolistRecalculate<cr>")
@@ -97,12 +84,11 @@ return {
   },
   {
     "MeanderingProgrammer/render-markdown.nvim",
-    dependencies = { "nvim-treesitter/nvim-treesitter", "nvim-tree/nvim-web-devicons" }, -- if you use the mini.nvim suite
+    dependencies = { "nvim-treesitter/nvim-treesitter", "nvim-tree/nvim-web-devicons" },
     ft = { "markdown", "octo" },
     init = function()
       require("helpers.markdown_ansi").setup()
       require("helpers.mermaid_render").setup_inline()
-      -- Centered reading column for prose buffers (auto on wide windows).
       require("helpers.reader").setup()
     end,
     keys = {
@@ -125,7 +111,6 @@ return {
               local current_section = ""
 
               for i, line in ipairs(lines) do
-                -- Track sections to exclude habit tracking
                 if line:match("^## ") then
                   current_section = line:match("^## (.+)")
                   in_habit_section = (current_section == "Habit Tracking")
@@ -134,7 +119,6 @@ return {
                   in_habit_section = false
                 end
 
-                -- Find todos, but skip habit tracking section
                 if not in_habit_section and line:match("^%s*- %[ %]") then
                   local todo_text = line:match("^%s*- %[ %] (.+)")
                   if todo_text then
@@ -190,7 +174,6 @@ return {
                 if not in_habit_section and line:match("^%s*- %[ %]") then
                   local todo_text = line:match("^%s*- %[ %] (.+)")
                   if todo_text then
-                    -- Extract tags from todo text
                     local tags = {}
                     for tag in todo_text:gmatch("#([%w_/-]+)") do
                       table.insert(tags, tag)
@@ -261,7 +244,7 @@ return {
           local vault_dir = VAULT_DIR
 
           local function get_tags()
-            local tag_files = {} -- tag -> list of {file, line}
+            local tag_files = {}
             local files = vim.fn.glob(vault_dir .. "**/*.md", false, true)
 
             for _, file in ipairs(files) do
@@ -271,7 +254,6 @@ return {
               local frontmatter_done = false
 
               for i, line in ipairs(lines) do
-                -- Track frontmatter boundaries
                 if i == 1 and line == "---" then
                   in_frontmatter = true
                 elseif in_frontmatter and line == "---" then
@@ -280,12 +262,9 @@ return {
                   frontmatter_done = true
                 end
 
-                -- Extract tags from frontmatter
                 if in_frontmatter then
-                  -- Check if we're entering/leaving tags section
                   if line:match("^tags:") then
                     in_tags_section = true
-                    -- Array format: tags: [tag1, tag2]
                     local array_tags = line:match("^tags:%s*%[(.+)%]")
                     if array_tags then
                       for tag in array_tags:gmatch("[^,%s%[%]]+") do
@@ -298,14 +277,11 @@ return {
                       in_tags_section = false
                     end
                   elseif in_tags_section then
-                    -- W2: Check if we've left the tags section (non-indented key at root level)
                     if line:match("^[%w_-]+:") and not line:match("^%s") then
                       in_tags_section = false
                     elseif line:match("^%s*-%s") then
-                      -- List item format:   - tag1 or   - "tag1"
                       local list_tag = line:match("^%s*-%s+(.+)%s*$")
                       if list_tag then
-                        -- Remove quotes if present
                         list_tag = list_tag:gsub('^"', ""):gsub('"$', ""):gsub("^'", ""):gsub("'$", "")
                         if list_tag ~= "" then
                           tag_files[list_tag] = tag_files[list_tag] or {}
@@ -316,10 +292,8 @@ return {
                   end
                 end
 
-                -- Extract inline #tags (not in frontmatter, not in code blocks)
                 if frontmatter_done or (i == 1 and line ~= "---") then
                   for tag in line:gmatch("#([%w_/-]+)") do
-                    -- Skip if it looks like a heading or code
                     if not line:match("^#") and not line:match("^%s*```") then
                       tag_files[tag] = tag_files[tag] or {}
                       table.insert(tag_files[tag], { file = file, line = i })
@@ -329,7 +303,6 @@ return {
               end
             end
 
-            -- Convert to picker items (flat list with tag + filename)
             local items = {}
             for tag, locations in pairs(tag_files) do
               for _, loc in ipairs(locations) do
@@ -343,7 +316,6 @@ return {
               end
             end
 
-            -- Sort by tag name, then filename
             table.sort(items, function(a, b)
               if a.tag == b.tag then
                 return a.file < b.file
@@ -354,7 +326,6 @@ return {
             return items
           end
 
-          -- S1: Show scanning indicator
           vim.notify("Scanning vault for tags...", vim.log.levels.INFO)
           local items = get_tags()
 
@@ -377,22 +348,19 @@ return {
         function()
           local vault_dir = VAULT_DIR
           local current_file = vim.fn.expand("%:p")
-          local current_name = vim.fn.expand("%:t:r") -- filename without extension
+          local current_name = vim.fn.expand("%:t:r")
 
           local function get_backlinks()
             local backlinks = {}
             local files = vim.fn.glob(vault_dir .. "**/*.md", false, true)
 
-            -- C3: Case-insensitive matching for wiki links
             local current_name_lower = current_name:lower()
             local current_name_pattern = vim.pesc(current_name_lower)
 
             for _, file in ipairs(files) do
-              -- Skip the current file
               if file ~= current_file then
                 local lines = vim.fn.readfile(file)
                 for i, line in ipairs(lines) do
-                  -- Look for wiki links to current file (case-insensitive)
                   local line_lower = line:lower()
                   if
                     line_lower:match("%[%[" .. current_name_pattern .. "%]%]")
@@ -435,7 +403,6 @@ return {
           local vault_dir = VAULT_DIR
           local current_file = vim.fn.expand("%:p")
 
-          -- Check if file exists (C2: handle unsaved buffers)
           if vim.fn.filereadable(current_file) == 0 then
             vim.notify("No file open or file not saved", vim.log.levels.WARN)
             return
@@ -448,11 +415,9 @@ return {
             local seen = {}
 
             for i, line in ipairs(lines) do
-              -- Find all wiki links: [[link]] or [[link|alias]] (C1: fixed pattern)
               for link in line:gmatch("%[%[([^|%]]+)") do
                 if not seen[link] then
                   seen[link] = true
-                  -- Try to find the target file
                   local target_files = vim.fn.glob(vault_dir .. "**/" .. link .. ".md", false, true)
                   local target_file = target_files[1]
                   if target_file then
@@ -493,8 +458,6 @@ return {
         end,
         desc = "Find outgoing links from current note",
       },
-      -- <leader>mm = mermaid: render the ```mermaid fence under the cursor to
-      -- ASCII/Unicode via the `mmdflux` binary and pop it in a Snacks float.
       {
         "<leader>mm",
         function()
@@ -513,14 +476,9 @@ return {
           parse = require("helpers.markdown_markers").parse,
         },
       },
-      -- Override render-markdown's default win_options.concealcursor (set to "")
-      -- so links stay concealed when the cursor is on a link line. Pairs with
-      -- helpers/markdown_links.lua setting conceallevel=3 + concealcursor=nvic.
       win_options = {
         concealcursor = { default = "nvic", rendered = "nvic" },
       },
-      -- Concealment stays on under the cursor: a link never expands while the
-      -- cursor moves through its hidden destination.
       anti_conceal = {
         enabled = false,
       },
@@ -539,11 +497,6 @@ return {
         },
         custom = {
           todo = { raw = "[-]", rendered = "󰥔", highlight = "RenderMarkdownTodo", scope_highlight = nil },
-          -- The grammar emits no task node for a box with no item text, so the
-          -- plugin would fall back to the bullet before the box. Custom tokens
-          -- reach the checkbox renderer itself, which gives an empty `- [ ] `
-          -- line the exact look it has once text arrives: marker concealed, box
-          -- icon in the same cell, no bullet.
           unchecked = { raw = "[ ]", rendered = "󰄱", highlight = "RenderMarkdownUnchecked", scope_highlight = nil },
           checked = { raw = "[x]", rendered = "󰱒", highlight = "RenderMarkdownChecked", scope_highlight = nil },
           checked_upper = { raw = "[X]", rendered = "󰱒", highlight = "RenderMarkdownChecked", scope_highlight = nil },
@@ -575,13 +528,6 @@ return {
         enabled = true,
         render_modes = false,
         sign = false,
-        -- Setext headings (a paragraph underlined with `-` or `=`) stay raw.
-        -- The tree-sitter grammar reads a dash-only line as a level-2
-        -- underline instead of an empty list item
-        -- (tree-sitter-grammars/tree-sitter-markdown#202, open), so an empty
-        -- `- ` bullet, indented or not, would render as an h2 bar with a
-        -- concealed marker the moment it sits under text. The `#` form (atx)
-        -- keeps its icon, background, and conceal.
         setext = false,
         icons = { "󰲡 ", "󰲣 ", "󰲥 ", "󰲧 ", "󰲩 ", "󰲫 " },
         position = "overlay",
@@ -659,9 +605,6 @@ return {
     },
   },
 
-  -- Gruvbox-material theme for the markdown-preview browser page.
-  -- CSS files replace the plugin's stock markdown.css / highlight.css
-  -- (server routes swap them in when these globals are set).
   {
     "iamcco/markdown-preview.nvim",
     init = function()

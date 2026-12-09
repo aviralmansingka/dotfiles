@@ -20,36 +20,20 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// IdentityConfig locates the management API and the token file. Every field is a
-// path, a URL, or a lifetime: no credential value has a field here.
 type IdentityConfig struct {
-	// Address is the OpenBao base URL, for example http://127.0.0.1:8200.
-	Address string
-	// TokenFile is a mode-0600 file holding the management token. It is read once
-	// at construction, never at call time and never from the environment.
+	Address   string
 	TokenFile string
-	// Namespace is optional (OpenBao Enterprise namespaces).
 	Namespace string
-	// HTTP defaults to a client with a bounded timeout.
-	HTTP HTTPClient
-	// Timeout bounds one call. Defaults to 10s.
-	Timeout time.Duration
+	HTTP      HTTPClient
+	Timeout   time.Duration
 }
 
-// IdentityAdmin implements ports.IdentityBackend against OpenBao's AppRole and
-// KV APIs. It decides nothing: every name and lifetime comes from the domain,
-// and the SecretID it mints is wrapped server-side, so the value exists only
-// inside OpenBao until the host unwraps it. It writes no ACL policy: the
-// management token holds no `sys/policies/acl` grant, and every role it writes
-// carries exactly the fixed `fleet-host` policy (nix/services/openbao.nix
-// restricts `token_policies` to that one value with `allowed_parameters`).
 type IdentityAdmin struct {
 	client *baoClient
 }
 
 var _ ports.IdentityBackend = (*IdentityAdmin)(nil)
 
-// NewIdentityAdmin reads the management token once and builds the adapter.
 func NewIdentityAdmin(cfg IdentityConfig) (*IdentityAdmin, error) {
 	client, err := newBaoClient(cfg.Address, cfg.Namespace, cfg.HTTP, cfg.Timeout)
 	if err != nil {
@@ -71,12 +55,6 @@ func NewIdentityAdmin(cfg IdentityConfig) (*IdentityAdmin, error) {
 	return &IdentityAdmin{client: client}, nil
 }
 
-// EnsureAppRole creates or updates the host's role, after checking the ownership
-// claim and the policy binding the role already carries.
-//
-// The claim is a non-secret KV record at secret/data/fleet/identity/roles/<role>.
-// It is written create-only, so the second host that reaches an existing role
-// name is refused instead of silently sharing it.
 func (a *IdentityAdmin) EnsureAppRole(ctx context.Context, role ports.IdentityRole) (ports.IdentityRoleState, error) {
 	if role.Name == "" || role.HostID == "" {
 		return ports.IdentityRoleState{}, errors.New("openbao: role name and host id are required")
@@ -101,10 +79,6 @@ func (a *IdentityAdmin) EnsureAppRole(ctx context.Context, role ports.IdentityRo
 	if err != nil {
 		return ports.IdentityRoleState{}, err
 	}
-	// A role this service wrote carries exactly the shared policy. Anything else
-	// (a legacy `fleet-policy-<id>` role from before the fixed policy, or a role
-	// someone else wrote) is refused rather than rewritten: the operator cleanup
-	// in docs/provisioning.md migrates legacy roles first.
 	if exists && !(len(policies) == 1 && policies[0] == domain.FleetHostPolicyName) {
 		attributed := claimed
 		if attributed == "" {
@@ -128,9 +102,6 @@ func (a *IdentityAdmin) EnsureAppRole(ctx context.Context, role ports.IdentityRo
 			"options": map[string]any{"cas": 0},
 		}
 		if err := a.client.write(ctx, http.MethodPost, claimPath, claimBody); err != nil {
-			// A concurrent writer may have created the claim first. Re-read it and
-			// let the value decide, so a lost race is a refusal rather than a
-			// silent overwrite.
 			current, ok, readErr := a.readClaim(ctx, claimPath)
 			if readErr == nil && ok && current == role.HostID {
 				return ports.IdentityRoleState{Name: role.Name, HostID: role.HostID, Exists: exists}, nil
@@ -148,17 +119,6 @@ func (a *IdentityAdmin) EnsureAppRole(ctx context.Context, role ports.IdentityRo
 	return ports.IdentityRoleState{Name: role.Name, HostID: role.HostID, Exists: exists}, nil
 }
 
-// RoleWriteBody is the exact body EnsureAppRole sends. It is exported so the
-// policy declaration test can check every key against the `allowed_parameters`
-// of the service policy: a key that is not listed there is refused by OpenBao
-// with 403, and a value outside the listed ones is refused the same way.
-//
-// `token_policies` is the single string "fleet-host", not a JSON list: OpenBao
-// compares an `allowed_parameters` value with the request value as a whole, so
-// the list ["fleet-host"] would not equal the allowed string and is refused,
-// which is also why a list or a comma-joined string naming a second policy can
-// never pass. There is no `renewable` key: AppRole has no such field (token
-// renewability follows token_max_ttl), and an unlisted key is a 403.
 func RoleWriteBody(role ports.IdentityRole) map[string]any {
 	return map[string]any{
 		"token_policies":          domain.FleetHostPolicyName,
@@ -172,8 +132,6 @@ func RoleWriteBody(role ports.IdentityRole) map[string]any {
 	}
 }
 
-// ReadRoleID reads the role's RoleID. It is not a credential on its own (a
-// login needs the SecretID too), so it may be delivered and logged by path.
 func (a *IdentityAdmin) ReadRoleID(ctx context.Context, roleName string) (string, error) {
 	if roleName == "" {
 		return "", errors.New("openbao: role name is required")
@@ -193,9 +151,6 @@ func (a *IdentityAdmin) ReadRoleID(ctx context.Context, roleName string) (string
 	return reply.Data.RoleID, nil
 }
 
-// MintWrappedSecretID mints a SecretID with response wrapping and returns only
-// the wrapping token. An unwrapped reply is refused: a SecretID must never reach
-// this process.
 func (a *IdentityAdmin) MintWrappedSecretID(ctx context.Context, roleName string, spec ports.IdentityWrapSpec) (ports.WrappedSecretID, error) {
 	ttl := spec.TTL
 	if ttl <= 0 {
@@ -208,9 +163,6 @@ func (a *IdentityAdmin) MintWrappedSecretID(ctx context.Context, roleName string
 	return wrapped, nil
 }
 
-// DeleteAppRole deletes the role, then the ownership claim, so the identity can be
-// rebuilt cleanly by a later provisioning run. OpenBao deletes every SecretID of
-// the role with it.
 func (a *IdentityAdmin) DeleteAppRole(ctx context.Context, roleName string) error {
 	if err := a.client.delete(ctx, domain.AppRolePathPrefix+roleName); err != nil {
 		return fmt.Errorf("openbao: delete role %s: %w", roleName, err)
@@ -226,13 +178,6 @@ func (a *IdentityAdmin) DeleteAppRole(ctx context.Context, roleName string) erro
 	return nil
 }
 
-// ListTokenAccessors lists the accessor of every issued token.
-//
-// OpenBao has no endpoint that revokes "every token of this role", so revocation
-// has to enumerate. `LIST auth/token/accessors` needs `sudo` on
-// auth/token/accessors; the management token this adapter reads must carry it, and
-// the README states that. Accessors are identifiers, not credentials: an accessor
-// cannot be used to authenticate.
 func (a *IdentityAdmin) ListTokenAccessors(ctx context.Context) ([]string, error) {
 	var reply struct {
 		Data struct {
@@ -249,10 +194,6 @@ func (a *IdentityAdmin) ListTokenAccessors(ctx context.Context) ([]string, error
 	return append([]string(nil), reply.Data.Keys...), nil
 }
 
-// LookupTokenAccessor reports the policies and the AppRole `role_name` one
-// accessor carries. A token that
-// expired between the listing and this call is reported as not found with no
-// error: it is already gone, which is the outcome revocation wanted.
 func (a *IdentityAdmin) LookupTokenAccessor(ctx context.Context, accessor string) (ports.TokenAccessorInfo, bool, error) {
 	if strings.TrimSpace(accessor) == "" {
 		return ports.TokenAccessorInfo{}, false, errors.New("openbao: token accessor is required")
@@ -278,8 +219,6 @@ func (a *IdentityAdmin) LookupTokenAccessor(ctx context.Context, accessor string
 	}, true, nil
 }
 
-// RevokeTokenAccessor invalidates one issued token. Revoking an accessor that is
-// already gone is success, so a retried teardown is idempotent.
 func (a *IdentityAdmin) RevokeTokenAccessor(ctx context.Context, accessor string) error {
 	if strings.TrimSpace(accessor) == "" {
 		return errors.New("openbao: token accessor is required")
@@ -290,7 +229,6 @@ func (a *IdentityAdmin) RevokeTokenAccessor(ctx context.Context, accessor string
 	return nil
 }
 
-// firstNonEmptyString returns the first non-empty value.
 func firstNonEmptyString(values ...string) string {
 	for _, value := range values {
 		if value != "" {
@@ -300,9 +238,6 @@ func firstNonEmptyString(values ...string) string {
 	return ""
 }
 
-// writeIntoStatus is writeInto but reports a 404 as "not found" instead of a
-// failure. It exists for the token lookup, where a token that expired between
-// listing and lookup is a normal answer rather than an error.
 func (c *baoClient) writeIntoStatus(ctx context.Context, path string, body, out any) (bool, error) {
 	request, err := c.request(ctx, http.MethodPost, path, body)
 	if err != nil {
@@ -331,7 +266,6 @@ func (c *baoClient) writeIntoStatus(ctx context.Context, path string, body, out 
 	return true, nil
 }
 
-// readClaim reads the ownership record. A missing record is not an error.
 func (a *IdentityAdmin) readClaim(ctx context.Context, claimPath string) (string, bool, error) {
 	var reply struct {
 		Data struct {
@@ -349,8 +283,6 @@ func (a *IdentityAdmin) readClaim(ctx context.Context, claimPath string) (string
 	return hostID, true, nil
 }
 
-// readRolePolicies reads the token policies an existing role carries. A missing
-// role is not an error.
 func (a *IdentityAdmin) readRolePolicies(ctx context.Context, roleName string) ([]string, bool, error) {
 	var reply struct {
 		Data struct {
@@ -372,10 +304,6 @@ func (a *IdentityAdmin) readRolePolicies(ctx context.Context, roleName string) (
 	return policies, true, nil
 }
 
-// HostIdentityClient implements ports.HostSessionClient on the host: it
-// unwraps a one-use SecretID, logs in, renews, and rotates. It holds no
-// management token and no SecretID: the only credential it ever holds is the
-// wrapping token it is given and the session token it gets back.
 type HostIdentityClient struct {
 	client *baoClient
 
@@ -385,7 +313,6 @@ type HostIdentityClient struct {
 
 var _ ports.HostSessionClient = (*HostIdentityClient)(nil)
 
-// NewHostIdentityClient builds the host-side client.
 func NewHostIdentityClient(address, namespace string, httpClient HTTPClient, timeout time.Duration) (*HostIdentityClient, error) {
 	client, err := newBaoClient(address, namespace, httpClient, timeout)
 	if err != nil {
@@ -394,9 +321,6 @@ func NewHostIdentityClient(address, namespace string, httpClient HTTPClient, tim
 	return &HostIdentityClient{client: client, consumed: map[string]bool{}}, nil
 }
 
-// UnwrapSecretID unwraps a one-use wrapping token. The token is marked consumed
-// before the call, so a replay is refused locally even if the server call fails
-// midway; OpenBao refuses a second unwrap independently.
 func (h *HostIdentityClient) UnwrapSecretID(ctx context.Context, wrapToken domain.Secret) (domain.Secret, error) {
 	value := wrapToken.Bytes()
 	defer clear(value)
@@ -419,7 +343,6 @@ func (h *HostIdentityClient) UnwrapSecretID(ctx context.Context, wrapToken domai
 	if err != nil {
 		return domain.Secret{}, fmt.Errorf("openbao: unwrap secret id: %w", err)
 	}
-	// The wrapping token is the request token, never a body field or a URL.
 	request.Header.Set("X-Vault-Token", string(value))
 	if err := h.client.do(request, &reply); err != nil {
 		return domain.Secret{}, fmt.Errorf("openbao: unwrap secret id: %w", err)
@@ -431,7 +354,6 @@ func (h *HostIdentityClient) UnwrapSecretID(ctx context.Context, wrapToken domai
 	return domain.NewSecret("openbao:wrapped-secret-id", []byte(secretID)), nil
 }
 
-// Login exchanges the AppRole credentials for a short-lived token.
 func (h *HostIdentityClient) Login(ctx context.Context, roleID string, secretID domain.Secret) (ports.HostSession, error) {
 	value := secretID.Bytes()
 	defer clear(value)
@@ -446,7 +368,6 @@ func (h *HostIdentityClient) Login(ctx context.Context, roleID string, secretID 
 	return reply.session()
 }
 
-// RenewSelf renews the session token in hand.
 func (h *HostIdentityClient) RenewSelf(ctx context.Context, token domain.Secret) (ports.HostSession, error) {
 	value := token.Bytes()
 	defer clear(value)
@@ -466,8 +387,6 @@ func (h *HostIdentityClient) RenewSelf(ctx context.Context, token domain.Secret)
 	return reply.session()
 }
 
-// RotateSecretID mints a fresh wrapped SecretID and destroys the previous one
-// after the new one exists, so a host always has a usable login credential.
 func (h *HostIdentityClient) RotateSecretID(ctx context.Context, roleName string, previousAccessor string) (ports.WrappedSecretID, error) {
 	wrapped, err := h.client.mintWrapped(ctx, roleName, domain.BootstrapWrapTTL)
 	if err != nil {
@@ -484,7 +403,6 @@ func (h *HostIdentityClient) RotateSecretID(ctx context.Context, roleName string
 	return wrapped, nil
 }
 
-// loginReply is the auth block of a login or renewal reply.
 type loginReply struct {
 	Auth struct {
 		ClientToken   string `json:"client_token"`
@@ -506,9 +424,6 @@ func (r loginReply) session() (ports.HostSession, error) {
 	}, nil
 }
 
-// mintWrapped asks for a response-wrapped SecretID. The wrap TTL travels in a
-// header and the reply is required to be wrapped: an unwrapped SecretID is a hard
-// error, because the value must never enter this process.
 func (c *baoClient) mintWrapped(ctx context.Context, roleName string, ttl time.Duration) (ports.WrappedSecretID, error) {
 	if roleName == "" {
 		return ports.WrappedSecretID{}, errors.New("openbao: role name is required")
@@ -533,8 +448,6 @@ func (c *baoClient) mintWrapped(ctx context.Context, roleName string, ttl time.D
 		return ports.WrappedSecretID{}, fmt.Errorf("openbao: mint secret id for role %s: %w", roleName, err)
 	}
 	if reply.WrapInfo.Token == "" {
-		// A server that ignored the wrap header would hand us a SecretID in the
-		// clear. Refuse, and do not echo the reply: it may contain the value.
 		return ports.WrappedSecretID{}, errors.New("openbao: server did not response-wrap the secret id; refusing an unwrapped credential")
 	}
 	wrapTTL := time.Duration(reply.WrapInfo.TTL) * time.Second
@@ -552,9 +465,6 @@ func (c *baoClient) mintWrapped(ctx context.Context, roleName string, ttl time.D
 	}, nil
 }
 
-// baoClient is the shared HTTP mechanics: address, namespace, optional token,
-// bounded reads, and sanitized failures. A token travels in a header, so it is
-// never in a URL, a log line, or an argument.
 type baoClient struct {
 	address   string
 	namespace string
@@ -583,8 +493,6 @@ func newBaoClient(address, namespace string, httpClient HTTPClient, timeout time
 	return &baoClient{address: address, namespace: namespace, http: httpClient}, nil
 }
 
-// request builds one request with the namespace header and the token when the
-// client holds one.
 func (c *baoClient) request(ctx context.Context, method, path string, body any) (*http.Request, error) {
 	var payload io.Reader
 	if body != nil {
@@ -623,8 +531,6 @@ func (c *baoClient) writeInto(ctx context.Context, method, path string, body, ou
 	return c.do(request, out)
 }
 
-// read performs a GET. A 404 is reported as "not found" with no error, because
-// "no such policy, role, or claim" is a normal answer.
 func (c *baoClient) read(ctx context.Context, path string, out any) (bool, error) {
 	request, err := c.request(ctx, http.MethodGet, path, nil)
 	if err != nil {
@@ -653,8 +559,6 @@ func (c *baoClient) read(ctx context.Context, path string, out any) (bool, error
 	return true, nil
 }
 
-// delete performs a DELETE; a missing object is success, so revocation is
-// idempotent.
 func (c *baoClient) delete(ctx context.Context, path string) error {
 	request, err := c.request(ctx, http.MethodDelete, path, nil)
 	if err != nil {
@@ -675,8 +579,6 @@ func (c *baoClient) delete(ctx context.Context, path string) error {
 	return fmt.Errorf("status %d: %s", response.StatusCode, domain.SanitizeMessage(string(payload)))
 }
 
-// do sends a request and decodes a JSON reply. Every failure is sanitized: a
-// server error body can echo the request.
 func (c *baoClient) do(request *http.Request, out any) error {
 	response, err := c.http.Do(request)
 	if err != nil {

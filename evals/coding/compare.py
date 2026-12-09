@@ -1,15 +1,4 @@
 #!/usr/bin/env python3
-"""Compare harnesses and models on the same tasks: time, tokens, cost.
-
-    uv run python evals/coding/compare.py \
-      --run pi-glm:/tmp/rollout/glm-fast-045307/results.csv \
-      --run codex-glm:/tmp/rollout/codex-glm-050813/results.csv \
-      --per-task glm --by repo,kind,difficulty
-
-Each --run is `label:path`. The label is free text; the task attributes come
-from manifest.jsonl. Ratios are relative to the first run given for a model,
-so order the runs with the baseline first.
-"""
 from __future__ import annotations
 
 import argparse
@@ -38,7 +27,6 @@ def load_runs(specs: list[str]) -> dict[str, dict[str, dict]]:
         rows = {}
         for row in csv.DictReader(open(path, newline="")):
             task = row["task"]
-            # keep the best attempt per task
             if task in rows and rows[task]["verify_rc"] == "0":
                 continue
             rows[task] = row
@@ -54,7 +42,6 @@ def f(row: dict, key: str) -> float:
 
 
 def fresh_input(row: dict) -> float:
-    """Codex counts cached tokens inside input_tokens; pi and claude do not."""
     tin = f(row, "tokens_in")
     cached = f(row, "tokens_cached")
     return tin - cached if row.get("agent") == "codex" else tin
@@ -125,7 +112,6 @@ def main() -> int:
 
     attributes = [a.strip() for a in args.by.split(",") if a.strip()]
     if attributes:
-        # label convention: <harness>-<model>; baseline is the pi run for that model
         models = defaultdict(dict)
         for label in runs:
             harness, _, model = label.partition("-")

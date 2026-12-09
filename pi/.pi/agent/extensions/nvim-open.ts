@@ -8,14 +8,6 @@ import { join, dirname, resolve, isAbsolute } from "node:path";
 
 const NVIM_TIMEOUT_MS = 5000;
 
-// ---------------------------------------------------------------------------
-// injectable exec seam
-// ---------------------------------------------------------------------------
-// Same pattern as tuicr-core.mjs postTuicRreply's execFile injection: every
-// multiplexer call in this module goes through one injectable sync-exec
-// primitive. Production always runs the real execFileSync; tests inject a
-// fake that answers canned nvim/tmux responses, so the launch-race logic is
-// exercised against real decision code with zero live panes.
 export type SyncExecFn = (
 	command: string,
 	args: string[],
@@ -25,13 +17,10 @@ const realSyncExec: SyncExecFn = (command, args, options) =>
 	execFileSync(command, args, options);
 let syncExecImpl: SyncExecFn = realSyncExec;
 
-/** Test seam: swap the exec primitive used by every nvim/tmux call in
- *  this module. Pass null to restore the real execFileSync. */
 export function __setExecSyncForTests(impl: SyncExecFn | null): void {
 	syncExecImpl = impl ?? realSyncExec;
 }
 
-/** True when an nvim RPC server answers on `socket`. */
 export function nvimServerAlive(socket: string): boolean {
 	try {
 		syncExecImpl("nvim", ["--server", socket, "--remote-expr", "1"], {
@@ -45,36 +34,21 @@ export function nvimServerAlive(socket: string): boolean {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// launch provenance log
-// ---------------------------------------------------------------------------
-// Two nvim panes once appeared in a subagent tab running the wrong
-// worktree's config, and no pi session log held any trace of their
-// launchers. Every editor launch from every route now appends one
-// attributable line to a fixed log, so an orphan pane can always be
-// traced back. Logging is debug state: a write failure must never fail
-// or delay the launch it describes.
-
-/** Fixed provenance log for editor launches; PI_NVIM_LAUNCH_LOG overrides. */
 export function launchLogPath(
 	env: { [key: string]: string | undefined } = process.env,
 ): string {
 	return env.PI_NVIM_LAUNCH_LOG ?? join(homedir(), ".cache", "pi", "nvim-open-launches.log");
 }
 
-/** One provenance event, as known at the launch decision point. */
 export interface LaunchLogEvent {
 	route: string;
 	cwd: string;
 	outcome: "split" | "failed";
-	/** New pane id / --listen socket — recorded for split and failed only. */
 	pane?: string;
 	socket?: string;
 	files: number;
 }
 
-/** Quote a value that would otherwise break key=value token scanning:
- *  empty, or containing whitespace, quotes, backslash, or "=". */
 function quoteLogValue(value: string): string {
 	if (value === "" || /[\s'"\\=]/.test(value)) {
 		return `'${value.replace(/'/g, "'\\''")}'`;
@@ -82,9 +56,6 @@ function quoteLogValue(value: string): string {
 	return value;
 }
 
-/** Build one grep-friendly provenance line: space-separated key=value
- *  pairs, values with spaces single-quoted (shell style). Pure, so it
- *  is unit-tested directly, mirroring tuicr-core.mjs. */
 export function buildLaunchLogLine(
 	event: LaunchLogEvent,
 	env: { [key: string]: string | undefined } = process.env,
@@ -106,24 +77,14 @@ export function buildLaunchLogLine(
 	return pairs.map(([key, value]) => `${key}=${quoteLogValue(value)}`).join(" ");
 }
 
-/** Record one launch at its decision point (the outcome is now known).
- *  Best-effort: any failure is swallowed and never delays the launch. */
 function logLaunch(event: LaunchLogEvent): void {
 	try {
 		const path = launchLogPath();
 		mkdirSync(dirname(path), { recursive: true });
 		appendFileSync(path, `${buildLaunchLogLine(event)}\n`, { encoding: "utf-8" });
 	} catch {
-		// Swallowed by design.
 	}
 }
-// ---------------------------------------------------------------------------
-// argument parsing (quote-aware)
-// ---------------------------------------------------------------------------
-/**
- * Parse a string into arguments, respecting single and double quotes.
- * Handles paths with spaces like: docs/"My Notes.md" or docs/'My Notes.md'
- */
 function parseArgs(input: string): string[] {
 	const args: string[] = [];
 	let current = "";
@@ -167,7 +128,6 @@ function parseArgs(input: string): string[] {
 	if (current) args.push(current);
 	return args;
 }
-/** Inside a dotfiles checkout, run the checkout's own nvim config. */
 export function dotfilesConfigHome(cwd: string): string | null {
 	let dir = cwd;
 	for (let i = 0; i < 20; i++) {
@@ -180,16 +140,10 @@ export function dotfilesConfigHome(cwd: string): string | null {
 	}
 	return null;
 }
-// ---------------------------------------------------------------------------
-// core orchestration
-// ---------------------------------------------------------------------------
 function resolveFilePaths(cwd: string, files: string[]): string[] {
 	return files.map((f) => (isAbsolute(f) ? f : resolve(cwd, f)));
 }
 
-/** Split a tmux pane to the right and run nvim there with an RPC socket, so
- *  focus-buffer can drive that pane too. Returns the socket, or null when the
- *  session is not inside tmux. */
 function tmuxSplit(cwd: string, files: string[]): string | null {
 	try {
 		const socketPath = join(tmpdir(), `pi-nvim-${process.pid}-${Date.now()}.sock`);
@@ -208,14 +162,10 @@ function tmuxSplit(cwd: string, files: string[]): string | null {
 	}
 }
 
-/** Quote one shell argument for the command a surface types into a pane. */
 function shellQuote(value: string): string {
 	return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
-/** Whether this process runs inside a Rex block. REX_SESSION does not survive
- *  every way a Rex pane starts (an app re-attach, a wrapper launch), so the
- *  block beside any other Rex marker is what identifies the surface. */
 export function rexBlock(
 	env: { [key: string]: string | undefined } = process.env,
 ): string | null {
@@ -225,23 +175,16 @@ export function rexBlock(
 	return marked ? block : null;
 }
 
-/** Split a Rex block to the right of this one and start nvim in it with an RPC
- *  socket, so focus-buffer can drive that block too. Returns the socket, or
- *  null when this session is not inside Rex or Rex refused the split. */
 function rexSplit(cwd: string, files: string[], block: string): string | null {
 	const socketPath = join(tmpdir(), `pi-nvim-${process.pid}-${Date.now()}.sock`);
 	const configHome = dotfilesConfigHome(cwd);
 	const scope = process.env.REX_SESSION?.trim();
-	// `rex split` runs the command through the login shell, so one call places
-	// the block and starts the editor: nothing can race the new block's shell.
 	const line = [
 		"cd", shellQuote(cwd), "&&",
 		...(configHome ? ["env", `XDG_CONFIG_HOME=${shellQuote(configHome)}`] : []),
 		"nvim", "--listen", shellQuote(socketPath),
 		...files.map(shellQuote),
 	].join(" ");
-	// Rex runs the `--` remainder as argv, not through a shell, so the line
-	// needs an explicit `sh -c`.
 	const splitArgs = [
 		"split", ...(scope ? ["-s", scope] : []), "-b", block,
 		"--split=right", "--focus=false", "--json", "--", "sh", "-c", line,
@@ -259,7 +202,6 @@ function rexSplit(cwd: string, files: string[], block: string): string | null {
 	return socketPath;
 }
 
-/** Read the block id out of a `rex split` / `rex window new` JSON answer. */
 function parseRexBlock(out: string): string | null {
 	try {
 		const parsed = JSON.parse(out) as {
@@ -278,11 +220,6 @@ function parseRexBlock(out: string): string | null {
 	}
 }
 
-/**
- * Open vim for `cwd` and `rawArgs`. Rex and tmux are the surfaces this module
- * can drive; every other terminal gets the manual command, because a
- * multiplexer it cannot drive must not be guessed at.
- */
 export async function openEditor(
 	cwd: string,
 	rawArgs: string[],
@@ -313,9 +250,6 @@ export async function openEditor(
 		launched: false,
 	};
 }
-// ---------------------------------------------------------------------------
-// extension registration
-// ---------------------------------------------------------------------------
 const nvimOpenTool = defineTool({
 	name: "nvim_open",
 	label: "Open Editor",
@@ -349,7 +283,6 @@ const nvimOpenTool = defineTool({
 		const files = context.args?.files ?? [];
 		const target = files.length ? `${files.length} ${files.length === 1 ? "file" : "files"}` : context.args?.cwd || context.cwd;
 		const first = result.content.find((part) => part.type === "text")?.text.split("\n", 1)[0].trim() ?? "";
-		// Older results have no details or error flag, even when opening failed.
 		const failed = context.isError || first.startsWith("Could not");
 		return {
 			render(width) {

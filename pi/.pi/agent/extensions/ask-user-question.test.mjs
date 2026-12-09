@@ -1,10 +1,3 @@
-// ask_user_question — the Ctrl+P escape hatch.
-//
-// Offline: the TUI boundary (`ctx.ui.custom`) is a fake that builds the real
-// component, presses one key, and returns what `done` got. The theme is a
-// pass-through, so render() output can be asserted as plain text. Stubbed pi
-// packages keep the module loadable without the managed install.
-
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -54,15 +47,12 @@ exports.wrapTextWithAnsi = (text) => [text];
 	});
 
 	const extension = jiti("./ask-user-question.ts").default;
-	// fg(color, text) and bold(text) both return the last argument, so the
-	// rendered frame can be asserted as plain text.
 	const theme = new Proxy({}, { get: () => (...args) => args[args.length - 1] ?? "" });
 
 	let registered;
 	extension({ registerTool(def) { registered = def; } });
 	assert.equal(registered.name, "ask_user_question", "the tool keeps its name");
 
-	// A fake panel: build the real component, press one key, capture render().
 	function press(keys, extra = {}) {
 		let component;
 		let result;
@@ -89,7 +79,6 @@ exports.wrapTextWithAnsi = (text) => [text];
 
 	const run = (params, keys) => press(keys, { params });
 
-	// --- the escape hatch in each mode ---
 	{
 		const { run: call, screen } = run(
 			{ question: "Which cache should the importer use?" },
@@ -134,7 +123,6 @@ exports.wrapTextWithAnsi = (text) => [text];
 		assert.match(screen(), /Ctrl\+P explain/, "multi-select advertises the shortcut");
 	}
 
-	// --- regression: an ordinary answer is still an answer ---
 	{
 		const { run: call } = run(
 			{ question: "Which cache?", options: [{ label: "Write-through" }, { label: "Write-back" }] },
@@ -145,7 +133,6 @@ exports.wrapTextWithAnsi = (text) => [text];
 		assert.equal(outcome.details.answers[0].label, "Write-back", "the highlighted option is returned");
 	}
 
-	// --- regression: Escape still cancels ---
 	{
 		const { run: call } = run({ question: "Which cache?" }, ["escape"]);
 		const outcome = await call;

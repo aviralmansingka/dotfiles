@@ -1,21 +1,4 @@
 #!/usr/bin/env bash
-# Return the homelab RTX 3060 from vfio-pci (pi-stt VM passthrough) to the host
-# NVIDIA driver. Idempotent. Requires root; re-execs through sudo.
-#
-# What this does:
-#   1. Refuses to run while the pi-stt domain is still running.
-#   2. Removes /etc/modprobe.d/pi-stt-vfio.conf (vfio-pci ids + softdeps).
-#   3. Removes the vfio module lines prepare-host.sh added to
-#      /etc/initramfs-tools/modules, then rebuilds the initramfs.
-#   4. Unbinds both GPU functions from vfio-pci at runtime and loads the
-#      host NVIDIA driver (plus snd_hda_intel for the audio function).
-#   5. Verifies with nvidia-smi.
-#
-# What this does NOT do:
-#   - It does not reboot. Runtime rebinding takes effect immediately; the
-#     initramfs/modprobe.d changes make it durable across the next boot.
-#   - It does not touch the VM definition or disks. Decommission those with
-#     virsh per ops/pi-stt/README.md once the host-native worker is verified.
 set -euo pipefail
 
 GPU_VIDEO=0000:01:00.0
@@ -65,7 +48,6 @@ for device in "$GPU_VIDEO" "$GPU_AUDIO"; do
   fi
 done
 
-# Drop the now-unused vfio stack so a future nvidia module load is unaffected.
 for module in vfio_pci vfio_iommu_type1 vfio; do
   if lsmod | awk '{print $1}' | grep -qx "$module"; then
     rmmod "$module" 2>/dev/null || true
@@ -78,8 +60,6 @@ if [[ $(driver_of "$GPU_VIDEO") != nvidia ]]; then
   modprobe nvidia_drm 2>/dev/null || true
 fi
 
-# modprobe is a no-op when snd_hda_intel is already loaded (e.g. for the iGPU
-# audio), so bind the HDMI-audio function explicitly when it is driverless.
 if [[ $(driver_of "$GPU_AUDIO") != snd_hda_intel ]]; then
   modprobe snd_hda_intel 2>/dev/null || true
   if [[ ! -e /sys/bus/pci/devices/$GPU_AUDIO/driver && -d /sys/bus/pci/drivers/snd_hda_intel ]]; then
@@ -95,7 +75,6 @@ if [[ $(driver_of "$GPU_VIDEO") != nvidia ]]; then
   exit 1
 fi
 
-# RM initialization trails module load; nvidia-smi can fail if called instantly.
 for _ in $(seq 1 10); do
   if sudo -u "$operator" nvidia-smi >/dev/null 2>&1; then
     break

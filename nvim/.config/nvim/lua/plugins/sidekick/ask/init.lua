@@ -1,4 +1,3 @@
--- nvim/.config/nvim/lua/plugins/sidekick/ask/init.lua
 local state = require("plugins.sidekick.ask.state")
 local signs = require("plugins.sidekick.ask.signs")
 local context = require("plugins.sidekick.ask.context")
@@ -73,9 +72,6 @@ function M.ask()
 
       entry.sysobj = cli.spawn(prompt, function(result)
         entry.sysobj = nil
-        -- [fix: feat-hunk completion races] Fail closed on an ambiguous
-        -- result (ok with no data): mark it as an error instead of a
-        -- done entry with no answer, so the entry never ends up empty.
         if result.ok and result.result == nil then
           result = { ok = false, err = "pi: no result data" }
         end
@@ -86,9 +82,6 @@ function M.ask()
         if not cur then
           return
         end
-        -- [fix: feat-hunk duplicate-reply race] A late or duplicate
-        -- callback must not downgrade or remove an entry that already
-        -- completed. Only a pending entry may transition.
         if cur.status ~= "pending" then
           return
         end
@@ -140,10 +133,6 @@ function M.edit()
       local ctx = context.build({ mode = mode, bufnr = bufnr, range = range })
       local prompt = context.render_edit_prompt(instruction, ctx, file_path)
 
-      -- Anchor the gutter at the START of the scope being edited (not the
-      -- cursor line), so the `±` lines up with the first line of what
-      -- will be replaced. Range bar covers the rest of the block, so the
-      -- whole scope is hoverable.
       local anchor_line = ctx.start_line
       local anchor_extmark = signs.create_anchor(bufnr, anchor_line, "edit")
       local range_extmarks = {}
@@ -165,9 +154,6 @@ function M.edit()
 
       entry.sysobj = cli.spawn(prompt, function(result)
         entry.sysobj = nil
-        -- [fix: feat-hunk completion races] Fail closed on an ambiguous
-        -- result (ok with no data): mark it as an error instead of a
-        -- done entry with no answer, so the entry never ends up empty.
         if result.ok and result.result == nil then
           result = { ok = false, err = "pi: no result data" }
         end
@@ -178,9 +164,6 @@ function M.edit()
         if not cur then
           return
         end
-        -- [fix: feat-hunk duplicate-reply race] A late or duplicate
-        -- callback must not downgrade or remove an entry that already
-        -- completed. Only a pending entry may transition.
         if cur.status ~= "pending" then
           return
         end
@@ -215,10 +198,6 @@ function M.edit()
   })
 end
 
----Resolve the current 0-based `[start, end]` line span of an edit entry by
----reading its anchor + last range extmark. Uses live extmark positions so
----the range stays correct even if the buffer was edited above the block
----between submit and apply.
 ---@param bufnr integer
 ---@param entry AskEntry
 ---@return integer? start0, integer? end0

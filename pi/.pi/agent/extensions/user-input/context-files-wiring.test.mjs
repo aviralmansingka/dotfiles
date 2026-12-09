@@ -9,14 +9,6 @@ const require = createRequire(import.meta.url);
 const { jitiPath } = resolveJiti({ extraFallbacks: [HOMEBREW_JITI] });
 const { createJiti } = require(jitiPath);
 
-// U5 — context files wired through the quiz tool end to end.
-//
-// The quiz tool schema carries `contextFiles`; the panel joins the `o` hint
-// with the other hints; pressing `o` opens exactly those files; and an open
-// that fails notifies a warning without ever throwing into the panel. All
-// file opening happens through a stubbed ./nvim-open, so nothing touches a
-// real editor or pane. typebox resolves for real via NODE_PATH so the schema
-// assertions see the true parameter shape.
 const tempRoot = mkdtempSync(join(tmpdir(), "quiz-context-wiring-test-"));
 try {
 	const stubAgent = join(tempRoot, "pi-coding-agent.cjs");
@@ -25,8 +17,6 @@ try {
 	const stubMdLog = join(tempRoot, "md-log.cjs");
 	writeFileSync(stubAgent, "exports.defineTool = value => value;\n");
 
-	// nvim-open stub: records every openEditor call; the failure scenario
-	// flips the switch (on globalThis, shared with the jiti-aliased module).
 	writeFileSync(stubNvimOpen, `
 globalThis.__openEditorCalls = [];
 globalThis.__openEditorState = { reject: false };
@@ -87,7 +77,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	const quizTool = tools.quiz;
 	assert.equal(quizTool?.name, "quiz");
 
-	// U5: contextFiles is part of the quiz tool schema.
 	assert.ok(
 		quizTool.parameters.properties && "contextFiles" in quizTool.parameters.properties,
 		"quiz schema carries contextFiles",
@@ -111,8 +100,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 		shuffle: false,
 	};
 
-	// Drive the quiz panel. "tick" steps wait one macrotask so fire-and-forget
-	// open promises settle before the assertions.
 	async function execute(runParams, steps, captures) {
 		const notifications = [];
 		const ctx = {
@@ -156,8 +143,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 		globalThis.__openEditorState.reject = false;
 	};
 
-	// The `o` hint joins with the navigation and lesson hints in one row, and
-	// disappears when no context files were passed (the lesson hint stays).
 	{
 		resetOpens();
 		const withContext = [];
@@ -178,8 +163,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 		assert.match(withoutContext[0], /h node · H journal/);
 	}
 
-	// Pressing `o` opens exactly the context files (normalized: trimmed,
-	// empties dropped) against the session cwd, and the quiz stays active.
 	{
 		resetOpens();
 		const opened = await execute(
@@ -194,8 +177,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 		assert.ok(opened.notifications.some((n) => n.message === "opened in stub" && n.level === "info"));
 	}
 
-	// An open that FAILS notifies a warning and never throws: the quiz panel
-	// keeps working and still grades the answer afterwards.
 	{
 		resetOpens();
 		globalThis.__openEditorState.reject = true;
@@ -223,7 +204,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 		assert.equal(openCalls().length, 1);
 	}
 
-	// Without contextFiles, `o` does nothing at all.
 	{
 		resetOpens();
 		const noFiles = await execute(params, ["o", "enter", "enter", "enter"]);

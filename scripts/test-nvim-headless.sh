@@ -1,21 +1,10 @@
 #!/usr/bin/env bash
-# Offline headless-Neovim regression suite (CI test-surface plan row X11).
-#
-# Runs every lua case under `nvim --headless -u NONE`: no plugin bootstrap, no
-# network, no linked ~/.config resolution, no live multiplexer. Cases load the
-# WORKTREE copy of the config via NVIM_TEST_CONFIG_ROOT / package.path and stub
-# every external process (rex, vim.system, Snacks) before import.
-#
-# Discovery: nvim/tests/ci/*_spec.lua by glob, plus the wired specs in
-# nvim/tests/. obsidian_spec runs twice (DST and UTC) because os.date cannot
-# switch time zones inside one process.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/.." && pwd)"
 config_root="$repo_root/nvim/.config/nvim"
 
-# --- nvim discovery: the profile installs nvim, so PATH is the only source
 find_nvim() {
   if command -v nvim >/dev/null 2>&1; then
     command -v nvim
@@ -71,7 +60,6 @@ run_case() {
     echo "--- $label FAILED (exit $rc) ---"
     printf '%s\n' "$out" | tail -n 20
   elif [[ "$out" != *"PASS "* ]]; then
-    # nvim exits 0 even when a luafile chunk errors: require the PASS marker.
     failed=$((failed + 1))
     results+=("FAIL $label (${ms} ms, no PASS marker)")
     echo "--- $label FAILED (no PASS marker; case did not complete) ---"
@@ -84,11 +72,9 @@ run_case() {
 
 total_start="$(now_ms)"
 
-# Wired existing specs (load the worktree copy via the shared harness).
 run_case "$config_root/tests/rex_agent_send_spec.lua" "rex_agent_send_spec" "UTC"
 run_case "$config_root/tests/sidekick_ask_cli_spec.lua" "sidekick_ask_cli_spec" "UTC"
 
-# Glob-discovered offline cases. obsidian_spec runs once per TZ fixture set.
 for file in $(find "$config_root/tests/ci" -name '*_spec.lua' | sort); do
   name="$(basename "$file" .lua)"
   if [[ "$name" == "obsidian_spec" ]]; then

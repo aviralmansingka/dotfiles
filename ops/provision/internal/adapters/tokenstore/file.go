@@ -1,6 +1,3 @@
-// Package tokenstore loads client token digests from a protected YAML file.
-// Only SHA-256 digests are stored server-side; the plaintext token exists in a
-// mode-0600 client file and in one Authorization header.
 package tokenstore
 
 import (
@@ -16,12 +13,10 @@ import (
 
 var digestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// Document is the on-disk shape of the token digest file.
 type Document struct {
 	Clients []Client `yaml:"clients"`
 }
 
-// Client is one issued token record.
 type Client struct {
 	ClientID    string `yaml:"client_id"`
 	TokenSHA256 string `yaml:"token_sha256"`
@@ -29,13 +24,10 @@ type Client struct {
 	Revoked     bool   `yaml:"revoked"`
 }
 
-// File is the loaded token digest set.
 type File struct {
 	records map[string]ports.TokenRecord
 }
 
-// Load reads the digest file. A missing, empty, or malformed file is an error:
-// the API must not start with an accidental open-door token set.
 func Load(path string) (*File, error) {
 	if path == "" {
 		return nil, fmt.Errorf("tokenstore: path is required")
@@ -58,7 +50,6 @@ func Load(path string) (*File, error) {
 	return New(doc.Clients)
 }
 
-// New validates records into a token store.
 func New(clients []Client) (*File, error) {
 	if len(clients) == 0 {
 		return nil, fmt.Errorf("tokenstore: at least one client token digest is required")
@@ -83,15 +74,11 @@ func New(clients []Client) (*File, error) {
 	return &File{records: records}, nil
 }
 
-// LookupToken implements ports.TokenStore. It never sees a plaintext
-// token, only a digest.
 func (f *File) LookupToken(_ context.Context, tokenDigestHex string) (ports.TokenRecord, bool, error) {
 	record, ok := f.records[tokenDigestHex]
 	return record, ok, nil
 }
 
-// ValidateTokenFile is a startup guard used by the API command: it proves the
-// digest file is readable and well-formed before the listener opens.
 func ValidateTokenFile(path string) error {
 	_, err := Load(path)
 	return err

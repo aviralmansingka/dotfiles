@@ -1,6 +1,3 @@
--- Obsidian vault integration
--- Wiki links, backlinks, templates, work logs, and note search
-
 return {
   "epwalsh/obsidian.nvim",
   version = "*",
@@ -21,8 +18,6 @@ return {
       },
     },
 
-    -- Obsidian.nvim daily commands remain available, but vault work logging
-    -- is mapped to 3_logs/YYYY-WW/backlog.md below.
     daily_notes = {
       folder = "journal",
       date_format = "%Y-%m-%d",
@@ -31,7 +26,6 @@ return {
       template = "daily.md",
     },
 
-    -- Templates configuration
     templates = {
       folder = "templates",
       date_format = "%Y-%m-%d",
@@ -39,22 +33,17 @@ return {
       substitutions = {},
     },
 
-    -- Completion (works with blink.cmp via blink.compat)
     completion = {
       nvim_cmp = true,
       min_chars = 2,
     },
 
-    -- Wiki link style
     preferred_link_style = "wiki",
 
-    -- Use note title as filename (readable names)
     note_id_func = function(title)
       if title ~= nil then
-        -- Convert title to kebab-case for filename
         return title:gsub(" ", "-"):gsub("[^A-Za-z0-9-]", ""):lower()
       else
-        -- Generate a random ID if no title provided
         return tostring(os.time())
       end
     end,
@@ -64,16 +53,13 @@ return {
       return path:with_suffix(".md")
     end,
 
-    -- Mappings for following links and toggling checkboxes
     mappings = {
-      -- Follow link under cursor
       ["gf"] = {
         action = function()
           return require("obsidian").util.gf_passthrough()
         end,
         opts = { noremap = false, expr = true, buffer = true },
       },
-      -- Smart action (follow link or toggle checkbox)
       ["<cr>"] = {
         action = function()
           return require("obsidian").util.smart_action()
@@ -82,14 +68,10 @@ return {
       },
     },
 
-    -- Picker: disabled (snacks.pick not supported by obsidian.nvim)
-    -- Use custom Snacks pickers in markdown.lua for tags/todos instead
     picker = nil,
 
-    -- UI settings
     ui = {
-      enable = false, -- Using render-markdown.nvim instead
-      -- Define checkbox states for toggle cycling (space -> - -> x -> space)
+      enable = false,
       checkboxes = {
         [" "] = { char = "󰄱", hl_group = "ObsidianTodo" },
         ["-"] = { char = "󰥔", hl_group = "ObsidianRightArrow" },
@@ -99,7 +81,6 @@ return {
   },
 
   keys = {
-    -- Note finding and creation
     { "<leader>of", "<cmd>ObsidianQuickSwitch<cr>", desc = "Find note" },
     { "<leader>og", "<cmd>ObsidianSearch<cr>", desc = "Grep notes" },
     {
@@ -111,15 +92,8 @@ return {
     },
     { "<leader>on", "<cmd>ObsidianNew<cr>", desc = "New note" },
 
-    -- Backlinks and links: handled by custom Snacks picker in markdown.lua
-    -- (<leader>ob for backlinks, <leader>ol for outgoing links)
-
-    -- Tags: handled by custom Snacks picker in markdown.lua (<leader>ot)
-
-    -- Templates
     { "<leader>oT", "<cmd>ObsidianTemplate<cr>", desc = "Insert template" },
 
-    -- Weekly backlog work logs
     {
       "<leader>vb",
       function()
@@ -149,10 +123,8 @@ return {
       desc = "Tomorrow's backlog",
     },
 
-    -- Note management
     { "<leader>or", "<cmd>ObsidianRename<cr>", desc = "Rename note" },
 
-    -- Open in Obsidian app
     { "<leader>oo", "<cmd>ObsidianOpen<cr>", desc = "Open in Obsidian" },
   },
 

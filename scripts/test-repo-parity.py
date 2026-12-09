@@ -1,33 +1,5 @@
 #!/usr/bin/env python3
 # Paths: agents/** docs/** README.md AGENTS.md
-"""repo-parity regression suite — lockfiles, docs-vs-reality.
-
-Offline and deterministic: no network, no $HOME mutation, no sleeps, no pip
-installs (python3 stdlib only). Each check prints PASS or FAIL with the file
-and the reason, plus per-check and total run times. The script exits
-non-zero when any check fails.
-
-Companion suite: scripts/test-repo-config.py already covers SKILL.md
-frontmatter well-formedness, dotLink<->package parity, gh-dash config,
-pi settings JSON validity and the Brewfile. This suite
-does not repeat those checks; it locks the surfaces that suite does not
-touch:
-
-  P1 skills store parity     repo-owned skill dirs keep name==dirname;
-                                  the claude symlink-farm machinery (and
-                                  its skills-lock.json) must not return
-  P4 docs accuracy lint           mechanical docs-vs-reality: package table
-                                  parity, package count claims, no
-                                  `stow <pkg>` command (stow is gone since
-                                  nix-common-core S05), repo-anchored path
-                                  references, markdown link targets
-  P5 negative sandbox self-test   sandbox copies prove each P1/P4 check
-                                  catches its regression class
-
-The P2 claude hook-resolution check was removed together with the claude
-stow package (Claude Code uninstalled from every host); the P3 notion-cli
-behavior matrix was removed with pi/bin/notion-cli in the dead-code cleanup.
-"""
 
 import os
 import re
@@ -40,12 +12,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 
-CHECK_TIMEOUT = 30  # per git/subprocess call, seconds
+CHECK_TIMEOUT = 30
 
-
-# --------------------------------------------------------------------------
-# Shared helpers
-# --------------------------------------------------------------------------
 
 def git_tracked(root: Path) -> set:
     out = subprocess.run(
@@ -60,11 +28,6 @@ def read_text(path: Path) -> str:
 
 
 def top_dirs(root: Path) -> set:
-    # Tracked entries only: the README documents STOW PACKAGES (things the
-    # repo ships), so untracked host-side artifacts (a root __pycache__, a
-    # stowed package's node_modules) must not trip the parity check. Dot
-    # dirs stay excluded (same as the old filesystem walk); a non-git tree
-    # (the P5 sandbox copy) falls back to the filesystem walk.
     proc = subprocess.run(
         ["git", "-C", str(root), "ls-files"],
         capture_output=True, text=True, check=False,
@@ -86,17 +49,6 @@ def frontmatter_name(path: Path) -> str | None:
     return n.group(1).strip().strip('"').strip("'")
 
 
-# --------------------------------------------------------------------------
-# P1 — skills store parity
-# --------------------------------------------------------------------------
-
-# The one real skill store is the tracked repo-owned dirs under
-# agents/.agents/skills/. The old Claude Code exposure layers (the
-# .claude/skills project farm and the claude/.claude/skills stowed farm,
-# plus their skills-lock.json) were removed together with the claude
-# stow package when Claude Code was uninstalled from every host (the B22
-# dangling-farm drift died with them). The durable rules: the store stays
-# healthy (name==dirname), and the claude-farm machinery must not return.
 REPO_SKILL_DIR_RE = re.compile(r"^agents/\.agents/skills/([^/]+)/SKILL\.md$")
 
 
@@ -109,7 +61,6 @@ def _repo_skill_dirs(tracked: set) -> list:
 def check_skills_store(root: Path, tracked: set):
     problems = []
 
-    # (a) the claude-farm lockfile must not return, tracked or not.
     rel = "skills-lock.json"
     if rel in tracked:
         problems.append(f"FAIL {rel}: tracked again; the claude skills farm "
@@ -118,16 +69,12 @@ def check_skills_store(root: Path, tracked: set):
     elif (root / rel).exists():
         problems.append(f"FAIL {rel}: present on disk but not tracked; delete it")
 
-    # (b) no tracked symlink in the store: an app-managed link to an
-    # absolute install path dangles on every other host and flaps in
-    # auto-commits. Ignore it in .gitignore instead.
     for t in sorted(tracked):
         if t.startswith("agents/.agents/skills/") and (root / t).is_symlink():
             problems.append(f"FAIL {t}: tracked symlink into "
                             f"{os.readlink(root / t)!r}; skills must be repo "
                             f"content - gitignore app-managed links")
 
-    # (c) repo-owned skills: every tracked skill dir keeps name==dirname.
     repo_skills = _repo_skill_dirs(tracked)
     if not repo_skills:
         problems.append("FAIL agents/.agents/skills/: no tracked repo-owned "
@@ -147,13 +94,6 @@ def check_skills_store(root: Path, tracked: set):
     ]
 
 
-# --------------------------------------------------------------------------
-# P4 — docs accuracy lint (grep-level, current truth)
-# --------------------------------------------------------------------------
-
-# Top-level dirs that are repo infrastructure, not dotfile packages. The
-# README "Packages" table must list every other top-level dir, and nothing
-# else. Remove an entry here in the same change that makes it a package.
 NON_PACKAGE_DIRS = {
     "docs": "documentation tree, not a dotfile package",
     "evals": "eval harness and task fixtures, not a dotfile package",
@@ -164,9 +104,6 @@ NON_PACKAGE_DIRS = {
     "testdata": "test fixtures, not a dotfile package",
 }
 
-# Backticked repo-anchored references that intentionally point outside this
-# tree. doc -> {ref: reason}. Remove an entry when the doc stops referencing
-# it (stale entries fail).
 UPSTREAM_DOC_REFS = {
     "docs/pi-live-config.md": {
         "docs/cli.md": "upstream pi package's installed docs/, not this repo's docs/",
@@ -177,10 +114,6 @@ UPSTREAM_DOC_REFS = {
 
 COUNT_CLAIM_RE = re.compile(r"(\d+)\s+(?:stow(?:ed)?|dotfile)\s+packages?\b", re.I)
 
-# Documented `stow <pkg>` commands. Stow is gone (nix-common-core S05: every
-# file reaches $HOME through dotLink), so any such command is drift; this
-# allowlist records a known one, not an endorsement. Remove the entry in the
-# same change that fixes the doc.
 DOC_STOW_MENTION_ALLOWLIST = {}
 LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
 STOW_OPT_WITH_ARG = {"-d", "-t", "--dir", "--target"}
@@ -197,7 +130,6 @@ def scoped_docs(tracked: set) -> list:
 
 
 def parse_stow_table(readme_text: str):
-    """Return (ordered row names, problems) from the '## Packages' table."""
     lines = readme_text.split("\n")
     problems = []
     rows = []
@@ -216,7 +148,7 @@ def parse_stow_table(readme_text: str):
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         first = cells[0] if cells else ""
         if first.lower() == "package" or set(first) <= set(":- "):
-            continue  # header or separator row
+            continue
         m = re.match(r"`([^`]+)`", first)
         if not m:
             problems.append(f"FAIL README.md: package table row {line!r} has "
@@ -229,7 +161,6 @@ def parse_stow_table(readme_text: str):
 
 
 def stow_command_packages(text: str):
-    """Yield (context, package) from fenced or backticked `stow <pkg>` lines."""
     fenced = False
     for lineno, line in enumerate(text.split("\n"), start=1):
         stripped = line.strip()
@@ -257,7 +188,7 @@ def stow_command_packages(text: str):
                 if tok.startswith("-") or "$" in tok or "`" in tok:
                     continue
                 if re.search(r"[<>*{}]", tok):
-                    continue  # placeholder (<tool>) or glob (ops/packer/**)
+                    continue
                 yield ctx, tok
 
 
@@ -276,7 +207,6 @@ def check_docs_accuracy(root: Path, tracked: set):
         if pkg not in tracked and not any(t.startswith(pkg + "/") for t in tracked):
             problems.append(f"FAIL NON_PACKAGE_DIRS: '{pkg}' has no tracked files")
 
-    # (a) README package table <-> top-level dirs, both directions
     table_rows, tbl_problems = parse_stow_table(read_text(root / "README.md"))
     problems.extend(tbl_problems)
     if table_rows:
@@ -307,7 +237,6 @@ def check_docs_accuracy(root: Path, tracked: set):
             continue
         text = read_text(path)
 
-        # (b) numeric package count claims must equal the table
         for m in COUNT_CLAIM_RE.finditer(text):
             claimed = int(m.group(1))
             if table_rows and claimed != len(table_rows):
@@ -315,7 +244,6 @@ def check_docs_accuracy(root: Path, tracked: set):
                     f"FAIL {doc}: claims {claimed} dotfile packages; the README "
                     f"table lists {len(table_rows)} (the #11 drift class)")
 
-        # (c) no `stow <pkg>` command: stow is gone, dotLink places files
         for ctx, pkg in stow_command_packages(text):
             if (doc, pkg) in DOC_STOW_MENTION_ALLOWLIST:
                 stow_mention_used.add((doc, pkg))
@@ -325,7 +253,6 @@ def check_docs_accuracy(root: Path, tracked: set):
                             f"dir): stow is gone; the profile's dotLinks place "
                             f"files (nix/lib/dot-link.nix, then `just switch`)")
 
-        # (d) repo-anchored backticked path references must exist
         for m in re.finditer(r"`([^`\n]+)`", text):
             tok = m.group(1).strip()
             if "/" not in tok or " " in tok or "$" in tok:
@@ -333,7 +260,7 @@ def check_docs_accuracy(root: Path, tracked: set):
             if tok.startswith(("-", "~", "/", "http")):
                 continue
             if re.search(r"[<>*{}]", tok):
-                continue  # placeholder or glob, not a literal path
+                continue
             head = tok.split("/", 1)[0]
             if head not in dirs:
                 continue
@@ -345,7 +272,6 @@ def check_docs_accuracy(root: Path, tracked: set):
                 problems.append(f"FAIL {doc}: references '{tok}', which does "
                                 f"not exist in the repo")
 
-        # (e) markdown link targets must exist
         for m in LINK_RE.finditer(text):
             target = m.group(1).strip("<>").split("#")[0]
             if not target or target.startswith(FRONTMATTER_SKIP):
@@ -380,14 +306,7 @@ def check_docs_accuracy(root: Path, tracked: set):
     ]
 
 
-# --------------------------------------------------------------------------
-# P5 — negative sandbox self-test
-# --------------------------------------------------------------------------
-
 def _build_skills_sandbox(base: Path, tracked: set) -> Path:
-    """A faithful passing baseline: two repo-owned skill dirs the way
-    agents/.agents/skills/ carries them (name==dirname), and no
-    skills-lock.json anywhere."""
     root = base / "repo"
     root.mkdir(parents=True)
     for name in ("humanify", "nvim"):
@@ -405,7 +324,6 @@ def _negative_skills_cases():
         p.write_text(p.read_text().replace("name: humanify", "name: wrong-name"))
 
     def lock_returns(root, tracked):
-        # The claude-farm lockfile returns, tracked: the durable ban fires.
         (root / "skills-lock.json").write_text("{}\n")
         tracked.add("skills-lock.json")
 
@@ -428,13 +346,8 @@ def _build_docs_sandbox(base: Path) -> tuple:
     readme = read_text(REPO / "README.md")
     (root / "README.md").write_text(readme)
     tracked = {"README.md", "AGENTS.md"}
-    # Carry the UPSTREAM_DOC_REFS exemptions for AGENTS.md the way
-    # pi-live-config.md is carried below: a stub doc that still contains
-    # the exempted backticked refs, so the baseline stays faithful.
     ag_refs = " ".join(f"`{tok}`" for tok in sorted(UPSTREAM_DOC_REFS.get("AGENTS.md", {})))
     (root / "AGENTS.md").write_text(f"# stub\n{ag_refs}\n")
-    # Materialize every top-level dir the table and refs can name, so the
-    # unmutated sandbox is a faithful passing baseline.
     dirs = set(NON_PACKAGE_DIRS)
     rows, _ = parse_stow_table(readme)
     dirs |= set(rows)
@@ -461,13 +374,9 @@ def _build_docs_sandbox(base: Path) -> tuple:
             materialize(target)
     for d in dirs:
         (root / d).mkdir(exist_ok=True)
-    # NON_PACKAGE_DIRS hygiene requires each exempted dir to hold tracked
-    # files; give the sandbox a tracked marker in each.
     for pkg in NON_PACKAGE_DIRS:
         (root / pkg / "tracked-file").touch()
         tracked.add(f"{pkg}/tracked-file")
-    # Carry the exemption docs so the sandbox matches the real suite's
-    # scope: their refs/mentions are exempted, not required to exist.
     (root / "docs").mkdir(exist_ok=True)
     (root / "docs" / "pi-live-config.md").write_text(
         "Pi docs: see `docs/cli.md`, `docs/configuration.md`, "
@@ -482,11 +391,9 @@ def _build_docs_sandbox(base: Path) -> tuple:
 
 
 def check_negative_sandbox(_root: Path, _tracked: set):
-    """Prove each P1/P2/P4 check catches its regression class on sandbox copies."""
     failures = []
 
     def baseline_ok(check, root, tracked):
-        """The unmutated sandbox must pass, or the mutation proof is hollow."""
         ok, messages = check(root, tracked)
         if not ok:
             return ("unmutated sandbox already fails; the mutation proof is "
@@ -552,7 +459,6 @@ def _negative_docs_cases():
                 in_section = True
             elif in_section and not inserted and line.strip().startswith("|") \
                     and set(line.strip()) <= set("|-: "):
-                # separator row of the table: insert the fake row right after
                 out.append("| `ghostpkg` | Ghost package that does not exist |")
                 inserted = True
         p.write_text("\n".join(out))
@@ -580,12 +486,6 @@ def _negative_docs_cases():
              "which does not exist in the repo")]
 
 
-# --------------------------------------------------------------------------
-# Runner
-# --------------------------------------------------------------------------
-
-# Root agent instructions load into every session: keep them to what no
-# check can catch, and turn new rules into tests or lints instead.
 ROOT_INSTRUCTION_BUDGETS = {"AGENTS.md": 2048}
 
 

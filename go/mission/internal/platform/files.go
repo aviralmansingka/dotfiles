@@ -11,8 +11,6 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-// AtomicWrite replaces one file with b, so a reader never sees a half-written
-// record: the bytes land in a temporary file beside it first.
 func AtomicWrite(p string, b []byte) error {
 	if e := os.MkdirAll(filepath.Dir(p), 0700); e != nil {
 		return e
@@ -39,7 +37,6 @@ func AtomicWrite(p string, b []byte) error {
 	return os.Rename(name, p)
 }
 
-// Markdown renders one record as YAML frontmatter followed by its body.
 func Markdown(v any, body string) ([]byte, error) {
 	b, e := yaml.Marshal(v)
 	if e != nil {
@@ -48,7 +45,6 @@ func Markdown(v any, body string) ([]byte, error) {
 	return []byte("---\n" + string(b) + "---\n\n" + body + "\n"), nil
 }
 
-// ParseMarkdown reads YAML frontmatter into v and returns the body.
 func ParseMarkdown(b []byte, v any) (string, error) {
 	if len(b) > 16<<20 {
 		return "", mission.Problem("too_large", "note exceeds 16 MiB")

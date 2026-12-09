@@ -7,13 +7,8 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-// closedStatus is the terminal status of a retired mission. A closed mission
-// keeps its record, its attempts, and its runtime binding as history; it only
-// stops offering work and stops reviving its checkout.
 const closedStatus = "closed"
 
-// closedView is the close contract: the handle, the new status, and whether an
-// earlier call already closed the record.
 type closedView struct {
 	Handle    string `json:"handle"`
 	Status    string `json:"status"`
@@ -22,9 +17,6 @@ type closedView struct {
 	Already   bool   `json:"already,omitempty"`
 }
 
-// requireOpen refuses a command that needs live work once the record is closed.
-// Every mutating command funnels through this check, so a retired mission never
-// claims a new attempt or revives its deleted checkout.
 func requireOpen(r mission.Record) error {
 	if r.State.Status != closedStatus {
 		return nil
@@ -32,7 +24,6 @@ func requireOpen(r mission.Record) error {
 	return mission.Problem("closed", "mission %s is closed; start a new mission with:\n  mission create %s/NAME --file BRIEF", r.Handle, r.Mission.Repo)
 }
 
-// unfinishedSteps lists the defined steps the ledger has not passed yet.
 func unfinishedSteps(r mission.Record) []string {
 	out := []string{}
 	for _, step := range r.Mission.Steps {
@@ -43,8 +34,6 @@ func unfinishedSteps(r mission.Record) []string {
 	return out
 }
 
-// close retires one mission record. It refuses live work unless forced, and a
-// second close on the same record reports the earlier close instead of failing.
 func (s *App) close(h, note string, force bool) (closedView, error) {
 	var out closedView
 	_, e := s.update(h, func(r *mission.Record) error {
@@ -65,8 +54,6 @@ func (s *App) close(h, note string, force bool) (closedView, error) {
 	return out, e
 }
 
-// openWork names every open item in one phrase, so the owner sees the whole
-// refusal at once.
 func openWork(active string, steps []string) string {
 	parts := []string{}
 	if active != "" {

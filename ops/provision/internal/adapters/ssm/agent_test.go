@@ -27,9 +27,6 @@ func newAgentProbe(t *testing.T, executor *fakeExecutor) *ssm.AgentProbe {
 	return probe
 }
 
-// TestAgentProbeWaitsForOnlineRegistration covers the steady state: the instance
-// is not registered at first, then reports Online, and the probe returns as soon
-// as it does.
 func TestAgentProbeWaitsForOnlineRegistration(t *testing.T) {
 	t.Parallel()
 	executor := &fakeExecutor{respond: func(call int, _ ssm.Command) (ssm.Result, error) {
@@ -53,16 +50,12 @@ func TestAgentProbeWaitsForOnlineRegistration(t *testing.T) {
 	if len(executor.calls) != 3 {
 		t.Fatalf("aws calls = %d, want 3", len(executor.calls))
 	}
-	// The query is by instance id, never by a tag that another host could share.
 	if argv := executor.argv(0); !strings.Contains(argv, "ssm describe-instance-information") ||
 		!strings.Contains(argv, "Key=InstanceIds,Values="+instanceID) {
 		t.Fatalf("the agent query is not addressed by instance id: %s", argv)
 	}
 }
 
-// TestAgentProbeFailsClosedWhenTheAgentNeverRegisters is the fail-closed rule: the
-// probe gives up, names the instance, and reports a status the job layer treats as
-// permanent — there is no SSH fallback to try instead.
 func TestAgentProbeFailsClosedWhenTheAgentNeverRegisters(t *testing.T) {
 	t.Parallel()
 	executor := &fakeExecutor{respond: func(int, ssm.Command) (ssm.Result, error) {
@@ -83,7 +76,6 @@ func TestAgentProbeFailsClosedWhenTheAgentNeverRegisters(t *testing.T) {
 	if notRegistered.PingStatus != "ConnectionLost" {
 		t.Fatalf("error ping status = %q, want the control plane's answer", notRegistered.PingStatus)
 	}
-	// The message says so outright: this service does not fall back to ssh.
 	jobErr := application.SanitizeError(err)
 	if jobErr.Retryable {
 		t.Fatal("an unregistered agent must be a non-retryable job failure")
@@ -96,8 +88,6 @@ func TestAgentProbeFailsClosedWhenTheAgentNeverRegisters(t *testing.T) {
 	}
 }
 
-// TestAgentProbeIgnoresARecordForAnotherInstance: the filter is not trusted. A
-// reply that names a different instance is not this host's answer.
 func TestAgentProbeIgnoresARecordForAnotherInstance(t *testing.T) {
 	t.Parallel()
 	executor := &fakeExecutor{respond: func(int, ssm.Command) (ssm.Result, error) {
@@ -110,8 +100,6 @@ func TestAgentProbeIgnoresARecordForAnotherInstance(t *testing.T) {
 	}
 }
 
-// TestAgentProbeStopsWhenTheContextEnds keeps a canceled job from waiting out the
-// whole window.
 func TestAgentProbeStopsWhenTheContextEnds(t *testing.T) {
 	t.Parallel()
 	probe, err := ssm.NewAgentProbe(ssm.AgentProbeConfig{
@@ -129,8 +117,6 @@ func TestAgentProbeStopsWhenTheContextEnds(t *testing.T) {
 	}
 }
 
-// TestNewAgentProbeRejectsANonsenseWindow keeps a poll interval longer than the
-// timeout from making the probe wait once and give up.
 func TestNewAgentProbeRejectsANonsenseWindow(t *testing.T) {
 	t.Parallel()
 	if _, err := ssm.NewAgentProbe(ssm.AgentProbeConfig{

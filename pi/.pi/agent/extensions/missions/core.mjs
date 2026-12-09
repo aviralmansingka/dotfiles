@@ -10,17 +10,9 @@ const hash = text => createHash("sha256").update(text).digest("hex");
 export const slug = title => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64).replace(/-$/, "");
 const active = a => a && ["running", "reported"].includes(a.status);
 
-/** The identity a launched seat records. A launch sends the captain brief and
- *  runs the captain allowlist, so the seat it starts is a captain; a session
- *  that attaches on its own, with no launch intent to answer, is a trooper. */
 export const CAPTAIN_AGENT = "mission-captain";
 export const WORKER_AGENT = "mission-worker";
 
-/** The contract of one mission driver. The driver holds the claim on one work
- *  request and steers it; it performs no step work itself. One work subagent
- *  executes each step, one judge subagent decides it, and the driver stays the
- *  single place the human visits for status and admin prompts. A launch id
- *  names the intent a seat answers, so only a launched seat is told to attach. */
 export function driverTask(handle, launchID) {
   return [
     `You are the driver for mission ${handle}, not its worker. You hold the claim on this work request.`,
@@ -34,9 +26,6 @@ export function driverTask(handle, launchID) {
   ].join("\n");
 }
 
-/** One judge subagent's task. The judge works on the artifact, not on code: it
- *  reads the result, runs the CLI check run itself, and records the verdict with
- *  reasons in the attempt's existing progress fields. */
 export function judgeTask({ handle, attempt, step, artifact, evidence, acceptance, checks, vault, binary = "mission", cwd }) {
   const cli = `"${binary}" --json --vault "${vault}"`;
   return [
@@ -69,43 +58,19 @@ export function quiescent(event, ctx) {
     pendingCount("pi-subagents/running-children-count") === 0 && pendingCount("pi-subagents/keep-open-count") === 0;
 }
 
-/** Tools that only inspect: they never change the worktree or the vault, so the
- *  mission gate always passes them. `mission` stays available in every state so
- *  a held session can inspect its record, report progress, or pick up a step;
- *  A read-only tool changes no state, so a worker that owns no active
- *  step can still hand the human the exact command to run; `mermaid` writes no
- *  repository file and holds no authority either. */
 export const INSPECTION_TOOLS = new Set(["read", "grep", "find", "ls", "tool_search", "mission", "mermaid"]);
 
-/** Tools that cannot change the repository: the inspection tools plus bash,
- *  which a worker needs to read its own ledger. A tracking record that fails
- *  must not stop a worker from investigating that failure. */
 export const TRACKING_SAFE_TOOLS = new Set([...INSPECTION_TOOLS, "bash"]);
 
-/** The block reason for a tool call whose tracking record failed, or undefined
- *  when the call may run with a warning. Repository edits stay blocked until
- *  tracking recovers. */
 export function trackingFailureBlock(toolName, error) {
   if (TRACKING_SAFE_TOOLS.has(toolName)) return undefined;
   return "Mission tracking must recover before work continues: " + error;
 }
 
-/** Mission statuses that hold no agent write authority: "waiting" and "review"
- *  wait on a human checkpoint decision, while "done", "failed", and "closed"
- *  already ended the mission. Status alone decides, never the active attempt — a
- *  closed mission has no attempt left, and blocking its tools would leave the
- *  session unable to report, clean up, or answer the human. The gate reads work
- *  authority only; the CLI keeps the vault record, because a closed handle takes
- *  no new attempt or progress and answers code "closed". */
 export const CLOSED_MISSION_STATUSES = new Set(["waiting", "review", "done", "failed", "closed"]);
 
-/** Step statuses the CLI still advances to (nextStep in go/mission). */
 const CONTINUABLE_STEP_STATUSES = new Set(["pending", "needs_changes"]);
 
-/** The plain-language status a driver speaks to the human. It reads only the
- *  ledger's existing fields, so the answer cannot drift from `mission steps --record`:
- *  what is running, what passed, what is next, and the review or blocker that
- *  needs the human. */
 export function driverStatus(record) {
   const state = record?.state;
   if (!state) return ["No mission record to report."];
@@ -134,8 +99,6 @@ export function driverStatus(record) {
   return lines;
 }
 
-/** The pending review of a record: the derived field when the CLI emits it,
- *  else the stored pending checkpoint. Null when no review waits. */
 export function pendingReviewOf(record) {
   if (!record) return null;
   if (record.pending_review) return record.pending_review;
@@ -148,12 +111,6 @@ export function pendingReviewOf(record) {
   return { id, question: def?.question || "", evidence: cs.evidence || "" };
 }
 
-/** Gate one tool call by mission status. Returns a block reason, or undefined
- *  when the call may proceed. A pending review blocks only mission finish:
- *  a worker keeps every tool so it can investigate and fix its own result.
- *  Inspection tools always pass. A closed mission passes every tool. An open
- *  mission authorizes changes only while one of its attempts is active;
- *  "ready" means the session must pick up a step first. */
 export function missionToolBlock({ toolName, action, current = null, tracked = true, expectedAttachment = false }) {
   const record = current?.record;
   const review = pendingReviewOf(record);
@@ -169,18 +126,11 @@ export function missionToolBlock({ toolName, action, current = null, tracked = t
   return "No active mission step. Inspect the review or explicitly pick up next.";
 }
 
-/** True only when a settled mission can start another step. Terminal
- *  ("done"/"failed") and human-facing ("waiting"/"review") statuses never
- *  continue, so the extension does not inject action=next after the end. */
 export function missionContinues(state) {
   if (state?.status !== "ready" || state.pending_checkpoint) return false;
   return Object.values(state.steps ?? {}).some(step => CONTINUABLE_STEP_STATUSES.has(step.status));
 }
 
-/** The mission status a finished subagent reached, in the progress vocabulary.
- *  Only a clean completion is "ready": a stall parks for a human decision
- *  ("needs-input"), and every death — provider error, kill, timeout, a launch
- *  that never ran, an agent that vanished — is "blocked". */
 export function trooperStatus(status) {
   const value = String(status ?? "").trim().toLowerCase();
   if (["done", "completed", "succeeded", "sentinel", "agent-gone"].includes(value)) return "ready";
@@ -188,22 +138,11 @@ export function trooperStatus(status) {
   return "blocked";
 }
 
-/** The name a trooper report carries: `details.name`, the finished subagent's
- *  own name, so a judge step records the judge and never the mission worker
- *  that spawned it. That is the only name a `subagent_result` message carries;
- *  an unnamed completion reports nothing rather than borrowing another
- *  vocabulary (an agent profile is not the subagent's name). */
 export function trooperName(completion) {
   const name = completion?.details?.name;
   return typeof name === "string" ? name.trim().replace(/\s+/g, " ").slice(0, 64) : "";
 }
 
-/** The paragraphs a `subagent_result` presentation wraps around the trooper's
- *  own words: the headline, the narration, and the follow-up hint. Shapes come
- *  from resolveResultPresentation in
- *  pi/.pi/agent/extensions/interactive-subagents/pi-extension/subagents/index.ts
- *  (spawn, resume, and orphan finalize, including the `Recovered at parent
- *  restart` prefix). None of them is a report: the trooper wrote its own line. */
 const PRESENTATION_NOISE = [
   /^Sub-agent ".*" (completed|failed|timed out|never started|stalled|pane was closed)/,
   /^Adopted sub-agent ".*" error:/,
@@ -216,12 +155,8 @@ const PRESENTATION_NOISE = [
   /^The subagent did not produce a result\./,
   /^Follow up with subagent_message/,
 ];
-/** Labels a death path puts in front of a harvested line, or beside it. */
 const PRESENTATION_LABELS = [/Partial results attached:$/, /Last harvest:$/];
 
-/** The one line a trooper wrote: the first paragraph of its completion that is
- *  not presentation, flattened and clipped so a sitrep row shows it whole. An
- *  empty line means the trooper wrote nothing the presentation kept. */
 export function trooperLine(content, limit = 160) {
   const text = Array.isArray(content)
     ? content.map(part => (typeof part === "string" ? part : part?.text ?? "")).join("\n\n")
@@ -233,12 +168,6 @@ export function trooperLine(content, limit = 160) {
   return body.length > limit ? body.slice(0, limit - 1).trimEnd() + "…" : body;
 }
 
-/** The report one finished subagent leaves on the attempt: who reported, the
- *  state it reached, the one line it wrote, and what comes next. The ID names
- *  one completion of one subagent session, so a reload that replays the same
- *  steer reuses it instead of appending a second copy, while a resumed run that
- *  ends differently reports under a new ID — the CLI keeps the final state as
- *  the trooper's row instead of refusing the second report. */
 export function trooperReport(message) {
   if (message?.customType !== "subagent_result") return null;
   const details = message.details ?? {};
@@ -251,9 +180,6 @@ export function trooperReport(message) {
     : status === "needs-input" ? `Steer it with ${follow}` : `Resume or replace it with ${follow}`;
   const session = String(details.sessionFile || details.sessionId || trooper);
   const report = { id: "trooper-" + hash([session, status, summary].join("\u0000")).slice(0, 24), trooper, status, summary, next };
-  // A judge report carries the session that judged: the CLI refuses a judge
-  // progress that names no session, so the identity the ID was hashed from
-  // travels with the report instead of staying behind in the hash.
   const sessionID = String(details.sessionId ?? "").trim();
   const sessionFile = String(details.sessionFile ?? "").trim();
   if (sessionID) report.session = sessionID;
@@ -262,51 +188,26 @@ export function trooperReport(message) {
   return report;
 }
 
-/** CLI refusals that make a queued line permanently undeliverable: the record
- *  already holds a different aspect of that ID, the attempt the line names is
- *  gone, ended, or no longer the owner, or its handle vanished. Matched on the
- *  CLI's own error codes (see the `Problem("code"` calls under go/mission),
- *  never on a substring: a transient failure — the CLI is busy or gone — is not
- *  on this list, so that line retries. A hook is dropped by the same rule as a
- *  report: an attempt the ledger stopped listing cannot take either one, and
- *  retrying it forever is how a wedged outbox held every later event. */
 export const DROPPABLE_EVENT_CODES = new Set(["event_conflict", "stale_attempt", "claim_lost", "attempt_terminal", "closed", "not_found", "invalid_handle"]);
 export function droppableEventError(message) {
   return DROPPABLE_EVENT_CODES.has(/^([a-z_]+): /.exec(String(message ?? ""))?.[1] ?? "");
 }
 
-/** The CLI's own rule for a judge report: an actor whose trimmed, lowercased
- *  name starts with "judge" is a judge, and only a judge's report names the
- *  session behind it (`isJudge` in go/mission/cmd/mission/attempt.go, where the
- *  actor is trimmed before this test). Matched here rather than re-invented, so
- *  the two sides cannot drift into the refusal that wedged a captain. */
 export function isJudge(trooper) {
   return String(trooper ?? "").trim().toLowerCase().startsWith("judge");
 }
 
-/** How many failed flushes one outbox item may take before it is set aside. A
- *  transient failure retries; a refusal the extension does not recognize — the
- *  CLI's `usage` is the one that wedged a live captain — must not be retried
- *  forever at the head of the queue, because every tool call flushes it. */
 export const OUTBOX_FAILURE_LIMIT = 3;
 
-/** How many set-aside items the state file keeps for a human to inspect. */
 export const FAILED_OUTBOX_LIMIT = 20;
 
-/** How many one-line notices a session holds for its next tool result. */
 export const OUTBOX_NOTICE_LIMIT = 20;
 
-/** The CLI error code of one failed outbox delivery: the `code: ` prefix every
- *  CLI problem carries, or a clipped message when the answer is not the CLI's
- *  (a binary that is gone, invalid JSON). */
 export function outboxErrorCode(message) {
   const text = String(message ?? "").trim();
   return /^([a-z_]+): /.exec(text)?.[1] ?? (text.split("\n")[0].slice(0, 60) || "unknown");
 }
 
-/** The one line a set-aside outbox item leaves in the next tool result, so a
- *  report or a hook the ledger never took is visible without failing the tool
- *  call that flushed it. */
 export function setAsideNotice(item, error) {
   const code = outboxErrorCode(error);
   return item.report
@@ -314,16 +215,11 @@ export function setAsideNotice(item, error) {
     : `1 hook could not be recorded: ${item.event?.type || "unknown"} (${code})`;
 }
 
-/** The report-side name of the one permanent-code rule: the outbox dropped only
- *  reports when it first named this, and a report and a hook are refused by the
- *  same codes, so both names read one set instead of drifting apart. */
 export const DROPPABLE_REPORT_CODES = DROPPABLE_EVENT_CODES;
 export function droppableReportError(message) {
   return droppableEventError(message);
 }
 
-/** The path of a block's `pwd` answer: `file://<host>/<abs path>`, or a bare
- *  path. Only the path names the seat, so the scheme and the answering host go. */
 function pwdPath(answer) {
   const text = String(answer ?? "").trim();
   if (!text) return null;
@@ -332,12 +228,6 @@ function pwdPath(answer) {
   try { return decodeURIComponent(path); } catch { return path; }
 }
 
-/** Why this session is not a mission seat. Three causes used to share one
- *  sentence — no seat at all, a Rex block that reports no cwd, and a seat in
- *  another checkout — so a captain refused in 57 ms could not say which one
- *  happened: a process environment is unreadable from outside on macOS. Each
- *  answer names the seat it saw, the cwd it reported, and the cwd this session
- *  runs in. `paneCwd` and `blockCwd` are only set when that seat answered. */
 function seatRefusal({ blockID, blockCwd, cwd }) {
   if (blockCwd === undefined) {
     return `No mission seat: no Rex block (REX_BLOCK empty). Start this session in a Rex block in the mission worktree.`;
@@ -347,10 +237,6 @@ function seatRefusal({ blockID, blockCwd, cwd }) {
     : `Rex block ${blockID} reports ${blockCwd} but this session runs in ${cwd}. Resume this session in ${blockCwd}.`;
 }
 
-/** Credentials and an unacknowledged hook outbox are local transport state.
- * Canonical mission facts, transcripts, and attempts live only in the CLI vault.
- * No credentials are put in a prompt, tool result, or a child's environment.
- */
 export class MissionBridge {
   constructor(options = {}) {
     this.env = options.env || process.env;
@@ -364,18 +250,9 @@ export class MissionBridge {
     });
     this.hint = null;
     this.error = null;
-    // Lines the outbox owes the next tool result, drained once: a set-aside item
-    // and a judge report that carried no session are both reported this way.
     this.notices = [];
-    // Report IDs already warned about, so a replayed completion warns once.
     this.warned = new Set();
-    // The attempt whose contract this session already delivered: the contract
-    // goes with the attach, and the turns after it stay short.
     this.contractAttempt = null;
-    // The attempt the last ledger read listed as the owner. Every emitted line
-    // names this one, never `hint.attempt`: the hint records which attempt this
-    // session attached to, and a ledger read is the only thing that says which
-    // attempt is the owner now.
     this.ledgerAttempt = null;
     this.surfaceSession = null;
     this.surface = null;
@@ -387,15 +264,11 @@ export class MissionBridge {
     const file = this.key(ctx), temp = file + "." + randomUUID();
     writeFileSync(temp, JSON.stringify(this.hint), { mode: 0o600 }); renameSync(temp, file);
   }
-  /** A mission brief for `mission create --file`: JSON is valid YAML, so the
-   *  frontmatter is the definition as JSON. */
   briefFile(definition, body) {
     const file = join(mkdtempSync(join(tmpdir(), "mission-brief-")), "brief.md");
     writeFileSync(file, "---\n" + JSON.stringify(definition) + "\n---\n" + body, { mode: 0o600 });
     return file;
   }
-  /** One file, one write, one rename: a reader never sees a half-written
-   *  request, and the desk and this extension can both read at any moment. */
   writeJSON(file, value) {
     mkdirSync(join(file, ".."), { recursive: true, mode: 0o700 });
     const temp = file + "." + randomUUID();
@@ -411,12 +284,9 @@ export class MissionBridge {
     let r;
     try { r = JSON.parse(stdout); } catch { throw new Error("Mission CLI returned invalid JSON"); }
     if (!r.ok) throw new Error(`${r.error?.code}: ${r.error?.message}`);
-    // The CLI may just have created a vault under a symlinked parent (/tmp on
-    // macOS). Use its canonical location before persisting session credentials.
     if (existsSync(this.vault)) this.vault = realpathSync(this.vault);
     return r.data;
   }
-  /** The mission desk owns its terminal, so it runs in a block of its own. */
   async openDesk() {
     const out = await this.run(
       "rex",
@@ -431,13 +301,9 @@ export class MissionBridge {
   async common(cwd) { return realpathSync((await this.run("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"])).trim()); }
   async assertSurface(ctx) {
     const cwd = realpathSync(ctx.cwd);
-    // The CLI accepts a session id and a block id as workspace and pane, so the
-    // seat binds on the cwd the block reports.
     const blockID = this.env.REX_BLOCK || "";
     if (blockID) {
       const info = await this.seatCwd();
-      // The refusal names the same form the decision compares, so a symlinked
-      // block path never reads as a third directory.
       const here = info ? realpathSync(info) : null;
       if (here === cwd) {
         this.surfaceSession = ctx.sessionManager.getSessionId();
@@ -450,7 +316,6 @@ export class MissionBridge {
   }
   async restore(ctx) {
     this.hint = null; this.error = null; this.surfaceSession = null; this.expectedAttachment = false;
-    // A restored session starts a fresh history, so it hears the contract again.
     this.contractAttempt = null;
     this.ledgerAttempt = null;
     const file = this.key(ctx);
@@ -470,11 +335,6 @@ export class MissionBridge {
     const b = r.state.runtime;
     if (!b || b.session_id !== ctx.sessionManager.getSessionId() || b.cwd !== realpathSync(ctx.cwd) || b.session_file !== realpathSync(ctx.sessionManager.getSessionFile() || ""))
       throw new Error("Mission owner differs from this session; tracking is suspended.");
-    // The owner is the attempt the ledger lists now, never the one an earlier
-    // attach captured. A re-claim — retry, abandon, or repair, then a fresh
-    // claim — replaces this session's attempt, so this read adopts it and every
-    // emitted line names the new id. An attempt another session or a managed run
-    // owns is still a refusal.
     const a = (r.state.attempts || []).find(x => x.id === r.state.active_attempt) || null;
     const mine = Boolean(a?.session_id) && a.session_id === ctx.sessionManager.getSessionId();
     if (mine && this.hint.attempt !== a.id) { this.hint.attempt = a.id; this.save(ctx); }
@@ -490,13 +350,8 @@ export class MissionBridge {
     if (binding && binding.cwd !== realpathSync(ctx.cwd)) throw new Error("This mission is bound to another worktree: " + binding.cwd);
     if (binding?.session_id && binding.session_id !== ctx.sessionManager.getSessionId()) throw new Error("Resume the existing Pi owner: " + binding.session_id);
     const previous = this.hint;
-    // A launched worker continues eligible steps. A captain that attaches and
-    // holds the claim continues too: autonomy follows ownership, not how the
-    // session arrived. PI_SUBAGENT_AGENT keeps the answer for a worker the old
-    // spawn path started.
     this.hint ||= { handle, session: ctx.sessionManager.getSessionId(), vault: this.vault, outbox: [],
       autoContinue: Boolean(launchID) || this.env.PI_SUBAGENT_AGENT === "mission-worker" };
-    // Persist the hint BEFORE claiming, so a crash can replay attach.
     this.save(ctx);
     try {
       const args = ["attach", handle, "--session-id", ctx.sessionManager.getSessionId(), "--session-file", ctx.sessionManager.getSessionFile() || "",
@@ -507,11 +362,7 @@ export class MissionBridge {
       const c = await this.call(args);
       this.expectedAttachment = true;
       this.hint.attempt = c.attempt.id; this.hint.launchID = launchID;
-      // The claim the CLI just rendered is the ledger's answer, so it is also
-      // the attempt this session reports on until the next read replaces it.
       this.ledgerAttempt = c.attempt.id;
-      // A successful attach that this session owns arms the loop. A read-only
-      // attach (another session owns the binding) stays explicit.
       const own = !binding?.session_id || binding.session_id === ctx.sessionManager.getSessionId();
       if (own) this.hint.autoContinue = true;
       this.save(ctx);
@@ -519,18 +370,12 @@ export class MissionBridge {
       return this.publicClaim(c);
     } catch (e) { if (previous) this.hint = previous; throw e; }
   }
-  /** Whether this turn carries the driver contract. One attempt delivers it
-   *  once: a new attempt, or a restored session, delivers it again, while a
-   *  replayed attach to the same attempt repeats nothing. */
   contractTurn(attempt) {
     if (!attempt?.id || this.contractAttempt === attempt.id) return false;
     this.contractAttempt = attempt.id;
     return true;
   }
   publicClaim(c) {
-    // `context` is the step brief and attempt line the CLI rendered from the
-    // ledger for this claim, and `driver` its driver lines. A seat reads those,
-    // not a text this extension assembled: only the CLI reads the ledger.
     return { handle: c.handle, step: c.step, attempt: c.attempt.id, context: c.context || "", driver: c.driver || [],
       artifact: c.environment.MISSION_ARTIFACT, brief_file: c.environment.MISSION_BRIEF, cwd: c.attempt.cwd };
   }
@@ -546,19 +391,8 @@ export class MissionBridge {
       const item = this.hint.outbox[0];
       try { await this.deliver(item); }
       catch (e) {
-        // A line the record can never take is not re-sent: the CLI refuses a
-        // reused ID, and a hook or report queued under an attempt the ledger no
-        // longer lists has no attempt left to land on. Dropping it keeps the
-        // outbox from wedging behind one undeliverable line — the 2026-11-05
-        // wedge — while a transient failure still retries.
-        if (droppableEventError(e.message)) { /* leave it */ }
+        if (droppableEventError(e.message)) { }
         else {
-          // Every other failure may pass on the next flush, so it retries
-          // OUTBOX_FAILURE_LIMIT times. After that the item is set aside: a
-          // refusal this extension does not know (`usage` above all) must not
-          // sit at the head of the queue forever, because every tool call
-          // flushes the outbox. The tool call that flushed it still succeeds,
-          // and the next tool result carries one line about the item.
           item.failures = (item.failures || 0) + 1;
           if (item.failures < OUTBOX_FAILURE_LIMIT) { this.save(ctx); throw e; }
           this.setAside(item, e.message);
@@ -570,32 +404,19 @@ export class MissionBridge {
     }
     this.error = null;
   }
-  /** Move one item that will not be recorded out of the queue and into the last
-   *  FAILED_OUTBOX_LIMIT set-aside entries of the state file, and queue the one
-   *  line the next tool result shows. Nothing is dropped silently: a hook the
-   *  ledger needed is visible the same way a report is. */
   setAside(item, message) {
     const entry = { at: new Date().toISOString(), attempt: item.attempt, failures: item.failures,
       error: String(message ?? ""), ...(item.report ? { report: item.report } : { event: item.event }) };
     this.hint.failed = [...(this.hint.failed || []), entry].slice(-FAILED_OUTBOX_LIMIT);
     this.notice(setAsideNotice(item, message));
   }
-  /** Queue one line for the next tool result. Display only: the state file
-   *  keeps the facts. */
   notice(text) { this.notices = [...this.notices, text].slice(-OUTBOX_NOTICE_LIMIT); }
-  /** Take the lines the outbox owes the next tool result. Drained once, so a
-   *  notice never repeats in every later result of the session. */
   takeNotices() { const notes = this.notices; this.notices = []; return notes; }
-  /** Send one outbox item: a lifecycle hook, or one trooper report. Hook argv
-   *  contains bounded metadata only; credentials travel in env. */
   async deliver(item) {
     if (item.report) {
       const r = item.report;
       const args = ["progress", this.hint.handle, "--attempt", item.attempt, "--event-id", r.id,
         "--actor", r.trooper];
-      // A judge records who judged, so the CLI requires the judge's own session
-      // (go/mission/cmd/mission/attempt.go). A non-judge report sends exactly
-      // the argv it always sent, so its fingerprint does not change.
       if (isJudge(r.trooper)) {
         if (!r.session) throw new Error("usage: a judge progress needs --session-id naming the judge session");
         args.push("--session-id", r.session);
@@ -614,22 +435,13 @@ export class MissionBridge {
     if (e.quiescent) args.push("--quiescent");
     return this.call(args);
   }
-  /** Record one finished trooper. The report queues in the same outbox as the
-   *  lifecycle hooks and flushes at once, so a reload replays an unacknowledged
-   *  report under the same ID instead of appending a second one. The attempt it
-   *  names is the one the ledger listed at the last read: a report is never
-   *  queued under an id the ledger cannot show. */
   async report(ctx, message) {
     const attempt = this.ledgerAttempt;
     if (!attempt) return;
     const report = trooperReport(message);
     if (!report) return;
-    // A judge report that names no session can never be delivered — the CLI
-    // refuses it by design — so it never enters the outbox. It is surfaced
-    // once instead, and the rest of the outbox keeps moving.
     if (isJudge(report.trooper) && !report.session) {
       if (!this.warned.has(report.id)) {
-        // One bounded set of warned IDs: a long session must not grow it.
         if (this.warned.size >= 256) this.warned.clear();
         this.warned.add(report.id);
         this.notice(setAsideNotice({ report }, "usage: a judge progress needs --session-id naming the judge session"));
@@ -657,15 +469,7 @@ export class MissionBridge {
   async settled(ctx, event) {
     await this.record(ctx, { type: "agent-settled", summary: "Pi run settled", quiescent: quiescent(event, ctx) });
   }
-  /** The mux this session runs in: Rex, which names its session and block.
-   *  Seating is the CLI's call, so this only says which. */
   mux() { return "rex"; }
-  /** Launch one mission. Seating has one owner: the CLI. `mission deploy --mux`
-   *  reserves the intent, seats the army session, the captain's window and the
-   *  mission's subagent session, and acks it. This extension owns no mux command
-   *  for a launch, so every mission takes the same path, and the launch reads the
-   *  runtime back from
-   *  `mission steps --record` instead of guessing it from the calls it made. */
   async start(ctx, handle) {
     if (this.env.PI_SUBAGENT_NAME) throw new Error("Launch missions from the captain; workers own only their assigned mission.");
     const initial = await this.call(["steps", handle, "--record"]);
@@ -673,23 +477,15 @@ export class MissionBridge {
     const repo = repos.find(r => r.slug === initial.mission.repo);
     const checkout = repo?.checkouts?.[(await import("node:os")).hostname()];
     if (!checkout) throw new Error("Register a local repository checkout first.");
-    // The worktree is the CLI's, not the mux's: `mission workspace` prepares or
-    // revives the mission checkout the seat runs in, and deploy refuses a
-    // mission without one.
     await this.call(["workspace", handle]);
     const deployment = await this.call(["deploy", handle, "--mux", this.mux()]);
     const runtime = (await this.call(["steps", handle, "--record"])).state.runtime;
-    // A repeat press finds the captain still seated and focuses it instead of
-    // seating a second one, exactly as `mission deploy` reports.
     if (deployment.focused) {
       return { launched: false, reason: "The captain seat is already live; it was focused instead of seated again.", runtime };
     }
     return { launched: true, runtime, session_file: deployment.session_file || runtime.session_file,
       pane: deployment.pane || runtime.pane, workspace: runtime.workspace };
   }
-  /** Launch requests the desk left behind. The desk cannot start a mission: it
-   *  writes one file per handle, this session claims it, and start() stays the
-   *  only launch path. */
   launchDir() { return join(this.cacheDir, "launches"); }
   pendingLaunches() {
     const dir = this.launchDir();
@@ -701,12 +497,10 @@ export class MissionBridge {
       try {
         const request = JSON.parse(readFileSync(file, "utf8"));
         if (request?.state === "pending" && request.handle) out.push({ ...request, file });
-      } catch { /* a torn or foreign file is not a request */ }
+      } catch { }
     }
     return out;
   }
-  /** Claim a request by rewriting it. A second claim reads "claimed" and loses,
-   *  so one press can never produce two workers. */
   claimLaunch(request, sessionID) {
     let live;
     try { live = JSON.parse(readFileSync(request.file, "utf8")); } catch { return false; }
@@ -721,28 +515,20 @@ export class MissionBridge {
     const { file, ...rest } = live;
     this.writeJSON(request.file, { ...rest, ...patch, updated_at: new Date().toISOString() });
   }
-  /** The repository this session belongs to, by git common directory. A request
-   *  from another repository is left for that repository's session. */
   async sessionRepo(ctx) {
     const common = await this.common(ctx.cwd);
     for (const repo of await this.call(["repo", "list"])) {
       for (const path of Object.values(repo.checkouts || {})) {
-        try { if (await this.common(path) === common) return repo.slug; } catch { /* checkout is gone */ }
+        try { if (await this.common(path) === common) return repo.slug; } catch { }
       }
     }
     return null;
   }
-  /** The seat this session occupies. The desk writes the same two values into
-   *  its request, so a request addressed to this session belongs here. */
   seat() { return { workspace: this.env.REX_SESSION || "", label: this.env.REX_BLOCK || "" }; }
-  /** The seat a hook event reports: the one assertSurface resolved, or the
-   *  environment that names it before an attach. */
   eventSeat() {
     if (this.surface) return this.surface;
     return { workspace: this.env.REX_SESSION, pane: this.env.REX_BLOCK };
   }
-  /** The working directory of one live process: `lsof` on macOS, `/proc` on
-   *  Linux. This reads the real seat; no environment value can stand in. */
   async procCwd(pid) {
     try {
       return process.platform === "darwin"
@@ -751,24 +537,14 @@ export class MissionBridge {
         : String(await this.run("readlink", [`/proc/${pid}/cwd`], { env: this.env })).trim() || null;
     } catch { return null; }
   }
-  /** The cwd the block itself reports. `rex block call -b <block> pwd` answers
-   *  `{"pwd":"file://<host>/<path>"}` for the host the block runs on: one call
-   *  and no process tree, so a seat that answers needs no walk below. A block
-   *  that cannot answer — a dead seat, an older Rex — returns null, and the
-   *  process probe asks the terminal instead. */
   async blockCwd() {
     try {
       const out = String(await this.run("rex", ["block", "call", "-b", this.env.REX_BLOCK, "pwd"], { env: this.env }));
       let answer = out;
-      try { answer = JSON.parse(out)?.pwd ?? out; } catch { /* plain text: the answer is the path */ }
+      try { answer = JSON.parse(out)?.pwd ?? out; } catch { }
       return pwdPath(answer);
     } catch { return null; }
   }
-  /** The cwd of this process's own Rex block: the block's own `pwd` first, then
-   *  `rex block call … process`. `mission deploy` starts a captain through the
-   *  login shell, and Rex reports only two process levels, so both are the
-   *  wrapper and carry no cwd: walk down it to the process that owns the seat
-   *  and read that one's cwd. */
   async seatCwd() {
     const own = await this.blockCwd();
     if (own) return own;
@@ -776,11 +552,8 @@ export class MissionBridge {
       const out = await this.run("rex", ["block", "call", "-b", this.env.REX_BLOCK, "process"], { env: this.env });
       const info = JSON.parse(out);
       const known = info?.foreground?.cwd || info?.child?.cwd;
-      // Most blocks answer directly, and that first call is the whole probe.
       if (known) return known;
       let pid = info?.foreground?.pid ?? info?.child?.pid;
-      // Shallowest first: the seat is the first process under the wrapper, so a
-      // deeper helper that happens to run elsewhere cannot hide its cwd.
       for (let depth = 0; pid && depth < 3; depth++) {
         let child = null;
         try { child = String(await this.run("pgrep", ["-P", String(pid)], { env: this.env })).trim().split("\n")[0] || null; }
@@ -793,13 +566,7 @@ export class MissionBridge {
       return null;
     } catch { return null; }
   }
-  /** Whether an addressed seat still exists. There is no backend to ask any
-   *  more, so nothing is live and a repository session adopts the request after
-   *  the checkout-family check. */
   async workspaceLive(_workspace) { return false; }
-  /** Which pending request this session may claim. One request belongs to one
-   *  repository and one checkout family; the addressed workspace goes first, an
-   *  unaddressed request next, and a dead address inside the same family last. */
   async mayClaim(request, repo, seat, common) {
     if (request.repo !== repo) return false;
     if (request.owner_common && common && request.owner_common !== common) return false;
@@ -810,10 +577,6 @@ export class MissionBridge {
     if (request.owner_workspace && request.owner_workspace === seat.workspace) return 0;
     return request.owner_workspace ? 2 : 1;
   }
-  /** Claim and start one pending request this session may serve. Workers never
-   *  launch; a busy turn waits; a second sweep finds the claim gone. A captain
-   *  that already owns a mission still serves this workspace's request, because
-   *  the CLI seats its captain as a tab of this workspace. */
   async sweepLaunches(ctx) {
     if (this.sweeping) return this.sweeping;
     this.sweeping = (async () => {
@@ -825,7 +588,7 @@ export class MissionBridge {
       if (!repo) return;
       const seat = this.seat();
       let common = null;
-      try { common = await this.common(ctx.cwd); } catch { /* cwd is not a checkout */ }
+      try { common = await this.common(ctx.cwd); } catch { }
       const candidates = [];
       for (const request of pending) if (await this.mayClaim(request, repo, seat, common)) candidates.push(request);
       candidates.sort((a, b) => this.claimRank(a, seat) - this.claimRank(b, seat));
@@ -859,8 +622,6 @@ export class MissionBridge {
       return { ...record, summary: driverStatus(record) };
     }
     if (p.action === "steps") return this.call(["steps", handle]);
-    // Reopen exposes the CLI command, so the driver can steer a failed step back
-    // to ready without leaving this session.
     if (p.action === "retry") return this.call(["reopen", handle]);
     if (p.action === "edit") {
       if (!p.step) throw new Error("Edit needs a step id.");
@@ -868,10 +629,6 @@ export class MissionBridge {
       const steps = record.mission.steps.map(st => st.id !== p.step ? st : {
         ...st, ...Object.fromEntries(["instructions", "acceptance", "output", "checks"].filter(k => p[k] !== undefined).map(k => [k, p[k]])) });
       if (!steps.some(st => st.id === p.step)) throw new Error(`Step ${p.step} not found.`);
-      // The revision guard from #426 stays load-bearing: the edit names the
-      // revision the driver's answer was built from, so a write that landed in
-      // between is refused instead of overwritten. A fresh read is the default,
-      // never a blind write. Reset stays CLI-only: it needs a user decision.
       const revision = Number.isInteger(p.revision) && p.revision > 0 ? p.revision : record.state.revision;
       const { title, goal, kind, checkpoints } = record.mission;
       return this.call(["create", handle, "--file", this.briefFile({ title, goal, kind, steps, checkpoints }, record.mission.brief || ""), "--revision", String(revision)]);
@@ -880,12 +637,7 @@ export class MissionBridge {
     await this.flush(ctx);
     const current = await this.current(ctx);
     if (!active(current?.attempt)) throw new Error("No active step; inspect checkpoints or explicitly pick up next.");
-    // Every call below names the attempt this read found in the ledger, so a
-    // re-claim is reported under its new id and a hint value can never address
-    // an attempt the ledger does not list.
     const attempt = current.attempt.id;
-    // The judge reads the artifact, runs the check run itself, and records its
-    // verdict.
     if (p.action === "judge") {
       const a = current.attempt;
       const st = a.Definition || (current.record.mission.steps || []).find(s => s.id === a.step) || {};
@@ -914,49 +666,26 @@ export class MissionBridge {
   }
 }
 
-/** The window label that marks the commander seat. A session is the commander
- *  when its own block sits in this window of its own Rex session, so a captain
- *  window that happens to run beside the commander is never mistaken for it. */
 export const COMMANDER_WINDOW = "commander";
 
-/** How often a cached commander answer is re-resolved. Role detection gates the
- *  ask drain and nothing else, so a slow re-check costs one Rex call a minute
- *  and no other behavior may depend on it. */
 export const COMMANDER_RECHECK_MS = 60_000;
 
-/** How many asks one drain delivers: a handful, oldest first. A backlog waits
- *  for the next tick instead of arriving as one wall of text. */
 export const ASKS_PER_DRAIN = 5;
 
-/** One ask as the commander reads it: the mission, the step, and the kind come
- *  from the record, so a line can be answered without opening the vault. */
 export function askLine(ask) {
   return `[mission ${[ask.handle, ask.step, ask.kind].filter(Boolean).join(" · ")}] ${ask.text}`;
 }
 
-/** The command that answers a decision ask, beside the question it settles.
- *  Blocked and question asks need a reply, not a checkpoint decision, so they
- *  render no command. */
 export function askAnswer(ask) {
   return ask.kind === "decision"
     ? `Answer with: mission review ${ask.handle} ${ask.step} accept|revise --note "…"`
     : null;
 }
 
-/** One commander message for one batch of asks: a line each, then the decision
- *  command that settles it. */
 export function askMessage(asks) {
   return asks.flatMap(ask => [askLine(ask), askAnswer(ask)].filter(Boolean)).join("\n");
 }
 
-/** The ask channel's receiving half. A captain writes `asks/<stamp>-<id>.json`
- *  and stops; this drains those files into the commander's own session. The
- *  files are the queue, so nothing is lost while the commander is absent and a
- *  restart delivers each ask once, because delivery is recorded in the file.
- *
- *  Role detection is cached and re-checked slowly: `commander()` answers
- *  whether this session's block is the block of the window labeled `commander`
- *  in its own Rex session. It gates only the drain. */
 export class CommanderInbox {
   constructor({ vault, env = process.env, run, send, now = () => new Date().toISOString() }) {
     this.vault = vault;
@@ -970,7 +699,6 @@ export class CommanderInbox {
     this.draining = null;
   }
 
-  /** Forget a cached role answer: a fresh session resolves it again. */
   reset() { this.role = undefined; this.roleAt = 0; }
 
   async isCommander(force = false) {
@@ -981,10 +709,6 @@ export class CommanderInbox {
     return this.role;
   }
 
-  /** Resolve the seat through the Rex API the extension already reaches: the
-   *  block reports its window, and that window's label decides. A session with
-   *  no Rex block, or a Rex that cannot answer, is not the commander — the
-   *  answer is false, never an error that stops a session. */
   async resolveCommander() {
     const session = this.env.REX_SESSION || "";
     const block = this.env.REX_BLOCK || "";
@@ -998,9 +722,6 @@ export class CommanderInbox {
     } catch { return false; }
   }
 
-  /** Every undelivered ask under the vault, oldest first. The filename starts
-   *  with a fixed-width UTC stamp, so readdir order is the order asks were
-   *  written. A file that is not a readable ask is skipped, not fatal. */
   pending() {
     const out = [];
     const entries = directory => {
@@ -1017,16 +738,13 @@ export class CommanderInbox {
           try {
             const ask = JSON.parse(readFileSync(path, "utf8"));
             if (ask?.id && ask?.handle && !ask.delivered_at) out.push({ ask, path, name: file.name });
-          } catch { /* a torn or foreign file is not an ask */ }
+          } catch { }
         }
       }
     }
     return out.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   }
 
-  /** Deliver consecutive asks from one handle as one message, then record the
-   *  delivery in each ask's own file. A send that throws leaves the asks
-   *  undelivered, so the next tick retries instead of losing the question. */
   async drain(sessionID) {
     if (!(await this.isCommander())) return [];
     if (this.draining) return this.draining;
@@ -1047,8 +765,6 @@ export class CommanderInbox {
     try { return await this.draining; } finally { this.draining = null; }
   }
 
-  /** Record delivery in the ask's own file, written beside it and renamed, so a
-   *  reader sees either the pending ask or the delivered one, never a fragment. */
   markDelivered({ ask, path }, sessionID) {
     const delivered = { ...ask, delivered_at: this.now(), delivered_to: sessionID };
     const temp = path + "." + randomUUID();

@@ -14,8 +14,6 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-// launchDesk is a desk whose requests land in a throwaway state dir, opened on
-// the lane that holds the fixture mission.
 func launchDesk(t *testing.T) (*desk, string) {
 	t.Helper()
 	s, h := fixture(t)
@@ -49,8 +47,6 @@ func TestLaunchRequestIsWrittenOnce(t *testing.T) {
 	if again.Requested != l.Requested {
 		t.Fatalf("request time moved from %s to %s", l.Requested, again.Requested)
 	}
-	// A claimed request still owns the launch: the press that follows it is a
-	// duplicate, not a second launch.
 	must(t, platform.AtomicWrite(launchFile(dir, handle), []byte(`{"handle":"`+handle+`","repo":"dotfiles","requested_at":"2026-01-01T00:00:00Z","state":"claimed"}`)))
 	if _, created, e = requestLaunch(dir, launchOwner{}, handle, "dotfiles", at); e != nil || created {
 		t.Fatalf("claimed request: created=%v err=%v", created, e)
@@ -96,8 +92,6 @@ func TestLaunchKeyWritesOneRequestAndShowsIt(t *testing.T) {
 	if !ok || first.State != launchPending {
 		t.Fatalf("request = %+v ok=%v", first, ok)
 	}
-	// The second press is a duplicate: same file, same request time, and the desk
-	// says so instead of pretending it launched again.
 	press(m, "L")
 	second, _ := readLaunch(dir, handle)
 	if second.Requested != first.Requested {
@@ -125,8 +119,6 @@ func TestLaunchStateReachesTheFrame(t *testing.T) {
 	if !strings.Contains(frame, "launch pending") {
 		t.Fatalf("the mission list does not show the pending launch:\n%s", frame)
 	}
-	// The extension reports back through the same file, so the next refresh
-	// shows a started mission and a failure the human can read.
 	must(t, platform.AtomicWrite(launchFile(dir, handle), []byte(`{"handle":"`+handle+`","repo":"dotfiles","state":"failed","error":"Rex is not running"}`)))
 	m.refresh()
 	frame = stripANSI(m.render())
@@ -135,8 +127,6 @@ func TestLaunchStateReachesTheFrame(t *testing.T) {
 	}
 }
 
-// ownDesk marks the desk's record as owned by a live Pi session, the way a
-// claim leaves it, and re-filters so the detail panel reads the same record.
 func ownDesk(t *testing.T, m *desk, handle string) {
 	t.Helper()
 	for i := range m.records {
@@ -166,8 +156,6 @@ func TestLaunchFilesAreNamedPerHandle(t *testing.T) {
 	}
 }
 
-// A request is addressed to the seat that asked for it, so one Pi session in
-// that Rex session picks it up and no other repository can adopt it.
 func TestLaunchRequestRecordsTheSeatThatAsked(t *testing.T) {
 	t.Setenv("REX_SESSION", "w67")
 	t.Setenv("REX_BLOCK", "w67:p9")
@@ -188,8 +176,6 @@ func TestLaunchRequestRecordsTheSeatThatAsked(t *testing.T) {
 	}
 }
 
-// With no Rex identity the desk has no seat. The request stays inside the
-// repository and any idle session there may claim it.
 func TestLaunchOutsideRexWaitsForTheRepository(t *testing.T) {
 	t.Setenv("REX_SESSION", "")
 	t.Setenv("REX_BLOCK", "")
@@ -204,8 +190,6 @@ func TestLaunchOutsideRexWaitsForTheRepository(t *testing.T) {
 	}
 }
 
-// The receipt names the Rex agent the launch created, so the human can find the
-// new tab instead of guessing whether anything happened.
 func TestStartedLaunchShowsItsRexAgent(t *testing.T) {
 	m, dir := launchDesk(t)
 	handle := m.records[m.selected].Handle

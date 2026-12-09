@@ -1,11 +1,4 @@
 // Paths: pi/.pi/agent/extensions/thinking-title.ts
-// Thinking rows: spinner while streaming, a title once closed. This suite
-// pins the render rules (passthrough, spinner, short-block-as-title,
-// heuristic fallback, escape), the closure detection that fires nested
-// title calls (closed runs only, never short ones, deduped, not awaited
-// inside handlers), the title cleanup, the /titles toggle, and the empty
-// hidden label that keeps a hidden run off the transcript. The live-PTY
-// contract lives in scripts/test-pi-hidden-thinking-render.py.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -17,8 +10,6 @@ const require = createRequire(import.meta.url);
 const { jitiPath } = resolveJiti({ extraFallbacks: [HOMEBREW_JITI, NVM_JITI] });
 const { createJiti } = require(jitiPath);
 
-// The extension reads the running pi version from the package, so the stub
-// carries VERSION and nothing else.
 const tempRoot = mkdtempSync(join(tmpdir(), "thinking-title-test-"));
 writeFileSync(join(tempRoot, "pi-coding-agent.cjs"), 'module.exports = { VERSION: "1.5.0" };\n');
 const jiti = createJiti(import.meta.url, {
@@ -36,8 +27,6 @@ const {
 	hashText,
 } = mod;
 
-// ── pure helpers ─────────────────────────────────────────────────────────────
-
 assert.equal(wordCount("  one two   three "), 3);
 assert.equal(wordCount(""), 0);
 assert.equal(collapseWhitespace(" a\n\n b \t c "), "a b c");
@@ -45,14 +34,14 @@ assert.equal(capWords("a b c d", 3), "a b c");
 assert.equal(capWords("a b", 3), "a b");
 assert.equal(firstSentence("First sentence. Second sentence."), "First sentence");
 assert.equal(firstSentence("No terminator at all"), "No terminator at all");
-assert.equal(firstSentence("Wait... really?! Yes."), "Wait"); // ellipsis ends the first sentence
+assert.equal(firstSentence("Wait... really?! Yes."), "Wait");
 assert.equal(
 	heuristicTitle("Checking the result before running the second command. Then more text follows here."),
 	"Checking the result before running the second command",
 );
 assert.equal(
-	heuristicTitle("word ".repeat(40).trim()), // 40-word unterminated blob
-	"word ".repeat(14).trim() + " word", // capped at 15 words
+	heuristicTitle("word ".repeat(40).trim()),
+	"word ".repeat(14).trim() + " word",
 );
 assert.equal(cleanModelTitle('  "Fix the anchor parser bug in bundle chunks."  '), "Fix the anchor parser bug in bundle chunks");
 assert.equal(cleanModelTitle("## A markdown heading title\n\n"), "A markdown heading title");
@@ -61,8 +50,6 @@ assert.equal(cleanModelTitle(""), "");
 assert.equal(escapeTitle("a * b _ c [d] ~ # e ` f \\ g"), "a \\* b \\_ c \\[d\\] \\~ \\# e \\` f \\\\ g");
 assert.notEqual(hashText("alpha"), hashText("beta"));
 assert.equal(hashText("alpha"), hashText(" alpha\n\n"));
-
-// ── transformer rules ────────────────────────────────────────────────────────
 
 const registrations = { transformers: [], commands: new Map(), handlers: new Map() };
 const pi = {
@@ -79,17 +66,14 @@ assert.ok(registrations.commands.has("titles"), "command must be /titles: /think
 const transformer = registrations.transformers[0];
 const ctx = (messageType, isStreaming = false) => ({ messageType, isStreaming, availableWidth: 80 });
 
-// Non-thinking markdown passes through untouched.
 const userText = "# Heading\n\nbody";
 assert.equal(transformer(userText, ctx("user")), userText);
 assert.equal(transformer(userText, ctx("assistant")), userText);
 
-// Streaming, no title yet: a single spinner line.
 const spinner = transformer("Anything at all while streaming", ctx("assistant-thinking", true));
 assert.match(spinner, /^[\u2800-\u28FF] thinking$/);
 assert.equal(transformer("", ctx("assistant-thinking", true)), "");
 
-// Spinner frame advances with time.
 const realNow = Date.now;
 try {
 	Date.now = () => 0;
@@ -102,13 +86,11 @@ try {
 	Date.now = realNow;
 }
 
-// Closed short block (codex style): the text itself, one line.
 assert.equal(
 	transformer("Planning\n  the first command.", ctx("assistant-thinking")),
 	"Planning the first command.",
 );
 
-// Closed long block, title call pending: heuristic at once.
 const longThinking =
 	"Checking the first result carefully before deciding whether the second command is necessary. " +
 	"After that I will run the second command and verify the output.";
@@ -116,8 +98,6 @@ assert.equal(
 	transformer(longThinking, ctx("assistant-thinking")),
 	"Checking the first result carefully before deciding whether the second command is necessary",
 );
-
-// ── nested title calls ───────────────────────────────────────────────────────
 
 const calls = { complete: 0 };
 const hiddenLabels = [];
@@ -133,16 +113,14 @@ const modelRegistry = {
 	},
 };
 const extCtx = () => ({ ui, modelRegistry });
-const tick = () => new Promise((resolve) => setTimeout(resolve, 120)); // repaint coalesce is 50 ms
+const tick = () => new Promise((resolve) => setTimeout(resolve, 120));
 
-// Open run (nothing after it, message not final): no call yet.
 registrations.handlers.get("message_update")(
 	{ message: { role: "assistant", content: [{ type: "thinking", thinking: longThinking }] } },
 	extCtx(),
 );
 assert.equal(calls.complete, 0, "an open thinking run must not fire a title call");
 
-// Closed run (tool call follows): call fires, transformer upgrades to the model title.
 registrations.handlers.get("message_update")(
 	{
 		message: {
@@ -162,7 +140,6 @@ assert.equal(
 	"Patch the bundle anchors and rerun",
 	"the model title replaces the heuristic once the call lands",
 );
-// The same closed run again (message_end): deduped by cache.
 registrations.handlers.get("message_end")(
 	{
 		message: {
@@ -177,7 +154,6 @@ registrations.handlers.get("message_end")(
 );
 assert.equal(calls.complete, 1, "a cached title must not refire the call");
 
-// Short blocks never call the model.
 calls.complete = 0;
 registrations.handlers.get("message_end")(
 	{ message: { role: "assistant", content: [{ type: "thinking", thinking: "Planning the first command." }] } },
@@ -185,12 +161,10 @@ registrations.handlers.get("message_end")(
 );
 assert.equal(calls.complete, 0, "short blocks are their own titles; no model call");
 
-// Non-assistant messages are ignored.
 registrations.handlers.get("message_end")({ message: { role: "user", content: [{ type: "text", text: longThinking }] } }, extCtx());
 registrations.handlers.get("message_update")({ message: { role: "toolResult", content: [] } }, extCtx());
 assert.equal(calls.complete, 0);
 
-// Model failure keeps the heuristic; no unhandled rejection.
 modelRegistry.complete = async () => {
 	throw new Error("provider down");
 };
@@ -207,7 +181,6 @@ assert.equal(
 	"a failed title call keeps the heuristic",
 );
 
-// Missing title model: heuristic stays, no call.
 modelRegistry.find = () => undefined;
 const thirdThinking = "Working through the failure modes of the nested model call path step by step. " +
 	"Each failure needs a deterministic fallback.";
@@ -220,8 +193,6 @@ assert.equal(
 	"Working through the failure modes of the nested model call path step by step",
 );
 
-// ── /thinking toggle ─────────────────────────────────────────────────────────
-
 await registrations.commands.get("titles").handler("", { ui, modelRegistry });
 assert.equal(transformer(longThinking, ctx("assistant-thinking")), longThinking, "toggled on shows full text");
 await registrations.commands.get("titles").handler("", { ui, modelRegistry });
@@ -231,11 +202,6 @@ assert.equal(
 	"toggled off returns to the title",
 );
 
-// ── hidden runs leave no row ───────────────────────────────────────────────
-// The extension requires pi 1.5.0, which renders a hidden run with an empty
-// label as no row and no spacer. A visible label would show a bare bullet row
-// that says "thinking" and carries no thinking text: the extra row the user
-// reported.
 registrations.handlers.get("session_start")({}, extCtx());
 assert.ok(hiddenLabels.length >= 2, "session_start and /titles set the hidden label");
 for (const label of hiddenLabels) {

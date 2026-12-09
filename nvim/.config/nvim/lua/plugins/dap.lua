@@ -1,8 +1,3 @@
--- Treesitter-driven "expression under cursor" detection. Walks up from the
--- leaf node and returns the smallest call ancestor whose callee spans the
--- cursor — so on `w.Header().Set(...)` with cursor inside `Header`, we
--- evaluate `w.Header()`, not the whole chain. Falls back to the closest
--- expression-shaped ancestor when no call wraps the cursor.
 local CALL_TYPES = {
   call_expression = true,
   call = true,
@@ -78,18 +73,9 @@ local function expression_under_cursor()
     n = n:parent()
   end
 
-  -- No call ancestor + no expression ancestor: cursor is on a keyword,
-  -- operator, or statement boundary. Bail rather than send a syntax error
-  -- to the REPL.
   return nil
 end
 
--- Per-DAP-type stringify wrappers used by <localleader>y to convert the
--- last-evaluated expression into a copy-pasteable string. The REPL window
--- shows the raw evaluation; `<localleader>y` re-evaluates with this wrapper
--- so the string form lands on the clipboard regardless of what the REPL
--- displays. Different languages format values differently, so the wrapper
--- is per DAP session type.
 local STRINGIFY = {
   python = function(expr)
     return "str(" .. expr .. ")"
@@ -100,8 +86,6 @@ local STRINGIFY = {
   delve = function(expr)
     return expr
   end,
-  -- Java: java-debug-adapter's evaluator already returns the Object.toString()
-  -- form, so identity is the right wrapper.
   java = function(expr)
     return expr
   end,
@@ -117,12 +101,8 @@ local function find_repl_window()
   return nil
 end
 
--- Forward-declare so dap_eval_hover's keymap callback can reference it.
 local dap_yank_stringify
 
--- Module-level state for eval/yank lifecycle. Tracks the persistent hover
--- float (idle auto-trigger only) and the last expression so
--- <localleader>y can re-evaluate the stringified form.
 local _eval_state = {
   last_expr = nil,
   hover_buf = nil,
@@ -153,16 +133,6 @@ local function get_cursor_expression()
   return text
 end
 
--- Render the eval result in a hover float at the cursor (rounded border,
--- standard vim-hover dismissal — closes on any cursor move, insert-mode
--- entry, or buffer leave). Driven only by the idle auto-trigger: the
--- manual-focus branch (source="manual") was dead code (fe8f112 dropped the
--- <localleader>g keymap — gitsigns claimed it — and the idle timer, the
--- only caller, always passes auto) with a latent self-close bug
--- (focusing the lsp preview float fires its buffer-local CursorMoved
--- close handler), so it is deleted. Manual eval lives on <localleader>r
--- (REPL split). The trigger silently skips re-eval if the cursor is still
--- on the same expression.
 local function dap_eval_hover()
   local ok_dap, dap = pcall(require, "dap")
   if not ok_dap then
@@ -208,7 +178,6 @@ local function dap_eval_hover()
         for line in (result .. "\n"):gmatch("([^\n]*)\n") do
           table.insert(body, line)
         end
-        --- Drop trailing blank from the gmatch sentinel.
         while #body > 0 and body[#body] == "" do
           body[#body] = nil
         end
@@ -239,8 +208,6 @@ local function dap_eval_hover()
   end)
 end
 
--- Run the cursor expression in the bottom REPL split (<localleader>r).
--- Opens the REPL if it isn't already; focus stays on the source window.
 local function dap_eval_repl_split()
   local ok_dap, dap = pcall(require, "dap")
   if not ok_dap then
@@ -268,9 +235,6 @@ local function dap_eval_repl_split()
   end
 end
 
--- Yank the stringified value of the last-evaluated expression. Per-language
--- via the STRINGIFY table keyed on the active DAP session's `config.type`.
--- (Assignment, not `local function`, because we forward-declared above.)
 dap_yank_stringify = function()
   local ok_dap, dap = pcall(require, "dap")
   if not ok_dap then
@@ -312,9 +276,6 @@ dap_yank_stringify = function()
   end)
 end
 
--- Idle auto-trigger: 2s of cursor stillness in a Python/Go source buffer
--- with an active paused DAP session opens the eval hover. CursorMoved
--- resets the timer.
 local AUTO_TRIGGER_FILETYPES = { python = true, go = true, java = true }
 local function reset_idle_timer()
   if _eval_state.idle_timer then
@@ -332,7 +293,6 @@ vim.api.nvim_create_autocmd({ "CursorMoved", "BufEnter", "InsertEnter", "WinEnte
     if not AUTO_TRIGGER_FILETYPES[vim.bo.filetype] then
       return
     end
-    -- Preserve lazy-loading: don't force-load nvim-dap until something else has.
     if not package.loaded["dap"] then
       return
     end
@@ -356,8 +316,6 @@ vim.api.nvim_create_autocmd({ "CursorMoved", "BufEnter", "InsertEnter", "WinEnte
   end,
 })
 
--- Buffer-local <localleader>y on REPL buffers to yank the stringified value
--- of the last-evaluated expression.
 vim.api.nvim_create_autocmd("FileType", {
   group = _idle_group,
   pattern = "dap-repl",
@@ -369,12 +327,6 @@ vim.api.nvim_create_autocmd("FileType", {
 })
 
 return {
-  --- Contribute custom icons to dap-ui via opts merging. Calling dapui.setup() ourselves
-  --- (we used to do this inside nvim-dap's config) trips E565 "Not allowed to change
-  --- text or change window" because LazyVim's extras.dap.core spec ALSO calls
-  --- dapui.setup, and dapui's second-pass cleanup does nvim_buf_delete which is
-  --- textlock-restricted during Lazy's config phase. Letting Lazy merge opts means
-  --- dapui.setup runs exactly once with our overrides folded in.
   {
     "rcarriga/nvim-dap-ui",
     optional = true,
@@ -473,14 +425,6 @@ return {
       end,
       desc = "Debug: Eval expression in REPL split",
     },
-    --- Show the debuggee's output. nvim-dap spawns the adapter (dlv) as a server
-    --- executable and pipes its stdout/stderr to ~/.cache/nvim/dap-<type>-stdout.log
-    --- and -stderr.log (see nvim-dap session.lua:spawn_server_executable). Delve
-    --- forks the debuggee under those same fds, so program logs land there — they
-    --- are NOT routed through DAP `output` events, so dap-ui's `console` element
-    --- stays empty for delve-based sessions. Tailing the files in a terminal
-    --- shows them live regardless of adapter behavior. Works equally well for
-    --- a binary launch (machine-manager) and a DAP test keymap.
     {
       "<leader>dl",
       function()
@@ -494,8 +438,6 @@ return {
         local stdout = cache .. "/dap-" .. typ .. "-stdout.log"
         local stderr = cache .. "/dap-" .. typ .. "-stderr.log"
 
-        --- Wipe stale tail buffers from a prior invocation; otherwise pressing
-        --- <leader>dl in a long-lived session would stack tail processes.
         for _, b in ipairs(vim.api.nvim_list_bufs()) do
           local name = vim.api.nvim_buf_get_name(b)
           if name:match("dap%-stdout$") or name:match("dap%-stderr$") then
@@ -503,12 +445,6 @@ return {
           end
         end
 
-        --- One bottom split, two listed terminal buffers. We materialize stderr in
-        --- a temporary :vsplit so :terminal can attach its job, then :close that
-        --- split — the buffer survives in the bufferlist (bufhidden=hide keeps the
-        --- tail process alive without a visible window). Result: stdout is shown
-        --- in the bottom split; stderr is in the buffer list and reachable via
-        --- LazyVim's L/H (next/prev buffer) just like any other buffer.
         vim.cmd("botright 15split")
         vim.cmd("terminal tail -n 200 -F " .. vim.fn.shellescape(stdout))
         vim.bo.bufhidden = "hide"
@@ -529,17 +465,10 @@ return {
     local dap = require("dap")
     local dapui = require("dapui")
 
-    -- Don't auto-open the dap-ui on session start; <leader>dt opens it on demand.
-    -- Explicit nil clears LazyVim's extras.dap.core listener (loaded earlier as a
-    -- dependency); leaving the auto-close listeners so an open UI cleans up cleanly
-    -- when a session ends.
     dap.listeners.after.event_initialized["dapui_config"] = nil
     dap.listeners.before.event_terminated["dapui_config"] = dapui.close
     dap.listeners.before.event_exited["dapui_config"] = dapui.close
 
-    -- nvim-dap-virtual-text is declared with enabled=false in the deps; skip its setup here
-
-    -- Enhanced DAP signs with better debugging visibility
     vim.fn.sign_define(
       "DapBreakpoint",
       { text = "●", texthl = "DapBreakpoint", linehl = "DapBreakpointLine", numhl = "DapBreakpointNum" }
@@ -562,18 +491,17 @@ return {
       { text = "❌", texthl = "DapException", linehl = "DapExceptionLine", numhl = "DapExceptionNum" }
     )
 
-    -- Define custom highlight groups for debugging
-    vim.api.nvim_set_hl(0, "DapBreakpoint", { fg = "#d8a657" }) -- Gruvbox yellow
-    vim.api.nvim_set_hl(0, "DapBreakpointLine", { bg = "#3c3110" }) -- Subtle yellow background
+    vim.api.nvim_set_hl(0, "DapBreakpoint", { fg = "#d8a657" })
+    vim.api.nvim_set_hl(0, "DapBreakpointLine", { bg = "#3c3110" })
     vim.api.nvim_set_hl(0, "DapBreakpointNum", { fg = "#d8a657" })
-    vim.api.nvim_set_hl(0, "DapBreakpointCondition", { fg = "#fabd2f" }) -- Brighter yellow for conditions
-    vim.api.nvim_set_hl(0, "DapStopped", { fg = "#7daea3" }) -- Gruvbox blue
-    vim.api.nvim_set_hl(0, "DapStoppedLine", { bg = "#1f2c2e" }) -- Blue background for current line
+    vim.api.nvim_set_hl(0, "DapBreakpointCondition", { fg = "#fabd2f" })
+    vim.api.nvim_set_hl(0, "DapStopped", { fg = "#7daea3" })
+    vim.api.nvim_set_hl(0, "DapStoppedLine", { bg = "#1f2c2e" })
     vim.api.nvim_set_hl(0, "DapStoppedNum", { fg = "#7daea3", bold = true })
-    vim.api.nvim_set_hl(0, "DapLogPoint", { fg = "#89b482" }) -- Gruvbox teal
-    vim.api.nvim_set_hl(0, "DapBreakpointRejected", { fg = "#928374" }) -- Gruvbox gray
-    vim.api.nvim_set_hl(0, "DapException", { fg = "#ea6962" }) -- Gruvbox red
-    vim.api.nvim_set_hl(0, "DapExceptionLine", { bg = "#3d1f1f" }) -- Red background for exceptions
+    vim.api.nvim_set_hl(0, "DapLogPoint", { fg = "#89b482" })
+    vim.api.nvim_set_hl(0, "DapBreakpointRejected", { fg = "#928374" })
+    vim.api.nvim_set_hl(0, "DapException", { fg = "#ea6962" })
+    vim.api.nvim_set_hl(0, "DapExceptionLine", { bg = "#3d1f1f" })
     vim.api.nvim_set_hl(0, "DapExceptionNum", { fg = "#ea6962", bold = true })
   end,
   },

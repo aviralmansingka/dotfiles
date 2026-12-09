@@ -3,22 +3,19 @@ set -e -u -o pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_tuicr-common.sh"
 
-# Configuration - override via environment variables
-TUICR_PANE_DIRECTION="${TUICR_PANE_DIRECTION:-stacked}"  # down or right or stacked
+TUICR_PANE_DIRECTION="${TUICR_PANE_DIRECTION:-stacked}"
 ZELLIJ_BIN="${ZELLIJ_BIN:-zellij}"
 
-# Backward-compat: map old tmux-style position to zellij direction
 case "${TUICR_PANE_POSITION:-}" in
   top|bottom) TUICR_PANE_DIRECTION="down" ;;
   left|right) TUICR_PANE_DIRECTION="right" ;;
   stacked) TUICR_PANE_DIRECTION="stacked" ;;
 esac
 
-# Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
-NC='\033[0m' # No Color
+NC='\033[0m'
 
 log_info() {
   echo -e "${GREEN}[tuicr]${NC} $*"
@@ -88,7 +85,6 @@ launch_tuicr_pane() {
   shift
   local tuicr_args=("$@")
 
-  # Validate direction
   case "$TUICR_PANE_DIRECTION" in
     down|right|stacked) ;;
     *)
@@ -100,12 +96,10 @@ launch_tuicr_pane() {
   log_info "Launching tuicr in $TUICR_PANE_DIRECTION-split pane"
   log_info "Directory: $target_dir"
 
-  # FIFO for blocking until tuicr exits (zellij has no wait-for primitive)
   local fifo
   fifo=$(mktemp -u "/tmp/tuicr-fifo.XXXXXX")
   mkfifo "$fifo"
 
-  # Optional --stdout capture
   local output_file=""
   local tuicr_cmd
   tuicr_cmd="$(command -v tuicr)$(tuicr_quote_args "${tuicr_args[@]+"${tuicr_args[@]}"}")"
@@ -120,8 +114,6 @@ launch_tuicr_pane() {
     log_warn "tuicr --stdout not supported, output will be copied to clipboard"
   fi
 
-  # Spawn tuicr in a new zellij pane. --close-on-exit cleans up the pane when
-  # tuicr quits; the trailing FIFO write unblocks the wrapper.
   zellij_args=("--close-on-exit" "--name" "tuicr")
 
   if [[ "$TUICR_PANE_DIRECTION" == "stacked" ]]; then
@@ -130,9 +122,6 @@ launch_tuicr_pane() {
     zellij_args+=("--direction" "$TUICR_PANE_DIRECTION")
   fi
 
-  # bash, not sh: $tuicr_cmd carries bash's printf %q quoting, which can emit
-  # non-POSIX $'...' forms that dash (the default /bin/sh on many Linux
-  # distros) does not understand.
   zellij_args+=(-- bash -c "$tuicr_cmd; echo done > '$fifo'")
 
   "$ZELLIJ_BIN" run\
@@ -142,7 +131,6 @@ launch_tuicr_pane() {
   log_info "tuicr is running in a $TUICR_PANE_DIRECTION pane"
   log_info "Waiting for tuicr to exit..."
 
-  # Block until the spawned command writes to the FIFO
   read -r _ < "$fifo"
   rm -f "$fifo"
 
@@ -152,28 +140,23 @@ launch_tuicr_pane() {
 }
 
 main() {
-  # Handle help
   if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
     usage
     exit 0
   fi
 
-  # Check for tuicr
   if ! check_tuicr; then
     exit 1
   fi
 
-  # Determine target directory, then split off any pass-through tuicr args
   tuicr_parse_args "$@"
   local target_dir="$TUICR_TARGET_DIR"
-  target_dir=$(cd "$target_dir" && pwd)  # Get absolute path
+  target_dir=$(cd "$target_dir" && pwd)
 
-  # Verify it's a git or jj repo
   if ! check_repo "$target_dir"; then
     exit 1
   fi
 
-  # Check if we're in zellij
   if ! check_zellij; then
     log_error "Not running inside zellij!"
     echo ""
@@ -187,7 +170,6 @@ main() {
     exit 1
   fi
 
-  # Launch tuicr in a split pane
   launch_tuicr_pane "$target_dir" "${TUICR_PASSTHROUGH_ARGS[@]+"${TUICR_PASSTHROUGH_ARGS[@]}"}"
 }
 

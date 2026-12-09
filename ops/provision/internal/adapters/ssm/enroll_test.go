@@ -15,10 +15,6 @@ import (
 
 func approvedPolicy() domain.AuthKeyPolicy { return domain.ApprovedAuthKeyPolicy() }
 
-// TestEnrollmentStoresOneSecureParameterDeletesItAndJoins is the happy path: the
-// host's bootstrap sentinel is awaited first, one key is minted, it is stored at
-// <prefix>/<host>/<nonce>, one command delivers it, the node joins the approved
-// tag, and the parameter is deleted again.
 func TestEnrollmentStoresOneSecureParameterDeletesItAndJoins(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -33,19 +29,15 @@ func TestEnrollmentStoresOneSecureParameterDeletesItAndJoins(t *testing.T) {
 		t.Fatalf("tailnet tag = %q, want %q", result.TailnetTag, domain.ApprovedTailnetTag)
 	}
 
-	// One readiness wait, before anything else: the gate is the host's sentinel and
-	// not the SSM agent's ping status.
 	if f.bootstrap.calls != 1 {
 		t.Fatalf("bootstrap waits = %d, want 1", f.bootstrap.calls)
 	}
-	// One key, minted once, with the approved policy.
 	if f.minter.MintCount() != 1 {
 		t.Fatalf("mints = %d, want 1", f.minter.MintCount())
 	}
 	if got := f.minter.Requests()[0].Tag; got != domain.ApprovedTailnetTag {
 		t.Fatalf("mint tag = %q, want %q", got, domain.ApprovedTailnetTag)
 	}
-	// One parameter, at the path the instance role is scoped to.
 	if len(f.params.puts) != 1 {
 		t.Fatalf("parameter writes = %d, want 1", len(f.params.puts))
 	}
@@ -55,7 +47,6 @@ func TestEnrollmentStoresOneSecureParameterDeletesItAndJoins(t *testing.T) {
 	if got := f.params.values[0]; got != fakeAuthKey {
 		t.Fatalf("parameter value is not the minted key")
 	}
-	// One command, delivered by instance id, carrying the path and not the key.
 	if len(f.host.requests) != 1 {
 		t.Fatalf("run commands = %d, want 1", len(f.host.requests))
 	}
@@ -71,16 +62,11 @@ func TestEnrollmentStoresOneSecureParameterDeletesItAndJoins(t *testing.T) {
 			t.Fatalf("host command is missing %q", required)
 		}
 	}
-	// And the parameter is gone again.
 	if len(f.params.deletes) != 1 || f.params.deletes[0] != parameterPath {
 		t.Fatalf("parameter deletions = %v, want exactly %q", f.params.deletes, parameterPath)
 	}
 }
 
-// TestEnrollmentKeyNeverAppearsInParametersCommentsOrOutput is the reason the
-// handoff goes through Parameter Store at all: SSM command history keeps the
-// command parameters, the comment, and the invocation output, so none of them may
-// contain the key.
 func TestEnrollmentKeyNeverAppearsInParametersCommentsOrOutput(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -99,18 +85,15 @@ func TestEnrollmentKeyNeverAppearsInParametersCommentsOrOutput(t *testing.T) {
 			t.Fatalf("command %d does not carry the parameter path, so history would hold nothing useful", i)
 		}
 	}
-	// The host's own AWS CLI argv is the other place a value could leak.
 	if strings.Contains(f.host.awsArgv, fakeAuthKey) {
 		t.Fatalf("the host's aws argv carries the key: %q", f.host.awsArgv)
 	}
-	// The host prints no key: what the worker receives as output is node status.
 	if strings.Contains(f.host.hostStdout, fakeAuthKey) {
 		t.Fatalf("the host printed the key on stdout")
 	}
 	if strings.Contains(f.host.hostStderr, fakeAuthKey) {
 		t.Fatalf("the host printed the key on stderr")
 	}
-	// Nor do the service's own logs.
 	for _, line := range f.logger.Lines() {
 		if strings.Contains(line, fakeAuthKey) {
 			t.Fatalf("a log line carries the key: %q", line)
@@ -118,12 +101,8 @@ func TestEnrollmentKeyNeverAppearsInParametersCommentsOrOutput(t *testing.T) {
 	}
 }
 
-// TestParameterIsDeletedOnSuccessAndOnFailure covers both cleanup paths. A
-// parameter that outlived a failed attempt would be a live credential sitting in
-// Parameter Store with nothing left to use it.
 func TestParameterIsDeletedOnSuccessAndOnFailure(t *testing.T) {
 	t.Parallel()
-	// A failed join: the host script exits non-zero and reports failure.
 	t.Run("join failure", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
@@ -140,7 +119,6 @@ func TestParameterIsDeletedOnSuccessAndOnFailure(t *testing.T) {
 		}
 	})
 
-	// A transport failure after the parameter exists.
 	t.Run("transport failure", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
@@ -153,7 +131,6 @@ func TestParameterIsDeletedOnSuccessAndOnFailure(t *testing.T) {
 		}
 	})
 
-	// A failure while interpreting the answer, after the command ran.
 	t.Run("unreadable answer", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
@@ -169,8 +146,6 @@ func TestParameterIsDeletedOnSuccessAndOnFailure(t *testing.T) {
 	})
 }
 
-// TestDeletionFailureAfterSuccessFailsTheEnrollment: a parameter that cannot be
-// deleted is a live credential, so the attempt must not be reported as a success.
 func TestDeletionFailureAfterSuccessFailsTheEnrollment(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -184,10 +159,6 @@ func TestDeletionFailureAfterSuccessFailsTheEnrollment(t *testing.T) {
 	}
 }
 
-// TestEnrollmentAbortsBeforeMintingWhenTheBootstrapNeverFinishes is the
-// fail-closed rule: no completion sentinel means the host has no tools yet, so
-// nothing is minted, nothing is stored, and no command is attempted. The live run
-// of 2026-11-30 delivered a key here and the host answered `aws: not found`.
 func TestEnrollmentAbortsBeforeMintingWhenTheBootstrapNeverFinishes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -220,7 +191,6 @@ func TestEnrollmentAbortsBeforeMintingWhenTheBootstrapNeverFinishes(t *testing.T
 	if len(f.host.requests) != 0 {
 		t.Fatalf("run commands = %d, want 0: a host still in cloud-init cannot run one", len(f.host.requests))
 	}
-	// The job layer reports it as a permanent failure, not something to retry.
 	jobErr := application.SanitizeError(err)
 	if jobErr.Retryable {
 		t.Fatal("an unfinished bootstrap must be a non-retryable job failure")
@@ -233,9 +203,6 @@ func TestEnrollmentAbortsBeforeMintingWhenTheBootstrapNeverFinishes(t *testing.T
 	}
 }
 
-// TestHostScriptWritesAPrivateKeyFileAndRemovesIt runs the built program for real
-// against fake aws and tailscale binaries: the file the join reads is 0600, holds
-// exactly the minted key, and is gone when the command returns.
 func TestHostScriptWritesAPrivateKeyFileAndRemovesIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -251,7 +218,6 @@ func TestHostScriptWritesAPrivateKeyFileAndRemovesIt(t *testing.T) {
 	if !f.host.keyRemoved {
 		t.Fatalf("key file still present at %s after the command", f.host.keyPath)
 	}
-	// The join is what receives the key, as a file: reference.
 	if !strings.Contains(f.host.tailscaleArgv, "--auth-key=file:") {
 		t.Fatalf("the join did not get a file: reference: %q", f.host.tailscaleArgv)
 	}
@@ -260,13 +226,9 @@ func TestHostScriptWritesAPrivateKeyFileAndRemovesIt(t *testing.T) {
 	}
 }
 
-// TestHostScriptRemovesTheKeyFileWhenTheJoinFails proves the trap, not just the
-// happy path: a failed join must not leave a readable key behind.
 func TestHostScriptRemovesTheKeyFileWhenTheJoinFails(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	// Make the join fail by pointing the fake tailscale at a missing status file
-	// is not enough: replace the binary's `up` handler with a refusal.
 	writeFile(t, f.host.bin+"/tailscale", `#!/bin/sh
 case "$1" in
   up) exit 1 ;;
@@ -282,8 +244,6 @@ esac
 	}
 }
 
-// TestEnrollmentRefusesAReplyFromAnotherInstance: the correlation token is the
-// instance id, so an answer for a different host is never accepted.
 func TestEnrollmentRefusesAReplyFromAnotherInstance(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -296,8 +256,6 @@ func TestEnrollmentRefusesAReplyFromAnotherInstance(t *testing.T) {
 	}
 }
 
-// TestEnrollmentRefusesANodeThatJoinedWithAnotherTag: the tag is resolved
-// server-side, so a node reporting anything else is a failed enrollment.
 func TestEnrollmentRefusesANodeThatJoinedWithAnotherTag(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -312,8 +270,6 @@ func TestEnrollmentRefusesANodeThatJoinedWithAnotherTag(t *testing.T) {
 	}
 }
 
-// TestEnrollmentRejectsAnUnapprovedRequest covers the values interpolated into
-// the host program. Each one is refused before any I/O.
 func TestEnrollmentRejectsAnUnapprovedRequest(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -348,9 +304,6 @@ func TestEnrollmentRejectsAnUnapprovedRequest(t *testing.T) {
 	}
 }
 
-// TestHostScriptRefusesAParameterWithoutTheNonce is the replay guard: the command
-// names a parameter and a nonce, and the host refuses a path that does not carry
-// that nonce.
 func TestHostScriptRefusesAParameterWithoutTheNonce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -377,8 +330,6 @@ func TestHostScriptRefusesAParameterWithoutTheNonce(t *testing.T) {
 	}
 }
 
-// TestScriptRefusesValuesThatWouldNotStayOneShellWord covers the builder's own
-// validation, which runs even when a caller skips the enroller.
 func TestScriptRefusesValuesThatWouldNotStayOneShellWord(t *testing.T) {
 	t.Parallel()
 	base := ssm.ScriptOptions{
@@ -413,7 +364,6 @@ func TestScriptRefusesValuesThatWouldNotStayOneShellWord(t *testing.T) {
 	}
 }
 
-// TestNewEnrollerRequiresEveryCollaborator keeps a half-wired chain from starting.
 func TestNewEnrollerRequiresEveryCollaborator(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -446,8 +396,6 @@ func TestNewEnrollerRequiresEveryCollaborator(t *testing.T) {
 	}
 }
 
-// TestStubRefusesEnrollmentAndTheGates keeps the not-configured fallback honest:
-// it refuses, and it never reports a host as enrolled or ready.
 func TestStubRefusesEnrollmentAndTheAgentCheck(t *testing.T) {
 	t.Parallel()
 	stub := ssm.NewStub()

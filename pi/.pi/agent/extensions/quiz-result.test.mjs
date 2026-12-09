@@ -111,11 +111,9 @@ assert.equal(tooHard.details.status, "too-hard");
 assert.equal(tooHard.details.title, params.title);
 assert.equal(tooHard.details.dontKnow, undefined);
 assert.equal(tooHard.details.followUp, undefined);
-// too-hard never reveals the answer in its user-facing text.
 assert.doesNotMatch(tooHard.content[0].text, /First|Second|Correct:/);
 assert.match(tooHard.content[0].text, /Do not grade this as wrong or reveal the original answer/);
 
-// dontKnow: the user picks the ungraded Other row instead of guessing.
 const dontKnow = await quizTool.execute(
 	"dont-know-result",
 	params,
@@ -130,7 +128,6 @@ assert.deepEqual(dontKnow.details.answers, []);
 assert.match(dontKnow.content[0].text, /genuine knowledge gap, not a wrong guess/);
 assert.match(dontKnow.content[0].text, /Correct: 1\. First/);
 
-// cancelled: escape closes the quiz without an answer.
 const cancelled = await quizTool.execute(
 	"cancelled-result",
 	params,
@@ -142,8 +139,6 @@ assert.equal(cancelled.details.status, "cancelled");
 assert.deepEqual(cancelled.details.answers, []);
 assert.match(cancelled.content[0].text, /User cancelled the quiz/);
 
-// follow-up: guidance typed in follow-up mode (Tab x3) ends the quiz as its
-// own visible status.
 const followUp = await quizTool.execute(
 	"follow-up-result",
 	params,
@@ -156,7 +151,6 @@ assert.equal(followUp.details.followUp, "wait");
 assert.deepEqual(followUp.details.answers, []);
 assert.match(followUp.content[0].text, /User sent a follow-up instead of answering: wait/);
 
-// Every status renders a distinct, visible transcript row.
 const identityTheme = { fg: (_color, text) => text, bold: (text) => text };
 const render = (result) => quizTool.renderResult(result, {}, identityTheme).text;
 assert.match(render(answered), /Correct!/);
@@ -167,8 +161,6 @@ assert.doesNotMatch(render(dontKnow), /✗/, "dontKnow never shows a wrong mark"
 assert.match(render(cancelled), /User cancelled the quiz/);
 assert.match(render(followUp), /Follow-up: wait/);
 
-// The thinking phase sits between select and feedback: select-Enter opens it,
-// Enter submits the learner's optional reasoning, and the verdict comes after.
 const withThinking = await quizTool.execute(
 	"thinking-result",
 	params,
@@ -187,7 +179,6 @@ assert.equal(withThinking.details.thinking, "because");
 }
 assert.match(render(withThinking), /Thinking: because/);
 
-// Esc skips the thinking step: the answer still grades, with no thinking.
 const skippedThinking = await quizTool.execute(
 	"thinking-skipped",
 	params,
@@ -200,7 +191,6 @@ assert.equal(skippedThinking.details.thinking, undefined);
 assert.doesNotMatch(skippedThinking.content[0].text, /Thinking:/);
 assert.doesNotMatch(render(skippedThinking), /Thinking:/);
 
-// Multi-select takes the same thinking step before its verdict.
 const multiThinking = await quizTool.execute(
 	"thinking-multi",
 	{ ...params, multiSelect: true, correctAnswer: ["first"] },
@@ -212,8 +202,6 @@ assert.equal(multiThinking.details.status, "answered");
 assert.equal(multiThinking.details.thinking, "ok");
 assert.match(multiThinking.content[0].text, /Thinking: ok/);
 
-// renderResult fallbacks: no structured details at all, and older results
-// that predate details.options (marks come from the answers themselves).
 assert.equal(
 	render({ content: [{ type: "text", text: "plain text result" }] }),
 	"plain text result",
@@ -229,12 +217,10 @@ const legacy = render({
 		note: "kept for older sessions",
 	},
 });
-// Older results without details.options fall back to the selected answers.
 assert.match(legacy, /✗ 1\. First/);
 assert.match(legacy, /Incorrect/);
 assert.match(legacy, /Note: kept for older sessions/);
 
-// Guard paths — each returns a structured result without ever opening a UI.
 const bareCtx = { hasUI: true, ui: {} };
 const abortController = new AbortController();
 abortController.abort();
@@ -282,8 +268,6 @@ assert.equal(mismatch.details.status, "unavailable");
 assert.match(mismatch.details.message, /correctAnswer "nope" does not match any option value/);
 assert.match(mismatch.details.message, /"first", "second"/);
 
-// The harness sometimes delivers a multi-select correctAnswer array as a
-// JSON string — it must grade against the real option values either way.
 const stringified = await quizTool.execute(
 	"stringified-correct",
 	{ ...params, multiSelect: true, correctAnswer: '["first"]' },
@@ -294,8 +278,6 @@ const stringified = await quizTool.execute(
 assert.equal(stringified.details.status, "answered");
 assert.equal(stringified.details.correct, true);
 
-// The tool emits the true (post-shuffle) display order BEFORE the UI blocks,
-// and that early update never leaks the answer.
 {
 	const updates = [];
 	const shuffled = { ...params, shuffle: true };
@@ -318,9 +300,6 @@ assert.equal(stringified.details.correct, true);
 	assert.ok(!("explanation" in updates[0].details), "early update must not leak the explanation");
 }
 
-// renderCall: the streaming-time render must show the shape of the call
-// (title, question, option count, context files) but NEVER the answer or the
-// explanation — they would leak into the transcript before the user answers.
 {
 	const callView = quizTool.renderCall(
 		{

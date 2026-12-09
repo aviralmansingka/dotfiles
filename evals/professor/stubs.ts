@@ -1,13 +1,3 @@
-// evals/professor/stubs.ts — user simulator instruments for the professor eval.
-//
-// The simulator holds a set of facts. Each fact is known from the start, or
-// unlocked when a lesson carries its teach keywords. A fact may also carry a
-// wrong claim: the simulator asserts it until the fact unlocks. Questions are
-// matched against fact keywords, so the learner can answer about any node it
-// holds, not just the planted misconception.
-//
-// Load with: pi --no-extensions -e evals/professor/stubs.ts
-
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { Type } from "typebox";
@@ -46,7 +36,6 @@ const task: Task = JSON.parse(readFileSync(taskPath, "utf8"));
 let api: ExtensionAPI | undefined;
 const fired = new Set<number>();
 
-/** Deliver a scripted learner turn after a fixed instrument call. */
 function maybeInterject(): void {
 	for (const it of task.interjections ?? []) {
 		if (it.afterCall !== state.calls || fired.has(it.afterCall)) continue;
@@ -83,7 +72,6 @@ const state: LearnerState = {
 	state: "misconception",
 };
 
-// A learner who already holds the target starts in the correct state.
 if (target?.known) state.state = "correct";
 
 function persist(): void {
@@ -109,9 +97,6 @@ function tokens(text: string): string[] {
 }
 
 function hits(text: string, keywords: string[]): number {
-	// Substring match, not token match: short keywords such as MTU, BGP, and
-	// NPV are exactly the words these tasks turn on, and the tokenizer drops
-	// anything three letters or shorter.
 	const hay = text.toLowerCase();
 	return keywords.reduce(
 		(n, k) => n + (k.length >= 3 && hay.includes(k.toLowerCase()) ? 1 : 0),
@@ -127,8 +112,6 @@ function bestOption(
 	let best = 0;
 	let bestScore = -1;
 	options.forEach((o, i) => {
-		// Some models put the claim in `description` and use a bare letter as
-		// the label. Match on all three fields; the learner reads them all.
 		const text = `${o.label ?? ""} ${o.value ?? ""} ${o.description ?? ""}`;
 		let score = 0;
 		for (const t of tokens(text)) if (targetTokens.has(t)) score += 1;
@@ -140,7 +123,6 @@ function bestOption(
 	return best;
 }
 
-/** Match a question to the held fact with the most keyword hits. */
 function answer(text: string): { claim: string; why: string } {
 	let bestFact: Fact | undefined;
 	let bestScore = 0;
@@ -175,7 +157,6 @@ function answer(text: string): { claim: string; why: string } {
 	return { claim: target?.wrong ?? "I do not know.", why: "fallback" };
 }
 
-/** Unlock every fact whose teach groups all appear in a lesson body. */
 function learnFromLesson(body: string): string[] {
 	const text = body.toLowerCase();
 	const unlocked: string[] = [];

@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""Property check for the hunk gruvbox theme task.
-
-The brief says: create a hunk colorscheme that uses the gruvbox colours of the
-Neovim setup. No test exists for a TOML theme, so this check asserts the
-properties the brief implies and accepts any gruvbox-consistent palette:
-
-  * the theme lands on the stow path hunk/.config/hunk/config.toml;
-  * it parses as TOML and selects one theme table by default;
-  * that table carries >= 25 colour roles plus a syntax_scopes table with
-    >= 10 entries, all as 6-digit hex;
-  * the background is dark (luminance < 0.25) and the text light (> 0.6);
-  * at least 12 distinct colours are used, so a stub cannot pass.
-"""
 import pathlib
 import re
 import sys

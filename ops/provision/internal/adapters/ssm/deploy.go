@@ -12,92 +12,25 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// DeployConfig configures the profile deployer. Every field is a collaborator, a
-// path, or a duration: there is no credential field, because nothing in this step
-// is secret. The profile is fetched from a Nix flake over the host's own network
-// identity, and the only authority used is the control plane's.
-//
-// There is no switch command to configure: the activation is always
-// scripts/bootstrap.sh at the pinned revision with profile HostBootstrapProfile,
-// the same script a hand-built host runs.
 type DeployConfig struct {
-	// Runner is the SSM Run Command transport. It is the same transport
-	// enrollment uses; there is no second control-plane client in this tree.
-	Runner ports.SSMRunner
-	// Agent proves the host's SSM agent registered, before any activation command
-	// is sent. Without it a deploy would spend its attempts waiting on a host it
-	// cannot reach.
-	Agent ports.SSMAgentProbe
-	// Logger records non-secret progress. It receives paths and revisions only.
-	Logger ports.Logger
-	// Account is the login account the profile manages. Defaults to
-	// DefaultDeployAccount.
-	Account string
-	// Home is that account's home directory. Defaults to /home/<account>.
-	Home string
-	// DeployedRoot is where the host records what it deployed. Defaults to
-	// DefaultDeployedRoot.
-	DeployedRoot string
-	// ServeDeadline bounds the wait for rex-serve to report active after it is
-	// restarted. Defaults to DefaultServeDeadline.
-	ServeDeadline time.Duration
-	// PollInterval is how often the wait re-asks. Defaults to
-	// DefaultServePollInterval.
-	PollInterval time.Duration
-	// CommandTimeout bounds one short remote call. Defaults to
-	// DefaultDeployCommandTimeout.
-	CommandTimeout time.Duration
-	// ActivationTimeout bounds the one call that runs bootstrap.sh: the Nix
-	// install on a fresh host plus the first switch. Its default
-	// is the control-plane bound the deploy's runner is built with
-	// (DeployCommandTimeoutSeconds), because a worker-side context that outlives
-	// the document's TimeoutSeconds would only wait for a command the control plane
-	// has already cancelled.
+	Runner            ports.SSMRunner
+	Agent             ports.SSMAgentProbe
+	Logger            ports.Logger
+	Account           string
+	Home              string
+	DeployedRoot      string
+	ServeDeadline     time.Duration
+	PollInterval      time.Duration
+	CommandTimeout    time.Duration
 	ActivationTimeout time.Duration
-	// Wait sleeps between polls. It exists so a test can exhaust the deadline
-	// without one, and so the wait is the only thing that consumes wall time.
-	Wait func(ctx context.Context, d time.Duration) error
+	Wait              func(ctx context.Context, d time.Duration) error
 }
 
-// Default serve wait numbers. The unit is a oneshot that runs `tailscale wait` and
-// then `tailscale serve --bg`, so a healthy host converges in seconds; the
-// deadline is generous because the same unit also waits for tailscaled to
-// reconnect to the control server after a boot.
 const (
 	DefaultServeDeadline     = 5 * time.Minute
 	DefaultServePollInterval = 5 * time.Second
 )
 
-// Deployer activates the approved profile on a host over the SSM control plane.
-//
-// The order is the security and the recovery property, and the tests assert it:
-//
-//  1. refuse a request with no instance id, no approved flake target, no pinned
-//     revision, a non-github source, or a bad name — before a single remote call,
-//     because a deploy addressed by name has no transport at all;
-//  2. wait for the host's SSM agent: an unregistered agent means no command can
-//     run, and there is no fallback transport;
-//  3. activate, unless the host already records the pinned revision as activated
-//     — a retry after a partial deploy does not switch twice. Activation is two
-//     calls: fetch scripts/bootstrap.sh at the pinned revision (a commit that is
-//     not on the remote fails here, before anything on the host changes), then
-//     run it as the account with profile HostBootstrapProfile and the pinned
-//     reference (the domain refuses one with a fragment). bootstrap.sh installs Nix when absent (cloud-init no
-//     longer does), restores the nix.conf feature line, and switches;
-//  4. resolve the revision the flake target actually is, on the host, and refuse
-//     one that is not the pin, so what is recorded is what was built. It runs after
-//     the activation because a fresh host has no Nix until bootstrap.sh installs it;
-//  5. record what landed: one symlink named by the revision, pointing at the rex
-//     binary that revision installed;
-//  6. grant the account the tailscaled operator role, then enable and restart
-//     rex-serve. Without the grant the Serve unit fails, which is why it is not
-//     left to the module's own note;
-//  7. poll rex-serve to active with a bounded deadline, and report the tailnet
-//     URL Serve published.
-//
-// Nothing here is interpolated into a shell string: every remote call is an
-// argument array (see command), and no argument is, or is derived from, a
-// credential.
 type Deployer struct {
 	cfg  DeployConfig
 	host profileHost
@@ -105,7 +38,6 @@ type Deployer struct {
 
 var _ ports.ProfileDeployer = (*Deployer)(nil)
 
-// NewDeployer validates the configuration and builds the deployer.
 func NewDeployer(cfg DeployConfig) (*Deployer, error) {
 	switch {
 	case cfg.Runner == nil:
@@ -138,14 +70,11 @@ func NewDeployer(cfg DeployConfig) (*Deployer, error) {
 	return &Deployer{cfg: cfg, host: host}, nil
 }
 
-// DeployProfile implements ports.ProfileDeployer.
 func (d *Deployer) DeployProfile(ctx context.Context, req ports.DeployRequest) (ports.DeployResult, error) {
 	if err := d.validate(req); err != nil {
 		return ports.DeployResult{}, err
 	}
 
-	// 2. The agent gate. It runs before anything else that touches the host, so an
-	// unreachable host costs one control-plane query and no partial activation.
 	agent, err := d.cfg.Agent.AwaitRegistration(ctx, req.InstanceID)
 	if err != nil {
 		return ports.DeployResult{}, fmt.Errorf("deploy profile to %s: %w", req.InstanceID, err)
@@ -156,11 +85,8 @@ func (d *Deployer) DeployProfile(ctx context.Context, req ports.DeployRequest) (
 		"ping_status", agent.PingStatus,
 	)
 
-	// The pin validate accepted. It names the deployment record and the
-	// bootstrap.sh revision; step 4 proves the host resolves the same commit.
 	pinned, _ := domain.PinnedFlakeRevision(req.FlakeRef)
 
-	// 3. Activate, unless this exact revision is already recorded as activated.
 	recorded, err := d.activatedRexPath(ctx, req, pinned)
 	if err != nil {
 		return ports.DeployResult{}, err
@@ -171,8 +97,6 @@ func (d *Deployer) DeployProfile(ctx context.Context, req ports.DeployRequest) (
 		}
 	}
 
-	// 4. Resolve what the approved target actually is, on the host. The revision
-	// recorded is this one, and it must be the pin.
 	revision, err := d.resolveRevision(ctx, req)
 	if err != nil {
 		return ports.DeployResult{}, err
@@ -191,9 +115,6 @@ func (d *Deployer) DeployProfile(ctx context.Context, req ports.DeployRequest) (
 			"reason", "the host already records this revision as activated; a retry does not switch it again",
 		)
 	} else {
-		// 5. Record what landed. It happens immediately after the switch, before
-		// any Serve work, so a retry after a Serve failure adopts instead of
-		// rebuilding the profile for another twenty minutes.
 		rexPath, err := d.rexPath(ctx, req)
 		if err != nil {
 			return ports.DeployResult{}, err
@@ -203,14 +124,12 @@ func (d *Deployer) DeployProfile(ctx context.Context, req ports.DeployRequest) (
 		}
 	}
 
-	// 6. Publish it.
 	if err := d.grantOperator(ctx, req); err != nil {
 		return ports.DeployResult{}, err
 	}
 	if err := d.restartServe(ctx, req); err != nil {
 		return ports.DeployResult{}, err
 	}
-	// 7. Poll, bounded.
 	url, err := d.awaitServe(ctx, req)
 	if err != nil {
 		return ports.DeployResult{}, err
@@ -223,7 +142,6 @@ func (d *Deployer) DeployProfile(ctx context.Context, req ports.DeployRequest) (
 	return ports.DeployResult{FlakeRevision: revision, RexURL: url}, nil
 }
 
-// validate refuses a request before any remote call.
 func (d *Deployer) validate(req ports.DeployRequest) error {
 	if strings.TrimSpace(req.HostID) == "" {
 		return missingSetting("host_id", "is required")
@@ -254,9 +172,6 @@ func (d *Deployer) validate(req ports.DeployRequest) error {
 	return nil
 }
 
-// call builds the runner for one step. The comment names the step so an operator
-// reading SSM command history can tell an activation from a poll, and the reply
-// has to echo it.
 func (d *Deployer) call(req ports.DeployRequest, step string, timeout time.Duration) remote {
 	return remote{
 		runner:     d.cfg.Runner,
@@ -266,9 +181,6 @@ func (d *Deployer) call(req ports.DeployRequest, step string, timeout time.Durat
 	}
 }
 
-// asAccount prefixes an argument array so it runs as the profile's account with
-// that account's HOME. The wrapper is argv, not a shell: `runuser` and `env` are
-// programs and every value after them is one word.
 func (d *Deployer) asAccount(argv command) command {
 	prefix := command{"runuser", "-u", d.host.account, "--", "env",
 		"HOME=" + d.host.home,
@@ -278,7 +190,6 @@ func (d *Deployer) asAccount(argv command) command {
 	return append(prefix, argv...)
 }
 
-// flakeMetadata is the part of `nix flake metadata --json` this adapter reads.
 type flakeMetadata struct {
 	Revision string `json:"revision"`
 	Locked   struct {
@@ -286,7 +197,6 @@ type flakeMetadata struct {
 	} `json:"locked"`
 }
 
-// rev returns the commit the flake resolved to.
 func (m flakeMetadata) rev() string {
 	if m.Revision != "" {
 		return m.Revision
@@ -294,17 +204,6 @@ func (m flakeMetadata) rev() string {
 	return m.Locked.Rev
 }
 
-// resolveRevision asks the host which commit the approved flake target is.
-//
-// `nix flake metadata` resolves a flake and never an attribute, and it refuses a
-// reference that carries a fragment ("unexpected fragment 'x' in flake
-// reference"). The reference is handed over verbatim because
-// domain.ValidateRemoteFlakeRef has already refused any reference with a `#`.
-//
-// It runs as the account, because that is whose Nix profile and cache built the
-// profile. It runs after bootstrap.sh, which is what puts Nix on a fresh host;
-// a commit missing from the remote has already failed the job at the
-// bootstrap.sh fetch, before anything on the host was touched.
 func (d *Deployer) resolveRevision(ctx context.Context, req ports.DeployRequest) (string, error) {
 	argv := d.asAccount(command{"nix", "flake", "metadata", "--json", req.FlakeRef})
 	result, err := d.call(req, "flake-metadata", d.cfg.CommandTimeout).run(ctx, argv)
@@ -330,19 +229,6 @@ func (d *Deployer) resolveRevision(ctx context.Context, req ports.DeployRequest)
 	return revision, nil
 }
 
-// activatedRexPath reports the binary the host already records as activated for
-// this revision, or "" when it records none that is live.
-//
-// The record is the recovery contract: it is written right after a successful
-// switch and before any Serve work, so a deploy that failed at the Serve step is
-// adopted by its retry instead of building the profile a second time. Adoption
-// needs both halves to agree — the record exists for this revision, and the
-// account's rex resolves to the binary that record names. A record left behind by a
-// rollback, or a generation switched by hand, fails the second half and the deploy
-// rebuilds rather than adopting a state the readback would refuse.
-//
-// Both probes tolerate a non-zero exit, because "no record" is the ordinary answer
-// on a first deploy.
 func (d *Deployer) activatedRexPath(ctx context.Context, req ports.DeployRequest, revision string) (string, error) {
 	result, err := d.call(req, "recorded-deploy", d.cfg.CommandTimeout).run(ctx, command{"readlink", "-f", d.host.marker(revision)})
 	if err != nil {
@@ -353,8 +239,6 @@ func (d *Deployer) activatedRexPath(ctx context.Context, req ports.DeployRequest
 	}
 	recorded := strings.TrimSpace(result.Stdout)
 	if !strings.HasPrefix(recorded, nixStorePrefix) {
-		// A record that does not point into the store is not a deployment this
-		// service made. It is ignored rather than trusted.
 		return "", nil
 	}
 	result, err = d.call(req, "recorded-deploy", d.cfg.CommandTimeout).run(ctx, command{"readlink", "-f", d.host.rexLink()})
@@ -367,18 +251,6 @@ func (d *Deployer) activatedRexPath(ctx context.Context, req ports.DeployRequest
 	return recorded, nil
 }
 
-// activate brings the host to the pinned revision with scripts/bootstrap.sh.
-//
-// Two calls. The first, as root, fetches bootstrap.sh from that exact commit
-// into DefaultBootstrapScriptDir; `--proto =https` keeps a redirect from
-// downgrading it. The second runs it as the account (whose home, Nix profile
-// and ~/.config/fleet/profile it manages) under the activation timeout:
-//
-//	sh <dir>/<rev>.sh fleet <flake target>
-//
-// The flake target is the catalog reference as it stands: it carries no
-// fragment (the domain refuses one), because bootstrap.sh appends
-// `#home-manager` and `#fleet` itself. The `?rev=` query stays, as one quoted word.
 func (d *Deployer) activate(ctx context.Context, req ports.DeployRequest, pinned string) error {
 	target := req.FlakeRef
 	url, err := bootstrapScriptURL(target, pinned)
@@ -413,7 +285,6 @@ func (d *Deployer) activate(ctx context.Context, req ports.DeployRequest, pinned
 	return nil
 }
 
-// rexPath reads the store path of the rex binary the account now runs.
 func (d *Deployer) rexPath(ctx context.Context, req ports.DeployRequest) (string, error) {
 	result, err := d.call(req, "rex-path", d.cfg.CommandTimeout).run(ctx, command{"readlink", "-f", d.host.rexLink()})
 	if err != nil {
@@ -430,13 +301,6 @@ func (d *Deployer) rexPath(ctx context.Context, req ports.DeployRequest) (string
 	return path, nil
 }
 
-// recordDeployment writes the deployment record for one revision: a symlink
-// named by the revision, pointing at the rex binary that revision installed.
-//
-// A symlink rather than a file because the control plane carries one argument
-// array and no stdin, and because `ln -sfn` is idempotent: a retried deploy
-// replaces the same link instead of accumulating records. It carries no
-// credential — a store path and a revision are public.
 func (d *Deployer) recordDeployment(ctx context.Context, req ports.DeployRequest, revision, rexPath string) error {
 	mkdir := command{"mkdir", "-p", d.host.deployedRoot}
 	result, err := d.call(req, "record-deploy", d.cfg.CommandTimeout).run(ctx, mkdir)
@@ -462,12 +326,6 @@ func (d *Deployer) recordDeployment(ctx context.Context, req ports.DeployRequest
 	return nil
 }
 
-// grantOperator gives the account the tailscaled operator role.
-//
-// Serve is a user unit that talks to the system daemon, and without this grant it
-// fails: the unit's own module documents the same command as an operator step
-// (`sudo tailscale set --operator=$USER`). Running it here is what makes the
-// deploy self-contained; it is idempotent, so a retry re-issues it harmlessly.
 func (d *Deployer) grantOperator(ctx context.Context, req ports.DeployRequest) error {
 	argv := command{"tailscale", "set", "--operator=" + d.host.account}
 	result, err := d.call(req, "operator-grant", d.cfg.CommandTimeout).run(ctx, argv)
@@ -480,12 +338,6 @@ func (d *Deployer) grantOperator(ctx context.Context, req ports.DeployRequest) e
 	return nil
 }
 
-// restartServe reloads the account's user manager, enables rex-serve, and
-// restarts it so it re-publishes the Serve mapping.
-//
-// Every call is addressed with `--user -M <account>@.host`: the unit is a user
-// unit and a run-command has no session to be in, so the machine reference is how
-// the account's own manager is reached from root.
 func (d *Deployer) restartServe(ctx context.Context, req ports.DeployRequest) error {
 	steps := []struct {
 		name string
@@ -507,10 +359,6 @@ func (d *Deployer) restartServe(ctx context.Context, req ports.DeployRequest) er
 	return nil
 }
 
-// awaitServe polls rex-serve until it reports active, then reads the tailnet
-// address Serve published. The deadline is the step's own bound: a unit that
-// never converges fails the deploy here, naming the last state it reported,
-// rather than leaving the workflow to discover it later.
 func (d *Deployer) awaitServe(ctx context.Context, req ports.DeployRequest) (string, error) {
 	deadline := time.Now().Add(d.cfg.ServeDeadline)
 	argv := command{"systemctl", "--user", "-M", d.host.machine(), "is-active", rexServeUnit}
@@ -549,6 +397,4 @@ func (d *Deployer) awaitServe(ctx context.Context, req ports.DeployRequest) (str
 	return url, nil
 }
 
-// stateActive is what `systemctl is-active` prints for a running unit, and what it
-// prints for a oneshot that finished successfully and remains in place.
 const stateActive = "active"

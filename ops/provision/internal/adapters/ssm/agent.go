@@ -12,34 +12,19 @@ import (
 )
 
 const (
-	// DefaultAgentTimeout is how long an enrollment waits for a host's SSM agent
-	// to register. A first boot installs packages and starts the daemon, so the
-	// window is minutes, not seconds; a host that has not registered by then has
-	// failed, and the attempt aborts instead of waiting forever.
 	DefaultAgentTimeout = 4 * time.Minute
 
-	// DefaultAgentPollInterval is how often the control plane is asked.
 	DefaultAgentPollInterval = 5 * time.Second
 
-	// agentStatusOnline is the control-plane ping status of a reachable agent.
 	agentStatusOnline = "Online"
 )
 
-// AgentProbeConfig configures the agent check.
 type AgentProbeConfig struct {
-	Client ClientConfig
-	// Timeout bounds the wait. Defaults to DefaultAgentTimeout.
-	Timeout time.Duration
-	// PollInterval is the query interval. Defaults to DefaultAgentPollInterval.
+	Client       ClientConfig
+	Timeout      time.Duration
 	PollInterval time.Duration
 }
 
-// AgentProbe reports whether an instance's SSM agent has registered with the
-// control plane.
-//
-// This is the gate in front of enrollment: Run Command cannot reach an unregistered
-// agent, and there is no fallback transport, so the attempt must fail before
-// anything is minted.
 type AgentProbe struct {
 	client       *Client
 	timeout      time.Duration
@@ -48,7 +33,6 @@ type AgentProbe struct {
 
 var _ ports.SSMAgentProbe = (*AgentProbe)(nil)
 
-// NewAgentProbe validates the configuration and builds the probe.
 func NewAgentProbe(cfg AgentProbeConfig) (*AgentProbe, error) {
 	client, err := NewClient(cfg.Client)
 	if err != nil {
@@ -68,9 +52,6 @@ func NewAgentProbe(cfg AgentProbeConfig) (*AgentProbe, error) {
 	return &AgentProbe{client: client, timeout: timeout, pollInterval: interval}, nil
 }
 
-// describeInstanceInformation is the part of the reply this adapter reads: one
-// record per instance, and only the fields that answer "has it registered, and
-// when did it last report".
 type describeInstanceInformation struct {
 	InstanceInformationList []struct {
 		InstanceID   string `json:"InstanceId"`
@@ -79,11 +60,6 @@ type describeInstanceInformation struct {
 	} `json:"InstanceInformationList"`
 }
 
-// AwaitRegistration polls the control plane until the agent reports Online, and
-// refuses to wait forever. The returned error wraps
-// domain.AgentNotRegisteredError, which the job layer reports as a non-retryable
-// failure: a host whose agent never registered is not enrolled, and this service
-// does not reach for SSH to rescue it.
 func (p *AgentProbe) AwaitRegistration(ctx context.Context, instanceID string) (ports.SSMAgentStatus, error) {
 	if err := domain.ValidateInstanceID(instanceID); err != nil {
 		return ports.SSMAgentStatus{}, err
@@ -117,9 +93,6 @@ func (p *AgentProbe) AwaitRegistration(ctx context.Context, instanceID string) (
 	})
 }
 
-// query asks the control plane once. An instance the control plane has never seen
-// is a "not yet", not an error: that is exactly what a host a few seconds old
-// looks like.
 func (p *AgentProbe) query(ctx context.Context, instanceID string) (ports.SSMAgentStatus, error) {
 	result, err := p.client.run(ctx,
 		"ssm", "describe-instance-information",
@@ -134,8 +107,6 @@ func (p *AgentProbe) query(ctx context.Context, instanceID string) (ports.SSMAge
 		return ports.SSMAgentStatus{}, fmt.Errorf("ssm: describe-instance-information reply is not JSON: %w", err)
 	}
 	for _, info := range decoded.InstanceInformationList {
-		// Only a record for this instance counts. The filter asks for one id, and
-		// the check makes a reply that ignores the filter harmless.
 		if info.InstanceID != instanceID {
 			continue
 		}
@@ -152,7 +123,6 @@ func (p *AgentProbe) query(ctx context.Context, instanceID string) (ports.SSMAge
 	return ports.SSMAgentStatus{InstanceID: instanceID}, nil
 }
 
-// waitFor pauses for d or until the context ends, whichever comes first.
 func waitFor(ctx context.Context, d time.Duration) error {
 	timer := time.NewTimer(d)
 	defer timer.Stop()

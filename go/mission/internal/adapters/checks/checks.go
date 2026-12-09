@@ -1,12 +1,3 @@
-// Package checks is the mission checks as this machine runs them.
-//
-// It owns the two facts a check run cannot learn from the ledger: the
-// fingerprint of an attempt's checkout, and the presets that start a process —
-// go-test and cmd: — with their two-minute deadline, 1 MiB output cap, and
-// process-group kill. The core owns the run itself: the order, the before and
-// after fingerprint bracket, and the record. The verdicts, the summaries, and
-// the log bytes are this package's, because they are the facts about a process
-// that ran here.
 package checks
 
 import (
@@ -28,18 +19,10 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-// Runner is the mission.Checker adapter. It holds no state: every run reads the
-// checkout it is given.
 type Runner struct{}
 
-// New returns the checker the mission core runs on this host.
 func New() *Runner { return &Runner{} }
 
-// Fingerprint completes one snapshot of an attempt's input. The artifact facts
-// arrive already read, so reading the result stays with the ledger; this adds
-// the repository facts and the hash over both. A checkout that cannot be
-// fingerprinted is not an error here: it is RepoErr on the snapshot, and the
-// check that needs it turns inconclusive, which is what the ledger records.
 func (r *Runner) Fingerprint(a mission.Attempt, st mission.Step, snap mission.Snapshot) (mission.Snapshot, error) {
 	value := snap.ArtifactHash
 	if snap.ArtifactErr != nil {
@@ -56,9 +39,6 @@ func (r *Runner) Fingerprint(a mission.Attempt, st mission.Step, snap mission.Sn
 		}
 	}
 	if goTestDeclared || cmdDeclared {
-		// A cmd: check binds to the same repository fingerprint as go-test, so a
-		// change to the checkout invalidates its evidence too. Only go-test owns
-		// RepoErr; a cmd: check runs in any checkout it is given.
 		h, e := repositoryHash(a.Cwd)
 		if goTestDeclared {
 			snap.RepoErr = e
@@ -72,9 +52,6 @@ func (r *Runner) Fingerprint(a mission.Attempt, st mission.Step, snap mission.Sn
 	return snap, nil
 }
 
-// Run executes one process preset in the attempt checkout. A name this adapter
-// does not own is an error, not a verdict: the core judges the pure presets and
-// the mission definition refuses a name nothing can run.
 func (r *Runner) Run(name, cwd string, snap mission.Snapshot) (mission.CheckResult, []byte, error) {
 	res := mission.CheckResult{Check: name, Version: "1"}
 	switch {
@@ -90,9 +67,6 @@ func (r *Runner) Run(name, cwd string, snap mission.Snapshot) (mission.CheckResu
 	return res, nil, fmt.Errorf("unknown check %q", name)
 }
 
-// moduleRoot finds the one Go module inside an attempt checkout. The go-test
-// fingerprint and the test run both scope to it: a file outside the module, such
-// as a stow symlink elsewhere in the checkout, cannot block the check.
 func moduleRoot(cwd string) (string, error) {
 	var found []string
 	e := filepath.WalkDir(cwd, func(p string, d fs.DirEntry, err error) error {
@@ -194,10 +168,6 @@ func repositoryHash(cwd string) (string, error) {
 	return mission.Digest(tree.Bytes()), nil
 }
 
-// cappedOutput keeps the first 1 MiB a check writes. The buffer is a field, not
-// an embedded bytes.Buffer: embedding would promote ReadFrom, and io.Copy, which
-// os/exec uses for a pipe, prefers a ReaderFrom destination over Write, which
-// bypasses the cap.
 type cappedOutput struct {
 	buf       bytes.Buffer
 	truncated bool
@@ -217,10 +187,8 @@ func (b *cappedOutput) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// checkRun reports what one check process did: the facts every check turns into
-// a verdict.
 type checkRun struct {
-	exit      int // process exit code; meaningful only when exited is true
+	exit      int
 	exited    bool
 	err       error
 	deadline  bool
@@ -229,9 +197,6 @@ type checkRun struct {
 	log       []byte
 }
 
-// runGrouped runs one required check in the attempt checkout under the shared
-// two-minute deadline, 1 MiB output cap, and process-group kill. go-test and
-// cmd: checks both come through here, so neither can drift from that contract.
 func runGrouped(cwd string, env []string, command ...string) checkRun {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -280,9 +245,6 @@ func (v checkRun) passedSummary(summary string) string {
 	return summary
 }
 
-// goTestCheck judges one go-test preset: the module under the checkout is found
-// first, then the snapshot's repository failure decides, exactly as the ledger
-// recorded it before the port existed.
 func goTestCheck(cwd string, snap mission.Snapshot) (string, string, []byte) {
 	module, e := moduleRoot(cwd)
 	if snap.RepoErr != nil {
@@ -304,9 +266,6 @@ func goTestCheck(cwd string, snap mission.Snapshot) (string, string, []byte) {
 	return "passed", v.passedSummary("go test ./... passed"), v.log
 }
 
-// cmdCheck runs a cmd: check's body through sh -c in the attempt checkout. It
-// reports the same verdicts as go-test: passed on exit 0, failed with the exit
-// code in the summary, and inconclusive when the deadline stops the process.
 func cmdCheck(name, cwd string) (string, string, []byte) {
 	body := strings.TrimSpace(strings.TrimPrefix(name, mission.CmdCheckPrefix))
 	v := runGrouped(cwd, nil, "sh", "-c", body)

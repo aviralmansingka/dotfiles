@@ -1,9 +1,3 @@
--- Override sidekick.cli.ui.select.format so the cwd column is right-aligned
--- against the picker's right edge instead of left-aligned at a fixed column.
--- Implemented by emitting the cwd chunks as a virt_text extmark with
--- virt_text_pos = "right_align" (the same mechanism snacks' own formatters
--- use for right-aligned severity/git fields).
-
 local M = {}
 
 local function build_left_chunks(state, picker, sw, Config)
@@ -48,7 +42,7 @@ end
 
 local function build_right_virt(state, picker)
   local Snacks = require("snacks")
-  local item = setmetatable({}, state) --[[@as snacks.picker.Item]]
+  local item = setmetatable({}, state)
   item.file = state.session.cwd
   item.dir = true
   local chunks = Snacks.picker.format.filename(item, picker)

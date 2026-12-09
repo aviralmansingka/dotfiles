@@ -7,31 +7,14 @@ import (
 	"strings"
 )
 
-// SecretBundleHostPlaceholder is the single placeholder an approved bundle
-// template may contain. The provisioning service replaces it with the host's
-// KV directory name, which is its role name (`fleet-host-<host id>`, see
-// HostKVDir), so the shipped profile names one mapping and every host derives
-// its own path from it.
 const SecretBundleHostPlaceholder = "{host}"
 
-// bundleHostPathPrefix is the only KV namespace a bundle template may point into:
-// the per-host tree. A template that names anything else is refused at
-// configuration load time, not at request time.
 const bundleHostPathPrefix = "bao:" + HostKVPathPrefix + SecretBundleHostPlaceholder + "/"
 
-// bundleNamePattern bounds a bundle name. It is a label, never a path.
 var bundleNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
-// SecretBundles is the approved per-host bundle mapping from config/profiles.yaml:
-// a bundle name to a KV path template such as
-// `bao:secret/data/hosts/{host}/canary`. It holds references only; no value has a
-// place here, and a shared literal path is refused because the host component is
-// the placeholder.
 type SecretBundles map[string]string
 
-// validateSecretBundleTemplate enforces the per-host shape of one bundle. The
-// rules are deliberately narrow: one placeholder, in the host position, under the
-// hosts tree, with a non-empty tail of safe characters.
 func validateSecretBundleTemplate(name, template string) error {
 	if !bundleNamePattern.MatchString(name) {
 		return fmt.Errorf("secret bundle name %q must match %s", name, bundleNamePattern)
@@ -64,9 +47,6 @@ func validateSecretBundleTemplate(name, template string) error {
 	return nil
 }
 
-// Render returns the concrete references for one host identity, sorted by bundle
-// name. Two hosts always render different references: the placeholder occupies
-// the host segment, which no profile can move.
 func (b SecretBundles) Render(hostID string) ([]string, error) {
 	roleName, err := HostRoleName(hostID)
 	if err != nil {
@@ -92,7 +72,6 @@ func (b SecretBundles) Render(hostID string) ([]string, error) {
 	return out, nil
 }
 
-// clone copies the mapping so a caller cannot mutate the catalog's copy.
 func (b SecretBundles) clone() SecretBundles {
 	if b == nil {
 		return nil

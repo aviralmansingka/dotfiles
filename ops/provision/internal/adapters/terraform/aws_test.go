@@ -17,32 +17,21 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// testPublicKey is inert public key material shaped like a real OpenSSH key. It
-// is not a key anybody owns.
 const testPublicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOfflinetestplaceholderonly0000000000 fleet-s02-test"
 
-// The owner-approved network the offline provider is configured with. These are
-// well-formed ids, not real resources, and no test resolves them against AWS.
 const (
 	testVPCID    = "vpc-0123456789abcdef0"
 	testSubnetID = "subnet-0123456789abcdef0"
 )
 
-// fakeTerraform is a CommandRunner that records every argv and simulates just
-// enough Terraform state to make create idempotent. It runs no process, opens no
-// network connection, and touches no AWS account.
 type fakeTerraform struct {
-	mu     sync.Mutex
-	calls  []terraform.Command
-	states map[string]string
-	// failures maps a subcommand name to the error it should return.
+	mu       sync.Mutex
+	calls    []terraform.Command
+	states   map[string]string
 	failures map[string]error
 	applies  int
 
-	// release, when set, holds every apply open until the test closes it, so a
-	// test can observe whether two applies overlap.
 	release <-chan struct{}
-	// started reports the host name of every apply that reached the release.
 	started chan<- string
 
 	applyActive int
@@ -101,7 +90,6 @@ func (f *fakeTerraform) Run(ctx context.Context, cmd terraform.Command) (terrafo
 		instanceID := f.states[cmd.Dir]
 		f.mu.Unlock()
 		if instanceID == "" {
-			// Matches a real `terraform output -json` against an empty state.
 			return terraform.Result{Stderr: "No outputs found"}, errors.New("exit status 1")
 		}
 		payload := map[string]any{
@@ -130,14 +118,12 @@ func (f *fakeTerraform) Run(ctx context.Context, cmd terraform.Command) (terrafo
 	}
 }
 
-// recorded returns a copy of every command the adapter ran.
 func (f *fakeTerraform) recorded() []terraform.Command {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]terraform.Command(nil), f.calls...)
 }
 
-// steps lists the subcommand of every recorded call, in order.
 func (f *fakeTerraform) steps() []string {
 	steps := make([]string, 0, len(f.calls))
 	for _, call := range f.calls {
@@ -148,7 +134,6 @@ func (f *fakeTerraform) steps() []string {
 	return steps
 }
 
-// call returns the nth recorded call for a subcommand.
 func (f *fakeTerraform) call(t *testing.T, step string, nth int) terraform.Command {
 	t.Helper()
 	seen := 0
@@ -165,7 +150,6 @@ func (f *fakeTerraform) call(t *testing.T, step string, nth int) terraform.Comma
 	return terraform.Command{}
 }
 
-// argValue returns the value of `-flag value` inside an argument array.
 func argValue(args []string, flag, key string) string {
 	for i := 0; i+1 < len(args); i++ {
 		if args[i] != flag {
@@ -193,8 +177,6 @@ func backendConfig(args []string, name string) string {
 	return ""
 }
 
-// offlineProvider builds a provider against a throwaway template root and run
-// directory, with a fake runner and the approved offline catalog.
 func offlineProvider(t *testing.T) (*terraform.AWS, *fakeTerraform, string) {
 	t.Helper()
 	runner := newFake()
@@ -285,9 +267,6 @@ func destroyRequest(name, resourceID string) ports.ProviderDestroyRequest {
 	}
 }
 
-// TestCreateHostRunsOneInstanceThroughOneStatePath is the S02 acceptance test in
-// its offline form: one request, one Terraform run, one state object, and the
-// approved shape from the catalog rather than from the request.
 func TestCreateHostRunsOneInstanceThroughOneStatePath(t *testing.T) {
 	t.Parallel()
 	provider, runner, runDir := offlineProvider(t)
@@ -351,7 +330,6 @@ func TestCreateHostRunsOneInstanceThroughOneStatePath(t *testing.T) {
 		}
 	}
 
-	// The template root is only read: the run directory holds the copies.
 	for _, name := range []string{"versions.tf", "main.tf", "cloud-init.yaml"} {
 		if _, err := os.Stat(filepath.Join(runDir, "rex-01", name)); err != nil {
 			t.Fatalf("per-host run directory is missing %s: %v", name, err)
@@ -362,9 +340,6 @@ func TestCreateHostRunsOneInstanceThroughOneStatePath(t *testing.T) {
 	}
 }
 
-// TestCreateHostReplayIsIdempotent proves a retried request cannot create a
-// second instance: the existing state object is returned, and no second apply
-// runs.
 func TestCreateHostReplayIsIdempotent(t *testing.T) {
 	t.Parallel()
 	provider, runner, _ := offlineProvider(t)
@@ -398,8 +373,6 @@ func TestCreateHostReplayIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestCreateHostRejectsUnknownSize keeps the size key server-side: an unapproved
-// name never reaches Terraform.
 func TestCreateHostRejectsUnknownSize(t *testing.T) {
 	t.Parallel()
 	provider, runner, _ := offlineProvider(t)
@@ -463,8 +436,6 @@ func TestCreateHostRejectsDivergentShape(t *testing.T) {
 	}
 }
 
-// TestCreateHostRejectsHostileHostName proves a name never becomes a path
-// segment or an argument: it fails validation before any process starts.
 func TestCreateHostRejectsHostileHostName(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"rex-01; rm -rf /", "../escape", "rex 01", "REX-01", "rex/01", ""} {
@@ -482,9 +453,6 @@ func TestCreateHostRejectsHostileHostName(t *testing.T) {
 	}
 }
 
-// TestTerraformArgumentsAreArrays asserts the shape of every invocation: an
-// executable and an argument array, one element per argument, no shell, and no
-// call outside the host's own run directory.
 func TestTerraformArgumentsAreArrays(t *testing.T) {
 	t.Parallel()
 	provider, runner, runDir := offlineProvider(t)
@@ -513,7 +481,6 @@ func TestTerraformArgumentsAreArrays(t *testing.T) {
 				t.Fatalf("%s argv element contains a line break: %q", call.Args[0], arg)
 			}
 		}
-		// Every `-var` is a separate argument from its value.
 		for i, arg := range call.Args {
 			if arg == "-var" && i+1 < len(call.Args) {
 				if !strings.Contains(call.Args[i+1], "=") {
@@ -527,9 +494,6 @@ func TestTerraformArgumentsAreArrays(t *testing.T) {
 	}
 }
 
-// TestDestroyHostTargetsOnlyThatHostsState is the destroy-isolation test: two
-// hosts exist, one is destroyed, and the destroy opens only its own state object
-// and only its own run directory.
 func TestDestroyHostTargetsOnlyThatHostsState(t *testing.T) {
 	t.Parallel()
 	provider, runner, runDir := offlineProvider(t)
@@ -544,7 +508,6 @@ func TestDestroyHostTargetsOnlyThatHostsState(t *testing.T) {
 		t.Fatalf("destroy rex-07: %v", err)
 	}
 
-	// Three inits: two creates and one destroy. The destroy's is the last.
 	destroyInit := runner.call(t, "init", 2)
 	if got, want := backendConfig(destroyInit.Args, "key"), "fleet-hosts/rex-07/terraform.tfstate"; got != want {
 		t.Fatalf("destroy opened state key %q, want %q", got, want)
@@ -563,7 +526,6 @@ func TestDestroyHostTargetsOnlyThatHostsState(t *testing.T) {
 		t.Fatalf("destroy host_name = %q, want rex-07", got)
 	}
 
-	// The sibling's state object is untouched.
 	runner.mu.Lock()
 	sibling := runner.states[filepath.Join(runDir, "rex-08")]
 	destroyed := runner.states[filepath.Join(runDir, "rex-07")]
@@ -609,9 +571,6 @@ func TestDestroyHostIsIdempotentWhenStateIsEmpty(t *testing.T) {
 	}
 }
 
-// TestOperationsSerializePerHost holds one apply open and starts a second create
-// for the same host: the second must wait, then replay the recorded instance
-// instead of applying again.
 func TestOperationsSerializePerHost(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{})
@@ -662,8 +621,6 @@ func TestOperationsSerializePerHost(t *testing.T) {
 	}
 }
 
-// TestOperationsRunInParallelForDifferentHosts proves the serialization is per
-// host, not global.
 func TestOperationsRunInParallelForDifferentHosts(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{})
@@ -764,7 +721,6 @@ func TestNewAWSRejectsPrivateKeyMaterial(t *testing.T) {
 		t.Fatal("NewAWS accepted private key material")
 	}
 
-	// A path that is not a .pub file is refused before it is even read.
 	base.SSHPublicKeyFile = filepath.Join(t.TempDir(), "id_ed25519")
 	if _, err := terraform.NewAWS(base); err == nil {
 		t.Fatal("NewAWS accepted a private-key-shaped file name")
@@ -781,9 +737,6 @@ func TestNewAWSRejectsPermissiveBootstrapCIDR(t *testing.T) {
 	if err := os.WriteFile(keyFile, []byte(testPublicKey+"\n"), 0o600); err != nil {
 		t.Fatalf("write key: %v", err)
 	}
-	// Both wildcard spellings, every mask wider than /8, an IPv6 network, and a
-	// value that is not a network at all. Empty is NOT in this list: it is the
-	// zero-ingress default, covered by TestNewAWSAcceptsEmptyBootstrapCIDR.
 	for _, cidr := range []string{"0.0.0.0/0", "::/0", "10.0.0.0/1", "0.0.0.0/7", "2001:db8::/64", "203.0.113.10/33", "not-a-cidr"} {
 		cidr := cidr
 		t.Run(cidr, func(t *testing.T) {
@@ -836,11 +789,6 @@ func TestNewAWSRejectsTemplateRootWithoutTerraform(t *testing.T) {
 	}
 }
 
-// TestNewAWSAcceptsEmptyBootstrapCIDR pins the zero-ingress default at the
-// adapter boundary: an empty bootstrap CIDR is accepted, and the variable is
-// still passed — as an empty value — so the root's dynamic ingress block gets an
-// empty list and emits no rule at all. Dropping the variable instead would fail
-// the apply, because every declared variable has to be supplied.
 func TestNewAWSAcceptsEmptyBootstrapCIDR(t *testing.T) {
 	t.Parallel()
 	runner := newFake()
@@ -896,7 +844,6 @@ func TestNewAWSAcceptsEmptyBootstrapCIDR(t *testing.T) {
 			t.Fatalf("apply argv carries an unexpected bootstrap CIDR %q", arg)
 		}
 	}
-	// Nothing invents a CIDR: no documentation range, no wildcard, no default.
 	for _, forbidden := range []string{"0.0.0.0/0", "::/0", "192.0.2.1/32"} {
 		if strings.Contains(fmt.Sprint(applyCall.Args), forbidden) {
 			t.Fatalf("apply argv contains %q for a zero-ingress host: %v", forbidden, applyCall.Args)
@@ -913,7 +860,6 @@ func containsArg(args []string, want string) bool {
 	return false
 }
 
-// statusRequest builds the read-only status request for one host.
 func statusRequest(name, resourceID string) ports.ProviderStatusRequest {
 	return ports.ProviderStatusRequest{
 		HostID:     "host-0001",
@@ -926,16 +872,11 @@ func statusRequest(name, resourceID string) ports.ProviderStatusRequest {
 	}
 }
 
-// TestStatusHostReadsOnlyThisHostsState proves the status operation is a read: it
-// opens this host's state object, runs no apply and no destroy, and answers with the
-// recorded identity.
 func TestStatusHostReadsOnlyThisHostsState(t *testing.T) {
 	t.Parallel()
 	provider, runner, _ := offlineProvider(t)
 	ctx := context.Background()
 
-	// A host that was never applied has no resource, and that is an answer, not an
-	// error.
 	absent, err := provider.StatusHost(ctx, statusRequest("rex-11", ""))
 	if err != nil {
 		t.Fatalf("StatusHost before create: %v", err)
@@ -948,7 +889,6 @@ func TestStatusHostReadsOnlyThisHostsState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateHost: %v", err)
 	}
-	// Everything after this index belongs to the status calls.
 	before := len(runner.recorded())
 
 	status, err := provider.StatusHost(ctx, statusRequest("rex-11", created.ResourceID))
@@ -972,7 +912,6 @@ func TestStatusHostReadsOnlyThisHostsState(t *testing.T) {
 			t.Fatalf("a status call ran %s, which is not read-only", call.Args[0])
 		}
 	}
-	// It opens exactly this host's state object and no other.
 	for _, call := range after {
 		if call.Args[0] != "init" {
 			continue
@@ -983,9 +922,6 @@ func TestStatusHostReadsOnlyThisHostsState(t *testing.T) {
 	}
 }
 
-// TestStatusHostRefusesAStateThatNamesAnotherInstance keeps the status operation from
-// reporting somebody else's machine as this host's resource: a teardown built on that
-// answer would destroy the wrong instance.
 func TestStatusHostRefusesAStateThatNamesAnotherInstance(t *testing.T) {
 	t.Parallel()
 	provider, _, _ := offlineProvider(t)
