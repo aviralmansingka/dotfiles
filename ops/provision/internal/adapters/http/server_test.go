@@ -15,7 +15,7 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/testsupport/fakes"
 )
 
-const validCreateBody = `{"provider":"aws","name":"canary-01","profile":"rex","region":"ap-south-1","size":"standard"}`
+const validCreateBody = `{"provider":"aws","name":"canary-01","profile":"rex","region":"us-east-1","size":"standard"}`
 
 const idemKey = "idem-key-0001"
 
@@ -284,20 +284,20 @@ func TestCreateRejectsArbitraryCommandsAndPaths(t *testing.T) {
 		key   string
 		body  string
 	}{
-		{"shell metacharacters in name", idemKey, `{"provider":"aws","name":"canary; rm -rf /","profile":"rex","region":"ap-south-1","size":"standard"}`},
-		{"subshell in name", idemKey, `{"provider":"aws","name":"canary-$(id)","profile":"rex","region":"ap-south-1","size":"standard"}`},
-		{"backticks in name", idemKey, `{"provider":"aws","name":"canary-` + "`id`" + `","profile":"rex","region":"ap-south-1","size":"standard"}`},
-		{"newline in name", idemKey, `{"provider":"aws","name":"canary\nreboot","profile":"rex","region":"ap-south-1","size":"standard"}`},
-		{"path as name", idemKey, `{"provider":"aws","name":"../../etc/passwd","profile":"rex","region":"ap-south-1","size":"standard"}`},
-		{"pipe in region", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"ap-south-1|tee /etc/passwd","size":"standard"}`},
-		{"ampersand in size", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"ap-south-1","size":"standard && reboot"}`},
-		{"command as profile", idemKey, `{"provider":"aws","name":"canary-01","profile":"/bin/sh","region":"ap-south-1","size":"standard"}`},
-		{"path as size", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"ap-south-1","size":"../../etc/passwd"}`},
-		{"unknown profile mapping", idemKey, `{"provider":"aws","name":"canary-01","profile":"ubuntu","region":"ap-south-1","size":"standard"}`},
-		{"unknown region mapping", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"us-east-1","size":"standard"}`},
-		{"unknown size mapping", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"ap-south-1","size":"xlarge"}`},
-		{"unknown provider mapping", idemKey, `{"provider":"gcp","name":"canary-01","profile":"rex","region":"ap-south-1","size":"standard"}`},
-		{"empty provider", idemKey, `{"name":"canary-01","profile":"rex","region":"ap-south-1","size":"standard"}`},
+		{"shell metacharacters in name", idemKey, `{"provider":"aws","name":"canary; rm -rf /","profile":"rex","region":"us-east-1","size":"standard"}`},
+		{"subshell in name", idemKey, `{"provider":"aws","name":"canary-$(id)","profile":"rex","region":"us-east-1","size":"standard"}`},
+		{"backticks in name", idemKey, `{"provider":"aws","name":"canary-` + "`id`" + `","profile":"rex","region":"us-east-1","size":"standard"}`},
+		{"newline in name", idemKey, `{"provider":"aws","name":"canary\nreboot","profile":"rex","region":"us-east-1","size":"standard"}`},
+		{"path as name", idemKey, `{"provider":"aws","name":"../../etc/passwd","profile":"rex","region":"us-east-1","size":"standard"}`},
+		{"pipe in region", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"us-east-1|tee /etc/passwd","size":"standard"}`},
+		{"ampersand in size", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"us-east-1","size":"standard && reboot"}`},
+		{"command as profile", idemKey, `{"provider":"aws","name":"canary-01","profile":"/bin/sh","region":"us-east-1","size":"standard"}`},
+		{"path as size", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"us-east-1","size":"../../etc/passwd"}`},
+		{"unknown profile mapping", idemKey, `{"provider":"aws","name":"canary-01","profile":"ubuntu","region":"us-east-1","size":"standard"}`},
+		{"unknown region mapping", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"ap-south-1","size":"standard"}`},
+		{"unknown size mapping", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"us-east-1","size":"xlarge"}`},
+		{"unknown provider mapping", idemKey, `{"provider":"gcp","name":"canary-01","profile":"rex","region":"us-east-1","size":"standard"}`},
+		{"empty provider", idemKey, `{"name":"canary-01","profile":"rex","region":"us-east-1","size":"standard"}`},
 		{"shell metacharacters in Idempotency-Key", "idem; rm -rf /", validCreateBody},
 		{"path in Idempotency-Key", "../../etc/passwd", validCreateBody},
 		{"subshell in Idempotency-Key", "idem-$(id)-0001", validCreateBody},
@@ -324,7 +324,7 @@ func TestCreateRejectsMalformedDocuments(t *testing.T) {
 		"not json",
 		validCreateBody + ` {"provider":"aws"}`,
 		`[]`,
-		`{"provider":42,"name":"canary-01","profile":"rex","region":"ap-south-1","size":"standard"}`,
+		`{"provider":42,"name":"canary-01","profile":"rex","region":"us-east-1","size":"standard"}`,
 		strings.Repeat("x", 17<<10),
 	}
 	for _, body := range bodies {

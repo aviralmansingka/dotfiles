@@ -120,7 +120,7 @@ The `ssh_public_key` var is still required on teardown because Terraform needs a
 | `github.tf` | GitHub secrets — not devbox-related |
 | `main.tf` | Hostinger VPS + S3 buckets — not devbox-related |
 | Hostinger/GitHub providers | No DNS or repo management needed |
-| AWS provider aliases | us-west-1, ap-south-1 not used by devbox |
+| AWS provider aliases | us-west-1 not used by devbox |
 
 ## terminal-browser
 

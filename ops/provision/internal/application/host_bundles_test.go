@@ -19,7 +19,7 @@ func TestCreateHostRendersTheApprovedBundlesForItsOwnHost(t *testing.T) {
 			Provider: string(domain.ProviderAWS),
 			Name:     "canary-01",
 			Profile:  "rex",
-			Region:   "ap-south-1",
+			Region:   "us-east-1",
 			Size:     "standard",
 		})
 	if err != nil {

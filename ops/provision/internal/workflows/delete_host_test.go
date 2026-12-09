@@ -160,14 +160,14 @@ func newDeleteFixture(t *testing.T) *deleteFixture {
 
 	resource, err := f.provider.CreateHost(ctx, ports.ProviderCreateRequest{
 		HostID: targetHost, Name: targetName, Provider: domain.ProviderAWS,
-		Profile: "rex", Region: "ap-south-1", Size: "standard",
+		Profile: "rex", Region: "us-east-1", Size: "standard",
 	})
 	if err != nil {
 		t.Fatalf("create resource for %s: %v", targetHost, err)
 	}
 	foreignResource, err := f.provider.CreateHost(ctx, ports.ProviderCreateRequest{
 		HostID: foreignHost, Name: foreignName, Provider: domain.ProviderAWS,
-		Profile: "rex", Region: "ap-south-1", Size: "standard",
+		Profile: "rex", Region: "us-east-1", Size: "standard",
 	})
 	if err != nil {
 		t.Fatalf("create resource for %s: %v", foreignHost, err)
@@ -193,7 +193,7 @@ func newDeleteFixture(t *testing.T) *deleteFixture {
 			Name:           host.name,
 			Provider:       domain.ProviderAWS,
 			Profile:        "rex",
-			Region:         "ap-south-1",
+			Region:         "us-east-1",
 			Size:           "standard",
 			InstanceType:   "t3.medium",
 			DiskGB:         40,

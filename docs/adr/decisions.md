@@ -614,7 +614,7 @@ Builds the AWS side: a dedicated VPC, locked-down ingress and egress, IMDSv2, a 
 
 #### Run fleet hosts in a dedicated, explicitly wired VPC
 
-**Context.** There is no default VPC in ap-south-1 (`VPCIdNotSpecified`), and a lookup could pick the wrong network.
+**Context.** A default-VPC lookup can be missing (`VPCIdNotSpecified`) or pick the wrong network.
 
 **Decision.** A separate network root creates a /16 fleet VPC with one public subnet, an internet gateway, no NAT, and fixed CIDRs once. It outputs `vpc_id` and `subnet_id`, which the host root requires as validated input. Neither root references a default VPC or the Mumbai VPC.
 
@@ -638,7 +638,7 @@ Builds the AWS side: a dedicated VPC, locked-down ingress and egress, IMDSv2, a 
 
 **Context.** Nothing should follow `AWS_DEFAULT_REGION` or an ambient profile.
 
-**Decision.** ap-south-1 is the only approved region, refused otherwise by config and adapter. The provider version is pinned exactly to the repo lock, and every resource names the single provider alias, with no default provider.
+**Decision.** us-east-1 is the only approved region, refused otherwise by config and adapter. The provider version is pinned exactly to the repo lock, and every resource names the single provider alias, with no default provider.
 
 **For agents.** Do not add a default provider block.
 
@@ -698,7 +698,7 @@ Builds the AWS side: a dedicated VPC, locked-down ingress and egress, IMDSv2, a 
 
 **Context.** A shared parameter store is only safe if one host cannot read another host's key.
 
-**Decision.** The role allows only `ssm:GetParameter` on `<prefix>/<this host>/*`, built from the account id; it has no Put or Delete. `kms:Decrypt` uses resource `*` but only with a `kms:ViaService` condition for SSM in ap-south-1. The prefix and parameter shape are domain constants, and a test binds the Terraform default to the Go constant.
+**Decision.** The role allows only `ssm:GetParameter` on `<prefix>/<this host>/*`, built from the account id; it has no Put or Delete. `kms:Decrypt` uses resource `*` but only with a `kms:ViaService` condition for SSM in us-east-1. The prefix and parameter shape are domain constants, and a test binds the Terraform default to the Go constant.
 
 **For agents.** Change the prefix only in both places; drift either breaks enrollment or widens the grant.
 
@@ -1160,7 +1160,7 @@ Fleet secrets live in git as sops files with machine-local age identities. Daemo
 
 **Context.** `sops-nix.service` runs `sops-install-secrets` as the login user. `/etc/ssh/ssh_host_ed25519_key` is 0600 root:root, so sops only warns that it cannot read it and then fails to decrypt.
 
-**Decision.** `sops.age.keyFile` is `~/.config/sops/age/keys.txt` on Linux hosts. That is sops' own default lookup, so interactive `sops`, `just secrets-edit`, `sops exec-env` and the activation share one identity. The file is mode 0400 or 0600. The comments disagree on how it is made: one says `ssh-to-age -private-key -i /etc/ssh/ssh_host_ed25519_key`, which keeps the existing recipient; `.sops.yaml` says `age-keygen -o`, with host-key-derived recipients retired.
+**Decision.** `sops.age.keyFile` is `~/.config/sops/age/keys.txt` on Linux hosts. That is sops' own default lookup, so interactive `sops`, `just secrets-edit`, `sops exec-env` and the activation share one identity. The file is mode 0400 or 0600. Each host mints its own identity with `age-keygen -o`; host-key-derived recipients (`ssh-to-age`) are retired (see `docs/secrets.md`, Runbook 1).
 
 **Rejected.** `sshKeyPaths`, which cannot work for a Home-Manager-managed host.
 

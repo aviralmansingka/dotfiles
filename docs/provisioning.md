@@ -889,7 +889,7 @@ curl -sS -X POST "$FLEET_API/v1/hosts" \
   -H "Authorization: Bearer $FLEET_TOKEN" \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: exercise-2026-11-25-canary-07" \
-  -d '{"name":"canary-07","profile":"rex","region":"ap-south-1","size":"standard",
+  -d '{"name":"canary-07","profile":"rex","region":"us-east-1","size":"standard",
        "secret_bundles":["canary"]}'
 # → 202 {"host_id":"host-7f3c1d9a4b2e6f8c0d1a3b5e","job_id":"create-host-7f3c1d9a4b2e6f8c0d1a3b5e"}
 
@@ -998,14 +998,14 @@ below is read-only and prints identifiers, never credentials.
 INSTANCE=$(curl -sS "$FLEET_API/v1/hosts/$HOST_ID" -H "Authorization: Bearer $FLEET_TOKEN" |
   jq -r '.resource_id')
 
-aws ec2 describe-instances --region ap-south-1 --instance-ids "$INSTANCE" \
+aws ec2 describe-instances --region us-east-1 --instance-ids "$INSTANCE" \
   --query 'Reservations[].Instances[].[InstanceId,State.Name]' --output table
 # A destroyed instance answers: An error occurred (InvalidInstanceID.NotFound).
 # That error is the pass condition; an instance in any state is a failed teardown.
 
 # The sweep that catches an orphan created by a retry: no fleet machine should carry
 # the retired name.
-aws ec2 describe-instances --region ap-south-1 \
+aws ec2 describe-instances --region us-east-1 \
   --filters 'Name=tag:Name,Values=fleet-canary-07' \
   --query 'Reservations[].Instances[].InstanceId' --output text
 # → empty
@@ -1099,19 +1099,19 @@ per size, and `internal/config` refuses a profiles file that disagrees with the
 flake.
 
 Order of magnitude for the one approved shape, `standard` = `t3.medium` with 40 GiB
-gp3, in `ap-south-1` at the time of writing, on-demand and before tax:
+gp3, in `us-east-1` at the time of writing, on-demand and before tax:
 
 | Item | Rate | Monthly (730 h) |
 | --- | --- | --- |
-| `t3.medium` on-demand compute | about $0.0456/hour | about $33 |
-| 40 GiB gp3 storage | about $0.0912/GB-month | about $3.65 |
+| `t3.medium` on-demand compute | about $0.0416/hour | about $30 |
+| 40 GiB gp3 storage | about $0.08/GB-month | about $3.20 |
 | Public IPv4 (default VPC assignment) | about $0.005/hour | about $3.65 |
-| Data transfer out | first 100 GB/month free, then about $0.12/GB | variable |
+| Data transfer out | first 100 GB/month free, then about $0.09/GB | variable |
 
 Treat these as planning numbers, not a quote: the rates are regional, they change,
 and a Savings Plan or a spot price would change them again. The point of writing them
 down is the multiplier the service controls — an idle fleet of ten `standard` hosts
-is roughly $400/month, and a teardown that half-finishes is money that keeps being
+is roughly $370/month, and a teardown that half-finishes is money that keeps being
 spent. That is why the destroy step runs even when an earlier cleanup step failed
 (§13 step 5) and why gate 12 exists.
 

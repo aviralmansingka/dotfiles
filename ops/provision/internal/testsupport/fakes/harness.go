@@ -66,7 +66,7 @@ func Catalog(t *testing.T) domain.Catalog {
 		Name:        "rex",
 		DisplayName: "Managed Rex host",
 		Provider:    domain.ProviderAWS,
-		Regions:     []string{"ap-south-1"},
+		Regions:     []string{"us-east-1"},
 		Sizes: map[string]domain.SizeSpec{
 			"standard": {Name: "standard", InstanceType: "t3.medium", DiskGB: 40},
 		},

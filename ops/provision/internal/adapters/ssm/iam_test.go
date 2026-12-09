@@ -20,7 +20,7 @@ func TestInstanceRoleReadsOnlyItsOwnEnrollmentPrefix(t *testing.T) {
 	t.Parallel()
 	document := readFile(t, shippedMainTF)
 
-	wantResource := "arn:aws:ssm:ap-south-1:${data.aws_caller_identity.current.account_id}:parameter${var.enrollment_parameter_prefix}/${var.host_name}/*"
+	wantResource := "arn:aws:ssm:us-east-1:${data.aws_caller_identity.current.account_id}:parameter${var.enrollment_parameter_prefix}/${var.host_name}/*"
 	if !strings.Contains(document, wantResource) {
 		t.Fatalf("main.tf does not scope the instance role to\n  %s", wantResource)
 	}
@@ -54,7 +54,7 @@ func TestInstanceRoleReadsOnlyItsOwnEnrollmentPrefix(t *testing.T) {
 		t.Fatalf("the kms:Decrypt statement is not the wildcard resource the via-service condition scopes:\n%s", decrypt)
 	}
 	if !strings.Contains(decrypt, `variable = "kms:ViaService"`) ||
-		!strings.Contains(decrypt, `values   = ["ssm.ap-south-1.amazonaws.com"]`) {
+		!strings.Contains(decrypt, `values   = ["ssm.us-east-1.amazonaws.com"]`) {
 		t.Fatalf("the kms:Decrypt statement does not pin the grant to the SSM service:\n%s", decrypt)
 	}
 	lists := regexp.MustCompile(`(?m)actions\s+=\s+\[([^\]]*)\]`).FindAllStringSubmatch(document, -1)

@@ -47,7 +47,7 @@ func driveTheContract(t *testing.T, contract provider.Contract) contractOutcome 
 		Name:         "canary-01",
 		Provider:     domain.ProviderAWS,
 		Profile:      "rex",
-		Region:       "ap-south-1",
+		Region:       "us-east-1",
 		Size:         "standard",
 		InstanceType: "t3.medium",
 		DiskGB:       40,
@@ -243,7 +243,7 @@ func TestAWSAdapterBootstrapAddressReportsAnUnknownHost(t *testing.T) {
 		HostID:  "host-0001",
 		Name:    "canary-01",
 		Profile: "rex",
-		Region:  "ap-south-1",
+		Region:  "us-east-1",
 		Size:    "standard",
 	})
 	if !errors.Is(err, provider.ErrNotRecorded) {

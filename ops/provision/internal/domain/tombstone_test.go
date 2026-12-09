@@ -75,7 +75,7 @@ func TestCompleteTeardownClearsInfrastructureDetail(t *testing.T) {
 		Name:           "canary-01",
 		Provider:       domain.ProviderAWS,
 		Profile:        "rex",
-		Region:         "ap-south-1",
+		Region:         "us-east-1",
 		Size:           "standard",
 		InstanceType:   "t3.medium",
 		DiskGB:         40,
