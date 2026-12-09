@@ -204,7 +204,7 @@ func TestBootstrapTokenNeverReachesArgvLogsStateOrJobRecords(t *testing.T) {
 		Name:          req.Name,
 		Provider:      domain.ProviderAWS,
 		Profile:       req.Profile,
-		Region:        "ap-south-1",
+		Region:        "us-east-1",
 		Size:          "standard",
 		InstanceType:  "t3.medium",
 		DiskGB:        40,

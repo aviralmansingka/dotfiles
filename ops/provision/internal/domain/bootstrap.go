@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const ApprovedAWSRegion = "ap-south-1"
+const ApprovedAWSRegion = "us-east-1"
 
 func ValidateAWSRegion(region string) error {
 	if region != ApprovedAWSRegion {

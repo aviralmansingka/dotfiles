@@ -25,7 +25,7 @@ limits:
 
 providers:
   aws:
-    region: ap-south-1
+    region: us-east-1
     credentials:
       kind: openbao_approle
       role_id_ref: bao:kv/homelab/provision/aws/role-id
@@ -57,7 +57,7 @@ enrollment:
     address: http://127.0.0.1:8200
     token_file: /etc/fleet-provision/openbao-token
   ssm:
-    region: ap-south-1
+    region: us-east-1
     parameter_prefix: /fleet/enroll
     host_key_path: /run/fleet-enroll.key
     binary: aws

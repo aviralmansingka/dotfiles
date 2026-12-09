@@ -13,7 +13,7 @@ func approvedProfile() domain.Profile {
 		Name:        "rex",
 		DisplayName: "Managed Rex host",
 		Provider:    domain.ProviderAWS,
-		Regions:     []string{"ap-south-1"},
+		Regions:     []string{"us-east-1"},
 		Sizes: map[string]domain.SizeSpec{
 			"standard": {Name: "standard", InstanceType: "t3.medium", DiskGB: 40},
 		},
@@ -99,7 +99,7 @@ func TestCatalogResolveRejectsClientSuppliedCommandsAndPaths(t *testing.T) {
 		t.Fatalf("NewCatalog: %v", err)
 	}
 	baseline := domain.CreateHostRequest{
-		Provider: "aws", Name: "canary-01", Profile: "rex", Region: "ap-south-1", Size: "standard",
+		Provider: "aws", Name: "canary-01", Profile: "rex", Region: "us-east-1", Size: "standard",
 	}
 	spec, err := catalog.Resolve(baseline)
 	if err != nil {
@@ -121,7 +121,7 @@ func TestCatalogResolveRejectsClientSuppliedCommandsAndPaths(t *testing.T) {
 		{"path as size", func(r *domain.CreateHostRequest) { r.Size = "../../etc/passwd" }},
 		{"path as profile", func(r *domain.CreateHostRequest) { r.Profile = "../../etc/shadow" }},
 		{"unknown profile", func(r *domain.CreateHostRequest) { r.Profile = "ubuntu" }},
-		{"unknown region", func(r *domain.CreateHostRequest) { r.Region = "us-east-1" }},
+		{"unknown region", func(r *domain.CreateHostRequest) { r.Region = "ap-south-1" }},
 		{"unknown size", func(r *domain.CreateHostRequest) { r.Size = "large" }},
 		{"unknown provider", func(r *domain.CreateHostRequest) { r.Provider = "gcp" }},
 		{"empty provider", func(r *domain.CreateHostRequest) { r.Provider = "" }},

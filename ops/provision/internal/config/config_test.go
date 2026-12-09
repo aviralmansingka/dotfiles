@@ -90,7 +90,7 @@ func TestProfilesFileRejectsHostileFlakeRef(t *testing.T) {
     display_name: Managed Rex host
     provider: aws
     regions:
-      - ap-south-1
+      - us-east-1
     sizes:
       standard:
         instance_type: t3.medium
@@ -118,7 +118,7 @@ func TestProfilesFileRejectsUnknownKeys(t *testing.T) {
   - name: rex
     provider: aws
     regions:
-      - ap-south-1
+      - us-east-1
     sizes:
       standard:
         instance_type: t3.medium
@@ -154,7 +154,7 @@ func TestServiceRejectsUnapprovedProviderPolicy(t *testing.T) {
 	}
 
 	cases := map[string]func(aws *config.Provider){
-		"unapproved region": func(aws *config.Provider) { aws.Region = "us-east-1" },
+		"unapproved region": func(aws *config.Provider) { aws.Region = "ap-south-1" },
 		"open bootstrap cidr": func(aws *config.Provider) {
 			aws.Bootstrap.SSHSourceCIDR = "0.0.0.0/0"
 		},
@@ -255,7 +255,7 @@ func TestProfilesFileRejectsASharedBundlePath(t *testing.T) {
   - name: rex
     provider: aws
     regions:
-      - ap-south-1
+      - us-east-1
     sizes:
       standard:
         instance_type: t3.medium

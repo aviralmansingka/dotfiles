@@ -19,7 +19,7 @@ locals {
 }
 
 data "aws_ami" "ubuntu" {
-  provider    = aws.ap_south_1
+  provider    = aws.us_east_1
   most_recent = true
   owners      = ["099720109477"]
 
@@ -45,7 +45,7 @@ data "aws_ami" "ubuntu" {
 }
 
 resource "aws_key_pair" "host" {
-  provider   = aws.ap_south_1
+  provider   = aws.us_east_1
   key_name   = local.name
   public_key = var.ssh_public_key
 
@@ -53,7 +53,7 @@ resource "aws_key_pair" "host" {
 }
 
 resource "aws_security_group" "host" {
-  provider    = aws.ap_south_1
+  provider    = aws.us_east_1
   name        = local.name
   description = "Fleet host ${var.host_name}: no ingress unless an approved bootstrap CIDR is set, HTTPS egress for Nix and SSM"
 
@@ -91,7 +91,7 @@ resource "aws_security_group" "host" {
 }
 
 data "aws_caller_identity" "current" {
-  provider = aws.ap_south_1
+  provider = aws.us_east_1
 }
 
 data "aws_iam_policy_document" "ec2_assume_role" {
@@ -107,7 +107,7 @@ data "aws_iam_policy_document" "ec2_assume_role" {
 }
 
 resource "aws_iam_role" "host" {
-  provider           = aws.ap_south_1
+  provider           = aws.us_east_1
   name               = local.name
   assume_role_policy = data.aws_iam_policy_document.ec2_assume_role.json
 
@@ -115,7 +115,7 @@ resource "aws_iam_role" "host" {
 }
 
 resource "aws_iam_role_policy_attachment" "host_ssm" {
-  provider   = aws.ap_south_1
+  provider   = aws.us_east_1
   role       = aws_iam_role.host.name
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
@@ -126,7 +126,7 @@ data "aws_iam_policy_document" "host_enroll" {
     effect = "Allow"
 
     actions   = ["ssm:GetParameter"]
-    resources = ["arn:aws:ssm:ap-south-1:${data.aws_caller_identity.current.account_id}:parameter${var.enrollment_parameter_prefix}/${var.host_name}/*"]
+    resources = ["arn:aws:ssm:us-east-1:${data.aws_caller_identity.current.account_id}:parameter${var.enrollment_parameter_prefix}/${var.host_name}/*"]
   }
 
   statement {
@@ -139,20 +139,20 @@ data "aws_iam_policy_document" "host_enroll" {
     condition {
       test     = "StringEquals"
       variable = "kms:ViaService"
-      values   = ["ssm.ap-south-1.amazonaws.com"]
+      values   = ["ssm.us-east-1.amazonaws.com"]
     }
   }
 }
 
 resource "aws_iam_role_policy" "host_enroll" {
-  provider = aws.ap_south_1
+  provider = aws.us_east_1
   name     = "${local.name}-enroll"
   role     = aws_iam_role.host.id
   policy   = data.aws_iam_policy_document.host_enroll.json
 }
 
 resource "aws_iam_instance_profile" "host" {
-  provider = aws.ap_south_1
+  provider = aws.us_east_1
   name     = local.name
   role     = aws_iam_role.host.name
 
@@ -160,7 +160,7 @@ resource "aws_iam_instance_profile" "host" {
 }
 
 resource "aws_instance" "host" {
-  provider = aws.ap_south_1
+  provider = aws.us_east_1
 
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.instance_type
@@ -206,7 +206,7 @@ output "private_ip" {
 
 output "region" {
   description = "Region every resource in this root lives in"
-  value       = "ap-south-1"
+  value       = "us-east-1"
 }
 
 output "vpc_id" {
@@ -231,7 +231,7 @@ output "state_key" {
 
 output "enrollment_parameter_scope" {
   description = "The only SSM parameter path this host's instance role can read"
-  value       = "arn:aws:ssm:ap-south-1:${data.aws_caller_identity.current.account_id}:parameter${var.enrollment_parameter_prefix}/${var.host_name}/*"
+  value       = "arn:aws:ssm:us-east-1:${data.aws_caller_identity.current.account_id}:parameter${var.enrollment_parameter_prefix}/${var.host_name}/*"
 }
 
 output "enrollment_kms_key_alias" {
