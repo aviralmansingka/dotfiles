@@ -468,7 +468,7 @@ local one = { "drop", values = 1 }
 local resumable = {
   codex = {
     run = { "codex", "resume", "--last" },
-    except = { "exec", "review", "login", "logout", "mcp", "apply", "completion" },
+    commands = { bare = { "codex" }, resumed = { "codex", "resume" } },
     flags = {
       ["--last"] = "drop",
       ["-m"] = one, ["--model"] = one,
@@ -486,8 +486,10 @@ local resumable = {
   },
   agy = {
     run = { "agy", "--continue" },
+    commands = { bare = { "agy" } },
     flags = {
       ["-c"] = "drop", ["--continue"] = "drop",
+      ["-i"] = one, ["--prompt-interactive"] = one,
       ["--conversation"] = one,
       ["--model"] = one, ["--mode"] = one, ["--effort"] = one,
       ["--agent"] = one, ["--project"] = one, ["--add-dir"] = one,
@@ -499,17 +501,12 @@ local resumable = {
 }
 
 for name, r in pairs(resumable) do
-  rex.set("resume.trust." .. name .. "-bare", {
-    command = { name },
-    flags = r.flags,
-    detect = true,
-    run = r.run,
-  })
-  rex.set("resume.trust." .. name .. "-args", {
-    command = { name, rex.match.any },
-    except = r.except,
-    flags = r.flags,
-    detect = true,
-    run = r.run,
-  })
+  for kind, command in pairs(r.commands) do
+    rex.set("resume.trust." .. name .. "-" .. kind, {
+      command = command,
+      flags = r.flags,
+      detect = true,
+      run = r.run,
+    })
+  end
 end
