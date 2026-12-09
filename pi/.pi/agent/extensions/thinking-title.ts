@@ -1,54 +1,11 @@
-/**
- * Thinking titles: a spinner while a thinking run streams, a compact
- * title once it closes.
- *
- * Pi renders each thinking run as Markdown when hideThinkingBlock is off,
- * and `registerMarkdownTransformer` runs before that render. So this
- * extension owns the row without touching pi's bundle: it survives every
- * `pi update`. Keep `hideThinkingBlock` OFF (settings default) — the
- * hidden path renders one global label shared by every row and cannot
- * show per-block titles.
- *
- * Render rules:
- * - streaming run, no title yet: animated spinner line (frame advances
- *   on every streamed delta re-render)
- * - closed run, 15 words or fewer: the thinking text itself, collapsed to
- *   one line (codex-style blocks are already titles)
- * - closed run, longer: a local heuristic title at once, then the
- *   model-written 10-15 word title replaces it when the nested call lands
- *   (never awaited inside the event handler, so streaming never stalls)
- *
- * Titles come from a pinned cheap model (fireworks deepseek-v4-flash) and
- * are cached by content hash. Any failure, offline run, or missing model
- * keeps the heuristic title. The transform is render-only: session
- * entries and model context keep the full thinking text.
- *
- * `/titles` toggles between title rows and full thinking text (pi's
- * built-in `/thinking` command controls the thinking level, so this one
- * keeps a distinct name).
- *
- * Hidden runs (Ctrl+T, or a click on a title row) set an empty label.
- * Pi 1.5.0 renders a run with an empty label as nothing at all, its
- * spacers included, so the row disappears. This extension requires pi
- * 1.5.0 or newer: an older release keeps the spacers and leaves blank
- * rows behind (#thinking-space). A visible label on 1.5.0 shows a bare
- * "✺ thinking" row for every hidden run — an extra bullet row with no
- * thinking text after it. Ctrl+T brings the title rows back.
- */
-
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-/** Pinned title model: cheap, fast, summarization-capable. */
 const TITLE_MODEL = { provider: "fireworks", id: "deepseek-v4-flash-0731" };
 
 const MAX_TITLE_WORDS = 15;
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const SPINNER_LABEL = "thinking";
 const SPINNER_FRAME_MS = 100;
-/**
- * Empty on purpose: pi 1.5.0 and newer render such a run as no row and no
- * spacer. A visible label leaves a bare bullet row on every hidden run.
- */
 const HIDDEN_ROW_LABEL = "";
 const GENERIC_TITLE = "reasoning through the request";
 const TITLE_TIMEOUT_MS = 8000;
@@ -70,14 +27,12 @@ export function collapseWhitespace(text: string): string {
 	return text.trim().replace(/\s+/g, " ");
 }
 
-/** Trim to at most `max` words on one line. */
 export function capWords(text: string, max: number): string {
 	const collapsed = collapseWhitespace(text);
 	const words = collapsed.split(" ");
 	return words.length <= max ? collapsed : words.slice(0, max).join(" ");
 }
 
-/** First sentence, without its terminator; the whole text if unterminated. */
 export function firstSentence(text: string): string {
 	const collapsed = collapseWhitespace(text);
 	const match = collapsed.match(/[^.!?]*[.!?]/);
@@ -85,13 +40,11 @@ export function firstSentence(text: string): string {
 	return sentence.replace(/[.!?]+$/, "").trim();
 }
 
-/** Deterministic fallback title: first sentence, capped. */
 export function heuristicTitle(text: string): string {
 	const capped = capWords(firstSentence(text) || GENERIC_TITLE, MAX_TITLE_WORDS);
 	return capped || GENERIC_TITLE;
 }
 
-/** Normalize a model answer into a bare title. */
 export function cleanModelTitle(raw: string): string {
 	let title = collapseWhitespace(raw ?? "");
 	title = title.replace(/^["'\u201C\u201D\u2018\u2019]+|["'\u201C\u201D\u2018\u2019]+$/g, "");
@@ -100,7 +53,6 @@ export function cleanModelTitle(raw: string): string {
 	return capWords(title, MAX_TITLE_WORDS);
 }
 
-/** Keep markdown metacharacters from restyling a one-line title. */
 export function escapeTitle(text: string): string {
 	return text.replace(/([\\`*_\[\]~#])/g, "\\$1");
 }
@@ -124,13 +76,11 @@ function spinnerLine(): string {
 
 export default function (pi: ExtensionAPI) {
 	const hiddenLabel = HIDDEN_ROW_LABEL;
-	/** content hash -> title. Survives branch switches: same text, same title. */
 	const titles = new Map<string, string>();
 	const inFlight = new Set<string>();
 	let showFullThinking = false;
 	let repaintTimer: ReturnType<typeof setTimeout> | undefined;
 
-	/** One rebuild+repaint per title batch: setHiddenThinkingLabel re-renders every message. */
 	const scheduleRepaint = (ctx: any) => {
 		if (repaintTimer) return;
 		repaintTimer = setTimeout(() => {
@@ -138,7 +88,6 @@ export default function (pi: ExtensionAPI) {
 			try {
 				ctx.ui.setHiddenThinkingLabel(hiddenLabel);
 			} catch {
-				/* headless stub or dead context: nothing to repaint */
 			}
 		}, REPAINT_COALESCE_MS);
 		repaintTimer.unref?.();
@@ -149,7 +98,7 @@ export default function (pi: ExtensionAPI) {
 		if (titles.has(key) || inFlight.has(key)) return;
 		const registry = ctx?.modelRegistry;
 		const model = registry?.find?.(TITLE_MODEL.provider, TITLE_MODEL.id);
-		if (!model || typeof registry?.complete !== "function") return; // heuristic stays
+		if (!model || typeof registry?.complete !== "function") return;
 		inFlight.add(key);
 		const timeout = new Promise<never>((_, reject) => {
 			const timer = setTimeout(() => reject(new Error("title call timed out")), TITLE_TIMEOUT_MS);
@@ -176,14 +125,12 @@ export default function (pi: ExtensionAPI) {
 				scheduleRepaint(ctx);
 			})
 			.catch(() => {
-				/* heuristic title stays */
 			})
 			.finally(() => {
 				inFlight.delete(key);
 			});
 	};
 
-	/** A run is closed when a non-thinking block follows it, or the message ended. */
 	const processAssistantMessage = (message: any, allRunsClosed: boolean, ctx: any) => {
 		if (!message || message.role !== "assistant" || !Array.isArray(message.content)) return;
 		const content = message.content;
@@ -205,7 +152,6 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	pi.on("session_start", (_event, ctx) => {
-		// Override pi's "Thinking..." default, so a hidden run leaves no row.
 		ctx.ui.setHiddenThinkingLabel(hiddenLabel);
 	});
 

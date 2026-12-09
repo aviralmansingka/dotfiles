@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# Sourced by the tuicr-wrapper-*.sh scripts. Not an entry point on its own.
 
-# Splits "$@" on the `[directory] [-- tuicr-args...]` convention every
-# wrapper shares. Sets TUICR_TARGET_DIR and the TUICR_PASSTHROUGH_ARGS array
-# instead of returning them, since a sourced function's positional
-# parameters are its own and can't shift the caller's.
 tuicr_parse_args() {
   TUICR_TARGET_DIR="."
   if [[ "${1:-}" != "--" && -n "${1:-}" ]]; then
@@ -17,9 +12,6 @@ tuicr_parse_args() {
   TUICR_PASSTHROUGH_ARGS=("$@")
 }
 
-# Prints each argument bash-%q-quoted with a leading space, e.g.
-# `tuicr_quote_args -w` prints " -w", so the caller can append the result
-# straight onto a command string: cmd="tuicr$(tuicr_quote_args "${args[@]}")"
 tuicr_quote_args() {
   local arg quoted
   for arg in "$@"; do
@@ -28,15 +20,10 @@ tuicr_quote_args() {
   done
 }
 
-# True if the installed tuicr accepts --stdout, which exports the review
-# straight to a file instead of prompting the human to save & copy on exit.
 tuicr_stdout_supported() {
   tuicr --help 2>&1 | grep -q -- '--stdout'
 }
 
-# Prints the review exported via --stdout, or points the caller at the
-# clipboard when --stdout capture wasn't used. Cleans up output_file either
-# way. Callers must define log_info before invoking this.
 tuicr_report_stdout_output() {
   local use_stdout="$1"
   local output_file="$2"

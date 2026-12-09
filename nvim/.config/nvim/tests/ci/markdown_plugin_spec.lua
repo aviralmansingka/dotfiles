@@ -1,26 +1,8 @@
--- lua/plugins/markdown.lua, dofile'd as a plain spec table (no lazy, no
--- bootstrap). Guards the markdown-layer wiring:
---   * the pure path helpers (starts_with / relative_to_vault /
---     is_active_todo_file) reached through the real keymap closures;
---   * the todo scan over a mktemp fixture tree (never ~/vault): legacy-log
---     and hidden prefixes stay excluded, habit-tracking sections stay
---     skipped, section labels land in the picker items;
---   * vim-pencil stays out of the config: the markdown ftplugin owns the
---     wrap, width, and guide options;
---   * the keys table (incl. <leader>mm) and the render-markdown wiring that
---     performs fence detection for auto-render.
---
--- Every scan runs against a tempdir vault (vim.fn.expand is stubbed before
--- dofile), every picker call hits a stubbed Snacks, and mmdflux absence is
--- forced through a stubbed executable — nothing touches $HOME or the
--- network.
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
 local H = dofile(vim.fs.dirname(here) .. "/harness.lua")
 local root = H.setup()
 
--- ── fixture tree under a tempdir home ──────────────────────────────────────
 local tmp = vim.fn.tempname() .. "-markdown-plugin"
 local fake_home = tmp .. "/home"
 local fake_vault = fake_home .. "/vault"
@@ -65,7 +47,6 @@ local function line_of(lines, needle)
   error("fixture line not found: " .. needle, 0)
 end
 
--- ── load the spec table with ~/ expansion pinned to the tempdir ────────────
 local real_expand = vim.fn.expand
 local restore_expand = H.replace(vim.fn, "expand", function(spec)
   if spec == "~/vault/" then
@@ -104,12 +85,10 @@ local restore_snacks = H.replace(_G, "Snacks", {
 })
 
 H.run("markdown_plugin_spec", function()
-  -- ── the spec table shape ────────────────────────────────────────────────
   local rm = entry("MeanderingProgrammer/render-markdown.nvim")
   H.truthy(rm, "the render-markdown entry exists")
   H.truthy(entry("mfussenegger/nvim-lint"), "the nvim-lint entry exists")
 
-  -- ── pure path helpers through the real <leader>ft closure ───────────────
   local ft = key_entry("<leader>ft")
   H.truthy(ft, "<leader>ft exists")
   local starts_with = H.upvalue(ft[2], "starts_with")
@@ -140,7 +119,6 @@ H.run("markdown_plugin_spec", function()
   H.eq(relative("/etc/hosts"), "/etc/hosts",
     "files outside home (and the vault) display as-is")
 
-  -- ── the todo scan over the fixture tree ─────────────────────────────────
   local files = get_active()
   local names = {}
   for _, f in ipairs(files) do
@@ -153,7 +131,6 @@ H.run("markdown_plugin_spec", function()
       "excluded prefixes never reach the scan: " .. banned)
   end
 
-  -- <leader>ft: picker items carry file:line [section] text
   captured_picker = nil
   ft[2]()
   H.truthy(captured_picker, "<leader>ft opens the Snacks picker")
@@ -188,7 +165,6 @@ H.run("markdown_plugin_spec", function()
   H.eq(milk_item.pos, { milk_line, 0 }, "a todo item carries its jump position")
   H.eq(milk_item.file, fake_vault .. "/active.md", "a todo item carries the vault path")
 
-  -- <leader>fT: the same scan with extracted tags
   local fT = key_entry("<leader>fT")
   captured_picker = nil
   fT[2]()
@@ -201,11 +177,9 @@ H.run("markdown_plugin_spec", function()
   H.truthy(tagged, "tagged todos list their tags in the display text")
   H.eq(tagged.tags, { "errand" }, "the tags field holds the extracted tag list")
 
-  -- ── no vim-pencil: the ftplugin owns the options ─────────────────────────
   H.eq(entry("preservim/vim-pencil"), nil,
     "vim-pencil is gone; after/ftplugin/markdown.lua owns wrap, width, and the guide")
 
-  -- ── keymap presence, incl. <leader>mm ────────────────────────────────────
   for _, lhs in ipairs({ "<leader>ft", "<leader>fT", "<leader>vf", "<leader>vt",
     "<leader>ot", "<leader>ob", "<leader>ol", "<leader>mm" }) do
     local k = key_entry(lhs)
@@ -215,12 +189,10 @@ H.run("markdown_plugin_spec", function()
   H.eq(key_entry("<leader>mm").desc, "Render mermaid fence (mmdflux ASCII)",
     "<leader>mm keeps its mermaid description")
 
-  -- <leader>mm only runs inside a markdown buffer
   local probe = vim.api.nvim_create_buf(false, true)
   vim.bo[probe].filetype = "markdown"
   vim.api.nvim_set_current_buf(probe)
 
-  -- <leader>mm routes to the real mermaid render_float (absent binary path)
   local mm_notify = {}
   local restore_notify = H.replace(vim, "notify", function(msg)
     mm_notify[#mm_notify + 1] = msg
@@ -234,8 +206,6 @@ H.run("markdown_plugin_spec", function()
   restore_executable()
   restore_notify()
 
-  -- ── init(): fence detection for auto-render + parser wiring ──────────────
-  -- only the markdown-layer wiring.
   rm.init()
 
   H.eq(rm.opts.custom_handlers.markdown.parse, require("helpers.markdown_markers").parse,
@@ -244,10 +214,6 @@ H.run("markdown_plugin_spec", function()
     "rendered links stay concealed under the cursor")
   H.eq(rm.opts.heading.setext, false,
     "setext headings stay raw: an empty dash bullet parses as an h2 underline")
-  -- An empty box has no task node, and the plugin would fall back to the bullet
-  -- before the box. The custom tokens send `[ ]`/`[x]`/`[X]` through the
-  -- checkbox renderer itself, so an empty box looks the way it looks once text
-  -- arrives. `checkbox.bullet` stays at its default: a box never draws a bullet.
   local custom = rm.opts.checkbox.custom
   H.eq(rm.opts.checkbox.bullet, nil, "a checkbox keeps no bullet marker")
   H.eq(custom.unchecked.raw, "[ ]", "an empty box is a custom checkbox token")
@@ -263,7 +229,6 @@ H.run("markdown_plugin_spec", function()
   H.eq(vim.tbl_count(mermaid_ids), 3,
     "init() registers the three mermaid auto-render autocmds (fence detection)")
 
-  -- ── nvim-lint markdownlint wiring ────────────────────────────────────────
   local lint = entry("mfussenegger/nvim-lint")
   local md_lint = lint.opts.linters["markdownlint-cli2"]
   H.eq(md_lint.args, { "--config", fake_home .. "/.markdownlint-cli2.yaml", "-" },

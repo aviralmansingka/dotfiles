@@ -2,22 +2,20 @@ return {
   "nvim-lualine/lualine.nvim",
   event = "VeryLazy",
   config = function()
-    -- Gruvbox Material colors matching your colorscheme.lua
     local colors = {
-      bg = "#282828", -- Dark gruvbox background
-      fg = "#ebdbb2", -- Light gruvbox foreground
-      orange = "#f28534", -- H1 color (titles)
-      yellow = "#e9b143", -- H2 color
-      green = "#b0b846", -- H3 color
-      blue = "#80aa9e", -- H4 color
-      purple = "#d3869b", -- H5 color
-      red = "#f2594b", -- H6 color
-      gray = "#504945", -- Borders, muted elements
-      light_gray = "#928374", -- Lighter gray for inactive
-      dark_bg = "#1c2021", -- Darker background variant
+      bg = "#282828",
+      fg = "#ebdbb2",
+      orange = "#f28534",
+      yellow = "#e9b143",
+      green = "#b0b846",
+      blue = "#80aa9e",
+      purple = "#d3869b",
+      red = "#f2594b",
+      gray = "#504945",
+      light_gray = "#928374",
+      dark_bg = "#1c2021",
     }
 
-    -- Custom gruvbox theme for lualine
     local gruvbox_theme = {
       normal = {
         a = { bg = colors.green, fg = colors.bg, gui = "bold" },
@@ -51,7 +49,6 @@ return {
       },
     }
 
-    -- Mode icons
     local mode_icons = {
       n = "󰋜",
       i = "󰏫",
@@ -75,13 +72,12 @@ return {
       t = "󰙀",
     }
 
-    -- Auto-hide lualine in terminal buffers
     vim.api.nvim_create_autocmd({ "BufEnter", "TermOpen" }, {
       callback = function()
         if vim.bo.buftype == "terminal" then
           vim.opt_local.laststatus = 0
         else
-          vim.opt.laststatus = 3 -- global statusline
+          vim.opt.laststatus = 3
         end
       end,
     })
@@ -135,7 +131,7 @@ return {
         lualine_c = {
           {
             "filename",
-            path = 1, -- Show relative path
+            path = 1,
             symbols = { modified = "", readonly = "🔒" },
             color = { fg = colors.fg },
           },

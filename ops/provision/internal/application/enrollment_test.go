@@ -37,8 +37,6 @@ func newEnrollmentService(t *testing.T, tailnet *fakes.Tailnet, enroller *fakes.
 	return service, logger
 }
 
-// TestEnrollResumesAnAlreadyRunningDevice is the retry rule: a device that is
-// already up is resumed, and nothing is minted or registered a second time.
 func TestEnrollResumesAnAlreadyRunningDevice(t *testing.T) {
 	t.Parallel()
 	tailnet := fakes.NewTailnet()
@@ -79,8 +77,6 @@ func TestEnrollResumesAnAlreadyRunningDevice(t *testing.T) {
 	}
 }
 
-// TestEnrollmentRetryDoesNotCreateASecondDevice runs the first attempt and then
-// the retry, and asserts device count rather than only a call count.
 func TestEnrollmentRetryDoesNotCreateASecondDevice(t *testing.T) {
 	t.Parallel()
 	tailnet := fakes.NewTailnet()
@@ -116,8 +112,6 @@ func TestEnrollmentRetryDoesNotCreateASecondDevice(t *testing.T) {
 	}
 }
 
-// TestRegisteredButNotRunningDeviceIsBootstrapped proves a stale record does not
-// count as success: the enrollment retries.
 func TestRegisteredButNotRunningDeviceIsBootstrapped(t *testing.T) {
 	t.Parallel()
 	tailnet := fakes.NewTailnet()
@@ -140,8 +134,6 @@ func TestRegisteredButNotRunningDeviceIsBootstrapped(t *testing.T) {
 	}
 }
 
-// TestEnrollmentRejectsAClientSuppliedTag is the transport-level half of the tag
-// rule: a tag that is not the resolved one never reaches the enroller.
 func TestEnrollmentRejectsAClientSuppliedTag(t *testing.T) {
 	t.Parallel()
 	tailnet := fakes.NewTailnet()
@@ -160,8 +152,6 @@ func TestEnrollmentRejectsAClientSuppliedTag(t *testing.T) {
 		t.Fatal("a rejected tag must not register a device")
 	}
 
-	// The tag the workflow copies back from the plan is the resolved one, and it
-	// is not a selection.
 	request = enrollmentRequest()
 	request.TailnetTag = domain.ApprovedTailnetTag
 	if _, err := service.Enroll(context.Background(), request); err != nil {
@@ -169,8 +159,6 @@ func TestEnrollmentRejectsAClientSuppliedTag(t *testing.T) {
 	}
 }
 
-// TestEnrollmentFailsClosedWhenTheDeviceLookupFails proves a lookup error cannot
-// fall through to minting, which is the path that would duplicate a device.
 func TestEnrollmentFailsClosedWhenTheDeviceLookupFails(t *testing.T) {
 	t.Parallel()
 	tailnet := fakes.NewTailnet()
@@ -186,8 +174,6 @@ func TestEnrollmentFailsClosedWhenTheDeviceLookupFails(t *testing.T) {
 	}
 }
 
-// TestEnrollmentPassesTheResolvedPlanToTheEnroller proves the tag and the whole
-// key policy reach the bootstrap from server-side configuration.
 func TestEnrollmentPassesTheResolvedPlanToTheEnroller(t *testing.T) {
 	t.Parallel()
 	tailnet := fakes.NewTailnet()
@@ -212,8 +198,6 @@ func TestEnrollmentPassesTheResolvedPlanToTheEnroller(t *testing.T) {
 	}
 }
 
-// TestEnrollmentRejectsAnUnknownProfile proves an unapproved profile cannot
-// resolve a tag.
 func TestEnrollmentRejectsAnUnknownProfile(t *testing.T) {
 	t.Parallel()
 	tailnet := fakes.NewTailnet()
@@ -230,8 +214,6 @@ func TestEnrollmentRejectsAnUnknownProfile(t *testing.T) {
 	}
 }
 
-// TestEnrollmentRequiresADeviceLookup proves the service refuses to run without
-// the port the retry rule depends on.
 func TestEnrollmentRequiresADeviceLookup(t *testing.T) {
 	t.Parallel()
 	if _, err := application.NewEnrollmentService(application.EnrollmentDeps{

@@ -9,21 +9,6 @@ const require = createRequire(import.meta.url);
 const { jitiPath } = resolveJiti({ extraFallbacks: [HOMEBREW_JITI] });
 const { createJiti } = require(jitiPath);
 
-// U3 — the explain panel's lesson-shortcut key routing.
-//
-// Current contract (post journal-shortcut redesign): bare `h` focuses the
-// current lesson node, but ONLY while the answer field is still empty or in
-// the verdict phase — the Editor must keep every printable key once the
-// learner is composing. `H` (Shift+H) opens the lesson journal at every
-// phase, including while grading. Alt is deliberately NOT routed (the
-// learner's window manager owns the Option key). Both terminal encodings —
-// legacy (plain `h` / uppercase `H` / ESC-prefixed alt) and Kitty CSI-u
-// (`ESC[104u`, `ESC[104;3u`) — must reach the same wiring through matchesKey.
-// The opens are fire-and-forget: a failing open notifies a warning and never
-// throws into the panel.
-//
-// Hermetic: pi-tui AND ./md-log are stubs, so no journal file, editor, or
-// pane is ever touched.
 const tempRoot = mkdtempSync(join(tmpdir(), "explain-key-routing-test-"));
 try {
 	const stubAgent = join(tempRoot, "pi-coding-agent.cjs");
@@ -33,9 +18,6 @@ try {
 	writeFileSync(stubAgent, "exports.defineTool = (t) => t;\n");
 	writeFileSync(stubTypes, "exports.Type = new Proxy({}, { get: () => (...args) => ({ args }) });\n");
 
-	// md-log stub with a mutable failure switch: the never-throw scenario
-	// flips it so both opens reject. The switch rides globalThis so the test
-	// and the jiti-aliased module share one instance regardless of module cache.
 	writeFileSync(stubMdLog, `
 globalThis.__mdlogState = { reject: false };
 exports.openNodeView = async () => {
@@ -48,11 +30,6 @@ exports.openJournalInEditor = async () => {
 };
 `);
 
-	// matchesKey faithful to the real pi-tui contract for the keys explain
-	// queries: "h", "shift+h", "enter", "escape". Kitty CSI-u sequences carry
-	// codepoint + (modifier bits + 1); shift = bit 1 (value 2), so shift+h is
-	// ESC[104;3u. Legacy shift+letter is the uppercase letter. Legacy
-	// alt+letter is ESC + letter and must match NEITHER h nor shift+h.
 	writeFileSync(stubTui, `
 const parseKitty = (data) => {
 	const m = data.match(/^\\x1b\\[(\\d+)(?::\\d*)?(?:;(\\d+)(?::\\d*)?)?u$/);
@@ -119,7 +96,6 @@ exports.wrapTextWithAnsi = (text) => [text];
 	const explainTool = tools.explain;
 	assert.equal(explainTool?.name, "explain");
 
-	// The md-log stub's mutable failure switch (see stubMdLog above).
 	const mdLogState = globalThis.__mdlogState;
 
 	const theme = { fg: (_color, text) => text, bold: (text) => text };
@@ -132,11 +108,6 @@ exports.wrapTextWithAnsi = (text) => [text];
 		refinements: [{ quote: "occ", issue: "loose term", correction: "occupancy" }],
 	});
 
-	// Drive the panel: plain strings are keystrokes, "tick" waits one
-	// macrotask (for the fire-and-forget open promises and the grader fork to
-	// settle), and every keystroke is followed by a render capture.
-	// options.gradingText swaps the grader fork's reply; options.findModel
-	// swaps the registry lookup for the grader-model override scenario.
 	async function runExplain(inputs, options = {}) {
 		const gradingText = options.gradingText ?? gradingJson;
 		const notifications = [];
@@ -187,9 +158,6 @@ exports.wrapTextWithAnsi = (text) => [text];
 
 	const count = (notes, message) => notes.filter((n) => n.message === message).length;
 
-	// Empty answering phase: bare h (both encodings) opens the node view;
-	// H (both encodings) opens the journal. Alt+h (legacy ESC-h and Kitty
-	// alt-modified) opens NOTHING — it falls through to the editor.
 	const emptyPhase = await runExplain(["h", "H", "\x1b[104u", "\x1b[104;3u", "\x1bh", "\x1b[104;5u", "escape"]);
 	assert.equal(count(emptyPhase.notifications, "Opening current node…"), 2, "bare h (raw + kitty) opens the node view");
 	assert.equal(count(emptyPhase.notifications, "Opening lesson journal…"), 2, "H (legacy + kitty) opens the journal");
@@ -199,15 +167,11 @@ exports.wrapTextWithAnsi = (text) => [text];
 	assert.match(emptyPhase.renders[5], /│ \x1bh\x1b\[104;5u/, "kitty alt+h lands in the editor, not a shortcut");
 	assert.equal(emptyPhase.result.details.status, "cancelled");
 
-	// Composing phase: once the editor holds text, every h — raw, kitty, even
-	// after backspacing back to empty — is TEXT. hasComposed is sticky.
-	// (The kitty sequence is 6 characters to the stub editor, so 8 backspaces
-	// clear "x" + "h" + "\x1b[104u".)
 	const composing = await runExplain([
 		"x",
 		"h",
 		"\x1b[104u",
-		...Array(8).fill("backspace"), // back to "" — hasComposed stays true
+		...Array(8).fill("backspace"),
 		"h",
 		"escape",
 	]);
@@ -218,16 +182,12 @@ exports.wrapTextWithAnsi = (text) => [text];
 	assert.match(composing.renders[11], /│ h/, "sticky hasComposed keeps h as text even at empty");
 	assert.equal(composing.result.details.status, "cancelled");
 
-	// Grading + verdict: H still opens the journal (both encodings); bare h
-	// is swallowed during grading and opens the node view in the verdict
-	// phase (both encodings). The frame keeps a padded prompt row in every
-	// phase (U4) and each phase shows its own hint row.
 	const graded = await runExplain([
-		"o", "c", "c", "enter", // compose + submit -> grading
-		"h", // swallowed during grading: no open, no crash, no text loss
-		"H", "\x1b[104;3u", // journal during grading, both encodings
-		"tick", // grader fork resolves -> verdict
-		"h", "\x1b[104u", // node view in verdict, both encodings
+		"o", "c", "c", "enter",
+		"h",
+		"H", "\x1b[104;3u",
+		"tick",
+		"h", "\x1b[104u",
 		"enter",
 	]);
 	assert.equal(graded.modelCalls, 1, "exactly one grader fork");
@@ -241,8 +201,6 @@ exports.wrapTextWithAnsi = (text) => [text];
 	assert.equal(graded.result.details.grading.verdict, "correct");
 	assert.equal(graded.result.details.answer, "occ");
 
-	// Fire-and-forget: when both opens REJECT, the panel warns and carries
-	// on. No throw, no unhandled rejection, Enter still finishes the panel.
 	mdLogState.reject = true;
 	let threw = null;
 	try {
@@ -264,15 +222,11 @@ exports.wrapTextWithAnsi = (text) => [text];
 	assert.equal(threw, null, "a rejecting open must never throw into the panel");
 	mdLogState.reject = false;
 
-	// Empty answer skips the grader fork entirely — no model call, honest
-	// "I don't know" text for the agent.
 	const empty = await runExplain(["enter"]);
 	assert.equal(empty.modelCalls, 0);
 	assert.equal(empty.result.details.status, "answered");
 	assert.match(empty.result.content[0].text, /EMPTY answer/);
 
-	// The grader's refinements travel verbatim: quoted in the panel, in the
-	// tool text, and in the rendered transcript row.
 	assert.match(graded.renders[8], /“occ”/);
 	assert.match(graded.renders[8], /loose term — → occupancy/);
 	assert.match(graded.result.content[0].text, /Terminology refinements/);
@@ -284,9 +238,6 @@ exports.wrapTextWithAnsi = (text) => [text];
 	const cancelledView = explainTool.renderResult({ details: emptyPhase.result.details }, {}, theme);
 	assert.match(cancelledView.text, /User cancelled explain/);
 
-	// An unparseable grader reply degrades visibly: the panel says grading is
-	// unavailable, the tool text tells the agent to grade the prose itself,
-	// and the answer still comes back.
 	const unparseable = await runExplain(
 		["o", "c", "c", "enter", "tick", "enter"],
 		{ gradingText: "not json at all" },
@@ -299,8 +250,6 @@ exports.wrapTextWithAnsi = (text) => [text];
 	assert.match(unparseable.result.content[0].text, /Grader fork unavailable: grader returned unparseable output/);
 	assert.match(unparseable.result.content[0].text, /User's answer \(their own words\):\nocc/);
 
-	// PI_EXPLAIN_GRADER_MODEL overrides the grader model choice; the env is
-	// saved and restored in a finally so a failure cannot leak it.
 	{
 		const savedOverride = process.env.PI_EXPLAIN_GRADER_MODEL;
 		process.env.PI_EXPLAIN_GRADER_MODEL = "stub/ovr-model";

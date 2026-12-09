@@ -1,7 +1,6 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-// ponytail: check the report contract without a Markdown parser dependency
 export function checkReport(text) {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   if (lines.at(-1) === "") lines.pop();

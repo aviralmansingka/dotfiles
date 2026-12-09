@@ -1,14 +1,3 @@
-/*
- * gruvbox-material dark theme for markdown-preview.nvim
- * Based on the stock github-style markdown.css (iamcco/markdown.css).
- * Palette measured from the live nvim session:
- *   colorscheme gruvbox-material, background=medium, foreground=mix, dark mode.
- * This file REPLACES /_static/markdown.css (g:mkdp_markdown_css).
- * It loads after page.css, so the page-chrome variables are overridden here too.
- * The light :root block stays github-stock; this setup is dark-only
- * (g:mkdp_theme = 'dark').
- */
-
 :root {
     --color-text-primary: #333;
     --color-text-tertiary: #777;
@@ -26,7 +15,6 @@
     --color-markdown-code-bg: #1b1f230d;
 }
 [data-theme="dark"] {
-    /* content palette — gruvbox-material medium dark */
     --color-text-primary: #E2CCA9;
     --color-text-tertiary: #928374;
     --color-text-link: #D3869B;
@@ -42,7 +30,6 @@
     --color-markdown-table-tr-border: #32302f;
     --color-markdown-code-bg: #32302f;
 
-    /* page chrome (defined in page.css, overridden here) */
     --foreground-color: #E2CCA9;
     --background-color: #282828;
     --secondary-background-color: #282828;
@@ -323,24 +310,23 @@
   padding: 0;
 }
 
-/* gruvbox-material accents, matching the live nvim highlight groups */
 [data-theme="dark"] .markdown-body h1 {
-  color: #F28534; /* markdownH1 */
+  color: #F28534;
 }
 [data-theme="dark"] .markdown-body h2 {
-  color: #E9B143; /* markdownH2 */
+  color: #E9B143;
 }
 [data-theme="dark"] .markdown-body h3,
 [data-theme="dark"] .markdown-body h4,
 [data-theme="dark"] .markdown-body h5,
 [data-theme="dark"] .markdown-body h6 {
-  color: #B0B846; /* markdownH3+ */
+  color: #B0B846;
 }
 [data-theme="dark"] .markdown-body :not(pre) > code {
-  color: #B0B846; /* markdownCode */
+  color: #B0B846;
 }
 [data-theme="dark"] .markdown-body blockquote {
-  color: #928374; /* markdownBlockquote */
+  color: #928374;
   border-left: 4px solid #928374;
 }
 [data-theme="dark"] .markdown-body hr {

@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for pi-telegram-daemon.
-
-Run with: python3 -m unittest test_pi_telegram_daemon -v
-All tests are offline and deterministic: the Telegram API is always mocked,
-timers use injected/fake clocks, and no sleep exceeds 100 ms.
-"""
 
 from __future__ import annotations
 
@@ -28,16 +22,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-# Load the daemon module (hyphen in filename requires importlib)
 _DAEMON_PATH = Path(__file__).parent / "pi-telegram-daemon.py"
 _spec = importlib.util.spec_from_file_location("pi_telegram_daemon", _DAEMON_PATH)
 daemon = importlib.util.module_from_spec(_spec)
-sys.modules["pi_telegram_daemon"] = daemon  # dataclass needs this
+sys.modules["pi_telegram_daemon"] = daemon
 _spec.loader.exec_module(daemon)
 
 
 class TestSanitizeTitle(unittest.TestCase):
-    """Port of TUI sanitizeTitle — strips ANSI, markdown, HTML, collapses whitespace."""
 
     def test_strips_headings_fences_and_emphasis(self):
         self.assertEqual(
@@ -63,12 +55,9 @@ class TestSanitizeTitle(unittest.TestCase):
 
 
 class TestCallTitles(unittest.TestCase):
-    """Title resolution: model-written comment, stored title, or generated title."""
 
     def _call(self, name, arguments=None, result=None):
         return daemon.ToolCall(id="c1", name=name, arguments=arguments or {}, result=result)
-
-    # -- model-written leading intent comments ----------------------------
 
     def test_bash_title_lifts_leading_intent_comment(self):
         call = self._call("bash", {"command": "# Check which weekday the log names start on\ndate +%A"})
@@ -108,8 +97,6 @@ class TestCallTitles(unittest.TestCase):
         )
         self.assertEqual(daemon._call_title(call), "Run the offline suite")
 
-    # -- untitled calls never show a tool name, command, or argument --------
-
     def test_untitled_calls_have_no_fallback(self):
         for name, args in (
             ("bash", {"command": "date +%A; ls /tmp"}),
@@ -119,8 +106,6 @@ class TestCallTitles(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 self.assertIsNone(daemon._call_title(self._call(name, args)))
-
-    # -- stored intentTitle ----------------------------------------------
 
     def test_stored_intent_title_wins_over_comment(self):
         call = self._call(
@@ -143,7 +128,6 @@ class TestCallTitles(unittest.TestCase):
 
 
 class TestTraceBuilder(unittest.TestCase):
-    """Title-only trace: one line per titled call, in call order."""
 
     def _tree(self, *calls):
         tree = daemon.TraceBuilder()
@@ -197,7 +181,6 @@ class TestTraceBuilder(unittest.TestCase):
         self.assertEqual(tree.render(), "× Run the offline suite")
 
     def test_tool_execution_events_are_authoritative(self):
-        """No assistant message events are needed: start carries id, name, args."""
         tree = daemon.TraceBuilder()
         tree.on_tool_execution_start("c1", "bash", {"command": "# Read the log\ntail -n 5 x"})
         self.assertEqual(tree.render(), "◇ Read the log")
@@ -255,7 +238,6 @@ class TestTraceBuilder(unittest.TestCase):
         self.assertEqual(tree.render(), "◆ Read the first log\n◆ Read the second log")
 
     def test_messenger_keeps_titles_across_agent_start_retries(self):
-        """A retry or auto-continue re-emits agent_start; the trace keeps its calls."""
         with patch.object(daemon, "telegram_api") as mock_api:
             mock_api.return_value = {"message_id": 7}
             sm = daemon.StatusMessenger("123")
@@ -263,7 +245,7 @@ class TestTraceBuilder(unittest.TestCase):
             sm.on_event({"type": "tool_execution_start", "toolCallId": "c1",
                          "toolName": "bash", "args": {"command": "# Read the daemon log\ntail x"}})
             sm.on_event({"type": "agent_end"})
-            sm.on_event({"type": "agent_start"})  # automatic retry
+            sm.on_event({"type": "agent_start"})
             sm.on_event({"type": "tool_execution_start", "toolCallId": "c2",
                          "toolName": "bash", "args": {"command": "# Read the daemon log\ntail x"}})
             sm.flush()
@@ -282,7 +264,6 @@ class TestTraceBuilder(unittest.TestCase):
         self.assertEqual(tree.render(), "◇ Rebuild the cache")
 
     def test_total_message_stays_within_telegram_limits(self):
-        """Overflow drops whole title lines: no cut entity, no ellipsis, no count row."""
         tree = daemon.TraceBuilder()
         for i in range(400):
             tree.on_tool_execution_start(
@@ -295,11 +276,10 @@ class TestTraceBuilder(unittest.TestCase):
         self.assertNotIn("more", text)
         self.assertNotIn("&entry</b>", text)
         for line in text.split("\n"):
-            self.assertTrue(line.endswith("entry"))  # whole titles only
-            self.assertFalse(line.startswith("&amp;"), line)  # never a chopped entity
+            self.assertTrue(line.endswith("entry"))
+            self.assertFalse(line.startswith("&amp;"), line)
 
     def test_limits_count_utf16_code_units(self):
-        """An emoji title costs two units, so the byte cap is not the char cap."""
         tree = self._tree(("c1", "bash", {"command": "# 🚀 Spanning the emoji pipeline\ntrue"}))
         line = tree.render()
         self.assertEqual(daemon._utf16_len(line), len(line) + 1)
@@ -310,11 +290,10 @@ class TestTraceBuilder(unittest.TestCase):
 
 
 class TestStatusMessenger(unittest.TestCase):
-    """Live title trace message lifecycle — telegram_api is mocked."""
 
     def setUp(self):
         daemon.STATUS_EDIT_INTERVAL = 1.0
-        daemon.STATUS_FINAL_PAUSE = 0.0  # no pause in tests
+        daemon.STATUS_FINAL_PAUSE = 0.0
 
     @staticmethod
     def _call_event(call_id="c1", name="bash", args=None):
@@ -335,7 +314,6 @@ class TestStatusMessenger(unittest.TestCase):
             mock_api.assert_not_called()
 
     def test_text_only_turn_leaves_no_trace(self):
-        """A turn whose only events are non-tool events never creates a message."""
         with patch.object(daemon, "telegram_api") as mock_api:
             sm = daemon.StatusMessenger("123")
             sm.on_event({"type": "agent_start"})
@@ -356,7 +334,6 @@ class TestStatusMessenger(unittest.TestCase):
             self.assertEqual(payload["parse_mode"], "HTML")
             self.assertEqual(payload["link_preview_options"], {"is_disabled": True})
             self.assertEqual(payload["text"], "◇ Read the daemon log")
-            # The trace never quotes the prompt and never carries buttons.
             self.assertNotIn("reply_parameters", payload)
             self.assertNotIn("reply_markup", payload)
             self.assertEqual(sm.message_id, 42)
@@ -370,7 +347,7 @@ class TestStatusMessenger(unittest.TestCase):
             sm.on_event(self._call_event("c2", "read", {"path": "x"}))
             sm.on_event({"type": "extension_ui_request", "method": "setStatus",
                          "statusKey": "pi-telegram:title:c2", "statusText": "Inspect project state"})
-            self.assertEqual(mock_api.call_count, 1)  # edit held by the throttle
+            self.assertEqual(mock_api.call_count, 1)
             sm.flush()
             method, payload = mock_api.call_args[0]
             self.assertEqual(method, "editMessageText")
@@ -387,10 +364,9 @@ class TestStatusMessenger(unittest.TestCase):
             sm.on_event({"type": "tool_execution_end", "toolCallId": "c1", "isError": False,
                          "result": {"content": [{"type": "text", "text": "ok"}]}})
             sm.flush()
-            # The glyph settled ◇ → ◆, so one edit lands; nothing after it.
             self.assertEqual([c[0][0] for c in mock_api.call_args_list], ["sendMessage", "editMessageText"])
             sm.flush()
-            self.assertEqual(len(mock_api.call_args_list), 2)  # unchanged: no further edit
+            self.assertEqual(len(mock_api.call_args_list), 2)
 
     def test_finalize_deletes_the_temporary_message(self):
         with patch.object(daemon, "telegram_api") as mock_api:
@@ -460,7 +436,7 @@ class TestStatusMessenger(unittest.TestCase):
             sm.on_event(self._call_event("b", "read", {"path": "private.txt"}))
             sm.on_event({"type": "extension_ui_request", "method": "setStatus",
                          "statusKey": "unrelated:a", "statusText": "Ignore this"})
-            api.assert_not_called()  # no tool name or generic label before a title
+            api.assert_not_called()
             sm.on_event({"type": "extension_ui_request", "method": "setStatus",
                          "statusKey": "pi-telegram:title:a", "statusText": "Search chats & channels"})
             sm.on_event({"type": "extension_ui_request", "method": "setStatus",
@@ -506,11 +482,10 @@ class TestStatusMessenger(unittest.TestCase):
         self.assertEqual(tree.render(), "◆ Stored intent title")
 
     def test_error_without_calls_removes_any_status_message(self):
-        """An unsuccessful path must not leave a stale status behind."""
         with patch.object(daemon, "telegram_api") as mock_api:
             mock_api.return_value = {"message_id": 9}
             sm = daemon.StatusMessenger("123")
-            sm.message_id = 9  # a message existed, then the trace emptied
+            sm.message_id = 9
             sm.finalize()
             self.assertEqual([c[0][0] for c in mock_api.call_args_list], ["deleteMessage"])
 
@@ -529,8 +504,8 @@ class TestStatusMessenger(unittest.TestCase):
     def test_telegram_api_error_does_not_crash(self):
         with patch.object(daemon, "telegram_api", side_effect=RuntimeError("429 Too Many Requests")):
             sm = daemon.StatusMessenger("123")
-            sm.on_event(self._call_event())  # create fails, swallowed
-            sm.finalize()  # nothing was created, so there is nothing to delete
+            sm.on_event(self._call_event())
+            sm.finalize()
             sm.flush()
 
     def test_malformed_events_are_safe(self):
@@ -546,7 +521,6 @@ class TestStatusMessenger(unittest.TestCase):
 
 
 class TestCallbackSafety(unittest.TestCase):
-    """Old Details buttons are inert but every callback query is answered."""
 
     def test_old_details_button_is_answered_without_edit(self):
         with patch.object(daemon, "ALLOWED_CHATS", {"123"}), \
@@ -576,7 +550,7 @@ class TestCallbackSafety(unittest.TestCase):
             daemon.handle_callback_query({"callback_query": {"id": "cb3", "data": "other:thing"}})
             method, payload = mock_api.call_args[0]
             self.assertEqual(method, "answerCallbackQuery")
-            self.assertNotIn("text", payload)  # no toast, no edit
+            self.assertNotIn("text", payload)
 
     def test_old_button_from_a_foreign_chat_is_rejected(self):
         with patch.object(daemon, "ALLOWED_CHATS", {"123"}), \
@@ -611,7 +585,6 @@ class TestCallbackSafety(unittest.TestCase):
 
 
 class TestAskIntegration(unittest.TestCase):
-    """Integration test: mock the RPC subprocess, feed events, verify flow."""
 
     def _make_event(self, ev_type: str, **kwargs) -> dict:
         ev = {"type": ev_type}
@@ -620,7 +593,6 @@ class TestAskIntegration(unittest.TestCase):
 
     @staticmethod
     def _fake_pi(events):
-        """A PiRPC whose prompt reply is a fixed event list — no subprocess."""
         pi = daemon.PiRPC.__new__(daemon.PiRPC)
         pi.proc = MagicMock()
         pi.proc.poll.return_value = None
@@ -645,7 +617,6 @@ class TestAskIntegration(unittest.TestCase):
         return pi
 
     def test_ask_deletes_title_trace_after_response_is_ready(self):
-        """A tool call creates a temporary title; the response fetch precedes deletion."""
         events = [
             {"type": "turn_start"},
             {"type": "tool_execution_start", "toolCallId": "c1", "toolName": "bash",
@@ -674,8 +645,8 @@ class TestAskIntegration(unittest.TestCase):
         payload = next(c[0][1] for c in mock_tg.call_args_list if c[0][0] == "sendMessage")
         self.assertEqual(payload["text"], "◇ Check which weekday the log names start…")
         self.assertEqual(mock_tg.call_args_list[-2][0][1]["text"], "◆ Check which weekday the log names start…")
-        self.assertNotIn("reply_parameters", payload)  # never quotes the prompt
-        self.assertNotIn("reply_markup", payload)  # no Details button
+        self.assertNotIn("reply_parameters", payload)
+        self.assertNotIn("reply_markup", payload)
         self.assertNotIn("%A", payload["text"])
 
     def test_ask_deletes_status_if_reply_fetch_fails(self):
@@ -708,7 +679,6 @@ class TestAskIntegration(unittest.TestCase):
         self.assertEqual(pi._send.call_count, 1)
 
     def test_ask_without_tool_calls_leaves_no_trace(self):
-        """A text-only turn sends no status message at all."""
         events = [
             {"type": "turn_start"},
             {"type": "message_start", "message": {"role": "assistant"}},
@@ -776,7 +746,6 @@ class TestAskIntegration(unittest.TestCase):
             self.assertNotIn("raw secret", str(api.call_args_list))
 
     def test_ask_waits_for_agent_settled_across_a_retry(self):
-        """A retry emits another agent_start/agent_end; the trace keeps every title."""
         events = [
             {"type": "agent_start"},
             {"type": "turn_start"},
@@ -784,7 +753,7 @@ class TestAskIntegration(unittest.TestCase):
              "args": {"command": "# Check which weekday the log names start on\ndate +%A"}},
             {"type": "tool_execution_end", "toolCallId": "c1", "result": {"content": [], "details": {}}},
             {"type": "agent_end"},
-            {"type": "agent_start"},  # automatic retry of the same prompt
+            {"type": "agent_start"},
             {"type": "tool_execution_start", "toolCallId": "c2", "toolName": "read",
              "args": {"path": "/home/x/vault/state.json"}},
             {"type": "extension_ui_request", "method": "setStatus",
@@ -808,7 +777,6 @@ class TestAskIntegration(unittest.TestCase):
         self.assertEqual(mock_tg.call_args_list[-1][0][0], "deleteMessage")
 
     def test_ask_ignores_stale_events_before_the_prompt_response(self):
-        """Events queued before this prompt's response belong to an older run."""
         with patch.object(daemon, "telegram_api") as mock_tg, \
              patch.object(daemon, "THINKING_STREAM_ENABLED", True), \
              patch.object(daemon, "STATUS_FINAL_PAUSE", 0.0):
@@ -824,7 +792,6 @@ class TestAskIntegration(unittest.TestCase):
 
             def fake_send(cmd):
                 if cmd.get("type") == "prompt":
-                    # Stale leftovers from the previous prompt, then the response.
                     pi.lines.put({"type": "tool_execution_start", "toolCallId": "stale",
                                   "toolName": "bash", "args": {"command": "# Stale leftover\ntrue"}})
                     pi.lines.put({"type": "agent_start"})
@@ -869,7 +836,6 @@ class TestAskIntegration(unittest.TestCase):
             self.assertEqual(texts, ["◇ Check calendar events"])
 
     def test_ask_still_answers_extension_ui_requests_before_the_response(self):
-        """Headless UI auto-cancel is not part of the trace gate."""
         with patch.object(daemon, "telegram_api") as mock_tg:
             pi = daemon.PiRPC.__new__(daemon.PiRPC)
             pi.proc = MagicMock()
@@ -900,7 +866,6 @@ class TestAskIntegration(unittest.TestCase):
         mock_tg.assert_not_called()
 
     def test_ask_without_chat_id_no_status(self):
-        """Without chat_id, no status messages are sent."""
         with patch.object(daemon, "telegram_api") as mock_tg:
             pi = daemon.PiRPC.__new__(daemon.PiRPC)
             pi.proc = MagicMock()
@@ -946,7 +911,6 @@ class TestAskIntegration(unittest.TestCase):
             self.assertEqual([c[0][0] for c in api.call_args_list], ["sendMessage", "deleteMessage"])
 
     def test_ask_timeout_cleans_up_status(self):
-        """On timeout, the status message should be finalized (deleted)."""
         with patch.object(daemon, "telegram_api") as mock_tg, \
              patch.object(daemon, "PROMPT_TIMEOUT_SECONDS", 1), \
              patch.object(daemon, "STATUS_FINAL_PAUSE", 0.0):
@@ -956,7 +920,7 @@ class TestAskIntegration(unittest.TestCase):
             pi.proc = MagicMock()
             pi.proc.poll.return_value = None
             pi.proc.stdin = MagicMock()
-            pi.lines = __import__("queue").Queue()  # empty queue → timeout
+            pi.lines = __import__("queue").Queue()
             pi.lock = __import__("threading").Lock()
             pi.reader_thread = None
             pi.stderr_thread = None
@@ -966,16 +930,11 @@ class TestAskIntegration(unittest.TestCase):
             with self.assertRaises(TimeoutError):
                 pi.ask("test", chat_id="123")
 
-            # Status should have been finalized (delete attempted)
-            # But since no events were sent, no message was created
-            # So no deleteMessage call
             calls = [c[0][0] for c in mock_tg.call_args_list]
-            # No status message was created (no events), so no delete
             self.assertNotIn("deleteMessage", calls)
 
 
 def _make_update(message: dict) -> dict:
-    """Build a minimal Telegram update wrapping the given message fields."""
     base = {
         "message_id": 10,
         "date": 1700000000,
@@ -987,7 +946,6 @@ def _make_update(message: dict) -> dict:
 
 
 class TestParseMessageImages(unittest.TestCase):
-    """parse_message recognizes photo payloads and image documents."""
 
     def test_photo_with_caption(self):
         update = _make_update({
@@ -1000,7 +958,7 @@ class TestParseMessageImages(unittest.TestCase):
         msg = daemon.parse_message(update)
         self.assertIsNotNone(msg)
         self.assertEqual(msg.image_kind, "photo")
-        self.assertEqual(msg.image_file_id, "large")  # largest variant selected
+        self.assertEqual(msg.image_file_id, "large")
         self.assertEqual(msg.image_file_size, 50000)
         self.assertEqual(msg.image_mime_type, "image/jpeg")
         self.assertEqual(msg.content, "!pi what's in this screenshot?")
@@ -1080,13 +1038,12 @@ class TestParseMessageImages(unittest.TestCase):
 
 
 class TestShouldHandleImages(unittest.TestCase):
-    """Bare images are forwarded; caption prefix rules still apply."""
 
     def setUp(self):
         self._saved = (daemon.ALLOWED_CHATS, daemon.PREFIX, daemon.REQUIRE_MENTION)
         daemon.ALLOWED_CHATS = {"123"}
         daemon.PREFIX = "!pi"
-        daemon.REQUIRE_MENTION = True  # DMs are never mention-gated
+        daemon.REQUIRE_MENTION = True
 
     def tearDown(self):
         daemon.ALLOWED_CHATS, daemon.PREFIX, daemon.REQUIRE_MENTION = self._saved
@@ -1116,7 +1073,6 @@ class TestShouldHandleImages(unittest.TestCase):
 
 
 class TestDownloadTelegramImage(unittest.TestCase):
-    """download_telegram_image: size limits, suffix handling, temp files."""
 
     def _msg(self, **kwargs) -> object:
         msg = daemon.parse_message(_make_update({
@@ -1132,7 +1088,7 @@ class TestDownloadTelegramImage(unittest.TestCase):
             with self.assertRaises(RuntimeError) as ctx:
                 daemon.download_telegram_image(msg)
             self.assertIn("too large", str(ctx.exception))
-            mock_api.assert_not_called()  # refused before hitting Telegram
+            mock_api.assert_not_called()
 
     def test_refuses_oversized_image_from_getfile_size(self):
         msg = self._msg(image_file_size=0)
@@ -1214,7 +1170,6 @@ class TestImageRpcPayload(unittest.TestCase):
 
 
 class TestAskWithImages(unittest.TestCase):
-    """ask() forwards ImageContent blocks on the RPC prompt command."""
 
     def _make_pi(self) -> object:
         pi = daemon.PiRPC.__new__(daemon.PiRPC)
@@ -1270,13 +1225,8 @@ class TestAskWithImages(unittest.TestCase):
             self.assertNotIn("images", prompt_cmd)
 
 
-# ---------------------------------------------------------------------------
-# X2: group-chat mention gating (#126 multi-bot reply-loop guard)
-# ---------------------------------------------------------------------------
-
 
 class TestMentionGating(unittest.TestCase):
-    """fetch_bot_identity / mention matching / mention stripping / should_handle."""
 
     def setUp(self):
         self._saved = (
@@ -1309,8 +1259,6 @@ class TestMentionGating(unittest.TestCase):
             message["reply_to_message"] = reply_to
         return daemon.parse_message({"update_id": 1, "message": message})
 
-    # -- fetch_bot_identity (mocked getMe) --------------------------------
-
     def test_fetch_bot_identity_populates_globals(self):
         with patch.object(daemon, "telegram_api") as api:
             api.return_value = {"id": 42, "username": "@MyBot"}
@@ -1318,12 +1266,12 @@ class TestMentionGating(unittest.TestCase):
             daemon.fetch_bot_identity()
             api.assert_called_once_with("getMe", {}, timeout=10)
             self.assertEqual(daemon.BOT_ID, 42)
-            self.assertEqual(daemon.BOT_USERNAME, "mybot")  # @ stripped, lowered
+            self.assertEqual(daemon.BOT_USERNAME, "mybot")
 
     def test_fetch_bot_identity_failure_is_nonfatal(self):
         with patch.object(daemon, "telegram_api", side_effect=RuntimeError("network down")):
             daemon.BOT_ID, daemon.BOT_USERNAME = None, ""
-            daemon.fetch_bot_identity()  # must not raise: daemon keeps running
+            daemon.fetch_bot_identity()
             self.assertIsNone(daemon.BOT_ID)
             self.assertEqual(daemon.BOT_USERNAME, "")
 
@@ -1332,8 +1280,6 @@ class TestMentionGating(unittest.TestCase):
             daemon.BOT_ID, daemon.BOT_USERNAME = None, ""
             daemon.fetch_bot_identity()
             self.assertIsNone(daemon.BOT_ID)
-
-    # -- message_mentions_bot ----------------------------------------------
 
     def test_mention_entity_matches_bot(self):
         msg = self._msg("@mybot do the thing",
@@ -1393,8 +1339,6 @@ class TestMentionGating(unittest.TestCase):
                         entities=[{"type": "mention", "offset": -1, "length": 7}])
         self.assertFalse(daemon.message_mentions_bot(msg))
 
-    # -- is_reply_to_bot ----------------------------------------------------
-
     def test_reply_to_bot_matches(self):
         msg = self._msg("!pi hello",
                         reply_to={"message_id": 5, "from": {"id": 42, "is_bot": True}})
@@ -1411,8 +1355,6 @@ class TestMentionGating(unittest.TestCase):
                         reply_to={"message_id": 5, "from": {"id": 42, "is_bot": True}})
         self.assertFalse(daemon.is_reply_to_bot(msg))
 
-    # -- strip_bot_mention ---------------------------------------------------
-
     def test_strip_mention_leaves_prompt(self):
         self.assertEqual(daemon.strip_bot_mention("hey @MyBot please"), "hey please")
 
@@ -1423,15 +1365,11 @@ class TestMentionGating(unittest.TestCase):
         self.assertEqual(daemon.strip_bot_mention("@mybot2 hi"), "@mybot2 hi")
 
     def test_bare_mention_strips_to_empty(self):
-        # A message that is only the mention must strip to empty so
-        # should_handle can map it to "status".
         self.assertEqual(daemon.strip_bot_mention("@MyBot"), "")
 
     def test_strip_without_identity_is_noop(self):
         daemon.BOT_USERNAME = ""
         self.assertEqual(daemon.strip_bot_mention("@mybot hi"), "@mybot hi")
-
-    # -- should_handle gating -------------------------------------------------
 
     def test_group_message_without_mention_is_ignored(self):
         msg = self._msg("!pi do the thing")
@@ -1468,8 +1406,6 @@ class TestMentionGating(unittest.TestCase):
         self.assertEqual(daemon.should_handle(msg), "do the thing")
 
     def test_bot_sender_is_always_ignored(self):
-        # The multi-bot reply-loop guard (#126): another bot's message is
-        # never handled, even when it mentions this bot.
         msg = self._msg("!pi @mybot do the thing", sender_is_bot=True,
                         entities=[{"type": "mention", "offset": 4, "length": 7}])
         self.assertIsNone(daemon.should_handle(msg))
@@ -1480,13 +1416,8 @@ class TestMentionGating(unittest.TestCase):
         self.assertEqual(daemon.should_handle(msg), "status")
 
 
-# ---------------------------------------------------------------------------
-# X3: image download edge cases (suffix sanitization, lying/absent sizes)
-# ---------------------------------------------------------------------------
-
 
 class TestDownloadTelegramImageEdges(unittest.TestCase):
-    """Triple size-check and suffix fallback edge cases (#149)."""
 
     def _msg(self, **kwargs):
         msg = daemon.parse_message(_make_update({
@@ -1497,7 +1428,6 @@ class TestDownloadTelegramImageEdges(unittest.TestCase):
         return msg
 
     def test_absent_sizes_everywhere_still_downloads(self):
-        # No file_size in the message, none in getFile: byte check still applies.
         msg = self._msg(image_file_size=0)
         with patch.object(daemon, "telegram_api", return_value={"file_path": "photos/x.jpg"}), \
              patch.object(daemon, "telegram_download", return_value=b"jpeg-bytes"):
@@ -1509,8 +1439,6 @@ class TestDownloadTelegramImageEdges(unittest.TestCase):
             tmp.unlink(missing_ok=True)
 
     def test_absent_getfile_size_refuses_oversized_bytes(self):
-        # getFile reports no size and the message size is absent; the
-        # downloaded bytes still hit the hard limit.
         msg = self._msg(image_file_size=0)
         with patch.object(daemon, "MAX_IMAGE_BYTES", 4), \
              patch.object(daemon, "telegram_api", return_value={"file_path": "photos/x.jpg"}), \
@@ -1520,8 +1448,6 @@ class TestDownloadTelegramImageEdges(unittest.TestCase):
             self.assertIn("too large", str(ctx.exception))
 
     def test_compound_suffix_uses_final_extension_only(self):
-        # Path.suffix takes only the final extension; ".gz" passes the safe
-        # suffix pattern, so it is kept as-is.
         msg = self._msg(image_mime_type="image/jpeg")
         with patch.object(daemon, "telegram_api", return_value={"file_path": "photos/f.tar.gz"}), \
              patch.object(daemon, "telegram_download", return_value=b"j"):
@@ -1538,7 +1464,7 @@ class TestDownloadTelegramImageEdges(unittest.TestCase):
              patch.object(daemon, "telegram_download", return_value=b"j"):
             tmp = daemon.download_telegram_image(msg)
         try:
-            self.assertEqual(tmp.suffix, ".jpg")  # % fails the safe pattern → mime fallback
+            self.assertEqual(tmp.suffix, ".jpg")
             self.assertNotIn("%", tmp.name)
         finally:
             tmp.unlink(missing_ok=True)
@@ -1565,15 +1491,8 @@ class TestDownloadTelegramImageEdges(unittest.TestCase):
             tmp.unlink(missing_ok=True)
 
 
-# ---------------------------------------------------------------------------
-# X3: image temp-file lifecycle through the main loop (#149)
-# ---------------------------------------------------------------------------
-
 
 class TestImageTempFileLifecycle(unittest.TestCase):
-    """The temp image file is deleted only AFTER pi.ask() returns —
-    on success and on exception. Premature delete means pi reads a
-    missing file."""
 
     def setUp(self):
         self._saved = (daemon.BOT_TOKEN, daemon.ALLOWED_CHATS, daemon.PREFIX)
@@ -1621,10 +1540,10 @@ class TestImageTempFileLifecycle(unittest.TestCase):
     def test_image_survives_ask_and_is_unlinked_after_success(self):
         tmp_path, seen, replies, pi = self._run_main_with_image(lambda m: "It is a screenshot.")
         pi.ask.assert_called_once()
-        self.assertTrue(seen["exists_during_ask"])  # still on disk while pi.ask ran
+        self.assertTrue(seen["exists_during_ask"])
         expected_b64 = base64.b64encode(b"image-bytes").decode("ascii")
         self.assertEqual(seen["images"][0]["data"], expected_b64)
-        self.assertFalse(tmp_path.exists())  # deleted only after ask returned
+        self.assertFalse(tmp_path.exists())
         self.assertEqual(replies[-1], ("123", "It is a screenshot."))
 
     def test_image_is_unlinked_after_ask_exception(self):
@@ -1633,17 +1552,12 @@ class TestImageTempFileLifecycle(unittest.TestCase):
 
         tmp_path, seen, replies, pi = self._run_main_with_image(boom)
         self.assertTrue(seen["exists_during_ask"])
-        self.assertFalse(tmp_path.exists())  # finally-block cleanup ran
+        self.assertFalse(tmp_path.exists())
         self.assertTrue(replies and "Pi bridge error" in replies[-1][1])
 
 
-# ---------------------------------------------------------------------------
-# X3b: scan_session bridge-header stripping
-# ---------------------------------------------------------------------------
-
 
 class TestScanSession(unittest.TestCase):
-    """scan_session strips this daemon's own bridge headers from labels."""
 
     def _write_session(self, lines):
         fd, name = tempfile.mkstemp(prefix="pi-tg-scan-", suffix=".jsonl")
@@ -1680,7 +1594,6 @@ class TestScanSession(unittest.TestCase):
         self._header_case("iOS Shortcut voice-note transcript from chat")
 
     def test_header_without_blank_line_is_kept(self):
-        # No "\n\n" separator: nothing is stripped.
         path = self._write_session([
             self._user_line("Telegram command from chat Dev by owner:\nno separator"),
         ])
@@ -1721,17 +1634,11 @@ class TestScanSession(unittest.TestCase):
         self.assertNotEqual(label, "way too late")
 
 
-# ---------------------------------------------------------------------------
-# X4: env-example <-> daemon env-key parity (#146/#148/#149 drift class)
-# ---------------------------------------------------------------------------
-
 _ENV_EXAMPLE_PATH = Path(__file__).parent.parent / ".config" / "pi-telegram.env.example"
 
 
 class TestEnvKeyParity(unittest.TestCase):
-    """Every env key the daemon reads must appear in pi-telegram.env.example."""
 
-    # Generic shared vars, not daemon-specific; PATH is never read via .get().
     _EXEMPT = {"OPENAI_API_KEY", "PATH"}
     _PLACEHOLDER_MARKS = ("...", "replace-with", "/path", "sk-", "$HOME")
 
@@ -1746,7 +1653,7 @@ class TestEnvKeyParity(unittest.TestCase):
         reads = {}
         for m in self._ENV_READ_RE.finditer(source):
             default = m.group(2) if m.group(2) is not None else m.group(3)
-            reads[m.group(1)] = default  # None when the default is not a literal
+            reads[m.group(1)] = default
         return reads
 
     def _example_entries(self):
@@ -1774,25 +1681,20 @@ class TestEnvKeyParity(unittest.TestCase):
         for key, occurrences in documented.items():
             raw_default = reads.get(key)
             if raw_default is None:
-                continue  # daemon default is not a literal; presence check only
+                continue
             for commented, value in occurrences:
                 if not commented:
-                    continue  # uncommented lines are per-machine fill-ins
+                    continue
                 value = value.strip().strip('"').strip("'")
                 if not value or any(mark in value for mark in self._PLACEHOLDER_MARKS):
-                    continue  # placeholder sample, not a documented default
+                    continue
                 if value != raw_default:
                     drift.append(f"{key}: example={value!r} daemon={raw_default!r}")
         self.assertEqual(drift, [], f"documented defaults drifted: {drift}")
 
 
-# ---------------------------------------------------------------------------
-# X5: supervisor loops with fake clocks (PR #152 blind spot)
-# ---------------------------------------------------------------------------
-
 
 class _FakeTime:
-    """Injected clock: deterministic monotonic/time, recorded sleeps."""
 
     def __init__(self, start=0.0):
         self.now = start
@@ -1812,12 +1714,10 @@ class _FakeTime:
 
 
 class TestChatActionLoop(unittest.TestCase):
-    """The typing-indicator ticker keeps running when a tick fails."""
 
     def test_send_chat_action_swallows_api_errors(self):
-        # The never-raises contract that keeps the ticker loop alive.
         with patch.object(daemon, "telegram_api", side_effect=RuntimeError("429 Too Many Requests")):
-            daemon.send_chat_action("123")  # must not raise
+            daemon.send_chat_action("123")
 
     def test_loop_ticks_repeatedly_and_stops_cleanly(self):
         calls = []
@@ -1830,7 +1730,7 @@ class TestChatActionLoop(unittest.TestCase):
                     time.sleep(0.005)
         self.assertGreaterEqual(len(calls), 3)
         self.assertIsNotNone(loop.thread)
-        self.assertFalse(loop.thread.is_alive())  # __exit__ joined it
+        self.assertFalse(loop.thread.is_alive())
 
     def test_loop_keeps_ticking_when_every_api_call_fails(self):
         attempts = []
@@ -1846,10 +1746,9 @@ class TestChatActionLoop(unittest.TestCase):
                 deadline = time.monotonic() + 2.0
                 while len(attempts) < 3 and time.monotonic() < deadline:
                     time.sleep(0.005)
-        self.assertGreaterEqual(len(attempts), 3)  # ticker survived every failed tick
+        self.assertGreaterEqual(len(attempts), 3)
 
     def test_zero_interval_disables_indicator_and_thread(self):
-        # Set to 0: no typing indicator at all and no ticker thread.
         calls = []
         with patch.object(daemon, "send_chat_action",
                           side_effect=lambda chat_id, action="typing": calls.append(chat_id)):
@@ -1861,7 +1760,6 @@ class TestChatActionLoop(unittest.TestCase):
 
 
 class TestStatusMessengerFakeClock(unittest.TestCase):
-    """Deferred flush and error survival, driven by an injected clock."""
 
     @staticmethod
     def _call(call_id, name="bash", args=None):
@@ -1876,17 +1774,17 @@ class TestStatusMessengerFakeClock(unittest.TestCase):
              patch.object(daemon, "telegram_api") as api:
             api.return_value = {"message_id": 7}
             sm = daemon.StatusMessenger("1")
-            sm.on_event(self._call("c1"))  # t=100: create
+            sm.on_event(self._call("c1"))
             self.assertEqual([c[0][0] for c in api.call_args_list], ["sendMessage"])
 
-            fake.now = 103.0  # throttle hot: 103-100 < 10
+            fake.now = 103.0
             sm.on_event(self._call("c2"))
-            self.assertEqual(api.call_count, 1)  # edit deferred, change held
+            self.assertEqual(api.call_count, 1)
             self.assertTrue(sm.dirty)
 
-            fake.now = 111.0  # throttle cold: 111-100 >= 10
+            fake.now = 111.0
             sm.on_event(self._call("c3"))
-            self.assertEqual(api.call_count, 2)  # deferred change flushed now
+            self.assertEqual(api.call_count, 2)
             method, payload = api.call_args[0][0], api.call_args[0][1]
             self.assertEqual(method, "editMessageText")
             self.assertEqual(payload["text"], "◇ Inspect the project state\n◇ Inspect the project state\n◇ Inspect the project state")
@@ -1908,20 +1806,18 @@ class TestStatusMessengerFakeClock(unittest.TestCase):
              patch.object(daemon, "STATUS_FINAL_PAUSE", 0.0), \
              patch.object(daemon, "telegram_api", side_effect=api_side_effect) as api:
             sm = daemon.StatusMessenger("1")
-            sm.on_event(self._call("c1"))  # create at 100
+            sm.on_event(self._call("c1"))
             fake.now = 103.0
-            sm.on_event(self._call("c2"))  # edit raises — swallowed
+            sm.on_event(self._call("c2"))
             fake.now = 106.0
-            sm.on_event(self._call("c3"))  # next edit succeeds
+            sm.on_event(self._call("c3"))
             sm.finalize()
         methods = [c[0][0] for c in api.call_args_list]
         self.assertEqual(methods.count("editMessageText"), 2)
-        self.assertEqual(methods[-1], "deleteMessage")  # the temporary message is removed
+        self.assertEqual(methods[-1], "deleteMessage")
 
 
 class TestMainLoopResilience(unittest.TestCase):
-    """The main supervisor loop restarts after an exception in one tick,
-    with recorded (never real) backoff sleeps."""
 
     def test_outer_loop_survives_fetch_failure_with_backoff(self):
         fake = _FakeTime(0.0)
@@ -1950,10 +1846,8 @@ class TestMainLoopResilience(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 daemon.main()
 
-        # The injected failure did not stop the loop: the next tick ran.
         pi.status.assert_called_once()
         self.assertEqual(replies[-1], ("123", "All good."))
-        # Backoff happened once, through the fake clock — never a real sleep.
         self.assertEqual(fake.sleeps, [3.5])
 
     def test_uncertain_reply_delivery_does_not_send_a_second_message(self):
@@ -1975,13 +1869,8 @@ class TestMainLoopResilience(unittest.TestCase):
         send.assert_called_once_with("123", "All good.", reply_to_message_id=10)
 
 
-# ---------------------------------------------------------------------------
-# Extra daemon-behavior coverage (pure logic, offline)
-# ---------------------------------------------------------------------------
-
 
 class TestReplyFormatting(unittest.TestCase):
-    """Telegram reply filtering, Rich Markdown, and fallback rendering."""
 
     def test_suggested_followup_footer_is_removed(self):
         text = "The answer.\n\n## Suggested follow-up questions\n- Can you show more?\n- Can you check it?\n"
@@ -2143,7 +2032,6 @@ class TestReplyFormatting(unittest.TestCase):
 
 
 class TestHandleSwitch(unittest.TestCase):
-    """Session switching resolution over a mocked session list."""
 
     def setUp(self):
         self._sessions = [
@@ -2192,7 +2080,6 @@ class TestHandleSwitch(unittest.TestCase):
 
 
 class TestVoiceTranscriptionGuards(unittest.TestCase):
-    """Provider resolution and command transcription, all offline."""
 
     def setUp(self):
         self._saved = (
@@ -2206,7 +2093,6 @@ class TestVoiceTranscriptionGuards(unittest.TestCase):
 
     def test_provider_resolution_matrix(self):
         cases = [
-            # (provider, cmd, key, expected)
             ("none", "stt", "k", ""),
             ("", "stt", "k", ""),
             ("command", "stt", "", "command"),
@@ -2272,7 +2158,6 @@ class TestVoiceTranscriptionGuards(unittest.TestCase):
 
 
 class TestTelegramApiGuards(unittest.TestCase):
-    """The no-token guard fails fast before any network call."""
 
     def test_update_polls_include_callbacks_for_old_buttons(self):
         with patch.object(daemon, "telegram_api", return_value=[]) as api:
@@ -2318,7 +2203,6 @@ class TestTelegramApiGuards(unittest.TestCase):
 
 
 class TestShortcutEndpoint(unittest.TestCase):
-    """iOS Shortcut audio endpoint: parser, auth, and handler flow (offline)."""
 
     def setUp(self):
         self._saved = (
@@ -2411,7 +2295,7 @@ class TestShortcutEndpoint(unittest.TestCase):
         self.assertIn("iOS Shortcut voice-note transcript", asked[0][1])
         self.assertIn("hello from the shortcut", asked[0][1])
         self.assertEqual(sent, [("123456789", "agent reply")])
-        self.assertEqual(voices, [])  # disabled by default
+        self.assertEqual(voices, [])
 
     def test_shortcut_uncertain_delivery_does_not_send_an_error_message(self):
         pi = MagicMock()
@@ -2528,7 +2412,7 @@ class TestShortcutEndpoint(unittest.TestCase):
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 base = f"http://127.0.0.1:{port}{daemon.SHORTCUT_PATH}"
-                with urllib.request.urlopen(base, timeout=5) as r:  # GET health check
+                with urllib.request.urlopen(base, timeout=5) as r:
                     self.assertEqual(r.status, 200)
                 body, boundary = self._multipart({
                     "token": (None, b"wrong-token"), "file": ("n.m4a", b"x")})
@@ -2589,7 +2473,7 @@ class TestShortcutEndpoint(unittest.TestCase):
             daemon.SHORTCUT_REX_SESSION, daemon.SHORTCUT_REX_BLOCK = saved
         self.assertEqual(sent, [])
         self.assertEqual(calls[0][0], ["rex", "send", "-s", "walkie", "-b", "block:abc"])
-        self.assertEqual(calls[0][1], "walk the dog please")  # one line: a newline would submit twice
+        self.assertEqual(calls[0][1], "walk the dog please")
         self.assertEqual(calls[1][0], ["rex", "send-key", "-s", "walkie", "-b", "block:abc", "enter"])
 
     def test_rex_note_block_resolves_the_first_session_block(self):
@@ -2766,13 +2650,8 @@ class TestShortcutEndpoint(unittest.TestCase):
                 server.server_close()
 
 
-# ---------------------------------------------------------------------------
-# Telethon user-session voice-note intake (offline, fake client)
-# ---------------------------------------------------------------------------
-
 
 class _FakeTelethonClient:
-    """Stands in for telethon.TelegramClient. Records what the listener does."""
 
     def __init__(self, listener=None, authorized=True, connect_error=None):
         self.listener = listener
@@ -2838,7 +2717,6 @@ def _fake_telethon_module(client):
 
 
 class TestTelethonSettings(unittest.TestCase):
-    """The listener is opt-in, and a half-configured pair is loud."""
 
     def setUp(self):
         self._saved = (daemon.TELETHON_API_ID, daemon.TELETHON_API_HASH,
@@ -2889,7 +2767,6 @@ class TestTelethonSettings(unittest.TestCase):
 
 
 class TestTelethonListener(unittest.TestCase):
-    """The user-session listener against a fake Telethon client."""
 
     def _listener(self, client, settings=None):
         listener = daemon.TelethonNoteListener(
@@ -2899,7 +2776,7 @@ class TestTelethonListener(unittest.TestCase):
             },
         )
         client.listener = listener
-        listener.client = client  # direct handler tests skip _serve's connect
+        listener.client = client
         for patcher in (
             patch.object(daemon, "import_telethon",
                          return_value=_fake_telethon_module(client)),
@@ -3023,7 +2900,6 @@ class TestTelethonListener(unittest.TestCase):
             session_file.chmod(0o644)
             daemon.protect_session_file(settings)
             self.assertEqual(session_file.stat().st_mode & 0o777, 0o600)
-            # A missing session file is not an error (first connect).
             daemon.protect_session_file({"session": str(Path(tmp) / "absent")})
 
     def test_voice_note_path_keeps_ogg(self):

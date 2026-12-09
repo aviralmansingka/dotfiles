@@ -1,6 +1,3 @@
--- Link picker: insert a Markdown link to a vault note, Notion page, or Drive file.
--- Stage 1 picks the source, stage 2 fuzzy-searches that source, and confirm
--- inserts a titled link with a source glyph at the cursor.
 local M = {}
 
 local GLYPHS = {
@@ -14,7 +11,7 @@ local DRIVE_CREDENTIALS = vim.env.LINK_PICKER_GOOGLE_CREDENTIALS
   or vim.fn.expand("~/.google_workspace_mcp/credentials")
 local NOTION_TOKEN_FILE = vim.env.NOTION_TOKEN_FILE or vim.fn.expand("~/.config/notion-token")
 
-local drive_token -- { value = string, expires = unix seconds }
+local drive_token
 
 local function run_json(cmd, cb)
   vim.system(cmd, { text = true }, function(obj)
@@ -180,7 +177,6 @@ local function vault_items()
 
   local items = {}
   for _, entry in ipairs(entries) do
-    -- Ambiguous basenames need the vault-relative path to resolve.
     local target = entry.name
     if counts[entry.name] > 1 then
       target = entry.file:sub(#VAULT + 2):gsub("%.md$", "")
@@ -252,7 +248,6 @@ function M.open()
     { label = "Vault", kind = "vault" },
   }
 
-  -- Small menu next to the cursor instead of the full picker window.
   local win_row, win_col = unpack(vim.api.nvim_win_get_position(0))
   local row = win_row + (vim.fn.line(".") - vim.fn.line("w0")) + 1
   local col = win_col + vim.fn.virtcol(".") - 1

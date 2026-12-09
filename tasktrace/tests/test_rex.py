@@ -1,5 +1,3 @@
-"""Bridge over `rex events --json`, tested on a real captured stream."""
-
 from __future__ import annotations
 
 import json
@@ -90,7 +88,6 @@ def test_capture_replays_into_sqlite(tmp_path):
             for event in events_from_lines(CAPTURE):
                 client.send_line(event)
         rows = collector.store.rows(kind="rex")
-        # block_created + two block_owner_changed + block_closed; view changes are filtered.
         assert len(rows) == 4
         assert [row["detail"]["rex_type"] for row in rows] == [
             "block_created",

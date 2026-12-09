@@ -1,4 +1,3 @@
-# apply the four Astra layout fixes to the schedule doc
 import json, pathlib, urllib.request, urllib.error
 
 TOK = open("/tmp/gw_token").read().strip()
@@ -24,7 +23,6 @@ reqs = []
 def ptext(el):
     return "".join(x.get("textRun", {}).get("content", "") for x in el.get("paragraph", {}).get("elements", []))
 
-# 1. keep headings with their text, and cover spacing
 for el in d["body"]["content"]:
     if "paragraph" not in el:
         continue
@@ -50,7 +48,6 @@ for el in d["body"]["content"]:
         continue
     reqs.append({"updateParagraphStyle": {"range": rng, "paragraphStyle": p, "fields": ",".join(p)}})
 
-# 2. no split rows, and repeat header rows
 for el in d["body"]["content"]:
     if "table" not in el:
         continue
@@ -62,7 +59,6 @@ for el in d["body"]["content"]:
     reqs.append({"pinTableHeaderRows": {"tableStartLocation": {"index": el["startIndex"]},
                                        "pinnedHeaderRowsCount": 1}})
 
-# 3. margins, right and bottom corrected
 reqs.append({"updateDocumentStyle": {"documentStyle": {
     "marginTop": {"magnitude": 59, "unit": "PT"}, "marginRight": {"magnitude": 64, "unit": "PT"},
     "marginBottom": {"magnitude": 54, "unit": "PT"}, "marginLeft": {"magnitude": 65, "unit": "PT"}},

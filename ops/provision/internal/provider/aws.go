@@ -10,22 +10,10 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// HostKeySource supplies the host key that was observed and recorded for a host.
-//
-// The provider cannot derive it: a host key is generated on the machine at first
-// boot. Whatever verified it first — the bootstrap step, over the control plane —
-// is what records it here, and this is the only question the contract asks that a
-// cloud API cannot answer on its own.
 type HostKeySource interface {
-	// TrustedHostKey returns the recorded key. found is false when nothing has been
-	// recorded for this host.
 	TrustedHostKey(ctx context.Context, hostID, resourceID string) (HostKey, bool, error)
 }
 
-// AWSIdentity implements Contract for the AWS EC2 provider. It is a thin
-// composition, and that is the point: the five operations are all it offers, so a
-// caller written against Contract cannot reach into the Terraform adapter's
-// specifics.
 type AWSIdentity struct {
 	base  ports.HostProvider
 	hosts HostKeySource
@@ -33,10 +21,6 @@ type AWSIdentity struct {
 
 var _ Contract = (*AWSIdentity)(nil)
 
-// NewAWSIdentity builds the contract adapter over the AWS provider port and the
-// host-key source. Both are required: without the provider nothing can be
-// allocated, and without the key source the trusted-host-key operation would have
-// to invent an answer.
 func NewAWSIdentity(base ports.HostProvider, hosts HostKeySource) (*AWSIdentity, error) {
 	if base == nil {
 		return nil, errors.New("provider: aws host provider is required")
@@ -47,8 +31,6 @@ func NewAWSIdentity(base ports.HostProvider, hosts HostKeySource) (*AWSIdentity,
 	return &AWSIdentity{base: base, hosts: hosts}, nil
 }
 
-// Create allocates, or adopts the allocation this host already owns. The adoption
-// decision lives in the provider port, so a retried create cannot allocate twice.
 func (a *AWSIdentity) Create(ctx context.Context, req CreateRequest) (ports.ProviderResource, error) {
 	return a.base.CreateHost(ctx, ports.ProviderCreateRequest{
 		HostID:       req.HostID,
@@ -63,8 +45,6 @@ func (a *AWSIdentity) Create(ctx context.Context, req CreateRequest) (ports.Prov
 	})
 }
 
-// Status reports whether this host's resource still exists. Never ErrNotRecorded:
-// "it does not exist" is the answer, not an error.
 func (a *AWSIdentity) Status(ctx context.Context, req StatusRequest) (ResourceStatus, error) {
 	status, err := a.base.StatusHost(ctx, ports.ProviderStatusRequest{
 		HostID:     req.HostID,
@@ -85,8 +65,6 @@ func (a *AWSIdentity) Status(ctx context.Context, req StatusRequest) (ResourceSt
 	}, nil
 }
 
-// Destroy releases this host's resource. Destroying one that is already gone is
-// success, which keeps a retried teardown idempotent.
 func (a *AWSIdentity) Destroy(ctx context.Context, req DestroyRequest) error {
 	return a.base.DestroyHost(ctx, ports.ProviderDestroyRequest{
 		HostID:     req.HostID,
@@ -99,17 +77,9 @@ func (a *AWSIdentity) Destroy(ctx context.Context, req DestroyRequest) error {
 	})
 }
 
-// BootstrapAddress names the control-plane path to the host.
-//
-// The AWS provider has no routable bootstrap address by design: enrollment runs
-// over SSM, IAM authorizes each call against exactly one instance id, and no
-// inbound port exists. The instance id is the address, and it is not a credential:
-// presenting it confers nothing without the worker's own IAM identity.
 func (a *AWSIdentity) BootstrapAddress(ctx context.Context, req BootstrapRequest) (BootstrapAddress, error) {
 	instanceID := strings.TrimSpace(req.ResourceID)
 	if instanceID == "" {
-		// Fall back to recorded state rather than to a guess. A bootstrap address
-		// invented from a name would address whatever happens to hold that name.
 		status, err := a.Status(ctx, StatusRequest{
 			HostID:   req.HostID,
 			Name:     req.Name,
@@ -135,10 +105,6 @@ func (a *AWSIdentity) BootstrapAddress(ctx context.Context, req BootstrapRequest
 	}, nil
 }
 
-// TrustedHostKey returns the key the bootstrap step recorded for this resource.
-// Nothing recorded means the caller has nothing to verify against, and that is an
-// error rather than an empty value: connecting anyway would be trusting whatever
-// answers.
 func (a *AWSIdentity) TrustedHostKey(ctx context.Context, req HostKeyRequest) (HostKey, error) {
 	key, found, err := a.hosts.TrustedHostKey(ctx, req.HostID, req.ResourceID)
 	if err != nil {

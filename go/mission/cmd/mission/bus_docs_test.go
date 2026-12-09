@@ -17,7 +17,6 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-// repoRoot is the dotfiles checkout that holds this package.
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
@@ -38,8 +37,6 @@ func readRepoFile(t *testing.T, rel string) string {
 
 const skillPath = "agents/.agents/skills/missions/SKILL.md"
 
-// commsLoop returns the fenced sh block that follows the skill's
-// <!-- comms-loop --> marker.
 func commsLoop(t *testing.T) string {
 	t.Helper()
 	lines := strings.Split(readRepoFile(t, skillPath), "\n")
@@ -54,8 +51,6 @@ func commsLoop(t *testing.T) string {
 	return strings.Join(lines[i+2:i+2+end], "\n") + "\n"
 }
 
-// markdownSection returns the text from a heading line to the next heading of
-// the same or a higher level.
 func markdownSection(t *testing.T, doc, heading string) string {
 	t.Helper()
 	start := strings.Index(doc, "\n"+heading+"\n")
@@ -70,8 +65,6 @@ func markdownSection(t *testing.T, doc, heading string) string {
 	return rest
 }
 
-// The skill's example names these; the test plays the judge it addresses and
-// a human whose unrelated mention the loop must leave unread.
 const (
 	loopUser     = "ana"
 	loopChannel  = "m/dotfiles/session-progress"
@@ -84,9 +77,6 @@ const (
 	loopTimeout  = "--timeout 10m"
 )
 
-// commsHarness runs the skill's loop in bash with this test binary first on
-// PATH as `mission`, a temporary MISSION_BUS, HOME, and MISSION_VAULT, and a
-// log of each mission call's exit code and argv.
 type commsHarness struct {
 	t       *testing.T
 	ctx     context.Context
@@ -128,7 +118,6 @@ exit "$code"
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	// The judge has posted before, so the worker's @judge resolves.
 	if _, err := s.Post(ctx, bus.PostInput{Channel: loopChannel, Author: loopJudge, Text: "Review queue is open."}); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +130,6 @@ exit "$code"
 	}}
 }
 
-// run runs script and fails unless bash exits 0.
 func (h *commsHarness) run(script string) (stdout, stderr string) {
 	h.t.Helper()
 	cmd := exec.CommandContext(h.ctx, "bash", "-c", script)
@@ -164,12 +152,6 @@ func (h *commsHarness) all() []bus.Message {
 	return m
 }
 
-// TestSkillCommsLoopRuns runs the skill's Comms example verbatim. A judge
-// answers the worker's post, and a human mentions the worker in another
-// channel meanwhile. Every mission call must exit 0, so an option or command
-// the CLI refuses fails the test. The loop must mark only the replies it
-// handled and leave the unrelated mention unread. A second run proves that
-// the idempotency keys make the retry post nothing new.
 func TestSkillCommsLoopRuns(t *testing.T) {
 	h := newCommsHarness(t)
 	judged := make(chan error, 1)
@@ -188,7 +170,6 @@ func TestSkillCommsLoopRuns(t *testing.T) {
 	before := h.all()
 	checkLoopStore(h.ctx, t, h.store, before)
 
-	// A rerun repeats each post with its key: nothing new is stored.
 	h.run(commsLoop(t))
 	checkLoopCalls(t, h.logPath, false)
 	if after := h.all(); len(after) != len(before) {
@@ -197,9 +178,6 @@ func TestSkillCommsLoopRuns(t *testing.T) {
 	checkLoopStore(h.ctx, t, h.store, before)
 }
 
-// TestSkillCommsLoopTimeout runs the skill's example with its one wait
-// timeout shortened to 1s and a judge that never answers. The loop must end
-// cleanly, report the timeout, and post no thanks.
 func TestSkillCommsLoopTimeout(t *testing.T) {
 	h := newCommsHarness(t)
 	script := commsLoop(t)
@@ -218,9 +196,6 @@ func TestSkillCommsLoopTimeout(t *testing.T) {
 	}
 }
 
-// checkLoopCalls fails on each logged mission call that did not exit 0, so an
-// option or command the CLI refuses names itself, and checks that the loop ran
-// every verb it documents. With timeout, a wait may exit 1.
 func checkLoopCalls(t *testing.T, logPath string, timeout bool) {
 	t.Helper()
 	raw, err := os.ReadFile(logPath)
@@ -258,9 +233,6 @@ func checkLoopCalls(t *testing.T, logPath string, timeout bool) {
 	}
 }
 
-// judge waits for the worker's root post. With answer, a human first mentions
-// the worker in another channel, then the judge replies twice in the thread:
-// one question and one verdict.
 func judge(ctx context.Context, s bus.Store, answer bool) error {
 	var head int64
 	for {
@@ -289,7 +261,6 @@ func judge(ctx context.Context, s bus.Store, answer bool) error {
 	}
 }
 
-// checkLoopStore checks what the loop left in the store.
 func checkLoopStore(ctx context.Context, t *testing.T, s bus.Store, all []bus.Message) {
 	t.Helper()
 	var root, thanks, alert *bus.Message
@@ -350,15 +321,11 @@ func docFlags(text string) []string {
 	return flags
 }
 
-// docUsage is one bus command a doc shows, with the options shown with it.
 type docUsage struct {
 	verb, sub, text string
 	flags           []string
 }
 
-// docCommandLines returns the command lines of a markdown text: each line of
-// a fenced block (joining `\` continuations and lines that start with `[`)
-// and each inline code span outside fences.
 func docCommandLines(doc string) []string {
 	var lines []string
 	for _, block := range docFence.FindAllStringSubmatch(doc, -1) {
@@ -378,9 +345,6 @@ func docCommandLines(doc string) []string {
 	return lines
 }
 
-// docUsages splits command lines into bus command usages. A usage starts at
-// `mission VERB` (skipping `--as P`), at a line that starts with a bus verb,
-// or at `| VERB` after a usage. Shell syntax or a comment ends it.
 func docUsages(doc string) []docUsage {
 	var out []docUsage
 	for _, line := range docCommandLines(doc) {
@@ -426,8 +390,6 @@ func docUsages(doc string) []docUsage {
 	return out
 }
 
-// usageProblems asks the CLI's own option check whether each documented
-// usage's options are accepted by that command.
 func usageProblems(name, doc string) []string {
 	var problems []string
 	for _, u := range docUsages(doc) {
@@ -441,11 +403,6 @@ func usageProblems(name, doc string) []string {
 	return problems
 }
 
-// TestBusDocsMatchCLI keeps the bus help, the README's
-// Chat bus section, and the skill's Comms section on one set of commands and
-// options. Each documented `mission CMD ... --flag` must be accepted by the
-// CLI's own per-command option check. The README names every bus
-// option the help names, and every command form.
 func TestBusDocsMatchCLI(t *testing.T) {
 	helpFlags := docFlags(busHelp)
 	docs := map[string]string{
@@ -497,14 +454,11 @@ func TestBusDocsMatchCLI(t *testing.T) {
 			}
 		}
 	}
-	// The help itself shows only accepted options per command.
 	for _, p := range usageProblems("busHelp", "```\n"+busHelp+"```\n") {
 		t.Error(p)
 	}
 }
 
-// TestBusDocsCheckRejectsWrongOptions proves the per-command check: options
-// that exist on another command fail on this one.
 func TestBusDocsCheckRejectsWrongOptions(t *testing.T) {
 	for _, doc := range []string{
 		"Run `mission tail m/x --limit 5`.",

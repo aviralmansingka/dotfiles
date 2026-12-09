@@ -1,9 +1,3 @@
-//! Headless render proofs: the real `draw` path paints node labels, edge
-//! lines, and flow dots into a ratatui buffer through `TestBackend`,
-//! without a real terminal. These tests pin the readability contract: one
-//! uniform layer-colored borders, one muted stroke, no handle dots, no labels lost,
-//! and deterministic output.
-
 use rataflow::FitViewOptions;
 use rataflow_view::flow_edge::edge_stroke;
 use rataflow_view::{build_flow_with_report, draw, node_border, Graph, Spec};
@@ -15,8 +9,6 @@ use ratatui::Terminal;
 const WIDTH: u16 = 90;
 const HEIGHT: u16 = 40;
 
-/// Renders one frame at the given animation phase (pushed into every edge
-/// the way the event loop does) and returns the buffer and the graph.
 fn render_full(spec_json: &str, phase: usize) -> (Vec<Cell>, Graph) {
     let spec = Spec::from_json(spec_json).expect("spec should parse");
     let (mut flow, _) = build_flow_with_report(&spec).expect("flow should build");
@@ -63,8 +55,6 @@ fn positions(dots: &[(u16, u16, Color)]) -> Vec<(u16, u16)> {
     dots.iter().map(|(x, y, _)| (*x, *y)).collect()
 }
 
-/// Positions of the dots that MOVE — the flowing dots, not any static
-/// glyph.
 fn moving_dot_positions(spec_json: &str) -> Vec<(u16, u16)> {
     let still = positions(&dot_positions(&render(spec_json, 0)));
     let moved = positions(&dot_positions(&render(spec_json, 1)));
@@ -134,8 +124,6 @@ fn node_fills_match_the_canvas_background() {
 
 #[test]
 fn each_layer_gets_its_own_color_family() {
-    // A chain renders one node per layer, so the three box corners must
-    // carry three different families — never the old alphabetical cycle.
     let cells = render(
         r#"{"edges":[{"from":"a","to":"b"},{"from":"b","to":"c"}]}"#,
         0,
@@ -189,11 +177,6 @@ fn flow_dots_ride_a_solid_line_in_theme_colors() {
         !moving_dot_positions(spec).is_empty(),
         "flow edge shows no moving dots"
     );
-    // Round-13 owner directive (rounds/12/human-review/feedback.md item 2):
-    // a dot inherits the hue of its route's source OR destination node,
-    // whichever end leaves fewer routes sharing one hue (see `dot_hue_plan`).
-    // The accent is therefore no longer the dot color — it stays the
-    // selection color — and every dot must carry a node's border hue.
     let hues: Vec<Color> = dot_positions(&cells)
         .into_iter()
         .map(|(_, _, fg)| fg)
@@ -213,8 +196,6 @@ fn flow_dots_ride_a_solid_line_in_theme_colors() {
 
 #[test]
 fn flow_dots_move_with_the_phase_and_repeat_cleanly() {
-    // A four-layer chain is long enough that the dot spacing stays at the
-    // nominal 7 cells, so phase 7 lands exactly on phase 0.
     let spec = r#"{"nodes":[{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"}],
                   "layers":[["a"],["b"],["c"],["d"]],
                   "edges":[{"from":"a","to":"d","flow":1},
@@ -295,7 +276,6 @@ fn normal(side: rataflow::HandlePosition) -> (i32, i32) {
     }
 }
 
-/// Check geometry independently of the router's own overlap metric.
 fn assert_geometry(flow: &Graph) -> Vec<(i32, i32)> {
     use std::collections::HashMap;
     let mut occupied: HashMap<(i32, i32), Vec<(usize, u8)>> = HashMap::new();
@@ -425,9 +405,6 @@ fn assert_perimeters(flow: &Graph, buf: &ratatui::buffer::Buffer) {
     }
 }
 
-/// Draws one frame and checks every route's ends. `skipped` is the report's
-/// own dropped-label list: a label named there is the only kind allowed to be
-/// missing from the buffer, and every other label must be drawn whole.
 fn assert_endpoints_and_labels(
     flow: &Graph,
     buf: &ratatui::buffer::Buffer,
@@ -458,8 +435,6 @@ fn assert_endpoints_and_labels(
         assert_eq!(buf[(x as u16, y as u16)].symbol(), head, "{} head", edge.id);
         if let Some(label) = &edge.label {
             if skipped.iter().any(|(id, _)| id == &edge.id) {
-                // A merge-dependent drop: the report names it, the caller
-                // pins which labels may be named, and nothing else is lost.
                 assert!(
                     route.label.is_none(),
                     "{} is reported as skipped but carries an anchor",
@@ -483,24 +458,11 @@ fn modal_lifecycle_preserves_relationships_ports_heads_labels_and_borders() {
     let (mut flow, report) = build_flow_with_report(&spec).unwrap();
     assert_eq!((report.nodes, report.edges), (10, 13));
     assert_eq!(report.shared_run, 0);
-    // Two labels (`provision` on q->prov, `allocates` on prov->mch) have no
-    // home after round-10 mid-side attachment: prov's lone top port moved
-    // from the old corner offset x=3 to the directive's middle x=7, so the
-    // q->prov arrowhead sits at (7,10) -- the only row of the 6-row q<->prov
-    // gap that held a free 9-cell span for that 9-cell label -- and q's
-    // five-edge fan stems fill every other column of rows 5..9 while e4's
-    // rail runs x=14/15 through row 10 and prov's box starts at y=11. No
-    // 9-cell clear span exists within +/-5 rows of either route, so no label
-    // search can place them. Expected to recover to 0 once
-    // `feat/r10-routing`'s gap_lanes() rank-gap machinery lands; the captain
-    // re-tightens this assertion to `== 0` at merge time.
     assert!(
         report.labels_skipped <= 2,
         "at most the two merge-dependent labels drop: {report:?}"
     );
     assert_eq!(report.labels_on_route, 0);
-    // Name them exactly: any other lost label is a regression, not the known
-    // pair this branch carries to merge time.
     let mut dropped: Vec<&str> = report
         .skipped_labels
         .iter()
@@ -558,7 +520,6 @@ fn modal_lifecycle_preserves_relationships_ports_heads_labels_and_borders() {
                 .join("\n");
             std::fs::write("/tmp/rataflow-modal-77x47.txt", text).unwrap();
         }
-        // Reverse only the draw order: geometry and label positions stay frozen.
         let mut edges = flow.edges().to_vec();
         edges.reverse();
         flow.set_edges(edges).unwrap();
@@ -621,17 +582,12 @@ fn fanout_same_layer_and_return_edges_work_on_both_axes() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Trunks, dot modes, dashed routes, node groups, label ownership, CLI frames
-// ---------------------------------------------------------------------------
-
 use rataflow::Position;
 use rataflow_view::{dot_stats, Report};
 use ratatui::style::Modifier;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::process::Command;
 
-/// A shared bus: one corridor from `oob-switch` to `nvos`, one spur per branch.
 const TRUNK_SPEC: &str = r#"{
   "direction": "tb",
   "nodes": [
@@ -645,7 +601,6 @@ const TRUNK_SPEC: &str = r#"{
               "branches":["c1","c2","c3"]}]
 }"#;
 
-/// World cells of a planned route, in travel order.
 fn route_cells(route: &rataflow_view::Route) -> Vec<(i32, i32)> {
     let mut cells = Vec::new();
     for window in route.points.windows(2) {
@@ -684,7 +639,6 @@ fn build(spec_json: &str) -> (Graph, Report) {
 fn a_trunk_routes_one_corridor_with_a_junction_per_branch() {
     let (flow, report) = build(TRUNK_SPEC);
 
-    // `--check` has to name the trunk and its branch count.
     assert_eq!(report.trunks.len(), 1, "the trunk must be reported");
     let trunk = &report.trunks[0];
     assert_eq!(
@@ -697,7 +651,6 @@ fn a_trunk_routes_one_corridor_with_a_junction_per_branch() {
         ("oob", "oob-switch", "nvos", 3)
     );
 
-    // One corridor plus one spur per branch, and no extra route.
     let routes: Vec<&rataflow_view::Route> = flow
         .edges()
         .iter()
@@ -710,7 +663,6 @@ fn a_trunk_routes_one_corridor_with_a_junction_per_branch() {
     assert_eq!(corridors.len(), 2, "the spec edge and the trunk corridor");
     assert_eq!(spurs.len(), 3, "one spur per branch");
 
-    // The corridor has one port at each end and passes through every junction.
     let corridor = routes
         .iter()
         .find(|route| route.junctions.len() == 3)
@@ -729,7 +681,6 @@ fn a_trunk_routes_one_corridor_with_a_junction_per_branch() {
         );
     }
 
-    // No two spurs share a cell, and each starts on its own junction.
     let mut seen: HashSet<(i32, i32)> = HashSet::new();
     let mut starts: Vec<(i32, i32)> = Vec::new();
     for spur in &spurs {
@@ -748,7 +699,6 @@ fn a_trunk_routes_one_corridor_with_a_junction_per_branch() {
     starts.dedup();
     assert_eq!(starts.len(), 3, "each spur needs its own corridor cell");
 
-    // Every branch got its own distinct port on its own border.
     let mut ports: Vec<(i32, i32)> = Vec::new();
     for spur in &spurs {
         let last = *spur.points.last().expect("a spur has an end");
@@ -774,7 +724,6 @@ fn a_trunk_routes_one_corridor_with_a_junction_per_branch() {
     assert_eq!(ports.len(), 3, "each branch port must be its own cell");
 }
 
-/// Rebuild a `Buffer` view from the flat cell vector a render returns.
 fn cells_from(cells: &[Cell]) -> ratatui::buffer::Buffer {
     let mut buffer =
         ratatui::buffer::Buffer::empty(ratatui::layout::Rect::new(0, 0, WIDTH, HEIGHT));
@@ -790,11 +739,7 @@ fn cells_from(cells: &[Cell]) -> ratatui::buffer::Buffer {
 
 #[test]
 fn trunk_junctions_draw_junction_glyphs_on_every_frame() {
-    // A dotted edge runs beside the bus, so a dot, a bridge, and a junction
-    // all compete for cells: the junction glyph must survive every frame.
     for phase in 0..8 {
-        // The buffer is rendered from this very graph, so world_to_terminal
-        // carries the real canvas offset.
         let (cells, flow) = render_full(TRUNK_SPEC, phase);
         let buffer = cells_from(&cells);
         let corridor = flow
@@ -826,7 +771,6 @@ fn trunk_junctions_draw_junction_glyphs_on_every_frame() {
     assert_eq!(stats.violations, 0, "junctions and bridges stay dot-free");
 }
 
-/// One single-dot route, crossed by a second, static route.
 const SINGLE_DOT_SPEC: &str = r#"{
   "nodes": [{"id":"a","label":"Alpha"},{"id":"b","label":"Bravo"},
             {"id":"c","label":"Charlie"},{"id":"d","label":"Delta"}],
@@ -838,8 +782,6 @@ const SINGLE_DOT_SPEC: &str = r#"{
 #[test]
 fn a_single_dot_route_shows_exactly_one_dot_on_every_frame() {
     let (flow, report) = build(SINGLE_DOT_SPEC);
-    // Cells of the static route: a dot may never share them (that is a
-    // crossing, drawn as a bridge).
     let others: HashSet<(i32, i32)> = route_cells(
         flow.edges()[1]
             .content
@@ -890,7 +832,6 @@ fn a_single_dot_route_shows_exactly_one_dot_on_every_frame() {
     );
 }
 
-/// A dashed relationship: a fact the spec does not confirm yet.
 const DASHED_SPEC: &str = r#"{
   "nodes": [{"id":"a","label":"Alpha"},{"id":"b","label":"Bravo"}],
   "layers": [["a"],["", "", "b"]],
@@ -930,7 +871,6 @@ fn dashed_routes_use_dash_glyphs_and_keep_corners_and_arrowheads() {
     );
 }
 
-/// Two declared groups plus one ungrouped node.
 const GROUP_SPEC: &str = r#"{
   "nodes": [{"id":"a","label":"Alpha","group":"management"},
             {"id":"b","label":"Bravo","group":"management"},
@@ -941,7 +881,6 @@ const GROUP_SPEC: &str = r#"{
   "edges": [{"from":"a","to":"c"},{"from":"b","to":"d"},{"from":"b","to":"e"}]
 }"#;
 
-/// Hue in degrees, so two shades of one family compare as one family.
 fn hue(color: Color) -> f64 {
     let Color::Rgb(r, g, b) = color else {
         panic!("group colors are RGB, got {color:?}");
@@ -968,8 +907,6 @@ fn hue_gap(a: f64, b: f64) -> f64 {
     diff.min(360.0 - diff)
 }
 
-/// The same two groups as `GROUP_SPEC`, declared in the opposite order and
-/// in a different layout: only the names are shared.
 const GROUP_SPEC_REORDERED: &str = r#"{
   "nodes": [{"id":"c","label":"Charlie","group":"tenants"},
             {"id":"d","label":"Delta","group":"tenants"},
@@ -978,8 +915,6 @@ const GROUP_SPEC_REORDERED: &str = r#"{
   "edges": [{"from":"a","to":"c"},{"from":"b","to":"c"}]
 }"#;
 
-/// A group's hue comes from its NAME, so the same name paints the same color
-/// even when another spec declares its groups in a different order.
 #[test]
 fn a_group_keeps_its_hue_across_specs() {
     let border = |spec: &str, id: &str| {
@@ -1041,7 +976,6 @@ fn nodes_sharing_a_group_share_a_color_family() {
     );
 }
 
-/// Three labelled edges, two of them in one layer gap.
 const LABEL_SPEC: &str = r#"{
   "nodes": [{"id":"a","label":"Alpha"},{"id":"b","label":"Bravo"},
             {"id":"c","label":"Charlie"}],
@@ -1063,14 +997,12 @@ fn no_label_touches_a_route_or_a_border_and_each_maps_to_one_edge() {
     assert_eq!(report.labels_on_route, 0, "no label may sit on a route");
     assert!(report.labels_skipped == 0);
 
-    // Every drawn route cell, in world coordinates.
     let mut drawn: HashSet<(i32, i32)> = HashSet::new();
     for edge in flow.edges() {
         let route = edge.content.planned().expect("planned");
         drawn.extend(route_cells(route));
     }
 
-    // Each label cell maps to exactly one edge id.
     let mut owner: HashMap<(i32, i32), BTreeSet<&str>> = HashMap::new();
     for edge in flow.edges() {
         let Some(label) = edge.label.as_deref() else {
@@ -1152,7 +1084,6 @@ fn invalid_trunks_and_dot_counts_are_rejected_by_name() {
         );
     }
 
-    // The valid shape of the same trunk is accepted.
     let spec = Spec::from_json(&format!(
         r#"{{{nodes} {edges} "trunks":[{{"id":"t","from":"a","to":"b","branches":["c","d"]}}]}}"#
     ))
@@ -1187,8 +1118,6 @@ fn select_all_gives_every_node_the_selected_border_in_one_frame() {
         .draw(|frame| draw(frame, &mut flow, "test"))
         .expect("draw");
     let buffer = terminal.backend().buffer().clone();
-    // assert_perimeters pins the accent color and the uniform emphasis of a
-    // selected border on every perimeter cell of every node.
     assert_perimeters(&flow, &buffer);
     let accent = flow.theme.palette().accent;
     for node in flow.nodes() {
@@ -1207,7 +1136,6 @@ fn select_all_gives_every_node_the_selected_border_in_one_frame() {
     }
 }
 
-/// Writes a throwaway spec file for a CLI test.
 fn write_spec(name: &str, body: &str) -> std::path::PathBuf {
     let path = std::env::temp_dir().join(format!("rataflow-view-render-{name}.json"));
     std::fs::write(&path, body).expect("write spec fixture");
@@ -1234,10 +1162,6 @@ fn check_output_starts_with_the_measured_viewport_line() {
         "check mode cannot measure a terminal, but must still prove the zoom"
     );
     for line in [
-        // Round 13 restated the labels line as
-        // `labels: N/N placed, X leader-ticked, Y on route, Z skipped,
-        // W ambiguous owners` (the harness parses that shape), so the old
-        // "on route cells" wording this test pinned is gone.
         "labels: 0/0 placed, 0 leader-ticked, 0 on route, 0 skipped",
         "groups:",
         "trunks:",
@@ -1251,7 +1175,6 @@ fn check_output_starts_with_the_measured_viewport_line() {
     std::fs::remove_file(path).ok();
 }
 
-/// A clipboard-sized graph: two nodes, one single-dot route.
 const FRAME_SPEC: &str = r#"{
   "nodes": [{"id":"a","label":"Alpha"},{"id":"b","label":"Bravo"}],
   "layers": [["a"],["b"]],
@@ -1362,15 +1285,8 @@ fn select_all_is_accepted_with_check_and_with_frames() {
     std::fs::remove_file(path).ok();
 }
 
-// ---------------------------------------------------------------------------
-// Same-arrival dots, dot origins, crossing-aware routing, --check lines
-// ---------------------------------------------------------------------------
-
 use rataflow_view::{dot_index, Timing, DEFAULT_DURATION_MS, DEFAULT_FLOW_RATE, MIN_DOT_CELLS};
 
-/// A five-layer chain: one route spans four layer gaps, one spans a single
-/// one. Both opt into the shared arrival time, so both must arrive together;
-/// `flow: true` alone would run them at the constant default rate instead.
 const SYNC_SPEC: &str = r#"{
   "nodes": [{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"},{"id":"e"}],
   "layers": [["a"],["b"],["c"],["d"],["e"]],
@@ -1378,11 +1294,6 @@ const SYNC_SPEC: &str = r#"{
             {"from":"b","to":"c","flow":true,"timing":"same-arrival"}]
 }"#;
 
-/// The route's FIRST drawn cell: the cell immediately outside the source
-/// border, which the renderer paints as the start of the stroke. This is the
-/// cell a dot must start on — one cell further is the round-08 defect the
-/// `dots: 1` pixel captures measured (cli→api port `(37,4)`, painted stem
-/// `(37,5)`, dot wrongly at `(37,6)`).
 fn first_drawn_cell(route: &rataflow_view::Route) -> (i32, i32) {
     let (x, y) = route.points[0];
     (x as i32, y as i32)
@@ -1396,7 +1307,6 @@ fn dot_span(route: &rataflow_view::Route) -> Vec<(i32, i32)> {
         .collect()
 }
 
-/// Routes paired with their dot span, longest span last.
 fn animated_routes(flow: &Graph) -> Vec<&rataflow_view::Route> {
     let mut routes: Vec<&rataflow_view::Route> = flow
         .edges()
@@ -1432,26 +1342,18 @@ fn routes_of_different_lengths_reach_their_arrowhead_on_the_same_step() {
         "the spans must differ a lot: {short_n} and {long_n}"
     );
 
-    // Step 0: the first drawable cell (the source stem).
     assert_eq!(dot_index(short_n, timing, 0), Some(0));
     assert_eq!(dot_index(long_n, timing, 0), Some(0));
-    // Final step: the arrowhead cell, for both, in the same wall clock.
     assert_eq!(dot_index(short_n, timing, steps), Some(short_n - 1));
     assert_eq!(dot_index(long_n, timing, steps), Some(long_n - 1));
     assert_eq!(dot_span(short)[short_n - 1], route_end(short));
     assert_eq!(dot_span(long)[long_n - 1], route_end(long));
-    // The same step is a different place on each route, and the shorter
-    // route is not dragged along at the longer one's speed.
     let mid_short = dot_index(short_n, timing, steps / 2).unwrap();
     let mid_long = dot_index(long_n, timing, steps / 2).unwrap();
     assert_ne!(mid_short, mid_long);
-    // round((span - 1) / 2) in integer arithmetic: the middle step of the
-    // shared walk, whatever the span's parity.
     assert_eq!(mid_short, short_n / 2);
     assert_eq!(mid_long, long_n / 2);
 
-    // On the canvas: the arriving step leaves each arrowhead intact, and the
-    // middle step shows each dot on its own route.
     let (cells, drawn) = render_full(SYNC_SPEC, steps / 2);
     let buffer = cells_from(&cells);
     let dot_at = |route: &rataflow_view::Route, index: usize| {
@@ -1484,8 +1386,6 @@ fn route_end(route: &rataflow_view::Route) -> (i32, i32) {
     (last.0 as i32, last.1 as i32)
 }
 
-/// One route leaving downward, one leaving sideways, one return route that
-/// wraps around a box, and one long forward route with corners.
 const ORIGIN_SPEC: &str = r#"{
   "nodes": [{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"}],
   "layers": [["a"],["b","c"],["d"]],
@@ -1524,11 +1424,6 @@ fn every_animated_route_starts_on_its_first_drawn_cell() {
         sides.contains(&Right) || sides.contains(&Left),
         "one route must leave sideways"
     );
-    // A return route between nearby ranks takes the inside hop: it leaves
-    // the source's inward (top) side, crosses the one rank gap, and comes
-    // back in on the target's inward-facing (bottom) side, so it travels up
-    // from both ends instead of wrapping around the outside (see
-    // `sides_for`).
     let return_route = routes
         .iter()
         .find(|route| route.tgt == Bottom && route.src == Top)
@@ -1549,7 +1444,6 @@ fn every_animated_route_starts_on_its_first_drawn_cell() {
         report.short_routes
     );
 
-    // On the canvas at step 0, each single dot sits exactly on its origin.
     let (cells, drawn) = render_full(ORIGIN_SPEC, 0);
     let buffer = cells_from(&cells);
     for route in &routes {
@@ -1597,8 +1491,6 @@ fn duration_ms_sets_the_step_count_and_a_numeric_flow_stays_unsynchronized() {
     let (sync, legacy) = (routes[0], routes[1]);
     let n = sync.dot_cells.len();
     let timing = Timing::SameArrival { duration_ms: 600 };
-    // 600 ms is six steps: the dot crosses the whole span in six steps and
-    // then wraps, whatever the span's length.
     assert_eq!(dot_index(n, timing, 0), Some(0));
     assert_eq!(
         dot_index(n, timing, 6),
@@ -1606,8 +1498,6 @@ fn duration_ms_sets_the_step_count_and_a_numeric_flow_stays_unsynchronized() {
         "six steps to the head"
     );
     assert_eq!(dot_index(n, timing, 7), Some(0), "then it wraps");
-    // A constant route is deliberately not same-arrival: it advances by its
-    // own rate, so a long route finishes much later.
     let legacy_n = legacy.dot_cells.len();
     assert_eq!(dot_index(legacy_n, Timing::Constant(0.5), 2), Some(1));
     assert_ne!(
@@ -1635,8 +1525,6 @@ fn duration_ms_sets_the_step_count_and_a_numeric_flow_stays_unsynchronized() {
     assert_eq!(stats.violations, 0, "{stats:?}");
 }
 
-/// A fan-out whose first port puts the shortest possible route on the canvas:
-/// a jog whose span is exactly [`MIN_DOT_CELLS`].
 const SHORT_SPEC: &str = r#"{
   "nodes": [{"id":"r"},{"id":"a"},{"id":"b"}],
   "layers": [["r"],["a","b"]],
@@ -1644,11 +1532,6 @@ const SHORT_SPEC: &str = r#"{
             {"from":"r","to":"b","flow":true}]
 }"#;
 
-/// The shortest route a layered layout can draw now counts its origin: the
-/// span is the first drawn cell, one straight cell, and the arrowhead, which
-/// is exactly [`MIN_DOT_CELLS`]. Fewer cells can no longer be routed, so no
-/// route is reported as too short — and `dot_index` still refuses to animate
-/// a span below the minimum.
 #[test]
 fn the_shortest_routable_span_animates_from_its_origin_cell() {
     let (flow, report) = build(SHORT_SPEC);
@@ -1677,8 +1560,6 @@ fn the_shortest_routable_span_animates_from_its_origin_cell() {
     );
     assert!(long.dot_cells.len() >= MIN_DOT_CELLS);
 
-    // Both routes count as animated periodic routes, and every dot starts on
-    // its own first drawn cell.
     let extent = report.extent;
     let stats = dot_stats(&mut build(SHORT_SPEC).0, extent, 24);
     assert_eq!(stats.periodic, 2, "both routes animate: {stats:?}");
@@ -1699,15 +1580,12 @@ fn the_shortest_routable_span_animates_from_its_origin_cell() {
     }
 }
 
-/// A long forward route can either bridge a same-layer run or take a short
-/// detour around its end.
 const DETOUR_SPEC: &str = r#"{
   "nodes": [{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"},{"id":"e"}],
   "layers": [["a"],["b","c"],["d","e"]],
   "edges": [{"from":"a","to":"e"},{"from":"b","to":"d"},{"from":"a","to":"c"}]
 }"#;
 
-/// A fan-out where the middle route has to cross two others.
 const FORCED_CROSSING_SPEC: &str = r#"{
   "nodes": [{"id":"root"},{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"}],
   "layers": [["root"],["a","b","c","d"]],
@@ -1717,8 +1595,6 @@ const FORCED_CROSSING_SPEC: &str = r#"{
 
 #[test]
 fn a_short_detour_beats_a_crossing_and_crossings_count_what_remains() {
-    // The detour spec: a -> e could bridge the a -> c run, but going around
-    // its end costs only a few cells, so the router takes the detour.
     let (flow, report) = build(DETOUR_SPEC);
     assert_eq!(report.shared_run, 0, "no shared runs");
     assert_eq!(
@@ -1737,8 +1613,6 @@ fn a_short_detour_beats_a_crossing_and_crossings_count_what_remains() {
         "the report must agree with the drawn geometry"
     );
 
-    // The long route really did detour: its path is longer than the
-    // straight stair between its two ports.
     let long = flow.edges()[0].content.planned().expect("planned");
     let cells = route_cells(long);
     let (from, to) = (cells[0], *cells.last().unwrap());
@@ -1749,7 +1623,6 @@ fn a_short_detour_beats_a_crossing_and_crossings_count_what_remains() {
         cells.len()
     );
 
-    // What crossings remain are counted, one per bridge cell.
     let (flow, report) = build(FORCED_CROSSING_SPEC);
     let crossing_cells = assert_geometry(&flow);
     assert!(!crossing_cells.is_empty(), "this fan-out must cross");
@@ -1759,7 +1632,6 @@ fn a_short_detour_beats_a_crossing_and_crossings_count_what_remains() {
         "crossings must be the number of bridge cells drawn"
     );
 
-    // A real spec: report and geometry agree there too.
     let spec =
         Spec::from_json(include_str!("fixtures/modal-machine-lifecycle.json")).expect("spec");
     let (flow, report) = build_flow_with_report(&spec).expect("flow");
@@ -1772,8 +1644,6 @@ fn animated_routes_never_place_a_dot_on_a_corner_bridge_junction_or_arrowhead() 
     for spec in [SYNC_SPEC, ORIGIN_SPEC, TRUNK_SPEC, SHORT_SPEC] {
         let (flow, report) = build(spec);
         assert_eq!(report.shared_run, 0, "no shared runs in {spec}");
-        // Every other route's cells: a dot may never land on one of them
-        // (that is a bridge, and a bridge never carries a dot).
         let mut owners: HashMap<(i32, i32), usize> = HashMap::new();
         for (index, edge) in flow.edges().iter().enumerate() {
             for cell in route_cells(edge.content.planned().expect("planned")) {
@@ -1812,8 +1682,6 @@ fn animated_routes_never_place_a_dot_on_a_corner_bridge_junction_or_arrowhead() 
                     assert_ne!(cell, route_end(route), "a dot on the head");
                 }
             }
-            // The arrowhead is the arrival cell: the dot span ends there so
-            // the run can finish at the head, and the glyph stays on top.
             assert_eq!(
                 dot_span(route).last(),
                 Some(&arrow),
@@ -1865,7 +1733,6 @@ fn check_prints_crossings_both_motion_modes_and_the_origin_proof() {
             .any(|line| line == "origins: 2/2 routes start at their arrow origin"),
         "missing the origins line in:\n{stdout}"
     );
-    // The unchanged lines keep their format.
     for line in ["labels:", "groups:", "trunks:", "viewport:"] {
         assert!(
             stdout.lines().any(|out| out.starts_with(line)),
@@ -1874,8 +1741,6 @@ fn check_prints_crossings_both_motion_modes_and_the_origin_proof() {
     }
     std::fs::remove_file(path).ok();
 
-    // A jog route keeps the minimum drawable span, so `--check` counts it as
-    // animated instead of naming it too short.
     let path = write_spec("short", SHORT_SPEC);
     let out = Command::new(env!("CARGO_BIN_EXE_rataflow-view"))
         .arg("--check")
@@ -1905,16 +1770,8 @@ fn check_prints_crossings_both_motion_modes_and_the_origin_proof() {
     std::fs::remove_file(path).ok();
 }
 
-// ---------------------------------------------------------------------------
-// Round 08: structural merge — groups, rank pins, minlen gaps
-// ---------------------------------------------------------------------------
-
 use rataflow_view::{group_families, group_family_color};
 
-/// Two weakly-connected worlds (off-rack vs in-band) in one spec. `group` is
-/// a logical tag: it still orders the sibling blocks side by side in one view
-/// and still picks one name-derived hue family per group, but the drawing
-/// carries no box, no border, and no title for a group.
 const TWO_PLANES_SPEC: &str = r#"{
   "direction": "tb",
   "nodes": [
@@ -1929,8 +1786,6 @@ const TWO_PLANES_SPEC: &str = r#"{
   ]
 }"#;
 
-/// The same graph with every `group` tag removed: the control that proves a
-/// group costs no cells and draws no cell of its own.
 const TWO_PLANES_UNTAGGED: &str = r#"{
   "direction": "tb",
   "nodes": [
@@ -1955,8 +1810,6 @@ fn two_planes_group_side_by_side_and_draw_no_box_or_title() {
         "the tag is still reported as a logical group"
     );
 
-    // Sibling blocks share one view: the left group's column band ends before
-    // the right group's band starts, so the two worlds read as two blocks.
     let band = |group: &str| -> (f64, f64) {
         let members = spec
             .nodes
@@ -1977,9 +1830,6 @@ fn two_planes_group_side_by_side_and_draw_no_box_or_title() {
          off-rack {off_x0}..{off_x1}, in-band {band_x0}..{band_x1}"
     );
 
-    // No box, no title: the tagged drawing is the untagged drawing, cell for
-    // cell. A group that reserved a border column or stamped a title would
-    // differ here.
     let tagged = rendered_text(&render(TWO_PLANES_SPEC, 0));
     let untagged = rendered_text(&render(TWO_PLANES_UNTAGGED, 0));
     assert_eq!(
@@ -1993,9 +1843,6 @@ fn two_planes_group_side_by_side_and_draw_no_box_or_title() {
         );
     }
 
-    // Hue per group NAME, not per declaration index: the surviving grouping
-    // signal. Node corners carry their group's family color, resolved by the
-    // same collision-free pass the painting uses.
     let families = group_families(["off-rack", "in-band"]);
     assert_ne!(
         group_family_color(families["off-rack"], 0),
@@ -2015,8 +1862,6 @@ fn two_planes_group_side_by_side_and_draw_no_box_or_title() {
     }
 }
 
-/// A datacenter tier: two spines pinned above a shared leaf rank. The leaves
-/// are unpinned, so the barycenter pass still orders them.
 const PINNED_TIER_SPEC: &str = r#"{
   "direction": "tb",
   "nodes": [
@@ -2044,14 +1889,11 @@ fn declared_rank_pins_are_honored_and_free_nodes_rank_around_them() {
     assert!(y("leaf-a") > y("spine-a") && y("leaf-b") > y("spine-b"));
     let x = |id: &str| flow.node(id).expect(id).position.x;
     assert_ne!(x("spine-a"), x("spine-b"), "within-rank order is automatic");
-    // Nothing was silently reordered: the pinned tier is the topmost one.
     for leaf in ["leaf-a", "leaf-b"] {
         assert!(y(leaf) > y("spine-a"), "{leaf} must rank below its pin");
     }
 }
 
-/// Pins that cannot give an edge its declared `minlen` gap are reported, never
-/// repaired by moving the pinned node.
 const PIN_CONFLICT_SPEC: &str = r#"{
   "direction": "tb",
   "nodes": [{"id":"a"},{"id":"b"},{"id":"c"}],
@@ -2068,7 +1910,6 @@ fn a_pin_that_cannot_meet_minlen_is_reported_honestly() {
     let conflict = &report.pins[0];
     assert_eq!((conflict.from.as_str(), conflict.to.as_str()), ("a", "b"));
     assert_eq!((conflict.minlen, conflict.available), (2, 1));
-    // The declared tier is untouched; the report names the gap instead.
     assert!(flow.node("b").expect("b").position.y > flow.node("a").expect("a").position.y);
     assert!(
         conflict
@@ -2090,14 +1931,12 @@ fn minlen_opens_the_declared_rank_gaps_and_clears_the_label_slot() {
     .expect("spec");
     let (flow, report) = build_flow_with_report(&spec).expect("flow");
     let y = |id: &str| flow.node(id).expect(id).position.y;
-    // The declared gap is three rank steps, not one.
     let gap = y("b") - y("a");
     let plain = y("d") - y("c");
     assert!(
         gap >= plain * 2.0,
         "minlen 3 must widen the gap: {gap} vs {plain}"
     );
-    // The label owns a cell strictly between the two ranks.
     let route = flow
         .edges()
         .iter()
@@ -2127,8 +1966,6 @@ fn a_group_stays_one_block_next_to_a_distant_consumer() {
     )
     .expect("spec");
     let (flow, _report) = build_flow_with_report(&spec).expect("flow");
-    // Nothing is stretched down to the distant consumer: a group draws no box,
-    // so the chain below it owns its own ranks.
     let far = flow.node("z4").expect("z4").position.y;
     for member in ["r1", "r2", "r3"] {
         let bottom = flow.node(member).expect(member).position.y + 4.0;
@@ -2137,8 +1974,6 @@ fn a_group_stays_one_block_next_to_a_distant_consumer() {
             "{member} must stay above the far consumer {far}"
         );
     }
-    // The members of one group are one block: inside a rank, no ungrouped node
-    // sits between two `rack` members.
     let mut rows: std::collections::BTreeMap<i64, Vec<(i64, bool)>> =
         std::collections::BTreeMap::new();
     for node in flow.nodes() {
@@ -2154,7 +1989,7 @@ fn a_group_stays_one_block_next_to_a_distant_consumer() {
         let mut closed = false;
         for &(_x, rack) in &slots {
             if rack && seen_rack && closed {
-                blocks += 1; // a second rack run in the same rank
+                blocks += 1;
             }
             if rack {
                 seen_rack = true;
@@ -2171,7 +2006,6 @@ fn a_group_stays_one_block_next_to_a_distant_consumer() {
             .map(|n| (n.id.clone(), n.position))
             .collect::<Vec<_>>()
     );
-    // And no title is stamped for the tag.
     let text = rendered_text(&render(
         r#"{"direction":"tb",
             "nodes":[
@@ -2187,11 +2021,6 @@ fn a_group_stays_one_block_next_to_a_distant_consumer() {
     assert!(!text.contains("rack"), "no group title may be drawn");
 }
 
-/// A `tb` graph whose back edge leaves a left-side port with its routing
-/// corridor only one cell away, so its first drawn route cell is the corner
-/// glyph where the route turns. One route runs at the constant rate, the
-/// other on the shared arrival clock: both must start their dot on that
-/// first drawn cell.
 const CORNER_FIRST_SPEC: &str = r#"{
   "direction": "tb",
   "nodes": [{"id":"n00","label":"abcdefgh"},{"id":"n01","label":"abcd"},
@@ -2202,11 +2031,6 @@ const CORNER_FIRST_SPEC: &str = r#"{
             {"from":"n20","to":"n11","flow":true,"timing":"same-arrival","duration_ms":600}]
 }"#;
 
-/// The render-level proof of the origin rule: on frame 0 every animated
-/// route draws its dot on the FIRST drawn route cell — the cell just outside
-/// the source border, which is the cell `--check` measures for `origins:`. A
-/// dot one cell downstream of it (the round-08 `dots: 1` defect) fails here,
-/// and so does a dot on the corner that follows the origin.
 #[test]
 fn frame_zero_puts_every_dot_on_the_first_drawn_route_cell() {
     let mut corner_next_to_origin_seen = false;
@@ -2232,7 +2056,6 @@ fn frame_zero_puts_every_dot_on_the_first_drawn_route_cell() {
                 continue;
             }
             animated += 1;
-            // The first drawn route cell, read straight off the polyline.
             let (sx, sy) = first_drawn_cell(route);
             let first_drawn = terminal_cell(&flow, (sx as f64, sy as f64));
             assert_eq!(
@@ -2245,8 +2068,6 @@ fn frame_zero_puts_every_dot_on_the_first_drawn_route_cell() {
                 "frame 0 must draw the dot on the first drawn route cell \
                  {first_drawn:?}, got {dots:?} in {spec}"
             );
-            // No dot may rest on a corner: the origin is the first drawn cell,
-            // and every other corner of the route stays a bend glyph.
             let corners: Vec<(f64, f64)> =
                 route.points[1..route.points.len().saturating_sub(1)].to_vec();
             for corner in &corners {
@@ -2257,8 +2078,6 @@ fn frame_zero_puts_every_dot_on_the_first_drawn_route_cell() {
                 );
             }
             if corners.first() == route.points.get(1) {
-                // Coverage: a route that turns ONE cell out of its origin —
-                // the cell the pre-fix code mistook for the origin.
                 let step = (route.points[1].0 - route.points[0].0).abs()
                     + (route.points[1].1 - route.points[0].1).abs();
                 if step == 1.0 {
@@ -2287,12 +2106,6 @@ fn frame_zero_puts_every_dot_on_the_first_drawn_route_cell() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Round 09: the `dots: 1` origin (`label_slot` gutter bands live below)
-// ---------------------------------------------------------------------------
-
-/// A straight two-node run with exactly one dot: the simplest frame-zero
-/// proof for the single-dot path.
 const STRAIGHT_SINGLE_DOT_SPEC: &str = r#"{
   "direction": "tb",
   "nodes": [{"id":"src","label":"Src"},{"id":"dst","label":"Dst"}],
@@ -2322,8 +2135,6 @@ fn a_straight_single_dot_sits_on_the_first_drawn_route_cell() {
         "frame 0 puts the single dot on the first drawn route cell ({dx},{dy})"
     );
 
-    // The round-08 defect: the dot sat one cell downstream, on the second
-    // drawn cell. That cell must hold the stroke, not the dot.
     let (nx, ny) = (route.dot_cells[1].0 as i32, route.dot_cells[1].1 as i32);
     assert_ne!(
         (nx, ny),
@@ -2349,8 +2160,6 @@ fn a_single_dot_whose_route_turns_one_cell_out_sits_on_the_first_drawn_cell() {
         let Some(route) = edge.content.planned() else {
             continue;
         };
-        // A route that turns one cell out of its port: its first interior
-        // point is a corner glyph one cell from the first drawn cell.
         let step = (route.points[1].0 - route.points[0].0).abs()
             + (route.points[1].1 - route.points[0].1).abs();
         let turns =
@@ -2370,8 +2179,6 @@ fn a_single_dot_whose_route_turns_one_cell_out_sits_on_the_first_drawn_cell() {
             dots.contains(&(dx as u16, dy as u16)),
             "frame 0 must draw the single dot on the first drawn cell ({dx},{dy}), got {dots:?}"
         );
-        // The corner keeps its bend glyph: a dot there both reads as a
-        // schematic dot and destroys the turn the reader needs.
         let (cx, cy) = (route.points[1].0 as i32, route.points[1].1 as i32);
         let (tx, ty) = terminal_cell(&flow, (cx as f64, cy as f64));
         let glyph = buffer[(tx as u16, ty as u16)].symbol();
@@ -2390,12 +2197,6 @@ fn a_single_dot_whose_route_turns_one_cell_out_sits_on_the_first_drawn_cell() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// `label_slot`: a horizontal gutter band instead of a label-length rank gap
-// ---------------------------------------------------------------------------
-
-/// The round-08 modal-runtime shape: a two-node anti-parallel top-to-bottom
-/// pair carrying one 13-cell label in the channel between the boxes.
 fn anti_parallel_pair(label_slot: bool) -> String {
     format!(
         r#"{{
@@ -2423,8 +2224,6 @@ fn a_label_slot_rides_a_gutter_band_and_fits_the_77x47_target() {
     );
     assert!(text.contains("back"), "the short label must render too");
 
-    // Natural zoom fits the 77x47 target: the canvas is one row shorter than
-    // the pane because the header owns the first row.
     let (_, report) = build(&spec_json);
     assert!(
         report.extent.0 <= 77 && report.extent.1 < 47,
@@ -2436,7 +2235,6 @@ fn a_label_slot_rides_a_gutter_band_and_fits_the_77x47_target() {
     assert_eq!(report.labels_on_route, 0, "no label on a route cell");
     assert_eq!(report.labels_ambiguous, 0, "each label owns its gutter");
 
-    // The two corridors stay distinct: one cell each, no overlap, no bridge.
     let routes: Vec<&rataflow_view::Route> = flow
         .edges()
         .iter()
@@ -2452,16 +2250,6 @@ fn a_label_slot_rides_a_gutter_band_and_fits_the_77x47_target() {
     );
     assert_eq!(report.shared_run, 0, "no shared run: {report:?}");
 
-    // Without `label_slot` the same spec cannot OWN the label: an unreserved
-    // cell gives the search no structural tie to the route. Round 09 dropped
-    // the 13-cell word outright; after round-10 mid-side attachment (arrows
-    // join the middle of their side) the free space moved, so the search now
-    // finds a cell that clears every route and box — but another route is at
-    // least as close to it as its own edge, i.e. the text has no owner. The
-    // gutter band is what makes ownership structural, and this is the guard
-    // it exists for. Expected to return to its dropped-or-owned split once
-    // `feat/r10-routing`'s gap_lanes() rank-gap machinery lands; the captain
-    // re-checks the assertion at merge time.
     let (_, plain) = build(&anti_parallel_pair(false));
     assert_eq!(
         plain.labels_placed, 2,
@@ -2470,14 +2258,6 @@ fn a_label_slot_rides_a_gutter_band_and_fits_the_77x47_target() {
     assert_eq!(plain.labels_ambiguous, 1, "but no route owns it: {plain:?}");
 }
 
-// ---------------------------------------------------------------------------
-// Round 10: multi-lane rank gaps, and `label_slot` bands that never wall in a
-// route
-// ---------------------------------------------------------------------------
-
-/// A fan of `leaves` links from one hub into one target rank: the round-10
-/// shape where several parallel relations cross ONE rank gap, and the only
-/// way across is a lane per relation.
 fn hub_fan(leaves: &[(&str, &str)]) -> String {
     let nodes: Vec<String> =
         std::iter::once(r#"{"id":"hub","label":"Hub","group":"core"}"#.to_string())
@@ -2505,9 +2285,6 @@ fn hub_fan(leaves: &[(&str, &str)]) -> String {
 
 #[test]
 fn a_fan_across_one_rank_gap_never_bridges_itself() {
-    // Four parallel relations through the hub -> leaf gap. The gap is wide
-    // enough for one lane per relation, and the widest spread claims its lane
-    // first, so the fan crosses nothing.
     let spec = hub_fan(&[
         ("t1", "Alpha"),
         ("t2", "Beta"),
@@ -2521,8 +2298,6 @@ fn a_fan_across_one_rank_gap_never_bridges_itself() {
     );
     assert_eq!(report.shared_run, 0, "no shared run: {report:?}");
 
-    // One lane per relation: each of the four routes owns its own horizontal
-    // run inside the single rank gap between hub and leaves.
     let lanes: HashSet<i32> = flow
         .edges()
         .iter()
@@ -2540,8 +2315,6 @@ fn a_fan_across_one_rank_gap_never_bridges_itself() {
         lanes.len() >= 2,
         "the gap must carry several lanes, got {lanes:?}"
     );
-    // Every link crosses the gap as one straight lane run: port, own row, own
-    // column, port. A bridged or joggled fan needs more bends than that.
     for edge in flow.edges() {
         let route = edge.content.planned().expect("every route planned");
         assert!(
@@ -2554,7 +2327,6 @@ fn a_fan_across_one_rank_gap_never_bridges_itself() {
             "a lane row stays inside the one rank gap, got {lanes:?}"
         );
     }
-    // The drawing stays compact: no lane row is invented beyond the gap.
     assert!(
         report.extent.1 <= 18,
         "the fan must not balloon the gap: {report:?}"
@@ -2563,14 +2335,11 @@ fn a_fan_across_one_rank_gap_never_bridges_itself() {
 
 #[test]
 fn a_gap_with_one_relation_keeps_the_minimum_channel() {
-    // Two ranks, one link: the gap stays at the minimum channel instead of
-    // widening with an unused lane.
     let spec = r#"{"direction":"tb",
         "layers":[["a"],["b"]],
         "nodes":[{"id":"a","group":"one"},{"id":"b","group":"two"}],
         "edges":[{"from":"a","to":"b"}]}"#;
     let (_, report) = build(spec);
-    // One 4-row box, a bare gap, and the second box: nothing like a lane band.
     assert!(
         report.extent.1 <= 12,
         "a single link must keep a slim gap: {report:?}"
@@ -2579,9 +2348,6 @@ fn a_gap_with_one_relation_keeps_the_minimum_channel() {
 
 #[test]
 fn label_slot_bands_give_way_instead_of_walling_in_a_fan() {
-    // The round-09 pipeline reproduction: gutter bands for a fan crowded the
-    // one lane its rank gap had, and routing failed outright with
-    // "no obstacle-safe route". A band is a reservation, not a wall.
     let spec = r#"{"direction":"tb",
         "theme":"gruvbox",
         "nodes":[
@@ -2605,7 +2371,6 @@ fn label_slot_bands_give_way_instead_of_walling_in_a_fan() {
     );
     assert_eq!(report.shared_run, 0, "no shared run: {report:?}");
     assert_eq!(report.labels_on_route, 0, "no label on a route cell");
-    // No label is silently dropped either.
     assert_eq!(report.labels_skipped, 0, "{report:?}");
 
     let (cells, _) = render_full(spec, 0);
@@ -2616,12 +2381,6 @@ fn label_slot_bands_give_way_instead_of_walling_in_a_fan() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Round 10: port placement — mid-side attachment on both ends, ports ordered
-// by the edge's target, and the inside hop for a one-rank return
-// ---------------------------------------------------------------------------
-
-/// Left, top, width, height of a node as the router sees it.
 fn box_of(flow: &Graph, id: &str) -> (i32, i32, i32, i32) {
     let node = flow
         .nodes()
@@ -2636,7 +2395,6 @@ fn box_of(flow: &Graph, id: &str) -> (i32, i32, i32, i32) {
     )
 }
 
-/// One cell of a route polyline, rounded to the grid.
 fn cell(point: (f64, f64)) -> (i32, i32) {
     (point.0.round() as i32, point.1.round() as i32)
 }
@@ -2651,12 +2409,10 @@ fn route_of<'a>(flow: &'a Graph, from: &str, to: &str) -> &'a rataflow_view::Rou
         .expect("every edge is planned")
 }
 
-/// The offset of the middle cell of a side, the cell a lone edge must use.
 fn middle_cell(start: i32, len: i32) -> i32 {
     start + (len - 1) / 2
 }
 
-/// The plainest case of the round-10 directive: one relation, one port a side.
 const LONE_EDGE_SPEC: &str = r#"{
   "direction": "tb",
   "nodes": [{"id":"src","label":"Source"},{"id":"dst","label":"Target"}],
@@ -2684,15 +2440,11 @@ fn a_lone_edge_joins_the_middle_cell_of_both_sides() {
         (middle_cell(tx, tw), ty - 1),
         "the arrowhead must join the middle cell of the top side"
     );
-    // The middle cell is nobody's corner, and the stem runs straight down
-    // from it: the arrows favour the middle on both ends.
     assert!(stem.0 > sx && stem.0 < sx + sw - 1, "corner-hugging stem");
     assert!(head.0 > tx && head.0 < tx + tw - 1, "corner-hugging head");
     assert_eq!(stem.0, cell(route.points[1]).0, "the stem must not bend");
     assert_eq!(report.crossings, 0, "{report:?}");
 
-    // Render proof: the stem cell and the head cell really carry the stroke
-    // and the arrow, both in the shared middle column.
     let (cells, drawn) = render_full(LONE_EDGE_SPEC, 0);
     let buffer = cells_from(&cells);
     let screen =
@@ -2703,7 +2455,6 @@ fn a_lone_edge_joins_the_middle_cell_of_both_sides() {
     assert_eq!(buffer[(x as u16, y as u16)].symbol(), "▼", "head");
 }
 
-/// A hub fanning three relations into one target rank.
 const FAN_THREE_SPEC: &str = r#"{
   "direction": "tb",
   "layers": [["hub"],["t1","t2","t3"]],
@@ -2741,21 +2492,15 @@ fn a_three_edge_fan_spreads_symmetrically_around_the_middle() {
         (2, 2),
         "one blank cell between neighbours: {ports:?}"
     );
-    // No corner-hugging and no one-end bias.
     assert!(ports[0] > hx && ports[2] < hx + hw - 1, "{ports:?}");
     assert_eq!(report.crossings, 0, "the fan must not cross: {report:?}");
 }
 
-/// The round-09 network view whose port order forced a bridge at (14,31).
 const NETWORK_V1: &str = include_str!("fixtures/network-v1.json");
 
 #[test]
 fn network_v1_orders_ports_by_target_and_drops_its_bridge() {
     let (flow, report) = build(NETWORK_V1);
-    // Round 09 gave `web->db` the outside port (x=14) and `web->cache` x=12
-    // although cache sits right of db, so `web->cache` had to jog across
-    // `web->db`'s column: the bridge at (14,31) was topologically forced by
-    // that order. Ports now order by target position.
     let to_db = cell(route_of(&flow, "web", "db").points[0]).0;
     let to_cache = cell(route_of(&flow, "web", "cache").points[0]).0;
     assert!(
@@ -2777,7 +2522,6 @@ fn network_v1_orders_ports_by_target_and_drops_its_bridge() {
     assert_eq!(report.labels_placed, 7, "{report:?}");
 }
 
-/// The round-09 datacenter fabric: border-leaf <-> spine returns.
 const DATACENTER_V3: &str =
     include_str!("fixtures/datacenter-redundancy-v3.json");
 
@@ -2785,10 +2529,6 @@ const DATACENTER_V3: &str =
 fn datacenter_returns_ride_the_inside_hop_instead_of_the_outer_rail() {
     use rataflow::HandlePosition::*;
     let (flow, report) = build(DATACENTER_V3);
-    // Border-leaf sits one rank below the spine, so each BL->spine return
-    // leaves the border-leaf's inward (top) side and re-enters the spine's
-    // inward-facing (bottom) side. Round 09 sent both ends out the outside
-    // (Left->Left), which put four relations on the outer rails.
     for (bl, spine) in [
         ("bl1", "sp1"),
         ("bl1", "sp2"),
@@ -2812,12 +2552,10 @@ fn datacenter_returns_ride_the_inside_hop_instead_of_the_outer_rail() {
         "the fabric view must still fit 77x47, extent {:?}",
         report.extent
     );
-    // Every relation still draws end to end; no route was traded away.
     let crossings = assert_geometry(&flow);
     assert_eq!(crossings.len(), report.crossings, "{report:?}");
 }
 
-/// One-rank return (`d->c`), a farther return (`c->a`), and the forward chain.
 const RETURN_SPEC: &str = r#"{
   "direction": "tb",
   "layers": [["a"],["b"],["c"],["d"]],
@@ -2840,8 +2578,6 @@ fn a_one_rank_return_hops_inside_and_a_far_one_still_uses_the_outer_rail() {
         (Top, Bottom),
         "a return between adjacent ranks leaves the source's inward side and re-enters the target's inward side"
     );
-    // The hop stays inside the two boxes' footprint: an outer rail would run
-    // past one of their side borders.
     let (dx, _, dw, _) = box_of(&flow, "d");
     let (cx, _, cw, _) = box_of(&flow, "c");
     let lo = dx.min(cx);
@@ -2854,8 +2590,6 @@ fn a_one_rank_return_hops_inside_and_a_far_one_still_uses_the_outer_rail() {
         "the inside hop must stay between the boxes ({lo}..{hi}), got {far_left}..{far_right}"
     );
 
-    // A return that spans more than one rank still prefers the outer rail:
-    // the inside lane would have to cross every rank in between.
     let far = route_of(&flow, "c", "a");
     assert!(
         matches!(far.src, Left | Right),
@@ -2868,35 +2602,17 @@ fn a_one_rank_return_hops_inside_and_a_far_one_still_uses_the_outer_rail() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Round 13: ambiguity-free routing and label ownership
-//
-// The owner's primary round-13 rule: a route must not pass near, hug, or
-// overlap a node that is neither its source nor its destination, and a label
-// must have one visible owner. Both are measured here from the drawn gear —
-// node boxes and planned route cells — so these tests fail on what a reader
-// actually sees, not on a count that can drift away from it.
-// ---------------------------------------------------------------------------
-
-/// The view the round-12 review named as the routing defect: `in-band` and
-/// `nvos -> nmxc` hugging OOB LAN until it read as connected.
 const GB300_A3: &str =
     include_str!("fixtures/gb300-v1-planes-a3.json");
 
-/// The OOB bus view whose trunk label had no owner for three rounds.
 const GB300_OOB_BUS: &str = include_str!(
     "fixtures/gb300-v2-oob-bus-a1.json"
 );
 
-/// Round-13 margins, mirrored from `router.rs` (`NEAR_NODE_MARGIN`, the label
-/// reaches). A render test cannot see the router's private constants, and
-/// these are the reader-facing contract, so they are restated here.
 const NEAR_MARGIN: i32 = 2;
 const LABEL_OWN_REACH: i32 = 2;
 const LABEL_FOREIGN_REACH: i32 = 3;
 
-/// Chebyshev ring of a cell around a node box: 0 inside, 1 on the ring that
-/// touches the border, outward from there.
 fn box_ring(b: (i32, i32, i32, i32), cell: (i32, i32)) -> i32 {
     let (x, y, w, h) = b;
     let dx = if cell.0 < x {
@@ -2916,7 +2632,6 @@ fn box_ring(b: (i32, i32, i32, i32), cell: (i32, i32)) -> i32 {
     dx.max(dy)
 }
 
-/// `(cells, smallest ring)` of one route against one node box.
 fn route_ring(route: &[(i32, i32)], b: (i32, i32, i32, i32)) -> (usize, i32) {
     let mut cells = 0;
     let mut best = i32::MAX;
@@ -2930,8 +2645,6 @@ fn route_ring(route: &[(i32, i32)], b: (i32, i32, i32, i32)) -> (usize, i32) {
     (cells, best)
 }
 
-/// Route cells that run inside the margin of a node box the route does not
-/// serve, summed over every drawn route.
 fn near_unrelated_cells(flow: &Graph, ids: &[&str]) -> Vec<(String, i32, usize, i32)> {
     let boxes: Vec<(&str, (i32, i32, i32, i32))> =
         ids.iter().map(|id| (*id, box_of(flow, id))).collect();
@@ -2966,14 +2679,9 @@ fn gb300_a3_routes_keep_clear_of_nodes_they_do_not_serve() {
     ];
     let (flow, report) = build(GB300_A3);
 
-    // Round 12's baseline for this view: 70 route cells inside the 2-cell
-    // margin of an unrelated box, all of them long parallel runs beside a
-    // rank. Round 13 prices those cells, so the runs move out.
     let misses = near_unrelated_cells(&flow, &ids);
     let total: i32 = misses.iter().map(|(_, cells, _, _)| *cells).sum();
 
-    // The three relations the review named as reading connected to nodes they
-    // do not touch are clean now.
     for relation in ["k8s->gpuop", "gpuop->dcgm", "nvos->nmxc"] {
         let hits: i32 = misses
             .iter()
@@ -2985,9 +2693,6 @@ fn gb300_a3_routes_keep_clear_of_nodes_they_do_not_serve() {
             "{relation} still hugs an unrelated box: {misses:?}"
         );
     }
-    // The bus keeps its own corridor geometry (one relation drawn as one bus),
-    // so the remaining margin cells are the bus's: what must not grow is the
-    // plain-edge share, and the total must beat the round-12 baseline.
     let plain: i32 = misses
         .iter()
         .filter(|(route, ..)| !route.starts_with("oob->"))
@@ -2999,7 +2704,6 @@ fn gb300_a3_routes_keep_clear_of_nodes_they_do_not_serve() {
         "round 12 drew 70 margin cells here; got {total}: {misses:?}"
     );
 
-    // Nothing was traded for it: same extent, and still no bridge.
     assert_eq!(
         report.crossings, 0,
         "no bridge may be traded in: {report:?}"
@@ -3022,10 +2726,6 @@ fn gb300_a3_routes_keep_clear_of_nodes_they_do_not_serve() {
 #[test]
 fn oob_bus_labels_have_one_visible_owner() {
     let (flow, report) = build(GB300_OOB_BUS);
-    // Round 12: 1 of the 2 labels had no owner. Both are owned now. The
-    // extent grew one cell each way: the trunk label's owned cell became a
-    // reserved band, and `Plan::extent` must cover a band (the canvas sizes
-    // its section from it), where round 12 let the text hang off the edge.
     assert_eq!(report.extent, (53, 33), "{report:?}");
     assert_eq!(report.labels_placed, 2, "{report:?}");
     assert_eq!(
@@ -3033,8 +2733,6 @@ fn oob_bus_labels_have_one_visible_owner() {
         "every label must have one owner: {report:?}"
     );
 
-    // ...and the reader can see it: each label sits within the reading reach
-    // of its own run, with no other route inside the reading band.
     let labelled = [
         ("rms", "oob", "client on LAN".len() as i32),
         ("oob", "nvos", "physical reach".len() as i32),
@@ -3085,10 +2783,6 @@ fn oob_bus_labels_have_one_visible_owner() {
     }
 }
 
-/// The round-13 checker contract, as the evidence harness parses it: a
-/// `near-miss:` line per offending `(route, node)` pair in the documented
-/// shape, a `near-misses:` total, a `passes-near-unrelated-node:` total, and
-/// the labels line carrying the leader-ticked count.
 #[test]
 fn check_names_every_route_that_hugs_an_unrelated_node() {
     let path = write_spec("near-miss", GB300_A3);
@@ -3122,8 +2816,6 @@ fn check_names_every_route_that_hugs_an_unrelated_node() {
         cells,
         "the token and the summary must report the same count"
     );
-    // Every reported miss is one line in the documented shape, and they add
-    // up to the total.
     let mut summed = 0;
     let mut named = 0;
     for line in &lines {
@@ -3131,7 +2823,6 @@ fn check_names_every_route_that_hugs_an_unrelated_node() {
             continue;
         };
         named += 1;
-        // `eN passes <c> cell(s) at ring <r> of node '<id>' (nearest cell x,y)`
         let mut parts = rest.splitn(2, " passes ");
         parts.next().expect("the route id");
         let rest = parts.next().unwrap_or_else(|| panic!("shape: {line}"));

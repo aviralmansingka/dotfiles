@@ -107,7 +107,6 @@ func emitTo(w io.Writer, v any, e error, human bool) int {
 			key = d.Code
 		}
 		out["error"] = map[string]string{"code": key, "message": e.Error()}
-		// Bus errors also carry a continuation in data.next.
 		if _, bus := v.(busResponse); v != nil && (key == "checks_failed" || bus) {
 			out["data"] = v
 		}
@@ -140,7 +139,6 @@ func main() { os.Exit(execute(os.Args[1:])) }
 func execute(argv []string) int {
 	a, e := platform.ParseArgs(argv)
 	if isBusCommand(a.At(0)) {
-		// Chat uses its own SQLite store and never opens the mission vault.
 		return cmdBus(a, e)
 	}
 	if a.At(0) == "holotable" || a.At(0) == "holo" {
@@ -159,7 +157,6 @@ func execute(argv []string) int {
 		return 0
 	}
 	humanOutput = !a.Has("json") && platform.Terminal()
-	// Agents get a useful read-only response by default. Charm is explicitly opt-in.
 	if cmd == "" {
 		cmd = "steps"
 	}
@@ -177,7 +174,6 @@ func execute(argv []string) int {
 		return emit(nil, e)
 	}
 	s := newApp(store, checks.New(), hostCatalog{}, gitworktree.Workspace{}, writeVerb(cmd, a))
-	// ui and render own their stdout, so they return an exit code directly.
 	switch cmd {
 	case "ui":
 		return cmdUI(a, s)
@@ -188,18 +184,12 @@ func execute(argv []string) int {
 	return emit(v, e)
 }
 
-// hostCatalog is this machine's mission catalog: gitworktree answers the Git and
-// host facts, and pisession reads the Pi session header. The core takes the one
-// port, so a test can answer for a second host without a Git or a session file.
 type hostCatalog struct{ gitworktree.Catalog }
 
-// SessionHeader reads the identity Pi wrote into a session file.
 func (hostCatalog) SessionHeader(file string) (mission.SessionHeader, error) {
 	return pisession.Header(file)
 }
 
-// writeVerb names one command and, for a group command, its subcommand. It is
-// the writer the revision journal records for every save that command makes.
 func writeVerb(cmd string, a platform.Args) string {
 	for _, group := range []string{"step", "checkpoint", "review", "repo"} {
 		if cmd == group && a.At(1) != "" {
@@ -209,7 +199,6 @@ func writeVerb(cmd string, a platform.Args) string {
 	return "mission " + cmd
 }
 
-// dispatch maps one CLI command to its handler. Groups live in cmd_*.go.
 func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 	switch cmd {
 	case "repo":

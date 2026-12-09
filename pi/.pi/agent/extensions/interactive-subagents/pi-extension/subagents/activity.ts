@@ -211,7 +211,6 @@ export function writeSubagentActivityFile(activityFile: string, activity: Subage
     try {
       unlinkSync(tempFile);
     } catch (cleanupError) {
-      // Temp cleanup is best effort; preserve the original write/rename failure
       void cleanupError;
     }
     throw error;
@@ -494,9 +493,6 @@ export function createSubagentActivityRecorder(params: {
       }, "immediate");
     },
     askQuestion() {
-      // The subagent paused to ask the orchestrator a question. Park it in the
-      // "waiting" phase (do NOT disable the recorder) so the status widget shows
-      // it as waiting and recording resumes when the answer arrives.
       record("ask_question", (current, observedAt) => {
         clearActiveState(current);
         current.phase = "waiting";

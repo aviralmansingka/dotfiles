@@ -34,7 +34,6 @@ def main() -> int:
     best = {}
     for row in rows:
         key = (row["agent"], row["task"])
-        # keep the best attempt per (agent, task) for the pass count and totals
         if key not in best or (row["verify_rc"] == "0" and best[key]["verify_rc"] != "0"):
             best[key] = row
 

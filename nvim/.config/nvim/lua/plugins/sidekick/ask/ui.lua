@@ -1,12 +1,9 @@
--- nvim/.config/nvim/lua/plugins/sidekick/ask/ui.lua
 local branding = require('plugins.sidekick.branding')
 
 local M = {}
 
 local active_hover = nil
 
--- Separate namespace from signs.ns so we can clear the inline diff preview
--- without disturbing the anchor sign in the gutter.
 local diff_ns = vim.api.nvim_create_namespace('sidekick.ask.diff_preview')
 local diff_active_buf = nil
 
@@ -155,16 +152,10 @@ function M.open_hover(opts)
     noautocmd = true,
   })
   vim.wo[winid].wrap = true
-  -- If a long answer still exceeds the 20-row cap, replace the default
-  -- `@@@` lastline indicator with a space so it doesn't stomp on the text.
   vim.wo[winid].fillchars = "lastline: "
   active_hover = { winid = winid, bufnr = buf }
 end
 
----Parse the full post-apply file with treesitter using `ft`'s language and
----return a per-line per-byte highlight map covering ONLY the lines that
----belong to the added block. Parsing the full file (not just the snippet)
----is what gives the added lines their correct, context-sensitive captures.
 ---@param ft string
 ---@param lines string[]
 ---@param first0 integer
@@ -211,16 +202,6 @@ local function highlight_added_lines(ft, lines, first0, count)
   return per_byte
 end
 
----Collapse a per-byte hl table into a list of `{text, hl}` virt_line
----segments. Leading chunks place a `│` range bar at column 0 (so it lines
----up vertically with the gutter `±` / `│` marks on the buffer lines
----above) followed by a pad of `textoff - 1` spaces, so the actual code
----content lands at the same text column as the buffer line. Used together
----with `virt_lines_leftcol = true` on the extmark.
----Each content segment combines `SidekickDiffAdd` (bg-only tint) with the
----syntax capture (fg). A trailing space-pad chunk extends the bg to the
----right edge — `virt_lines` has no `hl_eol` equivalent, so we pad to
----`vim.o.columns`; nvim clips at the window edge.
 ---@param line string
 ---@param per_byte table<integer, string>?
 ---@param textoff integer  width of the window's sign+number+fold columns
@@ -253,13 +234,6 @@ local function line_to_segs(line, per_byte, textoff)
   return segs
 end
 
----Render a live-replace preview of a single block replacement. Lines in
----`[start_line0..end_line0]` get a `DiffDelete` line highlight in place;
----`added` renders as `virt_lines` below the block, with treesitter
----highlights derived from the FULL post-apply file so the snippet's
----captures match the context the replacement would create.
----Only one preview is active at a time; rendering a new one clears any
----previous one (possibly in another buffer).
 ---@param bufnr integer
 ---@param start_line0 integer  0-based first line of the block being replaced
 ---@param end_line0 integer    0-based last line of the block being replaced (inclusive)

@@ -1,15 +1,5 @@
 package provider_test
 
-// Interchangeability tests for the provider contract.
-//
-// The contract is five operations: create, status, destroy, bootstrap-address, and
-// trusted-host-key. These tests exercise it through the interface only — one
-// `driveTheContract(t, contract)` helper, called once with the AWS adapter over a
-// fake provider port and once with the fake adapter itself. If the two behave
-// differently through the interface, the seam is not real.
-//
-// No test here runs Terraform, touches AWS, or holds a credential.
-
 import (
 	"context"
 	"errors"
@@ -23,35 +13,23 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/testsupport/fakes"
 )
 
-// contractOutcome is what one full pass through the contract observed. It is
-// compared across adapters, so it holds only values every adapter must agree on.
 type contractOutcome struct {
-	// CreatedResourceID is the provider identity reported by create.
-	CreatedResourceID string
-	// StatusExistsBeforeDestroy is what status reported right after create.
+	CreatedResourceID         string
 	StatusExistsBeforeDestroy bool
-	// BootstrapTransport and BootstrapAddress come from bootstrap-address.
-	BootstrapTransport provider.Transport
-	BootstrapAddress   string
-	// HostKeyAlgorithm and HostKeyFingerprint come from trusted-host-key.
-	HostKeyAlgorithm   string
-	HostKeyFingerprint string
-	// StatusExistsAfterDestroy is what status reported after destroy.
-	StatusExistsAfterDestroy bool
-	// SecondDestroyErr is the error of destroying an already-destroyed resource.
-	SecondDestroyErr error
-	// SecondCreateResourceID is what a repeated create reported.
-	SecondCreateResourceID string
+	BootstrapTransport        provider.Transport
+	BootstrapAddress          string
+	HostKeyAlgorithm          string
+	HostKeyFingerprint        string
+	StatusExistsAfterDestroy  bool
+	SecondDestroyErr          error
+	SecondCreateResourceID    string
 }
 
-// contractHostKey is the key the fixture records, so both adapters answer the same.
 const (
 	contractHostKeyAlgorithm   = "ssh-ed25519"
 	contractHostKeyFingerprint = "SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefg"
 )
 
-// hostKeySourceStub is a HostKeySource that answers from a fixed map, so the AWS
-// adapter can be driven without touching a file.
 type hostKeySourceStub map[string]provider.HostKey
 
 func (s hostKeySourceStub) TrustedHostKey(_ context.Context, hostID, _ string) (provider.HostKey, bool, error) {
@@ -59,8 +37,6 @@ func (s hostKeySourceStub) TrustedHostKey(_ context.Context, hostID, _ string) (
 	return key, ok, nil
 }
 
-// driveTheContract runs the same five-operation exercise against any adapter and
-// returns what it observed.
 func driveTheContract(t *testing.T, contract provider.Contract) contractOutcome {
 	t.Helper()
 	ctx := context.Background()
@@ -71,14 +47,13 @@ func driveTheContract(t *testing.T, contract provider.Contract) contractOutcome 
 		Name:         "canary-01",
 		Provider:     domain.ProviderAWS,
 		Profile:      "rex",
-		Region:       "ap-south-1",
+		Region:       "us-east-1",
 		Size:         "standard",
 		InstanceType: "t3.medium",
 		DiskGB:       40,
 		Tags:         map[string]string{"owner": "fleet"},
 	}
 
-	// 1. create
 	resource, err := contract.Create(ctx, createRequest)
 	if err != nil {
 		t.Fatalf("contract.Create: %v", err)
@@ -88,8 +63,6 @@ func driveTheContract(t *testing.T, contract provider.Contract) contractOutcome 
 	}
 	outcome.CreatedResourceID = resource.ResourceID
 
-	// A repeated create adopts instead of allocating a second resource. This is the
-	// retry property, so it is part of the exercise.
 	again, err := contract.Create(ctx, createRequest)
 	if err != nil {
 		t.Fatalf("contract.Create (repeat): %v", err)
@@ -99,7 +72,6 @@ func driveTheContract(t *testing.T, contract provider.Contract) contractOutcome 
 		t.Fatalf("a repeated create returned %q, want the adopted %q", again.ResourceID, resource.ResourceID)
 	}
 
-	// 2. status
 	statusRequest := provider.StatusRequest{
 		HostID:     createRequest.HostID,
 		Name:       createRequest.Name,
@@ -121,7 +93,6 @@ func driveTheContract(t *testing.T, contract provider.Contract) contractOutcome 
 	}
 	outcome.StatusExistsBeforeDestroy = status.Exists
 
-	// 4. bootstrap-address
 	address, err := contract.BootstrapAddress(ctx, provider.BootstrapRequest{
 		HostID:     createRequest.HostID,
 		Name:       createRequest.Name,
@@ -139,7 +110,6 @@ func driveTheContract(t *testing.T, contract provider.Contract) contractOutcome 
 		t.Fatalf("bootstrap address = %q, want the provider resource id %q", address.Address, resource.ResourceID)
 	}
 
-	// 5. trusted-host-key
 	key, err := contract.TrustedHostKey(ctx, provider.HostKeyRequest{
 		HostID:     createRequest.HostID,
 		Name:       createRequest.Name,
@@ -154,13 +124,10 @@ func driveTheContract(t *testing.T, contract provider.Contract) contractOutcome 
 	outcome.HostKeyAlgorithm = key.Algorithm
 	outcome.HostKeyFingerprint = key.Fingerprint
 
-	// A host with no recorded key is an error, not an empty value: a caller must not
-	// connect on an unverified key.
 	if _, err := contract.TrustedHostKey(ctx, provider.HostKeyRequest{HostID: "host-9999", Name: "canary-99"}); !errors.Is(err, provider.ErrHostKeyNotRecorded) {
 		t.Fatalf("trusted-host-key for an unrecorded host = %v, want ErrHostKeyNotRecorded", err)
 	}
 
-	// 3. destroy
 	destroyRequest := provider.DestroyRequest{
 		HostID:     createRequest.HostID,
 		Name:       createRequest.Name,
@@ -182,7 +149,6 @@ func driveTheContract(t *testing.T, contract provider.Contract) contractOutcome 
 		t.Fatal("contract.Status still reports the destroyed resource")
 	}
 
-	// Destroying again is success: a retried teardown must not fail.
 	outcome.SecondDestroyErr = contract.Destroy(ctx, destroyRequest)
 	if outcome.SecondDestroyErr != nil {
 		t.Fatalf("destroying an already-destroyed resource failed: %v", outcome.SecondDestroyErr)
@@ -191,9 +157,6 @@ func driveTheContract(t *testing.T, contract provider.Contract) contractOutcome 
 	return outcome
 }
 
-// TestFakeProviderSatisfiesTheContract proves the fake is a real implementation of the
-// five operations, so it can stand in for AWS in any test written against the
-// contract.
 func TestFakeProviderSatisfiesTheContract(t *testing.T) {
 	t.Parallel()
 	fake := fakes.NewProvider()
@@ -216,15 +179,9 @@ func TestFakeProviderSatisfiesTheContract(t *testing.T) {
 	}
 }
 
-// TestAWSAdapterAndTheFakeAreInterchangeable is the interchangeability property: the
-// AWS adapter over a fake provider port and the fake adapter itself produce the same
-// observations through the contract. Two adapters that disagree here are two
-// contracts.
 func TestAWSAdapterAndTheFakeAreInterchangeable(t *testing.T) {
 	t.Parallel()
 
-	// The AWS adapter, composed over the in-process provider port and a fixed key
-	// source. Nothing here reaches Terraform or AWS.
 	fake := fakes.NewProvider()
 	fake.RecordHostKey("host-0001", contractHostKeyAlgorithm, contractHostKeyFingerprint)
 	awsContract, err := provider.NewAWSIdentity(fake, hostKeySourceStub{
@@ -235,7 +192,6 @@ func TestAWSAdapterAndTheFakeAreInterchangeable(t *testing.T) {
 	}
 	awsOutcome := driveTheContract(t, awsContract)
 
-	// The fake adapter on its own.
 	directFake := fakes.NewProvider()
 	directFake.RecordHostKey("host-0001", contractHostKeyAlgorithm, contractHostKeyFingerprint)
 	fakeOutcome := driveTheContract(t, directFake)
@@ -243,8 +199,6 @@ func TestAWSAdapterAndTheFakeAreInterchangeable(t *testing.T) {
 	if awsOutcome != fakeOutcome {
 		t.Fatalf("the two adapters disagree through the contract:\naws  %+v\nfake %+v", awsOutcome, fakeOutcome)
 	}
-	// And the shared outcome is the one the exercise expects, so agreeing on the
-	// wrong answer is not enough.
 	if awsOutcome.BootstrapTransport != provider.TransportSSM {
 		t.Fatalf("bootstrap transport = %q, want %q", awsOutcome.BootstrapTransport, provider.TransportSSM)
 	}
@@ -257,9 +211,6 @@ func TestAWSAdapterAndTheFakeAreInterchangeable(t *testing.T) {
 	}
 }
 
-// TestAWSAdapterRequiresEveryDependency keeps a half-wired provider from starting:
-// with no provider port there is nothing to create, and with no key source the
-// trusted-host-key operation would have to invent an answer.
 func TestAWSAdapterRequiresEveryDependency(t *testing.T) {
 	t.Parallel()
 	if _, err := provider.NewAWSIdentity(nil, hostKeySourceStub{}); err == nil {
@@ -270,9 +221,6 @@ func TestAWSAdapterRequiresEveryDependency(t *testing.T) {
 	}
 }
 
-// TestAWSAdapterReportsAnUnrecordedHostKeyAsNotRecorded proves the operation fails
-// closed: connecting on an unverified key is exactly the mistake a trusted-host-key
-// operation exists to prevent.
 func TestAWSAdapterReportsAnUnrecordedHostKeyAsNotRecorded(t *testing.T) {
 	t.Parallel()
 	contract, err := provider.NewAWSIdentity(fakes.NewProvider(), hostKeySourceStub{})
@@ -285,8 +233,6 @@ func TestAWSAdapterReportsAnUnrecordedHostKeyAsNotRecorded(t *testing.T) {
 	}
 }
 
-// TestAWSAdapterBootstrapAddressReportsAnUnknownHost proves the address is looked up
-// rather than invented: a host with no recorded resource has no bootstrap path.
 func TestAWSAdapterBootstrapAddressReportsAnUnknownHost(t *testing.T) {
 	t.Parallel()
 	contract, err := provider.NewAWSIdentity(fakes.NewProvider(), hostKeySourceStub{})
@@ -297,7 +243,7 @@ func TestAWSAdapterBootstrapAddressReportsAnUnknownHost(t *testing.T) {
 		HostID:  "host-0001",
 		Name:    "canary-01",
 		Profile: "rex",
-		Region:  "ap-south-1",
+		Region:  "us-east-1",
 		Size:    "standard",
 	})
 	if !errors.Is(err, provider.ErrNotRecorded) {
@@ -305,9 +251,6 @@ func TestAWSAdapterBootstrapAddressReportsAnUnknownHost(t *testing.T) {
 	}
 }
 
-// TestUnimplementedProviderRefusesEveryOperation is the "only AWS is implemented"
-// property: a local VM or another cloud is a name in configuration that refuses
-// every call, so a missing backend can never look like a working one.
 func TestUnimplementedProviderRefusesEveryOperation(t *testing.T) {
 	t.Parallel()
 	providers := map[string]provider.Contract{
@@ -335,15 +278,11 @@ func TestUnimplementedProviderRefusesEveryOperation(t *testing.T) {
 	}
 }
 
-// isNotImplemented reports whether err is the domain's explicit refusal.
 func isNotImplemented(err error) bool {
 	var refusal *domain.NotImplementedError
 	return errors.As(err, &refusal)
 }
 
-// TestHostKeyStoreRecordsAndAnswersVerification proves the file-backed source: a
-// recorded key answers for its own resource, a stale resource id does not, and the
-// file holds public material at mode 0600.
 func TestHostKeyStoreRecordsAndAnswersVerification(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "state", "hostkeys.json")
@@ -370,7 +309,6 @@ func TestHostKeyStoreRecordsAndAnswersVerification(t *testing.T) {
 	if key.Fingerprint != contractHostKeyFingerprint || key.Algorithm != contractHostKeyAlgorithm {
 		t.Fatalf("key = %+v, want the recorded values", key)
 	}
-	// A different machine under the same host id must not reuse the old key.
 	if _, found, err := store.TrustedHostKey(ctx, "host-0001", "i-2"); err != nil || found {
 		t.Fatalf("a stale resource id answered found=%v err=%v, want not found", found, err)
 	}
@@ -390,7 +328,6 @@ func TestHostKeyStoreRecordsAndAnswersVerification(t *testing.T) {
 		t.Fatalf("the store does not contain the recorded fingerprint: %s", raw)
 	}
 
-	// A reopened store answers the same, so the record survives a restart.
 	reopened, err := provider.OpenHostKeyStore(path)
 	if err != nil {
 		t.Fatalf("reopen host key store: %v", err)
@@ -400,8 +337,6 @@ func TestHostKeyStoreRecordsAndAnswersVerification(t *testing.T) {
 	}
 }
 
-// TestHostKeyStoreRefusesARecordWithoutAKey keeps an empty fingerprint from becoming
-// a key a caller would compare against nothing.
 func TestHostKeyStoreRefusesARecordWithoutAKey(t *testing.T) {
 	t.Parallel()
 	store, err := provider.OpenHostKeyStore(filepath.Join(t.TempDir(), "hostkeys.json"))

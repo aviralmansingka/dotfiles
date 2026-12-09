@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# Terraform checks for ops/terraform and ops/devbox (CI surface X10a/X10b).
-#
-# Dual-mode pattern (PR #293 rule):
-#   default : a missing tool prints SKIP with a message and does not fail.
-#   STRICT=1: a missing tool FAILs. Use this mode in CI.
-#
-# Network-gated opt-in:
-#   TF_VALIDATE=1 runs `terraform init -backend=false` + `terraform validate`.
-#   init downloads providers, so it needs network. The static checks below
-#   are the offline lane and always run (init is never run without
-#   -backend=false, so no remote backend is contacted).
-#
-# Every check prints PASS/FAIL/SKIP with file and reason, plus timing.
-# Deterministic: file lists come from git ls-files (sorted), no network,
-# no cloud credentials, no state access.
 
 set -uo pipefail
 
@@ -29,8 +14,6 @@ SKIP_COUNT=0
 now_ms() {
     local t
     t="$(date +%s%N 2>/dev/null || true)"
-    # GNU date: seconds+nanoseconds -> divide to ms.
-    # BSD date (macOS): no %N, output ends in N or is empty -> seconds -> ms.
     case "$t" in
         *N|'') t="$(( $(date +%s) * 1000 ))" ;;
         *) t="$(( t / 1000000 ))" ;;
@@ -39,7 +22,6 @@ now_ms() {
 }
 
 report() {
-    # $1 status  $2 check name  $3 file  $4 reason  $5 ms
     printf '%s %-24s %s | %s (%s ms)\n' "$1" "$2" "$3" "$4" "$5"
     case "$1" in
         PASS) PASS_COUNT=$((PASS_COUNT + 1)) ;;
@@ -52,7 +34,6 @@ tf_files() {
     local files
     files="$(git -C "$REPO_ROOT" ls-files -- 'ops/terraform/*.tf' 'ops/devbox/*.tf' 2>/dev/null | sort)"
     if [ -z "$files" ]; then
-        # Fallback for a copy without .git (deterministic: sorted, same set).
         files="$(find "$REPO_ROOT/ops/terraform" "$REPO_ROOT/ops/devbox" \
             -name '*.tf' -type f 2>/dev/null | sed "s|^$REPO_ROOT/||" | sort)"
     fi
@@ -63,16 +44,9 @@ TOTAL_START="$(now_ms)"
 
 echo "== ops/terraform + ops/devbox checks (STRICT=$STRICT TF_VALIDATE=$TF_VALIDATE) =="
 
-# --------------------------------------------------------------------------
-# X10a static invariants — offline lane, no terraform binary needed.
-# --------------------------------------------------------------------------
-
-# Check 1: no hardcoded `profile =` attribute in any tracked .tf file.
-# A hardcoded profile broke env-var/OIDC auth in CI (#7).
 while IFS= read -r f; do
     [ -n "$f" ] || continue
     t0="$(now_ms)"
-    # Match `profile =` as a whole word, at line start or inline.
     if grep -Eq '(^|[^[:alnum:]_])profile[[:space:]]*=' "$REPO_ROOT/$f"; then
         report FAIL tf-no-profile "$f" "hardcoded profile attribute breaks env-var/OIDC auth (#7)" "$(( $(now_ms) - t0 ))"
     else
@@ -80,7 +54,6 @@ while IFS= read -r f; do
     fi
 done < <(tf_files)
 
-# Checks 2-6 need python3 for HCL block parsing (stdlib only).
 if command -v python3 >/dev/null 2>&1; then
     while IFS=$'\t' read -r st nm fl rs ms; do
         [ -n "$st" ] || continue
@@ -219,10 +192,6 @@ else
     done
 fi
 
-# --------------------------------------------------------------------------
-# X10b tool checks — need the terraform binary (dual mode).
-# --------------------------------------------------------------------------
-
 for dir in ops/terraform ops/devbox; do
     t0="$(now_ms)"
     if command -v terraform >/dev/null 2>&1; then
@@ -249,7 +218,6 @@ for dir in ops/terraform ops/devbox; do
             report SKIP tf-validate "$dir" "TF_VALIDATE=1 but terraform not found" "$(( $(now_ms) - t0 ))"
         fi
     else
-        # -backend=false: never contact the remote S3 backend.
         if terraform -chdir="$REPO_ROOT/$dir" init -backend=false -input=false >/dev/null 2>&1 \
             && terraform -chdir="$REPO_ROOT/$dir" validate >/dev/null 2>&1; then
             report PASS tf-validate "$dir" "init -backend=false + validate succeeded" "$(( $(now_ms) - t0 ))"

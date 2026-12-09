@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""Recompute every claude row in a results.csv from that run's own session.
-
-  uv run python evals/coding/lib/repair_claude.py <results.csv> --home <CLAUDE_HOME> --model <id> [--write]
-
-Early claude rows summed every session in the shared config dir, so each row
-carried the tokens of all earlier runs. This matches sessions by their recorded
-cwd instead and rewrites tokens and cost for the claude rows only.
-"""
 from __future__ import annotations
 
 import argparse

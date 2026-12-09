@@ -27,15 +27,10 @@ import json
 import os
 import sys
 
-# USD per million tokens. `cache_write` is charged at the input rate unless the
-# table says otherwise, which matches how pi's catalog prices gpt-6.1-sol.
 RATES = {
     "gpt-6.1-sol": {"input": 2.0, "output": 10.0, "cache_read": 0.1, "cache_write": 2.5},
     "gpt-6-sol": {"input": 2.0, "output": 10.0, "cache_read": 0.2, "cache_write": 2.5},
-    # serverless Fireworks alias used by the codex/claude harnesses
     "deepseek-flash-latest": {"input": 0.14, "output": 0.28, "cache_read": 0.028, "cache_write": 0.0},
-    # serverless aliases used by the codex and claude harnesses; kimi comes from
-    # fireconnect's own model description, glm matches the router table
     "glm-fast-latest": {"input": 2.1, "output": 6.6, "cache_read": 0.39, "cache_write": 0.0},
     "kimi-fast-latest": {"input": 6.0, "output": 30.0, "cache_read": 0.6, "cache_write": 0.0},
     "accounts/fireworks/routers/glm-fast-latest": {"input": 2.1, "output": 6.6, "cache_read": 0.39, "cache_write": 0.0},
@@ -59,7 +54,6 @@ def _claude_cwd(path: str) -> str:
 
 
 def rates_for(model: str) -> dict:
-    """Resolve a price row: exact id, then a family match, then gpt-6.1-sol."""
     if not model:
         return RATES["gpt-6.1-sol"]
     key = model.split("[")[0]
@@ -109,7 +103,6 @@ def _codex_rollout_for(worktree: str, run_dir: str | None) -> str | None:
     roots = []
     if run_dir:
         roots.append(os.path.join(run_dir, "codex-sessions"))
-    # codex stores rollouts under $CODEX_HOME/sessions when that is overridden
     codex_home = os.environ.get("CODEX_HOME")
     if codex_home:
         roots.append(os.path.join(codex_home, "sessions"))
@@ -166,12 +159,6 @@ def codex_usage(worktree: str, run_dir: str | None, model: str) -> dict:
 
 
 def claude_usage(config_dir: str, model: str = "", worktree: str = "") -> dict:
-    """Claude Code keeps one JSONL per session under <config>/projects/<slug>/.
-
-    A shared config dir holds every session, so a run must be matched by the
-    cwd recorded inside the file. Without `worktree` the totals cover all
-    sessions, which double-counts across runs.
-    """
     out = _empty("claude-session")
     files = glob.glob(os.path.join(config_dir, "projects", "*", "*.jsonl"))
     if worktree:
@@ -181,8 +168,6 @@ def claude_usage(config_dir: str, model: str = "", worktree: str = "") -> dict:
         out["source"] = "claude-session-missing"
         return out
     seen_model = model
-    # Claude Code logs one record per content block, so the same message id
-    # repeats with identical usage. Count each id once.
     seen_ids: set[str] = set()
     for path in files:
         for line in open(path, encoding="utf-8", errors="replace"):

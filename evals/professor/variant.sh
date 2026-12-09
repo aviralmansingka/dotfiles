@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# evals/professor/variant.sh — materialize a professor skill variant from git.
-#
-# Usage: evals/professor/variant.sh <git-ref> <dest-dir>
-#   evals/professor/variant.sh main /tmp/prof-old
-#   evals/professor/variant.sh HEAD /tmp/prof-new
-#
-# Copies agents/.agents/skills/professor at <git-ref> into <dest-dir>, so two
-# skill versions can run against the same task.
 
 set -euo pipefail
 

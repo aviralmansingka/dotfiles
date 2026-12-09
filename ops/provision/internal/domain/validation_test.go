@@ -7,9 +7,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/domain"
 )
 
-// TestValidateHostNameRejectsMetacharacters pins the host-name allow-list. The
-// name is interpolated into tags and provider arguments, so anything that could
-// be read as a command or a path must fail.
 func TestValidateHostNameRejectsMetacharacters(t *testing.T) {
 	t.Parallel()
 	valid := []string{"canary-01", "abc", "a1b", "rex-host-0007"}
@@ -47,8 +44,6 @@ func TestValidateHostNameRejectsMetacharacters(t *testing.T) {
 	}
 }
 
-// TestValidateIdempotencyKeyRejectsMetacharacters keeps a client key usable as a
-// durable ledger key and Temporal workflow-id fragment.
 func TestValidateIdempotencyKeyRejectsMetacharacters(t *testing.T) {
 	t.Parallel()
 	valid := []string{"idem-key-0001", "restart-key-0001", "abc:def.123_4"}
@@ -74,12 +69,10 @@ func TestValidateIdempotencyKeyRejectsMetacharacters(t *testing.T) {
 	}
 }
 
-// TestFingerprintIsStableAndDistinguishesBodies backs the 409 case: the same body
-// under one key fingerprints identically, a different body does not.
 func TestFingerprintIsStableAndDistinguishesBodies(t *testing.T) {
 	t.Parallel()
 	base := domain.CreateHostRequest{
-		Provider: "aws", Name: "canary-01", Profile: "rex", Region: "ap-south-1", Size: "standard",
+		Provider: "aws", Name: "canary-01", Profile: "rex", Region: "us-east-1", Size: "standard",
 	}
 	first, err := domain.Fingerprint(base)
 	if err != nil {

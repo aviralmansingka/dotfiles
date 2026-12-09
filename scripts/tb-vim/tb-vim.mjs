@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-// Install vim-style navigation into terminal-browser tabs over CDP.
-//
-//   tb-vim --watch      install now and keep every tab covered (default)
-//   tb-vim --once       install into open tabs, then exit
-//   tb-vim --all        every open tab, not only the first
-//   tb-vim --list       show browsers and page targets
-//   tb-vim --cdp 9222   use a raw CDP port instead of terminal-browser
-//
-// Chromium drops script registrations when the CDP client disconnects, so the
-// layer is re-evaluated after each page load while this process stays alive.
-// Run it under nohup or in its own pane to keep keys working.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -62,7 +51,6 @@ function listBrowsers() {
   try {
     const state = run([]);
     if ((state.browsers || []).length) return state;
-    // no browser in this terminal tab: widen the search
     return run(["--all"]);
   } catch (err) {
     console.error("cannot run terminal-browser ls --json");
@@ -132,7 +120,7 @@ function connect(url, onEvent) {
   };
 }
 
-const live = new Map(); // target id -> cdp
+const live = new Map();
 
 async function inject(cdp) {
   return cdp.send("Runtime.evaluate", { expression: LAYER, returnByValue: true });
@@ -184,9 +172,6 @@ async function main() {
     return;
   }
 
-  // Several browser windows can share one CDP port, so a selected browser
-  // limits work to its own tabs. Refresh the scope now and then, because new
-  // tabs appear after start.
   let allowed = new Set(
     (browser.tabs || []).map((t) => t.targetId).filter(Boolean),
   );

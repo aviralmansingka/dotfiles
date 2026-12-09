@@ -48,18 +48,18 @@ tree are in core, linked by dotLink, so the Mac runs the same Pi.
 
 | Layer | File | Carries | Never carries |
 | --- | --- | --- | --- |
-| core | `nix/modules/core/default.nix`, `links.nix`, `pi.nix`, `sops.nix` | Every user-space tool any host needs, macOS and Linux alike: the CLI set, `claude-code`, `codex`, `bao-exec`, `playwright-mcp`, the provisioning toolchain with its exact-version assertions (terraform 1.17.1, awscli2 2.36.31, openbao 2.7.2), zsh from `zsh/` through `programs.zsh`, starship, zoxide, direnv and fzf. The Pi CLI and its agent tree (`pi.nix`). The shared dotLinks: git, lazygit, nvim, tmux, starship, `~/.profile`, gh-dash, tuicr, the skills. The `agentMcpServers` and ghostty terminfo activations. The sops tools and format. | a host path (`/home`, `/Users`, `/usr/local`), a systemd unit or launchd agent, a sops secret, a browser |
+| core | `nix/modules/core/default.nix`, `links.nix`, `pi.nix`, `sops.nix` | Every user-space tool any host needs, macOS and Linux alike: the CLI set, `claude-code`, `codex`, `bao-exec`, `playwright-mcp`, the provisioning toolchain with its exact-version assertions (terraform 1.17.1, awscli2 2.36.31, openbao 2.7.2), zsh from `zsh/` through `programs.zsh`, starship, zoxide, direnv and fzf. The Rex CLI from the `rex` input's stable channel (`programs.rex`, with its terminfo, the only one any host installs; the ssh guard only where `programs.ssh` is on). The Pi CLI and its agent tree (`pi.nix`). The shared dotLinks: git, lazygit, nvim, tmux, starship, `~/.profile`, gh-dash, tuicr, the skills. The `agentMcpServers` activation. The sops tools and format. | a host path (`/home`, `/Users`, `/usr/local`), a systemd unit or launchd agent, a sops secret, a browser |
 | linux | `nix/modules/linux/default.nix` | `targets.genericLinux`; nixpkgs `chromium` and `CHROME_PATH`; the tailscale client (tailscaled stays apt's); `sops.age.keyFile = ~/.config/sops/age/keys.txt`; `/usr/local/bin` and `/usr/local/go/bin` on PATH; `FLEET_HOST_CLASS=remote`; the Rex lua configs under `~/.config/rex` (not Rex's own `ssh_config`) | units, CUDA |
 | workstation | `nix/modules/workstation/default.nix` | the user units from `nix/services` (pi-stt-worker, pi-telegram, pi-whatsapp, whatsapp-bridge and the two auto-sync jobs), every one with no `WantedBy`; the libvirt client; the apt-owned CUDA toolkit on PATH, `CUDA_HOME` and `LD_LIBRARY_PATH` | a started unit |
 | control-plane | `nix/modules/control-plane/default.nix` | OpenBao (`nix/services/openbao.nix`: the server, `openbao-serve`, unseal, snapshots, and the `openbao-hosts`, `openbao-agents` and `openbao-fleet-token` tools); the fleet provisioning stack behind `fleet.services.fleetProvision.enable` (off); the semianalysis sync (`nix/services/homelab.nix`); the homelab's sops secrets; Pi's two KV paths (`shared/opengateway`, `host/homelab/pi-mcp-oauth`); and `fleet.controlPlane.piDaemons.enable`, the one switch that gives the Pi daemons and vault-auto-sync `WantedBy=default.target` | — |
-| fleet | `nix/modules/fleet/default.nix` | the Rex Home Manager module: `programs.rex`, `programs.ssh`, `services.rex` on `127.0.0.1:7297` with Rex's embedded Tailscale off, the `rex-serve` oneshot (`tailscale serve --bg --https=443`), the linger activation; Pi's KV path `shared/opengateway` | workstation units, CUDA, libvirt, any sops secret |
+| fleet | `nix/modules/fleet/default.nix` | `programs.ssh` (so core's `programs.rex` adds the ssh guard), `services.rex` on `127.0.0.1:7297` with Rex's embedded Tailscale off, the `rex-serve` oneshot (`tailscale serve --bg --https=443`), the linger activation; Pi's KV path `shared/opengateway` | workstation units, CUDA, libvirt, any sops secret |
 | macbook | `nix/modules/macbook/home.nix` | the launchd agents (`nix/services/launchd.nix`), the ghostty and aerospace links, `bun`, `age` and `age-plugin-se`, `CHROME_PATH` for the Homebrew Google Chrome, the admin age key path, Pi's KV path `shared/opengateway` | a system layer, the Rex configs |
 
 The host files say only what makes a host different:
 
 | Host file | Carries |
 | --- | --- |
-| `nix/hosts/homelab.nix` | user `avirus`, home, checkout `/home/avirus/dotfiles`, `sops.defaultSopsFile = secrets/homelab.yaml` |
+| `nix/hosts/homelab.nix` | user `avirus`, home, checkout `/home/avirus/dotfiles`, `sops.defaultSopsFile = secrets/homelab.yaml`, the personal Rex server (`services.rex` with its own Tailscale node `homelab-rex`) |
 | `nix/hosts/devbox.nix` | user `aviral`, home, checkout `/home/aviral/dotfiles` (an assumption the owner confirms), Pi's KV path `shared/opengateway`; no sops file yet |
 | `nix/hosts/fleet.nix` | user `ubuntu`, home `/home/ubuntu`; no checkout, so every link is pinned; no sops file |
 
@@ -75,9 +75,7 @@ now has another owner:
 
 - **Fonts** are Homebrew casks (`Brewfile`, the `font-*-nerd-font` casks).
 - **System settings** (dock, Finder, trackpad, login window) belong to macOS
-  itself. `scripts/capture-macos-defaults.py` still captures them, redacted,
-  and can still emit a `system.defaults` module, but no output imports that
-  module. Treat the capture as a record of the live Mac, not as configuration.
+  itself. Nothing captures or manages them; the setup is Home Manager only.
 - **Applications** are Homebrew casks, from the documented `brew bundle` step.
 - **Per-user agents** are Home Manager's `launchd.agents`
   (`nix/services/launchd.nix`), written into `~/Library/LaunchAgents`.
@@ -433,8 +431,6 @@ the file and never the value:
 | `tailscale.state`, `/etc/sudoers.d/*` | per-host; never copied |
 
 A capture script must redact by key name before its output leaves the machine.
-`scripts/capture-macos-defaults.py` follows that rule, and its Nix output is
-built only from redacted values.
 
 ### The inventory and the 1Password target
 

@@ -11,8 +11,6 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-// ledgerFixture is a research mission with three steps and no checkpoint, so a
-// test can finish one step and claim the next.
 func ledgerFixture(t *testing.T) (*App, string) {
 	t.Helper()
 	s, e := openApp(t, t.TempDir())
@@ -33,8 +31,6 @@ func ledger(t *testing.T, s *App, h string) mission.Record {
 	return r
 }
 
-// clobber writes a state snapshot the way an actor without the compare-and-swap
-// did: straight to state.md, with no revision check.
 func clobber(t *testing.T, s *App, r mission.Record) {
 	t.Helper()
 	d, e := s.dir(r.Handle)
@@ -44,8 +40,6 @@ func clobber(t *testing.T, s *App, r mission.Record) {
 	must(t, platform.AtomicWrite(filepath.Join(d, "state.md"), b))
 }
 
-// TestStaleSaveCannotDropClaimedAttempt pins the incident mechanism at the
-// commit point: an actor holds a record from before a claim and saves it after.
 func TestStaleSaveCannotDropClaimedAttempt(t *testing.T) {
 	s, h := ledgerFixture(t)
 	stale := ledger(t, s, h)
@@ -61,11 +55,6 @@ func TestStaleSaveCannotDropClaimedAttempt(t *testing.T) {
 	}
 }
 
-// TestDivergentLockCannotDropClaimedAttempt reproduces the incident through the
-// store's write transaction. Two actors use different lock directories (a
-// second TMPDIR), so
-// their flocks never meet. One loads a record, the other claims, and the first
-// then saves its pre-claim snapshot.
 func TestDivergentLockCannotDropClaimedAttempt(t *testing.T) {
 	s, h := ledgerFixture(t)
 	otherStore, e := vaultfs.Open(s.Repo.VaultPath(), vaultfs.WithLockDir(t.TempDir()))
@@ -91,8 +80,6 @@ func TestDivergentLockCannotDropClaimedAttempt(t *testing.T) {
 	}
 }
 
-// TestSharedLockSeesTheClaimedAttempt is the control: with one lock directory a
-// second actor loads the claimed ledger, so no attempt can go missing.
 func TestSharedLockSeesTheClaimedAttempt(t *testing.T) {
 	s, h := ledgerFixture(t)
 	c := claimTest(t, s, h)
@@ -104,9 +91,6 @@ func TestSharedLockSeesTheClaimedAttempt(t *testing.T) {
 	}
 }
 
-// TestJournalNamesEveryWriter shows the forensic record a lost revision leaves
-// behind: one line per save, refused writes included.
-// TestRepairAdmitsOrphanedAttempt restores a dropped claim from its projection.
 func TestRepairAdmitsOrphanedAttempt(t *testing.T) {
 	s, h := ledgerFixture(t)
 	first := claimTest(t, s, h)
@@ -115,8 +99,6 @@ func TestRepairAdmitsOrphanedAttempt(t *testing.T) {
 	_, e := s.finish(h, first.Attempt.ID, false, "Done")
 	must(t, e)
 	second := claimTest(t, s, h)
-	// The incident shape: a pre-claim snapshot replaces the ledger after the
-	// claim. Its projection survives as an orphan.
 	clobber(t, s, stale)
 	if got := len(ledger(t, s, h).State.Attempts); got != 1 {
 		t.Fatalf("clobber left %d attempts", got)
@@ -135,14 +117,12 @@ func TestRepairAdmitsOrphanedAttempt(t *testing.T) {
 		t.Fatalf("repair did not restore ownership: active=%s current=%s step=%s status=%s",
 			r.State.Active, r.State.Current, r.State.Steps["S02"].Status, r.State.Status)
 	}
-	// The pre-claim attempt cannot own the mission, and its step has no pass.
 	if a, _ := mission.FindAttempt(&r.State, first.Attempt.ID); a.Status != "interrupted" || r.State.Steps["S01"].Status != "failed" {
 		t.Fatalf("older open attempt kept %s and step %s", a.Status, r.State.Steps["S01"].Status)
 	}
 	if got := len(r.State.Attempts); got != 2 || r.State.Attempts[1].ID != second.Attempt.ID {
 		t.Fatal("re-admitted attempts are not in sequence order")
 	}
-	// A second repair changes nothing.
 	again, e := s.repair(h)
 	must(t, e)
 	if len(again.State.Attempts) != 2 {
@@ -150,8 +130,6 @@ func TestRepairAdmitsOrphanedAttempt(t *testing.T) {
 	}
 }
 
-// TestRepairKeepsAPassedStep covers a clobber that rewinds a finished attempt:
-// its step already passed, so repair never demotes it.
 func TestRepairKeepsAPassedStep(t *testing.T) {
 	s, h := ledgerFixture(t)
 	stale := ledger(t, s, h)

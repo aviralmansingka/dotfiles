@@ -15,7 +15,6 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-// git runs one Git command in dir, failing the test on an error.
 func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	b, e := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
@@ -25,9 +24,6 @@ func git(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// TestGoTestScopesToTheModuleRoot pins the fingerprint scope: the module is found
-// under the checkout, its files are hashed, and a symlink elsewhere in the
-// checkout no longer refuses the run.
 func TestGoTestScopesToTheModuleRoot(t *testing.T) {
 	raw := t.TempDir()
 	root, e := filepath.EvalSymlinks(raw)
@@ -36,7 +32,6 @@ func TestGoTestScopesToTheModuleRoot(t *testing.T) {
 	must(t, os.MkdirAll(module, 0o755))
 	must(t, os.WriteFile(filepath.Join(module, "go.mod"), []byte("module example.test/x\n\ngo 1.26.0\n"), 0o644))
 	must(t, os.WriteFile(filepath.Join(module, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644))
-	// a stow-style symlink outside the module, which used to block every run
 	must(t, os.Symlink(module, filepath.Join(root, "linked-skill")))
 	git(t, root, "init", "-b", "main")
 	git(t, root, "add", "-A")
@@ -67,10 +62,6 @@ func TestGoTestScopesToTheModuleRoot(t *testing.T) {
 	}
 }
 
-// TestFingerprintCarriesTheArtifactAndTheCheckout pins the snapshot the core
-// freezes: the artifact bytes it read are the caller's, the checkout facts are
-// this adapter's, and a checkout that cannot be fingerprinted says so on the
-// snapshot instead of failing the run.
 func TestFingerprintCarriesTheArtifactAndTheCheckout(t *testing.T) {
 	root, e := filepath.EvalSymlinks(t.TempDir())
 	must(t, e)
@@ -97,8 +88,6 @@ func TestFingerprintCarriesTheArtifactAndTheCheckout(t *testing.T) {
 	if second.Hash == first.Hash {
 		t.Fatal("a changed checkout did not move the fingerprint")
 	}
-	// A step that declares no repository check does not read the checkout, so a
-	// cwd that is not a checkout at all is still a complete fingerprint.
 	plain, e := New().Fingerprint(mission.Attempt{ID: "attempt-1", Cwd: t.TempDir()}, mission.Step{}, snap)
 	must(t, e)
 	if plain.RepoErr != nil || plain.Hash == "" {
@@ -113,9 +102,6 @@ func must(t *testing.T, e error) {
 	}
 }
 
-// TestCappedOutputKeepsOneMiB pins the cap itself through io.Copy, the path
-// os/exec uses for a pipe: an embedded bytes.Buffer would promote ReadFrom and
-// copy the whole stream past the cap.
 func TestCappedOutputKeepsOneMiB(t *testing.T) {
 	var out cappedOutput
 	n, e := io.Copy(&out, bytes.NewReader(bytes.Repeat([]byte("x"), 3<<20)))

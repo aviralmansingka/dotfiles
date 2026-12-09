@@ -1,27 +1,5 @@
 #!/usr/bin/env python3
 # Paths: rataflow/** agents/.agents/skills/visualize/** agents/.agents/skills/artifact/** install.sh nix/** scripts/test-rataflow.py
-"""rataflow-view suite — packaging, spec schema, and wiring checks for the
-live node-graph viewer (crate `rataflow/`, ratatui skill
-`agents/.agents/skills/visualize/`, vendored HTML skill
-`agents/.agents/skills/artifact/`).
-
-Offline and deterministic: no network, no $HOME mutation, no sleeps. Each
-check prints PASS, FAIL, or SKIP with the reason, plus per-check and total
-run times. The script exits non-zero when any check fails.
-
-Behavior lives in the Rust crate (spec parsing, graph building, headless
-rendering, flow-dot animation) and is covered by `cargo test`; this suite
-covers what an offline runner can verify: the manifest, the lockfile, the
-example specs, the skill's documented spec block, and the
-install/gitignore wiring.
-
-Dual mode: TOML checks need python 3.11+ `tomllib` and SKIP with a notice
-on older interpreters (local macs ship 3.9); they FAIL under STRICT=1 (CI
-runners ship 3.12). `RATAFLOW_BUILD=1` opts in to the cargo tests as a
-local pre-merge gate — a fresh `cargo test` needs the crates.io registry
-cache, so it is never part of offline CI (same pattern as TF_VALIDATE for
-terraform).
-"""
 
 import json
 import os
@@ -36,16 +14,11 @@ STRICT = os.environ.get("STRICT") == "1"
 BUILD = os.environ.get("RATAFLOW_BUILD") == "1"
 
 try:
-    import tomllib  # python 3.11+
-except ImportError:  # python 3.9/3.10 (local macs)
+    import tomllib
+except ImportError:
     tomllib = None
 
-# Spec schema, mirrored from rataflow/src/lib.rs (the Rust code is the
-# source of truth for behavior; this mirror exists to validate the examples
-# and the skill's documented block against drift).
 ALLOWED_TOP = {"direction", "theme", "nodes", "edges", "layers", "trunks", "diagrams"}
-# One diagram of the multi-diagram canvas form: several named, described graphs
-# drawn as sections of one canvas (`diagrams` replaces the top-level graph).
 ALLOWED_DIAGRAM = {
     "id", "title", "description", "direction", "nodes", "edges", "layers", "trunks",
     "containers",
@@ -71,14 +44,6 @@ def record(name, ok, reason=""):
 
 
 def validate_spec(doc):
-    """Return a list of schema problems for a parsed spec document.
-
-    Two forms: a single graph (`nodes`/`edges` at the top level), or a canvas of
-    named diagrams (`{"diagrams": [{id, title, description, nodes, edges}]}`).
-    The description is optional in the Rust schema, but the eval validator
-    requires it per diagram: a reader navigates a large canvas by those
-    headings, so a described canvas is the documented form, not a nicety.
-    """
     if not isinstance(doc, dict):
         return ["spec is not a JSON object"]
     unknown = set(doc) - ALLOWED_TOP
@@ -122,11 +87,6 @@ def validate_spec(doc):
 
 
 def validate_containers(diagram, nodes):
-    """Check a diagram's container boxes against its own node ids.
-
-    Nodes are optional in the spec (every edge endpoint becomes a node), so a
-    member may name an endpoint that was never declared.
-    """
     containers = diagram.get("containers")
     if containers is None:
         return []
@@ -158,7 +118,6 @@ def validate_containers(diagram, nodes):
 
 
 def validate_graph(doc):
-    """Schema problems for one graph: a top-level spec or one canvas diagram."""
     problems = []
     if doc.get("direction", "tb") not in DIRECTIONS:
         problems.append(f"bad direction {doc.get('direction')!r}")
@@ -209,7 +168,6 @@ def validate_graph(doc):
         if not str(edge["from"]).strip() or not str(edge["to"]).strip():
             problems.append(f"edge {index} has an empty endpoint")
         flow = edge.get("flow")
-        # bool first: in Python, bool is an int subclass.
         if flow is not None and not (
             isinstance(flow, bool)
             or (isinstance(flow, (int, float)) and flow > 0)
@@ -245,7 +203,6 @@ def validate_graph(doc):
 
 
 def validate_trunks(doc, node_ids):
-    """Check the optional trunk declarations against node ids and each other."""
     problems = []
     trunks = doc.get("trunks")
     if trunks is None:
@@ -285,13 +242,11 @@ def validate_trunks(doc, node_ids):
 
 
 def example_paths():
-    """Every example spec shipped in rataflow/examples/, sorted."""
     root = REPO / "rataflow" / "examples"
     return sorted(root.glob("*.json"))
 
 
 def check_example_spec():
-    """Every example in rataflow/examples/ parses and validates."""
     problems = []
     for path in example_paths():
         rel = path.relative_to(REPO)
@@ -305,7 +260,6 @@ def check_example_spec():
 
 
 def skill_spec_blocks():
-    """Extract every ```json spec block from the skill's SKILL.md."""
     rel = "agents/.agents/skills/visualize/SKILL.md"
     text = (REPO / rel).read_text()
     blocks = re.findall(r"```json\n(.*?)```", text, re.DOTALL)
@@ -389,13 +343,6 @@ def check_cargo_lock():
 
 
 def check_install_wiring():
-    """The binary is owned by the flake, not by install.sh.
-
-    S03 moved every package install out of install.sh: it bootstraps Nix and
-    links nothing (the profile does). The crate therefore has to be built by the flake, through a
-    derivation that points at the in-repo source, and install.sh must not carry
-    a cargo install line again.
-    """
     pkg = "nix/pkgs/rataflow-view.nix"
     if not (REPO / pkg).is_file():
         return False, [f"{pkg}: missing"]
@@ -403,10 +350,6 @@ def check_install_wiring():
     problems = []
     if "buildRustPackage" not in text:
         problems.append(f"{pkg}: does not use buildRustPackage")
-    # The crate is a tracked directory in the flake's own tree and reaches the
-    # derivation as `rataflowSrc`, because a module cannot reach outside the
-    # flake. A `path:` input was rejected: Nix rewrote the lock entry for it on
-    # every evaluation, so flake.lock was not stable.
     if "rataflowSrc" not in text:
         problems.append(f"{pkg}: src does not take the rataflow flake input")
     flake = (REPO / "flake.nix").read_text()
@@ -433,10 +376,6 @@ def check_gitignore_target():
 
 
 def check_artifact_customization():
-    """The vendored artifact skill must keep its local customizations: the
-    visualize/rataflow default routing and the terminal-browser open step.
-    A plain re-vendor from upstream silently drops them — this check
-    catches that."""
     rel = "agents/.agents/skills/artifact/SKILL.md"
     path = REPO / rel
     if not path.exists():
@@ -495,8 +434,6 @@ def main():
         ok, problems = fn()
         record(name, ok, "; ".join(problems) if problems else "")
         if ok is None and STRICT and name != "cargo tests (opt-in)":
-            # A SKIP that is only allowed because a tool is missing becomes
-            # a failure under STRICT (CI), mirroring the repo's dual mode.
             RESULTS[-1] = (name, False, f"SKIP not allowed under STRICT=1: {problems}")
     elapsed = time.monotonic() - started
     failed = [r for r in RESULTS if r[1] is False]

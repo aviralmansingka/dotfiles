@@ -18,9 +18,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/testsupport/fakes"
 )
 
-// The durability test runs itself twice: the parent spawns the same test binary
-// as a child process, the child writes through the real service, and the parent
-// verifies the file the child left behind. Two OS processes, no shared memory.
 const (
 	restartModeEnv  = "PROVISION_JSONSTORE_RESTART_MODE"
 	restartStoreEnv = "PROVISION_JSONSTORE_RESTART_PATH"
@@ -34,12 +31,10 @@ var restartRequest = domain.CreateHostRequest{
 	Provider: "aws",
 	Name:     restartName,
 	Profile:  "rex",
-	Region:   "ap-south-1",
+	Region:   "us-east-1",
 	Size:     "standard",
 }
 
-// buildService wires the real file-backed store to the real application service,
-// with the offline orchestrator/clock/IDs fakes standing in for Temporal.
 func buildService(t *testing.T, store *jsonstore.Store, orchestrator *fakes.Orchestrator) *application.Service {
 	t.Helper()
 	service, err := application.New(application.Deps{
@@ -58,10 +53,6 @@ func buildService(t *testing.T, store *jsonstore.Store, orchestrator *fakes.Orch
 	return service
 }
 
-// TestDurableJobSurvivesProcessRestart covers acceptance criterion 3 with two
-// real OS processes: a job accepted by process A survives A's exit, and the
-// restarted process B replays the same Idempotency-Key without starting a second
-// workflow or creating a second host.
 func TestDurableJobSurvivesProcessRestart(t *testing.T) {
 	if os.Getenv(restartModeEnv) == "child" {
 		runRestartWritePhase(t, os.Getenv(restartStoreEnv))
@@ -71,20 +62,16 @@ func TestDurableJobSurvivesProcessRestart(t *testing.T) {
 	dir := t.TempDir()
 	storePath := filepath.Join(dir, "store.json")
 
-	// Phase 1: a separate process accepts the job, then exits.
 	stdout, stderr, err := runRestartChild(t, storePath)
 	if err != nil {
 		t.Fatalf("child process failed: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
 	}
 
-	// The child printed the identifiers it accepted; the parent does not reuse
-	// them from memory but checks them against what is on disk.
 	wroteHostID, wroteJobID := parseWroteLine(t, stdout)
 	if wroteHostID == "" || wroteJobID == "" {
 		t.Fatalf("child did not report accepted identifiers:\n%s", stdout)
 	}
 
-	// The state file exists, is non-empty, and is owner-only.
 	info, err := os.Stat(storePath)
 	if err != nil {
 		t.Fatalf("stat store: %v", err)
@@ -97,8 +84,6 @@ func TestDurableJobSurvivesProcessRestart(t *testing.T) {
 	}
 	beforeDigest := fileDigest(t, storePath)
 
-	// Phase 2: a fresh store instance in this process reads the same directory.
-	// This is a restart: the process that wrote the state is gone.
 	reopened, err := jsonstore.Open(storePath)
 	if err != nil {
 		t.Fatalf("reopen store: %v", err)
@@ -134,9 +119,6 @@ func TestDurableJobSurvivesProcessRestart(t *testing.T) {
 		t.Fatalf("persisted reservation = %s/%s, want %s/%s", record.ResourceID, record.JobID, wroteHostID, wroteJobID)
 	}
 
-	// The restarted service replays the same key. A fresh orchestrator models the
-	// truth that Temporal state lives outside this process: if the service started
-	// the workflow again, TotalStarts would be 1.
 	orchestrator := fakes.NewOrchestrator()
 	restarted := buildService(t, reopened, orchestrator)
 	accepted, err := restarted.CreateHost(ctx, ports.Principal{ClientID: "test-client"}, restartKey, restartRequest)
@@ -161,8 +143,6 @@ func TestDurableJobSurvivesProcessRestart(t *testing.T) {
 		t.Fatalf("store file changed on a replayed request: %s -> %s", beforeDigest, afterDigest)
 	}
 
-	// A brand-new Idempotency-Key after the restart still creates a new job, so
-	// the replay above was a replay and not a wedged store.
 	next, err := restarted.CreateHost(ctx, ports.Principal{ClientID: "test-client"}, "restart-key-0002", restartRequest)
 	if err != nil {
 		t.Fatalf("new key after restart: %v", err)
@@ -175,8 +155,6 @@ func TestDurableJobSurvivesProcessRestart(t *testing.T) {
 	}
 }
 
-// runRestartWritePhase is the child process: it accepts one job through the real
-// service and exits immediately, leaving only the file behind.
 func runRestartWritePhase(t *testing.T, storePath string) {
 	t.Helper()
 	if storePath == "" {
@@ -198,7 +176,6 @@ func runRestartWritePhase(t *testing.T, storePath string) {
 	t.Logf("WROTE pid=%d host_id=%s job_id=%s", os.Getpid(), accepted.HostID, accepted.JobID)
 }
 
-// runRestartChild executes this test binary in child mode and returns its output.
 func runRestartChild(t *testing.T, storePath string) (string, string, error) {
 	t.Helper()
 	command := exec.Command(os.Args[0], "-test.run="+restartChildRun, "-test.v")
@@ -210,7 +187,6 @@ func runRestartChild(t *testing.T, storePath string) (string, string, error) {
 	return stdout.String(), stderr.String(), err
 }
 
-// parseWroteLine extracts the identifiers the child process accepted.
 func parseWroteLine(t *testing.T, stdout string) (hostID, jobID string) {
 	t.Helper()
 	for _, line := range strings.Split(stdout, "\n") {
@@ -240,9 +216,6 @@ func fileDigest(t *testing.T, path string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// TestReopenedStoreKeepsHostsAndReservations is the in-process companion: a fresh
-// store instance opened on the same directory sees the same rows. It guards the
-// path a restart takes even when the durability test is skipped.
 func TestReopenedStoreKeepsHostsAndReservations(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -284,9 +257,6 @@ func TestReopenedStoreKeepsHostsAndReservations(t *testing.T) {
 	}
 }
 
-// TestOpenRejectsEmptyAndCorruptDocuments keeps a restart from silently forking
-// the inventory. Empty documents are empty stores; a truncated or future-schema
-// document is a hard error.
 func TestOpenRejectsEmptyAndCorruptDocuments(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -319,11 +289,6 @@ func TestOpenRejectsEmptyAndCorruptDocuments(t *testing.T) {
 	}
 }
 
-// TestSecondHandleUpdatesWhatTheFirstWrote is the shape of the homelab stack: the
-// API process records a request and the worker process records what the provider
-// did. Both handles are opened before the write, so the second one's snapshot
-// predates the host — exactly the case that answered `resource not found` for a
-// host the API had already created, three attempts in a row.
 func TestSecondHandleUpdatesWhatTheFirstWrote(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

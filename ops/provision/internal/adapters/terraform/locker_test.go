@@ -9,8 +9,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/adapters/terraform"
 )
 
-// TestKeyedLockerSerializesOneKey proves two goroutines holding the same key
-// never enter the critical section together.
 func TestKeyedLockerSerializesOneKey(t *testing.T) {
 	t.Parallel()
 	locker := terraform.NewKeyedLocker()
@@ -39,8 +37,6 @@ func TestKeyedLockerSerializesOneKey(t *testing.T) {
 	}
 }
 
-// TestKeyedLockerAllowsDifferentKeys proves the serialization is scoped to the
-// keys, not to the locker.
 func TestKeyedLockerAllowsDifferentKeys(t *testing.T) {
 	t.Parallel()
 	locker := terraform.NewKeyedLocker()
@@ -65,9 +61,6 @@ func TestKeyedLockerAllowsDifferentKeys(t *testing.T) {
 	close(release)
 }
 
-// TestKeyedLockerDoesNotDeadlockOnReversedOrder proves the keys are acquired in
-// a stable order, so two callers asking for the same set in opposite order do
-// not deadlock.
 func TestKeyedLockerDoesNotDeadlockOnReversedOrder(t *testing.T) {
 	t.Parallel()
 	locker := terraform.NewKeyedLocker()
@@ -95,8 +88,6 @@ func TestKeyedLockerDoesNotDeadlockOnReversedOrder(t *testing.T) {
 	}
 }
 
-// TestKeyedLockerToleratesDuplicateKeys proves a repeated key in one call does
-// not self-deadlock.
 func TestKeyedLockerToleratesDuplicateKeys(t *testing.T) {
 	t.Parallel()
 	locker := terraform.NewKeyedLocker()

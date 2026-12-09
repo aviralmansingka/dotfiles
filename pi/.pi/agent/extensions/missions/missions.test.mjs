@@ -47,7 +47,6 @@ test("mission tool gate follows status and never blocks inspection", () => {
     assert.equal(missionToolBlock({ toolName, current: at("waiting") }), undefined, `${toolName} passes on a held mission`);
     assert.equal(missionToolBlock({ toolName, tracked: false, expectedAttachment: true }), undefined, `${toolName} inspects a broken cache`);
   }
-  // A mission between steps has no attempt, so a diagram tool must still pass.
   assert.equal(
     missionToolBlock({ toolName: "mermaid", current: null }),
     undefined,
@@ -71,7 +70,6 @@ test("a waiting review never blocks a worker tool and only stops finish", () => 
   assert.match(blocked, /mission review dotfiles\/reviewed S01 accept/);
   assert.equal(missionToolBlock({ toolName: "mission", action: "status", current }), undefined);
   assert.equal(missionToolBlock({ toolName: "mission", action: "finish", current: null }), undefined);
-  // A record without the derived field still resolves the stored review.
   const stored = { ...record };
   delete stored.pending_review;
   delete stored.next_command;
@@ -81,8 +79,6 @@ test("a waiting review never blocks a worker tool and only stops finish", () => 
 });
 
 test("a failed tracking record never stops reads and bash", () => {
-  // The incident: a delayed hook for an attempt the ledger lost. Every call
-  // reports not_found, and bash was blocked with it.
   const lost = "not_found: attempt attempt-3a8986d1ee0156069724aef0 not found";
   for (const toolName of ["bash", "read", "grep", "find", "ls", "mission"]) {
     assert.equal(trackingFailureBlock(toolName, lost), undefined, `${toolName} degrades to a warning`);
@@ -106,17 +102,10 @@ test("next-step continuation follows status and pending steps", () => {
   assert.equal(missionContinues(undefined), false);
 });
 
-/** One finished-subagent steer, exactly as the interactive subagents extension
- *  delivers it: the completion event the missions extension reports. Names are
- *  pinned in rank case, the way the sitrep records them. */
 const trooperDone = (name, status = "done", over = {}) => ({ customType: "subagent_result", display: true,
   content: `Sub-agent "${name}" completed (2m).\n\nMapped the lifecycle hooks and listed 12 calls.\n\nFollow up with subagent_message({ name: "${name}", message: "…" })`,
   details: { name, status, exitCode: 0, elapsed: 120, sessionFile: `/tmp/${name}.jsonl`, ...over } });
 
-/** The `content` resolveResultPresentation builds for every way a subagent can
- *  end, copied from the templates in
- *  interactive-subagents/pi-extension/subagents/index.ts. A sitrep row carries
- *  the trooper's own words, never the presentation's headline or narration. */
 const PRESENTATIONS = {
   done: [
     `Sub-agent "trooper-S01" completed (2m).\n\nMapped the lifecycle hooks.\n\nFollow up with subagent_message({ name: "trooper-S01", message: "…" })`,
@@ -134,8 +123,6 @@ const PRESENTATIONS = {
     `Sub-agent "trooper-S01" pane was closed/killed after 2m before it reported completion.\n\nHalf the fixtures are written.\n\nAsk the user what to do next: resume it with subagent_message, launch a fresh subagent, or ignore it. Do not infer the missing result.\n\nFollow up with subagent_message({ name: "trooper-S01", message: "…" })`,
     "Half the fixtures are written.",
   ],
-  // The death paths put a label in the same paragraph as the headline, or ahead
-  // of the harvest, so the label is not a report either.
   "timeout with partial": [
     `Sub-agent "trooper-S01" timed out after 2m and its pane was closed at the PI_SUBAGENT_MAX_WAIT_MS deadline. Partial results attached:\n\nHalf the fixtures are written.\n\nDo not wait further: resume the session with subagent_message (it replays\nwhat was already written) or spawn a fresh subagent.\n\nFollow up with subagent_message({ name: "trooper-S01", message: "…" })`,
     "Half the fixtures are written.",
@@ -152,7 +139,6 @@ const PRESENTATIONS = {
     `Sub-agent "trooper-S01" stalled after 12m — no transcript growth at all within the PI_SUBAGENT_STALL_MS window.\n\nIt is still alive and still owns its tab, pane, and CLI attempt: nothing failed and nothing was released. Last harvest:\n\nHalfway: 2 of 5 fixtures done.\n\nDo not treat this as an error, a timeout, or a completion. Steer it with subagent_message({ name: "trooper-S01" }); if the attempt must be released, that is the human's decision (\`mission reclaim\`), never a settle.`,
     "Halfway: 2 of 5 fixtures done.",
   ],
-  // An orphan finalized at parent restart prefixes its own narration.
   "orphan finalize": [
     `Recovered at parent restart — this sub-agent's original watcher died with its parent process; its tab has been closed.\n\nSub-agent "trooper-S01" completed (2m).\n\nRecovered the harvest from its session file.\n\nFollow up with subagent_message({ name: "trooper-S01", message: "…" })`,
     "Recovered the harvest from its session file.",
@@ -161,10 +147,8 @@ const PRESENTATIONS = {
 
 test("a sitrep line is the trooper's own words, never the presentation around them", () => {
   for (const [shape, [content, line]] of Object.entries(PRESENTATIONS)) assert.equal(trooperLine(content), line, shape);
-  // Nothing the trooper wrote means no invented line.
   assert.equal(trooperLine(`Sub-agent "trooper-S01" completed (2m).\n\nFollow up with subagent_message({ name: "trooper-S01", message: "…" })`), "");
   assert.equal(trooperLine(`Adopted sub-agent "trooper-S01" error: pane vanished`), "");
-  // A trooper that wrote nothing still says something once it is a report.
   assert.equal(trooperReport({ customType: "subagent_result", details: { name: "trooper-S01" } }).summary, "trooper-S01 finished");
 });
 
@@ -176,41 +160,25 @@ test("a finished subagent becomes one trooper report named by itself", () => {
   assert.equal(report.blocker, undefined);
   assert.match(report.next, /Read the result/);
   assert.match(report.id, /^trooper-[0-9a-f]{24}$/);
-  // One ID per completion of one subagent session: the same trooper reported
-  // again — adopted at parent restart, or replayed — takes no second ID, while
-  // a different trooper, or the same trooper after a resume that ended
-  // differently, does.
   assert.equal(trooperReport(trooperDone("trooper-S01", "agent-gone")).id, report.id);
   assert.notEqual(trooperReport(trooperDone("sergeant-S01")).id, report.id);
   assert.notEqual(trooperReport(trooperDone("trooper-S01", "blocked", { errorMessage: "provider overload" })).id, report.id);
-  // The rank label is the subagent's own name, and a judge step records the
-  // judge that finished, not the worker that spawned it.
   assert.equal(trooperReport(trooperDone("sergeant-S01")).trooper, "sergeant-S01");
-  // Only a completion message reports: hooks, prompts, and absent messages do not.
   assert.equal(trooperReport({ customType: "mission-context", content: "x" }), null);
   assert.equal(trooperReport(undefined), null);
-  // An agent profile is not the subagent's name: an unnamed completion reports
-  // nothing instead of borrowing a second vocabulary.
   assert.equal(trooperReport({ customType: "subagent_result", content: "x", details: { agent: "scout" } }), null);
   assert.equal(trooperName({}), "");
   assert.equal(trooperName({ details: { name: "  trooper-S01  " } }), "trooper-S01");
-  // A death is blocked and names its reason, which the CLI requires.
   const failed = trooperReport(trooperDone("trooper-S01", "error", { errorMessage: "provider overload\nretry exhausted" }));
   assert.equal(failed.status, "blocked");
   assert.equal(failed.blocker, "provider overload retry exhausted");
   assert.match(failed.next, /subagent_message\(\{ name: "trooper-S01" \}\)/);
-  // A stall is not a death: it parks for a human decision.
   assert.equal(trooperStatus("stalled"), "needs-input");
   assert.equal(trooperReport(trooperDone("trooper-S01", "stalled")).status, "needs-input");
   for (const status of ["killed", "timeout", "no-agent"]) assert.equal(trooperStatus(status), "blocked", status);
   for (const status of ["done", "sentinel", "agent-gone", "completed"]) assert.equal(trooperStatus(status), "ready", status);
-  // A report never becomes a wall of text.
   assert.equal(trooperLine("a".repeat(400)).length, 160);
-  // Content blocks are flattened the same way: the headline is still not a report.
   assert.equal(trooperLine([{ type: "text", text: `Sub-agent "trooper-S01" completed (2m).` }, { type: "text", text: "Mapped the lifecycle hooks." }]), "Mapped the lifecycle hooks.");
-  // A line the record can never take is dropped — a trooper report or a
-  // lifecycle hook queued under an attempt the ledger stopped listing — while a
-  // transient failure retries. Only the CLI's own codes count, never a substring.
   for (const refusal of ["event_conflict: progress id reused with different content", "stale_attempt: progress needs the active attempt", "attempt_terminal: attempt is settled", "closed: mission dotfiles/x is closed", "not_found: mission dotfiles/x not found", "invalid_handle: handle must be REPO/SLUG"])
     assert.equal(droppableEventError(refusal), true, refusal);
   for (const transient of ["io_error: no such file", "unavailable", "Mission CLI returned invalid JSON", "Mission CLI unavailable: spawn mission ENOENT", "usage: progress needs a stable event-id", "the closed attempt not_found event_conflict", "closed the pane"])
@@ -234,19 +202,13 @@ async function fixture(t, checkpoint=false) {
   await git("init","-b","main");
   await git("-c","user.name=Fixture","-c","user.email=test@example.invalid","-c","commit.gpgsign=false","commit","--allow-empty","-m","Fixture");
   const env={...process.env, MISSION_BIN:bin,MISSION_VAULT:vault,MISSION_STATE_DIR:cache,REX_SESSION:"session:repo",REX_BLOCK:"block:repo"};
-  // These fixtures act as the captain. An ambient subagent identity (the gate
-  // runs inside a pi step agent) must not turn launches into a refusal.
   delete env.PI_SUBAGENT_NAME;
-  // Parent credentials must not leak into requests or any spawned child.
   env.MISSION_TOKEN="unrelated-parent-token";env.MISSION_ATTEMPT="unrelated-parent-attempt";
-  // The launch is the CLI's, so the fake covers what a session still asks Rex
-  // for: the block the seat binds on and the desk's own split.
   const f={ env, hookFailures:0, hookIDs:[], reportFailures:0, reportRefusal:null, showFailures:0, reportCalls:[], calls:[] };
   const run=async(binary,args,options={})=>{
     f.calls.push({binary,args,env:options.env});
     if(binary==="rex") {
       if(args[0]==="split") {
-        // The mission desk opens here: /missions splits a block and runs the Go UI in it.
         return JSON.stringify({block_ids:[(options?.env?.REX_BLOCK||env.REX_BLOCK)+"-desk"]});
       }
       if(args[0]==="block" && args[1]==="inspect") {
@@ -261,17 +223,12 @@ async function fixture(t, checkpoint=false) {
       }
       return JSON.stringify({});
     }
-    // A record the CLI cannot answer for: the session still runs, and the read
-    // that breaks is the one the gate would otherwise trust.
     if(binary===bin && args.includes("--record") && f.showFailures-->0)
       return JSON.stringify({ok:false,error:{code:"not_found",message:"mission vanished"}});
     if(binary===bin && args.includes("hook")) {
       f.hookIDs.push(args[args.indexOf("--event-id")+1]);
       if(f.hookFailures-->0) throw Error("Temporary CLI failure");
     }
-    // A trooper report rides `progress --actor`; the fixture can lose one call
-    // so the outbox retry is exercised against the real CLI, or refuse every
-    // call with one CLI error code so the set-aside path is exercised.
     if(binary===bin && args.includes("progress")) {
       f.reportCalls.push(args);
       if(f.reportRefusal) return JSON.stringify({ok:false,error:{code:f.reportRefusal,message:"a judge progress needs --session-id naming the judge session"}});
@@ -352,40 +309,29 @@ test("a finished subagent leaves one report and a reload adds no duplicate",need
   let r=await f.bridge.call(["steps",f.handle,"--record"]);
   let reports=r.state.attempts[0].reports;
   assert.equal(reports.length,1);
-  // The recorded name is the subagent's own, in rank case.
   assert.equal(reports[0].trooper,"trooper-S01");assert.equal(reports[0].status,"ready");
   assert.equal(reports[0].summary,"Mapped the lifecycle hooks and listed 12 calls.");
   assert.match(reports[0].at,/Z$/);
-  // The completion reached the CLI as one progress call carrying the trooper.
   assert.equal(f.reportCalls[0][f.reportCalls[0].indexOf("--actor")+1],"trooper-S01");
-  // Every other message in the session reports nothing.
   await events.message_end({message:{customType:"mission-context",content:"x"}},ctx);
-  // The same trooper reported again — adopted at parent restart, or re-steered
-  // into this session — is the same report, never a second row.
   await events.message_end({message:trooperDone("trooper-S01")},ctx);
   await events.message_end({message:trooperDone("trooper-S01","agent-gone")},ctx);
   r=await f.bridge.call(["steps",f.handle,"--record"]);
   assert.equal(r.state.attempts[0].reports.length,1);
-  // A reload replays the record and appends nothing, including for a completion
-  // the outbox already delivered.
   const restored=new MissionBridge({env:f.env,run:f.run});
   await restored.restore(ctx);
   assert.equal(restored.hint.outbox.length,0);
   await events.message_end({message:trooperDone("trooper-S01")},ctx);
   r=await f.bridge.call(["steps",f.handle,"--record"]);
   assert.equal(r.state.attempts[0].reports.length,1);
-  // A judge step records the judge that finished, not the worker that spawned it.
   await events.message_end({message:trooperDone("sergeant-S01")},ctx);
-  // A dead trooper is blocked and names its reason.
   await events.message_end({message:trooperDone("trooper-S02","error",{errorMessage:"provider overload"})},ctx);
   r=await f.bridge.call(["steps",f.handle,"--record"]);
   assert.deepEqual(r.state.attempts[0].reports.map(x=>[x.trooper,x.status]),[["trooper-S01","ready"],["sergeant-S01","ready"],["trooper-S02","blocked"]]);
-  // The mission tool carries the actor too, so one call reports the trooper.
   const progress=await tools.mission.execute("progress-call",{action:"progress",status:"working",summary:"Reading the diff",actor:"trooper-S01"},null,null,ctx);
   assert.equal(progress.isError,undefined,progress.content?.[0]?.text);
   assert.equal(f.reportCalls.at(-1)[f.reportCalls.at(-1).indexOf("--actor")+1],"trooper-S01");
   r=await f.bridge.call(["steps",f.handle,"--record"]);
-  // One row per trooper: the later call replaced trooper-S01's row in place.
   assert.deepEqual(r.state.attempts[0].reports.map(x=>[x.trooper,x.status]),[["trooper-S01","working"],["sergeant-S01","ready"],["trooper-S02","blocked"]]);
   await events.session_shutdown({},ctx);
 });
@@ -399,23 +345,16 @@ test("a resumed trooper's report replaces the state it left behind",needsCLI,asy
   factory(pi,{env:f.env,run:f.run});
   await events.session_start({},ctx);
   await tools.mission.execute("attach",{action:"attach",handle:f.handle},null,null,ctx);
-  // The trooper dies of a provider error, then the human resumes the same
-  // subagent session and it finishes the step.
   const blocked=trooperDone("trooper-S01","error",{errorMessage:"provider overload"});
   blocked.content=`Sub-agent "trooper-S01" failed after 2m (provider/agent error — auto-retry exhausted).\n\nError: provider overload\n\nThe subagent did not produce a result. You can retry by spawning a new subagent or resume the session with subagent_message.\n\nFollow up with subagent_message({ name: "trooper-S01", message: "…" })`;
   await events.message_end({message:blocked},ctx);
   let r=await f.bridge.call(["steps",f.handle,"--record"]);
   assert.deepEqual(r.state.attempts[0].reports.map(x=>[x.trooper,x.status]),[["trooper-S01","blocked"]]);
   const blockedID=f.reportCalls.at(-1)[f.reportCalls.at(-1).indexOf("--event-id")+1];
-  // The resume is a second completion of the same trooper: a new report ID, so
-  // the CLI records it instead of refusing it as a conflict, and the attempt
-  // keeps one row holding the final state.
   await events.message_end({message:trooperDone("trooper-S01")},ctx);
   r=await f.bridge.call(["steps",f.handle,"--record"]);
   assert.deepEqual(r.state.attempts[0].reports.map(x=>[x.trooper,x.status,x.summary]),[["trooper-S01","ready","Mapped the lifecycle hooks and listed 12 calls."]]);
   assert.notEqual(f.reportCalls.at(-1)[f.reportCalls.at(-1).indexOf("--event-id")+1],blockedID);
-  // The replaced row is not lost history: both completions stay in the
-  // append-only progress stream.
   assert.deepEqual(r.state.attempts[0].progress.map(x=>x.status),["blocked","ready"]);
   await events.session_shutdown({},ctx);
 });
@@ -433,7 +372,6 @@ test("an unacknowledged trooper report retries its original ID once",needsCLI,as
   assert.equal(r.state.attempts[0].reports.length,1);
   assert.equal(r.state.attempts[0].reports[0].id,id);
   assert.equal(restored.hint.outbox.length,0);
-  // Two delivery attempts, one report: the retry reused the original ID.
   assert.equal(f.reportCalls.filter(args=>args.includes(id)).length,2);
   assert.equal(f.reportCalls.at(-1)[f.reportCalls.at(-1).indexOf("--actor")+1],"trooper-S01");
 });
@@ -445,18 +383,12 @@ test("a trooper that finishes after its attempt settled leaves no wedged outbox"
   await f.bridge.action(f.ctx,{action:"finish"});
   await f.bridge.settled(f.ctx,{aborted:false,outcome:"completed"});
   assert.equal((await f.bridge.call(["steps",f.handle,"--record"])).state.attempts[0].status,"succeeded");
-  // The subagent finishes after the attempt closed: there is no attempt left to
-  // report on, so the CLI refuses and the report leaves the outbox instead of
-  // retrying forever.
   await f.bridge.report(f.ctx,trooperDone("trooper-S01-late"));
   assert.equal(f.bridge.hint.outbox.length,0);assert.equal(f.bridge.error,null);
   const r=await f.bridge.call(["steps",f.handle,"--record"]);
   assert.equal(r.state.attempts[0].reports,undefined);
 });
 
-/** A bridge over a fake CLI: no vault, no mux, no session, no live call. It
- *  records the argv one outbox item sends and answers with one canned reply, so
- *  the delivery rules are testable without a mission record. */
 function outboxFixture(t, answer=()=>JSON.stringify({ok:true,data:{}})) {
   const dir=realpathSync(mkdtempSync(join(tmpdir(),"pi-mission-outbox-")));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
@@ -466,10 +398,6 @@ function outboxFixture(t, answer=()=>JSON.stringify({ok:true,data:{}})) {
   const bridge=new MissionBridge({env,run:async(binary,args)=>{calls.push({binary,args});return answer(args);}});
   const ctx={...context(join(dir,"work"),join(dir,"pi.jsonl")),cwd:join(dir,"work")};
   bridge.hint={handle:"dotfiles/judge-report",attempt:"attempt-1",session:"existing-pi",vault:bridge.vault,outbox:[]};
-  // The queue source is the ledger's answer, not the attach hint: a fake-CLI
-  // bridge performs no ledger read, so the fixture states the one attempt the
-  // ledger would list. `hint.attempt` alone queues nothing — that is the rule
-  // a report must not escape.
   bridge.ledgerAttempt="attempt-1";
   return {bridge,ctx,calls,file:bridge.key(ctx)};
 }
@@ -478,22 +406,17 @@ const USAGE_REFUSAL=()=>JSON.stringify({ok:false,error:{code:"usage",message:"a 
 
 test("a judge report carries its own session; every other report keeps today's argv", async t => {
   const f=outboxFixture(t);
-  // The CLI's rule, matched on both sides: a name with the judge prefix is a
-  // judge, whatever its case, and nothing else is one.
   assert.equal(isJudge("judge-S02"),true);assert.equal(isJudge("Judge-S02"),true);assert.equal(isJudge("  judge-S02  "),true);
   for(const name of ["trooper-S01","sergeant-S01","",undefined,"adjudicator"]) assert.equal(isJudge(name),false,String(name));
   const summary="Mapped the lifecycle hooks and listed 12 calls.",next="Read the result in this session";
   const judgeMessage=trooperDone("judge-S02","done",{sessionId:"pi-judge-1",sessionFile:"/tmp/judge-S02.jsonl"});
   const judge=trooperReport(judgeMessage);
-  // The identity the ID was hashed from travels with the report.
   assert.equal(judge.session,"pi-judge-1");assert.equal(judge.session_file,"/tmp/judge-S02.jsonl");
   await f.bridge.report(f.ctx,judgeMessage);
   assert.equal(f.bridge.hint.outbox.length,0);assert.equal(f.calls.length,1);
   assert.deepEqual(f.calls[0].args,["--json","--vault",f.bridge.vault,"progress","dotfiles/judge-report","--attempt","attempt-1",
     "--event-id",judge.id,"--actor","judge-S02","--session-id","pi-judge-1","--session-file","/tmp/judge-S02.jsonl",
     "--status","ready","--summary",summary,"--next",next]);
-  // A name without the judge prefix flushes exactly as it always did: no session
-  // flags, so its fingerprint against the CLI does not change.
   const plainMessage=trooperDone("trooper-S01"),plain=trooperReport(plainMessage);
   assert.equal(plain.session,undefined);assert.equal(plain.session_file,"/tmp/trooper-S01.jsonl");
   await f.bridge.report(f.ctx,plainMessage);
@@ -506,10 +429,8 @@ test("a judge report with no session id is never queued and warns once", async t
   const nameless=trooperDone("judge-S02-final");
   assert.equal(trooperReport(nameless).session,undefined);
   await f.bridge.report(f.ctx,nameless);
-  // The CLI refuses this report by design, so it never reaches the outbox ...
   assert.equal(f.bridge.hint.outbox.length,0);
   assert.equal(f.calls.length,0,"an undeliverable judge report makes no CLI call");
-  // ... and the next tool result names the trooper, once.
   assert.deepEqual(f.bridge.takeNotices(),["1 report could not be recorded: judge-S02-final (usage)"]);
   assert.deepEqual(f.bridge.takeNotices(),[]);
   await f.bridge.report(f.ctx,nameless);
@@ -523,9 +444,7 @@ test("a report refused three times leaves the outbox for the failed list", async
   assert.equal(outboxErrorCode("Mission CLI returned invalid JSON"),"Mission CLI returned invalid JSON");
   const report=trooperReport(trooperDone("trooper-S01"));
   f.bridge.hint.outbox.push({attempt:"attempt-1",report});
-  // A failure the extension has no rule for still retries while it may pass.
   for(let i=1;i<OUTBOX_FAILURE_LIMIT;i++) await assert.rejects(f.bridge.flush(f.ctx),/usage: a judge progress/);
-  // The flush that sets it aside returns instead of failing the tool call.
   await f.bridge.flush(f.ctx);
   assert.equal(f.bridge.hint.outbox.length,0);
   const saved=JSON.parse(readFileSync(f.file,"utf8"));
@@ -533,7 +452,6 @@ test("a report refused three times leaves the outbox for the failed list", async
   assert.equal(saved.failed[0].report.trooper,"trooper-S01");assert.equal(saved.failed[0].failures,OUTBOX_FAILURE_LIMIT);
   assert.match(saved.failed[0].error,/^usage: /);
   assert.deepEqual(f.bridge.takeNotices(),["1 report could not be recorded: trooper-S01 (usage)"]);
-  // The list is bounded: only the newest entries survive.
   for(let i=0;i<FAILED_OUTBOX_LIMIT+5;i++) f.bridge.setAside({attempt:"attempt-1",report:{...report,id:"trooper-"+i}},`io_error: ${i}`);
   assert.equal(f.bridge.hint.failed.length,FAILED_OUTBOX_LIMIT);
   assert.equal(f.bridge.hint.failed.at(-1).error,"io_error: 24");
@@ -549,7 +467,6 @@ test("a hook refused three times leaves the outbox and says a hook was lost", as
   assert.equal(f.bridge.hint.outbox.length,0);
   const saved=JSON.parse(readFileSync(f.file,"utf8"));
   assert.equal(saved.failed.length,1);assert.equal(saved.failed[0].event.type,"tool-start");
-  // A lost hook is never dropped silently: the ledger needed it, so it surfaces.
   assert.deepEqual(f.bridge.takeNotices(),["1 hook could not be recorded: tool-start (io_error)"]);
 });
 
@@ -563,24 +480,17 @@ test("the tool call that sets an item aside succeeds and carries one line",needs
   await events.session_start({},ctx);
   const claim=await tools.mission.execute("attach",{action:"attach",handle:f.handle},null,null,ctx);
   assert.equal(claim.isError,undefined,claim.content?.[0]?.text);
-  // The CLI refuses this report every time with an error the extension has no
-  // rule for: the incident's own `usage` refusal.
   f.reportRefusal="usage";
   await events.message_end({message:trooperDone("trooper-S01")},ctx);
   const state=()=>JSON.parse(readFileSync(join(f.cache,readdirSync(f.cache).filter(n=>n.endsWith(".json"))[0]),"utf8"));
   assert.equal(state().outbox.length,1);
-  // Two failed flushes still fail the editing tool call, exactly as before.
   assert.equal((await events.tool_call({toolName:"write"},ctx)).block,true);
-  // The third sets the item aside, so the tool call runs.
   assert.equal(await events.tool_call({toolName:"write"},ctx),undefined);
   const flushed=state();
   assert.equal(flushed.outbox.length,0);
   assert.deepEqual(flushed.failed.map(x=>x.report.trooper),["trooper-S01"]);
-  // Its result keeps what the tool returned and adds the one line, once.
   const result=await events.tool_result({toolCallId:"write-1",toolName:"write",isError:false,content:[{type:"text",text:"wrote"}],details:{path:"x"}},ctx);
   assert.equal(result.content[0].text,"wrote");
-  // The patch names only the content: an omitted field keeps its value, so the
-  // tool's own details still reach the transcript.
   assert.deepEqual(Object.keys(result),["content"]);
   assert.equal(result.content.at(-1).text,"1 report could not be recorded: trooper-S01 (usage)");
   assert.equal(await events.tool_result({toolCallId:"read-1",toolName:"read",isError:false,content:[{type:"text",text:"read"}]},ctx),undefined);
@@ -601,15 +511,11 @@ test("the judge task hands the judge the artifact and the checks, with no creden
     artifact: "/vault/6_missions/dotfiles/session-progress/artifacts/002/step-02.md", evidence: "artifacts/002/step-02.md",
     acceptance: "The verdict carries reasons.", checks: ["nonempty-artifact", "go-test"],
     vault: "/vault", binary: "/bin/mission", cwd: "/work" });
-  // The judge is independent, and it is told what the step asks for.
   assert.match(task, /independent of the work subagent/);
   assert.match(task, /Artifact: \/vault\/6_missions\/dotfiles\/session-progress\/artifacts\/002\/step-02\.md/);
   assert.match(task, /Acceptance criteria: The verdict carries reasons\./);
   assert.match(task, /Check list: nonempty-artifact, go-test/);
-  // The judge runs the CLI check run itself, through mission verify.
   assert.match(task, /"\/bin\/mission" --json --vault "\/vault" verify dotfiles\/session-progress --attempt attempt-9/);
-  // The verdict lands in the existing progress fields with the artifact as evidence,
-  // and a failed verdict takes the blocker branch.
   assert.match(task, /--event-id judge-attempt-9 --status ready --summary "verdict: pass/);
   assert.match(task, /--evidence artifacts\/002\/step-02\.md/);
   assert.match(task, /--status blocked --blocker/);
@@ -622,18 +528,14 @@ test("a judge subagent runs the checks itself and records its verdict in existin
   const f=await fixture(t),b=f.bridge;
   const claim=await b.action(f.ctx,{action:"attach",handle:f.handle});
   writeFileSync(claim.artifact,"Lifecycle hooks are attached.\n");
-  // No active step, no judge: the task belongs to an attached attempt.
   const empty=new MissionBridge({env:f.env,run:f.run});
   await assert.rejects(empty.action(f.ctx,{action:"judge",handle:f.handle}),/Attach this session/);
-  // The driver mints one judge task: the artifact, the criteria, and the checks.
   const j=await b.action(f.ctx,{action:"judge",handle:f.handle});
   assert.equal(j.attempt,claim.attempt);assert.equal(j.step,"S01");
   assert.ok(j.artifact.endsWith("artifacts/001/step-01.md"));assert.equal(j.evidence,undefined);
   assert.deepEqual(j.checks,["nonempty-artifact"]);assert.equal(typeof j.acceptance,"string");
   assert.match(j.task,/Acceptance criteria: /);assert.match(j.task,/Check list: nonempty-artifact/);
   assert.equal(j.capability,undefined);assert.equal(j.name,"judge-S01");
-  // The judge runs the CLI itself: the check run, then the verdict with reasons,
-  // citing the artifact it read.
   const cli=async(...args)=>(await exec(bin,["--json","--vault",f.vault,...args],{cwd:f.cwd,encoding:"utf8"})).stdout;
   const verify=JSON.parse(await cli("verify",f.handle,"--attempt",j.attempt));
   assert.equal(verify.data.passed,true);
@@ -642,22 +544,17 @@ test("a judge subagent runs the checks itself and records its verdict in existin
     "--evidence","artifacts/001/step-01.md");
   const a=(await b.call(["steps",f.handle,"--record"])).state.attempts[0];
   const verification=a.verifications.at(-1),verdict=a.progress.at(-1);
-  // The finished step's record carries the verdict text with reasons plus the
-  // check evidence the judge read.
   assert.match(verdict.summary,/verdict: pass — the artifact states the hooks/);
   assert.equal(verdict.evidence[0].path,"artifacts/001/step-01.md");
   assert.equal(verification.results[0].verdict,"passed");
   assert.ok(verification.results[0].evidence.length>=2);
   assert.match(verification.runner,/^mission\/checks@/);
-  // The record keeps its shape: the judge fills existing fields only.
   assert.deepEqual(Object.keys(verification).sort(),["definition_hash","ended_at","id","results","runner","started_at","subject_hash"]);
   for(const c of verification.results) for(const key of Object.keys(c)) assert.ok(["at","check","evidence","summary","verdict","version"].includes(key),key);
   for(const key of Object.keys(verdict)) assert.ok(["at","evidence","id","next","status","summary","blocker"].includes(key),key);
-  // state.md still carries that record and parses through the unchanged schema.
   const state=readFileSync(join(f.vault,"6_missions",f.handle,"state.md"),"utf8");
   assert.match(state,/^\s+verifications:/m);assert.match(state,/subject_hash:/);
   assert.deepEqual(Object.keys((await b.call(["steps",f.handle,"--record"])).state.attempts[0].verifications.at(-1)),Object.keys(verification));
-  // The driver's own verify confirms that run.
   const confirmed=await b.action(f.ctx,{action:"verify",handle:f.handle});
   assert.equal(confirmed.verification.results[0].verdict,"passed");
   await b.action(f.ctx,{action:"finish",summary:"Judge recorded a pass with reasons"});
@@ -678,7 +575,6 @@ test("the driver's status answer is built from the ledger alone", () => {
   assert.equal(lines[1], "Running step S01 (Inspect hooks) under attempt attempt-1; last report: Mapped hooks.");
   assert.equal(lines[2], "Nothing has passed yet.");
   assert.equal(lines[3], "Next: S02 (Implement recovery).");
-  // A held mission reads its review, its passed steps, and its blocker.
   const held = driverStatus({ ...record, state: { ...record.state, status: "waiting", active_attempt: "", pending_checkpoint: "C01",
     steps: { S01: { status: "passed" }, S02: { status: "passed" } },
     attempts: [{ id: "attempt-1", step: "S01", progress: [{ status: "blocked", summary: "Stopped", blocker: "The Rex block closed" }] }] } }).join("\n");
@@ -694,37 +590,28 @@ test("the driver answers a status prompt from the ledger and steers a step edit 
   const claim=await b.action(f.ctx,{action:"attach",handle:f.handle});
   writeFileSync(claim.artifact,"Lifecycle hooks are attached.\n");
   await b.action(f.ctx,{action:"progress",status:"working",summary:"Mapped lifecycle hooks",next:"Write the artifact"},"driver-status-report");
-  // A scripted status prompt: every line is read from the ledger.
   const running=await b.action(f.ctx,{action:"status",handle:f.handle});
   const said=running.summary.join("\n");
   assert.equal(running.summary[0],`Mission ${f.handle} is ${running.state.status}.`);
   assert.equal(running.state.active_attempt,claim.attempt);
   assert.match(said,new RegExp(`Running step S01 \\(Inspect hooks\\) under attempt ${claim.attempt}; last report: Mapped lifecycle hooks\\.`));
   assert.match(said,/Next: S02 \(Implement recovery\)\./);
-  // An edit while the attempt runs is refused, never forced: the driver must end
-  // the attempt before the human's change can land.
   await assert.rejects(b.action(f.ctx,{action:"edit",handle:f.handle,step:"S02",acceptance:"Reviewed mid-flight"},"edit-busy"),/busy/);
   assert.equal((await b.call(["steps",f.handle,"--record"])).mission.steps.find(v=>v.id==="S02").acceptance??"","");
-  // The driver passes the running step, then reads the mission as ready.
   await b.action(f.ctx,{action:"finish",summary:"Hooks attached"});
   await b.settled(f.ctx,{aborted:false,outcome:"completed"});
   const ready=await b.action(f.ctx,{action:"status",handle:f.handle});
   assert.equal(ready.state.status,"ready");
   assert.match(ready.summary.join("\n"),/Passed: S01 \(Inspect hooks\)\./);
   assert.match(ready.summary.join("\n"),/Next: S02 \(Implement recovery\)\./);
-  // The passed step is not reported as the current one.
   assert.doesNotMatch(ready.summary.join("\n"),/Current step/);
-  // The human's mid-flight change lands through the existing edit command, and it
-  // appears in the step list the driver reports back.
   const revision=ready.state.revision;
   const edited=await b.action(f.ctx,{action:"edit",handle:f.handle,step:"S02",acceptance:"Reviewed mid-flight",revision});
   assert.equal(edited.state.revision,revision+1);
   assert.equal((await b.call(["steps",f.handle,"--record"])).mission.steps.find(v=>v.id==="S02").acceptance,"Reviewed mid-flight");
   assert.equal((await b.action(f.ctx,{action:"steps",handle:f.handle})).find(v=>v.step==="S02").state,"ready");
-  // A stale revision is refused instead of overwriting the newer write.
   await assert.rejects(b.action(f.ctx,{action:"edit",handle:f.handle,step:"S02",acceptance:"Overwritten by a stale write",revision},"edit-stale"),/revision_conflict/);
   assert.equal((await b.call(["steps",f.handle,"--record"])).mission.steps.find(v=>v.id==="S02").acceptance,"Reviewed mid-flight");
-  // Admin: a failed step goes back to pending through the existing retry command.
   assert.equal((await b.action(f.ctx,{action:"next"})).step.id,"S02");
   await b.action(f.ctx,{action:"fail",summary:"Recovery needs a different approach"});
   await b.settled(f.ctx,{aborted:false,outcome:"completed"});
@@ -737,14 +624,10 @@ test("the driver answers a status prompt from the ledger and steers a step edit 
 
 test("an attached seat is a captain when it answers a launch intent", needsCLI, async t=>{
   const f=await fixture(t);
-  // A session that attaches on its own is a trooper.
   const manual=await f.bridge.attach(f.ctx,f.handle,undefined,undefined);
   assert.equal(manual.handle,f.handle);
   const attachArgs=()=>f.calls.filter(c=>c.binary===bin&&c.args.includes("attach")).at(-1).args;
   assert.equal(attachArgs()[attachArgs().indexOf("--agent")+1],WORKER_AGENT,"a self-attached session is a trooper");
-  // A launch intent means the brief this session answers is the captain brief,
-  // so the attempt records the captain, not the trooper whose body it would
-  // contradict.
   const launched=await fixture(t);
   await launched.bridge.attach(launched.ctx,launched.handle,"launch-fixture-1",undefined);
   const la=launched.calls.filter(c=>c.binary===bin&&c.args.includes("attach")).at(-1).args;
@@ -753,16 +636,11 @@ test("an attached seat is a captain when it answers a launch intent", needsCLI, 
 });
 
 test("a launch asks the CLI to deploy for this mux and adopts the runtime it records", async () => {
-  // Seating has one owner now: the CLI. This session's job is to hand the
-  // launch over and read the runtime back from `mission steps --record` — no worktree,
-  // tab, agent, or prompt of its own.
   const launch = async env => {
     const calls=[];
     const spawned=[];
     const runtime={launch_id:"launch-1",session_file:"/sessions/captain.jsonl",pane:"w1:p2",workspace:"w1"};
     const bridge=new MissionBridge({env:{MISSION_VAULT:"/vault",...env},
-      // Any subprocess is a failure: a launch owns no mux command, so nothing
-      // but the CLI may be spawned, and even that is stubbed through call().
       run:async binary=>{spawned.push(binary);throw Error(`a launch spawned ${binary}`)}});
     bridge.call=async args=>{
       calls.push(args);
@@ -776,17 +654,13 @@ test("a launch asks the CLI to deploy for this mux and adopts the runtime it rec
     return {r,calls,spawned};
   };
   const rex=await launch({REX_SESSION:"army",REX_BLOCK:"block:1"});
-  // Rex is the only mux, and the deploy call names it.
   const deploy=calls=>calls.find(a=>a[0]==="deploy");
   assert.deepEqual(deploy(rex.calls),["deploy","dotfiles/x","--mux","rex"]);
-  // The launch is the CLI's: no reservation, no plan read, and no mux subprocess.
   for(const {calls,spawned} of [rex]) {
     assert.deepEqual(spawned,[],"a launch spawned a mux");
     for(const gone of ["launch","plan"]) assert.equal(calls.some(a=>a[0]===gone),false,`the extension still calls ${gone}`);
     assert.deepEqual(calls.map(a=>a[0]),["steps","repo","workspace","deploy","steps"]);
   }
-  // The runtime is the record's, not one the launch guessed: `mission steps --record` is
-  // the read the seat reports back through.
   for(const {r} of [rex]) {
     assert.equal(r.launched,true);
     assert.equal(r.runtime.launch_id,"launch-1");
@@ -796,9 +670,6 @@ test("a launch asks the CLI to deploy for this mux and adopts the runtime it rec
 });
 
 test("a launch that found the captain already seated reports no second seat", async () => {
-  // A repeat press focuses the live captain in the CLI. The extension reports it
-  // as not launched, so the desk receipt says "already seated" instead of
-  // claiming a launch that did not happen.
   const runtime={launch_id:"launch-1"};
   const bridge=new MissionBridge({env:{MISSION_VAULT:"/vault",REX_SESSION:"session:w1",REX_BLOCK:"block:w1"},
     run:async binary=>{throw Error(`a launch spawned ${binary}`)}});
@@ -819,8 +690,6 @@ test("a Rex block is a mission seat when it runs in the mission checkout", async
   const root=realpathSync(mkdtempSync(join(tmpdir(),"pi-mission-rex-")));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const calls=[];
-  // A Rex captain carries no seat outside Rex, so any mux call would need a
-  // live session: the cwd the block reports is the whole binding.
   const bridge=new MissionBridge({env:{REX_SESSION:"rex-session",REX_BLOCK:"block-1"},
     run:async binary=>{calls.push(binary);throw Error("no live session in a test")}});
   bridge.seatCwd=async()=>root;
@@ -832,8 +701,6 @@ test("a Rex block outside the mission checkout is refused with both paths", asyn
   const root=realpathSync(mkdtempSync(join(tmpdir(),"pi-mission-rex-")));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const mission=join(root,"mission"),other=join(root,"other");mkdirSync(mission);mkdirSync(other);
-  // A captain was refused in 57 ms and one sentence covered three causes; the
-  // refusal now names the block, the directory it reports, and the session's.
   const bridge=new MissionBridge({env:{REX_SESSION:"rex-session",REX_BLOCK:"block-1"},
     run:async binary=>{
       if(binary==="rex") return JSON.stringify({pwd:"file://host"+other});
@@ -855,7 +722,6 @@ test("a session in no seat names the missing input and asks nothing", async () =
     assert.match(e.message,/no Rex block \(REX_BLOCK empty\)/);
     return true;
   });
-  // Neither seat exists, so no probe runs: the environment is the whole answer.
   assert.deepEqual(calls,[]);
 });
 
@@ -863,13 +729,8 @@ test("a Rex seat behind the login wrapper reads the cwd of the process it starts
   const root=realpathSync(mkdtempSync(join(tmpdir(),"pi-mission-rex-login-")));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const calls=[];
-  // `mission deploy` starts a captain through `/usr/bin/login`, and Rex reports
-  // only two levels: both are the wrapper, so neither carries a cwd. The seat is
-  // the process the wrapper starts, and only a process probe can name it.
   const bridge=new MissionBridge({env:{REX_SESSION:"rex-session",REX_BLOCK:"block-1"},run:async(binary,args)=>{
     calls.push([binary,...args]);
-    // An older Rex, a dead block, or a block that refuses pwd: the process
-    // probe is still the answer, and this one is behind the login wrapper.
     if(binary==="rex") {
       if(args.at(-1)==="pwd") throw Error("block call pwd refused");
       return JSON.stringify({foreground:{pid:34975,user:"root",name:"login",path:"/usr/bin/login"},child:{pid:34975,user:"root",name:"login",path:"/usr/bin/login"},home:"/Users/aviral"});
@@ -882,8 +743,6 @@ test("a Rex seat behind the login wrapper reads the cwd of the process it starts
   assert.equal(await bridge.seatCwd(),root);
   assert.deepEqual(await bridge.assertSurface(context(root,join(root,"session.jsonl"),"rex-pi")),{workspace:"rex-session",pane:"block-1"});
   assert.equal(bridge.surfaceSession,"rex-pi");
-  // The probe asks the block for its pwd, then walks one level down to the
-  // process the login wrapper started: nothing else is needed to bind the seat.
   assert.deepEqual([...new Set(calls.map(c=>JSON.stringify(c)))].sort(), [
     JSON.stringify(["pgrep","-P","34975"]),
     JSON.stringify(["rex","block","call","-b","block-1","pwd"]),
@@ -900,7 +759,6 @@ test("a login wrapper with no readable child cwd leaves the Rex seat unbound", a
   const bridge=new MissionBridge({env:{REX_SESSION:"rex-session",REX_BLOCK:"block-1"},run:async(binary)=>{
     if(binary==="rex") return JSON.stringify({foreground:{pid:34975,name:"login"},child:{pid:34975,name:"login"}});
     if(binary==="pgrep") return "34977\n";
-    // A process that names no cwd (or cannot be read) answers nothing at all.
     if(binary==="lsof"||binary==="readlink") return "";
     throw Error(`unexpected ${binary} in a Rex seat`);
   }});
@@ -916,12 +774,10 @@ test("a block's own pwd answers the seat cwd and needs no process probe", async 
   const calls=[];
   const bridge=new MissionBridge({env:{REX_SESSION:"rex-session",REX_BLOCK:"block-1"},run:async(binary,args)=>{
     calls.push([binary,...args]);
-    // Rex reports the path on the block's own host, never a bare path.
     if(binary==="rex") return JSON.stringify({pwd:"file://captain-mac.local"+root});
     throw Error(`a reported pwd needs no ${binary} probe`);
   }});
   assert.equal(await bridge.seatCwd(),root);
-  // One call, no `process`, no pgrep, no lsof: the block answered for itself.
   assert.deepEqual(calls,[["rex","block","call","-b","block-1","pwd"]]);
   assert.deepEqual(await bridge.assertSurface(context(root,join(root,"session.jsonl"),"rex-pi")),{workspace:"rex-session",pane:"block-1"});
 });
@@ -949,8 +805,6 @@ test("a seat cwd reads lsof on macOS and /proc on Linux, never both", async () =
   const bridge=new MissionBridge({env:{REX_SESSION:"rex-session",REX_BLOCK:"block-1"},run:async(binary,args)=>{
     seen.push(binary);
     if(binary==="rex") {
-      // This stub predates `pwd`: it answers every Rex call with the process
-      // report, which names no pwd, so the walk below is what reads the seat.
       return JSON.stringify({foreground:{pid:10,name:"login"}});
     }
     if(binary==="pgrep") return "11\n";
@@ -980,16 +834,12 @@ test("a Rex seat reports its own workspace and block on every hook event", async
   bridge.seatCwd = async () => root;
   const ctx = context(root, join(root, "session.jsonl"), "rex-pi");
   assert.deepEqual(await bridge.assertSurface(ctx), { workspace: "army", pane: "block:x" });
-  // The incident: foreign seat variables are undefined in a Rex seat, so the CLI
-  // refused every event with workspace_mismatch.
   assert.deepEqual(await recordedSeat(bridge, ctx), { pane_id: "block:x", workspace_id: "army" });
 });
 
 test("a hook event before any attach still names the Rex seat", async t => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-mission-event-before-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  // A moved session records before this process attaches: the environment is
-  // the only seat there is, and it must not report an empty workspace.
   const bridge = new MissionBridge({ env: { REX_SESSION: "army", REX_BLOCK: "block:x", MISSION_STATE_DIR: join(root, "state") },
     run: async () => { throw Error("no live session in a test") } });
   assert.equal(bridge.surface, null);
@@ -1009,11 +859,8 @@ test("a caller-supplied seat field still wins over the default", async t => {
     { pane_id: "block:x", workspace_id: "caller-workspace" });
 });
 
-/** A captain environment: an ambient subagent identity (this suite can run
- *  inside a pi step agent) must not turn a launch into a refusal. */
 const captainEnv = extra => { const env={...process.env,...extra}; delete env.PI_SUBAGENT_NAME; return env; };
 
-/** The desk writes this file: one pending request per mission handle. */
 function launchRequest(cache, handle, repo, extra={}) {
   const dir=join(cache,"launches");
   mkdirSync(dir,{recursive:true});
@@ -1031,11 +878,9 @@ test("a launch request is claimed once and started once", async t => {
   const file=launchRequest(cache,"dotfiles/desk-launch","dotfiles");
   const pending=bridge.pendingLaunches();
   assert.equal(pending.length,1);assert.equal(pending[0].handle,"dotfiles/desk-launch");
-  // Two sessions race the same request: the file moves out of "pending" once.
   assert.equal(bridge.claimLaunch(pending[0],"session-a"),true);
   assert.equal(bridge.claimLaunch(pending[0],"session-b"),false);
   assert.equal(bridge.pendingLaunches().length,0);
-  // A claimed request is never swept, so the loser cannot start a worker.
   await bridge.sweepLaunches(context("/tmp","/tmp/pi"));
   assert.deepEqual(starts,[]);
   assert.equal(JSON.parse(readFileSync(file,"utf8")).claimed_by,"session-a");
@@ -1055,8 +900,6 @@ test("one sweep starts one worker and leaves a started receipt", async t => {
   assert.deepEqual(starts,["dotfiles/desk-launch"]);
   const receipt=JSON.parse(readFileSync(file,"utf8"));
   assert.equal(receipt.state,"started");assert.equal(receipt.launch_id,"launch-1");
-  // A second press after the receipt is a fresh request, and a fresh request
-  // starts a second worker only when the desk asks for one.
   assert.equal(bridge.pendingLaunches().length,0);
 });
 
@@ -1088,7 +931,6 @@ test("a sweep leaves another repository's request alone", async t => {
   assert.equal(bridge.pendingLaunches().length,1);
 });
 
-/** A Rex seat and a checkout family, the two values the desk records. */
 function launchFixture(t, env) {
   const cache=realpathSync(mkdtempSync(join(tmpdir(),"mission-launch-")));
   t.after(()=>rmSync(cache,{recursive:true,force:true}));
@@ -1110,7 +952,6 @@ test("a request addressed to this workspace is claimed here", async t => {
   assert.deepEqual(f.starts,["dotfiles/desk-launch"]);
   const receipt=JSON.parse(readFileSync(file,"utf8"));
   assert.equal(receipt.state,"started");
-  // The receipt names the Rex agent the launch created, so the desk can show it.
   assert.equal(receipt.workspace,"w42");assert.equal(receipt.pane,"w42:p1");
 });
 
@@ -1149,7 +990,6 @@ test("a worker never launches another mission", async t => {
   assert.equal(f.bridge.pendingLaunches().length,1);
 });
 
-/** Load the missions extension factory through jiti, exactly as pi does. */
 async function loadFactory() {
   const {createRequire,default:Module}=await import("node:module");
   const {resolveJiti}=await import("../test-lib/jiti.mjs");const {jitiPath,nodePath}=resolveJiti();
@@ -1181,20 +1021,15 @@ test("Pi factory callbacks complete on finish and block only finish at a review"
   await events.agent_before_settle({outcome:"completed"},ctx);
   await events.agent_settled({aborted:false},ctx);
   const r=await f.bridge.call(["steps",f.handle,"--record"]);assert.equal(r.state.pending_checkpoint,"C01");assert.equal(r.state.attempts[0].status,"succeeded");
-  // A waiting review holds progression, not tools. Status decides, not the
-  // active attempt: no attempt is active, yet every worker tool still passes.
   assert.equal(await events.tool_call({toolName:"bash"},ctx),undefined);
   assert.equal(await events.tool_call({toolName:"write"},ctx),undefined);
   assert.equal(await events.tool_call({toolName:"mission"},ctx),undefined);
   assert.equal(await events.tool_call({toolName:"grep"},ctx),undefined);
-  // Only finish is refused, and the refusal names the review and the command.
   const finishBlock=await events.tool_call({toolName:"mission",input:{action:"finish"}},ctx);
   assert.equal(finishBlock.block,true);
   assert.match(finishBlock.reason,/Review C01 is waiting/);
   assert.match(finishBlock.reason,/mission review /);
   assert.equal(await events.tool_call({toolName:"mission",input:{action:"status"}},ctx),undefined);
-  // /missions opens the Go desk in a Rex block and draws no picker of its own,
-  // even while a review is waiting: the desk, not this pop-up, selects missions.
   await commands.missions.handler("",ctx);
   assert.ok(notifications.some(n=>n.includes("Mission desk opened in ")));
   assert.ok(f.calls.some(c=>c.binary==="rex"&&c.args[0]==="split"));
@@ -1202,28 +1037,20 @@ test("Pi factory callbacks complete on finish and block only finish at a review"
   assert.equal(picks.length,0);
   await events.session_shutdown({},ctx);
   assert.ok(statuses.get("mission").includes("waiting"));
-  // A corrupted local cache must not silently turn an owned session into an
-  // untracked writer on reload.
   writeFileSync(join(f.cache,readdirSync(f.cache)[0]),"invalid JSON");
   await events.session_start({},ctx);
   assert.equal((await events.tool_call({toolName:"write"},ctx)).block,true);
 });
 
-/** The driver contract: a launched seat attaches first, every seat carries the
- *  same duties, and a seat that answers no launch intent invents no id. Duty 3
- *  keeps the judge for every step and drops it only for a step whose cmd: check
- *  is the verdict; Duty 4 keeps the driver moving without a human nudge. */
 test("the driver contract carries the advance duty and no empty launch id", () => {
   const launched = driverTask("dotfiles/contract", "launch-7");
   const attached = driverTask("dotfiles/contract");
   assert.match(launched, /launch_id=launch-7/);
-  // A hand attach answers no launch intent: no attach line and no empty id.
   assert.doesNotMatch(attached, /launch_id/);
   assert.doesNotMatch(attached, /undefined/);
   for (const task of [launched, attached]) {
     assert.match(task, /Duty 1 — hold the claim/);
     assert.match(task, /Duty 2 — subagents do all step work/);
-    // A step with no cmd: check still carries the judge duty.
     assert.match(task, /Duty 3 — subagents judge/);
     assert.match(task, /spawn one judge subagent/);
     assert.match(task, /When the step's checks include a cmd: check, the passed check is the verdict, so spawn no judge\./);
@@ -1232,10 +1059,6 @@ test("the driver contract carries the advance duty and no empty launch id", () =
   }
 });
 
-/** A mission CLI and a Rex block that answer without a binary: the attach path
- *  reads `show`, replays `attach`, and records one `hook`, and the seat is one
- *  pane in this session's cwd. A replayed attach recovers the same attempt,
- *  exactly as the CLI does, so a second attach starts no second writer. */
 function attachFixture(t) {
   const root=realpathSync(mkdtempSync(join(tmpdir(),"pi-mission-attach-")));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
@@ -1245,10 +1068,6 @@ function attachFixture(t) {
   const session="attach-pi";
   const record={handle,mission:{title:"Attached",steps:[{id:"S01",title:"Inspect hooks"}]},
     state:{status:"ready",current_step:"S01",active_attempt:"",runtime:null,attempts:[]}};
-  // The CLI renders the injected context from the ledger on every read: the step
-  // brief, then the attempt line for the attempt the ledger lists now, and no id
-  // at all when it lists none. This fixture renders the same text, so a test
-  // asserts on what the extension injects and not on what it remembers.
   const attemptLine=()=>{
     const a=record.state.attempts.find(x=>x.id===record.state.active_attempt);
     return a ? `Attempt ${a.id} on step ${a.step} is ${a.status}.` : "No active attempt: the ledger lists none. Claim the step before editing.";
@@ -1288,29 +1107,21 @@ test("an attach carries the whole driver contract once and keeps later turns sho
   await events.session_start({},f.ctx);
   const attached=await tools.mission.execute("attach-call",{action:"attach",handle:f.handle},null,null,f.ctx);
   assert.equal(attached.isError,undefined,attached.content?.[0]?.text);
-  // A seat that attached by hand hears the driver contract, not one fixed line:
-  // every duty arrives with the attempt line and the step brief.
   const first=await events.before_agent_start({},f.ctx);
   assert.equal(first.message.customType,"mission-context");assert.equal(first.message.display,false);
   assert.match(first.message.content,/Inspect the lifecycle hooks\./);
   assert.match(first.message.content,/Duty 1 — hold the claim/);
   assert.match(first.message.content,/Duty 2 — subagents do all step work/);
   assert.match(first.message.content,/Duty 3 — subagents judge/);
-  // A hand attach answers no launch intent, so no launch id is ever invented.
   assert.doesNotMatch(first.message.content,/launch_id/);
-  // The following turn keeps the attempt line and the brief and repeats no duty.
   const next=await events.before_agent_start({},f.ctx);
   assert.match(next.message.content,/Inspect the lifecycle hooks\./);
   assert.doesNotMatch(next.message.content,/Duty 1 — hold the claim/);
-  // A second attach replays the same attempt, so the contract is not stacked.
   await tools.mission.execute("attach-again",{action:"attach",handle:f.handle},null,null,f.ctx);
   const again=await events.before_agent_start({},f.ctx);
   assert.doesNotMatch(again.message.content,/Duty 1 — hold the claim/);
 });
 
-/** The contract rides the attach, once per attempt, and a waiting review is the
- *  one thing that stops the advance: the same settled ready state emits mission
- *  action=next only when no checkpoint waits. */
 test("an attach carries the contract once and a waiting review stops the advance",async t=>{
   const f=attachFixture(t);
   const factory=await loadFactory();
@@ -1321,29 +1132,23 @@ test("an attach carries the contract once and a waiting review stops the advance
   await events.session_start({},f.ctx);
   const attached=await tools.mission.execute("attach-call",{action:"attach",handle:f.handle},null,null,f.ctx);
   assert.equal(attached.isError,undefined,attached.content?.[0]?.text);
-  // 1. An attach to a ready mission emits the whole contract, Duty 1 to Duty 4.
   const turn=async()=>{const r=await events.before_agent_start({},f.ctx);assert.equal(r.message.customType,"mission-context");return r.message.content};
   const contents=[await turn()];
   assert.match(contents[0],/Inspect the lifecycle hooks\./);
   for(const duty of ["Duty 1 — hold the claim","Duty 2 — subagents do all step work","Duty 3 — subagents judge","Duty 4 — advance in the same turn"])
     assert.match(contents[0],new RegExp(duty));
   assert.match(contents[0],/A pending checkpoint is the only reason to stop between steps\./);
-  // 2. A second attach replays the same attempt, so the contract arrives once.
   const again=await tools.mission.execute("attach-again",{action:"attach",handle:f.handle},null,null,f.ctx);
   assert.equal(again.isError,undefined,again.content?.[0]?.text);
   contents.push(await turn());
   assert.match(contents[1],/Inspect the lifecycle hooks\./);
   assert.equal(contents.filter(c=>/Duty 1 — hold the claim/.test(c)).length,1,"the contract arrives one time");
-  // 3. A mission with a pending checkpoint emits no advance instruction, even
-  // though its state is ready and one step is still eligible to run.
   f.record.mission.steps.push({id:"S02",title:"Attach the hooks"});
   f.record.state.status="ready";
   f.record.state.steps={S01:{status:"passed"},S02:{status:"pending"}};
   f.record.state.pending_checkpoint="C01";
   await events.agent_settled({aborted:false,outcome:"completed"},f.ctx);
   assert.equal(sent.filter(s=>s.message?.customType==="mission-next").length,0,"a waiting review emits no advance instruction");
-  // The same state without the waiting review does advance, so the silence above
-  // is the checkpoint and not a settle path that never ran.
   delete f.record.state.pending_checkpoint;
   await events.agent_settled({aborted:false,outcome:"completed"},f.ctx);
   const advance=sent.filter(s=>s.message?.customType==="mission-next");
@@ -1352,10 +1157,6 @@ test("an attach carries the contract once and a waiting review stops the advance
   assert.deepEqual(notes,[]);
 });
 
-/** The injected context is the text the CLI rendered from the ledger for this
- *  read, so a re-claim is named by its new attempt id on the very next turn and
- *  a ledger that lists no attempt produces no attempt id at all — the two halves
- *  of the 2026-11-05 incident, where a captured attempt id outlived its claim. */
 test("a re-claim is named by the new attempt and no turn names an unlisted one",async t=>{
   const f=attachFixture(t);
   const factory=await loadFactory();
@@ -1367,7 +1168,6 @@ test("a re-claim is named by the new attempt and no turn names an unlisted one",
   const turn=async()=>{const r=await events.before_agent_start({},f.ctx);assert.equal(r.message.customType,"mission-context");return r.message.content};
   const first=await turn();
   assert.match(first,/Attempt attempt-1 on step S01 is running\./);
-  // The owner dies and the step is claimed again: the ledger names attempt-2.
   f.record.state.attempts.at(-1).status="failed";
   f.record.state.active_attempt="";
   f.record.state.attempts.push({id:"attempt-2",step:"S01",status:"running",session_id:"attach-pi",cwd:f.ctx.cwd});
@@ -1375,7 +1175,6 @@ test("a re-claim is named by the new attempt and no turn names an unlisted one",
   const second=await turn();
   assert.match(second,/Attempt attempt-2 on step S01 is running\./,second);
   assert.doesNotMatch(second,/attempt-1/,second);
-  // The incident shape: active_attempt survives, the attempt record does not.
   f.record.state.attempts=[];
   f.record.state.active_attempt="attempt-2";
   const lost=await turn();
@@ -1383,10 +1182,6 @@ test("a re-claim is named by the new attempt and no turn names an unlisted one",
   assert.match(lost,/No active attempt/,lost);
 });
 
-/** A queued line whose attempt the ledger stopped listing is dropped instead of
- *  wedging the outbox: the incident's outbox kept every later event behind one
- *  hook the CLI could never accept. The attempt a hook names is the one the last
- *  ledger read listed, never the value the persisted hint captured. */
 test("a hook the ledger cannot take is dropped and a transient failure retries",async t=>{
   const f=attachFixture(t);
   const b=new MissionBridge({env:f.env,run:f.run});
@@ -1397,13 +1192,11 @@ test("a hook the ledger cannot take is dropped and a transient failure retries",
   b.call=async()=>{throw new Error("not_found: attempt attempt-1 not found")};
   await b.record(f.ctx,{type:"agent-start",summary:"Pi turn started"});
   assert.equal(b.hint.outbox.length,0,"the undeliverable hook is dropped");
-  // The hint's captured id is never what a line names.
   b.call=async(_args)=>{throw new Error("io_error: the CLI is busy")};
   b.hint.outbox.push({attempt:"attempt-1",event:{id:"e1",type:"agent-start",summary:"Pi turn started"}});
   await assert.rejects(b.flush(f.ctx),/io_error/);
   assert.equal(b.hint.outbox.length,1,"a transient failure retries");
   assert.equal(b.hint.outbox[0].attempt,"attempt-1","the queued line names the ledger attempt");
-  // A ledger that lists no attempt queues nothing at all.
   b.ledgerAttempt=null;
   await b.record(f.ctx,{type:"agent-start",summary:"Pi turn started"});
   assert.equal(b.hint.outbox.length,1,"nothing is queued without a listed attempt");
@@ -1418,8 +1211,6 @@ test("a broken tracking record blocks edits and warns on reads",needsCLI,async t
   factory(pi,{env:f.env,run:f.run});
   await events.session_start({},ctx);
   await tools.mission.execute("attach-call",{action:"attach",handle:f.handle},null,null,ctx);
-  // One lost hook leaves its retry in the outbox; the record this session reads
-  // never recovers, so every tool call reports the break.
   f.hookFailures=1;
   await events.tool_execution_start({toolName:"read",toolCallId:"lost"},ctx);
   assert.ok(notifications.some(n=>/Mission tracking: /.test(n.text)),"the lost hook is reported");
@@ -1430,7 +1221,6 @@ test("a broken tracking record blocks edits and warns on reads",needsCLI,async t
     const blocked=await events.tool_call({toolName},ctx);
     assert.equal(blocked.block,true,`${toolName} stays blocked`);assert.match(blocked.reason,/Mission tracking must recover before work continues/);
   }
-  // A recovered record restores every tool again.
   f.showFailures=0;
   assert.equal(await events.tool_call({toolName:"write"},ctx),undefined);
   await events.session_shutdown({},ctx);
@@ -1444,7 +1234,6 @@ test("a closed mission still passes the session bash and edit tools",needsCLI,as
   const ctx={...f.ctx,hasUI:true,ui:{notify:()=>{},setStatus:()=>{},select:async()=>undefined}};
   factory(pi,{env:f.env,run:f.run});
   await events.session_start({},ctx);
-  // The attempt ends and settles, so the record holds no active attempt.
   const claim=await tools.mission.execute("attach-call",{action:"attach",handle:f.handle},null,null,ctx);
   writeFileSync(claim.details.artifact,"Closeout evidence");
   const finish=await tools.mission.execute("finish",{action:"finish",summary:"Ready for closeout"},null,null,ctx);
@@ -1453,20 +1242,12 @@ test("a closed mission still passes the session bash and edit tools",needsCLI,as
   await events.agent_settled({aborted:false},ctx);
   const settled=await f.bridge.call(["steps",f.handle,"--record"]);
   assert.equal(settled.state.status,"ready");
-  // The ship path closes the record before the worker reports its closeout.
   const closed=await f.bridge.call(["cancel",f.handle,"--note","worktree retired by /cleanup"]);
   assert.equal(closed.status,"closed");
-  // Lifecycle hooks still record on a retired mission, so tracking never turns
-  // into a second block after the close.
   await events.tool_execution_start({toolName:"bash",toolCallId:"bash-after-close"},ctx);
   await events.tool_execution_end({toolName:"bash",toolCallId:"bash-after-close",isError:false},ctx);
-  // Status alone decides: with no attempt left, every worker tool still passes.
-  // A gate that reads "closed" as an open mission blocks bash here, and the
-  // worker cannot clean up or report the mission it just shipped.
   for(const toolName of ["bash","edit","write","read","mission"])
     assert.equal(await events.tool_call({toolName},ctx),undefined,`${toolName} passes after close`);
-  // The gate never guards the vault record; the CLI does. A closed record takes
-  // no new work, so the mission stays retired after the worker cleans up.
   await assert.rejects(f.bridge.call(["claim",f.handle,"--agent","scout"]),/closed: mission/);
   assert.equal((await f.bridge.call(["steps",f.handle,"--record"])).state.status,"closed");
   await events.session_shutdown({},ctx);
@@ -1486,8 +1267,6 @@ test("preview launcher preserves this checkout's config and skill without global
 
 test("owners continue eligible steps after attach; a foreign binding stays explicit",needsCLI,async t=>{
   const factory=await loadFactory();
-  // Autonomy follows ownership, not launch identity: a session that attaches and
-  // holds the binding continues eligible steps, whatever path brought it here.
   for(const mode of ["attached","launched","legacy"]) {
     const f=await fixture(t);delete f.env.PI_SUBAGENT_AGENT;if(mode==="legacy")f.env.PI_SUBAGENT_AGENT="mission-worker";
     const events={},tools={},messages=[];
@@ -1495,7 +1274,6 @@ test("owners continue eligible steps after attach; a foreign binding stays expli
     const ctx={...f.ctx,ui:{notify:()=>{},setStatus:()=>{}}};
     const params={action:"attach",handle:f.handle,...(mode==="launched"?{launch_id:"launch-1"}:{})};
     const claim=await tools.mission.execute("attach",params,null,null,ctx);
-    // The factory builds its own bridge; read the persisted hint it wrote.
     const hintName=readdirSync(f.cache).find(n=>n.endsWith(".json")&&n!==""&&!n.startsWith("launch"));
     const hintFile=readFileSync(join(f.cache,hintName),"utf8");
     assert.equal(JSON.parse(hintFile).autoContinue,true,`${mode} owns the binding and continues`);
@@ -1508,16 +1286,12 @@ test("owners continue eligible steps after attach; a foreign binding stays expli
     assert.equal(messages[0].options.triggerTurn,true);
     assert.equal((await f.bridge.call(["steps",f.handle,"--record"])).state.status,"ready");
   }
-  // A session that attaches while another session owns the binding never arms:
-  // the refused attach sends no continuation.
   const f=await fixture(t);
   const squatter=new MissionBridge({env:f.env,run:f.run});
   writeFileSync(f.file+"-b",JSON.stringify({type:"session",id:"bystander-pi",cwd:f.cwd})+"\n");
-  // The first attach takes the binding and arms, whatever path brought it here.
   const taken=await squatter.attach(context(f.cwd,f.file+"-b","bystander-pi"),f.handle);
   assert.equal(squatter.hint.autoContinue,true,"the first attach owns and arms");
   void taken;
-  // A later session is refused and never arms.
   const stranger=new MissionBridge({env:f.env,run:f.run});
   writeFileSync(f.file+"-c",JSON.stringify({type:"session",id:"stranger-pi",cwd:f.cwd})+"\n");
   await assert.rejects(
@@ -1536,7 +1310,6 @@ test("finished missions release every tool and stop the next-step prompt",needsC
     const ctx={...f.ctx,ui:{notify:()=>{},setStatus:()=>{}}};
     return {f,events,tools,messages,ctx};
   };
-  // A settled step leaves the mission "ready": changes wait for the next step.
   const a=await drive();
   const first=await a.tools.mission.execute("attach",{action:"attach",handle:a.f.handle},null,null,a.ctx);
   writeFileSync(first.details.artifact,"Step one evidence");
@@ -1547,19 +1320,16 @@ test("finished missions release every tool and stop the next-step prompt",needsC
   assert.equal(a.messages.length,1);
   assert.match((await a.events.tool_call({toolName:"bash"},a.ctx)).reason,/No active mission step/);
   assert.equal(await a.events.tool_call({toolName:"grep"},a.ctx),undefined);
-  // Picking up the next step authorizes changes again.
   const second=await a.tools.mission.execute("next",{action:"next"},null,null,a.ctx);
   assert.equal(await a.events.tool_call({toolName:"bash"},a.ctx),undefined);
   writeFileSync(second.details.artifact,"Step two evidence");
   await a.tools.mission.execute("finish",{action:"finish"},null,null,a.ctx);
   await a.events.agent_before_settle({outcome:"completed"},a.ctx);
   await a.events.agent_settled({aborted:false},a.ctx);
-  // The last step ends the mission: every tool passes and nothing continues.
   assert.equal((await a.f.bridge.call(["steps",a.f.handle,"--record"])).state.status,"done");
   assert.equal(a.messages.length,1);
   assert.equal(await a.events.tool_call({toolName:"bash"},a.ctx),undefined);
   assert.equal(await a.events.tool_call({toolName:"write"},a.ctx),undefined);
-  // A failed mission releases the gate the same way.
   const b=await drive();
   await b.tools.mission.execute("attach",{action:"attach",handle:b.f.handle},null,null,b.ctx);
   await b.tools.mission.execute("fail",{action:"fail",summary:"Blocked"},null,null,b.ctx);
@@ -1570,7 +1340,6 @@ test("finished missions release every tool and stop the next-step prompt",needsC
   assert.equal(await b.events.tool_call({toolName:"bash"},b.ctx),undefined);
 });
 
-// The panel's view model is pure data: these fixtures need no CLI and no TUI.
 const panelRecord = (handle, over = {}) => ({
   handle,
   mission: { title: "Mission panel", goal: "Render a mission inside Pi", kind: "implementation",
@@ -1580,20 +1349,17 @@ const panelRecord = (handle, over = {}) => ({
     checkpoints: { C01: { status: "not_reached" } }, attempts: [] },
   ...over,
 });
-/** A mission held at C01: one attempt ended, the human is deciding. */
 const waitingRecord = () => panelRecord("dotfiles/mission-panel", {
   state: { status: "waiting", revision: 6, current_step: "S01", pending_checkpoint: "C01",
     steps: { S01: { status: "passed" }, S02: { status: "pending" } }, checkpoints: { C01: { status: "pending" } },
     attempts: [{ id: "attempt-1352c80c9551e20f0c7f24c7", agent: "scout", status: "succeeded", step: "S01", started_at: "2026-01-01T00:00:00Z" }] },
 });
-/** A mission with a worker running for three minutes. */
 const runningRecord = () => panelRecord("dotfiles/mission-panel", {
   state: { status: "running", revision: 5, current_step: "S01", active_attempt: "attempt-eeb113ecd3f57be11b04ca55",
     steps: { S01: { status: "running" }, S02: { status: "pending" } }, checkpoints: {},
     attempts: [{ id: "attempt-eeb113ecd3f57be11b04ca55", agent: "worker", status: "running", step: "S01",
       started_at: "2026-01-01T10:00:00Z", progress: [{ status: "working", blocker: "Waiting on the CI log" }] }] },
 });
-/** A mission whose last step passed. */
 const doneRecord = () => panelRecord("dotfiles/mission-panel", {
   state: { status: "done", revision: 9, current_step: "S02", steps: { S01: { status: "passed" }, S02: { status: "passed" } },
     checkpoints: { C01: { status: "accepted" } },
@@ -1612,7 +1378,6 @@ test("the panel shows a pending review as a waiting row", () => {
     ["Review", "C01 · Is the layout right?", "waiting"],
     ["Blocker", "none", ""],
   ]);
-  // A hold on a checkpoint leaves the human one decision and no launch.
   assert.deepEqual(keysOf(model), { accept: true, revise: true, start: false, retry: false, open: true, close: true });
   assert.match(model.keys.find(key => key.action === "start").reason, /review is waiting/);
 });
@@ -1626,13 +1391,10 @@ test("the panel shows a running attempt with its run time", () => {
     ["Attempt", "attempt-eeb1 · worker", "running 3m"],
     ["Blocker", "Waiting on the CI log", ""],
   ]);
-  // A live attempt disables every other action, and the key row stays whole.
   assert.deepEqual(keysOf(model), { accept: false, revise: false, start: false, retry: false, open: true, close: true });
   assert.match(model.keys.find(key => key.action === "retry").reason, /attempt is running/);
 });
 
-// A question that waits for a human is the owner's work, so the panel says how
-// many wait even while the commander is busy elsewhere.
 test("the panel shows how many questions wait for a human", () => {
   const model = buildPanelModel({ record: panelRecord("dotfiles/mission-panel", { pending_asks: 2 }), now: Date.parse("2026-01-01T10:03:00Z") });
   assert.deepEqual(rowsOf(model).find(row => row[0] === "Asks"), ["Asks", "2 waiting for a human", ""]);
@@ -1651,7 +1413,6 @@ test("the panel shows a finished mission without empty rows", () => {
   ]);
   assert.deepEqual(keysOf(model), { accept: false, revise: false, start: false, retry: false, open: true, close: true });
   assert.match(model.keys.find(key => key.action === "start").reason, /no step to start/);
-  // Every row states something: no labelled empty value ever reaches the panel.
   assert.ok(model.rows.every(row => row.label && row.value.length > 0));
 });
 
@@ -1664,7 +1425,6 @@ test("an invalid action key is disabled, never hidden", () => {
   assert.equal(actionForKey("a"), "accept");
   assert.equal(actionForKey("esc"), "close");
   assert.equal(actionForKey("z"), undefined);
-  // The retry key stays visible and dim while the current step is not failed.
   assert.match(model.keys.find(key => key.action === "retry").reason, /not failed/);
 });
 
@@ -1674,11 +1434,9 @@ test("a missing handle yields the error row instead of a throw", () => {
   assert.match(model.error, /handle is required/);
   assert.equal(model.keys.find(key => key.action === "accept").enabled, false);
   assert.equal(model.keys.find(key => key.action === "close").enabled, true);
-  // A failed CLI call keeps its reason and the handle the human asked for.
   const missing = buildPanelModel({ handle: "dotfiles/ghost", error: "not_found: mission dotfiles/ghost not found" });
   assert.equal(missing.handle, "dotfiles/ghost");
   assert.match(missing.error, /not_found/);
-  // A record with no mission and no state renders no labelled empty row.
   const bare = buildPanelModel({ record: { handle: "dotfiles/bare" } });
   assert.deepEqual(bare.rows.map(row => row.label), ["Blocker"]);
   assert.equal(bare.status, "unknown");
@@ -1688,7 +1446,6 @@ test("a review decision carries one stable command with no revision", () => {
   const record = waitingRecord();
   assert.deepEqual(checkpointArgs("dotfiles/mission-panel", record, { decision: "accept", note: "Layout reviewed" }),
     ["review", "dotfiles/mission-panel", "C01", "accept", "--note", "Layout reviewed"]);
-  // The panel's own note names the surface that recorded the decision.
   const revise = checkpointArgs("dotfiles/mission-panel", record, { decision: "revise" });
   assert.match(revise[revise.indexOf("--note") + 1], /Revision requested in the Pi mission panel/);
   assert.throws(() => checkpointArgs("dotfiles/mission-panel", doneRecord(), { decision: "accept" }), /no pending review/);
@@ -1710,8 +1467,6 @@ test("the panel opens the mission desk in a Rex block of its own", async () => {
   assert.deepEqual(calls[0].args.slice(5), ["--vault", bridge.vault, "ui"]);
 });
 
-// The ask channel's fixtures: a vault with ask files, and a Rex seat that answers
-// the role probe. No live mux and no mission CLI takes part.
 function askVault(root, asks) {
   const vault = join(root, "vault");
   for (const ask of asks) {
@@ -1750,12 +1505,10 @@ test("the commander drains each ask once and a second drain sends nothing", asyn
   });
   const delivered = await inbox.drain("commander-session");
   assert.deepEqual(delivered.map(ask => ask.id), ["ask-a", "ask-b"], "oldest first");
-  // Two handles, two messages, each naming the handle, the step and the kind.
   assert.equal(sent.length, 2);
   assert.equal(sent[0].message.content, "[mission dotfiles/x · S02 · blocked] CI cannot reach the registry.");
   assert.equal(sent[1].message.content, "[mission dotfiles/y · S01 · question] Which remote should I push to?");
   assert.equal(sent[0].options.deliverAs, "followUp");
-  // Delivery is recorded in the same file, so no restart can deliver it twice.
   for (const [handle, id] of [["dotfiles/x", "ask-a"], ["dotfiles/y", "ask-b"]]) {
     const ask = storedAsks(vault, handle).find(value => value.id === id);
     assert.equal(ask.delivered_at, "2026-11-05T19:21:00.000000000Z");
@@ -1766,8 +1519,6 @@ test("the commander drains each ask once and a second drain sends nothing", asyn
   assert.equal(sent.length, 2, "a delivered ask is never sent twice");
 });
 
-// Consecutive asks from one handle arrive as one message, so a captain that asks
-// three things at once is one interruption rather than three.
 test("consecutive asks from one handle arrive as one message", async t => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-mission-asks-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -1788,7 +1539,6 @@ test("consecutive asks from one handle arrive as one message", async t => {
   assert.equal(sent[1], "[mission dotfiles/y · S01 · blocked] Is the registry up?");
 });
 
-// A captain's own pane is not the commander, so nothing is delivered there.
 test("a session that is not the commander drains nothing", async t => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-mission-asks-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -1802,7 +1552,6 @@ test("a session that is not the commander drains nothing", async t => {
   assert.deepEqual(await inbox.drain("captain-session"), []);
   assert.deepEqual(sent, []);
   assert.equal(storedAsks(vault, "dotfiles/x")[0].delivered_at, undefined);
-  // A session with no Rex block is never the commander, and it probes nothing.
   const seatless = new CommanderInbox({
     vault, env: {},
     run: async () => { throw Error("a seatless session must not probe for the commander seat"); },
@@ -1812,7 +1561,6 @@ test("a session that is not the commander drains nothing", async t => {
   assert.deepEqual(sent, []);
 });
 
-// A decision ask carries the exact checkpoint command that answers it.
 test("a decision ask renders the checkpoint command", () => {
   assert.equal(askMessage([{ handle: "dotfiles/x", step: "S02", kind: "decision", text: "Accept the migration plan?" }]),
     "[mission dotfiles/x · S02 · decision] Accept the migration plan?\n" +

@@ -7,7 +7,6 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-// pendingFixture finishes S01 so review C01 waits on the owner.
 func pendingFixture(t *testing.T) (*App, string, mission.Claim, mission.Record) {
 	t.Helper()
 	s, h := fixture(t)
@@ -20,8 +19,6 @@ func pendingFixture(t *testing.T) (*App, string, mission.Claim, mission.Record) 
 
 func TestDecisionNeedsNoRevision(t *testing.T) {
 	s, h, c, _ := pendingFixture(t)
-	// The worker keeps working while the owner reads: every hook advances the
-	// ledger. A revision the owner read is stale by the time of the decision.
 	for i := 0; i < 3; i++ {
 		_, e := s.hook(h, c.Attempt.ID, mission.Event{ID: mission.UID("event-"), Type: "tool-end", Tool: "bash"})
 		must(t, e)

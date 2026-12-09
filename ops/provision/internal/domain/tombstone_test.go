@@ -9,13 +9,8 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/domain"
 )
 
-// tombstoneTime is the fixed instant every test in this file uses, so a comparison
-// never depends on the wall clock.
 var tombstoneTime = time.Date(2026, 11, 25, 15, 4, 5, 0, time.UTC)
 
-// TestTombstoneIsCompleteOnlyWhenEveryStepReleased pins the completeness rule: a
-// tombstone is a claim that every cleanup step finished, so one that omits a step is
-// not complete and CompleteTeardown refuses it.
 func TestTombstoneIsCompleteOnlyWhenEveryStepReleased(t *testing.T) {
 	t.Parallel()
 
@@ -43,14 +38,10 @@ func TestTombstoneIsCompleteOnlyWhenEveryStepReleased(t *testing.T) {
 		t.Fatal("a tombstone with an incomplete step reported itself complete")
 	}
 	if reason := withIncomplete.Sanitized(); reason != "" {
-		// The step name is valid, so Sanitized still passes: completeness and
-		// sanitization are separate checks and CompleteTeardown applies both.
 		t.Fatalf("an incomplete-but-well-formed tombstone should pass Sanitized, got %s", reason)
 	}
 }
 
-// TestTombstoneRefusesAnUnknownStep keeps a typo or a foreign name from becoming a
-// durable claim about cleanup.
 func TestTombstoneRefusesAnUnknownStep(t *testing.T) {
 	t.Parallel()
 	tombstone := domain.NewTombstone(tombstoneTime, []domain.CleanupStep{"openbao_credential"}, nil, 0)
@@ -63,8 +54,6 @@ func TestTombstoneRefusesAnUnknownStep(t *testing.T) {
 	}
 }
 
-// TestTombstoneWithoutAPolicyIsRefused proves the record states the rule it was
-// written under: a tombstone whose Policy field was lost is not trustworthy.
 func TestTombstoneWithoutAPolicyIsRefused(t *testing.T) {
 	t.Parallel()
 	tombstone := domain.NewTombstone(tombstoneTime, domain.CleanupSteps, nil, 0)
@@ -79,9 +68,6 @@ func TestTombstoneWithoutAPolicyIsRefused(t *testing.T) {
 	}
 }
 
-// TestCompleteTeardownClearsInfrastructureDetail is the sanitization property stated
-// on the record: identifiers and cost-relevant shape survive, and everything that
-// described a machine which no longer exists is cleared.
 func TestCompleteTeardownClearsInfrastructureDetail(t *testing.T) {
 	t.Parallel()
 	host := domain.Host{
@@ -89,7 +75,7 @@ func TestCompleteTeardownClearsInfrastructureDetail(t *testing.T) {
 		Name:           "canary-01",
 		Provider:       domain.ProviderAWS,
 		Profile:        "rex",
-		Region:         "ap-south-1",
+		Region:         "us-east-1",
 		Size:           "standard",
 		InstanceType:   "t3.medium",
 		DiskGB:         40,
@@ -120,7 +106,6 @@ func TestCompleteTeardownClearsInfrastructureDetail(t *testing.T) {
 	if len(host.PendingCleanup) != 0 {
 		t.Fatalf("pending cleanup = %v, want none", host.PendingCleanup)
 	}
-	// Kept for audit.
 	if host.ResourceID != "i-0123456789abcdef0" || host.DeviceID != "n1234CNTRL" {
 		t.Fatalf("identifiers = %q/%q, want them kept", host.ResourceID, host.DeviceID)
 	}
@@ -130,7 +115,6 @@ func TestCompleteTeardownClearsInfrastructureDetail(t *testing.T) {
 	if len(host.SecretBundles) != 1 {
 		t.Fatalf("secret bundle references = %v, want the references kept so the revocation is auditable", host.SecretBundles)
 	}
-	// Cleared.
 	for name, value := range map[string]string{
 		"private address": host.PrivateAddress,
 		"rex url":         host.RexURL,
@@ -155,8 +139,6 @@ func TestCompleteTeardownClearsInfrastructureDetail(t *testing.T) {
 	}
 }
 
-// TestCompleteTeardownRefusesAnIncompleteStep is the guard that matters: a record
-// must never say "deleted" while a cleanup step is unfinished.
 func TestCompleteTeardownRefusesAnIncompleteStep(t *testing.T) {
 	t.Parallel()
 	host := domain.Host{ID: "host-0001", State: domain.HostStateDeleting}
@@ -174,8 +156,6 @@ func TestCompleteTeardownRefusesAnIncompleteStep(t *testing.T) {
 	}
 }
 
-// TestPartialTeardownKeepsTheRecordOutOfDeleted proves a partial teardown is visible
-// on the record: the state stays out of "deleted" and the pending steps are durable.
 func TestPartialTeardownKeepsTheRecordOutOfDeleted(t *testing.T) {
 	t.Parallel()
 	host := domain.Host{ID: "host-0001", State: domain.HostStateDeleting}
@@ -198,7 +178,6 @@ func TestPartialTeardownKeepsTheRecordOutOfDeleted(t *testing.T) {
 		t.Fatalf("updated at = %s, want the supplied time", host.UpdatedAt)
 	}
 
-	// A tombstoned record is not reopened by a later partial report.
 	deleted := domain.Host{ID: "host-0002", State: domain.HostStateDeleted}
 	deleted.MarkCleanupIncomplete([]domain.CleanupStep{domain.CleanupRemoveDevice}, tombstoneTime)
 	if deleted.State != domain.HostStateDeleted {

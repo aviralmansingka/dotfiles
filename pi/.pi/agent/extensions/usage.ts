@@ -1,15 +1,3 @@
-/**
- * /usage — global token & cost dashboard across all pi sessions.
- *
- * Aggregates usage from every session JSONL in the session dir and renders a
- * dense calendar heatmap (one gruvbox temperature-colored square per day)
- * plus a per-model cost breakdown for the current week. Renders as a widget
- * directly above the prompt so the editor stays visible. j/k scroll, q/esc
- * closes, /usage toggles.
- *
- * Prototype-grade: reads files on every invocation, no cache.
- */
-
 import { readdir, readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { matchesKey, truncateToWidth, type Component, type TUI } from "@earendil-works/pi-tui";
@@ -22,7 +10,7 @@ interface All { in:number; out:number; cr:number; cw:number; tok:number; cost:nu
 async function aggregate(sessionDir: string) {
   const base = dirname(sessionDir);
   const dayB = new Map<string, DayBucket>();
-  const modelWk = new Map<string, Map<string, ProvBucket>>(); // model -> weekKey -> bucket
+  const modelWk = new Map<string, Map<string, ProvBucket>>();
   const all: All = { in:0,out:0,cr:0,cw:0,tok:0,cost:0,turns:0,sessions:0 };
 
   const weekK = (d: string) => {
@@ -52,10 +40,8 @@ async function aggregate(sessionDir: string) {
 
   let dirs: string[];
   try {
-    // Collect all per-cwd subdirs under the base session dir.
     const baseEntries = await readdir(base, { withFileTypes: true });
     dirs = baseEntries.filter((e) => e.isDirectory()).map((e) => join(base, e.name));
-    // If the per-cwd sessionDir is itself a dir with files (e.g. custom session dir), include it.
     if (!dirs.includes(sessionDir)) dirs.push(sessionDir);
   } catch {
     dirs = [sessionDir];
@@ -84,7 +70,6 @@ async function aggregate(sessionDir: string) {
     }
   }
 
-  // Current week's per-model breakdown (most recent week with data if today is empty).
   const today = new Date().toISOString().slice(0, 10);
   let curWeek = weekK(today);
   const allWeeks = new Set<string>();
@@ -102,7 +87,6 @@ async function aggregate(sessionDir: string) {
   return { dayB, curWeek, weekModels, weekTotal, all };
 }
 
-// gruvbox temperature ramp: empty -> cool -> hot (spend = heat)
 const RAMP = ["\x1b[38;5;237m", "\x1b[38;5;100m", "\x1b[38;5;142m", "\x1b[38;5;184m", "\x1b[38;5;214m", "\x1b[38;5;167m"];
 const C = {
   reset: "\x1b[0m", bold: "\x1b[1m", dim: "\x1b[2m",
@@ -128,14 +112,12 @@ class UsageComponent implements Component {
 
   private build(width: number): string[] {
     const { dayB, curWeek, weekModels, weekTotal, all } = this.data;
-    // Inset by 1 char on each side to match the editor/chat paddingX=1.
     const inset = " ";
     const W = width - 2;
     const top = inset + "╭" + "─".repeat(W - 2) + "╮";
     const bot = inset + "╰" + "─".repeat(W - 2) + "╯";
     const row = (s: string) => inset + "│ " + truncateToWidth(s, W - 3, "", true) + "│";
 
-    // quantile buckets over non-zero days
     const nz = [...dayB.values()].map((b) => b.cost).filter((c) => c > 0).sort((a, b) => a - b);
     const q = (p: number) => (nz.length ? nz[Math.min(nz.length - 1, Math.floor(p * nz.length))] : Infinity);
     const T = [0, q(0.2), q(0.4), q(0.6), q(0.8), q(1)];
@@ -143,7 +125,6 @@ class UsageComponent implements Component {
     const cell = (lv: number) => RAMP[lv] + "█" + C.reset;
 
     const leftW = 4, cellW = 2;
-    // Fill the full row content width (W-3): leftW + nWeeks*cellW - 1 (trimmed trailing space) = W-3.
     const nWeeks = Math.max(1, Math.floor((W - 3 - leftW + 1) / cellW));
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const start = new Date(today); start.setDate(today.getDate() - today.getDay() - (nWeeks - 1) * 7);
@@ -173,7 +154,6 @@ class UsageComponent implements Component {
       for (let c = 0; c < nWeeks; c++) { const lv = grid[r][c]; line += (lv < 0 ? C.dim + " " + C.reset : cell(lv)) + " "; }
       L.push(row(C.gray + line.trimEnd() + C.reset));
     }
-    // Per-model cost for the current week
     L.push(row(C.pink + C.bold + " this week " + C.reset + C.gray + "  week of " + curWeek + "  ·  " + kt(weekTotal.tok) + " tokens  ·  " + usd(weekTotal.cost) + C.reset));
     for (const e of weekModels) L.push(row(C.green + pad(e.m, 24) + C.reset + "  " + rpad(kt(e.tok), 9) + "  " + rpad(usd(e.cost), 8) + "  " + f(e.turns)));
 
@@ -212,7 +192,6 @@ export default function (pi: ExtensionAPI) {
         return;
       }
 
-      // Toggle: if already open, close it.
       if (open) {
         ctx.ui.setWidget(WIDGET_KEY, undefined);
         open = false;
@@ -234,7 +213,6 @@ export default function (pi: ExtensionAPI) {
         open = false;
       };
 
-      // Capture j/k/q/esc for the dashboard; let everything else reach the editor.
       unsub = ctx.ui.onTerminalInput((raw) => {
         if (!component || !tuiRef) return;
         const h = tuiRef.terminal.rows;

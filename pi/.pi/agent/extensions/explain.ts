@@ -13,21 +13,6 @@ import {
 import { Type } from "typebox";
 import { openJournalInEditor, openNodeView } from "./md-log";
 
-// ────────────────────────────────────────────────────────────────────────
-// `h` node view / `H` journal — the explain panel's lesson shortcuts.
-//
-// The answering phase is a free-text Editor that consumes every printable
-// key, so bare `h` cannot simply be claimed: it would make the letter h
-// untypable. Match quiz muscle memory where it is safe instead: bare `h`
-// focuses the CURRENT NODE (the in-memory buffer holding the node the last
-// lesson call showed, journal fallback when none exists yet) while the
-// answer field is still EMPTY (the moment the panel appears, before
-// composing) and in the verdict phase (nothing is typed there). `H`
-// (Shift+H) opens the per-session lesson journal (<session>.md) at all
-// times, including during grading — Alt is NOT an option: the learner's
-// window manager owns the Option key. Fire-and-forget: never throws, no
-// LLM call, no wait.
-// ────────────────────────────────────────────────────────────────────────
 function openNodeViewShortcut(ctx: any): void {
 	ctx?.ui?.notify?.("Opening current node…", "info");
 	void openNodeView(ctx)
@@ -42,30 +27,6 @@ function openJournalShortcut(ctx: any): void {
 		.catch((err) => ctx?.ui?.notify?.(`lesson journal open failed: ${err?.message ?? String(err)}`, "warning"));
 }
 
-
-// ────────────────────────────────────────────────────────────────────────────
-// explain — a PROSE sibling of quiz, with a grader fork.
-//
-// Where quiz grades a selection against known options, explain asks for an
-// answer in the user's OWN WORDS. That is a more demanding retrieval act: no
-// options to recognize, no shape to pattern-match — the user must produce the
-// concept and the terminology themselves.
-//
-// Grading: the caller supplies `expected` — the claims a correct answer must
-// contain. On submit, the tool makes ONE quick model call (a "grader fork":
-// ctx.modelRegistry.complete with the session's active model, no session, no
-// tools) that grades the answer against those claims and returns a verdict
-// plus per-quote terminology refinements. A spinner is shown while grading.
-// The verdict travels back with the question/answer pair; the calling agent
-// still owns the pedagogical response (re-asking, naming misconceptions).
-//
-// UI: a floating panel above the prompt shows the question (and optional
-// context). The response field is focused immediately — there is nothing to
-// navigate. Enter submits, Ctrl+J inserts a newline (pi convention), Esc
-// cancels. During grading a spinner replaces the editor; Esc aborts the
-// grade. After grading, the verdict and refinements are shown in the panel;
-// Enter or Esc dismisses.
-// ────────────────────────────────────────────────────────────────────────────
 
 type ExplainStatus = "answered" | "cancelled" | "unavailable";
 type Verdict = "correct" | "partially_correct" | "incorrect";
@@ -87,7 +48,7 @@ interface Grading {
 
 interface ExplainDetails {
 	status: ExplainStatus;
-	title?: string; // short node/goal title from the tool call; journal heading
+	title?: string;
 	question: string;
 	context?: string;
 	answer?: string;
@@ -172,10 +133,6 @@ function addWrapped(lines: string[], text: string, width: number, indent = ""): 
 	}
 }
 
-// Render the panel as two merged rounded boxes over the prompt area: a narrow
-// content box (inset 2 columns each side) on top, its bottom corners becoming
-// tees in the top border of a full-width, prompt-styled input box below.
-// Top content must be laid out at (width - 8) columns, bottom at (width - 4).
 function frameMerged(top: string[], bottom: string[], width: number, theme: any): string[] {
 	const promptLines = bottom.length > 0 ? bottom : [""];
 	if (width < 24) return [...top, ...promptLines.map((line) => truncateToWidth(` ${line}`, width))];
@@ -206,9 +163,6 @@ function frameMerged(top: string[], bottom: string[], width: number, theme: any)
 	return out;
 }
 
-// Strip the Editor's own flat ─ borders (and scroll-rule variants) so the
-// outer rounded box is the only frame — the bottom box then reads as a clean
-// prompt, exactly like the real one.
 function editorInnerLines(editor: Editor, width: number): string[] {
 	const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 	return editor
@@ -216,11 +170,6 @@ function editorInnerLines(editor: Editor, width: number): string[] {
 		.filter((l) => !/^─+$/.test(stripAnsi(l)) && !/^─── [↑↓] \d+ more /.test(stripAnsi(l)));
 }
 
-// Shared UI mutex. ctx.ui.custom()/editor can only handle one active call at
-// a time, so ALL pop-up-style tools (quiz, ask_user_question,
-// explain, ...) must serialize against each other, not just against
-// themselves. We stash one mutex on globalThis so separate extension files can
-// share it without importing each other.
 const SHARED_UI_LOCK_KEY = "__piSharedUiLock";
 function getSharedUiLock() {
 	const g = globalThis as any;
@@ -272,10 +221,6 @@ function unavailableResult(question: string, message: string, context?: string, 
 	};
 }
 
-// The grader fork should be fast: prefer a small, cheap model over the
-// session's active model (which may be a slow reasoning model). Override with
-// PI_EXPLAIN_GRADER_MODEL="provider/model-id"; otherwise walk a preference
-// list of widely-available fast models, and finally fall back to ctx.model.
 function pickGraderModel(ctx: any): any {
 	const override = process.env.PI_EXPLAIN_GRADER_MODEL;
 	if (override) {
@@ -386,7 +331,6 @@ export default function explain(pi: ExtensionAPI) {
 							systemPrompt: GRADER_SYSTEM_PROMPT,
 							messages: [{ role: "user", content: graderPrompt, timestamp: Date.now() } as any],
 						},
-						// Keep reasoning brief so the JSON answer fits within the output budget.
 						{ signal, maxTokens: 800, temperature: 0, reasoningEffort: "low" } as any,
 					);
 					const raw = response.content
@@ -407,11 +351,6 @@ export default function explain(pi: ExtensionAPI) {
 			return withUILock(async () => {
 				const result = await ctx.ui.custom<PanelResult | null>(
 					(tui: any, theme: any, _kb: any, done: (result: PanelResult | null) => void) => {
-						// The response field owns the first phase — there is nothing else
-						// to navigate, so it is focused immediately. Enter must NOT submit
-						// inside the editor (its submit path clears the buffer), so
-						// disableSubmit and let the host own Enter. Ctrl+J still inserts a
-						// newline (pi convention) for multi-line prose.
 						const editor = new Editor(tui, createEditorTheme(theme));
 						editor.focused = true;
 						editor.disableSubmit = true;
@@ -524,16 +463,11 @@ export default function explain(pi: ExtensionAPI) {
 							},
 
 							handleInput(data: string) {
-								// Shift+H works at all times (also during grading); Alt is not
-								// an option — the learner's window manager owns the Option key.
 								if (matchesKey(data, "shift+h")) {
 									openJournalShortcut(ctx);
 									return;
 								}
 								if (phase === "answering") {
-									// Bare h matches the quiz shortcut, but only before any
-									// typing: the Editor must keep every printable key once the
-									// learner is composing an answer.
 									if (matchesKey(data, "h") && !hasComposed) {
 										openNodeViewShortcut(ctx);
 										return;
@@ -541,7 +475,6 @@ export default function explain(pi: ExtensionAPI) {
 									if (matchesKey(data, Key.enter)) {
 										const answer = editor.getText().trim();
 										if (!answer) {
-											// Empty answer = honest "I don't know"; skip grading.
 											done({ answer: "" });
 											return;
 										}
@@ -563,7 +496,6 @@ export default function explain(pi: ExtensionAPI) {
 									}
 									return;
 								}
-								// verdict — nothing is typed here, so bare h is safe too
 								if (matchesKey(data, "h")) {
 									openNodeViewShortcut(ctx);
 									return;

@@ -1,22 +1,4 @@
 #!/usr/bin/env bash
-# Move the Nix-built Pi (nix/packages/pi) to another npm version, regenerating
-# the three things that must change together:
-#
-#   package.json        the dependency root: `@earendil-works/pi-coding-agent`
-#                       at VERSION (and its own `version`)
-#   package-lock.json   `npm install --package-lock-only` over the current lock,
-#                       so transitive pins move only where VERSION needs it
-#   default.nix         `version` and `npmDepsHash` (prefetch-npm-deps over the
-#                       new lock)
-#
-# npm and prefetch-npm-deps come from the flake's own nixpkgs (`--inputs-from`
-# this checkout), so the lock is written by the npm the lock was made with, not
-# whatever is on PATH. It needs the npm registry and the Nix binary cache.
-# Every file is written in a temporary copy first; the package directory changes
-# only when all three are ready. Rerunning with the current version leaves the
-# tree byte-identical.
-#
-# Usage: scripts/pi-bump VERSION        (just pi-bump VERSION)
 set -euo pipefail
 
 die() { printf 'pi-bump: %s\n' "$*" >&2; exit 1; }
@@ -31,7 +13,7 @@ for f in package.json package-lock.json default.nix; do
   [ -f "$pkg/$f" ] || die "missing $pkg/$f"
 done
 
-nix_build() { # <installable> -> its out path
+nix_build() {
   nix --extra-experimental-features "nix-command flakes" build --no-link --print-out-paths \
     --inputs-from "$repo" "$1" | tail -1
 }
@@ -42,7 +24,6 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/pi-bump.XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
 cp "$pkg/package.json" "$pkg/package-lock.json" "$pkg/default.nix" "$work/"
 
-# package.json: the dependency and the root's own version, nothing else.
 "$node/bin/node" - "$work/package.json" "$version" <<'EOF'
 const fs = require("node:fs");
 const [file, version] = process.argv.slice(2);

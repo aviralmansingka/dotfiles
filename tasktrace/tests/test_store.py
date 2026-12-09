@@ -1,5 +1,3 @@
-"""Store: one sqlite row per span plus a daily JSONL file."""
-
 from __future__ import annotations
 
 import json

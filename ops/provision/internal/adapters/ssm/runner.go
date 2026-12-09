@@ -14,26 +14,17 @@ import (
 )
 
 const (
-	// DefaultCommandTimeoutSeconds is how long the host may take to finish one
-	// enrollment command. A command that outlives it is cancelled by the control
-	// plane, which is what bounds a hung `tailscale up`.
 	DefaultCommandTimeoutSeconds = 180
 
-	// DefaultPollInterval is how often the invocation is polled for its status.
 	DefaultPollInterval = 2 * time.Second
 )
 
-// RunnerConfig configures the SSM Run Command transport.
 type RunnerConfig struct {
-	Client ClientConfig
-	// CommandTimeoutSeconds bounds one host command. Defaults to
-	// DefaultCommandTimeoutSeconds.
+	Client                ClientConfig
 	CommandTimeoutSeconds int
-	// PollInterval is the status poll interval. Defaults to DefaultPollInterval.
-	PollInterval time.Duration
+	PollInterval          time.Duration
 }
 
-// Runner delivers one command to one instance over SSM Run Command.
 type Runner struct {
 	client       *Client
 	timeout      int
@@ -42,7 +33,6 @@ type Runner struct {
 
 var _ ports.SSMRunner = (*Runner)(nil)
 
-// NewRunner validates the configuration and builds the transport.
 func NewRunner(cfg RunnerConfig) (*Runner, error) {
 	client, err := NewClient(cfg.Client)
 	if err != nil {
@@ -62,13 +52,6 @@ func NewRunner(cfg RunnerConfig) (*Runner, error) {
 	return &Runner{client: client, timeout: timeout, pollInterval: interval}, nil
 }
 
-// sendCommandInput is the `ssm send-command` request body. It is written to a
-// file and passed as `--cli-input-json` rather than as flags, because the command
-// script is multi-line text: one JSON string keeps it a single value instead of
-// letting the CLI's shorthand parser interpret it.
-//
-// The script carries a parameter name and a nonce only. SSM keeps this document
-// in command history, so it must never carry a credential.
 type sendCommandInput struct {
 	InstanceIDs    []string            `json:"InstanceIds"`
 	DocumentName   string              `json:"DocumentName"`
@@ -77,14 +60,12 @@ type sendCommandInput struct {
 	Parameters     map[string][]string `json:"Parameters"`
 }
 
-// sendCommandOutput is the part of the send-command reply this adapter reads.
 type sendCommandOutput struct {
 	Command struct {
 		CommandID string `json:"CommandId"`
 	} `json:"Command"`
 }
 
-// invocation is the part of `get-command-invocation` this adapter reads.
 type invocation struct {
 	CommandID               string `json:"CommandId"`
 	InstanceID              string `json:"InstanceId"`
@@ -96,8 +77,6 @@ type invocation struct {
 	StandardOutputTruncated *bool  `json:"StandardOutputTruncated"`
 }
 
-// RunCommand implements ports.SSMRunner: it sends the command by instance
-// id, then polls the invocation until it reaches a terminal status.
 func (r *Runner) RunCommand(ctx context.Context, req ports.SSMRunRequest) (ports.SSMRunResult, error) {
 	if err := domain.ValidateInstanceID(req.InstanceID); err != nil {
 		return ports.SSMRunResult{}, err
@@ -115,8 +94,6 @@ func (r *Runner) RunCommand(ctx context.Context, req ports.SSMRunRequest) (ports
 		return result, err
 	}
 	if result.InstanceID != req.InstanceID {
-		// The control plane answered for another instance. IAM addressing makes
-		// this pathological, so it is refused rather than repaired.
 		return ports.SSMRunResult{}, fmt.Errorf(
 			"ssm: invocation for instance %q answered for %q; refusing a reply that belongs to another host",
 			req.InstanceID, result.InstanceID)
@@ -128,7 +105,6 @@ func (r *Runner) RunCommand(ctx context.Context, req ports.SSMRunRequest) (ports
 	return result, nil
 }
 
-// send issues `ssm send-command` and returns the command id to poll.
 func (r *Runner) send(ctx context.Context, req ports.SSMRunRequest) (string, error) {
 	body := sendCommandInput{
 		InstanceIDs:    []string{req.InstanceID},
@@ -172,11 +148,6 @@ func (r *Runner) send(ctx context.Context, req ports.SSMRunRequest) (string, err
 	return decoded.Command.CommandID, nil
 }
 
-// await polls the invocation until it is terminal or the context ends.
-//
-// "InvocationDoesNotExist" is not an error here: it is the normal answer for the
-// first moments after send-command, before the control plane has materialized the
-// invocation record.
 func (r *Runner) await(ctx context.Context, commandID, instanceID string) (ports.SSMRunResult, error) {
 	for {
 		result, err := r.client.run(ctx,
@@ -230,7 +201,6 @@ func (r *Runner) wait(ctx context.Context) error {
 	}
 }
 
-// terminal reports whether an invocation status will not change again.
 func terminal(status string) bool {
 	switch status {
 	case "", "Pending", "InProgress", "Delayed":

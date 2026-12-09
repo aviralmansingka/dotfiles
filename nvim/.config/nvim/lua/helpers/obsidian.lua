@@ -1,4 +1,3 @@
--- Helper module for vault-specific Obsidian workflows.
 local M = {}
 
 local function target_time(offset_days)
@@ -99,7 +98,6 @@ function M.open_weekly_backlog(offset_days)
   vim.api.nvim_win_set_cursor(0, { target_line, 0 })
 end
 
--- Backward-compatible name for older local mappings.
 function M.open_daily_note(offset_days)
   M.open_weekly_backlog(offset_days)
 end

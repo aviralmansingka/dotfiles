@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""
-Dependency installer script for dotfiles repository.
-Processes dependencies.json to generate platform-specific installation commands.
-"""
 
 import argparse
 import json
@@ -17,7 +13,6 @@ class DependencyProcessor:
         self.config = self._load_config()
 
     def _load_config(self) -> Dict:
-        """Load and parse dependencies.json configuration."""
         if not self.deps_file.exists():
             raise FileNotFoundError(f"Dependencies file not found: {self.deps_file}")
 
@@ -25,33 +20,26 @@ class DependencyProcessor:
             return json.load(f)
 
     def _get_all_packages(self) -> Set[str]:
-        """Get all packages from all categories."""
         packages = set()
         for category in self.config.get('categories', {}).values():
             packages.update(category.get('packages', []))
         return packages
 
     def _map_package_name(self, package: str, os_name: str) -> Optional[str]:
-        """Map package name to OS-specific name."""
         mappings = self.config.get('package_mappings', {}).get(os_name, {})
 
-        # If package has explicit mapping
         if package in mappings:
             mapped_name = mappings[package]
-            # If mapped to null, package is not available/needed on this OS
             if mapped_name is None:
                 return None
             return mapped_name
 
-        # If no explicit mapping exists, use original name
         return package
 
     def _get_additional_packages(self, os_name: str) -> List[str]:
-        """Get OS-specific additional packages."""
         return self.config.get('os_specific', {}).get(os_name, {}).get('additional', [])
 
     def _get_special_installations(self, os_name: str) -> Dict[str, str]:
-        """Get packages that need special installation methods."""
         special = {}
         for package, methods in self.config.get('special_installations', {}).items():
             if os_name in methods and methods[os_name] != "package":
@@ -59,12 +47,10 @@ class DependencyProcessor:
         return special
 
     def generate_package_list(self, os_name: str) -> tuple[List[str], List[str], Dict[str, str]]:
-        """Generate package lists for the specified OS."""
         all_packages = self._get_all_packages()
         regular_packages = []
         unavailable_packages = []
 
-        # Process regular packages
         for package in sorted(all_packages):
             mapped_name = self._map_package_name(package, os_name)
             if mapped_name is None:
@@ -72,30 +58,24 @@ class DependencyProcessor:
             else:
                 regular_packages.append(mapped_name)
 
-        # Add OS-specific additional packages
         additional_packages = self._get_additional_packages(os_name)
         regular_packages.extend(additional_packages)
 
-        # Remove duplicates while preserving order
         regular_packages = list(dict.fromkeys(regular_packages))
 
-        # Get special installations
         special_installations = self._get_special_installations(os_name)
 
         return regular_packages, unavailable_packages, special_installations
 
     def generate_brewfile(self) -> str:
-        """Generate Brewfile content."""
         lines = []
 
-        # Add regular packages
         all_packages = self._get_all_packages()
         for package in sorted(all_packages):
             mapped_name = self._map_package_name(package, 'macos')
-            if mapped_name:  # Skip packages mapped to null
+            if mapped_name:
                 lines.append(f'brew "{mapped_name}"')
 
-        # Add casks
         casks = self.config.get('casks', {})
         if casks:
             lines.append("")
@@ -108,7 +88,6 @@ class DependencyProcessor:
         return "\n".join(lines)
 
     def generate_install_script(self, os_name: str) -> str:
-        """Generate installation script for the specified OS."""
         regular_packages, unavailable, special = self.generate_package_list(os_name)
 
         lines = []
@@ -133,7 +112,6 @@ class DependencyProcessor:
         else:
             raise ValueError(f"Unsupported OS: {os_name}")
 
-        # Add special installations
         if special:
             lines.append("")
             lines.append("echo 'Installing packages with special methods...'")

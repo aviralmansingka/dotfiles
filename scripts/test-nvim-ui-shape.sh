@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
-# Neovim UI-and-bootstrap shape sweep (CI test-surface cluster 4, B-only).
-#
 # Paths: nvim/.config/nvim/lua/plugins/colorizer.lua nvim/.config/nvim/lua/plugins/fidget.lua nvim/.config/nvim/lua/plugins/gitsigns.lua nvim/.config/nvim/lua/plugins/trouble.lua nvim/.config/nvim/lua/plugins/treesitter.lua nvim/.config/nvim/lua/plugins/treesitter-context.lua nvim/.config/nvim/lua/plugins/which-key.lua nvim/.config/nvim/lua/plugins/snacks-picker.lua nvim/.config/nvim/lua/plugins/extend-mini-files.lua nvim/.config/nvim/lua/plugins/toggleterm.lua nvim/.config/nvim/lua/config/lazy.lua nvim/.config/nvim/lua/config/keymaps.lua nvim/.config/nvim/lua/config/autocmds.lua nvim/.config/nvim/after/ftplugin/markdown.lua nvim/.config/nvim/luasnippets/groovy.lua
-#
-# Runs nvim/.config/nvim/tests/ci/ui_shape_spec.lua under
-# `nvim --headless -u NONE`: no plugin bootstrap, no network, no linked
-# ~/.config resolution, no live tmux, no GUI. Every spec file is
-# dofile'd as a plain table; opts keys are asserted against pinned
-# invariants.
-#
-# Dual mode: nvim missing -> SKIP (exit 0) by default; STRICT=1 makes the
-# missing binary a failure (exit 127), mirroring scripts/test-nvim-headless.sh.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,7 +7,6 @@ repo_root="$(cd "$script_dir/.." && pwd)"
 config_root="$repo_root/nvim/.config/nvim"
 spec="$config_root/tests/ci/ui_shape_spec.lua"
 
-# --- nvim discovery: the profile installs nvim, so PATH is the only source
 find_nvim() {
   if command -v nvim >/dev/null 2>&1; then
     command -v nvim
@@ -37,10 +25,6 @@ if [[ -z "$nvim_bin" ]]; then
   exit 0
 fi
 
-# Neutral XDG dirs: a linked ~/.config/nvim must never leak into the default
-# runtimepath and mask a worktree regression (harness invariant,
-# fix-markdown-line-length #238). Every case must load THIS worktree copy.
-# Cleaned up on exit via the trap below.
 xdg_root="$(mktemp -d)"
 trap 'rm -rf "$xdg_root"' EXIT
 mkdir -p "$xdg_root/config" "$xdg_root/data" "$xdg_root/state" "$xdg_root/cache"
@@ -87,12 +71,10 @@ if [[ $rc -ne 0 ]]; then
   printf '%s\n' "$out" | tail -n 30
   failed=1
 elif [[ "$out" != *"PASS "* ]]; then
-  # nvim exits 0 even when a luafile chunk errors: require the PASS marker.
   echo "--- ui_shape_spec FAILED (no PASS marker; case did not complete, ${ms} ms) ---"
   printf '%s\n' "$out" | tail -n 30
   failed=1
 else
-  # Per-check PASS lines (each carries its own timing).
   printf '%s\n' "$out" | grep '^PASS '
   echo
   echo "ui-shape: all checks passed, total ${ms} ms (nvim: $nvim_bin)"

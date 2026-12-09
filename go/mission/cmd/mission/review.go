@@ -13,18 +13,12 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-// pendingReview is the machine view of the waiting owner decision. Exactly
-// these three keys are the contract: the evidence hash stays internal.
 type pendingReview struct {
 	ID       string `json:"id"`
 	Question string `json:"question"`
 	Evidence string `json:"evidence"`
 }
 
-// recordView is one mission record on the machine surface. It inlines the
-// record, then adds the derived fields an agent needs to hand the owner one
-// stable line: revision, pending_review, next_command, and the count of
-// questions that still wait for a human.
 type recordView struct {
 	mission.Record
 	Revision      int            `json:"revision"`
@@ -33,7 +27,6 @@ type recordView struct {
 	PendingAsks   int            `json:"pending_asks"`
 }
 
-// decisionView adds the idempotency fact to one decision result.
 type decisionView struct {
 	recordView
 	AlreadyDecided bool `json:"already_decided,omitempty"`
@@ -57,7 +50,6 @@ func reviewOf(r mission.Record) *pendingReview {
 	return pr
 }
 
-// nextCommand is the one command that advances the mission now, or nil.
 func nextCommand(r mission.Record) *string {
 	if pr := reviewOf(r); pr != nil {
 		step := pr.ID
@@ -76,7 +68,6 @@ func viewOf(r mission.Record) recordView {
 	return recordView{Record: r, Revision: r.State.Revision, PendingReview: reviewOf(r), NextCommand: nextCommand(r)}
 }
 
-// listViews gives every mission row the same derived fields as show.
 func (s *App) listViews() ([]recordView, error) {
 	recs, e := s.list()
 	if e != nil {
@@ -91,7 +82,6 @@ func (s *App) listViews() ([]recordView, error) {
 	return out, nil
 }
 
-// decisionLine is the copy-paste form the owner sees in every message.
 func decisionLine(h, id, decision, note string) string {
 	if decision == "" {
 		decision = "accept"
@@ -105,9 +95,6 @@ func decisionLine(h, id, decision, note string) string {
 	return fmt.Sprintf("mission review %s %s %s --note %q", h, id, decision, note)
 }
 
-// defaultActor resolves the attestation name. Git's configured user wins, then
-// the login name. An empty result is a decision requirement, never a silent
-// default.
 func defaultActor() string {
 	if out, e := exec.Command("git", "config", "--get", "user.name").Output(); e == nil {
 		if v := strings.TrimSpace(string(out)); v != "" {
@@ -117,7 +104,6 @@ func defaultActor() string {
 	return strings.TrimSpace(os.Getenv("USER"))
 }
 
-// decisionRequest is one owner decision.
 type decisionRequest struct {
 	Handle   string
 	ID       string
@@ -127,20 +113,16 @@ type decisionRequest struct {
 	Revision int
 }
 
-// decisionOutcome carries the record plus the idempotency fact.
 type decisionOutcome struct {
 	Record  mission.Record
 	Already bool
 }
 
-// requirementMessage lists every missing requirement in one line, then the
-// exact command that would work. One error, one round trip.
 func requirementMessage(h, id, decision string, missing []string) string {
 	return fmt.Sprintf("decision needs %s; --actor defaults to git user.name. Run:\n  %s",
 		strings.Join(missing, " and "), decisionLine(h, id, decision, ""))
 }
 
-// pendingReviewIDs lists every checkpoint the ledger still holds as pending.
 func pendingReviewIDs(r mission.Record) []string {
 	ids := []string{}
 	for id, cs := range r.State.Checkpoints {
@@ -152,8 +134,6 @@ func pendingReviewIDs(r mission.Record) []string {
 	return ids
 }
 
-// reviewTarget resolves the review id. A single pending review needs no id;
-// several pending reviews must be named; a wrong id names the right one.
 func reviewTarget(r mission.Record, given string, decision string) (string, error) {
 	ids := pendingReviewIDs(r)
 	pending := r.State.Pending
@@ -187,8 +167,6 @@ func reviewTarget(r mission.Record, given string, decision string) (string, erro
 	return "", mission.Problem("review_not_pending", "no review is pending%s; inspect the mission with:\n  mission steps %s", pr, r.Handle)
 }
 
-// decide records one owner decision. Revision is a legacy conflict check, not
-// a target: the review id and the evidence hash already pin the reviewed work.
 func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 	var out decisionOutcome
 	if req.Decision != "accept" && req.Decision != "revise" {
@@ -197,7 +175,6 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 	rec, e := s.update(req.Handle, func(r *mission.Record) error {
 		id, e := reviewTarget(*r, req.ID, req.Decision)
 		if e != nil {
-			// A repeat of the recorded decision is idempotent, not an error.
 			id = req.ID
 			if id == "" {
 				id = r.State.Pending
@@ -309,8 +286,6 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 	return out, nil
 }
 
-// decidedAlready reports the same decision already recorded, so a repeated
-// command is idempotent instead of an error.
 func decidedAlready(r mission.Record, id, decision, actor, note string) bool {
 	for _, d := range r.State.Decisions {
 		if d.Checkpoint == id && d.Decision == decision && d.Actor == actor && d.Note == note {
@@ -320,9 +295,6 @@ func decidedAlready(r mission.Record, id, decision, actor, note string) bool {
 	return false
 }
 
-// reopen rebinds a pending review to the current artifact. The owner still
-// decides; reopen re-runs the required checks, so the new content has fresh
-// verification before the decision.
 func (s *App) reopen(h, id, note string) (mission.Record, error) {
 	var current mission.Record
 	var attempt mission.Attempt
@@ -369,7 +341,6 @@ func (s *App) reopen(h, id, note string) (mission.Record, error) {
 	if e != nil {
 		return current, e
 	}
-	// Checks run without the vault lock, like the worker verification path.
 	logs := s.executeChecks(st, attempt.Cwd, before, &run)
 	var failed error
 	rec, e := s.update(h, func(r *mission.Record) error {
@@ -405,8 +376,6 @@ func platformFallbackID(id string) string {
 	return id
 }
 
-// revisionFlag parses the deprecated legacy revision. An empty value means
-// "resolve it from the review id".
 func revisionFlag(v string) (int, error) {
 	if strings.TrimSpace(v) == "" {
 		return 0, nil

@@ -9,9 +9,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/workflows"
 )
 
-// RegisterWorkflows registers the deterministic workflows under their stable
-// names. Registration validates the workflow signatures, so a signature drift
-// fails at startup rather than at the first job.
 func RegisterWorkflows(reg worker.WorkflowRegistry) {
 	reg.RegisterWorkflowWithOptions(workflows.CreateHostWorkflow, workflow.RegisterOptions{
 		Name: workflows.CreateHostWorkflowName,
@@ -21,8 +18,6 @@ func RegisterWorkflows(reg worker.WorkflowRegistry) {
 	})
 }
 
-// RegisterActivitySet registers each activity under the name the workflows use.
-// Explicit names keep the workflow package as the single source of truth.
 func RegisterActivitySet(reg worker.ActivityRegistry, acts *Activities) {
 	reg.RegisterActivityWithOptions(acts.CreateHostResource, activity.RegisterOptions{Name: workflows.ActivityCreateHostResource})
 	reg.RegisterActivityWithOptions(acts.CheckSSMAgent, activity.RegisterOptions{Name: workflows.ActivityCheckSSMAgent})
@@ -37,8 +32,6 @@ func RegisterActivitySet(reg worker.ActivityRegistry, acts *Activities) {
 	reg.RegisterActivityWithOptions(acts.RecordHostMilestone, activity.RegisterOptions{Name: workflows.ActivityRecordHostMilestone})
 }
 
-// NewWorker builds a bounded worker. Concurrency limits are enforced here so a
-// burst of API calls cannot fan out unbounded Terraform, SSM, or provider work.
 func NewWorker(c client.Client, taskQueue string, options worker.Options, acts *Activities) (worker.Worker, error) {
 	if err := acts.Validate(); err != nil {
 		return nil, err

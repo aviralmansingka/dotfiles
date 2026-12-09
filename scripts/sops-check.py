@@ -1,25 +1,4 @@
 #!/usr/bin/env python3
-"""Check the fleet secrets scaffold offline. No keys, no network, no sops binary.
-
-`just secrets-check` runs this. It answers one question: is every encrypted file
-in `secrets/` readable by exactly the recipients `.sops.yaml` promises, and is
-nothing in it plaintext?
-
-    1. `.sops.yaml` parses and has at least one creation rule, each with a
-       `path_regex` and at least one `age` recipient.
-    2. The admin recipient is on every rule — the intersection of the rules'
-       recipients is non-empty. One identity must be able to read the whole
-       fleet.
-    3. Every `secrets/*.yaml` matches exactly one rule, and every rule matches at
-       least one file, so the rules and the files stay a one-to-one map.
-    4. Every recipient a file's rule names is actually wrapped in that file's
-       `sops.age` block. A rule edited without `sops updatekeys` fails here.
-    5. No value outside the `sops` block is plaintext: every string leaf is an
-       `ENC[...]` token (a key named `*<unencrypted_suffix>` is exempt, as sops
-       allows).
-
-Exit code 0 means all five hold. Anything else prints FAIL lines and exits 1.
-"""
 
 from __future__ import annotations
 
@@ -42,10 +21,6 @@ failures: list[str] = []
 def fail(message: str) -> None:
     failures.append(message)
 
-
-# --------------------------------------------------------------------------
-# YAML loading: PyYAML, else ruby (the pattern the other scripts/ suites use)
-# --------------------------------------------------------------------------
 
 try:
     import yaml as _pyyaml  # noqa: N813
@@ -80,13 +55,8 @@ def load_yaml(path: Path):
     )
 
 
-# --------------------------------------------------------------------------
-# recipients
-# --------------------------------------------------------------------------
-
 
 def recipients_of(rule: dict) -> list[str]:
-    """`age` is a comma-separated string in sops docs, or a list of strings."""
     raw = rule.get("age")
     if raw is None:
         return []
@@ -101,7 +71,6 @@ def recipients_of(rule: dict) -> list[str]:
 
 
 def check_config():
-    """Rules 1 and 2. Returns (rules, admin recipients)."""
     if not CONFIG.is_file():
         fail(f"{CONFIG.name}: missing")
         return [], set()
@@ -146,10 +115,6 @@ def check_config():
     return rules, admin
 
 
-# --------------------------------------------------------------------------
-# secret files
-# --------------------------------------------------------------------------
-
 
 def secrets_files() -> list[Path]:
     if not SECRETS_DIR.is_dir():
@@ -159,7 +124,6 @@ def secrets_files() -> list[Path]:
 
 
 def walk_plaintext(node, path: str, unencrypted_suffix: str):
-    """Yield the json-ish path of every leaf that is not an ENC[...] token."""
     if isinstance(node, dict):
         for key, value in node.items():
             child = f"{path}.{key}" if path else str(key)
@@ -185,7 +149,6 @@ def check_file(path: Path, rules: list[dict]) -> None:
         fail(f"{rel}: top level is not a mapping")
         return
 
-    # Rule 4a: the sops block exists and carries recipients.
     sops_block = doc.get("sops")
     if not isinstance(sops_block, dict):
         fail(f"{rel}: no sops block, so this file is not encrypted")
@@ -200,7 +163,6 @@ def check_file(path: Path, rules: list[dict]) -> None:
     if not wrapped:
         fail(f"{rel}: sops block wraps no age recipient")
 
-    # Rule 3: exactly one creation rule owns this file.
     matching = [
         rule
         for rule in rules
@@ -212,7 +174,6 @@ def check_file(path: Path, rules: list[dict]) -> None:
         fail(f"{rel}: matched by {len(matching)} creation rules, expected 1")
         return
 
-    # Rule 4b: the rule's recipients really are in the file.
     missing = set(recipients_of(matching[0])) - wrapped
     if missing:
         fail(
@@ -220,7 +181,6 @@ def check_file(path: Path, rules: list[dict]) -> None:
             f"({', '.join(sorted(missing))}); run `just secrets-rotate {rel}`"
         )
 
-    # Rule 5: nothing outside the sops block is plaintext.
     suffix = str(sops_block.get("unencrypted_suffix") or "")
     body = {key: value for key, value in doc.items() if key != "sops"}
     plaintext = [p for p in walk_plaintext(body, "", suffix) if p]

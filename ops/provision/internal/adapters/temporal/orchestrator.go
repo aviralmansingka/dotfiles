@@ -19,14 +19,11 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/workflows"
 )
 
-// Job ID prefixes make the job kind recoverable from a job ID alone, so a
-// describe call never has to guess and never needs a second store.
 const (
 	createJobPrefix = "create-"
 	deleteJobPrefix = "delete-"
 )
 
-// Orchestrator implements ports.JobOrchestrator on Temporal.
 type Orchestrator struct {
 	client    client.Client
 	namespace string
@@ -36,8 +33,6 @@ type Orchestrator struct {
 
 var _ ports.JobOrchestrator = (*Orchestrator)(nil)
 
-// NewOrchestrator builds the orchestrator. It requires a client but not a live
-// connection: connection setup belongs to the composition root.
 func NewOrchestrator(c client.Client, namespace, taskQueue string, log ports.Logger) (*Orchestrator, error) {
 	if c == nil {
 		return nil, errors.New("temporal: client is required")
@@ -54,26 +49,18 @@ func NewOrchestrator(c client.Client, namespace, taskQueue string, log ports.Log
 	return &Orchestrator{client: c, namespace: namespace, taskQueue: taskQueue, log: log}, nil
 }
 
-// Namespace reports the configured namespace (a non-secret reference).
 func (o *Orchestrator) Namespace() string { return o.namespace }
 
 func (o *Orchestrator) startOptions(jobID string) client.StartWorkflowOptions {
 	return client.StartWorkflowOptions{
-		ID:        jobID,
-		TaskQueue: o.taskQueue,
-		// A duplicate start is rejected by the server, so exactly one durable
-		// operation exists per job ID even if two API processes race.
+		ID:                                       jobID,
+		TaskQueue:                                o.taskQueue,
 		WorkflowIDReusePolicy:                    enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
 		WorkflowExecutionErrorWhenAlreadyStarted: true,
-		// The whole creation ladder, including the deploy that can take 45 minutes
-		// twice (its own start-to-close bound, with two attempts). 45 minutes was
-		// enough when every step was a five-minute provider call; it would now kill
-		// a workflow that is doing exactly what it was told to do.
-		WorkflowExecutionTimeout: 3 * time.Hour,
+		WorkflowExecutionTimeout:                 3 * time.Hour,
 	}
 }
 
-// StartCreateHost starts the creation workflow under the deterministic job ID.
 func (o *Orchestrator) StartCreateHost(ctx context.Context, spec ports.CreateHostSpec) (ports.JobRef, error) {
 	run, err := o.client.ExecuteWorkflow(ctx, o.startOptions(spec.JobID), workflows.CreateHostWorkflowName, workflows.CreateHostInput{
 		Spec: workflows.HostSpec{
@@ -103,7 +90,6 @@ func (o *Orchestrator) StartCreateHost(ctx context.Context, spec ports.CreateHos
 	return ports.JobRef{JobID: run.GetID(), RunID: run.GetRunID(), HostID: spec.HostID}, nil
 }
 
-// StartDeleteHost starts the teardown workflow.
 func (o *Orchestrator) StartDeleteHost(ctx context.Context, spec ports.DeleteHostSpec) (ports.JobRef, error) {
 	run, err := o.client.ExecuteWorkflow(ctx, o.startOptions(spec.JobID), workflows.DeleteHostWorkflowName, workflows.DeleteHostInput{
 		Spec: workflows.HostSpec{
@@ -130,9 +116,6 @@ func (o *Orchestrator) StartDeleteHost(ctx context.Context, spec ports.DeleteHos
 	return ports.JobRef{JobID: run.GetID(), RunID: run.GetRunID(), HostID: spec.HostID}, nil
 }
 
-// DescribeJob reports a job from Temporal. A closed execution is read through
-// Describe plus the recorded result or failure; a running one is read through
-// the deterministic status query. Missing executions become ErrNotFound.
 func (o *Orchestrator) DescribeJob(ctx context.Context, handle ports.JobHandle) (ports.JobView, error) {
 	description, err := o.client.DescribeWorkflowExecution(ctx, handle.JobID, handle.RunID)
 	if err != nil {
@@ -166,9 +149,6 @@ func (o *Orchestrator) DescribeJob(ctx context.Context, handle ports.JobHandle) 
 	case enumspb.WORKFLOW_EXECUTION_STATUS_COMPLETED:
 		o.applyCompletedResult(ctx, handle.JobID, runID, &view)
 	case enumspb.WORKFLOW_EXECUTION_STATUS_CANCELED:
-		// A cancellation is not a provider failure. The job reports the canceled
-		// state, keeps the stage it reached, and carries no error from a step that
-		// never ran; whatever it allocated is still owned by the inventory record.
 		view.State = domain.JobCanceled
 		if view.Stage == "" {
 			view.Stage = domain.StageQueued
@@ -178,12 +158,8 @@ func (o *Orchestrator) DescribeJob(ctx context.Context, handle ports.JobHandle) 
 		enumspb.WORKFLOW_EXECUTION_STATUS_TIMED_OUT:
 		o.applyFailure(ctx, handle.JobID, runID, &view)
 	default:
-		// Pending, unspecific, or paused: the workflow has not produced a stage.
 	}
 	if view.HostID == "" {
-		// The host ID rides in the workflow payload; recover it from the query or
-		// result when available, otherwise leave it empty and let the use case
-		// report not-found rather than guessing an owner.
 		view.HostID = hostIDFromQuery(ctx, o.client, handle.JobID, runID)
 	}
 	if view.HostID == "" {
@@ -195,8 +171,6 @@ func (o *Orchestrator) DescribeJob(ctx context.Context, handle ports.JobHandle) 
 func (o *Orchestrator) applyRunningStatus(ctx context.Context, jobID, runID string, view *ports.JobView) {
 	value, err := o.client.QueryWorkflow(ctx, jobID, runID, workflows.StatusQueryName)
 	if err != nil {
-		// The execution may have closed between describe and query. Keep the
-		// in-progress view; a later poll returns the terminal state.
 		o.log.Warn("job.query_failed", "job_id", jobID, "error", domain.SanitizeMessage(err.Error()))
 		return
 	}
@@ -242,7 +216,6 @@ func applyStatus(status workflows.Status, view *ports.JobView) {
 	}
 }
 
-// jobErrorFromExecution turns a workflow failure into a sanitized job error.
 func jobErrorFromExecution(err error) domain.JobError {
 	var appErr *temporal.ApplicationError
 	if errors.As(err, &appErr) {

@@ -1,38 +1,4 @@
 #!/usr/bin/env python3
-"""Render-level guard for thinking-title rows.
-
-Two phases, both rendered through a real pi TUI inside a PTY and replayed
-with pyte. No model call happens.
-
-Visible phase (live pi install): a fixture session with a short and a long
-thinking block, each before a bash call, must show each thinking run as ONE
-title row — the short block verbatim (codex-style), the long block as its
-first sentence. Between the two tool rows the gap must be exactly blank,
-title, blank. This catches deployment drift (extension not linked, settings
-not synced, hideThinkingBlock back on) that state checks alone can miss.
-
-Hidden phase (isolated agent dir with hideThinkingBlock on): the same
-fixture must show no extra row and no doubled blank lines. This extension
-requires pi 1.5.0 or newer: it hands pi an empty label, and pi renders such
-a run as nothing, spacers included. No "✺ thinking" row may appear. An
-older pi keeps its structural spacers (#thinking-space), so this phase
-skips with a printed reason there.
-
-This phase names the branch's own extension file, so it tests the code
-under change instead of the deployed copy. It also renders a message whose
-only thinking block is whitespace: that is the "thinking off" case, and no
-row may appear for it on any version.
-
-The spinner that animates while a run streams cannot be captured from a
-completed-session fixture; its rules are pinned in
-pi/.pi/agent/extensions/thinking-title.test.mjs instead.
-
-Run locally (needs the live pi install; no model call happens):
-
-    uv run --with pyte scripts/test-pi-hidden-thinking-render.py
-
-Each phase skips with a printed reason when its inputs are unavailable.
-"""
 import json
 import os
 import pty
@@ -75,7 +41,6 @@ def write_session(path: str, lines: list[dict]) -> None:
 
 
 def build_session(path: str) -> None:
-    """Fixture: user msg, thinking+bash1, result, thinking+bash2, result, text."""
     now = "2026-01-01T00:00:00.000Z"
 
     def entry(entry_id, parent, role, content, **extra):
@@ -112,8 +77,6 @@ def build_session(path: str) -> None:
                tool_two], stopReason="toolUse", **assistant),
         entry("e-r2", "e-a2", "toolResult",
               [{"type": "text", "text": "two\n"}], toolCallId="tc-two", toolName="bash"),
-        # Whitespace-only thinking run: the "thinking off" shape. Pi skips an
-        # empty run on every release, so no row may appear for it.
         entry("e-a3", "e-r2", "assistant",
               [{"type": "thinking", "thinking": "  \n\t "},
                {"type": "text", "text": FINAL_TEXT}], stopReason="stop", **assistant),
@@ -122,12 +85,6 @@ def build_session(path: str) -> None:
 
 
 def build_plain_session(path: str) -> None:
-    """Fixture with no thinking text at all: the "thinking off" shape.
-
-    The assistant turns carry a tool call and a final text block and no
-    thinking block. That is what a thinking level of off produces, and it is
-    the transcript the user reported.
-    """
     now = "2026-01-01T00:00:00.000Z"
 
     def entry(entry_id, parent, role, content, **extra):
@@ -206,7 +163,6 @@ def agent_dir() -> str:
 
 
 def check_visible_rows(session: str) -> None:
-    """Live install: each thinking run is one title row, gap blank/title/blank."""
     settings_path = os.path.join(agent_dir(), "settings.json")
     if not os.path.exists(settings_path):
         print(f"SKIP visible phase: no pi settings at {settings_path}")
@@ -235,7 +191,6 @@ def check_visible_rows(session: str) -> None:
         print("FAIL: could not locate both tool rows; transcript was:\n" + text)
         sys.exit(1)
 
-    # Deployment drift shows as full thinking text instead of title rows.
     if LONG_FIRST_SENTENCE + ". After that" in text or "Planning the first command.\n\nPlanning" in text:
         print("FAIL: full thinking text rendered — the thinking-title transformer did not run."
               " Check extension deployment (scripts/test-pi-hidden-thinking.mjs) and that"
@@ -243,7 +198,6 @@ def check_visible_rows(session: str) -> None:
         print("\n".join(f"{i:3d}|{rows[i]}" for i in range(call_one, call_two + 1)))
         sys.exit(1)
 
-    # The title row carries pi's output pad, so compare its stripped text.
     gap = rows[result_one + 1:call_two]
     if len(gap) != 3 or gap[0].strip() or gap[1].strip() != LONG_FIRST_SENTENCE or gap[2].strip():
         print(f"FAIL: expected [blank, '{LONG_FIRST_SENTENCE}', blank] between the tool rows, got:")
@@ -263,9 +217,6 @@ def check_visible_rows(session: str) -> None:
     print("visible phase passed: title rows render, gap is blank/title/blank, no spinner frames")
 
 
-# The extension requires pi 1.5.0: an empty hidden label makes pi render the
-# run as no row and no spacer. The visible label from older releases must not
-# come back, so the hidden phase treats a "✺ thinking" row as a failure.
 EMPTY_LABEL_FROM = (1, 5, 0)
 STRAY_HIDDEN_LABEL = "✺ thinking"
 
@@ -300,11 +251,6 @@ def fail(message: str, rows: list[str], start: int, end: int) -> None:
 
 
 def check_hidden_rows(tmp: str, session: str) -> None:
-    """Hidden thinking: the version's agreed row, no doubled blank lines.
-
-    The isolated agent dir carries only hideThinkingBlock plus the branch's
-    own extension file, so this phase does not depend on the live deploy.
-    """
     if not os.path.exists(REPO_EXTENSION):
         print(f"SKIP hidden phase: no extension at {REPO_EXTENSION}")
         return
@@ -347,9 +293,6 @@ def check_hidden_rows(tmp: str, session: str) -> None:
     if stray:
         fail("a hidden thinking run rendered stray text: " + stray[0].strip(), rows, user_row, final_row)
 
-    # Doubled blank lines are the #thinking-space failure: an empty label on a
-    # release that keeps its structural spacers leaves five blank rows behind.
-    # On pi 1.5.0 the run disappears entirely, so three blank rows is the cap.
     if max_blank_run(transcript) > 3:
         fail(f"the hidden transcript gained extra blank rows (max {max_blank_run(transcript)},"
              f" allowed 3)", rows, user_row, final_row)
@@ -359,13 +302,6 @@ def check_hidden_rows(tmp: str, session: str) -> None:
 
 
 def check_thinking_off_rows(tmp: str, session: str) -> None:
-    """Thinking off: an assistant turn with no thinking text adds no row.
-
-    This is the user's report: with thinking disabled, an extra bullet row
-    that says "thinking" showed up with no thinking text after it. The
-    fixture has no thinking text, so any such row or any extra blank line is
-    a regression. Both settings run: hidden rows and visible rows.
-    """
     if not os.path.exists(REPO_EXTENSION):
         print(f"SKIP thinking-off phase: no extension at {REPO_EXTENSION}")
         return
@@ -393,8 +329,6 @@ def check_thinking_off_rows(tmp: str, session: str) -> None:
                 fail(f"thinking off with {mode} rows rendered a thinking row:"
                      f" {row.strip()}", rows, user_row, final_row)
 
-        # Three blank rows is pi's own spacing from the user row to the first
-        # tool row (measured on 1.5.0). A fourth one is a stray row.
         if max_blank_run(transcript) > 3:
             fail(f"thinking off with {mode} rows added blank lines"
                  f" (max {max_blank_run(transcript)}, allowed 3)", rows, user_row, final_row)

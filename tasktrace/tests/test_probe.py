@@ -1,5 +1,3 @@
-"""macOS probes: lsappinfo and ioreg parsing, with subprocesses stubbed out."""
-
 from __future__ import annotations
 
 import subprocess
@@ -46,7 +44,7 @@ def test_parse_lsappinfo_survives_garbage():
 def test_frontmost_app_calls_lsappinfo_twice():
     calls = []
     outputs = {
-        "lsappinfo": "ASN:0x0-0xf00f:\n",  # `front`; `info` output is checked below
+        "lsappinfo": "ASN:0x0-0xf00f:\n",
     }
 
     def run(argv, **kwargs):
@@ -58,7 +56,7 @@ def test_frontmost_app_calls_lsappinfo_twice():
     assert probe.frontmost_app(run) == ("Rex Beta", "com.superlogical.rex")
     assert calls[0] == ["lsappinfo", "front"]
     assert calls[1][:2] == ["lsappinfo", "info"]
-    assert outputs  # keeps the fixture honest
+    assert outputs
 
 
 def test_frontmost_app_returns_nulls_when_lsappinfo_is_missing():

@@ -18,7 +18,6 @@ import (
 
 const testInstanceID = "i-0123456789abcdef0"
 
-// fakeProbe answers the agent check without a control plane.
 type fakeProbe struct {
 	status ports.SSMAgentStatus
 	err    error
@@ -33,8 +32,6 @@ func (f *fakeProbe) AwaitRegistration(_ context.Context, _ string) (ports.SSMAge
 	return f.status, nil
 }
 
-// TestCheckSSMAgentIsAnExplicitGateWithARecordedAnswer: the check is its own
-// activity, and its answer is what the workflow history keeps.
 func TestCheckSSMAgentIsAnExplicitGateWithARecordedAnswer(t *testing.T) {
 	t.Parallel()
 	probe := &fakeProbe{status: ports.SSMAgentStatus{
@@ -64,9 +61,6 @@ func TestCheckSSMAgentIsAnExplicitGateWithARecordedAnswer(t *testing.T) {
 	}
 }
 
-// TestCheckSSMAgentFailsTheJobPermanentlyWithoutSSH is the fail-closed rule at the
-// activity boundary: an agent that never registers ends the workflow as a
-// non-retryable failure, and nothing in the error suggests another transport.
 func TestCheckSSMAgentFailsTheJobPermanentlyWithoutSSH(t *testing.T) {
 	t.Parallel()
 	probe := &fakeProbe{err: &domain.AgentNotRegisteredError{
@@ -95,8 +89,6 @@ func TestCheckSSMAgentFailsTheJobPermanentlyWithoutSSH(t *testing.T) {
 	}
 }
 
-// asApplicationError keeps the assertion readable without importing errors in
-// every test in this file.
 func asApplicationError(err error, target **temporal.ApplicationError) bool {
 	appErr, ok := err.(*temporal.ApplicationError)
 	if ok {
@@ -105,13 +97,6 @@ func asApplicationError(err error, target **temporal.ApplicationError) bool {
 	return ok
 }
 
-// TestRecordHostMilestoneKeepsATeardownOutOfProvisioning is the record-model
-// defect this step fixed: an in-progress delete milestone mapped onto "provisioning"
-// because the milestone carried no job kind, so a teardown flipped its own record
-// back to the state a create writes.
-//
-// It also pins the counter rule: the attempt number and the owning job id are set
-// once by the use case, and a milestone cannot inflate either.
 func TestRecordHostMilestoneKeepsATeardownOutOfProvisioning(t *testing.T) {
 	t.Parallel()
 	harness := fakes.NewHarness(t)
@@ -124,7 +109,7 @@ func TestRecordHostMilestoneKeepsATeardownOutOfProvisioning(t *testing.T) {
 		Name:           "canary-01",
 		Provider:       domain.ProviderAWS,
 		Profile:        "rex",
-		Region:         "ap-south-1",
+		Region:         "us-east-1",
 		Size:           "standard",
 		OwnerClientID:  "test-client",
 		State:          domain.HostStateDeleting,
@@ -166,9 +151,6 @@ func TestRecordHostMilestoneKeepsATeardownOutOfProvisioning(t *testing.T) {
 	}
 }
 
-// TestRecordHostMilestoneWritesTheTombstoneOnlyWhenEveryStepReleased keeps the
-// "deleted" claim honest: a milestone that reports deleted with an unfinished step is
-// refused, and the process does not silently record a half-finished teardown as done.
 func TestRecordHostMilestoneWritesTheTombstoneOnlyWhenEveryStepReleased(t *testing.T) {
 	t.Parallel()
 	harness := fakes.NewHarness(t)
@@ -181,7 +163,7 @@ func TestRecordHostMilestoneWritesTheTombstoneOnlyWhenEveryStepReleased(t *testi
 		Name:           "canary-01",
 		Provider:       domain.ProviderAWS,
 		Profile:        "rex",
-		Region:         "ap-south-1",
+		Region:         "us-east-1",
 		Size:           "standard",
 		OwnerClientID:  "test-client",
 		State:          domain.HostStateDeleting,
@@ -194,7 +176,6 @@ func TestRecordHostMilestoneWritesTheTombstoneOnlyWhenEveryStepReleased(t *testi
 	}
 	acts := &temporaladapter.Activities{Inventory: harness.Store, Clock: clock, Logger: &fakes.Logger{}}
 
-	// Every step but the destroy: the record must not be tombstoned.
 	err := acts.RecordHostMilestone(ctx, workflows.RecordHostMilestoneInput{
 		HostID:     "host-0001",
 		JobID:      "delete-host-0001",
@@ -215,7 +196,6 @@ func TestRecordHostMilestoneWritesTheTombstoneOnlyWhenEveryStepReleased(t *testi
 		t.Fatalf("the record was tombstoned from an incomplete report: %+v", host.Tombstone)
 	}
 
-	// Every step: the tombstone is written and the address is cleared.
 	if err := acts.RecordHostMilestone(ctx, workflows.RecordHostMilestoneInput{
 		HostID:        "host-0001",
 		JobID:         "delete-host-0001",
@@ -247,7 +227,6 @@ func TestRecordHostMilestoneWritesTheTombstoneOnlyWhenEveryStepReleased(t *testi
 	}
 }
 
-// recordingDeployer answers the deploy port and records the request it was handed.
 type recordingDeployer struct {
 	result  ports.DeployResult
 	err     error
@@ -264,9 +243,6 @@ func (d *recordingDeployer) DeployProfile(_ context.Context, req ports.DeployReq
 	return d.result, nil
 }
 
-// fakeReadback answers the readback port. It reports a revision of its own so a
-// test can tell the port's answer from the payload that carried the claim, and it
-// records the request so the instance id the deploy addressed is asserted.
 type fakeReadback struct {
 	result  ports.ReadbackResult
 	err     error
@@ -283,9 +259,6 @@ func (f *fakeReadback) ReadBackProfile(_ context.Context, req ports.ReadbackRequ
 	return f.result, nil
 }
 
-// TestReadBackProfileReportsOnlyWhatTheHostProved: the activity's output carries the
-// revision the readback returned, never the revision the input claimed, and it
-// addresses the host by the instance the deploy used.
 func TestReadBackProfileReportsOnlyWhatTheHostProved(t *testing.T) {
 	t.Parallel()
 	readback := &fakeReadback{result: ports.ReadbackResult{
@@ -323,9 +296,6 @@ func TestReadBackProfileReportsOnlyWhatTheHostProved(t *testing.T) {
 	}
 }
 
-// TestReadBackProfileFailsPermanentlyWhenAFactDoesNotHold: a host whose facts are
-// wrong fails the job with a non-retryable refusal, because nothing about a third
-// attempt changes what the host reported.
 func TestReadBackProfileFailsPermanentlyWhenAFactDoesNotHold(t *testing.T) {
 	t.Parallel()
 	readback := &fakeReadback{err: &domain.ProfileNotReadyError{
@@ -354,8 +324,6 @@ func TestReadBackProfileFailsPermanentlyWhenAFactDoesNotHold(t *testing.T) {
 	}
 }
 
-// TestDeployProfileAddressesTheHostByInstanceID: the deploy port has no address but
-// the instance, so the activity has to pass the resource id it was handed.
 func TestDeployProfileAddressesTheHostByInstanceID(t *testing.T) {
 	t.Parallel()
 	deployer := &recordingDeployer{result: ports.DeployResult{

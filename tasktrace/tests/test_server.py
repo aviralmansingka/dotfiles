@@ -1,5 +1,3 @@
-"""Server and client: one JSON line in, one span row out."""
-
 from __future__ import annotations
 
 import json
@@ -95,7 +93,7 @@ def test_stale_socket_file_is_replaced(tmp_path):
     sock = Path(f"/tmp/tt-{uuid.uuid4().hex[:10]}.sock")
     stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     stale.bind(str(sock))
-    stale.close()  # leaves the file behind, like a crashed collector
+    stale.close()
 
     running = Collector(tmp_path, sock).start()
     try:

@@ -1,26 +1,5 @@
--- Markers the parser cannot see yet.
---
--- render-markdown draws only nodes the grammar emits. A dash-only line has no
--- list node, because the grammar reads it as a setext h2 underline
--- (tree-sitter-grammars/tree-sitter-markdown#202). So a bullet you just added
--- shows its raw dash until the first character arrives. An empty checkbox has
--- the same gap in the grammar, and it is covered by the `[ ]`/`[x]` custom
--- tokens in the plugin opts, which reach the plugin's own checkbox renderer.
---
--- This handler draws the glyph the plugin would draw for the parsed bullet, and
--- also hides the spaces after a parsed empty marker, so the listchar `trail`
--- glyph never draws a dot beside the icon. It runs inside render-markdown's own
--- markdown handler, so the marks follow every edit and vanish on the next
--- keystroke, when the grammar produces the real node.
---
--- Marks carry `conceal = false` (never hidden under the cursor) and place the
--- glyph inline over the concealed raw marker, which is the shape the plugin
--- itself uses for a marker that is wider than its icon.
-
 local M = {}
 
---- Cycle a config value by list level, the same way the plugin resolves it.
---- A function value resolves per node inside the plugin, so it is left alone.
 local function cycle(value, index)
   if type(value) == "function" then
     return nil
@@ -34,7 +13,6 @@ local function cycle(value, index)
   return value[(index - 1) % #value + 1]
 end
 
---- Leading whitespace as display columns, plus its byte length.
 local function leading(line, tabstop)
   local columns, bytes = 0, 0
   while bytes < #line do
@@ -51,7 +29,6 @@ local function leading(line, tabstop)
   return columns, bytes
 end
 
---- Rows where a dashed line is content rather than a marker.
 local OPAQUE = {
   fenced_code_block = true,
   indented_code_block = true,
@@ -61,8 +38,6 @@ local OPAQUE = {
   pipe_table = true,
 }
 
---- Classify the tree once: rows the grammar already renders, and rows where raw
---- dashes are content.
 local function classify(root)
   local rendered, opaque = {}, {}
   local function visit(node)
@@ -88,7 +63,6 @@ local function classify(root)
   return rendered, opaque
 end
 
---- Hide raw bytes without drawing anything: the plugin already draws the glyph.
 local function conceal_mark(row, start_col, end_col)
   return {
     conceal = false,
@@ -102,7 +76,6 @@ local function conceal_mark(row, start_col, end_col)
   }
 end
 
---- A glyph over the raw marker: inline icon, raw bytes concealed.
 local function glyph_mark(row, start_col, end_col, icon, highlight)
   return {
     conceal = false,
@@ -120,13 +93,10 @@ end
 
 function M.parse(ctx)
   local marks = require("helpers.markdown_ansi").parse(ctx)
-  -- An error here would abort the plugin's whole markdown render, so the extra
-  -- glyphs stay best effort: the ansi marks and the built-in render survive.
   pcall(M.extend, ctx, marks)
   return marks
 end
 
---- Append a glyph for every marker the grammar has no node for yet.
 function M.extend(ctx, marks)
   if vim.bo[ctx.buf].filetype ~= "markdown" then
     return
@@ -149,8 +119,6 @@ function M.extend(ctx, marks)
       if rest == "" then
         if config.bullet.enabled then
           if rendered[row] then
-            -- The plugin draws this marker already. Hide the spaces after it,
-            -- or the listchar "trail" glyph draws a dot next to the bullet.
             local gap_start = #lead + #dash
             if gap_start < #line then
               marks[#marks + 1] = conceal_mark(row, gap_start, #line)

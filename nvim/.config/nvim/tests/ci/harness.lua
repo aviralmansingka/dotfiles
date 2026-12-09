@@ -1,25 +1,11 @@
--- Shared offline harness for the headless nvim CI cases.
---
--- Every case runs `nvim --headless -u NONE` with NOIM_TEST_CONFIG_ROOT exported
--- by scripts/test-nvim-headless.sh (fallback: walk up from this file). Cases
--- must always load THIS worktree copy of the config, never a linked
--- ~/.config/nvim copy — linked resolution made worktree verification
--- misleading before (fix-markdown-line-length, #238).
---
--- nvim exits 0 even when a luafile chunk errors, so failures must call
--- os.exit(1) themselves. H.run wraps each case body for that.
-
 local H = {}
 
--- Directory of this file (…/nvim/tests/ci).
 local function self_dir()
   local src = debug.getinfo(1, "S").source
   src = src:sub(1, 1) == "@" and src:sub(2) or src
   return vim.fs.dirname(src)
 end
 
---- Locate the nvim config root (dir containing lua/ and tests/).
---- Env var first (set by the entry script), then walk up from this file.
 function H.config_root()
   local root = os.getenv("NVIM_TEST_CONFIG_ROOT")
   if root and root ~= "" and vim.fn.isdirectory(root .. "/lua") == 1 then
@@ -35,7 +21,6 @@ function H.config_root()
   error("harness: could not locate the nvim config root", 0)
 end
 
---- Prepend this checkout to package.path / runtimepath and return the root.
 function H.setup()
   local root = H.config_root()
   H.root = root
@@ -69,7 +54,6 @@ function H.truthy(value, msg)
   end
 end
 
---- Run one case; exit 1 with a traceback on failure.
 function H.run(name, fn)
   local ok, err = xpcall(fn, debug.traceback)
   if not ok then
@@ -79,9 +63,6 @@ function H.run(name, fn)
   print("PASS ", name)
 end
 
---- Depth-first search of a closure's upvalue graph for a named upvalue.
---- Used to reach real local functions (scrub_*, merge fns) that a module
---- keeps private; the real function is exercised, never a copy.
 function H.upvalue(fn, name, max_depth)
   local seen = {}
   local function search(f, depth)
@@ -115,8 +96,6 @@ function H.upvalue(fn, name, max_depth)
   return found
 end
 
---- Replace a field on a table (vim.system, vim.uv, vim.env keys…) and return
---- a restore function. Always restore before the case ends.
 function H.replace(table, key, value)
   local saved = table[key]
   table[key] = value
@@ -125,7 +104,6 @@ function H.replace(table, key, value)
   end
 end
 
---- Silence + record vim.notify. Returns the recorder and a restore function.
 function H.capture_notify()
   local calls = {}
   local restore = H.replace(vim, "notify", function(msg, level)

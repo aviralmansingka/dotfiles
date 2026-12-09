@@ -1,14 +1,3 @@
-/*
- * gruvbox-material dark code highlighting for markdown-preview.nvim
- * Based on the stock github.com hljs style that ships with the plugin.
- * Token colors follow the gruvbox-material palette used by the nvim
- * colorscheme: red #ea6962, yellow #d8a657, green #a9b665,
- * aqua #89b482, blue #7daea3, purple #d3869b, gray #928374.
- * This file REPLACES /_static/highlight.css (g:mkdp_highlight_css).
- * The pre background comes from markdown.css (--color-bg-tertiary),
- * so .hljs sets no background of its own.
- */
-
 :root {
     --color-text-primary: #333;
 }

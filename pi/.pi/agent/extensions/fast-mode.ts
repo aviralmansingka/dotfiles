@@ -1,21 +1,3 @@
-/**
- * Fast mode — OpenAI priority tier by default, Fireworks fast models on demand.
- *
- * OpenAI: every request to an OpenAI provider (`openai`, `openai-codex`) for a
- * `gpt-*` model carries `service_tier: "priority"` unless the payload already
- * sets a tier. Priority is a speed tier; pi bills it at 2x (2.5x for gpt-5.5).
- * The installed catalog ships no fast model variants, so OpenAI models never
- * swap — the payload rewrite is the whole story.
- *
- * Fireworks: `service_tier` there is a reliability path, NOT speed, so it is
- * never sent. Fireworks speed comes from Fast router ids (`glm-latest` ->
- * `glm-fast-latest`, `kimi-k3` -> `kimi-k3-fast`); `/fast on|off` swaps the
- * active model to/from its Fast sibling when both are registered.
- *
- * Session state defaults to ON. Kill switch: PI_FAST_MODE in 0/off/false/no
- * (any case, trimmed) forces it off at load; `/fast on|off|toggle` then sets a
- * session override that beats the env default.
- */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const FAST_PROVIDERS = new Set(["openai", "openai-codex"]);
@@ -41,12 +23,10 @@ export function applyFastMode(
 	return { ...payload, service_tier: "priority" };
 }
 
-/** Base -> Fast router id: insert `-fast` before a trailing `-latest`, else append it. */
 export function fastVariantId(id: string): string {
 	return id.endsWith("-latest") ? `${id.slice(0, -"-latest".length)}-fast-latest` : `${id}-fast`;
 }
 
-/** Fast -> base id: drop `-fast` before a trailing `-latest`, else drop a trailing `-fast`. */
 export function baseVariantId(id: string): string {
 	if (id.endsWith("-fast-latest")) return `${id.slice(0, -"-fast-latest".length)}-latest`;
 	return id.endsWith("-fast") ? id.slice(0, -"-fast".length) : id;
@@ -56,11 +36,6 @@ function isFastVariantId(id: string): boolean {
 	return id.endsWith("-fast") || id.endsWith("-fast-latest");
 }
 
-/**
- * The registered Fireworks sibling id for `id` — fast direction for a base id,
- * base direction for a Fast id — or undefined when no sibling exists.
- * deepseek, minimax, auto, firerouter, and gpt-oss ids stay alone.
- */
 export function fireworksSibling(id: string, modelIds: readonly string[]): string | undefined {
 	if (!id) return undefined;
 	const candidate = isFastVariantId(id) ? baseVariantId(id) : fastVariantId(id);

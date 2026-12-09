@@ -1,5 +1,4 @@
 return {
-  -- blink.compat for nvim-cmp source compatibility (obsidian.nvim)
   {
     "saghen/blink.compat",
     version = "2.*",
@@ -7,21 +6,15 @@ return {
     opts = {},
   },
 
-  -- blink.cmp completion engine
   {
     "saghen/blink.cmp",
     event = { "InsertEnter", "CmdlineEnter" },
     version = "*",
     opts = {
       enabled = function()
-        -- Markdown is prose, not code: no suggestion popup while typing
-        -- (covers markdown.mdx and friends). Command-line completion still
-        -- works, because blink checks cmdline.enabled before this function.
         if vim.startswith(vim.bo.filetype, "markdown") then
           return false
         end
-        -- Disable completion in terminal buffers and in any buffer that
-        -- opts out via `vim.b.completion = false` (e.g. the sidekick ask prompt).
         if vim.bo.buftype == "terminal" then
           return false
         end
@@ -59,8 +52,6 @@ return {
       sources = {
         default = { "lsp", "path", "snippets", "buffer", "emoji", "obsidian", "obsidian_new", "obsidian_tags" },
         providers = {
-          -- NOTE: no "git" provider — `blink.cmp.sources.git` does not exist as a
-          -- module in blink.cmp and made :checkhealth blink.cmp fail.
           emoji = {
             name = "Emoji",
             module = "blink-emoji",
@@ -70,7 +61,6 @@ return {
               return vim.tbl_contains({ "gitcommit", "markdown", "text" }, vim.o.filetype)
             end,
           },
-          -- Obsidian completion sources (via blink.compat)
           obsidian = {
             name = "obsidian",
             module = "blink.compat.source",

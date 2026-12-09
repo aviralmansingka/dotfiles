@@ -7,13 +7,8 @@ import (
 	"testing"
 )
 
-// shippedCloudInit is the bootstrap document the per-host Terraform root passes
-// as EC2 user_data.
 const shippedCloudInit = "../../../terraform/aws/cloud-init.yaml"
 
-// TestShippedCloudInitInstallsTailscaledAndHoldsNoSecret covers the S03 bootstrap
-// step: the system tailscaled install is an explicit cloud-init step, not a Home
-// Manager fragment, and the document carries no credential of any kind.
 func TestShippedCloudInitInstallsTailscaledAndHoldsNoSecret(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile(filepath.Clean(shippedCloudInit))
@@ -22,13 +17,10 @@ func TestShippedCloudInitInstallsTailscaledAndHoldsNoSecret(t *testing.T) {
 	}
 	document := string(raw)
 
-	// The daemon is installed and enabled as a system unit.
 	for _, required := range []string{
 		"tailscale.com/install.sh",
 		"systemctl enable tailscaled",
 		"systemctl start tailscaled",
-		// The host reads its own enrollment parameter, so the CLI is a bootstrap
-		// step and not an enrollment-time surprise.
 		"snap install aws-cli --classic",
 	} {
 		if !strings.Contains(document, required) {
@@ -36,7 +28,6 @@ func TestShippedCloudInitInstallsTailscaledAndHoldsNoSecret(t *testing.T) {
 		}
 	}
 
-	// No credential, no key, and no tag: enrollment happens later, out of band.
 	for _, forbidden := range []string{
 		"tskey-",
 		"--auth-key",
@@ -57,9 +48,6 @@ func TestShippedCloudInitInstallsTailscaledAndHoldsNoSecret(t *testing.T) {
 	}
 }
 
-// TestShippedCloudInitIsTheOnlyUserDataPath proves the Terraform root reads the
-// documented bootstrap document rather than an inline blob, so the step above is
-// the one a real host runs.
 func TestShippedCloudInitIsTheOnlyUserDataPath(t *testing.T) {
 	t.Parallel()
 	mainTF, err := os.ReadFile(filepath.Clean("../../../terraform/aws/main.tf"))

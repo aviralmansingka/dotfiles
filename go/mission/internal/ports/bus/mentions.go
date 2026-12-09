@@ -12,11 +12,6 @@ var (
 	tickRun   = regexp.MustCompile("`+")
 )
 
-// ResolveMentions returns distinct, seen actor ids in order of first mention.
-// @name means the author's own profile user/name when that actor is known, and
-// otherwise the bare user name; @user/profile is already qualified. Markdown
-// code spans and fenced code blocks are ignored. An unknown token reports the
-// closest seen ids, so callers can reject the post before it reaches the store.
 func ResolveMentions(author, text string, actors []Actor) ([]string, error) {
 	if err := ValidActor(author); err != nil {
 		return nil, err
@@ -30,7 +25,6 @@ func ResolveMentions(author, text string, actors []Actor) ([]string, error) {
 	seenToken, seenID := map[string]bool{}, map[string]bool{}
 	prose(text, func(fragment string) {
 		for _, m := range mentionRe.FindAllStringSubmatch(fragment, -1) {
-			// Trailing punctuation ends a sentence, not a name: `@alpha-` is alpha.
 			token := strings.TrimRight(m[2], ".-_")
 			if seenToken[token] {
 				continue
@@ -38,8 +32,6 @@ func ResolveMentions(author, text string, actors []Actor) ([]string, error) {
 			seenToken[token] = true
 			id, tried := token, token
 			if !strings.Contains(token, "/") {
-				// A profile of the author's own user wins; otherwise a bare
-				// user, so `@ana` reaches the human ana.
 				id, tried = user+"/"+token, user+"/"+token+" or "+token
 				if !known[id] && known[token] {
 					id = token
@@ -63,8 +55,6 @@ func ResolveMentions(author, text string, actors []Actor) ([]string, error) {
 	return ids, nil
 }
 
-// prose visits text outside code. Fences use a run of backticks or tildes at
-// the start of a line (up to three spaces in). An unclosed fence runs to EOF.
 func prose(text string, visit func(string)) {
 	var fence string
 	start, offset := 0, 0
@@ -89,8 +79,6 @@ func prose(text string, visit func(string)) {
 	}
 }
 
-// outsideSpans skips matching backtick runs, including multiline spans. A run
-// without a matching closer remains literal text.
 func outsideSpans(text string, visit func(string)) {
 	runs := tickRun.FindAllStringIndex(text, -1)
 	next := make([]int, len(runs))
@@ -134,7 +122,6 @@ func closestActors(id string, actors []Actor) []string {
 	return ids
 }
 
-// Actor ids are ASCII, so byte distances suffice.
 func editDistance(a, b string) int {
 	row := make([]int, len(b)+1)
 	for j := range row {

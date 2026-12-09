@@ -1,5 +1,3 @@
--- nvim/.config/nvim/lua/plugins/sidekick/ask/signs.lua
--- Owns the extmark namespace + spinner timer.
 local state = require('plugins.sidekick.ask.state')
 
 local M = {}
@@ -17,16 +15,10 @@ local timer = nil
 
 function M.setup_highlights()
   require('plugins.sidekick.branding').ensure_highlights()
-  -- Ask = gruvbox blue. Edit = deep dark purple. Kept in sync with
-  -- plugins/sidekick/branding.lua's M.colors.ask / M.colors.edit so the
-  -- prompt-float border matches the gutter sign.
   vim.api.nvim_set_hl(0, 'SidekickAskSign', { fg = '#83a598', default = true })
   vim.api.nvim_set_hl(0, 'SidekickAskRange', { fg = '#83a598', default = true })
   vim.api.nvim_set_hl(0, 'SidekickEditSign', { fg = '#8f3f71', default = true })
   vim.api.nvim_set_hl(0, 'SidekickEditRange', { fg = '#8f3f71', default = true })
-  -- Live-replace preview uses the colorscheme's classic diff colors so the
-  -- overlay reads as a real diff (green = add, red = remove). Linked via
-  -- `default = true` so a user-defined override still wins.
   vim.api.nvim_set_hl(0, 'SidekickDiffAdd', { link = 'DiffAdd', default = true })
   vim.api.nvim_set_hl(0, 'SidekickDiffDelete', { link = 'DiffDelete', default = true })
 end

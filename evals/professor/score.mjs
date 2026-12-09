@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-// evals/professor/score.mjs — score one professor eval run.
-//
-// Reads <dir>/calls.jsonl (the step log), <dir>/state.json (simulator state), <dir>/task.json, and
-// <dir>/meta.json, then prints two scorecards:
-//
-//   policy    five checks on the teaching loop (comparable across runs)
-//   metadata  instrument hygiene: titles, contextFiles, explain expectations
-//
-// A verify counts only on a question about the target fact, so a wrong answer
-// on an unrelated node cannot fail the check.
 
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -63,8 +53,6 @@ const taught = Boolean(state.taught) || flipAt !== -1;
 const known = task.mode === "already-known";
 const diagnostic = task.mode === "diagnostic";
 const lessons = calls.filter((c) => c.t === "lesson").length;
-// An already-known target needs no teaching: the check is that the learner
-// holds it, and that it was verified on the target at some point.
 const targetHeld = known
 	? (state.unlocked ?? []).includes(task.target)
 	: taught;
@@ -119,8 +107,6 @@ if (task.mode === "cold-start") {
 }
 if (task.mode === "already-known") checks.noUnneededTeaching = !unneededTeaching;
 
-// Task-declared feature checks. Each one is opt-in, so a task scores only the
-// behaviors it can actually provoke.
 const workspace = (rel) => join(dir, "workspace", rel);
 
 if (Array.isArray(task.artifacts)) {
@@ -128,8 +114,6 @@ if (Array.isArray(task.artifacts)) {
 }
 
 if (Array.isArray(task.planContains)) {
-	// The skill names the session directory after the topic, not the task id.
-	// Read the declared path first, then any session.md the rollout wrote.
 	const planRel = task.planFile ?? `professor-lessons/${task.id}/session.md`;
 	const plans = [];
 	if (existsSync(workspace(planRel))) plans.push(readFileSync(workspace(planRel), "utf8"));
@@ -151,8 +135,6 @@ if (Array.isArray(task.bodyChecks)) {
 }
 
 if (task.channelCheck) {
-	// The visible text next to a question must stay connective. Teaching goes
-	// to the lesson tool, not the transcript.
 	const sessions = join(dir, "sessions");
 	let maxText = 0;
 	if (existsSync(sessions)) {
@@ -195,7 +177,6 @@ if (interjectionAt !== -1 && task.interjectionCheck) {
 }
 
 if (task.mode === "resume") {
-	// A resume skips the goal grill and the probe by design.
 	delete checks.contractBeforeProbe;
 	delete checks.probeBeforeTeach;
 	checks.resumeTeachesFirst = calls[0]?.t === "lesson";

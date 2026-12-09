@@ -1,4 +1,3 @@
-// Adapter contract fixture only. This is not a Pi session and makes no model calls.
 import hooks from "../hooks/pi-mission";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";

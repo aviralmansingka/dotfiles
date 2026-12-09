@@ -6,14 +6,6 @@ import (
 	"testing"
 )
 
-// These tests pin the owner decision recorded for S04: fleet hosts join a
-// dedicated fleet VPC (10.99.0.0/16) created by ops/provision/terraform/aws-network,
-// not the account's default VPC (there is none in ap-south-1) and not the
-// existing Mumbai VPC. They inspect the tracked HCL only; no test here creates,
-// reads, or destroys an AWS resource.
-
-// TestNetworkRootIsOneDedicatedVPCAndSubnet is the shape test: exactly one VPC
-// and one public subnet, tagged with the approved keys.
 func TestNetworkRootIsOneDedicatedVPCAndSubnet(t *testing.T) {
 	t.Parallel()
 	files := terraformFiles(t, networkRootDir)
@@ -45,7 +37,7 @@ func TestNetworkRootIsOneDedicatedVPCAndSubnet(t *testing.T) {
 	for key, want := range map[string]string{
 		"vpc_id":                  "aws_vpc.fleet.id",
 		"cidr_block":              `"10.99.1.0/24"`,
-		"availability_zone":       `"ap-south-1a"`,
+		"availability_zone":       `"us-east-1a"`,
 		"map_public_ip_on_launch": "true",
 	} {
 		if got := assignedValue(subnet, key); got != want {
@@ -53,7 +45,6 @@ func TestNetworkRootIsOneDedicatedVPCAndSubnet(t *testing.T) {
 		}
 	}
 
-	// Both resources carry the approved tags and a Name.
 	for name, body := range map[string]string{"vpc": vpc, "subnet": subnet} {
 		tags := assignedValue(body, "tags")
 		if !strings.Contains(tags, "local.tags") {
@@ -76,7 +67,6 @@ func TestNetworkRootIsOneDedicatedVPCAndSubnet(t *testing.T) {
 		}
 	}
 
-	// Public egress through the internet gateway, and nothing else.
 	route := block(main, `resource "aws_route_table" "public"`)
 	if !strings.Contains(route, `"0.0.0.0/0"`) {
 		t.Fatalf("the public route table has no default route:\n%s", route)
@@ -85,7 +75,6 @@ func TestNetworkRootIsOneDedicatedVPCAndSubnet(t *testing.T) {
 		t.Fatal("the default route does not point at the fleet internet gateway")
 	}
 
-	// No NAT gateway: it costs more than the host and this design needs none.
 	for name, source := range files {
 		for _, needle := range []string{"aws_nat_gateway", "aws_eip", "nat_gateway_id"} {
 			if strings.Contains(source, needle) {
@@ -95,14 +84,11 @@ func TestNetworkRootIsOneDedicatedVPCAndSubnet(t *testing.T) {
 	}
 }
 
-// TestNoIngressFromAnywhere keeps both roots closed to inbound traffic. The
-// tailnet is the only way in; egress stays open for Nix and Tailscale.
 func TestNoIngressFromAnywhere(t *testing.T) {
 	t.Parallel()
 
 	for _, dir := range []string{rootDir, networkRootDir} {
 		for name, source := range terraformFiles(t, dir) {
-			// No rule shape that could bypass the block scan.
 			for _, needle := range []string{
 				"aws_vpc_security_group_ingress_rule",
 				"aws_network_acl",
@@ -119,9 +105,6 @@ func TestNoIngressFromAnywhere(t *testing.T) {
 					}
 				}
 			}
-			// Every open CIDR left in a resource file must be egress or a route. A
-			// variables-only file is exempt: its open CIDRs are the validation
-			// messages that *refuse* a permissive value.
 			if !strings.Contains(source, `resource "`) {
 				continue
 			}
@@ -135,10 +118,6 @@ func TestNoIngressFromAnywhere(t *testing.T) {
 		}
 	}
 
-	// The host's ingress is one opt-in dynamic block, so the scan above is not
-	// vacuous: the rule exists, it emits 22/tcp, and it can only be reached
-	// through the empty-or-one-CIDR gate that TestHostIngressIsZeroByDefault
-	// pins.
 	gate := blocks(rootTerraform(t)["main.tf"], `dynamic "ingress"`)
 	if len(gate) != 1 {
 		t.Fatalf("the host root has %d dynamic ingress blocks, want exactly 1", len(gate))
@@ -150,8 +129,6 @@ func TestNoIngressFromAnywhere(t *testing.T) {
 		t.Fatal("the host ingress rule allows 0.0.0.0/0")
 	}
 
-	// The network root declares no security group at all: the host root owns the
-	// host's group, inside the fleet VPC.
 	for name, source := range terraformFiles(t, networkRootDir) {
 		if strings.Contains(source, "aws_security_group") {
 			t.Fatalf("%s declares a security group; the host root owns it", name)
@@ -159,20 +136,12 @@ func TestNoIngressFromAnywhere(t *testing.T) {
 	}
 }
 
-// TestHostIngressIsZeroByDefault pins the owner decision that a fleet host
-// accepts nothing inbound unless an operator asks for it. The variable defaults
-// to empty, an empty value makes the ingress block emit zero rules, one value
-// emits exactly one 22/tcp rule from that CIDR, both wildcards are refused, and
-// a malformed value fails at plan against the variable by name. Egress stays
-// open, because the host needs Nix and Tailscale to come up.
 func TestHostIngressIsZeroByDefault(t *testing.T) {
 	t.Parallel()
 	files := rootTerraform(t)
 	main := files["main.tf"]
 	variables := files["variables.tf"]
 
-	// 1. The default is empty, and empty is a real value rather than a missing
-	// one, so the adapter's `-var bootstrap_ssh_cidr=` reaches the root as "".
 	variable := block(variables, `variable "bootstrap_ssh_cidr"`)
 	if variable == "" {
 		t.Fatal("variables.tf declares no bootstrap_ssh_cidr variable")
@@ -187,9 +156,6 @@ func TestHostIngressIsZeroByDefault(t *testing.T) {
 		t.Fatalf("bootstrap_ssh_cidr type = %q, want string", got)
 	}
 
-	// 2. Both wildcards and every mask wider than /8 are refused here, at plan
-	// time, against this variable. The validation names the two wildcard
-	// spellings outright, so a request for 0.0.0.0/0 or ::/0 fails by name.
 	if !strings.Contains(variable, `!contains(["0.0.0.0/0", "::/0"], var.bootstrap_ssh_cidr)`) {
 		t.Fatalf("the bootstrap_ssh_cidr validation does not refuse both wildcards:\n%s", variable)
 	}
@@ -205,17 +171,12 @@ func TestHostIngressIsZeroByDefault(t *testing.T) {
 		}
 	}
 
-	// 3. The gate itself: one ternary that turns empty into an empty list and a
-	// value into a one-element list. Anything outside this shape fails the test,
-	// so a permissive edit cannot hide behind a comment.
 	locals := block(main, "locals {")
 	const gateExpression = `bootstrap_cidrs = var.bootstrap_ssh_cidr == "" ? [] : [var.bootstrap_ssh_cidr]`
 	if !strings.Contains(locals, gateExpression) {
 		t.Fatalf("main.tf local.bootstrap_cidrs is not the empty-or-one gate:\n%s", locals)
 	}
 	for _, cidr := range []string{"", "203.0.113.10/32", "203.0.113.0/24"} {
-		// The rule count follows from the asserted gate: empty is the empty list
-		// (no ingress block at all), every non-empty value is one element.
 		want := 1
 		if cidr == "" {
 			want = 0
@@ -225,8 +186,6 @@ func TestHostIngressIsZeroByDefault(t *testing.T) {
 		}
 	}
 
-	// 4. The dynamic block consumes that gate and emits exactly one 22/tcp rule
-	// from the single approved CIDR.
 	group := block(main, `resource "aws_security_group" "host"`)
 	if group == "" {
 		t.Fatal("main.tf declares no aws_security_group.host")
@@ -250,7 +209,6 @@ func TestHostIngressIsZeroByDefault(t *testing.T) {
 		}
 	}
 
-	// 5. Egress stays open: a host needs outbound for Nix and Tailscale.
 	egress := blocks(group, "egress {")
 	if len(egress) == 0 {
 		t.Fatal("the host security group has no egress block; Nix and Tailscale need outbound")
@@ -260,11 +218,6 @@ func TestHostIngressIsZeroByDefault(t *testing.T) {
 	}
 }
 
-// ingressRuleCount is the number of ingress rules the tracked gate emits for one
-// bootstrap_ssh_cidr value. The gate is a single ternary over `= ""` (asserted
-// verbatim above), so empty yields none and any value yields exactly one. This
-// is the rule count the Terraform plan produces; no provider plugin, credential,
-// or AWS call is involved.
 func ingressRuleCount(bootstrapCIDR string) int {
 	cidrs := []string{}
 	if bootstrapCIDR != "" {
@@ -273,8 +226,6 @@ func ingressRuleCount(bootstrapCIDR string) int {
 	return len(cidrs)
 }
 
-// TestNetworkRootOutputsFeedHostRoot pins the wiring: the network root emits
-// vpc_id and subnet_id, and the host root consumes them as required variables.
 func TestNetworkRootOutputsFeedHostRoot(t *testing.T) {
 	t.Parallel()
 	network := terraformFiles(t, networkRootDir)["main.tf"]
@@ -298,7 +249,6 @@ func TestNetworkRootOutputsFeedHostRoot(t *testing.T) {
 		}
 	}
 
-	// The host root must not grow network resources of its own.
 	host := rootTerraform(t)["main.tf"]
 	for _, needle := range []string{"aws_vpc", "aws_subnet", "aws_internet_gateway", "aws_route_table"} {
 		if strings.Contains(host, `resource "`+needle+`"`) {
@@ -306,7 +256,6 @@ func TestNetworkRootOutputsFeedHostRoot(t *testing.T) {
 		}
 	}
 
-	// One place documents the order: network first, then hosts.
 	networkReadme := fileIn(t, networkRootDir, "README.md")
 	if !strings.Contains(networkReadme, "Network root") || !strings.Contains(networkReadme, "Host root") {
 		t.Fatal("the network README does not document the network-then-hosts order")
@@ -317,8 +266,6 @@ func TestNetworkRootOutputsFeedHostRoot(t *testing.T) {
 	}
 }
 
-// TestFleetNetworkIsDedicated keeps the fleet off the existing Mumbai VPC and off
-// any default VPC.
 func TestFleetNetworkIsDedicated(t *testing.T) {
 	t.Parallel()
 
@@ -327,7 +274,6 @@ func TestFleetNetworkIsDedicated(t *testing.T) {
 		t.Fatalf("fleet VPC cidr_block = %q, want the owner-approved 10.99.0.0/16", vpcCIDR)
 	}
 
-	// The long-lived Mumbai VPC's range and id must appear in neither root.
 	for _, dir := range []string{rootDir, networkRootDir} {
 		for name, source := range terraformFiles(t, dir) {
 			for _, needle := range []string{"10.98.0.0/24", "vpc-00d2dd5dcd01d0bc5", "default_vpc", "aws_default_vpc"} {
@@ -338,7 +284,6 @@ func TestFleetNetworkIsDedicated(t *testing.T) {
 		}
 	}
 
-	// Every CIDR this root declares is inside the approved /16.
 	cidrPattern := regexp.MustCompile(`"(10\.99\.[0-9]{1,3}\.[0-9]{1,3}/[0-9]{1,2})"`)
 	main := terraformFiles(t, networkRootDir)["main.tf"]
 	matches := cidrPattern.FindAllStringSubmatch(main, -1)

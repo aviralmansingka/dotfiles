@@ -19,8 +19,6 @@ const turndown = new TurndownService({
 	codeBlockStyle: "fenced",
 });
 
-// ── Types ────────────────────────────────────────────────────────────
-
 interface FetchResult {
 	url: string;
 	title: string;
@@ -28,8 +26,6 @@ interface FetchResult {
 	contentType?: string;
 	error: string | null;
 }
-
-// ── PDF Extraction ───────────────────────────────────────────────────
 
 function isPDF(url: string, contentType?: string): boolean {
 	if (contentType?.includes("application/pdf")) return true;
@@ -70,7 +66,6 @@ async function extractPDF(
 				.replace(/[_-]+/g, " ")
 				.trim() || "document";
 	} catch {
-		/* ignore */
 	}
 	const title = metaTitle || urlTitle;
 
@@ -108,8 +103,6 @@ async function extractPDF(
 
 	return { url, title, content: lines.join("\n"), contentType: "application/pdf", error: null };
 }
-
-// ── RSC Content Extraction (Next.js) ─────────────────────────────────
 
 function extractRSCContent(
 	html: string,
@@ -311,8 +304,6 @@ function extractRSCContent(
 	return content.length > 100 ? { title, content } : null;
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────
-
 function isLikelyJSRendered(html: string): boolean {
 	const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
 	if (!bodyMatch) return false;
@@ -332,8 +323,6 @@ function extractHeadingTitle(text: string): string | null {
 	const cleaned = match[1].replace(/\*+/g, "").trim();
 	return cleaned || null;
 }
-
-// ── Jina Reader Fallback ─────────────────────────────────────────────
 
 async function extractWithJinaReader(
 	url: string,
@@ -371,8 +360,6 @@ async function extractWithJinaReader(
 		return null;
 	}
 }
-
-// ── Main HTTP Extraction ─────────────────────────────────────────────
 
 async function extractViaHttp(
 	url: string,
@@ -506,8 +493,6 @@ async function extractViaHttp(
 	}
 }
 
-// ── Public Fetch Function ────────────────────────────────────────────
-
 async function fetchAndExtract(
 	url: string,
 	signal?: AbortSignal,
@@ -545,8 +530,6 @@ async function fetchAndExtract(
 	};
 }
 
-// highlightCode's public module can be a different instance from the running
-// app. Its theme singleton must be initialized or highlighting is plain text.
 let syncedThemeName: string | undefined;
 function syncHighlightTheme(theme: Theme): void {
 	const name = theme.name ?? "";
@@ -594,8 +577,6 @@ function markdownLines(content: string, theme: Theme): string[] {
 	if (fence) flushCode();
 	return lines;
 }
-
-// ── Extension Registration ───────────────────────────────────────────
 
 export default function (pi: ExtensionAPI) {
 	pi.registerTool({
@@ -662,15 +643,12 @@ export default function (pi: ExtensionAPI) {
 
 			const content = result.content.filter((c) => c.type === "text").map((c) => c.text).join("\n");
 			const details = result.details as { url?: string; title?: string; chars?: number; contentType?: string } | undefined;
-			// execute() prefixes a synthetic title/source header. The leaf already
-			// carries that metadata; leave the actual document headings in the body.
 			const header = /^# ([^\n]+)\n\nSource: (\S+)\n\n---\n\n/.exec(content);
 			const body = header ? content.slice(header[0].length) : content;
 			const url = details?.url || header?.[2] || (context.args?.url as string) || "";
 			let domain = url || "unknown source";
 			try { domain = new URL(url).hostname; } catch {}
 			const title = (details?.title || header?.[1] || domain).replace(/\s+/g, " ");
-			// Historical records have no MIME field; their content is extracted Markdown.
 			const contentType = details?.contentType || "text/markdown";
 			const size = `${(details?.chars ?? body.length).toLocaleString("en-US")} chars`;
 			const leaf = theme.fg("borderMuted", " ├─ ") + theme.fg("dim", "⇠ ") + " "

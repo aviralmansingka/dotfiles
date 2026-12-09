@@ -15,8 +15,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/testsupport/fakes"
 )
 
-// deployRequest is one fully resolved deploy: addressed by instance id, aimed at a
-// fully qualified flake target.
 func deployRequest() ports.DeployRequest {
 	return ports.DeployRequest{
 		HostID:     "host-0001",
@@ -27,7 +25,6 @@ func deployRequest() ports.DeployRequest {
 	}
 }
 
-// newDeployer builds the adapter against a scripted host.
 func newDeployer(t *testing.T, runner *profileRunner, agent ports.SSMAgentProbe, logger ports.Logger) *ssm.Deployer {
 	t.Helper()
 	deployer, err := ssm.NewDeployer(ssm.DeployConfig{
@@ -44,10 +41,6 @@ func newDeployer(t *testing.T, runner *profileRunner, agent ports.SSMAgentProbe,
 	return deployer
 }
 
-// TestDeployActivatesTheProfileInTheOrderTheProfileNeeds is the happy path, stated
-// as the property that matters: the grant comes before Serve is touched, Serve is
-// enabled and restarted after the profile is activated, and the host's own resolved
-// revision is what is reported.
 func TestDeployActivatesTheProfileInTheOrderTheProfileNeeds(t *testing.T) {
 	t.Parallel()
 	runner := healthyProfile()
@@ -84,27 +77,20 @@ func TestDeployActivatesTheProfileInTheOrderTheProfileNeeds(t *testing.T) {
 		t.Fatalf("steps = %v, want %v", got, want)
 	}
 
-	// The grant precedes every Serve call: without it the Serve unit fails, which is
-	// the module's own documented operator step.
 	grantAt := indexOf(t, runner.steps(), "operator-grant")
 	restartAt := indexOf(t, runner.steps(), "serve-restart")
 	if grantAt > restartAt {
 		t.Fatalf("the operator grant came after the Serve restart: %v", runner.steps())
 	}
 
-	// The activation runs as the profile's account. Its exact argv is pinned by
-	// TestDeployActivatesWithBootstrapAtThePinnedRevision.
 	activate := argvOf(runner.programFor(t, "activate", 0))
 	if !contains(activate, "runuser") || !contains(activate, account) {
 		t.Fatalf("activation argv does not run as %s: %v", account, activate)
 	}
 
-	// The grant is the exact command the module documents.
 	if got, want := strings.Join(argvOf(runner.programFor(t, "operator-grant", 0)), " "), "tailscale set --operator="+account; got != want {
 		t.Fatalf("operator grant = %q, want %q", got, want)
 	}
-	// Every user-unit call is addressed to the account's own manager: a run-command
-	// has no session, so `--user` alone would reach nothing.
 	for _, step := range []string{"serve-daemon-reload", "serve-enable", "serve-restart", "serve-poll"} {
 		argv := argvOf(runner.programFor(t, step, 0))
 		if !contains(argv, "--user") || !contains(argv, account+"@.host") {
@@ -112,15 +98,9 @@ func TestDeployActivatesTheProfileInTheOrderTheProfileNeeds(t *testing.T) {
 		}
 	}
 
-	// No program carries anything a shell could read as syntax.
 	assertArgvOnly(t, runner)
 }
 
-// TestDeployActivatesWithBootstrapAtThePinnedRevision pins the whole activation:
-// the host fetches scripts/bootstrap.sh from the pinned commit, then runs exactly
-// that script, as the account, with profile fleet and the pinned reference. No
-// other Nix install or switch command exists in this adapter, so both argvs are
-// asserted for equality, not for a substring.
 func TestDeployActivatesWithBootstrapAtThePinnedRevision(t *testing.T) {
 	t.Parallel()
 	runner := healthyProfile()
@@ -145,7 +125,6 @@ func TestDeployActivatesWithBootstrapAtThePinnedRevision(t *testing.T) {
 		t.Fatalf("activation argv = %q, want exactly bootstrap.sh, profile fleet and the pinned revision: %q", activate, wantActivate)
 	}
 
-	// The activation carries the long control-plane bound; the fetch the short one.
 	if got, want := runner.timeoutFor(t, "activate"), time.Duration(ssm.DeployCommandTimeoutSeconds)*time.Second; got != want {
 		t.Fatalf("activation timeout = %s, want the deploy bound %s", got, want)
 	}
@@ -153,8 +132,6 @@ func TestDeployActivatesWithBootstrapAtThePinnedRevision(t *testing.T) {
 		t.Fatalf("bootstrap fetch timeout = %s, want the configured command bound %s", got, time.Minute)
 	}
 
-	// Nothing else installs Nix or switches a profile. The installer names are
-	// split because a repository check forbids them anywhere under ops/provision.
 	for _, program := range runner.programs() {
 		for _, banned := range []string{"nixos.org/nix/" + "install", "install." + "determinate", "nix-" + "installer", "nix-community/home-manager", "'switch'"} {
 			if strings.Contains(program, banned) {
@@ -164,15 +141,6 @@ func TestDeployActivatesWithBootstrapAtThePinnedRevision(t *testing.T) {
 	}
 }
 
-// TestDeployResolvesTheFlakeWithoutTheAttributeFragment is the regression test for
-// the live-run defect of 2026-11-27: the deploy handed the whole catalog reference
-// -- fragment included -- to `nix flake metadata`, which resolves a flake and
-// refuses a fragment, so every job died at DeployProfile with `unexpected fragment
-// 'homeConfigurations...' in flake reference`. Activation is now always
-// bootstrap.sh with the fleet profile, so the catalog reference carries no
-// fragment at all: a reference that still has one is refused before any remote
-// command runs, and an accepted one reaches the resolution and bootstrap.sh
-// verbatim, with no `#` in either argv.
 func TestDeployResolvesTheFlakeWithoutTheAttributeFragment(t *testing.T) {
 	t.Parallel()
 	for _, fragment := range []string{"#homeConfigurations.rex.activationPackage", "#fleet"} {
@@ -208,11 +176,6 @@ func TestDeployResolvesTheFlakeWithoutTheAttributeFragment(t *testing.T) {
 	}
 }
 
-// TestDeployCarriesTheQueryByteIntactInOneArgument is the deploy-side half of the
-// `?` regression (the render-side half is TestCommandRenderAcceptsAFlakeReference):
-// the catalog pins its revision as a `?rev=` query, and a safe set without `?`
-// refused every deploy. The pinned reference must reach the activation and the
-// resolution as one quoted word, query included.
 func TestDeployCarriesTheQueryByteIntactInOneArgument(t *testing.T) {
 	t.Parallel()
 	if !strings.Contains(flakeRef, "?rev="+deployRevision) {
@@ -235,19 +198,6 @@ func TestDeployCarriesTheQueryByteIntactInOneArgument(t *testing.T) {
 	}
 }
 
-// TestDeployRunsBootstrapBeforeTheFirstNixCommand guards the live-run defect of
-// 2026-11-26 where the fix now lives. The upstream installer rewrites
-// /etc/nix/nix.conf with only `build-users-group`, and the worker's
-// `nix flake metadata` then died with `experimental Nix feature 'nix-command' is
-// disabled`. cloud-init used to install Nix and carry the guarded restore; now
-// scripts/bootstrap.sh installs Nix and owns the restore, so the guard is two
-// facts that must both hold:
-//
-//  1. bootstrap.sh runs before any nix command the deploy issues itself, so the
-//     restore has happened before `nix flake metadata`;
-//  2. bootstrap.sh still restores the feature line after its installer, behind a
-//     grep guard (a duplicate scalar setting is itself a Nix error), and proves it
-//     with a network-free `nix eval`.
 func TestDeployRunsBootstrapBeforeTheFirstNixCommand(t *testing.T) {
 	t.Parallel()
 	runner := healthyProfile()
@@ -281,8 +231,6 @@ func TestDeployRunsBootstrapBeforeTheFirstNixCommand(t *testing.T) {
 	}
 }
 
-// TestDeployRecordsTheRevisionItResolved proves the deployment record is written
-// once, named by the revision, and pointing at the binary that revision installed.
 func TestDeployRecordsTheRevisionItResolved(t *testing.T) {
 	t.Parallel()
 	runner := healthyProfile()
@@ -296,10 +244,6 @@ func TestDeployRecordsTheRevisionItResolved(t *testing.T) {
 	}
 }
 
-// TestDeployFailsClosedWithoutAnAddress says the fail-closed rule at its sharpest:
-// there is no transport in this service but the control plane, so a request with no
-// instance id, no host id, no profile, or a local flake target refuses before a
-// single remote call and before even asking the agent.
 func TestDeployFailsClosedWithoutAnAddress(t *testing.T) {
 	t.Parallel()
 	cases := map[string]func(*ports.DeployRequest){
@@ -338,10 +282,6 @@ func TestDeployFailsClosedWithoutAnAddress(t *testing.T) {
 	}
 }
 
-// TestDeployRefusesARelativeFlakeTargetWithTheFix: the catalog's `.#...` target is
-// written for a deploy run inside a checkout. A host has none, so the refusal has to
-// say what to set instead of leaving an operator with a Nix error from a machine
-// they cannot log in to.
 func TestDeployRefusesARelativeFlakeTargetWithTheFix(t *testing.T) {
 	t.Parallel()
 	err := domain.ValidateRemoteFlakeRef(".#fleet")
@@ -355,8 +295,6 @@ func TestDeployRefusesARelativeFlakeTargetWithTheFix(t *testing.T) {
 	}
 }
 
-// TestDeployFailsClosedOnAnUnregisteredAgent: no agent means no command, so the
-// deploy must stop before the flake is even resolved.
 func TestDeployFailsClosedOnAnUnregisteredAgent(t *testing.T) {
 	t.Parallel()
 	runner := healthyProfile()
@@ -379,8 +317,6 @@ func TestDeployFailsClosedOnAnUnregisteredAgent(t *testing.T) {
 	}
 }
 
-// TestDeployFailsWhenActivationExitsNonZero: a switch that fails is the end of the
-// deploy. Nothing is recorded and nothing is published.
 func TestDeployFailsWhenActivationExitsNonZero(t *testing.T) {
 	t.Parallel()
 	runner := healthyProfile()
@@ -400,9 +336,6 @@ func TestDeployFailsWhenActivationExitsNonZero(t *testing.T) {
 	}
 }
 
-// TestDeployFailsWhenServeNeverConverges: the poll is bounded, and a unit that
-// never reports active fails the deploy with the state it last reported instead of
-// hanging until the activity times out.
 func TestDeployFailsWhenServeNeverConverges(t *testing.T) {
 	t.Parallel()
 	runner := healthyProfile()
@@ -420,18 +353,12 @@ func TestDeployFailsWhenServeNeverConverges(t *testing.T) {
 	}
 }
 
-// TestDeployRetryAfterPartialActivationDoesNotRebuildTheProfile is the retry
-// property. The first attempt activates the profile and then fails at the Serve
-// step; the retry must adopt the deployment record instead of switching the profile
-// a second time, because a second switch is another twenty-minute build and a new
-// generation for no reason.
 func TestDeployRetryAfterPartialActivationDoesNotRebuildTheProfile(t *testing.T) {
 	t.Parallel()
 	runner := healthyProfile()
 	logger := &fakes.Logger{}
 	deployer := newDeployer(t, runner, onlineAgent(), logger)
 
-	// First attempt: the switch succeeds, the record is written, Serve fails.
 	runner.answer("serve-restart", func(ports.SSMRunRequest) (ports.SSMRunResult, error) {
 		return ports.SSMRunResult{Status: "Failed", ExitCode: 1, Stderr: "Job for rex-serve.service failed"}, nil
 	})
@@ -441,7 +368,6 @@ func TestDeployRetryAfterPartialActivationDoesNotRebuildTheProfile(t *testing.T)
 	if runner.switchCalls != 1 {
 		t.Fatalf("switch calls after the first attempt = %d, want 1", runner.switchCalls)
 	}
-	// The record the first attempt wrote is what the retry will find.
 	runner.recordedRevision = deployRevision
 	runner.recordedRexPath = rexStorePath
 	runner.answers = nil
@@ -457,7 +383,6 @@ func TestDeployRetryAfterPartialActivationDoesNotRebuildTheProfile(t *testing.T)
 		t.Fatalf("switch calls after the retry = %d, want 1: the retry must adopt, not rebuild", runner.switchCalls)
 	}
 	if got := runner.countStep("record-deploy"); got != 2 {
-		// Two calls per write: `mkdir -p` and `ln -sfn`.
 		t.Fatalf("record commands = %d, want 2 (the first attempt only): the retry must not rewrite the record", got)
 	}
 	if !logged(logger, "host.deploy.adopted") {
@@ -465,10 +390,6 @@ func TestDeployRetryAfterPartialActivationDoesNotRebuildTheProfile(t *testing.T)
 	}
 }
 
-// TestDeployKeepsSecretsOutOfErrorsAndLogs: the deploy carries no credential, but a
-// host program can print anything at all into stderr, and that text reaches a job
-// record. So the error and every log line are sanitized, and a token-shaped value
-// from the host never survives.
 func TestDeployKeepsSecretsOutOfErrorsAndLogs(t *testing.T) {
 	t.Parallel()
 	const secret = "tskey-auth-k7Q2F9aZ3xLmN0pQrStU4vWxY"
@@ -494,14 +415,11 @@ func TestDeployKeepsSecretsOutOfErrorsAndLogs(t *testing.T) {
 			t.Fatalf("a log line carries the host's credential: %s", line)
 		}
 	}
-	// The sanitized error still names the step, so an operator knows what failed.
 	if !strings.Contains(domain.SanitizeMessage(err.Error()), "activate the profile") {
 		t.Fatalf("the error does not name the failing step: %v", err)
 	}
 }
 
-// TestDeployRefusesARevisionThatIsNotACommit: the revision becomes a path segment
-// and an argument, so anything but a commit hash is refused before it is used.
 func TestDeployRefusesARevisionThatIsNotACommit(t *testing.T) {
 	t.Parallel()
 	runner := healthyProfile()
@@ -515,8 +433,6 @@ func TestDeployRefusesARevisionThatIsNotACommit(t *testing.T) {
 	}
 }
 
-// TestDeployRefusesAFlakeTargetWithNoCommit: a target that resolves to nothing
-// cannot be recorded as an immutable revision.
 func TestDeployRefusesAFlakeTargetWithNoCommit(t *testing.T) {
 	t.Parallel()
 	runner := healthyProfile()
@@ -530,9 +446,6 @@ func TestDeployRefusesAFlakeTargetWithNoCommit(t *testing.T) {
 	}
 }
 
-// TestDeployRefusesAResolvedRevisionThatIsNotThePin: the record is named by the
-// revision the host resolved, and that has to be the commit bootstrap.sh was
-// fetched from. A host that resolves anything else is refused before a record.
 func TestDeployRefusesAResolvedRevisionThatIsNotThePin(t *testing.T) {
 	t.Parallel()
 	runner := healthyProfile()
@@ -547,8 +460,6 @@ func TestDeployRefusesAResolvedRevisionThatIsNotThePin(t *testing.T) {
 	}
 }
 
-// TestDeployFetchFailureStopsBeforeTheActivation: a pinned commit that is not on
-// the remote fails at the bootstrap.sh fetch, and nothing on the host changes.
 func TestDeployFetchFailureStopsBeforeTheActivation(t *testing.T) {
 	t.Parallel()
 	runner := healthyProfile()
@@ -564,7 +475,6 @@ func TestDeployFetchFailureStopsBeforeTheActivation(t *testing.T) {
 	}
 }
 
-// equalArgv reports whether two argument arrays are identical, element by element.
 func equalArgv(got, want []string) bool {
 	if len(got) != len(want) {
 		return false
@@ -577,11 +487,8 @@ func equalArgv(got, want []string) bool {
 	return true
 }
 
-// repoBootstrapScript is scripts/bootstrap.sh in this checkout, relative to this
-// package directory (ops/provision/internal/adapters/ssm).
 const repoBootstrapScript = "../../../../../scripts/bootstrap.sh"
 
-// readBootstrapScript reads the script the deploy runs on a host.
 func readBootstrapScript(t *testing.T) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Clean(repoBootstrapScript))
@@ -591,7 +498,6 @@ func readBootstrapScript(t *testing.T) string {
 	return string(raw)
 }
 
-// lineIndex returns the index of the single non-comment line holding substr.
 func lineIndex(t *testing.T, lines []string, substr string) int {
 	t.Helper()
 	found := -1
@@ -639,15 +545,9 @@ func logged(logger *fakes.Logger, msg string) bool {
 	return false
 }
 
-// TestDeployRebuildsWhenTheRecordAndTheLiveBinaryDisagree: the record alone is not
-// permission to skip the switch. A host rolled back to an older generation still has
-// the newer record, so adoption needs the live binary to match it — otherwise the
-// deploy would adopt a state the readback is about to refuse.
 func TestDeployRebuildsWhenTheRecordAndTheLiveBinaryDisagree(t *testing.T) {
 	t.Parallel()
 	runner := deployedProfile()
-	// The record for the requested revision exists, but the account runs something
-	// else: somebody switched the profile by hand or rolled it back.
 	runner.rexPath = olderRexStorePath
 	deployer := newDeployer(t, runner, onlineAgent(), &fakes.Logger{})
 	if _, err := deployer.DeployProfile(context.Background(), deployRequest()); err != nil {

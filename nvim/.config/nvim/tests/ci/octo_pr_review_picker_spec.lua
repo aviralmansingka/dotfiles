@@ -1,12 +1,3 @@
--- plugins/octo/pr_review_picker.lua pure halves (offline harness).
---
--- gh-search flag assembly runs through the REAL M.open with vim.system,
--- vim.schedule and Snacks stubbed (pattern A7): the recorder captures the
--- exact argv, the dedup/reason mapping runs in the real callbacks, and the
--- completion path opens the stubbed picker. to_item / preview_lines /
--- iso_days_ago are the real file-locals reached via H.upvalue. The live
--- `gh` process is never started.
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
 local H = dofile(vim.fs.dirname(here) .. "/harness.lua")
@@ -17,13 +8,11 @@ local M = require("plugins.octo.pr_review_picker")
 local JSON_FIELDS = "number,title,url,repository,state,author,updatedAt,closedAt"
 
 H.run("octo_pr_review_picker_spec", function()
-  -- ── real file-locals through the closure graph ─────────────────────────
   local show = H.upvalue(M.open, "show")
   local to_item = H.upvalue(M.open, "to_item")
   local iso_days_ago = H.upvalue(M.open, "iso_days_ago")
   local preview_lines = H.upvalue(show, "preview_lines")
 
-  -- iso_days_ago on a frozen clock
   local FIXED = 1700000000
   local restore_time = H.replace(os, "time", function()
     return FIXED
@@ -34,7 +23,6 @@ H.run("octo_pr_review_picker_spec", function()
   H.eq(iso_days_ago(7), "2023-11-07", "the frozen clock pins the date")
   local since = os.date("!%Y-%m-%d", FIXED - 7 * 86400)
 
-  -- to_item
   local item = to_item({
     number = 42,
     title = "Fix it",
@@ -61,7 +49,6 @@ H.run("octo_pr_review_picker_spec", function()
   H.eq(bare.state, "", "a missing state renders empty")
   H.eq(bare.text, "?#7  @", "degraded inputs still build a searchable text")
 
-  -- preview_lines
   local lines = preview_lines(item)
   H.eq(lines[1], "o/n#42  open", "the header joins repo#number and state")
   H.eq(lines[2], "Fix it")
@@ -85,7 +72,6 @@ H.run("octo_pr_review_picker_spec", function()
   local anon = preview_lines(to_item({ number = 11, url = "u11" }, "review"))
   H.eq(anon[5], "author:    @?", "a missing author renders @?")
 
-  -- ── M.open against a stubbed vim.system ────────────────────────────────
   local notify_calls, restore_notify = H.capture_notify()
   local scheduled = {}
   local restore_schedule = H.replace(vim, "schedule", function(fn)
@@ -117,7 +103,7 @@ H.run("octo_pr_review_picker_spec", function()
   }
 
   local cmds = {}
-  local mode = "ok" -- "ok" returns fixtures, "fail" simulates gh failure
+  local mode = "ok"
   local restore_system = H.replace(vim, "system", function(cmd, _opts, cb)
     cmds[#cmds + 1] = cmd
     if mode == "fail" then
@@ -136,7 +122,6 @@ H.run("octo_pr_review_picker_spec", function()
     cb({ code = 0, stdout = vim.json.encode(out), stderr = "" })
   end)
 
-  -- ── happy path: exact argv, dedup, reason labels ───────────────────────
   M.open()
   H.eq(#cmds, 3, "three gh searches ran")
   H.eq(cmds[1], { "gh", "search", "prs", "--review-requested=@me", "--state=open",
@@ -165,7 +150,6 @@ H.run("octo_pr_review_picker_spec", function()
   H.eq(items[3].state, "merged", "state lowercases for MERGED")
   H.eq(items[3].closed_at, "2024-01-01")
 
-  -- the real format fn renders icon, repo#number, @author, merged date
   local cells = pick_calls[1].format(items[3])
   local has_id, has_merged_cell = false, false
   for _, cell in ipairs(cells) do
@@ -179,7 +163,6 @@ H.run("octo_pr_review_picker_spec", function()
   H.truthy(has_id, "format renders the repo#number identifier")
   H.truthy(has_merged_cell, "format renders the merged-date cell")
 
-  -- ── failure path: ERROR notify, empty result, no picker ────────────────
   mode = "fail"
   cmds = {}
   scheduled = {}

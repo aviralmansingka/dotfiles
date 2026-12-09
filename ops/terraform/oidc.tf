@@ -1,5 +1,3 @@
-# ─── GitHub Actions OIDC Federation ──────────────────────────────────────────
-
 data "aws_caller_identity" "current" {}
 
 resource "aws_iam_openid_connect_provider" "github_actions" {
@@ -71,10 +69,4 @@ resource "aws_iam_role_policy" "github_actions" {
       }
     ]
   })
-}
-
-resource "github_actions_secret" "aws_role_arn" {
-  repository      = data.github_repository.dotfiles.name
-  secret_name     = "AWS_ROLE_ARN"
-  plaintext_value = aws_iam_role.github_actions.arn
 }

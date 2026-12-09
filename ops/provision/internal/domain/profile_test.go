@@ -8,14 +8,12 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/domain"
 )
 
-// approvedProfile is a minimal valid profile; individual tests override one
-// field so a failure names exactly the rule that broke.
 func approvedProfile() domain.Profile {
 	return domain.Profile{
 		Name:        "rex",
 		DisplayName: "Managed Rex host",
 		Provider:    domain.ProviderAWS,
-		Regions:     []string{"ap-south-1"},
+		Regions:     []string{"us-east-1"},
 		Sizes: map[string]domain.SizeSpec{
 			"standard": {Name: "standard", InstanceType: "t3.medium", DiskGB: 40},
 		},
@@ -25,8 +23,6 @@ func approvedProfile() domain.Profile {
 	}
 }
 
-// TestValidateProfileAcceptsRealFlakeRefs is the D1 regression test: every shape
-// an operator actually writes must survive validation.
 func TestValidateProfileAcceptsRealFlakeRefs(t *testing.T) {
 	t.Parallel()
 	accepted := []string{
@@ -53,9 +49,6 @@ func TestValidateProfileAcceptsRealFlakeRefs(t *testing.T) {
 	}
 }
 
-// TestValidateProfileRejectsUnsafeFlakeRefs proves the allow-list still refuses
-// injection shapes: shell metacharacters, whitespace, newlines, extra `#`, path
-// traversal, and anything that would read as a CLI flag.
 func TestValidateProfileRejectsUnsafeFlakeRefs(t *testing.T) {
 	t.Parallel()
 	rejected := []string{
@@ -99,10 +92,6 @@ func TestValidateProfileRejectsUnsafeFlakeRefs(t *testing.T) {
 	}
 }
 
-// TestCatalogResolveRejectsClientSuppliedCommandsAndPaths covers acceptance
-// criterion 4 at the catalog boundary: the client chooses only name, profile,
-// region, and size, and every one of them is matched against the approved
-// mapping, so a command, a path, or an unknown provider is refused.
 func TestCatalogResolveRejectsClientSuppliedCommandsAndPaths(t *testing.T) {
 	t.Parallel()
 	catalog, err := domain.NewCatalog([]domain.Profile{approvedProfile()})
@@ -110,7 +99,7 @@ func TestCatalogResolveRejectsClientSuppliedCommandsAndPaths(t *testing.T) {
 		t.Fatalf("NewCatalog: %v", err)
 	}
 	baseline := domain.CreateHostRequest{
-		Provider: "aws", Name: "canary-01", Profile: "rex", Region: "ap-south-1", Size: "standard",
+		Provider: "aws", Name: "canary-01", Profile: "rex", Region: "us-east-1", Size: "standard",
 	}
 	spec, err := catalog.Resolve(baseline)
 	if err != nil {
@@ -132,7 +121,7 @@ func TestCatalogResolveRejectsClientSuppliedCommandsAndPaths(t *testing.T) {
 		{"path as size", func(r *domain.CreateHostRequest) { r.Size = "../../etc/passwd" }},
 		{"path as profile", func(r *domain.CreateHostRequest) { r.Profile = "../../etc/shadow" }},
 		{"unknown profile", func(r *domain.CreateHostRequest) { r.Profile = "ubuntu" }},
-		{"unknown region", func(r *domain.CreateHostRequest) { r.Region = "us-east-1" }},
+		{"unknown region", func(r *domain.CreateHostRequest) { r.Region = "ap-south-1" }},
 		{"unknown size", func(r *domain.CreateHostRequest) { r.Size = "large" }},
 		{"unknown provider", func(r *domain.CreateHostRequest) { r.Provider = "gcp" }},
 		{"empty provider", func(r *domain.CreateHostRequest) { r.Provider = "" }},
@@ -153,8 +142,6 @@ func TestCatalogResolveRejectsClientSuppliedCommandsAndPaths(t *testing.T) {
 	}
 }
 
-// TestCatalogRejectsDuplicateAndEmptyProfileSets guards the catalog invariants
-// that make an ambiguous mapping impossible.
 func TestCatalogRejectsDuplicateAndEmptyProfileSets(t *testing.T) {
 	t.Parallel()
 	if _, err := domain.NewCatalog(nil); err == nil {
@@ -165,16 +152,8 @@ func TestCatalogRejectsDuplicateAndEmptyProfileSets(t *testing.T) {
 	}
 }
 
-// pinnedCatalogRef is the reference the shipped catalog carries: fully
-// qualified, revision-pinned, and naming the flake alone (no fragment). It is
-// spelled out here so a change to the other forms of a remote reference cannot
-// quietly stop accepting the one an operator ships.
 const pinnedCatalogRef = "git+https://github.com/aviralmansingka/dotfiles?rev=704777b201e001fa6883426bd1205f1f18494f75"
 
-// TestValidateRemoteFlakeRefAcceptsThePinnedCatalogRef proves the shape the
-// catalog ships is deployable: a URL a host can fetch and the exact commit. The
-// output is never named: bootstrap.sh activates the fleet profile. The forge-shorthand form is accepted too, because
-// it names the same immutable revision.
 func TestValidateRemoteFlakeRefAcceptsThePinnedCatalogRef(t *testing.T) {
 	t.Parallel()
 	accepted := []string{
@@ -193,11 +172,6 @@ func TestValidateRemoteFlakeRefAcceptsThePinnedCatalogRef(t *testing.T) {
 	}
 }
 
-// TestValidateRemoteFlakeRefRefusesARelativeTargetWithTheFix: a relative target
-// resolves against a checkout a provisioned host does not have, so the refusal
-// has to name the reference to write instead. The fix is quoted in full, so an
-// operator is not left translating a Nix error from a machine they cannot log in
-// to.
 func TestValidateRemoteFlakeRefRefusesARelativeTargetWithTheFix(t *testing.T) {
 	t.Parallel()
 	err := domain.ValidateRemoteFlakeRef(".#fleet")
@@ -218,9 +192,6 @@ func TestValidateRemoteFlakeRefRefusesARelativeTargetWithTheFix(t *testing.T) {
 	}
 }
 
-// TestValidateRemoteFlakeRefRefusesAnImpreciseRevision: a short or overlong pin
-// is not a commit id, so a deploy could not record what it activated. The
-// refusal names the length it expected.
 func TestValidateRemoteFlakeRefRefusesAnImpreciseRevision(t *testing.T) {
 	t.Parallel()
 	const rev = "704777b201e001fa6883426bd1205f1f18494f75"
@@ -250,11 +221,6 @@ func TestValidateRemoteFlakeRefRefusesAnImpreciseRevision(t *testing.T) {
 	}
 }
 
-// TestValidateRemoteFlakeRefRefusesAFragment: activation is always
-// scripts/bootstrap.sh with the fleet profile, which appends its own fragments,
-// and `nix flake metadata` refuses a reference that carries one ("unexpected
-// fragment"). A catalog fragment -- even on an otherwise pinned, fetchable ref --
-// is refused here, so no fragment can ever reach the host's revision resolution.
 func TestValidateRemoteFlakeRefRefusesAFragment(t *testing.T) {
 	t.Parallel()
 	fragmented := []string{
@@ -277,9 +243,6 @@ func TestValidateRemoteFlakeRefRefusesAFragment(t *testing.T) {
 	}
 }
 
-// TestValidateRemoteFlakeRefRefusesAFloatingBranch: a branch or `HEAD` moves, so
-// the revision the host built would depend on when the deploy ran. The catalog
-// pin is what makes the record and the build agree.
 func TestValidateRemoteFlakeRefRefusesAFloatingBranch(t *testing.T) {
 	t.Parallel()
 	floating := []string{

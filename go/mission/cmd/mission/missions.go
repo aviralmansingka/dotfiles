@@ -4,9 +4,6 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-// create writes one new mission record. It owns the policy: the definition is
-// normalized and validated, the repository must be registered, and the record
-// is stamped here. The store writes the bytes and refuses an existing mission.
 func (s *App) create(m mission.Mission) (mission.Record, error) {
 	var rec mission.Record
 	mission.NormalizeMission(&m)

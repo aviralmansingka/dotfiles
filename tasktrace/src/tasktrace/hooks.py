@@ -1,13 +1,3 @@
-"""The nine collector hook entry points.
-
-AeroSpace can run commands on nine different surfaces.  Each one maps to one
-`tasktrace hook <entry>` invocation; eight of them call `exec-and-forget`, and
-`exec-on-workspace-change` (the one surface that takes a raw process vector
-instead of AeroSpace commands) calls the same hook through `/bin/sh`.
-
-`tasktrace hooks` prints the table, so the paste lines never drift from the code.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -56,7 +46,6 @@ class Hook:
             detail["prev_ws"] = prev
         if label:
             detail["label"] = label
-        # The window title is what the task stitcher reads its project root from.
         if title:
             detail["title"] = title
         return build(

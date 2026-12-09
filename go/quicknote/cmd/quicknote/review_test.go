@@ -40,7 +40,6 @@ func TestQueueOldestFirstAndSnoozeFilter(t *testing.T) {
 	old := seedCapture(t, vault, "Buy oat milk", "")
 	time.Sleep(10 * time.Millisecond)
 	fresh := seedCapture(t, vault, "Call the dentist", "")
-	// A note snoozed into the future stays out of the queue.
 	if err := snooze(old.Path, time.Now().AddDate(0, 0, 3)); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +50,6 @@ func TestQueueOldestFirstAndSnoozeFilter(t *testing.T) {
 	if len(got) != 1 || got[0].Path != fresh.Path {
 		t.Fatalf("queue = %v, want only the fresh capture", paths(got))
 	}
-	// Its day arrives: the note is due again, and oldest first puts it back on top.
 	got, err = queue(vault, time.Now().AddDate(0, 0, 4))
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +76,6 @@ func TestSnoozeWritesFrontmatterOnce(t *testing.T) {
 	if !strings.Contains(string(data), "review_due: 2026-12-02") {
 		t.Errorf("second snooze did not win:\n%s", data)
 	}
-	// The rest of the note is untouched.
 	if !strings.Contains(string(data), "tags: [fleeting]") {
 		t.Errorf("frontmatter damaged:\n%s", data)
 	}

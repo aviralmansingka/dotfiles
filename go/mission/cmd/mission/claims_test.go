@@ -140,7 +140,6 @@ func TestMissionsKeepPerWorktreeWorkspaces(t *testing.T) {
 	other.Cwd = second.State.Runtime.Cwd
 	other.SessionID = "second-session"
 	other.SessionFile = filepath.Join(t.TempDir(), "pi.jsonl")
-	// Each mission worktree owns its own session seat.
 	other.Workspace = "mission-workspace"
 	other.Pane = "mission-workspace:p1"
 	piHeader(t, other)
@@ -156,8 +155,6 @@ func TestMissionsKeepPerWorktreeWorkspaces(t *testing.T) {
 	if r.State.Runtime.Workspace == second.State.Runtime.Workspace {
 		t.Fatal("missions share a worktree workspace")
 	}
-	// Missions bound before the worktree-workspace change still share the
-	// repository's primary workspace; a later attach must not refuse them.
 	m.Slug = "legacy-mission"
 	legacy, e := s.create(m)
 	must(t, e)

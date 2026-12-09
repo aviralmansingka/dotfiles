@@ -12,11 +12,9 @@ import (
 )
 
 var createRequest = domain.CreateHostRequest{
-	Provider: "aws", Name: "canary-01", Profile: "rex", Region: "ap-south-1", Size: "standard",
+	Provider: "aws", Name: "canary-01", Profile: "rex", Region: "us-east-1", Size: "standard",
 }
 
-// TestAuthorizeAcceptsOnlyIssuedDigests covers acceptance criterion 1 at the use
-// case layer: only a known, unrevoked digest resolves to a principal.
 func TestAuthorizeAcceptsOnlyIssuedDigests(t *testing.T) {
 	t.Parallel()
 	harness := fakes.NewHarness(t)
@@ -51,9 +49,6 @@ func TestAuthorizeAcceptsOnlyIssuedDigests(t *testing.T) {
 	}
 }
 
-// TestFailedStartReleasesTheReservation proves a rejected workflow start does not
-// wedge the Idempotency-Key: the reservation is released, the host is marked
-// failed, no workflow was started, and a retry with the same key is accepted.
 func TestFailedStartReleasesTheReservation(t *testing.T) {
 	t.Parallel()
 	harness := fakes.NewHarness(t)
@@ -94,8 +89,6 @@ func TestFailedStartReleasesTheReservation(t *testing.T) {
 	}
 }
 
-// TestRepeatedDeleteReusesOneJob keeps teardown idempotent: two DELETE requests
-// produce one deletion job.
 func TestRepeatedDeleteReusesOneJob(t *testing.T) {
 	t.Parallel()
 	harness := fakes.NewHarness(t)
@@ -128,7 +121,6 @@ func TestRepeatedDeleteReusesOneJob(t *testing.T) {
 		t.Fatalf("host state = %q, want %q", host.State, domain.HostStateDeleting)
 	}
 
-	// Another client cannot see or delete the host.
 	other := ports.Principal{ClientID: "other-client"}
 	if _, err := harness.Service.DeleteHost(ctx, other, accepted.HostID); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("cross-client delete = %v, want ErrNotFound", err)
@@ -138,7 +130,6 @@ func TestRepeatedDeleteReusesOneJob(t *testing.T) {
 	}
 }
 
-// TestListHostsIsOwnerScopedAndNewestFirst covers inventory reads.
 func TestListHostsIsOwnerScopedAndNewestFirst(t *testing.T) {
 	t.Parallel()
 	harness := fakes.NewHarness(t)
@@ -149,7 +140,7 @@ func TestListHostsIsOwnerScopedAndNewestFirst(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateHost: %v", err)
 	}
-	harness.Clock.Advance(60_000_000_000) // one minute
+	harness.Clock.Advance(60_000_000_000)
 	later := createRequest
 	later.Name = "canary-02"
 	second, err := harness.Service.CreateHost(ctx, owner, "idem-key-0002", later)

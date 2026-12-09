@@ -1,9 +1,6 @@
 package sqlitebus
 
-// migrations are forward-only. Index i holds the statements that move the
-// store from schema version i to i+1. Never edit a shipped entry; append one.
 var migrations = []string{
-	// 1: channels, actors, messages, labels, mentions, inbox, follows, read positions.
 	`
 CREATE TABLE actors (
 	id         TEXT PRIMARY KEY,
@@ -95,8 +92,6 @@ CREATE TABLE heartbeats (
 `,
 }
 
-// schemaVersionTable is created outside the migration list, so its own shape
-// never needs a migration.
 const schemaVersionTable = `
 CREATE TABLE IF NOT EXISTS schema_version (
 	version    INTEGER PRIMARY KEY,

@@ -1,46 +1,5 @@
 #!/usr/bin/env bash
 # Paths: zsh/** nix/modules/core/default.nix
-# zsh layer checks (CI surface: tracked shell dotfile contracts).
-#
-# Checks (PRs #13/#20/#21/#26, mission zsh-to-nix S01/S02):
-#   zsh-syntax     : zsh -n over every tracked zsh/ file.
-#   env-owner      : no tracked zsh file assigns PATH; the profile owns it.
-#   zshenv-path    : a non-login, non-interactive zsh (only .zshenv sourced)
-#                    resolves cargo, starship, uv, zoxide, direnv from their
-#                    canonical home bin dirs, prepended on PATH (#13/#20).
-#   zshenv-exit0   : sourcing .zshenv alone exits 0 and never needs .zshrc.
-#   term-rc        : .zshrc exports TERM=xterm-256color - never xterm-ghostty -
-#                    for interactive and non-interactive sourcing outside
-#                    tmux (#21); inside tmux ($TMUX set) TERM is left alone
-#                    (tmux-256color survives - the B23 guard).
-#   term-env       : .zshenv leaves TERM alone and never sets xterm-ghostty.
-#   term-content   : no tracked zsh file references xterm-ghostty as a TERM
-#                    value (#21).
-#   dead-config    : no tracked zsh file carries a block for a tool this fleet
-#                    does not have (nvm, the oh-my-zsh curl installer, the
-#                    google-cloud-sdk).
-#   alias-targets  : every programs.zsh.shellAliases target resolves in a stub
-#                    PATH, is a repo file, or sits on the host-only allowlist
-#                    (#26).
-#   profile-owner  : starship, zoxide, direnv and fzf are home-manager program
-#                    modules, and no tracked zsh file evals a tool init.
-#   guard-behavior : .zshrc sourced with those tools absent exits 0 with
-#                    clean stderr.
-#   idempotent     : sourcing .zshenv + .zshrc twice adds no duplicate PATH
-#                    entries and keeps the PATH value stable.
-#
-# Dual-mode pattern (PR #293 rule):
-#   default : a missing zsh prints SKIP with a message and does not fail.
-#   STRICT=1: a missing zsh FAILs. Use this mode in CI.
-#
-# Every check prints PASS/FAIL/SKIP with file and reason, plus timing.
-# Deterministic: fake homes under mktemp, controlled env via `env -i`,
-# stub binaries, no network (a stub curl shadows the real one inside the
-# sandbox), no $HOME mutation, no sleeps.
-#
-# SELFTEST=1 reruns every check against mutated copies of zsh/ (bad TERM,
-# dropped guard, ...) and FAILs unless each mutation trips its check. This
-# proves the checks catch their regressions.
 
 set -uo pipefail
 
@@ -49,13 +8,7 @@ SELFTEST="${SELFTEST:-0}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 ZSH_SRC="${ZSH_SRC:-$REPO_ROOT/zsh}"
-# Aliases whose targets live in home checkouts outside this repo:
-# (none currently — dvim was removed with the dead-code cleanup)
 HOST_ONLY_ALIASES=""
-# The aliases and the tool hooks moved out of the shell text: zsh/.zshrc keeps
-# only what has no declarative form (mission zsh-to-nix S02). These checks read
-# the module that owns them. SHARED_NIX_FILE is overridable so the selftest can
-# point them at a mutated copy.
 SHARED_NIX_FILE="${SHARED_NIX_FILE:-$REPO_ROOT/nix/modules/core/default.nix}"
 
 PASS_COUNT=0
@@ -65,8 +18,6 @@ SKIP_COUNT=0
 now_ms() {
     local t
     t="$(date +%s%N 2>/dev/null || true)"
-    # GNU date: seconds+nanoseconds -> divide to ms.
-    # BSD date (macOS): no %N, output ends in N or is empty -> seconds -> ms.
     case "$t" in
         *N|'') t="$(( $(date +%s) * 1000 ))" ;;
         *) t="$(( t / 1000000 ))" ;;
@@ -75,7 +26,6 @@ now_ms() {
 }
 
 report() {
-    # $1 status  $2 check name  $3 file  $4 reason  $5 ms
     printf '%s %-16s %s | %s (%s ms)\n' "$1" "$2" "$3" "$4" "$5"
     case "$1" in
         PASS) PASS_COUNT=$((PASS_COUNT + 1)) ;;
@@ -102,19 +52,10 @@ if [ -z "$ZSH_BIN" ]; then
     exit $?
 fi
 
-# ---------------------------------------------------------------------------
-# Sandbox helpers: fake homes under mktemp, never $HOME.
-# mk_home sets the global SB_HOME (no command substitution, so the cleanup
-# trap keeps track of every home it makes).
-# ---------------------------------------------------------------------------
-
-# Registry file for fake homes: subshells (selftest) inherit the path and
-# append to it, so the cleanup trap removes every home, subshell or not.
 SANDBOX_REGISTRY="$(mktemp "${TMPDIR:-/tmp}/zsh-test-registry.XXXXXX")"
 
 cleanup() {
     if [ -s "$SANDBOX_REGISTRY" ]; then
-        # One mktemp dir per line; this run owns the whole registry.
         while IFS= read -r d; do
             [ -n "$d" ] && rm -rf -- "$d" 2>/dev/null
         done < "$SANDBOX_REGISTRY"
@@ -129,7 +70,6 @@ register_home() {
 }
 
 stub_bin() {
-    # $1 dir  $2.. names: create executable no-op stubs.
     local dir=$1 name
     shift
     mkdir -p "$dir"
@@ -140,17 +80,12 @@ stub_bin() {
 }
 
 mk_home() {
-    # $1 src zsh dir  $2 mode: zshenv-only | rc-tools | rc-notools | rc-alias
-    # Sets SB_HOME to the fake home path.
     local src=$1 mode=$2 h
     h="$(mktemp -d "${TMPDIR:-/tmp}/zsh-test-home.XXXXXX")"
     register_home "$h"
     cp "$src/.zshenv" "$h/.zshenv" 2>/dev/null || true
     case $mode in
         zshenv-only)
-            # Only .zshenv: proves a zsh -c never needs .zshrc. The PATH and the
-            # environment come from the Nix-generated hm-session-vars.sh, so the
-            # sandbox carries a stand-in for it: the guarded source branch.
             stub_bin "$h/.cargo/bin" cargo
             stub_bin "$h/.local/bin" starship uv zoxide direnv
             mkdir -p "$h/.nix-profile/etc/profile.d"
@@ -161,11 +96,8 @@ HSV
             ;;
         rc-*)
             cp "$src/.zshrc" "$h/.zshrc" 2>/dev/null || true
-            # oh-my-zsh stub: the install branch and omz sourcing stay offline.
             mkdir -p "$h/.oh-my-zsh"
             : > "$h/.oh-my-zsh/oh-my-zsh.sh"
-            # Stub curl shadows the real one: an accidental network fetch in
-            # the sandbox fails fast instead of going online.
             stub_bin "$h/.local/bin" curl
             case $mode in
                 rc-tools)   stub_bin "$h/.local/bin" starship zoxide direnv uv ;;
@@ -179,29 +111,19 @@ HSV
 }
 
 runzsh() {
-    # $1 fake home  $2 TERM for the sandbox  remaining args: zsh args.
-    # The fake home's bin comes from the caller now, not from .zshrc: the
-    # profile owns PATH and the sandbox has no profile.
     local h=$1 term=$2
     shift 2
     env -i HOME="$h" PATH="$h/.local/bin:/usr/bin:/bin" TERM="$term" "$ZSH_BIN" "$@"
 }
 
 runzsh_tmux() {
-    # Same as runzsh, but simulates a shell inside a tmux pane: $TMUX is
-    # set, so .zshrc must leave TERM exactly as tmux provided it (B23).
     local h=$1 term=$2
     shift 2
     env -i HOME="$h" PATH="$h/.local/bin:/usr/bin:/bin" TERM="$term" \
         TMUX="/tmp/tmux-0/default,12345,0" "$ZSH_BIN" "$@"
 }
 
-# ---------------------------------------------------------------------------
-# Checks. Each takes the zsh dir under test and returns non-zero on failure.
-# ---------------------------------------------------------------------------
-
 zsh_names() {
-    # File names (relative to the zsh dir), sorted. git first, find fallback.
     local names
     names="$(git -C "$REPO_ROOT" ls-files -- zsh/ 2>/dev/null | sed 's|^zsh/||' | sort)"
     if [ -z "$names" ]; then
@@ -243,15 +165,11 @@ check_zshenv_path() {
     else
         report PASS zshenv-path "zsh/.zshenv" "zsh -c with only .zshenv sources hm-session-vars.sh, so EDITOR and the home bins are present (#13/#20)" "$(( $(now_ms) - t0 ))"
     fi
-    # With no profile on the host the guarded source is skipped and the shell
-    # still starts clean: PATH is exactly what the caller passed in.
     local bare
     bare="$(mktemp -d "${TMPDIR:-/tmp}/zsh-test-home.XXXXXX")"
     register_home "$bare"
     cp "$src/.zshenv" "$bare/.zshenv" 2>/dev/null || true
     t0="$(now_ms)"
-    # Compare before and after: the host's own /etc/zshenv may rewrite PATH
-    # (nix-darwin does), so the contract is "unchanged", not a literal value.
     out="$(runzsh "$bare" xterm-256color -c '
         before=$PATH
         . $HOME/.zshenv
@@ -266,9 +184,6 @@ check_zshenv_path() {
     return $rc
 }
 
-# The environment belongs to the flake now: nix/modules/core/default.nix
-# declares home.sessionPath and home.sessionVariables. A tracked zsh file that
-# assigns PATH again silently overrides the profile, so it is a hard failure.
 check_env_owner() {
     local src=$1 rc=0 t0 f hits
     while IFS= read -r f; do
@@ -290,7 +205,6 @@ check_zshenv_exit0() {
     h="$(mktemp -d "${TMPDIR:-/tmp}/zsh-test-home.XXXXXX")"
     register_home "$h"
     cp "$src/.zshenv" "$h/.zshenv" 2>/dev/null || true
-    # No .zshrc in the fake home: sourcing must not need it.
     t0="$(now_ms)"
     if runzsh "$h" xterm-256color -c '. $HOME/.zshenv' >/dev/null 2>&1 \
         && runzsh "$h" xterm-256color -c 'true' >/dev/null 2>&1 \
@@ -323,8 +237,6 @@ check_term_rc() {
         report FAIL term-rc "zsh/.zshrc" "interactive TERM is '$v', must be xterm-256color (#21)" "$(( $(now_ms) - t0 ))"
         rc=1
     fi
-    # Inside a tmux pane ($TMUX set) the export must be skipped: tmux sets
-    # tmux-256color there and a .zshrc override breaks the pane contract.
     t0="$(now_ms)"
     v="$(runzsh_tmux "$h" tmux-256color -i -c 'print -r -- $TERM' </dev/null 2>/dev/null)"
     if [ "$v" = "tmux-256color" ]; then
@@ -376,10 +288,6 @@ check_term_content() {
 }
 
 alias_pairs_from_module() {
-    # Every `name = "value";` line inside `shellAliases = { ... }` in the shared
-    # module, printed as `name=value`. A line the reader cannot read is printed
-    # as `UNPARSED:<line>` so the caller fails loudly instead of skipping an
-    # alias silently.
     local line t name value in_block=0
     while IFS= read -r line; do
         if [ "$in_block" = 0 ]; then
@@ -390,8 +298,6 @@ alias_pairs_from_module() {
         t="${line#"${line%%[![:space:]]*}"}"
         [ -z "$t" ] && continue
         case $t in \#*) continue ;; esac
-        # Kept bash-3.2-safe: no quoting inside the pattern (the guard is a
-        # tracked-shell contract, and macOS /bin/bash is 3.2).
         if [[ $t =~ ^([A-Za-z0-9_.-]+)[[:space:]]+=[[:space:]]+(.*)\;$ ]]; then
             name="${BASH_REMATCH[1]}"
             value="${BASH_REMATCH[2]}"
@@ -405,9 +311,6 @@ alias_pairs_from_module() {
 }
 
 check_alias_targets() {
-    # The repo's own aliases live in programs.zsh.shellAliases now (S02), so the
-    # source of truth is the module, not .zshrc. Home Manager writes them as
-    # `alias -- name='value'` at the end of the generated rc.
     local src=$1 rc=0 t0 h pair name value word rest
     local -a pairs=()
     mk_home "$src" rc-alias
@@ -442,9 +345,6 @@ check_alias_targets() {
                     rc=1
                 fi ;;
             *)
-                # The binary must resolve in the stub PATH. The stub dir is
-                # prepended inside the shell: no tracked zsh file manages PATH
-                # (the profile does), and a host's global rc may rebuild it.
                 if runzsh "$h" xterm-256color -c \
                     'PATH=$HOME/.local/bin:$PATH; command -v -- $1' \
                     zsh "$word" >/dev/null 2>&1; then
@@ -459,10 +359,6 @@ check_alias_targets() {
 }
 
 check_dead_config() {
-    # Blocks for tools this fleet does not have. Each one used to sit in the
-    # tracked .zshrc: ~/.nvm never existed, the oh-my-zsh curl installer ran on
-    # every shell start on a machine without ~/.oh-my-zsh, and no host has the
-    # Google Cloud SDK (mission zsh-to-nix S02).
     local src=$1 rc=0 t0 f hits
     while IFS= read -r f; do
         [ -n "$f" ] || continue
@@ -479,10 +375,6 @@ check_dead_config() {
 }
 
 check_profile_owner() {
-    # S02: the three eval-based tool hooks and the fzf default command are
-    # home-manager program modules, and the aliases are shellAliases. A tracked
-    # zsh file must not eval a tool init again - that would double-init the tool
-    # or shadow the module.
     local src=$1 rc=0 t0 f hits missing="" marker
     t0="$(now_ms)"
     for marker in \
@@ -557,26 +449,17 @@ check_idempotent() {
     return $rc
 }
 
-# ---------------------------------------------------------------------------
-# Main run.
-# ---------------------------------------------------------------------------
-
 ALL_CHECKS="check_syntax check_env_owner check_zshenv_path check_zshenv_exit0 check_term_rc check_term_env check_term_content check_dead_config check_alias_targets check_profile_owner check_guard_behavior check_idempotent"
 
 for chk in $ALL_CHECKS; do
     "$chk" "$ZSH_SRC" || true
 done
 
-# ---------------------------------------------------------------------------
-# Selftest: each mutation must trip its check; the pristine tree must pass.
-# Every mutation stays offline and deterministic (sed, printf).
-# ---------------------------------------------------------------------------
-
 if [ "$SELFTEST" = "1" ]; then
-    mut_sed() { # $1 file  $2 sed expr (portable in-place via .bak)
+    mut_sed() {
         sed -i.bak "$2" "$1" && rm -f "$1.bak"
     }
-    st_run() { # $1 check fn  $2 label  $3 mutation shell snippet
+    st_run() {
         local chk=$1 label=$2 mut=$3 tmp caught=1
         tmp="$(mktemp -d "${TMPDIR:-/tmp}/zsh-test-mut.XXXXXX")"
         register_home "$tmp"
@@ -592,7 +475,7 @@ if [ "$SELFTEST" = "1" ]; then
             report FAIL "selftest-$label" "zsh/*" "mutation NOT caught by $chk" 0
         fi
     }
-    st_run_nix() { # $1 check fn  $2 label  $3 mutation snippet (cwd: temp nix/ copy)
+    st_run_nix() {
         local chk=$1 label=$2 mut=$3 tmp caught=1
         tmp="$(mktemp -d "${TMPDIR:-/tmp}/zsh-test-mut.XXXXXX")"
         register_home "$tmp"
@@ -609,7 +492,7 @@ if [ "$SELFTEST" = "1" ]; then
             report FAIL "selftest-$label" "nix/modules/core/default.nix" "mutation NOT caught by $chk" 0
         fi
     }
-    st_pristine() { # every check must pass on the pristine tree
+    st_pristine() {
         local chk ok=1
         for chk in $ALL_CHECKS; do
             if ! ( "$chk" "$ZSH_SRC" ) >/dev/null 2>&1; then
@@ -635,12 +518,8 @@ if [ "$SELFTEST" = "1" ]; then
     st_run check_term_content   term-content "mut_sed .zshrc 's|export TERM=\"xterm-256color\"|export TERM=\"xterm-ghostty\"|'"
     st_run_nix check_alias_targets alias-target "mut_sed shared.nix \"s|gh dash|gh-dash-missing|\""
     st_run check_dead_config    nvm-block    "printf 'export NVM_DIR=\"\$HOME/.nvm\"\\n' >> .zshrc"
-    # The module owns the aliases and the tool hooks now, so st_run_nix mutates
-    # a copy of it: dropping a program module or an alias must trip its check.
     st_run_nix check_profile_owner hook-drop  "mut_sed shared.nix 's|programs.zoxide.enable = true;||'"
     st_run check_guard_behavior guard-drop   "printf 'st4rship init zsh\\n' >> .zshrc"
-    # Without typeset -U a PATH assignment in the shell files duplicates on a
-    # re-source; that is the guarantee the check defends.
     st_run check_idempotent     dup-path     "mut_sed .zshenv '/^typeset -U path PATH$/d'; printf 'PATH=\"/tmp/dup:\$PATH\"\n' >> .zshrc"
 fi
 

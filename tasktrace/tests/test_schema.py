@@ -1,5 +1,3 @@
-"""Schema: the one event shape every emitter must produce."""
-
 from __future__ import annotations
 
 import json

@@ -42,9 +42,6 @@ func (s *App) open(h, stepID, runID string, run bool) (openView, error) {
 		return out, e
 	}
 	if v.State == claimLive && a.Seat != nil && a.Seat.Mux == "rex" && a.Seat.Block != "" {
-		// Focus the block, not the recorded window: rex moves blocks between
-		// windows and windows between sessions, and the block id is the one id
-		// that stays true.
 		session, e := rexSessionOf(a.Seat)
 		if e != nil {
 			return out, e
@@ -141,10 +138,6 @@ func (s *App) vaultFile(r mission.Record, rel string) string {
 	return p
 }
 
-// rexSessionOf is the id of the rex session a seat sits in. Rex sets only
-// REX_BLOCK in a pane, and a block can move to another window or session while
-// it runs, so rex is asked which session holds the block now. A recorded or
-// REX_SESSION session is the fallback for a seat whose block is gone.
 func rexSessionOf(seat *mission.Seat) (string, error) {
 	if seat.Block != "" {
 		v, e := rexAPI("target.resolve", map[string]any{"kinds": []any{"session"}, "queries": []any{seat.Block}})

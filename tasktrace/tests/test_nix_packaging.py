@@ -1,9 +1,3 @@
-"""The hook ships from the nix profile: one path on PATH, no repo path, no `uv`.
-
-These are the packaging facts the AeroSpace config depends on. They read the
-declarative files, so they hold without a nix build or a running AeroSpace.
-"""
-
 from __future__ import annotations
 
 import tomllib
@@ -20,7 +14,6 @@ def test_the_aerospace_hook_line_is_a_bare_program_name():
     assert lines == ["on-focus-changed = ['exec-and-forget tasktrace-hook focus']"]
     assert "$HOME" not in lines[0]
     assert "/" not in lines[0].split("exec-and-forget ", 1)[1]
-    # The line still parses as one AeroSpace command list.
     assert tomllib.loads(CONFIG.read_text())["on-focus-changed"] == [
         "exec-and-forget tasktrace-hook focus"
     ]
@@ -30,7 +23,6 @@ def test_the_derivation_exists_and_names_both_programs():
     text = PKG.read_text()
     assert 'name = "tasktrace";' in text
     assert 'name = "tasktrace-hook";' in text
-    # Both names come out of one derivation, so a profile switch installs both.
     assert "symlinkJoin" in text
     assert text.count("paths = [") == 1
 
@@ -41,7 +33,6 @@ def test_the_derivation_follows_the_tb_vim_pattern():
     assert "runtimeInputs = [ python3 ]" in text
     assert "../../tasktrace" in text
     assert 'PYTHONPATH="${src}/src"' in text
-    # stdlib only: the wrapper never shells out to uv.
     assert '${uv}' not in text and "uv run --project" not in text
 
 

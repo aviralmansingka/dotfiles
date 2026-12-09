@@ -15,14 +15,10 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/testsupport/fakes"
 )
 
-// validCreateBody resolves against the offline catalog in testsupport/fakes.
-const validCreateBody = `{"provider":"aws","name":"canary-01","profile":"rex","region":"ap-south-1","size":"standard"}`
+const validCreateBody = `{"provider":"aws","name":"canary-01","profile":"rex","region":"us-east-1","size":"standard"}`
 
-// idemKey is a well-formed Idempotency-Key.
 const idemKey = "idem-key-0001"
 
-// apiUnderTest drives the real handler tree over an in-memory recorder: no
-// listener, no network, no Temporal, no cloud.
 type apiUnderTest struct {
 	t      *testing.T
 	handle http.Handler
@@ -39,7 +35,6 @@ func newAPI(t *testing.T) *apiUnderTest {
 	return &apiUnderTest{t: t, handle: server.Handler(), fakes: harness}
 }
 
-// do issues one request. An empty header value means the header is absent.
 func (a *apiUnderTest) do(method, path, authorization, idempotencyKey, body string) *httptest.ResponseRecorder {
 	a.t.Helper()
 	var reader io.Reader
@@ -86,9 +81,6 @@ func errorCode(t *testing.T, recorder *httptest.ResponseRecorder) string {
 	return code
 }
 
-// TestUnauthenticatedRequestsAreRejected covers acceptance criterion 1 through
-// the transport: no token, an unknown token, a revoked token, and a malformed
-// header are all 401 before any handler runs, on every route.
 func TestUnauthenticatedRequestsAreRejected(t *testing.T) {
 	t.Parallel()
 	routes := []struct {
@@ -129,16 +121,12 @@ func TestUnauthenticatedRequestsAreRejected(t *testing.T) {
 		}
 	}
 
-	// The same request with a valid token gets past authentication.
 	api := newAPI(t)
 	if recorder := api.authorized(http.MethodGet, "/v1/hosts", "", ""); recorder.Code != http.StatusOK {
 		t.Fatalf("authenticated list: status = %d, want 200 (body %s)", recorder.Code, recorder.Body.String())
 	}
 }
 
-// TestDuplicateCreateStartsExactlyOneJob covers acceptance criterion 2: the same
-// Idempotency-Key with the same body returns the same host_id and job_id, leaves
-// exactly one host row, one ledger reservation, and starts one workflow.
 func TestDuplicateCreateStartsExactlyOneJob(t *testing.T) {
 	t.Parallel()
 	api := newAPI(t)
@@ -198,8 +186,6 @@ func TestDuplicateCreateStartsExactlyOneJob(t *testing.T) {
 	}
 }
 
-// TestConflictingBodyUnderSameKeyIsRejected covers the required 409 case: a
-// reused Idempotency-Key with a different body is a conflict, not a second job.
 func TestConflictingBodyUnderSameKeyIsRejected(t *testing.T) {
 	t.Parallel()
 	api := newAPI(t)
@@ -234,7 +220,6 @@ func TestConflictingBodyUnderSameKeyIsRejected(t *testing.T) {
 		t.Fatalf("workflows started = %d, want exactly 1", starts)
 	}
 
-	// A different key with the same body is a different request and is accepted.
 	other := api.authorized(http.MethodPost, "/v1/hosts", "idem-key-0002", validCreateBody)
 	if other.Code != http.StatusAccepted {
 		t.Fatalf("new key: status = %d, want 202 (body %s)", other.Code, other.Body.String())
@@ -244,9 +229,6 @@ func TestConflictingBodyUnderSameKeyIsRejected(t *testing.T) {
 	}
 }
 
-// TestCreateRejectsUnknownJSONFields covers acceptance criterion 4 for
-// client-supplied commands, flake URLs, state paths, Bao paths, and scripts: the
-// create body has no field for them and the decoder refuses unknown fields.
 func TestCreateRejectsUnknownJSONFields(t *testing.T) {
 	t.Parallel()
 	smuggled := []struct {
@@ -284,8 +266,6 @@ func TestCreateRejectsUnknownJSONFields(t *testing.T) {
 	}
 }
 
-// quoteValue renders a JSON value for a test body: already-JSON values pass
-// through, everything else is a JSON string.
 func quoteValue(value string) string {
 	if strings.HasPrefix(value, `"`) || strings.HasPrefix(value, "{") || strings.HasPrefix(value, "[") {
 		return value
@@ -297,10 +277,6 @@ func quoteValue(value string) string {
 	return string(encoded)
 }
 
-// TestCreateRejectsArbitraryCommandsAndPaths covers acceptance criterion 4 for
-// the accepted fields: identifiers, profile, region, and size are matched against
-// allow-lists and the approved mapping, so commands, paths, and unknown
-// provider/region/size/profile values are refused.
 func TestCreateRejectsArbitraryCommandsAndPaths(t *testing.T) {
 	t.Parallel()
 	rejected := []struct {
@@ -308,20 +284,20 @@ func TestCreateRejectsArbitraryCommandsAndPaths(t *testing.T) {
 		key   string
 		body  string
 	}{
-		{"shell metacharacters in name", idemKey, `{"provider":"aws","name":"canary; rm -rf /","profile":"rex","region":"ap-south-1","size":"standard"}`},
-		{"subshell in name", idemKey, `{"provider":"aws","name":"canary-$(id)","profile":"rex","region":"ap-south-1","size":"standard"}`},
-		{"backticks in name", idemKey, `{"provider":"aws","name":"canary-` + "`id`" + `","profile":"rex","region":"ap-south-1","size":"standard"}`},
-		{"newline in name", idemKey, `{"provider":"aws","name":"canary\nreboot","profile":"rex","region":"ap-south-1","size":"standard"}`},
-		{"path as name", idemKey, `{"provider":"aws","name":"../../etc/passwd","profile":"rex","region":"ap-south-1","size":"standard"}`},
-		{"pipe in region", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"ap-south-1|tee /etc/passwd","size":"standard"}`},
-		{"ampersand in size", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"ap-south-1","size":"standard && reboot"}`},
-		{"command as profile", idemKey, `{"provider":"aws","name":"canary-01","profile":"/bin/sh","region":"ap-south-1","size":"standard"}`},
-		{"path as size", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"ap-south-1","size":"../../etc/passwd"}`},
-		{"unknown profile mapping", idemKey, `{"provider":"aws","name":"canary-01","profile":"ubuntu","region":"ap-south-1","size":"standard"}`},
-		{"unknown region mapping", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"us-east-1","size":"standard"}`},
-		{"unknown size mapping", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"ap-south-1","size":"xlarge"}`},
-		{"unknown provider mapping", idemKey, `{"provider":"gcp","name":"canary-01","profile":"rex","region":"ap-south-1","size":"standard"}`},
-		{"empty provider", idemKey, `{"name":"canary-01","profile":"rex","region":"ap-south-1","size":"standard"}`},
+		{"shell metacharacters in name", idemKey, `{"provider":"aws","name":"canary; rm -rf /","profile":"rex","region":"us-east-1","size":"standard"}`},
+		{"subshell in name", idemKey, `{"provider":"aws","name":"canary-$(id)","profile":"rex","region":"us-east-1","size":"standard"}`},
+		{"backticks in name", idemKey, `{"provider":"aws","name":"canary-` + "`id`" + `","profile":"rex","region":"us-east-1","size":"standard"}`},
+		{"newline in name", idemKey, `{"provider":"aws","name":"canary\nreboot","profile":"rex","region":"us-east-1","size":"standard"}`},
+		{"path as name", idemKey, `{"provider":"aws","name":"../../etc/passwd","profile":"rex","region":"us-east-1","size":"standard"}`},
+		{"pipe in region", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"us-east-1|tee /etc/passwd","size":"standard"}`},
+		{"ampersand in size", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"us-east-1","size":"standard && reboot"}`},
+		{"command as profile", idemKey, `{"provider":"aws","name":"canary-01","profile":"/bin/sh","region":"us-east-1","size":"standard"}`},
+		{"path as size", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"us-east-1","size":"../../etc/passwd"}`},
+		{"unknown profile mapping", idemKey, `{"provider":"aws","name":"canary-01","profile":"ubuntu","region":"us-east-1","size":"standard"}`},
+		{"unknown region mapping", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"ap-south-1","size":"standard"}`},
+		{"unknown size mapping", idemKey, `{"provider":"aws","name":"canary-01","profile":"rex","region":"us-east-1","size":"xlarge"}`},
+		{"unknown provider mapping", idemKey, `{"provider":"gcp","name":"canary-01","profile":"rex","region":"us-east-1","size":"standard"}`},
+		{"empty provider", idemKey, `{"name":"canary-01","profile":"rex","region":"us-east-1","size":"standard"}`},
 		{"shell metacharacters in Idempotency-Key", "idem; rm -rf /", validCreateBody},
 		{"path in Idempotency-Key", "../../etc/passwd", validCreateBody},
 		{"subshell in Idempotency-Key", "idem-$(id)-0001", validCreateBody},
@@ -341,8 +317,6 @@ func TestCreateRejectsArbitraryCommandsAndPaths(t *testing.T) {
 	}
 }
 
-// TestCreateRejectsMalformedDocuments covers the decoder edges that could
-// otherwise smuggle a second object or a non-JSON body past validation.
 func TestCreateRejectsMalformedDocuments(t *testing.T) {
 	t.Parallel()
 	bodies := []string{
@@ -350,7 +324,7 @@ func TestCreateRejectsMalformedDocuments(t *testing.T) {
 		"not json",
 		validCreateBody + ` {"provider":"aws"}`,
 		`[]`,
-		`{"provider":42,"name":"canary-01","profile":"rex","region":"ap-south-1","size":"standard"}`,
+		`{"provider":42,"name":"canary-01","profile":"rex","region":"us-east-1","size":"standard"}`,
 		strings.Repeat("x", 17<<10),
 	}
 	for _, body := range bodies {
@@ -364,7 +338,6 @@ func TestCreateRejectsMalformedDocuments(t *testing.T) {
 	}
 }
 
-// TestCreateRequiresIdempotencyKey keeps the replay guarantee enforceable.
 func TestCreateRequiresIdempotencyKey(t *testing.T) {
 	t.Parallel()
 	recorder := newAPI(t).authorized(http.MethodPost, "/v1/hosts", "", validCreateBody)
@@ -373,8 +346,6 @@ func TestCreateRequiresIdempotencyKey(t *testing.T) {
 	}
 }
 
-// TestOwnershipIsEnforced makes sure one client cannot read another client's
-// host or job; a cross-client read is reported as not found, not forbidden.
 func TestOwnershipIsEnforced(t *testing.T) {
 	t.Parallel()
 	api := newAPI(t)
@@ -400,11 +371,6 @@ func TestOwnershipIsEnforced(t *testing.T) {
 	}
 }
 
-// TestTombstonedHostIsVisibleWithItsIdentifiersAndCleanupOutcomes is the operator
-// surface a teardown check depends on: after a delete, GET /v1/hosts/{id} names the
-// provider instance, the tailnet device, the tombstone, and the steps that did not
-// finish. Without those fields an operator has nothing to check against AWS,
-// Tailscale, or Bao.
 func TestTombstonedHostIsVisibleWithItsIdentifiersAndCleanupOutcomes(t *testing.T) {
 	t.Parallel()
 	api := newAPI(t)
@@ -419,7 +385,6 @@ func TestTombstonedHostIsVisibleWithItsIdentifiersAndCleanupOutcomes(t *testing.
 		t.Fatalf("create response carried no host id: %s", created.Body.String())
 	}
 
-	// The device step fails: the record must say so, and the rest must still have run.
 	if _, err := api.fakes.Store.UpdateHost(ctx, hostID, func(h *domain.Host) error {
 		h.MarkResource("i-0123456789abcdef0", "10.99.1.10", api.fakes.Clock.Now())
 		h.MarkDevice("n1234CNTRL", api.fakes.Clock.Now())
@@ -448,7 +413,6 @@ func TestTombstonedHostIsVisibleWithItsIdentifiersAndCleanupOutcomes(t *testing.
 		t.Fatalf("pending_cleanup = %v, want the device step", payload["pending_cleanup"])
 	}
 
-	// A completed teardown replaces that with a tombstone and drops the address.
 	if _, err := api.fakes.Store.UpdateHost(ctx, hostID, func(h *domain.Host) error {
 		return h.CompleteTeardown(domain.NewTombstone(
 			api.fakes.Clock.Now(), domain.CleanupSteps, nil, 2))
@@ -480,7 +444,6 @@ func TestTombstonedHostIsVisibleWithItsIdentifiersAndCleanupOutcomes(t *testing.
 		t.Fatalf("released = %v, want every step", tombstone["released"])
 	}
 
-	// A repeat delete is a read: 202 with the same job, no new operation.
 	before := api.fakes.Orchestrator.TotalStarts()
 	repeat := api.authorized(http.MethodDelete, "/v1/hosts/"+hostID, "", "")
 	if repeat.Code != http.StatusAccepted {
@@ -491,9 +454,6 @@ func TestTombstonedHostIsVisibleWithItsIdentifiersAndCleanupOutcomes(t *testing.
 	}
 }
 
-// TestHealthIsUnauthenticatedAndUnknownRoutesStillFail covers the liveness probe:
-// GET /healthz answers 200 without a token, and the catch-all still answers 404
-// so the probe cannot be mistaken for a hole in the route table.
 func TestHealthIsUnauthenticatedAndUnknownRoutesStillFail(t *testing.T) {
 	api := newAPI(t)
 
@@ -505,9 +465,6 @@ func TestHealthIsUnauthenticatedAndUnknownRoutesStillFail(t *testing.T) {
 		t.Fatalf("GET /healthz body: got %q, want {\"status\":\"ok\"}", recorder.Body.String())
 	}
 
-	// The catch-all still answers 404 for a real client, so the probe route is not
-	// a hole in the table: unknown paths keep going through the auth gate first
-	// (401 without a token) and only then reach handleNotFound.
 	unknownAnon := api.do(http.MethodGet, "/v1/nope", "", "", "")
 	if unknownAnon.Code != http.StatusUnauthorized {
 		t.Fatalf("GET /v1/nope without a token: got %d, want 401", unknownAnon.Code)

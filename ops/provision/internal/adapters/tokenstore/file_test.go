@@ -12,8 +12,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/token"
 )
 
-// plaintextToken is a stand-in client token used only inside tests. The file that
-// reaches the server must contain its digest, never the token itself.
 const plaintextToken = "offline-test-token-4f2c9a1b7e"
 
 func writeTokenFile(t *testing.T, dir, contents string, mode os.FileMode) string {
@@ -40,9 +38,6 @@ func digestFileContents(extra string) string {
 %s`, token.Digest(plaintextToken), token.Digest("offline-revoked-token"), extra)
 }
 
-// TestTokenFileStoresOnlyDigests covers the "tokens stored only as digests" half
-// of acceptance criterion 1: the store is keyed by SHA-256 digest, so the
-// plaintext token is not a lookup key, and the on-disk document holds no token.
 func TestTokenFileStoresOnlyDigests(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -87,8 +82,6 @@ func TestTokenFileStoresOnlyDigests(t *testing.T) {
 	}
 }
 
-// TestTokenFileRejectsPlaintextAndMalformedDigests proves the store refuses to
-// start on a document that would make the API an open door or a plaintext store.
 func TestTokenFileRejectsPlaintextAndMalformedDigests(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -138,8 +131,6 @@ func TestTokenFileRejectsPlaintextAndMalformedDigests(t *testing.T) {
 	}
 }
 
-// TestTokenFileRequiresOwnerOnlyMode keeps a world-readable digest file from
-// being an accepted deployment.
 func TestTokenFileRequiresOwnerOnlyMode(t *testing.T) {
 	t.Parallel()
 	path := writeTokenFile(t, t.TempDir(), digestFileContents(""), 0o644)
@@ -150,8 +141,6 @@ func TestTokenFileRequiresOwnerOnlyMode(t *testing.T) {
 	}
 }
 
-// TestLoadRequiresAPath keeps the composition root from starting with an empty
-// token source.
 func TestLoadRequiresAPath(t *testing.T) {
 	t.Parallel()
 	if _, err := tokenstore.Load(""); err == nil {

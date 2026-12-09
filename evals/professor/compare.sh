@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# evals/professor/compare.sh — run a task N times per variant, then summarize.
-#
-# Usage: evals/professor/compare.sh <task> <n> <variant-dir> [variant-dir...]
-#
-# Runs are interleaved (v1, v2, v1, v2, ...) so provider drift hits both arms
-# about equally. Runs are sequential and cost one model session each; for a
-# faster pass, dispatch each run as a parallel subagent that calls run.sh.
 
 set -uo pipefail
 

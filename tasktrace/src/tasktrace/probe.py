@@ -1,11 +1,3 @@
-"""Cheap macOS probes: focused app, workspace and keyboard idle time.
-
-Every probe is a subprocess call to a tool the machine already has
-(`aerospace`, `lsappinfo`, `ioreg`), so the hook path needs no Objective-C
-bridge, no extra dependency and no permissions prompt.  Failures are soft: a
-missing value is recorded as null, never invented.
-"""
-
 from __future__ import annotations
 
 import os
@@ -27,7 +19,6 @@ _AEROSPACE: str | None = None
 
 
 def aerospace_binary() -> str | None:
-    """Find the AeroSpace CLI even when the hook's PATH is bare."""
     global _AEROSPACE
     if _AEROSPACE is not None:
         return _AEROSPACE
@@ -55,7 +46,6 @@ def _run(argv: list[str], runner: Runner) -> str:
 
 
 def parse_lsappinfo(front: str, info: str) -> tuple[str | None, str | None]:
-    """Turn `lsappinfo front` + `lsappinfo info` output into (name, bundle id)."""
     name = None
     bundle = None
     for line in info.splitlines():
@@ -66,7 +56,6 @@ def parse_lsappinfo(front: str, info: str) -> tuple[str | None, str | None]:
         if match and bundle is None:
             bundle = match.group("bundle").strip() or None
     if name is None:
-        # `lsappinfo info <asn>` sometimes prints only the bundle keys.
         for line in front.splitlines():
             match = _NAME.match(line.strip())
             if match:
@@ -86,10 +75,6 @@ def frontmost_app(runner: Runner = subprocess.run) -> tuple[str | None, str | No
 def parse_aerospace_window(
     output: str,
 ) -> tuple[str | None, str | None, str | None, str | None]:
-    """Parse one `list-windows --focused --format` line: app|bundle|workspace|title.
-
-    A three-field line (no title) still parses; the title is then null.
-    """
     for line in output.splitlines():
         parts = line.split("|")
         if len(parts) not in (3, 4):
@@ -110,7 +95,6 @@ def parse_aerospace_workspace(output: str) -> str | None:
 
 
 def focus_context(runner: Runner = subprocess.run) -> dict[str, str | None]:
-    """Focused app, bundle, workspace and window title, AeroSpace first."""
     app, bundle, ws, title = parse_aerospace_window(
         _run(
             [aerospace_binary() or "aerospace", "list-windows", "--focused", "--format", WINDOW_FORMAT],

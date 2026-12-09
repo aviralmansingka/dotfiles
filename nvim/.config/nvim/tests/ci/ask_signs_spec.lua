@@ -1,11 +1,3 @@
--- sidekick/ask/signs.lua spec (offline): extmark set/clear pairs and the
--- spinner timer.
---
--- The extmark APIs run for real on scratch buffers (they work headless);
--- only vim.uv.new_timer is stubbed, so the spinner never arms a real timer
--- and no sleep is ever needed. tick() is reached through H.upvalue on
--- start_spinner — the real private closure, never a copy.
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
 local H = dofile(vim.fs.dirname(here) .. "/harness.lua")
@@ -21,14 +13,12 @@ local function fresh_buffer(lines)
   return buf
 end
 
---- Fetch one extmark's details by id ({} when deleted).
 local function mark_details(buf, id)
   local pos = vim.api.nvim_buf_get_extmark_by_id(buf, signs.ns, id, { details = true })
   if not pos or pos[1] == nil then
     return nil
   end
   local d = pos[3] or {}
-  -- nvim pads sign_text to two display cells; compare the real glyph.
   return {
     line = pos[1],
     details = {
@@ -44,7 +34,6 @@ H.run("ask_signs_spec", function()
 
   local buf = fresh_buffer({ "one", "two", "three", "four", "five" })
 
-  -- ── anchor + range bar set pairs ────────────────────────────────────
   local anchor = signs.create_anchor(buf, 1, "ask")
   local m = mark_details(buf, anchor)
   H.truthy(m, "anchor extmark exists after create_anchor")
@@ -65,7 +54,6 @@ H.run("ask_signs_spec", function()
   H.eq(mark_details(buf, bar[1]).details.sign_hl_group, "SidekickAskRange", "range bar uses the range highlight")
   H.eq(mark_details(buf, bar[1]).details.priority, 20, "range bar uses range priority")
 
-  -- ── mark_done rewrites the anchor sign in place ─────────────────────
   signs.mark_done(buf, { mode = "ask", extmark_id = anchor, range_extmarks = {} })
   local dm = mark_details(buf, anchor)
   H.eq(dm.details.sign_text, "?", "ask done icon replaces the spinner")
@@ -73,21 +61,17 @@ H.run("ask_signs_spec", function()
   signs.mark_done(buf, { mode = "edit", extmark_id = edit_anchor, range_extmarks = {} })
   H.eq(mark_details(buf, edit_anchor).details.sign_text, "±", "edit done icon is ±")
 
-  -- mark_done on a deleted anchor must be a no-op, not an error
   local ghost = vim.api.nvim_buf_set_extmark(buf, signs.ns, 0, 0, {})
   vim.api.nvim_buf_del_extmark(buf, signs.ns, ghost)
   signs.mark_done(buf, { mode = "ask", extmark_id = ghost, range_extmarks = {} })
 
-  -- ── clear removes exactly the entry's marks ─────────────────────────
   signs.clear(buf, { mode = "ask", extmark_id = anchor, range_extmarks = bar })
   H.eq(mark_details(buf, anchor), nil, "clear removes the anchor")
   H.eq(mark_details(buf, bar[1]), nil, "clear removes range extmarks")
   H.eq(mark_details(buf, bar[2]), nil, "clear removes the last range extmark")
   H.truthy(mark_details(buf, edit_anchor), "clear leaves other entries' marks alone")
-  -- clearing an already-cleared entry must not error
   signs.clear(buf, { mode = "ask", extmark_id = anchor, range_extmarks = bar })
 
-  -- ── spinner: fake uv timer, no real arming ──────────────────────────
   local created, starts, stops, closes = 0, 0, 0, 0
   local restore_timer = H.replace(vim.uv, "new_timer", function()
     created = created + 1
@@ -98,26 +82,25 @@ H.run("ask_signs_spec", function()
     }
   end)
 
-  signs.stop_spinner() -- no timer yet: idempotent no-op
+  signs.stop_spinner()
   H.eq(created, 0, "stop without a timer creates nothing")
 
   signs.start_spinner()
   H.eq(created, 1, "start_spinner creates one timer")
   H.eq(starts, 1, "timer armed once")
-  signs.start_spinner() -- second start while running: no new timer
+  signs.start_spinner()
   H.eq(created, 1, "start_spinner is idempotent while running")
   H.eq(starts, 1, "idempotent start does not re-arm")
 
   signs.stop_spinner()
   H.eq(stops, 1, "stop_spinner stops the timer")
   H.eq(closes, 1, "stop_spinner closes the timer")
-  signs.stop_spinner() -- second stop: idempotent
+  signs.stop_spinner()
   H.eq(stops, 1, "second stop is a no-op")
 
-  signs.start_spinner() -- restart after stop creates a fresh timer
+  signs.start_spinner()
   H.eq(created, 2, "restart after stop creates a new timer")
 
-  -- ── tick drives frames without a real timer ─────────────────────────
   local tick = H.upvalue(signs.start_spinner, "tick")
   local tbuf = fresh_buffer({ "x", "y" })
   local tanchor = signs.create_anchor(tbuf, 0, "edit")
@@ -138,21 +121,18 @@ H.run("ask_signs_spec", function()
   tick()
   H.eq(entry.spinner_frame, 3, "tick advances again")
 
-  -- no pending entries left -> tick stops the spinner itself
   entry.status = "done"
   local stops_before = stops
   tick()
   H.eq(stops, stops_before + 1, "tick stops the timer when nothing is pending")
 
-  -- ── ensure_spinner_running ──────────────────────────────────────────
   local created_before = created
-  signs.ensure_spinner_running() -- nothing pending: creates nothing
+  signs.ensure_spinner_running()
   H.eq(created, created_before, "ensure_spinner_running is a no-op with no pending entries")
   entry.status = "pending"
-  signs.ensure_spinner_running() -- pending present: arms the spinner
+  signs.ensure_spinner_running()
   H.eq(created, created_before + 1, "ensure_spinner_running starts with a pending entry")
 
-  -- leave the fake timer slot clean for the rest of the process
   entry.status = "done"
   signs.stop_spinner()
   restore_timer()

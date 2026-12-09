@@ -1,4 +1,3 @@
-# build the SLA schedule as a docx in the Mohzi Company Overview house style
 import re, pathlib
 from docx import Document
 from docx.shared import Pt, RGBColor, Twips
@@ -12,7 +11,6 @@ MD = pathlib.Path("/Users/aviral/mohzi/reference/sla-clauses/service-level-sched
 MD = MD.split("## INTERNAL")[0]
 MD = "## Standing and scope" + MD.split("## Standing and scope", 1)[1]
 
-# ---------------- low level helpers ----------------
 def run_fmt(run, size, color, bold=False, track=None, font="Inter"):
     run.font.size = Pt(size)
     run.font.bold = bold
@@ -55,12 +53,10 @@ def para_border(p, **sides):
     ppr.append(bdr)
 
 def para_text(p, parts):
-    """parts: list of (text, size, color, bold, track)"""
     for i, (txt, size, color, bold, track) in enumerate(parts):
         r = p.add_run(txt)
         run_fmt(r, size, color, bold, track)
 
-# ---------------- document shell ----------------
 doc = Document()
 sec = doc.sections[0]
 sec.page_width, sec.page_height = Twips(12240), Twips(15840)
@@ -98,7 +94,6 @@ def footer():
 
 footer()
 
-# ---------------- cover ----------------
 p = doc.add_paragraph(); para_fmt(p, before=0, after=200, line=240)
 para_text(p, [("MOHZI  \u00b7  SERVICE LEVEL SCHEDULE  \u00b7  04 COMMERCIAL", 8, TEAL, True, 40)])
 
@@ -121,7 +116,6 @@ para_text(p, [("One availability target at 99.5% for each Server", 10, NAVY, Tru
               (". One credit ladder, one cap per Server, response and restore targets by severity, "
                "and one maintenance window model.", 10, NAVY, False, None)])
 
-# ---------------- markdown blocks ----------------
 lines = MD.split("\n")
 blocks, i = [], 0
 while i < len(lines):
@@ -385,7 +379,6 @@ def fix_grid(t, widths):
     for col, w in zip(grid.findall(qn("w:gridCol")), widths):
         col.set(qn("w:w"), str(w))
 
-# ---------------- schema order normaliser ----------------
 ORDERS = {
  "pPr": ["pStyle","keepNext","keepLines","pageBreakBefore","framePr","widowControl","numPr","suppressLineNumbers",
          "pBdr","shd","tabs","suppressAutoHyphens","kinsoku","wordWrap","overflowPunct","topLinePunct","autoSpaceDE",

@@ -1,11 +1,3 @@
-# Packages that come with a stock Ubuntu 24.04 install and that a user
-# profile neither owns nor should replace. Captured on the homelab on
-# 2026-11-04 from the run that scripts/apt-accounting.py classified as base.
-#
-# The classifier fails when a manual package matches no specific rule and is
-# not listed here, so a newly installed apt package cannot hide in the base
-# bucket. Regenerate only when the host is rebuilt on purpose:
-#   scripts/apt-accounting.py --input <showmanual> --table all | awk ...
 anacron
 appstream
 apt-config-icons-hidpi

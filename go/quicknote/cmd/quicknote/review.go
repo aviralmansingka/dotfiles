@@ -16,19 +16,16 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
-// A capture is one pending fleeting note waiting to become an atomic note.
 type capture struct {
 	Path   string
 	Slug   string
 	Title  string
 	Detail []string
-	Age    time.Duration // how long the thought has waited
-	At     time.Time     // when it was captured, from the frontmatter
+	Age    time.Duration
+	At     time.Time
 	Due    string
 }
 
-// queue reads the pending captures: every fleeting note whose review_due has
-// arrived, oldest first, so nothing rots at the bottom.
 func queue(vault string, now time.Time) ([]capture, error) {
 	dir := filepath.Join(vault, "0_inbox", fleetingTag)
 	entries, err := os.ReadDir(dir)
@@ -49,12 +46,9 @@ func queue(vault string, now time.Time) ([]capture, error) {
 		if err != nil {
 			return nil, err
 		}
-		// A snoozed note stays out of the queue until its day arrives.
 		if c.Due != "" && c.Due > today {
 			continue
 		}
-		// Age comes from the capture time; an older note without one falls back
-		// to the file's own modification time.
 		captured := c.At
 		if captured.IsZero() {
 			if info, err := entry.Info(); err == nil {
@@ -70,7 +64,6 @@ func queue(vault string, now time.Time) ([]capture, error) {
 	return out, nil
 }
 
-// readCapture pulls the thought, its detail, and the snooze date out of a note.
 func readCapture(path string) (capture, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -101,8 +94,6 @@ func readCapture(path string) (capture, error) {
 	return c, nil
 }
 
-// snooze parks a capture until a later day, in the same frontmatter the
-// processing pass reads.
 func snooze(path string, until time.Time) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -133,9 +124,6 @@ func snooze(path string, until time.Time) error {
 	return os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
 }
 
-// atomicBody is the note a capture becomes: the insight in its own words, the
-// notes it points at, and the thought it came from kept as a callout so the
-// trail stays whole.
 func atomicBody(slug, title string, c capture, links []Link, now time.Time) string {
 	var quoted strings.Builder
 	fmt.Fprintf(&quoted, "> [!CAPTURE] %s", c.Title)
@@ -147,8 +135,6 @@ func atomicBody(slug, title string, c capture, links []Link, now time.Time) stri
 		"\n" + linksBlock(links) + "\n" + quoted.String() + "\n"
 }
 
-// promote writes the atomic note beside your other knowledge notes and reports
-// its path. The capture itself is retired by the caller once the editor closes.
 func promote(vault string, c capture, title string, links []Link, now time.Time) (string, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
@@ -179,7 +165,6 @@ func promote(vault string, c capture, title string, links []Link, now time.Time)
 	return path, nil
 }
 
-// editorCommand is the editor a promotion opens: yours, not a built-in.
 func editorCommand(path string) *exec.Cmd {
 	editor := os.Getenv("VISUAL")
 	if editor == "" {
@@ -197,8 +182,6 @@ type editorDoneMsg struct {
 	err     error
 }
 
-// promoteStage says which row of a promotion holds the keys: the queue, the
-// insight, or the notes that insight points at.
 type promoteStage int
 
 const (
@@ -214,9 +197,9 @@ type reviewModel struct {
 	w, h    int
 	stage   promoteStage
 	input   textinput.Model
-	claim   string // why the typed title does not read as a claim yet
-	claimOK bool   // a second Enter accepted that title
-	pending string // the insight waiting for its links
+	claim   string
+	claimOK bool
+	pending string
 	targets []linkTarget
 	cands   []linkTarget
 	pick    int
@@ -236,8 +219,6 @@ func newReview(vault string) *reviewModel {
 	return m
 }
 
-// The processing list uses the same palette and the same blur lift as the
-// capture box, so the two surfaces read as one tool.
 func (m *reviewModel) light(c color.Color) color.Color {
 	if !m.blurred {
 		return c
@@ -294,7 +275,6 @@ func (m *reviewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.problem = "editor: " + msg.err.Error()
 			return m, nil
 		}
-		// The thought now lives inside the atomic note, so the capture retires.
 		if err := os.Remove(msg.capture.Path); err != nil {
 			m.problem = err.Error()
 			return m, nil
@@ -308,8 +288,6 @@ func (m *reviewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// titleKey types the insight, and warns once when the words read as a topic
-// instead of a claim. A second Enter keeps what was typed.
 func (m *reviewModel) titleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
@@ -340,8 +318,6 @@ func (m *reviewModel) titleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// linksKey picks the notes the insight points at. Tab takes and untakes, the
-// arrows move, Enter creates the note, and Esc goes back to the words.
 func (m *reviewModel) linksKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
@@ -483,9 +459,6 @@ func (m *reviewModel) screen() string {
 		return m.linkFrame()
 	}
 	inner := clamp(m.w-8, 40, 400)
-	// The box fills the layer the action opened: head, list, and footer sit in
-	// fixed rows, and the list takes the rest, so the frame never floats in
-	// empty space.
 	rows := max(1, m.h-6)
 	head := padRight(m.paint(green, "REVIEW"), inner-6) + m.paint(muted, fmt.Sprintf("%d", len(m.items)))
 
@@ -535,7 +508,6 @@ func (m *reviewModel) footer(inner int) string {
 	return m.paint(muted, fit(strings.Join(hints, " · "), inner))
 }
 
-// prompt is the one line that turns a capture into an atomic note.
 func (m *reviewModel) prompt() string {
 	inner := clamp(m.w-8, 40, 400)
 	c, _ := m.current()
@@ -557,13 +529,8 @@ func (m *reviewModel) prompt() string {
 	return lg.NewStyle().Padding(1, 2).Render(box)
 }
 
-// linkFrame is the second half of a promotion: the notes this insight can point
-// at. Tab takes a note, Enter creates the note with what was taken, and Esc goes
-// back to the words.
 func (m *reviewModel) linkFrame() string {
 	inner := clamp(m.w-8, 40, 400)
-	// Row budget: the box holds the head, a blank, the list, a blank, the filter,
-	// and the hints, then its top and bottom border.
 	rows := max(1, m.h-7)
 	taken := make(map[string]bool, len(m.picked))
 	for _, l := range m.picked {
@@ -602,9 +569,6 @@ func (m *reviewModel) linkFrame() string {
 	return lg.NewStyle().Padding(0, 2).Render(box)
 }
 
-// runReview opens the processing pass. render prints one frame instead, which is
-// how the layout is judged without a terminal. A promoteTitle opens the frame at
-// the link picker, which is the stage the frame tests need to see.
 func runReview(vault string, render bool, width, height int, promoteTitle string) (*reviewModel, error) {
 	m := newReview(vault)
 	m.w, m.h = width, height

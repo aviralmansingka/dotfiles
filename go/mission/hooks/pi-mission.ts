@@ -1,8 +1,3 @@
-/** Optional Pi extension. Not installed by the prototype.
- * Load in the tracked foreground process:
- *   mission run dotfiles/audit-hooks S01 --agent scout -- pi -p -e /abs/pi-mission.ts "Read MISSION_BRIEF and do the assigned step"
- * The run wrapper owns completion. agent_end only records a turn boundary.
- */
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";

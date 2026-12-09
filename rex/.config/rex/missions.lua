@@ -1,16 +1,5 @@
--- Missions as an army, read from Rex.
---
--- One army session holds the commander and one captain window per mission, and
--- every mission owns a mission-<slug> session where its troopers work. Those
--- labels are the rank vocabulary, and `mission plan` keeps its only copy, so
--- nothing here spells a label itself. Each action reads live state and keeps
--- none.
-
 local terminal = "com.superlogical.terminal.shell"
 
--- plan asks the mission binary for one launch description. It is read-only: the
--- binary describes the deployment and changes nothing. An unknown mission, a
--- missing worktree or a closed record comes back as the binary's own message.
 local function plan(handle)
   local r, err = rex.exec({ "mission", "plan", handle, "--mux", "rex", "--json" })
   if r == nil then error(err, 0) end
@@ -23,8 +12,6 @@ local function plan(handle)
   return envelope.data
 end
 
--- seat finds one mission's captain seat: the session it sits in and the window
--- itself. A seat that is not there is reported, never created.
 local function seat(handle)
   local p = plan(handle)
   local list, err = rex.call("session.list", {})
@@ -42,8 +29,6 @@ local function seat(handle)
   error(("no window labeled %q in session %q"):format(p.captain_window, p.session), 0)
 end
 
--- The sitrep is the live picture of the ground: the mission desk in a window of
--- its own, so the human reads mission state without asking an agent.
 rex.action{
   name = "mission_sitrep",
   title = "Situation Report",
@@ -90,10 +75,6 @@ rex.action{
   end,
 }
 
--- picker is the deployment picker. It reads the ready missions through fzf and
--- deploys the chosen one, so the human picks from the ground, not from a list
--- an agent reprints. fzf itself is the only key surface: Enter deploys, Escape
--- exits 0, and every path that selects nothing leaves the vault and Rex alone.
 local picker = [[
 line=$(mission ready --json | jq -r '.data[] | [.handle, .title, .step.id] | @tsv' |
   fzf --header DEPLOYMENT --delimiter '\t' --with-nth 2,3 --preview 'mission show {1}' --preview-window 'down,60%') || exit 0
@@ -101,8 +82,6 @@ line=$(mission ready --json | jq -r '.data[] | [.handle, .title, .step.id] | @ts
 exec mission deploy "$(printf '%s' "$line" | cut -f1)" --mux rex
 ]]
 
--- The picker is the only key path a human needs: it reads the ground, then
--- deploys the chosen mission into army and its mission session.
 rex.action{
   name = "mission_deploy_pick",
   title = "Deploy a Mission",
@@ -121,9 +100,3 @@ rex.action{
     return { layer_id = layer.layer_id }
   end,
 }
-
--- No keys are bound here, so nothing collides with the keymap in init.lua and
--- `rex actions` still lists every mission action. Run one by name:
--- `rex do mission_sitrep`, `rex do mission_focus`, `rex do mission_standdown`,
--- `rex do mission_deploy_pick`. Actions stay next to their definitions, so a
--- bind added later cannot name an action this file has not defined.

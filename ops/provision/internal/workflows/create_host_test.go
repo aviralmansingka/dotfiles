@@ -21,8 +21,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/workflows"
 )
 
-// The offline activity doubles. Each one answers a port, so the test proves the
-// workflow's authorizing stage reaches the HostAuthorizer port and nothing else.
 type fakeProvider struct{}
 
 func (fakeProvider) CreateHost(_ context.Context, req ports.ProviderCreateRequest) (ports.ProviderResource, error) {
@@ -49,9 +47,6 @@ func (fakeDeployer) DeployProfile(_ context.Context, req ports.DeployRequest) (p
 	return ports.DeployResult{FlakeRevision: "rev-1", RexURL: "https://rex.example"}, nil
 }
 
-// fakeReadback answers the second profile step. It reports its own revision on
-// purpose: the workflow's recorded revision must come from here, not from the
-// deploy, and a test can tell the two apart only if they differ.
 type fakeReadback struct{}
 
 func (fakeReadback) ReadBackProfile(_ context.Context, req ports.ReadbackRequest) (ports.ReadbackResult, error) {
@@ -69,25 +64,19 @@ func (fakeTailnet) RemoveDevice(_ context.Context, _ ports.RemoveDeviceRequest) 
 	return nil
 }
 
-// TestCreateHostReachesAuthorizedStateThroughTheAdapterPort runs the real
-// CreateHostWorkflow against the real activity implementations, with an
-// in-process fake authorizer behind the port. The job must reach "ready", and the
-// authorizing stage must have been the step that called the port exactly once.
 func TestCreateHostReachesAuthorizedStateThroughTheAdapterPort(t *testing.T) {
 	t.Parallel()
 	store, err := jsonstore.Open(t.TempDir() + "/store.json")
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	// The API records the host before it starts the workflow, so the milestone
-	// activity has a record to update.
 	now := time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC)
 	if _, _, err := store.CreateHost(context.Background(), domain.Host{
 		ID:            "host-0001",
 		Name:          "canary-01",
 		Provider:      domain.ProviderAWS,
 		Profile:       "rex",
-		Region:        "ap-south-1",
+		Region:        "us-east-1",
 		Size:          "standard",
 		InstanceType:  "t3.medium",
 		DiskGB:        40,
@@ -146,7 +135,7 @@ func TestCreateHostReachesAuthorizedStateThroughTheAdapterPort(t *testing.T) {
 			Name:          "canary-01",
 			Provider:      string(domain.ProviderAWS),
 			Profile:       "rex",
-			Region:        "ap-south-1",
+			Region:        "us-east-1",
 			Size:          "standard",
 			InstanceType:  "t3.medium",
 			DiskGB:        40,
@@ -176,8 +165,6 @@ func TestCreateHostReachesAuthorizedStateThroughTheAdapterPort(t *testing.T) {
 		t.Fatalf("resource id = %q", status.ResourceID)
 	}
 
-	// The authorizing stage went through the adapter port: one role, one policy,
-	// one wrapped delivery for the host.
 	if roles := backend.RoleNames(); len(roles) != 1 || roles[0] != "fleet-host-host-0001" {
 		t.Fatalf("roles = %v, want the host's own role", roles)
 	}
@@ -188,7 +175,6 @@ func TestCreateHostReachesAuthorizedStateThroughTheAdapterPort(t *testing.T) {
 		t.Fatalf("bootstrap deliveries = %d, want 1", delivered)
 	}
 
-	// The durable milestone records readiness outside workflow history.
 	host, err := store.GetHost(context.Background(), "host-0001")
 	if err != nil {
 		t.Fatalf("GetHost: %v", err)
@@ -196,8 +182,6 @@ func TestCreateHostReachesAuthorizedStateThroughTheAdapterPort(t *testing.T) {
 	if host.State != domain.HostStateReady {
 		t.Fatalf("persisted host state = %q, want ready", host.State)
 	}
-	// The revision in the record is the one the readback proved, not the one the
-	// deploy reported and not anything a caller supplied.
 	if host.FlakeRevision != "rev-verified-rev-1" {
 		t.Fatalf("persisted flake revision = %q, want the readback's", host.FlakeRevision)
 	}
@@ -205,7 +189,6 @@ func TestCreateHostReachesAuthorizedStateThroughTheAdapterPort(t *testing.T) {
 		t.Fatalf("job flake revision = %q, want the readback's", status.FlakeRevision)
 	}
 
-	// The workflow result carries references only.
 	payload, err := json.Marshal(status)
 	if err != nil {
 		t.Fatalf("marshal status: %v", err)
@@ -218,9 +201,6 @@ func TestCreateHostReachesAuthorizedStateThroughTheAdapterPort(t *testing.T) {
 	}
 }
 
-// TestCreateHostFailsWhenTheAuthorizerRefuses keeps the stage load-bearing: a
-// permanently refused identity fails the job at "authorizing" with a
-// non-retryable, sanitized error, and no later stage runs.
 func TestCreateHostFailsWhenTheAuthorizerRefuses(t *testing.T) {
 	t.Parallel()
 	store, err := jsonstore.Open(t.TempDir() + "/store.json")
@@ -233,7 +213,7 @@ func TestCreateHostFailsWhenTheAuthorizerRefuses(t *testing.T) {
 		Name:          "canary-01",
 		Provider:      domain.ProviderAWS,
 		Profile:       "rex",
-		Region:        "ap-south-1",
+		Region:        "us-east-1",
 		Size:          "standard",
 		InstanceType:  "t3.medium",
 		DiskGB:        40,
@@ -248,7 +228,6 @@ func TestCreateHostFailsWhenTheAuthorizerRefuses(t *testing.T) {
 		t.Fatalf("seed host: %v", err)
 	}
 	backend := fakes.NewIdentityBackend()
-	// A role already bound to another host is a permanent refusal.
 	backend.SeedRoleClaim("fleet-host-host-0001", "host-0002")
 	logger := &fakes.Logger{}
 	authorizer, err := application.NewIdentityService(application.IdentityDeps{
@@ -289,7 +268,7 @@ func TestCreateHostFailsWhenTheAuthorizerRefuses(t *testing.T) {
 			Name:          "canary-01",
 			Provider:      string(domain.ProviderAWS),
 			Profile:       "rex",
-			Region:        "ap-south-1",
+			Region:        "us-east-1",
 			Size:          "standard",
 			InstanceType:  "t3.medium",
 			DiskGB:        40,
@@ -332,8 +311,6 @@ func TestCreateHostFailsWhenTheAuthorizerRefuses(t *testing.T) {
 
 func bootteeCount(b *fakes.Bootstrap) int { return len(b.Deliveries()) }
 
-// failingDeployer models an activation that exited non-zero: the profile did not
-// land, so nothing after the deploy may run.
 type failingDeployer struct {
 	err   error
 	calls int
@@ -344,8 +321,6 @@ func (f *failingDeployer) DeployProfile(_ context.Context, _ ports.DeployRequest
 	return ports.DeployResult{}, f.err
 }
 
-// countingReadback reports that the readback ran, which it must not after a failed
-// deploy.
 type countingReadback struct{ calls int }
 
 func (c *countingReadback) ReadBackProfile(_ context.Context, _ ports.ReadbackRequest) (ports.ReadbackResult, error) {
@@ -353,10 +328,6 @@ func (c *countingReadback) ReadBackProfile(_ context.Context, _ ports.ReadbackRe
 	return ports.ReadbackResult{FlakeRevision: "rev-never"}, nil
 }
 
-// TestCreateHostNeverReachesReadyWhenActivationFails is the property the deploy
-// stage exists for. A switch that exited non-zero fails the job at "deploying": the
-// readback never runs, the authorizing stage never runs, and the job is never
-// reported ready.
 func TestCreateHostNeverReachesReadyWhenActivationFails(t *testing.T) {
 	t.Parallel()
 	store, err := jsonstore.Open(t.TempDir() + "/store.json")
@@ -369,7 +340,7 @@ func TestCreateHostNeverReachesReadyWhenActivationFails(t *testing.T) {
 		Name:          "canary-01",
 		Provider:      domain.ProviderAWS,
 		Profile:       "rex",
-		Region:        "ap-south-1",
+		Region:        "us-east-1",
 		Size:          "standard",
 		InstanceType:  "t3.medium",
 		DiskGB:        40,
@@ -421,7 +392,7 @@ func TestCreateHostNeverReachesReadyWhenActivationFails(t *testing.T) {
 			Name:         "canary-01",
 			Provider:     string(domain.ProviderAWS),
 			Profile:      "rex",
-			Region:       "ap-south-1",
+			Region:       "us-east-1",
 			Size:         "standard",
 			InstanceType: "t3.medium",
 			DiskGB:       40,
