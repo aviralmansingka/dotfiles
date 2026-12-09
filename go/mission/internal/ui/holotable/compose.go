@@ -554,7 +554,11 @@ func (m *Model) updateCompose(msg tea.Msg) (tea.Cmd, bool) {
 	case actorsMsg:
 		if v.err == nil {
 			m.actors = v.actors
-			m.complete()
+			if m.mode == ModeJump {
+				m.refreshJump()
+			} else {
+				m.complete()
+			}
 		}
 		return nil, true
 	case editReadyMsg:
@@ -826,22 +830,33 @@ func (m *Model) errorRows(err error, w int) []string {
 // the selected candidate on the selection bar, actors with their role pill.
 func (m *Model) popup(list []string, w int, thread bool) {
 	c := m.comp
-	if c == nil || m.mode != ModeInsert || m.replying != thread || len(list) < 3 {
+	if c == nil || m.mode != ModeInsert || m.replying != thread {
 		return
 	}
-	n := min(len(c.cands), maxCands, len(list)-2)
-	first := max(0, min(c.sel-n+1, len(c.cands)-n))
-	first = min(first, c.sel)
-	rows := make([]string, 0, n)
-	inner := 0
-	for _, x := range c.cands[first : first+n] {
-		var row string
+	var rows []string
+	for _, x := range c.cands {
 		if x.actor != "" {
-			row = " " + m.badge(x.actor) + " " + m.pal.fg(m.pal.text).Render(x.actor) + " "
+			rows = append(rows, " "+m.badge(x.actor)+" "+m.pal.fg(m.pal.text).Render(x.actor)+" ")
 		} else {
-			row = " " + m.pal.fg(m.pal.muted).Render("#") + " " + m.pal.fg(m.pal.text).Render(x.path) + " "
+			rows = append(rows, " "+m.pal.fg(m.pal.muted).Render("#")+" "+m.pal.fg(m.pal.text).Render(x.path)+" ")
 		}
-		rows = append(rows, row)
+	}
+	m.listBox(list, w, rows, c.sel)
+}
+
+// listBox draws a pick list over the bottom of a pane's list: at most
+// maxCands rows scrolled to keep sel in sight, the selected one on the
+// selection bar. The completion list and the jump list share it.
+func (m *Model) listBox(list []string, w int, all []string, sel int) {
+	if len(list) < 3 || len(all) == 0 {
+		return
+	}
+	n := min(len(all), maxCands, len(list)-2)
+	first := max(0, min(sel-n+1, len(all)-n))
+	first = min(first, sel)
+	rows := all[first : first+n]
+	inner := 0
+	for _, row := range rows {
 		inner = max(inner, lg.Width(row))
 	}
 	inner = min(inner, w-4)
@@ -851,7 +866,7 @@ func (m *Model) popup(list []string, w int, thread bool) {
 	es := m.pal.fg(m.frameColor(true))
 	box := []string{es.Render("╭" + strings.Repeat("─", inner) + "╮")}
 	for i, row := range rows {
-		if first+i == c.sel {
+		if first+i == sel {
 			row = m.selected(row, inner, true)
 		} else {
 			row = fit(row, inner)

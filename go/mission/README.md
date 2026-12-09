@@ -107,6 +107,21 @@ for another acting actor. Press `?` for all keys.
   message in the main or thread pane. The sidebar marks followed channels with a star
   and lists followed threads, even when they have no unseen replies.
 
+Getting around (S05):
+
+- `ctrl+k` (or `ctrl+p`) opens a fuzzy jump over views (Inbox, Threads, Tasks), channels,
+  recent threads, and actors. Picking an actor filters the view by that author.
+  `g i`, `g t`, and `g c` go to the inbox, tasks, and the last channel.
+- `/` filters the current view with `by:ACTOR`, `label:k=v` (or `label:k`), `text:WORDS`,
+  and, in the inbox, `reason:mention|thread|channel`. The tokens go to the bus read
+  filters. `x` drops the last chip; `esc` clears the filter. Tasks keep their own tokens.
+- `ctrl+a` switches the acting profile: pick an actor, or type a profile name for a new
+  one. Unread counts, the inbox, and the sidebar header follow the switch.
+- `y` yanks the selected message id, and `y y` its `mission read ID` command, to the
+  clipboard with OSC 52.
+- The last view and channel are saved per actor in `holotable.json`, and the next start
+  opens there.
+
 New mentions of the acting actor emit BEL and an OSC 9 desktop notification. Old
 mentions at startup and self-mentions do not notify. Both signals default to on.
 Change them independently in `$MISSION_HOLOTABLE_STATE`, or
@@ -127,7 +142,9 @@ Use the full actor id as the key, for example `aviral/commander`. Restart Holota
 for config changes. Terminal support determines whether OSC 9 displays a notification.
 Its text is fixed; untrusted message text never enters a terminal control sequence.
 
-S04 acceptance tests: `cd go/mission && go test ./internal/ui/holotable -run '^TestS04'`.
+S04 and S05 acceptance tests: `cd go/mission && go test ./internal/ui/holotable -run '^TestS0[45]'`.
 Recording: `cd go/mission && vhs tapes/holotable-s04.tape`. The tape builds the real
 binary, uses a temporary bus, receives a live mention from a finite writer process,
 and waits for that process before cleanup. Output goes to gitignored `tapes/out/`.
+`tapes/holotable-s05.tape` jumps across channels, filters by label and author, switches
+to the commander profile, and yanks a command.

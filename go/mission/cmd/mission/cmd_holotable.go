@@ -68,7 +68,16 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       The task data is a prototype: only --demo has steps, from a demo
       source whose steps change on their own every
       $MISSION_DEMO_TASK_EVERY (default 20s).
-      Fold state is kept per actor in $MISSION_HOLOTABLE_STATE, else
+      ctrl+k (or ctrl+p) jumps, fuzzy, to a channel, a recent thread, an
+      actor (which filters the view by that author) or a view; gc goes to
+      the last channel. Outside tasks, / filters the view with by:ACTOR
+      label:k=v text:WORDS and, in the inbox, reason:R, through the bus
+      read filters; x drops the last chip and esc clears them. ctrl+a
+      switches the acting profile: pick an actor or type a new profile
+      name; unread counts and the inbox follow. y yanks the selected
+      message id and y y "mission read ID" to the clipboard (OSC 52).
+      Fold state, the last view and the last channel are kept per actor
+      (the next start opens there) in $MISSION_HOLOTABLE_STATE, else
       $XDG_STATE_HOME/mission/holotable.json (~/.local/state/mission/).
       --demo seeds a fresh temporary store (MISSION_BUS) and removes it on
       exit. With MISSION_DEMO_BUS=PATH (a file that does not exist yet) it

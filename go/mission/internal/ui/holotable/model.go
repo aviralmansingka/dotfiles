@@ -39,6 +39,7 @@ const (
 	ModeNormal Mode = iota
 	ModeInsert
 	ModeFilter // typing a / filter
+	ModeJump   // picking from the ctrl+k jump list or the ctrl+a profiles
 )
 
 func (m Mode) String() string {
@@ -47,6 +48,8 @@ func (m Mode) String() string {
 		return "INSERT"
 	case ModeFilter:
 		return "FILTER"
+	case ModeJump:
+		return "JUMP"
 	}
 	return "NORMAL"
 }
@@ -229,10 +232,16 @@ type Model struct {
 	// channel last opened, as saved.
 	stateLoaded bool
 	last        string
-	side        []sideRow
-	sideCur     int // selected row in side
-	opened      bool
-	view        view // the main pane's view
+	// lastView is the kind of view last opened, as saved: viewKey's name.
+	lastView string
+	// msgChips are the / filter on a message view; changing view drops them.
+	msgChips []chip
+	// jump is the open ctrl+k or ctrl+a list.
+	jump    *jumpList
+	side    []sideRow
+	sideCur int // selected row in side
+	opened  bool
+	view    view // the main pane's view
 
 	items   []item
 	loading bool
@@ -488,7 +497,7 @@ func (m *Model) saveState() tea.Cmd {
 		}
 	}
 	slices.Sort(folded)
-	st := actorState{Folded: folded, Last: m.last}
+	st := actorState{Folded: folded, Last: m.last, View: m.lastView}
 	return func() tea.Msg {
 		return savedMsg{err: saveActorState(path, actor, st)}
 	}
@@ -680,8 +689,12 @@ func (m *Model) loadItems(refresh bool) tea.Cmd {
 	m.seq++
 	ctx, s, actor, v, seq := m.ctx, m.store, m.actor, m.view, m.seq
 	unread, reason := m.inboxUnread, m.inboxReason
+	rf, portReason := msgReadFilter(m.msgChips)
 	return func() tea.Msg {
-		msg := fetchItems(ctx, s, actor, v)
+		msg := fetchFiltered(ctx, s, actor, v, portReason)
+		if msg.err == nil {
+			msg.items, msg.err = narrowItems(ctx, s, v, msg.items, rf)
+		}
 		if v.kind == entryInbox {
 			msg.items = filterInbox(msg.items, unread, reason)
 		}
@@ -691,10 +704,16 @@ func (m *Model) loadItems(refresh bool) tea.Cmd {
 }
 
 func fetchItems(ctx context.Context, s bus.Store, actor string, v view) itemsMsg {
+	return fetchFiltered(ctx, s, actor, v, "")
+}
+
+// fetchFiltered reads a view's rows; reason, for the inbox, is passed to
+// the port's inbox query.
+func fetchFiltered(ctx context.Context, s bus.Store, actor string, v view, reason string) itemsMsg {
 	out := itemsMsg{loc: v.Location()}
 	switch v.kind {
 	case entryInbox, entryThreads, entryFollowThread:
-		return fetchInbox(ctx, s, actor, v)
+		return fetchInbox(ctx, s, actor, v, reason)
 	}
 	positions, err := s.ReadPositions(ctx, actor)
 	if err != nil {
@@ -793,10 +812,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.navigating = false
 		m.remember(m.navFrom)
 	}
-	// The channel the actor opens is saved, so the next start opens it; a
-	// channel only hovered in the sidebar is not.
-	if m.opened && m.stateLoaded && m.engaged && m.view.kind == entryChannel && m.view.path != m.last {
-		m.last = m.view.path
+	// The view and channel the actor opens are saved, so the next start
+	// opens them; a view only hovered in the sidebar is not.
+	if k := viewKey(m.view); m.opened && m.stateLoaded && m.engaged && k != "" &&
+		(k != m.lastView || k == "channel" && m.view.path != m.last) {
+		m.lastView = k
+		if k == "channel" {
+			m.last = m.view.path
+		}
 		cmd = tea.Batch(cmd, m.saveState())
 	}
 	m.sync()
@@ -861,7 +884,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		for _, p := range v.state.Folded {
 			m.folded[p] = true
 		}
-		m.stateLoaded, m.last = true, v.state.Last
+		m.stateLoaded, m.last, m.lastView = true, v.state.Last, v.state.View
 		m.notifications = v.state.Notifications
 		var notify tea.Cmd
 		if m.mentionPending {
@@ -1227,6 +1250,13 @@ func (m *Model) rebuildSide() tea.Cmd {
 				}
 			}
 		}
+		// A saved inbox, threads or tasks view opens over the channel.
+		for _, v := range []view{{kind: entryInbox}, {kind: entryThreads}, {kind: entryTasks}} {
+			if m.lastView == viewKey(v) {
+				first = v
+			}
+		}
+		m.lastView = viewKey(first)
 		// It shows with focus in the sidebar, a preview: nothing is marked
 		// until enter or focus moving into the main pane.
 		m.view, m.opened, m.focus, m.engaged = first, true, PaneSidebar, false
@@ -1269,6 +1299,9 @@ func (m *Model) openView(v view) tea.Cmd {
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.mode == ModeFilter {
 		return m.filterKey(msg)
+	}
+	if m.mode == ModeJump {
+		return m.jumpKey(msg)
 	}
 	if m.mode == ModeInsert {
 		if key.Matches(msg, binding(actQuit).Binding) {
@@ -1319,6 +1352,18 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	switch act {
+	case actJump:
+		return m.startJump(false)
+	case actProfile:
+		return m.startJump(true)
+	case actYank:
+		return m.yank(false)
+	case actYankCmd:
+		return m.yank(true)
+	case actGoChannel:
+		return m.goLastChannel()
+	case actEscape:
+		return m.clearMsgFilter()
 	case actFollow:
 		return m.toggleFollow()
 	case actMarkRead, actMarkUnread, actMarkThrough:

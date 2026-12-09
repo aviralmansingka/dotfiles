@@ -38,7 +38,10 @@ type actorState struct {
 	// "m/<repo>"), in order.
 	Folded []string `json:"folded"`
 	// Last is the channel the actor last opened, which the next start opens.
-	Last          string               `json:"last,omitempty"`
+	Last string `json:"last,omitempty"`
+	// View is the kind of view last opened (inbox, threads, tasks or
+	// channel), which the next start opens.
+	View          string               `json:"view,omitempty"`
 	Notifications notificationSettings `json:"notifications,omitempty"`
 }
 
@@ -142,6 +145,9 @@ func saveActorState(path, actor string, st actorState) error {
 	entry["folded"], _ = json.Marshal(folded)
 	if st.Last != "" {
 		entry["last"], _ = json.Marshal(st.Last)
+	}
+	if st.View != "" {
+		entry["view"], _ = json.Marshal(st.View)
 	}
 	f.Actors[actor], _ = json.Marshal(entry)
 	f.Version = 1

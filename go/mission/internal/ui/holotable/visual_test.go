@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image/color"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -146,6 +147,8 @@ func TestNoPaneBackgrounds(t *testing.T) {
 		assertTransparent(t, tm, fmt.Sprintf("%v card with chips", size))
 	}
 	// The selection bar spans the pane, and the composer's fill its inside.
+	// A fresh state file: the models above saved the inbox as the last view.
+	t.Setenv(StateEnv, filepath.Join(t.TempDir(), "holotable.json"))
 	m := seeded(t, 120, 40)
 	sideW, mainW, _ := m.columns()
 	bgs := cellBgs(m.Render())

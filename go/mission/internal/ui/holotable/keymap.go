@@ -60,6 +60,11 @@ const (
 	actMarkUnread
 	actMarkThrough
 	actInboxUnread
+	actJump
+	actGoChannel
+	actProfile
+	actYank
+	actYankCmd
 	actWriteHelp // a help row for a composer key; it resolves from no key
 )
 
@@ -85,7 +90,8 @@ var Keymap = []Binding{
 	closing(bind("General", actHelp, "?", "toggle this help", "?")),
 	closing(bind("General", actBack, "q", "back: close help or thread, else quit", "q")),
 	bind("General", actQuit, "ctrl+c", "quit, from anywhere", "ctrl+c"),
-	closing(bind("General", actEscape, "esc", "close help; stop writing or filtering", "esc")),
+	closing(bind("General", actEscape, "esc", "close help; stop writing; clear the filter", "esc")),
+	bind("General", actProfile, "ctrl+a", "switch the acting profile, or type a new one", "ctrl+a"),
 	bind("General", actInsert, "i", "write in the composer; in a thread, its reply", "i"),
 	// r and R are the task actions' keys too: in the tasks view they
 	// release and reopen. The composer's keys act only while it has the
@@ -112,7 +118,11 @@ var Keymap = []Binding{
 	bind("Channels", actFold, "za", "fold or unfold the sidebar section", "z a"),
 	bind("Channels", actNextUnread, "]", "open the next channel with unread", "]"),
 	bind("Channels", actPrevUnread, "[", "open the previous channel with unread", "["),
+	bind("Views", actJump, "ctrl+k / ctrl+p", "jump to a channel, thread, actor or view", "ctrl+k", "ctrl+p"),
 	bind("Views", actGoInbox, "gi", "go to the inbox", "g i"),
+	bind("Views", actGoChannel, "gc", "go to the last channel", "g c"),
+	bind("Views", actYank, "y", "yank the selected message id (OSC 52)", "y"),
+	bind("Views", actYankCmd, "yy", "yank its mission read ID command", "y y"),
 	bind("Inbox and follows", actMarkRead, "m", "mark selected inbox entry read", "m"),
 	bind("Inbox and follows", actMarkThrough, "M", "mark all entries through selected id read", "M"),
 	bind("Inbox and follows", actMarkUnread, "u", "mark selected inbox entry unread (outside tasks)"),
@@ -120,7 +130,7 @@ var Keymap = []Binding{
 	bind("Inbox and follows", actWriteHelp, "1 / 2 / 3 / 4", "inbox: all / mention / thread / channel"),
 	bind("Inbox and follows", actFollow, "f", "follow sidebar channel or selected thread"),
 	bind("Views", actGoTasks, "gt", "go to tasks", "g t"),
-	bind("Views", actFilter, "/", "filter tasks by tokens", "/"),
+	bind("Views", actFilter, "/", "filter: by: label:k=v text: reason: (tasks: their own)", "/"),
 	bind("Views", actUnchip, "x / backspace", "remove the last filter chip", "x", "backspace"),
 	bind("Views", actGoLink, "o", "open the task's thread", "o"),
 	bind("Views", actHistoryBack, "ctrl+o", "back to the previous place (no forward: ctrl+i is tab)", "ctrl+o"),
@@ -172,7 +182,8 @@ func binding(act action) Binding {
 }
 
 // resolve maps one key press to an action, given the first key of an
-// unfinished sequence. It returns the sequence prefix to keep.
+// unfinished sequence. It returns the sequence prefix to keep: a key that
+// acts on its own and also starts a sequence, as y and y y, keeps itself.
 func resolve(pending string, msg tea.KeyPressMsg) (action, string) {
 	k := msg.String()
 	if pending != "" {
@@ -182,17 +193,18 @@ func resolve(pending string, msg tea.KeyPressMsg) (action, string) {
 			}
 		}
 	}
-	for _, b := range Keymap {
-		if key.Matches(msg, b.Binding) {
-			return b.action, ""
-		}
-	}
+	prefix := ""
 	for _, b := range Keymap {
 		for _, seq := range b.Keys() {
 			if strings.HasPrefix(seq, k+" ") {
-				return actNone, k
+				prefix = k
 			}
 		}
 	}
-	return actNone, ""
+	for _, b := range Keymap {
+		if key.Matches(msg, b.Binding) {
+			return b.action, prefix
+		}
+	}
+	return actNone, prefix
 }

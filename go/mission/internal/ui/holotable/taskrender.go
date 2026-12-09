@@ -445,7 +445,11 @@ func (m *Model) mainHeadLines(w int) []string {
 	}
 	if !(m.opened && m.view.kind == entryTasks) {
 		title, sub := m.paneHead(inner)
-		return m.headBox(w, " "+m.titleStyle(focused).Render(title), []string{" " + m.pal.fg(m.pal.muted).Render(sub)}, focused, note)
+		sections := []string{" " + m.pal.fg(m.pal.muted).Render(sub)}
+		if len(m.msgChips) > 0 {
+			sections = append(sections, m.chipsLines(m.msgChips, inner)...)
+		}
+		return m.headBox(w, " "+m.titleStyle(focused).Render(title), sections, focused, note)
 	}
 	title := m.headLine(inner, "tasks", "oldest first", focused, m.errs[srcTasks] == nil && m.tasksSrc != nil)
 	if covered {

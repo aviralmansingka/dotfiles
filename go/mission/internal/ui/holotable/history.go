@@ -64,7 +64,7 @@ func (p place) same(q place) bool {
 // sidebar cursor counts too, as it previews another view.
 func (m *Model) historyAct(act action) bool {
 	switch act {
-	case actOpen, actToggleThread, actBack, actGoInbox, actGoTasks, actNextUnread, actPrevUnread, actGoLink:
+	case actOpen, actToggleThread, actBack, actGoInbox, actGoTasks, actGoChannel, actNextUnread, actPrevUnread, actGoLink:
 		return true
 	case actDown, actUp, actTop, actBottom, actHalfDown, actHalfUp:
 		return m.focus == PaneSidebar

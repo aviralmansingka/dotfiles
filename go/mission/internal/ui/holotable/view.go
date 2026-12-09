@@ -91,7 +91,7 @@ func (m *Model) mainRows() int {
 	head := max(headRows, len(m.mainHead))
 	if m.view.kind == entryTasks {
 		rows := m.height - head
-		if m.mode == ModeFilter {
+		if m.mode == ModeFilter || m.mode == ModeJump {
 			rows -= composerRows
 		}
 		if m.taskHeadShown() {
@@ -654,6 +654,10 @@ func (m *Model) mainPane(w, h int) []string {
 	list := window(m.mainContent, m.mainVP, w, m.mainRows(), strings.Repeat(" ", w))
 	m.arrivalPill(list, len(m.arrivedMain), w)
 	switch {
+	case m.mode == ModeJump:
+		m.listBox(list, w, m.jumpRows(), m.jump.sel)
+		lines = append(lines, list...)
+		lines = append(lines, m.composerBox(w, m.filter.View(), true)...)
 	case m.mode == ModeFilter:
 		lines = append(lines, list...)
 		lines = append(lines, m.composerBox(w, m.filter.View(), true)...)
@@ -664,7 +668,7 @@ func (m *Model) mainPane(w, h int) []string {
 	default:
 		lines = append(lines, list...)
 	}
-	return lines[:h]
+	return pad(lines, w, h)
 }
 
 // threadPane is Slack's thread flyout under the shared header box, w

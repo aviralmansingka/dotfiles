@@ -16,7 +16,7 @@ func followedReply(en bus.InboxEntry, follows []bus.FollowTarget) bool {
 	return en.Reason == bus.ReasonThread || slices.Contains(follows, bus.FollowTarget{Thread: en.Message.Re})
 }
 
-func fetchInbox(ctx context.Context, s bus.Store, actor string, v view) itemsMsg {
+func fetchInbox(ctx context.Context, s bus.Store, actor string, v view, reason string) itemsMsg {
 	out := itemsMsg{loc: v.Location()}
 	if v.kind == entryFollowThread {
 		id, err := strconv.ParseInt(v.path, 10, 64)
@@ -28,7 +28,11 @@ func fetchInbox(ctx context.Context, s bus.Store, actor string, v view) itemsMsg
 		out.items, out.err = groupThreads(msgs, actor), err
 		return out
 	}
-	entries, err := s.Inbox(ctx, bus.InboxQuery{Actor: actor, UnreadOnly: v.kind == entryThreads})
+	q := bus.InboxQuery{Actor: actor, UnreadOnly: v.kind == entryThreads}
+	if v.kind == entryInbox {
+		q.Reason = reason
+	}
+	entries, err := s.Inbox(ctx, q)
 	out.err = err
 	if err != nil {
 		return out

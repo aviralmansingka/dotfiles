@@ -294,6 +294,9 @@ func (m *Model) setView(v view) {
 	if v.kind == entryTasks && m.view.kind != entryTasks {
 		m.mainCur = 0 // another view's cursor; the selected task's id wins
 	}
+	if v != m.view {
+		m.msgChips = nil // a filter belongs to the view it was set on
+	}
 	m.view = v
 	m.backTo = nil
 	m.engaged = false // a preview until the actor opens it
@@ -339,8 +342,7 @@ var filterKeys = []string{"channel", "label", "owner", "for"}
 func (m *Model) startFilter() tea.Cmd {
 	keys := filterKeys
 	if m.view.kind != entryTasks {
-		m.flash = "/ filters tasks"
-		return nil
+		keys = m.msgFilterKeys()
 	}
 	m.showMain()
 	m.mode, m.focus = ModeFilter, PaneMain
@@ -356,10 +358,13 @@ func (m *Model) filterKey(msg tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(msg, binding(actEscape).Binding):
 		m.mode = ModeNormal
 		m.filter.Blur()
-		return nil
+		return m.clearMsgFilter()
 	case msg.Code == tea.KeyEnter:
 		m.mode = ModeNormal
 		m.filter.Blur()
+		if m.view.kind != entryTasks {
+			return m.applyMsgFilter(m.filter.Value())
+		}
 		return m.applyFilter(m.filter.Value())
 	}
 	var cmd tea.Cmd
@@ -401,6 +406,10 @@ func addChip(chips []chip, c chip) []chip {
 
 // removeChip drops the view's last chip.
 func (m *Model) removeChip() tea.Cmd {
+	if m.view.kind != entryTasks && len(m.msgChips) > 0 {
+		m.msgChips = m.msgChips[:len(m.msgChips)-1]
+		return m.loadItems(false)
+	}
 	if m.view.kind != entryTasks || len(m.taskChips) == 0 {
 		return nil
 	}
