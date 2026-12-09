@@ -1,13 +1,7 @@
 import { missionContinues } from "./core.mjs";
 
-// The mission panel's pure part: it turns one CLI record into rows and keys.
-// No TUI and no CLI call lives here, so the suite tests it directly.
-
-/** The widest row label decides the label column: "Attempt" and "Blocker"
- *  are 7 columns. The panel adds one space before the value. */
 export const LABEL_COLUMN = 7;
 
-/** The key row, in display order. `esc` and `q` both close the panel. */
 export const PANEL_KEYS = [
   { key: "a", action: "accept", label: "accept" },
   { key: "v", action: "revise", label: "revise" },
@@ -17,7 +11,6 @@ export const PANEL_KEYS = [
   { key: "esc", action: "close", label: "close" },
 ];
 
-/** Step states the CLI writes, in human words. */
 const STEP_LABELS = {
   pending: "pending",
   running: "in progress",
@@ -27,7 +20,6 @@ const STEP_LABELS = {
   needs_changes: "needs changes",
 };
 
-/** Review states the CLI writes, in human words. */
 const REVIEW_LABELS = {
   pending: "waiting",
   accepted: "accepted",
@@ -36,7 +28,6 @@ const REVIEW_LABELS = {
 
 const ATTEMPT_LABELS = { running: "running", reported: "reported", succeeded: "succeeded", failed: "failed" };
 
-/** A mission status decides the header color. */
 const STATUS_TONES = {
   ready: "accent",
   running: "accent",
@@ -48,12 +39,10 @@ const STATUS_TONES = {
 
 const words = (map, value) => map[value] || String(value || "").replaceAll("_", " ");
 
-/** Map one key press to its action. Unknown keys have no action. */
 export function actionForKey(key) {
   return PANEL_KEYS.find(entry => entry.key === key)?.action;
 }
 
-/** Why an action cannot run now, or undefined when it can. */
 export function actionBlockReason(action, record) {
   const state = record?.state;
   if (action === "close") return undefined;
@@ -77,7 +66,6 @@ export function actionBlockReason(action, record) {
   return "unknown action";
 }
 
-/** Every key with its current state. A disabled key stays visible and dimmed. */
 export function panelActions(record) {
   return PANEL_KEYS.map(entry => {
     const reason = actionBlockReason(entry.action, record);
@@ -85,14 +73,12 @@ export function panelActions(record) {
   });
 }
 
-/** "attempt-1a2b3c…" as "attempt-1a2b": the panel names the attempt, not its hash. */
 export function shortAttempt(id) {
   const text = String(id || "");
   const suffix = text.replace(/^attempt-/, "");
   return suffix.length > 4 ? "attempt-" + suffix.slice(0, 4) : text;
 }
 
-/** A compact duration: "12s", "3m", "2h 5m". */
 export function formatElapsed(ms) {
   if (!Number.isFinite(ms) || ms < 0) return "";
   const seconds = Math.floor(ms / 1000);
@@ -103,7 +89,6 @@ export function formatElapsed(ms) {
   return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`;
 }
 
-/** Run time of a started attempt, or "" when the start time is unusable. */
 export function elapsedSince(startedAt, now = Date.now()) {
   const start = Date.parse(startedAt || "");
   return Number.isFinite(start) ? formatElapsed(now - start) : "";
@@ -111,7 +96,6 @@ export function elapsedSince(startedAt, now = Date.now()) {
 
 const has = value => typeof value === "string" && value.trim().length > 0;
 
-/** The current step: the recorded one, else the first step that has not passed. */
 function currentStep(mission, state) {
   const steps = mission.steps || [];
   const id = state.current_step || steps.find(step => state.steps?.[step.id]?.status !== "passed")?.id;
@@ -119,7 +103,6 @@ function currentStep(mission, state) {
   return { id, def: steps.find(step => step.id === id), state: state.steps?.[id] };
 }
 
-/** Rows the panel shows: Goal, Step, Attempt, Review, Blocker. */
 function recordRows(record, now) {
   const mission = record.mission || {};
   const state = record.state || {};
@@ -146,20 +129,16 @@ function recordRows(record, now) {
     add("Review", has(definition?.question) ? `${pending} · ${definition.question}` : pending,
       words(REVIEW_LABELS, state.checkpoints?.[pending]?.status), "warning");
   }
-  // A waiting question is the owner's work, not the commander's: the row says
-  // how many wait, so a busy commander cannot hide one.
   const asks = record.pending_asks;
   if (Number.isInteger(asks) && asks > 0) {
     add("Asks", `${asks} waiting for a human`, "", "warning");
   }
-  // The blocker row always states something: "none" is a fact the human reads.
   const progress = attempt?.progress || [];
   const blocker = [...progress].reverse().find(entry => has(entry.blocker))?.blocker;
   rows.push({ label: "Blocker", value: blocker || "none", status: "", tone: blocker ? "error" : "dim" });
   return rows;
 }
 
-/** The whole panel as data: header, rows, keys, and one optional reason line. */
 export function buildPanelModel(input = {}) {
   const { record, handle, error, now = Date.now() } = input;
   const name = record?.handle || handle || "";
@@ -175,8 +154,6 @@ export function buildPanelModel(input = {}) {
   return { handle: name, status, statusLine, tone, rows: recordRows(record, now), keys: panelActions(record), error };
 }
 
-/** The CLI arguments for one human review decision. No revision: the CLI
- *  resolves the target from the pending review, and the actor from git. */
 export function checkpointArgs(handle, record, options = {}) {
   const { decision, note } = options;
   if (!has(handle)) throw new Error("Choose a mission handle first.");

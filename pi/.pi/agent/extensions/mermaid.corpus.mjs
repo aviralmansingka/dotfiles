@@ -1,21 +1,3 @@
-// Regression harness for the mermaid v2 tool. Loads mermaid.ts through jiti
-// with the REAL mmdflux binary and the REAL grok-mermaid renderer (resolved
-// from the pi install), then runs one of two modes:
-//
-//   node mermaid.corpus.mjs gates <fences.json>
-//     Gate check on historical inline fences: for each fence, run gate 1
-//     (mmdflux strict parse) and gate 3 (grok-mermaid crash / warnings /
-//     pane width). Reports which fences the v2 gates would have rejected —
-//     the old world shipped these. Rejections here are the harness working,
-//     so the exit code is 0 either way.
-//
-//   node mermaid.corpus.mjs e2e <cases.json>
-//     Full pipeline on structured param cases: [{ name, params }] through
-//     tool.execute (emit → parse → structure diff → render gates). Every
-//     case must pass; any error exits 1.
-//
-// PI_MERMAID_WIDTH sets the pane width for both modes (default 100).
-
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -31,9 +13,6 @@ const jitiPath = [
 	join(installRoot, "releases", release, "node_modules/jiti/lib/jiti.cjs"),
 ].find((p) => p && existsSync(p));
 if (!jitiPath) throw new Error("jiti not found; set JITI_PATH");
-// Usage check first so the harness never touches binaries for a bad
-// invocation; binary checks below skip cleanly (exit 2, message, no stack)
-// when the host lacks them.
 const [mode, corpusPath] = process.argv.slice(2);
 if (!mode || !corpusPath) {
 	console.error("usage: node mermaid.corpus.mjs <gates|e2e> <corpus.json>");
@@ -59,7 +38,7 @@ const jiti = createJiti(import.meta.url, {
 		"@earendil-works/pi-coding-agent": stubAgent,
 		"@earendil-works/pi-tui": stubTui,
 		typebox: stubTypes,
-		"grok-mermaid": grokReal, // the chat's actual renderer, not a stub
+		"grok-mermaid": grokReal,
 	},
 });
 const mermaidModule = jiti("./mermaid.ts");
@@ -115,10 +94,6 @@ if (mode === "e2e") {
 		const ms = Date.now() - t0;
 		times.push(ms);
 		if (expect === "reject" || expect === "either") {
-			// Faithful params of an over-wide historical diagram. "reject": even
-			// as TD it must not ship — a width error naming both numbers.
-			// "either": an LR original that may legitimately recover via the
-			// local TD re-emit; success or width rejection are both correct.
 			const widthRejected = result.isError && /art is \d+ cols/.test(result.details?.error ?? "");
 			if (widthRejected) {
 				console.log(`pass ${name} (${ms} ms, expected width rejection)`);

@@ -1,7 +1,3 @@
-# Codex's Playwright MCP server (nix-common-core S06). `playwright-mcp` is the
-# profile's wrapper (scripts/playwright-mcp): it launches CHROME_PATH, headless
-# when there is no display. The first start fetches the pinned server with npx,
-# hence the longer startup timeout.
 [mcp_servers.playwright]
 command = "playwright-mcp"
 args = []

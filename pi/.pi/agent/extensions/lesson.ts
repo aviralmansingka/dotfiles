@@ -4,40 +4,6 @@ import { Type } from "typebox";
 
 import { presentLesson, resolveJournalPath } from "./md-log";
 
-// ────────────────────────────────────────────────────────────────────────────
-// lesson — teaching content lives in the session's markdown journal, not in
-// a popup and not as transcript cargo.
-//
-// Before this tool, a lesson was assistant markdown emitted in the same
-// message as the quiz/explain call. tool-call-renderer collapses that text
-// to a one-line step row, so the content the learner must read was
-// effectively invisible while the question panel was up (the "missing
-// lesson" bug). An interim version rendered the lesson in its own overlay
-// panel; that composites badly on short panes and split the lesson from the
-// durable record.
-//
-// Now: the agent calls `lesson` with the teaching markdown; md-log appends
-// it to the per-session journal (<session>.md, beside the session file) on
-// tool_execution_start; the tool then shows the lesson in the learner's
-// FOCUS BUFFER — an in-memory scratch buffer in the running nvim pane that
-// holds ONLY the current node — and returns IMMEDIATELY. Each lesson call
-// replaces the buffer's whole content, so the side pane always shows the
-// node the active quiz/explain is about. When no nvim RPC editor is
-// available, the tool falls back to opening the journal file. The journal
-// remains the durable course transcript (teaching quiz/explain verdicts land
-// there too, append-only; probe-stage checks land in a separate probe log).
-// Each lesson gets its OWN buffer — pi-focus://<session>/<node> — so earlier
-// nodes persist and the learner can cycle them in nvim (:bnext/:bprev). The
-// quiz and explain `h` shortcuts focus the CURRENT node's buffer; before the
-// first lesson they show the OVERVIEW buffer (nodes, verdicts, current
-// position, rebuilt from the journal — never the whole journal file). `H`
-// (Shift+H) opens the journal directly, as do the /lessons and /probes
-// commands. In explain, bare `h` works before composing and at the verdict;
-// `H` works at any time, including during grading. Alt is not used — the
-// learner's window manager owns the Option key. A global ctrl+h shortcut
-// focuses the current view from anywhere in pi.
-// ────────────────────────────────────────────────────────────────────────────
-
 const LessonParams = Type.Object({
 	title: Type.String({
 		description:
@@ -77,10 +43,6 @@ export default function lesson(pi: ExtensionAPI) {
 		parameters: LessonParams,
 
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-			// md-log appended the lesson to the journal on tool_execution_start,
-			// before this execute ran. If no journal exists (headless run, no
-			// session file), the content still reached the transcript as the tool
-			// call arguments — report that and let the agent teach in chat.
 			const journalPath = resolveJournalPath(ctx);
 			if (!journalPath) {
 				return {
@@ -124,7 +86,6 @@ export default function lesson(pi: ExtensionAPI) {
 			const title = details?.title ?? context.args?.title ?? "lesson";
 			const first = result.content.find((part) => part.type === "text")?.text.split("\n", 1)[0].trim() ?? "";
 			const failed = context.isError || details?.status !== "opened";
-			// Bound the preview before layout; never scan the full lesson on redraw.
 			const preview = (context.args?.body ?? "").slice(0, 2000).split("\n", 3);
 			return {
 				render(width) {

@@ -11,9 +11,6 @@ import (
 
 const secretValue = "fake-credential-value-9f3a"
 
-// TestSecretRefusesToRenderItsValue is the redaction rule a credential value
-// depends on: every formatting path a log line, an error, or a payload can take
-// produces a placeholder.
 func TestSecretRefusesToRenderItsValue(t *testing.T) {
 	t.Parallel()
 	secret := domain.NewSecret("bao:secret/data/fleet/x", []byte(secretValue))
@@ -47,8 +44,6 @@ func TestSecretRefusesToRenderItsValue(t *testing.T) {
 	}
 }
 
-// TestSecretCopiesInAndOut proves a caller cannot alias the buffer: mutating the
-// returned slice or the input slice cannot change what the secret holds.
 func TestSecretCopiesInAndOut(t *testing.T) {
 	t.Parallel()
 	input := []byte(secretValue)
@@ -68,7 +63,6 @@ func TestSecretCopiesInAndOut(t *testing.T) {
 	}
 }
 
-// TestSecretDestroyZeroesTheValue proves the value can be cleared after use.
 func TestSecretDestroyZeroesTheValue(t *testing.T) {
 	t.Parallel()
 	secret := domain.NewSecret("bao:secret/data/fleet/x", []byte(secretValue))

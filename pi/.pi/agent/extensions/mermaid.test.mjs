@@ -11,11 +11,6 @@ const require = createRequire(import.meta.url);
 const { jitiPath } = resolveJiti();
 const { createJiti } = require(jitiPath);
 
-// Peer stubs (house pattern from lesson.test.mjs). mermaid.ts imports Type
-// from typebox and Text from pi-tui at runtime; the pi-coding-agent import
-// is type-only and erased. grok-mermaid is stubbed so gate-3 behavior is
-// configurable per test; the mmdflux child process is real IO and is
-// exercised below only when the binary exists (or a fake bin is installed).
 const tempRoot = mkdtempSync(join(tmpdir(), "mermaid-test-"));
 const stubAgent = join(tempRoot, "pi-coding-agent.cjs");
 const stubTui = join(tempRoot, "pi-tui.cjs");
@@ -36,10 +31,6 @@ writeFileSync(
 exports.render = (src) => (globalThis.__grokRender ? globalThis.__grokRender(src) : { width: 40, warnings: [], plain: ["stub art"] });
 `,
 );
-// Gate 3 resolves the chat renderer through explicit candidates — a bare
-// `import("grok-mermaid")` cannot resolve from a jiti-loaded extension,
-// which silently demoted real sessions to the mmdflux fallback. Pin the
-// stub as the first candidate (PI_MERMAID_GROK); restored at the end.
 const savedGrokEnv = process.env.PI_MERMAID_GROK;
 process.env.PI_MERMAID_GROK = stubGrok;
 
@@ -71,8 +62,6 @@ const extension = mermaidModule.default;
 
 const haveMmdflux = existsSync(join(homedir(), ".local", "bin", "mmdflux")) || !!process.env.PI_MERMAID_MMDFLUX;
 
-// ── registration ─────────────────────────────────────────────────────────────
-
 const registered = [];
 const sentMessages = [];
 const messageRenderers = new Map();
@@ -100,14 +89,10 @@ assert.ok(
 );
 assert.ok(messageRenderers.has("mermaid_diagram"), "registers a transcript-row renderer for diagrams");
 
-// ── ids and labels ────────────────────────────────────────────────────────────
-
 assert.equal(sanitizeId("Agent Run", 0), "Agent_Run");
 assert.equal(sanitizeId("!!!", 4), "n5", "unsanitizable id falls back to an index id");
 assert.equal(escapeLabel("two\nlines"), "two<br/>lines");
 assert.equal(escapeLabel("a`b\u0007c"), "abc", "backticks and control chars are stripped");
-
-// ── validateParams ────────────────────────────────────────────────────────────
 
 const badType = validateParams({ type: "erDiagram", nodes: [{ id: "a" }] });
 assert.equal(badType.ok, false);
@@ -140,7 +125,6 @@ assert.equal(okFlow.ok, true);
 assert.equal(okFlow.value.ids.get("a"), "a");
 assert.equal(okFlow.value.labels.get("a"), "Alpha");
 
-// ids that sanitize to the same string get unique suffixes
 const collision = validateParams({
 	type: "flowchart",
 	nodes: [{ id: "a b" }, { id: "a_b" }],
@@ -148,8 +132,6 @@ const collision = validateParams({
 });
 assert.equal(collision.ok, true);
 assert.notEqual(collision.value.ids.get("a b"), collision.value.ids.get("a_b"), "collision ids are de-duplicated");
-
-// ── emitMermaid ───────────────────────────────────────────────────────────────
 
 const flowSrc = emitMermaid(okFlow.value);
 assert.ok(flowSrc.startsWith("flowchart TD"), `flowchart header: ${flowSrc.split("\n")[0]}`);
@@ -203,12 +185,8 @@ assert.ok(!clsSrc.includes("class w {"), "param ids never leak into classDiagram
 assert.ok(clsSrc.includes("+draw()"), "member emitted");
 assert.ok(clsSrc.includes("Widget <|-- Widget"), "relations reference class names");
 
-// ── extractMermaidSource ──────────────────────────────────────────────────────
-
 assert.equal(extractMermaidSource("junk\n```mermaid\nflowchart TD\n  A --> B\n```\nmore"), "flowchart TD\n  A --> B");
 assert.equal(extractMermaidSource("no fence here"), null);
-
-// ── diffStructure / diffArtContainment ────────────────────────────────────────
 
 const mmds = { nodes: [{ id: "a", label: "Alpha" }, { id: "b", label: "Beta" }], edges: [{ source: "a", target: "b", label: "uses" }] };
 assert.deepEqual(diffStructure(mmds, okFlow.value), [], "exact structure matches cleanly");
@@ -229,7 +207,6 @@ assert.ok(
 const seqProblems = diffArtContainment("You            Agent\n do the thing", seq.value);
 assert.equal(seqProblems.length, 1, "a message missing from the art is reported");
 
-// regression: direction is truth — a C->B query must not match the B->C edge
 const bothDirs = validateParams({
 	type: "flowchart",
 	nodes: [{ id: "a" }, { id: "b" }, { id: "c" }],
@@ -261,7 +238,6 @@ assert.ok(
 	"a reversed edge is reported as missing, never as a label match",
 );
 
-// regression: mmds turns <br/> into a real newline; the diff must accept that
 const brParams = validateParams({ type: "flowchart", nodes: [{ id: "b", label: "Side focus buffer\nonly the current node" }] });
 assert.ok(brParams.ok);
 assert.deepEqual(
@@ -270,16 +246,12 @@ assert.deepEqual(
 	"multi-line labels match their mmds newline form",
 );
 
-// ── paneWidth ─────────────────────────────────────────────────────────────────
-
 const savedWidth = process.env.PI_MERMAID_WIDTH;
 process.env.PI_MERMAID_WIDTH = "77";
 assert.equal(paneWidth(), 77, "PI_MERMAID_WIDTH overrides the pane width");
 if (savedWidth === undefined) delete process.env.PI_MERMAID_WIDTH;
 else process.env.PI_MERMAID_WIDTH = savedWidth;
 assert.ok(paneWidth() >= 40, "fallback pane width stays sane");
-
-// ── trimArt: the displayed art hugs its content ───────────────────────────
 
 assert.deepEqual(
 	trimArt("      ┌─────┐      \n\n      │ ART │      \n\n      └─────┘      "),
@@ -295,9 +267,6 @@ assert.deepEqual(
 	"interior blank rows stay, edge blanks go",
 );
 
-// ── execute with fake gates ───────────────────────────────────────────────────
-
-// A fake mmdflux that echoes a fixed MMDS JSON matching okFlow's params.
 const fakeMmds = JSON.stringify({ nodes: [{ id: "a", label: "Alpha" }, { id: "b", label: "Beta" }], edges: [{ source: "a", target: "b", label: "uses" }] });
 const goodFlux = join(tempRoot, "good-mmdflux");
 writeFileSync(goodFlux, `#!/bin/sh\nif [ "$2" = "mmds" ]; then echo '${fakeMmds}'; else echo 'fake art'; fi\n`);
@@ -308,7 +277,6 @@ process.env.PI_MERMAID_MMDFLUX = goodFlux;
 const run = (params) => tool.execute("id", params, undefined, () => {}, {});
 
 try {
-	// structured success: parse + structure + pane fit
 	const ok = await run({
 		type: "flowchart",
 		nodes: [{ id: "a", label: "Alpha" }, { id: "b", label: "Beta" }],
@@ -330,8 +298,6 @@ try {
 	assert.ok(sent.message.details.source.includes("flowchart TD"), "display message carries the source");
 	assert.equal(sent.message.details.engine, "grok-mermaid", "display message carries the engine");
 
-	// width overrun on LR re-emits TD locally and passes. The overrun must
-	// survive trimming, so the wide variant is 500 real columns of ink.
 	globalThis.__grokRender = (src) =>
 		src.includes("flowchart LR") ? { width: 500, warnings: [], plain: ["x".repeat(500)] } : { width: 40, warnings: [], plain: ["fits"] };
 	const lrOk = await run({
@@ -345,7 +311,6 @@ try {
 	assert.equal(sentMessages.length, 2, "the recovered diagram also emits its display message");
 	assert.ok(sentMessages[1].message.details.source.includes("flowchart TD"), "the displayed source is the TD variant");
 
-	// width overrun with no variant left reports both numbers
 	globalThis.__grokRender = () => ({ width: 500, warnings: [], plain: ["x".repeat(500)] });
 	const wide = await run({
 		type: "flowchart",
@@ -355,7 +320,6 @@ try {
 	assert.equal(wide.isError, true);
 	assert.ok(wide.details.error.includes("art is 500 cols"), `width error carries the art width: ${wide.details.error}`);
 
-	// renderer warnings block the diagram (the chat refuses to draw warnings)
 	globalThis.__grokRender = () => ({ width: 40, warnings: ["node \"a\": label is missing its closing `]`"], plain: ["art"] });
 	const warned = await run({
 		type: "flowchart",
@@ -365,7 +329,6 @@ try {
 	assert.equal(warned.isError, true);
 	assert.ok(warned.details.error.includes("would not draw"), `warning error explains the chat rule: ${warned.details.error}`);
 
-	// renderer crash: the chat would show raw source
 	globalThis.__grokRender = () => { throw new Error("boom"); };
 	const crashed = await run({
 		type: "flowchart",
@@ -376,8 +339,6 @@ try {
 	assert.ok(crashed.details.error.includes("raw text"), `crash error names the raw-source fallback: ${crashed.details.error}`);
 	assert.equal(sentMessages.length, 2, "rejected diagrams emit no display message");
 
-	// displayed art is trimmed: blank margins and blank edge rows never ship,
-	// and the pane-fit gate judges the trimmed width, not the renderer's claim
 	globalThis.__grokRender = () => ({
 		width: 999,
 		warnings: [],
@@ -400,7 +361,6 @@ try {
 	else process.env.PI_MERMAID_MMDFLUX = savedFlux;
 }
 
-// a strict-parse failure from the emitter is an internal bug, never retried
 const badFlux = join(tempRoot, "bad-mmdflux");
 writeFileSync(badFlux, "#!/bin/sh\necho 'Error: expected identifier' >&2\nexit 1\n");
 chmodSync(badFlux, 0o755);
@@ -419,7 +379,6 @@ try {
 	else process.env.PI_MERMAID_MMDFLUX = savedFlux;
 }
 
-// freeform with a broken source returns the parser error for one model retry
 process.env.PI_MERMAID_MMDFLUX = badFlux;
 try {
 	const free = await run({ freeform: "flowchart TD\n  A -->> B\n" });
@@ -432,12 +391,9 @@ try {
 	else process.env.PI_MERMAID_MMDFLUX = savedFlux;
 }
 
-// invalid params fail before any gate runs
 const invalid = await run({ type: "flowchart", nodes: [{ id: "a", label: 'no "quotes"' }] });
 assert.equal(invalid.isError, true);
 assert.ok(invalid.details.error.includes("invalid params"), `param errors are surfaced: ${invalid.details.error}`);
-
-// ── real mmdflux integration (skipped when the binary is absent) ──────────────
 
 if (haveMmdflux && !process.env.PI_MERMAID_MMDFLUX) {
 	const good = await runMmdflux("flowchart TD\n  A[\"Start\"] --> B[\"End\"]\n", "text");
@@ -456,8 +412,6 @@ if (haveMmdflux && !process.env.PI_MERMAID_MMDFLUX) {
 	console.log("mermaid.test.mjs: skipping real-mmdflux integration (binary not found)");
 }
 
-// ── message renderer (the transcript row the user sees) ───────────────────────
-
 const rowRenderer = messageRenderers.get("mermaid_diagram");
 const rowTheme = { fg: (_name, s) => s };
 const rowDetails = { art: "┌─────┐\n│ ART │", source: "flowchart TD\n  A --> B", width: 40, paneWidth: 100, ms: 5 };
@@ -475,8 +429,6 @@ assert.equal(
 	undefined,
 	"a message without art renders nothing",
 );
-
-// ── renderResult ──────────────────────────────────────────────────────────────
 
 const theme = { fg: (_name, s) => s };
 const rendered = tool.renderResult(
@@ -500,8 +452,6 @@ assert.ok(renderedError.text.includes('- node "x" missing'), "problems render as
 
 const renderedPlain = tool.renderResult({ content: [{ type: "text", text: "plain text" }], details: undefined }, {}, theme, {});
 assert.equal(renderedPlain.text, "plain text", "no details falls back to content text");
-
-// ── paneWidth clamps ──────────────────────────────────────────────────────────
 
 {
 	const savedEnv = process.env.PI_MERMAID_WIDTH;
@@ -528,8 +478,6 @@ assert.equal(renderedPlain.text, "plain text", "no details falls back to content
 	}
 }
 
-// ── validateParams: per-type content requirements ─────────────────────────────
-
 const needs = (params, what) => {
 	const r = validateParams(params);
 	assert.equal(r.ok, false, `${what} is rejected`);
@@ -545,7 +493,6 @@ const noId = validateParams({ type: "flowchart", nodes: [{ id: "   " }] });
 assert.equal(noId.ok, false);
 assert.ok(noId.error.includes("id is required"), `blank ids are rejected: ${noId.error}`);
 
-// undeclared references, per type
 const ghostActor = validateParams({
 	type: "sequenceDiagram",
 	actors: [{ id: "a" }],
@@ -563,7 +510,6 @@ const ghostClass = validateParams({ type: "classDiagram", classes: [{ id: "c", n
 assert.equal(ghostClass.ok, false);
 assert.ok(ghostClass.error.includes('"ghost" is not a declared class'), `ghost class is named: ${ghostClass.error}`);
 
-// quotes are rejected in every label slot, never escaped
 const quoted = (params, where) => {
 	const r = validateParams(params);
 	assert.equal(r.ok, false, `quotes rejected in ${where}`);
@@ -575,26 +521,21 @@ quoted({ type: "sequenceDiagram", actors: [{ id: "a" }, { id: "b" }], messages: 
 quoted({ type: "stateDiagram-v2", states: [{ id: "s" }], transitions: [{ from: "s", to: "s", label: 'x"y' }] }, "a transition label");
 quoted({ type: "classDiagram", classes: [{ id: "c", name: "C" }], relations: [{ from: "c", to: "c", label: 'x"y' }] }, "a relation label");
 
-// labels that clean up to nothing are rejected
 const blankLabel = validateParams({ type: "flowchart", nodes: [{ id: "a", label: "\u0007`" }] });
 assert.equal(blankLabel.ok, false);
 assert.ok(blankLabel.error.includes("label is empty after cleanup"), `post-cleanup empties are named: ${blankLabel.error}`);
 
-// class members cannot carry braces or newlines
 const braces = validateParams({ type: "classDiagram", classes: [{ id: "c", name: "C", members: ["+f({})"] }] });
 assert.equal(braces.ok, false);
 assert.ok(braces.error.includes("no braces or newlines"), `brace members are named: ${braces.error}`);
 
-// direction handling: LR passes through, anything else defaults to TD
 assert.equal(validateParams({ type: "flowchart", nodes: [{ id: "a" }], direction: "LR" }).value.direction, "LR");
 assert.equal(validateParams({ type: "flowchart", nodes: [{ id: "a" }], direction: "sideways" }).value.direction, "TD");
 assert.equal(validateParams({ type: "flowchart", nodes: [{ id: "a" }] }).value.direction, "TD");
 
-// ids are clamped to 40 chars; non-ascii is scrubbed
 assert.equal(sanitizeId("x".repeat(80), 0).length, 40, "ids are clamped to 40 chars");
 assert.equal(sanitizeId("\u00fcn\u00efcode", 0), "n_code", "non-ascii chars become underscores");
 
-// edges may target a group id, and the emitter keeps that reference
 const edgeToGroup = validateParams({
 	type: "flowchart",
 	nodes: [{ id: "a" }, { id: "b" }],
@@ -605,13 +546,10 @@ assert.ok(edgeToGroup.ok, `group endpoints validate: ${edgeToGroup.ok === false 
 const edgeToGroupSrc = emitMermaid(edgeToGroup.value);
 assert.ok(/^  a --> g$/m.test(edgeToGroupSrc), `edge to a group emits the plain arrow: ${JSON.stringify(edgeToGroupSrc)}`);
 
-// ── emitMermaid: exact forms ───────────────────────────────────────────────────
-
 assert.ok(emitMermaid(okFlow.value, "LR").startsWith("flowchart LR"), "the LR override reaches the flowchart header");
 assert.ok(emitMermaid(state.value, "LR").includes("  direction LR"), "the state diagram carries its own direction line");
 assert.ok(!stateSrc.includes("as s2"), "an unlabeled state never emits the display form");
 
-// every relation kind maps to its exact arrow
 const relAll = validateParams({
 	type: "classDiagram",
 	classes: ["A", "B", "C", "D", "E", "F", "G"].map((name) => ({ id: name.toLowerCase(), name })),
@@ -633,7 +571,6 @@ assert.ok(relSrc.includes("A o-- E"), "aggregation arrow");
 assert.ok(relSrc.includes("A --> F"), "default association arrow");
 assert.ok(relSrc.includes("A ..> G : uses"), "dependency arrow with its colon label");
 
-// sequenceDiagram lines cannot hold <br/>: newlines flatten to spaces
 const seqBr = validateParams({
 	type: "sequenceDiagram",
 	actors: [{ id: "a", label: "two\nlines" }],
@@ -644,15 +581,12 @@ const seqBrSrc = emitMermaid(seqBr.value);
 assert.ok(seqBrSrc.includes("participant a as two lines"), `actor labels flatten: ${seqBrSrc}`);
 assert.ok(seqBrSrc.includes("a->>a: one two"), `message text flattens: ${seqBrSrc}`);
 
-// ── diffStructure: classDiagram and stateDiagram-v2 paths ─────────────────────
-
 const clsPair = validateParams({
 	type: "classDiagram",
 	classes: [{ id: "w", name: "Widget" }, { id: "b", name: "Button" }],
 	relations: [{ from: "b", to: "w", kind: "extends" }],
 });
 assert.ok(clsPair.ok);
-// class relations may come back in either orientation (W <|-- B)
 assert.deepEqual(
 	diffStructure(
 		{ nodes: [{ id: "Widget", label: "Widget" }, { id: "Button", label: "Button" }], edges: [{ source: "Widget", target: "Button" }] },
@@ -701,15 +635,11 @@ assert.ok(
 	"a wrong transition label is reported",
 );
 
-// ── diffArtContainment: actor visibility ──────────────────────────────────────
-
 assert.ok(
 	diffArtContainment("Agent only here\n do the thing\n done", seq.value).some((p) => p.includes('actor "you"')),
 	"an actor missing from the art is reported",
 );
 assert.deepEqual(diffArtContainment("You Agent\n do the thing\n done", seq.value), [], "full containment passes");
-
-// ── renderWithGrok: direct contract ───────────────────────────────────────────
 
 try {
 	globalThis.__grokRender = () => { throw new Error("kaboom"); };
@@ -734,15 +664,8 @@ try {
 	delete globalThis.__grokRender;
 }
 
-// ── grok-mermaid unavailable: the mmdflux text-art width is the local proxy ────
-
 const stubGrokBroken = join(tempRoot, "grok-broken.cjs");
 writeFileSync(stubGrokBroken, "throw new Error('cannot import grok');\n");
-// jiti caches modules by resolved path, so the no-grok instance needs its
-// own copy of the source to pick up the different grok alias. Every
-// candidate must fail: the env override throws, the managed root is an
-// empty temp tree (no bundled grok to find), and the bare specifier hits
-// the broken alias.
 const noGrokSource = join(tempRoot, "mermaid-nogrok.ts");
 writeFileSync(noGrokSource, readFileSync(fileURLToPath(new URL("./mermaid.ts", import.meta.url)), "utf8"));
 const jitiNoGrok = createJiti(import.meta.url, {
@@ -813,11 +736,6 @@ try {
 	rmSync(emptyManagedRoot, { recursive: true, force: true });
 }
 
-// ── candidate resolution: override first, managed install second ────────────
-
-// A broken env override falls through to the managed install's bundled copy —
-// the exact renderer the chat itself draws with. The fresh source copy gives
-// this instance its own (empty) renderer cache.
 {
 	const root = mkdtempSync(join(tmpdir(), "mermaid-grok-root-"));
 	const pkg = join(root, "releases", "9.9.9", "node_modules", "grok-mermaid");
@@ -865,8 +783,6 @@ const okFlowParams = {
 	edges: [{ from: "a", to: "b", label: "uses" }],
 };
 
-// ── environment failures and aborts are never retried ─────────────────────────
-
 const noExec = join(tempRoot, "noexec-mmdflux");
 writeFileSync(noExec, "#!/bin/sh\necho never\n");
 chmodSync(noExec, 0o644);
@@ -899,9 +815,8 @@ try {
 	else process.env.PI_MERMAID_MMDFLUX = savedFlux;
 }
 
-// a signal aborted mid-flight kills the running mmdflux and fails the call
 const slowFlux = join(tempRoot, "slow-mmdflux");
-writeFileSync(slowFlux, "#!/bin/sh\nexec sleep 10\n"); // exec: the kill lands on the process holding the pipe
+writeFileSync(slowFlux, "#!/bin/sh\nexec sleep 10\n");
 chmodSync(slowFlux, 0o755);
 try {
 	process.env.PI_MERMAID_MMDFLUX = slowFlux;
@@ -915,8 +830,6 @@ try {
 	if (savedFlux === undefined) delete process.env.PI_MERMAID_MMDFLUX;
 	else process.env.PI_MERMAID_MMDFLUX = savedFlux;
 }
-
-// ── execute: gate-2 mismatch, unsupported type, freeform success ──────────────
 
 const mismatchMmds = JSON.stringify({ nodes: [{ id: "a", label: "Wrong" }, { id: "b", label: "Beta" }], edges: [{ source: "a", target: "b", label: "uses" }] });
 const mismatchFlux = join(tempRoot, "mismatch-mmdflux");
@@ -934,13 +847,11 @@ try {
 	else process.env.PI_MERMAID_MMDFLUX = savedFlux;
 }
 
-// unsupported type stops at attempt 1 and names the list
 const noType = await run({ type: "erDiagram", nodes: [{ id: "a" }] });
 assert.equal(noType.isError, true);
 assert.ok(noType.details.error.includes("type must be one of"), `the type guard fires at execute level: ${noType.details.error}`);
 assert.ok(noType.details.error.includes("stateDiagram-v2"), "the error names the full supported list");
 
-// freeform success: the fence body is extracted and gated as-is
 try {
 	process.env.PI_MERMAID_MMDFLUX = goodFlux;
 	const freeOk = await run({ freeform: "intro\n```mermaid\nflowchart TD\n  A[\"X\"] --> B[\"Y\"]\n```\noutro" });
@@ -951,8 +862,6 @@ try {
 	if (savedFlux === undefined) delete process.env.PI_MERMAID_MMDFLUX;
 	else process.env.PI_MERMAID_MMDFLUX = savedFlux;
 }
-
-// ── runMmdflux: a missing env candidate falls through to the next candidate ────
 
 if (haveMmdflux) {
 	const savedCandidate = process.env.PI_MERMAID_MMDFLUX;
@@ -967,8 +876,6 @@ if (haveMmdflux) {
 } else {
 	console.log("mermaid.test.mjs: skipping env-candidate fallback (no mmdflux candidate on this host)");
 }
-
-// ── real mmdflux: the emitter round-trips every supported type ─────────────────
 
 if (haveMmdflux && !process.env.PI_MERMAID_MMDFLUX) {
 	const roundTrip = async (valid, kind, name) => {
@@ -988,8 +895,6 @@ if (haveMmdflux && !process.env.PI_MERMAID_MMDFLUX) {
 } else {
 	console.log("mermaid.test.mjs: skipping real-mmdflux emitter round-trip (binary not found)");
 }
-
-// ── display rows are best-effort: a throwing sendMessage never fails the call ──
 
 {
 	const throwingSource = join(tempRoot, "mermaid-throwing.ts");
@@ -1019,11 +924,6 @@ if (haveMmdflux && !process.env.PI_MERMAID_MMDFLUX) {
 	}
 }
 
-// ── corpus harness: a manual gate that skips cleanly without real binaries ────
-
-// mermaid.corpus.mjs stays Tier 2 (real mmdflux + real grok-mermaid). Here we
-// only pin its skip behavior: on a host without the binaries it must exit
-// with a message, never a stack trace, and it must not run any case.
 if (process.env.JITI_PATH) {
 	const corpusScript = fileURLToPath(new URL("./mermaid.corpus.mjs", import.meta.url));
 	const fakeHome = mkdtempSync(join(tmpdir(), "mermaid-corpus-home-"));

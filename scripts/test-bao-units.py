@@ -1,34 +1,5 @@
 #!/usr/bin/env python3
 # Paths: nix/services/default.nix nix/services/homelab.nix nix/services/fleet-provision.nix nix/lib/bao-exec.nix nix/packages/pi/default.nix nix/modules/core/pi.nix nix/modules/control-plane/default.nix flake.nix flake.lock scripts/test-bao-units.py
-"""bao-units suite — every homelab consumer migrated in S04 of mission
-openbao-secret-delivery reads its secret through bao-exec, not through sops-nix.
-
-What it locks, all read from one `nix eval` of the homelab Home Manager
-configuration (`.#homeConfigurations.homelab`, the fleet provisioning stack
-forced on through `extendModules`), never from module source text:
-
-  1. each migrated unit's ExecStart is `<bao-exec>/bin/bao-exec PATH -- ...`,
-     one layer per KV path it needs, the unit's own path innermost, with the
-     bao-exec store path of this profile and nothing else in front;
-  2. no migrated unit has an EnvironmentFile or ExecStartPre at all, and no unit
-     in the profile has an EnvironmentFile under ~/.config/sops-nix/secrets/;
-  3. each migrated unit has Restart=on-failure, a RestartSec, the helper's
-     start limits (a 10 s retry loop never reaches them) and BAO_EXEC_ADDR;
-  4. Pi's wrapper nests the MCP OAuth path outside shared/opengateway, and no
-     zsh startup text sources a sops-deployed pi-* file;
-  5. the homelab still starts the migrated daemons: the three pi-* units are
-     WantedBy default.target (the control-plane layer's switch), and
-     semianalysis-sync's timer is WantedBy timers.target.
-
-Offline: `--offline`, nothing is built. It needs `nix` and the flake's locked
-inputs in the store. Rex follows the rule of scripts/nix-profile-dump:
-FLEET_REX_STUB=1 always uses tests/stubs/rex, FLEET_REX_STUB=0 never does, and
-unset uses the locked rex when it is in the store, else the stub. Dual mode:
-when nix or the inputs are missing the suite SKIPs (exit 0); under STRICT=1 it
-FAILs.
-
-    python3 scripts/test-bao-units.py
-"""
 
 from __future__ import annotations
 
@@ -43,7 +14,6 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STRICT = os.environ.get("STRICT") == "1"
 H = "homelab"
 
-# unit -> its KV paths, outermost first; the last one is the unit's own.
 MIGRATED = {
     "pi-stt-worker": [f"host/{H}/pi-stt-tokens", f"host/{H}/pi-stt-worker"],
     "pi-telegram": [f"host/{H}/pi-stt-client", f"host/{H}/pi-telegram"],
@@ -53,9 +23,6 @@ MIGRATED = {
     "fleet-provision-temporal-schema": [f"host/{H}/fleet-provision-temporal"],
     "fleet-provision-temporal": [f"host/{H}/fleet-provision-temporal"],
 }
-# The migrated daemons the homelab starts at login: the control-plane layer's
-# switch (fleet.controlPlane.piDaemons.enable) adds their WantedBy.
-# semianalysis-sync is a oneshot its timer starts (nix/services/homelab.nix).
 STARTED = ["pi-stt-worker", "pi-telegram", "pi-whatsapp"]
 PI_LAYERS = [f"host/{H}/pi-mcp-oauth", "shared/opengateway"]
 ADDR = "BAO_EXEC_ADDR=https://homelab.tail1b3b66.ts.net:8200"
@@ -160,7 +127,6 @@ def as_list(value) -> list:
 
 
 def layers(exec_start: str, bao: str) -> tuple[list[str], str] | None:
-    """Split `B P1 -- B P2 -- CMD` into ([P1, P2], CMD); None if it is not that shape."""
     words = exec_start.split(" ")
     paths = []
     while len(words) >= 3 and words[0] == bao and words[2] == "--":

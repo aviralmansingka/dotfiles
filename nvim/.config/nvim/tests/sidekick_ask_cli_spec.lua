@@ -1,9 +1,3 @@
--- sidekick/ask/cli.lua spawn contract spec (CI row X11).
---
--- Loads the WORKTREE copy of this config via the shared harness and exits
--- non-zero on failure (nvim itself exits 0 even when a luafile chunk errors).
--- vim.system is stubbed, so no pi process is ever spawned.
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
 local H = dofile(vim.fs.dirname(here) .. "/ci/harness.lua")
@@ -21,9 +15,6 @@ H.run("sidekick_ask_cli_spec", function()
   local real_system = vim.system
   local prompt = "Explain the selected code without changing it."
 
-  -- The stub invokes vim.system's callback synchronously; cli.spawn then
-  -- defers the result through vim.schedule. A 10 ms :sleep pumps the event
-  -- loop once so the deferred callback runs — no vim.wait polling anywhere.
   local function spawn_with(process_result)
     local invocation
     local callback_result

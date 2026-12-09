@@ -20,74 +20,22 @@ import {
 	showOverviewBuffer,
 } from "./focus-buffer";
 
-// ────────────────────────────────────────────────────────────────────────────
-// md-log — the durable teaching record plus the scoped learner views.
-//
-// Durable files, both beside the session file:
-//   <session>.md         — the journal: every lesson and every TEACHING
-//                          quiz/explain verdict, append-only, in order.
-//   <session>-probes.md  — the probe log: every quiz/explain called with
-//                          stage:"probe" (the Phase-1 cold probes). Probes
-//                          never mix into the journal.
-//
-// In-memory views (focus-buffer), rebuilt from the journal so a refreshed or
-// resumed session still makes sense:
-//   pi-focus://<key>/<node-slug>  — one buffer per teaching node; h/ctrl+h
-//                                   focus the CURRENT one; earlier ones stay
-//                                   available for nvim-side cycling.
-//   pi-focus://<key>/overview     — the arc at a glance: nodes taught, per-
-//                                   node verdicts, current position. This is
-//                                   what h/ctrl+h show BEFORE the first
-//                                   lesson exists. The whole journal file is
-//                                   never the fallback view; it opens only
-//                                   via H / /lessons, and only headless runs
-//                                   fall back to it.
-//
-// Override the journal location with PI_LESSON_JOURNAL=/path/to/file.md.
-//
-// /extract hands the journal to the professor skill's Knowledge extraction
-// contract, which turns propositions into permanent vault notes under
-// <vault>/2_knowledge/propositions. Override the vault root with
-// PI_VAULT_DIR=/path/to/vault (default ~/vault).
-//
-// Journal writes stay event-driven: tool_execution_start records lesson
-// content (and the current node), and tool_execution_end records quiz/explain
-// results — routed to the journal or the probes file by the call's stage.
-//
-// Practice (revision) entries ride the same journal: a posed problem's
-// submitted working and a concluded problem's outcome, verdict, attempt count,
-// and committed solution. Both are teaching-session entries, so they always
-// land in the journal — never in the probe log. A problem entry never carries
-// the model solution; only the conclude entry does.
-// ────────────────────────────────────────────────────────────────────────────
-
 const JOURNAL_TOOLS = new Set(["quiz", "explain", "problem", "conclude"]);
-// Practice calls have no probe stage and route by their own result status.
 const PRACTICE_TOOLS = new Set(["problem", "conclude"]);
 const PROBE_STAGE = "probe";
 
-/** Session file `/a/b/xyz.jsonl` → journal `/a/b/xyz.md`. */
 export function journalPathFor(sessionFile: string): string {
 	const ext = extname(sessionFile);
 	const stem = sessionFile.slice(0, sessionFile.length - ext.length);
 	return `${stem || sessionFile}.md`;
 }
 
-/** Journal `/a/b/xyz.md` → probe log `/a/b/xyz-probes.md`. A journal
- *  without the `.md` suffix (possible only through PI_LESSON_JOURNAL)
- *  still gets a SEPARATE probe log — probes must never mix into the
- *  journal file itself. */
 export function probesPathFor(journal: string): string {
 	return /\.md$/.test(journal)
 		? journal.replace(/\.md$/, "-probes.md")
 		: `${journal}-probes.md`;
 }
 
-/**
- * Resolve the journal path for the CURRENT session from an extension ctx
- * (tool execute or event handler): PI_LESSON_JOURNAL wins, else the session
- * file's sibling. Returns undefined outside a session (no journal).
- */
 export function resolveJournalPath(ctx: any): string | undefined {
 	const override = process.env.PI_LESSON_JOURNAL;
 	if (override) return resolve(ctx?.cwd ?? process.cwd(), override);
@@ -101,23 +49,15 @@ export function resolveJournalPath(ctx: any): string | undefined {
 	}
 }
 
-// Entry stamp with a date — arcs can span days, and a time-only stamp
-// makes next-day entries read as if they came first.
 function entryStamp(): string {
 	const iso = new Date().toISOString();
 	return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
 }
 
-/** Escape emphasis/inline-code metacharacters in short user-facing labels
- *  (option labels are full of `*` for multiplication, which must not
- *  render as italics). Questions and lesson bodies stay verbatim — their
- *  markdown (code spans, bold) is authored deliberately. */
 function escapeLabel(label: string): string {
 	return label.replace(/([*_`])/g, "\\$1");
 }
 
-/** Demote a lesson body's headings one level so its sections nest under
- *  the entry heading instead of colliding with it. */
 function demoteHeadings(body: string): string {
 	return body
 		.split("\n")
@@ -125,9 +65,6 @@ function demoteHeadings(body: string): string {
 		.join("\n");
 }
 
-/** Markdown for one lesson, as it is shown to the user. The heading is the
- *  lesson's own short title; the stamp rides a metadata line under it so
- *  the heading stays content-focused and scannable. */
 export function formatLessonEntry(title: string, body: string): string {
 	return [
 		`## ${title.trim()}`,
@@ -150,8 +87,8 @@ interface QuizDetails {
 	options?: Array<{ index: number; label: string }>;
 	correct?: boolean;
 	dontKnow?: boolean;
-	thinking?: string; // the learner's optional reasoning, verbatim
-	note?: string; // free text typed in note mode; rides with the answer or a follow-up/too-hard result
+	thinking?: string;
+	note?: string;
 	explanation?: string;
 	followUp?: string;
 	message?: string;
@@ -163,10 +100,6 @@ function quizVerdict(details: QuizDetails): string {
 	return details.status;
 }
 
-/** Markdown for one quiz result, in the order the user actually saw. The
- *  heading is the quiz's own short title (node + teaching goal) when the
- *  tool call supplied one; the verdict and stamp ride a metadata line under
- *  it. No timestamp in the heading. */
 export function formatQuizEntry(details: QuizDetails): string {
 	const lines: string[] = [];
 	const mode = details.mode === "multi-select" ? "multi-select" : "Quiz";
@@ -244,10 +177,6 @@ function explainVerdict(details: ExplainDetails): string {
 	return `${glyph} ${g.verdict.replace(/_/g, " ")} — grade ${g.grade}`;
 }
 
-/** Markdown for one explain result: the prose answer plus its grading. The
- *  heading is the question's own short title (node + teaching goal) when the
- *  tool call supplied one; the verdict and stamp ride a metadata line under
- *  it. No timestamp in the heading. */
 export function formatExplainEntry(details: ExplainDetails): string {
 	const lines: string[] = [];
 	lines.push(`## ${details.title?.trim() || "Explain"}`);
@@ -286,9 +215,6 @@ interface ProblemDetails {
 	work?: string;
 }
 
-/** Markdown for one submitted practice attempt: the fresh statement and the
- *  learner's own working, quoted. The model solution is deliberately absent —
- *  it is not written down until the problem concludes. */
 export function formatProblemEntry(details: ProblemDetails): string {
 	const lines: string[] = [];
 	lines.push(`## ${details.title?.trim() || "Problem"}`);
@@ -331,8 +257,6 @@ interface ConcludeDetails {
 	verdict?: string;
 }
 
-/** Markdown for one concluded practice problem: the outcome, the agent's
- *  verdict, the attempt count, and the committed solution at last. */
 export function formatConcludeEntry(details: ConcludeDetails): string {
 	const attempts = details.attempts ?? 0;
 	const outcome = details.outcome || "concluded";
@@ -365,27 +289,14 @@ function appendEntry(path: string | undefined, entry: string, header: string): v
 			mkdirSync(dirname(path), { recursive: true });
 			writeFileSync(path, `# ${header}\n\n_Created ${new Date().toISOString()}_\n\n`, "utf-8");
 		}
-		// Horizontal rules between entries keep the transcript scannable;
-		// the leading blank line keeps `---` from turning the last text line
-		// into a setext heading.
 		appendFileSync(path, `\n---\n\n${entry}`, "utf-8");
 	} catch {
-		// The journal is an at-most-once convenience: never let a logging
-		// failure break the conversation.
 	}
 }
-
-// ── per-session view state ───────────────────────────────────────────────────
-// Keyed by journal path so concurrent sessions never share state. The
-// current node is the title of the most recent lesson; a quiz verdict
-// attaches to the node taught just before it (the skill teaches a node,
-// then quizzes it). Lost on restart — the overview rebuilds it from the
-// durable journal instead.
 
 const currentNode = new Map<string, string>();
 const probeCalls = new Map<string, boolean>();
 
-/** Buffer-name key for this session's focus buffers (journal path stem). */
 function focusKey(ctx: any): string {
 	const journal = resolveJournalPath(ctx);
 	if (!journal) return "session";
@@ -398,15 +309,7 @@ interface OverviewNode {
 	verdicts: string[];
 }
 
-/**
- * Rebuild the arc overview from the durable journal: nodes taught in order,
- * each node's verdicts (from the teaching quizzes/explains that followed
- * its lesson), and the current position. Parsing — not in-memory state — is
- * the source of truth, so a refreshed or resumed session still makes sense.
- */
 export function buildOverview(journal: string | undefined): string {
-	// A fresh session's journal has no lessons yet — fall back to the most
-	// recent lesson-bearing journal in the same directory so the arc shows.
 	journal = arcJournal(journal);
 	const probesNote = journal
 		? `Probes live in ${probesPathFor(journal).split("/").pop()}. `
@@ -428,18 +331,14 @@ export function buildOverview(journal: string | undefined): string {
 			lastHeading = heading[1].trim();
 			continue;
 		}
-		// Lesson metadata carries no verdict glyph — it opens a node.
 		if (/^_Lesson · /.test(line)) {
 			if (!lastHeading) continue;
 			lastLessonNode = lastHeading;
 			ordered.push({ title: lastHeading, verdicts: [] });
 			continue;
 		}
-		// Quiz/explain metadata opens with a verdict glyph.
 		const m = line.match(/^_(?:Quiz|multi-select|Explain) · (✓|✗|◐)/);
 		if (!m) continue;
-		// A teaching check attaches to the node it follows — normally the
-		// lesson of the same node, occasionally a later confirm.
 		const owner = lastLessonNode
 			? ordered.find((n) => n.title === lastLessonNode)
 			: undefined;
@@ -469,11 +368,6 @@ export function buildOverview(journal: string | undefined): string {
 	return lines.join("\n");
 }
 
-/**
- * Extract one lesson entry's body from the journal (the entry headed
- * `## <node>`, up to the next rule). Used to REBUILD a node buffer after the
- * editor pane was missing at lesson time or was restarted since.
- */
 function lessonBodyFromJournal(journal: string | undefined, node: string): string | undefined {
 	if (!journal || !existsSync(journal)) return undefined;
 	const text = readFileSync(journal, "utf-8");
@@ -483,7 +377,6 @@ function lessonBodyFromJournal(journal: string | undefined, node: string): strin
 	return text.slice(start + 1, end === -1 ? undefined : end).trim();
 }
 
-/** True when the file is a journal that carries at least one lesson. */
 function journalHasLessons(path: string): boolean {
 	try {
 		if (!existsSync(path)) return false;
@@ -493,15 +386,6 @@ function journalHasLessons(path: string): boolean {
 	}
 }
 
-/**
- * The journal that carries the ARC: this session's journal when it already
- * has lessons, else the most recent lesson-bearing journal in the SAME
- * session directory. Professor subagent sessions of one repo share that
- * directory, so a restarted or resumed session still sees the arc — the
- * overview, the current node, and node-buffer rebuilds all read from here.
- * Probe logs are never candidates; non-teaching sessions have no lessons and
- * are excluded by the same test.
- */
 function arcJournal(journal: string | undefined): string | undefined {
 	if (!journal) return undefined;
 	if (journalHasLessons(journal)) return journal;
@@ -512,14 +396,6 @@ function arcJournal(journal: string | undefined): string | undefined {
 			.map((f) => join(dir, f))
 			.filter((f) => f !== journal && journalHasLessons(f));
 		if (candidates.length === 0) return journal;
-		// mtime can tie at the kernel's timestamp granularity when journals are
-		// written in quick succession (a restarted professor's second journal
-		// lands within the same clock tick as the first). V8's sort is stable, so
-		// a bare mtime comparator then preserves readdirSync order — ext4 hash
-		// order, arbitrary per directory — and the fallback can pick the WRONG
-		// journal (nondeterministically: this flaked CI). Break mtime ties by
-		// name, descending, so the choice is deterministic; pi session ids are
-		// time-ordered, so the name order also tracks session recency.
 		candidates.sort(
 			(a, b) =>
 				statSync(b).mtimeMs - statSync(a).mtimeMs ||
@@ -531,10 +407,6 @@ function arcJournal(journal: string | undefined): string | undefined {
 	}
 }
 
-/**
- * The LAST lesson's node title in the journal — the durable fallback for
- * the current node when no in-memory state exists (fresh process, resume).
- */
 export function lastLessonFromJournal(journal: string | undefined): string | undefined {
 	if (!journal || !existsSync(journal)) return undefined;
 	let lastHeading: string | undefined;
@@ -550,14 +422,6 @@ export function lastLessonFromJournal(journal: string | undefined): string | und
 	return lastLesson;
 }
 
-/**
- * Present a lesson as its own node buffer: creates or updates
- * `pi-focus://<key>/<node-slug>` and focuses it. Earlier node buffers
- * persist for nvim-side cycling. When no editor pane exists yet, LAUNCH one
- * (nvim with an RPC socket) and retry — the journal file is a fallback only
- * for headless runs with no editor surface at all.
- * Used by the lesson tool.
- */
 export async function presentLesson(
 	ctx: any,
 	title: string,
@@ -566,8 +430,6 @@ export async function presentLesson(
 	const key = focusKey(ctx);
 	let buffer = showNodeBuffer(key, title, title, body);
 	if (!buffer.ok && isEditorMissing(buffer.message)) {
-		// No editor pane yet: launch one, wait for nvim to bind its RPC
-		// socket, then retry — the node buffer must exist, not the journal.
 		const launched = await openEditor(ctx?.cwd ?? process.cwd(), [], "library:md-log");
 		if (launched.ok && (await ensureEditorReady())) {
 			buffer = showNodeBuffer(key, title, title, body);
@@ -587,14 +449,6 @@ export async function presentLesson(
 	};
 }
 
-/**
- * Open the learner's CURRENT view: the current node's buffer when a lesson
- * has been shown — REBUILT from the journal if the buffer is gone (editor
- * launched late, nvim restarted) — else the overview buffer. When no editor
- * pane exists at all, launch one and retry. The whole journal file is NOT a
- * fallback here — it opens only via H or /lessons, or headless runs.
- * Used by quiz `h`, explain `h`, and the global ctrl+h shortcut.
- */
 export async function openNodeView(
 	ctx: any,
 ): Promise<{ mode: "node" | "overview" | "journal" | "none"; message: string }> {
@@ -608,7 +462,6 @@ export async function openNodeView(
 		if (node) {
 			const buffer = focusNodeBuffer(key, node);
 			if (buffer.ok) return { mode: "node", message: buffer.message };
-			// Buffer gone: rebuild it from the arc journal's lesson entry.
 			const body = lessonBodyFromJournal(arc, node);
 			if (body) {
 				const rebuilt = showNodeBuffer(key, node, node, body);
@@ -627,24 +480,16 @@ export async function openNodeView(
 
 	let view = attempt();
 	if (view.mode === "none" && isEditorMissing(view.message)) {
-		// No editor pane at all: launch one, wait for the RPC socket, retry.
 		const launched = await openEditor(ctx?.cwd ?? process.cwd(), [], "library:md-log");
 		if (launched.ok && (await ensureEditorReady())) view = attempt();
 	}
 	if (view.mode !== "none") return view;
 
-	// Headless / no editor: last resort, the journal file.
 	const file = await openJournalInEditor(ctx);
 	if (!file.ok) return { mode: "none", message: `${view.message}; ${file.message}` };
 	return { mode: "journal", message: `${view.message}; opened the journal — ${file.message}` };
 }
 
-/**
- * Open the session's lesson journal in the user's editor pane (existing pane
- * if one is open, else a split). Non-blocking: resolves as soon as the file
- * is sent, never waits for the user to finish reading. Used by the Shift+H
- * panel shortcut and the /lessons command.
- */
 export async function openJournalInEditor(
 	ctx: any,
 ): Promise<{ message: string; ok: boolean; launched: boolean }> {
@@ -667,18 +512,10 @@ export async function openJournalInEditor(
 	};
 }
 
-/** Vault root: PI_VAULT_DIR wins, else ~/vault. */
 export function resolveVaultDir(): string {
 	return process.env.PI_VAULT_DIR ?? join(homedir(), "vault");
 }
 
-/**
- * The self-contained /extract prompt. Every path it needs is spelled out, so a
- * fresh agent can run the extraction without the conversation that started it:
- * the journal to read, the propositions directory to link or create in, and the
- * Knowledge extraction contract in the professor skill's artifacts.md, which
- * owns the note format and the procedure.
- */
 export function buildExtractionPrompt(journalPath: string, vaultDir: string): string {
 	const propositions = join(vaultDir, "2_knowledge", "propositions");
 	const skill = join(homedir(), ".agents", "skills", "professor", "artifacts.md");
@@ -706,10 +543,6 @@ export function buildExtractionPrompt(journalPath: string, vaultDir: string): st
 	].join("\n");
 }
 
-/**
- * Open the session's probe log in the user's editor pane. Used by the
- * /probes command.
- */
 export async function openProbesInEditor(
 	ctx: any,
 ): Promise<{ message: string; ok: boolean; launched: boolean }> {
@@ -734,7 +567,6 @@ export async function openProbesInEditor(
 }
 
 export default function mdLog(pi: ExtensionAPI) {
-	// /lessons opens the full journal; /probes opens the probe log.
 	pi.registerCommand("lessons", {
 		description: "Open this session's lesson journal in the editor pane",
 		handler: async (_args: string, ctx: any) => {
@@ -749,9 +581,6 @@ export default function mdLog(pi: ExtensionAPI) {
 			ctx?.ui?.notify?.(result.message, result.ok ? "info" : "warning");
 		},
 	});
-	// /extract hands the journal to the Knowledge extraction contract in the
-	// professor skill: propositions become permanent notes in the vault. It only
-	// supplies the paths — the contract owns the format and the procedure.
 	pi.registerCommand("extract", {
 		description: "Turn this session's journal into proposition notes in the vault",
 		handler: async (_args: string, ctx: any) => {
@@ -764,13 +593,6 @@ export default function mdLog(pi: ExtensionAPI) {
 		},
 	});
 
-	// Global shortcut: from anywhere in pi, focus the learner's current view —
-	// the current node buffer, or the overview before the first lesson. Alt
-	// is not an option — the learner's window manager owns the Option key —
-	// and Shift+H already serves the journal on the quiz/explain panels.
-	// Kitty-protocol terminals deliver ctrl+h distinctly from backspace; in
-	// legacy terminals the byte is ambiguous (0x08) and pi keeps it as
-	// backspace there.
 	pi.registerShortcut("ctrl+h", {
 		description: "Open the current node buffer (overview before the first lesson)",
 		handler: async (ctx: any) => {
@@ -790,8 +612,6 @@ export default function mdLog(pi: ExtensionAPI) {
 		}
 		if (PRACTICE_TOOLS.has(event.toolName)) return;
 		if (JOURNAL_TOOLS.has(event.toolName)) {
-			// Route the eventual verdict by the call's stage: probe entries
-			// land in the probe log, teaching entries in the journal.
 			const args = event.args as { stage?: string } | undefined;
 			probeCalls.set(event.toolCallId, args?.stage === PROBE_STAGE);
 		}
@@ -800,9 +620,6 @@ export default function mdLog(pi: ExtensionAPI) {
 	pi.on("tool_execution_end", (event, ctx) => {
 		if (!JOURNAL_TOOLS.has(event.toolName)) return;
 		const details = event.result?.details;
-		// Practice entries always land in the journal: a closed problem writes
-		// nothing, a submitted attempt writes the working, a concluded problem
-		// writes the outcome and the committed solution.
 		if (PRACTICE_TOOLS.has(event.toolName)) {
 			if (event.toolName === "problem" && details?.status === "submitted") {
 				appendEntry(resolveJournalPath(ctx), formatProblemEntry(details as ProblemDetails), "Lesson journal");

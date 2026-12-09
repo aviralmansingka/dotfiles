@@ -6,13 +6,11 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-// Args holds one parsed command line.
 type Args struct {
 	Pos, Command []string
 	Flags        map[string][]string
 }
 
-// ParseArgs turns one argument vector into Args.
 func ParseArgs(argv []string) (Args, error) {
 	a := Args{Flags: map[string][]string{}}
 	booleans := map[string]bool{"json": true, "stdin": true, "color": true, "no-color": true, "help": true, "reset": true}
@@ -52,8 +50,6 @@ func ParseArgs(argv []string) (Args, error) {
 			continue
 		}
 		k, val, eq := strings.Cut(strings.TrimPrefix(v, "--"), "=")
-		// Bus options are scoped to their verbs; they do not change the options
-		// accepted by existing mission commands.
 		busValue, busSwitch := BusOption(a.At(0), k)
 		if booleans[k] || busSwitch {
 			if eq && val != "true" {
@@ -77,7 +73,6 @@ func ParseArgs(argv []string) (Args, error) {
 	return a, nil
 }
 
-// Get returns the last value of one flag.
 func (a Args) Get(k string) string {
 	v := a.Flags[k]
 	if len(v) == 0 {
@@ -86,10 +81,8 @@ func (a Args) Get(k string) string {
 	return v[len(v)-1]
 }
 
-// Has reports whether one flag carries a value.
 func (a Args) Has(k string) bool { return a.Get(k) != "" }
 
-// At returns one positional argument.
 func (a Args) At(i int) string {
 	if i >= len(a.Pos) {
 		return ""
@@ -97,9 +90,6 @@ func (a Args) At(i int) string {
 	return a.Pos[i]
 }
 
-// BusOption reports whether a bus verb takes --key as a value option or as a
-// switch. Global options (--as, --json, --help) are accepted by every verb and
-// are not listed here. A subcommand can narrow this set further.
 func BusOption(verb, key string) (value, isSwitch bool) {
 	switch verb {
 	case "post", "reply":

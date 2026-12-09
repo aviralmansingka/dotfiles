@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# Offline test for scripts/bootstrap.sh (first bring-up: Nix, profile, switch).
 # Paths: scripts/bootstrap.sh scripts/test-bootstrap.sh install.sh
-#
-# Stub `nix`, `curl`, `sudo` and a stub Nix installer stand in for the real
-# ones; HOME, the Nix default profile and nix.conf are temporary paths, and PATH
-# holds only the stubs plus a few coreutils, so a real Nix on the machine is
-# never found or run. Nothing is downloaded, built or activated.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,7 +12,6 @@ FAIL=0
 pass() { echo "PASS $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL $1: ${2:-}"; FAIL=$((FAIL + 1)); }
 
-# A PATH with only what bootstrap.sh needs from the system: no real nix.
 SYS="$TMP/sys"
 mkdir -p "$SYS"
 for tool in sh cat cp mkdir dirname mktemp rm grep sed id uname tee env pwd printf test sha256sum; do
@@ -26,14 +19,12 @@ for tool in sh cat cp mkdir dirname mktemp rm grep sed id uname tee env pwd prin
   [ -n "$src" ] && [ "${src#/}" != "$src" ] && ln -sf "$src" "$SYS/$tool"
 done
 
-STUB="$TMP/stub"      # on PATH from the start
-NIXSTUB="$TMP/nixsrc" # the nix stub the fake installer "installs"
+STUB="$TMP/stub"
+NIXSTUB="$TMP/nixsrc"
 mkdir -p "$STUB" "$NIXSTUB"
 LOG="$TMP/log"
 export LOG
 
-# nix: records argv; `eval --expr 1` works only once nix.conf has the feature
-# line (or STUB_EVAL_OK=1), like a fresh upstream install.
 cat >"$NIXSTUB/nix" <<'STUB'
 #!/bin/sh
 printf 'nix %s\n' "$*" >>"$LOG"
@@ -51,8 +42,6 @@ esac
 STUB
 chmod +x "$NIXSTUB/nix"
 
-# The fake installer: "installs" the nix stub and, like the upstream one,
-# rewrites nix.conf with only build-users-group.
 INSTALLER="$TMP/installer.sh"
 cat >"$INSTALLER" <<INSTALLER
 printf 'installer %s\n' "\$*" >>"\$LOG"
@@ -64,8 +53,6 @@ INSTALLER_SHA="$(sha256sum <"$INSTALLER")"
 INSTALLER_SHA="${INSTALLER_SHA%% *}"
 WRONG_SHA="0000000000000000000000000000000000000000000000000000000000000000"
 
-# curl: records argv; a *.sha256 URL gets STUB_PUBLISHED_SHA (default: the fake
-# installer's real digest), anything else gets the fake installer.
 cat >"$STUB/curl" <<STUB
 #!/bin/sh
 printf 'curl %s\n' "\$*" >>"\$LOG"
@@ -92,7 +79,6 @@ exec "$@"
 STUB
 chmod +x "$STUB/sudo"
 
-# run <home> <nixprofile> <conf> [args...]; RC, $TMP/out, $TMP/err, $LOG.
 run() {
   local home="$1" nixp="$2" conf="$3"
   shift 3
@@ -107,11 +93,10 @@ run() {
   RC=$?
 }
 
-switch_line() { # <ref> <profile>
+switch_line() {
   printf 'nix --extra-experimental-features nix-command flakes run %s#home-manager -- switch --flake %s#%s' "$1" "$1" "$2"
 }
 
-# (1) Usage: no profile -> exit 2, nothing called.
 H="$TMP/h-usage"; mkdir -p "$H"
 run "$H" "$TMP/np-usage" "$TMP/conf-usage"
 if [ "$RC" -eq 2 ] && [ ! -s "$LOG" ] && grep -q 'usage:' "$TMP/err"; then
@@ -120,7 +105,6 @@ else
   fail "usage" "exit $RC, log [$(cat "$LOG")], err $(cat "$TMP/err")"
 fi
 
-# (2) Unknown profile: non-zero, names it, lists the four, calls nothing.
 H="$TMP/h-bad"; mkdir -p "$H"
 run "$H" "$TMP/np-bad" "$TMP/conf-bad" remote
 missing=""
@@ -132,11 +116,9 @@ else
   fail "validation" "exit $RC, missing:$missing, log [$(cat "$LOG")], err $(cat "$TMP/err")"
 fi
 
-# (3) Fresh host: installs Nix, restores the feature line, writes the profile,
-# switches with the checkout as the flake.
 H="$TMP/h-fresh"; NP="$TMP/np-fresh"; CONF="$TMP/conf-fresh/nix.conf"
 mkdir -p "$H" "$(dirname "$CONF")"
-printf 'experimental-features = nix-command flakes\n' >"$CONF" # provisioner's pre-install write
+printf 'experimental-features = nix-command flakes\n' >"$CONF"
 run "$H" "$NP" "$CONF" fleet
 t="fresh host"
 if [ "$RC" -ne 0 ]; then
@@ -158,8 +140,6 @@ else
     fail "$t: switch argv" "got [$(tail -n1 "$LOG")], want [$(switch_line "$REPO" fleet)]"
 fi
 
-# (4) Second run on the same host: no installer, nix.conf and profile untouched,
-# the same switch.
 conf_before="$(cat "$CONF")"
 prof_stamp="$(ls -li --time-style=full-iso "$H/.config/fleet/profile")"
 sleep 0.01
@@ -179,8 +159,6 @@ else
     pass "$t: same switch argv" || fail "$t: switch argv" "$(tail -n1 "$LOG")"
 fi
 
-# (5) Pinned FLAKE_REF and a profile change: the file is rewritten, the switch
-# names the pinned ref.
 REF='github:aviralmansingka/dotfiles?rev=0123456789abcdef0123456789abcdef01234567'
 run "$H" "$NP" "$CONF" devbox "$REF"
 t="pinned ref"
@@ -191,7 +169,6 @@ else
   fail "$t" "exit $RC, profile $(cat "$H/.config/fleet/profile"), last [$(tail -n1 "$LOG")]"
 fi
 
-# (6) Nix present and working: a nix.conf without the line is left alone.
 H="$TMP/h-present"; NP="$TMP/np-present"; CONF="$TMP/conf-present"
 mkdir -p "$H" "$NP/bin"
 cp "$NIXSTUB/nix" "$NP/bin/nix"
@@ -205,7 +182,6 @@ else
   fail "$t" "exit $RC, conf [$(cat "$CONF")], log [$(cat "$LOG")]"
 fi
 
-# (7) BOOTSTRAP_SKIP_SWITCH=1: profile written, no `nix run`.
 H="$TMP/h-skip"; mkdir -p "$H"
 BOOTSTRAP_SKIP_SWITCH=1 STUB_EVAL_OK=1 run "$H" "$NP" "$CONF" macbook
 if [ "$RC" -eq 0 ] && [ "$(cat "$H/.config/fleet/profile")" = macbook ] && ! grep -q ' run ' "$LOG"; then
@@ -214,11 +190,7 @@ else
   fail "skip switch" "exit $RC, log [$(cat "$LOG")]"
 fi
 
-# (8) Checksum refusals: a pinned digest the download does not match, a
-# published sha256 that disagrees with the pin, and an empty published file
-# each stop the run before the installer executes: no installer call, no Nix,
-# no profile file, no switch.
-checksum_case() { # <label> <stderr pattern>
+checksum_case() {
   local label="$1" want="$2"
   H="$TMP/h-sum-$label"; NP="$TMP/np-sum-$label"; CONF="$TMP/conf-sum-$label"
   mkdir -p "$H"
@@ -234,10 +206,6 @@ PIN_SHA="$WRONG_SHA" checksum_case mismatch 'checksum mismatch'
 STUB_PUBLISHED_SHA="$WRONG_SHA" checksum_case published 'published Nix installer sha256'
 STUB_PUBLISHED_SHA="" checksum_case empty 'sha256 is empty'
 
-# (10)-(14) `bootstrap.sh approle ROLE_ID`: the fleet host's one unwrap. A stub
-# curl answers sys/wrapping/unwrap from STUB_UNWRAP_CODE/STUB_UNWRAP_BODY and
-# records its argv and the header file it was handed (scripts/test-bao-fleet.sh
-# runs the same mode against a real dev-mode OpenBao).
 ASTUB="$TMP/astub"; mkdir -p "$ASTUB"
 cat >"$ASTUB/curl" <<'STUB'
 #!/bin/sh
@@ -260,7 +228,7 @@ ROLE_ID="423a2ecd-a9a6-8a5b-00b5-e4188265e173"
 WRAP="hvs.CAESIwrapTokenForTheTest0123456789"
 SID="5b1c2a3d-0000-4000-8000-1234567890ab"
 OK_BODY="{\"data\":{\"secret_id\":\"$SID\",\"secret_id_accessor\":\"acc\"}}"
-arun() { # <home> [args...] ; stdin is the token
+arun() {
   local home="$1"
   shift
   : >"$LOG"; rm -f "$LOG.header"
@@ -321,7 +289,6 @@ STUB_UNWRAP_CODE=400 STUB_UNWRAP_BODY='{"errors":["wrapping token is not valid o
   pass "$t: a spent token (HTTP 400) fails with the server's reason and writes no file" ||
   fail "$t: spent token" "exit $RC, err $(cat "$TMP/err")"
 
-# (9) Static rules: POSIX sh shebang, no xtrace, install.sh delegates.
 if head -n1 "$BOOT" | grep -qx '#!/bin/sh' && ! grep -qE '^[^#]*set -[a-z]*x' "$BOOT"; then
   pass "static: #!/bin/sh and no set -x"
 else

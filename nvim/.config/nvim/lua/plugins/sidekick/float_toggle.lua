@@ -1,7 +1,5 @@
--- Toggle Sidekick CLI between split layout and a centered 80% float.
 local M = {}
 
---- Match Snacks terminal and toggleterm float borders.
 function M.float_border()
   return "rounded"
 end
@@ -50,7 +48,6 @@ function M.toggle()
   local is_split = cfg.relative == "" or cfg.relative == nil
 
   if is_split then
-    -- 80% of full editor grid (columns × lines), centered.
     local w = math.floor(vim.o.columns * 0.8)
     local h = math.floor(vim.o.lines * 0.8)
     h = math.max(h, 1)
@@ -75,9 +72,6 @@ function M.toggle()
     else
       float_cfg.border = M.float_border()
     end
-    -- Strip the split-only winbar + WinSeparator override before the
-    -- window becomes a float; otherwise the winbar lingers as a stray
-    -- row inside the float.
     branding.clear_split_styling(win)
     vim.api.nvim_win_set_config(win, float_cfg)
     vim.wo[win].winfixwidth = false
@@ -94,13 +88,6 @@ function M.toggle()
     return
   end
   local new_cfg = split_win_config(term)
-  -- nvim_win_set_config raises "Cannot split a floating window" when
-  -- converting a float in-place, so open a new split for the same
-  -- terminal buffer and close the float. Deferring the close to the
-  -- next event-loop tick — and forcing a redraw afterward — lets nvim
-  -- finish wiring the pty to the new window before the float goes
-  -- away, which avoids the mangled / frozen terminal grid we'd see
-  -- when both happened in the same tick.
   local buf = vim.api.nvim_win_get_buf(win)
   local new_win = vim.api.nvim_open_win(buf, true, new_cfg)
   term.win = new_win

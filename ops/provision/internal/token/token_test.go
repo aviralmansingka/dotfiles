@@ -8,9 +8,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/token"
 )
 
-// TestDigestKnownInputs pins the exact bytes a client token digests to, so a
-// change to the hash, the encoding, or the length is a test failure and never
-// silently an authentication change.
 func TestDigestKnownInputs(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -40,8 +37,6 @@ func TestDigestKnownInputs(t *testing.T) {
 	}
 }
 
-// TestDigestEmptyStringIsSHA256OfEmptyInput proves the empty string is not a
-// special case: it digests exactly as SHA-256 of zero bytes.
 func TestDigestEmptyStringIsSHA256OfEmptyInput(t *testing.T) {
 	t.Parallel()
 	const want = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -54,8 +49,6 @@ func TestDigestEmptyStringIsSHA256OfEmptyInput(t *testing.T) {
 	}
 }
 
-// TestDigestIsLowercaseHex64 fixes the wire shape: 64 lowercase hex characters,
-// which is what a token file row and a lookup key are written as.
 func TestDigestIsLowercaseHex64(t *testing.T) {
 	t.Parallel()
 	for _, input := range []string{"client-token", "", "  padded  ", "ünïcode-☃", "a"} {

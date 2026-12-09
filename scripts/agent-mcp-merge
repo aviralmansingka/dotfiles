@@ -1,25 +1,4 @@
 #!/usr/bin/env bash
-# agent-mcp-merge CLAUDE_JSON CODEX_TOML
-#
-# Merge the repository's MCP servers (agent-mcp/claude.json and
-# agent-mcp/codex.toml) into the two vendor CLIs' own config files, which
-# neither CLI lets anyone else own: Claude Code rewrites ~/.claude.json on
-# every run, and Codex writes project trust into ~/.codex/config.toml. So
-# neither file is a link; the Home Manager activation (agentMcpServers in
-# nix/modules/core/default.nix) runs this on every switch instead.
-#
-#   Claude Code  ${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json: each server in
-#                CLAUDE_JSON's .mcpServers replaces the key of that name in the
-#                file's .mcpServers; every other key is left as it was. A file
-#                that is not valid JSON is left alone, with a warning.
-#   Codex        ${CODEX_HOME:-$HOME/.codex}/config.toml: CODEX_TOML is kept
-#                between two marker lines, replaced in place on every run (or
-#                appended). A server table of the same name outside the markers
-#                is the owner's: the file is left alone, with a warning.
-#
-# A file is written only when its content changes (atomically, mode kept,
-# 0600 when new). Warnings never fail the activation: exit 1 is reserved for a
-# bad invocation. scripts/test-playwright-mcp.sh proves all of the above.
 set -euo pipefail
 
 BEGIN_MARK='# BEGIN dotfiles agent-mcp (Home Manager writes this block; edit agent-mcp/codex.toml instead)'
@@ -34,7 +13,6 @@ codex_src="$2"
 
 warn() { echo "agent-mcp-merge: warning: $*" >&2; }
 
-# install_if_changed NEW DEST: replace DEST with NEW when they differ.
 install_if_changed() {
   if [ -e "$2" ] && cmp -s "$1" "$2"; then
     rm -f "$1"
@@ -46,7 +24,6 @@ install_if_changed() {
   echo "agent-mcp-merge: updated $2"
 }
 
-# --- Claude Code ---------------------------------------------------------------
 claude_dir="${CLAUDE_CONFIG_DIR:-$HOME}"
 claude_file="$claude_dir/.claude.json"
 mkdir -p "$claude_dir"
@@ -64,18 +41,15 @@ else
   install_if_changed "$tmp" "$claude_file"
 fi
 
-# --- Codex ---------------------------------------------------------------------
 codex_dir="${CODEX_HOME:-$HOME/.codex}"
 codex_file="$codex_dir/config.toml"
 mkdir -p "$codex_dir"
 if [ -e "$codex_file" ]; then cur="$codex_file"; else cur=/dev/null; fi
-# The file without our block.
 rest="$(mktemp "$codex_file.agent-mcp.XXXXXX")"
 awk -v b="$BEGIN_MARK" -v e="$END_MARK" '
   $0 == b { skip = 1; next }
   $0 == e && skip { skip = 0; next }
   !skip { print }' "$cur" >"$rest"
-# Every server table the block declares, as `mcp_servers.<name>`.
 owned="$(sed -nE 's/^[[:space:]]*\[mcp_servers\.("?)([A-Za-z0-9_-]+)\1\][[:space:]]*(#.*)?$/\2/p' "$codex_src")"
 clash=""
 for name in $owned; do
@@ -89,7 +63,6 @@ if [ -n "$clash" ]; then
 else
   new="$(mktemp "$codex_file.agent-mcp.XXXXXX")"
   {
-    # Drop trailing blank lines, then one blank line before the block.
     awk '{ lines[NR] = $0 } END { n = NR; while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--; for (i = 1; i <= n; i++) print lines[i] }' "$rest"
     [ -s "$rest" ] && grep -q '[^[:space:]]' "$rest" && echo
     echo "$BEGIN_MARK"

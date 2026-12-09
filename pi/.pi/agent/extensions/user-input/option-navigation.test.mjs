@@ -100,12 +100,9 @@ exports.wrapTextWithAnsi = (text, width) => {
 							if (step.promptRow) {
 								const w = step.width ?? 100;
 								if (w < 24) {
-									// Narrow fallback: no borders at all, but the prompt row stays padded.
 									assert.equal(lines.at(-1), " ");
 									assert.ok(lines.every((line) => !line.includes("│")), "narrow panels drop the frame");
 								} else {
-									// U4: every prompt row keeps one column of padding on both sides,
-									// so wrapped-away content can never touch the merged frame's borders.
 									const promptRow = lines.at(-2);
 									assert.match(promptRow, /^│ /);
 									assert.ok(promptRow.endsWith(" │"), "prompt row keeps right padding");
@@ -132,7 +129,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	]);
 	assert.equal(askSingle.details.answers[0].value, "beta");
 
-	// U1: in single-select ask, a digit shortcut selects AND submits in one press.
 	const askDigit = await execute(tools.ask_user_question, { question: "Pick one", options }, [
 		{ data: "2" },
 	]);
@@ -150,7 +146,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	]);
 	assert.deepEqual(askMulti.details.answers.map((answer) => answer.value), ["alpha"]);
 
-	// U1: in multi-select ask, a digit shortcut TOGGLES — press twice to clear.
 	const askMultiDigits = await execute(tools.ask_user_question, { question: "Pick many", options, multiSelect: true }, [
 		{ data: "1", selected: /\[x\] 1\. Alpha/ },
 		{ data: "1", selected: /\[ \] 1\. Alpha/, notSelected: /\[x\] 1\. Alpha/ },
@@ -170,10 +165,8 @@ exports.wrapTextWithAnsi = (text, width) => {
 		{ data: "k" },
 		{ data: "enter" },
 	]);
-	// U1: literal j/k fall through to the Other free-text editor, not navigation.
 	assert.equal(other.details.answers[0].value, "jk");
 
-	// U1: free-text ask (no options) — j/k are plain text there too.
 	const askText = await execute(tools.ask_user_question, { question: "Name it" }, [
 		{ data: "j", selected: /│ › j/, hints: [/Enter submit/] },
 		{ data: "k", selected: /│ › jk/ },
@@ -201,16 +194,12 @@ exports.wrapTextWithAnsi = (text, width) => {
 		{ data: "\u001b[106u", selected: /> 2\. Beta/, hints: [/1-2 select/, /Ctrl\+P pause/, /Tab steering/, /h node · H journal/] },
 		{ data: "\u001b[107u", selected: /> 1\. Alpha/ },
 		{ data: "\u001b[57401;129u", selected: /> ● 2\. Beta[\s\S]*\n│ › answer/ },
-		// Enter opens the thinking step: the options stay, no verdict or
-		// explanation appears yet, and the learner may type their reasoning.
 		{ data: "enter", selected: /Enter see verdict · Esc skip[\s\S]*› your thinking \(optional\)/, notSelected: /Correct!|Beta is correct\./ },
 		{ data: "enter", selected: /\n│ › feedback/ },
 		{ data: "enter" },
 	]);
 	assert.equal(quizSingle.details.answers[0].value, "beta");
 
-	// U1: in single-select quiz, a digit shortcut SELECTS (● marker) but does not
-	// submit — Enter walks through feedback first. Contrast with ask, which submits.
 	const quizDigit = await execute(tools.quiz, quizParams, [
 		{ data: "2", selected: /● 2\. Beta/, notSelected: /> 2\. Beta/ },
 		{ data: "enter", selected: /› your thinking \(optional\)/ },
@@ -239,7 +228,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	]);
 	assert.deepEqual(quizMulti.details.answers.map((answer) => answer.value), ["alpha"]);
 
-	// U1: in multi-select quiz, digit shortcuts toggle selections on and off.
 	const quizMultiDigits = await execute(tools.quiz, { ...quizParams, multiSelect: true }, [
 		{ data: "1", selected: /\[x\] 1\. Alpha/ },
 		{ data: "1", selected: /\[ \] 1\. Alpha/, notSelected: /\[x\] 1\. Alpha/ },
@@ -270,8 +258,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	]);
 	assert.equal(quizMultiOther.details.dontKnow, true);
 
-	// Other is EXCLUSIVE in multi-select quiz: picking it clears every real
-	// selection, and picking a real option clears Other.
 	const quizMultiExclusive = await execute(tools.quiz, { ...quizParams, multiSelect: true }, [
 		{ data: "1", selected: /\[x\] 1\. Alpha/ },
 		{ data: "j" },
@@ -285,8 +271,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	assert.equal(quizMultiExclusive.details.dontKnow, false);
 	assert.deepEqual(quizMultiExclusive.details.answers.map((answer) => answer.value), ["alpha"]);
 
-	// Steering mode: Enter sends a live steer and the quiz stays open — the
-	// send is confirmed in-panel and the captain can still answer or cancel.
 	const quizSteer = await execute(tools.quiz, quizParams, [
 		{ data: "tab", selected: /Mode: Steering[\s\S]*\n│ › █/ },
 		{ data: "p" },
@@ -301,8 +285,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	assert.equal(quizSteer.details.status, "cancelled");
 	assert.deepEqual(sentSteers, [{ text: "pause", options: { deliverAs: "steer" } }]);
 
-	// Follow-up mode (Tab x3): Enter ends the quiz with the guidance as a
-	// visible follow-up result.
 	const quizFollowUp = await execute(tools.quiz, quizParams, [
 		{ data: "tab" },
 		{ data: "tab" },
@@ -317,8 +299,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	assert.equal(quizFollowUp.details.status, "follow-up");
 	assert.equal(quizFollowUp.details.followUp, "pause");
 
-	// Ask multi-select: Esc from the Other editor returns to the option list
-	// and the custom text is discarded (single-select ask).
 	const askOtherEscape = await execute(tools.ask_user_question, { question: "Custom", options }, [
 		{ data: "j" },
 		{ data: "j" },
@@ -329,14 +309,12 @@ exports.wrapTextWithAnsi = (text, width) => {
 	]);
 	assert.equal(askOtherEscape.details.status, "cancelled");
 
-	// Ask multi-select: choosing Other through the free-text editor stores a
-	// custom answer that rides along to submission.
 	const askMultiOtherTyped = await execute(tools.ask_user_question, { question: "Pick many", options, multiSelect: true }, [
 		{ data: "j" },
 		{ data: "j", selected: /> \[ \] Other/ },
-		{ data: " " }, // space on Other enters the editor
+		{ data: " " },
 		{ data: "c" }, { data: "u" }, { data: "s" }, { data: "t" }, { data: "o" }, { data: "m" },
-		{ data: "enter", selected: /\[x\] Other — custom/ }, // editor onSubmit saves and returns to the list
+		{ data: "enter", selected: /\[x\] Other — custom/ },
 		{ data: "j", selected: /> ✓ Submit \(1 selected\)/ },
 		{ data: "enter" },
 	]);
@@ -345,8 +323,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	assert.equal(askMultiOtherTyped.details.answers[0].label, "custom");
 	assert.match(askMultiOtherTyped.content[0].text, /- Other: custom/);
 
-	// Submit with zero selected does not end the question; the warning row
-	// says to pick at least one answer first.
 	const askMultiEmptySubmit = await execute(tools.ask_user_question, { question: "Pick many", options, multiSelect: true }, [
 		{ data: "j" }, { data: "j" }, { data: "j", selected: /> ○ Submit/ },
 		{ data: "enter", selected: /Select at least one answer before submitting/ },
@@ -357,8 +333,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 	assert.equal(askMultiEmptySubmit.details.status, "answered");
 	assert.deepEqual(askMultiEmptySubmit.details.answers.map((answer) => answer.value), ["alpha"]);
 
-	// Ask renderResult rows: option, Other, free text, and the no-details
-	// content fallback.
 	const render = (result) => tools.ask_user_question.renderResult(result, {}, theme).text;
 	assert.match(render(other), /✓ Other: jk/);
 	assert.match(render(askSingle), /✓ 2\. Beta/);
@@ -368,8 +342,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 		"plain fallback",
 	);
 
-	// Ask renderCall: the streaming-time render lists the options plus the
-	// automatic Other row and the multi-select marker.
 	{
 		const callView = tools.ask_user_question.renderCall(
 			{ question: "Pick many", options, multiSelect: true },
@@ -381,7 +353,6 @@ exports.wrapTextWithAnsi = (text, width) => {
 		assert.match(callView.text, /Options: Alpha, Beta, Other/);
 	}
 
-	// Ask guard paths — structured results without any UI.
 	const abortController = new AbortController();
 	abortController.abort();
 	const askAborted = await tools.ask_user_question.execute(

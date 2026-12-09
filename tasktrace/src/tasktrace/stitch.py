@@ -1,33 +1,3 @@
-"""Stitch span rows into task traces.
-
-A *task* is one (workspace, project root) pair, so coming back to the same pair
-after lunch continues the same task. A *trace* is one run of attention inside a
-task: a gap, a workspace change, a project change or an explicit `done` closes
-the trace, and the next span opens a new one with the same task key.
-
-Rules, all of them:
-
-- the project root comes from the window title (`parse_project`); a title that
-  names no project records ``None``, never a guess;
-- ``task_id`` is a hash of (workspace, project root), so the same pair always
-  gets the same key, across days and reboots;
-- the gap is measured on ``ts`` (wall clock, stamped by the server), never on
-  ``mono``: mono restarts at boot, so a reboot would show up as a bogus gap;
-- a gap under ``MERGE_GAP_S`` (120 s) merges into the open trace; 120 s or more
-  splits it;
-- a span with no workspace of its own (the NSWorkspace agent, the rex bridge)
-  takes the workspace of the open trace, and a span whose title gives no project
-  keeps the open trace's project;
-- a value that goes from unknown to known adopts the open trace instead of
-  splitting it: the first titled span in a titleless run is evidence, not a
-  change;
-- a ``done`` row closes the trace it belongs to.
-
-The span keeps its own ``project`` (``null`` when the title gave none) and also
-carries the ``task_id`` of the trace it joined, so one gap never rewrites what a
-span itself said.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -38,8 +8,6 @@ from typing import Any, Iterable, Mapping, Sequence
 
 MERGE_GAP_S = 120.0
 
-# Titles put the document or project first and the app's own chrome last, so
-# segments are read left to right: "cli.py - dotfiles - Visual Studio Code".
 _SEPARATOR = re.compile(r"\s+[—–|·]\s+|\s+::\s+|\s+-\s+")
 _QUALIFIER = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]\s*$")
 _FILE = re.compile(
@@ -58,7 +26,6 @@ def _text(value: Any) -> str | None:
 
 
 def title_of(row: Mapping[str, Any]) -> str | None:
-    """The window title a span recorded, from the span's own detail first."""
     detail = row.get("detail")
     if isinstance(detail, Mapping):
         for key in ("title", "window_title"):
@@ -69,12 +36,10 @@ def title_of(row: Mapping[str, Any]) -> str | None:
 
 
 def segments(title: str) -> list[str]:
-    """Split a window title into its project-shaped pieces."""
     return [part.strip() for part in _SEPARATOR.split(title) if part.strip()]
 
 
 def _path_root(segment: str) -> str | None:
-    """Project root from a path-shaped segment, or None when it is not a path."""
     if "://" in segment:
         return None
     token = segment.split()[0].strip("\"'`")
@@ -82,19 +47,17 @@ def _path_root(segment: str) -> str | None:
         return None
     parts = [part for part in token.split("/") if part not in ("", ".", "~")]
     if parts and parts[0].lower() == "users" and len(parts) > 2:
-        parts = parts[2:]  # /Users/<name>/<root>
+        parts = parts[2:]
     elif parts and parts[0].lower() in ("home", "root") and len(parts) > 1:
-        parts = parts[1:]  # Linux /home/<name>/<root>
+        parts = parts[1:]
     if not parts:
         return None
     if _FILE.search(parts[-1]) and len(parts) > 1:
-        parts = parts[:-1]  # a file is not a project root
-    # The first component is the root; anything deeper is a file inside it.
+        parts = parts[:-1]
     return parts[0] if parts else None
 
 
 def parse_project(title: str | None, app: str | None = None) -> str | None:
-    """Project root named by a window title, or None when the title names none."""
     title = _text(title)
     if not title:
         return None
@@ -107,9 +70,9 @@ def parse_project(title: str | None, app: str | None = None) -> str | None:
         if not cleaned:
             continue
         if app_key and cleaned.casefold() == app_key:
-            continue  # the title is only the app's own name
+            continue
         if _FILE.search(cleaned):
-            continue  # the title names a file, not a project
+            continue
         if cleaned.casefold() in _GENERIC:
             continue
         return cleaned
@@ -117,18 +80,15 @@ def parse_project(title: str | None, app: str | None = None) -> str | None:
 
 
 def task_id(workspace: str | None, project: str | None) -> str:
-    """Stable key for a (workspace, project root) pair."""
     preimage = "\x1f".join("" if value is None else value for value in (workspace, project))
     return hashlib.sha256(preimage.encode("utf-8")).hexdigest()[:12]
 
 
 def task_key(workspace: str | None, project: str | None) -> str:
-    """Readable name for the same pair: `1/dotfiles`, `2-/-`, `-/dotfiles`."""
     return f"{workspace or '-'}/{project or '-'}"
 
 
 def epoch(ts: str) -> float:
-    """Wall clock seconds for an ISO 8601 stamp, the only clock a gap may use."""
     return datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp()
 
 
@@ -139,7 +99,6 @@ def _order_key(row: Mapping[str, Any]) -> tuple[float, float]:
 
 @dataclass(frozen=True)
 class Trace:
-    """One uninterrupted run of attention inside a task."""
 
     index: int
     workspace: str | None
@@ -189,7 +148,6 @@ class Trace:
 
 @dataclass(frozen=True)
 class Task:
-    """One (workspace, project root) pair and every trace inside it."""
 
     workspace: str | None
     project: str | None
@@ -209,7 +167,6 @@ class Task:
 
     @property
     def wall_s(self) -> float:
-        # Attention time only: the gaps between traces belong to no task.
         return round(sum(trace.wall_s for trace in self.traces), 3)
 
     @property
@@ -275,7 +232,6 @@ def _splits(
 
 
 def stitch(rows: Iterable[Mapping[str, Any]], merge_gap_s: float = MERGE_GAP_S) -> list[Task]:
-    """Group span rows into tasks, and each task into traces."""
     traces: list[Trace] = []
     open_: _Open | None = None
     spans: list[dict[str, Any]] = []
@@ -316,7 +272,6 @@ def stitch(rows: Iterable[Mapping[str, Any]], merge_gap_s: float = MERGE_GAP_S) 
         if open_ is None:
             open_ = _Open(workspace=workspace, project=project, start=ts, end=ts)
         else:
-            # Unknown -> known is evidence about the same run, not a change.
             if open_.workspace is None and workspace is not None:
                 open_.workspace = workspace
             if open_.project is None and project is not None:
@@ -344,7 +299,6 @@ def stitch(rows: Iterable[Mapping[str, Any]], merge_gap_s: float = MERGE_GAP_S) 
 def annotate(
     rows: Iterable[Mapping[str, Any]], merge_gap_s: float = MERGE_GAP_S
 ) -> Sequence[dict[str, Any]]:
-    """Every span row with its project, task_id, key and trace index filled in."""
     found: list[dict[str, Any]] = []
     for task in stitch(rows, merge_gap_s):
         for trace in task.traces:

@@ -32,10 +32,6 @@ func (c *captureLogger) record(level, msg string, kv ...any) {
 
 func (c *captureLogger) joined() string { return strings.Join(c.lines, "\n") }
 
-// TestRedactingLoggerScrubsCredentialShapesOutOfEveryField is the offline proof
-// of the "logs redact credentials" property: a credential value passed as a
-// string, a byte slice, or inside an error never reaches the sink, while the
-// non-secret diagnosis (which field, which host, which operation) survives.
 func TestRedactingLoggerScrubsCredentialShapesOutOfEveryField(t *testing.T) {
 	t.Parallel()
 	sink := &captureLogger{}
@@ -64,9 +60,6 @@ func TestRedactingLoggerScrubsCredentialShapesOutOfEveryField(t *testing.T) {
 	}
 }
 
-// TestRedactingLoggerKeepsOrdinaryDiagnosisReadable guards against a scrubber so
-// aggressive that it hides what an operator needs: identifiers, stages, and
-// addresses survive untouched.
 func TestRedactingLoggerKeepsOrdinaryDiagnosisReadable(t *testing.T) {
 	t.Parallel()
 	sink := &captureLogger{}
@@ -85,8 +78,6 @@ func TestRedactingLoggerKeepsOrdinaryDiagnosisReadable(t *testing.T) {
 	}
 }
 
-// TestNewRedactingLoggerToleratesNoSink proves the nil case cannot panic a
-// worker that starts without a configured log sink.
 func TestNewRedactingLoggerToleratesNoSink(t *testing.T) {
 	t.Parallel()
 	log := application.NewRedactingLogger(nil)

@@ -9,13 +9,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/ports"
 )
 
-// TestActivityOptionsBoundEveryStep is the offline proof of the per-step timeout
-// property. A provisioning step is a provider apply, an SSM command, or a deploy:
-// without a start-to-close bound, one stuck host holds an activity slot the whole
-// worker shares, and without a retry ceiling one flaky provider retries forever.
-// The numbers here are the ones the workflow hands to every activity, so an edit
-// that widens or removes a bound fails this test instead of only failing in
-// production.
 func TestActivityOptionsBoundEveryStep(t *testing.T) {
 	t.Parallel()
 	options := activityOptions()
@@ -41,20 +34,11 @@ func TestActivityOptionsBoundEveryStep(t *testing.T) {
 			t.Fatalf("%q is retryable: a permanent refusal would burn every attempt", name)
 		}
 	}
-	// The milestone write is separate and much shorter: persisting progress must
-	// never be what stalls a workflow.
 	if got, want := milestoneTimeout, 30*time.Second; got != want {
 		t.Fatalf("milestoneTimeout = %s, want %s", got, want)
 	}
 }
 
-// TestDeployAndReadbackHaveTheirOwnBounds is the offline proof of the numbers.
-//
-// Deploy is 45 minutes because a real deploy took 22 minutes on 2026-11-09 (a cold
-// x86_64-linux build on the host), and the generic 5-minute step bound would have
-// killed it every time. Readback is 10 minutes because it is a handful of
-// control-plane queries, not a build. Both are asserted on the options the workflow
-// hands to the activity, so an edit that widens or removes a bound fails here.
 func TestDeployAndReadbackHaveTheirOwnBounds(t *testing.T) {
 	t.Parallel()
 
@@ -84,8 +68,6 @@ func TestDeployAndReadbackHaveTheirOwnBounds(t *testing.T) {
 	assertPermanentIsNonRetryable(t, readback)
 }
 
-// assertPermanentIsNonRetryable keeps the two new steps from retrying a refusal
-// that will not change: a fact that does not hold is not an outage.
 func assertPermanentIsNonRetryable(t *testing.T, options workflow.ActivityOptions) {
 	t.Helper()
 	nonRetryable := map[string]bool{}
@@ -99,21 +81,10 @@ func assertPermanentIsNonRetryable(t *testing.T, options workflow.ActivityOption
 	}
 }
 
-// TestEnrollStepOutlivesTheBootstrapGate is the regression guard for the live
-// failure of 2026-11-30: the enroll step used the generic five-minute bound, so a
-// gate that waits for the host's cloud-init sentinel would have been cut off
-// before it could finish, and a three-attempt budget spread over seconds is what
-// reported a host as failed while it was still installing packages.
-//
-// The step's own bound has to cover the bootstrap ceiling plus the delivery retry
-// window, both of which live in the service configuration with these defaults.
 func TestEnrollStepOutlivesTheBootstrapGate(t *testing.T) {
 	t.Parallel()
 	options := enrollActivityOptions()
 
-	// 15 minutes of sentinel gate + 10 minutes of delivery retries, per the
-	// documented defaults of enrollment.ssm.bootstrap_timeout_seconds and
-	// enrollment.ssm.key_delivery_retry_seconds.
 	const work = 25 * time.Minute
 	if options.StartToCloseTimeout < work {
 		t.Fatalf("enroll StartToCloseTimeout = %s, want at least %s so one attempt can wait for the bootstrap and retry the delivery",

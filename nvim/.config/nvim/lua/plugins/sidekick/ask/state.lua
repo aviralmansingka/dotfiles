@@ -1,5 +1,3 @@
--- nvim/.config/nvim/lua/plugins/sidekick/ask/state.lua
--- In-memory anchor table. Keyed by bufnr; anchor_id is monotonic.
 local M = {}
 
 M.state = {}

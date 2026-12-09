@@ -1,3 +1,1 @@
-# A bare `go build` inside cmd/mission drops its binary here; build with
-# `just build-mission` or scripts/install-missions instead.
 /cmd/mission/mission

@@ -1,34 +1,5 @@
 #!/usr/bin/env python3
 # Paths: justfile README.md go/mission/go.mod rataflow/Cargo.toml scripts/test-just-build.py
-"""just-build suite — the root `justfile` builds every in-repo binary, and
-only from source in this checkout.
-
-Offline and deterministic: no network, no $HOME mutation, no sleeps, no
-installs (python3 stdlib only). Each check prints PASS, FAIL, or SKIP with
-the reason, plus per-check and total run times. The script exits non-zero
-when any check fails.
-
-The contract this locks (S01 inventory): the repo owns exactly two programs,
-`mission` (from `go/mission`) and `rataflow-view` (from the `rataflow`
-crate). Everything else the machine runs (`eza`, `rex`,
-`mmdflux`, `grok-mermaid`, the patched reviewer) comes from a registry, a
-release tarball, or npm — out of scope, and a recipe that installs one of
-those is not a build of this repo.
-
-The hard gate reads the justfile directly, so it runs everywhere. `just`
-itself is optional: `just --summary` and `just --dry-run build` add a layer
-when the binary is on PATH and SKIP with a message when it is not (CI
-runners do not install `just`; the setup minute buys nothing the parser does
-not already assert). Pass a path to point the suite at a copy:
-
-    python3 scripts/test-just-build.py /tmp/copy/justfile
-
-The mutation proof is built in — `--selftest` breaks an in-memory copy of
-the justfile four ways (recipe deleted, recipe renamed, `build` deleted,
-`cargo install` added) and asserts each break is caught:
-
-    python3 scripts/test-just-build.py --selftest
-"""
 
 import re
 import shutil
@@ -39,7 +10,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 JUSTFILE = REPO / "justfile"
-CHECK_TIMEOUT = 30  # per `just` call, seconds
+CHECK_TIMEOUT = 30
 
 RESULTS = []
 
@@ -52,13 +23,6 @@ def record(name, ok, reason="", secs=None):
     print(f"{label} {name}{suffix}{timing}")
 
 
-# --------------------------------------------------------------------------
-# The inventory (S01) and the shape of a recipe
-# --------------------------------------------------------------------------
-
-# Binary -> the source facts its build recipe must name. Markers are matched
-# as plain substrings against the recipe's command lines, so a recipe that
-# only mentions the binary's name does not count.
 IN_REPO_BINARIES = {
     "mission": {
         "source": "go/mission",
@@ -74,11 +38,6 @@ IN_REPO_BINARIES = {
     },
 }
 
-# A build of this repo compiles the checkout. These fetch or install from a
-# registry, a release URL, or a remote repo, and belong to install.sh /
-# Brewfile / dependencies.json instead. Shell comments are skipped before
-# this runs: the justfile header states the contract in prose ("no `cargo
-# install`") and prose is not a command.
 FORBIDDEN = [
     (r"\bcargo\s+install\b", "cargo install"),
     (r"\bgo\s+install\b", "go install"),
@@ -92,19 +51,10 @@ FORBIDDEN = [
 ]
 
 ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*[ \t]*:=")
-# `name params: dep dep`, `@name:` (quiet), `name:` — dependencies follow the
-# colon. Assignments (`x := ...`) are matched out first.
 RECIPE_RE = re.compile(r"^@?([A-Za-z_][A-Za-z0-9_-]*)(?:[ \t]+[^:=\n]*)?[ \t]*:(?!=)[ \t]*(.*)$")
 
 
 def parse_justfile(text):
-    """Return {recipe name: {"deps": [names], "body": [command lines]}}.
-
-    Only what this suite reasons about: recipe names, their dependencies,
-    and the command lines a dry run would show. Blank and comment lines
-    inside a recipe are dropped; the first unindented non-comment line after
-    a body starts the next item, exactly as just reads the file.
-    """
     recipes = {}
     current = None
     for raw in text.splitlines():
@@ -114,7 +64,7 @@ def parse_justfile(text):
             if current is None:
                 continue
             command = raw.strip()
-            if command.startswith("#"):  # a shell comment, not a command
+            if command.startswith("#"):
                 continue
             current["body"].append(command)
             continue
@@ -132,14 +82,6 @@ def parse_justfile(text):
 
 
 def duplicate_recipe_names(text):
-    """Recipe names defined more than once.
-
-    `just` refuses to load such a file ("recipe `x` first defined on line N
-    is redefined on line M"), so every recipe is dead, not just the
-    duplicate. `parse_justfile` returns a dict, so a duplicate silently
-    overwrote its twin and this suite passed a justfile no `just` could read.
-    That is how the nix-fleet merge shipped a second `default:`.
-    """
     seen = {}
     problems = []
     for lineno, raw in enumerate(text.splitlines(), 1):
@@ -161,7 +103,6 @@ def duplicate_recipe_names(text):
 
 
 def closure(recipes, start):
-    """`start` plus every dependency reachable from it."""
     seen = set()
     queue = [start]
     while queue:
@@ -174,26 +115,13 @@ def closure(recipes, start):
 
 
 def recipes_naming(recipes, markers):
-    """Recipes whose command lines mention every marker (source facts)."""
     return sorted(
         name for name, recipe in recipes.items()
         if all(any(marker in line for line in recipe["body"]) for marker in markers)
     )
 
 
-# --------------------------------------------------------------------------
-# Inventory drift: the two binaries above are the whole set
-# --------------------------------------------------------------------------
-
 def discover_in_repo_binaries():
-    """Find compiled programs whose source lives in this checkout.
-
-    Go: every `go/<module>/cmd/<name>/main.go`. Rust: every `<dir>/Cargo.toml`
-    with `src/main.rs` beside it — either the package name (cargo derives the
-    binary name from it, which is the rataflow case) or an explicit `[[bin]]`
-    name. Both rules are the ones S01 used, so a new in-repo binary or a
-    moved source tree fails here instead of silently escaping the justfile.
-    """
     found = {}
     for gomod in REPO.glob("go/*/go.mod"):
         for entry in gomod.parent.glob("cmd/*/main.go"):
@@ -210,10 +138,6 @@ def discover_in_repo_binaries():
             found[name] = manifest.parent.name
     return found
 
-
-# --------------------------------------------------------------------------
-# Checks — the hard gate (no tools beyond python)
-# --------------------------------------------------------------------------
 
 def check_justfile_present(recipes):
     if not recipes:
@@ -258,7 +182,7 @@ def check_build_recipe(recipes):
     for name, spec in sorted(IN_REPO_BINARIES.items()):
         naming = recipes_naming(recipes, spec["markers"])
         if not naming:
-            continue  # reported by the per-binary check
+            continue
         if not set(naming) & reachable:
             problems.append(f"{name} is built by {naming}, which `build` never "
                             f"reaches (deps: {' '.join(recipes['build']['deps']) or 'none'})")
@@ -266,12 +190,6 @@ def check_build_recipe(recipes):
 
 
 def check_deps_resolve(recipes):
-    """Every dependency names a recipe in this justfile.
-
-    A stale dependency is how a rename surfaces: just refuses to run the
-    recipe at all ("Justfile does not contain recipe"), so the drift belongs
-    in CI with the recipe name in the message.
-    """
     problems = []
     for name, recipe in sorted(recipes.items()):
         unknown = [dep for dep in recipe["deps"] if dep not in recipes]
@@ -299,10 +217,6 @@ HARD_GATE = [
     ("no registry install command", check_no_registry_install),
 ]
 
-
-# --------------------------------------------------------------------------
-# Checks — the optional `just` layer
-# --------------------------------------------------------------------------
 
 def run_just(justfile, *args):
     return subprocess.run(
@@ -336,8 +250,6 @@ def check_just_dry_run(recipes, justfile):
     if proc.returncode != 0:
         lines = [l for l in (proc.stderr or proc.stdout).strip().splitlines() if l.strip()]
         return False, [f"just --dry-run build failed: {lines[0] if lines else 'no output'}"]
-    # just echoes the commands to stderr: the run never happens, so stdout
-    # stays empty and both streams belong to the transcript.
     shown = proc.stdout + proc.stderr
     missing = [f"{name} ({spec['markers'][0]})" for name, spec in IN_REPO_BINARIES.items()
                if spec["markers"][0] not in shown]
@@ -350,12 +262,7 @@ JUST_LAYER = [
 ]
 
 
-# --------------------------------------------------------------------------
-# --selftest: prove the hard gate catches each regression class
-# --------------------------------------------------------------------------
-
 def drop_recipe(text, name):
-    """Remove one recipe, header line and indented body."""
     kept, dropping = [], False
     for line in text.splitlines():
         if re.match(rf"^@?{re.escape(name)}\b[^:]*:", line):
@@ -369,11 +276,6 @@ def drop_recipe(text, name):
 
 
 def rename_recipe(text, old, new):
-    """Rename a recipe header, leaving `build`'s dependency on the old name.
-
-    That stale dependency is the realistic drift — the body still names the
-    source path, so only the dependency graph shows the break.
-    """
     return re.sub(rf"^@?{re.escape(old)}\b", new, text, count=1, flags=re.M)
 
 
@@ -408,8 +310,6 @@ def selftest(justfile):
         if not ok:
             failures.append(f"{label}: expected {wanted}, caught {caught}")
 
-    # The duplicate gate reads the text, not the parsed dict, so it gets its
-    # own case: a second `default:` is invisible to parse_justfile by design.
     doubled = text + "\ndefault:\n    @just --list\n"
     dupes = duplicate_recipe_names(doubled)
     print(f"{'PASS' if dupes else 'FAIL'} mutation: duplicate default recipe -> "
@@ -420,8 +320,6 @@ def selftest(justfile):
     print(f"\nselftest: {total - len(failures)}/{total} mutations caught")
     return 1 if failures else 0
 
-
-# --------------------------------------------------------------------------
 
 def main():
     if "--selftest" in sys.argv[1:]:

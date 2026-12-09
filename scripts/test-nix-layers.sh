@@ -1,130 +1,9 @@
 #!/usr/bin/env bash
 # Paths: scripts/test-nix-layers.sh scripts/nix-profile-dump nix/** flake.nix flake.lock tests/stubs/** zsh/** pi/** agents/** rex/** git/** nvim/** tmux/** starship/** profile/** gh-dash/** tuicr/** ghostty/** aerospace/** secrets/** terminfo/** rataflow/** tasktrace/** scripts/tb-vim/** scripts/playwright-mcp scripts/agent-mcp-merge agent-mcp/** Brewfile
-#
-# nix-layers suite: what each Home Manager layer of the flake may and may not
-# carry, proved by evaluation (nothing is built or realised). Six modes.
-#
-# `core` (nix/modules/core, imported by every output):
-#
-#   (a) every homeConfigurations output evaluates its activation package
-#       drvPath on its own system, the aarch64-darwin MacBook included, so a
-#       package that does not exist for one platform fails here rather than at
-#       a switch;
-#   (b) the core layer alone (`fleet.layers.core.<system>`: sops-nix's option
-#       set, nix/modules/core and a placeholder identity) declares no systemd
-#       user unit and no launchd agent beyond what bare Home Manager declares
-#       (`fleet.layers.base`), no sops secret, and no string under /home,
-#       /Users or /usr/local in its session variables, PATH, files, activation
-#       scripts or shell text;
-#   (c) the core package set is a subset of every output's packages.
-#
-# `layers` (the Linux stack in nix/lib/fleet.nix: homelab = core + linux +
-# workstation + control-plane, devbox = core + linux + workstation):
-#
-#   (2) devbox's package set equals homelab's minus the control-plane
-#       packages, i.e. the packages `fleet.layers.control-plane` has and
-#       `fleet.layers.workstation` has not (derived, never listed here);
-#   (3) devbox evaluates no OpenBao, fleet-provision or semianalysis-sync unit,
-#       no unit and no sops secret the control-plane layer declares, and no
-#       user unit with a WantedBy; the workstation layer itself gives no unit
-#       a WantedBy;
-#   (4) homelab evaluates every Pi daemon (pi-stt-worker, pi-telegram,
-#       pi-whatsapp, whatsapp-bridge, vault-auto-sync) with WantedBy
-#       default.target.
-#
-# `fleet` (homeConfigurations.fleet = core + linux + fleet, user ubuntu):
-#
-#   (F1) no systemd user unit beyond bare Home Manager's (`fleet.layers.base`)
-#        except Rex's two, rex.service and rex-serve.service;
-#   (F2) no package outside core + linux + fleet (`fleet.layers.fleet`,
-#        derived by evaluation), and none of the packages the workstation or
-#        control-plane layer adds;
-#   (F3) no sops secret and no sops.defaultSopsFile;
-#   (F4) no CUDA path: nothing matching "cuda" in session variables, PATH,
-#        search variables (LD_LIBRARY_PATH) or package names;
-#   (F5) Rex on 127.0.0.1:7297 behind tailscale serve on 443, as this
-#        repository configures it: programs.rex and services.rex enabled,
-#        Rex's embedded Tailscale off, extraListen exactly 127.0.0.1:7297,
-#        rex.service and rex-serve.service WantedBy default.target,
-#        rex-serve ordered after rex.service, its ExecStart the fleet layer's
-#        serve script, and that script running
-#        `tailscale serve --bg --https=443 http://127.0.0.1:7297` (no funnel).
-#        What the real Rex module renders from services.rex (the server's own
-#        command line) is not visible here when the rex input is the stub.
-#
-# `pi` (every homeConfigurations output):
-#
-#   (P1) the output installs exactly one Pi, and it is `fleet.pi.package`;
-#   (P2) that package is the nix/packages/pi derivation: its src is the
-#        flake's nix/packages/pi and its name and version are the flake's
-#        `packages.<system>.pi`; an output with no OpenBao KV path installs
-#        exactly that drvPath (since openbao-secret-delivery S05 every output
-#        but the macbook sets one, and the macbook sets a local env file, so
-#        each installs a keyed build of it);
-#   (P3) ~/.pi/agent/settings.json and models.json are activation copies:
-#        neither is a home.file entry or a dotLink, and the piAgentSettings
-#        activation installs each from its store base with the base-hash stamp
-#        (the hash it writes is the sha256 of the tracked file).
-#
-# `links` (every output's `fleet.links`, written by dotLink through
-# nix/modules/core/links.nix):
-#
-#   (L1) macbook, devbox and homelab are live, each with its pinned checkout
-#        path: every link leads into that checkout, never /nix/store, and its
-#        home.file source is an out-of-store symlink (one `ln -s <target>`);
-#   (L2) fleet is pinned: every link leads into /nix/store and its home.file
-#        source is that store path itself, not an out-of-store symlink;
-#   (L3) devbox and homelab link the same set of targets, and fleet links
-#        that set minus exactly .config/git/ssh-rewrite (live hosts only, L6);
-#        macbook links the devbox set plus ghostty and aerospace, minus the
-#        Rex configs (.config/rex/*, which only the Linux layer links);
-#   (L4) the web-fetch extension resolves in pinned mode: on fleet its linked
-#        files and the linked node_modules are siblings in the one
-#        nix/packages/web-fetch store path (Pi imports an extension from its
-#        real path), whose drvPath evaluates;
-#   (L5) .agents/skills/terminal-browser (the app's own skill copy, never
-#        repo content) is linked on no output;
-#   (L6) git's GitHub SSH rewrite reaches the live hosts only: the tracked
-#        git/.config/git/config sets user.name, carries no `insteadOf` and
-#        includes `ssh-rewrite` by a relative path; git/.config/git/ssh-rewrite
-#        carries the `insteadOf`; fleet links the config but not ssh-rewrite,
-#        and each live output links both. Then, per output, a temp HOME holding
-#        exactly that output's .config/git links (to the store files a pinned
-#        link leads to, or the tracked files for a live host's checkout) is
-#        asked `git config` for user.name and the url.* keys: every output has
-#        the name, the live ones the rewrite, fleet none (and no error).
-#
-# `browser` (nix-common-core S06: a headless browser for every agent):
-#
-#   (B1) every Linux output sets CHROME_PATH to <its pkgs.chromium>/bin/chromium,
-#        a /nix/store/<hash>-chromium-<version> path, and installs that
-#        chromium; none carries google-chrome;
-#   (B2) the core layer, on every system, installs no browser (no package
-#        named chromium, google-chrome or chrome, or a variant of them) and
-#        sets no CHROME_PATH;
-#   (B3) macbook sets CHROME_PATH to the Google Chrome app binary, installs no
-#        browser from Nix, and the Brewfile keeps the google-chrome cask;
-#   (B4) every output installs the playwright-mcp wrapper (its drvPath
-#        evaluates), whose script passes --executable-path "$CHROME_PATH";
-#        its agentMcpServers activation merges store copies of exactly the
-#        tracked agent-mcp/claude.json and agent-mcp/codex.toml, and both
-#        name `playwright-mcp` as the server's command.
-#
-# Which rex: the flake's `rex` input may be unreachable (offline, sandboxed,
-# CI). The rule lives in scripts/nix-profile-dump and is applied through its
-# `--rex-args` entry point, so both scripts always evaluate the same flake.
-#
-#   default   no nix/jq/uv -> SKIP, exit 0
-#   STRICT=1  no nix/jq/uv -> FAIL, exit 1
-#
-# Usage: scripts/test-nix-layers.sh [core] [layers] [fleet] [pi] [links] [browser]
-#   no argument runs every mode (CI runs it that way)
-#   exit 0 pass/skip, 1 fail, 2 usage
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 STRICT="${STRICT:-0}"
-# No argument runs every mode (CI runs it that way).
 ALL_MODES=(core layers fleet pi links browser)
 [ "$#" -gt 0 ] || set -- "${ALL_MODES[@]}"
 RUN_CORE=0
@@ -173,7 +52,6 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/nix-layers-test.XXXXXXXX")"
 trap 'rm -rf -- "$tmp"' EXIT
 cd "$REPO" || exit 1
 
-# The rex choice, from the one place that owns it (it prints its own notice).
 if ! "$REPO/scripts/nix-profile-dump" --rex-args >"$tmp/rex-args" 2>"$tmp/rex-notice"; then
   grep -v 'UV_NATIVE_TLS' "$tmp/rex-notice" >&2
   fail "rex-args: scripts/nix-profile-dump --rex-args failed"
@@ -182,15 +60,12 @@ fi
 grep -v 'UV_NATIVE_TLS' "$tmp/rex-notice" >&2
 mapfile -t REX_ARGS <"$tmp/rex-args"
 
-# nix_eval <out> <installable> <apply>: JSON on <out>, stderr kept for a failure.
 nix_eval() {
   "$NIX" --extra-experimental-features "nix-command flakes" eval --json \
     --no-write-lock-file "${REX_ARGS[@]}" "$REPO#$2" --apply "$3" >"$1" 2>"$1.err"
 }
-# The last error line nix printed, for a one-line FAIL reason.
 nix_error() { grep -E '^error:|^ +error:' "$1.err" | tail -1 | sed -E 's/^ *error: *//'; }
 
-# Same package naming as scripts/nix-profile-dump: pname, else the parsed name.
 GET_NAME='
   getName = p:
     let r = builtins.tryEval (if builtins.isAttrs p
@@ -236,16 +111,10 @@ LAYER_APPLY="ls: let
   };
 in layer"
 
-# --- layers mode --------------------------------------------------------------
 PI_DAEMONS=(pi-stt-worker pi-telegram pi-whatsapp whatsapp-bridge vault-auto-sync)
-# Every workstation gets its own OpenBao access file through sops-nix, so the
-# devbox may carry sops-nix's unit (WantedBy default.target) and that one secret;
-# nothing else of the control plane.
 DEVBOX_HOST_UNITS='["sops-nix.service"]'
 DEVBOX_HOST_SECRETS='["openbao-approle.json"]'
 
-# What a layer stack declares on x86_64-linux: package names, every systemd
-# user unit with its WantedBy, and sops secret names.
 STACK_APPLY="ls: let
   $GET_NAME
   inherit (builtins) attrNames concatMap listToAttrs map substring stringLength;
@@ -261,16 +130,10 @@ STACK_APPLY="ls: let
   };
 in { workstation = stack ls.workstation.x86_64-linux; controlPlane = stack ls.\"control-plane\".x86_64-linux; }"
 
-# --- fleet mode ---------------------------------------------------------------
-# The Rex endpoint the fleet output must publish. Pinned here, not read from the
-# module: the check is that the module still says this.
 FLEET_REX_LISTEN=127.0.0.1:7297
 FLEET_SERVE_PORT=443
 FLEET_REX_UNITS='["rex-serve.service","rex.service"]'
 
-# What homeConfigurations.fleet evaluates to: units with WantedBy, package
-# names, sops secrets and file, every session string a CUDA path could hide
-# in, and the Rex settings this repository makes.
 FLEET_APPLY="hc: let
   $GET_NAME
   inherit (builtins) attrNames concatMap listToAttrs map substring stringLength toString;
@@ -317,7 +180,6 @@ in {
   };
 }"
 
-# The stacks the fleet output is measured against, on x86_64-linux.
 FLEET_STACKS_APPLY="ls: let
   $GET_NAME
   inherit (builtins) attrNames concatMap substring stringLength;
@@ -334,10 +196,6 @@ in {
   fleet = stack ls.fleet.\${x};
 }"
 
-# --- pi mode ------------------------------------------------------------------
-# Per output: the Pi package option and every Pi in home.packages, any
-# home.file entry or dotLink at settings.json/models.json, and the activation
-# that materializes them.
 PI_APPLY="hcs: let
   $GET_NAME
   inherit (builtins) attrNames mapAttrs filter elem match toString;
@@ -355,10 +213,6 @@ PI_APPLY="hcs: let
 in mapAttrs (_: one) hcs"
 PI_PACKAGES_APPLY='ps: builtins.mapAttrs (_: s: { drv = s.pi.drvPath; name = s.pi.pname; version = s.pi.version; src = toString s.pi.src; }) ps'
 
-# --- links mode ---------------------------------------------------------------
-# The checkout each live host must link into. Pinned here, not read from the
-# host modules: the check is that the modules still say this (the vault's
-# 6_missions/dotfiles/repository.md for the macbook and the homelab).
 declare -A LIVE_CHECKOUT=(
   [macbook]=/Users/aviral/dotfiles
   [devbox]=/home/aviral/dotfiles
@@ -368,7 +222,6 @@ PINNED_OUTPUTS=(fleet)
 LINUX_OUTPUTS=(devbox homelab fleet)
 MAC_ONLY_LINKS='[".config/ghostty/config",".aerospace.toml"]'
 REX_LINK_PREFIX=.config/rex/
-# Linked on live outputs only (L3's one exception, L6).
 LIVE_ONLY_LINKS='[".config/git/ssh-rewrite"]'
 GIT_CONFIG_LINK=.config/git/config
 GIT_REWRITE_LINK=.config/git/ssh-rewrite
@@ -377,9 +230,6 @@ GIT_REWRITE_SRC=git/.config/git/ssh-rewrite
 WEB_FETCH=.pi/agent/extensions/web-fetch
 TERMINAL_BROWSER=.agents/skills/terminal-browser
 
-# Per output: its link mode and checkout, every dotLink with the target it
-# leads to and what its home.file source is, every enabled home.file target,
-# and the web-fetch build the pinned links use.
 LINKS_APPLY="hcs: let
   inherit (builtins) attrNames mapAttrs isAttrs toString filter;
   wf = \"$WEB_FETCH\";
@@ -403,17 +253,9 @@ LINKS_APPLY="hcs: let
   };
 in mapAttrs (_: one) hcs"
 
-# --- browser mode -------------------------------------------------------------
-# The Mac's browser: the Google Chrome cask's app binary (Brewfile), pinned
-# here, not read from the module: the check is that the module still says this.
 MAC_CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-# A package name that is a browser.
 BROWSER_RE='^((ungoogled-)?chromium(-.*)?|google-chrome(-.*)?|chrome)$'
 
-# One output: CHROME_PATH, the output's own pkgs.chromium (Linux), the
-# chromium packages it installs, the playwright-mcp wrapper and the activation
-# that writes the MCP configs. Each output and each core system is evaluated
-# on its own, so one that fails to evaluate is named and the rest still report.
 BROWSER_APPLY="hc: let
   $GET_NAME
   inherit (builtins) map filter toString;
@@ -440,8 +282,6 @@ in {
 started="$(date +%s)"
 if [ "$RUN_CORE" = 1 ]; then
 
-# Every evaluation runs at once: the core layer per system, and each output on
-# its own, so a failure names the system or the output with its error.
 mapfile -t systems < <("$NIX" --extra-experimental-features "nix-command flakes" eval --json \
   --no-write-lock-file "${REX_ARGS[@]}" "$REPO#fleet.layers.core" --apply builtins.attrNames 2>/dev/null |
   jq -r '.[]')
@@ -503,7 +343,6 @@ if [ "$RUN_FLEET" = 1 ]; then
 fi
 
 if [ "$RUN_CORE" = 1 ]; then
-# --- (b) the core layer alone ------------------------------------------------
 if [ "${#systems[@]}" -eq 0 ]; then
   fail "core layer: fleet.layers.core lists no system (or does not evaluate)"
 fi
@@ -520,9 +359,6 @@ for sys in "${systems[@]}"; do
   if [ -z "$got" ]; then pass "core/$sys: no launchd agent"; else fail "core/$sys: declares launchd agent(s): $got"; fi
   got="$(jq -r '.secrets | join(", ")' "$L")"
   if [ -z "$got" ]; then pass "core/$sys: no sops secret"; else fail "core/$sys: declares sops secret(s): $got"; fi
-  # A host path is an absolute path that starts at /home, /Users or
-  # /usr/local: the slash may not follow a name character, so a store path
-  # such as /nix/store/<hash>-home-manager-files never matches.
   jq -r '
     .strings[] | .where as $w | .value | split("\n")[]
     | select(test("(^|[^A-Za-z0-9._+-])/(home|Users|usr/local)(/|[^A-Za-z0-9._+-]|$)"))
@@ -536,7 +372,6 @@ for sys in "${systems[@]}"; do
   fi
 done
 
-# --- (a) every output's activation package, on its own system ----------------
 if [ "${#outputs[@]}" -eq 0 ]; then
   fail "outputs: homeConfigurations lists no output (or does not evaluate)"
 fi
@@ -550,7 +385,6 @@ for o in "${outputs[@]}"; do
   fi
 done
 
-# --- (c) core packages are a subset of every output's ------------------------
 for o in "${outputs[@]}"; do
   [ -s "$tmp/out.$o.json" ] || { fail "subset $o: no package list (its evaluation failed above)"; continue; }
   sys="$(jq -r .system "$tmp/out.$o.json")"
@@ -583,7 +417,6 @@ if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
   D="$tmp/dump.json"
   ST="$tmp/stacks.json"
 
-  # --- (2) devbox packages = homelab's minus the control-plane layer's -------
   cp_pkgs="$(jq -c '(.controlPlane.packages | unique) - (.workstation.packages | unique)' "$ST")"
   if [ "$cp_pkgs" = "[]" ]; then
     fail "(2) the control-plane layer adds no package (fleet.layers.control-plane vs workstation): nothing to measure"
@@ -598,7 +431,6 @@ if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
     fi
   fi
 
-  # --- (3) devbox carries nothing of the control plane ------------------------
   for pat in openbao fleet-provision semianalysis-sync; do
     got="$(jq -r --arg p "$pat" '.devbox.systemdUserUnits | keys | map(select(startswith($p))) | join(", ")' "$D")"
     if [ -z "$got" ]; then pass "(3) devbox: no $pat unit"; else fail "(3) devbox: declares $pat unit(s): $got"; fi
@@ -618,7 +450,6 @@ if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
   got="$(jq -r '.workstation.units | to_entries | map(select(.value | length > 0) | "\(.key) (WantedBy \(.value | join(" ")))") | join(", ")' "$ST")"
   if [ -z "$got" ]; then pass "(3) workstation layer: no user unit has a WantedBy"; else fail "(3) workstation layer: user unit(s) with a WantedBy: $got"; fi
 
-  # --- (4) homelab runs every Pi daemon --------------------------------------
   for d in "${PI_DAEMONS[@]}"; do
     w="$(jq -r --arg u "$d.service" '.homelab.systemdUserUnits[$u] // empty | join(" ")' "$D")"
     if ! jq -e --arg u "$d.service" '.homelab.systemdUserUnits | has($u)' "$D" >/dev/null; then
@@ -647,7 +478,6 @@ if [ "$RUN_FLEET" = 1 ] && [ "$fleet_ok" = 1 ]; then
   F="$tmp/fleet.json"
   FS="$tmp/fleet-stacks.json"
 
-  # --- (F1) no user unit but Rex's -------------------------------------------
   extra="$(jq -r --slurpfile st "$FS" --argjson rex "$FLEET_REX_UNITS" '
     .units | keys | map(select(. as $u | ($st[0].base.units | index($u)) == null and ($rex | index($u)) == null))
     | join(", ")' "$F")"
@@ -660,7 +490,6 @@ if [ "$RUN_FLEET" = 1 ] && [ "$fleet_ok" = 1 ]; then
     pass "(F1) fleet: no user unit beyond bare Home Manager's except $(jq -r 'join(" and ")' <<<"$FLEET_REX_UNITS")"
   fi
 
-  # --- (F2) no package outside core + linux + fleet --------------------------
   outside="$(jq -r --slurpfile st "$FS" '(.packages | unique) - ($st[0].fleet.packages | unique) | join(", ")' "$F")"
   if [ -z "$outside" ]; then
     pass "(F2) fleet: no package outside core + linux + fleet ($(jq -r '.packages | unique | length' "$F") packages, fleet.layers.fleet)"
@@ -680,13 +509,11 @@ if [ "$RUN_FLEET" = 1 ] && [ "$fleet_ok" = 1 ]; then
     fail "(F2) fleet: carries workstation/control-plane package(s): $foreign"
   fi
 
-  # --- (F3) no sops secret ----------------------------------------------------
   got="$(jq -r '.secrets | join(", ")' "$F")"
   if [ -z "$got" ]; then pass "(F3) fleet: no sops secret"; else fail "(F3) fleet: declares sops secret(s): $got"; fi
   got="$(jq -r '.defaultSopsFile // empty' "$F")"
   if [ -z "$got" ]; then pass "(F3) fleet: no sops.defaultSopsFile"; else fail "(F3) fleet: sops.defaultSopsFile = $got"; fi
 
-  # --- (F4) no CUDA path -------------------------------------------------------
   got="$(jq -r '.strings | map(select(test("cuda"; "i"))) | join(", ")' "$F")"
   if [ -z "$got" ]; then
     pass "(F4) fleet: no CUDA path ($(jq -r '.strings | length' "$F") session strings and package names scanned)"
@@ -694,8 +521,7 @@ if [ "$RUN_FLEET" = 1 ] && [ "$fleet_ok" = 1 ]; then
     fail "(F4) fleet: CUDA path(s): $got"
   fi
 
-  # --- (F5) Rex on 127.0.0.1:7297 behind tailscale serve on 443 ----------------
-  rex_check() { # <label> <jq boolean over .rex>
+  rex_check() {
     if jq -e --arg l "$FLEET_REX_LISTEN" --argjson p "$FLEET_SERVE_PORT" ".rex | $2" "$F" >/dev/null; then
       pass "(F5) fleet: $1"
     else
@@ -740,12 +566,10 @@ if [ "$RUN_PI" = 1 ] && [ "$pi_ok" = 1 ]; then
   settings_hash="$(sha256sum pi/.pi/agent/settings.json | cut -d' ' -f1)"
   models_hash="$(sha256sum pi/.pi/agent/models.json | cut -d' ' -f1)"
   for o in $(jq -r 'keys[]' "$P"); do
-    # --- (P1) one Pi, the option's ------------------------------------------
     got="$(jq -r --arg o "$o" '.[$o] | .option.drv as $d | .piPackages
       | if length == 1 and .[0].drv == $d then "" else map("\(.name) \(.drv)") | join(", ") end' "$P")"
     if [ -z "$got" ]; then pass "(P1) $o: one Pi in home.packages, fleet.pi.package"; else fail "(P1) $o: Pi packages are [$got], expected only fleet.pi.package ($(jq -r --arg o "$o" '.[$o].option.drv' "$P"))"; fi
 
-    # --- (P2) it is nix/packages/pi -----------------------------------------
     got="$(jq -rn --slurpfile p "$P" --slurpfile pp "$PP" --arg o "$o" '
       $p[0][$o] as $x | $pp[0][$x.system] as $f
       | [ (if ($x.option.src | endswith("-source/nix/packages/pi")) then empty else "src \($x.option.src) is not the flake'"'"'s nix/packages/pi" end),
@@ -756,7 +580,6 @@ if [ "$RUN_PI" = 1 ] && [ "$pi_ok" = 1 ]; then
     how="$(jq -r --arg o "$o" 'if .[$o].keyed then "the keyed build of" else "exactly" end' "$P")"
     if [ -z "$got" ]; then pass "(P2) $o: Pi is $how nix/packages/pi ($(jq -r --arg o "$o" '.[$o].option | "\(.name) \(.version)"' "$P"))"; else fail "(P2) $o: $got"; fi
 
-    # --- (P3) settings.json and models.json are activation copies -----------
     got="$(jq -r --arg o "$o" '.[$o] | (.files + .links) | unique | join(", ")' "$P")"
     if [ -z "$got" ]; then pass "(P3) $o: settings.json and models.json are not links"; else fail "(P3) $o: linked, not copied: $got"; fi
     act="$(jq -r --arg o "$o" '.[$o].activation // ""' "$P")"
@@ -784,7 +607,6 @@ fi
 if [ "$RUN_LINKS" = 1 ] && [ "$links_ok" = 1 ]; then
   K="$tmp/links.json"
 
-  # --- (L1) live hosts link into their checkout ------------------------------
   for o in "${!LIVE_CHECKOUT[@]}"; do
     want="${LIVE_CHECKOUT[$o]}"
     if ! jq -e --arg o "$o" 'has($o)' "$K" >/dev/null; then fail "(L1) $o: no such output"; continue; fi
@@ -804,7 +626,6 @@ if [ "$RUN_LINKS" = 1 ] && [ "$links_ok" = 1 ]; then
     else fail "(L1) $o: home.file source is not mkOutOfStoreSymlink of the target: $bad"; fi
   done
 
-  # --- (L2) pinned hosts link into the store ----------------------------------
   for o in "${PINNED_OUTPUTS[@]}"; do
     if ! jq -e --arg o "$o" 'has($o)' "$K" >/dev/null; then fail "(L2) $o: no such output"; continue; fi
     got="$(jq -r --arg o "$o" '.[$o] | "\(.mode) \(.checkout)"' "$K")"
@@ -819,8 +640,6 @@ if [ "$RUN_LINKS" = 1 ] && [ "$links_ok" = 1 ]; then
     else fail "(L2) $o: link(s) not a store copy: $bad"; fi
   done
 
-  # --- (L3) one Linux set; the Mac's is it plus its two, minus Rex -----------
-  # The one exception: a pinned output (fleet) lacks the live-only links.
   ref="${LINUX_OUTPUTS[0]}"
   for o in "${LINUX_OUTPUTS[@]:1}"; do
     pinned=false
@@ -847,7 +666,6 @@ if [ "$RUN_LINKS" = 1 ] && [ "$links_ok" = 1 ]; then
     else fail "(L3) macbook vs $ref's set + ghostty/aerospace - Rex: $got"; fi
   fi
 
-  # --- (L4) web-fetch resolves its node_modules in pinned mode ---------------
   for o in "${PINNED_OUTPUTS[@]}"; do
     got="$(jq -r --arg o "$o" --arg w "$WEB_FETCH/" '.[$o] as $x | $x.webFetch.out as $out
       | ($x.links | to_entries | map(select(.key | startswith($w)))) as $files
@@ -866,12 +684,10 @@ if [ "$RUN_LINKS" = 1 ] && [ "$links_ok" = 1 ]; then
     fi
   done
 
-  # --- (L5) terminal-browser is never linked ----------------------------------
   got="$(jq -r --arg t "$TERMINAL_BROWSER" 'to_entries | map(.key as $o | (.value.homeFiles + (.value.links | keys))
     | map(select(. == $t or startswith($t + "/"))) | unique | map("\($o): \(.)")) | add | join(", ")' "$K")"
   if [ -z "$got" ]; then pass "(L5) $TERMINAL_BROWSER is linked on no output"; else fail "(L5) $TERMINAL_BROWSER linked: $got"; fi
 
-  # --- (L6) the GitHub SSH rewrite reaches live hosts only ---------------------
   if ! command -v git >/dev/null 2>&1; then
     fail "(L6) git is not on PATH"
   else
@@ -893,8 +709,6 @@ if [ "$RUN_LINKS" = 1 ] && [ "$links_ok" = 1 ]; then
       else
         if has "$GIT_REWRITE_LINK"; then fail "(L6) $o ($mode): links $GIT_REWRITE_LINK"; else pass "(L6) $o ($mode): links $GIT_CONFIG_LINK, not $GIT_REWRITE_LINK"; fi
       fi
-      # The output's .config/git as git sees it: every link it makes there,
-      # leading to the store file (pinned) or the tracked file (live).
       H="$tmp/git-home.$o"
       mkdir -p "$H/.config/git"
       missing=""
@@ -919,7 +733,6 @@ if [ "$RUN_LINKS" = 1 ] && [ "$links_ok" = 1 ]; then
 fi
 
 if [ "$RUN_BROWSER" = 1 ]; then
-  # Fold what evaluated into one object per kind; name what did not.
   [ "${#browser_outputs[@]}" -gt 0 ] || fail "browser: homeConfigurations lists no output (or does not evaluate)"
   [ "${#browser_systems[@]}" -gt 0 ] || fail "browser: fleet.layers.core lists no system (or does not evaluate)"
   echo '{}' >"$tmp/browser.json"
@@ -942,7 +755,6 @@ if [ "$RUN_BROWSER" = 1 ]; then
   B="$tmp/browser.json"
   BC="$tmp/browser-core.json"
 
-  # --- (B1) Linux: CHROME_PATH is the output's own nixpkgs chromium ------------
   n_linux=0
   for o in $(jq -r 'to_entries[] | select(.value.linux) | .key' "$B"); do
     n_linux=$((n_linux + 1))
@@ -960,7 +772,6 @@ if [ "$RUN_BROWSER" = 1 ]; then
   done
   [ "$n_linux" -gt 0 ] || fail "(B1) no Linux output: nothing to measure"
 
-  # --- (B2) core carries no browser --------------------------------------------
   for sys in $(jq -r 'keys[]' "$BC"); do
     got="$(jq -r --arg s "$sys" --arg re "$BROWSER_RE" '.[$s].packages | map(select(test($re))) | unique | join(", ")' "$BC")"
     n="$(jq -r --arg s "$sys" '.[$s].packages | unique | length' "$BC")"
@@ -969,7 +780,6 @@ if [ "$RUN_BROWSER" = 1 ]; then
     if [ -z "$got" ]; then pass "(B2) core/$sys: sets no CHROME_PATH"; else fail "(B2) core/$sys: sets CHROME_PATH=$got"; fi
   done
 
-  # --- (B3) the Mac: Chrome from the Homebrew cask -----------------------------
   if ! jq -e 'has("macbook")' "$B" >/dev/null; then
     fail "(B3) no macbook output (or it did not evaluate)"
   else
@@ -980,7 +790,6 @@ if [ "$RUN_BROWSER" = 1 ]; then
     if grep -qx 'cask "google-chrome"' "$REPO/Brewfile"; then pass "(B3) Brewfile keeps cask \"google-chrome\""; else fail "(B3) Brewfile has no cask \"google-chrome\""; fi
   fi
 
-  # --- (B4) the Playwright MCP wrapper and the agents' configs -----------------
   if grep -q -- '--executable-path "\$chrome"' "$REPO/scripts/playwright-mcp" && grep -q 'chrome="\${CHROME_PATH:-}"' "$REPO/scripts/playwright-mcp"; then
     pass "(B4) scripts/playwright-mcp passes --executable-path \"\$CHROME_PATH\""
   else

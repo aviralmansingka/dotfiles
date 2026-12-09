@@ -7,8 +7,6 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-// completeFixture drives one mission through both steps and its checkpoint, so
-// its ledger ends in `done` exactly as a shipped mission does.
 func completeFixture(t *testing.T) (*App, string) {
 	t.Helper()
 	s, h := fixture(t)
@@ -47,7 +45,6 @@ func TestCloseAfterAllStepsPass(t *testing.T) {
 	if v.ClosedAt != r.State.ClosedAt {
 		t.Fatal("close view disagrees with the committed record")
 	}
-	// The record stays: closing keeps history, it does not delete the vault entry.
 	if len(r.State.Attempts) != 2 || r.Mission.Title == "" {
 		t.Fatal("close dropped mission history")
 	}
@@ -68,7 +65,6 @@ func TestCloseRefusesUnfinishedWork(t *testing.T) {
 		t.Fatal("refused close still closed the record")
 	}
 
-	// A live attempt is open work too, and the refusal names it.
 	c := claimTest(t, s, h)
 	_, e = s.close(h, "", false)
 	wantCode(t, e, "unfinished")
@@ -95,8 +91,6 @@ func TestCloseIsIdempotent(t *testing.T) {
 	s, h := fixture(t)
 	first, e := s.close(h, "retired", true)
 	must(t, e)
-	// The second close reports the earlier one instead of failing, and it keeps
-	// the first note and timestamp.
 	second, e := cli(t, s, "cancel", h, "--note", "again")
 	if e != nil {
 		t.Fatal(e)
@@ -110,8 +104,6 @@ func TestCloseIsIdempotent(t *testing.T) {
 	}
 }
 
-// A closed mission refuses every command that needs live work, and it never
-// appears as ready work or revives its deleted checkout.
 func TestClosedMissionRefusesWork(t *testing.T) {
 	s, h := fixture(t)
 	_, e := s.close(h, "retired", true)

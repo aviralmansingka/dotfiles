@@ -138,7 +138,7 @@ def cmd_traces(args: argparse.Namespace) -> int:
     finally:
         store.close()
     if args.limit:
-        rows = rows[-args.limit :]  # the newest spans, so a dump stays about now
+        rows = rows[-args.limit :]
     tasks = stitch.stitch(rows)
     if args.json:
         for task in tasks:
@@ -300,7 +300,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def hook_main(argv: Sequence[str] | None = None) -> int:
-    """Entry point for the `tasktrace-hook` shim AeroSpace calls."""
     rest = list(argv) if argv is not None else sys.argv[1:]
     if not rest or rest[0].startswith("-"):
         rest = ["focus", *rest]

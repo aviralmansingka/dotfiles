@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# Short-lived EC2 sandboxes on vanilla Ubuntu, in the region with the best
-# latency from wherever you are.
-#
-#   scripts/sandbox up [--minutes N] [--nix] [--type t3.micro]
-#   scripts/sandbox list
-#   scripts/sandbox down <instance-id|--all>
-#   scripts/sandbox pricing
-#
-# The 30-minute self-destruct is enforced on the box itself, not by this script:
-# the instance IAM-less user_data runs `shutdown -P +N`, and the instance is
-# launched with `--instance-initiated-shutdown-behavior terminate`. A sleeping
-# laptop or a killed agent therefore cannot leak a running instance.
 set -euo pipefail
 
 AWS="${AWS_CLI:-aws}"
@@ -34,11 +22,7 @@ need_aws() {
   $AWS sts get-caller-identity >/dev/null 2>&1 || die "no usable AWS credentials"
 }
 
-# ---------------------------------------------------------------- regions ---
-# ICMP is often blocked and slow to time out; a TLS handshake to the regional
-# EC2 endpoint is a direct latency proxy and works everywhere. The /ping path
-# exists on the EC2 API endpoints and returns 200 without signing.
-time_region() { # $1 region -> seconds, or 9 on failure
+time_region() {
   local t
   t="$(curl -s -o /dev/null -m 3 -w '%{time_connect}' "https://ec2.$1.amazonaws.com/ping" 2>/dev/null || true)"
   case "$t" in
@@ -47,7 +31,7 @@ time_region() { # $1 region -> seconds, or 9 on failure
   esac
 }
 
-best_region() { # -> "region seconds"
+best_region() {
   if [ -n "$REGION_PIN" ]; then
     echo "$REGION_PIN $(time_region "$REGION_PIN")"
     return 0
@@ -66,17 +50,14 @@ best_region() { # -> "region seconds"
   echo "$best_r $best_t"
 }
 
-newest_ubuntu_ami() { # $1 region -> ami id
+newest_ubuntu_ami() {
   $AWS ec2 describe-images --region "$1" --owners 099720109477 \
     --filters 'Name=name,Values=ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*' \
     'Name=state,Values=available' \
     --query 'sort_by(Images,&CreationDate)[-1].ImageId' --output text
 }
 
-# A key pair is required, otherwise the box has no way in. Prefer a name whose
-# private key is already on disk; fall back to the first pair in the region and
-# say so.
-local_key_for() { # $1 key pair name -> path or empty
+local_key_for() {
   local n="$1" c
   for c in "$HOME/.ssh/$n" "$HOME/.ssh/$n.pem" "$HOME/.aws/keypairs/$n.pem"; do
     [ -f "$c" ] && { echo "$c"; return 0; }
@@ -84,7 +65,7 @@ local_key_for() { # $1 key pair name -> path or empty
   return 1
 }
 
-resolve_key() { # $1 region -> "name path"
+resolve_key() {
   local region="$1" names n path
   if [ -n "${SANDBOX_KEY:-}" ]; then
     path="$(local_key_for "$SANDBOX_KEY" || true)"
@@ -106,7 +87,7 @@ resolve_key() { # $1 region -> "name path"
   echo "$n "
 }
 
-ensure_sg() { # $1 region, $2 vpc -> group id
+ensure_sg() {
   local region="$1" vpc="$2" gid cidr
   gid="$($AWS ec2 describe-security-groups --region "$region" \
     --filters "Name=vpc-id,Values=$vpc" "Name=group-name,Values=sandbox-ssh" \
@@ -123,7 +104,7 @@ ensure_sg() { # $1 region, $2 vpc -> group id
   echo "$gid"
 }
 
-user_data() { # $1 minutes, $2 bootstrap-nix (0|1), $3 disk swap always on
+user_data() {
   cat <<EOF
 #!/bin/bash
 hostnamectl set-hostname probe
@@ -152,19 +133,18 @@ shutdown -P +$1
 EOF
 }
 
-wait_running() { # $1 region, $2 id
+wait_running() {
   $AWS ec2 wait instance-running --region "$1" --instance-ids "$2"
 }
 
-instance_ip() { # $1 region, $2 id
+instance_ip() {
   $AWS ec2 describe-instances --region "$1" --instance-ids "$2" \
     --query 'Reservations[0].Instances[0].PublicIpAddress' --output text
 }
 
-write_ssh_alias() { # $1 alias, $2 ip, $3 key
+write_ssh_alias() {
   local cfg="$HOME/.ssh/config" alias="$1" ip="$2" key="$3"
   touch "$cfg"
-  # Replace a previous block with the same alias, keep everything else.
   if grep -q "^Host $alias\$" "$cfg"; then
     awk -v a="$alias" '
       $0 == "Host " a {skip=1; next}
@@ -182,7 +162,6 @@ EOF
   printf 'ssh alias: %s (ssh %s)\n' "$alias" "$alias"
 }
 
-# ------------------------------------------------------------------- verbs ---
 cmd_up() {
   need_aws
   local chosen region seconds ami vpc subnet gid key id ip alias
@@ -225,9 +204,6 @@ cmd_up() {
   ip="$(instance_ip "$region" "$id")"
   alias="probe"
   printf 'address: %s\n' "$ip"
-  # AWS recycles public addresses, so a previous sandbox's host key can sit at
-  # this IP and make ssh refuse with "Host key verification failed". Drop the
-  # stale entry and let the next connection trust the fresh host.
   ssh-keygen -R "$ip" >/dev/null 2>&1 || true
   if [ -n "$key_path" ]; then
     write_ssh_alias "$alias" "$ip" "$key_path"
@@ -285,7 +261,6 @@ cmd_down() {
     fi
   done
   [ "${#ids[@]}" -gt 0 ] || die "nothing to terminate (give an instance id or --all)"
-  # Terminate per region: an id does not carry its region.
   local region
   for region in $($AWS ec2 describe-regions --query 'Regions[].RegionName' --output text | tr '\t' '\n'); do
     $AWS ec2 terminate-instances --region "$region" --instance-ids "${ids[@]}" >/dev/null 2>&1 && \

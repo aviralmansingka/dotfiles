@@ -1,13 +1,5 @@
 package application_test
 
-// Offline tests for the teardown use case: what a DELETE request starts, what a
-// repeated one does, and what a retry after a partial teardown gets.
-//
-// The property under test is that a teardown is safe to call twice and possible to
-// finish after a failure. No test here starts a real workflow: the orchestrator is
-// the in-process fake, and the inventory is a real file-backed store in a temporary
-// directory.
-
 import (
 	"context"
 	"errors"
@@ -20,8 +12,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/testsupport/fakes"
 )
 
-// deleteHarness creates one ready host with a recorded resource and device, which
-// is the state a teardown is asked to handle.
 type deleteHarness struct {
 	*fakes.Harness
 	HostID string
@@ -37,7 +27,6 @@ func newDeleteHarness(t *testing.T) *deleteHarness {
 	if err != nil {
 		t.Fatalf("CreateHost: %v", err)
 	}
-	// The workflow would have recorded these; a teardown reads them from the record.
 	if _, err := harness.Store.UpdateHost(ctx, accepted.HostID, func(h *domain.Host) error {
 		h.MarkResource("i-0123456789abcdef0", "10.99.1.10", harness.Clock.Now())
 		h.MarkDevice("n1234CNTRL", harness.Clock.Now())
@@ -49,7 +38,6 @@ func newDeleteHarness(t *testing.T) *deleteHarness {
 	return &deleteHarness{Harness: harness, HostID: accepted.HostID}
 }
 
-// startDelete issues one DELETE and returns the accepted identifiers.
 func (d *deleteHarness) startDelete(t *testing.T) application.AcceptedIDs {
 	t.Helper()
 	accepted, err := d.Service.DeleteHost(context.Background(), ports.Principal{ClientID: "test-client"}, d.HostID)
@@ -59,8 +47,6 @@ func (d *deleteHarness) startDelete(t *testing.T) application.AcceptedIDs {
 	return accepted
 }
 
-// tombstone records a completed teardown on the stored host, the way the milestone
-// activity would.
 func (d *deleteHarness) tombstone(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
@@ -76,10 +62,6 @@ func (d *deleteHarness) tombstone(t *testing.T) {
 	}
 }
 
-// TestDeleteStartsOneTeardownAndCarriesTheResolvedShape proves the teardown spec is
-// complete: the destroy step needs the same shape the create used, the ownership
-// proof, and the device to remove. A spec missing any of them is a teardown that
-// either destroys nothing or reports an unclear failure.
 func TestDeleteStartsOneTeardownAndCarriesTheResolvedShape(t *testing.T) {
 	t.Parallel()
 	d := newDeleteHarness(t)
@@ -121,9 +103,6 @@ func TestDeleteStartsOneTeardownAndCarriesTheResolvedShape(t *testing.T) {
 	}
 }
 
-// TestRepeatDeleteOfATombstonedHostStartsNoNewOperation is the idempotency property:
-// a second DELETE against a deleted host answers with the job that did the work and
-// creates nothing — no reservation, no workflow.
 func TestRepeatDeleteOfATombstonedHostStartsNoNewOperation(t *testing.T) {
 	t.Parallel()
 	d := newDeleteHarness(t)
@@ -143,7 +122,6 @@ func TestRepeatDeleteOfATombstonedHostStartsNoNewOperation(t *testing.T) {
 		t.Fatalf("delete attempts = %d after a repeat, want 1", attempts)
 	}
 
-	// A third repeat, after a restart, is still a read: durability is not a cache.
 	d.Restart(false)
 	third := d.startDelete(t)
 	if third.JobID != first.JobID {
@@ -154,15 +132,11 @@ func TestRepeatDeleteOfATombstonedHostStartsNoNewOperation(t *testing.T) {
 	}
 }
 
-// TestDeleteRetriesAPartialTeardownWithANewJob proves a failed teardown can be
-// finished. Temporal refuses to re-run a closed execution under the same id, so the
-// retry must get an id of its own while still being the same host's teardown.
 func TestDeleteRetriesAPartialTeardownWithANewJob(t *testing.T) {
 	t.Parallel()
 	d := newDeleteHarness(t)
 
 	first := d.startDelete(t)
-	// The workflow failed part-way and recorded which cleanup is left.
 	if _, err := d.Store.UpdateHost(context.Background(), d.HostID, func(h *domain.Host) error {
 		h.MarkCleanupIncomplete([]domain.CleanupStep{domain.CleanupRemoveDevice}, d.Clock.Now())
 		return nil
@@ -197,8 +171,6 @@ func TestDeleteRetriesAPartialTeardownWithANewJob(t *testing.T) {
 	}
 }
 
-// TestDeleteDoesNotStackASecondTeardownWhileOneIsRunning keeps two concurrent
-// DELETEs from starting two teardowns of the same host.
 func TestDeleteDoesNotStackASecondTeardownWhileOneIsRunning(t *testing.T) {
 	t.Parallel()
 	d := newDeleteHarness(t)
@@ -213,8 +185,6 @@ func TestDeleteDoesNotStackASecondTeardownWhileOneIsRunning(t *testing.T) {
 	}
 }
 
-// TestDeleteRefusesAForeignHost keeps one client from starting another client's
-// teardown, and keeps the record out of "deleting".
 func TestDeleteRefusesAForeignHost(t *testing.T) {
 	t.Parallel()
 	d := newDeleteHarness(t)
@@ -231,7 +201,6 @@ func TestDeleteRefusesAForeignHost(t *testing.T) {
 	}
 }
 
-// deleteSpec returns the spec the service handed the orchestrator for one job.
 func (d *deleteHarness) deleteSpec(t *testing.T, jobID string) ports.DeleteHostSpec {
 	t.Helper()
 	specs := d.Orchestrator.DeleteSpecs()
@@ -244,7 +213,6 @@ func (d *deleteHarness) deleteSpec(t *testing.T, jobID string) ports.DeleteHostS
 	return ports.DeleteHostSpec{}
 }
 
-// host reads the stored record.
 func (d *deleteHarness) host(t *testing.T) domain.Host {
 	t.Helper()
 	host, err := d.Store.GetHost(context.Background(), d.HostID)

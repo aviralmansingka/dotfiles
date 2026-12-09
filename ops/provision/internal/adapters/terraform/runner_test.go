@@ -9,9 +9,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/adapters/terraform"
 )
 
-// TestExecRunnerPassesArgumentsWithoutAShell proves the real runner hands the
-// operating system an argument array. If a shell were involved, the metacharacters
-// below would expand or split.
 func TestExecRunnerPassesArgumentsWithoutAShell(t *testing.T) {
 	t.Parallel()
 	echo := "/bin/echo"
@@ -43,8 +40,6 @@ func TestExecRunnerPassesArgumentsWithoutAShell(t *testing.T) {
 	}
 }
 
-// TestExecRunnerReportsExitStatus proves a failing command is reported as an
-// error, so a failed Terraform step can never look like a success.
 func TestExecRunnerReportsExitStatus(t *testing.T) {
 	t.Parallel()
 	sh := "/bin/sh"

@@ -1,32 +1,8 @@
--- plugins/octo.lua config() monkey-patches, run under `nvim --headless -u NONE`
--- against stub octo modules (offline harness, house pattern A7).
---
--- The REAL config() closure runs against `octo.*` stubs preloaded into
--- package.loaded before dofile. Every assertion checks a POST-CONDITION of
--- the real patch (the state of the patched module/table after config()),
--- never a copy of the patch logic.
---
--- Regression classes pinned here (merged PRs #28, #37-#45):
---   * mutations.create_pr gsub must actually match — gsub returns the
---     original string when the pattern misses, so a reformatted upstream
---     mutation silently drops headRepository and the next get_pr NPEs at
---     octo/model/octo-buffer.lua:1045 (#41).
---   * in_pr_branch wrap: same-repo branch-name match, cross-repo fallback to
---     the stock check, git failure, missing head_ref_name (#44/#45).
---   * toggle_viewed wrap stays idempotent across a config reload (#28).
---   * html_to_markdown table cases + the writer chains that call it.
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
 local H = dofile(vim.fs.dirname(here) .. "/harness.lua")
 local root = H.setup()
 
--- Stock octo.nvim create_pr mutation body, exactly as shipped by the pinned
--- commit d05b852ad7eba6e34ffe38ee2db430f0fd6f6225 (lazy-lock.json). The real
--- module appends fragment strings AFTER this body, so the first
--- `baseRepository {...}` match lives in this text either way. If the lock
--- pin moves, re-extract from
--- ~/.local/share/nvim/lazy/octo.nvim/lua/octo/gh/mutations.lua.
 local STOCK_CREATE_PR = [==[
 mutation($input: CreatePullRequestInput!) {
   createPullRequest(input: $input) {
@@ -124,8 +100,6 @@ mutation($input: CreatePullRequestInput!) {
 }
 ]==]
 
---- Install fresh stub octo modules, dofile the real spec, run config().
---- Each call gets brand-new stub tables so patch counts stay exact.
 local function load_and_configure()
   local env = {
     setup_calls = 0,
@@ -208,9 +182,6 @@ local function load_and_configure()
 end
 
 H.run("octo_spec", function()
-  -- ── mutations.create_pr: headRepository injection (#41) ────────────────
-  -- The gsub-returns-original trap: a missed pattern hands back the stock
-  -- string, so assert the string CHANGED, not just that it "looks right".
   do
     local env = load_and_configure()
     local patched = env.mutations.create_pr
@@ -229,7 +200,6 @@ H.run("octo_spec", function()
     H.eq(env.setup_calls, 1, "octo.setup ran once during config")
   end
 
-  -- ── in_pr_branch wrap (#44/#45) ────────────────────────────────────────
   do
     local env = load_and_configure()
     local wrapped = env.utils.in_pr_branch
@@ -245,46 +215,38 @@ H.run("octo_spec", function()
 
     local same_pr = { head_ref_name = "feature-x", head_repo = "me/repo", repo = "me/repo" }
 
-    -- stock check true short-circuits before any git call
     env.stock_in_pr_branch = true
     H.truthy(wrapped({ head_ref_name = "other", head_repo = "fork/repo", repo = "me/repo" }),
       "the stock tracking-ref check still returns true on its own")
     H.eq(#sys_calls, 0, "stock short-circuit runs no git command")
 
-    -- same-repo branch-name match
     env.stock_in_pr_branch = false
     sys_out = "feature-x\n"
     H.truthy(wrapped(same_pr), "same-repo PR on the head branch returns true")
     H.eq(#sys_calls, 1, "the branch-name check runs exactly one git command")
     H.eq(sys_calls[1], "git rev-parse --abbrev-ref HEAD", "branch resolved with the abbrev-ref command")
 
-    -- case-insensitive repo compare (GitHub repos are case-insensitive)
     H.truthy(wrapped({ head_ref_name = "feature-x", head_repo = "Me/Repo", repo = "me/repo" }),
       "repo identity compares case-insensitively")
 
-    -- branch mismatch
     sys_out = "main\n"
     H.eq(wrapped(same_pr), false, "a different local branch returns false")
 
-    -- git failure
     sys_out = "feature-x\n"
     vstub.shell_error = 3
     H.eq(wrapped(same_pr), false, "git failure (shell_error ~= 0) returns false")
     vstub.shell_error = 0
 
-    -- missing head_ref_name / nil pr: false, and no git call
     sys_calls = {}
     H.eq(wrapped({ head_repo = "me/repo", repo = "me/repo" }), false,
       "a PR without head_ref_name returns false")
     H.eq(wrapped(nil), false, "nil pr returns false")
     H.eq(#sys_calls, 0, "no git command ran for a missing head_ref_name")
 
-    -- cross-repo PR: branch-name match is NOT sufficient
     sys_out = "feature-x\n"
     H.eq(wrapped({ head_ref_name = "feature-x", head_repo = "fork/repo", repo = "me/repo" }), false,
       "cross-repo PR still requires the stock check")
 
-    -- no repo info at all: the wrap assumes same-repo (documented semantics)
     H.truthy(wrapped({ head_ref_name = "feature-x" }),
       "a PR without repo fields defaults to the same-repo assumption")
 
@@ -292,7 +254,6 @@ H.run("octo_spec", function()
     restore_sys()
   end
 
-  -- ── toggle_viewed wrap + reload idempotency (#28) ──────────────────────
   do
     local env, spec = load_and_configure()
     env.layout = {
@@ -305,14 +266,11 @@ H.run("octo_spec", function()
     H.eq(env.orig_toggle_calls, 1, "stock toggle_viewed ran once")
     H.eq(env.next_unviewed_calls, 1, "the next-unviewed jump chained exactly once")
 
-    -- nil layout tolerated (file panel closed / no review)
     env.layout = nil
     env.mappings.toggle_viewed()
     H.eq(env.orig_toggle_calls, 2, "stock toggle_viewed ran again")
     H.eq(env.next_unviewed_calls, 1, "nil layout: no jump, no error")
 
-    -- reload: a second config() against the SAME module table (what
-    -- :Lazy reload or a re-source does) must not stack a second jump.
     env.layout = {
       select_next_unviewed_file = function()
         env.next_unviewed_calls = env.next_unviewed_calls + 1
@@ -326,7 +284,6 @@ H.run("octo_spec", function()
     H.eq(env.next_unviewed_calls, 2, "after reload, one keypress jumps exactly once (no double-wrap)")
   end
 
-  -- ── queries.pull_requests replacement ──────────────────────────────────
   do
     local env = load_and_configure()
     local q = env.queries.pull_requests
@@ -338,7 +295,6 @@ H.run("octo_spec", function()
     H.truthy(q:find("isDraft", 1, true), "isDraft is present")
   end
 
-  -- ── snacks provider chain (author in search + display) ─────────────────
   do
     local env = load_and_configure()
     env.provider_items = {
@@ -348,8 +304,6 @@ H.run("octo_spec", function()
     H.truthy(env.provider.pull_requests ~= nil and env.provider.picker ~= nil,
       "stub provider shape intact before the call")
 
-    -- Drive the real patched provider: it wraps Snacks.picker.pick around
-    -- the stock (stub) provider call, so the pick recorder sees patched opts.
     env.provider.pull_requests({})
     H.eq(env.provider_calls, 1, "the stock provider still ran")
     H.eq(#env.pick_calls, 1, "one pick call came through")
@@ -379,7 +333,6 @@ H.run("octo_spec", function()
       "the provider module reference (picker.prs) points at the patched fn")
   end
 
-  -- ── writers chain: html_to_markdown before render ──────────────────────
   do
     local env = load_and_configure()
     env.writers.write_body_agnostic(0, "plain **markdown**", 1, false)
@@ -394,7 +347,6 @@ H.run("octo_spec", function()
     H.eq(env.write_comment[2].body, nil, "a comment without a body passes through")
   end
 
-  -- ── BufWinEnter autocmd: RIGHT local-fs buffer becomes editable (#39) ──
   do
     load_and_configure()
     local groups = vim.api.nvim_get_autocmds({ group = "OctoRightPaneEditable" })
@@ -427,7 +379,6 @@ H.run("octo_spec", function()
     H.eq(vim.bo[plain].modifiable, false, "a buffer without octo_diff_props is untouched")
   end
 
-  -- ── html_to_markdown pure table cases (real fn via upvalue) ────────────
   do
     local _, spec = load_and_configure()
     local h2m = H.upvalue(spec.config, "html_to_markdown")
@@ -447,14 +398,10 @@ H.run("octo_spec", function()
     H.eq(h2m("<p>para</p>"), "para\n", "paragraphs unroll with a newline")
     H.eq(h2m("<details><summary>s</summary>body</details>"), "**s**body",
       "summary bolds and details unrolls")
-    -- The fast path passes any body with no '<' straight through, so
-    -- entities only decode when the body also carries HTML tags.
     H.eq(h2m("&amp;&lt;&gt;&quot;&#39;&nbsp;"), "&amp;&lt;&gt;&quot;&#39;&nbsp;",
       "an entity-only body takes the no-'<' fast path unchanged")
     H.eq(h2m("<b>a</b> &amp; &quot; &#39; &nbsp;end"), "**a** & \" '  end",
       "common entities decode alongside tags")
-    -- C32a fixed: the tag-stripping pass runs BEFORE entity decoding, so
-    -- a decoded &lt;…&gt; pair survives as literal text.
     H.eq(h2m("<b>x</b> a &lt; b &gt; c"), "**x** a < b > c",
       "decoded angle brackets survive the tag-stripping pass")
     H.eq(h2m("<code>&lt;tag&gt;</code>"), "`<tag>`",

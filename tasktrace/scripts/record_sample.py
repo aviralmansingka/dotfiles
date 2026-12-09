@@ -34,7 +34,6 @@ REPO = PROJECT.parent
 
 
 def aerospace_window(env: dict[str, str]) -> tuple[str | None, str | None]:
-    """Live window id and workspace from the running AeroSpace server."""
     binary = probe.aerospace_binary()
     if binary is None:
         return None, None
@@ -70,7 +69,6 @@ def cli(env: dict[str, str], *args: str) -> subprocess.CompletedProcess:
 
 
 def hook(env: dict[str, str], entry: str, **extra: str) -> subprocess.CompletedProcess:
-    """Run the shim exactly as `exec-and-forget` would: /bin/bash -c '<hook> <entry>'."""
     shim = PROJECT / "bin" / "tasktrace-hook"
     done = subprocess.run(
         ["/bin/bash", "-c", f'"{shim}" {entry}'],
@@ -104,7 +102,6 @@ def record(
     notes: list[str] = []
 
     try:
-        # 1. App activations through the real NSWorkspace agent.
         if with_agent:
             binary = agent.ensure_binary(home)
             child = subprocess.Popen([str(binary)], env=env)
@@ -119,7 +116,6 @@ def record(
         else:
             notes.append("NSWorkspace agent skipped by --no-agent")
 
-        # 2. AeroSpace hook entry points, with the environment AeroSpace sets.
         window_id, workspace = aerospace_window(env)
         context = probe.focus_context()
         workspace = workspace or context["ws"] or "1"
@@ -137,7 +133,6 @@ def record(
             f"then two `workspace` rows for {workspace}->{other} and back"
         )
 
-        # 3. Rex block changes, replayed from a real capture.
         if rex_capture.is_file():
             (out / "input").mkdir(parents=True, exist_ok=True)
             done = subprocess.run(
@@ -157,7 +152,6 @@ def record(
     finally:
         collector.stop()
 
-    # 4. Export the recorded material.
     (out / "events").mkdir(parents=True, exist_ok=True)
     for source in collector.store.jsonl_files():
         shutil.copy(source, out / "events" / source.name)

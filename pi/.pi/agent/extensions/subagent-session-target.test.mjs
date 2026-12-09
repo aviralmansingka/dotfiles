@@ -11,11 +11,6 @@ const require = createRequire(import.meta.url);
 const { jitiPath } = resolveJiti({ extraFallbacks: [HOMEBREW_JITI, NVM_JITI] });
 const { createJiti } = require(jitiPath);
 
-/**
- * A fake rex that logs argv and answers session lookup, block inspection,
- * floating-layer creation, tab creation and splits. `layerFails` makes
- * `session.new_layer` exit 1 so the tab fallback can be exercised.
- */
 function fakeRex(options = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "fake-rex-"));
 	const log = join(dir, "argv.log");
@@ -56,7 +51,6 @@ esac
 	return { dir, log, calls: () => readFileSync(log, "utf8").trim().split("\n") };
 }
 
-/** Run `fn` with a fake rex and a controlled environment, then restore it. */
 function withEnv(extra, fn) {
 	const saved = { ...process.env };
 	Object.assign(process.env, extra);
@@ -79,9 +73,6 @@ const base = {
 test("a captain's trooper floats in the captain's own window", () => {
 	const fake = fakeRex();
 	const rex = createJiti(import.meta.url)("./interactive-subagents/pi-extension/subagents/rex.ts");
-	// A captain runs in the army session and passes no routing variable: its
-	// trooper follows the caller, so the layer lands over the captain's block in
-	// the captain's own window, in the mission worktree.
 	withEnv({ ...base, PATH: `${fake.dir}:${process.env.PATH}` }, () => {
 		assert.equal(rex.createSurface("trooper-S03"), "block:child");
 		const created = fake.calls().find(line => line.includes("session.new_layer"));
@@ -102,9 +93,6 @@ test("a captain's trooper floats in the captain's own window", () => {
 test("PI_SUBAGENT_SESSION is a session file, never a routing label", () => {
 	const fake = fakeRex();
 	const rex = createJiti(import.meta.url)("./interactive-subagents/pi-extension/subagents/rex.ts");
-	// The variable names the child's own pi session file. A plain label in it used
-	// to route troopers into a mission session, which put them in another tab the
-	// captain could not see. It routes nothing now.
 	withEnv(
 		{ ...base, PATH: `${fake.dir}:${process.env.PATH}`, PI_SUBAGENT_SESSION: "mission-rex-army" },
 		() => {
@@ -128,7 +116,6 @@ test("a routed child floats in that session's first window", () => {
 			const created = fake.calls().find(line => line.includes("session.new_layer"));
 			assert.ok(created, "no session.new_layer call was made");
 			assert.match(created, /session:mission/);
-			// Never the active window: that follows whatever tab the human looks at.
 			assert.match(created, /window:anchor/);
 			assert.doesNotMatch(created, /window:active/);
 		},
@@ -221,9 +208,6 @@ test("an explicit session argument wins over the environment", () => {
 test("an explicit target session carries the child's later sends and captures", () => {
 	const fake = fakeRex();
 	const rex = createJiti(import.meta.url)("./interactive-subagents/pi-extension/subagents/rex.ts");
-	// A caller seated in the army session can still name another session for one
-	// child; every later call on that block resolves inside the session that owns
-	// it, because rex refuses a block target from another session.
 	withEnv({ ...base, PATH: `${fake.dir}:${process.env.PATH}`, REX_SESSION: "session:army" }, () => {
 		delete process.env.PI_SUBAGENT_SESSION;
 		const child = rex.createSurface("trooper-S05", { session: "mission-rex-army" });
@@ -231,8 +215,6 @@ test("an explicit target session carries the child's later sends and captures", 
 		const created = fake.calls().find(line => line.includes("session.new_layer"));
 		assert.match(created, /session:mission/);
 		assert.doesNotMatch(created, /session:army/);
-		// Every later call the captain makes on that block resolves inside the
-		// session that owns it: rex refuses a block target from another session.
 		rex.sendCommand(child, "echo hello");
 		rex.readScreen(child, 5);
 		const scoped = fake.calls().filter(line => /^(send|send-key|capture)\b/.test(line));

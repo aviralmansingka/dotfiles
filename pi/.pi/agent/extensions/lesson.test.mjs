@@ -10,10 +10,6 @@ const require = createRequire(import.meta.url);
 const { jitiPath } = resolveJiti();
 const { createJiti } = require(jitiPath);
 
-// Peer stubs (house pattern from explain.test.mjs). md-log transitively
-// imports nvim-open (for openJournalInEditor), which imports defineTool and
-// Type — stub those. The editor-opening path itself is IO glue over rex
-// and is intentionally NOT exercised here.
 const tempRoot = mkdtempSync(join(tmpdir(), "lesson-test-"));
 const stubAgent = join(tempRoot, "pi-coding-agent.cjs");
 const stubAi = join(tempRoot, "pi-ai.cjs");
@@ -60,8 +56,6 @@ const mdLogModule = jiti("./md-log.ts");
 const { resolveJournalPath, openJournalInEditor } = mdLogModule;
 const extension = jiti("./lesson.ts").default;
 
-// ── registration ─────────────────────────────────────────────────────────────
-
 const registered = [];
 extension({ registerTool(def) { registered.push(def); } });
 assert.equal(registered.length, 1, "lesson should register exactly one tool");
@@ -74,10 +68,7 @@ assert.ok(
 	"generated lesson guidance should describe the node-buffer shortcuts",
 );
 assert.ok(tool.promptGuidelines.length >= 3, "should carry usage guidelines");
-// The lesson is file-based: no panel, no overlay, no UI lock.
-assert.ok(!("__piSharedUiLock" in globalThis) || true); // lock is quiz-side; nothing to assert here
-
-// ── journal resolution guards (pure, no mux IO) ──────────────────────────────
+assert.ok(!("__piSharedUiLock" in globalThis) || true);
 
 assert.equal(resolveJournalPath({ sessionManager: { getSessionFile: () => undefined } }), undefined);
 assert.equal(
@@ -85,7 +76,6 @@ assert.equal(
 	"/tmp/s/session-abc.md",
 );
 
-// openJournalInEditor refuses cleanly without a journal or before first write.
 const noJournal = await openJournalInEditor({ sessionManager: { getSessionFile: () => undefined } });
 assert.ok(noJournal.message.includes("No lesson journal"));
 assert.equal(noJournal.ok, false);
@@ -97,9 +87,6 @@ const notYetWritten = await openJournalInEditor({
 assert.ok(notYetWritten.message.includes("not written yet"));
 assert.equal(notYetWritten.ok, false);
 
-// ── execute paths ────────────────────────────────────────────────────────────
-
-// No session journal → unavailable, agent told to restate in conversation.
 const unavailable = await tool.execute(
 	"id",
 	{ title: "T", body: "B" },
@@ -110,9 +97,6 @@ const unavailable = await tool.execute(
 assert.equal(unavailable.details.status, "unavailable");
 assert.ok(unavailable.content[0].text.includes("Restate"));
 
-// A written journal with no available editor surface stays unavailable.
-// Clear PATH so the executable boundary cannot reach rex, tmux, or nvim.
-// #294's provenance logging is redirected so the run never touches ~/.cache.
 const savedPath = process.env.PATH;
 const savedJournal = process.env.PI_LESSON_JOURNAL;
 const savedLaunchLog = process.env.PI_NVIM_LAUNCH_LOG;
@@ -132,8 +116,6 @@ try {
 	assert.equal(stranded.details.status, "unavailable");
 	assert.ok(stranded.content[0].text.includes("was not shown"));
 	assert.ok(stranded.content[0].text.includes("Restate"));
-	// #294 provenance: even the failed launch leaves an attributable line
-	// — and it landed in the redirected log, never in ~/.cache.
 	assert.ok(
 		readFileSync(join(tempRoot, "launches.log"), "utf-8").includes("outcome=failed"),
 		"a failed editor launch still leaves a provenance line",
@@ -147,7 +129,6 @@ try {
 	else process.env.PI_NVIM_LAUNCH_LOG = savedLaunchLog;
 }
 
-// Expanded results own their entire body; renderCall is not involved.
 const theme = { fg: (_token, text) => text, bold: (text) => text };
 const tagged = { fg: (token, text) => `<${token}>${text}</${token}>`, bold: (text) => `<b>${text}</b>` };
 const options = { expanded: true, isPartial: false };
@@ -188,15 +169,10 @@ for (const width of [1, 4, 12]) {
 	assert.ok(tool.renderResult(opened, options, theme, context).render(width).every((line) => line.length <= width));
 }
 
-// renderCall is a one-line leaf: the tool name plus the node title.
 const leaf = tool.renderCall({ title: "Memory layout" }, theme);
 assert.ok(leaf.text.includes("lesson"), leaf.text);
 assert.ok(leaf.text.includes("Memory layout"), leaf.text);
 
-// ── the opened path: focus-buffer-first, journal fallback only headless ──
-// Fake rex/nvim shell binaries on PATH (house pattern) plus a spawned
-// listener whose /proc cmdline carries --listen, so presentLesson reaches
-// the node buffer exactly as in production and execute reports `opened`.
 if (existsSync("/proc")) {
 	const binDir = join(tempRoot, "bin");
 	const stateDir = join(tempRoot, "state");
@@ -261,7 +237,6 @@ if (existsSync("/proc")) {
 		process.env.REX_SESSION = "session:1";
 		assert.ok(waitForListen(listener.pid), "the fake nvim listener must expose --listen");
 		writeFileSync(join(stateDir, "editor-pid"), String(listener.pid));
-		// The editor is reachable through the socket it exports.
 		process.env.NVIM_LISTEN_ADDRESS = join(stateDir, "listener.sock");
 
 		const sessionDir = mkdtempSync(join(tmpdir(), "lesson-ed-"));

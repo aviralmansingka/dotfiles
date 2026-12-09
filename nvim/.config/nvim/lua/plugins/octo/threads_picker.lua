@@ -4,8 +4,6 @@ local M = {}
 ---@return string
 local function one_line_preview(body)
   if not body or body == "" then return "" end
-  -- C32b: a body of only newlines has no first line — preview empty,
-  -- never the raw body.
   local first = body:match("[^\r\n]+") or ""
   if #first > 80 then first = first:sub(1, 77) .. "..." end
   return first
@@ -33,7 +31,6 @@ local function thread_preview(thread)
   return one_line_preview(first.body)
 end
 
----Build the item list shown by the picker.
 ---@param threads table[]
 ---@param show_resolved boolean
 ---@return table[]
@@ -63,12 +60,9 @@ end
 ---@param thread_id string
 ---@return string
 local function thread_browser_url(pr_url, thread_id)
-  -- GitHub anchors threads via #discussion_r<commentId>; we have a thread node id (base64)
-  -- which doesn't map directly. Fall back to opening the PR Files tab; user can scroll.
   return pr_url .. "/files"
 end
 
----Resolve a thread via the GitHub GraphQL API.
 ---@param thread_id string
 ---@param on_done fun()
 local function resolve_thread(thread_id, on_done)
@@ -88,7 +82,6 @@ local function resolve_thread(thread_id, on_done)
   })
 end
 
----Render the Snacks picker for the given threads.
 ---@param threads table[]
 ---@param pr table  -- pull-request object with .repo and .url
 local function render_picker(threads, pr)
@@ -148,7 +141,6 @@ local function render_picker(threads, pr)
           if not item or item.resolved then return end
           resolve_thread(item.thread_id, function()
             picker:close()
-            -- Re-fetch the PR threads to pick up the resolved state
             vim.schedule(function() M.open() end)
           end)
         end,
@@ -169,7 +161,6 @@ local function render_picker(threads, pr)
   M._render(threads, pr, show_resolved)
 end
 
----Fetch and show review threads for a PR.
 ---@param pr table  -- pull request object with .owner, .name, .number, .url
 local function fetch_and_show(pr)
   local gh = require("octo.gh")
@@ -199,14 +190,12 @@ local function fetch_and_show(pr)
   })
 end
 
----Entry point: detect the PR for the current context and open the picker.
 function M.open()
   local octo_utils = require("octo.utils")
   local buffer = octo_utils.get_current_buffer()
 
   if buffer and buffer.node and buffer.node.number then
     local pr = buffer.node
-    -- buffer carries the PR with full URL; ensure we have owner+name
     local owner, name = octo_utils.split_repo(buffer.repo)
     pr.owner = pr.owner or owner
     pr.name = pr.name or name

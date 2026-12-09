@@ -3,22 +3,19 @@ set -e -u -o pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_tuicr-common.sh"
 
-# Configuration - override via environment variables
-TUICR_PANE_DIRECTION="${TUICR_PANE_DIRECTION:-right}"  # left, right, up or down
+TUICR_PANE_DIRECTION="${TUICR_PANE_DIRECTION:-right}"
 CMUX_BIN="${CMUX_BIN:-cmux}"
 
-# Backward-compat: map old tmux-style position to a cmux direction
 case "${TUICR_PANE_POSITION:-}" in
   top) TUICR_PANE_DIRECTION="up" ;;
   bottom) TUICR_PANE_DIRECTION="down" ;;
   left|right) TUICR_PANE_DIRECTION="$TUICR_PANE_POSITION" ;;
 esac
 
-# Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
-NC='\033[0m' # No Color
+NC='\033[0m'
 
 log_info() {
   echo -e "${GREEN}[tuicr]${NC} $*"
@@ -86,10 +83,6 @@ check_repo() {
   return 1
 }
 
-# ponytail: no already-running guard. cmux workspaces are independent contexts and
-# a global `pgrep -x tuicr` blocks a legitimate review whenever another workspace
-# has one open. A stray pane costs nothing; `cmux list-panes` finds it.
-
 launch_tuicr_pane() {
   local target_dir="$1"
   shift
@@ -106,7 +99,6 @@ launch_tuicr_pane() {
   log_info "Launching tuicr in a $TUICR_PANE_DIRECTION-split cmux pane"
   log_info "Directory: $target_dir"
 
-  # `cmux new-pane` prints: OK surface:<n> pane:<n> workspace:<n>
   local create_output
   create_output=$("$CMUX_BIN" new-pane \
     --type terminal \
@@ -121,10 +113,7 @@ launch_tuicr_pane() {
     return 1
   fi
 
-  # A new pane starts a login shell in the workspace cwd; cd explicitly so the
-  # wrapper works regardless of which directory that turns out to be.
   local command_line
-  # exec: no shell survives tuicr, so cmux closes the pane when the TUI exits
   printf -v command_line 'cd %q && exec tuicr' "$target_dir"
   command_line="$command_line$(tuicr_quote_args "${tuicr_args[@]+"${tuicr_args[@]}"}")"
 
@@ -137,35 +126,27 @@ launch_tuicr_pane() {
   echo "$surface_ref"
   echo "=== END TUICR SURFACE ==="
   echo ""
-  # ponytail: returns immediately — cmux has no tmux-style `wait-for`, and the
-  # documented agent loop is polling `tuicr review comments` anyway. Add a FIFO
-  # handshake (as the zellij wrapper does) only if a blocking launch is needed.
   log_info "Not waiting for exit. Read feedback with: tuicr review comments --repo $target_dir --session <slug>"
 }
 
 main() {
-  # Handle help
   if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
     usage
     exit 0
   fi
 
-  # Check for tuicr
   if ! check_tuicr; then
     exit 1
   fi
 
-  # Determine target directory, then split off any pass-through tuicr args
   tuicr_parse_args "$@"
   local target_dir="$TUICR_TARGET_DIR"
-  target_dir=$(cd "$target_dir" && pwd)  # Get absolute path
+  target_dir=$(cd "$target_dir" && pwd)
 
-  # Verify it's a git or jj repo
   if ! check_repo "$target_dir"; then
     exit 1
   fi
 
-  # Check we're inside cmux
   if ! check_cmux; then
     log_error "Not running inside cmux!"
     echo ""

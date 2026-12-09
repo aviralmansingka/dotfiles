@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""PDF metadata and per-page analysis. Always run this first to triage a PDF."""
 
 import sys
 import json
@@ -16,17 +15,16 @@ def analyze(path: str) -> dict:
         text_len = len(text)
         images = page.get_images(full=True)
 
-        # Estimate math density: ratio of unicode math-range chars to total chars
         math_chars = sum(
             1 for c in text
-            if ('\u2200' <= c <= '\u22FF')    # Mathematical Operators
-            or ('\u2100' <= c <= '\u214F')     # Letterlike Symbols
-            or ('\u2190' <= c <= '\u21FF')     # Arrows
-            or ('\u27C0' <= c <= '\u27EF')     # Misc Mathematical Symbols-A
-            or ('\u2980' <= c <= '\u29FF')     # Misc Mathematical Symbols-B
-            or ('\u2A00' <= c <= '\u2AFF')     # Supplemental Mathematical Operators
-            or ('\u0370' <= c <= '\u03FF')     # Greek
-            or ('\u1D400' <= c <= '\u1D7FF')   # Mathematical Alphanumeric Symbols
+            if ('\u2200' <= c <= '\u22FF')
+            or ('\u2100' <= c <= '\u214F')
+            or ('\u2190' <= c <= '\u21FF')
+            or ('\u27C0' <= c <= '\u27EF')
+            or ('\u2980' <= c <= '\u29FF')
+            or ('\u2A00' <= c <= '\u2AFF')
+            or ('\u0370' <= c <= '\u03FF')
+            or ('\u1D400' <= c <= '\u1D7FF')
             or c in '∫∑∏√∂∇∞≈≠≤≥±×÷∈∉⊂⊃∪∩∧∨¬∀∃∅'
         )
         math_density = math_chars / max(text_len, 1)
@@ -38,7 +36,6 @@ def analyze(path: str) -> dict:
             "math_density": round(math_density, 4),
         })
 
-    # Try to extract TOC
     toc = doc.get_toc()
     toc_entries = [
         {"level": level, "title": title, "page": page_num}

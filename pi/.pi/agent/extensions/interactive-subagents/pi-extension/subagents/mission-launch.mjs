@@ -1,5 +1,3 @@
-// Internal sibling-extension configuration. Never accept credentials or expose
-// these fields in the model-facing subagent schema.
 export function missionLaunchConfig(params) {
   if (params.agent !== "mission-worker" || !params.missionContext) return undefined;
   const c = params.missionContext;

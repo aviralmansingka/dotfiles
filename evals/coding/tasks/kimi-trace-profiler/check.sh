@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Behaviour check for the trace profiler.
-#
-# Builds a private HOME holding one synthetic Codex rollout plus one pi session
-# with known token counts, runs the analyzer over it, and asserts it reports
-# those totals. No real user traces are read, so the result is deterministic.
 set -uo pipefail
 root=$(git rev-parse --show-toplevel) || exit 1
 cd "$root" || exit 1

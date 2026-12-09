@@ -1,5 +1,3 @@
-"""Unix socket server: one JSON line in, one span row out."""
-
 from __future__ import annotations
 
 import json
@@ -18,9 +16,6 @@ def default_socket(home: Path | str = DEFAULT_HOME) -> Path:
 
 class _Handler(socketserver.BaseRequestHandler):
     def handle(self) -> None:
-        # A plain recv/send loop: socketserver's buffered rfile can sit on a
-        # small line until the peer closes, which turns every hook into a two
-        # second stall.  recv returns as soon as a line is complete.
         buffer = b""
         while True:
             chunk = self.request.recv(65536)
@@ -41,7 +36,7 @@ class _Handler(socketserver.BaseRequestHandler):
                         (json.dumps(answer, separators=(",", ":")) + "\n").encode()
                     )
                 except OSError:
-                    return  # the emitter left without waiting for the ack
+                    return
 
 
 class _Server(socketserver.ThreadingUnixStreamServer):
@@ -62,7 +57,6 @@ class _Server(socketserver.ThreadingUnixStreamServer):
 
 
 class Collector:
-    """Owns the socket file, the accept loop thread and the store."""
 
     def __init__(
         self,
@@ -78,7 +72,6 @@ class Collector:
 
     def start(self) -> "Collector":
         if self.socket_path.exists():
-            # A previous run died without unlinking; the path is ours by construction.
             self.socket_path.unlink()
         self.socket_path.parent.mkdir(parents=True, exist_ok=True)
         self._server = _Server(self.socket_path, self.store)
@@ -91,7 +84,6 @@ class Collector:
         return self
 
     def serve_forever(self) -> None:
-        """Run the accept loop on the calling thread (used by `tasktrace serve`)."""
         self.start()
         assert self._thread is not None
         try:

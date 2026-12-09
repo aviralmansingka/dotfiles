@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""Bridge Telegram bot messages to a long-running pi RPC session.
-
-Default behavior is intentionally conservative:
-- Requires PI_TELEGRAM_BOT_TOKEN.
-- Only watches configured allowlisted chat IDs/usernames.
-- Only allowlisted chats are handled.
-- When PI_TELEGRAM_PREFIX is set, text and caption messages require it; bare images are accepted.
-- Replies are sent back to the same Telegram chat.
-"""
 
 from __future__ import annotations
 
@@ -52,18 +43,13 @@ PREFIX = os.environ.get("PI_TELEGRAM_PREFIX", "!pi")
 ALLOWED_CHATS = {
     x.strip() for x in os.environ.get("PI_TELEGRAM_ALLOWED_CHATS", "").split(",") if x.strip()
 }
-# In group/supergroup chats, only respond when this bot is explicitly @mentioned
-# (or replied to). Prevents double-answering when two bots share a group. DMs are
-# never affected by this flag. Default on so adding a group to ALLOWED_CHATS is safe.
 REQUIRE_MENTION = os.environ.get("PI_TELEGRAM_REQUIRE_MENTION", "1").strip().lower() in ("1", "true", "yes", "on")
 MENTION_STRIP = os.environ.get("PI_TELEGRAM_MENTION_STRIP", "1").strip().lower() in ("1", "true", "yes", "on")
 
-# Populated at startup via getMe so we can match @mentions and replies-to-bot.
 BOT_ID: Optional[int] = None
 BOT_USERNAME: str = ""
 PROCESS_EXISTING = os.environ.get("PI_TELEGRAM_PROCESS_EXISTING", "0") == "1"
 MAX_REPLY_CHARS = int(os.environ.get("PI_TELEGRAM_MAX_REPLY_CHARS", "3900"))
-# Leave room below Telegram's 32,768-character Rich Message limit.
 MAX_RICH_REPLY_CHARS = 32000
 PROMPT_TIMEOUT_SECONDS = int(os.environ.get("PI_TELEGRAM_PROMPT_TIMEOUT_SECONDS", "900"))
 POLL_TIMEOUT_SECONDS = int(os.environ.get("PI_TELEGRAM_POLL_TIMEOUT_SECONDS", "50"))
@@ -83,49 +69,28 @@ VOICE_OPENAI_MODEL = os.environ.get("PI_TELEGRAM_OPENAI_TRANSCRIBE_MODEL", "whis
 MAX_AUDIO_BYTES = int(os.environ.get("PI_TELEGRAM_MAX_AUDIO_BYTES", str(20 * 1024 * 1024)))
 MAX_IMAGE_BYTES = int(os.environ.get("PI_TELEGRAM_MAX_IMAGE_BYTES", str(10 * 1024 * 1024)))
 
-# --- Private iOS Shortcut audio endpoint ---------------------------------
-# The owner's iPhone Action Button shortcut POSTs multipart/form-data with
-# fields `token` (shared secret) and `file` (audio) here, over Tailscale.
-# Enabled only when a token and port are configured.
 SHORTCUT_HOST = os.environ.get("PI_TELEGRAM_SHORTCUT_HOST", "").strip()
 SHORTCUT_PORT = int(os.environ.get("PI_TELEGRAM_SHORTCUT_PORT", "0") or 0)
 SHORTCUT_PATH = os.environ.get("PI_TELEGRAM_SHORTCUT_PATH", "/shortcut-audio").strip() or "/shortcut-audio"
 SHORTCUT_TOKEN = os.environ.get("PI_TELEGRAM_SHORTCUT_TOKEN", "").strip()
-# 1 = post the shortcut voice note itself into the Telegram chat (as a bot
-# voice message), so the chat keeps a visible, playable record of the note.
 SHORTCUT_SEND_TO_TELEGRAM = os.environ.get("PI_TELEGRAM_SHORTCUT_SEND_TELEGRAM_REPLY", "0").strip().lower() in (
     "1",
     "true",
     "yes",
     "on",
 )
-# Pin the pi session file so daemon restarts continue the same conversation.
-# Without this, each restart starts a fresh session.
 PI_SESSION = os.environ.get("PI_TELEGRAM_SESSION", "").strip()
-# Send shortcut notes into a rex session instead of the daemon's own agent.
-# Set to a session label or id; the rex server must run on this host. Empty
-# keeps the Telegram answer path. The block is resolved on each note unless
-# PI_TELEGRAM_SHORTCUT_REX_BLOCK pins one.
 SHORTCUT_REX_SESSION = os.environ.get("PI_TELEGRAM_SHORTCUT_REX_SESSION", "").strip()
 SHORTCUT_REX_BLOCK = os.environ.get("PI_TELEGRAM_SHORTCUT_REX_BLOCK", "").strip()
 REX_BIN = os.environ.get("PI_TELEGRAM_REX_BIN", "rex").strip() or "rex"
 REX_TIMEOUT_SECONDS = 10
-# A pinned Tailscale address can be missing when this unit starts. Retry the
-# endpoint bind instead of dying once.
 SHORTCUT_BIND_RETRY_SECONDS = 15
 
-# --- Telethon user-session voice-note intake ------------------------------
-# The owner's iPhone shortcut sends a voice note to Saved Messages. A bot
-# cannot read Saved Messages, so the daemon keeps one Telethon user session and
-# listens there. Telethon stays optional: the listener starts only when an
-# api_id/api_hash pair is set, and `--telethon-login` authorises the session
-# file once from a terminal.
 TELETHON_API_ID = os.environ.get("PI_TELEGRAM_TELETHON_API_ID", "").strip()
 TELETHON_API_HASH = os.environ.get("PI_TELEGRAM_TELETHON_API_HASH", "").strip()
 TELETHON_SESSION = os.environ.get(
     "PI_TELEGRAM_TELETHON_SESSION", str(HOME / ".pi/agent/pi-telethon")
 ).strip() or str(HOME / ".pi/agent/pi-telethon")
-# Chat that receives the shortcut notes. "me" is the owner's Saved Messages.
 TELETHON_CHAT = os.environ.get("PI_TELEGRAM_TELETHON_CHAT", "me").strip() or "me"
 TELETHON_RELAY_CHAT = os.environ.get("PI_TELEGRAM_TELETHON_RELAY_CHAT", "").strip()
 TELETHON_RELAY_ANSWER = (
@@ -174,28 +139,10 @@ class IncomingMessage:
     reply_to_sender_is_bot: bool = False
 
 
-# ---------------------------------------------------------------------------
-# Trace rendering — one intent title and optional result summary per tool call.
-#
-# The chat gets a single live message holding available titles in call order,
-# repeated calls included. Each line leads with the
-# same status glyph as the TUI work tree (◇ running, ◆ success, × failure).
-# A finished call can have one result summary, connected by `└─`. The trace
-# never renders raw commands, arguments, result bodies, or inline buttons.
-#
-# Titles come from a leading intent comment, a stored `intentTitle`, or the
-# TUI renderer's asynchronous title generator. Result summaries use the same
-# session model. Calls without titles stay hidden.
-# The status message is deleted when the reply is ready.
-# ---------------------------------------------------------------------------
-
 TITLE_MAX = 40
-# ponytail: bound the full result line, including its tree prefix.
 SUMMARY_LINE_MAX = 28
 _SUMMARY_PREFIX = "└─ "
 
-# Tool → comment marker for the leading intent line, and the arg that holds
-# the script source.
 _INTENT_MARKERS = {"bash": "#", "powershell": "#", "python": "#", "mcpScript": "//", "codemode": "//"}
 _INTENT_SOURCE_ARG = {"bash": "command", "powershell": "command", "python": "code", "mcpScript": "code", "codemode": "code"}
 _TELEGRAM_TITLE_PREFIX = "pi-telegram:title:"
@@ -211,17 +158,16 @@ def _first_non_empty_line(value: str) -> Optional[str]:
 
 
 def _sanitize_title(value: Optional[str]) -> Optional[str]:
-    """Strip ANSI, markdown, HTML, and collapse whitespace — port of TUI sanitizeTitle."""
     line = _first_non_empty_line(value or "")
     if not line:
         return None
     title = line
-    title = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", title)  # ANSI escapes
-    title = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", title)  # image alt
-    title = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", title)  # link text
-    title = re.sub(r"</?[^>]+>", " ", title)  # HTML tags
-    title = re.sub(r"^\s*(?:#{1,6}\s+|>\s*|(?:[-+*]|\d+[.)])\s+)", "", title)  # md prefix
-    title = re.sub(r"[*_~`]", "", title)  # emphasis markers
+    title = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", title)
+    title = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", title)
+    title = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", title)
+    title = re.sub(r"</?[^>]+>", " ", title)
+    title = re.sub(r"^\s*(?:#{1,6}\s+|>\s*|(?:[-+*]|\d+[.)])\s+)", "", title)
+    title = re.sub(r"[*_~`]", "", title)
     title = re.sub(r"\s+", " ", title).strip()
     return title or None
 
@@ -243,13 +189,11 @@ def _as_record(value: Any) -> dict[str, Any]:
 
 
 def _utf16_len(text: str) -> int:
-    """Length in UTF-16 code units — what Telegram counts."""
     return len(text.encode("utf-16-le")) // 2
 
 
 @dataclass
 class ToolCall:
-    """One executed tool call — its title and settled status."""
 
     id: str
     name: str
@@ -257,16 +201,10 @@ class ToolCall:
     result: Optional[dict[str, Any]] = None
     generated_title: Optional[str] = None
     result_summary: Optional[str] = None
-    failed: Optional[bool] = None  # None = still running
+    failed: Optional[bool] = None
 
 
 def _lift_leading_comment(source: str, marker: str, skip: Optional[Any] = None) -> Optional[str]:
-    """First leading comment line of a script — the model's intent title.
-
-    Port of the TUI's liftLeadingComment: only a comment block that starts
-    the source titles the call, so a `#` inside a heredoc body stays body.
-    A shebang is diagnostics, not intent, so it never titles a call.
-    """
     strip = re.compile(r"^" + re.escape(marker) + r"+\s*")
     title: Optional[str] = None
     for line in (source or "").split("\n"):
@@ -283,13 +221,11 @@ def _lift_leading_comment(source: str, marker: str, skip: Optional[Any] = None) 
 
 
 def _stored_intent_title(tool_call: ToolCall) -> Optional[str]:
-    """A model/harness title persisted in the call's result details."""
     details = _as_record(_as_record(tool_call.result).get("details"))
     return _sanitize_title(_as_str(details.get("intentTitle")))
 
 
 def _call_title(tool_call: ToolCall) -> Optional[str]:
-    """Prefer stored and comment titles, then the live generated title."""
     title = _stored_intent_title(tool_call)
     if not title:
         marker = _INTENT_MARKERS.get(tool_call.name)
@@ -302,19 +238,9 @@ def _call_title(tool_call: ToolCall) -> Optional[str]:
 
 
 class TraceBuilder:
-    """Ordered record of a turn's tool calls, built from RPC execution events.
-
-    `tool_execution_start` is the authoritative source: it carries the id,
-    the tool name, and the complete args. `tool_execution_end` adds the
-    result, whose details may hold an `intentTitle`. Nothing speculative is
-    tracked, so no partial-argument placeholder or duplicate row can appear.
-    Calls survive `agent_start`: a retry or auto-continue within one prompt
-    keeps every title it already showed.
-    """
 
     def __init__(self) -> None:
         self.calls: list[ToolCall] = []
-        # An instant model response can precede the forwarded tool-start event.
         self.pending_titles: dict[str, str] = {}
 
     def _tracked(self, tool_call_id: str) -> Optional[ToolCall]:
@@ -359,13 +285,6 @@ class TraceBuilder:
             call.failed = bool(is_error)
 
     def render(self) -> str:
-        """Render each title and its optional, connected result summary.
-
-        The leading glyph matches the TUI work tree: ◇ while the call runs,
-        ◆ when it settled successfully, × when it failed. Only whole lines
-        are kept, so the cut never splits an HTML entity. Telegram measures
-        message length in UTF-16 code units, not characters.
-        """
         lines: list[str] = []
         used = 0
         for call in self.calls:
@@ -390,14 +309,6 @@ class TraceBuilder:
 
 
 class StatusMessenger:
-    """One live Telegram message holding the turn's titles and result summaries.
-
-    Created on the first available title — before that the chat shows only the
-    native typing action — then edited in place (coalesced to
-    STATUS_EDIT_INTERVAL). The message is deleted when the reply is ready.
-    A turn with no tool calls creates no message. The trace never carries
-    reply_parameters, so it never quotes the prompt above the titles.
-    """
 
     def __init__(self, chat_id: str) -> None:
         self.chat_id = chat_id
@@ -410,7 +321,6 @@ class StatusMessenger:
     def on_event(self, ev: dict[str, Any]) -> None:
         et = ev.get("type")
         if et == "tool_execution_start":
-            # Nested calls (mcpScript children) do not get their own line.
             if not ev.get("parentToolCallId"):
                 self.tree.on_tool_execution_start(
                     ev.get("toolCallId") or "",
@@ -419,7 +329,6 @@ class StatusMessenger:
                 )
                 self.dirty = True
         elif et == "tool_execution_end":
-            # Same filter as starts, so a nested call never edits the trace.
             if not ev.get("parentToolCallId"):
                 self.tree.on_tool_execution_end(
                     ev.get("toolCallId") or "",
@@ -444,7 +353,7 @@ class StatusMessenger:
             return
         text = self.tree.render()
         if not text:
-            return  # no tool call yet: no status message
+            return
         now = time.monotonic()
         if self.message_id is None:
             self._create(text)
@@ -488,7 +397,6 @@ class StatusMessenger:
             log(f"Status edit failed: {e}")
 
     def finalize(self) -> None:
-        """Show the final status, then remove the trace when the reply is ready."""
         if self.message_id is not None:
             self.flush()
             if STATUS_FINAL_PAUSE > 0:
@@ -532,8 +440,6 @@ class PiRPC:
             SYSTEM_PROMPT,
         ]
         if PI_SESSION:
-            # Sticky session: reopen the pinned session file so restarts
-            # keep the conversation instead of starting a fresh session.
             args += ["--session", PI_SESSION]
         log(f"Starting pi RPC: {' '.join(args)} (cwd={PI_CWD})")
         self.proc = subprocess.Popen(
@@ -599,7 +505,6 @@ class PiRPC:
 
     def _handle_event(self, ev: dict[str, Any]) -> None:
         if ev.get("type") == "extension_ui_request":
-            # Headless mode: auto-cancel blocking dialogs so the daemon never hangs.
             method = ev.get("method")
             if method in {"confirm", "select", "input", "editor"}:
                 rid = ev.get("id")
@@ -655,8 +560,6 @@ class PiRPC:
                         if status:
                             status.finalize()
                         return "Command handled."
-                    # The prompt's preflight response precedes its run events;
-                    # earlier events belong to an older prompt.
                     accepted = True
                     continue
                 if not accepted:
@@ -664,8 +567,6 @@ class PiRPC:
                 if status:
                     status.on_event(ev)
                 if ev.get("type") == "agent_settled":
-                    # A retry or auto-continue emits another agent_start/agent_end;
-                    # only the settled event ends this prompt.
                     break
             else:
                 if status:
@@ -692,7 +593,6 @@ class PiRPC:
             return f"Failed to start a fresh pi session: {response.get('error')}"
 
     def switch_session(self, session_path: str) -> Optional[str]:
-        """Load a different session file. Returns None on success, else an error message."""
         with self.lock:
             request_id = str(uuid.uuid4())
             self._send({"id": request_id, "type": "switch_session", "sessionPath": session_path})
@@ -813,7 +713,6 @@ def download_telegram_audio(msg: IncomingMessage) -> Path:
 
 
 def download_telegram_image(msg: IncomingMessage) -> Path:
-    """Download the selected Telegram photo/image document to a temp file."""
     if not msg.image_file_id:
         raise RuntimeError("Telegram message has no photo/image file")
     if msg.image_file_size and msg.image_file_size > MAX_IMAGE_BYTES:
@@ -852,7 +751,6 @@ def download_telegram_image(msg: IncomingMessage) -> Path:
 
 
 def _shell_quote(value: str) -> str:
-    # Avoid importing shlex solely for one POSIX quote operation.
     return "'" + value.replace("'", "'\\''") + "'"
 
 
@@ -937,7 +835,6 @@ def transcribe_with_openai(audio_path: Path, mime_type: str) -> str:
 
 
 def image_rpc_payload(image_path: Path, mime_type: str) -> dict[str, Any]:
-    """Build the pi RPC ImageContent block for a downloaded Telegram image."""
     mime = mime_type or mimetypes.guess_type(image_path.name)[0] or "image/jpeg"
     return {
         "type": "image",
@@ -947,7 +844,6 @@ def image_rpc_payload(image_path: Path, mime_type: str) -> dict[str, Any]:
 
 
 def voice_transcript_from_file(audio_path: Path, mime_type: str) -> str:
-    """Transcribe an audio file with the configured provider."""
     provider = configured_voice_provider()
     if not provider:
         raise RuntimeError(
@@ -970,7 +866,6 @@ def answer_voice_note(
     sender: str,
     timestamp: int,
 ) -> str:
-    """Transcribe one voice note and return pi's answer."""
     transcript = voice_transcript_from_file(audio_path, mime_type)
     if not transcript.strip():
         raise RuntimeError("Transcription came back empty")
@@ -1081,7 +976,6 @@ def parse_message(update: dict[str, Any]) -> Optional[IncomingMessage]:
     image_mime_type = ""
     photo_sizes = message.get("photo")
     if isinstance(photo_sizes, list) and photo_sizes:
-        # Telegram sends several resolutions; pick the largest variant.
         def _photo_area(p: dict[str, Any]) -> int:
             return int(p.get("width") or 0) * int(p.get("height") or 0)
 
@@ -1093,7 +987,7 @@ def parse_message(update: dict[str, Any]) -> Optional[IncomingMessage]:
         if best:
             image_obj = best
             image_kind = "photo"
-            image_mime_type = "image/jpeg"  # Telegram photo payloads are always JPEG
+            image_mime_type = "image/jpeg"
     if not image_obj and isinstance(document, dict) and str(document.get("mime_type", "")).startswith("image/"):
         image_obj = document
         image_kind = "document"
@@ -1136,7 +1030,6 @@ def send_chat_action(chat_id: str, action: str = "typing") -> None:
 
 
 class ChatActionLoop:
-    """Keep a Telegram chat action alive while a blocking operation runs."""
 
     def __init__(self, chat_id: str, action: str = "typing", interval: float = TYPING_INTERVAL_SECONDS) -> None:
         self.chat_id = chat_id
@@ -1164,7 +1057,6 @@ class ChatActionLoop:
 
 
 def strip_suggested_followups(text: str) -> str:
-    """Remove the automatic follow-up section, but keep later sections and code."""
     heading_re = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
     bold_re = re.compile(r"^ {0,3}\*\*(.+?)\*\*:?[ \t]*$")
     followup_re = re.compile(r"^suggested[ \t]+follow[-‑ ]?ups?(?:[ \t]+questions)?[ \t]*:?[ \t]*$", re.I)
@@ -1197,10 +1089,8 @@ def strip_suggested_followups(text: str) -> str:
 
 
 def telegram_rich_markdown(text: str) -> Optional[str]:
-    """Disable raw HTML and media without changing literal code."""
     if "<" not in text and "![" not in text:
         return text
-    # ponytail: if code might contain markup, use the existing safe renderer.
     if re.search(r"`|~{3}| {4}|\t", text):
         return None
 
@@ -1212,8 +1102,6 @@ def telegram_rich_markdown(text: str) -> Optional[str]:
 
 
 def chunk_reply(text: str) -> list[str]:
-    """Split standard replies by UTF-16 length, on line boundaries when possible."""
-    # Leave room for the (n/total) prefix and allow at least one emoji.
     limit = max(2, min(MAX_REPLY_CHARS, 4000))
     chunks: list[str] = []
     current = ""
@@ -1244,7 +1132,6 @@ def chunk_reply(text: str) -> list[str]:
 
 
 def telegram_html(text: str) -> str:
-    """Render safe, small Markdown-ish text into Telegram HTML."""
 
     def inline(value: str) -> str:
         escaped = html.escape(value, quote=False)
@@ -1276,7 +1163,6 @@ def telegram_html(text: str) -> str:
 
 
 def _build_multipart(fields: dict[str, tuple[Optional[str], bytes]]) -> tuple[bytes, str]:
-    """Build a multipart/form-data body. Inverse of parse_multipart."""
     boundary = f"pi-bridge-{uuid.uuid4().hex}"
     out = b""
     for name, (filename, data) in fields.items():
@@ -1293,7 +1179,6 @@ def _build_multipart(fields: dict[str, tuple[Optional[str], bytes]]) -> tuple[by
 
 
 def send_telegram_voice(chat_id: str, audio_path: Path) -> None:
-    """Send an audio file as a playable voice message into a Telegram chat."""
     if not BOT_TOKEN:
         raise RuntimeError("PI_TELEGRAM_BOT_TOKEN is not set")
     data = audio_path.read_bytes()
@@ -1337,12 +1222,10 @@ def send_telegram(chat_id: str, text: str, reply_to_message_id: Optional[int] = 
             telegram_api("sendRichMessage", payload, timeout=60)
             return
         except TelegramAPIError as e:
-            # Only a definite rejection is safe to retry in another format.
             if e.code not in (400, 404):
                 raise
             log("Telegram rejected the Rich Message; using standard messages")
 
-    # ponytail: long, unsafe-to-escape, or rejected replies use the existing renderer.
     chunks = chunk_reply(text)
     for idx, chunk in enumerate(chunks, 1):
         if len(chunks) > 1:
@@ -1358,7 +1241,6 @@ def send_telegram(chat_id: str, text: str, reply_to_message_id: Optional[int] = 
         except TelegramAPIError as e:
             if e.code != 400:
                 raise
-            # Telegram can reject nested entities in the small HTML renderer.
             plain_payload = dict(payload, text=chunk)
             del plain_payload["parse_mode"]
             telegram_api("sendMessage", plain_payload, timeout=60)
@@ -1368,7 +1250,6 @@ def send_telegram_reply(chat_id: str, text: str, reply_to_message_id: Optional[i
     try:
         send_telegram(chat_id, text, reply_to_message_id=reply_to_message_id)
     except Exception as e:
-        # A timeout can mean Telegram delivered the reply. Do not send another message.
         log(f"Failed to send Telegram reply ({type(e).__name__}); delivery may be unknown")
 
 
@@ -1383,7 +1264,6 @@ def is_allowed(msg: IncomingMessage) -> bool:
 
 
 def fetch_bot_identity() -> None:
-    """Populate BOT_ID / BOT_USERNAME via getMe so group mentions can be matched."""
     global BOT_ID, BOT_USERNAME
     try:
         me = telegram_api("getMe", {}, timeout=10) or {}
@@ -1399,7 +1279,6 @@ def is_group_chat(msg: IncomingMessage) -> bool:
 
 
 def message_mentions_bot(msg: IncomingMessage) -> bool:
-    """True if the message explicitly @mentions or commands this bot."""
     if BOT_ID is None and not BOT_USERNAME:
         return False
     expected = f"@{BOT_USERNAME}" if BOT_USERNAME else None
@@ -1431,10 +1310,6 @@ def is_reply_to_bot(msg: IncomingMessage) -> bool:
 def strip_bot_mention(text: str) -> str:
     if not BOT_USERNAME:
         return text
-    # A message that is only the mention strips to ""; should_handle then
-    # maps that to "status". Never return the original text here — that
-    # would leak the raw mention into the prompt and make the status
-    # fallback in should_handle unreachable.
     return re.sub(rf"(?i)@{re.escape(BOT_USERNAME)}\b[,\-:\s]*", "", text).strip()
 
 
@@ -1447,7 +1322,6 @@ def strip_command_prefix(content: str, is_voice: bool) -> Optional[str]:
         return content
 
     candidates = [pfx]
-    # Voice transcripts rarely include symbols like "!". If the text prefix is
     # "!pi", accept spoken "pi ..." as the voice-note equivalent.
     if is_voice:
         spoken = pfx.lstrip("!/").strip()
@@ -1468,7 +1342,6 @@ def strip_command_prefix(content: str, is_voice: bool) -> Optional[str]:
 
 
 def scan_session(path: Path) -> tuple[str, str]:
-    """Return (cwd, label) for a session file. Label = first user-message snippet."""
     cwd, name = "", ""
     try:
         with path.open("r", encoding="utf-8", errors="replace") as f:
@@ -1497,7 +1370,6 @@ def scan_session(path: Path) -> tuple[str, str]:
                     else:
                         text = ""
                     text = text.strip()
-                    # Drop this daemon's own bridge header from Telegram and Shortcut sessions.
                     if text.startswith(("Telegram command from chat", "Telegram voice-note transcript", "Telegram image from chat", "iOS Shortcut voice-note transcript")) and "\n\n" in text:
                         text = text.split("\n\n", 1)[1].strip()
                     if text:
@@ -1508,7 +1380,6 @@ def scan_session(path: Path) -> tuple[str, str]:
 
 
 def list_pi_sessions() -> list[tuple[Path, str, str, float]]:
-    """Every pi session on this host, newest first: (path, cwd, label, mtime)."""
     if not SESSIONS_DIR.is_dir():
         return []
     files = sorted(SESSIONS_DIR.glob("*/*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -1563,23 +1434,13 @@ def handle_switch(pi: "PiRPC", arg: str) -> str:
     return f"Switched to: {target[2]} · {Path(target[1]).name if target[1] else '?'} · {format_age(target[3])}"
 
 
-# ---------------------------------------------------------------------------
-# Private iOS Shortcut audio endpoint: Action Button -> record -> POST here.
-# ---------------------------------------------------------------------------
-
 
 def parse_multipart(body: bytes, boundary: str) -> dict[str, tuple[Optional[str], bytes]]:
-    """Parse multipart/form-data into {field name: (filename or None, bytes)}.
-
-    Deliberately small: shortcut posts carry `token` plus either a dictated
-    `text` field or a `file` field. The client-chosen random boundary never
-    appears in part data, so a plain split is safe.
-    """
     delim = b"--" + boundary.encode("utf-8")
     fields: dict[str, tuple[Optional[str], bytes]] = {}
     for chunk in body.split(delim)[1:]:
         if chunk.startswith(b"--"):
-            break  # closing delimiter
+            break
         if chunk.startswith(b"\r\n"):
             chunk = chunk[2:]
         if chunk.endswith(b"\r\n"):
@@ -1603,14 +1464,11 @@ def parse_multipart(body: bytes, boundary: str) -> dict[str, tuple[Optional[str]
 
 
 def shortcut_target_chat_id() -> str:
-    """Use the only numeric private chat, or refuse an ambiguous target."""
-    # ponytail: require one numeric DM; add an explicit target setting for multiple DMs.
     private_chats = [c for c in ALLOWED_CHATS if c.isascii() and c.isdigit() and int(c) > 0]
     return private_chats[0] if len(private_chats) == 1 else ""
 
 
 def rex_note_block(session: str) -> str:
-    """Resolve the pane that takes notes: the pinned block, else the session's first one."""
     if SHORTCUT_REX_BLOCK:
         return SHORTCUT_REX_BLOCK
     out = subprocess.run(
@@ -1626,12 +1484,6 @@ def rex_note_block(session: str) -> str:
 
 
 def deliver_to_rex(session: str, text: str) -> None:
-    """Type a note into the rex pane and press Return.
-
-    `rex send` writes bytes into the pty, so a newline inside the note would
-    submit a second line. Collapse to one line first; control bytes are already
-    gone, but a raw ESC or Ctrl-C here would be a real key.
-    """
     block = rex_note_block(session)
     line = " ".join(text.split())
     sent = subprocess.run(
@@ -1655,16 +1507,6 @@ def handle_shortcut_audio(
     data: bytes,
     relay: Optional["TelethonNoteListener"] = None,
 ) -> None:
-    """Take a shortcut voice note.
-
-    When the Telethon listener is connected, the note is uploaded into the
-    intake chat through the user session, answered there, and the reply is sent
-    back through the same session, so the chat keeps a visible, playable record.
-    The answer does not wait for the session's own update to come back: a note
-    the session sent itself is not guaranteed to be dispatched as an event.
-    Otherwise the daemon answers directly, which keeps the endpoint working while
-    the session is not authorised.
-    """
     chat_id = shortcut_target_chat_id()
     if not chat_id:
         raise RuntimeError("PI_TELEGRAM_ALLOWED_CHATS must contain exactly one numeric private chat id")
@@ -1717,17 +1559,14 @@ def handle_shortcut_audio(
     send_telegram_reply(chat_id, reply)
 
 
-# C0/C1 except tab and newline: a terminal would act on these as keys.
 CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
 def sanitize_shortcut_text(raw: bytes) -> str:
-    """Decode a dictated form field and drop bytes a terminal would act on."""
     return CONTROL_CHARS.sub("", raw.decode("utf-8", "replace")).strip()
 
 
 def handle_shortcut_text(pi: "PiRPC", text: str) -> None:
-    """Take a shortcut dictation: no audio, no transcription, straight to the agent."""
     if SHORTCUT_REX_SESSION:
         deliver_to_rex(SHORTCUT_REX_SESSION, text)
         return
@@ -1799,8 +1638,6 @@ class ShortcutHandler(BaseHTTPRequestHandler):
             return
         ctype = self.headers.get("Content-Type", "")
         m = re.search(r'boundary="?([^";]+)"?', ctype) if "multipart/form-data" in ctype else None
-        # Shortcuts sends urlencoded when every Form field is plain text, and
-        # multipart when a field carries a file or a typed value. Accept both.
         urlencoded = "application/x-www-form-urlencoded" in ctype and not m
         if not m and not urlencoded:
             log(f"Shortcut post with unsupported Content-Type {ctype!r}")
@@ -1829,8 +1666,6 @@ class ShortcutHandler(BaseHTTPRequestHandler):
         text = sanitize_shortcut_text(fields.get("text", (None, b""))[1] or b"")
         filename, data = fields.get("file", (None, b""))
         if not text and not data:
-            # Name the fields and sizes, never the values: an empty `text` part
-            # means the phone sent a dictation that held only whitespace.
             seen = ", ".join(f"{name}={len(payload)}B" for name, (_, payload) in fields.items())
             log(f"Shortcut post had no usable field ({seen or 'no fields'})")
             self._respond(400, {"ok": False, "error": "missing text or file field"})
@@ -1864,15 +1699,6 @@ class ShortcutHTTPServer(ThreadingHTTPServer):
 
 
 def start_shortcut_listener(pi: "PiRPC", relay: Any = None) -> Optional[threading.Thread]:
-    """Serve the shortcut audio endpoint. Returns its thread, or None if disabled.
-
-    `relay` is the Telethon listener when one is configured: the endpoint then
-    uploads each note into the intake chat instead of answering directly.
-
-    The bind is retried: when the host is pinned to a Tailscale address, this
-    unit starts before Tailscale assigns it, and a one-shot bind leaves the
-    phone posting into nothing for days.
-    """
     if not (SHORTCUT_TOKEN and SHORTCUT_PORT):
         log("Shortcut endpoint disabled (PI_TELEGRAM_SHORTCUT_TOKEN/PORT not set)")
         return None
@@ -1897,17 +1723,8 @@ def start_shortcut_listener(pi: "PiRPC", relay: Any = None) -> Optional[threadin
     return t
 
 
-# ---------------------------------------------------------------------------
-# Telethon user-session voice notes: the shortcut sends to Saved Messages,
-# which only a user session can read.
-# ---------------------------------------------------------------------------
-
 
 def telethon_settings() -> Optional[dict[str, Any]]:
-    """Client settings for the user session, or None when the listener is off.
-
-    A half-configured pair is an operator error, not a silent disable.
-    """
     if not TELETHON_API_ID and not TELETHON_API_HASH:
         return None
     if not (TELETHON_API_ID and TELETHON_API_HASH):
@@ -1929,7 +1746,6 @@ def telethon_settings() -> Optional[dict[str, Any]]:
 
 
 def _relay_answer_mode(value: str) -> str:
-    """Validate the relay answer mode: inline (this listener) or bot."""
     mode = (value or "inline").strip().lower()
     if mode not in {"inline", "bot"}:
         raise RuntimeError("PI_TELEGRAM_TELETHON_RELAY_ANSWER must be 'inline' or 'bot'")
@@ -1937,7 +1753,6 @@ def _relay_answer_mode(value: str) -> str:
 
 
 def import_telethon() -> Any:
-    """Import Telethon lazily: the bot bridge never needs it installed."""
     try:
         import telethon
     except ImportError as e:
@@ -1955,15 +1770,10 @@ def build_telethon_client(settings: dict[str, Any]) -> Any:
 
 
 def protect_session_file(settings: dict[str, Any]) -> None:
-    """The session file holds the account auth key; keep it owner-only.
-
-    Telethon creates it with the default umask, and the default parent
-    (~/.pi/agent) is not private on the homelab.
-    """
     try:
         os.chmod(f"{settings['session']}.session", 0o600)
     except OSError:
-        pass  # not created yet (first connect fails before the file exists)
+        pass
 
 
 def _event_timestamp(event: Any) -> int:
@@ -1978,11 +1788,6 @@ VOICE_SUFFIXES = {".ogg", ".oga", ".opus"}
 
 
 def voice_note_path(audio_path: Path) -> Optional[Path]:
-    """Return a path Telegram renders as a voice bubble, or None if it cannot.
-
-    A voice note must be OGG/Opus. The iPhone shortcut records m4a, which
-    Telegram stores as an audio document unless it is transcoded first.
-    """
     if audio_path.suffix.lower() in VOICE_SUFFIXES:
         return audio_path
     if not shutil.which("ffmpeg"):
@@ -2002,14 +1807,6 @@ def voice_note_path(audio_path: Path) -> Optional[Path]:
 
 
 class TelethonNoteListener:
-    """One user session that turns voice notes into pi prompts.
-
-    A bot cannot read Saved Messages, so the shortcut posts there and this
-    listener is the intake. The asyncio loop lives in a daemon thread, and each
-    note is answered in a worker thread so a long pi turn never stalls
-    Telethon's keepalive. Replies go back through the user session into the same
-    chat, because the bot API cannot write there either.
-    """
 
     def __init__(self, pi: "PiRPC", settings: Optional[dict[str, Any]] = None) -> None:
         self.pi = pi
@@ -2028,14 +1825,13 @@ class TelethonNoteListener:
         return thread
 
     def run(self) -> None:
-        """Serve until stopped. A lost connection retries; a bad session does not."""
         while not self._stopping.is_set():
             try:
                 served = asyncio.run(self._serve())
             except Exception as e:
                 self.error = str(e)
                 log(f"Telethon listener failed: {e}")
-                served = True  # network or connection failure: retry later
+                served = True
             if not served:
                 return
             if self._stopping.wait(RETRY_SECONDS):
@@ -2043,7 +1839,6 @@ class TelethonNoteListener:
             log("Telethon listener reconnecting")
 
     async def _serve(self) -> bool:
-        """Connect the user session. Returns False when the session is unusable."""
         if self.settings is None:
             return False
         self.loop = asyncio.get_running_loop()
@@ -2073,8 +1868,6 @@ class TelethonNoteListener:
 
     async def _on_new_message(self, event: Any) -> None:
         if getattr(event, "out", False):
-            # A note this session uploaded itself: the relay answers it, and
-            # answering again here would double every shortcut note.
             return
         media = (
             getattr(event, "voice", None)
@@ -2082,7 +1875,6 @@ class TelethonNoteListener:
             or getattr(event, "video_note", None)
         )
         if media is None:
-            # Text notes and our own replies are not voice notes.
             return
         log(f"Telethon voice note received chat={event.chat_id}")
         try:
@@ -2121,21 +1913,17 @@ class TelethonNoteListener:
             audio_path.unlink(missing_ok=True)
         for chunk in chunk_reply(reply):
             await self._send(event.chat_id, chunk)
-        # One line per handled note: the live proof and later forensics.
         log(f"Telethon voice note answered chat={event.chat_id} reply_chars={len(reply)}")
 
     def chat_label(self) -> str:
-        """Chat the relay writes into: the intake chat unless overridden."""
         if not self.settings:
             return "me"
         return str(self.settings.get("relay_chat") or self.settings["chat"])
 
     def answers_inline(self) -> bool:
-        """False when the bot path answers the relayed note instead of us."""
         return (self.settings or {}).get("relay_answer", "inline") == "inline"
 
     def send_text(self, text: str) -> bool:
-        """Send a reply into the intake chat through the user session."""
         client, loop = self.client, self.loop
         if client is None or loop is None or loop.is_closed():
             return False
@@ -2148,12 +1936,6 @@ class TelethonNoteListener:
         return True
 
     def send_voice_note(self, audio_path: Path) -> bool:
-        """Upload a local voice note into the intake chat (shortcut relay).
-
-        Returns False when the listener is not connected, so the caller falls
-        back to answering the note directly. A rejected voice bubble is retried
-        once as a plain audio file; the listener handles both.
-        """
         client, loop = self.client, self.loop
         if client is None or loop is None or loop.is_closed():
             return False
@@ -2172,7 +1954,6 @@ class TelethonNoteListener:
             try:
                 message = await client.send_file(self.chat_label(), str(sent_path), voice_note=True)
             except Exception as e:
-                # Telegram rejects a voice bubble for codecs it will not rewrap.
                 log(f"Voice-note relay rejected as voice ({type(e).__name__}); sending it as a file")
                 message = await client.send_file(self.chat_label(), str(audio_path))
         finally:
@@ -2193,7 +1974,6 @@ class TelethonNoteListener:
                 chat_id, telegram_html(text), parse_mode="html", link_preview=False
             )
         except Exception as e:
-            # A timeout can mean Telegram delivered the reply. Do not send again.
             log(f"Telethon reply failed ({type(e).__name__}); delivery may be unknown")
 
     def stop(self) -> None:
@@ -2208,7 +1988,6 @@ class TelethonNoteListener:
 
 
 def start_telethon_listener(pi: "PiRPC") -> Optional[TelethonNoteListener]:
-    """Start the user-session listener. Returns None when it is disabled."""
     try:
         listener = TelethonNoteListener(pi)
     except RuntimeError as e:
@@ -2218,7 +1997,6 @@ def start_telethon_listener(pi: "PiRPC") -> Optional[TelethonNoteListener]:
 
 
 def telethon_login() -> int:
-    """Authorise the user session once: phone number, login code, 2FA password."""
     try:
         settings = telethon_settings()
     except RuntimeError as e:
@@ -2234,7 +2012,7 @@ def telethon_login() -> int:
         return 2
 
     async def _authorize() -> Any:
-        await client.start()  # interactive prompt on stdin
+        await client.start()
         protect_session_file(settings)
         me = await client.get_me()
         await client.disconnect()
@@ -2256,7 +2034,6 @@ def should_handle(msg: IncomingMessage) -> Optional[str]:
     prompt = strip_command_prefix(msg.content or "", is_voice=bool(msg.audio_kind))
     if prompt is None:
         if msg.image_file_id and not (msg.content or "").strip():
-            # Bare photo/screenshot with no caption: forward it to pi directly.
             prompt = ""
         else:
             return None
@@ -2268,9 +2045,6 @@ def should_handle(msg: IncomingMessage) -> Optional[str]:
         )
         return None
 
-    # Shared-group safety: in group/supergroup chats, only respond when this
-    # bot is explicitly @mentioned or replied to. Keeps two bots in one group
-    # from double-answering every human message. DMs are never gated here.
     if REQUIRE_MENTION and is_group_chat(msg):
         if not (message_mentions_bot(msg) or is_reply_to_bot(msg)):
             return None
@@ -2283,7 +2057,6 @@ def should_handle(msg: IncomingMessage) -> Optional[str]:
 
 
 def handle_callback_query(update: dict[str, Any]) -> None:
-    """Answer every callback query; old trace buttons are inert but answered."""
     cb = update.get("callback_query") or {}
     cb_id = str(cb.get("id") or "")
     if not cb_id:
@@ -2292,7 +2065,6 @@ def handle_callback_query(update: dict[str, Any]) -> None:
     chat_id = str(((cb.get("message") or {}).get("chat") or {}).get("id") or "")
     payload: dict[str, Any] = {"callback_query_id": cb_id}
     if data.startswith(("d:", "h:")):
-        # The Details button is gone; a tap on an old message must not hang.
         payload["text"] = (
             "Trace details are no longer available."
             if chat_id in ALLOWED_CHATS
@@ -2400,8 +2172,6 @@ def main(argv: Optional[list[str]] = None) -> int:
                             with ChatActionLoop(msg.chat_id):
                                 reply = pi.ask(full_prompt, chat_id=msg.chat_id, reply_to=msg.message_id, images=images)
                         finally:
-                            # Deleted only after pi.ask returns, so pi has already
-                            # received the base64 payload.
                             if image_path is not None:
                                 image_path.unlink(missing_ok=True)
                     send_telegram_reply(msg.chat_id, reply, reply_to_message_id=msg.message_id)

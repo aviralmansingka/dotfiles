@@ -1,9 +1,3 @@
-// Behaviour-only check for the OpenAI fast-mode extension.
-//
-// Drives the extension the way pi does - load the default export, find the
-// before_provider_request hook, feed it payloads - and asserts the rewrite
-// rules from the brief. No helper name is assumed, so any internal design that
-// behaves correctly passes.
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { callHook, fail, loadExtension, ok } from "../../lib/pi-harness.mjs";
@@ -12,7 +6,6 @@ const SELF = fileURLToPath(import.meta.url);
 const EXT = "pi/.pi/agent/extensions/fast-mode.ts";
 
 if (process.env.FAST_OFF_PHASE === "1") {
-  // Fresh process with PI_FAST_MODE=off: the hook must leave everything alone.
   const { handlers } = await loadExtension(EXT);
   const ctx = { model: { provider: "openai", id: "gpt-5.5" } };
   const out = callHook(handlers, pickHook(handlers), { type: "before_provider_request", payload: { model: "gpt-5.5" } }, ctx);

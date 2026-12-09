@@ -1,31 +1,11 @@
 #!/usr/bin/env bash
-# Offline markdown-layer cluster suite (headless nvim, markdown/mermaid/links).
-#
 # Paths: nvim/.config/nvim/lua/helpers/markdown_links.lua nvim/.config/nvim/lua/helpers/markdown_motions.lua nvim/.config/nvim/lua/helpers/mermaid_render.lua nvim/.config/nvim/lua/helpers/markdown_ansi.lua nvim/.config/nvim/lua/helpers/markdown_markers.lua nvim/.config/nvim/lua/helpers/reader.lua nvim/.config/nvim/after/ftplugin/markdown.lua nvim/.config/nvim/lua/plugins/markdown.lua
-#
-# Runs the seven markdown-layer specs with `nvim --headless -u NONE` through
-# the shared tests/ci/harness.lua: markdown_links (treesitter link select/
-# edit/paste), mermaid_render_state (render guards + inline auto-render state
-# machine), markdown_ansi_autocmds (reload idempotency + byte preservation),
-# markdown_markers (glyphs for the unparsed empty bullet and empty checkbox),
-# markdown_plugin (plugins/markdown.lua wiring, no vim-pencil, motion
-# mapping, todo scan filters), markdown_reader (centered reading column:
-# eligibility, layout, auto rule, resize, close, no soft wrap), and
-# markdown_motions (h/l/w/b/e across concealed link syntax). No plugin
-# bootstrap, no network, no mmdflux/grok-mermaid
-# binaries (all stubbed), no $HOME mutation: fixture trees are mktemp'd and
-# XDG_CONFIG_HOME is pinned to a temp copy so the treesitter query shadow
-# reads this worktree's file, never a linked config.
-#
-# Dual mode: when nvim is missing, the entry reports SKIP and exits 0;
-# STRICT=1 turns that into a FAIL. SLA: each spec < 5 s, entry < 60 s.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/.." && pwd)"
 config_root="$repo_root/nvim/.config/nvim"
 
-# --- nvim discovery: the profile installs nvim, so PATH is the only source
 find_nvim() {
   if command -v nvim >/dev/null 2>&1; then
     command -v nvim
@@ -48,8 +28,6 @@ fi
 export NVIM_TEST_CONFIG_ROOT="$config_root"
 export LC_ALL=C
 
-# Pin stdpath("config") to a temp copy so the mermaid images.scm query
-# shadow reads the WORKTREE file, never a linked ~/.config/nvim.
 xdg_root="$(mktemp -d)"
 trap 'rm -rf "$xdg_root"' EXIT
 mkdir -p "$xdg_root/nvim/queries/markdown"
@@ -104,8 +82,6 @@ run_case() {
     echo "--- $label FAILED (exit $rc) ---"
     printf '%s\n' "$out" | tail -n 20
   elif [[ "$out" != *"PASS "* ]]; then
-    # nvim exits 0 even when a luafile chunk errors: require the PASS marker
-    # (harness prints it with a tab separator; match like test-nvim-headless).
     failed=$((failed + 1))
     results+=("FAIL $label (${ms} ms, no PASS marker)")
     echo "--- $label FAILED (no PASS marker; case did not complete) ---"

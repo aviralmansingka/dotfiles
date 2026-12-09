@@ -1,5 +1,3 @@
-// Package bustest is the bus port conformance suite. Every adapter runs it,
-// so a later external adapter proves itself against the same contract.
 package bustest
 
 import (
@@ -15,11 +13,8 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-// Factory returns a fresh, empty store and a function that opens another,
-// independent handle (its own connection) onto the same underlying store.
 type Factory func(t *testing.T) (first bus.Store, open func(t *testing.T) bus.Store)
 
-// Run exercises the whole port contract.
 func Run(t *testing.T, f Factory) {
 	cases := []struct {
 		name string
@@ -238,7 +233,6 @@ func idempotency(t *testing.T, f Factory) {
 			t.Fatalf("changed post %+v: %v, want conflict naming %d", changed, err, first.Message.ID)
 		}
 	}
-	// The key is scoped per author, and the inherited channel is hashed.
 	in = bus.PostInput{Re: first.Message.ID, Author: "bo", Text: "bo", IdempotencyKey: "k1"}
 	bo := ok(s.Post(ctx, in)).get(t)
 	if bo.Duplicate || bo.Message.ID == first.Message.ID {
@@ -295,7 +289,7 @@ func inbox(t *testing.T, f Factory) {
 	s, _ := f(t)
 	ctx := context.Background()
 	noErr(t, s.Follow(ctx, "cy", bus.FollowTarget{Channel: "ops"}))
-	noErr(t, s.Follow(ctx, "cy", bus.FollowTarget{Channel: "ops"})) // idempotent
+	noErr(t, s.Follow(ctx, "cy", bus.FollowTarget{Channel: "ops"}))
 	noErr(t, s.Follow(ctx, "bo/pi", bus.FollowTarget{Channel: "other"}))
 	noErr(t, s.Follow(ctx, "dee", bus.FollowTarget{Channel: "other"}))
 	root := post(t, s, bus.PostInput{Channel: "ops", Author: "ana", Text: "deploy?", Mentions: []string{"dee", "bo/pi"}})
@@ -303,7 +297,6 @@ func inbox(t *testing.T, f Factory) {
 		t.Fatalf("mentions = %v", root.Mentions)
 	}
 	reply := post(t, s, bus.PostInput{Re: root.ID, Author: "bo/pi", Text: "on it", Mentions: []string{"ana", "bo/pi"}})
-	// ana started the thread; bo/pi replied; cy follows the channel.
 	check := func(actor string, want map[int64]string) {
 		t.Helper()
 		got := map[int64]string{}
@@ -322,8 +315,7 @@ func inbox(t *testing.T, f Factory) {
 	check("dee", map[int64]string{root.ID: bus.ReasonMention})
 	check("cy", map[int64]string{root.ID: bus.ReasonChannel, reply.ID: bus.ReasonChannel})
 
-	// A thread follower gets later replies with reason thread.
-	noErr(t, s.Follow(ctx, "dee", bus.FollowTarget{Thread: reply.ID})) // resolves to root
+	noErr(t, s.Follow(ctx, "dee", bus.FollowTarget{Thread: reply.ID}))
 	r2 := post(t, s, bus.PostInput{Re: root.ID, ReplyTo: reply.ID, Author: "ana", Text: "thanks"})
 	check("dee", map[int64]string{root.ID: bus.ReasonMention, r2.ID: bus.ReasonThread})
 	check("bo/pi", map[int64]string{root.ID: bus.ReasonMention, r2.ID: bus.ReasonThread})
@@ -374,7 +366,6 @@ func channels(t *testing.T, f Factory) {
 	post(t, s, bus.PostInput{Channel: "m/dotfiles-other", Author: "ana", Text: "x"})
 	noErr(t, s.CreateChannel(ctx, "m/dotfiles", false, "ana"))
 	noErr(t, s.CreateChannel(ctx, "dm/ana/bo", true, "ana"))
-	// Private applies only on creation; an empty channel is immediately visible.
 	empty := ok(s.Channels(ctx, bus.ChannelFilter{Prefix: "dm/ana/bo", IncludePrivate: true})).get(t)
 	if len(empty) != 1 || empty[0].Count != 0 || empty[0].LastID != 0 || !empty[0].Private || empty[0].CreatedBy != "ana" {
 		t.Fatalf("explicit empty channel = %+v", empty)
@@ -423,7 +414,7 @@ func channelReadPositions(t *testing.T, f Factory) {
 	}
 	noErr(t, s.SetReadPosition(ctx, "bo", "a", a.ID))
 	noErr(t, s.SetReadPosition(ctx, "bo", "b", b.ID))
-	noErr(t, other.SetReadPosition(ctx, "bo", "a", 0)) // Stale cursor cannot rewind.
+	noErr(t, other.SetReadPosition(ctx, "bo", "a", 0))
 	positions := ok(other.ReadPositions(ctx, "bo")).get(t)
 	if len(positions) != 2 || positions[0].Actor != "bo" || positions[0].Channel != "a" || positions[0].LastReadID != a.ID ||
 		positions[0].UpdatedAt.IsZero() || positions[1].Channel != "b" || positions[1].LastReadID != b.ID {
@@ -435,7 +426,6 @@ func channelReadPositions(t *testing.T, f Factory) {
 	if got := counts("cy"); !eq(got, []int64{2, 1}) {
 		t.Fatalf("another actor's unread = %v", got)
 	}
-	// An actor's own posts are never unread to them.
 	if got := counts("ana"); !eq(got, []int64{0, 0}) {
 		t.Fatalf("author's own unread = %v", got)
 	}
@@ -514,8 +504,6 @@ func wait(t *testing.T, f Factory) {
 		defer cancel()
 		done := make(chan result[int64], 1)
 		go func(after int64) { done <- ok(s.Wait(waitCtx, after)) }(head)
-		// A commit without a new message may change the store version, but
-		// it must not produce a result. Then cover other- and same-handle posts.
 		noErr(t, writer.CreateChannel(ctx, fmt.Sprintf("empty/%d", i), false, "ana"))
 		select {
 		case r := <-done:
@@ -534,9 +522,6 @@ func wait(t *testing.T, f Factory) {
 	}
 }
 
-// concurrentWriters posts from two independent handles at once and checks
-// every post landed exactly once with distinct ids, and that racing the same
-// idempotency key from both handles yields one message.
 func concurrentWriters(t *testing.T, f Factory) {
 	a, open := f(t)
 	b := open(t)

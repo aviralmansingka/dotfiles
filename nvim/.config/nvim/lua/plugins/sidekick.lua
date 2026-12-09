@@ -1,14 +1,9 @@
--- nvim/.config/nvim/lua/plugins/sidekick.lua
--- LazyVim spec for sidekick.nvim. Helpers and feature modules live in
--- ./sidekick/ (internal, registry, picker, search).
 local float_toggle = require("plugins.sidekick.float_toggle")
 local internal = require("plugins.sidekick.internal")
 
 return {
   "folke/sidekick.nvim",
   opts = {
-    -- No next edit suggestions: markdown and code editing are user-driven
-    -- here, and NES pops diff hunks on its own.
     nes = {
       enabled = false,
     },
@@ -152,9 +147,6 @@ return {
       end,
       desc = "Ask: yank answer on current line",
     },
-    -- <leader>at and <leader>tt are intentionally NOT bound here: they are
-    -- instruction and quotes the selection, with a Sidekick fallback;
-    -- <leader>tt exists only in visual mode and targets the floating terminal.
     {
       "<leader>av",
       function()

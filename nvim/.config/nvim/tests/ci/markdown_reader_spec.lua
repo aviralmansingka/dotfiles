@@ -1,20 +1,3 @@
--- lua/helpers/reader.lua, exercised headless with a real window layout.
--- Guards the centered reader column:
---   * the eligibility rules (terminal captures, octo, non-prose buftypes);
---   * the column arithmetic (the 'textwidth' the prose wraps at, window - 8,
---     auto wherever it fits; a buffer without 'textwidth' falls back to 100,
---     and a wider table or diagram line sets the column on its midpoint);
---   * enable/close leaves a symmetric two-filler layout, keeps soft wrap off
---     (the column only ever shows hard-wrapped prose), restores the entry
---     values, and maps q/<Esc> only while the column is open;
---   * the auto rule (a window too narrow for a 40-cell column stays alone,
---     every other window gets the column);
---   * a resize re-cuts the fillers, a window close and a buffer switch drop
---     them, and :write keeps the column open.
---
--- Headless nvim sizes 'columns'/'lines' itself, so every case pins them first.
--- Nothing here touches $HOME or the network.
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
 local H = dofile(vim.fs.dirname(here) .. "/harness.lua")
@@ -31,7 +14,7 @@ local function prose_buf(lines, ft)
   vim.bo[buf].buftype = ""
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines or { "# Title", "", "Some prose in a column." })
   vim.bo[buf].filetype = ft or "markdown"
-  vim.bo[buf].textwidth = 99 -- what after/ftplugin/markdown.lua sets
+  vim.bo[buf].textwidth = 99
   return buf
 end
 
@@ -49,7 +32,6 @@ local function mapped(buf, lhs)
 end
 
 H.run("markdown_reader_spec", function()
-  -- ── eligibility ─────────────────────────────────────────────────────────
   local md = prose_buf()
   H.eq(reader.eligible(md), true, "a markdown prose buffer uses the column")
 
@@ -71,7 +53,6 @@ H.run("markdown_reader_spec", function()
   vim.bo[quickfix].buftype = "quickfix"
   H.eq(reader.eligible(quickfix), false, "non-prose buftypes never use the column")
 
-  -- ── column arithmetic ───────────────────────────────────────────────────
   local md_tw = prose_buf()
   H.eq(reader.text_width(md_tw), 99, "the column follows the buffer 'textwidth'")
   local no_tw = prose_buf()
@@ -87,7 +68,6 @@ H.run("markdown_reader_spec", function()
   H.eq(reader.should_auto(110, 99), true, "110 columns auto-enables")
   H.eq(reader.should_auto(159, 99), true, "a wide window auto-enables")
 
-  -- a line that cannot wrap (a table, a diagram) sets the column on its own
   local table_line = "|" .. string.rep(" cell |", 20)
   local wide = prose_buf({ "# Title", "", table_line })
   H.eq(reader.content_width(wide), #table_line, "the widest line sets the content width")
@@ -97,7 +77,6 @@ H.run("markdown_reader_spec", function()
   vim.bo[empty].textwidth = 0
   H.eq(reader.wanted_width(empty), 100, "an empty buffer keeps the fallback column")
 
-  -- a link counts as its title, so a long URL never widens the column
   local linked = prose_buf({
     "# Title",
     "",
@@ -111,11 +90,10 @@ H.run("markdown_reader_spec", function()
   local bare_wiki = prose_buf({ "See [[3_logs/2026-W30/backlog]] now." })
   H.eq(reader.content_width(bare_wiki), #"See backlog now." + 2, "a bare wiki link counts its last path segment")
 
-  -- ── enable / close ──────────────────────────────────────────────────────
   vim.o.columns, vim.o.lines = 120, 40
   local buf = prose_buf()
   vim.api.nvim_set_current_buf(buf)
-  vim.wo.wrap = true -- the reader must leave wrap OFF for prose
+  vim.wo.wrap = true
   vim.wo.linebreak = false
   vim.wo.fillchars = "eob:~,fold:-"
   H.eq(win_count(), 1, "one window before the reader")
@@ -148,7 +126,6 @@ H.run("markdown_reader_spec", function()
   H.eq(mapped(buf, "q"), true, "q closes the column")
   H.eq(mapped(buf, "<Esc>"), true, "<Esc> closes the column")
 
-  -- :write keeps the column open
   local path = vim.fn.tempname() .. ".md"
   vim.api.nvim_buf_set_name(buf, path)
   vim.cmd("write")
@@ -165,7 +142,6 @@ H.run("markdown_reader_spec", function()
   H.eq(mapped(buf, "<Esc>"), false, "<Esc> is unbound after the close")
   vim.fn.delete(path)
 
-  -- ── the auto rule ───────────────────────────────────────────────────────
   vim.o.columns = 47
   reader.maybe_auto(vim.api.nvim_get_current_win())
   H.eq(win_count(), 1, "a window too narrow for a 40-cell column stays alone")
@@ -189,7 +165,6 @@ H.run("markdown_reader_spec", function()
   H.eq(vim.wo.wrap, false, "auto mode keeps soft wrap off too")
   reader.close()
 
-  -- a filetype that lands while the buffer is current reaches the autocmd
   reader.setup()
   vim.api.nvim_exec_autocmds("FileType", { pattern = "markdown" })
   vim.wait(1000, function()
@@ -197,11 +172,9 @@ H.run("markdown_reader_spec", function()
   end, 10)
   H.eq(win_count(), 3, "the FileType autocmd auto-enables the column")
 
-  -- a second markdown buffer keeps the column: a stray wrap write (a global
-  -- option, PencilSoft) is undone again by the reader's FileType sync
   local second = prose_buf({ "# Other", "", "More prose." })
   vim.api.nvim_win_set_buf(vim.api.nvim_get_current_win(), second)
-  vim.wo.wrap = true -- what a global option write or PencilSoft can do
+  vim.wo.wrap = true
   vim.api.nvim_exec_autocmds("FileType", { pattern = "markdown" })
   vim.wait(1000, function()
     return vim.wo.wrap == false
@@ -210,7 +183,6 @@ H.run("markdown_reader_spec", function()
   H.eq(vim.wo.wrap, false, "the column re-applies wrap=false after the switch")
   H.eq(win_count(), 3, "the fillers survive a markdown buffer switch")
 
-  -- ── a buffer switch drops the column ────────────────────────────────────
   local octo = prose_buf({ "thread" }, "octo")
   vim.api.nvim_win_set_buf(vim.api.nvim_get_current_win(), octo)
   vim.wait(1000, function()
@@ -219,7 +191,6 @@ H.run("markdown_reader_spec", function()
   H.eq(win_count(), 1, "a switch to an octo buffer drops the column")
   H.eq(reader.is_open(), false, "the reader closes with the buffer switch")
 
-  -- octo buffers never get the column, whatever the window width
   reader.maybe_auto(vim.api.nvim_get_current_win())
   H.eq(win_count(), 1, "an octo buffer never auto-enables")
 
@@ -229,7 +200,6 @@ H.run("markdown_reader_spec", function()
   reader.maybe_auto(vim.api.nvim_get_current_win())
   H.eq(win_count(), 1, "a capture buffer never auto-enables")
 
-  -- ── a resize re-cuts the fillers ────────────────────────────────────────
   local prose = prose_buf()
   vim.api.nvim_win_set_buf(vim.api.nvim_get_current_win(), prose)
   vim.o.columns = 120
@@ -252,7 +222,6 @@ H.run("markdown_reader_spec", function()
   H.eq(centered(), true,
     string.format("the resize keeps the column centered (left %d, right %d)", l, vim.o.columns - (l + w)))
 
-  -- a resize below the minimum drops the column
   vim.o.columns = 40
   vim.api.nvim_exec_autocmds("VimResized", {})
   vim.wait(1000, function()
@@ -260,7 +229,6 @@ H.run("markdown_reader_spec", function()
   end, 10)
   H.eq(win_count(), 1, "a too-narrow resize drops the column")
 
-  -- ── closing the editing window drops the fillers ────────────────────────
   vim.o.columns = 140
   local closing = prose_buf()
   vim.api.nvim_set_current_buf(closing)
@@ -272,7 +240,6 @@ H.run("markdown_reader_spec", function()
   end, 10)
   H.eq(win_count(), 1, "closing the editing window drops the fillers")
 
-  -- ── a table wider than the prose keeps its own column ───────────────────
   vim.o.columns = 200
   local table_buf = prose_buf({ "# Title", "", table_line })
   vim.api.nvim_set_current_buf(table_buf)

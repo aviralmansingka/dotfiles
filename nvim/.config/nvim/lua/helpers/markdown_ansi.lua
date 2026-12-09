@@ -281,9 +281,6 @@ function M.parse(ctx)
   return marks
 end
 
--- Editable terminal snapshots need real text columns: concealed SGR bytes still
--- influence Neovim's soft-wrap layout. Reuse the parser, but remove those bytes
--- and translate its highlights onto the plain text instead.
 function M.decode(lines)
   local plain, highlights, state = {}, {}, {}
   for row, line in ipairs(lines) do
@@ -307,7 +304,6 @@ function M.decode(lines)
   return plain, highlights
 end
 
--- Serialize decoded highlight spans back to portable SGR for Markdown captures.
 function M.encode(lines, marks)
   local rows = {}
   for _, mark in ipairs(marks) do

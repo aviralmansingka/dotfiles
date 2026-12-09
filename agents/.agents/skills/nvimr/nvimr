@@ -1,32 +1,6 @@
 #!/usr/bin/env bash
-# nvimr — neovim remote control via RPC socket.
-#
-# Discovers nvim sessions from their sockets and runs lua
-# against a chosen session over its RPC socket.
-#
-# Usage:
-#   nvimr sessions            List nvim sessions found on this host
-#   nvimr socket              Print the resolved socket path
-#   nvimr state               Current buf, cursor, mode, cwd, windows
-#   nvimr buffers             List listed, loaded buffers
-#   nvimr open <path> [line]  Open file in an editable window, goto line
-#   nvimr goto <line> [col]   Move cursor in current editable window
-#   nvimr read [buf] [n]      Print first n lines (default 50) of buf
-#   nvimr diag [buf]          Diagnostics for buffer (default: current)
-#   nvimr cmd <ex>            Run ex command in an editable window
-#   nvimr lua <file>          Run lua file, print return value
-#   nvimr keys <keys>         Send raw keystrokes (unreliable if terminal focus)
-#
-# Targeting:
-#   nvimr <command>                  Auto-resolve: focused pane's nvim, else
-#                                    newest live socket, else NVIM_LISTEN_ADDRESS.
-#   NVIM_LISTEN_ADDRESS=<path> nvimr ...   Force an explicit socket.
 set -euo pipefail
 
-# NOTE: nvim sets $NVIM to its socket path for its CHILDREN at runtime, but
-# does NOT export it in its own /proc/<pid>/environ. So we link an nvim to its
-# socket by: (a) reading --listen <path> from /proc/<pid>/cmdline, else
-# (b) nvim's default socket /run/user/<uid>/nvim.<pid>.0 (PID in name).
 NV="${NVIM_BIN:-$(command -v nvim)}"
 if [[ -z "$NV" ]]; then
   echo "nvimr: nvim binary not found (set NVIM_BIN= or add to PATH)" >&2
@@ -35,11 +9,8 @@ fi
 UID_NUM="$(id -u)"
 USER_NAME="$(id -un)"
 RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$UID_NUM}"
-# All nvim pids on the system (comm == nvim).
 nvim_pids() { pgrep -x nvim 2>/dev/null || true; }
 
-# Enumerate drivable nvim sessions: every nvim pid with a live socket. Emits:
-#   <pid>\t<cwd>\t<socket>
 list_sessions() {
   local pid sock cwd
   for pid in $(nvim_pids); do
@@ -51,18 +22,13 @@ list_sessions() {
   done
 }
 
-# Auto-resolve the socket: NVIM_LISTEN_ADDRESS first, then a socket carried by
-# any live nvim session, then the newest live socket by glob.
 find_socket() {
   local sock s
-  # 1. Explicit env override always wins.
   if [[ -n "${NVIM_LISTEN_ADDRESS:-}" && -S "$NVIM_LISTEN_ADDRESS" ]] && socket_live "$NVIM_LISTEN_ADDRESS"; then
     echo "$NVIM_LISTEN_ADDRESS"; return 0
   fi
-  # 2. A socket the running nvim sessions already expose.
   sock="$(list_sessions | awk -F'\t' 'NR==1{print $3; exit}')"
   if [[ -n "$sock" ]] && socket_live "$sock"; then echo "$sock"; return 0; fi
-  # 3. Glob all nvim sockets, newest mtime first, first live one.
   local sockets=() found
   while IFS= read -r s; do sockets+=("$s"); done < <(
     ls -t "${TMPDIR:-/tmp}"nvim."$USER_NAME"/*/nvim.*.0 "$RUNTIME"/nvim.*.0 2>/dev/null)
@@ -73,7 +39,6 @@ find_socket() {
   return 0
 }
 
-# --- Argument parsing: optional --pane <id> -------------------------------
 cmd="${1:-state}"; shift || true
 
 SOCK="$(find_socket)"
@@ -88,13 +53,11 @@ if ! socket_live "$SOCK"; then
   exit 1
 fi
 
-# --- Lua runner -------------------------------------------------------------
 run_lua() {
   local luafile="$1"
   "$NV" --server "$SOCK" --remote-expr \
     'luaeval("load(...)()", join(readfile("'"$luafile"'"), "\n"))' 2>&1
 }
-# Wrap user lua in a print-capturing harness so --remote-expr returns output.
 lua_cmd() {
   local tmp; tmp="$(mktemp -t nvimr.XXXXXX.lua)"
   {
@@ -109,7 +72,6 @@ lua_cmd() {
   rm -f "$tmp"
 }
 
-# Prefer a non-terminal editable window for open/goto/cmd.
 WIN_PICK='
 local w = vim.api.nvim_get_current_win()
 local function bt(win)
@@ -126,7 +88,6 @@ if bt(w) == "terminal" or bt(w) == "nofile" then
 end
 '
 
-# --- Subcommands ------------------------------------------------------------
 case "$cmd" in
   sessions)
     printf 'PID\tCWD\tSOCKET\n'

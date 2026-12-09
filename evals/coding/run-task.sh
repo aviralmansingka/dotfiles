@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# Prepare one coding-eval task in a throwaway worktree and grade a checkout.
-#
-#   bash evals/coding/run-task.sh <task-id>            # worktree at base_commit, expect RED
-#   bash evals/coding/run-task.sh <task-id> --final    # worktree at final_commit, expect GREEN
-#   bash evals/coding/run-task.sh <task-id> --keep     # keep the worktree (prints its path)
-#   bash evals/coding/run-task.sh --list              # list task ids
-#
-# The manifest is the single source of truth: repo, base_commit, final_commit,
-# prompt_file and the verify commands all come from manifest.jsonl.
 set -uo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

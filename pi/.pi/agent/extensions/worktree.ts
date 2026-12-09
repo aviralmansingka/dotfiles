@@ -1,64 +1,3 @@
-/**
- * `worktree` — put change work in a linked Git worktree instead of the main
- * checkout, and open that checkout as a session: an unfocused Rex tab running
- * an ordinary `pi` there.
- *
- * A `task` is required and reaches that tab: under Rex the tab starts as
- * `pi "<prompt>"`, and the ack returns a `rex send -b <block>` line that
- * steers it later. A missing, empty, or whitespace-only task is refused before
- * any checkout or tab is made.
- *
- * Two modes, chosen by the optional `mode` parameter:
- *   - `context` (DEFAULT): the tab is seeded with `task` as background only. It
- *     reports the branch, the path and the tab, then waits for the human. It
- *     does not read the codebase, plan, edit, or write markdown.
- *   - `work`: `task` is a job and the tab starts it on startup.
- * `task` therefore means "context or task"; the ack carries the same seed so a
- * follow-up steer message continues from it.
- *
- * Why: an agent that edits directly in the main checkout moves the repo's
- * neutral `main` branch — the picker invariants, the line-diff totals
- * against local main, and the "main may own multiple named durable
- * sessions" rule all assume main stays checked out there. A linked worktree
- * keeps every invariant intact (ADR-0002): the checkout lands under
- * `~/.local/share/rex/worktrees/<repo>/<type>-<slug>`, joins the repository's
- * shared Rex session, and owns exactly one durable session row.
- *
- * One tool call:
- *   1. `git worktree add <root>/<type>-<slug> -b <branch> <base>` — or reuse
- *      an existing owned worktree (idempotent).
- *   2. Add one tab to the repository's own Rex session, keyed by the branch
- *      slug, with `--focus=false`: an agent-spawned worktree never steals the
- *      human's focus.
- *   3. Start `pi "<task>"` in that tab's first block, unless the worktree was
- *      reused: a reused tab may already host the session's own pi.
- *
- * No subagent. Nothing is spawned, registered, watched, or auto-exited, so
- * the tab carries no `PI_SUBAGENT_*` identity and never reports a completion
- * steer. The required `task` is the seed — context or job — and there is no
- * `agent` parameter, so a caller that wants a worker profile uses `subagent`
- * instead.
- *
- * Ownership: a fresh branch is marked `branch.<b>.piWorktree` in the repo's
- * local git config — the same pattern gh-dash-open-pr uses with
- * `branch.<b>.ghDashPr`. The tool reuses only worktrees and branches it
- * owns; anything else fails loudly instead of taking over.
- *
- * Lifecycle: the session is durable. Its pi exits when the human quits it, the
- * checkout and branch stay on disk, a repeat call finds the worktree's tab
- * again, and `/cleanup` (from a session in that worktree) tears it down after
- * ship.
- *
- * One surface: Rex has no worktree command, so this file creates the checkout
- * with `git worktree add` itself and adds one tab to the repository's own
- * session. The checkout root is `~/.local/share/rex/worktrees/<repo>/<type>-<slug>`.
- * A root left by the retired Herdr-era layout (`~/.herdr/worktrees/<repo>`) is
- * still honoured when it already holds the repo's checkouts, so existing
- * worktrees keep working. That path is the only remaining reference to the old
- * multiplexer, and it is a read-only compatibility fallback. The base is the repo's LOCAL `main` by convention
- * (the picker diffs against it); pass `base` explicitly when a repo needs
- * another branch.
- */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -75,22 +14,14 @@ const BRANCH_TYPES = ["feat", "fix", "explore", "chore", "task"] as const;
 const LABEL_MAX = 32;
 const OWNER_VALUE = "pi-worktree";
 
-/** How the spawned tab treats `task`: background seed, or a job to start. */
 export type WorktreeMode = "context" | "work";
 
-/** The tab waits for the human unless the caller explicitly asks for work. */
 export const DEFAULT_WORKTREE_MODE: WorktreeMode = "context";
 
-/** Resolve the `mode` parameter; anything but "work" means the safe default. */
 export function resolveWorktreeMode(input: unknown): WorktreeMode {
 	return input === "work" ? "work" : DEFAULT_WORKTREE_MODE;
 }
 
-/**
- * Prompt handed to the tab's pi. In `work` mode the seed IS the job, unchanged
- * from the older behaviour. In `context` mode the seed is background only, and
- * the prompt forbids every kind of work so the tab stands by for the human.
- */
 export function buildWorktreePrompt(opts: {
 	mode: WorktreeMode;
 	seed: string;
@@ -119,26 +50,14 @@ export function buildWorktreePrompt(opts: {
 	].join("\n");
 }
 
-/** Which multiplexer this session runs under, or null when it is not Rex. */
 export type MuxSurface = "rex";
 
-/**
- * Detect the multiplexer: a Rex block beside any other Rex marker.
- *
- * REX_SESSION does not survive every way a Rex pane starts: one the app
- * re-attached after a restart, or one a wrapper launched, keeps REX_BLOCK and
- * REX_SERVER/TERM_PROGRAM=rex but loses the session id. Requiring REX_SESSION
- * made those live panes read as a bare shell and refused the tool. The block
- * still names the pane, and its session is resolved on demand.
- */
 export function detectSurface(env: NodeJS.ProcessEnv = process.env): MuxSurface | null {
 	const rexMarked =
 		Boolean(env.REX_SESSION) || Boolean(env.REX_SERVER) || env.TERM_PROGRAM === "rex";
 	if (env.REX_BLOCK && rexMarked) return "rex";
 	return null;
 }
-
-// --- git helpers -----------------------------------------------------------
 
 function git(cwd: string, args: string[]): string {
 	return execFileSync("git", args, {
@@ -157,14 +76,6 @@ function gitOk(cwd: string, args: string[]): string | null {
 	}
 }
 
-// --- branch naming ---------------------------------------------------------
-
-/**
- * Normalize a branch request into `<type>/<slug>`. A bare slug defaults to
- * `feat/`. The slug is lowercased, spaces become hyphens, and runs collapse;
- * the result stays within `[a-z0-9._-]` so it is always a safe ref component.
- * Throws a readable error otherwise.
- */
 export function normalizeBranch(input: string): string {
 	const raw = input.trim();
 	if (!raw) throw new Error("branch must not be empty");
@@ -201,53 +112,30 @@ export function normalizeBranch(input: string): string {
 	return `${type}/${slug}`;
 }
 
-/** Session/tab label for a worktree: the branch slug, without its type prefix. */
 export function labelFor(branch: string): string {
 	const slug = branch.slice(branch.indexOf("/") + 1);
 	return slug.length > LABEL_MAX ? slug.slice(0, LABEL_MAX) : slug;
 }
 
-/**
- * The repo's PRIMARY checkout path. `git worktree list` lists the main
- * worktree first, then each linked worktree. `worktreeRoot` buckets checkouts
- * under the primary checkout's repo name, so a session running inside a linked
- * worktree resolves the same root, never its own toplevel.
- */
 export function primaryCheckout(worktrees: WorktreeEntry[]): string {
 	const first = worktrees.find((w) => !w.bare);
 	if (!first) throw new Error("git worktree list reported no checkout");
 	return first.path;
 }
 
-/** Neutral root that holds new worktree checkouts. */
 function neutralWorktreeRoot(primary: string): string {
 	return join(realHome(), ".local", "share", "rex", "worktrees", basename(primary));
 }
 
-/**
- * Root left by the retired layout, honoured read-only so checkouts made
- * before the move keep resolving. Never used to place a new checkout unless
- * it already holds this repo's worktrees.
- */
 function legacyWorktreeRoot(primary: string): string {
 	return join(realHome(), ".herdr", "worktrees", basename(primary));
 }
 
-/**
- * Root that holds every worktree checkout. `primary` picks the repo bucket;
- * an existing legacy bucket wins so pre-move checkouts still resolve, and a
- * repo without one starts under the neutral root.
- */
 export function worktreeRoot(primary: string): string {
 	const legacy = legacyWorktreeRoot(primary);
 	return existsSync(legacy) ? legacy : neutralWorktreeRoot(primary);
 }
 
-/**
- * `$HOME` with symlinks resolved. git reports realpaths (`/private/var` on
- * macOS) in `worktree list`, so a fresh create and a later reuse must agree on
- * one spelling or the two paths look like different checkouts.
- */
 function realHome(): string {
 	try {
 		return realpathSync(homedir());
@@ -256,14 +144,10 @@ function realHome(): string {
 	}
 }
 
-/** Checkout path for a branch: `<root>/<type>-<slug>` (slashes become hyphens). */
 export function worktreePathFor(primary: string, branch: string): string {
 	return join(worktreeRoot(primary), branch.replace(/\//g, "-"));
 }
 
-// --- ownership -------------------------------------------------------------
-
-/** git-config key marking a branch as owned by this tool (gh-dash pattern). */
 export function ownershipKey(branch: string): string {
 	return `branch.${branch}.piWorktree`;
 }
@@ -277,23 +161,12 @@ function markOwned(repo: string, branch: string): void {
 	git(repo, ["config", "--local", ownershipKey(branch), OWNER_VALUE]);
 }
 
-// --- decision (pure) -------------------------------------------------------
-
 export type WorktreeDecision =
 	| { action: "create-fresh"; base: string }
 	| { action: "create-branch" }
 	| { action: "open"; path: string }
 	| { action: "refuse"; reason: string };
 
-/**
- * Decide how to obtain the worktree for `branch`, given the repo's worktree
- * list, whether the branch exists, and whether this tool owns it. Pure —
- * callers gather the facts, this picks the action:
- *   - owned worktree present      → open (idempotent reuse)
- *   - owned branch, no worktree   → create-branch (checks the branch out)
- *   - branch absent               → create-fresh from base, then mark owned
- *   - anything not owned          → refuse, loudly
- */
 export function decideWorktreeAction(opts: {
 	branch: string;
 	base: string;
@@ -338,9 +211,6 @@ export function decideWorktreeAction(opts: {
 	return { action: "create-fresh", base: opts.base };
 }
 
-// --- rex ------------------------------------------------------------------
-
-/** One `rex` call: stdout on success, a readable error otherwise. */
 function mux(bin: "rex", args: string[]): string {
 	try {
 		return execFileSync(bin, args, {
@@ -363,11 +233,6 @@ function rexJson(args: string[]): Record<string, any> | null {
 	}
 }
 
-/**
- * Session that owns a block, or null when Rex cannot answer. Read through
- * `rex block inspect <block> --json`, which reports `session_id` without any
- * other scoping. Used when this pane has REX_BLOCK but no REX_SESSION.
- */
 export function rexSessionForBlock(blockId: string): string | null {
 	if (!blockId) return null;
 	const info = rexJson(["block", "inspect", blockId, "--json"]);
@@ -375,12 +240,10 @@ export function rexSessionForBlock(blockId: string): string | null {
 	return typeof id === "string" && id.trim() !== "" ? id.trim() : null;
 }
 
-/** Tab label for a worktree: the π glyph plus the branch slug. */
 export function rexTabLabel(branch: string): string {
 	return `π ${labelFor(branch)}`;
 }
 
-/** Window id whose label matches exactly in `session`, or null. */
 function rexWindowByLabel(session: string, label: string): string | null {
 	const listed = rexJson(["window", "ls", "-s", session, "--json"]);
 	const hit = (listed?.windows ?? []).find(
@@ -389,20 +252,12 @@ function rexWindowByLabel(session: string, label: string): string | null {
 	return typeof hit?.window_id === "string" ? hit.window_id : null;
 }
 
-/** A window's first block id, for the ack. */
 function rexWindowBlock(session: string, windowId: string): string | null {
 	const info = rexJson(["window", "inspect", "-s", session, windowId, "--json"]);
 	const block = info?.focused_block_id ?? info?.layers?.[0]?.blocks?.[0]?.block_id;
 	return typeof block === "string" && block !== "" ? block : null;
 }
 
-/**
- * Open — or reuse — the worktree's tab in the calling repository's session, with
- * an ordinary `pi` in it. A worktree is one more tab in the repo's session
- * rather than a session of its own. `--focus=false` keeps the human where they are, and the tab is keyed by
- * label so a repeat call reuses it instead of stacking a second one.
- * `prompt` is what pi receives positionally; see `buildWorktreePrompt`.
- */
 export function openRexTab(
 	session: string,
 	branch: string,
@@ -414,8 +269,6 @@ export function openRexTab(
 	if (existing) {
 		return { window: existing, pane: rexWindowBlock(session, existing) ?? "", created: false };
 	}
-	// The prompt rides in as pi's positional argument, so the tab starts seeded
-	// without a typed line and without a send race against shell startup.
 	const out = mux("rex", [
 		"window", "new", "-s", session, label,
 		"--focus=false", "-c", cwd, "--json", "--", "pi",
@@ -434,8 +287,6 @@ export function openRexTab(
 	}
 	return { window: windowId, pane, created: true };
 }
-
-// --- tool ------------------------------------------------------------------
 
 const WorktreeParams = Type.Object({
 	branch: Type.String({
@@ -504,10 +355,6 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 				details: { error: message, ...details },
 			});
 
-			// 0. Task guard — the tab always carries a seed, either as background
-			// (context mode) or as a job (work mode). Refuse a missing, empty, or
-			// whitespace-only task before any Git or multiplexer call, so a rejected
-			// input never leaves a checkout or a tab behind.
 			const task = typeof params.task === "string" ? params.task.trim() : "";
 			if (!task) {
 				return fail(
@@ -519,8 +366,6 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 			}
 			const tabMode = resolveWorktreeMode(params.mode);
 
-			// 1. Surface guard — Rex has no worktree command, so this file runs git
-			// directly and opens the tab through the Rex CLI.
 			const surface = detectSurface();
 			if (!surface) {
 				return fail(
@@ -529,8 +374,6 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 				);
 			}
 
-			// 2. Repo resolution — any checkout of the repo works; repository identity
-			// comes from the shared git common dir.
 			const sessionCwd = typeof ctx?.cwd === "string" ? ctx.cwd : process.cwd();
 			let repo: string;
 			try {
@@ -539,7 +382,6 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 				return fail(`${sessionCwd} is not inside a Git repository.`);
 			}
 
-			// 3. Branch and base.
 			let branch: string;
 			try {
 				branch = normalizeBranch(params.branch);
@@ -557,7 +399,6 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 			);
 			}
 
-			// 4. Decide create vs reuse vs refuse (ownership-marked, idempotent).
 			const worktrees = parseWorktreeList(git(repo, ["worktree", "list", "--porcelain"]));
 			const branchExists =
 				gitOk(repo, ["rev-parse", "--verify", `refs/heads/${branch}`]) !== null;
@@ -573,16 +414,12 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 				return fail(decision.reason, { branch });
 			}
 
-			// 5. Create or open — never focus-stealing. Rex needs no anchor and checks
-			// the tree out with git.
 			const primary = primaryCheckout(worktrees);
 			let mode: "created" | "created-existing" | "reused";
 			let worktreePath: string;
 			let rootPane: string | null = null;
 			let workspaceId: string | null = null;
 			let surfaceSession: string | null = null;
-			// Set when this call started pi; a reuse adopts a surface that may already
-			// host the session's own pi, so it never starts a second one.
 			let startedPi = false;
 			let warning: string | null = null;
 
@@ -608,8 +445,6 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 					return fail(error?.message ?? String(error), { branch, base, surface });
 				}
 
-				// One tab per worktree, inside the repository's own session. Keyed by
-				// label, so a repeat call reuses the tab instead of stacking a second one.
 				const rexSessionId =
 					process.env.REX_SESSION?.trim() ||
 					rexSessionForBlock(process.env.REX_BLOCK?.trim() ?? "");
@@ -643,9 +478,6 @@ export default function worktreeExtension(pi: ExtensionAPI): void {
 				}
 			}
 
-			// 6. Ack. The task is dispatched into the tab's pi when this call started a
-			// Rex tab; otherwise it was not sent, and the caller works at the path or
-			// hands that path to a subagent. Either way the ack names the steer line.
 			const label = labelFor(branch);
 			const where = `in the repository session as tab "${rexTabLabel(branch)}" (${rootPane}), unfocused`;
 			const reopenHint = `its tab \`${rexTabLabel(branch)}\` in this session`;

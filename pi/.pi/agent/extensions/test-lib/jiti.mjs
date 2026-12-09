@@ -1,33 +1,7 @@
-// Shared jiti/typebox resolution for every extension test (findings C26).
-//
-// Before this helper, each *.test.mjs hand-rolled the same jiti lookup with
-// hardcoded host fallbacks (/opt/homebrew/..., nvm node dirs), so suites
-// failed instantly on any machine that did not match the author's install —
-// the exact "pre-existing red" masking hazard. One contract now:
-//
-//   1. explicit JITI_PATH env (validated to exist — a stale value fails
-//      loudly instead of silently falling through),
-//   2. a jiti under any NODE_PATH entry (how CI's prefix install provides
-//      it),
-//   3. caller-supplied extraFallbacks (host paths a file historically
-//      needed — HOMEBREW_JITI / NVM_JITI below), then
-//   4. pi's managed install (~/.pi/agent/install/releases/<current-version>),
-//      the one local fallback that plausibly exists across the fleet.
-//
-// Otherwise: throw with the bootstrap command (the same one the ci.yml
-// pi-tests job uses). Deterministic and offline — no installs,
-// no network, no guessing.
-//
-// Plain .mjs on purpose: the extension loader smoke only jiti-imports .ts
-// files, and this module stays trivially loadable regardless.
-
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-// Host fallbacks for callers that historically needed them. NOT part of the
-// default resolution order — a caller passes them via extraFallbacks only
-// when its old fallback list had no pi-install entry covering that host.
 export const HOMEBREW_JITI =
 	"/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/node_modules/jiti/lib/jiti.cjs";
 export const NVM_JITI =
@@ -41,7 +15,6 @@ const BOOTSTRAP =
 const jitiIn = (nodeModulesRoot) =>
 	nodeModulesRoot ? join(nodeModulesRoot, "jiti/lib/jiti.cjs") : undefined;
 
-// pi's managed install — the fleet-wide local fallback.
 const piInstallJiti = () => {
 	const installRoot = join(homedir(), ".pi/agent/install");
 	const versionFile = join(installRoot, "current-version");
@@ -52,9 +25,6 @@ const piInstallJiti = () => {
 	return jiti && existsSync(jiti) ? jiti : undefined;
 };
 
-// ".../node_modules/jiti/lib/jiti.cjs" -> ".../node_modules" — typebox sits
-// next to jiti in every install that provides it (the same derivation CI and
-// pi-tests job use).
 const nodeModulesRootOf = (jitiPath) => dirname(dirname(dirname(jitiPath)));
 
 export function resolveJiti({ extraFallbacks = [] } = {}) {
@@ -75,8 +45,6 @@ export function resolveJiti({ extraFallbacks = [] } = {}) {
 	return { jitiPath, nodePath: nodeModulesRootOf(jitiPath) };
 }
 
-// Env-object form — for spawning child test processes, or for
-// `Object.assign(process.env, jitiEnv())` + `require("node:module").Module._initPaths()`.
 export function jitiEnv(options) {
 	const { jitiPath, nodePath } = resolveJiti(options);
 	return { JITI_PATH: jitiPath, NODE_PATH: nodePath };

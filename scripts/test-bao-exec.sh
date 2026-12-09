@@ -1,32 +1,10 @@
 #!/usr/bin/env bash
 # Paths: nix/packages/bao-exec/bao-exec.sh nix/packages/bao-exec/default.nix nix/lib/bao-exec.nix nix/packages/pi/default.nix nix/modules/core/pi.nix scripts/test-bao-exec.sh
-#
-# bao-exec suite: `bao-exec PATH -- COMMAND` (mission openbao-secret-delivery,
-# S03) proved against a REAL OpenBao. It starts one throwaway `bao server -dev`
-# on a random 127.0.0.1 port (in-memory, HOME pointed at a temp dir), creates an
-# AppRole, a policy and a few KV entries, runs nix/packages/bao-exec/bao-exec.sh
-# against it, and kills it. A closed port and a socket that never answers stand
-# in for an unreachable OpenBao. No network beyond loopback, no real host.
-#
-#   default   no `bao` (or jq/curl) -> SKIP, exit 0
-#   STRICT=1  no `bao` (or jq/curl) -> FAIL, exit 1
-#
-# Every bao-exec run goes through a `curl` shim that logs its argv, and every
-# stdout/stderr of every run is collected, so the suite can prove that no
-# role_id, secret_id, token or secret value is ever an argument or a printed line.
-#
-# The last section evaluates nix/lib/bao-exec.nix (`service`) with `nix` and a
-# stub lib/package, offline, and checks the unit settings it renders.
-#
-# Usage: scripts/test-bao-exec.sh   (exit 0 pass/skip, 1 fail)
 # shellcheck disable=SC2016  # the bash -c bodies expand their own "$0"/"$1"
-# Shell tracing stays off on purpose: `set -x` would print tokens.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="$REPO/nix/packages/bao-exec/bao-exec.sh"
-# BAO_EXEC_BIN runs the suite against a built binary instead (for example
-# `$(nix-build -E '...callPackage ./nix/packages/bao-exec {}')/bin/bao-exec`).
 if [ -n "${BAO_EXEC_BIN:-}" ]; then UNDER_TEST=("$BAO_EXEC_BIN"); else UNDER_TEST=(bash "$SCRIPT"); fi
 HELPER="$REPO/nix/lib/bao-exec.nix"
 STRICT="${STRICT:-0}"
@@ -37,7 +15,7 @@ started="$(date +%s)"
 
 pass() { PASS=$((PASS + 1)); echo "PASS $*"; }
 fail() { FAIL=$((FAIL + 1)); echo "FAIL $*"; }
-check() { # name, then a command; PASS when it exits 0
+check() {
   local name="$1"
   shift
   if "$@"; then pass "$name"; else fail "$name"; fi
@@ -89,9 +67,6 @@ export NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}" no_proxy="127.0.0.1
 PATH="$(dirname "$BAO"):$PATH"
 export PATH
 
-# A file audit device (OpenBao takes audit devices from config only), so the
-# suite can count what one start costs: live acceptance (5) asks the same of the
-# lab's audit log.
 printf 'audit "file" "test" {\n  options = {\n    file_path = "%s"\n  }\n}\n' "$tmp/audit.log" >"$tmp/server.hcl"
 "$BAO" server -dev -dev-no-store-token -dev-listen-address="127.0.0.1:$port" \
   -dev-root-token-id="$root" -config="$tmp/server.hcl" >"$tmp/server.log" 2>&1 &
@@ -113,11 +88,6 @@ echo "bao-exec: $("$BAO" version | head -1), dev server on $BAO_ADDR"
 rootbao() { BAO_TOKEN="$root" "$BAO" "$@"; }
 jqe() { jq -e "$@" >/dev/null; }
 
-# ---------------------------------------------------------------------------
-# Fixture: an AppRole whose policy reads four paths under test/ (one of them
-# never written, for the 404), and a fifth path it may not read (the 403).
-# ---------------------------------------------------------------------------
-
 rootbao auth enable approle >/dev/null
 cat >"$tmp/policy.hcl" <<'EOF'
 path "secret/data/test/app" { capabilities = ["read"] }
@@ -138,8 +108,6 @@ rm -f -- "$tmp/rid.json" "$tmp/sid.json"
 ROLE_ID="$(jq -r .role_id "$tmp/cred.json")"
 SECRET_ID="$(jq -r .secret_id "$tmp/cred.json")"
 
-# The values the child must see. A multi-line value with spaces and quotes
-# proves the export does not split or reinterpret.
 VALUE="ogw-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
 MULTI=$'first line\n  second "line" $HOME `x` \\ end'
 jq -n --arg v "$VALUE" --arg m "$MULTI" '{OPENGATEWAY_API_KEY: $v, MULTI_LINE: $m, PORT: 8080}' >"$tmp/app.json"
@@ -150,14 +118,11 @@ curl -sS -o /dev/null -X POST -H "X-Vault-Token: $root" -H 'Content-Type: applic
 rootbao kv put secret/test/badkey good=1 'not-an-identifier=2' >/dev/null
 rootbao kv put secret/test/reserved LD_PRELOAD=/tmp/evil.so >/dev/null
 rootbao kv put secret/test/other v=1 >/dev/null
-# The inner layer of the nesting check: its own key, and a key the outer entry
-# also defines (the inner value must win).
 INNER="inner-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
 jq -n --arg v "$INNER" '{INNER_KEY: $v, PORT: "9090"}' >"$tmp/inner.json"
 rootbao kv put secret/test/inner @"$tmp/inner.json" >/dev/null
 rm -f -- "$tmp/inner.json"
 
-# The curl shim: logs every argument bao-exec passes, then runs the real curl.
 cat >"$tmp/shim/curl" <<EOF
 #!/bin/sh
 for a in "\$@"; do printf '%s\n' "\$a" >>"$tmp/curl-argv.log"; done
@@ -165,9 +130,6 @@ exec "$REAL_CURL" "\$@"
 EOF
 chmod +x "$tmp/shim/curl"
 
-# run NAME [env assignments...] -- bao-exec args...; leaves $code, and the
-# run's stdout/stderr in $tmp/out/NAME.{out,err}. The parent carries a BAO_TOKEN,
-# a VAULT_TOKEN and a stray BAO_EXEC_* so the child can prove they are stripped.
 code=0
 run() {
   local name="${1//[^A-Za-z0-9_-]/_}"
@@ -185,11 +147,6 @@ run() {
 }
 err() { tr '\n' ' ' <"$tmp/out/${1//[^A-Za-z0-9_-]/_}.err"; }
 
-# ---------------------------------------------------------------------------
-# (1) OpenBao up: the child sees the value, the parent does not, nothing else
-# leaks into the child, and nothing is left on disk.
-# ---------------------------------------------------------------------------
-
 cat >"$tmp/child.sh" <<'EOF'
 # The child: records what it was given, never prints a value.
 out="$1"
@@ -198,7 +155,7 @@ printf '%s\0' "$0" "$@" >"$out.argv"
 ls -A "$TMPDIR" >"$out.tmpdir"
 EOF
 
-audited() { # path: request entries for it in the audit log so far
+audited() {
   jq -c --arg p "$1" 'select(.type == "request" and .request.path == $p)' "$tmp/audit.log" | wc -l | tr -d ' '
 }
 reads0="$(audited secret/data/test/app)"
@@ -210,7 +167,7 @@ check "one start is exactly one audited read of secret/data/test/app ($reads)" [
 check "one start is exactly one audited AppRole login ($logins)" [ "$logins" = 1 ]
 check "OpenBao up: bao-exec exits 0 and runs the command (exit $code)" \
   bash -c '[ "$0" = 0 ] && [ -s "$1" ]' "$code" "$tmp/child.env"
-envval() { # NAME: the child's value, or the literal <unset>
+envval() {
   python3 - "$tmp/child.env" "$1" <<'PY'
 import sys
 env = dict(e.split("=", 1) for e in open(sys.argv[1], "rb").read().decode().split("\0") if "=" in e)
@@ -237,21 +194,12 @@ check "no temp dir is left behind after the run" bash -c '[ -z "$(ls -A "$0")" ]
 check "bao-exec printed nothing on success" \
   bash -c '[ ! -s "$0" ] && [ ! -s "$1" ]' "$tmp/out/ok.out" "$tmp/out/ok.err"
 
-# The parent shell: a bash that runs bao-exec and then looks for the key itself.
 parent="$(env PATH="$tmp/shim:$PATH" TMPDIR="$tmp/bet" BAO_EXEC_CREDENTIAL_FILE="$tmp/cred.json" \
   bash -c '"$@" test/app -- true; echo "rc=$? key=${OPENGATEWAY_API_KEY-<unset>}"' _ "${UNDER_TEST[@]}" 2>&1)"
 check "the parent shell does not see the key ($parent)" [ "$parent" = "rc=0 key=<unset>" ]
 
-# The child's exit code is the command's own: bao-exec execs, it does not wrap.
 run childcode -- test/app -- sh -c 'exit 42'
 check "the command's own exit code comes back (42, got $code)" [ "$code" = 42 ]
-
-# ---------------------------------------------------------------------------
-# (1b) Nesting (S04): `bao-exec A -- bao-exec B -- COMMAND`. The inner layer is
-# reached through a file named bao-exec, which is how the outer one recognises
-# it. Both entries' keys reach the command, the inner wins a shared name, and
-# the final command still gets no BAO_EXEC_*, no token and no credential.
-# ---------------------------------------------------------------------------
 
 mkdir -p "$tmp/nest"
 printf '#!/usr/bin/env bash\nexec %s "$@"\n' "$(printf '%q ' "${UNDER_TEST[@]}")" >"$tmp/nest/bao-exec"
@@ -279,8 +227,6 @@ check "nested: the command's argv is exactly the command given" \
   bash -c '[ "$(tr "\0" " " <"$0")" = "$1 $2 " ]' "$tmp/child.argv" "$tmp/child.sh" "$tmp/child"
 check "nested: printed nothing" bash -c '[ ! -s "$0" ] && [ ! -s "$1" ]' "$tmp/out/nested.out" "$tmp/out/nested.err"
 
-# The address reaches the inner layer although BAO_EXEC_ADDR is otherwise
-# stripped and the session has no BAO_ADDR at all (the systemd unit shape).
 rm -f -- "$tmp/child.env" "$tmp/child.argv" "$tmp/child.tmpdir"
 run nested-exec-addr -u BAO_ADDR BAO_EXEC_ADDR="$BAO_ADDR" -- \
   test/app -- "$tmp/nest/bao-exec" test/inner -- bash "$tmp/child.sh" "$tmp/child"
@@ -289,16 +235,12 @@ check "nested with only BAO_EXEC_ADDR: the inner layer still finds the address (
 check "nested with only BAO_EXEC_ADDR: neither layer leaks it to the command" \
   bash -c '! tr "\0" "\n" <"$0" | grep -q "^BAO_EXEC_\|^BAO_ADDR="' "$tmp/child.env"
 
-# The inner layer fails closed like the outer one: exit 73, the command never runs.
 rm -f -- "$tmp/marker"
 run nested-missing -- test/app -- "$tmp/nest/bao-exec" test/missing -- touch "$tmp/marker"
 check "nested: an inner 404 exits 73 and the command never runs (exit $code)" \
   bash -c '[ "$0" = 73 ] && [ ! -e "$1" ] && [[ "$2" == *"secret/data/test/missing not found"* ]]' \
   "$code" "$tmp/marker" "$(err nested-missing)"
 
-# One budget for the chain: a deadline already spent by the outer layer stops
-# the inner one before it sends anything (an inherited BAO_EXEC_DEADLINE_MS can
-# only shorten the budget).
 rm -f -- "$tmp/marker"
 run deadline-spent BAO_EXEC_DEADLINE_MS=1 -- test/app -- touch "$tmp/marker"
 check "an inherited, spent deadline fails closed with exit 69 (exit $code)" \
@@ -306,12 +248,7 @@ check "an inherited, spent deadline fails closed with exit 69 (exit $code)" \
   "$code" "$tmp/marker" "$(err deadline-spent)"
 check "nesting left no temp dir behind" bash -c '[ -z "$(ls -A "$0")" ]' "$tmp/bet"
 
-# ---------------------------------------------------------------------------
-# (2) Fail closed: each cause exits with its own code, names the address and
-# the cause on stderr, and the command (which would touch a marker) never runs.
-# ---------------------------------------------------------------------------
-
-refused() { # name, want code, want stderr fragment, want address, [env...] -- args
+refused() {
   local name="$1" want="$2" frag="$3" addr="$4"
   shift 4
   rm -f -- "$tmp/marker"
@@ -333,8 +270,6 @@ refused unreachable 69 "connection refused" "http://127.0.0.1:$closed" \
 ms=$((($(date +%s%N) - t0) / 1000000))
 check "unreachable (closed port) fails in under 10 s (${ms} ms)" [ "$ms" -lt 10000 ]
 
-# A socket that accepts and never answers: the connect succeeds, so only the
-# overall budget stops the run.
 hang="$(free_port)"
 python3 -c 'import socket, sys, time
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -350,7 +285,6 @@ kill "$hang_pid" 2>/dev/null || true
 wait "$hang_pid" 2>/dev/null || true
 hang_pid=""
 
-# What `tailscale serve` answers while OpenBao behind it is stopped: a 502.
 gw="$(free_port)"
 python3 -c 'import http.server, sys
 class H(http.server.BaseHTTPRequestHandler):
@@ -394,21 +328,15 @@ done
 refused no-separator 64 "usage:" "" -- test/app "${M[@]}"
 refused no-command 64 "usage:" "" -- test/app --
 
-# Sealed last: the server stays sealed after this.
 rootbao operator seal >/dev/null
 refused sealed 70 "OpenBao is sealed" "$BAO_ADDR" -- test/app -- "${M[@]}"
 check "no temp dir is left behind by any failure" bash -c '[ -z "$(ls -A "$0")" ]' "$tmp/bet"
-
-# ---------------------------------------------------------------------------
-# (3) No secret printed and none in argv, across every run above.
-# ---------------------------------------------------------------------------
 
 cat "$tmp"/out/* >"$tmp/all-output"
 check "no run printed the secret value, the secret_id or the role_id" \
   bash -c '! grep -aqF -e "$1" -e "$2" -e "$3" "$0"' "$tmp/all-output" "$VALUE" "$SECRET_ID" "$ROLE_ID"
 check "no run printed the multi-line value" bash -c '! grep -aqF "second \"line\"" "$0"' "$tmp/all-output"
 if [ -n "${BAO_EXEC_BIN:-}" ]; then
-  # A built binary puts its own curl first on PATH, so the shim never runs.
   echo "SKIP curl argv checks: BAO_EXEC_BIN uses its own curl"
 else
 check "curl was called (the argv log is not empty)" [ -s "$tmp/curl-argv.log" ]
@@ -421,11 +349,6 @@ check "curl's timeouts are --connect-timeout 3 and at most --max-time 8" \
        prev == "--max-time" { m++; if ($0 + 0 > 8 || $0 + 0 <= 0) bad = 1 }
        { prev = $0 } END { exit (bad || n == 0 || n != m) }' "$tmp/curl-argv.log"
 fi
-
-# ---------------------------------------------------------------------------
-# The unit helper (nix/lib/bao-exec.nix), evaluated offline with a stub lib and
-# a stub package: Restart=on-failure, RestartSec, the start limits, the address.
-# ---------------------------------------------------------------------------
 
 if [ -z "$NIX" ]; then
   if [ "$STRICT" = 1 ]; then fail "unit helper: nix-instantiate missing (STRICT=1)"; else echo "SKIP unit helper: nix-instantiate missing"; fi

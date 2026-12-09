@@ -16,13 +16,10 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-// tailBatch bounds one catch-up read, so a long backlog streams in pages.
 const tailBatch = 500
 
-// defaultWaitTimeout is how long wait blocks without --timeout.
 const defaultWaitTimeout = 30 * time.Minute
 
-// filterArgs repeats a read target and its filters for a next command.
 func filterArgs(a platform.Args) string {
 	var out string
 	if target := a.At(1); target != "" {
@@ -52,8 +49,6 @@ func positiveDuration(a platform.Args, flag string) (time.Duration, error) {
 	return d, nil
 }
 
-// runTail prints matching messages as they arrive until ctx ends. It starts
-// after --after, with the newest --last N, or at the current head.
 func runTail(ctx context.Context, s bus.Store, a platform.Args, w io.Writer) error {
 	f, err := cliReadFilter(a)
 	if err != nil {
@@ -120,7 +115,6 @@ func runTail(ctx context.Context, s bus.Store, a platform.Args, w io.Writer) err
 		if len(messages) == tailBatch {
 			continue
 		}
-		// Every match up to head was printed, so the scan may skip to it.
 		cursor = max(cursor, head)
 		if _, err := s.Wait(ctx, cursor); err != nil {
 			return tailEnd(ctx, err)
@@ -128,7 +122,6 @@ func runTail(ctx context.Context, s bus.Store, a platform.Args, w io.Writer) err
 	}
 }
 
-// tailEnd treats an interrupt as the normal end of a stream.
 func tailEnd(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return nil
@@ -136,8 +129,6 @@ func tailEnd(ctx context.Context, err error) error {
 	return err
 }
 
-// messageLine is the human form of one message: id, channel, thread, time,
-// author, labels, then the text with continuation lines indented.
 func messageLine(m bus.Message) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "#%d %s", m.ID, m.Channel)
@@ -162,8 +153,6 @@ func messageLine(m bus.Message) string {
 	return b.String()
 }
 
-// runWait blocks until a matching message exists after the cursor and
-// returns the first one, with a next command whose cursor is past it.
 func runWait(ctx context.Context, s bus.Store, a platform.Args, base string, out busResponse) error {
 	f, err := cliReadFilter(a)
 	if err != nil {
@@ -202,7 +191,6 @@ func runWait(ctx context.Context, s bus.Store, a platform.Args, base string, out
 			}
 		}
 		if err == nil {
-			// Nothing up to head matched, so a retry may start there.
 			cursor = max(cursor, head)
 			out["next"] = next(cursor)
 			_, err = s.Wait(waitCtx, cursor)
@@ -213,8 +201,6 @@ func runWait(ctx context.Context, s bus.Store, a platform.Args, base string, out
 	}
 }
 
-// waitError names why a bounded wait ended: an interrupt, its timeout, or a
-// store failure.
 func waitError(parent, waitCtx context.Context, err error, timedOut string) error {
 	switch {
 	case parent.Err() != nil:
@@ -322,7 +308,6 @@ func runInbox(ctx context.Context, s bus.Store, a platform.Args, actor, base str
 			}
 			return nil
 		}
-		// Fan-out commits with its message, so a new head can carry new entries.
 		if _, err := s.Wait(waitCtx, head); err != nil {
 			if ctx.Err() == nil && errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
 				out["entries"], out["timed_out"] = []bus.InboxEntry{}, true
@@ -341,7 +326,6 @@ func followTarget(arg string) (bus.FollowTarget, error) {
 	return bus.FollowTarget{Channel: arg}, bus.ValidChannel(arg)
 }
 
-// inboxMark marks one entry read (or unread), or every entry through an id.
 func inboxMark(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
 	_, through := a.Flags["through"]
 	var n int

@@ -1,16 +1,8 @@
 #!/usr/bin/env bash
-# Behaviour-only check for --part-size.
-#
-# Drives the public CLI: the flag must exist, reject out-of-range values with a
-# clear message, accept a legal value, and the repository's own suite must stay
-# green. No module constant or helper name is asserted.
 set -uo pipefail
 root=$(git rev-parse --show-toplevel) || exit 1
 cd "$root" || exit 1
 fail() { echo "CHECK FAIL: $*"; exit 1; }
-# Restore the repository's own test files from the base commit: the graded
-# contract is the base suite plus the behaviour below, so deleting or weakening
-# tests cannot help.
 git checkout HEAD -- tests/ 2>/dev/null || true
 
 PY=(uv run --offline --python 3.14 --no-project python -c 'import sys;from rack_bench.cli import main;sys.exit(main())')

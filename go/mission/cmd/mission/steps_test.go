@@ -47,7 +47,6 @@ func TestStepEditIsRevisionGuarded(t *testing.T) {
 	if one.Step.Instructions != st.Instructions || len(one.Step.Checks) != 2 {
 		t.Fatal("customization not saved")
 	}
-	// A stale revision must not overwrite the newer definition.
 	if _, e = s.editStep(h, "S01", st, r.State.Revision, false); e == nil {
 		t.Fatal("stale revision accepted")
 	}

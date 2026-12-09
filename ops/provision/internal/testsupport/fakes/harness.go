@@ -9,8 +9,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/domain"
 )
 
-// Harness wires a Service to a real file-backed store in a temporary directory
-// and a fake orchestrator, token store, clock, and logger.
 type Harness struct {
 	T            *testing.T
 	Dir          string
@@ -21,7 +19,6 @@ type Harness struct {
 	Service      *application.Service
 }
 
-// NewHarness builds a harness with an empty store in t.TempDir().
 func NewHarness(t *testing.T) *Harness {
 	t.Helper()
 	h := &Harness{T: t, Dir: t.TempDir()}
@@ -32,8 +29,6 @@ func NewHarness(t *testing.T) *Harness {
 	return h
 }
 
-// open loads the store from disk and rebuilds the service, which is exactly what
-// a restart does.
 func (h *Harness) open() {
 	h.T.Helper()
 	store, err := jsonstore.Open(filepath.Join(h.Dir, "store.json"))
@@ -57,9 +52,6 @@ func (h *Harness) open() {
 	h.Service = service
 }
 
-// Restart reopens the durable store and rebuilds the service. With
-// freshOrchestrator the fake orchestrator is replaced too, which models the
-// truth that Temporal execution state lives outside this process.
 func (h *Harness) Restart(freshOrchestrator bool) {
 	h.T.Helper()
 	if freshOrchestrator {
@@ -68,7 +60,6 @@ func (h *Harness) Restart(freshOrchestrator bool) {
 	h.open()
 }
 
-// Catalog returns the approved offline test profile.
 func Catalog(t *testing.T) domain.Catalog {
 	t.Helper()
 	catalog, err := domain.NewCatalog([]domain.Profile{{

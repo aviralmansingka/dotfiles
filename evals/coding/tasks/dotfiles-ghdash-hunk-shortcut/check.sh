@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Behaviour-only check for the gh-dash Hunk shortcut.
-#
-# Reads the H binding out of the gh-dash config, substitutes the template
-# placeholders, and runs the command with stub `gh` and `hunk` binaries on
-# PATH. Any command that ends up feeding the PR diff into hunk passes; the
-# exact command text is not pinned. The `ghd` shell entry point is required
-# because the brief asks for it.
 set -uo pipefail
 root=$(git rev-parse --show-toplevel) || exit 1
 cd "$root" || exit 1
@@ -21,7 +14,6 @@ grep -Eq '(alias +ghd=|^ghd *\(\)|function +ghd)' zsh/.zshrc \
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
 
-# The command may be multi-line, so keep it in a file instead of a variable.
 ruby -ryaml -e '
   c = YAML.safe_load(File.read(ARGV.fetch(0)))
   prs = c.fetch("keybindings").fetch("prs")

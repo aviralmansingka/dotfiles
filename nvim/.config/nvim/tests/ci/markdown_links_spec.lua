@@ -1,11 +1,3 @@
--- helpers/markdown_links.lua link select / edit / paste (markdown layer).
---
--- The REAL treesitter markdown_inline walk (the parser bundled with nvim,
--- no Mason) drives every case: select inside/around the URL destination,
--- edit through a stubbed vim.ui.input, URL-aware paste through a stubbed
--- register, and the buffer-local keymap wiring for markdown AND octo
--- buffers. A cursor with no link under it must be a no-op.
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
 local H = dofile(vim.fs.dirname(here) .. "/harness.lua")
@@ -23,16 +15,14 @@ local function md_buf(lines, ft)
   return buf
 end
 
----Read a selection mark as {lnum, col} (1-based), after leaving visual mode.
 local function mark(name)
   local p = vim.fn.getpos(name)
   return { p[2], p[3] }
 end
 
----Run select_url, exit visual, and return the committed '< '> marks.
 local function selection_after(around, ft)
   local buf = md_buf({ LINK_LINE }, ft)
-  vim.api.nvim_win_set_cursor(0, { 1, 20 }) -- inside the destination
+  vim.api.nvim_win_set_cursor(0, { 1, 20 })
   links.select_url(around)
   local mode = vim.api.nvim_get_mode().mode
   vim.cmd("normal! \27")
@@ -49,7 +39,6 @@ local function buf_keymap(buf, lhs, mode)
 end
 
 H.run("markdown_links_spec", function()
-  -- ── select_url: inside and around, on markdown and octo ─────────────────
   local mode, s, e
   mode, s, e = selection_after(false)
   H.eq(mode, "v", "select_url enters visual mode")
@@ -64,9 +53,8 @@ H.run("markdown_links_spec", function()
   H.eq(s, { 1, 11 }, "around: the opening paren joins the selection")
   H.eq(e, { 1, 35 }, "around: the closing paren joins the selection")
 
-  -- ── no link under the cursor: a no-op with a warning ────────────────────
   local buf = md_buf({ LINK_LINE })
-  vim.api.nvim_win_set_cursor(0, { 1, 0 }) -- plain text
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
   local notify_calls, restore_notify = H.capture_notify()
   links.select_url(false)
   H.eq(vim.api.nvim_get_mode().mode, "n", "no link: visual mode is never entered")
@@ -76,7 +64,6 @@ H.run("markdown_links_spec", function()
   H.eq(notify_calls[1].level, vim.log.levels.WARN, "the miss is a warning, not an error")
   restore_notify()
 
-  -- ── edit_url: stubbed input replaces only the destination ───────────────
   buf = md_buf({ LINK_LINE })
   vim.api.nvim_win_set_cursor(0, { 1, 20 })
   local input_args
@@ -90,7 +77,6 @@ H.run("markdown_links_spec", function()
     { "See [docs](https://changed.example.com/z) here." },
     "edit_url rewrites only the destination text")
 
-  -- cancelling the prompt keeps the buffer untouched
   vim.api.nvim_win_set_cursor(0, { 1, 20 })
   H.replace(vim.ui, "input", function(_, on_choice)
     on_choice(nil)
@@ -101,7 +87,6 @@ H.run("markdown_links_spec", function()
     "a cancelled edit_url changes nothing")
   restore_input()
 
-  -- ── paste_as_link: a URL register builds the [text](url) form ───────────
   local function paste_case(reg, start_col, visual_cmd)
     local b = md_buf({ "plain selection line" })
     vim.fn.setreg(reg, { "https://paste.example.com/x" }, "v")
@@ -112,7 +97,6 @@ H.run("markdown_links_spec", function()
       vim.api.nvim_win_get_cursor(0)
   end
 
-  -- select the word "selection" (cols 6..15 0-based) with viw
   local b, line, cur = paste_case('"', 8, "viw")
   local repl = "[selection](https://paste.example.com/x)"
   H.eq(line, "plain " .. repl .. " line",
@@ -120,9 +104,6 @@ H.run("markdown_links_spec", function()
   H.eq(cur, { 1, 6 + #repl },
     "the cursor lands after the inserted link text")
 
-  -- the + register is the fallback when the unnamed register is empty.
-  -- The clipboard provider is absent under -u NONE, so getreg is stubbed
-  -- directly: the module's own empty-to-plus fallback is the unit.
   local restore_getreg = H.replace(vim.fn, "getreg", function(regname)
     if regname == '"' then
       return ""
@@ -134,7 +115,6 @@ H.run("markdown_links_spec", function()
     "an empty unnamed register falls back to the + register")
   restore_getreg()
 
-  -- surrounding whitespace in the register is trimmed before the match
   b = md_buf({ "plain selection line" })
   vim.fn.setreg('"', { "   https://trim.example.com/y   " }, "v")
   vim.api.nvim_win_set_cursor(0, { 1, 8 })
@@ -144,7 +124,6 @@ H.run("markdown_links_spec", function()
     "plain [selection](https://trim.example.com/y) line",
     "register whitespace is trimmed, so the URL still matches")
 
-  -- ── non-URL or multi-line selection: plain paste fallback ───────────────
   local scheduled = {}
   local restore_schedule = H.replace(vim, "schedule", function(fn)
     scheduled[#scheduled + 1] = fn
@@ -168,16 +147,11 @@ H.run("markdown_links_spec", function()
   H.eq(vim.api.nvim_buf_get_lines(b, 0, -1, false), { "first line", "second line" },
     "multi-line: the URL-aware path is skipped")
 
-  -- the deferred fallback is the gv re-select paste
   scheduled = {}
   restore_schedule()
 
-  -- ── setup: keymaps + conceal on markdown and octo only ──────────────────
-  -- <leader> is recorded expanded in the keymap listing; under -u NONE the
-  -- default mapleader is the backslash.
   local leader = vim.g.mapleader or "\\"
 
-  -- an unsupported buffer first: setup must leave it completely alone
   local other = md_buf({ "print('hi')" }, "lua")
   links.setup()
   H.eq(buf_keymap(other, leader .. "mu", "n"), nil, "non-markdown buffers get no keymaps")

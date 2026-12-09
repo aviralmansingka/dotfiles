@@ -26,7 +26,6 @@ func wantCode(t *testing.T, e error, code string) {
 	}
 }
 
-// fixture opens a vault with one registered repository and one stored mission.
 func fixture(t *testing.T) (*Store, string) {
 	t.Helper()
 	s, e := Open(t.TempDir())
@@ -52,7 +51,6 @@ func TestRepoRegistryRoundTrip(t *testing.T) {
 	if r.Bindings[platform.Machine()] == "" || r.ID != "repo-dotfiles" {
 		t.Fatalf("missing machine binding: %+v", r)
 	}
-	// A second add for the same slug refreshes the binding instead of failing.
 	checkout := t.TempDir()
 	r, e = s.AddRepo("dotfiles", checkout, "git@example.com:dotfiles.git")
 	must(t, e)
@@ -92,8 +90,6 @@ func TestVaultRefusesPathTraversal(t *testing.T) {
 	}
 }
 
-// TestStaleSaveCannotDropAWrite pins the commit point: an actor holding a
-// record from before another write cannot replace the ledger afterwards.
 func TestStaleSaveCannotDropAWrite(t *testing.T) {
 	s, h := fixture(t)
 	stale, e := s.Read(h)
@@ -112,8 +108,6 @@ func TestStaleSaveCannotDropAWrite(t *testing.T) {
 	}
 }
 
-// TestJournalNamesEveryWriter shows the forensic record a lost revision leaves
-// behind: one line per save, refused writes included.
 func TestJournalNamesEveryWriter(t *testing.T) {
 	s, h := fixture(t)
 	stale, e := s.Read(h)
@@ -140,8 +134,6 @@ func TestJournalNamesEveryWriter(t *testing.T) {
 	}
 }
 
-// TestUpdateReportsNoWrite pins the escape a replay needs: a transaction that
-// changed nothing leaves the revision and the journal alone.
 func TestUpdateReportsNoWrite(t *testing.T) {
 	s, h := fixture(t)
 	before, e := s.Read(h)

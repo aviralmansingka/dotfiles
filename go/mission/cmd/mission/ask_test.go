@@ -10,8 +10,6 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-// asksOf reads the ask files of one mission straight from disk, so a test proves
-// the durable format instead of trusting the reader that lists it.
 func asksOf(t *testing.T, s *App, h string) []Ask {
 	t.Helper()
 	d, e := s.dir(h)
@@ -32,7 +30,6 @@ func asksOf(t *testing.T, s *App, h string) []Ask {
 	return out
 }
 
-// askCmd runs one `mission ask` line the way a captain types it.
 func askCmd(t *testing.T, s *App, argv ...string) (any, error) {
 	t.Helper()
 	a, e := platform.ParseArgs(append([]string{"ask"}, argv...))
@@ -40,8 +37,6 @@ func askCmd(t *testing.T, s *App, argv ...string) (any, error) {
 	return cmdAsk(a, s)
 }
 
-// One captain question becomes one durable file with every field the commander
-// renders, and the receipt names the id and the path a captain reports.
 func TestAskWritesOneDurableFile(t *testing.T) {
 	s, h := fixture(t)
 	v, e := askCmd(t, s, h, "--text", "Which branch name should the migration use?", "--step", "S02", "--attempt", "attempt-1", "--kind", "decision", "--json")
@@ -64,8 +59,6 @@ func TestAskWritesOneDurableFile(t *testing.T) {
 	}
 }
 
-// The default kind is blocked: a captain that names no kind still says it is
-// stuck, and a second ask gets its own id and file.
 func TestSecondAskGetsADistinctID(t *testing.T) {
 	s, h := fixture(t)
 	first, e := askCmd(t, s, h, "--text", "Which branch?", "--json")
@@ -85,8 +78,6 @@ func TestSecondAskGetsADistinctID(t *testing.T) {
 	}
 }
 
-// A retired mission takes no new question: the commander would act on a record
-// that no longer exists.
 func TestAskRefusesAClosedMission(t *testing.T) {
 	s, h := fixture(t)
 	_, e := s.close(h, "shipped", true)
@@ -101,7 +92,6 @@ func TestAskRefusesAClosedMission(t *testing.T) {
 	}
 }
 
-// An empty question is a mistake, not a blank message the commander must read.
 func TestAskRefusesEmptyText(t *testing.T) {
 	s, h := fixture(t)
 	for _, argv := range [][]string{{h, "--json"}, {h, "--text", "   ", "--json"}, {h, "--text", "Question?", "--kind", "urgent", "--json"}} {
@@ -118,8 +108,6 @@ func TestAskRefusesEmptyText(t *testing.T) {
 	wantCode(t, e, "not_found")
 }
 
-// --list shows the question a captain wrote, and moves it to delivered once a
-// commander records delivery in the same file.
 func TestAskListShowsPendingThenDelivered(t *testing.T) {
 	s, h := fixture(t)
 	written, e := askCmd(t, s, h, "--text", "Which branch?", "--step", "S01", "--json")
@@ -133,8 +121,6 @@ func TestAskListShowsPendingThenDelivered(t *testing.T) {
 	if list.Pending[0].ID != written.(askFile).ID || list.Pending[0].Step != "S01" {
 		t.Fatalf("pending = %+v", list.Pending)
 	}
-	// Delivery is written by the commander's session, in place, so the ask stays
-	// one file and never reaches it twice.
 	ask := list.Pending[0].Ask
 	ask.DeliveredAt, ask.DeliveredTo = "2026-11-05T19:20:00Z", "commander-session"
 	b, e := json.Marshal(ask)
@@ -148,9 +134,6 @@ func TestAskListShowsPendingThenDelivered(t *testing.T) {
 	}
 }
 
-// A waiting question must be visible on every row, so no question hides behind
-// a commander that is busy with other work. Listing and show carry the count,
-// and delivery clears it without deleting the history.
 func TestPendingAskCountShowsOnEveryRow(t *testing.T) {
 	s, h := fixture(t)
 	if _, e := askCmd(t, s, h, "--text", "Which branch?", "--step", "S01", "--json"); e != nil {
@@ -168,8 +151,6 @@ func TestPendingAskCountShowsOnEveryRow(t *testing.T) {
 	if got := shown.(contextView).PendingAsks; got != 1 {
 		t.Fatalf("show pending_asks = %d, want 1", got)
 	}
-	// Delivery is written by the session that drains the ask, so the count drops
-	// and the file stays as history.
 	l, e := s.asks(h)
 	must(t, e)
 	ask := l.Pending[0].Ask
@@ -186,10 +167,6 @@ func TestPendingAskCountShowsOnEveryRow(t *testing.T) {
 	}
 }
 
-// The captain brief teaches both ask channels: the durable mission ask written
-// first, then the menu for a human who is answering in the pane. An ask carries
-// the captain's whole briefing, not a one-line question, and the loadout grants
-// the menu so the fast path exists without risking an unanswered question.
 func TestCaptainBriefNamesTheAskChannel(t *testing.T) {
 	s, h, _ := piFixture(t)
 	p, e := s.plan(h, "rex", "")
@@ -210,8 +187,6 @@ func TestCaptainBriefNamesTheAskChannel(t *testing.T) {
 	}
 }
 
-// The CLI routes `mission ask` to the ask handler: a captain's question must
-// not fail with "unknown command" before it reaches the record.
 func TestDispatchRoutesAsk(t *testing.T) {
 	s, h := fixture(t)
 	a, e := platform.ParseArgs([]string{"ask", h, "--text", "Which branch?", "--step", "S01", "--json"})

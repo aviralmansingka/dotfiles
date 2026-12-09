@@ -1,5 +1,3 @@
-"""The recorded sample must prove one row per app activation, workspace switch and rex block change."""
-
 from __future__ import annotations
 
 import json
@@ -27,7 +25,7 @@ def test_sample_has_one_row_per_activation_switch_and_block_change():
         assert {"app", "ws", "rex"} <= kinds, (directory, kinds)
 
         activations = [row for row in rows if row["kind"] == "app" and row["source"] == "nsworkspace"]
-        assert len(activations) >= 2, directory  # at least two real app activations
+        assert len(activations) >= 2, directory
 
         switches = [row for row in rows if row["kind"] == "ws"]
         assert len(switches) >= 2, directory

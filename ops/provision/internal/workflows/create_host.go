@@ -13,30 +13,11 @@ import (
 )
 
 const (
-	// activityStartToClose bounds a single provider or enrollment attempt.
-	activityStartToClose = 5 * time.Minute
-	// activityScheduleToStart bounds queueing before the worker picks it up.
+	activityStartToClose    = 5 * time.Minute
 	activityScheduleToStart = 2 * time.Minute
-	// milestoneTimeout is short: a persisted-progress write must never stall a
-	// workflow for long.
-	milestoneTimeout = 30 * time.Second
+	milestoneTimeout        = 30 * time.Second
 )
 
-// The profile deploy and its readback carry their own bounds, and the numbers are
-// measurements rather than preferences.
-//
-// Deploy is 45 minutes. A real profile deploy took 22 minutes on 2026-11-09: a
-// cold x86_64-linux build of the Rex profile on the host itself, which is where a
-// provisioned host builds it. The generic 5-minute step bound would have killed
-// that deploy every time, and did not cover it on paper either. 45 minutes is
-// about twice the measured time, which leaves room for a cold Nix cache or a
-// slower instance while still bounding a stuck host to one worker slot for less
-// than an hour.
-//
-// Readback is 10 minutes. It is a handful of control-plane queries against a host
-// that has just finished building, so it is not a build and must not be allowed to
-// look like one: a readback that cannot answer in ten minutes is a deploy problem
-// reported late, not a slow build.
 const (
 	deployStartToClose      = 45 * time.Minute
 	deployScheduleToStart   = 5 * time.Minute
@@ -44,21 +25,8 @@ const (
 	readbackScheduleToStart = 5 * time.Minute
 )
 
-// enrollStartToClose bounds one enrollment attempt, and it is sized from the two
-// waits inside it rather than from the generic five-minute step.
-//
-// Enrollment first waits for the host's bootstrap sentinel (enrollment.ssm.
-// bootstrap_timeout_seconds, default 15 minutes) and then retries a failed key
-// delivery inside a window (enrollment.ssm.key_delivery_retry_seconds, default 10
-// minutes). Twenty-five minutes of work therefore fits one attempt with five
-// minutes of slack; the old five-minute bound would have killed the gate before it
-// could ever time out, and the old three-quick-attempts budget is what let a create
-// fail in seconds while a host was still installing packages.
 const enrollStartToClose = 30 * time.Minute
 
-// activityOptions are the retry and timeout policy for provisioning steps. The
-// not-implemented error type is non-retryable so an S01 stub fails fast instead
-// of burning three attempts on every job.
 func activityOptions() workflow.ActivityOptions {
 	return workflow.ActivityOptions{
 		ScheduleToStartTimeout: activityScheduleToStart,
@@ -72,13 +40,6 @@ func activityOptions() workflow.ActivityOptions {
 	}
 }
 
-// deployActivityOptions bound the one step that builds and activates the profile.
-//
-// Two attempts, not three. A deploy is idempotent — it adopts the deployment
-// record an earlier attempt wrote instead of building the profile again — but one
-// attempt can legitimately take most of an hour, and a third attempt buys time an
-// operator would rather spend deciding by hand. The backoff is longer than a
-// provider apply's because the retry re-enters a Nix build, not an API call.
 func deployActivityOptions() workflow.ActivityOptions {
 	return workflow.ActivityOptions{
 		ScheduleToStartTimeout: deployScheduleToStart,
@@ -92,10 +53,6 @@ func deployActivityOptions() workflow.ActivityOptions {
 	}
 }
 
-// readbackActivityOptions bound the step that proves what landed. It retries like
-// any other cheap step — a control-plane query that timed out is worth re-asking —
-// and a host whose facts are wrong fails the same way every time, because the fact
-// failures are reported permanently.
 func readbackActivityOptions() workflow.ActivityOptions {
 	return workflow.ActivityOptions{
 		ScheduleToStartTimeout: readbackScheduleToStart,
@@ -109,15 +66,6 @@ func readbackActivityOptions() workflow.ActivityOptions {
 	}
 }
 
-// enrollActivityOptions bound the step that delivers the enrollment key. It gets
-// its own bounds for the reason deployActivityOptions does: one attempt is a
-// bounded wait, not a quick call, and the generic step bound would cut it short.
-//
-// Two attempts, not three: the adapter already retries the delivery itself inside
-// its configured window, so the activity's own retry is only for a control-plane
-// failure that ended the attempt early. Each attempt re-waits the sentinel, which
-// is already present after the first, and mints a fresh single-use key, so a retry
-// cannot reuse a key a host may have consumed.
 func enrollActivityOptions() workflow.ActivityOptions {
 	return workflow.ActivityOptions{
 		ScheduleToStartTimeout: activityScheduleToStart,
@@ -131,14 +79,6 @@ func enrollActivityOptions() workflow.ActivityOptions {
 	}
 }
 
-// CreateHostWorkflow runs the approved creation lifecycle:
-// queued → creating → enrolling (agent check, then the bootstrap gate, then
-// enrollment) → deploying →
-// authorizing → ready.
-//
-// It is deterministic: no wall clock, randomness, I/O, or map iteration. The
-// only side effects are activity executions, and the status query is a pure
-// read of local state.
 func CreateHostWorkflow(ctx workflow.Context, in CreateHostInput) (Status, error) {
 	state := Status{
 		HostID:    in.Spec.HostID,
@@ -182,11 +122,6 @@ func CreateHostWorkflow(ctx workflow.Context, in CreateHostInput) (Status, error
 	record(ctx, state)
 
 	advance(domain.StageEnrolling)
-	// The agent check is its own activity: it proves the control plane can reach the
-	// host at all, it appears in workflow history, and its failure fails the job.
-	// There is no fallback transport to try instead. It is NOT the enrollment gate:
-	// an Online agent says nothing about whether cloud-init finished, so enrollment
-	// waits for the host's own sentinel before it mints anything.
 	var agent CheckSSMAgentOutput
 	if err := workflow.ExecuteActivity(ctx, ActivityCheckSSMAgent, CheckSSMAgentInput{
 		HostID:     in.Spec.HostID,
@@ -211,9 +146,6 @@ func CreateHostWorkflow(ctx workflow.Context, in CreateHostInput) (Status, error
 	record(ctx, state)
 
 	advance(domain.StageDeploying)
-	// The deploy builds and activates the profile. It carries its own start-to-close
-	// bound because a real one takes tens of minutes; the generic step bound would
-	// kill it.
 	deployCtx := workflow.WithActivityOptions(ctx, deployActivityOptions())
 	var deployed DeployProfileOutput
 	if err := workflow.ExecuteActivity(deployCtx, ActivityDeployProfile, DeployProfileInput{
@@ -226,9 +158,6 @@ func CreateHostWorkflow(ctx workflow.Context, in CreateHostInput) (Status, error
 		return fail(ctx, state, err)
 	}
 
-	// The readback is its own step and the only source of a recorded revision and
-	// Rex address: what the deploy reported travels in as the claim to check, never
-	// into the record. A host that cannot prove what landed does not reach "ready".
 	readbackCtx := workflow.WithActivityOptions(ctx, readbackActivityOptions())
 	var verified ReadBackProfileOutput
 	if err := workflow.ExecuteActivity(readbackCtx, ActivityReadBackProfile, ReadBackProfileInput{
@@ -259,10 +188,6 @@ func CreateHostWorkflow(ctx workflow.Context, in CreateHostInput) (Status, error
 	return state.Snapshot(), nil
 }
 
-// record persists a milestone. Its failure does not fail the workflow: the
-// Temporal history remains the execution record, and the next milestone
-// supersedes this one. It accepts a detached context so the cancellation path can
-// still write the ownership record.
 func record(ctx workflow.Context, state Status) {
 	actCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		ScheduleToStartTimeout: milestoneTimeout,
@@ -291,19 +216,10 @@ func milestoneInput(state Status) RecordHostMilestoneInput {
 	}
 }
 
-// fail records a sanitized terminal failure and returns an application error
-// whose message is already safe to persist in Temporal history.
 func fail(ctx workflow.Context, state Status, cause error) (Status, error) {
 	return terminate(ctx, state, cause)
 }
 
-// terminate records a terminal state and returns the workflow error.
-//
-// Cancellation is its own outcome, not a failure. A cancelled execution destroys
-// nothing: the resource it may have allocated stays owned by the inventory record,
-// the record stays "provisioning", and the milestone is written through a
-// disconnected context because the cancelled one can no longer schedule an
-// activity. An operator reconciles or tears the host down deliberately.
 func terminate(ctx workflow.Context, state Status, cause error) (Status, error) {
 	var canceled *temporal.CanceledError
 	if errors.As(cause, &canceled) || ctx.Err() != nil {
@@ -320,9 +236,6 @@ func terminate(ctx workflow.Context, state Status, cause error) (Status, error) 
 	}
 
 	jobErr := application.SanitizeError(cause)
-	// An activity that refused permanently carries that refusal in its own error
-	// type. The workflow cannot see the domain error through the SDK boundary, so
-	// it reads the permanence the activity recorded.
 	var activityErr *temporal.ApplicationError
 	if errors.As(cause, &activityErr) && activityErr.NonRetryable() {
 		jobErr.Retryable = false
@@ -338,8 +251,6 @@ func terminate(ctx workflow.Context, state Status, cause error) (Status, error) 
 	)
 }
 
-// failureType maps retryability onto the application error type so the adapter
-// can reconstruct it from a closed execution without decoding details.
 func failureType(retryable bool) string {
 	if retryable {
 		return FailureTypeRetryable
@@ -347,7 +258,6 @@ func failureType(retryable bool) string {
 	return FailureTypePermanent
 }
 
-// FailureRetryable reports the retryability encoded by a workflow failure type.
 func FailureRetryable(typeName string) bool {
 	return typeName != FailureTypePermanent
 }

@@ -1,8 +1,3 @@
-/**
- * Chrome extension for pi: drive a local Chrome over the DevTools protocol.
- * Works on macOS and Linux. Chrome runs on a dedicated profile (default ~/.chrome-agent).
- */
-
 import { writeFileSync } from "node:fs";
 import { Type } from "@earendil-works/pi-ai";
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";

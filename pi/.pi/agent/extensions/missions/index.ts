@@ -3,27 +3,17 @@ import { Type } from "typebox";
 import { CommanderInbox, MissionBridge, driverTask, missionContinues, missionToolBlock, trackingFailureBlock } from "./core.mjs";
 import { LABEL_COLUMN, actionForKey, buildPanelModel, checkpointArgs } from "./panel.mjs";
 
-// The turn after the contract keeps one line of the driver stance, so a
-// compacted history still reads as the driver of this attempt.
 const DRIVER_REMINDER = "Stay the driver of this attempt: send the step work to one work subagent with this brief, send the verification to one judge subagent (mission action=judge), write no artifact yourself, and report finish only after a judge records a pass.";
 
 export default function missions(pi: ExtensionAPI, options = {}) {
   const bridge = new MissionBridge(options);
-  // The latest ctx, so the launch sweep can run on a timer while the session is
-  // idle. The desk writes requests; this session claims and starts them.
   let live: any = null;
   const sweep = () => { if (live) bridge.sweepLaunches(live).catch((e: any) => { bridge.error = e.message; }); };
-  // The ask channel's receiving half. A captain writes its question into the
-  // mission record and stops; only the commander's session drains it. Nothing
-  // here depends on the role answer except the drain itself, and the files stay
-  // on disk when no commander session exists.
   const inbox = new CommanderInbox({
     vault: bridge.vault, env: bridge.env,
     run: (bin: string, args: string[], opts: any) => bridge.run(bin, args, opts),
     send: (message: any, opts: any) => pi.sendMessage(message, opts),
   });
-  // Deliver on idle only: a tool that is running owns the turn, and a captain or
-  // trooper session owns a mission of its own, so its pane is never a mailbox.
   const deliverAsks = async () => {
     if (!live || bridge.hint || bridge.env.PI_SUBAGENT_NAME) return;
     if (!live.isIdle() || live.hasPendingMessages()) return;
@@ -34,8 +24,6 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     try { await fn(event, ctx); }
     catch (e: any) { bridge.error = e.message; ctx.ui.notify("Mission tracking: " + e.message, "warning"); }
   };
-  // The one-line badge names the attached mission. An untracked session shows
-  // the mission its panel last opened, so every action refreshes a real line.
   const badge = async (ctx: any, record?: any) => {
     if (!bridge.hint) {
       ctx.ui.setStatus?.("mission", record ? `${record.handle} · ${record.state?.status || "unknown"}` : undefined);
@@ -46,8 +34,6 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   };
   pi.on("session_start", guarded(async (_e: any, ctx: any) => {
     live = ctx;
-    // Resolve the commander seat once at session start, then let the slow
-    // re-check in the drain keep it honest.
     inbox.reset();
     void inbox.isCommander(true).catch(() => {});
     await bridge.restore(ctx);
@@ -66,14 +52,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     try {
       await bridge.flush(ctx);
       const c = await bridge.current(ctx);
-      // The whole driver contract rides the attach, once per attempt. The turns
-      // after it keep the attempt line and the step brief, so a compacted
-      // history still reads as a driver and no duty is restated every turn.
       const contract = c?.attempt && bridge.contractTurn(c.attempt) ? driverTask(bridge.hint.handle, bridge.hint.launchID) : DRIVER_REMINDER;
-      // The context is the text the CLI rendered from this ledger read: the step
-      // brief, the attempt line, and the driver lines. The extension never
-      // assembles an attempt id of its own, so the id here is one the ledger
-      // lists now — a re-claim is named by its new id on the very next turn.
       const live = c?.record?.context ?? "";
       if (live) return { message: { customType: "mission-context", display: false, content: `${live}\n${contract}` } };
       return { message: { customType: "mission-context", display: false, content: c?.attempt ?
@@ -89,8 +68,6 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     let current;
     try { await bridge.flush(ctx); current = await bridge.current(ctx); }
     catch (e: any) {
-      // A record that cannot be read must not stop the worker from reading it.
-      // Read and bash-class tools degrade to a warning; edits keep blocking.
       const reason = trackingFailureBlock(event.toolName, e.message);
       if (reason) return { block: true, reason };
       ctx.ui.notify("Mission tracking: " + e.message, "warning");
@@ -99,41 +76,24 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     const reason = missionToolBlock({ toolName: event.toolName, action: event.input?.action, current });
     return reason ? { block: true, reason } : undefined;
   });
-  // One line the outbox owes the model: an item set aside after repeated
-  // failures, or a judge report that carried no session. The tool call that
-  // flushed it still succeeds, and the notice rides the result that follows.
   pi.on("tool_result", (event: any) => {
     const notices = bridge.takeNotices();
     if (!notices.length) return;
     const patch: any = { content: [...(event.content || []), ...notices.map((text: string) => ({ type: "text", text }))] };
-    // Content and structured content must stay in step, so keep the latter.
     if (event.structuredContent !== undefined) patch.structuredContent = event.structuredContent;
     return patch;
   });
-  // A press in the desk lands between turns, so poll for it: a captain that sits
-  // idle still starts a mission the human asked for. Two seconds is fast enough
-  // for a keypress and quiet enough to cost one directory read.
   const timer = setInterval(sweep, 2000);
-  // The poll must never hold the process open: an idle session still exits.
   (timer as any)?.unref?.();
-  // Five seconds is short enough to unblock a captain quickly and quiet enough
-  // to cost one directory read per tick when the vault has no asks.
   const askTimer = setInterval(() => { void deliverAsks(); }, 5000);
   (askTimer as any)?.unref?.();
   pi.on("agent_end", guarded(async (event: any, ctx: any) => { await bridge.end(ctx, event); await badge(ctx); }));
-  // agent_end can be followed by automatic retry/compaction/steered input.
-  // Pi 1.5's final settlement boundary is the completion authority.
   pi.on("agent_before_settle", (event) => { bridge.lastOutcome = event.outcome; });
   pi.on("agent_settled", guarded(async (event: any, ctx: any) => {
     const result = await bridge.settled(ctx, { ...event, outcome: bridge.lastOutcome });
     await badge(ctx);
     sweep();
-    // The turn is over and settled, so a question waiting on disk can land now
-    // instead of waiting for the next five-second tick.
     void deliverAsks();
-    // Starting a mission authorizes its eligible steps. Attaching an existing
-    // session records its work without silently starting additional steps.
-    // A finished or human-held mission never asks for another step.
     const settledState = result?.state ?? (await bridge.current(ctx).catch(() => null))?.record?.state;
     if (missionContinues(settledState) && bridge.hint?.autoContinue && !ctx.hasPendingMessages()) {
       pi.sendMessage({customType:"mission-next",display:true,
@@ -143,12 +103,6 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   }));
   pi.on("tool_execution_start", guarded(async (e: any, ctx: any) => { await bridge.record(ctx, { type: "tool-start", tool: e.toolName, summary: "Tool call " + e.toolCallId }); }));
   pi.on("tool_execution_end", guarded(async (e: any, ctx: any) => { await bridge.record(ctx, { type: "tool-end", tool: e.toolName, summary: "Tool call " + e.toolCallId + (e.isError ? " failed" : " ended") }); }));
-  // A finished subagent is a trooper on the ground. The interactive subagents
-  // extension delivers every completion as a `subagent_result` message (spawn,
-  // adoption, and orphan finalize), so one report leaves the parent for each
-  // finished subagent — named by the subagent itself, so a judge step records
-  // the judge. The report rides the same outbox as the lifecycle hooks, so a
-  // reload replays it under one ID instead of appending a second copy.
   pi.on("message_end", guarded(async (event: any, ctx: any) => { await bridge.report(ctx, event?.message); }));
 
   pi.registerTool({
@@ -174,9 +128,6 @@ export default function missions(pi: ExtensionAPI, options = {}) {
       } catch (e: any) { return { content: [{ type: "text", text: e.message }], isError: true }; }
     },
   });
-  // The panel: one pop-up shows the record as rows and takes one key. The view
-  // model and the key map live in panel.mjs, so the suite tests them without a
-  // terminal. A missing vault, handle, or field shows what exists plus a reason.
   const readRecord = async (handle?: string) => {
     if (!handle) return { error: "A mission handle is required." };
     try { return { record: await bridge.call(["steps", handle, "--record"]) }; }
@@ -193,8 +144,6 @@ export default function missions(pi: ExtensionAPI, options = {}) {
       return selected ? records[labels.indexOf(selected)]?.handle : undefined;
     } catch (e: any) { ctx.ui?.notify?.(e.message, "error"); return undefined; }
   };
-  // One key, one CLI call. A checkpoint decision is a human attestation, so the
-  // panel signs it with this user's name and a fixed note.
   const actInPanel = async (ctx: any, action: string, handle: string, record: any) => {
     if (action === "open") return "Mission desk opened in " + (await bridge.openDesk()) + ".";
     if (action === "start") await bridge.action(ctx, { action: "start", handle });
@@ -208,15 +157,11 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     if (!handle) return;
     const target = handle;
     let loaded: any = await readRecord(target);
-    try { await badge(ctx, loaded.record); } catch { /* the badge is display only */ }
+    try { await badge(ctx, loaded.record); } catch { }
     if (!ctx.hasUI || typeof ctx.ui?.custom !== "function") {
-      // A host without custom components still gets the whole record.
       ctx.ui?.notify?.(JSON.stringify(loaded.record ?? { handle: target, error: loaded.error }, null, 2), loaded.error ? "warning" : "info");
       return;
     }
-    // The extension factory must load where pi's own modules are absent (the
-    // CI suite resolves jiti and typebox only), so pi-tui loads only when a
-    // panel opens.
     const { Key, matchesKey, truncateToWidth, visibleWidth } = await import("@earendil-works/pi-tui");
     await ctx.ui.custom<void>((tui: any, theme: any, _kb: any, done: () => void) => {
       let busy: string | undefined;
@@ -233,7 +178,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
         catch (e: any) { notice = e.message; }
         busy = undefined;
         loaded = await readRecord(target);
-        try { await badge(ctx, loaded.record); } catch { /* the badge is display only */ }
+        try { await badge(ctx, loaded.record); } catch { }
         invalidate(); tui.requestRender();
       };
 
@@ -256,7 +201,6 @@ export default function missions(pi: ExtensionAPI, options = {}) {
             push(theme.fg("dim", row.label.padEnd(LABEL_COLUMN)) + " " + theme.fg(row.tone, value) + " ".repeat(Math.max(1, width - used)) + status);
           }
           lines.push("");
-          // A disabled key keeps its place and dims, so the layout never jumps.
           push(m.keys.map(k => k.enabled
             ? theme.fg("accent", k.key) + " " + theme.fg("text", k.label)
             : theme.fg("dim", k.key + " " + k.label)).join("   "));
@@ -288,7 +232,6 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     description: "Mission panel: /mission [HANDLE]; /mission attach|start|steps|next REPO/SLUG",
     handler: async (args, ctx) => {
       const [action = "panel", handle] = args.trim().split(/\s+/).filter(Boolean);
-      // A bare handle opens its panel too, so `/mission dotfiles/x` works.
       if (action === "panel" || action === "status" || action.includes("/")) {
         await openPanel(ctx, action.includes("/") ? action : handle);
         return;
@@ -301,9 +244,6 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   pi.registerCommand("missions", {
     description: "Open the mission desk in a Rex block of its own",
     handler: async (_args, ctx) => {
-      // The Go desk owns its terminal, so it runs in a pane of its own and the
-      // command draws no picker here. Outside Rex there is no block to host
-      // it, so the command reports that instead of falling back to a picker.
       try { ctx.ui.notify("Mission desk opened in " + (await bridge.openDesk()) + ".", "info"); }
       catch (e: any) { ctx.ui.notify("The mission desk needs a Rex block: " + e.message, "warning"); }
     },

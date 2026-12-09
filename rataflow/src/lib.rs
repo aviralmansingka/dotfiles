@@ -1,24 +1,3 @@
-//! rataflow-view — turn a small JSON graph spec into a live rataflow graph.
-//!
-//! The library half (this target) owns the spec schema and the graph
-//! construction, so both stay testable headlessly through ratatui's
-//! `TestBackend`. The binary half (`rataflow-view`) owns the terminal event
-//! loop that renders the graph for a human in a terminal pane.
-//!
-//! Rendering contract: a plain background (no dot grid), neutral node
-//! borders, one muted stroke for every edge, accent only for selection, and
-//! optional live dots flowing along edges that carry movement. A dot carries
-//! the hue of its route's source or destination node — whichever end leaves
-//! fewer routes sharing one hue — so a reader can bind the motion to a node
-//! instead of seeing one accent color everywhere (round-13 owner directive).
-//! Edges follow the router's plan, so each one owns its own corridor.
-//!
-//! A spec may also declare several named, described diagrams
-//! ([`Spec::diagrams`]): every diagram keeps its own engine layout and is
-//! stacked as its own section of ONE large canvas, with its title and one-line
-//! description drawn above it, so a complex case is navigated by panning one
-//! canvas instead of reading several panes.
-
 pub mod flow_edge;
 pub mod layout;
 pub mod router;
@@ -43,26 +22,18 @@ use ratatui::style::{Color, Style};
 use ratatui::widgets::Paragraph;
 use serde::Deserialize;
 
-/// Milliseconds per animation step — the wall-clock base for flow dots.
-/// One dot at `flow: 1` travels 10 cells per second; `flow: n` travels
-/// `10 × n`.
 pub const ANIMATION_STEP_MS: u64 = 100;
 
-/// Most rank gaps one edge may declare with `minlen`. Past this the drawing
-/// is taller than any pane, so the spec is rejected by name.
 pub const MAX_MINLEN: usize = 8;
 
-/// The graph type this crate builds and renders.
 pub type Graph = Flow<TextContent, FlowEdge>;
 
-/// Graph flow direction, from the spec's `direction` field (`"tb"`/`"lr"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     TopToBottom,
     LeftToRight,
 }
 
-/// Visual theme, from the spec's `theme` field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeKind {
     Gruvbox,
@@ -70,9 +41,6 @@ pub enum ThemeKind {
     Light,
 }
 
-/// One node. `label` defaults to `id` when omitted. `group` is a logical
-/// tag: it keeps the group's members in one contiguous block and gives them
-/// one name-derived color family. Nothing is drawn around them.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpecNode {
@@ -80,25 +48,10 @@ pub struct SpecNode {
     pub label: Option<String>,
     #[serde(default)]
     pub group: Option<String>,
-    /// This node is the component the next diagram zooms into: its border
-    /// renders double, so a reader sees which box expands.
     #[serde(default)]
     pub focus: bool,
 }
 
-/// One edge. `label` renders on the edge; `flow` animates it: `true` runs
-/// the dot at the default constant rate ([`DEFAULT_FLOW_RATE`] cells per
-/// [`ANIMATION_STEP_MS`] step), a positive number runs it at that constant
-/// rate instead.
-///
-/// `timing` picks the motion mode: `"constant"` (the default) keeps one
-/// speed for every route, `"same-arrival"` makes every such route leave at
-/// phase 0 and reach its arrowhead after `duration_ms`. Same-arrival needs
-/// `flow: true`; a numeric `flow` is rejected with it.
-///
-/// `duration_ms` is the shared arrival time, a positive whole number of
-/// milliseconds, default [`DEFAULT_DURATION_MS`]. It is valid **only** with
-/// `"timing": "same-arrival"` and `"flow": true`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpecEdge {
@@ -107,38 +60,21 @@ pub struct SpecEdge {
     pub label: Option<String>,
     #[serde(default)]
     flow: Option<RawFlow>,
-    /// `"constant"` (default) or `"same-arrival"`.
     #[serde(default)]
     timing: Option<String>,
-    /// Shared arrival time in milliseconds: a positive whole number. Absent
-    /// means [`DEFAULT_DURATION_MS`].
     #[serde(default)]
     duration_ms: Option<serde_json::Value>,
-    /// `0` draws no dot even when `flow` is set; `1` keeps exactly one dot
-    /// on the route at any instant. Absent keeps the periodic spacing.
     #[serde(default)]
     dots: Option<u8>,
-    /// `"solid"` (default) or `"dashed"`: a dashed route marks an
-    /// unconfirmed relationship.
     #[serde(default)]
     style: Option<String>,
-    /// Rank gaps this edge needs at least: `1` (default) puts the ends in
-    /// consecutive ranks, `2` leaves one empty rank between them, so a label
-    /// or a trunk corridor gets its own channel.
     #[serde(default)]
     minlen: Option<usize>,
-    /// `true` reserves a horizontal gutter band for this edge's label, in the
-    /// channel beside the edge's own run, instead of widening the rank gap to
-    /// the label's length. Needs a `label`.
     #[serde(default)]
     label_slot: bool,
 }
 
 impl SpecEdge {
-    /// The constant rate this edge asks for: `None` for a static edge,
-    /// `Some(DEFAULT_FLOW_RATE)` for `flow: true`, `Some(n)` for `flow: n`.
-    /// A rate is cells per [`ANIMATION_STEP_MS`] step, so a long route
-    /// finishes later than a short one.
     pub fn flow_rate(&self) -> Option<f64> {
         match self.flow {
             None | Some(RawFlow::Flag(false)) => None,
@@ -147,9 +83,6 @@ impl SpecEdge {
         }
     }
 
-    /// The declared motion mode. [`Spec::from_json`] rejects every value but
-    /// `"constant"` and `"same-arrival"`, so an unparsable spec cannot reach
-    /// here.
     pub fn timing_mode(&self) -> TimingMode {
         match self.timing.as_deref() {
             Some("same-arrival") => TimingMode::SameArrival,
@@ -157,9 +90,6 @@ impl SpecEdge {
         }
     }
 
-    /// How this edge's dots are timed. `flow: true` with
-    /// `timing: "same-arrival"` shares the arrival time; `flow: true` or a
-    /// numeric `flow` runs at a constant rate; everything else is static.
     pub fn timing(&self) -> Timing {
         match self.flow {
             None | Some(RawFlow::Flag(false)) => Timing::Static,
@@ -173,8 +103,6 @@ impl SpecEdge {
         }
     }
 
-    /// The shared animation duration this edge asks for, in milliseconds
-    /// (validated by [`Spec::from_json`]).
     pub fn duration_ms(&self) -> u64 {
         self.duration_ms
             .as_ref()
@@ -182,20 +110,14 @@ impl SpecEdge {
             .unwrap_or(DEFAULT_DURATION_MS)
     }
 
-    /// Rank gaps this edge needs at least: `1` (the default) for consecutive
-    /// ranks, more to reserve a channel between them.
     pub fn minlen(&self) -> usize {
         self.minlen.unwrap_or(1)
     }
 
-    /// True when the label asks for a horizontal gutter band beside the run
-    /// instead of a rank gap as tall as the text is wide. A slot without a
-    /// label has nothing to place, so it is ignored.
     pub fn wants_label_slot(&self) -> bool {
         self.label_slot && self.label.is_some()
     }
 
-    /// How many dots this route draws at once.
     pub fn dots_mode(&self) -> DotMode {
         match self.dots {
             Some(0) => DotMode::None,
@@ -204,27 +126,18 @@ impl SpecEdge {
         }
     }
 
-    /// True when the route draws with dashed line glyphs.
     pub fn dashed(&self) -> bool {
         self.style.as_deref() == Some("dashed")
     }
 }
 
-/// The motion mode of one edge: constant speed (the default) or a shared
-/// arrival time (opt-in).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TimingMode {
-    /// One speed for every route: `flow: true` is [`DEFAULT_FLOW_RATE`],
-    /// `flow: n` is that rate.
     #[default]
     Constant,
-    /// Every such route leaves at phase 0 and reaches its arrowhead after
-    /// its `duration_ms`.
     SameArrival,
 }
 
-/// One trunk: a single declared corridor from `from` to `to`, plus one
-/// branch spur from that corridor to each node in `branches`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpecTrunk {
@@ -236,7 +149,6 @@ pub struct SpecTrunk {
     pub branches: Vec<String>,
 }
 
-/// `flow` accepts a boolean flag or a speed number.
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(untagged)]
 enum RawFlow {
@@ -244,38 +156,17 @@ enum RawFlow {
     Speed(f64),
 }
 
-/// A validated spec. Build one with [`Spec::from_json`].
-///
-/// One spec describes one of the two supported shapes:
-///
-/// - a single graph (`nodes`/`edges`/`trunks` at the top level), or
-/// - a canvas of named diagrams (`diagrams`), where each diagram carries its
-///   own title, one-line description, and nodes/edges, and every diagram is
-///   drawn as its own section of ONE large canvas.
-///
-/// A canvas spec keeps `nodes` and `edges` empty; each diagram owns a nested
-/// `Spec` of the single-graph shape, so layout stays per diagram.
 #[derive(Debug, Clone)]
 pub struct Spec {
     pub direction: Direction,
     pub theme: ThemeKind,
     pub nodes: Vec<SpecNode>,
-    /// Explicit layer placement: each inner array is one layer, ids in
-    /// declared order. Empty when absent — sugiyama ranks the graph then.
     pub layers: Vec<Vec<String>>,
     pub edges: Vec<SpecEdge>,
-    /// Shared buses: one corridor each, with one spur per branch.
     pub trunks: Vec<SpecTrunk>,
-    /// The named diagrams of a canvas spec, in declared order. Empty for the
-    /// single-graph form, which keeps working unchanged.
     pub diagrams: Vec<SpecDiagram>,
 }
 
-/// One named diagram of a multi-diagram canvas: a title, a one-line
-/// description, and the graph it draws. The graph is a full single-graph
-/// spec, so `layers`, `trunks`, and a per-diagram `direction` all work.
-/// One container box: a double-bordered rectangle around `members`, with its
-/// label set into the top edge.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RawContainer {
@@ -283,7 +174,6 @@ pub struct RawContainer {
     pub members: Vec<String>,
 }
 
-/// A resolved container box.
 #[derive(Debug, Clone)]
 pub struct SpecContainer {
     pub label: String,
@@ -292,29 +182,13 @@ pub struct SpecContainer {
 
 #[derive(Debug, Clone)]
 pub struct SpecDiagram {
-    /// Stable id, unique in the canvas. Also the section's handle in
-    /// `--check` output.
     pub id: String,
-    /// The section heading drawn above the diagram.
     pub title: String,
-    /// The one-line description drawn under the title: what this diagram
-    /// shows, so a reader can navigate a large canvas.
     pub description: Option<String>,
-    /// The diagram's own graph (a single-graph spec, `diagrams` empty).
     pub graph: Box<Spec>,
-    /// The diagram is the CONTENTS of a zoomed-in component: its band keeps
-    /// the clearance an enclosure needs, and `--check` reports the group, its
-    /// members, and the rect routes are measured against. No boundary is
-    /// painted: a container box is what draws containment on screen.
     pub enclosed: bool,
-    /// The enclosure rect covers exactly these nodes, leaving everything
-    /// else (actors, external systems) outside it. Empty falls back to
-    /// `enclosed`: the whole band.
     pub enclosure: Vec<String>,
-    /// Several enclosure rects in this diagram, for members whose cells are
-    /// not contiguous.
     pub enclosures: Vec<Vec<String>>,
-    /// Container boxes drawn around their members.
     pub containers: Vec<SpecContainer>,
 }
 
@@ -325,22 +199,15 @@ struct RawSpec {
     theme: Option<String>,
     #[serde(default)]
     nodes: Vec<SpecNode>,
-    /// Optional explicit placement: each inner array is one layer, ids in
-    /// left-to-right (tb) or top-to-bottom (lr) order; "" reserves a slot.
     #[serde(default)]
     layers: Option<Vec<Vec<String>>>,
     edges: Option<Vec<SpecEdge>>,
-    /// Optional shared buses. A trunk routes one corridor and then one spur
-    /// to each branch, so branches never become parallel independent routes.
     #[serde(default)]
     trunks: Vec<SpecTrunk>,
-    /// The multi-diagram form: several named, described graphs drawn as
-    /// sections of one large canvas. Mutually exclusive with `edges`.
     #[serde(default)]
     diagrams: Option<Vec<RawDiagram>>,
 }
 
-/// One diagram of the multi-diagram form, before validation.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawDiagram {
@@ -358,25 +225,14 @@ struct RawDiagram {
     trunks: Vec<SpecTrunk>,
     #[serde(default)]
     enclosed: bool,
-    /// The enclosure rect covers exactly these nodes (the nested cells), so
-    /// actors and external systems stay outside it. Takes precedence over
-    /// `enclosed`, which covers the whole diagram band.
     #[serde(default)]
     enclosure: Option<Vec<String>>,
-    /// Several enclosure rects in one diagram: members whose cells are not
-    /// contiguous (a service that sits between two externals) still get a
-    /// rect of their own instead of being left outside the boundary.
     #[serde(default)]
     enclosures: Vec<Vec<String>>,
-    /// Container boxes: a labelled, double-bordered rectangle that physically
-    /// holds the nodes it names. This replaces a drawn "group region": the
-    /// zoom parent's box grows to contain what the next view expands.
     #[serde(default)]
     containers: Vec<RawContainer>,
 }
 
-/// The single-graph fields, gathered so the validator runs on either the top
-/// level of a spec or one diagram of a canvas.
 struct RawGraph {
     direction: Option<String>,
     theme: Option<String>,
@@ -386,8 +242,6 @@ struct RawGraph {
     trunks: Vec<SpecTrunk>,
 }
 
-/// Reads the `direction` field. `scope` is the diagram prefix for a message
-/// about one diagram of a canvas, empty for a whole single-graph spec.
 fn parse_direction(value: Option<&str>, scope: &str) -> Result<Direction> {
     match value {
         None | Some("tb") => Ok(Direction::TopToBottom),
@@ -396,8 +250,6 @@ fn parse_direction(value: Option<&str>, scope: &str) -> Result<Direction> {
     }
 }
 
-/// The spec name of a direction, for handing a canvas direction down to its
-/// diagrams.
 fn direction_name(direction: Direction) -> &'static str {
     match direction {
         Direction::TopToBottom => "tb",
@@ -405,7 +257,6 @@ fn direction_name(direction: Direction) -> &'static str {
     }
 }
 
-/// The name of a theme, for handing a canvas theme down to its diagrams.
 fn theme_name(theme: ThemeKind) -> &'static str {
     match theme {
         ThemeKind::Gruvbox => "gruvbox",
@@ -414,7 +265,6 @@ fn theme_name(theme: ThemeKind) -> &'static str {
     }
 }
 
-/// Reads the `theme` field.
 fn parse_theme(value: Option<&str>, scope: &str) -> Result<ThemeKind> {
     match value {
         None | Some("gruvbox") => Ok(ThemeKind::Gruvbox),
@@ -426,9 +276,6 @@ fn parse_theme(value: Option<&str>, scope: &str) -> Result<ThemeKind> {
     }
 }
 
-/// Validates one graph: the whole single-graph form when `diagram` is `None`,
-/// or one canvas diagram named by `diagram`. Every message names the graph it
-/// is about, so a canvas with several diagrams reports the offender.
 fn validate_graph(diagram: Option<&str>, raw: RawGraph) -> Result<Spec> {
     let scope = match diagram {
         None => String::new(),
@@ -475,8 +322,6 @@ fn validate_graph(diagram: Option<&str>, raw: RawGraph) -> Result<Spec> {
                  (expected \"constant\" or \"same-arrival\")"
             );
         }
-        // Same-arrival is the opt-in shared clock: it owns the pace, so
-        // a numeric speed would contradict it.
         if edge.timing_mode() == TimingMode::SameArrival {
             match edge.flow {
                 Some(RawFlow::Flag(true)) => {}
@@ -503,8 +348,6 @@ fn validate_graph(diagram: Option<&str>, raw: RawGraph) -> Result<Spec> {
                      number of milliseconds (the default is {DEFAULT_DURATION_MS})"
                 ),
             };
-            // `duration_ms` names the shared arrival time, so it only
-            // means something in the one mode that has one.
             if !matches!(edge.flow, Some(RawFlow::Flag(true))) {
                 bail!(
                     "{label} sets \"duration_ms\": {ms} without \"flow\": true; \
@@ -567,9 +410,6 @@ fn validate_graph(diagram: Option<&str>, raw: RawGraph) -> Result<Spec> {
         }
     }
 
-    // Declared nodes are the ids a trunk may name: a branch host that no
-    // edge touches still needs its own `nodes` entry, or the trunk would
-    // be wiring a node the spec never described.
     let declared: HashSet<&str> = raw.nodes.iter().map(|n| n.id.as_str()).collect();
     let mut known: HashSet<&str> = declared.clone();
     for edge in &edges {
@@ -621,14 +461,11 @@ fn validate_graph(diagram: Option<&str>, raw: RawGraph) -> Result<Spec> {
 
     let layers = raw.layers.unwrap_or_default();
     if !layers.is_empty() {
-        // Every named id must be a known node and each node may be
-        // pinned to one rank only. A node the spec leaves out is not an
-        // error: it ranks automatically around the pins.
         let mut placed: HashSet<&str> = HashSet::new();
         for (layer_index, layer) in layers.iter().enumerate() {
             for id in layer {
                 if id.is_empty() {
-                    continue; // "" reserves a slot without pinning a node
+                    continue;
                 }
                 if !known.contains(id.as_str()) {
                     bail!(
@@ -658,24 +495,6 @@ fn validate_graph(diagram: Option<&str>, raw: RawGraph) -> Result<Spec> {
 }
 
 impl Spec {
-    /// Parse and validate a spec file. Rejections carry a message that
-    /// names the problem: unknown fields, unknown `direction`, `theme`, or
-    /// edge `style` values, duplicate node ids, empty ids, empty edge lists,
-    /// non-positive `flow` speeds, a `duration_ms` that is not a positive
-    /// whole number, a `duration_ms` next to a `flow` flag or speed that
-    /// contradicts it, `dots` other than 0 or 1, and every trunk fault (an
-    /// id that is not a node, `from == to`, no branches, a repeated branch,
-    /// or a branch equal to the trunk's ends).
-    ///
-    /// A trunk may only name declared nodes, so a bed of branch hosts needs
-    /// `nodes` entries even when no edge touches them.
-    ///
-    /// Two shapes parse: the single graph (`nodes`/`edges`/`trunks`), and a
-    /// canvas of named diagrams (`diagrams`). A canvas diagram repeats the
-    /// single-graph fields, adds `id`, `title`, and `description`, and may
-    /// override the canvas `direction`. Mixing `edges` with `diagrams` is
-    /// rejected by name, because a spec that declares both leaves the
-    /// renderer guessing which graph the reader asked about.
     pub fn from_json(text: &str) -> Result<Spec> {
         let raw: RawSpec = serde_json::from_str(text).with_context(|| {
             "parsing the spec (fields: direction, theme, nodes, layers, edges, trunks, diagrams)"
@@ -691,7 +510,6 @@ impl Spec {
         } = raw;
 
         let Some(diagrams) = diagrams else {
-            // The single-graph form: unchanged behavior, unchanged messages.
             let graph = RawGraph {
                 direction,
                 theme,
@@ -703,9 +521,6 @@ impl Spec {
             return validate_graph(None, graph);
         };
 
-        // The canvas form. Top-level graph fields are not part of it: a
-        // diagram owns its own nodes and edges, and the canvas owns only the
-        // defaults every diagram inherits.
         if edges.is_some() {
             bail!(
                 "a spec declares either \"edges\" (one graph) or \"diagrams\" (a canvas of \
@@ -724,9 +539,6 @@ impl Spec {
                  {{\"id\": \"v1\", \"title\": \"...\", \"edges\": [...]}}"
             );
         }
-        // The canvas theme applies to every diagram, and the canvas direction
-        // is the default for each one that does not set its own. Both are
-        // resolved here, once.
         let theme = parse_theme(theme.as_deref(), "")?;
         let direction = parse_direction(direction.as_deref(), "")?;
         let inherited_direction = direction_name(direction).to_string();
@@ -801,7 +613,6 @@ impl Spec {
         })
     }
 
-    /// The resolved [`Theme`] to hand to the flow.
     pub fn theme(&self) -> Theme {
         match self.theme {
             ThemeKind::Gruvbox => gruvbox_theme(),
@@ -810,7 +621,6 @@ impl Spec {
         }
     }
 
-    /// Lowercase theme name, for the header line.
     pub fn theme_label(&self) -> &'static str {
         match self.theme {
             ThemeKind::Gruvbox => "gruvbox",
@@ -819,12 +629,10 @@ impl Spec {
         }
     }
 
-    /// True when this spec draws several named diagrams on one canvas.
     pub fn is_canvas(&self) -> bool {
         !self.diagrams.is_empty()
     }
 
-    /// How many diagrams a canvas stacks. One for the single-graph form.
     pub fn graph_count(&self) -> usize {
         if self.is_canvas() {
             self.diagrams.len()
@@ -833,8 +641,6 @@ impl Spec {
         }
     }
 
-    /// Every graph of this spec, in draw order: the spec itself for the
-    /// single-graph form, each diagram's graph for a canvas.
     pub fn graphs(&self) -> Vec<&Spec> {
         if self.is_canvas() {
             self.diagrams.iter().map(|d| d.graph.as_ref()).collect()
@@ -843,7 +649,6 @@ impl Spec {
         }
     }
 
-    /// Every spec edge, across all diagrams of a canvas.
     pub fn all_edges(&self) -> Vec<&SpecEdge> {
         if self.is_canvas() {
             self.diagrams
@@ -855,12 +660,10 @@ impl Spec {
         }
     }
 
-    /// How many edges every diagram declares together.
     pub fn edge_count(&self) -> usize {
         self.all_edges().len()
     }
 
-    /// How many edges carry an animated flow, in either motion mode.
     pub fn flow_count(&self) -> usize {
         self.all_edges()
             .iter()
@@ -868,7 +671,6 @@ impl Spec {
             .count()
     }
 
-    /// How many edges use the shared arrival time.
     pub fn same_arrival_count(&self) -> usize {
         self.all_edges()
             .iter()
@@ -876,12 +678,6 @@ impl Spec {
             .count()
     }
 
-    /// Node groups in declaration order of first appearance, with how many
-    /// declared nodes belong to each. Purely a count of the logical tags: a
-    /// group owns ordering and hue, never a drawn box.
-    ///
-    /// Across a canvas the counts add up per group name, in the order the
-    /// names first appear: one tag is one concept, whichever diagram shows it.
     pub fn groups(&self) -> Vec<(String, usize)> {
         let mut out: Vec<(String, usize)> = Vec::new();
         for graph in self.graphs() {
@@ -899,70 +695,50 @@ impl Spec {
     }
 }
 
-/// The gruvbox-material (medium) palette this setup uses everywhere:
-/// ghostty, tmux, and nvim all run gruvbox-material, so a pane rendered
-/// with this theme matches its neighbors.
-///
-/// `surface` deliberately equals `canvas_bg`: node boxes share the canvas
-/// color so their rounded borders sit flush against the background instead
-/// of reading as blocky filled rectangles.
 pub fn gruvbox_theme() -> Theme {
     let mut palette = Theme::Dark.palette();
-    palette.canvas_bg = Color::Rgb(40, 40, 40); // #282828 bg0
-    palette.surface = Color::Rgb(40, 40, 40); // #282828 bg0 — same as the canvas
-    palette.muted = Color::Rgb(168, 153, 104); // #a89968 gray — edge lines
-    palette.subtle = Color::Rgb(102, 92, 84); // #665c54 bg3 — header, minimap
-    palette.accent = Color::Rgb(216, 166, 87); // #d8a657 yellow — dots, selection
-    palette.text = Color::Rgb(235, 219, 178); // #ebdbb2 fg
-    palette.success = Color::Rgb(169, 182, 101); // #a9b665 green
-    palette.error = Color::Rgb(234, 105, 92); // #ea6962 red
+    palette.canvas_bg = Color::Rgb(40, 40, 40);
+    palette.surface = Color::Rgb(40, 40, 40);
+    palette.muted = Color::Rgb(168, 153, 104);
+    palette.subtle = Color::Rgb(102, 92, 84);
+    palette.accent = Color::Rgb(216, 166, 87);
+    palette.text = Color::Rgb(235, 219, 178);
+    palette.success = Color::Rgb(169, 182, 101);
+    palette.error = Color::Rgb(234, 105, 92);
     Theme::Custom(palette)
 }
 
-/// One hue family per layer. Siblings inside a layer take different
-/// shades of the family, so they read as related without becoming one
-/// block. Adjacent layers never share a family, so depth stays legible.
-///
-/// These are gruvbox-material tones: desaturated, so a dense graph stays
-/// calm and the muted edges still recede. Node GROUPS do not use this table:
-/// their hues come from the collision-free wheel below.
 const FAMILIES: [[Color; 4]; 6] = [
-    // yellow — entry side of the flow
     [
         Color::Rgb(216, 166, 87),
         Color::Rgb(228, 184, 111),
         Color::Rgb(200, 147, 68),
         Color::Rgb(239, 202, 138),
     ],
-    // aqua
     [
         Color::Rgb(125, 174, 163),
         Color::Rgb(147, 194, 183),
         Color::Rgb(99, 151, 141),
         Color::Rgb(168, 211, 200),
     ],
-    // purple
     [
         Color::Rgb(211, 134, 155),
         Color::Rgb(226, 156, 175),
         Color::Rgb(187, 108, 131),
         Color::Rgb(238, 180, 196),
     ],
-    // green
     [
         Color::Rgb(169, 182, 101),
         Color::Rgb(189, 201, 124),
         Color::Rgb(143, 157, 79),
         Color::Rgb(208, 217, 150),
     ],
-    // blue
     [
         Color::Rgb(125, 160, 184),
         Color::Rgb(151, 184, 206),
         Color::Rgb(98, 132, 156),
         Color::Rgb(176, 205, 224),
     ],
-    // orange — exit side of the flow
     [
         Color::Rgb(231, 138, 78),
         Color::Rgb(241, 164, 108),
@@ -971,9 +747,6 @@ const FAMILIES: [[Color; 4]; 6] = [
     ],
 ];
 
-/// The border color for the `slot`-th node of layer `band`. Past the last
-/// family the assignment wraps, and each wrap darkens a step so a deep
-/// graph still separates layer 5 from layer 0.
 pub fn layer_color(band: usize, slot: usize) -> Color {
     let family = FAMILIES[band % FAMILIES.len()];
     let mut color = family[slot % family.len()];
@@ -991,54 +764,28 @@ fn darken(color: Color, amount: f64) -> Color {
     Color::Rgb(f(r), f(g), f(b))
 }
 
-/// The neutral border, kept for graphs whose nodes do not form layers.
 pub fn node_border() -> Color {
     Color::Rgb(146, 131, 116)
 }
 
-// ---------------------------------------------------------------------------
-// Group hue families
-// ---------------------------------------------------------------------------
-//
-// A group is a logical tag: it orders sibling blocks and picks a hue family
-// for its members' borders, and nothing is drawn around them. A pure
-// name-derived bucket (round 09) did not hold up: `compute` and `control`
-// shared one RGB, `fabric` and `app` shared another, `orchestration` and
-// `storage` were indistinguishable, and machine-manager's four tags read as
-// three families. So the family is now chosen per spec, over a fixed wheel of
-// evenly spaced hues, and no two groups of one spec share a family.
-
-/// How many hue families the group wheel offers: eight hues, 45 degrees
-/// apart, all at one saturation and lightness so only the hue tells them
-/// apart. A spec that declares more groups than this repeats a family, the
-/// repeat taken as far from the others as the wheel allows.
 pub const GROUP_FAMILIES: usize = 8;
 
-/// The wheel starts in the warm mid-tones: it keeps the palette's yellow on
-/// the first family and stays off the theme's error red.
 const GROUP_HUE_START: f64 = 30.0;
 const GROUP_SATURATION: f64 = 0.48;
 const GROUP_LIGHTNESS: f64 = 0.63;
 
-/// Lightness offsets that give a group's members their shades. Members keep
-/// the family hue and differ by lightness, so siblings read as related
-/// without merging into one block.
 const GROUP_SHADES: [f64; 4] = [0.0, 0.10, -0.10, 0.19];
 
-/// The hue, in degrees, of group family `family`.
 pub fn group_family_hue(family: usize) -> f64 {
     let step = 360.0 / GROUP_FAMILIES as f64;
     (GROUP_HUE_START + step * (family % GROUP_FAMILIES) as f64).rem_euclid(360.0)
 }
 
-/// The shorter arc between two hue angles, in degrees (0..=180).
 fn hue_gap(a: f64, b: f64) -> f64 {
     let difference = (a - b).abs() % 360.0;
     difference.min(360.0 - difference)
 }
 
-/// HSL to the RGB the terminal paints: `hue` in degrees, `saturation` and
-/// `lightness` in `0..=1`.
 fn hsl_to_rgb(hue: f64, saturation: f64, lightness: f64) -> Color {
     let sector = hue.rem_euclid(360.0) / 60.0;
     let chroma = (1.0 - (2.0 * lightness - 1.0).abs()) * saturation;
@@ -1056,26 +803,13 @@ fn hsl_to_rgb(hue: f64, saturation: f64, lightness: f64) -> Color {
     Color::Rgb(channel(red), channel(green), channel(blue))
 }
 
-/// The border color for the `member`-th node of a group that took `family`.
 pub fn group_family_color(family: usize, member: usize) -> Color {
     let wrap = member / GROUP_SHADES.len();
     let offset = GROUP_SHADES[member % GROUP_SHADES.len()];
-    // Past the declared shades a member drifts darker per wrap, so a large
-    // group still separates node from node.
     let lightness = (GROUP_LIGHTNESS + offset - 0.07 * wrap as f64).clamp(0.30, 0.90);
     hsl_to_rgb(group_family_hue(family), GROUP_SATURATION, lightness)
 }
 
-/// One hue family per declared group, with no two groups sharing a family.
-///
-/// The answer depends only on the SET of names, never on the order a spec
-/// declares them in: names are visited in sorted order, and each keeps its
-/// name-derived family ([`group_family`]) unless an earlier name already took
-/// it — then it takes the free family farthest in hue from the ones taken,
-/// breaking ties toward its own family and then the lower index. So the same
-/// names always resolve to the same families, across runs and across the
-/// views of one case, and a group keeps its color when unrelated groups come
-/// and go.
 pub fn group_families<I, S>(groups: I) -> BTreeMap<String, usize>
 where
     I: IntoIterator<Item = S>,
@@ -1097,8 +831,6 @@ where
     resolved
 }
 
-/// The family for a group whose name points at `preferred`: that one when it
-/// is still free, else the free family farthest in hue from every taken one.
 fn assign_family(preferred: usize, taken: &[usize]) -> usize {
     if !taken.contains(&preferred) {
         return preferred;
@@ -1133,20 +865,15 @@ fn assign_family(preferred: usize, taken: &[usize]) -> usize {
             best = Some((family, spread));
         }
     }
-    // Every family is taken: the name's own keeps the choice deterministic.
     best.map_or(preferred, |(family, _)| family)
 }
 
-/// The family index a group NAME points at, before the per-spec pass in
-/// [`group_families`] spreads the declared names apart.
 pub fn group_family(group: &str) -> usize {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in group.bytes() {
         hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3); // the FNV-1a 64 prime
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    // SplitMix64 finalizer: without it, names that differ in one late byte
-    // land in neighbouring buckets.
     let mut mixed = hash;
     mixed ^= mixed >> 30;
     mixed = mixed.wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -1156,34 +883,17 @@ pub fn group_family(group: &str) -> usize {
     (mixed % GROUP_FAMILIES as u64) as usize
 }
 
-/// The border color for the `member`-th node of group `group`, on its own:
-/// the name-derived family, before any spec's collision pass. Painting uses
-/// [`group_families`] with [`group_family_color`], so one spec never gives
-/// two groups the same family.
 pub fn group_color(group: &str, member: usize) -> Color {
     group_family_color(group_family(group), member)
 }
 
-/// One case-wide group hue assignment, shared by every diagram of a canvas.
-///
-/// The wheel is resolved ONCE per canvas over the union of every diagram's
-/// group names, then handed to each diagram's paint. A group tag that appears
-/// in two diagrams therefore keeps one hue in both. The round-12 defect this
-/// fixes: `worker-plane` rendered green in v1 and orange in v2 because the
-/// wheel was resolved per view.
 #[derive(Debug, Clone, Default)]
 pub struct GroupPalette {
-    /// Group name -> wheel family, resolved over the whole canvas.
     pub families: BTreeMap<String, usize>,
-    /// Members of each group already painted by earlier diagrams of the same
-    /// canvas, so a group's shades continue across sections.
     base: BTreeMap<String, usize>,
 }
 
 impl GroupPalette {
-    /// The palette for a whole spec: the union of every diagram's group
-    /// names, assigned to the wheel once. A single-graph spec resolves to
-    /// exactly [`group_families`] over its own names.
     pub fn for_spec(spec: &Spec) -> Self {
         let families = group_families(
             spec.graphs()
@@ -1196,8 +906,6 @@ impl GroupPalette {
         }
     }
 
-    /// The wheel family of `group`, or its name-derived one when the group is
-    /// not in this canvas (it cannot happen for a validated spec).
     pub fn family(&self, group: &str) -> usize {
         self.families
             .get(group)
@@ -1205,13 +913,10 @@ impl GroupPalette {
             .unwrap_or_else(|| group_family(group))
     }
 
-    /// How many members of `group` earlier diagrams already painted.
     pub fn member_base(&self, group: &str) -> usize {
         self.base.get(group).copied().unwrap_or(0)
     }
 
-    /// Continues the canvas after one diagram was painted: the next diagram's
-    /// first member of a group takes the next shade.
     pub fn extend(&mut self, graph: &Spec) {
         for node in &graph.nodes {
             if let Some(group) = node.group.as_deref() {
@@ -1221,33 +926,21 @@ impl GroupPalette {
     }
 }
 
-/// Which end of a route decides its dots' hue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DotEnd {
     Source,
     Destination,
 }
 
-/// The dot hue assignment for one graph, plus the conflict counts that chose
-/// it, so `--check` can prove the choice was measured.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DotHuePlan {
-    /// One choice per animated route, in draw order.
     pub ends: Vec<DotEnd>,
-    /// The hue each route's dots take. `None` keeps the accent: that end has
-    /// no node hue to inherit.
     pub colors: Vec<Option<Color>>,
-    /// Route pairs whose dots share one hue under the chosen plan.
     pub conflicts: usize,
-    /// The same count if every route took its source node's hue.
     pub source_conflicts: usize,
-    /// The same count if every route took its destination node's hue.
     pub destination_conflicts: usize,
 }
 
-/// Counts route pairs that share a dot hue. Two routes with no hue (accent
-/// fallback) do not collide: the accent is chrome, not a claim about a
-/// relation.
 fn count_conflicts(colors: &[Option<Color>]) -> usize {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for color in colors.iter().flatten() {
@@ -1259,20 +952,6 @@ fn count_conflicts(colors: &[Option<Color>]) -> usize {
         .sum()
 }
 
-/// Assigns every animated route the hue of its source or its destination
-/// node, whichever end leaves fewer routes sharing one dot hue.
-///
-/// The choice is made per GRAPH (one diagram, or a single-graph spec), so
-/// the conflict count sees every route in that graph:
-///
-/// 1. Score both whole-graph policies — every route by source, every route by
-///    destination — and start from the cheaper one (ties keep the source).
-/// 2. Flip any route whose hue another route already uses, when its other end
-///    is free. A fan-out from one source therefore ends up colored by its
-///    destinations, and a convergence by its source.
-///
-/// Deterministic: routes are visited in draw order and the counts are
-/// recomputed after every flip.
 pub fn dot_hue_plan(ends: &[(Option<Color>, Option<Color>)]) -> DotHuePlan {
     let by_source: Vec<Option<Color>> = ends.iter().map(|(src, _)| *src).collect();
     let by_destination: Vec<Option<Color>> = ends.iter().map(|(_, dst)| *dst).collect();
@@ -1333,11 +1012,6 @@ pub fn dot_hue_plan(ends: &[(Option<Color>, Option<Color>)]) -> DotHuePlan {
     }
 }
 
-/// Paints every node by its layer. Layers are read from the layout itself:
-/// nodes that sit on the same axis position belong to the same layer, so
-/// this works for explicit `layers` and for Sugiyama output alike. A node
-/// that names a `group` takes that group's color family instead, whatever
-/// layer it sits on.
 fn paint_nodes(
     flow: &mut Graph,
     spec: &Spec,
@@ -1364,18 +1038,12 @@ fn paint_nodes(
         }
     }
 
-    // Grouped nodes: one family per group NAME, assigned once for the whole
-    // canvas, then a shade per member. The family never moves — not when the
-    // spec declares groups in another order, and not when another diagram of
-    // the same canvas carries a different group set.
     let mut members: HashMap<&str, usize> = HashMap::new();
     let mut grouped: HashMap<&str, (&str, usize)> = HashMap::new();
     for node in &spec.nodes {
         let Some(group) = node.group.as_deref() else {
             continue;
         };
-        // Members continue across the canvas, so a group's shades read the
-        // same way in every section.
         let member = members
             .entry(group)
             .or_insert_with(|| palette.member_base(group));
@@ -1402,161 +1070,76 @@ fn paint_nodes(
     Ok(colors)
 }
 
-/// Handles are drag targets, not decoration. Drawing each one as the
-/// border glyph it replaces keeps node boxes unbroken and removes the ring
-/// of `●` that the library paints by default.
 fn border_handle_style() -> HandleStyle {
-    // Some(default) suppresses the handle's accent fallback while preserving
-    // the border cell's existing foreground, including selection styling.
     HandleStyle::directional('─', '│', '─', '│').with_char_style(Style::default())
 }
 
-/// Build a laid-out, themed [`Graph`] from a validated spec.
 pub fn build_flow(spec: &Spec) -> Result<Graph> {
     build_flow_with_report(spec).map(|(flow, _)| flow)
 }
 
-/// What `--check` can report without a terminal: the graph's size in
-/// cells, how much two edges share or cross, and how the labels, groups,
-/// and trunks came out.
 #[derive(Debug, Clone, Default)]
 pub struct Report {
     pub nodes: usize,
     pub edges: usize,
-    /// Every drawn route: spec edges plus trunk corridors and spurs.
     pub routes: usize,
     pub extent: (i32, i32),
     pub shared_run: usize,
-    /// Cells where two routes cross at right angles. Each independent
-    /// crossing is one bridge cell, drawn as `⌒` so it never reads as a
-    /// junction.
     pub crossings: usize,
-    /// Of those bridges, the ones drawn one cell against a bend of either
-    /// route: a reader can misread that contact as a join.
     pub touching_bends: usize,
     pub labels_skipped: usize,
-    /// Labels placed out of the labels the spec asked for.
     pub labels_placed: usize,
     pub labels_total: usize,
-    /// Placed labels that still sit on a drawn route cell: 0 when correct.
     pub labels_on_route: usize,
-    /// Placed labels another route is at least as close to as its own,
-    /// measured over the WHOLE word: every character must sit within the
-    /// reading reach of its own run, and no foreign route may come as close
-    /// to the text as that run does. Reserved gutter bands make this 0 by
-    /// construction; a non-zero count is a label whose owner a reader must
-    /// guess.
     pub labels_ambiguous: usize,
-    /// Placed labels tied to their route by a short leader tick because no
-    /// cell beside the run could hold the text unambiguously.
     pub labels_leadered: usize,
-    /// `(route id, label)` for every placed label with no certain owner.
     pub ambiguous_labels: Vec<(String, String)>,
-    /// Route cells that run inside the margin of a node box that is neither
-    /// their source nor their destination: the round-13 "false relation"
-    /// defect. Zero is the contract.
     pub passes_near_unrelated_node: usize,
-    /// Route cells running ALONG an enclosure boundary. A relation may enter
-    /// the box perpendicularly; it may not travel on its edge.
     pub enclosure_crossings: usize,
-    /// Routes that enter or leave an enclosure: a normal relation between an
-    /// outside element and a nested cell.
     pub enclosure_entrances: usize,
-    /// One entry per `(route, unrelated node)` pair behind that count, so
-    /// `--check` can name the relation instead of only counting it.
     pub near_misses: Vec<router::NearMiss>,
-    /// `(edge id, label)` for every dropped label.
     pub skipped_labels: Vec<(String, String)>,
-    /// Node groups in declaration order, with their member counts. A group
-    /// is a logical tag: it orders sibling blocks and picks a hue family,
-    /// and nothing is drawn around its members.
     pub groups: Vec<(String, usize)>,
-    /// Nodes the spec pinned to a declared rank through `layers`.
     pub pinned: usize,
-    /// Edges whose declared `minlen` the pins cannot honor. Every entry is
-    /// reported, so a pin is never silently overruled.
     pub pins: Vec<layout::PinConflict>,
     pub trunks: Vec<TrunkReport>,
-    /// How many junction cells the plan draws.
     pub junctions: usize,
-    /// Animated routes whose drawable dot span is too short to show motion
-    /// (fewer than [`MIN_DOT_CELLS`]). They are reported instead of being
-    /// animated ambiguously, and `--check` names each one.
     pub short_routes: Vec<ShortRoute>,
-    /// One entry per diagram of a canvas, in draw order: the section's title,
-    /// description, own extent, and where it sits on the canvas. Empty for
-    /// the single-graph form, which draws no section heading.
     pub sections: Vec<SectionReport>,
-    /// How the dots took their hues: by source end or destination end, and
-    /// how many routes share one hue under that choice.
     pub dot_hues: DotHueStats,
 }
 
-/// One diagram of a multi-diagram canvas, as drawn and as `--check` reports
-/// it. The draw path also reads it: the title and description are painted
-/// above the section in world coordinates, so they pan and zoom with it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SectionReport {
-    /// The diagram's `id` from the spec.
     pub diagram: String,
-    /// The section heading.
     pub title: String,
-    /// The description under the heading, wrapped onto consecutive rows so a
-    /// section can explain itself in more than one short line.
     pub description: Option<String>,
-    /// The description wrapped to the section's width, one row per line.
     pub description_lines: Vec<String>,
-    /// The diagram's own drawing extent, in cells (width, height).
     pub extent: (i32, i32),
-    /// Where the diagram's top-left corner sits on the canvas.
     pub origin: (i32, i32),
-    /// World position of the title line.
     pub header: (i32, i32),
-    /// World row of the separator rule above the section, when it has one.
-    /// The first section starts the canvas, so it needs none.
     pub rule: Option<i32>,
-    /// Width of the section band: the widest of its title, description, and
-    /// drawing, so the rule covers what it separates.
     pub width: i32,
-    /// Every divider spans the widest band on the canvas, so all rules are
-    /// the same length.
     pub rule_width: i32,
-    /// World rects `(x, y, w, h)` of this diagram's enclosures: one box per
-    /// contiguous group of nested cells. Routes are measured against these,
-    /// but they are report geometry: nothing is painted at them.
     pub frames: Vec<(i32, i32, i32, i32)>,
-    /// One entry per enclosure: the node ids it wraps (namespaced).
     pub enclosures: Vec<Vec<String>>,
-    /// Container boxes for this section: the container label, then each
-    /// member's namespaced id and its rendered label text. The label is what
-    /// lets the draw pass find the node's box on screen, so the container is
-    /// drawn where the node actually landed instead of where the world-space
-    /// geometry says it should be.
     pub containers: Vec<(String, Vec<(String, String)>)>,
-    /// World ids of nodes drawn with a double border (the zoom parents).
     pub focus: Vec<String>,
     pub nodes: usize,
     pub edges: usize,
     pub routes: usize,
 }
 
-/// The dot hue policy one graph used, and the conflict counts that chose it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DotHueStats {
-    /// Routes whose dots took their source node's hue.
     pub by_source: usize,
-    /// Routes whose dots took their destination node's hue.
     pub by_destination: usize,
-    /// Route pairs that still share one dot hue.
     pub conflicts: usize,
-    /// The pairs the source end would have shared.
     pub source_conflicts: usize,
-    /// The pairs the destination end would have shared.
     pub destination_conflicts: usize,
 }
 
 impl DotHueStats {
-    /// Folds another graph's counts into a running canvas total.
     pub fn add(&mut self, other: &DotHueStats) {
         self.by_source += other.by_source;
         self.by_destination += other.by_destination;
@@ -1566,7 +1149,6 @@ impl DotHueStats {
     }
 }
 
-/// One graph's plan as a [`DotHueStats`].
 fn hue_stats(plan: &DotHuePlan) -> DotHueStats {
     DotHueStats {
         by_source: plan
@@ -1585,38 +1167,23 @@ fn hue_stats(plan: &DotHuePlan) -> DotHueStats {
     }
 }
 
-/// One animated route that cannot show motion: it has fewer drawable dot
-/// cells than [`MIN_DOT_CELLS`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShortRoute {
-    /// Route id, as `--check` names it (`e<index>`).
     pub route: String,
     pub from: String,
     pub to: String,
-    /// Drawable dot cells, always below [`MIN_DOT_CELLS`].
     pub dot_cells: usize,
 }
 
-/// One trunk as `--check` reports it.
 #[derive(Debug, Clone, Default)]
 pub struct TrunkReport {
     pub id: String,
     pub from: String,
     pub to: String,
     pub branches: usize,
-    /// Junction cells the bus draws. Two or fewer branches share ONE split
-    /// point; more keep a tap per branch, so this is the honest count.
     pub junctions: usize,
 }
 
-/// Builds the graph and the routing report. Nodes are auto-sized from
-/// their labels, layered specs are placed by `layers` (Sugiyama
-/// otherwise), and every edge gets its own routed corridor.
-///
-/// A canvas spec builds every diagram as its own graph and stacks the graphs
-/// into ONE pannable canvas, one section per diagram, each with its title and
-/// description drawn above it. Group hues are resolved once for the whole
-/// canvas, so a shared group tag keeps one hue in every section.
 pub fn build_flow_with_report(spec: &Spec) -> Result<(Graph, Report)> {
     let palette = GroupPalette::for_spec(spec);
     if spec.is_canvas() {
@@ -1626,13 +1193,10 @@ pub fn build_flow_with_report(spec: &Spec) -> Result<(Graph, Report)> {
     Ok((flow, report))
 }
 
-/// Builds ONE graph: the single-graph form, or one diagram of a canvas. The
-/// palette is the canvas's case-wide group assignment.
 fn build_single(
     spec: &Spec,
     palette: &GroupPalette,
 ) -> Result<(Graph, Report, BTreeMap<String, Color>)> {
-    // id -> label: declared nodes first, then edge endpoints (label = id).
     let mut labels: BTreeMap<String, String> = BTreeMap::new();
     for node in &spec.nodes {
         labels.insert(
@@ -1646,16 +1210,12 @@ fn build_single(
         }
     }
 
-    // Every route the renderer draws, in draw order: the spec's edges, then
-    // each trunk's single corridor followed by its branch spurs.
     let routes_spec = routed_edges(spec);
 
     let mut nodes: Vec<Node<TextContent>> = labels
         .iter()
         .map(|(id, label)| {
             let mut node = Node::from_text(id.clone(), (0.0, 0.0), label.as_str());
-            // A fractional fit/pan can round a 3-cell box's centre handle
-            // onto its far corner. Four cells keep it inside the perimeter.
             node.width = node.width.max(4.0);
             node.height = node.height.max(4.0);
             node.content = node
@@ -1666,15 +1226,11 @@ fn build_single(
         })
         .collect();
 
-    // A node needs one border cell per route on its busiest side, plus the
-    // corners. Sizing for its degree keeps fan-out ports apart instead of
-    // stacking them in one column.
     let mut out_deg: BTreeMap<&str, usize> = BTreeMap::new();
     let mut in_deg: BTreeMap<&str, usize> = BTreeMap::new();
     let mut spur_deg: BTreeMap<&str, usize> = BTreeMap::new();
     for route in &routes_spec {
         if matches!(route.role, router::Role::Spur { .. }) {
-            // A spur enters its branch across the flow, on its own port.
             *spur_deg.entry(route.to.as_str()).or_insert(0) += 1;
             continue;
         }
@@ -1701,13 +1257,7 @@ fn build_single(
         }
     }
 
-    // The engine places every spec, auto or pinned. `layers` pins ranks;
-    // within a rank the barycenter pass still chooses the order.
     let pins = rank_pins(&nodes, spec);
-    // Structural specs (groups, minlen gaps, partial pins) go through the
-    // engine; a fully pinned grid with none of those keeps its declared grid.
-    // A `label_slot` also needs the engine, because the gutter band it
-    // reserves is chosen from the engine's own label placement.
     let structured = !spec.groups().is_empty()
         || spec.edges.iter().any(|edge| edge.minlen() > 1)
         || spec.edges.iter().any(|edge| edge.wants_label_slot())
@@ -1736,8 +1286,6 @@ fn build_single(
         .collect();
 
     let mut flow = Flow::with_graph(nodes, edges)?;
-    // Same-layer, return and self edges can use the other pair of sides.
-    // Size those borders too, then place again so enlarged boxes never overlap.
     let boxes = node_boxes(&flow, spec);
     let axis = match spec.direction {
         Direction::TopToBottom => router::FlowAxis::TopToBottom,
@@ -1748,8 +1296,6 @@ fn build_single(
         let src = boxes.iter().find(|n| n.id == route.from).expect("source");
         let tgt = boxes.iter().find(|n| n.id == route.to).expect("target");
         if matches!(route.role, router::Role::Spur { .. }) {
-            // A spur may enter any side of its branch: size all four, so its
-            // port always has a cell.
             for side in [
                 router::Side::Top,
                 router::Side::Bottom,
@@ -1792,8 +1338,6 @@ fn build_single(
     flow = flow.with_theme(spec.theme());
     let colors = paint_nodes(&mut flow, spec, palette)?;
 
-    // Route every edge on the character grid, then hand each plan to its
-    // edge content by id.
     let boxes = node_boxes(&flow, spec);
     let index_of = |id: &str| boxes.iter().position(|b| b.id == id).unwrap_or(0);
     let edge_specs: Vec<router::EdgeSpec> = routes_spec
@@ -1803,9 +1347,6 @@ fn build_single(
             from: index_of(&route.from),
             to: index_of(&route.to),
             label: route.label.clone(),
-            // A `label_slot` label is placed by the layout as a horizontal
-            // gutter band beside the run; the router reserves those cells so
-            // no other route may cross the text.
             label_slot: gutter_label(index, route, &label_anchors),
             role: route.role,
         })
@@ -1837,10 +1378,6 @@ fn build_single(
             content.set_route(route.clone());
         }
     }
-    // Dots inherit a node hue, chosen per graph: the end that leaves fewer
-    // routes sharing one dot hue (a fan-out colors by destination, a
-    // convergence by source). A route whose ends carry no hue keeps the
-    // accent.
     let hue_routes: Vec<usize> = routes_spec
         .iter()
         .enumerate()
@@ -1921,8 +1458,6 @@ fn build_single(
             })
             .collect(),
         junctions: plan.junctions.len(),
-        // A route whose dot span is shorter than the minimum cannot show
-        // motion: name it instead of animating it ambiguously.
         short_routes: routes_spec
             .iter()
             .enumerate()
@@ -1943,10 +1478,6 @@ fn build_single(
     Ok((flow, report, colors))
 }
 
-/// The outer cell bounds of one built graph: its node boxes plus every drawn
-/// route cell (line points, dot cells, label anchors). Section bands and the
-/// canvas extent come from here, so a section never clips its own drawing.
-/// Returns `(min_x, min_y, max_x, max_y)`, the far edges exclusive.
 fn graph_bounds(flow: &Graph) -> (f64, f64, f64, f64) {
     let mut bounds: Option<(f64, f64, f64, f64)> = None;
     let mut grow = |x0: f64, y0: f64, x1: f64, y1: f64| {
@@ -1966,16 +1497,12 @@ fn graph_bounds(flow: &Graph) -> (f64, f64, f64, f64) {
     }
     for edge in flow.edges() {
         if let Some((x0, y0, x1, y1)) = edge.content.planned().and_then(|route| route.bounds()) {
-            // The far cell is drawn, so the exclusive edge is one past it.
             grow(x0, y0, x1 + 1.0, y1 + 1.0);
         }
     }
     bounds.unwrap_or((0.0, 0.0, 0.0, 0.0))
 }
 
-/// The extent of a whole canvas: the widest section band and the bottom of the
-/// last one. Section bands include their heading rows, so a long title counts
-/// the same way a wide drawing does.
 pub fn sections_extent(sections: &[SectionReport]) -> (i32, i32) {
     let width = sections
         .iter()
@@ -1990,10 +1517,6 @@ pub fn sections_extent(sections: &[SectionReport]) -> (i32, i32) {
     (width, height)
 }
 
-/// The whole drawing's extent in cells, as `(width, height)`, measured from
-/// the node boxes and drawn routes. A pane too small for the canvas reports
-/// this size and keeps pan/zoom working at 100%, instead of shrinking labels
-/// to fit.
 pub fn graph_extent(flow: &Graph) -> (i32, i32) {
     let (min_x, min_y, max_x, max_y) = graph_bounds(flow);
     let width = (max_x - min_x).ceil() as i32;
@@ -2001,18 +1524,6 @@ pub fn graph_extent(flow: &Graph) -> (i32, i32) {
     (width.max(1), height.max(1))
 }
 
-/// Stacks a canvas's diagrams into one graph.
-///
-/// Each diagram keeps its own engine layout and its own routing, then shifts
-/// into its section: a title row, the description row, one blank row, and the
-/// drawing. Sections are separated by a blank row and a rule, so no route can
-/// read as connecting two diagrams, and one viewport pans the whole canvas.
-/// The rects this section's enclosure groups cover, from the LIVE node
-/// positions. Two cells of clearance keep the rect a frame AROUND the
-/// contents instead of a line flush against a border.
-///
-/// Report geometry only, like [`SectionReport::frames`]: no boundary is
-/// painted from it. A container box is what draws containment on screen.
 pub fn enclosure_rects(flow: &Graph, groups: &[Vec<String>]) -> Vec<(i32, i32, i32, i32)> {
     groups
         .iter()
@@ -2035,16 +1546,7 @@ pub fn enclosure_rects(flow: &Graph, groups: &[Vec<String>]) -> Vec<(i32, i32, i
         .collect()
 }
 
-/// A node's drawn rectangle `(x, y, w, h)` in its own cell space.
-///
-/// rataflow's `Node::position` is the node's CENTRE, not its top-left corner
-/// (`top_left = position - (width/2, height/2)`), so every caller that needs
-/// the border cells — enclosures, double borders — must convert. Treating it
-/// as a corner shifted a box up and left by half its size.
 fn node_rect(node: &Node<TextContent>) -> (i32, i32, i32, i32) {
-    // `bounds()` is the rect the renderer uses: position plus the node's own
-    // origin offset. Hand-rolling `position - size/2` assumed a centre origin
-    // and drifted half a box away from the drawn border.
     let rect = node.bounds();
     (
         rect.position.x.round() as i32,
@@ -2054,12 +1556,9 @@ fn node_rect(node: &Node<TextContent>) -> (i32, i32, i32, i32) {
     )
 }
 
-/// Width a section description wraps at, and how many rows it may take.
 const WRAP_WIDTH: usize = 96;
 const WRAP_MAX_LINES: usize = 3;
 
-/// Wraps `text` on word boundaries to at most `width` columns and at most
-/// `max_lines` rows; the last row is ellipsised when the text is longer.
 fn wrap_text(text: &str, width: usize, max_lines: usize) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     let mut current = String::new();
@@ -2105,15 +1604,8 @@ fn build_canvas(spec: &Spec, mut palette: GroupPalette) -> Result<(Graph, Report
         palette.extend(graph);
 
         let (min_x, min_y, max_x, max_y) = graph_bounds(&flow);
-        // The router's own extent covers label gutters that the geometry
-        // bounds miss, so the band takes the wider of the two.
         let base_width = ((max_x - min_x).ceil() as i32).max(report.extent.0 + 1);
         let base_height = ((max_y - min_y).ceil() as i32).max(report.extent.1 + 1);
-        // An enclosure wraps the nested cells only when the spec names
-        // them: actors and external systems stay outside the boundary. With
-        // no member list it wraps the whole band.
-        // One rect per declared group: several groups mean several boxes, so
-        // a service interleaved with externals still gets its own boundary.
         let mut groups: Vec<Vec<String>> = Vec::new();
         if !diagram.enclosure.is_empty() {
             groups.push(diagram.enclosure.clone());
@@ -2138,13 +1630,9 @@ fn build_canvas(spec: &Spec, mut palette: GroupPalette) -> Result<(Graph, Report
                 rect
             })
             .collect();
-        // One cell of clearance keeps routes, labels, and dots off the
-        // enclosure line; a member-based box needs it only around its own rect.
         let pad = i32::from(
             diagram.enclosed || !group_rects.is_empty() || !diagram.containers.is_empty(),
         );
-        // An enclosed diagram spends two extra rows on the frame's top
-        // clearance, so the enclosure line lands below the description.
         let enclosure_rows = if diagram.enclosed || !group_rects.is_empty() {
             2
         } else {
@@ -2152,20 +1640,15 @@ fn build_canvas(spec: &Spec, mut palette: GroupPalette) -> Result<(Graph, Report
         };
         let width = base_width + pad * 2;
         let height = base_height + pad * 2 + enclosure_rows;
-        // Every section opens with a rule above its title - the first one
-        // too, so a canvas reads as evenly divided bands.
         let rule = Some(cursor + 1);
         let mut top = cursor + 2;
         let title_row = top;
-        // A description wraps onto as many rows as it needs (up to three), so a
-        // section can say what it shows instead of being cut to one line.
         let description_lines: Vec<String> = diagram
             .description
             .as_deref()
             .map(|text| wrap_text(text, WRAP_WIDTH, WRAP_MAX_LINES))
             .unwrap_or_default();
         let description_rows = description_lines.len() as i32;
-        // One blank row keeps the heading off the top node border.
         top = title_row + 1 + description_rows + 1;
         top += enclosure_rows;
         let section_width = width
@@ -2182,8 +1665,6 @@ fn build_canvas(spec: &Spec, mut palette: GroupPalette) -> Result<(Graph, Report
         let dy = top as f64 - min_y + pad as f64;
         for node in flow.nodes() {
             let mut node = node.clone();
-            // Diagram ids are their own namespace: two diagrams may both
-            // declare `api`, and they are two different boxes.
             node.id = format!("{}:{}", diagram.id, node.id);
             node.position = Position::new(node.position.x + dx, node.position.y + dy);
             nodes.push(node);
@@ -2197,10 +1678,6 @@ fn build_canvas(spec: &Spec, mut palette: GroupPalette) -> Result<(Graph, Report
             edges.push(edge);
         }
 
-        // The whole-band form has no member list; it names every node of the
-        // section, so the rect is derived exactly like a member group.
-        // Frames are resolved HERE, in the same pass that translates the
-        // nodes, so the rect and the drawing share one coordinate space.
         let ns = |id: &str| format!("{}:{}", diagram.id, id);
         let enclosures: Vec<Vec<String>> = if group_rects.is_empty() {
             if diagram.enclosed {
@@ -2242,7 +1719,6 @@ fn build_canvas(spec: &Spec, mut palette: GroupPalette) -> Result<(Graph, Report
             header: (0, title_row),
             rule,
             width: section_width,
-            // Filled in after the loop: every rule spans the widest band.
             rule_width: 0,
             frames: frames.clone(),
             enclosures,
@@ -2318,8 +1794,6 @@ fn build_canvas(spec: &Spec, mut palette: GroupPalette) -> Result<(Graph, Report
                 .skipped_labels
                 .push((format!("{}:{edge}", diagram.id), label.clone()));
         }
-        // A route may sit inside the enclosure rect or outside it, never on
-        // the boundary line: count any route cell that lands on the perimeter.
         for &(fx, fy, fw, fh) in &frames {
             let (x0, y0) = (fx, fy);
             let (x1, y1) = (fx + fw - 1, fy + fh - 1);
@@ -2341,10 +1815,6 @@ fn build_canvas(spec: &Spec, mut palette: GroupPalette) -> Result<(Graph, Report
                 if touches {
                     total.enclosure_entrances += 1;
                 }
-                // A perpendicular entry touches the boundary for one cell:
-                // that is how a relation joins the nested box. A route that
-                // runs ALONG the boundary is the defect - two consecutive
-                // cells on the same boundary row or column.
                 for pair in cells.windows(2) {
                     let ((ax, ay), (bx, by)) = (pair[0], pair[1]);
                     let along_row = ay == by && on_boundary(ax, ay) && on_boundary(bx, by);
@@ -2359,8 +1829,6 @@ fn build_canvas(spec: &Spec, mut palette: GroupPalette) -> Result<(Graph, Report
         cursor = top + height;
     }
 
-    // One divider length for the whole canvas: the widest band wins, so no
-    // rule reads as a different kind of separator.
     let rule_width = sections.iter().map(|s| s.width).max().unwrap_or(0);
     for section in &mut sections {
         section.rule_width = rule_width;
@@ -2373,13 +1841,10 @@ fn build_canvas(spec: &Spec, mut palette: GroupPalette) -> Result<(Graph, Report
     Ok((canvas, total))
 }
 
-/// One route the build hands to the router.
 struct RoutedEdge {
     from: String,
     to: String,
     label: Option<String>,
-    /// True when the spec asked for a horizontal gutter band for this
-    /// label (`label_slot`).
     label_slot: bool,
     dots: DotMode,
     dashed: bool,
@@ -2388,15 +1853,11 @@ struct RoutedEdge {
 }
 
 impl RoutedEdge {
-    /// True when this route draws live dots: it has a timing and its dots are
-    /// not switched off. A trunk corridor and its spurs are always static.
     fn animated(&self) -> bool {
         !matches!(self.timing, Timing::Static) && self.dots != DotMode::None
     }
 }
 
-/// Expands the spec into drawable routes: the plain edges, then one corridor
-/// plus one spur per branch for every trunk.
 fn routed_edges(spec: &Spec) -> Vec<RoutedEdge> {
     let mut out: Vec<RoutedEdge> = spec
         .edges
@@ -2439,8 +1900,6 @@ fn routed_edges(spec: &Spec) -> Vec<RoutedEdge> {
     out
 }
 
-/// Node geometry in cell units, plus the declared layer (0 when the spec
-/// has no explicit layers).
 fn node_boxes(flow: &Graph, spec: &Spec) -> Vec<router::NodeBox> {
     let mut layer_of: BTreeMap<&str, usize> = BTreeMap::new();
     for (index, layer) in spec.layers.iter().enumerate() {
@@ -2520,10 +1979,6 @@ fn route_from(planned: &router::Planned) -> Route {
     .with_detached_src(planned.detached_src)
 }
 
-/// Position nodes by the spec's `layers` as an explicit grid: each inner
-/// array is one layer in declared order, columns are shared across layers,
-/// and `""` reserves a slot. This is the round-05 path for a spec that pins
-/// every node and asks for nothing structural — a grid is what it declared.
 fn place_by_layers(mut nodes: Vec<Node<TextContent>>, spec: &Spec) -> Vec<Node<TextContent>> {
     let max_h = nodes.iter().map(|n| n.height).fold(0.0_f64, f64::max);
     let margin = 1.0;
@@ -2625,11 +2080,6 @@ fn place_by_layers(mut nodes: Vec<Node<TextContent>>, spec: &Spec) -> Vec<Node<T
     nodes
 }
 
-/// Places nodes: the engine for anything structural, the round-05 grid for a
-/// Places nodes: the engine for anything structural, the round-05 grid for a
-/// spec that pins every node and declares no group or `minlen`. Returns the
-/// label anchors the engine reserved, keyed by route index, so a
-/// `label_slot` label can hand its gutter band to the router.
 fn place_nodes(
     nodes: Vec<Node<TextContent>>,
     spec: &Spec,
@@ -2644,12 +2094,8 @@ fn place_nodes(
     }
 }
 
-/// The label anchor cells the layout reserved, keyed by route index.
 type LabelAnchors = BTreeMap<usize, (i32, i32)>;
 
-/// The label slot the layout reserved for one route, when its spec edge asked
-/// for a gutter band. `None` keeps today's behavior: the router finds the
-/// label a cell itself.
 fn gutter_label(
     index: usize,
     route: &RoutedEdge,
@@ -2666,15 +2112,12 @@ fn gutter_label(
     })
 }
 
-/// Declared rank per node, from the spec's `layers`. A node the spec does
-/// not name is left free, so it ranks around the pins instead of being
-/// dragged to one.
 fn rank_pins(nodes: &[Node<TextContent>], spec: &Spec) -> Vec<Option<usize>> {
     let mut pins = vec![None; nodes.len()];
     for (rank_index, layer) in spec.layers.iter().enumerate() {
         for id in layer {
             if id.is_empty() {
-                continue; // "" reserves a slot without pinning a node
+                continue;
             }
             if let Some(index) = nodes.iter().position(|node| node.id == *id) {
                 pins[index] = Some(rank_index);
@@ -2684,9 +2127,6 @@ fn rank_pins(nodes: &[Node<TextContent>], spec: &Spec) -> Vec<Option<usize>> {
     pins
 }
 
-/// Places every node with the layout engine: ranks from `minlen` and the
-/// pins, order from the barycenter sweep, then coordinates. Returns the label
-/// anchors the engine reserved, per route index.
 fn place_with_engine(
     mut nodes: Vec<Node<TextContent>>,
     spec: &Spec,
@@ -2709,8 +2149,6 @@ fn place_with_engine(
                 .map(|group| group.to_string()),
         })
         .collect();
-    // Every drawn route ranks: the spec's edges carry their `minlen`, a
-    // trunk's bus and spurs need the default one gap.
     let routes = routed_edges(spec);
     let layout_edges: Vec<layout::LayoutEdge> = routes
         .iter()
@@ -2755,31 +2193,18 @@ fn place_with_engine(
     (nodes, placement.labels)
 }
 
-/// Rows the viewer reserves above the canvas for its header line.
 pub const HEADER_HEIGHT: u16 = 1;
 
-/// The zoom every capture proves: the fit is pinned at 100%, so a node box
-/// is never shrunk under its own label.
 pub const ZOOM_LABEL: &str = "zoom: 1.00 natural";
 
-/// The one-line viewport proof: the drawing area the app measured for
-/// itself, chrome already removed, plus the fixed zoom.
 pub fn viewport_line(cols: u16, rows: u16) -> String {
     format!("viewport: {cols}x{rows} {ZOOM_LABEL}")
 }
 
-/// The same line when no terminal can be measured (`--check`).
 pub fn viewport_unknown() -> String {
     format!("viewport: unknown {ZOOM_LABEL}")
 }
 
-/// Puts the canvas's first cell — world `(0, 0)`, where the first section's
-/// title sits — at the top-left of the visible area, but only when the drawing
-/// does not fit: a canvas too large for the pane then opens in reading order
-/// instead of at its center, where no heading is visible.
-///
-/// Call it after a draw: the measurement needs the mapping the draw applied.
-/// Returns true when it panned.
 pub fn anchor_origin(flow: &mut Graph) -> bool {
     let (span_x, span_y) = graph_extent(flow);
     let canvas = flow.canvas_size();
@@ -2787,7 +2212,6 @@ pub fn anchor_origin(flow: &mut Graph) -> bool {
         return false;
     }
     let (x, y) = flow.world_to_terminal(Position::new(0.0, 0.0));
-    // The canvas area starts below the header row, at column 0.
     let dx = -f64::from(x);
     let dy = f64::from(HEADER_HEIGHT as i32 - y);
     if dx == 0.0 && dy == 0.0 {
@@ -2797,9 +2221,6 @@ pub fn anchor_origin(flow: &mut Graph) -> bool {
     true
 }
 
-/// Fits the graph at exactly 100%. Zooming below 1 shrinks a box under its
-/// label width and truncates the text, which is worse than letting the human
-/// pan; an overflowing graph gets a badge instead.
 pub fn fit_natural(flow: &mut Graph) {
     flow.request_fit_view_with_options(FitViewOptions {
         min_zoom: Some(1.0),
@@ -2808,36 +2229,18 @@ pub fn fit_natural(flow: &mut Graph) {
     });
 }
 
-/// How many dots the routes draw, and whether any frame breaks a dot rule.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DotStats {
-    /// Routes that keep exactly one dot live (`dots: 1`) and are long enough
-    /// to animate.
     pub single: usize,
-    /// Routes that draw periodic dots (the default for `flow`) and are long
-    /// enough to animate.
     pub periodic: usize,
-    /// Routes that broke a rule at least once: not exactly one dot on a
-    /// single-dot route, a dot on a corner, junction, crossing, port, or
-    /// arrowhead cell, or a dot that does not start at the arrow's origin.
     pub violations: usize,
-    /// Animated routes running at a constant rate.
     pub constant: usize,
-    /// The rate those routes share, in cells per animation step.
     pub constant_rate: f64,
-    /// Animated routes timed by the shared arrival time.
     pub same_arrival: usize,
-    /// The arrival time those routes share, in milliseconds.
     pub same_arrival_ms: u64,
-    /// Routes whose first dot cell is the first drawn cell after the source
-    /// port — including a route whose first drawn cell is a corner glyph.
     pub origins_ok: usize,
-    /// Animated routes the origin check looked at.
     pub origins_total: usize,
-    /// Same-arrival routes whose dot sits on its arrowhead cell on the final
-    /// step, with the head glyph still intact.
     pub arrivals_ok: usize,
-    /// Same-arrival routes the arrival check looked at.
     pub arrivals_total: usize,
 }
 
@@ -2859,37 +2262,22 @@ impl Default for DotStats {
     }
 }
 
-/// Counts dots over `frames` animation steps of the real draw path, at the
-/// fixed natural zoom. A dot is attributed to the route whose cells carry
-/// it, so a single-dot route that loses its dot to a bridge, or lands it on
-/// a forbidden cell, is reported instead of hidden.
-///
-/// The origin check is real, not decorative: a route whose first dot cell is
-/// not the first drawn cell after its source port is counted in
-/// [`DotStats::violations`] as well. A span shorter than [`MIN_DOT_CELLS`]
-/// cannot animate, so it is neither counted as a single-dot nor as a
-/// periodic route; [`Report::short_routes`] names it instead.
 pub fn dot_stats(flow: &mut Graph, extent: (i32, i32), frames: usize) -> DotStats {
     fit_natural(flow);
     let width = (extent.0 + 2).max(24) as u16;
     let height = (extent.1 + 2).max(12) as u16;
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("headless terminal");
-    // One warm-up draw: the pending fit is applied while rendering, and the
-    // world-to-terminal mapping is only final afterwards.
     terminal
         .draw(|frame| draw_frame(frame, flow, " ", false, &[]))
         .expect("headless draw");
 
     struct Info {
         single: bool,
-        /// Drawable dot cells, for the per-frame expected position.
         dot_len: usize,
         timing: Timing,
         cells: HashSet<(i32, i32)>,
         forbidden: HashSet<(i32, i32)>,
-        /// The arrowhead cell, where a same-arrival route must arrive.
         head: Option<(i32, i32)>,
-        /// The phase at which this route reaches its arrowhead.
         final_step: Option<usize>,
     }
 
@@ -2929,14 +2317,10 @@ pub fn dot_stats(flow: &mut Graph, extent: (i32, i32), frames: usize) -> DotStat
             .iter()
             .map(|&junction| terminal_cell(junction))
             .collect();
-        // The route's origin is where its dot must start, even when it is a
-        // corner glyph, so it is never a forbidden cell.
         let origin = route.origin_cell().map(terminal_cell);
         if let Some(origin) = origin {
             forbidden.remove(&origin);
         }
-        // Ports are ends, every other vertex is a corner, the last cell is
-        // the arrowhead.
         if let (Some(first), Some(last)) = (points.first(), points.last()) {
             forbidden.insert(*first);
             forbidden.insert(*last);
@@ -2956,10 +2340,6 @@ pub fn dot_stats(flow: &mut Graph, extent: (i32, i32), frames: usize) -> DotStat
         let dot_len = route.dot_cells.len();
         let animating = !matches!(timing, Timing::Static) && mode != DotMode::None;
         if animating && route.points.len() >= 2 {
-            // The origin is the first drawn cell after the source port: the
-            // very cell the dot train anchors on, measured through the same
-            // helper the renderer uses. A dot that starts anywhere else
-            // skips its own stem, so it is a violation.
             origins_total += 1;
             let origin = route.origin_cell();
             if origin.is_some() && route.dot_cells.first().copied() == origin {
@@ -2981,9 +2361,6 @@ pub fn dot_stats(flow: &mut Graph, extent: (i32, i32), frames: usize) -> DotStat
             }
         }
 
-        // A same-arrival route proves its arrival on the step where its dot
-        // index reaches the arrowhead cell: the dot is there, and the head
-        // glyph must still be drawn over it.
         let final_step = match timing {
             Timing::SameArrival { duration_ms } if animating && dot_len >= MIN_DOT_CELLS => {
                 let steps = (duration_ms / ANIMATION_STEP_MS).max(1) as usize;
@@ -3010,8 +2387,6 @@ pub fn dot_stats(flow: &mut Graph, extent: (i32, i32), frames: usize) -> DotStat
         }));
     }
 
-    // The arrival frames join the ordinary ones: a duration longer than the
-    // frame count still gets its final step drawn.
     let mut phases: Vec<usize> = (0..frames).collect();
     for step in final_phases {
         if step >= frames {
@@ -3054,8 +2429,6 @@ pub fn dot_stats(flow: &mut Graph, extent: (i32, i32), frames: usize) -> DotStat
             if !info.single {
                 continue;
             }
-            // On the step where the dot reaches the arrowhead cell the head
-            // glyph covers it, so no visible dot is the correct frame.
             let at_arrow =
                 dot_index(info.dot_len, info.timing, phase) == Some(info.dot_len.saturating_sub(1));
             let visible = hits.get(&edge).copied().unwrap_or(0);
@@ -3063,9 +2436,6 @@ pub fn dot_stats(flow: &mut Graph, extent: (i32, i32), frames: usize) -> DotStat
                 violations.insert(edge);
             }
         }
-        // Arrival proof at the render level: on the final step the route's
-        // arrowhead cell still carries its direction glyph (the dot sits
-        // under it, never erasing it).
         for (edge, info) in infos.iter().enumerate() {
             let Some(info) = info else {
                 continue;
@@ -3087,8 +2457,6 @@ pub fn dot_stats(flow: &mut Graph, extent: (i32, i32), frames: usize) -> DotStat
     }
     arrivals_ok = arrivals_ok.max(arrived.len());
 
-    // The shared pace actually in use: the value most routes agree on, so a
-    // stray override is visible in the summary.
     let most_common = |values: Vec<u64>, default: u64| {
         values
             .iter()
@@ -3119,23 +2487,14 @@ pub fn dot_stats(flow: &mut Graph, extent: (i32, i32), frames: usize) -> DotStat
     }
 }
 
-/// Draw one frame: a one-line header, then the graph on a plain canvas.
-/// The canvas is a flat fill of the theme background — no dot grid — and
-/// node boxes carry the same fill, so borders read as clean lines.
 pub fn draw(frame: &mut Frame, flow: &mut Graph, header: &str) {
     draw_frame(frame, flow, header, true, &[]);
 }
 
-/// Draw one frame of a multi-diagram canvas: the same canvas as [`draw`],
-/// plus each section's title, description, and separator rule painted in
-/// world coordinates, so the headings pan and zoom with their diagram.
 pub fn draw_canvas(frame: &mut Frame, flow: &mut Graph, header: &str, sections: &[SectionReport]) {
     draw_frame(frame, flow, header, true, sections);
 }
 
-/// Draw one frame without the interaction legend. The legend sits over the
-/// bottom-left of the canvas, so a headless measurement of dots must leave
-/// it out or it can hide the very dot it is counting.
 fn draw_frame(
     frame: &mut Frame,
     flow: &mut Graph,
@@ -3156,26 +2515,15 @@ fn draw_frame(
         .buffer_mut()
         .set_style(canvas, Style::default().bg(palette.canvas_bg));
     frame.render_widget(&mut *flow, canvas);
-    // Section headings belong to the canvas, not to the chrome: they are
-    // painted in world rows reserved above each diagram, so panning brings
-    // a section's title along with its drawing.
     draw_sections(frame, flow, canvas, sections);
     if controls {
         frame.render_widget(Controls::new(flow), canvas);
     }
-    // The minimap earns its corner only when the drawing does not fit the
-    // canvas. When everything fits at the capped zoom it only covers the
-    // bottom-right nodes. The fit is capped at 100% so labels never shrink;
-    // a canvas too large for the pane reports its extent and keeps pan/zoom.
-    // The canvas extent includes each section's heading band, so a long
-    // title counts as overflow exactly like a node does.
     let (span_x, span_y) = if sections.is_empty() {
         graph_extent(flow)
     } else {
         sections_extent(sections)
     };
-    // Containers paint LAST: a crossing arrowhead lands on the border row, so
-    // drawing the box before the flow lets the arrow split its label.
     if !sections.is_empty() {
         let palette = flow.theme.palette();
         for section in sections {
@@ -3187,9 +2535,6 @@ fn draw_frame(
     let overflows = span_x > canvas.width as i32 || span_y > canvas.height as i32;
     if overflows {
         frame.render_widget(MiniMap::new(flow), canvas);
-        // A single graph gets the hint badge in its corner. A multi-diagram
-        // canvas does not: the badge would cover the first section's
-        // description, and the header already reports the canvas extent.
         if sections.is_empty() {
             let hint = format!("canvas {span_x}x{span_y} at 100% · drag to pan");
             let width = hint.chars().count() as u16;
@@ -3206,9 +2551,6 @@ fn draw_frame(
     }
 }
 
-/// Paints each section's rule, title, and description at their world
-/// positions, clipped to the canvas. A heading that pans off the canvas is
-/// simply not drawn: the reader is looking at another part of the canvas.
 fn draw_sections(frame: &mut Frame, flow: &Graph, canvas: Rect, sections: &[SectionReport]) {
     let palette = flow.theme.palette();
     let background = Style::default().bg(palette.canvas_bg);
@@ -3252,13 +2594,6 @@ fn draw_sections(frame: &mut Frame, flow: &Graph, canvas: Rect, sections: &[Sect
     draw_double_borders(frame, flow, canvas, sections, palette.text);
 }
 
-/// Draws one container box: a double-bordered rectangle around the named
-/// members, with its label set into the top edge.
-///
-/// Two rules keep the box readable. The border is CONTINUOUS: where a route
-/// crosses it the cell becomes a crossing glyph, so neither the border nor the
-/// route reads as broken. The label goes on the longest stretch of the top edge
-/// that no route crosses, so an arrow can never split the word.
 fn draw_container(
     frame: &mut Frame,
     flow: &Graph,
@@ -3297,7 +2632,6 @@ fn draw_container(
                 | '\u{25b6}' | '\u{25c0}' | '\u{25b2}' | '\u{25bc}'
         )
     };
-    // Read a cell without writing it.
     let peek = |frame: &mut Frame, x: i32, y: i32| -> Option<char> {
         let (tx, ty) = flow.world_to_terminal(Position::new(x as f64, y as f64));
         if tx < canvas.x as i32
@@ -3329,14 +2663,10 @@ fn draw_container(
             .set_style(style);
     };
 
-    // Which top-edge cells carry a route? Recorded BEFORE the border is painted.
     let crossed_top: Vec<bool> = (bx0..=bx1)
         .map(|cx| peek(frame, cx, by0).map(is_route).unwrap_or(false))
         .collect();
 
-    // A route crossing the border leaves the route glyph and a GAP in the box -
-    // that reads as "a relation passes through here". Everywhere else the border
-    // is solid: a gap with no arrow under it is a defect, not a style.
     for (i, cx) in (bx0..=bx1).enumerate() {
         let crossed = crossed_top[i];
         if !crossed || cx == bx0 || cx == bx1 {
@@ -3370,7 +2700,6 @@ fn draw_container(
         }
     }
 
-    // Longest run of the top edge no route crosses -> the label fits there.
     let width = label.chars().count() as i32;
     if width + 4 < (bx1 - bx0) {
         let mut best = (bx0 + 1, 0i32);
@@ -3402,8 +2731,6 @@ fn draw_container(
     }
 }
 
-/// Repaints a zoom parent's border with double-line glyphs: the box a
-/// reader can zoom into wears a second ring.
 fn draw_double_borders(
     frame: &mut Frame,
     flow: &Graph,
@@ -3446,8 +2773,6 @@ fn draw_double_borders(
     }
 }
 
-/// Writes `text` at world cell `(x, y)`, clipped to the canvas. The theme
-/// background is painted under it so a heading never inherits a stale cell.
 fn put_world_text(
     frame: &mut Frame,
     flow: &Graph,
@@ -3551,8 +2876,6 @@ mod tests {
         assert!(!s.edges[1].wants_label_slot(), "absent is the default");
         assert!(!s.edges[2].wants_label_slot());
 
-        // A slot with nothing to place is refused instead of becoming a
-        // silent no-op field.
         let err = Spec::from_json(r#"{"edges":[{"from":"a","to":"b","label_slot":true}]}"#)
             .expect_err("a slot needs a label");
         let message = format!("{err:#}");
@@ -3566,8 +2889,6 @@ mod tests {
             r#"{"edges":[{"from":"a","to":"b","flow":true,"duration_ms":-200}]}"#,
             r#"{"edges":[{"from":"a","to":"b","flow":true,"duration_ms":600.5}]}"#,
             r#"{"edges":[{"from":"a","to":"b","flow":true,"duration_ms":"600"}]}"#,
-            // A numeric speed is the unsynchronized escape hatch, so it
-            // cannot be combined with a shared duration.
             r#"{"edges":[{"from":"a","to":"b","flow":0.5,"duration_ms":600}]}"#,
             r#"{"edges":[{"from":"a","to":"b","flow":false,"duration_ms":600}]}"#,
         ];
@@ -3608,7 +2929,6 @@ mod tests {
         assert_eq!(s.flow_count(), 3);
         assert_eq!(s.same_arrival_count(), 1);
         assert_eq!(DEFAULT_DURATION_MS, 2000);
-        // `same-arrival` without a duration uses the documented default.
         let s = spec(
             r#"{"edges":[{"from":"a","to":"b","flow":true,"timing":"same-arrival",
                           "duration_ms":null}]}"#,
@@ -3717,8 +3037,6 @@ mod tests {
         );
     }
 
-    /// Two named diagrams, each with a title and a description, sharing the
-    /// `worker-plane` group tag and one direction override.
     const TWO_DIAGRAMS: &str = r#"{
       "theme": "gruvbox",
       "direction": "tb",
@@ -3776,7 +3094,6 @@ mod tests {
             ThemeKind::Gruvbox,
             "a diagram inherits the canvas theme"
         );
-        // A dark canvas hands its theme down instead of defaulting.
         let dark = spec(
             r#"{"theme":"dark","diagrams":[{"id":"v","title":"t",
                  "edges":[{"from":"a","to":"b"}]}]}"#,
@@ -3784,7 +3101,6 @@ mod tests {
         assert_eq!(dark.theme, ThemeKind::Dark);
         assert_eq!(dark.diagrams[0].graph.theme, ThemeKind::Dark);
         assert_eq!(dark.diagrams[0].graph.direction, Direction::TopToBottom);
-        // One group tag is one concept: the counts add up across diagrams.
         assert_eq!(
             s.groups(),
             vec![("worker-plane".to_string(), 3), ("storage".to_string(), 1)]
@@ -3803,7 +3119,6 @@ mod tests {
 
     #[test]
     fn a_canvas_rejects_a_mixed_or_malformed_spec() {
-        // Both forms in one object leaves the renderer guessing.
         let err = Spec::from_json(
             r#"{"edges":[{"from":"a","to":"b"}],
                 "diagrams":[{"id":"v1","title":"t","edges":[{"from":"a","to":"b"}]}]}"#,
@@ -3811,7 +3126,6 @@ mod tests {
         .expect_err("edges and diagrams are exclusive");
         assert!(format!("{err:#}").contains("diagrams"), "got: {err:#}");
 
-        // Top-level graph fields belong inside a diagram.
         let err = Spec::from_json(
             r#"{"nodes":[{"id":"a"}],
                 "diagrams":[{"id":"v1","title":"t","edges":[{"from":"a","to":"b"}]}]}"#,
@@ -3823,18 +3137,13 @@ mod tests {
         assert!(format!("{err:#}").contains("diagram"), "got: {err:#}");
 
         let cases = [
-            // duplicate ids
             r#"{"diagrams":[{"id":"v","title":"a","edges":[{"from":"a","to":"b"}]},
                             {"id":"v","title":"b","edges":[{"from":"c","to":"d"}]}]}"#,
-            // no title
             r#"{"diagrams":[{"id":"v","title":" ","edges":[{"from":"a","to":"b"}]}]}"#,
-            // empty description
             r#"{"diagrams":[{"id":"v","title":"t","description":" ",
                              "edges":[{"from":"a","to":"b"}]}]}"#,
-            // a hard line break in the description is rejected; the renderer wraps
             r#"{"diagrams":[{"id":"v","title":"t","description":"one\ntwo",
                              "edges":[{"from":"a","to":"b"}]}]}"#,
-            // a diagram still needs an edge
             r#"{"diagrams":[{"id":"v","title":"t","edges":[]}]}"#,
         ];
         for json in cases {
@@ -3870,8 +3179,6 @@ mod tests {
 
     #[test]
     fn dots_take_the_end_with_the_fewer_hue_conflicts() {
-        // Fan-out from one source: coloring by source would put all three dots
-        // on one hue, so they take their destinations' hues instead.
         let fan_out = dot_hue_plan(&[
             (Some(HUE_A), Some(HUE_B)),
             (Some(HUE_A), Some(HUE_C)),
@@ -3890,7 +3197,6 @@ mod tests {
         );
         assert_eq!(fan_out.colors, vec![Some(HUE_B), Some(HUE_C), Some(HUE_D)]);
 
-        // Convergence on one destination: the source end wins.
         let convergence = dot_hue_plan(&[
             (Some(HUE_B), Some(HUE_A)),
             (Some(HUE_C), Some(HUE_A)),
@@ -3907,8 +3213,6 @@ mod tests {
 
     #[test]
     fn a_shared_dot_hue_is_repaired_to_a_free_one() {
-        // One hue each way: the plan starts from the source end and then moves
-        // the route whose hue is already taken onto its free destination hue.
         let plan = dot_hue_plan(&[
             (Some(HUE_A), Some(HUE_B)),
             (Some(HUE_A), Some(HUE_B)),

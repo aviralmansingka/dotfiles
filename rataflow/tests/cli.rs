@@ -1,6 +1,3 @@
-//! CLI behavior tests: `--check` validates a spec headlessly (no terminal)
-//! and `--help` prints usage. These run the real binary.
-
 use std::process::Command;
 
 fn write_spec(name: &str, body: &str) -> std::path::PathBuf {

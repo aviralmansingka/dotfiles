@@ -1,38 +1,10 @@
--- Neovim UI-and-bootstrap shape sweep (CI test-surface cluster 4, B-only).
---
--- Offline, headless, deterministic: every plugin spec is dofile'd as a plain
--- table under `nvim --headless -u NONE` and its opts keys are asserted
--- against the invariant list below. No plugin bootstrap, no network, no
--- live multiplexer, no GUI.
---
--- Regression classes this suite pins:
---   * treesitter.lua: the file's own `tbl_deep_extend` note — table opts
---     overwrite lists, so the second fragment's opts function extends the
---     first fragment's list. Before this suite, the effective merged
---     `ensure_installed` carried tsx/typescript twice (fixed alongside).
---   * config/lazy.lua: the bootstrap git-clone branch must never execute
---     offline, and `rocks.enabled == false` must hold (luarocks checkhealth
---     fix — no plugin uses luarocks, so checkhealth must not try to install
---     hererocks).
---   * config/keymaps.lua: exactly one insert-mode map exists.
---   * after/ftplugin/markdown.lua: the real FileType trigger sets tw=99,
---     colorcolumn=100, and no soft wrap (the save hook hard-wraps instead).
---   * luasnippets/groovy.lua: snippet trigger/table shape through stubbed
---     LuaSnip (no LuaSnip execution).
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
 local H = dofile(vim.fs.dirname(here) .. "/harness.lua")
 local root = H.setup()
 
--- A real config ships <config>/after as its own runtimepath entry (lazy.nvim
--- adds it); H.setup prepends only the config root. Without this entry,
--- `runtime!` never resolves after/ftplugin/*.lua under -u NONE, and the
--- markdown case silently passes only where a linked ~/.config/nvim supplies
--- its own after dir (the #238 false-green class).
 vim.opt.runtimepath:append(root .. "/after")
 
--- H.run with per-check wall-clock timing (ms) appended to the PASS line.
 local function run(name, fn)
   local t0 = os.clock()
   local ok, err = xpcall(fn, debug.traceback)
@@ -43,7 +15,6 @@ local function run(name, fn)
   print(string.format("PASS %s (%.1f ms)", name, (os.clock() - t0) * 1000))
 end
 
--- ── colorizer.lua ─────────────────────────────────────────────────────────
 run("colorizer shape", function()
   local spec = dofile(root .. "/lua/plugins/colorizer.lua")
   H.eq(spec.event, "BufReadPre", "colorizer loads before buffer read")
@@ -71,7 +42,6 @@ run("colorizer shape", function()
   H.eq(u.always_update, false, "swatches update only on change")
 end)
 
--- ── fidget.lua ────────────────────────────────────────────────────────────
 run("fidget shape", function()
   local spec = dofile(root .. "/lua/plugins/fidget.lua")[1]
   H.eq(spec.event, "LspAttach", "fidget loads on LspAttach")
@@ -112,7 +82,6 @@ run("fidget shape", function()
   H.eq(w.relative, "editor", "window is relative to the editor")
 end)
 
--- ── trouble.lua ───────────────────────────────────────────────────────────
 run("trouble shape", function()
   local spec = dofile(root .. "/lua/plugins/trouble.lua")[1]
   H.eq(spec.cmd, "Trouble", "trouble loads on the Trouble command")
@@ -153,8 +122,6 @@ run("trouble shape", function()
   H.eq(ind.top, "│ ", "indent guide: top")
   H.eq(ind.middle, "├╴", "indent guide: middle")
   H.eq(ind.last, "└╴", "indent guide: last")
-  -- Private-use glyphs stay pinned as UTF-8 byte escapes so no editor or
-  -- transport round trip can silently strip them.
   H.eq(ind.fold_open, "\xEF\x91\xBC ", "indent guide: fold open (U+F47C)")
   H.eq(ind.fold_closed, "\xEF\x91\xA0 ", "indent guide: fold closed (U+F460)")
   H.eq(ind.ws, "  ", "indent guide: whitespace")
@@ -163,21 +130,18 @@ run("trouble shape", function()
   H.truthy(o.icons.kinds.Class, "kind icons table is populated")
 end)
 
--- ── treesitter-context.lua ────────────────────────────────────────────────
 run("treesitter-context shape", function()
   local spec = dofile(root .. "/lua/plugins/treesitter-context.lua")
   H.eq(spec.event, "BufReadPost", "treesitter-context loads after buffer read")
   H.eq(spec.opts.max_lines, 3, "context shows at most 3 lines")
 end)
 
--- ── which-key.lua ─────────────────────────────────────────────────────────
 run("which-key shape", function()
   local spec = dofile(root .. "/lua/plugins/which-key.lua")
   H.eq(spec.opts.spec, { { "<leader>v", group = "vault" } },
     "which-key declares exactly the vault group")
 end)
 
--- ── snacks-picker.lua ─────────────────────────────────────────────────────
 run("snacks-picker shape", function()
   local spec = dofile(root .. "/lua/plugins/snacks-picker.lua")
   local p = spec.opts.picker
@@ -205,7 +169,6 @@ run("snacks-picker shape", function()
   H.eq(fp.desc, "Find Project", "the project key is documented")
 end)
 
--- ── extend-mini-files.lua ─────────────────────────────────────────────────
 run("extend-mini-files shape", function()
   local spec = dofile(root .. "/lua/plugins/extend-mini-files.lua")[1]
   H.eq(spec.opts.windows.width_preview, 60, "preview window is 60 wide")
@@ -215,7 +178,6 @@ run("extend-mini-files shape", function()
   H.truthy(type(key[2]) == "function", "the key has a handler")
 end)
 
--- ── toggleterm.lua (OPTS shape only; terminal key behavior is live-env) ───
 run("toggleterm opts shape", function()
   local spec = dofile(root .. "/lua/plugins/toggleterm.lua")[1]
   local w = spec.opts.terminal.win
@@ -235,16 +197,12 @@ run("toggleterm opts shape", function()
   H.eq(lhs, { "<C-]>:t", "gk:n", "gG:n" }, "terminal keys: <C-]> (t), gk, gG")
 end)
 
--- ── treesitter.lua: dedup tripwire across the two fragments ───────────────
 run("treesitter ensure_installed dedup", function()
   local frags = dofile(root .. "/lua/plugins/treesitter.lua")
   H.eq(#frags, 2, "treesitter.lua ships two fragments of the same plugin")
   for i = 1, 2 do
     H.eq(frags[i][1], "nvim-treesitter/nvim-treesitter", "fragment " .. i .. " targets treesitter")
   end
-  -- Simulate lazy.nvim's opts merge: the table opts deep-extend (overwriting
-  -- the list), then each function opts runs in order. This is the file's own
-  -- documented `tbl_deep_extend` list-overwrite behavior.
   local merged = vim.deepcopy(frags[1].opts)
   frags[2].opts({}, merged)
   H.eq(merged.ensure_installed,
@@ -257,7 +215,6 @@ run("treesitter ensure_installed dedup", function()
     seen[parser] = true
   end
   H.truthy(seen.tsx and seen.typescript, "tsx and typescript each install exactly once")
-  -- the base table itself must also be duplicate-free
   local base_seen = {}
   for _, parser in ipairs(frags[1].opts.ensure_installed) do
     H.truthy(not base_seen[parser], "base parser list has no duplicate: " .. parser)
@@ -265,7 +222,6 @@ run("treesitter ensure_installed dedup", function()
   end
 end)
 
--- ── gitsigns.lua: on_attach keymap table shape ────────────────────────────
 run("gitsigns on_attach shape", function()
   local spec = dofile(root .. "/lua/plugins/gitsigns.lua")[1]
   local signs = spec.opts.signs
@@ -276,7 +232,6 @@ run("gitsigns on_attach shape", function()
   H.eq(signs.changedelete.text, "┃", "changedelete sign is the thick bar")
   H.truthy(type(spec.opts.on_attach) == "function", "gitsigns has an on_attach function")
 
-  -- Stub the gitsigns module, record every keymap.set the real closure makes.
   local gs = setmetatable({}, { __index = function() return function() end end })
   package.preload["gitsigns"] = function() return gs end
   local recorded = {}
@@ -308,7 +263,6 @@ run("gitsigns on_attach shape", function()
     "inline preview desc is pinned")
 end)
 
--- ── config/keymaps.lua: exactly one insert-mode map ───────────────────────
 run("keymaps single insert-mode map", function()
   local before = vim.api.nvim_get_keymap("i")
   dofile(root .. "/lua/config/keymaps.lua")
@@ -322,7 +276,6 @@ run("keymaps single insert-mode map", function()
   H.eq(map.mode, "i", "the map is insert-mode only")
 end)
 
--- ── config/autocmds.lua: the config.indent require chain ──────────────────
 run("autocmds require chain", function()
   dofile(root .. "/lua/config/autocmds.lua")
   H.truthy(package.loaded["config.indent"] ~= nil,
@@ -334,21 +287,14 @@ run("autocmds require chain", function()
   H.eq(vim.tbl_count(ids), 1, "the require chain registers the IndentStance augroup")
 end)
 
--- ── after/ftplugin/markdown.lua: the real FileType trigger ────────────────
 run("markdown ftplugin settings", function()
-  -- root/after is on the runtimepath (see the setup block above), so the
-  -- worktree's after/ftplugin/markdown.lua resolves like it does in a real
-  -- editor. Setting vim.bo.filetype fires the real FileType autocmd on both
-  -- 0.12 and 0.13, which sources it through `filetype plugin on`.
   vim.cmd("filetype plugin on")
-  -- a normal buffer: the save hook runs on :write
   local buf = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_set_current_buf(buf)
-  -- start from the opposite values so the flip is proof of the trigger
   vim.bo[buf].textwidth = 0
   vim.wo.colorcolumn = ""
   vim.wo.wrap = true
-  vim.bo[buf].filetype = "markdown" -- fires the real FileType autocmd
+  vim.bo[buf].filetype = "markdown"
   H.eq(vim.bo[buf].textwidth, 99, "markdown hard-wraps prose at column 99 (buffer-local)")
   H.eq(vim.wo.colorcolumn, "100", "markdown shows the guide at column 100 (window-local)")
   H.eq(vim.wo.wrap, false, "markdown never soft-wraps: the saved prose fits the column")
@@ -358,7 +304,6 @@ run("markdown ftplugin settings", function()
   H.eq((tab_map.rhs or ""):lower(), "<cmd>autolisttab<cr>", "insert Tab indents a list through autolist")
   H.eq(tab_map.buffer, 1, "insert Tab stays buffer-local: it never leaks to other filetypes")
 
-  -- the save hook still hard-wraps prose, and gq still uses the same width
   local path = vim.fn.tempname() .. ".md"
   vim.api.nvim_buf_set_name(buf, path)
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, { string.rep("word ", 30) .. "end" })
@@ -384,7 +329,6 @@ run("markdown ftplugin settings", function()
   vim.fn.delete(path)
 end)
 
--- ── luasnippets/groovy.lua: snippet shape via stubbed LuaSnip ─────────────
 run("groovy snippet shape", function()
   package.preload["luasnip"] = function()
     return {
@@ -425,7 +369,6 @@ run("groovy snippet shape", function()
     "testAnnotationProcessor", "developmentOnly", "deps", "repos", "plugin" }) do
     H.truthy(by_trig[trig] ~= nil, "snippet trigger " .. trig .. " is present")
   end
-  -- the ten dependency snippets expand to `trigger 'group:artifact:version'`
   for _, trig in ipairs({ "implementation", "testImplementation", "runtimeOnly",
     "testRuntimeOnly", "compileOnly", "compileOnlyApi", "api", "annotationProcessor",
     "testAnnotationProcessor", "developmentOnly" }) do
@@ -436,10 +379,7 @@ run("groovy snippet shape", function()
   end
 end)
 
--- ── config/lazy.lua: static parts only, bootstrap branch never runs ───────
 run("lazy.lua static shape", function()
-  -- Point stdpath at a temp dir and fake an installed lazy.nvim so the
-  -- git-clone bootstrap branch stays dead on every host.
   local tmp = vim.fn.tempname() .. "-ui-shape"
   vim.fn.mkdir(tmp, "p")
   local captured = nil
@@ -447,7 +387,6 @@ run("lazy.lua static shape", function()
   local r_loop = H.replace(vim, "loop", {
     fs_stat = function() return { type = "directory" } end,
   })
-  -- Tripwire: the bootstrap branch must never run offline.
   local r_system = H.replace(vim.fn, "system", function()
     error("lazy.lua executed the git-clone bootstrap branch (network is forbidden in CI)")
   end)

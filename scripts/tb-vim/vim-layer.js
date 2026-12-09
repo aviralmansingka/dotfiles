@@ -1,6 +1,3 @@
-// Vim-style navigation layer for terminal-browser pages.
-// Installed with Page.addScriptToEvaluateOnNewDocument over CDP, so it
-// survives navigation and soft reloads. Safe to inject more than once.
 (() => {
   if (window.__tbVim) return "already-installed";
 
@@ -54,8 +51,6 @@
     `;
     (document.head || document.documentElement).appendChild(styleEl);
   }
-
-  /* ---------- link hints ---------- */
 
   function hintTargets() {
     const sel =
@@ -160,8 +155,6 @@
     });
   }
 
-  /* ---------- find ---------- */
-
   function openFind() {
     closePanels();
     ensureStyle();
@@ -194,8 +187,6 @@
     if (!findQuery) return;
     window.find(findQuery, false, !!backwards, true);
   }
-
-  /* ---------- help ---------- */
 
   function toggleHelp() {
     if (helpEl) {
@@ -230,8 +221,6 @@
     helpEl = null;
     findEl = null;
   }
-
-  /* ---------- keys ---------- */
 
   function onKeyDown(e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;

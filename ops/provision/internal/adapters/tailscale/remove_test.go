@@ -15,9 +15,6 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/testsupport/fakes"
 )
 
-// removalAPI is an offline stand-in for the Tailscale device endpoints. It records
-// the exact method and path of every removal so a test asserts what left the
-// process, and it never contacts a real control plane.
 type removalAPI struct {
 	t      *testing.T
 	server *httptest.Server
@@ -51,14 +48,12 @@ func (a *removalAPI) handleDevice(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(a.body))
 }
 
-// Removals returns the recorded "METHOD /path" pairs.
 func (a *removalAPI) Removals() []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return append([]string(nil), a.removals...)
 }
 
-// Respond makes the next device call answer with status and body.
 func (a *removalAPI) Respond(status int, body string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -83,9 +78,6 @@ func newDevices(t *testing.T, api *removalAPI) *tailscale.Devices {
 	return devices
 }
 
-// TestRemoveDeviceDeletesExactlyTheRecordedDevice asserts the wire call: one
-// DELETE to that device's path and nothing else. This is the operation that makes
-// the node leave the tailnet, so the path is the whole property.
 func TestRemoveDeviceDeletesExactlyTheRecordedDevice(t *testing.T) {
 	t.Parallel()
 	api := newRemovalAPI(t)
@@ -107,9 +99,6 @@ func TestRemoveDeviceDeletesExactlyTheRecordedDevice(t *testing.T) {
 	}
 }
 
-// TestRemoveDeviceTreatsAnAlreadyGoneDeviceAsSuccess is the idempotency half: a
-// retried teardown must not fail because the first attempt already removed the
-// device.
 func TestRemoveDeviceTreatsAnAlreadyGoneDeviceAsSuccess(t *testing.T) {
 	t.Parallel()
 	api := newRemovalAPI(t)
@@ -125,9 +114,6 @@ func TestRemoveDeviceTreatsAnAlreadyGoneDeviceAsSuccess(t *testing.T) {
 	}
 }
 
-// TestRemoveDeviceReportsAnAuthorizationFailure proves a 403 is not swallowed: an
-// OAuth client that cannot manage devices would otherwise leave the node in the
-// tailnet while the teardown reported success.
 func TestRemoveDeviceReportsAnAuthorizationFailure(t *testing.T) {
 	t.Parallel()
 	api := newRemovalAPI(t)
@@ -147,10 +133,6 @@ func TestRemoveDeviceReportsAnAuthorizationFailure(t *testing.T) {
 	}
 }
 
-// TestRemoveDeviceRefusesWithoutARecordedDeviceID keeps the operation from
-// guessing. Looking a device up by name could match a node this host does not own,
-// so a record with no device id is a refusal and the teardown reports that step as
-// incomplete.
 func TestRemoveDeviceRefusesWithoutARecordedDeviceID(t *testing.T) {
 	t.Parallel()
 	api := newRemovalAPI(t)
@@ -172,9 +154,6 @@ func TestRemoveDeviceRefusesWithoutARecordedDeviceID(t *testing.T) {
 	}
 }
 
-// TestRemoveDeviceRefusesAnUnsafeDeviceID proves the id is validated before it
-// reaches a URL path, so a value cannot address a different resource or escape the
-// path.
 func TestRemoveDeviceRefusesAnUnsafeDeviceID(t *testing.T) {
 	t.Parallel()
 	api := newRemovalAPI(t)

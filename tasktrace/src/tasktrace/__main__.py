@@ -1,5 +1,3 @@
-"""`python -m tasktrace` → same CLI."""
-
 from .cli import main
 
 if __name__ == "__main__":

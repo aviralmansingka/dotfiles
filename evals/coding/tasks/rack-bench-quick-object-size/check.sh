@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# Behaviour check for the quick-profile object size and --object-size knob.
 set -uo pipefail
 root=$(git rev-parse --show-toplevel) || exit 1
 cd "$root" || exit 1
 fail() { echo "CHECK FAIL: $*"; exit 1; }
-# Restore the base tests, except the files this task legitimately has to update
-# (the base suite hardcodes the old 1 GiB quick object size).
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 if [ -f "$here/tests-updatable.txt" ]; then
   keep=$(grep -vxF -f "$here/tests-updatable.txt" < <(git ls-files tests/) || true)

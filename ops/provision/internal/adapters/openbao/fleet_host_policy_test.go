@@ -12,25 +12,8 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/domain"
 )
 
-// The S05 acceptance test of mission openbao-secret-delivery: the fixed
-// `fleet-host` policy every fleet host role carries grants read on the Open
-// Gateway path and nothing outside the host's own paths.
-//
-// It reads what nix/services/openbao.nix renders, not a copy: the template
-// nix/services/openbao-fleet-host-policy.hcl plus one read-only data+metadata
-// pair per entry of the "fleet-host" key in nix/services/openbao-host-shared.json
-// (`fleetHostPolicy = builtins.readFile … + sharedReadRules "fleet-host"`, which
-// this test also checks is still the rendering). The cluster-side behaviour of
-// the same text — the template resolving to the role name, a foreign tree and
-// another shared path answering 403 — is proved by scripts/test-bao-fleet.sh
-// against a real dev-mode server.
-
-// accessorTemplate is the role-name expression the policy keys each host's tree
-// on. `@APPROLE_ACCESSOR@` is substituted by `openbao-hosts converge`.
 const accessorTemplate = "{{identity.entity.aliases.@APPROLE_ACCESSOR@.metadata.role_name}}"
 
-// openGatewayPath is the shared KV path (under secret/) that holds the Open
-// Gateway key every Pi wrapper reads through bao-exec.
 const openGatewayPath = "shared/opengateway"
 
 func TestFleetHostPolicyGrantsOpenGatewayAndNothingBeyondTheHostTree(t *testing.T) {
@@ -47,15 +30,12 @@ func TestFleetHostPolicyGrantsOpenGatewayAndNothingBeyondTheHostTree(t *testing.
 		"auth/token/lookup-self":             "the token's own metadata",
 	}
 
-	// (1) read on the Open Gateway path.
 	if caps := rules["secret/data/"+openGatewayPath]; !equalCaps(caps, "read") {
 		t.Errorf("fleet-host policy: secret/data/%s has capabilities %v, want exactly [read]", openGatewayPath, caps)
 	}
-	// (2) the host's own tree, keyed on the role name.
 	if caps := rules[ownData]; !equalCaps(caps, "read") {
 		t.Errorf("fleet-host policy: %s has capabilities %v, want exactly [read]", ownData, caps)
 	}
-	// (3) nothing else: every rule is one of the five, read only.
 	for _, path := range sortedKeys(rules) {
 		why, ok := allowed[path]
 		if !ok {
@@ -71,11 +51,6 @@ func TestFleetHostPolicyGrantsOpenGatewayAndNothingBeyondTheHostTree(t *testing.
 	}
 }
 
-// TestFleetHostPolicyTemplateResolvesToTheProvisionersLayout ties the template to
-// the Go code: the segment the template yields at login is the AppRole name
-// (AppRole stamps `role_name` into the alias metadata), and that is exactly the
-// directory the provisioner writes a host's canary under. A host reads its own
-// canary and not another host's.
 func TestFleetHostPolicyTemplateResolvesToTheProvisionersLayout(t *testing.T) {
 	rules := parsePolicyRules(t, renderFleetHostPolicy(t))
 	identity, err := domain.NewHostIdentity("host-0001", "canary-01")
@@ -86,7 +61,6 @@ func TestFleetHostPolicyTemplateResolvesToTheProvisionersLayout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewHostIdentity: %v", err)
 	}
-	// What OpenBao evaluates for a token of identity's role.
 	resolved := map[string][]string{}
 	for path, caps := range rules {
 		resolved[strings.ReplaceAll(path, accessorTemplate, identity.RoleName)] = caps
@@ -126,8 +100,6 @@ func TestFleetHostPolicyTemplateResolvesToTheProvisionersLayout(t *testing.T) {
 	}
 }
 
-// renderFleetHostPolicy reproduces nix/services/openbao.nix's rendering of
-// `fleetHostPolicy` and checks the module still renders it that way.
 func renderFleetHostPolicy(t *testing.T) string {
 	t.Helper()
 	module := readOpenBaoModule(t)

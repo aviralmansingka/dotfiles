@@ -29,7 +29,6 @@ type busEnvelope struct {
 	} `json:"data"`
 }
 
-// busRun runs one CLI invocation as $USER and decodes its JSON envelope.
 func busRun(t *testing.T, user string, argv ...string) busEnvelope {
 	t.Helper()
 	t.Setenv("USER", user)
@@ -57,8 +56,6 @@ func busOK(t *testing.T, user string, argv ...string) busEnvelope {
 	return env
 }
 
-// TestBusThreeActorConversation drives two channels, one thread with three
-// replies, and a subtree read through the CLI, then reads it back.
 func TestBusThreeActorConversation(t *testing.T) {
 	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
 	t.Setenv("MISSION_ACTOR", "")
@@ -77,7 +74,6 @@ func TestBusThreeActorConversation(t *testing.T) {
 		t.Fatalf("whoami without profile = %q", got)
 	}
 
-	// The worker and the judge appear by posting; there is no registration.
 	hello := busOK(t, ana, "--as", "worker", "post", "m/demo/plan", "worker online").Data.Message
 	watch := busOK(t, bo, "--as", "judge", "post", "m/demo/review", "judge online").Data.Message
 	created := busOK(t, ana, "--as", "captain", "channels", "create", "m/demo/ops", "--private")
@@ -85,7 +81,6 @@ func TestBusThreeActorConversation(t *testing.T) {
 		t.Fatalf("channels create = %+v", created.Data)
 	}
 
-	// An unknown mention is rejected with suggestions and stores nothing.
 	bad := busRun(t, ana, "--as", "captain", "post", "m/demo/plan", "hi @wrker")
 	if bad.OK || bad.Error.Code != "unknown_mention" || !strings.Contains(bad.Error.Message, "closest: @ana/worker") ||
 		!strings.Contains(bad.Error.Message, "backticks") {
@@ -102,7 +97,6 @@ func TestBusThreeActorConversation(t *testing.T) {
 		t.Fatalf("post next = %q", r2post.Data.Next)
 	}
 
-	// A retry with the same key is a duplicate; a changed payload conflicts.
 	dup := busOK(t, ana, "--as", "captain", "post", "m/demo/plan", "kickoff @worker @bo/judge, see `@nobody`",
 		"--label", "kind=ask", "--idempotency-key", "kickoff")
 	if !dup.Data.Duplicate || dup.Data.Message.ID != root.ID {
@@ -149,7 +143,6 @@ func TestBusThreeActorConversation(t *testing.T) {
 		}
 	}
 
-	// Subtree read: both channels, in id order, and a next that continues it.
 	sub := busOK(t, bo, "read", "m/demo/")
 	check("subtree", sub.Data.Messages, want)
 	if sub.Data.Next != "mission read 'm/demo/' --after "+id(r3) {
@@ -159,7 +152,6 @@ func TestBusThreeActorConversation(t *testing.T) {
 		t.Fatal("prefix matched a neighbouring path")
 	}
 
-	// Thread reads from the root or any reply, and via --re.
 	check("thread", busOK(t, bo, "read", id(r2)).Data.Messages, want[2:])
 	check("--re", busOK(t, bo, "read", "--re", id(root)).Data.Messages, want[2:])
 	check("channel", busOK(t, bo, "read", "m/demo/review").Data.Messages, want[1:2])
@@ -169,7 +161,6 @@ func TestBusThreeActorConversation(t *testing.T) {
 	check("--text", busOK(t, bo, "read", "--text", "online").Data.Messages, want[:2])
 	check("--before", busOK(t, bo, "read", "--before", id(r1), "--limit", "2").Data.Messages, want[1:3])
 
-	// Paging with --limit follows next until the read is empty.
 	var paged []bus.Message
 	argv := []string{"read", "m/demo/", "--limit", "4"}
 	for range 3 {
@@ -182,7 +173,6 @@ func TestBusThreeActorConversation(t *testing.T) {
 	}
 	check("paged", paged, want)
 
-	// Unread counts are per caller; --mark advances the caller's positions.
 	unread := func(user string, as string) map[string]int64 {
 		got := map[string]int64{}
 		for _, c := range busOK(t, user, "--as", as, "channels", "m/demo").Data.Channels {
@@ -190,7 +180,6 @@ func TestBusThreeActorConversation(t *testing.T) {
 		}
 		return got
 	}
-	// The judge's own posts (r2 and the review channel) are never unread to them.
 	if got := unread(bo, "judge"); got["m/demo/plan"] != 4 || got["m/demo/review"] != 0 || len(got) != 2 {
 		t.Fatalf("unread before mark = %v (private ops must stay hidden)", got)
 	}
@@ -252,9 +241,6 @@ func TestBusUsageErrors(t *testing.T) {
 	}
 }
 
-// TestBusReadMarkNeverMarksUnshown reproduces the S02 review case: a thread
-// read with --mark must not mark newer roots of the same channel read, and a
-// filtered read advances only through the messages it showed.
 func TestBusReadMarkNeverMarksUnshown(t *testing.T) {
 	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
 	t.Setenv("MISSION_ACTOR", "")
@@ -270,7 +256,7 @@ func TestBusReadMarkNeverMarksUnshown(t *testing.T) {
 	}
 	position := func() int64 {
 		chans := busOK(t, "bo", "channels", "c").Data.Channels
-		return chans[0].LastID - chans[0].Unread // valid while ids are contiguous
+		return chans[0].LastID - chans[0].Unread
 	}
 	m1 := busOK(t, "ana", "post", "c", "one").Data.Message
 	m2 := busOK(t, "ana", "post", "c", "two").Data.Message
@@ -283,13 +269,10 @@ func TestBusReadMarkNeverMarksUnshown(t *testing.T) {
 	if r1.ID != 4 || r2.ID != 5 || n6.ID != 6 || r3.ID != 8 {
 		t.Fatalf("ids = %d %d %d %d", r1.ID, r2.ID, n6.ID, r3.ID)
 	}
-	// The thread read shows 3, 4, 5, 8. Messages 1 and 2 come before the
-	// thread and 6, 7 between its replies, so nothing is marked.
 	busOK(t, "bo", "read", id(root), "--mark")
 	if got := unread(); got != 8 {
 		t.Fatalf("thread read marked unshown messages: unread %d", got)
 	}
-	// A channel page through 2, then the thread: 3, 4, 5 are now contiguous.
 	busOK(t, "bo", "read", "c", "--limit", "2", "--mark")
 	if got := position(); got != m2.ID {
 		t.Fatalf("position after page = %d", got)
@@ -301,8 +284,6 @@ func TestBusReadMarkNeverMarksUnshown(t *testing.T) {
 	if got := unread(); got != 3 {
 		t.Fatalf("unread = %d, want 6, 7, 8", got)
 	}
-	// A filtered read that skips 6 cannot pass it; an --after read that skips
-	// past the position cannot either.
 	busOK(t, "bo", "read", "c", "--text", "seven", "--mark")
 	busOK(t, "bo", "read", "c", "--after", id(n6), "--mark")
 	if got := position(); got != r2.ID {
@@ -314,8 +295,6 @@ func TestBusReadMarkNeverMarksUnshown(t *testing.T) {
 	}
 }
 
-// TestBusReadLast reads the newest N matches in ascending order, and its next
-// command continues forward from the head that read covered.
 func TestBusReadLast(t *testing.T) {
 	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
 	t.Setenv("MISSION_ACTOR", "")

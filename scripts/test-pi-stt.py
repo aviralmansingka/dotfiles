@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 # Paths: pi/bin/pi-stt* pi/.config/pi-stt-*.env.example
-"""Small end-to-end check for the Pi STT worker and client."""
 
 from __future__ import annotations
 
@@ -67,8 +66,6 @@ def main() -> int:
     finally:
         token_path.unlink()
 
-    # The bao-exec path (S04): PI_STT_TOKENS holds the token lines, and when it
-    # is set the file is never opened, so a missing file is no error.
     absent = Path(tempfile.gettempdir()) / "pi-stt-tokens-absent-for-test"
     assert not absent.exists()
     lines = f"# clients\naviral:{token}\n\nphone:{'c' * 32}\n"
@@ -76,8 +73,6 @@ def main() -> int:
         "aviral": token,
         "phone": "c" * 32,
     }
-    # The same rules as the file: short, duplicate and empty sets are refused,
-    # and the error names the variable and the line, never the token.
     for bad, why in (
         (f"aviral:{'d' * 31}", "invalid token entry at $PI_STT_TOKENS:1"),
         (f"a:{token}\nb:{token}", "duplicate token at $PI_STT_TOKENS:2"),
@@ -91,7 +86,6 @@ def main() -> int:
             assert token not in str(error)
         else:
             raise AssertionError(f"accepted {why!r}")
-    # Unset variable: the file is still the fallback, with its mode rule.
     try:
         worker.configured_tokens({}, absent)
     except FileNotFoundError:

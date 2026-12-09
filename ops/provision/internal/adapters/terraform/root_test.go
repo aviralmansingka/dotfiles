@@ -14,21 +14,10 @@ import (
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/domain"
 )
 
-// These tests are the offline regression suite for the live S04 smoke failure
-// (`VPCIdNotSpecified: No default VPC for this user` in ap-south-1) and its two
-// smaller findings, the `fleet-owner` tag key and the doubled `fleet-fleet-`
-// name prefix. They inspect the tracked Terraform root and the adapter's
-// argument construction. No test here needs an AWS account, a credential, or a
-// Terraform binary.
-
-// rootDir is the tracked per-host root, relative to this package's directory.
 var rootDir = filepath.Join("..", "..", "..", "terraform", "aws")
 
-// networkRootDir is the tracked dedicated fleet network root, created once
-// before any host.
 var networkRootDir = filepath.Join("..", "..", "..", "terraform", "aws-network")
 
-// fileIn reads one tracked file of a root, refusing to guess if it is missing.
 func fileIn(t *testing.T, dir, name string) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
@@ -39,14 +28,11 @@ func fileIn(t *testing.T, dir, name string) string {
 	return string(raw)
 }
 
-// rootFile reads one tracked file of the host root.
 func rootFile(t *testing.T, name string) string {
 	t.Helper()
 	return fileIn(t, rootDir, name)
 }
 
-// terraformFiles is every tracked .tf file of one root, with comment-only lines
-// removed so an explanation of a defect cannot satisfy (or trip) a scan.
 func terraformFiles(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -73,14 +59,11 @@ func terraformFiles(t *testing.T, dir string) map[string]string {
 	return files
 }
 
-// rootTerraform is every tracked .tf file of the host root.
 func rootTerraform(t *testing.T) map[string]string {
 	t.Helper()
 	return terraformFiles(t, rootDir)
 }
 
-// blocks returns the body of every block whose header line contains header, in
-// file order.
 func blocks(source, header string) []string {
 	var found []string
 	for offset := 0; offset < len(source); {
@@ -99,7 +82,6 @@ func blocks(source, header string) []string {
 	return found
 }
 
-// countIn sums the occurrences of needle across block bodies.
 func countIn(bodies []string, needle string) int {
 	total := 0
 	for _, body := range bodies {
@@ -108,10 +90,6 @@ func countIn(bodies []string, needle string) int {
 	return total
 }
 
-// findBlock returns the body of the HCL block whose header line contains
-// header. It matches braces, so a nested block comes back with its contents. An
-// empty body ("{}") is a found block with no attributes, which is why presence
-// is reported separately.
 func findBlock(source, header string) (string, bool) {
 	index := strings.Index(source, header)
 	if index < 0 {
@@ -136,14 +114,11 @@ func findBlock(source, header string) (string, bool) {
 	return "", false
 }
 
-// block returns the body of the named block, or "" when it is absent.
 func block(source, header string) string {
 	body, _ := findBlock(source, header)
 	return body
 }
 
-// assignmentKeys lists the attribute names assigned inside a block body, with
-// quotes and alignment whitespace removed.
 func assignmentKeys(body string) map[string]bool {
 	keys := map[string]bool{}
 	for _, line := range strings.Split(body, "\n") {
@@ -160,8 +135,6 @@ func assignmentKeys(body string) map[string]bool {
 	return keys
 }
 
-// assignedValue returns the right-hand side of `key = ...` inside a block body,
-// with surrounding whitespace removed.
 func assignedValue(body, key string) string {
 	for _, line := range strings.Split(body, "\n") {
 		name, value, found := strings.Cut(strings.TrimSpace(line), "=")
@@ -173,8 +146,6 @@ func assignedValue(body, key string) string {
 	return ""
 }
 
-// networkConfig is the minimum AWSConfig the network tests need: a throwaway
-// template root, a .pub key file, and the approved offline catalog.
 func networkConfig(t *testing.T) terraform.AWSConfig {
 	t.Helper()
 	templateRoot := t.TempDir()
@@ -201,10 +172,6 @@ func networkConfig(t *testing.T) terraform.AWSConfig {
 	}
 }
 
-// TestRootRequiresExplicitNetworkInputs is the regression test for
-// `VPCIdNotSpecified`. The root must declare vpc_id and subnet_id as required
-// input (no default, a validation that names the variable) and must bind the
-// security group and the instance to them.
 func TestRootRequiresExplicitNetworkInputs(t *testing.T) {
 	t.Parallel()
 	files := rootTerraform(t)
@@ -248,9 +215,6 @@ func TestRootRequiresExplicitNetworkInputs(t *testing.T) {
 	}
 }
 
-// TestRootHasNoDefaultVPCReference keeps the implicit-default-VPC dependency
-// from coming back: no default VPC resource, no VPC or subnet discovery, and no
-// `"default"` network value anywhere in the root.
 func TestRootHasNoDefaultVPCReference(t *testing.T) {
 	t.Parallel()
 	forbidden := []string{
@@ -273,9 +237,6 @@ func TestRootHasNoDefaultVPCReference(t *testing.T) {
 	}
 }
 
-// TestAdapterRequiresExplicitNetwork is the behavioural half: an unset or
-// malformed network stops the adapter at construction with an error that names
-// the missing variable, so no host is ever planned without one.
 func TestAdapterRequiresExplicitNetwork(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
@@ -311,9 +272,6 @@ func TestAdapterRequiresExplicitNetwork(t *testing.T) {
 	}
 }
 
-// TestApplyPassesExplicitNetwork proves the configured network reaches Terraform
-// as its own -var arguments on both apply and destroy, and that no argument
-// carries a default network value.
 func TestApplyPassesExplicitNetwork(t *testing.T) {
 	t.Parallel()
 	provider, runner, _ := offlineProvider(t)
@@ -341,8 +299,6 @@ func TestApplyPassesExplicitNetwork(t *testing.T) {
 	}
 }
 
-// TestRootTagPolicy pins the approved tag keys: `owner` and `fleet-test-run`,
-// never `fleet-owner`, in the root and in the adapter's variable construction.
 func TestRootTagPolicy(t *testing.T) {
 	t.Parallel()
 
@@ -362,8 +318,6 @@ func TestRootTagPolicy(t *testing.T) {
 		}
 	}
 
-	// The adapter must not reintroduce it as a Terraform variable either: the
-	// root's variable is `owner`, and the value comes from the catalog.
 	cfg := networkConfig(t)
 	cfg.OwnerTag = "aviral"
 	runner := newFake()
@@ -373,7 +327,6 @@ func TestRootTagPolicy(t *testing.T) {
 		t.Fatalf("NewAWS: %v", err)
 	}
 	req := createRequest("rex-21")
-	// No request tags: the catalog's owner value is the one the adapter uses.
 	req.Tags = nil
 	if _, err := provider.CreateHost(context.Background(), req); err != nil {
 		t.Fatalf("CreateHost: %v", err)
@@ -392,8 +345,6 @@ func TestRootTagPolicy(t *testing.T) {
 	}
 }
 
-// TestResourceNameAppliesPrefixOnce is the double-prefix regression: a host name
-// that already starts with the project prefix keeps exactly one.
 func TestResourceNameAppliesPrefixOnce(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
@@ -419,8 +370,6 @@ func TestResourceNameAppliesPrefixOnce(t *testing.T) {
 		}
 	}
 
-	// Both sides must agree on the rule, so the root's local has to apply the
-	// prefix conditionally instead of always interpolating it.
 	main := rootTerraform(t)["main.tf"]
 	if !strings.Contains(main, `startswith(var.host_name, "fleet-")`) {
 		t.Fatal("main.tf does not test for the existing project prefix")
@@ -433,14 +382,10 @@ func TestResourceNameAppliesPrefixOnce(t *testing.T) {
 	}
 }
 
-// TestHostNamePrefixBudgetIsEnforced proves the 32-character budget is refused,
-// not truncated, before Terraform runs.
 func TestHostNamePrefixBudgetIsEnforced(t *testing.T) {
 	t.Parallel()
 	provider, runner, _ := offlineProvider(t)
 
-	// 32 characters is a valid host name, but it derives a 38-character AWS
-	// object name.
 	tooLong := strings.Repeat("a", 32)
 	_, err := provider.CreateHost(context.Background(), createRequest(tooLong))
 	if err == nil {
@@ -457,23 +402,17 @@ func TestHostNamePrefixBudgetIsEnforced(t *testing.T) {
 		t.Fatalf("terraform ran for an over-budget name: %v", calls)
 	}
 
-	// A name that already carries the prefix fits exactly at 32 characters.
 	fits := "fleet-" + strings.Repeat("b", 26)
 	if _, err := provider.CreateHost(context.Background(), createRequest(fits)); err != nil {
 		t.Fatalf("CreateHost rejected host name %q of %d characters: %v", fits, len(fits), err)
 	}
 
-	// The root enforces the same budget at plan time.
 	variables := rootTerraform(t)["variables.tf"]
 	if !strings.Contains(variables, `startswith(var.host_name, "fleet-") ? 32 : 26`) {
 		t.Fatal("variables.tf does not bound the derived name to 32 characters")
 	}
 }
 
-// TestBackendIsPartialAndOverridable is the regression test for
-// `-backend=false` plus apply being refused: the tracked backend block is
-// partial (no bucket, key, region, or credential), the adapter supplies every
-// value at init time, and the README documents both supported forms.
 func TestBackendIsPartialAndOverridable(t *testing.T) {
 	t.Parallel()
 
@@ -493,7 +432,6 @@ func TestBackendIsPartialAndOverridable(t *testing.T) {
 		}
 	}
 
-	// The adapter supplies the real backend as -backend-config arguments.
 	runner := newFake()
 	provider, _ := buildProvider(t, runner)
 	if _, err := provider.CreateHost(context.Background(), createRequest("rex-22")); err != nil {
@@ -511,8 +449,6 @@ func TestBackendIsPartialAndOverridable(t *testing.T) {
 		}
 	}
 
-	// Both documented smoke-run forms: an -backend-config key, and a local
-	// backend override file that sets path.
 	readme := rootFile(t, "README.md")
 	for _, needle := range []string{
 		"-backend-config=key=",
@@ -526,8 +462,6 @@ func TestBackendIsPartialAndOverridable(t *testing.T) {
 	}
 }
 
-// TestRootNamesUseOneLocal keeps every AWS object name on the single derived
-// local, so no resource can grow its own prefix, suffix, or truncation.
 func TestRootNamesUseOneLocal(t *testing.T) {
 	t.Parallel()
 	main := rootTerraform(t)["main.tf"]

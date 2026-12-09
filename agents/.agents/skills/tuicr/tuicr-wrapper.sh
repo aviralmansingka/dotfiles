@@ -3,15 +3,13 @@ set -e -u -o pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_tuicr-common.sh"
 
-# Configuration - override via environment variables
-TUICR_PANE_POSITION="${TUICR_PANE_POSITION:-top}"    # top or bottom
-TUICR_PANE_SIZE="${TUICR_PANE_SIZE:-80}"              # percentage of screen
+TUICR_PANE_POSITION="${TUICR_PANE_POSITION:-top}"
+TUICR_PANE_SIZE="${TUICR_PANE_SIZE:-80}"
 
-# Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
-NC='\033[0m' # No Color
+NC='\033[0m'
 
 log_info() {
   echo -e "${GREEN}[tuicr]${NC} $*"
@@ -80,33 +78,25 @@ launch_tuicr_pane() {
   shift
   local tuicr_args=("$@")
 
-  # Get window height and calculate lines (using -l instead of -p to avoid "size missing" error)
   local window_height
   window_height=$(tmux display-message -p '#{window_height}')
   local pane_lines=$(( window_height * TUICR_PANE_SIZE / 100 ))
 
-  # Build the split-window command
   local split_args=()
 
-  # Determine split direction based on position
   if [[ "$TUICR_PANE_POSITION" == "top" ]]; then
-    split_args+=(-b)  # Create pane above
+    split_args+=(-b)
   fi
-  # For bottom, no -b flag needed (default)
 
-  # Set pane size in lines (not percentage, to work without TTY)
   split_args+=(-l "$pane_lines")
 
-  # Change to target directory
   split_args+=(-c "$target_dir")
 
   log_info "Launching tuicr in $TUICR_PANE_POSITION pane (${pane_lines} lines, ${TUICR_PANE_SIZE}%)"
   log_info "Directory: $target_dir"
 
-  # Create unique channel for wait-for
   local wait_channel="tuicr-$$"
 
-  # Check if --stdout is supported and set up output capture
   local output_file=""
   local tuicr_cmd
   tuicr_cmd="tuicr$(tuicr_quote_args "${tuicr_args[@]+"${tuicr_args[@]}"}")"
@@ -121,19 +111,15 @@ launch_tuicr_pane() {
     log_warn "tuicr --stdout not supported, output will be copied to clipboard"
   fi
 
-  # Create the split pane with tuicr, signal when done
-  # Use -d to not switch, -P to print pane info so we can capture the ID
   local new_pane_id
   new_pane_id=$(tmux split-window -d -P -F '#{pane_id}' "${split_args[@]}" \
     "$tuicr_cmd; tmux wait-for -S '$wait_channel'")
 
-  # Switch focus to the new tuicr pane
   tmux select-pane -t "$new_pane_id"
 
   log_info "tuicr is running in pane $new_pane_id"
   log_info "Waiting for tuicr to exit..."
 
-  # Block until tuicr exits
   tmux wait-for "$wait_channel"
 
   log_info "tuicr finished"
@@ -142,28 +128,23 @@ launch_tuicr_pane() {
 }
 
 main() {
-  # Handle help
   if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
     usage
     exit 0
   fi
 
-  # Check for tuicr
   if ! check_tuicr; then
     exit 1
   fi
 
-  # Determine target directory, then split off any pass-through tuicr args
   tuicr_parse_args "$@"
   local target_dir="$TUICR_TARGET_DIR"
-  target_dir=$(cd "$target_dir" && pwd)  # Get absolute path
+  target_dir=$(cd "$target_dir" && pwd)
 
-  # Verify it's a git or jj repo
   if ! check_repo "$target_dir"; then
     exit 1
   fi
 
-  # Check if we're in tmux
   if ! check_tmux; then
     log_error "Not running inside tmux!"
     echo ""
@@ -177,7 +158,6 @@ main() {
     exit 1
   fi
 
-  # Launch tuicr in a split pane
   launch_tuicr_pane "$target_dir" "${TUICR_PASSTHROUGH_ARGS[@]+"${TUICR_PASSTHROUGH_ARGS[@]}"}"
 }
 

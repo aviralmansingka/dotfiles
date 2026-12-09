@@ -1,40 +1,16 @@
--- DAP eval-helper regression suite (nvim CI cluster B).
---
--- Guards the #27 merge-clobber class: an accidental revert of the eval
--- helpers shipped inside #24 and nothing caught it. Every symbol is pinned
--- through the REAL module closures (H.upvalue), never copies — if a merge
--- drops `dap_eval_repl_split`, `expression_under_cursor`, `range_contains`
--- or STRINGIFY, or the `<localleader>r` binding, the symbol case fails.
--- Also covers the #23 E565 class (dap-ui opts must merge via `opts`, never
--- a second setup call — asserted structurally: no `config` on the entry)
--- and the #29 java STRINGIFY identity wrapper.
---
--- Offline and deterministic: no plugin bootstrap, no Mason, no network, no
--- real debugger session. DAP state is reached through closure extraction
--- plus a stubbed `package.loaded["dap"]`; treesitter runs on the host's
--- bundled go parser. vim.schedule is replaced with a synchronous shim so
--- evaluate callbacks run inline — no timers, no event-loop waiting.
---
--- No test: real DAP sessions,
--- delve plumbing, dap-ui live windows, the 2 s idle auto-trigger timer.
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2)
 local H = dofile(vim.fs.dirname(here) .. "/harness.lua")
 local root = H.setup()
 
--- Symbols extracted from the real module; filled by the symbols case.
 local M = {}
 
---- Time + run one case, reporting its CPU time after PASS.
 local function case(name, fn)
   local t0 = os.clock()
   H.run(name, fn)
   print(string.format("  time %s %.1f ms", name, (os.clock() - t0) * 1000))
 end
 
---- Create a scratch buffer in a floating window, set lines + filetype,
---- parse it, and return buf, win.
 local function go_window(lines)
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
@@ -44,8 +20,6 @@ local function go_window(lines)
   return buf, win
 end
 
---- A stub nvim-dap session: paused, typed, request-recording.
---- err / eval_result fields are mutable between calls to steer responses.
 local function make_session(typ)
   local s = {
     stopped_thread_id = 42,
@@ -68,10 +42,8 @@ local function make_session(typ)
   return s
 end
 
---- Counters for the fake `dap` module (functions cannot carry fields).
 local repl_calls = { opened = 0, executed = {} }
 
---- Install a fake `dap` module; returns the session so callers can mutate it.
 local function stub_dap(session)
   package.loaded["dap"] = {
     session = function()
@@ -95,16 +67,12 @@ local function unstub_dap()
   repl_calls.executed = {}
 end
 
---- Replace vim.schedule with a synchronous shim (evaluate callbacks run
---- inline). Returns the restore function.
 local function sync_schedule()
   return H.replace(vim, "schedule", function(f)
     f()
   end)
 end
 
--- The go fixture used by the cursor cases. Columns are computed from the
--- line text, never hardcoded, so a fixture tweak cannot rot the offsets.
 local SRC_LINES = {
   "package main",
   "func main() {",
@@ -116,8 +84,6 @@ local SRC_LINES = {
 }
 
 case("dap_eval_spec:symbols", function()
-  -- Structural regression (#27 class): the spec file must still contain
-  -- every eval-helper symbol, reachable through real closures.
   local spec = dofile(root .. "/lua/plugins/dap.lua")
   M.spec = spec
 
@@ -134,7 +100,6 @@ case("dap_eval_spec:symbols", function()
   M.dap_entry = dap_entry
   M.dapui_entry = dapui_entry
 
-  -- The <localleader>r REPL-eval binding: a function handler + a desc.
   local binding
   for _, k in ipairs(dap_entry.keys or {}) do
     if k[1] == "<localleader>r" then
@@ -145,17 +110,11 @@ case("dap_eval_spec:symbols", function()
   H.truthy(type(binding[2]) == "function", "the <localleader>r binding has a function handler")
   H.truthy(type(binding.desc) == "string" and binding.desc ~= "", "the <localleader>r binding carries a desc")
 
-  -- C33: the manual-focus hover branch is deleted — fe8f112 dropped the
-  -- <localleader>g keymap (gitsigns claimed it), and the idle timer is the
-  -- only caller, always auto. Structural pin: no nvim-dap key binding
-  -- mentions the hover, so the dead branch stays deleted/unwired.
   for _, k in ipairs(dap_entry.keys or {}) do
     H.truthy(not (k.desc or ""):lower():find("hover", 1, true),
       "no nvim-dap key binding re-wires the eval hover (C33)")
   end
 
-  -- Pull the real locals out of the closure graph. H.upvalue errors
-  -- ("not reachable") when a merge silently dropped one — the #27 guard.
   M.eval_repl = H.upvalue(binding[2], "dap_eval_repl_split")
   M.get_cursor_expression = H.upvalue(M.eval_repl, "get_cursor_expression")
   M.expression_under_cursor = H.upvalue(M.eval_repl, "expression_under_cursor")
@@ -165,9 +124,6 @@ case("dap_eval_spec:symbols", function()
   H.truthy(type(M._eval_state) == "table",
     "the hover lifecycle state table exists (last_expr tracking is exercised in the hover case)")
 
-  -- dap_eval_hover and dap_yank_stringify live behind the module-level
-  -- autocmds; grab their callbacks, then silence the group so no idle
-  -- timers can start while the spec moves the cursor around.
   local filetypes, idle = {}, {}
   for _, a in ipairs(vim.api.nvim_get_autocmds({ group = "dap_eval_idle" })) do
     if a.event == "FileType" and a.pattern == "dap-repl" then
@@ -181,12 +137,9 @@ case("dap_eval_spec:symbols", function()
   H.truthy(#idle >= 1, "the idle auto-trigger autocmd is registered")
   M.hover = H.upvalue(idle[1].callback, "dap_eval_hover")
 
-  -- STRINGIFY is reachable from the yank closure (checked fully below).
   M.STRINGIFY = H.upvalue(M.yank, "STRINGIFY")
   H.truthy(type(M.STRINGIFY) == "table", "STRINGIFY is a dispatch table")
 
-  -- The dap-repl FileType autocmd actually binds <localleader>y live: set a
-  -- buffer's filetype and the buffer-local yank keymap must appear.
   vim.g.maplocalleader = ","
   local repl_buf = vim.api.nvim_create_buf(false, true)
   vim.bo[repl_buf].filetype = "dap-repl"
@@ -198,7 +151,6 @@ case("dap_eval_spec:symbols", function()
   H.eq(repl_lhs[",y"], "DAP: Yank stringified value", "the REPL yank binding carries its desc")
   vim.api.nvim_buf_delete(repl_buf, { force = true })
 
-  -- No more autocmd interference for the rest of the spec.
   vim.api.nvim_clear_autocmds({ group = "dap_eval_idle" })
 end)
 
@@ -219,7 +171,6 @@ case("dap_eval_spec:range_contains", function()
   vim.bo[buf].filetype = "go"
   local root_node = vim.treesitter.get_parser(buf, "go"):parse()[1]:root()
 
-  -- Collect every call_expression in the tree; pick by text.
   local calls = {}
   local function collect(n)
     if n:type() == "call_expression" then
@@ -245,8 +196,6 @@ case("dap_eval_spec:range_contains", function()
   H.truthy(single ~= nil, "the single-line call `w.Header()` is present in the tree")
   H.truthy(multi ~= nil, "the multi-line call `w.Header().Set(...)` is present in the tree")
 
-  -- Single-line boundary matrix (start inclusive, end col inclusive,
-  -- outside the span on any edge false).
   local sr, sc, er, ec = single:range()
   H.eq(er, sr, "the single-line node spans exactly one row")
   H.eq(rc(single, sr, sc), true, "cursor on the first character is contained")
@@ -257,7 +206,6 @@ case("dap_eval_spec:range_contains", function()
   H.eq(rc(single, sr - 1, sc), false, "cursor on the row above is not contained")
   H.eq(rc(single, er + 1, ec), false, "cursor on the row below is not contained")
 
-  -- Multi-line boundary matrix.
   sr, sc, er, ec = multi:range()
   H.truthy(er > sr, "the multi-line node spans several rows")
   H.eq(rc(multi, sr, sc), true, "start corner is contained")
@@ -290,8 +238,6 @@ case("dap_eval_spec:expression_under_cursor", function()
   local col_str = line3:find('"a"', 1, true) - 1
   local col_b = line3:find("b", 1, true) - 1
 
-  -- Smallest-call selection on a nested chain (#24/#27 pin): cursor inside
-  -- `Header` evaluates w.Header(), never the whole chain.
   H.eq(at(3, col_w), "w.Header()", "cursor on `w` evaluates the smallest call w.Header()")
   H.eq(at(3, col_header), "w.Header()", "cursor inside `Header` evaluates w.Header(), not the chain")
   H.eq(at(3, col_header + 5), "w.Header()", "cursor on the last char of `Header` still evaluates w.Header()")
@@ -300,13 +246,11 @@ case("dap_eval_spec:expression_under_cursor", function()
   H.eq(at(3, col_str), '"a"', "cursor on a string argument evaluates just the string")
   H.eq(at(3, col_b), "b", "cursor on the identifier argument evaluates just it")
 
-  -- Keyword / whitespace / statement-boundary edges bail with nil.
   H.eq(at(3, 0), nil, "cursor on leading whitespace returns nil")
   H.eq(at(4, SRC_LINES[4]:find("if", 1, true) - 1), nil, "cursor on the `if` keyword returns nil")
   H.eq(at(6, 0), nil, "cursor on an empty line returns nil")
   H.eq(at(4, SRC_LINES[4]:find("x", 1, true) - 1), "x", "cursor on a plain identifier evaluates it")
 
-  -- Empty buffer: the tree parses to an empty source file — nil, no throw.
   local empty = vim.api.nvim_create_buf(false, true)
   vim.bo[empty].filetype = "go"
   vim.api.nvim_win_set_buf(win, empty)
@@ -314,7 +258,6 @@ case("dap_eval_spec:expression_under_cursor", function()
   H.truthy(ok, "expression_under_cursor never throws on an empty buffer")
   H.eq(res, nil, "an empty buffer yields no expression")
 
-  -- No parser for the filetype: get_node gives nil — still nil, no throw.
   local plain = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(plain, 0, -1, false, { "just plain text" })
   vim.bo[plain].filetype = "text"
@@ -324,7 +267,6 @@ case("dap_eval_spec:expression_under_cursor", function()
   H.truthy(ok, "expression_under_cursor never throws without a parser")
   H.eq(res, nil, "a parser-less filetype yields no expression")
 
-  -- get_cursor_expression: the text bridge + the dap-repl guard.
   vim.api.nvim_win_set_buf(win, buf)
   vim.api.nvim_win_set_cursor(win, { 3, col_header })
   H.eq(M.get_cursor_expression(), "w.Header()", "get_cursor_expression returns the node text")
@@ -340,9 +282,6 @@ end)
 
 case("dap_eval_spec:stringify_dispatch", function()
   local S = M.STRINGIFY
-  -- Per-language wrappers on representative value snippets. python wraps
-  -- in str(); go/delve pass through; java passes through because
-  -- java-debug-adapter already returns the toString() form (#29).
   H.eq(S.python("resp.StatusCode"), "str(resp.StatusCode)", "python wraps in str()")
   H.eq(S.python("cfg['x'] + 1"), "str(cfg['x'] + 1)", "python wraps multi-token expressions verbatim")
   H.eq(S.go("&obj{Field: 1}"), "&obj{Field: 1}", "go is the identity wrapper")
@@ -364,21 +303,18 @@ case("dap_eval_spec:repl_guards", function()
     return false
   end
 
-  -- No `dap` module at all (fresh headless env): silent return, never throw.
   unstub_dap()
   H.truthy(not pcall(require, "dap"), "precondition: no dap module is loadable here")
   local ok = pcall(M.eval_repl)
   H.truthy(ok, "dap_eval_repl_split never throws when nvim-dap is absent")
   H.eq(#calls, 0, "no notification when nvim-dap is absent (silent return)")
 
-  -- dap present, no session: WARN notify, no REPL plumbing.
   stub_dap(nil)
   ok = pcall(M.eval_repl)
   H.truthy(ok, "dap_eval_repl_split never throws without a session")
   H.truthy(notified("DAP: no paused session"), "no session warns the user")
   H.eq(repl_calls.opened, 0, "no session never opens a REPL")
 
-  -- Session alive but not stopped: same guard.
   local session = stub_dap(make_session("go"))
   session.stopped_thread_id = nil
   ok = pcall(M.eval_repl)
@@ -386,23 +322,19 @@ case("dap_eval_spec:repl_guards", function()
   H.truthy(notified("DAP: no paused session"), "a running session warns the user too")
   H.eq(repl_calls.opened, 0, "a running session never opens a REPL")
 
-  -- Paused session, cursor on nothing evaluable: silent, no REPL open.
   session.stopped_thread_id = 42
   local buf, win = go_window(SRC_LINES)
-  vim.api.nvim_win_set_cursor(win, { 3, 0 }) -- leading tab: whitespace edge
+  vim.api.nvim_win_set_cursor(win, { 3, 0 })
   M.eval_repl()
   H.eq(repl_calls.opened, 0, "no expression under the cursor means no REPL open")
   H.eq(#repl_calls.executed, 0, "no expression under the cursor means no execute")
 
-  -- Happy path, no REPL window yet: find_repl_window absence opens one,
-  -- the smallest call is executed, focus returns to the source window.
   vim.api.nvim_win_set_cursor(win, { 3, SRC_LINES[3]:find("Header", 1, true) - 1 })
   M.eval_repl()
   H.eq(repl_calls.opened, 1, "a missing REPL window is opened exactly once")
   H.eq(repl_calls.executed, { "w.Header()" }, "the REPL executes the cursor expression")
   H.eq(vim.api.nvim_get_current_win(), win, "focus stays on the source window")
 
-  -- An existing dap-repl window is reused: no second open.
   local repl_buf = vim.api.nvim_create_buf(false, true)
   vim.bo[repl_buf].filetype = "dap-repl"
   local repl_win = vim.api.nvim_open_win(repl_buf, false, { relative = "editor", width = 40, height = 6, row = 0, col = 70 })
@@ -426,15 +358,12 @@ case("dap_eval_spec:hover_lifecycle", function()
   local session = stub_dap(make_session("go"))
   local state = M._eval_state
 
-  -- Guard: no paused session. The manual-focus branch is deleted (C33),
-  -- so hover is always silent without a paused session — never throws.
   session.stopped_thread_id = nil
   local ok = pcall(M.hover)
   H.truthy(ok, "hover never throws without a paused session")
   H.eq(#calls, 0, "hover without a paused session is silent (no manual notify path)")
   H.eq(#session.requests, 0, "no paused session means no evaluate request")
 
-  -- Auto idle eval: request payload, float opened, state tracked, keymaps set.
   session.stopped_thread_id = 42
   local buf, win = go_window(SRC_LINES)
   vim.g.maplocalleader = ","
@@ -461,17 +390,10 @@ case("dap_eval_spec:hover_lifecycle", function()
   H.truthy(descs["DAP: Yank stringified value"], "the yank binding carries its desc")
   H.truthy(descs["DAP: Close eval hover"], "the float binds a close key (q/<Esc>)")
 
-  -- Re-eval suppression: same expression + live float = no second request,
-  -- and the float never steals focus (the deleted manual branch was the
-  -- only focus-moving path, C33).
   M.hover()
   H.eq(#session.requests, 1, "auto re-hover on the same expression is suppressed")
   H.eq(vim.api.nvim_get_current_win(), win, "a live hover float never steals focus")
 
-  -- The hover_buf guard (state steered directly — making the hover buffer
-  -- current via the API would close the preview through its own
-  -- BufLeave/CursorMoved handlers): when the current buffer IS the tracked
-  -- hover buffer, hover returns before fetching any expression.
   local hover_buf_saved, hover_win_saved = state.hover_buf, state.hover_win
   state.hover_win = nil
   state.hover_buf = buf
@@ -479,15 +401,12 @@ case("dap_eval_spec:hover_lifecycle", function()
   H.eq(#session.requests, 1, "hovering while the hover buffer is current is a no-op")
   state.hover_buf, state.hover_win = hover_buf_saved, hover_win_saved
 
-  -- New expression: the old float is gone (cursor moved), a fresh request
-  -- and a fresh float appear.
   vim.api.nvim_win_set_cursor(win, { 3, SRC_LINES[3]:find("Set", 1, true) - 1 })
   M.hover()
   H.eq(#session.requests, 2, "a different expression triggers a new evaluate")
   H.eq(session.requests[2].payload.expression, 'w.Header().Set("a", b)', "the new request carries the chain expression")
   H.eq(state.last_expr, 'w.Header().Set("a", b)', "last_expr advances to the new expression")
 
-  -- Adapter error path: the float surfaces the error, never throws.
   vim.api.nvim_win_set_cursor(win, { 4, SRC_LINES[4]:find("x", 1, true) - 1 })
   session.err = { message = "boom" }
   M.hover()
@@ -514,14 +433,12 @@ case("dap_eval_spec:yank_stringify", function()
     return calls[#calls] and calls[#calls].msg or nil
   end
 
-  -- Guard: no session.
   stub_dap(nil)
   local ok = pcall(M.yank)
   H.truthy(ok, "yank never throws without a session")
   H.truthy(last_notify() and last_notify():find("DAP: no paused session", 1, true),
     "yank warns without a session")
 
-  -- Guard: session but no tracked expression.
   local session = stub_dap(make_session("python"))
   session.stopped_thread_id = nil
   ok = pcall(M.yank)
@@ -536,7 +453,6 @@ case("dap_eval_spec:yank_stringify", function()
   H.truthy(last_notify() and last_notify():find("no expression tracked", 1, true),
     "yank tells the user to evaluate first")
 
-  -- Dispatch per session type: the wrapped expression is what gets sent.
   state.last_expr = "cfg['x'] + 1"
   M.yank()
   H.eq(#session.requests, 1, "yank issues one evaluate request")
@@ -558,12 +474,10 @@ case("dap_eval_spec:yank_stringify", function()
   H.eq(session.requests[1].payload.expression, "cfg['x'] + 1",
     "a java session yanks the raw expression (toString() comes from the adapter, #29)")
 
-  -- Unknown adapter type falls back to identity, never nil dispatch.
   session = stub_dap(make_session("rust"))
   M.yank()
   H.eq(session.requests[1].payload.expression, "cfg['x'] + 1", "an unknown adapter type falls back to identity")
 
-  -- Adapter error path: ERROR notify, never throws.
   session = stub_dap(make_session("python"))
   session.err = { message = "adapter exploded" }
   ok = pcall(M.yank)
@@ -581,18 +495,15 @@ case("dap_eval_spec:repl_window_detection", function()
   local find = M.find_repl_window
   H.eq(find(), nil, "no dap-repl window means nil")
 
-  -- A floating dap-repl window is detected.
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "dap repl" })
   vim.bo[buf].filetype = "dap-repl"
   local win = vim.api.nvim_open_win(buf, true, { relative = "editor", width = 40, height = 6, row = 0, col = 0 })
   H.eq(find(), win, "a visible dap-repl window is found")
 
-  -- Window-based, not buffer-based: an undisplayed repl buffer is not found.
   vim.api.nvim_win_close(win, true)
   H.eq(find(), nil, "a dap-repl buffer with no window is not found")
 
-  -- Non-repl windows never match.
   local src = vim.api.nvim_create_buf(false, true)
   vim.bo[src].filetype = "go"
   local srcwin = vim.api.nvim_open_win(src, true, { relative = "editor", width = 40, height = 6, row = 0, col = 50 })
@@ -604,9 +515,6 @@ case("dap_eval_spec:repl_window_detection", function()
 end)
 
 case("dap_eval_spec:dapui_opts_shape", function()
-  -- #23 E565 class: dap-ui must be configured ONLY through opts merging.
-  -- A `config` on this entry would call dapui.setup a second time
-  -- (LazyVim's extras.dap.core already sets it up) and trip E565.
   local entry = M.dapui_entry
   H.truthy(entry.optional == true, "the dap-ui entry stays optional so LazyVim's extra owns loading")
   H.eq(entry.config, nil, "the dap-ui entry has no config (opts merging only — the E565 guard)")

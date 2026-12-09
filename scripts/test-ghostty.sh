@@ -1,29 +1,5 @@
 #!/usr/bin/env bash
-# Ghostty + terminfo regression suite — PR #11 install surface.
 # Paths: ghostty/** terminfo/xterm-ghostty.terminfo
-#
-# Ghostty is absent on this Linux host (macOS-only terminal), so the
-# ghostty checks are parse-shape only: well-formed key=value lines, no
-# duplicate keys, a complete 0-15 palette, referenced font/color keys
-# present, and keybind actions from a small allow-list derived from the
-# current file. Full key/action validation needs the ghostty binary and
-# stays host-only.
-#
-# The terminfo checks are real: tic compiles xterm-ghostty.terminfo into a
-# mktemp dir (never $HOME), infocmp -x round-trips it through a second
-# compile, and the key capabilities survive (colors 256, 80x24 cells,
-# 256-color SGR setaf/setab, rgb initc, kmous, kf1..kf63).
-#
-# Dual-mode (PR #293 rule):
-#   default : missing tic/infocmp prints SKIP with a message, no fail.
-#   STRICT=1: missing tic/infocmp FAILs (CI can apt-install ncurses).
-#
-# SANDBOX=1 runs the negative self-test: mutated copies of the config and
-# the terminfo (all inside mktemp) must make the matching check FAIL.
-#
-# Offline and deterministic: no network, no $HOME mutation, no sleeps.
-# Every check prints PASS/FAIL/SKIP with file and reason, plus per-check
-# timing in ms.
 
 set -uo pipefail
 
@@ -50,7 +26,6 @@ now_ms() {
 }
 
 report() {
-    # report <PASS|FAIL|SKIP> <name> <file> <reason> <ms>
     printf '%s %-30s %s | %s (%s ms)\n' "$1" "$2" "$3" "$4" "$5"
     case "$1" in
         PASS) PASS_COUNT=$((PASS_COUNT + 1)) ;;
@@ -60,7 +35,6 @@ report() {
 }
 
 run_check() {
-    # run_check <name> <file-label> <func> [args...]
     local name="$1" file="$2" func="$3"
     shift 3
     local t0 reason rc
@@ -73,12 +47,7 @@ run_check() {
     fi
 }
 
-# ---------------------------------------------------------------------------
-# Config parsing helpers
-# ---------------------------------------------------------------------------
-
 conf_lines() {
-    # Non-blank, non-comment lines of the config.
     grep -vE '^[[:space:]]*(#|$)' "$1" 2>/dev/null || true
 }
 
@@ -87,8 +56,6 @@ conf_keys() {
 }
 
 norm_key() {
-    # Normalized key: "palette <index>" and "keybind <trigger>" collapse
-    # families of repeatable keys; every other key must stay unique.
     local key="$1" value="$2"
     case "$key" in
         palette)  echo "palette $(printf '%s' "$value" | cut -d= -f1)" ;;
@@ -97,9 +64,6 @@ norm_key() {
     esac
 }
 
-# Known key allow-list, derived from the current config file. A typo'd key
-# fails here without the ghostty binary; adding a real new key means adding
-# it to this list.
 KNOWN_KEYS="adjust-cell-height auto-update background clipboard-read
 clipboard-trim-trailing-spaces clipboard-write cursor-color custom-shader-animation
 font-family font-size font-thicken foreground link-url macos-titlebar-style mouse-hide-while-typing
@@ -107,18 +71,10 @@ mouse-scroll-multiplier palette scrollback-limit selection-background selection-
 shell-integration shell-integration-features window-colorspace window-decoration
 window-save-state keybind"
 
-# Known keybind action allow-list, derived from the current config file
-# (only `text:` today). ghostty-validate on the Mac is the full check.
 KNOWN_ACTIONS="text"
 
-# Collapse the allow-lists onto single space-separated lines so the
-# membership tests below see plain words.
 KNOWN_KEYS="$(echo $KNOWN_KEYS | tr -s '[:space:]' ' ')"
 KNOWN_ACTIONS="$(echo $KNOWN_ACTIONS | tr -s '[:space:]' ' ')"
-
-# ---------------------------------------------------------------------------
-# Ghostty config checks (shape only — no ghostty binary on Linux)
-# ---------------------------------------------------------------------------
 
 chk_shape() {
     local bad
@@ -150,9 +106,6 @@ chk_duplicate_keys() {
 }
 
 chk_palette_complete() {
-    # comm needs lexically sorted input on both sides ("10" sorts
-    # before "2"), so both the found indices and the 0..15 expectation
-    # go through plain sort.
     local idx missing
     idx="$(conf_lines "$1" | sed -n 's/^palette[[:space:]]*=[[:space:]]*\([0-9]\{1,2\}\)=.*$/\1/p' | sort | uniq)"
     missing="$(seq 0 15 | sort | comm -23 - <(echo "$idx") | tr '\n' ' ')"
@@ -163,13 +116,11 @@ chk_palette_complete() {
 }
 
 chk_font_color_keys() {
-    # Referenced theme/font keys must exist with a usable value.
     local line
     for k in font-family font-size background foreground cursor-color; do
         line="$(conf_lines "$1" | grep -E "^${k}[[:space:]]*=" | head -1)"
         [[ -n "$line" ]] || { echo "required key '$k' missing"; return 1; }
     done
-    # Hex colors must be well-formed #rrggbb.
     local badhex
     badhex="$(conf_lines "$1" \
         | sed -n 's/^\(background\|foreground\|cursor-color\|selection-background\|selection-foreground\)[[:space:]]*=[[:space:]]*//p' \
@@ -178,11 +129,8 @@ chk_font_color_keys() {
 }
 
 chk_keybind_actions() {
-    # keybind = <trigger>=<action>[:<arg>]; the action must come from the
-    # allow-list. Full validation needs the ghostty binary (host-only).
     local kb action bad
     while IFS= read -r kb; do
-        # value is "<trigger>=<action>[:<arg>]" — split on the second '='.
         action="$(printf '%s' "$kb" | sed 's/^keybind[[:space:]]*=[[:space:]]*//' \
             | cut -d= -f2 | cut -d: -f1)"
         [[ " $KNOWN_ACTIONS " == *" $action "* ]] \
@@ -191,8 +139,6 @@ chk_keybind_actions() {
 }
 
 chk_clipboard_osc52() {
-    # Ghostty side of the OSC52 story: read and write must be allowed, or
-    # tmux's set-clipboard/terminal-features OSC52 work is dead on arrival.
     local v
     v="$(conf_lines "$1" | sed -n 's/^clipboard-read[[:space:]]*=[[:space:]]*//p' | head -1)"
     [[ "$v" == "allow" ]] || { echo "clipboard-read is '${v:-unset}', expected allow (OSC52 read broken)"; return 1; }
@@ -201,8 +147,6 @@ chk_clipboard_osc52() {
 }
 
 chk_inventory() {
-    # Coverage-equivalent inventory: every tracked file under ghostty/**
-    # must be covered; the root terminfo is covered by the terminfo checks.
     local expected actual
     expected="ghostty/.config/ghostty/config"
     actual="$(git -C "$REPO_ROOT" ls-files -- ghostty | sort)"
@@ -213,10 +157,6 @@ chk_inventory() {
     fi
 }
 
-# ---------------------------------------------------------------------------
-# Terminfo checks (real compile + round-trip via tic/infocmp)
-# ---------------------------------------------------------------------------
-
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -225,21 +165,15 @@ TI2="$WORK/ti2"
 mkdir -p "$TI1" "$TI2"
 
 chk_terminfo_compile() {
-    # PR #11 install surface: install.sh runs `tic -x -w` on this file.
-    # Here it compiles into a mktemp dir — never $HOME.
     local out entry
     out="$(tic -o "$TI1" "$1" 2>&1)"
     [[ $? -eq 0 ]] || { echo "tic failed: $out"; return 1; }
     [[ -z "$out" ]] || { echo "tic emitted warnings: $out"; return 1; }
-    # ncurses writes the entry under a one-letter subdir on some versions and a
-    # hex subdir (78 for x) on others; find it by name instead of assuming one.
     entry="$(find "$TI1" -type f -name xterm-ghostty | head -1)"
     [[ -n "$entry" ]] || { echo "compiled terminfo entry not found under $TI1"; return 1; }
 }
 
 chk_terminfo_roundtrip() {
-    # infocmp -x the compiled entry, re-compile it, infocmp again; the two
-    # dumps must agree after stripping the volatile header comment.
     TERMINFO="$TI1" infocmp -1 -x xterm-ghostty 2>/dev/null \
         | grep -v '^#' >"$WORK/rt1" || { echo "infocmp failed on first dump"; return 1; }
     tic -o "$TI2" "$WORK/rt1" >/dev/null 2>&1 || { echo "second tic compile failed"; return 1; }
@@ -250,16 +184,11 @@ chk_terminfo_roundtrip() {
 }
 
 chk_terminfo_key_caps() {
-    # Key capabilities after a real compile: 256 colors, 80x24 default
-    # cells, 256-color SGR setaf/setab, rgb initc (direct-color path for
-    # truecolor tools), kmous, and the full kf1..kf63 family.
     local dump="$WORK/rt1"
     [[ -s "$dump" ]] || { echo "no compiled dump available"; return 1; }
     local colors
-    # BSD sed has no \+ in a basic regex, so read the value with awk.
     colors="$(awk -F'[#,]' '/^[[:space:]]*colors#/ {print $2; exit}' "$dump")"
     [[ -n "$colors" ]] || { echo "colors# capability missing"; return 1; }
-    # infocmp prints hex (0x100) on some ncurses versions, decimal elsewhere.
     colors=$(( colors ))
     [[ "$colors" -eq 256 ]] || { echo "colors#$colors, expected 256"; return 1; }
     grep -qE '^\s*cols#80,' "$dump" || { echo "cols#80 missing"; return 1; }
@@ -273,16 +202,11 @@ chk_terminfo_key_caps() {
     [[ "$n" -eq 63 ]] || { echo "kf* capability count is $n, expected 63 (kf1..kf63)"; return 1; }
 }
 
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
-
 main() {
     local total_t0
     total_t0="$(now_ms)"
     echo "== ghostty + terminfo checks (STRICT=$STRICT SANDBOX=$SANDBOX) =="
 
-    # Ghostty config: shape checks, no ghostty binary needed.
     run_check ghostty-config-shape "$CONF" chk_shape "$CONF"
     run_check ghostty-known-keys "$CONF" chk_known_keys "$CONF"
     run_check ghostty-no-duplicate-keys "$CONF" chk_duplicate_keys "$CONF"
@@ -292,7 +216,6 @@ main() {
     run_check ghostty-clipboard-osc52 "$CONF" chk_clipboard_osc52 "$CONF"
     run_check ghostty-inventory "ghostty/**" chk_inventory
 
-    # Terminfo: real compile + round-trip, needs tic/infocmp.
     if command -v tic >/dev/null 2>&1 && command -v infocmp >/dev/null 2>&1; then
         run_check terminfo-compile "$TERMINFO_SRC" chk_terminfo_compile "$TERMINFO_SRC"
         run_check terminfo-roundtrip "$TERMINFO_SRC" chk_terminfo_roundtrip "$TERMINFO_SRC"
@@ -318,12 +241,7 @@ main() {
     [[ "$FAIL_COUNT" -eq 0 ]]
 }
 
-# ---------------------------------------------------------------------------
-# Negative self-test: mutate copies in mktemp, expect each check to FAIL.
-# ---------------------------------------------------------------------------
-
 expect_fail() {
-    # expect_fail <label> <func> [args...] — PASS when the check FAILs.
     local label="$1" func="$2"
     shift 2
     local t0 reason rc
@@ -337,8 +255,6 @@ expect_fail() {
 }
 
 rebuild_dump() {
-    # rebuild_dump <terminfo-src> — compile into TI1 and refresh the rt1
-    # dump so cap-level checks can run against a chosen mutation.
     rm -rf "$TI1"; mkdir -p "$TI1"
     tic -o "$TI1" "$1" >/dev/null 2>&1 || return 1
     TERMINFO="$TI1" infocmp -1 -x xterm-ghostty 2>/dev/null \
@@ -373,7 +289,6 @@ sandbox() {
     sed -i '/^clipboard-read =/d' "$m/noclip.config"
     expect_fail clipboard-osc52 chk_clipboard_osc52 "$m/noclip.config"
 
-    # Terminfo mutations.
     cp "$TERMINFO_SRC" "$m/lowcolor.terminfo"
     sed -i 's/colors#256/colors#8/' "$m/lowcolor.terminfo"
     rebuild_dump "$m/lowcolor.terminfo" || { echo "lowcolor mutation failed to compile"; }

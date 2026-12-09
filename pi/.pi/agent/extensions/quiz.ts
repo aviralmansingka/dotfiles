@@ -27,18 +27,6 @@ import {
 	numberShortcutIndex,
 } from "./user-input/option-shortcuts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// quiz — a GRADED sibling of ask_user_question.
-//
-// Where ask_user_question collects a preference/decision with no notion of
-// right or wrong, `quiz` poses a question that HAS a correct answer, grades
-// submitted selections instantly, and shows tight feedback (✓/✗ + the correct
-// answer + an optional explanation) to both the user and the agent.
-//
-// It is intentionally options-only: single-select or multi-select. The
-// automatic Other choice is an explicit, ungraded "I don't know" signal.
-// ────────────────────────────────────────────────────────────────────────────
-
 interface QuizOption {
 	label: string;
 	value: string;
@@ -53,46 +41,44 @@ interface DisplayOption extends QuizOption {
 interface OptionAnswer {
 	label: string;
 	value: string;
-	index: number; // 1-based, matches the number shown to the user
+	index: number;
 }
 
-// Other is always last. It is not gradable: selecting it reports an honest
-// knowledge gap instead of manufacturing a right/wrong result.
 const DONT_KNOW_VALUE = "__dont_know__";
 const DONT_KNOW_LABEL = "Other";
-const DONT_KNOW_INDEX = 0; // real options are 1-based
+const DONT_KNOW_INDEX = 0;
 
 interface QuizResponse {
 	dontKnow: boolean;
-	tooHard?: boolean; // Ctrl+P: pause so the agent teaches and retries at a simpler level
+	tooHard?: boolean;
 	answers: OptionAnswer[];
-	thinking?: string; // optional learner reasoning, entered between select and feedback
-	note?: string; // optional free-text note typed in note mode; rides with the answer
-	followUp?: string; // set when the captain submits follow-up guidance instead of answering
+	thinking?: string;
+	note?: string;
+	followUp?: string;
 }
 
 type QuizStatus = "answered" | "cancelled" | "unavailable" | "follow-up" | "too-hard";
 type QuizMode = "single-select" | "multi-select";
 
 interface DisplayedOption {
-	index: number; // 1-based, in the final (possibly shuffled) display order
+	index: number;
 	label: string;
 }
 
 interface QuizResultDetails {
 	status: QuizStatus;
-	title?: string; // short node/goal title from the tool call; journal heading
+	title?: string;
 	question: string;
 	context?: string;
 	mode: QuizMode;
 	answers: OptionAnswer[];
 	correctIndices: number[];
-	options?: DisplayedOption[]; // full option list in display order, for the transcript
+	options?: DisplayedOption[];
 	correct?: boolean;
-	dontKnow?: boolean; // user selected the ungraded Other option instead of guessing
-	note?: string; // free text typed in note mode; rides with the answer or with a follow-up/too-hard result
-	followUp?: string; // set when the captain sent a follow-up instead of answering
-	thinking?: string; // the learner's optional reasoning, verbatim
+	dontKnow?: boolean;
+	note?: string;
+	followUp?: string;
+	thinking?: string;
 	explanation?: string;
 	message?: string;
 }
@@ -174,18 +160,6 @@ async function openContextFiles(ctx: any, files: string[]): Promise<void> {
 	ctx?.ui?.notify?.(result.message, "info");
 }
 
-// ────────────────────────────────────────────────────────────────────────
-// `h` node view / `H` journal — the quiz panel's lesson shortcuts.
-//
-// Pressing `h` mid-quiz in Answer mode focuses the CURRENT NODE: the
-// in-memory focus buffer holding only the node the last `lesson` call
-// showed — not the whole journal. When no node buffer exists yet (no
-// lesson presented), it falls back to the journal file. Pressing `H`
-// (Shift+H) opens the full LESSON JOURNAL (<session>.md) directly. Alt is
-// not usable — the learner's window manager owns the Option key. The quiz
-// itself stays active and ungraded. Fire-and-forget: never throws into the
-// quiz, no LLM call, no waiting.
-// ────────────────────────────────────────────────────────────────────────
 function openNodeViewShortcut(ctx: any): void {
 	ctx?.ui?.notify?.("Opening current node…", "info");
 	void openNodeView(ctx)
@@ -200,9 +174,6 @@ function openJournalShortcut(ctx: any): void {
 		.catch((err) => ctx?.ui?.notify?.(`lesson journal open failed: ${err?.message ?? String(err)}`, "warning"));
 }
 
-// Fisher-Yates shuffle over a copy. Safe to reorder for display because
-// correctAnswer is keyed by value, not position — indices are resolved AFTER
-// shuffling, so grading always matches what the user actually sees.
 function shuffleOptions(options: QuizOption[]): QuizOption[] {
 	const out = [...options];
 	for (let i = out.length - 1; i > 0; i--) {
@@ -212,15 +183,6 @@ function shuffleOptions(options: QuizOption[]): QuizOption[] {
 	return out;
 }
 
-// Resolve author-supplied option value(s) to 1-based indices. Keying by value
-// (not position) makes the correct answer self-documenting: the author writes
-// `correctAnswer: "mercury"` and a typo becomes a hard error instead of a
-// silent wrong grade.
-// The harness sometimes delivers a multi-select `correctAnswer` array as a
-// JSON-stringified string (e.g. '["a", "b"]') instead of a real array, because
-// the schema union lists String first. Detect that case and parse it back into
-// an array so grading resolves against real option values. A plain single value
-// is wrapped as-is.
 function coerceCorrectAnswer(correctAnswer: string | string[]): string[] {
 	if (Array.isArray(correctAnswer)) return correctAnswer;
 	const trimmed = correctAnswer.trim();
@@ -229,7 +191,6 @@ function coerceCorrectAnswer(correctAnswer: string | string[]): string[] {
 			const parsed = JSON.parse(trimmed);
 			if (Array.isArray(parsed)) return parsed.map((v) => String(v));
 		} catch {
-			// Not valid JSON — fall through and treat as a single literal value.
 		}
 	}
 	return [correctAnswer];
@@ -333,8 +294,6 @@ function unavailableResult(
 	};
 }
 
-// Ctrl+P ends the quiz without grading or revealing the answer, and tells the
-// agent to teach the prerequisite before retrying at a simpler level.
 function tooHardResult(
 	question: string,
 	mode: QuizMode,
@@ -362,8 +321,6 @@ function tooHardResult(
 	};
 }
 
-// Follow-up mode lets the captain replace or pause the question. Submitting
-// it ends this quiz and returns the guidance to the agent.
 function followUpResult(
 	question: string,
 	mode: QuizMode,
@@ -411,15 +368,12 @@ function buildResult(
 	const thinking = response.thinking?.trim() || undefined;
 	const note = response.note?.trim() || undefined;
 	const selectedIndices = answers.map((a) => a.index);
-	// Other is ungraded and never counted as correct.
 	const correct = dontKnow ? false : isCorrect(selectedIndices, correctIndices);
 	const correctStr = correctIndices.map((i) => formatOptionRef(options, i)).join(", ");
 	const displayedOptions: DisplayedOption[] = options.map((o, i) => ({ index: i + 1, label: o.label }));
 
 	let text: string;
 	if (dontKnow) {
-		// Make the signal explicit for the agent: the user did NOT guess, so this
-		// is a genuine knowledge gap, not a wrong answer to correct against.
 		text = `User selected Other (I don't know) — a genuine knowledge gap, not a wrong guess.`;
 		text += `\nCorrect: ${correctStr}`;
 	} else {
@@ -427,8 +381,6 @@ function buildResult(
 		const selectedStr = answers.map((a) => `${a.index}. ${a.label}`).join(", ");
 		text = `User answered ${verdict}.\nSelected: ${selectedStr}\nCorrect: ${correctStr}`;
 	}
-	// The learner's own reasoning, when they wrote any. It rides its own line so
-	// the agent reads the model behind the answer, not just the verdict.
 	if (thinking) text += `\nThinking: ${thinking}`;
 	if (note) text += `\nUser's note: ${note}`;
 	if (explanation) text += `\nExplanation: ${explanation}`;
@@ -453,7 +405,6 @@ function buildResult(
 	};
 }
 
-// Shared feedback block, rendered after the user submits.
 function renderFeedback(
 	lines: string[],
 	theme: any,
@@ -478,7 +429,6 @@ function renderFeedback(
 		let marker: string;
 		let color: string;
 		if (dontKnow) {
-			// No guess was made — only reveal the correct answer(s); never show ✗.
 			marker = isKey ? "✓" : " ";
 			color = isKey ? "success" : "dim";
 		} else if (isSelected && isKey) {
@@ -488,7 +438,6 @@ function renderFeedback(
 			marker = "✗";
 			color = "error";
 		} else if (!isSelected && isKey) {
-			// correct answer the user missed
 			marker = "✓";
 			color = "success";
 		} else {
@@ -518,10 +467,6 @@ function renderFeedback(
 	add(theme.fg("dim", " Enter/Esc to continue"));
 }
 
-// Render the panel as two merged rounded boxes over the prompt area: a narrow
-// content box (inset 2 columns each side) on top, its bottom corners becoming
-// tees in the top border of a full-width, prompt-styled input box below.
-// Top content must be laid out at (width - 8) columns, bottom at (width - 4).
 function frameMerged(top: string[], bottom: string[], width: number, theme: any): string[] {
 	const promptLines = bottom.length > 0 ? bottom : [""];
 	if (width < 24) return [...top, ...promptLines.map((line) => truncateToWidth(` ${line}`, width))];
@@ -544,7 +489,6 @@ function frameMerged(top: string[], bottom: string[], width: number, theme: any)
 			accent("─") +
 			accent("╮"),
 	);
-	// Every prompt gets a content row and one column of left padding.
 	for (const line of promptLines) {
 		const pad = Math.max(0, bw - visibleWidth(line));
 		out.push(`${accent("│")} ${line}${" ".repeat(pad)} ${accent("│")}`);
@@ -553,9 +497,6 @@ function frameMerged(top: string[], bottom: string[], width: number, theme: any)
 	return out;
 }
 
-// Title + question + optional context. Shared by both components. (The frame
-// provides the border now; no flat top bar.) The title names the node under
-// test so the learner knows which lesson the question belongs to.
 function pushHeader(
 	lines: string[],
 	theme: any,
@@ -575,7 +516,6 @@ function pushHeader(
 	}
 }
 
-// Other is always the final answer row and means "I don't know".
 function pushDontKnowRow(lines: string[], theme: any, width: number, focused: boolean): void {
 	lines.push("");
 	const prefix = focused ? theme.fg("accent", "> ") : "  ";
@@ -583,9 +523,6 @@ function pushDontKnowRow(lines: string[], theme: any, width: number, focused: bo
 	lines.push(truncateToWidth(`${prefix}${styled}`, width));
 }
 
-// Strip the Editor's own flat ─ borders (and scroll-rule variants) so the
-// outer rounded box is the only frame — the bottom box then reads as a clean
-// prompt, exactly like the real one.
 function editorInnerLines(editor: Editor, width: number): string[] {
 	const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 	return editor
@@ -608,7 +545,6 @@ function pushPromptLine(
 			lines.push(`${index === 0 ? "› " : "  "}${line}`);
 		}
 	}
-	// A sent steer is confirmed in-panel so it never happens silently.
 	if (confirmation) {
 		lines.push(truncateToWidth(theme.fg("success", ` ✓ ${confirmation}`), width));
 	}
@@ -620,8 +556,6 @@ function makeSteeringEditor(tui: any, theme: any): Editor {
 	return editor;
 }
 
-// The thinking phase's prompt box: the learner's optional reasoning. It gets
-// its own editor so guidance typed in steering mode never leaks in here.
 function pushThinkingPrompt(lines: string[], theme: any, width: number, editor: Editor): void {
 	lines.push(truncateToWidth(theme.fg("accent", "› your thinking (optional)"), width));
 	for (const line of editorInnerLines(editor, Math.max(1, width - 2))) {
@@ -629,9 +563,6 @@ function pushThinkingPrompt(lines: string[], theme: any, width: number, editor: 
 	}
 }
 
-// Visible mode indicator line. Always rendered in the bottom hint row so the
-// captain knows which mode is active before typing. The active mode is
-// accent-colored; the rest stay dim.
 function modeIndicator(theme: any, mode: InputMode): string {
 	return theme.fg("accent", `Mode: ${inputModeLabel(mode)}`);
 }
@@ -665,9 +596,6 @@ async function askSingleChoice(
 			let thinking = "";
 			let panelFocused = false;
 			let sentConfirmation: string | undefined;
-			// One editor per input mode: the note persists until the answer is
-			// submitted, while steering and follow-up text never leak into it or
-			// into each other.
 			const steeringEditor = makeSteeringEditor(tui, theme);
 			const noteEditor = makeSteeringEditor(tui, theme);
 			const followUpEditor = makeSteeringEditor(tui, theme);
@@ -699,9 +627,6 @@ async function askSingleChoice(
 				return t.length ? t : undefined;
 			}
 
-			// Steering sends the box text to the agent as a live steer. The quiz
-			// stays open and the question stays visible; the send is confirmed
-			// in-panel so it never happens silently.
 			function sendSteer() {
 				const text = steeringEditor.getText().trim();
 				if (!text) {
@@ -719,8 +644,6 @@ async function askSingleChoice(
 				refresh();
 			}
 
-			// Select → thinking → feedback. The thinking editor owns the keyboard for
-			// the whole phase: Enter submits it (empty is valid), Esc skips it.
 			function enterThinking() {
 				phase = "thinking";
 				thinkingEditor.focused = panelFocused;
@@ -763,7 +686,6 @@ async function askSingleChoice(
 					return;
 				}
 
-				// Any further interaction dismisses the last steer confirmation.
 				sentConfirmation = undefined;
 
 				if (matchesKey(data, Key.ctrl("p"))) {
@@ -771,15 +693,12 @@ async function askSingleChoice(
 					done({ dontKnow: false, tooHard: true, answers: [], ...(note ? { note } : {}) });
 					return;
 				}
-				// Tab cycles answer → steering → note → follow-up. Only follow-up
-				// ends the quiz; steering and note keep it open.
 				if (matchesKey(data, Key.tab)) {
 					setMode(nextInputMode(mode));
 					return;
 				}
 
 				if (isInputBoxMode(mode)) {
-					// Esc returns to answer mode, keeping whatever was typed.
 					if (matchesKey(data, Key.escape)) {
 						setMode("answer");
 						return;
@@ -789,8 +708,6 @@ async function askSingleChoice(
 							sendSteer();
 							return;
 						}
-						// With an empty buffer, `o` still opens the context files —
-						// steering must never cost the captain the question.
 						if (matchesKey(data, "o") && contextFiles.length > 0 && steeringEditor.getText().trim().length === 0) {
 							void openContextFiles(ctx, contextFiles).catch((error) =>
 								ctx?.ui?.notify?.(`Could not open context files: ${error}`, "warning"),
@@ -802,9 +719,6 @@ async function askSingleChoice(
 						return;
 					}
 					if (mode === "note") {
-						// Enter keeps the note and returns to the options. (The
-						// editor's own submit would clear the buffer; Ctrl+J still
-						// reaches it as a newline.)
 						if (matchesKey(data, Key.enter)) {
 							setMode("answer");
 							return;
@@ -813,8 +727,6 @@ async function askSingleChoice(
 						tui.requestRender();
 						return;
 					}
-					// mode === "follow-up": submitting ends the quiz and returns
-					// the guidance to the agent — the only mode that closes it.
 					if (matchesKey(data, Key.enter)) {
 						const text = followUpEditor.getText().trim();
 						if (text) {
@@ -830,7 +742,6 @@ async function askSingleChoice(
 					return;
 				}
 
-				// mode === "answer"
 				if (matchesKey(data, "o") && contextFiles.length > 0) {
 					void openContextFiles(ctx, contextFiles).catch((error) =>
 						ctx?.ui?.notify?.(`Could not open context files: ${error}`, "warning"),
@@ -889,10 +800,6 @@ async function askSingleChoice(
 			}
 
 			function render(width: number): string[] {
-				// The cache MUST be keyed on width: pi-tui calls requestRender() but NOT
-				// invalidate() on terminal resize, so render() can be re-entered with a
-				// new width. Returning stale wider lines trips the TUI width guard and
-				// crashes the process.
 				if (cachedLines && cachedWidth === width) return cachedLines;
 
 				const tw = Math.max(8, width - 8);
@@ -1015,9 +922,6 @@ async function askMultiChoice(
 			let thinking = "";
 			let panelFocused = false;
 			let sentConfirmation: string | undefined;
-			// One editor per input mode: the note persists until the answer is
-			// submitted, while steering and follow-up text never leak into it or
-			// into each other.
 			const steeringEditor = makeSteeringEditor(tui, theme);
 			const noteEditor = makeSteeringEditor(tui, theme);
 			const followUpEditor = makeSteeringEditor(tui, theme);
@@ -1050,9 +954,6 @@ async function askMultiChoice(
 				return t.length ? t : undefined;
 			}
 
-			// Steering sends the box text to the agent as a live steer. The quiz
-			// stays open and the question stays visible; the send is confirmed
-			// in-panel so it never happens silently.
 			function sendSteer() {
 				const text = steeringEditor.getText().trim();
 				if (!text) {
@@ -1083,8 +984,6 @@ async function askMultiChoice(
 				return thinking ? { ...withNote, thinking } : withNote;
 			}
 
-			// Select → thinking → feedback. The thinking editor owns the keyboard for
-			// the whole phase: Enter submits it (empty is valid), Esc skips it.
 			function enterThinking() {
 				phase = "thinking";
 				thinkingEditor.focused = panelFocused;
@@ -1098,8 +997,6 @@ async function askMultiChoice(
 				refresh();
 			}
 
-			// Other is exclusive: choosing it clears real selections, and choosing
-			// any real option clears Other.
 			function toggleOption(item: DisplayOption) {
 				if (item.id === DONT_KNOW_ID) {
 					if (selected.has(DONT_KNOW_ID)) {
@@ -1144,7 +1041,6 @@ async function askMultiChoice(
 					return;
 				}
 
-				// Any further interaction dismisses the last steer confirmation.
 				sentConfirmation = undefined;
 
 				if (matchesKey(data, Key.ctrl("p"))) {
@@ -1152,15 +1048,12 @@ async function askMultiChoice(
 					done({ dontKnow: false, tooHard: true, answers: [], ...(note ? { note } : {}) });
 					return;
 				}
-				// Tab cycles answer → steering → note → follow-up. Only follow-up
-				// ends the quiz; steering and note keep it open.
 				if (matchesKey(data, Key.tab)) {
 					setMode(nextInputMode(mode));
 					return;
 				}
 
 				if (isInputBoxMode(mode)) {
-					// Esc returns to answer mode, keeping whatever was typed.
 					if (matchesKey(data, Key.escape)) {
 						setMode("answer");
 						return;
@@ -1170,8 +1063,6 @@ async function askMultiChoice(
 							sendSteer();
 							return;
 						}
-						// With an empty buffer, `o` still opens the context files —
-						// steering must never cost the captain the question.
 						if (matchesKey(data, "o") && contextFiles.length > 0 && steeringEditor.getText().trim().length === 0) {
 							void openContextFiles(ctx, contextFiles).catch((error) =>
 								ctx?.ui?.notify?.(`Could not open context files: ${error}`, "warning"),
@@ -1183,9 +1074,6 @@ async function askMultiChoice(
 						return;
 					}
 					if (mode === "note") {
-						// Enter keeps the note and returns to the options. (The
-						// editor's own submit would clear the buffer; Ctrl+J still
-						// reaches it as a newline.)
 						if (matchesKey(data, Key.enter)) {
 							setMode("answer");
 							return;
@@ -1194,8 +1082,6 @@ async function askMultiChoice(
 						tui.requestRender();
 						return;
 					}
-					// mode === "follow-up": submitting ends the quiz and returns
-					// the guidance to the agent — the only mode that closes it.
 					if (matchesKey(data, Key.enter)) {
 						const text = followUpEditor.getText().trim();
 						if (text) {
@@ -1211,7 +1097,6 @@ async function askMultiChoice(
 					return;
 				}
 
-				// mode === "answer"
 				if (matchesKey(data, "o") && contextFiles.length > 0) {
 					void openContextFiles(ctx, contextFiles).catch((error) =>
 						ctx?.ui?.notify?.(`Could not open context files: ${error}`, "warning"),
@@ -1264,10 +1149,6 @@ async function askMultiChoice(
 			}
 
 			function render(width: number): string[] {
-				// The cache MUST be keyed on width: pi-tui calls requestRender() but NOT
-				// invalidate() on terminal resize, so render() can be re-entered with a
-				// new width. Returning stale wider lines trips the TUI width guard and
-				// crashes the process.
 				if (cachedLines && cachedWidth === width) return cachedLines;
 
 				const tw = Math.max(8, width - 8);
@@ -1302,7 +1183,7 @@ async function askMultiChoice(
 					const prefix = isFocused ? theme.fg("accent", "> ") : "  ";
 
 					if (item.id === DONT_KNOW_ID) {
-						top.push(""); // visual separation from the real options
+						top.push("");
 						const checked = selected.has(item.id);
 						const label = `${checked ? "[x]" : "[ ]"} ${item.label}`;
 						const styled = isFocused ? theme.fg("accent", label) : theme.fg(checked ? "warning" : "dim", label);
@@ -1370,11 +1251,6 @@ function sortAnswers(answers: OptionAnswer[]): OptionAnswer[] {
 	return [...answers].sort((a, b) => a.index - b.index);
 }
 
-// Shared UI mutex. ctx.ui.custom()/editor can only handle one active call at
-// a time, so ALL pop-up-style tools (quiz, ask_user_question, ...) must
-// serialize against each other, not just against themselves. We stash one
-// mutex on globalThis so separate extension files can share it without
-// importing each other.
 const SHARED_UI_LOCK_KEY = "__piSharedUiLock";
 function getSharedUiLock() {
 	const g = globalThis as any;
@@ -1446,18 +1322,10 @@ export default function quiz(pi: ExtensionAPI) {
 				return unavailableResult(params.question, mode, `quiz ${(e as Error).message}`, [], context, title);
 			}
 
-			// Shuffle for display (default on) BEFORE resolving correct indices, so
-			// grading matches the order the user sees.
 			if (params.shuffle !== false) {
 				options = shuffleOptions(options);
 			}
 
-			// Emit the true (post-shuffle) display order immediately, before the UI
-			// blocks on the user's answer. Listeners such as md-log rely on this to
-			// show the question in the SAME order the user actually sees it, instead
-			// of the pre-shuffle order the agent originally wrote in its tool call.
-			// Deliberately omits correctIndices/explanation — this fires before the
-			// user has answered and must not leak the answer.
 			onUpdate?.({
 				content: [{ type: "text", text: "Awaiting user response..." }],
 				details: { title, options: options.map((o, i) => ({ index: i + 1, label: o.label })) },
@@ -1510,12 +1378,6 @@ export default function quiz(pi: ExtensionAPI) {
 		},
 
 		renderCall(args, theme) {
-			// NOTE: never render correctAnswer or explanation here — it would leak
-			// the answer into the transcript before the user responds. We also do NOT
-			// enumerate the options here: they are shuffled at execute time, so any
-			// order shown during streaming would be stale/misleading. The full option
-			// list is rendered — in its true display order — by renderResult after the
-			// user answers.
 			const options = normalizeOptions(
 				args.options as Array<{ label: string; value?: string; description?: string }> | undefined,
 			);
@@ -1566,9 +1428,6 @@ export default function quiz(pi: ExtensionAPI) {
 			const selectedSet = new Set(details.answers.map((a) => a.index));
 			const lines: string[] = [];
 
-			// Full option list in the true (shuffled) display order, with ✓/✗ marks.
-			// Falls back to just the selected answers for older results that predate
-			// details.options.
 			const displayed =
 				details.options && details.options.length > 0
 					? details.options
@@ -1580,7 +1439,6 @@ export default function quiz(pi: ExtensionAPI) {
 				let mark: string;
 				let body: string;
 				if (details.dontKnow) {
-					// No guess — only reveal the correct answer(s); never show ✗.
 					mark = isKey ? theme.fg("success", "✓ ") : "  ";
 					body = isKey ? theme.fg("success", `${opt.index}. ${opt.label}`) : theme.fg("dim", `${opt.index}. ${opt.label}`);
 				} else if (isSelected && isKey) {

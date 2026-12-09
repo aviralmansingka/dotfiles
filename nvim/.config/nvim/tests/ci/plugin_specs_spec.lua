@@ -1,14 +1,3 @@
--- Plugin SPEC tables, dofile'd as plain tables (CI row X11).
---
--- These are the silent-drop regression classes:
---   * octo.lua keys: one malformed `group=` entry killed the whole
---     <leader>O namespace (#37) and `false` deletions vanished silently.
---   * project.lua patterns: BUILD.bazel stays excluded, .git included (#33).
---   * python.lua / mason.lua pins: basedpyright present, pyright absent.
---   * go.lua: GOPACKAGESDRIVER env respect and the idempotent post-merge
---     hook (call twice, assert unchanged) — reached through the real spec
---     closures via the shared harness.
-
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here
 local H = dofile(vim.fs.dirname(here) .. "/harness.lua")
@@ -19,7 +8,6 @@ vim.fn.mkdir(tmp, "p")
 vim.fn.mkdir(tmp .. "/noservices", "p")
 
 H.run("plugin_specs_spec", function()
-  -- ── octo.lua keys table ─────────────────────────────────────────────────
   local octo = dofile(root .. "/lua/plugins/octo.lua")
   H.truthy(octo.keys, "octo spec exposes a keys table")
 
@@ -40,7 +28,6 @@ H.run("plugin_specs_spec", function()
     H.truthy(entry[2] ~= nil, "octo key " .. lhs .. " carries a handler")
   end
 
-  -- LazyVim octo-extra keys must be deleted, not shadowed.
   for _, lhs in ipairs({ "<leader>gi", "<leader>gI", "<leader>gp", "<leader>gP", "<leader>gr", "<leader>gS" }) do
     H.eq(by_lhs[lhs], { lhs, false }, "octo key " .. lhs .. " is the false deletion entry")
   end
@@ -49,11 +36,9 @@ H.run("plugin_specs_spec", function()
     H.truthy(by_lhs[lhs] ~= nil, "octo localleader key " .. lhs .. " is present")
   end
 
-  -- Review-buffer contract pins (#38/#39 class).
   H.eq(octo.opts.default_to_projects_v2, false, "Projects v2 fields stay off (token lacks read:project)")
   H.eq(octo.opts.use_local_fs, true, "review diffs open the working-tree file on the right side")
 
-  -- ── project.lua patterns ────────────────────────────────────────────────
   local captured = {}
   package.loaded["project_nvim"] = {
     setup = function(opts)
@@ -70,7 +55,6 @@ H.run("plugin_specs_spec", function()
   H.eq(captured.detection_methods, { "pattern" }, "project detection is pattern-based")
   H.eq(captured.scope_chdir, "tab", "project chdir scope is the tab")
 
-  -- ── mason.lua ensure-installed pins ─────────────────────────────────────
   local mason = dofile(root .. "/lua/plugins/mason.lua")
   local ensure = mason.opts.ensure_installed
   H.truthy(vim.tbl_contains(ensure, "basedpyright"), "mason pins basedpyright")
@@ -78,8 +62,6 @@ H.run("plugin_specs_spec", function()
   H.truthy(vim.tbl_contains(ensure, "stylua"), "mason pins stylua")
   H.truthy(vim.tbl_contains(ensure, "ruff"), "mason pins ruff")
 
-  -- ── python.lua server overrides ─────────────────────────────────────────
-  -- Run from a clean temp cwd so the venv discovery finds nothing.
   vim.cmd("tcd " .. vim.fn.fnameescape(tmp .. "/noservices"))
   local python = dofile(root .. "/lua/plugins/python.lua")
   local lsp_entry = vim.tbl_filter(function(spec)
@@ -99,7 +81,6 @@ H.run("plugin_specs_spec", function()
     "basedpyright push diagnostics are suppressed by a handler")
   H.eq(opts.servers.basedpyright.settings.python, {}, "without a venv, no pythonPath is pinned")
 
-  -- ── go.lua: env respect + idempotent post-merge hook ────────────────────
   local go = dofile(root .. "/lua/plugins/go.lua")
   local go_lsp = vim.tbl_filter(function(spec)
     return spec[1] == "neovim/nvim-lspconfig"
@@ -108,7 +89,6 @@ H.run("plugin_specs_spec", function()
   H.truthy(type(M) == "table" and type(M.before_init_packages_driver) == "function",
     "go spec closures reach the real module table")
 
-  -- bazel_workspace_root walks real directories.
   vim.fn.mkdir(tmp .. "/modal/go", "p")
   vim.fn.writefile({ "MODULE.bazel" }, tmp .. "/modal/MODULE.bazel")
   H.eq(M.bazel_workspace_root(tmp .. "/modal/go/svc"), tmp .. "/modal",
@@ -116,8 +96,6 @@ H.run("plugin_specs_spec", function()
   H.eq(M.bazel_workspace_root(tmp), nil, "a tree without markers resolves no root")
   H.eq(M.bazel_workspace_root(nil), nil, "nil resolves no root")
 
-  -- GOPACKAGESDRIVER contract: unset/off inject nothing; an explicit path is
-  -- mirrored into settings.gopls.env; auto without a root URI stays off.
   local saved_gpd = vim.env.GOPACKAGESDRIVER
   local function config_after_set(value, params)
     vim.env.GOPACKAGESDRIVER = value
@@ -135,7 +113,6 @@ H.run("plugin_specs_spec", function()
     "an explicit driver path is mirrored into settings.gopls.env")
   H.eq(mirrored.settings.gopls.directoryFilters, { "-keep" },
     "mirroring keeps the rest of the gopls settings")
-  -- an existing non-empty setting is respected, never overwritten
   local existing = { settings = { gopls = { env = { GOPACKAGESDRIVER = "/mine.sh" } } } }
   vim.env.GOPACKAGESDRIVER = "/opt/driver.sh"
   M.before_init_packages_driver({}, existing)
@@ -147,7 +124,6 @@ H.run("plugin_specs_spec", function()
     vim.env.GOPACKAGESDRIVER = saved_gpd
   end
 
-  -- Idempotent post-merge hook: register the real autocmd, fire it twice.
   local config_calls = {}
   local base_filters = { "-lazyvim", "-node_modules" }
   local saved_lsp_config = vim.lsp.config
@@ -173,8 +149,6 @@ H.run("plugin_specs_spec", function()
   H.eq(type(vim.lsp.config.gopls.before_init), "function", "the wrapper stays installed")
   vim.lsp.config = saved_lsp_config
 
-  -- Repo-local driver discovery under "auto" (a non-modal-named root, so
-  -- no dotfiles-stdpath path is involved).
   vim.fn.mkdir(tmp .. "/bazel-ws/go", "p")
   vim.fn.writefile({ "MODULE.bazel" }, tmp .. "/bazel-ws/MODULE.bazel")
   H.eq(M.workspace_has_go_module(tmp .. "/bazel-ws/go"), false, "no go.mod means no go module")
@@ -189,7 +163,6 @@ H.run("plugin_specs_spec", function()
   H.eq(M.is_modal_named_bazel_workspace(tmp .. "/modal"), true, "modal-named roots are recognized")
   H.eq(M.is_modal_named_bazel_workspace(nil), false, "nil is never modal-named")
 
-  -- nvim-lint entry drops go from live diagnostics.
   local lint_entry = vim.tbl_filter(function(spec)
     return spec[1] == "mfussenegger/nvim-lint"
   end, go)[1]
