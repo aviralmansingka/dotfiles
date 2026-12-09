@@ -14,21 +14,21 @@ type SizeSpec struct {
 }
 
 type Profile struct {
-	Name        string              `json:"name"`
-	DisplayName string              `json:"display_name"`
-	Provider    Provider            `json:"provider"`
-	Regions     []string            `json:"regions"`
-	Sizes       map[string]SizeSpec `json:"sizes"`
-	Tags        map[string]string   `json:"tags"`
-	SecretBundles SecretBundles `json:"secret_bundles"`
-	FlakeRef string `json:"flake_ref"`
-	TailnetTag string `json:"tailnet_tag"`
+	Name          string              `json:"name"`
+	DisplayName   string              `json:"display_name"`
+	Provider      Provider            `json:"provider"`
+	Regions       []string            `json:"regions"`
+	Sizes         map[string]SizeSpec `json:"sizes"`
+	Tags          map[string]string   `json:"tags"`
+	SecretBundles SecretBundles       `json:"secret_bundles"`
+	FlakeRef      string              `json:"flake_ref"`
+	TailnetTag    string              `json:"tailnet_tag"`
 }
 
 var (
 	profileNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 	regionPattern      = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]$`)
-	flakeRefPattern = regexp.MustCompile(`^[A-Za-z0-9.][A-Za-z0-9._~:/@?=+-]*(#[A-Za-z0-9._+-]+(\.[A-Za-z0-9._+-]+)*)?$`)
+	flakeRefPattern    = regexp.MustCompile(`^[A-Za-z0-9.][A-Za-z0-9._~:/@?=+-]*(#[A-Za-z0-9._+-]+(\.[A-Za-z0-9._+-]+)*)?$`)
 )
 
 func ValidateProfile(p Profile) error {
@@ -189,14 +189,14 @@ func (c Catalog) Profiles() []Profile {
 }
 
 type ResolvedHostSpec struct {
-	Name         string
-	Provider     Provider
-	Profile      string
-	Region       string
-	Size         string
-	InstanceType string
-	DiskGB       int
-	Tags         map[string]string
+	Name          string
+	Provider      Provider
+	Profile       string
+	Region        string
+	Size          string
+	InstanceType  string
+	DiskGB        int
+	Tags          map[string]string
 	SecretBundles SecretBundles
 	FlakeRef      string
 }

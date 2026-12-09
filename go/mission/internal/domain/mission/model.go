@@ -323,7 +323,7 @@ type RuntimeBinding struct {
 	Pane        string `yaml:"pane_id,omitempty" json:"pane_id,omitempty"`
 	Workspace   string `yaml:"workspace_id,omitempty" json:"workspace_id,omitempty"`
 	LaunchID    string `yaml:"launch_id,omitempty" json:"launch_id,omitempty"`
-	LaunchAck string `yaml:"launch_ack,omitempty" json:"launch_ack,omitempty"`
+	LaunchAck   string `yaml:"launch_ack,omitempty" json:"launch_ack,omitempty"`
 }
 
 type Report struct {

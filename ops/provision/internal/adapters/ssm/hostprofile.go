@@ -22,7 +22,7 @@ const (
 	rexBinary = "rex"
 
 	rexServeUnit = "rex-serve"
-	rexUserUnit = "rex"
+	rexUserUnit  = "rex"
 
 	servePort        = "443"
 	rexListenAddress = "127.0.0.1:7297"

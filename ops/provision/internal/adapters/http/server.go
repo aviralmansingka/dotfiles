@@ -15,7 +15,7 @@ import (
 
 const (
 	maxBodyBytes = 16 << 10
-	bearerRealm = "fleet-provision"
+	bearerRealm  = "fleet-provision"
 )
 
 type Server struct {

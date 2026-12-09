@@ -11,7 +11,7 @@ import (
 
 type EnrollmentDeps struct {
 	Profiles domain.Catalog
-	Devices ports.DeviceLookup
+	Devices  ports.DeviceLookup
 	Enroller ports.HostEnroller
 	Logger   ports.Logger
 }

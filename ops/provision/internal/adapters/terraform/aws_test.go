@@ -25,9 +25,9 @@ const (
 )
 
 type fakeTerraform struct {
-	mu     sync.Mutex
-	calls  []terraform.Command
-	states map[string]string
+	mu       sync.Mutex
+	calls    []terraform.Command
+	states   map[string]string
 	failures map[string]error
 	applies  int
 

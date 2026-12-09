@@ -47,15 +47,15 @@ type OpenBaoEnrollment struct {
 }
 
 type SSMEnrollment struct {
-	Region string `yaml:"region"`
-	ParameterPrefix string `yaml:"parameter_prefix"`
-	HostKeyPath string `yaml:"host_key_path"`
-	Binary string `yaml:"binary"`
-	AgentTimeoutSeconds int `yaml:"agent_timeout_seconds"`
-	BootstrapTimeoutSeconds int `yaml:"bootstrap_timeout_seconds"`
-	KeyDeliveryRetrySeconds int `yaml:"key_delivery_retry_seconds"`
-	CommandTimeoutSeconds int `yaml:"command_timeout_seconds"`
-	PollIntervalSeconds int `yaml:"poll_interval_seconds"`
+	Region                  string `yaml:"region"`
+	ParameterPrefix         string `yaml:"parameter_prefix"`
+	HostKeyPath             string `yaml:"host_key_path"`
+	Binary                  string `yaml:"binary"`
+	AgentTimeoutSeconds     int    `yaml:"agent_timeout_seconds"`
+	BootstrapTimeoutSeconds int    `yaml:"bootstrap_timeout_seconds"`
+	KeyDeliveryRetrySeconds int    `yaml:"key_delivery_retry_seconds"`
+	CommandTimeoutSeconds   int    `yaml:"command_timeout_seconds"`
+	PollIntervalSeconds     int    `yaml:"poll_interval_seconds"`
 }
 
 func (e Enrollment) Configured() bool {
@@ -125,12 +125,12 @@ func (e Enrollment) Validate() error {
 }
 
 type OpenBaoIdentity struct {
-	Address string `yaml:"address"`
-	TokenFile string `yaml:"token_file"`
-	Namespace string `yaml:"namespace"`
-	BootstrapDir string `yaml:"bootstrap_dir"`
-	TokenTTLSeconds int `yaml:"token_ttl_seconds"`
-	MaxTokenTTLSeconds int `yaml:"max_token_ttl_seconds"`
+	Address            string `yaml:"address"`
+	TokenFile          string `yaml:"token_file"`
+	Namespace          string `yaml:"namespace"`
+	BootstrapDir       string `yaml:"bootstrap_dir"`
+	TokenTTLSeconds    int    `yaml:"token_ttl_seconds"`
+	MaxTokenTTLSeconds int    `yaml:"max_token_ttl_seconds"`
 }
 
 func (o OpenBaoIdentity) Configured() bool {
@@ -204,9 +204,9 @@ func (o OpenBaoIdentity) Validate() error {
 }
 
 type API struct {
-	Listen string `yaml:"listen"`
-	AllowNonLoopback bool `yaml:"allow_non_loopback"`
-	TLS              TLS  `yaml:"tls"`
+	Listen           string `yaml:"listen"`
+	AllowNonLoopback bool   `yaml:"allow_non_loopback"`
+	TLS              TLS    `yaml:"tls"`
 }
 
 type TLS struct {
@@ -250,22 +250,22 @@ type Credentials struct {
 }
 
 type Bootstrap struct {
-	SSHSourceRef string `yaml:"ssh_source_ref"`
-	SSHSourceCIDR string `yaml:"ssh_source_cidr"`
+	SSHSourceRef     string `yaml:"ssh_source_ref"`
+	SSHSourceCIDR    string `yaml:"ssh_source_cidr"`
 	SSHPublicKeyFile string `yaml:"ssh_public_key_file"`
 }
 
 type Terraform struct {
-	Dir string `yaml:"dir"`
-	RunDir string `yaml:"run_dir"`
-	Binary string `yaml:"binary"`
-	TimeoutSeconds int `yaml:"timeout_seconds"`
-	StateBucket string `yaml:"state_bucket"`
-	StateRegion string `yaml:"state_region"`
-	VPCID    string `yaml:"vpc_id"`
-	SubnetID string `yaml:"subnet_id"`
-	OwnerTag   string `yaml:"owner_tag"`
-	TestRunTag string `yaml:"test_run_tag"`
+	Dir            string `yaml:"dir"`
+	RunDir         string `yaml:"run_dir"`
+	Binary         string `yaml:"binary"`
+	TimeoutSeconds int    `yaml:"timeout_seconds"`
+	StateBucket    string `yaml:"state_bucket"`
+	StateRegion    string `yaml:"state_region"`
+	VPCID          string `yaml:"vpc_id"`
+	SubnetID       string `yaml:"subnet_id"`
+	OwnerTag       string `yaml:"owner_tag"`
+	TestRunTag     string `yaml:"test_run_tag"`
 }
 
 type Logging struct {
@@ -434,15 +434,15 @@ type profileDocument struct {
 }
 
 type profileSpec struct {
-	Name        string              `yaml:"name"`
-	DisplayName string              `yaml:"display_name"`
-	Provider    string              `yaml:"provider"`
-	Regions     []string            `yaml:"regions"`
-	Sizes       map[string]sizeSpec `yaml:"sizes"`
-	Tags        map[string]string   `yaml:"tags"`
-	SecretBundles map[string]string `yaml:"secret_bundles"`
-	FlakeRef      string            `yaml:"flake_ref"`
-	TailnetTag string `yaml:"tailnet_tag"`
+	Name          string              `yaml:"name"`
+	DisplayName   string              `yaml:"display_name"`
+	Provider      string              `yaml:"provider"`
+	Regions       []string            `yaml:"regions"`
+	Sizes         map[string]sizeSpec `yaml:"sizes"`
+	Tags          map[string]string   `yaml:"tags"`
+	SecretBundles map[string]string   `yaml:"secret_bundles"`
+	FlakeRef      string              `yaml:"flake_ref"`
+	TailnetTag    string              `yaml:"tailnet_tag"`
 }
 
 type sizeSpec struct {

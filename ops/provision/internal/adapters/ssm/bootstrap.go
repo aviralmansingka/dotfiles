@@ -23,20 +23,20 @@ const (
 	defaultProbeTimeout = 30 * time.Second
 
 	cloudInitOutputLog = "/var/log/cloud-init-output.log"
-	cloudInitLog = "/var/log/cloud-init.log"
+	cloudInitLog       = "/var/log/cloud-init.log"
 	cloudInitTailLimit = 300
 )
 
 type BootstrapConfig struct {
-	Runner ports.SSMRunner
-	Sentinel string
-	Timeout time.Duration
+	Runner          ports.SSMRunner
+	Sentinel        string
+	Timeout         time.Duration
 	InitialInterval time.Duration
-	MaxInterval time.Duration
-	ProbeTimeout time.Duration
-	Now   func() time.Time
-	Sleep func(ctx context.Context, d time.Duration) error
-	Logger ports.Logger
+	MaxInterval     time.Duration
+	ProbeTimeout    time.Duration
+	Now             func() time.Time
+	Sleep           func(ctx context.Context, d time.Duration) error
+	Logger          ports.Logger
 }
 
 type BootstrapGate struct {

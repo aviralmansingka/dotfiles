@@ -11,12 +11,12 @@ import (
 )
 
 type IdentityDeps struct {
-	Backend  ports.IdentityBackend
-	Delivery ports.BootstrapDelivery
-	Logger   ports.Logger
+	Backend     ports.IdentityBackend
+	Delivery    ports.BootstrapDelivery
+	Logger      ports.Logger
 	TokenPolicy domain.TokenPolicy
 	LoginPolicy domain.LoginCredentialPolicy
-	WrapTTL time.Duration
+	WrapTTL     time.Duration
 }
 
 type IdentityService struct {

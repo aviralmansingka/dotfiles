@@ -7,10 +7,10 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("resource not found")
-	ErrUnauthorized = errors.New("unauthorized")
+	ErrNotFound            = errors.New("resource not found")
+	ErrUnauthorized        = errors.New("unauthorized")
 	ErrIdempotencyConflict = errors.New("idempotency key reused with a different request")
-	ErrHostDeleted = errors.New("host is deleted")
+	ErrHostDeleted         = errors.New("host is deleted")
 )
 
 type ValidationError struct {
@@ -49,7 +49,7 @@ func (e *AmbiguousOwnershipError) Error() string {
 
 type ProfileNotReadyError struct {
 	HostID string
-	Fact string
+	Fact   string
 	Reason string
 }
 
@@ -77,9 +77,9 @@ func (e *AgentNotRegisteredError) Error() string {
 }
 
 type BootstrapIncompleteError struct {
-	InstanceID string
-	Sentinel string
-	Waited time.Duration
+	InstanceID    string
+	Sentinel      string
+	Waited        time.Duration
 	CloudInitTail string
 }
 

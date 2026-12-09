@@ -9,7 +9,7 @@ import (
 
 const (
 	ApprovedEnrollmentParameterPrefix = "/fleet/enroll"
-	ApprovedEnrollmentKMSKeyID = "alias/aws/ssm"
+	ApprovedEnrollmentKMSKeyID        = "alias/aws/ssm"
 )
 
 var parameterNamePattern = regexp.MustCompile(`^(/[A-Za-z0-9_.-]+)+$`)

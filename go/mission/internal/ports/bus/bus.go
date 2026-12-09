@@ -18,11 +18,11 @@ const (
 )
 
 var (
-	ErrInvalid = errors.New("bus: invalid argument")
-	ErrNotFound = errors.New("bus: not found")
+	ErrInvalid        = errors.New("bus: invalid argument")
+	ErrNotFound       = errors.New("bus: not found")
 	ErrUnknownMention = errors.New("unknown mention")
-	ErrReservedLabel = errors.New("bus: reserved label")
-	ErrSchemaTooNew = errors.New("bus: schema too new")
+	ErrReservedLabel  = errors.New("bus: reserved label")
+	ErrSchemaTooNew   = errors.New("bus: schema too new")
 )
 
 type IdempotencyConflict struct{ OriginalID int64 }
@@ -39,19 +39,19 @@ type Actor struct {
 }
 
 type Channel struct {
-	Path string `json:"path"`
+	Path      string    `json:"path"`
 	Private   bool      `json:"private"`
 	CreatedBy string    `json:"created_by"`
 	CreatedAt time.Time `json:"created_at"`
-	LastID int64 `json:"last_id"`
-	Count int64 `json:"count"`
-	Unread int64 `json:"unread"`
+	LastID    int64     `json:"last_id"`
+	Count     int64     `json:"count"`
+	Unread    int64     `json:"unread"`
 }
 
 type Message struct {
-	ID      int64  `json:"id"`
-	Channel string `json:"channel"`
-	Re int64 `json:"re,omitempty"`
+	ID             int64             `json:"id"`
+	Channel        string            `json:"channel"`
+	Re             int64             `json:"re,omitempty"`
 	ReplyTo        int64             `json:"reply_to,omitempty"`
 	Author         string            `json:"author"`
 	Text           string            `json:"text"`
@@ -62,17 +62,17 @@ type Message struct {
 }
 
 type PostInput struct {
-	Channel    string
-	Private    bool
-	Re         int64
-	ReplyTo    int64
-	Author     string
-	AuthorName string
-	Text       string
-	Labels     map[string]string
+	Channel        string
+	Private        bool
+	Re             int64
+	ReplyTo        int64
+	Author         string
+	AuthorName     string
+	Text           string
+	Labels         map[string]string
 	Mentions       []string
 	IdempotencyKey string
-	Reserved bool
+	Reserved       bool
 }
 
 type PostResult struct {
@@ -81,11 +81,11 @@ type PostResult struct {
 }
 
 type ReadFilter struct {
-	Channel string
-	Prefix string
-	Thread int64
-	Author string
-	Text string
+	Channel   string
+	Prefix    string
+	Thread    int64
+	Author    string
+	Text      string
 	Labels    map[string]string
 	LabelKeys []string
 	After     int64
@@ -96,7 +96,7 @@ type ReadFilter struct {
 type ChannelFilter struct {
 	Prefix         string
 	IncludePrivate bool
-	Actor string
+	Actor          string
 }
 
 type ReadPosition struct {
@@ -116,9 +116,9 @@ type InboxEntry struct {
 type InboxQuery struct {
 	Actor      string
 	UnreadOnly bool
-	Reason string
-	After  int64
-	Limit  int
+	Reason     string
+	After      int64
+	Limit      int
 }
 
 type FollowTarget struct {

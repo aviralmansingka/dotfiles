@@ -13,16 +13,16 @@ import (
 )
 
 type rexFake struct {
-	sessions []string
-	windows  map[string][]string
-	calls    []string
-	args     map[string]map[string]any
-	log      [][2]any
-	fail     map[string]error
-	next     int
-	blocks map[string]string
-	ids    map[string]string
-	dead   map[string]bool
+	sessions        []string
+	windows         map[string][]string
+	calls           []string
+	args            map[string]map[string]any
+	log             [][2]any
+	fail            map[string]error
+	next            int
+	blocks          map[string]string
+	ids             map[string]string
+	dead            map[string]bool
 	shellForeground bool
 }
 

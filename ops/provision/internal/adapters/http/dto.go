@@ -37,17 +37,17 @@ type jobErrorResponse struct {
 }
 
 type jobResponse struct {
-	JobID     string            `json:"job_id"`
-	HostID    string            `json:"host_id"`
-	Kind      string            `json:"kind"`
-	State     string            `json:"state"`
-	Stage     string            `json:"stage"`
-	Error     *jobErrorResponse `json:"error"`
-	Retryable bool              `json:"retryable"`
-	RunID     string            `json:"run_id,omitempty"`
-	CreatedAt string            `json:"created_at,omitempty"`
-	UpdatedAt string            `json:"updated_at,omitempty"`
-	IncompleteCleanup []string `json:"incomplete_cleanup,omitempty"`
+	JobID             string            `json:"job_id"`
+	HostID            string            `json:"host_id"`
+	Kind              string            `json:"kind"`
+	State             string            `json:"state"`
+	Stage             string            `json:"stage"`
+	Error             *jobErrorResponse `json:"error"`
+	Retryable         bool              `json:"retryable"`
+	RunID             string            `json:"run_id,omitempty"`
+	CreatedAt         string            `json:"created_at,omitempty"`
+	UpdatedAt         string            `json:"updated_at,omitempty"`
+	IncompleteCleanup []string          `json:"incomplete_cleanup,omitempty"`
 }
 
 func toJobResponse(job ports.JobView) jobResponse {
@@ -74,26 +74,26 @@ func toJobResponse(job ports.JobView) jobResponse {
 }
 
 type hostResponse struct {
-	HostID         string            `json:"host_id"`
-	Name           string            `json:"name"`
-	Provider       string            `json:"provider"`
-	Profile        string            `json:"profile"`
-	Region         string            `json:"region"`
-	Size           string            `json:"size"`
-	State          string            `json:"state"`
-	JobID          string            `json:"job_id"`
-	FlakeRevision  string            `json:"flake_revision"`
-	PrivateAddress string            `json:"private_address"`
-	RexURL         string            `json:"rex_url"`
-	Ready          bool              `json:"ready"`
-	Tags           map[string]string `json:"tags,omitempty"`
-	CreatedAt      string            `json:"created_at,omitempty"`
-	UpdatedAt      string            `json:"updated_at,omitempty"`
-	ResourceID string `json:"resource_id,omitempty"`
-	DeviceID   string `json:"device_id,omitempty"`
-	DeleteJobID string `json:"delete_job_id,omitempty"`
-	PendingCleanup []string `json:"pending_cleanup,omitempty"`
-	Tombstone *tombstoneResponse `json:"tombstone,omitempty"`
+	HostID         string             `json:"host_id"`
+	Name           string             `json:"name"`
+	Provider       string             `json:"provider"`
+	Profile        string             `json:"profile"`
+	Region         string             `json:"region"`
+	Size           string             `json:"size"`
+	State          string             `json:"state"`
+	JobID          string             `json:"job_id"`
+	FlakeRevision  string             `json:"flake_revision"`
+	PrivateAddress string             `json:"private_address"`
+	RexURL         string             `json:"rex_url"`
+	Ready          bool               `json:"ready"`
+	Tags           map[string]string  `json:"tags,omitempty"`
+	CreatedAt      string             `json:"created_at,omitempty"`
+	UpdatedAt      string             `json:"updated_at,omitempty"`
+	ResourceID     string             `json:"resource_id,omitempty"`
+	DeviceID       string             `json:"device_id,omitempty"`
+	DeleteJobID    string             `json:"delete_job_id,omitempty"`
+	PendingCleanup []string           `json:"pending_cleanup,omitempty"`
+	Tombstone      *tombstoneResponse `json:"tombstone,omitempty"`
 }
 
 type tombstoneResponse struct {

@@ -15,11 +15,11 @@ import (
 )
 
 type Activities struct {
-	Inventory ports.HostRepository
-	Providers ports.HostProvider
-	Agent    ports.SSMAgentProbe
-	Enroller ports.HostEnroller
-	Deployer ports.ProfileDeployer
+	Inventory  ports.HostRepository
+	Providers  ports.HostProvider
+	Agent      ports.SSMAgentProbe
+	Enroller   ports.HostEnroller
+	Deployer   ports.ProfileDeployer
 	Readback   ports.ProfileReadback
 	Authorizer ports.HostAuthorizer
 	Tailnet    ports.TailnetDeviceManager
@@ -193,10 +193,10 @@ func (a *Activities) persistDevice(ctx context.Context, hostID, deviceID string)
 
 func (a *Activities) DeployProfile(ctx context.Context, in workflows.DeployProfileInput) (workflows.DeployProfileOutput, error) {
 	result, err := a.Deployer.DeployProfile(ctx, ports.DeployRequest{
-		HostID:   in.HostID,
-		Name:     in.Name,
-		Profile:  in.Profile,
-		FlakeRef: in.FlakeRef,
+		HostID:     in.HostID,
+		Name:       in.Name,
+		Profile:    in.Profile,
+		FlakeRef:   in.FlakeRef,
 		InstanceID: in.ResourceID,
 	})
 	if err != nil {

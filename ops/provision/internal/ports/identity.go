@@ -8,18 +8,18 @@ import (
 )
 
 type IdentityRole struct {
-	Name      string
-	HostID    string
-	HostName  string
-	TokenTTL  time.Duration
-	TokenMax  time.Duration
-	Renewable bool
+	Name         string
+	HostID       string
+	HostName     string
+	TokenTTL     time.Duration
+	TokenMax     time.Duration
+	Renewable    bool
 	SecretIDTTL  time.Duration
 	SecretIDUses int
 }
 
 type IdentityRoleState struct {
-	Name string
+	Name   string
 	HostID string
 	Exists bool
 }
@@ -30,8 +30,8 @@ type IdentityWrapSpec struct {
 
 type WrappedSecretID struct {
 	WrapToken domain.Secret
-	Accessor string
-	TTL time.Duration
+	Accessor  string
+	TTL       time.Duration
 }
 
 type TokenAccessorInfo struct {
@@ -41,8 +41,8 @@ type TokenAccessorInfo struct {
 }
 
 type RevocationReport struct {
-	TokensRevoked int
-	TokensRemaining int
+	TokensRevoked      int
+	TokensRemaining    int
 	CredentialsDeleted bool
 }
 

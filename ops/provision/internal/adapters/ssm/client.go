@@ -16,7 +16,7 @@ const maxCapturedOutput = 64 << 10
 type Command struct {
 	Name string
 	Args []string
-	Env []string
+	Env  []string
 }
 
 type Result struct {
@@ -64,8 +64,8 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 func (b *limitedBuffer) String() string { return b.buf.String() }
 
 type ClientConfig struct {
-	Binary string
-	Region string
+	Binary   string
+	Region   string
 	Executor Executor
 }
 

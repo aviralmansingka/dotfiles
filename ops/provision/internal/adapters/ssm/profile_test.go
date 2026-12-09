@@ -12,16 +12,16 @@ import (
 )
 
 const (
-	deployRevision = "9f3c1d2b7a4e50618c9d3e2f1a0b7c4d9e8f7a6b"
-	otherRevision = "0a1b2c3d4e5f60718293a4b5c6d7e8f900112233"
-	flakeRef = "git+https://github.com/aviralmansingka/dotfiles?rev=" + deployRevision
-	bootstrapURL = "https://raw.githubusercontent.com/aviralmansingka/dotfiles/" + deployRevision + "/scripts/bootstrap.sh"
-	bootstrapPath = ssm.DefaultBootstrapScriptDir + "/" + deployRevision + ".sh"
-	rexStorePath = "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-home-manager-generation/home-path/bin/rex"
+	deployRevision    = "9f3c1d2b7a4e50618c9d3e2f1a0b7c4d9e8f7a6b"
+	otherRevision     = "0a1b2c3d4e5f60718293a4b5c6d7e8f900112233"
+	flakeRef          = "git+https://github.com/aviralmansingka/dotfiles?rev=" + deployRevision
+	bootstrapURL      = "https://raw.githubusercontent.com/aviralmansingka/dotfiles/" + deployRevision + "/scripts/bootstrap.sh"
+	bootstrapPath     = ssm.DefaultBootstrapScriptDir + "/" + deployRevision + ".sh"
+	rexStorePath      = "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-home-manager-generation/home-path/bin/rex"
 	olderRexStorePath = "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-home-manager-generation/home-path/bin/rex"
-	deployedRoot = ssm.DefaultDeployedRoot
-	account = ssm.DefaultDeployAccount
-	home = "/home/" + account
+	deployedRoot      = ssm.DefaultDeployedRoot
+	account           = ssm.DefaultDeployAccount
+	home              = "/home/" + account
 )
 
 const serveStatusOK = "https://rex-1.tail1234.ts.net (tailnet only)\n|-- / proxy http://127.0.0.1:7297\n"
@@ -37,22 +37,22 @@ func configLinks() []string {
 type profileRunner struct {
 	mu       sync.Mutex
 	requests []ports.SSMRunRequest
-	budgets map[string]time.Duration
-	answers map[string]func(req ports.SSMRunRequest) (ports.SSMRunResult, error)
+	budgets  map[string]time.Duration
+	answers  map[string]func(req ports.SSMRunRequest) (ports.SSMRunResult, error)
 
 	resolvedRevision string
 	recordedRevision string
-	recordedRexPath string
-	rexPath string
-	activateExit int
-	serveStates []string
-	serveStatus string
-	unitState string
-	linger string
-	missingLink string
-	linkExit int
-	switchCalls int
-	metadataJSON string
+	recordedRexPath  string
+	rexPath          string
+	activateExit     int
+	serveStates      []string
+	serveStatus      string
+	unitState        string
+	linger           string
+	missingLink      string
+	linkExit         int
+	switchCalls      int
+	metadataJSON     string
 }
 
 var _ ports.SSMRunner = (*profileRunner)(nil)

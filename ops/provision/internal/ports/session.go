@@ -11,7 +11,7 @@ type HostSession struct {
 	Token     domain.Secret
 	TTL       time.Duration
 	Renewable bool
-	Accessor string
+	Accessor  string
 }
 
 type HostSessionClient interface {

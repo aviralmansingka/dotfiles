@@ -18,13 +18,13 @@ var askKinds = map[string]bool{"blocked": true, "question": true, "decision": tr
 const askKindDefault = "blocked"
 
 type Ask struct {
-	ID      string `json:"id"`
-	Handle  string `json:"handle"`
-	Step    string `json:"step,omitempty"`
-	Attempt string `json:"attempt,omitempty"`
-	Kind    string `json:"kind"`
-	Text    string `json:"text"`
-	At      string `json:"at"`
+	ID          string `json:"id"`
+	Handle      string `json:"handle"`
+	Step        string `json:"step,omitempty"`
+	Attempt     string `json:"attempt,omitempty"`
+	Kind        string `json:"kind"`
+	Text        string `json:"text"`
+	At          string `json:"at"`
 	DeliveredAt string `json:"delivered_at,omitempty"`
 	DeliveredTo string `json:"delivered_to,omitempty"`
 }

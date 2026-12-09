@@ -46,8 +46,8 @@ func ResolveTailnetTag(profile Profile) (string, error) {
 }
 
 const (
-	MinAuthKeyExpirySeconds = 300
-	MaxAuthKeyExpirySeconds = 3600
+	MinAuthKeyExpirySeconds      = 300
+	MaxAuthKeyExpirySeconds      = 3600
 	ApprovedAuthKeyExpirySeconds = 600
 )
 

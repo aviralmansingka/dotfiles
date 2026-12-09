@@ -9,35 +9,35 @@ import (
 )
 
 const (
-	HostKVPathPrefix = "secret/data/hosts/"
-	HostMetadataPathPrefix = "secret/metadata/hosts/"
-	RoleClaimPathPrefix = "secret/data/fleet/identity/roles/"
-	HostRolePrefix = "fleet-host-"
-	FleetHostPolicyName = "fleet-host"
-	LegacyHostPolicyPrefix = "fleet-policy-"
-	AppRolePathPrefix = "auth/approle/role/"
-	SecretIDPathSuffix = "/secret-id"
-	RoleIDPathSuffix = "/role-id"
-	AppRoleLoginPath = "auth/approle/login"
-	WrappingUnwrapPath = "sys/wrapping/unwrap"
-	TokenRenewPath = "auth/token/renew-self"
-	TokenAccessorsPath = "auth/token/accessors"
+	HostKVPathPrefix        = "secret/data/hosts/"
+	HostMetadataPathPrefix  = "secret/metadata/hosts/"
+	RoleClaimPathPrefix     = "secret/data/fleet/identity/roles/"
+	HostRolePrefix          = "fleet-host-"
+	FleetHostPolicyName     = "fleet-host"
+	LegacyHostPolicyPrefix  = "fleet-policy-"
+	AppRolePathPrefix       = "auth/approle/role/"
+	SecretIDPathSuffix      = "/secret-id"
+	RoleIDPathSuffix        = "/role-id"
+	AppRoleLoginPath        = "auth/approle/login"
+	WrappingUnwrapPath      = "sys/wrapping/unwrap"
+	TokenRenewPath          = "auth/token/renew-self"
+	TokenAccessorsPath      = "auth/token/accessors"
 	TokenLookupAccessorPath = "auth/token/lookup-accessor"
 	TokenRevokeAccessorPath = "auth/token/revoke-accessor"
 )
 
 const (
-	AuthorizationTokenTTL = 10 * time.Minute
+	AuthorizationTokenTTL    = 10 * time.Minute
 	MaxAuthorizationTokenTTL = 15 * time.Minute
-	TokenRenewIncrement = 5 * time.Minute
-	BootstrapWrapTTL = 10 * time.Minute
+	TokenRenewIncrement      = 5 * time.Minute
+	BootstrapWrapTTL         = 10 * time.Minute
 )
 
 const (
-	LoginSecretIDTTL = 12 * time.Hour
-	LoginSecretIDUses = 8
+	LoginSecretIDTTL            = 12 * time.Hour
+	LoginSecretIDUses           = 8
 	LoginSecretRotationInterval = 6 * time.Hour
-	LoginSecretRotationGrace = 30 * time.Minute
+	LoginSecretRotationGrace    = 30 * time.Minute
 )
 
 var hostIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{2,63}$`)
@@ -60,7 +60,7 @@ type HostIdentity struct {
 	HostID   string
 	HostName string
 	RoleName string
-	KVPath string
+	KVPath   string
 }
 
 func NewHostIdentity(hostID, hostName string) (HostIdentity, error) {

@@ -17,12 +17,12 @@ type Vault interface {
 }
 
 type App struct {
-	Repo Vault
-	Checks mission.Checker
-	Catalog mission.Catalog
+	Repo      Vault
+	Checks    mission.Checker
+	Catalog   mission.Catalog
 	Worktrees mission.Workspace
 	Beats     Heartbeats
-	writer string
+	writer    string
 }
 
 func newApp(v Vault, checks mission.Checker, catalog mission.Catalog, worktrees mission.Workspace, writer string) *App {

@@ -25,10 +25,10 @@ type HTTPClient interface {
 }
 
 type ClientConfig struct {
-	HTTP    HTTPClient
-	BaseURL string
-	Tailnet string
-	OAuthClientID string
+	HTTP           HTTPClient
+	BaseURL        string
+	Tailnet        string
+	OAuthClientID  string
 	OAuthSecretRef string
 	Secrets        ports.SecretSource
 	Clock          ports.Clock

@@ -28,9 +28,9 @@ const nodeStatusJSON = `{"Self":{"ID":"nABCDEF123","HostName":"` + hostName + `"
 type fakeParameters struct {
 	puts    []ports.SecureParameterRequest
 	deletes []string
-	values []string
-	putErr error
-	delErr error
+	values  []string
+	putErr  error
+	delErr  error
 }
 
 var _ ports.SSMParameterStore = (*fakeParameters)(nil)
@@ -106,8 +106,8 @@ type fakeHost struct {
 	seen    string
 	keyPath string
 
-	requests []ports.SSMRunRequest
-	mutate func(*ports.SSMRunResult)
+	requests    []ports.SSMRunRequest
+	mutate      func(*ports.SSMRunResult)
 	failCommand error
 
 	hostStdout    string
@@ -233,9 +233,9 @@ func replacePathLine(script, bin string) string {
 }
 
 type fixture struct {
-	params    *fakeParameters
-	bootstrap *fakeBootstrap
-	gate ports.BootstrapGate
+	params      *fakeParameters
+	bootstrap   *fakeBootstrap
+	gate        ports.BootstrapGate
 	enrollClock *fakeClock
 	retryWindow time.Duration
 	host        *fakeHost
@@ -271,11 +271,11 @@ func (f *fixture) enroller(t *testing.T) *ssm.Enroller {
 		bootstrap = f.gate
 	}
 	cfg := ssm.EnrollConfig{
-		Runner:     f.host,
-		Parameters: f.params,
-		Bootstrap:  bootstrap,
-		Minter:     f.minter,
-		Nonce: func() (string, error) { return nonce, nil },
+		Runner:              f.host,
+		Parameters:          f.params,
+		Bootstrap:           bootstrap,
+		Minter:              f.minter,
+		Nonce:               func() (string, error) { return nonce, nil },
 		DeliveryRetryWindow: time.Second,
 		Logger:              f.logger,
 	}
@@ -294,8 +294,8 @@ func (f *fixture) enroller(t *testing.T) *ssm.Enroller {
 }
 
 type fakeExecutor struct {
-	calls []ssm.Command
-	respond func(call int, cmd ssm.Command) (ssm.Result, error)
+	calls     []ssm.Command
+	respond   func(call int, cmd ssm.Command) (ssm.Result, error)
 	readFiles map[string]string
 }
 

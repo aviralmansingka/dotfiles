@@ -42,10 +42,10 @@ func (c *fakeClock) elapsed() time.Duration {
 }
 
 type sentinelRunner struct {
-	online string
+	online       string
 	appearsAfter int
 	offlinePolls int
-	logTail string
+	logTail      string
 
 	polls      int
 	probes     []string

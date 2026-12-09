@@ -13,17 +13,17 @@ import (
 )
 
 type DeployConfig struct {
-	Runner ports.SSMRunner
-	Agent ports.SSMAgentProbe
-	Logger ports.Logger
-	Account string
-	Home string
-	DeployedRoot string
-	ServeDeadline time.Duration
-	PollInterval time.Duration
-	CommandTimeout time.Duration
+	Runner            ports.SSMRunner
+	Agent             ports.SSMAgentProbe
+	Logger            ports.Logger
+	Account           string
+	Home              string
+	DeployedRoot      string
+	ServeDeadline     time.Duration
+	PollInterval      time.Duration
+	CommandTimeout    time.Duration
 	ActivationTimeout time.Duration
-	Wait func(ctx context.Context, d time.Duration) error
+	Wait              func(ctx context.Context, d time.Duration) error
 }
 
 const (

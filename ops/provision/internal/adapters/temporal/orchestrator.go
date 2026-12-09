@@ -53,11 +53,11 @@ func (o *Orchestrator) Namespace() string { return o.namespace }
 
 func (o *Orchestrator) startOptions(jobID string) client.StartWorkflowOptions {
 	return client.StartWorkflowOptions{
-		ID:        jobID,
-		TaskQueue: o.taskQueue,
+		ID:                                       jobID,
+		TaskQueue:                                o.taskQueue,
 		WorkflowIDReusePolicy:                    enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
 		WorkflowExecutionErrorWhenAlreadyStarted: true,
-		WorkflowExecutionTimeout: 3 * time.Hour,
+		WorkflowExecutionTimeout:                 3 * time.Hour,
 	}
 }
 

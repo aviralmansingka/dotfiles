@@ -39,8 +39,8 @@ func (r *recorder) Steps() []string {
 }
 
 type orderedAuthorizer struct {
-	inner ports.HostAuthorizer
-	rec   *recorder
+	inner           ports.HostAuthorizer
+	rec             *recorder
 	failTokens      error
 	failCredentials error
 }

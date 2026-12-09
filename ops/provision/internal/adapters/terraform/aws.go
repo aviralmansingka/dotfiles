@@ -34,21 +34,21 @@ const (
 var templateExtensions = []string{".tf", ".tftpl", ".yaml"}
 
 type AWSConfig struct {
-	Profiles domain.Catalog
-	Dir string
-	RunDir string
+	Profiles         domain.Catalog
+	Dir              string
+	RunDir           string
 	SSHPublicKeyFile string
-	BootstrapCIDR string
-	StateBucket string
-	StateRegion string
-	VPCID    string
-	SubnetID string
-	OwnerTag   string
-	TestRunTag string
-	Binary string
-	Timeout time.Duration
-	Runner CommandRunner
-	Locker KeyedLocker
+	BootstrapCIDR    string
+	StateBucket      string
+	StateRegion      string
+	VPCID            string
+	SubnetID         string
+	OwnerTag         string
+	TestRunTag       string
+	Binary           string
+	Timeout          time.Duration
+	Runner           CommandRunner
+	Locker           KeyedLocker
 }
 
 type AWS struct {

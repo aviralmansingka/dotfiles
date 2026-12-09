@@ -14,15 +14,15 @@ import (
 )
 
 type contractOutcome struct {
-	CreatedResourceID string
+	CreatedResourceID         string
 	StatusExistsBeforeDestroy bool
-	BootstrapTransport provider.Transport
-	BootstrapAddress   string
-	HostKeyAlgorithm   string
-	HostKeyFingerprint string
-	StatusExistsAfterDestroy bool
-	SecondDestroyErr error
-	SecondCreateResourceID string
+	BootstrapTransport        provider.Transport
+	BootstrapAddress          string
+	HostKeyAlgorithm          string
+	HostKeyFingerprint        string
+	StatusExistsAfterDestroy  bool
+	SecondDestroyErr          error
+	SecondCreateResourceID    string
 }
 
 const (

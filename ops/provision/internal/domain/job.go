@@ -19,8 +19,8 @@ const (
 	JobInProgress JobState = "in_progress"
 	JobReady      JobState = "ready"
 	JobFailed     JobState = "failed"
-	JobCanceled JobState = "canceled"
-	JobDeleted  JobState = "deleted"
+	JobCanceled   JobState = "canceled"
+	JobDeleted    JobState = "deleted"
 )
 
 type Stage string

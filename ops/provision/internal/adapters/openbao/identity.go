@@ -21,11 +21,11 @@ import (
 )
 
 type IdentityConfig struct {
-	Address string
+	Address   string
 	TokenFile string
 	Namespace string
-	HTTP HTTPClient
-	Timeout time.Duration
+	HTTP      HTTPClient
+	Timeout   time.Duration
 }
 
 type IdentityAdmin struct {

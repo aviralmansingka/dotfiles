@@ -22,30 +22,30 @@ const (
 )
 
 type Host struct {
-	ID            string            `json:"id"`
-	Name          string            `json:"name"`
-	Provider      Provider          `json:"provider"`
-	Profile       string            `json:"profile"`
-	Region        string            `json:"region"`
-	Size          string            `json:"size"`
-	InstanceType  string            `json:"instance_type"`
-	DiskGB        int               `json:"disk_gb"`
-	Tags          map[string]string `json:"tags"`
-	SecretBundles []string          `json:"secret_bundles"`
-	OwnerClientID string            `json:"owner_client_id"`
-	JobID         string            `json:"job_id"`
-	State         HostState         `json:"state"`
-	ResourceID string `json:"resource_id,omitempty"`
-	DeviceID       string    `json:"device_id,omitempty"`
-	FlakeRevision  string    `json:"flake_revision,omitempty"`
-	PrivateAddress string    `json:"private_address,omitempty"`
-	RexURL         string    `json:"rex_url,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
-	Tombstone *Tombstone `json:"tombstone,omitempty"`
-	PendingCleanup []CleanupStep `json:"pending_cleanup,omitempty"`
-	DeleteAttempts int `json:"delete_attempts,omitempty"`
-	DeleteJobID string `json:"delete_job_id,omitempty"`
+	ID             string            `json:"id"`
+	Name           string            `json:"name"`
+	Provider       Provider          `json:"provider"`
+	Profile        string            `json:"profile"`
+	Region         string            `json:"region"`
+	Size           string            `json:"size"`
+	InstanceType   string            `json:"instance_type"`
+	DiskGB         int               `json:"disk_gb"`
+	Tags           map[string]string `json:"tags"`
+	SecretBundles  []string          `json:"secret_bundles"`
+	OwnerClientID  string            `json:"owner_client_id"`
+	JobID          string            `json:"job_id"`
+	State          HostState         `json:"state"`
+	ResourceID     string            `json:"resource_id,omitempty"`
+	DeviceID       string            `json:"device_id,omitempty"`
+	FlakeRevision  string            `json:"flake_revision,omitempty"`
+	PrivateAddress string            `json:"private_address,omitempty"`
+	RexURL         string            `json:"rex_url,omitempty"`
+	CreatedAt      time.Time         `json:"created_at"`
+	UpdatedAt      time.Time         `json:"updated_at"`
+	Tombstone      *Tombstone        `json:"tombstone,omitempty"`
+	PendingCleanup []CleanupStep     `json:"pending_cleanup,omitempty"`
+	DeleteAttempts int               `json:"delete_attempts,omitempty"`
+	DeleteJobID    string            `json:"delete_job_id,omitempty"`
 }
 
 func (h Host) Clone() Host {

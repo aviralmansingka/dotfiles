@@ -10,10 +10,10 @@ import (
 type CleanupStep string
 
 const (
-	CleanupRevokeTokens CleanupStep = "openbao_tokens"
+	CleanupRevokeTokens      CleanupStep = "openbao_tokens"
 	CleanupRevokeCredentials CleanupStep = "openbao_credentials"
-	CleanupRemoveDevice CleanupStep = "tailscale_device"
-	CleanupDestroyResources CleanupStep = "terraform_resources"
+	CleanupRemoveDevice      CleanupStep = "tailscale_device"
+	CleanupDestroyResources  CleanupStep = "terraform_resources"
 )
 
 var CleanupSteps = []CleanupStep{
@@ -35,11 +35,11 @@ func (s CleanupStep) Validate() error {
 const TombstonePolicy = "identifiers, cleanup outcomes, and cost-relevant shape only; no addresses, URLs, revisions, or credential references"
 
 type Tombstone struct {
-	DeletedAt time.Time `json:"deleted_at"`
-	Released []CleanupStep `json:"released"`
-	Incomplete []CleanupStep `json:"incomplete,omitempty"`
-	TokenAccessorsRevoked int `json:"token_accessors_revoked"`
-	Policy string `json:"policy"`
+	DeletedAt             time.Time     `json:"deleted_at"`
+	Released              []CleanupStep `json:"released"`
+	Incomplete            []CleanupStep `json:"incomplete,omitempty"`
+	TokenAccessorsRevoked int           `json:"token_accessors_revoked"`
+	Policy                string        `json:"policy"`
 }
 
 func NewTombstone(now time.Time, released, incomplete []CleanupStep, tokensRevoked int) Tombstone {

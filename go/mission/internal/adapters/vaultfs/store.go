@@ -15,7 +15,7 @@ import (
 )
 
 type Store struct {
-	Vault string
+	Vault   string
 	LockDir string
 }
 

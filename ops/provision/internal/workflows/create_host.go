@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	activityStartToClose = 5 * time.Minute
+	activityStartToClose    = 5 * time.Minute
 	activityScheduleToStart = 2 * time.Minute
-	milestoneTimeout = 30 * time.Second
+	milestoneTimeout        = 30 * time.Second
 )
 
 const (

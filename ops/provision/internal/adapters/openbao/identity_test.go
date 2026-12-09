@@ -26,13 +26,13 @@ type fakeBao struct {
 	server  *httptest.Server
 	baseURL string
 
-	policyCalls int
-	roles       map[string]*fakeRole
-	roleIDs     map[string]string
-	claims      map[string]string
-	wraps       map[string]*fakeWrap
-	secretID    map[string]*fakeSecretID
-	tokens      map[string]*fakeToken
+	policyCalls      int
+	roles            map[string]*fakeRole
+	roleIDs          map[string]string
+	claims           map[string]string
+	wraps            map[string]*fakeWrap
+	secretID         map[string]*fakeSecretID
+	tokens           map[string]*fakeToken
 	accessors        map[string]fakeAccessor
 	revokedAccessors []string
 	listedAccessors  int
@@ -44,8 +44,8 @@ type fakeBao struct {
 	claimWrites        int
 	destroyedAccessors []string
 	wrapTTLSeen        string
-	ignoreWrapTTL bool
-	failNext      int
+	ignoreWrapTTL      bool
+	failNext           int
 }
 
 type fakeRole struct {
@@ -389,7 +389,7 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 					TokenMaxTTL:   number("token_max_ttl"),
 					SecretIDTTL:   number("secret_id_ttl"),
 					SecretIDUses:  int(number("secret_id_num_uses")),
-					Renewable: true,
+					Renewable:     true,
 				}
 				if _, ok := f.roleIDs[roleName]; !ok {
 					f.next++

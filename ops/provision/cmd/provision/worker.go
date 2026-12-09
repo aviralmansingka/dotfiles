@@ -136,7 +136,7 @@ func newEnrollment(state *loaded) (ports.HostEnroller, ports.SSMAgentProbe, port
 		return nil, nil, nil, fmt.Errorf("enrollment agent probe: %w", err)
 	}
 	bootstrap, err := ssm.NewBootstrapGate(ssm.BootstrapConfig{
-		Runner: runner,
+		Runner:   runner,
 		Sentinel: ssm.DefaultBootstrapSentinelPath,
 		Timeout:  time.Duration(cfg.SSM.BootstrapTimeoutSeconds) * time.Second,
 		Logger:   state.log,

@@ -11,9 +11,9 @@ const (
 )
 
 type SessionHeader struct {
-	Type string
-	ID   string
-	Cwd  string
+	Type      string
+	ID        string
+	Cwd       string
 	HeaderErr error `json:"-"`
 }
 

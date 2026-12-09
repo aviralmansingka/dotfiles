@@ -21,11 +21,11 @@ import (
 const maxResponseBytes = 1 << 20
 
 type SecretSourceConfig struct {
-	Address string
+	Address   string
 	TokenFile string
 	Namespace string
-	HTTP HTTPClient
-	Timeout time.Duration
+	HTTP      HTTPClient
+	Timeout   time.Duration
 }
 
 type HTTPClient interface {
@@ -76,8 +76,8 @@ func NewSecretSource(cfg SecretSourceConfig) (*SecretSource, error) {
 	return &SecretSource{
 		address:   address,
 		namespace: cfg.Namespace,
-		token: domain.NewSecret("openbao:access-token", []byte(token)),
-		http:  client,
+		token:     domain.NewSecret("openbao:access-token", []byte(token)),
+		http:      client,
 	}, nil
 }
 

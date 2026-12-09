@@ -18,7 +18,7 @@ import (
 const (
 	nonceBytes = 16
 
-	stepTimeout = 5 * time.Minute
+	stepTimeout    = 5 * time.Minute
 	cleanupTimeout = 30 * time.Second
 
 	DefaultDeliveryRetryWindow = 10 * time.Minute
@@ -29,18 +29,18 @@ const (
 )
 
 type EnrollConfig struct {
-	Runner ports.SSMRunner
-	Parameters ports.SSMParameterStore
-	Bootstrap ports.BootstrapGate
-	Minter    ports.AuthKeyMinter
-	ParameterPrefix string
-	Region string
-	HostKeyPath string
-	Nonce func() (string, error)
+	Runner              ports.SSMRunner
+	Parameters          ports.SSMParameterStore
+	Bootstrap           ports.BootstrapGate
+	Minter              ports.AuthKeyMinter
+	ParameterPrefix     string
+	Region              string
+	HostKeyPath         string
+	Nonce               func() (string, error)
 	DeliveryRetryWindow time.Duration
-	Now    func() time.Time
-	Sleep  func(ctx context.Context, d time.Duration) error
-	Logger ports.Logger
+	Now                 func() time.Time
+	Sleep               func(ctx context.Context, d time.Duration) error
+	Logger              ports.Logger
 }
 
 type Enroller struct {
@@ -219,8 +219,8 @@ func (e *Enroller) run(ctx context.Context, req ports.EnrollRequest, parameter, 
 	defer cancel()
 	result, err := e.cfg.Runner.RunCommand(stepCtx, ports.SSMRunRequest{
 		InstanceID: req.InstanceID,
-		Comment: req.InstanceID,
-		Command: script,
+		Comment:    req.InstanceID,
+		Command:    script,
 	})
 	if err != nil {
 		return ports.EnrollResult{}, fmt.Errorf("deliver the enrollment key over ssm: %w", err)

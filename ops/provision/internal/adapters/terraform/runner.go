@@ -8,10 +8,10 @@ import (
 )
 
 type Command struct {
-	Dir string
+	Dir  string
 	Name string
 	Args []string
-	Env []string
+	Env  []string
 }
 
 type Result struct {

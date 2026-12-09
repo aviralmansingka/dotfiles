@@ -45,12 +45,12 @@ type Deployment struct {
 	SessionCreated  bool   `json:"session_created"`
 	CaptainWindow   string `json:"captain_window"`
 	CaptainWindowID string `json:"captain_window_id,omitempty"`
-	Pane string `json:"pane,omitempty"`
-	SessionFile string `json:"session_file,omitempty"`
-	Focused bool `json:"focused"`
-	LaunchID     string `json:"launch_id,omitempty"`
-	Ack          string `json:"ack"`
-	Acknowledged bool   `json:"acknowledged"`
+	Pane            string `json:"pane,omitempty"`
+	SessionFile     string `json:"session_file,omitempty"`
+	Focused         bool   `json:"focused"`
+	LaunchID        string `json:"launch_id,omitempty"`
+	Ack             string `json:"ack"`
+	Acknowledged    bool   `json:"acknowledged"`
 }
 
 func (s *App) deploy(h, mux string) (Deployment, error) {

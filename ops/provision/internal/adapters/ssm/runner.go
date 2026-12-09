@@ -20,9 +20,9 @@ const (
 )
 
 type RunnerConfig struct {
-	Client ClientConfig
+	Client                ClientConfig
 	CommandTimeoutSeconds int
-	PollInterval time.Duration
+	PollInterval          time.Duration
 }
 
 type Runner struct {

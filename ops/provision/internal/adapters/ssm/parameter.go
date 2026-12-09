@@ -18,7 +18,7 @@ func ValidateParameterName(name string) error {
 }
 
 type ParameterStoreConfig struct {
-	Client ClientConfig
+	Client  ClientConfig
 	TempDir string
 }
 

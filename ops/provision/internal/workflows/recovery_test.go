@@ -23,11 +23,11 @@ import (
 
 const (
 	testEnvTimeout = 30 * time.Second
-	boundedRun = 10 * time.Second
+	boundedRun     = 10 * time.Second
 )
 
 type faultSpec struct {
-	dropWhen func(before, after domain.Host) bool
+	dropWhen   func(before, after domain.Host) bool
 	persistent bool
 }
 

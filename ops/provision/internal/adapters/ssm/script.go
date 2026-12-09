@@ -9,11 +9,11 @@ import (
 
 type ScriptOptions struct {
 	ParameterName string
-	Nonce string
-	Region string
-	HostKeyPath string
-	HostName string
-	Tag string
+	Nonce         string
+	Region        string
+	HostKeyPath   string
+	HostName      string
+	Tag           string
 }
 
 func Script(opts ScriptOptions) (string, error) {

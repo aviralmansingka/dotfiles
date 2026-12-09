@@ -11,8 +11,8 @@ import (
 )
 
 var (
-	ErrNotRecorded = errors.New("provider: no resource is recorded for this host")
-	ErrHostKeyNotRecorded = errors.New("provider: no trusted host key has been recorded for this host")
+	ErrNotRecorded          = errors.New("provider: no resource is recorded for this host")
+	ErrHostKeyNotRecorded   = errors.New("provider: no trusted host key has been recorded for this host")
 	ErrUnsupportedTransport = errors.New("provider: this provider exposes no bootstrap transport")
 )
 
@@ -55,8 +55,8 @@ type StatusRequest struct {
 }
 
 type ResourceStatus struct {
-	Exists bool
-	ResourceID string
+	Exists         bool
+	ResourceID     string
 	PrivateAddress string
 }
 
@@ -70,8 +70,8 @@ type BootstrapRequest struct {
 }
 
 type BootstrapAddress struct {
-	Transport Transport
-	Address string
+	Transport      Transport
+	Address        string
 	PrivateAddress string
 }
 
@@ -82,9 +82,9 @@ type HostKeyRequest struct {
 }
 
 type HostKey struct {
-	Algorithm string
+	Algorithm   string
 	Fingerprint string
-	Known bool
+	Known       bool
 }
 
 type Contract interface {

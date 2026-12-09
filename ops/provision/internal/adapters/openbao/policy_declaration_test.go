@@ -22,7 +22,7 @@ func TestDeclaredServicePolicyGrantsAdapterEndpoints(t *testing.T) {
 	required := []struct {
 		path string
 		caps []string
-		why string
+		why  string
 	}{
 		{domain.TokenAccessorsPath, []string{"sudo", "list"}, "ListTokenAccessors (identity.go)"},
 		{domain.TokenLookupAccessorPath, []string{"sudo", "update"}, "LookupTokenAccessor (identity.go)"},

@@ -33,17 +33,17 @@ const (
 )
 
 type HostSpec struct {
-	HostID       string            `json:"host_id"`
-	Name         string            `json:"name"`
-	Provider     string            `json:"provider"`
-	Profile      string            `json:"profile"`
-	Region       string            `json:"region"`
-	Size         string            `json:"size"`
-	InstanceType string            `json:"instance_type"`
-	DiskGB       int               `json:"disk_gb"`
-	Tags         map[string]string `json:"tags"`
-	SecretBundles []string `json:"secret_bundles"`
-	FlakeRef string `json:"flake_ref"`
+	HostID        string            `json:"host_id"`
+	Name          string            `json:"name"`
+	Provider      string            `json:"provider"`
+	Profile       string            `json:"profile"`
+	Region        string            `json:"region"`
+	Size          string            `json:"size"`
+	InstanceType  string            `json:"instance_type"`
+	DiskGB        int               `json:"disk_gb"`
+	Tags          map[string]string `json:"tags"`
+	SecretBundles []string          `json:"secret_bundles"`
+	FlakeRef      string            `json:"flake_ref"`
 }
 
 type CreateHostInput struct {
@@ -59,7 +59,7 @@ type DeleteHostInput struct {
 	ResourceID    string   `json:"resource_id"`
 	DeviceID      string   `json:"device_id"`
 	FlakeRevision string   `json:"flake_revision"`
-	Attempt int `json:"attempt"`
+	Attempt       int      `json:"attempt"`
 }
 
 type CreateHostResourceInput struct {
@@ -196,21 +196,21 @@ type CleanupOutcome struct {
 }
 
 type Status struct {
-	HostID         string          `json:"host_id"`
-	JobID          string          `json:"job_id"`
-	Kind           domain.JobKind  `json:"kind"`
-	State          domain.JobState `json:"state"`
-	Stage          domain.Stage    `json:"stage"`
-	ResourceID     string          `json:"resource_id"`
-	DeviceID       string          `json:"device_id"`
-	PrivateAddress string          `json:"private_address"`
-	FlakeRevision  string          `json:"flake_revision"`
-	RexURL         string          `json:"rex_url"`
-	Cleanup []CleanupOutcome `json:"cleanup,omitempty"`
-	TokensRevoked int              `json:"tokens_revoked,omitempty"`
-	Error         *domain.JobError `json:"error,omitempty"`
-	UpdatedAt     time.Time        `json:"updated_at"`
-	Attempt       int              `json:"attempt"`
+	HostID         string           `json:"host_id"`
+	JobID          string           `json:"job_id"`
+	Kind           domain.JobKind   `json:"kind"`
+	State          domain.JobState  `json:"state"`
+	Stage          domain.Stage     `json:"stage"`
+	ResourceID     string           `json:"resource_id"`
+	DeviceID       string           `json:"device_id"`
+	PrivateAddress string           `json:"private_address"`
+	FlakeRevision  string           `json:"flake_revision"`
+	RexURL         string           `json:"rex_url"`
+	Cleanup        []CleanupOutcome `json:"cleanup,omitempty"`
+	TokensRevoked  int              `json:"tokens_revoked,omitempty"`
+	Error          *domain.JobError `json:"error,omitempty"`
+	UpdatedAt      time.Time        `json:"updated_at"`
+	Attempt        int              `json:"attempt"`
 }
 
 func (s Status) Snapshot() Status {

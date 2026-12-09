@@ -37,30 +37,30 @@ type JobRef struct {
 }
 
 type JobView struct {
-	JobID     string
-	HostID    string
-	Kind      domain.JobKind
-	State     domain.JobState
-	Stage     domain.Stage
-	Error     *domain.JobError
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	RunID     string
+	JobID             string
+	HostID            string
+	Kind              domain.JobKind
+	State             domain.JobState
+	Stage             domain.Stage
+	Error             *domain.JobError
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	RunID             string
 	IncompleteCleanup []string
 }
 
 type CreateHostSpec struct {
-	JobID         string
-	HostID        string
-	Name          string
-	Provider      domain.Provider
-	Profile       string
-	Region        string
-	Size          string
-	InstanceType  string
-	DiskGB        int
-	Tags          map[string]string
-	SecretBundles []string
+	JobID          string
+	HostID         string
+	Name           string
+	Provider       domain.Provider
+	Profile        string
+	Region         string
+	Size           string
+	InstanceType   string
+	DiskGB         int
+	Tags           map[string]string
+	SecretBundles  []string
 	FlakeRef       string
 	IdempotencyKey string
 	OwnerClientID  string
@@ -77,7 +77,7 @@ type DeleteHostSpec struct {
 	ResourceID    string
 	DeviceID      string
 	SecretBundles []string
-	Attempt int
+	Attempt       int
 }
 
 type JobOrchestrator interface {
@@ -156,8 +156,8 @@ type ProviderStatusRequest struct {
 }
 
 type ProviderResourceStatus struct {
-	Exists bool
-	ResourceID string
+	Exists         bool
+	ResourceID     string
 	PrivateAddress string
 }
 
@@ -168,14 +168,14 @@ type HostProvider interface {
 }
 
 type EnrollRequest struct {
-	HostID string
-	Name   string
-	InstanceID string
+	HostID         string
+	Name           string
+	InstanceID     string
 	PrivateAddress string
 	Profile        string
-	TailnetTag string
-	KeyPolicy     domain.AuthKeyPolicy
-	SecretBundles []string
+	TailnetTag     string
+	KeyPolicy      domain.AuthKeyPolicy
+	SecretBundles  []string
 }
 
 func (r EnrollRequest) KeyPolicyOrDefault() domain.AuthKeyPolicy {
@@ -186,9 +186,9 @@ func (r EnrollRequest) KeyPolicyOrDefault() domain.AuthKeyPolicy {
 }
 
 type EnrollResult struct {
-	DeviceID string
+	DeviceID   string
 	TailnetTag string
-	Resumed bool
+	Resumed    bool
 }
 
 type HostEnroller interface {
@@ -196,10 +196,10 @@ type HostEnroller interface {
 }
 
 type DeployRequest struct {
-	HostID   string
-	Name     string
-	Profile  string
-	FlakeRef string
+	HostID     string
+	Name       string
+	Profile    string
+	FlakeRef   string
 	InstanceID string
 }
 
@@ -213,17 +213,17 @@ type ProfileDeployer interface {
 }
 
 type ReadbackRequest struct {
-	HostID string
-	Name   string
-	InstanceID string
+	HostID        string
+	Name          string
+	InstanceID    string
 	FlakeRevision string
 }
 
 type ReadbackResult struct {
 	FlakeRevision string
 	RexURL        string
-	RexPath string
-	Facts []string
+	RexPath       string
+	Facts         []string
 }
 
 type ProfileReadback interface {
@@ -283,7 +283,7 @@ type DeviceLookup interface {
 }
 
 type AuthKeyRequest struct {
-	HostID string
+	HostID   string
 	HostName string
 	Tag      string
 	Policy   domain.AuthKeyPolicy
@@ -303,7 +303,7 @@ type AuthKeyMinter interface {
 type SSMRunRequest struct {
 	InstanceID string
 	Comment    string
-	Command string
+	Command    string
 }
 
 type SSMRunResult struct {
@@ -332,8 +332,8 @@ type SSMParameterStore interface {
 type SSMAgentStatus struct {
 	InstanceID string
 	PingStatus string
-	Online bool
-	LastPing time.Time
+	Online     bool
+	LastPing   time.Time
 }
 
 type SSMAgentProbe interface {
@@ -341,10 +341,10 @@ type SSMAgentProbe interface {
 }
 
 type BootstrapStatus struct {
-	InstanceID string
-	Sentinel string
+	InstanceID  string
+	Sentinel    string
 	CompletedAt string
-	Waited time.Duration
+	Waited      time.Duration
 }
 
 type BootstrapGate interface {

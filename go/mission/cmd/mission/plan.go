@@ -74,19 +74,19 @@ func captainPi() string {
 func captainArgv() []string { return []string{captainPi(), "--tools", captainLoadout} }
 
 type Plan struct {
-	Handle string `json:"handle"`
-	Repo   string `json:"repo"`
-	Slug   string `json:"slug"`
-	Mux    string `json:"mux"`
-	Step   string `json:"step,omitempty"`
-	Session         string `json:"session"`
-	CommanderWindow string `json:"commander_window"`
-	CaptainWindow   string `json:"captain_window"`
-	Cwd    string `json:"cwd"`
-	Branch string `json:"branch"`
-	CaptainArgv  []string `json:"captain_argv"`
-	CaptainBrief string   `json:"captain_brief"`
-	Ack          string   `json:"ack"`
+	Handle          string   `json:"handle"`
+	Repo            string   `json:"repo"`
+	Slug            string   `json:"slug"`
+	Mux             string   `json:"mux"`
+	Step            string   `json:"step,omitempty"`
+	Session         string   `json:"session"`
+	CommanderWindow string   `json:"commander_window"`
+	CaptainWindow   string   `json:"captain_window"`
+	Cwd             string   `json:"cwd"`
+	Branch          string   `json:"branch"`
+	CaptainArgv     []string `json:"captain_argv"`
+	CaptainBrief    string   `json:"captain_brief"`
+	Ack             string   `json:"ack"`
 }
 
 func ackToken(vault, h, branch string) string {

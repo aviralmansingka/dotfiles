@@ -11,21 +11,21 @@ import (
 )
 
 const (
-	FactRexInStore = "rex_resolves_to_nix_store"
+	FactRexInStore     = "rex_resolves_to_nix_store"
 	FactUserUnitActive = "rex_user_unit_active"
-	FactServeMapping = "tailscale_serve_maps_" + servePort + "_to_" + rexListenAddress
-	FactProfileLinks = "rex_config_links_present"
-	FactLinger = "linger_enabled"
+	FactServeMapping   = "tailscale_serve_maps_" + servePort + "_to_" + rexListenAddress
+	FactProfileLinks   = "rex_config_links_present"
+	FactLinger         = "linger_enabled"
 
 	maxRecordedRevisions = 5
 )
 
 type ReadbackConfig struct {
-	Runner ports.SSMRunner
-	Logger ports.Logger
-	Account string
-	Home string
-	DeployedRoot string
+	Runner         ports.SSMRunner
+	Logger         ports.Logger
+	Account        string
+	Home           string
+	DeployedRoot   string
 	CommandTimeout time.Duration
 }
 

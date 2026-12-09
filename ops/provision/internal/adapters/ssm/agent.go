@@ -20,8 +20,8 @@ const (
 )
 
 type AgentProbeConfig struct {
-	Client ClientConfig
-	Timeout time.Duration
+	Client       ClientConfig
+	Timeout      time.Duration
 	PollInterval time.Duration
 }
 
