@@ -5,8 +5,7 @@
 Offline and deterministic: no network, no $HOME mutation, no sleeps, no pip
 installs (python3 stdlib only). Each check prints PASS or FAIL with the file
 and the reason, plus per-check and total run times. The script exits
-non-zero when any check fails. See docs/ci-tests/repo-parity.md for scope,
-coverage inventory, and known gaps.
+non-zero when any check fails.
 
 Companion suite: scripts/test-repo-config.py already covers SKILL.md
 frontmatter well-formedness, dotLink<->package parity, gh-dash config,
@@ -159,7 +158,6 @@ NON_PACKAGE_DIRS = {
     "docs": "documentation tree, not a dotfile package",
     "evals": "eval harness and task fixtures, not a dotfile package",
     "go": "Go modules (the mission and quicknote CLIs), built by scripts/install-*, not a dotfile package",
-    "macos": "macOS app sources (the TB URL Router handler), built by scripts/install-tb-router, not a dotfile package",
     "ops": "ops tooling (terraform/packer/stt), not a dotfile package",
     "rataflow": "Rust crate built by install.sh (cargo install --path), not a dotfile package",
     "scripts": "repo scripts and test suites, not a dotfile package",
@@ -182,31 +180,18 @@ COUNT_CLAIM_RE = re.compile(r"(\d+)\s+(?:stow(?:ed)?|dotfile)\s+packages?\b", re
 # Documented `stow <pkg>` commands. Stow is gone (nix-common-core S05: every
 # file reaches $HOME through dotLink), so any such command is drift; this
 # allowlist records a known one, not an endorsement. Remove the entry in the
-# same change that fixes the doc. The last two entries (docs/OSC52.md and
-# docs/OSC52-QUICKSTART.md telling the user to `stow ssh`) were removed
-# with the B22 fix: this repo never shipped an ssh package, and the docs'
-# own SSH section says ~/.ssh/config needs nothing from the repo - the
-# mentions were corrected to the current truth.
+# same change that fixes the doc.
 DOC_STOW_MENTION_ALLOWLIST = {}
 LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
 STOW_OPT_WITH_ARG = {"-d", "-t", "--dir", "--target"}
 FRONTMATTER_SKIP = ("http://", "https://", "mailto:")
 
 
-# Meta/historical docs that record past drift and deletions. They
-# intentionally mention packages and paths that no longer exist (e.g. the
-# removed hunk suite, 'stow ssh' findings, deleted verifiers), so the P4
-# mention/path checks exempt them. Everything else in docs/ stays checked.
-P4_EXEMPT_DOCS = {
-    "docs/ci-test-surfaces.md": "test-surface plan: records deleted suites and verifiers",
-    "docs/code-enhancements-from-testing.md": "findings tracker: quotes drift findings, incl. 'stow ssh'",
-}
-
 def scoped_docs(tracked: set) -> list:
     core = ["README.md", "AGENTS.md"]
     extra = sorted(
         t for t in tracked
-        if re.match(r"docs/[^/]+\.md$", t) and t not in P4_EXEMPT_DOCS
+        if re.match(r"docs/[^/]+\.md$", t)
     )
     return core + [d for d in extra]
 
@@ -599,10 +584,27 @@ def _negative_docs_cases():
 # Runner
 # --------------------------------------------------------------------------
 
+# Root agent instructions load into every session: keep them to what no
+# check can catch, and turn new rules into tests or lints instead.
+ROOT_INSTRUCTION_BUDGETS = {"AGENTS.md": 2048}
+
+
+def check_instruction_budget(root: Path, _tracked: set):
+    problems, sizes = [], []
+    for rel, budget in ROOT_INSTRUCTION_BUDGETS.items():
+        size = len((root / rel).read_bytes())
+        sizes.append(f"{rel} {size}/{budget} B")
+        if size > budget:
+            problems.append(f"FAIL {rel}: {size} bytes, over its {budget}-byte budget; "
+                            f"move the new rule into a test, lint, or component doc")
+    return (False, problems) if problems else (True, ["within budget: " + ", ".join(sizes)])
+
+
 CHECKS = [
     ("P1 skills store parity", check_skills_store),
     ("P4 docs accuracy", check_docs_accuracy),
     ("P5 negative sandbox", check_negative_sandbox),
+    ("P6 instruction budget", check_instruction_budget),
 ]
 
 

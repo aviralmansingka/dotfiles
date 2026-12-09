@@ -188,11 +188,14 @@ in
           kubernetes-helm
           k9s
           google-cloud-sdk
+          antigravity-cli
         ]
       )
       ++ [ config.fleet.pi.package ];
 
     programs.home-manager.enable = true;
+
+    programs.nix-index.enable = true;
 
     # Exact-version gate for the provisioning toolchain. Terraform, the AWS CLI
     # and the OpenBao client are the binaries ops/provision's runbooks name, so an

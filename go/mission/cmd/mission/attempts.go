@@ -12,8 +12,8 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-func (s *App) hook(h, id, token string, ev mission.Event) (mission.Record, error) {
-	allowed := map[string]bool{"session-start": true, "agent-start": true, "agent-end": true, "agent-settled": true, "tool-start": true, "tool-end": true, "session-end": true, "process-start": true, "process-exit": true, "note": true, "question": true}
+func (s *App) hook(h, id string, ev mission.Event) (mission.Record, error) {
+	allowed := map[string]bool{"session-start": true, "agent-end": true, "agent-settled": true, "tool-start": true, "tool-end": true, "session-end": true, "process-start": true, "process-exit": true, "note": true, "question": true}
 	if !allowed[ev.Type] {
 		return mission.Record{}, mission.Problem("invalid_event", "unsupported lifecycle event %s", ev.Type)
 	}
@@ -32,7 +32,8 @@ func (s *App) hook(h, id, token string, ev mission.Event) (mission.Record, error
 		if e != nil {
 			return e
 		}
-		if e = authorize(a, token); e != nil {
+		if a.TakenOverBy != "" {
+			_, e = runFor(r, id)
 			return e
 		}
 		for _, old := range a.Events {
@@ -71,30 +72,12 @@ func (s *App) hook(h, id, token string, ev mission.Event) (mission.Record, error
 		if ev.Type == "question" && r.State.Active == id {
 			r.State.Status = "waiting"
 		}
-		if ev.Type == "agent-start" && r.State.Active == id {
-			r.State.Status = "running"
-		}
 		if ev.Type == "agent-end" || ev.Type == "agent-settled" || ev.Type == "session-end" {
 			if e = s.snapshotTranscript(r, a); e != nil {
 				return e
 			}
-			if ev.Type != "session-end" {
-				return nil
-			}
-			if a.Execution == "pi" && mission.Active(*a) {
+			if ev.Type == "session-end" && a.Execution == "pi" && r.State.Active == id {
 				r.State.Status = "waiting"
-			} else if !a.Managed && mission.Active(*a) && a.Verifying != "" {
-				a.ReportedFailure = true
-				a.Status = "reported"
-				r.State.Status = "waiting"
-			} else if !a.Managed && mission.Active(*a) {
-				a.Status = "interrupted"
-				a.Ended = mission.Now()
-				r.State.Active = ""
-				r.State.Status = "failed"
-				ss := r.State.Steps[a.Step]
-				ss.Status = "failed"
-				r.State.Steps[a.Step] = ss
 			}
 		}
 		return nil
@@ -127,45 +110,40 @@ func (s *App) snapshotTranscript(r *mission.Record, a *mission.Attempt) error {
 	a.Transcript = rel
 	return nil
 }
-func (s *App) finish(h, id, token string, failed bool, note string, observedExit bool, code int, piSettlement ...bool) (mission.Record, error) {
-	settled := len(piSettlement) > 0 && piSettlement[0]
-	opening, e := s.load(h)
-	if e != nil {
-		return opening, e
-	}
-	if e = requireOpen(opening); e != nil {
-		return opening, e
-	}
+func (s *App) finish(h, id string, failed bool, note string) (mission.Record, error) {
 	if !failed {
 		r, e := s.load(h)
 		if e != nil {
 			return r, e
 		}
+		if e = requireOpen(r); e != nil {
+			return r, e
+		}
 		if r.State.Pending != "" && r.State.Checkpoints[r.State.Pending].Attempt != id {
-			return r, mission.Problem("review_pending", "review %s is waiting. Decide with:\n  mission checkpoint accept %s %s --note \"Reviewed the evidence\"", r.State.Pending, r.Handle, r.State.Pending)
+			return r, mission.Problem("review_pending", "review %s is waiting. Decide with:\n  %s", r.State.Pending, decisionLine(r.Handle, r.State.Pending, "accept", ""))
 		}
 		a, e := mission.FindAttempt(&r.State, id)
 		if e != nil {
 			return r, e
 		}
-		if e = authorize(a, token); e != nil {
+		if a.Status == "succeeded" {
+			return r, nil
+		}
+		if a, e = runFor(&r, id); e != nil {
 			return r, e
 		}
-		if mission.Active(*a) && (!a.Managed || observedExit || settled) && !a.ReportedFailure {
-			if !s.verified(r, *a) {
-				r, e = s.verify(h, id, token)
-				if e != nil {
-					return r, e
-				}
-				a, _ = mission.FindAttempt(&r.State, id)
+		if !s.verified(r, *a) {
+			if r, e = s.verify(h, id); e != nil {
+				return r, e
 			}
-			v := a.Verifications[len(a.Verifications)-1]
-			if !mission.AllPassed(v, attemptDefinition(r, *a)) {
-				if len(v.Results) > 0 && v.Results[0].Verdict == "failed" {
-					return r, mission.Problem("missing_artifact", "required result check failed; inspect verification evidence")
-				}
-				return r, mission.Problem("checks_failed", "required checks did not pass: %s", mission.VerificationSummary(v))
+			a, _ = mission.FindAttempt(&r.State, id)
+		}
+		v := a.Verifications[len(a.Verifications)-1]
+		if !mission.AllPassed(v, attemptDefinition(r, *a)) {
+			if len(v.Results) > 0 && v.Results[0].Verdict == "failed" {
+				return r, mission.Problem("missing_artifact", "required result check failed; the claim is kept: %s", mission.VerificationSummary(v))
 			}
+			return r, mission.Problem("checks_failed", "required checks did not pass; the claim is kept: %s", mission.VerificationSummary(v))
 		}
 	}
 	return s.update(h, func(r *mission.Record) error {
@@ -176,45 +154,16 @@ func (s *App) finish(h, id, token string, failed bool, note string, observedExit
 		if e != nil {
 			return e
 		}
-		if e = authorize(a, token); e != nil {
+		if a.Status == "succeeded" && !failed {
+			return mission.ErrNoWrite
+		}
+		if a, e = runFor(r, id); e != nil {
 			return e
 		}
-		if !mission.Active(*a) {
-			if a.Status == "succeeded" && !failed {
-				return nil
-			}
-			return mission.Problem("attempt_terminal", "attempt is already %s", a.Status)
-		}
-		if r.State.Active != id {
-			return mission.Problem("stale_attempt", "attempt is not the current owner")
-		}
-		if a.Managed && !observedExit && !settled {
-			a.Status = "reported"
-			a.ReportedFailure = a.ReportedFailure || failed
-			a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "completion-reported", At: mission.Now(), Summary: note})
-			a.Updated = mission.Now()
-			return nil
-		}
-		if a.Verifying != "" {
-			return mission.Problem("verification_busy", "checks are still running; attempt ownership retained")
-		}
-		failed = failed || a.ReportedFailure
-		if settled {
-			if a.Execution != "pi" || a.Status != "reported" || !piQuiet(*a) {
-				return mission.Problem("runtime_busy", "Pi resumed during settlement; ownership retained")
-			}
-			a.Settled = true
-		}
-		if observedExit {
-			a.ProcessExited = true
-			a.ExitCode = code
-		}
-		if e = s.snapshotTranscript(r, a); e != nil {
-			return e
-		}
+		_ = s.snapshotTranscript(r, a)
 		if !failed {
 			if !s.verified(*r, *a) {
-				return mission.Problem("evidence_changed", "checked input changed; run checks again before finishing")
+				return mission.Problem("evidence_changed", "checked input changed; run checks again before completing")
 			}
 			d, _ := s.Repo.Dir(h)
 			spec, e := os.ReadFile(filepath.Join(d, "mission.md"))
@@ -222,7 +171,7 @@ func (s *App) finish(h, id, token string, failed bool, note string, observedExit
 				return e
 			}
 			if mission.Digest(spec) != a.SpecHash {
-				return mission.Problem("brief_changed", "brief changed during this attempt; successful completion refused")
+				return mission.Problem("brief_changed", "brief changed during this run; completion refused")
 			}
 			p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
 			if e != nil {
@@ -230,34 +179,26 @@ func (s *App) finish(h, id, token string, failed bool, note string, observedExit
 			}
 			b, e := os.ReadFile(p)
 			if e != nil || len(bytes.TrimSpace(b)) == 0 {
-				return mission.Problem("missing_artifact", "write the nonempty artifact before finishing: %s", a.Artifact)
+				return mission.Problem("missing_artifact", "write the nonempty artifact before completing: %s", a.Artifact)
 			}
 			if len(b) > 16<<20 {
 				return mission.Problem("too_large", "artifact exceeds 16 MiB")
 			}
 			a.ArtifactHash = mission.Digest(b)
 		}
-		a.Status = "succeeded"
+		status := "succeeded"
 		if failed {
-			a.Status = "failed"
+			status = "failed"
 		}
-		a.Ended = mission.Now()
-		a.Updated = a.Ended
-		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "attempt-finished", At: mission.Now(), Summary: note})
-		ss := r.State.Steps[a.Step]
-		ss.Status = "passed"
-		ss.Evidence = a.Artifact
+		s.endRun(r, a, status, note)
+		ss := mission.StepState{Status: "passed", Attempt: a.ID, Evidence: a.Artifact}
 		if failed {
-			ss.Status = "failed"
-			ss.Evidence = ""
-		}
-		r.State.Steps[a.Step] = ss
-		r.State.Active = ""
-		r.State.Status = "ready"
-		if failed {
+			ss = mission.StepState{Status: "failed", Attempt: a.ID}
+			r.State.Steps[a.Step] = ss
 			r.State.Status = "failed"
 			return nil
 		}
+		r.State.Steps[a.Step] = ss
 		for _, cp := range r.Mission.Checkpoints {
 			if cp.After == a.Step {
 				r.State.Checkpoints[cp.ID] = mission.CheckState{Status: "pending", Attempt: a.ID, Evidence: a.Artifact, Hash: a.ArtifactHash}
@@ -279,21 +220,18 @@ func (s *App) finish(h, id, token string, failed bool, note string, observedExit
 		return nil
 	})
 }
-func (s *App) retry(h string) (mission.Record, error) {
-	return s.update(h, func(r *mission.Record) error {
-		if e := requireOpen(*r); e != nil {
-			return e
-		}
-		if r.State.Active != "" {
-			return mission.Problem("busy", "cannot retry an active attempt")
-		}
-		ss, ok := r.State.Steps[r.State.Current]
-		if !ok || ss.Status != "failed" {
-			return mission.Problem("not_failed", "current step is not failed")
-		}
-		ss.Status = "pending"
-		r.State.Steps[r.State.Current] = ss
-		r.State.Status = "ready"
-		return nil
-	})
+
+func (s *App) fail(h, stepID, run, note string) (mission.Record, error) {
+	if note = trimNote(note); note == "" {
+		return mission.Record{}, mission.Problem("usage", "fail needs --note TEXT: the record keeps why the step failed")
+	}
+	r, e := s.load(h)
+	if e != nil {
+		return r, e
+	}
+	a, e := heldRun(&r, stepID, run)
+	if e != nil {
+		return r, e
+	}
+	return s.finish(h, a.ID, true, note)
 }

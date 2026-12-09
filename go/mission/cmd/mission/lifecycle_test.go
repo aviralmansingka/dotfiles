@@ -15,11 +15,9 @@ func TestOwnershipAndIdempotentHooks(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	ev := mission.Event{ID: "stable-hook", Type: "agent-end", Summary: "Turn finished"}
-	_, e := s.hook(h, c.Attempt.ID, "wrong-token", ev)
-	wantCode(t, e, "not_owner")
-	_, e = s.hook(h, c.Attempt.ID, c.Token, ev)
+	_, e := s.hook(h, c.Attempt.ID, ev)
 	must(t, e)
-	_, e = s.hook(h, c.Attempt.ID, c.Token, ev)
+	_, e = s.hook(h, c.Attempt.ID, ev)
 	must(t, e)
 	r, e := s.load(h)
 	must(t, e)
@@ -35,42 +33,40 @@ func TestOwnershipAndIdempotentHooks(t *testing.T) {
 		t.Fatal("agent-end completed attempt or duplicate event was appended")
 	}
 	ev.Summary = "different payload"
-	_, e = s.hook(h, c.Attempt.ID, c.Token, ev)
+	_, e = s.hook(h, c.Attempt.ID, ev)
 	wantCode(t, e, "event_conflict")
-	_, e = s.hook(h, c.Attempt.ID, c.Token, mission.Event{Type: "session-start", SessionID: "other"})
+	_, e = s.hook(h, c.Attempt.ID, mission.Event{Type: "session-start", SessionID: "other"})
 	wantCode(t, e, "session_mismatch")
 }
 
 func TestCheckpointBlocksAndBindsEvidence(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
-	_, e := s.finish(h, c.Attempt.ID, c.Token, false, "", false, 0)
+	_, e := s.finish(h, c.Attempt.ID, false, "")
 	wantCode(t, e, "missing_artifact")
 	result(t, s, c, "Original result\n")
-	r, e := s.finish(h, c.Attempt.ID, c.Token, false, "", false, 0)
+	r, e := s.finish(h, c.Attempt.ID, false, "")
 	must(t, e)
-	_, e = s.claim(h, "scout", "", "", false)
+	_, e = s.claim(h, "", runSpec{Actor: "scout"})
 	wantCode(t, e, "review_pending")
-	_, e = s.checkpoint(h, "C01", "accept", "ok", "aviral", false, r.State.Revision)
-	wantCode(t, e, "human_required")
-	_, e = s.checkpoint(h, "C01", "accept", "ok", "aviral", true, r.State.Revision-1)
+	_, e = s.checkpoint(h, "C01", "accept", "ok", "aviral", r.State.Revision-1)
 	wantCode(t, e, "revision_conflict")
 	result(t, s, c, "Mutated result\n")
-	_, e = s.checkpoint(h, "C01", "accept", "ok", "aviral", true, r.State.Revision)
+	_, e = s.checkpoint(h, "C01", "accept", "ok", "aviral", r.State.Revision)
 	wantCode(t, e, "evidence_changed")
 	result(t, s, c, "Original result\n")
-	r, e = s.checkpoint(h, "C01", "accept", "Reviewed artifact", "aviral", true, r.State.Revision)
+	r, e = s.checkpoint(h, "C01", "accept", "Reviewed artifact", "aviral", r.State.Revision)
 	must(t, e)
 	if r.State.Status != "ready" || len(r.State.Decisions) != 1 {
 		t.Fatal("decision not recorded")
 	}
-	next, e := s.claim(h, "worker", "", "", false)
+	next, e := s.claim(h, "", runSpec{Actor: "worker"})
 	must(t, e)
 	if next.Step.ID != "S02" {
 		t.Fatal("wrong next step")
 	}
 	result(t, s, next, "Final result")
-	r, e = s.finish(h, next.Attempt.ID, next.Token, false, "", false, 0)
+	r, e = s.finish(h, next.Attempt.ID, false, "")
 	must(t, e)
 	if r.State.Status != "done" {
 		t.Fatal(r.State.Status)
@@ -81,11 +77,11 @@ func TestRevisionPreservesAttempts(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	result(t, s, c, "First evidence")
-	r, e := s.finish(h, c.Attempt.ID, c.Token, false, "", false, 0)
+	r, e := s.finish(h, c.Attempt.ID, false, "")
 	must(t, e)
-	_, e = s.checkpoint(h, "C01", "revise", "Check shutdown too", "aviral", true, r.State.Revision)
+	_, e = s.checkpoint(h, "C01", "revise", "Check shutdown too", "aviral", r.State.Revision)
 	must(t, e)
-	again, e := s.claim(h, "scout", "next-session", "", false)
+	again, e := s.claim(h, "", runSpec{Actor: "scout", SessionID: "next-session"})
 	must(t, e)
 	if again.Step.ID != "S01" || again.Attempt.ID == c.Attempt.ID || again.Attempt.Artifact == c.Attempt.Artifact {
 		t.Fatal("retry reused evidence or identity")
@@ -96,26 +92,26 @@ func TestRevisionPreservesAttempts(t *testing.T) {
 		t.Fatal("old evidence changed")
 	}
 	result(t, s, again, "Improved evidence")
-	r, e = s.finish(h, again.Attempt.ID, again.Token, false, "", false, 0)
+	r, e = s.finish(h, again.Attempt.ID, false, "")
 	must(t, e)
 	if len(r.State.Decisions) != 1 || r.State.Checkpoints["C01"].Attempt != again.Attempt.ID {
 		t.Fatal("decision history or checkpoint binding lost")
 	}
 }
 
-func TestShutdownPreservesTranscriptAndInterrupts(t *testing.T) {
+func TestShutdownPreservesTranscriptAndKeepsTheClaim(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	session := filepath.Join(t.TempDir(), "pi.jsonl")
 	must(t, os.WriteFile(session, []byte("{\"id\":\"session-test\"}\n"), 0600))
-	_, e := s.hook(h, c.Attempt.ID, c.Token, mission.Event{Type: "session-start", SessionFile: session})
+	_, e := s.hook(h, c.Attempt.ID, mission.Event{Type: "session-start", SessionFile: session})
 	must(t, e)
-	r, e := s.hook(h, c.Attempt.ID, c.Token, mission.Event{Type: "session-end"})
+	r, e := s.hook(h, c.Attempt.ID, mission.Event{Type: "session-end"})
 	must(t, e)
 	must(t, os.Remove(session))
 	a := r.State.Attempts[0]
-	if a.Status != "interrupted" || r.State.Active != "" {
-		t.Fatal("shutdown didn't interrupt unmanaged research attempt")
+	if a.Status != "running" || r.State.Active != c.Attempt.ID {
+		t.Fatal("session end must not end the claim")
 	}
 	d, _ := s.dir(h)
 	b, e := os.ReadFile(filepath.Join(d, a.Transcript))
@@ -123,28 +119,7 @@ func TestShutdownPreservesTranscriptAndInterrupts(t *testing.T) {
 	if !strings.Contains(string(b), "session-test") {
 		t.Fatal("session evidence missing")
 	}
-	_, e = s.retry(h)
-	must(t, e)
-	if _, e = s.claim(h, "scout", "new", "", false); e != nil {
-		t.Fatal(e)
-	}
-}
-
-func TestManagedFinishHoldsOwnership(t *testing.T) {
-	s, h := fixture(t)
-	c, e := s.claim(h, "worker", "", "", true)
-	must(t, e)
-	result(t, s, c, "Output")
-	r, e := s.finish(h, c.Attempt.ID, c.Token, false, "reported", false, 0)
-	must(t, e)
-	if r.State.Active != c.Attempt.ID || r.State.Attempts[0].Status != "reported" {
-		t.Fatal("writer ownership released before process exit")
-	}
-	_, e = s.hook(h, c.Attempt.ID, c.Token, mission.Event{Type: "session-end"})
-	must(t, e)
-	_, e = s.claim(h, "worker", "", "", false)
-	wantCode(t, e, "busy")
-	_, e = s.hook(h, c.Attempt.ID, c.Token, mission.Event{Type: "process-exit"})
+	_, e = s.hook(h, c.Attempt.ID, mission.Event{Type: "process-exit"})
 	wantCode(t, e, "reserved_event")
 }
 
@@ -161,8 +136,8 @@ func TestRunWrapperSuccessAndMissingArtifact(t *testing.T) {
 	wantCode(t, e, "missing_artifact")
 	r, e = s2.load(h2)
 	must(t, e)
-	if r.State.Active != "" || !r.State.Attempts[0].ProcessExited || r.State.Attempts[0].Status != "failed" {
-		t.Fatal("missing result erased exit facts or retained active owner")
+	if r.State.Active != "" || !r.State.Attempts[0].ProcessExited || r.State.Attempts[0].Status != claimReleased || r.State.Steps["S01"].Status != "pending" {
+		t.Fatalf("an exit without completing must keep exit facts and release the claim: %+v", r.State.Attempts[0])
 	}
 }
 
@@ -188,7 +163,7 @@ func TestPathTraversalAndSymlinks(t *testing.T) {
 	d, _ := s.dir(h)
 	outside := t.TempDir()
 	must(t, os.Symlink(outside, filepath.Join(d, "artifacts")))
-	_, e = s.claim(h, "scout", "", "", false)
+	_, e = s.claim(h, "", runSpec{Actor: "scout"})
 	wantCode(t, e, "invalid_path")
 	if len(mustReadDir(t, outside)) != 0 {
 		t.Fatal("wrote through symlink")
@@ -209,7 +184,12 @@ func TestBriefEditsAndReservedOutputAreRejected(t *testing.T) {
 	b, e := os.ReadFile(f)
 	must(t, e)
 	must(t, os.WriteFile(f, append(b, []byte("\nChanged scope")...), 0600))
-	_, e = s.claim(h, "scout", "", "", false)
+	c, e := s.claim(h, "", runSpec{Actor: "scout"})
+	must(t, e)
+	b, e = os.ReadFile(f)
+	must(t, e)
+	must(t, os.WriteFile(f, append(b, []byte("\nChanged again")...), 0600))
+	_, e = s.verify(h, c.Attempt.ID)
 	wantCode(t, e, "brief_changed")
 	r, e := s.load(h)
 	must(t, e)
@@ -241,40 +221,39 @@ func TestWriterRequiresLinkedWorktree(t *testing.T) {
 	must(t, platform.AtomicWrite(p, b))
 	_, e = s.mutate(h, func(r *mission.Record) error { r.State.SpecHash = mission.Digest(b); return nil })
 	must(t, e)
-	_, e = s.claim(h, "worker", "", root, false)
-	wantCode(t, e, "managed_required")
-	_, e = s.claim(h, "worker", "", root, true)
+	_, e = s.claim(h, "", runSpec{Actor: "worker", Cwd: root})
 	wantCode(t, e, "isolated_worktree_required")
 	git("checkout", "-b", "feature")
-	_, e = s.claim(h, "worker", "", root, true)
+	_, e = s.claim(h, "", runSpec{Actor: "worker", Cwd: root})
 	wantCode(t, e, "isolated_worktree_required")
 	wt := filepath.Join(t.TempDir(), "owned")
 	git("worktree", "add", "-b", "mission-test", wt)
-	_, e = s.claim(h, "worker", "", wt, true)
+	_, e = s.claim(h, "", runSpec{Actor: "worker", Cwd: wt})
 	must(t, e)
 	r.Mission.Slug = "second-writer"
 	second, e := s.create(r.Mission)
 	must(t, e)
 	sub := filepath.Join(wt, "nested")
 	must(t, os.MkdirAll(sub, 0700))
-	_, e = s.claim(second.Handle, "worker", "", sub, true)
+	_, e = s.claim(second.Handle, "", runSpec{Actor: "worker", Cwd: sub})
 	wantCode(t, e, "worktree_busy")
 }
 
-func TestManagedFailureReportIsPreserved(t *testing.T) {
+func TestFailEndsTheRunAndCannotBeUpgraded(t *testing.T) {
 	s, h := fixture(t)
-	c, e := s.claim(h, "worker", "", "", true)
+	c, e := s.claim(h, "", runSpec{Actor: "worker"})
 	must(t, e)
-	r, e := s.finish(h, c.Attempt.ID, c.Token, true, "Cannot satisfy the request", false, 0)
+	r, e := s.fail(h, "S01", c.Attempt.ID, "Cannot satisfy the request")
 	must(t, e)
-	if r.State.Active == "" {
-		t.Fatal("report released owner")
+	if r.State.Active != "" || r.State.Steps["S01"].Status != "failed" || r.State.Status != "failed" {
+		t.Fatalf("fail must end the run and fail the step: %+v", r.State)
 	}
-	r, e = s.finish(h, c.Attempt.ID, c.Token, false, "process exited zero", true, 0)
+	_, e = s.finish(h, c.Attempt.ID, false, "process exited zero")
+	wantCode(t, e, "claim_lost")
+	_, e = s.retry(h)
 	must(t, e)
-	if r.State.Status != "failed" || r.State.Attempts[0].Status != "failed" {
-		t.Fatal("agent failure was upgraded to success")
-	}
+	_, e = s.claim(h, "S01", runSpec{Actor: "worker"})
+	must(t, e)
 }
 
 func TestChangedBriefCannotCompleteSuccessfully(t *testing.T) {
@@ -286,6 +265,6 @@ func TestChangedBriefCannotCompleteSuccessfully(t *testing.T) {
 	b, e := os.ReadFile(p)
 	must(t, e)
 	must(t, os.WriteFile(p, append(b, []byte("\nDifferent scope")...), 0600))
-	_, e = s.finish(h, c.Attempt.ID, c.Token, false, "", false, 0)
+	_, e = s.finish(h, c.Attempt.ID, false, "")
 	wantCode(t, e, "brief_changed")
 }

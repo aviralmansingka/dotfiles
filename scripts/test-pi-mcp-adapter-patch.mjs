@@ -7,8 +7,7 @@
 // a pristine copy gets patched, a second run is a no-op, --check reports both
 // states and never writes, one missing anchor aborts with the file untouched,
 // a missing package dir exits 0, and PI_CODING_AGENT_DIR resolution works.
-// No network, no live pi session, no nvim, no tmux. See
-// docs/ci-tests/pi-mcp-adapter-patch.md.
+// No network, no live pi session, no nvim, no tmux.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

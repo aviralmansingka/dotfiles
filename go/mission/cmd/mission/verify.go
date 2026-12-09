@@ -10,25 +10,16 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-func (s *App) verify(h, id, token string) (mission.Record, error) {
+func (s *App) verify(h, id string) (mission.Record, error) {
 	var current mission.Record
 	var attempt mission.Attempt
 	var st mission.Step
 	var before mission.Snapshot
 	run := mission.Verification{ID: mission.UID("verify-"), Started: mission.Now(), Runner: "mission/checks@" + platform.Machine()}
 	_, e := s.update(h, func(r *mission.Record) error {
-		a, e := mission.FindAttempt(&r.State, id)
+		a, e := runFor(r, id)
 		if e != nil {
 			return e
-		}
-		if e = authorize(a, token); e != nil {
-			return e
-		}
-		if !mission.Active(*a) || r.State.Active != id {
-			return mission.Problem("stale_attempt", "only the active attempt can run checks")
-		}
-		if a.Verifying != "" {
-			return mission.Problem("verification_busy", "check run %s already owns verification; inspect an interrupted runner before recovery", a.Verifying)
 		}
 		d, _ := s.Repo.Dir(h)
 		b, e := os.ReadFile(filepath.Join(d, "mission.md"))
@@ -39,6 +30,9 @@ func (s *App) verify(h, id, token string) (mission.Record, error) {
 			return mission.Problem("brief_changed", "mission changed since this attempt started")
 		}
 		st = attemptDefinition(*r, *a)
+		if e := checkoutPresent(r.Handle, *a, st); e != nil {
+			return e
+		}
 		before = s.subject(*r, *a, st)
 		run.SubjectHash = before.Hash
 		run.DefinitionHash = mission.DefinitionHash(st)
@@ -57,15 +51,12 @@ func (s *App) verify(h, id, token string) (mission.Record, error) {
 	// Check processes run without the vault lock so other missions can make progress.
 	logs := s.executeChecks(st, attempt.Cwd, before, &run)
 	return s.update(h, func(r *mission.Record) error {
-		a, e := mission.FindAttempt(&r.State, id)
+		a, e := runFor(r, id)
 		if e != nil {
 			return e
 		}
-		if e = authorize(a, token); e != nil {
-			return e
-		}
-		if a.Verifying != run.ID || r.State.Active != id {
-			return mission.Problem("stale_attempt", "verification no longer owns this attempt")
+		if a.Verifying != run.ID {
+			return mission.Problem("stale_attempt", "a newer check run replaced this one")
 		}
 		return s.recordVerification(r, a, st, &run, before, logs)
 	})
@@ -82,14 +73,15 @@ func (s *App) executeChecks(st mission.Step, cwd string, before mission.Snapshot
 			res.Summary = mission.BlockedSummary
 			continue
 		}
-		if verdict, summary, ok := mission.PureCheck(res.Check, before); ok {
+		name, advisory := mission.Advisory(res.Check)
+		if verdict, summary, ok := mission.PureCheck(name, before); ok {
 			res.Verdict, res.Summary = verdict, summary
-		} else if out, log, e := s.Checks.Run(res.Check, cwd, before); e != nil {
+		} else if out, log, e := s.Checks.Run(name, cwd, before); e != nil {
 			res.Verdict, res.Summary = "inconclusive", e.Error()
 		} else {
 			res.Verdict, res.Summary, logs[i] = out.Verdict, out.Summary, log
 		}
-		if mission.Blocks(res.Verdict) {
+		if mission.Blocks(res.Verdict) && !advisory {
 			blocked = true
 		}
 	}
@@ -154,4 +146,18 @@ func checkLogName(name string) string {
 		return safe + "-" + strings.TrimPrefix(mission.Digest([]byte(name)), "sha256:")[:8] + ".log"
 	}
 	return b.String() + ".log"
+}
+
+func checkoutPresent(h string, a mission.Attempt, st mission.Step) error {
+	for _, name := range mission.StepChecks(st) {
+		inner, _ := mission.Advisory(name)
+		if _, _, pure := mission.PureCheck(inner, mission.Snapshot{}); pure {
+			continue
+		}
+		if _, e := os.Stat(a.Cwd); e != nil {
+			return mission.Problem("missing_checkout", "checks run in %s, which does not exist on this host; run them in a checkout with:\n  mission complete %s %s --cwd DIR", a.Cwd, h, a.Step)
+		}
+		return nil
+	}
+	return nil
 }

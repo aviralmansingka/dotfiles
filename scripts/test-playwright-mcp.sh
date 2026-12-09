@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Paths: scripts/test-playwright-mcp.sh scripts/playwright-mcp scripts/agent-mcp-merge agent-mcp/** nix/pkgs/playwright-mcp.nix docs/ci-tests/playwright-mcp.md
+# Paths: scripts/test-playwright-mcp.sh scripts/playwright-mcp scripts/agent-mcp-merge agent-mcp/** nix/pkgs/playwright-mcp.nix
 #
 # playwright-mcp suite (nix-common-core S06), offline: npx and uname are
 # stubs, every HOME is a temp directory, nothing is fetched or launched.

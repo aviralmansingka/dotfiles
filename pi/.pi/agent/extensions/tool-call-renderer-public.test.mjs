@@ -921,14 +921,18 @@ try {
   assert.ok(resultHandler, "the extension registers a tool_result handler");
   sessionWith("model-session", [], {
     model: { id: "stub-model" }, signal: undefined,
-    modelRegistry: { complete: async (model, request) => {
-      titleRequests.push({ model: model.id, text: request.messages[0].content[0].text });
-      return { content: [{ type: "text", text: "  count files by type across the tree  " }] };
-    } },
+    modelRegistry: {
+      find: (provider, id) => (provider === "fireworks" && id === "firerouter" ? { provider, id } : undefined),
+      complete: async (model, request) => {
+        titleRequests.push({ model: model.id, text: request.messages[0].content[0].text });
+        return { content: [{ type: "text", text: "  count files by type across the tree  " }] };
+      },
+    },
   });
   const genCtx = context("gen-1", { command: "find . -type f | sed 's/.*\.//' | sort | uniq -c" }, { executionStarted: false });
   render(bash.renderCall(genCtx.args, theme, genCtx));
   assert.equal(titleRequests.length, 1, "a live title-less row backfills exactly one title request");
+  assert.equal(titleRequests[0].model, "firerouter", "the backfill goes to the cheap side model, not the session model");
   assert.match(titleRequests[0].text, /find \. -type f/, "the request carries the command source");
   await new Promise((resolve) => setImmediate(resolve));
   const genRow = render(bash.renderCall(genCtx.args, theme, genCtx));
@@ -965,9 +969,12 @@ try {
     const telegramCtx = {
       mode: "rpc", model: { id: "telegram-session-model" }, signal: undefined,
       ui: { setStatus: (key, text) => statuses.push({ key, text }) },
-      modelRegistry: { complete: (model, request, options) => new Promise((resolve, reject) => {
-        requests.push({ model, request, options, resolve, reject });
-      }) },
+      modelRegistry: {
+        find: (provider, id) => (provider === "fireworks" && id === "firerouter" ? { provider, id } : undefined),
+        complete: (model, request, options) => new Promise((resolve, reject) => {
+          requests.push({ model, request, options, resolve, reject });
+        }),
+      },
     };
     sessionWith("telegram-session", [], telegramCtx);
     handlers.get("agent_start")();
@@ -981,7 +988,7 @@ try {
     assert.equal(returned, undefined, "the title request never blocks tool execution");
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(requests.length, 1);
-    assert.equal(requests[0].model.id, "telegram-session-model", "use the session model and its provider");
+    assert.deepEqual(requests[0].model, { provider: "fireworks", id: "firerouter" }, "Telegram titles use the cheap side model");
     assert.match(requests[0].request.systemPrompt, /Do not include tool names, MCP names, arguments/);
     assert.match(requests[0].request.messages[0].content[0].text, /list_events/);
     requests[0].resolve({ content: [{ type: "text", text: "Find calendar events" }] });
@@ -1250,7 +1257,7 @@ try {
   const psCtx = context("ps-gen", { command: "Get-ChildItem -Recurse -File" }, { executionStarted: false });
   render(ps.renderCall(psCtx.args, theme, psCtx));
   assert.equal(titleRequests.length, 2, "a live title-less powershell row backfills exactly one more request");
-  assert.equal(titleRequests[1].model, "stub-model", "the request goes to the session model");
+  assert.equal(titleRequests[1].model, "stub-model", "a registry without the side model falls back to the session model");
   assert.match(titleRequests[1].text, /^powershell call:\nGet-ChildItem/, "the request carries the powershell source");
   await new Promise((resolve) => setImmediate(resolve));
   assert.match(render(ps.renderCall(psCtx.args, theme, psCtx)), /^ ◇ powershell — list directory contents recursively$/m, "the powershell backfilled title renders");

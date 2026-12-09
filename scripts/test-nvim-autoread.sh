@@ -10,7 +10,6 @@
 # files and fires the real FocusGained / BufEnter / CursorHold / BufWritePost
 # events, so the reload path itself is exercised. File timestamps are set
 # explicitly, so the suite never sleeps or waits.
-# See docs/ci-tests/nvim-autoread.md.
 #
 # Dual mode: nvim missing -> SKIP (exit 0) by default; STRICT=1 makes the
 # missing binary a failure (exit 127), mirroring scripts/test-nvim-headless.sh.

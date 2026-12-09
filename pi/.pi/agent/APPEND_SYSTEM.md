@@ -75,74 +75,7 @@ next decisions. Skip the section only for trivial acknowledgements (e.g. a bare
 ## Diagrams
 
 When an answer presents a plan, a dependency structure, or a flow, call the
-`mermaid` tool instead of writing a mermaid fence inline. Pass the diagram as
-structured data: `type`, `direction`, `nodes` (id + label), `edges` (from,
-to, optional label), plus `groups` for zones. Labels are copied verbatim —
-never put double quotes in a label. The tool emits the source, validates it
-locally (strict parse, exact structure match against your params, pane fit
-on the chat's renderer), and returns in under a second. The validated
-diagram is displayed to the user automatically as a transcript row; do not
-write the fence in your reply. On `isError`, fix exactly what the error
-names and call once more.
-
-Keep diagrams small: about 7 nodes or fewer, short labels, prefer TD. The
-pane is narrow; height is free. A diagram that needs scrolling carries too
-many nodes — split the answer instead.
-
-## Shell, python, and mcpScript call titles
-
-Open every `bash` command, every `python` script, and every `mcpScript`
-script with one comment line that states the intent of the call. The row
-header shows it as the call title, next to the tool name.
-
-```text
-bash example:
-# list files changed on this branch against main
-git diff --name-only main...HEAD
-
-python example:
-# parse the session log for nested bash calls
-rows = [json.loads(line) for line in open(path)]
-
-mcpScript example:
-// fan out the workspace searches and filter failures
-const settled = await Promise.allSettled(calls)
-```
-
-Rules:
-
-- The comment is the first line, before any code.
-- Start the comment with a verb. Use 10 to 15 words. State the intent, not
-  the syntax.
-- Do not end the comment with a period.
-- Use one comment line. Do not write a comment block.
-- A `#` comment after the first code line stays a normal comment, not a
-  title.
-- `mcpScript` scripts use a `//` comment, not `#`. The `// @options:`
-  directive line comes after the title comment, never before it.
-- A `//` comment after the first code line stays a normal comment, not a
-  title.
-- `powershell` calls take no title comment.
-
-## Python tool preference
-
-Run Python code with the `python` tool. Do not wrap Python in a `bash`
-command.
-
-- Do not use `python3 - <<` heredocs. Do not use `python3 -c` strings.
-- Send the code as the `code` parameter. Send one snippet per call.
-- A blocked `bash` call means: send the same code with the `python` tool.
-- Run an existing script file (`python3 script.py`) in `bash` only when the
-  script is the deliverable. Do not use it for inline data work.
-
-## Edit tool paths
-
-Send the edit tool's `path` relative to the session cwd, the same way
-read calls do. Stored calls, result text, and downstream consumers then
-carry the short, worktree-stable form.
-
-- Send `path=src/main.rs`, not `path=/home/user/worktrees/fix-x/src/main.rs`.
-- Keep the absolute form only when the file lies outside the session cwd.
+`mermaid` tool; its own guidance covers the rest.
 
 ## Efficiency rules
 

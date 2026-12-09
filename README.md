@@ -107,7 +107,6 @@ both binaries from the Nix profile.
 | `aerospace`  | AeroSpace tiling window manager                                             |
 | `agent-mcp`  | Not linked: Claude Code and Codex MCP servers, merged in at activation      |
 | `agents`     | Shared agent skills                                                         |
-| `artifacts`  | Not linked: per-step mission evidence notes (`artifacts/<n>/step-<k>.md`)   |
 | `ghostty`    | Ghostty terminal emulator                                                   |
 | `gh-dash`    | GitHub dashboard config and PR worktree launcher                            |
 | `git`        | Git configuration                                                           |
@@ -115,13 +114,12 @@ both binaries from the Nix profile.
 | `nvim`       | Neovim with LazyVim                                                         |
 | `profile`    | Login-shell PATH for sh/bash (`~/.profile`: pi and rex binaries)            |
 | `rex`        | Rex terminal multiplexer keybindings (`~/.config/rex`)                       |
-| `research`   | Not linked: research notes, prompts, and pane captures                      |
 | `starship`   | Starship prompt                                                             |
 | `pi`         | Pi agent config, packages, themes, and messaging daemons                    |
 | `secrets`    | Not linked: sops-encrypted per-host service env files (homelab)             |
 | `tasktrace`  | Not linked: attention-span tracker; built by `nix/pkgs/tasktrace.nix`       |
 | `terminfo`   | Custom terminfo entries                                                     |
-| `tests`      | Not linked: Nix profile baselines (`tests/nix-baseline`) and flake stubs    |
+| `tests`      | Not linked: flake stubs for the Nix checks                                  |
 | `tmux`       | Tmux configuration                                                          |
 | `tuicr`      | Terminal pull-request review configuration                                  |
 | `zsh`        | Zsh shell source text; Home Manager installs `~/.zshenv` and `~/.zshrc`     |
@@ -227,9 +225,7 @@ tail -f ~/Library/Logs/com.aviral.vault-auto-sync.log
 
 Vault-backed missions add persistent attempts, structured progress, and one
 `mission/<slug>` Herdr worktree per mission, linked under the repository's
-workspace. See the
-[Pi missions guide](docs/pi-missions.md) for setup, existing-session attachment,
-and the preview launcher.
+workspace.
 
 The Pi CLI comes from the flake on every host (`nix/packages/pi`, the version its lock file pins); move it with
 `just pi-bump VERSION`. The switch links Pi's config and the shared skills (extensions, prompts, themes, skills,
@@ -334,7 +330,7 @@ systemctl --user restart pi-telegram.service
 A tap-free variant posts `text` instead of `file`: Shortcuts' `Dictate Text`
 action with `Stop Listening: After Pause` needs no screen tap, so the endpoint
 takes dictated words directly and skips transcription. Both fields share the
-same token and target chat. Setup recipe: `docs/iphone-walkie-shortcut.md`.
+same token and target chat.
 
 The shortcut keeps posting to the local endpoint (`/shortcut-audio`, port 8766 on
 Tailscale), and that endpoint stays the phone intake. When the Telethon session is

@@ -129,6 +129,20 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 		return map[string]any{"window_id": f.windowID(label, win), "block_ids": []any{block}}, nil
 	case "session.focus_window":
 		return map[string]any{"window_id": text(a["window_id"])}, nil
+	case "session.focus_block":
+		return map[string]any{"block_id": text(a["block_id"])}, nil
+	case "target.resolve":
+		// A block id names the session that holds it now; a block rex does not
+		// hold is not found.
+		q, _ := a["queries"].([]any)
+		for label, wins := range f.windows {
+			for _, win := range wins {
+				if f.rootBlock(label, win) == text(q[0]) {
+					return map[string]any{"results": []any{map[string]any{"status": "resolved", "target": map[string]any{"kind": "session", "session_id": f.sessionID(label)}}}}, nil
+				}
+			}
+		}
+		return map[string]any{"results": []any{map[string]any{"status": "not_found"}}}, nil
 	}
 	return nil, fmt.Errorf("deploy called an unexpected method %q", method)
 }

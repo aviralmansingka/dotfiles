@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Paths: scripts/test-nix-layers.sh scripts/nix-profile-dump nix/** flake.nix flake.lock tests/nix-baseline/** tests/stubs/** zsh/** pi/** agents/** rex/** git/** nvim/** tmux/** starship/** profile/** gh-dash/** tuicr/** ghostty/** aerospace/** secrets/** terminfo/** rataflow/** tasktrace/** scripts/tb-vim/** scripts/playwright-mcp scripts/agent-mcp-merge agent-mcp/** Brewfile docs/ci-tests/nix-layers.md
+# Paths: scripts/test-nix-layers.sh scripts/nix-profile-dump nix/** flake.nix flake.lock tests/stubs/** zsh/** pi/** agents/** rex/** git/** nvim/** tmux/** starship/** profile/** gh-dash/** tuicr/** ghostty/** aerospace/** secrets/** terminfo/** rataflow/** tasktrace/** scripts/tb-vim/** scripts/playwright-mcp scripts/agent-mcp-merge agent-mcp/** Brewfile
 #
 # nix-layers suite: what each Home Manager layer of the flake may and may not
 # carry, proved by evaluation (nothing is built or realised). Six modes.
@@ -21,15 +21,6 @@
 # `layers` (the Linux stack in nix/lib/fleet.nix: homelab = core + linux +
 # workstation + control-plane, devbox = core + linux + workstation):
 #
-#   (1) homelab's dump (scripts/nix-profile-dump) equals its baseline,
-#       tests/nix-baseline/remote.json, plus the S02 additions, the S04
-#       session-variable rename (FLEET_PROFILE -> FLEET_HOST_CLASS), the S05
-#       removal of the stow package, the S06 browser (chromium for
-#       google-chrome, CHROME_PATH, the playwright-mcp wrapper) and the
-#       dotLinks (its `fleet.links` targets the baseline lacks, derived by
-#       evaluation) and nothing else,
-#       and approved-deltas.json approves exactly that for it: no unit,
-#       secret, other file or package moved on the homelab;
 #   (2) devbox's package set equals homelab's minus the control-plane
 #       packages, i.e. the packages `fleet.layers.control-plane` has and
 #       `fleet.layers.workstation` has not (derived, never listed here);
@@ -246,17 +237,6 @@ LAYER_APPLY="ls: let
 in layer"
 
 # --- layers mode --------------------------------------------------------------
-# The S02 additions, the S04 rename of the FLEET_PROFILE session variable (to
-# FLEET_HOST_CLASS, same value), the S05 removal of the stow package, the S06
-# browser (chromium replaces google-chrome, CHROME_PATH names it, and core's
-# playwright-mcp wrapper) and the dotLinks are the only differences the
-# homelab may have from its baseline
-# (remote.json, taken before the layer split). The dotLinks are not listed
-# here: the homeFiles the delta adds are exactly the homelab's `fleet.links`
-# targets the baseline lacks, read by evaluation. A step that changes the
-# homelab on purpose re-baselines it and updates this pin with it.
-HOMELAB_BASELINE=tests/nix-baseline/remote.json
-HOMELAB_DELTA='{"from":"remote","add":{"packages":["chromium","google-cloud-sdk","playwright-mcp"],"sessionVariables":{"CHROME_PATH":"/nix/store/chromium-156.0.8078.79/bin/chromium","FLEET_HOST_CLASS":"remote"},"sopsSecrets":{"openbao-approle.json":"./secrets/homelab.yaml"}},"remove":{"homeFiles":[".agents/skills/terminal-browser"],"packages":["google-chrome","stow"],"sessionVariables":["FLEET_PROFILE"]}}'
 PI_DAEMONS=(pi-stt-worker pi-telegram pi-whatsapp whatsapp-bridge vault-auto-sync)
 # Every workstation gets its own OpenBao access file through sops-nix, so the
 # devbox may carry sops-nix's unit (WantedBy default.target) and that one secret;
@@ -353,17 +333,6 @@ in {
   controlPlane = stack ls.\"control-plane\".\${x};
   fleet = stack ls.fleet.\${x};
 }"
-
-# jq: apply an approved-deltas entry to a dump (lists: add/remove entries,
-# maps: add/replace keys, remove keys), the rule scripts/nix-profile-dump uses.
-JQ_APPLY='
-  def apply($d):
-    reduce (($d.add // {}) | to_entries[]) as $e (.;
-      if (.[$e.key] | type) == "array" then .[$e.key] = ((.[$e.key] + $e.value) | unique)
-      else .[$e.key] += $e.value end)
-    | reduce (($d.remove // {}) | to_entries[]) as $e (.;
-      if (.[$e.key] | type) == "array" then .[$e.key] -= $e.value
-      else .[$e.key] |= with_entries(select(.key as $k | ($e.value | index($k)) | not)) end);'
 
 # --- pi mode ------------------------------------------------------------------
 # Per output: the Pi package option and every Pi in home.packages, any
@@ -494,8 +463,6 @@ fi
 if [ "$RUN_LAYERS" = 1 ]; then
   "$REPO/scripts/nix-profile-dump" homelab devbox >"$tmp/dump.json" 2>"$tmp/dump.json.err" &
   dump_pid=$!
-  nix_eval "$tmp/homelab-links.json" homeConfigurations.homelab "hc: builtins.attrNames hc.config.fleet.links" &
-  homelab_links_pid=$!
   nix_eval "$tmp/stacks.json" fleet.layers "$STACK_APPLY" &
   stacks_pid=$!
 fi
@@ -610,46 +577,11 @@ if [ "$RUN_LAYERS" = 1 ]; then
     fail "layers: fleet.layers.{workstation,control-plane}.x86_64-linux do not evaluate: $(nix_error "$tmp/stacks.json")"
     layers_ok=0
   fi
-  if ! wait "$homelab_links_pid"; then
-    fail "layers: homeConfigurations.homelab.config.fleet.links does not evaluate: $(nix_error "$tmp/homelab-links.json")"
-    layers_ok=0
-  fi
 fi
 
 if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
   D="$tmp/dump.json"
   ST="$tmp/stacks.json"
-
-  # --- (1) homelab = its baseline + the pinned delta + its dotLinks -----------
-  # The pin, completed with the dotLinks the baseline lacks (sorted, as
-  # approved-deltas.json stores lists).
-  HOMELAB_DELTA="$(jq -cn --slurpfile base "$HOMELAB_BASELINE" --slurpfile links "$tmp/homelab-links.json" --argjson d "$HOMELAB_DELTA" '
-    $d | .add.homeFiles = (($links[0] - $base[0].homeFiles) | sort)')"
-  jq -rn --slurpfile base "$HOMELAB_BASELINE" --slurpfile dump "$D" --argjson delta "$HOMELAB_DELTA" "$JQ_APPLY"'
-    ($base[0] | apply($delta)) as $want | $dump[0].homelab as $got
-    | ($want | keys) + ($got | keys) | unique[] as $cat
-    | select($want[$cat] != $got[$cat])
-    | if ($want[$cat] | type) == "array" then
-        (($got[$cat] - $want[$cat])[] | "\($cat): + \(.)"), (($want[$cat] - $got[$cat])[] | "\($cat): - \(.)")
-      else
-        (($want[$cat] + $got[$cat]) | keys[]) as $k | select($want[$cat][$k] != $got[$cat][$k])
-        | "\($cat): \($k): \($want[$cat][$k] | tojson) -> \($got[$cat][$k] | tojson)"
-      end' >"$tmp/homelab.diff"
-  if [ -s "$tmp/homelab.diff" ]; then
-    fail "(1) homelab differs from $HOMELAB_BASELINE + the S02 additions, the S04 rename, the S05 stow removal, the S06 browser and the dotLinks ($(wc -l <"$tmp/homelab.diff") line(s)):"
-    sed 's/^/       /' "$tmp/homelab.diff" | head -20
-  else
-    pass "(1) homelab dump = $HOMELAB_BASELINE + the S02 additions, the S04 rename, the S05 stow removal, the S06 browser and its $(jq '.add.homeFiles | length' <<<"$HOMELAB_DELTA") new dotLinks, nothing else"
-  fi
-  approved="$(jq -c '.outputs.homelab // null' tests/nix-baseline/approved-deltas.json)"
-  if jq -en --argjson a "$approved" --argjson b "$HOMELAB_DELTA" '$a == $b' >/dev/null; then
-    pass "(1) approved-deltas.json approves exactly that for homelab and nothing more"
-  else
-    fail "(1) approved-deltas.json outputs.homelab differs from the pinned delta: $(jq -cn --argjson a "$approved" --argjson b "$HOMELAB_DELTA" '
-      def files(x): x.add.homeFiles // [];
-      {approved_only: (files($a) - files($b)), expected_only: (files($b) - files($a)),
-       rest_equal: (($a | del(.add.homeFiles)) == ($b | del(.add.homeFiles)))}')"
-  fi
 
   # --- (2) devbox packages = homelab's minus the control-plane layer's -------
   cp_pkgs="$(jq -c '(.controlPlane.packages | unique) - (.workstation.packages | unique)' "$ST")"

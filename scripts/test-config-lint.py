@@ -6,8 +6,7 @@ remaining config surface with no suite of its own.
 Offline and deterministic: no network, no $HOME mutation, no sleeps, no
 pip installs. Each check prints PASS, FAIL, or SKIP with the file and
 the reason, plus per-check and total run times. The script exits
-non-zero when any check fails. See docs/ci-tests/config-lint.md for
-scope, coverage, and known gaps.
+non-zero when any check fails.
 
 Run `--selftest` to prove every check fails on a mutated sandbox copy
 built in a mktemp directory (the sandbox is a throwaway git repo; the

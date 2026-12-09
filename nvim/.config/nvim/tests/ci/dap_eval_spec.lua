@@ -15,7 +15,7 @@
 -- bundled go parser. vim.schedule is replaced with a synchronous shim so
 -- evaluate callbacks run inline — no timers, no event-loop waiting.
 --
--- No-test (documented in docs/ci-tests/nvim-dap.md): real DAP sessions,
+-- No test: real DAP sessions,
 -- delve plumbing, dap-ui live windows, the 2 s idle auto-trigger timer.
 
 local here = debug.getinfo(1, "S").source

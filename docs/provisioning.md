@@ -207,8 +207,7 @@ grant. It is declared in the repo, not typed onto the cluster:
 Why it exists: an issued token's policies cannot be edited. When the teardown
 needed three grants the token did not have, the fix was made on the cluster and
 the repo kept no record of it. Every teardown then failed with
-`openbao: list token accessors: status 403: {"errors":["permission denied"]}`
-(artifacts/006/step-04.md §10.2).
+`openbao: list token accessors: status 403: {"errors":["permission denied"]}`.
 
 The rules, and nothing wider:
 
@@ -257,9 +256,7 @@ compares the whole value:
 The one rule covers the whole `fleet-host-*` subtree, so the same list governs
 SecretID minting (an empty body), the RoleID read and the per-field
 `…/policies` endpoint. A glob would not hold: a token policy of `fleet-host*`
-admits `"fleet-host,host-homelab"`, which the break proof in
-docs/ci-tests/bao-fleet.md shows. The before/after attack record is in the
-same suite.
+admits `"fleet-host,host-homelab"`, which `scripts/test-bao-fleet.sh` proves.
 
 To apply it on the homelab (a switch renders the policy files, converge loads
 `fleet-host`, the token script loads the service policy and mints the token):

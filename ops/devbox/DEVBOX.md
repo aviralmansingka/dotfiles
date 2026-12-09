@@ -121,3 +121,9 @@ The `ssh_public_key` var is still required on teardown because Terraform needs a
 | `main.tf` | Hostinger VPS + S3 buckets — not devbox-related |
 | Hostinger/GitHub providers | No DNS or repo management needed |
 | AWS provider aliases | us-west-1, ap-south-1 not used by devbox |
+
+## terminal-browser
+
+Ubuntu 24.04 hosts need one interactive `terminal-browser setup` (sudo) for the AppArmor userns
+profile. Keep `TERMINAL_BROWSER_FPS` unset (upstream issue #102: fps 60 silently disables
+throttling and renders at the display rate).

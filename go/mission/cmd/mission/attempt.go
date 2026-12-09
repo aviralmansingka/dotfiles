@@ -33,7 +33,7 @@ func isJudge(actor string) bool { return strings.HasPrefix(strings.ToLower(actor
 // refused rather than recorded anonymously. The judge session is deliberately
 // not compared with the attempt's own session: the judge is a second session
 // watching the attempt, not the session it runs in.
-func (s *App) progress(h, id, token, actor string, p mission.Progress, paths []string, judges ...judgeRef) (mission.Record, error) {
+func (s *App) progress(h, id, actor string, p mission.Progress, paths []string, judges ...judgeRef) (mission.Record, error) {
 	actor = strings.TrimSpace(actor)
 	if p.ID == "" || p.Summary == "" || len(p.Summary)+len(p.Next)+len(p.Blocker) > 8000 || len(paths) > 16 {
 		return mission.Record{}, mission.Problem("usage", "progress needs a stable event-id, summary, and at most 16 evidence paths (8000 characters total)")
@@ -80,9 +80,6 @@ func (s *App) progress(h, id, token, actor string, p mission.Progress, paths []s
 		if e != nil {
 			return e
 		}
-		if e = authorize(a, token); e != nil {
-			return e
-		}
 		for _, old := range a.Progress {
 			if old.ID == p.ID {
 				if old.Fingerprint != finger {
@@ -94,8 +91,8 @@ func (s *App) progress(h, id, token, actor string, p mission.Progress, paths []s
 				return nil
 			}
 		}
-		if !mission.Active(*a) || r.State.Active != id {
-			return mission.Problem("stale_attempt", "progress needs the active attempt")
+		if _, e := runFor(r, id); e != nil {
+			return e
 		}
 		if len(a.Progress) >= 1024 {
 			return mission.Problem("event_limit", "attempt progress limit reached")
@@ -162,48 +159,3 @@ func appendReport(a *mission.Attempt, p mission.Progress, actor string) {
 	}
 	a.Reports = append(a.Reports, report)
 }
-
-// Only the adapter calls settle, after an explicit finish/fail report AND an
-// observed quiescent turn boundary. It does not claim that the process exited.
-func (s *App) settle(h, id, token, session string) (mission.Record, error) {
-	r, e := s.load(h)
-	if e != nil {
-		return r, e
-	}
-	a, e := mission.FindAttempt(&r.State, id)
-	if e != nil {
-		return r, e
-	}
-	if e = authorize(a, token); e != nil {
-		return r, e
-	}
-	if a.Execution != "pi" || a.SessionID != session {
-		return r, mission.Problem("session_mismatch", "settlement needs the attached Pi session")
-	}
-	if a.Settled && !mission.Active(*a) {
-		return r, nil
-	}
-	if a.Status != "reported" {
-		return r, mission.Problem("completion_required", "report finish or fail before settling")
-	}
-	if !piQuiet(*a) {
-		return r, mission.Problem("runtime_busy", "turn must end without pending children, messages, or external waits")
-	}
-	return s.finish(h, id, token, a.ReportedFailure, "Pi turn settled", false, 0, true)
-}
-
-func piQuiet(a mission.Attempt) bool {
-	quiet := false
-	for _, ev := range a.Events {
-		if ev.Type == "agent-start" || ev.Type == "agent-end" || ev.Type == "session-end" {
-			quiet = false
-		}
-		if ev.Type == "agent-settled" {
-			quiet = ev.Quiescent && ev.SessionID == a.SessionID
-		}
-	}
-	return quiet
-}
-
-// A persisted launch intent fails closed after an ambiguous crash. A second
-// caller sees the intent and attaches/resumes the recorded owner instead.

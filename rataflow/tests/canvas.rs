@@ -2,8 +2,7 @@
 //! pannable canvas; one hue family per group tag across the whole canvas; and
 //! dots colored by the end that leaves fewer hue conflicts.
 //!
-//! Round-13 owner directives (`docs/visualize-eval/rounds/12/human-review/
-//! feedback.md` items 1 and 2): a reader navigates one large canvas instead of
+//! A reader navigates one large canvas instead of
 //! several small views, every diagram carries a title and a one-line
 //! description, a shared group tag keeps one hue in every diagram, and a dot
 //! takes the hue of its source or destination node — whichever leaves fewer
@@ -539,7 +538,7 @@ fn enclosure_membership_is_reported_even_without_an_outline() {
     // track the library's node transform. The MEMBERSHIP and the
     // entrance/run-along accounting must still be exact: they are what the
     // rubric measures.
-    let text = std::fs::read_to_string("../docs/visualize-eval/rounds/14/c4-retry/specs/c4-canvas.json")
+    let text = std::fs::read_to_string("tests/fixtures/c4-canvas.json")
         .expect("spec file");
     let (_graph, report) = build(&text);
     let l2a = report.sections.iter().find(|s| s.diagram == "l2a").expect("l2a section");
@@ -565,7 +564,7 @@ fn enclosure_membership_is_reported_even_without_an_outline() {
 
 #[test]
 fn debug_node_render_vs_position() {
-    let text = std::fs::read_to_string("../docs/visualize-eval/rounds/14/c4-retry/specs/c4-canvas.json")
+    let text = std::fs::read_to_string("tests/fixtures/c4-canvas.json")
         .expect("spec file");
     let (mut graph, report) = build(&text);
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(260, 90)).expect("terminal");
@@ -605,7 +604,7 @@ fn debug_node_render_vs_position() {
 
 #[test]
 fn debug_world_to_terminal() {
-    let text = std::fs::read_to_string("../docs/visualize-eval/rounds/14/c4-retry/specs/c4-canvas.json")
+    let text = std::fs::read_to_string("tests/fixtures/c4-canvas.json")
         .expect("spec file");
     let (mut graph, report) = build(&text);
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(260, 90)).expect("terminal");

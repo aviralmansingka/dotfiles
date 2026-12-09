@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"syscall"
@@ -252,17 +253,31 @@ func runGrouped(cwd string, env []string, command ...string) checkRun {
 	c.Stdout = &log
 	c.Stderr = &log
 	e := c.Run()
-	v := checkRun{exit: -1, err: e, deadline: ctx.Err() != nil, truncated: log.truncated, log: log.Bytes()}
+	if errors.Is(e, exec.ErrWaitDelay) {
+		e = nil
+	}
+	v := checkRun{exit: -1, err: e, deadline: ctx.Err() != nil, truncated: log.truncated}
 	if c.Process != nil && syscall.Kill(-c.Process.Pid, 0) == nil {
 		_ = syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
 		v.leftover = true
-		return v
+		log.Write([]byte("\n[mission] the check left processes running in its group; they were stopped and the verdict comes from its exit status\n"))
 	}
+	v.log = log.Bytes()
 	var exit *exec.ExitError
 	if errors.As(e, &exit) {
 		v.exited, v.exit = true, exit.ExitCode()
 	}
 	return v
+}
+
+func (v checkRun) passedSummary(summary string) string {
+	if v.leftover {
+		summary += "; stopped processes it left running"
+	}
+	if v.truncated {
+		summary += "; log truncated at 1 MiB"
+	}
+	return summary
 }
 
 // goTestCheck judges one go-test preset: the module under the checkout is found
@@ -277,9 +292,6 @@ func goTestCheck(cwd string, snap mission.Snapshot) (string, string, []byte) {
 		return "inconclusive", e.Error(), nil
 	}
 	v := runGrouped(module, append(os.Environ(), "GOTOOLCHAIN=local"), "go", "test", "./...")
-	if v.leftover {
-		return "inconclusive", "Test process left background work; group stopped", v.log
-	}
 	if v.deadline {
 		return "inconclusive", "Go tests exceeded the two-minute deadline", v.log
 	}
@@ -289,11 +301,7 @@ func goTestCheck(cwd string, snap mission.Snapshot) (string, string, []byte) {
 	if v.err != nil {
 		return "inconclusive", "Could not run Go tests: " + v.err.Error(), v.log
 	}
-	summary := "go test ./... passed"
-	if v.truncated {
-		summary += "; log truncated at 1 MiB"
-	}
-	return "passed", summary, v.log
+	return "passed", v.passedSummary("go test ./... passed"), v.log
 }
 
 // cmdCheck runs a cmd: check's body through sh -c in the attempt checkout. It
@@ -302,11 +310,11 @@ func goTestCheck(cwd string, snap mission.Snapshot) (string, string, []byte) {
 func cmdCheck(name, cwd string) (string, string, []byte) {
 	body := strings.TrimSpace(strings.TrimPrefix(name, mission.CmdCheckPrefix))
 	v := runGrouped(cwd, nil, "sh", "-c", body)
-	if v.leftover {
-		return "inconclusive", "Check process left background work; group stopped", v.log
-	}
 	if v.deadline {
 		return "inconclusive", name + " exceeded the two-minute deadline", v.log
+	}
+	if v.exited && v.exit == 127 {
+		return "inconclusive", fmt.Sprintf("%s: required tool %s not found (exit 127)", name, missingTool(v.log)), v.log
 	}
 	if v.exited {
 		return "failed", fmt.Sprintf("%s exited %d", name, v.exit), v.log
@@ -314,9 +322,15 @@ func cmdCheck(name, cwd string) (string, string, []byte) {
 	if v.err != nil {
 		return "inconclusive", "Could not run " + name + ": " + v.err.Error(), v.log
 	}
-	summary := name + " passed"
-	if v.truncated {
-		summary += "; log truncated at 1 MiB"
+	return "passed", v.passedSummary(name + " passed"), v.log
+}
+
+var notFoundRE = regexp.MustCompile(`([^\s:]+): (?:command )?not found`)
+
+func missingTool(log []byte) string {
+	m := notFoundRE.FindAllSubmatch(log, -1)
+	if len(m) == 0 {
+		return "unknown"
 	}
-	return "passed", summary, v.log
+	return string(m[len(m)-1][1])
 }

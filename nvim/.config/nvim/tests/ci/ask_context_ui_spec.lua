@@ -10,7 +10,7 @@
 -- ui: shape-offline parts only — hover_lines (via upvalue), the
 -- render_diff_inline / clear_diff_inline extmark pair, and no-op safety of
 -- close_hover / clear_diff_inline. open_prompt itself needs a live float
--- (class C): documented as no-test in docs/ci-tests/nvim-ask.md.
+-- (class C): no test.
 
 local here = debug.getinfo(1, "S").source
 here = here:sub(1, 1) == "@" and here:sub(2) or here

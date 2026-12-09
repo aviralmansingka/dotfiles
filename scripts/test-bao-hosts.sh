@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Paths: nix/services/openbao-hosts.sh nix/services/openbao-host-policy.hcl nix/services/openbao-host-shared.json nix/services/openbao.nix scripts/bao-rotate.py scripts/sops-import-env.py scripts/test-bao-hosts.sh docs/ci-tests/bao-hosts.md
+# Paths: nix/services/openbao-hosts.sh nix/services/openbao-host-policy.hcl nix/services/openbao-host-shared.json nix/services/openbao.nix scripts/bao-rotate.py scripts/sops-import-env.py scripts/test-bao-hosts.sh
 #
 # bao-hosts suite: the per-host AppRoles of mission openbao-secret-delivery S02,
 # proved against a REAL OpenBao. It starts one throwaway `bao server -dev` on a

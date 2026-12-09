@@ -47,8 +47,7 @@ $HOME mutation, no sleeps. YAML comes from PyYAML when it is importable and
 from `ruby -ryaml` otherwise (the pattern scripts/sops-check.py uses), so the
 suite runs on the CI runner and on a bare macOS python3 alike. A missing YAML
 parser SKIPs the parse-dependent checks locally and FAILs under `STRICT=1`,
-the repo's dual-mode rule. See docs/ci-tests/sops-secrets.md for scope and
-known gaps, and docs/secrets.md for the runbooks.
+the repo's dual-mode rule. See docs/secrets.md for the runbooks.
 
     python3 scripts/test-sops-secrets.py              # the real tree
     python3 scripts/test-sops-secrets.py --selftest   # seeded failures, tmp copy

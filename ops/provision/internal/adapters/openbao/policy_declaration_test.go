@@ -15,7 +15,7 @@ import (
 )
 
 // This file is the regression test for the defect that made every live teardown
-// fail with `403 permission denied` (artifacts/006/step-04.md §10.2): the
+// fail with `403 permission denied`: the
 // management token this adapter reads did not carry the capabilities its own
 // revocation path calls, and nothing in the repository said which capabilities it
 // should carry, so a policy defect and a code defect looked identical from the

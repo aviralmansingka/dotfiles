@@ -248,3 +248,22 @@ Forked from [HazAT/pi-interactive-subagents](https://github.com/HazAT/pi-interac
 ## License
 
 MIT
+
+## Subagent tabs and pane state
+
+These rules are load-bearing (pinned by `interactive-subagents.test.mjs`):
+
+- Auto-exit subagents that finish cleanly close their whole tab (interactive subagents keep
+  parking for the user), so an orphaned sibling never holds the tab open after its session is
+  done; the nvim-open extension likewise closes editor panes it created when a subagent session
+  shuts down, while captain sessions leave editor panes open for the human.
+- Subagent tab ownership is durable: the spawner's name registry (`subagent-registry.json`)
+  marks each child `running` with its block id until its result steer lands. A parent process
+  death (deadline tab close, crash) leaves children ownerless — session_start adoption probes
+  each still-marked block: alive re-adopts it under a fresh watcher (result delivered, tab
+  closed on real completion), dead finalizes it now (harvest, deliver, close the tab).
+  `subagent_message` probes the same mark before resuming, so a live orphan is steered, never
+  duplicated onto one session file.
+- Subagent tab closes are clean exits: the tab's pi is asked to quit (Ctrl+D, Ctrl+C
+  fallback), then the block is closed. A terminated subagent must never surface as an
+  agent-killed notification in the hosting session.

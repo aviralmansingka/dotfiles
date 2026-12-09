@@ -184,5 +184,5 @@ export function checkpointArgs(handle, record, options = {}) {
   const id = record?.state?.pending_checkpoint;
   if (!id) throw new Error("This mission has no pending review.");
   const fallback = decision === "accept" ? "Accepted in the Pi mission panel" : "Revision requested in the Pi mission panel";
-  return ["checkpoint", decision, handle, id, "--note", has(note) ? note : fallback];
+  return ["review", handle, id, decision, "--note", has(note) ? note : fallback];
 }
