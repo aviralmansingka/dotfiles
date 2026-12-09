@@ -38,7 +38,8 @@ type actorState struct {
 	// "m/<repo>"), in order.
 	Folded []string `json:"folded"`
 	// Last is the channel the actor last opened, which the next start opens.
-	Last string `json:"last,omitempty"`
+	Last          string               `json:"last,omitempty"`
+	Notifications notificationSettings `json:"notifications,omitempty"`
 }
 
 // stateFile is the whole file: one entry per actor, so profiles sharing a

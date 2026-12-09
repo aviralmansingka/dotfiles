@@ -521,6 +521,9 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 	default:
 		lead, label = "   ", r.label
 	}
+	if r.followed {
+		lead = " ★ "
+	}
 	style := m.pal.fg(m.pal.muted) // a read channel: grey1
 	switch {
 	case r.kind == entryGroup:
@@ -607,9 +610,11 @@ func (m *Model) paneHead(w int) (string, string) {
 	var title, sub string
 	switch m.view.kind {
 	case entryInbox:
-		title, sub = "@ Inbox", "mentions and follows"
+		title, sub = "@ Inbox", m.inboxFilterLabel()
 	case entryThreads:
-		title, sub = "↳ Threads", "replies in threads you follow or posted in"
+		title, sub = "↳ Threads", "threads with unseen replies"
+	case entryFollowThread:
+		title, sub = "★ Thread #"+m.view.path, "followed thread"
 	default:
 		title = "# " + channelName(m.view.path)
 		if m.view.path != channelName(m.view.path) {
@@ -1013,7 +1018,15 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 			}
 		}
 		if it.reason != "" {
-			l.tail = append(l.tail, m.pal.fg(m.pal.muted).Render(it.reason))
+			l.tail = append(l.tail, m.pal.fg(m.pal.text).Bold(true).Render("["+it.reason+"]"))
+			state := "read"
+			if it.unread {
+				state = "unread"
+			}
+			l.tail = append(l.tail, m.pal.fg(m.pal.muted).Render(state))
+		}
+		if it.unseen > 0 {
+			l.tail = append(l.tail, m.roundPill(plural(it.unseen, "unseen reply", "unseen replies")))
 		}
 		heads = append(heads, len(lines))
 		lines = append(lines, m.message(it.msg, w, l)...)

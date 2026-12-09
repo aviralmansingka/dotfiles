@@ -55,6 +55,11 @@ const (
 	actCancel
 	actReply
 	actReplyQuote
+	actFollow
+	actMarkRead
+	actMarkUnread
+	actMarkThrough
+	actInboxUnread
 	actWriteHelp // a help row for a composer key; it resolves from no key
 )
 
@@ -108,6 +113,12 @@ var Keymap = []Binding{
 	bind("Channels", actNextUnread, "]", "open the next channel with unread", "]"),
 	bind("Channels", actPrevUnread, "[", "open the previous channel with unread", "["),
 	bind("Views", actGoInbox, "gi", "go to the inbox", "g i"),
+	bind("Inbox and follows", actMarkRead, "m", "mark selected inbox entry read", "m"),
+	bind("Inbox and follows", actMarkThrough, "M", "mark all entries through selected id read", "M"),
+	bind("Inbox and follows", actMarkUnread, "u", "mark selected inbox entry unread (outside tasks)"),
+	bind("Inbox and follows", actInboxUnread, "U", "toggle unread-only inbox", "U"),
+	bind("Inbox and follows", actWriteHelp, "1 / 2 / 3 / 4", "inbox: all / mention / thread / channel"),
+	bind("Inbox and follows", actFollow, "f", "follow sidebar channel or selected thread"),
 	bind("Views", actGoTasks, "gt", "go to tasks", "g t"),
 	bind("Views", actFilter, "/", "filter tasks by tokens", "/"),
 	bind("Views", actUnchip, "x / backspace", "remove the last filter chip", "x", "backspace"),

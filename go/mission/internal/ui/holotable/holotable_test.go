@@ -355,7 +355,9 @@ func TestThreadPaneToggle(t *testing.T) {
 func TestThreadLabelsAreNotTruncated(t *testing.T) {
 	m := seeded(t, 80, 24)
 	// #m/dotfiles/bus-store, S01 thread: its last reply is a decision.
-	press(m, "ctrl+h", "G", "k", "enter", "gg", "jj", "enter", "G")
+	press(m, "ctrl+h")
+	selectSide(t, m, "# bus-store")
+	press(m, "enter", "gg", "jj", "enter", "G")
 	frame := strings.Join(assertFrame(t, m, 80, 24), "\n")
 	// Too narrow for both on one line, the step tag wraps whole under the
 	// decision tag rather than being cut.
@@ -445,9 +447,10 @@ func TestMovementWithinPanes(t *testing.T) {
 		t.Fatalf("j past the Channels header opened %s", m.Location())
 	}
 	press(m, "G")
-	if m.Location() != "#m/dotfiles/holotable-comms" || !strings.Contains(statusRow(m), "#m/dotfiles/holotable-comms") {
-		t.Fatalf("G in the sidebar opened %s; status %q", m.Location(), statusRow(m))
+	if m.sideCur != len(m.side)-1 || m.view.kind != entryFollowThread {
+		t.Fatalf("G in the sidebar did not reach the last followed thread: %s", m.Location())
 	}
+	selectSide(t, m, "# holotable-comms")
 	press(m, "enter", "gg", "j", "enter") // the frame sketch: four replies
 	if m.focus != PaneThread || len(m.thread) != 5 {
 		t.Fatalf("opening the frame-sketch thread: focus %s, %d messages", m.focus, len(m.thread))
@@ -675,7 +678,8 @@ func helpSeen(t *testing.T, m *Model) string {
 	t.Helper()
 	press(m, "?")
 	var seen []string
-	for range 60 {
+	body, _ := m.helpBody()
+	for range len(body) {
 		seen = append(seen, assertFrame(t, m, m.width, m.height)...)
 		press(m, "j")
 	}
@@ -733,7 +737,9 @@ func TestAnswersClearOnlyTheirOwnError(t *testing.T) {
 // instead, and the thread summaries keep their reply count whole.
 func TestHeadersKeepTimeAndRepliesAt80(t *testing.T) {
 	m := seeded(t, 80, 24)
-	press(m, "ctrl+h", "G", "enter", "t") // #m/dotfiles/holotable-comms
+	press(m, "ctrl+h")
+	selectSide(t, m, "# holotable-comms")
+	press(m, "enter", "t")
 	rows := assertFrame(t, m, 80, 24)
 	sideW, mainW, _ := m.columns()
 	clock := regexp.MustCompile(`\d\d:\d\d$`)

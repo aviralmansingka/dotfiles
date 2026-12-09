@@ -44,6 +44,17 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       count). Replies are unread in Threads (followed threads with new
       replies, mentions included) and as "N new" on their thread until
       the thread pane draws them.
+      Inbox (gi) shows unread entries first, with reason badges. U toggles
+      unread-only; 1/2/3/4 filter all/mention/thread/channel. enter opens the
+      entry in its channel and thread; m marks one read, u marks it unread,
+      M marks all inbox entries through its message id (across filters).
+      Threads lists one root per thread with unseen replies and its count.
+      Outside tasks, f toggles follow: the sidebar selects a channel;
+      the main or thread pane selects a thread. Stars show follows in the
+      sidebar, including followed threads that have no unread replies.
+      A live mention rings BEL and sends OSC 9. In holotable.json, set
+      actors.<actor>.notifications.bell or .osc9 to false to disable either
+      independently (both default true; restart to load changes).
       Tasks never mark anything.
       Tasks (gt) is the Vercel board's task view over mission steps: state
       tabs open waiting ready claimed blocked completed failed canceled all

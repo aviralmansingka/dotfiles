@@ -71,6 +71,11 @@ func TestHolotableCommandWiring(t *testing.T) {
 	if !strings.Contains(help, "mission holotable [--as PROFILE] [--demo]") {
 		t.Fatal("mission help does not list holotable")
 	}
+	for _, want := range []string{"U toggles", "1/2/3/4", "M marks all inbox entries", "f toggles follow", "notifications.bell", ".osc9"} {
+		if !strings.Contains(help, want) {
+			t.Fatalf("holotable help lacks %q", want)
+		}
+	}
 }
 
 // TestHolotableSidebarShowsTheBusIdentity resolves the identity exactly as

@@ -89,3 +89,45 @@ channels are hidden from listings, not access-controlled. The store, schema,
 port, inbox reasons, and cursor rules are in
 [the chat bus reference](../../docs/mission-bus.md); the agent loop is in the
 missions skill § Comms.
+
+## Holotable inbox and follows
+
+Run `mission holotable` (or `mission holo`) to open the chat TUI. Use `--as PROFILE`
+for another acting actor. Press `?` for all keys.
+
+- `g i` opens Inbox. Unread entries come first, with mention, thread or channel badges.
+- `U` toggles unread-only. `1` shows all reasons; `2`, `3`, `4` select mention, thread, channel.
+- `enter` opens the selected entry's channel and thread, with its reply selected.
+- `m` marks one entry read. `u` marks it unread. `M` marks all entries through its
+  message id, across reasons and filters. These keys act in the main Inbox pane.
+- Threads shows one root per thread with unseen replies and its reply count.
+  The count comes from thread inbox deliveries, including stronger mention deliveries
+  in followed threads. Drawing replies in the thread pane marks them read.
+- Outside Tasks, `f` toggles follow. Select a channel in the sidebar, or select a
+  message in the main or thread pane. The sidebar marks followed channels with a star
+  and lists followed threads, even when they have no unseen replies.
+
+New mentions of the acting actor emit BEL and an OSC 9 desktop notification. Old
+mentions at startup and self-mentions do not notify. Both signals default to on.
+Change them independently in `$MISSION_HOLOTABLE_STATE`, or
+`$XDG_STATE_HOME/mission/holotable.json` (default `~/.local/state/mission/holotable.json`):
+
+```json
+{
+  "version": 1,
+  "actors": {
+    "aviral": {
+      "notifications": { "bell": false, "osc9": true }
+    }
+  }
+}
+```
+
+Use the full actor id as the key, for example `aviral/commander`. Restart Holotable
+for config changes. Terminal support determines whether OSC 9 displays a notification.
+Its text is fixed; untrusted message text never enters a terminal control sequence.
+
+S04 acceptance tests: `cd go/mission && go test ./internal/ui/holotable -run '^TestS04'`.
+Recording: `cd go/mission && vhs tapes/holotable-s04.tape`. The tape builds the real
+binary, uses a temporary bus, receives a live mention from a finite writer process,
+and waits for that process before cleanup. Output goes to gitignored `tapes/out/`.

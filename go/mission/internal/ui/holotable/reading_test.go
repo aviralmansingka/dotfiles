@@ -70,10 +70,10 @@ func TestRootBadgesAndThreadsEntry(t *testing.T) {
 	if row, _ := sideLine(m, "Threads"); !strings.HasSuffix(row, " 1") {
 		t.Fatalf("Threads row %q: want one thread with unread replies", row)
 	}
-	// The Threads view lists the replies.
+	// The Threads view lists one root per thread with its unseen reply count.
 	press(m, "ctrl+h")
 	selectSide(t, m, "Threads")
-	if !strings.Contains(mainColumn(m), "reply one") || !strings.Contains(mainColumn(m), "reply two") {
+	if len(m.items) != 1 || !strings.Contains(mainColumn(m), "my thread") || !strings.Contains(mainColumn(m), "2 unseen replies") {
 		t.Fatalf("Threads view:\n%s", mainColumn(m))
 	}
 	// Drawing the replies in the thread pane marks them read.
@@ -88,9 +88,9 @@ func TestRootBadgesAndThreadsEntry(t *testing.T) {
 	if row, _ := sideLine(m, "Threads"); strings.ContainsAny(row, "0123456789") {
 		t.Fatalf("Threads row %q after the replies were drawn", row)
 	}
-	// rootUnread itself.
+	// Enter also opened #ops, so the drawn channel roots are now read.
 	chs := []bus.Channel{{Path: "ops", Unread: 3, LastID: 1 << 40}, {Path: "general"}}
-	if _, err := rootUnread(ctx, s, "aviral", chs, nil); err != nil || chs[0].Unread != 1 || chs[1].Unread != 0 {
+	if _, err := rootUnread(ctx, s, "aviral", chs, nil); err != nil || chs[0].Unread != 0 || chs[1].Unread != 0 {
 		t.Fatalf("rootUnread: %+v, %v", chs, err)
 	}
 }

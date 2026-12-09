@@ -239,8 +239,8 @@ func TestThreadsCountsMentionReplies(t *testing.T) {
 	}
 	press(m, "ctrl+h")
 	selectSide(t, m, "Threads")
-	if !strings.Contains(mainColumn(m), "over to you") {
-		t.Fatalf("Threads view lacks the mention reply:\n%s", mainColumn(m))
+	if len(m.items) != 1 || m.items[0].msg.ID != r.ID || m.items[0].unseen != 1 {
+		t.Fatalf("Threads view lacks the mentioned thread:\n%s", mainColumn(m))
 	}
 	press(m, "enter", "enter")
 	if es, _ := s.Inbox(ctx, bus.InboxQuery{Actor: "aviral", UnreadOnly: true}); len(es) != 0 {
