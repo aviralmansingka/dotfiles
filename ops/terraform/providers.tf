@@ -35,7 +35,3 @@ provider "aws" {
   region = "us-west-1"
 }
 
-provider "github" {
-  token = var.github_token
-  owner = "aviralmansingka"
-}

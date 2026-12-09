@@ -23,7 +23,6 @@ jobs:
 
     env:
       TF_VAR_hostinger_api_token: ${{ secrets.HOSTINGER_API_TOKEN }}
-      TF_VAR_github_token: ${{ secrets.GH_TOKEN }}
 
     steps:
       - name: Checkout
