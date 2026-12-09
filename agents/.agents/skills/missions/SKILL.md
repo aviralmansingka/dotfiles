@@ -153,26 +153,23 @@ run there. `open` never claims.
 ## Harnesses
 
 One table in `go/mission/cmd/mission/harness.go` holds every harness: its name,
-the binary that recognizes it, an interactive and a headless start, a resume, the
-session `run` presets (claude, pi), and the transcript path.
+the binary that recognizes it, an interactive and a headless start, a resume, and
+(for claude) the transcript path.
 
 | Harness | Start | Headless | Resume |
 | --- | --- | --- | --- |
 | claude | `claude --session-id ID "BRIEF"` | `claude -p --session-id ID "BRIEF"` | `claude --resume ID "MSG"` |
 | codex | `codex "BRIEF"` | `codex exec "BRIEF"` | `codex resume ID "MSG"` |
-| pi | `pi --session FILE @brief.md` | `pi -p --session FILE @brief.md` | `pi --session FILE "MSG"` |
+| pi | `pi --session-id ID @brief.md` | `pi -p --session-id ID @brief.md` | `pi --session ID "MSG"` |
 | agy | `agy "BRIEF"` | `agy -p "BRIEF"` | `agy --conversation ID "MSG"` |
 
 Add a harness with one entry in that table. A harness without a resume leaves
 `Resume` empty and always gets fresh runs.
 
-`run` chooses the claude and pi sessions itself. Claude gets a UUID. Pi cannot
-take a chosen id, so it gets a session file,
-`~/.pi/agent/sessions/--<cwd>--/<uuid>.jsonl`: `pi --session FILE` creates that
-file on first use and resumes it later. The file is both the run's `session_id`
-and `session_file`, so a pi run that was Ctrl-C'd or crashed resumes on the next
-`run` and reopens with `mission open`. The other harnesses report theirs, and a
-session started outside `run` registers the same way:
+`run` sets the claude and pi session ids itself (pi 1.7 or later creates a new
+session for `--session-id ID`), so a run that was Ctrl-C'd or crashed resumes on
+the next `run` and reopens with `mission open`. The other harnesses report
+theirs, and a session started outside `run` registers the same way:
 
 ```sh
 mission attach REPO/SLUG --harness codex --session-id ID [--session-file PATH] [--pid PID]

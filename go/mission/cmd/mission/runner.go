@@ -84,8 +84,8 @@ func (s *App) prepareRun(h string, hs harness, req harnessRun) (mission.Claim, e
 		switch {
 		case !req.Fresh && prev != nil && prev.Harness == hs.Name && prev.SessionID != "" && hs.canResume():
 			a.SessionID, a.SessionFile = prev.SessionID, prev.SessionFile
-		case hs.PresetSession != "":
-			a.SessionID = hs.presetSession(a.Cwd)
+		case hs.PresetSession:
+			a.SessionID = newUUID()
 			a.SessionFile = hs.transcript(a.Cwd, a.SessionID)
 		}
 		out, e = s.emitClaim(*r, *a)

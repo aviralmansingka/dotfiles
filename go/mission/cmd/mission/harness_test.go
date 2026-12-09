@@ -22,13 +22,22 @@ const fakePiScript = `#!/bin/sh
 log="$FAKE_LOG/pi.$(date +%s%N)"
 for a in "$@"; do printf '%s\037' "$a"; done > "$log"
 printf '%s' "$MISSION_RUN" > "$log.run"
-while [ $# -gt 0 ]; do [ "$1" = --session ] && session=$2; shift; done
-case "$session" in
-"") ;;
-*/* | *.jsonl)
-	[ -e "$session" ] || { mkdir -p "$(dirname "$session")"; printf '{"type":"session","version":3,"id":"pi-%s","cwd":"%s"}\n' "$$" "$PWD" > "$session"; } ;;
-*) echo "No session found matching '$session'" >&2; exit 1 ;;
-esac
+dir="$HOME/.pi/agent/sessions/--$(pwd | sed 's#^/##; s#/#-#g')--"
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--session-id) new=$2 ;;
+	--session) open=$2 ;;
+	esac
+	shift
+done
+if [ -n "$open" ] && ! ls "$dir"/*_"$open".jsonl >/dev/null 2>&1; then
+	echo "No session found matching '$open'" >&2
+	exit 1
+fi
+if [ -n "$new" ] && ! ls "$dir"/*_"$new".jsonl >/dev/null 2>&1; then
+	mkdir -p "$dir"
+	printf '{"type":"session","version":3,"id":"%s","cwd":"%s"}\n' "$new" "$PWD" > "$dir/2026-12-09T00-00-00-000Z_$new.jsonl"
+fi
 `
 
 func fakeHarnesses(t *testing.T) string {
@@ -109,7 +118,7 @@ func TestRunStartsEachHarnessWithTheBriefing(t *testing.T) {
 			if !strings.Contains(joined, string(text)) && !strings.Contains(joined, "@"+brief) {
 				t.Fatalf("%s did not get the briefing as its first message: %q", hs.Name, argv)
 			}
-			if hs.PresetSession != "" && (!strings.Contains(joined, a.SessionID) || !uuidPattern.MatchString(strings.TrimSuffix(filepath.Base(a.SessionFile), ".jsonl"))) {
+			if hs.PresetSession && (!uuidPattern.MatchString(a.SessionID) || !strings.Contains(joined, a.SessionID) || hs.Transcript != "" && !strings.HasSuffix(a.SessionFile, a.SessionID+".jsonl")) {
 				t.Fatalf("%s session not recorded: %q %+v", hs.Name, argv, a)
 			}
 		})
@@ -168,38 +177,31 @@ func TestRunResumesTheSameHarnessAndStartsFreshOtherwise(t *testing.T) {
 	}
 }
 
-func TestPiRunRecordsItsSessionFileAndResumesIt(t *testing.T) {
+func TestPiRunPresetsItsSessionAndResumesIt(t *testing.T) {
 	logs := fakeHarnesses(t)
 	s, h := fixture(t)
 	_, e := s.runHarness(h, harnessRun{Harness: "pi", Headless: true})
 	must(t, e)
 	first := latestRun(t, s, h)
-	home, _ := os.UserHomeDir()
-	dir := filepath.Join(home, ".pi", "agent", "sessions", "--"+strings.ReplaceAll(strings.TrimPrefix(first.Cwd, "/"), "/", "-")+"--")
-	if filepath.Dir(first.SessionFile) != dir || first.SessionID != first.SessionFile || !uuidPattern.MatchString(strings.TrimSuffix(filepath.Base(first.SessionFile), ".jsonl")) {
-		t.Fatalf("a pi run records the session file mission chose in pi's session dir %s: %+v", dir, first)
-	}
 	argv, _ := lastArgv(t, logs, "pi")
-	if len(argv) != 4 || argv[0] != "-p" || argv[1] != "--session" || argv[2] != first.SessionFile || !strings.HasPrefix(argv[3], "@") {
-		t.Fatalf("pi starts on the chosen session file: %q", argv)
-	}
-	if _, e := os.Stat(first.SessionFile); e != nil {
-		t.Fatalf("pi wrote its session where mission said: %v", e)
+	if !uuidPattern.MatchString(first.SessionID) || len(argv) != 4 || argv[0] != "-p" || argv[1] != "--session-id" || argv[2] != first.SessionID || !strings.HasPrefix(argv[3], "@") {
+		t.Fatalf("a pi run starts pi on the session id it records: %q %+v", argv, first)
 	}
 
 	_, e = s.runHarness(h, harnessRun{Harness: "pi", Headless: true})
 	must(t, e)
 	argv, _ = lastArgv(t, logs, "pi")
-	if second := latestRun(t, s, h); second.SessionID != first.SessionID || second.SessionFile != first.SessionFile {
+	second := latestRun(t, s, h)
+	if second.SessionID != first.SessionID || second.ExitCode != 0 {
 		t.Fatalf("the resumed pi run records the same session: %+v", second)
 	}
-	if len(argv) != 4 || argv[0] != "-p" || argv[1] != "--session" || argv[2] != first.SessionFile || !strings.HasPrefix(argv[3], "Resuming "+h+" S01") {
+	if len(argv) != 4 || argv[0] != "-p" || argv[1] != "--session" || argv[2] != first.SessionID || !strings.HasPrefix(argv[3], "Resuming "+h+" S01") {
 		t.Fatalf("a second pi run resumes its session: %q", argv)
 	}
 
 	v, e := s.open(h, "S01", "", false)
 	must(t, e)
-	if v.Action != "print" || v.Command != "pi --session "+shellWord(first.SessionFile) {
+	if v.Action != "print" || v.Command != "pi --session "+first.SessionID {
 		t.Fatalf("open on an ended pi run prints pi's resume command: %+v", v)
 	}
 }

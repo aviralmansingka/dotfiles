@@ -59,16 +59,13 @@ gets `claim_lost`.
 binary, an interactive and a headless start template, a resume template, and an
 optional transcript path. Templates use `{brief_text}`, `{brief_file}`,
 `{session}`, and `{message}`. Add a harness by adding one entry; leave `Resume`
-empty for a harness that cannot resume, and it always gets fresh runs. A
-`PresetSession` template makes `run` choose the session before the harness
-starts and record it as the run's `session_id`: `claude` gets a UUID for
-`--session-id`; `pi` gets a session file path,
-`~/.pi/agent/sessions/--<cwd>--/<uuid>.jsonl`, because pi cannot take a chosen
-id but `pi --session PATH` starts a new session in a missing file and resumes an
-existing one. That path is also the run's `session_file`, so `mission open`
-and later runs resume it even after pi was killed. codex and agy report their
-sessions through `mission attach --harness H --session-id ID` (a Claude Code
-`SessionStart` hook can do the same for sessions started by hand).
+empty for a harness that cannot resume, and it always gets fresh runs. With
+`PresetSession`, `run` picks the session id before the harness starts and records
+it on the run: `claude --session-id ID` and `pi --session-id ID` (pi 1.7 or
+later) both create a new session with that id, so an ended run resumes and
+`mission open` reopens it. codex and agy report theirs through
+`mission attach --harness H --session-id ID` (a Claude Code `SessionStart` hook
+can do the same for sessions started by hand).
 
 ## Checks and the ledger
 
