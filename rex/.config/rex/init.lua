@@ -462,4 +462,54 @@ for tab = 1, 9 do
   rex.bind("ctrl+a>" .. tab, "client.tab.goto", { index = tab })
 end
 
-dofile("/Users/aviral/.config/rex/plugins/leaf/init.lua").setup({ bin = { "/Users/aviral/.local/bin/leaf" } })
+dofile(os.getenv("HOME") .. "/.config/rex/plugins/leaf/init.lua").setup()
+
+local one = { "drop", values = 1 }
+local resumable = {
+  codex = {
+    run = { "codex", "resume", "--last" },
+    except = { "exec", "review", "login", "logout", "mcp", "apply", "completion" },
+    flags = {
+      ["--last"] = "drop",
+      ["-m"] = one, ["--model"] = one,
+      ["-s"] = one, ["--sandbox"] = one,
+      ["-a"] = one, ["--ask-for-approval"] = one,
+      ["-p"] = one, ["--profile"] = one,
+      ["-c"] = one, ["--config"] = one,
+      ["--enable"] = one, ["--disable"] = one,
+      ["--add-dir"] = one,
+      ["--dangerously-bypass-approvals-and-sandbox"] = "drop",
+      ["--approve-for-me"] = "drop",
+      ["--search"] = "drop",
+      ["--no-alt-screen"] = "drop",
+    },
+  },
+  agy = {
+    run = { "agy", "--continue" },
+    flags = {
+      ["-c"] = "drop", ["--continue"] = "drop",
+      ["--conversation"] = one,
+      ["--model"] = one, ["--mode"] = one, ["--effort"] = one,
+      ["--agent"] = one, ["--project"] = one, ["--add-dir"] = one,
+      ["--dangerously-skip-permissions"] = "drop",
+      ["--sandbox"] = "drop",
+      ["-p"] = "refuse", ["--print"] = "refuse", ["--prompt"] = "refuse",
+    },
+  },
+}
+
+for name, r in pairs(resumable) do
+  rex.set("resume.trust." .. name .. "-bare", {
+    command = { name },
+    flags = r.flags,
+    detect = true,
+    run = r.run,
+  })
+  rex.set("resume.trust." .. name .. "-args", {
+    command = { name, rex.match.any },
+    except = r.except,
+    flags = r.flags,
+    detect = true,
+    run = r.run,
+  })
+end

@@ -165,6 +165,11 @@ in
       run ${lib.getExe agent-mcp-merge} ${../../../agent-mcp/claude.json} ${../../../agent-mcp/codex.toml}
     '';
 
+    home.activation.rexClaudeHook = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      run ${lib.getExe config.programs.rex.package} skill setup --agent claude --autostart=false >/dev/null \
+        || echo "rex: rex skill setup --agent claude failed; Claude Code sessions will not resume after a Rex restart" >&2
+    '';
+
     home.sessionVariables = {
       EDITOR = "nvim";
       VISUAL = "nvim";
