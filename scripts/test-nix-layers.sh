@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Paths: scripts/test-nix-layers.sh scripts/nix-profile-dump nix/** flake.nix flake.lock tests/stubs/** zsh/** pi/** agents/** rex/** git/** nvim/** tmux/** starship/** profile/** gh-dash/** tuicr/** ghostty/** aerospace/** secrets/** terminfo/** rataflow/** tasktrace/** scripts/tb-vim/** scripts/playwright-mcp scripts/agent-mcp-merge agent-mcp/** Brewfile
+# Paths: scripts/test-nix-layers.sh scripts/nix-profile-dump nix/** flake.nix flake.lock tests/stubs/** zsh/** pi/** agents/** rex/** git/** nvim/** tmux/** starship/** profile/** gh-dash/** tuicr/** ghostty/** aerospace/** secrets/** rataflow/** tasktrace/** scripts/tb-vim/** scripts/playwright-mcp scripts/agent-mcp-merge agent-mcp/** Brewfile
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"

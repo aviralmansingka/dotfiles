@@ -9,8 +9,6 @@ SANDBOX="${SANDBOX:-0}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 CONF="$REPO_ROOT/tmux/.tmux.conf"
-TERMINFO_SRC="$REPO_ROOT/terminfo/xterm-ghostty.terminfo"
-GHOSTTY_CONF="$REPO_ROOT/ghostty/.config/ghostty/config"
 
 unset TMUX TMUX_PANE 2>/dev/null || true
 
@@ -212,31 +210,6 @@ chk_inventory() {
     fi
 }
 
-terminfo_names() {
-    head -2 "$1" | grep -v '^#' | head -1 | cut -d'|' -f1 | tr -d '[:space:]'
-}
-
-chk_xt_overrides_match_terminfo() {
-    local sock overrides name
-    sock="$(boot_server "$CONF")" || { echo "cannot boot tmux to inspect overrides"; return 1; }
-    overrides="$(q "$sock" show-options -s | grep '^terminal-overrides')"
-    name="$(terminfo_names "$1")"
-    [[ "$name" == xterm-* ]] \
-        || { echo "terminfo primary name '$name' is malformed"; return 1; }
-    [[ "$overrides" == *"${name}:RGB"* || "$overrides" == *"${name}*:RGB"* ]] \
-        || { echo "terminfo defines '$name' but tmux terminal-overrides carry no RGB entry for it"; return 1; }
-}
-
-chk_xt_ghostty_term() {
-    local name v
-    name="$(terminfo_names "$1" | head -1)"
-    v="$(grep -E '^[[:space:]]*term[[:space:]]*=' "$2" | head -1 | sed 's/^[^=]*=[[:space:]]*//; s/[[:space:]]*$//')"
-    if [[ -n "$v" && "$v" != "$name" ]]; then
-        echo "ghostty config sets term=$v but the shipped terminfo defines '$name'"
-        return 1
-    fi
-}
-
 chk_xt_zsh_term() {
     local root="${1:-$REPO_ROOT}" f bad
     for f in $(find "$root/zsh" -type f 2>/dev/null | sort); do
@@ -246,15 +219,6 @@ chk_xt_zsh_term() {
             return 1
         fi
     done
-}
-
-chk_xt_terminfo_drift() {
-    if [[ ! -e "$1" ]]; then
-        echo "terminfo source '$1' is missing"
-        return 1
-    fi
-    head -2 "$1" | grep -q '^xterm-ghostty|' \
-        || { echo "'$1' does not define the xterm-ghostty terminfo name"; return 1; }
 }
 
 main() {
@@ -294,16 +258,7 @@ main() {
     run_check tmux-unbind-cb "$CONF" chk_unbind_cb_conf "$CONF"
     run_check tmux-inventory "tmux/**" chk_inventory
 
-    if command -v tmux >/dev/null 2>&1; then
-        run_check xt-overrides-match-terminfo "$TERMINFO_SRC" chk_xt_overrides_match_terminfo "$TERMINFO_SRC"
-    elif [[ "$STRICT" = "1" ]]; then
-        report FAIL xt-overrides-match-terminfo "$TERMINFO_SRC" "tmux not found (STRICT=1)" 0
-    else
-        report SKIP xt-overrides-match-terminfo "$TERMINFO_SRC" "tmux not found; install tmux to run this check" 0
-    fi
-    run_check xt-ghostty-term "ghostty/config" chk_xt_ghostty_term "$TERMINFO_SRC" "$GHOSTTY_CONF"
     run_check xt-zsh-term "zsh/**" chk_xt_zsh_term
-    run_check xt-terminfo-drift "$TERMINFO_SRC" chk_xt_terminfo_drift "$TERMINFO_SRC"
 
     if [[ "$SANDBOX" = "1" ]]; then
         if command -v tmux >/dev/null 2>&1; then
@@ -355,20 +310,9 @@ sandbox() {
     sed 's/^bind -T copy-mode-vi v send-keys -X begin-selection$/bind -T copy-mode-vi v send-keys -X cursor-left/' "$CONF" >"$m/copymode.conf"
     expect_fail copy-mode-keys chk_copy_mode_keys "$m/copymode.conf"
 
-    cp "$TERMINFO_SRC" "$m/xterm-kitty.terminfo"
-    sed -i 's/^xterm-ghostty|/xterm-kitty|/' "$m/xterm-kitty.terminfo"
-    expect_fail xt-overrides-match-terminfo chk_xt_overrides_match_terminfo "$m/xterm-kitty.terminfo"
-
-    cp "$GHOSTTY_CONF" "$m/ghostty.config"
-    printf 'term = xterm-kitty\n' >>"$m/ghostty.config"
-    expect_fail xt-ghostty-term chk_xt_ghostty_term "$TERMINFO_SRC" "$m/ghostty.config"
-
     mkdir -p "$m/zsh"
     printf 'export TERM="xterm-ghostty"\n' >"$m/zsh/.zshrc"
     expect_fail xt-zsh-term chk_xt_zsh_term "$m"
-
-    printf 'xterm-drifted|drifted copy,\n' >"$m/drift.terminfo"
-    expect_fail xt-terminfo-drift chk_xt_terminfo_drift "$m/drift.terminfo"
 }
 
 main "$@"

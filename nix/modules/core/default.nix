@@ -165,13 +165,6 @@ in
       run ${lib.getExe agent-mcp-merge} ${../../../agent-mcp/claude.json} ${../../../agent-mcp/codex.toml}
     '';
 
-    home.activation.ghosttyTerminfo = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      if command -v tic >/dev/null 2>&1; then
-        mkdir -p "$HOME/.terminfo"
-        tic -x -w ${../../../terminfo/xterm-ghostty.terminfo} >/dev/null 2>&1 || true
-      fi
-    '';
-
     home.sessionVariables = {
       EDITOR = "nvim";
       VISUAL = "nvim";
