@@ -20,13 +20,12 @@ same PR when a decision changes. Each entry says what to preserve under **For ag
 - [Nix hosts, install and CI](#nix-hosts-install-and-ci)
   - [Secrets and OpenBao](#secrets-and-openbao) (10)
   - [Fleet services](#fleet-services) (6)
-  - [Host layout and Home Manager](#host-layout-and-home-manager) (9)
+  - [Host layout and Home Manager](#host-layout-and-home-manager) (10)
   - [Linking and activation](#linking-and-activation) (5)
   - [Packages and pins](#packages-and-pins) (7)
   - [Shell, install and build](#shell-install-and-build) (10)
   - [CI and test gating](#ci-and-test-gating) (8)
   - [Audits and lint guards](#audits-and-lint-guards) (10)
-  - [macOS defaults](#macos-defaults) (5)
   - [Sandboxes and edge tools](#sandboxes-and-edge-tools) (5)
 - [Pi agent harness, extensions and skills](#pi-agent-harness-extensions-and-skills)
   - [Spawn permissions and tools](#spawn-permissions-and-tools) (11)
@@ -1314,6 +1313,18 @@ Provisioning and Rex run as user units on fleet hosts. They carry no secrets or 
 
 Linux hosts are layer stacks plus one host file, each a standalone Home Manager configuration. Policy such as unfree packages and Darwin rendering is set once at a shared point.
 
+#### Manage the Mac with Home Manager only, never nix-darwin
+
+**Context.** A nix-darwin system layer ran as root, inlined `system.defaults` into the activation script, and needed a captured-defaults module kept in step with the live Mac. The owner chose one owner for the whole setup.
+
+**Decision.** Every host, the Mac included, is a Home Manager profile switched as the login user. The flake has no `darwinConfigurations`; fonts and applications are Homebrew casks, per-user agents are `launchd.agents`, and macOS system settings are left to macOS. Nothing captures or emits `system.defaults`.
+
+**Rejected.** nix-darwin and a captured `system.defaults` module (owner decision, 2026-12-09).
+
+**For agents.** Do not add nix-darwin, a system activation or a defaults capture; put Mac config in Home Manager.
+
+**Where.** `flake.nix`, `nix/lib/fleet.nix`, `docs/nix-profiles.md`
+
 #### Build Linux hosts as layer stacks plus one host file
 
 **Context.** Core must be true on Ubuntu and macOS, so host paths, units and secrets cannot live there. The fleet host has no workstation role.
@@ -1767,50 +1778,6 @@ Offline audits and lints enforce static invariants and never emit secret values.
 **Decision.** The repo-config test enforces the rule only while the extension stays enabled.
 
 **Where.** `scripts/test-repo-config.py`
-
-### macOS defaults
-
-The defaults capture is curated, redacted and size-bounded, and the drift check ignores volatile keys. Writes use absolute plist paths and Nix-parsable values.
-
-#### Redact credential-looking keys in the macOS defaults capture
-
-**Context.** A `defaults` dump is private user state. Harmless settings such as `tokenCount` and `TokenBucketRateLimiter` must survive.
-
-**Decision.** Keys are split into tokens (non-alphanumerics and camelCase). A strong word (for example cookie, password) redacts at any position, and a weak word (token, auth) only as the last token or the whole key. A weak word with binary data is a token whatever its position. A weak word plus a container ending (`...ClientTokenCache`, `...ServerChangeTokenData`) removes the whole subtree. A redaction records the key path, so the capture still names what to set by hand. Output goes outside every repository by default; `--allow-repo` is explicit.
-
-**Where.** `scripts/capture-macos-defaults.py`
-
-#### Emit only curated macOS defaults domains and refuse oversized captures
-
-**Context.** nix-darwin inlines `system.defaults` into the activation script, which Nix passes in the builder's environment. Capturing every domain writes about 320 KB of Nix, which passes macOS ARG_MAX (1 MB) and makes every switch fail with `executing '.../bash': Undefined error: 0`.
-
-**Decision.** The module covers a curated domain list, and `--all` captures everything for documentation only. The script refuses an oversized capture rather than emit it.
-
-**Where.** `scripts/capture-macos-defaults.py`
-
-#### Write system and ByHost defaults with absolute plist paths
-
-**Context.** Activation runs as root. `CustomSystemPreferences` names go straight to `defaults write`.
-
-**Decision.** Those names are full plist paths (`/Library/Preferences/...`), since a bare domain would land in root's user domain. ByHost paths are absolute too, because a tilde would expand to root's home, and the per-machine UUID in the file name is not reproduced.
-
-**Where.** `scripts/capture-macos-defaults.py`
-
-#### Render plist values so Nix parses them
-
-**Context.** Nix integers are signed 64-bit, and Nix parses a negative literal in a list as a subtraction.
-
-**Decision.** Unsigned 64-bit plist ints are skipped, not emitted. Negative list items are wrapped in parentheses.
-
-**Where.** `scripts/capture-macos-defaults.py`
-
-#### Keep volatile defaults out of the drift check
-
-**Context.** Window geometry, space ids and per-app counters change on their own. Comparing them reports drift every few seconds and hides the drift that matters.
-
-**Decision.** Those domains stay out of the module and out of `--check`. The capture date in the header is stripped before comparison.
-
-**Where.** `scripts/capture-macos-defaults.py`
 
 ### Sandboxes and edge tools
 
