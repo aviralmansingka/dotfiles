@@ -626,7 +626,7 @@ Builds the AWS side: a dedicated VPC, locked-down ingress and egress, IMDSv2, a 
 
 #### Keep account-wide resources out of the per-host root
 
-**Context.** A host destroy must never reach the Mumbai host or account IAM and DNS.
+**Context.** A host destroy must never reach account IAM and DNS.
 
 **Decision.** The per-host root holds only the AMI lookup, key pair, security group, instance profile and instance. It does not extend `ops/terraform`.
 
@@ -688,11 +688,11 @@ Builds the AWS side: a dedicated VPC, locked-down ingress and egress, IMDSv2, a 
 
 **Context.** Token-less metadata reads could let a bootstrap step be tricked into signing with the instance profile. SSM registration races first boot if the profile is late.
 
-**Decision.** Fleet and Mumbai instances require IMDSv2. The instance role carries the EC2 SSM service role plus the scoped parameter grant, with no wildcard action and no inline policy, and the instance waits for the profile.
+**Decision.** Fleet instances require IMDSv2. The instance role carries the EC2 SSM service role plus the scoped parameter grant, with no wildcard action and no inline policy, and the instance waits for the profile.
 
 **For agents.** Keep IMDSv1 off and the profile dependency in place.
 
-**Where.** `ops/provision/internal/adapters/ssm/iam_test.go`, `ops/provision/terraform/aws/main.tf`, `ops/terraform/mumbai.tf`
+**Where.** `ops/provision/internal/adapters/ssm/iam_test.go`, `ops/provision/terraform/aws/main.tf`
 
 #### Scope each instance role to its own enrollment prefix
 
@@ -1002,11 +1002,11 @@ Activates each host from a pinned revision with bootstrap.sh and reports ready o
 
 **Context.** Without linger a user unit stops with the last session and never starts at boot.
 
-**Decision.** Fleet cloud-init and the Mumbai host enable linger, and readback refuses a host with linger off.
+**Decision.** Fleet cloud-init enables linger, and readback refuses a host with linger off.
 
-**For agents.** Keep linger in both bootstraps.
+**For agents.** Keep linger in the fleet bootstrap.
 
-**Where.** `ops/provision/internal/adapters/ssm/readback_test.go`, `ops/provision/terraform/aws/cloud-init.yaml`, `ops/terraform/mumbai.tf`
+**Where.** `ops/provision/internal/adapters/ssm/readback_test.go`, `ops/provision/terraform/aws/cloud-init.yaml`
 
 #### Size step timeouts from measurements
 
@@ -1094,17 +1094,7 @@ Tears hosts down in a fixed order and removes tailnet devices by recorded id. Am
 
 ### Workstation dotfiles extras
 
-Holds small decisions about the Mumbai host, GPU return, the Packer image and user tooling.
-
-#### Keep the Mumbai Rex host in `ops/terraform`, installed by home-manager
-
-**Context.** The provider alias and S3 backend live in that root.
-
-**Decision.** `mumbai.tf` creates one long-lived instance gated on `mumbai_enabled` (default true). Its public user data installs git, stow and Nix and enables linger. Rex comes from the home-manager profile, not user data.
-
-**For agents.** Do not install Rex in user data.
-
-**Where.** `ops/terraform/mumbai.tf`
+Holds small decisions about GPU return, the Packer image and user tooling.
 
 #### Return the GPU to the host without reboot or VM changes
 
