@@ -474,13 +474,31 @@ func viewKey(v view) string {
 	return ""
 }
 
-// goLastChannel is g c: back to the channel last opened.
-func (m *Model) goLastChannel() tea.Cmd {
-	for _, ch := range m.channels {
-		if m.last != "" && ch.Path == m.last {
-			return m.goView(view{kind: entryChannel, path: m.last})
+// focusChannels is g c: focus moves to the sidebar's channels, the cursor
+// on the open channel, else the channel last opened, else the first one, so
+// j and k pick a channel from there. A channel the cursor lands on that is
+// not open shows as a preview, as moving the cursor does; enter opens it.
+func (m *Model) focusChannels() tea.Cmd {
+	row := -1
+	for i, r := range m.side {
+		if r.kind != entryChannel {
+			continue
+		}
+		if row < 0 || r.path == m.last && m.view.kind != entryChannel || m.view.kind == entryChannel && r.path == m.view.path {
+			row = i
 		}
 	}
-	m.flash = "no channel opened yet"
+	if row < 0 {
+		m.flash = "no channels yet"
+		return nil
+	}
+	m.focus, m.sideCur = PaneSidebar, row
+	if r := m.side[row]; r.view() != m.view {
+		if m.threadOpen && m.view.kind != entryTasks {
+			m.threadOpen, m.thread, m.threadID = false, nil, 0
+		}
+		m.setView(r.view())
+		return m.loadItems(false)
+	}
 	return nil
 }

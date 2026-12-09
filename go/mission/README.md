@@ -148,7 +148,8 @@ Getting around (S05):
 
 - `ctrl+k` (or `ctrl+p`) opens a fuzzy jump over views (Inbox, Threads, Tasks), channels,
   recent threads, and actors. Picking an actor filters the view by that author.
-  `g i`, `g t`, and `g c` go to the inbox, tasks, and the last channel.
+  `g i` and `g t` go to the inbox and tasks. `g c` focuses the sidebar's channels, with
+  the cursor on the last one, so `j`/`k` and `enter` pick a channel.
 - `/` filters the current view with `by:ACTOR`, `label:k=v` (or `label:k`), `text:WORDS`,
   and, in the inbox, `reason:mention|thread|channel`. The tokens go to the bus read
   filters. `x` drops the last chip; `esc` clears the filter. Tasks keep their own tokens.
