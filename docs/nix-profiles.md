@@ -59,7 +59,7 @@ The host files say only what makes a host different:
 
 | Host file | Carries |
 | --- | --- |
-| `nix/hosts/homelab.nix` | user `avirus`, home, checkout `/home/avirus/dotfiles`, `sops.defaultSopsFile = secrets/homelab.yaml` |
+| `nix/hosts/homelab.nix` | user `avirus`, home, checkout `/home/avirus/dotfiles`, `sops.defaultSopsFile = secrets/homelab.yaml`, the personal Rex server (`services.rex` with its own Tailscale node `homelab-rex`) |
 | `nix/hosts/devbox.nix` | user `aviral`, home, checkout `/home/aviral/dotfiles` (an assumption the owner confirms), Pi's KV path `shared/opengateway`; no sops file yet |
 | `nix/hosts/fleet.nix` | user `ubuntu`, home `/home/ubuntu`; no checkout, so every link is pinned; no sops file |
 
