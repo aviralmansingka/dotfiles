@@ -1361,7 +1361,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case actYankCmd:
 		return m.yank(true)
 	case actGoChannel:
-		return m.goLastChannel()
+		return m.focusChannels()
 	case actEscape:
 		return m.clearMsgFilter()
 	case actFollow:

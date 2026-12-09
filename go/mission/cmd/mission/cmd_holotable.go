@@ -69,8 +69,8 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       source whose steps change on their own every
       $MISSION_DEMO_TASK_EVERY (default 20s).
       ctrl+k (or ctrl+p) jumps, fuzzy, to a channel, a recent thread, an
-      actor (which filters the view by that author) or a view; gc goes to
-      the last channel. Outside tasks, / filters the view with by:ACTOR
+      actor (which filters the view by that author) or a view; gc focuses
+      the sidebar's channels (on the last one) to pick with j/k and enter. Outside tasks, / filters the view with by:ACTOR
       label:k=v text:WORDS and, in the inbox, reason:R, through the bus
       read filters; x drops the last chip and esc clears them. ctrl+a
       switches the acting profile: pick an actor or type a new profile

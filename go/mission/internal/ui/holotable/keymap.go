@@ -120,7 +120,7 @@ var Keymap = []Binding{
 	bind("Channels", actPrevUnread, "[", "open the previous channel with unread", "["),
 	bind("Views", actJump, "ctrl+k / ctrl+p", "jump to a channel, thread, actor or view", "ctrl+k", "ctrl+p"),
 	bind("Views", actGoInbox, "gi", "go to the inbox", "g i"),
-	bind("Views", actGoChannel, "gc", "go to the last channel", "g c"),
+	bind("Views", actGoChannel, "gc", "focus the channels to pick one (j/k, enter)", "g c"),
 	bind("Views", actYank, "y", "yank the selected message id (OSC 52)", "y"),
 	bind("Views", actYankCmd, "yy", "yank its mission read ID command", "y y"),
 	bind("Inbox and follows", actMarkRead, "m", "mark selected inbox entry read", "m"),

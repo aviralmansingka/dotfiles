@@ -87,7 +87,8 @@ func TestS05JumpRankingAndSelection(t *testing.T) {
 	if m.mode != ModeNormal || m.view.path != "jobs" {
 		t.Fatal("no match: enter does nothing and esc closes")
 	}
-	// g i, g t and g c go to the inbox, tasks and the last channel.
+	// g i and g t go to the inbox and tasks; g c focuses the channels, on
+	// the last one, to pick from with j/k and enter.
 	press(m, "gi")
 	if m.view.kind != entryInbox {
 		t.Fatal("g i")
@@ -97,8 +98,16 @@ func TestS05JumpRankingAndSelection(t *testing.T) {
 		t.Fatal("g t")
 	}
 	press(m, "gc")
-	if m.view != (view{kind: entryChannel, path: "jobs"}) {
-		t.Fatalf("g c went to %s", m.Location())
+	if m.focus != PaneSidebar || m.side[m.sideCur].path != "jobs" || m.view.path != "jobs" || m.engaged {
+		t.Fatalf("g c: focus %s, cursor %+v, view %s", m.focus, m.side[m.sideCur], m.Location())
+	}
+	press(m, "j")
+	if m.focus != PaneSidebar || m.side[m.sideCur].kind != entryChannel || m.side[m.sideCur].path == "jobs" {
+		t.Fatalf("j after g c should pick the next channel: %+v", m.side[m.sideCur])
+	}
+	press(m, "k", "enter")
+	if m.focus != PaneMain || m.view.path != "jobs" || !m.engaged {
+		t.Fatalf("enter after g c opens the channel: %s", m.Location())
 	}
 	// A thread opened earlier is a recent thread target.
 	press(m, "enter", "gi", "ctrl+k", "thread 2 in")
@@ -297,9 +306,10 @@ func TestS05RestoresLastViewPerActor(t *testing.T) {
 		t.Fatalf("restored %s, want inbox", again.Location())
 	}
 	press(again, "gc")
-	if again.view.path != "ops" {
-		t.Fatal("g c opens the saved last channel")
+	if again.focus != PaneSidebar || again.side[again.sideCur].path != "ops" {
+		t.Fatal("g c puts the cursor on the saved last channel")
 	}
+	press(again, "enter") // opening it, not the preview, saves it
 	// The last view is per actor: another profile opens its own.
 	other := openIdle(t, s, "aviral/commander", 160, 45)
 	if other.view.path != "general" {
