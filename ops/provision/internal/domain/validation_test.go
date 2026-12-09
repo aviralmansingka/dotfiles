@@ -72,7 +72,7 @@ func TestValidateIdempotencyKeyRejectsMetacharacters(t *testing.T) {
 func TestFingerprintIsStableAndDistinguishesBodies(t *testing.T) {
 	t.Parallel()
 	base := domain.CreateHostRequest{
-		Provider: "aws", Name: "canary-01", Profile: "rex", Region: "ap-south-1", Size: "standard",
+		Provider: "aws", Name: "canary-01", Profile: "rex", Region: "us-east-1", Size: "standard",
 	}
 	first, err := domain.Fingerprint(base)
 	if err != nil {

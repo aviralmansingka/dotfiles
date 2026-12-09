@@ -1,7 +1,7 @@
 # Per-host AWS entry point (S02)
 
 The compute half of the fleet provisioning API. One API request creates one
-owned EC2 host in `ap-south-1`; destroying it cannot affect any other fleet
+owned EC2 host in `us-east-1`; destroying it cannot affect any other fleet
 resource.
 
 The provisioning service does not run `terraform` from this directory. It
@@ -13,14 +13,14 @@ checks.
 
 | File | Content |
 | --- | --- |
-| `versions.tf` | Pinned provider (`hashicorp/aws` `5.100.0`), a **partial** `s3` backend block with nothing in it, one provider pinned to `ap-south-1` |
+| `versions.tf` | Pinned provider (`hashicorp/aws` `5.100.0`), a **partial** `s3` backend block with nothing in it, one provider pinned to `us-east-1` |
 | `variables.tf` | Host name, **required `vpc_id` and `subnet_id`**, profile, size key, resolved instance type and disk size, `owner` and test-run tag values, SSH **public** key, an **optional** bootstrap CIDR that is empty by default (= no ingress rule at all), and the enrollment parameter prefix the IAM grant is scoped to |
 | `main.tf` | AMI lookup, key pair, security group, SSM role with the scoped enrollment read grant, instance profile, instance, outputs |
 | `cloud-init.yaml` | The packages `scripts/bootstrap.sh` needs, the system `tailscaled` daemon, and the AWS CLI the enrollment script needs. No Nix: the deploy runs `scripts/bootstrap.sh` at the pinned revision with profile `fleet` over SSM. No secrets, no enrollment key, no tailnet tag |
 
 The network this root joins is not here: it is the dedicated fleet VPC in
 `ops/provision/terraform/aws-network/` (`10.99.0.0/16`, public subnet
-`10.99.1.0/24` in `ap-south-1a`), created once, before any host.
+`10.99.1.0/24` in `us-east-1a`), created once, before any host.
 
 Reused from `ops/terraform` rather than duplicated: the provider-alias shape,
 the Canonical Ubuntu 24.04 `hvm-ssd-gp3` AMI filter, the encrypted gp3 root
@@ -41,7 +41,7 @@ and DNS objects, and this root must not be able to reach them.
 
 The values come from the dedicated fleet network root,
 `ops/provision/terraform/aws-network/`, which outputs `vpc_id` and `subnet_id`
-(VPC `10.99.0.0/16`, subnet `10.99.1.0/24` in `ap-south-1a`). **Network first,
+(VPC `10.99.0.0/16`, subnet `10.99.1.0/24` in `us-east-1a`). **Network first,
 then hosts** — the full two-step operator order, the CIDRs, and the backend forms
 for both roots live in [`../aws-network/README.md`](../aws-network/README.md).
 
@@ -65,7 +65,7 @@ configuration (`providers.aws.terraform.vpc_id` / `subnet_id` in the service
 file), so no API request can choose a network.
 
 Why this is explicit: the account this service provisions in has exactly one VPC
-in `ap-south-1` and it is **not** the default one (account attribute
+in `us-east-1` and it is **not** the default one (account attribute
 `default-vpc` is `none`). A root that omitted these values failed live with
 `api error VPCIdNotSpecified: No default VPC for this user`, after already
 creating the key pair and IAM objects. The network is the owner's decision: a
@@ -266,12 +266,12 @@ yaml field no longer exists.
   policy attached, plus one inline policy that is the enrollment handoff and
   nothing else:
   * `ssm:GetParameter` on
-    `arn:aws:ssm:ap-south-1:<account>:parameter/fleet/enroll/<host_name>/*` —
+    `arn:aws:ssm:us-east-1:<account>:parameter/fleet/enroll/<host_name>/*` —
     this host's own prefix only, so a host cannot read another host's key even
     if it knows the path. No `PutParameter`, no `DeleteParameter`, no
     `GetParametersByPath`, no wildcard resource.
   * `kms:Decrypt` with `resources = ["*"]` and
-    `kms:ViaService = ssm.ap-south-1.amazonaws.com`. The wildcard resource is
+    `kms:ViaService = ssm.us-east-1.amazonaws.com`. The wildcard resource is
     safe because the via-service condition pins the grant to KMS requests that
     SSM makes on this role's behalf in this region — a host calling
     `aws kms decrypt` directly does not match it — and because the key policy on
@@ -291,15 +291,15 @@ yaml field no longer exists.
 encrypted gp3 root volume. 40 GiB is the fleet default (owner decision,
 2026-11-09); no sizing text anywhere in this repository claims 20 GiB.
 
-Approximate on-demand cost, per hour that one host is running, in `ap-south-1`:
+Approximate on-demand cost, per hour that one host is running, in `us-east-1`:
 
 | Item | Approximate price | Per hour |
 | --- | --- | --- |
-| `t3.medium` | ≈ US$0.045 per instance-hour | ≈ US$0.045 |
-| 40 GiB gp3 root volume | ≈ US$0.092 per GB-month ÷ 730 h | ≈ US$0.005 |
-| **Total** | | **≈ US$0.05 per host-hour** |
+| `t3.medium` | ≈ US$0.042 per instance-hour | ≈ US$0.042 |
+| 40 GiB gp3 root volume | ≈ US$0.08 per GB-month ÷ 730 h | ≈ US$0.004 |
+| **Total** | | **≈ US$0.046 per host-hour** |
 
-That is ≈ US$36 per 30-day month per host if it is never stopped. **Approximate,
+That is ≈ US$33 per 30-day month per host if it is never stopped. **Approximate,
 not billing evidence:** AWS list prices change, and the figure excludes data
 transfer, S3 state, and any NAT gateway (this design has none). Check the
 account's own price list before approving a fleet budget.
@@ -359,7 +359,7 @@ do. It covers the key never appearing in command parameters, comments, or comman
 output; the parameter deleted on the success and the failure path; the key file at
 0600 and gone afterwards; an unregistered agent aborting before anything is
 minted; and `iam_test.go`, which reads this root and asserts the instance role's
-grant is scoped to `arn:aws:ssm:ap-south-1:<account>:parameter/fleet/enroll/<host_name>/*`
+grant is scoped to `arn:aws:ssm:us-east-1:<account>:parameter/fleet/enroll/<host_name>/*`
 with `ssm:GetParameter` as the only SSM action and a `kms:Decrypt` grant that is
 limited to SSM by a via-service condition.
 
