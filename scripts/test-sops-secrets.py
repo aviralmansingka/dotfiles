@@ -99,7 +99,7 @@ HOMELAB_OPENBAO_KEYS = frozenset({"openbao-init.json", "openbao-snapshot-token"}
 # homelab's keys whose consumers S04 moved to OpenBao. Each stays allowed in
 # secrets/homelab.yaml only while no Nix module consumes it (check 5), so the
 # owner can verify each consumer live before `sops unset`. The owner's final
-# change deletes the keys, their `sops.secrets` declarations, and this list;
+# change deletes the keys and this list;
 # with the list empty the file must hold exactly the three OpenBao keys.
 HOMELAB_PENDING_OWNER_DELETION = frozenset({
     "pi-stt-worker.env",
@@ -641,8 +641,8 @@ def selftest():
         module = root / "nix" / "modules" / "control-plane" / "default.nix"
         text = module.read_text()
         text = text.replace(
-            '        "pi-whatsapp.env".mode = "0400";',
-            '        "pi-whatsapp.env".mode = "0400";\n'
+            '        "openbao-init.json".mode = "0400";',
+            '        "openbao-init.json".mode = "0400";\n'
             '        "pi-slack-mcp.env".mode = "0400";',
         )
         module.write_text(text)
@@ -729,8 +729,17 @@ def selftest():
 
     grow("with the pending list empty, a leftover env key fails",
          empty_pending_list, "secrets/homelab.yaml: key(s) not allowed: fleet-provision-postgres.env")
+    def empty_pending_list_without_approle(root):
+        empty_pending_list(root)
+        path = root / "secrets" / "homelab.yaml"
+        path.write_text("".join(
+            line for line in path.read_text().splitlines(keepends=True)
+            if not line.startswith(APPROLE_KEY + ":")
+        ))
+
     grow("with the pending list empty, openbao-approle.json is required",
-         empty_pending_list, "secrets/homelab.yaml: missing required key(s): openbao-approle.json")
+         empty_pending_list_without_approle,
+         "secrets/homelab.yaml: missing required key(s): openbao-approle.json")
 
     def drop_macbook_host(root):
         module = root / "nix" / "services" / "openbao.nix"

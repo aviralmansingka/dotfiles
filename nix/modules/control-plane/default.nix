@@ -1,6 +1,6 @@
 # The control-plane layer: what only the fleet's control plane (the homelab)
 # runs. OpenBao, the fleet provisioning stack and its flag, the semianalysis
-# sync, the sops secrets those read, and the one switch that starts the Pi
+# sync, the OpenBao bootstrap secrets, and the one switch that starts the Pi
 # daemons.
 #
 # It sits on top of ../workstation: the daemon units are declared there with no
@@ -82,55 +82,18 @@ in
       # other hosts too (S05), and this key is the lab's alone.
       fleet.pi.mcpOAuthKvPath = "host/homelab/pi-mcp-oauth";
 
-      # Pending owner deletion (mission openbao-secret-delivery, S04). Every
-      # consumer of these five keys reads OpenBao now: the three pi-* units run
-      # under bao-exec (nix/services/default.nix), the MCP OAuth key reaches pi
-      # through its wrapper (`fleet.pi.mcpOAuthKvPath` above), and the Open
-      # Gateway key since S03. No module reads
-      # ~/.config/sops-nix/secrets/<name> any more, which
-      # scripts/test-sops-secrets.py checks (HOMELAB_PENDING_OWNER_DELETION).
-      # The declarations stay until the owner runs `sops unset` on each key,
-      # because sops-nix refuses a declared key that is absent and a deployed
-      # key that is not declared is simply ignored; the owner drops both in one
-      # change.
+      # sops holds only the OpenBao bootstrap on this host. Every other secret
+      # is in OpenBao KV and reaches its consumer through bao-exec.
       sops.secrets = {
         # The host's OpenBao AppRole access file, minted by `just bao-rotate homelab`;
         # bao-exec reads it to fetch every daemon's env from KV.
         "openbao-approle.json".mode = "0400";
-        "pi-stt-worker.env".mode = "0400";
-        "pi-telegram.env".mode = "0400";
-        "pi-whatsapp.env".mode = "0400";
-        # The pi-mcp-adapter's encrypted OAuth store key (Notion and any other
-        # OAuth MCP on this host). Headless Linux has no Secret Service, so the
-        # adapter's `encrypted-file` backend is the only persistent store; this
-        # key is the external secret mechanism the adapter's docs require.
-        "pi-mcp-oauth.env".mode = "0400";
-        # The Open Gateway key's former home. Since S03 of
-        # openbao-secret-delivery the Pi wrapper reads the key from OpenBao
-        # (`fleet.pi.openGatewayKvPath` above), so nothing reads this file any
-        # more. It stays declared until the owner retires it (after C02 and
-        # S04); deleting it is not this step's call.
-        "pi-opengateway.env".mode = "0400";
-        # The two OpenBao keys are custody material, not unit environment:
         # `openbao-init.json` is `bao operator init`'s output (five unseal
         # shares, threshold 3, and the root token), and `openbao-snapshot-token`
-        # is the periodic token `openbao-snapshot.service` reads. Neither is
-        # read at boot except by `openbao-unseal.service`; see docs/secrets.md,
-        # "Runbook 5 — OpenBao on the lab".
+        # is the periodic token `openbao-snapshot.service` reads; see
+        # docs/secrets.md, "Runbook 5 — OpenBao on the lab".
         "openbao-init.json".mode = "0400";
         "openbao-snapshot-token".mode = "0400";
-      };
-
-      # The fleet provisioning stack's two database passwords, pending owner
-      # deletion like the five above: since S04 the stack reads them from
-      # OpenBao (host/homelab/fleet-provision-{postgres,temporal}, through
-      # bao-exec), and no unit reads these files. Declared only when the stack
-      # is enabled, as before.
-      sops.secrets."fleet-provision-postgres.env" = lib.mkIf config.fleet.services.fleetProvision.enable {
-        mode = "0400";
-      };
-      sops.secrets."fleet-provision-temporal.env" = lib.mkIf config.fleet.services.fleetProvision.enable {
-        mode = "0400";
       };
 
       # No shell carries the MCP OAuth store key any more (S04). Pi gets it

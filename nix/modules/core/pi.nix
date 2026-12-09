@@ -109,8 +109,7 @@ in
     # Mission openbao-secret-delivery, S03: the KV path (under `secret/`) holding
     # OPENGATEWAY_API_KEY. A host sets it once its role can read the path (since
     # openbao-secret-delivery S05 every output does); left empty, pi runs
-    # keyless. The sops key `pi-opengateway.env` stays declared
-    # on the lab until the owner retires it.
+    # keyless.
     openGatewayKvPath = lib.mkOption {
       type = lib.types.str;
       default = "";
