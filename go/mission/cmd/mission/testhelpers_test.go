@@ -99,7 +99,11 @@ func piFixture(t *testing.T) (*App, string, mission.PiAttachment) {
 	r, e := s.workspace(h, "", "main", t.TempDir())
 	must(t, e)
 	p := mission.PiAttachment{SessionID: "pi-session", Cwd: r.State.Runtime.Cwd, Workspace: "repo-workspace", Pane: "repo-workspace:p1", Agent: "scout"}
-	p.SessionFile = filepath.Join(t.TempDir(), "session.jsonl")
+	// attach resolves symlinks, and macOS's temp dir is one (/var → /private/var),
+	// so hand out the resolved path the CLI will record.
+	dir, e := filepath.EvalSymlinks(t.TempDir())
+	must(t, e)
+	p.SessionFile = filepath.Join(dir, "session.jsonl")
 	piHeader(t, p)
 	return s, h, p
 }
