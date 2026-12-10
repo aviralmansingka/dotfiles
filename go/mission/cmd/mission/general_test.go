@@ -364,15 +364,37 @@ func TestRemovedCommands(t *testing.T) {
 			t.Fatal(env.Error)
 		}
 	}
-	for _, key := range []string{"REX_SESSION", "REX_BLOCK"} {
-		t.Setenv(key, "")
+	for _, cmd := range []string{"plan", "deploy", "launch"} {
+		env := runCLI(t, "--json", cmd, "--ack", "--mux", "rex", "--launch-id", "old", "--vault", s.Repo.VaultPath())
+		if env.OK || env.Error.Code != "usage" || !strings.Contains(env.Error.Message, "mission start") {
+			t.Errorf("%s: want a migration error naming start, got %+v", cmd, env)
+		}
 	}
+	for _, flag := range []string{"ack", "release", "launch-id", "mux"} {
+		env := runCLI(t, "--json", "attach", "--"+flag, "old", "--vault", s.Repo.VaultPath())
+		if env.OK || !strings.Contains(env.Error.Message, "unknown option --"+flag) {
+			t.Errorf("accepted the removed flag --%s: %+v", flag, env)
+		}
+	}
+}
+
+func TestDemoRecordsLoad(t *testing.T) {
+	t.Setenv("MISSION_ACTOR", "")
+	t.Setenv("REX_SESSION", "")
+	t.Setenv("REX_BLOCK", "")
+	t.Setenv("PATH", t.TempDir())
 	vault := t.TempDir()
 	seeded := runCLI(t, "demo", "--vault", vault, "--json")
 	var records []mission.Record
 	must(t, json.Unmarshal(seeded.Data, &records))
 	states := map[string]string{}
 	for _, r := range records {
+		loaded := runCLI(t, "steps", r.Handle, "--record", "--vault", vault, "--json")
+		var got mission.Record
+		must(t, json.Unmarshal(loaded.Data, &got))
+		if got.Handle != r.Handle || got.State.Status != r.State.Status {
+			t.Errorf("demo record %s reloaded as %s in %s", r.Handle, got.Handle, got.State.Status)
+		}
 		states[r.Handle] = r.State.Status
 	}
 	if len(states) != 3 || states["dotfiles/lifecycle-hooks"] != "waiting" || states["dotfiles/worktree-ownership"] != "running" || states["dotfiles/mission-templates"] != "ready" {
