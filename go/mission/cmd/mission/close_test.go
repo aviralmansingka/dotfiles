@@ -24,7 +24,7 @@ func completeFixture(t *testing.T) (*App, string) {
 	result(t, s, next, "Second evidence")
 	r, e = s.finish(h, next.Attempt.ID, false, "")
 	must(t, e)
-	if r.State.Status != "done" {
+	if r.State.Status != "succeeded" {
 		t.Fatalf("fixture did not finish: %s", r.State.Status)
 	}
 	return s, h
@@ -54,7 +54,7 @@ func TestCloseRefusesUnfinishedWork(t *testing.T) {
 	s, h := fixture(t)
 	_, e := s.close(h, "", false)
 	wantCode(t, e, "unfinished")
-	for _, want := range []string{"S01", "S02", "--force"} {
+	for _, want := range []string{"S01", "S02", "mission cancel " + h + " --note"} {
 		if !strings.Contains(e.Error(), want) {
 			t.Fatalf("refusal should name %q: %s", want, e.Error())
 		}
@@ -116,11 +116,7 @@ func TestClosedMissionRefusesWork(t *testing.T) {
 	}
 	_, e = s.workspace(h, "", "main", t.TempDir())
 	wantCode(t, e, "closed")
-	_, e = s.launch(h, "", "")
-	wantCode(t, e, "closed")
-	_, e = s.releaseLaunch(h, "launch-1")
-	wantCode(t, e, "closed")
-	_, e = s.retry(h)
+	_, e = s.retryStep(h, "S01", "general", "try again")
 	wantCode(t, e, "closed")
 	_, e = s.repair(h)
 	wantCode(t, e, "closed")

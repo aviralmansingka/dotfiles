@@ -32,8 +32,6 @@ func reClaim(t *testing.T, s *App, h string) (mission.Claim, mission.Claim) {
 	first := claimTest(t, s, h)
 	_, e := s.finish(h, first.Attempt.ID, true, "owner tab closed")
 	must(t, e)
-	_, e = s.retry(h)
-	must(t, e)
 	second := claimTest(t, s, h)
 	if second.Attempt.ID == first.Attempt.ID {
 		t.Fatalf("the re-claim reused attempt %s", first.Attempt.ID)
@@ -53,8 +51,6 @@ func TestContextNamesTheNewAttemptAfterReClaim(t *testing.T) {
 	if !strings.Contains(between, "No active attempt") {
 		t.Fatalf("the idle ledger's context does not say it lists no attempt:\n%s", between)
 	}
-	_, e = s.retry(h)
-	must(t, e)
 	second := claimTest(t, s, h)
 	if second.Attempt.ID == first.Attempt.ID {
 		t.Fatalf("the re-claim reused attempt %s", first.Attempt.ID)

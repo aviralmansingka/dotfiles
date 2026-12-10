@@ -36,8 +36,9 @@ func runAgent(s *App, handle, agent, cwd string, argv []string) (mission.Record,
 
 type harnessRun struct {
 	Step, Harness, Agent, Cwd string
+	Model                     string
 	Headless, Fresh, Take     bool
-	Here                      bool
+	Here, Resume              bool
 	Extra                     []string
 }
 
@@ -58,7 +59,8 @@ func (s *App) runHarness(h string, req harnessRun) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	argv, e := s.harnessArgv(c, hs, req.Headless)
+	argv, e := s.harnessArgv(c, hs, req.Headless, req.Resume)
+	argv = hs.withModel(argv, req.Model)
 	if e == nil && len(req.Extra) > 0 {
 		argv = append(append([]string{argv[0]}, req.Extra...), argv[1:]...)
 	}
@@ -80,18 +82,22 @@ func (s *App) prepareRun(h string, hs harness, req harnessRun) (mission.Claim, e
 		if e != nil {
 			return e
 		}
-		prev := previousRun(*r, *a)
-		switch {
-		case !req.Fresh && prev != nil && prev.Harness == hs.Name && prev.SessionID != "" && hs.canResume() && sessionWritten(*prev):
-			a.SessionID, a.SessionFile = prev.SessionID, prev.SessionFile
-		case hs.PresetSession != "":
-			a.SessionID = hs.presetSession(a.Cwd)
-			a.SessionFile = hs.transcript(a.Cwd, a.SessionID)
-		}
+		configureRun(*r, a, hs, req.Fresh)
 		out, e = s.emitClaim(*r, *a)
 		return e
 	})
 	return out, e
+}
+
+func configureRun(r mission.Record, a *mission.Attempt, hs harness, fresh bool) {
+	prev := previousRun(r, *a)
+	switch {
+	case !fresh && prev != nil && prev.Sortie == a.Sortie && prev.Harness == hs.Name && prev.SessionID != "" && hs.canResume() && sessionWritten(*prev):
+		a.SessionID, a.SessionFile = prev.SessionID, prev.SessionFile
+	case hs.PresetSession != "":
+		a.SessionID = hs.presetSession(a.Cwd)
+		a.SessionFile = hs.transcript(a.Cwd, a.SessionID)
+	}
 }
 
 func sessionWritten(a mission.Attempt) bool {
@@ -113,6 +119,9 @@ func (s *App) adoptRun(h, id string) (mission.Claim, error) {
 			if a.Seat != nil {
 				seat.Window = a.Seat.Window
 				seat.Session = platform.Fallback(seat.Session, a.Seat.Session)
+				if seat.Block == a.Seat.Block {
+					seat.Layer = a.Seat.Layer
+				}
 			}
 			a.Seat = seat
 		}
@@ -132,7 +141,7 @@ func previousRun(r mission.Record, current mission.Attempt) *mission.Attempt {
 	return nil
 }
 
-func (s *App) harnessArgv(c mission.Claim, hs harness, headless bool) ([]string, error) {
+func (s *App) harnessArgv(c mission.Claim, hs harness, headless, resume bool) ([]string, error) {
 	r, e := s.load(c.Handle)
 	if e != nil {
 		return nil, e
@@ -151,7 +160,13 @@ func (s *App) harnessArgv(c mission.Claim, hs harness, headless bool) ([]string,
 	if headless {
 		template = hs.Headless
 	}
-	if prev := previousRun(r, *a); prev != nil && a.SessionID != "" && a.SessionID == prev.SessionID {
+	if resume && a.SessionID != "" && hs.canResume() {
+		vars["message"] = s.stoppedRunMessage(r, *a)
+		template = hs.Resume
+		if headless {
+			template = hs.ResumeHeadless
+		}
+	} else if prev := previousRun(r, *a); prev != nil && a.SessionID != "" && a.SessionID == prev.SessionID {
 		vars["message"] = s.resumeMessage(r, *a, *prev)
 		template = hs.Resume
 		if headless {
@@ -167,45 +182,126 @@ func (s *App) openRunWindow(h string, req harnessRun) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	exe, e := os.Executable()
+	return s.launchFloat(c, req, seatFromEnv())
+}
+
+func (s *App) launchFloat(c mission.Claim, req harnessRun, anchor *mission.Seat) (mission.Claim, error) {
+	seat, e := s.floatRun(c.Handle, c.Attempt, req, anchor)
 	if e != nil {
-		return nil, e
-	}
-	seat := seatFromEnv()
-	session, e := rexSessionOf(seat)
-	if e != nil {
-		s.release(c.Handle, "", c.Attempt.ID, "rex window did not open: "+e.Error())
-		return nil, e
-	}
-	line := strings.Join([]string{"exec", "env", shellQuote("MISSION_RUN=" + c.Attempt.ID), shellQuote(exe), "run", shellQuote(c.Handle), shellQuote(c.Step.ID), "--harness", shellQuote(hs.Name), "--here"}, " ")
-	if len(req.Extra) > 0 {
-		line += " --"
-		for _, x := range req.Extra {
-			line += " " + shellQuote(x)
-		}
-	}
-	label := fmt.Sprintf("%s %s %s", strings.SplitN(c.Handle, "/", 2)[1], c.Step.ID, c.Attempt.Agent)
-	v, e := rexAPI("session.new_window", map[string]any{
-		"session_id":   session,
-		"window_label": label,
-		"layout": map[string]any{"block": map[string]any{"flavor": terminalFlavor, "label": label,
-			"options": map[string]any{"command": []any{loginShell(), "-l", "-c", line}, "cwd": c.Attempt.Cwd, "shell": filepath.Base(loginShell())}}},
-	})
-	if e != nil {
-		r, _ := s.release(c.Handle, "", c.Attempt.ID, "rex window did not open: "+e.Error())
-		_ = r
-		return nil, rexProblem("session.new_window", e)
+		s.release(c.Handle, "", c.Attempt.ID, "rex float did not open: "+e.Error())
+		return c, e
 	}
 	_, e = s.update(c.Handle, func(r *mission.Record) error {
-		a, e := runFor(r, c.Attempt.ID)
+		a, e := mission.FindAttempt(&r.State, c.Attempt.ID)
 		if e != nil {
 			return e
 		}
-		a.Seat = &mission.Seat{Mux: "rex", Session: platform.Fallback(seat.Session, session), Window: text(v["window_id"]), Block: seatedBlock(v)}
+		a.Seat = &seat
 		c.Attempt = *a
 		return nil
 	})
 	return c, e
+}
+
+const (
+	floatBase  = 0.1
+	floatStep  = 0.03
+	floatSteps = 6
+	floatSize  = 0.7
+)
+
+func (s *App) floatRun(h string, a mission.Attempt, req harnessRun, anchor *mission.Seat) (mission.Seat, error) {
+	exe, e := os.Executable()
+	if e != nil {
+		return mission.Seat{}, e
+	}
+	session, e := rexSessionOf(anchor)
+	if e != nil {
+		return mission.Seat{}, e
+	}
+	view, e := rexAPI("session.view", map[string]any{"session_id": session})
+	if e != nil {
+		return mission.Seat{}, rexProblem("session.view", e)
+	}
+	window, floating := windowHolding(view, anchor.Block)
+	if window = platform.Fallback(window, anchor.Window); window == "" {
+		return mission.Seat{}, mission.Problem("rex_error", "no rex window holds block %q", anchor.Block)
+	}
+	offset := floatBase + floatStep*float64(floating%floatSteps)
+	label := fmt.Sprintf("%s %s %s", strings.SplitN(h, "/", 2)[1], a.Step, a.Agent)
+	v, e := rexAPI("session.new_layer", map[string]any{
+		"session_id": session,
+		"window_id":  window,
+		"bounds":     map[string]any{"x": offset, "y": offset, "w": floatSize, "h": floatSize},
+		"focus":      false,
+		"layout": map[string]any{"block": map[string]any{"flavor": terminalFlavor, "label": label,
+			"options": map[string]any{"command": []any{loginShell(), "-l", "-c", s.runLine(exe, h, a, req)}, "cwd": a.Cwd, "shell": filepath.Base(loginShell())}}},
+	})
+	if e != nil {
+		return mission.Seat{}, rexProblem("session.new_layer", e)
+	}
+	block, layer := seatedBlock(v), text(v["layer_id"])
+	if block == "" {
+		return mission.Seat{}, mission.Problem("rex_error", "rex created the float for %s without returning its block id", a.ID)
+	}
+	if layer != "" {
+		if _, e := rexAPI("session.set_layer_state", map[string]any{"session_id": session, "layer_id": layer, "state": "minimized"}); e != nil {
+			return mission.Seat{}, rexProblem("session.set_layer_state", e)
+		}
+	}
+	return mission.Seat{Mux: "rex", Session: platform.Fallback(anchor.Session, session), Window: window, Block: block, Layer: layer}, nil
+}
+
+func windowHolding(view map[string]any, block string) (string, int) {
+	windows, _ := view["windows"].([]any)
+	for _, w := range windows {
+		wm, _ := w.(map[string]any)
+		layers, _ := wm["layers"].([]any)
+		holds, floating := false, 0
+		for _, l := range layers {
+			lm, _ := l.(map[string]any)
+			if text(lm["kind"]) == "floating" {
+				floating++
+			}
+			blocks, _ := lm["blocks"].([]any)
+			for _, b := range blocks {
+				bm, _ := b.(map[string]any)
+				holds = holds || text(bm["block_id"]) == block
+			}
+		}
+		if holds {
+			return text(wm["window_id"]), floating
+		}
+	}
+	return "", 0
+}
+
+func (s *App) runLine(exe, h string, a mission.Attempt, req harnessRun) string {
+	parts := []string{"exec", "env", shellQuote("MISSION_RUN=" + a.ID), shellQuote("MISSION_VAULT=" + s.Repo.VaultPath())}
+	if actor := runActor(a); actor != "" {
+		parts = append(parts, shellQuote("MISSION_ACTOR="+actor))
+	}
+	parts = append(parts, shellQuote(exe), "run", shellQuote(h), shellQuote(a.Step), "--harness", shellQuote(req.Harness), "--here")
+	if req.Model != "" {
+		parts = append(parts, "--model", shellQuote(req.Model))
+	}
+	if req.Resume {
+		parts = append(parts, "--resume")
+	}
+	if len(req.Extra) > 0 {
+		parts = append(parts, "--")
+		for _, x := range req.Extra {
+			parts = append(parts, shellQuote(x))
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+func runActor(a mission.Attempt) string {
+	if role, e := mission.RoleOf(a.Agent); e == nil && role != mission.RoleGeneral && role != mission.RoleCommander {
+		return a.Agent
+	}
+	return os.Getenv("MISSION_ACTOR")
 }
 
 func newUUID() string {
@@ -272,6 +368,7 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 		e = s.Beats.Beat(id, time.Now())
 	}
 	lost := make(chan error, 1)
+	halted := make(chan struct{})
 	if e != nil {
 		lost <- e
 		_ = syscall.Kill(target, syscall.SIGTERM)
@@ -298,6 +395,11 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 					return
 				}
 			case <-tick.C:
+				if s.runStopped(handle, id) {
+					close(halted)
+					stop()
+					return
+				}
 				if e := s.beat(handle, id); e != nil {
 					if d, ok := e.(*mission.DomainError); ok && d.Code == "claim_lost" {
 						lost <- e
@@ -333,8 +435,20 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 	if e != nil {
 		return r, e
 	}
+	stopped := false
+	select {
+	case <-halted:
+		stopped = true
+	default:
+	}
+	if a, _ := mission.FindAttempt(&r.State, id); stopped || a != nil && a.Status == mission.StatusStopped {
+		return r, mission.Problem("run_stopped", "the general stopped %s; run %s keeps its claim and session for mission resume %s", handle, id, handle)
+	}
 	select {
 	case e := <-lost:
+		if a, _ := mission.FindAttempt(&r.State, id); a != nil && (a.Status == "failed" || a.Status == "succeeded") {
+			return r, nil
+		}
 		return r, e
 	default:
 	}
@@ -345,9 +459,14 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 		return r, nil
 	}
 	if completeOnExit && waitErr == nil {
-		if done, e := s.finish(handle, id, false, "Run wrapper observed process exit"); e == nil {
-			return done, nil
-		} else if rel, re := s.release(handle, "", id, "process exited without completing: "+e.Error()); re == nil {
+		brief, e := readBriefing(output, "complete")
+		if e == nil {
+			_, e = s.complete(handle, c.Attempt.Step, completeReq{Run: id, Briefing: brief, Note: "Run wrapper observed process exit"})
+		}
+		if e == nil {
+			return s.load(handle)
+		}
+		if rel, re := s.release(handle, "", id, "process exited without completing: "+e.Error()); re == nil {
 			return rel, e
 		}
 	}
@@ -359,4 +478,13 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 		return rel, mission.Problem("process_failed", "agent process exited with code %d; the claim is released", code)
 	}
 	return rel, nil
+}
+
+func (s *App) runStopped(h, id string) bool {
+	r, e := s.load(h)
+	if e != nil {
+		return false
+	}
+	a, e := mission.FindAttempt(&r.State, id)
+	return e == nil && a.Status == mission.StatusStopped
 }

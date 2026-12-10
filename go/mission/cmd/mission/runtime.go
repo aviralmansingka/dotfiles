@@ -86,7 +86,11 @@ func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
 			if b.Machine != s.Catalog.Machine() {
 				return mission.Problem("wrong_machine", "worktree is bound on %s", b.Machine)
 			}
-			if e = s.Worktrees.Ensure(checkout, b.Cwd, b.Branch); e != nil {
+			branch := b.Branch
+			if a, e := mission.FindAttempt(&r.State, r.State.Steps[r.State.Current].Attempt); e == nil && managedStep(*r, *a) && !mission.Merged(r.Mission, r.State, a.Step) {
+				branch = a.Branch
+			}
+			if e = s.Worktrees.Ensure(checkout, b.Cwd, branch); e != nil {
 				return e
 			}
 			if cwd != "" {
@@ -98,11 +102,11 @@ func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
 					return mission.Problem("worktree_mismatch", "mission is bound to %s", b.Cwd)
 				}
 			}
-			branch, e := s.Catalog.Branch(b.Cwd)
+			actual, e := s.Catalog.Branch(b.Cwd)
 			if e != nil {
 				return e
 			}
-			if branch != b.Branch {
+			if actual != branch {
 				return mission.Problem("worktree_mismatch", "mission branch changed")
 			}
 			_, e = s.checkBinding(*r, b.Cwd, branch)
@@ -222,14 +226,13 @@ func (s *App) attachBinding(r *mission.Record, p mission.PiAttachment, cwd, bran
 		b = &mission.RuntimeBinding{Machine: s.Catalog.Machine(), Common: common, Cwd: cwd, Branch: branch}
 		r.State.Runtime = b
 	}
-	if b.Machine != s.Catalog.Machine() || b.Common != common || b.Cwd != cwd || b.Branch != branch {
+	step := listedAttempt(*r)
+	atStep := step != nil && managedStep(*r, *step) && branch == step.Branch
+	if b.Machine != s.Catalog.Machine() || b.Common != common || b.Cwd != cwd || b.Branch != branch && !atStep {
 		return mission.Problem("worktree_mismatch", "mission runtime binding differs from this worktree")
 	}
 	if b.SessionID != "" && b.SessionID != p.SessionID {
 		return mission.Problem("session_owned", "worktree already belongs to session %s; resume that session", b.SessionID)
-	}
-	if b.LaunchID != "" && b.SessionID == "" && b.LaunchID != p.LaunchID {
-		return mission.Problem("launch_pending", "attach with the pending launch id; do not launch a duplicate")
 	}
 	if b.SessionFile != "" && b.SessionFile != p.SessionFile {
 		return mission.Problem("session_owned", "mission already records a different session file")
@@ -321,99 +324,4 @@ func (s *App) attach(h string, p mission.PiAttachment) (mission.Claim, error) {
 		return c, e
 	}
 	return s.claim(h, "", runSpec{Actor: platform.Fallback(p.Agent, "mission-worker"), Harness: "pi", SessionID: p.SessionID, SessionFile: p.SessionFile, Cwd: p.Cwd, Pi: &p, Seat: &mission.Seat{Mux: "rex", Session: p.Workspace, Block: p.Pane}})
-}
-
-func (s *App) releaseLaunch(h, launchID string) (map[string]any, error) {
-	released := false
-	r, e := s.update(h, func(r *mission.Record) error {
-		if e := requireOpen(*r); e != nil {
-			return e
-		}
-		b := r.State.Runtime
-		if b == nil {
-			return mission.Problem("worktree_required", "prepare a mission workspace first")
-		}
-		if launchID == "" {
-			return mission.Problem("usage", "release needs the launch id of the failed intent")
-		}
-		if b.SessionID != "" || b.SessionFile != "" {
-			return mission.Problem("session_owned", "mission already records a session; resume it instead of launching again")
-		}
-		if b.LaunchID == "" || b.LaunchID != launchID {
-			return mission.Problem("launch_mismatch", "launch intent does not match the reservation")
-		}
-		b.LaunchID = ""
-		released = true
-		return nil
-	})
-	return map[string]any{"released": released, "runtime": r.State.Runtime}, e
-}
-
-func (s *App) ack(h string) (map[string]any, error) {
-	acknowledged, token := false, ""
-	r, e := s.update(h, func(r *mission.Record) error {
-		if e := requireOpen(*r); e != nil {
-			return e
-		}
-		b := r.State.Runtime
-		if b == nil {
-			return mission.Problem("worktree_required", "prepare a mission workspace first")
-		}
-		token = ackToken(s.Repo.VaultPath(), h, b.Branch)
-		if b.LaunchAck == "" {
-			acknowledged = true
-			b.LaunchAck = token
-		}
-		return nil
-	})
-	if e != nil {
-		return nil, e
-	}
-	return map[string]any{"acknowledged": acknowledged, "ack": token, "runtime": r.State.Runtime}, nil
-}
-
-func (s *App) launch(h, file, launchID string) (map[string]any, error) {
-	if file != "" {
-		p, e := filepath.Abs(file)
-		if e != nil {
-			return nil, e
-		}
-		parent, e := filepath.EvalSymlinks(filepath.Dir(p))
-		if e != nil {
-			return nil, e
-		}
-		file = filepath.Join(parent, filepath.Base(p))
-	}
-	acquired := false
-	r, e := s.update(h, func(r *mission.Record) error {
-		if e := requireOpen(*r); e != nil {
-			return e
-		}
-		b := r.State.Runtime
-		if b == nil {
-			return mission.Problem("worktree_required", "prepare a mission workspace first")
-		}
-		if b.Machine != s.Catalog.Machine() {
-			return mission.Problem("wrong_machine", "runtime belongs to another machine")
-		}
-		if file != "" {
-			if launchID == "" || launchID != b.LaunchID {
-				return mission.Problem("launch_mismatch", "launch receipt does not match the reserved intent")
-			}
-			if b.SessionFile != "" && b.SessionFile != file {
-				return mission.Problem("session_owned", "another session is already recorded")
-			}
-			b.SessionFile = file
-			return nil
-		}
-		if b.LaunchID == "" && b.SessionID == "" {
-			if _, e := mission.NextStep(r.Mission, r.State); e != nil {
-				return e
-			}
-			b.LaunchID = mission.UID("launch-")
-			acquired = true
-		}
-		return nil
-	})
-	return map[string]any{"acquired": acquired, "runtime": r.State.Runtime}, e
 }

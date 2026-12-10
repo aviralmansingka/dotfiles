@@ -28,8 +28,6 @@ func (s *App) checkpoint(h, id, decision, note, actor string, revision int) (mis
 	return out.Record, e
 }
 
-func (s *App) retry(h string) (mission.Record, error) { return s.reopenStep(h, "") }
-
 type stepDef struct{ Step mission.Step }
 
 func (s *App) steps(h string) ([]stepDef, error) {

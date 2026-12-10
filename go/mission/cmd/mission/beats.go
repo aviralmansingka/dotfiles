@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/adapters/sqlitebus"
+	"mission.local/prototype/internal/ports/bus"
 )
 
 type Heartbeats interface {
@@ -22,6 +23,14 @@ type busBeats struct {
 func (b *busBeats) open() (*sqlitebus.Store, error) {
 	b.once.Do(func() { b.store, b.err = sqlitebus.OpenDefault(context.Background()) })
 	return b.store, b.err
+}
+
+func (b *busBeats) bus() (bus.Store, error) {
+	st, e := b.open()
+	if e != nil {
+		return nil, e
+	}
+	return st, nil
 }
 
 func (b *busBeats) Beat(run string, at time.Time) error {

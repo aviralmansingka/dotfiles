@@ -28,6 +28,7 @@ type completion struct {
 type completeReq struct {
 	Run, Note, Actor, Cwd string
 	Evidence              []string
+	Briefing              *briefing
 }
 
 func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
@@ -42,12 +43,17 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 	if e := s.rebaseline(h); e != nil {
 		return out, e
 	}
+	if req.Briefing != nil && req.Run == "" && req.Cwd == "" && stepID != "" {
+		if e := s.prepareDirectCompletion(h, stepID); e != nil {
+			return out, e
+		}
+	}
 	r, e := s.update(h, func(r *mission.Record) error {
 		if e := requireOpen(*r); e != nil {
 			return e
 		}
 		if stepID == "" && r.State.Active == "" && req.Run == "" {
-			return mission.Problem("usage", "name the step to complete: mission complete %s STEP --evidence REF", r.Handle)
+			return mission.Problem("usage", "name the step to complete: mission complete %s STEP --brief FILE", r.Handle)
 		}
 		if stepID != "" {
 			if _, e := stepIndex(r.Mission, stepID); e != nil {
@@ -66,21 +72,29 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 			}
 			a = held
 			if req.Cwd != "" {
-				dir, e := filepath.Abs(req.Cwd)
+				dir, e := filepath.EvalSymlinks(req.Cwd)
 				if e == nil {
-					_, e = os.Stat(dir)
+					dir, e = filepath.Abs(dir)
 				}
 				if e != nil {
 					return mission.Problem("missing_checkout", "--cwd %s does not exist on this host", req.Cwd)
 				}
 				a.Cwd = dir
 			}
+			if managedStep(*r, *a) {
+				if _, e := s.stepTip(*r, *a); e != nil {
+					return e
+				}
+			}
 			if e := requireCommitted(*r, a.Cwd); e != nil {
 				return e
 			}
 		} else {
-			if len(evidence) == 0 {
-				return mission.Problem("usage", "completing an unclaimed step needs evidence: mission complete %s %s --evidence REF", r.Handle, stepID)
+			if req.Briefing == nil && len(evidence) == 0 {
+				return mission.Problem("usage", "completing an unclaimed step needs evidence: mission complete %s %s --brief FILE", r.Handle, stepID)
+			}
+			if e := claimable(*r); e != nil {
+				return e
 			}
 			actor := platform.Fallback(strings.TrimSpace(req.Actor), defaultActor())
 			if actor == "" {
@@ -98,7 +112,11 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 			if e != nil {
 				return e
 			}
-			dir, e := s.checkoutDir(repo, req.Cwd)
+			cwd := req.Cwd
+			if r.State.Runtime != nil && r.Mission.Kind == "implementation" {
+				cwd = platform.Fallback(cwd, r.State.Runtime.Cwd)
+			}
+			dir, e := s.checkoutDir(repo, cwd)
 			if e != nil {
 				return e
 			}
@@ -108,29 +126,49 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 			if a, e = s.startAttempt(r, st, mission.Attempt{Agent: actor, Execution: recordExecution, Cwd: dir}); e != nil {
 				return e
 			}
-			p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
-			if e != nil {
-				return e
-			}
-			if e := platform.AtomicWrite(p, []byte(recordArtifact(st, note, actor))); e != nil {
-				return e
+			if req.Briefing == nil {
+				p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
+				if e != nil {
+					return e
+				}
+				if e := platform.AtomicWrite(p, []byte(recordArtifact(st, note, actor))); e != nil {
+					return e
+				}
 			}
 		}
 		out.Step, out.Attempt = a.Step, a.ID
-		if len(evidence) == 0 && note == "" {
+		if req.Briefing != nil {
+			text := req.Briefing.text
+			if len(evidence) > 0 {
+				text += "\n## Additional evidence\n\n- " + strings.Join(evidence, "\n- ") + "\n"
+			}
+			a.ArtifactHash = ""
+			if e := s.writeBriefing(*r, a, text); e != nil {
+				return e
+			}
+		} else if len(evidence) == 0 && note == "" {
 			if req.Cwd == "" {
 				return mission.ErrNoWrite
 			}
 			return nil
 		}
-		if e := s.addEvidence(*r, *a, evidence); e != nil {
-			return e
+		if req.Briefing == nil {
+			if e := s.addEvidence(*r, *a, evidence); e != nil {
+				return e
+			}
 		}
-		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "evidence", At: mission.Now(), Tool: "mission", Summary: strings.TrimSpace(note + "\nevidence: " + strings.Join(evidence, " "))})
+		if len(evidence) > 0 || note != "" {
+			a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "evidence", At: mission.Now(), Tool: "mission", Summary: strings.TrimSpace(note + "\nevidence: " + strings.Join(evidence, " "))})
+		}
 		return nil
 	})
 	if e != nil || out.Already {
 		return out, e
+	}
+	if req.Briefing != nil {
+		if r, e = s.verify(h, out.Attempt); e != nil {
+			return out, e
+		}
 	}
 	r, e = s.finish(h, out.Attempt, false, platform.Fallback(note, "completed"))
 	if a, fe := mission.FindAttempt(&r.State, out.Attempt); fe == nil {
@@ -141,6 +179,37 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 	}
 	out.PendingReview, out.NextCommand = reviewOf(r), nextCommand(r)
 	return out, e
+}
+
+func (s *App) prepareDirectCompletion(h, step string) error {
+	r, e := s.load(h)
+	if e != nil || r.Mission.Kind != "implementation" || r.State.Active != "" || r.State.Runtime != nil {
+		return e
+	}
+	if _, e := stepIndex(r.Mission, step); e != nil {
+		return e
+	}
+	if r.State.Steps[step].Status == "passed" {
+		return nil
+	}
+	if e := claimable(r); e != nil {
+		return e
+	}
+	if e := missingBefore(r, step); e != nil {
+		return e
+	}
+	if e := s.briefCurrent(r); e != nil {
+		return e
+	}
+	repo, e := s.Repo.Repo(r.Mission.Repo)
+	if e != nil {
+		return e
+	}
+	if _, e := s.Catalog.Common(repo.Bindings[s.Catalog.Machine()]); e == nil {
+		_, e = s.workspace(h, "", "", "")
+		return e
+	}
+	return nil
 }
 
 func (s *App) addEvidence(r mission.Record, a mission.Attempt, refs []string) error {
@@ -184,15 +253,21 @@ func requireCommitted(r mission.Record, cwd string) error {
 	if r.Mission.Kind != "implementation" || cwd == "" {
 		return nil
 	}
-	out, e := exec.Command("git", "-C", cwd, "status", "--porcelain").Output()
-	if e != nil || len(bytes.TrimSpace(out)) == 0 {
+	out, e := exec.Command("git", "-C", cwd, "status", "--porcelain", "--untracked-files=normal").Output()
+	if e != nil {
+		if r.State.Runtime != nil {
+			return mission.Problem("git_error", "cannot check for uncommitted changes in %s: %v", cwd, e)
+		}
+		return nil
+	}
+	if len(bytes.TrimSpace(out)) == 0 {
 		return nil
 	}
 	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 	if len(lines) > 10 {
 		lines = append(lines[:10], fmt.Sprintf("… and %d more", len(lines)-10))
 	}
-	return mission.Problem("uncommitted_changes", "%s has uncommitted changes; commit them on the mission branch, then complete again:\n%s", cwd, strings.Join(lines, "\n"))
+	return mission.Problem("uncommitted_changes", "%s has uncommitted changes; commit them on the step branch, then complete again:\n%s", cwd, strings.Join(lines, "\n"))
 }
 
 func missingBefore(r mission.Record, id string) error {
@@ -213,7 +288,7 @@ func missingBefore(r mission.Record, id string) error {
 	if len(missing) == 0 {
 		return nil
 	}
-	next := fmt.Sprintf("mission complete %s %s --evidence REF", r.Handle, missing[0])
+	next := fmt.Sprintf("mission complete %s %s --brief FILE", r.Handle, missing[0])
 	if strings.HasPrefix(missing[0], "C") {
 		next = decisionLine(r.Handle, missing[0], "accept", "")
 	}

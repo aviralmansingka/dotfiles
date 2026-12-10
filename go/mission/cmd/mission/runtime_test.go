@@ -497,47 +497,6 @@ func TestMissionWorkspaceAdoptsUnmarkedCheckout(t *testing.T) {
 	}
 }
 
-func TestFailedLaunchIntentIsReleased(t *testing.T) {
-	s, h, _ := piFixture(t)
-	got, e := s.launch(h, "", "")
-	must(t, e)
-	if got["acquired"] != true {
-		t.Fatal("the first launch did not reserve an intent")
-	}
-	id := got["runtime"].(*mission.RuntimeBinding).LaunchID
-	if id == "" {
-		t.Fatal("the reservation records no launch id")
-	}
-	_, e = s.releaseLaunch(h, "launch-other")
-	wantCode(t, e, "launch_mismatch")
-	_, e = s.releaseLaunch(h, "")
-	wantCode(t, e, "usage")
-	r, e := s.releaseLaunch(h, id)
-	must(t, e)
-	if r["released"] != true {
-		t.Fatal("release did not free the intent")
-	}
-	if left := r["runtime"].(*mission.RuntimeBinding).LaunchID; left != "" {
-		t.Fatalf("launch id survived the release: %q", left)
-	}
-	again, e := s.launch(h, "", "")
-	must(t, e)
-	if again["acquired"] != true {
-		t.Fatal("a released launch intent must be reservable again")
-	}
-}
-
-func TestReleaseRefusesARecordedSession(t *testing.T) {
-	s, h, p := piFixture(t)
-	got, e := s.launch(h, "", "")
-	must(t, e)
-	id := got["runtime"].(*mission.RuntimeBinding).LaunchID
-	_, e = s.launch(h, p.SessionFile, id)
-	must(t, e)
-	_, e = s.releaseLaunch(h, id)
-	wantCode(t, e, "session_owned")
-}
-
 func TestFirstClaimMakesTheMissionWorktree(t *testing.T) {
 	s, _, _ := missionRepo(t)
 	home := t.TempDir()
@@ -546,7 +505,7 @@ func TestFirstClaimMakesTheMissionWorktree(t *testing.T) {
 	c, e := s.claim(h, "", runSpec{Actor: "pi"})
 	must(t, e)
 	want := realPath(t, filepath.Join(home, ".local", "share", "rex", "worktrees", "dotfiles", "mission-auto-worktree"))
-	if c.Attempt.Cwd != want || c.Attempt.Branch != mission.MissionBranch("auto-worktree") {
+	if c.Attempt.Cwd != want || c.Attempt.Branch != mission.MissionBranch("auto-worktree")+"-S01" {
 		t.Fatalf("claim ran in %s on %s, want the mission worktree %s", c.Attempt.Cwd, c.Attempt.Branch, want)
 	}
 }

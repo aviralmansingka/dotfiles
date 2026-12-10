@@ -10,22 +10,6 @@ const hash = text => createHash("sha256").update(text).digest("hex");
 export const slug = title => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64).replace(/-$/, "");
 const active = a => a && ["running", "reported"].includes(a.status);
 
-export const CAPTAIN_AGENT = "mission-captain";
-export const WORKER_AGENT = "mission-worker";
-
-export function driverTask(handle, launchID) {
-  return [
-    `You are the driver for mission ${handle}, not its worker. You hold the claim on this work request.`,
-    ...(launchID ? [`Attach first: call mission with action=attach, handle=${handle}, launch_id=${launchID}. Its returned step brief and the missions skill describe the work, but you send that work out.`] : []),
-    "Duty 1 — hold the claim: this session owns the attempt and keeps the mission tool. Report structured progress, and call mission action=verify and mission action=finish only after a judge records a pass.",
-    "Duty 2 — subagents do all step work: you never edit repository code and you never write a step artifact. For each step, spawn one work subagent (agent=worker) with the step brief, its artifact path, and the acceptance criteria, then wait for its result.",
-    "Duty 3 — subagents judge: after the work subagent reports, call mission action=judge and spawn one judge subagent (agent=worker, name=judge-<step>) with the returned task verbatim. Never judge your own work and never reuse the work subagent's session. The judge reads the artifact, runs the CLI checks itself through mission verify, and records its verdict with reasons as progress. When the step's checks include a cmd: check, the passed check is the verdict, so spawn no judge.",
-    "Duty 4 — advance in the same turn: after a judge records a pass, spawn the next step's work subagent in that same turn instead of ending it. A pending checkpoint is the only reason to stop between steps.",
-    "Touchpoint — you answer the human's status and admin prompts in this session. Status: call mission action=status and report what is running, what passed, and what is next, plus any review or blocker, in plain words. Admin: run the change through an existing command — mission action=edit (with the revision you reported), mission action=retry, mission action=fail, or a checkpoint decision the human explicitly gives — then confirm the result. A stale edit is refused, never forced. Stop at human checkpoints and never approve one yourself.",
-    "Keep the mission worktree as this session's cwd and keep the mission tool available for later steps. Do not launch another mission owner.",
-  ].join("\n");
-}
-
 export function judgeTask({ handle, attempt, step, artifact, evidence, acceptance, checks, vault, binary = "mission", cwd }) {
   const cli = `"${binary}" --json --vault "${vault}"`;
   return [
@@ -67,7 +51,7 @@ export function trackingFailureBlock(toolName, error) {
   return "Mission tracking must recover before work continues: " + error;
 }
 
-export const CLOSED_MISSION_STATUSES = new Set(["waiting", "review", "done", "failed", "closed"]);
+export const CLOSED_MISSION_STATUSES = new Set(["waiting", "succeeded", "failed", "canceled"]);
 
 const CONTINUABLE_STEP_STATUSES = new Set(["pending", "needs_changes"]);
 
@@ -115,20 +99,16 @@ export function missionToolBlock({ toolName, action, current = null, tracked = t
   const record = current?.record;
   const review = pendingReviewOf(record);
   if (review && toolName === "mission" && action === "finish") {
-    const next = record?.next_command || `mission review ${record?.handle} ${review.id} accept --note "Reviewed the evidence"`;
+    const next = record?.next_command || `mission accept ${record?.handle} ${review.id} --note "Reviewed the evidence"`;
     return `Review ${review.id} is waiting. Decide with: ${next}`;
   }
   if (INSPECTION_TOOLS.has(toolName)) return undefined;
-  if (!tracked) return expectedAttachment ? "Restore the mission credential cache before changing repository files." : undefined;
+  if (!tracked) return expectedAttachment ? "Restore the mission attachment before changing repository files." : undefined;
   const status = record?.state?.status;
+  if (status === "stopped") return "The general stopped this mission.";
   if (CLOSED_MISSION_STATUSES.has(status)) return undefined;
-  if (current?.attempt) return undefined;
-  return "No active mission step. Inspect the review or explicitly pick up next.";
-}
-
-export function missionContinues(state) {
-  if (state?.status !== "ready" || state.pending_checkpoint) return false;
-  return Object.values(state.steps ?? {}).some(step => CONTINUABLE_STEP_STATUSES.has(step.status));
+  if (active(current?.attempt)) return undefined;
+  return "No active mission step. Inspect the board with mission steps.";
 }
 
 export function trooperStatus(status) {
@@ -252,7 +232,6 @@ export class MissionBridge {
     this.error = null;
     this.notices = [];
     this.warned = new Set();
-    this.contractAttempt = null;
     this.ledgerAttempt = null;
     this.surfaceSession = null;
     this.surface = null;
@@ -269,15 +248,10 @@ export class MissionBridge {
     writeFileSync(file, "---\n" + JSON.stringify(definition) + "\n---\n" + body, { mode: 0o600 });
     return file;
   }
-  writeJSON(file, value) {
-    mkdirSync(join(file, ".."), { recursive: true, mode: 0o700 });
-    const temp = file + "." + randomUUID();
-    writeFileSync(temp, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
-    renameSync(temp, file);
-  }
   async call(args) {
     const env = { ...this.env };
-    for (const key of Object.keys(env)) if (key.startsWith("MISSION_")) delete env[key];
+    for (const key of Object.keys(env)) if (key.startsWith("MISSION_") && !["MISSION_ACTOR", "MISSION_BUS", "MISSION_SORTIE"].includes(key)) delete env[key];
+    if (!env.MISSION_ACTOR && this.hint && !this.hint.wrapped) env.MISSION_ACTOR = this.attachedActor(this.hint.handle);
     let stdout;
     try { stdout = await this.run(this.binary, ["--json", "--vault", this.vault, ...args], { env }); }
     catch (e) { stdout = e.stdout; if (!stdout) throw new Error("Mission CLI unavailable: " + e.message); }
@@ -290,7 +264,7 @@ export class MissionBridge {
   async openDesk() {
     const out = await this.run(
       "rex",
-      ["split", "--split=right", "--json", "--", this.binary, "--vault", this.vault, "ui"],
+      ["split", "--split=right", "--json", "--", this.binary, "holotable"],
       { env: this.env },
     );
     const created = JSON.parse(out);
@@ -298,7 +272,6 @@ export class MissionBridge {
     if (!block) throw new Error("rex split returned no block for the mission desk.");
     return block;
   }
-  async common(cwd) { return realpathSync((await this.run("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"])).trim()); }
   async assertSurface(ctx) {
     const cwd = realpathSync(ctx.cwd);
     const blockID = this.env.REX_BLOCK || "";
@@ -316,22 +289,41 @@ export class MissionBridge {
   }
   async restore(ctx) {
     this.hint = null; this.error = null; this.surfaceSession = null; this.expectedAttachment = false;
-    this.contractAttempt = null;
     this.ledgerAttempt = null;
     const file = this.key(ctx);
-    if (!existsSync(file)) return;
-    this.expectedAttachment = true;
-    this.hint = JSON.parse(readFileSync(file, "utf8"));
-    if (this.hint.session !== ctx.sessionManager.getSessionId() || this.hint.vault !== this.vault)
-      throw new Error("Mission credential cache identity mismatch");
-    await this.assertSurface(ctx);
-    await this.flush(ctx);
-    return this.current(ctx);
+    if (existsSync(file)) {
+      this.expectedAttachment = true;
+      this.hint = JSON.parse(readFileSync(file, "utf8"));
+      if (this.hint.session !== ctx.sessionManager.getSessionId() || this.hint.vault !== this.vault)
+        throw new Error("Mission attachment identity mismatch");
+    }
+    const { MISSION_HANDLE: handle, MISSION_RUN: run } = this.env;
+    if (handle && run) {
+      this.expectedAttachment = true;
+      if (this.hint && this.hint.handle !== handle) throw new Error("The wrapper and attachment name different missions.");
+      this.hint ||= { handle, session: ctx.sessionManager.getSessionId(), vault: this.vault, outbox: [] };
+      this.hint.wrapped = run;
+      this.hint.attempt = run;
+      this.surfaceSession = ctx.sessionManager.getSessionId();
+    } else if (this.hint?.wrapped) {
+      throw new Error("Resume the trooper through its mission run wrapper.");
+    } else if (this.hint) await this.assertSurface(ctx);
+    const current = await this.current(ctx);
+    if (current) await this.flush(ctx);
+    return current;
   }
   async current(ctx) {
     if (!this.hint) return null;
     if (this.surfaceSession !== ctx.sessionManager.getSessionId()) throw new Error("Restore the mission's attachment before continuing.");
     const r = await this.call(["steps", this.hint.handle, "--record"]);
+    if (this.hint.wrapped) {
+      const a = (r.state.attempts || []).find(x => x.id === this.hint.wrapped);
+      if (!a || a.harness !== "pi" || a.cwd !== realpathSync(ctx.cwd) || a.session_file !== ctx.sessionManager.getSessionFile())
+        throw new Error("The mission run does not match this Pi session.");
+      this.runSession = a.session_id;
+      this.ledgerAttempt = r.state.active_attempt === a.id && active(a) ? a.id : null;
+      return { record: r, attempt: this.ledgerAttempt ? a : null };
+    }
     const b = r.state.runtime;
     if (!b || b.session_id !== ctx.sessionManager.getSessionId() || b.cwd !== realpathSync(ctx.cwd) || b.session_file !== realpathSync(ctx.sessionManager.getSessionFile() || ""))
       throw new Error("Mission owner differs from this session; tracking is suspended.");
@@ -342,7 +334,9 @@ export class MissionBridge {
     this.ledgerAttempt = a?.id ?? null;
     return { record: r, attempt: a };
   }
-  async attach(ctx, handle, launchID, agent) {
+  attachedActor(handle) { return this.env.MISSION_ACTOR || "trooper-" + handle.split("/")[1] + "-1"; }
+  async attach(ctx, handle, agent) {
+    if (this.env.MISSION_RUN || this.env.MISSION_SORTIE || this.hint?.wrapped) throw new Error("The mission wrapper owns this session; do not attach another step.");
     if (this.hint && this.hint.handle !== handle) throw new Error("This session already tracks another mission.");
     const surface = await this.assertSurface(ctx);
     const record = await this.call(["steps", handle, "--record"]);
@@ -350,30 +344,21 @@ export class MissionBridge {
     if (binding && binding.cwd !== realpathSync(ctx.cwd)) throw new Error("This mission is bound to another worktree: " + binding.cwd);
     if (binding?.session_id && binding.session_id !== ctx.sessionManager.getSessionId()) throw new Error("Resume the existing Pi owner: " + binding.session_id);
     const previous = this.hint;
-    this.hint ||= { handle, session: ctx.sessionManager.getSessionId(), vault: this.vault, outbox: [],
-      autoContinue: Boolean(launchID) || this.env.PI_SUBAGENT_AGENT === "mission-worker" };
+    this.hint ||= { handle, session: ctx.sessionManager.getSessionId(), vault: this.vault, outbox: [] };
     this.save(ctx);
     try {
       const args = ["attach", handle, "--session-id", ctx.sessionManager.getSessionId(), "--session-file", ctx.sessionManager.getSessionFile() || "",
         "--cwd", ctx.cwd, "--workspace", surface.workspace, "--pane", surface.pane,
-        "--agent", agent || (launchID ? CAPTAIN_AGENT : WORKER_AGENT)];
-      if (this.env.MISSION_RUN) args.push("--attempt", this.env.MISSION_RUN);
-      if (launchID) args.push("--launch-id", launchID);
+        "--as", this.attachedActor(handle)];
+      if (agent) args.push("--agent", agent);
       const c = await this.call(args);
       this.expectedAttachment = true;
-      this.hint.attempt = c.attempt.id; this.hint.launchID = launchID;
+      this.hint.attempt = c.attempt.id;
       this.ledgerAttempt = c.attempt.id;
-      const own = !binding?.session_id || binding.session_id === ctx.sessionManager.getSessionId();
-      if (own) this.hint.autoContinue = true;
       this.save(ctx);
       await this.record(ctx, { type: "session-start", summary: "Pi session attached" });
       return this.publicClaim(c);
-    } catch (e) { if (previous) this.hint = previous; throw e; }
-  }
-  contractTurn(attempt) {
-    if (!attempt?.id || this.contractAttempt === attempt.id) return false;
-    this.contractAttempt = attempt.id;
-    return true;
+    } catch (e) { this.hint = previous; throw e; }
   }
   publicClaim(c) {
     return { handle: c.handle, step: c.step, attempt: c.attempt.id, context: c.context || "", driver: c.driver || [],
@@ -458,7 +443,7 @@ export class MissionBridge {
     if (!attempt) return;
     if (this.hint.outbox.length >= 128) throw new Error("Mission hook outbox full; restore CLI recording before continuing.");
     const seat = this.eventSeat();
-    this.hint.outbox.push({ attempt, event: { id: randomUUID(), session_id: ctx.sessionManager.getSessionId(),
+    this.hint.outbox.push({ attempt, event: { id: randomUUID(), session_id: this.hint.wrapped ? this.runSession : ctx.sessionManager.getSessionId(),
       session_file: ctx.sessionManager.getSessionFile(), pane_id: seat.pane, workspace_id: seat.workspace,
       model:ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined, ...event } });
     this.save(ctx); await this.flush(ctx);
@@ -469,62 +454,11 @@ export class MissionBridge {
   async settled(ctx, event) {
     await this.record(ctx, { type: "agent-settled", summary: "Pi run settled", quiescent: quiescent(event, ctx) });
   }
-  mux() { return "rex"; }
-  async start(ctx, handle) {
-    if (this.env.PI_SUBAGENT_NAME) throw new Error("Launch missions from the captain; workers own only their assigned mission.");
-    const initial = await this.call(["steps", handle, "--record"]);
-    const repos = await this.call(["repo", "list"]);
-    const repo = repos.find(r => r.slug === initial.mission.repo);
-    const checkout = repo?.checkouts?.[(await import("node:os")).hostname()];
-    if (!checkout) throw new Error("Register a local repository checkout first.");
-    await this.call(["workspace", handle]);
-    const deployment = await this.call(["deploy", handle, "--mux", this.mux()]);
-    const runtime = (await this.call(["steps", handle, "--record"])).state.runtime;
-    if (deployment.focused) {
-      return { launched: false, reason: "The captain seat is already live; it was focused instead of seated again.", runtime };
-    }
-    return { launched: true, runtime, session_file: deployment.session_file || runtime.session_file,
-      pane: deployment.pane || runtime.pane, workspace: runtime.workspace };
+  async start(handle) {
+    if (this.hint || this.env.MISSION_RUN || this.env.MISSION_SORTIE || this.env.PI_SUBAGENT_NAME)
+      throw new Error("Only the general starts missions; this session is part of a crew.");
+    return this.call(["start", handle]);
   }
-  launchDir() { return join(this.cacheDir, "launches"); }
-  pendingLaunches() {
-    const dir = this.launchDir();
-    if (!existsSync(dir)) return [];
-    const out = [];
-    for (const name of readdirSync(dir)) {
-      if (!name.endsWith(".json")) continue;
-      const file = join(dir, name);
-      try {
-        const request = JSON.parse(readFileSync(file, "utf8"));
-        if (request?.state === "pending" && request.handle) out.push({ ...request, file });
-      } catch { }
-    }
-    return out;
-  }
-  claimLaunch(request, sessionID) {
-    let live;
-    try { live = JSON.parse(readFileSync(request.file, "utf8")); } catch { return false; }
-    if (live?.state !== "pending") return false;
-    this.writeJSON(request.file, { ...live, state: "claimed", claimed_by: sessionID,
-      updated_at: new Date().toISOString() });
-    return true;
-  }
-  settleLaunch(request, patch) {
-    let live;
-    try { live = JSON.parse(readFileSync(request.file, "utf8")); } catch { live = request; }
-    const { file, ...rest } = live;
-    this.writeJSON(request.file, { ...rest, ...patch, updated_at: new Date().toISOString() });
-  }
-  async sessionRepo(ctx) {
-    const common = await this.common(ctx.cwd);
-    for (const repo of await this.call(["repo", "list"])) {
-      for (const path of Object.values(repo.checkouts || {})) {
-        try { if (await this.common(path) === common) return repo.slug; } catch { }
-      }
-    }
-    return null;
-  }
-  seat() { return { workspace: this.env.REX_SESSION || "", label: this.env.REX_BLOCK || "" }; }
   eventSeat() {
     if (this.surface) return this.surface;
     return { workspace: this.env.REX_SESSION, pane: this.env.REX_BLOCK };
@@ -566,77 +500,49 @@ export class MissionBridge {
       return null;
     } catch { return null; }
   }
-  async workspaceLive(_workspace) { return false; }
-  async mayClaim(request, repo, seat, common) {
-    if (request.repo !== repo) return false;
-    if (request.owner_common && common && request.owner_common !== common) return false;
-    if (!request.owner_workspace || request.owner_workspace === seat.workspace) return true;
-    return !(await this.workspaceLive(request.owner_workspace));
-  }
-  claimRank(request, seat) {
-    if (request.owner_workspace && request.owner_workspace === seat.workspace) return 0;
-    return request.owner_workspace ? 2 : 1;
-  }
-  async sweepLaunches(ctx) {
-    if (this.sweeping) return this.sweeping;
-    this.sweeping = (async () => {
-      if (this.env.PI_SUBAGENT_NAME) return;
-      const pending = this.pendingLaunches();
-      if (!pending.length) return;
-      if (!ctx.isIdle() || ctx.hasPendingMessages()) return;
-      const repo = await this.sessionRepo(ctx);
-      if (!repo) return;
-      const seat = this.seat();
-      let common = null;
-      try { common = await this.common(ctx.cwd); } catch { }
-      const candidates = [];
-      for (const request of pending) if (await this.mayClaim(request, repo, seat, common)) candidates.push(request);
-      candidates.sort((a, b) => this.claimRank(a, seat) - this.claimRank(b, seat));
-      const request = candidates[0];
-      if (!request || !this.claimLaunch(request, ctx.sessionManager.getSessionId())) return;
-      try {
-        const result = await this.start(ctx, request.handle);
-        const launched = result?.launched === true;
-        this.settleLaunch(request, { state: launched ? "started" : "failed", launch_id: result?.runtime?.launch_id,
-          ...(launched ? { workspace: result?.workspace, pane: result?.pane, session_file: result?.session_file }
-            : { error: result?.reason || "the launch was not acknowledged" }) });
-      } catch (e) {
-        this.settleLaunch(request, { state: "failed", error: e.message });
-      }
-    })();
-    try { await this.sweeping; } finally { this.sweeping = null; }
-  }
   async action(ctx, p, eventID = randomUUID()) {
-    const handle = p.handle || this.hint?.handle;
-    if (p.action === "list") return (await this.call(["steps", "--record"])).map(r => ({handle:r.handle,title:r.mission.title,status:r.state.status,step:r.state.current_step,checkpoint:r.state.pending_checkpoint}));
-    if (p.action === "create") {
-      if (!p.repo || !p.title || !p.goal || !p.steps?.length) throw new Error("Create needs repo, title, goal, and step titles.");
+    const handle = p.handle || this.hint?.handle || this.env.MISSION_HANDLE;
+    if (p.action === "list") return (await this.call(["list"])).map(r => ({handle:r.handle,title:r.mission.title,status:r.state.status,step:r.state.current_step,checkpoint:r.state.pending_checkpoint}));
+    if (p.action === "define") {
+      if (!p.repo || !p.title || !p.goal || !p.steps?.length) throw new Error("Define needs repo, title, goal, and step titles.");
       const brief = { title: p.title, goal: p.goal, kind: p.kind || "implementation", steps: p.steps.map(title => ({ title })) };
-      return this.call(["create", p.handle || `${p.repo}/${slug(p.title)}`, "--file", this.briefFile(brief, "")]);
+      return this.call(["define", p.handle || `${p.repo}/${slug(p.title)}`, "--file", this.briefFile(brief, "")]);
     }
     if (!handle) throw new Error("Choose a mission handle first.");
-    if (p.action === "start") return this.start(ctx, handle);
-    if (p.action === "attach" || p.action === "next") return this.attach(ctx, handle, p.launch_id || this.hint?.launchID, p.agent);
+    if (p.action === "start") return this.start(handle);
+    if (p.action === "attach") return this.attach(ctx, handle, p.agent);
     if (p.action === "status") {
       const record = await this.call(["steps", handle, "--record"]);
       return { ...record, summary: driverStatus(record) };
     }
-    if (p.action === "steps") return this.call(["steps", handle]);
-    if (p.action === "retry") return this.call(["reopen", handle]);
+    if (p.action === "steps") return this.call(["steps", handle, ...(p.record ? ["--record"] : [])]);
+    if (p.action === "run" || p.action === "open") {
+      if (!p.step) throw new Error(p.action + " needs a step.");
+      if (p.action === "run" && this.hint) throw new Error("This session already owns a run. The captain dispatches the next step.");
+      return this.call([p.action, handle, p.step]);
+    }
+    if (p.action === "ask") {
+      if (!p.text?.trim()) throw new Error("Ask needs a question.");
+      return this.call(["ask", handle, "--text", p.text, ...(p.step ? ["--step", p.step] : []), "--kind", "question"]);
+    }
+    if (p.action === "retry") {
+      if (!p.step || !p.note?.trim()) throw new Error("Retry needs a step and a note.");
+      return this.call(["retry", handle, p.step, "--note", p.note]);
+    }
     if (p.action === "edit") {
       if (!p.step) throw new Error("Edit needs a step id.");
       const record = await this.call(["steps", handle, "--record"]);
       const steps = record.mission.steps.map(st => st.id !== p.step ? st : {
-        ...st, ...Object.fromEntries(["instructions", "acceptance", "output", "checks"].filter(k => p[k] !== undefined).map(k => [k, p[k]])) });
+        ...st, ...Object.fromEntries(["instructions", "acceptance", "checks"].filter(k => p[k] !== undefined).map(k => [k, p[k]])) });
       if (!steps.some(st => st.id === p.step)) throw new Error(`Step ${p.step} not found.`);
       const revision = Number.isInteger(p.revision) && p.revision > 0 ? p.revision : record.state.revision;
-      const { title, goal, kind, checkpoints } = record.mission;
-      return this.call(["create", handle, "--file", this.briefFile({ title, goal, kind, steps, checkpoints }, record.mission.brief || ""), "--revision", String(revision)]);
+      const { title, goal, kind, checkpoints, labels } = record.mission;
+      return this.call(["define", handle, "--file", this.briefFile({ title, goal, kind, steps, checkpoints, labels }, record.mission.brief || ""), "--revision", String(revision)]);
     }
     if (!this.hint?.attempt || handle !== this.hint.handle) throw new Error("Attach this session before reporting progress.");
     await this.flush(ctx);
     const current = await this.current(ctx);
-    if (!active(current?.attempt)) throw new Error("No active step; inspect checkpoints or explicitly pick up next.");
+    if (!active(current?.attempt)) throw new Error("No active step; inspect the step board.");
     const attempt = current.attempt.id;
     if (p.action === "judge") {
       const a = current.attempt;
@@ -648,15 +554,19 @@ export class MissionBridge {
       return { handle, attempt, step: a.step, artifact, acceptance: st.acceptance || "", checks,
         agent: "worker", name: "judge-" + a.step, task };
     }
-    const args = [p.action === "finish" ? "complete" : p.action, handle, "--attempt", attempt];
+    const args = [p.action === "finish" ? "complete" : p.action, handle, current.attempt.step, "--attempt", attempt];
     if (p.action === "progress") {
       args.push("--status", p.status || "working", "--summary", p.summary || "", "--event-id", p.event_id || eventID);
       if (p.actor) args.push("--actor", p.actor);
       if (p.next) args.push("--next", p.next);
       if (p.blocker) args.push("--blocker", p.blocker);
       for (const evidence of p.evidence || []) args.push("--evidence", evidence);
-    } else if (p.action === "finish" || p.action === "fail") { if (p.summary) args.push("--note", p.summary); }
-    else if (p.action !== "verify") throw new Error("Unknown mission action");
+    } else if (p.action === "finish" || p.action === "fail") {
+      if (!p.brief) throw new Error("Supply the step briefing file (brief).");
+      args.push("--brief", p.brief);
+      if (p.action === "finish") args.push("--cwd", ctx.cwd);
+      if (p.note || p.summary) args.push("--note", p.note || p.summary);
+    } else if (p.action !== "verify") throw new Error("Unknown mission action");
     const r = await this.call(args);
     if (!r.state) return r;
     const a = (r.state.attempts || []).find(x => x.id === attempt) || current.attempt;
@@ -678,7 +588,7 @@ export function askLine(ask) {
 
 export function askAnswer(ask) {
   return ask.kind === "decision"
-    ? `Answer with: mission review ${ask.handle} ${ask.step} accept|revise --note "…"`
+    ? `The general can answer a pending checkpoint with: mission accept ${ask.handle} --note "…"`
     : null;
 }
 

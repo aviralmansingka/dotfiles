@@ -43,7 +43,7 @@ func seedDemo(s *App) ([]mission.Record, error) {
 	if e = platform.AtomicWrite(session, []byte("{\"type\":\"session\",\"id\":\"pi-demo-7f23\",\"demo\":true}\n")); e != nil {
 		return nil, e
 	}
-	events := []mission.Event{{Type: "session-start", SessionID: "pi-demo-7f23", SessionFile: session, Summary: "Simulated Pi session bound to attempt"}, {Type: "agent-start", Summary: "Inspect lifecycle boundaries"}, {Type: "tool-start", Tool: "read", Summary: "Read interactive-subagents lifecycle handlers"}, {Type: "tool-end", Tool: "read", Summary: "Identified session, agent, tool and shutdown events"}, {Type: "agent-end", Summary: "Turn ended; attempt is still owned"}}
+	events := []mission.Event{{Type: "session-start", SessionID: "pi-demo-7f23", SessionFile: session, Summary: "Simulated Pi session bound to attempt"}, {Type: "note", Summary: "Inspect lifecycle boundaries"}, {Type: "tool-start", Tool: "read", Summary: "Read interactive-subagents lifecycle handlers"}, {Type: "tool-end", Tool: "read", Summary: "Identified session, agent, tool and shutdown events"}, {Type: "agent-end", Summary: "Turn ended; attempt is still owned"}}
 	for i, ev := range events {
 		ev.ID = fmt.Sprintf("demo-event-%d", i)
 		if _, e = s.hook(c.Handle, c.Attempt.ID, ev); e != nil {
@@ -60,7 +60,7 @@ func seedDemo(s *App) ([]mission.Record, error) {
 	if e != nil {
 		return nil, e
 	}
-	for i, ev := range []mission.Event{{Type: "session-start", SessionID: "pi-demo-9b41", Summary: "SIMULATED: no process or pane was launched"}, {Type: "agent-start", Summary: "Inspecting durable owner records"}, {Type: "tool-start", Tool: "read", Summary: "Reading worktree.ts ownership checks"}} {
+	for i, ev := range []mission.Event{{Type: "session-start", SessionID: "pi-demo-9b41", Summary: "SIMULATED: no process or pane was launched"}, {Type: "note", Summary: "Inspecting durable owner records"}, {Type: "tool-start", Tool: "read", Summary: "Reading worktree.ts ownership checks"}} {
 		ev.ID = fmt.Sprintf("demo-owner-%d", i)
 		if _, e = s.hook(c.Handle, c.Attempt.ID, ev); e != nil {
 			return nil, e

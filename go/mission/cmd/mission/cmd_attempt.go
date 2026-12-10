@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
+	"strconv"
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
@@ -51,13 +53,21 @@ func cmdHook(a platform.Args, s *App) (any, error) {
 }
 
 func cmdComplete(a platform.Args, s *App) (any, error) {
+	b, e := readBriefing(a.Get("brief"), "complete")
+	if e != nil {
+		return nil, e
+	}
 	h, step, _ := stepArgs(a)
-	return s.complete(h, step, completeReq{Run: runArg(a), Evidence: a.Flags["evidence"], Note: a.Get("note"), Actor: a.Get("actor"), Cwd: a.Get("cwd")})
+	return s.complete(h, step, completeReq{Run: runArg(a), Evidence: a.Flags["evidence"], Note: a.Get("note"), Actor: a.Get("actor"), Cwd: a.Get("cwd"), Briefing: b})
 }
 
 func cmdFail(a platform.Args, s *App) (any, error) {
+	b, e := readBriefing(a.Get("brief"), "fail")
+	if e != nil {
+		return nil, e
+	}
 	h, step, _ := stepArgs(a)
-	return s.fail(h, step, runArg(a), a.Get("note"))
+	return s.fail(h, step, runArg(a), a.Get("note"), b)
 }
 
 func cmdRelease(a platform.Args, s *App) (any, error) {
@@ -67,23 +77,75 @@ func cmdRelease(a platform.Args, s *App) (any, error) {
 
 func cmdReopen(a platform.Args, s *App) (any, error) {
 	h, step, _ := stepArgs(a)
-	r, e := s.reopenStep(h, step)
-	if e != nil {
-		return nil, e
+	if step == "" {
+		return s.reopenMission(a.At(1), a.Get("from"), busProfile(a))
 	}
-	return viewOf(r), nil
+	return nil, mission.Problem("usage", "reopen takes a mission; retry a step with mission retry %s %s --note TEXT", h, step)
+}
+
+func cmdRetry(a platform.Args, s *App) (any, error) {
+	h, step, rest := stepArgs(a)
+	if h == "" || step == "" || len(rest) != 0 || trimNote(a.Get("note")) == "" {
+		return nil, mission.Problem("usage", "retry needs a step and a note: mission retry STEP --note TEXT")
+	}
+	return s.retryStep(h, step, busProfile(a), trimNote(a.Get("note")))
 }
 
 func cmdCancel(a platform.Args, s *App) (any, error) { return s.cancel(a.At(1), a.Get("note")) }
 
+func cmdStart(a platform.Args, s *App) (any, error) { return s.start(a.At(1), busProfile(a)) }
+
+func cmdStop(a platform.Args, s *App) (any, error) {
+	return s.stop(a.At(1), a.Get("note"), busProfile(a))
+}
+
+func cmdResume(a platform.Args, s *App) (any, error) { return s.resume(a.At(1), busProfile(a)) }
+
+func cmdCaptain(a platform.Args, s *App) (any, error) {
+	n, e := strconv.Atoi(a.Get("sortie"))
+	if e != nil {
+		return nil, mission.Problem("usage", "captain needs --sortie N")
+	}
+	return s.superviseCaptain(a.At(1), n, a.Has("headless"), a.Has("resume"))
+}
+
 func cmdRun(a platform.Args, s *App) (any, error) {
 	if a.Has("harness") {
 		h, step, _ := stepArgs(a)
-		return s.runHarness(h, harnessRun{Step: step, Harness: a.Get("harness"), Agent: a.Get("agent"), Cwd: a.Get("cwd"), Headless: a.Has("headless"), Fresh: a.Has("fresh"), Take: a.Has("take"), Here: a.Has("here"), Extra: a.Command})
+		return s.runHarness(h, harnessRun{Step: step, Harness: a.Get("harness"), Model: a.Get("model"), Agent: a.Get("agent"), Cwd: a.Get("cwd"), Headless: a.Has("headless"), Fresh: a.Has("fresh"), Take: a.Has("take"), Here: a.Has("here"), Resume: a.Has("resume"), Extra: a.Command})
+	}
+	if len(a.Command) == 0 {
+		return runFromLabels(a, s)
 	}
 	h, step, _ := stepArgs(a)
 	if step != "" {
 		h += "/" + step
 	}
 	return runAgent(s, h, a.Get("agent"), a.Get("cwd"), a.Command)
+}
+
+func runFromLabels(a platform.Args, s *App) (any, error) {
+	h, step, _ := stepArgs(a)
+	r, e := s.load(h)
+	if e != nil {
+		return nil, e
+	}
+	if step == "" {
+		next, e := mission.NextStep(r.Mission, r.State)
+		if e != nil {
+			return nil, e
+		}
+		step = next.ID
+	}
+	if _, e = stepIndex(r.Mission, step); e != nil {
+		return nil, e
+	}
+	req := labeledRun(r, step)
+	req.Model, req.Agent, req.Cwd = platform.Fallback(a.Get("model"), req.Model), platform.Fallback(a.Get("agent"), req.Agent), a.Get("cwd")
+	req.Headless, req.Fresh, req.Take = a.Has("headless") || seatFromEnv() == nil && !platform.Terminal(), a.Has("fresh"), a.Has("take")
+	return s.runHarness(h, req)
+}
+
+func labeledRun(r mission.Record, step string) harnessRun {
+	return harnessRun{Step: step, Harness: stepLabel(r, step, "harness", "pi"), Model: stepLabel(r, step, "model", ""), Agent: fmt.Sprintf("trooper-%s-%d", r.Mission.Slug, len(r.State.Attempts)+1)}
 }

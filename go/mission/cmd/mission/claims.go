@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -106,6 +107,9 @@ func (s *App) claim(h, stepID string, rs runSpec) (mission.Claim, error) {
 		if e := requireOpen(*r); e != nil {
 			return e
 		}
+		if e := claimable(*r); e != nil {
+			return e
+		}
 		previous := -1
 		if r.State.Active != "" {
 			a, e := mission.FindAttempt(&r.State, r.State.Active)
@@ -125,7 +129,7 @@ func (s *App) claim(h, stepID string, rs runSpec) (mission.Claim, error) {
 				return mission.Problem("claim_unknown", "%s\nIt never sent a heartbeat; take it over with --take", holderLine(r.Handle, *a, v))
 			}
 			s.endRun(r, a, takenOver, fmt.Sprintf("claim %s, taken over by %s", v.State, rs.Actor))
-			r.State.Steps[a.Step] = mission.StepState{Status: "pending", Attempt: a.ID}
+			returnStep(r, a)
 			for i := range r.State.Attempts {
 				if r.State.Attempts[i].ID == a.ID {
 					previous = i
@@ -221,6 +225,12 @@ func (s *App) claim(h, stepID string, rs runSpec) (mission.Claim, error) {
 				return e
 			}
 			a.Execution = "pi"
+		} else if r.Mission.Kind == "implementation" && r.State.Runtime == nil {
+			common, e := s.Catalog.Common(cwd)
+			if e != nil {
+				return e
+			}
+			r.State.Runtime = &mission.RuntimeBinding{Machine: s.Catalog.Machine(), Cwd: cwd, Branch: branch, Common: common}
 		}
 		started, e := s.startAttempt(r, st, a)
 		if e != nil {
@@ -250,8 +260,29 @@ func (s *App) endRun(r *mission.Record, a *mission.Attempt, status, note string)
 	a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "run-" + strings.ReplaceAll(status, "_", "-"), At: at, Summary: note})
 	if r.State.Active == a.ID {
 		r.State.Active = ""
-		r.State.Status = "ready"
+		if r.State.Sortie == 0 {
+			r.State.Status = mission.StatusReady
+		}
 	}
+}
+
+func returnStep(r *mission.Record, a *mission.Attempt) {
+	ss := r.State.Steps[a.Step]
+	ss.Status, ss.Attempt = "pending", a.ID
+	r.State.Steps[a.Step] = ss
+}
+
+func claimable(r mission.Record) error {
+	if n := os.Getenv("MISSION_SORTIE"); n != "" && n != strconv.Itoa(r.State.Sortie) {
+		return mission.Problem("sortie_ended", "sortie %s of %s has ended; the mission is on sortie %d", n, r.Handle, r.State.Sortie)
+	}
+	switch r.State.Status {
+	case mission.StatusStopped:
+		return mission.Problem("mission_stopped", "%s is stopped; the general resumes it with mission resume %s", r.Handle, r.Handle)
+	case mission.StatusRetrying, mission.StatusFailed:
+		return mission.Problem("invalid_move", "%s is %s; no step can be claimed", r.Handle, r.State.Status)
+	}
+	return nil
 }
 
 func runFor(r *mission.Record, run string) (*mission.Attempt, error) {
@@ -307,7 +338,7 @@ func (s *App) release(h, stepID, run, note string) (mission.Record, error) {
 			return e
 		}
 		s.endRun(r, a, claimReleased, platform.Fallback(trimNote(note), "released"))
-		r.State.Steps[a.Step] = mission.StepState{Status: "pending", Attempt: a.ID}
+		returnStep(r, a)
 		return nil
 	})
 }
@@ -363,22 +394,33 @@ func (s *App) checkoutDir(repo mission.Repo, cwd string) (string, error) {
 }
 
 func (s *App) startAttempt(r *mission.Record, st mission.Step, a mission.Attempt) (*mission.Attempt, error) {
+	ss := r.State.Steps[st.ID]
+	if budget := r.Mission.AttemptBudget(st.ID); ss.Attempts >= budget {
+		return nil, mission.Problem("attempts_spent", "%s has used its %d attempts this sortie", st.ID, budget)
+	}
 	seq := len(r.State.Attempts) + 1
 	artifact := filepath.ToSlash(filepath.Join("artifacts", fmt.Sprintf("%03d", seq), st.Output))
 	if _, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, artifact); e != nil {
 		return nil, e
 	}
-	a.ID, a.Sequence, a.Step, a.Status = mission.UID("attempt-"), seq, st.ID, "running"
+	a.ID, a.Sequence, a.Step, a.Status, a.Sortie = mission.UID("attempt-"), seq, st.ID, "running", r.State.Sortie
 	a.Started, a.Updated, a.Machine = mission.Now(), mission.Now(), s.Catalog.Machine()
 	a.SpecHash, a.Artifact, a.Events = r.State.SpecHash, artifact, []mission.Event{}
+	if e := s.prepareStepBranch(r, &a, st.ID); e != nil {
+		return nil, e
+	}
+	ss = r.State.Steps[st.ID]
 	a.Definition = &st
 	a.Brief = assignedBrief(r.Mission, st)
+	if a.RetryNote != "" {
+		a.Brief += "\n## What to do differently\n\n" + a.RetryNote + "\n"
+	}
 	a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "version", At: mission.Now(), Tool: "mission", Summary: versionSummary(rexVersionRead())})
 	r.State.Attempts = append(r.State.Attempts, a)
 	r.State.Active = a.ID
 	r.State.Current = st.ID
 	r.State.Status = "running"
-	r.State.Steps[st.ID] = mission.StepState{Status: "running", Attempt: a.ID}
+	r.State.Steps[st.ID] = mission.StepState{Status: "running", Attempt: a.ID, Attempts: ss.Attempts + 1, Base: ss.Base}
 	return &r.State.Attempts[len(r.State.Attempts)-1], nil
 }
 

@@ -42,7 +42,7 @@ func cliVault(t *testing.T) (string, string) {
 
 func TestExecuteRoutesAskAndList(t *testing.T) {
 	vault, h := cliVault(t)
-	put := runCLI(t, "--json", "ask", h, "--text", "Which branch?", "--step", "S01", "--kind", "question", "--vault", vault)
+	put := runCLI(t, "--json", "ask", h, "--text", "Which branch?", "--step", "S01", "--kind", "question", "--vault", vault, "--as", "captain-test")
 	if !put.OK {
 		t.Fatalf("mission ask: %+v", put.Error)
 	}
@@ -62,7 +62,7 @@ func TestExecuteRoutesEveryHelpCommand(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("MISSION_TOKEN", "")
 	t.Setenv("MISSION_ATTEMPT", "")
-	ownStdout := map[string]bool{"ui": true, "render": true, "help": true}
+	ownStdout := map[string]bool{"help": true}
 	seen := map[string]bool{}
 	for _, m := range regexp.MustCompile(`(?m)^\s+mission ([a-z]+(?:\|[a-z]+)*)`).FindAllStringSubmatch(help, -1) {
 		for _, cmd := range strings.Split(m[1], "|") {

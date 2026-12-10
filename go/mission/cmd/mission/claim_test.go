@@ -177,7 +177,10 @@ func commitAll(t *testing.T, dir string) {
 func worktreeFor(t *testing.T, s *App, checkout string) string {
 	t.Helper()
 	gitFixture(t, checkout, "init", "-b", "main")
-	gitFixture(t, checkout, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "fixture")
+	gitFixture(t, checkout, "config", "user.name", "Test")
+	gitFixture(t, checkout, "config", "user.email", "test@example.invalid")
+	gitFixture(t, checkout, "config", "commit.gpgsign", "false")
+	gitFixture(t, checkout, "commit", "--allow-empty", "-m", "fixture")
 	wt := filepath.Join(t.TempDir(), "wt")
 	gitFixture(t, checkout, "worktree", "add", "-b", "mission/outside-work", wt)
 	return wt

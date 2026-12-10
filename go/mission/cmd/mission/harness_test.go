@@ -123,7 +123,7 @@ func TestHeartbeatKeepsALongRunLive(t *testing.T) {
 	beatInterval = 50 * time.Millisecond
 	t.Cleanup(func() { beatInterval = interval })
 	s, h := fixture(t)
-	_, e := s.runHarness(h, harnessRun{Harness: "codex", Headless: true})
+	_, e := s.runHarness(h, harnessRun{Harness: "claude", Headless: true})
 	must(t, e)
 	a := latestRun(t, s, h)
 	started, _ := time.Parse(time.RFC3339Nano, a.Started)
@@ -135,7 +135,7 @@ func TestHeartbeatKeepsALongRunLive(t *testing.T) {
 
 func TestRunResumesTheSameHarnessAndStartsFreshOtherwise(t *testing.T) {
 	logs := fakeHarnesses(t)
-	s, h := fixture(t)
+	s, h := fixture(t, mission.Labels{"attempts": "4"})
 	_, e := s.runHarness(h, harnessRun{Harness: "claude", Headless: true})
 	must(t, e)
 	first := latestRun(t, s, h)
@@ -162,12 +162,16 @@ func TestRunResumesTheSameHarnessAndStartsFreshOtherwise(t *testing.T) {
 		t.Fatalf("--fresh starts a new session with Previous runs: %q", argv)
 	}
 
-	_, e = s.runHarness(h, harnessRun{Harness: "codex", Headless: true})
+	_, e = s.runHarness(h, harnessRun{Harness: "pi", Headless: true})
 	must(t, e)
-	argv, _ = lastArgv(t, logs, "codex")
-	if argv[0] != "exec" || !strings.Contains(argv[1], "## Previous runs") || !strings.Contains(argv[1], "run #3 · claude") {
+	argv, _ = lastArgv(t, logs, "pi")
+	brief, e := os.ReadFile(strings.TrimPrefix(argv[len(argv)-1], "@"))
+	must(t, e)
+	if argv[0] != "-p" || !strings.Contains(string(brief), "## Previous runs") || !strings.Contains(string(brief), "run #3 · claude") {
 		t.Fatalf("another harness starts fresh with Previous runs: %q", argv)
 	}
+	_, e = s.runHarness(h, harnessRun{Harness: "claude", Headless: true, Fresh: true})
+	wantCode(t, e, "attempts_spent")
 }
 
 func TestPiRunRecordsItsSessionFileAndResumesIt(t *testing.T) {
@@ -246,9 +250,9 @@ func TestAttachRecordsAnOutsideSessionAndItsSeat(t *testing.T) {
 	if again.Attempt.ID != a.ID {
 		t.Fatal("a repeated attach must reuse the run")
 	}
-	_, e = s.attachHarness(h, "", harnessAttach{Harness: "codex", SessionID: "x-9", Run: a.ID})
+	_, e = s.attachHarness(h, "", harnessAttach{Harness: "pi", SessionID: "x-9", Run: a.ID})
 	must(t, e)
-	if got := runOf(t, s, h, a.ID); got.Harness != "codex" || got.SessionID != "x-9" {
+	if got := runOf(t, s, h, a.ID); got.Harness != "pi" || got.SessionID != "x-9" {
 		t.Fatalf("attach --attempt updates the run a wrapper started: %+v", got)
 	}
 }
@@ -263,9 +267,9 @@ func TestRunInARexShellWithoutRexSessionFindsTheSessionFromTheBlock(t *testing.T
 	s, h := fixture(t)
 	v, e := s.runHarness(h, harnessRun{Harness: "pi", Agent: "scout"})
 	must(t, e)
-	args := f.argsFor("session.new_window")
-	if len(args) != 1 || args[0]["session_id"] != "session:dotfiles" {
-		t.Fatalf("new_window must open in the session holding REX_BLOCK: %+v", args)
+	args := f.argsFor("session.new_layer")
+	if len(args) != 1 || args[0]["session_id"] != "session:dotfiles" || args[0]["window_id"] != f.windowID("dotfiles", "shell") {
+		t.Fatalf("new_layer must float in the window holding REX_BLOCK: %+v", args)
 	}
 	if a := runOf(t, s, h, v.(mission.Claim).Attempt.ID); a.Seat == nil || a.Seat.Session != "session:dotfiles" {
 		t.Fatalf("the seat records the resolved session: %+v", a.Seat)
@@ -276,14 +280,19 @@ func TestRunInRexOpensAWindowInTheWorktree(t *testing.T) {
 	fakeHarnesses(t)
 	f := fakeRex(t)
 	f.sessions = append(f.sessions, "army")
+	f.windows["army"] = []string{"captain"}
 	t.Setenv("REX_SESSION", "army")
+	t.Setenv("REX_BLOCK", f.rootBlock("army", "captain"))
 	s, h := fixture(t)
 	v, e := s.runHarness(h, harnessRun{Harness: "claude", Agent: "scout"})
 	must(t, e)
 	c := v.(mission.Claim)
-	args := f.argsFor("session.new_window")
-	if len(args) != 1 || args[0]["session_id"] != "session:army" || args[0]["window_label"] != "test-mission S01 scout" {
-		t.Fatalf("new_window: %+v", args)
+	args := f.argsFor("session.new_layer")
+	if len(args) != 1 || args[0]["session_id"] != "session:army" || args[0]["window_id"] != f.windowID("army", "captain") || text(args[0]["layout"].(map[string]any)["block"].(map[string]any)["label"]) != "test-mission S01 scout" {
+		t.Fatalf("new_layer: %+v", args)
+	}
+	if states := f.argsFor("session.set_layer_state"); len(states) != 1 || states[0]["state"] != "minimized" {
+		t.Fatalf("the float starts minimized: %+v", states)
 	}
 	opts := args[0]["layout"].(map[string]any)["block"].(map[string]any)["options"].(map[string]any)
 	line := opts["command"].([]any)[3].(string)
@@ -305,10 +314,10 @@ func TestRunInRexOpensAWindowInTheWorktree(t *testing.T) {
 func TestRunCommandRecordsItsHarness(t *testing.T) {
 	fakeHarnesses(t)
 	s, h := fixture(t)
-	_, e := runAgent(s, h, "scout", "", []string{"codex", "exec", "hi"})
+	_, e := runAgent(s, h, "scout", "", []string{"claude", "-p", "hi"})
 	wantCode(t, e, "missing_artifact")
-	if a := latestRun(t, s, h); a.Harness != "codex" {
-		t.Fatalf("run -- codex records the harness: %+v", a)
+	if a := latestRun(t, s, h); a.Harness != "claude" {
+		t.Fatalf("run -- claude records the harness: %+v", a)
 	}
 }
 

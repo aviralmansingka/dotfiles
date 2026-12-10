@@ -1,6 +1,7 @@
 package gitworktree
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -91,6 +92,76 @@ func (Workspace) MarkOwner(checkout, branch, owner string) error {
 
 func (Workspace) Ensure(checkout, cwd, branch string) error {
 	return ensureWorktree(checkout, cwd, branch)
+}
+
+func (Workspace) Cut(cwd, branch, base string) error {
+	dirty, e := gitText(cwd, "status", "--porcelain", "--untracked-files=normal")
+	if e != nil {
+		return e
+	}
+	if dirty != "" {
+		return mission.Problem("worktree_dirty", "%s has uncommitted changes; commit or stash them before cutting %s", cwd, branch)
+	}
+	_, e = gitText(cwd, "switch", "-c", branch, base)
+	return e
+}
+
+func (Workspace) Switch(cwd, branch string) error {
+	_, e := gitText(cwd, "switch", "--no-guess", "--", branch)
+	return e
+}
+
+func (Workspace) ResetStep(cwd, branch, base string) error {
+	if actual, e := checkoutBranch(cwd); e != nil || actual != branch || branch == "" || base == "" {
+		return mission.Problem("worktree_mismatch", "refuse to reset %s: expected step branch %s at the worktree root", cwd, branch)
+	}
+	if _, e := gitText(cwd, "reset", "--hard", base, "--"); e != nil {
+		return e
+	}
+	_, e := gitText(cwd, "clean", "-fd", "--")
+	return e
+}
+
+func (w Workspace) SquashStep(cwd, branch, into, base, tip, title, body string) error {
+	if actual, e := checkoutBranch(cwd); e != nil || actual != branch || branch == "" || branch == into {
+		return mission.Problem("worktree_mismatch", "expected step branch %s at the worktree root %s", branch, cwd)
+	}
+	catalog := Catalog{}
+	if head, e := catalog.Ref(cwd, branch); e != nil || head != tip {
+		return mission.Problem("evidence_changed", "%s no longer points to the checked commit %s", branch, tip)
+	}
+	if head, e := catalog.Ref(cwd, into); e != nil || head != base {
+		return mission.Problem("mission_tip_changed", "%s no longer points to the recorded step base %s", into, base)
+	}
+	if _, e := gitText(cwd, "merge-base", "--is-ancestor", base, tip); e != nil {
+		return mission.Problem("step_base_changed", "%s does not descend from its recorded base %s", branch, base)
+	}
+	if e := w.Switch(cwd, into); e != nil {
+		return e
+	}
+	_, e := gitText(cwd, "merge", "--squash", "--no-commit", tip)
+	if e == nil {
+		cmd := exec.Command("git", "-C", cwd, "commit", "--allow-empty", "--cleanup=verbatim", "-F", "-")
+		cmd.Stdin = strings.NewReader(title + "\n\n" + body + "\n")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			e = mission.Problem("git_error", "commit squash on %s: %s", into, strings.TrimSpace(string(out)))
+		}
+	}
+	if e != nil {
+		if _, rollback := gitText(cwd, "reset", "--merge"); rollback != nil {
+			return errors.Join(e, rollback)
+		}
+		if rollback := w.Switch(cwd, branch); rollback != nil {
+			return errors.Join(e, rollback)
+		}
+		return e
+	}
+	return w.DeleteBranch(cwd, branch)
+}
+
+func (Workspace) DeleteBranch(cwd, branch string) error {
+	_, e := gitText(cwd, "branch", "-D", "--", branch)
+	return e
 }
 
 func checkoutBranch(cwd string) (string, error) {

@@ -160,7 +160,7 @@ func rexSessionOf(seat *mission.Seat) (string, error) {
 }
 
 func rexSessionID(label string) string {
-	if ids, e := (rexSeat{}).sessions(); e == nil && ids[label] != "" {
+	if ids, e := rexSessions(); e == nil && ids[label] != "" {
 		return ids[label]
 	}
 	return label

@@ -68,12 +68,12 @@ func markdownSection(t *testing.T, doc, heading string) string {
 const (
 	loopUser     = "ana"
 	loopChannel  = "m/dotfiles/session-progress"
-	loopWorker   = loopUser + "/worker"
-	loopJudge    = loopUser + "/judge"
+	loopWorker   = loopUser + "/trooper-demo-1"
+	loopJudge    = loopUser + "/judge-demo-1"
 	judgeAsk     = "Please name the wait timeout in the README."
 	judgeVerdict = "Verdict: pass."
 	alertChannel = "ops/alerts"
-	alertText    = "@worker urgent: the deploy is down."
+	alertText    = "@trooper-demo-1 urgent: the deploy is down."
 	loopTimeout  = "--timeout 10m"
 )
 

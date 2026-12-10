@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -22,16 +23,35 @@ func openApp(t *testing.T, vault string) (*App, error) {
 	return newApp(store, checks.New(), hostCatalog{}, gitworktree.Workspace{}, "mission"), nil
 }
 
-func fixture(t *testing.T) (*App, string) {
+func fixture(t *testing.T, labels ...mission.Labels) (*App, string) {
 	t.Helper()
 	s, e := openApp(t, t.TempDir())
 	must(t, e)
 	_, e = s.addRepo("dotfiles", t.TempDir(), "")
 	must(t, e)
 	m := mission.Mission{Repo: "dotfiles", Slug: "test-mission", Title: "Test mission", Goal: "Preserve execution evidence", Kind: "research", Steps: []mission.Step{{Title: "Inspect", Output: "result.md"}, {Title: "Propose", Output: "proposal.md"}}, Checkpoints: []mission.Checkpoint{{ID: "C01", After: "S01", Kind: "human", Question: "Proceed?"}}}
+	if len(labels) > 0 {
+		m.Labels = labels[0]
+	}
 	r, e := s.create(m)
 	must(t, e)
 	return s, r.Handle
+}
+
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, e := os.Pipe()
+	must(t, e)
+	defer r.Close()
+	saved := os.Stdout
+	os.Stdout = w
+	defer func() { os.Stdout = saved }()
+	read := make(chan string, 1)
+	go func() { b, _ := io.ReadAll(r); read <- string(b) }()
+	fn()
+	must(t, w.Close())
+	os.Stdout = saved
+	return <-read
 }
 
 func must(t *testing.T, e error) {
@@ -39,33 +59,6 @@ func must(t *testing.T, e error) {
 	if e != nil {
 		t.Fatal(e)
 	}
-}
-
-func deskOn(t *testing.T, s *App, handle string) *desk {
-	t.Helper()
-	m := newDesk(s)
-	m.refresh()
-	selectHandle(t, m, handle)
-	return m
-}
-
-func selectHandle(t *testing.T, m *desk, handle string) {
-	t.Helper()
-	r, e := m.store.load(handle)
-	must(t, e)
-	for i, f := range deskFilters {
-		if !f.Match(r) {
-			continue
-		}
-		m.setFilter(i)
-		for j, v := range m.view {
-			if v.Handle == handle {
-				m.selected = j
-				return
-			}
-		}
-	}
-	t.Fatalf("no filter holds %s (status %s)", handle, r.State.Status)
 }
 
 func wantCode(t *testing.T, e error, code string) {

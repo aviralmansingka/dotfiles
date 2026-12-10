@@ -1,45 +1,25 @@
 local terminal = "com.superlogical.terminal.shell"
 
-local function plan(handle)
-  local r, err = rex.exec({ "mission", "plan", handle, "--mux", "rex", "--json" })
+local function mission(args)
+  local r, err = rex.exec(args)
   if r == nil then error(err, 0) end
   local envelope = rex.json.decode(r.stdout)
   if envelope == nil then error(r.stderr ~= "" and r.stderr or r.stdout, 0) end
-  if envelope.ok ~= true then
-    local e = envelope.error
-    error(e and e.message or "mission plan failed", 0)
-  end
+  if envelope.ok ~= true then error(envelope.error and envelope.error.message or "mission command failed", 0) end
   return envelope.data
-end
-
-local function seat(handle)
-  local p = plan(handle)
-  local list, err = rex.call("session.list", {})
-  if list == nil then error(err, 0) end
-  local session_id
-  for _, s in ipairs(list.sessions or {}) do
-    if s.label == p.session then session_id = s.session_id end
-  end
-  if session_id == nil then error(("no session labeled %q"):format(p.session), 0) end
-  local view, verr = rex.session.view{ session_id = session_id }
-  if view == nil then error(verr, 0) end
-  for _, w in ipairs(view.windows or {}) do
-    if w.label == p.captain_window then return session_id, w.window_id end
-  end
-  error(("no window labeled %q in session %q"):format(p.captain_window, p.session), 0)
 end
 
 rex.action{
   name = "mission_sitrep",
   title = "Situation Report",
-  description = "Open the mission desk in a window of its own.",
+  description = "Open Holotable in a window of its own.",
   category = "Missions",
-  run = function(ctx, args)
+  run = function()
     local w, err = rex.session.new_window{
       window_label = "Situation Report",
       layout = rex.layout.block{
         flavor = terminal,
-        options = { command = { "mission", "ui" } },
+        options = { command = { "mission", "holotable" } },
       },
     }
     if w == nil then error(err, 0) end
@@ -54,40 +34,41 @@ rex.action{
   category = "Missions",
   args = { handle = "string" },
   run = function(ctx, args)
-    local session_id, window_id = seat(args.handle)
-    local r, err = rex.session.focus_window{ session_id = session_id, window_id = window_id }
+    local record = mission({ "mission", "steps", args.handle, "--record", "--json" })
+    local sortie = (record.state.sorties or {})[record.state.sortie]
+    local seat = sortie and sortie.seat
+    if seat == nil or seat.mux ~= "rex" then error("No recorded Rex captain seat", 0) end
+    local r, err = rex.call("session.focus_block", { session_id = seat.session, block_id = seat.block })
     if r == nil then error(err, 0) end
-    return { handle = args.handle, session_id = session_id, window_id = window_id }
+    return { handle = args.handle, block_id = seat.block }
   end,
 }
 
 rex.action{
   name = "mission_standdown",
   title = "Stand Down",
-  description = "Close the captain window of one mission, ending its seat.",
+  description = "Stop a mission and preserve its sessions and claims.",
   category = "Missions",
   args = { handle = "string" },
   run = function(ctx, args)
-    local session_id, window_id = seat(args.handle)
-    local r, err = rex.session.close_window{ session_id = session_id, window_id = window_id }
-    if r == nil then error(err, 0) end
-    return { handle = args.handle, session_id = session_id, window_id = window_id }
+    local record = mission({ "mission", "stop", args.handle, "--json" })
+    return { handle = args.handle, status = record.state.status }
   end,
 }
 
 local picker = [[
-line=$(mission ready --json | jq -r '.data[] | [.handle, .title, .step.id] | @tsv' |
-  fzf --header DEPLOYMENT --delimiter '\t' --with-nth 2,3 --preview 'mission show {1}' --preview-window 'down,60%') || exit 0
+line=$(mission list --json | jq -r '.data[] | select(.state.status == "ready") | [.handle, .mission.title] | @tsv' |
+  fzf --header 'START MISSION' --delimiter '\t' --with-nth 2 --preview 'mission steps {1}' --preview-window 'down,60%') || exit 0
 [ -n "$line" ] || exit 0
-exec mission deploy "$(printf '%s' "$line" | cut -f1)" --mux rex
+exec mission start "$(printf '%s' "$line" | cut -f1)"
 ]]
 
 rex.action{
-  name = "mission_deploy_pick",
-  title = "Deploy a Mission",
-  description = "Pick a ready mission and seat it in the army.",
+  name = "mission_start_pick",
+  title = "Start a Mission",
+  description = "Pick a ready mission and start its captain in this Rex session.",
   category = "Missions",
-  run = function(ctx, args)
+  run = function()
     local layer, err = rex.session.new_layer{
       bounds = { 0.12, 0.12, 0.76, 0.66 },
       focus = true,

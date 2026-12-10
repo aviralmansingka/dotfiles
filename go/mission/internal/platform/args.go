@@ -13,10 +13,8 @@ type Args struct {
 
 func ParseArgs(argv []string) (Args, error) {
 	a := Args{Flags: map[string][]string{}}
-	booleans := map[string]bool{"json": true, "stdin": true, "color": true, "no-color": true, "help": true, "reset": true}
+	booleans := map[string]bool{"json": true, "stdin": true, "color": true, "no-color": true, "help": true}
 	booleans["quiescent"] = true
-	booleans["release"] = true
-	booleans["ack"] = true
 	booleans["force"] = true
 	booleans["list"] = true
 	booleans["take"] = true
@@ -25,6 +23,7 @@ func ParseArgs(argv []string) (Args, error) {
 	booleans["here"] = true
 	booleans["go"] = true
 	booleans["record"] = true
+	booleans["resume"] = true
 	values := map[string]bool{"vault": true, "checkout": true, "remote": true, "step": true, "id": true, "kind": true, "repo": true, "agent": true, "session-id": true, "session-file": true, "cwd": true, "attempt": true, "event-id": true, "tool": true, "message": true, "note": true, "actor": true, "revision": true, "view": true, "width": true, "height": true, "model": true, "pane": true, "workspace": true, "filter": true}
 	values["handle"] = true
 	values["file"] = true
@@ -36,7 +35,7 @@ func ParseArgs(argv []string) (Args, error) {
 	for _, k := range []string{"instructions", "acceptance", "checks", "output"} {
 		values[k] = true
 	}
-	for _, k := range []string{"base", "root", "status", "summary", "next", "blocker", "evidence", "launch-id", "mux"} {
+	for _, k := range []string{"base", "root", "status", "summary", "next", "blocker", "evidence"} {
 		values[k] = true
 	}
 	for i := 0; i < len(argv); i++ {
@@ -92,6 +91,12 @@ func (a Args) At(i int) string {
 
 func BusOption(verb, key string) (value, isSwitch bool) {
 	switch verb {
+	case "complete", "fail":
+		return key == "brief", false
+	case "reopen":
+		return key == "from", false
+	case "captain":
+		return key == "sortie", false
 	case "post", "reply":
 		return key == "file" || key == "label" || key == "idempotency-key", false
 	case "read":

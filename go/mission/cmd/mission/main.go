@@ -16,79 +16,53 @@ import (
 
 const help = `mission — work that survives the agent
 
-A STEP is S01, or REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SLUG).
+General:
+  mission list [--json]                    Unfinished missions, then finished in the last day
+  mission define REPO/SLUG --file brief.md  Edit unmerged steps; merged and running steps are frozen
+  mission accept REPO/SLUG [C02] --note TEXT
+      Accept checked evidence without rerunning checks; omit the id only when one waits
+  mission start REPO/SLUG                 Seat the captain for sortie 1 of a ready mission
+  mission stop REPO/SLUG [--note TEXT]    Stop the crew; claims and session ids are kept
+  mission resume REPO/SLUG                Restart the stopped captain and runs in the same sortie
+  mission reopen REPO/SLUG [--from scratch]
+      Next sortie of a failed or canceled mission with fresh attempts; scratch cuts a new branch
+  mission cancel REPO/SLUG --note TEXT     Release claims and cancel; succeeded is unchanged
+  mission retry STEP --note TEXT          Start a fresh attempt from the recorded step base
 
-  mission steps [REPO[/SLUG]] [--state ready|running|failed|passed|live|stale|unknown]
-      Every step with its state, claim (live, stale for how long, unknown,
-      released), holder, harness, last checks, and next_command
-  mission steps [REPO/SLUG] --record       The full record instead: one mission
-      with its context and driver lines, or every mission
-  mission create REPO/SLUG --file brief.md [--reset]
-      Make the mission, or edit its steps, checks, and checkpoints. A step that
-      already ran changes only with --reset; a hand edit to mission.md is refused
+Crew:
+  mission steps [REPO[/SLUG]] [--state S]   Step board; --record returns the ledger
   mission claim STEP [--agent NAME] [--take]
-      A claim never expires: live while its run heartbeats (or its pid lives on
-      this host), stale once the beats stop, unknown when it never beat,
-      released after complete, fail, or release. A live claim is refused
-      naming its holder; a stale one is taken over and recorded on the old
-      run; an unknown one needs --take. A run that lost its claim gets
-      claim_lost and must stop. The first claim of an implementation mission
-      makes its worktree on mission/<slug>, adopting that branch if it exists
   mission release STEP [--note TEXT]
-  mission complete STEP [--evidence REF]... [--note TEXT] [--cwd DIR]
-      Run the step's declared checks; complete only if every required one
-      passes. A failure is logged on the run and the claim is kept. Without a
-      claim this is the owner's direct path. A check written advisory:<check>
-      records its verdict but never blocks; a missing cmd: tool is inconclusive
-  mission fail STEP --note TEXT
-  mission reopen STEP                      A failed step becomes ready again
-  mission review STEP accept|revise --note TEXT
-      Decide the checkpoint after STEP. The decision is bound to the evidence
-      hash; changed evidence reopens the review for a fresh look
-  mission cancel REPO/SLUG --note TEXT     Release any claim and retire the mission
-  mission open STEP [RUN] [--go]
-      Focus the run's live rex block; else open a rex window in its cwd titled
-      <slug> <step> <actor> showing the resume command (--go runs it); a run
-      that cannot resume opens its transcript; a run on another machine prints
-      the command to run there. Never claims
-  mission run STEP --harness claude|codex|pi|agy [--headless] [--fresh] [--take]
-      Claim the step, write brief.md, and start the harness with the briefing
-      as its first message: in a new rex window in the worktree when run inside
-      rex, else here. The run heartbeats while the harness lives and releases
-      the claim when it exits without completing. A step whose last run used
-      the same harness resumes that session; --fresh or another harness starts
-      over with a Previous runs section in the briefing
+  mission complete STEP --brief FILE [--evidence REF]... [--note TEXT] [--cwd DIR]
+      Run every declared check; required failures keep the claim; advisory: checks never block
+  mission fail STEP --brief FILE [--note TEXT]
+  mission open STEP [RUN] [--go]           Focus a run or show its resume command
+  mission run STEP [--harness H] [--model M] [--headless] [--fresh] [--take]
+      Without --harness the step's labels name the harness and model
   mission run STEP [--agent NAME] -- COMMAND ARGS...
-      Any command, which reads $MISSION_BRIEF; completes on a clean exit
-  mission attach REPO/SLUG [STEP] --harness H --session-id ID
-      [--session-file PATH] [--pid PID]   Register a session started outside
-      run (or name the session of $MISSION_RUN); inside rex the seat is read
-      from the environment
-  mission heartbeat [REPO/SLUG]            Beat for $MISSION_RUN
+  mission attach REPO/SLUG [STEP] --harness H --session-id ID [--session-file PATH] [--pid PID]
+  mission heartbeat [REPO/SLUG]           Beat for $MISSION_RUN
   mission progress REPO/SLUG --status working --summary TEXT --event-id ID
       [--actor TROOPER] [--next TEXT] [--blocker TEXT] [--evidence PATH]
-  mission verify [REPO/SLUG]               Run checks for $MISSION_RUN
-  mission checks                           List registered check presets
-  mission repo add dotfiles --checkout ~/dotfiles
-  mission workspace REPO/SLUG [--base main] [--root PATH | --cwd EXISTING_WORKTREE]
-  mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE
-      --workspace ID --pane ID             The Pi extension's attach
+  mission verify [REPO/SLUG]              Run checks for $MISSION_RUN
   mission ask REPO/SLUG --text TEXT [--step S02] [--kind decision]
   mission ask --list REPO/SLUG
-  mission plan | deploy REPO/SLUG [--mux rex]
-  mission launch REPO/SLUG [--ack | --release --launch-id ID]
-  mission ui                               Optional human mission desk
-  mission render --view overview|attempts|activity|steps [--handle REPO/SLUG]
+A STEP is S01, REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SLUG).
+
+Setup and demo:
+  mission checks                         List registered check presets
+  mission repo add dotfiles --checkout ~/dotfiles
+  mission workspace REPO/SLUG [--base main] [--root PATH | --cwd EXISTING_WORKTREE]
+  mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE --workspace ID --pane ID
   mission demo --vault ./demo-vault        Seed isolated, simulated records
 
 ` + busHelp + `
 ` + holotableHelp + `
 Global: --vault PATH (default $MISSION_VAULT or ~/vault), --json, --as PROFILE
 Data commands print one readable line per result in a terminal and one JSON
-envelope (with next_command) otherwise. No command specified: list missions.
+envelope (with next_command) otherwise. No command specified: help.
+list prints plain lines unless --json is given.
 --json guarantees JSON on stdout, even in a terminal, and disables prompts.
-With --json, ui/render return the underlying mission records (use --handle
-to select one). Human terminal rendering requires ui/render without --json.
 Hook context: MISSION_HANDLE, MISSION_RUN, MISSION_VAULT.
 The run wrapper supplies these plus MISSION_ARTIFACT, MISSION_BRIEF, MISSION_STEP.
 Use --kind implementation for writers; run requires an existing linked worktree.
@@ -112,7 +86,7 @@ func emitTo(w io.Writer, v any, e error, human bool) int {
 		}
 		code = 1
 		switch key {
-		case "usage", "invalid_handle", "not_found", "invalid_mission", "invalid_slug":
+		case "usage", "invalid_handle", "not_found", "invalid_mission", "invalid_slug", "unknown_actor":
 			code = 2
 		case "busy", "claim_held", "claim_unknown", "checkpoint_pending", "review_pending", "step_blocked", "worktree_busy":
 			code = 3
@@ -138,6 +112,13 @@ func main() { os.Exit(execute(os.Args[1:])) }
 
 func execute(argv []string) int {
 	a, e := platform.ParseArgs(argv)
+	humanOutput = !a.Has("json") && (platform.Terminal() || a.At(0) == "list")
+	if err := authorize(a.At(0), a); err != nil {
+		if isBusCommand(a.At(0)) {
+			return emit(busResponse{"next": "mission help"}, err)
+		}
+		return emit(nil, err)
+	}
 	if isBusCommand(a.At(0)) {
 		return cmdBus(a, e)
 	}
@@ -145,25 +126,19 @@ func execute(argv []string) int {
 		// The chat TUI also reads only the bus store, never the vault.
 		return cmdHolotable(a, e)
 	}
+	cmd := a.At(0)
+	if err := removedCommand(cmd); err != nil {
+		return emit(nil, err)
+	}
 	if e != nil {
 		return emit(nil, e)
 	}
-	cmd := a.At(0)
-	if cmd == "help" || a.Has("help") {
+	if cmd == "" || cmd == "help" || a.Has("help") {
 		if a.Has("json") {
-			return emit(map[string]string{"usage": help, "output": "json", "default_command": "steps"}, nil)
+			return emit(map[string]string{"usage": help, "output": "json", "default_command": "help"}, nil)
 		}
 		fmt.Print(help)
 		return 0
-	}
-	humanOutput = !a.Has("json") && platform.Terminal()
-	if cmd == "" {
-		cmd = "steps"
-	}
-	if a.Has("json") && (cmd == "ui" || cmd == "render") {
-		a.Pos = []string{"steps", a.Get("handle")}
-		a.Flags["record"] = []string{"true"}
-		cmd = "steps"
 	}
 	vault := platform.Fallback(a.Get("vault"), platform.Fallback(os.Getenv("MISSION_VAULT"), "~/vault"))
 	if cmd == "demo" && !a.Has("vault") {
@@ -174,12 +149,6 @@ func execute(argv []string) int {
 		return emit(nil, e)
 	}
 	s := newApp(store, checks.New(), hostCatalog{}, gitworktree.Workspace{}, writeVerb(cmd, a))
-	switch cmd {
-	case "ui":
-		return cmdUI(a, s)
-	case "render":
-		return cmdRender(a, s)
-	}
 	v, e := dispatch(cmd, a, s)
 	return emit(v, e)
 }
@@ -199,18 +168,45 @@ func writeVerb(cmd string, a platform.Args) string {
 	return "mission " + cmd
 }
 
-func dispatch(cmd string, a platform.Args, s *App) (any, error) {
+func removedCommand(cmd string) error {
 	switch cmd {
+	case "create":
+		return mission.Problem("usage", "create was removed; use mission define REPO/SLUG --file brief.md")
+	case "plan", "deploy", "launch":
+		return mission.Problem("usage", "%s was removed; use mission start REPO/SLUG", cmd)
+	}
+	return nil
+}
+
+func dispatch(cmd string, a platform.Args, s *App) (any, error) {
+	if e := authorize(cmd, a); e != nil {
+		return nil, e
+	}
+	switch cmd {
+	case "list":
+		return s.missionList()
+	case "define":
+		return cmdDefine(a, s)
+	case "accept":
+		return cmdAccept(a, s)
 	case "repo":
 		return cmdRepo(a, s)
 	case "checks":
 		return cmdChecks(a, s)
 	case "steps":
 		return cmdBoard(a, s)
-	case "create":
-		return cmdCreate(a, s)
 	case "reopen":
 		return cmdReopen(a, s)
+	case "retry":
+		return cmdRetry(a, s)
+	case "start":
+		return cmdStart(a, s)
+	case "stop":
+		return cmdStop(a, s)
+	case "resume":
+		return cmdResume(a, s)
+	case "captain":
+		return cmdCaptain(a, s)
 	case "open":
 		return cmdOpen(a, s)
 	case "cancel":
@@ -223,12 +219,6 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 		return cmdWorkspace(a, s)
 	case "attach":
 		return cmdAttach(a, s)
-	case "plan":
-		return cmdPlan(a, s)
-	case "deploy":
-		return cmdDeploy(a, s)
-	case "launch":
-		return cmdLaunch(a, s)
 	case "progress":
 		return cmdProgress(a, s)
 	case "hook":
@@ -243,12 +233,13 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 		return cmdHeartbeat(a, s)
 	case "ask":
 		return cmdAsk(a, s)
-	case "review":
-		return cmdReviewStep(a, s)
 	case "run":
 		return cmdRun(a, s)
 	case "demo":
 		return seedDemo(s)
+	}
+	if e := removedCommand(cmd); e != nil {
+		return nil, e
 	}
 	return nil, mission.Problem("usage", "unknown command %q; run mission help", cmd)
 }

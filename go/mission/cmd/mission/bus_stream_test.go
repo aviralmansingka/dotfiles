@@ -20,7 +20,13 @@ const helperArgv = "MISSION_TEST_HELPER_ARGV"
 const cliMode = "MISSION_TEST_AS_CLI"
 
 func TestMain(m *testing.M) {
+	if os.Getenv(fakeRexMode) == "1" {
+		os.Exit(fakeRexClient(os.Args[1:]))
+	}
 	if os.Getenv(cliMode) == "1" {
+		if d, err := time.ParseDuration(os.Getenv(testBeat)); err == nil {
+			beatInterval = d
+		}
 		os.Exit(execute(os.Args[1:]))
 	}
 	if raw := os.Getenv(helperArgv); raw != "" {
@@ -30,17 +36,15 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(execute(argv))
 	}
-	if os.Getenv("MISSION_BUS") == "" {
-		dir, err := os.MkdirTemp("", "mission-bus-")
-		if err != nil {
-			panic(err)
-		}
-		os.Setenv("MISSION_BUS", filepath.Join(dir, "bus.db"))
-		code := m.Run()
-		os.RemoveAll(dir)
-		os.Exit(code)
+	dir, err := os.MkdirTemp("", "mission-bus-")
+	if err != nil {
+		panic(err)
 	}
-	os.Exit(m.Run())
+	os.Setenv("MISSION_BUS", filepath.Join(dir, "bus.db"))
+	os.Setenv("MISSION_ACTOR", "")
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
 }
 
 func missionProcess(t *testing.T, user string, argv ...string) (*exec.Cmd, io.ReadCloser) {
@@ -114,22 +118,22 @@ func idStr(id int64) string { return strconv.FormatInt(id, 10) }
 
 func TestBusWaitWakesOnPostFromAnotherProcess(t *testing.T) {
 	newBus(t)
-	busOK(t, "ana", "--as", "captain", "post", "m/demo/plan", "before the wait")
-	cmd, stdout := missionProcess(t, "ana", "--as", "worker", "wait", "m/demo/plan", "--timeout", "20s")
+	busOK(t, "ana", "--as", "captain-demo", "post", "m/demo/plan", "before the wait")
+	cmd, stdout := missionProcess(t, "ana", "--as", "trooper-demo-1", "wait", "m/demo/plan", "--timeout", "20s")
 	done := make(chan []byte, 1)
 	go func() {
 		b, _ := io.ReadAll(stdout)
 		done <- b
 	}()
 	time.Sleep(700 * time.Millisecond)
-	busOK(t, "ana", "--as", "captain", "post", "m/demo/other", "elsewhere")
+	busOK(t, "ana", "--as", "captain-demo", "post", "m/demo/other", "elsewhere")
 	select {
 	case b := <-done:
 		t.Fatalf("wait ended on a non-matching post: %s", b)
 	case <-time.After(300 * time.Millisecond):
 	}
 	posted := time.Now()
-	m := busOK(t, "ana", "--as", "captain", "post", "m/demo/plan", "wake up").Data.Message
+	m := busOK(t, "ana", "--as", "captain-demo", "post", "m/demo/plan", "wake up").Data.Message
 	var out []byte
 	select {
 	case out = <-done:
@@ -146,7 +150,7 @@ func TestBusWaitWakesOnPostFromAnotherProcess(t *testing.T) {
 	if err := json.Unmarshal(out, &env); err != nil || !env.OK {
 		t.Fatalf("wait output: %v\n%s", err, out)
 	}
-	want := "mission --as 'worker' wait 'm/demo/plan' --after " + idStr(m.ID) + " --timeout '20s'"
+	want := "mission --as 'trooper-demo-1' wait 'm/demo/plan' --after " + idStr(m.ID) + " --timeout '20s'"
 	if env.Data.Message.ID != m.ID || env.Data.Message.Text != "wake up" || env.Data.Next != want {
 		t.Fatalf("wait = %+v, next %q", env.Data.Message, env.Data.Next)
 	}
@@ -155,7 +159,7 @@ func TestBusWaitWakesOnPostFromAnotherProcess(t *testing.T) {
 	if env, code := busCode(t, "ana", argv...); code != 1 || env.Error.Code != "timeout" {
 		t.Fatalf("next wait did not skip the message: exit %d %+v", code, env)
 	}
-	later := busOK(t, "ana", "--as", "captain", "post", "m/demo/plan", "after").Data.Message
+	later := busOK(t, "ana", "--as", "captain-demo", "post", "m/demo/plan", "after").Data.Message
 	if got := streamOK(t, "ana", argv...).Data.Message.ID; got != later.ID {
 		t.Fatalf("next wait = %d, want %d", got, later.ID)
 	}
@@ -163,7 +167,7 @@ func TestBusWaitWakesOnPostFromAnotherProcess(t *testing.T) {
 
 func TestBusWaitTimeoutExitsOne(t *testing.T) {
 	newBus(t)
-	m := busOK(t, "ana", "post", "c", "old").Data.Message
+	m := busOK(t, "ana", "--as", "captain-demo", "post", "c", "old").Data.Message
 	start := time.Now()
 	env, code := busCode(t, "ana", "wait", "c", "--timeout", "150ms")
 	if code != 1 || env.OK || env.Error.Code != "timeout" {
@@ -213,52 +217,52 @@ func TestBusInboxReasonsAndFollows(t *testing.T) {
 			}
 		}
 	}
-	for _, as := range []string{"captain", "worker", "judge", "scout"} {
+	for _, as := range []string{"captain-demo", "trooper-demo-1", "judge-demo-1", "scout-demo-1"} {
 		busOK(t, "ana", "--as", as, "post", "lobby", as+" online")
 	}
-	if f := streamOK(t, "ana", "--as", "scout", "inbox", "follow", "m/plan"); f.Data.Next != "mission --as 'scout' inbox follows" {
+	if f := streamOK(t, "ana", "--as", "scout-demo-1", "inbox", "follow", "m/plan"); f.Data.Next != "mission --as 'scout-demo-1' inbox follows" {
 		t.Fatalf("follow next = %q", f.Data.Next)
 	}
-	root := busOK(t, "ana", "--as", "captain", "post", "m/plan", "kickoff @worker").Data.Message
-	streamOK(t, "ana", "--as", "judge", "inbox", "follow", idStr(root.ID))
-	reply := busOK(t, "ana", "--as", "worker", "reply", idStr(root.ID), "on it").Data.Message
-	ping := busOK(t, "ana", "--as", "worker", "reply", idStr(root.ID), "@judge please check").Data.Message
+	root := busOK(t, "ana", "--as", "captain-demo", "post", "m/plan", "kickoff @trooper-demo-1").Data.Message
+	streamOK(t, "ana", "--as", "judge-demo-1", "inbox", "follow", idStr(root.ID))
+	reply := busOK(t, "ana", "--as", "trooper-demo-1", "reply", idStr(root.ID), "on it").Data.Message
+	ping := busOK(t, "ana", "--as", "trooper-demo-1", "reply", idStr(root.ID), "@judge-demo-1 please check").Data.Message
 
-	same("worker", reasons("ana", "worker"), map[int64]string{root.ID: bus.ReasonMention})
-	same("captain", reasons("ana", "captain"), map[int64]string{reply.ID: bus.ReasonThread, ping.ID: bus.ReasonThread})
-	same("judge", reasons("ana", "judge"), map[int64]string{reply.ID: bus.ReasonThread, ping.ID: bus.ReasonMention})
-	same("scout", reasons("ana", "scout"), map[int64]string{
+	same("worker", reasons("ana", "trooper-demo-1"), map[int64]string{root.ID: bus.ReasonMention})
+	same("captain", reasons("ana", "captain-demo"), map[int64]string{reply.ID: bus.ReasonThread, ping.ID: bus.ReasonThread})
+	same("judge", reasons("ana", "judge-demo-1"), map[int64]string{reply.ID: bus.ReasonThread, ping.ID: bus.ReasonMention})
+	same("scout", reasons("ana", "scout-demo-1"), map[int64]string{
 		root.ID: bus.ReasonChannel, reply.ID: bus.ReasonChannel, ping.ID: bus.ReasonChannel})
-	same("judge --reason thread", reasons("ana", "judge", "--reason", "thread"), map[int64]string{reply.ID: bus.ReasonThread})
-	same("scout --after --limit", reasons("ana", "scout", "--after", idStr(root.ID), "--limit", "1"),
+	same("judge --reason thread", reasons("ana", "judge-demo-1", "--reason", "thread"), map[int64]string{reply.ID: bus.ReasonThread})
+	same("scout --after --limit", reasons("ana", "scout-demo-1", "--after", idStr(root.ID), "--limit", "1"),
 		map[int64]string{reply.ID: bus.ReasonChannel})
-	page := streamOK(t, "ana", "--as", "scout", "inbox", "--unread", "--limit", "1")
-	if page.Data.Next != "mission --as 'scout' inbox --unread --limit '1' --after "+idStr(root.ID) {
+	page := streamOK(t, "ana", "--as", "scout-demo-1", "inbox", "--unread", "--limit", "1")
+	if page.Data.Next != "mission --as 'scout-demo-1' inbox --unread --limit '1' --after "+idStr(root.ID) {
 		t.Fatalf("inbox next = %q", page.Data.Next)
 	}
 
-	follows := streamOK(t, "ana", "--as", "judge", "inbox", "follows").Data.Follows
+	follows := streamOK(t, "ana", "--as", "judge-demo-1", "inbox", "follows").Data.Follows
 	if len(follows) != 2 || follows[0].Thread >= root.ID || follows[1].Thread != root.ID {
 		t.Fatalf("judge follows = %+v", follows)
 	}
-	streamOK(t, "ana", "--as", "scout", "inbox", "unfollow", "m/plan")
-	quiet := busOK(t, "ana", "--as", "captain", "post", "m/plan", "quiet").Data.Message
-	if got := reasons("ana", "scout"); got[quiet.ID] != "" {
+	streamOK(t, "ana", "--as", "scout-demo-1", "inbox", "unfollow", "m/plan")
+	quiet := busOK(t, "ana", "--as", "captain-demo", "post", "m/plan", "quiet").Data.Message
+	if got := reasons("ana", "scout-demo-1"); got[quiet.ID] != "" {
 		t.Fatalf("unfollowed channel still delivered: %v", got)
 	}
 
-	empty := streamOK(t, "ana", "--as", "scout", "inbox", "--after", idStr(quiet.ID), "--wait", "100ms")
+	empty := streamOK(t, "ana", "--as", "scout-demo-1", "inbox", "--after", idStr(quiet.ID), "--wait", "100ms")
 	if !empty.Data.TimedOut || len(empty.Data.Entries) != 0 {
 		t.Fatalf("empty inbox wait = %+v", empty.Data)
 	}
-	_, stdout := missionProcess(t, "ana", "--as", "worker", "inbox", "--unread", "--after", idStr(quiet.ID), "--wait", "20s")
+	_, stdout := missionProcess(t, "ana", "--as", "trooper-demo-1", "inbox", "--unread", "--after", idStr(quiet.ID), "--wait", "20s")
 	done := make(chan []byte, 1)
 	go func() {
 		b, _ := io.ReadAll(stdout)
 		done <- b
 	}()
 	time.Sleep(500 * time.Millisecond)
-	again := busOK(t, "ana", "--as", "judge", "post", "lobby", "@worker ping").Data.Message
+	again := busOK(t, "ana", "--as", "judge-demo-1", "post", "lobby", "@trooper-demo-1 ping").Data.Message
 	select {
 	case b := <-done:
 		var env streamEnvelope
@@ -289,15 +293,15 @@ func TestBusInboxReasonsAndFollows(t *testing.T) {
 
 func TestBusInboxMark(t *testing.T) {
 	newBus(t)
-	busOK(t, "ana", "--as", "judge", "post", "c", "judge online")
+	busOK(t, "ana", "--as", "judge-demo-1", "post", "c", "judge online")
 	var ids []int64
 	for i := range 4 {
-		ids = append(ids, busOK(t, "ana", "post", "c", "@judge hi "+idStr(int64(i))).Data.Message.ID)
+		ids = append(ids, busOK(t, "ana", "--as", "captain-demo", "post", "c", "@judge-demo-1 hi "+idStr(int64(i))).Data.Message.ID)
 	}
 	unread := func() []int64 {
 		t.Helper()
 		var got []int64
-		for _, e := range streamOK(t, "ana", "--as", "judge", "inbox", "--unread").Data.Entries {
+		for _, e := range streamOK(t, "ana", "--as", "judge-demo-1", "inbox", "--unread").Data.Entries {
 			got = append(got, e.Message.ID)
 		}
 		return got
@@ -305,30 +309,30 @@ func TestBusInboxMark(t *testing.T) {
 	if got := unread(); len(got) != 4 {
 		t.Fatalf("unread = %v", got)
 	}
-	mark := streamOK(t, "ana", "--as", "judge", "inbox", "mark", idStr(ids[1]))
-	if mark.Data.Changed != 1 || mark.Data.Next != "mission --as 'judge' inbox --unread" {
+	mark := streamOK(t, "ana", "--as", "judge-demo-1", "inbox", "mark", idStr(ids[1]))
+	if mark.Data.Changed != 1 || mark.Data.Next != "mission --as 'judge-demo-1' inbox --unread" {
 		t.Fatalf("mark = %+v", mark.Data)
 	}
 	if got := unread(); len(got) != 3 || got[0] != ids[0] || got[1] != ids[2] {
 		t.Fatalf("unread after mark = %v", got)
 	}
-	if again := streamOK(t, "ana", "--as", "judge", "inbox", "mark", idStr(ids[1])); again.Data.Changed != 0 {
+	if again := streamOK(t, "ana", "--as", "judge-demo-1", "inbox", "mark", idStr(ids[1])); again.Data.Changed != 0 {
 		t.Fatalf("repeat mark changed %d", again.Data.Changed)
 	}
-	if un := streamOK(t, "ana", "--as", "judge", "inbox", "mark", idStr(ids[1]), "--unread"); un.Data.Changed != 1 {
+	if un := streamOK(t, "ana", "--as", "judge-demo-1", "inbox", "mark", idStr(ids[1]), "--unread"); un.Data.Changed != 1 {
 		t.Fatalf("mark --unread changed %d", un.Data.Changed)
 	}
 	if got := unread(); len(got) != 4 {
 		t.Fatalf("unread after mark --unread = %v", got)
 	}
-	through := streamOK(t, "ana", "--as", "judge", "inbox", "mark", "--through", idStr(ids[2]))
+	through := streamOK(t, "ana", "--as", "judge-demo-1", "inbox", "mark", "--through", idStr(ids[2]))
 	if through.Data.Changed != 3 {
 		t.Fatalf("mark --through changed %d", through.Data.Changed)
 	}
 	if got := unread(); len(got) != 1 || got[0] != ids[3] {
 		t.Fatalf("unread after --through = %v", got)
 	}
-	all := streamOK(t, "ana", "--as", "judge", "inbox").Data.Entries
+	all := streamOK(t, "ana", "--as", "judge-demo-1", "inbox").Data.Entries
 	if len(all) != 4 || all[0].ReadAt == nil || all[3].ReadAt != nil {
 		t.Fatalf("inbox = %+v", all)
 	}
@@ -340,7 +344,7 @@ func TestBusInboxMark(t *testing.T) {
 		{"inbox", "mark", "1", "--through", "2"},
 		{"inbox", "mark", "1", "--limit", "2"},
 	} {
-		if env, code := busCode(t, "ana", append([]string{"--as", "judge"}, argv...)...); code != 2 || env.Error.Code != "usage" {
+		if env, code := busCode(t, "ana", append([]string{"--as", "judge-demo-1"}, argv...)...); code != 2 || env.Error.Code != "usage" {
 			t.Errorf("mission %v: exit %d %+v", argv, code, env)
 		}
 	}
@@ -350,9 +354,9 @@ func TestBusTailLastThenFollows(t *testing.T) {
 	newBus(t)
 	var posted []int64
 	for i := range 5 {
-		posted = append(posted, busOK(t, "ana", "post", "m/plan", "line "+idStr(int64(i))).Data.Message.ID)
+		posted = append(posted, busOK(t, "ana", "--as", "captain-demo", "post", "m/plan", "line "+idStr(int64(i))).Data.Message.ID)
 	}
-	busOK(t, "ana", "post", "m/other", "not in the tail")
+	busOK(t, "ana", "--as", "captain-demo", "post", "m/other", "not in the tail")
 	lines := func(stdout io.Reader) <-chan string {
 		ch := make(chan string, 16)
 		go func() {
@@ -392,20 +396,20 @@ func TestBusTailLastThenFollows(t *testing.T) {
 			t.Fatalf("tail --last line = %d, want %d", m.ID, want)
 		}
 	}
-	busOK(t, "ana", "post", "m/other", "still not in the tail")
-	live := busOK(t, "ana", "--as", "worker", "post", "m/plan", "live").Data.Message
-	if m := decode(next(ch)); m.ID != live.ID || m.Author != "ana/worker" || m.Text != "live" {
+	busOK(t, "ana", "--as", "captain-demo", "post", "m/other", "still not in the tail")
+	live := busOK(t, "ana", "--as", "trooper-demo-1", "post", "m/plan", "live").Data.Message
+	if m := decode(next(ch)); m.ID != live.ID || m.Author != "ana/trooper-demo-1" || m.Text != "live" {
 		t.Fatalf("live tail line = %+v", m)
 	}
 
-	_, text := missionProcess(t, "ana", "tail", "--by", "ana/worker", "--last", "5")
+	_, text := missionProcess(t, "ana", "tail", "--by", "ana/trooper-demo-1", "--last", "5")
 	tch := lines(text)
-	if l := next(tch); !strings.HasPrefix(l, "#"+idStr(live.ID)+" m/plan ") || !strings.HasSuffix(l, " ana/worker: live") {
+	if l := next(tch); !strings.HasPrefix(l, "#"+idStr(live.ID)+" m/plan ") || !strings.HasSuffix(l, " ana/trooper-demo-1: live") {
 		t.Fatalf("text tail line = %q", l)
 	}
-	reply := busOK(t, "ana", "--as", "worker", "reply", idStr(posted[0]), "two\nlines", "--label", "k=v").Data.Message
+	reply := busOK(t, "ana", "--as", "trooper-demo-1", "reply", idStr(posted[0]), "two\nlines", "--label", "k=v").Data.Message
 	want := "#" + idStr(reply.ID) + " m/plan re #" + idStr(posted[0]) + " "
-	if l := next(tch); !strings.HasPrefix(l, want) || !strings.HasSuffix(l, " ana/worker [k=v]: two") {
+	if l := next(tch); !strings.HasPrefix(l, want) || !strings.HasSuffix(l, " ana/trooper-demo-1 [k=v]: two") {
 		t.Fatalf("text reply line = %q", l)
 	}
 	if l := next(tch); l != "    lines" {

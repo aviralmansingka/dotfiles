@@ -55,7 +55,7 @@ func TestCheckpointBlocksAndBindsEvidence(t *testing.T) {
 	result(t, s, c, "Original result\n")
 	r, e = s.checkpoint(h, "C01", "accept", "Reviewed artifact", "aviral", r.State.Revision)
 	must(t, e)
-	if r.State.Status != "ready" || len(r.State.Decisions) != 1 {
+	if r.State.Status != "running" || len(r.State.Decisions) != 1 {
 		t.Fatal("decision not recorded")
 	}
 	next, e := s.claim(h, "", runSpec{Actor: "worker"})
@@ -66,7 +66,7 @@ func TestCheckpointBlocksAndBindsEvidence(t *testing.T) {
 	result(t, s, next, "Final result")
 	r, e = s.finish(h, next.Attempt.ID, false, "")
 	must(t, e)
-	if r.State.Status != "done" {
+	if r.State.Status != "succeeded" {
 		t.Fatal(r.State.Status)
 	}
 }
@@ -123,7 +123,7 @@ func TestShutdownPreservesTranscriptAndKeepsTheClaim(t *testing.T) {
 
 func TestRunWrapperSuccessAndMissingArtifact(t *testing.T) {
 	s, h := fixture(t)
-	r, e := runAgent(s, h, "worker", "", []string{"/bin/sh", "-c", `printf 'actual process output\n'; printf 'evidence\n' > "$MISSION_ARTIFACT"`})
+	r, e := runAgent(s, h, "worker", "", []string{"/bin/sh", "-c", `printf 'actual process output\n'; printf '%s' ` + shellQuote(successBrief) + ` > "$MISSION_ARTIFACT"`})
 	must(t, e)
 	a := r.State.Attempts[0]
 	if !a.ProcessExited || a.PID == 0 || a.Status != "succeeded" || r.State.Pending != "C01" {
@@ -239,17 +239,30 @@ func TestWriterRequiresLinkedWorktree(t *testing.T) {
 
 func TestFailEndsTheRunAndCannotBeUpgraded(t *testing.T) {
 	s, h := fixture(t)
-	c, e := s.claim(h, "", runSpec{Actor: "worker"})
-	must(t, e)
-	r, e := s.fail(h, "S01", c.Attempt.ID, "Cannot satisfy the request")
-	must(t, e)
-	if r.State.Active != "" || r.State.Steps["S01"].Status != "failed" || r.State.Status != "failed" {
-		t.Fatalf("fail must end the run and fail the step: %+v", r.State)
+	var c mission.Claim
+	var r mission.Record
+	for n := 1; n <= 3; n++ {
+		var e error
+		c, e = s.claim(h, "", runSpec{Actor: "worker"})
+		must(t, e)
+		r, e = s.fail(h, "S01", c.Attempt.ID, "Cannot satisfy the request", nil)
+		must(t, e)
+		if n < 3 && (r.State.Active != "" || r.State.Steps["S01"].Status != "pending" || r.State.Steps["S01"].Attempts != n || r.State.Status != mission.StatusRunning) {
+			t.Fatalf("a failed attempt with attempts left returns the step: %+v", r.State)
+		}
 	}
-	_, e = s.finish(h, c.Attempt.ID, false, "process exited zero")
+	if r.State.Active != "" || r.State.Steps["S01"].Status != "failed" || r.State.Status != "failed" {
+		t.Fatalf("fail on the last attempt must end the run and fail the step: %+v", r.State)
+	}
+	_, e := s.finish(h, c.Attempt.ID, false, "process exited zero")
 	wantCode(t, e, "claim_lost")
-	_, e = s.retry(h)
-	must(t, e)
+	_, e = s.retryStep(h, "S01", "general", "try again")
+	wantCode(t, e, "attempts_spent")
+	_, e = s.claim(h, "S01", runSpec{Actor: "worker"})
+	wantCode(t, e, "invalid_move")
+	crew := stubCrew(t)
+	general(t, s, "reopen", h)
+	crew.waitCalls(t, "pi", 1)
 	_, e = s.claim(h, "S01", runSpec{Actor: "worker"})
 	must(t, e)
 }

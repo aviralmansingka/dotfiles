@@ -176,14 +176,14 @@ type cappedOutput struct {
 func (b *cappedOutput) Bytes() []byte { return b.buf.Bytes() }
 
 func (b *cappedOutput) Write(p []byte) (int, error) {
+	const limit = 1 << 20
 	n := len(p)
-	remaining := (1 << 20) - b.buf.Len()
-	if remaining > 0 {
-		_, _ = b.buf.Write(p[:min(n, remaining)])
-	}
-	if n > remaining {
+	if drop := b.buf.Len() + n - limit; drop > 0 {
 		b.truncated = true
+		p = p[max(0, drop-b.buf.Len()):]
+		b.buf.Next(drop)
 	}
+	_, _ = b.buf.Write(p)
 	return n, nil
 }
 

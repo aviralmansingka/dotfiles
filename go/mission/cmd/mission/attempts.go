@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"slices"
+	"syscall"
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
@@ -132,11 +135,14 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 		if a, e = runFor(&r, id); e != nil {
 			return r, e
 		}
-		if !s.verified(r, *a) {
+		if !a.Briefing && !s.verified(r, *a) {
 			if r, e = s.verify(h, id); e != nil {
 				return r, e
 			}
 			a, _ = mission.FindAttempt(&r.State, id)
+		}
+		if len(a.Verifications) == 0 {
+			return r, mission.Problem("checks_failed", "no checks ran; the claim is kept")
 		}
 		v := a.Verifications[len(a.Verifications)-1]
 		if !mission.AllPassed(v, attemptDefinition(r, *a)) {
@@ -162,6 +168,14 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 		}
 		_ = s.snapshotTranscript(r, a)
 		if !failed {
+			if managedStep(*r, *a) {
+				if _, e := s.stepTip(*r, *a); e != nil {
+					return e
+				}
+				if e := requireCommitted(*r, a.Cwd); e != nil {
+					return e
+				}
+			}
 			if !s.verified(*r, *a) {
 				return mission.Problem("evidence_changed", "checked input changed; run checks again before completing")
 			}
@@ -185,34 +199,44 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 				return mission.Problem("too_large", "artifact exceeds 16 MiB")
 			}
 			a.ArtifactHash = mission.Digest(b)
+			if !slices.ContainsFunc(r.Mission.Checkpoints, func(cp mission.Checkpoint) bool { return cp.After == a.Step }) {
+				if e := s.mergeStep(*r, *a); e != nil {
+					return e
+				}
+			}
+		} else if a.Briefing {
+			snap := s.subject(*r, *a, attemptDefinition(*r, *a))
+			if a.ArtifactHash == "" || snap.ArtifactHash != a.ArtifactHash {
+				return mission.Problem("evidence_changed", "failure briefing changed during checks; submit it again")
+			}
 		}
 		status := "succeeded"
 		if failed {
 			status = "failed"
 		}
 		s.endRun(r, a, status, note)
-		ss := mission.StepState{Status: "passed", Attempt: a.ID, Evidence: a.Artifact}
 		if failed {
-			ss = mission.StepState{Status: "failed", Attempt: a.ID}
-			r.State.Steps[a.Step] = ss
-			r.State.Status = "failed"
-			return nil
+			return failRun(r, a, note)
 		}
+		ss := r.State.Steps[a.Step]
+		ss.Status, ss.Attempt, ss.Evidence = "passed", a.ID, a.Artifact
 		r.State.Steps[a.Step] = ss
 		for _, cp := range r.Mission.Checkpoints {
 			if cp.After == a.Step {
 				r.State.Checkpoints[cp.ID] = mission.CheckState{Status: "pending", Attempt: a.ID, Evidence: a.Artifact, Hash: a.ArtifactHash}
 				r.State.Pending = cp.ID
 				r.State.Status = "waiting"
-				if cp.After == r.Mission.Steps[len(r.Mission.Steps)-1].ID {
-					r.State.Status = "review"
-				}
 				return nil
 			}
 		}
-		if _, e := mission.NextStep(r.Mission, r.State); e != nil {
+		if next, e := mission.NextStep(r.Mission, r.State); e == nil {
+			r.State.Current = next.ID
+		} else {
 			if de, ok := e.(*mission.DomainError); ok && de.Code == "complete" {
-				r.State.Status = "done"
+				r.State.Status, r.State.ClosedAt, r.State.Current = mission.StatusSucceeded, mission.Now(), ""
+				if n := len(r.State.Sorties); n > 0 && r.State.Sorties[n-1].Outcome == "" {
+					r.State.Sorties[n-1].Outcome, r.State.Sorties[n-1].Ended = mission.StatusSucceeded, r.State.ClosedAt
+				}
 			} else {
 				return e
 			}
@@ -221,17 +245,66 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 	})
 }
 
-func (s *App) fail(h, stepID, run, note string) (mission.Record, error) {
+func failRun(r *mission.Record, a *mission.Attempt, note string) error {
+	ss := r.State.Steps[a.Step]
+	ss.Status, ss.Attempt = "running", a.ID
+	r.State.Steps[a.Step] = ss
+	running := *r
+	running.State.Status = mission.StatusRunning
+	captain := captainPrefix + r.Mission.Slug
+	st, e := mission.Transition(running, mission.Move{Event: "fail", Step: a.Step, Note: note, At: mission.Now()}, captain)
+	if e != nil {
+		return e
+	}
+	if st.Status == mission.StatusRetrying && st.Sortie == 0 {
+		st.Status = mission.StatusFailed
+	}
+	if st.Status == mission.StatusFailed {
+		st.ClosedAt = mission.Now()
+	}
+	r.State = st
+	return nil
+}
+
+func (s *App) fail(h, stepID, run, note string, brief *briefing) (mission.Record, error) {
+	if brief != nil {
+		note = platform.Fallback(trimNote(note), brief.sections["cause"])
+	}
 	if note = trimNote(note); note == "" {
-		return mission.Record{}, mission.Problem("usage", "fail needs --note TEXT: the record keeps why the step failed")
+		return mission.Record{}, mission.Problem("usage", "fail needs --brief FILE with a Cause section")
 	}
-	r, e := s.load(h)
+	var id string
+	r, e := s.update(h, func(r *mission.Record) error {
+		if e := requireOpen(*r); e != nil {
+			return e
+		}
+		a, e := heldRun(r, stepID, run)
+		if e != nil {
+			return e
+		}
+		id = a.ID
+		if brief == nil {
+			return mission.ErrNoWrite
+		}
+		a.ArtifactHash = ""
+		return s.writeBriefing(*r, a, brief.text)
+	})
 	if e != nil {
 		return r, e
 	}
-	a, e := heldRun(&r, stepID, run)
-	if e != nil {
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	defer signal.Stop(sigs)
+	if brief != nil {
+		if r, e = s.verify(h, id); e != nil {
+			return r, e
+		}
+	}
+	if r, e = s.finish(h, id, true, note); e != nil || r.State.Status != mission.StatusRetrying {
 		return r, e
 	}
-	return s.finish(h, a.ID, true, note)
+	if _, e = s.nextSortie(h); e != nil {
+		return r, e
+	}
+	return s.load(h)
 }

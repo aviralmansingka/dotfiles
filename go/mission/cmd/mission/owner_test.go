@@ -15,7 +15,7 @@ func TestNeverRunBriefIsRebaselined(t *testing.T) {
 	f := filepath.Join(d, "mission.md")
 	b, e := os.ReadFile(f)
 	must(t, e)
-	must(t, os.WriteFile(f, append(b, []byte("\nEdited after mission new")...), 0600))
+	must(t, os.WriteFile(f, append(b, []byte("\nEdited after defining the mission")...), 0600))
 	must(t, os.WriteFile(f, append(b, []byte("\nEdited twice")...), 0600))
 	out, e := s.complete(h, "S01", completeReq{Evidence: []string{"abc1234"}, Note: "Done", Actor: "owner"})
 	must(t, e)

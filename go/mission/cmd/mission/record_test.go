@@ -73,7 +73,7 @@ func TestRecordStepsFromEvidenceThenAcceptCheckpoint(t *testing.T) {
 	}
 	d, e := s.decide(decisionRequest{Handle: h, Decision: "accept", Note: "Merged", Actor: "owner"})
 	must(t, e)
-	if d.Record.State.Checkpoints["C01"].Status != "accepted" || d.Record.State.Status != "ready" {
+	if d.Record.State.Checkpoints["C01"].Status != "accepted" || d.Record.State.Status != "running" {
 		t.Fatalf("C01 not accepted: %+v", d.Record.State)
 	}
 }

@@ -4,12 +4,10 @@ import { test } from "node:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, realpathSync, rmSync, existsSync } from "node:fs";
-import { hostname, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CAPTAIN_AGENT, CommanderInbox, FAILED_OUTBOX_LIMIT, MissionBridge, OUTBOX_FAILURE_LIMIT, WORKER_AGENT, askMessage, driverStatus, driverTask, droppableEventError, droppableReportError, isJudge, judgeTask, missionContinues, missionToolBlock, outboxErrorCode, quiescent, setAsideNotice, trackingFailureBlock, trooperLine, trooperName, trooperReport, trooperStatus } from "./core.mjs";
-import { actionForKey, buildPanelModel, checkpointArgs } from "./panel.mjs";
-import { missionLaunchConfig } from "../interactive-subagents/pi-extension/subagents/mission-launch.mjs";
+import { CommanderInbox, FAILED_OUTBOX_LIMIT, MissionBridge, OUTBOX_FAILURE_LIMIT, askMessage, driverStatus, droppableEventError, droppableReportError, isJudge, judgeTask, missionToolBlock, outboxErrorCode, quiescent, setAsideNotice, trackingFailureBlock, trooperLine, trooperName, trooperReport, trooperStatus } from "./core.mjs";
 
 const exec = promisify(execFile);
 const bin = process.env.MISSION_TEST_BIN;
@@ -33,10 +31,10 @@ test("normal turn is quiescent only without queued work and registered waits", (
 
 test("mission tool gate follows status and never blocks inspection", () => {
   const at = (status, attempt) => ({ record: { state: { status } }, attempt });
-  for (const status of ["waiting", "review", "done", "failed", "closed"])
+  for (const status of ["waiting", "succeeded", "failed", "canceled"])
     for (const toolName of ["bash", "write", "edit"])
       assert.equal(missionToolBlock({ toolName, current: at(status) }), undefined, `${status} allows ${toolName}`);
-  assert.equal(missionToolBlock({ toolName: "bash", current: at("running", { id: "attempt-1" }) }), undefined);
+  assert.equal(missionToolBlock({ toolName: "bash", current: at("running", { id: "attempt-1", status: "running" }) }), undefined);
   assert.match(missionToolBlock({ toolName: "bash", current: at("ready") }), /No active mission step/);
   assert.match(missionToolBlock({ toolName: "write", current: null }), /No active mission step/);
   assert.match(missionToolBlock({ toolName: "write", tracked: false, expectedAttachment: true }), /Restore/);
@@ -60,14 +58,14 @@ test("a waiting review never blocks a worker tool and only stops finish", () => 
     mission: { checkpoints: [{ id: "C01", question: "Is the result right?" }] },
     state: { status: "waiting", pending_checkpoint: "C01", checkpoints: { C01: { status: "pending", evidence: "artifacts/001/result.md" } } },
     pending_review: { id: "C01", question: "Is the result right?", evidence: "artifacts/001/result.md" },
-    next_command: 'mission review dotfiles/reviewed S01 accept --note "Reviewed the evidence"',
+    next_command: 'mission accept dotfiles/reviewed C01 --note "Reviewed the evidence"',
   };
   const current = { record };
   for (const toolName of ["bash", "edit", "write"])
     assert.equal(missionToolBlock({ toolName, current }), undefined, `${toolName} passes during a review`);
   const blocked = missionToolBlock({ toolName: "mission", action: "finish", current });
   assert.match(blocked, /Review C01 is waiting/);
-  assert.match(blocked, /mission review dotfiles\/reviewed S01 accept/);
+  assert.match(blocked, /mission accept dotfiles\/reviewed C01 --note/);
   assert.equal(missionToolBlock({ toolName: "mission", action: "status", current }), undefined);
   assert.equal(missionToolBlock({ toolName: "mission", action: "finish", current: null }), undefined);
   const stored = { ...record };
@@ -75,7 +73,7 @@ test("a waiting review never blocks a worker tool and only stops finish", () => 
   delete stored.next_command;
   const fallback = missionToolBlock({ toolName: "mission", action: "finish", current: { record: stored } });
   assert.match(fallback, /Review C01 is waiting/);
-  assert.match(fallback, /mission review dotfiles\/reviewed C01 accept/);
+  assert.match(fallback, /mission accept dotfiles\/reviewed C01 --note/);
 });
 
 test("a failed tracking record never stops reads and bash", () => {
@@ -88,18 +86,6 @@ test("a failed tracking record never stops reads and bash", () => {
     assert.match(reason, /must recover before work continues/, `${toolName} stays blocked`);
     assert.match(reason, /not_found: attempt attempt-3a8986/, `${toolName} names the cause`);
   }
-});
-
-test("next-step continuation follows status and pending steps", () => {
-  const steps = { S01: { status: "passed" }, S02: { status: "pending" } };
-  assert.equal(missionContinues({ status: "ready", steps }), true);
-  assert.equal(missionContinues({ status: "ready", steps: { S01: { status: "needs_changes" } } }), true);
-  assert.equal(missionContinues({ status: "ready", steps: { S01: { status: "passed" } } }), false);
-  assert.equal(missionContinues({ status: "ready", steps, pending_checkpoint: "C01" }), false);
-  for (const status of ["done", "failed", "waiting", "review", "running", undefined]) {
-    assert.equal(missionContinues({ status, steps }), false, `${status} never continues`);
-  }
-  assert.equal(missionContinues(undefined), false);
 });
 
 const trooperDone = (name, status = "done", over = {}) => ({ customType: "subagent_result", display: true,
@@ -186,12 +172,7 @@ test("a finished subagent becomes one trooper report named by itself", () => {
 });
 
 
-test("internal mission launch config forwards only non-secret paths", () => {
-  const config=missionLaunchConfig({agent:"mission-worker",missionContext:{vault:"/vault",binary:"/bin/mission",stateDir:"/state",MISSION_TOKEN:"secret"}});
-  assert.deepEqual(config,{MISSION_VAULT:"/vault",MISSION_BIN:"/bin/mission",MISSION_STATE_DIR:"/state"});
-  assert.equal(missionLaunchConfig({agent:"worker",missionContext:{}}),undefined);
-  assert.throws(()=>missionLaunchConfig({agent:"mission-worker",missionContext:{vault:"/vault"}}),/Invalid/);
-});
+const resultBrief = text => `## Outcome\nPassed\n\n## Summary\n${text}\n\n## Changes\nFixture\n\n## Evidence\n${text}\n`;
 
 async function fixture(t, checkpoint=false) {
   const root=realpathSync(mkdtempSync(join(tmpdir(),"pi-mission-integration-")));
@@ -200,9 +181,15 @@ async function fixture(t, checkpoint=false) {
   const {mkdirSync}=await import("node:fs");mkdirSync(repo);
   const git=async(...args)=>(await exec("git",["-C",repo,...args])).stdout;
   await git("init","-b","main");
-  await git("-c","user.name=Fixture","-c","user.email=test@example.invalid","-c","commit.gpgsign=false","commit","--allow-empty","-m","Fixture");
-  const env={...process.env, MISSION_BIN:bin,MISSION_VAULT:vault,MISSION_STATE_DIR:cache,REX_SESSION:"session:repo",REX_BLOCK:"block:repo"};
-  delete env.PI_SUBAGENT_NAME;
+  await git("config","user.name","Fixture");
+  await git("config","user.email","test@example.invalid");
+  await git("config","commit.gpgsign","false");
+  await git("commit","--allow-empty","-m","Fixture");
+  const fakeBin=join(root,"bin");mkdirSync(fakeBin);
+  for (const name of ["rex", "pi", "claude", "nvim", "tmux"])
+    writeFileSync(join(fakeBin,name),"#!/bin/sh\n[ \"$*\" = --version ] && echo fake-rex\n",{mode:0o700});
+  const env={...process.env, PATH:`${fakeBin}:${process.env.PATH}`,MISSION_BUS:join(root,"bus.db"), MISSION_BIN:bin,MISSION_VAULT:vault,MISSION_STATE_DIR:cache,REX_SESSION:"session:repo",REX_BLOCK:"block:repo"};
+  for (const key of ["PI_SUBAGENT_NAME", "MISSION_ACTOR", "MISSION_HANDLE", "MISSION_RUN", "MISSION_SORTIE"]) delete env[key];
   env.MISSION_TOKEN="unrelated-parent-token";env.MISSION_ATTEMPT="unrelated-parent-attempt";
   const f={ env, hookFailures:0, hookIDs:[], reportFailures:0, reportRefusal:null, showFailures:0, reportCalls:[], calls:[] };
   const run=async(binary,args,options={})=>{
@@ -241,11 +228,16 @@ async function fixture(t, checkpoint=false) {
   const handle="dotfiles/session-progress";
   const brief={title:"Session progress",goal:"Preserve attempts",kind:"implementation",steps:[{title:"Inspect hooks"},{title:"Implement recovery"}]};
   if(checkpoint)brief.checkpoints=[{id:"C01",after:"S01",kind:"human",question:"Review the evidence"}];
-  await f.bridge.call(["create",handle,"--file",f.bridge.briefFile(brief,"")]);
-  const r=await f.bridge.call(["workspace",handle,"--root",worktrees]);
+  await f.bridge.call(["define",handle,"--file",f.bridge.briefFile(brief,"")]);
+  const r=await f.bridge.call(["workspace",handle,"--as","trooper-session-progress-1","--root",worktrees]);
   f.cwd=r.state.runtime.cwd;f.file=join(root,"existing.jsonl");
   writeFileSync(f.file,JSON.stringify({type:"session",id:"existing-pi",cwd:f.cwd})+"\n");
   f.ctx=context(f.cwd,f.file);f.handle=handle;f.repo=repo;f.run=run;f.vault=vault;f.cache=cache;
+  f.commit=async()=>{
+    writeFileSync(join(f.cwd,"fixture-evidence.txt"),String(Date.now()));
+    await exec("git",["-C",f.cwd,"add","fixture-evidence.txt"]);
+    await exec("git",["-C",f.cwd,"commit","-m","Fixture step evidence"]);
+  };
   return f;
 }
 
@@ -253,7 +245,8 @@ test("existing session attaches, reports progress via CLI, and resumes across re
   const f=await fixture(t,true), b=f.bridge;
   const claim=await b.action(f.ctx,{action:"attach",handle:f.handle});
   assert.ok(claim.artifact.endsWith("step-01.md"));assert.equal(claim.token,undefined);
-  writeFileSync(claim.artifact,"Evidence from existing Pi session\n");
+  writeFileSync(claim.artifact,resultBrief("Evidence from existing Pi session"));
+  await f.commit();
   const evidence="artifacts/001/step-01.md";
   await b.action(f.ctx,{action:"progress",status:"working",summary:"Mapped lifecycle hooks",next:"Test resume",evidence:[evidence]},"progress-stable");
   await b.action(f.ctx,{action:"progress",status:"working",summary:"Mapped lifecycle hooks",next:"Test resume",evidence:[evidence]},"progress-stable");
@@ -261,13 +254,13 @@ test("existing session attaches, reports progress via CLI, and resumes across re
   assert.equal(before.state.attempts[0].progress.length,1);assert.match(before.state.attempts[0].progress[0].evidence[0].hash,/^sha256:/);
   await b.end(f.ctx,{messages:[{role:"assistant",stopReason:"stop"}]});
   assert.equal((await b.current(f.ctx)).attempt.status,"running");
-  await b.action(f.ctx,{action:"finish",summary:"Ready for review"});
+  await b.action(f.ctx,{action:"finish",brief:claim.artifact,summary:"Ready for review"});
   let r=await b.call(["steps",f.handle,"--record"]);
   assert.equal(r.state.status,"waiting");assert.equal(r.state.pending_checkpoint,"C01");assert.equal(r.state.attempts[0].status,"succeeded");assert.ok(!r.state.attempts[0].process_exited);
   assert.equal(readFileSync(join(f.vault,"6_missions",f.handle,r.state.attempts[0].transcript),"utf8"),readFileSync(f.file,"utf8"));
-  await assert.rejects(b.action(f.ctx,{action:"next"}),/review_pending/);
-  await b.call(["review",f.handle,"S01","accept","--actor","fixture-user","--note","Reviewed"]);
-  const next=await b.action(f.ctx,{action:"next"});assert.equal(next.step.id,"S02");assert.equal(next.cwd,claim.cwd);
+  await assert.rejects(b.action(f.ctx,{action:"attach"}),/review_pending/);
+  await b.call(["--as","general","accept",f.handle,"C01","--note","Reviewed"]);
+  const next=await b.action(f.ctx,{action:"attach"});assert.equal(next.step.id,"S02");assert.equal(next.cwd,claim.cwd);
   await b.record(f.ctx,{type:"session-end",summary:"Reload fixture"});
   const restored=new MissionBridge({env:f.env,run:f.run});
   await restored.restore(f.ctx);
@@ -379,8 +372,9 @@ test("an unacknowledged trooper report retries its original ID once",needsCLI,as
 test("a trooper that finishes after its attempt settled leaves no wedged outbox",needsCLI,async t=>{
   const f=await fixture(t);
   const c=await f.bridge.action(f.ctx,{action:"attach",handle:f.handle});
-  writeFileSync(c.artifact,"Step evidence");
-  await f.bridge.action(f.ctx,{action:"finish"});
+  writeFileSync(c.artifact,resultBrief("Step evidence"));
+  await f.commit();
+  await f.bridge.action(f.ctx,{action:"finish",brief:c.artifact});
   await f.bridge.settled(f.ctx,{aborted:false,outcome:"completed"});
   assert.equal((await f.bridge.call(["steps",f.handle,"--record"])).state.attempts[0].status,"succeeded");
   await f.bridge.report(f.ctx,trooperDone("trooper-S01-late"));
@@ -499,11 +493,12 @@ test("the tool call that sets an item aside succeeds and carries one line",needs
 
 test("failed checks retain ownership and a corrected finish completes",needsCLI,async t=>{
   const f=await fixture(t);const c=await f.bridge.action(f.ctx,{action:"attach",handle:f.handle});
-  await assert.rejects(f.bridge.action(f.ctx,{action:"finish"}),/missing_artifact/);
+  await assert.rejects(f.bridge.action(f.ctx,{action:"finish",brief:c.artifact}),/missing_artifact/);
   assert.equal((await f.bridge.current(f.ctx)).attempt.id,c.attempt);
-  writeFileSync(c.artifact,"Corrected output");
-  await f.bridge.action(f.ctx,{action:"finish"});
-  const r=await f.bridge.call(["steps",f.handle,"--record"]);assert.equal(r.state.attempts[0].status,"succeeded");assert.equal(r.state.status,"ready");
+  writeFileSync(c.artifact,resultBrief("Corrected output"));
+  await f.commit();
+  await f.bridge.action(f.ctx,{action:"finish",brief:c.artifact});
+  const r=await f.bridge.call(["steps",f.handle,"--record"]);assert.equal(r.state.attempts[0].status,"succeeded");assert.equal(r.state.steps.S02.status,"pending");
 });
 
 test("the judge task hands the judge the artifact and the checks, with no credential", () => {
@@ -536,7 +531,7 @@ test("a judge subagent runs the checks itself and records its verdict in existin
   assert.deepEqual(j.checks,["nonempty-artifact"]);assert.equal(typeof j.acceptance,"string");
   assert.match(j.task,/Acceptance criteria: /);assert.match(j.task,/Check list: nonempty-artifact/);
   assert.equal(j.capability,undefined);assert.equal(j.name,"judge-S01");
-  const cli=async(...args)=>(await exec(bin,["--json","--vault",f.vault,...args],{cwd:f.cwd,encoding:"utf8"})).stdout;
+  const cli=async(...args)=>(await exec(bin,["--json","--vault",f.vault,"--as","judge-session-progress-1",...args],{cwd:f.cwd,encoding:"utf8",env:f.env})).stdout;
   const verify=JSON.parse(await cli("verify",f.handle,"--attempt",j.attempt));
   assert.equal(verify.data.passed,true);
   await cli("progress",f.handle,"--attempt",j.attempt,"--event-id","judge-"+j.attempt,
@@ -557,7 +552,9 @@ test("a judge subagent runs the checks itself and records its verdict in existin
   assert.deepEqual(Object.keys((await b.call(["steps",f.handle,"--record"])).state.attempts[0].verifications.at(-1)),Object.keys(verification));
   const confirmed=await b.action(f.ctx,{action:"verify",handle:f.handle});
   assert.equal(confirmed.verification.results[0].verdict,"passed");
-  await b.action(f.ctx,{action:"finish",summary:"Judge recorded a pass with reasons"});
+  writeFileSync(claim.artifact,resultBrief("Lifecycle hooks are attached."));
+  await f.commit();
+  await b.action(f.ctx,{action:"finish",brief:claim.artifact,summary:"Judge recorded a pass with reasons"});
   await b.settled(f.ctx,{aborted:false,outcome:"completed"});
   const done=(await b.call(["steps",f.handle,"--record"])).state.attempts[0];
   assert.equal(done.status,"succeeded");assert.equal(done.progress.at(-1).id,"judge-"+done.id);
@@ -585,10 +582,12 @@ test("the driver's status answer is built from the ledger alone", () => {
   assert.deepEqual(driverStatus(null), ["No mission record to report."]);
 });
 
-test("the driver answers a status prompt from the ledger and steers a step edit mid-flight",needsCLI,async t=>{
+test("the commander reads step status and edits a definition with its revision",needsCLI,async t=>{
   const f=await fixture(t),b=f.bridge;
+  const commander=new MissionBridge({env:{...f.env,MISSION_ACTOR:"commander"},run:f.run});
   const claim=await b.action(f.ctx,{action:"attach",handle:f.handle});
-  writeFileSync(claim.artifact,"Lifecycle hooks are attached.\n");
+  writeFileSync(claim.artifact,resultBrief("Lifecycle hooks are attached."));
+  await f.commit();
   await b.action(f.ctx,{action:"progress",status:"working",summary:"Mapped lifecycle hooks",next:"Write the artifact"},"driver-status-report");
   const running=await b.action(f.ctx,{action:"status",handle:f.handle});
   const said=running.summary.join("\n");
@@ -596,94 +595,21 @@ test("the driver answers a status prompt from the ledger and steers a step edit 
   assert.equal(running.state.active_attempt,claim.attempt);
   assert.match(said,new RegExp(`Running step S01 \\(Inspect hooks\\) under attempt ${claim.attempt}; last report: Mapped lifecycle hooks\\.`));
   assert.match(said,/Next: S02 \(Implement recovery\)\./);
-  await assert.rejects(b.action(f.ctx,{action:"edit",handle:f.handle,step:"S02",acceptance:"Reviewed mid-flight"},"edit-busy"),/busy/);
-  assert.equal((await b.call(["steps",f.handle,"--record"])).mission.steps.find(v=>v.id==="S02").acceptance??"","");
-  await b.action(f.ctx,{action:"finish",summary:"Hooks attached"});
+  await assert.rejects(commander.action(f.ctx,{action:"edit",handle:f.handle,step:"S01",acceptance:"Reviewed mid-flight"},"edit-busy"),/busy/);
+  assert.equal((await b.call(["steps",f.handle,"--record"])).mission.steps.find(v=>v.id==="S01").acceptance??"","");
+  await b.action(f.ctx,{action:"finish",brief:claim.artifact,summary:"Hooks attached"});
   await b.settled(f.ctx,{aborted:false,outcome:"completed"});
   const ready=await b.action(f.ctx,{action:"status",handle:f.handle});
-  assert.equal(ready.state.status,"ready");
+  assert.equal(ready.state.steps.S01.status,"passed");
   assert.match(ready.summary.join("\n"),/Passed: S01 \(Inspect hooks\)\./);
   assert.match(ready.summary.join("\n"),/Next: S02 \(Implement recovery\)\./);
-  assert.doesNotMatch(ready.summary.join("\n"),/Current step/);
   const revision=ready.state.revision;
-  const edited=await b.action(f.ctx,{action:"edit",handle:f.handle,step:"S02",acceptance:"Reviewed mid-flight",revision});
+  const edited=await commander.action(f.ctx,{action:"edit",handle:f.handle,step:"S02",acceptance:"Reviewed mid-flight",revision});
   assert.equal(edited.state.revision,revision+1);
   assert.equal((await b.call(["steps",f.handle,"--record"])).mission.steps.find(v=>v.id==="S02").acceptance,"Reviewed mid-flight");
   assert.equal((await b.action(f.ctx,{action:"steps",handle:f.handle})).find(v=>v.step==="S02").state,"ready");
-  await assert.rejects(b.action(f.ctx,{action:"edit",handle:f.handle,step:"S02",acceptance:"Overwritten by a stale write",revision},"edit-stale"),/revision_conflict/);
+  await assert.rejects(commander.action(f.ctx,{action:"edit",handle:f.handle,step:"S02",acceptance:"Overwritten by a stale write",revision},"edit-stale"),/revision_conflict/);
   assert.equal((await b.call(["steps",f.handle,"--record"])).mission.steps.find(v=>v.id==="S02").acceptance,"Reviewed mid-flight");
-  assert.equal((await b.action(f.ctx,{action:"next"})).step.id,"S02");
-  await b.action(f.ctx,{action:"fail",summary:"Recovery needs a different approach"});
-  await b.settled(f.ctx,{aborted:false,outcome:"completed"});
-  const failed=await b.action(f.ctx,{action:"status",handle:f.handle});
-  assert.equal(failed.state.status,"failed");
-  assert.match(failed.summary.join("\n"),/Current step S02 \(Implement recovery\) is failed\./);
-  assert.equal((await b.action(f.ctx,{action:"retry",handle:f.handle})).state.status,"ready");
-  assert.equal((await b.call(["steps",f.handle])).find(v=>v.step==="S02").state,"ready");
-});
-
-test("an attached seat is a captain when it answers a launch intent", needsCLI, async t=>{
-  const f=await fixture(t);
-  const manual=await f.bridge.attach(f.ctx,f.handle,undefined,undefined);
-  assert.equal(manual.handle,f.handle);
-  const attachArgs=()=>f.calls.filter(c=>c.binary===bin&&c.args.includes("attach")).at(-1).args;
-  assert.equal(attachArgs()[attachArgs().indexOf("--agent")+1],WORKER_AGENT,"a self-attached session is a trooper");
-  const launched=await fixture(t);
-  await launched.bridge.attach(launched.ctx,launched.handle,"launch-fixture-1",undefined);
-  const la=launched.calls.filter(c=>c.binary===bin&&c.args.includes("attach")).at(-1).args;
-  assert.equal(la[la.indexOf("--agent")+1],CAPTAIN_AGENT);
-  assert.equal((await launched.bridge.call(["steps",launched.handle,"--record"])).state.attempts[0].agent,CAPTAIN_AGENT);
-});
-
-test("a launch asks the CLI to deploy for this mux and adopts the runtime it records", async () => {
-  const launch = async env => {
-    const calls=[];
-    const spawned=[];
-    const runtime={launch_id:"launch-1",session_file:"/sessions/captain.jsonl",pane:"w1:p2",workspace:"w1"};
-    const bridge=new MissionBridge({env:{MISSION_VAULT:"/vault",...env},
-      run:async binary=>{spawned.push(binary);throw Error(`a launch spawned ${binary}`)}});
-    bridge.call=async args=>{
-      calls.push(args);
-      if(args[0]==="steps") return {mission:{repo:"dotfiles"},state:{runtime}};
-      if(args[0]==="repo") return [{slug:"dotfiles",checkouts:{[hostname()]:"/checkout"}}];
-      if(args[0]==="workspace") return {state:{runtime:{cwd:"/checkout"}}};
-      if(args[0]==="deploy") return {handle:"dotfiles/x",mux:args[args.indexOf("--mux")+1],focused:false,pane:"w1:p2"};
-      throw Error(`the launch asked the CLI for ${args[0]}`);
-    };
-    const r=await bridge.start(context("/checkout","/checkout/s.jsonl"),"dotfiles/x");
-    return {r,calls,spawned};
-  };
-  const rex=await launch({REX_SESSION:"army",REX_BLOCK:"block:1"});
-  const deploy=calls=>calls.find(a=>a[0]==="deploy");
-  assert.deepEqual(deploy(rex.calls),["deploy","dotfiles/x","--mux","rex"]);
-  for(const {calls,spawned} of [rex]) {
-    assert.deepEqual(spawned,[],"a launch spawned a mux");
-    for(const gone of ["launch","plan"]) assert.equal(calls.some(a=>a[0]===gone),false,`the extension still calls ${gone}`);
-    assert.deepEqual(calls.map(a=>a[0]),["steps","repo","workspace","deploy","steps"]);
-  }
-  for(const {r} of [rex]) {
-    assert.equal(r.launched,true);
-    assert.equal(r.runtime.launch_id,"launch-1");
-    assert.equal(r.session_file,"/sessions/captain.jsonl");
-    assert.equal(r.pane,"w1:p2");assert.equal(r.workspace,"w1");
-  }
-});
-
-test("a launch that found the captain already seated reports no second seat", async () => {
-  const runtime={launch_id:"launch-1"};
-  const bridge=new MissionBridge({env:{MISSION_VAULT:"/vault",REX_SESSION:"session:w1",REX_BLOCK:"block:w1"},
-    run:async binary=>{throw Error(`a launch spawned ${binary}`)}});
-  bridge.call=async args=>{
-    if(args[0]==="steps") return {mission:{repo:"dotfiles"},state:{runtime}};
-    if(args[0]==="repo") return [{slug:"dotfiles",checkouts:{[hostname()]:"/checkout"}}];
-    if(args[0]==="workspace") return {state:{runtime:{cwd:"/checkout"}}};
-    if(args[0]==="deploy") return {handle:"dotfiles/x",focused:true};
-    throw Error(`the launch asked the CLI for ${args[0]}`);
-  };
-  const r=await bridge.start(context("/checkout","/checkout/s.jsonl"),"dotfiles/x");
-  assert.equal(r.launched,false);
-  assert.match(r.reason,/already live/);
-  assert.equal(r.runtime.launch_id,"launch-1");
 });
 
 test("a Rex block is a mission seat when it runs in the mission checkout", async t => {
@@ -859,135 +785,26 @@ test("a caller-supplied seat field still wins over the default", async t => {
     { pane_id: "block:x", workspace_id: "caller-workspace" });
 });
 
-const captainEnv = extra => { const env={...process.env,...extra}; delete env.PI_SUBAGENT_NAME; return env; };
-
-function launchRequest(cache, handle, repo, extra={}) {
-  const dir=join(cache,"launches");
-  mkdirSync(dir,{recursive:true});
-  const file=join(dir,handle.replaceAll("/","--")+".json");
-  writeFileSync(file,JSON.stringify({handle,repo,requested_at:"2026-01-01T00:00:00Z",state:"pending",...extra},null,2)+"\n");
-  return file;
-}
-test("a launch request is claimed once and started once", async t => {
-  const cache=realpathSync(mkdtempSync(join(tmpdir(),"mission-launch-")));
-  t.after(()=>rmSync(cache,{recursive:true,force:true}));
-  const bridge=new MissionBridge({env:captainEnv({MISSION_STATE_DIR:cache}),run:async()=>"[]"});
-  bridge.sessionRepo=async()=>"dotfiles";
-  const starts=[];
-  bridge.start=async(_ctx,handle)=>{starts.push(handle);return {launched:true,runtime:{launch_id:"launch-1"}}};
-  const file=launchRequest(cache,"dotfiles/desk-launch","dotfiles");
-  const pending=bridge.pendingLaunches();
-  assert.equal(pending.length,1);assert.equal(pending[0].handle,"dotfiles/desk-launch");
-  assert.equal(bridge.claimLaunch(pending[0],"session-a"),true);
-  assert.equal(bridge.claimLaunch(pending[0],"session-b"),false);
-  assert.equal(bridge.pendingLaunches().length,0);
-  await bridge.sweepLaunches(context("/tmp","/tmp/pi"));
-  assert.deepEqual(starts,[]);
-  assert.equal(JSON.parse(readFileSync(file,"utf8")).claimed_by,"session-a");
-});
-
-test("one sweep starts one worker and leaves a started receipt", async t => {
-  const cache=realpathSync(mkdtempSync(join(tmpdir(),"mission-launch-")));
-  t.after(()=>rmSync(cache,{recursive:true,force:true}));
-  const bridge=new MissionBridge({env:captainEnv({MISSION_STATE_DIR:cache}),run:async()=>"[]"});
-  bridge.sessionRepo=async()=>"dotfiles";
-  const starts=[];
-  bridge.start=async(_ctx,handle)=>{starts.push(handle);return {launched:true,runtime:{launch_id:"launch-1"}}};
-  const file=launchRequest(cache,"dotfiles/desk-launch","dotfiles");
-  const ctx=context("/tmp","/tmp/pi");
-  await bridge.sweepLaunches(ctx);
-  await bridge.sweepLaunches(ctx);
-  assert.deepEqual(starts,["dotfiles/desk-launch"]);
-  const receipt=JSON.parse(readFileSync(file,"utf8"));
-  assert.equal(receipt.state,"started");assert.equal(receipt.launch_id,"launch-1");
-  assert.equal(bridge.pendingLaunches().length,0);
-});
-
-test("a failing launch leaves a durable failed receipt and no retry", async t => {
-  const cache=realpathSync(mkdtempSync(join(tmpdir(),"mission-launch-")));
-  t.after(()=>rmSync(cache,{recursive:true,force:true}));
-  const bridge=new MissionBridge({env:captainEnv({MISSION_STATE_DIR:cache}),run:async()=>"[]"});
-  bridge.sessionRepo=async()=>"dotfiles";
-  let calls=0;
-  bridge.start=async()=>{calls++;throw Error("Rex is not running")};
-  const file=launchRequest(cache,"dotfiles/desk-launch","dotfiles");
-  await bridge.sweepLaunches(context("/tmp","/tmp/pi"));
-  await bridge.sweepLaunches(context("/tmp","/tmp/pi"));
-  assert.equal(calls,1);
-  const receipt=JSON.parse(readFileSync(file,"utf8"));
-  assert.equal(receipt.state,"failed");assert.match(receipt.error,/Rex is not running/);
-});
-
-test("a sweep leaves another repository's request alone", async t => {
-  const cache=realpathSync(mkdtempSync(join(tmpdir(),"mission-launch-")));
-  t.after(()=>rmSync(cache,{recursive:true,force:true}));
-  const bridge=new MissionBridge({env:captainEnv({MISSION_STATE_DIR:cache}),run:async()=>"[]"});
-  bridge.sessionRepo=async()=>"dotfiles";
-  const starts=[];
-  bridge.start=async(_ctx,handle)=>{starts.push(handle);return {launched:true,runtime:{}}};
-  launchRequest(cache,"vault/other-work","vault");
-  await bridge.sweepLaunches(context("/tmp","/tmp/pi"));
-  assert.deepEqual(starts,[]);
-  assert.equal(bridge.pendingLaunches().length,1);
-});
-
-function launchFixture(t, env) {
-  const cache=realpathSync(mkdtempSync(join(tmpdir(),"mission-launch-")));
-  t.after(()=>rmSync(cache,{recursive:true,force:true}));
-  const bridge=new MissionBridge({env:{MISSION_STATE_DIR:cache,...env},run:async()=>"[]"});
-  bridge.sessionRepo=async()=>"dotfiles";
-  bridge.common=async()=>"/git/dotfiles";
-  const starts=[];
-  bridge.start=async(_ctx,handle)=>{starts.push(handle);
-    return {launched:true,runtime:{launch_id:"launch-1"},workspace:"w42",pane:"w42:p1",session_file:"/tmp/worker.jsonl"}};
-  return {bridge,cache,starts};
-}
-const seat=w=>({REX_SESSION:w,REX_BLOCK:w+":b1"});
-
-test("a request addressed to this workspace is claimed here", async t => {
-  const f=launchFixture(t,seat("w67"));
-  const file=launchRequest(f.cache,"dotfiles/desk-launch","dotfiles",
-    {owner_workspace:"w67",owner_label:"w67:p1",owner_common:"/git/dotfiles"});
-  await f.bridge.sweepLaunches(context("/tmp","/tmp/pi"));
-  assert.deepEqual(f.starts,["dotfiles/desk-launch"]);
-  const receipt=JSON.parse(readFileSync(file,"utf8"));
-  assert.equal(receipt.state,"started");
-  assert.equal(receipt.workspace,"w42");assert.equal(receipt.pane,"w42:p1");
-});
-
-test("a request addressed to a live workspace elsewhere waits for it", async t => {
-  const f=launchFixture(t,seat("w67"));
-  f.bridge.workspaceLive=async id=>id==="w9";
-  launchRequest(f.cache,"dotfiles/desk-launch","dotfiles",{owner_workspace:"w9",owner_common:"/git/dotfiles"});
-  await f.bridge.sweepLaunches(context("/tmp","/tmp/pi"));
-  assert.deepEqual(f.starts,[]);
-  assert.equal(f.bridge.pendingLaunches().length,1);
-});
-
-test("a dead address is adopted only inside the same checkout family", async t => {
-  const f=launchFixture(t,seat("w67"));
-  f.bridge.workspaceLive=async()=>false;
-  launchRequest(f.cache,"dotfiles/foreign-family","dotfiles",{owner_workspace:"w9",owner_common:"/git/other"});
-  launchRequest(f.cache,"dotfiles/own-family","dotfiles",{owner_workspace:"w9",owner_common:"/git/dotfiles"});
-  await f.bridge.sweepLaunches(context("/tmp","/tmp/pi"));
-  assert.deepEqual(f.starts,["dotfiles/own-family"]);
-  assert.deepEqual(f.bridge.pendingLaunches().map(r=>r.handle),["dotfiles/foreign-family"]);
-});
-
-test("a captain that owns a mission still serves its workspace's request", async t => {
-  const f=launchFixture(t,seat("w67"));
-  f.bridge.hint={handle:"dotfiles/missions-desk-ui",attempt:"attempt-1",outbox:[]};
-  launchRequest(f.cache,"dotfiles/start-a-timer","dotfiles",{owner_workspace:"w67",owner_common:"/git/dotfiles"});
-  await f.bridge.sweepLaunches(context("/tmp","/tmp/pi"));
-  assert.deepEqual(f.starts,["dotfiles/start-a-timer"]);
-});
-
-test("a worker never launches another mission", async t => {
-  const f=launchFixture(t,{...seat("w67"),PI_SUBAGENT_NAME:"mission-worker"});
-  launchRequest(f.cache,"dotfiles/desk-launch","dotfiles",{owner_workspace:"w67",owner_common:"/git/dotfiles"});
-  await f.bridge.sweepLaunches(context("/tmp","/tmp/pi"));
-  assert.deepEqual(f.starts,[]);
-  assert.equal(f.bridge.pendingLaunches().length,1);
+test("the Pi bridge hands start to the CLI and never seats another owner", async () => {
+  const calls=[];
+  const env={MISSION_VAULT:"/fixture-vault",REX_BLOCK:"block:general"};
+  const run=async (binary,args,options)=>{
+    calls.push({binary,args,actor:options.env.MISSION_ACTOR});
+    return JSON.stringify({ok:true,data:{seat:{block:"block:captain"}}});
+  };
+  const bridge=new MissionBridge({env,run});
+  const started=await bridge.action({}, {action:"start",handle:"dotfiles/x"});
+  assert.equal(started.seat.block,"block:captain");
+  assert.deepEqual(calls.map(c=>[c.binary,...c.args.slice(3)]),[["mission","start","dotfiles/x"]]);
+  const captain=new MissionBridge({env:{...env,MISSION_SORTIE:"1",MISSION_HANDLE:"dotfiles/x",MISSION_ACTOR:"captain-x"},run});
+  await assert.rejects(captain.action({}, {action:"start"}),/Only the general/);
+  await assert.rejects(captain.action({}, {action:"attach"}),/wrapper owns/);
+  await captain.action({}, {action:"run",step:"S01"});
+  await captain.action({}, {action:"retry",step:"S01",note:"Redo"});
+  assert.deepEqual(calls.slice(1).map(c=>[c.actor,...c.args.slice(3)]),[
+    ["captain-x","run","dotfiles/x","S01"],
+    ["captain-x","retry","dotfiles/x","S01","--note","Redo"],
+  ]);
 });
 
 async function loadFactory() {
@@ -1001,7 +818,6 @@ async function loadFactory() {
 
 test("Pi factory callbacks complete on finish and block only finish at a review",needsCLI,async t=>{
   const f=await fixture(t,true);
-  f.env.PI_SUBAGENT_AGENT="mission-worker";
   const factory=await loadFactory();
   const events={},tools={},commands={},notifications=[],statuses=new Map(),picks=[];
   const pi={on:(name,fn)=>{events[name]=fn},registerTool:t=>{tools[t.name]=t},registerCommand:(name,c)=>{commands[name]=c},sendMessage:()=>{throw Error("A review must not continue automatically")}};
@@ -1010,13 +826,15 @@ test("Pi factory callbacks complete on finish and block only finish at a review"
   assert.equal(tools.mission.exposure,"deferred");assert.ok(commands.missions);assert.ok(commands.mission);
   await events.session_start({},ctx);
   const c=await tools.mission.execute("attach-call",{action:"attach",handle:f.handle},null,null,ctx);
-  assert.equal(c.isError,undefined);writeFileSync(c.details.artifact,"Factory integration evidence");
+  assert.equal(c.isError,undefined);writeFileSync(c.details.artifact,resultBrief("Factory integration evidence"));
+  await f.commit();
   const before=await events.before_agent_start({},ctx);
   assert.ok(before.message.content.includes("Inspect hooks"));
   assert.doesNotMatch(before.message.content,/MISSION_TOKEN|--token/);
   await events.tool_execution_start({toolName:"write",toolCallId:"write-call"},ctx);
   await events.tool_execution_end({toolName:"write",toolCallId:"write-call",isError:false},ctx);
-  await tools.mission.execute("finish-call",{action:"finish",summary:"Ready"},null,null,ctx);
+  const finished=await tools.mission.execute("finish-call",{action:"finish",brief:c.details.artifact,summary:"Ready"},null,null,ctx);
+  assert.equal(finished.isError,undefined,finished.content?.[0]?.text);
   await events.agent_end({messages:[{role:"assistant",stopReason:"stop"}]},ctx);
   await events.agent_before_settle({outcome:"completed"},ctx);
   await events.agent_settled({aborted:false},ctx);
@@ -1028,35 +846,18 @@ test("Pi factory callbacks complete on finish and block only finish at a review"
   const finishBlock=await events.tool_call({toolName:"mission",input:{action:"finish"}},ctx);
   assert.equal(finishBlock.block,true);
   assert.match(finishBlock.reason,/Review C01 is waiting/);
-  assert.match(finishBlock.reason,/mission review /);
+  assert.match(finishBlock.reason,/mission accept /);
   assert.equal(await events.tool_call({toolName:"mission",input:{action:"status"}},ctx),undefined);
   await commands.missions.handler("",ctx);
-  assert.ok(notifications.some(n=>n.includes("Mission desk opened in ")));
+  assert.ok(notifications.some(n=>n.includes("Holotable opened in ")));
   assert.ok(f.calls.some(c=>c.binary==="rex"&&c.args[0]==="split"));
-  assert.ok(f.calls.some(c=>c.binary==="rex"&&c.args.includes(bin)&&c.args.includes("ui")));
+  assert.ok(f.calls.some(c=>c.binary==="rex"&&c.args.includes(bin)&&c.args.includes("holotable")));
   assert.equal(picks.length,0);
   await events.session_shutdown({},ctx);
   assert.ok(statuses.get("mission").includes("waiting"));
   writeFileSync(join(f.cache,readdirSync(f.cache)[0]),"invalid JSON");
   await events.session_start({},ctx);
   assert.equal((await events.tool_call({toolName:"write"},ctx)).block,true);
-});
-
-test("the driver contract carries the advance duty and no empty launch id", () => {
-  const launched = driverTask("dotfiles/contract", "launch-7");
-  const attached = driverTask("dotfiles/contract");
-  assert.match(launched, /launch_id=launch-7/);
-  assert.doesNotMatch(attached, /launch_id/);
-  assert.doesNotMatch(attached, /undefined/);
-  for (const task of [launched, attached]) {
-    assert.match(task, /Duty 1 — hold the claim/);
-    assert.match(task, /Duty 2 — subagents do all step work/);
-    assert.match(task, /Duty 3 — subagents judge/);
-    assert.match(task, /spawn one judge subagent/);
-    assert.match(task, /When the step's checks include a cmd: check, the passed check is the verdict, so spawn no judge\./);
-    assert.match(task, /Duty 4 — advance in the same turn: after a judge records a pass, spawn the next step's work subagent in that same turn/);
-    assert.match(task, /A pending checkpoint is the only reason to stop between steps\./);
-  }
 });
 
 function attachFixture(t) {
@@ -1098,63 +899,27 @@ function attachFixture(t) {
   return {env,run,ctx,handle,record};
 }
 
-test("an attach carries the whole driver contract once and keeps later turns short",async t=>{
+test("a wrapped Pi session records only its existing run and keeps its session file as the resume id", async t=>{
   const f=attachFixture(t);
-  const factory=await loadFactory();
-  const events={},tools={};
-  const pi={on:(name,fn)=>{events[name]=fn},registerTool:tool=>{tools[tool.name]=tool},registerCommand:()=>{},sendMessage:()=>{}};
-  factory(pi,{env:f.env,run:f.run});
-  await events.session_start({},f.ctx);
-  const attached=await tools.mission.execute("attach-call",{action:"attach",handle:f.handle},null,null,f.ctx);
-  assert.equal(attached.isError,undefined,attached.content?.[0]?.text);
-  const first=await events.before_agent_start({},f.ctx);
-  assert.equal(first.message.customType,"mission-context");assert.equal(first.message.display,false);
-  assert.match(first.message.content,/Inspect the lifecycle hooks\./);
-  assert.match(first.message.content,/Duty 1 — hold the claim/);
-  assert.match(first.message.content,/Duty 2 — subagents do all step work/);
-  assert.match(first.message.content,/Duty 3 — subagents judge/);
-  assert.doesNotMatch(first.message.content,/launch_id/);
-  const next=await events.before_agent_start({},f.ctx);
-  assert.match(next.message.content,/Inspect the lifecycle hooks\./);
-  assert.doesNotMatch(next.message.content,/Duty 1 — hold the claim/);
-  await tools.mission.execute("attach-again",{action:"attach",handle:f.handle},null,null,f.ctx);
-  const again=await events.before_agent_start({},f.ctx);
-  assert.doesNotMatch(again.message.content,/Duty 1 — hold the claim/);
-});
-
-test("an attach carries the contract once and a waiting review stops the advance",async t=>{
-  const f=attachFixture(t);
-  const factory=await loadFactory();
-  const events={},tools={},sent=[],notes=[];
-  const pi={on:(name,fn)=>{events[name]=fn},registerTool:tool=>{tools[tool.name]=tool},registerCommand:()=>{},sendMessage:(message,options)=>sent.push({message,options})};
-  f.ctx.ui={notify:(text,tone)=>notes.push({text,tone}),setStatus:()=>{}};
-  factory(pi,{env:f.env,run:f.run});
-  await events.session_start({},f.ctx);
-  const attached=await tools.mission.execute("attach-call",{action:"attach",handle:f.handle},null,null,f.ctx);
-  assert.equal(attached.isError,undefined,attached.content?.[0]?.text);
-  const turn=async()=>{const r=await events.before_agent_start({},f.ctx);assert.equal(r.message.customType,"mission-context");return r.message.content};
-  const contents=[await turn()];
-  assert.match(contents[0],/Inspect the lifecycle hooks\./);
-  for(const duty of ["Duty 1 — hold the claim","Duty 2 — subagents do all step work","Duty 3 — subagents judge","Duty 4 — advance in the same turn"])
-    assert.match(contents[0],new RegExp(duty));
-  assert.match(contents[0],/A pending checkpoint is the only reason to stop between steps\./);
-  const again=await tools.mission.execute("attach-again",{action:"attach",handle:f.handle},null,null,f.ctx);
-  assert.equal(again.isError,undefined,again.content?.[0]?.text);
-  contents.push(await turn());
-  assert.match(contents[1],/Inspect the lifecycle hooks\./);
-  assert.equal(contents.filter(c=>/Duty 1 — hold the claim/.test(c)).length,1,"the contract arrives one time");
-  f.record.mission.steps.push({id:"S02",title:"Attach the hooks"});
-  f.record.state.status="ready";
-  f.record.state.steps={S01:{status:"passed"},S02:{status:"pending"}};
-  f.record.state.pending_checkpoint="C01";
-  await events.agent_settled({aborted:false,outcome:"completed"},f.ctx);
-  assert.equal(sent.filter(s=>s.message?.customType==="mission-next").length,0,"a waiting review emits no advance instruction");
-  delete f.record.state.pending_checkpoint;
-  await events.agent_settled({aborted:false,outcome:"completed"},f.ctx);
-  const advance=sent.filter(s=>s.message?.customType==="mission-next");
-  assert.equal(advance.length,1);
-  assert.match(advance[0].message.content,/Call mission action=next to pick up the next eligible step/);
-  assert.deepEqual(notes,[]);
+  const file=f.ctx.sessionManager.getSessionFile();
+  const a={id:"attempt-wrapper",step:"S01",status:"running",harness:"pi",session_id:file,session_file:file,cwd:f.ctx.cwd};
+  f.record.state.attempts=[a];
+  f.record.state.active_attempt=a.id;
+  const calls=[];
+  const bridge=new MissionBridge({env:{...f.env,REX_BLOCK:"",REX_SESSION:"",MISSION_HANDLE:f.handle,MISSION_RUN:a.id,MISSION_ACTOR:"trooper-attached-1"},run:async (bin,args)=>{
+    calls.push([bin,...args.slice(3)]);
+    return f.run(bin,args);
+  }});
+  const current=await bridge.restore(f.ctx);
+  assert.equal(current.attempt.id,a.id);
+  await bridge.record(f.ctx,{type:"session-start"});
+  assert.deepEqual(calls.map(c=>c.slice(0,2)),[["mission-fake","steps"],["mission-fake","hook"]]);
+  const hook=calls.at(-1);
+  assert.equal(hook[hook.indexOf("--session-id")+1],file);
+  await assert.rejects(bridge.action(f.ctx,{action:"attach"}),/wrapper owns/);
+  await assert.rejects(bridge.action(f.ctx,{action:"run",step:"S02"}),/already owns a run/);
+  f.record.state.active_attempt="another-attempt";
+  assert.equal((await bridge.current(f.ctx)).attempt,null);
 });
 
 test("a re-claim is named by the new attempt and no turn names an unlisted one",async t=>{
@@ -1179,7 +944,7 @@ test("a re-claim is named by the new attempt and no turn names an unlisted one",
   f.record.state.active_attempt="attempt-2";
   const lost=await turn();
   assert.doesNotMatch(lost,/attempt-\d/,lost);
-  assert.match(lost,/No active attempt/,lost);
+  assert.match(lost,/No active step/,lost);
 });
 
 test("a hook the ledger cannot take is dropped and a transient failure retries",async t=>{
@@ -1235,21 +1000,23 @@ test("a closed mission still passes the session bash and edit tools",needsCLI,as
   factory(pi,{env:f.env,run:f.run});
   await events.session_start({},ctx);
   const claim=await tools.mission.execute("attach-call",{action:"attach",handle:f.handle},null,null,ctx);
-  writeFileSync(claim.details.artifact,"Closeout evidence");
-  const finish=await tools.mission.execute("finish",{action:"finish",summary:"Ready for closeout"},null,null,ctx);
+  writeFileSync(claim.details.artifact,resultBrief("Closeout evidence"));
+  await f.commit();
+  const finish=await tools.mission.execute("finish",{action:"finish",brief:claim.details.artifact,summary:"Ready for closeout"},null,null,ctx);
   assert.equal(finish.isError,undefined,finish.content?.[0]?.text);
   await events.agent_before_settle({outcome:"completed"},ctx);
   await events.agent_settled({aborted:false},ctx);
   const settled=await f.bridge.call(["steps",f.handle,"--record"]);
-  assert.equal(settled.state.status,"ready");
+  assert.equal(settled.state.steps.S02.status,"pending");
   const closed=await f.bridge.call(["cancel",f.handle,"--note","worktree retired by /cleanup"]);
-  assert.equal(closed.status,"closed");
+  assert.equal(closed.status,"canceled");
+  assert.equal(messages.length,0,"the extension never dispatches the next step");
   await events.tool_execution_start({toolName:"bash",toolCallId:"bash-after-close"},ctx);
   await events.tool_execution_end({toolName:"bash",toolCallId:"bash-after-close",isError:false},ctx);
   for(const toolName of ["bash","edit","write","read","mission"])
     assert.equal(await events.tool_call({toolName},ctx),undefined,`${toolName} passes after close`);
-  await assert.rejects(f.bridge.call(["claim",f.handle,"--agent","scout"]),/closed: mission/);
-  assert.equal((await f.bridge.call(["steps",f.handle,"--record"])).state.status,"closed");
+  await assert.rejects(f.bridge.call(["claim",f.handle,"--as","trooper-session-progress-1","--agent","scout"]),/closed: mission/);
+  assert.equal((await f.bridge.call(["steps",f.handle,"--record"])).state.status,"canceled");
   await events.session_shutdown({},ctx);
 });
 
@@ -1265,195 +1032,7 @@ test("preview launcher preserves this checkout's config and skill without global
   assert.equal(r.args[0],"--skill");assert.ok(r.args[1].endsWith("/missions/SKILL.md"));assert.deepEqual(r.args.slice(2),["--session","/tmp/existing.jsonl"]);
 });
 
-test("owners continue eligible steps after attach; a foreign binding stays explicit",needsCLI,async t=>{
-  const factory=await loadFactory();
-  for(const mode of ["attached","launched","legacy"]) {
-    const f=await fixture(t);delete f.env.PI_SUBAGENT_AGENT;if(mode==="legacy")f.env.PI_SUBAGENT_AGENT="mission-worker";
-    const events={},tools={},messages=[];
-    factory({on:(k,v)=>events[k]=v,registerTool:v=>tools[v.name]=v,registerCommand:()=>{},sendMessage:(message,options)=>messages.push({message,options})},{env:f.env,run:f.run});
-    const ctx={...f.ctx,ui:{notify:()=>{},setStatus:()=>{}}};
-    const params={action:"attach",handle:f.handle,...(mode==="launched"?{launch_id:"launch-1"}:{})};
-    const claim=await tools.mission.execute("attach",params,null,null,ctx);
-    const hintName=readdirSync(f.cache).find(n=>n.endsWith(".json")&&n!==""&&!n.startsWith("launch"));
-    const hintFile=readFileSync(join(f.cache,hintName),"utf8");
-    assert.equal(JSON.parse(hintFile).autoContinue,true,`${mode} owns the binding and continues`);
-    writeFileSync(claim.details.artifact,"Step evidence");
-    await tools.mission.execute("finish",{action:"finish"},null,null,ctx);
-    await events.agent_before_settle({outcome:"completed"},ctx);
-    await events.agent_settled({aborted:false},ctx);
-    assert.equal(messages.length,1,`${mode} continues after a verified step`);
-    assert.equal(messages[0].message.customType,"mission-next");
-    assert.equal(messages[0].options.triggerTurn,true);
-    assert.equal((await f.bridge.call(["steps",f.handle,"--record"])).state.status,"ready");
-  }
-  const f=await fixture(t);
-  const squatter=new MissionBridge({env:f.env,run:f.run});
-  writeFileSync(f.file+"-b",JSON.stringify({type:"session",id:"bystander-pi",cwd:f.cwd})+"\n");
-  const taken=await squatter.attach(context(f.cwd,f.file+"-b","bystander-pi"),f.handle);
-  assert.equal(squatter.hint.autoContinue,true,"the first attach owns and arms");
-  void taken;
-  const stranger=new MissionBridge({env:f.env,run:f.run});
-  writeFileSync(f.file+"-c",JSON.stringify({type:"session",id:"stranger-pi",cwd:f.cwd})+"\n");
-  await assert.rejects(
-    stranger.attach(context(f.cwd,f.file+"-c","stranger-pi"),f.handle),
-    /Resume the existing Pi owner/,
-  );
-  assert.equal(stranger.hint?.autoContinue ?? false, false, "a refused attach never arms");
-});
-
-test("finished missions release every tool and stop the next-step prompt",needsCLI,async t=>{
-  const factory=await loadFactory();
-  const drive=async()=>{
-    const f=await fixture(t);f.env.PI_SUBAGENT_AGENT="mission-worker";
-    const events={},tools={},messages=[];
-    factory({on:(k,v)=>events[k]=v,registerTool:v=>tools[v.name]=v,registerCommand:()=>{},sendMessage:(message,options)=>messages.push({message,options})},{env:f.env,run:f.run});
-    const ctx={...f.ctx,ui:{notify:()=>{},setStatus:()=>{}}};
-    return {f,events,tools,messages,ctx};
-  };
-  const a=await drive();
-  const first=await a.tools.mission.execute("attach",{action:"attach",handle:a.f.handle},null,null,a.ctx);
-  writeFileSync(first.details.artifact,"Step one evidence");
-  await a.tools.mission.execute("finish",{action:"finish"},null,null,a.ctx);
-  await a.events.agent_before_settle({outcome:"completed"},a.ctx);
-  await a.events.agent_settled({aborted:false},a.ctx);
-  assert.equal((await a.f.bridge.call(["steps",a.f.handle,"--record"])).state.status,"ready");
-  assert.equal(a.messages.length,1);
-  assert.match((await a.events.tool_call({toolName:"bash"},a.ctx)).reason,/No active mission step/);
-  assert.equal(await a.events.tool_call({toolName:"grep"},a.ctx),undefined);
-  const second=await a.tools.mission.execute("next",{action:"next"},null,null,a.ctx);
-  assert.equal(await a.events.tool_call({toolName:"bash"},a.ctx),undefined);
-  writeFileSync(second.details.artifact,"Step two evidence");
-  await a.tools.mission.execute("finish",{action:"finish"},null,null,a.ctx);
-  await a.events.agent_before_settle({outcome:"completed"},a.ctx);
-  await a.events.agent_settled({aborted:false},a.ctx);
-  assert.equal((await a.f.bridge.call(["steps",a.f.handle,"--record"])).state.status,"done");
-  assert.equal(a.messages.length,1);
-  assert.equal(await a.events.tool_call({toolName:"bash"},a.ctx),undefined);
-  assert.equal(await a.events.tool_call({toolName:"write"},a.ctx),undefined);
-  const b=await drive();
-  await b.tools.mission.execute("attach",{action:"attach",handle:b.f.handle},null,null,b.ctx);
-  await b.tools.mission.execute("fail",{action:"fail",summary:"Blocked"},null,null,b.ctx);
-  await b.events.agent_before_settle({outcome:"completed"},b.ctx);
-  await b.events.agent_settled({aborted:false},b.ctx);
-  assert.equal((await b.f.bridge.call(["steps",b.f.handle,"--record"])).state.status,"failed");
-  assert.equal(b.messages.length,0);
-  assert.equal(await b.events.tool_call({toolName:"bash"},b.ctx),undefined);
-});
-
-const panelRecord = (handle, over = {}) => ({
-  handle,
-  mission: { title: "Mission panel", goal: "Render a mission inside Pi", kind: "implementation",
-    steps: [{ id: "S01", title: "Build the panel" }, { id: "S02", title: "Wire the command" }],
-    checkpoints: [{ id: "C01", after: "S01", kind: "human", question: "Is the layout right?" }] },
-  state: { status: "ready", revision: 4, current_step: "S01", steps: { S01: { status: "pending" }, S02: { status: "pending" } },
-    checkpoints: { C01: { status: "not_reached" } }, attempts: [] },
-  ...over,
-});
-const waitingRecord = () => panelRecord("dotfiles/mission-panel", {
-  state: { status: "waiting", revision: 6, current_step: "S01", pending_checkpoint: "C01",
-    steps: { S01: { status: "passed" }, S02: { status: "pending" } }, checkpoints: { C01: { status: "pending" } },
-    attempts: [{ id: "attempt-1352c80c9551e20f0c7f24c7", agent: "scout", status: "succeeded", step: "S01", started_at: "2026-01-01T00:00:00Z" }] },
-});
-const runningRecord = () => panelRecord("dotfiles/mission-panel", {
-  state: { status: "running", revision: 5, current_step: "S01", active_attempt: "attempt-eeb113ecd3f57be11b04ca55",
-    steps: { S01: { status: "running" }, S02: { status: "pending" } }, checkpoints: {},
-    attempts: [{ id: "attempt-eeb113ecd3f57be11b04ca55", agent: "worker", status: "running", step: "S01",
-      started_at: "2026-01-01T10:00:00Z", progress: [{ status: "working", blocker: "Waiting on the CI log" }] }] },
-});
-const doneRecord = () => panelRecord("dotfiles/mission-panel", {
-  state: { status: "done", revision: 9, current_step: "S02", steps: { S01: { status: "passed" }, S02: { status: "passed" } },
-    checkpoints: { C01: { status: "accepted" } },
-    attempts: [{ id: "attempt-99c0ffee11223344556677", agent: "worker", status: "succeeded", step: "S02", started_at: "2026-01-01T09:00:00Z" }] },
-});
-const rowsOf = model => model.rows.map(row => [row.label, row.value, row.status]);
-const keysOf = model => Object.fromEntries(model.keys.map(key => [key.action, key.enabled]));
-
-test("the panel shows a pending review as a waiting row", () => {
-  const model = buildPanelModel({ record: waitingRecord(), now: Date.parse("2026-01-01T00:05:00Z") });
-  assert.equal(model.statusLine, "waiting · rev 6");
-  assert.deepEqual(rowsOf(model), [
-    ["Goal", "Render a mission inside Pi", ""],
-    ["Step", "S01 · Build the panel", "passed"],
-    ["Attempt", "attempt-1352 · scout", "succeeded"],
-    ["Review", "C01 · Is the layout right?", "waiting"],
-    ["Blocker", "none", ""],
-  ]);
-  assert.deepEqual(keysOf(model), { accept: true, revise: true, start: false, retry: false, open: true, close: true });
-  assert.match(model.keys.find(key => key.action === "start").reason, /review is waiting/);
-});
-
-test("the panel shows a running attempt with its run time", () => {
-  const model = buildPanelModel({ record: runningRecord(), now: Date.parse("2026-01-01T10:03:00Z") });
-  assert.equal(model.statusLine, "running · rev 5");
-  assert.deepEqual(rowsOf(model), [
-    ["Goal", "Render a mission inside Pi", ""],
-    ["Step", "S01 · Build the panel", "in progress"],
-    ["Attempt", "attempt-eeb1 · worker", "running 3m"],
-    ["Blocker", "Waiting on the CI log", ""],
-  ]);
-  assert.deepEqual(keysOf(model), { accept: false, revise: false, start: false, retry: false, open: true, close: true });
-  assert.match(model.keys.find(key => key.action === "retry").reason, /attempt is running/);
-});
-
-test("the panel shows how many questions wait for a human", () => {
-  const model = buildPanelModel({ record: panelRecord("dotfiles/mission-panel", { pending_asks: 2 }), now: Date.parse("2026-01-01T10:03:00Z") });
-  assert.deepEqual(rowsOf(model).find(row => row[0] === "Asks"), ["Asks", "2 waiting for a human", ""]);
-  const quiet = buildPanelModel({ record: panelRecord("dotfiles/mission-panel", { pending_asks: 0 }), now: Date.parse("2026-01-01T10:03:00Z") });
-  assert.equal(rowsOf(quiet).some(row => row[0] === "Asks"), false);
-});
-
-test("the panel shows a finished mission without empty rows", () => {
-  const model = buildPanelModel({ record: doneRecord(), now: Date.parse("2026-01-01T10:03:00Z") });
-  assert.equal(model.statusLine, "done · rev 9");
-  assert.deepEqual(rowsOf(model), [
-    ["Goal", "Render a mission inside Pi", ""],
-    ["Step", "S02 · Wire the command", "passed"],
-    ["Attempt", "attempt-99c0 · worker", "succeeded"],
-    ["Blocker", "none", ""],
-  ]);
-  assert.deepEqual(keysOf(model), { accept: false, revise: false, start: false, retry: false, open: true, close: true });
-  assert.match(model.keys.find(key => key.action === "start").reason, /no step to start/);
-  assert.ok(model.rows.every(row => row.label && row.value.length > 0));
-});
-
-test("an invalid action key is disabled, never hidden", () => {
-  const model = buildPanelModel({ record: doneRecord(), now: Date.parse("2026-01-01T10:03:00Z") });
-  const accept = model.keys.find(key => key.action === "accept");
-  assert.equal(accept.enabled, false);
-  assert.match(accept.reason, /no pending review/);
-  assert.deepEqual(model.keys.map(key => key.key), ["a", "v", "s", "t", "o", "esc"]);
-  assert.equal(actionForKey("a"), "accept");
-  assert.equal(actionForKey("esc"), "close");
-  assert.equal(actionForKey("z"), undefined);
-  assert.match(model.keys.find(key => key.action === "retry").reason, /not failed/);
-});
-
-test("a missing handle yields the error row instead of a throw", () => {
-  const model = buildPanelModel({});
-  assert.deepEqual(model.rows, []);
-  assert.match(model.error, /handle is required/);
-  assert.equal(model.keys.find(key => key.action === "accept").enabled, false);
-  assert.equal(model.keys.find(key => key.action === "close").enabled, true);
-  const missing = buildPanelModel({ handle: "dotfiles/ghost", error: "not_found: mission dotfiles/ghost not found" });
-  assert.equal(missing.handle, "dotfiles/ghost");
-  assert.match(missing.error, /not_found/);
-  const bare = buildPanelModel({ record: { handle: "dotfiles/bare" } });
-  assert.deepEqual(bare.rows.map(row => row.label), ["Blocker"]);
-  assert.equal(bare.status, "unknown");
-});
-
-test("a review decision carries one stable command with no revision", () => {
-  const record = waitingRecord();
-  assert.deepEqual(checkpointArgs("dotfiles/mission-panel", record, { decision: "accept", note: "Layout reviewed" }),
-    ["review", "dotfiles/mission-panel", "C01", "accept", "--note", "Layout reviewed"]);
-  const revise = checkpointArgs("dotfiles/mission-panel", record, { decision: "revise" });
-  assert.match(revise[revise.indexOf("--note") + 1], /Revision requested in the Pi mission panel/);
-  assert.throws(() => checkpointArgs("dotfiles/mission-panel", doneRecord(), { decision: "accept" }), /no pending review/);
-  assert.throws(() => checkpointArgs("", record, { decision: "accept" }), /handle/);
-  assert.throws(() => checkpointArgs("dotfiles/mission-panel", record, { decision: "reject" }), /accept or revise/);
-});
-
-test("the panel opens the mission desk in a Rex block of its own", async () => {
+test("the missions command opens Holotable in a Rex block of its own", async () => {
   const calls = [];
   const bridge = new MissionBridge({ env: { ...process.env, REX_SESSION: "session:repo", REX_BLOCK: "block:1", MISSION_VAULT: "/tmp/panel-vault" },
     run: async (bin, args) => {
@@ -1464,7 +1043,7 @@ test("the panel opens the mission desk in a Rex block of its own", async () => {
   assert.equal(await bridge.openDesk(), "block:9");
   assert.equal(calls[0].bin, "rex");
   assert.deepEqual(calls[0].args.slice(0, 5), ["split", "--split=right", "--json", "--", bridge.binary]);
-  assert.deepEqual(calls[0].args.slice(5), ["--vault", bridge.vault, "ui"]);
+  assert.deepEqual(calls[0].args.slice(5), ["holotable"]);
 });
 
 function askVault(root, asks) {
@@ -1564,6 +1143,6 @@ test("a session that is not the commander drains nothing", async t => {
 test("a decision ask renders the checkpoint command", () => {
   assert.equal(askMessage([{ handle: "dotfiles/x", step: "S02", kind: "decision", text: "Accept the migration plan?" }]),
     "[mission dotfiles/x · S02 · decision] Accept the migration plan?\n" +
-    'Answer with: mission review dotfiles/x S02 accept|revise --note "…"');
-  assert.doesNotMatch(askMessage([{ handle: "dotfiles/x", step: "S02", kind: "blocked", text: "Stuck." }]), /mission review/);
+    'The general can answer a pending checkpoint with: mission accept dotfiles/x --note "…"');
+  assert.doesNotMatch(askMessage([{ handle: "dotfiles/x", step: "S02", kind: "blocked", text: "Stuck." }]), /mission accept/);
 });

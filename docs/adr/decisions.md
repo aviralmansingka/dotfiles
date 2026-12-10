@@ -43,7 +43,7 @@ same PR when a decision changes. Each entry says what to preserve under **For ag
   - [Ledger integrity](#ledger-integrity) (6)
   - [Paths, files and secrets](#paths-files-and-secrets) (4)
   - [Worktrees and lifecycle](#worktrees-and-lifecycle) (5)
-  - [Seats, launch and attach](#seats-launch-and-attach) (13)
+  - [Seats, launch and attach](#seats-launch-and-attach) (14)
   - [Roles, briefs and reports](#roles-briefs-and-reports) (8)
   - [Checks and evidence](#checks-and-evidence) (5)
   - [Chat message bus](#chat-message-bus) (8)
@@ -3801,6 +3801,16 @@ Missions run as Rex seats under one captain window. Deploy, launch intents, atta
 
 **Where.** `go/mission/cmd/mission/plan.go`, `go/mission/cmd/mission/seat_rex.go`
 
+#### Start, stop, resume and reopen through one CLI-owned captain seat
+
+**Context.** The general starts and recovers missions; no daemon and no model decides a restart. A plan/deploy seat needed a launch handshake and its own army session.
+
+**Decision.** `start`, `stop`, `resume` and `reopen` are general-only and go through the domain transition table. Every captain is pi with the captain loadout and `captain_model`, started by the `mission captain` wrapper on a session file chosen up front, with `@captain-brief.md` and no handshake. Inside Rex it gets a `captain <slug>` tab in the general's session (or the previous sortie's); outside Rex it runs headless and detached. `mission run STEP` without `--harness` takes harness and model from the step labels and names the run `trooper-<slug>-<seq>`; inside Rex the trooper is a minimized float in the captain's window, recorded with its block and layer. Attempts count at claim. `stop` marks the active run stopped and keeps its claim and session; each wrapper's tick ends its own harness and never releases a stopped run. `resume` restarts the captain and stopped runs with each harness's resume argv in the same sortie, and prints the command for a captain or run recorded on another machine instead of starting it here. The `fail` that spends a step's last attempt moves the mission to retrying and seats the next sortie's captain through the same path; the old captain's wrapper ends when the sortie number changes. A scratch reopen cuts `mission/<slug>-sortie-N` from the recorded base in the same worktree and refuses a dirty tree.
+
+**For agents.** Do not kill a harness from another machine, release a stopped run, or restart a captain anywhere but `seatCaptain`.
+
+**Where.** `go/mission/cmd/mission/sortie.go`, `go/mission/cmd/mission/runner.go`, `go/mission/cmd/mission/attempts.go`, `go/mission/cmd/mission/crew_test.go`
+
 #### Derive bounded, deterministic seat labels
 
 **Context.** Agent names and the Pi extension keep to 32 characters of `[a-z0-9_-]`, but slugs reach 54, so two missions in one repository can share their first characters.
@@ -3909,7 +3919,19 @@ Missions run as Rex seats under one captain window. Deploy, launch intents, atta
 
 **Where.** `go/mission/cmd/mission/runner.go`
 
+#### Squash checked step branches in the mission worktree
+
+**Decision.** An implementation step cuts its own branch from the current mission tip in the existing worktree. Completion without a checkpoint, or acceptance after one, squashes the checked commit onto that tip. The CLI stores the briefing and generated check results in the vault and binds the complete briefing and step commit to the check evidence. Retry resets only the unmerged step branch to its recorded base and gives a fresh attempt the retry note without editing the mission brief.
+
+**Where.** `go/mission/cmd/mission/step_branch.go`, `go/mission/cmd/mission/briefing.go`, `go/mission/cmd/mission/retry.go`
+
 ### Roles, briefs and reports
+
+#### Keep general decisions at mission scope and bind acceptance to checked evidence
+
+**Decision.** `list` shows unfinished missions before recent results; `steps` stays the crew board. `define` freezes merged and running steps. `accept` records a general decision against the checked evidence without running checks. `cancel` preserves succeeded missions. Every CLI entry resolves `--as`, then `MISSION_ACTOR`, against the lifecycle roles; unknown profiles fail before storage or host effects. The Go desk is removed; demo and temporary plan/deploy/launch remain.
+
+**Where.** `go/mission/cmd/mission/general.go`, `go/mission/cmd/mission/steps.go`, `go/mission/cmd/mission/review.go`
 
 The driver steers, workers and judges do step work, and the captain gets one brief. Questions, owner decisions and trooper reports flow through durable files and attestations.
 
@@ -4029,7 +4051,7 @@ The core runs checks and the checker owns machine facts. Checks run outside the 
 
 **Context.** A stow symlink outside the module must not block a check. `io.Copy` prefers a `ReaderFrom` destination over `Write`, so an embedded `bytes.Buffer` would bypass the output cap.
 
-**Decision.** Both presets run through one `runGrouped` path: two-minute deadline, 1 MiB output cap and process-group kill. The capped output keeps its buffer as a field, not an embedded `bytes.Buffer`. `go-test` fingerprints and runs scoped to the one Go module root. A `cmd:` check binds to the same repository fingerprint, so a checkout change invalidates its evidence, but only `go-test` owns `RepoErr`.
+**Decision.** Both presets run through one `runGrouped` path: two-minute deadline, a 1 MiB output tail and process-group kill. The capped output keeps its buffer as a field, not an embedded `bytes.Buffer`. `go-test` fingerprints and runs scoped to the one Go module root. A `cmd:` check binds to the same repository fingerprint, so a checkout change invalidates its evidence, but only `go-test` owns `RepoErr`.
 
 **For agents.** Do not embed `bytes.Buffer` in the capped writer or route a preset around `runGrouped`.
 

@@ -31,7 +31,11 @@ func attemptLine(r mission.Record) string {
 }
 
 func stepBrief(r mission.Record, st mission.Step) string {
-	return assignedBrief(r.Mission, st) + "\n" + attemptLine(r) + "\n"
+	text := assignedBrief(r.Mission, st)
+	if a := listedAttempt(r); a != nil && a.Brief != "" {
+		text = a.Brief
+	}
+	return text + "\n" + attemptLine(r) + "\n"
 }
 
 func stepContext(r mission.Record) string {
@@ -57,7 +61,7 @@ func driverLines(r mission.Record) []string {
 		return append(lines, "The next command: "+*cmd)
 	}
 	if a == nil && r.State.Pending == "" && r.State.Status != closedStatus {
-		lines = append(lines, "Inspect status and answer the human's status and admin prompts here. Start another step only with mission action=next after reviews are decided. Do not modify code while no step is active.")
+		lines = append(lines, "Inspect the board with mission steps. The captain runs eligible steps; do not modify code while no step is active.")
 	}
 	return lines
 }
@@ -91,14 +95,14 @@ func (s *App) emitClaim(r mission.Record, a mission.Attempt) (mission.Claim, err
 		return mission.Claim{}, e
 	}
 	artifact := filepath.Join(d, filepath.FromSlash(a.Artifact))
-	return mission.Claim{
-		Handle: r.Handle, Step: st, Attempt: a,
-		Context: text, Driver: driverLines(r),
-		Environment: map[string]string{
-			"MISSION_VAULT": s.Repo.VaultPath(), "MISSION_HANDLE": r.Handle, "MISSION_RUN": listed.ID, "MISSION_ATTEMPT": listed.ID,
-			"MISSION_ARTIFACT": artifact, "MISSION_BRIEF": brief, "MISSION_STEP": a.Step,
-		},
-	}, nil
+	env := map[string]string{
+		"MISSION_VAULT": s.Repo.VaultPath(), "MISSION_HANDLE": r.Handle, "MISSION_RUN": listed.ID, "MISSION_ATTEMPT": listed.ID,
+		"MISSION_ARTIFACT": artifact, "MISSION_BRIEF": brief, "MISSION_STEP": a.Step,
+	}
+	if role, e := mission.RoleOf(a.Agent); e == nil && role != mission.RoleGeneral && role != mission.RoleCommander {
+		env["MISSION_ACTOR"] = a.Agent
+	}
+	return mission.Claim{Handle: r.Handle, Step: st, Attempt: a, Context: text, Driver: driverLines(r), Environment: env}, nil
 }
 
 func (s *App) previousRuns(r mission.Record, current mission.Attempt) string {
@@ -193,6 +197,11 @@ func (s *App) resumeMessage(r mission.Record, current, prev mission.Attempt) str
 	return b.String()
 }
 
+func (s *App) stoppedRunMessage(r mission.Record, a mission.Attempt) string {
+	d, _ := s.Repo.Dir(r.Handle)
+	return fmt.Sprintf("The general stopped %s and has resumed it. Continue run %s on %s where you left off; the full brief is at $MISSION_BRIEF.\n", r.Handle, a.ID, a.Step) + finishBlock(r.Handle, a.Step, filepath.Join(d, filepath.FromSlash(a.Artifact)))
+}
+
 func finishBlock(h, step, artifact string) string {
-	return fmt.Sprintf("\n## Finish\nWrite the step's result to %s.\nWhen it is ready, commit your changes on the branch, then run:\n  mission complete %s %s\nThe step completes only when its changes are committed and its required checks pass; a failed check keeps your claim, so fix the cause and run it again. If you cannot finish, run:\n  mission fail %s %s --note \"why\"\n", artifact, h, step, h, step)
+	return fmt.Sprintf("\n## Finish\nWrite a Markdown briefing to %s with headings Outcome, Summary, Changes, and Evidence. Keep evidence files in the vault. The CLI adds Checks.\nCommit your changes on the step branch, then run:\n  mission complete %s %s --brief %s\nA failed required check keeps your claim. Fix the cause and run complete again. If you cannot finish, add Cause, What was tried, and Next time to the briefing and run:\n  mission fail %s %s --brief %s\n", artifact, h, step, shellQuote(artifact), h, step, shellQuote(artifact))
 }

@@ -26,10 +26,23 @@ func (s *App) subject(r mission.Record, a mission.Attempt, st mission.Step) miss
 	if e == nil {
 		snap.ArtifactHash = mission.Digest(snap.Artifact)
 	}
-	full, e := s.Checks.Fingerprint(a, st, snap)
+	input := snap
+	if a.Briefing && snap.ArtifactErr == nil {
+		input.ArtifactHash = mission.Digest([]byte(parseBriefing(string(snap.Artifact)).text))
+	}
+	full, e := s.Checks.Fingerprint(a, st, input)
 	if e != nil {
 		snap.RepoErr = e
 		return snap
+	}
+	full.ArtifactHash = snap.ArtifactHash
+	if managedStep(r, a) {
+		branch, branchErr := s.Catalog.Branch(a.Cwd)
+		head, headErr := s.Catalog.Ref(a.Cwd, branch)
+		full.Hash = mission.Digest([]byte(full.Hash + "\n" + branch + "\n" + head))
+		if branchErr != nil || headErr != nil {
+			full.RepoErr = mission.Problem("worktree_mismatch", "cannot identify the checked-out step commit in %s", a.Cwd)
+		}
 	}
 	return full
 }

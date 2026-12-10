@@ -9,7 +9,7 @@ func TestReviewGateNamesTheDecision(t *testing.T) {
 	s, h, _, _ := pendingFixture(t)
 	_, e := s.claim(h, "", runSpec{Actor: "worker"})
 	wantCode(t, e, "review_pending")
-	if !strings.Contains(e.Error(), "mission review "+h+" S01 accept --note") {
+	if !strings.Contains(e.Error(), "mission accept "+h+" C01 --note") {
 		t.Fatalf("gate error does not name the decision line: %v", e)
 	}
 }
@@ -18,7 +18,7 @@ func TestFinishRefusesWhileReviewPending(t *testing.T) {
 	s, h, c, _ := pendingFixture(t)
 	_, e := s.finish(h, missionAttemptID(), false, "")
 	wantCode(t, e, "review_pending")
-	if !strings.Contains(e.Error(), "mission review "+h+" C01 accept --note") {
+	if !strings.Contains(e.Error(), "mission accept "+h+" C01 --note") {
 		t.Fatalf("finish error does not name the decision line: %v", e)
 	}
 	r, e := s.finish(h, c.Attempt.ID, false, "")
@@ -28,11 +28,15 @@ func TestFinishRefusesWhileReviewPending(t *testing.T) {
 	}
 }
 
-func TestStepEditRefusesWhileReviewPending(t *testing.T) {
+func TestStepEditAllowedWhileCheckpointPending(t *testing.T) {
 	s, h, _, r := pendingFixture(t)
 	st := r.Mission.Steps[1]
-	_, e := s.editStep(h, "S02", st, r.State.Revision, false)
-	wantCode(t, e, "review_pending")
+	st.Title = "Refined next step"
+	r, e := s.editStep(h, "S02", st, r.State.Revision, false)
+	must(t, e)
+	if r.Mission.Steps[1].Title != st.Title || r.State.Pending != "C01" {
+		t.Fatal("edit lost the checkpoint")
+	}
 }
 
 func missionAttemptID() string { return "attempt-other" }

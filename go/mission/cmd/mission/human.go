@@ -44,6 +44,9 @@ func humanLines(v any, e error) []string {
 		}
 		return []string{line}
 	case closedView:
+		if x.Already {
+			return []string{x.Handle + " already " + x.Status}
+		}
 		return []string{x.Handle + " " + x.Status + platformSuffix(x.CloseNote)}
 	case mission.Record:
 		return []string{recordLine(viewOf(x))}
@@ -57,6 +60,12 @@ func humanLines(v any, e error) []string {
 		out := []string{}
 		for _, r := range x {
 			out = append(out, recordLine(r))
+		}
+		return out
+	case missionListView:
+		out := []string{}
+		for _, r := range x {
+			out = append(out, missionLine(r))
 		}
 		return out
 	}
