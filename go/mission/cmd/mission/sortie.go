@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -447,59 +446,26 @@ func (s *App) superviseCaptain(h string, n int, headless, resume bool) (any, err
 	if e = cmd.Start(); e != nil {
 		return nil, mission.Problem("process_start_failed", "%v", e)
 	}
-	done, watched := make(chan struct{}), make(chan struct{})
+	done := make(chan struct{})
 	go func() {
-		defer close(watched)
 		tick := time.NewTicker(beatInterval)
 		defer tick.Stop()
-		shutdown := func() bool {
-			cur, e := s.load(h)
-			if e != nil || !relieved(cur, n) {
-				return false
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), liveWindow)
-			defer cancel()
-			_ = cmd.Process.Signal(syscall.SIGTERM)
-			stopped := make(chan struct{})
-			go func() {
-				defer close(stopped)
-				select {
-				case <-done:
-				case <-time.After(2 * time.Second):
-					_ = cmd.Process.Kill()
-				}
-			}()
-			flushed := make(chan struct{})
-			go func() {
-				defer close(flushed)
-				s.flushWatch(ctx, h, n, time.Now, func(d time.Duration) {
-					select {
-					case <-time.After(d):
-					case <-ctx.Done():
-					}
-				})
-			}()
-			select {
-			case <-flushed:
-			case <-ctx.Done():
-			}
-			<-stopped
-			return true
-		}
 		for {
 			select {
 			case <-done:
-				shutdown()
 				return
 			case <-sigs:
 			case <-tick.C:
-				if e := s.watchRuns(h, n, time.Now()); e != nil {
-					s.watchLog(h, n, e)
-				}
-				if shutdown() {
+				if r, e := s.load(h); e == nil && relieved(r, n) {
+					_ = cmd.Process.Signal(syscall.SIGTERM)
+					select {
+					case <-done:
+					case <-time.After(2 * time.Second):
+						_ = cmd.Process.Kill()
+					}
 					return
 				}
-				if e := s.deliverWatch(h); e != nil {
+				if e := s.watch(h, n, time.Now()); e != nil {
 					s.watchLog(h, n, e)
 				}
 			}
@@ -507,6 +473,5 @@ func (s *App) superviseCaptain(h string, n int, headless, resume bool) (any, err
 	}()
 	e = cmd.Wait()
 	close(done)
-	<-watched
 	return map[string]any{"handle": h, "sortie": n, "exited": e == nil}, nil
 }

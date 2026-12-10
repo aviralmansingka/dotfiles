@@ -43,7 +43,7 @@ same PR when a decision changes. Each entry says what to preserve under **For ag
   - [Ledger integrity](#ledger-integrity) (6)
   - [Paths, files and secrets](#paths-files-and-secrets) (4)
   - [Worktrees and lifecycle](#worktrees-and-lifecycle) (5)
-  - [Seats, launch and attach](#seats-launch-and-attach) (16)
+  - [Seats, launch and attach](#seats-launch-and-attach) (14)
   - [Roles, briefs and reports](#roles-briefs-and-reports) (8)
   - [Checks and evidence](#checks-and-evidence) (5)
   - [Chat message bus](#chat-message-bus) (8)
@@ -3924,16 +3924,6 @@ Missions run as Rex seats under one captain window. Deploy, launch intents, atta
 **Decision.** An implementation step cuts its own branch from the current mission tip in the existing worktree. Completion without a checkpoint, or acceptance after one, squashes the checked commit onto that tip. The CLI stores the briefing and generated check results in the vault and binds the complete briefing and step commit to the check evidence. Retry resets only the unmerged step branch to its recorded base and gives a fresh attempt the retry note without editing the mission brief.
 
 **Where.** `go/mission/cmd/mission/step_branch.go`, `go/mission/cmd/mission/briefing.go`, `go/mission/cmd/mission/retry.go`
-
-#### Restart stuck troopers from the captain's wrapper tick
-
-**Context.** A trooper can stop beating (stale, two minutes, `liveWindow`) or beat without ledger progress (quiet, three times `update_every`). Retry refuses a live claim, a quiet trooper's wrapper keeps the heartbeat fresh, and the bus can be down or not yet know the commander.
-
-**Decision.** Only the captain's wrapper watches, once per heartbeat tick, and only runs on its own machine; troopers' wrappers never watch and nothing watches the captain (#700). A pure `stuckRuns` reads the record, local beats, the time and the posted keys. It returns actions for stuck runs and the posts still owed for outcomes the ledger already holds. The watcher acts first through S04: retry with attempts left, otherwise fail with a generated briefing, which ends the sortie. Under the ledger lock, retry and fail re-check that the same attempt is still stuck, and retry validates before it ends anything. The watcher never signals a process: a live trooper gets a `run-stop-for-retry` event, its own wrapper ends the child it started, and the retry continues on a later tick once the PID and its group are gone; a process that cannot be inspected counts as alive. A retried attempt starts its harness through a gate: under the lock the wrapper reserves the PID, and only one wrapper may reserve or start an attempt. The `process-start` event is written after the exec succeeds, and only then is `retried` owed. A reset or launch failure keeps the claim, and a retried attempt that has not started is launched again after two minutes on the same attempt. Quiet counts every progress, hook and update time. Posts follow from the ledger on every tick: `stuck`, `retried` and `stuck-exhausted` mentioning `@commander`, as the CLI's bus identity (`$USER/captain-<slug>`) with fixed idempotency keys, and one failing post does not block the others. A relieved captain's wrapper ends its captain at once, then keeps retrying owed posts for at most two minutes; whatever is left is posted by the captain of the next sortie or reopen. The bus is the incident record, and an unknown commander leaves the escalation owed, not sent.
-
-**For agents.** Keep channel, labels and keys identical to ledger-to-bus. Only the wrapper that started a process signals it.
-
-**Where.** `go/mission/cmd/mission/watcher.go`, `go/mission/cmd/mission/sortie.go`, `go/mission/cmd/mission/retry.go`, `go/mission/cmd/mission/retry_process.go`, `go/mission/cmd/mission/runner.go`
 
 ### Roles, briefs and reports
 

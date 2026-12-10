@@ -329,14 +329,6 @@ func (s *App) beat(h, run string) error {
 }
 
 func (s *App) release(h, stepID, run, note string) (mission.Record, error) {
-	return s.releaseClaim(h, stepID, run, note, false)
-}
-
-func (s *App) releaseProcess(h, run, note string) (mission.Record, error) {
-	return s.releaseClaim(h, "", run, note, true)
-}
-
-func (s *App) releaseClaim(h, stepID, run, note string, fromWrapper bool) (mission.Record, error) {
 	return s.update(h, func(r *mission.Record) error {
 		if e := requireOpen(*r); e != nil {
 			return e
@@ -344,9 +336,6 @@ func (s *App) releaseClaim(h, stepID, run, note string, fromWrapper bool) (missi
 		a, e := heldRun(r, stepID, run)
 		if e != nil {
 			return e
-		}
-		if fromWrapper && pendingRetry(*a) {
-			return mission.ErrNoWrite
 		}
 		s.endRun(r, a, claimReleased, platform.Fallback(trimNote(note), "released"))
 		returnStep(r, a)
@@ -447,16 +436,6 @@ func processLiveness(a mission.Attempt) liveness {
 		return processGone
 	}
 	return processUninspectable
-}
-
-func retryProcessStopped(a mission.Attempt) bool {
-	if a.PID == 0 {
-		return true
-	}
-	if a.PID < 0 || (!a.ProcessExited && processLiveness(a) != processGone) {
-		return false
-	}
-	return errors.Is(syscall.Kill(-a.PID, 0), syscall.ESRCH)
 }
 
 type liveness int

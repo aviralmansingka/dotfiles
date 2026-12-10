@@ -65,9 +65,6 @@ func (s *App) runHarness(h string, req harnessRun) (any, error) {
 		argv = append(append([]string{argv[0]}, req.Extra...), argv[1:]...)
 	}
 	if e != nil {
-		if c.Attempt.RetryNote != "" {
-			return nil, e
-		}
 		r, _ := s.release(c.Handle, "", c.Attempt.ID, "harness did not start: "+e.Error())
 		return r, e
 	}
@@ -185,15 +182,13 @@ func (s *App) openRunWindow(h string, req harnessRun) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	return s.launchFloat(c, req, seatFromEnv(), false)
+	return s.launchFloat(c, req, seatFromEnv())
 }
 
-func (s *App) launchFloat(c mission.Claim, req harnessRun, anchor *mission.Seat, keepClaim bool) (mission.Claim, error) {
+func (s *App) launchFloat(c mission.Claim, req harnessRun, anchor *mission.Seat) (mission.Claim, error) {
 	seat, e := s.floatRun(c.Handle, c.Attempt, req, anchor)
 	if e != nil {
-		if !keepClaim {
-			s.release(c.Handle, "", c.Attempt.ID, "rex float did not open: "+e.Error())
-		}
+		s.release(c.Handle, "", c.Attempt.ID, "rex float did not open: "+e.Error())
 		return c, e
 	}
 	_, e = s.update(c.Handle, func(r *mission.Record) error {
@@ -318,31 +313,16 @@ func newUUID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
-func trackStart(a *mission.Attempt, pid int, name string) {
-	a.PID, a.ProcessExited = pid, false
-	a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "process-start", At: mission.Now(), Summary: fmt.Sprintf("Tracked process %d started: %s", pid, name)})
-}
-
 func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOnExit bool) (mission.Record, error) {
 	handle, id := c.Handle, c.Attempt.ID
-	retrying := c.Attempt.RetryNote != ""
-	cannotStart := func(e error) (mission.Record, error) {
-		if retrying {
-			return mission.Record{}, e
-		}
-		r, fe := s.release(handle, "", id, "launch failed: "+e.Error())
-		if fe != nil {
-			return r, fe
-		}
-		return r, mission.Problem("process_start_failed", "%v", e)
-	}
 	output := s.Repo.Artifacts(c)
 	if e := os.MkdirAll(filepath.Dir(output), 0700); e != nil {
-		return cannotStart(e)
+		return s.release(handle, "", id, "launch setup failed: "+e.Error())
 	}
 	log, e := os.OpenFile(filepath.Join(filepath.Dir(output), "session.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if e != nil {
-		return cannotStart(e)
+		r, _ := s.release(handle, "", id, "launch setup failed: "+e.Error())
+		return r, e
 	}
 	defer log.Close()
 	cmd := exec.Command(argv[0], argv[1:]...)
@@ -363,31 +343,29 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	}
 	cmd.WaitDelay = 3 * time.Second
-	name := filepath.Base(argv[0])
-	if retrying {
-		if e := s.startRetryProcess(handle, id, name, cmd); e != nil {
-			return cannotStart(e)
+	if e = cmd.Start(); e != nil {
+		r, fe := s.release(handle, "", id, "process did not start: "+e.Error())
+		if fe != nil {
+			return r, fe
 		}
-	} else {
-		if e := cmd.Start(); e != nil {
-			return cannotStart(e)
-		}
-		_, e = s.update(handle, func(r *mission.Record) error {
-			a, e := runFor(r, id)
-			if e != nil {
-				return e
-			}
-			trackStart(a, cmd.Process.Pid, name)
-			return nil
-		})
+		return r, mission.Problem("process_start_failed", "%v", e)
 	}
 	pid := cmd.Process.Pid
 	target := -pid
 	if interactive {
 		target = pid
 	}
+	_, e = s.update(handle, func(r *mission.Record) error {
+		a, e := runFor(r, id)
+		if e != nil {
+			return e
+		}
+		a.PID = pid
+		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "process-start", At: mission.Now(), Summary: fmt.Sprintf("Tracked process %d started: %s", pid, filepath.Base(argv[0]))})
+		return nil
+	})
 	if e == nil {
-		_ = s.Beats.Beat(id, time.Now())
+		e = s.Beats.Beat(id, time.Now())
 	}
 	lost := make(chan error, 1)
 	halted := make(chan struct{})
@@ -417,20 +395,17 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 					return
 				}
 			case <-tick.C:
-				switch why, e := s.ownRun(handle, id, pid); why {
-				case runHalted:
+				if s.runStopped(handle, id) {
 					close(halted)
 					stop()
 					return
-				case runLost:
-					lost <- e
-					stop()
-					return
-				case runRetrying:
-					stop()
-					return
-				default:
-					_ = s.Beats.Beat(id, time.Now())
+				}
+				if e := s.beat(handle, id); e != nil {
+					if d, ok := e.(*mission.DomainError); ok && d.Code == "claim_lost" {
+						lost <- e
+						stop()
+						return
+					}
 				}
 			case <-done:
 				return
@@ -477,10 +452,10 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 		return r, e
 	default:
 	}
-	if !interactive && syscall.Kill(-pid, 0) == nil {
+	if !interactive && syscall.Kill(target, 0) == nil {
 		return r, mission.Problem("needs_reconciliation", "tracked process exited, but descendants remain in process group %d; the claim is kept", pid)
 	}
-	if a, e := runFor(&r, id); e != nil || pendingRetry(*a) {
+	if _, e := runFor(&r, id); e != nil {
 		return r, nil
 	}
 	if completeOnExit && waitErr == nil {
@@ -495,7 +470,7 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 			return rel, e
 		}
 	}
-	rel, e := s.releaseProcess(handle, id, fmt.Sprintf("process exited with code %d without completing", code))
+	rel, e := s.release(handle, "", id, fmt.Sprintf("process exited with code %d without completing", code))
 	if e != nil {
 		return rel, e
 	}
@@ -505,35 +480,11 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 	return rel, nil
 }
 
-type runOwnership int
-
-const (
-	runHeld runOwnership = iota
-	runHalted
-	runLost
-	runRetrying
-)
-
-func (s *App) ownRun(h, id string, pid int) (runOwnership, error) {
+func (s *App) runStopped(h, id string) bool {
 	r, e := s.load(h)
 	if e != nil {
-		return runHeld, e
+		return false
 	}
 	a, e := mission.FindAttempt(&r.State, id)
-	switch {
-	case e != nil:
-		return runLost, e
-	case a.Status == mission.StatusStopped:
-		return runHalted, nil
-	}
-	if _, e = runFor(&r, id); e != nil {
-		return runLost, e
-	}
-	if a.PID != pid {
-		return runLost, mission.Problem("claim_lost", "run %s now records process %d, not %d", id, a.PID, pid)
-	}
-	if pendingRetry(*a) {
-		return runRetrying, nil
-	}
-	return runHeld, nil
+	return e == nil && a.Status == mission.StatusStopped
 }
