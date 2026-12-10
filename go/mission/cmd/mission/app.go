@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/bus"
 )
 
 type Vault interface {
@@ -22,11 +23,13 @@ type App struct {
 	Catalog   mission.Catalog
 	Worktrees mission.Workspace
 	Beats     Heartbeats
+	Bus       func() (bus.Store, error)
 	writer    string
 }
 
 func newApp(v Vault, checks mission.Checker, catalog mission.Catalog, worktrees mission.Workspace, writer string) *App {
-	return &App{Repo: v, Checks: checks, Catalog: catalog, Worktrees: worktrees, Beats: &busBeats{}, writer: writer}
+	beats := &busBeats{}
+	return &App{Repo: v, Checks: checks, Catalog: catalog, Worktrees: worktrees, Beats: beats, Bus: beats.bus, writer: writer}
 }
 
 func (s *App) load(handle string) (mission.Record, error) {

@@ -1,0 +1,193 @@
+package bustest
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"mission.local/prototype/internal/ports/bus"
+)
+
+type Fake struct {
+	bus.Store
+	mu       sync.Mutex
+	messages []bus.Message
+	payloads map[int64]string
+	actors   []bus.Actor
+}
+
+func NewFake() *Fake { return &Fake{payloads: map[int64]string{}} }
+
+func (f *Fake) Messages() []bus.Message {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]bus.Message, len(f.messages))
+	for i, m := range f.messages {
+		out[i] = clone(m)
+	}
+	return out
+}
+
+func clone(m bus.Message) bus.Message {
+	m.Labels = maps.Clone(m.Labels)
+	m.Mentions = slices.Clone(m.Mentions)
+	return m
+}
+
+func (f *Fake) find(id int64) (bus.Message, bool) {
+	if id < 1 || int(id) > len(f.messages) {
+		return bus.Message{}, false
+	}
+	return f.messages[id-1], true
+}
+
+func (f *Fake) known(actor string) bool {
+	return slices.ContainsFunc(f.actors, func(a bus.Actor) bool { return a.ID == actor })
+}
+
+func (f *Fake) Post(_ context.Context, in bus.PostInput) (bus.PostResult, error) {
+	if err := bus.ValidActor(in.Author); err != nil {
+		return bus.PostResult{}, err
+	}
+	if strings.TrimSpace(in.Text) == "" {
+		return bus.PostResult{}, fmt.Errorf("%w: empty text", bus.ErrInvalid)
+	}
+	if in.Channel != "" {
+		if err := bus.ValidChannel(in.Channel); err != nil {
+			return bus.PostResult{}, err
+		}
+	}
+	if in.Re < 0 || in.ReplyTo < 0 {
+		return bus.PostResult{}, fmt.Errorf("%w: negative message id", bus.ErrInvalid)
+	}
+	if err := bus.ValidLabels(in.Labels, in.Reserved); err != nil {
+		return bus.PostResult{}, err
+	}
+	for _, a := range in.Mentions {
+		if err := bus.ValidActor(a); err != nil {
+			return bus.PostResult{}, err
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	channel := in.Channel
+	if in.Re != 0 {
+		root, ok := f.find(in.Re)
+		if !ok {
+			return bus.PostResult{}, fmt.Errorf("%w: message %d", bus.ErrNotFound, in.Re)
+		}
+		if root.Re != 0 {
+			return bus.PostResult{}, fmt.Errorf("%w: message %d is not a thread root", bus.ErrInvalid, in.Re)
+		}
+		if channel != "" && channel != root.Channel {
+			return bus.PostResult{}, fmt.Errorf("%w: thread %d is in channel %q, not %q", bus.ErrInvalid, in.Re, root.Channel, channel)
+		}
+		channel = root.Channel
+	}
+	if channel == "" {
+		return bus.PostResult{}, fmt.Errorf("%w: a root message needs a channel", bus.ErrInvalid)
+	}
+	payload := fmt.Sprintf("%s\x00%d\x00%s", channel, in.Re, in.Text)
+	if in.IdempotencyKey != "" {
+		for _, m := range f.messages {
+			if m.Author == in.Author && m.IdempotencyKey == in.IdempotencyKey {
+				if f.payloads[m.ID] != payload {
+					return bus.PostResult{}, &bus.IdempotencyConflict{OriginalID: m.ID}
+				}
+				return bus.PostResult{Message: clone(m), Duplicate: true}, nil
+			}
+		}
+	}
+	if in.ReplyTo != 0 {
+		if _, ok := f.find(in.ReplyTo); !ok {
+			return bus.PostResult{}, fmt.Errorf("%w: message %d", bus.ErrNotFound, in.ReplyTo)
+		}
+	}
+	var mentions []string
+	for _, a := range in.Mentions {
+		if !f.known(a) {
+			return bus.PostResult{}, fmt.Errorf("%w: @%s", bus.ErrUnknownMention, a)
+		}
+		if !slices.Contains(mentions, a) {
+			mentions = append(mentions, a)
+		}
+	}
+	at := time.Now().UTC()
+	if i := slices.IndexFunc(f.actors, func(a bus.Actor) bool { return a.ID == in.Author }); i >= 0 {
+		f.actors[i].LastSeen = at
+		if in.AuthorName != "" {
+			f.actors[i].Name = in.AuthorName
+		}
+	} else {
+		f.actors = append(f.actors, bus.Actor{ID: in.Author, Name: in.AuthorName, FirstSeen: at, LastSeen: at})
+	}
+	slices.Sort(mentions)
+	m := bus.Message{ID: int64(len(f.messages) + 1), Channel: channel, Re: in.Re, ReplyTo: in.ReplyTo, Author: in.Author, Text: in.Text,
+		Labels: maps.Clone(in.Labels), Mentions: mentions, IdempotencyKey: in.IdempotencyKey, CreatedAt: at}
+	if len(m.Labels) == 0 {
+		m.Labels = nil
+	}
+	f.messages = append(f.messages, m)
+	f.payloads[m.ID] = payload
+	return bus.PostResult{Message: clone(m)}, nil
+}
+
+func (f *Fake) Read(_ context.Context, r bus.ReadFilter) ([]bus.Message, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	root := int64(0)
+	if r.Thread != 0 {
+		m, ok := f.find(r.Thread)
+		if !ok {
+			return nil, fmt.Errorf("%w: message %d", bus.ErrNotFound, r.Thread)
+		}
+		root = m.ID
+		if m.Re != 0 {
+			root = m.Re
+		}
+	}
+	prefix := strings.TrimSuffix(r.Prefix, "/")
+	var out []bus.Message
+	for _, m := range f.messages {
+		switch {
+		case r.Channel != "" && m.Channel != r.Channel,
+			prefix != "" && m.Channel != prefix && !strings.HasPrefix(m.Channel, prefix+"/"),
+			root != 0 && m.ID != root && m.Re != root,
+			r.Author != "" && m.Author != r.Author,
+			r.Text != "" && !strings.Contains(m.Text, r.Text),
+			r.After > 0 && m.ID <= r.After,
+			r.Before > 0 && m.ID >= r.Before:
+			continue
+		}
+		matches := true
+		for _, k := range r.LabelKeys {
+			_, has := m.Labels[k]
+			matches = matches && has
+		}
+		for k, v := range r.Labels {
+			got, has := m.Labels[k]
+			matches = matches && has && got == v
+		}
+		if matches {
+			out = append(out, clone(m))
+		}
+	}
+	if r.Limit > 0 && len(out) > r.Limit {
+		if r.Before > 0 && r.After <= 0 {
+			out = out[len(out)-r.Limit:]
+		} else {
+			out = out[:r.Limit]
+		}
+	}
+	return out, nil
+}
+
+func (f *Fake) Actors(context.Context) ([]bus.Actor, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.actors), nil
+}
