@@ -95,8 +95,8 @@ func stubCrew(t *testing.T) *crew {
 	for _, name := range []string{"nvim", "tmux"} {
 		must(t, os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 99\n"), 0o755))
 	}
-	must(t, os.Symlink("/bin/sleep", filepath.Join(bin, "crew-sleep")))
-	t.Setenv("FAKE_TEST_SLEEP", filepath.Join(bin, "crew-sleep"))
+	must(t, os.Symlink("/bin/sleep", filepath.Join(bin, "sleep")))
+	t.Setenv("FAKE_TEST_SLEEP", filepath.Join(bin, "sleep"))
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("HOME", home)
 	t.Setenv("SHELL", "/bin/sh")
