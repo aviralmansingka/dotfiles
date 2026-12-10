@@ -1,8 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,65 +26,167 @@ func TestList(t *testing.T) {
 	must(t, e)
 	_, e = s.addRepo("dotfiles", t.TempDir(), "")
 	must(t, e)
-	for _, state := range mission.Statuses {
-		r, e := s.create(mission.Mission{Repo: "dotfiles", Slug: state, Title: state, Goal: "list", Kind: "research", Steps: []mission.Step{{Title: "Work"}}})
+	type example struct {
+		status, current, captain string
+		sortie, attempts         int
+		labels, stepLabels       mission.Labels
+		checkpoint, question     string
+		closedAgo                time.Duration
+		line                     string
+	}
+	cases := map[string]example{
+		"queued": {status: "ready", line: "ready · sortie 0/3 · captain - · S01 attempt 0/3"},
+		"compile": {status: "running", current: "S02", captain: "captain-compile", sortie: 2, attempts: 3,
+			labels: mission.Labels{"sorties": "5", "attempts": "4"}, stepLabels: mission.Labels{"attempts": "6"},
+			line: "running · sortie 2/5 · captain captain-compile · S02 attempt 3/6"},
+		"layout": {status: "waiting", current: "S01", captain: "captain-layout", sortie: 1, attempts: 2, checkpoint: "C02",
+			line: "waiting · sortie 1/3 · captain captain-layout · S01 attempt 2/3 · needs C02"},
+		"naming": {status: "waiting", current: "S02", captain: "captain-naming", sortie: 1, attempts: 1, question: "Which branch?",
+			line: "waiting · sortie 1/3 · captain captain-naming · S02 attempt 1/3 · needs question: Which branch?"},
+		"paused": {status: "stopped", current: "S01", captain: "captain-paused", sortie: 1, attempts: 1,
+			line: "stopped · sortie 1/3 · captain captain-paused · S01 attempt 1/3"},
+		"rebuild": {status: "retrying", current: "S02", captain: "captain-rebuild", sortie: 2, attempts: 4,
+			labels: mission.Labels{"sorties": "4", "attempts": "4"},
+			line:   "retrying · sortie 2/4 · captain captain-rebuild · S02 attempt 4/4"},
+		"archive": {status: "succeeded", captain: "captain-archive", sortie: 1, closedAgo: 23 * time.Hour,
+			line: "succeeded · sortie 1/3 · captain captain-archive · - attempt 0/3"},
+		"broken": {status: "failed", current: "S02", captain: "captain-broken", sortie: 3, attempts: 3, closedAgo: time.Hour,
+			line: "failed · sortie 3/3 · captain captain-broken · S02 attempt 3/3 · needs failed"},
+		"abandoned": {status: "canceled", current: "S01", captain: "captain-abandoned", sortie: 2, attempts: 1, closedAgo: 2 * time.Hour,
+			line: "canceled · sortie 2/3 · captain captain-abandoned · S01 attempt 1/3"},
+		"old-success": {status: "succeeded", closedAgo: 25 * time.Hour},
+		"old-failure": {status: "failed", closedAgo: 25 * time.Hour},
+		"old-cancel":  {status: "canceled", closedAgo: 25 * time.Hour},
+	}
+	now := time.Now().UTC()
+	visible := map[string]example{}
+	for slug, tc := range cases {
+		m := mission.Mission{Repo: "dotfiles", Slug: slug, Title: slug, Goal: "list", Kind: "research", Labels: tc.labels,
+			Steps: []mission.Step{{Title: "Inspect"}, {Title: "Build", Labels: tc.stepLabels}}}
+		if tc.checkpoint != "" {
+			m.Checkpoints = []mission.Checkpoint{{ID: tc.checkpoint, After: tc.current, Kind: "human", Question: "Approve layout?"}}
+		}
+		r, e := s.create(m)
 		must(t, e)
 		_, e = s.update(r.Handle, func(r *mission.Record) error {
-			r.State.Status, r.State.Current, r.State.Sortie = state, "S01", 2
-			r.State.Sorties = []mission.Sortie{{Number: 2, Captain: "captain-test", Ended: mission.Now()}}
-			r.State.Steps["S01"] = mission.StepState{Status: "pending", Attempts: 2}
-			if state == "waiting" {
-				r.State.Pending = "C01"
-				r.State.Question = "Which branch?"
-				r.State.Checkpoints["C01"] = mission.CheckState{Status: "pending"}
+			s := &r.State
+			s.Status, s.Current, s.Sortie = tc.status, tc.current, tc.sortie
+			s.Pending, s.Question = tc.checkpoint, tc.question
+			if tc.closedAgo != 0 {
+				s.ClosedAt = now.Add(-tc.closedAgo).Format(time.RFC3339Nano)
 			}
-			r.State.ClosedAt = mission.Now()
+			if tc.sortie > 1 {
+				s.Sorties = append(s.Sorties, mission.Sortie{Number: 1, Captain: "captain-previous"})
+			}
+			if tc.sortie != 0 {
+				s.Sorties = append(s.Sorties, mission.Sortie{Number: tc.sortie, Captain: tc.captain,
+					Started: now.Add(-48 * time.Hour).Format(time.RFC3339Nano), Ended: s.ClosedAt})
+			}
+			if tc.current == "S02" || tc.status == "succeeded" {
+				s.Steps["S01"] = mission.StepState{Status: "passed", Attempts: 1}
+			}
+			if tc.status == "succeeded" {
+				s.Steps["S02"] = mission.StepState{Status: "passed", Attempts: 1}
+			}
+			if tc.current != "" {
+				stepStatus := "pending"
+				switch {
+				case tc.checkpoint != "":
+					stepStatus = "passed"
+				case tc.status == "running":
+					stepStatus = "running"
+				case tc.status == "retrying" || tc.status == "failed":
+					stepStatus = "failed"
+				}
+				s.Steps[tc.current] = mission.StepState{Status: stepStatus, Attempts: tc.attempts}
+			}
+			if tc.checkpoint != "" {
+				s.Checkpoints[tc.checkpoint] = mission.CheckState{Status: "pending", Evidence: "artifacts/001/layout.md"}
+			}
 			return nil
 		})
 		must(t, e)
+		if tc.line != "" {
+			visible[r.Handle] = tc
+		}
 	}
-	r, e := s.create(mission.Mission{Repo: "dotfiles", Slug: "old", Title: "old", Goal: "list", Kind: "research", Steps: []mission.Step{{Title: "Work"}}})
-	must(t, e)
-	_, e = s.update(r.Handle, func(r *mission.Record) error {
-		r.State.Status = "succeeded"
-		r.State.ClosedAt = time.Now().Add(-48 * time.Hour).UTC().Format(time.RFC3339)
-		return nil
+
+	checkOrder := func(t *testing.T, handles []string) {
+		t.Helper()
+		if len(handles) != len(visible) {
+			t.Errorf("want %d missions, got %v", len(visible), handles)
+		}
+		seen := map[string]bool{}
+		seenFinished := false
+		for _, h := range handles {
+			tc, ok := visible[h]
+			if !ok || seen[h] {
+				t.Errorf("unexpected or repeated mission %q", h)
+				continue
+			}
+			seen[h] = true
+			if tc.closedAgo != 0 {
+				seenFinished = true
+			} else if seenFinished {
+				t.Errorf("unfinished mission %s appears after a finished mission", h)
+			}
+		}
+	}
+
+	vault := s.Repo.VaultPath()
+	t.Run("plain", func(t *testing.T) {
+		text := captureStdout(t, func() {
+			if code := execute([]string{"list", "--vault", vault}); code != 0 {
+				t.Errorf("list exit code: %d", code)
+			}
+		})
+		var handles []string
+		for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+			h, fields, _ := strings.Cut(line, " ")
+			handles = append(handles, h)
+			if tc, ok := visible[h]; ok && fields != tc.line {
+				t.Errorf("%s: got %q, want %q", h, fields, tc.line)
+			}
+		}
+		checkOrder(t, handles)
 	})
-	must(t, e)
-	v, e := generalCLI(t, s, "list")
-	must(t, e)
-	b, _ := json.Marshal(v)
-	var records []recordView
-	must(t, json.Unmarshal(b, &records))
-	if len(records) != 8 {
-		t.Fatalf("records: %s", b)
-	}
-	terminal := false
-	for _, r := range records {
-		finished := r.State.Status == "succeeded" || r.State.Status == "canceled" || r.State.Status == "failed"
-		if terminal && !finished {
-			t.Fatal("unfinished after finished")
+	t.Run("json", func(t *testing.T) {
+		env := runCLI(t, "list", "--json", "--vault", vault)
+		if !env.OK {
+			t.Fatal(env.Error)
 		}
-		terminal = terminal || finished
-	}
-	var text bytes.Buffer
-	emitTo(&text, v, nil, true)
-	if len(strings.Split(strings.TrimSpace(text.String()), "\n")) != 8 {
-		t.Fatalf("one line per mission: %s", text.String())
-	}
-	for _, want := range []string{"sortie 2/3", "captain-test", "S01", "attempt 2/3", "C01", "question", "failed"} {
-		if !strings.Contains(text.String(), want) {
-			t.Errorf("missing %q: %s", want, text.String())
+		var records []recordView
+		must(t, json.Unmarshal(env.Data, &records))
+		var handles []string
+		for _, r := range records {
+			handles = append(handles, r.Handle)
+			tc, ok := visible[r.Handle]
+			if !ok {
+				continue
+			}
+			s := r.State
+			if r.Mission.Repo+"/"+r.Mission.Slug != r.Handle || s.Status != tc.status || s.Sortie != tc.sortie || s.Current != tc.current || s.Steps[tc.current].Attempts != tc.attempts {
+				t.Errorf("%s: wrong identity or state: status=%s sortie=%d current=%s steps=%v", r.Handle, s.Status, s.Sortie, s.Current, s.Steps)
+			}
+			if n := len(s.Sorties); tc.captain == "" && n != 0 || tc.captain != "" && (n == 0 || s.Sorties[n-1].Number != tc.sortie || s.Sorties[n-1].Captain != tc.captain) {
+				t.Errorf("%s: got sorties %+v, want current captain %q", r.Handle, s.Sorties, tc.captain)
+			}
+			if !maps.Equal(r.Mission.Labels, tc.labels) || len(r.Mission.Steps) != 2 || r.Mission.Steps[1].ID != "S02" || !maps.Equal(r.Mission.Steps[1].Labels, tc.stepLabels) {
+				t.Errorf("%s: wrong budget labels: mission=%v steps=%+v", r.Handle, r.Mission.Labels, r.Mission.Steps)
+			}
+			if s.Question != tc.question || s.Pending != tc.checkpoint {
+				t.Errorf("%s: got checkpoint=%q question=%q, want %q and %q", r.Handle, s.Pending, s.Question, tc.checkpoint, tc.question)
+			}
+			if tc.checkpoint == "" {
+				if r.PendingReview != nil || len(s.Checkpoints) != 0 {
+					t.Errorf("%s: unexpected checkpoint: %+v", r.Handle, s.Checkpoints)
+				}
+			} else if r.PendingReview == nil || *r.PendingReview != (pendingReview{ID: tc.checkpoint, Question: "Approve layout?", Evidence: "artifacts/001/layout.md"}) || s.Checkpoints[tc.checkpoint].Status != "pending" {
+				t.Errorf("%s: wrong pending checkpoint: %+v", r.Handle, r.PendingReview)
+			}
 		}
-	}
-	env := runCLI(t, "list", "--json", "--vault", s.Repo.VaultPath())
-	if !env.OK {
-		t.Fatal(env.Error)
-	}
-	must(t, json.Unmarshal(env.Data, &records))
-	if len(records) != 8 {
-		t.Fatal(string(env.Data))
-	}
+		checkOrder(t, handles)
+	})
 }
 
 func TestDefineFreezesMerged(t *testing.T) {
