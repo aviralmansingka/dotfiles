@@ -92,6 +92,11 @@ func stubCrew(t *testing.T) *crew {
 	for _, name := range []string{"pi", "claude"} {
 		must(t, os.WriteFile(filepath.Join(bin, name), []byte(crewStub), 0o755))
 	}
+	for _, name := range []string{"nvim", "tmux"} {
+		must(t, os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 99\n"), 0o755))
+	}
+	must(t, os.Symlink("/bin/sleep", filepath.Join(bin, "crew-sleep")))
+	t.Setenv("FAKE_TEST_SLEEP", filepath.Join(bin, "crew-sleep"))
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("HOME", home)
 	t.Setenv("SHELL", "/bin/sh")
@@ -292,9 +297,6 @@ func owned(pid int, marks ...string) bool {
 	command := strings.TrimSpace(string(out))
 	if e != nil || command == "" {
 		return false
-	}
-	if command == "sleep 30" {
-		return true
 	}
 	for _, m := range marks {
 		if strings.Contains(command, m) {
@@ -511,7 +513,7 @@ func TestTrooperFloats(t *testing.T) {
 	c := stubCrew(t)
 	c.inRex(t)
 	t.Setenv("FAKE_CAPTAIN", `mission run S01`)
-	t.Setenv("FAKE_TROOPER", `exec sleep 30`)
+	t.Setenv("FAKE_TROOPER", `exec "$FAKE_TEST_SLEEP" 30`)
 	s, h := crewMission(t)
 	general(t, s, "start", h)
 	trooper := c.waitCalls(t, "claude", 1)[0]
@@ -559,8 +561,8 @@ func TestTrooperFloats(t *testing.T) {
 func stoppedCrew(t *testing.T) (*crew, *App, string, mission.Attempt, string) {
 	t.Helper()
 	c := stubCrew(t)
-	t.Setenv("FAKE_CAPTAIN", `mission run S01; exec sleep 30`)
-	t.Setenv("FAKE_TROOPER", `exec sleep 30`)
+	t.Setenv("FAKE_CAPTAIN", `mission run S01; exec "$FAKE_TEST_SLEEP" 30`)
+	t.Setenv("FAKE_TROOPER", `exec "$FAKE_TEST_SLEEP" 30`)
 	s, h := crewMission(t)
 	general(t, s, "start", h)
 	trooper := c.waitCalls(t, "claude", 1)[0]
