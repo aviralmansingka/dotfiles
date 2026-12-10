@@ -85,7 +85,7 @@ func TestWatcherSlowRetryLaunchDoesNotStartAnotherHarness(t *testing.T) {
 	argv := []string{"/bin/sh", "-c", `echo $$ >> "$1"; exec "$2" 30`, "sh", entry, os.Getenv("FAKE_TEST_SLEEP")}
 	start := func() { _, _ = s.runProcess(c, argv, false, false) }
 	go start()
-	waitFor(t, "the first retry process", func() bool { return latestRun(t, s, h).PID > 0 })
+	waitFor(t, "the first retry process", func() bool { return startedProcess(latestRun(t, s, h)) })
 	pid := latestRun(t, s, h).PID
 	t.Cleanup(func() { stopTestProcess(pid) })
 	go start()
@@ -94,6 +94,87 @@ func TestWatcherSlowRetryLaunchDoesNotStartAnotherHarness(t *testing.T) {
 	if run.PID != pid || strings.Count(fileText(t, entry), "\n") != 1 {
 		t.Cleanup(func() { stopTestProcess(run.PID) })
 		t.Fatal("late retry wrapper started a second harness")
+	}
+}
+
+func TestWatcherPreservesRetryDuringResetAndLaunchFailures(t *testing.T) {
+	c, s, h, fake, beats := watchFixture(t, nil)
+	a, at, done := stuckClaim(t, s, h)
+	must(t, beats.Beat(a.ID, at))
+	now := at.Add(liveWindow)
+	resetFailed := errors.New("reset failed")
+	works := s.Worktrees
+	s.Worktrees = refusingReset{Workspace: works, err: resetFailed}
+	must(t, s.watch(h, 1, now))
+	waitFor(t, "the old harness to end", func() bool { return ended(done) })
+	if e := s.watch(h, 1, now); !errors.Is(e, resetFailed) {
+		t.Fatalf("expected reset failure, got %v", e)
+	}
+	if r := load(t, s, h); r.State.Active != a.ID || r.State.Steps["S01"].Attempts != 1 {
+		t.Fatal("a failed reset must preserve the stopped claim")
+	}
+	s.Worktrees = works
+	c.mu.Lock()
+	c.rex.fail["session.new_layer"] = errors.New("launch failed")
+	c.mu.Unlock()
+	if e := s.watch(h, 1, now); e == nil || !strings.Contains(e.Error(), "launch failed") {
+		t.Fatalf("expected a launch failure, got %v", e)
+	}
+	r := load(t, s, h)
+	if len(r.State.Attempts) != 2 || r.State.Active == "" || r.State.Active == a.ID || len(fake.Messages()) != 2 {
+		t.Fatalf("launch failure should leave a saved retry without posting retried: %s, %v", r.State.Active, fake.Messages())
+	}
+	id := r.State.Active
+	c.mu.Lock()
+	delete(c.rex.fail, "session.new_layer")
+	c.mu.Unlock()
+	restarted, e := openApp(t, s.Repo.VaultPath())
+	must(t, e)
+	restarted.Beats, restarted.Bus = s.Beats, s.Bus
+	must(t, restarted.watch(h, 1, now.Add(liveWindow)))
+	waitFor(t, "the saved retry to start", func() bool { return startedProcess(latestRun(t, s, h)) })
+	must(t, beats.Beat(id, now.Add(liveWindow)))
+	must(t, restarted.watch(h, 1, now.Add(liveWindow)))
+	if r := load(t, s, h); r.State.Active != id || r.State.Steps["S01"].Attempts != 2 {
+		t.Fatal("relaunch spent another attempt")
+	}
+	ms := fake.Messages()
+	assertPosts(t, ms, threadPost(), eventPost(ms[0].ID, "stuck", a.ID, wantStuckKey(a.ID, at)), eventPost(ms[0].ID, "retried", id, "retried/"+id))
+}
+
+type refusingReset struct {
+	mission.Workspace
+	err error
+}
+
+func (w refusingReset) ResetStep(_, _, _ string) error { return w.err }
+
+func TestWatcherProtectsReservedPIDBeforeFirstBeat(t *testing.T) {
+	c, s, h, fake, beats := watchFixture(t, nil)
+	a := stepClaim(t, s, h, "S01")
+	must(t, beats.Beat(a.ID, time.Now().Add(-3*liveWindow)))
+	claim, _, _, _, e := s.prepareRetry(h, "S01", "general", "try again", nil)
+	must(t, e)
+	pid, done := stubProcess(t)
+	_, e = s.update(h, func(r *mission.Record) error {
+		a, e := runFor(r, claim.Attempt.ID)
+		if e == nil {
+			a.PID = pid
+		}
+		return e
+	})
+	must(t, e)
+	now := time.Now().Add(2 * liveWindow)
+	must(t, s.watch(h, 1, now))
+	if r := load(t, s, h); r.State.Active != claim.Attempt.ID || r.State.Steps["S01"].Attempts != 2 || len(c.floats()) != 0 || len(fake.Messages()) != 0 || ended(done) {
+		t.Fatal("the reserved PID cannot be relaunched or announced before confirmation")
+	}
+	stopTestProcess(pid)
+	waitFor(t, "the reserved stub to go away", func() bool { return ended(done) })
+	must(t, s.watch(h, 1, now))
+	waitFor(t, "the same retry attempt to start", func() bool { return startedProcess(latestRun(t, s, h)) })
+	if a := latestRun(t, s, h); a.ID != claim.Attempt.ID || a.PID == pid || len(c.floats()) != 1 {
+		t.Fatal("the abandoned reservation should be recovered on the same attempt")
 	}
 }
 
@@ -139,6 +220,13 @@ func TestWatcherShutdownDelivery(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			_, s, h, fake, beats := watchFixture(t, mission.Labels{"attempts": "1"})
+			down := true
+			s.Bus = func(context.Context) (bus.Store, error) {
+				if down {
+					return nil, errBusDown
+				}
+				return fake, nil
+			}
 			r := watcherFailedRecord(t, s, h)
 			a := r.State.Attempts[0]
 			at := time.Now()
@@ -149,6 +237,7 @@ func TestWatcherShutdownDelivery(t *testing.T) {
 			}
 			s.flushWatch(context.Background(), h, 1, func() time.Time { return now }, func(d time.Duration) {
 				now = now.Add(d)
+				down = false
 				if recovery && !now.Before(at.Add(time.Second)) {
 					commander()
 				}
@@ -165,9 +254,16 @@ func TestWatcherShutdownDelivery(t *testing.T) {
 				reopened, e := openApp(t, s.Repo.VaultPath())
 				must(t, e)
 				reopened.Bus, reopened.Beats = s.Bus, beats
+				general(t, reopened, "reopen", h)
+				if r := load(t, reopened, h); r.State.Sortie != 2 || r.State.Sorties[1].How != mission.SortieReopenCurrent {
+					t.Fatal("expected an authorized reopen")
+				}
 				must(t, reopened.watch(h, 2, now))
 			}
 			ms := captainPosts(fake.Messages())
+			if len(ms) == 0 {
+				t.Fatal("nothing was delivered")
+			}
 			assertPosts(t, ms, threadPost(), eventPost(ms[0].ID, "stuck", a.ID, "stuck/"+a.ID+"/"+a.HeartbeatAt), eventPost(ms[0].ID, "stuck-exhausted", a.ID, "exhausted/"+a.ID, watchCommander))
 		})
 	}

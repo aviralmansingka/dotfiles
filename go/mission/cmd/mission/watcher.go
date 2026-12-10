@@ -321,7 +321,7 @@ func (s *App) deliver(r mission.Record) error {
 	if len(stuckRuns(r, nil, time.Time{}, nil)) == 0 {
 		return nil
 	}
-	b, e := s.Bus()
+	b, e := s.Bus(context.Background())
 	if e != nil {
 		return e
 	}
@@ -476,4 +476,9 @@ func (s *App) watchLog(h string, n int, e error) {
 		fmt.Fprintf(f, "%s %v\n", mission.Now(), e)
 		f.Close()
 	}
+}
+
+func startedProcess(a mission.Attempt) bool {
+	_, ok := endEvent(a, "process-start")
+	return ok
 }

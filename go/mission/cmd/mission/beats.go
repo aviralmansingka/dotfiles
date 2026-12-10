@@ -25,7 +25,7 @@ func (b *busBeats) open() (*sqlitebus.Store, error) {
 	return b.store, b.err
 }
 
-func (b *busBeats) bus() (bus.Store, error) {
+func (b *busBeats) bus(context.Context) (bus.Store, error) {
 	st, e := b.open()
 	if e != nil {
 		return nil, e

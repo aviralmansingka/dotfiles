@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
@@ -23,7 +24,7 @@ type App struct {
 	Catalog   mission.Catalog
 	Worktrees mission.Workspace
 	Beats     Heartbeats
-	Bus       func() (bus.Store, error)
+	Bus       func(context.Context) (bus.Store, error)
 	writer    string
 }
 
