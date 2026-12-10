@@ -49,6 +49,11 @@ func TestTitlesOnlyStepsAndCustomization(t *testing.T) {
 		t.Fatal("attempt did not snapshot the customized step")
 	}
 	_, e = s.editStep(r.Handle, "S02", updated.Mission.Steps[1], updated.State.Revision+1, false)
+	must(t, e)
+	r, e = s.load(r.Handle)
+	must(t, e)
+	st.Instructions = "Changed while running"
+	_, e = s.editStep(r.Handle, "S01", st, r.State.Revision, false)
 	wantCode(t, e, "busy")
 }
 
@@ -98,7 +103,7 @@ func TestCheckEvidenceAndCompletionGate(t *testing.T) {
 	must(t, e)
 }
 
-func TestStepResetKeepsOldAttemptsAndDecisions(t *testing.T) {
+func TestMergedStepKeepsOldAttemptsAndDecisions(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	result(t, s, c, "Original evidence")
@@ -114,11 +119,13 @@ func TestStepResetKeepsOldAttemptsAndDecisions(t *testing.T) {
 	st := r.Mission.Steps[0]
 	st.Acceptance = "Also cover cancelled sessions"
 	_, e = s.editStep(h, "S01", st, r.State.Revision, false)
-	wantCode(t, e, "step_started")
-	r, e = s.editStep(h, "S01", st, r.State.Revision, true)
+	wantCode(t, e, "step_merged")
+	_, e = s.editStep(h, "S01", st, r.State.Revision, true)
+	wantCode(t, e, "step_merged")
+	r, e = s.load(h)
 	must(t, e)
-	if r.State.Steps["S02"].Status != "pending" || r.State.Checkpoints["C01"].Status != "invalidated" || len(r.State.Decisions) != 1 {
-		t.Fatal("downstream progress not invalidated or history lost")
+	if r.State.Steps["S02"].Status != "passed" || r.State.Checkpoints["C01"].Status != "accepted" || len(r.State.Decisions) != 1 {
+		t.Fatal("merged progress or history changed")
 	}
 	if r.State.Attempts[0].Definition.Acceptance == st.Acceptance {
 		t.Fatal("old attempt definition was rewritten")
@@ -128,10 +135,8 @@ func TestStepResetKeepsOldAttemptsAndDecisions(t *testing.T) {
 	if string(b) != "Original evidence" {
 		t.Fatal("old evidence changed")
 	}
-	newAttempt, e := s.claim(h, "", runSpec{Actor: "scout"})
-	must(t, e)
-	if newAttempt.Attempt.Sequence != 3 || newAttempt.Step.Acceptance != st.Acceptance {
-		t.Fatal("new attempt did not use edited step")
+	if len(r.State.Attempts) != 2 || r.Mission.Steps[0].Acceptance == st.Acceptance {
+		t.Fatal("merged definition or attempt history changed")
 	}
 }
 
@@ -268,7 +273,7 @@ func TestGoCheckAllowsOtherMissionsAndDetectsChangedSource(t *testing.T) {
 	wantCode(t, e, "checks_failed")
 }
 
-func TestFutureStepEditWaitsForReviewDecision(t *testing.T) {
+func TestFutureStepEditAllowedDuringReview(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	result(t, s, c, "Accepted input")
@@ -276,22 +281,18 @@ func TestFutureStepEditWaitsForReviewDecision(t *testing.T) {
 	must(t, e)
 	st := r.Mission.Steps[1]
 	st.Instructions = "Use the reviewed map"
-	_, e = s.editStep(h, "S02", st, r.State.Revision, false)
-	wantCode(t, e, "review_pending")
-	r, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", r.State.Revision)
-	must(t, e)
-	if r.State.Pending != "" {
-		t.Fatal("decided review is still pending")
-	}
-	st = r.Mission.Steps[1]
-	st.Instructions = "Use the reviewed map"
 	r, e = s.editStep(h, "S02", st, r.State.Revision, false)
 	must(t, e)
+	if r.State.Pending != "C01" || r.Mission.Steps[1].Instructions != st.Instructions {
+		t.Fatal("edit lost the pending checkpoint")
+	}
+	_, e = s.checkpoint(h, "C01", "accept", "Reviewed", "aviral", r.State.Revision)
+	wantCode(t, e, "brief_changed")
 	_, e = s.hook(h, c.Attempt.ID, mission.Event{Type: "note", Summary: "late metadata on prior attempt"})
 	must(t, e)
-	next, e := s.claim(h, "", runSpec{Actor: "scout"})
+	r, e = s.load(h)
 	must(t, e)
-	if !strings.Contains(next.Attempt.Brief, st.Instructions) {
-		t.Fatal("future customization not applied")
+	if r.State.Pending != "C01" || r.State.Checkpoints["C01"].Status != "pending" {
+		t.Fatal("changed brief allowed acceptance")
 	}
 }

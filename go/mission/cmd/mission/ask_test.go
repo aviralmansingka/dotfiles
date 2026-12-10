@@ -84,7 +84,7 @@ func TestAskRefusesAClosedMission(t *testing.T) {
 	must(t, e)
 	_, e = askCmd(t, s, h, "--text", "Can I reopen this?", "--json")
 	wantCode(t, e, "closed_mission")
-	if !strings.Contains(e.Error(), "mission create dotfiles/NAME") {
+	if !strings.Contains(e.Error(), "mission define dotfiles/NAME") {
 		t.Fatalf("the refusal does not offer the new-mission hint: %v", e)
 	}
 	if asks := asksOf(t, s, h); len(asks) != 0 {
@@ -189,7 +189,7 @@ func TestCaptainBriefNamesTheAskChannel(t *testing.T) {
 
 func TestDispatchRoutesAsk(t *testing.T) {
 	s, h := fixture(t)
-	a, e := platform.ParseArgs([]string{"ask", h, "--text", "Which branch?", "--step", "S01", "--json"})
+	a, e := platform.ParseArgs([]string{"ask", h, "--text", "Which branch?", "--step", "S01", "--json", "--as", "captain-test"})
 	must(t, e)
 	v, e := dispatch("ask", a, s)
 	must(t, e)

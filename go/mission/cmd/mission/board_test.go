@@ -29,6 +29,12 @@ func cli(t *testing.T, s *App, argv ...string) (any, error) {
 	t.Helper()
 	a, e := platform.ParseArgs(argv)
 	must(t, e)
+	if !a.Has("as") {
+		switch a.At(0) {
+		case "claim", "complete", "fail", "release":
+			a.Flags["as"] = []string{"captain-solo"}
+		}
+	}
 	return dispatch(a.At(0), a, s)
 }
 
@@ -45,7 +51,7 @@ func soloFixture(t *testing.T, kind ...string) (*App, string, string) {
 		text = strings.Replace(text, "kind: implementation", "kind: "+kind[0], 1)
 	}
 	must(t, os.WriteFile(brief, []byte(text), 0600))
-	_, e = cli(t, s, "create", "dotfiles/solo", "--file", brief)
+	_, e = cli(t, s, "define", "dotfiles/solo", "--file", brief)
 	must(t, e)
 	return s, checkout, brief
 }
@@ -75,33 +81,33 @@ func TestSoloFlowWithTheBoardNames(t *testing.T) {
 	out, e = cli(t, s, "complete", h, "S02", "--actor", "owner")
 	must(t, e)
 	c := out.(completion)
-	if c.Status != "succeeded" || c.NextCommand == nil || !strings.HasPrefix(*c.NextCommand, "mission review "+h+" S02 accept") {
+	if c.Status != "succeeded" || c.NextCommand == nil || !strings.HasPrefix(*c.NextCommand, "mission accept "+h+" C01") {
 		t.Fatalf("complete S02 opens the review: %+v", c)
 	}
-	_, e = cli(t, s, "review", h, "S02", "accept", "--note", "Looks right", "--actor", "owner")
+	_, e = cli(t, s, "accept", h, "C01", "--note", "Looks right")
 	must(t, e)
 	r, e := s.load(h)
 	must(t, e)
-	if r.State.Status != "done" || r.State.Checkpoints["C01"].Status != "accepted" {
+	if r.State.Status != "succeeded" || r.State.Checkpoints["C01"].Status != "accepted" {
 		t.Fatalf("review accept finishes the mission: %+v", r.State)
 	}
-	_, e = cli(t, s, "create", h, "--file", brief)
+	_, e = cli(t, s, "define", h, "--file", brief)
 	must(t, e)
 	_, e = cli(t, s, "cancel", h)
 	wantCode(t, e, "usage")
 	closed, e := cli(t, s, "cancel", h, "--note", "shipped")
 	must(t, e)
-	if closed.(closedView).Status != closedStatus {
+	if closed.(closedView).Status != "succeeded" || !closed.(closedView).Already {
 		t.Fatalf("cancel: %+v", closed)
 	}
 }
 
-func TestCreateEditsAnExistingMission(t *testing.T) {
+func TestDefineEditsAnExistingMission(t *testing.T) {
 	s, _, brief := soloFixture(t)
 	h := "dotfiles/solo"
 	edited := strings.Replace(soloBrief, "Write the plan}", "Write the plan, instructions: Use the template}\n    - {id: S03, title: Tidy}", 1)
 	must(t, os.WriteFile(brief, []byte(edited), 0600))
-	_, e := cli(t, s, "create", h, "--file", brief)
+	_, e := cli(t, s, "define", h, "--file", brief)
 	must(t, e)
 	r, e := s.load(h)
 	must(t, e)
@@ -111,13 +117,13 @@ func TestCreateEditsAnExistingMission(t *testing.T) {
 	_, e = cli(t, s, "complete", h, "S01", "--evidence", "abc", "--actor", "owner")
 	must(t, e)
 	must(t, os.WriteFile(brief, []byte(strings.Replace(edited, "Use the template", "Use another template", 1)), 0600))
-	_, e = cli(t, s, "create", h, "--file", brief)
-	wantCode(t, e, "step_started")
+	_, e = cli(t, s, "define", h, "--file", brief)
+	wantCode(t, e, "step_merged")
 	d, _ := s.dir(h)
 	b, e := os.ReadFile(filepath.Join(d, "mission.md"))
 	must(t, e)
 	must(t, os.WriteFile(filepath.Join(d, "mission.md"), append(b, []byte("\nhand edit")...), 0600))
-	_, e = cli(t, s, "create", h, "--file", brief, "--reset")
+	_, e = cli(t, s, "define", h, "--file", brief)
 	wantCode(t, e, "brief_changed")
 }
 
@@ -149,21 +155,21 @@ func TestClaimReleaseFailReopenByStep(t *testing.T) {
 	}
 }
 
-func TestReviewRebindsChangedEvidence(t *testing.T) {
+func TestAcceptDoesNotRebindChangedEvidence(t *testing.T) {
 	s, h, c, _ := pendingFixture(t)
 	result(t, s, c, "Fixed evidence\n")
-	_, e := cli(t, s, "review", h, "S01", "accept", "--note", "Reviewed", "--actor", "owner")
-	wantCode(t, e, "evidence_changed")
-	if !strings.Contains(e.Error(), "mission review "+h+" S01 accept") {
-		t.Fatalf("refusal names the decision again: %v", e)
+	for range 2 {
+		_, e := cli(t, s, "accept", h, "C01", "--note", "Reviewed")
+		wantCode(t, e, "evidence_changed")
+		if !strings.Contains(e.Error(), "mission accept "+h+" C01") {
+			t.Fatalf("refusal names the decision again: %v", e)
+		}
 	}
-	_, e = cli(t, s, "review", h, "S01", "accept", "--note", "Reviewed", "--actor", "owner")
-	must(t, e)
 }
 
 func TestOldNamesAndFlagsAreGone(t *testing.T) {
 	s, h := fixture(t)
-	for _, name := range []string{"finish", "new", "step", "record", "pickup", "abandon", "repair", "retry", "checkpoint", "close", "list", "next", "ready", "show", "settle"} {
+	for _, name := range []string{"finish", "new", "step", "record", "pickup", "abandon", "repair", "retry", "checkpoint", "close", "next", "ready", "show", "settle", "ui", "render", "review"} {
 		a, e := platform.ParseArgs([]string{name, h})
 		must(t, e)
 		_, e = dispatch(name, a, s)

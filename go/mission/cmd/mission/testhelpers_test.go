@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,38 +35,27 @@ func fixture(t *testing.T) (*App, string) {
 	return s, r.Handle
 }
 
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, e := os.Pipe()
+	must(t, e)
+	defer r.Close()
+	saved := os.Stdout
+	os.Stdout = w
+	defer func() { os.Stdout = saved }()
+	read := make(chan string, 1)
+	go func() { b, _ := io.ReadAll(r); read <- string(b) }()
+	fn()
+	must(t, w.Close())
+	os.Stdout = saved
+	return <-read
+}
+
 func must(t *testing.T, e error) {
 	t.Helper()
 	if e != nil {
 		t.Fatal(e)
 	}
-}
-
-func deskOn(t *testing.T, s *App, handle string) *desk {
-	t.Helper()
-	m := newDesk(s)
-	m.refresh()
-	selectHandle(t, m, handle)
-	return m
-}
-
-func selectHandle(t *testing.T, m *desk, handle string) {
-	t.Helper()
-	r, e := m.store.load(handle)
-	must(t, e)
-	for i, f := range deskFilters {
-		if !f.Match(r) {
-			continue
-		}
-		m.setFilter(i)
-		for j, v := range m.view {
-			if v.Handle == handle {
-				m.selected = j
-				return
-			}
-		}
-	}
-	t.Fatalf("no filter holds %s (status %s)", handle, r.State.Status)
 }
 
 func wantCode(t *testing.T, e error, code string) {

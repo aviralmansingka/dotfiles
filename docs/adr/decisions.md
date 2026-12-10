@@ -3911,6 +3911,12 @@ Missions run as Rex seats under one captain window. Deploy, launch intents, atta
 
 ### Roles, briefs and reports
 
+#### Keep general decisions at mission scope and bind acceptance to checked evidence
+
+**Decision.** `list` shows unfinished missions before recent results; `steps` stays the crew board. `define` freezes merged and running steps. `accept` records a general decision against the checked evidence without running checks. `cancel` preserves succeeded missions. Every CLI entry resolves `--as`, then `MISSION_ACTOR`, against the lifecycle roles; unknown profiles fail before storage or host effects. The Go desk is removed; demo and temporary plan/deploy/launch remain.
+
+**Where.** `go/mission/cmd/mission/general.go`, `go/mission/cmd/mission/steps.go`, `go/mission/cmd/mission/review.go`
+
 The driver steers, workers and judges do step work, and the captain gets one brief. Questions, owner decisions and trooper reports flow through durable files and attestations.
 
 #### Keep one copy of the captain brief and a fixed tool allowlist

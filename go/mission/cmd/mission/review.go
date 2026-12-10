@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -52,13 +53,7 @@ func reviewOf(r mission.Record) *pendingReview {
 
 func nextCommand(r mission.Record) *string {
 	if pr := reviewOf(r); pr != nil {
-		step := pr.ID
-		for _, cp := range r.Mission.Checkpoints {
-			if cp.ID == pr.ID {
-				step = cp.After
-			}
-		}
-		line := reviewLine(r.Handle, step, "accept", "")
+		line := decisionLine(r.Handle, pr.ID, "accept", "")
 		return &line
 	}
 	return nil
@@ -92,7 +87,7 @@ func decisionLine(h, id, decision, note string) string {
 	if strings.TrimSpace(note) == "" {
 		note = "Reviewed the evidence"
 	}
-	return fmt.Sprintf("mission review %s %s %s --note %q", h, id, decision, note)
+	return fmt.Sprintf("mission accept %s %s --note %q", h, id, note)
 }
 
 func defaultActor() string {
@@ -138,10 +133,6 @@ func reviewTarget(r mission.Record, given string, decision string) (string, erro
 	ids := pendingReviewIDs(r)
 	pending := r.State.Pending
 	if given != "" {
-		if pending != "" && given != pending {
-			return "", mission.Problem("review_id_mismatch", "%s is not the pending review; the pending review is %s. Decide with:\n  %s",
-				given, pending, decisionLine(r.Handle, pending, decision, ""))
-		}
 		for _, id := range ids {
 			if id == given {
 				return given, nil
@@ -189,6 +180,9 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 			}
 			return e
 		}
+		if e := requireOpen(*r); e != nil {
+			return e
+		}
 		note, actor := strings.TrimSpace(req.Note), strings.TrimSpace(req.Actor)
 		if actor == "" {
 			actor = defaultActor()
@@ -208,7 +202,7 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 			return mission.Problem(code, "%s", requirementMessage(req.Handle, id, req.Decision, missing))
 		}
 		cs := r.State.Checkpoints[id]
-		if !(cs.Status == "pending" && (r.State.Pending == id || r.State.Pending == "")) {
+		if cs.Status != "pending" {
 			if decidedAlready(*r, id, req.Decision, actor, note) {
 				out = decisionOutcome{Already: true}
 				return mission.ErrNoWrite
@@ -230,20 +224,28 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 		if e != nil {
 			return e
 		}
-		b, e = os.ReadFile(p)
+		b, e = platform.BoundedFile(p, 16<<20)
 		if e != nil || mission.Digest(b) != cs.Hash {
-			return mission.Problem("evidence_changed", "the reviewed evidence changed; look at it and decide again with:\n  mission review %s %s accept --note \"Reviewed the new evidence\"", r.Handle, id)
+			return mission.Problem("evidence_changed", "the reviewed evidence changed; run checks again before:\n  mission accept %s %s --note \"Reviewed the new evidence\"", r.Handle, id)
 		}
 		if req.Decision == "accept" {
-			if a, e := mission.FindAttempt(&r.State, cs.Attempt); e == nil && len(a.Verifications) > 0 && !s.verified(*r, *a) {
-				return mission.Problem("evidence_changed", "checked input or verification evidence changed since this result; look at it and decide again with:\n  mission review %s %s accept --note \"Reviewed the new evidence\"", r.Handle, id)
+			a, e := mission.FindAttempt(&r.State, cs.Attempt)
+			if e != nil || len(a.Verifications) == 0 {
+				return mission.Problem("evidence_changed", "checkpoint %s has no checked attempt; acceptance requires checked evidence", id)
+			}
+			if a.SpecHash != r.State.SpecHash {
+				return mission.Problem("brief_changed", "the mission brief changed since the checkpoint's checks ran")
+			}
+			last := a.Verifications[len(a.Verifications)-1]
+			if cs.Evidence != a.Artifact || !s.verified(*r, *a) || !slices.Contains(last.Results[0].Evidence, mission.Evidence{Path: cs.Evidence, Hash: cs.Hash}) {
+				return mission.Problem("evidence_changed", "checked input or verification evidence changed since this result; run checks again before:\n  mission accept %s %s --note \"Reviewed the new evidence\"", r.Handle, id)
 			}
 		}
 		cs.Actor = actor
 		cs.Note = note
 		cs.Status = "accepted"
 		r.State.Pending = ""
-		r.State.Status = "ready"
+		r.State.Status = mission.StatusRunning
 		if req.Decision == "revise" {
 			cs.Status = "changes_requested"
 			invalidate := false
@@ -269,9 +271,18 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 		r.State.Decisions = append(r.State.Decisions, mission.Decision{Checkpoint: id, Decision: req.Decision, Attempt: cs.Attempt, EvidenceHash: cs.Hash, Actor: actor, Note: note, At: mission.Now()})
 		r.State.Checkpoints[id] = cs
 		if req.Decision == "accept" {
-			if _, e := mission.NextStep(r.Mission, r.State); e != nil {
+			if ids := pendingReviewIDs(*r); len(ids) > 0 {
+				r.State.Pending, r.State.Status = ids[0], mission.StatusWaiting
+			} else if r.State.Question != "" {
+				r.State.Status = mission.StatusWaiting
+			} else if next, e := mission.NextStep(r.Mission, r.State); e == nil {
+				r.State.Current = next.ID
+			} else {
 				if de, ok := e.(*mission.DomainError); ok && de.Code == "complete" {
-					r.State.Status = "done"
+					r.State.Status, r.State.ClosedAt, r.State.Current = mission.StatusSucceeded, mission.Now(), ""
+					if n := len(r.State.Sorties); n > 0 {
+						r.State.Sorties[n-1].Outcome, r.State.Sorties[n-1].Ended = mission.StatusSucceeded, r.State.ClosedAt
+					}
 				} else {
 					return e
 				}
@@ -303,7 +314,7 @@ func (s *App) reopen(h, id, note string) (mission.Record, error) {
 	var target string
 	note = strings.TrimSpace(note)
 	if note == "" {
-		return current, mission.Problem("note_required", "reopen needs --note TEXT. Run:\n  mission review reopen %s %s --note \"Refreshed after the worker fix\"", h, platformFallbackID(id))
+		return current, mission.Problem("note_required", "refreshing checkpoint %s on %s requires a note", platformFallbackID(id), h)
 	}
 	run := mission.Verification{ID: mission.UID("verify-"), Started: mission.Now(), Runner: "mission/checks@" + platform.Machine()}
 	_, e := s.update(h, func(r *mission.Record) error {

@@ -55,7 +55,7 @@ func TestCheckpointBlocksAndBindsEvidence(t *testing.T) {
 	result(t, s, c, "Original result\n")
 	r, e = s.checkpoint(h, "C01", "accept", "Reviewed artifact", "aviral", r.State.Revision)
 	must(t, e)
-	if r.State.Status != "ready" || len(r.State.Decisions) != 1 {
+	if r.State.Status != "running" || len(r.State.Decisions) != 1 {
 		t.Fatal("decision not recorded")
 	}
 	next, e := s.claim(h, "", runSpec{Actor: "worker"})
@@ -66,7 +66,7 @@ func TestCheckpointBlocksAndBindsEvidence(t *testing.T) {
 	result(t, s, next, "Final result")
 	r, e = s.finish(h, next.Attempt.ID, false, "")
 	must(t, e)
-	if r.State.Status != "done" {
+	if r.State.Status != "succeeded" {
 		t.Fatal(r.State.Status)
 	}
 }

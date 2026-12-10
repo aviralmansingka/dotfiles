@@ -93,10 +93,6 @@ test("--json bypasses human views and returns structured success and errors", ()
     expect(baseline.ok).toBe(true);
     expect(call([])).toEqual(baseline);
     expect(call(["--json"])).toEqual(baseline);
-    expect(call(["ui", "--json"])).toEqual(baseline);
-    expect(call(["render", "--view", "create", "--color", "--json"])).toEqual(baseline);
-    expect(call(["--json", "ui", "--handle", handle]).data.handle).toBe(handle);
-    expect(call(["render", "--view", "edit", "--handle", handle, "--json"]).data.handle).toBe(handle);
     expect(call(["steps", handle, "--json"]).data[0].step.id).toBe("S01");
     expect(call(["step", "show", handle, "S01", "--json"]).data.step.title).toBe("Inspect JSON output");
     call(["step", "edit", handle, "S01", "--checks", "json-valid", "--output", "result.json", "--json"]);

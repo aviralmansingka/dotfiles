@@ -1,8 +1,7 @@
 # Mission CLI
 
-A vault-backed mission ledger behind a small step vocabulary. JSON is the agent
-interface; a terminal gets one readable line per result, and `mission ui` is the
-optional Charm desk. Requires Go 1.26+ on macOS or Linux.
+A vault-backed mission ledger. JSON is the agent interface; `mission list`
+prints one readable line per mission. Requires Go 1.26+ on macOS or Linux.
 
 From the dotfiles checkout:
 
@@ -26,9 +25,10 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 - `mission steps [REPO[/SLUG]] [--state S]` lists every step with its state,
   claim, holder, harness, last checks, and `next_command`. With `--record` it
   returns the full ledger record (one mission, or every mission) instead.
-- `mission create REPO/SLUG --file brief.md [--reset]` makes the mission or edits
-  its steps, checks, and checkpoints. A step that already ran changes only with
-  `--reset`; a hand edit to mission.md is refused as `brief_changed`.
+- `mission list [--json]` lists unfinished missions, then those finished in the last day.
+- `mission define REPO/SLUG --file brief.md` makes the mission or edits unmerged
+  steps, checks, and checkpoints. Merged and running steps are frozen;
+  a hand edit to mission.md is refused as `brief_changed`.
 - `mission run STEP --harness claude|codex|pi|agy [--headless] [--fresh]` claims
   the step, writes `brief.md`, starts the harness with the briefing (in a new rex
   window inside rex), heartbeats while it lives, and resumes the same harness's
@@ -41,8 +41,8 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
   Without a claim it is the owner's direct path.
 - `mission fail STEP --note TEXT`, `mission reopen STEP`, and
   `mission cancel REPO/SLUG --note TEXT`.
-- `mission review STEP accept|revise --note TEXT` decides the checkpoint after
-  STEP, bound to the evidence hash.
+- `mission accept REPO/SLUG [C02] --note TEXT` accepts a checkpoint, bound to
+  checked evidence. Omit the id only when one waits. It never reruns checks.
 - `mission open STEP [RUN]` focuses the run's live rex block, opens a window with
   its resume command (`--go` runs it), opens its transcript, or prints the
   command for another machine.
@@ -90,7 +90,7 @@ review decision records an attestation; it does not authenticate a human.
 Every save carries the revision it was loaded from and refuses to replace a
 ledger that already moved; the failure code is `revision_conflict`. The mission
 directory keeps `journal.jsonl`, one line per save with the command, base
-revision, new revision, and run count. `mission create` replays an interrupted
+revision, new revision, and run count. `mission define` replays an interrupted
 edit before it applies a new one.
 
 Run `bash scripts/test-missions.sh` from the repository root for Go tests, vet,

@@ -24,7 +24,7 @@ func completeFixture(t *testing.T) (*App, string) {
 	result(t, s, next, "Second evidence")
 	r, e = s.finish(h, next.Attempt.ID, false, "")
 	must(t, e)
-	if r.State.Status != "done" {
+	if r.State.Status != "succeeded" {
 		t.Fatalf("fixture did not finish: %s", r.State.Status)
 	}
 	return s, h

@@ -30,7 +30,7 @@ func TestHolotableCommandWiring(t *testing.T) {
 	}{
 		{"aviral", "usage", "requires a terminal", []string{"holotable", "--demo"}},
 		{"aviral", "usage", "requires a terminal", []string{"holo", "--as", "captain-holotable-comms"}},
-		{"aviral", "usage", "invalid actor", []string{"holotable", "--as", "a/b"}},
+		{"aviral", "unknown_actor", "no role", []string{"holotable", "--as", "a/b"}},
 		{"aviral", "usage", "takes no arguments", []string{"holo", "general"}},
 		{"aviral", "usage", "unknown option --demo", []string{"read", "--demo"}},
 		{"aviral", "usage", "holotable does not take --handle", []string{"holotable", "--handle", "m-1"}},

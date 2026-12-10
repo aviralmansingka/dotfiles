@@ -204,15 +204,12 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 				r.State.Checkpoints[cp.ID] = mission.CheckState{Status: "pending", Attempt: a.ID, Evidence: a.Artifact, Hash: a.ArtifactHash}
 				r.State.Pending = cp.ID
 				r.State.Status = "waiting"
-				if cp.After == r.Mission.Steps[len(r.Mission.Steps)-1].ID {
-					r.State.Status = "review"
-				}
 				return nil
 			}
 		}
 		if _, e := mission.NextStep(r.Mission, r.State); e != nil {
 			if de, ok := e.(*mission.DomainError); ok && de.Code == "complete" {
-				r.State.Status = "done"
+				r.State.Status, r.State.ClosedAt = mission.StatusSucceeded, mission.Now()
 			} else {
 				return e
 			}

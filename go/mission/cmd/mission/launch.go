@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -14,7 +13,6 @@ import (
 const (
 	launchPending = "pending"
 	launchClaimed = "claimed"
-	launchStarted = "started"
 	launchFailed  = "failed"
 )
 
@@ -41,26 +39,7 @@ type launchOwner struct {
 	Common    string
 }
 
-func (s *App) deskOwner(cwd string) launchOwner {
-	common, _ := s.Catalog.Common(cwd)
-	return launchOwner{Workspace: os.Getenv("REX_SESSION"), Label: os.Getenv("REX_BLOCK"), Common: common}
-}
-
 func (l Launch) live() bool { return l.State == launchPending || l.State == launchClaimed }
-
-func launchStateDir() string {
-	if d := os.Getenv("MISSION_STATE_DIR"); d != "" {
-		return d
-	}
-	if d := os.Getenv("XDG_STATE_HOME"); d != "" {
-		return filepath.Join(d, "pi-missions")
-	}
-	h, e := os.UserHomeDir()
-	if e != nil {
-		return filepath.Join(os.TempDir(), "pi-missions")
-	}
-	return filepath.Join(h, ".local", "state", "pi-missions")
-}
 
 func launchFile(dir, handle string) string {
 	return filepath.Join(dir, "launches", strings.ReplaceAll(handle, "/", "--")+".json")
@@ -110,40 +89,4 @@ func requestLaunch(dir string, owner launchOwner, handle, repo string, now time.
 		return Launch{}, false, e
 	}
 	return l, true, platform.AtomicWrite(launchFile(dir, handle), append(b, '\n'))
-}
-
-func launchSummary(l Launch) (string, string) {
-	switch l.State {
-	case launchPending:
-		return "launch pending", ownerLine(l)
-	case launchClaimed:
-		return "launch claimed", "the Pi session is starting it"
-	case launchStarted:
-		if l.Workspace != "" {
-			return "launch started", "Rex agent in " + l.Workspace
-		}
-		return "launch started", "the mission worktree has a session"
-	case launchFailed:
-		return "launch failed", clean(platform.Fallback(l.Error, "inspect the Pi session"))
-	}
-	return "", ""
-}
-
-func ownerLine(l Launch) string {
-	if l.OwnerWorkspace == "" {
-		return "waiting for a Pi session in this repository"
-	}
-	if l.OwnerLabel != "" {
-		return "waiting for the Pi session in " + l.OwnerWorkspace + " (" + l.OwnerLabel + ")"
-	}
-	return "waiting for a Pi session in " + l.OwnerWorkspace
-}
-
-func sortedLaunches(m map[string]Launch) []Launch {
-	out := make([]Launch, 0, len(m))
-	for _, l := range m {
-		out = append(out, l)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Handle < out[j].Handle })
-	return out
 }

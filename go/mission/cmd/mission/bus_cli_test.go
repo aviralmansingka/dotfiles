@@ -62,11 +62,11 @@ func TestBusThreeActorConversation(t *testing.T) {
 	const ana, bo = "ana", "bo"
 	id := func(m bus.Message) string { return strconv.FormatInt(m.ID, 10) }
 
-	if got := busOK(t, ana, "whoami", "--as", "captain").Data.Actor; got != "ana/captain" {
+	if got := busOK(t, ana, "whoami", "--as", "captain-demo").Data.Actor; got != "ana/captain-demo" {
 		t.Fatalf("whoami = %q", got)
 	}
-	t.Setenv("MISSION_ACTOR", "worker")
-	if got := busOK(t, ana, "whoami").Data.Actor; got != "ana/worker" {
+	t.Setenv("MISSION_ACTOR", "trooper-demo-1")
+	if got := busOK(t, ana, "whoami").Data.Actor; got != "ana/trooper-demo-1" {
 		t.Fatalf("whoami from MISSION_ACTOR = %q", got)
 	}
 	t.Setenv("MISSION_ACTOR", "")
@@ -74,35 +74,35 @@ func TestBusThreeActorConversation(t *testing.T) {
 		t.Fatalf("whoami without profile = %q", got)
 	}
 
-	hello := busOK(t, ana, "--as", "worker", "post", "m/demo/plan", "worker online").Data.Message
-	watch := busOK(t, bo, "--as", "judge", "post", "m/demo/review", "judge online").Data.Message
-	created := busOK(t, ana, "--as", "captain", "channels", "create", "m/demo/ops", "--private")
-	if created.Data.Channel != "m/demo/ops" || created.Data.Next != "mission --as 'captain' read 'm/demo/ops'" {
+	hello := busOK(t, ana, "--as", "trooper-demo-1", "post", "m/demo/plan", "worker online").Data.Message
+	watch := busOK(t, bo, "--as", "judge-demo-1", "post", "m/demo/review", "judge online").Data.Message
+	created := busOK(t, ana, "--as", "captain-demo", "channels", "create", "m/demo/ops", "--private")
+	if created.Data.Channel != "m/demo/ops" || created.Data.Next != "mission --as 'captain-demo' read 'm/demo/ops'" {
 		t.Fatalf("channels create = %+v", created.Data)
 	}
 
-	bad := busRun(t, ana, "--as", "captain", "post", "m/demo/plan", "hi @wrker")
-	if bad.OK || bad.Error.Code != "unknown_mention" || !strings.Contains(bad.Error.Message, "closest: @ana/worker") ||
+	bad := busRun(t, ana, "--as", "captain-demo", "post", "m/demo/plan", "hi @troper-demo-1")
+	if bad.OK || bad.Error.Code != "unknown_mention" || !strings.Contains(bad.Error.Message, "closest: @ana/trooper-demo-1") ||
 		!strings.Contains(bad.Error.Message, "backticks") {
 		t.Fatalf("unknown mention = %+v", bad)
 	}
 
-	root := busOK(t, ana, "--as", "captain", "post", "m/demo/plan", "kickoff @worker @bo/judge, see `@nobody`",
+	root := busOK(t, ana, "--as", "captain-demo", "post", "m/demo/plan", "kickoff @trooper-demo-1 @bo/judge-demo-1, see `@nobody`",
 		"--label", "kind=ask", "--idempotency-key", "kickoff").Data.Message
-	r1 := busOK(t, ana, "--as", "worker", "reply", id(root), "on it @captain", "--label", "status=wip").Data.Message
-	r2post := busOK(t, bo, "--as", "judge", "post", id(root), "watching @ana/worker")
+	r1 := busOK(t, ana, "--as", "trooper-demo-1", "reply", id(root), "on it @captain-demo", "--label", "status=wip").Data.Message
+	r2post := busOK(t, bo, "--as", "judge-demo-1", "post", id(root), "watching @ana/trooper-demo-1")
 	r2 := r2post.Data.Message
-	r3 := busOK(t, ana, "--as", "captain", "reply", id(r1), "thanks").Data.Message
-	if r2post.Data.Next != "mission --as 'judge' read "+id(root)+" --after "+id(r2) {
+	r3 := busOK(t, ana, "--as", "captain-demo", "reply", id(r1), "thanks").Data.Message
+	if r2post.Data.Next != "mission --as 'judge-demo-1' read "+id(root)+" --after "+id(r2) {
 		t.Fatalf("post next = %q", r2post.Data.Next)
 	}
 
-	dup := busOK(t, ana, "--as", "captain", "post", "m/demo/plan", "kickoff @worker @bo/judge, see `@nobody`",
+	dup := busOK(t, ana, "--as", "captain-demo", "post", "m/demo/plan", "kickoff @trooper-demo-1 @bo/judge-demo-1, see `@nobody`",
 		"--label", "kind=ask", "--idempotency-key", "kickoff")
 	if !dup.Data.Duplicate || dup.Data.Message.ID != root.ID {
 		t.Fatalf("duplicate = %+v", dup.Data)
 	}
-	conflict := busRun(t, ana, "--as", "captain", "post", "m/demo/plan", "changed", "--idempotency-key", "kickoff")
+	conflict := busRun(t, ana, "--as", "captain-demo", "post", "m/demo/plan", "changed", "--idempotency-key", "kickoff")
 	if conflict.OK || conflict.Error.Code != "idempotency_conflict" || !strings.Contains(conflict.Error.Message, "message "+id(root)) {
 		t.Fatalf("conflict = %+v", conflict)
 	}
@@ -117,12 +117,12 @@ func TestBusThreeActorConversation(t *testing.T) {
 		mentions []string
 	}
 	want := []row{
-		{hello.ID, "m/demo/plan", 0, 0, "ana/worker", nil, nil},
-		{watch.ID, "m/demo/review", 0, 0, "bo/judge", nil, nil},
-		{root.ID, "m/demo/plan", 0, 0, "ana/captain", map[string]string{"kind": "ask"}, []string{"ana/worker", "bo/judge"}},
-		{r1.ID, "m/demo/plan", root.ID, root.ID, "ana/worker", map[string]string{"status": "wip"}, []string{"ana/captain"}},
-		{r2.ID, "m/demo/plan", root.ID, 0, "bo/judge", nil, []string{"ana/worker"}},
-		{r3.ID, "m/demo/plan", root.ID, r1.ID, "ana/captain", nil, nil},
+		{hello.ID, "m/demo/plan", 0, 0, "ana/trooper-demo-1", nil, nil},
+		{watch.ID, "m/demo/review", 0, 0, "bo/judge-demo-1", nil, nil},
+		{root.ID, "m/demo/plan", 0, 0, "ana/captain-demo", map[string]string{"kind": "ask"}, []string{"ana/trooper-demo-1", "bo/judge-demo-1"}},
+		{r1.ID, "m/demo/plan", root.ID, root.ID, "ana/trooper-demo-1", map[string]string{"status": "wip"}, []string{"ana/captain-demo"}},
+		{r2.ID, "m/demo/plan", root.ID, 0, "bo/judge-demo-1", nil, []string{"ana/trooper-demo-1"}},
+		{r3.ID, "m/demo/plan", root.ID, r1.ID, "ana/captain-demo", nil, nil},
 	}
 	check := func(label string, got []bus.Message, want []row) {
 		t.Helper()
@@ -155,7 +155,7 @@ func TestBusThreeActorConversation(t *testing.T) {
 	check("thread", busOK(t, bo, "read", id(r2)).Data.Messages, want[2:])
 	check("--re", busOK(t, bo, "read", "--re", id(root)).Data.Messages, want[2:])
 	check("channel", busOK(t, bo, "read", "m/demo/review").Data.Messages, want[1:2])
-	check("--by", busOK(t, bo, "read", "--by", "ana/captain").Data.Messages, []row{want[2], want[5]})
+	check("--by", busOK(t, bo, "read", "--by", "ana/captain-demo").Data.Messages, []row{want[2], want[5]})
 	check("--label k", busOK(t, bo, "read", "--label", "status").Data.Messages, want[3:4])
 	check("--label k=v", busOK(t, bo, "read", "--label", "kind=ask").Data.Messages, want[2:3])
 	check("--text", busOK(t, bo, "read", "--text", "online").Data.Messages, want[:2])
@@ -180,18 +180,18 @@ func TestBusThreeActorConversation(t *testing.T) {
 		}
 		return got
 	}
-	if got := unread(bo, "judge"); got["m/demo/plan"] != 4 || got["m/demo/review"] != 0 || len(got) != 2 {
+	if got := unread(bo, "judge-demo-1"); got["m/demo/plan"] != 4 || got["m/demo/review"] != 0 || len(got) != 2 {
 		t.Fatalf("unread before mark = %v (private ops must stay hidden)", got)
 	}
-	busOK(t, bo, "--as", "judge", "read", "m/demo/plan", "--limit", "2", "--mark")
-	if got := unread(bo, "judge"); got["m/demo/plan"] != 2 || got["m/demo/review"] != 0 {
+	busOK(t, bo, "--as", "judge-demo-1", "read", "m/demo/plan", "--limit", "2", "--mark")
+	if got := unread(bo, "judge-demo-1"); got["m/demo/plan"] != 2 || got["m/demo/review"] != 0 {
 		t.Fatalf("unread after partial mark = %v", got)
 	}
-	if got := unread(ana, "captain"); got["m/demo/plan"] != 3 {
+	if got := unread(ana, "captain-demo"); got["m/demo/plan"] != 3 {
 		t.Fatalf("another actor's unread = %v", got)
 	}
-	busOK(t, bo, "--as", "judge", "read", "m/demo/", "--mark")
-	if got := unread(bo, "judge"); got["m/demo/plan"] != 0 || got["m/demo/review"] != 0 {
+	busOK(t, bo, "--as", "judge-demo-1", "read", "m/demo/", "--mark")
+	if got := unread(bo, "judge-demo-1"); got["m/demo/plan"] != 0 || got["m/demo/review"] != 0 {
 		t.Fatalf("unread after full mark = %v", got)
 	}
 
@@ -200,14 +200,14 @@ func TestBusThreeActorConversation(t *testing.T) {
 	for _, a := range actors {
 		actorIDs = append(actorIDs, a.ID)
 	}
-	if !slices.Equal(actorIDs, []string{"ana/captain", "ana/worker", "bo/judge"}) {
+	if !slices.Equal(actorIDs, []string{"ana/captain-demo", "ana/trooper-demo-1", "bo/judge-demo-1"}) {
 		t.Fatalf("actors = %v", actorIDs)
 	}
 }
 
 func TestBusUsageErrors(t *testing.T) {
 	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
-	t.Setenv("MISSION_ACTOR", "")
+	t.Setenv("MISSION_ACTOR", "trooper-demo-1")
 	for _, argv := range [][]string{
 		{"post", "c"},
 		{"reply", "c", "x"},
@@ -243,7 +243,7 @@ func TestBusUsageErrors(t *testing.T) {
 
 func TestBusReadMarkNeverMarksUnshown(t *testing.T) {
 	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
-	t.Setenv("MISSION_ACTOR", "")
+	t.Setenv("MISSION_ACTOR", "trooper-demo-1")
 	id := func(m bus.Message) string { return strconv.FormatInt(m.ID, 10) }
 	unread := func() int64 {
 		for _, c := range busOK(t, "bo", "channels", "c").Data.Channels {
@@ -297,7 +297,7 @@ func TestBusReadMarkNeverMarksUnshown(t *testing.T) {
 
 func TestBusReadLast(t *testing.T) {
 	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
-	t.Setenv("MISSION_ACTOR", "")
+	t.Setenv("MISSION_ACTOR", "trooper-demo-1")
 	var ids []int64
 	for i := range 5 {
 		ids = append(ids, busOK(t, "ana", "post", "c", "m"+strconv.Itoa(i)).Data.Message.ID)

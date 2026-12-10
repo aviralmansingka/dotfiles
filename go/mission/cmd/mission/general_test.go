@@ -262,14 +262,25 @@ func TestRemovedCommands(t *testing.T) {
 			t.Fatal(env.Error)
 		}
 	}
-	demo, e := openApp(t, t.TempDir())
-	must(t, e)
-	v, e := generalCLI(t, demo, "demo")
-	must(t, e)
-	for _, r := range v.([]mission.Record) {
-		if r.State.Status == "review" || r.State.Status == "done" || r.State.Status == "closed" {
-			t.Fatalf("legacy demo status: %s", r.State.Status)
-		}
+	for _, key := range []string{"REX_SESSION", "REX_BLOCK"} {
+		t.Setenv(key, "")
+	}
+	vault := t.TempDir()
+	seeded := runCLI(t, "demo", "--vault", vault, "--json")
+	var records []mission.Record
+	must(t, json.Unmarshal(seeded.Data, &records))
+	states := map[string]string{}
+	for _, r := range records {
+		states[r.Handle] = r.State.Status
+	}
+	if len(states) != 3 || states["dotfiles/lifecycle-hooks"] != "waiting" || states["dotfiles/worktree-ownership"] != "running" || states["dotfiles/mission-templates"] != "ready" {
+		t.Fatalf("demo states: %v", states)
+	}
+	opened := runCLI(t, "open", "dotfiles/lifecycle-hooks", "S01", "--vault", vault, "--json")
+	var view openView
+	must(t, json.Unmarshal(opened.Data, &view))
+	if view.Action != "print" || view.Step != "S01" || !strings.Contains(view.Command, "demo-session.jsonl") {
+		t.Fatalf("demo open: %+v", view)
 	}
 	text := captureStdout(t, func() { execute(nil) })
 	if !strings.Contains(text, "Crew") || strings.Index(text, "mission list") > strings.Index(text, "Crew") || strings.Contains(text, "mission ui") {

@@ -123,19 +123,12 @@ func stepNext(r mission.Record, row stepRow) *string {
 	case row.State == "failed":
 		line = "mission reopen " + ref
 	case row.State == "passed" && strings.HasSuffix(row.Review, " pending"):
-		line = reviewLine(r.Handle, row.Step, "accept", "")
+		line = decisionLine(r.Handle, strings.TrimSuffix(row.Review, " pending"), "accept", "")
 	}
 	if line == "" {
 		return nil
 	}
 	return &line
-}
-
-func reviewLine(h, step, decision, note string) string {
-	if strings.TrimSpace(note) == "" {
-		note = "Reviewed the evidence"
-	}
-	return fmt.Sprintf("mission review %s %s %s --note %q", h, step, decision, note)
 }
 
 func cmdBoard(a platform.Args, s *App) (any, error) {
@@ -154,11 +147,11 @@ func cmdBoard(a platform.Args, s *App) (any, error) {
 	return s.listViews()
 }
 
-func cmdCreate(a platform.Args, s *App) (any, error) {
+func cmdDefine(a platform.Args, s *App) (any, error) {
 	h := a.At(1)
 	file := a.Get("file")
 	if h == "" || file == "" {
-		return nil, mission.Problem("usage", "create needs a handle and a brief: mission create REPO/SLUG --file brief.md")
+		return nil, mission.Problem("usage", "define needs a handle and a brief: mission define REPO/SLUG --file brief.md")
 	}
 	b, e := os.ReadFile(file)
 	if e != nil {
@@ -174,6 +167,9 @@ func cmdCreate(a platform.Args, s *App) (any, error) {
 		return nil, e
 	}
 	m.Repo, m.Slug, m.Body = repo, slug, body
+	for _, warning := range mission.DeprecationWarnings(m) {
+		fmt.Fprintln(os.Stderr, "warning: "+warning)
+	}
 	d, e := s.Repo.Dir(h)
 	if e != nil {
 		return nil, e
@@ -195,7 +191,7 @@ func cmdCreate(a platform.Args, s *App) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	r, e := s.editMission(h, m, rev, a.Has("reset"))
+	r, e := s.editMission(h, m, rev, false)
 	if e != nil {
 		return nil, e
 	}
@@ -228,55 +224,30 @@ func (s *App) cancel(h, note string) (closedView, error) {
 	if note = trimNote(note); note == "" {
 		return closedView{}, mission.Problem("usage", "cancel needs --note TEXT: the record keeps why the mission stopped")
 	}
-	if _, e := s.update(h, func(r *mission.Record) error {
-		if r.State.Active == "" || r.State.Status == closedStatus {
+	var out closedView
+	_, e := s.update(h, func(r *mission.Record) error {
+		if finished(r.State.Status) {
+			out = closedView{Handle: h, Status: r.State.Status, ClosedAt: r.State.ClosedAt, CloseNote: r.State.CloseNote, Already: true}
 			return mission.ErrNoWrite
 		}
-		a, e := mission.FindAttempt(&r.State, r.State.Active)
+		if r.State.Active != "" {
+			a, e := mission.FindAttempt(&r.State, r.State.Active)
+			if e != nil {
+				return e
+			}
+			s.endRun(r, a, claimReleased, "mission canceled: "+note)
+			ss := r.State.Steps[a.Step]
+			ss.Status = "pending"
+			r.State.Steps[a.Step] = ss
+		}
+		state, e := mission.Transition(*r, mission.Move{Event: "cancel", At: mission.Now()}, "general")
 		if e != nil {
 			return e
 		}
-		s.endRun(r, a, claimReleased, "mission cancelled: "+note)
-		r.State.Steps[a.Step] = mission.StepState{Status: "pending", Attempt: a.ID}
+		r.State = state
+		r.State.ClosedAt, r.State.CloseNote = mission.Now(), note
+		out = closedView{Handle: h, Status: r.State.Status, ClosedAt: r.State.ClosedAt, CloseNote: note}
 		return nil
-	}); e != nil {
-		return closedView{}, e
-	}
-	return s.close(h, note, true)
-}
-
-func (s *App) reviewStep(h, stepID, decision, note, actor string) (decisionOutcome, error) {
-	r, e := s.load(h)
-	if e != nil {
-		return decisionOutcome{}, e
-	}
-	id := ""
-	for _, cp := range r.Mission.Checkpoints {
-		if cp.After == stepID || cp.ID == stepID {
-			id = cp.ID
-		}
-	}
-	if id == "" {
-		return decisionOutcome{}, mission.Problem("not_found", "%s has no review after it", stepID)
-	}
-	out, e := s.decide(decisionRequest{Handle: h, ID: id, Decision: decision, Note: note, Actor: actor})
-	if d, ok := e.(*mission.DomainError); ok && d.Code == "evidence_changed" {
-		if _, re := s.reopen(h, id, "evidence changed before the decision"); re != nil {
-			return out, re
-		}
-		return out, mission.Problem("evidence_changed", "the evidence for %s changed since the review opened; the review now holds the new evidence. Look at it and decide again:\n  %s", stepID, reviewLine(h, stepID, decision, note))
-	}
+	})
 	return out, e
-}
-
-func cmdReviewStep(a platform.Args, s *App) (any, error) {
-	h, step, rest := stepArgs(a)
-	if step == "" || len(rest) == 0 {
-		return nil, mission.Problem("usage", "review needs a step and a decision: mission review REPO/SLUG STEP accept|revise --note TEXT")
-	}
-	out, e := s.reviewStep(h, step, rest[0], a.Get("note"), a.Get("actor"))
-	if e != nil {
-		return nil, e
-	}
-	return decisionView{recordView: viewOf(out.Record), AlreadyDecided: out.Already}, nil
 }

@@ -58,7 +58,7 @@ func TestMissingRequiredToolIsInconclusiveAndBlocks(t *testing.T) {
 	}
 }
 
-func TestAdvisoryPrefixAcceptedByCreate(t *testing.T) {
+func TestAdvisoryPrefixAcceptedByDefine(t *testing.T) {
 	s, h := fixture(t)
 	for name, ok := range map[string]bool{"advisory:cmd:vhs tapes/x.tape": true, "advisory:go-test": true, "advisory:": false, "advisory:bogus": false, "advisory:advisory:go-test": false} {
 		if mission.KnownCheck(name) != ok {
@@ -68,7 +68,7 @@ func TestAdvisoryPrefixAcceptedByCreate(t *testing.T) {
 	brief := filepath.Join(t.TempDir(), "brief.md")
 	must(t, os.WriteFile(brief, []byte("---\ntitle: Tapes\ngoal: Record tapes\nkind: research\nsteps:\n  - title: Tape\n    checks:\n      - advisory:cmd:vhs tapes/x.tape\n---\nBody\n"), 0600))
 	for _, handle := range []string{"dotfiles/tapes", h} {
-		if _, e := cli(t, s, "create", handle, "--file", brief, "--reset"); e != nil {
+		if _, e := cli(t, s, "define", handle, "--file", brief); e != nil {
 			t.Fatalf("%s: %v", handle, e)
 		}
 		r, e := s.load(handle)

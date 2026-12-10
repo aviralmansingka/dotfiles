@@ -66,8 +66,8 @@ func (s *App) ask(h string, in askInput) (askFile, error) {
 	if e != nil {
 		return askFile{}, e
 	}
-	if r.State.Status == closedStatus {
-		return askFile{}, mission.Problem("closed_mission", "mission %s is closed; start a new mission with:\n  mission create %s/NAME --file BRIEF", r.Handle, r.Mission.Repo)
+	if e := requireOpen(r); e != nil {
+		return askFile{}, mission.Problem("closed_mission", "%s", e)
 	}
 	now := time.Now().UTC()
 	ask := Ask{ID: mission.UID("ask-"), Handle: h, Step: in.Step, Attempt: in.Attempt, Kind: kind, Text: text, At: now.Format(time.RFC3339Nano)}

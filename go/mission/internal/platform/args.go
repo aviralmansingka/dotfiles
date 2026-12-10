@@ -13,7 +13,7 @@ type Args struct {
 
 func ParseArgs(argv []string) (Args, error) {
 	a := Args{Flags: map[string][]string{}}
-	booleans := map[string]bool{"json": true, "stdin": true, "color": true, "no-color": true, "help": true, "reset": true}
+	booleans := map[string]bool{"json": true, "stdin": true, "color": true, "no-color": true, "help": true}
 	booleans["quiescent"] = true
 	booleans["release"] = true
 	booleans["ack"] = true

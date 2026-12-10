@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -59,12 +60,6 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 		if revision > 0 && revision != r.State.Revision || revision < 0 {
 			return mission.Problem("revision_conflict", "step changed since it was read; refresh and retry")
 		}
-		if r.State.Active != "" {
-			return mission.Problem("busy", "run %s holds %s; release or complete it before editing the mission", r.State.Active, r.State.Current)
-		}
-		if r.State.Pending != "" {
-			return mission.Problem("review_pending", "review %s is waiting. Decide with:\n  %s", r.State.Pending, decisionLine(r.Handle, r.State.Pending, "accept", ""))
-		}
 		d, e := s.Repo.Dir(h)
 		if e != nil {
 			return e
@@ -74,7 +69,7 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 			return e
 		}
 		if mission.Digest(old) != r.State.SpecHash {
-			return mission.Problem("brief_changed", "mission.md changed outside mission create; reconcile that change first")
+			return mission.Problem("brief_changed", "mission.md changed outside mission define; reconcile that change first")
 		}
 		next.ID, next.Schema, next.Created, next.Repo, next.Slug = r.Mission.ID, r.Mission.Schema, r.Mission.Created, r.Mission.Repo, r.Mission.Slug
 		if next.Body == "" {
@@ -84,18 +79,49 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 		if e = mission.Validate(next); e != nil {
 			return e
 		}
-		started := map[string]bool{}
-		for _, a := range r.State.Attempts {
-			started[a.Step] = true
+		b, e := platform.Markdown(next, next.Body)
+		if e != nil {
+			return e
+		}
+		hash := mission.Digest(b)
+		if hash == r.State.SpecHash {
+			return mission.ErrNoWrite
+		}
+		frozen := func(id string) error {
+			if mission.Merged(r.Mission, r.State, id) {
+				return mission.Problem("step_merged", "%s is merged and frozen", id)
+			}
+			if r.State.Steps[id].Status == "running" {
+				return mission.Problem("busy", "%s is running; release or complete it before editing", id)
+			}
+			return nil
+		}
+		for _, cp := range r.Mission.Checkpoints {
+			if !slices.Contains(next.Checkpoints, cp) {
+				if e := frozen(cp.After); e != nil {
+					return e
+				}
+			}
+		}
+		for _, cp := range next.Checkpoints {
+			if !slices.Contains(r.Mission.Checkpoints, cp) {
+				if e := frozen(cp.After); e != nil {
+					return e
+				}
+			}
 		}
 		before := map[string]mission.Step{}
-		for _, st := range r.Mission.Steps {
+		for i, st := range r.Mission.Steps {
 			before[st.ID] = st
+			if i >= len(next.Steps) || next.Steps[i].ID != st.ID {
+				if e := frozen(st.ID); e != nil {
+					return e
+				}
+			}
 		}
 		kept := map[string]bool{}
-		resetFrom := -1
 		edits := []mission.StepEdit{}
-		for i, st := range next.Steps {
+		for _, st := range next.Steps {
 			kept[st.ID] = true
 			old, ok := before[st.ID]
 			if !ok {
@@ -105,18 +131,26 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 			if mission.DefinitionHash(old) == mission.DefinitionHash(st) {
 				continue
 			}
-			if started[st.ID] && !reset {
-				return mission.Problem("step_started", "%s already has runs; use --reset to invalidate this step and later progress while preserving history", st.ID)
+			if e := frozen(st.ID); e != nil {
+				return e
 			}
-			if started[st.ID] && resetFrom < 0 {
-				resetFrom = i
+			ss := r.State.Steps[st.ID]
+			ss.Status, ss.Evidence = "pending", ""
+			r.State.Steps[st.ID] = ss
+			for _, cp := range r.Mission.Checkpoints {
+				if cp.After == st.ID {
+					r.State.Checkpoints[cp.ID] = mission.CheckState{Status: "not_reached"}
+					if r.State.Pending == cp.ID {
+						r.State.Pending = ""
+					}
+				}
 			}
-			edits = append(edits, mission.StepEdit{Step: st.ID, At: mission.Now(), Before: old, After: st, Reset: reset && started[st.ID]})
+			edits = append(edits, mission.StepEdit{Step: st.ID, At: mission.Now(), Before: old, After: st})
 		}
 		for id := range before {
 			if !kept[id] {
-				if started[id] {
-					return mission.Problem("step_started", "%s already has runs and cannot be removed", id)
+				if e := frozen(id); e != nil {
+					return e
 				}
 				delete(r.State.Steps, id)
 			}
@@ -133,31 +167,27 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 				delete(r.State.Checkpoints, id)
 			}
 		}
-		baseRevision, baseHash := r.State.Revision, r.State.SpecHash
-		r.Mission = next
-		if resetFrom >= 0 {
-			for _, st := range r.Mission.Steps[resetFrom:] {
-				r.State.Steps[st.ID] = mission.StepState{Status: "pending", Attempt: r.State.Steps[st.ID].Attempt}
-				for _, cp := range r.Mission.Checkpoints {
-					if cp.After == st.ID {
-						cs := r.State.Checkpoints[cp.ID]
-						cs.Status = "invalidated"
-						r.State.Checkpoints[cp.ID] = cs
-					}
-				}
-			}
-			r.State.Current = r.Mission.Steps[resetFrom].ID
-			r.State.Status = "ready"
-		}
-		if _, e := mission.NextStep(r.Mission, r.State); e == nil && r.State.Status == "done" {
-			r.State.Status = "ready"
-		}
-		r.State.Edits = append(r.State.Edits, edits...)
-		b, e := platform.Markdown(r.Mission, r.Mission.Body)
-		if e != nil {
+		if e := requireOpen(*r); e != nil {
 			return e
 		}
-		r.State.SpecHash = mission.Digest(b)
+		baseRevision, baseHash := r.State.Revision, r.State.SpecHash
+		r.Mission = next
+		if r.State.Checkpoints[r.State.Pending].Status != "pending" {
+			r.State.Pending = ""
+			if ids := pendingReviewIDs(*r); len(ids) > 0 {
+				r.State.Pending = ids[0]
+			}
+		}
+		if r.State.Status == mission.StatusWaiting && r.State.Pending == "" && r.State.Question == "" {
+			r.State.Status = mission.StatusRunning
+		}
+		if r.State.Active == "" {
+			if next, e := mission.NextStep(r.Mission, r.State); e == nil {
+				r.State.Current = next.ID
+			}
+		}
+		r.State.Edits = append(r.State.Edits, edits...)
+		r.State.SpecHash = hash
 		next := r.State
 		next.Revision = baseRevision + 1
 		tx = pendingEdit{Handle: h, Mission: r.Mission, Body: r.Mission.Body, State: next, BaseRevision: baseRevision, BaseHash: baseHash}
@@ -177,7 +207,7 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 		}
 		return platform.AtomicWrite(filepath.Join(d, "mission.md"), b)
 	})
-	if e != nil {
+	if e != nil || tx.Handle == "" {
 		return r, e
 	}
 	p, e := s.Repo.EditPath(h)

@@ -7,7 +7,7 @@ import (
 	"mission.local/prototype/internal/platform"
 )
 
-const closedStatus = "closed"
+const closedStatus = mission.StatusCanceled
 
 type closedView struct {
 	Handle    string `json:"handle"`
@@ -18,10 +18,10 @@ type closedView struct {
 }
 
 func requireOpen(r mission.Record) error {
-	if r.State.Status != closedStatus {
+	if r.State.Status != closedStatus && r.State.Status != mission.StatusSucceeded {
 		return nil
 	}
-	return mission.Problem("closed", "mission %s is closed; start a new mission with:\n  mission create %s/NAME --file BRIEF", r.Handle, r.Mission.Repo)
+	return mission.Problem("closed", "mission %s is closed; start a new mission with:\n  mission define %s/NAME --file BRIEF", r.Handle, r.Mission.Repo)
 }
 
 func unfinishedSteps(r mission.Record) []string {

@@ -18,7 +18,7 @@ var (
 
 var (
 	ownerFlagPattern = regexp.MustCompile(`--owner\b`)
-	removedCommands  = []string{"finish", "new", "step", "record", "pickup", "abandon", "repair", "retry", "checkpoint", "close", "list", "next", "ready", "show", "settle"}
+	removedCommands  = []string{"finish", "new", "step", "record", "pickup", "abandon", "repair", "retry", "checkpoint", "close", "next", "ready", "show", "settle", "create", "review", "ui", "render"}
 )
 
 func skillCommands(t *testing.T) []string {
@@ -46,13 +46,13 @@ func codeCommands(doc string) []string {
 func TestEveryCommandTheSkillNamesExists(t *testing.T) {
 	s, _ := fixture(t)
 	names := skillCommands(t)
-	for _, want := range []string{"steps", "create", "run", "complete", "review", "open", "attach", "cancel", "post", "wait"} {
+	for _, want := range []string{"list", "steps", "define", "run", "complete", "accept", "open", "attach", "cancel", "post", "wait"} {
 		if !slices.Contains(names, want) {
 			t.Fatalf("the skill should name mission %s; it names %v", want, names)
 		}
 	}
 	for _, name := range names {
-		if isBusCommand(name) || name == "help" || name == "ui" {
+		if isBusCommand(name) || name == "help" {
 			continue
 		}
 		a, e := platform.ParseArgs([]string{name})
@@ -90,12 +90,12 @@ func TestNoDocMentionsRemovedCommands(t *testing.T) {
 }
 
 func TestHelpListsTheBoardCommands(t *testing.T) {
-	for _, c := range []string{"steps", "create", "run", "claim", "release", "complete", "fail", "reopen", "cancel", "review", "open"} {
+	for _, c := range []string{"list", "steps", "define", "run", "claim", "release", "complete", "fail", "reopen", "cancel", "accept", "open"} {
 		if !strings.Contains(help, "\n  mission "+c+" ") {
 			t.Errorf("help does not list mission %s", c)
 		}
 	}
-	for _, gone := range []string{"settle", "--owner [", "repair REPO", "quiet"} {
+	for _, gone := range []string{"settle", "--owner [", "repair REPO", "quiet", "mission create", "mission review", "mission ui", "mission render", "--reset"} {
 		if strings.Contains(help, gone) {
 			t.Errorf("help still documents %q", gone)
 		}

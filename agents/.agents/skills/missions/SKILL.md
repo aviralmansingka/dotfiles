@@ -18,13 +18,14 @@ A STEP is written `S01` (the mission comes from `$MISSION_HANDLE`),
 | --- | --- |
 | `mission steps [REPO[/SLUG]] [--state S]` | Every step: state, claim, holder, harness, last checks, `next_command` |
 | `mission steps [REPO/SLUG] --record` | The full ledger record: one mission, or every mission |
-| `mission create REPO/SLUG --file brief.md` | Make the mission, or edit its steps, checks, and checkpoints |
+| `mission list [--json]` | Unfinished missions, then missions finished in the last day |
+| `mission define REPO/SLUG --file brief.md` | Make the mission, or edit unmerged steps, checks, and checkpoints |
 | `mission run STEP --harness H` | Claim, brief, start the harness, heartbeat, resume |
 | `mission claim STEP` / `mission release STEP` | Hold a step by hand, or let it go |
 | `mission complete STEP --evidence REF` | Run the declared checks; complete only if they pass |
 | `mission fail STEP --note TEXT` / `mission reopen STEP` | End a step as failed, and make it ready again |
 | `mission cancel REPO/SLUG --note TEXT` | Release any claim and retire the mission |
-| `mission review STEP accept --note TEXT` | The checkpoint decision after STEP (or `revise`) |
+| `mission accept REPO/SLUG [C02] --note TEXT` | Accept checked evidence; omit the checkpoint id only when one waits |
 | `mission open STEP` | Jump into the step's run: its rex block, a resume, or its transcript |
 
 The bus commands (`post`, `reply`, `read`, `inbox`, `tail`, `wait`) are in Comms.
@@ -37,25 +38,23 @@ mission from it:
 
 ```sh
 mission --json repo add dotfiles --checkout /Users/aviral/dotfiles
-mission --json create dotfiles/session-progress --file brief.md
+mission --json define dotfiles/session-progress --file brief.md
 mission --json steps dotfiles/session-progress
 ```
 
 The brief is markdown with YAML frontmatter: `title`, `kind` (`implementation`
 or `research`), `goal`, `steps` (each with `id`, `title`, `instructions`,
 `acceptance`, `checks`), and `checkpoints` (`id`, `after`, `kind: human`,
-`question`). Run `mission create` again with the edited brief to change the
-mission. A step that already ran changes only with `--reset`, which reopens it
-and every later step while it keeps their history. A hand edit to mission.md is
-refused as `brief_changed`.
+`question`). Run `mission define` again with the edited brief to change the
+mission. Merged steps are frozen. An unmerged step can change unless it is
+running. A hand edit to mission.md is refused as `brief_changed`.
 
 Every step checks for a nonempty artifact. `mission checks` lists the real
 presets; do not claim a prose acceptance statement is an automated check. Prefix
 a check with `advisory:` (for example `advisory:cmd:vhs tapes/x.tape`) when it
 should run and record its verdict and log without blocking the step. A required
 `cmd:` check whose tool is not installed reports `inconclusive` naming the tool,
-and still blocks. Do not reset started steps or weaken checks without a user
-decision.
+and still blocks. Do not weaken checks without a user decision.
 
 Two drafting rules:
 
@@ -69,7 +68,7 @@ Two drafting rules:
 ## Groom the mission first
 
 Never invent the steps alone. Groom the brief with `ask_user_question` before
-`mission create`. Each question, option, and description is the text the human
+`mission define`. Each question, option, and description is the text the human
 reads: write it at full ASD-STE100. Ask exactly one question per call, put the
 recommended option first, and offer three or four concrete options.
 
@@ -90,7 +89,7 @@ Cover these six, in this order:
 6. **Scope fence.** What this mission must not change.
 
 Then write the answers into a brief and create the mission with
-`mission create REPO/SLUG --file brief.md`. Print `mission --json steps` and
+`mission define REPO/SLUG --file brief.md`. Print `mission --json steps` and
 stop. Do not call `start` until the
 human accepts the steps: a brief the agent wrote alone is not groomed. Reread
 `steps` after any edit, before a launch.
@@ -335,18 +334,18 @@ Do these steps in this order:
    the actor that must handle them. `mission inbox mark --through ID` marks
    every entry up to `ID`, so use it only when you handled all of them.
 
-In this example, the judge (`$USER/judge`) already posted in the channel, so
-`@judge` is a known actor. A test runs the example as written. Keep it correct
+In this example, the judge (`$USER/judge-demo-1`) already posted in the channel,
+so `@judge-demo-1` is a known actor. A test runs the example as written. Keep it correct
 when the CLI changes.
 
 <!-- comms-loop -->
 ```sh
 set -euo pipefail
-export MISSION_ACTOR=worker
+export MISSION_ACTOR=trooper-demo-1
 ch=m/dotfiles/session-progress
 mission whoami
 mission read "$ch/" --last 20
-if ! post=$(mission post "$ch" 'S02 is ready. @judge please review `docs/mission-bus.md`.' \
+if ! post=$(mission post "$ch" 'S02 is ready. @judge-demo-1 please review `docs/mission-bus.md`.' \
   --label step=S02 --idempotency-key s02-review); then
   jq -r '"post failed: \(.error.code): \(.error.message)"' <<<"$post" >&2
   exit 1
@@ -455,8 +454,8 @@ prompt is run through an existing command and confirmed from
 `mission {action:"steps"}`: `edit` for a step's words, `retry` after a failed step,
 `fail` to end a run. `edit` always names the revision your answer was built
 from, so a concurrent write refuses with `revision_conflict` instead of being
-overwritten; re-read and re-apply the human's words. An active run or a pending
-review blocks an edit, so end the run first and say that you did.
+overwritten; re-read and re-apply the human's words. A running step cannot be
+edited. Merged steps are frozen.
 A checkpoint decision happens only when the human gives it.
 
 Do not use `mission run` to wrap an already running Pi session. A process
@@ -482,14 +481,14 @@ changes its config, and the main checkout stays untouched.
 ## Reviews, interruption, and recovery
 
 Stop at human reviews. Show the user the result and check evidence. Only an
-explicit user decision authorizes `mission review STEP accept --note TEXT` (or
-`revise`). `--actor` defaults to git user.name. The decision is bound to the
-evidence hash: when the evidence changed after the review opened, `review`
-rebinds it, re-runs the checks, and asks for the decision again. Never let an
-agent silently approve its own work.
+explicit user decision authorizes `mission accept REPO/SLUG [C02] --note TEXT`.
+The actor comes from `--as`, then `$MISSION_ACTOR`; no profile means the general.
+The decision is bound to checked evidence. Changed brief, evidence, or checked
+inputs are refused. Accept never reruns checks. Never let an agent silently
+approve its own work.
 
-A waiting review never blocks your tools. It blocks the next step, a mission
-edit, and `finish`. Use the tools to investigate or fix your own result.
+A waiting checkpoint never blocks your tools. It blocks the next step.
+Use the tools to investigate or fix your own result.
 
 On Pi reload, the extension replays unacknowledged hooks with their original IDs
 and restores the run. A session shutdown keeps the claim and the transcript;
@@ -508,6 +507,6 @@ so the record stops offering work.
 mission --json cancel dotfiles/session-progress --note "Shipped in #430"
 ```
 
-`cancel` releases any claim and sets `status: closed`, `closed_at`, and the note.
-A second cancel is safe and returns `already: true`. A closed mission refuses new
-claims, runs, asks, and launches. Start a new mission instead.
+`cancel` releases any claim and records `canceled`, `closed_at`, and the note.
+A second cancel is safe and returns `already: true`. A succeeded mission stays
+succeeded.
