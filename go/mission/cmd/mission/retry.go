@@ -7,7 +7,7 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-func (s *App) retryStep(h, step, actor, note string) (mission.Claim, error) {
+func (s *App) retryStep(h, step, actor, note string, stuck bool) (mission.Claim, error) {
 	var c mission.Claim
 	var req harnessRun
 	var anchor *mission.Seat
@@ -24,6 +24,10 @@ func (s *App) retryStep(h, step, actor, note string) (mission.Claim, error) {
 			return mission.Problem("step_merged", "%s is merged and cannot be retried", step)
 		}
 		if a := listedAttempt(*r); a != nil {
+			local := stuck && a.Step == step && a.Machine == s.Catalog.Machine()
+			if local {
+				endLocal(*a)
+			}
 			v, e := s.claimOf(*a)
 			if e != nil {
 				return e
@@ -31,6 +35,7 @@ func (s *App) retryStep(h, step, actor, note string) (mission.Claim, error) {
 			switch {
 			case a.Step != step:
 				return mission.Problem("busy", "%s", holderLine(h, *a, v))
+			case local && processLiveness(*a) != processLive:
 			case v.State == claimLive:
 				return mission.Problem("claim_held", "%s", holderLine(h, *a, v))
 			case v.State != claimStale:

@@ -465,6 +465,9 @@ func (s *App) superviseCaptain(h string, n int, headless, resume bool) (any, err
 					}
 					return
 				}
+				if e := s.watch(h, n, time.Now()); e != nil {
+					s.watchLog(h, n, e)
+				}
 			}
 		}
 	}()

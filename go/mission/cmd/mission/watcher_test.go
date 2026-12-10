@@ -128,7 +128,7 @@ func eventPost(root int64, event, attempt, key string, mentions ...string) wantP
 	return wantPost{key: key, re: root, labels: map[string]string{"kind": "event", "step": "S01", "mission.event": event, "attempt": attempt}, mentions: mentions}
 }
 
-func stuckKey(id string, at time.Time) string {
+func wantStuckKey(id string, at time.Time) string {
 	return "stuck/" + id + "/" + at.UTC().Format(time.RFC3339Nano)
 }
 
@@ -187,7 +187,7 @@ func TestWatcherRestartsStale(t *testing.T) {
 		t.Fatalf("the retry floats one trooper: %+v", layers)
 	}
 	ms := fake.Messages()
-	assertPosts(t, ms, threadPost(), eventPost(ms[0].ID, "stuck", a.ID, stuckKey(a.ID, at)), eventPost(ms[0].ID, "retried", fresh.ID, "retried/"+fresh.ID))
+	assertPosts(t, ms, threadPost(), eventPost(ms[0].ID, "stuck", a.ID, wantStuckKey(a.ID, at)), eventPost(ms[0].ID, "retried", fresh.ID, "retried/"+fresh.ID))
 }
 
 func TestWatcherRestartsQuiet(t *testing.T) {
@@ -221,7 +221,7 @@ func TestWatcherRestartsQuiet(t *testing.T) {
 				t.Fatalf("the quiet attempt is retried with %q: %+v %+v", tc.note, old, fresh)
 			}
 			ms := fake.Messages()
-			assertPosts(t, ms, threadPost(), eventPost(ms[0].ID, "stuck", a.ID, stuckKey(a.ID, at)), eventPost(ms[0].ID, "retried", fresh.ID, "retried/"+fresh.ID))
+			assertPosts(t, ms, threadPost(), eventPost(ms[0].ID, "stuck", a.ID, wantStuckKey(a.ID, at)), eventPost(ms[0].ID, "retried", fresh.ID, "retried/"+fresh.ID))
 		})
 	}
 }
@@ -238,7 +238,7 @@ func TestWatcherEscalatesOnLastAttempt(t *testing.T) {
 		t.Fatalf("an unsent escalation fails nothing: %+v", r.State)
 	}
 	ms := fake.Messages()
-	assertPosts(t, ms, threadPost(), eventPost(ms[0].ID, "stuck", a.ID, stuckKey(a.ID, at)))
+	assertPosts(t, ms, threadPost(), eventPost(ms[0].ID, "stuck", a.ID, wantStuckKey(a.ID, at)))
 	_, e := fake.Post(context.Background(), bus.PostInput{Channel: "general", Author: watchCommander, Text: "on watch"})
 	must(t, e)
 	must(t, s.watch(h, 1, now))
@@ -263,9 +263,9 @@ func TestWatcherEscalatesOnLastAttempt(t *testing.T) {
 		}
 	}
 	ms = fake.Messages()
-	assertPosts(t, ms, threadPost(), eventPost(ms[0].ID, "stuck", a.ID, stuckKey(a.ID, at)), eventPost(ms[0].ID, "stuck-exhausted", a.ID, "exhausted/"+a.ID, watchCommander))
+	assertPosts(t, ms, threadPost(), eventPost(ms[0].ID, "stuck", a.ID, wantStuckKey(a.ID, at)), eventPost(ms[0].ID, "stuck-exhausted", a.ID, "exhausted/"+a.ID, watchCommander))
 	must(t, s.watch(h, 1, now.Add(time.Hour)))
-	assertPosts(t, fake.Messages(), threadPost(), eventPost(ms[0].ID, "stuck", a.ID, stuckKey(a.ID, at)), eventPost(ms[0].ID, "stuck-exhausted", a.ID, "exhausted/"+a.ID, watchCommander))
+	assertPosts(t, fake.Messages(), threadPost(), eventPost(ms[0].ID, "stuck", a.ID, wantStuckKey(a.ID, at)), eventPost(ms[0].ID, "stuck-exhausted", a.ID, "exhausted/"+a.ID, watchCommander))
 }
 
 func TestWatcherHealthy(t *testing.T) {
@@ -328,7 +328,7 @@ func TestWatcherDedupe(t *testing.T) {
 	a2 := load(t, s, h).State.Attempts[1]
 	want := []wantPost{
 		{key: watchThreadKey, labels: map[string]string{"kind": "thread", "step": "S01"}},
-		eventPost(root, "stuck", a1.ID, stuckKey(a1.ID, at)),
+		eventPost(root, "stuck", a1.ID, wantStuckKey(a1.ID, at)),
 		eventPost(root, "retried", a2.ID, "retried/"+a2.ID),
 	}
 	assertPosts(t, fake.Messages(), want...)
@@ -345,7 +345,7 @@ func TestWatcherDedupe(t *testing.T) {
 		t.Fatalf("two restarts spend two attempts: %+v", r.State.Attempts)
 	}
 	a3 := r.State.Attempts[2]
-	want = append(want, eventPost(root, "stuck", a2.ID, stuckKey(a2.ID, now)), eventPost(root, "retried", a3.ID, "retried/"+a3.ID))
+	want = append(want, eventPost(root, "stuck", a2.ID, wantStuckKey(a2.ID, now)), eventPost(root, "retried", a3.ID, "retried/"+a3.ID))
 	assertPosts(t, fake.Messages(), want...)
 
 	stale := r
@@ -357,7 +357,7 @@ func TestWatcherDedupe(t *testing.T) {
 	if len(fresh) != 1 || fresh[0].Run.ID != a3.ID || fresh[0].Cause != "stale" || !fresh[0].Since.Equal(now) || fresh[0].For != liveWindow || !fresh[0].Final || !fresh[0].PostStuck || !fresh[0].PostExhausted {
 		t.Fatalf("a stale final run needs both posts: %+v", fresh)
 	}
-	again := stuckRuns(stale, beat, later.Add(time.Minute), map[string]bool{stuckKey(a3.ID, now): true, "exhausted/" + a3.ID: true})
+	again := stuckRuns(stale, beat, later.Add(time.Minute), map[string]bool{wantStuckKey(a3.ID, now): true, "exhausted/" + a3.ID: true})
 	if len(again) != 1 || again[0].PostStuck || again[0].PostExhausted || again[0].For != liveWindow+time.Minute {
 		t.Fatalf("posted keys are not posted again after a captain restart: %+v", again)
 	}

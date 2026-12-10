@@ -43,7 +43,7 @@ same PR when a decision changes. Each entry says what to preserve under **For ag
   - [Ledger integrity](#ledger-integrity) (6)
   - [Paths, files and secrets](#paths-files-and-secrets) (4)
   - [Worktrees and lifecycle](#worktrees-and-lifecycle) (5)
-  - [Seats, launch and attach](#seats-launch-and-attach) (14)
+  - [Seats, launch and attach](#seats-launch-and-attach) (16)
   - [Roles, briefs and reports](#roles-briefs-and-reports) (8)
   - [Checks and evidence](#checks-and-evidence) (5)
   - [Chat message bus](#chat-message-bus) (8)
@@ -3924,6 +3924,16 @@ Missions run as Rex seats under one captain window. Deploy, launch intents, atta
 **Decision.** An implementation step cuts its own branch from the current mission tip in the existing worktree. Completion without a checkpoint, or acceptance after one, squashes the checked commit onto that tip. The CLI stores the briefing and generated check results in the vault and binds the complete briefing and step commit to the check evidence. Retry resets only the unmerged step branch to its recorded base and gives a fresh attempt the retry note without editing the mission brief.
 
 **Where.** `go/mission/cmd/mission/step_branch.go`, `go/mission/cmd/mission/briefing.go`, `go/mission/cmd/mission/retry.go`
+
+#### Restart stuck troopers from the captain's wrapper tick
+
+**Context.** A trooper can stop beating (stale, two minutes, `liveWindow`) or beat without ledger progress (quiet, three times `update_every`). Retry refuses a live claim, and a quiet trooper's wrapper keeps the heartbeat fresh.
+
+**Decision.** Only the captain's wrapper watches, once per heartbeat tick, and only runs on its own machine; troopers' wrappers never watch and nothing watches the captain (#700). A pure `stuckRuns` decides from the record, local beats, the time and the keys already posted. With attempts left the watcher posts `stuck`, then retries through S04 with a stuck flag: retry ends the local process under the ledger lock and takes over only once that process is gone. On the last attempt it posts `stuck-exhausted` mentioning `@commander`, then fails through S04 with a generated briefing, which ends the sortie. Posts use the CLI's bus identity (`$USER/captain-<slug>`) and idempotency keys, so the bus is the incident record; an idempotency conflict reuses the original message, and an unknown commander leaves the step unfailed until the mention resolves.
+
+**For agents.** Keep channel, labels and keys identical to ledger-to-bus. Never take over a run whose local process still lives.
+
+**Where.** `go/mission/cmd/mission/watcher.go`, `go/mission/cmd/mission/sortie.go`, `go/mission/cmd/mission/retry.go`
 
 ### Roles, briefs and reports
 

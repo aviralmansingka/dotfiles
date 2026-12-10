@@ -266,7 +266,7 @@ func failRun(r *mission.Record, a *mission.Attempt, note string) error {
 	return nil
 }
 
-func (s *App) fail(h, stepID, run, note string, brief *briefing) (mission.Record, error) {
+func (s *App) fail(h, stepID, run, note string, brief *briefing, stuck bool) (mission.Record, error) {
 	if brief != nil {
 		note = platform.Fallback(trimNote(note), brief.sections["cause"])
 	}
@@ -300,8 +300,14 @@ func (s *App) fail(h, stepID, run, note string, brief *briefing) (mission.Record
 			return r, e
 		}
 	}
-	if r, e = s.finish(h, id, true, note); e != nil || r.State.Status != mission.StatusRetrying {
+	if r, e = s.finish(h, id, true, note); e != nil {
 		return r, e
+	}
+	if a, _ := mission.FindAttempt(&r.State, id); stuck && a != nil && a.Machine == s.Catalog.Machine() {
+		endLocal(*a)
+	}
+	if r.State.Status != mission.StatusRetrying {
+		return r, nil
 	}
 	if _, e = s.nextSortie(h); e != nil {
 		return r, e

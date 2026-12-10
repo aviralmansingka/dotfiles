@@ -67,7 +67,7 @@ func cmdFail(a platform.Args, s *App) (any, error) {
 		return nil, e
 	}
 	h, step, _ := stepArgs(a)
-	return s.fail(h, step, runArg(a), a.Get("note"), b)
+	return s.fail(h, step, runArg(a), a.Get("note"), b, false)
 }
 
 func cmdRelease(a platform.Args, s *App) (any, error) {
@@ -88,7 +88,7 @@ func cmdRetry(a platform.Args, s *App) (any, error) {
 	if h == "" || step == "" || len(rest) != 0 || trimNote(a.Get("note")) == "" {
 		return nil, mission.Problem("usage", "retry needs a step and a note: mission retry STEP --note TEXT")
 	}
-	return s.retryStep(h, step, busProfile(a), trimNote(a.Get("note")))
+	return s.retryStep(h, step, busProfile(a), trimNote(a.Get("note")), false)
 }
 
 func cmdCancel(a platform.Args, s *App) (any, error) { return s.cancel(a.At(1), a.Get("note")) }
