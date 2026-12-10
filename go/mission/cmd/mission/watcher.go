@@ -14,7 +14,14 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
+type watchPost struct {
+	Step, Event, Attempt, Key, Text string
+	Commander                       bool
+}
+
 type incident struct {
+	Action        string
+	Posts         []watchPost
 	Run           mission.Attempt
 	Cause         string
 	Since         time.Time
@@ -285,3 +292,5 @@ func (s *App) watchLog(h string, n int, e error) {
 		f.Close()
 	}
 }
+
+func (s *App) act(h string, r mission.Record, in incident, now time.Time) error { return nil }

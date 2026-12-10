@@ -128,3 +128,7 @@ func (s *App) retryStep(h, step, actor, note string, stuck bool) (mission.Claim,
 	}
 	return c, e
 }
+
+func (s *App) prepareRetry(h, step, actor, note string, stuck func(mission.Record, mission.Attempt) bool) (mission.Claim, harnessRun, *mission.Seat, mission.Record, error) {
+	return mission.Claim{}, harnessRun{}, nil, mission.Record{}, mission.Problem("not_implemented", "prepareRetry")
+}

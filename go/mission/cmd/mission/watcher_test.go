@@ -72,9 +72,8 @@ func watchFixture(t *testing.T, labels mission.Labels) (*crew, *App, string, *bu
 	return c, s, h, fake, beats
 }
 
-func stuckClaim(t *testing.T, s *App, h string) (mission.Attempt, time.Time, chan struct{}) {
+func stubProcess(t *testing.T) (int, chan struct{}) {
 	t.Helper()
-	a := stepClaim(t, s, h, "S01")
 	cmd := exec.Command(os.Getenv("FAKE_TEST_SLEEP"), "30")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	must(t, cmd.Start())
@@ -87,20 +86,33 @@ func stuckClaim(t *testing.T, s *App, h string) (mission.Attempt, time.Time, cha
 			_ = cmd.Process.Kill()
 		}
 	})
-	at := time.Now().UTC()
-	stamp := at.Format(time.RFC3339Nano)
+	return cmd.Process.Pid, done
+}
+
+func attachProcess(t *testing.T, s *App, h, id string, pid int, started, progress time.Time) {
+	t.Helper()
+	stamp := progress.UTC().Format(time.RFC3339Nano)
 	_, e := s.update(h, func(r *mission.Record) error {
-		run, e := mission.FindAttempt(&r.State, a.ID)
+		run, e := mission.FindAttempt(&r.State, id)
 		if e != nil {
 			return e
 		}
-		run.PID, run.Started, run.Updated = cmd.Process.Pid, stamp, stamp
+		run.PID, run.Started, run.Updated = pid, stamp, stamp
 		for i := range run.Events {
 			run.Events[i].At = stamp
 		}
+		run.Events = append(run.Events, mission.Event{ID: mission.UID("event-"), Type: "process-start", At: started.UTC().Format(time.RFC3339Nano), Summary: "test stub"})
 		return nil
 	})
 	must(t, e)
+}
+
+func stuckClaim(t *testing.T, s *App, h string) (mission.Attempt, time.Time, chan struct{}) {
+	t.Helper()
+	a := stepClaim(t, s, h, "S01")
+	pid, done := stubProcess(t)
+	at := time.Now().UTC()
+	attachProcess(t, s, h, a.ID, pid, at, at)
 	return latestRun(t, s, h), at, done
 }
 
@@ -226,29 +238,39 @@ func TestWatcherRestartsQuiet(t *testing.T) {
 	}
 }
 
+var errBusDown = errors.New("bus down")
+
+type flakyBus struct {
+	*bustest.Fake
+	fail func(bus.PostInput) error
+}
+
+func (f *flakyBus) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, error) {
+	if f.fail != nil {
+		if e := f.fail(in); e != nil {
+			return bus.PostResult{}, e
+		}
+	}
+	return f.Fake.Post(ctx, in)
+}
+
 func TestWatcherEscalatesOnLastAttempt(t *testing.T) {
 	c, s, h, fake, beats := watchFixture(t, mission.Labels{"attempts": "1", "sorties": "2"})
+	down := &flakyBus{Fake: fake, fail: func(bus.PostInput) error { return errBusDown }}
+	s.Bus = func() (bus.Store, error) { return down, nil }
 	a, at, done := stuckClaim(t, s, h)
 	must(t, beats.Beat(a.ID, at))
 	now := at.Add(4 * time.Minute)
-	if e := s.watch(h, 1, now); !errors.Is(e, bus.ErrUnknownMention) {
-		t.Fatalf("an unknown commander must stop the escalation, got %v", e)
+	if e := s.watch(h, 1, now); !errors.Is(e, errBusDown) {
+		t.Fatalf("a bus outage is reported, got %v", e)
 	}
-	if r := load(t, s, h); r.State.Active != a.ID || r.State.Attempts[0].Status != "running" || ended(done) {
-		t.Fatalf("an unsent escalation fails nothing: %+v", r.State)
-	}
-	ms := fake.Messages()
-	assertPosts(t, ms, threadPost(), eventPost(ms[0].ID, "stuck", a.ID, wantStuckKey(a.ID, at)))
-	_, e := fake.Post(context.Background(), bus.PostInput{Channel: "general", Author: watchCommander, Text: "on watch"})
-	must(t, e)
-	must(t, s.watch(h, 1, now))
 	if !ended(done) {
 		t.Fatal("the stuck trooper's process is still running")
 	}
 	r := load(t, s, h)
 	failed := r.State.Attempts[0]
-	if len(r.State.Attempts) != 1 || failed.Status != "failed" || !failed.Briefing {
-		t.Fatalf("the last attempt fails with a briefing and nothing retries: %+v", r.State.Attempts)
+	if len(r.State.Attempts) != 1 || failed.Status != "failed" || !failed.Briefing || len(fake.Messages()) != 0 {
+		t.Fatalf("the last attempt fails with a briefing even while the bus is down: %+v", r.State.Attempts)
 	}
 	if so := r.State.Sorties[0]; so.Outcome != mission.StatusFailed || so.Ended == "" || r.State.Sortie != 2 || r.State.Status != mission.StatusRunning {
 		t.Fatalf("the sortie ends and the next one starts: %+v", r.State)
@@ -262,10 +284,174 @@ func TestWatcherEscalatesOnLastAttempt(t *testing.T) {
 			t.Fatalf("the generated briefing misses %q:\n%s", part, brief)
 		}
 	}
-	ms = fake.Messages()
-	assertPosts(t, ms, threadPost(), eventPost(ms[0].ID, "stuck", a.ID, wantStuckKey(a.ID, at)), eventPost(ms[0].ID, "stuck-exhausted", a.ID, "exhausted/"+a.ID, watchCommander))
+
+	down.fail = nil
+	if e := s.watch(h, 2, now.Add(time.Minute)); !errors.Is(e, bus.ErrUnknownMention) {
+		t.Fatalf("an unknown commander is reported, got %v", e)
+	}
+	ms := fake.Messages()
+	assertPosts(t, ms, threadPost(), eventPost(ms[0].ID, "stuck", a.ID, wantStuckKey(a.ID, at)))
+
+	_, e := fake.Post(context.Background(), bus.PostInput{Channel: "general", Author: watchCommander, Text: "on watch"})
+	must(t, e)
+	restarted, e := openApp(t, s.Repo.VaultPath())
+	must(t, e)
+	restarted.Bus, restarted.Beats = s.Bus, s.Beats
+	must(t, restarted.watch(h, 2, now.Add(2*time.Minute)))
+	must(t, restarted.watch(h, 2, now.Add(3*time.Minute)))
 	must(t, s.watch(h, 1, now.Add(time.Hour)))
 	assertPosts(t, fake.Messages(), threadPost(), eventPost(ms[0].ID, "stuck", a.ID, wantStuckKey(a.ID, at)), eventPost(ms[0].ID, "stuck-exhausted", a.ID, "exhausted/"+a.ID, watchCommander))
+	if r := load(t, s, h); len(r.State.Attempts) != 1 || r.State.Sortie != 2 {
+		t.Fatalf("delivery changes nothing in the ledger: %+v", r.State)
+	}
+}
+
+func TestWatcherSparesUnownedProcess(t *testing.T) {
+	_, s, h, fake, beats := watchFixture(t, nil)
+	a := stepClaim(t, s, h, "S01")
+	pid, done := stubProcess(t)
+	at := time.Now().UTC()
+	attachProcess(t, s, h, a.ID, pid, at.Add(-time.Hour), at)
+	must(t, beats.Beat(a.ID, at))
+	must(t, s.watch(h, 1, at.Add(liveWindow)))
+	time.Sleep(200 * time.Millisecond)
+	if ended(done) || !alive(pid) {
+		t.Fatal("a process that started before the run was recorded must never be signaled")
+	}
+	r := load(t, s, h)
+	if len(r.State.Attempts) != 2 || r.State.Attempts[0].Status != takenOver {
+		t.Fatalf("the run whose recorded process is gone is still restarted: %+v", r.State.Attempts)
+	}
+	ms := fake.Messages()
+	assertPosts(t, ms, threadPost(), eventPost(ms[0].ID, "stuck", a.ID, wantStuckKey(a.ID, at)), eventPost(ms[0].ID, "retried", r.State.Attempts[1].ID, "retried/"+r.State.Attempts[1].ID))
+}
+
+func TestWatcherStaleSnapshot(t *testing.T) {
+	_, s, h, fake, beats := watchFixture(t, nil)
+	a1 := stepClaim(t, s, h, "S01")
+	at := time.Now().UTC()
+	must(t, beats.Beat(a1.ID, at.Add(-3*liveWindow)))
+	now := at.Add(liveWindow)
+	beat := map[string]time.Time{a1.ID: at.Add(-3 * liveWindow)}
+	snapshot := stuckRuns(load(t, s, h), beat, now, nil)
+	if len(snapshot) != 1 || snapshot[0].Action != "restart" {
+		t.Fatalf("snapshot: %+v", snapshot)
+	}
+	_, _, _, _, e := s.prepareRetry(h, "S01", "general", "a person retried it", nil)
+	must(t, e)
+	a2 := latestRun(t, s, h)
+	pid, done := stubProcess(t)
+	attachProcess(t, s, h, a2.ID, pid, time.Now().UTC(), now)
+	must(t, beats.Beat(a2.ID, now))
+	for _, action := range []string{"restart", "escalate"} {
+		in := snapshot[0]
+		in.Action = action
+		if e := s.act(h, load(t, s, h), in, now); e == nil {
+			t.Fatalf("%s acted on an outdated snapshot", action)
+		}
+	}
+	must(t, s.watch(h, 1, now))
+	time.Sleep(200 * time.Millisecond)
+	r := load(t, s, h)
+	if ended(done) || len(r.State.Attempts) != 2 || r.State.Active != a2.ID || r.State.Attempts[1].Status != "running" || r.State.Steps["S01"].Attempts != 2 || len(fake.Messages()) != 0 {
+		t.Fatalf("a healthy replacement is left alone: %+v %+v", r.State.Attempts, fake.Messages())
+	}
+}
+
+func TestWatcherRedeliversRetried(t *testing.T) {
+	_, s, h, fake, beats := watchFixture(t, nil)
+	flaky := &flakyBus{Fake: fake, fail: func(in bus.PostInput) error {
+		if strings.HasPrefix(in.IdempotencyKey, "retried/") {
+			return errBusDown
+		}
+		return nil
+	}}
+	s.Bus = func() (bus.Store, error) { return flaky, nil }
+	a, at, done := stuckClaim(t, s, h)
+	must(t, beats.Beat(a.ID, at))
+	now := at.Add(liveWindow)
+	if e := s.watch(h, 1, now); !errors.Is(e, errBusDown) {
+		t.Fatalf("the failed post is reported, got %v", e)
+	}
+	r := load(t, s, h)
+	if !ended(done) || len(r.State.Attempts) != 2 {
+		t.Fatalf("the restart happened: %+v", r.State.Attempts)
+	}
+	a2 := r.State.Attempts[1]
+	must(t, beats.Beat(a2.ID, now))
+	ms := fake.Messages()
+	assertPosts(t, ms, threadPost(), eventPost(ms[0].ID, "stuck", a.ID, wantStuckKey(a.ID, at)))
+	restarted, e := openApp(t, s.Repo.VaultPath())
+	must(t, e)
+	restarted.Bus, restarted.Beats = func() (bus.Store, error) { return fake, nil }, s.Beats
+	must(t, restarted.watch(h, 1, now.Add(time.Second)))
+	must(t, restarted.watch(h, 1, now.Add(2*time.Second)))
+	assertPosts(t, fake.Messages(), threadPost(), eventPost(ms[0].ID, "stuck", a.ID, wantStuckKey(a.ID, at)), eventPost(ms[0].ID, "retried", a2.ID, "retried/"+a2.ID))
+	if r := load(t, s, h); len(r.State.Attempts) != 2 || r.State.Steps["S01"].Attempts != 2 {
+		t.Fatalf("redelivery restarts nothing: %+v", r.State.Attempts)
+	}
+}
+
+func TestWatcherRetryValidation(t *testing.T) {
+	_, s, h, fake, beats := watchFixture(t, nil)
+	a, at, done := stuckClaim(t, s, h)
+	must(t, beats.Beat(a.ID, at))
+	spec := stepFile(t, s, h, "mission.md")
+	original := fileText(t, spec)
+	must(t, os.WriteFile(spec, []byte(original+"\nEdited during the run.\n"), 0o600))
+	e := s.watch(h, 1, at.Add(liveWindow))
+	if e == nil || !strings.Contains(e.Error(), "brief changed") {
+		t.Fatalf("the refused retry is reported, got %v", e)
+	}
+	time.Sleep(200 * time.Millisecond)
+	r := load(t, s, h)
+	if ended(done) || len(r.State.Attempts) != 1 || r.State.Active != a.ID || r.State.Attempts[0].Status != "running" || len(fake.Messages()) != 0 {
+		t.Fatalf("a refused retry ends nothing: %+v %+v", r.State.Attempts, fake.Messages())
+	}
+	must(t, os.WriteFile(spec, []byte(original), 0o600))
+	must(t, s.watch(h, 1, at.Add(liveWindow)))
+	if r := load(t, s, h); !ended(done) || len(r.State.Attempts) != 2 || r.State.Steps["S01"].Attempts != 2 {
+		t.Fatalf("the restart goes ahead once the brief is current: %+v", r.State.Attempts)
+	}
+}
+
+func TestWatcherRelaunchesUnlaunchedReplacement(t *testing.T) {
+	c, s, h, fake, beats := watchFixture(t, nil)
+	a1 := stepClaim(t, s, h, "S01")
+	must(t, beats.Beat(a1.ID, time.Now().Add(-3*liveWindow)))
+	_, _, _, _, e := s.prepareRetry(h, "S01", "general", "try again", nil)
+	must(t, e)
+	a2 := latestRun(t, s, h)
+	started, e := time.Parse(time.RFC3339Nano, a2.Started)
+	must(t, e)
+	if len(c.rexArgs("session.new_layer")) != 0 {
+		t.Fatal("the interrupted retry launched nothing")
+	}
+	must(t, s.watch(h, 1, started.Add(liveWindow-time.Nanosecond)))
+	if n := len(c.rexArgs("session.new_layer")); n != 0 {
+		t.Fatalf("a replacement younger than 2m may still be launching: %d floats", n)
+	}
+	now := started.Add(liveWindow)
+	must(t, s.watch(h, 1, now))
+	must(t, beats.Beat(latestRun(t, s, h).ID, now))
+	must(t, s.watch(h, 1, now))
+	restarted, e := openApp(t, s.Repo.VaultPath())
+	must(t, e)
+	restarted.Bus, restarted.Beats = s.Bus, s.Beats
+	must(t, restarted.watch(h, 1, now.Add(time.Minute)))
+	layers := c.rexArgs("session.new_layer")
+	if len(layers) != 1 {
+		t.Fatalf("the unlaunched replacement is launched once: %d floats", len(layers))
+	}
+	command := text(layers[0]["layout"].(map[string]any)["block"].(map[string]any)["options"].(map[string]any)["command"].([]any)[2])
+	if !strings.Contains(command, "MISSION_RUN="+a2.ID) {
+		t.Fatalf("the float runs the saved attempt: %s", command)
+	}
+	waitFor(t, "the replacement to start", func() bool { return latestRun(t, s, h).PID != 0 })
+	r := load(t, s, h)
+	if len(r.State.Attempts) != 2 || r.State.Steps["S01"].Attempts != 2 || r.State.Active != a2.ID || len(fake.Messages()) != 0 {
+		t.Fatalf("relaunching spends no attempt and posts nothing: %+v %+v", r.State.Attempts, r.State.Steps["S01"])
+	}
 }
 
 func TestWatcherHealthy(t *testing.T) {
@@ -317,6 +503,7 @@ func TestWatcherDedupe(t *testing.T) {
 	must(t, beats.Beat(a1.ID, at))
 	now := at.Add(3 * time.Minute)
 	must(t, s.watch(h, 1, now))
+	must(t, beats.Beat(latestRun(t, s, h).ID, now))
 	must(t, s.watch(h, 1, now))
 	restarted, e := openApp(t, s.Repo.VaultPath())
 	must(t, e)
@@ -353,13 +540,18 @@ func TestWatcherDedupe(t *testing.T) {
 	stale.State.Attempts[2].Status = "running"
 	beat := map[string]time.Time{a3.ID: now}
 	later := now.Add(liveWindow)
-	fresh := stuckRuns(stale, beat, later, nil)
-	if len(fresh) != 1 || fresh[0].Run.ID != a3.ID || fresh[0].Cause != "stale" || !fresh[0].Since.Equal(now) || fresh[0].For != liveWindow || !fresh[0].Final || !fresh[0].PostStuck || !fresh[0].PostExhausted {
-		t.Fatalf("a stale final run needs both posts: %+v", fresh)
+	posted := map[string]bool{}
+	for _, m := range fake.Messages() {
+		posted[m.IdempotencyKey] = true
 	}
-	again := stuckRuns(stale, beat, later.Add(time.Minute), map[string]bool{wantStuckKey(a3.ID, now): true, "exhausted/" + a3.ID: true})
-	if len(again) != 1 || again[0].PostStuck || again[0].PostExhausted || again[0].For != liveWindow+time.Minute {
-		t.Fatalf("posted keys are not posted again after a captain restart: %+v", again)
+	got := stuckRuns(stale, beat, later, posted)
+	if len(got) != 1 || got[0].Action != "escalate" || got[0].Run.ID != a3.ID || got[0].Cause != "stale" || !got[0].Since.Equal(now) || got[0].For != liveWindow || !got[0].Final || len(got[0].Posts) != 0 {
+		t.Fatalf("a stale final run escalates and every outcome is delivered: %+v", got)
+	}
+	delete(posted, "retried/"+a3.ID)
+	got = stuckRuns(stale, beat, later, posted)
+	if len(got) != 2 || got[1].Action != "" || got[1].Run.ID != a2.ID || len(got[1].Posts) != 1 || got[1].Posts[0].Key != "retried/"+a3.ID || got[1].Posts[0].Event != "retried" || got[1].Posts[0].Attempt != a3.ID || got[1].Posts[0].Commander {
+		t.Fatalf("an undelivered retried event is derived from the ledger: %+v", got)
 	}
 }
 
