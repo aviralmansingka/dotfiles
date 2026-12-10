@@ -639,6 +639,36 @@ func TestResumeSameSortie(t *testing.T) {
 			t.Fatalf("a remote run is not started here: %d claude calls", n)
 		}
 	})
+	t.Run("remote captain", func(t *testing.T) {
+		c, s, h, before, session := stoppedCrew(t)
+		_, e := s.update(h, func(r *mission.Record) error {
+			r.State.Sorties[0].Machine = "elsewhere"
+			r.State.Attempts[0].Machine = "elsewhere"
+			return nil
+		})
+		must(t, e)
+		v := asMap(t, general(t, s, "resume", h))
+		command := text(v["command"])
+		if v["action"] != "remote" || !strings.HasPrefix(command, "ssh elsewhere ") || !strings.Contains(command, "MISSION_ACTOR="+crewCaptain) || !strings.Contains(command, "'captain' '"+h+"' '--sortie' '1' '--resume'") {
+			t.Fatalf("a remote captain prints its resume command: %+v", v)
+		}
+		if runs, _ := v["runs"].([]any); len(runs) != 1 || runs[0].(map[string]any)["action"] != "remote" {
+			t.Fatalf("the remote run prints its command too: %+v", v["runs"])
+		}
+		time.Sleep(300 * time.Millisecond)
+		if pis, claudes := len(c.calls(t, "pi")), len(c.calls(t, "claude")); pis != 1 || claudes != 1 {
+			t.Fatalf("nothing starts locally for a remote crew: %d captains, %d troopers", pis, claudes)
+		}
+		r := load(t, s, h)
+		so := r.State.Sorties[0]
+		if r.State.Sortie != 1 || len(r.State.Sorties) != 1 || so.Machine != "elsewhere" || so.Session != session || so.Captain != crewCaptain || so.Outcome != "" {
+			t.Fatalf("resume keeps the remote captain's sortie and session: %+v", r.State.Sorties)
+		}
+		a := r.State.Attempts[0]
+		if len(r.State.Attempts) != 1 || a.ID != before.ID || r.State.Active != a.ID || a.SessionID != before.SessionID || r.State.Steps["S01"].Attempts != 1 || r.State.Steps["S01"].Status != "running" {
+			t.Fatalf("resume keeps the claim and session: %+v %+v", a, r.State.Steps["S01"])
+		}
+	})
 }
 
 func TestAutoSortie(t *testing.T) {
