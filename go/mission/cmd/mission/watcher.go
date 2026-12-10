@@ -311,6 +311,12 @@ func (s *App) relaunch(h, id string, now time.Time, still func(mission.Record, m
 	return e
 }
 
+func (s *App) flushWatch(ctx context.Context, h string, n int, now func() time.Time, wait func(time.Duration)) {
+	if r, e := s.load(h); e == nil {
+		_ = s.deliver(r)
+	}
+}
+
 func (s *App) deliver(r mission.Record) error {
 	if len(stuckRuns(r, nil, time.Time{}, nil)) == 0 {
 		return nil
