@@ -7,7 +7,15 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-func (s *App) retryStep(h, step, actor, note string, stuck bool) (mission.Claim, error) {
+func (s *App) retryStep(h, step, actor, note string, stuck func(mission.Record, mission.Attempt) bool) (mission.Claim, error) {
+	c, req, anchor, r, e := s.prepareRetry(h, step, actor, note, stuck)
+	if e != nil {
+		return c, e
+	}
+	return s.launchRun(r, c, req, anchor, "retry")
+}
+
+func (s *App) prepareRetry(h, step, actor, note string, stuck func(mission.Record, mission.Attempt) bool) (mission.Claim, harnessRun, *mission.Seat, mission.Record, error) {
 	var c mission.Claim
 	var req harnessRun
 	var anchor *mission.Seat
@@ -23,23 +31,22 @@ func (s *App) retryStep(h, step, actor, note string, stuck bool) (mission.Claim,
 		if mission.Merged(r.Mission, r.State, step) {
 			return mission.Problem("step_merged", "%s is merged and cannot be retried", step)
 		}
-		if a := listedAttempt(*r); a != nil {
-			local := stuck && a.Step == step && a.Machine == s.Catalog.Machine()
-			if local {
-				endLocal(*a)
-			}
-			v, e := s.claimOf(*a)
+		held := listedAttempt(*r)
+		if stuck != nil && (held == nil || held.Step != step || !stuck(*r, *held)) {
+			return mission.Problem("not_stuck", "%s no longer holds the stuck run the watcher saw", step)
+		}
+		if held != nil && stuck == nil {
+			v, e := s.claimOf(*held)
 			if e != nil {
 				return e
 			}
 			switch {
-			case a.Step != step:
-				return mission.Problem("busy", "%s", holderLine(h, *a, v))
-			case local && processLiveness(*a) != processLive:
+			case held.Step != step:
+				return mission.Problem("busy", "%s", holderLine(h, *held, v))
 			case v.State == claimLive:
-				return mission.Problem("claim_held", "%s", holderLine(h, *a, v))
+				return mission.Problem("claim_held", "%s", holderLine(h, *held, v))
 			case v.State != claimStale:
-				return mission.Problem("claim_unknown", "%s", holderLine(h, *a, v))
+				return mission.Problem("claim_unknown", "%s", holderLine(h, *held, v))
 			}
 		}
 		if ss.Attempts >= r.Mission.AttemptBudget(step) {
@@ -59,30 +66,15 @@ func (s *App) retryStep(h, step, actor, note string, stuck bool) (mission.Claim,
 		if e != nil {
 			return e
 		}
-		req = labeledRun(*r, step)
-		if st.Agent != "any" {
-			req.Agent = st.Agent
+		if old.Machine != s.Catalog.Machine() {
+			return mission.Problem("wrong_machine", "attempt %s is on %s; retry it there", old.ID, old.Machine)
+		}
+		if req, anchor, e = s.runSpec(*r, step); e != nil {
+			return e
 		}
 		hs, e := harnessNamed(req.Harness)
 		if e != nil {
 			return e
-		}
-		if old.Machine != s.Catalog.Machine() {
-			return mission.Problem("wrong_machine", "attempt %s is on %s; retry it there", old.ID, old.Machine)
-		}
-		if n := len(r.State.Sorties); n > 0 {
-			so := r.State.Sorties[n-1]
-			if so.Seat != nil && so.Machine != s.Catalog.Machine() {
-				return mission.Problem("wrong_machine", "the captain's tab is on %s; retry it there", so.Machine)
-			}
-			anchor = so.Seat
-		} else {
-			anchor = seatFromEnv()
-		}
-		if old.Transcript == "" && sessionWritten(*old) {
-			if e = s.snapshotTranscript(r, old); e != nil {
-				return e
-			}
 		}
 		if r.Mission.Kind == "implementation" && !managedStep(*r, *old) {
 			return mission.Problem("step_base_missing", "%s has no recorded step branch and base to reset", step)
@@ -91,6 +83,19 @@ func (s *App) retryStep(h, step, actor, note string, stuck bool) (mission.Claim,
 			if _, e = s.stepTip(*r, *old); e != nil {
 				return e
 			}
+		}
+		if old.Transcript == "" && sessionWritten(*old) {
+			if e = s.snapshotTranscript(r, old); e != nil {
+				return e
+			}
+		}
+		if stuck != nil {
+			endLocal(*held)
+			if ownedLive(*held) {
+				return mission.Problem("claim_held", "run %s did not end its process %d", held.ID, held.PID)
+			}
+		}
+		if managedStep(*r, *old) {
 			if e = s.Worktrees.ResetStep(old.Cwd, old.Branch, ss.Base); e != nil {
 				return e
 			}
@@ -111,24 +116,36 @@ func (s *App) retryStep(h, step, actor, note string, stuck bool) (mission.Claim,
 		c, e = s.emitClaim(*r, *a)
 		return e
 	})
-	if e != nil {
-		return c, e
+	return c, req, anchor, r, e
+}
+
+func (s *App) runSpec(r mission.Record, step string) (harnessRun, *mission.Seat, error) {
+	req := labeledRun(r, step)
+	if i, e := stepIndex(r.Mission, step); e == nil && r.Mission.Steps[i].Agent != "any" {
+		req.Agent = r.Mission.Steps[i].Agent
 	}
+	if n := len(r.State.Sorties); n > 0 {
+		so := r.State.Sorties[n-1]
+		if so.Seat != nil && so.Machine != s.Catalog.Machine() {
+			return req, nil, mission.Problem("wrong_machine", "the captain's tab is on %s; retry it there", so.Machine)
+		}
+		return req, so.Seat, nil
+	}
+	return req, seatFromEnv(), nil
+}
+
+func (s *App) launchRun(r mission.Record, c mission.Claim, req harnessRun, anchor *mission.Seat, log string) (mission.Claim, error) {
 	if anchor != nil && anchor.Mux == "rex" {
 		return s.launchFloat(c, req, anchor)
 	}
-	args := []string{"run", h, step, "--harness", req.Harness, "--here", "--headless"}
+	args := []string{"run", r.Handle, c.Attempt.Step, "--harness", req.Harness, "--here", "--headless"}
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
 	env := []string{"MISSION_VAULT=" + s.Repo.VaultPath(), "MISSION_RUN=" + c.Attempt.ID, "MISSION_ACTOR=" + c.Attempt.Agent}
-	e = s.detach(r, filepath.Join("artifacts", fmt.Sprintf("%03d", c.Attempt.Sequence), "retry.log"), env, args...)
+	e := s.detach(r, filepath.Join("artifacts", fmt.Sprintf("%03d", c.Attempt.Sequence), log+".log"), env, args...)
 	if e != nil {
-		_, _ = s.release(h, "", c.Attempt.ID, "retry launch failed: "+e.Error())
+		_, _ = s.release(r.Handle, "", c.Attempt.ID, log+" launch failed: "+e.Error())
 	}
 	return c, e
-}
-
-func (s *App) prepareRetry(h, step, actor, note string, stuck func(mission.Record, mission.Attempt) bool) (mission.Claim, harnessRun, *mission.Seat, mission.Record, error) {
-	return mission.Claim{}, harnessRun{}, nil, mission.Record{}, mission.Problem("not_implemented", "prepareRetry")
 }

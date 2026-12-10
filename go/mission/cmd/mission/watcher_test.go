@@ -443,7 +443,8 @@ func TestWatcherRelaunchesUnlaunchedReplacement(t *testing.T) {
 	if len(layers) != 1 {
 		t.Fatalf("the unlaunched replacement is launched once: %d floats", len(layers))
 	}
-	command := text(layers[0]["layout"].(map[string]any)["block"].(map[string]any)["options"].(map[string]any)["command"].([]any)[2])
+	argv := layers[0]["layout"].(map[string]any)["block"].(map[string]any)["options"].(map[string]any)["command"].([]any)
+	command := text(argv[len(argv)-1])
 	if !strings.Contains(command, "MISSION_RUN="+a2.ID) {
 		t.Fatalf("the float runs the saved attempt: %s", command)
 	}
@@ -524,6 +525,7 @@ func TestWatcherDedupe(t *testing.T) {
 	a2 = latestRun(t, s, h)
 	must(t, beats.Beat(a2.ID, now))
 	must(t, restarted.watch(h, 1, now.Add(liveWindow)))
+	must(t, beats.Beat(latestRun(t, s, h).ID, now.Add(liveWindow)))
 	must(t, restarted.watch(h, 1, now.Add(liveWindow)))
 	must(t, s.watch(h, 1, now.Add(liveWindow)))
 	waitFor(t, "the second stale trooper to end", func() bool { return !alive(a2.PID) })
@@ -622,6 +624,7 @@ func TestWatcherOnlyInCaptain(t *testing.T) {
 		for _, call := range c.waitCalls(t, "claude", 2) {
 			waitFor(t, "every stuck trooper to end", func() bool { return !alive(call.PID) })
 		}
+		waitFor(t, "the escalation to reach the bus", func() bool { return len(read(t, st)) >= 5 })
 		ms := read(t, st)
 		if len(ms) != 5 {
 			t.Fatalf("five posts on the real bus: %+v", ms)

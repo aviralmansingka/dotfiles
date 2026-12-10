@@ -245,7 +245,7 @@ func TestFailEndsTheRunAndCannotBeUpgraded(t *testing.T) {
 		var e error
 		c, e = s.claim(h, "", runSpec{Actor: "worker"})
 		must(t, e)
-		r, e = s.fail(h, "S01", c.Attempt.ID, "Cannot satisfy the request", nil, false)
+		r, e = s.fail(h, "S01", c.Attempt.ID, "Cannot satisfy the request", nil, nil)
 		must(t, e)
 		if n < 3 && (r.State.Active != "" || r.State.Steps["S01"].Status != "pending" || r.State.Steps["S01"].Attempts != n || r.State.Status != mission.StatusRunning) {
 			t.Fatalf("a failed attempt with attempts left returns the step: %+v", r.State)
@@ -256,7 +256,7 @@ func TestFailEndsTheRunAndCannotBeUpgraded(t *testing.T) {
 	}
 	_, e := s.finish(h, c.Attempt.ID, false, "process exited zero")
 	wantCode(t, e, "claim_lost")
-	_, e = s.retryStep(h, "S01", "general", "try again", false)
+	_, e = s.retryStep(h, "S01", "general", "try again", nil)
 	wantCode(t, e, "attempts_spent")
 	_, e = s.claim(h, "S01", runSpec{Actor: "worker"})
 	wantCode(t, e, "invalid_move")

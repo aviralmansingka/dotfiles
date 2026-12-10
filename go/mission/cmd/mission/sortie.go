@@ -457,6 +457,9 @@ func (s *App) superviseCaptain(h string, n int, headless, resume bool) (any, err
 			case <-sigs:
 			case <-tick.C:
 				if r, e := s.load(h); e == nil && relieved(r, n) {
+					if e := s.watch(h, n, time.Now()); e != nil {
+						s.watchLog(h, n, e)
+					}
 					_ = cmd.Process.Signal(syscall.SIGTERM)
 					select {
 					case <-done:

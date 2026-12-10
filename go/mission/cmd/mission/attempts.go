@@ -266,7 +266,7 @@ func failRun(r *mission.Record, a *mission.Attempt, note string) error {
 	return nil
 }
 
-func (s *App) fail(h, stepID, run, note string, brief *briefing, stuck bool) (mission.Record, error) {
+func (s *App) fail(h, stepID, run, note string, brief *briefing, stuck func(mission.Record, mission.Attempt) bool) (mission.Record, error) {
 	if brief != nil {
 		note = platform.Fallback(trimNote(note), brief.sections["cause"])
 	}
@@ -281,6 +281,9 @@ func (s *App) fail(h, stepID, run, note string, brief *briefing, stuck bool) (mi
 		a, e := heldRun(r, stepID, run)
 		if e != nil {
 			return e
+		}
+		if stuck != nil && !stuck(*r, *a) {
+			return mission.Problem("not_stuck", "run %s is no longer the stuck run the watcher saw", a.ID)
 		}
 		id = a.ID
 		if brief == nil {
@@ -303,7 +306,7 @@ func (s *App) fail(h, stepID, run, note string, brief *briefing, stuck bool) (mi
 	if r, e = s.finish(h, id, true, note); e != nil {
 		return r, e
 	}
-	if a, _ := mission.FindAttempt(&r.State, id); stuck && a != nil && a.Machine == s.Catalog.Machine() {
+	if a, _ := mission.FindAttempt(&r.State, id); stuck != nil && a != nil {
 		endLocal(*a)
 	}
 	if r.State.Status != mission.StatusRetrying {
