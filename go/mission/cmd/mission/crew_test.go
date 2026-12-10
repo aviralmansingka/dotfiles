@@ -428,7 +428,9 @@ func TestStartSeatsPiCaptain(t *testing.T) {
 		if strings.Contains(strings.Join(pi.Argv, " "), "launch") {
 			t.Fatalf("no launch handshake: %q", pi.Argv)
 		}
-		if pi.Env["MISSION_ACTOR"] != crewCaptain || pi.Env["REX_BLOCK"] != captainBlock || pi.Env["MISSION_SORTIE"] != "1" || pi.Env["MISSION_HANDLE"] != h {
+		exe, exeErr := os.Executable()
+		must(t, exeErr)
+		if pi.Env["MISSION_ACTOR"] != crewCaptain || pi.Env["REX_BLOCK"] != captainBlock || pi.Env["MISSION_SORTIE"] != "1" || pi.Env["MISSION_HANDLE"] != h || pi.Env["MISSION_BIN"] != exe {
 			t.Fatalf("captain env: %+v", pi.Env)
 		}
 		s1, s2 := strings.Index(text, "mission run "+h+" S01"), strings.Index(text, "mission run "+h+" S02")
@@ -678,6 +680,7 @@ func TestResumeSameSortie(t *testing.T) {
 
 func TestAutoSortie(t *testing.T) {
 	c := stubCrew(t)
+	t.Setenv(testBeat, beatInterval.String())
 	t.Setenv("FAKE_CAPTAIN", `while mission run S01; do :; done`)
 	t.Setenv("FAKE_TROOPER", `mission fail S01 --brief `+shellQuote(testBrief(t, failureBrief)))
 	s, h := crewMission(t)

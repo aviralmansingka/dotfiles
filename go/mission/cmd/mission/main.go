@@ -49,13 +49,11 @@ Crew:
   mission ask --list REPO/SLUG
 A STEP is S01, REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SLUG).
 
-Setup and launch:
+Setup and demo:
   mission checks                         List registered check presets
   mission repo add dotfiles --checkout ~/dotfiles
   mission workspace REPO/SLUG [--base main] [--root PATH | --cwd EXISTING_WORKTREE]
   mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE --workspace ID --pane ID
-  mission plan | deploy REPO/SLUG [--mux rex]
-  mission launch REPO/SLUG [--ack | --release --launch-id ID]
   mission demo --vault ./demo-vault        Seed isolated, simulated records
 
 ` + busHelp + `
@@ -129,8 +127,8 @@ func execute(argv []string) int {
 		return cmdHolotable(a, e)
 	}
 	cmd := a.At(0)
-	if cmd == "create" {
-		return emit(nil, createRemoved())
+	if err := removedCommand(cmd); err != nil {
+		return emit(nil, err)
 	}
 	if e != nil {
 		return emit(nil, e)
@@ -170,8 +168,14 @@ func writeVerb(cmd string, a platform.Args) string {
 	return "mission " + cmd
 }
 
-func createRemoved() error {
-	return mission.Problem("usage", "create was removed; use mission define REPO/SLUG --file brief.md")
+func removedCommand(cmd string) error {
+	switch cmd {
+	case "create":
+		return mission.Problem("usage", "create was removed; use mission define REPO/SLUG --file brief.md")
+	case "plan", "deploy", "launch":
+		return mission.Problem("usage", "%s was removed; use mission start REPO/SLUG", cmd)
+	}
+	return nil
 }
 
 func dispatch(cmd string, a platform.Args, s *App) (any, error) {
@@ -191,8 +195,6 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 		return cmdChecks(a, s)
 	case "steps":
 		return cmdBoard(a, s)
-	case "create":
-		return nil, createRemoved()
 	case "reopen":
 		return cmdReopen(a, s)
 	case "retry":
@@ -217,12 +219,6 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 		return cmdWorkspace(a, s)
 	case "attach":
 		return cmdAttach(a, s)
-	case "plan":
-		return cmdPlan(a, s)
-	case "deploy":
-		return cmdDeploy(a, s)
-	case "launch":
-		return cmdLaunch(a, s)
 	case "progress":
 		return cmdProgress(a, s)
 	case "hook":
@@ -241,6 +237,9 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 		return cmdRun(a, s)
 	case "demo":
 		return seedDemo(s)
+	}
+	if e := removedCommand(cmd); e != nil {
+		return nil, e
 	}
 	return nil, mission.Problem("usage", "unknown command %q; run mission help", cmd)
 }

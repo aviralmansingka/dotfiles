@@ -36,7 +36,22 @@ type resumedRun struct {
 	Command string `json:"command,omitempty"`
 }
 
+const (
+	captainPrefix  = "captain-"
+	captainLoadout = "mission,read,tool_search,ask_user_question"
+)
+
 func captainName(r mission.Record) string { return captainPrefix + r.Mission.Slug }
+
+func captainArgv() []string {
+	path, e := exec.LookPath("pi")
+	if e != nil {
+		path = "pi"
+	} else if abs, e := filepath.Abs(path); e == nil {
+		path = abs
+	}
+	return []string{path, "--tools", captainLoadout}
+}
 
 func (s *App) move(h, actor string, mv mission.Move, also func(*mission.Record) error) (mission.Record, error) {
 	return s.update(h, func(r *mission.Record) error {
@@ -254,12 +269,13 @@ func captainOrders(r mission.Record) string {
 	fmt.Fprintf(&b, `
 ## Rules
 
-- mission run takes the harness and model from the step's labels, holds the step's claim, and floats the trooper in your tab. Wait for the run to end, then read the record with `+"`mission steps %[1]s`"+`.
-- Retry a failed step with attempts left using mission retry STEP --note TEXT. The CLI counts attempts; after the final failure it ends this sortie and seats a fresh captain if sorties remain.
-- Send every question to the commander with `+"`mission ask %[1]s --text \"<full briefing>\" --step SNN --kind question`"+`, then wait for the answer.
-- Never edit code or any repository file yourself; troopers make every change.
+- Dispatch each trooper with `+"`mission run STEP`"+`, not the subagent tool. The CLI reads the step's harness and model, gives the trooper the claim, and floats it in your tab. Wait for its recorded result in `+"`mission steps %[1]s`"+` before starting another step. Do not start a second owner.
+- Retry a failed step with attempts left using `+"`mission retry STEP --note TEXT`"+`. After the last failed attempt, the CLI ends this sortie and seats a fresh captain if sorties remain.
+- Stuck alerts only report what the local wrapper sees. Inspect with `+"`mission open STEP`"+`; the watcher never retries or contacts the commander, even on the last attempt.
+- For a decision or blocker only the human can resolve, send `+"`mission ask %[1]s --text \"<full briefing>\" --step SNN --kind question`"+`. State the block, what you tried, and the decision you need. Write the ask first; it is the record. Use ask_user_question if the human is present, but never treat an unanswered menu as sent. Then stop and wait for the answer.
+- In Pi, the mission tool forwards run, retry, steps, open, and ask to the CLI; use those actions. Never edit code or any repository file yourself; troopers make every change.
 - Stop at every checkpoint; only the general accepts it.
-- When the mission succeeds, open its pull request from %[2]s with `+"`gh pr create --head %[2]s --fill`"+` (until #699 opens it for you).
+- After the ledger reports success, follow the repository's shipping procedure and open the pull request for %[2]s (`+"`gh pr create --head %[2]s --fill`"+`). This is your duty until #699; if no approved PR tool is available, report the blocker to the general. The CLI does not open it.
 `, h, branch)
 	return b.String()
 }
@@ -433,9 +449,13 @@ func (s *App) superviseCaptain(h string, n int, headless, resume bool) (any, err
 		}
 	}
 	argv := pi.withModel(append(captainArgv(), expand(template, vars)[1:]...), r.Mission.Labels["captain_model"])
+	exe, e := os.Executable()
+	if e != nil {
+		return nil, e
+	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = cwd
-	cmd.Env = append(os.Environ(), "MISSION_ACTOR="+captainName(r), "MISSION_HANDLE="+h, "MISSION_VAULT="+s.Repo.VaultPath(), "MISSION_SORTIE="+strconv.Itoa(n), "PI_SUBAGENT_CWD="+cwd)
+	cmd.Env = append(os.Environ(), "MISSION_BIN="+exe, "MISSION_ACTOR="+captainName(r), "MISSION_HANDLE="+h, "MISSION_VAULT="+s.Repo.VaultPath(), "MISSION_SORTIE="+strconv.Itoa(n), "PI_SUBAGENT_CWD="+cwd)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if !headless {
 		cmd.Stdin = os.Stdin

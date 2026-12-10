@@ -362,4 +362,4 @@ type Progress struct {
 	Fingerprint string     `yaml:"fingerprint,omitempty" json:"-"`
 }
 
-type PiAttachment struct{ SessionID, SessionFile, Cwd, Workspace, Pane, Agent, LaunchID, Run string }
+type PiAttachment struct{ SessionID, SessionFile, Cwd, Workspace, Pane, Agent, Run string }

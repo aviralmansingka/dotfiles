@@ -28,8 +28,6 @@ func authorize(cmd string, a platform.Args) error {
 		if !a.Has("list") {
 			action = "post"
 		}
-	case "deploy", "launch":
-		action = "start"
 	}
 	if _, ok := mission.Permissions[action]; !ok {
 		return nil

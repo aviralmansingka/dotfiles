@@ -54,7 +54,7 @@ func TestEveryCommandTheSkillNamesExists(t *testing.T) {
 		}
 	}
 	for _, name := range names {
-		if isBusCommand(name) || name == "help" {
+		if isBusCommand(name) || name == "help" || name == "holotable" || name == "holo" {
 			continue
 		}
 		a, e := platform.ParseArgs([]string{name})
@@ -93,12 +93,23 @@ func TestNoDocMentionsRemovedCommands(t *testing.T) {
 
 func TestLifecycleDocsMatchCLI(t *testing.T) {
 	const profiles = "pi/.pi/agent/extensions/interactive-subagents/agents/"
+	s, h := fixture(t)
+	r, e := s.load(h)
+	must(t, e)
+	docs := map[string]string{"generated captain briefing": captainOrders(r)}
 	for _, file := range []string{skillPath, profiles + "mission-captain.md", profiles + "mission-commander.md", "go/mission/README.md"} {
-		doc := readRepoFile(t, file)
+		docs[file] = readRepoFile(t, file)
+	}
+	helpFlags := docFlags(help + "\n" + busHelp)
+	for name, doc := range docs {
 		for _, line := range docCommandLines(doc) {
-			line = strings.TrimSpace(strings.SplitN(line, "|", 2)[0])
 			m := commandPattern.FindStringSubmatchIndex(line)
 			if m == nil {
+				if flags := docFlags(line); len(flags) == 1 && line == flags[0] && !slices.Contains(helpFlags, line) {
+					if _, e := platform.ParseArgs([]string{line + "=true"}); e != nil {
+						t.Errorf("%s: invalid option %s: %v", name, line, e)
+					}
+				}
 				continue
 			}
 			verb := line[m[2]:m[3]]
@@ -106,17 +117,43 @@ func TestLifecycleDocsMatchCLI(t *testing.T) {
 				continue // Checked by TestBusDocsMatchCLI.
 			}
 			if verb != "help" && verb != "holo" && !regexp.MustCompile(`(?m)^  mission `+verb+`\b`).MatchString(help) {
-				t.Errorf("%s: command %s not in help (%s)", file, verb, line)
+				t.Errorf("%s: command %s not in help (%s)", name, verb, line)
 			}
-			if _, e := platform.ParseArgs(append([]string{verb}, strings.Fields(line[m[3]:])...)); e != nil && strings.Contains(e.Error(), "unknown option") {
-				t.Errorf("%s: %v (%s)", file, e, line)
+			for _, flag := range docFlags(line) {
+				if _, e := platform.ParseArgs([]string{verb, flag + "=true"}); e != nil {
+					t.Errorf("%s: invalid option %s for %s: %v", name, flag, verb, e)
+				}
+			}
+		}
+		code := strings.Join(docCommandLines(doc), "\n")
+		for _, match := range regexp.MustCompile(`(?:--as[ =]|MISSION_ACTOR=)([a-z][a-z0-9-]+)`).FindAllStringSubmatch(code, -1) {
+			if _, e := mission.RoleOf(match[1]); e != nil {
+				t.Errorf("%s: invalid acting role: %v", name, e)
 			}
 		}
 	}
-	skill := readRepoFile(t, skillPath)
-	for _, label := range []string{"harness", "model", "attempts", "sorties", "update_every", "captain_harness", "captain_model", "agent", "output"} {
-		if !strings.Contains(skill, "| `"+label+"` |") {
-			t.Errorf("skill does not explain %s", label)
+	skill := docs[skillPath]
+	_, labelRows, ok := strings.Cut(markdownSection(t, skill, "## Harnesses and labels"), "| Definition key |")
+	if !ok {
+		t.Fatal("skill has no label table")
+	}
+	var labels []string
+	for _, row := range regexp.MustCompile("(?m)^\\| `([a-z_]+)` ").FindAllStringSubmatch(labelRows, -1) {
+		labels = append(labels, row[1])
+	}
+	slices.Sort(labels)
+	wantLabels := []string{"agent", "attempts", "captain_harness", "captain_model", "harness", "model", "output", "sorties", "update_every"}
+	if !slices.Equal(labels, wantLabels) {
+		t.Errorf("skill labels %v, want %v", labels, wantLabels)
+	}
+	ranks := markdownSection(t, skill, "## Ranks")
+	rows := regexp.MustCompile("(?m)^\\| `[a-z]+` \\|").FindAllString(ranks, -1)
+	if len(rows) != len(mission.Permissions) {
+		t.Errorf("permissions table has %d rows, want %d", len(rows), len(mission.Permissions))
+	}
+	for _, match := range regexp.MustCompile("`([a-z]+-<slug>(?:-<n>)?)`").FindAllStringSubmatch(ranks, -1) {
+		if _, e := mission.RoleOf(strings.NewReplacer("<slug>", "sample", "<n>", "1").Replace(match[1])); e != nil {
+			t.Errorf("skill has an invalid profile: %v", e)
 		}
 	}
 	for action, roles := range mission.Permissions {
@@ -134,8 +171,7 @@ func TestLifecycleDocsMatchCLI(t *testing.T) {
 func TestRepoDoesNotCallRemovedMissionCommands(t *testing.T) {
 	verbs := strings.Join(removedCommands, "|")
 	patterns := []string{
-		`(^|[[:space:]$(\x60"'])mission[[:space:]]+((--json|--as[[:space:]]+[^[:space:]]+)[[:space:]]+)*(plan|deploy|launch)([[:space:]]+(--|\$|[%<{A-Z])|[\x60"']|$)`,
-		`(^|[[:space:]$(\x60"'])mission[[:space:]]+(ready|show|ui|create|review)([[:space:]]+(--|\$|[%<{A-Z])|[\x60"']|$)`,
+		`(^|[[:space:]$(\x60"'])mission[[:space:]]+((--json|--as[[:space:]]+[^[:space:]]+)[[:space:]]+)*(` + verbs + `)([[:space:]]+(--|\$|[%<{A-Z])|[\x60"']|$)`,
 		`[\x60"']mission[\x60"'][[:space:]]*,[[:space:]]*[\x60"'](` + verbs + `)[\x60"']`,
 		`(this\.call|missionCLI|callMission)\(\[["'](` + verbs + `)["']`,
 		`--launch-id`,

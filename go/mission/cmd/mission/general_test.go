@@ -371,7 +371,7 @@ func TestRemovedCommands(t *testing.T) {
 		}
 	}
 	for _, flag := range []string{"ack", "release", "launch-id", "mux"} {
-		env := runCLI(t, "--json", "attach", "--"+flag, "old", "--vault", s.Repo.VaultPath())
+		env := runCLI(t, "--json", "attach", "--as", "captain-test", "--"+flag, "old", "--vault", s.Repo.VaultPath())
 		if env.OK || !strings.Contains(env.Error.Message, "unknown option --"+flag) {
 			t.Errorf("accepted the removed flag --%s: %+v", flag, env)
 		}
@@ -410,6 +410,4 @@ func TestDemoRecordsLoad(t *testing.T) {
 	if !strings.Contains(text, "Crew") || strings.Index(text, "mission list") > strings.Index(text, "Crew") || strings.Contains(text, "mission ui") {
 		t.Fatal(text)
 	}
-	TestHelpListsTheBoardCommands(t)
-	TestNoDocMentionsRemovedCommands(t)
 }

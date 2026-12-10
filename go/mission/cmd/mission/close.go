@@ -43,7 +43,7 @@ func (s *App) close(h, note string, force bool) (closedView, error) {
 		}
 		open := unfinishedSteps(*r)
 		if !force && (r.State.Active != "" || len(open) > 0) {
-			return mission.Problem("unfinished", "%s still has open work: %s. Retire it anyway with:\n  mission close %s --force --note %q", r.Handle, openWork(r.State.Active, open), h, platform.Fallback(strings.TrimSpace(note), "worktree retired by /cleanup"))
+			return mission.Problem("unfinished", "%s still has open work: %s. The general can cancel it with:\n  mission cancel %s --note %q", r.Handle, openWork(r.State.Active, open), h, platform.Fallback(strings.TrimSpace(note), "worktree retired by /cleanup"))
 		}
 		r.State.Status = closedStatus
 		r.State.ClosedAt = mission.Now()

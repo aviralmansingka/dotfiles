@@ -20,6 +20,11 @@ check evidence, and transcript snapshots. Run heartbeats live in the bus store
 
 ## Commands
 
+The human is the general. Cody is the commander and may define or edit missions
+and retry steps, but not start, stop, resume, reopen, accept, or cancel. An
+agent profile is never the general. `--as` and `MISSION_ACTOR` select a rank by
+convention; they do not authenticate a human. See the skill for the full rank table.
+
 A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 
 - `mission steps [REPO[/SLUG]] [--state S]` lists every step with its state,
@@ -29,7 +34,12 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 - `mission define REPO/SLUG --file brief.md` makes the mission or edits unmerged
   steps, checks, and checkpoints. Merged and running steps are frozen;
   a hand edit to mission.md is refused as `brief_changed`.
-- `mission run STEP [--harness claude|pi] [--model M] [--headless] [--fresh]` claims
+- `mission start REPO/SLUG` creates the captain's briefing and starts sortie 1.
+  Inside Rex it seats one captain tab in the existing repository session. Outside
+  Rex it starts headless. The captain dispatches troopers through the CLI.
+- `mission stop REPO/SLUG [--note TEXT]` stops the crew without releasing claims.
+  `mission resume REPO/SLUG` resumes the same sortie, using the recorded sessions.
+- `mission run STEP [--harness H] [--model M] [--headless] [--fresh]` claims
   the step, writes `brief.md`, starts the harness with the briefing (in a minimized
   float in the captain's tab inside rex); without `--harness` the step's labels
   name the harness and model, heartbeats while it lives, and resumes the same harness's
@@ -45,7 +55,9 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 - `mission retry STEP --note TEXT` starts a fresh attempt from the step's base.
   It refuses a live claim or an exhausted attempt budget. `mission reopen REPO/SLUG`
   starts a new sortie for a failed or canceled mission.
-- `mission cancel REPO/SLUG --note TEXT` retires a mission.
+- `mission reopen REPO/SLUG --from scratch` starts a fresh sortie from the
+  recorded base, in the same worktree. `mission cancel REPO/SLUG --note TEXT`
+  cancels a mission without deleting its history.
 - `mission accept REPO/SLUG [C02] --note TEXT` accepts a checkpoint and
   squash-merges its checked step. Omit the id only when one waits. It never reruns checks.
 - `mission open STEP [RUN]` focuses the run's live rex block, opens a window with
@@ -53,6 +65,23 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
   command for another machine.
 - `mission attach REPO/SLUG --harness H --session-id ID` registers a session
   started outside `run`.
+- `mission progress REPO/SLUG --status working --summary TEXT --event-id ID`
+  records progress; `mission heartbeat REPO/SLUG` updates liveness for `$MISSION_RUN`.
+
+Attempts are step tries (default three per step). Sorties are mission tries
+(default three per mission). The CLI starts another sortie after the last step
+attempt fails if budget remains. The general can reopen a failed or canceled
+mission with fresh budgets. Implementation steps work on `mission/<slug>-SNN`
+and squash-merge onto the mission branch; scratch reopen cuts
+`mission/<slug>-sortie-N`. A pending checkpoint holds the merge until acceptance.
+On success the captain opens the mission PR; deterministic opening is #699.
+
+The captain's 30-second watcher only alerts about local stale or quiet troopers.
+Stale means no heartbeat for two minutes; quiet means no progress for three times
+`update_every` despite a live heartbeat. The alert is on the Holotable step
+thread and includes an inspection command. It never tags the commander, changes
+the ledger, or takes recovery action, even on the last attempt. Nothing watches
+the captain (#700).
 
 A claim never expires: it is live while its run heartbeats (or its pid lives on
 this host), stale once the beats stop, unknown when it never beat, and released
@@ -62,13 +91,14 @@ gets `claim_lost`.
 
 ## Harnesses
 
-`cmd/mission/harness.go` holds one table entry per harness: its name, its
-binary, an interactive and a headless start template, a resume template, and an
-optional transcript path. Templates use `{brief_text}`, `{brief_file}`,
-`{session}`, and `{message}`. Add a harness by adding one entry; leave `Resume`
-empty for a harness that cannot resume, and it always gets fresh runs. A
-`PresetSession` template makes `run` choose the session before the harness
-starts and record it as the run's `session_id`: `claude` gets a UUID for
+Pi can run every crew rank. Claude can only run troopers. Step labels `harness`
+and `model` select a trooper; mission labels `captain_harness` (Pi only) and
+`captain_model` select the captain. `attempts` can be set per mission or step;
+`sorties` and `update_every` (default `5m`) are mission labels. Step fields
+`agent` and `output` are deprecated and still load in old records.
+
+The CLI chooses the session before the harness starts and records it as the
+run's `session_id`: `claude` gets a UUID for
 `--session-id`; `pi` gets a session file path,
 `~/.pi/agent/sessions/--<cwd>--/<uuid>.jsonl`, because pi cannot take a chosen
 id but `pi --session PATH` starts a new session in a missing file and resumes an
@@ -99,8 +129,10 @@ revision, new revision, and run count. `mission define` replays an interrupted
 edit before it applies a new one.
 
 Run `bash scripts/test-missions.sh` from the repository root for Go tests, vet,
-and the Pi adapter contract tests using a real CLI and isolated Git worktrees.
-No model request or live multiplexer process is required.
+and the Pi adapter contract tests using an isolated CLI and temporary Git
+worktrees. No model request or live multiplexer process is required.
+`mission demo --vault ./demo-vault` seeds simulated records in an empty vault.
+`mission holotable --demo` uses a separate chat demo store.
 
 ## Chat bus
 
@@ -109,7 +141,7 @@ own SQLite store, `$MISSION_BUS` or `~/.local/state/mission/bus.db`, never the
 vault. Each command prints one JSON envelope with `data.next` (`tail` streams).
 
 ```sh
-mission whoami | actors                    # identity: $USER/PROFILE via --as or $MISSION_ACTOR
+mission whoami | actors                    # acting identity (--as PROFILE) and visible actors
 mission channels [prefix] | channels create PATH [--private]
 mission post CHANNEL|ID TEXT [--file F] [--label k=v]... [--idempotency-key K]
 mission reply ID TEXT [--file F] [--label k=v]... [--idempotency-key K]

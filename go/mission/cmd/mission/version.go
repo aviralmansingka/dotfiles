@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"os/exec"
 	"runtime/debug"
 	"strings"
+	"time"
 )
 
 const versionUnknown = "unknown"
@@ -45,6 +48,35 @@ func stampLine(ld buildStamp, info *debug.BuildInfo, ok bool) string {
 		at = versionUnknown
 	}
 	return fmt.Sprintf("mission %s rev %s time %s", version, revision, at)
+}
+
+var rexVersionArgs = []string{"--version"}
+
+var rexVersionRead = rexVersion
+
+const rexVersionTimeout = 2 * time.Second
+
+func rexVersion() string {
+	ctx, cancel := context.WithTimeout(context.Background(), rexVersionTimeout)
+	defer cancel()
+	out, e := exec.CommandContext(ctx, "rex", rexVersionArgs...).CombinedOutput()
+	if e != nil {
+		return versionUnknown
+	}
+	return firstLine(string(out))
+}
+
+func firstLine(out string) string {
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			l = strings.TrimSpace(strings.TrimPrefix(l, "rex"))
+			if l == "" {
+				return versionUnknown
+			}
+			return l
+		}
+	}
+	return versionUnknown
 }
 
 func versionSummary(rex string) string {

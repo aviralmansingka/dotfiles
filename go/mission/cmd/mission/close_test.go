@@ -54,7 +54,7 @@ func TestCloseRefusesUnfinishedWork(t *testing.T) {
 	s, h := fixture(t)
 	_, e := s.close(h, "", false)
 	wantCode(t, e, "unfinished")
-	for _, want := range []string{"S01", "S02", "--force"} {
+	for _, want := range []string{"S01", "S02", "mission cancel " + h + " --note"} {
 		if !strings.Contains(e.Error(), want) {
 			t.Fatalf("refusal should name %q: %s", want, e.Error())
 		}
@@ -115,10 +115,6 @@ func TestClosedMissionRefusesWork(t *testing.T) {
 		t.Fatalf("refusal should point at a new mission: %s", e.Error())
 	}
 	_, e = s.workspace(h, "", "main", t.TempDir())
-	wantCode(t, e, "closed")
-	_, e = s.launch(h, "", "")
-	wantCode(t, e, "closed")
-	_, e = s.releaseLaunch(h, "launch-1")
 	wantCode(t, e, "closed")
 	_, e = s.retryStep(h, "S01", "general", "try again")
 	wantCode(t, e, "closed")

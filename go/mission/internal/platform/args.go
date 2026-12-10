@@ -15,8 +15,6 @@ func ParseArgs(argv []string) (Args, error) {
 	a := Args{Flags: map[string][]string{}}
 	booleans := map[string]bool{"json": true, "stdin": true, "color": true, "no-color": true, "help": true}
 	booleans["quiescent"] = true
-	booleans["release"] = true
-	booleans["ack"] = true
 	booleans["force"] = true
 	booleans["list"] = true
 	booleans["take"] = true
@@ -37,7 +35,7 @@ func ParseArgs(argv []string) (Args, error) {
 	for _, k := range []string{"instructions", "acceptance", "checks", "output"} {
 		values[k] = true
 	}
-	for _, k := range []string{"base", "root", "status", "summary", "next", "blocker", "evidence", "launch-id", "mux"} {
+	for _, k := range []string{"base", "root", "status", "summary", "next", "blocker", "evidence"} {
 		values[k] = true
 	}
 	for i := 0; i < len(argv); i++ {

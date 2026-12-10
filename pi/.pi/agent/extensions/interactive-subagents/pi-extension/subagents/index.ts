@@ -78,7 +78,6 @@ import {
   parseAgentDefinition,
 } from "./agent-definitions.mjs";
 import { encodeSubagentInitialPrompt } from "./initial-prompt.ts";
-import { missionLaunchConfig } from "./mission-launch.mjs";
 import {
   configuredMcpServerNames,
   isMcpAdapterEnabled,
@@ -1018,11 +1017,6 @@ function applySandboxToParts(
 ): void {
   parts.push(...baselineSubagentExtensionArgs(getAgentConfigDir()));
   parts.push(...agentIsolationArgs(loadout.agent));
-  if (loadout.missionEnv) {
-    parts.push("-e", shellEscape(join(SUBAGENTS_DIR, "../../../missions/index.ts")));
-    parts.push("--skill", shellEscape(join(SUBAGENTS_DIR, "../../../../../../../agents/.agents/skills/missions/SKILL.md")));
-  }
-
   if (loadout.model) {
     const model = loadout.thinking ? `${loadout.model}:${loadout.thinking}` : loadout.model;
     parts.push("--model", shellEscape(model));
@@ -1519,17 +1513,12 @@ async function launchSubagentOnSurface(
     autoExit: agentDefs?.autoExit ?? false,
     cwd: effectiveCwd ?? null,
     agentDir: resolvedAgentDir,
-    missionEnv: missionLaunchConfig(params),
   };
   writeSubagentLoadout(subagentSessionFile, loadout);
 
   applySandboxToParts(parts, loadout, { artifactDir, name: params.name });
 
   const envParts: string[] = [];
-  for (const [key, value] of Object.entries(loadout.missionEnv ?? {})) {
-    envParts.push(`${key}=${shellEscape(value)}`);
-  }
-
   if (resolvedAgentDir) {
     envParts.push(`PI_CODING_AGENT_DIR=${shellEscape(resolvedAgentDir)}`);
   }
@@ -2585,7 +2574,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         }
 
         if (loadout.missionEnv) {
-          const err = "Resume this durable mission in its existing worktree through Rex/Sidekick, using the same Pi session file and the MISSION_* paths saved in its .loadout.json. Then /mission attach to recover its attempt. Automatic disposable subagent resume is refused.";
+          const err = "This session belongs to a durable mission. Inspect its recorded run with mission open STEP; the general uses mission resume REPO/SLUG if it is stopped. Disposable subagent resume is refused.";
           return { content: [{ type: "text" as const, text: err }], details: { error: err } };
         }
 

@@ -61,7 +61,7 @@ func driverLines(r mission.Record) []string {
 		return append(lines, "The next command: "+*cmd)
 	}
 	if a == nil && r.State.Pending == "" && r.State.Status != closedStatus {
-		lines = append(lines, "Inspect status and answer the human's status and admin prompts here. Start another step only with mission action=next after reviews are decided. Do not modify code while no step is active.")
+		lines = append(lines, "Inspect the board with mission steps. The captain runs eligible steps; do not modify code while no step is active.")
 	}
 	return lines
 }

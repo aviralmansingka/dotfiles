@@ -127,14 +127,4 @@ func TestTheCoreBindsAndRefusesByTheCatalogMachine(t *testing.T) {
 	if a := r.State.Attempts[0]; a.ID != c.Attempt.ID || a.Machine != "other-host" {
 		t.Fatalf("attempt machine = %q, want other-host", a.Machine)
 	}
-	second, h2 := fixture(t)
-	second.Catalog = fakeCatalog{machine: "other-host"}
-	_, e = second.mutate(h2, func(r *mission.Record) error {
-		r.State.Runtime = &mission.RuntimeBinding{Machine: "third-host", Cwd: "/checkouts/mission-third", Branch: "mission/third"}
-		return nil
-	})
-	must(t, e)
-	if _, e := second.launch(h2, "", ""); e != nil {
-		wantCode(t, e, "wrong_machine")
-	}
 }

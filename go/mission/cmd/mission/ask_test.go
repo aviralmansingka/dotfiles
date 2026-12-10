@@ -169,11 +169,12 @@ func TestPendingAskCountShowsOnEveryRow(t *testing.T) {
 
 func TestCaptainBriefNamesTheAskChannel(t *testing.T) {
 	s, h, _ := piFixture(t)
-	p, e := s.plan(h, "rex", "")
+	r, e := s.load(h)
 	must(t, e)
-	for _, want := range []string{"mission ask " + h, "<full briefing>", "a briefing, not a one-line question", "it is the record", "ask_user_question", "never treat an unanswered menu as sent", "then stop"} {
-		if !strings.Contains(p.CaptainBrief, want) {
-			t.Fatalf("the captain brief does not say %q:\n%s", want, p.CaptainBrief)
+	brief := captainOrders(r)
+	for _, want := range []string{"mission ask " + h, "<full briefing>", "what you tried, and the decision you need", "it is the record", "ask_user_question", "never treat an unanswered menu as sent", "Then stop"} {
+		if !strings.Contains(brief, want) {
+			t.Fatalf("the captain brief does not say %q:\n%s", want, brief)
 		}
 	}
 	held := false

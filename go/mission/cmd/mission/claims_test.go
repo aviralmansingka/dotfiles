@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"mission.local/prototype/internal/domain/mission"
 )
 
 func TestConcurrentClaimHasOneWinner(t *testing.T) {
@@ -68,42 +70,20 @@ func TestPiAttachmentIsIdempotentAndRejectsOtherOwners(t *testing.T) {
 	}
 }
 
-func TestLaunchReservationHasSingleWinnerAndPersists(t *testing.T) {
+func TestLegacyLaunchFieldsRemainHistoryWithoutGatingAttach(t *testing.T) {
 	s, h, p := piFixture(t)
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	wins := 0
-	for range 8 {
-		wg.Go(func() {
-			r, e := s.launch(h, "", "")
-			if e != nil {
-				t.Error(e)
-				return
-			}
-			if r["acquired"].(bool) {
-				mu.Lock()
-				wins++
-				mu.Unlock()
-			}
-		})
-	}
-	wg.Wait()
-	if wins != 1 {
-		t.Fatalf("%d launches", wins)
-	}
+	_, e := s.update(h, func(r *mission.Record) error {
+		r.State.Runtime.LaunchID, r.State.Runtime.LaunchAck = "launch-old", "ack-old"
+		return nil
+	})
+	must(t, e)
+	_, e = s.attach(h, p)
+	must(t, e)
 	r, e := s.load(h)
 	must(t, e)
-	_, e = s.attach(h, p)
-	wantCode(t, e, "launch_pending")
-	p.LaunchID = r.State.Runtime.LaunchID
-	_, e = s.launch(h, p.SessionFile, p.LaunchID)
-	must(t, e)
-	_, e = s.attach(h, p)
-	must(t, e)
-	again, e := s.launch(h, "", "")
-	must(t, e)
-	if again["acquired"].(bool) {
-		t.Fatal("reserved duplicate launch")
+	b := r.State.Runtime
+	if b.LaunchID != "launch-old" || b.LaunchAck != "ack-old" || b.SessionID != p.SessionID {
+		t.Fatalf("lost history or session ownership: %+v", b)
 	}
 }
 
