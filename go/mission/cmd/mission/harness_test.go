@@ -263,9 +263,9 @@ func TestRunInARexShellWithoutRexSessionFindsTheSessionFromTheBlock(t *testing.T
 	s, h := fixture(t)
 	v, e := s.runHarness(h, harnessRun{Harness: "pi", Agent: "scout"})
 	must(t, e)
-	args := f.argsFor("session.new_window")
-	if len(args) != 1 || args[0]["session_id"] != "session:dotfiles" {
-		t.Fatalf("new_window must open in the session holding REX_BLOCK: %+v", args)
+	args := f.argsFor("session.new_layer")
+	if len(args) != 1 || args[0]["session_id"] != "session:dotfiles" || args[0]["window_id"] != f.windowID("dotfiles", "shell") {
+		t.Fatalf("new_layer must float in the window holding REX_BLOCK: %+v", args)
 	}
 	if a := runOf(t, s, h, v.(mission.Claim).Attempt.ID); a.Seat == nil || a.Seat.Session != "session:dotfiles" {
 		t.Fatalf("the seat records the resolved session: %+v", a.Seat)
@@ -276,14 +276,19 @@ func TestRunInRexOpensAWindowInTheWorktree(t *testing.T) {
 	fakeHarnesses(t)
 	f := fakeRex(t)
 	f.sessions = append(f.sessions, "army")
+	f.windows["army"] = []string{"captain"}
 	t.Setenv("REX_SESSION", "army")
+	t.Setenv("REX_BLOCK", f.rootBlock("army", "captain"))
 	s, h := fixture(t)
 	v, e := s.runHarness(h, harnessRun{Harness: "claude", Agent: "scout"})
 	must(t, e)
 	c := v.(mission.Claim)
-	args := f.argsFor("session.new_window")
-	if len(args) != 1 || args[0]["session_id"] != "session:army" || args[0]["window_label"] != "test-mission S01 scout" {
-		t.Fatalf("new_window: %+v", args)
+	args := f.argsFor("session.new_layer")
+	if len(args) != 1 || args[0]["session_id"] != "session:army" || args[0]["window_id"] != f.windowID("army", "captain") || text(args[0]["layout"].(map[string]any)["block"].(map[string]any)["label"]) != "test-mission S01 scout" {
+		t.Fatalf("new_layer: %+v", args)
+	}
+	if states := f.argsFor("session.set_layer_state"); len(states) != 1 || states[0]["state"] != "minimized" {
+		t.Fatalf("the float starts minimized: %+v", states)
 	}
 	opts := args[0]["layout"].(map[string]any)["block"].(map[string]any)["options"].(map[string]any)
 	line := opts["command"].([]any)[3].(string)

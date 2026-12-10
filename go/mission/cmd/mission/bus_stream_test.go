@@ -20,7 +20,13 @@ const helperArgv = "MISSION_TEST_HELPER_ARGV"
 const cliMode = "MISSION_TEST_AS_CLI"
 
 func TestMain(m *testing.M) {
+	if os.Getenv(fakeRexMode) == "1" {
+		os.Exit(fakeRexClient(os.Args[1:]))
+	}
 	if os.Getenv(cliMode) == "1" {
+		if d, err := time.ParseDuration(os.Getenv(testBeat)); err == nil {
+			beatInterval = d
+		}
 		os.Exit(execute(os.Args[1:]))
 	}
 	if raw := os.Getenv(helperArgv); raw != "" {
