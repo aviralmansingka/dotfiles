@@ -24,6 +24,8 @@ type captainView struct {
 	Brief       string        `json:"brief"`
 	Seat        *mission.Seat `json:"seat,omitempty"`
 	Headless    bool          `json:"headless,omitempty"`
+	Action      string        `json:"action,omitempty"`
+	Command     string        `json:"command,omitempty"`
 	Runs        []resumedRun  `json:"runs,omitempty"`
 }
 
@@ -121,8 +123,12 @@ func (s *App) resume(h, actor string) (captainView, error) {
 	if e != nil {
 		return v, e
 	}
+	anchor := v.Seat
+	if v.Action == "remote" {
+		anchor = nil
+	}
 	for _, a := range paused {
-		run, e := s.restartRun(h, a, v.Seat)
+		run, e := s.restartRun(h, a, anchor)
 		if e != nil {
 			return v, e
 		}
@@ -263,6 +269,11 @@ func (s *App) seatCaptain(h string, resume bool) (captainView, error) {
 		return captainView{}, mission.Problem("invalid_state", "%s has no sortie to seat a captain in", h)
 	}
 	so := r.State.Sorties[n-1]
+	args := []string{"captain", h, "--sortie", strconv.Itoa(n)}
+	if resume && so.Session != "" && so.Machine != "" && so.Machine != s.Catalog.Machine() {
+		line := captainLine(r, s.Repo.VaultPath(), "mission", append(args, "--resume"))
+		return captainView{Handle: h, Status: r.State.Status, Sortie: n, Captain: captainName(r), SessionFile: so.Session, Seat: so.Seat, Action: "remote", Command: fmt.Sprintf("ssh %s %s", so.Machine, strings.TrimPrefix(line, "exec "))}, nil
+	}
 	cwd, e := s.captainCwd(r)
 	if e != nil {
 		return captainView{}, e
@@ -289,7 +300,7 @@ func (s *App) seatCaptain(h string, resume bool) (captainView, error) {
 	if anchor != nil && anchor.Mux != "rex" {
 		anchor = nil
 	}
-	v := captainView{Handle: h, Status: r.State.Status, Sortie: n, Captain: captainName(r), SessionFile: session, Brief: brief, Headless: anchor == nil}
+	v := captainView{Handle: h, Status: r.State.Status, Sortie: n, Captain: captainName(r), SessionFile: session, Brief: brief, Headless: anchor == nil, Action: "started"}
 	if r, e = s.update(h, func(r *mission.Record) error {
 		so := &r.State.Sorties[n-1]
 		so.Captain, so.Session, so.Machine, so.Seat = captainName(*r), session, s.Catalog.Machine(), nil
@@ -297,7 +308,6 @@ func (s *App) seatCaptain(h string, resume bool) (captainView, error) {
 	}); e != nil {
 		return v, e
 	}
-	args := []string{"captain", h, "--sortie", strconv.Itoa(n)}
 	if resume {
 		args = append(args, "--resume")
 	}
@@ -326,16 +336,12 @@ func (s *App) captainTab(r mission.Record, anchor *mission.Seat, cwd string, arg
 	if e != nil {
 		return mission.Seat{}, e
 	}
-	parts := []string{"exec", "env", shellQuote("MISSION_ACTOR=" + captainName(r)), shellQuote("MISSION_VAULT=" + s.Repo.VaultPath()), shellQuote(exe)}
-	for _, a := range args {
-		parts = append(parts, shellQuote(a))
-	}
 	label := "captain " + r.Mission.Slug
 	v, e := rexAPI("session.new_window", map[string]any{
 		"session_id":   session,
 		"window_label": label,
 		"layout": map[string]any{"block": map[string]any{"flavor": terminalFlavor, "label": label,
-			"options": map[string]any{"command": []any{loginShell(), "-l", "-c", strings.Join(parts, " ")}, "cwd": cwd, "shell": filepath.Base(loginShell())}}},
+			"options": map[string]any{"command": []any{loginShell(), "-l", "-c", captainLine(r, s.Repo.VaultPath(), exe, args)}, "cwd": cwd, "shell": filepath.Base(loginShell())}}},
 	})
 	if e != nil {
 		return mission.Seat{}, rexProblem("session.new_window", e)
@@ -345,6 +351,14 @@ func (s *App) captainTab(r mission.Record, anchor *mission.Seat, cwd string, arg
 		return seat, mission.Problem("rex_error", "rex opened the %s tab without returning its window and block", label)
 	}
 	return seat, nil
+}
+
+func captainLine(r mission.Record, vault, exe string, args []string) string {
+	parts := []string{"exec", "env", shellQuote("MISSION_ACTOR=" + captainName(r)), shellQuote("MISSION_VAULT=" + vault), shellQuote(exe)}
+	for _, a := range args {
+		parts = append(parts, shellQuote(a))
+	}
+	return strings.Join(parts, " ")
 }
 
 func (s *App) detach(r mission.Record, logPath string, env []string, args ...string) error {
