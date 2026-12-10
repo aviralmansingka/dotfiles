@@ -160,9 +160,7 @@ session `run` presets (claude, pi), and the transcript path.
 | Harness | Start | Headless | Resume |
 | --- | --- | --- | --- |
 | claude | `claude --session-id ID "BRIEF"` | `claude -p --session-id ID "BRIEF"` | `claude --resume ID "MSG"` |
-| codex | `codex "BRIEF"` | `codex exec "BRIEF"` | `codex resume ID "MSG"` |
 | pi | `pi --session FILE @brief.md` | `pi -p --session FILE @brief.md` | `pi --session FILE "MSG"` |
-| agy | `agy "BRIEF"` | `agy -p "BRIEF"` | `agy --conversation ID "MSG"` |
 
 Add a harness with one entry in that table. A harness without a resume leaves
 `Resume` empty and always gets fresh runs.
@@ -176,7 +174,7 @@ and `session_file`, so a pi run that was Ctrl-C'd or crashed resumes on the next
 session started outside `run` registers the same way:
 
 ```sh
-mission attach REPO/SLUG --harness codex --session-id ID [--session-file PATH] [--pid PID]
+mission attach REPO/SLUG --harness claude --session-id ID [--session-file PATH] [--pid PID]
 ```
 
 Inside a run, `$MISSION_RUN` names the run, so attach records the session on it;

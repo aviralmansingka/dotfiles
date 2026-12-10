@@ -150,11 +150,15 @@ func stubCrew(t *testing.T) *crew {
 	t.Cleanup(func() {
 		srv.Close()
 		for _, p := range c.pids() {
-			_ = syscall.Kill(p, syscall.SIGKILL)
+			if owned(p, bin, exe) {
+				_ = syscall.Kill(p, syscall.SIGKILL)
+			}
 		}
 		c.mu.Lock()
 		for _, cmd := range children {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			if owned(cmd.Process.Pid, bin, exe) {
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			}
 		}
 		c.mu.Unlock()
 		time.Sleep(100 * time.Millisecond)
@@ -282,6 +286,23 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 }
 
 func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
+
+func owned(pid int, marks ...string) bool {
+	out, e := exec.Command("ps", "-o", "command=", "-p", strconv.Itoa(pid)).Output()
+	command := strings.TrimSpace(string(out))
+	if e != nil || command == "" {
+		return false
+	}
+	if command == "sleep 30" {
+		return true
+	}
+	for _, m := range marks {
+		if strings.Contains(command, m) {
+			return true
+		}
+	}
+	return false
+}
 
 func crewMission(t *testing.T) (*App, string) {
 	t.Helper()

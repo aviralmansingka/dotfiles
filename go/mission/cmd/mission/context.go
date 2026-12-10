@@ -91,14 +91,14 @@ func (s *App) emitClaim(r mission.Record, a mission.Attempt) (mission.Claim, err
 		return mission.Claim{}, e
 	}
 	artifact := filepath.Join(d, filepath.FromSlash(a.Artifact))
-	return mission.Claim{
-		Handle: r.Handle, Step: st, Attempt: a,
-		Context: text, Driver: driverLines(r),
-		Environment: map[string]string{
-			"MISSION_VAULT": s.Repo.VaultPath(), "MISSION_HANDLE": r.Handle, "MISSION_RUN": listed.ID, "MISSION_ATTEMPT": listed.ID,
-			"MISSION_ARTIFACT": artifact, "MISSION_BRIEF": brief, "MISSION_STEP": a.Step,
-		},
-	}, nil
+	env := map[string]string{
+		"MISSION_VAULT": s.Repo.VaultPath(), "MISSION_HANDLE": r.Handle, "MISSION_RUN": listed.ID, "MISSION_ATTEMPT": listed.ID,
+		"MISSION_ARTIFACT": artifact, "MISSION_BRIEF": brief, "MISSION_STEP": a.Step,
+	}
+	if role, e := mission.RoleOf(a.Agent); e == nil && role != mission.RoleGeneral && role != mission.RoleCommander {
+		env["MISSION_ACTOR"] = a.Agent
+	}
+	return mission.Claim{Handle: r.Handle, Step: st, Attempt: a, Context: text, Driver: driverLines(r), Environment: env}, nil
 }
 
 func (s *App) previousRuns(r mission.Record, current mission.Attempt) string {
@@ -191,6 +191,11 @@ func (s *App) resumeMessage(r mission.Record, current, prev mission.Attempt) str
 	d, _ := s.Repo.Dir(r.Handle)
 	b.WriteString(finishBlock(r.Handle, current.Step, filepath.Join(d, filepath.FromSlash(current.Artifact))))
 	return b.String()
+}
+
+func (s *App) stoppedRunMessage(r mission.Record, a mission.Attempt) string {
+	d, _ := s.Repo.Dir(r.Handle)
+	return fmt.Sprintf("The general stopped %s and has resumed it. Continue run %s on %s where you left off; the full brief is at $MISSION_BRIEF.\n", r.Handle, a.ID, a.Step) + finishBlock(r.Handle, a.Step, filepath.Join(d, filepath.FromSlash(a.Artifact)))
 }
 
 func finishBlock(h, step, artifact string) string {

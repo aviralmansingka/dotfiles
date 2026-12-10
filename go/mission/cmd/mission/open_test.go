@@ -147,10 +147,10 @@ func TestOpenPrintsTheCommandForAnotherMachine(t *testing.T) {
 func TestOpenOutsideRexPrintsTheResumeCommand(t *testing.T) {
 	fakeHarnesses(t)
 	s, h := fixture(t)
-	endedRun(t, s, h, "codex", "x-1", nil)
+	endedRun(t, s, h, "claude", "x-1", nil)
 	v, e := s.open(h, "S01", "", false)
 	must(t, e)
-	if v.Action != "print" || v.Command != "codex resume x-1" {
+	if v.Action != "print" || v.Command != "claude --resume x-1" {
 		t.Fatalf("outside rex open prints the command: %+v", v)
 	}
 }

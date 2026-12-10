@@ -239,14 +239,22 @@ func TestWriterRequiresLinkedWorktree(t *testing.T) {
 
 func TestFailEndsTheRunAndCannotBeUpgraded(t *testing.T) {
 	s, h := fixture(t)
-	c, e := s.claim(h, "", runSpec{Actor: "worker"})
-	must(t, e)
-	r, e := s.fail(h, "S01", c.Attempt.ID, "Cannot satisfy the request")
-	must(t, e)
-	if r.State.Active != "" || r.State.Steps["S01"].Status != "failed" || r.State.Status != "failed" {
-		t.Fatalf("fail must end the run and fail the step: %+v", r.State)
+	var c mission.Claim
+	var r mission.Record
+	for n := 1; n <= 3; n++ {
+		var e error
+		c, e = s.claim(h, "", runSpec{Actor: "worker"})
+		must(t, e)
+		r, e = s.fail(h, "S01", c.Attempt.ID, "Cannot satisfy the request")
+		must(t, e)
+		if n < 3 && (r.State.Active != "" || r.State.Steps["S01"].Status != "pending" || r.State.Steps["S01"].Attempts != n || r.State.Status != mission.StatusRunning) {
+			t.Fatalf("a failed attempt with attempts left returns the step: %+v", r.State)
+		}
 	}
-	_, e = s.finish(h, c.Attempt.ID, false, "process exited zero")
+	if r.State.Active != "" || r.State.Steps["S01"].Status != "failed" || r.State.Status != "failed" {
+		t.Fatalf("fail on the last attempt must end the run and fail the step: %+v", r.State)
+	}
+	_, e := s.finish(h, c.Attempt.ID, false, "process exited zero")
 	wantCode(t, e, "claim_lost")
 	_, e = s.retry(h)
 	must(t, e)

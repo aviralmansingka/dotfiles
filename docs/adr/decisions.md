@@ -43,7 +43,7 @@ same PR when a decision changes. Each entry says what to preserve under **For ag
   - [Ledger integrity](#ledger-integrity) (6)
   - [Paths, files and secrets](#paths-files-and-secrets) (4)
   - [Worktrees and lifecycle](#worktrees-and-lifecycle) (5)
-  - [Seats, launch and attach](#seats-launch-and-attach) (13)
+  - [Seats, launch and attach](#seats-launch-and-attach) (14)
   - [Roles, briefs and reports](#roles-briefs-and-reports) (8)
   - [Checks and evidence](#checks-and-evidence) (5)
   - [Chat message bus](#chat-message-bus) (8)
@@ -3800,6 +3800,16 @@ Missions run as Rex seats under one captain window. Deploy, launch intents, atta
 **Decision.** One mux session, `army`, holds the commander window and one captain window per mission. A mission owns no session, and a captain's troopers float in the captain's own window. Adapters read the rank names from the plan and never spell them. Rex windows carry no cwd of their own, so the army session's cwd is unused.
 
 **Where.** `go/mission/cmd/mission/plan.go`, `go/mission/cmd/mission/seat_rex.go`
+
+#### Start, stop, resume and reopen through one CLI-owned captain seat
+
+**Context.** The general starts and recovers missions; no daemon and no model decides a restart. A plan/deploy seat needed a launch handshake and its own army session.
+
+**Decision.** `start`, `stop`, `resume` and `reopen` are general-only and go through the domain transition table. Every captain is pi with the captain loadout and `captain_model`, started by the `mission captain` wrapper on a session file chosen up front, with `@captain-brief.md` and no handshake. Inside Rex it gets a `captain <slug>` tab in the general's session (or the previous sortie's); outside Rex it runs headless and detached. `mission run STEP` without `--harness` takes harness and model from the step labels and names the run `trooper-<slug>-<seq>`; inside Rex the trooper is a minimized float in the captain's window, recorded with its block and layer. Attempts count at claim. `stop` marks the active run stopped and keeps its claim and session; each wrapper's tick ends its own harness and never releases a stopped run. `resume` restarts the captain and stopped runs with each harness's resume argv in the same sortie, and prints the command for a run on another machine. The `fail` that spends a step's last attempt moves the mission to retrying and seats the next sortie's captain through the same path; the old captain's wrapper ends when the sortie number changes. A scratch reopen cuts `mission/<slug>-sortie-N` from the recorded base in the same worktree and refuses a dirty tree.
+
+**For agents.** Do not kill a harness from another machine, release a stopped run, or restart a captain anywhere but `seatCaptain`.
+
+**Where.** `go/mission/cmd/mission/sortie.go`, `go/mission/cmd/mission/runner.go`, `go/mission/cmd/mission/attempts.go`, `go/mission/cmd/mission/crew_test.go`
 
 #### Derive bounded, deterministic seat labels
 

@@ -28,7 +28,12 @@ func (s *App) checkpoint(h, id, decision, note, actor string, revision int) (mis
 	return out.Record, e
 }
 
-func (s *App) retry(h string) (mission.Record, error) { return s.reopenStep(h, "") }
+func (s *App) retry(h string) (mission.Record, error) {
+	if r, e := s.load(h); e != nil || r.State.Steps[r.State.Current].Status == "pending" {
+		return r, e
+	}
+	return s.reopenStep(h, "")
+}
 
 type stepDef struct{ Step mission.Step }
 

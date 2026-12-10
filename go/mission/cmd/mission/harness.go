@@ -18,6 +18,7 @@ type harness struct {
 	Headless       []string
 	Resume         []string
 	ResumeHeadless []string
+	Model          []string
 	Transcript     string
 }
 
@@ -28,14 +29,8 @@ var harnesses = []harness{
 		Headless:       []string{"claude", "-p", "--session-id", "{session}", "{brief_text}"},
 		Resume:         []string{"claude", "--resume", "{session}", "{message}"},
 		ResumeHeadless: []string{"claude", "-p", "--resume", "{session}", "{message}"},
+		Model:          []string{"--model", "{model}"},
 		Transcript:     "~/.claude/projects/{cwd_slug}/{session}.jsonl",
-	},
-	{
-		Name: "codex", Binary: "codex",
-		Interactive:    []string{"codex", "{brief_text}"},
-		Headless:       []string{"codex", "exec", "{brief_text}"},
-		Resume:         []string{"codex", "resume", "{session}", "{message}"},
-		ResumeHeadless: []string{"codex", "exec", "resume", "{session}", "{message}"},
 	},
 	{
 		Name: "pi", Binary: "pi", PresetSession: "~/.pi/agent/sessions/--{cwd_dashed}--/{uuid}.jsonl",
@@ -43,14 +38,8 @@ var harnesses = []harness{
 		Headless:       []string{"pi", "-p", "--session", "{session}", "@{brief_file}"},
 		Resume:         []string{"pi", "--session", "{session}", "{message}"},
 		ResumeHeadless: []string{"pi", "-p", "--session", "{session}", "{message}"},
+		Model:          []string{"--model", "{model}"},
 		Transcript:     "{session}",
-	},
-	{
-		Name: "agy", Binary: "agy",
-		Interactive:    []string{"agy", "{brief_text}"},
-		Headless:       []string{"agy", "-p", "{brief_text}"},
-		Resume:         []string{"agy", "--conversation", "{session}", "{message}"},
-		ResumeHeadless: []string{"agy", "-p", "--conversation", "{session}", "{message}"},
 	},
 }
 
@@ -87,6 +76,13 @@ func harnessFromEnv() string {
 }
 
 func (h harness) canResume() bool { return len(h.Resume) > 0 }
+
+func (h harness) withModel(argv []string, model string) []string {
+	if model == "" || len(argv) == 0 {
+		return argv
+	}
+	return append(append([]string{argv[0]}, expand(h.Model, map[string]string{"model": model})...), argv[1:]...)
+}
 
 func expand(template []string, vars map[string]string) []string {
 	out := make([]string, 0, len(template))

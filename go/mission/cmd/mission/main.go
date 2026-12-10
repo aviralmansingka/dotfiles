@@ -21,6 +21,11 @@ General:
   mission define REPO/SLUG --file brief.md  Edit unmerged steps; merged and running steps are frozen
   mission accept REPO/SLUG [C02] --note TEXT
       Accept checked evidence without rerunning checks; omit the id only when one waits
+  mission start REPO/SLUG                 Seat the captain for sortie 1 of a ready mission
+  mission stop REPO/SLUG [--note TEXT]    Stop the crew; claims and session ids are kept
+  mission resume REPO/SLUG                Restart the stopped captain and runs in the same sortie
+  mission reopen REPO/SLUG [--from scratch]
+      Next sortie of a failed or canceled mission with fresh attempts; scratch cuts a new branch
   mission cancel REPO/SLUG --note TEXT     Release claims and cancel; succeeded is unchanged
   mission reopen STEP                     Make a failed step ready again
 
@@ -32,7 +37,8 @@ Crew:
       Run every declared check; required failures keep the claim; advisory: checks never block
   mission fail STEP --note TEXT
   mission open STEP [RUN] [--go]           Focus a run or show its resume command
-  mission run STEP --harness H [--headless] [--fresh] [--take]
+  mission run STEP [--harness H] [--model M] [--headless] [--fresh] [--take]
+      Without --harness the step's labels name the harness and model
   mission run STEP [--agent NAME] -- COMMAND ARGS...
   mission attach REPO/SLUG [STEP] --harness H --session-id ID [--session-file PATH] [--pid PID]
   mission heartbeat [REPO/SLUG]           Beat for $MISSION_RUN
@@ -189,6 +195,14 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 		return nil, createRemoved()
 	case "reopen":
 		return cmdReopen(a, s)
+	case "start":
+		return cmdStart(a, s)
+	case "stop":
+		return cmdStop(a, s)
+	case "resume":
+		return cmdResume(a, s)
+	case "captain":
+		return cmdCaptain(a, s)
 	case "open":
 		return cmdOpen(a, s)
 	case "cancel":

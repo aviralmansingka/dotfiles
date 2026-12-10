@@ -38,6 +38,9 @@ type Sortie struct {
 	Outcome string `yaml:"outcome,omitempty" json:"outcome,omitempty"`
 	How     string `yaml:"began" json:"began"`
 	Branch  string `yaml:"branch" json:"branch"`
+	Machine string `yaml:"machine,omitempty" json:"machine,omitempty"`
+	Session string `yaml:"session_file,omitempty" json:"session_file,omitempty"`
+	Seat    *Seat  `yaml:"seat,omitempty" json:"seat,omitempty"`
 }
 
 type Move struct {

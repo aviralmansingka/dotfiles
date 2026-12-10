@@ -23,13 +23,16 @@ func openApp(t *testing.T, vault string) (*App, error) {
 	return newApp(store, checks.New(), hostCatalog{}, gitworktree.Workspace{}, "mission"), nil
 }
 
-func fixture(t *testing.T) (*App, string) {
+func fixture(t *testing.T, labels ...mission.Labels) (*App, string) {
 	t.Helper()
 	s, e := openApp(t, t.TempDir())
 	must(t, e)
 	_, e = s.addRepo("dotfiles", t.TempDir(), "")
 	must(t, e)
 	m := mission.Mission{Repo: "dotfiles", Slug: "test-mission", Title: "Test mission", Goal: "Preserve execution evidence", Kind: "research", Steps: []mission.Step{{Title: "Inspect", Output: "result.md"}, {Title: "Propose", Output: "proposal.md"}}, Checkpoints: []mission.Checkpoint{{ID: "C01", After: "S01", Kind: "human", Question: "Proceed?"}}}
+	if len(labels) > 0 {
+		m.Labels = labels[0]
+	}
 	r, e := s.create(m)
 	must(t, e)
 	return s, r.Handle

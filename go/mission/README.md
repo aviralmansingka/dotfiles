@@ -29,9 +29,10 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 - `mission define REPO/SLUG --file brief.md` makes the mission or edits unmerged
   steps, checks, and checkpoints. Merged and running steps are frozen;
   a hand edit to mission.md is refused as `brief_changed`.
-- `mission run STEP --harness claude|codex|pi|agy [--headless] [--fresh]` claims
-  the step, writes `brief.md`, starts the harness with the briefing (in a new rex
-  window inside rex), heartbeats while it lives, and resumes the same harness's
+- `mission run STEP [--harness claude|pi] [--model M] [--headless] [--fresh]` claims
+  the step, writes `brief.md`, starts the harness with the briefing (in a minimized
+  float in the captain's tab inside rex); without `--harness` the step's labels
+  name the harness and model, heartbeats while it lives, and resumes the same harness's
   session on a later run. `mission run STEP -- COMMAND` runs any command.
 - `mission claim STEP [--take]` and `mission release STEP` hold and drop a claim.
 - `mission complete STEP [--evidence REF]...` runs the step's declared checks and
@@ -68,9 +69,9 @@ starts and record it as the run's `session_id`: `claude` gets a UUID for
 `~/.pi/agent/sessions/--<cwd>--/<uuid>.jsonl`, because pi cannot take a chosen
 id but `pi --session PATH` starts a new session in a missing file and resumes an
 existing one. That path is also the run's `session_file`, so `mission open`
-and later runs resume it even after pi was killed. codex and agy report their
-sessions through `mission attach --harness H --session-id ID` (a Claude Code
-`SessionStart` hook can do the same for sessions started by hand).
+and later runs resume it even after pi was killed. A session started by hand reports
+itself through `mission attach --harness H --session-id ID` (a Claude Code
+`SessionStart` hook can do this).
 
 ## Checks and the ledger
 

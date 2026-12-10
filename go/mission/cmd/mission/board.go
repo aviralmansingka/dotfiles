@@ -213,7 +213,7 @@ func (s *App) reopenStep(h, stepID string) (mission.Record, error) {
 		if ss.Status != "failed" {
 			return mission.Problem("not_failed", "%s is %s; only a failed step reopens", stepID, ss.Status)
 		}
-		ss.Status = "pending"
+		ss.Status, ss.Attempts = "pending", 0
 		r.State.Steps[stepID] = ss
 		r.State.Status = "ready"
 		return nil

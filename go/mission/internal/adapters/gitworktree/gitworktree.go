@@ -93,6 +93,18 @@ func (Workspace) Ensure(checkout, cwd, branch string) error {
 	return ensureWorktree(checkout, cwd, branch)
 }
 
+func (Workspace) Cut(cwd, branch, base string) error {
+	dirty, e := gitText(cwd, "status", "--porcelain")
+	if e != nil {
+		return e
+	}
+	if dirty != "" {
+		return mission.Problem("worktree_dirty", "%s has uncommitted changes; commit or stash them before cutting %s", cwd, branch)
+	}
+	_, e = gitText(cwd, "switch", "-c", branch, base)
+	return e
+}
+
 func checkoutBranch(cwd string) (string, error) {
 	top, e := gitText(cwd, "rev-parse", "--show-toplevel")
 	if e != nil {

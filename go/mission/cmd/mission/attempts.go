@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
@@ -191,13 +193,11 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 			status = "failed"
 		}
 		s.endRun(r, a, status, note)
-		ss := mission.StepState{Status: "passed", Attempt: a.ID, Evidence: a.Artifact}
 		if failed {
-			ss = mission.StepState{Status: "failed", Attempt: a.ID}
-			r.State.Steps[a.Step] = ss
-			r.State.Status = "failed"
-			return nil
+			return failRun(r, a, note)
 		}
+		ss := r.State.Steps[a.Step]
+		ss.Status, ss.Attempt, ss.Evidence = "passed", a.ID, a.Artifact
 		r.State.Steps[a.Step] = ss
 		for _, cp := range r.Mission.Checkpoints {
 			if cp.After == a.Step {
@@ -210,12 +210,36 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 		if _, e := mission.NextStep(r.Mission, r.State); e != nil {
 			if de, ok := e.(*mission.DomainError); ok && de.Code == "complete" {
 				r.State.Status, r.State.ClosedAt = mission.StatusSucceeded, mission.Now()
+				if n := len(r.State.Sorties); n > 0 && r.State.Sorties[n-1].Outcome == "" {
+					r.State.Sorties[n-1].Outcome, r.State.Sorties[n-1].Ended = mission.StatusSucceeded, r.State.ClosedAt
+				}
 			} else {
 				return e
 			}
 		}
 		return nil
 	})
+}
+
+func failRun(r *mission.Record, a *mission.Attempt, note string) error {
+	ss := r.State.Steps[a.Step]
+	ss.Status, ss.Attempt = "running", a.ID
+	r.State.Steps[a.Step] = ss
+	running := *r
+	running.State.Status = mission.StatusRunning
+	captain := captainPrefix + r.Mission.Slug
+	st, e := mission.Transition(running, mission.Move{Event: "fail", Step: a.Step, Note: note, At: mission.Now()}, captain)
+	if e != nil {
+		return e
+	}
+	if st.Status == mission.StatusRetrying && st.Sortie == 0 {
+		st.Status = mission.StatusFailed
+	}
+	if st.Status == mission.StatusFailed {
+		st.ClosedAt = mission.Now()
+	}
+	r.State = st
+	return nil
 }
 
 func (s *App) fail(h, stepID, run, note string) (mission.Record, error) {
@@ -230,5 +254,14 @@ func (s *App) fail(h, stepID, run, note string) (mission.Record, error) {
 	if e != nil {
 		return r, e
 	}
-	return s.finish(h, a.ID, true, note)
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	defer signal.Stop(sigs)
+	if r, e = s.finish(h, a.ID, true, note); e != nil || r.State.Status != mission.StatusRetrying {
+		return r, e
+	}
+	if _, e = s.nextSortie(h); e != nil {
+		return r, e
+	}
+	return s.load(h)
 }

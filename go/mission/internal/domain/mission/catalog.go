@@ -34,4 +34,5 @@ type Workspace interface {
 	CreateBranch(checkout, branch, base string) error
 	MarkOwner(checkout, branch, owner string) error
 	Ensure(checkout, cwd, branch string) error
+	Cut(cwd, branch, base string) error
 }

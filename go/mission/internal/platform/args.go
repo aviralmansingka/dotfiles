@@ -25,6 +25,7 @@ func ParseArgs(argv []string) (Args, error) {
 	booleans["here"] = true
 	booleans["go"] = true
 	booleans["record"] = true
+	booleans["resume"] = true
 	values := map[string]bool{"vault": true, "checkout": true, "remote": true, "step": true, "id": true, "kind": true, "repo": true, "agent": true, "session-id": true, "session-file": true, "cwd": true, "attempt": true, "event-id": true, "tool": true, "message": true, "note": true, "actor": true, "revision": true, "view": true, "width": true, "height": true, "model": true, "pane": true, "workspace": true, "filter": true}
 	values["handle"] = true
 	values["file"] = true
@@ -92,6 +93,10 @@ func (a Args) At(i int) string {
 
 func BusOption(verb, key string) (value, isSwitch bool) {
 	switch verb {
+	case "reopen":
+		return key == "from", false
+	case "captain":
+		return key == "sortie", false
 	case "post", "reply":
 		return key == "file" || key == "label" || key == "idempotency-key", false
 	case "read":

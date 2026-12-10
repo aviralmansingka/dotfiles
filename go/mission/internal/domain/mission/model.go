@@ -149,6 +149,7 @@ type Seat struct {
 	Session string `yaml:"session,omitempty" json:"session,omitempty"`
 	Window  string `yaml:"window,omitempty" json:"window,omitempty"`
 	Block   string `yaml:"block,omitempty" json:"block,omitempty"`
+	Layer   string `yaml:"layer,omitempty" json:"layer,omitempty"`
 }
 type Attempt struct {
 	Execution     string         `yaml:"execution,omitempty" json:"execution,omitempty"`
@@ -258,7 +259,9 @@ func UID(prefix string) string {
 	return prefix + hex.EncodeToString(b)
 }
 func Digest(b []byte) string { d := sha256.Sum256(b); return "sha256:" + hex.EncodeToString(d[:]) }
-func Active(a Attempt) bool  { return a.Status == "running" || a.Status == "reported" }
+func Active(a Attempt) bool {
+	return a.Status == "running" || a.Status == "reported" || a.Status == StatusStopped
+}
 func StateFor(m Mission, hash string) State {
 	s := State{Schema: StateSchema, Mission: m.ID, Revision: 1, SpecHash: hash, Status: "ready", Steps: map[string]StepState{}, Checkpoints: map[string]CheckState{}, Attempts: []Attempt{}}
 	for _, v := range m.Steps {

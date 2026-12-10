@@ -137,10 +137,12 @@ func TestClaimReleaseFailReopenByStep(t *testing.T) {
 	run := c.(mission.Claim).Attempt.ID
 	_, e = cli(t, s, "release", h, "S01")
 	must(t, e)
-	_, e = cli(t, s, "claim", h, "S01", "--agent", "worker")
-	must(t, e)
-	_, e = cli(t, s, "fail", h, "S01", "--note", "blocked on credentials")
-	must(t, e)
+	for range 2 {
+		_, e = cli(t, s, "claim", h, "S01", "--agent", "worker")
+		must(t, e)
+		_, e = cli(t, s, "fail", h, "S01", "--note", "blocked on credentials")
+		must(t, e)
+	}
 	v, e := cli(t, s, "steps", h, "--state", "failed")
 	must(t, e)
 	if rows := v.([]stepRow); len(rows) != 1 || *rows[0].NextCommand != "mission reopen "+h+" S01" {
@@ -150,7 +152,7 @@ func TestClaimReleaseFailReopenByStep(t *testing.T) {
 	must(t, e)
 	r, e := s.load(h)
 	must(t, e)
-	if r.State.Steps["S01"].Status != "pending" || r.State.Attempts[0].ID != run || r.State.Attempts[0].Status != claimReleased {
+	if r.State.Steps["S01"].Status != "pending" || r.State.Steps["S01"].Attempts != 0 || r.State.Attempts[0].ID != run || r.State.Attempts[0].Status != claimReleased {
 		t.Fatalf("reopen: %+v", r.State)
 	}
 }
