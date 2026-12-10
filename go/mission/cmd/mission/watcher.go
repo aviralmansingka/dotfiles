@@ -413,7 +413,7 @@ func (s *App) deliverContext(ctx context.Context, r mission.Record) error {
 	if len(stuckRuns(r, nil, time.Time{}, nil)) == 0 {
 		return nil
 	}
-	b, e := s.Bus(ctx)
+	b, e := s.Bus()
 	if e != nil {
 		return e
 	}
