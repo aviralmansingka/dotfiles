@@ -113,7 +113,7 @@ func (s *App) snapshotTranscript(r *mission.Record, a *mission.Attempt) error {
 	a.Transcript = rel
 	return nil
 }
-func (s *App) finish(h, id string, failed bool, note string) (mission.Record, error) {
+func (s *App) finish(h, id string, failed bool, note string, watcher ...bool) (mission.Record, error) {
 	if !failed {
 		r, e := s.load(h)
 		if e != nil {
@@ -165,6 +165,9 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 		}
 		if a, e = runFor(r, id); e != nil {
 			return e
+		}
+		if len(watcher) > 0 && watcher[0] && (r.State.Status != mission.StatusRunning || a.Sortie != r.State.Sortie || a.Status != "running") {
+			return mission.Problem("not_stuck", "run %s is no longer the stuck run the watcher saw", id)
 		}
 		_ = s.snapshotTranscript(r, a)
 		if !failed {
@@ -303,11 +306,8 @@ func (s *App) fail(h, stepID, run, note string, brief *briefing, stuck func(miss
 			return r, e
 		}
 	}
-	if r, e = s.finish(h, id, true, note); e != nil {
+	if r, e = s.finish(h, id, true, note, stuck != nil); e != nil {
 		return r, e
-	}
-	if a, _ := mission.FindAttempt(&r.State, id); stuck != nil && a != nil {
-		endLocal(*a)
 	}
 	if r.State.Status != mission.StatusRetrying {
 		return r, nil

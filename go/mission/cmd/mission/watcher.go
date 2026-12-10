@@ -5,12 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"mission.local/prototype/internal/domain/mission"
@@ -33,10 +30,11 @@ type incident struct {
 }
 
 const (
-	actRestart  = "restart"
-	actEscalate = "escalate"
-	actRelaunch = "relaunch"
-	relaunched  = "run-relaunched"
+	actRestart   = "restart"
+	actEscalate  = "escalate"
+	actRelaunch  = "relaunch"
+	relaunched   = "run-relaunched"
+	stopForRetry = "run-stop-for-retry"
 )
 
 var (
@@ -53,8 +51,15 @@ func stuckRuns(r mission.Record, beats map[string]time.Time, now time.Time, post
 		}
 		in := incident{Run: a, Final: r.State.Steps[a.Step].Attempts >= r.Mission.AttemptBudget(a.Step)}
 		switch progress := lastProgress(a, time.Time{}); {
+		case pendingRetry(a):
+			m := stuckCause.FindStringSubmatch(endSummary(a, stopForRetry))
+			if m == nil {
+				continue
+			}
+			in.Action, in.Cause = actRestart, strings.SplitN(m[1], ":", 2)[0]
+			in.Since, _ = time.Parse(time.RFC3339Nano, m[2])
 		case beat.IsZero():
-			if a.RetryNote == "" || a.PID != 0 || now.Sub(lastLaunch(a)) < liveWindow {
+			if a.RetryNote == "" || startedProcess(a) || now.Sub(lastLaunch(a)) < liveWindow {
 				continue
 			}
 			in.Action, in.Since = actRelaunch, lastLaunch(a)
@@ -104,10 +109,15 @@ func outcomePosts(r mission.Record, a mission.Attempt) []watchPost {
 			cause = "stale: no heartbeat for " + m[1]
 			since, _ = time.Parse(time.RFC3339Nano, a.HeartbeatAt)
 		}
-		return []watchPost{
-			stuckPost(a, cause, since),
-			{Step: a.Step, Event: "retried", Attempt: next.ID, Key: "retried/" + next.ID, Text: fmt.Sprintf("%s restarted as attempt %s: %s.", a.Step, next.ID, next.RetryNote)},
+		if saved := stuckCause.FindStringSubmatch(endSummary(a, "run-taken-over")); saved != nil {
+			cause = saved[1]
+			since, _ = time.Parse(time.RFC3339Nano, saved[2])
 		}
+		out := []watchPost{stuckPost(a, cause, since)}
+		if startedProcess(*next) {
+			out = append(out, watchPost{Step: a.Step, Event: "retried", Attempt: next.ID, Key: "retried/" + next.ID, Text: fmt.Sprintf("%s restarted as attempt %s: %s.", a.Step, next.ID, next.RetryNote)})
+		}
+		return out
 	case "failed":
 		m := stuckCause.FindStringSubmatch(endSummary(a, "run-failed"))
 		if !a.Briefing || m == nil {
@@ -135,6 +145,23 @@ func endEvent(a mission.Attempt, typ string) (mission.Event, bool) {
 		}
 	}
 	return mission.Event{}, false
+}
+
+func startedProcess(a mission.Attempt) bool {
+	_, ok := endEvent(a, "process-start")
+	return ok
+}
+
+func pendingRetry(a mission.Attempt) bool {
+	for i := len(a.Events) - 1; i >= 0; i-- {
+		switch a.Events[i].Type {
+		case "run-resumed":
+			return false
+		case stopForRetry:
+			return true
+		}
+	}
+	return false
 }
 
 func endSummary(a mission.Attempt, typ string) string {
@@ -166,7 +193,16 @@ func stamps(a mission.Attempt, types ...string) []time.Time {
 
 func lastProgress(a mission.Attempt, before time.Time) time.Time {
 	var last time.Time
-	for _, t := range stamps(a) {
+	stamps := stamps(a)
+	if t, e := time.Parse(time.RFC3339Nano, a.Updated); e == nil {
+		stamps = append(stamps, t)
+	}
+	for _, p := range a.Progress {
+		if t, e := time.Parse(time.RFC3339Nano, p.At); e == nil {
+			stamps = append(stamps, t)
+		}
+	}
+	for _, t := range stamps {
 		if t.After(last) && (before.IsZero() || t.Before(before)) {
 			last = t
 		}
@@ -199,6 +235,10 @@ func (in incident) what() string {
 	return "without progress"
 }
 
+func (in incident) stopNote() string {
+	return in.cause() + " (last seen " + in.Since.UTC().Format(time.RFC3339Nano) + ")"
+}
+
 func (in incident) cause() string {
 	if in.Cause == "stale" {
 		return "stale: no heartbeat for " + span(in.For)
@@ -221,6 +261,18 @@ func span(d time.Duration) string {
 }
 
 func (s *App) watch(h string, n int, now time.Time) error {
+	return errors.Join(s.watchRuns(h, n, now), s.deliverWatch(h))
+}
+
+func (s *App) deliverWatch(h string) error {
+	r, e := s.load(h)
+	if e != nil {
+		return e
+	}
+	return s.deliver(r)
+}
+
+func (s *App) watchRuns(h string, n int, now time.Time) error {
 	r, e := s.load(h)
 	if e != nil {
 		return e
@@ -232,9 +284,14 @@ func (s *App) watch(h string, n int, now time.Time) error {
 			if a.Status != "running" || a.Machine != s.Catalog.Machine() {
 				continue
 			}
-			at, _, e := s.Beats.LastBeat(a.ID)
+			if pendingRetry(a) {
+				beats[a.ID] = time.Time{}
+				continue
+			}
+			at, e := s.watchBeat(a)
 			if e != nil {
-				return e
+				errs = append(errs, e)
+				continue
 			}
 			beats[a.ID] = at
 		}
@@ -243,11 +300,18 @@ func (s *App) watch(h string, n int, now time.Time) error {
 				errs = append(errs, s.act(h, r, in, now))
 			}
 		}
-		if r, e = s.load(h); e != nil {
-			return errors.Join(append(errs, e)...)
+	}
+	return errors.Join(errs...)
+}
+
+func (s *App) watchBeat(a mission.Attempt) (time.Time, error) {
+	at, ok, e := s.Beats.LastBeat(a.ID)
+	if e == nil && !ok && a.RetryNote != "" {
+		if started, confirmed := endEvent(a, "process-start"); confirmed && retryProcessStopped(a) {
+			at, _ = time.Parse(time.RFC3339Nano, started.At)
 		}
 	}
-	return errors.Join(append(errs, s.deliver(r))...)
+	return at, e
 }
 
 func (s *App) act(h string, r mission.Record, in incident, now time.Time) error {
@@ -255,12 +319,16 @@ func (s *App) act(h string, r mission.Record, in incident, now time.Time) error 
 		if a.ID != in.Run.ID || a.Machine != s.Catalog.Machine() {
 			return false
 		}
-		beat, _, e := s.Beats.LastBeat(a.ID)
-		if e != nil {
-			return false
+		var beat time.Time
+		if !pendingRetry(a) {
+			var e error
+			beat, e = s.watchBeat(a)
+			if e != nil {
+				return false
+			}
 		}
 		for _, x := range stuckRuns(cur, map[string]time.Time{a.ID: beat}, now, nil) {
-			if x.Run.ID == a.ID && x.Action == in.Action {
+			if x.Run.ID == a.ID && x.Action == in.Action && x.Since.Equal(in.Since) {
 				return true
 			}
 		}
@@ -269,11 +337,15 @@ func (s *App) act(h string, r mission.Record, in incident, now time.Time) error 
 	a := in.Run
 	switch in.Action {
 	case actRestart:
-		_, e := s.retryStep(h, a.Step, captainName(r), "restarted after "+span(in.For)+" "+in.what(), still)
+		c, req, anchor, r, e := s.prepareRetryRun(h, a.Step, captainName(r), "restarted after "+span(in.For)+" "+in.what(), in.stopNote(), still)
+		if e != nil || c.Attempt.ID == "" {
+			return e
+		}
+		_, e = s.launchRun(r, c, req, anchor, "retry")
 		return e
 	case actEscalate:
 		brief := parseBriefing(stuckBriefing(r, in, triedRuns(r, a)))
-		_, e := s.fail(h, a.Step, a.ID, in.cause()+" (last seen "+in.Since.UTC().Format(time.RFC3339Nano)+")", &brief, still)
+		_, e := s.fail(h, a.Step, a.ID, in.stopNote(), &brief, still)
 		return e
 	case actRelaunch:
 		return s.relaunch(h, a.ID, now, still)
@@ -300,11 +372,14 @@ func (s *App) relaunch(h, id string, now time.Time, still func(mission.Record, m
 		if a.Harness != "" {
 			req.Harness = a.Harness
 		}
-		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: relaunched, At: now.UTC().Format(time.RFC3339Nano), Summary: "the captain's watcher launched a replacement that never started"})
+		if !retryProcessStopped(*a) {
+			return mission.ErrNoWrite
+		}
+		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: relaunched, At: now.UTC().Format(time.RFC3339Nano), Summary: "the captain's watcher requested a replacement launch"})
 		c, e = s.emitClaim(*r, *a)
 		return e
 	})
-	if e != nil {
+	if e != nil || c.Attempt.ID == "" {
 		return e
 	}
 	_, e = s.launchRun(r, c, req, anchor, "relaunch")
@@ -312,16 +387,33 @@ func (s *App) relaunch(h, id string, now time.Time, still func(mission.Record, m
 }
 
 func (s *App) flushWatch(ctx context.Context, h string, n int, now func() time.Time, wait func(time.Duration)) {
-	if r, e := s.load(h); e == nil {
-		_ = s.deliver(r)
+	deadline := now().Add(liveWindow)
+	for ctx.Err() == nil && now().Before(deadline) {
+		r, e := s.load(h)
+		if e == nil {
+			e = s.deliverContext(ctx, r)
+		}
+		if e == nil {
+			return
+		}
+		s.watchLog(h, n, e)
+		if d := deadline.Sub(now()); d > 0 {
+			wait(min(beatInterval, d))
+		}
 	}
 }
 
 func (s *App) deliver(r mission.Record) error {
+	ctx, cancel := context.WithTimeout(context.Background(), beatInterval)
+	defer cancel()
+	return s.deliverContext(ctx, r)
+}
+
+func (s *App) deliverContext(ctx context.Context, r mission.Record) error {
 	if len(stuckRuns(r, nil, time.Time{}, nil)) == 0 {
 		return nil
 	}
-	b, e := s.Bus(context.Background())
+	b, e := s.Bus(ctx)
 	if e != nil {
 		return e
 	}
@@ -329,7 +421,6 @@ func (s *App) deliver(r mission.Record) error {
 	if e != nil {
 		return e
 	}
-	ctx := context.Background()
 	mine, e := b.Read(ctx, bus.ReadFilter{Channel: missionChannel(r), Author: author})
 	if e != nil {
 		return e
@@ -338,6 +429,7 @@ func (s *App) deliver(r mission.Record) error {
 	for _, m := range mine {
 		posted[m.IdempotencyKey] = true
 	}
+	var errs []error
 	roots := map[string]int64{}
 	for _, in := range stuckRuns(r, nil, time.Time{}, posted) {
 		for _, p := range in.Posts {
@@ -348,7 +440,8 @@ func (s *App) deliver(r mission.Record) error {
 				}
 				if roots[p.Step], e = postOnce(ctx, b, bus.PostInput{Channel: missionChannel(r), Author: author, Text: r.Handle + " " + title,
 					IdempotencyKey: "thread/" + r.Mission.Repo + "/" + r.Mission.Slug + "/" + p.Step, Labels: map[string]string{"kind": "thread", "step": p.Step}}); e != nil {
-					return e
+					errs = append(errs, e)
+					continue
 				}
 			}
 			post := bus.PostInput{Re: roots[p.Step], Author: author, Text: p.Text, IdempotencyKey: p.Key, Reserved: true,
@@ -356,21 +449,26 @@ func (s *App) deliver(r mission.Record) error {
 			if p.Commander {
 				actors, e := b.Actors(ctx)
 				if e != nil {
-					return e
+					errs = append(errs, e)
+					continue
 				}
 				if post.Mentions, e = bus.ResolveMentions(author, p.Text, actors); e != nil {
-					return e
+					errs = append(errs, e)
+					continue
 				}
 			}
 			if _, e = postOnce(ctx, b, post); e != nil {
-				return e
+				errs = append(errs, e)
 			}
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func postOnce(ctx context.Context, b bus.Store, in bus.PostInput) (int64, error) {
+	if e := ctx.Err(); e != nil {
+		return 0, e
+	}
 	res, e := b.Post(ctx, in)
 	var conflict *bus.IdempotencyConflict
 	if errors.As(e, &conflict) {
@@ -416,53 +514,6 @@ Find why the trooper went %s before %s runs again.
 `, a.Step, captainName(r), a.ID, a.Step, a.Sortie, in.cause(), in.Since.UTC().Format(time.RFC3339Nano), span(in.For), in.cause(), tried, in.Cause, a.Step)
 }
 
-func processStart(pid int) (time.Time, error) {
-	cmd := exec.Command("ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
-	out, e := cmd.Output()
-	if e != nil {
-		return time.Time{}, e
-	}
-	return time.ParseInLocation("Mon Jan 2 15:04:05 2006", strings.Join(strings.Fields(string(out)), " "), time.Local)
-}
-
-func ownedLive(a mission.Attempt) bool {
-	ev, ok := endEvent(a, "process-start")
-	if !ok || a.ProcessExited || processLiveness(a) != processLive {
-		return false
-	}
-	recorded, e := time.Parse(time.RFC3339Nano, ev.At)
-	if e != nil {
-		return false
-	}
-	started, e := processStart(a.PID)
-	return e == nil && !started.After(recorded) && recorded.Sub(started) < 5*time.Second
-}
-
-func endLocal(a mission.Attempt) {
-	if !ownedLive(a) {
-		return
-	}
-	signal := func(sig syscall.Signal) {
-		if syscall.Kill(-a.PID, sig) != nil {
-			_ = syscall.Kill(a.PID, sig)
-		}
-	}
-	wait := func(d time.Duration) bool {
-		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-			if processLiveness(a) != processLive {
-				return true
-			}
-		}
-		return false
-	}
-	signal(syscall.SIGTERM)
-	if !wait(2*time.Second) && ownedLive(a) {
-		signal(syscall.SIGKILL)
-		wait(time.Second)
-	}
-}
-
 func (s *App) watchLog(h string, n int, e error) {
 	r, le := s.load(h)
 	if le != nil {
@@ -476,9 +527,4 @@ func (s *App) watchLog(h string, n int, e error) {
 		fmt.Fprintf(f, "%s %v\n", mission.Now(), e)
 		f.Close()
 	}
-}
-
-func startedProcess(a mission.Attempt) bool {
-	_, ok := endEvent(a, "process-start")
-	return ok
 }

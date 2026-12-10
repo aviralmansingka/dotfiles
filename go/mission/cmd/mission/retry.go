@@ -16,6 +16,10 @@ func (s *App) retryStep(h, step, actor, note string, stuck func(mission.Record, 
 }
 
 func (s *App) prepareRetry(h, step, actor, note string, stuck func(mission.Record, mission.Attempt) bool) (mission.Claim, harnessRun, *mission.Seat, mission.Record, error) {
+	return s.prepareRetryRun(h, step, actor, note, "", stuck)
+}
+
+func (s *App) prepareRetryRun(h, step, actor, note, stopNote string, stuck func(mission.Record, mission.Attempt) bool) (mission.Claim, harnessRun, *mission.Seat, mission.Record, error) {
 	var c mission.Claim
 	var req harnessRun
 	var anchor *mission.Seat
@@ -89,11 +93,12 @@ func (s *App) prepareRetry(h, step, actor, note string, stuck func(mission.Recor
 				return e
 			}
 		}
-		if stuck != nil {
-			endLocal(*held)
-			if ownedLive(*held) {
-				return mission.Problem("claim_held", "run %s did not end its process %d", held.ID, held.PID)
+		if stuck != nil && !retryProcessStopped(*held) {
+			if pendingRetry(*held) {
+				return mission.Problem("claim_held", "waiting for run %s's owning wrapper to end its process", held.ID)
 			}
+			held.Events = append(held.Events, mission.Event{ID: mission.UID("event-"), Type: stopForRetry, At: mission.Now(), Summary: stopNote})
+			return nil
 		}
 		if managedStep(*r, *old) {
 			if e = s.Worktrees.ResetStep(old.Cwd, old.Branch, ss.Base); e != nil {
@@ -102,7 +107,14 @@ func (s *App) prepareRetry(h, step, actor, note string, stuck func(mission.Recor
 		}
 		r.State = next
 		if r.State.Active == old.ID {
-			s.endRun(r, old, takenOver, "Retried by "+actor+": "+note)
+			summary := "Retried by " + actor + ": " + note
+			if stuck != nil {
+				summary = stopNote
+				if pendingRetry(*old) {
+					summary = endSummary(*old, stopForRetry)
+				}
+			}
+			s.endRun(r, old, takenOver, summary)
 		}
 		a, e := s.startAttempt(r, st, mission.Attempt{Agent: req.Agent, Harness: req.Harness, Cwd: old.Cwd, RetryNote: note})
 		if e != nil {
@@ -136,16 +148,12 @@ func (s *App) runSpec(r mission.Record, step string) (harnessRun, *mission.Seat,
 
 func (s *App) launchRun(r mission.Record, c mission.Claim, req harnessRun, anchor *mission.Seat, log string) (mission.Claim, error) {
 	if anchor != nil && anchor.Mux == "rex" {
-		return s.launchFloat(c, req, anchor)
+		return s.launchFloat(c, req, anchor, true)
 	}
 	args := []string{"run", r.Handle, c.Attempt.Step, "--harness", req.Harness, "--here", "--headless"}
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
 	env := []string{"MISSION_VAULT=" + s.Repo.VaultPath(), "MISSION_RUN=" + c.Attempt.ID, "MISSION_ACTOR=" + c.Attempt.Agent}
-	e := s.detach(r, filepath.Join("artifacts", fmt.Sprintf("%03d", c.Attempt.Sequence), log+".log"), env, args...)
-	if e != nil {
-		_, _ = s.release(r.Handle, "", c.Attempt.ID, log+" launch failed: "+e.Error())
-	}
-	return c, e
+	return c, s.detach(r, filepath.Join("artifacts", fmt.Sprintf("%03d", c.Attempt.Sequence), log+".log"), env, args...)
 }

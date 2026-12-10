@@ -113,6 +113,9 @@ func emitTo(w io.Writer, v any, e error, human bool) int {
 func main() { os.Exit(execute(os.Args[1:])) }
 
 func execute(argv []string) int {
+	if os.Getenv(retryExecEnv) == "1" && len(argv) >= 2 {
+		return retryExec(argv)
+	}
 	a, e := platform.ParseArgs(argv)
 	humanOutput = !a.Has("json") && (platform.Terminal() || a.At(0) == "list")
 	if err := authorize(a.At(0), a); err != nil {
