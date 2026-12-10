@@ -22,8 +22,9 @@ A STEP is written `S01` (the mission comes from `$MISSION_HANDLE`),
 | `mission define REPO/SLUG --file brief.md` | Make the mission, or edit unmerged steps, checks, and checkpoints |
 | `mission run STEP --harness H` | Claim, brief, start the harness, heartbeat, resume |
 | `mission claim STEP` / `mission release STEP` | Hold a step by hand, or let it go |
-| `mission complete STEP --evidence REF` | Run the declared checks; complete only if they pass |
-| `mission fail STEP --note TEXT` / `mission reopen STEP` | End a step as failed, and make it ready again |
+| `mission complete STEP --brief FILE` | Check the briefing and squash-merge the step, unless a checkpoint follows |
+| `mission fail STEP --brief FILE` | End the attempt as failed |
+| `mission retry STEP --note TEXT` | Reset the step to its base and start a fresh attempt |
 | `mission cancel REPO/SLUG --note TEXT` | Release any claim and retire the mission |
 | `mission accept REPO/SLUG [C02] --note TEXT` | Accept checked evidence; omit the checkpoint id only when one waits |
 | `mission open STEP` | Jump into the step's run: its rex block, a resume, or its transcript |
@@ -130,20 +131,19 @@ which reads `$MISSION_BRIEF`.
 Work a step by hand, or record work done elsewhere:
 
 ```sh
-mission complete dotfiles/session-progress S02 \
-  --evidence https://github.com/aviralmansingka/dotfiles/pull/647
+mission complete dotfiles/session-progress S02 --brief "$MISSION_ARTIFACT"
 ```
 
-`complete` runs the step's declared checks, saves each verdict, log, and hash,
-and completes the step only if every required check passes. `--evidence` adds
-each reference to the step's artifact. A failed required check refuses the
-completion, logs the failure on the run, and keeps the claim: fix the cause and
-run `complete` again. On an implementation step, `complete` first refuses with
-`uncommitted_changes` while the checkout has uncommitted or untracked files:
-commit the step's work on the mission branch, then complete. Without a claim, `complete` is the owner's direct path; it
-needs `--evidence` and runs the same checks. `mission fail STEP --note TEXT`
-ends the run and fails the step; `mission reopen STEP` makes it ready again.
-`mission release STEP` lets a claim go without a verdict.
+Write a Markdown briefing with headings Outcome, Summary, Changes, and Evidence.
+Keep evidence files in the vault. For `mission fail STEP --brief FILE`, also add
+Cause, What was tried, and Next time. The CLI adds the Checks section.
+
+Commit the work on the step branch before `complete`. A failed required check
+keeps the claim: fix the cause and run `complete` again. When checks pass,
+`complete` squash-merges the step unless a checkpoint follows it. In that case
+`accept` merges it without rerunning checks. `mission retry STEP --note TEXT`
+starts a fresh attempt on the original base and keeps the old briefing and
+transcript. `mission release STEP` lets a claim go without a verdict.
 
 `mission open STEP [RUN]` jumps into a run. It focuses the run's live rex block;
 otherwise it opens a rex window in the run's cwd titled `<slug> <step> <actor>`
@@ -256,8 +256,9 @@ that path is adopted in place when it is already on `mission/<slug>` or holds a
 clean detached HEAD at the branch tip; it is never recreated. Never create a
 second branch or checkout; a branch checked out elsewhere is reported, not
 duplicated.
-If a run is recorded, `mission open` it. If the step failed, run
-`mission reopen`, then `next`.
+If a run is recorded, `mission open` it. To restart a failed step with attempts
+left, run `mission retry STEP --note TEXT`. The general can use
+`mission reopen REPO/SLUG` to start a new sortie after the mission fails.
 
 A started worker receives a continuation prompt after each verified step
 when no review is pending. A session that attaches and holds the claim runs

@@ -120,7 +120,7 @@ func TestClosedMissionRefusesWork(t *testing.T) {
 	wantCode(t, e, "closed")
 	_, e = s.releaseLaunch(h, "launch-1")
 	wantCode(t, e, "closed")
-	_, e = s.retry(h)
+	_, e = s.retryStep(h, "S01", "general", "try again")
 	wantCode(t, e, "closed")
 	_, e = s.repair(h)
 	wantCode(t, e, "closed")

@@ -136,10 +136,13 @@ func TestMissionStates(t *testing.T) {
 		"waiting accept running":   func() (mission.Record, mission.Move) { return reviewing(gated), mv("accept") },
 		"waiting accept succeeded": func() (mission.Record, mission.Move) { return reviewing(lastGated), mv("accept") },
 		"waiting retry running":    func() (mission.Record, mission.Move) { return reviewing(gated), mv("retry", "S01") },
-		"running stop stopped":     func() (mission.Record, mission.Move) { return started(one), mv("stop") },
-		"waiting stop stopped":     func() (mission.Record, mission.Move) { return asking(), mv("stop") },
-		"stopped resume running":   func() (mission.Record, mission.Move) { return apply(t, started(one), mv("stop")), mv("resume") },
-		"stopped resume waiting":   func() (mission.Record, mission.Move) { return apply(t, asking(), mv("stop")), mv("resume") },
+		"running retry running": func() (mission.Record, mission.Move) {
+			return apply(t, started(one), mv("claim", "S01"), mv("fail", "S01")), mv("retry", "S01")
+		},
+		"running stop stopped":   func() (mission.Record, mission.Move) { return started(one), mv("stop") },
+		"waiting stop stopped":   func() (mission.Record, mission.Move) { return asking(), mv("stop") },
+		"stopped resume running": func() (mission.Record, mission.Move) { return apply(t, started(one), mv("stop")), mv("resume") },
+		"stopped resume waiting": func() (mission.Record, mission.Move) { return apply(t, asking(), mv("stop")), mv("resume") },
 		"retrying seat running": func() (mission.Record, mission.Move) {
 			return apply(t, started(short), mv("claim", "S01"), mv("fail", "S01")), mv("seat")
 		},

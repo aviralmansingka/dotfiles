@@ -93,6 +93,8 @@ func (a Args) At(i int) string {
 
 func BusOption(verb, key string) (value, isSwitch bool) {
 	switch verb {
+	case "complete", "fail":
+		return key == "brief", false
 	case "reopen":
 		return key == "from", false
 	case "captain":

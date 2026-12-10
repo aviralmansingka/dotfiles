@@ -111,7 +111,7 @@ func stepNext(r mission.Record, row stepRow) *string {
 	switch {
 	case row.State == closedStatus:
 	case row.State == "running" && row.Claim != claimLive && strings.Contains(row.Checks, ": failed"):
-		line = "mission complete " + ref
+		line = "mission complete " + ref + " --brief FILE"
 	case row.State == "running" && row.Claim == claimLive:
 		line = "mission open " + ref
 	case row.State == "running" && row.Claim == claimUnknown:
@@ -120,8 +120,11 @@ func stepNext(r mission.Record, row stepRow) *string {
 		line = "mission claim " + ref
 	case row.State == "ready":
 		line = "mission claim " + ref
-	case row.State == "failed":
-		line = "mission reopen " + ref
+		if a, e := mission.FindAttempt(&r.State, row.Run); e == nil && a.Status == "failed" && a.Sortie == r.State.Sortie {
+			line = "mission retry " + ref + " --note TEXT"
+		}
+	case row.State == "failed" && r.State.Status == mission.StatusFailed:
+		line = "mission reopen " + r.Handle
 	case row.State == "passed" && strings.HasSuffix(row.Review, " pending"):
 		line = decisionLine(r.Handle, strings.TrimSuffix(row.Review, " pending"), "accept", "")
 	}
@@ -196,28 +199,6 @@ func cmdDefine(a platform.Args, s *App) (any, error) {
 		return nil, e
 	}
 	return viewOf(r), nil
-}
-
-func (s *App) reopenStep(h, stepID string) (mission.Record, error) {
-	return s.update(h, func(r *mission.Record) error {
-		if e := requireOpen(*r); e != nil {
-			return e
-		}
-		if stepID == "" {
-			stepID = r.State.Current
-		}
-		ss, ok := r.State.Steps[stepID]
-		if !ok {
-			return mission.Problem("not_found", "step %s not found", stepID)
-		}
-		if ss.Status != "failed" {
-			return mission.Problem("not_failed", "%s is %s; only a failed step reopens", stepID, ss.Status)
-		}
-		ss.Status, ss.Attempts = "pending", 0
-		r.State.Steps[stepID] = ss
-		r.State.Status = "ready"
-		return nil
-	})
 }
 
 func (s *App) cancel(h, note string) (closedView, error) {

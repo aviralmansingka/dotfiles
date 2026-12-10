@@ -314,7 +314,10 @@ func crewMission(t *testing.T) (*App, string) {
 	t.Setenv("MISSION_VAULT", vault)
 	root := t.TempDir()
 	gitFixture(t, root, "init", "-b", "main")
-	gitFixture(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "base")
+	gitFixture(t, root, "config", "user.name", "Test")
+	gitFixture(t, root, "config", "user.email", "test@example.invalid")
+	gitFixture(t, root, "config", "commit.gpgsign", "false")
+	gitFixture(t, root, "commit", "--allow-empty", "-m", "base")
 	_, e = s.addRepo("dotfiles", root, "")
 	must(t, e)
 	m := mission.Mission{Repo: "dotfiles", Slug: crewSlug, Title: "Lifecycle crew", Goal: "Exercise sorties with stub crews", Kind: "implementation",
@@ -475,7 +478,7 @@ func TestStartSeatsPiCaptain(t *testing.T) {
 func TestRunFromLabels(t *testing.T) {
 	c := stubCrew(t)
 	t.Setenv("FAKE_CAPTAIN", `mission run S01`)
-	t.Setenv("FAKE_TROOPER", `printf 'built\n' > "$MISSION_ARTIFACT" && mission complete S01`)
+	t.Setenv("FAKE_TROOPER", `printf '%s' `+shellQuote(successBrief)+` > "$MISSION_ARTIFACT" && mission complete S01 --brief "$MISSION_ARTIFACT"`)
 	s, h := crewMission(t)
 	general(t, s, "start", h)
 	trooper := c.waitCalls(t, "claude", 1)[0]
@@ -676,7 +679,7 @@ func TestResumeSameSortie(t *testing.T) {
 func TestAutoSortie(t *testing.T) {
 	c := stubCrew(t)
 	t.Setenv("FAKE_CAPTAIN", `while mission run S01; do :; done`)
-	t.Setenv("FAKE_TROOPER", `mission fail S01 --note "always fails"`)
+	t.Setenv("FAKE_TROOPER", `mission fail S01 --brief `+shellQuote(testBrief(t, failureBrief)))
 	s, h := crewMission(t)
 	general(t, s, "start", h)
 	waitFor(t, "the mission to fail", func() bool { return load(t, s, h).State.Status == mission.StatusFailed })

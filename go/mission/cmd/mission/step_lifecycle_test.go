@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,12 +34,6 @@ func stepFixture(t *testing.T, steps int, gated bool, checks ...string) (*crew, 
 	m.Steps[0].Checks = append(m.Steps[0].Checks, checks...)
 	_, e := s.editMission(h, m, r.State.Revision, false)
 	must(t, e)
-	repo, e := s.repo(m.Repo)
-	must(t, e)
-	root := repo.Bindings[s.Catalog.Machine()]
-	gitFixture(t, root, "config", "user.name", "Test")
-	gitFixture(t, root, "config", "user.email", "test@example.invalid")
-	gitFixture(t, root, "config", "commit.gpgsign", "false")
 	general(t, s, "start", h)
 	c.waitCalls(t, "pi", 1)
 	return c, s, h
@@ -88,8 +83,9 @@ func stepCommit(t *testing.T, cwd, filename, contents string) string {
 
 func assertNoBranch(t *testing.T, cwd, branch string) {
 	t.Helper()
-	if err := exec.Command("git", "-C", cwd, "show-ref", "--verify", "--quiet", "refs/heads/"+branch).Run(); err == nil {
-		t.Fatalf("branch %s still exists", branch)
+	e := exec.Command("git", "-C", cwd, "show-ref", "--verify", "--quiet", "refs/heads/"+branch).Run()
+	if exit, ok := e.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
+		t.Fatalf("expected branch %s to be absent, git show-ref: %v", branch, e)
 	}
 }
 
@@ -119,9 +115,10 @@ func TestStepBranchFromMissionTip(t *testing.T) {
 }
 
 const tailCommand = `i=1; while [ "$i" -le 23 ]; do printf 'output-%02d\n' "$i"; i=$((i+1)); done`
+const secondCommand = `printf 'second-check\n'`
 
 func TestCompleteSquashMerges(t *testing.T) {
-	_, s, h := stepFixture(t, 1, false, "cmd:"+tailCommand, "cmd:printf 'second-check\n'")
+	_, s, h := stepFixture(t, 1, false, "cmd:"+tailCommand, "cmd:"+secondCommand)
 	a := stepClaim(t, s, h, "S01")
 	cwd, b := a.Cwd, load(t, s, h).State.Runtime.Branch
 	base := gitFixture(t, cwd, "rev-parse", b)
@@ -160,13 +157,16 @@ func TestCompleteSquashMerges(t *testing.T) {
 func assertStepChecks(t *testing.T, text string) {
 	t.Helper()
 	start := strings.Index(text, tailCommand)
-	second := strings.Index(text, "printf 'second-check\n'")
+	second := strings.Index(text, secondCommand)
 	if start < 0 || second <= start {
 		t.Fatalf("expected both check commands in order:\n%s", text)
 	}
 	first := text[start:second]
-	for _, line := range []string{"passed", "output-04", "output-23"} {
-		if !strings.Contains(first, line) {
+	if !strings.Contains(first, "Verdict: passed") {
+		t.Errorf("first check misses its verdict:\n%s", first)
+	}
+	for i := 4; i <= 23; i++ {
+		if line := fmt.Sprintf("output-%02d\n", i); !strings.Contains(first, line) {
 			t.Errorf("first check misses %q:\n%s", line, first)
 		}
 	}
@@ -175,13 +175,13 @@ func assertStepChecks(t *testing.T, text string) {
 			t.Errorf("first check exceeds a 20-line output tail:\n%s", first)
 		}
 	}
-	if later := text[second+len("printf 'second-check\n'"):]; !strings.Contains(later, "passed") || !strings.Contains(later, "second-check") {
+	if later := text[second+len(secondCommand):]; !strings.Contains(later, "passed") || !strings.Contains(later, "second-check") {
 		t.Errorf("second check misses its verdict or output:\n%s", later)
 	}
 }
 
 func TestMergeWaitsForCheckpoint(t *testing.T) {
-	for _, verb := range []string{"accept", "retry", "define-then-retry"} {
+	for _, verb := range []string{"accept", "retry", "define-then-retry", "drop-checkpoint-then-retry"} {
 		t.Run(verb, func(t *testing.T) {
 			marker := filepath.Join(t.TempDir(), "check-runs")
 			c, s, h := stepFixture(t, 2, true, "cmd:echo once >> "+shellQuote(marker))
@@ -225,14 +225,18 @@ func TestMergeWaitsForCheckpoint(t *testing.T) {
 				}
 				return
 			}
-			if verb == "define-then-retry" {
+			if verb == "define-then-retry" || verb == "drop-checkpoint-then-retry" {
 				m := waiting.Mission
-				m.Steps[0].Title = "Edited while unmerged"
+				if verb == "define-then-retry" {
+					m.Steps[0].Title = "Edited while unmerged"
+				} else {
+					m.Checkpoints = nil
+				}
 				brief, e := platform.Markdown(m, m.Body)
 				must(t, e)
 				general(t, s, "define", h, "--file", testBrief(t, string(brief)))
-				if r := load(t, s, h); r.Mission.Steps[0].Title != m.Steps[0].Title || r.State.Pending != "" {
-					t.Fatalf("define must accept edits to the unmerged step: %+v", r.State)
+				if r := load(t, s, h); r.Mission.Steps[0].Title != m.Steps[0].Title || r.State.Pending != "" || mission.Merged(r.Mission, r.State, "S01") || len(r.Mission.Checkpoints) != len(m.Checkpoints) {
+					t.Fatalf("define must edit the unmerged step without merging it: %+v", r.State)
 				}
 			}
 			stepCLI(t, s, crewCaptain, "retry", h, "S01", "--note", "Change the checkpoint work")
@@ -247,7 +251,7 @@ func TestMergeWaitsForCheckpoint(t *testing.T) {
 func TestBriefingRequired(t *testing.T) {
 	for _, verb := range []string{"complete", "fail"} {
 		t.Run(verb, func(t *testing.T) {
-			_, s, h := stepFixture(t, 1, false, "cmd:"+tailCommand, "cmd:printf 'second-check\n'")
+			_, s, h := stepFixture(t, 1, false, "cmd:"+tailCommand, "cmd:"+secondCommand)
 			a := stepClaim(t, s, h, "S01")
 			_, e := generalCLI(t, s, verb, h, "S01", "--as", stepActor)
 			if e == nil || !strings.Contains(e.Error(), "--brief") {

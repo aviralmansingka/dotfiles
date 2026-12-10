@@ -53,13 +53,21 @@ func cmdHook(a platform.Args, s *App) (any, error) {
 }
 
 func cmdComplete(a platform.Args, s *App) (any, error) {
+	b, e := readBriefing(a.Get("brief"), "complete")
+	if e != nil {
+		return nil, e
+	}
 	h, step, _ := stepArgs(a)
-	return s.complete(h, step, completeReq{Run: runArg(a), Evidence: a.Flags["evidence"], Note: a.Get("note"), Actor: a.Get("actor"), Cwd: a.Get("cwd")})
+	return s.complete(h, step, completeReq{Run: runArg(a), Evidence: a.Flags["evidence"], Note: a.Get("note"), Actor: a.Get("actor"), Cwd: a.Get("cwd"), Briefing: b})
 }
 
 func cmdFail(a platform.Args, s *App) (any, error) {
+	b, e := readBriefing(a.Get("brief"), "fail")
+	if e != nil {
+		return nil, e
+	}
 	h, step, _ := stepArgs(a)
-	return s.fail(h, step, runArg(a), a.Get("note"))
+	return s.fail(h, step, runArg(a), a.Get("note"), b)
 }
 
 func cmdRelease(a platform.Args, s *App) (any, error) {
@@ -72,11 +80,15 @@ func cmdReopen(a platform.Args, s *App) (any, error) {
 	if step == "" {
 		return s.reopenMission(a.At(1), a.Get("from"), busProfile(a))
 	}
-	r, e := s.reopenStep(h, step)
-	if e != nil {
-		return nil, e
+	return nil, mission.Problem("usage", "reopen takes a mission; retry a step with mission retry %s %s --note TEXT", h, step)
+}
+
+func cmdRetry(a platform.Args, s *App) (any, error) {
+	h, step, rest := stepArgs(a)
+	if h == "" || step == "" || len(rest) != 0 || trimNote(a.Get("note")) == "" {
+		return nil, mission.Problem("usage", "retry needs a step and a note: mission retry STEP --note TEXT")
 	}
-	return viewOf(r), nil
+	return s.retryStep(h, step, busProfile(a), trimNote(a.Get("note")))
 }
 
 func cmdCancel(a platform.Args, s *App) (any, error) { return s.cancel(a.At(1), a.Get("note")) }
@@ -128,7 +140,12 @@ func runFromLabels(a platform.Args, s *App) (any, error) {
 	if _, e = stepIndex(r.Mission, step); e != nil {
 		return nil, e
 	}
-	agent := platform.Fallback(a.Get("agent"), fmt.Sprintf("trooper-%s-%d", r.Mission.Slug, len(r.State.Attempts)+1))
-	headless := a.Has("headless") || seatFromEnv() == nil && !platform.Terminal()
-	return s.runHarness(h, harnessRun{Step: step, Harness: stepLabel(r, step, "harness", "pi"), Model: platform.Fallback(a.Get("model"), stepLabel(r, step, "model", "")), Agent: agent, Cwd: a.Get("cwd"), Headless: headless, Fresh: a.Has("fresh"), Take: a.Has("take")})
+	req := labeledRun(r, step)
+	req.Model, req.Agent, req.Cwd = platform.Fallback(a.Get("model"), req.Model), platform.Fallback(a.Get("agent"), req.Agent), a.Get("cwd")
+	req.Headless, req.Fresh, req.Take = a.Has("headless") || seatFromEnv() == nil && !platform.Terminal(), a.Has("fresh"), a.Has("take")
+	return s.runHarness(h, req)
+}
+
+func labeledRun(r mission.Record, step string) harnessRun {
+	return harnessRun{Step: step, Harness: stepLabel(r, step, "harness", "pi"), Model: stepLabel(r, step, "model", ""), Agent: fmt.Sprintf("trooper-%s-%d", r.Mission.Slug, len(r.State.Attempts)+1)}
 }

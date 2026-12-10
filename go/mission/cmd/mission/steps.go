@@ -96,10 +96,23 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 			}
 			return nil
 		}
+		resetReview := func(step string) {
+			ss := r.State.Steps[step]
+			ss.Status, ss.Evidence = "pending", ""
+			r.State.Steps[step] = ss
+			for _, cp := range r.Mission.Checkpoints {
+				if cp.After == step {
+					r.State.Checkpoints[cp.ID] = mission.CheckState{Status: "not_reached"}
+				}
+			}
+		}
 		for _, cp := range r.Mission.Checkpoints {
 			if !slices.Contains(next.Checkpoints, cp) {
 				if e := frozen(cp.After); e != nil {
 					return e
+				}
+				if r.State.Steps[cp.After].Status == "passed" {
+					resetReview(cp.After)
 				}
 			}
 		}
@@ -134,17 +147,7 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 			if e := frozen(st.ID); e != nil {
 				return e
 			}
-			ss := r.State.Steps[st.ID]
-			ss.Status, ss.Evidence = "pending", ""
-			r.State.Steps[st.ID] = ss
-			for _, cp := range r.Mission.Checkpoints {
-				if cp.After == st.ID {
-					r.State.Checkpoints[cp.ID] = mission.CheckState{Status: "not_reached"}
-					if r.State.Pending == cp.ID {
-						r.State.Pending = ""
-					}
-				}
-			}
+			resetReview(st.ID)
 			edits = append(edits, mission.StepEdit{Step: st.ID, At: mission.Now(), Before: old, After: st})
 		}
 		for id := range before {

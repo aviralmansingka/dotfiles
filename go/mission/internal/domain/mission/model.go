@@ -180,6 +180,8 @@ type Attempt struct {
 	Brief         string         `yaml:"brief_snapshot" json:"brief_snapshot"`
 	Artifact      string         `yaml:"artifact" json:"artifact"`
 	ArtifactHash  string         `yaml:"artifact_hash,omitempty" json:"artifact_hash,omitempty"`
+	Briefing      bool           `yaml:"briefing,omitempty" json:"briefing,omitempty"`
+	RetryNote     string         `yaml:"retry_note,omitempty" json:"retry_note,omitempty"`
 	ExitCode      int            `yaml:"exit_code,omitempty" json:"exit_code,omitempty"`
 	Events        []Event        `yaml:"events" json:"events"`
 	Definition    *Step          `yaml:"step_definition,omitempty" json:"step_definition,omitempty"`

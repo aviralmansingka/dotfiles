@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 
 	"mission.local/prototype/internal/domain/mission"
@@ -134,11 +135,14 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 		if a, e = runFor(&r, id); e != nil {
 			return r, e
 		}
-		if !s.verified(r, *a) {
+		if !a.Briefing && !s.verified(r, *a) {
 			if r, e = s.verify(h, id); e != nil {
 				return r, e
 			}
 			a, _ = mission.FindAttempt(&r.State, id)
+		}
+		if len(a.Verifications) == 0 {
+			return r, mission.Problem("checks_failed", "no checks ran; the claim is kept")
 		}
 		v := a.Verifications[len(a.Verifications)-1]
 		if !mission.AllPassed(v, attemptDefinition(r, *a)) {
@@ -164,6 +168,14 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 		}
 		_ = s.snapshotTranscript(r, a)
 		if !failed {
+			if managedStep(*r, *a) {
+				if _, e := s.stepTip(*r, *a); e != nil {
+					return e
+				}
+				if e := requireCommitted(*r, a.Cwd); e != nil {
+					return e
+				}
+			}
 			if !s.verified(*r, *a) {
 				return mission.Problem("evidence_changed", "checked input changed; run checks again before completing")
 			}
@@ -187,6 +199,16 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 				return mission.Problem("too_large", "artifact exceeds 16 MiB")
 			}
 			a.ArtifactHash = mission.Digest(b)
+			if !slices.ContainsFunc(r.Mission.Checkpoints, func(cp mission.Checkpoint) bool { return cp.After == a.Step }) {
+				if e := s.mergeStep(*r, *a); e != nil {
+					return e
+				}
+			}
+		} else if a.Briefing {
+			snap := s.subject(*r, *a, attemptDefinition(*r, *a))
+			if a.ArtifactHash == "" || snap.ArtifactHash != a.ArtifactHash {
+				return mission.Problem("evidence_changed", "failure briefing changed during checks; submit it again")
+			}
 		}
 		status := "succeeded"
 		if failed {
@@ -207,9 +229,11 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 				return nil
 			}
 		}
-		if _, e := mission.NextStep(r.Mission, r.State); e != nil {
+		if next, e := mission.NextStep(r.Mission, r.State); e == nil {
+			r.State.Current = next.ID
+		} else {
 			if de, ok := e.(*mission.DomainError); ok && de.Code == "complete" {
-				r.State.Status, r.State.ClosedAt = mission.StatusSucceeded, mission.Now()
+				r.State.Status, r.State.ClosedAt, r.State.Current = mission.StatusSucceeded, mission.Now(), ""
 				if n := len(r.State.Sorties); n > 0 && r.State.Sorties[n-1].Outcome == "" {
 					r.State.Sorties[n-1].Outcome, r.State.Sorties[n-1].Ended = mission.StatusSucceeded, r.State.ClosedAt
 				}
@@ -242,22 +266,41 @@ func failRun(r *mission.Record, a *mission.Attempt, note string) error {
 	return nil
 }
 
-func (s *App) fail(h, stepID, run, note string) (mission.Record, error) {
+func (s *App) fail(h, stepID, run, note string, brief *briefing) (mission.Record, error) {
+	if brief != nil {
+		note = platform.Fallback(trimNote(note), brief.sections["cause"])
+	}
 	if note = trimNote(note); note == "" {
-		return mission.Record{}, mission.Problem("usage", "fail needs --note TEXT: the record keeps why the step failed")
+		return mission.Record{}, mission.Problem("usage", "fail needs --brief FILE with a Cause section")
 	}
-	r, e := s.load(h)
-	if e != nil {
-		return r, e
-	}
-	a, e := heldRun(&r, stepID, run)
+	var id string
+	r, e := s.update(h, func(r *mission.Record) error {
+		if e := requireOpen(*r); e != nil {
+			return e
+		}
+		a, e := heldRun(r, stepID, run)
+		if e != nil {
+			return e
+		}
+		id = a.ID
+		if brief == nil {
+			return mission.ErrNoWrite
+		}
+		a.ArtifactHash = ""
+		return s.writeBriefing(*r, a, brief.text)
+	})
 	if e != nil {
 		return r, e
 	}
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer signal.Stop(sigs)
-	if r, e = s.finish(h, a.ID, true, note); e != nil || r.State.Status != mission.StatusRetrying {
+	if brief != nil {
+		if r, e = s.verify(h, id); e != nil {
+			return r, e
+		}
+	}
+	if r, e = s.finish(h, id, true, note); e != nil || r.State.Status != mission.StatusRetrying {
 		return r, e
 	}
 	if _, e = s.nextSortie(h); e != nil {

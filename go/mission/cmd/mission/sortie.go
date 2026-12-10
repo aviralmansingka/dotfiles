@@ -45,6 +45,11 @@ func (s *App) move(h, actor string, mv mission.Move, also func(*mission.Record) 
 		if e != nil {
 			return e
 		}
+		if mv.Event == "seat" || mv.Event == "reopen" && !mv.Scratch {
+			if e := s.abandonStep(*r); e != nil {
+				return e
+			}
+		}
 		r.State = st
 		if also != nil {
 			return also(r)
@@ -250,7 +255,7 @@ func captainOrders(r mission.Record) string {
 ## Rules
 
 - mission run takes the harness and model from the step's labels, holds the step's claim, and floats the trooper in your tab. Wait for the run to end, then read the record with `+"`mission steps %[1]s`"+`.
-- A failed step with attempts left runs again with mission run. The CLI counts attempts; after the last it ends this sortie and seats a fresh captain.
+- Retry a failed step with attempts left using mission retry STEP --note TEXT. The CLI counts attempts; after the final failure it ends this sortie and seats a fresh captain if sorties remain.
 - Send every question to the commander with `+"`mission ask %[1]s --text \"<full briefing>\" --step SNN --kind question`"+`, then wait for the answer.
 - Never edit code or any repository file yourself; troopers make every change.
 - Stop at every checkpoint; only the general accepts it.

@@ -86,7 +86,11 @@ func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
 			if b.Machine != s.Catalog.Machine() {
 				return mission.Problem("wrong_machine", "worktree is bound on %s", b.Machine)
 			}
-			if e = s.Worktrees.Ensure(checkout, b.Cwd, b.Branch); e != nil {
+			branch := b.Branch
+			if a, e := mission.FindAttempt(&r.State, r.State.Steps[r.State.Current].Attempt); e == nil && managedStep(*r, *a) && !mission.Merged(r.Mission, r.State, a.Step) {
+				branch = a.Branch
+			}
+			if e = s.Worktrees.Ensure(checkout, b.Cwd, branch); e != nil {
 				return e
 			}
 			if cwd != "" {
@@ -98,11 +102,11 @@ func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
 					return mission.Problem("worktree_mismatch", "mission is bound to %s", b.Cwd)
 				}
 			}
-			branch, e := s.Catalog.Branch(b.Cwd)
+			actual, e := s.Catalog.Branch(b.Cwd)
 			if e != nil {
 				return e
 			}
-			if branch != b.Branch {
+			if actual != branch {
 				return mission.Problem("worktree_mismatch", "mission branch changed")
 			}
 			_, e = s.checkBinding(*r, b.Cwd, branch)
@@ -222,7 +226,9 @@ func (s *App) attachBinding(r *mission.Record, p mission.PiAttachment, cwd, bran
 		b = &mission.RuntimeBinding{Machine: s.Catalog.Machine(), Common: common, Cwd: cwd, Branch: branch}
 		r.State.Runtime = b
 	}
-	if b.Machine != s.Catalog.Machine() || b.Common != common || b.Cwd != cwd || b.Branch != branch {
+	step := listedAttempt(*r)
+	atStep := step != nil && managedStep(*r, *step) && branch == step.Branch
+	if b.Machine != s.Catalog.Machine() || b.Common != common || b.Cwd != cwd || b.Branch != branch && !atStep {
 		return mission.Problem("worktree_mismatch", "mission runtime binding differs from this worktree")
 	}
 	if b.SessionID != "" && b.SessionID != p.SessionID {

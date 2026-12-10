@@ -225,6 +225,12 @@ func (s *App) claim(h, stepID string, rs runSpec) (mission.Claim, error) {
 				return e
 			}
 			a.Execution = "pi"
+		} else if r.Mission.Kind == "implementation" && r.State.Runtime == nil {
+			common, e := s.Catalog.Common(cwd)
+			if e != nil {
+				return e
+			}
+			r.State.Runtime = &mission.RuntimeBinding{Machine: s.Catalog.Machine(), Cwd: cwd, Branch: branch, Common: common}
 		}
 		started, e := s.startAttempt(r, st, a)
 		if e != nil {
@@ -400,8 +406,15 @@ func (s *App) startAttempt(r *mission.Record, st mission.Step, a mission.Attempt
 	a.ID, a.Sequence, a.Step, a.Status, a.Sortie = mission.UID("attempt-"), seq, st.ID, "running", r.State.Sortie
 	a.Started, a.Updated, a.Machine = mission.Now(), mission.Now(), s.Catalog.Machine()
 	a.SpecHash, a.Artifact, a.Events = r.State.SpecHash, artifact, []mission.Event{}
+	if e := s.prepareStepBranch(r, &a, st.ID); e != nil {
+		return nil, e
+	}
+	ss = r.State.Steps[st.ID]
 	a.Definition = &st
 	a.Brief = assignedBrief(r.Mission, st)
+	if a.RetryNote != "" {
+		a.Brief += "\n## What to do differently\n\n" + a.RetryNote + "\n"
+	}
 	a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "version", At: mission.Now(), Tool: "mission", Summary: versionSummary(rexVersionRead())})
 	r.State.Attempts = append(r.State.Attempts, a)
 	r.State.Active = a.ID

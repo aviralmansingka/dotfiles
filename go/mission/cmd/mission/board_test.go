@@ -65,12 +65,13 @@ func TestSoloFlowWithTheBoardNames(t *testing.T) {
 	if len(rows) != 2 || rows[0].State != "ready" || rows[0].NextCommand == nil || *rows[0].NextCommand != "mission claim "+h+" S01" {
 		t.Fatalf("a fresh mission offers S01: %+v", rows)
 	}
-	out, e := cli(t, s, "complete", h, "S01", "--evidence", "https://example.invalid/plan", "--actor", "owner")
+	result := testBrief(t, successBrief)
+	out, e := cli(t, s, "complete", h, "S01", "--brief", result, "--evidence", "https://example.invalid/plan", "--actor", "owner")
 	must(t, e)
 	if out.(completion).Status != "succeeded" {
 		t.Fatalf("complete S01: %+v", out)
 	}
-	_, e = cli(t, s, "complete", h+"/S02", "--evidence", "abc1234", "--actor", "owner")
+	_, e = cli(t, s, "complete", h+"/S02", "--brief", result, "--evidence", "abc1234", "--actor", "owner")
 	wantCode(t, e, "checks_failed")
 	v, e = cli(t, s, "steps", h, "--state", "running")
 	must(t, e)
@@ -78,7 +79,7 @@ func TestSoloFlowWithTheBoardNames(t *testing.T) {
 		t.Fatalf("the failed complete keeps the claim and shows its checks: %+v", rows)
 	}
 	must(t, os.WriteFile(filepath.Join(checkout, "built"), []byte("ok"), 0600))
-	out, e = cli(t, s, "complete", h, "S02", "--actor", "owner")
+	out, e = cli(t, s, "complete", h, "S02", "--brief", result, "--actor", "owner")
 	must(t, e)
 	c := out.(completion)
 	if c.Status != "succeeded" || c.NextCommand == nil || !strings.HasPrefix(*c.NextCommand, "mission accept "+h+" C01") {
@@ -114,7 +115,7 @@ func TestDefineEditsAnExistingMission(t *testing.T) {
 	if len(r.Mission.Steps) != 3 || r.Mission.Steps[0].Instructions != "Use the template" || r.State.Steps["S03"].Status != "pending" {
 		t.Fatalf("create edits steps: %+v", r.Mission.Steps)
 	}
-	_, e = cli(t, s, "complete", h, "S01", "--evidence", "abc", "--actor", "owner")
+	_, e = cli(t, s, "complete", h, "S01", "--brief", testBrief(t, successBrief), "--evidence", "abc", "--actor", "owner")
 	must(t, e)
 	must(t, os.WriteFile(brief, []byte(strings.Replace(edited, "Use the template", "Use another template", 1)), 0600))
 	_, e = cli(t, s, "define", h, "--file", brief)
@@ -127,7 +128,7 @@ func TestDefineEditsAnExistingMission(t *testing.T) {
 	wantCode(t, e, "brief_changed")
 }
 
-func TestClaimReleaseFailReopenByStep(t *testing.T) {
+func TestClaimReleaseFailConsumesAttempts(t *testing.T) {
 	s, _, _ := soloFixture(t, "research")
 	h := "dotfiles/solo"
 	_, e := cli(t, s, "claim", h, "S02", "--agent", "worker")
@@ -137,23 +138,26 @@ func TestClaimReleaseFailReopenByStep(t *testing.T) {
 	run := c.(mission.Claim).Attempt.ID
 	_, e = cli(t, s, "release", h, "S01")
 	must(t, e)
+	result := testBrief(t, failureBrief)
 	for range 2 {
 		_, e = cli(t, s, "claim", h, "S01", "--agent", "worker")
 		must(t, e)
-		_, e = cli(t, s, "fail", h, "S01", "--note", "blocked on credentials")
+		_, e = cli(t, s, "fail", h, "S01", "--brief", result, "--note", "blocked on credentials")
 		must(t, e)
 	}
 	v, e := cli(t, s, "steps", h, "--state", "failed")
 	must(t, e)
-	if rows := v.([]stepRow); len(rows) != 1 || *rows[0].NextCommand != "mission reopen "+h+" S01" {
-		t.Fatalf("a failed step offers reopen: %+v", rows)
+	if rows := v.([]stepRow); len(rows) != 1 || rows[0].NextCommand == nil || *rows[0].NextCommand != "mission reopen "+h {
+		t.Fatalf("an exhausted sortie offers mission reopen: %+v", rows)
 	}
 	_, e = cli(t, s, "reopen", h, "S01")
-	must(t, e)
+	wantCode(t, e, "usage")
+	_, e = cli(t, s, "retry", h, "S01", "--note", "Try again")
+	wantCode(t, e, "attempts_spent")
 	r, e := s.load(h)
 	must(t, e)
-	if r.State.Steps["S01"].Status != "pending" || r.State.Steps["S01"].Attempts != 0 || r.State.Attempts[0].ID != run || r.State.Attempts[0].Status != claimReleased {
-		t.Fatalf("reopen: %+v", r.State)
+	if r.State.Steps["S01"].Status != "failed" || r.State.Steps["S01"].Attempts != 3 || r.State.Attempts[0].ID != run || r.State.Attempts[0].Status != claimReleased {
+		t.Fatalf("release did not refund an attempt: %+v", r.State)
 	}
 }
 
@@ -171,7 +175,7 @@ func TestAcceptDoesNotRebindChangedEvidence(t *testing.T) {
 
 func TestOldNamesAndFlagsAreGone(t *testing.T) {
 	s, h := fixture(t)
-	for _, name := range []string{"finish", "new", "step", "record", "pickup", "abandon", "repair", "retry", "checkpoint", "close", "next", "ready", "show", "settle", "ui", "render", "review"} {
+	for _, name := range []string{"finish", "new", "step", "record", "pickup", "abandon", "repair", "checkpoint", "close", "next", "ready", "show", "settle", "ui", "render", "review"} {
 		a, e := platform.ParseArgs([]string{name, h})
 		must(t, e)
 		_, e = dispatch(name, a, s)
@@ -220,13 +224,14 @@ func TestTerminalOutputIsOneLinePerResult(t *testing.T) {
 func TestAFailedCompleteOffersCompleteAgain(t *testing.T) {
 	s, checkout, _ := soloFixture(t)
 	h := "dotfiles/solo"
-	_, e := cli(t, s, "complete", h, "S01", "--evidence", "abc", "--actor", "owner")
+	result := testBrief(t, successBrief)
+	_, e := cli(t, s, "complete", h, "S01", "--brief", result, "--evidence", "abc", "--actor", "owner")
 	must(t, e)
-	_, e = cli(t, s, "complete", h, "S02", "--evidence", "abc", "--actor", "owner")
+	_, e = cli(t, s, "complete", h, "S02", "--brief", result, "--evidence", "abc", "--actor", "owner")
 	wantCode(t, e, "checks_failed")
 	rows, e := s.board(h, "running")
 	must(t, e)
-	if len(rows) != 1 || rows[0].NextCommand == nil || *rows[0].NextCommand != "mission complete "+h+" S02" {
+	if len(rows) != 1 || rows[0].NextCommand == nil || *rows[0].NextCommand != "mission complete "+h+" S02 --brief FILE" {
 		t.Fatalf("the kept claim offers complete again: %+v", rows)
 	}
 	_ = checkout

@@ -88,13 +88,20 @@ func (s *App) executeChecks(st mission.Step, cwd string, before mission.Snapshot
 
 func (s *App) recordVerification(r *mission.Record, a *mission.Attempt, st mission.Step, run *mission.Verification, before mission.Snapshot, logs [][]byte) error {
 	after := s.subject(*r, *a, st)
-	if after.Hash != before.Hash {
+	if after.Hash != before.Hash || after.ArtifactHash != before.ArtifactHash {
 		for i := range run.Results {
 			if run.Results[i].Verdict == "passed" {
 				run.Results[i].Verdict = "inconclusive"
 				run.Results[i].Summary = "Checked input changed during verification; rerun checks"
 			}
 		}
+	} else if a.Briefing && before.ArtifactErr == nil {
+		text := parseBriefing(string(before.Artifact)).text + checkBriefing(*run, logs)
+		if e := s.writeBriefing(*r, a, text); e != nil {
+			return e
+		}
+		before.ArtifactHash = mission.Digest([]byte(text))
+		a.ArtifactHash = before.ArtifactHash
 	}
 	run.Ended = mission.Now()
 	for i := range run.Results {

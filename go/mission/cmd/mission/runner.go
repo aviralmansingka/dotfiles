@@ -82,18 +82,22 @@ func (s *App) prepareRun(h string, hs harness, req harnessRun) (mission.Claim, e
 		if e != nil {
 			return e
 		}
-		prev := previousRun(*r, *a)
-		switch {
-		case !req.Fresh && prev != nil && prev.Harness == hs.Name && prev.SessionID != "" && hs.canResume() && sessionWritten(*prev):
-			a.SessionID, a.SessionFile = prev.SessionID, prev.SessionFile
-		case hs.PresetSession != "":
-			a.SessionID = hs.presetSession(a.Cwd)
-			a.SessionFile = hs.transcript(a.Cwd, a.SessionID)
-		}
+		configureRun(*r, a, hs, req.Fresh)
 		out, e = s.emitClaim(*r, *a)
 		return e
 	})
 	return out, e
+}
+
+func configureRun(r mission.Record, a *mission.Attempt, hs harness, fresh bool) {
+	prev := previousRun(r, *a)
+	switch {
+	case !fresh && prev != nil && prev.Sortie == a.Sortie && prev.Harness == hs.Name && prev.SessionID != "" && hs.canResume() && sessionWritten(*prev):
+		a.SessionID, a.SessionFile = prev.SessionID, prev.SessionFile
+	case hs.PresetSession != "":
+		a.SessionID = hs.presetSession(a.Cwd)
+		a.SessionFile = hs.transcript(a.Cwd, a.SessionID)
+	}
 }
 
 func sessionWritten(a mission.Attempt) bool {
@@ -178,13 +182,17 @@ func (s *App) openRunWindow(h string, req harnessRun) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	seat, e := s.floatRun(c.Handle, c.Attempt, req, seatFromEnv())
+	return s.launchFloat(c, req, seatFromEnv())
+}
+
+func (s *App) launchFloat(c mission.Claim, req harnessRun, anchor *mission.Seat) (mission.Claim, error) {
+	seat, e := s.floatRun(c.Handle, c.Attempt, req, anchor)
 	if e != nil {
 		s.release(c.Handle, "", c.Attempt.ID, "rex float did not open: "+e.Error())
-		return nil, e
+		return c, e
 	}
 	_, e = s.update(c.Handle, func(r *mission.Record) error {
-		a, e := runFor(r, c.Attempt.ID)
+		a, e := mission.FindAttempt(&r.State, c.Attempt.ID)
 		if e != nil {
 			return e
 		}
@@ -451,9 +459,14 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 		return r, nil
 	}
 	if completeOnExit && waitErr == nil {
-		if done, e := s.finish(handle, id, false, "Run wrapper observed process exit"); e == nil {
-			return done, nil
-		} else if rel, re := s.release(handle, "", id, "process exited without completing: "+e.Error()); re == nil {
+		brief, e := readBriefing(output, "complete")
+		if e == nil {
+			_, e = s.complete(handle, c.Attempt.Step, completeReq{Run: id, Briefing: brief, Note: "Run wrapper observed process exit"})
+		}
+		if e == nil {
+			return s.load(handle)
+		}
+		if rel, re := s.release(handle, "", id, "process exited without completing: "+e.Error()); re == nil {
 			return rel, e
 		}
 	}

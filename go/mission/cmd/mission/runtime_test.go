@@ -546,7 +546,7 @@ func TestFirstClaimMakesTheMissionWorktree(t *testing.T) {
 	c, e := s.claim(h, "", runSpec{Actor: "pi"})
 	must(t, e)
 	want := realPath(t, filepath.Join(home, ".local", "share", "rex", "worktrees", "dotfiles", "mission-auto-worktree"))
-	if c.Attempt.Cwd != want || c.Attempt.Branch != mission.MissionBranch("auto-worktree") {
+	if c.Attempt.Cwd != want || c.Attempt.Branch != mission.MissionBranch("auto-worktree")+"-S01" {
 		t.Fatalf("claim ran in %s on %s, want the mission worktree %s", c.Attempt.Cwd, c.Attempt.Branch, want)
 	}
 }

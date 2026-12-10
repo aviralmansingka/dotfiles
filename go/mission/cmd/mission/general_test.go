@@ -339,7 +339,7 @@ func TestCrewRefused(t *testing.T) {
 		_, e := generalCLI(t, s, cmd, h, "--as", "trooper-test-1", "--note", "test")
 		wantCode(t, e, "forbidden")
 	}
-	for _, cmd := range []string{"help", "list", "steps", "define", "cancel", "accept", "demo", "checks", "repo", "plan", "deploy", "launch", "claim", "complete", "fail", "reopen", "open", "run", "ask", "progress", "hook", "release", "heartbeat", "verify", "workspace", "attach", "whoami", "actors", "channels", "post", "reply", "read", "tail", "wait", "inbox", "holotable", "holo", "ui", "render", "create", "review", "bogus"} {
+	for _, cmd := range []string{"help", "list", "steps", "define", "cancel", "accept", "demo", "checks", "repo", "plan", "deploy", "launch", "claim", "complete", "fail", "reopen", "retry", "open", "run", "ask", "progress", "hook", "release", "heartbeat", "verify", "workspace", "attach", "whoami", "actors", "channels", "post", "reply", "read", "tail", "wait", "inbox", "holotable", "holo", "ui", "render", "create", "review", "bogus"} {
 		env := runCLI(t, "--json", cmd, "--as", "unknown", "--vault", t.TempDir())
 		if env.Error.Code != "unknown_actor" {
 			t.Errorf("%s: %+v", cmd, env)

@@ -80,7 +80,7 @@ func TestAdvisoryPrefixAcceptedByDefine(t *testing.T) {
 }
 
 func TestHelpListsCompleteAndClaims(t *testing.T) {
-	for _, want := range []string{"mission complete STEP [--evidence REF]...", "--take", "advisory:"} {
+	for _, want := range []string{"mission complete STEP --brief FILE [--evidence REF]...", "--take", "advisory:"} {
 		if !strings.Contains(help, want) {
 			t.Fatalf("help misses %q", want)
 		}

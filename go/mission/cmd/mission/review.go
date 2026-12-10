@@ -240,6 +240,9 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 			if cs.Evidence != a.Artifact || !s.verified(*r, *a) || !slices.Contains(last.Results[0].Evidence, mission.Evidence{Path: cs.Evidence, Hash: cs.Hash}) {
 				return mission.Problem("evidence_changed", "checked input or verification evidence changed since this result; run checks again before:\n  mission accept %s %s --note \"Reviewed the new evidence\"", r.Handle, id)
 			}
+			if e := s.mergeStep(*r, *a); e != nil {
+				return e
+			}
 		}
 		cs.Actor = actor
 		cs.Note = note
@@ -368,6 +371,9 @@ func (s *App) reopen(h, id, note string) (mission.Record, error) {
 		if mission.AllPassed(run, st) {
 			cs := r.State.Checkpoints[target]
 			cs.Hash = before.ArtifactHash
+			if a.Briefing {
+				cs.Hash = a.ArtifactHash
+			}
 			r.State.Checkpoints[target] = cs
 		} else {
 			failed = mission.Problem("checks_failed", "reopened review failed checks: %s", mission.VerificationSummary(run))

@@ -106,8 +106,10 @@ func TestCappedOutputKeepsOneMiB(t *testing.T) {
 	var out cappedOutput
 	n, e := io.Copy(&out, bytes.NewReader(bytes.Repeat([]byte("x"), 3<<20)))
 	must(t, e)
-	if n != 3<<20 || len(out.Bytes()) != 1<<20 || !out.truncated {
-		t.Fatalf("copied %d, kept %d bytes, truncated %v", n, len(out.Bytes()), out.truncated)
+	_, e = out.Write([]byte("last output\n"))
+	must(t, e)
+	if n != 3<<20 || len(out.Bytes()) != 1<<20 || !out.truncated || !bytes.HasSuffix(out.Bytes(), []byte("last output\n")) {
+		t.Fatalf("copied %d, kept %d bytes, truncated %v; expected tail output", n, len(out.Bytes()), out.truncated)
 	}
 }
 

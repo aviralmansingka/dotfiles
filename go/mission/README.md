@@ -35,15 +35,19 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
   name the harness and model, heartbeats while it lives, and resumes the same harness's
   session on a later run. `mission run STEP -- COMMAND` runs any command.
 - `mission claim STEP [--take]` and `mission release STEP` hold and drop a claim.
-- `mission complete STEP [--evidence REF]...` runs the step's declared checks and
-  completes it only when every required check passes; a failure keeps the claim.
-  On an implementation step it refuses with `uncommitted_changes` until the
-  checkout's changes are committed.
-  Without a claim it is the owner's direct path.
-- `mission fail STEP --note TEXT`, `mission reopen STEP`, and
-  `mission cancel REPO/SLUG --note TEXT`.
-- `mission accept REPO/SLUG [C02] --note TEXT` accepts a checkpoint, bound to
-  checked evidence. Omit the id only when one waits. It never reruns checks.
+- `mission complete STEP --brief FILE [--evidence REF]...` runs the declared
+  checks and adds their results to the briefing in the vault. Required failures
+  keep the claim. Commit changes on the step branch before completing. Complete
+  squash-merges the step unless a checkpoint follows it.
+- `mission fail STEP --brief FILE` records a failed attempt. Both briefings need
+  headings Outcome, Summary, Changes, and Evidence. A failure also needs Cause,
+  What was tried, and Next time. Keep the files cited under Evidence in the vault.
+- `mission retry STEP --note TEXT` starts a fresh attempt from the step's base.
+  It refuses a live claim or an exhausted attempt budget. `mission reopen REPO/SLUG`
+  starts a new sortie for a failed or canceled mission.
+- `mission cancel REPO/SLUG --note TEXT` retires a mission.
+- `mission accept REPO/SLUG [C02] --note TEXT` accepts a checkpoint and
+  squash-merges its checked step. Omit the id only when one waits. It never reruns checks.
 - `mission open STEP [RUN]` focuses the run's live rex block, opens a window with
   its resume command (`--go` runs it), opens its transcript, or prints the
   command for another machine.

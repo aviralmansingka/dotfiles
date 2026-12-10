@@ -31,7 +31,11 @@ func attemptLine(r mission.Record) string {
 }
 
 func stepBrief(r mission.Record, st mission.Step) string {
-	return assignedBrief(r.Mission, st) + "\n" + attemptLine(r) + "\n"
+	text := assignedBrief(r.Mission, st)
+	if a := listedAttempt(r); a != nil && a.Brief != "" {
+		text = a.Brief
+	}
+	return text + "\n" + attemptLine(r) + "\n"
 }
 
 func stepContext(r mission.Record) string {
@@ -199,5 +203,5 @@ func (s *App) stoppedRunMessage(r mission.Record, a mission.Attempt) string {
 }
 
 func finishBlock(h, step, artifact string) string {
-	return fmt.Sprintf("\n## Finish\nWrite the step's result to %s.\nWhen it is ready, commit your changes on the branch, then run:\n  mission complete %s %s\nThe step completes only when its changes are committed and its required checks pass; a failed check keeps your claim, so fix the cause and run it again. If you cannot finish, run:\n  mission fail %s %s --note \"why\"\n", artifact, h, step, h, step)
+	return fmt.Sprintf("\n## Finish\nWrite a Markdown briefing to %s with headings Outcome, Summary, Changes, and Evidence. Keep evidence files in the vault. The CLI adds Checks.\nCommit your changes on the step branch, then run:\n  mission complete %s %s --brief %s\nA failed required check keeps your claim. Fix the cause and run complete again. If you cannot finish, add Cause, What was tried, and Next time to the briefing and run:\n  mission fail %s %s --brief %s\n", artifact, h, step, shellQuote(artifact), h, step, shellQuote(artifact))
 }

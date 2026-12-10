@@ -27,15 +27,15 @@ General:
   mission reopen REPO/SLUG [--from scratch]
       Next sortie of a failed or canceled mission with fresh attempts; scratch cuts a new branch
   mission cancel REPO/SLUG --note TEXT     Release claims and cancel; succeeded is unchanged
-  mission reopen STEP                     Make a failed step ready again
+  mission retry STEP --note TEXT          Start a fresh attempt from the recorded step base
 
 Crew:
   mission steps [REPO[/SLUG]] [--state S]   Step board; --record returns the ledger
   mission claim STEP [--agent NAME] [--take]
   mission release STEP [--note TEXT]
-  mission complete STEP [--evidence REF]... [--note TEXT] [--cwd DIR]
+  mission complete STEP --brief FILE [--evidence REF]... [--note TEXT] [--cwd DIR]
       Run every declared check; required failures keep the claim; advisory: checks never block
-  mission fail STEP --note TEXT
+  mission fail STEP --brief FILE [--note TEXT]
   mission open STEP [RUN] [--go]           Focus a run or show its resume command
   mission run STEP [--harness H] [--model M] [--headless] [--fresh] [--take]
       Without --harness the step's labels name the harness and model
@@ -195,6 +195,8 @@ func dispatch(cmd string, a platform.Args, s *App) (any, error) {
 		return nil, createRemoved()
 	case "reopen":
 		return cmdReopen(a, s)
+	case "retry":
+		return cmdRetry(a, s)
 	case "start":
 		return cmdStart(a, s)
 	case "stop":

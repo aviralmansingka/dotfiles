@@ -3919,6 +3919,12 @@ Missions run as Rex seats under one captain window. Deploy, launch intents, atta
 
 **Where.** `go/mission/cmd/mission/runner.go`
 
+#### Squash checked step branches in the mission worktree
+
+**Decision.** An implementation step cuts its own branch from the current mission tip in the existing worktree. Completion without a checkpoint, or acceptance after one, squashes the checked commit onto that tip. The CLI stores the briefing and generated check results in the vault and binds the complete briefing and step commit to the check evidence. Retry resets only the unmerged step branch to its recorded base and gives a fresh attempt the retry note without editing the mission brief.
+
+**Where.** `go/mission/cmd/mission/step_branch.go`, `go/mission/cmd/mission/briefing.go`, `go/mission/cmd/mission/retry.go`
+
 ### Roles, briefs and reports
 
 #### Keep general decisions at mission scope and bind acceptance to checked evidence
@@ -4045,7 +4051,7 @@ The core runs checks and the checker owns machine facts. Checks run outside the 
 
 **Context.** A stow symlink outside the module must not block a check. `io.Copy` prefers a `ReaderFrom` destination over `Write`, so an embedded `bytes.Buffer` would bypass the output cap.
 
-**Decision.** Both presets run through one `runGrouped` path: two-minute deadline, 1 MiB output cap and process-group kill. The capped output keeps its buffer as a field, not an embedded `bytes.Buffer`. `go-test` fingerprints and runs scoped to the one Go module root. A `cmd:` check binds to the same repository fingerprint, so a checkout change invalidates its evidence, but only `go-test` owns `RepoErr`.
+**Decision.** Both presets run through one `runGrouped` path: two-minute deadline, a 1 MiB output tail and process-group kill. The capped output keeps its buffer as a field, not an embedded `bytes.Buffer`. `go-test` fingerprints and runs scoped to the one Go module root. A `cmd:` check binds to the same repository fingerprint, so a checkout change invalidates its evidence, but only `go-test` owns `RepoErr`.
 
 **For agents.** Do not embed `bytes.Buffer` in the capped writer or route a preset around `runGrouped`.
 

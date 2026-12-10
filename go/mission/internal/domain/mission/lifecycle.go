@@ -69,6 +69,7 @@ var Transitions = []Row{
 	{StatusWaiting, "accept", StatusRunning, "the general accepts the checkpoint and steps remain"},
 	{StatusWaiting, "accept", StatusSucceeded, "the general accepts the checkpoint after the last step"},
 	{StatusWaiting, "retry", StatusRunning, "the pending checkpoint's step has attempts left"},
+	{StatusRunning, "retry", StatusRunning, "the unmerged step has attempts left"},
 	{StatusRunning, "stop", StatusStopped, "the general stops a running mission"},
 	{StatusWaiting, "stop", StatusStopped, "the general stops a waiting mission"},
 	{StatusStopped, "resume", StatusRunning, "the mission was running before stop"},
@@ -285,16 +286,22 @@ func move(m Mission, s *State, mv Move) (string, error) {
 		s.Checkpoints[s.Pending], s.Pending = cs, ""
 		return settle(m, s, mv), nil
 	case "retry":
-		id := stepBefore(m, s.Pending)
-		if id == "" || mv.Step != "" && mv.Step != id {
-			return "", Problem("invalid_move", "retry %s: only the step of a pending checkpoint can be retried", mv.Step)
+		id, e := nextUnmerged(m, *s)
+		if e != nil {
+			return "", e
+		}
+		if mv.Step != "" && mv.Step != id || s.Pending != "" && stepBefore(m, s.Pending) != id {
+			return "", Problem("step_blocked", "retry %s: the first unmerged step is %s", mv.Step, id)
 		}
 		ss := s.Steps[id]
 		if ss.Attempts >= m.AttemptBudget(id) {
-			return "", Problem("invalid_move", "%s has no attempts left this sortie; cancel and reopen the mission", id)
+			return "", Problem("attempts_spent", "%s has no attempts left this sortie", id)
 		}
-		ss.Status = "pending"
-		s.Steps[id], s.Checkpoints[s.Pending], s.Pending = ss, CheckState{Status: "not_reached"}, ""
+		ss.Status, ss.Evidence = "pending", ""
+		s.Steps[id] = ss
+		if s.Pending != "" {
+			s.Checkpoints[s.Pending], s.Pending = CheckState{Status: "not_reached"}, ""
+		}
 		return StatusRunning, nil
 	case "stop":
 		s.Stopped = s.Status
