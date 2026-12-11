@@ -5,12 +5,16 @@ import (
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/tracker"
 )
 
 type Vault interface {
 	mission.Repository
+	tracker.Tracker
+	WriteDefinition(string, []byte) error
+	CreateQueued(mission.Mission, []mission.PendingSync) (mission.Record, error)
+	Flush(string, func(mission.Record, mission.PendingSync) (*mission.Ticket, error)) error
 	Path(parts ...string) (string, error)
-	Create(m mission.Mission) (mission.Record, error)
 	AddRepo(slug, checkout, remote string) (mission.Repo, error)
 	Repo(slug string) (mission.Repo, error)
 	EditPath(handle string) (string, error)
@@ -19,6 +23,8 @@ type Vault interface {
 
 type App struct {
 	Repo      Vault
+	Mirror    tracker.Mirror
+	preparing bool
 	Checks    mission.Checker
 	Catalog   mission.Catalog
 	Worktrees mission.Workspace
@@ -75,8 +81,11 @@ func (s *App) updateProjected(handle string, pending bool, fn func(*mission.Reco
 		update = s.Repo.UpdatePending
 	}
 	var posts []ledgerPost
+	var events []mission.PendingSync
+	var editing bool
 	r, e := update(handle, s.writer, func(r *mission.Record) error {
 		before := snapshotLedger(*r)
+		hash, definition := r.State.SpecHash, r.DefinitionHash
 		if e := fn(r); e != nil {
 			return e
 		}
@@ -87,10 +96,18 @@ func (s *App) updateProjected(handle string, pending bool, fn func(*mission.Reco
 			}
 		}
 		posts = before.posts(*r)
+		editing = pending || definition != r.DefinitionHash
+		events = s.trackerEvents(*r, posts, hash != r.State.SpecHash, before.decisions)
+		if s.Mirror != nil {
+			r.State.Outbox = append(r.State.Outbox, events...)
+		}
 		return nil
 	})
 	if committedProjection(e) {
 		s.projectLedger(&r, posts)
+		if len(events) != 0 && !editing {
+			s.syncTracker(&r, events)
+		}
 	}
 	return r, e
 }

@@ -72,7 +72,7 @@ func (s *App) runHarness(h string, req harnessRun) (any, error) {
 }
 
 func (s *App) prepareRun(h string, hs harness, req harnessRun) (mission.Claim, error) {
-	c, e := s.claim(h, req.Step, runSpec{Actor: platform.Fallback(req.Agent, hs.Name), Harness: hs.Name, Cwd: req.Cwd, Seat: seatFromEnv(), Take: req.Take})
+	c, e := s.claim(h, req.Step, runSpec{Actor: platform.Fallback(req.Agent, hs.Name), Harness: hs.Name, Model: req.Model, Cwd: req.Cwd, Seat: seatFromEnv(), Take: req.Take})
 	if e != nil {
 		return c, e
 	}
