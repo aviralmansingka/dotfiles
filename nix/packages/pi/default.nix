@@ -28,11 +28,11 @@ in
 
 buildNpmPackage rec {
   pname = "pi-coding-agent";
-  version = "1.7.0";
+  version = "1.9.1";
 
   src = ./.;
 
-  npmDepsHash = "sha256-eX+bjJaBLJNCfcNNXtmcnEHefdCJAxKQdf+10OP0Jrw=";
+  npmDepsHash = "sha256-iU02l4YqcE5aGnKXdw+IUrAxzROj8G25J6AHOHBfQT0=";
 
   dontNpmBuild = true;
 
