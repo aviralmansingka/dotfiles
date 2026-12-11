@@ -60,8 +60,8 @@ try {
   assert.deepEqual(openai.auth, subscription);
   assert.deepEqual(openai.getModels().map(model => model.id), ['gpt-6.3-astra', 'gpt-6.2-sol']);
   assert.deepEqual(openai.filterAllModels([{ type: 'classifier' }]), []);
-  assert.deepEqual(legacy().map(([id]) => id), retired);
-  assert(legacy().every(([, config]) => config.models.length === 0));
+  assert.deepEqual(legacy(), [], 'no model overlays for unconfigured providers');
+  assert.equal(registrations.length, retired.length + 1);
   for (const id of retired) {
     const guard = providers.get(id);
     assert.deepEqual(guard.auth, {});
@@ -71,7 +71,7 @@ try {
     assert.deepEqual(guard.filterAllModels([{}]), []);
   }
   await start();
-  assert.deepEqual(legacy().slice(-retired.length).map(([id]) => id), retired);
+  assert.equal(registrations.length, retired.length + 2, 'only the gateway hook needs a new registration');
   assert(!providers.has('claude-code'), 'only the plugin may register Claude Code');
   assert.deepEqual(providers.get('anthropic').getModels(), [], 'no fallback without plugin');
   assert.deepEqual(notifications, []);

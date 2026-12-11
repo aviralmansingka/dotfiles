@@ -16,9 +16,13 @@
   ],
   "packages": [
     "npm:pi-mcp-adapter",
-    "git:github.com/earendil-works/pi-claude-code@d5b5e04c314d3452d357174d16d10dda34daa2d2"
+    {
+      "source": "git:github.com/earendil-works/pi-claude-code@d5b5e04c314d3452d357174d16d10dda34daa2d2",
+      "extensions": []
+    }
   ],
   "extensions": [
+    "+extensions/claude-code.ts",
     "+extensions/cleanup.ts",
     "+extensions/model-policy.ts",
     "+extensions/opengateway.ts",

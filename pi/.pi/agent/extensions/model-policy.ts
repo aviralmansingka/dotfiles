@@ -16,18 +16,20 @@ function safeOpenAI(entry: unknown) {
 export default function (pi: ExtensionAPI) {
 	const builtins = builtinProviders();
 	const openai = builtins.find((provider) => provider.id === "openai")!;
-	const mask = (id: string) => {
+	const mask = (id: string, overlay = true) => {
 		pi.registerProvider({
 			id, name: id, auth: {},
 			getModels: () => [], getAllModels: () => [],
 			filterModels: () => [], filterAllModels: () => [],
 			stream: disabled, streamSimple: disabled,
 		});
+		if (!overlay) return;
 		try {
 			pi.registerProvider(id, { models: [] });
 		} catch {}
 	};
 	const known = new Set([...getBuiltinProviders(), ...builtins.map((provider) => provider.id)]);
+	for (const id of known) if (!allowed.has(id)) mask(id, false);
 	let previousConfig: string | undefined;
 	const checkConfig = () => {
 		let text = "";
@@ -41,8 +43,7 @@ export default function (pi: ExtensionAPI) {
 		}
 		if (text !== previousConfig) {
 			previousConfig = text;
-			for (const id of Object.keys(config?.providers ?? {})) known.add(id);
-			for (const id of known) if (!allowed.has(id)) mask(id);
+			for (const id of Object.keys(config?.providers ?? {})) if (!allowed.has(id)) mask(id);
 		}
 		const openai = config?.providers?.openai;
 		return invalid || (openai !== undefined && (!safeOpenAI(openai)
@@ -54,6 +55,9 @@ export default function (pi: ExtensionAPI) {
 
 	let blocked = false;
 	pi.on("session_start", async (_event, ctx) => {
+		for (const id of known) {
+			if (!allowed.has(id) && ctx.modelRegistry.getProvider(id)?.streamSimple !== disabled) mask(id, false);
+		}
 		previousConfig = undefined;
 		const check = () => {
 			const before = previousConfig;

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Paths: pi/.pi/agent/settings.json pi/.pi/agent/models.json pi/.pi/agent/extensions/model-policy.ts pi/.pi/agent/extensions/opengateway.ts
+// Paths: pi/.pi/agent/extensions/claude-code.ts pi/.pi/agent/settings.json pi/.pi/agent/models.json pi/.pi/agent/extensions/model-policy.ts pi/.pi/agent/extensions/opengateway.ts
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -21,11 +21,12 @@ assert.deepEqual(settings.enabledModels, expected.map(id => `${id}:high`));
 assert.equal(settings.defaultProvider, 'openai');
 assert.equal(settings.defaultModel, 'gpt-6.3-astra');
 assert.equal(settings.defaultThinkingLevel, 'high');
-assert(settings.packages.includes(plugin));
+assert.deepEqual(settings.packages.find(pkg => pkg.source === plugin), { source: plugin, extensions: [] });
+assert(!settings.packages.includes(plugin));
 assert.deepEqual(Object.keys(configured.providers), ['openai']);
 assert(settings.extensions.includes('-builtin:llama.cpp'));
 assert(!settings.extensions.some(entry => entry.includes('latest-models')));
-for (const name of ['model-policy', 'opengateway']) assert(settings.extensions.includes(`+extensions/${name}.ts`));
+for (const name of ['claude-code', 'model-policy', 'opengateway']) assert(settings.extensions.includes(`+extensions/${name}.ts`));
 console.log('model scope: five fixed IDs, Astra first at high, official Claude Code plugin pinned');
 
 const packageDir = process.env.PI_MODEL_TEST_PACKAGE_DIR;
@@ -37,10 +38,15 @@ if (packageDir) {
   const savedEnv = { ...process.env };
   const savedFetch = globalThis.fetch;
   try {
+    const git = join(temp, 'git/github.com/earendil-works');
+    mkdirSync(git, { recursive: true });
+    symlinkSync(resolve(pluginDir), join(git, 'pi-claude-code'));
     const cli = join(temp, 'claude');
+    const checks = () => readFileSync(join(temp, 'checks'), 'utf8').length;
     writeFileSync(cli, `#!${process.execPath}
 if (process.env.ANTHROPIC_API_KEY) throw new Error('API key leaked into Claude child');
 if (process.argv.slice(2).join(' ') !== 'auth status') throw new Error('Only fake login status is permitted');
+require('node:fs').appendFileSync(process.env.HOME + '/checks', '1');
 console.log(JSON.stringify({loggedIn:true, authMethod:'claude.ai', subscriptionType:'max'}));
 `);
     chmodSync(cli, 0o755);
@@ -82,8 +88,7 @@ console.log(JSON.stringify({loggedIn:true, authMethod:'claude.ai', subscriptionT
       registerCommand() {},
       on: (event, callback) => callbacks.set(event, callback),
     };
-    jiti(join(resolve(pluginDir), 'src/index.ts')).default(api);
-    for (const name of ['model-policy', 'opengateway']) jiti(new URL(`extensions/${name}.ts`, agent).pathname).default(api);
+    for (const name of ['claude-code', 'model-policy', 'opengateway']) await jiti(new URL(`extensions/${name}.ts`, agent).pathname).default(api);
     for (const args of [...legacy, ...native]) registry.registerProvider(...args);
     await runtime.refresh({ allowNetwork: false });
     const allowed = new Set(['claude-code', 'openai', 'opengateway']);
@@ -99,6 +104,10 @@ console.log(JSON.stringify({loggedIn:true, authMethod:'claude.ai', subscriptionT
     assert.equal(startup.thinkingLevel, 'high');
     bound = true;
     await callbacks.get('session_start')({}, { modelRegistry: registry, ui: { notify: (...args) => notices.push(args) } });
+    assert.equal(checks(), 1, 'startup shares one Claude status check across all model refreshes');
+    await callbacks.get('resources_discover')({ reason: 'startup' });
+    await runtime.refresh({ allowNetwork: false });
+    assert.equal(checks(), 2, 'a later refresh checks Claude login again');
     assert.equal(runtime.getError(), undefined);
     assert.deepEqual(notices, []);
     assert(runtime.getAllModels().every(model => allowed.has(model.provider)));
