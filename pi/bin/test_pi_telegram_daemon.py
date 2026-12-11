@@ -29,6 +29,12 @@ sys.modules["pi_telegram_daemon"] = daemon
 _spec.loader.exec_module(daemon)
 
 
+class TestDefaultModel(unittest.TestCase):
+
+    def test_uses_shared_astra_at_high(self):
+        self.assertEqual(daemon.DEFAULT_MODEL, "openai/gpt-6.3-astra:high")
+
+
 class TestSanitizeTitle(unittest.TestCase):
 
     def test_strips_headings_fences_and_emphasis(self):

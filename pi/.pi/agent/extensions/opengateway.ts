@@ -14,6 +14,17 @@ export const MODELS = [
 		maxTokens: 65_536,
 		cost: { input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0 },
 	},
+	{
+		id: "amazon/ergo-1.0-ultrafast",
+		name: "Amazon Ergo 1.0 UltraFast",
+		reasoning: true,
+		thinkingLevelMap: { off: null, minimal: null, low: null, medium: null, high: "high", xhigh: null, max: null },
+		input: ["text"] as ("text" | "image")[],
+		contextWindow: 1_000_000,
+		maxTokens: 65_536,
+		cost: { input: 1, output: 3, cacheRead: 0.03, cacheWrite: 0 },
+		compat: { supportsReasoningEffort: false },
+	},
 ];
 
 export default function opengatewayProvider(pi: ExtensionAPI): void {

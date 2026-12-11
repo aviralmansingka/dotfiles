@@ -117,14 +117,14 @@ exports.wrapTextWithAnsi = (text) => [text];
 		const ctx = {
 			cwd: process.cwd(),
 			hasUI: true,
-			model: { provider: "session", id: "test-model" },
+			model: { provider: "claude-code", id: "claude-opus-5-5" },
 			modelRegistry: {
-				find: options.findModel ?? (() => undefined),
-				hasConfiguredAuth() { return true; },
-				async complete(model) {
+				getAvailable: () => options.availableModels ?? [],
+				isUsingOAuth: () => true,
+				streamSimple(model) {
 					modelCalls++;
 					usedModels.push(model);
-					return { content: [{ type: "text", text: gradingText }] };
+					return { result: async () => ({ content: [{ type: "text", text: gradingText }] }) };
 				},
 			},
 			ui: {
@@ -252,19 +252,18 @@ exports.wrapTextWithAnsi = (text) => [text];
 
 	{
 		const savedOverride = process.env.PI_EXPLAIN_GRADER_MODEL;
-		process.env.PI_EXPLAIN_GRADER_MODEL = "stub/ovr-model";
+		process.env.PI_EXPLAIN_GRADER_MODEL = "openai/gpt-6.3-astra";
 		let overridden;
 		try {
 			overridden = await runExplain(["x", "enter", "tick", "enter"], {
-				findModel: (provider, id) =>
-					provider === "stub" && id === "ovr-model" ? { provider, id } : undefined,
+				availableModels: [{ provider: "openai", id: "gpt-6.3-astra" }],
 			});
 		} finally {
 			if (savedOverride === undefined) delete process.env.PI_EXPLAIN_GRADER_MODEL;
 			else process.env.PI_EXPLAIN_GRADER_MODEL = savedOverride;
 		}
 		assert.equal(overridden.modelCalls, 1);
-		assert.equal(overridden.usedModels[0].id, "ovr-model", "PI_EXPLAIN_GRADER_MODEL picks the grader model");
+		assert.equal(overridden.usedModels[0].id, "gpt-6.3-astra", "PI_EXPLAIN_GRADER_MODEL picks the grader model");
 		assert.equal(overridden.result.details.grading.verdict, "correct");
 	}
 } finally {

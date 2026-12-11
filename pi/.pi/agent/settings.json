@@ -2,22 +2,32 @@
   "defaultProvider": "openai",
   "defaultModel": "gpt-6.3-astra",
   "defaultThinkingLevel": "high",
+  "enabledModels": [
+    "openai/gpt-6.3-astra:high",
+    "claude-code/claude-opus-5-5:high",
+    "openai/gpt-6.2-sol:high",
+    "opengateway/deepseek/deepseek-v4.1-flash-ultrafast:high",
+    "opengateway/amazon/ergo-1.0-ultrafast:high"
+  ],
   "defaultTools": [
     "+tool_search",
     "+worktree",
     "+mission"
   ],
   "packages": [
-    "npm:pi-mcp-adapter"
+    "npm:pi-mcp-adapter",
+    "git:github.com/earendil-works/pi-claude-code@d5b5e04c314d3452d357174d16d10dda34daa2d2"
   ],
   "extensions": [
     "+extensions/cleanup.ts",
+    "+extensions/model-policy.ts",
     "+extensions/opengateway.ts",
     "+extensions/program-status.ts",
     "+extensions/python.ts",
     "+extensions/rounded-bar-footer.ts",
     "+extensions/thinking-title.ts",
     "+extensions/tool-call-renderer-public.ts",
+    "-builtin:llama.cpp",
     "-builtin:mcp"
   ],
   "skills": [

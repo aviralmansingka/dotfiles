@@ -45,9 +45,16 @@ On first run, sync captures live settings that differ from the base. This keeps
 `-builtin:mcp` also stays local: it disables Pi's built-in MCP in favor of the
 installed adapter. The base retains all explicitly enabled shared extensions.
 
-Later runs use the saved local file. Edit it directly, then sync. After changing
-settings inside Pi or running `pi install/remove/config`, **capture before the
-next sync** so those changes are not reset:
+Later runs use the saved local file. To use the shared model scope and startup
+model, run `./scripts/pi-settings-sync --shared-models` from the deployed checkout.
+This removes only local scope, startup model, and related thinking overrides.
+It keeps per-model thinking overrides for models outside the shared scope.
+It preserves other preferences, so the next sync cannot restore the old scope.
+Plain sync keeps local model preferences and warns when they override shared defaults.
+
+Edit other local preferences directly, then sync. After changing settings inside
+Pi or running `pi install/remove/config`, **capture before the next sync** so those
+changes are not reset:
 
 ```sh
 ./scripts/pi-settings-sync --capture
@@ -68,9 +75,8 @@ hidden path renders one label shared by every row and cannot show
 per-block titles. While a run streams, the row is a spinner; once it
 closes, a short block (15 words or fewer) renders verbatim (codex-style
 blocks are already titles) and a longer block renders its first sentence,
-then the pinned `fireworks/deepseek-v4-flash-0731` model replaces it with a
-10-15 word title (never awaited inside a handler; failures keep the
-heuristic). `/titles` toggles title rows and full thinking text.
+limited to 15 words. Titles use no model calls. `/titles` toggles title rows
+and full thinking text.
 
 Hiding thinking rows (Ctrl+T, or a click on a title row) leaves no stray
 row. The extension requires pi 1.5.0: it sets an empty hidden label, and pi
@@ -85,7 +91,7 @@ Two tests guard the contract. `scripts/test-pi-hidden-thinking.mjs` (CI)
 checks repo wiring and live deployment state read-only, including that the
 retired bundle patch stays retired. `pi/.pi/agent/extensions/
 thinking-title.test.mjs` (CI) pins the render rules and
-the nested title calls. `scripts/test-pi-hidden-thinking-render.py` (local,
+checks that titles make no model calls. `scripts/test-pi-hidden-thinking-render.py` (local,
 no model call) renders a fixture session with thinking between two bash
 calls in a real TUI. It asserts each visible thinking row is one title line
 with a blank, title, blank gap between the tool rows, and that a hidden

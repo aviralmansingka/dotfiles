@@ -9,23 +9,13 @@ import { HOMEBREW_JITI, NVM_JITI, resolveJiti } from "./test-lib/jiti.mjs";
 const require = createRequire(import.meta.url);
 const { jitiPath } = resolveJiti({ extraFallbacks: [HOMEBREW_JITI, NVM_JITI] });
 const { createJiti } = require(jitiPath);
-
 const tempRoot = mkdtempSync(join(tmpdir(), "thinking-title-test-"));
 writeFileSync(join(tempRoot, "pi-coding-agent.cjs"), 'module.exports = { VERSION: "1.5.0" };\n');
 const jiti = createJiti(import.meta.url, {
 	alias: { "@earendil-works/pi-coding-agent": join(tempRoot, "pi-coding-agent.cjs") },
 });
 const mod = jiti("./thinking-title.ts");
-const {
-	wordCount,
-	collapseWhitespace,
-	capWords,
-	firstSentence,
-	heuristicTitle,
-	cleanModelTitle,
-	escapeTitle,
-	hashText,
-} = mod;
+const { wordCount, collapseWhitespace, capWords, firstSentence, heuristicTitle, escapeTitle } = mod;
 
 assert.equal(wordCount("  one two   three "), 3);
 assert.equal(wordCount(""), 0);
@@ -39,39 +29,25 @@ assert.equal(
 	heuristicTitle("Checking the result before running the second command. Then more text follows here."),
 	"Checking the result before running the second command",
 );
-assert.equal(
-	heuristicTitle("word ".repeat(40).trim()),
-	"word ".repeat(14).trim() + " word",
-);
-assert.equal(cleanModelTitle('  "Fix the anchor parser bug in bundle chunks."  '), "Fix the anchor parser bug in bundle chunks");
-assert.equal(cleanModelTitle("## A markdown heading title\n\n"), "A markdown heading title");
-assert.equal(cleanModelTitle("one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen"), "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen");
-assert.equal(cleanModelTitle(""), "");
+assert.equal(heuristicTitle("word ".repeat(40).trim()), "word ".repeat(15).trim());
+assert.equal(heuristicTitle(""), "reasoning through the request");
 assert.equal(escapeTitle("a * b _ c [d] ~ # e ` f \\ g"), "a \\* b \\_ c \\[d\\] \\~ \\# e \\` f \\\\ g");
-assert.notEqual(hashText("alpha"), hashText("beta"));
-assert.equal(hashText("alpha"), hashText(" alpha\n\n"));
 
 const registrations = { transformers: [], commands: new Map(), handlers: new Map() };
-const pi = {
+mod.default({
 	on: (event, handler) => registrations.handlers.set(event, handler),
 	registerMarkdownTransformer: (transformer) => registrations.transformers.push(transformer),
 	registerCommand: (name, def) => registrations.commands.set(name, def),
-};
-mod.default(pi);
-assert.equal(registrations.transformers.length, 1, "one markdown transformer registered");
-assert.ok(registrations.handlers.has("session_start"));
-assert.ok(registrations.handlers.has("message_update"));
-assert.ok(registrations.handlers.has("message_end"));
+});
+assert.equal(registrations.transformers.length, 1);
+assert.deepEqual([...registrations.handlers.keys()], ["session_start"], "no model-calling message hooks remain");
 assert.ok(registrations.commands.has("titles"), "command must be /titles: /thinking is built-in");
 const transformer = registrations.transformers[0];
 const ctx = (messageType, isStreaming = false) => ({ messageType, isStreaming, availableWidth: 80 });
-
 const userText = "# Heading\n\nbody";
 assert.equal(transformer(userText, ctx("user")), userText);
 assert.equal(transformer(userText, ctx("assistant")), userText);
-
-const spinner = transformer("Anything at all while streaming", ctx("assistant-thinking", true));
-assert.match(spinner, /^[\u2800-\u28FF] thinking$/);
+assert.match(transformer("Anything at all while streaming", ctx("assistant-thinking", true)), /^[\u2800-\u28FF] thinking$/);
 assert.equal(transformer("", ctx("assistant-thinking", true)), "");
 
 const realNow = Date.now;
@@ -85,128 +61,25 @@ try {
 } finally {
 	Date.now = realNow;
 }
-
-assert.equal(
-	transformer("Planning\n  the first command.", ctx("assistant-thinking")),
-	"Planning the first command.",
-);
-
+assert.equal(transformer("Planning\n  the first command.", ctx("assistant-thinking")), "Planning the first command.");
 const longThinking =
 	"Checking the first result carefully before deciding whether the second command is necessary. " +
 	"After that I will run the second command and verify the output.";
-assert.equal(
-	transformer(longThinking, ctx("assistant-thinking")),
-	"Checking the first result carefully before deciding whether the second command is necessary",
-);
+const title = "Checking the first result carefully before deciding whether the second command is necessary";
+assert.equal(transformer(longThinking, ctx("assistant-thinking")), title);
+assert.equal(transformer("Check *this* [path]", ctx("assistant-thinking")), "Check \\*this\\* \\[path\\]");
 
-const calls = { complete: 0 };
 const hiddenLabels = [];
-const ui = {
-	setHiddenThinkingLabel: (label) => hiddenLabels.push(label),
-	notify: () => {},
+const extCtx = {
+	ui: { setHiddenThinkingLabel: (label) => hiddenLabels.push(label), notify: () => {} },
+	get modelRegistry() { assert.fail("thinking titles must not access a model registry"); },
 };
-const modelRegistry = {
-	find: (provider, id) => (provider === "fireworks" && id === "deepseek-v4-flash-0731" ? { id } : undefined),
-	complete: async () => {
-		calls.complete += 1;
-		return { content: [{ type: "text", text: '  "Patch the bundle anchors and rerun"  ' }] };
-	},
-};
-const extCtx = () => ({ ui, modelRegistry });
-const tick = () => new Promise((resolve) => setTimeout(resolve, 120));
-
-registrations.handlers.get("message_update")(
-	{ message: { role: "assistant", content: [{ type: "thinking", thinking: longThinking }] } },
-	extCtx(),
-);
-assert.equal(calls.complete, 0, "an open thinking run must not fire a title call");
-
-registrations.handlers.get("message_update")(
-	{
-		message: {
-			role: "assistant",
-			content: [
-				{ type: "thinking", thinking: longThinking },
-				{ type: "toolCall", id: "t1", name: "bash", arguments: {} },
-			],
-		},
-	},
-	extCtx(),
-);
-assert.equal(calls.complete, 1, "a closed thinking run fires exactly one title call");
-await tick();
-assert.equal(
-	transformer(longThinking, ctx("assistant-thinking")),
-	"Patch the bundle anchors and rerun",
-	"the model title replaces the heuristic once the call lands",
-);
-registrations.handlers.get("message_end")(
-	{
-		message: {
-			role: "assistant",
-			content: [
-				{ type: "thinking", thinking: longThinking },
-				{ type: "toolCall", id: "t1", name: "bash", arguments: {} },
-			],
-		},
-	},
-	extCtx(),
-);
-assert.equal(calls.complete, 1, "a cached title must not refire the call");
-
-calls.complete = 0;
-registrations.handlers.get("message_end")(
-	{ message: { role: "assistant", content: [{ type: "thinking", thinking: "Planning the first command." }] } },
-	extCtx(),
-);
-assert.equal(calls.complete, 0, "short blocks are their own titles; no model call");
-
-registrations.handlers.get("message_end")({ message: { role: "user", content: [{ type: "text", text: longThinking }] } }, extCtx());
-registrations.handlers.get("message_update")({ message: { role: "toolResult", content: [] } }, extCtx());
-assert.equal(calls.complete, 0);
-
-modelRegistry.complete = async () => {
-	throw new Error("provider down");
-};
-const otherThinking = "Deciding between two very different implementation strategies for the renderer rewrite. " +
-	"The first option is simpler but slower, the second is more work.";
-registrations.handlers.get("message_end")(
-	{ message: { role: "assistant", content: [{ type: "thinking", thinking: otherThinking }] } },
-	extCtx(),
-);
-await tick();
-assert.equal(
-	transformer(otherThinking, ctx("assistant-thinking")),
-	"Deciding between two very different implementation strategies for the renderer rewrite",
-	"a failed title call keeps the heuristic",
-);
-
-modelRegistry.find = () => undefined;
-const thirdThinking = "Working through the failure modes of the nested model call path step by step. " +
-	"Each failure needs a deterministic fallback.";
-registrations.handlers.get("message_end")(
-	{ message: { role: "assistant", content: [{ type: "thinking", thinking: thirdThinking }] } },
-	extCtx(),
-);
-assert.equal(
-	transformer(thirdThinking, ctx("assistant-thinking")),
-	"Working through the failure modes of the nested model call path step by step",
-);
-
-await registrations.commands.get("titles").handler("", { ui, modelRegistry });
+registrations.handlers.get("session_start")({}, extCtx);
+await registrations.commands.get("titles").handler("", extCtx);
 assert.equal(transformer(longThinking, ctx("assistant-thinking")), longThinking, "toggled on shows full text");
-await registrations.commands.get("titles").handler("", { ui, modelRegistry });
-assert.equal(
-	transformer(longThinking, ctx("assistant-thinking")),
-	"Patch the bundle anchors and rerun",
-	"toggled off returns to the title",
-);
-
-registrations.handlers.get("session_start")({}, extCtx());
-assert.ok(hiddenLabels.length >= 2, "session_start and /titles set the hidden label");
-for (const label of hiddenLabels) {
-	assert.equal(label, "", "every hidden label must render no text");
-}
+await registrations.commands.get("titles").handler("", extCtx);
+assert.equal(transformer(longThinking, ctx("assistant-thinking")), title, "toggled off returns to the local title");
+assert.deepEqual(hiddenLabels, ["", "", ""], "every hidden label must render no text");
 
 rmSync(tempRoot, { recursive: true, force: true });
 console.log("thinking-title tests passed");

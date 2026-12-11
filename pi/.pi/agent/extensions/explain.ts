@@ -223,24 +223,15 @@ function unavailableResult(question: string, message: string, context?: string, 
 
 function pickGraderModel(ctx: any): any {
 	const override = process.env.PI_EXPLAIN_GRADER_MODEL;
-	if (override) {
-		const slash = override.indexOf("/");
-		const m = slash > 0 ? ctx.modelRegistry.find(override.slice(0, slash), override.slice(slash + 1)) : undefined;
-		if (m) return m;
+	if (override !== undefined) {
+		const model = ctx.modelRegistry.getAvailable().find((model: any) =>
+			`${model.provider}/${model.id}` === override.trim());
+		if (!model || !["claude-code", "openai", "opengateway"].includes(model.provider)) return undefined;
+		return model.provider === "opengateway" || ctx.modelRegistry.isUsingOAuth(model) === true ? model : undefined;
 	}
-	for (const [provider, id] of [
-		["fireworks", "accounts/fireworks/routers/glm-5p3-fast"],
-		["fireworks", "accounts/fireworks/routers/glm-5p2-fast"],
-		["anthropic", "claude-haiku-4-5"],
-		["openai", "gpt-4o-mini"],
-		["google", "gemini-2.5-flash"],
-		["fireworks", "glm-fast-latest"],
-		["fireworks", "deepseek-v4-flash-0731"],
-	] as const) {
-		const m = ctx.modelRegistry.find(provider, id);
-		if (m && (!ctx.modelRegistry.hasConfiguredAuth || ctx.modelRegistry.hasConfiguredAuth(m))) return m;
-	}
-	return ctx.model;
+	const model = ctx.model;
+	return model && ["claude-code", "openai"].includes(model.provider) && ctx.modelRegistry.isUsingOAuth(model) === true
+		? model : undefined;
 }
 
 function extractGrading(raw: string): Grading | undefined {
@@ -320,19 +311,22 @@ export default function explain(pi: ExtensionAPI) {
 			}
 			const grade = async (answer: string): Promise<{ grading?: Grading; gradeError?: string }> => {
 				const model = pickGraderModel(ctx);
+				if (!model) return {
+					gradeError: "no eligible grader; use an active claude-code/openai OAuth model or set PI_EXPLAIN_GRADER_MODEL to an available claude-code/openai model with OAuth or an opengateway model",
+				};
 				const graderPrompt =
 					`Question asked of the learner:\n${question}\n\n` +
 					`Expected — the claims a correct answer must contain:\n${expected}\n\n` +
 					`Learner's answer (their own words):\n${answer}`;
 				try {
-					const response = await ctx.modelRegistry.complete(
+					const response = await ctx.modelRegistry.streamSimple(
 						model,
 						{
 							systemPrompt: GRADER_SYSTEM_PROMPT,
 							messages: [{ role: "user", content: graderPrompt, timestamp: Date.now() } as any],
 						},
-						{ signal, maxTokens: 800, temperature: 0, reasoningEffort: "low" } as any,
-					);
+						{ signal, maxTokens: 800, temperature: 0, reasoning: "low" },
+					).result();
 					const raw = response.content
 						.filter((c: any) => c.type === "text")
 						.map((c: any) => c.text)
@@ -346,7 +340,7 @@ export default function explain(pi: ExtensionAPI) {
 				}
 			};
 
-			const graderModelId = pickGraderModel(ctx)?.id ?? "session model";
+			const graderModelId = pickGraderModel(ctx)?.id ?? "unavailable";
 
 			return withUILock(async () => {
 				const result = await ctx.ui.custom<PanelResult | null>(

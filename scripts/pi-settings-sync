@@ -8,13 +8,15 @@ try {
   const { values } = parseArgs({ options: {
     repo: { type: 'string', default: path.resolve(__dirname, '..') },
     'agent-dir': { type: 'string', default: process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), '.pi/agent') },
-    capture: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+    capture: { type: 'boolean' }, 'shared-models': { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) {
-    console.log(`Usage: pi-settings-sync [--repo PATH] [--agent-dir PATH] [--capture]
+    console.log(`Usage: pi-settings-sync [--repo PATH] [--agent-dir PATH] [--capture] [--shared-models]
 Merge repo pi/.pi/agent/settings.json with agent-dir/settings.local.json.
 First run captures existing live preferences automatically. --capture refreshes
 local preferences from live settings after /settings or pi install changes.
+--shared-models removes local model scope, startup model, and thinking overrides.
+It keeps all other local preferences.
 Resource arrays are additive (base first, local last); other keys replace the
 base at the top level. Edit the base to remove shared resources. Existing files
 are backed up before replacement. Stop Pi before syncing; reload/restart after.
@@ -49,6 +51,21 @@ Defaults: repo containing this script; PI_CODING_AGENT_DIR or ~/.pi/agent.`);
       return isDeepStrictEqual(value, base[key]) ? [] : [[key, value]];
     }));
   }
+  const modelKeys = ['enabledModels', 'defaultProvider', 'defaultModel', 'defaultThinkingLevel'];
+  const sharedModels = new Set((base.enabledModels ?? []).map(id => id.replace(/:(off|minimal|low|medium|high|xhigh|max)$/, '')));
+  sharedModels.add(`${base.defaultProvider}/${base.defaultModel}`);
+  const thinkingOverrides = Object.entries(local.modelThinkingLevels ?? {});
+  if (values['shared-models']) {
+    for (const key of modelKeys) delete local[key];
+    if (thinkingOverrides.some(([id]) => sharedModels.has(id))) {
+      const kept = thinkingOverrides.filter(([id]) => !sharedModels.has(id));
+      if (kept.length) local.modelThinkingLevels = Object.fromEntries(kept);
+      else delete local.modelThinkingLevels;
+    }
+  } else if (modelKeys.some(key => key in local && !isDeepStrictEqual(local[key], base[key]))
+      || thinkingOverrides.some(([id, level]) => sharedModels.has(id) && level !== base.modelThinkingLevels?.[id])) {
+    console.error('Local model preferences override shared defaults. Use --shared-models to use shared model preferences.');
+  }
   const merged = { ...base, ...local };
   for (const key of resources) {
     if (!(key in base) && !(key in local)) continue;
@@ -72,7 +89,7 @@ Defaults: repo containing this script; PI_CODING_AGENT_DIR or ~/.pi/agent.`);
       if (fs.existsSync(temp)) fs.unlinkSync(temp);
     }
   }
-  if (capture) replace(localFile, local);
+  if (capture || values['shared-models']) replace(localFile, local);
   replace(liveFile, merged);
   console.log(`Synced ${liveFile} (local preferences: ${localFile})`);
 } catch (error) {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,10 +42,10 @@ try {
 	assert.equal(config.api, "openai-completions");
 	assert.equal(config.apiKey, "$OPENGATEWAY_API_KEY");
 	assert.equal(config.authHeader, true);
-	assert.equal(config.refreshModels, undefined, "static single-model provider");
+	assert.equal(config.refreshModels, undefined, "static provider with list prices");
 
 	const models = config.models;
-	assert.equal(models.length, 1);
+	assert.equal(models.length, 2);
 	const model = models[0];
 	assert.equal(model.id, "deepseek/deepseek-v4.1-flash-ultrafast");
 	assert.equal(model.name, "DeepSeek V4.1 Flash UltraFast");
@@ -56,6 +56,22 @@ try {
 	assert.deepEqual(model.cost, { input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0 });
 	assert.deepEqual(model.thinkingLevelMap, { minimal: null, xhigh: null, max: null });
 	assert.equal(model.promptCache, undefined);
+
+	const ergo = models[1];
+	assert.equal(ergo.id, "amazon/ergo-1.0-ultrafast");
+	assert.equal(ergo.name, "Amazon Ergo 1.0 UltraFast");
+	assert.equal(ergo.reasoning, true);
+	assert.deepEqual(ergo.input, ["text"]);
+	assert.equal(ergo.contextWindow, 1_000_000);
+	assert.equal(ergo.maxTokens, 65_536);
+	assert.deepEqual(ergo.cost, { input: 1, output: 3, cacheRead: 0.03, cacheWrite: 0 });
+	assert.deepEqual(ergo.thinkingLevelMap, {
+		off: null, minimal: null, low: null, medium: null, high: "high", xhigh: null, max: null,
+	});
+	assert.equal(ergo.promptCache, undefined);
+	assert.deepEqual(ergo.compat, { supportsReasoningEffort: false }, "use fixed default reasoning without an unverified effort field");
+	const configFile = JSON.parse(readFileSync(new URL("../models.json", import.meta.url), "utf8"));
+	assert.equal(configFile.providers.opengateway, undefined, "the extension owns OpenGateway registration");
 
 	console.log("opengateway.test.mjs: all assertions passed");
 } finally {
