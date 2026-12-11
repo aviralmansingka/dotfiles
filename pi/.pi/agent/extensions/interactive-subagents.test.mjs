@@ -453,6 +453,7 @@ assert.equal(
 			"exports.Text = class Text { constructor(text) { this.text = text; } render() { return String(this.text).split('\\n'); } };",
 			"exports.truncateToWidth = (text, width) => String(text).slice(0, Math.max(0, width));",
 			"exports.visibleWidth = (text) => String(text).length;",
+			"exports.wrapTextWithAnsi = (text, width) => text.split('\\n').flatMap(line => line.match(new RegExp('.{1,' + width + '}', 'gu')) || ['']);",
 			"",
 		].join("\n"),
 	);
@@ -600,10 +601,11 @@ assert.equal(
 		const loadSent = [];
 		const loadNotifications = [];
 		const loadShortcuts = new Map();
+		const renderers = new Map();
 		const loadPi = {
 			registerTool: (tool) => loadTools.push(tool),
 			registerCommand: (name, def) => loadCommands.set(name, def),
-			registerMessageRenderer: () => {},
+			registerMessageRenderer: (type, renderer) => renderers.set(type, renderer),
 			registerShortcut: (key, def) => loadShortcuts.set(key, def),
 			sendMessage: (message, options) => loadSent.push({ message, options }),
 			on: (event, handler) => loadHandlers.set(event, handler),
@@ -612,6 +614,56 @@ assert.equal(
 		};
 		index.default(loadPi);
 		assert.equal(loadShortcuts.size, 0, "no shortcuts are registered");
+		const brief = (customType, details, content = "", expanded = false) => renderers.get(customType)(
+			{ customType, details, content },
+			{ expanded, keyHint: (id, label) => id === "app.tools.expand" ? `ctrl+o ${label}` : "" },
+			{ fg: (_, text) => text, bold: text => text },
+		);
+		const report = 'Sub-agent "check" completed (17s).\n\n## Report\n**All checks passed.**\n\nEvidence\n'
+			+ 'x'.repeat(600) + 'END\n\nFollow up with subagent_message({ name: "check", message: "…" })';
+		const metadata = Object.freeze({ name: "check", agent: "worker", status: "sentinel", exitCode: 0, elapsed: 17,
+			task: "Test the parser.", stats: { model: "sample", toolCount: 4 }, sessionFile: "private-file" });
+		const resultRow = brief("subagent_result", metadata, report);
+		assert.deepEqual(resultRow.render(96), [
+			" ◆ subagent_result check · worker",
+			" ├─ All checks passed.",
+			" └─ ✓ completed · 17s  ctrl+o to expand",
+		]);
+		assert.equal(resultRow.handleMouse({type: "wheel"}), undefined);
+		assert.ok(resultRow.handleMouse({type: "click", button: "left"}).handled);
+		for (const width of [24, 44, 96]) {
+			const lines = resultRow.render(width);
+			assert.ok(lines.every(line => line.length <= width));
+			assert.match(lines.join("\n"), /Evidence.*END.*Assignment.*Test the parser.*sample · 4 tools/s);
+			assert.doesNotMatch(lines.join("\n"), /private-file|ctrl\+o/);
+		}
+		resultRow.handleMouse({type: "click", button: "left"});
+		assert.equal(resultRow.render(44).length, 3);
+		for (const [status, label] of [["stalled", "still running"], ["timeout", "timed out"], ["no-agent", "not started"],
+			["agent-gone", "unconfirmed"], ["killed", "interrupted"], ["error", "failed"]]) {
+			const lines = brief("subagent_result", {status, exitCode: status === "agent-gone" ? 0 : 1}, "Last output").render(96);
+			assert.ok(lines[2].includes(label) && !lines[2].includes("completed"));
+		}
+		assert.match(brief("subagent_result", { status: "sentinel", exitCode: 2 }, "bad").render(96)[2], /failed · exit 2/);
+		const question = { name: "check", question: "The label fits.\nKeep it?\nIt needs 13 columns." };
+		assert.match(brief("subagent_question", question).render(44).join("\n"), /├─ Keep it\?\n.*needs reply/);
+		assert.match(brief("subagent_question", question, "", true).render(96).join("\n"), /13 columns.*subagent_message.*check/s);
+		const pending = { id: "stub", name: "check", pendingQuestion: question.question, statusState: {} };
+		hooks.runningSubagents.set(pending.id, pending);
+		try {
+			const steer = (send) => hooks.handleSubagentSteer({ name: "check", message: "Keep it." }, send);
+			assert.ok(steer(() => { throw new Error("offline"); }).details.error);
+			assert.equal(steer(() => {}).details.replyTo, question.question);
+			assert.equal(steer(() => {}).details.replyTo, undefined);
+		} finally {
+			hooks.runningSubagents.delete(pending.id);
+		}
+		const activity = { lines: ["check stalled"], overflow: 1, remaining: ["build recovered"] };
+		assert.match(brief("subagent_status", activity).render(44)[2], /2 status updates/);
+		assert.match(brief("subagent_status", activity, "", true).render(44).join("\n"), /check stalled.*build recovered/s);
+		assert.match(brief("subagent_status", {lines: [], overflow: 2}, "", true).render(44).join("\n"), /\+2 more/);
+		assert.equal(brief("subagent_status", {}), undefined);
+		assert.equal(brief("subagent_result", {}, [{type:"text", text:"\x1b[31mred\x1b[0m"}]).render(44)[1], " ├─ red");
 		const listTool = loadTools.find((tool) => tool.name === "subagents_list");
 		assert.ok(listTool, "the subagents_list tool is registered");
 		const theme = {

@@ -1,7 +1,8 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { defineTool, keyHint } from "@earendil-works/pi-coding-agent";
+import { defineTool } from "@earendil-works/pi-coding-agent";
+import { formatElapsed, renderBrief } from "./brief.ts";
 import { Type, type Static } from "@earendil-works/pi-ai";
-import { Box, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -412,13 +413,6 @@ function loadAgentDefaults(agentName: string): AgentDefaults | null {
   }) as AgentDefaults | null;
 }
 
-function formatElapsed(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return `${m}m ${s}s`;
-}
-
 function formatTokens(n: number): string {
   return n < 1000 ? String(n) : n < 10000 ? `${(n / 1000).toFixed(1)}k` : `${Math.round(n / 1000)}k`;
 }
@@ -553,7 +547,7 @@ function emitSubagentBackgroundUpdate(
   running: RunningSubagent,
   opts: {
     done: boolean;
-    status: "running" | "completed" | "failed";
+    status: "running" | "completed" | "failed" | "stalled" | "agent-gone";
     completedAt?: number;
     error?: string;
     output: string;
@@ -737,6 +731,7 @@ interface RunningSubagent {
   surface: string;
   startTime: number;
   sessionFile: string;
+  pendingQuestion?: string;
   transcriptBaseline?: number;
   launchScriptFile?: string;
   activityFile?: string;
@@ -820,7 +815,7 @@ function emitFinishedSubagentBackgroundUpdate(
       : result.errorMessage ?? result.error ?? (result.exitCode !== 0 ? `exit code ${result.exitCode}` : undefined);
   emitSubagentBackgroundUpdate(pi, running, {
     done: true,
-    status: stalled ? "stalled" : failed ? "failed" : "completed",
+    status: stalled ? "stalled" : failed ? "failed" : result.reason === "agent-gone" ? "agent-gone" : "completed",
     completedAt: Date.now(),
     output: result.summary,
     exitCode: result.exitCode,
@@ -1196,6 +1191,8 @@ function handleSubagentSteer(
     };
   }
 
+  const replyTo = running.pendingQuestion;
+  delete running.pendingQuestion;
   running.statusState = forceStatusAfterInterrupt(running.statusState, now);
   updateWidget();
 
@@ -1206,7 +1203,7 @@ function handleSubagentSteer(
         `Message delivered to running subagent "${running.name}". It picks this up at its next ` +
         `turn boundary. If it exits, its result still arrives as a steer message.`,
     }],
-    details: { id: running.id, name: running.name, status: "steered" },
+    details: { id: running.id, name: running.name, status: "steered", ...(replyTo ? { replyTo } : {}) },
   };
 }
 
@@ -1256,7 +1253,11 @@ function startStatusRefresh(pi: ExtensionAPI) {
           customType: "subagent_status",
           content: formatStatusAggregate(transitionLines, statusConfig.lineLimit),
           display: true,
-          details: { lines: capped.visibleLines, overflow: capped.overflow },
+          details: {
+            lines: capped.visibleLines,
+            overflow: capped.overflow,
+            ...(capped.overflow ? { remaining: transitionLines.slice(capped.visibleLines.length) } : {}),
+          },
         },
         { triggerTurn: true, deliverAs: "steer" },
       );
@@ -1859,6 +1860,7 @@ function deliverPendingQuestion(running: RunningSubagent): void {
   } catch {}
   if (!payload?.question) return;
 
+  running.pendingQuestion = payload.question;
   const name = running.name;
   const sessionId = existsSync(running.sessionFile) ? getSessionId(running.sessionFile) : null;
   const elapsed = Math.floor((Date.now() - running.startTime) / 1000);
@@ -1873,6 +1875,7 @@ function deliverPendingQuestion(running: RunningSubagent): void {
         name,
         agent: running.agent,
         question: payload.question,
+        elapsed,
         ...(sessionId ? { sessionId } : {}),
       },
     },
@@ -2826,71 +2829,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     },
   });
 
-  pi.registerMessageRenderer("subagent_result", (_message, _options, _theme) => {
-    return undefined;
-  });
-
-  pi.registerMessageRenderer("subagent_status", (message, options, theme) => {
-    const details = message.details as any;
-    const lines = Array.isArray(details?.lines) ? details.lines : [];
-    const overflow = typeof details?.overflow === "number" ? details.overflow : 0;
-    if (lines.length === 0 && overflow === 0) return undefined;
-
-    return {
-      render(width: number): string[] {
-        const lineWidth = Math.max(0, width - 6);
-        const contentLines = [
-          `${theme.fg("accent", "•")} ${theme.fg("toolTitle", theme.bold("Subagent status"))}`,
-          ...lines.map((line: string) => theme.fg("dim", truncateToWidth(line, lineWidth))),
-        ];
-
-        if (overflow > 0) {
-          contentLines.push(theme.fg("muted", `+${overflow} more running.`));
-        }
-        if (!options.expanded) {
-          contentLines.push(theme.fg("muted", keyHint("app.tools.expand", "to expand")));
-        }
-
-        const box = new Box(1, 1, (text: string) => theme.bg("customMessageBg", text));
-        box.addChild(new Text(contentLines.join("\n"), 0, 0));
-        return ["", ...box.render(width)];
-      },
-    };
-  });
-
-  pi.registerMessageRenderer("subagent_question", (message, options, theme) => {
-    const details = message.details as any;
-    if (!details) return undefined;
-
-    return {
-      render(width: number): string[] {
-        const name = details.name ?? "subagent";
-        const agentTag = details.agent ? theme.fg("dim", ` (${details.agent})`) : "";
-        const bgFn = (text: string) => theme.bg("toolSuccessBg", text);
-
-        const icon = theme.fg("accent", "?");
-        const header = `${icon} ${theme.fg("toolTitle", theme.bold(name))}${agentTag} ${theme.fg("dim", "— asks a question")}`;
-
-        const contentLines = [header];
-
-        if (options.expanded) {
-          contentLines.push("");
-          contentLines.push(details.question ?? "");
-          contentLines.push("");
-          contentLines.push(
-            theme.fg("dim", `Reply: subagent_message({ name: "${name}", message: "…" })`),
-          );
-        } else {
-          const preview = (details.question ?? "").split("\n")[0].slice(0, width - 10);
-          contentLines.push(theme.fg("dim", preview));
-          contentLines.push(theme.fg("muted", keyHint("app.tools.expand", "to expand")));
-        }
-
-        const box = new Box(1, 1, bgFn);
-        box.addChild(new Text(contentLines.join("\n"), 0, 0));
-        return ["", ...box.render(width)];
-      },
-    };
-  });
-
+  for (const type of ["subagent_result", "subagent_status", "subagent_question"]) {
+    pi.registerMessageRenderer(type, renderBrief);
+  }
 }

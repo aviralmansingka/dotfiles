@@ -3,7 +3,6 @@ import {
   getLanguageFromPath,
   highlightCode,
   initTheme,
-  keyHint,
   truncateToVisualLines,
   type ExtensionAPI,
   type ExtensionContext,
@@ -43,7 +42,7 @@ const RECEIPT_TOOLS = new Set(["subagent_message", "tuicr"]);
 const FILE_TOOLS = new Set(["read", "write"]);
 const OUTPUT_TOOLS = new Set(["bash", "powershell", "python"]);
 const INSPECT_TOOLS = new Set(["grep", "find", "ls"]);
-const PEDAGOGY_TOOLS = new Set(["ask_user_question", "quiz", "explain"]);
+const PEDAGOGY_TOOLS = new Set(["ask_user_question", "ask_question", "quiz", "explain"]);
 const OUTPUT_HEAD = 30;
 const OUTPUT_TAIL = 30;
 const RUNNING = new Set(["pending", "running", "fixing", "awaiting_approval", "fix_review"]);
@@ -115,6 +114,7 @@ function roots(result: Result): RecordValue[] {
 
 function rootFailed(root: RecordValue): boolean {
   const progress = asRecord(root.progress);
+  if (progress.status === "stalled") return false;
   return ["failed", "cancelled"].includes(asString(progress.status)) || Boolean(progress.error)
     || (finiteNumber(root.exitCode) && root.exitCode !== 0);
 }
@@ -147,6 +147,11 @@ function summary(tool: string, result: Result, isError: boolean): string {
       return details.diff ? `+${additions} −${removals} · updated` : "updated";
     }
     case "write": return firstLine(text) || "written";
+    case "subagents_list": {
+      if (!Array.isArray(details.agents)) return firstLine(text) || "no profiles";
+      const names = details.agents.map(agent => clean(asRecord(agent).name)).filter(Boolean);
+      return [plural(names.length, "profile"), names.slice(0, 3).join(", "), names.length > 3 ? `+${names.length - 3} more` : ""].filter(Boolean).join(" · ");
+    }
     case "grep": {
       const hits = grepLines(text).filter((hit) => hit.match);
       const notice = truncated || (details.matchLimitReached || details.linesTruncated ? " · truncated" : "");
@@ -331,14 +336,20 @@ function renderRecentToolTree(theme: Theme, rail: string, progress: RecordValue)
   });
 }
 
-function renderConnectedChips(args: RecordValue, result: Result, expanded: boolean, partial: boolean, row: Row, theme: Theme, outerFailed: boolean): string[] {
+function renderConnectedChips(context: RenderContext, result: Result, expanded: boolean, partial: boolean, row: Row, theme: Theme, width: number): string[] {
   const entries = roots(result);
-  return entries.flatMap((root, index) => {
+  const args = asRecord(context.args);
+  const outerFailed = context.isError || asRecord(result).isError === true || Boolean(asRecord(result.details).error);
+  const task = asString(args.task) || asString(entries[0]?.task);
+  const lines = task ? [` ${theme.fg("borderMuted", "├─")} ${theme.fg("text", expanded ? "Assignment" : shortPedagogy(task, width - 4))}`] : [];
+  if (expanded && task) lines.push(...spineText(theme, task, width));
+  if (expanded && outerFailed) lines.push(...spineText(theme, textContent(result), width));
+  return lines.concat(entries.flatMap((root, index) => {
     const progress = asRecord(root.progress);
     const stats = asRecord(root.stats);
     const last = index === entries.length - 1;
     const name = clean(root.name || root.agent || args.name || args.agent) || "(subagent)";
-    const isError = outerFailed || rootFailed(root);
+    const isError = outerFailed || rootFailed(root) || Boolean(root.error);
     const running = !isError && (RUNNING.has(asString(progress.status)) || partial);
     const start = finiteNumber(progress.startedAt) ? progress.startedAt : row.startedAt;
     const end = finiteNumber(progress.completedAt) ? progress.completedAt : running ? Date.now() : row.completedAt;
@@ -348,7 +359,12 @@ function renderConnectedChips(args: RecordValue, result: Result, expanded: boole
     const label = theme.fg("text", theme.bold(name));
     let line: string;
     if (isError) {
-      line = `${head}${theme.fg("error", "×")} ${label}${theme.fg("error", ` · ${clean(progress.error) || "failed"}`)}${theme.fg("dim", elapsed)}`;
+      const error = firstLine(progress.error || root.error || textContent(result)) || "failed";
+      line = `${head}${theme.fg("error", "×")} ${label}${theme.fg("error", ` · ${error}`)}${theme.fg("dim", elapsed)}`;
+    } else if (progress.status === "stalled" || progress.status === "agent-gone") {
+      line = `${head}${theme.fg("warning", "!")} ${label}${theme.fg("warning", progress.status === "stalled" ? " · stalled · still running" : " · agent gone · unconfirmed")}`;
+    } else if (root.status === "started" && !progress.status) {
+      line = `${head}${theme.fg("accent", "▹")} ${label}${theme.fg("dim", " · dispatched")}`;
     } else if (running) {
       const status = firstLine(progress.output || root.output) || "running";
       line = `${head}${theme.fg("accent", "▹")} ${label}${theme.fg("dim", `${elapsed} · `)}${theme.fg(status.toLowerCase().startsWith("stalled") ? "warning" : "muted", status)}`;
@@ -361,8 +377,8 @@ function renderConnectedChips(args: RecordValue, result: Result, expanded: boole
       if (segments.length) line += theme.fg("dim", ` · ${segments.join(" ")}`);
       return [line, ...renderRecentToolTree(theme, last ? "   " : "│  ", progress)];
     }
-    return [line + theme.fg("muted", `  ${keyHint("app.tools.expand", "to expand")}`)];
-  });
+    return [line + theme.fg("muted", `  ${context.keyHint("app.tools.expand", "to expand")}`)];
+  }));
 }
 
 let syncedThemeName: string | undefined;
@@ -898,7 +914,13 @@ function renderPedagogy(tool: string, result: Result, expanded: boolean, row: Ro
   const status = asString(details.status);
   let verdict: PedagogyVerdict;
   if (!row.settled) verdict = { label: "running", color: "dim", body: [] };
-  else if (["cancelled", "unavailable", "follow-up"].includes(status) || /User cancelled/i.test(text) || row.failed) {
+  else if (tool === "ask_question") {
+    verdict = {
+      label: row.failed ? `× ${firstLine(text) || "not sent"}` : "↳ sent to parent · awaiting reply",
+      color: row.failed ? "error" : "mdLink",
+      body: expanded ? spineText(theme, text, width) : [],
+    };
+  } else if (["cancelled", "unavailable", "follow-up"].includes(status) || /User cancelled/i.test(text) || row.failed) {
     const ghost = ["cancelled", "unavailable", "follow-up"].includes(status) ? status : /User cancelled/i.test(text) ? "cancelled" : "unavailable";
     verdict = { label: `✗ ${ghost}`, color: "dim", body: [] };
   } else verdict = tool === "quiz"
@@ -934,11 +956,17 @@ function renderMessage(result: Result, expanded: boolean, row: Row, theme: Theme
   const resumed = /^Session "([^"]+)" resumed\./.exec(text);
   const status = asString(details.status) || (steered ? "steered" : resumed ? "started" : "");
   const lines = messageLeaf(theme, { ...args, name: details.name || args.name || steered?.[1] || resumed?.[1] }, expanded, width);
+  const reply = status === "steered" && asString(details.replyTo);
+  if (expanded && reply) {
+    lines.push(...questionLeaf(theme, reply, true, width));
+    lines.push(` ${theme.fg("borderMuted", "├─")} ${theme.fg("text", "Reply")}`);
+  }
   if (expanded && args.message) lines.push(...spineText(theme, args.message, width));
   const cancelled = status === "cancelled" || /^cancelled\b/i.test(text);
   const error = row.failed || Boolean(details.error) || status === "failed";
+  if (expanded && error) lines.push(...spineText(theme, text || details.error, width));
   const label = cancelled ? "✗ cancelled" : error ? `✗ ${firstLine(details.error || text) || "failed"}`
-    : !row.settled ? "running" : status === "steered" ? "✓ steered · delivered live"
+    : !row.settled ? "running" : reply ? "✓ reply delivered" : status === "steered" ? "✓ steered · delivered live"
     : status === "started" ? "⟳ resumed · follow-up dispatched" : firstLine(text) || "✗ unavailable";
   const color = cancelled ? "dim" : error ? "error" : !row.settled ? "dim"
     : status === "steered" ? "success" : status === "started" ? "accent" : "dim";
@@ -1338,7 +1366,7 @@ export default function (pi: ExtensionAPI) {
           row.invalidate?.();
         }
         const draw = (width = 200) => {
-          const live = background.get(context.toolCallId);
+          const live = CONNECTED.has(toolName) ? background.get(context.toolCallId) : undefined;
           const effective = live?.result ?? result;
           const partial = live ? !live.done : isPartial;
           const running = partial || (CONNECTED.has(toolName) && !live?.done
@@ -1346,7 +1374,9 @@ export default function (pi: ExtensionAPI) {
           row.failed = INSPECT_TOOLS.has(toolName) || toolName.startsWith("mcp__")
             ? context.isError || asRecord(effective).isError === true
             : failed(effective, context);
-          if (RECEIPT_TOOLS.has(toolName) || toolName.startsWith("mcp__")) row.failed ||= Boolean(asRecord(effective.details).error) || asRecord(effective.details).status === "failed";
+          if (CONNECTED.has(toolName) || RECEIPT_TOOLS.has(toolName) || toolName.startsWith("mcp__")) {
+            row.failed ||= Boolean(asRecord(effective.details).error) || asRecord(effective.details).status === "failed";
+          }
           row.settled = !running || row.failed;
           if (row.settled) {
             if (!row.restored) row.completedAt ??= Date.now();
@@ -1382,11 +1412,10 @@ export default function (pi: ExtensionAPI) {
             const [status, ...rest] = summary(toolName, effective, false).split(" · ");
             return theme.fg("success", status) + (rest.length ? theme.fg("dim", ` · ${rest.join(" · ")}`) : "");
           };
-          const lines = CONNECTED.has(toolName)
-            ? renderConnectedChips(asRecord(context.args), effective, expanded, partial, row, theme, context.isError || asRecord(effective).isError === true)
-            : [expanded && row.settled && OUTPUT_TOOLS.has(toolName)
-              ? statusBanner(theme, effective, row)
-              : ` ${theme.fg("borderMuted", "└─")} ${collapsedSummary()}`];
+          if (CONNECTED.has(toolName)) return renderConnectedChips(context, effective, expanded, partial, row, theme, width);
+          const lines = [expanded && row.settled && OUTPUT_TOOLS.has(toolName)
+            ? statusBanner(theme, effective, row)
+            : ` ${theme.fg("borderMuted", "└─")} ${collapsedSummary()}`];
           if (expanded) lines.push(...expandedOutput(toolName, effective, theme, context, width));
           if (OUTPUT_TOOLS.has(toolName)) {
             if (row.settled) liveProgress.delete(context.toolCallId);
