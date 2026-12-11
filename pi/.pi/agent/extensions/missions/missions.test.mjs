@@ -1317,15 +1317,17 @@ test("a completion wake waits for a real pending human checkpoint", needsCLI, as
 });
 
 test("an in-flight bus read cannot deliver into a replaced session", async () => {
-  const result = Promise.withResolvers(), started = Promise.withResolvers();
+  let settleStarted, settleResult;
+  const started = new Promise(resolve => { settleStarted = resolve; });
+  const result = new Promise(resolve => { settleResult = resolve; });
   const bridge = new MissionBridge({ env: { MISSION_ACTOR: "captain-delivery", MISSION_HANDLE: "dotfiles/delivery" },
-    run: async () => { started.resolve(); return result.promise; } });
+    run: async () => { settleStarted(); return result; } });
   bridge.resetBus();
   const sent = [];
   const polling = bridge.pollBus({ sendMessage: message => sent.push(message), sendUserMessage: message => sent.push(message) }, context("/tmp", "/tmp/delivery.jsonl"));
-  await started.promise;
+  await started;
   bridge.resetBus();
-  result.resolve(JSON.stringify({ ok: true, data: { entries: [deliveryEntry()] } }));
+  settleResult(JSON.stringify({ ok: true, data: { entries: [deliveryEntry()] } }));
   await polling;
   assert.deepEqual(sent, []);
 });
