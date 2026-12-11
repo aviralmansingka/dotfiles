@@ -188,7 +188,7 @@ const SPAWNING_TOOLS = [
   "subagents_list",
 ] as const;
 
-const BUILTIN_TOOLS = new Set(["read", "write", "edit", "bash", "grep", "find", "ls", "codemode"]);
+const BUILTIN_TOOLS = new Set(["read", "write", "edit", "bash", "grep", "find", "ls", "codemode", "tool_search"]);
 
 function getAgentConfigDir(): string {
   return process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");

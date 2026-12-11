@@ -5,17 +5,18 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
 
-const captainProfile = "../../../../pi/.pi/agent/extensions/interactive-subagents/agents/mission-captain.md"
+const missionProfiles = "../../../../pi/.pi/agent/extensions/interactive-subagents/agents/"
 
 func profileTools(t *testing.T, path string) string {
 	t.Helper()
 	b, e := os.ReadFile(path)
 	if e != nil {
-		t.Fatalf("the captain profile is missing at %s: %v", path, e)
+		t.Fatalf("the profile is missing at %s: %v", path, e)
 	}
 	lines := strings.Split(string(b), "\n")
 	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
@@ -41,19 +42,27 @@ func profileTools(t *testing.T, path string) string {
 	return ""
 }
 
-func TestCaptainProfileMatchesTheLoadout(t *testing.T) {
-	profile := profileTools(t, captainProfile)
-	if profile != captainLoadout {
-		t.Fatalf("the captain profile and the launch allowlist disagree:\n  %s\n    tools: %s\n  captainLoadout\n    %s", captainProfile, profile, captainLoadout)
-	}
-	for _, banned := range []string{"edit", "write", "bash", "subagent", "subagent_message"} {
-		for _, tool := range strings.Split(profile, ",") {
-			if tool == banned {
-				t.Fatalf("the captain profile grants %q: %s", banned, profile)
-			}
+func checkLeadTools(t *testing.T, tools string) {
+	t.Helper()
+	list := strings.Split(tools, ",")
+	for _, banned := range []string{"edit", "write", "subagent", "subagent_message", "subagents_list", "worktree"} {
+		if slices.Contains(list, banned) {
+			t.Fatalf("unexpected tool %q: %s", banned, tools)
 		}
 	}
-	if want := []string{captainArgv()[0], "--tools", profile}; !reflect.DeepEqual(captainArgv(), want) {
+	if want := "mission,read,grep,find,ls,bash,tool_search,ask_user_question"; tools != want {
+		t.Fatalf("tools = %q, want %q", tools, want)
+	}
+}
+
+func TestCaptainAndCommanderProfilesMatchTheLoadout(t *testing.T) {
+	checkLeadTools(t, captainLoadout)
+	for _, profile := range []string{"mission-captain.md", "mission-commander.md"} {
+		t.Run(profile, func(t *testing.T) {
+			checkLeadTools(t, profileTools(t, missionProfiles+profile))
+		})
+	}
+	if want := []string{captainArgv()[0], "--tools", captainLoadout}; !reflect.DeepEqual(captainArgv(), want) {
 		t.Fatalf("captain argv = %v, want %v", captainArgv(), want)
 	}
 }

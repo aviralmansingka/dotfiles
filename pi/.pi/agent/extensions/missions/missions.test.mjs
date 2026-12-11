@@ -899,6 +899,19 @@ function attachFixture(t) {
   return {env,run,ctx,handle,record};
 }
 
+test("captain and commander can validate in chat without a step attachment", async t => {
+  const f = attachFixture(t);
+  for (const actor of ["captain-attached", "commander"]) {
+    const env = { ...f.env, MISSION_ACTOR: actor, MISSION_HANDLE: f.handle };
+    if (actor === "captain-attached") env.MISSION_SORTIE = "1";
+    const { events, ctx, warnings } = await deliveryHarness(t, { cwd: f.ctx.cwd, env, run: f.run });
+    assert.equal(await events.before_agent_start({ messageType: "user", prompt: "Run git diff --check" }, ctx), undefined);
+    assert.equal(await events.tool_call({ toolName: "bash", input: { command: "git diff --check" } }, ctx), undefined);
+    assert.deepEqual(warnings, []);
+    assert.equal(f.record.state.attempts.length, 0);
+  }
+});
+
 test("a wrapped Pi session records only its existing run and keeps its session file as the resume id", async t=>{
   const f=attachFixture(t);
   const file=f.ctx.sessionManager.getSessionFile();
@@ -1347,6 +1360,7 @@ test("a completion wake waits for a real pending human checkpoint", needsCLI, as
   await delivery.poll();
   assert.equal(delivery.sent.length, 1);
   await delivery.acknowledge();
+  assert.equal(await delivery.events.tool_call({ toolName: "bash", input: { command: "git diff --check" } }, delivery.ctx), undefined);
   const board = await f.bridge.call(["steps", f.handle]);
   const next = board.find(row => row.step === "S02");
   assert.notEqual(next.state, "ready");
