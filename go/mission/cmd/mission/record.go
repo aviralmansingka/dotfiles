@@ -146,6 +146,7 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 			if e := s.writeBriefing(*r, a, text); e != nil {
 				return e
 			}
+			a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "briefing-recorded", At: mission.Now(), Summary: a.Artifact})
 		} else if len(evidence) == 0 && note == "" {
 			if req.Cwd == "" {
 				return mission.ErrNoWrite

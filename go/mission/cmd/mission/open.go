@@ -39,7 +39,7 @@ func (s *App) open(h, stepID, runID string, run bool) (openView, error) {
 	}
 	v, e := s.claimOf(a)
 	if e != nil {
-		return out, e
+		s.ledgerBusLog(r, a.ID, e)
 	}
 	if v.State == claimLive && a.Seat != nil && a.Seat.Mux == "rex" && a.Seat.Block != "" {
 		session, e := rexSessionOf(a.Seat)
@@ -57,6 +57,9 @@ func (s *App) open(h, stepID, runID string, run bool) (openView, error) {
 		return out, mission.Problem("not_found", "run %s has no session to resume and no transcript to read", a.ID)
 	}
 	out.Command, out.Action = command, "print"
+	if e != nil && !transcript {
+		return out, nil
+	}
 	seat := seatFromEnv()
 	if seat == nil {
 		return out, nil

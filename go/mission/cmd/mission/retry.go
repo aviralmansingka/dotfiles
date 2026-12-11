@@ -26,7 +26,7 @@ func (s *App) retryStep(h, step, actor, note string) (mission.Claim, error) {
 		if a := listedAttempt(*r); a != nil {
 			v, e := s.claimOf(*a)
 			if e != nil {
-				return e
+				s.ledgerBusLog(*r, a.ID, e)
 			}
 			switch {
 			case a.Step != step:

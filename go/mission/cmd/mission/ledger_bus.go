@@ -1,0 +1,189 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+
+	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/bus"
+)
+
+type ledgerPost struct {
+	step, attempt, event, key, text string
+}
+
+type ledgerSnapshot struct {
+	status            string
+	sortie, decisions int
+	steps             map[string]mission.StepState
+	checkpoints       map[string]mission.CheckState
+	attempts          map[string]bool
+	events            map[string]bool
+}
+
+func snapshotLedger(r mission.Record) ledgerSnapshot {
+	s := ledgerSnapshot{status: r.State.Status, sortie: r.State.Sortie, decisions: len(r.State.Decisions), steps: maps.Clone(r.State.Steps), checkpoints: maps.Clone(r.State.Checkpoints), attempts: map[string]bool{}, events: map[string]bool{}}
+	for _, a := range r.State.Attempts {
+		s.attempts[a.ID] = true
+		for _, ev := range a.Events {
+			s.events[a.ID+"/"+ev.ID] = true
+		}
+	}
+	return s
+}
+
+func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
+	var posts []ledgerPost
+	add := func(step, attempt, event, key, text string) {
+		posts = append(posts, ledgerPost{step, attempt, event, "ledger/" + r.Mission.ID + "/" + key, text})
+	}
+	for _, a := range r.State.Attempts {
+		if !s.attempts[a.ID] {
+			add(a.Step, a.ID, "claimed", a.ID+"/claimed", a.Agent+" claimed "+a.Step)
+			if s.steps[a.Step].Attempt != "" {
+				add(a.Step, a.ID, "retried", a.ID+"/retried", a.RetryNote)
+			}
+		}
+		for _, ev := range a.Events {
+			key := a.ID + "/" + ev.ID
+			if s.events[key] {
+				continue
+			}
+			name := ev.Type
+			switch name {
+			case "run-succeeded":
+				name = "completed"
+			case "run-failed":
+				name = "failed"
+			}
+			add(a.Step, a.ID, name, key, ev.Summary)
+		}
+	}
+	for _, cp := range r.Mission.Checkpoints {
+		cs := r.State.Checkpoints[cp.ID]
+		if cs.Status == "pending" && (s.checkpoints[cp.ID].Status != "pending" || s.checkpoints[cp.ID].Attempt != cs.Attempt) {
+			add(cp.After, cs.Attempt, "checkpoint-reached", fmt.Sprintf("%d/checkpoint/%s", r.State.Revision+1, cp.ID), cp.ID+": "+cp.Question)
+		}
+	}
+	for i := s.decisions; i < len(r.State.Decisions); i++ {
+		d := r.State.Decisions[i]
+		for _, cp := range r.Mission.Checkpoints {
+			if cp.ID == d.Checkpoint {
+				add(cp.After, d.Attempt, "checkpoint-"+d.Decision, fmt.Sprintf("decision/%d", i), d.Actor+": "+d.Note)
+			}
+		}
+	}
+	name := ""
+	if s.status != r.State.Status {
+		switch r.State.Status {
+		case mission.StatusStopped, mission.StatusSucceeded, mission.StatusFailed, mission.StatusCanceled:
+			name = r.State.Status
+		case mission.StatusRetrying:
+			name = "retried"
+		case mission.StatusRunning, mission.StatusWaiting:
+			if s.status == mission.StatusStopped {
+				name = "resumed"
+			} else if s.status == mission.StatusReady && r.State.Sortie > s.sortie {
+				name = "started"
+			} else if finished(s.status) && r.State.Sortie > s.sortie {
+				name = "retried"
+			}
+		}
+	}
+	if name != "" {
+		add("", "", name, fmt.Sprintf("%d/mission/%s", r.State.Revision+1, name), r.Handle+" "+name)
+	}
+	return posts
+}
+
+func committedProjection(err error) bool {
+	var de *mission.DomainError
+	return err == nil || errors.As(err, &de) && de.Code == "projection_failed"
+}
+
+func (s *App) projectLedger(r *mission.Record, posts []ledgerPost) {
+	if len(posts) == 0 || s.Bus == nil {
+		return
+	}
+	b, err := s.Bus()
+	author, actorErr := busActor(captainName(*r))
+	if err == nil {
+		err = actorErr
+	}
+	for _, p := range posts {
+		if err != nil {
+			s.ledgerBusLog(*r, p.attempt, err)
+			continue
+		}
+		root := int64(0)
+		var e error
+		if p.step != "" {
+			root, e = s.stepThread(r, b, author, p.step)
+		}
+		if e == nil {
+			_, e = postOnce(context.Background(), b, bus.PostInput{Channel: "m/" + r.Handle, Re: root, Author: author, Reserved: true,
+				Text: p.event + ": " + p.text, IdempotencyKey: p.key,
+				Labels: map[string]string{"kind": "event", "step": p.step, "mission.event": p.event}})
+		}
+		if e != nil {
+			s.ledgerBusLog(*r, p.attempt, e)
+		}
+	}
+}
+
+func (s *App) stepThread(r *mission.Record, b bus.Store, author, step string) (int64, error) {
+	if id := r.State.Steps[step].ThreadID; id != 0 {
+		return id, nil
+	}
+	title := step
+	if i, e := stepIndex(r.Mission, step); e == nil {
+		title += " " + r.Mission.Steps[i].Title
+	}
+	id, e := postOnce(context.Background(), b, bus.PostInput{Channel: "m/" + r.Handle, Author: author, Text: r.Handle + " " + title,
+		IdempotencyKey: "thread/" + r.Handle + "/" + step, Labels: map[string]string{"kind": "thread", "step": step}})
+	if e != nil {
+		return 0, e
+	}
+	current, e := s.Repo.Update(r.Handle, s.writer+": bus thread", func(current *mission.Record) error {
+		ss, ok := current.State.Steps[step]
+		if !ok {
+			return mission.Problem("not_found", "step %s no longer exists", step)
+		}
+		if ss.ThreadID != 0 {
+			id = ss.ThreadID
+			return mission.ErrNoWrite
+		}
+		ss.ThreadID = id
+		current.State.Steps[step] = ss
+		return nil
+	})
+	if committedProjection(e) {
+		*r = current
+		if e != nil {
+			s.ledgerBusLog(*r, r.State.Steps[step].Attempt, e)
+		}
+		return id, nil
+	}
+	return id, e
+}
+
+func (s *App) ledgerBusLog(r mission.Record, attempt string, err error) {
+	rel := filepath.Join("artifacts", fmt.Sprintf("sortie-%d", r.State.Sortie), "captain.log")
+	if attempt != "" {
+		if a, e := mission.FindAttempt(&r.State, attempt); e == nil {
+			rel = filepath.Join("artifacts", fmt.Sprintf("%03d", a.Sequence), "session.log")
+		}
+	}
+	p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, filepath.ToSlash(rel))
+	if e != nil || os.MkdirAll(filepath.Dir(p), 0o700) != nil {
+		return
+	}
+	if f, e := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); e == nil {
+		fmt.Fprintf(f, "%s bus: %v\n", mission.Now(), err)
+		f.Close()
+	}
+}

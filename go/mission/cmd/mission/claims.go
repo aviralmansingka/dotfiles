@@ -69,7 +69,7 @@ func (s *App) claimOf(a mission.Attempt) (claimView, error) {
 	}
 	beat, ok, e := s.Beats.LastBeat(a.ID)
 	if e != nil {
-		return claimView{State: claimUnknown}, e
+		ok = false
 	}
 	v := claimView{State: claimUnknown}
 	if ok {
@@ -79,7 +79,7 @@ func (s *App) claimOf(a mission.Attempt) (claimView, error) {
 	if ok && time.Since(beat) < liveWindow || a.Machine == s.Catalog.Machine() && processLiveness(a) == processLive {
 		v.State, v.Since = claimLive, ""
 	}
-	return v, nil
+	return v, e
 }
 
 func holderLine(h string, a mission.Attempt, v claimView) string {
@@ -118,7 +118,7 @@ func (s *App) claim(h, stepID string, rs runSpec) (mission.Claim, error) {
 			}
 			v, e := s.claimOf(*a)
 			if e != nil {
-				return e
+				s.ledgerBusLog(*r, a.ID, e)
 			}
 			switch {
 			case stepID != "" && stepID != a.Step:
@@ -253,7 +253,9 @@ func (s *App) claim(h, stepID string, rs runSpec) (mission.Claim, error) {
 
 func (s *App) endRun(r *mission.Record, a *mission.Attempt, status, note string) {
 	at := mission.Now()
-	if beat, ok, e := s.Beats.LastBeat(a.ID); e == nil && ok {
+	if beat, ok, e := s.Beats.LastBeat(a.ID); e != nil {
+		s.ledgerBusLog(*r, a.ID, e)
+	} else if ok {
 		a.HeartbeatAt = beat.UTC().Format(time.RFC3339Nano)
 	}
 	a.Status, a.Ended, a.Updated = status, at, at
@@ -325,7 +327,10 @@ func (s *App) beat(h, run string) error {
 	if _, e = runFor(&r, run); e != nil {
 		return e
 	}
-	return s.Beats.Beat(run, time.Now())
+	if e := s.Beats.Beat(run, time.Now()); e != nil {
+		s.ledgerBusLog(r, run, e)
+	}
+	return nil
 }
 
 func (s *App) release(h, stepID, run, note string) (mission.Record, error) {

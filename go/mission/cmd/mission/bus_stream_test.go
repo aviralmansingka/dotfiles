@@ -40,6 +40,11 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	for _, entry := range os.Environ() {
+		if key, _, _ := strings.Cut(entry, "="); strings.HasPrefix(key, "MISSION_") {
+			os.Unsetenv(key)
+		}
+	}
 	os.Setenv("MISSION_BUS", filepath.Join(dir, "bus.db"))
 	os.Setenv("MISSION_ACTOR", "")
 	code := m.Run()

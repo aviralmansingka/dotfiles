@@ -287,7 +287,11 @@ func (s *App) fail(h, stepID, run, note string, brief *briefing) (mission.Record
 			return mission.ErrNoWrite
 		}
 		a.ArtifactHash = ""
-		return s.writeBriefing(*r, a, brief.text)
+		if e := s.writeBriefing(*r, a, brief.text); e != nil {
+			return e
+		}
+		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "briefing-recorded", At: mission.Now(), Summary: a.Artifact})
+		return nil
 	})
 	if e != nil {
 		return r, e

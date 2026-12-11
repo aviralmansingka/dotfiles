@@ -48,7 +48,8 @@ func TestTitlesOnlyStepsAndCustomization(t *testing.T) {
 	if c.Attempt.Definition.Acceptance != st.Acceptance || !strings.Contains(c.Attempt.Brief, st.Instructions) {
 		t.Fatal("attempt did not snapshot the customized step")
 	}
-	_, e = s.editStep(r.Handle, "S02", updated.Mission.Steps[1], updated.State.Revision+1, false)
+	current := load(t, s, r.Handle)
+	_, e = s.editStep(r.Handle, "S02", updated.Mission.Steps[1], current.State.Revision, false)
 	must(t, e)
 	r, e = s.load(r.Handle)
 	must(t, e)

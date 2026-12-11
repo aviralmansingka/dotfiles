@@ -116,6 +116,7 @@ type Repo struct {
 	Bindings map[string]string `yaml:"checkouts" json:"checkouts"`
 }
 type StepState struct {
+	ThreadID int64  `yaml:"thread_id,omitempty" json:"thread_id,omitempty"`
 	Status   string `yaml:"status" json:"status"`
 	Attempt  string `yaml:"last_attempt,omitempty" json:"last_attempt,omitempty"`
 	Evidence string `yaml:"evidence,omitempty" json:"evidence,omitempty"`

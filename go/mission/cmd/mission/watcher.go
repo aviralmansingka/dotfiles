@@ -102,18 +102,12 @@ func (s *App) watch(h string, n int, now time.Time) error {
 		return e
 	}
 	ctx := context.Background()
-	channel := "m/" + r.Mission.Repo + "/" + r.Mission.Slug
 	var errs []error
 	roots := map[string]int64{}
 	for _, in := range incidents {
 		a := in.Run
 		if roots[a.Step] == 0 {
-			title := a.Step
-			if i, e := stepIndex(r.Mission, a.Step); e == nil {
-				title += " " + r.Mission.Steps[i].Title
-			}
-			if roots[a.Step], e = postOnce(ctx, b, bus.PostInput{Channel: channel, Author: author, Text: r.Handle + " " + title,
-				IdempotencyKey: "thread/" + r.Mission.Repo + "/" + r.Mission.Slug + "/" + a.Step, Labels: map[string]string{"kind": "thread", "step": a.Step}}); e != nil {
+			if roots[a.Step], e = s.stepThread(&r, b, author, a.Step); e != nil {
 				errs = append(errs, e)
 				continue
 			}
