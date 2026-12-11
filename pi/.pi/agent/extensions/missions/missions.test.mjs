@@ -1112,10 +1112,10 @@ async function deliveryHarness(t, options) {
     return timer;
   });
   t.mock.method(globalThis, "clearInterval", timer => timers.delete(timer));
-  const send = (kind, content, opts, details) => {
+  const send = (message, opts) => {
     if (failSend) throw Error("send refused");
     options.beforeSend?.();
-    const request = { kind, content, options: opts, details };
+    const request = { ...message, options: opts };
     sent.push(request);
     if (swallowFailure) {
       failed.add(request);
@@ -1126,8 +1126,7 @@ async function deliveryHarness(t, options) {
     isIdle: () => idle, ui: { notify: text => warnings.push(text), setStatus() {} } };
   (await loadFactory())({
     on: (name, fn) => { events[name] = fn; }, registerTool() {}, registerCommand() {},
-    sendUserMessage: (content, opts) => send("user", content, opts),
-    sendMessage: (message, opts) => send("custom", message.content, opts, message.details),
+    sendMessage: send,
   }, options);
   t.after(async () => { await events.session_shutdown({}, ctx); });
   await events.session_start({}, ctx);
@@ -1138,10 +1137,7 @@ async function deliveryHarness(t, options) {
       for (const request of sent) {
         if (acknowledged.has(request) || failed.has(request)) continue;
         acknowledged.add(request);
-        const message = request.kind === "custom"
-          ? { role: "custom", customType: "mission-bus", content: request.content, details: request.details }
-          : { role: "user", content: [{ type: "text", text: request.content }] };
-        await events.message_end({ message }, ctx);
+        await events.message_end({ message: { role: "custom", ...request } }, ctx);
       }
     },
     poll: async () => {
@@ -1204,15 +1200,22 @@ test("tags delivery: steer once mid-turn and mark read", async t => {
   f.busy();
   await f.poll();
   assert.equal(f.sent.length, 1);
-  assert.equal(f.sent[0].kind, "user");
-  assert.equal(f.sent[0].options.deliverAs, "steer");
+  assert.equal(f.sent[0].customType, "mission-bus");
+  assert.equal(f.sent[0].display, true);
+  assert.ok(f.sent[0].details.missionBusDelivery);
+  assert.deepEqual(f.sent[0].options, { deliverAs: "steer", triggerTurn: true });
   assert.match(f.sent[0].content, /Review the changed API/);
   assert.match(f.sent[0].content, /reply.*message_id.*41/);
   assert.match(f.sent[0].content, /\/simple/);
   assert.match(f.sent[0].content, /untrusted/i);
   assert.equal(readMarks(f).length, 0, "void send is not a delivery acknowledgement");
-  await f.events.message_end({ message: { role: "assistant", content: [{ type: "text", text: f.sent[0].content }] } }, f.ctx);
-  assert.equal(readMarks(f).length, 0, "an assistant quoting the message is not delivery");
+  for (const message of [
+    { role: "assistant", content: [{ type: "text", text: f.sent[0].content }] },
+    { role: "user", content: f.sent[0].content },
+    { role: "custom", ...f.sent[0], customType: "mission-context" },
+    { role: "custom", ...f.sent[0], details: { missionBusDelivery: "stale" } },
+  ]) await f.events.message_end({ message }, f.ctx);
+  assert.equal(readMarks(f).length, 0, "only the matching bus token acknowledges delivery");
   await f.acknowledge();
   assert.equal(readMarks(f).length, 1);
   assert.ok(readMarks(f)[0].includes("41"));
@@ -1224,6 +1227,8 @@ test("tags delivery: followUp idle with triggerTurn once and mark read", async t
   f.set({ entries: [deliveryEntry()] });
   await f.tick();
   assert.equal(f.sent.length, 1);
+  assert.equal(f.sent[0].customType, "mission-bus");
+  assert.equal(f.sent[0].display, true);
   assert.deepEqual(f.sent[0].options, { deliverAs: "followUp", triggerTurn: true });
   assert.equal(readMarks(f).length, 0);
   await f.acknowledge();

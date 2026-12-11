@@ -65,6 +65,11 @@ export function missionLines(args: any, view: View, theme: Theme, width: number,
   return lines;
 }
 
+function messageText(content: any) {
+  return typeof content === "string" ? content : Array.isArray(content)
+    ? content.filter(c => c?.type === "text").map(c => c.text).join("\n") : "";
+}
+
 function fingerprint(args: any, result: any) {
   return createHash("sha256").update(JSON.stringify([args, result.content, result.details])).digest("hex");
 }
@@ -107,7 +112,7 @@ export function missionHistory(pi: ExtensionAPI, invalidate: (id: string) => voi
   function receive(message: any) {
     const token = message?.details?.missionBusDelivery;
     if (!token || message.customType !== "mission-bus" || !message.display) return;
-    const data = delivery(typeof message.content === "string" ? message.content : "");
+    const data = delivery(messageText(message.content));
     if (data && sent.has(JSON.stringify(data))) echoes.set(token, JSON.stringify(data));
   }
 
@@ -130,7 +135,7 @@ export function missionHistory(pi: ExtensionAPI, invalidate: (id: string) => voi
   });
   for (const type of ["mission-ask", "mission-bus"]) {
     pi.registerMessageRenderer(type, (message, options, theme) => {
-      const content = typeof message.content === "string" ? message.content : message.content.map(c => c.type === "text" ? c.text : "").join("\n");
+      const content = messageText(message.content);
       const token = (message.details as any)?.missionBusDelivery;
       const bus = type === "mission-bus" && delivery(content);
       const echo = bus && !options.expanded && echoes.get(token) === JSON.stringify(bus);

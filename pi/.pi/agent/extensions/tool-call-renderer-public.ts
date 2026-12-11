@@ -1223,7 +1223,9 @@ export default function (pi: ExtensionAPI) {
           if (mission) {
             if (row.leafResult) return [];
             const details = context.expanded ? requestRows(mission) : [];
-            const hint = mission.message_id ? `#${mission.message_id}` : details.length ? "" : clean(mission.blocker || mission.summary || mission.text || mission.title);
+            const target = mission.message_id ? `#${mission.message_id}` : "";
+            const preview = details.length ? "" : clean(mission.blocker || mission.summary || mission.text || mission.title);
+            const hint = [target, preview].filter(Boolean).join(" · ");
             const command = toolName === "bash" && !commandsHidden ? `$ ${asString(asRecord(args).command)}` : "";
             return missionLines(mission, { mark: "◇", text: hint, details }, theme, width, context.outputPad, elapsedValue, command);
           }

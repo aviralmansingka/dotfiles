@@ -278,11 +278,8 @@ export class MissionBridge {
   }
   async observeBusMessage(message) {
     const session = this.busSession;
-    if (!session?.active || !["user", "custom"].includes(message?.role)) return;
-    const text = typeof message.content === "string" ? message.content
-      : message.content?.filter(part => part.type === "text").map(part => part.text).join("\n");
-    const request = [...session.pending.values()].find(request => request.role === message.role &&
-      (message.role === "custom" ? message.customType === "mission-bus" && message.details?.missionBusDelivery === request.token : text === request.content));
+    if (!session?.active || message?.role !== "custom" || message.customType !== "mission-bus") return;
+    const request = [...session.pending.values()].find(request => request.token === message.details?.missionBusDelivery);
     if (!request) return;
     session.pending.delete(request.id);
     session.delivered.set(request.id, request);
@@ -317,11 +314,11 @@ export class MissionBridge {
           "Wait for any pending human checkpoint. This event is only a signal to read the board, not permission to run or claim a step.",
         ] : []),
       ].join("\n");
-      const request = { id: message.id, content, tagged, completion: completion(message), token: randomUUID(), role: ctx.isIdle() ? "custom" : "user" };
+      const request = { id: message.id, tagged, completion: completion(message), token: randomUUID() };
       session.pending.set(message.id, request);
       try {
-        if (request.role === "custom") pi.sendMessage({ customType: "mission-bus", content, display: true, details: { missionBusDelivery: request.token } }, { deliverAs: "followUp", triggerTurn: true });
-        else pi.sendUserMessage(content, { deliverAs: "steer" });
+        pi.sendMessage({ customType: "mission-bus", content, display: true, details: { missionBusDelivery: request.token } },
+          { deliverAs: ctx.isIdle() ? "followUp" : "steer", triggerTurn: true });
       } catch (e) { session.pending.delete(message.id); throw e; }
       return request;
     };

@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HOMEBREW_JITI, NVM_JITI, resolveJiti } from "./test-lib/jiti.mjs";
+import { MissionBridge } from "./missions/core.mjs";
 
 const require = createRequire(import.meta.url);
 const { jitiPath } = resolveJiti({ extraFallbacks: [HOMEBREW_JITI, NVM_JITI] });
@@ -1255,6 +1256,60 @@ try {
   assert.ok(!messages.has("mission-context"));
   loadBranch([]);
   assert.match(inbox(received), /Ready for review/);
+  const reply = { ...busMessage, reply_to: 53, mentions: ["fixture/pilot"], text: "@pilot Check 進捗 👩‍💻 é\u001b[32m\n" + "more ".repeat(120) + "last line" };
+  const completed = { ...busMessage, id: 82, labels: { kind: "event", step: "S02", "mission.event": "completed" }, text: "completed: Checks passed" };
+  const replyArgs = { action: "reply", message_id: 53, text: reply.text };
+  const replyCtx = context("outbound", replyArgs, quietStart);
+  const pendingReply = native.renderCall(replyArgs, theme, replyCtx);
+  assert.match(render(pendingReply), /mission reply +#53 · @pilot Check/);
+  const receipt = result(JSON.stringify({ message: reply }));
+  assert.match(render(native.renderResult(receipt, options, theme, replyCtx)), /thread #12 · reply to #53 · posted #81 · crew · @pilot Check/);
+  assert.equal(render(pendingReply), "");
+  const previews = [];
+  for (const idle of [true, false]) {
+    const bridge = new MissionBridge({ env: { MISSION_ACTOR: "captain-alpha", MISSION_HANDLE: "demo/alpha" },
+      run: async (_, args) => JSON.stringify({ ok: true, data: args.includes("tags")
+        ? { entries: [{ message: reply }, { message: completed }] } : { messages: [completed] } }) });
+    bridge.resetBus();
+    const queue = [];
+    await bridge.pollBus({ sendMessage(message, opts) {
+      assert.deepEqual(opts, { deliverAs: idle ? "followUp" : "steer", triggerTurn: true });
+      queue.push({ role: "custom", ...message });
+    } }, { isIdle: () => idle });
+    assert.equal(queue.length, 2);
+    for (const message of queue) handlers.get("message_start")({ message });
+    const [incoming, signal] = queue;
+    const preview = inbox(incoming);
+    previews.push(preview);
+    assert.match(preview, /inbox bus m\/demo\/alpha S02 +thread #12 · reply to #53 · crew #81 · @pilot Check 進捗 👩‍💻 é/);
+    assert.doesNotMatch(preview, /\x1b|last line|fixture\/pilot|untrusted data|"text"|\/simple|mission tool/);
+    assert.match(inbox(signal), /S02 +thread #12 · crew #82 · completed · Checks passed/);
+    assert.doesNotMatch(inbox(signal), /mission steps|checkpoint|completed:|"labels"/);
+    assert.match(signal.content, /Only dispatch work the ledger marks ready.*\nWait for any pending human checkpoint/);
+    assert.doesNotMatch(signal.content, /action=reply/);
+    assert.equal(JSON.parse(incoming.content.split("\n")[1]).text, reply.text);
+    const full = inbox(incoming, true);
+    assert.match(full.replace(/[\s│]/g, ""), /lastline└─Mentions@fixture\/pilot/);
+    assert.doesNotMatch(full, /\x1b|missionBusDelivery/);
+    for (const expanded of [true, false]) {
+      const row = messages.get("mission-bus")(incoming, { expanded, outputPad: 1 }, theme);
+      for (const width of [8, 17, 35]) assert.ok(row.render(width).every(line => [...line].length <= width));
+    }
+    const sent = [
+      { role: "assistant", content: [{ type: "toolCall", id: "outbound", name: "mission", arguments: replyArgs }] },
+      { role: "toolResult", toolCallId: "outbound", toolName: "mission", ...receipt },
+    ];
+    for (const message of sent) handlers.get("message_end")({ message });
+    const echo = { ...incoming, content: [{ type: "text", text: incoming.content }] };
+    handlers.get("message_start")({ message: echo });
+    assert.match(inbox(echo), /#81 already shown/);
+    loadBranch([...sent.map(message => ({ type: "message", message })), { type: "custom_message", ...echo }]);
+    assert.match(inbox(echo), /#81 already shown/);
+    assert.equal(inbox(echo, true), full);
+    loadBranch([]);
+    assert.equal(inbox(echo), preview);
+  }
+  assert.equal(previews[0], previews[1]);
   assert.match(replayBoard("b2"), /S02 ready/);
   for (const entry of replay.slice(0, 4)) handlers.get("message_end")({ message: entry.message });
   assert.match(replayBoard("b2"), /unchanged/);
