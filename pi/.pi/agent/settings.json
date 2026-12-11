@@ -1,7 +1,7 @@
 {
   "defaultProvider": "openai",
   "defaultModel": "gpt-6.3-astra",
-  "defaultThinkingLevel": "max",
+  "defaultThinkingLevel": "high",
   "defaultTools": [
     "+tool_search",
     "+worktree",
