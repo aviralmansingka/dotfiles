@@ -35,7 +35,11 @@ func stepBrief(r mission.Record, st mission.Step) string {
 	if a := listedAttempt(r); a != nil && a.Brief != "" {
 		text = a.Brief
 	}
-	return text + "\n" + attemptLine(r) + "\n"
+	thread := "THREAD_ID"
+	if id := r.State.Steps[st.ID].ThreadID; id != 0 {
+		thread = fmt.Sprint(id)
+	}
+	return text + "\n" + attemptLine(r) + fmt.Sprintf("\nPost a progress reply in your step thread every %s: mission reply %s TEXT --label kind=progress. Find the thread with mission read m/%s --label step=%s --label kind=thread. Attach files with repeatable --evidence PATH; completion reuses them. Judges reply with --label kind=verdict --label verdict=pass or --label verdict=fail.\n", span(r.Mission.UpdateEvery()), thread, r.Handle, st.ID)
 }
 
 func stepContext(r mission.Record) string {

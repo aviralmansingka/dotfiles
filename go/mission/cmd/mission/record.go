@@ -137,24 +137,29 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 			}
 		}
 		out.Step, out.Attempt = a.Step, a.ID
+		posted, e := postedEvidence(*a)
+		if e != nil {
+			return e
+		}
+		refs := append(posted, evidence...)
 		if req.Briefing != nil {
 			text := req.Briefing.text
-			if len(evidence) > 0 {
-				text += "\n## Additional evidence\n\n- " + strings.Join(evidence, "\n- ") + "\n"
+			if len(refs) > 0 {
+				text += "\n## Additional evidence\n\n- " + strings.Join(refs, "\n- ") + "\n"
 			}
 			a.ArtifactHash = ""
 			if e := s.writeBriefing(*r, a, text); e != nil {
 				return e
 			}
 			a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "briefing-recorded", At: mission.Now(), Summary: a.Artifact})
-		} else if len(evidence) == 0 && note == "" {
+		} else if len(refs) == 0 && note == "" {
 			if req.Cwd == "" {
 				return mission.ErrNoWrite
 			}
 			return nil
 		}
 		if req.Briefing == nil {
-			if e := s.addEvidence(*r, *a, evidence); e != nil {
+			if e := s.addEvidence(*r, *a, refs); e != nil {
 				return e
 			}
 		}

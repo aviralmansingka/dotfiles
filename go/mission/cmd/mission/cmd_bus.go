@@ -19,7 +19,7 @@ import (
 const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db, not the vault):
   mission whoami | actors
   mission channels [prefix] | channels create PATH [--private]
-  mission post CHANNEL|ID TEXT [--file F] [--label k=v]... [--idempotency-key K]
+  mission post CHANNEL|ID TEXT [--file F] [--label k=v]... [--evidence PATH]... [--idempotency-key K]
   mission reply ID TEXT [same options as post]
   mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
       [--text S] [--after ID] [--before ID] [--limit N] [--last N] [--mark]
@@ -203,6 +203,9 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 	case "post", "reply":
 		p, err := cliPost(ctx, s, a, actor)
 		if err != nil {
+			if key := p.Message.IdempotencyKey; key != "" {
+				out["idempotency_key"] = key
+			}
 			return err
 		}
 		target := shellQuote(p.Message.Channel)
@@ -332,7 +335,7 @@ func cliPost(ctx context.Context, s bus.Store, a platform.Args, actor string) (b
 		if err != nil {
 			return zero, err
 		}
-		in.Re = thread[0].ID
+		in.Re, in.Channel = thread[0].ID, thread[0].Channel
 		if a.At(0) == "reply" {
 			in.ReplyTo = id
 		}
@@ -351,6 +354,10 @@ func cliPost(ctx context.Context, s bus.Store, a platform.Args, actor string) (b
 	in.Mentions, err = bus.ResolveMentions(actor, text, actors)
 	if err != nil {
 		return zero, err
+	}
+	_, hasVerdict := labels["verdict"]
+	if len(a.Flags["evidence"]) > 0 || labels["kind"] == "verdict" || hasVerdict {
+		return cliMissionPost(ctx, s, a, in)
 	}
 	return s.Post(ctx, in)
 }

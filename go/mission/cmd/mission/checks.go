@@ -22,6 +22,9 @@ func (s *App) subject(r mission.Record, a mission.Attempt, st mission.Step) miss
 	if e == nil {
 		snap.Artifact, e = platform.BoundedFile(p, 16<<20)
 	}
+	if e == nil {
+		_, e = postedEvidence(a)
+	}
 	snap.ArtifactErr = e
 	if e == nil {
 		snap.ArtifactHash = mission.Digest(snap.Artifact)

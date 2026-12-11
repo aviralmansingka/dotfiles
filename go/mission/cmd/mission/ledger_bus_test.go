@@ -86,6 +86,11 @@ func newLedgerCLI(t *testing.T, steps int, gated bool, checks ...string) *ledger
 	buildCtx, cancelBuild := context.WithTimeout(context.Background(), time.Minute)
 	defer cancelBuild()
 	build := exec.CommandContext(buildCtx, "go", "build", "-overlay", overlayPath, "-o", filepath.Join(f.bin, "mission"), ".")
+	for _, entry := range os.Environ() {
+		if !strings.HasPrefix(entry, "MISSION_") {
+			build.Env = append(build.Env, entry)
+		}
+	}
 	if out, e := build.CombinedOutput(); e != nil {
 		t.Fatalf("build mission: %v\n%s", e, out)
 	}
@@ -247,11 +252,12 @@ func TestStepThreadFromCaptain(t *testing.T) {
 	f.setenv("MISSION_STUB_BRIEF", f.brief)
 	f.ok(ledgerCaptain, "retry", f.handle, "S01", "--note", "Check again")
 	waitFor(t, "retry completion", func() bool {
-		if f.record().State.Status != mission.StatusSucceeded {
+		r := f.record()
+		if r.State.Status != mission.StatusSucceeded || !r.State.Attempts[len(r.State.Attempts)-1].ProcessExited {
 			return false
 		}
 		for _, m := range f.messages() {
-			if m.Re == root && m.Labels["mission.event"] == "completed" {
+			if m.Re == root && m.Labels["mission.event"] == "process-exit" {
 				return true
 			}
 		}
