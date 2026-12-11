@@ -905,24 +905,90 @@ try {
     modelRegistry: noSideCalls,
     ...extra,
   });
-  assert.equal(handlers.has("tool_result"), false, "local previews never overwrite result details or authored titles");
-  sessionWith("model-session");
-  const genCtx = context("gen-1", { command: "find . -type f | sort | uniq -c" }, { executionStarted: false });
-  assert.match(render(bash.renderCall(genCtx.args, theme, genCtx)), /^ ◇ bash \$ find \. -type f/m, "live untitled rows keep the local command preview");
+  const toolResult = handlers.get("tool_result");
+  const requests = [];
+  const deepseek = { provider: "opengateway", id: "deepseek/deepseek-v4.1-flash-ultrafast" };
+  const registry = {
+    find: (provider, id) => ({ provider, id }),
+    complete: (model, request) => new Promise((resolve, reject) => {
+      requests.push({ model, source: request.messages[0].content[0].text, resolve, reject });
+    }),
+  };
+  sessionWith("model-session", [], { mode: "tui", modelRegistry: registry });
+  const genCtx = context("gen-1", { command: "find . -type f | sort | uniq -c" }, quiet);
+  const genCall = bash.renderCall(genCtx.args, theme, genCtx);
+  assert.match(render(genCall), /^ ◇ bash \$ find \. -type f/m, "show the preview while inference runs");
+  render(bash.renderCall(genCtx.args, theme, genCtx));
+  assert.equal(requests.length, 1, "redraws share the pending request");
+  assert.deepEqual(requests[0].model, deepseek);
+  assert.equal(requests[0].source, `bash call:\n${genCtx.args.command}`);
+  const event = { toolName: "bash", toolCallId: genCtx.toolCallId, details: { exitCode: 0 } };
+  assert.equal(toolResult(event), undefined, "tool_result never waits for a title");
+  const beforeTitle = invalidations;
+  requests[0].resolve({ content: [{ type: "thinking", thinking: "ignore" }, { type: "text", text: '  "List files\n in sorted order"  ' }] });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(invalidations, beforeTitle + 1);
+  assert.equal(render(genCall), " ◇ bash — List files in sorted order");
+  assert.deepEqual(toolResult(event), { details: { exitCode: 0, intentTitle: "List files in sorted order" } });
+  assert.equal(toolResult({ ...event, details: { intentTitle: "Existing title" } }), undefined);
+  assert.equal(toolResult({ ...event, toolCallId: "other" }), undefined);
+  assert.equal(requests.length, 1, "completed calls never request a second title");
   const genCommentCtx = context("gen-comment", { command: "# list files changed on this branch against main\ngit diff --name-only main...HEAD" }, { executionStarted: false });
   assert.match(render(bash.renderCall(genCommentCtx.args, theme, genCommentCtx)), /— list files changed on this branch against main/);
   const streamingCtx = context("gen-stream", { command: "du -sh ." }, { executionStarted: false, argsComplete: false });
   render(bash.renderCall(streamingCtx.args, theme, streamingCtx));
-  sessionWith("restored-session", [{ message: { role: "assistant", content: [{ type: "toolCall", id: "gen-old" }] } }]);
+  render(bash.renderCall({ command: "  " }, theme, context("gen-blank", {}, quiet)));
+  render(read.renderCall({ path: "notes.md" }, theme, context("gen-read", {}, quiet)));
+  assert.equal(requests.length, 1, "skip authored, streaming, blank and non-script calls");
+  const scripts = [
+    ["powershell", "command", "Get-ChildItem -Recurse", "#"],
+    ["python", "code", "print(42)", "#"],
+    ["mcpScript", "code", "emit(42)", "//"],
+  ];
+  for (const [tool, field, source, marker] of scripts) {
+    const renderer = resolver(tool, () => undefined);
+    const annotated = { [field]: `${marker} Authored title\n${source}` };
+    assert.match(render(renderer.renderCall(annotated, theme, context(`${tool}-comment`, annotated, quiet))), /— Authored title/);
+    const script = renderer.renderCall({ [field]: source }, theme, context(`${tool}-gen`, {}, quiet));
+    render(script);
+    const request = requests.at(-1);
+    assert.deepEqual(request.model, deepseek);
+    assert.equal(request.source, `${tool} call:\n${source}`);
+    request.resolve(result("Inspect the script"));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(render(script), ` ◇ ${tool} — Inspect the script`);
+  }
+  assert.equal(requests.length, 4, "only untitled scripts need inference");
+  const ready = bash.renderCall(streamingCtx.args, theme, { ...streamingCtx, argsComplete: true });
+  render(ready);
+  assert.equal(requests.length, 5, "request once the arguments are complete");
+  requests.at(-1).reject(new Error("offline"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(render(ready), /\$ du -sh/);
+  render(ready);
+  assert.equal(requests.length, 5, "a failed request is not retried on redraw");
+  assert.equal(toolResult({ toolCallId: "gen-stream" }), undefined);
+  const late = bash.renderCall({ command: "pwd" }, theme, context("gen-old", {}, quiet));
+  render(late);
+  assert.equal(requests.length, 6);
+  sessionWith("restored-session", [{ message: { role: "assistant", content: [
+    { type: "toolCall", id: "gen-old" }, { type: "toolCall", id: "gen-restored" },
+  ] } }]);
   const oldCtx = context("gen-old", { command: "wc -l *.md" }, { executionStarted: false });
   assert.match(render(bash.renderCall(oldCtx.args, theme, oldCtx)), /\$ wc -l \*\.md/, "restored untitled rows keep the local preview");
+  const beforeLateTitle = invalidations;
+  requests.at(-1).resolve(result("Old session title"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(invalidations, beforeLateTitle, "late titles do not invalidate either session");
+  assert.match(render(bash.renderCall(oldCtx.args, theme, oldCtx)), /\$ wc -l/);
+  assert.equal(toolResult({ toolCallId: "gen-old" }), undefined, "a reused call ID cannot inherit a late title");
   const genRestoredCtx = context("gen-restored", {});
   render(bash.renderCall({ command: "du -sh ." }, theme, genRestoredCtx));
   render(bash.renderResult(result("42M .", { exitCode: 0, intentTitle: "measure the working tree size" }), options, theme, genRestoredCtx));
   assert.match(render(bash.renderCall({ command: "du -sh ." }, theme, genRestoredCtx)), /— measure the working tree size/, "stored intentTitle survives reload");
   assert.match(render(bash.renderCall({ command: "# authored title\ndu -sh ." }, theme, genRestoredCtx)), /— authored title/, "a leading comment still takes precedence over a stored title");
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(titleRequests.length, 0, "live, restored, streaming, and authored rows make no inference calls");
+  assert.equal(titleRequests.length, 0, "restored rows never make inference calls");
 
   const oldTelegramTitles = process.env.PI_TELEGRAM_TOOL_TITLES;
   try {
@@ -1080,12 +1146,20 @@ try {
     }
   }
 
-  sessionWith("model-session-2", [], { modelRegistry: { ...noSideCalls, find: () => undefined } });
+  const lookups = [];
+  sessionWith("model-session-2", [], { modelRegistry: { ...noSideCalls, find(provider, id) {
+    lookups.push({ provider, id });
+    return undefined;
+  } } });
+  const unavailable = bash.renderCall({ command: "pwd" }, theme, context("missing-model", {}, quiet));
+  assert.match(render(unavailable), /\$ <hl:bash>pwd/);
+  render(unavailable);
   const ps = resolver("powershell", () => undefined);
   const psCtx = context("ps-gen", { command: "Get-ChildItem -Recurse -File" }, { executionStarted: false });
   assert.match(render(ps.renderCall(psCtx.args, theme, psCtx)), /^ ◇ powershell \$ <hl:powershell>Get-ChildItem -Recurse -File$/m);
   await new Promise((resolve) => setImmediate(resolve));
   render(ps.renderCall(psCtx.args, theme, psCtx));
+  assert.deepEqual(lookups, [deepseek, deepseek], "each row checks only DeepSeek, once");
   assert.equal(titleRequests.length, 0, "missing side models never fall back to billable session inference");
 
   shutdown();
