@@ -6,6 +6,7 @@ import {
   keyHint,
   truncateToVisualLines,
   type ExtensionAPI,
+  type ExtensionContext,
   type Theme,
   type ToolRenderers,
 } from "@earendil-works/pi-coding-agent";
@@ -21,6 +22,9 @@ type Row = {
   settled?: boolean;
   failed?: boolean;
   restored?: boolean;
+  titleRequested?: boolean;
+  generatedTitle?: string;
+  storedTitle?: string;
   leafResult?: boolean;
   invalidate?: () => void;
   timer?: ReturnType<typeof setInterval>;
@@ -30,7 +34,6 @@ type LiveProgress = { count: number; tail: string; fresh: number };
 const rows = new Map<string, Row>();
 const background = new Map<string, Background>();
 const liveProgress = new Map<string, LiveProgress>();
-const storedTitles = new Map<string, string>();
 let commandsHidden = true;
 const CONNECTED = new Set(["subagent"]);
 const RECEIPT_TOOLS = new Set(["subagent_message", "tuicr"]);
@@ -574,7 +577,7 @@ function commandBodies(theme: Theme, toolCallId: string, tool: string, command: 
   const cached = highlightedCommands.get(toolCallId);
   if (cached && cached.source === command && cached.theme === themeName) return { rows: cached.rows, title: cached.title };
   ensureHighlightTheme(theme);
-  const lift = tool === "bash" ? liftLeadingComment(command, "#") : undefined;
+  const lift = liftLeadingComment(command, "#");
   const lang = tool === "powershell" ? "powershell" : "bash";
   const rows = commandRows(lift ? lift.rest : command).map((part) => {
     let body = part.text;
@@ -1080,7 +1083,6 @@ function disposeState(): void {
   background.clear();
   liveProgress.clear();
   repoRoots.clear();
-  storedTitles.clear();
   highlightedCommands.clear();
   highlightedGrep.clear();
   inspectionTrees.clear();
@@ -1096,8 +1098,31 @@ function component(draw: (width?: number) => string[]): Component {
   };
 }
 
+async function requestTitle(ctx: ExtensionContext, row: Row, id: string, tool: string, source: string): Promise<void> {
+  row.titleRequested = true;
+  try {
+    const { modelRegistry, signal } = ctx;
+    const model = modelRegistry.find("opengateway", "deepseek/deepseek-v4.1-flash-ultrafast");
+    if (!model || modelRegistry.hasConfiguredAuth?.(model) === false || signal?.aborted) return;
+    const clipped = source.length > 4000 ? `${source.slice(0, 4000)}\n…` : source;
+    const response = await modelRegistry.complete(model, {
+      systemPrompt: "Write a one-line intent title for this developer tool call. Reply only with a verb-first title of 10-15 words, without quotes, markup, secrets, or a trailing period.",
+      messages: [{ role: "user", content: [{ type: "text", text: `${tool} call:\n${clipped}` }], timestamp: Date.now() }],
+    }, { signal });
+    if (signal?.aborted || response.stopReason === "error" || response.stopReason === "aborted") return;
+    if (rows.get(id) !== row || row.storedTitle) return;
+    const title = clean(response.content.filter((block) => block.type === "text").map((block) => block.text).join(" "))
+      .replace(/^["'`]+|["'`]+$/g, "").trim();
+    if (!title) return;
+    row.generatedTitle = capTitle(title);
+    row.invalidate?.();
+  } catch {
+  }
+}
+
 export default function (pi: ExtensionAPI) {
   let sessionId: string | undefined;
+  let titleContext: ExtensionContext | undefined;
   let telegramActive = false;
   const telegramCalls = new Set<string>();
   function resetTelegramRun(): void {
@@ -1106,6 +1131,7 @@ export default function (pi: ExtensionAPI) {
   }
   pi.on("session_start", (_event, ctx) => {
     resetTelegramRun();
+    titleContext = (ctx.mode ?? "tui") === "tui" ? ctx : undefined;
     const nextId = ctx.sessionManager.getSessionId();
     if (sessionId === nextId) return;
     disposeState();
@@ -1118,6 +1144,11 @@ export default function (pi: ExtensionAPI) {
         if (block.type === "toolCall" && typeof block.id === "string") rows.set(block.id, { restored: true });
       }
     }
+  });
+  pi.on("tool_result", (event) => {
+    const title = rows.get(event.toolCallId)?.generatedTitle;
+    if (!title || asString(asRecord(event.details).intentTitle)) return;
+    return { details: { ...asRecord(event.details), intentTitle: title } };
   });
   pi.on("agent_start", () => { telegramActive = true; });
   pi.on("agent_settled", resetTelegramRun);
@@ -1176,6 +1207,7 @@ export default function (pi: ExtensionAPI) {
     row.invalidate?.();
   });
   pi.on("session_shutdown", () => {
+    titleContext = undefined;
     resetTelegramRun();
     disposeState();
     unsubscribe();
@@ -1231,7 +1263,10 @@ export default function (pi: ExtensionAPI) {
               : toolName === "mcpScript"
                 ? codeBodies(theme, context.toolCallId, source, "javascript", "//", (text) => text.startsWith("@options"))
                 : commandBodies(theme, context.toolCallId, toolName, source);
-            const title = lifted ?? storedTitles.get(context.toolCallId);
+            const title = lifted ?? row.storedTitle ?? row.generatedTitle;
+            if (!title && !row.restored && !row.titleRequested && context.argsComplete !== false && titleContext?.modelRegistry && source.trim()) {
+              void requestTitle(titleContext, row, context.toolCallId, toolName, source);
+            }
             const label = title ? ` ${theme.fg("muted", `— ${capTitle(title)}`)}` : "";
             if (commandsHidden) {
               if (title) return [` ${glyph} ${name}${label}${theme.fg("dim", elapsed)}`];
@@ -1278,9 +1313,9 @@ export default function (pi: ExtensionAPI) {
       renderResult(result, { expanded, isPartial }, theme, context) {
         const row = capture(context);
         const storedTitle = asString(asRecord(asRecord(result).details).intentTitle);
-        if (storedTitle && !storedTitles.has(context.toolCallId)) {
-          storedTitles.set(context.toolCallId, storedTitle);
-          rows.get(context.toolCallId)?.invalidate?.();
+        if (storedTitle && row.storedTitle !== storedTitle) {
+          row.storedTitle = storedTitle;
+          row.invalidate?.();
         }
         const draw = (width = 200) => {
           const live = background.get(context.toolCallId);
