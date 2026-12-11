@@ -1,9 +1,9 @@
 {
   "name": "pi-coding-agent-nix",
   "private": true,
-  "version": "1.7.0",
+  "version": "1.9.1",
   "description": "Dependency root for the pinned Pi coding agent (see default.nix)",
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.7.0"
+    "@earendil-works/pi-coding-agent": "1.9.1"
   }
 }
