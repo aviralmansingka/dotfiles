@@ -1370,7 +1370,7 @@ esac
 	mkdirSync(propBin, { recursive: true });
 	mkdirSync(propStubs, { recursive: true });
 	mkdirSync(propConfigDir, { recursive: true });
-	for (const dir of ["web-search", "web-fetch"]) {
+	for (const dir of ["web-search", "web-fetch", "missions"]) {
 		mkdirSync(join(propConfigDir, "extensions", dir), { recursive: true });
 		writeFileSync(join(propConfigDir, "extensions", dir, "index.ts"), "export {};\n");
 	}
