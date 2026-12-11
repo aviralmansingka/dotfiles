@@ -177,13 +177,13 @@ func TestS05FilterTokensNarrowTheView(t *testing.T) {
 	if err := s.Follow(ctx, "aviral", bus.FollowTarget{Channel: "ops"}); err != nil {
 		t.Fatal(err)
 	}
-	mention := post(t, s, bus.PostInput{Channel: "ops", Author: "other", Text: "@aviral look", Mentions: []string{"aviral"}})
-	channel := post(t, s, bus.PostInput{Channel: "ops", Author: "aviral/commander", Text: "ops note", Labels: map[string]string{"kind": "release"}})
+	mention := post(t, s, bus.PostInput{Channel: "ops", Author: "other", Text: "@aviral look", Mentions: []string{"aviral"}, Reserved: true, Labels: map[string]string{"mission.reason": bus.ReasonDecision}})
+	channel := post(t, s, bus.PostInput{Channel: "ops", Author: "aviral/commander", Text: "ops note", Mentions: []string{"aviral"}, Reserved: true, Labels: map[string]string{"kind": "release", "mission.reason": bus.ReasonFailure}})
 	press(m, "gi")
 	if len(m.items) != 2 {
 		t.Fatalf("inbox: %v", itemIDs(m))
 	}
-	press(m, "/", "reason:mention", "enter")
+	press(m, "/", "reason:decision", "enter")
 	if !slices.Equal(itemIDs(m), []int64{mention.ID}) {
 		t.Fatalf("reason: %v", itemIDs(m))
 	}

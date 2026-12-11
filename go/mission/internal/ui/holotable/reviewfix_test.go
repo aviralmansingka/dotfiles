@@ -29,17 +29,11 @@ func followedThread(t *testing.T, s bus.Store, channel string, n int) bus.Messag
 
 func unreadThreadEntries(t *testing.T, s bus.Store) int {
 	t.Helper()
-	n := 0
-	entries, err := s.Inbox(context.Background(), bus.InboxQuery{Actor: "aviral", UnreadOnly: true})
+	entries, err := s.Inbox(context.Background(), bus.InboxQuery{Actor: "aviral", UnreadOnly: true, Tags: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, en := range entries {
-		if threadReply(en) {
-			n++
-		}
-	}
-	return n
+	return len(entries)
 }
 
 // MAJOR 1: with the thread pane open, hovering another channel in the
@@ -230,20 +224,20 @@ func TestThreadsCountsMentionReplies(t *testing.T) {
 	ctx := context.Background()
 	r := followedThread(t, s, "general", 0)
 	post(t, s, bus.PostInput{Re: r.ID, Author: "aviral/judge-x-1", Text: "@aviral over to you", Mentions: []string{"aviral"}})
-	if es, _ := s.Inbox(ctx, bus.InboxQuery{Actor: "aviral", UnreadOnly: true}); len(es) != 1 || es[0].Reason != bus.ReasonMention {
+	if es, _ := s.Inbox(ctx, bus.InboxQuery{Actor: "aviral", UnreadOnly: true, Tags: true}); len(es) != 1 || es[0].Reason != bus.ReasonMention {
 		t.Fatalf("setup: want one mention entry, got %+v", es)
 	}
 	m := open(t, s, "aviral", 160, 45)
-	if row, _ := sideLine(m, "Threads"); !strings.HasSuffix(row, " 1") {
+	if row, _ := sideLine(m, "Tags"); !strings.HasSuffix(row, " 1") {
 		t.Fatalf("Threads row %q ignores the mention reply", row)
 	}
 	press(m, "ctrl+h")
-	selectSide(t, m, "Threads")
+	selectSide(t, m, "Tags")
 	if len(m.items) != 1 || m.items[0].msg.ID != r.ID || m.items[0].unseen != 1 {
 		t.Fatalf("Threads view lacks the mentioned thread:\n%s", mainColumn(m))
 	}
 	press(m, "enter", "enter")
-	if es, _ := s.Inbox(ctx, bus.InboxQuery{Actor: "aviral", UnreadOnly: true}); len(es) != 0 {
+	if es, _ := s.Inbox(ctx, bus.InboxQuery{Actor: "aviral", UnreadOnly: true, Tags: true}); len(es) != 0 {
 		t.Fatalf("the drawn mention reply is still unread: %+v", es)
 	}
 }

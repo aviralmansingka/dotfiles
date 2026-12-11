@@ -7,7 +7,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CommanderInbox, FAILED_OUTBOX_LIMIT, MissionBridge, OUTBOX_FAILURE_LIMIT, askMessage, driverStatus, droppableEventError, droppableReportError, isJudge, judgeTask, missionToolBlock, outboxErrorCode, quiescent, setAsideNotice, trackingFailureBlock, trooperLine, trooperName, trooperReport, trooperStatus } from "./core.mjs";
+import { FAILED_OUTBOX_LIMIT, MissionBridge, OUTBOX_FAILURE_LIMIT, driverStatus, droppableEventError, droppableReportError, isJudge, judgeTask, missionToolBlock, outboxErrorCode, quiescent, setAsideNotice, trackingFailureBlock, trooperLine, trooperName, trooperReport, trooperStatus } from "./core.mjs";
 
 const exec = promisify(execFile);
 const bin = process.env.MISSION_TEST_BIN;
@@ -1046,103 +1046,32 @@ test("the missions command opens Holotable in a Rex block of its own", async () 
   assert.deepEqual(calls[0].args.slice(5), ["holotable"]);
 });
 
-function askVault(root, asks) {
-  const vault = join(root, "vault");
-  for (const ask of asks) {
-    const dir = join(vault, "6_missions", ask.handle, "asks");
-    mkdirSync(dir, { recursive: true });
-    const { stamp = "20261105T191938.000000000Z", ...fields } = ask;
-    writeFileSync(join(dir, `${stamp}-${ask.id}.json`), JSON.stringify({
-      id: ask.id, handle: ask.handle, step: "S01", kind: "blocked", text: "A question.", at: "2026-11-05T19:19:38Z", ...fields,
-    }, null, 2) + "\n");
-  }
-  return vault;
-}
-const rexSeat = windows => async (binary, args) => {
-  assert.equal(binary, "rex", "the role probe reaches Rex, not the mission CLI");
-  if (args[0] === "block" && args[1] === "inspect") return JSON.stringify({ block: { block_id: args[2], window_id: "window:cmd" } });
-  if (args[0] === "window" && args[1] === "ls") return JSON.stringify({ windows });
-  throw Error("unexpected rex call: " + args.join(" "));
-};
-function storedAsks(vault, handle) {
-  const dir = join(vault, "6_missions", handle, "asks");
-  return readdirSync(dir).map(name => JSON.parse(readFileSync(join(dir, name), "utf8")));
-}
-
-test("the commander drains each ask once and a second drain sends nothing", async t => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-mission-asks-")));
+test("mission lifecycle hooks do not deliver legacy asks", async t => {
+  const root = mkdtempSync(join(tmpdir(), "pi-mission-asks-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const vault = askVault(root, [
-    { id: "ask-a", handle: "dotfiles/x", stamp: "20261105T191938.000000000Z", step: "S02", attempt: "attempt-1", kind: "blocked", text: "CI cannot reach the registry." },
-    { id: "ask-b", handle: "dotfiles/y", stamp: "20261105T192000.000000000Z", step: "S01", kind: "question", text: "Which remote should I push to?" },
-  ]);
-  const sent = [];
-  const inbox = new CommanderInbox({
-    vault, env: { REX_SESSION: "session:army", REX_BLOCK: "block:cmd" },
-    run: rexSeat([{ window_id: "window:cmd", label: "commander" }]),
-    send: (message, options) => sent.push({ message, options }), now: () => "2026-11-05T19:21:00.000000000Z",
+  const dir = join(root, "vault", "6_missions", "dotfiles", "x", "asks");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "ask-a.json");
+  const ask = JSON.stringify({ id: "ask-a", handle: "dotfiles/x", kind: "decision", text: "Which branch?" });
+  writeFileSync(path, ask);
+  const factory = await loadFactory();
+  const timer = t.mock.method(globalThis, "setInterval", () => { throw Error("legacy ask timer started"); });
+  const events = {}, sent = [], calls = [];
+  factory({
+    on: (name, handler) => { events[name] = handler; },
+    registerTool() {}, registerCommand() {},
+    sendMessage: (...args) => sent.push(args),
+  }, {
+    env: { MISSION_VAULT: join(root, "vault"), MISSION_STATE_DIR: join(root, "cache"), REX_SESSION: "session:army", REX_BLOCK: "block:cmd" },
+    run: async (binary, args) => { calls.push({ binary, args }); throw Error("unexpected command"); },
   });
-  const delivered = await inbox.drain("commander-session");
-  assert.deepEqual(delivered.map(ask => ask.id), ["ask-a", "ask-b"], "oldest first");
-  assert.equal(sent.length, 2);
-  assert.equal(sent[0].message.content, "[mission dotfiles/x · S02 · blocked] CI cannot reach the registry.");
-  assert.equal(sent[1].message.content, "[mission dotfiles/y · S01 · question] Which remote should I push to?");
-  assert.equal(sent[0].options.deliverAs, "followUp");
-  for (const [handle, id] of [["dotfiles/x", "ask-a"], ["dotfiles/y", "ask-b"]]) {
-    const ask = storedAsks(vault, handle).find(value => value.id === id);
-    assert.equal(ask.delivered_at, "2026-11-05T19:21:00.000000000Z");
-    assert.equal(ask.delivered_to, "commander-session");
-    assert.equal(ask.step, id === "ask-a" ? "S02" : "S01", "delivery keeps the rest of the ask");
-  }
-  assert.deepEqual(await inbox.drain("commander-session"), []);
-  assert.equal(sent.length, 2, "a delivered ask is never sent twice");
-});
-
-test("consecutive asks from one handle arrive as one message", async t => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-mission-asks-")));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const vault = askVault(root, [
-    { id: "ask-a", handle: "dotfiles/x", stamp: "20261105T191938.000000000Z", text: "Which branch?" },
-    { id: "ask-b", handle: "dotfiles/x", stamp: "20261105T191939.000000000Z", text: "Which remote?" },
-    { id: "ask-c", handle: "dotfiles/y", stamp: "20261105T191940.000000000Z", text: "Is the registry up?" },
-  ]);
-  const sent = [];
-  const inbox = new CommanderInbox({
-    vault, env: { REX_SESSION: "session:army", REX_BLOCK: "block:cmd" },
-    run: rexSeat([{ window_id: "window:cmd", label: "commander" }]),
-    send: message => sent.push(message.content),
-  });
-  assert.equal((await inbox.drain("commander-session")).length, 3);
-  assert.equal(sent.length, 2);
-  assert.equal(sent[0], "[mission dotfiles/x · S01 · blocked] Which branch?\n[mission dotfiles/x · S01 · blocked] Which remote?");
-  assert.equal(sent[1], "[mission dotfiles/y · S01 · blocked] Is the registry up?");
-});
-
-test("a session that is not the commander drains nothing", async t => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-mission-asks-")));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const vault = askVault(root, [{ id: "ask-a", handle: "dotfiles/x", text: "Which branch?" }]);
-  const sent = [];
-  const inbox = new CommanderInbox({
-    vault, env: { REX_SESSION: "session:army", REX_BLOCK: "block:captain" },
-    run: rexSeat([{ window_id: "window:captain", label: "captain-x" }]),
-    send: message => sent.push(message.content),
-  });
-  assert.deepEqual(await inbox.drain("captain-session"), []);
+  const ctx = { ...context(root, join(root, "session.jsonl")), ui: { notify() {}, setStatus() {} } };
+  await events.session_start({}, ctx);
+  await events.agent_before_settle({ outcome: "completed" }, ctx);
+  await events.agent_settled({ aborted: false }, ctx);
+  await events.session_shutdown({}, ctx);
   assert.deepEqual(sent, []);
-  assert.equal(storedAsks(vault, "dotfiles/x")[0].delivered_at, undefined);
-  const seatless = new CommanderInbox({
-    vault, env: {},
-    run: async () => { throw Error("a seatless session must not probe for the commander seat"); },
-    send: message => sent.push(message.content),
-  });
-  assert.deepEqual(await seatless.drain("seatless-session"), []);
-  assert.deepEqual(sent, []);
-});
-
-test("a decision ask renders the checkpoint command", () => {
-  assert.equal(askMessage([{ handle: "dotfiles/x", step: "S02", kind: "decision", text: "Accept the migration plan?" }]),
-    "[mission dotfiles/x · S02 · decision] Accept the migration plan?\n" +
-    'The general can answer a pending checkpoint with: mission accept dotfiles/x --note "…"');
-  assert.doesNotMatch(askMessage([{ handle: "dotfiles/x", step: "S02", kind: "blocked", text: "Stuck." }]), /mission accept/);
+  assert.deepEqual(calls, []);
+  assert.equal(timer.mock.callCount(), 0);
+  assert.equal(readFileSync(path, "utf8"), ask);
 });

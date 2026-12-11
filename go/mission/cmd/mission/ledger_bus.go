@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
@@ -114,6 +115,7 @@ func (s *App) projectLedger(r *mission.Record, posts []ledgerPost) {
 	if err == nil {
 		err = actorErr
 	}
+	runFailed := slices.ContainsFunc(posts, func(p ledgerPost) bool { return p.event == "failed" && p.step != "" })
 	for _, p := range posts {
 		if err != nil {
 			s.ledgerBusLog(*r, p.attempt, err)
@@ -124,10 +126,26 @@ func (s *App) projectLedger(r *mission.Record, posts []ledgerPost) {
 		if p.step != "" {
 			root, e = s.stepThread(r, b, author, p.step)
 		}
+		in := bus.PostInput{Channel: "m/" + r.Handle, Re: root, Author: author, Reserved: true,
+			Text: p.event + ": " + p.text, IdempotencyKey: p.key,
+			Labels: map[string]string{"kind": "event", "step": p.step, "mission.event": p.event}}
+		reason := ""
+		switch {
+		case p.event == "failed" && (p.step != "" || !runFailed):
+			reason = bus.ReasonFailure
+		case p.event == "checkpoint-reached":
+			reason = bus.ReasonCheckpoint
+		}
+		if e == nil && reason != "" {
+			var general string
+			general, e = busActor("")
+			if e == nil {
+				e = b.CreateChannel(context.Background(), in.Channel, false, general)
+			}
+			in.Mentions, in.Labels["mission.reason"] = []string{general}, reason
+		}
 		if e == nil {
-			_, e = postOnce(context.Background(), b, bus.PostInput{Channel: "m/" + r.Handle, Re: root, Author: author, Reserved: true,
-				Text: p.event + ": " + p.text, IdempotencyKey: p.key,
-				Labels: map[string]string{"kind": "event", "step": p.step, "mission.event": p.event}})
+			_, e = postOnce(context.Background(), b, in)
 		}
 		if e != nil {
 			s.ledgerBusLog(*r, p.attempt, e)

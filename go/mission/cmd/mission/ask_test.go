@@ -1,208 +1,197 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
+	"mission.local/prototype/internal/ports/bus"
 )
-
-func asksOf(t *testing.T, s *App, h string) []Ask {
-	t.Helper()
-	d, e := s.dir(h)
-	must(t, e)
-	ents, e := os.ReadDir(filepath.Join(d, "asks"))
-	if os.IsNotExist(e) {
-		return nil
-	}
-	must(t, e)
-	out := []Ask{}
-	for _, ent := range ents {
-		b, e := os.ReadFile(filepath.Join(d, "asks", ent.Name()))
-		must(t, e)
-		var ask Ask
-		must(t, json.Unmarshal(b, &ask))
-		out = append(out, ask)
-	}
-	return out
-}
 
 func askCmd(t *testing.T, s *App, argv ...string) (any, error) {
 	t.Helper()
-	a, e := platform.ParseArgs(append([]string{"ask"}, argv...))
-	must(t, e)
+	a, err := platform.ParseArgs(append([]string{"ask"}, argv...))
+	must(t, err)
 	return cmdAsk(a, s)
 }
 
-func TestAskWritesOneDurableFile(t *testing.T) {
+func askFixture(t *testing.T) (*App, string, mission.Claim) {
+	t.Helper()
+	t.Setenv("USER", "ask-test")
+	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
+	for _, key := range []string{"MISSION_HANDLE", "MISSION_RUN", "MISSION_ATTEMPT", "MISSION_STEP", "MISSION_ACTOR"} {
+		t.Setenv(key, "")
+	}
 	s, h := fixture(t)
-	v, e := askCmd(t, s, h, "--text", "Which branch name should the migration use?", "--step", "S02", "--attempt", "attempt-1", "--kind", "decision", "--json")
-	must(t, e)
-	receipt := v.(askFile)
-	if receipt.ID == "" || receipt.Path == "" || receipt.Handle != h {
-		t.Fatalf("receipt = %+v", receipt)
-	}
-	asks := asksOf(t, s, h)
-	if len(asks) != 1 {
-		t.Fatalf("wrote %d asks", len(asks))
-	}
-	ask := asks[0]
-	if ask.ID != receipt.ID || ask.Handle != h || ask.Step != "S02" || ask.Attempt != "attempt-1" || ask.Kind != "decision" ||
-		ask.Text != "Which branch name should the migration use?" || ask.At == "" || ask.DeliveredAt != "" || ask.DeliveredTo != "" {
-		t.Fatalf("ask = %+v", ask)
-	}
-	if !strings.Contains(filepath.Base(receipt.Path), ask.ID) {
-		t.Fatalf("ask path %q does not carry its id", receipt.Path)
-	}
+	return s, h, claimTest(t, s, h)
 }
 
-func TestSecondAskGetsADistinctID(t *testing.T) {
-	s, h := fixture(t)
-	first, e := askCmd(t, s, h, "--text", "Which branch?", "--json")
-	must(t, e)
-	second, e := askCmd(t, s, h, "--text", "Which remote?", "--json")
-	must(t, e)
-	a, b := first.(askFile), second.(askFile)
-	if a.ID == b.ID || a.Path == b.Path {
-		t.Fatalf("two asks shared an identity: %+v %+v", a, b)
+func TestAskPostsBusDecision(t *testing.T) {
+	s, h, claim := askFixture(t)
+	first, err := askCmd(t, s, h, "S01", "--text", "Which branch?", "--option", "main; cost one day", "--recommend", "main", "--as", "trooper-test-mission-1")
+	must(t, err)
+	second, err := askCmd(t, s, h, "S01", "--text", "Which remote?", "--as", "captain-test-mission", "--to", "commander")
+	must(t, err)
+	a, b := first.(askReceipt), second.(askReceipt)
+	if a.Message.ID == 0 || a.Message.ID == b.Message.ID || a.Message.Re == 0 || a.Message.Re != b.Message.Re || a.Message.Labels["run"] != claim.Attempt.ID {
+		t.Fatalf("decisions = %+v %+v", a, b)
 	}
-	asks := asksOf(t, s, h)
-	if len(asks) != 2 || asks[0].Kind != "blocked" || asks[1].Kind != "blocked" {
-		t.Fatalf("asks = %+v", asks)
+	if a.Message.Labels["kind"] != "decision" || !strings.Contains(a.Message.Text, "Recommendation: main") || !strings.Contains(a.Next, "--label kind=answer") || !strings.Contains(a.Next, "--after "+strconv.FormatInt(a.Message.ID, 10)) {
+		t.Fatalf("receipt = %+v", a)
 	}
-	if asks[0].Text != "Which branch?" || asks[1].Text != "Which remote?" {
-		t.Fatalf("asks are out of oldest-first order: %+v", asks)
+	list, err := s.asks(h)
+	must(t, err)
+	if len(list.Pending) != 2 || list.Pending[0].ID != a.Message.ID || list.Pending[1].ID != b.Message.ID {
+		t.Fatalf("listing = %+v", list)
+	}
+	dir, err := s.dir(h)
+	must(t, err)
+	files, err := filepath.Glob(filepath.Join(dir, "asks", "*.json"))
+	must(t, err)
+	if len(files) != 0 {
+		t.Fatalf("new asks wrote legacy files: %v", files)
 	}
 }
 
 func TestAskRefusesAClosedMission(t *testing.T) {
-	s, h := fixture(t)
-	_, e := s.close(h, "shipped", true)
-	must(t, e)
-	_, e = askCmd(t, s, h, "--text", "Can I reopen this?", "--json")
-	wantCode(t, e, "closed_mission")
-	if !strings.Contains(e.Error(), "mission define dotfiles/NAME") {
-		t.Fatalf("the refusal does not offer the new-mission hint: %v", e)
-	}
-	if asks := asksOf(t, s, h); len(asks) != 0 {
-		t.Fatalf("a closed mission wrote %d asks", len(asks))
+	s, h, _ := askFixture(t)
+	_, err := s.close(h, "shipped", true)
+	must(t, err)
+	_, err = askCmd(t, s, h, "S01", "--text", "Can I reopen this?")
+	wantCode(t, err, "closed_mission")
+	if !strings.Contains(err.Error(), "mission define dotfiles/NAME") {
+		t.Fatalf("refusal omits new-mission hint: %v", err)
 	}
 }
 
-func TestAskRefusesEmptyText(t *testing.T) {
-	s, h := fixture(t)
-	for _, argv := range [][]string{{h, "--json"}, {h, "--text", "   ", "--json"}, {h, "--text", "Question?", "--kind", "urgent", "--json"}} {
-		_, e := askCmd(t, s, argv...)
-		if e == nil {
-			t.Fatalf("%v was accepted", argv)
-		}
-		wantCode(t, e, "usage")
+func TestAskRefusesInvalidInput(t *testing.T) {
+	s, h, _ := askFixture(t)
+	for _, argv := range [][]string{{h}, {h, "--text", "   "}, {h, "--text", "Question?", "--kind", "urgent"}, {h, "--text", "Question?", "--to", "stranger"}, {h, "S01", "--step", "S02", "--text", "Question?"}} {
+		_, err := askCmd(t, s, argv...)
+		wantCode(t, err, "usage")
 	}
-	if asks := asksOf(t, s, h); len(asks) != 0 {
-		t.Fatalf("refused asks still wrote %d files", len(asks))
-	}
-	_, e := askCmd(t, s, "dotfiles/missing", "--text", "Question?", "--json")
-	wantCode(t, e, "not_found")
-}
-
-func TestAskListShowsPendingThenDelivered(t *testing.T) {
-	s, h := fixture(t)
-	written, e := askCmd(t, s, h, "--text", "Which branch?", "--step", "S01", "--json")
-	must(t, e)
-	v, e := askCmd(t, s, "--list", h, "--json")
-	must(t, e)
-	list := v.(askListing)
-	if list.Handle != h || len(list.Pending) != 1 || len(list.Delivered) != 0 {
-		t.Fatalf("listing = %+v", list)
-	}
-	if list.Pending[0].ID != written.(askFile).ID || list.Pending[0].Step != "S01" {
-		t.Fatalf("pending = %+v", list.Pending)
-	}
-	ask := list.Pending[0].Ask
-	ask.DeliveredAt, ask.DeliveredTo = "2026-11-05T19:20:00Z", "commander-session"
-	b, e := json.Marshal(ask)
-	must(t, e)
-	must(t, platform.AtomicWrite(list.Pending[0].Path, append(b, '\n')))
-	v, e = askCmd(t, s, "--list", h, "--json")
-	must(t, e)
-	list = v.(askListing)
-	if len(list.Pending) != 0 || len(list.Delivered) != 1 || list.Delivered[0].DeliveredTo != "commander-session" {
-		t.Fatalf("listing after delivery = %+v", list)
+	_, err := askCmd(t, s, "dotfiles/missing", "S01", "--text", "Question?")
+	wantCode(t, err, "not_found")
+	_, err = askCmd(t, s, h, "S02", "--text", "Wrong step?")
+	wantCode(t, err, "run_mismatch")
+	_, err = askCmd(t, s, h, "S01", "--text", "Wrong run?", "--attempt", "missing")
+	if err == nil {
+		t.Fatal("unknown run accepted")
 	}
 }
 
-func TestPendingAskCountShowsOnEveryRow(t *testing.T) {
-	s, h := fixture(t)
-	if _, e := askCmd(t, s, h, "--text", "Which branch?", "--step", "S01", "--json"); e != nil {
-		t.Fatal(e)
-	}
-	views, e := s.listViews()
-	must(t, e)
-	for _, v := range views {
-		if v.Handle == h && v.PendingAsks != 1 {
-			t.Fatalf("list pending_asks = %d, want 1", v.PendingAsks)
+func TestPendingAskCountUsesBusAnswers(t *testing.T) {
+	s, h, claim := askFixture(t)
+	v, err := askCmd(t, s, h, "S01", "--text", "Which branch?")
+	must(t, err)
+	question := v.(askReceipt).Message
+	views, err := s.listViews()
+	must(t, err)
+	for _, view := range views {
+		if view.Handle == h && view.PendingAsks != 1 {
+			t.Fatalf("pending_asks = %d", view.PendingAsks)
 		}
 	}
-	shown, e := cli(t, s, "steps", h, "--record")
-	must(t, e)
-	if got := shown.(contextView).PendingAsks; got != 1 {
-		t.Fatalf("show pending_asks = %d, want 1", got)
+	b, err := s.Bus()
+	must(t, err)
+	_, err = b.Post(context.Background(), bus.PostInput{Author: "ask-test", Channel: question.Channel, Re: question.Re, Text: "Use main", Reserved: true, Labels: map[string]string{"kind": "answer", "step": "S01", "run": claim.Attempt.ID, "mission.handle": h, "mission.decision": question.Labels["mission.decision"]}})
+	must(t, err)
+	r, err := s.load(h)
+	must(t, err)
+	if count := s.askCount(r); count != 0 {
+		t.Fatalf("pending_asks after answer = %d", count)
 	}
-	l, e := s.asks(h)
-	must(t, e)
-	ask := l.Pending[0].Ask
-	ask.DeliveredAt, ask.DeliveredTo = "2026-11-05T19:20:00Z", "commander-session"
-	b, e := json.Marshal(ask)
-	must(t, e)
-	must(t, platform.AtomicWrite(l.Pending[0].Path, append(b, '\n')))
-	views, e = s.listViews()
-	must(t, e)
-	for _, v := range views {
-		if v.Handle == h && v.PendingAsks != 0 {
-			t.Fatalf("pending_asks after delivery = %d, want 0", v.PendingAsks)
-		}
+	list, err := s.asks(h)
+	must(t, err)
+	if len(list.Pending) != 0 || len(list.Delivered) != 1 {
+		t.Fatalf("listing after answer = %+v", list)
+	}
+}
+
+func TestAskImportRetriesWithoutDuplicates(t *testing.T) {
+	s, h, claim := askFixture(t)
+	dir, err := s.dir(h)
+	must(t, err)
+	must(t, os.MkdirAll(filepath.Join(dir, "asks"), 0700))
+	old := Ask{ID: "old", Handle: h, Step: "S01", Attempt: claim.Attempt.ID, Text: "Which legacy branch?", Kind: "question"}
+	data, err := json.Marshal(old)
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(dir, "asks", "a.json"), data, 0600))
+	bad := filepath.Join(dir, "asks", "b.json")
+	must(t, os.WriteFile(bad, []byte("{"), 0600))
+	_, err = s.asks(h)
+	wantCode(t, err, "invalid_ask")
+	if _, err := os.Stat(filepath.Join(dir, ".asks-imported")); !os.IsNotExist(err) {
+		t.Fatalf("failed import left marker: %v", err)
+	}
+	must(t, os.Remove(bad))
+	list, err := s.asks(h)
+	must(t, err)
+	if len(list.Pending) != 1 {
+		t.Fatalf("retry duplicated legacy ask: %+v", list)
+	}
+	list, err = s.asks(h)
+	must(t, err)
+	if len(list.Pending) != 1 {
+		t.Fatalf("marker did not prevent import: %+v", list)
+	}
+	got, err := platform.BoundedFile(filepath.Join(dir, "asks", "a.json"), 1<<20)
+	must(t, err)
+	if string(got) != string(data) {
+		t.Fatal("import rewrote legacy file")
+	}
+}
+
+func TestAskImportRefusesUnsafeFiles(t *testing.T) {
+	for _, unsafe := range []string{"symlink", "oversize"} {
+		t.Run(unsafe, func(t *testing.T) {
+			s, h, _ := askFixture(t)
+			dir, err := s.dir(h)
+			must(t, err)
+			must(t, os.MkdirAll(filepath.Join(dir, "asks"), 0700))
+			path := filepath.Join(dir, "asks", "unsafe.json")
+			if unsafe == "symlink" {
+				outside := filepath.Join(t.TempDir(), "outside.json")
+				must(t, os.WriteFile(outside, []byte(`{"text":"outside"}`), 0600))
+				must(t, os.Symlink(outside, path))
+			} else {
+				must(t, os.WriteFile(path, []byte(strings.Repeat("x", (1<<20)+1)), 0600))
+			}
+			if _, err := s.asks(h); err == nil {
+				t.Fatal("unsafe ask imported")
+			}
+		})
 	}
 }
 
 func TestCaptainBriefNamesTheAskChannel(t *testing.T) {
-	s, h, _ := piFixture(t)
-	r, e := s.load(h)
-	must(t, e)
+	s, h, _ := askFixture(t)
+	r, err := s.load(h)
+	must(t, err)
 	brief := captainOrders(r)
 	for _, want := range []string{"mission ask " + h, "<full briefing>", "what you tried, and the decision you need", "it is the record", "ask_user_question", "never treat an unanswered menu as sent", "Then stop"} {
 		if !strings.Contains(brief, want) {
-			t.Fatalf("the captain brief does not say %q:\n%s", want, brief)
+			t.Fatalf("captain brief does not say %q:\n%s", want, brief)
 		}
-	}
-	held := false
-	for _, tool := range strings.Split(captainLoadout, ",") {
-		if tool == "ask_user_question" {
-			held = true
-		}
-	}
-	if !held {
-		t.Fatalf("the captain cannot ask the human a question: %s", captainLoadout)
 	}
 }
 
 func TestDispatchRoutesAsk(t *testing.T) {
-	s, h := fixture(t)
-	a, e := platform.ParseArgs([]string{"ask", h, "--text", "Which branch?", "--step", "S01", "--json", "--as", "captain-test"})
-	must(t, e)
-	v, e := dispatch("ask", a, s)
-	must(t, e)
-	if r, ok := v.(askFile); !ok || r.ID == "" {
+	s, h, _ := askFixture(t)
+	a, err := platform.ParseArgs([]string{"ask", h, "S01", "--text", "Which branch?", "--as", "commander", "--to", "general"})
+	must(t, err)
+	v, err := dispatch("ask", a, s)
+	must(t, err)
+	if receipt, ok := v.(askReceipt); !ok || receipt.Message.ID == 0 || receipt.Message.Labels["mission.reason"] != "decision" {
 		t.Fatalf("dispatch ask = %#v", v)
 	}
-	a, e = platform.ParseArgs([]string{"ask", "--list", h, "--json"})
-	must(t, e)
-	if _, e := dispatch("ask", a, s); e != nil {
-		t.Fatalf("dispatch ask --list: %v", e)
-	}
-	if !strings.Contains(help, "mission ask REPO/SLUG --text") {
+	if !strings.Contains(help, "mission ask REPO/SLUG STEP --text") {
 		t.Fatal("help does not document mission ask")
 	}
 }

@@ -186,6 +186,22 @@ func (f *Fake) Read(_ context.Context, r bus.ReadFilter) ([]bus.Message, error) 
 	return out, nil
 }
 
+func (f *Fake) CreateChannel(_ context.Context, channel string, _ bool, actor string) error {
+	if err := bus.ValidChannel(channel); err != nil {
+		return err
+	}
+	if err := bus.ValidActor(actor); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.known(actor) {
+		at := time.Now().UTC()
+		f.actors = append(f.actors, bus.Actor{ID: actor, FirstSeen: at, LastSeen: at})
+	}
+	return nil
+}
+
 func (f *Fake) Actors(context.Context) ([]bus.Actor, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -28,6 +28,9 @@ func authorize(cmd string, a platform.Args) error {
 	case "progress", "hook", "reply":
 		action = "post"
 	case "ask":
+		if profile == "commander" {
+			return nil
+		}
 		if !a.Has("list") {
 			action = "post"
 		}

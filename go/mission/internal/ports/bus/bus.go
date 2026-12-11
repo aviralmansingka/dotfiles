@@ -12,9 +12,12 @@ import (
 const ReservedLabelPrefix = "mission."
 
 const (
-	ReasonMention = "mention"
-	ReasonThread  = "thread"
-	ReasonChannel = "channel"
+	ReasonMention    = "mention"
+	ReasonThread     = "thread"
+	ReasonChannel    = "channel"
+	ReasonDecision   = "decision"
+	ReasonFailure    = "failure"
+	ReasonCheckpoint = "checkpoint"
 )
 
 var (
@@ -116,6 +119,7 @@ type InboxEntry struct {
 type InboxQuery struct {
 	Actor      string
 	UnreadOnly bool
+	Tags       bool
 	Reason     string
 	After      int64
 	Limit      int
@@ -178,16 +182,19 @@ func ValidLabels(labels map[string]string, reserved bool) error {
 		if !reserved && strings.HasPrefix(k, ReservedLabelPrefix) {
 			return fmt.Errorf("%w: %q", ErrReservedLabel, k)
 		}
+		if k == "mission.reason" && v != "" && v != ReasonDecision && v != ReasonFailure && v != ReasonCheckpoint {
+			return fmt.Errorf("%w: mission.reason %q", ErrInvalid, v)
+		}
 	}
 	return nil
 }
 
 func ValidReason(r string) error {
 	switch r {
-	case ReasonMention, ReasonThread, ReasonChannel:
+	case ReasonMention, ReasonThread, ReasonChannel, ReasonDecision, ReasonFailure, ReasonCheckpoint:
 		return nil
 	}
-	return fmt.Errorf("%w: inbox reason %q (want mention, thread, or channel)", ErrInvalid, r)
+	return fmt.Errorf("%w: inbox reason %q (want mention, thread, channel, decision, failure, or checkpoint)", ErrInvalid, r)
 }
 
 func ValidTarget(t FollowTarget) error {

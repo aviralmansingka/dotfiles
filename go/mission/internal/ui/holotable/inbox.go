@@ -10,10 +10,13 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-// Mention deliveries replace the weaker thread reason in the bus. Include
-// those replies in Threads only when the actor follows that thread.
-func followedReply(en bus.InboxEntry, follows []bus.FollowTarget) bool {
-	return en.Reason == bus.ReasonThread || slices.Contains(follows, bus.FollowTarget{Thread: en.Message.Re})
+var inboxReasons = []string{"", bus.ReasonMention, bus.ReasonThread, bus.ReasonChannel, bus.ReasonDecision, bus.ReasonFailure, bus.ReasonCheckpoint}
+
+func threadRoot(msg bus.Message) int64 {
+	if msg.Re != 0 {
+		return msg.Re
+	}
+	return msg.ID
 }
 
 func fetchInbox(ctx context.Context, s bus.Store, actor string, v view, reason string) itemsMsg {
@@ -28,7 +31,7 @@ func fetchInbox(ctx context.Context, s bus.Store, actor string, v view, reason s
 		out.items, out.err = groupThreads(msgs, actor), err
 		return out
 	}
-	q := bus.InboxQuery{Actor: actor, UnreadOnly: v.kind == entryThreads}
+	q := bus.InboxQuery{Actor: actor, UnreadOnly: v.kind == entryThreads, Tags: v.kind == entryThreads}
 	if v.kind == entryInbox {
 		q.Reason = reason
 	}
@@ -44,19 +47,12 @@ func fetchInbox(ctx context.Context, s bus.Store, actor string, v view, reason s
 		out.items = filterInbox(out.items, false, "")
 		return out
 	}
-	follows, err := s.Follows(ctx, actor)
-	if err != nil {
-		out.err = err
-		return out
-	}
 	roots := map[int64]int{}
 	for _, en := range entries {
-		if !threadReply(en) || !followedReply(en, follows) {
-			continue
-		}
-		i, ok := roots[en.Message.Re]
+		root := threadRoot(en.Message)
+		i, ok := roots[root]
 		if !ok {
-			msgs, err := s.Read(ctx, bus.ReadFilter{Thread: en.Message.Re, Limit: 1})
+			msgs, err := s.Read(ctx, bus.ReadFilter{Thread: root, Limit: 1})
 			if err != nil {
 				out.err = err
 				return out
@@ -65,7 +61,7 @@ func fetchInbox(ctx context.Context, s bus.Store, actor string, v view, reason s
 				continue
 			}
 			i = len(out.items)
-			roots[en.Message.Re] = i
+			roots[root] = i
 			out.items = append(out.items, item{msg: msgs[0], reason: bus.ReasonThread, unread: true})
 		}
 		out.items[i].unseen++
@@ -186,7 +182,7 @@ func (m *Model) checkMentions(after, through int64) tea.Cmd {
 	}
 	ctx, s, actor := m.ctx, m.store, m.actor
 	return func() tea.Msg {
-		entries, err := s.Inbox(ctx, bus.InboxQuery{Actor: actor, Reason: bus.ReasonMention, After: after})
+		entries, err := s.Inbox(ctx, bus.InboxQuery{Actor: actor, Reason: bus.ReasonMention, After: after, Tags: true})
 		out := notificationMsg{err: err}
 		for _, en := range entries {
 			if en.Message.ID <= through && en.Message.Author != actor {
@@ -221,5 +217,5 @@ func (m *Model) inboxFilterLabel() string {
 	if reason == "" {
 		reason = "all reasons"
 	}
-	return fmt.Sprintf("%s · %s (U / 1–4)", scope, reason)
+	return fmt.Sprintf("%s · %s (U / 1–7)", scope, reason)
 }

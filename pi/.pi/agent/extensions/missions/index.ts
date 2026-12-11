@@ -1,21 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { CommanderInbox, MissionBridge, missionToolBlock, trackingFailureBlock } from "./core.mjs";
+import { MissionBridge, missionToolBlock, trackingFailureBlock } from "./core.mjs";
 
 export default function missions(pi: ExtensionAPI, options = {}) {
   const bridge = new MissionBridge(options);
-  let live: any = null;
-  const inbox = new CommanderInbox({
-    vault: bridge.vault, env: bridge.env,
-    run: (bin: string, args: string[], opts: any) => bridge.run(bin, args, opts),
-    send: (message: any, opts: any) => pi.sendMessage(message, opts),
-  });
-  const deliverAsks = async () => {
-    if (!live || bridge.hint || bridge.env.PI_SUBAGENT_NAME || bridge.env.MISSION_SORTIE) return;
-    if (!live.isIdle() || live.hasPendingMessages()) return;
-    try { await inbox.drain(live.sessionManager.getSessionId()); }
-    catch (e: any) { bridge.error = e.message; }
-  };
   const guarded = (fn: Function) => async (event: any, ctx: any) => {
     try { await fn(event, ctx); }
     catch (e: any) { bridge.error = e.message; ctx.ui.notify("Mission tracking: " + e.message, "warning"); }
@@ -29,14 +17,12 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     ctx.ui.setStatus?.("mission", `${bridge.hint.handle} · ${c?.attempt?.step || c?.record.state.status}`);
   };
   pi.on("session_start", guarded(async (_e: any, ctx: any) => {
-    live = ctx;
-    inbox.reset();
     await bridge.restore(ctx);
     if (bridge.hint) await bridge.record(ctx, {type:"session-start",summary:"Pi session bound to the mission run"});
     await badge(ctx);
   }));
   pi.on("session_before_switch", guarded(async (_e: any, ctx: any) => { await bridge.record(ctx, { type: "session-end", summary: "Session switch; ownership preserved for resume" }); }));
-  pi.on("session_shutdown", guarded(async (_e: any, ctx: any) => { clearInterval(askTimer); live = null; await bridge.record(ctx, { type: "session-end", summary: "Session shutdown; preserve transcript and owner" }); }));
+  pi.on("session_shutdown", guarded(async (_e: any, ctx: any) => { await bridge.record(ctx, { type: "session-end", summary: "Session shutdown; preserve transcript and owner" }); }));
   pi.on("before_agent_start", async (_e, ctx) => {
     bridge.lastOutcome = undefined;
     if (!bridge.hint) {
@@ -74,14 +60,11 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     if (event.structuredContent !== undefined) patch.structuredContent = event.structuredContent;
     return patch;
   });
-  const askTimer = setInterval(() => { void deliverAsks(); }, 5000);
-  (askTimer as any)?.unref?.();
   pi.on("agent_end", guarded(async (event: any, ctx: any) => { await bridge.end(ctx, event); await badge(ctx); }));
   pi.on("agent_before_settle", (event) => { bridge.lastOutcome = event.outcome; });
   pi.on("agent_settled", guarded(async (event: any, ctx: any) => {
     await bridge.settled(ctx, { ...event, outcome: bridge.lastOutcome });
     await badge(ctx);
-    void deliverAsks();
   }));
   pi.on("tool_execution_start", guarded(async (e: any, ctx: any) => { await bridge.record(ctx, { type: "tool-start", tool: e.toolName, summary: "Tool call " + e.toolCallId }); }));
   pi.on("tool_execution_end", guarded(async (e: any, ctx: any) => { await bridge.record(ctx, { type: "tool-end", tool: e.toolName, summary: "Tool call " + e.toolCallId + (e.isError ? " failed" : " ended") }); }));

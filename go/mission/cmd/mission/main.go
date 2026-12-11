@@ -45,7 +45,8 @@ Crew:
   mission progress REPO/SLUG --status working --summary TEXT --event-id ID
       [--actor TROOPER] [--next TEXT] [--blocker TEXT] [--evidence PATH]
   mission verify [REPO/SLUG]              Run checks for $MISSION_RUN
-  mission ask REPO/SLUG --text TEXT [--step S02] [--kind decision]
+  mission ask REPO/SLUG STEP --text TEXT [--option TEXT]... [--recommend TEXT]
+      [--to captain|commander|general] [--idempotency-key KEY]
   mission ask --list REPO/SLUG
 A STEP is S01, REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SLUG).
 

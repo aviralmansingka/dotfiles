@@ -118,7 +118,7 @@ func rankJump(all []jumpTarget, query string) []jumpTarget {
 func (m *Model) jumpTargets() []jumpTarget {
 	ts := []jumpTarget{
 		{kind: jumpView, label: "Inbox", view: view{kind: entryInbox}},
-		{kind: jumpView, label: "Threads", view: view{kind: entryThreads}},
+		{kind: jumpView, label: "Tags", view: view{kind: entryThreads}},
 		{kind: jumpView, label: "Tasks", view: view{kind: entryTasks}},
 	}
 	for _, ch := range m.channels {
@@ -373,8 +373,8 @@ func (m *Model) applyMsgFilter(input string) tea.Cmd {
 	}
 	chips := m.msgChips
 	for _, c := range toks {
-		if c.key == "reason" && !slices.Contains([]string{bus.ReasonMention, bus.ReasonThread, bus.ReasonChannel}, c.val) {
-			m.flash = "reason is mention, thread or channel"
+		if c.key == "reason" && !slices.Contains(inboxReasons[1:], c.val) {
+			m.flash = "reason is " + strings.Join(inboxReasons[1:], ", ")
 			return nil
 		}
 		if c.val != "" {
@@ -465,7 +465,7 @@ func viewKey(v view) string {
 	case entryInbox:
 		return "inbox"
 	case entryThreads:
-		return "threads"
+		return "tags"
 	case entryTasks:
 		return "tasks"
 	case entryChannel:

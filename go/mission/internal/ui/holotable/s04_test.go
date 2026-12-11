@@ -17,7 +17,7 @@ import (
 
 func inboxEntry(t *testing.T, s bus.Store, id int64) bus.InboxEntry {
 	t.Helper()
-	entries, err := s.Inbox(context.Background(), bus.InboxQuery{Actor: "aviral"})
+	entries, err := s.Inbox(context.Background(), bus.InboxQuery{Actor: "aviral", Tags: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,22 +32,20 @@ func inboxEntry(t *testing.T, s bus.Store, id int64) bus.InboxEntry {
 
 func TestS04InboxReasonsFiltersAndMarks(t *testing.T) {
 	s := tempStore(t)
-	ctx := context.Background()
-	root := post(t, s, bus.PostInput{Channel: "general", Author: "other", Text: "followed root"})
-	for _, target := range []bus.FollowTarget{{Thread: root.ID}, {Channel: "ops"}} {
-		if err := s.Follow(ctx, "aviral", target); err != nil {
-			t.Fatal(err)
-		}
+	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "here"})
+	urgent := func(reason string) bus.Message {
+		return post(t, s, bus.PostInput{Channel: "ops", Author: "other", Text: reason,
+			Mentions: []string{"aviral"}, Reserved: true, Labels: map[string]string{"mission.reason": reason}})
 	}
-	mention := post(t, s, bus.PostInput{Channel: "ops", Author: "other", Text: "@aviral mention", Mentions: []string{"aviral"}})
-	reply := post(t, s, bus.PostInput{Re: root.ID, Author: "other", Text: "followed reply"})
-	channel := post(t, s, bus.PostInput{Channel: "ops", Author: "other", Text: "followed channel"})
+	mention := urgent(bus.ReasonDecision)
+	reply := urgent(bus.ReasonFailure)
+	channel := urgent(bus.ReasonCheckpoint)
 	m := open(t, s, "aviral", 160, 45)
 	press(m, "gi")
 	if len(m.items) != 3 {
 		t.Fatalf("items: %+v", m.items)
 	}
-	for i, reason := range []string{bus.ReasonMention, bus.ReasonThread, bus.ReasonChannel} {
+	for i, reason := range []string{bus.ReasonDecision, bus.ReasonFailure, bus.ReasonCheckpoint} {
 		if m.items[i].reason != reason || !m.items[i].unread || !strings.Contains(mainColumn(m), "["+reason+"]") {
 			t.Fatalf("reason %s missing: %+v", reason, m.items)
 		}
@@ -63,9 +61,9 @@ func TestS04InboxReasonsFiltersAndMarks(t *testing.T) {
 	if inboxEntry(t, s, mention.ID).ReadAt != nil {
 		t.Fatal("u did not clear the read mark")
 	}
-	press(m, "3")
+	press(m, "6")
 	if len(m.items) != 1 || m.items[0].msg.ID != reply.ID {
-		t.Fatal("thread reason filter")
+		t.Fatal("failure reason filter")
 	}
 	press(m, "M") // through is by id across reasons, not just visible rows
 	if inboxEntry(t, s, mention.ID).ReadAt == nil || inboxEntry(t, s, reply.ID).ReadAt == nil || inboxEntry(t, s, channel.ID).ReadAt != nil {
@@ -81,11 +79,11 @@ func TestS04InboxReasonsFiltersAndMarks(t *testing.T) {
 	if len(m.items) != 0 {
 		t.Fatal("unread-only did not exclude read thread")
 	}
-	press(m, "4")
+	press(m, "7")
 	if len(m.items) != 1 || m.items[0].msg.ID != channel.ID {
-		t.Fatal("channel reason filter")
+		t.Fatal("checkpoint reason filter")
 	}
-	press(m, "2")
+	press(m, "5")
 	if len(m.items) != 0 {
 		t.Fatal("mention reason filter ignored unread-only")
 	}
@@ -114,12 +112,12 @@ func TestS04InboxOpensExactReplyAndThreadsGroup(t *testing.T) {
 	foreign := post(t, s, bus.PostInput{Channel: "elsewhere", Author: "other", Text: "not followed"})
 	post(t, s, bus.PostInput{Re: foreign.ID, Author: "other", Text: "mention only", Mentions: []string{"aviral"}})
 	m := open(t, s, "aviral", 160, 45)
-	if m.threadsUnread != 2 {
+	if m.threadsUnread != 3 {
 		t.Fatalf("thread count = %d", m.threadsUnread)
 	}
 	press(m, "ctrl+h")
-	selectSide(t, m, "Threads")
-	if len(m.items) != 2 || m.items[0].msg.ID != root.ID || m.items[0].unseen != 2 || m.items[1].unseen != 1 {
+	selectSide(t, m, "Tags")
+	if len(m.items) != 3 || m.items[0].msg.ID != root.ID || m.items[0].unseen != 2 || m.items[1].unseen != 1 {
 		t.Fatalf("thread grouping: %+v", m.items)
 	}
 	if inboxEntry(t, s, first.ID).ReadAt != nil {
@@ -129,7 +127,7 @@ func TestS04InboxOpensExactReplyAndThreadsGroup(t *testing.T) {
 	if m.view != (view{kind: entryChannel, path: "ops"}) || !m.threadOpen || m.threadID != root.ID || m.thread[m.threadCur].ID != second.ID {
 		t.Fatalf("entry did not open exact channel/thread/reply: %s %d %d", m.Location(), m.threadID, m.threadCur)
 	}
-	if inboxEntry(t, s, first.ID).ReadAt == nil || inboxEntry(t, s, second.ID).ReadAt == nil || m.threadsUnread != 1 {
+	if inboxEntry(t, s, first.ID).ReadAt == nil || inboxEntry(t, s, second.ID).ReadAt == nil || m.threadsUnread != 2 {
 		t.Fatal("drawn replies did not clear thread count")
 	}
 }
@@ -290,14 +288,14 @@ type s04FailStore struct{ bus.Store }
 func (s s04FailStore) MarkRead(context.Context, string, []int64) (int, error) {
 	return 0, errors.New("read failed")
 }
-func (s s04FailStore) Follow(context.Context, string, bus.FollowTarget) error {
+func (s s04FailStore) Unfollow(context.Context, string, bus.FollowTarget) error {
 	return errors.New("follow failed")
 }
 
 func TestS04MutationErrorsStayVisible(t *testing.T) {
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "here"})
-	post(t, s, bus.PostInput{Channel: "general", Author: "other", Text: "mention", Mentions: []string{"aviral"}})
+	post(t, s, bus.PostInput{Channel: "general", Author: "other", Text: "decision", Mentions: []string{"aviral"}, Reserved: true, Labels: map[string]string{"mission.reason": bus.ReasonDecision}})
 	m := open(t, s04FailStore{s}, "aviral", 120, 35)
 	press(m, "gi", "m")
 	if m.errs[srcRead] == nil || !m.items[0].unread {

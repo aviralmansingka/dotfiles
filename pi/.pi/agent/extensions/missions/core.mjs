@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, renameSync, existsSync, realpathSync, readdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, renameSync, existsSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -573,112 +573,5 @@ export class MissionBridge {
     return { handle, status:r.state.status, attempt: attempt, attempt_status:a.status, step:a.step, checkpoint:r.state.pending_checkpoint,
       progress:a.progress?.at(-1), verification:a.verifications?.at(-1),
       message: p.action === "finish" ? "Checks passed; the step is complete." : p.action === "fail" ? "The step is failed and the claim released." : undefined };
-  }
-}
-
-export const COMMANDER_WINDOW = "commander";
-
-export const COMMANDER_RECHECK_MS = 60_000;
-
-export const ASKS_PER_DRAIN = 5;
-
-export function askLine(ask) {
-  return `[mission ${[ask.handle, ask.step, ask.kind].filter(Boolean).join(" · ")}] ${ask.text}`;
-}
-
-export function askAnswer(ask) {
-  return ask.kind === "decision"
-    ? `The general can answer a pending checkpoint with: mission accept ${ask.handle} --note "…"`
-    : null;
-}
-
-export function askMessage(asks) {
-  return asks.flatMap(ask => [askLine(ask), askAnswer(ask)].filter(Boolean)).join("\n");
-}
-
-export class CommanderInbox {
-  constructor({ vault, env = process.env, run, send, now = () => new Date().toISOString() }) {
-    this.vault = vault;
-    this.env = env;
-    this.run = run;
-    this.send = send;
-    this.now = now;
-    this.asksPerDrain = ASKS_PER_DRAIN;
-    this.role = undefined;
-    this.roleAt = 0;
-    this.draining = null;
-  }
-
-  reset() { this.role = undefined; this.roleAt = 0; }
-
-  async isCommander(force = false) {
-    const at = Date.now();
-    if (!force && this.role !== undefined && at - this.roleAt < COMMANDER_RECHECK_MS) return this.role;
-    this.role = await this.resolveCommander();
-    this.roleAt = at;
-    return this.role;
-  }
-
-  async resolveCommander() {
-    const session = this.env.REX_SESSION || "";
-    const block = this.env.REX_BLOCK || "";
-    if (!session || !block) return false;
-    try {
-      const view = JSON.parse(await this.run("rex", ["block", "inspect", block, "--json"], { env: this.env }));
-      const windowID = view?.block?.window_id;
-      if (!windowID) return false;
-      const windows = JSON.parse(await this.run("rex", ["window", "ls", "-s", session, "--json"], { env: this.env }))?.windows || [];
-      return windows.some(window => window.window_id === windowID && window.label === COMMANDER_WINDOW);
-    } catch { return false; }
-  }
-
-  pending() {
-    const out = [];
-    const entries = directory => {
-      try { return readdirSync(directory, { withFileTypes: true }); } catch { return []; }
-    };
-    for (const repo of entries(join(this.vault, "6_missions"))) {
-      if (!repo.isDirectory()) continue;
-      for (const mission of entries(join(this.vault, "6_missions", repo.name))) {
-        if (!mission.isDirectory()) continue;
-        const dir = join(this.vault, "6_missions", repo.name, mission.name, "asks");
-        for (const file of entries(dir)) {
-          if (!file.isFile() || !file.name.endsWith(".json")) continue;
-          const path = join(dir, file.name);
-          try {
-            const ask = JSON.parse(readFileSync(path, "utf8"));
-            if (ask?.id && ask?.handle && !ask.delivered_at) out.push({ ask, path, name: file.name });
-          } catch { }
-        }
-      }
-    }
-    return out.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-  }
-
-  async drain(sessionID) {
-    if (!(await this.isCommander())) return [];
-    if (this.draining) return this.draining;
-    this.draining = (async () => {
-      const batch = this.pending().slice(0, this.asksPerDrain);
-      const delivered = [];
-      for (let i = 0; i < batch.length;) {
-        const handle = batch[i].ask.handle;
-        const group = [];
-        while (i < batch.length && batch[i].ask.handle === handle) group.push(batch[i++]);
-        this.send({ customType: "mission-ask", content: askMessage(group.map(f => f.ask)), display: true },
-          { deliverAs: "followUp", triggerTurn: true });
-        for (const file of group) this.markDelivered(file, sessionID);
-        delivered.push(...group.map(f => f.ask));
-      }
-      return delivered;
-    })();
-    try { return await this.draining; } finally { this.draining = null; }
-  }
-
-  markDelivered({ ask, path }, sessionID) {
-    const delivered = { ...ask, delivered_at: this.now(), delivered_to: sessionID };
-    const temp = path + "." + randomUUID();
-    writeFileSync(temp, JSON.stringify(delivered, null, 2) + "\n", { mode: 0o600 });
-    renameSync(temp, path);
   }
 }

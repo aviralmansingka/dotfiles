@@ -1,6 +1,7 @@
 package holotable
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -121,8 +122,8 @@ func TestBadgesInAvatarsStackAndSidebar(t *testing.T) {
 		t.Fatalf("commander's sidebar header %q", rows[1])
 	}
 	// The inbox uses the same avatars.
-	press(m, "gi")
-	if main := mainColumn(m); !strings.Contains(main, " J01  judge-bus-store-1  ") {
+	press(m, "gi", "3")
+	if main := mainColumn(m); !strings.Contains(main, " COM  commander-dotfiles") {
 		t.Fatalf("the inbox lacks the badge avatar:\n%s", main)
 	}
 }
@@ -250,12 +251,14 @@ func TestPillAndTagShapes(t *testing.T) {
 	}
 	// Alerts and users are pills; labels and chips are tags.
 	frame := ansi.Strip(m.Render())
-	for _, want := range []string{pillCapLeft + "AVI" + pillCapRight, pillCapLeft + "13" + pillCapRight} {
+	for _, want := range []string{pillCapLeft + "AVI" + pillCapRight, pillCapLeft + strconv.Itoa(m.threadsUnread) + pillCapRight} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("frame lacks the pill %q", want)
 		}
 	}
-	press(m, "ctrl+h", "G", "k", "enter")
+	press(m, "ctrl+h")
+	selectSide(t, m, "# bus-store")
+	press(m, "enter")
 	if frame := ansi.Strip(m.Render()); !strings.Contains(frame, tagEndLeft+"S01"+tagEndRight) || strings.Contains(frame, pillCapLeft+"S01") {
 		t.Fatal("a step label is not a half-block tag")
 	}
