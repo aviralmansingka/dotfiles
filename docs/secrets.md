@@ -18,7 +18,7 @@ that only the homelab stacks).
 | Recipients | `.sops.yaml`, one `creation_rules` entry per file, `path_regex` anchored at the file name |
 | admin identity | this Mac, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, recipient `age1pnuqwh5esr7cfz6q7re5xf8rjch47twtrmfpgxtgsgclf9h50edshlf3hg` |
 | lab identity | the homelab, `~/.config/sops/age/keys.txt`, 189 bytes, mode 0400, `avirus:avirus`, recipient `age12yxjvnql2ecdrsd9jz465zhs3n6expd79jzksjf2ntjhxmsry90qmv85my` |
-| Consumer secrets | in OpenBao KV since S04 of openbao-secret-delivery (see "Moving the homelab's secrets into OpenBao"). The seven env keys of `secrets/homelab.yaml` they came from (`pi-stt-worker.env` 229 B, `pi-telegram.env` 1448 B, `pi-whatsapp.env` 390 B, and four more) stay, still declared in `nix/modules/control-plane/default.nix`, until the owner deletes them |
+| Consumer secrets | in OpenBao KV since S04 of openbao-secret-delivery (see "Moving the homelab's secrets into OpenBao"). The seven env keys of `secrets/homelab.yaml` they came from (`pi-stt-worker.env` 229 B, `pi-telegram.env` 1448 B, `pi-whatsapp.env` 390 B, and four more) are no longer declared by any module; they stay in the file until the owner runs `sops unset` |
 | Guard | `just secrets-check` — offline, key-free, no sops binary |
 | CI guard | `scripts/test-sops-secrets.py` |
 
@@ -525,7 +525,7 @@ exec bao-exec host/homelab/<name> -- <command>`.
 ### Runbook 6 — switch a consumer, then delete its sops key
 
 The order is fixed: write the KV path from stdin, switch the consumer, verify
-it live, and only then `sops unset` the key and drop its declaration.
+it live, and only then `sops unset` the key.
 **Switching before the KV path is written makes that daemon fail closed.**
 The switch is one generation for every unit, so every path is written first.
 
@@ -561,9 +561,10 @@ migrated files once they are shredded (`shred -u`).
 sops unset secrets/homelab.yaml '["pi-telegram.env"]'
 ```
 
-then remove its `sops.secrets` entry from `nix/modules/control-plane/default.nix`
-and its name from `HOMELAB_PENDING_OWNER_DELETION` in
-`scripts/test-sops-secrets.py`, in the same change. Until then
+then remove its name from `HOMELAB_PENDING_OWNER_DELETION` in
+`scripts/test-sops-secrets.py` in the same change. No module declares these
+keys any more, and sops-nix ignores a key that is in the file but not
+declared. Until then
 `scripts/test-sops-secrets.py` allows a pending key only while no module under
 `nix/` reads its deployed path; with the list empty, the lab's file holds
 exactly `openbao-approle.json`, `openbao-init.json` and

@@ -513,8 +513,8 @@ def selftest():
         module = root / "nix" / "modules" / "control-plane" / "default.nix"
         text = module.read_text()
         text = text.replace(
-            '        "pi-whatsapp.env".mode = "0400";',
-            '        "pi-whatsapp.env".mode = "0400";\n'
+            '        "openbao-init.json".mode = "0400";',
+            '        "openbao-init.json".mode = "0400";\n'
             '        "pi-slack-mcp.env".mode = "0400";',
         )
         module.write_text(text)
@@ -594,8 +594,17 @@ def selftest():
 
     grow("with the pending list empty, a leftover env key fails",
          empty_pending_list, "secrets/homelab.yaml: key(s) not allowed: fleet-provision-postgres.env")
+    def empty_pending_list_without_approle(root):
+        empty_pending_list(root)
+        path = root / "secrets" / "homelab.yaml"
+        path.write_text("".join(
+            line for line in path.read_text().splitlines(keepends=True)
+            if not line.startswith(APPROLE_KEY + ":")
+        ))
+
     grow("with the pending list empty, openbao-approle.json is required",
-         empty_pending_list, "secrets/homelab.yaml: missing required key(s): openbao-approle.json")
+         empty_pending_list_without_approle,
+         "secrets/homelab.yaml: missing required key(s): openbao-approle.json")
 
     def drop_macbook_host(root):
         module = root / "nix" / "services" / "openbao.nix"
