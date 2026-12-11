@@ -1,4 +1,4 @@
-import { clean, plural } from "../render-text.mjs";
+import { clean, plural, safeLine } from "../render-text.mjs";
 
 const list = value => Array.isArray(value) ? value : [];
 const object = value => value && typeof value === "object" && !Array.isArray(value);
@@ -244,14 +244,185 @@ function summarize(args, data) {
   return clean(data.message) ? outcome("◆", data.message) : unknown();
 }
 
-export function missionResult(args, result, failed = false) {
+export function requestRows(args) {
+  const rows = [];
+  for (const key of ["title", "goal", "steps", "instructions", "acceptance", "checks", "state", "agent", "attempt", "actor", "status",
+    "summary", "blocker", "next", "evidence", "brief", "note", "text", "options", "recommend", "event_id", "by", "after", "limit", "timeout"]) {
+    const values = Array.isArray(args[key]) ? args[key] : [args[key]];
+    for (const value of values) {
+      const body = Number.isFinite(value) ? String(value) : clean(value);
+      if (body) rows.push({ label: key[0].toUpperCase() + key.slice(1).replace("_", " "), body });
+    }
+  }
+  return rows;
+}
+
+export function guardView(text, expanded) {
+  if (!expanded) return { mark: "×", text };
+  const [reason, next] = text.split(/ Decide with: | (?=Inspect the board)/, 2);
+  return { mark: "×", text: next ? reason : "mission guard", details: [{ label: next ? "Next" : "Blocked", body: clean(next || text) }] };
+}
+
+function detailRows(args, data, issue, exit) {
+  const rows = [];
+  const add = (label, value, tone = "text") => {
+    const body = Number.isFinite(value) ? String(value) : typeof value === "string" ? value.trim() : "";
+    if (body) rows.push({ label: clean(label), body: body.split("\n").map(safeLine).join("\n"), tone });
+  };
+  const field = (name, value) => clean(value) && `${name} ${clean(value)}`;
+  const evidence = values => list(values).forEach(e => add("Evidence", e?.path || e));
+  const message = m => {
+    if (!id(m?.id) || !clean(m.text)) return;
+    const labels = m.labels;
+    const thread = id(m.re) || id(Number(clean(labels?.["mission.thread"])));
+    const verdict = field("verdict", labels?.verdict);
+    const heading = join(m.author, m.channel, field("thread", thread), m.reply_to !== m.re && field("reply to", id(m.reply_to)),
+      labels?.step, labels?.["mission.event"] || labels?.kind, verdict, m.created_at);
+    add(id(m.id), [heading, m.text].filter(Boolean).join("\n"), labels?.verdict === "fail" ? "error" : "text");
+    for (const [key, value] of Object.entries(labels ?? {})) if (/^evidence\.\d+\.path$/.test(key)) add("Evidence", value);
+  };
+  const stepRow = (r, owner) => {
+    const status = clean(r.state);
+    const tone = status === "passed" ? "success" : status === "failed" ? "error" : ["ready", "running"].includes(status) ? "accent" : "muted";
+    add(r.step, join(status, r.title, r.holder || owner, r.harness, r.machine, field("claim", r.claim), r.claim_since), tone);
+    add("Run", r.run);
+    add("Checks", r.checks);
+    add("Review", r.review, clean(r.review).endsWith(" pending") ? "warning" : "muted");
+    add("Next", r.next_command);
+  };
+  const record = r => {
+    const state = r.state;
+    const focus = list(state?.attempts).find(a => a?.id && a.id === state.active_attempt);
+    const steps = list(r.mission?.steps);
+    add(r.handle || "Mission", join(r.mission?.title || r.title, state?.status || r.status,
+      typeof r.step === "string" && r.step, field("review pending", r.checkpoint), Number.isInteger(state?.revision) && `revision ${state.revision}`));
+    add("Goal", r.mission?.goal);
+    const ids = steps.length ? steps.map(s => clean(s?.id)) : Object.keys(state?.steps ?? {});
+    ids.forEach((step, i) => {
+      if (!step) return;
+      const current = state?.steps?.[step];
+      stepRow({ step, state: current?.status, title: steps[i]?.title }, focus?.step === step && focus.agent);
+      if (current?.evidence !== r.pending_review?.evidence) add("Evidence", current?.evidence);
+    });
+    const checkpoint = clean(r.pending_review?.id || state?.pending_checkpoint);
+    const gate = list(r.mission?.checkpoints).find(c => c?.id === checkpoint);
+    add(checkpoint || "Decision", r.pending_review?.question || gate?.question || state?.question, "warning");
+    add("Evidence", r.pending_review?.evidence || state?.checkpoints?.[checkpoint]?.evidence);
+    if (focus) add("Owner", join(focus.agent, focus.machine, focus.harness, focus.id));
+    for (const report of list(focus?.reports)) add(report?.trooper || "Report", join(report?.status, report?.summary));
+    const latest = list(focus?.progress).at(-1);
+    if (args.action !== "progress") add("Progress", join(latest?.status, latest?.blocker, latest?.summary, latest?.next));
+    const decision = list(state?.decisions).at(-1);
+    if (decision) add("Decision", join(decision.checkpoint, decision.decision, decision.actor, decision.note));
+    add("Branch", join(state?.runtime?.branch, state?.runtime?.machine));
+    add("Next", r.next_command);
+  };
+  add("Error", issue?.message || issue, "error");
+  if (exit) add("Shell", exit, "muted");
+  if (issue && !data) return rows.concat(requestRows(args));
+  if (Array.isArray(data)) {
+    let scope = data.every(item => item?.handle === data[0]?.handle) ? data[0]?.handle : args.handle;
+    for (const item of data) {
+      if (!object(item)) continue;
+      if (clean(item.state) && clean(item.step)) {
+        if (item.handle !== scope) add("Mission", item.handle);
+        scope = item.handle;
+        stepRow(item);
+      } else if (item.handle) record(item);
+      else if (item.name) add(item.name, item.description);
+    }
+    return rows;
+  }
+  const d = data ?? {};
+  const state = d.state;
+  const attempts = list(state?.attempts);
+  const active = attempts.find(a => a?.id && a.id === state.active_attempt);
+  const attempt = object(d.attempt) ? d.attempt : active || attempts.findLast(a => a?.id && (!args.step || a.step === args.step));
+  if (state && !["progress", "fail", "release"].includes(args.action)) record(d);
+  if (["define", "edit"].includes(args.action)) {
+    const step = list(d.mission?.steps).find(s => s?.id === args.step);
+    add("Instructions", step?.instructions || args.instructions);
+    add("Acceptance", step?.acceptance || args.acceptance);
+    for (const check of list(step?.checks || args.checks)) add("Check", check);
+  }
+  if (["start", "stop", "resume", "reopen", "cancel"].includes(args.action)) {
+    add("Captain", join(d.captain, d.status, d.headless && "headless", d.seat?.mux, d.seat?.window));
+    for (const run of list(d.runs)) add(run?.step, join(run?.action, run?.run, run?.command));
+    add("Note", d.close_note || state?.close_note || args.note);
+  }
+  if (["run", "claim", "attach", "retry", "open", "release", "fail"].includes(args.action)) {
+    const task = object(d.step) ? d.step : attempt?.step_definition;
+    add("Run", join(d.run || attempt?.id || d.attempt, d.attempt_status || attempt?.status || d.action, attempt?.agent, attempt?.harness, attempt?.machine || d.machine));
+    add("Workspace", join(attempt?.branch, attempt?.cwd || d.cwd, d.window));
+    if (task?.title && !attempt?.id) add("Task", task.title);
+    add("Instructions", task?.instructions);
+    add("Acceptance", task?.acceptance);
+    for (const check of list(task?.checks)) add("Check", check);
+    add("Brief", d.brief_file || d.environment?.MISSION_BRIEF || args.brief);
+    add("Note", attempt?.retry_note || args.note);
+  }
+  if (args.action === "progress") {
+    const matches = list(attempt?.progress);
+    const progress = d.progress || (args.event_id ? matches.find(p => p?.id === args.event_id) : matches.at(-1));
+    add("Blocker", progress?.blocker || args.blocker, "warning");
+    add("Report", progress?.summary || args.summary);
+    add("Next", progress?.next || args.next);
+    add("Source", join(args.actor || attempt?.agent, d.attempt || attempt?.id, progress?.id, progress?.at));
+    evidence(progress?.evidence || args.evidence);
+  }
+  if (args.action === "judge") {
+    add("Reviewer", join(d.name, d.agent, d.attempt));
+    add("Acceptance", d.acceptance);
+    for (const check of list(d.checks)) add("Check", check);
+  }
+  if (["verify", "complete", "finish", "fail"].includes(args.action)) {
+    if (args.action !== "fail") add("Run", join(d.run || attempt?.id || d.attempt, d.attempt_status || d.status || attempt?.status));
+    add("Runner", join(d.verification?.runner, d.verification?.ended_at));
+    const results = checkResults(d);
+    for (const result of results) {
+      const name = clean(result?.check);
+      const verdict = clean(result?.verdict);
+      const advisory = name.startsWith("advisory:");
+      add(advisory ? "Advisory" : "Required", join(name.replace(/^advisory:/, ""), verdict || "unknown", result?.summary),
+        verdict === "passed" ? "success" : advisory ? "warning" : "error");
+      evidence(result?.evidence);
+    }
+    if (!results.length) add("Checks", d.checks);
+    add("Brief", args.brief);
+    if (!state) {
+      add(d.pending_review?.id || "Review", d.pending_review?.question, "warning");
+      add("Evidence", d.pending_review?.evidence);
+    }
+  }
+  add("Artifact", d.artifact || d.environment?.MISSION_ARTIFACT || active?.artifact);
+  add("Remote", d.remote);
+  add("Channel", d.channel);
+  add("Command", d.command);
+  if (!state) add("Next", d.next_command);
+  add("Usage", d.usage);
+  add("Actor", d.actor);
+  for (const actor of list(d.actors)) add(actor?.id, join(actor?.name, actor?.last_seen));
+  for (const channel of list(d.channels)) add(channel?.path, join(channel?.private && "private",
+    Number.isInteger(channel?.count) && plural(channel.count, "message"), Number.isInteger(channel?.unread) && `${channel.unread} unread`));
+  if (d.message) message(d.message);
+  else if (args.action === "ask") add("Question", d.text || args.text);
+  for (const key of ["messages", "pending", "delivered", "entries"]) {
+    const items = list(d[key]);
+    if (items.length && ["pending", "delivered"].includes(key)) add("Questions", `${items.length} ${key}`);
+    for (const item of items) message(item?.message || item);
+  }
+  add("Next", d.next);
+  return rows;
+}
+
+export function missionResult(args, result, failed = false, expanded = false) {
   const blocks = list(result.content).filter(c => c?.type === "text" && typeof c.text === "string");
   const raw = blocks[0]?.text.trim() || "";
   const exit = raw.match(/(?:^|\n)(Command (?:exited with code (\d+)|aborted|timed out after [^\n]+|terminated without an exit code))$/);
   const source = exit ? raw.slice(0, exit.index).trim() : raw;
   const parsed = parseJSON(source);
   const payload = parsed === undefined && !/^[\[{]/.test(source) ? result.details : parsed;
-  const data = payload?.ok === undefined ? payload : payload.data;
+  let data = payload?.ok === undefined ? payload : payload.data;
   const error = payload?.error || data?.error;
   const code = clean(error?.code);
   const bad = failed || result.isError || error || payload?.ok === false || exit && exit[2] !== "0"
@@ -263,21 +434,33 @@ export function missionResult(args, result, failed = false) {
   } else if (result.details?.truncation?.truncated) {
     view = outcome("!", "truncated output · expand for details");
   } else if (args.action === "tail" && raw) {
-    view = messages(args.action, { messages: raw.split("\n").map(parseJSON) });
+    data = { messages: raw.split("\n").map(parseJSON) };
+    view = messages(args.action, data);
   } else if (parsed === undefined && raw && !/^[\[{]/.test(raw) && !data?.handle && !data?.verification && !Array.isArray(data)) {
     const lines = raw.split("\n");
     const head = lines.find(l => / · needs /.test(l)) || lines[0];
-    const rows = args.action === "steps" && lines.map(line => /^(\S+) · (S\d+) · (\w+)(.*?) — /.exec(line));
+    const rows = args.action === "steps" && lines.map(line => /^(\S+) · (S\d+) · (\w+)(.*?) — (.+)$/.exec(line));
     if (rows && rows.every(Boolean)) {
-      view = boards(args, rows.map(([, handle, step, state, rest]) => ({ handle, step, state,
-        review: / · review (\S+ pending)/.exec(rest)?.[1], holder: / · claim .*? · (\S+) /.exec(rest)?.[1] })));
+      data = rows.map(([, handle, step, state, rest, task]) => {
+        const [title, next_command] = task.split(" → ");
+        const fields = rest.split(" · ").slice(1);
+        const claim = fields[0]?.startsWith("claim ") ? fields.shift().slice(6) : "";
+        const holder = claim && fields.shift();
+        const review = fields.at(-1)?.startsWith("review ") ? fields.pop().slice(7) : "";
+        return { handle, step, state, title, next_command, claim, holder, review, checks: fields.join(" · ") };
+      });
+      view = boards(args, data);
     } else view = args.action === "help" ? outcome("◆", head, /mission steps\b/.test(raw) && "steps available")
       : outcome(/ · needs /.test(head) ? "?" : "◆", head, lines.length > 1 && `+${lines.length - 1} lines`);
   } else if (Array.isArray(data) || object(data) && Object.keys(data).length) {
     view = summarize(args, data);
   } else view = raw ? unknown() : outcome("○", "no result data");
   const notices = blocks.slice(1).map(b => clean(b.text)).filter(Boolean);
-  return { ...view, handle: clean(view.handle || data?.handle), step: clean(view.step || data?.step?.id || data?.step), notices };
+  const details = expanded ? detailRows(args, data, error || (bad && !parsed && source), exit?.[1]) : [];
+  if (expanded && !bad && id(data?.message?.id) && clean(data.message.text) && !data.timed_out) {
+    view.text = data.duplicate ? "duplicate" : ["post", "reply"].includes(args.action) ? "posted" : "";
+  }
+  return { ...view, handle: clean(view.handle || data?.handle), step: clean(view.step || data?.step?.id || data?.step), notices, details };
 }
 
 export function missionGuard(text) {
@@ -291,7 +474,8 @@ export function delivery(content) {
   if (id(message?.id) && clean(message.channel) && clean(message.text)) return message;
 }
 
-export function inboxView(message, echo) {
+export function inboxView(message, echo, expanded = false) {
   const view = busMessage("bus", message);
+  if (expanded) return { ...view, text: "", details: detailRows({}, { message }) };
   return echo ? { ...view, mark: "○", text: `${id(message.id)} already shown` } : view;
 }

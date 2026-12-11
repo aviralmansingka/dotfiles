@@ -107,7 +107,9 @@ test("threads keep questions, duplicate receipts, and empty reads distinct", () 
 
 test("plain boards, interrupted output, and shell diagnostics do not leak JSON", () => {
   const board = "kit/branch · S01 · passed · review C01 pending — Test";
-  assert.match(missionResult({ action: "steps" }, { content: [text(board)] }).text, /1\/1 passed · C01 review pending/);
+  const view = missionResult({ action: "steps" }, { content: [text(board)] }, false, true);
+  assert.match(view.text, /1\/1 passed · C01 review pending/);
+  assert.deepEqual(view.details.map(row => row.body), ["passed · Test", "C01 pending"]);
   for (const status of ["Command aborted", "Command timed out after 15 seconds"]) {
     const v = missionResult({ action: "complete" }, { content: [text(`{\"ok\":true,\"data\":{}}\n\n${status}`)] }, true);
     assert.equal(v.mark, "×");
@@ -115,6 +117,37 @@ test("plain boards, interrupted output, and shell diagnostics do not leak JSON",
   }
   const truncated = missionResult({ action: "steps" }, { content: [text("last line")], details: { truncation: { truncated: true } } });
   assert.equal(truncated.mark, "!");
+});
+
+test("expanded records connect each step with review evidence and the next decision", () => {
+  const details = { ...record, pending_review: { id: "C01", question: "Release?", evidence: "checks.log" }, next_command: "mission accept kit/branch C01" };
+  const args = { action: "status" };
+  assert.deepEqual(missionResult(args, { details }).details, []);
+  const rows = missionResult(args, { details }, false, true).details;
+  assert.equal(rows.filter(r => r.tone === "success").length, 4);
+  assert.deepEqual(rows.slice(-3).map(r => [r.label, r.body]), [["C01", "Release?"], ["Evidence", "checks.log"], ["Next", details.next_command]]);
+});
+
+test("expanded operations use the actual request, owner, outcome and evidence", () => {
+  const expanded = (action, data) => missionResult({ action }, { content: [text(JSON.stringify({ ok: true, data }))] }, false, true).details;
+  for (const [action, data, label, body] of [
+    ["define", { ...record, mission: { steps, goal: "Build cache" } }, "Goal", "Build cache"],
+    ["resume", { captain: "pilot", runs: [{ step: "S02", action: "remote", run: "r3" }] }, "S02", "remote · r3"],
+    ["run", { step: { id: "S01", instructions: "Check keys" }, attempt: { id: "a1", agent: "worker" } }, "Instructions", "Check keys"],
+    ["progress", { progress: { status: "blocked", blocker: "Key missing", summary: "Waiting", next: "Ask owner" } }, "Next", "Ask owner"],
+    ["judge", { name: "judge-S01", task: "Review", acceptance: "Check checksum", checks: ["go-test"] }, "Acceptance", "Check checksum"],
+    ["finish", { status: "reported", run: "a1" }, "Run", "a1 · reported"],
+    ["complete", { status: "succeeded", checks: "cmd:check: passed; advisory: advisory:cmd:style: failed" }, "Advisory", "cmd:style · failed"],
+    ["channels", { channels: [{ path: "ops", count: 7, unread: 3 }] }, "ops", "7 messages · 3 unread"],
+    ["help", { usage: "commands\nmore" }, "Usage", "commands\nmore"],
+    ["demo", [record], "S04", "passed · Task S04"],
+  ]) assert.ok(expanded(action, data).some(r => r.label === label && r.body === body), action);
+  const message = { id: 32, channel: "ops", author: "pilot", text: "Ship?\n- Yes\n- No" };
+  assert.match(expanded("ask", { message })[0].body, /Ship\?\n- Yes\n- No/);
+  const tail = [message, { ...message, id: 33, re: 32, text: "Not yet" }].map(m => JSON.stringify(m)).join("\n");
+  const read = missionResult({ action: "tail" }, { content: [text(tail)] }, false, true);
+  assert.deepEqual(read.details.map(row => row.label), ["#32", "#33"]);
+  assert.deepEqual(expanded("read", { messages: [message, { ...message, id: 33, re: 32, text: "Not yet" }] }).map(r => r.label), ["#32", "#33"]);
 });
 
 test("missing or malformed data cannot report success or erase extra notices", () => {

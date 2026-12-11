@@ -131,10 +131,13 @@ export default function missions(pi: ExtensionAPI, options = {}) {
       try {
         const result = await bridge.action(ctx, { action, handle });
         await badge(ctx);
-        if (ctx.mode === "tui" && !ctx.ui.getToolsExpanded()) {
-          const view = missionResult({ action, handle }, { details: result });
+        if (ctx.mode === "tui") {
+          const expanded = ctx.ui.getToolsExpanded();
+          const view = missionResult({ action, handle }, { details: result }, false, expanded);
           const title = [view.mark, "mission", action, view.handle || handle, view.step].filter(Boolean).join(" ");
-          ctx.ui.notify(`${title}  ${view.text}`, view.mark === "×" ? "error" : ["?", "!"].includes(view.mark) ? "warning" : "info");
+          const lines = [`${title}  ${view.text}`, ...view.details.map(({ label, body }) => `${label}  ${body}`)];
+          if (expanded && !view.details.length) lines.push(JSON.stringify(result, null, 2));
+          ctx.ui.notify(lines.join("\n"), view.mark === "×" ? "error" : ["?", "!"].includes(view.mark) ? "warning" : "info");
         } else ctx.ui.notify(JSON.stringify(result, null, 2), "info");
       }
       catch (e: any) { ctx.ui.notify(e.message, "error"); }

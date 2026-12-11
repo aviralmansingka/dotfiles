@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { clean, safeLine } from "../render-text.mjs";
 import { missionCommand } from "./command.mjs";
 import { delivery, inboxView, missionResult, parseJSON } from "./presentation.mjs";
 
 const colors = { "◇": "accent", "◆": "accent", "●": "accent", "○": "dim", "✓": "success", "!": "warning", "?": "warning", "×": "error", "↳": "mdLink" } as const;
 
-type View = { mark: string; text: string; handle?: string; step?: string; notices?: string[] };
+type Detail = { label: string; body: string; tone?: "text" | "muted" | "accent" | "warning" | "success" | "error" };
+type View = { mark: string; text: string; handle?: string; step?: string; notices?: string[]; details?: Detail[] };
 
 export function missionArgs(tool: string, args: any) {
   if (tool === "mission") return args ?? {};
@@ -19,7 +20,31 @@ function wrap(text: string, width: number, indent: number) {
   return wrapTextWithAnsi(text, Math.max(1, width - pad.length)).map(line => truncateToWidth(pad + line, width, ""));
 }
 
-export function missionLines(args: any, view: View, theme: Theme, width: number, pad = 1, elapsed = "", raw = "") {
+function detailLines(rows: Detail[], theme: Theme, width: number, pad: number) {
+  const column = rows.reduce((max, row) => Math.max(max, visibleWidth(row.label)), 0);
+  const aligned = column <= 16 && width - pad - column >= 22;
+  const lines: string[] = [];
+  for (const [i, row] of rows.entries()) {
+    const last = i === rows.length - 1;
+    const label = theme.fg("muted", theme.bold(row.label));
+    const tone = row.tone ?? "text";
+    const space = aligned ? " ".repeat(column - visibleWidth(row.label) + 2) : "  ";
+    const rail = width >= 20 ? 3 : 0;
+    const indent = Math.min(pad, Math.max(0, width - 6));
+    const room = Math.max(1, width - indent - rail - (aligned ? column + 2 : 0));
+    const content = aligned ? row.body : label + space + row.body;
+    const chunks = wrapTextWithAnsi(content, room);
+    for (const [index, chunk] of chunks.entries()) {
+      const branch = !rail ? "" : theme.fg("borderMuted", !index ? last ? "└─ " : "├─ " : last ? "   " : "│  ");
+      const key = !aligned ? "" : index === 0 ? label + space : " ".repeat(column + 2);
+      const line = " ".repeat(indent) + branch + key + theme.fg(tone, chunk);
+      lines.push(truncateToWidth(line, width, ""));
+    }
+  }
+  return lines;
+}
+
+export function missionLines(args: any, view: View, theme: Theme, width: number, pad = 1, elapsed = "", raw = "", hint = false) {
   const { mark, text, notices } = view;
   const color = colors[mark as keyof typeof colors];
   const label = args.label || (args.trial ? "trial" : "mission");
@@ -34,6 +59,8 @@ export function missionLines(args: any, view: View, theme: Theme, width: number,
   const summary = head + (body ? "  " + theme.fg(tone, body) : "") + (elapsed ? theme.fg("dim", ` · ${elapsed}`) : "");
   const lines = wrap(summary, width, pad);
   for (const notice of notices ?? []) lines.push(...wrap(theme.fg("warning", `! ${clean(notice)}`), width, pad + 2));
+  if (view.details?.length) for (const line of detailLines(view.details, theme, width, pad)) lines.push(line);
+  if (hint) lines.push(...wrap(theme.fg("dim", "Ctrl+Q · show raw details"), width, pad + 3));
   if (raw) for (const line of raw.split("\n")) lines.push(...wrap(theme.fg("toolOutput", safeLine(line)), width, pad + 2));
   return lines;
 }
@@ -108,15 +135,18 @@ export function missionHistory(pi: ExtensionAPI, invalidate: (id: string) => voi
       const bus = type === "mission-bus" && delivery(content);
       const echo = bus && !options.expanded && echoes.get(token) === JSON.stringify(bus);
       const asks = type === "mission-ask" ? content.split(/\n(?=\[mission )/).map(line => {
-        const match = /^\[mission (\S+?)(?: · (S\d+))?(?: · \w+)?\] (.+)/.exec(line);
-        return { mark: "?", handle: match?.[1], step: match?.[2], text: match?.[3] || line };
+        const match = /^\[mission (\S+?)(?: · (S\d+))?(?: · (\w+))?\] (.+)/s.exec(line);
+        const full = match?.[4] || line;
+        const details = options.expanded ? [{ label: clean(match?.[3]) || "Question", body: full.split("\n").map(safeLine).join("\n") }] : [];
+        return { mark: "?", handle: match?.[1], step: match?.[2], text: options.expanded ? "" : full, details };
       }) : [];
-      const views = bus ? [inboxView(bus, echo)] : asks.length ? asks : [{ mark: "!", text: "unrecognized delivery · expand for details" }];
+      const views = bus ? [inboxView(bus, echo, options.expanded)] : asks.length ? asks : [{ mark: "!", text: "unrecognized delivery · expand for details" }];
+      const original = bus ? content.split("\n").filter((_, i) => i !== 1).join("\n") : asks.length ? "" : content;
       const args = { label: "inbox", action: type.slice(8) };
       return {
         invalidate() {},
         render: width => message.display === false ? [] : views.flatMap((view, i) => missionLines(args, view, theme, width,
-          options.outputPad, "", options.expanded && i === views.length - 1 ? content : "")),
+          options.outputPad, "", options.expanded && i === views.length - 1 ? original : "")),
       };
     });
   }

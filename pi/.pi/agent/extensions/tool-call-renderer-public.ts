@@ -13,7 +13,7 @@ import {
 import { truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import { isHeredocTerminator, scanCommandContext, scanQuoteClose } from "./shell-classify.mjs";
 import { clean, formatElapsed, plural, safeLine } from "./render-text.mjs";
-import { missionGuard, missionResult } from "./missions/presentation.mjs";
+import { guardView, missionGuard, missionResult, requestRows } from "./missions/presentation.mjs";
 import { missionArgs, missionHistory, missionLines } from "./missions/render.ts";
 
 type RenderContext = Parameters<NonNullable<ToolRenderers["renderCall"]>>[2];
@@ -1198,7 +1198,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerShortcut("ctrl+q", {
-    description: "Toggle command row visibility",
+    description: "Toggle command rows and raw mission details",
     handler(ctx) {
       commandsHidden = !commandsHidden;
       for (const row of rows.values()) row.invalidate?.();
@@ -1222,9 +1222,10 @@ export default function (pi: ExtensionAPI) {
           const elapsed = elapsedValue ? ` · ${elapsedValue}` : "";
           if (mission) {
             if (row.leafResult) return [];
-            const hint = mission.message_id ? `#${mission.message_id}` : clean(mission.blocker || mission.summary || mission.text || mission.title);
+            const details = context.expanded ? requestRows(mission) : [];
+            const hint = mission.message_id ? `#${mission.message_id}` : details.length ? "" : clean(mission.blocker || mission.summary || mission.text || mission.title);
             const command = toolName === "bash" && !commandsHidden ? `$ ${asString(asRecord(args).command)}` : "";
-            return missionLines(mission, { mark: "◇", text: hint }, theme, width, context.outputPad, elapsedValue, command);
+            return missionLines(mission, { mark: "◇", text: hint, details }, theme, width, context.outputPad, elapsedValue, command);
           }
           const name = theme.fg("text", theme.bold(clean(toolName)));
           if (toolName.startsWith("mcp__")) {
@@ -1315,17 +1316,20 @@ export default function (pi: ExtensionAPI) {
             stop(row);
           }
           const raw = textContent(result);
-          const view = isPartial ? { mark: "●", text: "running" }
-            : guard ? { mark: "×", text: raw } : missionResult(mission, result, error);
-          const args = guard ? { label: "guard", action: toolName } : mission;
+          const view = isPartial ? { mark: "●", text: "running", details: expanded && mission ? requestRows(mission) : [] }
+            : guard ? guardView(raw, expanded) : missionResult(mission, result, error, expanded);
+          const args = guard ? { ...mission, label: "guard", action: mission?.action || toolName } : mission;
           const repeat = !expanded && !isPartial && !error && history.repeated(context.toolCallId, mission, result);
+          const structured = expanded && view.details.length > 0 && !isPartial;
+          const path = clean(asRecord(result.details).fullOutputPath);
           const detail = expanded ? [toolName === "mission" && JSON.stringify(context.args), raw || JSON.stringify(result.details),
-            clean(asRecord(result.details).fullOutputPath)].filter(Boolean).join("\n") : "";
+            path && `Full output: ${path}`].filter(Boolean).join("\n") : "";
           return component((width = 200) => {
             const duration = context.durationMs ?? (!row.restored && row.startedAt ? (row.completedAt ?? Date.now()) - row.startedAt : 0);
             const command = mission && toolName === "bash" && !commandsHidden ? `$ ${asString(asRecord(context.args).command)}` : "";
+            const hint = structured && commandsHidden && !path && (!guard || Boolean(mission));
             return missionLines(args, repeat ? { ...view, mark: "○", text: "unchanged" } : view,
-              theme, width, context.outputPad, formatElapsed(duration), [command, detail].filter(Boolean).join("\n"));
+              theme, width, context.outputPad, formatElapsed(duration), [command, !hint && (!guard || mission) && detail].filter(Boolean).join("\n"), hint);
           });
         }
         const storedTitle = asString(asRecord(asRecord(result).details).intentTitle);

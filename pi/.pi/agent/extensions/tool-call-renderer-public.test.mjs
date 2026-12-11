@@ -41,6 +41,7 @@ try {
     '};',
   ].join("\n") + "\n");
   writeFileSync(stubTui, [
+    'exports.visibleWidth = text => [...text].length;',
     'exports.truncateToWidth = (text, width) => [...text].slice(0, width).join("");',
     'exports.wrapTextWithAnsi = (text, width) => Array.from({ length: Math.ceil([...text].length / width) }, (_, i) => [...text].slice(i * width, (i + 1) * width).join(""));',
   ].join("\n"));
@@ -159,6 +160,9 @@ try {
   const native = resolver("mission", () => assert.fail("mission rows must not fall through"));
   const board = [{ handle: "demo/alpha", step: "S01", state: "passed" }, { handle: "demo/alpha", step: "S02", state: "ready" }];
   const boardArgs = { action: "steps", handle: "demo/alpha" };
+  const pendingEdit = { action: "edit", handle: "demo/alpha", step: "S02", instructions: "Inspect logs", acceptance: "No warnings" };
+  const editCtx = context("pending-edit", pendingEdit, { ...quietStart, expanded: true });
+  assert.match(render(native.renderCall(pendingEdit, theme, editCtx)), /Instructions +Inspect logs[\s\S]*Acceptance +No warnings/);
   const boardCtx = context("board", boardArgs, { durationMs: 2300 });
   const boardCall = native.renderCall(boardArgs, theme, boardCtx);
   assert.match(render(boardCall), /◇ mission steps demo\/alpha/);
@@ -173,8 +177,24 @@ try {
   assert.match(render(bash.renderCall(cliCtx.args, theme, cliCtx)), /◇ mission steps demo\/alpha/);
   assert.equal(render(bash.renderResult(cliResult, options, theme, cliCtx)), summary);
   const expandedBoard = render(bash.renderResult(cliResult, { ...options, expanded: true }, theme, cliCtx));
-  assert.ok(expandedBoard.includes(cliResult.content[0].text));
-  assert.doesNotMatch(expandedBoard, /\$ mission/);
+  assert.match(expandedBoard, /├─ S01 +passed\n +└─ S02 +ready/);
+  assert.match(expandedBoard, /Ctrl\+Q · show raw details/);
+  assert.doesNotMatch(expandedBoard, /\$ mission|"data"/);
+  const evidence = { handle: "demo/alpha", passed: true, verification: { runner: "runner", results: [
+    { check: "cmd:lint", verdict: "passed" },
+    { check: "advisory:cmd:fmt", verdict: "failed", summary: "Style changed", evidence: [{ path: "logs/format.txt" }] },
+  ] } };
+  const verifyCtx = context("verify", { action: "verify" });
+  const verifyPayload = result(JSON.stringify(evidence), evidence);
+  const expandedChecks = native.renderResult(verifyPayload, { ...options, expanded: true }, theme, verifyCtx);
+  assert.match(render(expandedChecks), /Required +cmd:lint · passed[\s\S]*Advisory +cmd:fmt · failed · Style changed[\s\S]*Evidence +logs\/format.txt/);
+  assert.doesNotMatch(render(native.renderResult(verifyPayload, options, theme, verifyCtx)), /logs\/format/);
+  for (const width of [8, 21, 36, 50]) {
+    assert.ok(expandedChecks.render(width).every(l => [...l].length <= width));
+    assert.match(render(expandedChecks, width).replace(/[\s│]/g, ""), /logs\/format.txt/);
+  }
+  const malformed = native.renderResult(result("{broken"), { ...options, expanded: true }, theme, context("broken", boardArgs));
+  assert.match(render(malformed), /\{broken/);
   const partialBoard = render(bash.renderResult(cliResult, { ...options, isPartial: true }, theme, cliCtx));
   assert.match(partialBoard, /running/);
   assert.doesNotMatch(partialBoard, /passed|✓/);
@@ -184,10 +204,14 @@ try {
     assert.match(render(bash.renderResult(cliResult, options, theme, ctx)), /done · 1 line/);
   }
   const blocked = result("No active mission step. Inspect the board with mission steps.");
-  assert.match(render(bash.renderResult(blocked, options, theme, context("guard", { command: "pwd" }, { isError: true }))), /× guard bash  No active mission step/);
+  const guardCtx = context("guard", { command: "pwd" }, { isError: true });
+  assert.match(render(bash.renderResult(blocked, options, theme, guardCtx)), /× guard bash  No active mission step/);
+  assert.match(render(bash.renderResult(blocked, { ...options, expanded: true }, theme, guardCtx)), /└─ Next +Inspect the board/);
   const beforeToggle = invalidations;
   shortcut.handler(shortcutCtx);
   assert.match(render(bash.renderResult(cliResult, options, theme, cliCtx)), /\$ mission --json steps/);
+  assert.ok(render(bash.renderResult(cliResult, { ...options, expanded: true }, theme, cliCtx)).includes(cliResult.content[0].text));
+  assert.ok(render(expandedChecks, 500).includes(verifyPayload.content[0].text));
   assert.ok(invalidations > beforeToggle, "the toggle invalidates mounted rows");
   assert.deepEqual(notifications.at(-1), ["Commands shown", "info"]);
   const bashCtx = context("timed", { command: "printf hi\nexit 0" });
@@ -1217,15 +1241,17 @@ try {
   for (const id of ["b6", "b1", "b6"]) assert.match(replayBoard(id), /1\/2 passed/);
   assert.match(replayBoard("b2"), /unchanged/);
   assert.match(replayBoard("b2", change), /C01 review pending/);
-  assert.match(replayBoard("b2", boardPayload, true), /1\/2 passed.*\n.*steps.*\n.*ready/);
+  assert.match(replayBoard("b2", boardPayload, true), /1\/2 passed.*\n.*S01 +passed.*\n.*S02 +ready/);
   for (const id of ["b3", "b4"]) assert.match(replayBoard(id, change), /C01 review pending/);
   const inbox = (entry, expanded = false) => render(messages.get(entry.customType)(entry, { expanded, outputPad: 1 }, theme));
   assert.match(inbox(received), /#81 already shown/);
+  assert.match(inbox(received, true), /#81 +crew · m\/demo\/alpha · thread #12 · S02/);
   assert.ok(inbox(received, true).includes("Use the mission tool to reply"));
   assert.match(inbox(busDelivery({ ...busMessage, text: "Changed" }, "receipt")), /Changed/);
   assert.match(inbox(busDelivery({ ...busMessage, text: "Keep the branch?" }, "new")), /\? inbox bus.*S02.*thread #12.*Keep the branch\?/);
   assert.equal(inbox({ ...received, display: false }, true), "");
   assert.match(inbox({ customType: "mission-ask", display: true, content: "[mission demo/alpha · S02 · question] Proceed?" }), /\? inbox ask.*Proceed\?/);
+  assert.match(inbox({ customType: "mission-ask", display: true, content: "[mission demo/alpha · S02 · question] Proceed?\n- Yes\n- No" }, true), /question +Proceed\?[\s\S]*- Yes[\s\S]*- No/);
   assert.ok(!messages.has("mission-context"));
   loadBranch([]);
   assert.match(inbox(received), /Ready for review/);
