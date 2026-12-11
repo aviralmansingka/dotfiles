@@ -14,8 +14,6 @@ skill frontmatter, test discovery. This file holds only what no check can catch.
   reporting. Mergify squash-merges it; `docs/merge-queue.md` has the details.
 - Do not write docs or code comments; names, types, and tests carry the meaning. `# Paths:`
   headers and lint directives are wiring, not comments.
-- `docs/adr/decisions.md` holds the why behind the code, by area. Read the section you are about
-  to change; record a new or changed decision there in the same PR.
 - Runbooks for manual work live in `docs/` (secrets, provisioning, EC2 bring-up, nix profiles,
   merge queue, CUDA LSP, pi live config). Edit one only when its procedure changes.
 
