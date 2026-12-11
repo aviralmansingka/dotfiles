@@ -70,6 +70,7 @@ try {
   let invalidations = 0;
   const context = (toolCallId, args = {}, extra = {}) => ({
     args, toolCallId, invalidate: () => invalidations++, state: {}, lastComponent: undefined,
+    keyHint: (id, action) => `${id === "app.tools.expand" ? "ctrl+o" : id} ${action}`,
     cwd: "/tmp", executionStarted: true, argsComplete: true, isPartial: false,
     expanded: false, showImages: false, isError: false, ...extra,
   });
@@ -83,8 +84,8 @@ try {
   };
   const options = { expanded: false, isPartial: false };
   const CONNECTED = new Set(["subagent"]);
-  const NEVER_DELEGATE = new Set([...CONNECTED, "read", "write", "bash", "powershell", "python", "grep", "find", "ls", "ask_user_question", "quiz", "explain", "subagent_message", "tuicr", "mcp__not_connected__search"]);
-  for (const name of [...NEVER_DELEGATE, "mcp__whatsapp__list_messages", "edit", "ask_question", "mcpScript", "unknown"]) {
+  const NEVER_DELEGATE = new Set([...CONNECTED, "read", "write", "bash", "powershell", "python", "grep", "find", "ls", "ask_user_question", "ask_question", "quiz", "explain", "subagent_message", "tuicr", "mcp__not_connected__search"]);
+  for (const name of [...NEVER_DELEGATE, "mcp__whatsapp__list_messages", "edit", "mcpScript", "unknown"]) {
     const ours = NEVER_DELEGATE.has(name) || name.startsWith("mcp__");
     let calls = 0;
     const renderer = resolver(name, () => { calls++; });
@@ -479,6 +480,23 @@ try {
   streamingMessage.message = "first line";
   assert.ok(render(streamingLetter).includes("worker — first line"));
 
+  const parent = resolver("ask_question", () => undefined);
+  const parentCtx = context("parent", { question: "Keep the label?\nIt fits exactly." }, quiet);
+  const sent = result("Stop and wait for a reply.");
+  const parentRow = render(parent.renderResult(sent, options, theme, parentCtx));
+  assert.match(parentRow, /Keep the label\?.*\n.*sent to parent/);
+  assert.doesNotMatch(parentRow, /exactly|Stop/);
+  assert.match(render(parent.renderResult(sent, { ...options, expanded: true }, theme, parentCtx)), /fits exactly.*Stop and wait/s);
+  const missing = result("Unknown recipient.\nTry another name.", { error: "Unknown recipient." });
+  assert.match(render(message.renderResult(missing, { ...options, expanded: true }, theme, messageCtx)), /Try another name/);
+  const reply = result("Delivered", { name: "scout", status: "steered", replyTo: "What should I inspect?" });
+  assert.match(render(message.renderResult(reply, options, theme, messageCtx)), /✓ reply delivered/);
+  const thread = render(message.renderResult(reply, { ...options, expanded: true }, theme, messageCtx));
+  assert.match(thread, /What should I inspect\?.*Reply.*Inspect the renderer.*Then report back/s);
+  const profiles = resolver("subagents_list", () => undefined);
+  const agents = [{ name: "a" }, { name: "b" }];
+  assert.match(render(profiles.renderResult(result("a", { agents }), options, theme, context("profiles", {}, quiet))), /2 profiles · a, b/);
+
   const ask = resolver("ask_user_question", () => undefined);
   const askArgs = { question: "Which approach?", details: "Choose for clarity.", options: [{ label: "First" }, { label: "Second" }, { label: "Third" }] };
   const askCtx = context("ask-choice", askArgs, quiet);
@@ -814,6 +832,22 @@ try {
   const chip = subagent.renderResult(initial, { ...options, expanded: true }, theme, ctx);
   assert.match(render(chip), /▹ scout/);
   const update = bus.get("subagent:background-update");
+  const assignment = context("assignment", { name: "builder", task: "Fix the label.\nDo not commit." }, quiet);
+  const dispatched = result("Launch instructions", { name: "builder", status: "started" });
+  const compactTask = render(subagent.renderResult(dispatched, options, theme, assignment));
+  assert.match(compactTask, /├─ Fix the label.*\n.*dispatched.*ctrl\+o/s);
+  assert.doesNotMatch(compactTask, /commit|0 tools|Launch instructions/);
+  const refused = result("Unknown tool.\nFix the profile.", { error: "unknown tool in profile" });
+  const blocked = context("refused", assignment.args, quiet);
+  assert.match(render(subagent.renderResult(refused, { ...options, expanded: true }, theme, blocked)), /Fix the profile.*× builder · unknown tool/s);
+  assert.match(render(subagent.renderCall(blocked.args, theme, blocked)), /× subagent/);
+  const fullTask = subagent.renderResult(dispatched, { ...options, expanded: true }, theme, assignment);
+  assert.match(render(fullTask), /Do not commit/);
+  update({ toolCallId: "assignment", done: true, result: { progress: {status:"stalled"}, exitCode: 1, output: "partial" } });
+  assert.match(render(fullTask), /stalled · still running/);
+  assert.doesNotMatch(render(fullTask), /×|partial/);
+  update({ toolCallId: "message", done: true, result: {progress:{status:"completed"}, output:"Final report"} });
+  assert.match(render(message.renderResult(steerResult, options, theme, messageCtx)), /delivered live/);
   const beforeUpdate = invalidations;
   update({ toolCallId: "child", done: false, result: {
     progress: { status: "running", recentTools: [{ name: "read", status: "running", preview: "file.ts" }] },
