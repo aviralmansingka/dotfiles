@@ -48,11 +48,15 @@ class RoundedEditor extends CustomEditor {
 
 		return inner.map((line, i) => {
 			if (i === 0) {
-				const label = ` ${tokenSpeedLabel()} `;
-				const labelWidth = visibleWidth(label);
-				const border = line.replace(/─+(?=(?:\x1b\[[0-9;]*m)*$)/, (fill) =>
-					fill.length >= labelWidth ? fill.slice(0, -labelWidth) + label : fill,
-				);
+				const border = line.replace(/─+(?=(?:\x1b\[[0-9;]*m)*$)/, (fill) => {
+					const fast = fastModeSlot().getEnabled();
+					for (const ttft of [tokenSpeed.ttftMs, undefined]) {
+						const label = ` ${formatSpeedLabel(tokenSpeed.rate, false, fast, ttft)} `;
+						const columns = visibleWidth(label);
+						if (columns <= fill.length) return fill.slice(0, -columns) + label;
+					}
+					return fill;
+				});
 				return this.borderColor("╭") + padInner(border) + this.borderColor("╮");
 			}
 			if (i === bottomIdx) {
@@ -74,43 +78,45 @@ interface UsageTotals {
 	cost: number;
 }
 
-interface TokenSpeed {
-	startedAt: number;
-	rate?: number;
-	exact: boolean;
+class TokenSpeed {
+	submittedAt?: number;
+	ttftMs?: number;
+	thinkingAt?: number;
+	private lastOutputAt?: number;
+	private streamingMs = 0;
+	private chars = 0;
+
+	get rate(): number | undefined {
+		if (this.streamingMs < 250) return undefined;
+		return (this.chars / 4) / (this.streamingMs / 1000);
+	}
+
+	resume(now: number): void {
+		if (this.thinkingAt !== undefined && this.lastOutputAt !== undefined) {
+			this.lastOutputAt += now - this.thinkingAt;
+		}
+		this.thinkingAt = undefined;
+	}
+
+	output(chars: number): void {
+		const now = performance.now();
+		this.resume(now);
+		if (this.lastOutputAt === undefined) {
+			if (this.submittedAt !== undefined) this.ttftMs = now - this.submittedAt;
+		} else if (now > this.lastOutputAt) {
+			this.streamingMs += now - this.lastOutputAt;
+			this.chars += chars;
+		}
+		this.lastOutputAt = now;
+	}
 }
 
-const tokenSpeed: TokenSpeed = { startedAt: 0, exact: false };
-let requestPromptRender: (() => void) | undefined;
+let tokenSpeed = new TokenSpeed();
 
-function outputTokenEstimate(message: any): { tokens: number; exact: boolean } {
-	const output = message.usage?.output;
-	if (Number.isFinite(output) && output > 0) return { tokens: output, exact: true };
-
-	const chars = (message.content ?? []).reduce((total: number, block: any) => {
-		if (block.type === "text") return total + (block.text?.length ?? 0);
-		if (block.type === "thinking") return total + (block.thinking?.length ?? 0);
-		if (block.type === "toolCall") return total + JSON.stringify(block.arguments ?? {}).length;
-		return total;
-	}, 0);
-	return { tokens: Math.ceil(chars / 4), exact: false };
-}
-
-function updateTokenSpeed(message: any): void {
-	const estimate = outputTokenEstimate(message);
-	if (estimate.tokens <= 0) return;
-	const elapsed = Math.max(0.25, (Date.now() - tokenSpeed.startedAt) / 1000);
-	tokenSpeed.rate = estimate.tokens / elapsed;
-	tokenSpeed.exact = estimate.exact;
-}
-
-export function formatSpeedLabel(rate: number | null | undefined, exact: boolean, fast: boolean): string {
+export function formatSpeedLabel(rate: number | null | undefined, exact: boolean, fast: boolean, ttftMs?: number): string {
 	const speed = rate == null ? "-- tok/s" : `${exact ? "" : "~"}${Math.max(1, Math.round(rate))} tok/s`;
-	return fast ? `⚡ ${speed}` : speed;
-}
-
-function tokenSpeedLabel(): string {
-	return formatSpeedLabel(tokenSpeed.rate, tokenSpeed.exact, fastModeSlot().getEnabled());
+	const ttft = ttftMs === undefined ? "" : ` · ${(ttftMs / 1000).toFixed(1)}s TTFT`;
+	return `${fast ? "⚡ " : ""}${speed}${ttft}`;
 }
 
 function computeUsage(entries: Iterable<{ type: string; message?: any; usage?: any }>): UsageTotals {
@@ -144,29 +150,48 @@ function computeUsage(entries: Iterable<{ type: string; message?: any; usage?: a
 
 export default function (pi: ExtensionAPI) {
 
-	pi.on("message_start", (event) => {
-		if (event.message.role !== "assistant") return;
-		tokenSpeed.startedAt = Date.now();
-		tokenSpeed.rate = undefined;
-		tokenSpeed.exact = false;
+	let requestPromptRender: (() => void) | undefined;
+	function startRequest(): void {
+		tokenSpeed = new TokenSpeed();
+		tokenSpeed.submittedAt = performance.now();
 		requestPromptRender?.();
+	}
+
+	pi.on("turn_start", startRequest);
+	pi.on("before_provider_request", startRequest);
+	pi.on("message_start", ({ message }) => {
+		if (message.role === "assistant" && tokenSpeed.submittedAt === undefined) startRequest();
 	});
-	pi.on("message_update", (event) => {
-		if (event.message.role !== "assistant") return;
-		if (!tokenSpeed.startedAt) tokenSpeed.startedAt = Date.now();
-		updateTokenSpeed(event.message);
-		requestPromptRender?.();
+	pi.on("message_update", ({ message, assistantMessageEvent: update }) => {
+		if (message.role !== "assistant" || !update) return;
+		if (update.type === "thinking_start" || update.type === "thinking_delta") {
+			tokenSpeed.thinkingAt ??= performance.now();
+		} else if (update.type === "thinking_end") {
+			tokenSpeed.resume(performance.now());
+		} else if ((update.type === "text_delta" || update.type === "toolcall_delta") && update.delta) {
+			tokenSpeed.output(update.delta.length);
+			requestPromptRender?.();
+		} else if (tokenSpeed.ttftMs === undefined && (
+			(update.type === "text_end" && update.content) ||
+			(update.type === "toolcall_end" && Object.keys(update.toolCall.arguments).length)
+		)) {
+			tokenSpeed.output(0);
+			requestPromptRender?.();
+		}
 	});
-	pi.on("message_end", (event) => {
-		if (event.message.role !== "assistant") return;
-		updateTokenSpeed(event.message);
-		requestPromptRender?.();
+	pi.on("message_end", ({ message }) => {
+		if (message.role !== "assistant") return;
+		if (tokenSpeed.ttftMs === undefined && message.content?.some((block) =>
+			(block.type === "text" && block.text) || (block.type === "toolCall" && Object.keys(block.arguments).length)
+		)) {
+			tokenSpeed.output(0);
+			requestPromptRender?.();
+		}
+		tokenSpeed.submittedAt = undefined;
 	});
 
 	pi.on("session_start", (_event, ctx) => {
-		tokenSpeed.startedAt = 0;
-		tokenSpeed.rate = undefined;
-		tokenSpeed.exact = false;
+		tokenSpeed = new TokenSpeed();
 
 		ctx.ui.setEditorComponent((tui, _theme, keybindings) => {
 			const ed = new RoundedEditor(tui, _theme, keybindings, { embedWorkingStatus: true });

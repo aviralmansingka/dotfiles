@@ -101,6 +101,8 @@ module.exports = { CustomEditor };
 	});
 	const { default: registerFooter, formatSpeedLabel } = jiti("./rounded-bar-footer.ts");
 
+	assert.equal(formatSpeedLabel(200, true, true, 8000), "⚡ 200 tok/s · 8.0s TTFT");
+	assert.equal(formatSpeedLabel(200, false, false, 125), "~200 tok/s · 0.1s TTFT");
 	const bolt = formatSpeedLabel(42, true, true);
 	assert.ok(bolt.startsWith("⚡ "), `fast label starts with the bolt: ${JSON.stringify(bolt)}`);
 	assert.ok(bolt.includes("42 tok/s"), "the rate survives verbatim");
@@ -194,17 +196,103 @@ module.exports = { CustomEditor };
 	assert.ok(rows[1].includes(CURSOR_MARKER), "the hardware cursor marker survives verbatim");
 	assert.match(stripAnsi(rows[0]), /⚡ -- tok\/s/, "spare trailing fill holds the fast-mode speed label");
 
-	const savedNow = Date.now;
+	const savedPerformance = globalThis.performance;
+	let now = 0;
+	globalThis.performance = { now: () => now };
+	const emit = (ms, type, fields = {}) => {
+		now = ms;
+		return handlers.get(type)({ type, ...fields }, sessionCtx);
+	};
+	const assistant = { role: "assistant", content: [], usage: { output: 0 } };
+	const start = (ms) => emit(ms, "message_start", { message: assistant });
+	const update = (ms, type, fields = {}, message = assistant) =>
+		emit(ms, "message_update", { message, assistantMessageEvent: { type, ...fields } });
+	const end = (ms, fields = {}) => emit(ms, "message_end", { message: { ...assistant, ...fields } });
+	const label = () => stripAnsi(renderEditor(64)[0]).match(/⚡ .*?(?= ╮)/)?.[0];
 	try {
-		Date.now = () => 1000;
-		handlers.get("message_start")({ message: { role: "assistant" } });
-		Date.now = () => 2000;
-		handlers.get("message_update")({ message: { role: "assistant", usage: { output: 42 } } });
+		for (const visible of [true, false]) {
+			const base = visible ? 0 : 20000;
+			emit(base, "turn_start");
+			assert.equal(label(), "⚡ -- tok/s", "a new turn clears both measurements");
+			assert.equal(emit(base + 1000, "before_provider_request", { payload: {} }), undefined);
+			start(base + (visible ? 1200 : 8500));
+			if (visible) {
+				const thinking = { type: "thinking", thinking: "summary".repeat(1000) };
+				update(base + 1300, "thinking_start");
+				update(base + 3000, "thinking_delta", { delta: thinking.thinking }, {
+					...assistant, content: [thinking], usage: { output: 5000 },
+				});
+				update(base + 8000, "thinking_end", { content: thinking.thinking });
+			}
+			update(base + 8600, "text_start");
+			update(base + 8700, "text_delta", { delta: "" });
+			assert.equal(label(), "⚡ -- tok/s", "thinking, usage, and empty deltas never start output");
+			const burst = "abcd".repeat(2000);
+			update(base + 9000, "text_delta", { delta: burst });
+			assert.equal(label(), "⚡ -- tok/s · 8.0s TTFT", "TTFT starts at submission, not message_start");
+			update(base + 9500, "text_delta", { delta: "abcd".repeat(100) });
+			update(base + 10000, "text_delta", { delta: "abcd".repeat(100) });
+			assert.equal(label(), "⚡ ~200 tok/s · 8.0s TTFT", "the first burst sets the baseline only");
+			const text = burst + "abcd".repeat(200);
+			update(base + 11000, "text_end", { content: text });
+			end(base + 18000, { content: [{ type: "text", text }], usage: { output: 52200, reasoning: 50000 } });
+			assert.equal(label(), "⚡ ~200 tok/s · 8.0s TTFT", "final usage and end delays cannot change the rate");
+		}
+
+		emit(40000, "turn_start");
+		start(41000);
+		const toolCall = { type: "toolCall", id: "call_1", name: "read", arguments: {} };
+		update(41500, "toolcall_start", {}, { ...assistant, content: [toolCall] });
+		update(42000, "toolcall_delta", { delta: "" });
+		assert.equal(label(), "⚡ -- tok/s", "a tool ID and name do not count as arguments");
+		update(43000, "toolcall_delta", { delta: '{"path":"' });
+		update(43500, "toolcall_delta", { delta: "abcd".repeat(10) });
+		update(43500, "thinking_start");
+		update(44500, "thinking_delta", { delta: "summary" });
+		update(46500, "thinking_end");
+		update(47000, "toolcall_delta", { delta: 'xy"}' });
+		toolCall.arguments = { path: "abcd".repeat(10) + "xy" };
+		update(48000, "toolcall_end", { toolCall });
+		end(49000, { content: [toolCall], usage: { output: 9000 } });
+		emit(50000, "message_start", { message: { role: "toolResult" } });
+		assert.equal(label(), "⚡ ~11 tok/s · 3.0s TTFT", "use turn_start without a provider hook and skip thinking time");
+
+		emit(51000, "before_provider_request");
+		assert.equal(label(), "⚡ -- tok/s", "each provider submission resets the display");
+		start(51100);
+		update(51500, "text_delta", { delta: "abcd".repeat(5000) });
+		end(54000);
+		assert.equal(label(), "⚡ -- tok/s · 0.5s TTFT", "a single chunk has no measurable rate");
+		emit(55000, "before_provider_request");
+		start(55000);
+		update(55000, "text_delta", { delta: "one" });
+		update(55001, "text_delta", { delta: "two".repeat(1000) });
+		end(56000);
+		assert.equal(label(), "⚡ -- tok/s · 0.0s TTFT", "a buffered burst cannot produce a rate");
+		emit(57000, "before_provider_request");
+		start(57000);
+		end(59000, { content: [{ type: "thinking", thinking: "summary" }], usage: { output: 500 } });
+		assert.equal(label(), "⚡ -- tok/s", "reasoning alone produces neither measurement");
+		emit(60000, "before_provider_request");
+		start(61000);
+		update(62000, "toolcall_end", { toolCall });
+		end(64000, { content: [toolCall] });
+		assert.equal(label(), "⚡ -- tok/s · 2.0s TTFT", "buffered arguments set TTFT only once");
+		emit(65000, "before_provider_request");
+		start(66000);
+		end(66000, { content: [{ type: "text", text: "buffered" }] });
+		assert.equal(label(), "⚡ -- tok/s · 1.0s TTFT", "a final-only answer has TTFT but no rate");
+		emit(67000, "session_start");
+		assert.equal(label(), "⚡ -- tok/s", "session changes clear the measurements");
+		emit(68000, "before_provider_request");
+		start(68000);
+		update(69000, "text_delta", { delta: "abcd" });
+		update(70000, "text_delta", { delta: "abcd".repeat(42) });
 	} finally {
-		Date.now = savedNow;
+		globalThis.performance = savedPerformance;
 	}
 	rows = renderEditor(64);
-	assert.match(stripAnsi(rows[0]), /⚡ 42 tok\/s/, "the measured token rate fits beside the native status");
+	assert.match(stripAnsi(rows[0]), /⚡ ~42 tok\/s · 1\.0s TTFT/, "both measurements fit beside the native status");
 	const nativePrefix = editor.baseRender[0].replace(/─+(?=\x1b\[0m$)/, "");
 	assert.ok(rows[0].startsWith(borderColor("╭") + nativePrefix.slice(0, -4)), "only trailing native border fill is replaced");
 
@@ -222,10 +310,10 @@ module.exports = { CustomEditor };
 	editor.setWorkingStatusIndicator(indicator);
 
 	editor.fixture.content = () => [];
-	rows = renderEditor(28);
-	assert.match(stripAnsi(rows[0]), /⚡ 42 tok\/s/, "an exactly fitting speed label uses all remaining fill, counting the bolt as two columns");
+	rows = renderEditor(29);
+	assert.match(stripAnsi(rows[0]), /⚡ ~42 tok\/s ╮$/, "an exactly fitting speed label drops TTFT first");
 	assert.ok(rows[0].includes(indicator.label), "an exactly fitting speed label does not replace native status bytes");
-	for (const width of [27, 26, 25, 18, 10, 5, 4, 3, 2, 1]) {
+	for (const width of [28, 27, 26, 25, 18, 10, 5, 4, 3, 2, 1]) {
 		rows = renderEditor(width);
 		assert.doesNotMatch(rows[0], /tok\/s|⚡/, `width ${width} omits speed when trailing fill cannot hold it`);
 		if (width < 4) {
@@ -263,7 +351,7 @@ module.exports = { CustomEditor };
 	assert.equal(rows[2], borderColor("╰") + editor.baseRender[2] + borderColor("╯"), "the entire native bottom overflow row is preserved");
 	assert.deepEqual(rows.slice(3), autocomplete, "centered overflow borders do not absorb autocomplete rows");
 	assert.ok(rows[0].includes(indicator.label), "the native status survives beside centered overflow");
-	assert.match(stripAnsi(rows[0]), /⚡ 42 tok\/s/, "speed uses only spare fill after centered overflow");
+	assert.match(stripAnsi(rows[0]), /⚡ ~42 tok\/s/, "speed uses only spare fill after centered overflow");
 
 	delete editor.fixture.top;
 	editor.fixture.bottom = () => borderColor("───...");
