@@ -540,12 +540,12 @@ func (m *Model) loadSidebar() tea.Cmd {
 		if err != nil {
 			return sidebarMsg{seq: seq, err: err}
 		}
-		inbox, err := s.Inbox(ctx, bus.InboxQuery{Actor: actor, UnreadOnly: true})
+		inbox, err := chatInbox(ctx, s, bus.InboxQuery{Actor: actor, UnreadOnly: true})
 		out := sidebarMsg{seq: seq, channels: channels, unread: len(inbox), counts: counts, follows: follows, err: err}
 		if err != nil {
 			return out
 		}
-		tags, err := s.Inbox(ctx, bus.InboxQuery{Actor: actor, UnreadOnly: true, Tags: true})
+		tags, err := chatInbox(ctx, s, bus.InboxQuery{Actor: actor, UnreadOnly: true, Tags: true})
 		out.err = err
 		roots := map[int64]bool{}
 		for _, en := range tags {
@@ -699,6 +699,21 @@ func (m *Model) loadItems(refresh bool) tea.Cmd {
 	}
 }
 
+func toolEvent(msg bus.Message) bool {
+	event := msg.Labels["mission.event"]
+	return event == "tool-start" || event == "tool-end"
+}
+
+func chatMessages(ctx context.Context, s bus.Store, f bus.ReadFilter) ([]bus.Message, error) {
+	msgs, err := s.Read(ctx, f)
+	return slices.DeleteFunc(msgs, toolEvent), err
+}
+
+func chatInbox(ctx context.Context, s bus.Store, q bus.InboxQuery) ([]bus.InboxEntry, error) {
+	entries, err := s.Inbox(ctx, q)
+	return slices.DeleteFunc(entries, func(en bus.InboxEntry) bool { return toolEvent(en.Message) }), err
+}
+
 func fetchItems(ctx context.Context, s bus.Store, actor string, v view) itemsMsg {
 	return fetchFiltered(ctx, s, actor, v, "")
 }
@@ -721,7 +736,7 @@ func fetchFiltered(ctx context.Context, s bus.Store, actor string, v view, reaso
 			out.readPos = p.LastReadID
 		}
 	}
-	msgs, err := s.Read(ctx, bus.ReadFilter{Channel: v.path})
+	msgs, err := chatMessages(ctx, s, bus.ReadFilter{Channel: v.path})
 	if err != nil {
 		out.err = err
 		return out
@@ -788,7 +803,7 @@ func (m *Model) readThread(refresh bool) tea.Cmd {
 	m.seq++
 	ctx, s, id, seq := m.ctx, m.store, m.threadID, m.seq
 	return func() tea.Msg {
-		msgs, err := s.Read(ctx, bus.ReadFilter{Thread: id})
+		msgs, err := chatMessages(ctx, s, bus.ReadFilter{Thread: id})
 		return threadMsg{seq: seq, id: id, refresh: refresh, msgs: msgs, err: err}
 	}
 }

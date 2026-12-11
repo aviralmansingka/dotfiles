@@ -439,7 +439,7 @@ func narrowItems(ctx context.Context, s bus.Store, v view, items []item, f bus.R
 	case entryFollowThread:
 		f.Thread = oldest
 	}
-	msgs, err := s.Read(ctx, f)
+	msgs, err := chatMessages(ctx, s, f)
 	if err != nil {
 		return nil, err
 	}

@@ -27,7 +27,7 @@ func fetchInbox(ctx context.Context, s bus.Store, actor string, v view, reason s
 			out.err = err
 			return out
 		}
-		msgs, err := s.Read(ctx, bus.ReadFilter{Thread: id})
+		msgs, err := chatMessages(ctx, s, bus.ReadFilter{Thread: id})
 		out.items, out.err = groupThreads(msgs, actor), err
 		return out
 	}
@@ -35,7 +35,7 @@ func fetchInbox(ctx context.Context, s bus.Store, actor string, v view, reason s
 	if v.kind == entryInbox {
 		q.Reason = reason
 	}
-	entries, err := s.Inbox(ctx, q)
+	entries, err := chatInbox(ctx, s, q)
 	out.err = err
 	if err != nil {
 		return out
@@ -182,7 +182,7 @@ func (m *Model) checkMentions(after, through int64) tea.Cmd {
 	}
 	ctx, s, actor := m.ctx, m.store, m.actor
 	return func() tea.Msg {
-		entries, err := s.Inbox(ctx, bus.InboxQuery{Actor: actor, Reason: bus.ReasonMention, After: after, Tags: true})
+		entries, err := chatInbox(ctx, s, bus.InboxQuery{Actor: actor, Reason: bus.ReasonMention, After: after, Tags: true})
 		out := notificationMsg{err: err}
 		for _, en := range entries {
 			if en.Message.ID <= through && en.Message.Author != actor {

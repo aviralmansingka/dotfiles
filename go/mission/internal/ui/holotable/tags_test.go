@@ -38,6 +38,33 @@ func TestTagsGroupsUnreadRootsAndRepliesForEveryActor(t *testing.T) {
 	}
 }
 
+func TestToolEventsStayOnBusButNotInChat(t *testing.T) {
+	s := tempStore(t)
+	ctx := context.Background()
+	root := post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "S01"})
+	for _, event := range []string{"tool-start", "tool-end"} {
+		post(t, s, bus.PostInput{Re: root.ID, Author: "captain", Text: "Tool call 42", Reserved: true, Labels: map[string]string{"kind": "event", "mission.event": event}})
+	}
+	m := open(t, s, "aviral", 160, 45)
+	if m.threadsUnread != 0 {
+		t.Fatal("tool events created an unread thread")
+	}
+	progress := post(t, s, bus.PostInput{Re: root.ID, Author: "trooper", Text: "Tests for tool-start pass", Labels: map[string]string{"kind": "progress"}})
+	tags := fetchItems(ctx, s, "aviral", view{kind: entryThreads})
+	if len(tags.items) != 1 || tags.items[0].unseen != 1 {
+		t.Fatalf("tags: %+v", tags)
+	}
+	m = open(t, s, "aviral", 160, 45)
+	selectSide(t, m, "# general")
+	press(m, "enter", "enter")
+	if len(m.posts) != 2 || len(m.items) != 1 || m.items[0].replies != 1 || len(m.thread) != 2 || m.thread[1].ID != progress.ID {
+		t.Fatalf("posts: %d, items: %+v, thread: %+v", len(m.posts), m.items, m.thread)
+	}
+	if msgs, err := s.Read(ctx, bus.ReadFilter{Thread: root.ID}); err != nil || len(msgs) != 4 {
+		t.Fatalf("bus has %d messages, error: %v", len(msgs), err)
+	}
+}
+
 func TestInboxReasonChipsIncludeMissionReasons(t *testing.T) {
 	for _, reason := range []string{bus.ReasonDecision, bus.ReasonFailure, bus.ReasonCheckpoint} {
 		t.Run(reason, func(t *testing.T) {
