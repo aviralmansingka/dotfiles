@@ -19,7 +19,7 @@ import (
 const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db, not the vault):
   mission whoami | actors
   mission channels [prefix] | channels create PATH [--private]
-  mission post CHANNEL|ID TEXT [--file F] [--label k=v]... [--idempotency-key K]
+  mission post CHANNEL|ID TEXT [--file F] [--label k=v]... [--evidence PATH]... [--idempotency-key K]
   mission reply ID TEXT [same options as post]
   mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
       [--text S] [--after ID] [--before ID] [--limit N] [--last N] [--mark]
@@ -32,7 +32,9 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
       [--text S] [--after ID] [--timeout 30m]
       Block until a matching message exists after the cursor (default: now) and
       print it; data.next waits for the one after it. Exits 1 on timeout.
-  mission inbox [--unread] [--reason mention|thread|channel] [--wait D]
+  mission tags [--after ID] [--limit N] [--wait D]
+      Read unread posts in followed threads, including tagged roots.
+  mission inbox [--unread] [--reason mention|thread|channel|decision|failure|checkpoint] [--wait D]
       [--after ID] [--limit N]    --wait blocks up to D while the result is empty
   mission inbox mark ID [--unread] | inbox mark --through ID
   mission inbox follow|unfollow CHANNEL|ID | inbox follows
@@ -46,6 +48,8 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
   @profile mentions $USER/profile. Wrap literal @tokens in backticks.
   Mentions land in the inbox as mention; replies in a thread you posted in or
   follow as thread; posts in a channel you follow as channel (strongest wins).
+  Tagging an actor follows the thread for it. The human inbox shows only
+  decision, failure and checkpoint; ordinary messages stay unread in Tags.
   Bus commands return JSON (tail streams lines). data.next continues the read.
 `
 
@@ -53,7 +57,7 @@ type busResponse map[string]any
 
 func isBusCommand(verb string) bool {
 	switch verb {
-	case "whoami", "actors", "channels", "post", "reply", "read", "tail", "wait", "inbox":
+	case "whoami", "actors", "channels", "post", "reply", "read", "tail", "wait", "inbox", "tags":
 		return true
 	}
 	return false
@@ -133,6 +137,7 @@ var busSubOptions = map[string][]string{
 	"channels":        {},
 	"channels create": {"private"},
 	"inbox":           {"unread", "reason", "wait", "after", "limit"},
+	"tags":            {"unread", "wait", "after", "limit"},
 	"inbox mark":      {"through", "unread"},
 	"inbox follow":    {},
 	"inbox unfollow":  {},
@@ -203,6 +208,9 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 	case "post", "reply":
 		p, err := cliPost(ctx, s, a, actor)
 		if err != nil {
+			if key := p.Message.IdempotencyKey; key != "" {
+				out["idempotency_key"] = key
+			}
 			return err
 		}
 		target := shellQuote(p.Message.Channel)
@@ -256,7 +264,7 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 		return nil
 	case "wait":
 		return runWait(ctx, s, a, base, out)
-	case "inbox":
+	case "inbox", "tags":
 		return runInbox(ctx, s, a, actor, base, out)
 	}
 	return mission.Problem("usage", "unknown bus command %q", a.At(0))
@@ -332,7 +340,7 @@ func cliPost(ctx context.Context, s bus.Store, a platform.Args, actor string) (b
 		if err != nil {
 			return zero, err
 		}
-		in.Re = thread[0].ID
+		in.Re, in.Channel = thread[0].ID, thread[0].Channel
 		if a.At(0) == "reply" {
 			in.ReplyTo = id
 		}
@@ -351,6 +359,13 @@ func cliPost(ctx context.Context, s bus.Store, a platform.Args, actor string) (b
 	in.Mentions, err = bus.ResolveMentions(actor, text, actors)
 	if err != nil {
 		return zero, err
+	}
+	_, hasVerdict := labels["verdict"]
+	if len(a.Flags["evidence"]) > 0 || labels["kind"] == "verdict" || hasVerdict {
+		return cliMissionPost(ctx, s, a, in)
+	}
+	if result, handled, err := cliDecisionReply(ctx, s, a, in); handled || err != nil {
+		return result, err
 	}
 	return s.Post(ctx, in)
 }

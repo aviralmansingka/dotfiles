@@ -57,7 +57,7 @@ func (s *App) list() ([]mission.Record, error) {
 }
 
 func (s *App) update(handle string, fn func(*mission.Record) error) (mission.Record, error) {
-	return s.Repo.Update(handle, s.writer, func(r *mission.Record) error {
+	return s.updateProjected(handle, false, func(r *mission.Record) error {
 		if e := checkRecord(*r); e != nil {
 			return e
 		}
@@ -66,7 +66,33 @@ func (s *App) update(handle string, fn func(*mission.Record) error) (mission.Rec
 }
 
 func (s *App) updateThroughEdit(handle string, fn func(*mission.Record) error) (mission.Record, error) {
-	return s.Repo.UpdatePending(handle, s.writer, fn)
+	return s.updateProjected(handle, true, fn)
+}
+
+func (s *App) updateProjected(handle string, pending bool, fn func(*mission.Record) error) (mission.Record, error) {
+	update := s.Repo.Update
+	if pending {
+		update = s.Repo.UpdatePending
+	}
+	var posts []ledgerPost
+	r, e := update(handle, s.writer, func(r *mission.Record) error {
+		before := snapshotLedger(*r)
+		if e := fn(r); e != nil {
+			return e
+		}
+		for id, ss := range r.State.Steps {
+			if ss.ThreadID == 0 {
+				ss.ThreadID = before.steps[id].ThreadID
+				r.State.Steps[id] = ss
+			}
+		}
+		posts = before.posts(*r)
+		return nil
+	})
+	if committedProjection(e) {
+		s.projectLedger(&r, posts)
+	}
+	return r, e
 }
 
 func checkRecord(r mission.Record) error {

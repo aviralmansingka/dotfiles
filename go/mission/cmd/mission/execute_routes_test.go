@@ -42,6 +42,9 @@ func cliVault(t *testing.T) (string, string) {
 
 func TestExecuteRoutesAskAndList(t *testing.T) {
 	vault, h := cliVault(t)
+	s, err := openApp(t, vault)
+	must(t, err)
+	claimTest(t, s, h)
 	put := runCLI(t, "--json", "ask", h, "--text", "Which branch?", "--step", "S01", "--kind", "question", "--vault", vault, "--as", "captain-test")
 	if !put.OK {
 		t.Fatalf("mission ask: %+v", put.Error)
@@ -52,7 +55,7 @@ func TestExecuteRoutesAskAndList(t *testing.T) {
 	}
 	var listing askListing
 	must(t, json.Unmarshal(got.Data, &listing))
-	if listing.Handle != h || len(listing.Pending) != 1 || listing.Pending[0].Text != "Which branch?" {
+	if listing.Handle != h || len(listing.Pending) != 1 || !strings.HasSuffix(listing.Pending[0].Text, "Which branch?") || listing.Pending[0].Labels["kind"] != "decision" {
 		t.Fatalf("mission ask --list = %s", got.Data)
 	}
 }

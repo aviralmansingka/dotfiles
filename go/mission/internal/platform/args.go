@@ -97,8 +97,10 @@ func BusOption(verb, key string) (value, isSwitch bool) {
 		return key == "from", false
 	case "captain":
 		return key == "sortie", false
+	case "ask":
+		return key == "option" || key == "recommend" || key == "to" || key == "idempotency-key", false
 	case "post", "reply":
-		return key == "file" || key == "label" || key == "idempotency-key", false
+		return key == "file" || key == "label" || key == "idempotency-key" || key == "evidence", false
 	case "read":
 		switch key {
 		case "re", "by", "label", "text", "after", "before", "limit", "last":
@@ -120,7 +122,7 @@ func BusOption(verb, key string) (value, isSwitch bool) {
 		}
 	case "holotable", "holo":
 		return false, key == "demo"
-	case "inbox":
+	case "inbox", "tags":
 		switch key {
 		case "reason", "wait", "after", "limit", "through":
 			return true, false

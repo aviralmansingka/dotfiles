@@ -110,18 +110,22 @@ func cmdCaptain(a platform.Args, s *App) (any, error) {
 }
 
 func cmdRun(a platform.Args, s *App) (any, error) {
-	if a.Has("harness") {
-		h, step, _ := stepArgs(a)
-		return s.runHarness(h, harnessRun{Step: step, Harness: a.Get("harness"), Model: a.Get("model"), Agent: a.Get("agent"), Cwd: a.Get("cwd"), Headless: a.Has("headless"), Fresh: a.Has("fresh"), Take: a.Has("take"), Here: a.Has("here"), Resume: a.Has("resume"), Extra: a.Command})
-	}
-	if len(a.Command) == 0 {
+	if !a.Has("harness") && len(a.Command) == 0 {
 		return runFromLabels(a, s)
 	}
 	h, step, _ := stepArgs(a)
+	r, e := s.load(h)
+	if e != nil {
+		return nil, e
+	}
+	agent := platform.Fallback(a.Get("agent"), labeledRun(r, step).Agent)
+	if a.Has("harness") {
+		return s.runHarness(h, harnessRun{Step: step, Harness: a.Get("harness"), Model: a.Get("model"), Agent: agent, Cwd: a.Get("cwd"), Headless: a.Has("headless"), Fresh: a.Has("fresh"), Take: a.Has("take"), Here: a.Has("here"), Resume: a.Has("resume"), Extra: a.Command})
+	}
 	if step != "" {
 		h += "/" + step
 	}
-	return runAgent(s, h, a.Get("agent"), a.Get("cwd"), a.Command)
+	return runAgent(s, h, agent, a.Get("cwd"), a.Command)
 }
 
 func runFromLabels(a platform.Args, s *App) (any, error) {

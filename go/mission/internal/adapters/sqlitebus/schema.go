@@ -90,6 +90,24 @@ CREATE TABLE heartbeats (
 	beat_at TEXT NOT NULL
 ) WITHOUT ROWID;
 `,
+	`
+CREATE TABLE inbox_new (
+	actor TEXT NOT NULL,
+	message INTEGER NOT NULL REFERENCES messages(id),
+	reason TEXT NOT NULL CHECK (reason IN ('mention', 'thread', 'channel', 'decision', 'failure', 'checkpoint')),
+	read_at TEXT,
+	PRIMARY KEY (actor, message)
+) WITHOUT ROWID;
+INSERT INTO inbox_new SELECT actor, message, reason, read_at FROM inbox;
+DROP TABLE inbox;
+ALTER TABLE inbox_new RENAME TO inbox;
+CREATE INDEX inbox_unread ON inbox(actor, message) WHERE read_at IS NULL;
+INSERT INTO follows(actor, thread, created_at)
+SELECT mentions.actor, COALESCE(messages.re, messages.id), MIN(messages.created_at)
+FROM mentions JOIN messages ON messages.id = mentions.message
+GROUP BY mentions.actor, COALESCE(messages.re, messages.id)
+ON CONFLICT DO NOTHING;
+`,
 }
 
 const schemaVersionTable = `

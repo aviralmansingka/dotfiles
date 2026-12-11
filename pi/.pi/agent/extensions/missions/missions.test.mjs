@@ -7,7 +7,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CommanderInbox, FAILED_OUTBOX_LIMIT, MissionBridge, OUTBOX_FAILURE_LIMIT, askMessage, driverStatus, droppableEventError, droppableReportError, isJudge, judgeTask, missionToolBlock, outboxErrorCode, quiescent, setAsideNotice, trackingFailureBlock, trooperLine, trooperName, trooperReport, trooperStatus } from "./core.mjs";
+import { FAILED_OUTBOX_LIMIT, MissionBridge, OUTBOX_FAILURE_LIMIT, driverStatus, droppableEventError, droppableReportError, isJudge, judgeTask, missionToolBlock, outboxErrorCode, quiescent, setAsideNotice, trackingFailureBlock, trooperLine, trooperName, trooperReport, trooperStatus } from "./core.mjs";
 
 const exec = promisify(execFile);
 const bin = process.env.MISSION_TEST_BIN;
@@ -1046,103 +1046,362 @@ test("the missions command opens Holotable in a Rex block of its own", async () 
   assert.deepEqual(calls[0].args.slice(5), ["holotable"]);
 });
 
-function askVault(root, asks) {
-  const vault = join(root, "vault");
-  for (const ask of asks) {
-    const dir = join(vault, "6_missions", ask.handle, "asks");
-    mkdirSync(dir, { recursive: true });
-    const { stamp = "20261105T191938.000000000Z", ...fields } = ask;
-    writeFileSync(join(dir, `${stamp}-${ask.id}.json`), JSON.stringify({
-      id: ask.id, handle: ask.handle, step: "S01", kind: "blocked", text: "A question.", at: "2026-11-05T19:19:38Z", ...fields,
-    }, null, 2) + "\n");
-  }
-  return vault;
+async function deliveryHarness(t, options) {
+  const events = {}, sent = [], warnings = [], failures = [], timers = new Map(), acknowledged = new Set(), failed = new Set();
+  let idle = true, sequence = 0, failSend = false, swallowFailure = false;
+  t.mock.method(globalThis, "setInterval", (callback, delay) => {
+    const timer = { id: ++sequence, unref() {} };
+    timers.set(timer, { callback, delay });
+    return timer;
+  });
+  t.mock.method(globalThis, "clearInterval", timer => timers.delete(timer));
+  const send = (kind, content, opts, details) => {
+    if (failSend) throw Error("send refused");
+    options.beforeSend?.();
+    const request = { kind, content, options: opts, details };
+    sent.push(request);
+    if (swallowFailure) {
+      failed.add(request);
+      Promise.reject(Error("asynchronous send refused")).catch(error => failures.push(error));
+    }
+  };
+  const ctx = { ...context(options.cwd, join(options.cwd, "delivery.jsonl"), "delivery-pi"),
+    isIdle: () => idle, ui: { notify: text => warnings.push(text), setStatus() {} } };
+  (await loadFactory())({
+    on: (name, fn) => { events[name] = fn; }, registerTool() {}, registerCommand() {},
+    sendUserMessage: (content, opts) => send("user", content, opts),
+    sendMessage: (message, opts) => send("custom", message.content, opts, message.details),
+  }, options);
+  t.after(async () => { await events.session_shutdown({}, ctx); });
+  await events.session_start({}, ctx);
+  return { events, ctx, sent, warnings, failures, timers,
+    busy: () => { idle = false; }, idle: () => { idle = true; }, failSend: value => { failSend = value; },
+    swallowFailure: () => { swallowFailure = true; },
+    acknowledge: async () => {
+      for (const request of sent) {
+        if (acknowledged.has(request) || failed.has(request)) continue;
+        acknowledged.add(request);
+        const message = request.kind === "custom"
+          ? { role: "custom", customType: "mission-bus", content: request.content, details: request.details }
+          : { role: "user", content: [{ type: "text", text: request.content }] };
+        await events.message_end({ message }, ctx);
+      }
+    },
+    poll: async () => {
+      assert.equal(typeof events.turn_end, "function", "turn_end polls the mission bus");
+      await events.turn_end({}, ctx);
+    },
+    tick: async () => {
+      assert.equal(timers.size, 1, "one idle poll timer");
+      const timer = [...timers.values()][0];
+      assert.equal(timer.delay, 30_000);
+      await timer.callback();
+    },
+  };
 }
-const rexSeat = windows => async (binary, args) => {
-  assert.equal(binary, "rex", "the role probe reaches Rex, not the mission CLI");
-  if (args[0] === "block" && args[1] === "inspect") return JSON.stringify({ block: { block_id: args[2], window_id: "window:cmd" } });
-  if (args[0] === "window" && args[1] === "ls") return JSON.stringify({ windows });
-  throw Error("unexpected rex call: " + args.join(" "));
-};
-function storedAsks(vault, handle) {
-  const dir = join(vault, "6_missions", handle, "asks");
-  return readdirSync(dir).map(name => JSON.parse(readFileSync(join(dir, name), "utf8")));
+
+const deliveryEntry = (id = 41) => ({ actor: "fixture/trooper-delivery-1", reason: "thread",
+  message: { id, channel: "m/dotfiles/delivery", re: 7, author: "fixture/general", text: "Review the changed API", labels: {} } });
+
+async function tagsFixture(t, overrides = {}) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-mission-tags-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = join(root, "bus.json"), log = join(root, "calls.jsonl");
+  const set = value => writeFileSync(state, JSON.stringify({ entries: [], messages: [], ...value }));
+  const get = () => JSON.parse(readFileSync(state, "utf8"));
+  set({});
+  writeFileSync(log, "");
+  writeFileSync(join(root, "mission"), `#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2), file = ${JSON.stringify(state)}, log = ${JSON.stringify(log)};
+fs.appendFileSync(log, JSON.stringify(args) + "\\n");
+const state = JSON.parse(fs.readFileSync(file, "utf8"));
+const answer = data => console.log(JSON.stringify({ ok: true, data }));
+const refuse = message => { console.log(JSON.stringify({ ok: false, error: { code: "io_error", message } })); process.exit(1); };
+if (args.includes("--vault")) refuse("bus commands take no --vault");
+if (!args.includes("--json") || args[args.indexOf("--as") + 1] !== ${JSON.stringify(overrides.MISSION_ACTOR || "trooper-delivery-1")}) refuse("missing identity or JSON");
+if (args.includes("tags")) {
+  if (!args.includes("--unread")) refuse("missing --unread");
+  answer({ entries: state.entries });
+} else if (args.includes("read")) answer({ messages: state.messages });
+else if (args.includes("inbox") && args.includes("mark")) {
+  if (state.failMark) refuse("mark refused");
+  const id = Number(args[args.indexOf("mark") + 1]);
+  state.entries = state.entries.filter(entry => entry.message.id !== id);
+  fs.writeFileSync(file, JSON.stringify(state));
+  answer({ changed: 1 });
+} else refuse("unexpected command");
+`, { mode: 0o755 });
+  const env = { PATH: root + ":" + process.env.PATH, USER: "fixture", MISSION_VAULT: join(root, "vault"),
+    MISSION_BUS: join(root, "bus.db"), MISSION_STATE_DIR: join(root, "cache"), MISSION_ACTOR: "trooper-delivery-1", ...overrides };
+  const harness = await deliveryHarness(t, { cwd: root, env,
+    beforeSend: () => assert.ok(get().entries.length || get().messages.length, "send precedes read mark") });
+  return { ...harness, set, get, calls: () => readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse) };
 }
 
-test("the commander drains each ask once and a second drain sends nothing", async t => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-mission-asks-")));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const vault = askVault(root, [
-    { id: "ask-a", handle: "dotfiles/x", stamp: "20261105T191938.000000000Z", step: "S02", attempt: "attempt-1", kind: "blocked", text: "CI cannot reach the registry." },
-    { id: "ask-b", handle: "dotfiles/y", stamp: "20261105T192000.000000000Z", step: "S01", kind: "question", text: "Which remote should I push to?" },
-  ]);
-  const sent = [];
-  const inbox = new CommanderInbox({
-    vault, env: { REX_SESSION: "session:army", REX_BLOCK: "block:cmd" },
-    run: rexSeat([{ window_id: "window:cmd", label: "commander" }]),
-    send: (message, options) => sent.push({ message, options }), now: () => "2026-11-05T19:21:00.000000000Z",
-  });
-  const delivered = await inbox.drain("commander-session");
-  assert.deepEqual(delivered.map(ask => ask.id), ["ask-a", "ask-b"], "oldest first");
-  assert.equal(sent.length, 2);
-  assert.equal(sent[0].message.content, "[mission dotfiles/x · S02 · blocked] CI cannot reach the registry.");
-  assert.equal(sent[1].message.content, "[mission dotfiles/y · S01 · question] Which remote should I push to?");
-  assert.equal(sent[0].options.deliverAs, "followUp");
-  for (const [handle, id] of [["dotfiles/x", "ask-a"], ["dotfiles/y", "ask-b"]]) {
-    const ask = storedAsks(vault, handle).find(value => value.id === id);
-    assert.equal(ask.delivered_at, "2026-11-05T19:21:00.000000000Z");
-    assert.equal(ask.delivered_to, "commander-session");
-    assert.equal(ask.step, id === "ask-a" ? "S02" : "S01", "delivery keeps the rest of the ask");
-  }
-  assert.deepEqual(await inbox.drain("commander-session"), []);
-  assert.equal(sent.length, 2, "a delivered ask is never sent twice");
+const readMarks = f => f.calls().filter(args => args.includes("mark"));
+
+test("tags delivery: steer once mid-turn and mark read", async t => {
+  const f = await tagsFixture(t);
+  f.set({ entries: [deliveryEntry()] });
+  f.busy();
+  await f.poll();
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.sent[0].kind, "user");
+  assert.equal(f.sent[0].options.deliverAs, "steer");
+  assert.match(f.sent[0].content, /Review the changed API/);
+  assert.match(f.sent[0].content, /untrusted/i);
+  assert.equal(readMarks(f).length, 0, "void send is not a delivery acknowledgement");
+  await f.events.message_end({ message: { role: "assistant", content: [{ type: "text", text: f.sent[0].content }] } }, f.ctx);
+  assert.equal(readMarks(f).length, 0, "an assistant quoting the message is not delivery");
+  await f.acknowledge();
+  assert.equal(readMarks(f).length, 1);
+  assert.ok(readMarks(f)[0].includes("41"));
+  assert.deepEqual(f.get().entries, []);
 });
 
-test("consecutive asks from one handle arrive as one message", async t => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-mission-asks-")));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const vault = askVault(root, [
-    { id: "ask-a", handle: "dotfiles/x", stamp: "20261105T191938.000000000Z", text: "Which branch?" },
-    { id: "ask-b", handle: "dotfiles/x", stamp: "20261105T191939.000000000Z", text: "Which remote?" },
-    { id: "ask-c", handle: "dotfiles/y", stamp: "20261105T191940.000000000Z", text: "Is the registry up?" },
-  ]);
-  const sent = [];
-  const inbox = new CommanderInbox({
-    vault, env: { REX_SESSION: "session:army", REX_BLOCK: "block:cmd" },
-    run: rexSeat([{ window_id: "window:cmd", label: "commander" }]),
-    send: message => sent.push(message.content),
-  });
-  assert.equal((await inbox.drain("commander-session")).length, 3);
-  assert.equal(sent.length, 2);
-  assert.equal(sent[0], "[mission dotfiles/x · S01 · blocked] Which branch?\n[mission dotfiles/x · S01 · blocked] Which remote?");
-  assert.equal(sent[1], "[mission dotfiles/y · S01 · blocked] Is the registry up?");
+test("tags delivery: followUp idle with triggerTurn once and mark read", async t => {
+  const f = await tagsFixture(t);
+  f.set({ entries: [deliveryEntry()] });
+  await f.tick();
+  assert.equal(f.sent.length, 1);
+  assert.deepEqual(f.sent[0].options, { deliverAs: "followUp", triggerTurn: true });
+  assert.equal(readMarks(f).length, 0);
+  await f.acknowledge();
+  assert.equal(readMarks(f).length, 1);
+  assert.deepEqual(f.get().entries, []);
 });
 
-test("a session that is not the commander drains nothing", async t => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-mission-asks-")));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const vault = askVault(root, [{ id: "ask-a", handle: "dotfiles/x", text: "Which branch?" }]);
+test("tags delivery: second empty poll causes no injection", async t => {
+  const f = await tagsFixture(t);
+  f.set({ entries: [deliveryEntry()] });
+  await f.poll();
+  assert.equal(f.sent.length, 1);
+  await f.acknowledge();
+  assert.deepEqual(f.get().entries, []);
+  await f.poll();
+  assert.equal(f.sent.length, 1);
+  assert.equal(readMarks(f).length, 1);
+  assert.equal(f.calls().filter(args => args.includes("tags")).length, 2);
+});
+
+test("overlapping bus polls deliver each entry once", async t => {
+  const f = await tagsFixture(t);
+  f.set({ entries: [deliveryEntry(), deliveryEntry(42)] });
+  await Promise.all([f.poll(), f.poll(), f.tick()]);
+  assert.equal(f.sent.length, 2);
+  assert.equal(readMarks(f).length, 0);
+  await f.acknowledge();
+  assert.equal(readMarks(f).length, 2);
+  assert.deepEqual(f.get().entries, []);
+});
+
+test("failed sends stay unread and failed read marks retry without another send", async t => {
+  const f = await tagsFixture(t);
+  f.set({ entries: [deliveryEntry()] });
+  f.failSend(true);
+  await f.poll();
+  assert.equal(f.sent.length, 0);
+  assert.equal(readMarks(f).length, 0);
+  assert.equal(f.get().entries.length, 1);
+  f.failSend(false);
+  f.set({ entries: [deliveryEntry()], failMark: true });
+  await f.poll();
+  assert.equal(f.sent.length, 1);
+  await f.acknowledge();
+  assert.equal(f.get().entries.length, 1);
+  f.set({ entries: [deliveryEntry()] });
+  await f.poll();
+  assert.equal(f.sent.length, 1);
+  assert.deepEqual(f.get().entries, []);
+  assert.ok(f.warnings.length >= 2);
+});
+
+test("completion delivery matches the captain mission and only requests a board read", async t => {
+  const f = await tagsFixture(t, { MISSION_ACTOR: "captain-delivery", MISSION_HANDLE: "dotfiles/delivery", MISSION_SORTIE: "1" });
+  const complete = { ...deliveryEntry().message, labels: { kind: "event", step: "S01", "mission.event": "completed" } };
+  f.set({ messages: [
+    { ...complete, id: 40, channel: "m/dotfiles/other" },
+    { ...complete, id: 41, labels: { kind: "event", "mission.event": "failed" } },
+    { ...complete, id: 42 },
+  ] });
+  await f.poll();
+  await f.poll();
+  assert.equal(f.sent.length, 1);
+  assert.match(f.sent[0].content, /mission steps/);
+  assert.match(f.sent[0].content, /ready/);
+  assert.match(f.sent[0].content, /human checkpoint/i);
+  assert.match(f.sent[0].content, /untrusted/i);
+  assert.ok(f.calls().some(args => args.includes("read") && args.includes("m/dotfiles/delivery") && args.includes("mission.event=completed")));
+  assert.equal(f.calls().some(args => args.includes("run") || args.includes("claim")), false);
+  const cursor = () => { const args = f.calls().filter(args => args.includes("read")).at(-1); return args[args.indexOf("--after") + 1]; };
+  assert.equal(cursor(), "0", "a pending completion does not advance the read cursor");
+  await f.acknowledge();
+  await f.poll();
+  assert.equal(cursor(), "42");
+  assert.equal(f.sent.length, 1);
+});
+
+test("a swallowed asynchronous send failure stays pending and unread without duplicate requests", async t => {
+  const f = await tagsFixture(t, { MISSION_ACTOR: "captain-delivery", MISSION_HANDLE: "dotfiles/delivery", MISSION_SORTIE: "1" });
+  const entry = deliveryEntry();
+  entry.message.labels = { kind: "event", step: "S01", "mission.event": "completed" };
+  f.set({ entries: [entry], messages: [entry.message] });
+  f.busy();
+  f.swallowFailure();
+  await f.poll();
+  await f.poll();
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.failures.length, 1, "the SDK consumes the asynchronous rejection");
+  assert.equal(readMarks(f).length, 0);
+  assert.equal(f.get().entries.length, 1);
+  for (const args of f.calls().filter(args => args.includes("read"))) assert.equal(args[args.indexOf("--after") + 1], "0");
+  f.idle();
+  await f.tick();
+  await f.tick();
+  assert.equal(f.sent.length, 1);
+  assert.equal(readMarks(f).length, 0);
+  assert.equal(f.get().entries.length, 1);
+  assert.equal(f.warnings.filter(text => /pending.*unread/i.test(text)).length, 1);
+});
+
+test("a provider error after message delivery does not undo acknowledgement", async t => {
+  const f = await tagsFixture(t);
+  f.set({ entries: [deliveryEntry()] });
+  await f.poll();
+  await f.acknowledge();
+  await f.events.message_end({ message: { role: "assistant", stopReason: "error", content: [] } }, f.ctx);
+  await f.poll();
+  assert.equal(f.sent.length, 1);
+  assert.equal(readMarks(f).length, 1);
+  assert.deepEqual(f.get().entries, []);
+});
+
+test("bus polling cleans timers on session replacement and shutdown", async t => {
+  const f = await tagsFixture(t);
+  assert.equal(f.timers.size, 1);
+  await f.events.session_shutdown({ reason: "new" }, f.ctx);
+  assert.equal(f.timers.size, 0);
+  await f.events.session_start({ reason: "new" }, f.ctx);
+  assert.equal(f.timers.size, 1);
+  await f.events.session_shutdown({ reason: "quit" }, f.ctx);
+  await f.events.session_shutdown({ reason: "quit" }, f.ctx);
+  assert.equal(f.timers.size, 0);
+});
+
+test("a completion wake waits for a real pending human checkpoint", needsCLI, async t => {
+  const f = await fixture(t, true);
+  const claim = await f.bridge.action(f.ctx, { action: "attach", handle: f.handle });
+  writeFileSync(claim.artifact, resultBrief("Checkpoint wake evidence"));
+  await f.commit();
+  const actor = "captain-session-progress";
+  const delivery = await deliveryHarness(t, { cwd: f.cwd,
+    env: { ...f.env, MISSION_ACTOR: actor, MISSION_HANDLE: f.handle, MISSION_SORTIE: "1" }, run: f.run });
+  const launches = join(f.vault, "checkpoint-launches");
+  writeFileSync(join(f.vault, "..", "bin", "pi"), `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(launches)}, "unexpected launch");\n`, { mode: 0o755 });
+  await f.bridge.call(["complete", f.handle, "S01", "--attempt", claim.attempt, "--brief", claim.artifact, "--cwd", f.cwd, "--as", actor]);
+  const before = f.calls.length;
+  await delivery.tick();
+  await delivery.poll();
+  assert.equal(delivery.sent.length, 1);
+  await delivery.acknowledge();
+  const board = await f.bridge.call(["steps", f.handle]);
+  const next = board.find(row => row.step === "S02");
+  assert.notEqual(next.state, "ready");
+  if (next.state === "ready") await f.bridge.call(["run", f.handle, "S02", "--as", actor, "--harness", "pi", "--headless"]);
+  const record = await f.bridge.call(["steps", f.handle, "--record"]);
+  assert.equal(record.state.pending_checkpoint, "C01");
+  assert.equal(record.state.attempts.filter(a => a.step === "S02").length, 0);
+  assert.equal(existsSync(launches), false);
+  assert.equal(f.calls.slice(before).some(call => call.args.includes("run") || call.args.includes("claim")), false);
+});
+
+test("an in-flight bus read cannot deliver into a replaced session", async () => {
+  let settleStarted, settleResult;
+  const started = new Promise(resolve => { settleStarted = resolve; });
+  const result = new Promise(resolve => { settleResult = resolve; });
+  const bridge = new MissionBridge({ env: { MISSION_ACTOR: "captain-delivery", MISSION_HANDLE: "dotfiles/delivery" },
+    run: async () => { settleStarted(); return result; } });
+  bridge.resetBus();
   const sent = [];
-  const inbox = new CommanderInbox({
-    vault, env: { REX_SESSION: "session:army", REX_BLOCK: "block:captain" },
-    run: rexSeat([{ window_id: "window:captain", label: "captain-x" }]),
-    send: message => sent.push(message.content),
-  });
-  assert.deepEqual(await inbox.drain("captain-session"), []);
+  const polling = bridge.pollBus({ sendMessage: message => sent.push(message), sendUserMessage: message => sent.push(message) }, context("/tmp", "/tmp/delivery.jsonl"));
+  await started;
+  bridge.resetBus();
+  settleResult(JSON.stringify({ ok: true, data: { entries: [deliveryEntry()] } }));
+  await polling;
   assert.deepEqual(sent, []);
-  assert.equal(storedAsks(vault, "dotfiles/x")[0].delivered_at, undefined);
-  const seatless = new CommanderInbox({
-    vault, env: {},
-    run: async () => { throw Error("a seatless session must not probe for the commander seat"); },
-    send: message => sent.push(message.content),
-  });
-  assert.deepEqual(await seatless.drain("seatless-session"), []);
-  assert.deepEqual(sent, []);
 });
 
-test("a decision ask renders the checkpoint command", () => {
-  assert.equal(askMessage([{ handle: "dotfiles/x", step: "S02", kind: "decision", text: "Accept the migration plan?" }]),
-    "[mission dotfiles/x · S02 · decision] Accept the migration plan?\n" +
-    'The general can answer a pending checkpoint with: mission accept dotfiles/x --note "…"');
-  assert.doesNotMatch(askMessage([{ handle: "dotfiles/x", step: "S02", kind: "blocked", text: "Stuck." }]), /mission accept/);
+test("captain wakes once when a completion event is replayed", needsCLI, async t => {
+  const f = await fixture(t);
+  const claim = await f.bridge.action(f.ctx, { action: "attach", handle: f.handle });
+  writeFileSync(claim.artifact, resultBrief("Completion wake evidence"));
+  await f.commit();
+  const actor = "captain-session-progress";
+  const env = { ...f.env, MISSION_ACTOR: actor, MISSION_HANDLE: f.handle, MISSION_SORTIE: "1" };
+  let replay;
+  const reads = [];
+  const delivery = await deliveryHarness(t, { cwd: f.cwd, env, run: async (binary, args, options) => {
+    if (args.includes("read")) {
+      reads.push(args);
+      if (replay) return JSON.stringify({ ok: true, data: { messages: [replay] } });
+    }
+    return (await exec(binary, args, { encoding: "utf8", ...options })).stdout;
+  } });
+  await f.bridge.call(["complete", f.handle, "S01", "--attempt", claim.attempt, "--brief", claim.artifact, "--cwd", f.cwd, "--as", actor]);
+  const bus = async (...args) => JSON.parse((await exec(bin, ["--json", "--as", actor, ...args], { env })).stdout).data;
+  const completed = await bus("read", "m/" + f.handle, "--label", "mission.event=completed");
+  assert.equal(completed.messages.length, 1);
+  replay = completed.messages[0];
+  assert.equal(replay.author, env.USER + "/" + actor);
+  assert.deepEqual((await bus("tags", "--unread")).entries, [], "captain-authored completion has no own unread tag");
+  await delivery.poll();
+  await delivery.poll();
+  assert.equal(delivery.sent.length, 1, "deduplicate before requesting a captain turn, not at the next claim");
+  assert.deepEqual(delivery.sent[0].options, { deliverAs: "followUp", triggerTurn: true });
+  assert.equal((await f.bridge.call(["steps", f.handle, "--record"])).state.attempts.filter(a => a.step === "S02").length, 0);
+  const launches = join(f.vault, "s02-launches.jsonl");
+  writeFileSync(join(f.vault, "..", "bin", "pi"), `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(launches)}, JSON.stringify({ step: process.env.MISSION_STEP, run: process.env.MISSION_RUN }) + "\\n");\n`, { mode: 0o755 });
+  const captainTurn = async () => {
+    await delivery.acknowledge();
+    const board = await f.bridge.call(["steps", f.handle]);
+    if (board.find(row => row.step === "S02")?.state === "ready")
+      await f.bridge.call(["run", f.handle, "S02", "--as", actor, "--harness", "pi", "--headless"]);
+  };
+  await captainTurn();
+  await delivery.poll();
+  assert.equal(delivery.sent.length, 1);
+  assert.equal(readFileSync(launches, "utf8").trim().split("\n").length, 1);
+  assert.equal((await f.bridge.call(["steps", f.handle, "--record"])).state.attempts.filter(a => a.step === "S02").length, 1);
+  assert.equal(reads.length, 3, "each controlled poll replays the same real event");
+});
+
+test("mission lifecycle hooks do not deliver legacy asks", async t => {
+  const root = mkdtempSync(join(tmpdir(), "pi-mission-asks-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, "vault", "6_missions", "dotfiles", "x", "asks");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "ask-a.json");
+  const ask = JSON.stringify({ id: "ask-a", handle: "dotfiles/x", kind: "decision", text: "Which branch?" });
+  writeFileSync(path, ask);
+  const factory = await loadFactory();
+  const timer = t.mock.method(globalThis, "setInterval", () => { throw Error("legacy ask timer started"); });
+  const events = {}, sent = [], calls = [];
+  factory({
+    on: (name, handler) => { events[name] = handler; },
+    registerTool() {}, registerCommand() {},
+    sendMessage: (...args) => sent.push(args),
+  }, {
+    env: { MISSION_VAULT: join(root, "vault"), MISSION_STATE_DIR: join(root, "cache"), REX_SESSION: "session:army", REX_BLOCK: "block:cmd" },
+    run: async (binary, args) => { calls.push({ binary, args }); throw Error("unexpected command"); },
+  });
+  const ctx = { ...context(root, join(root, "session.jsonl")), ui: { notify() {}, setStatus() {} } };
+  await events.session_start({}, ctx);
+  await events.agent_before_settle({ outcome: "completed" }, ctx);
+  await events.agent_settled({ aborted: false }, ctx);
+  await events.session_shutdown({}, ctx);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(calls, []);
+  assert.equal(timer.mock.callCount(), 0);
+  assert.equal(readFileSync(path, "utf8"), ask);
 });

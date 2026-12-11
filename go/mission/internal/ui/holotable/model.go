@@ -97,7 +97,7 @@ func (v view) Location() string {
 	case entryTasks:
 		return "tasks"
 	case entryThreads:
-		return "threads"
+		return "tags"
 	case entryFollowThread:
 		return "thread " + v.path
 	case entryChannel:
@@ -542,26 +542,19 @@ func (m *Model) loadSidebar() tea.Cmd {
 		}
 		inbox, err := s.Inbox(ctx, bus.InboxQuery{Actor: actor, UnreadOnly: true})
 		out := sidebarMsg{seq: seq, channels: channels, unread: len(inbox), counts: counts, follows: follows, err: err}
+		if err != nil {
+			return out
+		}
+		tags, err := s.Inbox(ctx, bus.InboxQuery{Actor: actor, UnreadOnly: true, Tags: true})
+		out.err = err
 		roots := map[int64]bool{}
-		for _, en := range inbox {
-			if threadReply(en) {
-				out.threadIDs = append(out.threadIDs, en.Message.ID)
-				if followedReply(en, follows) {
-					roots[en.Message.Re] = true
-				}
-			}
+		for _, en := range tags {
+			out.threadIDs = append(out.threadIDs, en.Message.ID)
+			roots[threadRoot(en.Message)] = true
 		}
 		out.threads = len(roots)
 		return out
 	}
-}
-
-// threadReply reports whether an inbox entry is a reply in a thread the
-// Threads entry covers: reason thread, or a mention, which the bus records
-// as the stronger reason for a reply that both mentions the actor and falls
-// in a followed thread.
-func threadReply(en bus.InboxEntry) bool {
-	return en.Message.Re != 0 && (en.Reason == bus.ReasonThread || en.Reason == bus.ReasonMention)
 }
 
 // rootCount is one channel's cached root-unread count: valid while the read
@@ -690,6 +683,9 @@ func (m *Model) loadItems(refresh bool) tea.Cmd {
 	ctx, s, actor, v, seq := m.ctx, m.store, m.actor, m.view, m.seq
 	unread, reason := m.inboxUnread, m.inboxReason
 	rf, portReason := msgReadFilter(m.msgChips)
+	if portReason == "" {
+		portReason = reason
+	}
 	return func() tea.Msg {
 		msg := fetchFiltered(ctx, s, actor, v, portReason)
 		if msg.err == nil {
@@ -1219,7 +1215,7 @@ func (m *Model) rebuildSide() tea.Cmd {
 		cursor = m.side[m.sideCur]
 	}
 	m.side = []sideRow{{kind: entryInbox, label: "Inbox", unread: int64(m.inbox)},
-		{kind: entryThreads, label: "Threads", unread: int64(m.threadsUnread)},
+		{kind: entryThreads, label: "Tags", unread: int64(m.threadsUnread)},
 		{kind: entryTasks, label: "Tasks", count: m.openTaskCount()}}
 	for _, sec := range buildSections(m.channels) {
 		folded := m.folded[sec.Key]
@@ -1424,8 +1420,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case actTabNext:
 		m.setTab(m.taskTab + 1)
 	case actTabN:
-		if m.view.kind == entryInbox && msg.Code >= '1' && msg.Code <= '4' {
-			m.inboxReason = []string{"", bus.ReasonMention, bus.ReasonThread, bus.ReasonChannel}[msg.Code-'1']
+		if m.view.kind == entryInbox && msg.Code >= '1' && int(msg.Code-'1') < len(inboxReasons) {
+			m.inboxReason = inboxReasons[msg.Code-'1']
 			return m.loadItems(false)
 		}
 		m.setTab(int(msg.Code - '1'))

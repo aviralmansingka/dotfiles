@@ -541,7 +541,7 @@ func TestThreadGroupingAndThreadPane(t *testing.T) {
 
 	// enter on a reply (here in the Inbox) opens its thread with it selected.
 	selectSide(t, m, "Inbox")
-	press(m, "enter", "G")
+	press(m, "enter", "3", "G")
 	for m.items[m.mainCur].msg.Re == 0 && m.mainCur > 0 {
 		press(m, "k")
 	}

@@ -163,6 +163,7 @@ func (s *Store) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, err
 	if err := bus.ValidLabels(in.Labels, in.Reserved); err != nil {
 		return bus.PostResult{}, err
 	}
+	reason := in.Labels["mission.reason"]
 	mentions := make(map[string]bool, len(in.Mentions))
 	for _, actor := range in.Mentions {
 		if err := bus.ValidActor(actor); err != nil {
@@ -266,6 +267,18 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, channel, nullID(root), nullID(in.ReplyTo), in.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO follows(actor, thread, created_at) VALUES (?, ?, ?)
 ON CONFLICT DO NOTHING`, in.Author, thread, at); err != nil {
 			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO follows(actor, thread, created_at)
+SELECT actor, ?, ? FROM mentions WHERE message = ?
+ON CONFLICT DO NOTHING`, thread, at, id); err != nil {
+			return err
+		}
+		if reason != "" {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO inbox(actor, message, reason)
+SELECT actor, message, ? FROM mentions WHERE message = ? AND actor <> ?
+ON CONFLICT DO NOTHING`, reason, id, in.Author); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO inbox(actor, message, reason)
 SELECT actor, message, 'mention' FROM mentions WHERE message = ? AND actor <> ?
@@ -535,6 +548,12 @@ func (s *Store) Inbox(ctx context.Context, q bus.InboxQuery) ([]bus.InboxEntry, 
 	}
 	query := `SELECT message, reason, read_at FROM inbox WHERE actor = ?`
 	args := []any{q.Actor}
+	if q.Tags {
+		query += ` AND EXISTS (SELECT 1 FROM follows f JOIN messages m ON m.id = inbox.message
+WHERE f.actor = inbox.actor AND f.thread = COALESCE(m.re, m.id))`
+	} else if !strings.Contains(q.Actor, "/") && q.Reason != bus.ReasonThread {
+		query += ` AND reason IN ('decision', 'failure', 'checkpoint')`
+	}
 	if q.UnreadOnly {
 		query += ` AND read_at IS NULL`
 	}

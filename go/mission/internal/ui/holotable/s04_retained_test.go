@@ -17,12 +17,12 @@ func TestS04ReadOnDrawRefreshesRetainedView(t *testing.T) {
 			otherRoot := post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "second root"})
 			otherReply := post(t, s, bus.PostInput{Re: otherRoot.ID, Author: "other", Text: "second reply"})
 			m := open(t, s, "aviral", 160, 45)
-			press(m, "gi")
+			press(m, "gi", "3")
 			if name == "unread inbox" {
 				press(m, "U")
 			} else if name == "threads" {
 				press(m, "ctrl+h")
-				selectSide(t, m, "Threads")
+				selectSide(t, m, "Tags")
 				press(m, "enter")
 			}
 			loc, selected := m.view, m.items[m.mainCur].msg.ID
@@ -64,7 +64,7 @@ func TestS04ReadOnDrawUpdatesRetainedUnseenCount(t *testing.T) {
 	}
 	m := open(t, s, "aviral", 120, 24)
 	press(m, "ctrl+h")
-	selectSide(t, m, "Threads")
+	selectSide(t, m, "Tags")
 	press(m, "enter", "t")
 	entries, err := s.Inbox(context.Background(), bus.InboxQuery{Actor: "aviral", UnreadOnly: true, Reason: bus.ReasonThread})
 	if err != nil {
@@ -88,7 +88,7 @@ func TestS04UnfollowRefreshesRetainedThreadsMembership(t *testing.T) {
 	}
 	m := open(t, s, "aviral", 120, 35)
 	press(m, "ctrl+h")
-	selectSide(t, m, "Threads")
+	selectSide(t, m, "Tags")
 	press(m, "enter")
 	if len(m.items) != 1 || m.items[0].msg.ID != root.ID {
 		t.Fatal("setup: followed mention thread missing")
@@ -96,6 +96,9 @@ func TestS04UnfollowRefreshesRetainedThreadsMembership(t *testing.T) {
 	press(m, "f")
 	if m.view.kind != entryThreads || len(m.items) != 0 || m.mainCur != 0 || m.threadsUnread != 0 || m.threadOpen {
 		t.Fatalf("unfollow retained an ineligible thread or changed view: %s, items %+v", m.Location(), m.items)
+	}
+	if err := s.Follow(context.Background(), "aviral", bus.FollowTarget{Thread: root.ID}); err != nil {
+		t.Fatal(err)
 	}
 	if inboxEntry(t, s, mention.ID).ReadAt != nil {
 		t.Fatal("unfollow must not mark the mention read")

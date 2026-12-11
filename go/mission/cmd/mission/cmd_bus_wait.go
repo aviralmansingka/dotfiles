@@ -213,6 +213,9 @@ func waitError(parent, waitCtx context.Context, err error, timedOut string) erro
 
 func runInbox(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
 	out["next"] = base + " inbox --unread"
+	if a.At(0) == "tags" && len(a.Pos) != 1 {
+		return mission.Problem("usage", "tags takes no arguments")
+	}
 	switch a.At(1) {
 	case "mark":
 		return inboxMark(ctx, s, a, actor, base, out)
@@ -247,7 +250,7 @@ func runInbox(ctx context.Context, s bus.Store, a platform.Args, actor, base str
 	default:
 		return mission.Problem("usage", "unknown inbox command %q; use mark, follow, unfollow, or follows", a.At(1))
 	}
-	q := bus.InboxQuery{Actor: actor, UnreadOnly: a.Has("unread"), Reason: a.Get("reason")}
+	q := bus.InboxQuery{Actor: actor, UnreadOnly: a.Has("unread") || a.At(0) == "tags", Tags: a.At(0) == "tags", Reason: a.Get("reason")}
 	if _, has := a.Flags["reason"]; has {
 		if err := bus.ValidReason(q.Reason); err != nil {
 			return err
@@ -275,8 +278,8 @@ func runInbox(ctx context.Context, s bus.Store, a platform.Args, actor, base str
 		}
 	}
 	next := func(after int64) string {
-		n := base + " inbox"
-		if q.UnreadOnly {
+		n := base + " " + a.At(0)
+		if q.UnreadOnly && !q.Tags {
 			n += " --unread"
 		}
 		for _, flag := range []string{"reason", "wait", "limit"} {

@@ -23,7 +23,7 @@ import (
 
 const holotableHelp = `Holotable, the chat TUI over the same bus store:
   mission holotable [--as PROFILE] [--demo]   (alias: mission holo)
-      Slack-style: a sidebar of Inbox, Threads, Tasks, a Channels
+      Slack-style: a sidebar of Inbox, Tags, Tasks, a Channels
       section and one section per repo (m/<repo>/<slug> shows as
       # <slug>) with unread badges; messages grouped by author with day
       and New dividers; thread summaries under roots; a thread flyout.
@@ -41,14 +41,15 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       with enter, ] or [, or move focus into it; moving the sidebar
       cursor only previews and closes the thread flyout. G reads every
       root; badges count unread roots (n+ when a channel has too many to
-      count). Replies are unread in Threads (followed threads with new
-      replies, mentions included) and as "N new" on their thread until
-      the thread pane draws them.
-      Inbox (gi) shows unread entries first, with reason badges. U toggles
-      unread-only; 1/2/3/4 filter all/mention/thread/channel. enter opens the
-      entry in its channel and thread; m marks one read, u marks it unread,
-      M marks all inbox entries through its message id (across filters).
-      Threads lists one root per thread with unseen replies and its count.
+      count). Tags shows unread followed roots and replies, including tagged
+      roots, until the thread pane draws them.
+      Inbox (gi) shows unread entries first, with reason badges; human inboxes
+      show decisions, failures and checkpoints. U toggles unread-only;
+      1–7 filter all/mention/thread/channel/decision/failure/checkpoint.
+      enter opens the entry in its channel and thread; m marks one read,
+      u marks it unread, M marks all inbox entries through its message id
+      (across filters). Tags lists one root per followed thread with unread
+      messages and its count.
       Outside tasks, f toggles follow: the sidebar selects a channel;
       the main or thread pane selects a thread. Stars show follows in the
       sidebar, including followed threads that have no unread replies.
@@ -162,7 +163,7 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 		go tasks.Run(ctx, every)
 		opts = append(opts, holotable.WithTasks(tasks))
 	}
-	if err := holotable.Run(ctx, s, actor, opts...); err != nil {
+	if err := holotable.Run(ctx, decisionBus{Store: s, Args: a}, actor, opts...); err != nil {
 		if signalled() || errors.Is(err, tea.ErrInterrupted) || errors.Is(err, tea.ErrProgramKilled) {
 			return 1
 		}

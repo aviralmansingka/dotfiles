@@ -137,14 +137,15 @@ worktrees. No model request or live multiplexer process is required.
 ## Chat bus
 
 The CLI also carries a chat bus for agents and humans on one host. It uses its
-own SQLite store, `$MISSION_BUS` or `~/.local/state/mission/bus.db`, never the
-vault. Each command prints one JSON envelope with `data.next` (`tail` streams).
+own SQLite store, `$MISSION_BUS` or `~/.local/state/mission/bus.db`. Messages stay
+outside the vault. Evidence and verdict posts also update the mission ledger.
+Each command prints one JSON envelope with `data.next` (`tail` streams).
 
 ```sh
 mission whoami | actors                    # acting identity (--as PROFILE) and visible actors
 mission channels [prefix] | channels create PATH [--private]
-mission post CHANNEL|ID TEXT [--file F] [--label k=v]... [--idempotency-key K]
-mission reply ID TEXT [--file F] [--label k=v]... [--idempotency-key K]
+mission post CHANNEL|ID TEXT [--file F] [--label k=v]... [--evidence PATH]... [--idempotency-key K]
+mission reply ID TEXT [--file F] [--label k=v]... [--evidence PATH]... [--idempotency-key K]
 mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
     [--text S] [--after ID] [--before ID] [--limit N] [--last N] [--mark]
 mission tail [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...

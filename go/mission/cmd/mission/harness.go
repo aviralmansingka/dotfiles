@@ -20,6 +20,7 @@ type harness struct {
 	ResumeHeadless []string
 	Model          []string
 	Transcript     string
+	DecisionReply  string
 }
 
 var harnesses = []harness{
@@ -40,6 +41,7 @@ var harnesses = []harness{
 		ResumeHeadless: []string{"pi", "-p", "--session", "{session}", "{message}"},
 		Model:          []string{"--model", "{model}"},
 		Transcript:     "{session}",
+		DecisionReply:  "After you ask for a decision, keep working on anything unblocked. The reply arrives in this Pi session automatically. Do not poll or wait for the reply.",
 	},
 }
 

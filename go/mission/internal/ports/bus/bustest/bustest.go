@@ -207,6 +207,12 @@ func labels(t *testing.T, f Factory) {
 	if r.Labels["mission.step"] != "S01" {
 		t.Fatalf("reserved label = %+v", r.Labels)
 	}
+	if _, err := s.Post(ctx, bus.PostInput{Channel: "c", Author: "ana", Text: "invalid reason", Labels: map[string]string{"mission.reason": "urgent"}, Reserved: true}); !errors.Is(err, bus.ErrInvalid) {
+		t.Fatalf("unknown reserved reason: %v", err)
+	}
+	for _, reason := range []string{bus.ReasonDecision, bus.ReasonFailure, bus.ReasonCheckpoint} {
+		post(t, s, bus.PostInput{Channel: "c", Author: "ana", Text: reason, Labels: map[string]string{"mission.reason": reason}, Reserved: true})
+	}
 }
 
 func idempotency(t *testing.T, f Factory) {
@@ -288,15 +294,15 @@ func mentionResolution(t *testing.T, f Factory) {
 func inbox(t *testing.T, f Factory) {
 	s, _ := f(t)
 	ctx := context.Background()
-	noErr(t, s.Follow(ctx, "cy", bus.FollowTarget{Channel: "ops"}))
-	noErr(t, s.Follow(ctx, "cy", bus.FollowTarget{Channel: "ops"}))
+	noErr(t, s.Follow(ctx, "cy/pi", bus.FollowTarget{Channel: "ops"}))
+	noErr(t, s.Follow(ctx, "cy/pi", bus.FollowTarget{Channel: "ops"}))
 	noErr(t, s.Follow(ctx, "bo/pi", bus.FollowTarget{Channel: "other"}))
-	noErr(t, s.Follow(ctx, "dee", bus.FollowTarget{Channel: "other"}))
-	root := post(t, s, bus.PostInput{Channel: "ops", Author: "ana", Text: "deploy?", Mentions: []string{"dee", "bo/pi"}})
-	if fmt.Sprint(root.Mentions) != "[bo/pi dee]" {
+	noErr(t, s.Follow(ctx, "dee/pi", bus.FollowTarget{Channel: "other"}))
+	root := post(t, s, bus.PostInput{Channel: "ops", Author: "ana/pi", Text: "deploy?", Mentions: []string{"dee/pi", "bo/pi"}})
+	if fmt.Sprint(root.Mentions) != "[bo/pi dee/pi]" {
 		t.Fatalf("mentions = %v", root.Mentions)
 	}
-	reply := post(t, s, bus.PostInput{Re: root.ID, Author: "bo/pi", Text: "on it", Mentions: []string{"ana", "bo/pi"}})
+	reply := post(t, s, bus.PostInput{Re: root.ID, Author: "bo/pi", Text: "on it", Mentions: []string{"ana/pi", "bo/pi"}})
 	check := func(actor string, want map[int64]string) {
 		t.Helper()
 		got := map[int64]string{}
@@ -310,51 +316,51 @@ func inbox(t *testing.T, f Factory) {
 			t.Fatalf("inbox(%s) = %v, want %v", actor, got, want)
 		}
 	}
-	check("ana", map[int64]string{reply.ID: bus.ReasonMention})
+	check("ana/pi", map[int64]string{reply.ID: bus.ReasonMention})
 	check("bo/pi", map[int64]string{root.ID: bus.ReasonMention})
-	check("dee", map[int64]string{root.ID: bus.ReasonMention})
-	check("cy", map[int64]string{root.ID: bus.ReasonChannel, reply.ID: bus.ReasonChannel})
+	check("dee/pi", map[int64]string{root.ID: bus.ReasonMention, reply.ID: bus.ReasonThread})
+	check("cy/pi", map[int64]string{root.ID: bus.ReasonChannel, reply.ID: bus.ReasonChannel})
 
-	noErr(t, s.Follow(ctx, "dee", bus.FollowTarget{Thread: reply.ID}))
-	r2 := post(t, s, bus.PostInput{Re: root.ID, ReplyTo: reply.ID, Author: "ana", Text: "thanks"})
-	check("dee", map[int64]string{root.ID: bus.ReasonMention, r2.ID: bus.ReasonThread})
+	noErr(t, s.Follow(ctx, "dee/pi", bus.FollowTarget{Thread: reply.ID}))
+	r2 := post(t, s, bus.PostInput{Re: root.ID, ReplyTo: reply.ID, Author: "ana/pi", Text: "thanks"})
+	check("dee/pi", map[int64]string{root.ID: bus.ReasonMention, reply.ID: bus.ReasonThread, r2.ID: bus.ReasonThread})
 	check("bo/pi", map[int64]string{root.ID: bus.ReasonMention, r2.ID: bus.ReasonThread})
-	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "dee", Reason: bus.ReasonThread})).get(t); len(got) != 1 || got[0].Message.ID != r2.ID {
-		t.Fatalf("inbox(dee, thread) = %+v", got)
+	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "dee/pi", Reason: bus.ReasonThread})).get(t); len(got) != 2 || got[1].Message.ID != r2.ID {
+		t.Fatalf("inbox(dee/pi, thread) = %+v", got)
 	}
-	if _, err := s.Inbox(ctx, bus.InboxQuery{Actor: "dee", Reason: "dm"}); !errors.Is(err, bus.ErrInvalid) {
+	if _, err := s.Inbox(ctx, bus.InboxQuery{Actor: "dee/pi", Reason: "dm"}); !errors.Is(err, bus.ErrInvalid) {
 		t.Fatalf("unknown reason: %v", err)
 	}
 
-	if n := ok(s.MarkRead(ctx, "cy", []int64{reply.ID})).get(t); n != 1 {
+	if n := ok(s.MarkRead(ctx, "cy/pi", []int64{reply.ID})).get(t); n != 1 {
 		t.Fatalf("MarkRead one = %d", n)
 	}
-	all := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "cy"})).get(t)
+	all := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "cy/pi"})).get(t)
 	if len(all) != 3 || all[0].ReadAt != nil || all[1].ReadAt == nil || all[2].ReadAt != nil {
 		t.Fatalf("MarkRead changed more than reply: %+v", all)
 	}
-	if n := ok(s.MarkUnread(ctx, "cy", []int64{reply.ID})).get(t); n != 1 {
+	if n := ok(s.MarkUnread(ctx, "cy/pi", []int64{reply.ID})).get(t); n != 1 {
 		t.Fatalf("MarkUnread = %d", n)
 	}
-	if n := ok(s.MarkUnread(ctx, "cy", []int64{reply.ID})).get(t); n != 0 {
+	if n := ok(s.MarkUnread(ctx, "cy/pi", []int64{reply.ID})).get(t); n != 0 {
 		t.Fatalf("MarkUnread repeated = %d", n)
 	}
-	if n := ok(s.MarkReadThrough(ctx, "cy", reply.ID)).get(t); n != 2 {
+	if n := ok(s.MarkReadThrough(ctx, "cy/pi", reply.ID)).get(t); n != 2 {
 		t.Fatalf("MarkReadThrough = %d", n)
 	}
-	unread := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "cy", UnreadOnly: true})).get(t)
+	unread := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "cy/pi", UnreadOnly: true})).get(t)
 	if len(unread) != 1 || unread[0].Message.ID != r2.ID {
 		t.Fatalf("unread after MarkReadThrough = %+v", unread)
 	}
-	if n := ok(s.MarkReadThrough(ctx, "cy", 0)).get(t); n != 1 {
+	if n := ok(s.MarkReadThrough(ctx, "cy/pi", 0)).get(t); n != 1 {
 		t.Fatalf("MarkReadThrough all = %d", n)
 	}
-	noErr(t, s.Unfollow(ctx, "cy", bus.FollowTarget{Channel: "ops"}))
-	post(t, s, bus.PostInput{Channel: "ops", Author: "ana", Text: "quiet"})
-	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "cy", UnreadOnly: true})).get(t); len(got) != 0 {
+	noErr(t, s.Unfollow(ctx, "cy/pi", bus.FollowTarget{Channel: "ops"}))
+	post(t, s, bus.PostInput{Channel: "ops", Author: "ana/pi", Text: "quiet"})
+	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "cy/pi", UnreadOnly: true})).get(t); len(got) != 0 {
 		t.Fatalf("after unfollow = %+v", got)
 	}
-	if err := s.Follow(ctx, "cy", bus.FollowTarget{Thread: 9999}); !errors.Is(err, bus.ErrNotFound) {
+	if err := s.Follow(ctx, "cy/pi", bus.FollowTarget{Thread: 9999}); !errors.Is(err, bus.ErrNotFound) {
 		t.Fatalf("follow unknown thread: %v", err)
 	}
 }

@@ -16,6 +16,9 @@ func authorize(cmd string, a platform.Args) error {
 	if e != nil {
 		return e
 	}
+	if isBusCommand(cmd) {
+		return nil
+	}
 	action := mission.Action(cmd)
 	switch cmd {
 	case "run", "attach", "workspace", "release", "heartbeat":
@@ -25,6 +28,9 @@ func authorize(cmd string, a platform.Args) error {
 	case "progress", "hook", "reply":
 		action = "post"
 	case "ask":
+		if profile == "commander" {
+			return nil
+		}
 		if !a.Has("list") {
 			action = "post"
 		}

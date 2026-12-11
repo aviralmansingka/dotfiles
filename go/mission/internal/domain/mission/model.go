@@ -116,6 +116,7 @@ type Repo struct {
 	Bindings map[string]string `yaml:"checkouts" json:"checkouts"`
 }
 type StepState struct {
+	ThreadID int64  `yaml:"thread_id,omitempty" json:"thread_id,omitempty"`
 	Status   string `yaml:"status" json:"status"`
 	Attempt  string `yaml:"last_attempt,omitempty" json:"last_attempt,omitempty"`
 	Evidence string `yaml:"evidence,omitempty" json:"evidence,omitempty"`
@@ -143,6 +144,8 @@ type Event struct {
 	Pane        string `yaml:"pane_id,omitempty" json:"pane_id,omitempty"`
 	Workspace   string `yaml:"workspace_id,omitempty" json:"workspace_id,omitempty"`
 	Fingerprint string `yaml:"fingerprint,omitempty" json:"-"`
+	Verdict     string `yaml:"verdict,omitempty" json:"verdict,omitempty"`
+	Actor       string `yaml:"actor,omitempty" json:"actor,omitempty"`
 }
 type Seat struct {
 	Mux     string `yaml:"mux,omitempty" json:"mux,omitempty"`
@@ -183,6 +186,7 @@ type Attempt struct {
 	Briefing      bool           `yaml:"briefing,omitempty" json:"briefing,omitempty"`
 	RetryNote     string         `yaml:"retry_note,omitempty" json:"retry_note,omitempty"`
 	ExitCode      int            `yaml:"exit_code,omitempty" json:"exit_code,omitempty"`
+	Evidence      []Evidence     `yaml:"evidence,omitempty" json:"evidence,omitempty"`
 	Events        []Event        `yaml:"events" json:"events"`
 	Definition    *Step          `yaml:"step_definition,omitempty" json:"step_definition,omitempty"`
 	Verifying     string         `yaml:"verifying,omitempty" json:"verifying,omitempty"`

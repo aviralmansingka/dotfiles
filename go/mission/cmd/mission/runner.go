@@ -355,7 +355,7 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 	if interactive {
 		target = pid
 	}
-	_, e = s.update(handle, func(r *mission.Record) error {
+	started, e := s.update(handle, func(r *mission.Record) error {
 		a, e := runFor(r, id)
 		if e != nil {
 			return e
@@ -365,7 +365,9 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 		return nil
 	})
 	if e == nil {
-		e = s.Beats.Beat(id, time.Now())
+		if err := s.Beats.Beat(id, time.Now()); err != nil {
+			s.ledgerBusLog(started, id, err)
+		}
 	}
 	lost := make(chan error, 1)
 	halted := make(chan struct{})

@@ -143,7 +143,7 @@ func wantStuck(root int64, a mission.Attempt, since time.Time, cause string) wan
 func captainPosts(ms []bus.Message) []bus.Message {
 	out := []bus.Message{}
 	for _, m := range ms {
-		if m.Channel == watchChannel {
+		if m.Channel == watchChannel && (m.IdempotencyKey == watchThreadKey || m.Labels["mission.event"] == "stuck") {
 			out = append(out, m)
 		}
 	}
@@ -202,7 +202,7 @@ func TestWatcherAlertsStale(t *testing.T) {
 	must(t, beats.Beat(a.ID, at))
 	before := lifecycleOf(t, c, s, h)
 	must(t, s.watch(h, 1, at.Add(liveWindow-time.Nanosecond)))
-	assertPosts(t, fake.Messages())
+	assertPosts(t, fake.Messages(), threadPost())
 	must(t, s.watch(h, 1, at.Add(liveWindow)))
 	assertUntouched(t, before, lifecycleOf(t, c, s, h), done)
 	ms := captainPosts(fake.Messages())
@@ -225,7 +225,7 @@ func TestWatcherAlertsQuiet(t *testing.T) {
 			must(t, beats.Beat(a.ID, at.Add(tc.quiet-time.Minute)))
 			before := lifecycleOf(t, c, s, h)
 			must(t, s.watch(h, 1, at.Add(tc.quiet-time.Nanosecond)))
-			assertPosts(t, fake.Messages())
+			assertPosts(t, fake.Messages(), threadPost())
 			must(t, s.watch(h, 1, at.Add(tc.quiet)))
 			assertUntouched(t, before, lifecycleOf(t, c, s, h), done)
 			ms := captainPosts(fake.Messages())
@@ -271,7 +271,7 @@ func TestWatcherHealthy(t *testing.T) {
 	must(t, s.watch(h, 2, at.Add(time.Hour)))
 	general(t, s, "stop", h, "--note", "hold")
 	must(t, s.watch(h, 1, at.Add(time.Hour)))
-	assertPosts(t, fake.Messages())
+	assertPosts(t, fake.Messages(), threadPost())
 	after := lifecycleOf(t, c, s, h)
 	after.Status, after.Runs = before.Status, before.Runs
 	assertUntouched(t, before, after, done)
@@ -291,6 +291,9 @@ func TestWatcherDedupe(t *testing.T) {
 	root := cli.Message.ID
 
 	a1, at, done1 := stuckClaim(t, s, h)
+	if got := load(t, s, h).State.Steps["S01"].ThreadID; got != root {
+		t.Fatalf("claim must store the existing thread %d, got %d", root, got)
+	}
 	must(t, beats.Beat(a1.ID, at))
 	now := at.Add(3 * time.Minute)
 	must(t, s.watch(h, 1, now))
@@ -375,7 +378,7 @@ func TestWatcherOnlyInCaptain(t *testing.T) {
 		t.Helper()
 		ms, e := st.Read(context.Background(), bus.ReadFilter{Channel: watchChannel})
 		must(t, e)
-		return ms
+		return captainPosts(ms)
 	}
 
 	t.Run("trooper wrapper", func(t *testing.T) {
@@ -392,8 +395,12 @@ func TestWatcherOnlyInCaptain(t *testing.T) {
 		trooper := c.waitCalls(t, "claude", 1)[0]
 		time.Sleep(1500 * time.Millisecond)
 		r := load(t, s, h)
-		if len(r.State.Attempts) != 1 || r.State.Attempts[0].Status != "running" || !alive(trooper.PID) || len(read(t, st)) != 0 {
+		if len(r.State.Attempts) != 1 || r.State.Attempts[0].Status != "running" || !alive(trooper.PID) || len(read(t, st)) != 1 {
 			t.Fatalf("a trooper's wrapper watches nobody, not even itself: %+v %+v", r.State.Attempts, read(t, st))
+		}
+		assertPosts(t, read(t, st), threadPost())
+		if r.State.Steps["S01"].ThreadID != rootOf(t, read(t, st)) {
+			t.Fatal("the claim must store the thread before any watcher alert")
 		}
 	})
 

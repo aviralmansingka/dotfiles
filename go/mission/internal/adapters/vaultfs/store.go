@@ -261,7 +261,7 @@ func (s *Store) Save(r *mission.Record, writer string) error {
 	return s.saveFrom(r, r.State.Revision-1, writer)
 }
 
-func (s *Store) saveFrom(r *mission.Record, base int, writer string) error {
+func (s *Store) saveFrom(r *mission.Record, base int, writer string) (err error) {
 	d, e := s.Dir(r.Handle)
 	if e != nil {
 		return e
@@ -287,6 +287,12 @@ func (s *Store) saveFrom(r *mission.Record, base int, writer string) error {
 	if e = platform.AtomicWrite(sp, b); e != nil {
 		return e
 	}
+	defer func() {
+		var de *mission.DomainError
+		if err != nil && (!errors.As(err, &de) || de.Code != "projection_failed") {
+			err = mission.Problem("projection_failed", "state committed; projection failed: %v", err)
+		}
+	}()
 	s.journal(r, base, writer, "saved")
 	for _, a := range r.State.Attempts {
 		p, e := s.Path(r.Mission.Repo, r.Mission.Slug, "attempts", fmt.Sprintf("%03d.md", a.Sequence))
