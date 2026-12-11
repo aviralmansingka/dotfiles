@@ -23,6 +23,13 @@ function formatCwd(cwd: string, home: string | undefined): string {
 }
 
 class RoundedEditor extends CustomEditor {
+	private bottomBorder = "";
+
+	protected renderBottomBorder(width: number, hiddenLineCount: number): string {
+		this.bottomBorder = super.renderBottomBorder(width, hiddenLineCount);
+		return this.bottomBorder;
+	}
+
 	render(width: number): string[] {
 		if (width < 4) return super.render(width);
 
@@ -30,21 +37,7 @@ class RoundedEditor extends CustomEditor {
 		if (inner.length === 0) return inner;
 
 		const wall = this.borderColor("│");
-		const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
-		const isBorder = (s: string) => {
-			const bare = stripAnsi(s);
-			return /^─+$/.test(bare) || /^─── [↑↓] \d+ more /.test(bare);
-		};
-
-		let bottomIdx = inner.length - 1;
-		let borderSeen = 0;
-		for (let i = 0; i < inner.length; i++) {
-			if (isBorder(inner[i])) {
-				borderSeen++;
-				if (borderSeen === 2) { bottomIdx = i; break; }
-			}
-		}
-		if (borderSeen < 2) bottomIdx = inner.length - 1;
+		const bottomIdx = inner.indexOf(this.bottomBorder, 1);
 
 		const padInner = (line: string): string => {
 			const target = width - 2;
@@ -56,12 +49,11 @@ class RoundedEditor extends CustomEditor {
 		return inner.map((line, i) => {
 			if (i === 0) {
 				const label = ` ${tokenSpeedLabel()} `;
-				if (visibleWidth(label) >= width - 2) {
-					return this.borderColor("╭") + padInner(line) + this.borderColor("╮");
-				}
-				const remaining = width - 2 - visibleWidth(label);
-				const border = this.borderColor("─".repeat(remaining) + label);
-				return this.borderColor("╭") + border + this.borderColor("╮");
+				const labelWidth = visibleWidth(label);
+				const border = line.replace(/─+(?=(?:\x1b\[[0-9;]*m)*$)/, (fill) =>
+					fill.length >= labelWidth ? fill.slice(0, -labelWidth) + label : fill,
+				);
+				return this.borderColor("╭") + padInner(border) + this.borderColor("╮");
 			}
 			if (i === bottomIdx) {
 				return this.borderColor("╰") + padInner(line) + this.borderColor("╯");
@@ -177,7 +169,7 @@ export default function (pi: ExtensionAPI) {
 		tokenSpeed.exact = false;
 
 		ctx.ui.setEditorComponent((tui, _theme, keybindings) => {
-			const ed = new RoundedEditor(tui, _theme, keybindings);
+			const ed = new RoundedEditor(tui, _theme, keybindings, { embedWorkingStatus: true });
 			ed.setPaddingX(1);
 			return ed;
 		});
