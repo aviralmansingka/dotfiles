@@ -115,6 +115,47 @@ try {
   assert.equal(drift(), '', 'folded extension root covers descendants');
   fs.unlinkSync(extensions);
 
+  const modelDefaults = {
+    enabledModels: ['openai/gpt-6.3-astra:high', 'claude-code/claude-opus-5-5:high', 'openai/gpt-6.2-sol:high',
+      'opengateway/deepseek/deepseek-v4.1-flash-ultrafast:high', 'opengateway/amazon/ergo-1.0-ultrafast:high'],
+    defaultProvider: 'openai', defaultModel: 'gpt-6.3-astra', defaultThinkingLevel: 'high',
+  };
+  const modelOverrides = {
+    enabledModels: ['openai/gpt-6*', 'fireworks/accounts/fireworks/routers/glm-fast-latest'],
+    defaultProvider: 'claude-code', defaultModel: 'claude-opus-5-5', defaultThinkingLevel: 'max',
+    modelThinkingLevels: { 'openai/gpt-6.3-astra': 'low', 'openai/unrelated': 'low' },
+  };
+  const unrelated = { theme: 'dark', hideThinkingBlock: true, extensions: ['-builtin:mcp'],
+    modelThinkingLevels: { 'openai/unrelated': 'low' } };
+  json(path.join(base, 'settings.json'), { ...shared, ...modelDefaults });
+  json(path.join(agent, 'settings.local.json'), { ...unrelated, ...modelOverrides });
+  assert.match(sync(), /Local model preferences override shared defaults/);
+  for (const [key, value] of Object.entries(modelOverrides)) {
+    assert.deepEqual(read(path.join(agent, 'settings.json'))[key], value, 'plain sync keeps host choices');
+  }
+  sync('--shared-models');
+  assert.deepEqual(read(path.join(agent, 'settings.local.json')), unrelated);
+  for (const [key, value] of Object.entries(modelDefaults)) {
+    assert.deepEqual(read(path.join(agent, 'settings.json'))[key], value);
+  }
+  const applied = fs.readFileSync(path.join(agent, 'settings.json'), 'utf8');
+  sync();
+  assert.equal(fs.readFileSync(path.join(agent, 'settings.json'), 'utf8'), applied, 'next sync cannot restore the old scope');
+  json(path.join(agent, 'settings.json'), { ...unrelated, ...modelOverrides });
+  sync('--capture', '--shared-models');
+  assert.deepEqual(read(path.join(agent, 'settings.local.json')), unrelated);
+  assert.equal(fs.readFileSync(path.join(agent, 'settings.json'), 'utf8'), applied);
+  fs.unlinkSync(path.join(agent, 'settings.local.json'));
+  json(path.join(agent, 'settings.json'), { ...unrelated, ...modelOverrides });
+  sync('--shared-models');
+  assert.deepEqual(read(path.join(agent, 'settings.local.json')), unrelated);
+  assert.equal(fs.readFileSync(path.join(agent, 'settings.json'), 'utf8'), applied);
+
+  json(path.join(agent, 'settings.local.json'), { modelThinkingLevels: { 'openai/gpt-6.3-astra': 'low' } });
+  assert.match(sync(), /Local model preferences override shared defaults/);
+  sync('--shared-models');
+  assert.deepEqual(read(path.join(agent, 'settings.local.json')), {});
+
   console.log('pi live-config: settings and drift checks passed');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

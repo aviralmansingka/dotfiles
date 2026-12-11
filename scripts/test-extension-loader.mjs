@@ -48,6 +48,7 @@ const STUBBED_SPECIFIERS = [
   "@earendil-works/pi-coding-agent",
   "@earendil-works/pi-tui",
   "@earendil-works/pi-ai",
+  "@earendil-works/pi-ai/providers/all",
   "turndown",
   "@mozilla/readability",
   "linkedom",

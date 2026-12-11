@@ -892,67 +892,46 @@ try {
   assert.match(relative, /◇ edit src\/main\.rs · 1 edit/, "an already-relative path stays unchanged");
 
   const titleRequests = [];
+  const noSideCalls = {
+    find: (provider, id) => ({ provider, id }),
+    complete: async (...args) => {
+      titleRequests.push(args);
+      throw new Error("title generation must stay local");
+    },
+  };
   const sessionWith = (id, entries = [], extra = {}) => handlers.get("session_start")({}, {
     sessionManager: { getSessionId: () => id, getEntries: () => entries },
+    model: { provider: "openai", id: "stub-model" },
+    modelRegistry: noSideCalls,
     ...extra,
   });
-  const resultHandler = handlers.get("tool_result");
-  assert.ok(resultHandler, "the extension registers a tool_result handler");
-  sessionWith("model-session", [], {
-    model: { id: "stub-model" }, signal: undefined,
-    modelRegistry: {
-      find: (provider, id) => (provider === "fireworks" && id === "firerouter" ? { provider, id } : undefined),
-      complete: async (model, request) => {
-        titleRequests.push({ model: model.id, text: request.messages[0].content[0].text });
-        return { content: [{ type: "text", text: "  count files by type across the tree  " }] };
-      },
-    },
-  });
-  const genCtx = context("gen-1", { command: "find . -type f | sed 's/.*\.//' | sort | uniq -c" }, { executionStarted: false });
-  render(bash.renderCall(genCtx.args, theme, genCtx));
-  assert.equal(titleRequests.length, 1, "a live title-less row backfills exactly one title request");
-  assert.equal(titleRequests[0].model, "firerouter", "the backfill goes to the cheap side model, not the session model");
-  assert.match(titleRequests[0].text, /find \. -type f/, "the request carries the command source");
-  await new Promise((resolve) => setImmediate(resolve));
-  const genRow = render(bash.renderCall(genCtx.args, theme, genCtx));
-  assert.match(genRow, /^ ◇ bash — count files by type across the tree$/m, "the requested title renders as the row title");
-  render(bash.renderCall(genCtx.args, theme, genCtx));
-  assert.equal(titleRequests.length, 1, "re-renders never re-request");
+  assert.equal(handlers.has("tool_result"), false, "local previews never overwrite result details or authored titles");
+  sessionWith("model-session");
+  const genCtx = context("gen-1", { command: "find . -type f | sort | uniq -c" }, { executionStarted: false });
+  assert.match(render(bash.renderCall(genCtx.args, theme, genCtx)), /^ ◇ bash \$ find \. -type f/m, "live untitled rows keep the local command preview");
   const genCommentCtx = context("gen-comment", { command: "# list files changed on this branch against main\ngit diff --name-only main...HEAD" }, { executionStarted: false });
-  render(bash.renderCall(genCommentCtx.args, theme, genCommentCtx));
-  assert.equal(titleRequests.length, 1, "a call with its own comment title never requests");
+  assert.match(render(bash.renderCall(genCommentCtx.args, theme, genCommentCtx)), /— list files changed on this branch against main/);
   const streamingCtx = context("gen-stream", { command: "du -sh ." }, { executionStarted: false, argsComplete: false });
   render(bash.renderCall(streamingCtx.args, theme, streamingCtx));
-  assert.equal(titleRequests.length, 1, "a row whose args are still streaming waits");
-  const injected = resultHandler({ toolName: "bash", toolCallId: "gen-1", details: { exitCode: 0 } });
-  assert.deepEqual(injected, { details: { exitCode: 0, intentTitle: "count files by type across the tree" } }, "tool_result persists the requested title into details");
-  assert.equal(resultHandler({ toolName: "bash", toolCallId: "other", details: {} }), undefined, "calls without a requested title inject nothing");
   sessionWith("restored-session", [{ message: { role: "assistant", content: [{ type: "toolCall", id: "gen-old" }] } }]);
   const oldCtx = context("gen-old", { command: "wc -l *.md" }, { executionStarted: false });
-  render(bash.renderCall(oldCtx.args, theme, oldCtx));
-  assert.equal(titleRequests.length, 1, "restored rows keep their dim preview and never backfill");
-  assert.match(render(bash.renderCall(oldCtx.args, theme, oldCtx)), /\$ wc -l \*\.md/, "the restored title-less row keeps its one-line preview");
+  assert.match(render(bash.renderCall(oldCtx.args, theme, oldCtx)), /\$ wc -l \*\.md/, "restored untitled rows keep the local preview");
   const genRestoredCtx = context("gen-restored", {});
   render(bash.renderCall({ command: "du -sh ." }, theme, genRestoredCtx));
   render(bash.renderResult(result("42M .", { exitCode: 0, intentTitle: "measure the working tree size" }), options, theme, genRestoredCtx));
-  const restoredRow = render(bash.renderCall({ command: "du -sh ." }, theme, genRestoredCtx));
-  assert.match(restoredRow, /— measure the working tree size/, "a stored intentTitle restores the title on reload without a request");
-  assert.equal(titleRequests.length, 1, "restoring never fires a new request");
+  assert.match(render(bash.renderCall({ command: "du -sh ." }, theme, genRestoredCtx)), /— measure the working tree size/, "stored intentTitle survives reload");
+  assert.match(render(bash.renderCall({ command: "# authored title\ndu -sh ." }, theme, genRestoredCtx)), /— authored title/, "a leading comment still takes precedence over a stored title");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(titleRequests.length, 0, "live, restored, streaming, and authored rows make no inference calls");
 
   const oldTelegramTitles = process.env.PI_TELEGRAM_TOOL_TITLES;
   try {
     process.env.PI_TELEGRAM_TOOL_TITLES = "1";
-    const requests = [];
     const statuses = [];
     const telegramCtx = {
-      mode: "rpc", model: { id: "telegram-session-model" }, signal: undefined,
+      mode: "rpc", model: { provider: "openai", id: "telegram-session-model" },
       ui: { setStatus: (key, text) => statuses.push({ key, text }) },
-      modelRegistry: {
-        find: (provider, id) => (provider === "fireworks" && id === "firerouter" ? { provider, id } : undefined),
-        complete: (model, request, options) => new Promise((resolve, reject) => {
-          requests.push({ model, request, options, resolve, reject });
-        }),
-      },
+      modelRegistry: noSideCalls,
     };
     sessionWith("telegram-session", [], telegramCtx);
     handlers.get("agent_start")();
@@ -960,101 +939,21 @@ try {
     start({ toolCallId: "comment", toolName: "mcpScript", args: { code: "// @options: {}\n// Find calendar events\nrun()" } }, telegramCtx);
     start({ toolCallId: "bash-comment", toolName: "bash", args: { command: "# Inspect the project state\nls" } }, telegramCtx);
     start({ toolCallId: "nested", toolName: "mcp__calendar", args: {}, parentToolCallId: "parent" }, telegramCtx);
-    assert.equal(requests.length, 0, "titled and nested calls need no Telegram request");
-
-    const returned = start({ toolCallId: "mcp-one", toolName: "mcp__calendar", args: { tool: "list_events" } }, telegramCtx);
-    assert.equal(returned, undefined, "the title request never blocks tool execution");
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(requests.length, 1);
-    assert.deepEqual(requests[0].model, { provider: "fireworks", id: "firerouter" }, "Telegram titles use the cheap side model");
-    assert.match(requests[0].request.systemPrompt, /Do not include tool names, MCP names, arguments/);
-    assert.match(requests[0].request.messages[0].content[0].text, /list_events/);
-    requests[0].resolve({ content: [{ type: "text", text: "Find calendar events" }] });
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(statuses, [{ key: "pi-telegram:title:mcp-one", text: "Find calendar events" }]);
-    assert.deepEqual(resultHandler({ toolCallId: "mcp-one", details: {} }), { details: { intentTitle: "Find calendar events" } });
-
+    start({ toolCallId: "mcp-one", toolName: "mcp__calendar", args: { tool: "list_events" } }, telegramCtx);
     start({ toolCallId: "file", toolName: "read", args: { path: "secret" } }, telegramCtx);
     start({ toolCallId: "shebang", toolName: "bash", args: { command: "#!/bin/bash\nls" } }, telegramCtx);
-    for (let i = 0; i < 5; i++) {
-      start({ toolCallId: `pending-${i}`, toolName: "mcpScript", args: { code: "x".repeat(5000) } }, telegramCtx);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(statuses, [], "untitled calls stay hidden; authored titles remain owned by the Telegram trace");
+    assert.equal(titleRequests.length, 0, "Telegram titles never make inference calls");
+    const end = handlers.get("tool_execution_end");
+    for (const isError of [false, true]) {
+      start({ toolCallId: `text-${isError}`, toolName: "bash", args: { command: "# Check upcoming events\nrun" } }, telegramCtx);
+      end({ toolCallId: `text-${isError}`, toolName: "bash", isError,
+        result: { content: [{ type: "text", text: "private result data" }] } }, telegramCtx);
     }
     await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(requests.length, 5, "four title requests run at once and the rest wait");
-    assert.match(requests[1].request.messages[0].content[0].text, /^read call:/, "untitled file calls request summaries");
-    assert.match(requests[2].request.messages[0].content[0].text, /^bash call:/, "a shebang is not a title");
-    assert.ok(requests[3].request.messages[0].content[0].text.length < 4100, "clip source before model completion");
-    requests[1].resolve({ content: [{ type: "text", text: "Inspect project files" }] });
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(requests.length, 6, "a queued title starts when its lane is free");
-    assert.deepEqual(statuses[1], { key: "pi-telegram:title:file", text: "Inspect project files" });
-    handlers.get("agent_settled")();
-    assert.ok(requests.slice(2).every((request) => request.options.signal.aborted), "settling cancels pending titles");
-    for (const request of requests.slice(2)) request.resolve({ content: [{ type: "text", text: "Late title" }] });
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(statuses.length, 2, "late completions never reach a later turn");
-    assert.equal(requests.length, 6, "queued requests never start after the turn");
-    assert.equal(resultHandler({ toolCallId: "pending-0", details: {} }), undefined, "late titles are not persisted");
-
-    handlers.get("agent_start")();
-    start({ toolCallId: "tui", toolName: "mcp__calendar", args: {} }, { ...telegramCtx, mode: "tui" });
-    process.env.PI_TELEGRAM_TOOL_TITLES = "0";
-    start({ toolCallId: "disabled", toolName: "mcp__calendar", args: {} }, telegramCtx);
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(requests.length, 6, "TUI and disabled Telegram sessions never request Telegram titles");
-
-    process.env.PI_TELEGRAM_TOOL_TITLES = "1";
-    const end = handlers.get("tool_execution_end");
-    start({ toolCallId: "result-ok", toolName: "bash", args: { command: "# Check upcoming events\nrun" } }, telegramCtx);
-    const endReturn = end({ toolCallId: "result-ok", toolName: "bash", isError: false,
-      result: { content: [{ type: "text", text: "private result data" }] } }, telegramCtx);
-    assert.equal(endReturn, undefined, "result summaries never block the tool");
-    await new Promise((resolve) => setImmediate(resolve));
-    const resultRequest = requests.at(-1);
-    assert.match(resultRequest.request.systemPrompt, /1 to 4 words and at most 25 characters/);
-    assert.match(resultRequest.request.systemPrompt, /3 emails; 5 matches; No messages/);
-    assert.match(resultRequest.request.systemPrompt, /3 emails about XYZ/);
-    assert.match(resultRequest.request.systemPrompt, /12 rows read; File updated; Message sent; Service running/);
-    assert.match(resultRequest.request.systemPrompt, /Not found; Permission denied; Connection failed/);
-    assert.match(resultRequest.request.systemPrompt, /Do not invent counts or infer totals from request limits or truncated results/);
-    assert.match(resultRequest.request.systemPrompt, /Do not quote raw output, code, paths, private messages, or secrets/);
-    assert.match(resultRequest.request.messages[0].content[0].text, /Succeeded result:\nprivate result data/);
-    let settled = false;
-    const settling = handlers.get("agent_settled")().then(() => { settled = true; });
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(settled, false, "agent settlement waits for the result summary");
-    resultRequest.resolve({ content: [{ type: "text", text: "3 events" }] });
-    await settling;
-    assert.deepEqual(statuses.at(-1), { key: "pi-telegram:result:result-ok", text: "3 events" });
-
-    handlers.get("agent_start")();
-    start({ toolCallId: "zero-result", toolName: "mcpScript", args: { code: "// Search email\nrun()" } }, telegramCtx);
-    end({ toolCallId: "zero-result", toolName: "mcpScript", isError: false,
-      result: { content: [{ type: "text", text: "No messages found" }] } }, telegramCtx);
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.match(requests.at(-1).request.messages[0].content[0].text, /Succeeded result:\nNo messages found/);
-    requests.at(-1).resolve({ content: [{ type: "text", text: "No messages" }] });
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(statuses.at(-1), { key: "pi-telegram:result:zero-result", text: "No messages" });
-    start({ toolCallId: "error-result", toolName: "bash", args: { command: "# Check access\nrun" } }, telegramCtx);
-    end({ toolCallId: "error-result", toolName: "bash", isError: true,
-      result: { content: [{ type: "text", text: "private failure output" }] } }, telegramCtx);
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.match(requests.at(-1).request.messages[0].content[0].text, /Failed result:\nprivate failure output/);
-    requests.at(-1).resolve({ content: [{ type: "text", text: "Permission denied" }] });
-    await handlers.get("agent_settled")();
-    assert.deepEqual(statuses.at(-1), { key: "pi-telegram:result:error-result", text: "Permission denied" });
-
-    handlers.get("agent_start")();
-    start({ toolCallId: "long-result", toolName: "mcpScript", args: { code: "// Search email\nrun()" } }, telegramCtx);
-    end({ toolCallId: "long-result", toolName: "mcpScript", isError: false,
-      result: { content: [{ type: "text", text: "private search results" }] } }, telegramCtx);
-    await new Promise((resolve) => setImmediate(resolve));
-    requests.at(-1).resolve({ content: [{ type: "text", text: "3 emails matching a long search query" }] });
-    await handlers.get("agent_settled")();
-    assert.notEqual(statuses.at(-1)?.key, "pi-telegram:result:long-result", "long labels are omitted, not truncated");
-
-    handlers.get("agent_start")();
+    assert.deepEqual(statuses, [], "raw text is never used as a Telegram summary fallback");
+    assert.equal(titleRequests.length, 0, "Telegram summaries never make inference calls");
     start({ toolCallId: "empty-result", toolName: "bash", args: { command: "# Check the service\nrun" } }, telegramCtx);
     end({ toolCallId: "empty-result", toolName: "bash", isError: true, result: { content: [] } }, telegramCtx);
     assert.deepEqual(statuses.at(-1), { key: "pi-telegram:result:empty-result", text: "Tool failed" });
@@ -1070,57 +969,20 @@ try {
     end({ toolCallId: "nested-result", toolName: "mcp__calendar", isError: false,
       parentToolCallId: "parent", result: { content: [] } }, telegramCtx);
     assert.equal(statuses.length, statusCount, "nested calls never add summary rows");
-    await new Promise((resolve) => setImmediate(resolve));
-    requests.at(-1).resolve({ content: [{ type: "text", text: "Inspect the image" }] });
-    await handlers.get("agent_settled")();
-
+    start({ toolCallId: "late-result", toolName: "bash", args: {} }, telegramCtx);
+    assert.equal(handlers.get("agent_settled")(), undefined, "settlement no longer waits for remote summaries");
+    end({ toolCallId: "late-result", toolName: "bash", isError: false, result: { content: [] } }, telegramCtx);
+    assert.equal(statuses.length, statusCount, "late results never reach the next run");
     handlers.get("agent_start")();
-    start({ toolCallId: "slow-result", toolName: "bash", args: { command: "# Check the service\nrun" } }, telegramCtx);
-    end({ toolCallId: "slow-result", toolName: "bash", isError: true,
-      result: { content: [{ type: "text", text: "private error body" }] } }, telegramCtx);
-    await new Promise((resolve) => setImmediate(resolve));
-    const slowRequest = requests.at(-1);
-    assert.match(slowRequest.request.messages[0].content[0].text, /Failed result:/);
-    const realSetTimeout = globalThis.setTimeout;
-    let fireDeadline;
-    try {
-      globalThis.setTimeout = (callback, ms, ...args) => {
-        if (ms === 2000) { fireDeadline = () => callback(...args); return 0; }
-        return realSetTimeout(callback, ms, ...args);
-      };
-      const deadline = handlers.get("agent_settled")();
-      assert.equal(typeof fireDeadline, "function", "the summary wait has a two-second deadline");
-      fireDeadline();
-      await deadline;
-      assert.equal(slowRequest.options.signal.aborted, true, "the deadline cancels a late summary");
-      const beforeLate = statuses.length;
-      slowRequest.resolve({ content: [{ type: "text", text: "Late summary" }] });
-      await new Promise((resolve) => setImmediate(resolve));
-      assert.equal(statuses.length, beforeLate, "a late summary never appears in another turn");
-    } finally {
-      globalThis.setTimeout = realSetTimeout;
+    for (const mode of ["tui", "rpc"]) {
+      process.env.PI_TELEGRAM_TOOL_TITLES = mode === "tui" ? "1" : "0";
+      const disabledCtx = { ...telegramCtx, mode };
+      start({ toolCallId: mode, toolName: "bash", args: {} }, disabledCtx);
+      end({ toolCallId: mode, toolName: "bash", isError: false, result: { content: [] } }, disabledCtx);
     }
-
-    handlers.get("agent_start")();
-    start({ toolCallId: "aborted-result", toolName: "bash", args: { command: "# Check the service\nrun" } }, telegramCtx);
-    end({ toolCallId: "aborted-result", toolName: "bash", isError: true,
-      result: { content: [{ type: "text", text: "cancelled output" }] } }, telegramCtx);
-    await new Promise((resolve) => setImmediate(resolve));
-    const abortedRequest = requests.at(-1);
-    await handlers.get("agent_settled")({ aborted: true });
-    assert.equal(abortedRequest.options.signal.aborted, true, "an aborted run skips the summary wait");
-    abortedRequest.resolve({ content: [{ type: "text", text: "Late aborted summary" }] });
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.notEqual(statuses.at(-1)?.key, "pi-telegram:result:aborted-result");
-
-    handlers.get("agent_start")();
-    start({ toolCallId: "failed-summary", toolName: "bash", args: { command: "# Check the service\nrun" } }, telegramCtx);
-    end({ toolCallId: "failed-summary", toolName: "bash", isError: false,
-      result: { content: [{ type: "text", text: "private raw output" }] } }, telegramCtx);
-    await new Promise((resolve) => setImmediate(resolve));
-    requests.at(-1).reject(new Error("model unavailable"));
-    await handlers.get("agent_settled")();
-    assert.notEqual(statuses.at(-1)?.key, "pi-telegram:result:failed-summary", "no raw output is used as a fallback");
+    assert.equal(statuses.length, statusCount, "TUI and disabled Telegram sessions emit no result statuses");
+    assert.equal(titleRequests.length, 0);
+    handlers.get("agent_settled")();
   } finally {
     if (oldTelegramTitles === undefined) delete process.env.PI_TELEGRAM_TOOL_TITLES;
     else process.env.PI_TELEGRAM_TOOL_TITLES = oldTelegramTitles;
@@ -1218,23 +1080,13 @@ try {
     }
   }
 
-  sessionWith("model-session-2", [], {
-    model: { id: "stub-model" }, signal: undefined,
-    modelRegistry: { complete: async (model, request) => {
-      titleRequests.push({ model: model.id, text: request.messages[0].content[0].text });
-      return { content: [{ type: "text", text: "  list directory contents recursively  " }] };
-    } },
-  });
+  sessionWith("model-session-2", [], { modelRegistry: { ...noSideCalls, find: () => undefined } });
   const ps = resolver("powershell", () => undefined);
   const psCtx = context("ps-gen", { command: "Get-ChildItem -Recurse -File" }, { executionStarted: false });
-  render(ps.renderCall(psCtx.args, theme, psCtx));
-  assert.equal(titleRequests.length, 2, "a live title-less powershell row backfills exactly one more request");
-  assert.equal(titleRequests[1].model, "stub-model", "a registry without the side model falls back to the session model");
-  assert.match(titleRequests[1].text, /^powershell call:\nGet-ChildItem/, "the request carries the powershell source");
+  assert.match(render(ps.renderCall(psCtx.args, theme, psCtx)), /^ ◇ powershell \$ <hl:powershell>Get-ChildItem -Recurse -File$/m);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.match(render(ps.renderCall(psCtx.args, theme, psCtx)), /^ ◇ powershell — list directory contents recursively$/m, "the powershell backfilled title renders");
   render(ps.renderCall(psCtx.args, theme, psCtx));
-  assert.equal(titleRequests.length, 2, "re-renders never re-request the powershell title");
+  assert.equal(titleRequests.length, 0, "missing side models never fall back to billable session inference");
 
   shutdown();
   assert.equal(bus.size, 0, "shutdown releases bus subscription");
