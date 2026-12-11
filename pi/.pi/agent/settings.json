@@ -1,6 +1,6 @@
 {
-  "defaultProvider": "claude-code",
-  "defaultModel": "claude-opus-5-5",
+  "defaultProvider": "openai",
+  "defaultModel": "gpt-6.3-astra",
   "defaultThinkingLevel": "max",
   "defaultTools": [
     "+tool_search",
