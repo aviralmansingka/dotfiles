@@ -3061,6 +3061,22 @@ settled event marks idle, because runs retry and compact.
 
 Wires pi to outside tools: nvim, Chrome, Tavily, OpenGateway, vendor CLI configs, MCP wrappers and settings. Each integration resolves its target by an explicit, ordered lookup.
 
+#### Default Pi to an explicitly registered GPT-6.3 Astra
+
+**Context.** OpenAI's [model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+and the authenticated `https://api.openai.com/v1/models` catalog identify `gpt-6.3-astra`.
+Pi 1.7.0 and its live catalog still stop at 6.2, so changing settings alone would fall back.
+
+**Decision.** Select `openai/gpt-6.3-astra` and register it in `models.json` with the built-in
+Responses transport and authentication. Keep the authenticated catalog's 272,000-token context,
+the documented 128,000-token output limit, standard API prices, and supported fixed efforts.
+Keep the shared `max` thinking default and agent-specific model pins unchanged.
+
+**For agents.** Remove the explicit registration once Pi's catalog supplies this exact model.
+Do not substitute an older Astra alias or change live host settings to deploy the shared default.
+
+**Where.** `pi/.pi/agent/settings.json`, `pi/.pi/agent/models.json`
+
 #### Use the priority tier on OpenAI and Fast router ids on Fireworks
 
 **Context.** On Fireworks `service_tier` is a reliability path, not speed.
