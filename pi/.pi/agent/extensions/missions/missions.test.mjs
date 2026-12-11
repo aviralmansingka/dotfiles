@@ -854,7 +854,11 @@ test("Pi factory callbacks complete on finish and block only finish at a review"
   assert.ok(f.calls.some(c=>c.binary==="rex"&&c.args.includes(bin)&&c.args.includes("holotable")));
   assert.equal(picks.length,0);
   await events.session_shutdown({},ctx);
-  assert.ok(statuses.get("mission").includes("waiting"));
+  assert.ok(statuses.get("mission").includes("C01 review pending"));
+  await commands.mission.handler(`status ${f.handle}`, { ...ctx, mode: "tui", ui: { ...ctx.ui, getToolsExpanded: () => false } });
+  assert.match(notifications.at(-1), /1\/2 passed · C01 review pending/);
+  await commands.mission.handler(`status ${f.handle}`, { ...ctx, mode: "tui", ui: { ...ctx.ui, getToolsExpanded: () => true } });
+  assert.match(notifications.at(-1), /S01 +passed · Inspect hooks[\s\S]*S02 +pending · Implement recovery[\s\S]*C01 +Review the evidence/);
   writeFileSync(join(f.cache,readdirSync(f.cache)[0]),"invalid JSON");
   await events.session_start({},ctx);
   assert.equal((await events.tool_call({toolName:"write"},ctx)).block,true);
