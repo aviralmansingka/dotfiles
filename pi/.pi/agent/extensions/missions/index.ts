@@ -84,11 +84,20 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   pi.on("tool_execution_end", guarded(async (e: any, ctx: any) => { await bridge.record(ctx, { type: "tool-end", tool: e.toolName, summary: "Tool call " + e.toolCallId + (e.isError ? " failed" : " ended") }); }));
   pi.on("message_end", guarded(async (event: any, ctx: any) => { await bridge.observeBusMessage(event?.message); await bridge.report(ctx, event?.message); }));
 
+  const chatOnly = ["scout", "worker"].includes(bridge.env.PI_SUBAGENT_AGENT);
+  const actions = chatOnly ? [] : ["list", "define", "steps", "edit", "status", "start", "attach", "run", "open", "ask", "progress", "judge", "verify", "finish", "fail", "retry"];
   pi.registerTool({
     name: "mission", label: "Mission", exposure: "deferred",
-    description: "Define and inspect vault missions, start a captain, or report and verify an owned step through the mission CLI.",
+    description: (chatOnly ? "" : "Define and inspect vault missions, start a captain, or report and verify an owned step. ") +
+      "Post to Holotable with channel and text. Reply in a thread with message_id and text. Use the /simple skill for every Holotable message.",
+    promptGuidelines: [
+      "Use the mission tool to answer Holotable questions in the original thread. Use action=reply and the incoming message ID.",
+      "Apply /simple to all mission posts, replies, questions, and progress reports. Use short, active sentences. Keep technical names and numbers exact.",
+    ],
     parameters: Type.Object({
-      action: Type.Union(["list", "define", "steps", "edit", "status", "start", "attach", "run", "open", "ask", "progress", "judge", "verify", "finish", "fail", "retry"].map(v => Type.Literal(v))),
+      action: Type.Union([...actions, "post", "reply"].map(v => Type.Literal(v))),
+      channel: Type.Optional(Type.String({ description: "Post destination. Defaults to m/<repo>/<slug> for the current mission." })),
+      message_id: Type.Optional(Type.Integer({ minimum: 1, description: "ID of the message to answer, including a reply." })),
       handle: Type.Optional(Type.String()), repo: Type.Optional(Type.String()), title: Type.Optional(Type.String()), goal: Type.Optional(Type.String()),
       kind: Type.Optional(Type.Union([Type.Literal("research"), Type.Literal("implementation")])), steps: Type.Optional(Type.Array(Type.String())),
       step: Type.Optional(Type.String()), instructions: Type.Optional(Type.String()), acceptance: Type.Optional(Type.String()),
@@ -98,12 +107,12 @@ export default function missions(pi: ExtensionAPI, options = {}) {
       status: Type.Optional(Type.Union(["working", "blocked", "needs-input", "ready"].map(v => Type.Literal(v)))),
       summary: Type.Optional(Type.String()), next: Type.Optional(Type.String()), blocker: Type.Optional(Type.String()),
       actor: Type.Optional(Type.String()),
-      evidence: Type.Optional(Type.Array(Type.String())), event_id: Type.Optional(Type.String()),
+      evidence: Type.Optional(Type.Array(Type.String())), event_id: Type.Optional(Type.String({ description: "Reuse the same ID and text when you retry a post, reply, or progress report." })),
     }),
     async execute(id, p, _signal, _update, ctx) {
       try {
         const result = await bridge.action(ctx, p, id);
-        await badge(ctx);
+        if (p.action !== "post" && p.action !== "reply") await badge(ctx);
         return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
       } catch (e: any) { return { content: [{ type: "text", text: e.message }], isError: true }; }
     },

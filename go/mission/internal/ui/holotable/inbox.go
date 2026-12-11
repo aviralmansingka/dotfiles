@@ -52,7 +52,7 @@ func fetchInbox(ctx context.Context, s bus.Store, actor string, v view, reason s
 		root := threadRoot(en.Message)
 		i, ok := roots[root]
 		if !ok {
-			msgs, err := s.Read(ctx, bus.ReadFilter{Thread: root, Limit: 1})
+			msgs, err := chatMessages(ctx, s, bus.ReadFilter{Thread: root, Limit: 1})
 			if err != nil {
 				out.err = err
 				return out
@@ -90,11 +90,10 @@ func filterInbox(items []item, unread bool, reason string) []item {
 
 func (m *Model) openInboxEntry() tea.Cmd {
 	msg := m.items[m.mainCur].msg
-	root := msg.ID
-	if msg.Re != 0 {
-		root = msg.Re
+	if hiddenEvent(msg) && msg.Re == 0 {
+		return m.markInbox(actMarkRead)
 	}
-	m.wantSel, m.wantOpen, m.wantReply = root, true, msg.ID
+	m.wantSel, m.wantOpen, m.wantReply = threadRoot(msg), true, msg.ID
 	m.threadOpen = false
 	return m.goView(view{kind: entryChannel, path: msg.Channel})
 }

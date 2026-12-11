@@ -645,7 +645,7 @@ func countRoots(ctx context.Context, s bus.Store, actor string, ch bus.Channel, 
 				done = true
 				continue
 			}
-			if msg.Re == 0 && msg.Author != actor {
+			if msg.Re == 0 && msg.Author != actor && !hiddenEvent(msg) {
 				c.n++
 			}
 		}
@@ -699,19 +699,20 @@ func (m *Model) loadItems(refresh bool) tea.Cmd {
 	}
 }
 
-func toolEvent(msg bus.Message) bool {
-	event := msg.Labels["mission.event"]
-	return event == "tool-start" || event == "tool-end"
+func hiddenEvent(msg bus.Message) bool {
+	return msg.Labels["kind"] == "event"
 }
 
 func chatMessages(ctx context.Context, s bus.Store, f bus.ReadFilter) ([]bus.Message, error) {
 	msgs, err := s.Read(ctx, f)
-	return slices.DeleteFunc(msgs, toolEvent), err
+	return slices.DeleteFunc(msgs, hiddenEvent), err
 }
 
 func chatInbox(ctx context.Context, s bus.Store, q bus.InboxQuery) ([]bus.InboxEntry, error) {
 	entries, err := s.Inbox(ctx, q)
-	return slices.DeleteFunc(entries, func(en bus.InboxEntry) bool { return toolEvent(en.Message) }), err
+	return slices.DeleteFunc(entries, func(en bus.InboxEntry) bool {
+		return hiddenEvent(en.Message) && (q.Tags || en.Message.Labels["mission.reason"] == "")
+	}), err
 }
 
 func fetchItems(ctx context.Context, s bus.Store, actor string, v view) itemsMsg {

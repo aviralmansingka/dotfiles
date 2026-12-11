@@ -1,7 +1,7 @@
 ---
 name: scout
 description: Fast codebase recon — explores files, finds patterns, maps architecture
-tools: read, grep, find, ls, mermaid, tuicr, tuicr_reply
+tools: read, grep, find, ls, mission, mermaid, tuicr, tuicr_reply
 thinking: low
 system-prompt: append
 auto-exit: true

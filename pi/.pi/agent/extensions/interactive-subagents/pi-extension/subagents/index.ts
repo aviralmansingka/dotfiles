@@ -229,6 +229,7 @@ function getToolExtensionPath(tool: string): string | undefined {
   if (registeredPath && existsSync(registeredPath)) return registeredPath;
   const extBase = join(getAgentConfigDir(), "extensions");
   const map: Record<string, string> = {
+    mission: join(extBase, "missions", "index.ts"),
     web_search: join(extBase, "web-search", "index.ts"),
     web_fetch: join(extBase, "web-fetch", "index.ts"),
     video_extract: join(extBase, "video-extract", "index.ts"),

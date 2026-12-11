@@ -38,16 +38,18 @@ func TestTagsGroupsUnreadRootsAndRepliesForEveryActor(t *testing.T) {
 	}
 }
 
-func TestToolEventsStayOnBusButNotInChat(t *testing.T) {
+func TestEventsStayOnBusButNotInChat(t *testing.T) {
 	s := tempStore(t)
 	ctx := context.Background()
 	root := post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "S01"})
-	for _, event := range []string{"tool-start", "tool-end"} {
-		post(t, s, bus.PostInput{Re: root.ID, Author: "captain", Text: "Tool call 42", Reserved: true, Labels: map[string]string{"kind": "event", "mission.event": event}})
+	post(t, s, bus.PostInput{Channel: "general", Author: "captain", Text: "started", Labels: map[string]string{"kind": "event"}})
+	events := []string{"tool-start", "tool-end", "claimed", "evidence", "completed"}
+	for _, event := range events {
+		post(t, s, bus.PostInput{Re: root.ID, Author: "captain", Text: event, Reserved: true, Labels: map[string]string{"kind": "event", "mission.event": event}})
 	}
 	m := open(t, s, "aviral", 160, 45)
-	if m.threadsUnread != 0 {
-		t.Fatal("tool events created an unread thread")
+	if m.threadsUnread != 0 || m.rootCounts["general"].n != 0 {
+		t.Fatal("events created unread threads or channels")
 	}
 	progress := post(t, s, bus.PostInput{Re: root.ID, Author: "trooper", Text: "Tests for tool-start pass", Labels: map[string]string{"kind": "progress"}})
 	tags := fetchItems(ctx, s, "aviral", view{kind: entryThreads})
@@ -60,7 +62,7 @@ func TestToolEventsStayOnBusButNotInChat(t *testing.T) {
 	if len(m.posts) != 2 || len(m.items) != 1 || m.items[0].replies != 1 || len(m.thread) != 2 || m.thread[1].ID != progress.ID {
 		t.Fatalf("posts: %d, items: %+v, thread: %+v", len(m.posts), m.items, m.thread)
 	}
-	if msgs, err := s.Read(ctx, bus.ReadFilter{Thread: root.ID}); err != nil || len(msgs) != 4 {
+	if msgs, err := s.Read(ctx, bus.ReadFilter{Thread: root.ID}); err != nil || len(msgs) != len(events)+2 {
 		t.Fatalf("bus has %d messages, error: %v", len(msgs), err)
 	}
 }
@@ -70,7 +72,11 @@ func TestInboxReasonChipsIncludeMissionReasons(t *testing.T) {
 		t.Run(reason, func(t *testing.T) {
 			s := tempStore(t)
 			post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "here"})
-			root := post(t, s, bus.PostInput{Channel: "ops", Author: "other", Text: reason, Mentions: []string{"aviral"}, Reserved: true, Labels: map[string]string{"mission.reason": reason}})
+			labels := map[string]string{"mission.reason": reason, "kind": "event"}
+			if reason == bus.ReasonDecision {
+				labels["kind"] = "decision"
+			}
+			root := post(t, s, bus.PostInput{Channel: "ops", Author: "other", Text: reason, Mentions: []string{"aviral"}, Reserved: true, Labels: labels})
 			m := open(t, s, "aviral", 160, 45)
 			press(m, "gi", "/", "reason:"+reason, "enter")
 			if len(m.items) != 1 || m.items[0].msg.ID != root.ID || m.items[0].reason != reason {

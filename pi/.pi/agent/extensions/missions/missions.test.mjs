@@ -1046,6 +1046,46 @@ test("the missions command opens Holotable in a Rex block of its own", async () 
   assert.deepEqual(calls[0].args.slice(5), ["holotable"]);
 });
 
+test("the mission tool posts and replies as each clone on the same Holotable thread", needsCLI, async t => {
+  const root = mkdtempSync(join(tmpdir(), "pi-mission-chat-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const factory = await loadFactory();
+  const channel = "m/dotfiles/demo";
+  let first, previous;
+  for (const actor of ["commander", "captain-demo", "trooper-demo-1", "scout-demo-1", "judge-demo-1"]) {
+    const env = { USER: "fixture", MISSION_BIN: bin, MISSION_BUS: join(root, "bus.db"), MISSION_ACTOR: actor };
+    let tool;
+    factory({ on() {}, registerCommand() {}, registerTool(value) { tool = value; } }, { env });
+    assert.match(tool.description, /\/simple/);
+    const send = async p => {
+      const result = await tool.execute(actor + p.action, p, null, null, { ui: {} });
+      assert.equal(result.isError, undefined, result.content[0].text);
+      assert.equal(result.details.message.author, "fixture/" + actor);
+      return result.details;
+    };
+    const post = { action: "post", channel, text: "I check the tests.\nI report the results here." };
+    const { message } = await send(post);
+    assert.equal(message.channel, channel);
+    assert.equal(message.text, post.text);
+    assert.equal((await send(post)).duplicate, true);
+    first ??= message.id;
+    const message_id = previous ?? first;
+    const reply = await send({ action: "reply", message_id, text: "The tests pass." });
+    assert.equal(reply.message.re, first);
+    assert.equal(reply.message.reply_to, message_id);
+    previous = reply.message.id;
+  }
+});
+
+test("Holotable rejects invalid targets, empty text, and CLI options before sending", async () => {
+  const bridge = new MissionBridge({ env: { MISSION_ACTOR: "captain-demo" }, run: async () => assert.fail("unexpected CLI call") });
+  for (const p of [{ action: "post" }, { action: "post", channel: "--help" }, { action: "post", channel: "123" },
+    { action: "reply" }, { action: "reply", message_id: 0 }, { action: "reply", message_id: 1.5 },
+    { action: "reply", message_id: 2, text: "  " }, { action: "reply", message_id: 2, text: "--file=/tmp/data" }]) {
+    await assert.rejects(bridge.action({}, { text: "Update", ...p }), /channel|message_id|text/);
+  }
+});
+
 async function deliveryHarness(t, options) {
   const events = {}, sent = [], warnings = [], failures = [], timers = new Map(), acknowledged = new Set(), failed = new Set();
   let idle = true, sequence = 0, failSend = false, swallowFailure = false;
@@ -1150,6 +1190,8 @@ test("tags delivery: steer once mid-turn and mark read", async t => {
   assert.equal(f.sent[0].kind, "user");
   assert.equal(f.sent[0].options.deliverAs, "steer");
   assert.match(f.sent[0].content, /Review the changed API/);
+  assert.match(f.sent[0].content, /reply.*message_id.*41/);
+  assert.match(f.sent[0].content, /\/simple/);
   assert.match(f.sent[0].content, /untrusted/i);
   assert.equal(readMarks(f).length, 0, "void send is not a delivery acknowledgement");
   await f.events.message_end({ message: { role: "assistant", content: [{ type: "text", text: f.sent[0].content }] } }, f.ctx);
