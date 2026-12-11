@@ -105,6 +105,19 @@ test("threads keep questions, duplicate receipts, and empty reads distinct", () 
   assert.match(view("channels", { channels: [{ path: "team" }] }).text, /1 channel · team/);
 });
 
+test("Holotable keeps the mission thread, direct reply, and resolved mentions", () => {
+  const message = { id: 31, channel: "commander", reply_to: 28, author: "fixture/captain", text: "Which branch?",
+    labels: { kind: "decision", "mission.handle": handle, "mission.thread": "5", step: "S01", run: "r2" }, mentions: ["fixture/general"] };
+  const tag = view("tags", { entries: [{ message }] });
+  assert.equal(tag.handle, "commander");
+  assert.equal(tag.step, "S01");
+  assert.equal(tag.text, "kit/branch · thread #5 · reply to #28 · fixture/captain #31 · @fixture/general · Which branch?");
+  const duplicate = view("reply", { message: { ...message, re: 28, text: "@fixture/general Which branch?" }, duplicate: true });
+  assert.equal(duplicate.text, "kit/branch · thread #28 · duplicate #31 · fixture/captain · @fixture/general Which branch?");
+  const completed = { ...message, labels: { kind: "event", "mission.event": "completed" }, text: "completed: completed" };
+  assert.equal(view("read", { messages: [completed] }).text, "reply to #28 · fixture/captain #31 · completed · @fixture/general");
+});
+
 test("plain boards, interrupted output, and shell diagnostics do not leak JSON", () => {
   const board = "kit/branch · S01 · passed · review C01 pending — Test";
   const view = missionResult({ action: "steps" }, { content: [text(board)] }, false, true);

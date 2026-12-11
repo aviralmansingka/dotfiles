@@ -135,18 +135,33 @@ function problem(message, code, data) {
   return outcome("×", code, reason || "operation failed");
 }
 
+function threadContext({ channel, re, reply_to, labels }) {
+  const handle = clean(labels?.["mission.handle"]);
+  const thread = id(re) || id(Number(clean(labels?.["mission.thread"])));
+  const parent = id(reply_to);
+  return join(handle && channel !== `m/${handle}` && handle, thread && `thread ${thread}`,
+    parent && parent !== thread && `reply to ${parent}`);
+}
+
+function mentions(message, compact = false) {
+  return list(message.mentions).map(clean).filter(Boolean)
+    .filter(actor => !compact || !message.text.includes(`@${actor}`) && !message.text.includes(`@${actor.split("/").at(-1)}`))
+    .map(actor => `@${actor}`).join(" ");
+}
+
 function busMessage(action, message, duplicate) {
   const { author, channel, labels, text } = message;
   const ref = id(message.id);
   if (!ref || !clean(text)) return unknown();
-  const thread = id(message.re) || id(Number(clean(labels?.["mission.thread"]))) || id(message.reply_to);
   const event = clean(labels?.["mission.event"]);
+  const body = event && text.startsWith(`${event}: `) ? text.slice(event.length + 2) : text;
   const question = action === "ask" || ["decision", "question"].includes(labels?.kind) || event === "checkpoint-reached" || clean(text).endsWith("?");
   const post = action === "post" || action === "reply";
   const prefix = duplicate ? "duplicate" : post ? "posted" : clean(author);
   const mark = ["failed", "mission-failed"].includes(event) ? "×" : question ? "?" : "↳";
   return { handle: channel || labels?.["mission.handle"], step: labels?.step,
-    ...outcome(mark, thread && `thread ${thread}`, `${prefix} ${ref}`, event || labels?.kind === "answer" && "answer", text) };
+    ...outcome(mark, threadContext(message), `${prefix} ${ref}`, post && author, event || labels?.kind === "answer" && "answer",
+      mentions(message, true), body !== event && body) };
 }
 
 function messages(action, data) {
@@ -274,11 +289,11 @@ function detailRows(args, data, issue, exit) {
   const message = m => {
     if (!id(m?.id) || !clean(m.text)) return;
     const labels = m.labels;
-    const thread = id(m.re) || id(Number(clean(labels?.["mission.thread"])));
     const verdict = field("verdict", labels?.verdict);
-    const heading = join(m.author, m.channel, field("thread", thread), m.reply_to !== m.re && field("reply to", id(m.reply_to)),
-      labels?.step, labels?.["mission.event"] || labels?.kind, verdict, m.created_at);
+    const heading = join(m.author, m.channel, threadContext(m), labels?.step, labels?.["mission.event"] || labels?.kind, verdict, m.created_at);
     add(id(m.id), [heading, m.text].filter(Boolean).join("\n"), labels?.verdict === "fail" ? "error" : "text");
+    add("Mentions", mentions(m));
+    add("Run", labels?.run);
     for (const [key, value] of Object.entries(labels ?? {})) if (/^evidence\.\d+\.path$/.test(key)) add("Evidence", value);
   };
   const stepRow = (r, owner) => {
