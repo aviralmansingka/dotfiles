@@ -2,6 +2,9 @@
   "defaultProvider": "openai",
   "defaultModel": "gpt-6.3-astra",
   "defaultThinkingLevel": "high",
+  "theme": "gruvbox-material",
+  "tuiMode": "fullscreen",
+  "transport": "websocket-cached",
   "enabledModels": [
     "openai/gpt-6.3-astra:high",
     "claude-code/claude-opus-5-5:high",
