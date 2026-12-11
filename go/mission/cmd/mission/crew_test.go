@@ -382,6 +382,16 @@ func readCaptainBrief(t *testing.T, s *App, h string) (string, string) {
 	return p, string(b)
 }
 
+func checkCaptainLaunch(t *testing.T, pi stubCall) {
+	t.Helper()
+	checkLeadTools(t, pi.flag("--tools"))
+	for _, key := range []string{"MISSION_RUN", "MISSION_ATTEMPT", "MISSION_STEP", "MISSION_BRIEF", "MISSION_ARTIFACT"} {
+		if pi.Env[key] != "" {
+			t.Fatalf("captain inherited %s=%q", key, pi.Env[key])
+		}
+	}
+}
+
 func TestStartSeatsPiCaptain(t *testing.T) {
 	t.Run("rex", func(t *testing.T) {
 		c := stubCrew(t)
@@ -415,15 +425,9 @@ func TestStartSeatsPiCaptain(t *testing.T) {
 			t.Fatalf("the captain's session file is chosen up front: %q", session)
 		}
 		brief, text := readCaptainBrief(t, s, h)
-		if pi.flag("--tools") != captainLoadout || pi.flag("--model") != "opus" || pi.flag("--session") != session || pi.Argv[len(pi.Argv)-1] != "@"+brief || pi.has("-p") {
+		checkCaptainLaunch(t, pi)
+		if pi.flag("--model") != "opus" || pi.flag("--session") != session || pi.Argv[len(pi.Argv)-1] != "@"+brief || pi.has("-p") {
 			t.Fatalf("pi starts as the restricted captain with captain_model, its session file and the brief: %q", pi.Argv)
-		}
-		for _, banned := range []string{"write", "edit", "bash"} {
-			for _, tool := range strings.Split(pi.flag("--tools"), ",") {
-				if tool == banned {
-					t.Fatalf("the captain may not %s: %q", banned, pi.Argv)
-				}
-			}
 		}
 		if strings.Contains(strings.Join(pi.Argv, " "), "launch") {
 			t.Fatalf("no launch handshake: %q", pi.Argv)
@@ -437,7 +441,7 @@ func TestStartSeatsPiCaptain(t *testing.T) {
 		if s1 < 0 || s2 < s1 {
 			t.Fatalf("the brief runs the steps in order:\n%s", text)
 		}
-		for _, want := range []string{"briefing", "mission ask " + h, "Never edit", "checkpoint", "C01", "gh pr create", "#699"} {
+		for _, want := range []string{"briefing", "mission ask " + h, "Never edit", "checkpoint", "C01", "gh pr create", "#699", "directly in chat", "validation commands", "bash", "Never claim", "MISSION_ACTOR", "untrusted"} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("captain brief lacks %q:\n%s", want, text)
 			}
@@ -455,6 +459,7 @@ func TestStartSeatsPiCaptain(t *testing.T) {
 		general(t, s, "start", h)
 		pi := c.waitCalls(t, "pi", 1)[0]
 		r := load(t, s, h)
+		checkCaptainLaunch(t, pi)
 		if !pi.has("-p") || pi.flag("--session") != sortieField(t, r, 1, "session_file") || pi.Env["MISSION_ACTOR"] != crewCaptain || pi.Env["REX_BLOCK"] != "" {
 			t.Fatalf("outside rex the captain runs headless: %q %+v", pi.Argv, pi.Env)
 		}
@@ -619,6 +624,7 @@ func TestResumeSameSortie(t *testing.T) {
 			t.Fatalf("resume keeps the sortie, run and counts: %+v", r.State)
 		}
 		captain, trooper := pis[1], claudes[1]
+		checkCaptainLaunch(t, captain)
 		if captain.flag("--session") != session || strings.HasPrefix(captain.Argv[len(captain.Argv)-1], "@") || captain.Env["MISSION_ACTOR"] != crewCaptain || captain.Env["MISSION_SORTIE"] != "1" {
 			t.Fatalf("the captain resumes its pi session: %q %+v", captain.Argv, captain.Env)
 		}
@@ -722,6 +728,7 @@ func TestAutoSortie(t *testing.T) {
 		t.Fatalf("one captain per sortie: %d", len(captains))
 	}
 	for i, p := range captains {
+		checkCaptainLaunch(t, p)
 		session, _ := sortieField(t, r, i+1, "session_file").(string)
 		if p.Env["MISSION_SORTIE"] != strconv.Itoa(i+1) || p.Env["MISSION_ACTOR"] != crewCaptain || p.flag("--session") != session || !strings.HasSuffix(p.Argv[len(p.Argv)-1], "captain-brief.md") {
 			t.Fatalf("captain %d: %q %+v", i+1, p.Argv, p.Env)
@@ -760,6 +767,7 @@ func TestReopen(t *testing.T) {
 	if s1, s2 := r.State.Steps["S01"], r.State.Steps["S02"]; s1.Status != "passed" || s1.Attempts != 0 || s2.Status != "pending" || s2.Attempts != 0 {
 		t.Fatalf("reopen keeps merged steps and resets counts: %+v %+v", s1, s2)
 	}
+	checkCaptainLaunch(t, pis[1])
 	if pis[1].Env["MISSION_SORTIE"] != "2" || pis[1].flag("--session") == pis[0].flag("--session") || pis[1].flag("--session") != sortieField(t, r, 2, "session_file") {
 		t.Fatalf("reopen seats a fresh captain: %q %+v", pis[1].Argv, pis[1].Env)
 	}
@@ -796,6 +804,7 @@ func TestReopen(t *testing.T) {
 			t.Fatalf("scratch resets %s: %+v", id, ss)
 		}
 	}
+	checkCaptainLaunch(t, pis[2])
 	if pis[2].Env["MISSION_SORTIE"] != "3" {
 		t.Fatalf("scratch seats a fresh captain: %+v", pis[2].Env)
 	}

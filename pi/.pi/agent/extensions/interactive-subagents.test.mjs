@@ -802,6 +802,16 @@ assert.equal(
 			[],
 			"every bundled-worker tool resolves through the discovery scan",
 		);
+		mkdirSync(join(fixtureExts, "missions"));
+		writeFileSync(join(fixtureExts, "missions", "index.ts"), "export {};\n");
+		writeFileSync(join(fixtureExts, "ask-user-question.ts"), "export {};\n");
+		for (const name of ["mission-captain", "mission-commander"]) {
+			const profile = parseAgentDefinition(readFileSync(join(bundledAgentsDir, `${name}.md`), "utf8"), name);
+			assert.deepEqual(hooks.findUnknownProfileTools(profile.tools, [agentConfigDir]), [], name);
+			assert.equal(profile.subagentAgents, undefined, name);
+			assert.equal(hooks.buildSubagentToolAllowlist(profile.tools),
+				"mission,read,grep,find,ls,bash,tool_search,ask_user_question,ask_question", name);
+		}
 		const mcpProfile = "read, mcp, mcp__some-server, mcp__unconfigured";
 		assert.deepEqual(
 			hooks.findUnknownProfileTools(mcpProfile, [agentConfigDir]),
