@@ -10,7 +10,7 @@ import {
   type Theme,
   type ToolRenderers,
 } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, type Component } from "@earendil-works/pi-tui";
+import { truncateToWidth, wrapTextWithAnsi, type Component } from "@earendil-works/pi-tui";
 import { isHeredocTerminator, scanCommandContext, scanQuoteClose } from "./shell-classify.mjs";
 
 type RenderContext = Parameters<NonNullable<ToolRenderers["renderCall"]>>[2];
@@ -543,7 +543,8 @@ type CommandBody = { body: string; command: boolean; op: string };
 type CommandRender = { rows: CommandBody[]; title?: string };
 const highlightedCommands = new Map<string, { source: string; theme: string; rows: CommandBody[]; title?: string }>();
 
-function capTitle(title: string): string {
+function capTitle(tool: string, title: string): string {
+  if (tool === "bash") return title;
   const chars = [...title];
   return chars.length <= TITLE_CAP ? title : `${chars.slice(0, TITLE_CAP - 1).join("")}…`;
 }
@@ -1114,7 +1115,7 @@ async function requestTitle(ctx: ExtensionContext, row: Row, id: string, tool: s
     const title = clean(response.content.filter((block) => block.type === "text").map((block) => block.text).join(" "))
       .replace(/^["'`]+|["'`]+$/g, "").trim();
     if (!title) return;
-    row.generatedTitle = capTitle(title);
+    row.generatedTitle = capTitle(tool, title);
     row.invalidate?.();
   } catch {
   }
@@ -1267,20 +1268,22 @@ export default function (pi: ExtensionAPI) {
             if (!title && !row.restored && !row.titleRequested && context.argsComplete !== false && titleContext?.modelRegistry && source.trim()) {
               void requestTitle(titleContext, row, context.toolCallId, toolName, source);
             }
-            const label = title ? ` ${theme.fg("muted", `— ${capTitle(title)}`)}` : "";
-            if (commandsHidden) {
-              if (title) return [` ${glyph} ${name}${label}${theme.fg("dim", elapsed)}`];
+            if (commandsHidden && !title) {
               const room = width - clean(toolName).length - 12;
               return [` ${glyph} ${name} ${theme.fg("dim", `$ ${shortPedagogy(source, room)}`)}${theme.fg("dim", elapsed)}`];
             }
             if (commands.length === 1 && commands[0].command && !title) {
               return [` ${glyph} ${name} ${theme.fg("dim", "$")} ${commands[0].body}${theme.fg("dim", elapsed)}`];
             }
+            const label = title ? ` ${theme.fg("muted", `— ${capTitle(toolName, title)}`)}` : "";
+            const header = ` ${glyph} ${name}${label}${theme.fg("dim", elapsed)}`;
+            const headerLines = toolName === "bash" && title ? wrapTextWithAnsi(header, Math.max(1, width)) : [header];
+            if (commandsHidden || (title && !commands.length)) return headerLines;
             if (commands.length > 0) {
               const rail = theme.fg("borderMuted", "├─");
               const tail = theme.fg("borderMuted", "└─");
               return [
-                ` ${glyph} ${name}${label}${theme.fg("dim", elapsed)}`,
+                ...headerLines,
                 ...commands.map((row, index) => {
                   const followed = index < commands.length - 1;
                   if (!row.command) {
@@ -1292,9 +1295,6 @@ export default function (pi: ExtensionAPI) {
                   return ` ${theme.fg("borderMuted", "│")}  ${theme.fg("dim", row.op.padEnd(2))} ${row.body}`;
                 }),
               ];
-            }
-            if (title) {
-              return [` ${glyph} ${name}${label}${theme.fg("dim", elapsed)}`];
             }
           }
           if (toolName === "grep") {

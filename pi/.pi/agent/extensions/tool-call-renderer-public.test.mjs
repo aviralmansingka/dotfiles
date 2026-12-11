@@ -40,7 +40,10 @@ try {
     '  return { visualLines: skipped ? (keep === "start" ? out.slice(0, maxLines) : out.slice(out.length - maxLines)) : out, skippedCount: skipped };',
     '};',
   ].join("\n") + "\n");
-  writeFileSync(stubTui, 'exports.truncateToWidth = (text, width) => [...text].slice(0, width).join("");\n');
+  writeFileSync(stubTui, [
+    'exports.truncateToWidth = (text, width) => [...text].slice(0, width).join("");',
+    'exports.wrapTextWithAnsi = (text, width) => require("./agent.cjs").truncateToVisualLines(text, Infinity, width).visualLines;',
+  ].join("\n") + "\n");
   const jiti = createJiti(import.meta.url, {
     alias: {
       "@earendil-works/pi-coding-agent": stubAgent,
@@ -241,10 +244,15 @@ try {
   const jsCommentOnly = render(mcpScript.renderCall({ code: "// poll the mcp gateway status until tools respond" }, theme, context("js-comment-only", {}, quiet)));
   assert.match(jsCommentOnly, /^ ◇ mcpScript — poll the mcp gateway status until tools respond$/m, "a comment-only script renders the title as the whole row");
   assert.ok(!jsCommentOnly.includes("$"), "no $ leaf renders without executable text");
-  const longTitle = `# ${"word ".repeat(30).trim()}`;
-  const capped = render(bash.renderCall({ command: `${longTitle}\necho hi` }, theme, context("bash-cap", {}, quiet)));
-  assert.ok(capped.includes("…"), "overlong titles truncate with an ellipsis");
-  assert.ok(!capped.includes(longTitle.slice(2)), "the untruncated title never renders");
+  const longTitle = `List files in sorted order and count duplicate paths under ${"directory/".repeat(14)}src`;
+  const authored = bash.renderCall({ command: `# ${longTitle}\necho hi` }, theme, context("bash-long", {}, quiet));
+  assert.equal(render(authored), ` ◇ bash — ${longTitle}\n └─ $  <hl:bash>echo hi`);
+  const shownLines = authored.render(24);
+  assert.equal(shownLines.at(-1), " └─ $  <hl:bash>echo hi");
+  assert.equal(shownLines.slice(0, -1).join(""), ` ◇ bash — ${longTitle}`, "the full header wraps above the command");
+  assert.ok(shownLines.every((line) => [...line].length <= 24));
+  const capped = python.renderCall({ code: `# ${longTitle}\nprint(1)` }, theme, context("python-cap", {}, quiet));
+  assert.equal(render(capped).split("\n")[0], ` ◇ python — ${longTitle.slice(0, 59)}…`);
   const bsCommand = "printf 'a' \\\\ && \\" + "\n  echo b";
   const backslash = render(bash.renderCall({ command: bsCommand }, theme, context("bs", {}, quiet)));
   assert.match(backslash, /├─ \$ {2}.*printf/, "the wrapped command keeps its leaf");
@@ -925,11 +933,17 @@ try {
   const event = { toolName: "bash", toolCallId: genCtx.toolCallId, details: { exitCode: 0 } };
   assert.equal(toolResult(event), undefined, "tool_result never waits for a title");
   const beforeTitle = invalidations;
-  requests[0].resolve({ content: [{ type: "thinking", thinking: "ignore" }, { type: "text", text: '  "List files\n in sorted order"  ' }] });
+  requests[0].resolve({ content: [{ type: "thinking", thinking: "ignore" }, { type: "text", text: `  "${longTitle.replace(" in", "\n in")}"  ` }] });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(invalidations, beforeTitle + 1);
-  assert.equal(render(genCall), " ◇ bash — List files in sorted order");
-  assert.deepEqual(toolResult(event), { details: { exitCode: 0, intentTitle: "List files in sorted order" } });
+  assert.equal(render(genCall), ` ◇ bash — ${longTitle}`);
+  for (const width of [7, 16, 32]) {
+    const lines = genCall.render(width);
+    assert.ok(lines.every((line) => [...line].length <= width));
+    assert.equal(lines.join(""), ` ◇ bash — ${longTitle}`, `hidden title wraps in full at width ${width}`);
+  }
+  const persisted = toolResult(event);
+  assert.deepEqual(persisted, { details: { exitCode: 0, intentTitle: longTitle } });
   assert.equal(toolResult({ ...event, details: { intentTitle: "Existing title" } }), undefined);
   assert.equal(toolResult({ ...event, toolCallId: "other" }), undefined);
   assert.equal(requests.length, 1, "completed calls never request a second title");
@@ -984,8 +998,9 @@ try {
   assert.equal(toolResult({ toolCallId: "gen-old" }), undefined, "a reused call ID cannot inherit a late title");
   const genRestoredCtx = context("gen-restored", {});
   render(bash.renderCall({ command: "du -sh ." }, theme, genRestoredCtx));
-  render(bash.renderResult(result("42M .", { exitCode: 0, intentTitle: "measure the working tree size" }), options, theme, genRestoredCtx));
-  assert.match(render(bash.renderCall({ command: "du -sh ." }, theme, genRestoredCtx)), /— measure the working tree size/, "stored intentTitle survives reload");
+  render(bash.renderResult(result("42M .", persisted.details), options, theme, genRestoredCtx));
+  const restoredBash = bash.renderCall({ command: "du -sh ." }, theme, genRestoredCtx);
+  assert.equal(restoredBash.render(16).join(""), ` ◆ bash — ${longTitle}`, "stored intentTitle survives reload");
   assert.match(render(bash.renderCall({ command: "# authored title\ndu -sh ." }, theme, genRestoredCtx)), /— authored title/, "a leading comment still takes precedence over a stored title");
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(titleRequests.length, 0, "restored rows never make inference calls");
