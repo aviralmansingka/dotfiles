@@ -8,6 +8,14 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     try { await fn(event, ctx); }
     catch (e: any) { bridge.error = e.message; ctx.ui.notify("Mission tracking: " + e.message, "warning"); }
   };
+  let busTimer: ReturnType<typeof setInterval> | undefined;
+  const stopBus = () => {
+    clearInterval(busTimer);
+    busTimer = undefined;
+    if (bridge.busSession) bridge.busSession.active = false;
+  };
+  const pollBus = guarded(async (_event: any, ctx: any) => { await bridge.pollBus(pi, ctx); });
+  pi.on("turn_end", pollBus);
   const badge = async (ctx: any, record?: any) => {
     if (!bridge.hint) {
       ctx.ui.setStatus?.("mission", record ? `${record.handle} · ${record.state?.status || "unknown"}` : undefined);
@@ -17,12 +25,18 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     ctx.ui.setStatus?.("mission", `${bridge.hint.handle} · ${c?.attempt?.step || c?.record.state.status}`);
   };
   pi.on("session_start", guarded(async (_e: any, ctx: any) => {
+    stopBus();
+    bridge.resetBus();
+    if (bridge.busSession) {
+      busTimer = setInterval(() => ctx.isIdle() ? pollBus(undefined, ctx) : undefined, 30_000);
+      busTimer.unref();
+    }
     await bridge.restore(ctx);
     if (bridge.hint) await bridge.record(ctx, {type:"session-start",summary:"Pi session bound to the mission run"});
     await badge(ctx);
   }));
   pi.on("session_before_switch", guarded(async (_e: any, ctx: any) => { await bridge.record(ctx, { type: "session-end", summary: "Session switch; ownership preserved for resume" }); }));
-  pi.on("session_shutdown", guarded(async (_e: any, ctx: any) => { await bridge.record(ctx, { type: "session-end", summary: "Session shutdown; preserve transcript and owner" }); }));
+  pi.on("session_shutdown", guarded(async (_e: any, ctx: any) => { stopBus(); await bridge.record(ctx, { type: "session-end", summary: "Session shutdown; preserve transcript and owner" }); }));
   pi.on("before_agent_start", async (_e, ctx) => {
     bridge.lastOutcome = undefined;
     if (!bridge.hint) {
@@ -68,7 +82,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   }));
   pi.on("tool_execution_start", guarded(async (e: any, ctx: any) => { await bridge.record(ctx, { type: "tool-start", tool: e.toolName, summary: "Tool call " + e.toolCallId }); }));
   pi.on("tool_execution_end", guarded(async (e: any, ctx: any) => { await bridge.record(ctx, { type: "tool-end", tool: e.toolName, summary: "Tool call " + e.toolCallId + (e.isError ? " failed" : " ended") }); }));
-  pi.on("message_end", guarded(async (event: any, ctx: any) => { await bridge.report(ctx, event?.message); }));
+  pi.on("message_end", guarded(async (event: any, ctx: any) => { await bridge.observeBusMessage(event?.message); await bridge.report(ctx, event?.message); }));
 
   pi.registerTool({
     name: "mission", label: "Mission", exposure: "deferred",

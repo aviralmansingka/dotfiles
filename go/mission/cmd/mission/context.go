@@ -32,8 +32,13 @@ func attemptLine(r mission.Record) string {
 
 func stepBrief(r mission.Record, st mission.Step) string {
 	text := assignedBrief(r.Mission, st)
-	if a := listedAttempt(r); a != nil && a.Brief != "" {
-		text = a.Brief
+	if a := listedAttempt(r); a != nil {
+		if a.Brief != "" {
+			text = a.Brief
+		}
+		if h, e := harnessNamed(a.Harness); e == nil && h.DecisionReply != "" {
+			text += "\n" + h.DecisionReply + "\n"
+		}
 	}
 	thread := "THREAD_ID"
 	if id := r.State.Steps[st.ID].ThreadID; id != 0 {
