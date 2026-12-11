@@ -12,6 +12,9 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import { isHeredocTerminator, scanCommandContext, scanQuoteClose } from "./shell-classify.mjs";
+import { clean, formatElapsed, plural, safeLine } from "./render-text.mjs";
+import { guardView, missionGuard, missionResult, requestRows } from "./missions/presentation.mjs";
+import { missionArgs, missionHistory, missionLines } from "./missions/render.ts";
 
 type RenderContext = Parameters<NonNullable<ToolRenderers["renderCall"]>>[2];
 type Result = Parameters<NonNullable<ToolRenderers["renderResult"]>>[0];
@@ -59,30 +62,8 @@ function finiteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function safeLine(value: unknown): string {
-  return asString(value)
-    .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "")
-    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
-    .replace(/\t/g, "  ")
-    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
-}
-
-function clean(value: unknown): string {
-  return safeLine(value).replace(/\s+/g, " ").trim();
-}
-
 function firstLine(value: unknown): string {
   return clean(asString(value).split("\n").find((line) => line.trim()));
-}
-
-function plural(count: number, unit: string): string {
-  return `${count} ${unit}${count === 1 ? "" : "s"}`;
-}
-
-function formatElapsed(milliseconds: number): string {
-  if (milliseconds < 1000) return "";
-  if (milliseconds < 60000) return `${(milliseconds / 1000).toFixed(1)}s`;
-  return `${Math.floor(milliseconds / 60000)}m${Math.floor((milliseconds % 60000) / 1000)}s`;
 }
 
 const repoRoots = new Map<string, string | null>();
@@ -1125,6 +1106,7 @@ export default function (pi: ExtensionAPI) {
   let titleContext: ExtensionContext | undefined;
   let telegramActive = false;
   const telegramCalls = new Set<string>();
+  const history = missionHistory(pi, id => rows.get(id)?.invalidate?.());
   function resetTelegramRun(): void {
     telegramActive = false;
     telegramCalls.clear();
@@ -1132,6 +1114,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_start", (_event, ctx) => {
     resetTelegramRun();
     titleContext = (ctx.mode ?? "tui") === "tui" ? ctx : undefined;
+    history.restore(ctx.sessionManager.buildContextEntries?.());
     const nextId = ctx.sessionManager.getSessionId();
     if (sessionId === nextId) return;
     disposeState();
@@ -1210,11 +1193,12 @@ export default function (pi: ExtensionAPI) {
     titleContext = undefined;
     resetTelegramRun();
     disposeState();
+    history.restore();
     unsubscribe();
   });
 
   pi.registerShortcut("ctrl+q", {
-    description: "Toggle command row visibility",
+    description: "Toggle command rows and raw mission details",
     handler(ctx) {
       commandsHidden = !commandsHidden;
       for (const row of rows.values()) row.invalidate?.();
@@ -1230,11 +1214,19 @@ export default function (pi: ExtensionAPI) {
       renderCall(args, theme, context) {
         const row = capture(context);
         if (!row.settled && context.executionStarted) arm(row);
+        const mission = missionArgs(toolName, args);
         return component((width = 200) => {
           const glyph = row.failed ? theme.fg("error", "×") : row.settled ? theme.fg("success", "◆") : theme.fg("accent", "◇");
           const elapsedValue = !row.restored && finiteNumber(row.startedAt)
             ? formatElapsed(Math.max(0, (row.completedAt ?? Date.now()) - row.startedAt)) : "";
           const elapsed = elapsedValue ? ` · ${elapsedValue}` : "";
+          if (mission) {
+            if (row.leafResult) return [];
+            const details = context.expanded ? requestRows(mission) : [];
+            const hint = mission.message_id ? `#${mission.message_id}` : details.length ? "" : clean(mission.blocker || mission.summary || mission.text || mission.title);
+            const command = toolName === "bash" && !commandsHidden ? `$ ${asString(asRecord(args).command)}` : "";
+            return missionLines(mission, { mark: "◇", text: hint, details }, theme, width, context.outputPad, elapsedValue, command);
+          }
           const name = theme.fg("text", theme.bold(clean(toolName)));
           if (toolName.startsWith("mcp__")) {
             const mcp = mcpIdentity(toolName);
@@ -1312,6 +1304,34 @@ export default function (pi: ExtensionAPI) {
       },
       renderResult(result, { expanded, isPartial }, theme, context) {
         const row = capture(context);
+        const mission = missionArgs(toolName, context.args);
+        const error = context.isError || asRecord(result).isError === true;
+        const guard = error && missionGuard(textContent(result));
+        if (mission || guard) {
+          row.leafResult = true;
+          row.settled = !isPartial;
+          if (isPartial) arm(row);
+          else {
+            if (!row.restored) row.completedAt ??= Date.now();
+            stop(row);
+          }
+          const raw = textContent(result);
+          const view = isPartial ? { mark: "●", text: "running", details: expanded && mission ? requestRows(mission) : [] }
+            : guard ? guardView(raw, expanded) : missionResult(mission, result, error, expanded);
+          const args = guard ? { ...mission, label: "guard", action: mission?.action || toolName } : mission;
+          const repeat = !expanded && !isPartial && !error && history.repeated(context.toolCallId, mission, result);
+          const structured = expanded && view.details.length > 0 && !isPartial;
+          const path = clean(asRecord(result.details).fullOutputPath);
+          const detail = expanded ? [toolName === "mission" && JSON.stringify(context.args), raw || JSON.stringify(result.details),
+            path && `Full output: ${path}`].filter(Boolean).join("\n") : "";
+          return component((width = 200) => {
+            const duration = context.durationMs ?? (!row.restored && row.startedAt ? (row.completedAt ?? Date.now()) - row.startedAt : 0);
+            const command = mission && toolName === "bash" && !commandsHidden ? `$ ${asString(asRecord(context.args).command)}` : "";
+            const hint = structured && commandsHidden && !path && (!guard || Boolean(mission));
+            return missionLines(args, repeat ? { ...view, mark: "○", text: "unchanged" } : view,
+              theme, width, context.outputPad, formatElapsed(duration), [command, !hint && (!guard || mission) && detail].filter(Boolean).join("\n"), hint);
+          });
+        }
         const storedTitle = asString(asRecord(asRecord(result).details).intentTitle);
         if (storedTitle && row.storedTitle !== storedTitle) {
           row.storedTitle = storedTitle;
@@ -1381,6 +1401,7 @@ export default function (pi: ExtensionAPI) {
         return component(draw);
       },
     };
+    if (toolName === "mission") return mine;
     const other = CONNECTED.has(toolName) || FILE_TOOLS.has(toolName) || OUTPUT_TOOLS.has(toolName) || INSPECT_TOOLS.has(toolName) || PEDAGOGY_TOOLS.has(toolName) || RECEIPT_TOOLS.has(toolName) || toolName.startsWith("mcp__") ? undefined : next();
     if (!other?.renderResult) return mine;
     if (toolName === "tuicr_reply" && other.renderCall) return other;

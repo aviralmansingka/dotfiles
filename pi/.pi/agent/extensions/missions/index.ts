@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { MissionBridge, missionToolBlock, trackingFailureBlock } from "./core.mjs";
+import { missionResult } from "./presentation.mjs";
 
 export default function missions(pi: ExtensionAPI, options = {}) {
   const bridge = new MissionBridge(options);
@@ -22,7 +23,9 @@ export default function missions(pi: ExtensionAPI, options = {}) {
       return;
     }
     const c = await bridge.current(ctx);
-    ctx.ui.setStatus?.("mission", `${bridge.hint.handle} · ${c?.attempt?.step || c?.record.state.status}`);
+    const checkpoint = c?.record.state.pending_checkpoint;
+    const status = checkpoint ? `${checkpoint} review pending` : c?.attempt?.step || c?.record.state.status;
+    ctx.ui.setStatus?.("mission", `${bridge.hint.handle} · ${status}`);
   };
   pi.on("session_start", guarded(async (_e: any, ctx: any) => {
     stopBus();
@@ -125,7 +128,18 @@ export default function missions(pi: ExtensionAPI, options = {}) {
         ctx.ui.notify("Use /mission list or /mission attach|start|status|steps REPO/SLUG", "warning");
         return;
       }
-      try { const result = await bridge.action(ctx, { action, handle }); await badge(ctx); ctx.ui.notify(JSON.stringify(result, null, 2), "info"); }
+      try {
+        const result = await bridge.action(ctx, { action, handle });
+        await badge(ctx);
+        if (ctx.mode === "tui") {
+          const expanded = ctx.ui.getToolsExpanded();
+          const view = missionResult({ action, handle }, { details: result }, false, expanded);
+          const title = [view.mark, "mission", action, view.handle || handle, view.step].filter(Boolean).join(" ");
+          const lines = [`${title}  ${view.text}`, ...view.details.map(({ label, body }) => `${label}  ${body}`)];
+          if (expanded && !view.details.length) lines.push(JSON.stringify(result, null, 2));
+          ctx.ui.notify(lines.join("\n"), view.mark === "×" ? "error" : ["?", "!"].includes(view.mark) ? "warning" : "info");
+        } else ctx.ui.notify(JSON.stringify(result, null, 2), "info");
+      }
       catch (e: any) { ctx.ui.notify(e.message, "error"); }
     },
   });
