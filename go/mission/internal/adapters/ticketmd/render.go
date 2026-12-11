@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
@@ -75,6 +76,21 @@ func crew(labels mission.Labels) string {
 	return cmp.Or(strings.Join(parts, " · "), "default")
 }
 
+func extraLabels(labels mission.Labels, shown ...string) string {
+	var parts []string
+	for key, value := range labels {
+		switch key {
+		case "state", "role", "group", "harness", "model":
+			continue
+		}
+		if !slices.Contains(shown, key) {
+			parts = append(parts, code(key+"="+value))
+		}
+	}
+	slices.Sort(parts)
+	return strings.Join(parts, " · ")
+}
+
 func section(brief, title string) string {
 	var lines strings.Builder
 	depth := 0
@@ -108,6 +124,9 @@ func block(r tracker.Record) string {
 	if count := r.Labels["evidence_count"]; count != "" {
 		fmt.Fprintf(&b, " · evidence %s", count)
 	}
+	if labels := extraLabels(r.Labels, "retry", "current_step", "captain", "last_result", "update_every", "evidence_count"); labels != "" {
+		fmt.Fprintf(&b, "\n\nLabels: %s", labels)
+	}
 	b.WriteString("\n\n## Steps\n\n")
 	for _, st := range r.Steps {
 		fmt.Fprintf(&b, "- %s **%s · %s**\n", box(st.State == "passed"), st.ID, st.Title)
@@ -115,6 +134,9 @@ func block(r tracker.Record) string {
 			fmt.Fprintf(&b, "  - Builds: %s\n", strings.ReplaceAll(st.Instructions, "\n", "\n    "))
 		}
 		fmt.Fprintf(&b, "  - Crew: %s\n", crew(st.Labels))
+		if labels := extraLabels(st.Labels); labels != "" {
+			fmt.Fprintf(&b, "  - Labels: %s\n", labels)
+		}
 		if st.Acceptance != "" {
 			fmt.Fprintf(&b, "  - Done when: %s\n", strings.ReplaceAll(st.Acceptance, "\n", "\n    "))
 		}
@@ -144,6 +166,24 @@ func Body(r tracker.Record, previous string) string {
 	return body
 }
 
+var specLine = regexp.MustCompile(`\n<!-- spec_hash: [^\n]* -->`)
+
+func replaceUnmarked(previous, lastHash, next string) string {
+	i := strings.LastIndex(previous, "## Why\n\n")
+	if i < 0 {
+		return ""
+	}
+	marker := specLine.FindStringIndex(previous[i:])
+	if marker == nil {
+		return ""
+	}
+	j := i + marker[1]
+	if mission.Digest([]byte(begin+"\n"+previous[i:j]+"\n"+end)) != lastHash {
+		return ""
+	}
+	return strings.TrimSuffix(previous[:i], begin+"\n") + next + strings.TrimPrefix(previous[j:], "\n"+end)
+}
+
 func Render(r tracker.Record, previous string) (body, hash, repairComment string) {
 	next := block(r)
 	hash = mission.Digest([]byte(next))
@@ -155,6 +195,9 @@ func Render(r tracker.Record, previous string) (body, hash, repairComment string
 			oldHash = mission.Digest([]byte(previous[i : len(previous)-len(after)]))
 			body = previous[:i] + next + after
 		}
+	}
+	if body == "" && r.Ticket != nil {
+		body = replaceUnmarked(previous, r.Ticket.BlockHash, next)
 	}
 	if body == "" {
 		if previous != "" {

@@ -1,0 +1,8 @@
+[
+  {"request":"GET /issues","status":200,"response":[]},
+  {"request":"GET /labels","status":200,"response":[{"name":"mission","color":"5319e7"},{"name":"role:trooper","color":"0e8a16"}]},
+  {"request":"POST /labels","status":201,"response":{"name":"harness:pi","id":301}},
+  {"request":"POST /labels","status":201,"response":{"name":"state:ready","id":302}},
+  {"request":"POST /issues","status":201,"response":{"number":17,"html_url":"https://github.com/example/demo/issues/17","state":"open"}},
+  {"request":"POST /issues/17/comments","status":201,"response":{"id":918,"body":"**Mission defined** · dotfiles/tracker-test"}}
+]
