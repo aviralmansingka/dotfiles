@@ -30,7 +30,7 @@ General:
   mission retry STEP --note TEXT          Start a fresh attempt from the recorded step base
 
 Crew:
-  mission steps [REPO[/SLUG]] [--state S]   Step board; --record returns the ledger
+  mission steps [REPO[/SLUG]] [--state S]   Step board and ticket URL; --record returns the ledger
   mission claim STEP [--agent NAME] [--take]
   mission release STEP [--note TEXT]
   mission complete STEP --brief FILE [--evidence REF]... [--note TEXT] [--cwd DIR]
@@ -52,10 +52,28 @@ A STEP is S01, REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SLUG)
 
 Setup and demo:
   mission checks                         List registered check presets
-  mission repo add dotfiles --checkout ~/dotfiles
+  mission repo list                       Show checkout bindings and tracker settings
+  mission repo add REPO --checkout DIR [--remote URL] [--tracker vault]
+  mission repo add REPO --checkout DIR --tracker github --github-repo OWNER/REPO
+  mission repo add REPO --checkout DIR --tracker linear --linear-team KEY_OR_UUID
+      [--linear-state STATUS=NAME]...    Example: --linear-state 'waiting=In Review'
   mission workspace REPO/SLUG [--base main] [--root PATH | --cwd EXISTING_WORKTREE]
   mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE --workspace ID --pane ID
   mission demo --vault ./demo-vault        Seed isolated, simulated records
+
+Mission tickets:
+  The vault is the store. Default: vault only. Omit --tracker to keep existing settings.
+  GitHub uses GITHUB_TOKEN or gh auth token. Linear uses LINEAR_API_KEY.
+  Tickets or queued writes prevent a destination change. Each mission has one issue.
+  After the vault commits, writes refresh the marked block and labels. Older missions
+  get a ticket and one summary per passed step on the next write. Outages queue retries.
+  define posts the definition event; start, stop, resume and cancel post state changes.
+  claim and run post the agent, machine, harness and model. retry and reopen post a retry.
+  complete runs checks first and sends nothing on required failure. complete and fail
+  post the result briefing, checks, commit and evidence hashes. fail can quote a log excerpt.
+  accept posts the decision, note and evidence hash. Final success or failure adds a comment.
+  Other writes refresh without routine comments. Reads and heartbeats do not sync.
+  Full check logs, evidence files, worktrees, branches, heartbeats and sessions stay local.
 
 ` + busHelp + `
 ` + holotableHelp + `

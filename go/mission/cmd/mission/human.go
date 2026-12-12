@@ -92,11 +92,17 @@ func rowLine(r stepRow) string {
 	if r.Review != "" {
 		parts = append(parts, "review "+r.Review)
 	}
+	if r.TicketURL != "" {
+		parts = append(parts, r.TicketURL)
+	}
 	return withNext(strings.Join(parts, " · ")+" — "+r.Title, r.NextCommand)
 }
 
 func recordLine(v recordView) string {
 	line := fmt.Sprintf("%s %s", v.Handle, v.State.Status)
+	if v.State.Ticket != nil {
+		line += " · " + v.State.Ticket.URL
+	}
 	if v.State.Current != "" {
 		line += " at " + v.State.Current
 	}

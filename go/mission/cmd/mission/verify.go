@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
@@ -21,12 +22,7 @@ func (s *App) verify(h, id string) (mission.Record, error) {
 		if e != nil {
 			return e
 		}
-		d, _ := s.Repo.Dir(h)
-		b, e := os.ReadFile(filepath.Join(d, "mission.md"))
-		if e != nil {
-			return e
-		}
-		if mission.Digest(b) != a.SpecHash {
+		if r.DefinitionHash != a.SpecHash {
 			return mission.Problem("brief_changed", "mission changed since this attempt started")
 		}
 		st = attemptDefinition(*r, *a)
@@ -72,6 +68,7 @@ func (s *App) executeChecks(st mission.Step, cwd string, before mission.Snapshot
 			continue
 		}
 		name, advisory := mission.Advisory(res.Check)
+		started := time.Now()
 		if verdict, summary, ok := mission.PureCheck(name, before); ok {
 			res.Verdict, res.Summary = verdict, summary
 		} else if out, log, e := s.Checks.Run(name, cwd, before); e != nil {
@@ -79,6 +76,7 @@ func (s *App) executeChecks(st mission.Step, cwd string, before mission.Snapshot
 		} else {
 			res.Verdict, res.Summary, logs[i] = out.Verdict, out.Summary, log
 		}
+		res.Duration = max(time.Millisecond, time.Since(started).Round(time.Millisecond))
 		if mission.Blocks(res.Verdict) && !advisory {
 			blocked = true
 		}

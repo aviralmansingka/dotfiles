@@ -65,6 +65,26 @@ func TestEveryCommandTheSkillNamesExists(t *testing.T) {
 	}
 }
 
+func TestEveryFlagTheSkillNamesExists(t *testing.T) {
+	skill := readRepoFile(t, skillPath)
+	names := codeCommands(skill)
+	for _, flag := range docFlags(skill) {
+		if !slices.ContainsFunc(names, func(verb string) bool {
+			_, err := platform.ParseArgs([]string{verb, flag + "=true"})
+			return err == nil
+		}) {
+			t.Errorf("unknown skill flag %s", flag)
+		}
+	}
+	for file, text := range map[string]string{skillPath: skill, "README": readRepoFile(t, "go/mission/README.md"), "--help": help} {
+		for _, flag := range []string{"--tracker", "--github-repo", "--linear-team", "--linear-state"} {
+			if !slices.Contains(docFlags(text), flag) {
+				t.Errorf("%s missing %s", file, flag)
+			}
+		}
+	}
+}
+
 func TestNoDocMentionsRemovedCommands(t *testing.T) {
 	root := repoRoot(t)
 	files := []string{skillPath, "go/mission/README.md"}

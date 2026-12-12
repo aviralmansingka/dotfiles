@@ -87,12 +87,13 @@ type Evidence struct {
 	Hash string `yaml:"hash" json:"hash"`
 }
 type CheckResult struct {
-	Check    string     `yaml:"check" json:"check"`
-	Version  string     `yaml:"version" json:"version"`
-	Verdict  string     `yaml:"verdict" json:"verdict"`
-	At       string     `yaml:"at" json:"at"`
-	Summary  string     `yaml:"summary" json:"summary"`
-	Evidence []Evidence `yaml:"evidence,omitempty" json:"evidence,omitempty"`
+	Duration time.Duration `yaml:"duration,omitempty" json:"duration,omitempty"`
+	Check    string        `yaml:"check" json:"check"`
+	Version  string        `yaml:"version" json:"version"`
+	Verdict  string        `yaml:"verdict" json:"verdict"`
+	At       string        `yaml:"at" json:"at"`
+	Summary  string        `yaml:"summary" json:"summary"`
+	Evidence []Evidence    `yaml:"evidence,omitempty" json:"evidence,omitempty"`
 }
 type Verification struct {
 	ID             string        `yaml:"id" json:"id"`
@@ -109,11 +110,19 @@ type Checkpoint struct {
 	Kind     string `yaml:"kind" json:"kind"`
 	Question string `yaml:"question" json:"question"`
 }
+type TrackerSettings struct {
+	Tracker      string            `yaml:"tracker" json:"tracker"`
+	GitHubRepo   string            `yaml:"github_repo,omitempty" json:"github_repo,omitempty"`
+	LinearTeam   string            `yaml:"linear_team,omitempty" json:"linear_team,omitempty"`
+	LinearStates map[string]string `yaml:"linear_states,omitempty" json:"linear_states,omitempty"`
+}
+
 type Repo struct {
-	ID       string            `yaml:"id" json:"id"`
-	Slug     string            `yaml:"repo_slug" json:"slug"`
-	Remote   string            `yaml:"remote,omitempty" json:"remote,omitempty"`
-	Bindings map[string]string `yaml:"checkouts" json:"checkouts"`
+	TrackerSettings `yaml:",inline"`
+	ID              string            `yaml:"id" json:"id"`
+	Slug            string            `yaml:"repo_slug" json:"slug"`
+	Remote          string            `yaml:"remote,omitempty" json:"remote,omitempty"`
+	Bindings        map[string]string `yaml:"checkouts" json:"checkouts"`
 }
 type StepState struct {
 	ThreadID int64  `yaml:"thread_id,omitempty" json:"thread_id,omitempty"`
@@ -155,6 +164,7 @@ type Seat struct {
 	Layer   string `yaml:"layer,omitempty" json:"layer,omitempty"`
 }
 type Attempt struct {
+	Model         string         `yaml:"model,omitempty" json:"model,omitempty"`
 	Execution     string         `yaml:"execution,omitempty" json:"execution,omitempty"`
 	Harness       string         `yaml:"harness,omitempty" json:"harness,omitempty"`
 	Progress      []Progress     `yaml:"progress,omitempty" json:"progress,omitempty"`
@@ -193,6 +203,8 @@ type Attempt struct {
 	Verifications []Verification `yaml:"verifications,omitempty" json:"verifications,omitempty"`
 }
 type State struct {
+	Ticket      *Ticket               `yaml:"ticket,omitempty" json:"ticket,omitempty"`
+	Outbox      []PendingSync         `yaml:"outbox,omitempty" json:"-"`
 	Runtime     *RuntimeBinding       `yaml:"runtime,omitempty" json:"runtime,omitempty"`
 	Schema      int                   `yaml:"schema_version" json:"schema_version"`
 	Mission     string                `yaml:"mission" json:"mission"`
@@ -231,9 +243,10 @@ type Decision struct {
 	At           string `yaml:"at" json:"at"`
 }
 type Record struct {
-	Handle  string  `json:"handle"`
-	Mission Mission `json:"mission"`
-	State   State   `json:"state"`
+	DefinitionHash string  `yaml:"-" json:"-"`
+	Handle         string  `json:"handle"`
+	Mission        Mission `json:"mission"`
+	State          State   `json:"state"`
 }
 type Claim struct {
 	Handle      string            `json:"handle"`

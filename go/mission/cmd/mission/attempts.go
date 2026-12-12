@@ -136,7 +136,7 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 			return r, e
 		}
 		if !a.Briefing && !s.verified(r, *a) {
-			if r, e = s.verify(h, id); e != nil {
+			if r, e = s.preparingResult().verify(h, id); e != nil {
 				return r, e
 			}
 			a, _ = mission.FindAttempt(&r.State, id)
@@ -179,12 +179,7 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 			if !s.verified(*r, *a) {
 				return mission.Problem("evidence_changed", "checked input changed; run checks again before completing")
 			}
-			d, _ := s.Repo.Dir(h)
-			spec, e := os.ReadFile(filepath.Join(d, "mission.md"))
-			if e != nil {
-				return e
-			}
-			if mission.Digest(spec) != a.SpecHash {
+			if r.DefinitionHash != a.SpecHash {
 				return mission.Problem("brief_changed", "brief changed during this run; completion refused")
 			}
 			p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
@@ -274,7 +269,8 @@ func (s *App) fail(h, stepID, run, note string, brief *briefing) (mission.Record
 		return mission.Record{}, mission.Problem("usage", "fail needs --brief FILE with a Cause section")
 	}
 	var id string
-	r, e := s.update(h, func(r *mission.Record) error {
+	prep := s.preparingResult()
+	r, e := prep.update(h, func(r *mission.Record) error {
 		if e := requireOpen(*r); e != nil {
 			return e
 		}
@@ -300,7 +296,7 @@ func (s *App) fail(h, stepID, run, note string, brief *briefing) (mission.Record
 	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer signal.Stop(sigs)
 	if brief != nil {
-		if r, e = s.verify(h, id); e != nil {
+		if r, e = prep.verify(h, id); e != nil {
 			return r, e
 		}
 	}

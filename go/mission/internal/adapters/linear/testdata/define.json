@@ -1,0 +1,12 @@
+[
+  {"operation": "Team", "response": {"data": {"teams": {"nodes": [{"id": "ca8b22d0-db83-422d-b163-b560b3e4e515", "states": {"nodes": [{"id": "4ff402d7-6821-4082-ae1a-70ae586a4c7a"}]}, "labels": {"nodes": [], "pageInfo": {"hasNextPage": false, "endCursor": null}}}]}}}},
+  {"operation": "Find", "response": {"data": {"team": {"issues": {"nodes": []}}}}},
+  {"operation": "Label", "response": {"data": {"issueLabelCreate": {"success": true, "issueLabel": {"id": "00bd4990-f85d-404e-a65d-ead27cdb62f5"}}}}},
+  {"operation": "Label", "response": {"data": {"issueLabelCreate": {"success": true, "issueLabel": {"id": "b24d6d33-736e-4d56-84a4-b17bc9c64810"}}}}},
+  {"operation": "Label", "response": {"data": {"issueLabelCreate": {"success": true, "issueLabel": {"id": "85f4226b-83a1-45be-9003-6e3fa64c8b9e"}}}}},
+  {"operation": "Label", "response": {"data": {"issueLabelCreate": {"success": true, "issueLabel": {"id": "812b700d-ccfc-440e-a27c-3d58ee93dfdb"}}}}},
+  {"operation": "Label", "response": {"data": {"issueLabelCreate": {"success": true, "issueLabel": {"id": "79ba99c0-ad34-4367-b884-96bc99999beb"}}}}},
+  {"operation": "Label", "response": {"data": {"issueLabelCreate": {"success": true, "issueLabel": {"id": "85b42e17-0287-4c85-9eb7-412fe958c8fb"}}}}},
+  {"operation": "Create", "response": {"data": {"issueCreate": {"success": true, "issue": {"id": "7d6793e8-044e-4b45-94cc-00b98e97fd1f", "url": "https://linear.app/example/issue/OPS-17/test-tracker"}}}}},
+  {"operation": "Comment", "response": {"data": {"commentCreate": {"success": true}}}}
+]

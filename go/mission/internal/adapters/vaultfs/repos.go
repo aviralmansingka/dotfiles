@@ -3,12 +3,13 @@ package vaultfs
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
 )
 
-func (s *Store) AddRepo(slug, checkout, remote string) (mission.Repo, error) {
+func (s *Store) AddRepo(slug, checkout, remote string, settings ...mission.TrackerSettings) (mission.Repo, error) {
 	var r mission.Repo
 	if !mission.ValidSlug(slug) {
 		return r, mission.Problem("invalid_slug", "repository slug must be 3–64 lowercase letters/digits/hyphens")
@@ -30,7 +31,10 @@ func (s *Store) AddRepo(slug, checkout, remote string) (mission.Repo, error) {
 		if e != nil {
 			return e
 		}
-		if b, e := os.ReadFile(p); e == nil {
+		r.Tracker = "vault"
+		b, e := os.ReadFile(p)
+		registered := e == nil
+		if registered {
 			if _, e = platform.ParseMarkdown(b, &r); e != nil {
 				return e
 			}
@@ -40,13 +44,32 @@ func (s *Store) AddRepo(slug, checkout, remote string) (mission.Repo, error) {
 		} else if !os.IsNotExist(e) {
 			return e
 		} else {
-			r = mission.Repo{ID: "repo-" + slug, Slug: slug, Bindings: map[string]string{}}
+			r.ID, r.Slug, r.Bindings = "repo-"+slug, slug, map[string]string{}
+		}
+		if len(settings) > 0 && settings[0].Tracker != "" {
+			next := settings[0]
+			if registered && (r.Tracker != next.Tracker || r.GitHubRepo != next.GitHubRepo || r.LinearTeam != next.LinearTeam) {
+				rows, err := s.listRepo(slug)
+				if err != nil {
+					return err
+				}
+				var handles []string
+				for _, row := range rows {
+					if row.State.Ticket != nil || len(row.State.Outbox) != 0 {
+						handles = append(handles, row.Handle)
+					}
+				}
+				if len(handles) > 0 {
+					return mission.Problem("tracker_in_use", "cannot switch tracker: tickets or pending writes for %s", strings.Join(handles, ", "))
+				}
+			}
+			r.TrackerSettings = next
 		}
 		r.Bindings[platform.Machine()] = c
 		if remote != "" {
 			r.Remote = remote
 		}
-		b, e := platform.Markdown(r, "# "+slug+"\n\nRepository registration for local mission execution. Checkout bindings are machine-specific.")
+		b, e = platform.Markdown(r, "# "+slug+"\n\nRepository registration for local mission execution. Checkout bindings are machine-specific.")
 		if e != nil {
 			return e
 		}
@@ -91,6 +114,7 @@ func (s *Store) Repo(slug string) (mission.Repo, error) {
 	if e != nil {
 		return r, mission.Problem("repo_not_registered", "register %s with mission repo add first", slug)
 	}
+	r.Tracker = "vault"
 	_, e = platform.ParseMarkdown(b, &r)
 	return r, e
 }

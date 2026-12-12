@@ -118,6 +118,7 @@ func (s *Store) read(handle string, throughEdit bool) (mission.Record, error) {
 	if e != nil {
 		return r, mission.Problem("not_found", "mission %s not found", handle)
 	}
+	r.DefinitionHash = mission.Digest(b)
 	body, e := platform.ParseMarkdown(b, &r.Mission)
 	if e != nil {
 		return r, e
@@ -144,29 +145,43 @@ func (s *Store) List() ([]mission.Record, error) {
 	}
 	out := []mission.Record{}
 	for _, repo := range repos {
-		p, e := s.Path(repo.Slug)
+		rows, e := s.listRepo(repo.Slug)
 		if e != nil {
 			return nil, e
 		}
-		ents, e := os.ReadDir(p)
+		out = append(out, rows...)
+	}
+	return out, nil
+}
+
+func (s *Store) listRepo(slug string) ([]mission.Record, error) {
+	p, e := s.Path(slug)
+	if e != nil {
+		return nil, e
+	}
+	ents, e := os.ReadDir(p)
+	if e != nil {
+		return nil, e
+	}
+	var out []mission.Record
+	for _, v := range ents {
+		if !v.IsDir() || !mission.ValidSlug(v.Name()) {
+			continue
+		}
+		r, e := s.Read(slug + "/" + v.Name())
 		if e != nil {
 			return nil, e
 		}
-		for _, v := range ents {
-			if !v.IsDir() || !mission.ValidSlug(v.Name()) {
-				continue
-			}
-			r, e := s.Read(repo.Slug + "/" + v.Name())
-			if e != nil {
-				return nil, e
-			}
-			out = append(out, r)
-		}
+		out = append(out, r)
 	}
 	return out, nil
 }
 
 func (s *Store) Create(m mission.Mission) (mission.Record, error) {
+	return s.CreateQueued(m, nil)
+}
+
+func (s *Store) CreateQueued(m mission.Mission, events []mission.PendingSync) (mission.Record, error) {
 	var rec mission.Record
 	e := s.locked(func() error {
 		h := m.Repo + "/" + m.Slug
@@ -182,7 +197,8 @@ func (s *Store) Create(m mission.Mission) (mission.Record, error) {
 			return e
 		}
 		st := mission.StateFor(m, mission.Digest(b))
-		rec = mission.Record{Handle: h, Mission: m, State: st}
+		st.Outbox = events
+		rec = mission.Record{Handle: h, Mission: m, State: st, DefinitionHash: st.SpecHash}
 		stage, e := os.MkdirTemp(filepath.Dir(d), ".mission-create-")
 		if e != nil {
 			return e
@@ -378,6 +394,10 @@ func stateBody(r mission.Record) string {
 func StateBody(r mission.Record) string { return stateBody(r) }
 
 func (s *Store) locked(fn func() error) error {
+	return s.lockedKey(s.Vault, fn)
+}
+
+func (s *Store) lockedKey(key string, fn func() error) error {
 	d := s.LockDir
 	if d == "" {
 		d = filepath.Join(os.TempDir(), "mission-cli-locks")
@@ -385,7 +405,7 @@ func (s *Store) locked(fn func() error) error {
 	if e := os.MkdirAll(d, 0700); e != nil {
 		return e
 	}
-	p := filepath.Join(d, strings.TrimPrefix(mission.Digest([]byte(s.Vault)), "sha256:")+".lock")
+	p := filepath.Join(d, strings.TrimPrefix(mission.Digest([]byte(key)), "sha256:")+".lock")
 	f, e := os.OpenFile(p, os.O_CREATE|os.O_RDWR, 0600)
 	if e != nil {
 		return e

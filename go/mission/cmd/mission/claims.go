@@ -41,10 +41,10 @@ func (s *App) ready(repo string) ([]mission.Work, error) {
 }
 
 type runSpec struct {
-	Actor, Harness, SessionID, SessionFile, Cwd string
-	Seat                                        *mission.Seat
-	Take                                        bool
-	Pi                                          *mission.PiAttachment
+	Actor, Harness, Model, SessionID, SessionFile, Cwd string
+	Seat                                               *mission.Seat
+	Take                                               bool
+	Pi                                                 *mission.PiAttachment
 }
 
 const (
@@ -219,7 +219,10 @@ func (s *App) claim(h, stepID string, rs runSpec) (mission.Claim, error) {
 				}
 			}
 		}
-		a := mission.Attempt{Agent: rs.Actor, Harness: rs.Harness, SessionID: rs.SessionID, SessionFile: rs.SessionFile, Seat: rs.Seat, Cwd: cwd, Branch: branch}
+		if rs.Model == st.Labels["model"] {
+			rs.Model = ""
+		}
+		a := mission.Attempt{Agent: rs.Actor, Harness: rs.Harness, Model: rs.Model, SessionID: rs.SessionID, SessionFile: rs.SessionFile, Seat: rs.Seat, Cwd: cwd, Branch: branch}
 		if rs.Pi != nil {
 			if e := s.attachBinding(r, *rs.Pi, cwd, branch); e != nil {
 				return e
@@ -349,34 +352,24 @@ func (s *App) release(h, stepID, run, note string) (mission.Record, error) {
 }
 
 func (s *App) briefCurrent(r mission.Record) error {
-	d, _ := s.Repo.Dir(r.Handle)
-	b, e := os.ReadFile(filepath.Join(d, "mission.md"))
-	if e != nil {
-		return e
-	}
-	if mission.Digest(b) != r.State.SpecHash {
+	if r.DefinitionHash != r.State.SpecHash {
 		return mission.Problem("brief_changed", "mission brief changed; explicit reconciliation required")
 	}
 	return nil
 }
 
 func (s *App) rebaseline(h string) error {
-	_, e := s.Repo.Update(h, s.writer+": brief re-baselined", func(r *mission.Record) error {
+	app := *s
+	app.writer += ": brief re-baselined"
+	_, e := app.updateProjected(h, false, func(r *mission.Record) error {
 		if len(r.State.Attempts) > 0 || requireOpen(*r) != nil {
 			return mission.ErrNoWrite
 		}
-		d, e := s.Repo.Dir(r.Handle)
-		if e != nil {
-			return e
-		}
-		b, e := os.ReadFile(filepath.Join(d, "mission.md"))
-		if e != nil {
-			return e
-		}
-		if mission.Digest(b) == r.State.SpecHash {
+		if r.DefinitionHash == r.State.SpecHash {
 			return mission.ErrNoWrite
 		}
-		fresh := mission.StateFor(r.Mission, mission.Digest(b))
+		fresh := mission.StateFor(r.Mission, r.DefinitionHash)
+		fresh.Ticket, fresh.Outbox = r.State.Ticket, r.State.Outbox
 		fresh.Revision, fresh.Runtime, fresh.Edits = r.State.Revision, r.State.Runtime, r.State.Edits
 		r.State = fresh
 		return nil

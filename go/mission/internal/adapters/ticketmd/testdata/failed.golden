@@ -1,0 +1,21 @@
+### S01 failed
+
+Tests failed.
+
+| Check | Command | Policy | Verdict | Duration | Log hash |
+| --- | --- | --- | --- | --- | --- |
+| `nonempty-artifact` | nonempty UTF-8 result | required | passed | 1ms | `sha256:one` |
+| `go-test` | `go test ./...` | required | failed | 2s | `sha256:three` |
+| `cmd` | `go vet ./... \| tee report` | advisory | blocked | 0s | — |
+
+**Evidence**
+
+- `build.md` · `sha256:two`
+- `report` · `sha256:five`
+
+Commit `123abc4` · harness pi · model fast
+
+**Log excerpt**
+
+    open [local path]: permission denied
+    exit 1
