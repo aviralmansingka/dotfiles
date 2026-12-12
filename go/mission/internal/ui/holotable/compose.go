@@ -22,9 +22,6 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-// The composer's own keys. They act only while a composer has the cursor,
-// so they live outside Keymap, whose keys act in the panes; Keymap's Write
-// rows list them in the help.
 var (
 	keySend     = key.NewBinding(key.WithKeys("enter"))
 	keyNewline  = key.NewBinding(key.WithKeys("shift+enter", "alt+enter"))
@@ -107,7 +104,7 @@ func (m *Model) mainDraftKey() string {
 
 // threadDraftKey names the Reply composer's draft: the open thread's.
 func (m *Model) threadDraftKey() string {
-	if root := m.threadRoot(); root != 0 && m.threadOpen && m.view.kind != entryTasks {
+	if root := m.threadRoot(); root != 0 && m.threadOpen && m.view.kind != entryBoard {
 		return "^" + strconv.FormatInt(root, 10)
 	}
 	return ""

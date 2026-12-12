@@ -50,9 +50,9 @@ func TestGReadsSkippedRootsAndGGDoesNot(t *testing.T) {
 }
 
 // C01 2: the badge counts unread roots only, for channels never opened too,
-// and Threads counts the followed threads with unread replies, clearing
+// and Tags counts the followed threads with unread replies, clearing
 // once the thread pane draws them.
-func TestRootBadgesAndThreadsEntry(t *testing.T) {
+func TestRootBadgesAndTagsEntry(t *testing.T) {
 	s := tempStore(t)
 	ctx := context.Background()
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "hi"})
@@ -68,13 +68,13 @@ func TestRootBadgesAndThreadsEntry(t *testing.T) {
 		t.Fatalf("ops row %q: want the one unread root, not the replies", row)
 	}
 	if row, _ := sideLine(m, "Tags"); !strings.HasSuffix(row, " 1") {
-		t.Fatalf("Threads row %q: want one thread with unread replies", row)
+		t.Fatalf("Tags row %q: want one thread with unread replies", row)
 	}
-	// The Threads view lists one root per thread with its unseen reply count.
+	// The Tags view lists one root per thread with its unseen reply count.
 	press(m, "ctrl+h")
 	selectSide(t, m, "Tags")
 	if len(m.items) != 1 || !strings.Contains(mainColumn(m), "my thread") || !strings.Contains(mainColumn(m), "2 unread messages") {
-		t.Fatalf("Threads view:\n%s", mainColumn(m))
+		t.Fatalf("Tags view:\n%s", mainColumn(m))
 	}
 	// Drawing the replies in the thread pane marks them read.
 	press(m, "enter", "enter")
@@ -86,7 +86,7 @@ func TestRootBadgesAndThreadsEntry(t *testing.T) {
 		t.Fatalf("thread inbox entries still unread: %d, %v", len(unread), err)
 	}
 	if row, _ := sideLine(m, "Tags"); strings.ContainsAny(row, "0123456789") {
-		t.Fatalf("Threads row %q after the replies were drawn", row)
+		t.Fatalf("Tags row %q after the replies were drawn", row)
 	}
 	// Enter also opened #ops, so the drawn channel roots are now read.
 	chs := []bus.Channel{{Path: "ops", Unread: 3, LastID: 1 << 40}, {Path: "general"}}

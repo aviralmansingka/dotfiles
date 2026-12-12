@@ -141,8 +141,8 @@ func TestNoPaneBackgrounds(t *testing.T) {
 		assertTransparent(t, m, fmt.Sprintf("%v composer", size))
 		press(m, "esc", "?")
 		assertTransparent(t, m, fmt.Sprintf("%v help", size))
-		tm, _, _ := tasksAt(t, size[0], size[1])
-		assertTransparent(t, tm, fmt.Sprintf("%v tasks", size))
+		tm, _, _ := boardAt(t, size[0], size[1])
+		assertTransparent(t, tm, fmt.Sprintf("%v Board", size))
 		press(tm, "/", "label:area=cli", "enter", "enter")
 		assertTransparent(t, tm, fmt.Sprintf("%v card with chips", size))
 	}
@@ -190,20 +190,20 @@ func TestSelectionLiftsTheGreys(t *testing.T) {
 	}
 	// The focused sidebar row's open-task count is drawn grey2.
 	press(m, "ctrl+h", "gg", "jj")
-	if m.side[m.sideCur].kind != entryTasks {
-		t.Skip("setup: the cursor is not on Tasks")
+	if m.side[m.sideCur].kind != entryBoard {
+		t.Skip("setup: the cursor is not on Board")
 	}
 	sideW, _, _ := m.columns()
 	for _, row := range strings.Split(m.Render(), "\n") {
-		if strings.Contains(row, "Tasks") && strings.Contains(row, bgSeq(m.pal.selBg)) && strings.Contains(row, fgParams(m.pal.muted)+"m") {
-			t.Fatalf("the focused Tasks row keeps a grey1 count (%d): %q", sideW, row)
+		if strings.Contains(row, "Board") && strings.Contains(row, bgSeq(m.pal.selBg)) && strings.Contains(row, fgParams(m.pal.muted)+"m") {
+			t.Fatalf("the focused Board row keeps a grey1 count (%d): %q", sideW, row)
 		}
 	}
 }
 
 // C01 visual 2, as round 2 revised it: one header box spans the main pane
 // and the thread pane or card, as Slack's channel header does: its title
-// row, a thin divider, then the meta line or the tabs and chips. The
+// row, a thin divider, then the meta line or chips. The
 // divider between the panes starts on the row under it without joining its
 // border, so its focus colour never changes the box's, and runs to the
 // last row; the side pane starts with a plain title row.
@@ -266,16 +266,10 @@ func TestSharedHeaderAndDivider(t *testing.T) {
 		t.Fatal("with the main pane focused: the header is not aqua, or the divider is")
 	}
 
-	// Tasks: the title row, the divider, the tabs split by muted │; the card
-	// beside the list has a title row of its own and no "in #channel".
-	tm, _, _ := tasksAt(t, 160, 45)
+	tm, _, _ := boardAt(t, 160, 45)
 	rows = plain(tm)
-	if !strings.Contains(rows[1], "│ tasks  oldest first") || !strings.Contains(rows[2], "├─") ||
-		!strings.Contains(rows[3], "│ open │ waiting │ ready │ claimed │ blocked │ completed │ failed │ canceled │ all ") {
-		t.Fatalf("the tasks header:\n%s", strings.Join(rows[:6], "\n"))
-	}
-	if !strings.Contains(tm.Render(), tm.pal.fg(tm.pal.frame).Render(" │ ")) {
-		t.Fatal("the tab dividers are not the border colour")
+	if !strings.Contains(rows[1], "│ Board  oldest first") || !strings.Contains(rows[2], "├─") || strings.Contains(rows[3], "open │ waiting") {
+		t.Fatalf("the Board header:\n%s", strings.Join(rows[:6], "\n"))
 	}
 	press(tm, "enter")
 	_, mainW, threadW = tm.columns()
@@ -287,13 +281,13 @@ func TestSharedHeaderAndDivider(t *testing.T) {
 		t.Fatal("the card still says in #channel")
 	}
 	// At 80 columns the card covers the list: the header box carries its
-	// title and q close, over the tabs, and no divider is drawn.
-	nm, _, _ := tasksAt(t, 80, 24)
+	// title and q close, and no divider is drawn.
+	nm, _, _ := boardAt(t, 80, 24)
 	press(nm, "enter")
 	rows = assertFrame(t, nm, 80, 24)
 	sideW, _, _ = nm.columns()
 	if !strings.HasPrefix(cut(1, sideW, 80-sideW), "│ task") || !strings.HasSuffix(cut(1, sideW, 80-sideW), "q close │") ||
-		!strings.Contains(rows[3], "open │ waiting") || strings.ContainsRune(rows[nm.headH()-1], '┬') {
+		strings.Contains(rows[3], "open │ waiting") || strings.ContainsRune(rows[nm.headH()-1], '┬') {
 		t.Fatalf("the covering card's header:\n%s", strings.Join(rows[:6], "\n"))
 	}
 	if !strings.Contains(nm.Render(), nm.pal.fg(nm.pal.frameFocus).Render("╭"+strings.Repeat("─", 80-sideW-2)+"╮")) {
@@ -418,15 +412,15 @@ func TestNoticeInTheHeaderBox(t *testing.T) {
 	}
 }
 
-// C01 visual 7: the tasks view and the task card have no composer.
-func TestTasksHaveNoComposer(t *testing.T) {
-	m, _, _ := tasksAt(t, 160, 45)
+// C01 visual 7: the Board and the task card have no composer.
+func TestBoardHasNoComposer(t *testing.T) {
+	m, _, _ := boardAt(t, 160, 45)
 	frame := strings.Join(plain(m), "\n")
 	if strings.Contains(frame, "start a task") || strings.Contains(frame, "Open a channel to write") {
-		t.Fatalf("the tasks view has a composer:\n%s", frame)
+		t.Fatalf("the Board has a composer:\n%s", frame)
 	}
 	// All rows under the header box but the column headers' go to the list.
-	if m.mainRows() != m.height-m.headH()-taskHeadRows {
+	if m.mainRows() != m.height-m.headH()-boardHeadRows {
 		t.Fatalf("the list does not take the composer's rows: %d of %d", m.mainRows(), m.height)
 	}
 	press(m, "enter")
@@ -435,8 +429,8 @@ func TestTasksHaveNoComposer(t *testing.T) {
 		t.Fatalf("the card has a composer:\n%s", frame)
 	}
 	press(m, "i")
-	if m.mode != ModeNormal || m.composer.Focused() || !strings.Contains(strings.Join(plain(m), "\n"), "tasks have no composer") {
-		t.Fatal("i in the tasks view did not say there is no composer")
+	if m.mode != ModeNormal || m.composer.Focused() || !strings.Contains(strings.Join(plain(m), "\n"), "Board has no composer") {
+		t.Fatal("i in the Board did not say there is no composer")
 	}
 	// The / filter still opens a box at the bottom while it is typed.
 	press(m, "q", "/")
@@ -460,15 +454,15 @@ func stripANSI(s string) string {
 	return b.String()
 }
 
-// The tasks list has a fixed row of column headers, lined up with the
+// The Board list has a fixed row of column headers, lined up with the
 // rows' columns, that stays put while the list scrolls.
-func TestTaskColumnHeaders(t *testing.T) {
+func TestBoardColumnHeaders(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {100, 30}, {80, 24}} {
-		m, _, _ := tasksAt(t, size[0], size[1])
+		m, _, _ := boardAt(t, size[0], size[1])
 		rows := assertFrame(t, m, size[0], size[1])
 		head := rows[m.headH()]
 		want := []string{"state", "task", "age"}
-		if m.taskCols.wide {
+		if m.boardCols.wide {
 			want = []string{"state", "task", "status", "channel", "age"}
 		}
 		last := -1
@@ -482,7 +476,7 @@ func TestTaskColumnHeaders(t *testing.T) {
 		// "state" sits over the state's word, past its icon, and "task" over
 		// the step id.
 		col := func(s, sub string) int { return len([]rune(s[:strings.Index(s, sub)])) }
-		first := rows[m.headH()+taskHeadRows]
+		first := rows[m.headH()+boardHeadRows]
 		word := strings.TrimLeft(string([]rune(first)[col(head, "state")-2:]), " ")
 		if !strings.HasPrefix(string([]rune(first)[col(head, "state"):]), strings.Fields(word)[1]) ||
 			col(head, "task") != col(first, "S0") {
@@ -497,14 +491,14 @@ func TestTaskColumnHeaders(t *testing.T) {
 
 // Every task is exactly two rows, with no blank row between tasks: the
 // columns, then its tags under the task column.
-func TestTaskRowsAreTwoLines(t *testing.T) {
+func TestBoardRowsAreTwoLines(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {80, 24}} {
-		m, _, _ := tasksAt(t, size[0], size[1])
-		lines, _, start, end := m.taskLines(m.mainVP.Width())
-		if len(lines) != 2*len(m.taskRows) || end-start != 2 {
-			t.Fatalf("%dx%d: %d lines for %d tasks, selection %d..%d", size[0], size[1], len(lines), len(m.taskRows), start, end)
+		m, _, _ := boardAt(t, size[0], size[1])
+		lines, _, start, end := m.boardLines(m.mainVP.Width())
+		if len(lines) != 2*len(m.boardRows) || end-start != 2 {
+			t.Fatalf("%dx%d: %d lines for %d tasks, selection %d..%d", size[0], size[1], len(lines), len(m.boardRows), start, end)
 		}
-		for i, task := range m.taskRows {
+		for i, task := range m.boardRows {
 			first, second := ansi.Strip(lines[2*i]), ansi.Strip(lines[2*i+1])
 			if strings.TrimSpace(first) == "" {
 				t.Fatalf("%dx%d: task %d has a blank first row", size[0], size[1], i)

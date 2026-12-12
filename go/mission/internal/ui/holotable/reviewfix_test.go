@@ -51,7 +51,7 @@ func TestHoverMarksNothingWithThreadOpen(t *testing.T) {
 	if !m.threadOpen || m.threadID != gen.ID {
 		t.Fatal("setup: the #general thread did not open")
 	}
-	before, inbox, threads := unreadThreadEntries(t, s), m.inbox, m.threadsUnread
+	before, inbox, threads := unreadThreadEntries(t, s), m.inbox, m.tagsUnread
 	if before != 2 {
 		t.Fatalf("setup: %d unread thread replies, want #commander's 2", before)
 	}
@@ -68,8 +68,8 @@ func TestHoverMarksNothingWithThreadOpen(t *testing.T) {
 	if m.threadOpen {
 		t.Fatal("the thread pane stayed open on a preview")
 	}
-	if got := unreadThreadEntries(t, s); got != before || m.inbox != inbox || m.threadsUnread != threads {
-		t.Fatalf("hover marked: thread entries %d→%d, inbox %d→%d, Threads %d→%d", before, got, inbox, m.inbox, threads, m.threadsUnread)
+	if got := unreadThreadEntries(t, s); got != before || m.inbox != inbox || m.tagsUnread != threads {
+		t.Fatalf("hover marked: thread entries %d→%d, inbox %d→%d, Tags %d→%d", before, got, inbox, m.inbox, threads, m.tagsUnread)
 	}
 	if channelUnread(t, s, "aviral", "commander") == 0 && readPosition(t, s, "aviral", "commander") != 0 {
 		t.Fatal("hover moved #commander's read position")
@@ -197,11 +197,9 @@ func TestSidebarIsBordered(t *testing.T) {
 	}
 }
 
-// MINOR 5: one chip too wide for the tabs row wraps onto its own row whole,
-// its × kept, rather than being cut on the tabs row.
-func TestSingleChipWrapsUncut(t *testing.T) {
-	m, _, _ := tasksAt(t, 120, 40)
-	press(m, "/", "channel:m/dotfiles/holotable-comms-and-a-long-name", "enter")
+func TestLongChipWrapsUncut(t *testing.T) {
+	m, _, _ := boardAt(t, 120, 40)
+	press(m, "/", "owner:someone-with-a-long-name-and-a-profile label:area=cli channel:m/dotfiles/holotable-comms-and-a-long-name", "enter")
 	frame := strings.Join(plain(m), "\n")
 	if !strings.Contains(frame, "in #m/dotfiles/holotable-comms-and-a-long-name ×") {
 		t.Fatalf("the chip was cut:\n%s", frame)
@@ -218,8 +216,8 @@ func TestSingleChipWrapsUncut(t *testing.T) {
 }
 
 // MINOR 6: a reply in a followed thread that mentions the actor is stored
-// as a mention; Threads counts and lists it, and drawing it marks it read.
-func TestThreadsCountsMentionReplies(t *testing.T) {
+// as a mention; Tags counts and lists it, and drawing it marks it read.
+func TestTagsCountsMentionReplies(t *testing.T) {
 	s := tempStore(t)
 	ctx := context.Background()
 	r := followedThread(t, s, "general", 0)
@@ -229,12 +227,12 @@ func TestThreadsCountsMentionReplies(t *testing.T) {
 	}
 	m := open(t, s, "aviral", 160, 45)
 	if row, _ := sideLine(m, "Tags"); !strings.HasSuffix(row, " 1") {
-		t.Fatalf("Threads row %q ignores the mention reply", row)
+		t.Fatalf("Tags row %q ignores the mention reply", row)
 	}
 	press(m, "ctrl+h")
 	selectSide(t, m, "Tags")
 	if len(m.items) != 1 || m.items[0].msg.ID != r.ID || m.items[0].unseen != 1 {
-		t.Fatalf("Threads view lacks the mentioned thread:\n%s", mainColumn(m))
+		t.Fatalf("Tags view lacks the mentioned thread:\n%s", mainColumn(m))
 	}
 	press(m, "enter", "enter")
 	if es, _ := s.Inbox(ctx, bus.InboxQuery{Actor: "aviral", UnreadOnly: true, Tags: true}); len(es) != 0 {
@@ -301,8 +299,8 @@ func TestRootUnreadIsBoundedAndCached(t *testing.T) {
 
 // MINOR 9: no stale text about Activity or the old unread rule.
 func TestNoStaleActivityText(t *testing.T) {
-	src := NewDemoTasks(time.Now(), nil)
-	tasks, err := src.List(context.Background(), TaskFilter{})
+	src := NewDemoBoard(time.Now(), nil)
+	tasks, err := src.List(context.Background(), BoardFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,10 +309,10 @@ func TestNoStaleActivityText(t *testing.T) {
 		if strings.Contains(strings.ToLower(task.Title), "activity") {
 			t.Fatalf("demo task %s still says %q", task.ID, task.Title)
 		}
-		found = found || task.Title == "Inbox, threads, and follows"
+		found = found || task.Title == "Inbox, tags, and follows"
 	}
 	if !found {
-		t.Fatal("no demo task titled Inbox, threads, and follows")
+		t.Fatal("no demo task titled Inbox, tags, and follows")
 	}
 	tape, err := os.ReadFile(filepath.Join("..", "..", "..", "tapes", "holotable-s02.tape"))
 	if err != nil {

@@ -21,25 +21,25 @@ func (m *Model) bFaint() lg.Style  { return m.pal.fg(m.pal.muted) }
 func (m *Model) bRed() lg.Style    { return m.pal.fg(m.pal.alert) }
 
 // stateIcons are board's lucide marks as terminal glyphs.
-var stateIcons = map[TaskState]string{
-	TaskWaiting:   "◌",
-	TaskReady:     "○",
-	TaskClaimed:   "◉",
-	TaskBlocked:   "◫",
-	TaskCompleted: "✓",
-	TaskFailed:    "✗",
-	TaskCanceled:  "⊘",
+var stateIcons = map[BoardState]string{
+	BoardWaiting:   "◌",
+	BoardReady:     "○",
+	BoardClaimed:   "◉",
+	BoardBlocked:   "◫",
+	BoardCompleted: "✓",
+	BoardFailed:    "✗",
+	BoardCanceled:  "⊘",
 }
 
 // stateColor is board's state colour: ready, claimed and blocked bright;
 // completed muted (grey1); failed red; waiting and canceled faint (grey0).
-func (m *Model) stateColor(s TaskState) color.Color {
+func (m *Model) stateColor(s BoardState) color.Color {
 	switch s {
-	case TaskReady, TaskClaimed, TaskBlocked:
+	case BoardReady, BoardClaimed, BoardBlocked:
 		return m.pal.bright
-	case TaskCompleted:
+	case BoardCompleted:
 		return m.pal.muted
-	case TaskFailed:
+	case BoardFailed:
 		return m.pal.alert
 	}
 	return m.pal.faint
@@ -48,15 +48,15 @@ func (m *Model) stateColor(s TaskState) color.Color {
 // stateMark is board's StateMark: the icon and the word, in the state's
 // colour; ready, claimed and blocked keep a bright word beside an icon in
 // their own colour (green, yellow, orange).
-func (m *Model) stateMark(s TaskState, bold bool) string {
+func (m *Model) stateMark(s BoardState, bold bool) string {
 	word := m.pal.fg(m.stateColor(s)).Bold(bold)
 	icon := word
 	switch s {
-	case TaskReady:
+	case BoardReady:
 		icon = m.pal.fg(m.pal.stateReady).Bold(bold)
-	case TaskClaimed:
+	case BoardClaimed:
 		icon = m.pal.fg(m.pal.stateClaimed).Bold(bold)
-	case TaskBlocked:
+	case BoardBlocked:
 		icon = m.pal.fg(m.pal.stateBlocked).Bold(bold)
 	default:
 		return word.Render(stateIcons[s] + " " + string(s))
@@ -66,7 +66,7 @@ func (m *Model) stateMark(s TaskState, bold bool) string {
 
 // leaseStyle is the countdown's colour: yellow, red under a minute, and
 // muted once it ran out.
-func (m *Model) leaseStyle(c *TaskClaim, now time.Time) lg.Style {
+func (m *Model) leaseStyle(c *BoardClaim, now time.Time) lg.Style {
 	switch {
 	case c == nil || !c.Until.After(now):
 		return m.bMuted()
@@ -77,37 +77,37 @@ func (m *Model) leaseStyle(c *TaskClaim, now time.Time) lg.Style {
 }
 
 // needStyle is board's .need-state: faint, completed muted, failed red.
-func (m *Model) needStyle(s TaskState) lg.Style {
+func (m *Model) needStyle(s BoardState) lg.Style {
 	switch s {
-	case TaskCompleted:
+	case BoardCompleted:
 		return m.bMuted()
-	case TaskFailed:
+	case BoardFailed:
 		return m.bRed()
 	}
 	return m.bFaint()
 }
 
-// findTask looks a task up among every loaded task.
-func (m *Model) findTask(id string) (Task, bool) {
-	for _, t := range m.allTasks {
+// findStep looks a task up among every loaded task.
+func (m *Model) findStep(id string) (BoardStep, bool) {
+	for _, t := range m.allSteps {
 		if t.ID == id {
 			return t, true
 		}
 	}
-	for _, t := range m.tasks {
+	for _, t := range m.boardSteps {
 		if t.ID == id {
 			return t, true
 		}
 	}
-	return Task{}, false
+	return BoardStep{}, false
 }
 
 // needs is "S01 completed S03 ready": each id, then its state now.
-func (m *Model) needs(t Task, at time.Time) string {
+func (m *Model) needs(t BoardStep, at time.Time) string {
 	var parts []string
 	for _, id := range t.Needs {
 		part := m.bMuted().Render(shortStep(id, missionOf(t.ID)))
-		if n, ok := m.findTask(id); ok {
+		if n, ok := m.findStep(id); ok {
 			s := stateNow(n, at)
 			part += " " + m.needStyle(s).Render(string(s))
 		}
@@ -116,14 +116,14 @@ func (m *Model) needs(t Task, at time.Time) string {
 	return strings.Join(parts, " ")
 }
 
-// taskNow is board's "now" column: the one fact that matters for the state
+// boardNow is board's "now" column: the one fact that matters for the state
 // the task is in now, at most w columns. A holder shows as its role badge and
 // long name, "T01 trooper-bus-store-1 · 9:28 left"; another user's "via user"
 // goes before the lease is cut.
-func (m *Model) taskNow(t Task, at time.Time, w int) string {
+func (m *Model) boardNow(t BoardStep, at time.Time, w int) string {
 	mu := m.bMuted()
 	switch stateNow(t, at) {
-	case TaskClaimed:
+	case BoardClaimed:
 		left := lease(t.Claim, at)
 		ls := m.leaseStyle(t.Claim, at).Render(left)
 		b := m.badge(t.Claim.Actor) + " "
@@ -136,17 +136,17 @@ func (m *Model) taskNow(t Task, at time.Time, w int) string {
 			return b + mu.Render(ansi.Truncate(shortName(t.Claim.Actor), room, "…")+" · ") + ls
 		}
 		return mu.Render(ansi.Truncate(shortName(t.Claim.Actor), max(1, w-3-lg.Width(left)), "…")+" · ") + ls
-	case TaskReady:
-		if t.State == TaskClaimed {
+	case BoardReady:
+		if t.State == BoardClaimed {
 			return mu.Render("lease ran out")
 		}
 		if t.For != "" {
 			return ansi.Truncate(mu.Render("for ")+m.badge(t.For)+mu.Render(" "+m.who(t.For)), w, "…")
 		}
 		return ""
-	case TaskWaiting:
+	case BoardWaiting:
 		return ansi.Truncate(mu.Render("needs ")+m.needs(t, at), w, "…")
-	case TaskBlocked:
+	case BoardBlocked:
 		if t.Blocked == nil {
 			return ""
 		}
@@ -154,9 +154,9 @@ func (m *Model) taskNow(t Task, at time.Time, w int) string {
 			return ansi.Truncate(mu.Render(t.Blocked.Kind), w, "…")
 		}
 		return ansi.Truncate(mu.Render(firstLine(t.Blocked.Reason)), w, "…")
-	case TaskCompleted:
+	case BoardCompleted:
 		return ansi.Truncate(mu.Render(firstLine(t.Result)), w, "…")
-	case TaskFailed, TaskCanceled:
+	case BoardFailed, BoardCanceled:
 		return ansi.Truncate(mu.Render(firstLine(t.Reason)), w, "…")
 	}
 	return ""
@@ -178,36 +178,36 @@ func (m *Model) labelChips(labels map[string]string) string {
 	return strings.Join(parts, " ")
 }
 
-// taskTitle is board's title column: the faint id, the first line, and the
+// boardTitle is board's title column: the faint id, the first line, and the
 // label chips.
-func (m *Model) taskTitle(t Task) string {
+func (m *Model) boardTitle(t BoardStep) string {
 	return m.bFaint().Render(t.Step) + " " + m.bBright().Render(firstLine(t.Title))
 }
 
-// wideTasks is the width from which a row keeps board's five columns on one
+// wideBoard is the width from which a row keeps board's five columns on one
 // line; below it the "now" fact wraps under the title and the channel hides,
 // as board's narrow layout does.
-const wideTasks = 90
+const wideBoard = 90
 
-// taskCols is the tasks list's column layout, kept so the column headers
-// line up with the rows taskLines drew.
-type taskCols struct {
+// boardCols is the Board list's column layout, kept so the column headers
+// line up with the rows boardLines drew.
+type boardCols struct {
 	wide                          bool
 	state, title, now, where, age int
 }
 
-// taskHeadRows is the column-header row over the tasks list.
-const taskHeadRows = 1
+// boardHeadRows is the column-header row over the Board list.
+const boardHeadRows = 1
 
-// taskHeadShown reports whether the tasks list has rows, and so column
+// boardHeadShown reports whether the Board list has rows, and so column
 // headers above them.
-func (m *Model) taskHeadShown() bool {
-	return m.tasksSrc != nil && m.tasksLoaded && len(m.taskRows) > 0
+func (m *Model) boardHeadShown() bool {
+	return m.boardSrc != nil && m.boardLoaded && len(m.boardRows) > 0
 }
 
-// taskHeadLine is the muted column-header row over the tasks list.
-func (m *Model) taskHeadLine(w int) string {
-	c, h := m.taskCols, m.bFaint()
+// boardHeadLine is the muted column-header row over the Board list.
+func (m *Model) boardHeadLine(w int) string {
+	c, h := m.boardCols, m.bFaint()
 	cell := func(s string, n int) string { return fit(h.Render(s), n) }
 	age := h.Render(fmt.Sprintf("%*s", c.age, "age"))
 	if c.wide {
@@ -218,8 +218,8 @@ func (m *Model) taskHeadLine(w int) string {
 	return fit(" "+cell("  state", c.state)+"  "+cell("task", tw)+"  "+age, w)
 }
 
-// taskLines renders the tasks list and returns the selected row's span.
-func (m *Model) taskLines(w int) ([]string, []int, int, int) {
+// boardLines renders the Board list and returns the selected row's span.
+func (m *Model) boardLines(w int) ([]string, []int, int, int) {
 	if w <= 0 {
 		return nil, nil, 0, 0
 	}
@@ -228,45 +228,45 @@ func (m *Model) taskLines(w int) ([]string, []int, int, int) {
 		return []string{"", fit(strings.Repeat(" ", pad)+m.bFaint().Render(s), w)}, nil, 0, 1
 	}
 	switch {
-	case m.tasksSrc == nil:
-		return empty("no task source: run with --demo")
-	case !m.tasksLoaded:
+	case m.boardSrc == nil:
+		return empty("no Board source: run with --demo")
+	case !m.boardLoaded:
 		return empty("loading…")
-	case len(m.taskRows) == 0 && len(m.taskChips) == 0 && m.taskTab == 0:
-		return empty("no open tasks")
-	case len(m.taskRows) == 0:
-		return empty("no tasks match")
+	case len(m.boardRows) == 0 && len(m.boardChips) == 0:
+		return empty("no steps")
+	case len(m.boardRows) == 0:
+		return empty("no steps match")
 	}
 	at := m.at
-	m.taskHead = ""
-	defer func() { m.taskHead = m.taskHeadLine(w) }()
+	m.boardHead = ""
+	defer func() { m.boardHead = m.boardHeadLine(w) }()
 	focused := m.focus == PaneMain && m.mode == ModeNormal
 	const stateW, ageW = 11, 3
-	where := func(t Task) string { return "#" + channelName(t.Channel) }
+	where := func(t BoardStep) string { return "#" + channelName(t.Channel) }
 	whereW, nowW := 0, 0
-	for _, t := range m.taskRows {
+	for _, t := range m.boardRows {
 		whereW = max(whereW, lg.Width(where(t)))
-		nowW = max(nowW, lg.Width(m.taskNow(t, at, 36+pillW-badgeW)))
+		nowW = max(nowW, lg.Width(m.boardNow(t, at, 36+pillW-badgeW)))
 	}
 	titleW := w - (1 + stateW + 2 + 2 + nowW + 2 + whereW + 2 + ageW + 1)
 	if titleW < 24 {
 		nowW = max(12, nowW-(24-titleW))
 		titleW = w - (1 + stateW + 2 + 2 + nowW + 2 + whereW + 2 + ageW + 1)
 	}
-	wide := w >= wideTasks && titleW >= 16
-	m.taskCols = taskCols{wide: wide, state: stateW, title: titleW, now: nowW, where: whereW, age: ageW}
+	wide := w >= wideBoard && titleW >= 16
+	m.boardCols = boardCols{wide: wide, state: stateW, title: titleW, now: nowW, where: whereW, age: ageW}
 	var lines []string
 	start, end := 0, 0
-	for i, t := range m.taskRows {
+	for i, t := range m.boardRows {
 		cur := stateNow(t, at)
 		age := m.bFaint().Render(fmt.Sprintf("%*s", ageW, ago(t.CreatedAt, at)))
-		mark, title, fact := m.stateMark(cur, false), m.taskTitle(t), func(w int) string { return m.taskNow(t, at, w) }
-		if t.ID == m.taskOut {
-			// The card's task, left out by the tab or the chips: muted, and
+		mark, title, fact := m.stateMark(cur, false), m.boardTitle(t), func(w int) string { return m.boardNow(t, at, w) }
+		if t.ID == m.boardOut {
+			// The card's task, left out by the chips: muted, and
 			// saying so in place of its fact.
 			mark = m.bFaint().Render(stateIcons[cur] + " " + string(cur))
 			title = m.bFaint().Render(t.Step + " " + firstLine(t.Title))
-			fact = func(w int) string { return ansi.Truncate(m.bFaint().Italic(true).Render(m.outNote), w, "…") }
+			fact = func(w int) string { return ansi.Truncate(m.bFaint().Italic(true).Render(m.cardNote()), w, "…") }
 		}
 		// Every task is two rows: the columns, then its tags under the task
 		// column (and, when narrow, the status after them).
@@ -304,7 +304,7 @@ func (m *Model) taskLines(w int) ([]string, []int, int, int) {
 			lines = append(lines, line)
 		}
 	}
-	m.mainRowLines = max(1, len(lines)/len(m.taskRows))
+	m.mainRowLines = max(1, len(lines)/len(m.boardRows))
 	return lines, nil, start, end
 }
 
@@ -330,57 +330,6 @@ func (m *Model) headLine(w int, title, meta string, focused, ok bool) string {
 	return fit(left, w-lg.Width(dot)) + dot
 }
 
-// tabsLine is board's state tabs: plain words, the current one underlined in
-// the accent. When they do not fit, a window around the current tab shows.
-func (m *Model) tabsLine(w int) string {
-	render := func(i int) string {
-		if i == m.taskTab {
-			return m.pal.fg(m.pal.accent).Bold(true).Underline(true).Render(taskTabs[i])
-		}
-		return m.bMuted().Render(taskTabs[i])
-	}
-	// Tabs are split by a muted │ with a space each side.
-	width := func(from, to int) int {
-		n := 0
-		for i := from; i < to; i++ {
-			n += len(taskTabs[i]) + 3
-		}
-		return n - 2
-	}
-	from, to := 0, len(taskTabs)
-	marks := func() int { // the lead, and ‹ and › when cut
-		n := 1
-		if from > 0 {
-			n = 2
-		}
-		if to < len(taskTabs) {
-			n += 2
-		}
-		return n
-	}
-	for width(from, to)+marks() > w && to-from > 1 {
-		// Drop from the end farther from the current tab.
-		if m.taskTab-from > to-1-m.taskTab {
-			from++
-		} else {
-			to--
-		}
-	}
-	var parts []string
-	for i := from; i < to; i++ {
-		parts = append(parts, render(i))
-	}
-	sep := m.pal.fg(m.pal.frame).Render(" │ ")
-	line := " " + strings.Join(parts, sep)
-	if from > 0 {
-		line = m.bFaint().Render("‹ ") + strings.Join(parts, sep)
-	}
-	if to < len(taskTabs) {
-		line += m.bFaint().Render(" ›")
-	}
-	return fit(line, w)
-}
-
 // chipPill is one filter chip with its ×, a tag with half-block ends, its text cut with … only when
 // the chip is wider than w columns; the × always stays.
 func (m *Model) chipPill(c chip, w int) string {
@@ -394,19 +343,6 @@ func (m *Model) chipPill(c chip, w int) string {
 	return caps.Render(tagEndLeft) + fill.Render(text) + x
 }
 
-// chipsWidth is the width of the chips set on one row, uncut, with a
-// leading space and one space between them.
-func (m *Model) chipsWidth(chips []chip) int {
-	n := 0
-	for _, c := range chips {
-		n += 1 + lg.Width(m.chipPill(c, 1<<20))
-	}
-	return n
-}
-
-// chipsLines are the active filters as chips with an ×, wrapped onto as
-// many rows of w columns as they need, so none is hidden and x removes the
-// last one shown. Only a chip wider than a whole row is cut, its × kept.
 func (m *Model) chipsLines(chips []chip, w int) []string {
 	var lines []string
 	line := ""
@@ -427,13 +363,6 @@ func (m *Model) chipsLines(chips []chip, w int) []string {
 	return lines
 }
 
-// mainHeadLines is the main pane's header box: board's header, then under
-// the divider its tabs and chips, for the tasks view; else the channel's
-// title, then its path and counts.
-//
-// It spans the main pane and the thread pane or card beside it, as Slack's
-// channel header does. When the card covers the main pane, the box's title
-// row is the card's, "task" and "q close", over the tasks view's tabs.
 func (m *Model) mainHeadLines(w int) []string {
 	focused := m.focus == PaneMain && m.mode == ModeNormal
 	inner := w - 2
@@ -443,7 +372,7 @@ func (m *Model) mainHeadLines(w int) []string {
 	if covered {
 		focused = m.focus == PaneThread
 	}
-	if !(m.opened && m.view.kind == entryTasks) {
+	if !(m.opened && m.view.kind == entryBoard) {
 		title, sub := m.paneHead(inner)
 		sections := []string{" " + m.pal.fg(m.pal.muted).Render(sub)}
 		if len(m.msgChips) > 0 {
@@ -451,25 +380,11 @@ func (m *Model) mainHeadLines(w int) []string {
 		}
 		return m.headBox(w, " "+m.titleStyle(focused).Render(title), sections, focused, note)
 	}
-	title := m.headLine(inner, "tasks", "oldest first", focused, m.errs[srcTasks] == nil && m.tasksSrc != nil)
+	title := m.headLine(inner, "Board", "oldest first", focused, m.errs[srcBoard] == nil && m.boardSrc != nil)
 	if covered {
 		title = m.closeTitle("task", inner, focused, m.cardNote())
 	}
-	// Board sets the chips on the tabs row when they fit there; else they
-	// wrap onto rows of their own. The fit is measured on the chips uncut,
-	// so none is cut to fit.
-	tabs := m.tabsLine(inner)
-	var sections []string
-	both := strings.TrimRight(ansi.Strip(tabs), " ")
-	switch {
-	case len(m.taskChips) == 0:
-		sections = []string{tabs}
-	case !strings.HasSuffix(both, "›") && lg.Width(both)+m.chipsWidth(m.taskChips) <= inner:
-		one := m.chipsLines(m.taskChips, inner-lg.Width(both))
-		sections = []string{fit(ansi.Truncate(tabs, lg.Width(both), "")+one[0], inner)}
-	default:
-		sections = append([]string{tabs}, m.chipsLines(m.taskChips, inner)...)
-	}
+	sections := m.chipsLines(m.boardChips, inner)
 	return m.headBox(w, title, sections, focused, note)
 }
 
@@ -515,7 +430,7 @@ func (m *Model) detailLines(w int) []string {
 	}
 	var parts []part
 	switch {
-	case cur == TaskClaimed:
+	case cur == BoardClaimed:
 		parts = []part{{"by ", m.badge(t.Claim.Actor), m.who(t.Claim.Actor), m.bMuted()}, {"", "", lease(t.Claim, at), m.leaseStyle(t.Claim, at)}}
 	case lapsed(t, at):
 		parts = []part{{"", m.badge(t.Claim.Actor), m.who(t.Claim.Actor) + "'s lease ran out", m.bMuted()}}
@@ -571,7 +486,7 @@ func (m *Model) detailLines(w int) []string {
 	if len(t.Needs) > 0 {
 		add(m.bFaint().Render(fmt.Sprintf("%-7s", "needs")) + ansi.Truncate(m.needs(t, at), max(1, textW-7), "…"))
 	}
-	if t.Blocked != nil && cur == TaskBlocked {
+	if t.Blocked != nil && cur == BoardBlocked {
 		held := t.Blocked.Reason
 		if t.Blocked.Kind != "" {
 			held = "[" + t.Blocked.Kind + "] " + held
@@ -585,41 +500,7 @@ func (m *Model) detailLines(w int) []string {
 		fact("reason", t.Reason)
 	}
 
-	// The actions board would offer: the primaries as buttons, then the
-	// menu, cancel last and red.
-	offers := m.offered(t)
-	if len(offers) > 0 {
-		blank()
-		var primary []string
-		for _, o := range offers {
-			if o.primary {
-				b := binding(o.act).Help()
-				primary = append(primary, m.tag(m.pal.bright, m.pal.pillText, true, b.Key+" "+b.Desc))
-			}
-		}
-		if len(primary) > 0 {
-			add(strings.Join(primary, " "))
-		}
-		for _, o := range offers {
-			if o.primary {
-				continue
-			}
-			b := binding(o.act).Help()
-			st := m.bDim()
-			if o.danger {
-				add(m.pal.fg(m.pal.line).Render(strings.Repeat("─", min(textW, 20))))
-				st = m.pal.fg(m.pal.warn) // destructive, not an alert: orange
-			}
-			add(m.pal.fg(m.pal.insert).Render(fmt.Sprintf("%-2s", b.Key)) + " " + st.Render(b.Desc))
-		}
-		for _, line := range wrapWords(stubbed, textW) {
-			add(m.bFaint().Italic(true).Render(line))
-		}
-	}
-
-	// Board's hint for a claim the viewer holds from elsewhere. Board says
-	// "this tab", its browser tab; here that is this holotable.
-	if movesFor(t, m.actor, at).elsewhere {
+	if cur == BoardClaimed && t.Claim != nil && t.Claim.Actor == m.actor {
 		blank()
 		for _, line := range wrapWords(elsewhereHint, textW) {
 			add(m.bFaint().Italic(true).Render(line))
@@ -665,21 +546,19 @@ func (m *Model) detailLines(w int) []string {
 	return out
 }
 
-// cardNote says why the card's task is muted in the list, when a tab, the
-// chips or a live change left it out.
 func (m *Model) cardNote() string {
-	if m.taskOut == m.detail.id && m.detail.id != "" {
-		return m.outNote
+	if m.boardOut == m.detail.id && m.detail.id != "" {
+		return "not in this filter"
 	}
 	return ""
 }
 
-// taskPane is board's thread pane for a task under the shared header box,
+// boardPane is board's thread pane for a task under the shared header box,
 // w columns: a "task" title row with "q close", then the card and the
 // history. It has no composer: o opens the step's thread, where a reply
 // goes. A card covering the main pane takes its title row from the header
 // box instead.
-func (m *Model) taskPane(w, h int) []string {
+func (m *Model) boardPane(w, h int) []string {
 	var lines []string
 	if _, mainW, _ := m.columns(); mainW > 0 {
 		lines = append(lines, m.closeTitle("task", w, m.focus == PaneThread, m.cardNote()))

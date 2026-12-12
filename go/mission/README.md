@@ -211,29 +211,32 @@ channels are hidden from listings, not access-controlled. The agent loop is in t
 ## Holotable inbox and follows
 
 Run `mission holotable` (or `mission holo`) to open the chat TUI. Use `--as PROFILE`
-for another acting actor. Press `?` for all keys.
+for another acting actor. Press `?` for the keys in the current view.
 
 - `g i` opens Inbox. Unread entries come first, with mention, thread or channel badges.
 - `U` toggles unread-only. `1` shows all reasons; `2`, `3`, `4` select mention, thread, channel.
 - `enter` opens the selected entry's channel and thread, with its reply selected.
-- `m` marks one entry read. `u` marks it unread. `M` marks all entries through its
-  message id, across reasons and filters. These keys act in the main Inbox pane.
-- Threads shows one root per thread with unseen replies and its reply count.
-  The count comes from thread inbox deliveries, including stronger mention deliveries
-  in followed threads. Drawing replies in the thread pane marks them read.
-- Outside Tasks, `f` toggles follow. Select a channel in the sidebar, or select a
+- In Inbox, `m` marks one entry read. `M` marks all entries through its message id,
+  across reasons and filters. In message views, `u` marks the selected message's
+  inbox entry unread.
+- `g t` opens Tags. Each followed thread with unread messages shows its root and
+  unread count, including tagged roots. The thread pane marks messages read as it draws them.
+- `g b` opens the Board. In `--demo`, it lists all mission steps, oldest first.
+  `enter` opens step details, `q` closes them, and `o` opens the step's thread for replies.
+  `/` filters by `channel:`, `label:`, `owner:` or `for:`. `backspace` drops the last chip.
+- Outside the Board, `f` toggles follow. Select a channel in the sidebar, or select a
   message in the main or thread pane. The sidebar marks followed channels with a star
   and lists followed threads, even when they have no unseen replies.
 
 Getting around (S05):
 
-- `ctrl+k` (or `ctrl+p`) opens a fuzzy jump over views (Inbox, Threads, Tasks), channels,
+- `ctrl+k` (or `ctrl+p`) opens a fuzzy jump over views (Inbox, Tags, Board), channels,
   recent threads, and actors. Picking an actor filters the view by that author.
-  `g i` and `g t` go to the inbox and tasks. `g c` focuses the sidebar's channels, with
-  the cursor on the last one, so `j`/`k` and `enter` pick a channel.
-- `/` filters the current view with `by:ACTOR`, `label:k=v` (or `label:k`), `text:WORDS`,
+  `g c` focuses the sidebar's channels, with the cursor on the last one, so `j`/`k`
+  and `enter` pick a channel.
+- Outside the Board, `/` filters with `by:ACTOR`, `label:k=v` (or `label:k`), `text:WORDS`,
   and, in the inbox, `reason:mention|thread|channel`. The tokens go to the bus read
-  filters. `x` drops the last chip; `esc` clears the filter. Tasks keep their own tokens.
+  filters. `x` drops the last chip; `esc` clears the filter.
 - `ctrl+a` switches the acting profile: pick an actor, or type a profile name for a new
   one. Unread counts, the inbox, and the sidebar header follow the switch.
 - `y` yanks the selected message id, and `y y` its `mission read ID` command, to the

@@ -31,7 +31,7 @@ func fetchInbox(ctx context.Context, s bus.Store, actor string, v view, reason s
 		out.items, out.err = groupThreads(msgs, actor), err
 		return out
 	}
-	q := bus.InboxQuery{Actor: actor, UnreadOnly: v.kind == entryThreads, Tags: v.kind == entryThreads}
+	q := bus.InboxQuery{Actor: actor, UnreadOnly: v.kind == entryTags, Tags: v.kind == entryTags}
 	if v.kind == entryInbox {
 		q.Reason = reason
 	}
@@ -101,7 +101,7 @@ func (m *Model) openInboxEntry() tea.Cmd {
 type inboxMarkedMsg struct{ err error }
 
 func (m *Model) markInbox(act action) tea.Cmd {
-	if m.view.kind != entryInbox || m.focus != PaneMain || len(m.items) == 0 {
+	if m.focus != PaneMain || len(m.items) == 0 {
 		return nil
 	}
 	// An explicit unread mark must not be undone by the still-drawn flyout.

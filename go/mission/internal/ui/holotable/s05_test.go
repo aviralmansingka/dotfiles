@@ -75,9 +75,9 @@ func TestS05JumpRankingAndSelection(t *testing.T) {
 	if m.mode != ModeNormal || m.view != (view{kind: entryChannel, path: "jobs"}) || m.focus != PaneMain {
 		t.Fatalf("enter opened %s", m.Location())
 	}
-	press(m, "ctrl+p", "tsk", "enter")
-	if m.view.kind != entryTasks {
-		t.Fatalf("ctrl+p jump to Tasks: %s", m.Location())
+	press(m, "ctrl+p", "brd", "enter")
+	if m.view.kind != entryBoard {
+		t.Fatalf("ctrl+p jump to Board: %s", m.Location())
 	}
 	press(m, "ctrl+o")
 	if m.view.path != "jobs" {
@@ -87,15 +87,15 @@ func TestS05JumpRankingAndSelection(t *testing.T) {
 	if m.mode != ModeNormal || m.view.path != "jobs" {
 		t.Fatal("no match: enter does nothing and esc closes")
 	}
-	// g i and g t go to the inbox and tasks; g c focuses the channels, on
+	// g i and g b go to the inbox and Board; g c focuses the channels, on
 	// the last one, to pick from with j/k and enter.
 	press(m, "gi")
 	if m.view.kind != entryInbox {
 		t.Fatal("g i")
 	}
-	press(m, "gt")
-	if m.view.kind != entryTasks {
-		t.Fatal("g t")
+	press(m, "gb")
+	if m.view.kind != entryBoard {
+		t.Fatal("g b")
 	}
 	press(m, "gc")
 	if m.focus != PaneSidebar || m.side[m.sideCur].path != "jobs" || m.view.path != "jobs" || m.engaged {
@@ -203,7 +203,7 @@ func TestS05FilterTokensNarrowTheView(t *testing.T) {
 	if len(m.msgChips) != 0 {
 		t.Fatal("a bad reason is refused")
 	}
-	press(m, "/", "by:other", "enter", "gt", "gi")
+	press(m, "/", "by:other", "enter", "gb", "gi")
 	if len(m.msgChips) != 0 || len(m.items) != 2 {
 		t.Fatal("a filter belongs to its view: leaving drops it")
 	}
@@ -315,14 +315,14 @@ func TestS05RestoresLastViewPerActor(t *testing.T) {
 	if other.view.path != "general" {
 		t.Fatalf("other actor restored %s", other.Location())
 	}
-	press(other, "gt")
-	tasks := openIdle(t, s, "aviral/commander", 160, 45)
-	if tasks.view.kind != entryTasks {
-		t.Fatalf("tasks not restored: %s", tasks.Location())
+	press(other, "gb")
+	board := openIdle(t, s, "aviral/commander", 160, 45)
+	if board.view.kind != entryBoard {
+		t.Fatalf("Board not restored: %s", board.Location())
 	}
 	// Switching profile opens that actor's saved place.
 	press(again, "ctrl+a", "commander", "enter")
-	if again.actor != "aviral/commander" || again.view.kind != entryTasks {
+	if again.actor != "aviral/commander" || again.view.kind != entryBoard {
 		t.Fatalf("switch restored %s", again.Location())
 	}
 	if again2 := openIdle(t, s, "aviral", 160, 45); again2.view.path != "ops" {

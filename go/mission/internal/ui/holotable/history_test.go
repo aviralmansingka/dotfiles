@@ -8,21 +8,21 @@ import (
 )
 
 // C01 visual 6: ctrl+o walks back through the places left: a thread
-// opened, the tasks view, a task card, o into the step's thread. Each place
+// opened, the Board, a task card, o into the step's thread. Each place
 // comes back with its selection.
 func TestCtrlOWalksBack(t *testing.T) {
-	m, _, _ := tasksAt(t, 160, 45)
-	m.history = nil // tasksAt's own gt
+	m, _, _ := boardAt(t, 160, 45)
+	m.history = nil // boardAt's own gb
 	press(m, "gi")
-	if m.view.kind != entryInbox || len(m.history) != 1 || m.history[0].view.kind != entryTasks {
-		t.Fatalf("gi did not record the tasks view: %+v", m.history)
+	if m.view.kind != entryInbox || len(m.history) != 1 || m.history[0].view.kind != entryBoard {
+		t.Fatalf("gi did not record the Board: %+v", m.history)
 	}
 	press(m, "ctrl+o")
-	if m.view.kind != entryTasks || len(m.history) != 0 {
-		t.Fatalf("ctrl+o did not go back to tasks: %s, %d", m.Location(), len(m.history))
+	if m.view.kind != entryBoard || len(m.history) != 0 {
+		t.Fatalf("ctrl+o did not go back to Board: %s, %d", m.Location(), len(m.history))
 	}
 
-	// #general: a thread opened, then the tasks view, a card, and o.
+	// #general: a thread opened, then the Board, a card, and o.
 	press(m, "ctrl+h", "gg")
 	for m.side[m.sideCur].label != "# general" {
 		press(m, "j")
@@ -35,8 +35,8 @@ func TestCtrlOWalksBack(t *testing.T) {
 	}
 	press(m, "j")
 	reply := m.thread[m.threadCur].ID
-	press(m, "gt")
-	selectTask(t, m, "dotfiles/bus-store/S03")
+	press(m, "gb")
+	selectStep(t, m, "dotfiles/bus-store/S03")
 	press(m, "enter") // the card
 	press(m, "o")     // the step's thread
 	if m.view.kind != entryChannel || m.view.path != "m/dotfiles/bus-store" || !m.threadOpen {
@@ -48,10 +48,10 @@ func TestCtrlOWalksBack(t *testing.T) {
 		check func() bool
 	}{
 		{"the card", func() bool {
-			return m.view.kind == entryTasks && m.threadOpen && m.detail.id == "dotfiles/bus-store/S03" && m.taskSel == "dotfiles/bus-store/S03"
+			return m.view.kind == entryBoard && m.threadOpen && m.detail.id == "dotfiles/bus-store/S03" && m.boardSel == "dotfiles/bus-store/S03"
 		}},
-		{"tasks, no card", func() bool {
-			return m.view.kind == entryTasks && !m.threadOpen && m.taskSel == "dotfiles/bus-store/S03"
+		{"Board, no card", func() bool {
+			return m.view.kind == entryBoard && !m.threadOpen && m.boardSel == "dotfiles/bus-store/S03"
 		}},
 		{"the thread, its reply selected", func() bool {
 			return m.view.path == "general" && m.threadOpen && m.threadID == root && m.thread[m.threadCur].ID == reply && m.focus == PaneThread

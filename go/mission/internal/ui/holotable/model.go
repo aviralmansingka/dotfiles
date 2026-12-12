@@ -59,14 +59,14 @@ type entryKind int
 const (
 	entryInbox entryKind = iota
 	entryChannel
-	entryGroup        // a section header (Channels, or a repo); folds
-	entryHeading      // a blank line; never selected
-	entryTasks        // board's task view over mission steps
-	entryThreads      // threads with replies newer than the actor's last view
+	entryGroup   // a section header (Channels, or a repo); folds
+	entryHeading // a blank line; never selected
+	entryBoard
+	entryTags
 	entryFollowThread // a followed thread, path is its root id
 )
 
-// sideRow is one sidebar line. Inbox, Tasks, channels and section
+// sideRow is one sidebar line. Inbox, Board, channels and section
 // headers are selectable; blank lines are not. A section header's path is
 // its fold key.
 type sideRow struct {
@@ -83,7 +83,7 @@ type sideRow struct {
 
 func (r sideRow) selectable() bool { return r.kind != entryHeading }
 
-// view is what the main pane shows: inbox, tasks, or one channel.
+// view is what the main pane shows: inbox, board, or one channel.
 type view struct {
 	kind entryKind
 	path string
@@ -94,9 +94,9 @@ func (v view) Location() string {
 	switch v.kind {
 	case entryInbox:
 		return "inbox"
-	case entryTasks:
-		return "tasks"
-	case entryThreads:
+	case entryBoard:
+		return "board"
+	case entryTags:
 		return "tags"
 	case entryFollowThread:
 		return "thread " + v.path
@@ -119,7 +119,7 @@ type item struct {
 	others       []int64  // replies by other actors, for the unread count
 	reason       string
 	unread       bool
-	unseen       int // unread replies in a Threads row
+	unseen       int // unread replies in a Tags row
 }
 
 // posted is one message of the open channel: enough to decide how far the
@@ -218,10 +218,10 @@ type Model struct {
 	inboxReason    string
 	notifications  notificationSettings
 	mentionPending bool // live delivery before the startup settings load finishes
-	// threadsUnread is the Threads entry's count; threadInbox holds the
+	// tagsUnread is the Tags entry's count; threadInbox holds the
 	// unread thread inbox entries, which drawing a reply marks read.
-	threadsUnread int
-	threadInbox   map[int64]bool
+	tagsUnread  int
+	threadInbox map[int64]bool
 	// rootCounts caches each channel's root-unread count by its read
 	// position and newest message, so a refresh re-reads only channels
 	// that changed.
@@ -302,37 +302,26 @@ type Model struct {
 	actors            []bus.Actor
 	// posted is the actor's last post, selected once a read brings it in.
 	posted       int64
-	mainRowLines int      // average lines per main-pane row, for paging
-	taskHead     string   // the tasks list's column headers, set by taskLines
-	taskCols     taskCols // the tasks list's column widths, set by taskLines
+	mainRowLines int       // average lines per main-pane row, for paging
+	boardHead    string    // the Board list's column headers, set by boardLines
+	boardCols    boardCols // the Board list's column widths, set by boardLines
 
 	// errs holds the last error of each source. An answer sets or clears only
 	// its own source, so a good thread load never hides a failed channel read.
 	errs [numSources]error
 
-	// The tasks view. tasks are the chips' matches in every state; the tab is
-	// applied as rows are drawn, since a lapsing lease moves a task between
-	// tabs with no event. allTasks feed the sidebar count and the needs.
-	tasksSrc    TaskSource
-	tasks       []Task
-	allTasks    []Task
-	tasksLoaded bool
-	taskTab     int
-	taskChips   []chip
-	taskRows    []Task // the tab's rows, settled by sync
-	taskSel     string // the selected task's id
-	// taskOut is the open card's task while the tab or the chips leave it
-	// out: it stays listed, muted, with outNote, so the highlight and the
-	// card never disagree.
-	taskOut, outNote string
-	// outFor is the task outNote was set for, and noteSeq the task load a
-	// filter change asked for: until that load lands, the note stays.
-	outFor        string
-	noteSeq       int
-	detail        taskDetail
-	tasksSeqDone  int
+	boardSrc      BoardSource
+	boardSteps    []BoardStep
+	allSteps      []BoardStep
+	boardLoaded   bool
+	boardChips    []chip
+	boardRows     []BoardStep
+	boardSel      string
+	boardOut      string
+	detail        boardDetail
+	boardSeqDone  int
 	detailSeqDone int
-	tasksVersion  int64
+	boardVersion  int64
 	// ticking is set while the one countdown tick is pending; tick makes it,
 	// and tests swap in a recorder.
 	ticking bool
@@ -377,7 +366,7 @@ const (
 	srcLive
 	srcRead
 	srcState
-	srcTasks
+	srcBoard
 	srcDetail
 	srcFollow
 	srcNotify
@@ -448,7 +437,7 @@ func (m *Model) setPalette(dark bool) {
 // Init asks the terminal for its background, loads the fold state, and reads
 // the store's head, which starts the first loads and the live follow.
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, m.loadState(), m.start(), m.loadTasks(), m.watchTasks())
+	return tea.Batch(tea.RequestBackgroundColor, m.loadState(), m.start(), m.loadBoard(), m.watchBoard())
 }
 
 func (m *Model) start() tea.Cmd {
@@ -577,7 +566,7 @@ const (
 // rootUnread replaces each channel's unread count, which the port counts
 // over every message after the read position, replies included, with the
 // count of thread roots by others after it, as Slack's badge counts: a reply
-// is unread in Threads, not in its channel. Only channels the port counts
+// is unread in Tags, not in its channel. Only channels the port counts
 // as unread are read, and a channel whose position and newest message match
 // cache is not read again. It returns the counts as the next cache; cache
 // itself is not changed.
@@ -670,9 +659,9 @@ func (m *Model) loadItems(refresh bool) tea.Cmd {
 	if !m.opened {
 		return nil
 	}
-	if m.view.kind == entryTasks {
+	if m.view.kind == entryBoard {
 		m.items, m.loading, m.posts = nil, false, nil
-		return m.loadTasks()
+		return m.loadBoard()
 	}
 	if !refresh {
 		m.items, m.loading, m.mainCur, m.posts, m.marked = nil, true, 0, nil, 0
@@ -724,7 +713,7 @@ func fetchItems(ctx context.Context, s bus.Store, actor string, v view) itemsMsg
 func fetchFiltered(ctx context.Context, s bus.Store, actor string, v view, reason string) itemsMsg {
 	out := itemsMsg{loc: v.Location()}
 	switch v.kind {
-	case entryInbox, entryThreads, entryFollowThread:
+	case entryInbox, entryTags, entryFollowThread:
 		return fetchInbox(ctx, s, actor, v, reason)
 	}
 	positions, err := s.ReadPositions(ctx, actor)
@@ -787,7 +776,7 @@ func groupThreads(msgs []bus.Message, actor string) []item {
 func (m *Model) loadThread() tea.Cmd {
 	m.thread, m.threadCur, m.threadID = nil, 0, 0
 	m.arrivedThread = map[int64]bool{}
-	if m.view.kind == entryTasks {
+	if m.view.kind == entryBoard {
 		return m.loadDetail()
 	}
 	if !m.threadOpen || len(m.items) == 0 {
@@ -853,7 +842,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
-	if cmd, ok := m.updateTasks(msg); ok {
+	if cmd, ok := m.updateBoard(msg); ok {
 		return cmd
 	}
 	if cmd, ok := m.updateCompose(msg); ok {
@@ -884,7 +873,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return tea.Batch(m.loadSidebar(), m.loadItems(true))
 	case followedMsg:
 		m.errs[srcFollow] = v.err
-		if v.err == nil && m.view.kind == entryThreads {
+		if v.err == nil && m.view.kind == entryTags {
 			// Mention-only thread membership depends on current follows.
 			return tea.Batch(m.loadSidebar(), m.loadItems(true))
 		}
@@ -897,6 +886,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.folded[p] = true
 		}
 		m.stateLoaded, m.last, m.lastView = true, v.state.Last, v.state.View
+		switch m.lastView {
+		case "tasks":
+			m.lastView = "board"
+		case "threads":
+			m.lastView = "tags"
+		}
 		m.notifications = v.state.Notifications
 		var notify tea.Cmd
 		if m.mentionPending {
@@ -917,7 +912,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.channels, m.inbox, m.listed, m.rootCounts = v.channels, v.unread, true, v.counts
 		m.follows = v.follows
-		m.threadsUnread, m.threadInbox = v.threads, map[int64]bool{}
+		m.tagsUnread, m.threadInbox = v.threads, map[int64]bool{}
 		for _, id := range v.threadIDs {
 			m.threadInbox[id] = true
 		}
@@ -971,7 +966,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.loadSidebar()
 	case threadReadMsg:
 		m.errs[srcRead] = v.err
-		if v.err == nil && (m.view.kind == entryInbox || m.view.kind == entryThreads) {
+		if v.err == nil && (m.view.kind == entryInbox || m.view.kind == entryTags) {
 			// t keeps this list open while the flyout marks replies. Refresh
 			// flags, filters and counts without replacing the active flyout.
 			return tea.Batch(m.loadSidebar(), m.loadItems(true))
@@ -1174,7 +1169,7 @@ func onScreen(vp viewport.Model, line int) bool {
 // markRead advances the actor's read position over the seen roots of the
 // channel: to the message before the first root not seen yet, or to the
 // newest message when every root is seen. Replies never hold it back, as in
-// Slack; their unread lives in Threads and in each thread's "N new".
+// Slack; their unread lives in Tags and in each thread's "N new".
 func (m *Model) markRead() tea.Cmd {
 	if !m.marking() {
 		return nil
@@ -1231,8 +1226,8 @@ func (m *Model) rebuildSide() tea.Cmd {
 		cursor = m.side[m.sideCur]
 	}
 	m.side = []sideRow{{kind: entryInbox, label: "Inbox", unread: int64(m.inbox)},
-		{kind: entryThreads, label: "Tags", unread: int64(m.threadsUnread)},
-		{kind: entryTasks, label: "Tasks", count: m.openTaskCount()}}
+		{kind: entryTags, label: "Tags", unread: int64(m.tagsUnread)},
+		{kind: entryBoard, label: "Board", count: m.openStepCount()}}
 	for _, sec := range buildSections(m.channels) {
 		folded := m.folded[sec.Key]
 		m.side = append(m.side, sideRow{kind: entryHeading},
@@ -1262,8 +1257,8 @@ func (m *Model) rebuildSide() tea.Cmd {
 				}
 			}
 		}
-		// A saved inbox, threads or tasks view opens over the channel.
-		for _, v := range []view{{kind: entryInbox}, {kind: entryThreads}, {kind: entryTasks}} {
+		// A saved inbox, tags or board view opens over the channel.
+		for _, v := range []view{{kind: entryInbox}, {kind: entryTags}, {kind: entryBoard}} {
 			if m.lastView == viewKey(v) {
 				first = v
 			}
@@ -1321,22 +1316,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return m.writeKey(msg)
 	}
-	act, pending := resolve(m.pending, msg)
+	act, pending := m.view.resolve(m.pending, msg)
 	m.pending = pending
-	// r and R are the task card's release and reopen in the tasks view;
-	// everywhere else they reply.
-	if m.view.kind != entryTasks {
-		switch act {
-		case actRelease:
-			act = actReply
-		case actReopen:
-			act = actReplyQuote
-		case actFail:
-			act = actFollow
-		case actUnblock:
-			act = actMarkUnread
-		}
-	}
 	if act == actQuit {
 		return tea.Quit
 	}
@@ -1381,10 +1362,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case actMarkRead, actMarkUnread, actMarkThrough:
 		return m.markInbox(act)
 	case actInboxUnread:
-		if m.view.kind == entryInbox {
-			m.inboxUnread = !m.inboxUnread
-			return m.loadItems(false)
-		}
+		m.inboxUnread = !m.inboxUnread
+		return m.loadItems(false)
 	case actHelp:
 		m.help, m.helpOff = true, 0
 	case actBack:
@@ -1394,11 +1373,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.toggleThread()
 	case actHistoryBack:
 		return m.goBack()
+	case actNoComposer:
+		m.flash = "Board has no composer: o opens the step's thread"
 	case actInsert:
-		if m.view.kind == entryTasks {
-			m.flash = "tasks have no composer: o opens the task's thread"
-			return nil
-		}
 		// In the thread pane, i writes in its Reply composer, as Slack's
 		// flyout does.
 		if _, _, threadW := m.columns(); m.focus == PaneThread && m.threadOpen && threadW > 0 {
@@ -1429,26 +1406,21 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.jumpUnread(-1)
 	case actGoInbox:
 		return m.goView(view{kind: entryInbox})
-	case actGoTasks:
-		return m.goView(view{kind: entryTasks})
-	case actTabPrev:
-		m.setTab(m.taskTab - 1)
-	case actTabNext:
-		m.setTab(m.taskTab + 1)
-	case actTabN:
-		if m.view.kind == entryInbox && msg.Code >= '1' && int(msg.Code-'1') < len(inboxReasons) {
-			m.inboxReason = inboxReasons[msg.Code-'1']
-			return m.loadItems(false)
-		}
-		m.setTab(int(msg.Code - '1'))
+	case actGoBoard:
+		return m.goView(view{kind: entryBoard})
+	case actGoTags:
+		return m.goView(view{kind: entryTags})
+	case actInboxReason:
+		m.inboxReason = inboxReasons[msg.Code-'1']
+		return m.loadItems(false)
 	case actFilter:
 		return m.startFilter()
 	case actUnchip:
 		return m.removeChip()
 	case actGoLink:
 		return m.goLink()
-	case actClaim, actComplete, actRelease, actRenew, actFail, actBlock, actUnblock, actReopen, actAssign, actPool, actCancel:
-		m.taskAction(act)
+	case actOpenActor, actReview, actRetry, actStop, actResume, actRestart:
+		return nil
 	case actDown:
 		return m.moveBy(1)
 	case actUp:
@@ -1525,8 +1497,8 @@ func (m *Model) open() tea.Cmd {
 		}
 		m.focus = PaneMain
 	case PaneMain:
-		if m.view.kind == entryTasks {
-			if len(m.taskRows) == 0 {
+		if m.view.kind == entryBoard {
+			if len(m.boardRows) == 0 {
 				return nil
 			}
 			m.threadOpen, m.focus = true, PaneThread
@@ -1535,7 +1507,7 @@ func (m *Model) open() tea.Cmd {
 		if len(m.items) == 0 {
 			return nil
 		}
-		if m.view.kind == entryInbox || m.view.kind == entryThreads || m.view.kind == entryFollowThread {
+		if m.view.kind == entryInbox || m.view.kind == entryTags || m.view.kind == entryFollowThread {
 			return m.openInboxEntry()
 		}
 		m.threadOpen, m.focus = true, PaneThread
@@ -1611,7 +1583,7 @@ func (m *Model) halfPage() int {
 	case PaneMain:
 		return max(1, m.mainVP.Height()/2/max(1, m.mainRowLines))
 	case PaneThread:
-		if m.view.kind == entryTasks {
+		if m.view.kind == entryBoard {
 			return max(1, m.threadVP.Height()/2)
 		}
 		return max(1, m.threadVP.Height()/2/3)
@@ -1650,14 +1622,14 @@ func (m *Model) moveBy(delta int) tea.Cmd {
 		}
 		// A preview closes the thread pane, so it never shows another
 		// channel's thread, nor marks one, while the main pane changes.
-		if m.threadOpen && m.view.kind != entryTasks {
+		if m.threadOpen && m.view.kind != entryBoard {
 			m.threadOpen, m.thread, m.threadID = false, nil, 0
 		}
 		m.setView(r.view())
 		return m.loadItems(false)
 	case PaneMain:
-		if m.view.kind == entryTasks {
-			return m.moveTask(delta)
+		if m.view.kind == entryBoard {
+			return m.moveBoard(delta)
 		}
 		m.arrivedMain = map[int64]bool{} // scrolling clears "↓ N new"
 		before := m.mainCur
@@ -1666,7 +1638,7 @@ func (m *Model) moveBy(delta int) tea.Cmd {
 			return m.loadThread()
 		}
 	case PaneThread:
-		if m.view.kind == entryTasks {
+		if m.view.kind == entryBoard {
 			m.detail.off = max(0, m.detail.off+delta)
 			return nil
 		}
@@ -1763,9 +1735,6 @@ func (m *Model) readThreadInbox() tea.Cmd {
 func (m *Model) Location() string {
 	if !m.opened {
 		return "loading…"
-	}
-	if m.view.kind == entryTasks {
-		return "tasks · " + taskTabs[m.taskTab]
 	}
 	return m.view.Location()
 }

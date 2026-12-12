@@ -11,14 +11,10 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-// DemoTasks is the prototype's task source: the demo missions' steps held in
-// memory, with board's task fields and task.* events. It is safe for
-// concurrent use; Advance applies the next scripted event, so live updates
-// show without a ledger.
-type DemoTasks struct {
+type DemoBoard struct {
 	mu      sync.Mutex
-	tasks   []*Task
-	events  map[string][]TaskEvent
+	steps   []*BoardStep
+	events  map[string][]BoardEvent
 	version int64
 	changed chan struct{} // closed and replaced on every change
 	script  []demoMove
@@ -28,12 +24,12 @@ type DemoTasks struct {
 // is applied.
 type demoMove struct {
 	id    string
-	event TaskEvent
+	event BoardEvent
 	lease time.Duration // for claimed: the lease from now
 }
 
-// demoTask is a seeded step and its history; at is relative to the seed time.
-type demoTask struct {
+// demoStep is a seeded step and its history; at is relative to the seed time.
+type demoStep struct {
 	mission, step, title string
 	labels               map[string]string
 	by                   string
@@ -75,7 +71,7 @@ const (
 // completed, blocked for a review checkpoint, waiting, claimed with a live
 // lease, claimed with a lapsed lease (ready, "lease ran out"), blocked for
 // input, ready for one actor, failed and canceled.
-var demoSteps = []demoTask{
+var demoSteps = []demoStep{
 	{mission: "bus-store", step: "S01", title: "Store port: Post, Read, Channels and Inbox", labels: area("store"), by: capBS, history: []demoEvent{
 		{at: 50 * hr, typ: "created", by: capBS},
 		{at: 49 * hr, typ: "claimed", by: trpBS, until: -48*hr - 45*mi},
@@ -116,7 +112,7 @@ var demoSteps = []demoTask{
 		{at: 2*hr + 30*mi, typ: "claimed", by: trpHT2, until: -2*hr - 15*mi},
 		{at: 16 * mi, typ: "renewed", by: trpHT2, until: -47 * sec},
 	}},
-	{mission: "holotable-comms", step: "S04", title: "Inbox, threads, and follows", labels: area("ui"), by: capHC, history: []demoEvent{
+	{mission: "holotable-comms", step: "S04", title: "Inbox, tags, and follows", labels: area("ui"), by: capHC, history: []demoEvent{
 		{at: 26*hr - 3*mi, typ: "created", by: capHC, needs: []string{"holotable-comms/S02", "holotable-comms/S03"}},
 	}},
 	{mission: "holotable-comms", step: "S05", title: "Jump and filters", labels: area("ui", "priority", "low"), by: capHC, history: []demoEvent{
@@ -142,24 +138,24 @@ var demoSteps = []demoTask{
 
 // demoMoves are the live changes Advance applies, in order.
 var demoMoves = []demoMove{
-	{id: "dotfiles/ledger-to-bus/S01", event: TaskEvent{Type: "claimed", By: capLB}, lease: 15 * mi},
-	{id: "dotfiles/bus-store/S03", event: TaskEvent{Type: "completed", By: trpBS, Note: "Judge approved; --mark now advances each channel's read position"}},
-	{id: "dotfiles/holotable-comms/S03", event: TaskEvent{Type: "claimed", By: trpHT2}, lease: 10 * mi},
-	{id: "dotfiles/bus-store/S02", event: TaskEvent{Type: "unblocked", By: human}},
-	{id: "dotfiles/bus-store/S02", event: TaskEvent{Type: "claimed", By: trpBS}, lease: 15 * mi},
-	{id: "dotfiles/holotable-comms/S02", event: TaskEvent{Type: "completed", By: trpHT, Note: "Channel and thread panes follow Wait live; selection stays put"}},
+	{id: "dotfiles/ledger-to-bus/S01", event: BoardEvent{Type: "claimed", By: capLB}, lease: 15 * mi},
+	{id: "dotfiles/bus-store/S03", event: BoardEvent{Type: "completed", By: trpBS, Note: "Judge approved; --mark now advances each channel's read position"}},
+	{id: "dotfiles/holotable-comms/S03", event: BoardEvent{Type: "claimed", By: trpHT2}, lease: 10 * mi},
+	{id: "dotfiles/bus-store/S02", event: BoardEvent{Type: "unblocked", By: human}},
+	{id: "dotfiles/bus-store/S02", event: BoardEvent{Type: "claimed", By: trpBS}, lease: 15 * mi},
+	{id: "dotfiles/holotable-comms/S02", event: BoardEvent{Type: "completed", By: trpHT, Note: "Channel and thread panes follow Wait live; selection stays put"}},
 }
 
-// NewDemoTasks builds the demo task source as of at, linking each step to its
+// NewDemoBoard builds the demo task source as of at, linking each step to its
 // thread root in threads (by full step id) where it has one.
-func NewDemoTasks(at time.Time, threads map[string]int64) *DemoTasks {
-	d := &DemoTasks{events: map[string][]TaskEvent{}, version: 1, changed: make(chan struct{}), script: slices.Clone(demoMoves)}
+func NewDemoBoard(at time.Time, threads map[string]int64) *DemoBoard {
+	d := &DemoBoard{events: map[string][]BoardEvent{}, version: 1, changed: make(chan struct{}), script: slices.Clone(demoMoves)}
 	for i, st := range demoSteps {
 		id := demoRepo + "/" + st.mission + "/" + st.step
-		t := &Task{ID: id, Step: st.step, Title: st.title, Channel: "m/" + demoRepo + "/" + st.mission,
+		t := &BoardStep{ID: id, Step: st.step, Title: st.title, Channel: "m/" + demoRepo + "/" + st.mission,
 			Labels: st.labels, Owner: human, By: st.by, Thread: threads[id]}
 		for _, e := range st.history {
-			ev := TaskEvent{Type: e.typ, By: e.by, At: at.Add(-e.at), For: e.for_, Kind: e.kind, Note: e.note}
+			ev := BoardEvent{Type: e.typ, By: e.by, At: at.Add(-e.at), For: e.for_, Kind: e.kind, Note: e.note}
 			for _, n := range e.needs {
 				ev.Needs = append(ev.Needs, demoRepo+"/"+n)
 			}
@@ -174,19 +170,19 @@ func NewDemoTasks(at time.Time, threads map[string]int64) *DemoTasks {
 			d.fold(t, ev)
 			d.events[id] = append(d.events[id], ev)
 		}
-		d.tasks = append(d.tasks, t)
+		d.steps = append(d.steps, t)
 	}
 	return d
 }
 
-// SeedDemoTasks builds the demo task source over a store seeded by SeedDemo,
+// SeedDemoBoard builds the demo task source over a store seeded by SeedDemo,
 // as of now.
-func SeedDemoTasks(ctx context.Context, s bus.Store) (*DemoTasks, error) {
+func SeedDemoBoard(ctx context.Context, s bus.Store) (*DemoBoard, error) {
 	threads, err := demoThreads(ctx, s)
 	if err != nil {
 		return nil, err
 	}
-	return NewDemoTasks(time.Now(), threads), nil
+	return NewDemoBoard(time.Now(), threads), nil
 }
 
 // demoThreads links each demo step to the root in its mission channel
@@ -197,7 +193,7 @@ func demoThreads(ctx context.Context, s bus.Store) (map[string]int64, error) {
 		ch := "m/" + demoRepo + "/" + st.mission
 		msgs, err := s.Read(ctx, bus.ReadFilter{Channel: ch})
 		if err != nil {
-			return nil, fmt.Errorf("seed tasks: %w", err)
+			return nil, fmt.Errorf("seed Board: %w", err)
 		}
 		replies := map[int64]int{}
 		for _, msg := range msgs {
@@ -220,76 +216,76 @@ func demoThreads(ctx context.Context, s bus.Store) (map[string]int64, error) {
 
 // fold applies one event to t, as board's foldTask does; an event from a
 // state it does not apply to changes nothing.
-func (d *DemoTasks) fold(t *Task, e TaskEvent) {
+func (d *DemoBoard) fold(t *BoardStep, e BoardEvent) {
 	switch e.Type {
 	case "created":
 		t.Needs, t.For = e.Needs, e.For
-		t.State = TaskReady
+		t.State = BoardReady
 		if len(t.Needs) > 0 {
-			t.State = TaskWaiting
+			t.State = BoardWaiting
 		}
 	case "assigned":
 		t.For = e.For
 	case "ready":
-		if t.State == TaskWaiting {
-			t.State = TaskReady
+		if t.State == BoardWaiting {
+			t.State = BoardReady
 		}
 	case "claimed":
 		// Only from ready, as board's fold: a lapsed claim is expired first
 		// (Apply records that), so the history says the lease ran out.
-		if t.State == TaskReady {
-			t.State, t.Epoch, t.Claim = TaskClaimed, t.Epoch+1, &TaskClaim{Actor: e.By, Until: e.Until}
+		if t.State == BoardReady {
+			t.State, t.Epoch, t.Claim = BoardClaimed, t.Epoch+1, &BoardClaim{Actor: e.By, Until: e.Until}
 		}
 	case "renewed":
-		if t.State == TaskClaimed {
+		if t.State == BoardClaimed {
 			t.Claim.Until = e.Until
 		}
 	case "released", "expired":
-		if t.State == TaskClaimed {
-			t.State, t.Claim = TaskReady, nil
+		if t.State == BoardClaimed {
+			t.State, t.Claim = BoardReady, nil
 		}
 	case "completed":
-		if t.State == TaskClaimed {
-			t.State, t.Claim, t.Result = TaskCompleted, nil, e.Note
+		if t.State == BoardClaimed {
+			t.State, t.Claim, t.Result = BoardCompleted, nil, e.Note
 		}
 	case "failed":
-		if t.State == TaskClaimed {
-			t.State, t.Claim, t.Reason = TaskFailed, nil, e.Note
+		if t.State == BoardClaimed {
+			t.State, t.Claim, t.Reason = BoardFailed, nil, e.Note
 		}
 	case "blocked":
-		if t.State == TaskWaiting || t.State == TaskReady || t.State == TaskClaimed {
-			t.State, t.Claim, t.Blocked = TaskBlocked, nil, &TaskHold{Kind: e.Kind, Reason: e.Note}
+		if t.State == BoardWaiting || t.State == BoardReady || t.State == BoardClaimed {
+			t.State, t.Claim, t.Blocked = BoardBlocked, nil, &BoardHold{Kind: e.Kind, Reason: e.Note}
 		}
 	case "unblocked":
-		if t.State == TaskBlocked {
-			t.State, t.Blocked = TaskReady, nil
+		if t.State == BoardBlocked {
+			t.State, t.Blocked = BoardReady, nil
 			if d.unmet(t) {
-				t.State = TaskWaiting
+				t.State = BoardWaiting
 			}
 		}
 	case "canceled":
-		if t.State != TaskCompleted && t.State != TaskCanceled {
-			t.State, t.Claim, t.Reason = TaskCanceled, nil, e.Note
+		if t.State != BoardCompleted && t.State != BoardCanceled {
+			t.State, t.Claim, t.Reason = BoardCanceled, nil, e.Note
 		}
 	case "reopened":
-		if t.State == TaskFailed {
-			t.State, t.Reason = TaskReady, ""
+		if t.State == BoardFailed {
+			t.State, t.Reason = BoardReady, ""
 		}
 	}
 }
 
 // unmet reports whether a task it needs has not completed.
-func (d *DemoTasks) unmet(t *Task) bool {
+func (d *DemoBoard) unmet(t *BoardStep) bool {
 	for _, n := range t.Needs {
-		if need := d.find(n); need == nil || need.State != TaskCompleted {
+		if need := d.find(n); need == nil || need.State != BoardCompleted {
 			return true
 		}
 	}
 	return false
 }
 
-func (d *DemoTasks) find(id string) *Task {
-	for _, t := range d.tasks {
+func (d *DemoBoard) find(id string) *BoardStep {
+	for _, t := range d.steps {
 		if t.ID == id {
 			return t
 		}
@@ -297,7 +293,7 @@ func (d *DemoTasks) find(id string) *Task {
 	return nil
 }
 
-func cloneTask(t *Task) Task {
+func cloneStep(t *BoardStep) BoardStep {
 	c := *t
 	c.Needs = slices.Clone(t.Needs)
 	if t.Claim != nil {
@@ -313,17 +309,17 @@ func cloneTask(t *Task) Task {
 
 // List returns the tasks matching f, oldest first. A named state is matched
 // as it is now.
-func (d *DemoTasks) List(ctx context.Context, f TaskFilter) ([]Task, error) {
+func (d *DemoBoard) List(ctx context.Context, f BoardFilter) ([]BoardStep, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := time.Now()
-	var out []Task
-	for _, t := range d.tasks {
-		if taskMatches(*t, f, now) {
-			out = append(out, cloneTask(t))
+	var out []BoardStep
+	for _, t := range d.steps {
+		if boardMatches(*t, f, now) {
+			out = append(out, cloneStep(t))
 		}
 	}
 	slices.SortStableFunc(out, byWritten)
@@ -331,21 +327,21 @@ func (d *DemoTasks) List(ctx context.Context, f TaskFilter) ([]Task, error) {
 }
 
 // Get returns one task and its events, oldest first.
-func (d *DemoTasks) Get(ctx context.Context, id string) (Task, []TaskEvent, error) {
+func (d *DemoBoard) Get(ctx context.Context, id string) (BoardStep, []BoardEvent, error) {
 	if err := ctx.Err(); err != nil {
-		return Task{}, nil, err
+		return BoardStep{}, nil, err
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	t := d.find(id)
 	if t == nil {
-		return Task{}, nil, fmt.Errorf("no task %s", id)
+		return BoardStep{}, nil, fmt.Errorf("no task %s", id)
 	}
-	return cloneTask(t), slices.Clone(d.events[id]), nil
+	return cloneStep(t), slices.Clone(d.events[id]), nil
 }
 
 // Wait blocks until the version is past after.
-func (d *DemoTasks) Wait(ctx context.Context, after int64) (int64, error) {
+func (d *DemoBoard) Wait(ctx context.Context, after int64) (int64, error) {
 	for {
 		d.mu.Lock()
 		v, ch := d.version, d.changed
@@ -363,7 +359,7 @@ func (d *DemoTasks) Wait(ctx context.Context, after int64) (int64, error) {
 
 // Apply records event e for task id at e.At (now when zero), folds it, makes
 // ready any task waiting only on a task that just completed, and wakes Wait.
-func (d *DemoTasks) Apply(id string, e TaskEvent) error {
+func (d *DemoBoard) Apply(id string, e BoardEvent) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	t := d.find(id)
@@ -374,17 +370,17 @@ func (d *DemoTasks) Apply(id string, e TaskEvent) error {
 		e.At = time.Now()
 	}
 	// A claim on a lapsed lease: the lease ran out first, at its end.
-	if e.Type == "claimed" && t.State == TaskClaimed && t.Claim != nil && !t.Claim.Until.After(e.At) {
-		expired := TaskEvent{Type: "expired", At: t.Claim.Until}
+	if e.Type == "claimed" && t.State == BoardClaimed && t.Claim != nil && !t.Claim.Until.After(e.At) {
+		expired := BoardEvent{Type: "expired", At: t.Claim.Until}
 		d.fold(t, expired)
 		d.events[id] = append(d.events[id], expired)
 	}
 	d.fold(t, e)
 	d.events[id] = append(d.events[id], e)
-	if t.State == TaskCompleted {
-		for _, w := range d.tasks {
-			if w.State == TaskWaiting && slices.Contains(w.Needs, id) && !d.unmet(w) {
-				ready := TaskEvent{Type: "ready", At: e.At}
+	if t.State == BoardCompleted {
+		for _, w := range d.steps {
+			if w.State == BoardWaiting && slices.Contains(w.Needs, id) && !d.unmet(w) {
+				ready := BoardEvent{Type: "ready", At: e.At}
 				d.fold(w, ready)
 				d.events[w.ID] = append(d.events[w.ID], ready)
 			}
@@ -398,7 +394,7 @@ func (d *DemoTasks) Apply(id string, e TaskEvent) error {
 
 // Advance applies the next scripted change at now and reports whether one
 // was left.
-func (d *DemoTasks) Advance(now time.Time) bool {
+func (d *DemoBoard) Advance(now time.Time) bool {
 	d.mu.Lock()
 	if len(d.script) == 0 {
 		d.mu.Unlock()
@@ -416,7 +412,7 @@ func (d *DemoTasks) Advance(now time.Time) bool {
 }
 
 // Run advances the script every interval until it ends or ctx does.
-func (d *DemoTasks) Run(ctx context.Context, every time.Duration) {
+func (d *DemoBoard) Run(ctx context.Context, every time.Duration) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {

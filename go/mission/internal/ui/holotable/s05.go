@@ -118,8 +118,8 @@ func rankJump(all []jumpTarget, query string) []jumpTarget {
 func (m *Model) jumpTargets() []jumpTarget {
 	ts := []jumpTarget{
 		{kind: jumpView, label: "Inbox", view: view{kind: entryInbox}},
-		{kind: jumpView, label: "Tags", view: view{kind: entryThreads}},
-		{kind: jumpView, label: "Tasks", view: view{kind: entryTasks}},
+		{kind: jumpView, label: "Tags", view: view{kind: entryTags}},
+		{kind: jumpView, label: "Board", view: view{kind: entryBoard}},
 	}
 	for _, ch := range m.channels {
 		ts = append(ts, jumpTarget{kind: jumpView, label: "#" + ch.Path, view: view{kind: entryChannel, path: ch.Path}})
@@ -258,7 +258,7 @@ func (m *Model) pickJump(t jumpTarget) tea.Cmd {
 	case jumpProfile:
 		return m.switchProfile(t.actor)
 	case jumpActor:
-		if m.view.kind == entryTasks {
+		if m.view.kind == entryBoard {
 			return m.applyFilter("owner:" + t.actor)
 		}
 		return m.applyMsgFilter("by:" + t.actor)
@@ -308,7 +308,7 @@ func (m *Model) switchProfile(actor string) tea.Cmd {
 	m.folded, m.last, m.lastView, m.history = map[string]bool{}, "", "", nil
 	m.notifications, m.mentionPending = notificationSettings{}, false
 	m.channels, m.follows, m.rootCounts = nil, nil, nil
-	m.inbox, m.threadsUnread, m.threadInbox = 0, 0, map[int64]bool{}
+	m.inbox, m.tagsUnread, m.threadInbox = 0, 0, map[int64]bool{}
 	m.inboxUnread, m.inboxReason, m.msgChips = false, "", nil
 	m.threadOpen, m.thread, m.threadID, m.items, m.mainCur = false, nil, 0, nil, 0
 	m.wantSel, m.wantOpen, m.backTo = 0, false, nil
@@ -320,8 +320,6 @@ func (m *Model) switchProfile(actor string) tea.Cmd {
 // has focus, else the main pane's.
 func (m *Model) selectedID() int64 {
 	switch {
-	case m.view.kind == entryTasks:
-		return 0
 	case m.focus == PaneThread && m.threadOpen && m.threadCur < len(m.thread):
 		return m.thread[m.threadCur].ID
 	case m.mainCur < len(m.items):
@@ -346,7 +344,7 @@ func (m *Model) yank(cmd bool) tea.Cmd {
 	return tea.Raw(ansi.SetSystemClipboard(text))
 }
 
-// msgFilterKeys are the tokens / takes outside tasks; reason is the inbox's.
+// msgFilterKeys are the tokens / takes outside the Board; reason is the inbox's.
 func (m *Model) msgFilterKeys() []string {
 	if m.view.kind == entryInbox {
 		return []string{"by", "label", "text", "reason"}
@@ -464,10 +462,10 @@ func viewKey(v view) string {
 	switch v.kind {
 	case entryInbox:
 		return "inbox"
-	case entryThreads:
+	case entryTags:
 		return "tags"
-	case entryTasks:
-		return "tasks"
+	case entryBoard:
+		return "board"
 	case entryChannel:
 		return "channel"
 	}
@@ -494,7 +492,7 @@ func (m *Model) focusChannels() tea.Cmd {
 	}
 	m.focus, m.sideCur = PaneSidebar, row
 	if r := m.side[row]; r.view() != m.view {
-		if m.threadOpen && m.view.kind != entryTasks {
+		if m.threadOpen && m.view.kind != entryBoard {
 			m.threadOpen, m.thread, m.threadID = false, nil, 0
 		}
 		m.setView(r.view())

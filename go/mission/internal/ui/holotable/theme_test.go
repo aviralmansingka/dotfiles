@@ -176,18 +176,18 @@ func TestTitlesLeaseAndAlerts(t *testing.T) {
 			t.Fatalf("%v: the workspace title is still orange", size)
 		}
 	}
-	m, _, _ := tasksAt(t, 160, 45)
+	m, _, _ := boardAt(t, 160, 45)
 	now := time.Now()
-	low := &TaskClaim{Until: now.Add(30 * time.Second)}
-	high := &TaskClaim{Until: now.Add(5 * time.Minute)}
+	low := &BoardClaim{Until: now.Add(30 * time.Second)}
+	high := &BoardClaim{Until: now.Add(5 * time.Minute)}
 	if m.leaseStyle(low, now).GetForeground() != m.pal.leaseLow || m.leaseStyle(high, now).GetForeground() != m.pal.lease ||
-		m.leaseStyle(&TaskClaim{Until: now.Add(-time.Second)}, now).GetForeground() != m.pal.grey2 {
+		m.leaseStyle(&BoardClaim{Until: now.Add(-time.Second)}, now).GetForeground() != m.pal.grey2 {
 		t.Fatal("the countdown's colours")
 	}
 	if !strings.Contains(m.Render(), m.pal.fg(m.pal.lease).Render("9:32 left")) {
 		t.Fatal("the row's countdown is not yellow")
 	}
-	if m.stateColor(TaskFailed) != m.pal.alert || m.stateColor(TaskCanceled) == m.pal.alert {
+	if m.stateColor(BoardFailed) != m.pal.alert || m.stateColor(BoardCanceled) == m.pal.alert {
 		t.Fatal("failed is red and canceled is not")
 	}
 }

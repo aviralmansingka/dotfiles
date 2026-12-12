@@ -15,7 +15,6 @@ type place struct {
 	reply   int64  // the selected thread message
 	card    string // the task on the card
 	task    string // the selected task
-	tab     int    // the tasks view's state tab
 	focus   Pane
 	engaged bool // opened, not a sidebar preview
 	// mainAt and threadAt are the selected row's distance from the top of
@@ -27,8 +26,8 @@ type place struct {
 // here is the place on screen now.
 func (m *Model) here() place {
 	p := place{ok: m.opened, view: m.view, thread: m.threadOpen, focus: m.focus, engaged: m.engaged,
-		tab: m.taskTab, task: m.taskSel, mainAt: m.mainSelAt, threadAt: m.threadSelAt}
-	if m.view.kind == entryTasks {
+		task: m.boardSel, mainAt: m.mainSelAt, threadAt: m.threadSelAt}
+	if m.view.kind == entryBoard {
 		if m.threadOpen {
 			p.card, p.cardOff = m.detail.id, m.detail.off
 		}
@@ -52,19 +51,19 @@ func (p place) same(q place) bool {
 	if !p.thread {
 		return true
 	}
-	if p.view.kind == entryTasks {
+	if p.view.kind == entryBoard {
 		return p.card == q.card
 	}
 	return p.root == q.root
 }
 
 // historyAct reports whether act changes location by the actor's choice,
-// so the place it leaves goes on the history: a channel or the tasks view
+// so the place it leaves goes on the history: a channel or the Board
 // opened, a thread or card opened or closed, a ] or [ jump, o. Moving the
 // sidebar cursor counts too, as it previews another view.
 func (m *Model) historyAct(act action) bool {
 	switch act {
-	case actOpen, actToggleThread, actBack, actGoInbox, actGoTasks, actGoChannel, actNextUnread, actPrevUnread, actGoLink:
+	case actOpen, actToggleThread, actBack, actGoInbox, actGoBoard, actGoTags, actGoChannel, actNextUnread, actPrevUnread, actGoLink:
 		return true
 	case actDown, actUp, actTop, actBottom, actHalfDown, actHalfUp:
 		return m.focus == PaneSidebar
@@ -119,15 +118,15 @@ func (m *Model) goBack() tea.Cmd {
 	}
 	m.focus, m.engaged = p.focus, p.engaged
 
-	if p.view.kind == entryTasks {
-		m.taskTab, m.taskSel = p.tab, p.task
+	if p.view.kind == entryBoard {
+		m.boardSel = p.task
 		if !sameView {
 			cmd = m.loadItems(false)
 		}
 		m.threadOpen = p.thread
 		if p.thread {
 			if m.detail.id != p.card {
-				m.detail = taskDetail{id: p.card}
+				m.detail = boardDetail{id: p.card}
 			}
 			m.detail.off = p.cardOff
 			cmd = tea.Batch(cmd, m.readDetail())

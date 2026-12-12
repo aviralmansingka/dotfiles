@@ -71,9 +71,23 @@ func TestHolotableCommandWiring(t *testing.T) {
 	if !strings.Contains(help, "mission holotable [--as PROFILE] [--demo]") {
 		t.Fatal("mission help does not list holotable")
 	}
-	for _, want := range []string{"Inbox, Tags, Tasks", "U toggles", "1–7", "decision/failure/checkpoint", "M marks all inbox entries", "f toggles follow", "notifications.bell", ".osc9"} {
+	for _, want := range []string{"Inbox, Tags, Board", "U toggles", "1–7", "decision/failure/checkpoint", "M marks all inbox entries", "f toggles follow", "notifications.bell", ".osc9"} {
 		if !strings.Contains(help, want) {
 			t.Fatalf("holotable help lacks %q", want)
+		}
+	}
+}
+
+func TestRenames(t *testing.T) {
+	help := captureStdout(t, func() { execute([]string{"holotable", "--help"}) })
+	for _, old := range []string{"Tasks", "Threads", "prototype"} {
+		if strings.Contains(help, old) {
+			t.Errorf("holotable --help still says %q", old)
+		}
+	}
+	for _, want := range []string{"Inbox, Tags, Board", "Board (gb)", "Tags (gt)"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("holotable --help lacks %q", want)
 		}
 	}
 }

@@ -24,9 +24,9 @@ func pinNow(t *testing.T, at time.Time) {
 	t.Cleanup(func() { now = old })
 }
 
-// tasksAt opens the seeded demo, with the demo task source as of base and
-// the clock pinned there, in the tasks view.
-func tasksAt(t *testing.T, w, h int) (*Model, *DemoTasks, time.Time) {
+// boardAt opens the seeded demo, with the demo task source as of base and
+// the clock pinned there, in the Board.
+func boardAt(t *testing.T, w, h int) (*Model, *DemoBoard, time.Time) {
 	t.Helper()
 	s := tempStore(t)
 	ctx := context.Background()
@@ -39,29 +39,29 @@ func tasksAt(t *testing.T, w, h int) (*Model, *DemoTasks, time.Time) {
 	}
 	base := time.Now().Truncate(time.Second)
 	pinNow(t, base)
-	src := NewDemoTasks(base, threads)
-	m := open(t, s, DemoUser, w, h, WithTasks(src))
-	press(m, "gt")
-	if m.Location() != "tasks · open" || !m.tasksLoaded {
-		t.Fatalf("gt opened %s (loaded %v)", m.Location(), m.tasksLoaded)
+	src := NewDemoBoard(base, threads)
+	m := open(t, s, DemoUser, w, h, WithBoard(src))
+	press(m, "gb")
+	if m.Location() != "board" || !m.boardLoaded {
+		t.Fatalf("gb opened %s (loaded %v)", m.Location(), m.boardLoaded)
 	}
 	return m, src, base
 }
 
 func rowIDs(m *Model) []string {
 	var ids []string
-	for _, t := range m.taskRows {
+	for _, t := range m.boardRows {
 		ids = append(ids, missionOf(t.ID)+"/"+t.Step)
 	}
 	return ids
 }
 
-// selectTask moves the list cursor onto the task with full id id.
-func selectTask(t *testing.T, m *Model, id string) {
+// selectStep moves the list cursor onto the task with full id id.
+func selectStep(t *testing.T, m *Model, id string) {
 	t.Helper()
 	press(m, "gg")
-	for range m.taskRows {
-		if m.taskRows[m.mainCur].ID == id {
+	for range m.boardRows {
+		if m.boardRows[m.mainCur].ID == id {
 			return
 		}
 		press(m, "j")
@@ -69,76 +69,19 @@ func selectTask(t *testing.T, m *Model, id string) {
 	t.Fatalf("no row %s in %v", id, rowIDs(m))
 }
 
-func TestTaskTabsFilterEveryState(t *testing.T) {
-	m, _, base := tasksAt(t, 160, 45)
-	want := map[string][]string{
-		"open":      {"bus-store/S02", "bus-store/S03", "bus-store/S04", "holotable-comms/S02", "holotable-comms/S03", "holotable-comms/S04", "holotable-comms/S05", "ledger-to-bus/S01"},
-		"waiting":   {"bus-store/S04", "holotable-comms/S04"},
-		"ready":     {"holotable-comms/S03", "ledger-to-bus/S01"},
-		"claimed":   {"bus-store/S03", "holotable-comms/S02"},
-		"blocked":   {"bus-store/S02", "holotable-comms/S05"},
-		"completed": {"bus-store/S01", "holotable-comms/S01"},
-		"failed":    {"ledger-to-bus/S02"},
-		"canceled":  {"ledger-to-bus/S03"},
-		"all":       nil,
+func TestBoardShowsAllStates(t *testing.T) {
+	m, _, base := boardAt(t, 160, 45)
+	if len(m.boardRows) != 12 {
+		t.Fatalf("rows: %v", rowIDs(m))
 	}
-	for i, tab := range taskTabs {
-		press(m, string(rune('1'+i)))
-		if got := statusRow(m); !strings.Contains(got, "tasks · "+tab) {
-			t.Fatalf("tab %d: status %q", i+1, got)
-		}
-		assertFrame(t, m, 160, 45)
-		got := rowIDs(m)
-		if tab == "all" {
-			if len(got) != 12 {
-				t.Fatalf("all: %d rows %v", len(got), got)
-			}
-			continue
-		}
-		if !slices.Equal(got, want[tab]) {
-			t.Fatalf("tab %s: rows %v, want %v", tab, got, want[tab])
-		}
-		frame := strings.Join(plain(m), "\n")
-		for _, r := range m.taskRows {
-			if s := stateNow(r, base); tab != "open" && string(s) != tab {
-				t.Fatalf("tab %s lists %s as %s", tab, r.ID, s)
-			}
-			if !strings.Contains(frame, stateIcons[stateNow(r, base)]+" "+string(stateNow(r, base))) {
-				t.Fatalf("tab %s: no state mark for %s:\n%s", tab, r.ID, frame)
-			}
-		}
-	}
-	// h and l step through the tabs and wrap.
-	press(m, "1", "l", "l")
-	if m.Location() != "tasks · ready" {
-		t.Fatalf("1 l l: %s", m.Location())
-	}
-	press(m, "h", "h", "h")
-	if m.Location() != "tasks · all" {
-		t.Fatalf("h past open: %s", m.Location())
-	}
-
-	// The lapsed lease: stored claimed, listed as ready with "lease ran out",
-	// and still open.
-	press(m, "3")
 	row := rowOf(t, m, "S03 Composer")
 	if !strings.Contains(row, "○ ready") || !strings.Contains(row, "lease ran out") {
 		t.Fatalf("lapsed row: %q", row)
 	}
-	// A live lease lapses with no event: at its end bus-store S03 leaves the
-	// claimed tab for ready, reading "lease ran out".
 	pinNow(t, base.Add(9*time.Minute+33*time.Second))
-	m.Update(taskTickMsg{})
-	if ids := rowIDs(m); !slices.Contains(ids, "bus-store/S03") {
-		t.Fatalf("the lapsed claim is not ready: %v", ids)
-	}
-	press(m, "4")
-	if ids := rowIDs(m); !slices.Equal(ids, []string{"holotable-comms/S02"}) {
-		t.Fatalf("claimed after the lapse: %v", ids)
-	}
-	press(m, "1")
+	m.Update(boardTickMsg{})
 	if row := rowOf(t, m, "S03 CLI verbs"); !strings.Contains(row, "○ ready") || !strings.Contains(row, "lease ran out") {
-		t.Fatalf("open tab after the lapse: %q", row)
+		t.Fatalf("after the lapse: %q", row)
 	}
 }
 
@@ -154,27 +97,27 @@ func rowOf(t *testing.T, m *Model, text string) string {
 	return ""
 }
 
-func TestTaskFilterChips(t *testing.T) {
-	m, _, _ := tasksAt(t, 160, 45)
+func TestBoardFilterChips(t *testing.T) {
+	m, _, _ := boardAt(t, 160, 45)
 	press(m, "/")
 	if m.mode != ModeFilter || !strings.Contains(statusRow(m), "FILTER") {
 		t.Fatalf("/ did not open the filter: %q", statusRow(m))
 	}
 	press(m, "channel:bus-store", "enter")
-	if m.mode != ModeNormal || !slices.Equal(rowIDs(m), []string{"bus-store/S02", "bus-store/S03", "bus-store/S04"}) {
+	if m.mode != ModeNormal || !slices.Equal(rowIDs(m), []string{"bus-store/S01", "bus-store/S02", "bus-store/S03", "bus-store/S04"}) {
 		t.Fatalf("channel chip: mode %s rows %v", m.mode, rowIDs(m))
 	}
-	if m.taskSel != "dotfiles/bus-store/S02" {
-		t.Fatalf("a new filter selects its first row, not %s", m.taskSel)
+	if m.boardSel != "dotfiles/bus-store/S01" {
+		t.Fatalf("a new filter selects its first row, not %s", m.boardSel)
 	}
 	head := plain(m)[3] // under the header box's divider
-	if !strings.Contains(head, "open │ waiting") || !strings.Contains(head, "in #bus-store ×") {
-		t.Fatalf("the chip is not on the tabs row: %q", head)
+	if !strings.Contains(head, "in #bus-store ×") {
+		t.Fatalf("the chip is not in the header: %q", head)
 	}
 	// A prefix with a trailing / and the full path match too.
 	press(m, "/", "channel:m/dotfiles/", "enter")
-	if len(m.taskRows) != 8 || len(m.taskChips) != 1 {
-		t.Fatalf("prefix chip: %d rows, %d chips", len(m.taskRows), len(m.taskChips))
+	if len(m.boardRows) != 12 || len(m.boardChips) != 1 {
+		t.Fatalf("prefix chip: %d rows, %d chips", len(m.boardRows), len(m.boardChips))
 	}
 	press(m, "/", "channel:m/dotfiles/bus-store label:area=cli", "enter")
 	if !slices.Equal(rowIDs(m), []string{"bus-store/S03", "bus-store/S04"}) {
@@ -184,75 +127,70 @@ func TestTaskFilterChips(t *testing.T) {
 		t.Fatal("no label chip")
 	}
 	press(m, "/", "owner:aviral for:captain-ledger-to-bus", "enter")
-	if len(m.taskChips) != 4 || len(m.taskRows) != 0 || !strings.Contains(strings.Join(plain(m), "\n"), "no tasks match") {
-		t.Fatalf("four chips: %v rows %v", m.taskChips, rowIDs(m))
+	if len(m.boardChips) != 4 || len(m.boardRows) != 0 || !strings.Contains(strings.Join(plain(m), "\n"), "no steps match") {
+		t.Fatalf("four chips: %v rows %v", m.boardChips, rowIDs(m))
 	}
 	for _, want := range []string{"owner aviral ×", "for captain-ledger-to-bus ×"} {
 		if !strings.Contains(strings.Join(plain(m), "\n"), want) {
 			t.Fatalf("no chip %q", want)
 		}
 	}
-	// x and backspace each remove the last chip.
-	press(m, "x")
-	if len(m.taskChips) != 3 || !slices.Equal(rowIDs(m), []string{"bus-store/S03", "bus-store/S04"}) {
-		t.Fatalf("x: chips %v rows %v", m.taskChips, rowIDs(m))
+	press(m, "backspace")
+	if len(m.boardChips) != 3 || !slices.Equal(rowIDs(m), []string{"bus-store/S03", "bus-store/S04"}) {
+		t.Fatalf("backspace: chips %v rows %v", m.boardChips, rowIDs(m))
 	}
 	press(m, "backspace", "backspace")
-	if len(m.taskChips) != 1 || len(m.taskRows) != 3 {
-		t.Fatalf("backspace: chips %v rows %v", m.taskChips, rowIDs(m))
+	if len(m.boardChips) != 1 || len(m.boardRows) != 4 {
+		t.Fatalf("backspace: chips %v rows %v", m.boardChips, rowIDs(m))
 	}
-	press(m, "x")
-	if len(m.taskChips) != 0 || len(m.taskRows) != 8 {
-		t.Fatalf("all chips removed: %v rows %v", m.taskChips, rowIDs(m))
+	press(m, "backspace")
+	if len(m.boardChips) != 0 || len(m.boardRows) != 12 {
+		t.Fatalf("all chips removed: %v rows %v", m.boardChips, rowIDs(m))
 	}
 	// A label with alternatives; an unknown token changes nothing.
 	press(m, "/", "label:area=cli|store", "enter")
-	if !slices.Equal(rowIDs(m), []string{"bus-store/S02", "bus-store/S03", "bus-store/S04"}) ||
+	if !slices.Equal(rowIDs(m), []string{"bus-store/S01", "bus-store/S02", "bus-store/S03", "bus-store/S04"}) ||
 		!strings.Contains(strings.Join(plain(m), "\n"), "area=cli or store ×") {
 		t.Fatalf("label alternatives: %v", rowIDs(m))
 	}
 	press(m, "/", "mission:bus-store", "enter")
-	if len(m.taskChips) != 1 || !strings.Contains(statusRow(m), "filter by channel: label: owner: for:") {
-		t.Fatalf("unknown token: chips %v status %q", m.taskChips, statusRow(m))
+	if len(m.boardChips) != 1 || !strings.Contains(statusRow(m), "filter by channel: label: owner: for:") {
+		t.Fatalf("unknown token: chips %v status %q", m.boardChips, statusRow(m))
 	}
 	// esc leaves the input without filtering.
 	press(m, "/", "owner:nobody", "esc")
-	if m.mode != ModeNormal || len(m.taskChips) != 1 {
-		t.Fatalf("esc: mode %s chips %v", m.mode, m.taskChips)
+	if m.mode != ModeNormal || len(m.boardChips) != 1 {
+		t.Fatalf("esc: mode %s chips %v", m.mode, m.boardChips)
 	}
 	// No rows on open with no filter at all says board's words.
-	press(m, "x", "7", "/", "channel:nowhere", "enter")
-	if !strings.Contains(strings.Join(plain(m), "\n"), "no tasks match") {
+	press(m, "backspace", "/", "channel:nowhere", "enter")
+	if !strings.Contains(strings.Join(plain(m), "\n"), "no steps match") {
 		t.Fatal("no empty state")
 	}
 }
 
-func TestTaskEmptyStates(t *testing.T) {
+func TestBoardEmptyStates(t *testing.T) {
 	s := tempStore(t)
-	empty := &DemoTasks{events: map[string][]TaskEvent{}, version: 1, changed: make(chan struct{})}
-	m := open(t, s, DemoUser, 120, 30, WithTasks(empty))
-	press(m, "gt")
-	if !strings.Contains(strings.Join(plain(m), "\n"), "no open tasks") {
-		t.Fatalf("no open tasks:\n%s", strings.Join(plain(m), "\n"))
-	}
-	press(m, "2")
-	if !strings.Contains(strings.Join(plain(m), "\n"), "no tasks match") {
-		t.Fatal("another tab: no tasks match")
+	empty := &DemoBoard{events: map[string][]BoardEvent{}, version: 1, changed: make(chan struct{})}
+	m := open(t, s, DemoUser, 120, 30, WithBoard(empty))
+	press(m, "gb")
+	if !strings.Contains(strings.Join(plain(m), "\n"), "no steps") {
+		t.Fatalf("no steps:\n%s", strings.Join(plain(m), "\n"))
 	}
 	m2 := open(t, tempStore(t), DemoUser, 120, 30)
-	press(m2, "gt")
-	if !strings.Contains(strings.Join(plain(m2), "\n"), "no task source") {
+	press(m2, "gb")
+	if !strings.Contains(strings.Join(plain(m2), "\n"), "no Board source") {
 		t.Fatal("no source says so")
 	}
-	m3 := New(context.Background(), s, DemoUser, WithTasks(empty))
-	m3.opened, m3.view = true, view{kind: entryTasks}
+	m3 := New(context.Background(), s, DemoUser, WithBoard(empty))
+	m3.opened, m3.view = true, view{kind: entryBoard}
 	m3.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 	if !strings.Contains(ansi.Strip(m3.Render()), "loading…") {
 		t.Fatal("before the list arrives it says loading…")
 	}
 }
 
-func TestTaskColumnsAndFormats(t *testing.T) {
+func TestBoardColumnsAndFormats(t *testing.T) {
 	for _, c := range []struct {
 		d    time.Duration
 		want string
@@ -276,12 +214,11 @@ func TestTaskColumnsAndFormats(t *testing.T) {
 			t.Fatalf("ago(%v) = %q, want %q", c.d, got, c.want)
 		}
 	}
-	if got := lease(&TaskClaim{Until: at.Add(-time.Second)}, at); got != "lease ran out" {
+	if got := lease(&BoardClaim{Until: at.Add(-time.Second)}, at); got != "lease ran out" {
 		t.Fatalf("lapsed lease: %q", got)
 	}
 
-	m, _, base := tasksAt(t, 160, 45)
-	press(m, "9")
+	m, _, base := boardAt(t, 160, 45)
 	cols := []struct{ text, state, fact, where, age string }{
 		{"S01 Store port", "✓ completed", "Port frozen: threads one level deep", "#bus-store", "2d"},
 		{"S02 SQLite adapter", "◫ blocked", "review", "#bus-store", "2d"},
@@ -320,20 +257,20 @@ func TestTaskColumnsAndFormats(t *testing.T) {
 	}
 	// State colours: failed in red, completed dim, ready bright.
 	out := m.Render()
-	for s, c := range map[TaskState]string{TaskFailed: bgSeqFg(m.pal.badge), TaskCompleted: bgSeqFg(m.pal.muted), TaskWaiting: bgSeqFg(m.pal.faint)} {
+	for s, c := range map[BoardState]string{BoardFailed: bgSeqFg(m.pal.badge), BoardCompleted: bgSeqFg(m.pal.muted), BoardWaiting: bgSeqFg(m.pal.faint)} {
 		if !strings.Contains(out, c+stateIcons[s]+" "+string(s)) {
 			t.Fatalf("%s is not in its colour", s)
 		}
 	}
 	// Ready, claimed and blocked: a coloured icon beside a bright word.
-	for s, c := range map[TaskState]color.Color{TaskReady: m.pal.stateReady, TaskClaimed: m.pal.stateClaimed, TaskBlocked: m.pal.stateBlocked} {
+	for s, c := range map[BoardState]color.Color{BoardReady: m.pal.stateReady, BoardClaimed: m.pal.stateClaimed, BoardBlocked: m.pal.stateBlocked} {
 		if !strings.Contains(out, bgSeqFg(c)+stateIcons[s]) || !strings.Contains(out, bgSeqFg(m.pal.bright)+" "+string(s)) {
 			t.Fatalf("%s's icon or word is not in its colour", s)
 		}
 	}
 	// The countdown ticks with the clock.
 	pinNow(t, base.Add(time.Second))
-	m.Update(taskTickMsg{})
+	m.Update(boardTickMsg{})
 	if !strings.Contains(rowOf(t, m, "S03 CLI verbs"), "9:31 left") {
 		t.Fatalf("countdown did not tick: %q", rowOf(t, m, "S03 CLI verbs"))
 	}
@@ -357,10 +294,9 @@ func bgSeqFg(c color.Color) string {
 	return s[:strings.LastIndex(s, "x")]
 }
 
-func TestTaskDetailAndStubbedActions(t *testing.T) {
-	m, _, _ := tasksAt(t, 160, 45)
-	press(m, "9")
-	selectTask(t, m, "dotfiles/holotable-comms/S03")
+func TestBoardStepCard(t *testing.T) {
+	m, _, _ := boardAt(t, 160, 45)
+	selectStep(t, m, "dotfiles/holotable-comms/S03")
 	press(m, "enter")
 	if m.focus != PaneThread || !m.detail.loaded {
 		t.Fatalf("enter: focus %s, loaded %v", m.focus, m.detail.loaded)
@@ -368,7 +304,7 @@ func TestTaskDetailAndStubbedActions(t *testing.T) {
 	pane := threadColumn(m)
 	for _, want := range []string{"task", "q close", "S03 Composer: post and reply from the TUI",
 		"○ ready", "·  T02  trooper-holotable-2's lease ran", "owner   AVI  aviral", "needs  S01 completed",
-		" c claim ", "b  block for a person…", "a  assign…", "X  cancel the task…", stubbed, "history ─"} {
+		"history ─"} {
 		if !strings.Contains(pane, want) {
 			t.Fatalf("detail lacks %q:\n%s", want, strings.Join(plain(m), "\n"))
 		}
@@ -382,52 +318,34 @@ func TestTaskDetailAndStubbedActions(t *testing.T) {
 			t.Fatalf("detail offers %q for a ready task:\n%s", not, pane)
 		}
 	}
-	press(m, "c")
-	if !strings.Contains(statusRow(m), stubbed) {
-		t.Fatalf("c: status %q", statusRow(m))
-	}
-	press(m, "u")
-	if !strings.Contains(statusRow(m), "unblock is not offered for this task") {
-		t.Fatalf("u: status %q", statusRow(m))
-	}
-
-	// j in the list follows with the card: the blocked review checkpoint.
 	press(m, "q")
-	selectTask(t, m, "dotfiles/bus-store/S02")
+	selectStep(t, m, "dotfiles/bus-store/S02")
 	press(m, "enter")
 	pane = threadColumn(m)
-	for _, want := range []string{"◫ blocked", "held   [review] Judge approved", " u unblock ", "a  assign…", "X  cancel the task…"} {
+	for _, want := range []string{"◫ blocked", "held   [review] Judge approved"} {
 		if !strings.Contains(pane, want) {
 			t.Fatalf("blocked detail lacks %q:\n%s", want, pane)
 		}
 	}
-	press(m, "u")
-	if !strings.Contains(statusRow(m), stubbed) {
-		t.Fatalf("u on blocked: %q", statusRow(m))
-	}
 	press(m, "q")
-	selectTask(t, m, "dotfiles/ledger-to-bus/S02")
+	selectStep(t, m, "dotfiles/ledger-to-bus/S02")
 	press(m, "enter")
 	pane = threadColumn(m)
-	for _, want := range []string{"✗ failed", "reason A rerun double-posts", " R reopen ", "X  cancel the task…"} {
+	for _, want := range []string{"✗ failed", "reason A rerun double-posts"} {
 		if !strings.Contains(pane, want) {
 			t.Fatalf("failed detail lacks %q:\n%s", want, pane)
 		}
 	}
 	press(m, "q")
-	selectTask(t, m, "dotfiles/bus-store/S01")
+	selectStep(t, m, "dotfiles/bus-store/S01")
 	press(m, "enter")
 	pane = threadColumn(m)
-	if !strings.Contains(pane, "result Port frozen") || strings.Contains(pane, stubbed) || !strings.Contains(pane, "o open thread in #bus-store") {
+	if !strings.Contains(pane, "result Port frozen") || strings.Contains(pane, "prototype") || !strings.Contains(pane, "o open thread in #bus-store") {
 		t.Fatalf("completed detail:\n%s", pane)
-	}
-	press(m, "c")
-	if strings.Contains(statusRow(m), stubbed) {
-		t.Fatal("an action not offered flashed the stub")
 	}
 	// The claimed task: holder and lease on the head line.
 	press(m, "q")
-	selectTask(t, m, "dotfiles/bus-store/S03")
+	selectStep(t, m, "dotfiles/bus-store/S03")
 	press(m, "enter")
 	if pane = threadColumn(m); !strings.Contains(pane, "◉ claimed · by  T01  trooper-bus-store-1") || !strings.Contains(pane, "· 9:32 left") {
 		t.Fatalf("claimed head line:\n%s", pane)
@@ -441,10 +359,9 @@ func TestTaskDetailAndStubbedActions(t *testing.T) {
 	}
 }
 
-func TestTaskEventHistoryOrder(t *testing.T) {
-	m, src, base := tasksAt(t, 160, 45)
-	press(m, "9")
-	selectTask(t, m, "dotfiles/bus-store/S03")
+func TestBoardEventHistoryOrder(t *testing.T) {
+	m, src, base := boardAt(t, 160, 45)
+	selectStep(t, m, "dotfiles/bus-store/S03")
 	press(m, "enter")
 	want := []string{
 		"task created by captain-bus-store · needs S01",
@@ -456,10 +373,10 @@ func TestTaskEventHistoryOrder(t *testing.T) {
 	assertHistory(t, m, want)
 	// A new event lands last, with its time.
 	at := base.Add(-30 * time.Second)
-	if err := src.Apply("dotfiles/bus-store/S03", TaskEvent{Type: "completed", By: trpBS, At: at, Note: "Done\nsecond line"}); err != nil {
+	if err := src.Apply("dotfiles/bus-store/S03", BoardEvent{Type: "completed", By: trpBS, At: at, Note: "Done\nsecond line"}); err != nil {
 		t.Fatal(err)
 	}
-	drain(m, m.loadTasks())
+	drain(m, m.loadBoard())
 	drain(m, m.readDetail())
 	assertHistory(t, m, append(want, "task completed by trooper-bus-store-1 · Done"))
 	if !strings.Contains(threadColumn(m), hhmm(at)+"  T01  task completed") {
@@ -473,7 +390,7 @@ func TestTaskEventHistoryOrder(t *testing.T) {
 	}
 	// The other strings of board's vb tail.
 	short := func(id string) string { return shortStep(id, "x") }
-	for e, want := range map[*TaskEvent]string{
+	for e, want := range map[*BoardEvent]string{
 		{Type: "blocked", By: capBS, Kind: "review", Note: "accept it"}: "blocked by captain-bus-store via aviral · review · accept it",
 		{Type: "canceled", By: human, Note: "no"}:                       "canceled by aviral · no",
 		{Type: "failed", By: trpBS, Note: "broke"}:                      "failed by trooper-bus-store-1 via aviral · broke",
@@ -515,10 +432,10 @@ func assertHistory(t *testing.T, m *Model, want []string) {
 	}
 }
 
-// TestLiveTaskChangeKeepsSelection runs the model as Bubble Tea does, with
+// TestLiveBoardChangeKeepsSelection runs the model as Bubble Tea does, with
 // the source's Wait live: a change appears with no key press, and the
 // selection stays on its task.
-func TestLiveTaskChangeKeepsSelection(t *testing.T) {
+func TestLiveBoardChangeKeepsSelection(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s, err := sqlitebus.Open(ctx, filepath.Join(t.TempDir(), "bus.db"))
 	if err != nil {
@@ -531,17 +448,17 @@ func TestLiveTaskChangeKeepsSelection(t *testing.T) {
 	}
 	t.Setenv(StateEnv, filepath.Join(t.TempDir(), "holotable.json"))
 	threads, _ := demoThreads(ctx, s)
-	src := NewDemoTasks(time.Now(), threads)
-	m := New(ctx, s, DemoUser, WithTasks(src))
+	src := NewDemoBoard(time.Now(), threads)
+	m := New(ctx, s, DemoUser, WithBoard(src))
 	rt := startRuntime(t, m)
 	rt.send(tea.WindowSizeMsg{Width: 160, Height: 45})
-	for _, k := range []string{"g", "t", "9"} {
+	for _, k := range []string{"g", "b"} {
 		rt.send(keyMsgs(k)[0])
 	}
 	if _, ok := within(2*time.Second, func() bool {
 		return strings.Contains(rt.frame(m), "S03 Poll asks")
 	}); !ok {
-		t.Fatalf("tasks did not load:\n%s", rt.frame(m))
+		t.Fatalf("Board did not load:\n%s", rt.frame(m))
 	}
 	for range 2 {
 		rt.send(keyMsgs("j")[0])
@@ -556,28 +473,28 @@ func TestLiveTaskChangeKeepsSelection(t *testing.T) {
 	}); !ok {
 		t.Fatal("the detail did not load")
 	}
-	open := func() (n int) { rt.do(func() { n = m.openTaskCount() }); return n }
-	rt.do(func() { sel, cur = m.taskSel, m.mainCur })
-	if sel != "dotfiles/bus-store/S03" || open() != 8 || !strings.Contains(rt.frame(m), "Tasks                8") {
+	open := func() (n int) { rt.do(func() { n = m.openStepCount() }); return n }
+	rt.do(func() { sel, cur = m.boardSel, m.mainCur })
+	if sel != "dotfiles/bus-store/S03" || open() != 8 || !strings.Contains(rt.frame(m), "Board                8") {
 		t.Fatalf("selected %s; frame:\n%s", sel, rt.frame(m))
 	}
 
 	// The source changes on its own: S03 completes.
-	if err := src.Apply(sel, TaskEvent{Type: "completed", By: trpBS, Note: "Shipped live"}); err != nil {
+	if err := src.Apply(sel, BoardEvent{Type: "completed", By: trpBS, Note: "Shipped live"}); err != nil {
 		t.Fatal(err)
 	}
 	took, ok := within(time.Second, func() bool {
 		f := rt.frame(m)
 		return strings.Contains(f, "✓ completed") && strings.Contains(f, "result Shipped live") &&
-			strings.Contains(f, "task completed by") && open() == 7 && strings.Contains(f, "Tasks                7")
+			strings.Contains(f, "task completed by") && open() == 7 && strings.Contains(f, "Board                7")
 	})
 	if !ok {
 		t.Fatalf("the live change did not appear:\n%s", rt.frame(m))
 	}
 	t.Logf("live task change appeared after %v", took)
 	rt.do(func() {
-		if m.taskSel != sel || m.mainCur != cur || m.detail.id != sel {
-			t.Errorf("selection moved: %s at %d, want %s at %d", m.taskSel, m.mainCur, sel, cur)
+		if m.boardSel != sel || m.mainCur != cur || m.detail.id != sel {
+			t.Errorf("selection moved: %s at %d, want %s at %d", m.boardSel, m.mainCur, sel, cur)
 		}
 		if err := m.Err(); err != nil {
 			t.Errorf("status error: %v", err)
@@ -586,30 +503,30 @@ func TestLiveTaskChangeKeepsSelection(t *testing.T) {
 }
 
 func TestCountdownTicksOnlyWhileVisible(t *testing.T) {
-	m, _, _ := tasksAt(t, 120, 40)
+	m, _, _ := boardAt(t, 120, 40)
 	ticks := 0
 	m.tick = func(time.Duration, func(time.Time) tea.Msg) tea.Cmd { ticks++; return nil }
 	m.ticking = false
-	press(m, "gi") // the inbox: no tick (the g itself was typed on tasks)
+	press(m, "gi") // the inbox: no tick (the g itself was typed on the Board)
 	ticks = 0
-	m.Update(taskTickMsg{})
+	m.Update(boardTickMsg{})
 	if ticks != 0 {
-		t.Fatalf("ticks outside tasks: %d", ticks)
+		t.Fatalf("ticks outside the Board: %d", ticks)
 	}
-	press(m, "gt")
+	press(m, "gb")
 	if ticks != 1 || !m.ticking {
-		t.Fatalf("gt: %d ticks", ticks)
+		t.Fatalf("gb: %d ticks", ticks)
 	}
-	press(m, "j", "k", "l", "h")
+	press(m, "j", "k")
 	if ticks != 1 {
 		t.Fatalf("keys started more ticks: %d", ticks)
 	}
-	m.Update(taskTickMsg{})
+	m.Update(boardTickMsg{})
 	if ticks != 2 {
 		t.Fatalf("the tick did not schedule the next: %d", ticks)
 	}
 	press(m, "?") // the help covers the view
-	m.Update(taskTickMsg{})
+	m.Update(boardTickMsg{})
 	if ticks != 2 || m.ticking {
 		t.Fatalf("ticked under the help: %d", ticks)
 	}
@@ -618,22 +535,22 @@ func TestCountdownTicksOnlyWhileVisible(t *testing.T) {
 		t.Fatalf("closing the help did not resume: %d", ticks)
 	}
 	m.Update(tea.WindowSizeMsg{Width: 30, Height: 8}) // too small to draw
-	m.Update(taskTickMsg{})
+	m.Update(boardTickMsg{})
 	if ticks != 3 {
 		t.Fatalf("ticked when too small: %d", ticks)
 	}
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	press(m, "ctrl+h", "gg") // the sidebar opens the inbox
-	m.Update(taskTickMsg{})
+	m.Update(boardTickMsg{})
 	if ticks != 4 || m.ticking {
 		t.Fatalf("the tick outlived the view: %d ticking %v", ticks, m.ticking)
 	}
 }
 
-func TestTaskFramesFit(t *testing.T) {
+func TestBoardFramesFit(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {160, 45}} {
 		w, h := size[0], size[1]
-		m, _, _ := tasksAt(t, w, h)
+		m, _, _ := boardAt(t, w, h)
 		sideW, _, _ := m.columns()
 		check := func(what string) {
 			t.Helper()
@@ -660,11 +577,11 @@ func TestTaskFramesFit(t *testing.T) {
 			}
 		}
 		check("list")
-		press(m, "9", "/", "channel:bus-store label:area=cli")
+		press(m, "/", "channel:bus-store label:area=cli")
 		check("filter input")
 		press(m, "enter")
 		check("chips")
-		press(m, "x", "x", "gg", "jj", "enter")
+		press(m, "backspace", "backspace", "gg", "jj", "enter")
 		check("detail")
 		press(m, "G", "ctrl+d")
 		check("detail scrolled")
@@ -689,16 +606,16 @@ func threadColumnOr(m *Model) string {
 	return strings.Join(out, "\n")
 }
 
-func TestDemoTasksFoldAndScript(t *testing.T) {
+func TestDemoBoardFoldAndScript(t *testing.T) {
 	base := time.Now()
-	d := NewDemoTasks(base, nil)
+	d := NewDemoBoard(base, nil)
 	ctx := context.Background()
-	all, _ := d.List(ctx, TaskFilter{State: "all"})
-	seen := map[TaskState]bool{}
+	all, _ := d.List(ctx, BoardFilter{State: "all"})
+	seen := map[BoardState]bool{}
 	for _, t := range all {
 		seen[stateNow(t, base)] = true
 	}
-	for _, s := range []TaskState{TaskWaiting, TaskReady, TaskClaimed, TaskBlocked, TaskCompleted, TaskFailed, TaskCanceled} {
+	for _, s := range []BoardState{BoardWaiting, BoardReady, BoardClaimed, BoardBlocked, BoardCompleted, BoardFailed, BoardCanceled} {
 		if !seen[s] {
 			t.Fatalf("no %s task in the demo", s)
 		}
@@ -717,11 +634,11 @@ func TestDemoTasksFoldAndScript(t *testing.T) {
 		t.Fatalf("Wait returned %d", v)
 	}
 	s04, _, _ := d.Get(ctx, "dotfiles/bus-store/S03")
-	if s04.State != TaskCompleted {
+	if s04.State != BoardCompleted {
 		t.Fatalf("the script did not complete bus-store S03: %s", s04.State)
 	}
 	hc4, evs, _ := d.Get(ctx, "dotfiles/holotable-comms/S04")
-	if hc4.State != TaskWaiting || len(evs) != 1 {
+	if hc4.State != BoardWaiting || len(evs) != 1 {
 		t.Fatalf("holotable-comms S04 still needs S03: %s %d events", hc4.State, len(evs))
 	}
 	if d.Advance(base) {
@@ -735,14 +652,14 @@ func TestDemoTasksFoldAndScript(t *testing.T) {
 	}
 }
 
-// TestSeedDemoTasksLinksThreads checks the demo source over the seeded bus.
-func TestSeedDemoTasksLinksThreads(t *testing.T) {
+// TestSeedDemoBoardLinksThreads checks the demo source over the seeded bus.
+func TestSeedDemoBoardLinksThreads(t *testing.T) {
 	s := tempStore(t)
 	ctx := context.Background()
 	if err := SeedDemo(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	d, err := SeedDemoTasks(ctx, s)
+	d, err := SeedDemoBoard(ctx, s)
 	if err != nil {
 		t.Fatal(err)
 	}

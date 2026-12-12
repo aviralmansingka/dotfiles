@@ -39,7 +39,7 @@ type actorState struct {
 	Folded []string `json:"folded"`
 	// Last is the channel the actor last opened, which the next start opens.
 	Last string `json:"last,omitempty"`
-	// View is the kind of view last opened (inbox, threads, tasks or
+	// View is the kind of view last opened (inbox, tags, board or
 	// channel), which the next start opens.
 	View          string               `json:"view,omitempty"`
 	Notifications notificationSettings `json:"notifications,omitempty"`

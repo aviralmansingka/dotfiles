@@ -130,17 +130,17 @@ func TestBadgesInAvatarsStackAndSidebar(t *testing.T) {
 
 // The task row's state fact and the card's owner, holder and history carry
 // the badge before the long name.
-func TestBadgesInTasks(t *testing.T) {
-	m, _, _ := tasksAt(t, 160, 45)
+func TestBadgesInBoard(t *testing.T) {
+	m, _, _ := boardAt(t, 160, 45)
 	row := rowOf(t, m, "S03 CLI verbs")
 	if !strings.Contains(row, " T01  trooper-bus-store-1 · 9:32 left") {
 		t.Fatalf("task row %q", row)
 	}
-	claim := &TaskClaim{Until: time.Now().Add(time.Hour)}
+	claim := &BoardClaim{Until: time.Now().Add(time.Hour)}
 	if !strings.Contains(m.Render(), m.badge("aviral/trooper-bus-store-1")+" "+m.bMuted().Render("trooper-bus-store-1 · ")+m.leaseStyle(claim, time.Now()).Render("9:32 left")) {
 		t.Fatal("the row's badge is not styled")
 	}
-	selectTask(t, m, "dotfiles/bus-store/S03")
+	selectStep(t, m, "dotfiles/bus-store/S03")
 	press(m, "enter")
 	pane := threadColumn(m)
 	for _, want := range []string{"◉ claimed · by  T01  trooper-bus-store-1", "· 9:32 left", "owner   AVI  aviral", " CAP  task created by", " T01  task claimed by"} {
@@ -251,7 +251,7 @@ func TestPillAndTagShapes(t *testing.T) {
 	}
 	// Alerts and users are pills; labels and chips are tags.
 	frame := ansi.Strip(m.Render())
-	for _, want := range []string{pillCapLeft + "AVI" + pillCapRight, pillCapLeft + strconv.Itoa(m.threadsUnread) + pillCapRight} {
+	for _, want := range []string{pillCapLeft + "AVI" + pillCapRight, pillCapLeft + strconv.Itoa(m.tagsUnread) + pillCapRight} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("frame lacks the pill %q", want)
 		}

@@ -49,7 +49,7 @@ func openIdle(t *testing.T, s bus.Store, actor string, w, h int, opts ...Option)
 	m := New(context.Background(), s, actor, opts...)
 	m.live = false
 	// The countdown's tick would sleep a second in drain and then schedule
-	// the next; tests deliver taskTickMsg themselves.
+	// the next; tests deliver boardTickMsg themselves.
 	m.tick = func(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil }
 	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	drain(m, m.Init())
@@ -248,7 +248,7 @@ func TestLayoutRegionsWithoutAStatusBar(t *testing.T) {
 		t.Fatalf("rows %q / %q: want the actor and the channel's counts", rows[2], rows[3])
 	}
 	frame := strings.Join(rows, "\n")
-	for _, want := range []string{"@ Inbox", "◉ Tasks", "▾ Channels", "# general", "# commander", "▾ dotfiles", "# bus-store", "# holotable-comms"} {
+	for _, want := range []string{"@ Inbox", "◉ Board", "▾ Channels", "# general", "# commander", "▾ dotfiles", "# bus-store", "# holotable-comms"} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("sidebar lacks %q:\n%s", want, frame)
 		}
@@ -435,11 +435,11 @@ func TestMovementWithinPanes(t *testing.T) {
 		t.Fatalf("j in the sidebar opened %s", m.Location())
 	}
 	press(m, "j")
-	if m.Location() != "tasks · open" {
+	if m.Location() != "board" {
 		t.Fatalf("j in the sidebar opened %s", m.Location())
 	}
 	press(m, "j")
-	if m.Location() != "tasks · open" || m.side[m.sideCur].label != "Channels" {
+	if m.Location() != "board" || m.side[m.sideCur].label != "Channels" {
 		t.Fatalf("j onto the Channels section header opened %s", m.Location())
 	}
 	press(m, "j")
@@ -488,12 +488,12 @@ func TestHelpOverlayListsEveryBinding(t *testing.T) {
 	for _, size := range [][2]int{{120, 40}, {80, 24}} {
 		m := seeded(t, size[0], size[1])
 		frame := helpSeen(t, m)
-		for _, b := range Keymap {
+		for _, b := range m.view.bindings() {
 			if !strings.Contains(frame, b.Help().Key) || !strings.Contains(frame, b.Help().Desc) {
 				t.Fatalf("%dx%d: help lacks %q %q:\n%s", size[0], size[1], b.Help().Key, b.Help().Desc, frame)
 			}
 		}
-		for _, g := range keyGroups() {
+		for _, g := range keyGroups(m.view.bindings()) {
 			if !strings.Contains(frame, g) {
 				t.Fatalf("help lacks group %s", g)
 			}
@@ -516,23 +516,6 @@ func TestHelpOverlayListsEveryBinding(t *testing.T) {
 	}
 }
 
-func TestEveryBindingIsReachable(t *testing.T) {
-	for _, b := range Keymap {
-		for _, k := range b.Keys() {
-			pending := ""
-			var act action
-			for _, word := range strings.Fields(k) {
-				for _, msg := range keyMsgs(word) {
-					act, pending = resolve(pending, msg)
-				}
-			}
-			if act != b.action {
-				t.Fatalf("key %q resolves to %d, want %d (%s)", k, act, b.action, b.Help().Desc)
-			}
-		}
-	}
-}
-
 func TestSidebarSections(t *testing.T) {
 	s := tempStore(t)
 	ctx := context.Background()
@@ -551,7 +534,7 @@ func TestSidebarSections(t *testing.T) {
 		strings.Repeat("─", 27),
 		" @ Inbox",
 		" ↳ Tags",
-		" ◉ Tasks",
+		" ◉ Board",
 		"",
 		"▾ Channels",
 		"  # a/b/c/d/e",
@@ -696,7 +679,7 @@ func TestHelpScrollsOnShortTerminals(t *testing.T) {
 	press(m, "esc")
 	cur := m.mainCur
 	seen := helpSeen(t, m)
-	for _, b := range Keymap {
+	for _, b := range m.view.bindings() {
 		if !strings.Contains(seen, b.Help().Key) || !strings.Contains(seen, b.Help().Desc) {
 			t.Fatalf("80x16: scrolling never shows %q %q", b.Help().Key, b.Help().Desc)
 		}

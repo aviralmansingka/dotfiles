@@ -54,7 +54,7 @@ Sleep 600ms
 # thread, under the red New divider. Roots on screen count as read, and the
 # channel's badge counts unread roots only. A thread whose replies are new
 # says "N new" on its summary line; replies never hold the channel unread,
-# they count in Threads until the thread flyout shows them.
+# they count in Tags until the thread flyout shows them.
 Type "]"
 Sleep 2000ms
 Type "jj"

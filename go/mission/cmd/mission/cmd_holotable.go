@@ -23,56 +23,51 @@ import (
 
 const holotableHelp = `Holotable, the chat TUI over the same bus store:
   mission holotable [--as PROFILE] [--demo]   (alias: mission holo)
-      Slack-style: a sidebar of Inbox, Tags, Tasks, a Channels
+      Slack-style: a sidebar of Inbox, Tags, Board, a Channels
       section and one section per repo (m/<repo>/<slug> shows as
       # <slug>) with unread badges; messages grouped by author with day
       and New dividers; thread summaries under roots; a thread flyout.
       Vim keys: j/k, gg/G, ctrl+d/u; tab or ctrl+h/l between panes;
       enter opens; za folds a section; ] and [ open the next and
-      previous unread channel with focus in it; t toggles the thread; gi
-      and gt go to the inbox and tasks; ctrl+o goes back to the previous
-      place (no forward key: ctrl+i is tab); i writes in the composer,
-      or in the thread's reply box when the thread has focus; ? lists
-      every binding. Posts
-      from other processes show live; a pane at its bottom follows them,
+      previous unread channel with focus in it. ctrl+o goes back to the
+      previous place (no forward key: ctrl+i is tab). Outside the Board,
+      t toggles the thread and i writes in the composer or in the focused
+      thread's reply box. ? lists the keys for the current view.
+      Posts from other processes show live; a pane at its bottom follows them,
       else it shows "↓ N new". It starts on the channel last opened
       (else #general) with focus in the sidebar, as a preview: roots
       drawn advance your read position only once you open the channel
       with enter, ] or [, or move focus into it; moving the sidebar
       cursor only previews and closes the thread flyout. G reads every
       root; badges count unread roots (n+ when a channel has too many to
-      count). Tags shows unread followed roots and replies, including tagged
-      roots, until the thread pane draws them.
+      count).
       Inbox (gi) shows unread entries first, with reason badges; human inboxes
       show decisions, failures and checkpoints. U toggles unread-only;
       1–7 filter all/mention/thread/channel/decision/failure/checkpoint.
-      enter opens the entry in its channel and thread; m marks one read,
-      u marks it unread, M marks all inbox entries through its message id
-      (across filters). Tags lists one root per followed thread with unread
-      messages and its count.
-      Outside tasks, f toggles follow: the sidebar selects a channel;
+      enter opens the entry in its channel and thread; m marks one read.
+      M marks all inbox entries through its message id (across filters).
+      In message views, u marks the selected message's inbox entry unread.
+      Tags (gt) lists one root per followed thread and counts unread
+      messages, including tagged roots, until the thread pane draws them.
+      Outside the Board, f toggles follow: the sidebar selects a channel;
       the main or thread pane selects a thread. Stars show follows in the
       sidebar, including followed threads that have no unread replies.
       A live mention rings BEL and sends OSC 9. In holotable.json, set
       actors.<actor>.notifications.bell or .osc9 to false to disable either
       independently (both default true; restart to load changes).
-      Tasks never mark anything.
-      Tasks (gt) is the Vercel board's task view over mission steps: state
-      tabs open waiting ready claimed blocked completed failed canceled all
-      (h/l or 1-9), oldest first, with each step's state, id and title,
-      holder and live lease countdown or other state fact, channel and age.
-      / filters with channel: label: owner: for: tokens shown as chips; x
-      or backspace removes the last. enter opens the task card (state,
-      owner, for, needs, held, result, reason), board's actions (stubbed in
-      this prototype), the event history, and o opens the step's thread,
-      where replies go: the tasks view and the card have no composer.
-      The task data is a prototype: only --demo has steps, from a demo
-      source whose steps change on their own every
-      $MISSION_DEMO_TASK_EVERY (default 20s).
+      Board (gb) shows all mission steps, oldest first, with each step's
+      state, id, title, holder and lease countdown or other state fact,
+      channel and age. / filters with channel: label: owner: for: tokens
+      shown as chips; backspace removes the last chip. enter opens the
+      step details and event history; q closes them. The Board never
+      marks messages read and has no composer. o opens the step's thread
+      for replies. Only --demo supplies steps; they change every
+      $MISSION_DEMO_BOARD_EVERY (default 20s).
       ctrl+k (or ctrl+p) jumps, fuzzy, to a channel, a recent thread, an
       actor (which filters the view by that author) or a view; gc focuses
-      the sidebar's channels (on the last one) to pick with j/k and enter. Outside tasks, / filters the view with by:ACTOR
-      label:k=v text:WORDS and, in the inbox, reason:R, through the bus
+      the sidebar's channels (on the last one) to pick with j/k and enter.
+      Outside the Board, / filters the view with by:ACTOR label:k=v
+      text:WORDS and, in the inbox, reason:R, through the bus
       read filters; x drops the last chip and esc clears them. ctrl+a
       switches the acting profile: pick an actor or type a new profile
       name; unread counts and the inbox follow. y yanks the selected
@@ -152,16 +147,16 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 		if err := holotable.SeedDemo(ctx, s); err != nil {
 			return emit(nil, busCLIError(err))
 		}
-		tasks, err := holotable.SeedDemoTasks(ctx, s)
+		board, err := holotable.SeedDemoBoard(ctx, s)
 		if err != nil {
 			return emit(nil, busCLIError(err))
 		}
-		every, err := demoTaskEvery()
+		every, err := demoBoardEvery()
 		if err != nil {
 			return emit(nil, err)
 		}
-		go tasks.Run(ctx, every)
-		opts = append(opts, holotable.WithTasks(tasks))
+		go board.Run(ctx, every)
+		opts = append(opts, holotable.WithBoard(board))
 	}
 	if err := holotable.Run(ctx, decisionBus{Store: s, Args: a}, actor, opts...); err != nil {
 		if signalled() || errors.Is(err, tea.ErrInterrupted) || errors.Is(err, tea.ErrProgramKilled) {
@@ -172,16 +167,18 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 	return 0
 }
 
-// demoTaskEvery is how often the demo task source changes a step:
-// $MISSION_DEMO_TASK_EVERY as a Go duration, else 20s.
-func demoTaskEvery() (time.Duration, error) {
-	v := os.Getenv("MISSION_DEMO_TASK_EVERY")
+func demoBoardEvery() (time.Duration, error) {
+	name := "MISSION_DEMO_BOARD_EVERY"
+	if os.Getenv(name) == "" {
+		name = "MISSION_DEMO_TASK_EVERY"
+	}
+	v := os.Getenv(name)
 	if v == "" {
 		return 20 * time.Second, nil
 	}
 	d, err := time.ParseDuration(v)
 	if err != nil || d <= 0 {
-		return 0, mission.Problem("usage", "MISSION_DEMO_TASK_EVERY %q is not a positive duration such as 20s", v)
+		return 0, mission.Problem("usage", "%s %q is not a positive duration such as 20s", name, v)
 	}
 	return d, nil
 }

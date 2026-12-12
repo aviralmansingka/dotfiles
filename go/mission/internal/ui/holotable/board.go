@@ -10,54 +10,49 @@ import (
 	"time"
 )
 
-// TaskState is a step's state on board's task model.
-type TaskState string
+// BoardState is a step's state on board's task model.
+type BoardState string
 
-// The seven board states, in board's tab order.
 const (
-	TaskWaiting   TaskState = "waiting"
-	TaskReady     TaskState = "ready"
-	TaskClaimed   TaskState = "claimed"
-	TaskBlocked   TaskState = "blocked"
-	TaskCompleted TaskState = "completed"
-	TaskFailed    TaskState = "failed"
-	TaskCanceled  TaskState = "canceled"
+	BoardWaiting   BoardState = "waiting"
+	BoardReady     BoardState = "ready"
+	BoardClaimed   BoardState = "claimed"
+	BoardBlocked   BoardState = "blocked"
+	BoardCompleted BoardState = "completed"
+	BoardFailed    BoardState = "failed"
+	BoardCanceled  BoardState = "canceled"
 )
 
-// openStates are the states the open tab lists, by stored state.
-var openStates = []TaskState{TaskWaiting, TaskReady, TaskClaimed, TaskBlocked}
+var openStates = []BoardState{BoardWaiting, BoardReady, BoardClaimed, BoardBlocked}
 
-// taskTabs are board's state tabs, in order. open is the default.
-var taskTabs = []string{"open", "waiting", "ready", "claimed", "blocked", "completed", "failed", "canceled", "all"}
-
-// TaskClaim is who holds a claimed task and until when.
-type TaskClaim struct {
+// BoardClaim is who holds a claimed task and until when.
+type BoardClaim struct {
 	Actor string
 	Until time.Time
 }
 
-// TaskHold is why a blocked task is held for a person.
-type TaskHold struct {
+// BoardHold is why a blocked task is held for a person.
+type BoardHold struct {
 	Kind   string // e.g. review, needs_input; may be empty
 	Reason string
 }
 
-// Task is one mission step with board's task fields. ID is the step's full
+// BoardStep is one mission step with board's task fields. ID is the step's full
 // id, REPO/SLUG/SNN; Step is the short id the rows show.
-type Task struct {
+type BoardStep struct {
 	ID        string
 	Step      string
 	Title     string
 	Channel   string
 	Labels    map[string]string
-	State     TaskState // the stored state; stateNow gives the state now
-	Owner     string    // the principal that made it a task
-	By        string    // the actor it did that as
-	For       string    // the one actor that may claim it; empty for the pool
-	Needs     []string  // ids of the tasks it waits for
+	State     BoardState // the stored state; stateNow gives the state now
+	Owner     string     // the principal that made it a task
+	By        string     // the actor it did that as
+	For       string     // the one actor that may claim it; empty for the pool
+	Needs     []string   // ids of the tasks it waits for
 	Epoch     int
-	Claim     *TaskClaim
-	Blocked   *TaskHold
+	Claim     *BoardClaim
+	Blocked   *BoardHold
 	Result    string
 	Reason    string
 	CreatedAt time.Time
@@ -65,8 +60,8 @@ type Task struct {
 	Thread int64
 }
 
-// TaskEvent is one task.* event, as board's live feed carries them.
-type TaskEvent struct {
+// BoardEvent is one task.* event, as board's live feed carries them.
+type BoardEvent struct {
 	Type  string // created, assigned, needs_changed, ready, claimed, renewed, released, expired, completed, failed, blocked, unblocked, canceled, reopened
 	By    string
 	At    time.Time
@@ -77,10 +72,10 @@ type TaskEvent struct {
 	Until time.Time
 }
 
-// TaskFilter is board's task list filter. State is open, all, or a state by
+// BoardFilter is board's task list filter. State is open, all, or a state by
 // name; Channel is a channel, or a prefix ending in "/"; Labels are key,
 // key=value or key=a|b, all of which must match.
-type TaskFilter struct {
+type BoardFilter struct {
 	State   string
 	Channel string
 	Labels  []string
@@ -88,13 +83,11 @@ type TaskFilter struct {
 	For     string
 }
 
-// TaskSource is what the tasks view reads. The demo source implements it
-// now; holotable-tasks swaps in one over the mission ledger.
-type TaskSource interface {
+type BoardSource interface {
 	// List returns the tasks matching f, oldest first.
-	List(ctx context.Context, f TaskFilter) ([]Task, error)
+	List(ctx context.Context, f BoardFilter) ([]BoardStep, error)
 	// Get returns one task and its events, oldest first.
-	Get(ctx context.Context, id string) (Task, []TaskEvent, error)
+	Get(ctx context.Context, id string) (BoardStep, []BoardEvent, error)
 	// Wait blocks until the source's version is past after, then returns the
 	// new version; it returns ctx.Err() when ctx ends first.
 	Wait(ctx context.Context, after int64) (int64, error)
@@ -102,16 +95,16 @@ type TaskSource interface {
 
 // stateNow is board's effective state: a claim whose lease has run out reads
 // as ready, though the stored state is still claimed.
-func stateNow(t Task, now time.Time) TaskState {
-	if t.State == TaskClaimed && t.Claim != nil && !t.Claim.Until.After(now) {
-		return TaskReady
+func stateNow(t BoardStep, now time.Time) BoardState {
+	if t.State == BoardClaimed && t.Claim != nil && !t.Claim.Until.After(now) {
+		return BoardReady
 	}
 	return t.State
 }
 
 // lapsed reports a claim whose lease has run out.
-func lapsed(t Task, now time.Time) bool {
-	return t.State == TaskClaimed && stateNow(t, now) == TaskReady
+func lapsed(t BoardStep, now time.Time) bool {
+	return t.State == BoardClaimed && stateNow(t, now) == BoardReady
 }
 
 // inChannel is board's channel match: a path, or with a trailing "/" the path
@@ -134,9 +127,9 @@ func hasLabel(labels map[string]string, want string) bool {
 	return !ok || slices.Contains(strings.Split(v, "|"), got)
 }
 
-// taskMatches is board's taskMatches: open is what the task wears, a state by
+// boardMatches is board's boardMatches: open is what the task wears, a state by
 // name is what it is now, so a lapsed claim lists as ready.
-func taskMatches(t Task, f TaskFilter, now time.Time) bool {
+func boardMatches(t BoardStep, f BoardFilter, now time.Time) bool {
 	if f.Channel != "" && !inChannel(t.Channel, f.Channel) {
 		return false
 	}
@@ -167,7 +160,7 @@ func taskMatches(t Task, f TaskFilter, now time.Time) bool {
 
 // byWritten sorts oldest first, by creation time and then id, with the
 // step's number compared as a number, so S9 sorts before S10.
-func byWritten(a, b Task) int {
+func byWritten(a, b BoardStep) int {
 	if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
 		return c
 	}
@@ -243,7 +236,7 @@ func leaseClock(d time.Duration) string {
 }
 
 // lease is board's Lease: "9:12 left", or "lease ran out".
-func lease(c *TaskClaim, now time.Time) string {
+func lease(c *BoardClaim, now time.Time) string {
 	if c == nil || !c.Until.After(now) {
 		return "lease ran out"
 	}
@@ -262,7 +255,7 @@ func noteLine(s string) string {
 // eventLine is board's vb tail wording of a task event, after "task ".
 // name gives an actor's shown name: board's nameOf, or the holotable rule
 // that drops "via user" for the acting user's actors.
-func eventLine(e TaskEvent, short, name func(string) string) string {
+func eventLine(e BoardEvent, short, name func(string) string) string {
 	by := ""
 	if e.By != "" {
 		by = " by " + name(e.By)
@@ -318,31 +311,4 @@ func eventLine(e TaskEvent, short, name func(string) string) string {
 		return "canceled" + by + more(noteLine(e.Note))
 	}
 	return e.Type + by
-}
-
-// taskMoves is board's moves(): what the viewer may do with a task. The
-// prototype holds no claims, so held never holds.
-type taskMoves struct {
-	claim, held, hold, unblock, reopen, assign, pool, cancel bool
-	// elsewhere is board's: the viewer holds the claim, but not from here,
-	// so it stays held until the lease ends.
-	elsewhere bool
-}
-
-func movesFor(t Task, viewer string, now time.Time) taskMoves {
-	cur := stateNow(t, now)
-	finished := cur == TaskCompleted || cur == TaskFailed || cur == TaskCanceled
-	// The owner changes it: the principal itself, or the actor it made the
-	// task as.
-	owns := viewer == t.Owner || viewer == t.By
-	return taskMoves{
-		elsewhere: cur == TaskClaimed && t.Claim != nil && t.Claim.Actor == viewer,
-		claim:     cur == TaskReady && (t.For == "" || t.For == viewer),
-		hold:      owns && (cur == TaskWaiting || cur == TaskReady),
-		unblock:   owns && cur == TaskBlocked,
-		reopen:    owns && cur == TaskFailed,
-		assign:    owns && !finished,
-		pool:      owns && !finished && t.For != "",
-		cancel:    owns && cur != TaskCompleted && cur != TaskCanceled,
-	}
 }

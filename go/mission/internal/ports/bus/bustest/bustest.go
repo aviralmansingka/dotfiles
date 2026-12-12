@@ -21,7 +21,7 @@ func Run(t *testing.T, f Factory) {
 		fn   func(*testing.T, Factory)
 	}{
 		{"PostCreatesChannelAndActor", postCreatesChannelAndActor},
-		{"Threads", threads},
+		{"MessageThread", messageThread},
 		{"ReadFiltersAndCursors", readFiltersAndCursors},
 		{"SubtreeAndText", subtreeAndText},
 		{"LabelsAndReservedConvention", labels},
@@ -98,7 +98,7 @@ func postCreatesChannelAndActor(t *testing.T, f Factory) {
 	}
 }
 
-func threads(t *testing.T, f Factory) {
+func messageThread(t *testing.T, f Factory) {
 	s, _ := f(t)
 	ctx := context.Background()
 	root := post(t, s, bus.PostInput{Channel: "general", Author: "ana", Text: "root"})

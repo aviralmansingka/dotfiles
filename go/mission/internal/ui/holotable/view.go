@@ -46,7 +46,7 @@ func (m *Model) View() tea.View {
 func (m *Model) columns() (side, main, thread int) {
 	w := m.width
 	side = max(18, min(30, w/4))
-	if m.threadOpen && m.opened && m.view.kind == entryTasks {
+	if m.threadOpen && m.opened && m.view.kind == entryBoard {
 		// Board's task pane goes full width below 900px; here the card takes
 		// the whole main area when the list would be too narrow beside it.
 		if w-side < 100 {
@@ -68,7 +68,7 @@ func (m *Model) columns() (side, main, thread int) {
 // header box, the side pane's title row, and the Reply composer's dock. The
 // task card has no composer.
 func (m *Model) listRows() int {
-	if m.view.kind == entryTasks {
+	if m.view.kind == entryBoard {
 		if _, mainW, _ := m.columns(); mainW == 0 {
 			return max(1, m.height-m.headH()) // the header box carries its title
 		}
@@ -79,23 +79,23 @@ func (m *Model) listRows() int {
 }
 
 // headH is the height of every pane's header box: the main pane's, which
-// grows by the task tabs' chip rows, and never less than headRows. The
+// grows by the chip rows, and never less than headRows. The
 // sidebar and the thread or task pane pad theirs to it, so the boxes'
 // bottom edges line up across the frame.
 func (m *Model) headH() int { return max(headRows, len(m.mainHead)) }
 
 // mainRows is the height of the main list: the frame less its header, which
-// grows by the tabs and chips rows, and the composer. The tasks view has no
+// grows by the chip rows, and the composer. The Board has no
 // composer; its / filter takes the composer's rows while it is open.
 func (m *Model) mainRows() int {
 	head := max(headRows, len(m.mainHead))
-	if m.view.kind == entryTasks {
+	if m.view.kind == entryBoard {
 		rows := m.height - head
 		if m.mode == ModeFilter || m.mode == ModeJump {
 			rows -= composerRows
 		}
-		if m.taskHeadShown() {
-			rows -= taskHeadRows // the column headers stay put above the scrolling list
+		if m.boardHeadShown() {
+			rows -= boardHeadRows // the column headers stay put above the scrolling list
 		}
 		return max(1, rows)
 	}
@@ -127,8 +127,8 @@ func (m *Model) sync() {
 	fitComposer(&m.composer, mainW-6, &m.mainFit)
 	fitComposer(&m.reply, threadW-m.threadEdge()-6, &m.replyFit)
 
-	if m.view.kind == entryTasks {
-		m.syncTaskRows()
+	if m.view.kind == entryBoard {
+		m.syncBoardRows()
 	}
 	m.mainHead = nil
 	if mainW > 0 {
@@ -156,7 +156,7 @@ func (m *Model) sync() {
 
 	tw := max(0, threadW-m.threadEdge())
 	setSize(&m.threadVP, tw, m.listRows())
-	if m.view.kind == entryTasks {
+	if m.view.kind == entryBoard {
 		m.threadText, m.threadStarts = m.detailLines(tw), nil
 		m.threadVP.SetContentLines(m.threadText)
 		m.detail.off = max(0, min(m.detail.off, len(m.threadText)-m.threadVP.Height()))
@@ -176,8 +176,10 @@ func (m *Model) sync() {
 	m.filter.SetWidth(max(1, mainW-9))
 	m.composer.Placeholder = m.placeholder()
 
-	body, _ := m.helpBody()
-	m.helpOff = max(0, min(m.helpOff, len(body)-m.helpRows()))
+	if m.help {
+		body, _ := m.helpBody()
+		m.helpOff = max(0, min(m.helpOff, len(body)-m.helpRows()))
+	}
 }
 
 func setSize(vp *viewport.Model, w, h int) {
@@ -232,8 +234,8 @@ func (m *Model) Render() string {
 	}
 	tw := threadW - m.threadEdge()
 	if threadW > 0 {
-		if m.view.kind == entryTasks {
-			thread = m.taskPane(tw, bodyH)
+		if m.view.kind == entryBoard {
+			thread = m.boardPane(tw, bodyH)
 		} else {
 			thread = m.threadPane(tw, bodyH)
 		}
@@ -429,7 +431,7 @@ func (m *Model) composerBox(w int, body string, focused bool) []string {
 
 // sidebarPane is Slack's left rail in a rounded border, on the terminal's
 // own background: the workspace and the acting actor, a divider in line
-// with the panes' header boxes, then Inbox, Tasks and the sections. "? help"
+// with the panes' header boxes, then Inbox, Board and the sections. "? help"
 // sits in the border's bottom edge.
 func (m *Model) sidebarPane(w, h int) []string {
 	focused := m.focus == PaneSidebar
@@ -514,9 +516,9 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		lead, label = " "+caret+" ", r.label
 	case entryInbox:
 		lead, label = "  @ ", r.label
-	case entryThreads:
+	case entryTags:
 		lead, label = "  ↳ ", r.label
-	case entryTasks:
+	case entryBoard:
 		lead, label = "  ◉ ", r.label
 	default:
 		lead, label = "   ", r.label
@@ -530,7 +532,7 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		style = m.pal.fg(m.pal.grey2)
 	case r.unread > 0:
 		style = m.pal.fg(m.pal.bright).Bold(true)
-	case r.kind == entryInbox || r.kind == entryThreads || r.kind == entryTasks:
+	case r.kind == entryInbox || r.kind == entryTags || r.kind == entryBoard:
 		style = m.pal.fg(m.pal.text)
 	}
 	if selected {
@@ -611,7 +613,7 @@ func (m *Model) paneHead(w int) (string, string) {
 	switch m.view.kind {
 	case entryInbox:
 		title, sub = "@ Inbox", m.inboxFilterLabel()
-	case entryThreads:
+	case entryTags:
 		title, sub = "↳ Tags", "followed threads with unread messages"
 	case entryFollowThread:
 		title, sub = "★ Thread #"+m.view.path, "followed thread"
@@ -645,11 +647,11 @@ func (m *Model) placeholder() string {
 }
 
 // mainPane is the message list and the composer, under the shared header
-// box; the tasks view has no composer.
+// box; the Board has no composer.
 func (m *Model) mainPane(w, h int) []string {
 	var lines []string
-	if m.view.kind == entryTasks && m.taskHeadShown() {
-		lines = append(lines, fit(m.taskHead, w))
+	if m.view.kind == entryBoard && m.boardHeadShown() {
+		lines = append(lines, fit(m.boardHead, w))
 	}
 	list := window(m.mainContent, m.mainVP, w, m.mainRows(), strings.Repeat(" ", w))
 	m.arrivalPill(list, len(m.arrivedMain), w)
@@ -661,7 +663,7 @@ func (m *Model) mainPane(w, h int) []string {
 	case m.mode == ModeFilter:
 		lines = append(lines, list...)
 		lines = append(lines, m.composerBox(w, m.filter.View(), true)...)
-	case m.view.kind != entryTasks:
+	case m.view.kind != entryBoard:
 		m.popup(list, w, false)
 		lines = append(lines, list...)
 		lines = append(lines, m.dock(w, false)...)
@@ -976,8 +978,8 @@ func (m *Model) repliesRuleAt(n, w int) string {
 // thread summary. Inbox rows name their channel.
 func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 	switch {
-	case m.opened && m.view.kind == entryTasks:
-		return m.taskLines(w)
+	case m.opened && m.view.kind == entryBoard:
+		return m.boardLines(w)
 	case m.loading || !m.opened:
 		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("Loading…"), w)}, nil, 0, 1
 	case len(m.items) == 0:
@@ -1294,14 +1296,15 @@ func firstLine(s string) string {
 // width of the widest one.
 func (m *Model) helpBody() ([]string, int) {
 	keyW, descW := 0, 0
-	for _, b := range Keymap {
+	bindings := m.view.bindings()
+	for _, b := range bindings {
 		keyW = max(keyW, lg.Width(b.Help().Key))
 		descW = max(descW, lg.Width(b.Help().Desc))
 	}
 	var groups [][]string
-	for _, g := range keyGroups() {
+	for _, g := range keyGroups(bindings) {
 		lines := []string{m.pal.fg(m.pal.title).Bold(true).Render(g)}
-		for _, b := range Keymap {
+		for _, b := range bindings {
 			if b.Group == g {
 				lines = append(lines, m.pal.fg(m.pal.insert).Render(fit(b.Help().Key, keyW))+"  "+m.pal.fg(m.pal.text).Render(b.Help().Desc))
 			}
@@ -1357,7 +1360,7 @@ func (m *Model) helpBox() string {
 		title = fmt.Sprintf("Keys %d–%d of %d · j/k scroll", m.helpOff+1, end, len(body))
 		body = body[m.helpOff:end]
 	}
-	body = append(body, "", m.pal.fg(m.pal.muted).Render(helpFooter()))
+	body = append(body, "", m.pal.fg(m.pal.muted).Render(m.view.helpFooter()))
 	w := min(m.width-2, max(colW, lg.Width(title)+2)+4)
 	h := min(m.height-2, len(body)+2)
 	return m.box(w, h, title, strings.Join(body, "\n"), true)

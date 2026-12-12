@@ -97,7 +97,22 @@ func TestS04InboxReasonsFiltersAndMarks(t *testing.T) {
 	}
 }
 
-func TestS04InboxOpensExactReplyAndThreadsGroup(t *testing.T) {
+func TestChannelMarkUnread(t *testing.T) {
+	s := tempStore(t)
+	post(t, s, bus.PostInput{Channel: "ops", Author: "aviral", Text: "here"})
+	root := post(t, s, bus.PostInput{Channel: "general", Author: "other", Text: "update", Mentions: []string{"aviral"}})
+	m := open(t, s, "aviral", 120, 40)
+	press(m, "t")
+	if inboxEntry(t, s, root.ID).ReadAt == nil {
+		t.Fatal("opening the thread did not mark the mention read")
+	}
+	press(m, "u")
+	if m.threadOpen || inboxEntry(t, s, root.ID).ReadAt != nil {
+		t.Fatal("u did not mark the selected message unread")
+	}
+}
+
+func TestS04InboxOpensExactReplyAndTagsGroup(t *testing.T) {
 	s := tempStore(t)
 	ctx := context.Background()
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "start"})
@@ -112,8 +127,8 @@ func TestS04InboxOpensExactReplyAndThreadsGroup(t *testing.T) {
 	foreign := post(t, s, bus.PostInput{Channel: "elsewhere", Author: "other", Text: "not followed"})
 	post(t, s, bus.PostInput{Re: foreign.ID, Author: "other", Text: "mention only", Mentions: []string{"aviral"}})
 	m := open(t, s, "aviral", 160, 45)
-	if m.threadsUnread != 3 {
-		t.Fatalf("thread count = %d", m.threadsUnread)
+	if m.tagsUnread != 3 {
+		t.Fatalf("thread count = %d", m.tagsUnread)
 	}
 	press(m, "ctrl+h")
 	selectSide(t, m, "Tags")
@@ -127,7 +142,7 @@ func TestS04InboxOpensExactReplyAndThreadsGroup(t *testing.T) {
 	if m.view != (view{kind: entryChannel, path: "ops"}) || !m.threadOpen || m.threadID != root.ID || m.thread[m.threadCur].ID != second.ID {
 		t.Fatalf("entry did not open exact channel/thread/reply: %s %d %d", m.Location(), m.threadID, m.threadCur)
 	}
-	if inboxEntry(t, s, first.ID).ReadAt == nil || inboxEntry(t, s, second.ID).ReadAt == nil || m.threadsUnread != 2 {
+	if inboxEntry(t, s, first.ID).ReadAt == nil || inboxEntry(t, s, second.ID).ReadAt == nil || m.tagsUnread != 2 {
 		t.Fatal("drawn replies did not clear thread count")
 	}
 }

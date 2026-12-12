@@ -12,7 +12,7 @@ func TestFakePostsLikeTheStore(t *testing.T) {
 		return f, func(*testing.T) bus.Store { return f }
 	}
 	for name, fn := range map[string]func(*testing.T, Factory){
-		"Threads": threads, "LabelsAndReservedConvention": labels, "Idempotency": idempotency, "MentionResolution": mentionResolution, "SubtreeAndText": subtreeAndText,
+		"MessageThread": messageThread, "LabelsAndReservedConvention": labels, "Idempotency": idempotency, "MentionResolution": mentionResolution, "SubtreeAndText": subtreeAndText,
 	} {
 		t.Run(name, func(t *testing.T) { fn(t, factory) })
 	}

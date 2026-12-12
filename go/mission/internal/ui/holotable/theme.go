@@ -64,7 +64,7 @@ type palette struct {
 	text, bright, muted, faint color.Color // fg0, fg, grey1, grey0
 	grey2                      color.Color
 	title                      color.Color // pane titles, bold, inside their boxes
-	accent                     color.Color // the live dot, the current tab, step labels
+	accent                     color.Color // the live dot, step labels
 	insert                     color.Color // key letters and prompts
 	// frame is a box's border and the sidebar's; frameFocus is the focused
 	// pane's. line is a rule inside a list.
@@ -85,7 +85,7 @@ type palette struct {
 	// mentionBg and mentionFg are a mention of someone else; selfBg a
 	// mention of the acting actor.
 	mentionBg, mentionFg, selfBg color.Color
-	// Task state icons; the words of ready, claimed and blocked are bright.
+	// BoardStep state icons; the words of ready, claimed and blocked are bright.
 	stateReady, stateClaimed, stateBlocked color.Color
 	lease, leaseLow                        color.Color // the countdown, and under a minute
 	// Role badge colours: by role, not by person. A human is a general,

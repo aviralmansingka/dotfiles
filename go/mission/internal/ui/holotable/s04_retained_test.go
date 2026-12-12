@@ -9,7 +9,7 @@ import (
 )
 
 func TestS04ReadOnDrawRefreshesRetainedView(t *testing.T) {
-	for _, name := range []string{"inbox", "unread inbox", "threads"} {
+	for _, name := range []string{"inbox", "unread inbox", "tags"} {
 		t.Run(name, func(t *testing.T) {
 			s := tempStore(t)
 			root := post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "first root"})
@@ -20,7 +20,7 @@ func TestS04ReadOnDrawRefreshesRetainedView(t *testing.T) {
 			press(m, "gi", "3")
 			if name == "unread inbox" {
 				press(m, "U")
-			} else if name == "threads" {
+			} else if name == "tags" {
 				press(m, "ctrl+h")
 				selectSide(t, m, "Tags")
 				press(m, "enter")
@@ -30,7 +30,7 @@ func TestS04ReadOnDrawRefreshesRetainedView(t *testing.T) {
 			if m.view != loc || !m.threadOpen || m.threadID != selected || m.thread[0].ID != root.ID {
 				t.Fatalf("read refresh disrupted the active view or flyout: %s, thread %d", m.Location(), m.threadID)
 			}
-			if inboxEntry(t, s, reply.ID).ReadAt == nil || inboxEntry(t, s, otherReply.ID).ReadAt != nil || m.threadsUnread != 1 {
+			if inboxEntry(t, s, reply.ID).ReadAt == nil || inboxEntry(t, s, otherReply.ID).ReadAt != nil || m.tagsUnread != 1 {
 				t.Fatal("read-on-draw must mark only the drawn thread")
 			}
 			if name == "inbox" {
@@ -39,7 +39,7 @@ func TestS04ReadOnDrawRefreshesRetainedView(t *testing.T) {
 				}
 			} else {
 				want := otherReply.ID
-				if name == "threads" {
+				if name == "tags" {
 					want = otherRoot.ID
 				}
 				if len(m.items) != 1 || m.mainCur != 0 || m.items[0].msg.ID != want {
@@ -78,7 +78,7 @@ func TestS04ReadOnDrawUpdatesRetainedUnseenCount(t *testing.T) {
 	}
 }
 
-func TestS04UnfollowRefreshesRetainedThreadsMembership(t *testing.T) {
+func TestS04UnfollowRefreshesRetainedTagsMembership(t *testing.T) {
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "register actor"})
 	root := post(t, s, bus.PostInput{Channel: "general", Author: "other", Text: "mention-only thread"})
@@ -94,7 +94,7 @@ func TestS04UnfollowRefreshesRetainedThreadsMembership(t *testing.T) {
 		t.Fatal("setup: followed mention thread missing")
 	}
 	press(m, "f")
-	if m.view.kind != entryThreads || len(m.items) != 0 || m.mainCur != 0 || m.threadsUnread != 0 || m.threadOpen {
+	if m.view.kind != entryTags || len(m.items) != 0 || m.mainCur != 0 || m.tagsUnread != 0 || m.threadOpen {
 		t.Fatalf("unfollow retained an ineligible thread or changed view: %s, items %+v", m.Location(), m.items)
 	}
 	if err := s.Follow(context.Background(), "aviral", bus.FollowTarget{Thread: root.ID}); err != nil {
