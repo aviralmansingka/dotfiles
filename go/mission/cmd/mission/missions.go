@@ -4,13 +4,13 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-func (s *App) create(m mission.Mission) (mission.Record, error) {
+func (s App) create(m mission.Mission) (mission.Record, error) {
 	var rec mission.Record
 	mission.NormalizeMission(&m)
 	if e := mission.Validate(m); e != nil {
 		return rec, e
 	}
-	if _, e := s.Repo.Repo(m.Repo); e != nil {
+	if e := s.selectTracker(m.Repo); e != nil {
 		return rec, e
 	}
 	m.ID = mission.UID("mission-")

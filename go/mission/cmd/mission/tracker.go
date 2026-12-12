@@ -5,10 +5,26 @@ import (
 	"path/filepath"
 	"strings"
 
+	"mission.local/prototype/internal/adapters/github"
+	"mission.local/prototype/internal/adapters/linear"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/tracker"
 )
+
+func (s *App) selectTracker(slug string) error {
+	repo, err := s.Repo.Repo(slug)
+	if err != nil || s.Mirror != nil {
+		return err
+	}
+	switch repo.Tracker {
+	case "github":
+		s.Mirror = &github.Tracker{Reader: s.Repo, Repo: repo.GitHubRepo}
+	case "linear":
+		s.Mirror = &linear.Tracker{Reader: s.Repo, Team: repo.LinearTeam, States: repo.LinearStates}
+	}
+	return nil
+}
 
 func (s App) preparingResult() *App {
 	s.preparing = true
@@ -72,9 +88,14 @@ func (s *App) syncTracker(r *mission.Record, events []mission.PendingSync) {
 	}
 }
 
-func (s *App) flushTracker(r *mission.Record) {
-	if s.Mirror == nil || len(r.State.Outbox) == 0 {
+func (s App) flushTracker(r *mission.Record) {
+	if len(r.State.Outbox) == 0 {
 		return
+	}
+	if s.Mirror == nil {
+		if err := s.selectTracker(r.Mission.Repo); err != nil || s.Mirror == nil {
+			return
+		}
 	}
 	err := s.Repo.Flush(r.Handle, func(current mission.Record, p mission.PendingSync) (*mission.Ticket, error) {
 		return s.Mirror.Sync(tracker.Project(current), s.trackerEvent(current, p))
@@ -93,6 +114,12 @@ func (s *App) trackerEvent(r mission.Record, p mission.PendingSync) tracker.Even
 		d := r.State.Decisions[p.Decision-1]
 		e.Checkpoint, e.Actor, e.Decision, e.Note, e.EvidenceHash = d.Checkpoint, d.Actor, d.Decision, d.Note, d.EvidenceHash
 		return e
+	}
+	if p.Kind == "backfill" {
+		e.Kind = "step-completed"
+		if i, err := stepIndex(r.Mission, p.Step); err == nil {
+			e.Briefing = r.Mission.Steps[i].Title
+		}
 	}
 	if p.Attempt == "" {
 		return e
@@ -123,7 +150,15 @@ func (s *App) trackerEvent(r mission.Record, p mission.PendingSync) tracker.Even
 		return string(b)
 	}
 	if a.Briefing && a.ArtifactHash != "" {
-		e.Briefing = parseBriefing(read(mission.Evidence{Path: a.Artifact, Hash: a.ArtifactHash})).text
+		brief := parseBriefing(read(mission.Evidence{Path: a.Artifact, Hash: a.ArtifactHash}))
+		if p.Kind == "backfill" {
+			e.Briefing = platform.Fallback(brief.sections["summary"], e.Briefing)
+		} else {
+			e.Briefing = brief.text
+		}
+	}
+	if p.Kind == "backfill" {
+		return e
 	}
 	for _, ev := range tracker.Evidence(*a) {
 		e.Briefing = strings.ReplaceAll(e.Briefing, ev.Path, filepath.Base(ev.Path))

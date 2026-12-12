@@ -137,8 +137,12 @@ func (api rest) comments(path string, count int, eventID, repair, event string) 
 	return nil
 }
 
+func ValidRepo(repo string) bool {
+	return repoName.MatchString(repo) && !strings.HasSuffix(repo, "/.") && !strings.HasSuffix(repo, "/..")
+}
+
 func (g *Tracker) Sync(r tracker.Record, e tracker.Event) (*mission.Ticket, error) {
-	if !repoName.MatchString(g.Repo) || strings.HasSuffix(g.Repo, "/.") || strings.HasSuffix(g.Repo, "/..") {
+	if !ValidRepo(g.Repo) {
 		return nil, errors.New("github: expected owner/repo")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

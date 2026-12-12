@@ -110,11 +110,19 @@ type Checkpoint struct {
 	Kind     string `yaml:"kind" json:"kind"`
 	Question string `yaml:"question" json:"question"`
 }
+type TrackerSettings struct {
+	Tracker      string            `yaml:"tracker" json:"tracker"`
+	GitHubRepo   string            `yaml:"github_repo,omitempty" json:"github_repo,omitempty"`
+	LinearTeam   string            `yaml:"linear_team,omitempty" json:"linear_team,omitempty"`
+	LinearStates map[string]string `yaml:"linear_states,omitempty" json:"linear_states,omitempty"`
+}
+
 type Repo struct {
-	ID       string            `yaml:"id" json:"id"`
-	Slug     string            `yaml:"repo_slug" json:"slug"`
-	Remote   string            `yaml:"remote,omitempty" json:"remote,omitempty"`
-	Bindings map[string]string `yaml:"checkouts" json:"checkouts"`
+	TrackerSettings `yaml:",inline"`
+	ID              string            `yaml:"id" json:"id"`
+	Slug            string            `yaml:"repo_slug" json:"slug"`
+	Remote          string            `yaml:"remote,omitempty" json:"remote,omitempty"`
+	Bindings        map[string]string `yaml:"checkouts" json:"checkouts"`
 }
 type StepState struct {
 	ThreadID int64  `yaml:"thread_id,omitempty" json:"thread_id,omitempty"`

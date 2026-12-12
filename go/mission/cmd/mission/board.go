@@ -34,6 +34,7 @@ func stepArgs(a platform.Args) (handle, step string, rest []string) {
 
 type stepRow struct {
 	Handle      string  `json:"handle"`
+	TicketURL   string  `json:"ticket_url,omitempty"`
 	Step        string  `json:"step"`
 	Title       string  `json:"title"`
 	State       string  `json:"state"`
@@ -81,6 +82,9 @@ func (s *App) rowsOf(r mission.Record) []stepRow {
 	for _, st := range r.Mission.Steps {
 		ss := r.State.Steps[st.ID]
 		row := stepRow{Handle: r.Handle, Step: st.ID, Title: st.Title, State: ss.Status}
+		if r.State.Ticket != nil {
+			row.TicketURL = r.State.Ticket.URL
+		}
 		if nextErr == nil && next.ID == st.ID && ss.Status != "running" {
 			row.State = "ready"
 		}

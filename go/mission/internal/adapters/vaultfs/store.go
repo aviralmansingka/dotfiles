@@ -145,24 +145,34 @@ func (s *Store) List() ([]mission.Record, error) {
 	}
 	out := []mission.Record{}
 	for _, repo := range repos {
-		p, e := s.Path(repo.Slug)
+		rows, e := s.listRepo(repo.Slug)
 		if e != nil {
 			return nil, e
 		}
-		ents, e := os.ReadDir(p)
+		out = append(out, rows...)
+	}
+	return out, nil
+}
+
+func (s *Store) listRepo(slug string) ([]mission.Record, error) {
+	p, e := s.Path(slug)
+	if e != nil {
+		return nil, e
+	}
+	ents, e := os.ReadDir(p)
+	if e != nil {
+		return nil, e
+	}
+	var out []mission.Record
+	for _, v := range ents {
+		if !v.IsDir() || !mission.ValidSlug(v.Name()) {
+			continue
+		}
+		r, e := s.Read(slug + "/" + v.Name())
 		if e != nil {
 			return nil, e
 		}
-		for _, v := range ents {
-			if !v.IsDir() || !mission.ValidSlug(v.Name()) {
-				continue
-			}
-			r, e := s.Read(repo.Slug + "/" + v.Name())
-			if e != nil {
-				return nil, e
-			}
-			out = append(out, r)
-		}
+		out = append(out, r)
 	}
 	return out, nil
 }

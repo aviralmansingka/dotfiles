@@ -62,6 +62,42 @@ and `checkpoints` (id, after, kind: human, question). Use `mission checks` for
 presets. Run each required `cmd:` check in the checkout before committing to it;
 missing tools block completion. Prefix a non-blocking check with `advisory:`.
 
+## Mission tickets
+
+The vault holds the ledger. The default tracker, `vault`, sends nothing.
+Use one of these examples to set the tracker for a repository:
+
+```sh
+mission repo add personal --checkout DIR --tracker github --github-repo OWNER/REPO
+mission repo add work --checkout DIR --tracker linear --linear-team OPS --linear-state 'waiting=In Review'
+mission repo add local --checkout DIR --tracker vault
+```
+
+Use `GITHUB_TOKEN` or a signed-in `gh` for GitHub and `LINEAR_API_KEY` for
+Linear. Never put tokens in the catalog or briefing. Use a Linear team key or
+UUID. Repeat `--linear-state STATUS=NAME` for each workflow override. Omit
+`--tracker` to keep the settings when you register another checkout. The CLI
+names missions with tickets or queued writes that prevent a destination change.
+
+`mission steps` shows the link to one GitHub or Linear issue per mission.
+Write notes outside the marked block. Ledger writes refresh the block and labels
+after the vault commits. The first write for an older mission adds one summary
+per passed step. An outage queues unsent events in `state.md` for the next write.
+
+| Command | Ticket comment |
+| --- | --- |
+| `define` | Definition or edit. The first definition creates the issue. |
+| `start`, `stop`, `resume`, `cancel` | Mission state change. |
+| `claim`, `run` | Claim with agent, machine, harness and model. |
+| `complete`, `fail` | Result briefing, checks, commit and evidence names and hashes. A failure can include a log excerpt. Required check failures in `complete` send nothing. |
+| `accept` | Checkpoint decision, note and evidence hash. |
+| `retry`, `reopen` | Retry or new sortie. A fresh claim also posts its own comment. |
+
+Final success or failure adds a result comment. Other writes, including
+`progress`, `release` and `verify`, add no routine comment. Reads do not sync.
+Keep secrets out of posted text. Full check logs, evidence files, worktrees,
+branches, claim heartbeats, agent sessions and chat stay local.
+
 ## Crew commands
 
 A STEP is `S01` inside `$MISSION_HANDLE`, `REPO/SLUG S01`, or `REPO/SLUG/S01`.
