@@ -39,6 +39,7 @@ type stepRow struct {
 	Title       string   `json:"title"`
 	State       string   `json:"state"`
 	Needs       []string `json:"needs"`
+	WaitingOn   []string `json:"waiting_on,omitempty"`
 	Status      string   `json:"status"`
 	Readiness   string   `json:"readiness"`
 	Claim       string   `json:"claim,omitempty"`
@@ -50,6 +51,43 @@ type stepRow struct {
 	Checks      string   `json:"checks,omitempty"`
 	Review      string   `json:"review,omitempty"`
 	NextCommand *string  `json:"next_command"`
+}
+
+type stepNode struct {
+	ID        string   `json:"id"`
+	Title     string   `json:"title"`
+	State     string   `json:"state"`
+	Needs     []string `json:"needs"`
+	WaitingOn []string `json:"waiting_on,omitempty"`
+}
+
+type stepEdge struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+type stepGraph struct {
+	Nodes []stepNode `json:"nodes"`
+	Edges []stepEdge `json:"edges"`
+}
+
+func (r stepRow) node() stepNode {
+	state := r.State
+	if r.State == mission.StatusReady && r.Status == "needs_changes" {
+		state = r.Status
+	}
+	return stepNode{ID: r.Step, Title: r.Title, State: state, Needs: r.Needs, WaitingOn: r.WaitingOn}
+}
+
+func graphOf(rows []stepRow) stepGraph {
+	g := stepGraph{Nodes: make([]stepNode, 0, len(rows)), Edges: []stepEdge{}}
+	for _, row := range rows {
+		g.Nodes = append(g.Nodes, row.node())
+		for _, need := range row.Needs {
+			g.Edges = append(g.Edges, stepEdge{From: need, To: row.Step})
+		}
+	}
+	return g
 }
 
 func (s *App) board(scope, state string) ([]stepRow, error) {
@@ -79,8 +117,8 @@ func (s *App) board(scope, state string) ([]stepRow, error) {
 	return out, nil
 }
 
-func (s *App) rowsOf(r mission.Record) []stepRow {
-	ready := mission.Ready(r.Mission, r.State)
+func stepRows(r mission.Record) []stepRow {
+	ready, blocked := mission.DependencyState(r.Mission, r.State)
 	rows := []stepRow{}
 	for _, st := range r.Mission.Steps {
 		ss := r.State.Steps[st.ID]
@@ -97,6 +135,23 @@ func (s *App) rowsOf(r mission.Record) []stepRow {
 		if r.State.Status == closedStatus && !ss.Passed() {
 			row.State = closedStatus
 		}
+		if row.State == mission.StatusWaiting {
+			for _, need := range st.Needs {
+				if blocked[need] {
+					row.WaitingOn = append(row.WaitingOn, need)
+				}
+			}
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func (s *App) rowsOf(r mission.Record) []stepRow {
+	rows := stepRows(r)
+	for i := range rows {
+		row := &rows[i]
+		ss := r.State.Steps[row.Step]
 		if a, e := mission.FindAttempt(&r.State, ss.Attempt); e == nil {
 			v, _ := s.claimOf(*a)
 			row.Claim, row.ClaimSince, row.Run, row.Holder, row.Harness, row.Machine = v.State, v.Since, a.ID, a.Agent, a.Harness, a.Machine
@@ -108,12 +163,11 @@ func (s *App) rowsOf(r mission.Record) []stepRow {
 			row.Checks = ss.MergeError
 		}
 		for _, cp := range r.Mission.Checkpoints {
-			if cp.After == st.ID {
+			if cp.After == row.Step {
 				row.Review = cp.ID + " " + r.State.Checkpoints[cp.ID].Status
 			}
 		}
-		row.NextCommand = stepNext(r, row)
-		rows = append(rows, row)
+		row.NextCommand = stepNext(r, *row)
 	}
 	return rows
 }

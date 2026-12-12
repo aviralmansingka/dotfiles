@@ -53,7 +53,7 @@ func humanLines(v any, e error) []string {
 	case recordView:
 		return []string{recordLine(x)}
 	case contextView:
-		return []string{recordLine(x.recordView)}
+		return append([]string{recordLine(x.recordView)}, x.Graph.lines()...)
 	case decisionView:
 		return []string{recordLine(x.recordView)}
 	case []recordView:
@@ -74,7 +74,8 @@ func humanLines(v any, e error) []string {
 }
 
 func rowLine(r stepRow) string {
-	parts := []string{r.Handle, r.Step, r.State}
+	node := r.node()
+	parts := []string{r.Handle, node.incoming() + node.ID, node.stateLabel()}
 	if r.Claim != "" && r.Claim != claimReleased {
 		claim := "claim " + r.Claim
 		if r.ClaimSince != "" {

@@ -1,0 +1,6 @@
+dotfiles/test-mission · S01 · merged — Root
+dotfiles/test-mission · S01 → S02 · passed — Left
+dotfiles/test-mission · S01 → S03 · Running — Right → mission claim dotfiles/test-mission S03
+dotfiles/test-mission · S02 + S03 → S04 · Waiting (needs S02, S03) — Join
+dotfiles/test-mission · S01 → S05 · Ready — Docs → mission claim dotfiles/test-mission S05
+dotfiles/test-mission · S06 · needs_changes — Fix → mission claim dotfiles/test-mission S06

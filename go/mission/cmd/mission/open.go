@@ -20,6 +20,7 @@ type openView struct {
 	Machine string    `json:"machine"`
 	Window  string    `json:"window,omitempty"`
 	Steps   []stepRow `json:"steps"`
+	Graph   stepGraph `json:"graph"`
 }
 
 func (s *App) open(h, stepID, runID string, run bool) (openView, error) {
@@ -29,6 +30,7 @@ func (s *App) open(h, stepID, runID string, run bool) (openView, error) {
 		return out, e
 	}
 	out.Steps = s.rowsOf(r)
+	out.Graph = graphOf(out.Steps)
 	a, e := runToOpen(r, stepID, runID)
 	if e != nil {
 		return out, e

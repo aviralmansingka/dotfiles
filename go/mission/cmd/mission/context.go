@@ -77,12 +77,13 @@ func driverLines(r mission.Record) []string {
 
 type contextView struct {
 	recordView
-	Context string   `json:"context"`
-	Driver  []string `json:"driver"`
+	Context string    `json:"context"`
+	Driver  []string  `json:"driver"`
+	Graph   stepGraph `json:"graph"`
 }
 
 func contextOf(r mission.Record) contextView {
-	return contextView{recordView: viewOf(r), Context: stepContext(r), Driver: driverLines(r)}
+	return contextView{recordView: viewOf(r), Context: stepContext(r), Driver: driverLines(r), Graph: graphOf(stepRows(r))}
 }
 
 func (s *App) emitClaim(r mission.Record, a mission.Attempt) (mission.Claim, error) {

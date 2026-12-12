@@ -205,7 +205,7 @@ func TestTerminalOutputIsOneLinePerResult(t *testing.T) {
 	if len(lines) != len(rows) || strings.Contains(out.String(), "{") {
 		t.Fatalf("want %d readable lines:\n%s", len(rows), out.String())
 	}
-	if !strings.HasPrefix(lines[0], h+" · S01 · running · claim unknown · scout on ") || !strings.HasSuffix(lines[0], "→ mission claim "+h+" S01 --take") {
+	if !strings.HasPrefix(lines[0], h+" · S01 · Running · claim unknown · scout on ") || !strings.HasSuffix(lines[0], "→ mission claim "+h+" S01 --take") {
 		t.Fatalf("row line: %s", lines[0])
 	}
 	out.Reset()

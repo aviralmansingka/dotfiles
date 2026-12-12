@@ -1,0 +1,7 @@
+dotfiles/test-mission running at S03 — Diamond
+S01 Root [merged]
+S01 ┬→ S02 Left [passed]
+    └→ S03 Right [Running]
+S02 + S03 → S04 Join [Waiting (needs S02, S03)]
+S01 → S05 Docs [Ready]
+S06 Fix [needs_changes]

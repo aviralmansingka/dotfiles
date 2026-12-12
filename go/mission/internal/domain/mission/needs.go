@@ -41,17 +41,22 @@ func (m Mission) dependencyOrder() ([]Step, error) {
 }
 
 func Ready(m Mission, s State) map[string]bool {
+	ready, _ := DependencyState(m, s)
+	return ready
+}
+
+func DependencyState(m Mission, s State) (ready, blocked map[string]bool) {
 	order, err := m.dependencyOrder()
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	blocked := map[string]bool{}
+	blocked = map[string]bool{}
 	for _, cp := range m.Checkpoints {
 		if s.Checkpoints[cp.ID].Status != "accepted" {
 			blocked[cp.After] = true
 		}
 	}
-	ready := map[string]bool{}
+	ready = map[string]bool{}
 	for _, st := range order {
 		status := s.Steps[st.ID].Status
 		met := true
@@ -66,5 +71,5 @@ func Ready(m Mission, s State) map[string]bool {
 		}
 		blocked[st.ID] = blocked[st.ID] || !met || status != StepMerged
 	}
-	return ready
+	return ready, blocked
 }
