@@ -1,6 +1,7 @@
 package holotable
 
 import (
+	"os/exec"
 	"testing"
 	"time"
 
@@ -23,6 +24,12 @@ func (m *Model) BoardTick() {
 	}
 	m.ticking = false
 	m.Update(m.startTick()())
+}
+
+func RunTestPager(m *Model) {
+	m.pager = func(c *exec.Cmd, done tea.ExecCallback) tea.Cmd {
+		return func() tea.Msg { return done(c.Run()) }
+	}
 }
 
 var PressBoard = press

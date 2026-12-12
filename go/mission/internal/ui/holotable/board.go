@@ -63,6 +63,29 @@ type BoardStep struct {
 	Actor, Role, Harness, Model, Machine, Update string
 	// Thread is the step's thread root on the bus, 0 when it has none.
 	Thread int64
+	Detail *BoardDetail
+}
+
+type BoardDetail struct {
+	Instructions, Acceptance, Ticket string
+	Required, Advisory, Evidence     []string
+	Retries, RetryLimit              int
+	Runs                             []BoardRun
+	Checkpoints                      []BoardCheckpoint
+}
+
+type BoardRun struct {
+	ID, Harness, Model, Actor, Role, Machine string
+	Started, Ended, Outcome, Briefing        string
+	Checks                                   []BoardCheck
+}
+
+type BoardCheck struct {
+	Name, Verdict, Summary, Log string
+}
+
+type BoardCheckpoint struct {
+	ID, Question, Summary, Decision string
 }
 
 // BoardEvent is one task.* event, as board's live feed carries them.

@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -148,6 +151,7 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 	}
 	defer s.Close()
 	var src holotable.BoardSource
+	var runner holotable.Runner
 	if a.Has("demo") {
 		if err := holotable.SeedDemo(ctx, s); err != nil {
 			return emit(nil, busCLIError(err))
@@ -163,18 +167,46 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 		go demo.Run(ctx, every)
 		src = demo
 	} else {
+		runner = missionRunner{vaultPath(a)}
 		src, err = liveBoard(a, s)
 		if err != nil {
 			return emit(nil, err)
 		}
 	}
-	if err := holotable.Run(ctx, decisionBus{Store: s, Args: a}, actor, holotable.WithBoard(src)); err != nil {
+	if err := holotable.Run(ctx, decisionBus{Store: s, Args: a}, actor, holotable.WithBoard(src), holotable.WithRunner(runner)); err != nil {
 		if signalled() || errors.Is(err, tea.ErrInterrupted) || errors.Is(err, tea.ErrProgramKilled) {
 			return 1
 		}
 		return emit(nil, err)
 	}
 	return 0
+}
+
+type missionRunner struct{ vault string }
+
+func (r missionRunner) Run(ctx context.Context, actor string, args ...string) (string, error) {
+	_, profile, _ := strings.Cut(actor, "/")
+	cmd := exec.CommandContext(ctx, "mission", args...)
+	cmd.Env = append(os.Environ(), "MISSION_ACTOR="+profile, "MISSION_VAULT="+r.vault)
+	out, err := cmd.CombinedOutput()
+	var response struct {
+		Error struct{ Message string }
+		Data  struct {
+			Action, Command, Status string
+			State                   struct{ Status string }
+			Attempt                 struct{ ID, Status string }
+		}
+	}
+	if json.Unmarshal(out, &response) == nil {
+		if response.Error.Message != "" {
+			return "", errors.New(response.Error.Message)
+		}
+		d := response.Data
+		if result := strings.TrimSpace(strings.Join([]string{d.Action, d.Command, d.Status, d.State.Status, d.Attempt.Status, d.Attempt.ID}, " ")); result != "" {
+			return result, err
+		}
+	}
+	return string(out), err
 }
 
 func liveBoard(a platform.Args, s *sqlitebus.Store) (*board.Source, error) {

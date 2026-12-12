@@ -85,6 +85,17 @@ func stamp(s string) time.Time {
 	return t
 }
 
+func actorRole(actor, fallback string) string {
+	profile := actor[strings.LastIndexByte(actor, '/')+1:]
+	if role, err := mission.RoleOf(profile); profile != "" && err == nil {
+		return string(role)
+	}
+	if _, role, _, _ := ui.RoleBadge("/" + profile); role != ui.RoleUnknown && role != ui.RoleHuman {
+		return role.String()
+	}
+	return fallback
+}
+
 func (s *Source) row(ctx context.Context, r mission.Record, local mission.State, i int, current string, now time.Time) (ui.BoardStep, error) {
 	m, state := r.Mission, r.State
 	st := m.Steps[i]
@@ -109,12 +120,7 @@ func (s *Source) row(ctx context.Context, r mission.Record, local mission.State,
 		a = *run
 		row.Actor, row.Machine = a.Agent, a.Machine
 		row.Harness, row.Model = cmp.Or(a.Harness, row.Harness), cmp.Or(a.Model, row.Model)
-		profile := a.Agent[strings.LastIndexByte(a.Agent, '/')+1:]
-		if role, err := mission.RoleOf(profile); profile != "" && err == nil {
-			row.Role = string(role)
-		} else if _, role, _, _ := ui.RoleBadge("/" + profile); role != ui.RoleUnknown && role != ui.RoleHuman {
-			row.Role = role.String()
-		}
+		row.Role = actorRole(a.Agent, row.Role)
 		row.StartedAt, row.FinishedAt = stamp(a.Started), stamp(a.Ended)
 		var updated time.Time
 		if n := len(a.Progress); n > 0 {
@@ -208,11 +214,16 @@ func (s *Source) Get(ctx context.Context, id string) (ui.BoardStep, []ui.BoardEv
 	if err != nil {
 		return row, nil, err
 	}
+	row.Detail = stepDetail(r, r.Mission.Steps[i])
+	if err := s.threadDetail(ctx, row); err != nil {
+		return row, nil, err
+	}
 	events := []ui.BoardEvent{{Type: "created", At: row.CreatedAt, Needs: row.Needs, For: row.For}}
 	for _, a := range local.Attempts {
 		if a.Step != step {
 			continue
 		}
+		row.Detail.Runs = append(row.Detail.Runs, s.runDetail(r.Handle, a))
 		events = append(events, ui.BoardEvent{Type: "claimed", By: a.Agent, At: stamp(a.Started)})
 		for _, e := range a.Events {
 			events = append(events, ui.BoardEvent{Type: e.Type, At: stamp(e.At), By: cmp.Or(e.Actor, a.Agent), Note: e.Summary})

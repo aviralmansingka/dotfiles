@@ -158,9 +158,19 @@ func (m *Model) sync() {
 	setSize(&m.threadVP, tw, m.listRows())
 	if m.view.kind == entryBoard {
 		m.threadText, m.threadStarts = m.detailLines(tw), nil
+		if m.detail.loaded && len(m.threadText) > 0 && m.detail.task.Detail != nil {
+			m.detail.off = clampMove(m.detail.off, 0, len(m.threadText))
+			if m.focus == PaneThread {
+				m.threadText[m.detail.off] = m.selected(m.threadText[m.detail.off], tw, true)
+			}
+		}
 		m.threadVP.SetContentLines(m.threadText)
-		m.detail.off = max(0, min(m.detail.off, len(m.threadText)-m.threadVP.Height()))
-		m.threadVP.SetYOffset(m.detail.off)
+		if m.detail.task.Detail == nil {
+			m.detail.off = max(0, min(m.detail.off, len(m.threadText)-m.threadVP.Height()))
+			m.threadVP.SetYOffset(m.detail.off)
+		} else {
+			ensureVisible(&m.threadVP, m.detail.off, m.detail.off+1)
+		}
 	} else {
 		lines, m.threadStarts, start, end = m.threadLines(tw)
 		m.threadText = lines
@@ -173,7 +183,9 @@ func (m *Model) sync() {
 		m.threadSelAt = start - m.threadVP.YOffset()
 	}
 
-	m.filter.SetWidth(max(1, mainW-9))
+	if m.prompt == actNone {
+		m.filter.SetWidth(max(1, mainW-9))
+	}
 	m.composer.Placeholder = m.placeholder()
 
 	if m.help {
@@ -1296,7 +1308,7 @@ func firstLine(s string) string {
 // width of the widest one.
 func (m *Model) helpBody() ([]string, int) {
 	keyW, descW := 0, 0
-	bindings := m.view.bindings()
+	bindings := slices.DeleteFunc(m.view.bindings(), func(b Binding) bool { return !m.allowed(b.action) })
 	for _, b := range bindings {
 		keyW = max(keyW, lg.Width(b.Help().Key))
 		descW = max(descW, lg.Width(b.Help().Desc))

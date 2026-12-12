@@ -78,7 +78,7 @@ var demoSteps = []demoStep{
 		{at: 30 * hr, typ: "ready"},
 		{at: 29 * hr, typ: "claimed", by: trpBS, until: -28*hr - 45*mi},
 		{at: 28*hr + 50*mi, typ: "renewed", by: trpBS, until: -28*hr - 35*mi},
-		{at: 6 * hr, typ: "blocked", by: capBS, kind: "review", note: "Judge approved: ConcurrentWriters passes against two handles. Accept or revise the checkpoint."},
+		{at: 6 * hr, typ: "blocked", by: capBS, kind: "review", note: "Judge approved: ConcurrentWriters passes against two handles. The checkpoint needs acceptance."},
 	}},
 	{mission: "bus-store", step: "S03", title: "CLI verbs: whoami, actors, channels, post, reply, read", labels: area("cli"), by: capBS, history: []demoEvent{
 		{at: 50*hr - 2*mi, typ: "created", by: capBS, needs: []string{"bus-store/S01"}},

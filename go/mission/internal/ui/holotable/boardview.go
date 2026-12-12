@@ -31,6 +31,7 @@ type boardDetail struct {
 	events []BoardEvent
 	loaded bool
 	off    int
+	logs   map[int]string
 }
 
 type (
@@ -131,6 +132,23 @@ func (m *Model) readDetail() tea.Cmd {
 // updateBoard handles the Board's messages; ok reports it took msg.
 func (m *Model) updateBoard(msg tea.Msg) (tea.Cmd, bool) {
 	switch v := msg.(type) {
+	case boardResultMsg:
+		m.busy = false
+		if m.actor == v.actor {
+			m.result = v.text
+		}
+		return tea.Batch(m.loadBoard(), m.readDetail()), true
+	case pagerDoneMsg:
+		if v.err != nil {
+			m.flash = "pager: " + v.err.Error()
+		}
+		return nil, true
+	case tea.PasteMsg:
+		if m.prompt != actNone {
+			var cmd tea.Cmd
+			m.filter, cmd = m.filter.Update(v)
+			return cmd, true
+		}
 	case boardMsg:
 		if v.seq < m.boardSeqDone {
 			return nil, true // an older answer that finished late

@@ -303,6 +303,7 @@ func (m *Model) switchProfile(actor string) tea.Cmd {
 		return nil
 	}
 	m.actor = actor
+	m.command, m.result = "", ""
 	m.opened, m.listed, m.stateLoaded, m.engaged = false, false, false, false
 	m.view, m.side, m.sideCur, m.focus = view{}, nil, 0, PaneSidebar
 	m.folded, m.last, m.lastView, m.history = map[string]bool{}, "", "", nil

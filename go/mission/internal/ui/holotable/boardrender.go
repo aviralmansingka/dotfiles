@@ -386,6 +386,12 @@ func (m *Model) mainHeadLines(w int) []string {
 		title = m.closeTitle("task", inner, focused, m.cardNote())
 	}
 	sections := m.chipsLines(m.boardChips, inner)
+	if m.prompt != actNone {
+		m.filter.SetWidth(max(1, inner-lg.Width(m.filter.Prompt)-3))
+		sections = append(sections, " "+m.filter.View())
+	} else if m.command != "" {
+		sections = append(sections, " "+m.bBright().Render(m.command), " "+m.bDim().Render(m.result))
+	}
 	return m.headBox(w, title, sections, focused, note)
 }
 
@@ -395,6 +401,7 @@ func eventTime(t time.Time) string { return clock(t) }
 // detailLines renders board's task card for the right pane, then the event
 // history and the thread link.
 func (m *Model) detailLines(w int) []string {
+	m.detail.logs = nil
 	if w <= 0 {
 		return nil
 	}
@@ -470,8 +477,8 @@ func (m *Model) detailLines(w int) []string {
 
 	// The facts.
 	fact := func(k, v string) {
-		const keyW = 7
-		lines := wrapWords(v, max(1, textW-keyW))
+		keyW := max(7, len(k)+1)
+		lines := wrapWords(cmp.Or(strings.TrimSpace(ansi.Strip(v)), "—"), max(1, textW-keyW))
 		for i, line := range lines {
 			lead := strings.Repeat(" ", keyW)
 			if i == 0 {
@@ -515,6 +522,56 @@ func (m *Model) detailLines(w int) []string {
 		}
 	}
 
+	if d := t.Detail; d != nil {
+		fact("instructions", d.Instructions)
+		fact("acceptance", d.Acceptance)
+		fact("required", strings.Join(d.Required, "\n"))
+		fact("advisory", strings.Join(d.Advisory, "\n"))
+		fact("retries", fmt.Sprintf("%d of %d", d.Retries, d.RetryLimit))
+		fact("ticket", d.Ticket)
+		if len(d.Runs) == 0 {
+			fact("runs", "")
+		}
+		m.detail.logs = map[int]string{}
+		for _, run := range d.Runs {
+			blank()
+			fact("run", run.ID)
+			fact("harness", run.Harness)
+			fact("model", run.Model)
+			fact("actor", run.Actor)
+			fact("role", run.Role)
+			fact("machine", run.Machine)
+			fact("started", run.Started)
+			fact("ended", run.Ended)
+			fact("outcome", run.Outcome)
+			fact("briefing", run.Briefing)
+			if len(run.Checks) == 0 {
+				fact("verdicts", "")
+			}
+			for _, check := range run.Checks {
+				start := len(out)
+				fact("check", cmp.Or(check.Verdict, "—")+" · "+cmp.Or(check.Name, "—"))
+				fact("summary", check.Summary)
+				if check.Log != "" {
+					for i := start; i < len(out); i++ {
+						m.detail.logs[i] = check.Log
+					}
+				}
+			}
+		}
+		blank()
+		fact("evidence", strings.Join(d.Evidence, "\n"))
+		if len(d.Checkpoints) == 0 {
+			fact("checkpoint", "")
+		}
+		for _, cp := range d.Checkpoints {
+			fact("checkpoint", cp.ID)
+			fact("question", cp.Question)
+			fact("commander", cp.Summary)
+			fact("decision", cp.Decision)
+		}
+	}
+
 	// The history: every event, oldest first, in vb tail's words.
 	blank()
 	label := "history "
@@ -555,6 +612,9 @@ func (m *Model) detailLines(w int) []string {
 }
 
 func (m *Model) cardNote() string {
+	if m.focus == PaneThread && m.detail.logs[m.detail.off] != "" {
+		return "enter log"
+	}
 	if m.boardOut == m.detail.id && m.detail.id != "" {
 		return "not in this filter"
 	}

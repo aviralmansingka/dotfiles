@@ -310,6 +310,7 @@ type Model struct {
 	// its own source, so a good thread load never hides a failed channel read.
 	errs [numSources]error
 
+	boardActions
 	boardSrc      BoardSource
 	allSteps      []BoardStep
 	boardLoaded   bool
@@ -390,6 +391,7 @@ func New(ctx context.Context, s bus.Store, actor string, opts ...Option) *Model 
 		focus: PaneSidebar, folded: map[string]bool{}, mainRowLines: 3, seenSet: map[int64]bool{}, tick: tea.Tick,
 		threadInbox: map[int64]bool{}, arrivedMain: map[int64]bool{}, arrivedThread: map[int64]bool{},
 		drafts: map[string]*draft{}}
+	m.pager = tea.ExecProcess
 	m.filter = textinput.New()
 	m.filter.Prompt = "/ "
 	for _, o := range opts {
@@ -1303,6 +1305,9 @@ func (m *Model) openView(v view) tea.Cmd {
 // key applies one key press. Insert mode hands keys to the composer, and the
 // help overlay swallows keys it does not use; ctrl+c quits from anywhere.
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
+	if m.prompt != actNone {
+		return m.boardPromptKey(msg)
+	}
 	if m.mode == ModeFilter {
 		return m.filterKey(msg)
 	}
@@ -1419,7 +1424,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case actGoLink:
 		return m.goLink()
 	case actOpenActor, actReview, actRetry, actStop, actResume, actRestart:
-		return nil
+		return m.boardAction(act)
 	case actDown:
 		return m.moveBy(1)
 	case actUp:
@@ -1495,6 +1500,10 @@ func (m *Model) open() tea.Cmd {
 			return m.toggleFold(m.side[m.sideCur].path)
 		}
 		m.focus = PaneMain
+	case PaneThread:
+		if m.view.kind == entryBoard {
+			return m.openLog()
+		}
 	case PaneMain:
 		if m.view.kind == entryBoard {
 			if len(m.boardRows) == 0 {
