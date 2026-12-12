@@ -129,7 +129,10 @@ func block(r tracker.Record) string {
 	}
 	b.WriteString("\n\n## Steps\n\n")
 	for _, st := range r.Steps {
-		fmt.Fprintf(&b, "- %s **%s · %s**\n", box(st.State == "passed"), st.ID, st.Title)
+		fmt.Fprintf(&b, "- %s **%s · %s**\n", box(st.State == "passed" || st.State == "merged"), st.ID, st.Title)
+		if len(st.Needs) > 0 {
+			fmt.Fprintf(&b, "  - Needs: %s\n", strings.Join(st.Needs, ", "))
+		}
 		if st.Instructions != "" {
 			fmt.Fprintf(&b, "  - Builds: %s\n", strings.ReplaceAll(st.Instructions, "\n", "\n    "))
 		}

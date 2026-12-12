@@ -60,7 +60,7 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 			if _, e := stepIndex(r.Mission, stepID); e != nil {
 				return e
 			}
-			if ss := r.State.Steps[stepID]; ss.Status == "passed" {
+			if ss := r.State.Steps[stepID]; ss.Passed() {
 				out.Attempt, out.Status, out.Already = ss.Attempt, "succeeded", true
 				return mission.ErrNoWrite
 			}
@@ -196,7 +196,7 @@ func (s *App) prepareDirectCompletion(h, step string) error {
 	if _, e := stepIndex(r.Mission, step); e != nil {
 		return e
 	}
-	if r.State.Steps[step].Status == "passed" {
+	if r.State.Steps[step].Passed() {
 		return nil
 	}
 	if e := claimable(r); e != nil {
@@ -278,28 +278,24 @@ func requireCommitted(r mission.Record, cwd string) error {
 }
 
 func missingBefore(r mission.Record, id string) error {
-	missing := []string{}
-	for _, st := range r.Mission.Steps {
-		if st.ID == id {
-			break
-		}
-		if r.State.Steps[st.ID].Status != "passed" {
-			missing = append(missing, st.ID)
-		}
-		for _, cp := range r.Mission.Checkpoints {
-			if cp.After == st.ID && r.State.Checkpoints[cp.ID].Status != "accepted" {
-				missing = append(missing, cp.ID)
-			}
-		}
-	}
-	if len(missing) == 0 {
+	if mission.Ready(r.Mission, r.State)[id] {
 		return nil
 	}
-	next := fmt.Sprintf("mission complete %s %s --brief FILE", r.Handle, missing[0])
-	if strings.HasPrefix(missing[0], "C") {
-		next = decisionLine(r.Handle, missing[0], "accept", "")
+	i, err := stepIndex(r.Mission, id)
+	if err != nil {
+		return err
 	}
-	return mission.Problem("step_blocked", "%s waits on %s; record the earlier steps and accept their reviews first:\n  %s", id, strings.Join(missing, ", "), next)
+	for _, need := range r.Mission.Steps[i].Needs {
+		for _, cp := range r.Mission.Checkpoints {
+			if cp.After == need && r.State.Checkpoints[cp.ID].Status == "pending" {
+				return mission.Problem("step_blocked", "%s waits on %s:\n  %s", id, cp.ID, decisionLine(r.Handle, cp.ID, "accept", ""))
+			}
+		}
+		if !mission.Merged(r.Mission, r.State, need) {
+			return mission.Problem("step_blocked", "%s waits on %s:\n  mission complete %s %s --brief FILE", id, need, r.Handle, need)
+		}
+	}
+	return mission.Problem("step_blocked", "%s is not ready", id)
 }
 
 func recordArtifact(st mission.Step, note, actor string) string {

@@ -125,7 +125,7 @@ func TestMergedStepKeepsOldAttemptsAndDecisions(t *testing.T) {
 	wantCode(t, e, "step_merged")
 	r, e = s.load(h)
 	must(t, e)
-	if r.State.Steps["S02"].Status != "passed" || r.State.Checkpoints["C01"].Status != "accepted" || len(r.State.Decisions) != 1 {
+	if r.State.Steps["S02"].Status != "merged" || r.State.Checkpoints["C01"].Status != "accepted" || len(r.State.Decisions) != 1 {
 		t.Fatal("merged progress or history changed")
 	}
 	if r.State.Attempts[0].Definition.Acceptance == st.Acceptance {

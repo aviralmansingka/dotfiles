@@ -33,20 +33,23 @@ func stepArgs(a platform.Args) (handle, step string, rest []string) {
 }
 
 type stepRow struct {
-	Handle      string  `json:"handle"`
-	TicketURL   string  `json:"ticket_url,omitempty"`
-	Step        string  `json:"step"`
-	Title       string  `json:"title"`
-	State       string  `json:"state"`
-	Claim       string  `json:"claim,omitempty"`
-	ClaimSince  string  `json:"claim_since,omitempty"`
-	Run         string  `json:"run,omitempty"`
-	Holder      string  `json:"holder,omitempty"`
-	Harness     string  `json:"harness,omitempty"`
-	Machine     string  `json:"machine,omitempty"`
-	Checks      string  `json:"checks,omitempty"`
-	Review      string  `json:"review,omitempty"`
-	NextCommand *string `json:"next_command"`
+	Handle      string   `json:"handle"`
+	TicketURL   string   `json:"ticket_url,omitempty"`
+	Step        string   `json:"step"`
+	Title       string   `json:"title"`
+	State       string   `json:"state"`
+	Needs       []string `json:"needs"`
+	Status      string   `json:"status"`
+	Readiness   string   `json:"readiness"`
+	Claim       string   `json:"claim,omitempty"`
+	ClaimSince  string   `json:"claim_since,omitempty"`
+	Run         string   `json:"run,omitempty"`
+	Holder      string   `json:"holder,omitempty"`
+	Harness     string   `json:"harness,omitempty"`
+	Machine     string   `json:"machine,omitempty"`
+	Checks      string   `json:"checks,omitempty"`
+	Review      string   `json:"review,omitempty"`
+	NextCommand *string  `json:"next_command"`
 }
 
 func (s *App) board(scope, state string) ([]stepRow, error) {
@@ -63,7 +66,7 @@ func (s *App) board(scope, state string) ([]stepRow, error) {
 			continue
 		}
 		for _, row := range s.rowsOf(r) {
-			if state == "" || row.State == state || row.Claim == state {
+			if state == "" || row.State == state || row.Status == state || row.Claim == state {
 				out = append(out, row)
 			}
 		}
@@ -77,18 +80,21 @@ func (s *App) board(scope, state string) ([]stepRow, error) {
 }
 
 func (s *App) rowsOf(r mission.Record) []stepRow {
-	next, nextErr := mission.NextStep(r.Mission, r.State)
+	ready := mission.Ready(r.Mission, r.State)
 	rows := []stepRow{}
 	for _, st := range r.Mission.Steps {
 		ss := r.State.Steps[st.ID]
-		row := stepRow{Handle: r.Handle, Step: st.ID, Title: st.Title, State: ss.Status}
+		row := stepRow{Handle: r.Handle, Step: st.ID, Title: st.Title, State: ss.Status, Needs: st.Needs, Status: ss.Status, Readiness: mission.StatusWaiting}
 		if r.State.Ticket != nil {
 			row.TicketURL = r.State.Ticket.URL
 		}
-		if nextErr == nil && next.ID == st.ID && ss.Status != "running" {
-			row.State = "ready"
+		if ready[st.ID] {
+			row.Readiness = mission.StatusReady
 		}
-		if r.State.Status == closedStatus && ss.Status != "passed" {
+		if ss.Status == "pending" || ready[st.ID] {
+			row.State = row.Readiness
+		}
+		if r.State.Status == closedStatus && !ss.Passed() {
 			row.State = closedStatus
 		}
 		if a, e := mission.FindAttempt(&r.State, ss.Attempt); e == nil {

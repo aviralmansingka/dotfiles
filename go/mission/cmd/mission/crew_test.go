@@ -489,7 +489,7 @@ func TestRunFromLabels(t *testing.T) {
 	s, h := crewMission(t)
 	general(t, s, "start", h)
 	trooper := c.waitCalls(t, "claude", 1)[0]
-	waitFor(t, "S01 to pass", func() bool { return load(t, s, h).State.Steps["S01"].Status == "passed" })
+	waitFor(t, "S01 to merge", func() bool { return load(t, s, h).State.Steps["S01"].Status == "merged" })
 	r := load(t, s, h)
 	if len(r.State.Attempts) != 1 {
 		t.Fatalf("one run: %+v", r.State.Attempts)
@@ -742,7 +742,7 @@ func TestAutoSortie(t *testing.T) {
 func failSortie(t *testing.T, s *App, h string) {
 	t.Helper()
 	_, e := s.update(h, func(r *mission.Record) error {
-		r.State.Steps["S01"] = mission.StepState{Status: "passed", Attempts: 1}
+		r.State.Steps["S01"] = mission.StepState{Status: "merged", Attempts: 1}
 		r.State.Steps["S02"] = mission.StepState{Status: "failed", Attempts: 3}
 		r.State.Status, r.State.Current, r.State.ClosedAt = mission.StatusFailed, "S02", mission.Now()
 		r.State.Sorties[len(r.State.Sorties)-1].Outcome = mission.StatusFailed
@@ -764,7 +764,7 @@ func TestReopen(t *testing.T) {
 	if r.State.Status != mission.StatusRunning || r.State.Sortie != 2 || r.State.Sorties[1].How != mission.SortieReopenCurrent || r.State.Sorties[1].Branch != "mission/"+crewSlug || r.State.ClosedAt != "" {
 		t.Fatalf("reopen starts sortie 2 on the same branch: %+v", r.State)
 	}
-	if s1, s2 := r.State.Steps["S01"], r.State.Steps["S02"]; s1.Status != "passed" || s1.Attempts != 0 || s2.Status != "pending" || s2.Attempts != 0 {
+	if s1, s2 := r.State.Steps["S01"], r.State.Steps["S02"]; s1.Status != "merged" || s1.Attempts != 0 || s2.Status != "pending" || s2.Attempts != 0 {
 		t.Fatalf("reopen keeps merged steps and resets counts: %+v %+v", s1, s2)
 	}
 	checkCaptainLaunch(t, pis[1])

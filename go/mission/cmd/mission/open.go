@@ -12,13 +12,14 @@ import (
 )
 
 type openView struct {
-	Handle  string `json:"handle"`
-	Step    string `json:"step"`
-	Run     string `json:"run"`
-	Action  string `json:"action"`
-	Command string `json:"command,omitempty"`
-	Machine string `json:"machine"`
-	Window  string `json:"window,omitempty"`
+	Handle  string    `json:"handle"`
+	Step    string    `json:"step"`
+	Run     string    `json:"run"`
+	Action  string    `json:"action"`
+	Command string    `json:"command,omitempty"`
+	Machine string    `json:"machine"`
+	Window  string    `json:"window,omitempty"`
+	Steps   []stepRow `json:"steps"`
 }
 
 func (s *App) open(h, stepID, runID string, run bool) (openView, error) {
@@ -27,6 +28,7 @@ func (s *App) open(h, stepID, runID string, run bool) (openView, error) {
 	if e != nil {
 		return out, e
 	}
+	out.Steps = s.rowsOf(r)
 	a, e := runToOpen(r, stepID, runID)
 	if e != nil {
 		return out, e
@@ -175,7 +177,16 @@ func cmdOpen(a platform.Args, s *App) (any, error) {
 	if len(rest) > 0 {
 		run = rest[0]
 	}
-	return s.open(h, step, run, a.Has("go"))
+	out, err := s.open(h, step, run, a.Has("go"))
+	if problem, ok := err.(*mission.DomainError); ok && problem.Code == "not_found" && a.Has("json") && run == "" && !a.Has("go") {
+		for _, row := range out.Steps {
+			if step == "" || row.Step == step {
+				out.Action = "steps"
+				return out, nil
+			}
+		}
+	}
+	return out, err
 }
 
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./:@=+,-]+$`)

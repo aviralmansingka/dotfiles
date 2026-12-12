@@ -145,7 +145,7 @@ func TestRepairKeepsAPassedStep(t *testing.T) {
 	if len(r.State.Attempts) != 2 || r.State.Active != second.Attempt.ID {
 		t.Fatalf("repair left %d attempts, active %s", len(r.State.Attempts), r.State.Active)
 	}
-	if r.State.Steps["S01"].Status != "passed" {
-		t.Fatalf("repair demoted a passed step to %s", r.State.Steps["S01"].Status)
+	if r.State.Steps["S01"].Status != "merged" {
+		t.Fatalf("repair demoted a merged step to %s", r.State.Steps["S01"].Status)
 	}
 }

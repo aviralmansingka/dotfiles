@@ -6,10 +6,40 @@ import (
 	"testing"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
 	"mission.local/prototype/internal/adapters/ticketmd"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/tracker"
 )
+
+func TestProjectedStepNeedsAndCompletion(t *testing.T) {
+	var r mission.Record
+	if err := yaml.Unmarshal([]byte(`steps:
+  - Build
+  - {title: Lint, needs: []}
+  - {title: Sign, needs: [S01, S02]}
+  - Publish
+`), &r.Mission); err != nil {
+		t.Fatal(err)
+	}
+	mission.NormalizeMission(&r.Mission)
+	r.State.Steps = map[string]mission.StepState{
+		"S01": {Status: "merged"}, "S02": {Status: "passed"},
+		"S03": {Status: "running"}, "S04": {Status: "pending"},
+	}
+	body := ticketmd.Body(tracker.Project(r), "")
+	for _, want := range []string{
+		"- [x] **S01 · Build**\n  - Crew:",
+		"- [x] **S02 · Lint**\n  - Crew:",
+		"- [ ] **S03 · Sign**\n  - Needs: S01, S02",
+		"- [ ] **S04 · Publish**\n  - Needs: S03",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
 
 func TestRenderGolden(t *testing.T) {
 	golden := func(name, got string) {

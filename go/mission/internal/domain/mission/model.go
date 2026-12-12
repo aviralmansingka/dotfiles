@@ -24,9 +24,15 @@ type Mission struct {
 	Labels      Labels       `yaml:"labels,omitempty" json:"labels,omitempty"`
 	Body        string       `yaml:"-" json:"brief"`
 }
+
+type Needs []string
+
+func (n Needs) IsZero() bool { return n == nil }
+
 type Step struct {
 	ID    string `yaml:"id" json:"id"`
 	Title string `yaml:"title" json:"title"`
+	Needs Needs  `yaml:"needs,omitempty" json:"needs,omitzero"`
 	// Deprecated: use labels harness and model
 	Agent string `yaml:"agent" json:"agent"`
 	// Deprecated: the step briefing is the output
@@ -49,13 +55,41 @@ func (s *Step) UnmarshalYAML(n *yaml.Node) error {
 	type plain Step
 	return n.Decode((*plain)(s))
 }
-func NormalizeMission(m *Mission) {
+func (m *Mission) UnmarshalYAML(n *yaml.Node) error {
+	type plain Mission
+	if err := n.Decode((*plain)(m)); err != nil {
+		return err
+	}
+	m.defaultNeeds()
+	_, err := m.dependencyOrder()
+	return err
+}
+
+func (m Mission) stepNeeds(i int) []string {
+	if needs := m.Steps[i].Needs; needs != nil {
+		return needs
+	}
+	if i == 0 {
+		return []string{}
+	}
+	return []string{m.Steps[i-1].ID}
+}
+
+func (m Mission) defaultNeeds() {
 	for i := range m.Steps {
 		s := &m.Steps[i]
-		s.Title = strings.TrimSpace(s.Title)
 		if s.ID == "" {
 			s.ID = fmt.Sprintf("S%02d", i+1)
 		}
+		s.Needs = m.stepNeeds(i)
+	}
+}
+
+func NormalizeMission(m *Mission) {
+	m.defaultNeeds()
+	for i := range m.Steps {
+		s := &m.Steps[i]
+		s.Title = strings.TrimSpace(s.Title)
 		if s.Agent == "" {
 			s.Agent = "any"
 		}
@@ -296,22 +330,22 @@ func NextStep(m Mission, s State) (Step, error) {
 		return Step{}, Problem("busy", "%s/%s is held by run %s; see it with mission open %s/%s",
 			m.Repo, m.Slug, s.Active, m.Repo, m.Slug)
 	}
+	ready := Ready(m, s)
 	for _, step := range m.Steps {
-		ss, ok := s.Steps[step.ID]
-		if !ok {
+		if _, ok := s.Steps[step.ID]; !ok {
 			return Step{}, Problem("invalid_state", "state does not contain step %s", step.ID)
 		}
-		if ss.Status != "passed" {
-			if ss.Status != "pending" && ss.Status != "needs_changes" {
-				return Step{}, Problem("step_blocked", "%s is %s; inspect it before retrying", step.ID, ss.Status)
-			}
+		if ready[step.ID] {
 			return step, nil
 		}
-		for _, cp := range m.Checkpoints {
-			if cp.After == step.ID && s.Checkpoints[cp.ID].Status != "accepted" {
-				return Step{}, Problem("review_pending", "%s needs review %s. Decide with:\n  mission accept %s/%s %s --note \"Reviewed the evidence\"", step.ID, cp.ID, m.Repo, m.Slug, cp.ID)
-			}
+	}
+	for _, cp := range m.Checkpoints {
+		if s.Checkpoints[cp.ID].Status == "pending" {
+			return Step{}, Problem("review_pending", "%s needs review %s. Decide with:\n  mission accept %s/%s %s --note \"Reviewed the evidence\"", cp.After, cp.ID, m.Repo, m.Slug, cp.ID)
 		}
+	}
+	if id, err := nextUnmerged(m, s); err == nil {
+		return Step{}, Problem("step_blocked", "%s is %s; inspect it before retrying", id, s.Steps[id].Status)
 	}
 	return Step{}, Problem("complete", "all mission steps and checkpoints are complete")
 }

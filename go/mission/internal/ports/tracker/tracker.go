@@ -3,6 +3,7 @@ package tracker
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,7 +30,7 @@ type Record struct {
 
 type Step struct {
 	ID, Title, State, Instructions, Acceptance, Output string
-	Checks                                             []string
+	Needs, Checks                                      []string
 	Labels                                             mission.Labels
 }
 
@@ -79,7 +80,7 @@ func Project(r mission.Record) Record {
 		l := mission.Labels{"role": "trooper", "harness": "pi"}
 		maps.Copy(l, st.Labels)
 		l["evidence_count"] = strconv.Itoa(counts[st.ID])
-		out.Steps = append(out.Steps, Step{ID: st.ID, Title: st.Title, State: s.Steps[st.ID].Status, Instructions: st.Instructions, Acceptance: st.Acceptance, Output: st.Output, Checks: mission.StepChecks(st), Labels: l})
+		out.Steps = append(out.Steps, Step{ID: st.ID, Title: st.Title, State: s.Steps[st.ID].Status, Instructions: st.Instructions, Acceptance: st.Acceptance, Output: st.Output, Needs: slices.Clone(st.Needs), Checks: mission.StepChecks(st), Labels: l})
 	}
 	for _, cp := range m.Checkpoints {
 		out.Checkpoints = append(out.Checkpoints, Checkpoint{cp.ID, cp.After, cp.Question, s.Checkpoints[cp.ID].Status})

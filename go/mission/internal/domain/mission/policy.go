@@ -60,6 +60,9 @@ func Validate(m Mission) error {
 			return Problem("too_large", "step instructions and acceptance criteria are limited to 8000 characters each")
 		}
 	}
+	if _, err := m.dependencyOrder(); err != nil {
+		return err
+	}
 	cpids := map[string]bool{}
 	after := map[string]bool{}
 	for _, c := range m.Checkpoints {

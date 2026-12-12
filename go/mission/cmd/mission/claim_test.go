@@ -163,7 +163,7 @@ func TestCompleteRunsDeclaredChecksAndKeepsTheClaimOnFailure(t *testing.T) {
 			t.Fatalf("each verdict keeps its log and hash: %+v", res)
 		}
 	}
-	if r.State.Active != "" || r.State.Steps["S01"].Status != "passed" || claimState(t, s, h, c.Attempt.ID) != claimReleased {
+	if r.State.Active != "" || r.State.Steps["S01"].Status != "merged" || claimState(t, s, h, c.Attempt.ID) != claimReleased {
 		t.Fatalf("a passing complete releases the claim: %+v", r.State)
 	}
 }

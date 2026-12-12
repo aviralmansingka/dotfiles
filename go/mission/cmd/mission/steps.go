@@ -362,11 +362,17 @@ func (s *App) adoptOrphans(r *mission.Record) (int, error) {
 	}
 	sort.Slice(r.State.Attempts, func(i, j int) bool { return r.State.Attempts[i].Sequence < r.State.Attempts[j].Sequence })
 	for _, a := range r.State.Attempts {
-		if a.Status != "succeeded" || len(a.Verifications) == 0 || r.State.Steps[a.Step].Status == "passed" {
+		if a.Status != "succeeded" || len(a.Verifications) == 0 || r.State.Steps[a.Step].Passed() {
 			continue
 		}
 		if mission.AllPassed(a.Verifications[len(a.Verifications)-1], attemptDefinition(*r, a)) {
-			r.State.Steps[a.Step] = mission.StepState{Status: "passed", Attempt: a.ID, Evidence: a.Artifact}
+			status := mission.StepMerged
+			for _, cp := range r.Mission.Checkpoints {
+				if cp.After == a.Step && r.State.Checkpoints[cp.ID].Status != "accepted" {
+					status = "passed"
+				}
+			}
+			r.State.Steps[a.Step] = mission.StepState{Status: status, Attempt: a.ID, Evidence: a.Artifact}
 		}
 	}
 	owner := ""
@@ -384,7 +390,7 @@ func (s *App) adoptOrphans(r *mission.Record) (int, error) {
 	}
 	for i := range r.State.Attempts {
 		a := &r.State.Attempts[i]
-		if !mission.Active(*a) || a.ID == owner || r.State.Steps[a.Step].Status == "passed" {
+		if !mission.Active(*a) || a.ID == owner || r.State.Steps[a.Step].Passed() {
 			continue
 		}
 		a.Status = "interrupted"

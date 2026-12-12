@@ -155,7 +155,7 @@ func TestDefineWarningsAndFrozenCheckpoint(t *testing.T) {
 		}
 	}
 	_, e = s.update(h, func(r *mission.Record) error {
-		r.State.Steps["S01"] = mission.StepState{Status: "passed"}
+		r.State.Steps["S01"] = mission.StepState{Status: "merged"}
 		r.State.Checkpoints["C01"] = mission.CheckState{Status: "accepted"}
 		return nil
 	})

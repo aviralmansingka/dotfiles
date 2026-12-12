@@ -151,7 +151,7 @@ func TestTrackerSoloFlow(t *testing.T) {
 			if flags[0] == "linear" && (!slices.Contains(p.states, "Queued") || !slices.Contains(p.states, "In Review") || !slices.Contains(p.states, "Shipped")) {
 				t.Fatalf("workflow states %v", p.states)
 			}
-			rows, err := cli(t, s, "steps", h, "--state", "passed")
+			rows, err := cli(t, s, "steps", h, "--state", "merged")
 			must(t, err)
 			for _, human := range []bool{true, false} {
 				var out bytes.Buffer

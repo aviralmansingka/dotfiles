@@ -132,7 +132,17 @@ func TestMissionStates(t *testing.T) {
 		"running question waiting": func() (mission.Record, mission.Move) {
 			return started(one), mission.Move{Event: "question", Note: "Which base?"}
 		},
-		"waiting answer running":   func() (mission.Record, mission.Move) { return asking(), mv("answer") },
+		"waiting claim running": func() (mission.Record, mission.Move) {
+			m := shape(2, nil, "S01")
+			m.Steps[1].Needs = []string{}
+			return reviewing(m), mv("claim", "S02")
+		},
+		"waiting answer running": func() (mission.Record, mission.Move) { return asking(), mv("answer") },
+		"waiting accept waiting": func() (mission.Record, mission.Move) {
+			m := shape(2, nil, "S01", "S02")
+			m.Steps[1].Needs = []string{}
+			return apply(t, reviewing(m), mv("claim", "S02"), mv("complete", "S02")), mv("accept")
+		},
 		"waiting accept running":   func() (mission.Record, mission.Move) { return reviewing(gated), mv("accept") },
 		"waiting accept succeeded": func() (mission.Record, mission.Move) { return reviewing(lastGated), mv("accept") },
 		"waiting retry running":    func() (mission.Record, mission.Move) { return reviewing(gated), mv("retry", "S01") },
@@ -303,7 +313,7 @@ func TestStateInvariants(t *testing.T) {
 			}
 			if s.Status == "succeeded" {
 				for _, st := range m.Steps {
-					if s.Steps[st.ID].Status != "passed" {
+					if s.Steps[st.ID].Status != "merged" {
 						t.Fatalf("%s: succeeded with %s %s", where, st.ID, s.Steps[st.ID].Status)
 					}
 				}
@@ -416,7 +426,7 @@ func TestAttemptsAndSorties(t *testing.T) {
 
 	merged := apply(t, fresh(m), mv("start"), mv("claim", "S01"), mv("complete", "S01"), mv("cancel"))
 	current := apply(t, merged, mv("reopen"))
-	if current.State.Steps["S01"].Status != "passed" || current.State.Steps["S02"].Status != "pending" {
+	if current.State.Steps["S01"].Status != "merged" || current.State.Steps["S02"].Status != "pending" {
 		t.Fatalf("reopen current lost merged work: %+v", current.State.Steps)
 	}
 	scratch := apply(t, merged, mission.Move{Event: "reopen", Scratch: true})
@@ -525,12 +535,12 @@ func TestLegacyLedgerStates(t *testing.T) {
 			must(t, e)
 			b, e := os.ReadFile(filepath.Join(d, "state.md"))
 			must(t, e)
-			if !strings.Contains(string(b), "\nschema_version: 2\n") || !strings.Contains(string(b), "\nstatus: "+c.want+"\n") {
-				t.Fatalf("write did not save schema 2 with status %s:\n%s", c.want, b)
+			if !strings.Contains(string(b), "\nschema_version: 3\n") || !strings.Contains(string(b), "\nstatus: "+c.want+"\n") {
+				t.Fatalf("write did not save schema 3 with status %s:\n%s", c.want, b)
 			}
 			again, e := s.Read(h)
 			must(t, e)
-			if again.State.Status != c.want || again.State.Schema != 2 {
+			if again.State.Status != c.want || again.State.Schema != 3 {
 				t.Fatalf("reload is %s schema %d", again.State.Status, again.State.Schema)
 			}
 		})

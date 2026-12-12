@@ -191,7 +191,7 @@ func TestList(t *testing.T) {
 
 func TestDefineFreezesMerged(t *testing.T) {
 	t.Setenv("MISSION_ACTOR", "")
-	for _, status := range []string{"passed", "pending", "failed", "running"} {
+	for _, status := range []string{"merged", "passed", "pending", "failed", "running"} {
 		t.Run(status, func(t *testing.T) {
 			s, h := fixture(t)
 			_, e := s.update(h, func(r *mission.Record) error { r.State.Steps["S02"] = mission.StepState{Status: status}; return nil })
@@ -204,7 +204,7 @@ func TestDefineFreezesMerged(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "brief.md")
 			must(t, os.WriteFile(file, b, 0600))
 			_, e = generalCLI(t, s, "define", h, "--file", file)
-			if status == "passed" || status == "running" {
+			if status == "merged" || status == "running" {
 				if e == nil {
 					t.Fatal("edited frozen step")
 				}

@@ -27,7 +27,7 @@ func requireOpen(r mission.Record) error {
 func unfinishedSteps(r mission.Record) []string {
 	out := []string{}
 	for _, step := range r.Mission.Steps {
-		if r.State.Steps[step.ID].Status != "passed" {
+		if !mission.Merged(r.Mission, r.State, step.ID) {
 			out = append(out, step.ID)
 		}
 	}
@@ -60,7 +60,7 @@ func openWork(active string, steps []string) string {
 		parts = append(parts, "active attempt "+active)
 	}
 	if len(steps) > 0 {
-		parts = append(parts, "steps not passed: "+strings.Join(steps, ", "))
+		parts = append(parts, "steps not merged: "+strings.Join(steps, ", "))
 	}
 	return strings.Join(parts, "; ")
 }

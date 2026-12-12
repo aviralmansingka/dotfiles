@@ -237,6 +237,9 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 			if e := s.mergeStep(*r, *a); e != nil {
 				return e
 			}
+			ss := r.State.Steps[a.Step]
+			ss.Status = mission.StepMerged
+			r.State.Steps[a.Step] = ss
 		}
 		cs.Actor = actor
 		cs.Note = note
@@ -245,47 +248,17 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 		r.State.Status = mission.StatusRunning
 		if req.Decision == "revise" {
 			cs.Status = "changes_requested"
-			invalidate := false
-			for _, step := range r.Mission.Steps {
-				if step.ID == r.State.Current {
-					invalidate = true
-				}
-				if invalidate {
-					ss := r.State.Steps[step.ID]
-					ss.Status = "pending"
-					ss.Evidence = ""
-					r.State.Steps[step.ID] = ss
-					for _, c := range r.Mission.Checkpoints {
-						if c.After == step.ID && c.ID != id {
-							other := r.State.Checkpoints[c.ID]
-							other.Status = "invalidated"
-							r.State.Checkpoints[c.ID] = other
-						}
-					}
+			for _, cp := range r.Mission.Checkpoints {
+				if cp.ID == id {
+					ss := r.State.Steps[cp.After]
+					ss.Status, ss.Evidence = "pending", ""
+					r.State.Steps[cp.After] = ss
 				}
 			}
 		}
 		r.State.Decisions = append(r.State.Decisions, mission.Decision{Checkpoint: id, Decision: req.Decision, Attempt: cs.Attempt, EvidenceHash: cs.Hash, Actor: actor, Note: note, At: mission.Now()})
 		r.State.Checkpoints[id] = cs
-		if req.Decision == "accept" {
-			if ids := pendingReviewIDs(*r); len(ids) > 0 {
-				r.State.Pending, r.State.Status = ids[0], mission.StatusWaiting
-			} else if r.State.Question != "" {
-				r.State.Status = mission.StatusWaiting
-			} else if next, e := mission.NextStep(r.Mission, r.State); e == nil {
-				r.State.Current = next.ID
-			} else {
-				if de, ok := e.(*mission.DomainError); ok && de.Code == "complete" {
-					r.State.Status, r.State.ClosedAt, r.State.Current = mission.StatusSucceeded, mission.Now(), ""
-					if n := len(r.State.Sorties); n > 0 {
-						r.State.Sorties[n-1].Outcome, r.State.Sorties[n-1].Ended = mission.StatusSucceeded, r.State.ClosedAt
-					}
-				} else {
-					return e
-				}
-			}
-		}
-		return nil
+		return advance(r)
 	})
 	if e != nil {
 		return out, e

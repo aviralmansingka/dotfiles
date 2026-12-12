@@ -348,7 +348,7 @@ func TestBusOutage(t *testing.T) {
 			second := f.claim("S02")
 			f.ok(ledgerTrooper, "fail", f.handle, "S02", "--brief", f.brief, "--note", "Try again")
 			r := f.record()
-			if r.State.Status != mission.StatusRunning || r.State.Active != "" || r.State.Pending != "" || r.State.Steps["S01"].Status != "passed" || r.State.Steps["S02"].Status != "pending" || len(r.State.Attempts) != 2 || r.State.Attempts[0].Status != "succeeded" || r.State.Attempts[1].Status != "failed" {
+			if r.State.Status != mission.StatusRunning || r.State.Active != "" || r.State.Pending != "" || r.State.Steps["S01"].Status != "merged" || r.State.Steps["S02"].Status != "pending" || len(r.State.Attempts) != 2 || r.State.Attempts[0].Status != "succeeded" || r.State.Attempts[1].Status != "failed" {
 				t.Fatalf("unexpected ledger outcomes: %+v", r.State)
 			}
 			review := r.State.Checkpoints["C01"]

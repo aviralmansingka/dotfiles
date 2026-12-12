@@ -104,7 +104,7 @@ func (s App) updateProjected(handle string, pending bool, fn func(*mission.Recor
 		if s.Mirror != nil && len(events) != 0 {
 			if r.State.Ticket == nil && len(r.State.Outbox) == 0 {
 				for _, step := range r.Mission.Steps {
-					if ss := before.steps[step.ID]; ss.Status == "passed" && r.State.Steps[step.ID].Status == "passed" {
+					if ss := before.steps[step.ID]; ss.Passed() && r.State.Steps[step.ID].Passed() {
 						r.State.Outbox = append(r.State.Outbox, mission.PendingSync{ID: r.Mission.ID + "/backfill/" + step.ID, Kind: "backfill", Step: step.ID, Attempt: ss.Attempt})
 					}
 				}

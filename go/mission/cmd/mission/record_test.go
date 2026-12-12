@@ -44,7 +44,7 @@ func TestRecordStepsFromEvidenceThenAcceptCheckpoint(t *testing.T) {
 	must(t, e)
 	a, e := mission.FindAttempt(&r.State, out.Attempt)
 	must(t, e)
-	if a.Execution != recordExecution || a.PID != 0 || a.SessionID != "" || a.Agent != "owner" || r.State.Steps["S01"].Status != "passed" || r.State.Active != "" {
+	if a.Execution != recordExecution || a.PID != 0 || a.SessionID != "" || a.Agent != "owner" || r.State.Steps["S01"].Status != "merged" || r.State.Active != "" {
 		t.Fatalf("record attempt: %+v state %+v", a, r.State)
 	}
 	p, e := s.path(r.Mission.Repo, r.Mission.Slug, a.Artifact)

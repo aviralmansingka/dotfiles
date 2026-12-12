@@ -122,7 +122,7 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 		if e = requireOpen(r); e != nil {
 			return r, e
 		}
-		if r.State.Pending != "" && r.State.Checkpoints[r.State.Pending].Attempt != id {
+		if r.State.Pending != "" && r.State.Checkpoints[r.State.Pending].Attempt != id && r.State.Active != id {
 			return r, mission.Problem("review_pending", "review %s is waiting. Decide with:\n  %s", r.State.Pending, decisionLine(r.Handle, r.State.Pending, "accept", ""))
 		}
 		a, e := mission.FindAttempt(&r.State, id)
@@ -214,30 +214,49 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 			return failRun(r, a, note)
 		}
 		ss := r.State.Steps[a.Step]
-		ss.Status, ss.Attempt, ss.Evidence = "passed", a.ID, a.Artifact
-		r.State.Steps[a.Step] = ss
+		ss.Status, ss.Attempt, ss.Evidence = mission.StepMerged, a.ID, a.Artifact
 		for _, cp := range r.Mission.Checkpoints {
 			if cp.After == a.Step {
+				ss.Status = "passed"
 				r.State.Checkpoints[cp.ID] = mission.CheckState{Status: "pending", Attempt: a.ID, Evidence: a.Artifact, Hash: a.ArtifactHash}
-				r.State.Pending = cp.ID
-				r.State.Status = "waiting"
-				return nil
 			}
 		}
-		if next, e := mission.NextStep(r.Mission, r.State); e == nil {
-			r.State.Current = next.ID
-		} else {
-			if de, ok := e.(*mission.DomainError); ok && de.Code == "complete" {
-				r.State.Status, r.State.ClosedAt, r.State.Current = mission.StatusSucceeded, mission.Now(), ""
-				if n := len(r.State.Sorties); n > 0 && r.State.Sorties[n-1].Outcome == "" {
-					r.State.Sorties[n-1].Outcome, r.State.Sorties[n-1].Ended = mission.StatusSucceeded, r.State.ClosedAt
-				}
-			} else {
-				return e
+		r.State.Steps[a.Step] = ss
+		return advance(r)
+	})
+}
+
+func advance(r *mission.Record) error {
+	s := &r.State
+	s.Pending = ""
+	if ids := pendingReviewIDs(*r); len(ids) > 0 {
+		s.Pending = ids[0]
+	}
+	if s.Active != "" {
+		return nil
+	}
+	if s.Question != "" || s.Pending != "" {
+		s.Status = mission.StatusWaiting
+		for _, cp := range r.Mission.Checkpoints {
+			if cp.ID == s.Pending {
+				s.Current = cp.After
 			}
 		}
 		return nil
-	})
+	}
+	next, err := mission.NextStep(r.Mission, *s)
+	if err == nil {
+		s.Current = next.ID
+		return nil
+	}
+	if de, ok := err.(*mission.DomainError); !ok || de.Code != "complete" {
+		return err
+	}
+	s.Status, s.ClosedAt, s.Current = mission.StatusSucceeded, mission.Now(), ""
+	if n := len(s.Sorties); n > 0 && s.Sorties[n-1].Outcome == "" {
+		s.Sorties[n-1].Outcome, s.Sorties[n-1].Ended = mission.StatusSucceeded, s.ClosedAt
+	}
+	return nil
 }
 
 func failRun(r *mission.Record, a *mission.Attempt, note string) error {

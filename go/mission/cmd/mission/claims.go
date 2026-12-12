@@ -27,15 +27,19 @@ func (s *App) ready(repo string) ([]mission.Work, error) {
 		if r.State.Status == closedStatus {
 			continue
 		}
-		st, e := mission.NextStep(r.Mission, r.State)
-		if e != nil {
+		ready := mission.Ready(r.Mission, r.State)
+		if len(ready) == 0 {
 			continue
 		}
 		rr, e := s.Repo.Repo(r.Mission.Repo)
 		if e != nil {
 			return nil, e
 		}
-		out = append(out, mission.Work{Handle: r.Handle, Title: r.Mission.Title, Step: st, Goal: r.Mission.Goal, Cwd: rr.Bindings[s.Catalog.Machine()]})
+		for _, st := range r.Mission.Steps {
+			if ready[st.ID] {
+				out = append(out, mission.Work{Handle: r.Handle, Title: r.Mission.Title, Step: st, Goal: r.Mission.Goal, Cwd: rr.Bindings[s.Catalog.Machine()]})
+			}
+		}
 	}
 	return out, nil
 }
@@ -141,10 +145,14 @@ func (s *App) claim(h, stepID string, rs runSpec) (mission.Claim, error) {
 			return e
 		}
 		if stepID != "" && stepID != st.ID {
-			if _, e := stepIndex(r.Mission, stepID); e != nil {
+			i, e := stepIndex(r.Mission, stepID)
+			if e != nil {
 				return e
 			}
-			return mission.Problem("step_blocked", "%s is not ready; the next step is %s", stepID, st.ID)
+			if !mission.Ready(r.Mission, r.State)[stepID] {
+				return mission.Problem("step_blocked", "%s is not ready; the next step is %s", stepID, st.ID)
+			}
+			st = r.Mission.Steps[i]
 		}
 		if st.Agent != "any" && rs.Actor != st.Agent {
 			return mission.Problem("agent_mismatch", "%s expects agent %s", st.ID, st.Agent)
