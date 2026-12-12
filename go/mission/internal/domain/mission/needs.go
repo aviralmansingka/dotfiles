@@ -61,7 +61,7 @@ func Ready(m Mission, s State) map[string]bool {
 				break
 			}
 		}
-		if met && (status == "pending" || status == "needs_changes") {
+		if met && (status == "pending" || status == "needs_changes" && s.Claim(st.ID) == nil) {
 			ready[st.ID] = true
 		}
 		blocked[st.ID] = blocked[st.ID] || !met || status != StepMerged

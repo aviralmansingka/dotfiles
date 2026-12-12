@@ -88,7 +88,10 @@ func cliMissionPost(ctx context.Context, b bus.Store, args platform.Args, in bus
 	}
 	run := platform.Fallback(in.Labels["run"], envRun)
 	if run == "" {
-		run = r.State.Active
+		step := platform.Fallback(in.Labels["step"], os.Getenv("MISSION_STEP"))
+		if a := r.State.Claim(step); a != nil {
+			run = a.ID
+		}
 	}
 	a, err := mission.FindAttempt(&r.State, run)
 	if err != nil {

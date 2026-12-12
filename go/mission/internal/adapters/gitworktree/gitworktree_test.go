@@ -217,6 +217,60 @@ func TestWorkspaceEnsureKeepsAdoptsAndRevives(t *testing.T) {
 	wantCode(t, w.Ensure(c, cwd, branch), "worktree_in_use")
 }
 
+func TestRemoveStepOnlyRemovesTheExpectedLinkedWorktree(t *testing.T) {
+	root, step := repo(t), filepath.Join(tempDir(t), "step")
+	git(t, root, "worktree", "add", "-b", "step", step)
+	w := Workspace{}
+	wantCode(t, w.RemoveStep(root, step, "main"), "worktree_mismatch")
+	wantCode(t, w.RemoveStep(step, step, "step"), "worktree_mismatch")
+	if e := w.RemoveStep(root, step, "step"); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := os.Stat(step); !os.IsNotExist(e) || git(t, root, "branch", "--list", "step") != "" {
+		t.Fatalf("step worktree or branch remains: %v", e)
+	}
+}
+
+func TestMergeStepRebuildsAndRechecksAfterLostCAS(t *testing.T) {
+	root, step := repo(t), filepath.Join(tempDir(t), "step")
+	git(t, root, "config", "user.name", "Test")
+	git(t, root, "config", "user.email", "test@example.invalid")
+	git(t, root, "config", "commit.gpgsign", "false")
+	base := git(t, root, "rev-parse", "HEAD")
+	git(t, root, "worktree", "add", "-b", "step", step)
+	add := func(dir, name string) {
+		if e := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o600); e != nil {
+			t.Fatal(e)
+		}
+		git(t, dir, "add", name)
+		commit(t, dir, name)
+	}
+	add(step, "ours")
+	tip := git(t, step, "rev-parse", "HEAD")
+	var checked []string
+	check := func(dir string) error {
+		if git(t, dir, "branch", "--show-current") != "" || git(t, dir, "show", "-s", "--format=%P") != git(t, root, "rev-parse", "main") {
+			t.Fatal("expected a detached squash on the current tip")
+		}
+		checked = append(checked, git(t, dir, "rev-parse", "HEAD"))
+		if len(checked) == 1 {
+			add(root, "theirs")
+		} else if files := git(t, dir, "ls-files"); files != "ours\ntheirs" {
+			t.Fatalf("retried merge has %q", files)
+		}
+		return nil
+	}
+	if e := (Workspace{}).MergeStep(step, "step", "main", base, tip, "title", "body", check); e != nil {
+		t.Fatal(e)
+	}
+	if len(checked) != 2 || git(t, root, "rev-parse", "main") != checked[1] {
+		t.Fatalf("expected to publish the second checked commit: %v", checked)
+	}
+	if list := git(t, root, "worktree", "list"); strings.Count(list, "\n") != 1 {
+		t.Fatalf("temporary worktree leaked: %s", list)
+	}
+}
+
 func TestCatalogReportsTheHost(t *testing.T) {
 	host, e := os.Hostname()
 	if e != nil {

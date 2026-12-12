@@ -68,7 +68,14 @@ func (s *App) ask(h string, in askInput) (askReceipt, error) {
 	if in.Attempt != "" && envRun != "" && in.Attempt != envRun {
 		return zero, mission.Problem("run_mismatch", "ask does not match MISSION_RUN")
 	}
-	run := platform.Fallback(in.Attempt, platform.Fallback(envRun, r.State.Active))
+	run := platform.Fallback(in.Attempt, envRun)
+	if run == "" {
+		if a := r.State.Claim(platform.Fallback(in.Step, os.Getenv("MISSION_STEP"))); a != nil {
+			run = a.ID
+		} else {
+			run = r.State.Active
+		}
+	}
 	a, err := runFor(&r, run)
 	if err != nil {
 		return zero, err

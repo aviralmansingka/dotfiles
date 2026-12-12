@@ -105,16 +105,14 @@ func (s *App) nextSortie(h string) (captainView, error) {
 
 func (s *App) stop(h, note, actor string) (recordView, error) {
 	r, e := s.move(h, actor, mission.Move{Event: "stop", Note: note}, func(r *mission.Record) error {
-		if r.State.Active == "" {
-			return nil
-		}
-		a, e := mission.FindAttempt(&r.State, r.State.Active)
-		if e != nil || a.Status == mission.StatusStopped {
-			return e
-		}
 		at := mission.Now()
-		a.Status, a.Updated = mission.StatusStopped, at
-		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "run-stopped", At: at, Summary: platform.Fallback(trimNote(note), "the general stopped the mission")})
+		for i := range r.State.Attempts {
+			a := &r.State.Attempts[i]
+			if r.State.Holds(*a) && a.Status != mission.StatusStopped {
+				a.Status, a.Updated = mission.StatusStopped, at
+				a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "run-stopped", At: at, Summary: platform.Fallback(trimNote(note), "the general stopped the mission")})
+			}
+		}
 		return nil
 	})
 	return viewOf(r), e

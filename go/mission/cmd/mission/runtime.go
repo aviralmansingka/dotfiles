@@ -49,24 +49,28 @@ func (s *App) checkBinding(r mission.Record, cwd, branch string) (string, error)
 	if root != cwd || gitDir == common || branch == "" || branch == "main" || branch == "master" {
 		return "", mission.Problem("isolated_worktree_required", "attach from the root of a non-main linked worktree")
 	}
+	return common, s.checkAvailable(r.Handle, cwd, true)
+}
+
+func (s *App) checkAvailable(handle, cwd string, writer bool) error {
 	all, e := s.list()
 	if e != nil {
-		return "", e
+		return e
 	}
 	for _, other := range all {
-		if other.Handle == r.Handle {
+		if other.Handle == handle {
 			continue
 		}
 		if b := other.State.Runtime; b != nil && b.Machine == s.Catalog.Machine() && b.Cwd == cwd {
-			return "", mission.Problem("worktree_busy", "worktree belongs to mission %s", other.Handle)
+			return mission.Problem("worktree_busy", "worktree belongs to mission %s", other.Handle)
 		}
 		for _, a := range other.State.Attempts {
-			if mission.Active(a) && a.Cwd == cwd {
-				return "", mission.Problem("worktree_busy", "worktree has active attempt %s", a.ID)
+			if (writer || managedStep(other, a)) && mission.Active(a) && a.Cwd == cwd {
+				return mission.Problem("worktree_busy", "worktree has active attempt %s", a.ID)
 			}
 		}
 	}
-	return common, nil
+	return nil
 }
 
 func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
@@ -87,7 +91,7 @@ func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
 				return mission.Problem("wrong_machine", "worktree is bound on %s", b.Machine)
 			}
 			branch := b.Branch
-			if a, e := mission.FindAttempt(&r.State, r.State.Steps[r.State.Current].Attempt); e == nil && managedStep(*r, *a) && !mission.Merged(r.Mission, r.State, a.Step) {
+			if a, e := mission.FindAttempt(&r.State, r.State.Steps[r.State.Current].Attempt); e == nil && a.Cwd == b.Cwd && managedStep(*r, *a) && !mission.Merged(r.Mission, r.State, a.Step) {
 				branch = a.Branch
 			}
 			if e = s.Worktrees.Ensure(checkout, b.Cwd, branch); e != nil {
@@ -294,13 +298,18 @@ func (s *App) attach(h string, p mission.PiAttachment) (mission.Claim, error) {
 		if e := requireOpen(*r); e != nil {
 			return e
 		}
-		if r.State.Active == "" {
+		var a *mission.Attempt
+		for i := range r.State.Attempts {
+			run := &r.State.Attempts[i]
+			if r.State.Holds(*run) && (p.Run == run.ID || p.Run == "" && run.SessionID == p.SessionID) {
+				a = run
+				break
+			}
+		}
+		if a == nil {
 			return mission.ErrNoWrite
 		}
-		a, e := mission.FindAttempt(&r.State, r.State.Active)
-		if e != nil {
-			return e
-		}
+		var e error
 		if a.Execution != "pi" || a.SessionID != p.SessionID {
 			if p.Run != a.ID {
 				return mission.ErrNoWrite
@@ -310,7 +319,12 @@ func (s *App) attach(h string, p mission.PiAttachment) (mission.Claim, error) {
 				a.Branch = r.State.Runtime.Branch
 			}
 		}
-		if e = s.attachBinding(r, p, p.Cwd, a.Branch); e != nil {
+		if managedStep(*r, *a) && p.Cwd == a.Cwd {
+			if _, e = s.stepTip(*r, *a); e != nil {
+				return e
+			}
+			a.Seat = &mission.Seat{Mux: "rex", Session: p.Workspace, Block: p.Pane}
+		} else if e = s.attachBinding(r, p, p.Cwd, a.Branch); e != nil {
 			return e
 		}
 		c, e = s.emitClaim(*r, *a)

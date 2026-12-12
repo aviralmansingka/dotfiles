@@ -159,12 +159,13 @@ type Repo struct {
 	Bindings        map[string]string `yaml:"checkouts" json:"checkouts"`
 }
 type StepState struct {
-	ThreadID int64  `yaml:"thread_id,omitempty" json:"thread_id,omitempty"`
-	Status   string `yaml:"status" json:"status"`
-	Attempt  string `yaml:"last_attempt,omitempty" json:"last_attempt,omitempty"`
-	Evidence string `yaml:"evidence,omitempty" json:"evidence,omitempty"`
-	Attempts int    `yaml:"attempts,omitempty" json:"attempts,omitempty"`
-	Base     string `yaml:"base_commit,omitempty" json:"base_commit,omitempty"`
+	MergeError string `yaml:"merge_error,omitempty" json:"merge_error,omitempty"`
+	ThreadID   int64  `yaml:"thread_id,omitempty" json:"thread_id,omitempty"`
+	Status     string `yaml:"status" json:"status"`
+	Attempt    string `yaml:"last_attempt,omitempty" json:"last_attempt,omitempty"`
+	Evidence   string `yaml:"evidence,omitempty" json:"evidence,omitempty"`
+	Attempts   int    `yaml:"attempts,omitempty" json:"attempts,omitempty"`
+	Base       string `yaml:"base_commit,omitempty" json:"base_commit,omitempty"`
 }
 type CheckState struct {
 	Status   string `yaml:"status" json:"status"`
@@ -221,6 +222,7 @@ type Attempt struct {
 	Seat          *Seat          `yaml:"seat,omitempty" json:"seat,omitempty"`
 	Cwd           string         `yaml:"cwd" json:"cwd"`
 	Branch        string         `yaml:"branch,omitempty" json:"branch,omitempty"`
+	Base          string         `yaml:"base_commit,omitempty" json:"base_commit,omitempty"`
 	PID           int            `yaml:"pid,omitempty" json:"pid,omitempty"`
 	ProcessExited bool           `yaml:"process_exited,omitempty" json:"process_exited,omitempty"`
 	SpecHash      string         `yaml:"spec_hash" json:"spec_hash"`
@@ -325,11 +327,24 @@ func StateFor(m Mission, hash string) State {
 	}
 	return s
 }
-func NextStep(m Mission, s State) (Step, error) {
-	if s.Active != "" {
-		return Step{}, Problem("busy", "%s/%s is held by run %s; see it with mission open %s/%s",
-			m.Repo, m.Slug, s.Active, m.Repo, m.Slug)
+func (s State) Holds(a Attempt) bool {
+	return Active(a) && s.Steps[a.Step].Attempt == a.ID
+}
+
+func (s State) Claim(step string) *Attempt {
+	id := s.Steps[step].Attempt
+	if step == "" {
+		id = s.Active
 	}
+	if id != "" {
+		if a, err := FindAttempt(&s, id); err == nil && s.Holds(*a) {
+			return a
+		}
+	}
+	return nil
+}
+
+func NextStep(m Mission, s State) (Step, error) {
 	ready := Ready(m, s)
 	for _, step := range m.Steps {
 		if _, ok := s.Steps[step.ID]; !ok {

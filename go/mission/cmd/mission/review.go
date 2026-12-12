@@ -162,6 +162,7 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 	if req.Decision != "accept" && req.Decision != "revise" {
 		return out, mission.Problem("invalid_decision", "decision must be accept or revise")
 	}
+	var refusal error
 	rec, e := s.update(req.Handle, func(r *mission.Record) error {
 		id, e := reviewTarget(*r, req.ID, req.Decision)
 		if e != nil {
@@ -235,6 +236,12 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 				return mission.Problem("evidence_changed", "checked input or verification evidence changed since this result; run checks again before:\n  mission accept %s %s --note \"Reviewed the new evidence\"", r.Handle, id)
 			}
 			if e := s.mergeStep(*r, *a); e != nil {
+				if mergeRefused(r, a, e) {
+					refusal = e
+					r.State.Checkpoints[id] = mission.CheckState{Status: "changes_requested"}
+					r.State.Status = mission.StatusRunning
+					return advance(r)
+				}
 				return e
 			}
 			ss := r.State.Steps[a.Step]
@@ -264,7 +271,7 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 		return out, e
 	}
 	out.Record = rec
-	return out, nil
+	return out, refusal
 }
 
 func decidedAlready(r mission.Record, id, decision, actor, note string) bool {

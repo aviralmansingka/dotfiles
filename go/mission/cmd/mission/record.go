@@ -66,7 +66,7 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 			}
 		}
 		var a *mission.Attempt
-		if req.Run != "" || r.State.Active != "" {
+		if req.Run != "" || r.State.Claim(stepID) != nil {
 			held, e := heldRun(r, stepID, req.Run)
 			if e != nil {
 				return e
@@ -121,8 +121,10 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 			if e != nil {
 				return e
 			}
-			if e := requireCommitted(*r, dir); e != nil {
-				return e
+			if r.State.Runtime == nil {
+				if e := requireCommitted(*r, dir); e != nil {
+					return e
+				}
 			}
 			if a, e = s.startAttempt(r, st, mission.Attempt{Agent: actor, Execution: recordExecution, Cwd: dir}); e != nil {
 				return e

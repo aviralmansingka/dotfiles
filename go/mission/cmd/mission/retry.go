@@ -23,14 +23,12 @@ func (s *App) retryStep(h, step, actor, note string) (mission.Claim, error) {
 		if mission.Merged(r.Mission, r.State, step) {
 			return mission.Problem("step_merged", "%s is merged and cannot be retried", step)
 		}
-		if a := listedAttempt(*r); a != nil {
+		if a := r.State.Claim(step); a != nil {
 			v, e := s.claimOf(*a)
 			if e != nil {
 				s.ledgerBusLog(*r, a.ID, e)
 			}
 			switch {
-			case a.Step != step:
-				return mission.Problem("busy", "%s", holderLine(h, *a, v))
 			case v.State == claimLive:
 				return mission.Problem("claim_held", "%s", holderLine(h, *a, v))
 			case v.State != claimStale:
@@ -47,7 +45,7 @@ func (s *App) retryStep(h, step, actor, note string) (mission.Claim, error) {
 			return e
 		}
 		old, e := mission.FindAttempt(&r.State, ss.Attempt)
-		if e != nil || old.Sortie != r.State.Sortie || old.Status != "failed" && old.Status != "succeeded" && r.State.Active != old.ID {
+		if e != nil || old.Sortie != r.State.Sortie || old.Status != "failed" && old.Status != "succeeded" && !r.State.Holds(*old) {
 			return mission.Problem("not_retryable", "%s needs a stale claim, failed attempt, or unmerged completed attempt to retry", step)
 		}
 		next, e := mission.Transition(*r, mission.Move{Event: "retry", Step: step}, actor)
@@ -91,7 +89,7 @@ func (s *App) retryStep(h, step, actor, note string) (mission.Claim, error) {
 			}
 		}
 		r.State = next
-		if r.State.Active == old.ID {
+		if r.State.Holds(*old) {
 			s.endRun(r, old, takenOver, "Retried by "+actor+": "+note)
 		}
 		a, e := s.startAttempt(r, st, mission.Attempt{Agent: req.Agent, Harness: req.Harness, Cwd: old.Cwd, RetryNote: note})

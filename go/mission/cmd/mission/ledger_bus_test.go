@@ -23,15 +23,16 @@ const ledgerSlug = "ledger-events"
 const ledgerCaptain = "captain-" + ledgerSlug
 const ledgerTrooper = "trooper-" + ledgerSlug + "-1"
 
-const ledgerHarness = `
 func init() {
+	if os.Getenv(cliMode) != "1" || os.Getenv("MISSION_STUB_LOG") == "" {
+		return
+	}
 	harnesses = append(harnesses, harness{
 		Name: "ledger-stub", Binary: "mission-stub",
 		Interactive: []string{"mission-stub", "{brief_file}"},
-		Headless: []string{"mission-stub", "{brief_file}"},
+		Headless:    []string{"mission-stub", "{brief_file}"},
 	})
 }
-`
 
 const ledgerStub = `#!/bin/sh
 set -eu
@@ -60,7 +61,7 @@ type ledgerEnvelope struct {
 	} `json:"error"`
 }
 
-func newLedgerCLI(t *testing.T, steps int, gated bool, checks ...string) *ledgerCLI {
+func ledgerSandbox(t *testing.T) *ledgerCLI {
 	t.Helper()
 	dir := t.TempDir()
 	f := &ledgerCLI{t: t, bin: filepath.Join(dir, "bin"), vault: filepath.Join(dir, "vault"), root: filepath.Join(dir, "repo"), logs: filepath.Join(dir, "logs"), handle: "dotfiles/" + ledgerSlug, brief: filepath.Join(dir, "result.md")}
@@ -73,33 +74,22 @@ func newLedgerCLI(t *testing.T, steps int, gated bool, checks ...string) *ledger
 		}
 	}
 	f.env = append(f.env, "HOME="+dir, "USER=ledger-test", "SHELL=/bin/sh", "PATH="+f.bin+":"+os.Getenv("PATH"), "MISSION_VAULT="+f.vault, "MISSION_BUS="+filepath.Join(dir, "bus.db"), "MISSION_STUB_LOG="+f.logs, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
-	cwd, e := os.Getwd()
+	exe, e := os.Executable()
 	must(t, e)
-	source, e := os.ReadFile(filepath.Join(cwd, "harness.go"))
-	must(t, e)
-	overlaySource := filepath.Join(dir, "harness.go")
-	must(t, os.WriteFile(overlaySource, append(source, []byte(ledgerHarness)...), 0o600))
-	overlay, e := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(cwd, "harness.go"): overlaySource}})
-	must(t, e)
-	overlayPath := filepath.Join(dir, "overlay.json")
-	must(t, os.WriteFile(overlayPath, overlay, 0o600))
-	buildCtx, cancelBuild := context.WithTimeout(context.Background(), time.Minute)
-	defer cancelBuild()
-	build := exec.CommandContext(buildCtx, "go", "build", "-overlay", overlayPath, "-o", filepath.Join(f.bin, "mission"), ".")
-	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(entry, "MISSION_") {
-			build.Env = append(build.Env, entry)
-		}
-	}
-	if out, e := build.CombinedOutput(); e != nil {
-		t.Fatalf("build mission: %v\n%s", e, out)
-	}
+	must(t, os.Symlink(exe, filepath.Join(f.bin, "mission")))
+	f.env = append(f.env, cliMode+"=1")
 	for _, name := range []string{"mission-stub", "pi"} {
 		must(t, os.WriteFile(filepath.Join(f.bin, name), []byte(ledgerStub), 0o755))
 	}
 	for _, name := range []string{"rex", "tmux", "nvim", "claude", "codex", "agy"} {
 		must(t, os.WriteFile(filepath.Join(f.bin, name), []byte("#!/bin/sh\nexit 99\n"), 0o755))
 	}
+	return f
+}
+
+func newLedgerCLI(t *testing.T, steps int, gated bool, checks ...string) *ledgerCLI {
+	t.Helper()
+	f := ledgerSandbox(t)
 	must(t, os.WriteFile(f.brief, []byte(failureBrief), 0o600))
 	f.ok("general", "repo", "add", "dotfiles", "--checkout", f.root)
 	m := mission.Mission{Title: "Ledger events", Goal: "Project ledger changes without changing their result", Kind: "research", Labels: mission.Labels{"attempts": "3", "sorties": "1"}}
@@ -111,7 +101,7 @@ func newLedgerCLI(t *testing.T, steps int, gated bool, checks ...string) *ledger
 	}
 	definition, e := platform.Markdown(m, "")
 	must(t, e)
-	file := filepath.Join(dir, "definition.md")
+	file := filepath.Join(filepath.Dir(f.bin), "definition.md")
 	must(t, os.WriteFile(file, definition, 0o600))
 	f.ok("general", "define", f.handle, "--file", file)
 	f.ok("general", "start", f.handle)

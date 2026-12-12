@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
@@ -21,39 +22,42 @@ func (s *App) prepareStepBranch(r *mission.Record, a *mission.Attempt, step stri
 	if r.Mission.Kind != "implementation" || b == nil {
 		return nil
 	}
-	if b.Machine != s.Catalog.Machine() || a.Cwd != b.Cwd {
-		return mission.Problem("worktree_mismatch", "step work must use the mission worktree %s on %s", b.Cwd, b.Machine)
-	}
-	actual, e := s.Catalog.Branch(a.Cwd)
-	if e != nil {
-		return e
-	}
 	ss := r.State.Steps[step]
-	want := stepBranch(*r, step)
+	branch := stepBranch(*r, step)
+	cwd := b.Cwd + "-" + step
+	if suffix := strings.TrimPrefix(b.Branch, mission.MissionBranch(r.Mission.Slug)); strings.HasPrefix(suffix, "-sortie-") {
+		cwd = b.Cwd + suffix + "-" + step
+	}
+	if ss.Base != "" {
+		if old, err := mission.FindAttempt(&r.State, ss.Attempt); err == nil {
+			cwd = old.Cwd
+		}
+	}
+	if b.Machine != s.Catalog.Machine() || a.Cwd != b.Cwd && a.Cwd != cwd {
+		return mission.Problem("worktree_mismatch", "expected a worktree for %s on %s", branch, b.Machine)
+	}
 	if ss.Base == "" {
-		if actual != b.Branch {
-			return mission.Problem("worktree_mismatch", "expected mission branch %s before cutting %s; found %s", b.Branch, want, actual)
+		base, err := s.Catalog.Ref(b.Cwd, b.Branch)
+		if err != nil {
+			return err
 		}
-		base, e := s.Catalog.Ref(a.Cwd, b.Branch)
-		if e != nil {
-			return e
-		}
-		if e = s.Worktrees.Cut(a.Cwd, want, base); e != nil {
-			return e
+		if err = s.Worktrees.AddStep(b.Cwd, cwd, branch, base); err != nil {
+			return err
 		}
 		ss.Base = base
 		r.State.Steps[step] = ss
-	} else if actual != want {
-		return mission.Problem("worktree_mismatch", "expected step branch %s; found %s", want, actual)
+	} else if err := s.Worktrees.Ensure(b.Cwd, cwd, branch); err != nil {
+		return err
 	}
-	a.Branch = want
-	return nil
+	a.Cwd, a.Branch = cwd, branch
+	_, err := s.stepTip(*r, *a)
+	return err
 }
 
 func (s *App) stepTip(r mission.Record, a mission.Attempt) (string, error) {
 	b := r.State.Runtime
-	if b.Machine != s.Catalog.Machine() || a.Cwd != b.Cwd {
-		return "", mission.Problem("worktree_mismatch", "step work must use the mission worktree %s on %s", b.Cwd, b.Machine)
+	if b.Machine != s.Catalog.Machine() {
+		return "", mission.Problem("worktree_mismatch", "step work must use the worktree on %s", b.Machine)
 	}
 	common, e := s.Catalog.Common(a.Cwd)
 	if e != nil || common != b.Common {
@@ -63,6 +67,40 @@ func (s *App) stepTip(r mission.Record, a mission.Attempt) (string, error) {
 		return "", mission.Problem("worktree_mismatch", "expected step branch %s in %s", a.Branch, a.Cwd)
 	}
 	return s.Catalog.Ref(a.Cwd, a.Branch)
+}
+
+func (s *App) mergedChecks(r mission.Record, step, cwd string) error {
+	seen := map[string]bool{}
+	for _, st := range r.Mission.Steps {
+		if st.ID != step && !mission.Merged(r.Mission, r.State, st.ID) {
+			continue
+		}
+		a, err := mission.FindAttempt(&r.State, r.State.Steps[st.ID].Attempt)
+		if err != nil {
+			return err
+		}
+		candidate := *a
+		candidate.Cwd, candidate.Branch = cwd, ""
+		st = attemptDefinition(r, *a)
+		var run mission.Verification
+		for _, check := range mission.StepChecks(st) {
+			name, _ := mission.Advisory(check)
+			if _, _, pure := mission.PureCheck(name, mission.Snapshot{}); !pure {
+				if seen[check] {
+					continue
+				}
+				seen[check] = true
+			}
+			run.Results = append(run.Results, mission.CheckResult{Check: check, Verdict: "not_run"})
+		}
+		s.executeChecks(st, cwd, s.subject(r, candidate, st), &run)
+		for _, result := range run.Results {
+			if _, advisory := mission.Advisory(result.Check); !advisory && mission.Blocks(result.Verdict) {
+				return mission.Problem("merged_checks_failed", "%s merged check %s: %s", st.ID, result.Check, result.Summary)
+			}
+		}
+	}
+	return nil
 }
 
 func (s *App) mergeStep(r mission.Record, a mission.Attempt) error {
@@ -92,26 +130,45 @@ func (s *App) mergeStep(r mission.Record, a mission.Attempt) error {
 	if extra := brief.sections["additional evidence"]; extra != "" {
 		message += "\n" + extra
 	}
-	return s.Worktrees.SquashStep(a.Cwd, a.Branch, r.State.Runtime.Branch, r.State.Steps[a.Step].Base, tip, attemptDefinition(r, a).Title, strings.TrimSpace(message))
+	return s.Worktrees.MergeStep(a.Cwd, a.Branch, r.State.Runtime.Branch, r.State.Steps[a.Step].Base, tip, attemptDefinition(r, a).Title, strings.TrimSpace(message), func(cwd string) error {
+		root, err := filepath.EvalSymlinks(cwd)
+		if err != nil {
+			return err
+		}
+		return s.mergedChecks(r, a.Step, root)
+	})
+}
+
+func mergeRefused(r *mission.Record, a *mission.Attempt, err error) bool {
+	p, ok := err.(*mission.DomainError)
+	if !ok || p.Code != "merge_conflict" && p.Code != "merged_checks_failed" {
+		return false
+	}
+	ss := r.State.Steps[a.Step]
+	ss.Status, ss.MergeError = "needs_changes", p.Message
+	r.State.Steps[a.Step] = ss
+	a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "merge-refused", At: mission.Now(), Summary: p.Message})
+	return true
 }
 
 func (s *App) abandonStep(r mission.Record) error {
-	if r.State.Runtime == nil || r.State.Current == "" {
-		return nil
+	for id, ss := range r.State.Steps {
+		if ss.Base == "" || mission.Merged(r.Mission, r.State, id) {
+			continue
+		}
+		a, e := mission.FindAttempt(&r.State, ss.Attempt)
+		if e != nil || !managedStep(r, *a) {
+			continue
+		}
+		if _, e = s.stepTip(r, *a); e != nil {
+			return e
+		}
+		if e = s.Worktrees.ResetStep(a.Cwd, a.Branch, ss.Base); e != nil {
+			return e
+		}
+		if e = s.Worktrees.RemoveStep(r.State.Runtime.Cwd, a.Cwd, a.Branch); e != nil {
+			return e
+		}
 	}
-	ss := r.State.Steps[r.State.Current]
-	a, e := mission.FindAttempt(&r.State, ss.Attempt)
-	if e != nil || !managedStep(r, *a) || mission.Merged(r.Mission, r.State, a.Step) {
-		return nil
-	}
-	if _, e = s.stepTip(r, *a); e != nil {
-		return e
-	}
-	if e = s.Worktrees.ResetStep(a.Cwd, a.Branch, ss.Base); e != nil {
-		return e
-	}
-	if e = s.Worktrees.Switch(a.Cwd, r.State.Runtime.Branch); e != nil {
-		return e
-	}
-	return s.Worktrees.DeleteBranch(a.Cwd, a.Branch)
+	return nil
 }

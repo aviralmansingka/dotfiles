@@ -93,6 +93,8 @@ func BusOption(verb, key string) (value, isSwitch bool) {
 	switch verb {
 	case "repo":
 		return key == "tracker" || key == "github-repo" || key == "linear-team" || key == "linear-state", false
+	case "claim":
+		return key == "timeout", key == "ready" || key == "wait"
 	case "complete", "fail":
 		return key == "brief", false
 	case "reopen":

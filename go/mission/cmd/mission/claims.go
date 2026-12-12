@@ -47,7 +47,7 @@ func (s *App) ready(repo string) ([]mission.Work, error) {
 type runSpec struct {
 	Actor, Harness, Model, SessionID, SessionFile, Cwd string
 	Seat                                               *mission.Seat
-	Take                                               bool
+	Take, Ready                                        bool
 	Pi                                                 *mission.PiAttachment
 }
 
@@ -108,6 +108,9 @@ func (s *App) claim(h, stepID string, rs runSpec) (mission.Claim, error) {
 		}
 	}
 	_, e := s.update(h, func(r *mission.Record) error {
+		if rs.Ready && r.State.Status == mission.StatusSucceeded {
+			return mission.Problem("complete", "all mission steps and checkpoints are complete")
+		}
 		if e := requireOpen(*r); e != nil {
 			return e
 		}
@@ -115,18 +118,13 @@ func (s *App) claim(h, stepID string, rs runSpec) (mission.Claim, error) {
 			return e
 		}
 		previous := -1
-		if r.State.Active != "" {
-			a, e := mission.FindAttempt(&r.State, r.State.Active)
-			if e != nil {
-				return e
-			}
+		if a := r.State.Claim(stepID); a != nil && !rs.Ready {
+			stepID = a.Step
 			v, e := s.claimOf(*a)
 			if e != nil {
 				s.ledgerBusLog(*r, a.ID, e)
 			}
 			switch {
-			case stepID != "" && stepID != a.Step:
-				return mission.Problem("busy", "%s", holderLine(r.Handle, *a, v))
 			case v.State == claimLive:
 				return mission.Problem("claim_held", "%s", holderLine(r.Handle, *a, v))
 			case v.State == claimUnknown && !rs.Take:
@@ -176,56 +174,22 @@ func (s *App) claim(h, stepID string, rs runSpec) (mission.Claim, error) {
 		if r.State.Runtime != nil && r.State.Runtime.Machine != s.Catalog.Machine() {
 			return mission.Problem("wrong_machine", "mission worktree is bound on %s", r.State.Runtime.Machine)
 		}
-		all, e := s.list()
-		if e != nil {
-			return e
-		}
-		for _, other := range all {
-			if other.Handle != h && other.State.Runtime != nil && other.State.Runtime.Machine == s.Catalog.Machine() && other.State.Runtime.Cwd == cwd {
-				return mission.Problem("worktree_busy", "worktree belongs to mission %s", other.Handle)
-			}
-		}
-		if r.State.Runtime != nil && r.State.Runtime.Cwd != cwd {
-			return mission.Problem("worktree_mismatch", "mission is bound to %s", r.State.Runtime.Cwd)
-		}
 		if r.Mission.Kind == "implementation" || rs.Pi != nil {
-			binding := repo.Bindings[s.Catalog.Machine()]
-			a, e := s.Catalog.Common(binding)
+			cwd, _, e = s.Catalog.Checkout(cwd)
 			if e != nil {
 				return e
-			}
-			b, e := s.Catalog.Common(cwd)
-			if e != nil || a != b {
-				return mission.Problem("wrong_repository", "writer cwd must belong to the registered repository")
 			}
 			branch, e = s.Catalog.Branch(cwd)
 			if e != nil {
 				return e
 			}
-			if branch == "" || branch == "main" || branch == "master" {
-				return mission.Problem("isolated_worktree_required", "writer missions require an existing non-main worktree")
-			}
-			root, gitDir, e := s.Catalog.Checkout(cwd)
-			if e != nil {
+			if _, e = s.checkBinding(*r, cwd, branch); e != nil {
 				return e
 			}
-			if gitDir == b {
-				return mission.Problem("isolated_worktree_required", "use a linked worktree; the primary checkout is reserved")
-			}
-			cwd = root
-			for _, other := range all {
-				if other.Handle == h {
-					continue
-				}
-				if other.State.Runtime != nil && other.State.Runtime.Cwd == cwd {
-					return mission.Problem("worktree_busy", "worktree belongs to mission %s", other.Handle)
-				}
-				for _, aa := range other.State.Attempts {
-					if mission.Active(aa) && aa.Cwd == cwd {
-						return mission.Problem("worktree_busy", "worktree already held by run %s", aa.ID)
-					}
-				}
-			}
+		} else if b := r.State.Runtime; b != nil && b.Cwd != cwd {
+			return mission.Problem("worktree_mismatch", "mission is bound to %s", b.Cwd)
+		} else if e = s.checkAvailable(h, cwd, false); e != nil {
+			return e
 		}
 		if rs.Model == st.Labels["model"] {
 			rs.Model = ""
@@ -273,6 +237,12 @@ func (s *App) endRun(r *mission.Record, a *mission.Attempt, status, note string)
 	a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "run-" + strings.ReplaceAll(status, "_", "-"), At: at, Summary: note})
 	if r.State.Active == a.ID {
 		r.State.Active = ""
+		for i := len(r.State.Attempts) - 1; i >= 0; i-- {
+			if other := r.State.Attempts[i]; r.State.Holds(other) {
+				r.State.Active, r.State.Current = other.ID, other.Step
+				return
+			}
+		}
 		if r.State.Sortie == 0 {
 			r.State.Status = mission.StatusReady
 		}
@@ -281,7 +251,10 @@ func (s *App) endRun(r *mission.Record, a *mission.Attempt, status, note string)
 
 func returnStep(r *mission.Record, a *mission.Attempt) {
 	ss := r.State.Steps[a.Step]
-	ss.Status, ss.Attempt = "pending", a.ID
+	if ss.Status != "needs_changes" {
+		ss.Status = "pending"
+	}
+	ss.Attempt = a.ID
 	r.State.Steps[a.Step] = ss
 }
 
@@ -303,7 +276,7 @@ func runFor(r *mission.Record, run string) (*mission.Attempt, error) {
 	if e != nil {
 		return nil, e
 	}
-	if r.State.Active == a.ID && mission.Active(*a) {
+	if r.State.Holds(*a) {
 		return a, nil
 	}
 	if a.TakenOverBy != "" {
@@ -320,14 +293,18 @@ func heldRun(r *mission.Record, stepID, run string) (*mission.Attempt, error) {
 		}
 		return a, e
 	}
-	if r.State.Active == "" {
+	a := r.State.Claim(stepID)
+	if a == nil {
 		return nil, mission.Problem("not_claimed", "%s has no claim to end", platform.Fallback(stepID, r.Handle))
 	}
-	a, e := mission.FindAttempt(&r.State, r.State.Active)
-	if e == nil && stepID != "" && a.Step != stepID {
-		return a, mission.Problem("not_claimed", "%s has no claim; run %s holds %s", stepID, a.ID, a.Step)
+	if stepID == "" {
+		for _, other := range r.State.Attempts {
+			if other.ID != a.ID && r.State.Holds(other) {
+				return nil, mission.Problem("usage", "name the step or run; %s has multiple claims", r.Handle)
+			}
+		}
 	}
-	return a, e
+	return a, nil
 }
 
 func (s *App) beat(h, run string) error {
@@ -416,6 +393,7 @@ func (s *App) startAttempt(r *mission.Record, st mission.Step, a mission.Attempt
 		return nil, e
 	}
 	ss = r.State.Steps[st.ID]
+	a.Base = ss.Base
 	a.Definition = &st
 	a.Brief = assignedBrief(r.Mission, st)
 	if a.RetryNote != "" {

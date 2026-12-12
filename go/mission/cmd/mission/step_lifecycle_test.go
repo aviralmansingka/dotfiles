@@ -104,8 +104,8 @@ func TestStepBranchFromMissionTip(t *testing.T) {
 			wantCode(t, e, "step_blocked")
 			assertNoBranch(t, rt.Cwd, b+"-S02")
 			a := stepClaim(t, s, h, "S01")
-			if a.Branch != b+"-S01" || a.Cwd != rt.Cwd || gitFixture(t, a.Cwd, "branch", "--show-current") != a.Branch {
-				t.Fatalf("expected %s in the same worktree, got %+v", b+"-S01", a)
+			if a.Branch != b+"-S01" || a.Cwd == rt.Cwd || gitFixture(t, a.Cwd, "branch", "--show-current") != a.Branch {
+				t.Fatalf("expected %s in a separate worktree, got %+v", b+"-S01", a)
 			}
 			if got := gitFixture(t, rt.Cwd, "rev-parse", a.Branch); got != tip || load(t, s, h).State.Steps["S01"].Base != tip || gitFixture(t, a.Cwd, "show", "HEAD:tip.txt") != "mission tip" {
 				t.Fatalf("step head and recorded base must match mission tip %s, got %s", tip, got)
@@ -144,10 +144,9 @@ func TestCompleteSquashMerges(t *testing.T) {
 			t.Errorf("squash body misses %q:\n%s", line, body)
 		}
 	}
-	assertNoBranch(t, cwd, b+"-S01")
 	got := load(t, s, h)
-	if gitFixture(t, cwd, "branch", "--show-current") != b || got.State.Status != mission.StatusSucceeded || got.State.Sorties[0].Outcome != mission.StatusSucceeded {
-		t.Fatalf("last merge must return to mission branch and finish the sortie: %+v", got.State)
+	if gitFixture(t, cwd, "branch", "--show-current") != a.Branch || gitFixture(t, got.State.Runtime.Cwd, "branch", "--show-current") != b || got.State.Status != mission.StatusSucceeded || got.State.Sorties[0].Outcome != mission.StatusSucceeded {
+		t.Fatalf("last merge must preserve both checkouts and finish the sortie: %+v", got.State)
 	}
 	if contents := fileText(t, stepFile(t, s, h, a.Artifact)); !strings.Contains(contents, "## Checks\n") {
 		t.Errorf("stored briefing missing generated checks:\n%s", contents)
@@ -211,10 +210,12 @@ func TestMergeWaitsForCheckpoint(t *testing.T) {
 				}
 				gitFixture(t, a.Cwd, "reset", "--hard", tip)
 				general(t, s, "accept", h, "C01", "--note", "reviewed")
-				if gitFixture(t, a.Cwd, "rev-list", "--count", base+".."+b) != "1" || gitFixture(t, a.Cwd, "show", b+":checkpoint.txt") != "work under review" || fileText(t, marker) != "once\n" {
-					t.Fatal("accept must merge the checked change without running checks again")
+				if gitFixture(t, a.Cwd, "rev-list", "--count", base+".."+b) != "1" || gitFixture(t, a.Cwd, "show", b+":checkpoint.txt") != "work under review" || fileText(t, marker) != "once\nonce\n" {
+					t.Fatal("accept must check the merged commit before advancing the branch")
 				}
-				assertNoBranch(t, a.Cwd, b+"-S01")
+				if gitFixture(t, a.Cwd, "rev-parse", "HEAD") != tip {
+					t.Fatal("accept changed the step checkout")
+				}
 				next := stepClaim(t, s, h, "S02")
 				if next.Branch != b+"-S02" || load(t, s, h).State.Steps["S02"].Base != gitFixture(t, a.Cwd, "rev-parse", b) {
 					t.Fatal("next step must start from the accepted commit")

@@ -86,10 +86,11 @@ func contextOf(r mission.Record) contextView {
 }
 
 func (s *App) emitClaim(r mission.Record, a mission.Attempt) (mission.Claim, error) {
-	listed := listedAttempt(r)
+	listed := r.State.Claim(a.Step)
 	if listed == nil || listed.ID != a.ID {
 		return mission.Claim{}, mission.Problem("stale_attempt", "attempt %s is not the attempt the ledger lists", a.ID)
 	}
+	r.State.Active, r.State.Current = a.ID, a.Step
 	d, e := s.Repo.Dir(r.Handle)
 	if e != nil {
 		return mission.Claim{}, e

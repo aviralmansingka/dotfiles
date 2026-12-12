@@ -104,6 +104,9 @@ func (s *App) rowsOf(r mission.Record) []stepRow {
 				row.Checks = mission.VerificationSummary(a.Verifications[len(a.Verifications)-1])
 			}
 		}
+		if ss.MergeError != "" {
+			row.Checks = ss.MergeError
+		}
 		for _, cp := range r.Mission.Checkpoints {
 			if cp.After == st.ID {
 				row.Review = cp.ID + " " + r.State.Checkpoints[cp.ID].Status
@@ -120,7 +123,7 @@ func stepNext(r mission.Record, row stepRow) *string {
 	line := ""
 	switch {
 	case row.State == closedStatus:
-	case row.State == "running" && row.Claim != claimLive && strings.Contains(row.Checks, ": failed"):
+	case row.State == "needs_changes", row.State == "running" && row.Claim != claimLive && strings.Contains(row.Checks, ": failed"):
 		line = "mission complete " + ref + " --brief FILE"
 	case row.State == "running" && row.Claim == claimLive:
 		line = "mission open " + ref
@@ -218,10 +221,10 @@ func (s *App) cancel(h, note string) (closedView, error) {
 			out = closedView{Handle: h, Status: r.State.Status, ClosedAt: r.State.ClosedAt, CloseNote: r.State.CloseNote, Already: true}
 			return mission.ErrNoWrite
 		}
-		if r.State.Active != "" {
-			a, e := mission.FindAttempt(&r.State, r.State.Active)
-			if e != nil {
-				return e
+		for i := range r.State.Attempts {
+			a := &r.State.Attempts[i]
+			if !r.State.Holds(*a) {
+				continue
 			}
 			s.endRun(r, a, claimReleased, "mission canceled: "+note)
 			ss := r.State.Steps[a.Step]

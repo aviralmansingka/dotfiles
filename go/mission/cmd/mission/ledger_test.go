@@ -130,6 +130,22 @@ func TestRepairAdmitsOrphanedAttempt(t *testing.T) {
 	}
 }
 
+func TestRepairKeepsParallelClaims(t *testing.T) {
+	f := writers(t)
+	s, err := openApp(t, f.vault)
+	must(t, err)
+	left := f.writer("claim", "S02")().ok(t)
+	stale := ledger(t, s, f.handle)
+	right := f.writer("claim", "S03")().ok(t)
+	clobber(t, s, stale)
+	r, err := s.repair(f.handle)
+	must(t, err)
+	for _, id := range []string{left.ID, right.ID} {
+		_, err := runFor(&r, id)
+		must(t, err)
+	}
+}
+
 func TestRepairKeepsAPassedStep(t *testing.T) {
 	s, h := ledgerFixture(t)
 	stale := ledger(t, s, h)

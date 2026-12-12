@@ -20,7 +20,7 @@ General:
   mission list [--json]                    Unfinished missions, then finished in the last day
   mission define REPO/SLUG --file brief.md  Edit unmerged steps; merged and running steps are frozen
   mission accept REPO/SLUG [C02] --note TEXT
-      Accept checked evidence without rerunning checks; omit the id only when one waits
+      Accept checked evidence and check the merged commit; omit the id only when one waits
   mission start REPO/SLUG                 Seat the captain for sortie 1 of a ready mission
   mission stop REPO/SLUG [--note TEXT]    Stop the crew; claims and session ids are kept
   mission resume REPO/SLUG                Restart the stopped captain and runs in the same sortie
@@ -32,6 +32,7 @@ General:
 Crew:
   mission steps [REPO[/SLUG]] [--state S]   Step board and ticket URL; --record returns the ledger
   mission claim STEP [--agent NAME] [--take]
+  mission claim [REPO/SLUG] --ready [--wait [--timeout DURATION]]
   mission release STEP [--note TEXT]
   mission complete STEP --brief FILE [--evidence REF]... [--note TEXT] [--cwd DIR]
       Run every declared check; required failures keep the claim; advisory: checks never block

@@ -106,8 +106,8 @@ func (Workspace) Cut(cwd, branch, base string) error {
 	return e
 }
 
-func (Workspace) Switch(cwd, branch string) error {
-	_, e := gitText(cwd, "switch", "--no-guess", "--", branch)
+func (Workspace) AddStep(checkout, cwd, branch, base string) error {
+	_, e := gitText(checkout, "worktree", "add", "-b", branch, "--", cwd, base)
 	return e
 }
 
@@ -122,7 +122,20 @@ func (Workspace) ResetStep(cwd, branch, base string) error {
 	return e
 }
 
-func (w Workspace) SquashStep(cwd, branch, into, base, tip, title, body string) error {
+func (w Workspace) RemoveStep(checkout, cwd, branch string) error {
+	if actual, e := checkoutBranch(cwd); e != nil || actual != branch || branch == "" {
+		return mission.Problem("worktree_mismatch", "refuse to remove %s: expected step branch %s at the worktree root", cwd, branch)
+	}
+	if current, e := (Catalog{}).Branch(checkout); e != nil || current == branch {
+		return mission.Problem("worktree_mismatch", "refuse to remove %s from its own checkout", branch)
+	}
+	if _, e := gitText(checkout, "worktree", "remove", "--", cwd); e != nil {
+		return e
+	}
+	return w.DeleteBranch(checkout, branch)
+}
+
+func (Workspace) MergeStep(cwd, branch, into, base, tip, title, body string, check func(string) error) error {
 	if actual, e := checkoutBranch(cwd); e != nil || actual != branch || branch == "" || branch == into {
 		return mission.Problem("worktree_mismatch", "expected step branch %s at the worktree root %s", branch, cwd)
 	}
@@ -130,33 +143,78 @@ func (w Workspace) SquashStep(cwd, branch, into, base, tip, title, body string) 
 	if head, e := catalog.Ref(cwd, branch); e != nil || head != tip {
 		return mission.Problem("evidence_changed", "%s no longer points to the checked commit %s", branch, tip)
 	}
-	if head, e := catalog.Ref(cwd, into); e != nil || head != base {
-		return mission.Problem("mission_tip_changed", "%s no longer points to the recorded step base %s", into, base)
-	}
 	if _, e := gitText(cwd, "merge-base", "--is-ancestor", base, tip); e != nil {
 		return mission.Problem("step_base_changed", "%s does not descend from its recorded base %s", branch, base)
 	}
-	if e := w.Switch(cwd, into); e != nil {
-		return e
-	}
-	_, e := gitText(cwd, "merge", "--squash", "--no-commit", tip)
-	if e == nil {
-		cmd := exec.Command("git", "-C", cwd, "commit", "--allow-empty", "--cleanup=verbatim", "-F", "-")
-		cmd.Stdin = strings.NewReader(title + "\n\n" + body + "\n")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			e = mission.Problem("git_error", "commit squash on %s: %s", into, strings.TrimSpace(string(out)))
+	for range 2 {
+		head, e := catalog.Ref(cwd, into)
+		if e != nil {
+			return e
+		}
+		if _, e := gitText(cwd, "merge-base", "--is-ancestor", base, head); e != nil {
+			return mission.Problem("mission_tip_changed", "%s does not descend from the recorded step base %s", into, base)
+		}
+		merged, e := squashCommit(cwd, head, tip, title, body)
+		if e != nil {
+			return e
+		}
+		if e = checkMerge(cwd, merged, check); e != nil {
+			return e
+		}
+		if current, e := catalog.Ref(cwd, branch); e != nil || current != tip {
+			return mission.Problem("evidence_changed", "%s no longer points to the checked commit %s", branch, tip)
+		}
+		if _, e = gitText(cwd, "update-ref", "refs/heads/"+into, merged, head); e == nil {
+			return nil
+		}
+		if current, err := catalog.Ref(cwd, into); err != nil || current == head {
+			return e
 		}
 	}
+	return mission.Problem("mission_tip_changed", "%s changed twice during merge", into)
+}
+
+func squashCommit(cwd, head, tip, title, body string) (string, error) {
+	out, e := exec.Command("git", "-C", cwd, "merge-tree", "--write-tree", "--name-only", "-z", head, tip).Output()
+	tree, paths, _ := strings.Cut(string(out), "\x00")
 	if e != nil {
-		if _, rollback := gitText(cwd, "reset", "--merge"); rollback != nil {
-			return errors.Join(e, rollback)
+		if exit, ok := errors.AsType[*exec.ExitError](e); ok && exit.ExitCode() == 1 {
+			paths, _, _ = strings.Cut(paths, "\x00\x00")
+			return "", mission.Problem("merge_conflict", "merge conflicts in %s", strings.ReplaceAll(paths, "\x00", ", "))
 		}
-		if rollback := w.Switch(cwd, branch); rollback != nil {
-			return errors.Join(e, rollback)
-		}
+		return "", gitFailure("merge-tree", e)
+	}
+	cmd := exec.Command("git", "-C", cwd, "commit-tree", tree, "-p", head)
+	cmd.Stdin = strings.NewReader(title + "\n\n" + body + "\n")
+	out, e = cmd.Output()
+	if e != nil {
+		return "", gitFailure("commit-tree", e)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func gitFailure(operation string, e error) error {
+	if exit, ok := errors.AsType[*exec.ExitError](e); ok {
+		return mission.Problem("git_error", "%s: %s", operation, strings.TrimSpace(string(exit.Stderr)))
+	}
+	return mission.Problem("git_error", "%s: %v", operation, e)
+}
+
+func checkMerge(cwd, merged string, check func(string) error) (err error) {
+	dir, e := os.MkdirTemp("", "mission-merge-")
+	if e != nil {
 		return e
 	}
-	return w.DeleteBranch(cwd, branch)
+	defer os.RemoveAll(dir)
+	defer func() {
+		if _, cleanup := gitText(cwd, "worktree", "remove", "--force", dir); cleanup != nil && err == nil {
+			err = cleanup
+		}
+	}()
+	if _, e = gitText(cwd, "worktree", "add", "--detach", dir, merged); e != nil {
+		return e
+	}
+	return check(dir)
 }
 
 func (Workspace) DeleteBranch(cwd, branch string) error {

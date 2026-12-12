@@ -83,7 +83,7 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 			if mission.Merged(r.Mission, r.State, id) {
 				return mission.Problem("step_merged", "%s is merged and frozen", id)
 			}
-			if r.State.Steps[id].Status == "running" {
+			if r.State.Steps[id].Status == "running" || r.State.Claim(id) != nil {
 				return mission.Problem("busy", "%s is running; release or complete it before editing", id)
 			}
 			return nil
@@ -375,29 +375,43 @@ func (s *App) adoptOrphans(r *mission.Record) (int, error) {
 			r.State.Steps[a.Step] = mission.StepState{Status: status, Attempt: a.ID, Evidence: a.Artifact}
 		}
 	}
-	owner := ""
-	for i := len(r.State.Attempts) - 1; i >= 0; i-- {
-		a := r.State.Attempts[i]
-		if !mission.Active(a) {
-			continue
+	owners := map[string]string{}
+	var reserve func(string, string)
+	reserve = func(step, run string) {
+		if owners[step] != "" {
+			return
 		}
-		owner = a.ID
-		r.State.Active = a.ID
-		r.State.Current = a.Step
-		r.State.Status = "running"
-		r.State.Steps[a.Step] = mission.StepState{Status: "running", Attempt: a.ID}
-		break
+		owners[step] = run
+		if i, err := stepIndex(r.Mission, step); err == nil {
+			for _, need := range r.Mission.Steps[i].Needs {
+				reserve(need, run)
+			}
+		}
 	}
-	for i := range r.State.Attempts {
+	for i := len(r.State.Attempts) - 1; i >= 0; i-- {
 		a := &r.State.Attempts[i]
-		if !mission.Active(*a) || a.ID == owner || r.State.Steps[a.Step].Passed() {
+		ss := r.State.Steps[a.Step]
+		if !mission.Active(*a) || ss.Passed() {
 			continue
 		}
-		a.Status = "interrupted"
-		a.Ended, a.Updated = mission.Now(), mission.Now()
-		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "note", At: mission.Now(),
-			Summary: "Repair closed this attempt: attempt " + owner + " owns the ledger"})
-		r.State.Steps[a.Step] = mission.StepState{Status: "failed", Attempt: a.ID}
+		if owner := owners[a.Step]; owner != "" {
+			a.Status = "interrupted"
+			a.Ended, a.Updated = mission.Now(), mission.Now()
+			a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "note", At: mission.Now(), Summary: "Repair closed this attempt: superseded by " + owner})
+			if ss.Attempt == a.ID {
+				ss.Status = "failed"
+			}
+		} else {
+			if len(owners) == 0 {
+				r.State.Active, r.State.Current, r.State.Status = a.ID, a.Step, mission.StatusRunning
+			}
+			reserve(a.Step, a.ID)
+			if ss.Attempt != a.ID {
+				ss.Attempts++
+				ss.Status, ss.Attempt, ss.Base = "running", a.ID, a.Base
+			}
+		}
+		r.State.Steps[a.Step] = ss
 	}
 	return adopted, nil
 }

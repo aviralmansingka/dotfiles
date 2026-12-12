@@ -151,18 +151,16 @@ func (s *App) attachHarness(h, stepID string, req harnessAttach) (mission.Claim,
 	if req.SessionID == "" {
 		return mission.Claim{}, mission.Problem("usage", "attach needs --session-id: mission attach REPO/SLUG --harness %s --session-id ID", hs.Name)
 	}
-	if req.SessionFile == "" {
-		if r, e := s.load(h); e == nil && r.State.Runtime != nil {
-			req.SessionFile = hs.transcript(r.State.Runtime.Cwd, req.SessionID)
-		}
-	}
 	var out mission.Claim
 	found := false
 	_, e = s.update(h, func(r *mission.Record) error {
 		run := req.Run
-		if run == "" && r.State.Active != "" {
-			if a, e := mission.FindAttempt(&r.State, r.State.Active); e == nil && a.SessionID == req.SessionID {
-				run = a.ID
+		if run == "" {
+			for _, a := range r.State.Attempts {
+				if r.State.Holds(a) && a.SessionID == req.SessionID && (stepID == "" || stepID == a.Step) {
+					run = a.ID
+					break
+				}
 			}
 		}
 		if run == "" {
@@ -175,6 +173,8 @@ func (s *App) attachHarness(h, stepID string, req harnessAttach) (mission.Claim,
 		a.Harness, a.SessionID = hs.Name, req.SessionID
 		if req.SessionFile != "" {
 			a.SessionFile = req.SessionFile
+		} else if a.SessionFile == "" {
+			a.SessionFile = hs.transcript(a.Cwd, req.SessionID)
 		}
 		if req.PID > 0 {
 			a.PID = req.PID

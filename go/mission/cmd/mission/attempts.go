@@ -60,10 +60,17 @@ func (s *App) hook(h, id string, ev mission.Event) (mission.Record, error) {
 			a.SessionID = ev.SessionID
 		}
 		if a.Execution == "pi" && ev.Type == "session-start" {
-			if r.State.Runtime == nil || r.State.Runtime.Workspace != ev.Workspace || ev.Pane == "" {
-				return mission.Problem("workspace_mismatch", "restore the Pi owner in the repository workspace")
+			if managedStep(*r, *a) && a.Seat != nil {
+				if a.Seat.Session != ev.Workspace || ev.Pane == "" {
+					return mission.Problem("workspace_mismatch", "restore the Pi owner in the step workspace")
+				}
+				a.Seat.Block = ev.Pane
+			} else {
+				if r.State.Runtime == nil || r.State.Runtime.Workspace != ev.Workspace || ev.Pane == "" {
+					return mission.Problem("workspace_mismatch", "restore the Pi owner in the repository workspace")
+				}
+				r.State.Runtime.Pane = ev.Pane
 			}
-			r.State.Runtime.Pane = ev.Pane
 		}
 		if ev.SessionFile != "" {
 			a.SessionFile = ev.SessionFile
@@ -72,14 +79,14 @@ func (s *App) hook(h, id string, ev mission.Event) (mission.Record, error) {
 		ev.Fingerprint = finger
 		a.Events = append(a.Events, ev)
 		a.Updated = ev.At
-		if ev.Type == "question" && r.State.Active == id {
+		if ev.Type == "question" && r.State.Holds(*a) {
 			r.State.Status = "waiting"
 		}
 		if ev.Type == "agent-end" || ev.Type == "agent-settled" || ev.Type == "session-end" {
 			if e = s.snapshotTranscript(r, a); e != nil {
 				return e
 			}
-			if ev.Type == "session-end" && a.Execution == "pi" && r.State.Active == id {
+			if ev.Type == "session-end" && a.Execution == "pi" && r.State.Holds(*a) {
 				r.State.Status = "waiting"
 			}
 		}
@@ -122,10 +129,10 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 		if e = requireOpen(r); e != nil {
 			return r, e
 		}
-		if r.State.Pending != "" && r.State.Checkpoints[r.State.Pending].Attempt != id && r.State.Active != id {
+		a, e := mission.FindAttempt(&r.State, id)
+		if r.State.Pending != "" && r.State.Checkpoints[r.State.Pending].Attempt != id && (e != nil || !r.State.Holds(*a)) {
 			return r, mission.Problem("review_pending", "review %s is waiting. Decide with:\n  %s", r.State.Pending, decisionLine(r.Handle, r.State.Pending, "accept", ""))
 		}
-		a, e := mission.FindAttempt(&r.State, id)
 		if e != nil {
 			return r, e
 		}
@@ -152,7 +159,8 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 			return r, mission.Problem("checks_failed", "required checks did not pass; the claim is kept: %s", mission.VerificationSummary(v))
 		}
 	}
-	return s.update(h, func(r *mission.Record) error {
+	var refusal error
+	rec, err := s.update(h, func(r *mission.Record) error {
 		if e := requireOpen(*r); e != nil {
 			return e
 		}
@@ -194,8 +202,15 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 				return mission.Problem("too_large", "artifact exceeds 16 MiB")
 			}
 			a.ArtifactHash = mission.Digest(b)
+			ss := r.State.Steps[a.Step]
+			ss.Status, ss.MergeError = "passed", ""
+			r.State.Steps[a.Step] = ss
 			if !slices.ContainsFunc(r.Mission.Checkpoints, func(cp mission.Checkpoint) bool { return cp.After == a.Step }) {
 				if e := s.mergeStep(*r, *a); e != nil {
+					if mergeRefused(r, a, e) {
+						refusal = e
+						return nil
+					}
 					return e
 				}
 			}
@@ -224,6 +239,10 @@ func (s *App) finish(h, id string, failed bool, note string) (mission.Record, er
 		r.State.Steps[a.Step] = ss
 		return advance(r)
 	})
+	if err != nil {
+		return rec, err
+	}
+	return rec, refusal
 }
 
 func advance(r *mission.Record) error {
