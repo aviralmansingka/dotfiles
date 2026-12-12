@@ -545,7 +545,10 @@ test("a judge subagent runs the checks itself and records its verdict in existin
   assert.ok(verification.results[0].evidence.length>=2);
   assert.match(verification.runner,/^mission\/checks@/);
   assert.deepEqual(Object.keys(verification).sort(),["definition_hash","ended_at","id","results","runner","started_at","subject_hash"]);
-  for(const c of verification.results) for(const key of Object.keys(c)) assert.ok(["at","check","evidence","summary","verdict","version"].includes(key),key);
+  for (const c of verification.results) {
+    assert.deepEqual(Object.keys(c).sort(), ["at","check","duration","evidence","summary","verdict","version"]);
+    assert.ok(Number.isSafeInteger(c.duration) && c.duration >= 1_000_000);
+  }
   for(const key of Object.keys(verdict)) assert.ok(["at","evidence","id","next","status","summary","blocker"].includes(key),key);
   const state=readFileSync(join(f.vault,"6_missions",f.handle,"state.md"),"utf8");
   assert.match(state,/^\s+verifications:/m);assert.match(state,/subject_hash:/);
