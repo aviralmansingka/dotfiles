@@ -1,0 +1,16 @@
+### S01 completed
+
+Built the CLI.
+
+| Check | Command | Policy | Verdict | Duration | Log hash |
+| --- | --- | --- | --- | --- | --- |
+| `nonempty-artifact` | nonempty UTF-8 result | required | passed | 1ms | `sha256:one` |
+| `go-test` | `go test ./...` | required | passed | 2s | `sha256:three` |
+| `cmd` | `go vet ./... \| tee report` | advisory | failed | 1s | `sha256:four` |
+
+**Evidence**
+
+- `build.md` · `sha256:two`
+- `report` · `sha256:five`
+
+Commit `123abc4` · harness pi · model fast

@@ -91,6 +91,8 @@ func (a Args) At(i int) string {
 
 func BusOption(verb, key string) (value, isSwitch bool) {
 	switch verb {
+	case "repo":
+		return key == "tracker" || key == "github-repo" || key == "linear-team" || key == "linear-state", false
 	case "complete", "fail":
 		return key == "brief", false
 	case "reopen":

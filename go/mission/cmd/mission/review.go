@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -212,19 +211,14 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 		if req.Revision > 0 && r.State.Revision != req.Revision {
 			return mission.Problem("revision_conflict", "expected revision %d, current %d", req.Revision, r.State.Revision)
 		}
-		d, _ := s.Repo.Dir(req.Handle)
-		b, e := os.ReadFile(filepath.Join(d, "mission.md"))
-		if e != nil {
-			return e
-		}
-		if mission.Digest(b) != r.State.SpecHash {
+		if r.DefinitionHash != r.State.SpecHash {
 			return mission.Problem("brief_changed", "the mission brief changed after the review opened; inspect it with:\n  mission steps %s", r.Handle)
 		}
 		p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, cs.Evidence)
 		if e != nil {
 			return e
 		}
-		b, e = platform.BoundedFile(p, 16<<20)
+		b, e := platform.BoundedFile(p, 16<<20)
 		if e != nil || mission.Digest(b) != cs.Hash {
 			return mission.Problem("evidence_changed", "the reviewed evidence changed; run checks again before:\n  mission accept %s %s --note \"Reviewed the new evidence\"", r.Handle, id)
 		}

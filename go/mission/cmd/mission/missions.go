@@ -4,13 +4,13 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-func (s *App) create(m mission.Mission) (mission.Record, error) {
+func (s App) create(m mission.Mission) (mission.Record, error) {
 	var rec mission.Record
 	mission.NormalizeMission(&m)
 	if e := mission.Validate(m); e != nil {
 		return rec, e
 	}
-	if _, e := s.Repo.Repo(m.Repo); e != nil {
+	if e := s.selectTracker(m.Repo); e != nil {
 		return rec, e
 	}
 	m.ID = mission.UID("mission-")
@@ -19,5 +19,14 @@ func (s *App) create(m mission.Mission) (mission.Record, error) {
 	if m.Body == "" {
 		m.Body = "# " + m.Title + "\n\n## Goal\n" + m.Goal + "\n\nStep instructions, acceptance criteria and checks are defined in frontmatter.\n"
 	}
-	return s.Repo.Create(m)
+	events := []mission.PendingSync{{ID: m.ID + "/define", Kind: "define"}}
+	var queue []mission.PendingSync
+	if s.Mirror != nil {
+		queue = events
+	}
+	rec, err := s.Repo.CreateQueued(m, queue)
+	if err == nil {
+		s.syncTracker(&rec, events)
+	}
+	return rec, err
 }

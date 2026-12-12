@@ -5,13 +5,17 @@ import (
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/tracker"
 )
 
 type Vault interface {
 	mission.Repository
+	tracker.Tracker
+	WriteDefinition(string, []byte) error
+	CreateQueued(mission.Mission, []mission.PendingSync) (mission.Record, error)
+	Flush(string, func(mission.Record, mission.PendingSync) (*mission.Ticket, error)) error
 	Path(parts ...string) (string, error)
-	Create(m mission.Mission) (mission.Record, error)
-	AddRepo(slug, checkout, remote string) (mission.Repo, error)
+	AddRepo(slug, checkout, remote string, settings ...mission.TrackerSettings) (mission.Repo, error)
 	Repo(slug string) (mission.Repo, error)
 	EditPath(handle string) (string, error)
 	UpdatePending(handle, writer string, fn func(*mission.Record) error) (mission.Record, error)
@@ -19,6 +23,8 @@ type Vault interface {
 
 type App struct {
 	Repo      Vault
+	Mirror    tracker.Mirror
+	preparing bool
 	Checks    mission.Checker
 	Catalog   mission.Catalog
 	Worktrees mission.Workspace
@@ -69,14 +75,20 @@ func (s *App) updateThroughEdit(handle string, fn func(*mission.Record) error) (
 	return s.updateProjected(handle, true, fn)
 }
 
-func (s *App) updateProjected(handle string, pending bool, fn func(*mission.Record) error) (mission.Record, error) {
+func (s App) updateProjected(handle string, pending bool, fn func(*mission.Record) error) (mission.Record, error) {
 	update := s.Repo.Update
 	if pending {
 		update = s.Repo.UpdatePending
 	}
 	var posts []ledgerPost
+	var events []mission.PendingSync
+	var editing bool
 	r, e := update(handle, s.writer, func(r *mission.Record) error {
+		if err := s.selectTracker(r.Mission.Repo); err != nil {
+			return err
+		}
 		before := snapshotLedger(*r)
+		hash, definition := r.State.SpecHash, r.DefinitionHash
 		if e := fn(r); e != nil {
 			return e
 		}
@@ -87,10 +99,25 @@ func (s *App) updateProjected(handle string, pending bool, fn func(*mission.Reco
 			}
 		}
 		posts = before.posts(*r)
+		editing = pending || definition != r.DefinitionHash
+		events = s.trackerEvents(*r, posts, hash != r.State.SpecHash, before.decisions)
+		if s.Mirror != nil && len(events) != 0 {
+			if r.State.Ticket == nil && len(r.State.Outbox) == 0 {
+				for _, step := range r.Mission.Steps {
+					if ss := before.steps[step.ID]; ss.Status == "passed" && r.State.Steps[step.ID].Status == "passed" {
+						r.State.Outbox = append(r.State.Outbox, mission.PendingSync{ID: r.Mission.ID + "/backfill/" + step.ID, Kind: "backfill", Step: step.ID, Attempt: ss.Attempt})
+					}
+				}
+			}
+			r.State.Outbox = append(r.State.Outbox, events...)
+		}
 		return nil
 	})
 	if committedProjection(e) {
 		s.projectLedger(&r, posts)
+		if len(events) != 0 && !editing {
+			s.syncTracker(&r, events)
+		}
 	}
 	return r, e
 }

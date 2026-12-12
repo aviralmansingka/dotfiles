@@ -60,15 +60,7 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 		if revision > 0 && revision != r.State.Revision || revision < 0 {
 			return mission.Problem("revision_conflict", "step changed since it was read; refresh and retry")
 		}
-		d, e := s.Repo.Dir(h)
-		if e != nil {
-			return e
-		}
-		old, e := os.ReadFile(filepath.Join(d, "mission.md"))
-		if e != nil {
-			return e
-		}
-		if mission.Digest(old) != r.State.SpecHash {
+		if r.DefinitionHash != r.State.SpecHash {
 			return mission.Problem("brief_changed", "mission.md changed outside mission define; reconcile that change first")
 		}
 		next.ID, next.Schema, next.Created, next.Repo, next.Slug = r.Mission.ID, r.Mission.Schema, r.Mission.Created, r.Mission.Repo, r.Mission.Slug
@@ -76,7 +68,7 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 			next.Body = r.Mission.Body
 		}
 		mission.NormalizeMission(&next)
-		if e = mission.Validate(next); e != nil {
+		if e := mission.Validate(next); e != nil {
 			return e
 		}
 		b, e := platform.Markdown(next, next.Body)
@@ -208,7 +200,8 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 		if e = platform.AtomicWrite(p, jb); e != nil {
 			return e
 		}
-		return platform.AtomicWrite(filepath.Join(d, "mission.md"), b)
+		r.DefinitionHash = hash
+		return s.Repo.WriteDefinition(h, b)
 	})
 	if e != nil || tx.Handle == "" {
 		return r, e
@@ -217,7 +210,10 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 	if e != nil {
 		return r, e
 	}
-	return r, os.Remove(p)
+	if e = os.Remove(p); e == nil {
+		s.flushTracker(&r)
+	}
+	return r, e
 }
 
 func (s *App) replayEdit(r *mission.Record, tx pendingEdit) error {
@@ -232,28 +228,13 @@ func (s *App) replayEdit(r *mission.Record, tx pendingEdit) error {
 	if rec.State.Mission != rec.Mission.ID {
 		return mission.Problem("identity_mismatch", "edit state belongs to a different mission")
 	}
-	d, e := s.Repo.Dir(rec.Handle)
-	if e != nil {
-		return e
-	}
-	current, e := os.ReadFile(filepath.Join(d, "state.md"))
-	if e != nil {
-		return e
-	}
-	var st mission.State
-	if _, e = platform.ParseMarkdown(current, &st); e != nil {
-		return e
-	}
+	st := r.State
 	oldState := st.Revision == tx.BaseRevision && st.SpecHash == tx.BaseHash
 	newState := st.Revision == tx.State.Revision && st.SpecHash == tx.State.SpecHash
 	if st.Mission != tx.State.Mission || (!oldState && !newState) {
 		return mission.Problem("revision_conflict", "interrupted edit conflicts with current state; manual reconciliation required")
 	}
-	current, e = os.ReadFile(filepath.Join(d, "mission.md"))
-	if e != nil {
-		return e
-	}
-	if mission.Digest(current) != tx.BaseHash && mission.Digest(current) != tx.State.SpecHash {
+	if r.DefinitionHash != tx.BaseHash && r.DefinitionHash != tx.State.SpecHash {
 		return mission.Problem("brief_changed", "interrupted edit conflicts with mission.md; manual reconciliation required")
 	}
 	b, e := platform.Markdown(rec.Mission, rec.Mission.Body)
@@ -263,10 +244,12 @@ func (s *App) replayEdit(r *mission.Record, tx pendingEdit) error {
 	if mission.Digest(b) != tx.State.SpecHash {
 		return mission.Problem("invalid_edit", "edit fingerprint does not match its definition")
 	}
-	if e = platform.AtomicWrite(filepath.Join(d, "mission.md"), b); e != nil {
+	rec.DefinitionHash = tx.State.SpecHash
+	if e = s.Repo.WriteDefinition(rec.Handle, b); e != nil {
 		return e
 	}
 	if newState {
+		rec.State = st
 		*r = rec
 		return mission.ErrNoWrite
 	}
@@ -303,6 +286,7 @@ func (s *App) repair(h string) (mission.Record, error) {
 		if e = os.Remove(p); e != nil {
 			return r, e
 		}
+		s.flushTracker(&r)
 	case os.IsNotExist(e):
 		if r, e = s.load(h); e != nil {
 			return r, e

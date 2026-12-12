@@ -18,6 +18,49 @@ its brief, ordered steps, human checkpoints, run history, structured progress,
 check evidence, and transcript snapshots. Run heartbeats live in the bus store
 (`~/.local/state/mission/bus.db`), not the vault.
 
+## Mission tickets
+
+The vault remains the store. By default (`vault`), no ticket leaves the machine.
+Use `mission repo add` again to set a tracker for all checkouts of a repository.
+Omit `--tracker` to keep the current settings. `mission repo list` shows them.
+
+```sh
+mission repo add personal --checkout ~/personal --tracker github --github-repo OWNER/REPO
+mission repo add work --checkout ~/work --tracker linear --linear-team OPS --linear-state 'waiting=Review' --linear-state succeeded=Shipped
+mission repo add local --checkout ~/local --tracker vault
+```
+
+GitHub uses `GITHUB_TOKEN` or the token from `gh auth token`. Linear uses
+`LINEAR_API_KEY` and a team key or UUID. Keep credentials out of the catalog.
+Repeat `--linear-state STATUS=NAME` to override these defaults:
+`ready` and `stopped` → Todo, `running` and `retrying` → In Progress,
+`waiting` → In Review, `succeeded` → Done, `failed` and `canceled` → Canceled.
+A destination change fails with the names of missions with tickets or pending writes.
+
+`mission steps` shows the GitHub or Linear issue URL (`ticket_url` in JSON).
+Each mission has one issue. After a vault write, the CLI updates the marked
+block with the goal, status, steps, checks and checkpoints. Keep notes outside
+that block. The CLI restores a damaged block and posts a repair comment.
+Only state, role, harness, model and group become native tracker labels.
+
+- `define` creates or updates the issue and posts a definition comment.
+  For an older mission, the next write creates the issue with the current
+  checklist and a summary comment for each previously passed step.
+- `start`, `stop`, `resume` and `cancel` post state changes. `retry` and
+  `reopen` post a retry. `claim` and `run` post the agent, machine, harness and model.
+- `complete` runs checks first. A required failure keeps the claim and sends
+  nothing. Successful `complete` and `fail` post the briefing, commit, check
+  verdicts, durations, log hashes and evidence names and hashes. `fail` may
+  include a short log excerpt. Keep secrets out of briefings and check output.
+- `accept` posts the decision, note and evidence hash. Final success or failure
+  posts a result. GitHub closes finished issues. Linear sets the workflow state.
+- Other writes, including `release`, `progress`, `verify` and `attach`, can
+  refresh the block without a comment. Reads and heartbeats do not sync.
+
+An outage does not fail the command. The next write retries queued events from
+`state.md`. Full check logs, evidence files, worktrees, branches, claim
+heartbeats, chat and agent sessions stay local.
+
 ## Commands
 
 The human is the general. Cody is the commander and may define or edit missions

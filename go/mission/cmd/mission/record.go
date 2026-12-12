@@ -40,15 +40,16 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 		}
 	}
 	note := trimNote(req.Note)
-	if e := s.rebaseline(h); e != nil {
+	prep := s.preparingResult()
+	if e := prep.rebaseline(h); e != nil {
 		return out, e
 	}
 	if req.Briefing != nil && req.Run == "" && req.Cwd == "" && stepID != "" {
-		if e := s.prepareDirectCompletion(h, stepID); e != nil {
+		if e := prep.prepareDirectCompletion(h, stepID); e != nil {
 			return out, e
 		}
 	}
-	r, e := s.update(h, func(r *mission.Record) error {
+	r, e := prep.update(h, func(r *mission.Record) error {
 		if e := requireOpen(*r); e != nil {
 			return e
 		}
@@ -172,7 +173,7 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 		return out, e
 	}
 	if req.Briefing != nil {
-		if r, e = s.verify(h, out.Attempt); e != nil {
+		if r, e = prep.verify(h, out.Attempt); e != nil {
 			return out, e
 		}
 	}

@@ -1,0 +1,43 @@
+**Mission defined** · demo/release
+
+---
+
+**Mission started** · demo/release
+
+---
+
+**S01 claimed** by trooper-release-1 · harness pi · model fast · machine buildbox
+
+---
+
+**C01: accept** · covers `sha256:two`
+
+Looks good.
+
+---
+
+**Mission stopped** · demo/release
+
+Pause signing.
+
+---
+
+**Mission resumed** · demo/release
+
+---
+
+**Mission retry** · demo/release
+
+---
+
+**Mission succeeded** · demo/release
+
+---
+
+**Mission failed** · demo/release
+
+Signing failed.
+
+---
+
+**Mission canceled** · demo/release

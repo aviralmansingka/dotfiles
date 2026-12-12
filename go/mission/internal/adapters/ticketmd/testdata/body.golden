@@ -1,0 +1,48 @@
+Handwritten introduction.
+
+<!-- mission:begin -->
+## Why
+
+Let users install a signed build.
+
+## Status
+
+**running** · retry 1 of 3 · current step S02 · captain captain-release · last result S01 passed
+
+## Steps
+
+- [x] **S01 · Build**
+  - Builds: Compile the CLI.
+  - Crew: trooper · tools · pi · fast
+  - Done when: Binary starts.
+  - Checks:
+    - `nonempty-artifact` (required): nonempty UTF-8 result
+    - `go-test` (required): `go test ./...`
+    - `cmd` (advisory): `go vet ./... | tee report`
+  - Evidence: `build.md`
+- [ ] **S02 · Sign**
+  - Builds: Sign the binary.
+  - Crew: default
+  - Done when: Signature verifies.
+  - Checks:
+    - `nonempty-artifact` (required): nonempty UTF-8 result
+    - `json-valid` (required): one valid JSON value
+  - Evidence: `signature.json`
+
+## Checkpoints
+
+- [x] **C01** after S01: Approve build?
+- [ ] **C02** after S02: Ship?
+
+## Depends on
+
+- demo/signing
+
+## Scope fence
+
+Linux only.
+
+<!-- spec_hash: sha256:abc -->
+<!-- mission:end -->
+
+Handwritten footer.
