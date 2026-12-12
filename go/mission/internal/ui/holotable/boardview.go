@@ -35,10 +35,9 @@ type boardDetail struct {
 
 type (
 	boardMsg struct {
-		seq   int
-		tasks []BoardStep // the chips' matches, every state
-		all   []BoardStep // every task
-		err   error
+		seq int
+		all []BoardStep // every task
+		err error
 	}
 	detailMsg struct {
 		seq    int
@@ -58,7 +57,7 @@ type (
 
 // boardFilter is the view's filter from its chips, in every state.
 func (m *Model) boardFilter() BoardFilter {
-	f := BoardFilter{State: "all"}
+	var f BoardFilter
 	for _, c := range m.boardChips {
 		switch c.key {
 		case "channel":
@@ -69,6 +68,12 @@ func (m *Model) boardFilter() BoardFilter {
 			f.Owner = c.val
 		case "for":
 			f.For = c.val
+		case "role":
+			f.Role = c.val
+		case "harness":
+			f.Harness = c.val
+		case "group":
+			f.Group = c.val
 		}
 	}
 	return f
@@ -80,14 +85,10 @@ func (m *Model) loadBoard() tea.Cmd {
 		return nil
 	}
 	m.seq++
-	ctx, src, f, seq := m.ctx, m.boardSrc, m.boardFilter(), m.seq
+	ctx, src, seq := m.ctx, m.boardSrc, m.seq
 	return func() tea.Msg {
-		tasks, err := src.List(ctx, f)
-		if err != nil {
-			return boardMsg{seq: seq, err: err}
-		}
-		all, err := src.List(ctx, BoardFilter{State: "all"})
-		return boardMsg{seq: seq, tasks: tasks, all: all, err: err}
+		all, err := src.List(ctx, BoardFilter{})
+		return boardMsg{seq: seq, all: all, err: err}
 	}
 }
 
@@ -139,7 +140,7 @@ func (m *Model) updateBoard(msg tea.Msg) (tea.Cmd, bool) {
 		if v.err != nil {
 			return nil, true
 		}
-		m.boardSteps, m.allSteps, m.boardLoaded = v.tasks, v.all, true
+		m.allSteps, m.boardLoaded = v.all, true
 		m.rebuildSide()
 		return nil, true
 	case detailMsg:
@@ -200,7 +201,7 @@ func (m *Model) openStepCount() int {
 	}
 	n := 0
 	for _, t := range m.allSteps {
-		if slices.Contains(openStates, t.State) {
+		if t.State != BoardCompleted && t.State != BoardFailed {
 			n++
 		}
 	}
@@ -208,8 +209,17 @@ func (m *Model) openStepCount() int {
 }
 
 func (m *Model) syncBoardRows() {
-	m.boardRows = slices.Clip(m.boardSteps)
+	f := m.boardFilter()
+	m.boardRows = m.boardRows[:0]
+	for _, t := range m.allSteps {
+		if f.Matches(t, m.at) {
+			m.boardRows = append(m.boardRows, t)
+		}
+	}
 	m.keepCardStep()
+	slices.SortStableFunc(m.boardRows, func(a, b BoardStep) int {
+		return slices.Index(boardOrder, stateNow(a, m.at)) - slices.Index(boardOrder, stateNow(b, m.at))
+	})
 	if len(m.boardRows) == 0 {
 		m.mainCur = 0
 		return
@@ -238,7 +248,7 @@ func (m *Model) keepCardStep() {
 		return
 	}
 	m.boardOut, m.boardSel = id, id
-	at, _ := slices.BinarySearchFunc(m.boardRows, t, byWritten)
+	at, _ := slices.BinarySearchFunc(m.boardRows, t, ByWritten)
 	m.boardRows = slices.Insert(m.boardRows, at, t)
 }
 
@@ -289,7 +299,7 @@ func (m *Model) goView(v view) tea.Cmd {
 }
 
 // filterKeys are the tokens the Board's / filter takes.
-var filterKeys = []string{"channel", "label", "owner", "for"}
+var filterKeys = []string{"channel", "label", "owner", "for", "role", "harness", "group"}
 
 // startFilter opens the / input on the composer row.
 func (m *Model) startFilter() tea.Cmd {
@@ -344,7 +354,7 @@ func (m *Model) applyFilter(input string) tea.Cmd {
 	if !m.threadOpen {
 		m.boardSel, m.mainCur = "", 0
 	}
-	return m.loadItems(false)
+	return nil
 }
 
 func addChip(chips []chip, c chip) []chip {
@@ -366,7 +376,7 @@ func (m *Model) removeChip() tea.Cmd {
 		return nil
 	}
 	m.boardChips = m.boardChips[:len(m.boardChips)-1]
-	return m.loadItems(false)
+	return nil
 }
 
 // chipText is how a chip reads, in board's words.

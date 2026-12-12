@@ -14,19 +14,22 @@ import (
 type BoardState string
 
 const (
-	BoardWaiting   BoardState = "waiting"
+	BoardWaiting   BoardState = "queued"
 	BoardReady     BoardState = "ready"
-	BoardClaimed   BoardState = "claimed"
+	BoardClaimed   BoardState = "running"
 	BoardBlocked   BoardState = "blocked"
-	BoardCompleted BoardState = "completed"
+	BoardCompleted BoardState = "just finished"
 	BoardFailed    BoardState = "failed"
-	BoardCanceled  BoardState = "canceled"
+	BoardStopped   BoardState = "stopped"
+	BoardStuck     BoardState = "stuck"
+	BoardRetrying  BoardState = "retrying"
 )
 
-var openStates = []BoardState{BoardWaiting, BoardReady, BoardClaimed, BoardBlocked}
+var boardOrder = []BoardState{BoardBlocked, BoardFailed, BoardStuck, BoardStopped, BoardClaimed, BoardRetrying, BoardReady, BoardCompleted, BoardWaiting}
 
 // BoardClaim is who holds a claimed task and until when.
 type BoardClaim struct {
+	State string
 	Actor string
 	Until time.Time
 }
@@ -40,22 +43,24 @@ type BoardHold struct {
 // BoardStep is one mission step with board's task fields. ID is the step's full
 // id, REPO/SLUG/SNN; Step is the short id the rows show.
 type BoardStep struct {
-	ID        string
-	Step      string
-	Title     string
-	Channel   string
-	Labels    map[string]string
-	State     BoardState // the stored state; stateNow gives the state now
-	Owner     string     // the principal that made it a task
-	By        string     // the actor it did that as
-	For       string     // the one actor that may claim it; empty for the pool
-	Needs     []string   // ids of the tasks it waits for
-	Epoch     int
-	Claim     *BoardClaim
-	Blocked   *BoardHold
-	Result    string
-	Reason    string
-	CreatedAt time.Time
+	ID                                           string
+	Step                                         string
+	Title                                        string
+	Channel                                      string
+	Labels                                       map[string]string
+	State                                        BoardState // the stored state; stateNow gives the state now
+	Owner                                        string     // the principal that made it a task
+	By                                           string     // the actor it did that as
+	For                                          string     // the one actor that may claim it; empty for the pool
+	Needs                                        []string   // ids of the tasks it waits for
+	Epoch                                        int
+	Claim                                        *BoardClaim
+	Blocked                                      *BoardHold
+	Result                                       string
+	Reason                                       string
+	CreatedAt                                    time.Time
+	StartedAt, FinishedAt, ExpiresAt             time.Time
+	Actor, Role, Harness, Model, Machine, Update string
 	// Thread is the step's thread root on the bus, 0 when it has none.
 	Thread int64
 }
@@ -72,15 +77,12 @@ type BoardEvent struct {
 	Until time.Time
 }
 
-// BoardFilter is board's task list filter. State is open, all, or a state by
-// name; Channel is a channel, or a prefix ending in "/"; Labels are key,
-// key=value or key=a|b, all of which must match.
 type BoardFilter struct {
-	State   string
-	Channel string
-	Labels  []string
-	Owner   string
-	For     string
+	Role, Harness, Group string
+	Channel              string
+	Labels               []string
+	Owner                string
+	For                  string
 }
 
 type BoardSource interface {
@@ -93,18 +95,16 @@ type BoardSource interface {
 	Wait(ctx context.Context, after int64) (int64, error)
 }
 
-// stateNow is board's effective state: a claim whose lease has run out reads
-// as ready, though the stored state is still claimed.
 func stateNow(t BoardStep, now time.Time) BoardState {
-	if t.State == BoardClaimed && t.Claim != nil && !t.Claim.Until.After(now) {
-		return BoardReady
+	if t.State == BoardClaimed && t.Claim != nil && !t.Claim.Until.IsZero() && !t.Claim.Until.After(now) {
+		return BoardStuck
 	}
 	return t.State
 }
 
 // lapsed reports a claim whose lease has run out.
 func lapsed(t BoardStep, now time.Time) bool {
-	return t.State == BoardClaimed && stateNow(t, now) == BoardReady
+	return t.State == BoardClaimed && stateNow(t, now) == BoardStuck
 }
 
 // inChannel is board's channel match: a path, or with a trailing "/" the path
@@ -127,22 +127,18 @@ func hasLabel(labels map[string]string, want string) bool {
 	return !ok || slices.Contains(strings.Split(v, "|"), got)
 }
 
-// boardMatches is board's boardMatches: open is what the task wears, a state by
-// name is what it is now, so a lapsed claim lists as ready.
-func boardMatches(t BoardStep, f BoardFilter, now time.Time) bool {
+func (f BoardFilter) Matches(t BoardStep, now time.Time) bool {
 	if f.Channel != "" && !inChannel(t.Channel, f.Channel) {
 		return false
 	}
-	switch f.State {
-	case "", "open":
-		if !slices.Contains(openStates, t.State) {
-			return false
-		}
-	case "all":
-	default:
-		if string(stateNow(t, now)) != f.State {
-			return false
-		}
+	if f.Role != "" && t.Role != f.Role || f.Harness != "" && t.Harness != f.Harness {
+		return false
+	}
+	if f.Group != "" && strings.ReplaceAll(f.Group, "-", " ") != string(stateNow(t, now)) {
+		return false
+	}
+	if !t.ExpiresAt.IsZero() && !now.Before(t.ExpiresAt) {
+		return false
 	}
 	if f.Owner != "" && t.Owner != f.Owner && shortName(t.Owner) != f.Owner {
 		return false
@@ -160,7 +156,7 @@ func boardMatches(t BoardStep, f BoardFilter, now time.Time) bool {
 
 // byWritten sorts oldest first, by creation time and then id, with the
 // step's number compared as a number, so S9 sorts before S10.
-func byWritten(a, b BoardStep) int {
+func ByWritten(a, b BoardStep) int {
 	if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
 		return c
 	}
@@ -310,5 +306,5 @@ func eventLine(e BoardEvent, short, name func(string) string) string {
 	case "canceled":
 		return "canceled" + by + more(noteLine(e.Note))
 	}
-	return e.Type + by
+	return e.Type + by + more(noteLine(e.Note))
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"mission.local/prototype/internal/adapters/claims"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -31,7 +32,7 @@ func stuckRuns(r mission.Record, beats map[string]time.Time, now time.Time) []in
 			continue
 		}
 		in := incident{Run: a}
-		switch progress := lastProgress(a); {
+		switch progress := claims.LastProgress(a); {
 		case now.Sub(beat) >= liveWindow:
 			in.Cause, in.Since = "stale: no heartbeat", beat
 		case now.Sub(progress) >= 3*r.Mission.UpdateEvery():
@@ -43,23 +44,6 @@ func stuckRuns(r mission.Record, beats map[string]time.Time, now time.Time) []in
 		out = append(out, in)
 	}
 	return out
-}
-
-func lastProgress(a mission.Attempt) time.Time {
-	stamps := []string{a.Started, a.Updated}
-	for _, ev := range a.Events {
-		stamps = append(stamps, ev.At)
-	}
-	for _, p := range a.Progress {
-		stamps = append(stamps, p.At)
-	}
-	var last time.Time
-	for _, s := range stamps {
-		if t, e := time.Parse(time.RFC3339Nano, s); e == nil && t.After(last) {
-			last = t
-		}
-	}
-	return last
 }
 
 func span(d time.Duration) string {

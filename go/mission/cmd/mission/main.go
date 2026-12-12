@@ -142,7 +142,6 @@ func execute(argv []string) int {
 		return cmdBus(a, e)
 	}
 	if a.At(0) == "holotable" || a.At(0) == "holo" {
-		// The chat TUI also reads only the bus store, never the vault.
 		return cmdHolotable(a, e)
 	}
 	cmd := a.At(0)
@@ -159,17 +158,20 @@ func execute(argv []string) int {
 		fmt.Print(help)
 		return 0
 	}
-	vault := platform.Fallback(a.Get("vault"), platform.Fallback(os.Getenv("MISSION_VAULT"), "~/vault"))
 	if cmd == "demo" && !a.Has("vault") {
 		return emit(nil, mission.Problem("usage", "demo requires an explicit --vault pointing to an isolated directory"))
 	}
-	store, e := vaultfs.Open(vault)
+	store, e := vaultfs.Open(vaultPath(a))
 	if e != nil {
 		return emit(nil, e)
 	}
 	s := newApp(store, checks.New(), hostCatalog{}, gitworktree.Workspace{}, writeVerb(cmd, a))
 	v, e := dispatch(cmd, a, s)
 	return emit(v, e)
+}
+
+func vaultPath(a platform.Args) string {
+	return platform.Fallback(a.Get("vault"), platform.Fallback(os.Getenv("MISSION_VAULT"), "~/vault"))
 }
 
 type hostCatalog struct{ gitworktree.Catalog }

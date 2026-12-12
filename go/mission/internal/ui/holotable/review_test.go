@@ -57,7 +57,7 @@ func TestCardAndHighlightStayInStep(t *testing.T) {
 	if m.boardSel != id || m.boardRows[m.mainCur].ID != id || m.detail.id != id {
 		t.Fatalf("after the live change: selected %s, row %s, card %s", m.boardSel, m.boardRows[m.mainCur].ID, m.detail.id)
 	}
-	if row := mainRow(t, m, "S03 CLI verbs"); !strings.Contains(row, "completed") || m.cardNote() != "" {
+	if row := mainRow(t, m, "S03 CLI verbs"); !strings.Contains(row, "just finished") || m.cardNote() != "" {
 		t.Fatalf("completed row: %s", row)
 	}
 	press(m, "q")
@@ -171,7 +171,7 @@ func TestDemoFoldExpiresBeforeReclaim(t *testing.T) {
 func TestBoardIDsSortNumerically(t *testing.T) {
 	at := time.Now()
 	tasks := []BoardStep{{ID: "r/m/S10", CreatedAt: at}, {ID: "r/m/S9", CreatedAt: at}, {ID: "r/a/S11", CreatedAt: at}, {ID: "r/m/S02", CreatedAt: at}}
-	slices.SortFunc(tasks, byWritten)
+	slices.SortFunc(tasks, ByWritten)
 	var got []string
 	for _, t := range tasks {
 		got = append(got, t.ID)

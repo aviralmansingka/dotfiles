@@ -67,15 +67,11 @@ const (
 	sec = time.Second
 )
 
-// demoSteps are the demo missions' steps, covering every board state:
-// completed, blocked for a review checkpoint, waiting, claimed with a live
-// lease, claimed with a lapsed lease (ready, "lease ran out"), blocked for
-// input, ready for one actor, failed and canceled.
 var demoSteps = []demoStep{
 	{mission: "bus-store", step: "S01", title: "Store port: Post, Read, Channels and Inbox", labels: area("store"), by: capBS, history: []demoEvent{
 		{at: 50 * hr, typ: "created", by: capBS},
 		{at: 49 * hr, typ: "claimed", by: trpBS, until: -48*hr - 45*mi},
-		{at: 30 * hr, typ: "completed", by: trpBS, note: "Port frozen: threads one level deep, ReplyTo is quote-only"},
+		{at: 21 * hr, typ: "completed", by: trpBS, note: "Port frozen: threads one level deep, ReplyTo is quote-only"},
 	}},
 	{mission: "bus-store", step: "S02", title: "SQLite adapter on modernc, WAL and a busy timeout", labels: area("store"), by: capBS, history: []demoEvent{
 		{at: 50*hr - 1*mi, typ: "created", by: capBS, needs: []string{"bus-store/S01"}},
@@ -114,6 +110,7 @@ var demoSteps = []demoStep{
 	}},
 	{mission: "holotable-comms", step: "S04", title: "Inbox, tags, and follows", labels: area("ui"), by: capHC, history: []demoEvent{
 		{at: 26*hr - 3*mi, typ: "created", by: capHC, needs: []string{"holotable-comms/S02", "holotable-comms/S03"}},
+		{at: 2 * mi, typ: "retrying", by: capHC, note: "Starting a new sortie"},
 	}},
 	{mission: "holotable-comms", step: "S05", title: "Jump and filters", labels: area("ui", "priority", "low"), by: capHC, history: []demoEvent{
 		{at: 26*hr - 4*mi, typ: "created", by: capHC, needs: []string{"holotable-comms/S01"}},
@@ -132,7 +129,7 @@ var demoSteps = []demoStep{
 	}},
 	{mission: "ledger-to-bus", step: "S03", title: "Poll asks from the commander drain", labels: area("ledger"), by: capLB, history: []demoEvent{
 		{at: 20*hr - 2*mi, typ: "created", by: capLB},
-		{at: 4 * hr, typ: "canceled", by: human, note: "Superseded by inbox --wait in bus-store S04"},
+		{at: 4 * hr, typ: "stopped", by: human, note: "Waiting for inbox --wait in bus-store S04"},
 	}},
 }
 
@@ -153,7 +150,10 @@ func NewDemoBoard(at time.Time, threads map[string]int64) *DemoBoard {
 	for i, st := range demoSteps {
 		id := demoRepo + "/" + st.mission + "/" + st.step
 		t := &BoardStep{ID: id, Step: st.step, Title: st.title, Channel: "m/" + demoRepo + "/" + st.mission,
-			Labels: st.labels, Owner: human, By: st.by, Thread: threads[id]}
+			Labels: st.labels, Owner: human, By: st.by, Thread: threads[id], Role: "trooper", Harness: "pi", Model: "gpt-6.2-sol"}
+		if st.mission == "holotable-comms" {
+			t.Harness, t.Model = "claude", "opus"
+		}
 		for _, e := range st.history {
 			ev := BoardEvent{Type: e.typ, By: e.by, At: at.Add(-e.at), For: e.for_, Kind: e.kind, Note: e.note}
 			for _, n := range e.needs {
@@ -217,6 +217,10 @@ func demoThreads(ctx context.Context, s bus.Store) (map[string]int64, error) {
 // fold applies one event to t, as board's foldTask does; an event from a
 // state it does not apply to changes nothing.
 func (d *DemoBoard) fold(t *BoardStep, e BoardEvent) {
+	t.Update = e.Note
+	if t.Update == "" {
+		t.Update = e.Type
+	}
 	switch e.Type {
 	case "created":
 		t.Needs, t.For = e.Needs, e.For
@@ -235,6 +239,13 @@ func (d *DemoBoard) fold(t *BoardStep, e BoardEvent) {
 		// (Apply records that), so the history says the lease ran out.
 		if t.State == BoardReady {
 			t.State, t.Epoch, t.Claim = BoardClaimed, t.Epoch+1, &BoardClaim{Actor: e.By, Until: e.Until}
+			t.Actor, t.StartedAt, t.Machine = e.By, e.At, "mac"
+			if t.Harness == "claude" {
+				t.Machine = "linux"
+			}
+			if e.By == capLB {
+				t.Role = "captain"
+			}
 		}
 	case "renewed":
 		if t.State == BoardClaimed {
@@ -246,7 +257,7 @@ func (d *DemoBoard) fold(t *BoardStep, e BoardEvent) {
 		}
 	case "completed":
 		if t.State == BoardClaimed {
-			t.State, t.Claim, t.Result = BoardCompleted, nil, e.Note
+			t.State, t.Claim, t.Result, t.FinishedAt = BoardCompleted, nil, e.Note, e.At
 		}
 	case "failed":
 		if t.State == BoardClaimed {
@@ -263,10 +274,10 @@ func (d *DemoBoard) fold(t *BoardStep, e BoardEvent) {
 				t.State = BoardWaiting
 			}
 		}
-	case "canceled":
-		if t.State != BoardCompleted && t.State != BoardCanceled {
-			t.State, t.Claim, t.Reason = BoardCanceled, nil, e.Note
-		}
+	case "stopped":
+		t.State, t.Claim, t.Reason = BoardStopped, nil, e.Note
+	case "retrying":
+		t.State = BoardRetrying
 	case "reopened":
 		if t.State == BoardFailed {
 			t.State, t.Reason = BoardReady, ""
@@ -318,11 +329,11 @@ func (d *DemoBoard) List(ctx context.Context, f BoardFilter) ([]BoardStep, error
 	now := time.Now()
 	var out []BoardStep
 	for _, t := range d.steps {
-		if boardMatches(*t, f, now) {
+		if f.Matches(*t, now) {
 			out = append(out, cloneStep(t))
 		}
 	}
-	slices.SortStableFunc(out, byWritten)
+	slices.SortStableFunc(out, ByWritten)
 	return out, nil
 }
 

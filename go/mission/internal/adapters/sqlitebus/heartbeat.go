@@ -13,6 +13,23 @@ ON CONFLICT(run) DO UPDATE SET beat_at = excluded.beat_at`, run, at.UTC().Format
 	return err
 }
 
+func (s *Store) Heartbeats(ctx context.Context) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT run, beat_at FROM heartbeats`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	beats := make(map[string]string)
+	for rows.Next() {
+		var run, at string
+		if err := rows.Scan(&run, &at); err != nil {
+			return nil, err
+		}
+		beats[run] = at
+	}
+	return beats, rows.Err()
+}
+
 func (s *Store) LastBeat(ctx context.Context, run string) (time.Time, bool, error) {
 	var v string
 	err := s.db.QueryRowContext(ctx, `SELECT beat_at FROM heartbeats WHERE run = ?`, run).Scan(&v)

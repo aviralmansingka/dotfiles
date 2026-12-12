@@ -34,6 +34,7 @@ func TestHolotableCommandWiring(t *testing.T) {
 		{"aviral", "usage", "takes no arguments", []string{"holo", "general"}},
 		{"aviral", "usage", "unknown option --demo", []string{"read", "--demo"}},
 		{"aviral", "usage", "holotable does not take --handle", []string{"holotable", "--handle", "m-1"}},
+		{"aviral", "usage", "requires a terminal", []string{"holo", "--vault", "/tmp/v"}},
 		{"aviral", "usage", "holotable does not take --vault", []string{"holo", "--vault", "/tmp/v", "--demo"}},
 		{"aviral", "usage", "holotable does not take --json", []string{"holotable", "--json"}},
 	}
@@ -68,7 +69,7 @@ func TestHolotableCommandWiring(t *testing.T) {
 	t.Setenv("MISSION_DEMO_BUS", "")
 
 	help := captureStdout(t, func() { execute([]string{"help"}) })
-	if !strings.Contains(help, "mission holotable [--as PROFILE] [--demo]") {
+	if !strings.Contains(help, "mission holotable [--as PROFILE] [--vault PATH | --demo]") {
 		t.Fatal("mission help does not list holotable")
 	}
 	for _, want := range []string{"Inbox, Tags, Board", "U toggles", "1–7", "decision/failure/checkpoint", "M marks all inbox entries", "f toggles follow", "notifications.bell", ".osc9"} {
@@ -78,14 +79,45 @@ func TestHolotableCommandWiring(t *testing.T) {
 	}
 }
 
+func TestHolotableLiveBoard(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	s, err := sqlitebus.Open(t.Context(), filepath.Join(home, "bus.db"))
+	must(t, err)
+	defer s.Close()
+	for _, c := range []struct {
+		env, want string
+		argv      []string
+	}{
+		{"", "vault", []string{"holotable"}},
+		{"~/env", "env", []string{"holo"}},
+		{"~/env", "flag", []string{"holotable", "--vault", "~/flag"}},
+	} {
+		t.Setenv("MISSION_VAULT", c.env)
+		a, err := platform.ParseArgs(c.argv)
+		must(t, err)
+		src, err := liveBoard(a, s)
+		must(t, err)
+		want := filepath.Join(home, c.want)
+		if src.Vault.VaultPath() != want || src.Tracker != src.Vault || src.Bus != s || src.Now == nil {
+			t.Fatalf("mission %v: wrong board source: %+v, vault %q", c.argv, src, src.Vault.VaultPath())
+		}
+		rows, err := src.List(t.Context(), holotable.BoardFilter{})
+		must(t, err)
+		if _, err := os.Stat(want); !os.IsNotExist(err) || len(rows) != 0 {
+			t.Fatalf("expected an empty board without creating %s: %v, %v", want, rows, err)
+		}
+	}
+}
+
 func TestRenames(t *testing.T) {
 	help := captureStdout(t, func() { execute([]string{"holotable", "--help"}) })
-	for _, old := range []string{"Tasks", "Threads", "prototype"} {
+	for _, old := range []string{"Tasks", "Threads", "prototype", "Only --demo supplies steps"} {
 		if strings.Contains(help, old) {
 			t.Errorf("holotable --help still says %q", old)
 		}
 	}
-	for _, want := range []string{"Inbox, Tags, Board", "Board (gb)", "Tags (gt)"} {
+	for _, want := range []string{"Inbox, Tags, Board", "Board (gb)", "Tags (gt)", "$MISSION_VAULT", "group:blocked"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("holotable --help lacks %q", want)
 		}

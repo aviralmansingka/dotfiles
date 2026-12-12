@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"mission.local/prototype/internal/adapters/claims"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
 )
@@ -125,7 +126,7 @@ func (s *App) resume(h, actor string) (captainView, error) {
 	_, e := s.move(h, actor, mission.Move{Event: "resume"}, func(r *mission.Record) error {
 		for i := range r.State.Attempts {
 			if a := &r.State.Attempts[i]; a.Status == mission.StatusStopped {
-				if a.Machine == s.Catalog.Machine() && !a.ProcessExited && processLiveness(*a) == processLive {
+				if !a.ProcessExited && claims.ProcessLive(*a, s.Catalog.Machine()) {
 					return mission.Problem("still_stopping", "run %s is still ending its harness (pid %d); resume again once it exits", a.ID, a.PID)
 				}
 				at := mission.Now()

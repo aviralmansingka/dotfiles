@@ -78,12 +78,26 @@ func (s *Store) AddRepo(slug, checkout, remote string, settings ...mission.Track
 	return r, err
 }
 
-func (s *Store) Repos() ([]mission.Repo, error) {
-	p, e := s.Path()
+func (s *Store) slugs(parts ...string) ([]string, error) {
+	p, e := s.Path(parts...)
 	if e != nil {
 		return nil, e
 	}
 	entries, e := os.ReadDir(p)
+	if e != nil {
+		return nil, e
+	}
+	var out []string
+	for _, v := range entries {
+		if v.IsDir() && mission.ValidSlug(v.Name()) {
+			out = append(out, v.Name())
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) Repos() ([]mission.Repo, error) {
+	slugs, e := s.slugs()
 	if os.IsNotExist(e) {
 		return []mission.Repo{}, nil
 	}
@@ -91,11 +105,8 @@ func (s *Store) Repos() ([]mission.Repo, error) {
 		return nil, e
 	}
 	var out []mission.Repo
-	for _, v := range entries {
-		if !v.IsDir() || !mission.ValidSlug(v.Name()) {
-			continue
-		}
-		r, e := s.Repo(v.Name())
+	for _, slug := range slugs {
+		r, e := s.Repo(slug)
 		if e != nil {
 			return nil, e
 		}

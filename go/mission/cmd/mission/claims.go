@@ -1,15 +1,14 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
+	"mission.local/prototype/internal/adapters/claims"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
 )
@@ -48,41 +47,26 @@ type runSpec struct {
 }
 
 const (
-	claimLive     = "live"
-	claimStale    = "stale"
-	claimUnknown  = "unknown"
-	claimReleased = "released"
+	claimLive     = claims.Live
+	claimStale    = claims.Stale
+	claimUnknown  = claims.Unknown
+	claimReleased = claims.Released
+	liveWindow    = claims.LiveWindow
 	takenOver     = "taken_over"
 )
 
-var liveWindow = 2 * time.Minute
-
-type claimView struct {
-	State       string `json:"state"`
-	HeartbeatAt string `json:"heartbeat_at,omitempty"`
-	Since       string `json:"since,omitempty"`
-}
-
-func (s *App) claimOf(a mission.Attempt) (claimView, error) {
+func (s *App) claimOf(a mission.Attempt) (claims.View, error) {
 	if !mission.Active(a) {
-		return claimView{State: claimReleased, HeartbeatAt: a.HeartbeatAt}, nil
+		return claims.Of(a, time.Time{}, "", time.Time{}), nil
 	}
 	beat, ok, e := s.Beats.LastBeat(a.ID)
-	if e != nil {
-		ok = false
+	if !ok || e != nil {
+		beat = time.Time{}
 	}
-	v := claimView{State: claimUnknown}
-	if ok {
-		v.HeartbeatAt = beat.UTC().Format(time.RFC3339Nano)
-		v.State, v.Since = claimStale, time.Since(beat).Round(time.Second).String()
-	}
-	if ok && time.Since(beat) < liveWindow || a.Machine == s.Catalog.Machine() && processLiveness(a) == processLive {
-		v.State, v.Since = claimLive, ""
-	}
-	return v, e
+	return claims.Of(a, beat, s.Catalog.Machine(), time.Now()), e
 }
 
-func holderLine(h string, a mission.Attempt, v claimView) string {
+func holderLine(h string, a mission.Attempt, v claims.View) string {
 	who := platform.Fallback(a.Agent, "unknown")
 	if a.Harness != "" {
 		who += " via " + a.Harness
@@ -421,28 +405,6 @@ func (s *App) startAttempt(r *mission.Record, st mission.Step, a mission.Attempt
 	r.State.Steps[st.ID] = mission.StepState{Status: "running", Attempt: a.ID, Attempts: ss.Attempts + 1, Base: ss.Base}
 	return &r.State.Attempts[len(r.State.Attempts)-1], nil
 }
-
-func processLiveness(a mission.Attempt) liveness {
-	if a.PID <= 0 || a.Machine != platform.Machine() {
-		return processUninspectable
-	}
-	e := syscall.Kill(a.PID, 0)
-	switch {
-	case e == nil, errors.Is(e, syscall.EPERM):
-		return processLive
-	case errors.Is(e, syscall.ESRCH):
-		return processGone
-	}
-	return processUninspectable
-}
-
-type liveness int
-
-const (
-	processGone liveness = iota
-	processLive
-	processUninspectable
-)
 
 func trimNote(note string) string {
 	n := []rune(strings.TrimSpace(note))

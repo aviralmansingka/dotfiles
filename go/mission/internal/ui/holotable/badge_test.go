@@ -4,7 +4,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -133,17 +132,16 @@ func TestBadgesInAvatarsStackAndSidebar(t *testing.T) {
 func TestBadgesInBoard(t *testing.T) {
 	m, _, _ := boardAt(t, 160, 45)
 	row := rowOf(t, m, "S03 CLI verbs")
-	if !strings.Contains(row, " T01  trooper-bus-store-1 · 9:32 left") {
+	if !strings.Contains(row, " T01  trooper-bus-store-1 · trooper") {
 		t.Fatalf("task row %q", row)
 	}
-	claim := &BoardClaim{Until: time.Now().Add(time.Hour)}
-	if !strings.Contains(m.Render(), m.badge("aviral/trooper-bus-store-1")+" "+m.bMuted().Render("trooper-bus-store-1 · ")+m.leaseStyle(claim, time.Now()).Render("9:32 left")) {
+	if !strings.Contains(m.Render(), m.badge("aviral/trooper-bus-store-1")+" "+m.bMuted().Render("trooper-bus-store-1 · trooper")) {
 		t.Fatal("the row's badge is not styled")
 	}
 	selectStep(t, m, "dotfiles/bus-store/S03")
 	press(m, "enter")
 	pane := threadColumn(m)
-	for _, want := range []string{"◉ claimed · by  T01  trooper-bus-store-1", "· 9:32 left", "owner   AVI  aviral", " CAP  task created by", " T01  task claimed by"} {
+	for _, want := range []string{"◉ running · by  T01  trooper-bus-store-1", "· 9:32 left", "owner   AVI  aviral", " CAP  task created by", " T01  task claimed by"} {
 		if !strings.Contains(pane, want) {
 			t.Fatalf("card lacks %q:\n%s", want, pane)
 		}

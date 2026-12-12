@@ -15,14 +15,16 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"mission.local/prototype/internal/adapters/board"
 	"mission.local/prototype/internal/adapters/sqlitebus"
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ui/holotable"
 )
 
 const holotableHelp = `Holotable, the chat TUI over the same bus store:
-  mission holotable [--as PROFILE] [--demo]   (alias: mission holo)
+  mission holotable [--as PROFILE] [--vault PATH | --demo]   (alias: mission holo)
       Slack-style: a sidebar of Inbox, Tags, Board, a Channels
       section and one section per repo (m/<repo>/<slug> shows as
       # <slug>) with unread badges; messages grouped by author with day
@@ -55,13 +57,13 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       A live mention rings BEL and sends OSC 9. In holotable.json, set
       actors.<actor>.notifications.bell or .osc9 to false to disable either
       independently (both default true; restart to load changes).
-      Board (gb) shows all mission steps, oldest first, with each step's
-      state, id, title, holder and lease countdown or other state fact,
-      channel and age. / filters with channel: label: owner: for: tokens
-      shown as chips; backspace removes the last chip. enter opens the
-      step details and event history; q closes them. The Board never
-      marks messages read and has no composer. o opens the step's thread
-      for replies. Only --demo supplies steps; they change every
+      Board (gb) groups live mission steps by status. It reads --vault PATH
+      (default $MISSION_VAULT or ~/vault) without creating a missing vault.
+      / filters with group:blocked, role:trooper, harness:pi, channel:,
+      label:, owner: or for: tokens; backspace removes the last chip.
+      enter opens step details and event history; q closes them. The Board
+      never marks messages read and has no composer. o opens the step's
+      thread for replies. --demo uses simulated steps that change every
       $MISSION_DEMO_BOARD_EVERY (default 20s).
       ctrl+k (or ctrl+p) jumps, fuzzy, to a channel, a recent thread, an
       actor (which filters the view by that author) or a view; gc focuses
@@ -81,7 +83,7 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
 `
 
 // holotableOptions are the only options holotable takes.
-var holotableOptions = []string{"as", "help", "demo"}
+var holotableOptions = []string{"as", "help", "demo", "vault"}
 
 // signalGrace is how long a signalled holotable gets to wind down through its
 // own deferred cleanup before the signal handler cleans up and exits.
@@ -106,6 +108,9 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 		if !slices.Contains(holotableOptions, k) {
 			return emit(nil, mission.Problem("usage", "holotable does not take --%s; see mission holotable --help", k))
 		}
+	}
+	if a.Has("demo") && a.Has("vault") {
+		return emit(nil, mission.Problem("usage", "holotable does not take --vault with --demo"))
 	}
 	if len(a.Pos) > 1 || len(a.Command) > 0 {
 		return emit(nil, mission.Problem("usage", "holotable takes no arguments; see mission holotable --help"))
@@ -142,12 +147,12 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 		return emit(nil, busCLIError(err))
 	}
 	defer s.Close()
-	var opts []holotable.Option
+	var src holotable.BoardSource
 	if a.Has("demo") {
 		if err := holotable.SeedDemo(ctx, s); err != nil {
 			return emit(nil, busCLIError(err))
 		}
-		board, err := holotable.SeedDemoBoard(ctx, s)
+		demo, err := holotable.SeedDemoBoard(ctx, s)
 		if err != nil {
 			return emit(nil, busCLIError(err))
 		}
@@ -155,16 +160,29 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 		if err != nil {
 			return emit(nil, err)
 		}
-		go board.Run(ctx, every)
-		opts = append(opts, holotable.WithBoard(board))
+		go demo.Run(ctx, every)
+		src = demo
+	} else {
+		src, err = liveBoard(a, s)
+		if err != nil {
+			return emit(nil, err)
+		}
 	}
-	if err := holotable.Run(ctx, decisionBus{Store: s, Args: a}, actor, opts...); err != nil {
+	if err := holotable.Run(ctx, decisionBus{Store: s, Args: a}, actor, holotable.WithBoard(src)); err != nil {
 		if signalled() || errors.Is(err, tea.ErrInterrupted) || errors.Is(err, tea.ErrProgramKilled) {
 			return 1
 		}
 		return emit(nil, err)
 	}
 	return 0
+}
+
+func liveBoard(a platform.Args, s *sqlitebus.Store) (*board.Source, error) {
+	v, err := vaultfs.OpenReader(vaultPath(a))
+	if err != nil {
+		return nil, err
+	}
+	return &board.Source{Tracker: v, Vault: v, Bus: s, Now: time.Now}, nil
 }
 
 func demoBoardEvery() (time.Duration, error) {

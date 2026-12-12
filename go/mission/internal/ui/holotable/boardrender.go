@@ -1,8 +1,11 @@
 package holotable
 
 import (
+	"cmp"
 	"fmt"
 	"image/color"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -28,7 +31,9 @@ var stateIcons = map[BoardState]string{
 	BoardBlocked:   "◫",
 	BoardCompleted: "✓",
 	BoardFailed:    "✗",
-	BoardCanceled:  "⊘",
+	BoardStopped:   "⊘",
+	BoardStuck:     "!",
+	BoardRetrying:  "↻",
 }
 
 // stateColor is board's state colour: ready, claimed and blocked bright;
@@ -39,7 +44,7 @@ func (m *Model) stateColor(s BoardState) color.Color {
 		return m.pal.bright
 	case BoardCompleted:
 		return m.pal.muted
-	case BoardFailed:
+	case BoardFailed, BoardStuck:
 		return m.pal.alert
 	}
 	return m.pal.faint
@@ -94,11 +99,6 @@ func (m *Model) findStep(id string) (BoardStep, bool) {
 			return t, true
 		}
 	}
-	for _, t := range m.boardSteps {
-		if t.ID == id {
-			return t, true
-		}
-	}
 	return BoardStep{}, false
 }
 
@@ -116,50 +116,42 @@ func (m *Model) needs(t BoardStep, at time.Time) string {
 	return strings.Join(parts, " ")
 }
 
-// boardNow is board's "now" column: the one fact that matters for the state
-// the task is in now, at most w columns. A holder shows as its role badge and
-// long name, "T01 trooper-bus-store-1 · 9:28 left"; another user's "via user"
-// goes before the lease is cut.
-func (m *Model) boardNow(t BoardStep, at time.Time, w int) string {
-	mu := m.bMuted()
-	switch stateNow(t, at) {
-	case BoardClaimed:
-		left := lease(t.Claim, at)
-		ls := m.leaseStyle(t.Claim, at).Render(left)
-		b := m.badge(t.Claim.Actor) + " "
-		for _, name := range []string{m.who(t.Claim.Actor), shortName(t.Claim.Actor)} {
-			if lg.Width(b)+lg.Width(name)+3+lg.Width(left) <= w {
-				return b + mu.Render(name+" · ") + ls
+func (m *Model) boardActor(t BoardStep) string {
+	if t.Actor != "" {
+		actor := t.Actor
+		if !strings.Contains(actor, "/") {
+			actor = "/" + actor
+		}
+		return m.badge(actor) + " " + m.bMuted().Render(m.who(t.Actor)+" · "+t.Role)
+	}
+	if t.For != "" {
+		return m.bMuted().Render("for ") + m.badge(t.For) + m.bMuted().Render(" "+m.who(t.For)+" · "+t.Role)
+	}
+	return m.bFaint().Render("— · " + t.Role)
+}
+
+func (m *Model) groupHeader(rows []BoardStep, w int) []string {
+	state := stateNow(rows[0], m.at)
+	text := fmt.Sprintf("%s (%d)", state, len(rows))
+	if state == BoardClaimed {
+		missions, harnesses, machines := map[string]int{}, map[string]int{}, map[string]int{}
+		for _, r := range rows {
+			missions[strings.TrimSuffix(r.ID, "/"+r.Step)]++
+			harnesses[cmp.Or(r.Harness, "—")]++
+			machines[cmp.Or(r.Machine, "—")]++
+		}
+		for _, counts := range []map[string]int{missions, harnesses, machines} {
+			text += "  ·"
+			for _, k := range slices.Sorted(maps.Keys(counts)) {
+				text += fmt.Sprintf(" %s %d", k, counts[k])
 			}
 		}
-		if room := w - lg.Width(b) - 3 - lg.Width(left); room >= 4 {
-			return b + mu.Render(ansi.Truncate(shortName(t.Claim.Actor), room, "…")+" · ") + ls
-		}
-		return mu.Render(ansi.Truncate(shortName(t.Claim.Actor), max(1, w-3-lg.Width(left)), "…")+" · ") + ls
-	case BoardReady:
-		if t.State == BoardClaimed {
-			return mu.Render("lease ran out")
-		}
-		if t.For != "" {
-			return ansi.Truncate(mu.Render("for ")+m.badge(t.For)+mu.Render(" "+m.who(t.For)), w, "…")
-		}
-		return ""
-	case BoardWaiting:
-		return ansi.Truncate(mu.Render("needs ")+m.needs(t, at), w, "…")
-	case BoardBlocked:
-		if t.Blocked == nil {
-			return ""
-		}
-		if t.Blocked.Kind != "" {
-			return ansi.Truncate(mu.Render(t.Blocked.Kind), w, "…")
-		}
-		return ansi.Truncate(mu.Render(firstLine(t.Blocked.Reason)), w, "…")
-	case BoardCompleted:
-		return ansi.Truncate(mu.Render(firstLine(t.Result)), w, "…")
-	case BoardFailed, BoardCanceled:
-		return ansi.Truncate(mu.Render(firstLine(t.Reason)), w, "…")
 	}
-	return ""
+	lines := wrapWords(text, max(1, w-2))
+	for i, line := range lines {
+		lines[i] = fit(" "+m.bDim().Bold(true).Render(line), w)
+	}
+	return lines
 }
 
 // labelChips are a task's labels as chips, key=value, in key order.
@@ -211,8 +203,8 @@ func (m *Model) boardHeadLine(w int) string {
 	cell := func(s string, n int) string { return fit(h.Render(s), n) }
 	age := h.Render(fmt.Sprintf("%*s", c.age, "age"))
 	if c.wide {
-		return fit(" "+cell("  state", c.state)+"  "+cell("task", c.title)+"  "+cell("status", c.now)+"  "+
-			cell("channel", c.where)+"  "+age, w)
+		return fit(" "+cell("  state", c.state)+"  "+cell("task", c.title)+"  "+cell("actor / role", c.now)+"  "+
+			cell("mission", c.where)+"  "+age, w)
 	}
 	tw := max(1, w-1-c.state-2-2-c.age-1)
 	return fit(" "+cell("  state", c.state)+"  "+cell("task", tw)+"  "+age, w)
@@ -241,55 +233,64 @@ func (m *Model) boardLines(w int) ([]string, []int, int, int) {
 	m.boardHead = ""
 	defer func() { m.boardHead = m.boardHeadLine(w) }()
 	focused := m.focus == PaneMain && m.mode == ModeNormal
-	const stateW, ageW = 11, 3
-	where := func(t BoardStep) string { return "#" + channelName(t.Channel) }
-	whereW, nowW := 0, 0
+	const stateW, ageW = 15, 4
+	where := func(t BoardStep) string { return strings.TrimSuffix(t.ID, "/"+t.Step) }
+	whereW, nowW := 7, 12
 	for _, t := range m.boardRows {
 		whereW = max(whereW, lg.Width(where(t)))
-		nowW = max(nowW, lg.Width(m.boardNow(t, at, 36+pillW-badgeW)))
+		nowW = max(nowW, lg.Width(m.boardActor(t)))
 	}
+	whereW = min(whereW, w/4)
+	nowW = min(nowW, w/3)
 	titleW := w - (1 + stateW + 2 + 2 + nowW + 2 + whereW + 2 + ageW + 1)
-	if titleW < 24 {
-		nowW = max(12, nowW-(24-titleW))
-		titleW = w - (1 + stateW + 2 + 2 + nowW + 2 + whereW + 2 + ageW + 1)
-	}
 	wide := w >= wideBoard && titleW >= 16
 	m.boardCols = boardCols{wide: wide, state: stateW, title: titleW, now: nowW, where: whereW, age: ageW}
 	var lines []string
 	start, end := 0, 0
+	groupEnd := 0
 	for i, t := range m.boardRows {
 		cur := stateNow(t, at)
-		age := m.bFaint().Render(fmt.Sprintf("%*s", ageW, ago(t.CreatedAt, at)))
-		mark, title, fact := m.stateMark(cur, false), m.boardTitle(t), func(w int) string { return m.boardNow(t, at, w) }
+		if i == groupEnd {
+			for groupEnd < len(m.boardRows) && stateNow(m.boardRows[groupEnd], at) == cur {
+				groupEnd++
+			}
+			lines = append(lines, m.groupHeader(m.boardRows[i:groupEnd], w)...)
+		}
+		since := t.StartedAt
+		if !t.FinishedAt.IsZero() {
+			since = t.FinishedAt
+		}
+		if since.IsZero() {
+			since = t.CreatedAt
+		}
+		elapsed := "—"
+		if !since.IsZero() {
+			elapsed = ago(since, at)
+		}
+		age := m.bFaint().Render(fmt.Sprintf("%*s", ageW, elapsed))
+		mark, title, fact := m.stateMark(cur, false), m.boardTitle(t), m.boardActor(t)
 		if t.ID == m.boardOut {
 			// The card's task, left out by the chips: muted, and
 			// saying so in place of its fact.
 			mark = m.bFaint().Render(stateIcons[cur] + " " + string(cur))
 			title = m.bFaint().Render(t.Step + " " + firstLine(t.Title))
-			fact = func(w int) string { return ansi.Truncate(m.bFaint().Italic(true).Render(m.cardNote()), w, "…") }
+			fact = m.bFaint().Italic(true).Render(m.cardNote())
 		}
-		// Every task is two rows: the columns, then its tags under the task
-		// column (and, when narrow, the status after them).
 		tags := m.labelChips(t.Labels)
+		run := m.bMuted().Render(cmp.Or(t.Harness, "—") + " / " + cmp.Or(t.Model, "—"))
+		update := m.bDim().Render(firstLine(cmp.Or(t.Update, "—")))
 		var row []string
 		if wide {
 			row = []string{
 				" " + fit(mark, stateW) + "  " + fit(title, titleW) + "  " +
-					fit(fact(nowW), nowW) + "  " + fit(m.bFaint().Render(where(t)), whereW) + "  " + age,
-				strings.Repeat(" ", 1+stateW+2) + ansi.Truncate(tags, titleW, "…"),
+					fit(fact, nowW) + "  " + fit(m.bFaint().Render(where(t)), whereW) + "  " + age,
+				strings.Repeat(" ", 1+stateW+2) + fit(update, titleW) + "  " + fit(run, nowW) + "  " + tags,
 			}
 		} else {
 			tw := max(1, w-1-stateW-2-2-ageW-1)
-			second := tags
-			if f := fact(max(1, tw)); f != "" {
-				if second != "" {
-					second += "  "
-				}
-				second += f
-			}
 			row = []string{
 				" " + fit(mark, stateW) + "  " + fit(title, tw) + "  " + age,
-				strings.Repeat(" ", 1+stateW+2) + ansi.Truncate(second, max(1, w-1-stateW-2), "…"),
+				" " + fit(m.bFaint().Render(missionOf(t.ID)), stateW) + "  " + fact + "  " + run + "  " + update + "  " + tags,
 			}
 		}
 		if i == m.mainCur {
@@ -304,7 +305,7 @@ func (m *Model) boardLines(w int) ([]string, []int, int, int) {
 			lines = append(lines, line)
 		}
 	}
-	m.mainRowLines = max(1, len(lines)/len(m.boardRows))
+	m.mainRowLines = 2
 	return lines, nil, start, end
 }
 
@@ -430,10 +431,15 @@ func (m *Model) detailLines(w int) []string {
 	}
 	var parts []part
 	switch {
-	case cur == BoardClaimed:
-		parts = []part{{"by ", m.badge(t.Claim.Actor), m.who(t.Claim.Actor), m.bMuted()}, {"", "", lease(t.Claim, at), m.leaseStyle(t.Claim, at)}}
+	case cur == BoardClaimed && t.Claim != nil:
+		parts = []part{{"by ", m.badge(t.Claim.Actor), m.who(t.Claim.Actor), m.bMuted()}}
+		if t.Claim.State != "" {
+			parts = append(parts, part{"", "", "claim " + t.Claim.State, m.bMuted()})
+		} else if !t.Claim.Until.IsZero() {
+			parts = append(parts, part{"", "", lease(t.Claim, at), m.leaseStyle(t.Claim, at)})
+		}
 	case lapsed(t, at):
-		parts = []part{{"", m.badge(t.Claim.Actor), m.who(t.Claim.Actor) + "'s lease ran out", m.bMuted()}}
+		parts = []part{{"", m.badge(t.Claim.Actor), m.who(t.Claim.Actor) + " missed an update", m.bMuted()}}
 	}
 	head := m.stateMark(cur, true)
 	for _, p := range parts {
@@ -479,7 +485,9 @@ func (m *Model) detailLines(w int) []string {
 		add(m.bFaint().Render(fmt.Sprintf("%-7s", k)) + m.badge(actor) + " " +
 			m.bDim().Render(ansi.Truncate(m.who(actor), max(1, textW-7-pillW-1), "…")))
 	}
-	actorFact("owner", t.Owner)
+	if t.Owner != "" {
+		actorFact("owner", t.Owner)
+	}
 	if t.For != "" {
 		actorFact("for", t.For)
 	}
@@ -500,7 +508,7 @@ func (m *Model) detailLines(w int) []string {
 		fact("reason", t.Reason)
 	}
 
-	if cur == BoardClaimed && t.Claim != nil && t.Claim.Actor == m.actor {
+	if cur == BoardClaimed && t.Claim != nil && t.Claim.State == "" && t.Claim.Actor == m.actor {
 		blank()
 		for _, line := range wrapWords(elsewhereHint, textW) {
 			add(m.bFaint().Italic(true).Render(line))

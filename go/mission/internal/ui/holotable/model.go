@@ -311,7 +311,6 @@ type Model struct {
 	errs [numSources]error
 
 	boardSrc      BoardSource
-	boardSteps    []BoardStep
 	allSteps      []BoardStep
 	boardLoaded   bool
 	boardChips    []chip

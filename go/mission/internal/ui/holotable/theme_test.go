@@ -184,10 +184,12 @@ func TestTitlesLeaseAndAlerts(t *testing.T) {
 		m.leaseStyle(&BoardClaim{Until: now.Add(-time.Second)}, now).GetForeground() != m.pal.grey2 {
 		t.Fatal("the countdown's colours")
 	}
+	selectStep(t, m, "dotfiles/bus-store/S03")
+	press(m, "enter")
 	if !strings.Contains(m.Render(), m.pal.fg(m.pal.lease).Render("9:32 left")) {
 		t.Fatal("the row's countdown is not yellow")
 	}
-	if m.stateColor(BoardFailed) != m.pal.alert || m.stateColor(BoardCanceled) == m.pal.alert {
-		t.Fatal("failed is red and canceled is not")
+	if m.stateColor(BoardFailed) != m.pal.alert || m.stateColor(BoardStopped) == m.pal.alert {
+		t.Fatal("failed is red and stopped is not")
 	}
 }

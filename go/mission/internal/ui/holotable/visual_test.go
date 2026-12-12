@@ -463,7 +463,7 @@ func TestBoardColumnHeaders(t *testing.T) {
 		head := rows[m.headH()]
 		want := []string{"state", "task", "age"}
 		if m.boardCols.wide {
-			want = []string{"state", "task", "status", "channel", "age"}
+			want = []string{"state", "task", "actor / role", "mission", "age"}
 		}
 		last := -1
 		for _, w := range want {
@@ -476,7 +476,7 @@ func TestBoardColumnHeaders(t *testing.T) {
 		// "state" sits over the state's word, past its icon, and "task" over
 		// the step id.
 		col := func(s, sub string) int { return len([]rune(s[:strings.Index(s, sub)])) }
-		first := rows[m.headH()+boardHeadRows]
+		first := rows[m.headH()+boardHeadRows+1]
 		word := strings.TrimLeft(string([]rune(first)[col(head, "state")-2:]), " ")
 		if !strings.HasPrefix(string([]rune(first)[col(head, "state"):]), strings.Fields(word)[1]) ||
 			col(head, "task") != col(first, "S0") {
@@ -495,11 +495,19 @@ func TestBoardRowsAreTwoLines(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {80, 24}} {
 		m, _, _ := boardAt(t, size[0], size[1])
 		lines, _, start, end := m.boardLines(m.mainVP.Width())
-		if len(lines) != 2*len(m.boardRows) || end-start != 2 {
+		if len(lines) < 2*len(m.boardRows)+len(boardOrder) || end-start != 2 {
 			t.Fatalf("%dx%d: %d lines for %d tasks, selection %d..%d", size[0], size[1], len(lines), len(m.boardRows), start, end)
 		}
+		pos := 0
 		for i, task := range m.boardRows {
-			first, second := ansi.Strip(lines[2*i]), ansi.Strip(lines[2*i+1])
+			for pos < len(lines) && !strings.Contains(ansi.Strip(lines[pos]), task.Step+" ") {
+				pos++
+			}
+			if pos+1 >= len(lines) {
+				t.Fatalf("missing row for %s", task.ID)
+			}
+			first, second := ansi.Strip(lines[pos]), ansi.Strip(lines[pos+1])
+			pos += 2
 			if strings.TrimSpace(first) == "" {
 				t.Fatalf("%dx%d: task %d has a blank first row", size[0], size[1], i)
 			}
@@ -511,7 +519,7 @@ func TestBoardRowsAreTwoLines(t *testing.T) {
 					t.Fatalf("%dx%d: tag %s is on the first row: %q", size[0], size[1], tag, first)
 				}
 			}
-			if task.Labels["area"] != "" && !strings.Contains(second, "area=") {
+			if m.boardCols.wide && task.Labels["area"] != "" && !strings.Contains(second, "area=") {
 				t.Fatalf("%dx%d: tags missing from the second row: %q", size[0], size[1], second)
 			}
 		}

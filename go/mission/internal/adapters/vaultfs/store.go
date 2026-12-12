@@ -24,6 +24,14 @@ type Option func(*Store)
 func WithLockDir(d string) Option { return func(s *Store) { s.LockDir = d } }
 
 func Open(v string, opts ...Option) (*Store, error) {
+	return open(v, true, opts...)
+}
+
+func OpenReader(v string) (*Store, error) {
+	return open(v, false)
+}
+
+func open(v string, create bool, opts ...Option) (*Store, error) {
 	if strings.HasPrefix(v, "~/") {
 		h, _ := os.UserHomeDir()
 		v = filepath.Join(h, v[2:])
@@ -32,13 +40,15 @@ func Open(v string, opts ...Option) (*Store, error) {
 	if e != nil {
 		return nil, e
 	}
-	p = filepath.Clean(p)
-	if e = os.MkdirAll(p, 0700); e != nil {
-		return nil, e
+	if create {
+		if e = os.MkdirAll(p, 0700); e != nil {
+			return nil, e
+		}
 	}
-	p, e = filepath.EvalSymlinks(p)
-	if e != nil {
-		return nil, e
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		p = resolved
+	} else if create || !os.IsNotExist(err) {
+		return nil, err
 	}
 	s := &Store{Vault: p}
 	for _, opt := range opts {
@@ -155,20 +165,13 @@ func (s *Store) List() ([]mission.Record, error) {
 }
 
 func (s *Store) listRepo(slug string) ([]mission.Record, error) {
-	p, e := s.Path(slug)
-	if e != nil {
-		return nil, e
-	}
-	ents, e := os.ReadDir(p)
+	slugs, e := s.slugs(slug)
 	if e != nil {
 		return nil, e
 	}
 	var out []mission.Record
-	for _, v := range ents {
-		if !v.IsDir() || !mission.ValidSlug(v.Name()) {
-			continue
-		}
-		r, e := s.Read(slug + "/" + v.Name())
+	for _, name := range slugs {
+		r, e := s.Read(slug + "/" + name)
 		if e != nil {
 			return nil, e
 		}
@@ -245,6 +248,38 @@ func (s *Store) update(handle, writer string, throughEdit bool, fn func(*mission
 		return s.saveFrom(&r, r.State.Revision-1, writer)
 	})
 	return r, e
+}
+
+func (s *Store) JournalSizes() (map[string]int64, error) {
+	sizes := make(map[string]int64)
+	repos, err := s.slugs()
+	if os.IsNotExist(err) {
+		return sizes, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, repo := range repos {
+		slugs, err := s.slugs(repo)
+		if err != nil {
+			return nil, err
+		}
+		for _, slug := range slugs {
+			path, err := s.Path(repo, slug, "journal.jsonl")
+			if err != nil {
+				return nil, err
+			}
+			info, err := os.Stat(path)
+			if os.IsNotExist(err) {
+				sizes[repo+"/"+slug] = 0
+			} else if err != nil {
+				return nil, err
+			} else {
+				sizes[repo+"/"+slug] = info.Size()
+			}
+		}
+	}
+	return sizes, nil
 }
 
 type journalEntry struct {
