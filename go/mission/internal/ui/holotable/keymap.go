@@ -29,6 +29,7 @@ const (
 	actHalfUp
 	actOpen
 	actToggleThread
+	actDrawer
 	actInsert
 	actFold
 	actNextUnread
@@ -109,6 +110,7 @@ var Keymap = []Binding{
 	bind("Focus", actFocusPrev, "shift+tab / ctrl+h", "focus the previous pane", "shift+tab", "ctrl+h"),
 	bind("Focus", actOpen, "enter", "open a channel or thread; fold a section", "enter"),
 	bind("Focus", actToggleThread, "t", "toggle the thread flyout", "t"),
+	bind("Focus", actDrawer, "ctrl+b / \\", "channels: focus them; narrow, the ☰ drawer", "ctrl+b", "\\"),
 	bind("Move", actDown, "j / down", "down", "j", "down"),
 	bind("Move", actUp, "k / up", "up", "k", "up"),
 	bind("Move", actTop, "gg", "top", "g g"),

@@ -32,19 +32,36 @@ const (
 	groupWindow = 5 * time.Minute
 	// workspace is the name in the sidebar's header.
 	workspace = "holotable"
+	// narrowWidth is the phone breakpoint: below it the sidebar becomes a
+	// drawer over the main pane, and the thread pane replaces the main pane.
+	narrowWidth = 80
+	// backLabel heads a narrow thread or card, which covers the main pane.
+	backLabel = "‹ back"
 )
 
 // View draws the frame Update settled; it changes no state.
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.Render())
 	v.AltScreen = true
+	// All motion, not cell motion: hover selects a message, and cell motion
+	// reports motion only while a button is held.
+	v.MouseMode = tea.MouseModeAllMotion
 	return v
 }
+
+// narrow reports whether the frame uses the phone layout.
+func (m *Model) narrow() bool { return m.width < narrowWidth }
 
 // columns splits the width into sidebar, main, and thread pane. The thread
 // pane narrows first so the main pane keeps a readable width.
 func (m *Model) columns() (side, main, thread int) {
 	w := m.width
+	if m.narrow() {
+		if m.threadOpen {
+			return 0, 0, w // the thread or card replaces the main pane
+		}
+		return 0, w, 0
+	}
 	side = max(18, min(30, w/4))
 	if m.threadOpen && m.opened && m.view.kind == entryTasks {
 		// Board's task pane goes full width below 900px; here the card takes
@@ -137,6 +154,7 @@ func (m *Model) sync() {
 		m.mainHead = m.mainHeadLines(threadW) // the card covers the main pane
 	}
 
+	sideW = m.sidePaneW()
 	setSize(&m.sideVP, sideW-2, m.sideRows())
 	lines, start, end := m.sidebarLines(sideW - 2)
 	m.sideContent = lines
@@ -219,7 +237,10 @@ func (m *Model) Render() string {
 		return lg.Place(max(1, m.width), max(1, m.height), lg.Center, lg.Center, fit(msg, max(1, m.width)))
 	}
 	sideW, mainW, threadW := m.columns()
-	side := m.sidebarPane(sideW, m.height)
+	side := make([]string, m.height)
+	if sideW > 0 {
+		side = m.sidebarPane(sideW, m.height)
+	}
 	// Like Slack, one header box spans the main pane and the thread pane;
 	// under it the two sit side by side, split by a divider that starts on
 	// the row under the box, without joining its border (so the divider's
@@ -260,6 +281,13 @@ func (m *Model) Render() string {
 		}
 		if thread != nil {
 			rows[i] += thread[i-headH]
+		}
+	}
+	if dw := m.drawerShown(); dw > 0 {
+		// The drawer slides in from the left: its right dw columns show.
+		full := m.sidePaneW()
+		for i, line := range m.sidebarPane(full, m.height) {
+			rows[i] = ansi.Cut(line, full-dw, full) + ansi.Cut(rows[i], dw, m.width)
 		}
 	}
 	frame := strings.Join(rows, "\n")
@@ -688,12 +716,16 @@ func (m *Model) threadPane(w, h int) []string {
 // "q close" muted at the right when it fits, as Slack's "Thread ×".
 func (m *Model) closeTitle(title string, w int, focused bool, note ...string) string {
 	head := " " + m.titleStyle(focused).Render(title)
+	if m.narrow() {
+		// The pane covers the main one: a tap on this row goes back to it.
+		head = " " + m.pal.fg(m.pal.accent).Bold(true).Render(backLabel) + head
+	}
 	for _, n := range note {
 		if n != "" {
 			head += m.pal.fg(m.pal.muted).Render(" · " + n)
 		}
 	}
-	if hint := m.pal.fg(m.pal.muted).Render("q close "); lg.Width(head)+2+lg.Width(hint) <= w {
+	if hint := m.pal.fg(m.pal.muted).Render("q close "); !m.narrow() && lg.Width(head)+2+lg.Width(hint) <= w {
 		head = fit(head, w-lg.Width(hint)) + hint
 	}
 	return fit(head, w)

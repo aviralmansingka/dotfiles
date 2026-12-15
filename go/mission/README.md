@@ -241,6 +241,14 @@ Getting around (S05):
 - The last view and channel are saved per actor in `holotable.json`, and the next start
   opens there.
 
+On a phone (below 80 columns) the sidebar becomes a drawer. Tap the `☰` in the header,
+or press `ctrl+b` or `\`, to open it; it shows the unread total. Picking a channel opens
+it and closes the drawer. `esc` or a tap beside it also closes it. A thread or task card
+replaces the main pane, and `‹ back`, `q` or `esc` return. The mouse works at every
+width. Click a row to select it, and click the selected message to open its thread.
+Hover selects in the focused list, and the wheel moves its selection. Click a composer to
+write. Hold shift to select text with the terminal.
+
 New mentions of the acting actor emit BEL and an OSC 9 desktop notification. Old
 mentions at startup and self-mentions do not notify. Both signals default to on.
 Change them independently in `$MISSION_HOLOTABLE_STATE`, or
