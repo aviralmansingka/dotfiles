@@ -47,6 +47,9 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("MISSION_BUS", filepath.Join(dir, "bus.db"))
 	os.Setenv("MISSION_ACTOR", "")
+	if os.Getenv("USER") == "" {
+		os.Setenv("USER", "fixture") // containers often leave USER unset
+	}
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
