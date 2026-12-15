@@ -2,6 +2,7 @@ package bustest
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -26,6 +27,7 @@ func Run(t *testing.T, f Factory) {
 		{"SubtreeAndText", subtreeAndText},
 		{"LabelsAndReservedConvention", labels},
 		{"Idempotency", idempotency},
+		{"Attachments", attachments},
 		{"MentionResolution", mentionResolution},
 		{"InboxReadMarks", inbox},
 		{"ChannelsPrefixAndPrivate", channels},
@@ -248,6 +250,76 @@ func idempotency(t *testing.T, f Factory) {
 	again = ok(other.Post(ctx, in)).get(t)
 	if !again.Duplicate || again.Message.ID != bo.Message.ID || again.Message.ReplyTo != 0 {
 		t.Fatalf("same resolved tuple produced %+v, want duplicate of %+v", again, bo.Message)
+	}
+	if n := len(ok(s.Read(ctx, bus.ReadFilter{})).get(t)); n != 2 {
+		t.Fatalf("messages = %d, want 2", n)
+	}
+}
+
+func attachments(t *testing.T, f Factory) {
+	s, open := f(t)
+	ctx := context.Background()
+	shot, log := []byte("\x89PNG\r\n\x1a\nfake"), []byte("ok 1 - passes\n")
+	files := []bus.AttachmentInput{{Name: "after.png", Data: shot}, {Name: "run.log", ContentType: "text/plain", Data: log}}
+	in := bus.PostInput{Channel: "c", Author: "ana", Text: "fixed, see after", Attachments: files, IdempotencyKey: "k"}
+	posted := post(t, s, in)
+	want := []bus.Attachment{
+		{Name: "after.png", ContentType: "image/png", Size: int64(len(shot)), SHA256: fmt.Sprintf("%x", sha256.Sum256(shot))},
+		{Name: "run.log", ContentType: "text/plain", Size: int64(len(log)), SHA256: fmt.Sprintf("%x", sha256.Sum256(log))},
+	}
+	check := func(label string, got []bus.Attachment) {
+		t.Helper()
+		if len(got) != len(want) || got[0].ID <= 0 || got[1].ID <= got[0].ID {
+			t.Fatalf("%s attachments = %+v", label, got)
+		}
+		for i := range want {
+			w := want[i]
+			w.ID = got[i].ID
+			if got[i] != w {
+				t.Fatalf("%s attachment %d = %+v, want %+v", label, i, got[i], w)
+			}
+		}
+	}
+	check("posted", posted.Attachments)
+	read := ok(open(t).Read(ctx, bus.ReadFilter{Channel: "c"})).get(t)
+	if len(read) != 1 {
+		t.Fatalf("read = %+v", read)
+	}
+	check("read", read[0].Attachments)
+
+	again := ok(s.Post(ctx, in)).get(t)
+	if !again.Duplicate || again.Message.ID != posted.ID {
+		t.Fatalf("same key and files = %+v, want duplicate of %d", again, posted.ID)
+	}
+	check("duplicate", again.Message.Attachments)
+	for _, changed := range [][]bus.AttachmentInput{
+		nil,
+		files[:1],
+		{files[1], files[0]},
+		{files[0], {Name: "run.log", Data: []byte("not ok 1\n")}},
+		{files[0], {Name: "other.log", ContentType: "text/plain", Data: log}},
+	} {
+		in.Attachments = changed
+		var conflict *bus.IdempotencyConflict
+		if _, err := s.Post(ctx, in); !errors.As(err, &conflict) || conflict.OriginalID != posted.ID {
+			t.Fatalf("changed files %d: %v, want conflict naming %d", len(changed), err, posted.ID)
+		}
+	}
+
+	plain := post(t, s, bus.PostInput{Channel: "c", Author: "ana", Text: "no files"})
+	if plain.Attachments != nil {
+		t.Fatalf("plain post attachments = %+v", plain.Attachments)
+	}
+	big := bus.PostInput{Channel: "c", Author: "ana", Text: "too big",
+		Attachments: []bus.AttachmentInput{{Name: "big.bin", Data: make([]byte, bus.MaxAttachmentSize+1)}}}
+	if _, err := s.Post(ctx, big); !errors.Is(err, bus.ErrTooLarge) {
+		t.Fatalf("oversized post: %v, want ErrTooLarge", err)
+	}
+	for _, name := range []string{"", "a/b", "..", "x\ny"} {
+		bad := bus.PostInput{Channel: "c", Author: "ana", Text: "bad", Attachments: []bus.AttachmentInput{{Name: name}}}
+		if _, err := s.Post(ctx, bad); !errors.Is(err, bus.ErrInvalid) {
+			t.Fatalf("name %q: %v, want ErrInvalid", name, err)
+		}
 	}
 	if n := len(ok(s.Read(ctx, bus.ReadFilter{})).get(t)); n != 2 {
 		t.Fatalf("messages = %d, want 2", n)
