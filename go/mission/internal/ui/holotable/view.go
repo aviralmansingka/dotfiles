@@ -166,6 +166,7 @@ func (m *Model) sync() {
 		body, _ := m.helpBody()
 		m.helpOff = max(0, min(m.helpOff, len(body)-m.helpRows()))
 	}
+	m.syncViewer()
 }
 
 func (m *Model) scroll(vp *viewport.Model, free **int, thread, keep bool, bottom, start, end int) {
@@ -230,6 +231,9 @@ func (m *Model) Render() string {
 	if m.width < minWidth || m.height < minHeight {
 		msg := fmt.Sprintf("holotable needs %dx%d; this terminal is %dx%d", minWidth, minHeight, m.width, m.height)
 		return lg.Place(max(1, m.width), max(1, m.height), lg.Center, lg.Center, fit(msg, max(1, m.width)))
+	}
+	if m.viewer != nil {
+		return m.viewerFrame()
 	}
 	sideW, mainW, threadW := m.columns()
 	side := make([]string, m.height)
@@ -833,6 +837,8 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 		}
 	}
 	body = append(body, m.attachmentRows(msg.Attachments, textW)...)
+	body = append(body, m.thumbRows(msg, textW)...)
+	body = append(body, m.unfurlRows(msg, textW)...)
 	body = append(body, m.reactionRows(msg, textW)...)
 	for _, line := range body {
 		out = append(out, blank+line)

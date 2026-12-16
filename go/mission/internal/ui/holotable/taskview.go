@@ -416,6 +416,9 @@ func (m *Model) removeChip() tea.Cmd {
 	if m.view.kind != entryTasks && m.dropFile() {
 		return nil
 	}
+	if m.view.kind != entryTasks {
+		return m.removePreview()
+	}
 	if m.view.kind != entryTasks || len(m.taskChips) == 0 {
 		return nil
 	}

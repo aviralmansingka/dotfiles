@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"time"
 
@@ -402,6 +403,10 @@ type Model struct {
 	typedWhere string
 	schedules  []bus.Schedule
 	schedEdit  *schedEdit
+
+	gfx    graphics
+	rich   richState
+	viewer *viewer
 }
 
 // source names who owns an error shown in the status bar.
@@ -442,6 +447,7 @@ func New(ctx context.Context, s bus.Store, actor string, opts ...Option) *Model 
 		drafts: map[string]*draft{}, motion: newMotion(), gest: newRecognizer(), longIDs: map[int64]bool{}}
 	m.filter = textinput.New()
 	m.filter.Prompt = "/ "
+	m.gfx = detectGraphics(os.Getenv)
 	for _, o := range opts {
 		o(m)
 	}
@@ -870,6 +876,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil // the pointer moved over nothing that changes
 	}
 	cmd := m.update(msg)
+	switch msg.(type) {
+	case itemsMsg, threadMsg:
+		cmd = tea.Batch(cmd, m.richLoads())
+	}
 	m.syncDrafts()
 	m.followPosted()
 	m.keepFocusVisible()
@@ -906,10 +916,22 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.sync() // the sidebar count changed
 		cmd = tea.Batch(cmd, mark)
 	}
-	return m, tea.Batch(cmd, m.frame())
+	return m, tea.Batch(cmd, m.frame(), m.placement())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
+	if cmd, ok := m.updateRich(msg); ok {
+		return cmd
+	}
+	if m.viewer != nil {
+		switch v := msg.(type) {
+		case tea.KeyPressMsg:
+			m.flash = ""
+			return m.viewerKey(v)
+		case tea.MouseMsg:
+			return m.viewerMouse(v)
+		}
+	}
 	if cmd, ok := m.updateTasks(msg); ok {
 		return cmd
 	}
@@ -1526,7 +1548,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.yank(false)
 	case actYankCmd:
 		return m.yank(true)
-	case actOpenFile, actYankFile:
+	case actOpenFile, actYankFile, actViewFile:
 		return m.fileKey(act)
 	case actLabel:
 		return m.startLabel()

@@ -56,7 +56,11 @@ func (m *Model) openActions() {
 		items[2].act = m.open
 	}
 	if len(msg.Attachments) > 0 {
-		items = append(items, sheetItem{"Open attachment", func() tea.Cmd { return m.fileKey(actOpenFile) }})
+		items = append(items, sheetItem{"View attachment", func() tea.Cmd { return m.fileKey(actViewFile) }},
+			sheetItem{"Open attachment", func() tea.Cmd { return m.fileKey(actOpenFile) }})
+	}
+	if len(m.cardsOf(msg)) > 0 {
+		items = append(items, sheetItem{"Remove preview", m.removePreview})
 	}
 	if msg.Author == m.actor && msg.DeletedAt == nil {
 		items = append(items, sheetItem{"Edit", m.startEdit}, sheetItem{"Delete", func() tea.Cmd { m.startDelete(); return nil }})

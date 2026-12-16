@@ -68,6 +68,7 @@ const (
 	actYankCmd
 	actOpenFile
 	actYankFile
+	actViewFile
 	actPin
 	actEdit
 	actDelete
@@ -136,7 +137,8 @@ var Keymap = []Binding{
 	bind("Views", actYank, "y", "yank the selected message id (OSC 52)", "y"),
 	bind("Views", actYankCmd, "yy", "yank its mission read ID command", "y y"),
 	bind("Views", actYankFile, "ya", "yank its attachment's stored path (1–9 picks)", "y a"),
-	bind("Views", actOpenFile, "gf", "open its attachment (1–9 picks); a click on 📎 too", "g f"),
+	bind("Views", actViewFile, "gv", "view its attachment here (1–9 picks); a tap on 📎 too", "g v"),
+	bind("Views", actOpenFile, "gf", "open its attachment in the default app (1–9 picks)", "g f"),
 	bind("Views", actPin, "e", "expand or collapse a long message, and pin it so", "e"),
 	bind("Messages", actReact, "+", "react: 1–6, or ←/→ and enter; click a pill too", "+"),
 	bind("Messages", actEdit, "E", "edit your message; enter saves, esc cancels", "E"),
@@ -153,7 +155,7 @@ var Keymap = []Binding{
 	bind("Inbox and follows", actFollow, "f", "follow sidebar channel or selected thread"),
 	bind("Views", actGoTasks, "gt", "go to tasks", "g t"),
 	bind("Views", actFilter, "/", "filter: by: label:k=v text: reason: (tasks: their own)", "/"),
-	bind("Views", actUnchip, "x / backspace", "drop the last filter chip, or /attach file", "x", "backspace"),
+	bind("Views", actUnchip, "x / backspace", "drop the last chip, /attach file or link preview", "x", "backspace"),
 	bind("Views", actGoLink, "o", "open the task's thread", "o"),
 	bind("Views", actHistoryBack, "ctrl+o", "back to the previous place (no forward: ctrl+i is tab)", "ctrl+o"),
 	bind("Tasks", actTabPrev, "h", "previous state tab", "h"),

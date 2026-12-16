@@ -19,6 +19,8 @@ type renderKey struct {
 	deleted                    bool
 	quote, summary, tail       string
 	reactions, labels          string
+	thumb                      bool
+	rich                       int
 }
 
 const renderedMost = 4096
@@ -27,7 +29,7 @@ func (m *Model) cachedMessage(msg bus.Message, w int, l look) []string {
 	if msg.ID == 0 {
 		return m.message(msg, w, l)
 	}
-	k := renderKey{msg.ID, w, m.dark, l.grouped, l.selected, l.focused, m.expanded(msg.ID, l.selected), l.inThread, 0, len(msg.Attachments), msg.Revision, msg.DeletedAt != nil, l.quote, l.summary, strings.Join(l.tail, "\x00"), "", ""}
+	k := renderKey{msg.ID, w, m.dark, l.grouped, l.selected, l.focused, m.expanded(msg.ID, l.selected), l.inThread, 0, len(msg.Attachments), msg.Revision, msg.DeletedAt != nil, l.quote, l.summary, strings.Join(l.tail, "\x00"), "", "", m.thumbShown(msg.ID), m.rich.gen}
 	if len(msg.Reactions) > 0 {
 		k.reactions = fmt.Sprint(msg.Reactions)
 	}

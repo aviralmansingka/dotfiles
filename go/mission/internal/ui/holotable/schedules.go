@@ -108,7 +108,7 @@ func (m *Model) scheduleKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 func scheduleBlocks(act action) bool {
 	switch act {
 	case actReply, actReplyQuote, actReact, actEdit, actDelete, actLabel, actPin, actYank, actYankCmd,
-		actOpenFile, actYankFile, actFollow, actMarkRead, actMarkUnread, actMarkThrough, actToggleThread, actUnchip:
+		actOpenFile, actYankFile, actViewFile, actFollow, actMarkRead, actMarkUnread, actMarkThrough, actToggleThread, actUnchip:
 		return true
 	}
 	return false
