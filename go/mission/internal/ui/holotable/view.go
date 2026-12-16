@@ -571,11 +571,10 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 	return line
 }
 
-// Powerline half circles round off a pill's ends. They need a Nerd Font,
-// which the general's terminal has.
+// Half circles round off a pill's ends.
 const (
-	pillCapLeft  = "\ue0b6"
-	pillCapRight = "\ue0b4"
+	pillCapLeft  = "◖"
+	pillCapRight = "◗"
 )
 
 // roundPill is an unread count as a red pill with round ends.
