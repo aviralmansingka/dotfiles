@@ -156,12 +156,12 @@ func TestHolotableSignalCleansUp(t *testing.T) {
 	// A program that winds down in time keeps its own cleanup.
 	called := false
 	stopped := make(chan struct{})
-	_, release := trapSignals(func() { close(stopped) }, func() { called = true }, time.Second,
+	_, release := trapSignals(func() { close(stopped) }, func() { called = true }, 200*time.Millisecond,
 		func(int) { t.Error("exit after release") }, syscall.SIGHUP)
 	syscall.Kill(os.Getpid(), syscall.SIGHUP)
 	<-stopped
 	release()
-	time.Sleep(1200 * time.Millisecond)
+	time.Sleep(400 * time.Millisecond)
 	if called {
 		t.Fatal("the trap cleaned up after the program wound down")
 	}

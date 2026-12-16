@@ -169,6 +169,7 @@ func TestLedgerProjectionAfterAttemptPathFailure(t *testing.T) {
 }
 
 func TestLedgerProjectionOutageTakeoverAndLivePID(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	first := f.claim("S01")
 	blocked := filepath.Join(f.vault, "blocked")
@@ -195,6 +196,7 @@ func TestLedgerProjectionOutageTakeoverAndLivePID(t *testing.T) {
 }
 
 func TestLedgerProjectionCustomRunActor(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"healthy", "outage"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newLedgerCLI(t, 1, false)

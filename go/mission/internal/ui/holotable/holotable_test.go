@@ -45,10 +45,10 @@ func open(t *testing.T, s bus.Store, actor string, w, h int, opts ...Option) *Mo
 // start view shows with focus in the sidebar, marking nothing.
 func openIdle(t *testing.T, s bus.Store, actor string, w, h int, opts ...Option) *Model {
 	t.Helper()
-	if os.Getenv(StateEnv) == "" {
-		t.Setenv(StateEnv, filepath.Join(t.TempDir(), "holotable.json"))
-	}
 	m := New(context.Background(), s, actor, opts...)
+	if os.Getenv(StateEnv) == "" {
+		m.statePath, m.errs[srcState] = filepath.Join(t.TempDir(), "holotable.json"), nil
+	}
 	m.live = false
 	// The countdown's tick would sleep a second in drain and then schedule
 	// the next; tests deliver taskTickMsg themselves.
@@ -181,6 +181,7 @@ func sidebarRows(m *Model) []string {
 }
 
 func TestSeedDemoThroughThePort(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 120, 40)
 	ctx := context.Background()
 	msgs, err := m.store.Read(ctx, bus.ReadFilter{})
@@ -240,6 +241,7 @@ func TestSeedDemoThroughThePort(t *testing.T) {
 // pane's header box, its list and its composer fill every row; "? help"
 // sits in the sidebar's bottom edge, and no mode is named anywhere.
 func TestLayoutRegionsWithoutAStatusBar(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 120, 40)
 	rows := assertFrame(t, m, 120, 40)
 	for _, want := range []string{"holotable", "# general"} {
@@ -281,6 +283,7 @@ func TestLayoutRegionsWithoutAStatusBar(t *testing.T) {
 }
 
 func TestInsertModeUsesTheComposer(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 100, 30)
 	press(m, "i")
 	if m.mode != ModeInsert || !strings.Contains(statusRow(m), "INSERT") || !m.composer.Focused() {
@@ -302,6 +305,7 @@ func TestInsertModeUsesTheComposer(t *testing.T) {
 }
 
 func TestCtrlCQuitsFromAnywhere(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 100, 30)
 	if !press(m, "ctrl+c") {
 		t.Fatal("ctrl+c did not quit in normal mode")
@@ -317,6 +321,7 @@ func TestCtrlCQuitsFromAnywhere(t *testing.T) {
 }
 
 func TestQClosesHelpBeforeQuitting(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 100, 30)
 	press(m, "?")
 	if press(m, "q") || m.help {
@@ -328,6 +333,7 @@ func TestQClosesHelpBeforeQuitting(t *testing.T) {
 }
 
 func TestThreadPaneToggle(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 120, 40)
 	press(m, "t")
 	frame := strings.Join(assertFrame(t, m, 120, 40), "\n")
@@ -356,6 +362,7 @@ func TestThreadPaneToggle(t *testing.T) {
 }
 
 func TestThreadLabelsAreNotTruncated(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 80, 24)
 	// #m/dotfiles/bus-store, S01 thread: its last reply is a decision.
 	press(m, "ctrl+h")
@@ -373,6 +380,7 @@ func TestThreadLabelsAreNotTruncated(t *testing.T) {
 }
 
 func TestFocusMovement(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 120, 40)
 	steps := []struct {
 		key  string
@@ -401,6 +409,7 @@ func TestFocusMovement(t *testing.T) {
 }
 
 func TestMovementWithinPanes(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 120, 40)
 	// The human read #general through the labels thread: the cursor starts
 	// on the first thread after it.
@@ -467,6 +476,7 @@ func TestMovementWithinPanes(t *testing.T) {
 // TestStoreCallsAreCommands checks that keys never read the store inline: a
 // move returns a command, and the view changes only when its result arrives.
 func TestStoreCallsAreCommands(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 120, 40)
 	m.Update(keyMsgs("ctrl+h")[0])
 	_, cmd := m.Update(keyMsgs("k")[0]) // #commander
@@ -488,6 +498,7 @@ func TestStoreCallsAreCommands(t *testing.T) {
 }
 
 func TestHelpOverlayListsEveryBinding(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{120, 40}, {100, 24}} {
 		m := seeded(t, size[0], size[1])
 		frame := helpSeen(t, m)
@@ -520,6 +531,7 @@ func TestHelpOverlayListsEveryBinding(t *testing.T) {
 }
 
 func TestEveryBindingIsReachable(t *testing.T) {
+	t.Parallel()
 	for _, b := range Keymap {
 		for _, k := range b.Keys() {
 			pending := ""
@@ -537,6 +549,7 @@ func TestEveryBindingIsReachable(t *testing.T) {
 }
 
 func TestSidebarSections(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	ctx := context.Background()
 	paths := []string{"m/dotfiles/gamma", "a/b/c/d/e", "m/dotfiles/beta/s01", "general", "m/dotfiles/alpha", "m/zeta/one", "m/dotfiles"}
@@ -593,6 +606,7 @@ func TestSidebarSections(t *testing.T) {
 }
 
 func TestUnreadCountsSurviveLongNamesAt80x24(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	ctx := context.Background()
 	long := "m/dotfiles/a-very-long-channel-name-for-the-sidebar"
@@ -622,6 +636,7 @@ func TestUnreadCountsSurviveLongNamesAt80x24(t *testing.T) {
 
 // A long channel path is cut in the header box; the counts stay whole.
 func TestHeaderTruncatesTheLocationOnly(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	ctx := context.Background()
 	long := "m/dotfiles/" + strings.Repeat("deep-", 8) + "channel"
@@ -643,6 +658,7 @@ func TestHeaderTruncatesTheLocationOnly(t *testing.T) {
 }
 
 func TestResizeTo100x24(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 160, 50)
 	press(m, "t")
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
@@ -664,6 +680,7 @@ func TestResizeTo100x24(t *testing.T) {
 // TestPrintFrames writes the frames to the test log for a human to look at:
 // HOLOTABLE_PRINT=1 go test -run PrintFrames -v.
 func TestPrintFrames(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("HOLOTABLE_PRINT") == "" {
 		t.Skip("set HOLOTABLE_PRINT=1 to print frames")
 	}
@@ -690,6 +707,7 @@ func helpSeen(t *testing.T, m *Model) string {
 }
 
 func TestHelpScrollsOnShortTerminals(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 80, 16)
 	press(m, "?")
 	first := strings.Join(assertFrame(t, m, 80, 16), "\n")
@@ -719,6 +737,7 @@ func TestHelpScrollsOnShortTerminals(t *testing.T) {
 // TestAnswersClearOnlyTheirOwnError checks that a good thread load does not
 // hide an earlier failed channel read.
 func TestAnswersClearOnlyTheirOwnError(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 120, 40)
 	press(m, "t")
 	m.Update(itemsMsg{seq: 1 << 30, loc: m.Location(), err: errors.New("disk on fire")})
@@ -739,6 +758,7 @@ func TestAnswersClearOnlyTheirOwnError(t *testing.T) {
 // the main pane's headers keep the time whole and shorten the author
 // instead, and the thread summaries keep their reply count whole.
 func TestHeadersKeepTimeAndRepliesAt80(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 100, 24)
 	press(m, "ctrl+h")
 	selectSide(t, m, "# holotable-comms")

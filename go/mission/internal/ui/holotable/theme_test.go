@@ -40,6 +40,7 @@ func contrast(a, b color.Color) float64 {
 // The dark palette is gruvbox-material's, mapped by use as the human's nvim
 // config sets it.
 func TestGruvboxThemeMapping(t *testing.T) {
+	t.Parallel()
 	p := newPalette(true)
 	for _, c := range []struct {
 		name string
@@ -102,6 +103,7 @@ func TestGruvboxThemeMapping(t *testing.T) {
 // The light palette uses gruvbox-material's "mix" foregrounds, as the dark
 // one does.
 func TestLightPaletteIsMix(t *testing.T) {
+	t.Parallel()
 	p := newPalette(false)
 	for _, c := range []struct {
 		got  color.Color
@@ -119,6 +121,7 @@ func TestLightPaletteIsMix(t *testing.T) {
 // Muted text and every pill read on their backgrounds; the greys lifted on
 // a selection gain contrast.
 func TestGruvboxContrast(t *testing.T) {
+	t.Parallel()
 	p := newPalette(true)
 	bg0 := lg.Color(gbBg0)
 	for _, c := range []struct {

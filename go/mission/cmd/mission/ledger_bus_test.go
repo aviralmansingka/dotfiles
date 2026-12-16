@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -60,6 +61,60 @@ type ledgerEnvelope struct {
 	} `json:"error"`
 }
 
+var ledgerBuild struct {
+	once sync.Once
+	dir  string
+	path string
+	err  error
+}
+
+func ledgerBinary(t *testing.T) string {
+	t.Helper()
+	ledgerBuild.once.Do(func() {
+		ledgerBuild.path, ledgerBuild.err = buildLedgerBinary(ledgerBuild.dir)
+	})
+	if ledgerBuild.err != nil {
+		t.Fatal(ledgerBuild.err)
+	}
+	return ledgerBuild.path
+}
+
+func buildLedgerBinary(dir string) (string, error) {
+	cwd, e := os.Getwd()
+	if e != nil {
+		return "", e
+	}
+	source, e := os.ReadFile(filepath.Join(cwd, "harness.go"))
+	if e != nil {
+		return "", e
+	}
+	overlaySource := filepath.Join(dir, "harness.go")
+	if e := os.WriteFile(overlaySource, append(source, []byte(ledgerHarness)...), 0o600); e != nil {
+		return "", e
+	}
+	overlay, e := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(cwd, "harness.go"): overlaySource}})
+	if e != nil {
+		return "", e
+	}
+	overlayPath := filepath.Join(dir, "overlay.json")
+	if e := os.WriteFile(overlayPath, overlay, 0o600); e != nil {
+		return "", e
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	out := filepath.Join(dir, "mission")
+	build := exec.CommandContext(ctx, "go", "build", "-overlay", overlayPath, "-o", out, ".")
+	for _, entry := range os.Environ() {
+		if !strings.HasPrefix(entry, "MISSION_") {
+			build.Env = append(build.Env, entry)
+		}
+	}
+	if log, e := build.CombinedOutput(); e != nil {
+		return "", fmt.Errorf("build mission: %v\n%s", e, log)
+	}
+	return out, nil
+}
+
 func newLedgerCLI(t *testing.T, steps int, gated bool, checks ...string) *ledgerCLI {
 	t.Helper()
 	dir := t.TempDir()
@@ -73,27 +128,7 @@ func newLedgerCLI(t *testing.T, steps int, gated bool, checks ...string) *ledger
 		}
 	}
 	f.env = append(f.env, "HOME="+dir, "USER=ledger-test", "SHELL=/bin/sh", "PATH="+f.bin+":"+os.Getenv("PATH"), "MISSION_VAULT="+f.vault, "MISSION_BUS="+filepath.Join(dir, "bus.db"), "MISSION_STUB_LOG="+f.logs, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
-	cwd, e := os.Getwd()
-	must(t, e)
-	source, e := os.ReadFile(filepath.Join(cwd, "harness.go"))
-	must(t, e)
-	overlaySource := filepath.Join(dir, "harness.go")
-	must(t, os.WriteFile(overlaySource, append(source, []byte(ledgerHarness)...), 0o600))
-	overlay, e := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(cwd, "harness.go"): overlaySource}})
-	must(t, e)
-	overlayPath := filepath.Join(dir, "overlay.json")
-	must(t, os.WriteFile(overlayPath, overlay, 0o600))
-	buildCtx, cancelBuild := context.WithTimeout(context.Background(), time.Minute)
-	defer cancelBuild()
-	build := exec.CommandContext(buildCtx, "go", "build", "-overlay", overlayPath, "-o", filepath.Join(f.bin, "mission"), ".")
-	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(entry, "MISSION_") {
-			build.Env = append(build.Env, entry)
-		}
-	}
-	if out, e := build.CombinedOutput(); e != nil {
-		t.Fatalf("build mission: %v\n%s", e, out)
-	}
+	must(t, os.Symlink(ledgerBinary(t), filepath.Join(f.bin, "mission")))
 	for _, name := range []string{"mission-stub", "pi"} {
 		must(t, os.WriteFile(filepath.Join(f.bin, name), []byte(ledgerStub), 0o755))
 	}
@@ -205,6 +240,7 @@ func (f *ledgerCLI) claim(step string, extra ...string) mission.Claim {
 }
 
 func TestStepThreadFromCaptain(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	first := f.claim("S01")
 	root := f.rootID("S01")
@@ -279,6 +315,7 @@ func TestStepThreadFromCaptain(t *testing.T) {
 }
 
 func TestEventsInThreads(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, true, `cmd:test "$LEDGER_CHECK" = pass`)
 	claim := f.claim("S01")
 	root := f.rootID("S01")
@@ -333,6 +370,7 @@ func TestEventsInThreads(t *testing.T) {
 }
 
 func TestBusOutage(t *testing.T) {
+	t.Parallel()
 	var results []map[string]any
 	for _, outage := range []bool{false, true} {
 		t.Run(fmt.Sprintf("outage=%v", outage), func(t *testing.T) {
@@ -408,6 +446,7 @@ func TestBusOutage(t *testing.T) {
 }
 
 func TestRunSetsActor(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"explicit", "labels"} {
 		t.Run(name, func(t *testing.T) {
 			f := newLedgerCLI(t, 1, false)

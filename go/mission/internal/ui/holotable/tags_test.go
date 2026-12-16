@@ -9,6 +9,7 @@ import (
 )
 
 func TestTagsGroupsUnreadRootsAndRepliesForEveryActor(t *testing.T) {
+	t.Parallel()
 	for _, actor := range []string{"aviral", "aviral/captain"} {
 		t.Run(actor, func(t *testing.T) {
 			s := tempStore(t)
@@ -39,6 +40,7 @@ func TestTagsGroupsUnreadRootsAndRepliesForEveryActor(t *testing.T) {
 }
 
 func TestEventsStayOnBusButNotInChat(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	ctx := context.Background()
 	root := post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "S01"})
@@ -68,6 +70,7 @@ func TestEventsStayOnBusButNotInChat(t *testing.T) {
 }
 
 func TestInboxReasonChipsIncludeMissionReasons(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []string{bus.ReasonDecision, bus.ReasonFailure, bus.ReasonCheckpoint} {
 		t.Run(reason, func(t *testing.T) {
 			s := tempStore(t)
