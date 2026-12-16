@@ -10,8 +10,6 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-var scheduleTimeLayouts = []string{time.RFC3339, "2006-01-02T15:04"}
-
 func runSchedule(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
 	out["next"] = base + " schedules"
 	switch {
@@ -96,7 +94,7 @@ func cliScheduleInput(ctx context.Context, s bus.Store, a platform.Args, actor s
 		}
 		in.At = now.Add(d)
 	case has("at"):
-		if in.At, err = scheduleTime(a, "at"); err != nil {
+		if in.At, err = scheduleTime(a, "at", now); err != nil {
 			return in, err
 		}
 	}
@@ -105,7 +103,7 @@ func cliScheduleInput(ctx context.Context, s bus.Store, a platform.Args, actor s
 	}
 	switch {
 	case has("until"):
-		in.Until, err = scheduleTime(a, "until")
+		in.Until, err = scheduleTime(a, "until", now)
 	case has("for"):
 		var d time.Duration
 		d, err = positiveDuration(a, "for")
@@ -127,13 +125,11 @@ func cliScheduleInput(ctx context.Context, s bus.Store, a platform.Args, actor s
 	return in, err
 }
 
-func scheduleTime(a platform.Args, flag string) (time.Time, error) {
-	for _, layout := range scheduleTimeLayouts {
-		if t, err := time.ParseInLocation(layout, a.Get(flag), time.Local); err == nil {
-			return t, nil
-		}
+func scheduleTime(a platform.Args, flag string, now time.Time) (time.Time, error) {
+	if t, err := bus.ParseAt(a.Get(flag), now); err == nil {
+		return t, nil
 	}
-	return time.Time{}, mission.Problem("usage", "--%s requires a time like 2026-01-02T15:04:05Z or local 2026-01-02T15:04, got %q", flag, a.Get(flag))
+	return time.Time{}, mission.Problem("usage", "--%s requires a time like 17:00, tomorrow 9:00, 2026-01-02T15:04:05Z or local 2026-01-02T15:04, got %q", flag, a.Get(flag))
 }
 
 func btoi(b bool) int {

@@ -22,7 +22,7 @@ type sheetItem struct {
 }
 
 type actionSheet struct {
-	id    int64
+	title string
 	items []sheetItem
 }
 
@@ -36,6 +36,10 @@ func (m *Model) touchRows() int {
 }
 
 func (m *Model) openActions() {
+	if m.view.kind == entryScheduled {
+		m.openScheduleActions()
+		return
+	}
 	msg, ok := m.selectedMsg()
 	if !ok {
 		return
@@ -61,7 +65,7 @@ func (m *Model) openActions() {
 	if inMain && m.view.kind == entryInbox {
 		mark.act = func() tea.Cmd { return m.markInbox(actMarkRead) }
 	}
-	m.actions = &actionSheet{id: msg.ID, items: append(items, mark)}
+	m.actions = &actionSheet{title: fmt.Sprintf("Message %d", msg.ID), items: append(items, mark)}
 }
 
 var reactNames = []string{"thumbs_up", "heart", "eyes", "white_check_mark", "tada", "smile"}
@@ -80,7 +84,7 @@ func (m *Model) openReactions() {
 		}
 		items = append(items, sheetItem{label, m.react(msg.ID, name, mine)})
 	}
-	m.actions = &actionSheet{id: msg.ID, items: items}
+	m.actions = &actionSheet{title: fmt.Sprintf("Message %d", msg.ID), items: items}
 }
 
 func (m *Model) react(id int64, name string, remove bool) func() tea.Cmd {
@@ -111,7 +115,7 @@ func (m *Model) actionsBox() (x, y, w int, rows []string) {
 		}
 	}
 	h := len(body) + 2
-	box := m.box(w, h, fmt.Sprintf("Message %d", s.id), strings.Join(body, "\n"), true)
+	box := m.box(w, h, s.title, strings.Join(body, "\n"), true)
 	return max(0, (m.width-w)/2), max(0, (m.height-h)/2), w, strings.Split(box, "\n")
 }
 
@@ -132,7 +136,7 @@ func (m *Model) actionsTap(x, y int) tea.Cmd {
 
 func (m *Model) phone() bool { return m.tier() == tierPhone }
 func (m *Model) barShown(thread bool) bool {
-	if !m.phone() || m.mode != ModeNormal || m.view.kind == entryTasks {
+	if !m.phone() || m.mode != ModeNormal || m.view.kind == entryTasks || m.view.kind == entryScheduled {
 		return false
 	}
 	if thread {

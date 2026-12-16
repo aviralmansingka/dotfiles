@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestResolveMentions(t *testing.T) {
@@ -80,6 +81,26 @@ func TestNormalizeEmoji(t *testing.T) {
 	for _, in := range []string{"", "::", "two words", "🦀", "_x"} {
 		if _, err := NormalizeEmoji(in); !errors.Is(err, ErrInvalid) {
 			t.Errorf("NormalizeEmoji(%q) = %v, want ErrInvalid", in, err)
+		}
+	}
+}
+
+func TestParseWhen(t *testing.T) {
+	now := time.Date(2026, 12, 16, 14, 5, 0, 0, time.Local)
+	for in, want := range map[string]time.Time{
+		"30m":              now.Add(30 * time.Minute),
+		"17:00":            time.Date(2026, 12, 16, 17, 0, 0, 0, time.Local),
+		"9:00":             time.Date(2026, 12, 17, 9, 0, 0, 0, time.Local),
+		"tomorrow 9:00":    time.Date(2026, 12, 17, 9, 0, 0, 0, time.Local),
+		"2027-01-02T15:04": time.Date(2027, 1, 2, 15, 4, 0, 0, time.Local),
+	} {
+		if got, err := ParseWhen(in, now); err != nil || !got.Equal(want) {
+			t.Errorf("ParseWhen(%q) = %v, %v; want %v", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", "-5m", "soon", "25:00", "tomorrow"} {
+		if _, err := ParseWhen(in, now); !errors.Is(err, ErrInvalid) {
+			t.Errorf("ParseWhen(%q) err = %v", in, err)
 		}
 	}
 }

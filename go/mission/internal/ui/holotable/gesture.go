@@ -282,6 +282,9 @@ func (m *Model) selectHit(h hit) tea.Cmd {
 }
 
 func (m *Model) longPress(h hit) tea.Cmd {
+	if h.zone == zoneSend && m.actions == nil && (m.mode == ModeNormal || m.mode == ModeInsert) {
+		return m.openLater(h.row == 1)
+	}
 	if m.mode != ModeNormal || m.actions != nil || h.row < 0 || h.zone != zoneMain && h.zone != zoneThread || m.view.kind == entryTasks {
 		return nil
 	}

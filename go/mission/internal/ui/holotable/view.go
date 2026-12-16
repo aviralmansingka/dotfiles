@@ -575,6 +575,8 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		lead, label = "  ↳ ", r.label
 	case entryTasks:
 		lead, label = "  ◉ ", r.label
+	case entryScheduled:
+		lead, label = "  ⏲ ", r.label
 	default:
 		lead, label = "   ", r.label
 	}
@@ -587,7 +589,7 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		style = m.pal.fg(m.pal.grey2)
 	case r.unread > 0:
 		style = m.pal.fg(m.pal.bright).Bold(true)
-	case r.kind == entryInbox || r.kind == entryThreads || r.kind == entryTasks:
+	case r.kind == entryInbox || r.kind == entryThreads || r.kind == entryTasks || r.kind == entryScheduled:
 		style = m.pal.fg(m.pal.text)
 	}
 	if selected {
@@ -596,6 +598,8 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 	badge := ""
 	if r.unread > 0 {
 		badge = m.roundPill(m.unreadText(r))
+	} else if r.kind == entryScheduled && r.count > 0 {
+		badge = m.pill(m.pal.solid, m.pal.text, true, fmt.Sprint(r.count))
 	} else if r.count > 0 {
 		// Board's open-task count is plain text, not an unread pill.
 		badge = m.pal.fg(m.pal.muted).Render(fmt.Sprintf("%d ", r.count))
@@ -671,6 +675,8 @@ func (m *Model) paneHead(w int) (string, string) {
 		title, sub = "↳ Tags", "followed threads with unread messages"
 	case entryFollowThread:
 		title, sub = "★ Thread #"+m.view.path, "followed thread"
+	case entryScheduled:
+		title, sub = "⏲ Scheduled", "x cancel · e edit · t time"
 	default:
 		title = "# " + channelName(m.view.path)
 		if m.view.path != channelName(m.view.path) {
@@ -1010,6 +1016,8 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 		return m.taskLines(w)
 	case m.loading || !m.opened:
 		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("Loading…"), w)}, nil, 0, 1
+	case len(m.items) == 0 && m.view.kind == entryScheduled:
+		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("Nothing scheduled. In a channel: /later 30m TEXT"), w)}, nil, 0, 1
 	case len(m.items) == 0:
 		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("No messages yet."), w)}, nil, 0, 1
 	}
@@ -1049,6 +1057,9 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 			l.tail = append(l.tail, m.pal.fg(m.pal.muted).Render("#"+it.msg.Channel))
 			if it.msg.Re != 0 {
 				l.tail = append(l.tail, m.pal.fg(m.pal.muted).Render("in thread"))
+			}
+			if m.view.kind == entryScheduled {
+				l.tail = append(l.tail, m.pal.fg(m.pal.muted).Render(fmt.Sprintf("⏲ s%d", -it.msg.ID)))
 			}
 		}
 		if it.reason != "" {

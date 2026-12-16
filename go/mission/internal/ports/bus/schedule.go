@@ -135,6 +135,39 @@ func ParseScheduleID(arg string) (int64, error) {
 	return id, nil
 }
 
+var scheduleLayouts = []string{time.RFC3339, "2006-01-02T15:04"}
+
+func ParseAt(s string, now time.Time) (time.Time, error) {
+	for _, layout := range scheduleLayouts {
+		if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
+			return t, nil
+		}
+	}
+	day, clock, tomorrow := now.Local(), s, false
+	if rest, ok := strings.CutPrefix(s, "tomorrow "); ok {
+		day, clock, tomorrow = day.AddDate(0, 0, 1), strings.TrimSpace(rest), true
+	}
+	hm, err := time.Parse("15:04", clock)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%w: time %q (want 30m, 17:00, tomorrow 9:00, or 2026-01-02T15:04)", ErrInvalid, s)
+	}
+	at := time.Date(day.Year(), day.Month(), day.Day(), hm.Hour(), hm.Minute(), 0, 0, time.Local)
+	if !tomorrow && !at.After(now) {
+		at = at.AddDate(0, 0, 1)
+	}
+	return at, nil
+}
+
+func ParseWhen(s string, now time.Time) (time.Time, error) {
+	if d, err := time.ParseDuration(s); err == nil {
+		if d <= 0 {
+			return time.Time{}, fmt.Errorf("%w: duration %q is not positive", ErrInvalid, s)
+		}
+		return now.Add(d), nil
+	}
+	return ParseAt(s, now)
+}
+
 func WaitSending(ctx context.Context, s Store, after int64, wait func(context.Context, int64) (int64, error)) (int64, error) {
 	for {
 		if _, err := s.SendDue(ctx, time.Now()); err != nil {

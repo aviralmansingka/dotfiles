@@ -120,6 +120,7 @@ func (m *Model) jumpTargets() []jumpTarget {
 		{kind: jumpView, label: "Inbox", view: view{kind: entryInbox}},
 		{kind: jumpView, label: "Tags", view: view{kind: entryThreads}},
 		{kind: jumpView, label: "Tasks", view: view{kind: entryTasks}},
+		{kind: jumpView, label: "Scheduled", view: view{kind: entryScheduled}},
 	}
 	for _, ch := range m.channels {
 		ts = append(ts, jumpTarget{kind: jumpView, label: "#" + ch.Path, view: view{kind: entryChannel, path: ch.Path}})
@@ -320,7 +321,7 @@ func (m *Model) switchProfile(actor string) tea.Cmd {
 // has focus, else the main pane's.
 func (m *Model) selectedID() int64 {
 	switch {
-	case m.view.kind == entryTasks:
+	case m.view.kind == entryTasks, m.view.kind == entryScheduled:
 		return 0
 	case m.focus == PaneThread && m.threadOpen && m.threadCur < len(m.thread):
 		return m.thread[m.threadCur].ID

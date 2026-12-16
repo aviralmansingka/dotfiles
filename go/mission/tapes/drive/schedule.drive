@@ -1,0 +1,73 @@
+# Schedules: /later in the composer, the faint ⏲ row, a due post landing, the
+# Scheduled list's t, e and x, and holding ➤ on a phone. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/schedule.drive
+size 100x30
+env MISSION_HOLOTABLE_MOTION=off
+
+run mission post general "Welcome to the bridge." --as commander
+
+start holotable
+wait /Message #general/
+key Enter
+sleep 0.3
+
+# /later WHEN TEXT schedules into the open channel; it shows faintly at the bottom.
+key i
+type /later 17:00 standup notes
+key Enter
+wait /⏲ [A-Za-z0-9 ]*17:00 · standup notes/
+type /later 3s ping the bridge
+key Enter
+wait /⏲ [0-9:]+ · ping the bridge/
+expect /⏲ Scheduled +2/
+capture schedule-ghost
+
+# A running holotable sends the due one; it becomes a normal message.
+wait /ping the bridge.*mission\.schedule=s2/ 8
+expect-not /⏲ [0-9:]+ · ping the bridge/
+capture schedule-sent
+
+# The Scheduled list: t retimes, e edits the text, x cancels.
+key Escape
+sleep 0.3
+key C-k
+type Scheduled
+key Enter
+wait /⏲ Scheduled.*⏲ s1.*standup notes/
+capture schedule-list
+key t
+type tomorrow 9:00
+key Enter
+wait /09:00.*standup notes/
+key e
+type , v2
+key Enter
+wait /standup notes, v2/
+capture schedule-edited
+key x
+wait /Nothing scheduled/
+capture schedule-cancelled
+
+# On a phone, holding ➤ offers Send later presets.
+key C-k
+type general
+key Enter
+wait /Message #general/
+size 50x30
+sleep 0.3
+click 10 29
+wait /Message #general/
+type water the plants
+press 47 29
+sleep 0.8
+release 47 29
+wait /Send later.*In 30 min.*In 1 h.*Tomorrow 9:00/
+capture schedule-phone-sheet
+click 25 15
+wait /⏲ [0-9:]+ · water the plants/
+capture schedule-phone-ghost
+
+key Escape
+sleep 0.3
+key q
+wait-exit
