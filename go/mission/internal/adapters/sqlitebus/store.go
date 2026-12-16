@@ -146,6 +146,16 @@ ON CONFLICT(path) DO NOTHING`, path, private, by, at)
 }
 
 func (s *Store) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, error) {
+	var res bus.PostResult
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var err error
+		res, err = s.post(ctx, tx, in)
+		return err
+	})
+	return res, err
+}
+
+func (s *Store) post(ctx context.Context, tx *sql.Tx, in bus.PostInput) (bus.PostResult, error) {
 	if err := bus.ValidActor(in.Author); err != nil {
 		return bus.PostResult{}, err
 	}
@@ -173,7 +183,7 @@ func (s *Store) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, err
 	}
 
 	var res bus.PostResult
-	err := s.tx(ctx, func(tx *sql.Tx) error {
+	err := func() error {
 		channel, root := in.Channel, in.Re
 		if root != 0 {
 			var ch string
@@ -303,7 +313,7 @@ ON CONFLICT DO NOTHING`, id, channel, in.Author); err != nil {
 		}
 		res = bus.PostResult{Message: m[0]}
 		return nil
-	})
+	}()
 	return res, err
 }
 

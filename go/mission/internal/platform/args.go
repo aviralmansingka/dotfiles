@@ -124,6 +124,13 @@ func BusOption(verb, key string) (value, isSwitch bool) {
 		}
 	case "holotable", "holo":
 		return false, key == "demo"
+	case "schedule":
+		switch key {
+		case "in", "at", "every", "until", "for", "times", "label":
+			return true, false
+		}
+	case "schedules":
+		return false, key == "all"
 	case "inbox", "tags":
 		switch key {
 		case "reason", "wait", "after", "limit", "through":

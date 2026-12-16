@@ -198,6 +198,9 @@ mission wait [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
 mission inbox [--unread] [--reason mention|thread|channel] [--wait D] [--after ID] [--limit N]
 mission inbox mark ID [--unread] | inbox mark --through ID
 mission inbox follow CHANNEL|ID | inbox unfollow CHANNEL|ID | inbox follows
+mission schedule CHANNEL|ID TEXT (--in D | --at T | --every D) [--until T | --for D | --times N] [--label k=v]...
+mission schedule cancel sN
+mission schedules [--all] | schedules run
 ```
 
 `@name` mentions `$USER/name` when that profile exists, else the bare user
@@ -207,6 +210,17 @@ shows the newest N messages. Mark only the inbox entries you handled. Message
 ids only increase and may have gaps, so compare cursors with "greater than".
 `wait` exits 1 on timeout; `inbox --wait` returns `timed_out: true`. Private
 channels are hidden from listings, not access-controlled. The agent loop is in the missions skill § Comms.
+
+`schedule` posts TEXT later as you: once after `--in 1h` or at `--at T` (RFC 3339, or
+local `2026-01-02T15:04`), or every `--every 30m`, first one interval out unless
+`--in` or `--at` sets it. `--until`, `--for` (from the first send) and `--times`
+end a repeat; missed repeats collapse into one send. Each post carries
+`mission.schedule=sN` and `mission.schedule.n`, and lands in your own inbox, so
+a schedule works as a reminder. No daemon sends them: `tail`, `wait`,
+`inbox --wait`, `tags --wait` and the holotable send due schedules once a second,
+and `schedules run` sends them once for a systemd timer. Each send is keyed
+`sched:ID:N`, so concurrent senders post it once. `schedules` lists your pending
+schedules; `--all` adds everyone's, finished and canceled included.
 
 ## Holotable inbox and follows
 

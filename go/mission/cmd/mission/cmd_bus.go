@@ -38,6 +38,17 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
       [--after ID] [--limit N]    --wait blocks up to D while the result is empty
   mission inbox mark ID [--unread] | inbox mark --through ID
   mission inbox follow|unfollow CHANNEL|ID | inbox follows
+  mission schedule CHANNEL|ID TEXT (--in D | --at T | --every D)
+      [--until T | --for D | --times N] [--label k=v]...
+      Post TEXT later as you: once after --in or at --at, or every --every
+      (first send one interval out unless --in or --at). --for runs from the
+      first send. T is RFC 3339 or local 2006-01-02T15:04. Scheduled posts
+      carry mission.schedule=sN and land in your own inbox too.
+  mission schedule cancel sN
+  mission schedules [--all] | schedules run
+      Lists your pending schedules; --all adds everyone's, finished included.
+      tail, wait, inbox --wait, tags --wait and holotable send due schedules
+      once a second; schedules run sends them once (for a systemd timer).
 
   --as PROFILE overrides $MISSION_ACTOR; identity is $USER/PROFILE or $USER.
   A trailing slash reads a channel and its descendants. An ID reads its thread.
@@ -57,7 +68,7 @@ type busResponse map[string]any
 
 func isBusCommand(verb string) bool {
 	switch verb {
-	case "whoami", "actors", "channels", "post", "reply", "read", "tail", "wait", "inbox", "tags":
+	case "whoami", "actors", "channels", "post", "reply", "read", "tail", "wait", "inbox", "tags", "schedule", "schedules":
 		return true
 	}
 	return false
@@ -142,12 +153,15 @@ var busSubOptions = map[string][]string{
 	"inbox follow":    {},
 	"inbox unfollow":  {},
 	"inbox follows":   {},
+	"schedule cancel": {},
+	"schedules run":   {},
 }
 
 func busSubcommand(verb, sub string) string {
 	switch {
 	case verb == "channels" && sub == "create",
-		verb == "inbox" && (sub == "mark" || sub == "follow" || sub == "unfollow" || sub == "follows"):
+		verb == "inbox" && (sub == "mark" || sub == "follow" || sub == "unfollow" || sub == "follows"),
+		verb == "schedule" && sub == "cancel", verb == "schedules" && sub == "run":
 		return verb + " " + sub
 	}
 	return verb
@@ -266,6 +280,8 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 		return runWait(ctx, s, a, base, out)
 	case "inbox", "tags":
 		return runInbox(ctx, s, a, actor, base, out)
+	case "schedule", "schedules":
+		return runSchedule(ctx, s, a, actor, base, out)
 	}
 	return mission.Problem("usage", "unknown bus command %q", a.At(0))
 }

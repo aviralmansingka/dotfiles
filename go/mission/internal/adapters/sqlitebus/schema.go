@@ -108,6 +108,24 @@ FROM mentions JOIN messages ON messages.id = mentions.message
 GROUP BY mentions.actor, COALESCE(messages.re, messages.id)
 ON CONFLICT DO NOTHING;
 `,
+	`
+CREATE TABLE schedules (
+	id          INTEGER PRIMARY KEY AUTOINCREMENT,
+	author      TEXT NOT NULL REFERENCES actors(id),
+	channel     TEXT NOT NULL,
+	re          INTEGER REFERENCES messages(id),
+	text        TEXT NOT NULL,
+	labels      TEXT NOT NULL DEFAULT '{}',
+	next_at     TEXT,
+	every_s     INTEGER,
+	until_at    TEXT,
+	times_left  INTEGER,
+	n           INTEGER NOT NULL DEFAULT 0,
+	canceled_at TEXT,
+	created_at  TEXT NOT NULL
+);
+CREATE INDEX schedules_due ON schedules(next_at) WHERE next_at IS NOT NULL;
+`,
 }
 
 const schemaVersionTable = `
