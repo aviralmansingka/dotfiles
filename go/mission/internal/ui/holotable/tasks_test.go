@@ -339,8 +339,8 @@ func TestTaskColumnsAndFormats(t *testing.T) {
 	}
 	// Narrow: the fact follows the tags on the second row and the channel
 	// hides.
-	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	assertFrame(t, m, 80, 24)
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
+	assertFrame(t, m, 100, 24)
 	rows := plain(m)
 	for i, r := range rows {
 		if strings.Contains(r, "S03 CLI verbs") {
@@ -631,7 +631,7 @@ func TestCountdownTicksOnlyWhileVisible(t *testing.T) {
 }
 
 func TestTaskFramesFit(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {160, 45}} {
+	for _, size := range [][2]int{{100, 24}, {160, 45}} {
 		w, h := size[0], size[1]
 		m, _, _ := tasksAt(t, w, h)
 		sideW, _, _ := m.columns()

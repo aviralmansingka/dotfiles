@@ -27,7 +27,7 @@ func sideCells(m *Model) [][]rune {
 // The unread count is a pill at the right edge with at least one blank
 // column before it; a long name is truncated with … before that gap.
 func TestBadgeGapAndTruncation(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {160, 45}} {
+	for _, size := range [][2]int{{100, 24}, {160, 45}} {
 		s := tempStore(t)
 		ctx := context.Background()
 		names := []string{"m/dotfiles/holotable-comms-with-a-very-long-name", "m/dotfiles/bus-store", "ops"}

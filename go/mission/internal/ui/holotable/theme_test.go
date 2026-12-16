@@ -166,7 +166,7 @@ func TestGruvboxContrast(t *testing.T) {
 // Titles are #ebdbb2 and bold in their boxes; the countdown turns red under
 // a minute; a failed task is red, cancel is orange.
 func TestTitlesLeaseAndAlerts(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {160, 45}} {
+	for _, size := range [][2]int{{100, 24}, {160, 45}} {
 		m := seeded(t, size[0], size[1])
 		title := m.pal.fg(m.pal.title).Bold(true)
 		if !strings.Contains(m.Render(), title.Render(workspace)) || !strings.Contains(m.Render(), title.Render("# general")) {

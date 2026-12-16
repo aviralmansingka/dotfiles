@@ -277,10 +277,15 @@ Getting around (S05):
   than six rows shows its first six and `▸ N more lines` until selected. `e` pins the
   selected message expanded or collapsed.
 
-On a phone (below 80 columns) the sidebar becomes a drawer. Tap the `☰` in the header,
+One breakpoint table sets the layout: a phone (below 60 columns) and a narrow terminal
+(60–99 columns, or 20 rows or fewer) get a drawer instead of the sidebar; 100 columns and
+up keep the sidebar. Tap the `☰` in the header,
 or press `ctrl+b` or `\`, to open it; it shows the unread total. Picking a channel opens
-it and closes the drawer. `esc` or a tap beside it also closes it. A thread or task card
-replaces the main pane, and `‹ back`, `q` or `esc` return. The mouse works at every
+it and closes the drawer. `esc` or a tap beside it also closes it. A narrow terminal opens
+a thread beside the list while the list keeps 40 columns. Otherwise a thread or task card
+slides in as a sheet over about 90% of the width, under a `‹ #channel · N replies` header,
+with the root pinned under it and the Reply composer at the bottom. Tap `‹` or the dimmed
+strip of the channel at its left, or press `q` or `esc`, to close it. The mouse works at every
 width. Click a row to select it, and click the selected message to open its thread.
 Hover selects in the focused list, and the wheel moves its selection. Click a composer to
 write. Hold shift to select text with the terminal.

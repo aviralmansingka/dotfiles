@@ -191,7 +191,7 @@ func TestUnreadCountsAndReadingToTheBottom(t *testing.T) {
 	last := post(t, s, bus.PostInput{Re: root.ID, Author: "aviral/judge", Text: "answer two"})
 	post(t, s, bus.PostInput{Channel: "zeta", Author: "aviral/judge", Text: "over here"})
 
-	m := open(t, s, "aviral", 80, 24)
+	m := open(t, s, "aviral", 100, 24)
 	if m.Location() != "#general" {
 		t.Fatalf("opened %s", m.Location())
 	}
@@ -209,7 +209,7 @@ func TestUnreadCountsAndReadingToTheBottom(t *testing.T) {
 	}
 	// The cursor starts on the first unread thread. Only the roots on screen
 	// are seen, so the position advances over them and no further.
-	frame := strings.Join(assertFrame(t, m, 80, 24), "\n")
+	frame := strings.Join(assertFrame(t, m, 100, 24), "\n")
 	if m.mainCur != 0 || !strings.Contains(frame, "─ New ") {
 		t.Fatalf("ops opened at row %d without the New divider:\n%s", m.mainCur, frame)
 	}
@@ -414,7 +414,7 @@ func TestHelpAndTinyTerminalsMarkNothing(t *testing.T) {
 	if got := readPosition(t, s, "aviral", "general"); got != 0 {
 		t.Fatalf("a too-small terminal marked #general through %d", got)
 	}
-	_, cmd := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	_, cmd := m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	drain(m, cmd)
 	if channelUnread(t, s, "aviral", "general") != 0 {
 		t.Fatal("growing to 80x24 did not mark the drawn root")

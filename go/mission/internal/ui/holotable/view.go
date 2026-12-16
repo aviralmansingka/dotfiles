@@ -31,11 +31,6 @@ const (
 	groupWindow = 5 * time.Minute
 	// workspace is the name in the sidebar's header.
 	workspace = "holotable"
-	// narrowWidth is the phone breakpoint: below it the sidebar becomes a
-	// drawer over the main pane, and the thread pane replaces the main pane.
-	narrowWidth = 80
-	// backLabel heads a narrow thread or card, which covers the main pane.
-	backLabel = "‹ back"
 )
 
 // View draws the frame Update settled; it changes no state.
@@ -48,77 +43,25 @@ func (m *Model) View() tea.View {
 	return v
 }
 
-// narrow reports whether the frame uses the phone layout.
-func (m *Model) narrow() bool { return m.width < narrowWidth }
-
-// columns splits the width into sidebar, main, and thread pane as drawn,
-// while the thread pane eases open or shut.
-func (m *Model) columns() (side, main, thread int) { return m.split(m.motion.thread.pos) }
-
-// mainDrawn is how many of the main pane's columns show: on a phone the
-// thread slides over it from the right.
-func (m *Model) mainDrawn() int {
-	_, mainW, threadW := m.columns()
-	if m.narrow() && mainW > 0 && threadW > 0 {
-		return mainW - eased(m.motion.thread.pos, threadW)
-	}
-	return mainW
-}
-
-// settled is the split the open thread aims at, which decides focus.
-func (m *Model) settled() (side, main, thread int) {
-	if m.threadOpen {
-		return m.split(1)
-	}
-	return m.split(0)
-}
-
-// split lays out the width with the thread pane open by the fraction open.
-// The thread pane narrows first so the main pane keeps a readable width.
-func (m *Model) split(open float64) (side, main, thread int) {
-	w := m.width
-	if m.narrow() {
-		// The thread or card replaces the main pane; between the two both
-		// are laid out full width and mainDrawn says where they meet.
-		switch open {
-		case 0:
-			return 0, w, 0
-		case 1:
-			return 0, 0, w
-		}
-		return 0, w, w
-	}
-	side = max(18, min(30, w/4))
-	switch {
-	case open == 0:
-	case m.opened && m.view.kind == entryTasks && w-side < 100:
-		// Board's task pane goes full width below 900px; here the card takes
-		// the whole main area when the list would be too narrow beside it.
-		thread = w - side
-	case m.opened && m.view.kind == entryTasks:
-		thread = max(40, min(52, w*3/10))
-	default:
-		thread = max(22, min(48, w*3/10))
-		if w-side-thread < 28 {
-			thread = max(0, w-side-28)
-		}
-	}
-	thread = eased(open, thread)
-	return side, w - side - thread, thread
-}
-
 // listRows is the height of the thread list: the frame less the shared
 // header box, the side pane's title row, and the Reply composer's dock. The
 // task card has no composer.
 func (m *Model) listRows() int {
 	if m.view.kind == entryTasks {
+		if m.sheet() {
+			return max(1, m.height-1)
+		}
 		if _, mainW, _ := m.settled(); mainW == 0 {
 			return max(1, m.height-m.headH()) // the header box carries its title
 		}
 		return max(1, m.height-m.headH()-1)
 	}
 	_, _, threadW := m.columns()
-	return max(1, m.height-m.headH()-1-len(m.dock(max(0, threadW-m.threadEdge()), true)))
+	dock := len(m.dock(max(0, threadW-m.threadEdge()), true))
+	if m.sheet() {
+		return max(1, m.height-1-len(m.threadPin)-dock)
+	}
+	return max(1, m.height-m.headH()-1-dock)
 }
 
 // headH is the height of every pane's header box: the main pane's, which
@@ -149,16 +92,6 @@ func (m *Model) mainRows() int {
 // sideRows is the height of the sidebar's list: inside its border, under
 // its header.
 func (m *Model) sideRows() int { return max(0, m.height-m.headH()-1) }
-
-// threadEdge is the divider between the main pane and the thread or task
-// pane: one column, unless the card covers the main pane and the sidebar's
-// border is beside it.
-func (m *Model) threadEdge() int {
-	if _, mainW, _ := m.columns(); mainW == 0 || m.narrow() {
-		return 0
-	}
-	return 1
-}
 
 // sync sizes the viewports and the composer, renders each pane's lines from
 // the current state, and scrolls each so its cursor is visible. Update calls
@@ -197,21 +130,29 @@ func (m *Model) sync() {
 	m.mainSelAt = start - m.mainVP.YOffset()
 
 	tw := max(0, threadW-m.threadEdge())
-	setSize(&m.threadVP, tw, m.listRows())
+	m.threadPin = nil
 	if m.view.kind == entryTasks {
+		setSize(&m.threadVP, tw, m.listRows())
 		m.threadText, m.threadStarts = m.detailLines(tw), nil
 		m.threadVP.SetContentLines(m.threadText)
 		m.detail.off = max(0, min(m.detail.off, len(m.threadText)-m.threadVP.Height()))
 		m.threadVP.SetYOffset(m.detail.off)
 	} else {
-		lines, m.threadStarts, start, end = m.threadLines(tw)
+		var rootEnd int
+		lines, m.threadStarts, start, end, rootEnd = m.threadLines(tw)
+		if m.sheet() && len(m.thread) > 0 && rootEnd > 0 {
+			lines, start, end = m.pinRoot(lines, rootEnd, tw, start, end)
+		}
+		setSize(&m.threadVP, tw, m.listRows())
 		m.threadText = lines
 		m.threadVP.SetContentLines(lines)
 		if m.wantThreadAt != nil && len(m.thread) > 0 {
 			m.threadVP.SetYOffset(start - *m.wantThreadAt)
 			m.wantThreadAt = nil
 		}
-		ensureVisible(&m.threadVP, start, end)
+		if end > 0 {
+			ensureVisible(&m.threadVP, max(0, start), end)
+		}
 		m.threadSelAt = start - m.threadVP.YOffset()
 	}
 
@@ -276,7 +217,7 @@ func (m *Model) Render() string {
 		main = m.mainPane(mainW, bodyH)
 	}
 	tw := threadW - m.threadEdge()
-	if threadW > 0 {
+	if threadW > 0 && !m.sheet() {
 		if m.view.kind == entryTasks {
 			thread = m.taskPane(tw, bodyH)
 		} else {
@@ -284,8 +225,7 @@ func (m *Model) Render() string {
 		}
 	}
 	head := m.mainHead
-	split := main != nil && thread != nil && !m.narrow()
-	slide := m.mainDrawn()
+	split := main != nil && thread != nil
 	divider := m.pal.fg(m.dividerColor()).Render("│")
 	rows := make([]string, m.height)
 	for i := range rows {
@@ -294,15 +234,11 @@ func (m *Model) Render() string {
 			if i < len(head) {
 				rows[i] += head[i]
 			} else {
-				rows[i] += strings.Repeat(" ", mainW+threadW)
+				rows[i] += strings.Repeat(" ", m.width-sideW)
 			}
 			continue
 		}
-		switch {
-		case m.narrow() && main != nil && thread != nil:
-			rows[i] += ansi.Cut(main[i-headH], 0, slide) + ansi.Cut(thread[i-headH], 0, m.width-slide)
-			continue
-		case main != nil:
+		if main != nil {
 			rows[i] += main[i-headH]
 		}
 		if split {
@@ -311,6 +247,9 @@ func (m *Model) Render() string {
 		if thread != nil {
 			rows[i] += thread[i-headH]
 		}
+	}
+	if m.sheet() && threadW > 0 {
+		m.overSheet(rows, threadW)
 	}
 	if dw := m.drawerShown(); dw > 0 {
 		// The drawer slides in from the left: its right dw columns show.
@@ -745,16 +684,12 @@ func (m *Model) threadPane(w, h int) []string {
 // "q close" muted at the right when it fits, as Slack's "Thread ×".
 func (m *Model) closeTitle(title string, w int, focused bool, note ...string) string {
 	head := " " + m.titleStyle(focused).Render(title)
-	if m.narrow() {
-		// The pane covers the main one: a tap on this row goes back to it.
-		head = " " + m.pal.fg(m.pal.accent).Bold(true).Render(backLabel) + head
-	}
 	for _, n := range note {
 		if n != "" {
 			head += m.pal.fg(m.pal.muted).Render(" · " + n)
 		}
 	}
-	if hint := m.pal.fg(m.pal.muted).Render("q close "); !m.narrow() && lg.Width(head)+2+lg.Width(hint) <= w {
+	if hint := m.pal.fg(m.pal.muted).Render("q close "); lg.Width(head)+2+lg.Width(hint) <= w {
 		head = fit(head, w-lg.Width(hint)) + hint
 	}
 	return fit(head, w)
@@ -1081,12 +1016,12 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 // with a day divider wherever the day changes. A reply that
 // quotes a message shows the quote as a block above its text. It returns
 // each message's header line and the selected message's span.
-func (m *Model) threadLines(w int) ([]string, []int, int, int) {
+func (m *Model) threadLines(w int) ([]string, []int, int, int, int) {
 	if w <= 0 {
-		return nil, nil, 0, 0
+		return nil, nil, 0, 0, 0
 	}
 	if len(m.thread) == 0 {
-		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("Select a message and press enter."), w)}, nil, 0, 1
+		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("Select a message and press enter."), w)}, nil, 0, 1, 0
 	}
 	byID := make(map[int64]bus.Message, len(m.thread))
 	for _, msg := range m.thread {
@@ -1095,7 +1030,7 @@ func (m *Model) threadLines(w int) ([]string, []int, int, int) {
 	focused := m.focus == PaneThread
 	var lines []string
 	heads := make([]int, 0, len(m.thread))
-	start, end := 0, 0
+	start, end, rootEnd := 0, 0, 0
 	for i, msg := range m.thread {
 		span := len(lines)
 		grouped := false
@@ -1123,11 +1058,14 @@ func (m *Model) threadLines(w int) ([]string, []int, int, int) {
 		}
 		heads = append(heads, len(lines))
 		lines = append(lines, m.message(msg, w, l)...)
+		if i == 0 {
+			rootEnd = len(lines)
+		}
 		if i == m.threadCur {
 			start, end = span, len(lines)
 		}
 	}
-	return lines, heads, start, end
+	return lines, heads, start, end, rootEnd
 }
 
 // quote is a Slack-style quoted block in w columns: a bar, then the quoted

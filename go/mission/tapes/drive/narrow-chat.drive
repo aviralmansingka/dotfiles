@@ -1,0 +1,51 @@
+# Narrow chat at 72x30: the drawer replaces the sidebar, and the thread opens
+# beside the list while the list keeps 40 columns; at 60 it is a sheet.
+# From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/narrow-chat.drive
+size 72x30
+
+run mission post general "Welcome to the bridge." --as commander
+run mission post m/dotfiles/demo "Demo channel kickoff."
+run mission post general "Review thread for S01" --as captain-demo
+run mission reply 3 "First reply: looks good." --as commander
+run mission reply 3 "Second reply: @aviral can you check?" --as captain-demo
+
+# The conversation takes the width: ☰ in the header, no sidebar.
+start holotable
+wait /☰.*# general.*Review thread for S01/
+expect-not /Channels/
+capture narrow-start
+
+# A tap selects the review thread, a second opens it beside the list.
+click 10 12
+click 10 12
+wait /Thread +q close.*Second reply/
+expect /Welcome to the bridge/
+expect-not /‹/
+sleep 0.5
+capture narrow-thread
+
+# i writes in the thread's Reply composer; enter sends; q closes the thread.
+key i
+type Replied from a narrow terminal.
+key Enter
+wait /Replied from.*narrow/
+key Escape
+sleep 0.3
+key q
+sleep 1
+expect /3 replies/
+expect-not /q close/
+capture narrow-closed
+
+# At 60 columns the list would keep 38: the thread is a sheet, and a tap on
+# the dimmed strip of the channel closes it.
+size 60x30
+wait /☰.*# general/
+key Enter
+wait /‹ #general · 3 replies.*Replied from/
+sleep 0.5
+capture narrow-sheet
+click 2 15
+wait /Welcome to the bridge/
+expect-not /‹ #general/

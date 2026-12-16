@@ -117,7 +117,7 @@ func TestBadgesInAvatarsStackAndSidebar(t *testing.T) {
 	if !strings.Contains(m.Render(), m.badge("aviral")) || !strings.Contains(m.badge("aviral"), bgCode(bgSeq(m.pal.roleHuman))) {
 		t.Fatal("the human's badge is not green")
 	}
-	cmdr := open(t, tempStore(t), "aviral/commander", 80, 24)
+	cmdr := open(t, tempStore(t), "aviral/commander", 100, 24)
 	if rows := sidebarRows(cmdr); rows[1] != " COM  commander" {
 		t.Fatalf("commander's sidebar header %q", rows[1])
 	}

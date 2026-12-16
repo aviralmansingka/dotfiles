@@ -110,7 +110,7 @@ func TestLastSavedOnlyWhenEngaged(t *testing.T) {
 // MAJOR 3: startup shows #general with focus in the sidebar and marks
 // nothing until enter or focus moves into the main pane.
 func TestStartupMarksNothingUntilEngaged(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {100, 30}, {160, 45}} {
+	for _, size := range [][2]int{{100, 24}, {100, 30}, {160, 45}} {
 		s := tempStore(t)
 		if err := SeedDemo(context.Background(), s); err != nil {
 			t.Fatal(err)

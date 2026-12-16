@@ -35,7 +35,7 @@ func tempStore(t *testing.T) bus.Store {
 func open(t *testing.T, s bus.Store, actor string, w, h int, opts ...Option) *Model {
 	t.Helper()
 	m := openIdle(t, s, actor, w, h, opts...)
-	if !m.narrow() {
+	if !m.drawer() {
 		press(m, "enter") // the actor opens the start view, which engages it
 	}
 	return m
@@ -488,7 +488,7 @@ func TestStoreCallsAreCommands(t *testing.T) {
 }
 
 func TestHelpOverlayListsEveryBinding(t *testing.T) {
-	for _, size := range [][2]int{{120, 40}, {80, 24}} {
+	for _, size := range [][2]int{{120, 40}, {100, 24}} {
 		m := seeded(t, size[0], size[1])
 		frame := helpSeen(t, m)
 		for _, b := range Keymap {
@@ -603,8 +603,8 @@ func TestUnreadCountsSurviveLongNamesAt80x24(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	m := open(t, s, "aviral", 80, 24)
-	assertFrame(t, m, 80, 24)
+	m := open(t, s, "aviral", 100, 24)
+	assertFrame(t, m, 100, 24)
 	found := false
 	for _, row := range sidebarRows(m) {
 		if strings.Contains(row, "# a-v") {
@@ -628,10 +628,10 @@ func TestHeaderTruncatesTheLocationOnly(t *testing.T) {
 	if _, err := s.Post(ctx, bus.PostInput{Channel: long, Author: "aviral/captain-holotable-comms", Text: "hi"}); err != nil {
 		t.Fatal(err)
 	}
-	m := open(t, s, "aviral/captain-holotable-comms", 80, 24)
+	m := open(t, s, "aviral/captain-holotable-comms", 100, 24)
 	selectSide(t, m, "# "+channelName(long)) // with no #general, startup opens the inbox
 	press(m, "enter")
-	rows := assertFrame(t, m, 80, 24)
+	rows := assertFrame(t, m, 100, 24)
 	sideW, mainW, _ := m.columns()
 	sub := string([]rune(rows[3])[sideW : sideW+mainW])
 	if !strings.Contains(sub, "m/dotfiles/deep") || !strings.Contains(sub, "…") || !strings.HasSuffix(strings.TrimRight(sub, " │"), "1 thread · 1 message") {
@@ -642,18 +642,18 @@ func TestHeaderTruncatesTheLocationOnly(t *testing.T) {
 	}
 }
 
-func TestResizeTo80x24(t *testing.T) {
+func TestResizeTo100x24(t *testing.T) {
 	m := seeded(t, 160, 50)
 	press(m, "t")
-	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	for _, script := range [][]string{nil, {"t"}, {"ctrl+h"}, {"G"}, {"t", "enter"}, {"i"}} {
 		press(m, script...)
-		rows := assertFrame(t, m, 80, 24)
+		rows := assertFrame(t, m, 100, 24)
 		if !strings.HasPrefix(rows[1], "│ holotable") || !strings.HasPrefix(rows[0], "╭") || !strings.Contains(rows[23], "╰") || !strings.Contains(rows[21], "╭") {
-			t.Fatalf("80x24 %v: frame borders broken:\n%s", script, strings.Join(rows, "\n"))
+			t.Fatalf("100x24 %v: frame borders broken:\n%s", script, strings.Join(rows, "\n"))
 		}
 		if !strings.Contains(rows[23], " ? help ─╯") {
-			t.Fatalf("80x24 %v: ? help clipped: %q", script, rows[23])
+			t.Fatalf("100x24 %v: ? help clipped: %q", script, rows[23])
 		}
 	}
 	// A terminal below the floor gets a message, still inside the frame.
@@ -667,7 +667,7 @@ func TestPrintFrames(t *testing.T) {
 	if os.Getenv("HOLOTABLE_PRINT") == "" {
 		t.Skip("set HOLOTABLE_PRINT=1 to print frames")
 	}
-	m := seeded(t, 80, 24)
+	m := seeded(t, 100, 24)
 	t.Log("\n" + strings.Join(plain(m), "\n"))
 	press(m, "ctrl+h", "G", "k", "enter", "gg", "jj", "enter", "G")
 	t.Log("\n" + strings.Join(plain(m), "\n"))
@@ -739,11 +739,11 @@ func TestAnswersClearOnlyTheirOwnError(t *testing.T) {
 // the main pane's headers keep the time whole and shorten the author
 // instead, and the thread summaries keep their reply count whole.
 func TestHeadersKeepTimeAndRepliesAt80(t *testing.T) {
-	m := seeded(t, 80, 24)
+	m := seeded(t, 100, 24)
 	press(m, "ctrl+h")
 	selectSide(t, m, "# holotable-comms")
 	press(m, "enter", "t")
-	rows := assertFrame(t, m, 80, 24)
+	rows := assertFrame(t, m, 100, 24)
 	sideW, mainW, _ := m.columns()
 	clock := regexp.MustCompile(`\d\d:\d\d$`)
 	// The avatar pill reads as "  CAP  " with its round ends as spaces.

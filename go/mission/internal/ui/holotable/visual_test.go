@@ -128,7 +128,7 @@ func assertTransparent(t *testing.T, m *Model, what string) {
 // pane, the thread pane and the task card are the terminal's own; only the
 // selection bar, chips, the composer's fill, pills and badges are solid.
 func TestNoPaneBackgrounds(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {160, 45}} {
+	for _, size := range [][2]int{{100, 24}, {160, 45}} {
 		m := seeded(t, size[0], size[1])
 		assertTransparent(t, m, fmt.Sprintf("%v channel", size))
 		press(m, "enter")
@@ -286,17 +286,17 @@ func TestSharedHeaderAndDivider(t *testing.T) {
 	if strings.Contains(strings.Join(rows, "\n"), "in #") && !strings.Contains(strings.Join(rows, "\n"), "open thread in #") {
 		t.Fatal("the card still says in #channel")
 	}
-	// At 80 columns the card covers the list: the header box carries its
+	// At 100 columns the card covers the list: the header box carries its
 	// title and q close, over the tabs, and no divider is drawn.
-	nm, _, _ := tasksAt(t, 80, 24)
+	nm, _, _ := tasksAt(t, 100, 24)
 	press(nm, "enter")
-	rows = assertFrame(t, nm, 80, 24)
+	rows = assertFrame(t, nm, 100, 24)
 	sideW, _, _ = nm.columns()
-	if !strings.HasPrefix(cut(1, sideW, 80-sideW), "│ task") || !strings.HasSuffix(cut(1, sideW, 80-sideW), "q close │") ||
+	if !strings.HasPrefix(cut(1, sideW, 100-sideW), "│ task") || !strings.HasSuffix(cut(1, sideW, 100-sideW), "q close │") ||
 		!strings.Contains(rows[3], "open │ waiting") || strings.ContainsRune(rows[nm.headH()-1], '┬') {
 		t.Fatalf("the covering card's header:\n%s", strings.Join(rows[:6], "\n"))
 	}
-	if !strings.Contains(nm.Render(), nm.pal.fg(nm.pal.frameFocus).Render("╭"+strings.Repeat("─", 80-sideW-2)+"╮")) {
+	if !strings.Contains(nm.Render(), nm.pal.fg(nm.pal.frameFocus).Render("╭"+strings.Repeat("─", 100-sideW-2)+"╮")) {
 		t.Fatal("the covering card has focus, but its header box is not aqua")
 	}
 }
@@ -463,7 +463,7 @@ func stripANSI(s string) string {
 // The tasks list has a fixed row of column headers, lined up with the
 // rows' columns, that stays put while the list scrolls.
 func TestTaskColumnHeaders(t *testing.T) {
-	for _, size := range [][2]int{{160, 45}, {100, 30}, {80, 24}} {
+	for _, size := range [][2]int{{160, 45}, {100, 30}, {100, 24}} {
 		m, _, _ := tasksAt(t, size[0], size[1])
 		rows := assertFrame(t, m, size[0], size[1])
 		head := rows[m.headH()]
@@ -498,7 +498,7 @@ func TestTaskColumnHeaders(t *testing.T) {
 // Every task is exactly two rows, with no blank row between tasks: the
 // columns, then its tags under the task column.
 func TestTaskRowsAreTwoLines(t *testing.T) {
-	for _, size := range [][2]int{{160, 45}, {80, 24}} {
+	for _, size := range [][2]int{{160, 45}, {100, 24}} {
 		m, _, _ := tasksAt(t, size[0], size[1])
 		lines, _, start, end := m.taskLines(m.mainVP.Width())
 		if len(lines) != 2*len(m.taskRows) || end-start != 2 {

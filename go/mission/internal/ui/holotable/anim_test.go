@@ -144,8 +144,9 @@ func TestThreadFlyoutEases(t *testing.T) {
 	settles(t, m, still, ticks)
 }
 
-// On a phone the thread slides in over the conversation from the right and
-// ends full width under "‹ back".
+// On a phone the thread sheet slides in over the conversation from the
+// right, and taps land on what each frame draws: the sheet, or the dimmed
+// strip that closes it.
 func TestPhoneThreadSlidesIn(t *testing.T) {
 	m, still := seeded(t, 50, 30), seeded(t, 50, 30)
 	ticks := moving(m)
@@ -160,18 +161,44 @@ func TestPhoneThreadSlidesIn(t *testing.T) {
 			if h := m.hitAt(m.width-tw+1, 10); h.zone != zoneThread {
 				t.Fatalf("inside the %d sliding columns hit %v", tw, h.zone)
 			}
-			if h := m.hitAt(m.width-tw-1, 10); h.zone != zoneMain {
+			if h := m.hitAt(m.width-tw-1, 10); h.zone != zoneStrip {
 				t.Fatalf("beside the %d sliding columns hit %v", tw, h.zone)
 			}
 		}
 	})
-	if widths[0] <= 0 || widths[0] >= 50 || widths[len(widths)-1] != 50 {
-		t.Fatalf("the thread did not slide in: %v", widths)
+	if widths[0] <= 0 || widths[0] >= 45 || widths[len(widths)-1] != 50-m.stripW() {
+		t.Fatalf("the sheet did not slide in: %v", widths)
 	}
-	if !strings.Contains(strings.Join(plain(m), "\n"), backLabel) {
-		t.Fatal("the phone thread has no back row")
+	if !strings.HasPrefix(string([]rune(plain(m)[0])[m.stripW():]), "│ ‹ #general") {
+		t.Fatalf("the sheet has no ‹ header: %q", plain(m)[0])
 	}
 	settles(t, m, still, ticks)
+
+	press(m, "q")
+	press(still, "q")
+	widths = nil
+	frames(t, m, func() {
+		whole(t, m)
+		tw := m.width - m.mainDrawn()
+		widths = append(widths, tw)
+		if tw > 2 && tw < m.width-m.stripW() {
+			if h := m.hitAt(m.width-tw-1, 10); h.zone != zoneMain {
+				t.Fatalf("beside the %d closing columns hit %v", tw, h.zone)
+			}
+		}
+	})
+	if len(widths) < 4 || widths[len(widths)-1] != 0 {
+		t.Fatalf("the sheet did not slide out: %v", widths)
+	}
+	settles(t, m, still, ticks)
+
+	x, y := cellOf(t, m, "Reminder: label step")
+	clickAt(m, x, y)
+	clickAt(m, x, y)
+	frames(t, m, func() { whole(t, m) })
+	if !m.threadOpen || m.mainDrawn() != m.stripW() {
+		t.Fatal("two taps did not open the sheet again")
+	}
 }
 
 // A long message unfolds over a few frames when selected, and folds again.

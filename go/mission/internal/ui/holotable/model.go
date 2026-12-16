@@ -273,8 +273,8 @@ type Model struct {
 
 	// The header line of each main-pane item and thread message, so observe
 	// can tell which are on screen, and the rendered lines of each pane.
-	mainStarts, threadStarts             []int
-	sideContent, mainContent, threadText []string
+	mainStarts, threadStarts                        []int
+	sideContent, mainContent, threadText, threadPin []string
 
 	// seq numbers store requests; each answer kind keeps the newest seq it
 	// applied, and an older answer that finishes late is dropped.
@@ -872,9 +872,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	}
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
-		wasNarrow := m.narrow()
+		wasDrawer := m.drawer()
 		m.width, m.height = v.Width, v.Height
-		if m.narrow() && !wasNarrow && m.focus == PaneSidebar {
+		if m.drawer() && !wasDrawer && m.focus == PaneSidebar {
 			m.focus = PaneMain // as on a phone's start: the drawer shut
 		}
 	case tea.BackgroundColorMsg:
@@ -1193,7 +1193,7 @@ func (m *Model) observe() bool {
 // full-width card covers it.
 func (m *Model) mainShown() bool {
 	_, mainW, _ := m.columns()
-	return mainW > 0
+	return mainW > 0 && !m.covered()
 }
 
 func onScreen(vp viewport.Model, line int) bool {
@@ -1302,7 +1302,7 @@ func (m *Model) rebuildSide() tea.Cmd {
 		// until enter or focus moving into the main pane. A phone, whose
 		// sidebar is a drawer, opens on the conversation instead.
 		m.view, m.opened, m.focus, m.engaged = first, true, PaneSidebar, false
-		if m.narrow() {
+		if m.drawer() {
 			m.focus = PaneMain
 		}
 		if first.kind == entryChannel {
@@ -1373,7 +1373,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if act == actQuit {
 		return tea.Quit
 	}
-	if m.narrow() && !m.help && (act == actEscape || act == actBack) {
+	if m.drawer() && !m.help && (act == actEscape || act == actBack) {
 		// Narrow, esc and q go back: the drawer closes, then the thread or
 		// card that covers the main pane.
 		if m.focus == PaneSidebar {
@@ -1523,7 +1523,7 @@ func (m *Model) insert() tea.Cmd {
 // showMain closes the task card when it covers the main pane, so a mode
 // that types into the main pane (insert, filter) types where it is seen.
 func (m *Model) showMain() {
-	if _, mainW, _ := m.settled(); mainW == 0 && m.threadOpen {
+	if m.covered() {
 		m.threadOpen = false
 		m.focus = PaneMain
 	}
@@ -1532,9 +1532,9 @@ func (m *Model) showMain() {
 // keepFocusVisible moves focus off a pane that is not drawn: never onto the
 // main pane under a full-width card, nor onto a closed thread pane.
 func (m *Model) keepFocusVisible() {
-	_, mainW, threadW := m.settled()
+	_, _, threadW := m.settled()
 	switch {
-	case m.focus == PaneMain && mainW == 0 && threadW > 0:
+	case m.focus == PaneMain && m.covered() && threadW > 0:
 		m.focus = PaneThread
 	case m.focus == PaneThread && (threadW == 0 || !m.threadOpen):
 		m.focus = PaneMain
@@ -1542,7 +1542,7 @@ func (m *Model) keepFocusVisible() {
 }
 
 func (m *Model) panes() []Pane {
-	if _, mainW, _ := m.settled(); m.threadOpen && mainW == 0 {
+	if m.covered() {
 		return []Pane{PaneSidebar, PaneThread}
 	}
 	if m.threadOpen {
