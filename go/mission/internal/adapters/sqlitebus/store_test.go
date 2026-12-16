@@ -165,3 +165,28 @@ func TestHeartbeatKeepsTheLatestBeatPerRun(t *testing.T) {
 		t.Fatalf("last beat %v %v %v", got, ok, err)
 	}
 }
+
+func TestTypingExpiresWithoutAWrite(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
+	ctx := context.Background()
+	at := time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return at }
+	if err := s.Typing(ctx, "ana", "c", 0); err != nil {
+		t.Fatal(err)
+	}
+	at = at.Add(bus.TypingTTL - time.Millisecond)
+	if got, err := s.Typers(ctx); err != nil || len(got) != 1 || !got[0].Until.Equal(at.Add(time.Millisecond)) {
+		t.Fatalf("typers before expiry = %+v, %v", got, err)
+	}
+	at = at.Add(time.Millisecond)
+	if got, err := s.Typers(ctx); err != nil || len(got) != 0 {
+		t.Fatalf("typers at expiry = %+v, %v", got, err)
+	}
+	if err := s.Typing(ctx, "bo", "c", 0); err != nil {
+		t.Fatal(err)
+	}
+	var rows int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM typing`).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("typing rows = %d, %v; the expired one should be gone", rows, err)
+	}
+}

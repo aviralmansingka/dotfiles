@@ -27,6 +27,7 @@ type busEnvelope struct {
 		Channels  []bus.Channel `json:"channels"`
 		Actors    []bus.Actor   `json:"actors"`
 		Channel   string        `json:"channel"`
+		Typers    []bus.Typer   `json:"typers"`
 	} `json:"data"`
 }
 
@@ -371,5 +372,28 @@ func TestBusReact(t *testing.T) {
 	}
 	if env := busRun(t, "bo", "react", "3", "not emoji"); env.OK || env.Error.Code != "usage" {
 		t.Fatalf("bad emoji = %+v", env)
+	}
+}
+
+func TestBusTyping(t *testing.T) {
+	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
+	t.Setenv("MISSION_ACTOR", "")
+	busOK(t, "ana", "post", "general", "root")
+	busOK(t, "bo", "typing", "general")
+	env := busOK(t, "ana", "typing", "general")
+	if len(env.Data.Typers) != 2 || env.Data.Typers[0].Actor != "ana" || env.Data.Typers[1].Actor != "bo" || env.Data.Next != "mission read 'general'" {
+		t.Fatalf("typing = %+v", env.Data)
+	}
+	if env := busOK(t, "bo", "typing", "general", "--thread", "1"); len(env.Data.Typers) != 1 || env.Data.Typers[0].Thread != 1 || env.Data.Next != "mission read 1" {
+		t.Fatalf("typing --thread = %+v", env.Data)
+	}
+	busOK(t, "bo", "post", "general", "sent")
+	if env := busOK(t, "ana", "typing", "general"); len(env.Data.Typers) != 1 || env.Data.Typers[0].Actor != "ana" {
+		t.Fatalf("typers after bo posts = %+v", env.Data.Typers)
+	}
+	for _, argv := range [][]string{{"typing"}, {"typing", "general", "--thread", "x"}, {"typing", "bad channel!"}, {"typing", "general", "--remove"}} {
+		if env := busRun(t, "ana", argv...); env.OK || env.Error.Code != "usage" {
+			t.Fatalf("mission %v = %+v", argv, env)
+		}
 	}
 }

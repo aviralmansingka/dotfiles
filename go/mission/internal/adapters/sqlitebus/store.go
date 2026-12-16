@@ -320,6 +320,9 @@ SELECT actor, ?, 'channel' FROM follows WHERE channel = ? AND actor <> ?
 ON CONFLICT DO NOTHING`, id, channel, in.Author); err != nil {
 			return err
 		}
+		if err := stopTyping(ctx, tx, in.Author, channel, root); err != nil {
+			return err
+		}
 		if err := recordChange(ctx, tx, id, "post", at); err != nil {
 			return err
 		}
