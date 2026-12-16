@@ -37,6 +37,7 @@ type richState struct {
 	thumbs    map[string]image.Image
 	thumbBad  map[string]bool
 	thumbAsk  map[string]bool
+	slots     chan struct{}
 }
 
 type msgURLs struct {
@@ -120,10 +121,17 @@ func setTrue[K comparable](s map[K]bool, k K) map[K]bool {
 	return s
 }
 
+const unfurlsInFlight = 4
+
 func (m *Model) fetchUnfurl(url string) tea.Cmd {
-	ctx, u := m.ctx, m.rich.unfurler
+	if m.rich.slots == nil {
+		m.rich.slots = make(chan struct{}, unfurlsInFlight)
+	}
+	ctx, u, slots := m.ctx, m.rich.unfurler, m.rich.slots
 	return func() tea.Msg {
+		slots <- struct{}{}
 		card, err := u.Unfurl(ctx, url)
+		<-slots
 		if err != nil && card.Kind == "" {
 			card = bus.Unfurl{URL: url, Kind: bus.UnfurlNone}
 		}

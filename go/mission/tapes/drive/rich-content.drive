@@ -42,8 +42,8 @@ wait /Message #general/
 # 2 views the code, highlighted with line numbers.
 key g v
 key 2
-wait /1 │ package main/
-expect /6 │     fmt\.Println\("holotable"\)/
+wait /1  package main/
+expect /6      fmt\.Println\("holotable"\)/
 capture rich-code
 key q
 wait /Message #general/

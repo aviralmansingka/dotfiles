@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"math/rand/v2"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -62,9 +63,9 @@ func viewerFiles(t *testing.T) []bus.AttachmentInput {
 func TestAttachmentViewerFrames(t *testing.T) {
 	want := map[string][]string{
 		"quad.png":  {"▀▀", "2×4 · 96 B"},
-		"main.go":   {"1 │ package main", "5 │ func main() {"},
+		"main.go":   {"1  package main", "5  func main() {"},
 		"notes.md":  {"Plan", "ship the viewer", "then unfurls"},
-		"data.json": {`2 │   "a": 1,`, "4 │     true,"},
+		"data.json": {`2    "a": 1,`, "4      true,"},
 		"table.csv": {"name", "build.log", "report.json", "──"},
 		"doc.pdf":   {"PDF 1.4", "Quarterly plan", "pages", "o opens it in the default app"},
 		"blob.bin":  {"blob.bin", "application/octet-stream", "00000000  00 01 02 ff 41", "....A", "o opens it in the default app"},
@@ -96,7 +97,7 @@ func TestAttachmentViewerFrames(t *testing.T) {
 				}
 			}
 			assertGlyphs(t, fmt.Sprint(size, f.Name), frame)
-			if size[0] < 60 && f.Name == "main.go" && !strings.Contains(text, "  │ ") {
+			if size[0] < 60 && f.Name == "main.go" && !regexp.MustCompile(`\n {4,}as to wrap`).MatchString(text) {
 				t.Errorf("%v: the long line does not wrap under a blank gutter:\n%s", size, text)
 			}
 			if size[0] < 60 && !strings.HasPrefix(plain(m)[0], " ‹ "+f.Name) {
@@ -128,7 +129,7 @@ func TestViewerScrollsLongFiles(t *testing.T) {
 		t.Fatalf("j then ctrl+d: off %d", m.viewer.off)
 	}
 	press(m, "G")
-	if !strings.Contains(strings.Join(plain(m), "\n"), "200 │ line 200") {
+	if !strings.Contains(strings.Join(plain(m), "\n"), "200  line 200") {
 		t.Fatal("G does not reach the last line")
 	}
 	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp, X: 10, Y: 10})

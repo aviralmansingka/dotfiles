@@ -36,6 +36,7 @@ const (
 	viewTextMost  = 1 << 20
 	viewLinesMost = 5000
 	tabWidth      = 4
+	viewPxMost    = 1600
 )
 
 type viewer struct {
@@ -48,6 +49,7 @@ type viewer struct {
 	off     int
 	lines   []string
 	linesW  int
+	linesH  int
 	linesOf bool
 	placed  string
 }
@@ -96,7 +98,9 @@ func (m *Model) viewFile(f bus.Attachment) tea.Cmd {
 		data, err := os.ReadFile(stored)
 		out := viewerLoadedMsg{sha: f.SHA256, data: data, err: err}
 		if err == nil && isImage(f.Name, f.ContentType) {
-			out.img, out.err = decodeImage(data)
+			if out.img, out.err = decodeImage(data); out.err == nil {
+				out.img = shrink(out.img, viewPxMost)
+			}
 		}
 		return out
 	}
@@ -188,8 +192,8 @@ func (m *Model) syncViewer() {
 		return
 	}
 	cw, rows := m.viewerW(), m.viewerRows()
-	if !vw.linesOf || vw.linesW != cw || vw.kind == kindImage {
-		vw.lines, vw.linesW, vw.linesOf = m.viewerLines(cw, rows), cw, true
+	if !vw.linesOf || vw.linesW != cw || vw.linesH != rows {
+		vw.lines, vw.linesW, vw.linesH, vw.linesOf = m.viewerLines(cw, rows), cw, rows, true
 	}
 	vw.off = max(0, min(vw.off, len(vw.lines)-rows))
 }
@@ -332,8 +336,8 @@ func (m *Model) codeLines(data []byte, name string, cw int) []string {
 		lines = lines[:viewLinesMost]
 	}
 	numW := len(strconv.Itoa(len(lines)))
-	gutterW := numW + 3
-	mu, rule := m.pal.fg(m.pal.faint), m.pal.fg(m.pal.line)
+	gutterW := numW + 2
+	mu := m.pal.fg(m.pal.faint)
 	textW := max(1, cw-gutterW)
 	var out []string
 	for i, line := range lines {
@@ -343,7 +347,7 @@ func (m *Model) codeLines(data []byte, name string, cw int) []string {
 			if j == 0 {
 				num = fmt.Sprintf("%*d", numW, i+1)
 			}
-			out = append(out, mu.Render(num)+rule.Render(" │ ")+p)
+			out = append(out, mu.Render(num)+"  "+p)
 		}
 	}
 	return out

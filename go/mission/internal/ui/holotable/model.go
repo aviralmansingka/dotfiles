@@ -469,6 +469,9 @@ func Run(ctx context.Context, s bus.Store, actor string, opts ...Option) error {
 
 func (m *Model) setPalette(dark bool) {
 	m.dark, m.pal = dark, newPalette(dark)
+	if m.viewer != nil {
+		m.viewer.linesOf = false
+	}
 	st := textarea.DefaultStyles(dark)
 	st.Cursor.Blink = false
 	for _, s := range []*textarea.StyleState{&st.Focused, &st.Blurred} {
