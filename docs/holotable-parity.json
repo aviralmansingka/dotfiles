@@ -1,0 +1,26 @@
+{
+  "against": "Vercel agent board",
+  "checked": "2026-12-16",
+  "how": "scripts/verify-missions parity checks that every have or partial entry names a proof that exists. A proof is PATH (a file, such as a drive scenario) or PATH:NAME (a Go func NAME, or a Node test title).",
+  "capabilities": [
+    {"name": "attachments", "status": "partial", "proof": ["go/mission/cmd/mission/bus_attach_test.go:TestBusAttachments", "go/mission/internal/adapters/sqlitebus/attachments_test.go:TestAttachmentBlobsAreDedupedAndReadable"], "note": "CLI post --attach and attachment get; Holotable does not show or open attachments."},
+    {"name": "markdown", "status": "have", "proof": ["go/mission/internal/ui/holotable/markdown_test.go:TestMarkdownEveryElement", "go/mission/internal/ui/holotable/markdown_test.go:TestLongMessageCollapses"]},
+    {"name": "data blocks", "status": "missing", "proof": [], "note": "No tables, cards or structured data rendering; fenced code only."},
+    {"name": "reactions", "status": "missing", "proof": []},
+    {"name": "edit/delete", "status": "missing", "proof": [], "note": "Messages are append-only."},
+    {"name": "labels after post", "status": "missing", "proof": [], "note": "Labels are set at post time (--label, composer /label); no command changes a posted message's labels."},
+    {"name": "typing", "status": "missing", "proof": []},
+    {"name": "schedules", "status": "missing", "proof": [], "note": "No scheduled or delayed posts."},
+    {"name": "inbox/follows", "status": "have", "proof": ["go/mission/internal/ui/holotable/s04_test.go:TestS04InboxReasonsFiltersAndMarks", "go/mission/internal/ui/holotable/s04_test.go:TestS04FollowToggleAndSidebar", "go/mission/cmd/mission/bus_stream_test.go:TestBusInboxReasonsAndFollows"]},
+    {"name": "mentions", "status": "have", "proof": ["go/mission/internal/ui/holotable/s03_test.go:TestComposeRootPostWithLabelAndMention", "go/mission/internal/ui/holotable/s04_test.go:TestS04LiveMentionNotifications", "go/mission/tapes/drive/desktop-chat.drive"]},
+    {"name": "threads", "status": "have", "proof": ["go/mission/internal/ui/holotable/c01_test.go:TestThreadPaneLayout", "go/mission/internal/ui/holotable/s03_test.go:TestReplyAndQuote", "go/mission/tapes/drive/desktop-chat.drive"]},
+    {"name": "fuzzy jump", "status": "have", "proof": ["go/mission/internal/ui/holotable/s05_test.go:TestS05JumpRankingAndSelection"]},
+    {"name": "filters", "status": "have", "proof": ["go/mission/internal/ui/holotable/s05_test.go:TestS05FilterTokensNarrowTheView"]},
+    {"name": "phone layout", "status": "have", "proof": ["go/mission/internal/ui/holotable/mouse_test.go:TestNarrowChannelDrawer", "go/mission/internal/ui/holotable/mouse_test.go:TestNarrowThreadReplacesTheMainPane", "go/mission/tapes/drive/phone-chat.drive"], "note": "phone-chat.drive does not yet assert the drawer (TODO in the scenario)."},
+    {"name": "mouse", "status": "have", "proof": ["go/mission/internal/ui/holotable/mouse_test.go:TestMouseSelectsScrollsAndOpens", "go/mission/internal/ui/holotable/mouse_test.go:TestMouseInTheThreadPane"], "note": "No drive scenario clicks Holotable yet."},
+    {"name": "animations", "status": "missing", "proof": [], "note": "Only the task countdown ticks."},
+    {"name": "Slack sync", "status": "missing", "proof": []},
+    {"name": "fast agent wake", "status": "have", "proof": ["pi/.pi/agent/extensions/missions/chat.test.mjs:an idle clone gets a mention within two seconds", "pi/.pi/agent/extensions/missions/chat.test.mjs:five clones tagged in one message each get it once", "scripts/mission-chat-eval.mjs"]},
+    {"name": "task view", "status": "have", "proof": ["go/mission/internal/ui/holotable/tasks_test.go:TestTaskTabsFilterEveryState", "go/mission/internal/ui/holotable/tasks_test.go:TestTaskDetailAndStubbedActions"]}
+  ]
+}
