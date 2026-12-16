@@ -872,9 +872,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	}
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
-		wasNarrow := m.narrow()
+		wasDrawer := m.drawer()
 		m.width, m.height = v.Width, v.Height
-		if m.narrow() && !wasNarrow && m.focus == PaneSidebar {
+		if m.drawer() && !wasDrawer && m.focus == PaneSidebar {
 			m.focus = PaneMain // as on a phone's start: the drawer shut
 		}
 	case tea.BackgroundColorMsg:
@@ -1302,7 +1302,7 @@ func (m *Model) rebuildSide() tea.Cmd {
 		// until enter or focus moving into the main pane. A phone, whose
 		// sidebar is a drawer, opens on the conversation instead.
 		m.view, m.opened, m.focus, m.engaged = first, true, PaneSidebar, false
-		if m.narrow() {
+		if m.drawer() {
 			m.focus = PaneMain
 		}
 		if first.kind == entryChannel {
@@ -1373,7 +1373,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if act == actQuit {
 		return tea.Quit
 	}
-	if m.narrow() && !m.help && (act == actEscape || act == actBack) {
+	if m.drawer() && !m.help && (act == actEscape || act == actBack) {
 		// Narrow, esc and q go back: the drawer closes, then the thread or
 		// card that covers the main pane.
 		if m.focus == PaneSidebar {

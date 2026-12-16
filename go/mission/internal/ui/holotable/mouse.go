@@ -11,7 +11,7 @@ import (
 // sidePaneW is the sidebar's width: its column, or on a narrow terminal the
 // drawer's full width, leaving a strip of the main pane to tap to close it.
 func (m *Model) sidePaneW() int {
-	if m.narrow() {
+	if m.drawer() {
 		return max(0, min(30, m.width-10))
 	}
 	side, _, _ := m.columns()
@@ -20,7 +20,7 @@ func (m *Model) sidePaneW() int {
 
 // drawerShown is how many columns of the drawer are drawn.
 func (m *Model) drawerShown() int {
-	if !m.narrow() {
+	if !m.drawer() {
 		return 0
 	}
 	return eased(m.motion.drawer.pos, m.sidePaneW())
@@ -39,7 +39,7 @@ func (m *Model) toggleDrawer() {
 // burger is the narrow header's ☰ button, with the unread total as a pill;
 // nothing on a wide terminal, whose sidebar shows the counts.
 func (m *Model) burger() string {
-	if !m.narrow() {
+	if !m.drawer() {
 		return ""
 	}
 	b := " " + m.pal.fg(m.pal.title).Bold(true).Render("☰")
@@ -100,7 +100,7 @@ func (m *Model) hitAt(x, y int) hit {
 	case x < sideW:
 		return m.sideHit(x, y, sideW)
 	case y < headH:
-		if !m.narrow() || y != 1 {
+		if !m.drawer() || y != 1 {
 			return none
 		}
 		if x-sideW < 1+lg.Width(m.burger()) {
@@ -132,7 +132,7 @@ func (m *Model) hitAt(x, y int) hit {
 		top, rows := headH+1, m.listRows()
 		switch {
 		case y < top:
-			if m.narrow() {
+			if m.sheet() {
 				return hit{zone: zoneBack, row: -1}
 			}
 			return hit{zone: zoneThread, row: -1}

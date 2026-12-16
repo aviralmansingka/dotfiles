@@ -28,7 +28,7 @@ func TestNoNewDividerForPostsWatchedArriving(t *testing.T) {
 	if err := s.SetReadPosition(context.Background(), "aviral", "general", last.ID); err != nil {
 		t.Fatal(err)
 	}
-	m := open(t, s, "aviral", 80, 24)
+	m := open(t, s, "aviral", 100, 24)
 	if strings.Contains(mainColumn(m), " New ") || !m.watchingBottom() {
 		t.Fatalf("setup: a read channel at its bottom:\n%s", mainColumn(m))
 	}
@@ -104,6 +104,8 @@ func TestNarrowThreadKeepsMentionsAndCount(t *testing.T) {
 		t.Fatalf("wrapWords: %q", got)
 	}
 	// The main header keeps its counts and cuts the path first.
+	press(m, "q")
+	m.Update(tea.WindowSizeMsg{Width: 50, Height: 24})
 	if p := plain(m)[3]; !strings.Contains(p, "1 thread · 2 messages") || !strings.Contains(p, "…") {
 		t.Fatalf("main header %q", p)
 	}

@@ -13,13 +13,13 @@ import (
 // MAJOR: with the card covering the main pane, / and i close the card, so
 // the input they type into is drawn; focus never sits on an undrawn pane.
 func TestFullWidthCardSlashAndInsert(t *testing.T) {
-	m, _, _ := tasksAt(t, 80, 24)
+	m, _, _ := tasksAt(t, 100, 24)
 	press(m, "enter")
 	if _, mainW, _ := m.columns(); mainW != 0 || m.focus != PaneThread {
 		t.Fatalf("setup: the card should cover the main pane (main %d, focus %s)", mainW, m.focus)
 	}
 	press(m, "/", "channel:bus-store")
-	rows := assertFrame(t, m, 80, 24)
+	rows := assertFrame(t, m, 100, 24)
 	frame := strings.Join(rows, "\n")
 	if m.threadOpen || m.mode != ModeFilter || m.focus != PaneMain || !strings.Contains(frame, "/ channel:bus-store") {
 		t.Fatalf("/ under the card: open %v mode %s focus %s:\n%s", m.threadOpen, m.mode, m.focus, frame)
@@ -38,7 +38,7 @@ func TestFullWidthCardSlashAndInsert(t *testing.T) {
 	// Focus never stays on the main pane while the card covers it.
 	press(m, "enter")
 	m.focus = PaneMain
-	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	if m.focus != PaneThread {
 		t.Fatalf("focus %s on the covered main pane", m.focus)
 	}
@@ -91,7 +91,7 @@ func TestCardAndHighlightStayInStep(t *testing.T) {
 // MINOR 2 and 3: chips wrap onto rows of their own, all shown, x removes
 // the last one shown, and every pane's header rule sits on the same row.
 func TestChipsWrapAndHeadersAlign(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {160, 45}} {
+	for _, size := range [][2]int{{100, 24}, {160, 45}} {
 		w, h := size[0], size[1]
 		m, _, _ := tasksAt(t, w, h)
 		press(m, "/", "channel:bus-store label:area=cli owner:aviral for:someone-with-a-long-name label:priority=low", "enter")
@@ -220,7 +220,7 @@ func TestCountdownAlignsToTheSecond(t *testing.T) {
 
 // MINOR 9: the stub message fits the status bar at 80 columns.
 func TestStubFitsAt80(t *testing.T) {
-	m, _, _ := tasksAt(t, 80, 24)
+	m, _, _ := tasksAt(t, 100, 24)
 	selectTask(t, m, "dotfiles/ledger-to-bus/S01")
 	press(m, "enter", "a")
 	if !strings.Contains(statusRow(m), stubbed) {

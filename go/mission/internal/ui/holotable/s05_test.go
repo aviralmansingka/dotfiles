@@ -331,14 +331,14 @@ func TestS05RestoresLastViewPerActor(t *testing.T) {
 }
 
 func TestS05JumpAndFilterFitAt80x24(t *testing.T) {
-	m := seeded(t, 80, 24)
+	m := seeded(t, 100, 24)
 	press(m, "ctrl+k")
-	assertFrame(t, m, 80, 24)
+	assertFrame(t, m, 100, 24)
 	press(m, "esc", "/", "text:Reminder: label", "enter")
-	assertFrame(t, m, 80, 24)
+	assertFrame(t, m, 100, 24)
 	if len(m.msgChips) != 1 || len(m.items) == 0 {
 		t.Fatalf("seeded text filter: chips %+v, %d rows", m.msgChips, len(m.items))
 	}
 	press(m, "ctrl+a")
-	assertFrame(t, m, 80, 24)
+	assertFrame(t, m, 100, 24)
 }

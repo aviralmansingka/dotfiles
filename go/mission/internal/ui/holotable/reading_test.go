@@ -26,7 +26,7 @@ func TestGReadsSkippedRootsAndGGDoesNot(t *testing.T) {
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "hi"})
 	roots := manyRoots(t, s, 30)
-	m := open(t, s, "aviral", 80, 24)
+	m := open(t, s, "aviral", 100, 24)
 	selectSide(t, m, "# ops")
 	press(m, "enter")
 	top := readPosition(t, s, "aviral", "ops")
@@ -35,7 +35,7 @@ func TestGReadsSkippedRootsAndGGDoesNot(t *testing.T) {
 	}
 	// Scroll to the bottom without G: the bottom is drawn, the middle not.
 	m.mainCur = len(m.items) - 1
-	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	press(m, "gg")
 	if m.seenSet[roots[15].ID] {
 		t.Fatal("gg marked a root it skipped")
@@ -102,7 +102,7 @@ func TestFollowTheBottom(t *testing.T) {
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "hi"})
 	roots := manyRoots(t, s, 30)
-	m := open(t, s, "aviral", 80, 24)
+	m := open(t, s, "aviral", 100, 24)
 	selectSide(t, m, "# ops")
 	press(m, "enter", "G")
 	live := post(t, s, bus.PostInput{Channel: "ops", Author: "aviral/judge", Text: "live at the bottom"})

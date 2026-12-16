@@ -89,7 +89,7 @@ func TestCtrlORestoresScroll(t *testing.T) {
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "hi"})
 	manyRoots(t, s, 30)
-	m := open(t, s, "aviral", 80, 24)
+	m := open(t, s, "aviral", 100, 24)
 	selectSide(t, m, "# ops")
 	press(m, "enter", "G", "kkk")
 	cur, at := m.mainCur, m.mainSelAt

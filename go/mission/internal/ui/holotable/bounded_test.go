@@ -123,13 +123,13 @@ func TestExactlyALimitIsNotMore(t *testing.T) {
 // left edge under its header box and the sidebar's border stands for it, so
 // no list row draws ││.
 func TestNoDoubleEdgeBesideTheCard(t *testing.T) {
-	m, _, _ := tasksAt(t, 80, 24)
+	m, _, _ := tasksAt(t, 100, 24)
 	press(m, "enter")
 	if _, mainW, _ := m.columns(); mainW != 0 {
 		t.Fatal("setup: the card should cover the main pane")
 	}
 	sideW, _, _ := m.columns()
-	for i, row := range assertFrame(t, m, 80, 24) {
+	for i, row := range assertFrame(t, m, 100, 24) {
 		cells := []rune(row)
 		switch {
 		case i < m.headH():
