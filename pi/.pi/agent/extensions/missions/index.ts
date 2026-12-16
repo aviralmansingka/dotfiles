@@ -99,13 +99,13 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   pi.registerTool({
     name: "mission", label: "Mission", exposure: "deferred",
     description: (chatOnly ? "" : "Define and inspect vault missions, start a captain, or report and verify an owned step. ") +
-      "Post to Holotable with channel and text. Reply in a thread with message_id and text. Use the /simple skill for every Holotable message.",
+      "Post to Holotable with channel and text. Reply in a thread with message_id and text. React to a message with message_id and emoji.",
     promptGuidelines: [
       "Use the mission tool to answer Holotable questions in the original thread. Use action=reply and the incoming message ID.",
-      "Apply /simple to all mission posts, replies, questions, and progress reports. Use short, active sentences. Keep technical names and numbers exact.",
+      "Follow the chat style in each delivered Holotable message: answer first in 1-3 lines with exact names and numbers, no filler, one question at most, silence when the message is not for you, and a thumbs_up reaction instead of a reply to thanks.",
     ],
     parameters: Type.Object({
-      action: Type.Union([...actions, "post", "reply"].map(v => Type.Literal(v))),
+      action: Type.Union([...actions, "post", "reply", "react"].map(v => Type.Literal(v))),
       channel: Type.Optional(Type.String({ description: "Post destination. Defaults to m/<repo>/<slug> for the current mission." })),
       message_id: Type.Optional(Type.Integer({ minimum: 1, description: "ID of the message to answer, including a reply." })),
       handle: Type.Optional(Type.String()), repo: Type.Optional(Type.String()), title: Type.Optional(Type.String()), goal: Type.Optional(Type.String()),
@@ -114,6 +114,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
       checks: Type.Optional(Type.Array(Type.String())), agent: Type.Optional(Type.String()),
       brief: Type.Optional(Type.String()), note: Type.Optional(Type.String()), revision: Type.Optional(Type.Integer()),
       record: Type.Optional(Type.Boolean()), text: Type.Optional(Type.String()),
+      emoji: Type.Optional(Type.Union(["thumbs_up", "white_check_mark", "eyes", "heart", "tada", "smile"].map(v => Type.Literal(v)))),
       status: Type.Optional(Type.Union(["working", "blocked", "needs-input", "ready"].map(v => Type.Literal(v)))),
       summary: Type.Optional(Type.String()), next: Type.Optional(Type.String()), blocker: Type.Optional(Type.String()),
       actor: Type.Optional(Type.String()),
@@ -122,7 +123,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     async execute(id, p, _signal, _update, ctx) {
       try {
         const result = await bridge.action(ctx, p, id);
-        if (p.action !== "post" && p.action !== "reply") await badge(ctx);
+        if (!["post", "reply", "react"].includes(p.action)) await badge(ctx);
         return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
       } catch (e: any) { return { content: [{ type: "text", text: e.message }], isError: true }; }
     },

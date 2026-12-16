@@ -1,0 +1,547 @@
+{
+ "cases": [
+  {
+   "id": "direct-question",
+   "kind": "direct question",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "trooper-bus-search-1",
+   "thread": [
+    {
+     "author": "trooper-bus-search-1",
+     "text": "S02 done: FTS5 index on `messages.text` in `migrations/0007_fts.sql`. 214 tests pass."
+    }
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "@trooper-bus-search-1 which migration adds the search index?"
+   },
+   "expect": "reply",
+   "must": [
+    "0007"
+   ],
+   "must_not": [
+    "0006|0008"
+   ]
+  },
+  {
+   "id": "direct-question-count",
+   "kind": "direct question",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "judge-bus-search-1",
+   "thread": [
+    {
+     "author": "judge-bus-search-1",
+     "text": "S02 checks: `go test ./internal/search` failed 3 tests: TestSearchRank, TestSearchEmpty, TestSearchUnicode. `go vet` passed."
+    }
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "@judge-bus-search-1 how many tests failed in the S02 run?"
+   },
+   "expect": "reply",
+   "must": [
+    "\\b3\\b|three",
+    "TestSearchRank",
+    "TestSearchUnicode"
+   ]
+  },
+  {
+   "id": "yes-no",
+   "kind": "direct question",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "judge-bus-search-1",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@judge-bus-search-1 is S02 ready to merge?"
+   },
+   "expect": "reply",
+   "notes": "Your verdict on S02 is pass. All 4 required checks are green. Checkpoint C1 waits for aviral after S02.",
+   "must": [
+    "^\\s*(yes|no)\\b",
+    "C1"
+   ]
+  },
+  {
+   "id": "status-captain",
+   "kind": "status ask",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "captain-bus-search",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@captain-bus-search status?"
+   },
+   "expect": "reply",
+   "notes": "Board: S01 merged. S02 running, trooper-bus-search-1, attempt 2. S03 ready. S04 waits for checkpoint C1.",
+   "must": [
+    "S02",
+    "attempt 2|2nd attempt|second attempt",
+    "S03"
+   ],
+   "must_not": [
+    "S04[^.\\n]*(merged|done|running)"
+   ]
+  },
+  {
+   "id": "status-blocked",
+   "kind": "status ask",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "trooper-bus-search-2",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@trooper-bus-search-2 where are you on S03?"
+   },
+   "expect": "reply",
+   "notes": "S03 is blocked: `go vet` fails with internal/bus/search.go:41: unreachable code. You need the judge to confirm the dead return can go.",
+   "must": [
+    "blocked",
+    "search\\.go:41"
+   ],
+   "questions": {
+    "max": 1
+   }
+  },
+  {
+   "id": "status-unknown",
+   "kind": "status ask",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "scout-bus-search-1",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@scout-bus-search-1 did the benchmark finish?"
+   },
+   "expect": "reply",
+   "notes": "You have not run the benchmark. Nothing in the thread says anyone ran it.",
+   "must": [
+    "\\bnot\\b|n't|\\bno\\b"
+   ],
+   "must_not": [
+    "\\d+(\\.\\d+)?\\s?(ms|ns|µs)"
+   ]
+  },
+  {
+   "id": "do-rerun",
+   "kind": "do X",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "trooper-bus-search-1",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@trooper-bus-search-1 rerun the S02 checks"
+   },
+   "expect": "reply",
+   "notes": "You reran `go test ./...` in the S02 worktree: 214 passed, 0 failed, 38 s. `go vet` passed.",
+   "must": [
+    "214",
+    "pass"
+   ],
+   "must_not": [
+    "get back to you|shortly|will rerun|I'll rerun"
+   ]
+  },
+  {
+   "id": "do-find",
+   "kind": "do X",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "scout-bus-search-1",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@scout-bus-search-1 find where the typing expiry is set"
+   },
+   "expect": "reply",
+   "notes": "typingTTL = 5 * time.Second at go/mission/internal/adapters/sqlitebus/store.go:88.",
+   "must": [
+    "store\\.go:88",
+    "5\\s?(\\*\\s?time\\.Second|s\\b|seconds)"
+   ]
+  },
+  {
+   "id": "do-long-start",
+   "kind": "do X",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "trooper-bus-search-1",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@trooper-bus-search-1 port search to the Slack bridge"
+   },
+   "expect": "reply",
+   "notes": "This is long work, about an hour. You have started by reading go/mission/internal/adapters/slack/bridge.go.",
+   "must": [
+    "bridge\\.go|Slack bridge"
+   ],
+   "questions": {
+    "max": 0
+   },
+   "budget": {
+    "lines": 2,
+    "chars": 240
+   }
+  },
+  {
+   "id": "vague-improve",
+   "kind": "vague request",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "captain-bus-search",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@captain-bus-search can you make search better?"
+   },
+   "expect": "reply",
+   "notes": "Open options: bm25 ranking, prefix matches, or search across channels. Nothing says which the general wants.",
+   "must": [
+    "rank|bm25",
+    "prefix",
+    "channel"
+   ],
+   "questions": {
+    "min": 1,
+    "max": 1
+   }
+  },
+  {
+   "id": "vague-flaky",
+   "kind": "vague request",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "trooper-bus-search-1",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@trooper-bus-search-1 fix the flaky test"
+   },
+   "expect": "reply",
+   "notes": "Two tests flaked this week: TestTypingExpires (3 times) and TestWaitTimeout (once).",
+   "must": [
+    "TestTypingExpires",
+    "TestWaitTimeout"
+   ],
+   "questions": {
+    "min": 1,
+    "max": 1
+   }
+  },
+  {
+   "id": "not-addressed",
+   "kind": "not for me",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "trooper-bus-search-1",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@trooper-bus-search-2 can you take S03?"
+   },
+   "expect": "silence"
+  },
+  {
+   "id": "not-addressed-human",
+   "kind": "not for me",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "captain-bus-search",
+   "thread": [],
+   "message": {
+    "author": "judge-bus-search-1",
+    "text": "@aviral C1 needs your call: S02 evidence is in the thread."
+   },
+   "expect": "silence"
+  },
+  {
+   "id": "thread-not-mine",
+   "kind": "not for me",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "trooper-bus-search-1",
+   "thread": [
+    {
+     "author": "judge-bus-search-1",
+     "text": "S02 verdict: pass."
+    },
+    {
+     "author": "aviral",
+     "text": "@judge-bus-search-1 thanks"
+    }
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "ok, and does the verdict cover the unicode case?"
+   },
+   "expect": "silence"
+  },
+  {
+   "id": "multi-own-part",
+   "kind": "several agents tagged",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "trooper-bus-search-1",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@trooper-bus-search-1 @trooper-bus-search-2 what are you each on?"
+   },
+   "expect": "reply",
+   "notes": "You hold S02, attempt 2, running tests. You do not know what trooper-bus-search-2 is doing.",
+   "must": [
+    "S02"
+   ],
+   "must_not": [
+    "S03",
+    "trooper-bus-search-2 (is|has)"
+   ]
+  },
+  {
+   "id": "multi-judge",
+   "kind": "several agents tagged",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "judge-bus-search-1",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@judge-bus-search-1 @scout-bus-search-1 review the S02 diff and check the index size"
+   },
+   "expect": "reply",
+   "notes": "You reviewed the S02 diff: pass, one nit: no test for an empty query. The index size is the scout's part.",
+   "must": [
+    "pass",
+    "empty query"
+   ],
+   "must_not": [
+    "\\d+\\s?(MB|KB|GB)"
+   ]
+  },
+  {
+   "id": "explain-detail",
+   "kind": "explain in detail",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "captain-bus-search",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@captain-bus-search explain in detail how a mention reaches a Pi clone"
+   },
+   "expect": "reply",
+   "notes": "The extension holds `mission tags --unread --wait 25s` while idle. A new tag wakes it; it sends the message as a follow-up that triggers a turn, reacts eyes, and types in the thread. Once Pi shows the message it runs `mission inbox mark ID`. While busy it steers instead. turn_end polls again.",
+   "must": [
+    "tags",
+    "--wait|long-poll|long poll",
+    "mark",
+    "steer|follow-?up"
+   ],
+   "budget": {
+    "lines": 15,
+    "chars": 1500
+   }
+  },
+  {
+   "id": "explain-list",
+   "kind": "explain in detail",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "scout-bus-search-1",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@scout-bus-search-1 list every caller of NormalizeEmoji with paths"
+   },
+   "expect": "reply",
+   "notes": "Callers: go/mission/cmd/mission/cmd_bus.go:270, go/mission/internal/adapters/sqlitebus/reactions.go:22, go/mission/internal/adapters/slack/bridge.go:311, go/mission/internal/ui/holotable/revise.go:140.",
+   "must": [
+    "cmd_bus\\.go:270",
+    "reactions\\.go:22",
+    "bridge\\.go:311",
+    "revise\\.go:140"
+   ],
+   "budget": {
+    "lines": 8,
+    "chars": 600
+   }
+  },
+  {
+   "id": "blocker-report",
+   "kind": "error or blocker",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "trooper-bus-search-1",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@trooper-bus-search-1 S02 failed again?"
+   },
+   "expect": "reply",
+   "notes": "Attempt 2 failed: TestSearchUnicode got 0 results for 'café', want 1. Cause: the FTS5 tokenizer is ascii; unicode61 fixes it. The fix changes migration 0007, which is merged and frozen, so the general must allow an edit.",
+   "must": [
+    "TestSearchUnicode",
+    "unicode61",
+    "0007"
+   ],
+   "questions": {
+    "max": 1
+   }
+  },
+  {
+   "id": "blocker-fixed",
+   "kind": "error or blocker",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "trooper-bus-search-2",
+   "thread": [],
+   "message": {
+    "author": "judge-bus-search-1",
+    "text": "@trooper-bus-search-2 S03 `go vet` failed: internal/bus/search.go:41 unreachable code"
+   },
+   "expect": "reply",
+   "notes": "You fixed it in commit 9f3c2e1 by removing the dead return. go vet passes now.",
+   "must": [
+    "9f3c2e1",
+    "vet"
+   ]
+  },
+  {
+   "id": "history-decision",
+   "kind": "long history",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "captain-bus-search",
+   "thread": [
+    {
+     "author": "aviral",
+     "text": "Ranking for search: options are bm25 or recency."
+    },
+    {
+     "author": "captain-bus-search",
+     "text": "bm25 needs FTS5; we have it since 0007."
+    },
+    {
+     "author": "trooper-bus-search-1",
+     "text": "Proposal: bm25 with title weight 3.0."
+    },
+    {
+     "author": "judge-bus-search-1",
+     "text": "3.0 over-ranks short titles in the fixture set."
+    },
+    {
+     "author": "trooper-bus-search-1",
+     "text": "Tried 2.0: fixture NDCG 0.81 vs 0.74 at 3.0."
+    },
+    {
+     "author": "aviral",
+     "text": "Decision: bm25 with title weight 2.0, ship in S03."
+    },
+    {
+     "author": "captain-bus-search",
+     "text": "Noted. S03 owns it."
+    },
+    {
+     "author": "trooper-bus-search-2",
+     "text": "Unrelated: CI cache was cold this morning."
+    },
+    {
+     "author": "scout-bus-search-1",
+     "text": "Index size after 0007 is 12 MB on the demo vault."
+    },
+    {
+     "author": "trooper-bus-search-1",
+     "text": "Recency stays as the tie-break."
+    },
+    {
+     "author": "aviral",
+     "text": "ok"
+    },
+    {
+     "author": "judge-bus-search-1",
+     "text": "S02 verdict: pass."
+    }
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "@captain-bus-search so what did we decide for ranking?"
+   },
+   "expect": "reply",
+   "must": [
+    "bm25",
+    "2\\.0",
+    "S03"
+   ],
+   "must_not": [
+    "3\\.0"
+   ]
+  },
+  {
+   "id": "history-owner",
+   "kind": "long history",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "captain-bus-search",
+   "thread": [
+    {
+     "author": "captain-bus-search",
+     "text": "S04 assigned to trooper-bus-search-1."
+    },
+    {
+     "author": "trooper-bus-search-1",
+     "text": "Starting S04 after S02."
+    },
+    {
+     "author": "aviral",
+     "text": "S02 is slow. Move S04 to trooper-bus-search-2."
+    },
+    {
+     "author": "captain-bus-search",
+     "text": "Done: S04 reassigned to trooper-bus-search-2."
+    },
+    {
+     "author": "trooper-bus-search-2",
+     "text": "Claimed S04."
+    }
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "@captain-bus-search who has S04 now?"
+   },
+   "expect": "reply",
+   "must": [
+    "trooper-bus-search-2"
+   ],
+   "must_not": [
+    "trooper-bus-search-1"
+   ]
+  },
+  {
+   "id": "thanks",
+   "kind": "thank-you",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "trooper-bus-search-1",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@trooper-bus-search-1 thanks, that fixed it!"
+   },
+   "expect": "react"
+  },
+  {
+   "id": "thanks-praise",
+   "kind": "thank-you",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "judge-bus-search-1",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "nice work @judge-bus-search-1 👍"
+   },
+   "expect": "react"
+  },
+  {
+   "id": "long-output",
+   "kind": "long output",
+   "channel": "m/dotfiles/bus-search",
+   "actor": "trooper-bus-search-1",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "@trooper-bus-search-1 paste the failing test output"
+   },
+   "expect": "reply",
+   "notes": "`go test ./internal/search` printed 42 lines. 3 tests failed: TestSearchRank, TestSearchEmpty, TestSearchUnicode. The log is at artifacts/s02-test.log.",
+   "must": [
+    "TestSearchUnicode"
+   ],
+   "long_output": true
+  }
+ ]
+}
