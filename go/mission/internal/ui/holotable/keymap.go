@@ -72,6 +72,7 @@ const (
 	actEdit
 	actDelete
 	actReact
+	actLabel
 	actWriteHelp // a help row for a composer key; it resolves from no key
 )
 
@@ -139,6 +140,7 @@ var Keymap = []Binding{
 	bind("Messages", actReact, "+", "react: 1–6, or ←/→ and enter; click a pill too", "+"),
 	bind("Messages", actEdit, "E", "edit your message; enter saves, esc cancels", "E"),
 	bind("Messages", actDelete, "D", "delete your message, after y to confirm", "D"),
+	bind("Messages", actLabel, "L", "toggle a label: blocked, done or k=v", "L"),
 	bind("Inbox and follows", actMarkRead, "m", "mark selected inbox entry read", "m"),
 	bind("Inbox and follows", actMarkThrough, "M", "mark all entries through selected id read", "M"),
 	bind("Inbox and follows", actMarkUnread, "u", "mark selected inbox entry unread (outside tasks)"),

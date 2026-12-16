@@ -368,6 +368,9 @@ Getting around (S05):
   most every 2 s. Others typing there show faintly above the composer, as
   `aviral is typing…`, until their 5 s presence lapses or they post. Agents use
   `mission typing`, and a Pi clone types in the thread of a mention while its turn runs.
+- `L` toggles a label on the selected message: type `blocked`, `done` or `k=v` and
+  press `enter`. Labels show as tags after the text; a card hides the ones its head
+  already shows.
 - The last view and channel are saved per actor in `holotable.json`, and the next start
   opens there.
 - Messages render as Markdown: bold, italic, inline code, fenced code (kept verbatim,
@@ -393,7 +396,7 @@ write. Hold shift to select text with the terminal.
 
 Touch arrives as mouse press, motion and release; the thresholds are constants at the
 top of `internal/ui/holotable/gesture.go`. On a phone one tap on a message opens its
-thread. Holding a message opens its action sheet (reply, react, open thread, copy id,
+thread. Holding a message opens its action sheet (reply, react, open thread, label, copy id,
 open attachment, edit and delete on your own, mark read); a tap outside or `esc` closes it. React picks one of six
 emoji and toggles your reaction. Double-tap a long message to pin it open
 or shut. A swipe right from the left edge opens the drawer and a swipe left closes it;

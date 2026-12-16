@@ -40,6 +40,7 @@ const (
 	ModeInsert
 	ModeFilter // typing a / filter
 	ModeJump   // picking from the ctrl+k jump list or the ctrl+a profiles
+	ModeLabel  // typing a label to toggle on the selected message
 )
 
 func (m Mode) String() string {
@@ -50,6 +51,8 @@ func (m Mode) String() string {
 		return "FILTER"
 	case ModeJump:
 		return "JUMP"
+	case ModeLabel:
+		return "LABEL"
 	}
 	return "NORMAL"
 }
@@ -243,12 +246,14 @@ type Model struct {
 	// msgChips are the / filter on a message view; changing view drops them.
 	msgChips []chip
 	// jump is the open ctrl+k or ctrl+a list.
-	jump    *jumpList
-	side    []sideRow
-	sideCur int // selected row in side
-	seg     int
-	opened  bool
-	view    view // the main pane's view
+	jump *jumpList
+	// labeling is the message the L prompt toggles a label on.
+	labeling int64
+	side     []sideRow
+	sideCur  int // selected row in side
+	seg      int
+	opened   bool
+	view     view // the main pane's view
 
 	items   []item
 	loading bool
@@ -1020,6 +1025,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 	case changedMsg:
 		m.errs[srcItems] = v.err
+		if v.err != nil {
+			m.flash = v.err.Error()
+		}
 		return tea.Batch(m.loadItems(true), m.readThread(true))
 	case markedMsg:
 		m.errs[srcRead] = v.err
@@ -1407,6 +1415,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.mode == ModeJump {
 		return m.jumpKey(msg)
 	}
+	if m.mode == ModeLabel {
+		return m.labelKey(msg)
+	}
 	if m.mode == ModeInsert {
 		if key.Matches(msg, binding(actQuit).Binding) {
 			return tea.Quit
@@ -1489,6 +1500,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.yank(true)
 	case actOpenFile, actYankFile:
 		return m.fileKey(act)
+	case actLabel:
+		return m.startLabel()
 	case actPin:
 		m.togglePin()
 	case actEdit:
