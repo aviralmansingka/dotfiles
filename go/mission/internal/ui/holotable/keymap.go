@@ -65,6 +65,7 @@ const (
 	actProfile
 	actYank
 	actYankCmd
+	actPin
 	actWriteHelp // a help row for a composer key; it resolves from no key
 )
 
@@ -123,6 +124,7 @@ var Keymap = []Binding{
 	bind("Views", actGoChannel, "gc", "focus the channels to pick one (j/k, enter)", "g c"),
 	bind("Views", actYank, "y", "yank the selected message id (OSC 52)", "y"),
 	bind("Views", actYankCmd, "yy", "yank its mission read ID command", "y y"),
+	bind("Views", actPin, "e", "expand or collapse a long message, and pin it so", "e"),
 	bind("Inbox and follows", actMarkRead, "m", "mark selected inbox entry read", "m"),
 	bind("Inbox and follows", actMarkThrough, "M", "mark all entries through selected id read", "M"),
 	bind("Inbox and follows", actMarkUnread, "u", "mark selected inbox entry unread (outside tasks)"),

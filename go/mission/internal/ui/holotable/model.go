@@ -306,6 +306,10 @@ type Model struct {
 	taskHead     string   // the tasks list's column headers, set by taskLines
 	taskCols     taskCols // the tasks list's column widths, set by taskLines
 
+	// pinned holds e's pins: a long message kept expanded (true) or
+	// collapsed (false) whether or not it is selected.
+	pinned map[int64]bool
+
 	// errs holds the last error of each source. An answer sets or clears only
 	// its own source, so a good thread load never hides a failed channel read.
 	errs [numSources]error
@@ -1372,6 +1376,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.yank(false)
 	case actYankCmd:
 		return m.yank(true)
+	case actPin:
+		m.togglePin()
 	case actGoChannel:
 		return m.focusChannels()
 	case actEscape:
