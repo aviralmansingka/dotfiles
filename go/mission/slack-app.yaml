@@ -1,0 +1,29 @@
+display_information:
+  name: Mission
+  description: Mirrors mission chat channels to Slack.
+features:
+  bot_user:
+    display_name: mission
+    always_online: true
+oauth_config:
+  scopes:
+    bot:
+      - chat:write
+      - chat:write.customize
+      - channels:history
+      - users:read
+      - reactions:read
+      - reactions:write
+      - files:read
+      - files:write
+settings:
+  event_subscriptions:
+    bot_events:
+      - message.channels
+      - reaction_added
+      - reaction_removed
+  interactivity:
+    is_enabled: false
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false
