@@ -32,7 +32,8 @@ func mdLines(t *testing.T, text string, w int) []string {
 	m := New(context.Background(), tempStore(t), "aviral")
 	msg := bus.Message{ID: 1, Author: "aviral/captain-x", Text: text, Mentions: []string{"aviral/trooper-holotable-1"}}
 	var out []string
-	for _, line := range m.body(msg, w) {
+	lines, _ := m.body(msg, w, false)
+	for _, line := range lines {
 		if lgw := ansi.StringWidth(line); lgw > w {
 			t.Fatalf("line wider than %d (%d): %q", w, lgw, ansi.Strip(line))
 		}
@@ -114,7 +115,8 @@ func TestMarkdownEveryElement(t *testing.T) {
 func TestMarkdownStyles(t *testing.T) {
 	m := New(context.Background(), tempStore(t), "aviral")
 	msg := bus.Message{ID: 1, Author: "aviral", Text: "**b** *i* `c` [l](https://x.y)"}
-	line := m.body(msg, 80)[0]
+	lines, _ := m.body(msg, 80, false)
+	line := lines[0]
 	for what, want := range map[string]string{
 		"bold":   m.inkStyle(inkBold).Render("b"),
 		"italic": m.inkStyle(inkItalic).Render("i"),
@@ -141,7 +143,7 @@ func TestPlainMessageUnchanged(t *testing.T) {
 	for _, line := range wrapWords(msg.Text, 30, m.mentionCaps(msg)) {
 		want = append(want, m.highlight(msg, line, m.pal.fg(m.pal.text)))
 	}
-	if got := m.body(msg, 30); strings.Join(got, "\n") != strings.Join(want, "\n") {
+	if got, _ := m.body(msg, 30, false); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("plain text changed:\n%q\nwant\n%q", got, want)
 	}
 }
@@ -160,7 +162,8 @@ func TestMarkdownKeepsMentionPills(t *testing.T) {
 	selectSide(t, m, "# general")
 	press(m, "enter", "G", "enter")
 	_ = assertFrame(t, m, 140, 40)
-	body := strings.Join(m.body(root, 60), "\n")
+	lines, _ := m.body(root, 60, false)
+	body := strings.Join(lines, "\n")
 	if !strings.Contains(body, m.mentionPill(false, "@trooper-x-1")) {
 		t.Fatalf("the mention in bold lost its pill: %q", body)
 	}

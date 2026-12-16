@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ui/holotable"
 )
 
 type decisionBus struct {
@@ -28,6 +30,14 @@ func (b decisionBus) Post(ctx context.Context, in bus.PostInput) (bus.PostResult
 		return result, err
 	}
 	return b.Store.Post(ctx, in)
+}
+
+// Attachment passes the holotable's gf and ya through to the store.
+func (b decisionBus) Attachment(ctx context.Context, ref string) (bus.Attachment, string, error) {
+	if s, ok := b.Store.(holotable.AttachmentStore); ok {
+		return s.Attachment(ctx, ref)
+	}
+	return bus.Attachment{}, "", fmt.Errorf("%w: this store keeps no attachment bytes", bus.ErrNotFound)
 }
 
 func decisionPostByKey(ctx context.Context, b bus.Store, author, key string) (*bus.Message, error) {

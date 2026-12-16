@@ -255,7 +255,7 @@ func (m *Model) Render() string {
 		// The drawer slides in from the left: its right dw columns show.
 		full := m.sidePaneW()
 		for i, line := range m.sidebarPane(full, m.height) {
-			rows[i] = ansi.Cut(line, full-dw, full) + ansi.Cut(rows[i], dw, m.width)
+			rows[i] = cut(line, full-dw, full) + cut(rows[i], dw, m.width)
 		}
 	}
 	frame := strings.Join(rows, "\n")
@@ -284,6 +284,18 @@ func fit(s string, w int) string {
 		s += strings.Repeat(" ", pad)
 	}
 	return s
+}
+
+// cut is columns [from, to) of a styled line, exactly to-from wide: a wide
+// glyph across from is blanked, one across to is dropped and padded.
+func cut(s string, from, to int) string {
+	n := to - from
+	c := ansi.Cut(s, from, to)
+	if over := lg.Width(c) - n; over > 0 {
+		c = ansi.TruncateLeft(c, over, "")
+		c = strings.Repeat(" ", max(0, n-lg.Width(c))) + c
+	}
+	return fit(c, n)
 }
 
 // box draws a rounded border of exactly w by h around body, with the title
@@ -559,11 +571,10 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 	return line
 }
 
-// Powerline half circles round off a pill's ends. They need a Nerd Font,
-// which the general's terminal has.
+// Half circles round off a pill's ends.
 const (
-	pillCapLeft  = "\ue0b6"
-	pillCapRight = "\ue0b4"
+	pillCapLeft  = "◖"
+	pillCapRight = "◗"
 )
 
 // roundPill is an unread count as a red pill with round ends.
@@ -750,7 +761,7 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 	if l.quote != "" {
 		out = append(out, blank+l.quote)
 	}
-	body := m.collapse(msg, m.body(msg, textW), l)
+	body := m.collapse(msg, textW, l)
 	// The labels follow the text two cells on, and wrap tag by tag, one
 	// cell apart, so none is cut where the pane is narrow.
 	if tags := m.labels(msg); len(tags) > 0 {
@@ -766,6 +777,7 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 			sep = " "
 		}
 	}
+	body = append(body, m.attachmentRows(msg.Attachments, textW)...)
 	for _, line := range body {
 		out = append(out, blank+line)
 	}
@@ -1001,7 +1013,7 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 			l.tail = append(l.tail, m.roundPill(plural(it.unseen, "unread message", "unread messages")))
 		}
 		heads = append(heads, len(lines))
-		lines = append(lines, m.message(it.msg, w, l)...)
+		lines = append(lines, m.cachedMessage(it.msg, w, l)...)
 		if i == m.mainCur {
 			start, end = span, len(lines)
 		}
@@ -1057,7 +1069,7 @@ func (m *Model) threadLines(w int) ([]string, []int, int, int, int) {
 			l.quote = m.quote(msg.ReplyTo, byID, max(1, w-gutter(w)-1))
 		}
 		heads = append(heads, len(lines))
-		lines = append(lines, m.message(msg, w, l)...)
+		lines = append(lines, m.cachedMessage(msg, w, l)...)
 		if i == 0 {
 			rootEnd = len(lines)
 		}

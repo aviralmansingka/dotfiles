@@ -279,7 +279,7 @@ Getting around (S05):
 
 One breakpoint table sets the layout: a phone (below 60 columns) and a narrow terminal
 (60–99 columns, or 20 rows or fewer) get a drawer instead of the sidebar; 100 columns and
-up keep the sidebar. Tap the `☰` in the header,
+up keep the sidebar. Tap the `≡` in the header,
 or press `ctrl+b` or `\`, to open it; it shows the unread total. Picking a channel opens
 it and closes the drawer. `esc` or a tap beside it also closes it. A narrow terminal opens
 a thread beside the list while the list keeps 40 columns. Otherwise a thread or task card

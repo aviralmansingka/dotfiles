@@ -66,6 +66,8 @@ const (
 	actProfile
 	actYank
 	actYankCmd
+	actOpenFile
+	actYankFile
 	actPin
 	actWriteHelp // a help row for a composer key; it resolves from no key
 )
@@ -107,11 +109,12 @@ var Keymap = []Binding{
 	bind("Write", actWriteHelp, "ctrl+e", "edit the draft in $EDITOR"),
 	bind("Write", actWriteHelp, "/label k=v", "label the draft (k= removes)"),
 	bind("Write", actWriteHelp, "/new PATH", "create a channel (--private)"),
+	bind("Write", actWriteHelp, "/attach PATH", "attach files to the draft; x drops the last"),
 	bind("Focus", actFocusNext, "tab / ctrl+l", "focus the next pane", "tab", "ctrl+l"),
 	bind("Focus", actFocusPrev, "shift+tab / ctrl+h", "focus the previous pane", "shift+tab", "ctrl+h"),
 	bind("Focus", actOpen, "enter", "open a channel or thread; fold a section", "enter"),
 	bind("Focus", actToggleThread, "t", "toggle the thread flyout", "t"),
-	bind("Focus", actDrawer, "ctrl+b / \\", "channels: focus them; narrow, the ☰ drawer", "ctrl+b", "\\"),
+	bind("Focus", actDrawer, "ctrl+b / \\", "channels: focus them; narrow, the ≡ drawer", "ctrl+b", "\\"),
 	bind("Move", actDown, "j / down", "down", "j", "down"),
 	bind("Move", actUp, "k / up", "up", "k", "up"),
 	bind("Move", actTop, "gg", "top", "g g"),
@@ -126,6 +129,8 @@ var Keymap = []Binding{
 	bind("Views", actGoChannel, "gc", "focus the channels to pick one (j/k, enter)", "g c"),
 	bind("Views", actYank, "y", "yank the selected message id (OSC 52)", "y"),
 	bind("Views", actYankCmd, "yy", "yank its mission read ID command", "y y"),
+	bind("Views", actYankFile, "ya", "yank its attachment's stored path (1–9 picks)", "y a"),
+	bind("Views", actOpenFile, "gf", "open its attachment (1–9 picks); a click on 📎 too", "g f"),
 	bind("Views", actPin, "e", "expand or collapse a long message, and pin it so", "e"),
 	bind("Inbox and follows", actMarkRead, "m", "mark selected inbox entry read", "m"),
 	bind("Inbox and follows", actMarkThrough, "M", "mark all entries through selected id read", "M"),
@@ -136,7 +141,7 @@ var Keymap = []Binding{
 	bind("Inbox and follows", actFollow, "f", "follow sidebar channel or selected thread"),
 	bind("Views", actGoTasks, "gt", "go to tasks", "g t"),
 	bind("Views", actFilter, "/", "filter: by: label:k=v text: reason: (tasks: their own)", "/"),
-	bind("Views", actUnchip, "x / backspace", "remove the last filter chip", "x", "backspace"),
+	bind("Views", actUnchip, "x / backspace", "drop the last filter chip, or /attach file", "x", "backspace"),
 	bind("Views", actGoLink, "o", "open the task's thread", "o"),
 	bind("Views", actHistoryBack, "ctrl+o", "back to the previous place (no forward: ctrl+i is tab)", "ctrl+o"),
 	bind("Tasks", actTabPrev, "h", "previous state tab", "h"),

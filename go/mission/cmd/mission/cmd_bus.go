@@ -3,10 +3,8 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -388,14 +386,11 @@ func cliPost(ctx context.Context, s bus.Store, a platform.Args, actor string) (b
 }
 
 func attachFile(path string) (bus.AttachmentInput, error) {
-	if st, err := os.Stat(path); err == nil && st.Size() > bus.MaxAttachmentSize {
-		return bus.AttachmentInput{}, fmt.Errorf("%w: %s is %d bytes; the limit is %d", bus.ErrTooLarge, path, st.Size(), bus.MaxAttachmentSize)
+	file, err := bus.ReadAttachment(path)
+	if err != nil && !errors.Is(err, bus.ErrTooLarge) {
+		return file, mission.Problem("usage", "--attach %s: %v", path, err)
 	}
-	data, err := platform.BoundedFile(path, bus.MaxAttachmentSize)
-	if err != nil {
-		return bus.AttachmentInput{}, mission.Problem("usage", "--attach %s: %v", path, err)
-	}
-	return bus.AttachmentInput{Name: filepath.Base(path), Data: data}, nil
+	return file, err
 }
 
 func runAttachment(ctx context.Context, s *sqlitebus.Store, a platform.Args, out busResponse) error {

@@ -1,0 +1,34 @@
+# Attachments: a file posted from the CLI shows as a chip live, ya yanks its
+# stored path, and the help lists /attach. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/attachments.drive
+size 100x30
+
+run mission post general "Welcome to the bridge." --as commander
+start holotable
+wait /Message #general/
+key Enter
+sleep 0.3
+
+# A side process posts with a file while the TUI is open.
+expect-not /see logs/
+run printf 'boot ok\nall green\n' >"$MISSION_VAULT/build.log"
+run mission post general "see logs" --attach "$MISSION_VAULT/build.log" --as commander
+expect-run /"name": "build.log"/
+wait /see logs/
+wait /📎 build\.log · 18 B/
+capture attachments-live
+
+# Select it and yank the stored path.
+key G
+sleep 0.3
+key y a
+wait /yanked \/[^ ]+/
+capture attachments-yank
+
+# The help lists /attach.
+key ?
+wait /\/attach PATH +attach files to the draft/
+key q
+sleep 0.3
+key q
+wait-exit

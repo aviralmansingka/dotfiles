@@ -50,7 +50,8 @@ const (
 type draft struct {
 	text    string
 	labels  map[string]string
-	replyTo int64 // the quoted message, R
+	files   []bus.AttachmentInput // /attach
+	replyTo int64                 // the quoted message, R
 	// idem is the draft's idempotency key. It is kept until a post with it
 	// succeeds, so a send retried after an error never posts twice.
 	idem    string
@@ -66,7 +67,7 @@ func newIdem() string {
 
 // idle reports whether a draft holds nothing worth keeping.
 func (d *draft) idle() bool {
-	return d.text == "" && len(d.labels) == 0 && d.replyTo == 0 && d.err == nil && !d.sending
+	return d.text == "" && len(d.labels) == 0 && len(d.files) == 0 && d.replyTo == 0 && d.err == nil && !d.sending
 }
 
 // Composer results.
@@ -331,7 +332,7 @@ func (m *Model) send() tea.Cmd {
 	if cmd, ok := m.slash(name, d, strings.TrimSpace(text)); ok {
 		return cmd
 	}
-	in := bus.PostInput{Author: m.actor, Text: text, Labels: maps.Clone(d.labels), IdempotencyKey: d.idem}
+	in := bus.PostInput{Author: m.actor, Text: text, Labels: maps.Clone(d.labels), Attachments: d.files, IdempotencyKey: d.idem}
 	if m.replying {
 		in.Re, in.ReplyTo = m.threadRoot(), d.replyTo
 	} else {
@@ -382,7 +383,7 @@ func (m *Model) applySent(v sentMsg) tea.Cmd {
 	}
 	if strings.TrimRight(m.draftText(v.key), " \t\n") == v.text {
 		m.setDraftText(v.key, "")
-		d.labels, d.replyTo = nil, 0
+		d.labels, d.files, d.replyTo = nil, nil, 0
 	}
 	d.err, d.idem = nil, newIdem()
 	m.comp = nil
@@ -446,6 +447,9 @@ func (m *Model) slash(name string, d *draft, text string) (tea.Cmd, bool) {
 		}
 		d.labels, d.err = labels, nil
 		m.setDraftText(name, "")
+		return nil, true
+	case "/attach":
+		m.attachFiles(name, d, fields[1:])
 		return nil, true
 	case "/new":
 		path, private := "", false
@@ -594,6 +598,7 @@ type cand struct {
 	insert string
 	actor  string // an actor's id, for its role pill
 	path   string // a channel's path
+	file   bool   // a path after /attach
 }
 
 // completion is the open list under an @ or # token being typed.
@@ -609,6 +614,9 @@ type completion struct {
 // mentions: after a start of line or a character that cannot be in a name.
 var completeToken = regexp.MustCompile(`(?:^|[^A-Za-z0-9._/@#-])([@#])([A-Za-z0-9._/-]*)$`)
 
+// attachToken is the path being typed after /attach.
+var attachToken = regexp.MustCompile(`^/attach\s+(?:\S+\s+)*(\S*)$`)
+
 // complete opens, narrows or closes the completion list for the token at
 // the cursor. A list closed with esc stays closed for that token.
 func (m *Model) complete() {
@@ -618,6 +626,9 @@ func (m *Model) complete() {
 	line := []rune(lines[row])
 	before := string(line[:min(ta.Column(), len(line))])
 	g := completeToken.FindStringSubmatch(before)
+	if f := attachToken.FindStringSubmatch(before); f != nil {
+		g = []string{f[0], "", f[1]}
+	}
 	if g == nil {
 		m.comp, m.compOff = nil, ""
 		return
@@ -627,7 +638,10 @@ func (m *Model) complete() {
 		return
 	}
 	m.compOff = ""
-	cands := m.candidates(g[1], g[2])
+	cands := fileCands(g[2])
+	if g[1] != "" {
+		cands = m.candidates(g[1], g[2])
+	}
 	if len(cands) == 0 || len(cands) == 1 && cands[0].insert == g[2] {
 		m.comp = nil
 		return
@@ -711,6 +725,11 @@ func (m *Model) pick() {
 	for range []rune(c.token) {
 		*ta, _ = ta.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	}
+	if pick := c.cands[c.sel].insert; c.sigil == "" && strings.HasSuffix(pick, "/") {
+		ta.InsertString(pick)
+		m.complete() // into the directory
+		return
+	}
 	ta.InsertString(c.cands[c.sel].insert + " ")
 	m.picked = true
 }
@@ -765,6 +784,9 @@ func (m *Model) dock(w int, thread bool) []string {
 	}
 	if d != nil && len(d.labels) > 0 {
 		lines = append(lines, fit("  "+strings.Join(m.labels(bus.Message{Labels: d.labels}), " "), w))
+	}
+	if d != nil && len(d.files) > 0 {
+		lines = append(lines, m.draftFileRow(d.files, w))
 	}
 	lines = append(lines, m.composerBox(w, ta.View(), focused)...)
 	if d != nil && d.err != nil {
@@ -837,6 +859,8 @@ func (m *Model) popup(list []string, w int, thread bool) {
 	for _, x := range c.cands {
 		if x.actor != "" {
 			rows = append(rows, " "+m.badge(x.actor)+" "+m.pal.fg(m.pal.text).Render(x.actor)+" ")
+		} else if x.file {
+			rows = append(rows, " "+m.pal.fg(m.pal.text).Render(x.insert)+" ")
 		} else {
 			rows = append(rows, " "+m.pal.fg(m.pal.muted).Render("#")+" "+m.pal.fg(m.pal.text).Render(x.path)+" ")
 		}

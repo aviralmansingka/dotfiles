@@ -36,13 +36,13 @@ func (m *Model) toggleDrawer() {
 	}
 }
 
-// burger is the narrow header's ☰ button, with the unread total as a pill;
+// burger is the narrow header's ≡ button, with the unread total as a pill;
 // nothing on a wide terminal, whose sidebar shows the counts.
 func (m *Model) burger() string {
 	if !m.drawer() {
 		return ""
 	}
-	b := " " + m.pal.fg(m.pal.title).Bold(true).Render("☰")
+	b := " " + m.pal.fg(m.pal.title).Bold(true).Render("≡")
 	var n int64
 	for _, r := range m.side {
 		n += r.unread
@@ -60,7 +60,7 @@ type zone int
 
 const (
 	zoneNone   zone = iota
-	zoneBurger      // the narrow header's ☰
+	zoneBurger      // the narrow header's ≡
 	zoneBack        // the sheet's ‹ header row
 	zoneStrip       // the dimmed channel beside the open sheet
 	zoneScrim       // narrow: the main pane beside the open drawer
@@ -72,10 +72,12 @@ const (
 )
 
 // hit is a mouse cell's zone and the row under it: an index into side,
-// items or taskRows, or thread; -1 for none.
+// items or taskRows, or thread; -1 for none. In a message list, line and
+// col are the content line and the column in the pane.
 type hit struct {
-	zone zone
-	row  int
+	zone      zone
+	row       int
+	line, col int
 }
 
 // hitAt finds what cell (x, y) of the frame shows, from the same geometry
@@ -90,7 +92,7 @@ func (m *Model) hitAt(x, y int) hit {
 	headH := m.headH()
 	if dw := m.drawerShown(); dw > 0 {
 		if x >= dw && y == 1 && x < 1+lg.Width(m.burger()) {
-			return hit{zone: zoneBurger, row: -1} // ☰ shows beside a drawer sliding shut
+			return hit{zone: zoneBurger, row: -1} // ≡ shows beside a drawer sliding shut
 		}
 		if x >= dw {
 			return hit{zone: zoneScrim, row: -1}
@@ -121,7 +123,8 @@ func (m *Model) hitAt(x, y int) hit {
 		case y < top:
 			return none
 		case y < top+rows:
-			return hit{zone: zoneMain, row: rowAt(m.mainStarts, m.mainVP.YOffset()+y-top, len(m.mainContent))}
+			line := m.mainVP.YOffset() + y - top
+			return hit{zone: zoneMain, row: rowAt(m.mainStarts, line, len(m.mainContent)), line: line, col: x - sideW}
 		case m.view.kind != entryTasks && m.mode == ModeNormal:
 			return hit{zone: zoneMainDock, row: -1}
 		}
@@ -135,7 +138,8 @@ func (m *Model) hitAt(x, y int) hit {
 		case y < top:
 			return hit{zone: zoneThread, row: -1}
 		case y < top+rows:
-			return hit{zone: zoneThread, row: rowAt(m.threadStarts, m.threadVP.YOffset()+y-top, len(m.threadText))}
+			line := m.threadVP.YOffset() + y - top
+			return hit{zone: zoneThread, row: rowAt(m.threadStarts, line, len(m.threadText)), line: line, col: x - sideW - m.mainDrawn() - m.threadEdge()}
 		}
 		return hit{zone: zoneThreadDock, row: -1}
 	}
@@ -158,7 +162,8 @@ func (m *Model) sheetHit(x, y int) hit {
 	case y < top:
 		return hit{zone: zoneThread, row: -1}
 	case y < top+m.listRows():
-		return hit{zone: zoneThread, row: rowAt(m.threadStarts, m.threadVP.YOffset()+y-top, len(m.threadText))}
+		line := m.threadVP.YOffset() + y - top
+		return hit{zone: zoneThread, row: rowAt(m.threadStarts, line, len(m.threadText)), line: line, col: x - m.threadEdge()}
 	}
 	return hit{zone: zoneThreadDock, row: -1}
 }
@@ -268,6 +273,12 @@ func (m *Model) click(h hit) tea.Cmd {
 		m.focus = PaneSidebar
 		return tea.Batch(m.moveSide(h.row), m.open())
 	case zoneMain:
+		if h.row >= 0 && h.row < len(m.items) {
+			if i := chipAt(m.mainContent, m.mainStarts[h.row], h.line, h.col); i >= 0 && i < len(m.items[h.row].msg.Attachments) {
+				m.focus = PaneMain
+				return tea.Batch(m.moveBy(h.row-m.mainCur), m.openFile(m.items[h.row].msg.Attachments[i]))
+			}
+		}
 		if h.row >= 0 && h.row == m.mainCur {
 			m.navFrom, m.navigating = m.here(), true
 			m.focus = PaneMain
@@ -279,6 +290,11 @@ func (m *Model) click(h hit) tea.Cmd {
 		}
 	case zoneThread:
 		m.focus = PaneThread
+		if h.row >= 0 && h.row < len(m.thread) {
+			if i := chipAt(m.threadText, m.threadStarts[h.row], h.line, h.col); i >= 0 && i < len(m.thread[h.row].Attachments) {
+				return tea.Batch(m.moveBy(h.row-m.threadCur), m.openFile(m.thread[h.row].Attachments[i]))
+			}
+		}
 		if h.row >= 0 {
 			return m.moveBy(h.row - m.threadCur)
 		}

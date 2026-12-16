@@ -36,8 +36,8 @@ func TestBreakpointTable(t *testing.T) {
 			if side, _, _ := m.columns(); side != c.side {
 				t.Fatalf("sidebar %d, want %d", side, c.side)
 			}
-			if drawn := strings.Contains(frame, "☰"); drawn != m.drawer() {
-				t.Fatalf("☰ drawn %v with the drawer %v", drawn, m.drawer())
+			if drawn := strings.Contains(frame, "≡"); drawn != m.drawer() {
+				t.Fatalf("≡ drawn %v with the drawer %v", drawn, m.drawer())
 			}
 			press(m, "enter")
 			if !m.threadOpen || m.focus != PaneThread {

@@ -70,10 +70,10 @@ func (m *Model) overSheet(rows []string, threadW int) {
 	sheet := m.sheetPane(threadW, len(rows))
 	dim := m.pal.fg(m.pal.faint)
 	for i, row := range rows {
-		strip := ansi.Cut(row, 0, x)
+		strip := cut(row, 0, x)
 		if m.threadOpen {
 			strip = dim.Render(ansi.Strip(strip))
 		}
-		rows[i] = fit(strip, x) + ansi.Cut(sheet[i], 0, m.width-x)
+		rows[i] = strip + cut(sheet[i], 0, m.width-x)
 	}
 }
