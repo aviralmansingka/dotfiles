@@ -56,13 +56,13 @@ mkdir -p "$out"
 rm -f "$out/latency.tsv"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/holo-drive.XXXXXX")
-bg_pids=() app_pid=
+bg_pids=() app_pid= server_pid=
 cleanup() {
 	tmux -S "$tmp/tmux.sock" kill-server 2>/dev/null
-	if [[ -n $app_pid ]]; then
-		for _ in {1..30}; do alive "$app_pid" || break; sleep 0.1; done
-		kill -KILL "$app_pid" 2>/dev/null
-	fi
+	for p in $app_pid $server_pid; do
+		for _ in {1..30}; do alive "$p" || break; sleep 0.1; done
+		kill -KILL "$p" 2>/dev/null
+	done
 	for p in "${bg_pids[@]}"; do pkill -KILL -P "$p" 2>/dev/null; kill -KILL "$p" 2>/dev/null; done
 	wait 2>/dev/null
 	rm -rf "$tmp"
@@ -73,7 +73,8 @@ trap 'exit 130' INT TERM
 
 mkdir -p "$tmp/bin" "$tmp/vault" "$tmp/state"
 if [[ -n ${MISSION_BIN:-} ]]; then
-	ln -s "$(realpath "$MISSION_BIN")" "$tmp/bin/mission"
+	printf '#!/bin/sh\nexec %q "$@"\n' "$(cd "$(dirname "$MISSION_BIN")" && pwd)/$(basename "$MISSION_BIN")" >"$tmp/bin/mission"
+	chmod +x "$tmp/bin/mission"
 else
 	(cd "$repo_root/go/mission" && GOTOOLCHAIN=${GOTOOLCHAIN:-auto} go build -o "$tmp/bin/mission" ./cmd/mission) ||
 		{ echo "holo-drive: build failed" >&2; exit 1; }
@@ -174,6 +175,7 @@ while IFS= read -r line || [[ -n $line ]]; do
 			sh -c 'stty tab3; "$@"; echo $? >"$0"' "$tmp/exit" "$tmp/bin/mission" "${args[@]}" ||
 			fail "tmux new-session failed"
 		app_pid=$(t display-message -p -t holo '#{pane_pid}')
+		server_pid=$(t display-message -p '#{pid}')
 		started=1 ;;
 	key)
 		need_started
