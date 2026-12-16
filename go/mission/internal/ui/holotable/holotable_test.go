@@ -35,7 +35,9 @@ func tempStore(t *testing.T) bus.Store {
 func open(t *testing.T, s bus.Store, actor string, w, h int, opts ...Option) *Model {
 	t.Helper()
 	m := openIdle(t, s, actor, w, h, opts...)
-	press(m, "enter") // the actor opens the start view, which engages it
+	if !m.narrow() {
+		press(m, "enter") // the actor opens the start view, which engages it
+	}
 	return m
 }
 

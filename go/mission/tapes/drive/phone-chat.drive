@@ -1,4 +1,5 @@
-# Phone-sized chat: the same basic flow at 50x30. From the repo root:
+# Phone-sized chat: the same basic flow at 50x30, by tap where a phone would.
+# From the repo root:
 #   scripts/holo-drive go/mission/tapes/drive/phone-chat.drive
 size 50x30
 
@@ -8,29 +9,56 @@ run mission post general "Review thread for S01" --as captain-demo
 run mission reply 3 "First reply: looks good." --as commander
 run mission reply 3 "Second reply: @aviral can you check?" --as captain-demo
 
+# The app opens on #general's messages: ☰ in the header, no sidebar.
 start holotable
-wait /holotable/
-expect-not /needs [0-9]+x[0-9]+/
-# TODO(responsive): expect the ☰ channel drawer and a single-pane layout
-# instead of the desktop sidebar.
+wait /☰.*# general.*Review thread for S01/
+expect-not /needs [0-9]+x[0-9]+|Channels|holotable/
 capture phone-start
 
+# A tap on ☰ slides the channel drawer in over the conversation.
+click 3 2
+wait /holotable.*▾ Channels.*# general.*# demo/
+capture phone-drawer
+
+# Tapping a channel opens it and shuts the drawer.
+click 6 14
+wait /☰.*# demo.*Demo channel kickoff/
+expect-not /Channels/
+
+# Back to #general the same way; enter opens the selected thread full width.
+click 3 2
+wait /▾ Channels/
+click 6 11
+wait /☰.*# general.*Review thread for S01/
+expect-not /Channels/
 key Enter
-sleep 0.3
-key j
-sleep 0.3
-key t
-sleep 1
-expect-not /needs [0-9]+x[0-9]+/
-# TODO(responsive): expect the thread as a full-width pane with
-# /Second reply: @aviral can you check\?/ and reply through its composer.
+wait /‹ back Thread.*Second reply: @aviral can you check\?/
+expect-not /Welcome to the bridge/
 capture phone-thread
 
+# i writes in the thread's Reply composer; enter sends.
+key i
+type Replied from the phone.
+key Enter
+wait /Second reply.*AVI aviral +[0-9:]+.{1,12}Replied from the phone\..*Reply…/
+key Escape
+capture phone-reply
+
+# A tap on ‹ back returns to the conversation.
+click 3 6
+wait /Welcome to the bridge/
+expect-not /‹ back/
+
+# A post from a side process shows live.
 run (sleep 1; mission post general "@aviral live ping from a side process" --as commander) &
-sleep 2
-expect-not /needs [0-9]+x[0-9]+/
-# TODO(responsive): wait /live ping/ once the message pane fits a phone.
+wait /live ping from a side process/ 8
 capture phone-live
+
+# The smallest supported phone keeps the same single pane.
+size 40x20
+wait /☰.*# general.*live ping/
+expect-not /needs [0-9]+x[0-9]+|Channels/
+capture phone-40x20
 
 # The minimum-size message is the only thing a too-small terminal shows.
 size 30x8

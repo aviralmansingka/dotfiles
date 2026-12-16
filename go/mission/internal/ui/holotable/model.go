@@ -872,7 +872,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	}
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
+		wasNarrow := m.narrow()
 		m.width, m.height = v.Width, v.Height
+		if m.narrow() && !wasNarrow && m.focus == PaneSidebar {
+			m.focus = PaneMain // as on a phone's start: the drawer shut
+		}
 	case tea.BackgroundColorMsg:
 		m.setPalette(v.IsDark())
 	case frameMsg:
@@ -1295,8 +1299,12 @@ func (m *Model) rebuildSide() tea.Cmd {
 		}
 		m.lastView = viewKey(first)
 		// It shows with focus in the sidebar, a preview: nothing is marked
-		// until enter or focus moving into the main pane.
+		// until enter or focus moving into the main pane. A phone, whose
+		// sidebar is a drawer, opens on the conversation instead.
 		m.view, m.opened, m.focus, m.engaged = first, true, PaneSidebar, false
+		if m.narrow() {
+			m.focus = PaneMain
+		}
 		if first.kind == entryChannel {
 			m.last = first.path // opened, not chosen: nothing to save yet
 		}

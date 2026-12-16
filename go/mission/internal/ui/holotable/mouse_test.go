@@ -205,3 +205,17 @@ func TestNarrowFramesKeepTheirSize(t *testing.T) {
 		}
 	}
 }
+
+// A phone starts in the conversation: the drawer shut, ☰ in the header.
+func TestPhoneStartsInTheConversation(t *testing.T) {
+	s := tempStore(t)
+	if err := SeedDemo(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	m := openIdle(t, s, DemoUser, 50, 30)
+	frame := strings.Join(plain(m), "\n")
+	if m.focus != PaneMain || m.drawerShown() != 0 || m.view.path != "general" ||
+		!strings.Contains(plain(m)[1], "☰") || strings.Contains(frame, "Channels") {
+		t.Fatalf("focus %v, drawer %d, view %q:\n%s", m.focus, m.drawerShown(), m.view.path, frame)
+	}
+}
