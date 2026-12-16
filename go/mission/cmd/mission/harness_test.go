@@ -31,13 +31,24 @@ case "$session" in
 esac
 `
 
+const fakeCodexScript = `#!/bin/sh
+log="$FAKE_LOG/codex.$(date +%s%N)"
+for a in "$@"; do printf '%s\037' "$a"; done > "$log"
+printf '%s' "$MISSION_RUN" > "$log.run"
+for a in "$@"; do [ "$a" = resume ] && exit 0; done
+id="codex-$$-$(date +%s%N)"
+dir="$HOME/.codex/sessions/2026/12/16"
+mkdir -p "$dir"
+printf '{"type":"session_meta","payload":{"id":"%s","cwd":"%s"}}\n' "$id" "$(pwd)" > "$dir/rollout-2026-12-16T00-00-00-$id.jsonl"
+`
+
 func fakeHarnesses(t *testing.T) string {
 	t.Helper()
 	bin, logs := t.TempDir(), t.TempDir()
 	for _, h := range harnesses {
-		script := fakeHarnessScript
-		if h.Name == "pi" {
-			script = fakePiScript
+		script := map[string]string{"pi": fakePiScript, "codex": fakeCodexScript}[h.Name]
+		if script == "" {
+			script = fakeHarnessScript
 		}
 		must(t, os.WriteFile(filepath.Join(bin, h.Binary), []byte(script), 0o755))
 	}
@@ -111,6 +122,9 @@ func TestRunStartsEachHarnessWithTheBriefing(t *testing.T) {
 			}
 			if hs.PresetSession != "" && (!strings.Contains(joined, a.SessionID) || !uuidPattern.MatchString(strings.TrimSuffix(filepath.Base(a.SessionFile), ".jsonl"))) {
 				t.Fatalf("%s session not recorded: %q %+v", hs.Name, argv, a)
+			}
+			if hs.PresetSession == "" && (a.SessionID == "" || !strings.HasSuffix(a.SessionFile, a.SessionID+".jsonl")) {
+				t.Fatalf("%s session written during the run not recorded: %+v", hs.Name, a)
 			}
 		})
 	}
@@ -246,6 +260,47 @@ func TestPiRunRecordsItsSessionFileAndResumesIt(t *testing.T) {
 	third := latestRun(t, s, h)
 	if third.SessionFile == first.SessionFile || len(argv) != 4 || argv[2] != third.SessionFile || !strings.HasPrefix(argv[3], "@") {
 		t.Fatalf("a run whose session was never written starts fresh with the brief: %q %+v", argv, third)
+	}
+}
+
+func TestCodexRunRecordsTheSessionItWroteAndResumesIt(t *testing.T) {
+	logs := fakeHarnesses(t)
+	s, h := fixture(t)
+	_, e := s.runHarness(h, harnessRun{Harness: "codex", Headless: true, Model: "gpt-test"})
+	must(t, e)
+	first := latestRun(t, s, h)
+	home, _ := os.UserHomeDir()
+	if first.SessionID == "" || first.SessionFile != filepath.Join(home, ".codex", "sessions", "2026", "12", "16", "rollout-2026-12-16T00-00-00-"+first.SessionID+".jsonl") {
+		t.Fatalf("a codex run records the rollout it wrote: %+v", first)
+	}
+	argv, _ := lastArgv(t, logs, "codex")
+	if len(argv) != 4 || argv[0] != "--model" || argv[1] != "gpt-test" || argv[2] != "exec" || !strings.HasPrefix(argv[3], "#") {
+		t.Fatalf("codex starts headless with the model and the briefing: %q", argv)
+	}
+
+	_, e = s.runHarness(h, harnessRun{Harness: "codex", Headless: true})
+	must(t, e)
+	argv, _ = lastArgv(t, logs, "codex")
+	if second := latestRun(t, s, h); second.SessionID != first.SessionID || second.SessionFile != first.SessionFile {
+		t.Fatalf("the resumed codex run records the same session: %+v", second)
+	}
+	if len(argv) != 4 || argv[0] != "exec" || argv[1] != "resume" || argv[2] != first.SessionID || !strings.HasPrefix(argv[3], "Resuming "+h+" S01") {
+		t.Fatalf("a second codex run resumes its session: %q", argv)
+	}
+
+	v, e := s.open(h, "S01", "", false)
+	must(t, e)
+	if v.Action != "print" || v.Command != "codex resume "+shellWord(first.SessionID) {
+		t.Fatalf("open on an ended codex run prints codex's resume command: %+v", v)
+	}
+
+	must(t, os.Remove(first.SessionFile))
+	_, e = s.runHarness(h, harnessRun{Harness: "codex", Headless: true})
+	must(t, e)
+	argv, _ = lastArgv(t, logs, "codex")
+	third := latestRun(t, s, h)
+	if third.SessionID == first.SessionID || third.SessionID == "" || len(argv) != 2 || argv[0] != "exec" {
+		t.Fatalf("a run whose rollout is gone starts fresh with the brief: %q %+v", argv, third)
 	}
 }
 

@@ -134,21 +134,37 @@ gets `claim_lost`.
 
 ## Harnesses
 
-Pi can run every crew rank. Claude can only run troopers. Step labels `harness`
-and `model` select a trooper; mission labels `captain_harness` (Pi only) and
-`captain_model` select the captain. `attempts` can be set per mission or step;
+Pi can run every crew rank. Claude and Codex can only run troopers. Step labels
+`harness` and `model` select a trooper; mission labels `captain_harness` (Pi only)
+and `captain_model` select the captain. `attempts` can be set per mission or step;
 `sorties` and `update_every` (default `5m`) are mission labels. Step fields
 `agent` and `output` are deprecated and still load in old records.
 
-The CLI chooses the session before the harness starts and records it as the
-run's `session_id`: `claude` gets a UUID for
+The CLI chooses the session before the harness starts when the harness allows it,
+and records it as the run's `session_id`: `claude` gets a UUID for
 `--session-id`; `pi` gets a session file path,
 `~/.pi/agent/sessions/--<cwd>--/<uuid>.jsonl`, because pi cannot take a chosen
 id but `pi --session PATH` starts a new session in a missing file and resumes an
 existing one. That path is also the run's `session_file`, so `mission open`
-and later runs resume it even after pi was killed. A session started by hand reports
-itself through `mission attach --harness H --session-id ID` (a Claude Code
-`SessionStart` hook can do this).
+and later runs resume it even after pi was killed.
+
+`codex` cannot take a chosen id. It starts with `codex PROMPT` or
+`codex exec PROMPT` and writes `~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`,
+whose first line is a `session_meta` record with the id and cwd. When the process
+exits, the CLI records the newest rollout written in the run's cwd since launch as
+the run's `session_id` and `session_file`; later runs resume it with
+`codex [exec] resume ID MESSAGE`. A codex run that is killed before it exits
+records no session, and the next run starts fresh. `CODEX_HOME` is not followed.
+
+`agy` (Antigravity CLI) is not a harness yet: its documented headless mode is
+`agy -p`, but its session ids, resume flags and transcript location are not
+documented, and it is reported to print nothing when stdout is not a terminal.
+
+A session started by hand reports itself through
+`mission attach --harness H --session-id ID` (a Claude Code `SessionStart` hook
+can do this; inside codex the id is `$CODEX_THREAD_ID`).
+`TestHarnessTemplatesMatchInstalledHelp` checks every flag and subcommand in the
+harness table against `--help` of each harness installed on `PATH`.
 
 ## Checks and the ledger
 
