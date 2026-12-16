@@ -185,7 +185,7 @@ func (m *Model) dockHit(d, x, w int, thread bool) hit {
 		ta, name, dz, side = &m.reply, m.threadKey, zoneThreadDock, 1
 	}
 	if m.sendMark(name, "") != "" {
-		pre := 0
+		pre := len(m.scheduledRows(thread, w)) + len(m.typingRow(thread, w))
 		if dr := m.drafts[name]; dr != nil {
 			if dr.replyTo != 0 {
 				pre++

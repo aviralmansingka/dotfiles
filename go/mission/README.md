@@ -251,8 +251,8 @@ the stored path, or copies the bytes to `--output PATH`. A repeated
 `--idempotency-key` is a duplicate only when the attachments have the same names
 and bytes, in the same order; otherwise it is an `idempotency_conflict`.
 
-`schedule` posts TEXT later as you: once after `--in 1h` or at `--at T` (RFC 3339, or
-local `2026-01-02T15:04`), or every `--every 30m`, first one interval out unless
+`schedule` posts TEXT later as you: once after `--in 1h` or at `--at T` (`17:00`, the
+next one; `tomorrow 9:00`; RFC 3339; or local `2026-01-02T15:04`), or every `--every 30m`, first one interval out unless
 `--in` or `--at` sets it. `--until`, `--for` (from the first send) and `--times`
 end a repeat; missed repeats collapse into one send. Each post carries
 `mission.schedule=sN` and `mission.schedule.n`, and lands in your own inbox, so
@@ -396,6 +396,15 @@ Getting around (S05):
 - `L` toggles a label on the selected message: type `blocked`, `done` or `k=v` and
   press `enter`. Labels show as tags after the text; a card hides the ones its head
   already shows.
+- `/later WHEN TEXT` in a composer schedules TEXT in its channel or thread instead of
+  posting it. WHEN is `30m`, `17:00` or `tomorrow 9:00`, parsed as `mission schedule`
+  parses `--in` and `--at`. Each pending schedule of yours shows faintly above that
+  composer as `⏲ 17:00 · text` until it is sent and arrives as a normal message.
+- `Scheduled` in the sidebar (and the drawer, and `ctrl+k`) appears with a count while
+  you have pending schedules. It lists them by due time: `x` cancels the selected one,
+  `e` edits its text and `t` changes its time (`enter` saves, `esc` keeps it); `enter`
+  or a tap opens the same three actions. Editing replaces the schedule under a new id.
+  A schedule made by another process shows at the next bus change.
 - The last view and channel are saved per actor in `holotable.json`, and the next start
   opens there.
 - Messages render as Markdown: bold, italic, inline code, fenced code (kept verbatim,
@@ -427,7 +436,8 @@ emoji and toggles your reaction. Double-tap a long message to pin it open
 or shut. A swipe right from the left edge opens the drawer and a swipe left closes it;
 a swipe right closes an open thread. Dragging scrolls the list under the finger, and a
 flick keeps it gliding. Above the composer, `Reply · React · Thread · More` act on the
-selected message. Tap `➤` to send; the draft grows to four rows, and the newest message
+selected message. Tap `➤` to send, or hold it for Send later: in 30 min, in 1 h or
+tomorrow at 9:00. The draft grows to four rows, and the newest message
 stays above the composer while writing or when the keyboard shrinks the terminal.
 
 New mentions of the acting actor emit BEL and an OSC 9 desktop notification. Old

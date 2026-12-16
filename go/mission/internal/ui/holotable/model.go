@@ -67,6 +67,7 @@ const (
 	entryTasks        // board's task view over mission steps
 	entryThreads      // threads with replies newer than the actor's last view
 	entryFollowThread // a followed thread, path is its root id
+	entryScheduled
 )
 
 // sideRow is one sidebar line. Inbox, Tasks, channels and section
@@ -103,6 +104,8 @@ func (v view) Location() string {
 		return "tags"
 	case entryFollowThread:
 		return "thread " + v.path
+	case entryScheduled:
+		return "scheduled"
 	case entryChannel:
 		return "#" + v.path
 	}
@@ -397,6 +400,8 @@ type Model struct {
 	typers     []bus.Typer
 	typedAt    time.Time
 	typedWhere string
+	schedules  []bus.Schedule
+	schedEdit  *schedEdit
 }
 
 // source names who owns an error shown in the status bar.
@@ -413,6 +418,7 @@ const (
 	srcDetail
 	srcFollow
 	srcNotify
+	srcSchedules
 	numSources
 )
 
@@ -714,6 +720,13 @@ func (m *Model) loadItems(refresh bool) tea.Cmd {
 		m.items, m.loading, m.posts = nil, false, nil
 		return m.loadTasks()
 	}
+	if m.view.kind == entryScheduled {
+		if !refresh {
+			m.mainCur = 0
+		}
+		m.showSchedules()
+		return m.loadSchedules()
+	}
 	if !refresh {
 		m.items, m.loading, m.mainCur, m.posts, m.marked = nil, true, 0, nil, 0
 		m.seenBase, m.seenSet, m.openBase, m.newFrom = 0, map[int64]bool{}, 0, 0
@@ -830,7 +843,7 @@ func (m *Model) loadThread() tea.Cmd {
 	if m.view.kind == entryTasks {
 		return m.loadDetail()
 	}
-	if !m.threadOpen || len(m.items) == 0 {
+	if !m.threadOpen || len(m.items) == 0 || m.view.kind == entryScheduled {
 		return nil
 	}
 	m.threadID = m.items[m.mainCur].msg.ID
@@ -903,6 +916,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	if cmd, ok := m.updateCompose(msg); ok {
 		return cmd
 	}
+	if cmd, ok := m.updateSchedules(msg); ok {
+		return cmd
+	}
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
 		wasDrawer := m.drawer()
@@ -924,7 +940,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case startMsg:
 		m.errs[srcLive] = v.err
 		m.head, m.rev = v.head, v.rev
-		return tea.Batch(m.loadSidebar(), m.loadTypers(), m.watch(v.rev))
+		return tea.Batch(m.loadSidebar(), m.loadTypers(), m.loadSchedules(), m.watch(v.rev))
 	case liveMsg:
 		return m.applyLive(v)
 	case notificationMsg:
@@ -1081,7 +1097,7 @@ func (m *Model) applyLive(v liveMsg) tea.Cmd {
 	m.errs[srcLive] = nil
 	after := m.head
 	m.head, m.rev = max(m.head, v.head), max(m.rev, v.rev)
-	return tea.Batch(m.loadSidebar(), m.loadItems(true), m.readThread(true), m.loadTypers(), m.watch(m.rev), m.checkMentions(after, m.head))
+	return tea.Batch(m.loadSidebar(), m.loadItems(true), m.readThread(true), m.loadTypers(), m.loadSchedules(), m.watch(m.rev), m.checkMentions(after, m.head))
 }
 
 // applyItems installs the main pane's rows. A fresh channel load selects the
@@ -1327,6 +1343,9 @@ func (m *Model) rebuildSide() tea.Cmd {
 			{kind: entryThreads, label: "Tags", unread: int64(m.threadsUnread)},
 			{kind: entryTasks, label: "Tasks", count: m.openTaskCount()}}
 	}
+	if len(m.schedules) > 0 || m.view.kind == entryScheduled {
+		m.side = append(m.side, sideRow{kind: entryScheduled, label: "Scheduled", count: len(m.schedules)})
+	}
 	for _, sec := range buildSections(m.channels) {
 		folded := m.folded[sec.Key]
 		if len(m.side) > 0 {
@@ -1415,6 +1434,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.mode == ModeJump {
 		return m.jumpKey(msg)
 	}
+	if m.mode == ModeLabel && m.schedEdit != nil {
+		return m.schedEditKey(msg)
+	}
 	if m.mode == ModeLabel {
 		return m.labelKey(msg)
 	}
@@ -1433,6 +1455,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.reacting != nil {
 		return m.reactKey(msg)
 	}
+	if cmd, ok := m.scheduleKey(msg); ok {
+		return cmd
+	}
 	act, pending := resolve(m.pending, msg)
 	m.pending = pending
 	// r and R are the task card's release and reopen in the tasks view;
@@ -1448,6 +1473,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		case actUnblock:
 			act = actMarkUnread
 		}
+	}
+	if m.view.kind == entryScheduled && scheduleBlocks(act) {
+		return nil
 	}
 	if act == actQuit {
 		return tea.Quit
@@ -1678,6 +1706,10 @@ func (m *Model) open() tea.Cmd {
 			return m.loadDetail()
 		}
 		if len(m.items) == 0 {
+			return nil
+		}
+		if m.view.kind == entryScheduled {
+			m.openScheduleActions()
 			return nil
 		}
 		if m.view.kind == entryInbox || m.view.kind == entryThreads || m.view.kind == entryFollowThread {
