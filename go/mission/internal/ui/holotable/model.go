@@ -246,6 +246,7 @@ type Model struct {
 	jump    *jumpList
 	side    []sideRow
 	sideCur int // selected row in side
+	seg     int
 	opened  bool
 	view    view // the main pane's view
 
@@ -889,6 +890,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.drawer() && !wasDrawer && m.focus == PaneSidebar {
 			m.focus = PaneMain // as on a phone's start: the drawer shut
 		}
+		if m.drawer() != wasDrawer && m.listed {
+			return m.rebuildSide()
+		}
 	case tea.BackgroundColorMsg:
 		m.setPalette(v.IsDark())
 	case frameMsg:
@@ -1274,13 +1278,18 @@ func (m *Model) rebuildSide() tea.Cmd {
 	if m.sideCur < len(m.side) {
 		cursor = m.side[m.sideCur]
 	}
-	m.side = []sideRow{{kind: entryInbox, label: "Inbox", unread: int64(m.inbox)},
-		{kind: entryThreads, label: "Tags", unread: int64(m.threadsUnread)},
-		{kind: entryTasks, label: "Tasks", count: m.openTaskCount()}}
+	m.side = nil
+	if !m.drawer() {
+		m.side = []sideRow{{kind: entryInbox, label: "Inbox", unread: int64(m.inbox)},
+			{kind: entryThreads, label: "Tags", unread: int64(m.threadsUnread)},
+			{kind: entryTasks, label: "Tasks", count: m.openTaskCount()}}
+	}
 	for _, sec := range buildSections(m.channels) {
 		folded := m.folded[sec.Key]
-		m.side = append(m.side, sideRow{kind: entryHeading},
-			sideRow{kind: entryGroup, label: sec.Name, path: sec.Key, foldable: true, folded: folded})
+		if len(m.side) > 0 {
+			m.side = append(m.side, sideRow{kind: entryHeading})
+		}
+		m.side = append(m.side, sideRow{kind: entryGroup, label: sec.Name, path: sec.Key, foldable: true, folded: folded})
 		for _, ch := range sec.Channels {
 			// A folded section still lists its unread channels and the open
 			// one, as Slack does, so folding never hides news.
@@ -1401,6 +1410,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		if m.threadOpen && (act == actBack || len(m.msgChips) == 0) {
 			act = actToggleThread
 		}
+	}
+	if cmd, ok := m.segKey(act, msg); ok && !m.help {
+		return cmd
 	}
 	if !m.help && m.historyAct(act) {
 		m.navFrom, m.navigating = m.here(), true
