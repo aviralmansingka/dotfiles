@@ -2,7 +2,6 @@ package holotable
 
 import (
 	"fmt"
-	"math"
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
@@ -24,7 +23,7 @@ func (m *Model) drawerShown() int {
 	if !m.narrow() {
 		return 0
 	}
-	return int(math.Round(m.drawer * float64(m.sidePaneW())))
+	return eased(m.motion.drawer.pos, m.sidePaneW())
 }
 
 // toggleDrawer moves focus into the channels, or back out of them; on a
@@ -89,6 +88,9 @@ func (m *Model) hitAt(x, y int) hit {
 	sideW, mainW, threadW := m.columns()
 	headH := m.headH()
 	if dw := m.drawerShown(); dw > 0 {
+		if x >= dw && y == 1 && x < 1+lg.Width(m.burger()) {
+			return hit{zone: zoneBurger, row: -1} // ☰ shows beside a drawer sliding shut
+		}
 		if x >= dw {
 			return hit{zone: zoneScrim, row: -1}
 		}
@@ -108,7 +110,7 @@ func (m *Model) hitAt(x, y int) hit {
 			return hit{zone: zoneBack, row: -1} // the card's title is the header's
 		}
 		return none
-	case x < sideW+mainW:
+	case x < sideW+m.mainDrawn():
 		top := headH
 		if m.view.kind == entryTasks && m.taskHeadShown() {
 			top++
@@ -123,7 +125,7 @@ func (m *Model) hitAt(x, y int) hit {
 			return hit{zone: zoneMainDock, row: -1}
 		}
 		return none
-	case threadW > 0 && x >= sideW+mainW+m.threadEdge():
+	case threadW > 0 && x >= sideW+m.mainDrawn()+m.threadEdge():
 		if m.view.kind == entryTasks {
 			return hit{zone: zoneThread, row: -1} // the card scrolls; it has no rows
 		}

@@ -74,29 +74,29 @@ func TestNarrowChannelDrawer(t *testing.T) {
 	m := seeded(t, 50, 30)
 	press(m, "ctrl+b")
 	frame := strings.Join(assertFrame(t, m, 50, 30), "\n")
-	if m.drawer != 1 || !strings.Contains(frame, "# bus-store") || !strings.Contains(frame, "Inbox") || !strings.Contains(frame, "Tasks") {
+	if m.motion.drawer.pos != 1 || !strings.Contains(frame, "# bus-store") || !strings.Contains(frame, "Inbox") || !strings.Contains(frame, "Tasks") {
 		t.Fatalf("ctrl+b did not open the drawer:\n%s", frame)
 	}
 	press(m, "esc")
-	if m.drawer != 0 || m.focus != PaneMain || strings.Contains(strings.Join(plain(m), "\n"), "# bus-store") {
+	if m.motion.drawer.pos != 0 || m.focus != PaneMain || strings.Contains(strings.Join(plain(m), "\n"), "# bus-store") {
 		t.Fatal("esc did not close the drawer")
 	}
 
 	// By key: from #general, j passes the dotfiles section to bus-store.
 	press(m, `\`, "jj", "enter")
-	if m.view.path != "m/dotfiles/bus-store" || m.drawer != 0 || m.focus != PaneMain {
-		t.Fatalf("enter in the drawer: view %q, drawer %v, focus %v", m.view.path, m.drawer, m.focus)
+	if m.view.path != "m/dotfiles/bus-store" || m.motion.drawer.pos != 0 || m.focus != PaneMain {
+		t.Fatalf("enter in the drawer: view %q, drawer %v, focus %v", m.view.path, m.motion.drawer.pos, m.focus)
 	}
 
 	// By tap: ☰, then a channel.
 	clickOn(t, m, "☰")
-	if m.drawer != 1 {
+	if m.motion.drawer.pos != 1 {
 		t.Fatal("tapping ☰ did not open the drawer")
 	}
 	assertFrame(t, m, 50, 30)
 	clickOn(t, m, "# holotable-comms")
-	if m.view.path != "m/dotfiles/holotable-comms" || m.drawer != 0 || m.focus != PaneMain || !m.engaged {
-		t.Fatalf("tapping a channel: view %q, drawer %v, focus %v", m.view.path, m.drawer, m.focus)
+	if m.view.path != "m/dotfiles/holotable-comms" || m.motion.drawer.pos != 0 || m.focus != PaneMain || !m.engaged {
+		t.Fatalf("tapping a channel: view %q, drawer %v, focus %v", m.view.path, m.motion.drawer.pos, m.focus)
 	}
 	if !strings.Contains(plain(m)[1], "# holotable-comms") {
 		t.Fatalf("the header does not show the picked channel: %q", plain(m)[1])
@@ -105,7 +105,7 @@ func TestNarrowChannelDrawer(t *testing.T) {
 	// A tap beside the drawer closes it and changes nothing else.
 	clickOn(t, m, "☰")
 	clickAt(m, 49, 20)
-	if m.drawer != 0 || m.view.path != "m/dotfiles/holotable-comms" {
+	if m.motion.drawer.pos != 0 || m.view.path != "m/dotfiles/holotable-comms" {
 		t.Fatal("a tap beside the drawer did not just close it")
 	}
 }

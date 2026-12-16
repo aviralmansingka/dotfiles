@@ -439,16 +439,19 @@ func (p *para) br() {
 // expanded it keeps the first collapseRows rows and ends in a muted
 // "▸ N more lines" row; expanded, it ends in "▾ collapse". The labels then
 // follow that row. A message is expanded while it is selected, unless e
-// pinned it either way.
-func (m *Model) collapse(msg bus.Message, body []string, selected bool) []string {
+// pinned it either way. Between the two the rows unfold over a few frames,
+// labelled for where they are going.
+func (m *Model) collapse(msg bus.Message, body []string, l look) []string {
 	if len(body) <= collapseRows {
 		return body
 	}
 	mu := m.pal.fg(m.pal.muted)
-	if m.expanded(msg.ID, selected) {
-		return append(body, mu.Render("▾ collapse"))
+	open := m.expanded(msg.ID, l.selected)
+	n := collapseRows + eased(m.motion.fold(foldKey{msg.ID, l.inThread}, open), len(body)-collapseRows)
+	if open {
+		return append(body[:n:n], mu.Render("▾ collapse"))
 	}
-	return append(body[:collapseRows:collapseRows], mu.Render(fmt.Sprintf("▸ %d more lines", len(body)-collapseRows)))
+	return append(body[:n:n], mu.Render(fmt.Sprintf("▸ %d more lines", len(body)-collapseRows)))
 }
 
 // expanded is whether a long message shows in full: its pin, else whether
