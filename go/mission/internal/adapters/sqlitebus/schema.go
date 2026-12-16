@@ -163,6 +163,15 @@ CREATE TABLE schedules (
 );
 CREATE INDEX schedules_due ON schedules(next_at) WHERE next_at IS NOT NULL;
 `,
+	`
+CREATE TABLE slack_links (
+	message INTEGER PRIMARY KEY REFERENCES messages(id),
+	channel TEXT NOT NULL,
+	ts      TEXT NOT NULL,
+	origin  TEXT NOT NULL CHECK (origin IN ('slack', 'bus')),
+	UNIQUE (channel, ts)
+);
+`,
 }
 
 const schemaVersionTable = `

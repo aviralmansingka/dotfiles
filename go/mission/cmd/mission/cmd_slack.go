@@ -1,0 +1,95 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+
+	"mission.local/prototype/internal/adapters/slack"
+	"mission.local/prototype/internal/adapters/sqlitebus"
+	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/platform"
+	"mission.local/prototype/internal/ui/holotable"
+)
+
+const slackHelp = `Slack sync over Socket Mode (the same bus store):
+  mission slack run [--vault PATH]
+      Needs MISSION_SLACK_APP_TOKEN (xapp-) and MISSION_SLACK_BOT_TOKEN (xoxb-)
+      in the environment, and $XDG_CONFIG_HOME/mission/slack.yaml (default
+      ~/.config/mission/slack.yaml) mapping channels {C0123: general} and
+      users {U0456: aviral}. Unmapped Slack users post as slack.<USERID>.
+`
+
+func cmdSlack(a platform.Args, parseErr error) int {
+	if parseErr != nil {
+		return emit(nil, parseErr)
+	}
+	if a.Has("help") {
+		return emit(map[string]string{"usage": slackHelp}, nil)
+	}
+	if a.At(1) != "run" || len(a.Pos) != 2 {
+		return emit(nil, mission.Problem("usage", "use mission slack run"))
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	err := runSlack(ctx, a)
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return 0
+	}
+	return emit(nil, err)
+}
+
+func runSlack(ctx context.Context, a platform.Args) error {
+	appToken, botToken := os.Getenv("MISSION_SLACK_APP_TOKEN"), os.Getenv("MISSION_SLACK_BOT_TOKEN")
+	if appToken == "" || botToken == "" {
+		return mission.Problem("usage", "set MISSION_SLACK_APP_TOKEN (xapp-...) and MISSION_SLACK_BOT_TOKEN (xoxb-...) in the environment; slack.yaml never holds tokens")
+	}
+	path, err := slack.ConfigPath()
+	if err != nil {
+		return err
+	}
+	cfg, err := slack.LoadConfig(path)
+	if err != nil {
+		return busCLIError(err)
+	}
+	client, err := slack.Dial(appToken, botToken)
+	if err != nil {
+		return mission.Problem("usage", "%s", err)
+	}
+	botUser, err := client.BotUser(ctx)
+	if err != nil {
+		return err
+	}
+	store, err := sqlitebus.OpenDefault(ctx)
+	if err != nil {
+		return busCLIError(err)
+	}
+	defer store.Close()
+	report := func(err error) { fmt.Fprintln(os.Stderr, "mission slack:", err) }
+	bridge := &slack.Bridge{Store: decisionBus{Store: store, Args: a}, API: client, Config: cfg, BotUser: botUser, Username: slackUsername, Report: report}
+	cursor, err := bridge.Cursor(ctx)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 2)
+	go func() { done <- bridge.Sync(ctx, cursor) }()
+	go func() {
+		done <- client.Listen(ctx, func(m slack.Message) {
+			if err := bridge.Inbound(ctx, m); err != nil {
+				report(err)
+			}
+		})
+	}()
+	return <-done
+}
+
+func slackUsername(actor string) string {
+	badge, _, _, _ := holotable.RoleBadge(actor)
+	return strings.TrimSpace(badge) + " " + actor
+}
