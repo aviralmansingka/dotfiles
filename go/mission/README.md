@@ -212,6 +212,7 @@ mission attachment get ID|SHA256 [--output PATH]
 mission edit ID TEXT|--file F [--if-revision N] | delete ID   # your own messages only
 mission react ID EMOJI [--remove]          # eyes, :eyes: or 👀; reactions skip the inbox
 mission typing CHANNEL [--thread ID]       # "typing…" for about 5 s; posting there clears it
+mission label ID LABEL [--off]             # decision, blocked, done or k=v on any message
 mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
     [--text S] [--after ID] [--before ID] [--limit N] [--last N] [--mark]
 mission tail [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...

@@ -181,6 +181,9 @@ CREATE TABLE typing (
 	PRIMARY KEY (actor, channel, thread)
 ) WITHOUT ROWID;
 `,
+	`
+ALTER TABLE changes ADD COLUMN actor TEXT;
+`,
 }
 
 const schemaVersionTable = `

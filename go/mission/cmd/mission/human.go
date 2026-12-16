@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/bus"
 )
 
 func humanLines(v any, e error) []string {
@@ -62,6 +63,17 @@ func humanLines(v any, e error) []string {
 			out = append(out, recordLine(r))
 		}
 		return out
+	case busResponse:
+		if messages, ok := x["messages"].([]bus.Message); ok {
+			out := []string{}
+			for _, m := range messages {
+				out = append(out, strings.TrimSuffix(messageLine(m), "\n"))
+			}
+			if next, ok := x["next"].(string); ok {
+				out = append(out, "→ "+next)
+			}
+			return out
+		}
 	case missionListView:
 		out := []string{}
 		for _, r := range x {

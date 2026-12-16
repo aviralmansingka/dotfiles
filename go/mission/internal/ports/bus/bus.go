@@ -146,6 +146,14 @@ type PostResult struct {
 	Duplicate bool    `json:"duplicate"`
 }
 
+type Change struct {
+	Seq     int64     `json:"seq"`
+	Message int64     `json:"message"`
+	Kind    string    `json:"kind"`
+	Actor   string    `json:"actor,omitempty"`
+	At      time.Time `json:"at"`
+}
+
 type ReadFilter struct {
 	Channel   string
 	Prefix    string
@@ -237,6 +245,8 @@ type Store interface {
 	React(ctx context.Context, actor string, id int64, emoji string, remove bool) (Message, error)
 	Typing(ctx context.Context, actor, channel string, thread int64) error
 	Typers(ctx context.Context) ([]Typer, error)
+	Label(ctx context.Context, actor string, id int64, label string, on bool) (Message, error)
+	Changes(ctx context.Context, after int64, limit int) ([]Change, error)
 	Schedule(ctx context.Context, in ScheduleInput) (Schedule, error)
 	Schedules(ctx context.Context, f ScheduleFilter) ([]Schedule, error)
 	CancelSchedule(ctx context.Context, actor string, id int64) (Schedule, error)
@@ -286,6 +296,15 @@ func ValidLabels(labels map[string]string, reserved bool) error {
 		}
 	}
 	return nil
+}
+
+// ParseLabel splits LABEL or LABEL=VALUE into one label a user may set.
+func ParseLabel(label string) (string, string, error) {
+	k, v, _ := strings.Cut(strings.TrimSpace(label), "=")
+	if err := ValidLabels(map[string]string{k: v}, false); err != nil {
+		return "", "", err
+	}
+	return k, v, nil
 }
 
 func ValidReason(r string) error {

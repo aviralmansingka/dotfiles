@@ -44,6 +44,7 @@ func Run(t *testing.T, f Factory) {
 		{"EditNewMentionReachesInbox", editNewMentionReachesInbox},
 		{"DeleteTombstones", deleteTombstones},
 		{"ReactToggleIdempotent", reactToggleIdempotent},
+		{"LabelAfterPost", labelAfterPost},
 		{"ConcurrentWriters", concurrentWriters},
 		{"Schedules", schedules},
 		{"ScheduleReachesOwnInbox", scheduleReachesOwnInbox},
@@ -873,6 +874,54 @@ func reactToggleIdempotent(t *testing.T, f Factory) {
 	}
 	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "ana"})).get(t); len(got) != 0 {
 		t.Fatalf("a reaction reached the inbox: %+v", got)
+	}
+}
+
+func labelAfterPost(t *testing.T, f Factory) {
+	s, _ := f(t)
+	ctx := context.Background()
+	m := post(t, s, bus.PostInput{Channel: "c", Author: "ana", Text: "ship it", Labels: map[string]string{"kind": "ask"}})
+	before := ok(s.Rev(ctx)).get(t)
+	r := ok(s.Label(ctx, "bo", m.ID, "blocked", true)).get(t)
+	if fmt.Sprint(r.Labels) != "map[blocked: kind:ask]" {
+		t.Fatalf("labels = %v", r.Labels)
+	}
+	rev := ok(s.Rev(ctx)).get(t)
+	if rev <= before {
+		t.Fatalf("a label did not move rev from %d", before)
+	}
+	changes := ok(s.Changes(ctx, before, 0)).get(t)
+	if len(changes) != 1 || changes[0].Message != m.ID || changes[0].Kind != "label" || changes[0].Actor != "bo" || changes[0].Seq != rev {
+		t.Fatalf("changes = %+v", changes)
+	}
+	ok(s.Label(ctx, "bo", m.ID, " blocked ", true)).get(t)
+	if again := ok(s.Rev(ctx)).get(t); again != rev {
+		t.Fatalf("a repeated label moved rev from %d to %d", rev, again)
+	}
+	ok(s.Label(ctx, "ana", m.ID, "kind=decision", true)).get(t)
+	ok(s.Label(ctx, "ana", m.ID, "missing", false)).get(t)
+	r = ok(s.Label(ctx, "ana", m.ID, "blocked", false)).get(t)
+	if fmt.Sprint(r.Labels) != "map[kind:decision]" {
+		t.Fatalf("labels after toggles = %v", r.Labels)
+	}
+	if got := ok(s.Read(ctx, bus.ReadFilter{Labels: map[string]string{"kind": "decision"}})).get(t); len(got) != 1 || got[0].ID != m.ID {
+		t.Fatalf("read by new label = %+v", got)
+	}
+	if _, err := s.Label(ctx, "bo", m.ID, "mission.step=S01", true); !errors.Is(err, bus.ErrReservedLabel) {
+		t.Fatalf("reserved label: %v", err)
+	}
+	if _, err := s.Label(ctx, "bo", m.ID, "two words", true); !errors.Is(err, bus.ErrInvalid) {
+		t.Fatalf("bad label: %v", err)
+	}
+	if _, err := s.Label(ctx, "bo", 9999, "done", true); !errors.Is(err, bus.ErrNotFound) {
+		t.Fatalf("label unknown: %v", err)
+	}
+	ok(s.Delete(ctx, "ana", m.ID)).get(t)
+	if _, err := s.Label(ctx, "bo", m.ID, "done", true); !errors.Is(err, bus.ErrInvalid) {
+		t.Fatalf("label deleted: %v", err)
+	}
+	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "ana", Tags: true})).get(t); len(got) != 0 {
+		t.Fatalf("a label reached the inbox: %+v", got)
 	}
 }
 

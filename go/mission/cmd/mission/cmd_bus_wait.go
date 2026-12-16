@@ -143,7 +143,9 @@ func messageLine(m bus.Message) string {
 		}
 		slices.Sort(keys)
 		for i, k := range keys {
-			keys[i] = k + "=" + m.Labels[k]
+			if m.Labels[k] != "" {
+				keys[i] = k + "=" + m.Labels[k]
+			}
 		}
 		fmt.Fprintf(&b, " [%s]", strings.Join(keys, " "))
 	}
