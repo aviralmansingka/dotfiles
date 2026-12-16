@@ -205,10 +205,14 @@ type Model struct {
 	mode       Mode
 	focus      Pane
 	threadOpen bool
-	help       bool
-	helpOff    int // first help body row shown when the table is taller than the terminal
-	pending    string
-	flash      string // a one-key notice in the status bar
+	// drawer is how far the narrow layout's channel drawer is drawn, 0
+	// closed to 1 open. Render reads only this; keepFocusVisible sets it
+	// from the focus, so an animation could step it toward that instead.
+	drawer  float64
+	help    bool
+	helpOff int // first help body row shown when the table is taller than the terminal
+	pending string
+	flash   string // a one-key notice in the status bar
 
 	channels       []bus.Channel
 	listed         bool // the channel list has arrived at least once
@@ -817,6 +821,9 @@ func (m *Model) readThread(refresh bool) tea.Cmd {
 // Every path ends in sync, so View only draws what Update settled; then what
 // is on screen counts as seen, and the read position advances over it.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if v, ok := msg.(tea.MouseMotionMsg); ok && (m.mode != ModeNormal || m.help || !m.hovers(m.hitAt(v.X, v.Y))) {
+		return m, nil // the pointer moved over nothing that changes
+	}
 	cmd := m.update(msg)
 	m.syncDrafts()
 	m.followPosted()
@@ -984,6 +991,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.KeyPressMsg:
 		m.flash = ""
 		return m.key(v)
+	case tea.MouseMsg:
+		return m.mouse(v)
 	}
 	return nil
 }
@@ -1100,7 +1109,7 @@ func (m *Model) watchingBottom() bool {
 		return m.watching()
 	}
 	last := len(m.items) - 1
-	return last < len(m.mainStarts) && onScreen(m.mainVP, m.mainStarts[last])
+	return m.mainShown() && last < len(m.mainStarts) && onScreen(m.mainVP, m.mainStarts[last])
 }
 
 // seen reports whether the actor has seen a root of the open channel: its
@@ -1157,7 +1166,7 @@ func (m *Model) observe() bool {
 		}
 	}
 	for i, start := range m.mainStarts {
-		if i < len(m.items) && onScreen(m.mainVP, start) {
+		if i < len(m.items) && m.mainShown() && onScreen(m.mainVP, start) {
 			see(m.items[i].msg)
 		}
 	}
@@ -1169,6 +1178,13 @@ func (m *Model) observe() bool {
 		}
 	}
 	return changed
+}
+
+// mainShown reports whether the main pane is drawn: a narrow thread or a
+// full-width card covers it.
+func (m *Model) mainShown() bool {
+	_, mainW, _ := m.columns()
+	return mainW > 0
 }
 
 func onScreen(vp viewport.Model, line int) bool {
@@ -1344,6 +1360,17 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if act == actQuit {
 		return tea.Quit
 	}
+	if m.narrow() && !m.help && (act == actEscape || act == actBack) {
+		// Narrow, esc and q go back: the drawer closes, then the thread or
+		// card that covers the main pane.
+		if m.focus == PaneSidebar {
+			m.focus = PaneMain
+			return nil
+		}
+		if m.threadOpen && (act == actBack || len(m.msgChips) == 0) {
+			act = actToggleThread
+		}
+	}
 	if !m.help && m.historyAct(act) {
 		m.navFrom, m.navigating = m.here(), true
 	}
@@ -1401,22 +1428,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case actHistoryBack:
 		return m.goBack()
 	case actInsert:
-		if m.view.kind == entryTasks {
-			m.flash = "tasks have no composer: o opens the task's thread"
-			return nil
-		}
-		// In the thread pane, i writes in its Reply composer, as Slack's
-		// flyout does.
-		if _, _, threadW := m.columns(); m.focus == PaneThread && m.threadOpen && threadW > 0 {
-			return m.startWriting(true)
-		}
-		if m.mainDraftKey() == "" {
-			m.flash = "open a channel to write; r replies in the selected thread"
-			return nil
-		}
-		m.showMain()
-		m.focus = PaneMain
-		return m.startWriting(false)
+		return m.insert()
+	case actDrawer:
+		m.toggleDrawer()
 	case actReply, actReplyQuote:
 		return m.startReply(act == actReplyQuote)
 	case actFocusNext:
@@ -1473,6 +1487,26 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+// insert starts writing in the focused pane's composer.
+func (m *Model) insert() tea.Cmd {
+	if m.view.kind == entryTasks {
+		m.flash = "tasks have no composer: o opens the task's thread"
+		return nil
+	}
+	// In the thread pane, i writes in its Reply composer, as Slack's
+	// flyout does.
+	if _, _, threadW := m.columns(); m.focus == PaneThread && m.threadOpen && threadW > 0 {
+		return m.startWriting(true)
+	}
+	if m.mainDraftKey() == "" {
+		m.flash = "open a channel to write; r replies in the selected thread"
+		return nil
+	}
+	m.showMain()
+	m.focus = PaneMain
+	return m.startWriting(false)
+}
+
 // showMain closes the task card when it covers the main pane, so a mode
 // that types into the main pane (insert, filter) types where it is seen.
 func (m *Model) showMain() {
@@ -1491,6 +1525,11 @@ func (m *Model) keepFocusVisible() {
 		m.focus = PaneThread
 	case m.focus == PaneThread && (threadW == 0 || !m.threadOpen):
 		m.focus = PaneMain
+	}
+	// On a narrow terminal the sidebar is the drawer: open while it has focus.
+	m.drawer = 0
+	if m.narrow() && m.focus == PaneSidebar {
+		m.drawer = 1
 	}
 }
 
@@ -1649,18 +1688,7 @@ func (m *Model) moveBy(delta int) tea.Cmd {
 		if next == m.sideCur {
 			return nil
 		}
-		m.sideCur = next
-		r := m.side[next]
-		if r.kind == entryGroup || r.view() == m.view {
-			return nil // a section header only folds; it opens no view
-		}
-		// A preview closes the thread pane, so it never shows another
-		// channel's thread, nor marks one, while the main pane changes.
-		if m.threadOpen && m.view.kind != entryTasks {
-			m.threadOpen, m.thread, m.threadID = false, nil, 0
-		}
-		m.setView(r.view())
-		return m.loadItems(false)
+		return m.moveSide(next)
 	case PaneMain:
 		if m.view.kind == entryTasks {
 			return m.moveTask(delta)
@@ -1680,6 +1708,22 @@ func (m *Model) moveBy(delta int) tea.Cmd {
 		m.threadCur = clampMove(m.threadCur, delta, len(m.thread))
 	}
 	return nil
+}
+
+// moveSide moves the sidebar cursor to row next and previews its view.
+func (m *Model) moveSide(next int) tea.Cmd {
+	m.sideCur = next
+	r := m.side[next]
+	if r.kind == entryGroup || r.view() == m.view {
+		return nil // a section header only folds; it opens no view
+	}
+	// A preview closes the thread pane, so it never shows another
+	// channel's thread, nor marks one, while the main pane changes.
+	if m.threadOpen && m.view.kind != entryTasks {
+		m.threadOpen, m.thread, m.threadID = false, nil, 0
+	}
+	m.setView(r.view())
+	return m.loadItems(false)
 }
 
 // readAllRoots is G in a channel: every thread root counts as seen, the
@@ -1721,7 +1765,7 @@ func (m *Model) dropDrawnArrivals() {
 		return
 	}
 	for i, start := range m.mainStarts {
-		if i < len(m.items) && onScreen(m.mainVP, start) {
+		if i < len(m.items) && m.mainShown() && onScreen(m.mainVP, start) {
 			delete(m.arrivedMain, m.items[i].msg.ID)
 		}
 	}
