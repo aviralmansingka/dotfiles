@@ -1,0 +1,269 @@
+package holotable
+
+import (
+	"fmt"
+	"math"
+	"slices"
+
+	tea "charm.land/bubbletea/v2"
+	lg "charm.land/lipgloss/v2"
+)
+
+// sidePaneW is the sidebar's width: its column, or on a narrow terminal the
+// drawer's full width, leaving a strip of the main pane to tap to close it.
+func (m *Model) sidePaneW() int {
+	if m.narrow() {
+		return max(0, min(30, m.width-10))
+	}
+	side, _, _ := m.columns()
+	return side
+}
+
+// drawerShown is how many columns of the drawer are drawn.
+func (m *Model) drawerShown() int {
+	if !m.narrow() {
+		return 0
+	}
+	return int(math.Round(m.drawer * float64(m.sidePaneW())))
+}
+
+// toggleDrawer moves focus into the channels, or back out of them; on a
+// narrow terminal the drawer follows the focus.
+func (m *Model) toggleDrawer() {
+	if m.focus == PaneSidebar {
+		m.focus = PaneMain
+	} else {
+		m.focus = PaneSidebar
+	}
+}
+
+// burger is the narrow header's ☰ button, with the unread total as a pill;
+// nothing on a wide terminal, whose sidebar shows the counts.
+func (m *Model) burger() string {
+	if !m.narrow() {
+		return ""
+	}
+	b := " " + m.pal.fg(m.pal.title).Bold(true).Render("☰")
+	var n int64
+	for _, r := range m.side {
+		n += r.unread
+	}
+	if n > 99 {
+		b += " " + m.roundPill("99+")
+	} else if n > 0 {
+		b += " " + m.roundPill(fmt.Sprint(n))
+	}
+	return b
+}
+
+// zone is what a mouse cell lands on.
+type zone int
+
+const (
+	zoneNone   zone = iota
+	zoneBurger      // the narrow header's ☰
+	zoneBack        // the title row of a narrow thread or card
+	zoneScrim       // narrow: the main pane beside the open drawer
+	zoneSide
+	zoneMain
+	zoneThread
+	zoneMainDock   // the main pane's composer
+	zoneThreadDock // the thread pane's Reply composer
+)
+
+// hit is a mouse cell's zone and the row under it: an index into side,
+// items or taskRows, or thread; -1 for none.
+type hit struct {
+	zone zone
+	row  int
+}
+
+// hitAt finds what cell (x, y) of the frame shows, from the same geometry
+// Render and sync lay out: columns, headH, the panes' row counts, and the
+// viewports' offsets and each item's first line.
+func (m *Model) hitAt(x, y int) hit {
+	none := hit{row: -1}
+	if !m.watching() || x < 0 || y < 0 || x >= m.width || y >= m.height {
+		return none
+	}
+	sideW, mainW, threadW := m.columns()
+	headH := m.headH()
+	if dw := m.drawerShown(); dw > 0 {
+		if x >= dw {
+			return hit{zone: zoneScrim, row: -1}
+		}
+		return m.sideHit(x+m.sidePaneW()-dw, y, m.sidePaneW())
+	}
+	switch {
+	case x < sideW:
+		return m.sideHit(x, y, sideW)
+	case y < headH:
+		if !m.narrow() || y != 1 {
+			return none
+		}
+		if x-sideW < 1+lg.Width(m.burger()) {
+			return hit{zone: zoneBurger, row: -1}
+		}
+		if mainW == 0 && m.view.kind == entryTasks {
+			return hit{zone: zoneBack, row: -1} // the card's title is the header's
+		}
+		return none
+	case x < sideW+mainW:
+		top := headH
+		if m.view.kind == entryTasks && m.taskHeadShown() {
+			top++
+		}
+		rows := m.mainRows()
+		switch {
+		case y < top:
+			return none
+		case y < top+rows:
+			return hit{zone: zoneMain, row: rowAt(m.mainStarts, m.mainVP.YOffset()+y-top, len(m.mainContent))}
+		case m.view.kind != entryTasks && m.mode == ModeNormal:
+			return hit{zone: zoneMainDock, row: -1}
+		}
+		return none
+	case threadW > 0 && x >= sideW+mainW+m.threadEdge():
+		if m.view.kind == entryTasks {
+			return hit{zone: zoneThread, row: -1} // the card scrolls; it has no rows
+		}
+		top, rows := headH+1, m.listRows()
+		switch {
+		case y < top:
+			if m.narrow() {
+				return hit{zone: zoneBack, row: -1}
+			}
+			return hit{zone: zoneThread, row: -1}
+		case y < top+rows:
+			return hit{zone: zoneThread, row: rowAt(m.threadStarts, m.threadVP.YOffset()+y-top, len(m.threadText))}
+		}
+		return hit{zone: zoneThreadDock, row: -1}
+	}
+	return none
+}
+
+// sideHit is the sidebar row at (x, y) of a sidebar w columns wide.
+func (m *Model) sideHit(x, y, w int) hit {
+	i := m.sideVP.YOffset() + y - m.headH()
+	if x < 1 || x >= w-1 || y < m.headH() || y >= m.headH()+m.sideRows() || i >= len(m.side) || !m.side[i].selectable() {
+		return hit{zone: zoneSide, row: -1}
+	}
+	return hit{zone: zoneSide, row: i}
+}
+
+// rowAt is the row whose lines hold content line: the last row starting at
+// or above it. Lines above the first row or past the content hold none.
+func rowAt(starts []int, line, n int) int {
+	if line >= n {
+		return -1
+	}
+	i, found := slices.BinarySearch(starts, line)
+	if !found {
+		i--
+	}
+	return i
+}
+
+// mouse applies a click, a wheel turn, or a hover. Only normal mode takes
+// the mouse; a click closes the help overlay.
+func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
+	mo := msg.Mouse()
+	if _, ok := msg.(tea.MouseClickMsg); ok && m.help {
+		m.help = false
+		return nil
+	}
+	if m.mode != ModeNormal {
+		return nil
+	}
+	h := m.hitAt(mo.X, mo.Y)
+	switch msg.(type) {
+	case tea.MouseClickMsg:
+		if mo.Button == tea.MouseLeft {
+			return m.click(h)
+		}
+	case tea.MouseWheelMsg:
+		delta := 1
+		switch mo.Button {
+		case tea.MouseWheelUp:
+			delta = -1
+		case tea.MouseWheelDown:
+		default:
+			return nil
+		}
+		switch h.zone {
+		case zoneSide:
+			m.focus = PaneSidebar
+		case zoneMain, zoneMainDock:
+			m.focus = PaneMain
+		case zoneThread, zoneThreadDock, zoneBack:
+			m.focus = PaneThread
+		default:
+			return nil
+		}
+		return m.moveBy(delta)
+	case tea.MouseMotionMsg:
+		if m.hovers(h) {
+			return m.moveBy(h.row - m.cur())
+		}
+	}
+	return nil
+}
+
+// hovers reports whether h is a message other than the selected one in the
+// focused list, so hovering it moves the selection there.
+func (m *Model) hovers(h hit) bool {
+	return h.row >= 0 && h.row != m.cur() &&
+		(h.zone == zoneMain && m.focus == PaneMain || h.zone == zoneThread && m.focus == PaneThread)
+}
+
+// cur is the focused list's selected row.
+func (m *Model) cur() int {
+	if m.focus == PaneThread {
+		return m.threadCur
+	}
+	return m.mainCur
+}
+
+// click focuses the pane under the pointer and selects its row. A click
+// on the selected message opens its thread, on a channel opens it, as
+// enter does.
+func (m *Model) click(h hit) tea.Cmd {
+	switch h.zone {
+	case zoneBurger:
+		m.toggleDrawer()
+	case zoneScrim:
+		m.focus = PaneMain
+	case zoneBack:
+		m.navFrom, m.navigating = m.here(), true
+		return m.toggleThread()
+	case zoneSide:
+		if h.row < 0 {
+			return nil
+		}
+		m.navFrom, m.navigating = m.here(), true
+		m.focus = PaneSidebar
+		return tea.Batch(m.moveSide(h.row), m.open())
+	case zoneMain:
+		if h.row >= 0 && h.row == m.mainCur {
+			m.navFrom, m.navigating = m.here(), true
+			m.focus = PaneMain
+			return m.open()
+		}
+		m.focus = PaneMain
+		if h.row >= 0 {
+			return m.moveBy(h.row - m.mainCur)
+		}
+	case zoneThread:
+		m.focus = PaneThread
+		if h.row >= 0 {
+			return m.moveBy(h.row - m.threadCur)
+		}
+	case zoneMainDock:
+		m.focus = PaneMain
+		return m.insert()
+	case zoneThreadDock:
+		m.focus = PaneThread
+		return m.insert()
+	}
+	return nil
+}
