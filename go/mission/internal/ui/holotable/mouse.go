@@ -12,7 +12,7 @@ import (
 // drawer's full width, leaving a strip of the main pane to tap to close it.
 func (m *Model) sidePaneW() int {
 	if m.drawer() {
-		return max(0, min(30, m.width-10))
+		return m.drawerW()
 	}
 	side, _, _ := m.columns()
 	return side
@@ -69,6 +69,8 @@ const (
 	zoneThread
 	zoneMainDock   // the main pane's composer
 	zoneThreadDock // the thread pane's Reply composer
+	zoneProfile    // the drawer's acting profile row
+	zoneSegment    // the drawer's Channels · Inbox · Threads · Tasks row
 )
 
 // hit is a mouse cell's zone and the row under it: an index into side,
@@ -91,13 +93,13 @@ func (m *Model) hitAt(x, y int) hit {
 	sideW, _, threadW := m.columns()
 	headH := m.headH()
 	if dw := m.drawerShown(); dw > 0 {
-		if x >= dw && y == 1 && x < 1+lg.Width(m.burger()) {
-			return hit{zone: zoneBurger, row: -1} // ≡ shows beside a drawer sliding shut
+		if (x >= dw || m.focus != PaneSidebar) && y == 1 && x < dw+1+lg.Width(m.burger()) {
+			return hit{zone: zoneBurger, row: -1}
 		}
 		if x >= dw {
 			return hit{zone: zoneScrim, row: -1}
 		}
-		return m.sideHit(x+m.sidePaneW()-dw, y, m.sidePaneW())
+		return m.drawerHit(x+m.sidePaneW()-dw, y)
 	}
 	if x0 := m.mainDrawn(); m.sheet() && threadW > 0 && (x >= x0 || m.threadOpen) {
 		return m.sheetHit(x-x0, y)
@@ -171,7 +173,7 @@ func (m *Model) sheetHit(x, y int) hit {
 // sideHit is the sidebar row at (x, y) of a sidebar w columns wide.
 func (m *Model) sideHit(x, y, w int) hit {
 	i := m.sideVP.YOffset() + y - m.headH()
-	if x < 1 || x >= w-1 || y < m.headH() || y >= m.headH()+m.sideRows() || i >= len(m.side) || !m.side[i].selectable() {
+	if !m.drawer() && (x < 1 || x >= w-1) || y < m.headH() || y >= m.headH()+m.sideRows() || i >= len(m.side) || !m.side[i].selectable() {
 		return hit{zone: zoneSide, row: -1}
 	}
 	return hit{zone: zoneSide, row: i}
@@ -259,6 +261,11 @@ func (m *Model) click(h hit) tea.Cmd {
 		m.toggleDrawer()
 	case zoneScrim:
 		m.focus = PaneMain
+	case zoneProfile:
+		m.focus = PaneMain
+		return m.startJump(true)
+	case zoneSegment:
+		return m.selectSeg(h.row)
 	case zoneBack, zoneStrip:
 		if !m.threadOpen {
 			return nil

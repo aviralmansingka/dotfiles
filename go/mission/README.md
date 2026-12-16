@@ -362,8 +362,11 @@ Getting around (S05):
 One breakpoint table sets the layout: a phone (below 60 columns) and a narrow terminal
 (60–99 columns, or 20 rows or fewer) get a drawer instead of the sidebar; 100 columns and
 up keep the sidebar. Tap the `≡` in the header,
-or press `ctrl+b` or `\`, to open it; it shows the unread total. Picking a channel opens
-it and closes the drawer. `esc` or a tap beside it also closes it. A narrow terminal opens
+or press `ctrl+b` or `\`, to open it; it shows the unread total. The drawer starts with
+the acting profile (tap it to switch, as `ctrl+a`) and a `Channels · Inbox · Threads ·
+Tasks` row: tap a segment, or press `h`/`l` or `1`–`4`, to list the channels or go
+straight to that view. Picking a channel opens it and closes the drawer. `esc` or a tap
+on the dimmed conversation beside it also closes it. A narrow terminal opens
 a thread beside the list while the list keeps 40 columns. Otherwise a thread or task card
 slides in as a sheet over about 90% of the width, under a `‹ #channel · N replies` header,
 with the root pinned under it and the Reply composer at the bottom. Tap `‹` or the dimmed
