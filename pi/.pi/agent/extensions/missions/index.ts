@@ -9,10 +9,15 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     try { await fn(event, ctx); }
     catch (e: any) { bridge.error = e.message; ctx.ui.notify("Mission tracking: " + e.message, "warning"); }
   };
-  let busTimer: ReturnType<typeof setInterval> | undefined;
+  let watch: AbortController | undefined;
+  const pauseBus = () => { watch?.abort(); watch = undefined; };
+  const watchBus = (ctx: any) => {
+    if (watch || !bridge.busSession?.active || !ctx.isIdle()) return;
+    const w = watch = new AbortController();
+    bridge.watchBus(pi, ctx, w.signal).finally(() => { if (watch === w) watch = undefined; });
+  };
   const stopBus = () => {
-    clearInterval(busTimer);
-    busTimer = undefined;
+    pauseBus();
     if (bridge.busSession) bridge.busSession.active = false;
   };
   const pollBus = guarded(async (_event: any, ctx: any) => { await bridge.pollBus(pi, ctx); });
@@ -30,10 +35,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   pi.on("session_start", guarded(async (_e: any, ctx: any) => {
     stopBus();
     bridge.resetBus();
-    if (bridge.busSession) {
-      busTimer = setInterval(() => ctx.isIdle() ? pollBus(undefined, ctx) : undefined, 30_000);
-      busTimer.unref();
-    }
+    watchBus(ctx);
     await bridge.restore(ctx);
     if (bridge.hint) await bridge.record(ctx, {type:"session-start",summary:"Pi session bound to the mission run"});
     await badge(ctx);
@@ -78,8 +80,10 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     return patch;
   });
   pi.on("agent_end", guarded(async (event: any, ctx: any) => { await bridge.end(ctx, event); await badge(ctx); }));
+  pi.on("agent_start", pauseBus);
   pi.on("agent_before_settle", (event) => { bridge.lastOutcome = event.outcome; });
   pi.on("agent_settled", guarded(async (event: any, ctx: any) => {
+    watchBus(ctx);
     await bridge.settled(ctx, { ...event, outcome: bridge.lastOutcome });
     await badge(ctx);
   }));
