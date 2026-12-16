@@ -323,10 +323,10 @@ WantedBy=default.target
 
 Live test plan (a real workspace):
 
-1. At api.slack.com/apps create an app from scratch. Enable Socket Mode and create an
-   app-level token with `connections:write`.
-2. Add the eight bot scopes above, subscribe to the three bot events above,
-   install the app, and copy the bot token.
+1. At api.slack.com/apps create an app from a manifest and paste `slack-app.yaml`
+   (Socket Mode, the eight bot scopes and the three bot events). Under Basic
+   Information create an app-level token with `connections:write`.
+2. Install the app to the workspace and copy the bot token.
 3. Create `#mission-general` and `#mission-commander`, `/invite` the app to both,
    and note their channel ids and your user id (profile, Copy member ID).
 4. Write `slack.yaml` mapping them to `general` and `commander` and your id to your
