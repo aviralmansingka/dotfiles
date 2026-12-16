@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 
 const exec = promisify(execFile);
 const BUS_WAIT = "25s";
+const TYPING_EVERY_MS = 3000;
 const hash = text => createHash("sha256").update(text).digest("hex");
 export const slug = title => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64).replace(/-$/, "");
 const active = a => a && ["running", "reported"].includes(a.status);
@@ -293,6 +294,18 @@ export class MissionBridge {
       }
     }
   }
+  startTyping(message) {
+    this.stopTyping();
+    const args = ["typing", message.channel, "--thread", String(message.re || message.id)];
+    const beat = () => this.busCall(args).catch(() => {});
+    beat();
+    this.typing = setInterval(beat, TYPING_EVERY_MS);
+    this.typing.unref?.();
+  }
+  stopTyping() {
+    clearInterval(this.typing);
+    this.typing = undefined;
+  }
   async markBus(session, request) {
     if (!session.active || !request.tagged || request.marked) return;
     if (request.marking) return request.marking;
@@ -344,6 +357,7 @@ export class MissionBridge {
           { deliverAs: ctx.isIdle() ? "followUp" : "steer", triggerTurn: true });
       } catch (e) { session.pending.delete(message.id); throw e; }
       Promise.resolve().then(() => this.busCall(["react", String(message.id), "eyes"])).catch(() => {});
+      if (tagged) this.startTyping(message);
       return request;
     };
     session.polling = (async () => {
