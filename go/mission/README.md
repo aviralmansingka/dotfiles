@@ -353,6 +353,92 @@ Live test plan (a real workspace):
     to list it and `mission attachment get` to return its bytes. Post with
     `--attach` from the bus; expect the file in the Slack thread.
 
+## GitHub sync
+
+`mission github run` polls the GitHub REST API and mirrors mapped repos into bus
+channels. `--once` runs one pass and exits (cron, tests); without it, it polls every
+`interval` until stopped.
+
+```yaml
+# $XDG_CONFIG_HOME/mission/github.yaml (default ~/.config/mission/github.yaml)
+interval: 1m            # poll period (default 1m)
+backfill: 336h          # first run looks this far back (default 14 days)
+repos:
+  - {repo: acme/app, channel: github/app}                 # inbound only
+  - {repo: acme/infra, channel: github/infra, outbound: true}
+users: {octocat: aviral}  # GitHub login: bus actor
+```
+
+- The token comes only from `GITHUB_TOKEN`. A fine-grained token needs read access to
+  Issues, Pull requests, Checks and Metadata on each repo, plus Issues and Pull
+  requests write when a mapping sets `outbound: true`. A classic token needs `repo`
+  (or `public_repo`). `GITHUB_API_URL` points it at GitHub Enterprise.
+- Each PR or issue becomes a root, `PR #12: title`, with its URL and body, authored by
+  the mapped actor or `github.<login>`. Comments, reviews (`approved: …`,
+  `requested changes: …`) and inline review comments (`` `path/file.go:42` … ``)
+  become replies in its thread.
+- Root labels hold GitHub state: `state=open|closed|merged`,
+  `review=approved|changes_requested`, `head=<sha>`, `ci.<check>=pending|success|failure|…`,
+  `tag.<label>` and `assignee.<login>`. Labels removed on GitHub are removed on the bus.
+- Check runs on each open PR's head set the `ci.*` labels. When one turns `failure`,
+  the `github` actor replies `CI failed: <check> on <sha>` with the run link, once per run.
+- An edited title, body, comment or review edits the bus message; a deleted comment
+  is tombstoned. `@login` becomes `@actor` when mapped and literal `` `@login` `` otherwise.
+- With `outbound: true`, a reply by a person (not an agent, not a mirrored actor) in
+  a PR or issue thread is posted as a GitHub comment, `**aviral** (mission): …`.
+  Outbound is off by default.
+- Every mirrored item is linked once (table `sync_links`, with its origin), so a
+  re-sync edits instead of reposting and an outbound comment never echoes back. The
+  `updated_at` cursor per repo and the bus change cursor live in `sync_cursors`;
+  conditional requests reuse ETags, so an unchanged repo costs no rate limit.
+
+## Linear sync
+
+`mission linear run [--once]` polls Linear's GraphQL API by `updatedAt` and mirrors
+teams and projects into bus channels, both ways.
+
+```yaml
+# $XDG_CONFIG_HOME/mission/linear.yaml
+interval: 1m
+mappings:
+  - {team: ENG, channel: linear/eng}
+  - {team: ENG, project: 4c1f0b7e-…, channel: linear/missions}  # project id wins over the team
+users: {aviral: aviral}   # Linear display name: bus actor
+```
+
+- The key comes only from `LINEAR_API_KEY` (a personal API key from Settings, Security
+  and access; it acts as you, with read and write access to the mapped teams).
+- An issue becomes a root, `ENG-7: title`, with its URL and description, authored by
+  its creator (`linear.<displayName>` when unmapped). Labels: `issue=ENG-7`,
+  `state=<workflow type>` (`triage`, `backlog`, `unstarted`, `started`, `completed`,
+  `canceled`), `priority`, `project`, `tag.<label>` and `assignee.<actor>`.
+- Comments become replies; edits edit them and deleted comments are tombstoned.
+- A root posted by a person in a mapped channel opens an issue in that team (and
+  project): its first line is the title and the rest the description. The root then
+  carries the issue's labels. A person's reply in an issue thread becomes a comment.
+- Bus reactions (the six bus emoji) on a mirrored comment are mirrored onto the Linear
+  comment as the API key's user, and removed when the last bus reaction goes.
+
+`mission sync run` starts every bridge whose config exists (`slack.yaml`,
+`github.yaml`, `linear.yaml`) in one process; it needs the same environment as each.
+
+Live test plan (a scratch repo and Linear team):
+
+1. Export `GITHUB_TOKEN` and write `github.yaml` mapping a scratch repo to `github/test`
+   with `outbound: true`. Open a PR with a failing workflow and a labeled issue.
+2. Run `mission github run --once`; expect `mission read github/test` to show both
+   roots and `mission read github/test --label state=open` to find them. Comment,
+   review with an inline comment, and approve; run again and expect the replies,
+   `` `file:line` `` on the inline one and `review=approved`.
+3. Wait for CI; expect `ci.<check>=failure` and one `CI failed` reply. Push a fix;
+   expect `head` to change and `ci.<check>=success`.
+4. `mission reply ROOT "ack from the bus"`; run again; expect a GitHub comment and no
+   duplicate bus reply. Edit and delete a GitHub comment; expect an edit and a tombstone.
+5. Export `LINEAR_API_KEY`, map a team, and run `mission linear run --once`; expect a
+   root per recently updated issue with its labels. Post a root in the channel;
+   expect a new Linear issue and `issue=` on the root. Reply in its thread; expect a
+   Linear comment. React 👀 on a mirrored comment; expect the reaction in Linear.
+
 ## Holotable inbox and follows
 
 Run `mission holotable` (or `mission holo`) to open the chat TUI. Use `--as PROFILE`
