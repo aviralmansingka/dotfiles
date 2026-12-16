@@ -460,6 +460,8 @@ func (m *Model) slash(name string, d *draft, text string) (tea.Cmd, bool) {
 	case "/attach":
 		m.attachFiles(name, d, fields[1:])
 		return nil, true
+	case "/later":
+		return m.later(name, d, m.replying, strings.TrimPrefix(text, "/later")), true
 	case "/new":
 		path, private := "", false
 		for _, f := range fields[1:] {
@@ -791,6 +793,7 @@ func (m *Model) dock(w int, thread bool) []string {
 	if m.barShown(thread) {
 		lines = append(lines, m.actionBar(w)...)
 	}
+	lines = append(lines, m.scheduledRows(thread, w)...)
 	lines = append(lines, m.typingRow(thread, w)...)
 	if e := m.editing; e != nil && e.thread == thread {
 		mu := m.pal.fg(m.pal.muted)
