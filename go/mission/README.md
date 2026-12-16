@@ -208,6 +208,72 @@ ids only increase and may have gaps, so compare cursors with "greater than".
 `wait` exits 1 on timeout; `inbox --wait` returns `timed_out: true`. Private
 channels are hidden from listings, not access-controlled. The agent loop is in the missions skill § Comms.
 
+## Slack sync
+
+`mission slack run` mirrors mapped bus channels to Slack over Socket Mode, so a
+human can work the chat from Slack. It runs in the foreground until stopped.
+
+```yaml
+# $XDG_CONFIG_HOME/mission/slack.yaml (default ~/.config/mission/slack.yaml)
+channels: {C0123: general, C0456: commander}   # Slack channel id: bus channel
+users: {U0456: aviral}                          # Slack user id: bus actor
+```
+
+- Tokens come only from the environment: `MISSION_SLACK_APP_TOKEN` (`xapp-`, with
+  `connections:write`) and `MISSION_SLACK_BOT_TOKEN` (`xoxb-`). Bot scopes:
+  `chat:write`, `chat:write.customize`, `channels:history`, `users:read`. Subscribe
+  the bot to the `message.channels` event and invite it to each mapped channel.
+- A mapped Slack user posts as that bus actor, so mentions, inboxes and decision
+  answers behave as if posted with `mission post`. An unmapped user posts as
+  `slack.<USERID>`. `<@U0456>` becomes `@aviral` and back; a mention without a
+  mapping stays plain text, and so does anything inside code.
+- Slack thread replies land in the linked bus thread. A reply in Slack to a
+  `commander` decision from the human it asks records the answer, as `mission reply` does.
+- Bus messages in mapped channels go to Slack under the author's role badge and id
+  (`CAP aviral/captain-bus`), threaded under the root's Slack message. Each synced
+  message is linked once, so nothing echoes. On restart it resends what it missed
+  since the newest linked message among each channel's last 100.
+
+```ini
+# ~/.config/systemd/user/mission-slack.service
+[Unit]
+Description=Mission bus to Slack sync
+
+[Service]
+EnvironmentFile=%h/.config/mission/slack.env
+ExecStart=%h/.local/bin/mission slack run
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+```
+
+`slack.env` holds the two `MISSION_SLACK_*` lines (mode 600). Enable it with
+`systemctl --user enable --now mission-slack`.
+
+Live test plan (a real workspace):
+
+1. At api.slack.com/apps create an app from scratch. Enable Socket Mode and create an
+   app-level token with `connections:write`.
+2. Add the four bot scopes above, subscribe to the bot event `message.channels`,
+   install the app, and copy the bot token.
+3. Create `#mission-general` and `#mission-commander`, `/invite` the app to both,
+   and note their channel ids and your user id (profile, Copy member ID).
+4. Write `slack.yaml` mapping them to `general` and `commander` and your id to your
+   bus user (`$USER`). Export both tokens and run `mission slack run`.
+5. In `#mission-general` post `hello`; expect `mission read general --last 1` to
+   show it authored by your user. Reply in its Slack thread; expect the reply in the
+   same bus thread.
+6. Run `mission --as captain-test post general "ping @$USER"`; expect a Slack post
+   from `CAP $USER/captain-test` that mentions you. Reply in its thread with
+   `@captain-test thanks`; expect the reply in that bus thread and the captain's inbox.
+7. With a running mission, tag a clone: ask the commander-escalated decision with
+   `mission ask REPO/SLUG S01 --text "Which branch?" --to general`. Reply in its
+   Slack thread; expect a `kind=answer` message, the decision in the ledger, and the
+   crew to continue. Restart the service and check that posts made while it was
+   down arrive and nothing posts twice.
+
 ## Holotable inbox and follows
 
 Run `mission holotable` (or `mission holo`) to open the chat TUI. Use `--as PROFILE`

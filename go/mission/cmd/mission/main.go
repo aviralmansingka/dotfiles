@@ -76,7 +76,7 @@ Mission tickets:
   Full check logs, evidence files, worktrees, branches, heartbeats and sessions stay local.
 
 ` + busHelp + `
-` + holotableHelp + `
+` + holotableHelp + slackHelp + `
 Global: --vault PATH (default $MISSION_VAULT or ~/vault), --json, --as PROFILE
 Data commands print one readable line per result in a terminal and one JSON
 envelope (with next_command) otherwise. No command specified: help.
@@ -140,6 +140,9 @@ func execute(argv []string) int {
 	}
 	if isBusCommand(a.At(0)) {
 		return cmdBus(a, e)
+	}
+	if a.At(0) == "slack" {
+		return cmdSlack(a, e)
 	}
 	if a.At(0) == "holotable" || a.At(0) == "holo" {
 		// The chat TUI also reads only the bus store, never the vault.
