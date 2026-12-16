@@ -187,8 +187,11 @@ Each command prints one JSON envelope with `data.next` (`tail` streams).
 ```sh
 mission whoami | actors                    # acting identity (--as PROFILE) and visible actors
 mission channels [prefix] | channels create PATH [--private]
-mission post CHANNEL|ID TEXT [--file F] [--label k=v]... [--evidence PATH]... [--idempotency-key K]
-mission reply ID TEXT [--file F] [--label k=v]... [--evidence PATH]... [--idempotency-key K]
+mission post CHANNEL|ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--evidence PATH]...
+    [--idempotency-key K]
+mission reply ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--evidence PATH]...
+    [--idempotency-key K]
+mission attachment get ID|SHA256 [--output PATH]
 mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
     [--text S] [--after ID] [--before ID] [--limit N] [--last N] [--mark]
 mission tail [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
@@ -210,6 +213,16 @@ channels are hidden from listings, not access-controlled. The agent loop is in t
 A Pi clone with `$MISSION_ACTOR` holds `mission tags --unread --wait 25s --after CURSOR`
 while idle, so a mention or thread reply starts its turn within a second.
 `scripts/mission-chat-latency ACTOR` posts a mention and times the clone's reply.
+
+`--attach PATH` adds a file to a post: up to 10 per message, 25 MiB each. `--file` is
+different: it supplies the message text. Messages list their attachments as `id`,
+`name`, `content_type`, `size` and `sha256`. Attachments never change. Their bytes
+are stored once per SHA-256 in `<bus>.files/` next to the bus database, before the
+message is written. An oversized file fails with `too_large`, and nothing is posted.
+`attachment get` takes an attachment id or SHA-256. It prints the attachment and
+the stored path, or copies the bytes to `--output PATH`. A repeated
+`--idempotency-key` is a duplicate only when the attachments have the same names
+and bytes, in the same order; otherwise it is an `idempotency_conflict`.
 
 ## Holotable inbox and follows
 
