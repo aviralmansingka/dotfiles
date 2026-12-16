@@ -71,6 +71,8 @@ const (
 	zoneThreadDock // the thread pane's Reply composer
 	zoneProfile    // the drawer's acting profile row
 	zoneSegment    // the drawer's Channels · Inbox · Threads · Tasks row
+	zoneBar
+	zoneSend
 )
 
 // hit is a mouse cell's zone and the row under it: an index into side,
@@ -90,7 +92,7 @@ func (m *Model) hitAt(x, y int) hit {
 	if !m.watching() || x < 0 || y < 0 || x >= m.width || y >= m.height {
 		return none
 	}
-	sideW, _, threadW := m.columns()
+	sideW, mainW, threadW := m.columns()
 	headH := m.headH()
 	if dw := m.drawerShown(); dw > 0 {
 		if (x >= dw || m.focus != PaneSidebar) && y == 1 && x < dw+1+lg.Width(m.burger()) {
@@ -127,8 +129,8 @@ func (m *Model) hitAt(x, y int) hit {
 		case y < top+rows:
 			line := m.mainVP.YOffset() + y - top
 			return hit{zone: zoneMain, row: rowAt(m.mainStarts, line, len(m.mainContent)), line: line, col: x - sideW}
-		case m.view.kind != entryTasks && m.mode == ModeNormal:
-			return hit{zone: zoneMainDock, row: -1}
+		case m.view.kind != entryTasks && (m.mode == ModeNormal || m.mode == ModeInsert):
+			return m.dockHit(y-top-rows, x-sideW, mainW, false)
 		}
 		return none
 	case threadW > 0 && x >= sideW+m.mainDrawn()+m.threadEdge():
@@ -143,7 +145,7 @@ func (m *Model) hitAt(x, y int) hit {
 			line := m.threadVP.YOffset() + y - top
 			return hit{zone: zoneThread, row: rowAt(m.threadStarts, line, len(m.threadText)), line: line, col: x - sideW - m.mainDrawn() - m.threadEdge()}
 		}
-		return hit{zone: zoneThreadDock, row: -1}
+		return m.dockHit(y-top-rows, x-sideW-m.mainDrawn()-m.threadEdge(), threadW-m.threadEdge(), true)
 	}
 	return none
 }
@@ -167,7 +169,39 @@ func (m *Model) sheetHit(x, y int) hit {
 		line := m.threadVP.YOffset() + y - top
 		return hit{zone: zoneThread, row: rowAt(m.threadStarts, line, len(m.threadText)), line: line, col: x - m.threadEdge()}
 	}
-	return hit{zone: zoneThreadDock, row: -1}
+	_, _, threadW := m.columns()
+	return m.dockHit(y-top-m.listRows(), x-m.threadEdge(), threadW-m.threadEdge(), true)
+}
+
+func (m *Model) dockHit(d, x, w int, thread bool) hit {
+	if m.barShown(thread) {
+		if d < m.touchRows() {
+			return hit{zone: zoneBar, row: m.barSlotAt(x, w)}
+		}
+		d -= m.touchRows()
+	}
+	ta, name, dz, side := &m.composer, m.mainKey, zoneMainDock, 0
+	if thread {
+		ta, name, dz, side = &m.reply, m.threadKey, zoneThreadDock, 1
+	}
+	if m.sendMark(name, "") != "" {
+		pre := 0
+		if dr := m.drafts[name]; dr != nil {
+			if dr.replyTo != 0 {
+				pre++
+			}
+			if len(dr.labels) > 0 {
+				pre++
+			}
+			if len(dr.files) > 0 {
+				pre++
+			}
+		}
+		if d >= pre && d < pre+ta.Height()+2 && x >= w-sendHitCols {
+			return hit{zone: zoneSend, row: side}
+		}
+	}
+	return hit{zone: dz, row: -1}
 }
 
 // sideHit is the sidebar row at (x, y) of a sidebar w columns wide.
@@ -192,24 +226,25 @@ func rowAt(starts []int, line, n int) int {
 	return i
 }
 
-// mouse applies a click, a wheel turn, or a hover. Only normal mode takes
-// the mouse; a click closes the help overlay.
+// mouse applies a gesture, a wheel turn, or a hover. A press closes the
+// help overlay.
 func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	mo := msg.Mouse()
 	if _, ok := msg.(tea.MouseClickMsg); ok && m.help {
 		m.help = false
 		return nil
 	}
-	if m.mode != ModeNormal {
+	if m.mode != ModeNormal && m.mode != ModeInsert {
 		return nil
 	}
-	h := m.hitAt(mo.X, mo.Y)
 	switch msg.(type) {
-	case tea.MouseClickMsg:
-		if mo.Button == tea.MouseLeft {
-			return m.click(h)
-		}
+	case tea.MouseClickMsg, tea.MouseReleaseMsg:
+		return m.pointer(msg)
 	case tea.MouseWheelMsg:
+		if m.mode != ModeNormal || m.actions != nil {
+			return nil
+		}
+		h := m.hitAt(mo.X, mo.Y)
 		delta := 1
 		switch mo.Button {
 		case tea.MouseWheelUp:
@@ -230,7 +265,10 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 		}
 		return m.moveBy(delta)
 	case tea.MouseMotionMsg:
-		if m.hovers(h) {
+		if m.gest.down {
+			return m.pointer(msg)
+		}
+		if h := m.hitAt(mo.X, mo.Y); m.mode == ModeNormal && m.actions == nil && m.hovers(h) {
 			return m.moveBy(h.row - m.cur())
 		}
 	}
@@ -286,10 +324,10 @@ func (m *Model) click(h hit) tea.Cmd {
 				return tea.Batch(m.moveBy(h.row-m.mainCur), m.openFile(m.items[h.row].msg.Attachments[i]))
 			}
 		}
-		if h.row >= 0 && h.row == m.mainCur {
+		if h.row >= 0 && (h.row == m.mainCur || m.phone() && m.view.kind != entryTasks) {
 			m.navFrom, m.navigating = m.here(), true
 			m.focus = PaneMain
-			return m.open()
+			return tea.Batch(m.moveBy(h.row-m.mainCur), m.open())
 		}
 		m.focus = PaneMain
 		if h.row >= 0 {
@@ -311,6 +349,10 @@ func (m *Model) click(h hit) tea.Cmd {
 	case zoneThreadDock:
 		m.focus = PaneThread
 		return m.insert()
+	case zoneBar:
+		return m.barTap(h.row)
+	case zoneSend:
+		return m.tapSend(h.row == 1)
 	}
 	return nil
 }

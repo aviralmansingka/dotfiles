@@ -470,6 +470,7 @@ func (m *Model) collapse(msg bus.Message, w int, l look) []string {
 	if card {
 		limit = collapseRows + cardRows + 1
 	}
+	m.longIDs[msg.ID] = len(body) > limit
 	if len(body) <= limit {
 		return body
 	}
@@ -497,10 +498,14 @@ func (m *Model) togglePin() {
 	if id == 0 {
 		return
 	}
+	m.pin(id, m.expanded(id, true))
+}
+
+func (m *Model) pin(id int64, shown bool) {
 	if m.pinned == nil {
 		m.pinned = map[int64]bool{}
 	}
-	m.pinned[id] = !m.expanded(id, true)
+	m.pinned[id] = !shown
 	m.flash = "pinned collapsed"
 	if m.pinned[id] {
 		m.flash = "pinned expanded"

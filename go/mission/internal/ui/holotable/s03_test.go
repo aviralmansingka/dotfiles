@@ -491,7 +491,7 @@ func TestComposerShowsEveryLine(t *testing.T) {
 func typeInto(ta *textarea.Model, fitted *string, w int, keys ...tea.KeyPressMsg) {
 	for _, k := range keys {
 		*ta, _ = ta.Update(k)
-		fitComposer(ta, w, fitted)
+		fitComposer(ta, w, maxDraftRows, fitted)
 	}
 }
 
@@ -509,7 +509,7 @@ func TestComposerWrapsAndScrollsByItsOwnRows(t *testing.T) {
 	t.Parallel()
 	ta, fitted := newComposer(""), ""
 	ta.Focus()
-	fitComposer(&ta, 20, &fitted)
+	fitComposer(&ta, 20, maxDraftRows, &fitted)
 	typeInto(&ta, &fitted, 20, runes("aaaa bbbbbbbbbbbbbbbb cccccccccccccccc")...)
 	if got := viewLines(ta.View()); !slices.Equal(got, []string{"aaaa", "bbbbbbbbbbbbbbbb", "cccccccccccccccc"}) {
 		t.Fatalf("a wrapped line at 20 shows %q", got)
@@ -517,7 +517,7 @@ func TestComposerWrapsAndScrollsByItsOwnRows(t *testing.T) {
 
 	ta, fitted = newComposer(""), ""
 	ta.Focus()
-	fitComposer(&ta, 20, &fitted)
+	fitComposer(&ta, 20, maxDraftRows, &fitted)
 	for i := 1; i <= 7; i++ {
 		if i > 1 {
 			typeInto(&ta, &fitted, 20, tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModAlt})
@@ -536,7 +536,7 @@ func TestComposerWrapsAndScrollsByItsOwnRows(t *testing.T) {
 	// Deleting the last lines leaves no blank rows under the rest.
 	typeInto(&ta, &fitted, 20, tea.KeyPressMsg{Code: tea.KeyDown}, tea.KeyPressMsg{Code: tea.KeyDown})
 	ta.SetValue("line 1\nline 2")
-	fitComposer(&ta, 20, &fitted)
+	fitComposer(&ta, 20, maxDraftRows, &fitted)
 	if got := viewLines(ta.View()); !slices.Equal(got, []string{"line 1", "line 2"}) {
 		t.Fatalf("shrunk to two lines: %q", got)
 	}
