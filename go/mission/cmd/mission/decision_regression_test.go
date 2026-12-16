@@ -15,6 +15,7 @@ import (
 )
 
 func TestDecisionChainsIsolateWaitsAndPendingAsks(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	claim := f.claim("S01")
 	ask := func(actor, text, to string) askReceipt {
@@ -72,6 +73,7 @@ func TestDecisionChainsIsolateWaitsAndPendingAsks(t *testing.T) {
 }
 
 func TestDecisionReplayNormalizesMentionOrder(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	f.claim("S01")
 	var question askReceipt
@@ -87,6 +89,7 @@ func TestDecisionReplayNormalizesMentionOrder(t *testing.T) {
 }
 
 func TestAskPartialImportKeepsOriginalRunOnRetry(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	original := f.claim("S01")
 	dir := filepath.Join(f.vault, "6_missions", f.handle)

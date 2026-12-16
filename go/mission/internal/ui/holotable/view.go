@@ -159,8 +159,10 @@ func (m *Model) sync() {
 	m.filter.SetWidth(max(1, mainW-9))
 	m.composer.Placeholder = m.placeholder()
 
-	body, _ := m.helpBody()
-	m.helpOff = max(0, min(m.helpOff, len(body)-m.helpRows()))
+	if m.help {
+		body, _ := m.helpBody()
+		m.helpOff = max(0, min(m.helpOff, len(body)-m.helpRows()))
+	}
 }
 
 func setSize(vp *viewport.Model, w, h int) {

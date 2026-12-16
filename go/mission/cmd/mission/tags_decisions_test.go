@@ -102,6 +102,7 @@ func TestTagGeneral(t *testing.T) {
 }
 
 func TestDecisionClimbs(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	claim := f.claim("S01")
 	root := f.rootID("S01")
@@ -188,6 +189,7 @@ func TestDecisionClimbs(t *testing.T) {
 }
 
 func TestGeneralInbox(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, true)
 	f.ok("", "inbox", "follow", "general-noise")
 	var mention, reply struct {
@@ -255,6 +257,7 @@ func TestGeneralInbox(t *testing.T) {
 }
 
 func TestAsksImport(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	claim := f.claim("S01")
 	root := f.rootID("S01")

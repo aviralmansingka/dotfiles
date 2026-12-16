@@ -64,6 +64,7 @@ func TestDecisionBusRecordsAndRelaysHumanReply(t *testing.T) {
 }
 
 func TestDecisionAnswerQuotedEscalationReply(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	f.claim("S01")
 	var question askReceipt
@@ -96,6 +97,7 @@ func TestDecisionAnswerQuotedEscalationReply(t *testing.T) {
 }
 
 func TestDecisionAnswerReplayAndValidation(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	claim := f.claim("S01")
 	var question askReceipt
@@ -147,6 +149,7 @@ func TestDecisionAnswerReplayAndValidation(t *testing.T) {
 }
 
 func TestDecisionAnswerClosedMissionAndBusKeyCollision(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	f.claim("S01")
 	var question askReceipt

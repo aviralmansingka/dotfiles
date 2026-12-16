@@ -157,6 +157,7 @@ func TestForFactAndElsewhereHint(t *testing.T) {
 // MINOR 6: claiming a lapsed claim records the expiry first; claims fold
 // only from ready.
 func TestDemoFoldExpiresBeforeReclaim(t *testing.T) {
+	t.Parallel()
 	base := time.Now().Truncate(time.Second)
 	src := NewDemoTasks(base, nil)
 	const id = "dotfiles/holotable-comms/S03"
@@ -186,6 +187,7 @@ func TestDemoFoldExpiresBeforeReclaim(t *testing.T) {
 
 // MINOR 7: step ids sort by number.
 func TestTaskIDsSortNumerically(t *testing.T) {
+	t.Parallel()
 	at := time.Now()
 	tasks := []Task{{ID: "r/m/S10", CreatedAt: at}, {ID: "r/m/S9", CreatedAt: at}, {ID: "r/a/S11", CreatedAt: at}, {ID: "r/m/S02", CreatedAt: at}}
 	slices.SortFunc(tasks, byWritten)

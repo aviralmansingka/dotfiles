@@ -20,6 +20,7 @@ import (
 )
 
 func TestEvidencePosts(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	paths := []string{filepath.Join(f.logs, "first file.txt"), filepath.Join(f.logs, "second.txt")}
 	for i, path := range paths {
@@ -93,6 +94,7 @@ mission complete "$MISSION_HANDLE" "$MISSION_STEP" --brief "$MISSION_TEST_BRIEF"
 }
 
 func TestVerdictPosts(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	stub := `#!/bin/sh
 set -eu
@@ -137,6 +139,7 @@ mission --as judge-ledger-events-1 reply "$MISSION_TEST_THREAD" "The acceptance 
 }
 
 func TestEvidencePostReplayAndValidation(t *testing.T) {
+	t.Parallel()
 	for _, verb := range []string{"post", "reply"} {
 		t.Run(verb, func(t *testing.T) {
 			f := newLedgerCLI(t, 1, false)
@@ -210,6 +213,7 @@ func TestEvidencePostReplayAndValidation(t *testing.T) {
 }
 
 func TestVerdictPostReplayAndRunBinding(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 2, false)
 	first := f.claim("S01")
 	root := f.rootID("S01")
@@ -250,6 +254,7 @@ func TestVerdictPostReplayAndRunBinding(t *testing.T) {
 }
 
 func TestProgressReplyBriefing(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		label, want string
 	}{{"", "5m"}, {"90s", "1m30s"}} {
@@ -347,6 +352,7 @@ func TestEvidencePostRecoversGeneratedKey(t *testing.T) {
 }
 
 func TestEvidencePostMentionReplay(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	claim := f.claim("S01")
 	f.setenv("MISSION_RUN", claim.Attempt.ID)
@@ -378,6 +384,7 @@ func TestEvidencePostMentionReplay(t *testing.T) {
 }
 
 func TestOrdinaryChatDoesNotOpenVault(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	blocked := filepath.Join(f.root, "not-a-vault")
 	must(t, os.WriteFile(blocked, []byte("blocked"), 0o600))

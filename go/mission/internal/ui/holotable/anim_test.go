@@ -74,6 +74,7 @@ func whole(t *testing.T, m *Model) {
 // whole, a click lands where the drawer is drawn mid-slide, and the last
 // frame is the reduced-motion frame.
 func TestDrawerSlides(t *testing.T) {
+	t.Parallel()
 	m, still := seeded(t, 50, 30), seeded(t, 50, 30)
 	ticks := moving(m)
 	for _, k := range []string{"ctrl+b", "esc"} {
@@ -111,6 +112,7 @@ func TestDrawerSlides(t *testing.T) {
 
 // The wide thread flyout eases open from nothing to its width and back.
 func TestThreadFlyoutEases(t *testing.T) {
+	t.Parallel()
 	m, still := seeded(t, 160, 45), seeded(t, 160, 45)
 	ticks := moving(m)
 	press(m, "enter")
@@ -146,6 +148,7 @@ func TestThreadFlyoutEases(t *testing.T) {
 // right, and taps land on what each frame draws: the sheet, or the dimmed
 // strip that closes it.
 func TestPhoneThreadSlidesIn(t *testing.T) {
+	t.Parallel()
 	m, still := seeded(t, 50, 30), seeded(t, 50, 30)
 	ticks := moving(m)
 	press(m, "enter")
@@ -201,6 +204,7 @@ func TestPhoneThreadSlidesIn(t *testing.T) {
 
 // A long message unfolds over a few frames when selected, and folds again.
 func TestLongMessageUnfolds(t *testing.T) {
+	t.Parallel()
 	build := func() *Model {
 		s := tempStore(t)
 		post(t, s, bus.PostInput{Channel: "general", Author: "aviral/trooper-1", Text: "first"})
@@ -275,6 +279,7 @@ func TestReducedMotion(t *testing.T) {
 
 // Once a closing drawer uncovers ≡, a tap on it opens the drawer again.
 func TestBurgerTapWhileDrawerCloses(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 50, 30)
 	moving(m)
 	press(m, "ctrl+b")

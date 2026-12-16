@@ -86,6 +86,7 @@ func TestCtrlOWalksBack(t *testing.T) {
 
 // ctrl+o restores the main pane's scroll where it is still valid.
 func TestCtrlORestoresScroll(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "hi"})
 	manyRoots(t, s, 30)
@@ -111,6 +112,7 @@ func TestCtrlORestoresScroll(t *testing.T) {
 // ctrl+o counts as opening only when the place was open when it was left: a
 // preview comes back a preview and marks nothing; an opened channel marks.
 func TestCtrlOKeepsTheReadingRules(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	g := post(t, s, bus.PostInput{Channel: "general", Author: "aviral/captain", Text: "unread in general"})
 	post(t, s, bus.PostInput{Channel: "ops", Author: "aviral/captain", Text: "unread in ops"})
@@ -149,6 +151,7 @@ func TestCtrlOKeepsTheReadingRules(t *testing.T) {
 // The history keeps the latest historyMost places and skips a place equal to
 // the one on top.
 func TestHistoryIsCappedAndSkipsDuplicates(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 120, 30)
 	m.history = nil
 	for i := range historyMost + 20 {

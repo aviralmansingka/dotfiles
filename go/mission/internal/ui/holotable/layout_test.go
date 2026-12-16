@@ -9,6 +9,7 @@ import (
 )
 
 func TestBreakpointTable(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		w, h   int
 		tier   tier
@@ -82,6 +83,7 @@ func TestTaskCardFollowsTheTable(t *testing.T) {
 }
 
 func TestShortTerminalsUseTheNarrowLayout(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 140, 40)
 	if m.drawer() {
 		t.Fatal("a tall wide terminal has a drawer")

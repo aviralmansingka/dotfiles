@@ -40,6 +40,7 @@ func unreadThreadEntries(t *testing.T, s bus.Store) int {
 // sidebar marks no thread replies: the pane closes rather than load that
 // channel's thread, and an unengaged view marks nothing drawn.
 func TestHoverMarksNothingWithThreadOpen(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	followedThread(t, s, "commander", 2) // the hovered channel's thread
 	gen := followedThread(t, s, "general", 1)
@@ -110,6 +111,7 @@ func TestLastSavedOnlyWhenEngaged(t *testing.T) {
 // MAJOR 3: startup shows #general with focus in the sidebar and marks
 // nothing until enter or focus moves into the main pane.
 func TestStartupMarksNothingUntilEngaged(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{100, 24}, {100, 30}, {160, 45}} {
 		s := tempStore(t)
 		if err := SeedDemo(context.Background(), s); err != nil {
@@ -159,6 +161,7 @@ func TestStartupMarksNothingUntilEngaged(t *testing.T) {
 // it is a rounded border, its divider in line with the header boxes' bottom
 // edges, and "? help" in its bottom edge.
 func TestSidebarIsBordered(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 120, 40)
 	sideW, _, _ := m.columns()
 	rows := plain(m)
@@ -220,6 +223,7 @@ func TestSingleChipWrapsUncut(t *testing.T) {
 // MINOR 6: a reply in a followed thread that mentions the actor is stored
 // as a mention; Threads counts and lists it, and drawing it marks it read.
 func TestThreadsCountsMentionReplies(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	ctx := context.Background()
 	r := followedThread(t, s, "general", 0)
@@ -259,6 +263,7 @@ func (c *countingStore) Read(ctx context.Context, f bus.ReadFilter) ([]bus.Messa
 // its cache for a channel whose position and newest message are unchanged;
 // a count at the limit shows "+", and past 99 "99+".
 func TestRootUnreadIsBoundedAndCached(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	ctx := context.Background()
 	post(t, s, bus.PostInput{Channel: "ops", Author: "aviral/captain", Text: "one"})
@@ -301,6 +306,7 @@ func TestRootUnreadIsBoundedAndCached(t *testing.T) {
 
 // MINOR 9: no stale text about Activity or the old unread rule.
 func TestNoStaleActivityText(t *testing.T) {
+	t.Parallel()
 	src := NewDemoTasks(time.Now(), nil)
 	tasks, err := src.List(context.Background(), TaskFilter{})
 	if err != nil {
