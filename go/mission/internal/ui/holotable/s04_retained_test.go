@@ -9,6 +9,7 @@ import (
 )
 
 func TestS04ReadOnDrawRefreshesRetainedView(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"inbox", "unread inbox", "threads"} {
 		t.Run(name, func(t *testing.T) {
 			s := tempStore(t)
@@ -57,6 +58,7 @@ func TestS04ReadOnDrawRefreshesRetainedView(t *testing.T) {
 }
 
 func TestS04ReadOnDrawUpdatesRetainedUnseenCount(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	root := post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "long thread"})
 	for i := range 20 {
@@ -79,6 +81,7 @@ func TestS04ReadOnDrawUpdatesRetainedUnseenCount(t *testing.T) {
 }
 
 func TestS04UnfollowRefreshesRetainedThreadsMembership(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "register actor"})
 	root := post(t, s, bus.PostInput{Channel: "general", Author: "other", Text: "mention-only thread"})

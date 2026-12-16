@@ -46,6 +46,7 @@ func mdLines(t *testing.T, text string, w int) []string {
 // #, inline styles without their markers, lists with hanging indents, a
 // quote bar, code kept verbatim and truncated, links with their URL, a rule.
 func TestMarkdownEveryElement(t *testing.T) {
+	t.Parallel()
 	rule := func(w int) string { return strings.Repeat("─", w) }
 	want := map[int][]string{
 		40: {
@@ -113,6 +114,7 @@ func TestMarkdownEveryElement(t *testing.T) {
 // The markers become styles: bold is bold, italic italic, code and links
 // in their own colours, with no * or ` left in the text.
 func TestMarkdownStyles(t *testing.T) {
+	t.Parallel()
 	m := New(context.Background(), tempStore(t), "aviral")
 	msg := bus.Message{ID: 1, Author: "aviral", Text: "**b** *i* `c` [l](https://x.y)"}
 	lines, _ := m.body(msg, 80, false)
@@ -136,6 +138,7 @@ func TestMarkdownStyles(t *testing.T) {
 // A plain message renders exactly as the plain wrap did: one styled run per
 // line, mentions as pills.
 func TestPlainMessageUnchanged(t *testing.T) {
+	t.Parallel()
 	m := New(context.Background(), tempStore(t), "aviral")
 	msg := bus.Message{ID: 1, Author: "aviral", Text: "S02 kicking off: SQLite via modernc. @trooper-bus-store-1 you have it.\nsecond",
 		Mentions: []string{"aviral/trooper-bus-store-1"}}
@@ -151,6 +154,7 @@ func TestPlainMessageUnchanged(t *testing.T) {
 // A mention inside a markdown paragraph, bold or not, is still a pill, in
 // the main pane and in the thread pane.
 func TestMarkdownKeepsMentionPills(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral/trooper-x-1", Text: "here"})
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "here too"})
@@ -184,6 +188,7 @@ func TestMarkdownKeepsMentionPills(t *testing.T) {
 
 // Broken markdown renders every word of its text and never panics.
 func TestMalformedMarkdownKeepsText(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]string{
 		"```\nunclosed fence\n  still code":    "│ unclosed fence|│   still code",
 		"stray ** here and *there":             "stray ** here and *there",
@@ -206,6 +211,7 @@ func TestMalformedMarkdownKeepsText(t *testing.T) {
 // selected; selected, it shows in full with "▾ collapse", and the pane
 // scrolls so all of it shows even near the bottom. e pins it either way.
 func TestLongMessageCollapses(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	for i := range 12 {
 		post(t, s, bus.PostInput{Channel: "general", Author: fmt.Sprintf("aviral/trooper-%d", i%2), Text: fmt.Sprintf("short %d", i)})

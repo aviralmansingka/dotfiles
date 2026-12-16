@@ -31,6 +31,7 @@ func inboxEntry(t *testing.T, s bus.Store, id int64) bus.InboxEntry {
 }
 
 func TestS04InboxReasonsFiltersAndMarks(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "here"})
 	urgent := func(reason string) bus.Message {
@@ -98,6 +99,7 @@ func TestS04InboxReasonsFiltersAndMarks(t *testing.T) {
 }
 
 func TestS04InboxOpensExactReplyAndThreadsGroup(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	ctx := context.Background()
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "start"})
@@ -133,6 +135,7 @@ func TestS04InboxOpensExactReplyAndThreadsGroup(t *testing.T) {
 }
 
 func TestS04FollowToggleAndSidebar(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	root := post(t, s, bus.PostInput{Channel: "general", Author: "other", Text: "root"})
 	m := openIdle(t, s, "aviral", 120, 35)
@@ -201,6 +204,7 @@ func collectRaw(m *Model, cmd tea.Cmd) string {
 }
 
 func TestS04LiveMentionNotifications(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "here"})
 	post(t, s, bus.PostInput{Channel: "general", Author: "someone", Text: "also here"})
@@ -293,6 +297,7 @@ func (s s04FailStore) Unfollow(context.Context, string, bus.FollowTarget) error 
 }
 
 func TestS04MutationErrorsStayVisible(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "here"})
 	post(t, s, bus.PostInput{Channel: "general", Author: "other", Text: "decision", Mentions: []string{"aviral"}, Reserved: true, Labels: map[string]string{"mission.reason": bus.ReasonDecision}})

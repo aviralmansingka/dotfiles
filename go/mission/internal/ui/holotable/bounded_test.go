@@ -102,6 +102,7 @@ func TestCappedChannelCountsAsUnread(t *testing.T) {
 // MINOR 2: exactly rootReadLimit messages after the position is exact, not
 // "more"; one past it is a lower bound.
 func TestExactlyALimitIsNotMore(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	all := func(int64) bool { return true }
 	for _, c := range []struct {

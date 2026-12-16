@@ -23,6 +23,7 @@ func manyRoots(t *testing.T, s bus.Store, n int) []bus.Message {
 // C01 1: G reads every root above the bottom, the ones it skips included;
 // gg marks nothing it skips.
 func TestGReadsSkippedRootsAndGGDoesNot(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "hi"})
 	roots := manyRoots(t, s, 30)
@@ -53,6 +54,7 @@ func TestGReadsSkippedRootsAndGGDoesNot(t *testing.T) {
 // and Threads counts the followed threads with unread replies, clearing
 // once the thread pane draws them.
 func TestRootBadgesAndThreadsEntry(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	ctx := context.Background()
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "hi"})
@@ -99,6 +101,7 @@ func TestRootBadgesAndThreadsEntry(t *testing.T) {
 // drawn; scrolled up, the position stays and "↓ N new" shows until G or a
 // scroll clears it. The thread pane follows its bottom the same way.
 func TestFollowTheBottom(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "hi"})
 	roots := manyRoots(t, s, 30)

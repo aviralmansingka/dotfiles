@@ -20,6 +20,7 @@ import (
 // 3a: a post that arrives while the actor watches the bottom of a read
 // channel gets no New divider; one that arrives out of sight does.
 func TestNoNewDividerForPostsWatchedArriving(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	var last bus.Message
 	for i := range 30 {
@@ -61,6 +62,7 @@ func TestNoNewDividerForPostsWatchedArriving(t *testing.T) {
 // than the line sits on its own line truncated with … inside its pill, and
 // the header keeps the reply count, truncating the channel name first.
 func TestNarrowThreadKeepsMentionsAndCount(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	ch := "m/dotfiles/a-long-holotable-channel"
 	// Mentions resolve to actors the bus knows.
@@ -192,6 +194,7 @@ func TestStaleFoldKeysArePruned(t *testing.T) {
 // 3e: the thread pane has day dividers, and under them a header shows the
 // clock time only.
 func TestThreadDayDividers(t *testing.T) {
+	t.Parallel()
 	m := emptyGeneral(t, 160, 45)
 	yesterday := time.Now().AddDate(0, 0, -1)
 	today := time.Now().Add(-time.Minute)

@@ -37,6 +37,7 @@ func clickOn(t *testing.T, m *Model, text string) {
 // At phone size the sidebar is gone: the main pane takes the width, and a ≡
 // at the top left of its header carries the unread total.
 func TestNarrowLayoutHidesTheSidebar(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{50, 30}, {40, 20}} {
 		m := seeded(t, size[0], size[1])
 		frame := assertFrame(t, m, size[0], size[1])
@@ -57,6 +58,7 @@ func TestNarrowLayoutHidesTheSidebar(t *testing.T) {
 }
 
 func TestWideLayoutKeepsTheSidebar(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 160, 45)
 	frame := strings.Join(assertFrame(t, m, 160, 45), "\n")
 	if !strings.Contains(frame, "? help") || !strings.Contains(frame, "# bus-store") || strings.Contains(frame, "≡") {
@@ -71,6 +73,7 @@ func TestWideLayoutKeepsTheSidebar(t *testing.T) {
 // The drawer opens by key or by tapping ≡, lists the channels, and picking
 // one opens it and closes the drawer; esc or a tap beside it closes it.
 func TestNarrowChannelDrawer(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 50, 30)
 	press(m, "ctrl+b")
 	frame := strings.Join(assertFrame(t, m, 50, 30), "\n")
@@ -113,6 +116,7 @@ func TestNarrowChannelDrawer(t *testing.T) {
 // A phone thread is a sheet over the channel, a dimmed strip of which shows
 // at its left; q, esc, a tap on ‹ or on the strip close it.
 func TestPhoneThreadSheet(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 50, 30)
 	for _, back := range []string{"q", "esc", "tap ‹", "tap strip"} {
 		press(m, "enter")
@@ -142,6 +146,7 @@ func TestPhoneThreadSheet(t *testing.T) {
 // its thread, the wheel moves the selection, hovering selects, and a click
 // on a sidebar channel opens it.
 func TestMouseSelectsScrollsAndOpens(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 120, 40)
 	_, mainW, _ := m.columns()
 	if mainW == 0 {
@@ -188,6 +193,7 @@ func TestMouseSelectsScrollsAndOpens(t *testing.T) {
 
 // A click on a thread message selects it.
 func TestMouseInTheThreadPane(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 120, 40)
 	press(m, "gg", "enter")
 	if !m.threadOpen || len(m.thread) < 2 || m.threadCur != 0 {
@@ -204,6 +210,7 @@ func TestMouseInTheThreadPane(t *testing.T) {
 // Every narrow frame is exactly the terminal's size, through help, the
 // jump list, the filter, the drawer, inbox and the tasks card.
 func TestNarrowFramesKeepTheirSize(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{40, 20}, {50, 30}, {79, 24}} {
 		m := seeded(t, size[0], size[1])
 		for _, k := range []string{"?", "q", "ctrl+k", "esc", "/", "esc", "ctrl+b", "j", "esc", "gi", "enter", "q", "gt", "enter", "q", "i", "esc"} {
@@ -215,6 +222,7 @@ func TestNarrowFramesKeepTheirSize(t *testing.T) {
 
 // A phone starts in the conversation: the drawer shut, ≡ in the header.
 func TestPhoneStartsInTheConversation(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	if err := SeedDemo(t.Context(), s); err != nil {
 		t.Fatal(err)

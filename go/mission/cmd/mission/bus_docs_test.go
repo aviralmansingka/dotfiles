@@ -184,7 +184,7 @@ func TestSkillCommsLoopTimeout(t *testing.T) {
 	if strings.Count(script, loopTimeout) != 1 {
 		t.Fatalf("the comms loop should use %q exactly once:\n%s", loopTimeout, script)
 	}
-	_, stderr := h.run(strings.Replace(script, loopTimeout, "--timeout 1s", 1))
+	_, stderr := h.run(strings.Replace(script, loopTimeout, "--timeout 200ms", 1))
 	checkLoopCalls(t, h.logPath, true)
 	if !strings.Contains(stderr, "wait ended: timeout") {
 		t.Fatalf("stderr does not report the timeout:\n%s", stderr)

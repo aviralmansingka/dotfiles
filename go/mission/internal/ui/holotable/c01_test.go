@@ -27,6 +27,7 @@ func sideCells(m *Model) [][]rune {
 // The unread count is a pill at the right edge with at least one blank
 // column before it; a long name is truncated with … before that gap.
 func TestBadgeGapAndTruncation(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{100, 24}, {160, 45}} {
 		s := tempStore(t)
 		ctx := context.Background()
@@ -108,6 +109,7 @@ func emptyGeneral(t *testing.T, w, h int) *Model {
 // Consecutive roots by one author within five minutes form one group: one
 // avatar and header, and the time in the gutter of a selected continuation.
 func TestConsecutiveMessagesGroup(t *testing.T) {
+	t.Parallel()
 	m := emptyGeneral(t, 120, 40)
 	t0 := time.Now().Add(-time.Hour)
 	inject(m, 10,
@@ -161,6 +163,7 @@ func TestConsecutiveMessagesGroup(t *testing.T) {
 // The thread line under a root: stacked participant badges, the reply
 // count, unseen replies as N new, and the last reply time.
 func TestThreadSummaryLine(t *testing.T) {
+	t.Parallel()
 	m := emptyGeneral(t, 120, 40)
 	today := time.Now().Add(-time.Minute)
 	yesterday := time.Now().AddDate(0, 0, -1)
@@ -202,6 +205,7 @@ func TestThreadSummaryLine(t *testing.T) {
 // The New divider sits right above the first root, by someone else, after
 // the read position the channel opened with, and stays while it is open.
 func TestNewDividerPlacement(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	ctx := context.Background()
 	var roots []bus.Message
@@ -248,6 +252,7 @@ func TestNewDividerPlacement(t *testing.T) {
 // Day dividers: a centred rule opens each day, named Today, Yesterday, or
 // the date.
 func TestDayDividers(t *testing.T) {
+	t.Parallel()
 	m := emptyGeneral(t, 120, 40)
 	old := time.Now().AddDate(0, 0, -3)
 	yesterday := time.Now().AddDate(0, 0, -1)
@@ -283,6 +288,7 @@ func TestDayDividers(t *testing.T) {
 // an "N replies" rule, the replies grouped, a quote block, and a reply
 // composer at the bottom.
 func TestThreadPaneLayout(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	r := post(t, s, bus.PostInput{Channel: "m/dotfiles/ops", Author: "aviral/captain", Text: "the root\nwith a second line"})
 	q := post(t, s, bus.PostInput{Re: r.ID, Author: "aviral/trooper", Text: "first reply"})
@@ -340,6 +346,7 @@ func TestThreadPaneLayout(t *testing.T) {
 
 // Wrapping never splits a word that fits, so a mention keeps its pill whole.
 func TestWrapKeepsMentionsWhole(t *testing.T) {
+	t.Parallel()
 	lines := wrapWords("S02 kicking off: SQLite via modernc. @trooper-bus-store-1 you have it.\nsecond", 40)
 	joined := strings.Join(lines, "|")
 	if !strings.Contains(joined, "@trooper-bus-store-1") || lines[len(lines)-1] != "second" {
@@ -358,6 +365,7 @@ func TestWrapKeepsMentionsWhole(t *testing.T) {
 // An unknown role's colour is a stable hash over the gruvbox accents, and
 // the six roles each have a colour of their own.
 func TestDistinctStableActorColours(t *testing.T) {
+	t.Parallel()
 	p := newPalette(true)
 	set := map[string]bool{}
 	for _, c := range p.authors {
