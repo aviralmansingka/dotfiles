@@ -30,6 +30,7 @@ func longThread(t *testing.T, w, h, replies int) *Model {
 }
 
 func TestThreadSheetFrames(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{40, 20}, {59, 30}, {60, 24}} {
 		w, h := size[0], size[1]
 		t.Run(fmt.Sprintf("%dx%d", w, h), func(t *testing.T) {
@@ -79,6 +80,7 @@ func TestThreadSheetFrames(t *testing.T) {
 }
 
 func TestThreadBesideTheListOnNarrowTerminals(t *testing.T) {
+	t.Parallel()
 	m := longThread(t, 72, 30, 5)
 	if m.sheet() {
 		t.Fatal("a 72-column thread is a sheet")

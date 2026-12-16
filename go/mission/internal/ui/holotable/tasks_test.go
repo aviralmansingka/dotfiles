@@ -228,6 +228,7 @@ func TestTaskFilterChips(t *testing.T) {
 }
 
 func TestTaskEmptyStates(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	empty := &DemoTasks{events: map[string][]TaskEvent{}, version: 1, changed: make(chan struct{})}
 	m := open(t, s, DemoUser, 120, 30, WithTasks(empty))
@@ -690,6 +691,7 @@ func threadColumnOr(m *Model) string {
 }
 
 func TestDemoTasksFoldAndScript(t *testing.T) {
+	t.Parallel()
 	base := time.Now()
 	d := NewDemoTasks(base, nil)
 	ctx := context.Background()
@@ -737,6 +739,7 @@ func TestDemoTasksFoldAndScript(t *testing.T) {
 
 // TestSeedDemoTasksLinksThreads checks the demo source over the seeded bus.
 func TestSeedDemoTasksLinksThreads(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	ctx := context.Background()
 	if err := SeedDemo(ctx, s); err != nil {

@@ -178,6 +178,7 @@ func TestTreeFoldingPersistsPerActor(t *testing.T) {
 }
 
 func TestUnreadCountsAndReadingToTheBottom(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	ctx := context.Background()
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "mine, so not unread"})
@@ -293,6 +294,7 @@ func readStore(t *testing.T) (bus.Store, bus.Message, []bus.Message) {
 // the position past them, while the thread says how many are new until the
 // thread pane draws them.
 func TestUnseenRepliesKeepAnOldThreadUnread(t *testing.T) {
+	t.Parallel()
 	s, root, replies := readStore(t)
 	m := open(t, s, "aviral", 160, 45)
 	if row, _ := sideLine(m, "# old"); strings.ContainsAny(row, "0123456789") {
@@ -345,6 +347,7 @@ func TestUnseenRepliesKeepAnOldThreadUnread(t *testing.T) {
 // channel and marks nothing; enter, or moving focus into the main pane,
 // opens it, and from then on what is drawn is read.
 func TestHoverAndFittingChannels(t *testing.T) {
+	t.Parallel()
 	s, root, replies := readStore(t)
 	m := open(t, s, "aviral", 160, 45)
 	selectSide(t, m, "# general")
@@ -377,6 +380,7 @@ func TestHoverAndFittingChannels(t *testing.T) {
 // says "1 new" until its replies are drawn, but it does not hold the
 // channel's position (C01); a live root that is drawn is read.
 func TestLiveReplyIntoAnOldThreadStaysUnread(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	root := post(t, s, bus.PostInput{Channel: "general", Author: "aviral/captain", Text: "first thread"})
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral/captain", Text: "second thread"})
@@ -408,6 +412,7 @@ func TestLiveReplyIntoAnOldThreadStaysUnread(t *testing.T) {
 
 // Nothing is marked under the help overlay or below the minimum size.
 func TestHelpAndTinyTerminalsMarkNothing(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral/captain", Text: "one"})
 	m := open(t, s, "aviral", 30, 8)
@@ -434,6 +439,7 @@ func TestHelpAndTinyTerminalsMarkNothing(t *testing.T) {
 
 // Late answers lose to newer ones.
 func TestOlderAnswersAreDropped(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 120, 40)
 	loc := m.Location()
 	newer := itemsMsg{seq: m.seq + 2, loc: loc, refresh: true, items: m.items[:1]}
@@ -491,6 +497,7 @@ func threadColumn(m *Model) string {
 }
 
 func TestThreadGroupingAndThreadPane(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 160, 45)
 	selectSide(t, m, "# bus-store")
 	press(m, "enter")
@@ -728,6 +735,7 @@ func TestLivePostFromAnotherProcess(t *testing.T) {
 // Concurrent saves by many actors all land: none is lost to another's
 // read-modify-write.
 func TestConcurrentStateSavesMerge(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "holotable.json")
 	const n = 24
 	errs := make(chan error, n)

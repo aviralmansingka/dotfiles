@@ -28,6 +28,7 @@ func itemIDs(m *Model) []int64 {
 }
 
 func TestS05FuzzyScoreRanksRunsAndWordStarts(t *testing.T) {
+	t.Parallel()
 	if fuzzyScore("xyz", "#general") >= 0 || fuzzyScore("gnrl", "#general") < 0 {
 		t.Fatal("fuzzy matching must be an in-order subsequence")
 	}
@@ -54,6 +55,7 @@ func TestS05FuzzyScoreRanksRunsAndWordStarts(t *testing.T) {
 }
 
 func TestS05JumpRankingAndSelection(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "hi"})
 	post(t, s, bus.PostInput{Channel: "jobs", Author: "other", Text: "queue"})
@@ -130,6 +132,7 @@ func TestS05JumpRankingAndSelection(t *testing.T) {
 }
 
 func TestS05FilterTokensNarrowTheView(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	release := post(t, s, bus.PostInput{Channel: "general", Author: "other", Text: "Release is ready", Labels: map[string]string{"kind": "release"}})
 	decision := post(t, s, bus.PostInput{Channel: "general", Author: "aviral/commander", Text: "Decision: ship it", Labels: map[string]string{"kind": "decision"}})
@@ -210,6 +213,7 @@ func TestS05FilterTokensNarrowTheView(t *testing.T) {
 }
 
 func TestS05ProfileSwitchChangesUnreadAndInbox(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "from aviral"})
 	post(t, s, bus.PostInput{Channel: "ops", Author: "aviral", Text: "ops from aviral"})
@@ -263,6 +267,7 @@ func TestS05ProfileSwitchChangesUnreadAndInbox(t *testing.T) {
 }
 
 func TestS05YankWritesOSC52(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	root := post(t, s, bus.PostInput{Channel: "general", Author: "other", Text: "root"})
 	reply := post(t, s, bus.PostInput{Re: root.ID, Author: "other", Text: "reply"})
@@ -331,6 +336,7 @@ func TestS05RestoresLastViewPerActor(t *testing.T) {
 }
 
 func TestS05JumpAndFilterFitAt80x24(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 100, 24)
 	press(m, "ctrl+k")
 	assertFrame(t, m, 100, 24)

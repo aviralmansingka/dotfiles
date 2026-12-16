@@ -11,6 +11,7 @@ import (
 )
 
 func TestDecisionCommanderAnswerAndStaleRun(t *testing.T) {
+	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	claim := f.claim("S01")
 	var question askReceipt

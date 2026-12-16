@@ -13,6 +13,7 @@ import (
 )
 
 func TestRoleBadge(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		id, badge string
 		role      Role
@@ -79,6 +80,7 @@ func TestRoleBadge(t *testing.T) {
 // colour; the thread summary stacks badges; the sidebar header shows the
 // acting actor's badge and name.
 func TestBadgesInAvatarsStackAndSidebar(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 160, 45)
 	selectSide(t, m, "# bus-store")
 	main := mainColumn(m)
@@ -155,6 +157,7 @@ func TestBadgesInTasks(t *testing.T) {
 
 // "via user" shows only for another user's actors.
 func TestViaOnlyForOtherUsers(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "m/dotfiles/bus-store", Author: "aviral/judge-bus-store-1", Text: "mine"})
 	post(t, s, bus.PostInput{Channel: "m/dotfiles/bus-store", Author: "ana/judge-bus-store-2", Text: "hers"})
@@ -179,6 +182,7 @@ func TestViaOnlyForOtherUsers(t *testing.T) {
 // in a cross-mission channel, where badges of two missions would collide;
 // the commander and humans never get it.
 func TestMissionSuffixOnlyOutsideMissionChannels(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	for _, ch := range []string{"general", "m/dotfiles/bus-store"} {
 		post(t, s, bus.PostInput{Channel: ch, Author: "aviral/trooper-bus-store-1", Text: "trooper in " + ch})

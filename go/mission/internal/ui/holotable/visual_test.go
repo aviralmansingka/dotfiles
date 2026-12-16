@@ -175,6 +175,7 @@ func TestNoPaneBackgrounds(t *testing.T) {
 // faint to grey1, so the focused sidebar row's count and a selected row's
 // faint id keep their contrast.
 func TestSelectionLiftsTheGreys(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 120, 40)
 	line := m.pal.fg(m.pal.muted).Render("count") + " " + m.pal.fg(m.pal.faint).Bold(true).Render("id")
 	got := m.selected(line, 20, true)
@@ -305,6 +306,7 @@ func TestSharedHeaderAndDivider(t *testing.T) {
 // composer, not the channel's; esc leaves it, as in the channel composer.
 // The draft stays with its thread. (S03: enter sends it.)
 func TestIInTheThreadWritesTheReply(t *testing.T) {
+	t.Parallel()
 	m := seeded(t, 160, 45)
 	press(m, "enter")
 	if m.focus != PaneThread {
@@ -350,6 +352,7 @@ func TestIInTheThreadWritesTheReply(t *testing.T) {
 // C01 visual 4: red is for alerts; the commander is orange, and a repo's
 // commander names its repo outside that repo's channels.
 func TestCommanderIsOrangeAndNamesItsRepo(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral/commander-dotfiles", Text: "from the top"})
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral/commander", Text: "bare"})
@@ -390,6 +393,7 @@ func TestCommanderIsOrangeAndNamesItsRepo(t *testing.T) {
 // C01 visual 5: transient messages show in one place, the bottom edge of
 // the main pane's header box, and clear on the next key.
 func TestNoticeInTheHeaderBox(t *testing.T) {
+	t.Parallel()
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "hi"})
 	m := open(t, s, "aviral", 120, 30)

@@ -369,7 +369,7 @@ func TestWatcherOnlyInCaptain(t *testing.T) {
 		r := load(t, s, h)
 		m := r.Mission
 		m.Steps, m.Checkpoints = m.Steps[:1], nil
-		m.Labels["sorties"], m.Labels["attempts"], m.Labels["update_every"] = "1", "1", "200ms"
+		m.Labels["sorties"], m.Labels["attempts"], m.Labels["update_every"] = "1", "1", "100ms"
 		_, e = s.editMission(h, m, r.State.Revision, false)
 		must(t, e)
 		return st, s, h
@@ -393,7 +393,7 @@ func TestWatcherOnlyInCaptain(t *testing.T) {
 		must(t, run.Start())
 		t.Cleanup(func() { _ = syscall.Kill(-run.Process.Pid, syscall.SIGKILL); _ = run.Wait() })
 		trooper := c.waitCalls(t, "claude", 1)[0]
-		time.Sleep(1500 * time.Millisecond)
+		time.Sleep(750 * time.Millisecond)
 		r := load(t, s, h)
 		if len(r.State.Attempts) != 1 || r.State.Attempts[0].Status != "running" || !alive(trooper.PID) || len(read(t, st)) != 1 {
 			t.Fatalf("a trooper's wrapper watches nobody, not even itself: %+v %+v", r.State.Attempts, read(t, st))
@@ -411,7 +411,7 @@ func TestWatcherOnlyInCaptain(t *testing.T) {
 		general(t, s, "start", h)
 		trooper := c.waitCalls(t, "claude", 1)[0]
 		waitFor(t, "the captain's alert", func() bool { return len(read(t, st)) >= 2 })
-		time.Sleep(time.Second)
+		time.Sleep(500 * time.Millisecond)
 		r := load(t, s, h)
 		a := r.State.Attempts[0]
 		if len(r.State.Attempts) != 1 || a.Status != "running" || r.State.Active != a.ID || r.State.Status != mission.StatusRunning || r.State.Steps["S01"].Attempts != 1 || r.State.Sorties[0].Outcome != "" || !alive(trooper.PID) || len(c.calls(t, "pi")) != 1 {

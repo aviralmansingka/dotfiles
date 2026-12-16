@@ -68,6 +68,7 @@ func openBusStore(t *testing.T, s bus.Store) *Model {
 // the draft, the mention resolves through the bus, and the composer clears
 // once the post is stored.
 func TestComposeRootPostWithLabelAndMention(t *testing.T) {
+	t.Parallel()
 	s, _, _ := composeStore(t)
 	m := openBusStore(t, s)
 	press(m, "i", "/label", " ", "step=S03", "enter")
@@ -95,6 +96,7 @@ func TestComposeRootPostWithLabelAndMention(t *testing.T) {
 // S03: r replies in the selected root's thread; R in the thread quotes the
 // selected reply (reply_to), and its quote shows over the Reply composer.
 func TestReplyAndQuote(t *testing.T) {
+	t.Parallel()
 	s, root, reply := composeStore(t)
 	m := openBusStore(t, s)
 	press(m, "r")
@@ -146,6 +148,7 @@ func TestReplyAndQuote(t *testing.T) {
 // S03: an unknown mention is not posted; the error shows under the
 // composer, in red, with the closest actors, and the draft stays.
 func TestUnknownMentionKeepsTheDraft(t *testing.T) {
+	t.Parallel()
 	s, _, _ := composeStore(t)
 	m := openBusStore(t, s)
 	press(m, "i", "ping", " ", "@judge-bus-stor", " ", "now", "enter")
@@ -181,6 +184,7 @@ func TestUnknownMentionKeepsTheDraft(t *testing.T) {
 // S03: @ completes over the actors, the acting user's profiles first and
 // by profile name, as the bus resolves them; # completes channel paths.
 func TestCompletionCandidates(t *testing.T) {
+	t.Parallel()
 	s, _, _ := composeStore(t)
 	m := openBusStore(t, s)
 	press(m, "i", "@")
@@ -266,6 +270,7 @@ func (l *lossy) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, err
 // S03: a send retried after an error reuses the draft's idempotency key,
 // so a post whose answer was lost is not stored twice.
 func TestRetriedSendNeverPostsTwice(t *testing.T) {
+	t.Parallel()
 	inner, _, _ := composeStore(t)
 	s := &lossy{Store: inner, lose: 1}
 	m := openBusStore(t, s)
@@ -290,6 +295,7 @@ func TestRetriedSendNeverPostsTwice(t *testing.T) {
 // S03: drafts belong to their channel and their thread. Leaving and coming
 // back, by the sidebar or with ctrl+o, restores them.
 func TestDraftsPersistPerChannelAndThread(t *testing.T) {
+	t.Parallel()
 	s, root, _ := composeStore(t)
 	other := post(t, s, bus.PostInput{Channel: "m/dotfiles/bus-store", Author: "aviral/captain-bus-store", Text: "Second thread"})
 	m := openBusStore(t, s)
@@ -336,6 +342,7 @@ func TestDraftsPersistPerChannelAndThread(t *testing.T) {
 // S03: /new creates a channel and opens it with the cursor in its
 // composer; --private makes it private.
 func TestSlashNewCreatesAChannel(t *testing.T) {
+	t.Parallel()
 	s, _, _ := composeStore(t)
 	m := openBusStore(t, s)
 	press(m, "i", "/new", " ", "m/dotfiles/fresh", " ", "--private", "enter")
@@ -499,6 +506,7 @@ func runes(s string) []tea.KeyPressMsg {
 // Review major 1: the box takes its rows from the textarea's own word
 // wrap, and past the 5-row cap it scrolls only as far as the cursor needs.
 func TestComposerWrapsAndScrollsByItsOwnRows(t *testing.T) {
+	t.Parallel()
 	ta, fitted := newComposer(""), ""
 	ta.Focus()
 	fitComposer(&ta, 20, &fitted)
@@ -537,6 +545,7 @@ func TestComposerWrapsAndScrollsByItsOwnRows(t *testing.T) {
 // Review major 2: a private channel stays listed for the actor who made it
 // or posted in it, marked private; others' private channels stay hidden.
 func TestPrivateChannelsStayFindable(t *testing.T) {
+	t.Parallel()
 	s, _, _ := composeStore(t)
 	ctx := context.Background()
 	for _, p := range []string{"ops-posted", "ops-hidden"} {
@@ -566,6 +575,7 @@ func TestPrivateChannelsStayFindable(t *testing.T) {
 // Review minor: the suggestions are read from the bus's unknown-mention
 // error. This pins the wording they depend on, so a change fails here.
 func TestUnknownMentionWordingIsPinned(t *testing.T) {
+	t.Parallel()
 	actors := []bus.Actor{{ID: "aviral/judge-bus-store-1"}, {ID: "ana"}}
 	_, err := bus.ResolveMentions("aviral/commander", "hi @judge-bus-stor and @nobody", actors)
 	if !errors.Is(err, bus.ErrUnknownMention) {
@@ -591,6 +601,7 @@ func TestUnknownMentionWordingIsPinned(t *testing.T) {
 // mention's own fill) step up to bg5, so they keep a fill; on the focused
 // bar they keep theirs.
 func TestFillsOnTheSelection(t *testing.T) {
+	t.Parallel()
 	m := &Model{}
 	m.setPalette(true)
 	line := m.mentionPill(false, "@judge") + " " + m.tag(m.pal.solid, m.pal.accent, false, "S01")
