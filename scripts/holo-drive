@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+usage() {
+	cat <<'EOF'
+usage: holo-drive [-o OUTDIR] SCRIPT.drive
+
+Drives the real mission binary in a private tmux server. One command per line;
+blank lines and # comments are skipped.
+
+  size WxH            terminal size (default 160x45); resizes a started app
+  env K=V             environment for start and run, after the defaults
+  start ARGS...       run `mission ARGS` in a detached tmux session
+  key K...            tmux send-keys key names: Enter Escape Tab C-l j ...
+  type TEXT           literal text
+  click X Y           SGR mouse left press and release, 1-based column and row
+  wheel up|down X Y   SGR mouse wheel
+  run CMD             bash CMD with mission on PATH; fails on non-zero exit;
+                      a trailing & runs it in the background
+  expect-run /RE/     the last run's stdout matches RE
+  wait /RE/ [T]       poll the stripped screen until it matches (default 5s)
+  expect /RE/         the stripped screen matches now
+  expect-not /RE/     the stripped screen does not match now
+  wait-exit [T]       wait for the app to exit (default 5s); fail unless status 0
+  capture NAME        write OUTDIR/NAME.ansi (with SGR) and OUTDIR/NAME.txt
+  sleep D             sleep(1) duration
+
+RE is a bash extended regex over the whole screen; . crosses lines. The
+stripped screen has no escapes and no private-use glyphs (powerline caps).
+
+Defaults: a fresh temp MISSION_BUS, MISSION_VAULT, MISSION_HOLOTABLE_STATE and
+XDG_STATE_HOME; USER=aviral; MISSION_ACTOR empty; TERM=xterm-256color;
+COLORTERM=truecolor. MISSION_BIN is the binary, else go/mission is built.
+OUTDIR defaults to go/mission/tapes/out/drive/SCRIPT. The tmux server is
+private to the run; on exit it, the app and background runs are killed.
+EOF
+}
+
+repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+out=
+[[ ${1:-} == -o ]] && { out=$2; shift 2; }
+[[ $# -eq 1 && -f $1 ]] || { usage >&2; exit 2; }
+script=$1
+out=${out:-$repo_root/go/mission/tapes/out/drive/$(basename "$script" .drive)}
+mkdir -p "$out"
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/holo-drive.XXXXXX")
+bg_pids=() app_pid=
+cleanup() {
+	tmux -S "$tmp/tmux.sock" kill-server 2>/dev/null
+	if [[ -n $app_pid ]]; then
+		for _ in {1..30}; do alive "$app_pid" || break; sleep 0.1; done
+		kill -KILL "$app_pid" 2>/dev/null
+	fi
+	for p in "${bg_pids[@]}"; do pkill -KILL -P "$p" 2>/dev/null; kill -KILL "$p" 2>/dev/null; done
+	wait 2>/dev/null
+	rm -rf "$tmp"
+}
+alive() { local s; s=$(ps -o stat= -p "$1") && [[ $s != Z* ]]; }
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+mkdir -p "$tmp/bin" "$tmp/vault" "$tmp/state"
+if [[ -n ${MISSION_BIN:-} ]]; then
+	ln -s "$(realpath "$MISSION_BIN")" "$tmp/bin/mission"
+else
+	(cd "$repo_root/go/mission" && GOTOOLCHAIN=${GOTOOLCHAIN:-auto} go build -o "$tmp/bin/mission" ./cmd/mission) ||
+		{ echo "holo-drive: build failed" >&2; exit 1; }
+fi
+envs=(PATH="$tmp/bin:$PATH" USER=aviral MISSION_ACTOR= TERM=xterm-256color COLORTERM=truecolor
+	MISSION_BUS="$tmp/bus.db" MISSION_VAULT="$tmp/vault" MISSION_HOLOTABLE_STATE="$tmp/holotable.json"
+	XDG_STATE_HOME="$tmp/state")
+printf 'set -g status off\nset -g remain-on-exit on\nset -g escape-time 0\n' >"$tmp/tmux.conf"
+t() { tmux -S "$tmp/tmux.sock" -f "$tmp/tmux.conf" "$@"; }
+
+W=160 H=45 started= lineno=0 line= screen= run_out=
+stripped() { t capture-pane -p -t holo | perl -CSD -pe 's/\p{Co}//g'; }
+screen() { screen=$(stripped 2>&1); }
+fail() {
+	echo "holo-drive: $script:$lineno: $line" >&2
+	echo "  FAIL: $*" >&2
+	if [[ -s $tmp/bg.log ]]; then
+		echo "--- background runs ---" >&2
+		cat "$tmp/bg.log" >&2
+	fi
+	if [[ -n $started ]]; then
+		screen
+		echo "--- screen (${W}x$H) ---" >&2
+		printf '%s\n' "$screen" >&2
+		echo "---" >&2
+	fi
+	exit 1
+}
+need_started() { [[ -n $started ]] || fail "no app; use start first"; }
+regex() {
+	[[ $rest =~ ^/(.*)/[[:space:]]*([0-9.]+)?s?$ ]] || fail "expected /regex/ [timeout]"
+	re=${BASH_REMATCH[1]} timeout=${BASH_REMATCH[2]:-5}
+}
+poll() {
+	local deadline=$((${EPOCHREALTIME/./} + $(awk -v t="$timeout" 'BEGIN{printf "%d", t*1e6}')))
+	until "$@"; do
+		((${EPOCHREALTIME/./} < deadline)) || return 1
+		sleep 0.1
+	done
+}
+screen_matches() { screen; [[ $screen =~ $re ]]; }
+app_exited() { [[ -s $tmp/exit ]]; }
+mouse() {
+	[[ $2 =~ ^[0-9]+$ && $3 =~ ^[0-9]+$ && -z $4 ]] || fail "expected X Y"
+	local seq=$'\e'"[<$1;$2;$3M"
+	[[ $1 == 0 ]] && seq+=$'\e'"[<$1;$2;$3m"
+	t send-keys -t holo -H $(printf '%s' "$seq" | od -An -tx1) || fail "send-keys failed"
+}
+
+while IFS= read -r line || [[ -n $line ]]; do
+	lineno=$((lineno + 1))
+	line=${line#"${line%%[![:space:]]*}"}
+	[[ -z $line || $line == \#* ]] && continue
+	cmd=${line%%[[:space:]]*} rest=
+	[[ $line == *[[:space:]]* ]] && rest=${line#*[[:space:]]} && rest=${rest#"${rest%%[![:space:]]*}"}
+	case $cmd in
+	size)
+		[[ $rest =~ ^([0-9]+)x([0-9]+)$ ]] || fail "expected WxH"
+		W=${BASH_REMATCH[1]} H=${BASH_REMATCH[2]}
+		[[ -z $started ]] || t resize-window -t holo -x "$W" -y "$H" || fail "resize failed" ;;
+	env)
+		[[ $rest == [A-Za-z_]*=* ]] || fail "expected K=V"
+		envs+=("$rest") ;;
+	start)
+		[[ -z $started ]] || fail "already started"
+		eval "args=($rest)" || fail "bad arguments"
+		t new-session -d -s holo -x "$W" -y "$H" -- env "${envs[@]}" \
+			sh -c '"$@"; echo $? >"$0"' "$tmp/exit" "$tmp/bin/mission" "${args[@]}" ||
+			fail "tmux new-session failed"
+		app_pid=$(t display-message -p -t holo '#{pane_pid}')
+		started=1 ;;
+	key)
+		need_started
+		eval "keys=($rest)" || fail "bad keys"
+		t send-keys -t holo "${keys[@]}" || fail "send-keys failed" ;;
+	type)
+		need_started
+		t send-keys -t holo -l -- "$rest" || fail "send-keys failed" ;;
+	click)
+		need_started
+		read -r x y extra <<<"$rest"
+		mouse 0 "$x" "$y" "$extra" ;;
+	wheel)
+		need_started
+		read -r dir x y extra <<<"$rest"
+		case $dir in up) b=64 ;; down) b=65 ;; *) fail "expected up or down" ;; esac
+		mouse "$b" "$x" "$y" "$extra" ;;
+	run)
+		if [[ $rest == *'&' ]]; then
+			env "${envs[@]}" bash -c "${rest%&}" >>"$tmp/bg.log" 2>&1 &
+			bg_pids+=($!)
+		else
+			run_out=$(env "${envs[@]}" bash -c "$rest" 2>"$tmp/run.err") ||
+				fail "exit $?: $(cat "$tmp/run.err")${run_out:+$'\n'$run_out}"
+		fi ;;
+	expect-run)
+		regex
+		[[ $run_out =~ $re ]] || fail "last run output does not match /$re/:"$'\n'"$run_out" ;;
+	wait)
+		need_started
+		regex
+		poll screen_matches || fail "timed out after ${timeout}s waiting for /$re/" ;;
+	wait-exit)
+		need_started
+		[[ $rest =~ ^([0-9.]+)?s?$ ]] || fail "expected [timeout]"
+		timeout=${BASH_REMATCH[1]:-5}
+		poll app_exited || fail "timed out after ${timeout}s waiting for the app to exit"
+		status=$(<"$tmp/exit")
+		[[ $status == 0 ]] || fail "app exited with status $status" ;;
+	expect)
+		need_started
+		regex
+		screen_matches || fail "screen does not match /$re/" ;;
+	expect-not)
+		need_started
+		regex
+		! screen_matches || fail "screen matches /$re/ at '${BASH_REMATCH[0]}'" ;;
+	capture)
+		need_started
+		[[ $rest =~ ^[A-Za-z0-9._-]+$ ]] || fail "expected a file name"
+		{ t capture-pane -e -N -p -t holo >"$out/$rest.ansi" && stripped >"$out/$rest.txt"; } ||
+			fail "capture failed" ;;
+	sleep)
+		sleep "$rest" || fail "bad duration" ;;
+	*)
+		fail "unknown command $cmd" ;;
+	esac
+done <"$script"
+echo "holo-drive: $script: ok, captures in $out"
