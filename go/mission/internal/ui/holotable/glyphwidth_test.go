@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/rivo/uniseg"
 )
 
 func sidebarBorderColumn(row string) int {
@@ -57,6 +58,28 @@ func TestSidebarBorderColumnIsTheSameOnEveryRow(t *testing.T) {
 		}
 		if want <= 0 || pills == 0 {
 			t.Fatalf("%dx%d: border column %d, %d sidebar rows with a pill:\n%s", size[0], size[1], want, pills, frame)
+		}
+	}
+}
+
+func TestEveryDrawnGlyphHasOneWidthInEveryTable(t *testing.T) {
+	for _, size := range [][2]int{{160, 45}, {120, 40}, {50, 30}} {
+		for _, keys := range [][]string{nil, {"enter"}, {"?"}, {"ctrl+b"}, {"tab", "j"}} {
+			m := seeded(t, size[0], size[1])
+			press(m, keys...)
+			seen := map[rune]bool{}
+			for _, r := range ansi.Strip(m.Render()) {
+				if r == '\n' || seen[r] {
+					continue
+				}
+				seen[r] = true
+				if unicode.Is(unicode.Co, r) {
+					t.Errorf("%dx%d %v: private-use U+%04X", size[0], size[1], keys, r)
+				}
+				if now, legacy := ansi.StringWidth(string(r)), uniseg.StringWidth(string(r)); now != legacy {
+					t.Errorf("%dx%d %v: %q (U+%04X) is %d columns to holotable and %d to Unicode 15 tables such as glibc's and tmux's", size[0], size[1], keys, r, r, now, legacy)
+				}
+			}
 		}
 	}
 }

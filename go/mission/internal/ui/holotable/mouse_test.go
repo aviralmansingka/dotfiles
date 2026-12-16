@@ -34,7 +34,7 @@ func clickOn(t *testing.T, m *Model, text string) {
 	clickAt(m, x, y)
 }
 
-// At phone size the sidebar is gone: the main pane takes the width, and a ☰
+// At phone size the sidebar is gone: the main pane takes the width, and a ≡
 // at the top left of its header carries the unread total.
 func TestNarrowLayoutHidesTheSidebar(t *testing.T) {
 	for _, size := range [][2]int{{50, 30}, {40, 20}} {
@@ -43,8 +43,8 @@ func TestNarrowLayoutHidesTheSidebar(t *testing.T) {
 		if side, mainW, _ := m.columns(); side != 0 || mainW != size[0] {
 			t.Fatalf("%v: columns %d/%d, want the main pane full width", size, side, mainW)
 		}
-		if !strings.HasPrefix(frame[1], "│ ☰") {
-			t.Fatalf("%v: no ☰ at the header's top left: %q", size, frame[1])
+		if !strings.HasPrefix(frame[1], "│ ≡") {
+			t.Fatalf("%v: no ≡ at the header's top left: %q", size, frame[1])
 		}
 		if all := strings.Join(frame, "\n"); strings.Contains(all, "? help") || strings.Contains(all, "# bus-store") {
 			t.Fatalf("%v: the sidebar is drawn:\n%s", size, all)
@@ -59,8 +59,8 @@ func TestNarrowLayoutHidesTheSidebar(t *testing.T) {
 func TestWideLayoutKeepsTheSidebar(t *testing.T) {
 	m := seeded(t, 160, 45)
 	frame := strings.Join(assertFrame(t, m, 160, 45), "\n")
-	if !strings.Contains(frame, "? help") || !strings.Contains(frame, "# bus-store") || strings.Contains(frame, "☰") {
-		t.Fatalf("the wide frame lost its sidebar or shows ☰:\n%s", frame)
+	if !strings.Contains(frame, "? help") || !strings.Contains(frame, "# bus-store") || strings.Contains(frame, "≡") {
+		t.Fatalf("the wide frame lost its sidebar or shows ≡:\n%s", frame)
 	}
 	press(m, "enter")
 	if frame := strings.Join(plain(m), "\n"); !strings.Contains(frame, "q close") || strings.Contains(frame, backLabel) {
@@ -68,7 +68,7 @@ func TestWideLayoutKeepsTheSidebar(t *testing.T) {
 	}
 }
 
-// The drawer opens by key or by tapping ☰, lists the channels, and picking
+// The drawer opens by key or by tapping ≡, lists the channels, and picking
 // one opens it and closes the drawer; esc or a tap beside it closes it.
 func TestNarrowChannelDrawer(t *testing.T) {
 	m := seeded(t, 50, 30)
@@ -88,10 +88,10 @@ func TestNarrowChannelDrawer(t *testing.T) {
 		t.Fatalf("enter in the drawer: view %q, drawer %v, focus %v", m.view.path, m.drawer, m.focus)
 	}
 
-	// By tap: ☰, then a channel.
-	clickOn(t, m, "☰")
+	// By tap: ≡, then a channel.
+	clickOn(t, m, "≡")
 	if m.drawer != 1 {
-		t.Fatal("tapping ☰ did not open the drawer")
+		t.Fatal("tapping ≡ did not open the drawer")
 	}
 	assertFrame(t, m, 50, 30)
 	clickOn(t, m, "# holotable-comms")
@@ -103,7 +103,7 @@ func TestNarrowChannelDrawer(t *testing.T) {
 	}
 
 	// A tap beside the drawer closes it and changes nothing else.
-	clickOn(t, m, "☰")
+	clickOn(t, m, "≡")
 	clickAt(m, 49, 20)
 	if m.drawer != 0 || m.view.path != "m/dotfiles/holotable-comms" {
 		t.Fatal("a tap beside the drawer did not just close it")

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/rivo/uniseg"
 )
 
 const tapes = "../../tapes/drive"
@@ -38,9 +40,23 @@ func TestDrive(t *testing.T) {
 		name := strings.TrimSuffix(filepath.Base(script), ".drive")
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			out, err := drive(t, bin, script, filepath.Join(outRoot, name))
+			dir := filepath.Join(outRoot, name)
+			out, err := drive(t, bin, script, dir)
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out)
+			}
+			captures, _ := filepath.Glob(filepath.Join(dir, "*.txt"))
+			if len(captures) == 0 {
+				t.Fatalf("%s captured nothing", name)
+			}
+			for _, c := range captures {
+				screen, err := os.ReadFile(c)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, b := range borderBreaks(string(screen)) {
+					t.Errorf("%s: %s", filepath.Base(c), b)
+				}
 			}
 		})
 	}
@@ -87,6 +103,45 @@ wait /\^\[\[<0;3;4M\^\[\[<0;3;4m\^\[\[<64;10;2M\^\[\[<65;1;1M/
 			t.Fatalf("%v\n%s", err, out)
 		}
 	})
+}
+
+func TestBorderBreaks(t *testing.T) {
+	whole := "╭──╮╭─╮\n│ab││c│\n├──┤╰─╯\n╰──╯ x \n"
+	if b := borderBreaks(whole); len(b) != 0 {
+		t.Fatalf("an aligned screen breaks: %v", b)
+	}
+	shifted := "╭───╮\n│ x│\n╰───╯\n"
+	if b := borderBreaks(shifted); len(b) == 0 {
+		t.Fatal("a border one column off passes")
+	}
+}
+
+// borderBreaks lists each vertical box edge that does not meet another
+// edge or a horizontal rule in the row above or below, in tmux's columns.
+func borderBreaks(screen string) []string {
+	const up, down = "│┤├╯╰┼┴", "│┤├╮╭┼┬"
+	var grid []map[int]rune
+	for _, row := range strings.Split(strings.TrimRight(screen, "\n"), "\n") {
+		cells, col := map[int]rune{}, 0
+		for _, r := range row {
+			cells[col] = r
+			col += uniseg.StringWidth(string(r))
+		}
+		grid = append(grid, cells)
+	}
+	meets := func(r rune, set string) bool { return r == '─' || strings.ContainsRune(set, r) }
+	var out []string
+	for i, cells := range grid {
+		for col, r := range cells {
+			if i > 0 && strings.ContainsRune(up, r) && !meets(grid[i-1][col], down) {
+				out = append(out, fmt.Sprintf("row %d column %d: %c has %q above", i, col, r, grid[i-1][col]))
+			}
+			if i+1 < len(grid) && strings.ContainsRune(down, r) && !meets(grid[i+1][col], up) {
+				out = append(out, fmt.Sprintf("row %d column %d: %c has %q below", i, col, r, grid[i+1][col]))
+			}
+		}
+	}
+	return out
 }
 
 func writeScript(t *testing.T, body string) string {

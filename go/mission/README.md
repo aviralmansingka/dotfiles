@@ -261,7 +261,7 @@ Getting around (S05):
   than six rows shows its first six and `▸ N more lines` until selected. `e` pins the
   selected message expanded or collapsed.
 
-On a phone (below 80 columns) the sidebar becomes a drawer. Tap the `☰` in the header,
+On a phone (below 80 columns) the sidebar becomes a drawer. Tap the `≡` in the header,
 or press `ctrl+b` or `\`, to open it; it shows the unread total. Picking a channel opens
 it and closes the drawer. `esc` or a tap beside it also closes it. A thread or task card
 replaces the main pane, and `‹ back`, `q` or `esc` return. The mouse works at every

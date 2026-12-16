@@ -22,11 +22,11 @@ blank lines and # comments are skipped.
   expect /RE/         the stripped screen matches now
   expect-not /RE/     the stripped screen does not match now
   wait-exit [T]       wait for the app to exit (default 5s); fail unless status 0
-  capture NAME        write OUTDIR/NAME.ansi (with SGR) and OUTDIR/NAME.txt
+  capture NAME        write OUTDIR/NAME.ansi (with SGR) and OUTDIR/NAME.txt (the cells)
   sleep D             sleep(1) duration
 
 RE is a bash extended regex over the whole screen; . crosses lines. The
-stripped screen has no escapes and no private-use glyphs (powerline caps).
+stripped screen has no escapes and no pill caps (◖ ◗).
 
 Defaults: a fresh temp MISSION_BUS, MISSION_VAULT, MISSION_HOLOTABLE_STATE and
 XDG_STATE_HOME; USER=aviral; MISSION_ACTOR empty; TERM=xterm-256color;
@@ -74,7 +74,7 @@ printf 'set -g status off\nset -g remain-on-exit on\nset -g escape-time 0\n' >"$
 t() { tmux -S "$tmp/tmux.sock" -f "$tmp/tmux.conf" "$@"; }
 
 W=160 H=45 started= lineno=0 line= screen= run_out=
-stripped() { t capture-pane -p -t holo | perl -CSD -pe 's/\p{Co}//g'; }
+stripped() { t capture-pane -p -t holo | perl -CSD -pe 's/[\x{25D6}\x{25D7}\p{Co}]//g'; }
 screen() { screen=$(stripped 2>&1); }
 fail() {
 	echo "holo-drive: $script:$lineno: $line" >&2
@@ -183,7 +183,7 @@ while IFS= read -r line || [[ -n $line ]]; do
 	capture)
 		need_started
 		[[ $rest =~ ^[A-Za-z0-9._-]+$ ]] || fail "expected a file name"
-		{ t capture-pane -e -N -p -t holo >"$out/$rest.ansi" && stripped >"$out/$rest.txt"; } ||
+		{ t capture-pane -e -N -p -t holo >"$out/$rest.ansi" && t capture-pane -p -t holo >"$out/$rest.txt"; } ||
 			fail "capture failed" ;;
 	sleep)
 		sleep "$rest" || fail "bad duration" ;;

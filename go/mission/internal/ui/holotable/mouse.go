@@ -37,13 +37,13 @@ func (m *Model) toggleDrawer() {
 	}
 }
 
-// burger is the narrow header's ☰ button, with the unread total as a pill;
+// burger is the narrow header's ≡ button, with the unread total as a pill;
 // nothing on a wide terminal, whose sidebar shows the counts.
 func (m *Model) burger() string {
 	if !m.narrow() {
 		return ""
 	}
-	b := " " + m.pal.fg(m.pal.title).Bold(true).Render("☰")
+	b := " " + m.pal.fg(m.pal.title).Bold(true).Render("≡")
 	var n int64
 	for _, r := range m.side {
 		n += r.unread
@@ -61,7 +61,7 @@ type zone int
 
 const (
 	zoneNone   zone = iota
-	zoneBurger      // the narrow header's ☰
+	zoneBurger      // the narrow header's ≡
 	zoneBack        // the title row of a narrow thread or card
 	zoneScrim       // narrow: the main pane beside the open drawer
 	zoneSide
