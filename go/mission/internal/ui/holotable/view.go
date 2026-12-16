@@ -757,6 +757,7 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 	for _, line := range wrapWords(msg.Text, textW, m.mentionCaps(msg)) {
 		body = append(body, m.highlight(msg, line, m.pal.fg(m.pal.text)))
 	}
+	body = m.revisionMarks(msg, body, textW)
 	// The labels follow the text two cells on, and wrap tag by tag, one
 	// cell apart, so none is cut where the pane is narrow.
 	if tags := m.labels(msg); len(tags) > 0 {

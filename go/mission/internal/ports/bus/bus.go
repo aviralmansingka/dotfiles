@@ -26,7 +26,11 @@ var (
 	ErrUnknownMention = errors.New("unknown mention")
 	ErrReservedLabel  = errors.New("bus: reserved label")
 	ErrSchemaTooNew   = errors.New("bus: schema too new")
+	ErrForbidden      = errors.New("bus: forbidden")
+	ErrConflict       = errors.New("bus: revision conflict")
 )
+
+const AnyRevision int64 = -1
 
 type IdempotencyConflict struct{ OriginalID int64 }
 
@@ -62,6 +66,9 @@ type Message struct {
 	Mentions       []string          `json:"mentions,omitempty"`
 	IdempotencyKey string            `json:"idempotency_key,omitempty"`
 	CreatedAt      time.Time         `json:"created_at"`
+	Revision       int64             `json:"revision,omitempty"`
+	EditedAt       *time.Time        `json:"edited_at,omitempty"`
+	DeletedAt      *time.Time        `json:"deleted_at,omitempty"`
 }
 
 type PostInput struct {
@@ -149,6 +156,8 @@ type Store interface {
 	Wait(ctx context.Context, after int64) (int64, error)
 	Rev(ctx context.Context) (int64, error)
 	WaitRev(ctx context.Context, after int64) (int64, error)
+	Edit(ctx context.Context, actor string, id int64, text string, ifRevision int64) (Message, error)
+	Delete(ctx context.Context, actor string, id int64) (Message, error)
 	Close() error
 }
 

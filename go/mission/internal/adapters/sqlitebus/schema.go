@@ -117,6 +117,11 @@ CREATE TABLE changes (
 );
 INSERT INTO changes(message, kind, at) SELECT id, 'post', created_at FROM messages ORDER BY id;
 `,
+	`
+ALTER TABLE messages ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE messages ADD COLUMN edited_at TEXT;
+ALTER TABLE messages ADD COLUMN deleted_at TEXT;
+`,
 }
 
 const schemaVersionTable = `

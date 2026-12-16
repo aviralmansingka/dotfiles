@@ -18,6 +18,7 @@ type Fake struct {
 	messages []bus.Message
 	payloads map[int64]string
 	actors   []bus.Actor
+	rev      int64
 }
 
 func NewFake() *Fake { return &Fake{payloads: map[int64]string{}} }
@@ -36,6 +37,67 @@ func clone(m bus.Message) bus.Message {
 	m.Labels = maps.Clone(m.Labels)
 	m.Mentions = slices.Clone(m.Mentions)
 	return m
+}
+
+func (f *Fake) Rev(context.Context) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.rev, nil
+}
+
+func (f *Fake) own(actor string, id int64) (*bus.Message, error) {
+	if err := bus.ValidActor(actor); err != nil {
+		return nil, err
+	}
+	if _, ok := f.find(id); !ok {
+		return nil, fmt.Errorf("%w: message %d", bus.ErrNotFound, id)
+	}
+	m := &f.messages[id-1]
+	if m.Author != actor {
+		return nil, fmt.Errorf("%w: message %d is by %s, not %s", bus.ErrForbidden, id, m.Author, actor)
+	}
+	if m.DeletedAt != nil {
+		return nil, fmt.Errorf("%w: message %d is deleted", bus.ErrInvalid, id)
+	}
+	return m, nil
+}
+
+func (f *Fake) Edit(_ context.Context, actor string, id int64, text string, ifRevision int64) (bus.Message, error) {
+	if strings.TrimSpace(text) == "" {
+		return bus.Message{}, fmt.Errorf("%w: empty text", bus.ErrInvalid)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m, err := f.own(actor, id)
+	if err != nil {
+		return bus.Message{}, err
+	}
+	if ifRevision != bus.AnyRevision && ifRevision != m.Revision {
+		return bus.Message{}, fmt.Errorf("%w: message %d is at revision %d, not %d", bus.ErrConflict, id, m.Revision, ifRevision)
+	}
+	mentions, err := bus.ResolveMentions(actor, text, f.actors)
+	if err != nil {
+		return bus.Message{}, err
+	}
+	slices.Sort(mentions)
+	at := time.Now().UTC()
+	m.Text, m.Mentions, m.EditedAt = text, mentions, &at
+	m.Revision++
+	f.rev++
+	return clone(*m), nil
+}
+
+func (f *Fake) Delete(_ context.Context, actor string, id int64) (bus.Message, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m, err := f.own(actor, id)
+	if err != nil {
+		return bus.Message{}, err
+	}
+	at := time.Now().UTC()
+	m.Text, m.Mentions, m.DeletedAt = "", nil, &at
+	f.rev++
+	return clone(*m), nil
 }
 
 func (f *Fake) find(id int64) (bus.Message, bool) {
@@ -133,6 +195,7 @@ func (f *Fake) Post(_ context.Context, in bus.PostInput) (bus.PostResult, error)
 	}
 	f.messages = append(f.messages, m)
 	f.payloads[m.ID] = payload
+	f.rev++
 	return bus.PostResult{Message: clone(m)}, nil
 }
 
