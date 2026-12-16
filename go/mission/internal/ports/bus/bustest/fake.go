@@ -18,6 +18,7 @@ type Fake struct {
 	messages []bus.Message
 	payloads map[int64]string
 	actors   []bus.Actor
+	files    int64
 }
 
 func NewFake() *Fake { return &Fake{payloads: map[int64]string{}} }
@@ -35,6 +36,7 @@ func (f *Fake) Messages() []bus.Message {
 func clone(m bus.Message) bus.Message {
 	m.Labels = maps.Clone(m.Labels)
 	m.Mentions = slices.Clone(m.Mentions)
+	m.Attachments = slices.Clone(m.Attachments)
 	return m
 }
 
@@ -72,6 +74,10 @@ func (f *Fake) Post(_ context.Context, in bus.PostInput) (bus.PostResult, error)
 			return bus.PostResult{}, err
 		}
 	}
+	files, err := bus.PrepareAttachments(in.Attachments)
+	if err != nil {
+		return bus.PostResult{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	channel := in.Channel
@@ -91,7 +97,7 @@ func (f *Fake) Post(_ context.Context, in bus.PostInput) (bus.PostResult, error)
 	if channel == "" {
 		return bus.PostResult{}, fmt.Errorf("%w: a root message needs a channel", bus.ErrInvalid)
 	}
-	payload := fmt.Sprintf("%s\x00%d\x00%s", channel, in.Re, in.Text)
+	payload := bus.PayloadKey(channel, in.Re, in.Text, files)
 	if in.IdempotencyKey != "" {
 		for _, m := range f.messages {
 			if m.Author == in.Author && m.IdempotencyKey == in.IdempotencyKey {
@@ -130,6 +136,13 @@ func (f *Fake) Post(_ context.Context, in bus.PostInput) (bus.PostResult, error)
 		Labels: maps.Clone(in.Labels), Mentions: mentions, IdempotencyKey: in.IdempotencyKey, CreatedAt: at}
 	if len(m.Labels) == 0 {
 		m.Labels = nil
+	}
+	for i := range files {
+		f.files++
+		files[i].ID = f.files
+	}
+	if len(files) > 0 {
+		m.Attachments = files
 	}
 	f.messages = append(f.messages, m)
 	f.payloads[m.ID] = payload

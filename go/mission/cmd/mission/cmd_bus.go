@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,8 +21,11 @@ import (
 const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db, not the vault):
   mission whoami | actors
   mission channels [prefix] | channels create PATH [--private]
-  mission post CHANNEL|ID TEXT [--file F] [--label k=v]... [--evidence PATH]... [--idempotency-key K]
+  mission post CHANNEL|ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--evidence PATH]...
+      [--idempotency-key K]
   mission reply ID TEXT [same options as post]
+  mission attachment get ID|SHA256 [--output PATH]
+      Print an attachment and the path of its stored bytes, or copy them to PATH.
   mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
       [--text S] [--after ID] [--before ID] [--limit N] [--last N] [--mark]
       --last N reads the newest N matches; it excludes --after, --before, --limit.
@@ -45,6 +50,7 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
   stopping before any message of that channel the read did not show.
   Private channels are hidden from listings, not protected from reads or posts.
   --file supplies text (or appends it after TEXT); use a regular file up to 1 MiB.
+  --attach adds a file to the message (up to 10, 25 MiB each); --file does not.
   @profile mentions $USER/profile. Wrap literal @tokens in backticks.
   Mentions land in the inbox as mention; replies in a thread you posted in or
   follow as thread; posts in a channel you follow as channel (strongest wins).
@@ -57,7 +63,7 @@ type busResponse map[string]any
 
 func isBusCommand(verb string) bool {
 	switch verb {
-	case "whoami", "actors", "channels", "post", "reply", "read", "tail", "wait", "inbox", "tags":
+	case "whoami", "actors", "channels", "post", "reply", "read", "tail", "wait", "inbox", "tags", "attachment":
 		return true
 	}
 	return false
@@ -130,6 +136,9 @@ func cmdBus(a platform.Args, parseErr error) int {
 		}
 		return 0
 	}
+	if a.At(0) == "attachment" {
+		return emit(out, busCLIError(runAttachment(ctx, s, a, out)))
+	}
 	return emit(out, busCLIError(runBus(ctx, s, a, actor, base, out)))
 }
 
@@ -142,11 +151,12 @@ var busSubOptions = map[string][]string{
 	"inbox follow":    {},
 	"inbox unfollow":  {},
 	"inbox follows":   {},
+	"attachment get":  {"output"},
 }
 
 func busSubcommand(verb, sub string) string {
 	switch {
-	case verb == "channels" && sub == "create",
+	case verb == "channels" && sub == "create", verb == "attachment" && sub == "get",
 		verb == "inbox" && (sub == "mark" || sub == "follow" || sub == "unfollow" || sub == "follows"):
 		return verb + " " + sub
 	}
@@ -331,6 +341,13 @@ func cliPost(ctx context.Context, s bus.Store, a platform.Args, actor string) (b
 		text += string(body)
 	}
 	in := bus.PostInput{Author: actor, Text: text, IdempotencyKey: a.Get("idempotency-key")}
+	for _, path := range a.Flags["attach"] {
+		file, err := attachFile(path)
+		if err != nil {
+			return zero, err
+		}
+		in.Attachments = append(in.Attachments, file)
+	}
 	if a.At(0) == "reply" || decimal(target) {
 		id, err := positiveID(target, "message id")
 		if err != nil {
@@ -368,6 +385,39 @@ func cliPost(ctx context.Context, s bus.Store, a platform.Args, actor string) (b
 		return result, err
 	}
 	return s.Post(ctx, in)
+}
+
+func attachFile(path string) (bus.AttachmentInput, error) {
+	if st, err := os.Stat(path); err == nil && st.Size() > bus.MaxAttachmentSize {
+		return bus.AttachmentInput{}, fmt.Errorf("%w: %s is %d bytes; the limit is %d", bus.ErrTooLarge, path, st.Size(), bus.MaxAttachmentSize)
+	}
+	data, err := platform.BoundedFile(path, bus.MaxAttachmentSize)
+	if err != nil {
+		return bus.AttachmentInput{}, mission.Problem("usage", "--attach %s: %v", path, err)
+	}
+	return bus.AttachmentInput{Name: filepath.Base(path), Data: data}, nil
+}
+
+func runAttachment(ctx context.Context, s *sqlitebus.Store, a platform.Args, out busResponse) error {
+	if a.At(1) != "get" || len(a.Pos) != 3 {
+		return mission.Problem("usage", "attachment get ID|SHA256 [--output PATH]")
+	}
+	att, path, err := s.Attachment(ctx, a.At(2))
+	if err != nil {
+		return err
+	}
+	if dst := a.Get("output"); dst != "" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(dst, data, 0o644); err != nil {
+			return err
+		}
+		path = dst
+	}
+	out["attachment"], out["path"] = att, path
+	return nil
 }
 
 func cliReadFilter(a platform.Args) (bus.ReadFilter, error) {
@@ -493,6 +543,8 @@ func busCLIError(err error) error {
 		return mission.Problem("not_found", "%s", err)
 	case errors.Is(err, bus.ErrInvalid):
 		return mission.Problem("usage", "%s", err)
+	case errors.Is(err, bus.ErrTooLarge):
+		return mission.Problem("too_large", "%s", err)
 	case errors.Is(err, bus.ErrReservedLabel):
 		return mission.Problem("reserved_label", "%s", err)
 	default:
