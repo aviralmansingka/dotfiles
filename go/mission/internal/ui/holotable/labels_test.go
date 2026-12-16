@@ -84,3 +84,15 @@ func TestCardsHideLabelsTheirHeadShows(t *testing.T) {
 		t.Fatalf("plain message tags = %q", tags)
 	}
 }
+
+func TestSyncedStateLabelsStayCompact(t *testing.T) {
+	m := open(t, tempStore(t), "ana", 80, 24)
+	pr := map[string]string{"state": "open", "head": "abc1234def5678", "ci.build": "failure", "review": "changes_requested"}
+	tags := m.labels(bus.Message{Labels: pr})
+	if got := ansi.Strip(strings.Join(tags, " ")); got != "▐ci.build=failure▌ ▐head=abc1234▌ ▐review=changes_requested▌ ▐state=open▌" {
+		t.Fatalf("PR tags = %q", got)
+	}
+	if tags[0] == m.tag(m.pal.solid, m.pal.chipText, false, "ci.build=failure") || tags[0] != m.tag(m.pal.solid, m.pal.alert, false, "ci.build=failure") {
+		t.Fatal("a failing check is not drawn as an alert")
+	}
+}
