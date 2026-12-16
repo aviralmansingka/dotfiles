@@ -256,6 +256,10 @@ Getting around (S05):
   clipboard with OSC 52.
 - The last view and channel are saved per actor in `holotable.json`, and the next start
   opens there.
+- Messages render as Markdown: bold, italic, inline code, fenced code (kept verbatim,
+  long lines cut with …), lists, quotes, headings, links and rules. A message longer
+  than six rows shows its first six and `▸ N more lines` until selected. `e` pins the
+  selected message expanded or collapsed.
 
 New mentions of the acting actor emit BEL and an OSC 9 desktop notification. Old
 mentions at startup and self-mentions do not notify. Both signals default to on.
