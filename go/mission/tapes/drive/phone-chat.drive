@@ -25,29 +25,32 @@ click 6 14
 wait /☰.*# demo.*Demo channel kickoff/
 expect-not /Channels/
 
-# Back to #general the same way; enter opens the selected thread full width.
+# Back to #general the same way; a tap selects the review thread and a
+# second tap opens it as a sheet over the channel, a dimmed strip at its left.
 click 3 2
 wait /▾ Channels/
 click 6 11
 wait /☰.*# general.*Review thread for S01/
 expect-not /Channels/
-key Enter
-wait /‹ back Thread.*Second reply: @aviral can you check\?/
+click 10 12
+click 10 12
+wait /‹ #general · 2 replies.*Review thread for S01.*Second reply: @aviral can you.*Reply…/
 expect-not /Welcome to the bridge/
+sleep 0.5
 capture phone-thread
 
 # i writes in the thread's Reply composer; enter sends.
 key i
 type Replied from the phone.
 key Enter
-wait /Second reply.*AVI aviral +[0-9:]+.{1,12}Replied from the phone\..*Reply…/
+wait /Second reply.*AVI aviral +[0-9:]+.{1,24}Replied from the phone\..*Reply…/
 key Escape
 capture phone-reply
 
-# A tap on ‹ back returns to the conversation.
-click 3 6
+# A tap on the dimmed strip slides the sheet out, back to the conversation.
+click 2 15
 wait /Welcome to the bridge/
-expect-not /‹ back/
+expect-not /‹ #general/
 
 # A post from a side process shows live.
 run (sleep 1; mission post general "@aviral live ping from a side process" --as commander) &

@@ -96,13 +96,10 @@ func (m *Model) settled() (side, main, thread int) {
 func (m *Model) split(open float64) (side, main, thread int) {
 	w := m.width
 	if m.sheet() {
-		switch open {
-		case 0:
+		if open == 0 {
 			return 0, w, 0
-		case 1:
-			return 0, 0, w
 		}
-		return 0, w, w
+		return 0, w, w - m.stripW()
 	}
 	b := m.bp()
 	side = m.sideW()
@@ -121,10 +118,15 @@ func (m *Model) split(open float64) (side, main, thread int) {
 }
 
 func (m *Model) threadEdge() int {
-	if _, mainW, _ := m.columns(); mainW == 0 || m.sheet() {
+	if _, mainW, _ := m.columns(); mainW == 0 {
 		return 0
 	}
 	return 1
 }
 
-const backLabel = "‹ back"
+func (m *Model) stripW() int { return max(3, m.width/10) }
+
+func (m *Model) covered() bool {
+	_, mainW, _ := m.settled()
+	return m.threadOpen && (mainW == 0 || m.sheet())
+}

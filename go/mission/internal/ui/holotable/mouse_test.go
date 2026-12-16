@@ -63,7 +63,7 @@ func TestWideLayoutKeepsTheSidebar(t *testing.T) {
 		t.Fatalf("the wide frame lost its sidebar or shows ☰:\n%s", frame)
 	}
 	press(m, "enter")
-	if frame := strings.Join(plain(m), "\n"); !strings.Contains(frame, "q close") || strings.Contains(frame, backLabel) {
+	if frame := strings.Join(plain(m), "\n"); !strings.Contains(frame, "q close") || strings.Contains(frame, "‹") {
 		t.Fatalf("the wide thread pane changed its title:\n%s", frame)
 	}
 }
@@ -110,23 +110,30 @@ func TestNarrowChannelDrawer(t *testing.T) {
 	}
 }
 
-// A narrow thread replaces the main pane with a back bar; q, esc and a tap
-// on the bar go back to the channel.
-func TestNarrowThreadReplacesTheMainPane(t *testing.T) {
+// A phone thread is a sheet over the channel, a dimmed strip of which shows
+// at its left; q, esc, a tap on ‹ or on the strip close it.
+func TestPhoneThreadSheet(t *testing.T) {
 	m := seeded(t, 50, 30)
-	for _, back := range []string{"q", "esc", "tap"} {
+	for _, back := range []string{"q", "esc", "tap ‹", "tap strip"} {
 		press(m, "enter")
-		frame := strings.Join(assertFrame(t, m, 50, 30), "\n")
-		if _, mainW, threadW := m.columns(); mainW != 0 || threadW != 50 || !m.threadOpen || !strings.Contains(frame, backLabel+" Thread") {
-			t.Fatalf("the thread is not full width with a back bar:\n%s", frame)
+		rows := assertFrame(t, m, 50, 30)
+		strip := m.stripW()
+		if _, mainW, threadW := m.columns(); mainW != 50 || threadW != 50-strip || !m.threadOpen || m.focus != PaneThread {
+			t.Fatalf("columns %d/%d, open %v", mainW, threadW, m.threadOpen)
 		}
-		if back == "tap" {
-			clickOn(t, m, backLabel)
-		} else {
+		if !strings.HasPrefix(string([]rune(rows[0])[strip:]), "│ ‹ #general · ") {
+			t.Fatalf("no sheet header: %q", rows[0])
+		}
+		switch back {
+		case "tap ‹":
+			clickOn(t, m, "‹")
+		case "tap strip":
+			clickAt(m, 1, 15)
+		default:
 			press(m, back)
 		}
 		if m.threadOpen || m.focus != PaneMain || m.view.path != "general" {
-			t.Fatalf("%s did not go back to the channel", back)
+			t.Fatalf("%s did not close the sheet", back)
 		}
 	}
 }

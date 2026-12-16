@@ -61,7 +61,8 @@ type zone int
 const (
 	zoneNone   zone = iota
 	zoneBurger      // the narrow header's ☰
-	zoneBack        // the title row of a narrow thread or card
+	zoneBack        // the sheet's ‹ header row
+	zoneStrip       // the dimmed channel beside the open sheet
 	zoneScrim       // narrow: the main pane beside the open drawer
 	zoneSide
 	zoneMain
@@ -85,7 +86,7 @@ func (m *Model) hitAt(x, y int) hit {
 	if !m.watching() || x < 0 || y < 0 || x >= m.width || y >= m.height {
 		return none
 	}
-	sideW, mainW, threadW := m.columns()
+	sideW, _, threadW := m.columns()
 	headH := m.headH()
 	if dw := m.drawerShown(); dw > 0 {
 		if x >= dw && y == 1 && x < 1+lg.Width(m.burger()) {
@@ -96,6 +97,9 @@ func (m *Model) hitAt(x, y int) hit {
 		}
 		return m.sideHit(x+m.sidePaneW()-dw, y, m.sidePaneW())
 	}
+	if x0 := m.mainDrawn(); m.sheet() && threadW > 0 && (x >= x0 || m.threadOpen) {
+		return m.sheetHit(x-x0, y)
+	}
 	switch {
 	case x < sideW:
 		return m.sideHit(x, y, sideW)
@@ -105,9 +109,6 @@ func (m *Model) hitAt(x, y int) hit {
 		}
 		if x-sideW < 1+lg.Width(m.burger()) {
 			return hit{zone: zoneBurger, row: -1}
-		}
-		if mainW == 0 && m.view.kind == entryTasks {
-			return hit{zone: zoneBack, row: -1} // the card's title is the header's
 		}
 		return none
 	case x < sideW+m.mainDrawn():
@@ -132,9 +133,6 @@ func (m *Model) hitAt(x, y int) hit {
 		top, rows := headH+1, m.listRows()
 		switch {
 		case y < top:
-			if m.sheet() {
-				return hit{zone: zoneBack, row: -1}
-			}
 			return hit{zone: zoneThread, row: -1}
 		case y < top+rows:
 			return hit{zone: zoneThread, row: rowAt(m.threadStarts, m.threadVP.YOffset()+y-top, len(m.threadText))}
@@ -142,6 +140,27 @@ func (m *Model) hitAt(x, y int) hit {
 		return hit{zone: zoneThreadDock, row: -1}
 	}
 	return none
+}
+
+func (m *Model) sheetHit(x, y int) hit {
+	switch {
+	case x < 0:
+		return hit{zone: zoneStrip, row: -1}
+	case y == 0:
+		return hit{zone: zoneBack, row: -1}
+	case m.view.kind == entryTasks || x < m.threadEdge():
+		return hit{zone: zoneThread, row: -1}
+	}
+	top := 1 + len(m.threadPin)
+	switch {
+	case y < top && len(m.thread) > 0:
+		return hit{zone: zoneThread, row: 0}
+	case y < top:
+		return hit{zone: zoneThread, row: -1}
+	case y < top+m.listRows():
+		return hit{zone: zoneThread, row: rowAt(m.threadStarts, m.threadVP.YOffset()+y-top, len(m.threadText))}
+	}
+	return hit{zone: zoneThreadDock, row: -1}
 }
 
 // sideHit is the sidebar row at (x, y) of a sidebar w columns wide.
@@ -235,7 +254,10 @@ func (m *Model) click(h hit) tea.Cmd {
 		m.toggleDrawer()
 	case zoneScrim:
 		m.focus = PaneMain
-	case zoneBack:
+	case zoneBack, zoneStrip:
+		if !m.threadOpen {
+			return nil
+		}
 		m.navFrom, m.navigating = m.here(), true
 		return m.toggleThread()
 	case zoneSide:
