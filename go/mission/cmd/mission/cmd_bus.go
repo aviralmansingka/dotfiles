@@ -459,10 +459,7 @@ func cliPost(ctx context.Context, s bus.Store, a platform.Args, actor string) (b
 	if len(a.Flags["evidence"]) > 0 || labels["kind"] == "verdict" || hasVerdict {
 		return cliMissionPost(ctx, s, a, in)
 	}
-	if result, handled, err := cliDecisionReply(ctx, s, a, in); handled || err != nil {
-		return result, err
-	}
-	return s.Post(ctx, in)
+	return decisionBus{Store: s, Args: a}.Post(ctx, in)
 }
 
 func attachFile(path string) (bus.AttachmentInput, error) {
