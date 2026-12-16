@@ -33,6 +33,11 @@ XDG_STATE_HOME; USER=aviral; MISSION_ACTOR empty; TERM=xterm-256color;
 COLORTERM=truecolor. MISSION_BIN is the binary, else go/mission is built.
 OUTDIR defaults to go/mission/tapes/out/drive/SCRIPT. The tmux server is
 private to the run; on exit it, the app and background runs are killed.
+
+With HOLO_DRIVE_LATENCY=1, each key, type, click and wheel waits up to 1s for
+the screen to change and appends "LINE CMD US POLL_US" to OUTDIR/latency.tsv:
+US is microseconds from send to a changed capture (- if none), POLL_US the
+mean capture interval, which bounds the resolution.
 EOF
 }
 
@@ -43,6 +48,7 @@ out=
 script=$1
 out=${out:-$repo_root/go/mission/tapes/out/drive/$(basename "$script" .drive)}
 mkdir -p "$out"
+rm -f "$out/latency.tsv"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/holo-drive.XXXXXX")
 bg_pids=() app_pid=
@@ -109,7 +115,20 @@ mouse() {
 	[[ $2 =~ ^[0-9]+$ && $3 =~ ^[0-9]+$ && -z $4 ]] || fail "expected X Y"
 	local seq=$'\e'"[<$1;$2;$3M"
 	[[ $1 == 0 ]] && seq+=$'\e'"[<$1;$2;$3m"
-	t send-keys -t holo -H $(printf '%s' "$seq" | od -An -tx1) || fail "send-keys failed"
+	send -H $(printf '%s' "$seq" | od -An -tx1)
+}
+# send ARGS: tmux send-keys to the app; with HOLO_DRIVE_LATENCY=1 also time the frame.
+send() {
+	[[ ${HOLO_DRIVE_LATENCY:-} == 1 ]] || { t send-keys -t holo "$@" || fail "send-keys failed"; return; }
+	local before now start polls=0 us=-
+	before=$(t capture-pane -p -t holo)
+	start=${EPOCHREALTIME/./}
+	t send-keys -t holo "$@" || fail "send-keys failed"
+	while now=${EPOCHREALTIME/./}; ((now - start < 1000000)); do
+		polls=$((polls + 1))
+		[[ $(t capture-pane -p -t holo) != "$before" ]] && { us=$((${EPOCHREALTIME/./} - start)); break; }
+	done
+	printf '%s\t%s\t%s\t%s\n' "$lineno" "$cmd" "$us" $(((${EPOCHREALTIME/./} - start) / (polls > 0 ? polls : 1))) >>"$out/latency.tsv"
 }
 
 while IFS= read -r line || [[ -n $line ]]; do
@@ -137,10 +156,10 @@ while IFS= read -r line || [[ -n $line ]]; do
 	key)
 		need_started
 		eval "keys=($rest)" || fail "bad keys"
-		t send-keys -t holo "${keys[@]}" || fail "send-keys failed" ;;
+		send "${keys[@]}" ;;
 	type)
 		need_started
-		t send-keys -t holo -l -- "$rest" || fail "send-keys failed" ;;
+		send -l -- "$rest" ;;
 	click)
 		need_started
 		read -r x y extra <<<"$rest"
