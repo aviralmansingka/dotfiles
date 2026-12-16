@@ -1,11 +1,13 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { setTimeout as sleep } from "node:timers/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, renameSync, existsSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const exec = promisify(execFile);
+const BUS_WAIT = "25s";
 const hash = text => createHash("sha256").update(text).digest("hex");
 export const slug = title => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64).replace(/-$/, "");
 const active = a => a && ["running", "reported"].includes(a.status);
@@ -248,12 +250,12 @@ export class MissionBridge {
     writeFileSync(file, "---\n" + JSON.stringify(definition) + "\n---\n" + body, { mode: 0o600 });
     return file;
   }
-  async call(args, { bus = false } = {}) {
+  async call(args, { bus = false, signal } = {}) {
     const env = { ...this.env };
     for (const key of Object.keys(env)) if (key.startsWith("MISSION_") && !["MISSION_ACTOR", "MISSION_BUS", "MISSION_SORTIE"].includes(key)) delete env[key];
     if (!env.MISSION_ACTOR && this.hint && !this.hint.wrapped) env.MISSION_ACTOR = this.attachedActor(this.hint.handle);
     let stdout;
-    try { stdout = await this.run(this.binary, ["--json", ...(bus ? [] : ["--vault", this.vault]), ...args], { env }); }
+    try { stdout = await this.run(this.binary, ["--json", ...(bus ? [] : ["--vault", this.vault]), ...args], { env, signal }); }
     catch (e) { stdout = e.stdout; if (!stdout) throw new Error("Mission CLI unavailable: " + e.message); }
     let r;
     try { r = JSON.parse(stdout); } catch { throw new Error("Mission CLI returned invalid JSON"); }
@@ -263,12 +265,33 @@ export class MissionBridge {
   }
   resetBus() {
     if (this.busSession) this.busSession.active = false;
-    this.busSession = this.env.MISSION_ACTOR ? { active: true, pending: new Map(), delivered: new Map(), after: 0 } : null;
+    this.busSession = this.env.MISSION_ACTOR ? { active: true, pending: new Map(), delivered: new Map(), after: 0, tagCursor: 0 } : null;
   }
-  busCall(args) {
+  busCall(args, signal) {
     const actor = this.env.MISSION_ACTOR || (this.hint && !this.hint.wrapped && this.attachedActor(this.hint.handle)) || this.env.PI_SUBAGENT_NAME;
     if (!actor) throw new Error("Set MISSION_ACTOR before sending a Holotable message.");
-    return this.call([...args, "--as", actor], { bus: true });
+    return this.call([...args, "--as", actor], { bus: true, signal });
+  }
+  // While the session is idle, hold `mission tags --wait` past the newest tag
+  // seen, so a new tag wakes the session at once. Every wake or timeout runs
+  // the same pollBus as turn_end, which also retries failed sends and marks.
+  async watchBus(pi, ctx, signal) {
+    const session = this.busSession;
+    let backoff = 0;
+    while (session?.active && !signal.aborted) {
+      try {
+        const r = await this.busCall(["tags", "--unread", "--wait", BUS_WAIT, "--after", String(session.tagCursor)], signal);
+        for (const entry of r.entries) session.tagCursor = Math.max(session.tagCursor, entry.message.id);
+        if (signal.aborted) return;
+        await this.pollBus(pi, ctx);
+        backoff = 0;
+      } catch (e) {
+        if (signal.aborted || !session.active) return;
+        if (!backoff) { this.error = e.message; ctx.ui.notify("Mission tracking: " + e.message, "warning"); }
+        backoff = Math.min(2 * backoff || 1000, 30_000);
+        await sleep(backoff, undefined, { signal }).catch(() => {});
+      }
+    }
   }
   async markBus(session, request) {
     if (!session.active || !request.tagged || request.marked) return;
