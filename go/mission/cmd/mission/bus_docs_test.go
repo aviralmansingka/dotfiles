@@ -410,7 +410,7 @@ func TestBusDocsMatchCLI(t *testing.T) {
 		skillPath + " § Comms":            markdownSection(t, readRepoFile(t, skillPath), "## Comms"),
 	}
 	forms := []string{"whoami", "actors", "channels", "channels create", "post", "reply", "read", "tail",
-		"wait", "inbox", "inbox mark", "inbox mark --through", "inbox follow", "inbox unfollow", "inbox follows"}
+		"wait", "inbox", "inbox mark", "inbox mark --through", "inbox follow", "inbox unfollow", "inbox follows", "attachment get"}
 	for name, text := range docs {
 		usages := docUsages(text)
 		if len(usages) < 5 {
