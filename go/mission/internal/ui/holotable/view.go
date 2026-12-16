@@ -1405,7 +1405,7 @@ func (m *Model) overlay(frame, box string) string {
 	y := max(0, (len(rows)-len(boxRows))/2)
 	for i, b := range boxRows {
 		if r := y + i; r < len(rows) {
-			rows[r] = ansi.Truncate(rows[r], x, "") + "\x1b[m" + b + "\x1b[m" + ansi.TruncateLeft(rows[r], x+bw, "")
+			rows[r] = cut(rows[r], 0, x) + "\x1b[m" + b + "\x1b[m" + cut(rows[r], x+bw, m.width)
 		}
 	}
 	return strings.Join(rows, "\n")
