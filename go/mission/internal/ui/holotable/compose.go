@@ -157,6 +157,7 @@ func (m *Model) tidy(name string) {
 // syncDrafts puts each composer on the draft of where it is now: the open
 // channel's and the open thread's. The draft it showed keeps its text.
 func (m *Model) syncDrafts() {
+	m.keepEdit()
 	m.swapDraft(&m.composer, &m.mainKey, m.mainDraftKey())
 	m.swapDraft(&m.reply, &m.threadKey, m.threadDraftKey())
 }
@@ -233,6 +234,7 @@ func (m *Model) startWriting(thread bool) tea.Cmd {
 // stopWriting leaves the composer. The draft stays; a quote is dropped,
 // since esc is how R is taken back.
 func (m *Model) stopWriting() {
+	m.cancelEdit()
 	if m.replying {
 		if d := m.drafts[m.threadKey]; d != nil {
 			d.replyTo = 0
@@ -311,7 +313,7 @@ func (m *Model) writeKey(msg tea.KeyPressMsg) tea.Cmd {
 	var cmd tea.Cmd
 	*ta, cmd = ta.Update(msg)
 	m.complete()
-	return cmd
+	return tea.Batch(cmd, m.sendTyping())
 }
 
 // send posts the draft with the cursor, or runs its slash command. The
@@ -320,6 +322,9 @@ func (m *Model) writeKey(msg tea.KeyPressMsg) tea.Cmd {
 // the error under it. The composer clears only once the post is stored,
 // and the post shows when the live follow reads it, as any other does.
 func (m *Model) send() tea.Cmd {
+	if m.editing != nil {
+		return m.saveEdit()
+	}
 	ta, name := m.writing()
 	d := m.draft(name)
 	if d == nil {
@@ -785,6 +790,12 @@ func (m *Model) dock(w int, thread bool) []string {
 	var lines []string
 	if m.barShown(thread) {
 		lines = append(lines, m.actionBar(w)...)
+	}
+	lines = append(lines, m.typingRow(thread, w)...)
+	if e := m.editing; e != nil && e.thread == thread {
+		mu := m.pal.fg(m.pal.muted)
+		lines = append(lines, fit("  "+mu.Render(fmt.Sprintf("✎ editing message %d · enter saves · esc cancels", e.id)), w))
+		d = nil
 	}
 	if d != nil && d.replyTo != 0 {
 		lines = append(lines, m.quoteRow(d.replyTo, w))

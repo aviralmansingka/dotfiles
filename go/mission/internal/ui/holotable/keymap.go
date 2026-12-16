@@ -69,6 +69,9 @@ const (
 	actOpenFile
 	actYankFile
 	actPin
+	actEdit
+	actDelete
+	actReact
 	actWriteHelp // a help row for a composer key; it resolves from no key
 )
 
@@ -133,6 +136,9 @@ var Keymap = []Binding{
 	bind("Views", actYankFile, "ya", "yank its attachment's stored path (1–9 picks)", "y a"),
 	bind("Views", actOpenFile, "gf", "open its attachment (1–9 picks); a click on 📎 too", "g f"),
 	bind("Views", actPin, "e", "expand or collapse a long message, and pin it so", "e"),
+	bind("Messages", actReact, "+", "react: 1–6, or ←/→ and enter; click a pill too", "+"),
+	bind("Messages", actEdit, "E", "edit your message; enter saves, esc cancels", "E"),
+	bind("Messages", actDelete, "D", "delete your message, after y to confirm", "D"),
 	bind("Inbox and follows", actMarkRead, "m", "mark selected inbox entry read", "m"),
 	bind("Inbox and follows", actMarkThrough, "M", "mark all entries through selected id read", "M"),
 	bind("Inbox and follows", actMarkUnread, "u", "mark selected inbox entry unread (outside tasks)"),
