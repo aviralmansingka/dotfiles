@@ -1032,7 +1032,7 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 			l.tail = append(l.tail, m.roundPill(plural(it.unseen, "unread message", "unread messages")))
 		}
 		heads = append(heads, len(lines))
-		lines = append(lines, m.message(it.msg, w, l)...)
+		lines = append(lines, m.cachedMessage(it.msg, w, l)...)
 		if i == m.mainCur {
 			start, end = span, len(lines)
 		}
@@ -1088,7 +1088,7 @@ func (m *Model) threadLines(w int) ([]string, []int, int, int) {
 			l.quote = m.quote(msg.ReplyTo, byID, max(1, w-gutter(w)-1))
 		}
 		heads = append(heads, len(lines))
-		lines = append(lines, m.message(msg, w, l)...)
+		lines = append(lines, m.cachedMessage(msg, w, l)...)
 		if i == m.threadCur {
 			start, end = span, len(lines)
 		}

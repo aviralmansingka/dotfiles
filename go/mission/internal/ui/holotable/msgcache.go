@@ -1,0 +1,33 @@
+package holotable
+
+import (
+	"strings"
+
+	"mission.local/prototype/internal/ports/bus"
+)
+
+type renderKey struct {
+	id                         int64
+	w                          int
+	dark                       bool
+	grouped, selected, focused bool
+	quote, summary, tail       string
+}
+
+const renderedMost = 4096
+
+func (m *Model) cachedMessage(msg bus.Message, w int, l look) []string {
+	if msg.ID == 0 {
+		return m.message(msg, w, l)
+	}
+	k := renderKey{msg.ID, w, m.dark, l.grouped, l.selected, l.focused, l.quote, l.summary, strings.Join(l.tail, "\x00")}
+	if lines, ok := m.rendered[k]; ok {
+		return lines
+	}
+	if m.rendered == nil || len(m.rendered) >= renderedMost {
+		m.rendered = map[renderKey][]string{}
+	}
+	lines := m.message(msg, w, l)
+	m.rendered[k] = lines
+	return lines
+}
