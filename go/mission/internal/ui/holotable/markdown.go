@@ -136,27 +136,33 @@ func joinWords(line []word) string {
 var mdParser = goldmark.New().Parser()
 
 // body renders msg's text as markdown in w columns: one styled line per
-// row, none wider than w. Should the renderer ever fail, the text is drawn
-// plain, so no message is lost to its markup.
-func (m *Model) body(msg bus.Message, w int) (lines []string) {
+// row, none wider than w. open draws data blocks in full. card is whether
+// any of it is a card, which bounds itself. Should the renderer ever fail,
+// the text is drawn plain, so no message is lost to its markup.
+func (m *Model) body(msg bus.Message, w int, open bool) (lines []string, card bool) {
 	defer func() {
 		if recover() != nil {
-			lines = nil
+			lines, card = nil, false
 			for _, line := range wrapWords(msg.Text, w, m.mentionCaps(msg)) {
 				lines = append(lines, m.highlight(msg, line, m.inkStyle(0)))
 			}
 		}
 	}()
-	src := []byte(msg.Text)
-	r := mdRender{m: m, msg: msg, src: src, more: m.mentionCaps(msg)}
-	lines = r.blocks(mdParser.Parse(text.NewReader(src)), w)
+	lines = m.eventCard(msg, w, open)
+	card = lines != nil
+	if msg.Labels["kind"] != "event" {
+		src := []byte(msg.Text)
+		r := mdRender{m: m, msg: msg, src: src, more: m.mentionCaps(msg), open: open}
+		lines = append(lines, r.blocks(mdParser.Parse(text.NewReader(src)), w)...)
+		card = card || r.carded
+	}
 	if len(lines) == 0 {
 		lines = []string{""}
 	}
 	for i, line := range lines { // a bar or a marker in a pane narrower than it
 		lines[i] = ansi.Truncate(line, w, "")
 	}
-	return lines
+	return lines, card
 }
 
 // inkStyle is the palette style of an ink.
@@ -181,6 +187,9 @@ type mdRender struct {
 	msg  bus.Message
 	src  []byte
 	more func(string) int
+	open bool
+	// carded is set once a data block is drawn as a card.
+	carded bool
 }
 
 // blocks renders parent's child blocks in w columns, a blank row wherever
@@ -206,7 +215,12 @@ func (r *mdRender) block(n ast.Node, w int) []string {
 		return r.para(n, w, inkBold)
 	case *ast.ThematicBreak:
 		return []string{r.m.pal.fg(r.m.pal.line).Render(strings.Repeat("─", w))}
-	case *ast.FencedCodeBlock, *ast.CodeBlock:
+	case *ast.FencedCodeBlock:
+		if out, ok := r.data(n, w); ok {
+			return out
+		}
+		return r.code(n, w)
+	case *ast.CodeBlock:
 		return r.code(n, w)
 	case *ast.HTMLBlock:
 		var out []string
@@ -274,12 +288,19 @@ func (r *mdRender) list(n *ast.List, w int) []string {
 // code renders a code block verbatim, its whitespace kept: muted, behind a
 // faint bar, each line truncated with … rather than wrapped.
 func (r *mdRender) code(n ast.Node, w int) []string {
+	var lines []string
+	for i := range n.Lines().Len() {
+		seg := n.Lines().At(i)
+		lines = append(lines, strings.TrimRight(string(seg.Value(r.src)), "\r\n"))
+	}
+	return r.codeLines(lines, w)
+}
+
+func (r *mdRender) codeLines(lines []string, w int) []string {
 	bar := r.m.pal.fg(r.m.pal.faint).Render("│ ")
 	st := r.m.pal.fg(r.m.pal.grey2)
 	var out []string
-	for i := range n.Lines().Len() {
-		seg := n.Lines().At(i)
-		line := strings.TrimRight(string(seg.Value(r.src)), "\r\n")
+	for _, line := range lines {
 		line = strings.ReplaceAll(line, "\t", "    ")
 		out = append(out, bar+st.Render(ansi.Truncate(line, max(1, w-2), "…")))
 	}
@@ -435,23 +456,29 @@ func (p *para) br() {
 	p.lines, p.words = append(p.lines, p.words), nil
 }
 
-// collapse folds a body longer than collapseRows: unless the message is
-// expanded it keeps the first collapseRows rows and ends in a muted
-// "▸ N more lines" row; expanded, it ends in "▾ collapse". The labels then
-// follow that row. A message is expanded while it is selected, unless e
-// pinned it either way. Between the two the rows unfold over a few frames,
-// labelled for where they are going.
-func (m *Model) collapse(msg bus.Message, body []string, l look) []string {
-	if len(body) <= collapseRows {
+// collapse renders msg's body and folds it when longer than collapseRows,
+// or by a card, which caps itself, cardRows+1 more: unless the message is
+// expanded it keeps that many rows and ends in a muted "▸ N more lines"
+// row; expanded, it ends in "▾ collapse". The labels then follow that row.
+// A message is expanded while it is selected, unless e pinned it either way.
+// Between the two the rows unfold over a few frames, labelled for where they
+// are going.
+func (m *Model) collapse(msg bus.Message, w int, l look) []string {
+	open := m.expanded(msg.ID, l.selected)
+	body, card := m.body(msg, w, open)
+	limit := collapseRows
+	if card {
+		limit = collapseRows + cardRows + 1
+	}
+	if len(body) <= limit {
 		return body
 	}
-	mu := m.pal.fg(m.pal.muted)
-	open := m.expanded(msg.ID, l.selected)
-	n := collapseRows + eased(m.motion.fold(foldKey{msg.ID, l.inThread}, open), len(body)-collapseRows)
+	row := func(s string) string { return m.pal.fg(m.pal.muted).Render(ansi.Truncate(s, w, "")) }
+	n := limit + eased(m.motion.fold(foldKey{msg.ID, l.inThread}, open), len(body)-limit)
 	if open {
-		return append(body[:n:n], mu.Render("▾ collapse"))
+		return append(body[:n:n], row("▾ collapse"))
 	}
-	return append(body[:n:n], mu.Render(fmt.Sprintf("▸ %d more lines", len(body)-collapseRows)))
+	return append(body[:n:n], row(fmt.Sprintf("▸ %d more lines", len(body)-limit)))
 }
 
 // expanded is whether a long message shows in full: its pin, else whether
