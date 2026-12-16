@@ -130,6 +130,25 @@ type FollowTarget struct {
 	Thread  int64  `json:"thread,omitempty"`
 }
 
+const (
+	SlackOriginSlack = "slack"
+	SlackOriginBus   = "bus"
+)
+
+type SlackLink struct {
+	Message int64  `json:"message"`
+	Channel string `json:"channel"`
+	TS      string `json:"ts"`
+	Origin  string `json:"origin"`
+}
+
+func ValidSlackLink(l SlackLink) error {
+	if l.Message <= 0 || l.Channel == "" || l.TS == "" || (l.Origin != SlackOriginSlack && l.Origin != SlackOriginBus) {
+		return fmt.Errorf("%w: slack link %+v", ErrInvalid, l)
+	}
+	return nil
+}
+
 type Store interface {
 	Post(ctx context.Context, in PostInput) (PostResult, error)
 	Read(ctx context.Context, f ReadFilter) ([]Message, error)
@@ -147,6 +166,9 @@ type Store interface {
 	ReadPositions(ctx context.Context, actor string) ([]ReadPosition, error)
 	Head(ctx context.Context) (int64, error)
 	Wait(ctx context.Context, after int64) (int64, error)
+	LinkSlack(ctx context.Context, l SlackLink) error
+	SlackLinkByTS(ctx context.Context, channel, ts string) (SlackLink, error)
+	SlackLinkByMessage(ctx context.Context, id int64) (SlackLink, error)
 	Close() error
 }
 

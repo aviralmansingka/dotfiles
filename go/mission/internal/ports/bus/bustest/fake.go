@@ -18,6 +18,7 @@ type Fake struct {
 	messages []bus.Message
 	payloads map[int64]string
 	actors   []bus.Actor
+	links    []bus.SlackLink
 }
 
 func NewFake() *Fake { return &Fake{payloads: map[int64]string{}} }
@@ -206,4 +207,42 @@ func (f *Fake) Actors(context.Context) ([]bus.Actor, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.actors), nil
+}
+
+func (f *Fake) LinkSlack(_ context.Context, l bus.SlackLink) error {
+	if err := bus.ValidSlackLink(l); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.find(l.Message); !ok {
+		return fmt.Errorf("%w: message %d", bus.ErrNotFound, l.Message)
+	}
+	for _, old := range f.links {
+		if old == l {
+			return nil
+		}
+		if old.Message == l.Message || old.Channel == l.Channel && old.TS == l.TS {
+			return fmt.Errorf("%w: slack link %+v conflicts with %+v", bus.ErrInvalid, l, old)
+		}
+	}
+	f.links = append(f.links, l)
+	return nil
+}
+
+func (f *Fake) SlackLinkByTS(_ context.Context, channel, ts string) (bus.SlackLink, error) {
+	return f.link(func(l bus.SlackLink) bool { return l.Channel == channel && l.TS == ts })
+}
+
+func (f *Fake) SlackLinkByMessage(_ context.Context, id int64) (bus.SlackLink, error) {
+	return f.link(func(l bus.SlackLink) bool { return l.Message == id })
+}
+
+func (f *Fake) link(match func(bus.SlackLink) bool) (bus.SlackLink, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if i := slices.IndexFunc(f.links, match); i >= 0 {
+		return f.links[i], nil
+	}
+	return bus.SlackLink{}, fmt.Errorf("%w: slack link", bus.ErrNotFound)
 }

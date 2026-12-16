@@ -34,6 +34,7 @@ func Run(t *testing.T, f Factory) {
 		{"Validation", validation},
 		{"Wait", wait},
 		{"ConcurrentWriters", concurrentWriters},
+		{"SlackLinks", slackLinks},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, f) })
@@ -268,6 +269,9 @@ func mentionResolution(t *testing.T, f Factory) {
 				t.Fatalf("unknown mentions: %v; missing %q", err, want)
 			}
 		}
+	}
+	if known := ok(bus.ResolveKnownMentions("ana/captain", "@workr and @bo/judge", actors)).get(t); !slices.Equal(known, []string{"bo/judge"}) {
+		t.Fatalf("lenient mentions = %v", known)
 	}
 	in := bus.PostInput{Channel: "ops", Author: "ana/captain", Text: "@worker and @bo/judge, `@skip`\n```\n@skip\n```"}
 	in.Mentions = ok(bus.ResolveMentions(in.Author, in.Text, actors)).get(t)
@@ -588,4 +592,39 @@ func concurrentWriters(t *testing.T, f Factory) {
 			}
 		}
 	}
+}
+
+func slackLinks(t *testing.T, f Factory) {
+	s, _ := f(t)
+	ctx := context.Background()
+	root := post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "root"})
+	reply := post(t, s, bus.PostInput{Re: root.ID, Author: "aviral", Text: "reply"})
+	link := bus.SlackLink{Message: root.ID, Channel: "C1", TS: "1.0001", Origin: bus.SlackOriginBus}
+	noErr(t, s.LinkSlack(ctx, link))
+	noErr(t, s.LinkSlack(ctx, link))
+	if got := ok(s.SlackLinkByTS(ctx, "C1", "1.0001")).get(t); got != link {
+		t.Fatalf("by ts = %+v", got)
+	}
+	if got := ok(s.SlackLinkByMessage(ctx, root.ID)).get(t); got != link {
+		t.Fatalf("by message = %+v", got)
+	}
+	for _, bad := range []bus.SlackLink{
+		{Message: reply.ID, Channel: "C1", TS: "1.0001", Origin: bus.SlackOriginSlack},
+		{Message: root.ID, Channel: "C1", TS: "2.0002", Origin: bus.SlackOriginBus},
+		{Message: reply.ID, Channel: "C1", TS: "3.0003", Origin: "irc"},
+	} {
+		if err := s.LinkSlack(ctx, bad); !errors.Is(err, bus.ErrInvalid) {
+			t.Fatalf("link %+v: %v", bad, err)
+		}
+	}
+	if err := s.LinkSlack(ctx, bus.SlackLink{Message: reply.ID + 100, Channel: "C1", TS: "4.0004", Origin: bus.SlackOriginBus}); !errors.Is(err, bus.ErrNotFound) {
+		t.Fatalf("link to a missing message: %v", err)
+	}
+	if _, err := s.SlackLinkByTS(ctx, "C2", "1.0001"); !errors.Is(err, bus.ErrNotFound) {
+		t.Fatalf("missing ts: %v", err)
+	}
+	if _, err := s.SlackLinkByMessage(ctx, reply.ID); !errors.Is(err, bus.ErrNotFound) {
+		t.Fatalf("missing message link: %v", err)
+	}
+	noErr(t, s.LinkSlack(ctx, bus.SlackLink{Message: reply.ID, Channel: "C2", TS: "1.0001", Origin: bus.SlackOriginSlack}))
 }

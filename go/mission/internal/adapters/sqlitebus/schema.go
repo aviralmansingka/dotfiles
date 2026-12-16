@@ -108,6 +108,15 @@ FROM mentions JOIN messages ON messages.id = mentions.message
 GROUP BY mentions.actor, COALESCE(messages.re, messages.id)
 ON CONFLICT DO NOTHING;
 `,
+	`
+CREATE TABLE slack_links (
+	message INTEGER PRIMARY KEY REFERENCES messages(id),
+	channel TEXT NOT NULL,
+	ts      TEXT NOT NULL,
+	origin  TEXT NOT NULL CHECK (origin IN ('slack', 'bus')),
+	UNIQUE (channel, ts)
+);
+`,
 }
 
 const schemaVersionTable = `
