@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -13,6 +14,7 @@ import (
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
+	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ui/holotable"
 )
 
@@ -22,6 +24,8 @@ const slackHelp = `Slack sync over Socket Mode (the same bus store):
       in the environment, and $XDG_CONFIG_HOME/mission/slack.yaml (default
       ~/.config/mission/slack.yaml) mapping channels {C0123: general} and
       users {U0456: aviral}. Unmapped Slack users post as slack.<USERID>.
+      Posts, replies, edits, deletes, reactions and files sync both ways;
+      MISSION_SLACK_DEBUG=1 logs what it skips.
 `
 
 func cmdSlack(a platform.Args, parseErr error) int {
@@ -70,7 +74,18 @@ func runSlack(ctx context.Context, a platform.Args) error {
 	}
 	defer store.Close()
 	report := func(err error) { fmt.Fprintln(os.Stderr, "mission slack:", err) }
-	bridge := &slack.Bridge{Store: decisionBus{Store: store, Args: a}, API: client, Config: cfg, BotUser: botUser, Username: slackUsername, Report: report}
+	bridge := &slack.Bridge{Store: decisionBus{Store: store, Args: a}, API: client, Config: cfg, BotUser: botUser, Username: slackUsername,
+		Blob: func(ctx context.Context, at bus.Attachment) ([]byte, error) {
+			_, path, err := store.Attachment(ctx, strconv.FormatInt(at.ID, 10))
+			if err != nil {
+				return nil, err
+			}
+			return os.ReadFile(path)
+		},
+		Report: report}
+	if os.Getenv("MISSION_SLACK_DEBUG") != "" {
+		bridge.Debug = func(format string, args ...any) { fmt.Fprintf(os.Stderr, "mission slack: "+format+"\n", args...) }
+	}
 	cursor, err := bridge.Cursor(ctx)
 	if err != nil {
 		return err
@@ -82,6 +97,10 @@ func runSlack(ctx context.Context, a platform.Args) error {
 	go func() {
 		done <- client.Listen(ctx, func(m slack.Message) {
 			if err := bridge.Inbound(ctx, m); err != nil {
+				report(err)
+			}
+		}, func(r slack.Reaction) {
+			if err := bridge.InboundReaction(ctx, r); err != nil {
 				report(err)
 			}
 		})

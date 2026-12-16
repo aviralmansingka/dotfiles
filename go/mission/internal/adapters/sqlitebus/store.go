@@ -323,7 +323,7 @@ ON CONFLICT DO NOTHING`, id, channel, in.Author, bus.IsAgent(in.Author)); err !=
 		if err := stopTyping(ctx, tx, in.Author, channel, root); err != nil {
 			return err
 		}
-		if err := recordChange(ctx, tx, id, "post", at); err != nil {
+		if err := recordChange(ctx, tx, id, "post", in.Author, at); err != nil {
 			return err
 		}
 		m, err := loadMessages(ctx, tx, `WHERE m.id = ?`, []any{id}, "m.id")
@@ -401,7 +401,7 @@ func (s *Store) Edit(ctx context.Context, actor string, id int64, text string, i
 		if err := deliverMentions(ctx, tx, id, thread, actor, m.Labels["mission.reason"], at, added); err != nil {
 			return err
 		}
-		if err := recordChange(ctx, tx, id, "edit", at); err != nil {
+		if err := recordChange(ctx, tx, id, "edit", actor, at); err != nil {
 			return err
 		}
 		out, err = loadMessage(ctx, tx, id)
@@ -427,7 +427,7 @@ func (s *Store) Delete(ctx context.Context, actor string, id int64) (bus.Message
 		if _, err := tx.ExecContext(ctx, `DELETE FROM attachments WHERE message = ?`, id); err != nil {
 			return err
 		}
-		if err := recordChange(ctx, tx, id, "delete", at); err != nil {
+		if err := recordChange(ctx, tx, id, "delete", actor, at); err != nil {
 			return err
 		}
 		out, err = loadMessage(ctx, tx, id)
@@ -468,7 +468,7 @@ ON CONFLICT DO NOTHING`, id, name, actor, at))
 			return err
 		}
 		if n > 0 {
-			if err := recordChange(ctx, tx, id, "react", at); err != nil {
+			if err := recordChange(ctx, tx, id, "react", actor, at); err != nil {
 				return err
 			}
 		}
@@ -506,9 +506,76 @@ func loadMessage(ctx context.Context, q queryer, id int64) (bus.Message, error) 
 	return ms[0], nil
 }
 
-func recordChange(ctx context.Context, tx *sql.Tx, id int64, kind, at string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO changes(message, kind, at) VALUES (?, ?, ?)`, id, kind, at)
+func recordChange(ctx context.Context, tx *sql.Tx, id int64, kind, actor, at string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO changes(message, kind, actor, at) VALUES (?, ?, ?, ?)`, id, kind, actor, at)
 	return err
+}
+
+func (s *Store) Label(ctx context.Context, actor string, id int64, label string, on bool) (bus.Message, error) {
+	if err := bus.ValidActor(actor); err != nil {
+		return bus.Message{}, err
+	}
+	key, value, err := bus.ParseLabel(label)
+	if err != nil {
+		return bus.Message{}, err
+	}
+	var out bus.Message
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		m, err := loadMessage(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if m.DeletedAt != nil {
+			return fmt.Errorf("%w: message %d is deleted", bus.ErrInvalid, id)
+		}
+		at := s.stamp()
+		var n int
+		if on {
+			n, err = affected(tx.ExecContext(ctx, `INSERT INTO labels(message, key, value) VALUES (?, ?, ?)
+ON CONFLICT(message, key) DO UPDATE SET value = excluded.value WHERE labels.value <> excluded.value`, id, key, value))
+		} else {
+			n, err = affected(tx.ExecContext(ctx, `DELETE FROM labels WHERE message = ? AND key = ?`, id, key))
+		}
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			if err := s.touchActor(ctx, tx, actor, "", at); err != nil {
+				return err
+			}
+			if err := recordChange(ctx, tx, id, "label", actor, at); err != nil {
+				return err
+			}
+		}
+		out, err = loadMessage(ctx, tx, id)
+		return err
+	})
+	return out, err
+}
+
+func (s *Store) Changes(ctx context.Context, after int64, limit int) ([]bus.Change, error) {
+	query := `SELECT seq, COALESCE(message, 0), kind, COALESCE(actor, ''), at FROM changes WHERE seq > ? ORDER BY seq`
+	args := []any{after}
+	if limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []bus.Change
+	for rows.Next() {
+		var c bus.Change
+		var at string
+		if err := rows.Scan(&c.Seq, &c.Message, &c.Kind, &c.Actor, &at); err != nil {
+			return nil, err
+		}
+		c.At = parseTime(at)
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 func nullID(v int64) any {

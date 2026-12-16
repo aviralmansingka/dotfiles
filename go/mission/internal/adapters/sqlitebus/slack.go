@@ -53,3 +53,21 @@ func scanSlackLink(row *sql.Row) (bus.SlackLink, error) {
 	}
 	return l, err
 }
+
+func (s *Store) SlackCursor(ctx context.Context) (int64, error) {
+	var seq int64
+	err := s.db.QueryRowContext(ctx, `SELECT seq FROM slack_cursor WHERE id = 1`).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("%w: slack cursor", bus.ErrNotFound)
+	}
+	return seq, err
+}
+
+func (s *Store) SetSlackCursor(ctx context.Context, seq int64) error {
+	if seq < 0 {
+		return fmt.Errorf("%w: slack cursor %d", bus.ErrInvalid, seq)
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO slack_cursor(id, seq) VALUES (1, ?)
+ON CONFLICT(id) DO UPDATE SET seq = excluded.seq WHERE excluded.seq > slack_cursor.seq`, seq)
+	return err
+}
