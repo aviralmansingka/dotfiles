@@ -377,6 +377,14 @@ type Model struct {
 	mainHead []string
 	// at is the clock sync read, so every countdown in a frame agrees.
 	at time.Time
+
+	gest                 recognizer
+	pendingTap           *pendingTap
+	actions              *actionSheet
+	longIDs              map[int64]bool
+	freeMain, freeThread *int
+	dragBase             *int
+	keepBottom           bool
 }
 
 // source names who owns an error shown in the status bar.
@@ -413,7 +421,7 @@ func New(ctx context.Context, s bus.Store, actor string, opts ...Option) *Model 
 	m := &Model{ctx: ctx, store: s, actor: actor, live: true, width: 80, height: 24, dark: true,
 		focus: PaneSidebar, folded: map[string]bool{}, mainRowLines: 3, seenSet: map[int64]bool{}, tick: tea.Tick,
 		threadInbox: map[int64]bool{}, arrivedMain: map[int64]bool{}, arrivedThread: map[int64]bool{},
-		drafts: map[string]*draft{}, motion: newMotion()}
+		drafts: map[string]*draft{}, motion: newMotion(), gest: newRecognizer(), longIDs: map[int64]bool{}}
 	m.filter = textinput.New()
 	m.filter.Prompt = "/ "
 	for _, o := range opts {
@@ -833,7 +841,7 @@ func (m *Model) readThread(refresh bool) tea.Cmd {
 // Every path ends in sync, so View only draws what Update settled; then what
 // is on screen counts as seen, and the read position advances over it.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if v, ok := msg.(tea.MouseMotionMsg); ok && (m.mode != ModeNormal || m.help || !m.hovers(m.hitAt(v.X, v.Y))) {
+	if v, ok := msg.(tea.MouseMotionMsg); ok && !m.gest.down && (m.mode != ModeNormal || m.help || m.actions != nil || !m.hovers(m.hitAt(v.X, v.Y))) {
 		return m, nil // the pointer moved over nothing that changes
 	}
 	cmd := m.update(msg)
@@ -886,6 +894,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
 		wasDrawer := m.drawer()
+		m.keepBottom = m.opened && v.Height < m.height && v.Width == m.width
 		m.width, m.height = v.Width, v.Height
 		if m.drawer() && !wasDrawer && m.focus == PaneSidebar {
 			m.focus = PaneMain // as on a phone's start: the drawer shut
@@ -897,6 +906,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.setPalette(v.IsDark())
 	case frameMsg:
 		m.motion.step()
+		m.stepFling()
+	case gestureTickMsg:
+		return m.pollGestures()
 	case startMsg:
 		m.errs[srcLive] = v.err
 		m.head, m.rev = v.head, v.rev
@@ -999,6 +1011,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				m.threadCur = i
 			}
 		}
+	case reactedMsg:
+		m.errs[srcItems] = v.err
+		return tea.Batch(m.loadItems(true), m.readThread(true))
 	case markedMsg:
 		m.errs[srcRead] = v.err
 		if v.err != nil {
@@ -1017,6 +1032,13 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.fileDone(v)
 	case tea.KeyPressMsg:
 		m.flash = ""
+		m.freeMain, m.freeThread, m.pendingTap = nil, nil, nil
+		if m.actions != nil {
+			if key.Matches(v, binding(actEscape).Binding, binding(actBack).Binding) {
+				m.actions = nil
+			}
+			return nil
+		}
 		return m.key(v)
 	case tea.MouseMsg:
 		return m.mouse(v)
@@ -1707,6 +1729,7 @@ func (m *Model) halfPage() int {
 func clampMove(pos, delta, n int) int { return max(0, min(n-1, pos+delta)) }
 
 func (m *Model) moveBy(delta int) tea.Cmd {
+	m.freeMain, m.freeThread = nil, nil
 	switch m.focus {
 	case PaneSidebar:
 		next := m.sideCur
