@@ -1,0 +1,61 @@
+# Desktop chat: a seeded bus, a thread reply through the composer, and a live
+# mention from a side process. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/desktop-chat.drive
+size 160x45
+
+# Seed an empty temp bus: two channels, a thread with replies, a mention.
+run mission post general "Welcome to the bridge." --as commander
+run mission post m/dotfiles/demo "Demo channel kickoff."
+run mission post general "Review thread for S01" --as captain-demo
+run mission reply 3 "First reply: looks good." --as commander
+run mission reply 3 "Second reply: @aviral can you check?" --as captain-demo
+
+start holotable
+wait /# general/
+wait /Message #general/
+expect /# demo/
+expect /Review thread for S01/
+expect /2 replies/
+capture desktop-start
+
+# Open the channel, select the thread root, and open the thread flyout.
+key Enter
+sleep 0.3
+key j
+sleep 0.3
+key t
+wait /Thread.*q close/
+wait /Second reply: @aviral can you check\?/
+capture desktop-thread
+
+# Focus the thread pane and reply through its composer.
+key Tab
+sleep 0.3
+key i
+sleep 0.3
+type Reply from the drive harness
+wait /Reply from the drive harness/
+key Enter
+wait /3 replies/
+expect /AVI aviral +[0-9]+:[0-9]+/
+capture desktop-reply
+
+# The bus has the reply in thread 3, authored by the acting user.
+run mission read 3
+expect-run /"author": "aviral"/
+expect-run /Reply from the drive harness/
+
+# A finite writer posts a live mention while the TUI is open.
+expect-not /live ping/
+run (sleep 1; mission post general "@aviral live ping from a side process" --as commander) &
+wait /@aviral live ping from a side process/ 10
+expect /3 threads/
+capture desktop-live
+
+# Leave the composer, quit, and see a clean exit.
+key Escape
+sleep 0.3
+key q
+sleep 0.3
+key q
+wait-exit
