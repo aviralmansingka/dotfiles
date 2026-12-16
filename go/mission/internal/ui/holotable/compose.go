@@ -218,6 +218,7 @@ func (m *Model) writing() (*textarea.Model, string) {
 func (m *Model) startWriting(thread bool) tea.Cmd {
 	m.syncDrafts()
 	m.mode, m.replying, m.comp, m.compOff = ModeInsert, thread, nil, ""
+	m.freeMain, m.freeThread = nil, nil
 	if thread {
 		m.composer.Blur()
 		return tea.Batch(m.reply.Focus(), m.loadActors())

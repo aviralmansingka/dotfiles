@@ -375,6 +375,14 @@ width. Click a row to select it, and click the selected message to open its thre
 Hover selects in the focused list, and the wheel moves its selection. Click a composer to
 write. Hold shift to select text with the terminal.
 
+Touch arrives as mouse press, motion and release; the thresholds are constants at the
+top of `internal/ui/holotable/gesture.go`. On a phone one tap on a message opens its
+thread. Holding a message opens its action sheet (reply, react, open thread, copy id,
+mark read); a tap outside or `esc` closes it. Double-tap a long message to pin it open
+or shut. A swipe right from the left edge opens the drawer and a swipe left closes it;
+a swipe right closes an open thread. Dragging scrolls the list under the finger, and a
+flick keeps it gliding.
+
 New mentions of the acting actor emit BEL and an OSC 9 desktop notification. Old
 mentions at startup and self-mentions do not notify. Both signals default to on.
 Change them independently in `$MISSION_HOLOTABLE_STATE`, or
@@ -408,7 +416,8 @@ Drives run the real binary in a private tmux server, without VHS. From the repo 
 that no tmux server or process outlives a run, and turns each capture into a PNG under
 `tapes/out/drive/<scenario>/`. One scenario: `scripts/holo-drive
 go/mission/tapes/drive/desktop-chat.drive`; `scripts/holo-drive` with no arguments prints
-the script language (`size`, `env`, `start`, `key`, `type`, `click`, `wheel`, `run`,
+the script language (`size`, `env`, `start`, `key`, `type`, `click`, `press`, `release`,
+`drag`, `wheel`, `run`,
 `expect-run`, `wait`, `expect`, `expect-not`, `wait-exit`, `capture`, `sleep`). A failed
 step prints its line, the reason and the last screen, and exits 1. Screenshots:
 `scripts/holo-shot tapes/out/drive/desktop-chat/` (Node with Playwright) renders each

@@ -55,6 +55,7 @@ type motion struct {
 	off            bool
 	drawer, thread spring
 	folds          map[foldKey]*spring
+	fling          fling
 	ticking        bool
 }
 
@@ -86,7 +87,7 @@ func (mo *motion) springs(each func(*spring)) {
 }
 
 func (mo *motion) moving() bool {
-	moving := false
+	moving := mo.fling.vel != 0
 	mo.springs(func(s *spring) { moving = moving || s.moving() })
 	return moving
 }

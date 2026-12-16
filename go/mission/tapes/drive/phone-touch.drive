@@ -1,0 +1,59 @@
+# Phone touch: taps, a long press and swipes at 50x30, as SGR press, motion and
+# release. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/phone-touch.drive
+size 50x30
+env MISSION_HOLOTABLE_MOTION=off
+
+run mission post general "Welcome to the bridge." --as commander
+run mission post general "Review thread for S01" --as captain-demo
+run mission reply 2 "First reply: looks good." --as commander
+run mission reply 2 "Second reply: can you check?" --as captain-demo
+
+start holotable
+wait /≡.*# general.*Review thread for S01.*Message #general/
+capture touch-start
+
+# One tap on a message opens its thread.
+click 10 12
+wait /‹ #general · 2 replies.*Second reply: can you check\?/
+capture touch-tap-thread
+
+# A swipe right closes it.
+drag 10 18 26 18 150
+wait /Welcome to the bridge.*Review thread for S01/
+expect-not /‹ #general/
+
+# Holding a message opens its action sheet; a tap outside closes it.
+press 10 12
+sleep 0.8
+release 10 12
+wait /Message [0-9]+.*Reply.*React · unavailable.*Open thread.*Copy id.*Mark read · unavailable/
+capture touch-sheet
+click 2 20
+wait /Review thread for S01/
+expect-not /Copy id/
+
+# Open thread from the sheet.
+press 10 12
+sleep 0.8
+release 10 12
+wait /Open thread/
+click 20 15
+wait /‹ #general · 2 replies.*Second reply/
+drag 10 18 26 18 150
+wait /Welcome to the bridge/
+expect-not /‹ #general/
+
+# A swipe from the left edge slides the drawer in; a swipe left shuts it.
+drag 1 18 14 18 150
+wait /▾ Channels.*# general/
+capture touch-swipe-drawer
+drag 26 18 12 18 150
+wait /Review thread for S01/
+expect-not /Channels/
+
+# A slow or short drag from the edge does nothing.
+drag 1 18 5 18 150
+drag 1 18 12 18 1500
+sleep 0.3
+expect-not /Channels/

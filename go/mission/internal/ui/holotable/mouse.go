@@ -127,7 +127,7 @@ func (m *Model) hitAt(x, y int) hit {
 		case y < top+rows:
 			line := m.mainVP.YOffset() + y - top
 			return hit{zone: zoneMain, row: rowAt(m.mainStarts, line, len(m.mainContent)), line: line, col: x - sideW}
-		case m.view.kind != entryTasks && m.mode == ModeNormal:
+		case m.view.kind != entryTasks && (m.mode == ModeNormal || m.mode == ModeInsert):
 			return hit{zone: zoneMainDock, row: -1}
 		}
 		return none
@@ -192,24 +192,25 @@ func rowAt(starts []int, line, n int) int {
 	return i
 }
 
-// mouse applies a click, a wheel turn, or a hover. Only normal mode takes
-// the mouse; a click closes the help overlay.
+// mouse applies a gesture, a wheel turn, or a hover. A press closes the
+// help overlay.
 func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	mo := msg.Mouse()
 	if _, ok := msg.(tea.MouseClickMsg); ok && m.help {
 		m.help = false
 		return nil
 	}
-	if m.mode != ModeNormal {
+	if m.mode != ModeNormal && m.mode != ModeInsert {
 		return nil
 	}
-	h := m.hitAt(mo.X, mo.Y)
 	switch msg.(type) {
-	case tea.MouseClickMsg:
-		if mo.Button == tea.MouseLeft {
-			return m.click(h)
-		}
+	case tea.MouseClickMsg, tea.MouseReleaseMsg:
+		return m.pointer(msg)
 	case tea.MouseWheelMsg:
+		if m.mode != ModeNormal || m.actions != nil {
+			return nil
+		}
+		h := m.hitAt(mo.X, mo.Y)
 		delta := 1
 		switch mo.Button {
 		case tea.MouseWheelUp:
@@ -230,7 +231,10 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 		}
 		return m.moveBy(delta)
 	case tea.MouseMotionMsg:
-		if m.hovers(h) {
+		if m.gest.down {
+			return m.pointer(msg)
+		}
+		if h := m.hitAt(mo.X, mo.Y); m.mode == ModeNormal && m.actions == nil && m.hovers(h) {
 			return m.moveBy(h.row - m.cur())
 		}
 	}
@@ -286,10 +290,10 @@ func (m *Model) click(h hit) tea.Cmd {
 				return tea.Batch(m.moveBy(h.row-m.mainCur), m.openFile(m.items[h.row].msg.Attachments[i]))
 			}
 		}
-		if h.row >= 0 && h.row == m.mainCur {
+		if h.row >= 0 && (h.row == m.mainCur || m.phone() && m.view.kind != entryTasks) {
 			m.navFrom, m.navigating = m.here(), true
 			m.focus = PaneMain
-			return m.open()
+			return tea.Batch(m.moveBy(h.row-m.mainCur), m.open())
 		}
 		m.focus = PaneMain
 		if h.row >= 0 {

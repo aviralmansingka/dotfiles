@@ -126,7 +126,7 @@ func (m *Model) sync() {
 		m.mainVP.SetYOffset(start - *m.wantMainAt)
 		m.wantMainAt = nil
 	}
-	ensureVisible(&m.mainVP, start, end)
+	m.scroll(&m.mainVP, &m.freeMain, start, end)
 	m.mainSelAt = start - m.mainVP.YOffset()
 
 	tw := max(0, threadW-m.threadEdge())
@@ -150,8 +150,8 @@ func (m *Model) sync() {
 			m.threadVP.SetYOffset(start - *m.wantThreadAt)
 			m.wantThreadAt = nil
 		}
-		if end > 0 {
-			ensureVisible(&m.threadVP, max(0, start), end)
+		if end > 0 || m.freeThread != nil {
+			m.scroll(&m.threadVP, &m.freeThread, max(0, start), end)
 		}
 		m.threadSelAt = start - m.threadVP.YOffset()
 	}
@@ -163,6 +163,23 @@ func (m *Model) sync() {
 		body, _ := m.helpBody()
 		m.helpOff = max(0, min(m.helpOff, len(body)-m.helpRows()))
 	}
+}
+
+func (m *Model) scroll(vp *viewport.Model, free **int, start, end int) {
+	if *free == nil {
+		ensureVisible(vp, start, end)
+		return
+	}
+	vp.SetYOffset(**free)
+	off := vp.YOffset()
+	*free = &off
+}
+
+func (m *Model) scroller(p Pane) (*viewport.Model, **int) {
+	if p == PaneThread {
+		return &m.threadVP, &m.freeThread
+	}
+	return &m.mainVP, &m.freeMain
 }
 
 func setSize(vp *viewport.Model, w, h int) {
@@ -261,6 +278,10 @@ func (m *Model) Render() string {
 		}
 	}
 	frame := strings.Join(rows, "\n")
+	if m.actions != nil {
+		_, _, _, box := m.actionsBox()
+		frame = m.overlay(frame, strings.Join(box, "\n"))
+	}
 	if m.help {
 		frame = m.overlay(frame, m.helpBox())
 	}

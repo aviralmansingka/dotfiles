@@ -3,6 +3,7 @@ package holotable
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
@@ -26,7 +27,15 @@ func mouse(m *Model, msg tea.Msg) {
 	drain(m, cmd)
 }
 
-func clickAt(m *Model, x, y int) { mouse(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}) }
+func clickAt(m *Model, x, y int) {
+	c := clockOf(m)
+	*c = c.Add(time.Second)
+	touchDown(m, x, y)
+	*c = c.Add(50 * time.Millisecond)
+	touchUp(m, x, y)
+	*c = c.Add(time.Second)
+	mouse(m, gestureTickMsg{})
+}
 
 func clickOn(t *testing.T, m *Model, text string) {
 	t.Helper()
