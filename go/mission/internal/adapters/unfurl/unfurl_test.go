@@ -15,30 +15,7 @@ import (
 	"mission.local/prototype/internal/ports/bus/bustest"
 )
 
-type fakeHTTP struct {
-	routes map[string]string
-	ctype  map[string]string
-	got    []*http.Request
-}
-
-func (f *fakeHTTP) Do(req *http.Request) (*http.Response, error) {
-	f.got = append(f.got, req)
-	name, ok := f.routes[req.Method+" "+req.URL.String()]
-	if !ok {
-		return &http.Response{StatusCode: 404, Status: "404 Not Found", Body: io.NopCloser(strings.NewReader("")), Header: http.Header{}}, nil
-	}
-	data, err := os.ReadFile(filepath.Join("testdata", name))
-	if err != nil {
-		return nil, err
-	}
-	h := http.Header{}
-	if c := f.ctype[name]; c != "" {
-		h.Set("Content-Type", c)
-	}
-	return &http.Response{StatusCode: 200, Status: "200 OK", Body: io.NopCloser(strings.NewReader(string(data))), Header: h}, nil
-}
-
-func resolver(f *fakeHTTP, env map[string]string) *Resolver {
+func resolver(f *Fixtures, env map[string]string) *Resolver {
 	r := New(nil, nil)
 	r.HTTP = f
 	r.Getenv = func(k string) string { return env[k] }
@@ -49,7 +26,7 @@ func resolver(f *fakeHTTP, env map[string]string) *Resolver {
 const ghAPI = "GET https://api.github.com/repos/o/r/"
 
 func TestGitHubPullRequestCard(t *testing.T) {
-	f := &fakeHTTP{routes: map[string]string{
+	f := &Fixtures{Dir: "testdata", Routes: map[string]string{
 		ghAPI + "issues/7":                  "gh-issue-7.json",
 		ghAPI + "pulls/7":                   "gh-pull-7.json",
 		ghAPI + "commits/abc123/check-runs": "gh-checks-abc123.json",
@@ -65,14 +42,14 @@ func TestGitHubPullRequestCard(t *testing.T) {
 		u.State != "open" || u.Author != "aviral" || u.Field("ci") != "passing" || u.Field("review") != "approved" || u.Description != "pull request" {
 		t.Fatalf("card = %+v", u)
 	}
-	if got := f.got[0].Header.Get("Authorization"); got != "Bearer t0k" {
+	if got := f.Got[0].Header.Get("Authorization"); got != "Bearer t0k" {
 		t.Fatalf("Authorization = %q", got)
 	}
 	u, err = resolver(f, nil).Fetch(context.Background(), "https://github.com/o/r/issues/9")
 	if err != nil || u.State != "not planned" || u.Description != "issue" || len(u.Fields) != 0 || u.Author != "bo" {
 		t.Fatalf("issue card = %+v, %v", u, err)
 	}
-	if got := f.got[len(f.got)-1].Header.Get("Authorization"); got != "" {
+	if got := f.Got[len(f.Got)-1].Header.Get("Authorization"); got != "" {
 		t.Fatalf("unauthenticated request sent Authorization %q", got)
 	}
 }
@@ -108,16 +85,16 @@ func TestCIAndReviewStates(t *testing.T) {
 
 func TestLinearCardNeedsAKey(t *testing.T) {
 	const link = "https://linear.app/mission/issue/MIS-42/unfurl-linear-links"
-	f := &fakeHTTP{routes: map[string]string{
+	f := &Fixtures{Dir: "testdata", Routes: map[string]string{
 		"POST https://api.linear.app/graphql": "linear-issue.json",
 		"GET " + link:                         "page.html",
-	}, ctype: map[string]string{"page.html": "text/html; charset=utf-8"}}
+	}}
 	u, err := resolver(f, map[string]string{"LINEAR_API_KEY": "lin_key"}).Fetch(context.Background(), link)
 	if err != nil || u.Kind != bus.UnfurlLinear || u.Site != "Linear · MIS-42 · Mission" || u.Title != "Unfurl Linear links" ||
 		u.State != "In Progress" || u.Field("assignee") != "Aviral" || u.Field("priority") != "High" {
 		t.Fatalf("card = %+v, %v", u, err)
 	}
-	req := f.got[0]
+	req := f.Got[0]
 	body, _ := io.ReadAll(req.Body)
 	if req.Header.Get("Authorization") != "lin_key" || !strings.Contains(string(body), `"id":"MIS-42"`) {
 		t.Fatalf("request = %v %s", req.Header, body)
@@ -129,12 +106,12 @@ func TestLinearCardNeedsAKey(t *testing.T) {
 }
 
 func TestGenericCardFromOpenGraphTwitterAndOEmbed(t *testing.T) {
-	f := &fakeHTTP{routes: map[string]string{
+	f := &Fixtures{Dir: "testdata", Routes: map[string]string{
 		"GET https://charm.sh/blog":                 "page.html",
 		"GET https://www.vids.example/watch":        "twitter.html",
 		"GET https://www.vids.example/oembed?url=x": "oembed.json",
 		"GET https://img.example/cat.png":           "oembed.json",
-	}, ctype: map[string]string{"page.html": "text/html", "oembed.json": "application/json"}}
+	}}
 	r := resolver(f, nil)
 	u, err := r.Fetch(context.Background(), "https://charm.sh/blog")
 	if err != nil || u.Kind != bus.UnfurlGeneric || u.Title != "Bubble Tea v2 & Lip Gloss v2" ||
@@ -151,13 +128,13 @@ func TestGenericCardFromOpenGraphTwitterAndOEmbed(t *testing.T) {
 }
 
 func TestSizeCapAndTimeout(t *testing.T) {
-	f := &fakeHTTP{routes: map[string]string{"GET https://charm.sh/blog": "page.html"}}
+	f := &Fixtures{Dir: "testdata", Routes: map[string]string{"GET https://charm.sh/blog": "page.html"}}
 	r := resolver(f, nil)
 	r.MaxBytes = 40
 	if _, err := r.Fetch(context.Background(), "https://charm.sh/blog"); !errors.Is(err, errNoPreview) {
 		t.Fatalf("a page cut to 40 bytes has only its doctype: %v", err)
 	}
-	r = resolver(&fakeHTTP{}, nil)
+	r = resolver(&Fixtures{Dir: "testdata", Routes: map[string]string{}}, nil)
 	r.HTTP = slow{}
 	r.Timeout = 10 * time.Millisecond
 	start := time.Now()
@@ -186,7 +163,7 @@ func (c memCache) CachedUnfurl(_ context.Context, url string) (bus.Unfurl, error
 func (c memCache) SaveUnfurl(_ context.Context, u bus.Unfurl) error { c[u.URL] = u; return nil }
 
 func TestCacheServesFreshCardsAndRemembersMisses(t *testing.T) {
-	f := &fakeHTTP{routes: map[string]string{"GET https://charm.sh/blog": "page.html"}, ctype: map[string]string{"page.html": "text/html"}}
+	f := &Fixtures{Dir: "testdata", Routes: map[string]string{"GET https://charm.sh/blog": "page.html"}}
 	r := resolver(f, nil)
 	cache := memCache{}
 	r.Cache = cache
@@ -197,15 +174,15 @@ func TestCacheServesFreshCardsAndRemembersMisses(t *testing.T) {
 			t.Fatalf("unfurl = %+v, %v", u, err)
 		}
 	}
-	if len(f.got) != 1 {
-		t.Fatalf("%d fetches; the second unfurl should come from the cache", len(f.got))
+	if len(f.Got) != 1 {
+		t.Fatalf("%d fetches; the second unfurl should come from the cache", len(f.Got))
 	}
 	if u, err := r.Unfurl(context.Background(), "https://gone.example/"); err == nil || u.Kind != bus.UnfurlNone || cache["https://gone.example/"].Kind != bus.UnfurlNone {
 		t.Fatalf("a miss = %+v, %v", u, err)
 	}
 	now = now.Add(r.TTL)
-	if _, err := r.Unfurl(context.Background(), "https://charm.sh/blog"); err != nil || len(f.got) != 3 {
-		t.Fatalf("a stale card is fetched again: %d fetches, %v", len(f.got), err)
+	if _, err := r.Unfurl(context.Background(), "https://charm.sh/blog"); err != nil || len(f.Got) != 3 {
+		t.Fatalf("a stale card is fetched again: %d fetches, %v", len(f.Got), err)
 	}
 }
 
@@ -219,15 +196,15 @@ func TestSlackPermalinkReadsTheSyncedMessage(t *testing.T) {
 	if err := s.LinkSlack(ctx, bus.SlackLink{Message: p.Message.ID, Channel: "C0OPS", TS: "1700000000.000200", Origin: bus.SlackOriginSlack}); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeHTTP{}
+	f := &Fixtures{Dir: "testdata", Routes: map[string]string{}}
 	r := resolver(f, nil)
 	r.Slack = s
 	u, err := r.Unfurl(ctx, "https://acme.slack.com/archives/C0OPS/p1700000000000200")
 	if err != nil || u.Kind != bus.UnfurlSlack || u.Site != "Slack · #ops" || u.Title != "Deploy is green" ||
-		u.Description != "all regions" || u.Author != "ana" || len(f.got) != 0 {
-		t.Fatalf("slack card = %+v, %v (%d fetches)", u, err, len(f.got))
+		u.Description != "all regions" || u.Author != "ana" || len(f.Got) != 0 {
+		t.Fatalf("slack card = %+v, %v (%d fetches)", u, err, len(f.Got))
 	}
-	if u, _ := r.Unfurl(ctx, "https://acme.slack.com/archives/C0OPS/p1700000000000999"); u.Kind != bus.UnfurlNone || len(f.got) != 1 {
+	if u, _ := r.Unfurl(ctx, "https://acme.slack.com/archives/C0OPS/p1700000000000999"); u.Kind != bus.UnfurlNone || len(f.Got) != 1 {
 		t.Fatalf("an unsynced permalink falls back to the generic fetch: %+v", u)
 	}
 }
@@ -237,5 +214,25 @@ func TestOffSwitch(t *testing.T) {
 		if Off(func(string) string { return v }) != off {
 			t.Errorf("MISSION_UNFURL=%q", v)
 		}
+	}
+}
+
+func TestFixturesEnvReplacesTheNetwork(t *testing.T) {
+	dir := t.TempDir()
+	routes := `{"GET https://charm.sh/blog": "page.html"}`
+	page, _ := os.ReadFile("testdata/page.html")
+	if os.WriteFile(filepath.Join(dir, "routes.json"), []byte(routes), 0o644) != nil || os.WriteFile(filepath.Join(dir, "page.html"), page, 0o644) != nil {
+		t.Fatal("write fixtures")
+	}
+	t.Setenv(FixturesEnv, dir)
+	r := New(nil, nil)
+	if _, ok := r.HTTP.(*Fixtures); !ok {
+		t.Fatalf("%s does not replace the HTTP client: %T", FixturesEnv, r.HTTP)
+	}
+	if u, err := r.Unfurl(context.Background(), "https://charm.sh/blog"); err != nil || u.Site != "Charm" {
+		t.Fatalf("unfurl = %+v, %v", u, err)
+	}
+	if u, _ := r.Unfurl(context.Background(), "https://elsewhere.example/"); u.Kind != bus.UnfurlNone {
+		t.Fatalf("an unrouted URL = %+v", u)
 	}
 }

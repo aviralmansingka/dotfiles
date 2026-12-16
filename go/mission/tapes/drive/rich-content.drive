@@ -1,0 +1,51 @@
+# Rich content: gv views an image and a code file in the TUI, and a GitHub
+# pull request link unfurls into a card. The card comes from fixtures through
+# MISSION_UNFURL_FIXTURES and the bus cache, never the network. From the repo
+# root:
+#   scripts/holo-drive go/mission/tapes/drive/rich-content.drive
+size 100x30
+env MISSION_HOLOTABLE_MOTION=off
+
+run mkdir -p "$MISSION_VAULT/fx"
+run printf '%s' '{"GET https://api.github.com/repos/aviralmansingka/dotfiles/issues/775": "issue.json", "GET https://api.github.com/repos/aviralmansingka/dotfiles/pulls/775": "pull.json", "GET https://api.github.com/repos/aviralmansingka/dotfiles/commits/c0ffee/check-runs": "checks.json", "GET https://api.github.com/repos/aviralmansingka/dotfiles/pulls/775/reviews": "reviews.json"}' >"$MISSION_VAULT/fx/routes.json"
+run printf '%s' '{"title": "holotable: view attachments and unfurl links", "state": "open", "user": {"login": "aviral"}, "pull_request": {}}' >"$MISSION_VAULT/fx/issue.json"
+run printf '%s' '{"merged": false, "draft": false, "head": {"sha": "c0ffee"}}' >"$MISSION_VAULT/fx/pull.json"
+run printf '%s' '{"check_runs": [{"status": "completed", "conclusion": "success"}]}' >"$MISSION_VAULT/fx/checks.json"
+run printf '%s' '[{"user": {"login": "ana"}, "state": "APPROVED"}]' >"$MISSION_VAULT/fx/reviews.json"
+run MISSION_UNFURL_FIXTURES="$MISSION_VAULT/fx" mission unfurl https://github.com/aviralmansingka/dotfiles/pull/775
+expect-run /"value": "passing"/
+
+run printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAQCAIAAAD4YuoOAAAAqklEQVR4nGJxbZ3CyvCHleEvMmJD4f7BEEFW8weHLqgICwMrA00BHSxgI0ebh8xzXFLPn6BZQKIPgsQf4lcgKcPMwMD88eV3ki2IEbpNvDv4xTkZGBj+vPtIZhARC9hoHcms9LCA+CD6Q7oFJAXRElZVVoa/4d/vEaP4I+d3cE4mPYjWscqzMvz1/fQEl4LnfJByAgrITEU7RCRxl0UoYMSWRcQDQAAAAP//+gVE4M+LgIkAAAAASUVORK5CYII=' | base64 -d >"$MISSION_VAULT/sunset.png"
+run printf 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("holotable")\n}\n' >"$MISSION_VAULT/main.go"
+run mission post general "screens and code" --attach "$MISSION_VAULT/sunset.png" --attach "$MISSION_VAULT/main.go" --as commander
+run mission post general "review https://github.com/aviralmansingka/dotfiles/pull/775" --as commander
+
+start holotable
+wait /Message #general/
+key Enter
+wait /GitHub · aviralmansingka\/dotfiles #775/
+wait /● open · aviral · ✓ CI passing · approved/
+expect /▣ sunset\.png · gv to view/
+capture rich-card
+
+# gv asks which file; 1 views the image as half blocks under tmux.
+key k
+sleep 0.3
+key g v
+wait /view: +1 sunset\.png  2 main\.go/
+key 1
+wait /32×16 · 227 B/
+capture rich-image
+key q
+wait /Message #general/
+
+# 2 views the code, highlighted with line numbers.
+key g v
+key 2
+wait /1 │ package main/
+expect /6 │     fmt\.Println\("holotable"\)/
+capture rich-code
+key q
+wait /Message #general/
+key q
+wait-exit

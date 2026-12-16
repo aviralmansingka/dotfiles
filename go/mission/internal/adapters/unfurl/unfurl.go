@@ -47,7 +47,11 @@ func Off(getenv func(string) string) bool {
 }
 
 func New(cache bus.UnfurlCache, slack SlackMessages) *Resolver {
-	return &Resolver{HTTP: &http.Client{}, Cache: cache, Slack: slack, Getenv: os.Getenv, Now: time.Now,
+	var doer Doer = &http.Client{}
+	if dir := os.Getenv(FixturesEnv); dir != "" {
+		doer = &Fixtures{Dir: dir}
+	}
+	return &Resolver{HTTP: doer, Cache: cache, Slack: slack, Getenv: os.Getenv, Now: time.Now,
 		TTL: 15 * time.Minute, Timeout: 5 * time.Second, MaxBytes: 1 << 20}
 }
 
