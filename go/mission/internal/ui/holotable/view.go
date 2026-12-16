@@ -257,7 +257,7 @@ func (m *Model) Render() string {
 		// The drawer slides in from the left: its right dw columns show.
 		full := m.sidePaneW()
 		for i, line := range m.sidebarPane(full, m.height) {
-			rows[i] = cut(line, full-dw, full) + cut(rows[i], dw, m.width)
+			rows[i] = cut(line, full-dw, full) + m.scrim(cut(rows[i], 0, m.width-dw), m.width-dw)
 		}
 	}
 	frame := strings.Join(rows, "\n")
@@ -450,6 +450,9 @@ func (m *Model) sidebarPane(w, h int) []string {
 		m.edge(w, "╭", "╮", focused),
 		row(" " + m.titleStyle(focused).Render(workspace)),
 		row(" " + m.badge(m.actor) + " " + m.pal.fg(m.pal.text).Render(ansi.Truncate(m.who(m.actor), max(1, inner-2-pillW-1), "…"))),
+	}
+	if m.drawer() {
+		lines = append(lines[:1], m.drawerHead(w, row)...)
 	}
 	for len(lines) < m.headH()-1 {
 		lines = append(lines, row(""))
