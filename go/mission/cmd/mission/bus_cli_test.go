@@ -397,3 +397,49 @@ func TestBusTyping(t *testing.T) {
 		}
 	}
 }
+
+func TestBusActorsRegisterMakesACloneMentionable(t *testing.T) {
+	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
+	t.Setenv("MISSION_ACTOR", "captain-demo")
+	if env := busRun(t, "ana", "post", "m/demo", "@captain-demo ping", "--as", ""); env.OK || !strings.Contains(env.Error.Message, "captain-demo") {
+		t.Fatalf("unregistered clone mentionable: %+v", env)
+	}
+	if got := busOK(t, "ana", "actors", "register").Data.Actor; got != "ana/captain-demo" {
+		t.Fatalf("registered %q", got)
+	}
+	if env := busRun(t, "ana", "actors", "register", "extra"); env.OK || env.Error.Code != "usage" {
+		t.Fatalf("actors register with an argument: %+v", env)
+	}
+	m := busOK(t, "ana", "post", "m/demo", "@captain-demo ping", "--as", "").Data.Message
+	if !slices.Equal(m.Mentions, []string{"ana/captain-demo"}) {
+		t.Fatalf("mentions = %v", m.Mentions)
+	}
+}
+
+func TestBusLabel(t *testing.T) {
+	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
+	t.Setenv("MISSION_ACTOR", "")
+	busOK(t, "ana", "post", "general", "ship it", "--label", "kind=ask")
+	if m := busOK(t, "bo", "label", "1", "blocked").Data.Message; fmt.Sprint(m.Labels) != "map[blocked: kind:ask]" {
+		t.Fatalf("label = %+v", m)
+	}
+	busOK(t, "ana", "label", "1", "kind=decision")
+	if m := busOK(t, "ana", "read", "1").Data.Messages[0]; fmt.Sprint(m.Labels) != "map[blocked: kind:decision]" {
+		t.Fatalf("stored labels = %v", m.Labels)
+	}
+	if m := busOK(t, "bo", "label", "1", "blocked", "--off").Data.Message; fmt.Sprint(m.Labels) != "map[kind:decision]" {
+		t.Fatalf("label --off = %+v", m)
+	}
+	if env := busRun(t, "bo", "label", "1", "mission.step=S01"); env.OK || env.Error.Code != "reserved_label" {
+		t.Fatalf("reserved label = %+v", env)
+	}
+	if env := busRun(t, "bo", "label", "1"); env.OK || env.Error.Code != "usage" {
+		t.Fatalf("missing label = %+v", env)
+	}
+	busOK(t, "bo", "label", "1", "done")
+	messages := busOK(t, "ana", "read", "1").Data.Messages
+	lines := humanLines(busResponse{"messages": messages, "next": "mission read 1"}, nil)
+	if len(lines) != 2 || !strings.Contains(lines[0], "[done kind=decision]: ship it") || lines[1] != "→ mission read 1" {
+		t.Fatalf("human read = %q", lines)
+	}
+}

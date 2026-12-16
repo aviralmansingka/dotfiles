@@ -714,7 +714,7 @@ func (m *Model) mainPane(w, h int) []string {
 		m.listBox(list, w, m.jumpRows(), m.jump.sel)
 		lines = append(lines, list...)
 		lines = append(lines, m.composerBox(w, m.filter.View(), true, "")...)
-	case m.mode == ModeFilter:
+	case m.mode == ModeFilter || m.mode == ModeLabel:
 		lines = append(lines, list...)
 		lines = append(lines, m.composerBox(w, m.filter.View(), true, "")...)
 	case m.view.kind != entryTasks:
@@ -1226,15 +1226,29 @@ func (m *Model) labels(msg bus.Message) []string {
 	for _, k := range keys {
 		v := msg.Labels[k]
 		switch {
+		case cardLabel(msg, k):
 		case k == "kind" && v == "decision":
 			parts = append(parts, m.tag(m.pal.solid, m.pal.decision, false, "◆ decision"))
 		case k == "step":
 			parts = append(parts, m.tag(m.pal.solid, m.pal.accent, false, v))
+		case v == "":
+			parts = append(parts, m.tag(m.pal.solid, m.pal.chipText, false, k))
 		default:
 			parts = append(parts, m.tag(m.pal.solid, m.pal.chipText, false, k+"="+v))
 		}
 	}
 	return parts
+}
+
+// cardLabel is a label an event or verdict card already shows in its head.
+func cardLabel(msg bus.Message, k string) bool {
+	switch msg.Labels["kind"] {
+	case "event":
+		return k == "kind" || k == "mission.event"
+	case "verdict":
+		return k == "kind" || k == "verdict"
+	}
+	return false
 }
 
 // mentionToken finds @tokens the way the bus does; trailing . - _ end a

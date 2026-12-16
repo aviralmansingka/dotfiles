@@ -21,7 +21,7 @@ func (s *Store) Typing(ctx context.Context, actor, channel string, thread int64)
 ON CONFLICT DO UPDATE SET until = excluded.until`, actor, channel, thread, now.Add(bus.TypingTTL).UTC().Format(timeLayout)); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO changes(message, kind, at) VALUES (NULL, 'typing', ?)`, at)
+		_, err := tx.ExecContext(ctx, `INSERT INTO changes(message, kind, actor, at) VALUES (NULL, 'typing', ?, ?)`, actor, at)
 		return err
 	})
 }

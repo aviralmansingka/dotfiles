@@ -45,6 +45,7 @@ func (m *Model) openActions() {
 		{"Reply", func() tea.Cmd { return m.startReply(false) }},
 		{"React", func() tea.Cmd { m.openReactions(); return nil }},
 		{"Open thread", nil},
+		{"Label", m.startLabel},
 		{"Copy id", func() tea.Cmd { return m.yank(false) }},
 	}
 	if inMain {
@@ -186,4 +187,57 @@ func (m *Model) barTap(slot int) tea.Cmd {
 		m.openActions()
 	}
 	return nil
+}
+
+func (m *Model) startLabel() tea.Cmd {
+	msg, ok := m.selectedMsg()
+	if !ok || msg.DeletedAt != nil {
+		return nil
+	}
+	m.mode, m.labeling = ModeLabel, msg.ID
+	m.filter.Reset()
+	m.filter.Prompt = "label "
+	m.filter.Placeholder = fmt.Sprintf("toggle a label on message %d: decision, blocked, done or k=v", msg.ID)
+	return m.filter.Focus()
+}
+
+func (m *Model) closeLabel() {
+	m.mode, m.labeling = ModeNormal, 0
+	m.filter.Blur()
+	m.filter.Reset()
+	m.filter.Prompt = "/ "
+}
+
+func (m *Model) labelKey(msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case "ctrl+c":
+		return tea.Quit
+	case "esc":
+		m.closeLabel()
+		return nil
+	case "enter":
+		id, text := m.labeling, strings.TrimSpace(m.filter.Value())
+		m.closeLabel()
+		if text == "" {
+			return nil
+		}
+		k, v, err := bus.ParseLabel(text)
+		if err != nil {
+			m.flash = err.Error()
+			return nil
+		}
+		on := true
+		if target, ok := m.selectedMsg(); ok && target.ID == id {
+			old, has := target.Labels[k]
+			on = !has || old != v
+		}
+		ctx, s, actor := m.ctx, m.store, m.actor
+		return func() tea.Msg {
+			_, err := s.Label(ctx, actor, id, text, on)
+			return changedMsg{err}
+		}
+	}
+	var cmd tea.Cmd
+	m.filter, cmd = m.filter.Update(msg)
+	return cmd
 }

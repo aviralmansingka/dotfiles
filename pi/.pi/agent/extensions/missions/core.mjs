@@ -268,6 +268,11 @@ export class MissionBridge {
     if (this.busSession) this.busSession.active = false;
     this.busSession = this.env.MISSION_ACTOR ? { active: true, pending: new Map(), delivered: new Map(), after: 0, tagCursor: 0 } : null;
   }
+  async registerBus(ctx) {
+    if (!this.busSession?.active) return;
+    try { await this.busCall(["actors", "register"]); }
+    catch (e) { this.error = e.message; ctx.ui.notify("Mission bus: " + e.message, "warning"); }
+  }
   busCall(args, signal) {
     const actor = this.env.MISSION_ACTOR || (this.hint && !this.hint.wrapped && this.attachedActor(this.hint.handle)) || this.env.PI_SUBAGENT_NAME;
     if (!actor) throw new Error("Set MISSION_ACTOR before sending a Holotable message.");

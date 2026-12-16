@@ -24,6 +24,7 @@ type Fake struct {
 	sending   sync.Mutex
 	links     []bus.SlackLink
 	typers    []bus.Typer
+	cursor    *int64
 }
 
 func NewFake() *Fake { return &Fake{payloads: map[int64]string{}} }
@@ -88,6 +89,41 @@ func (f *Fake) React(_ context.Context, actor string, id int64, emoji string, re
 	}
 	if len(m.Reactions) == 0 {
 		m.Reactions = nil
+	}
+	return clone(*m), nil
+}
+
+func (f *Fake) Label(_ context.Context, actor string, id int64, label string, on bool) (bus.Message, error) {
+	if err := bus.ValidActor(actor); err != nil {
+		return bus.Message{}, err
+	}
+	key, value, err := bus.ParseLabel(label)
+	if err != nil {
+		return bus.Message{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.find(id); !ok {
+		return bus.Message{}, fmt.Errorf("%w: message %d", bus.ErrNotFound, id)
+	}
+	m := &f.messages[id-1]
+	if m.DeletedAt != nil {
+		return bus.Message{}, fmt.Errorf("%w: message %d is deleted", bus.ErrInvalid, id)
+	}
+	old, has := m.Labels[key]
+	switch {
+	case on && (!has || old != value):
+		if m.Labels == nil {
+			m.Labels = map[string]string{}
+		}
+		m.Labels[key] = value
+		f.rev++
+	case !on && has:
+		delete(m.Labels, key)
+		if len(m.Labels) == 0 {
+			m.Labels = nil
+		}
+		f.rev++
 	}
 	return clone(*m), nil
 }
@@ -158,6 +194,27 @@ func (f *Fake) find(id int64) (bus.Message, bool) {
 		return bus.Message{}, false
 	}
 	return f.messages[id-1], true
+}
+
+func (f *Fake) touch(id, name string, at time.Time) {
+	if i := slices.IndexFunc(f.actors, func(a bus.Actor) bool { return a.ID == id }); i >= 0 {
+		f.actors[i].LastSeen = at
+		if name != "" {
+			f.actors[i].Name = name
+		}
+		return
+	}
+	f.actors = append(f.actors, bus.Actor{ID: id, Name: name, FirstSeen: at, LastSeen: at})
+}
+
+func (f *Fake) RegisterActor(_ context.Context, id, name string) error {
+	if err := bus.ValidActor(id); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.touch(id, name, time.Now().UTC())
+	return nil
 }
 
 func (f *Fake) known(actor string) bool {
@@ -236,14 +293,7 @@ func (f *Fake) Post(_ context.Context, in bus.PostInput) (bus.PostResult, error)
 		}
 	}
 	at := time.Now().UTC()
-	if i := slices.IndexFunc(f.actors, func(a bus.Actor) bool { return a.ID == in.Author }); i >= 0 {
-		f.actors[i].LastSeen = at
-		if in.AuthorName != "" {
-			f.actors[i].Name = in.AuthorName
-		}
-	} else {
-		f.actors = append(f.actors, bus.Actor{ID: in.Author, Name: in.AuthorName, FirstSeen: at, LastSeen: at})
-	}
+	f.touch(in.Author, in.AuthorName, at)
 	slices.Sort(mentions)
 	m := bus.Message{ID: int64(len(f.messages) + 1), Channel: channel, Re: in.Re, ReplyTo: in.ReplyTo, Author: in.Author, Text: in.Text,
 		Labels: maps.Clone(in.Labels), Mentions: mentions, IdempotencyKey: in.IdempotencyKey, CreatedAt: at}
@@ -402,4 +452,25 @@ func (f *Fake) Typers(context.Context) ([]bus.Typer, error) {
 		}
 	}
 	return out, nil
+}
+
+func (f *Fake) SlackCursor(context.Context) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.cursor == nil {
+		return 0, fmt.Errorf("%w: slack cursor", bus.ErrNotFound)
+	}
+	return *f.cursor, nil
+}
+
+func (f *Fake) SetSlackCursor(_ context.Context, seq int64) error {
+	if seq < 0 {
+		return fmt.Errorf("%w: slack cursor %d", bus.ErrInvalid, seq)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.cursor == nil || seq > *f.cursor {
+		f.cursor = &seq
+	}
+	return nil
 }

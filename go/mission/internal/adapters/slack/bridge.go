@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -13,7 +14,19 @@ import (
 
 type API interface {
 	PostMessage(ctx context.Context, channel, threadTS, username, text string) (ts string, err error)
+	UpdateMessage(ctx context.Context, channel, ts, text string) error
+	DeleteMessage(ctx context.Context, channel, ts string) error
+	AddReaction(ctx context.Context, channel, ts, name string) error
+	RemoveReaction(ctx context.Context, channel, ts, name string) error
+	UploadFile(ctx context.Context, channel, threadTS, name string, data []byte) error
+	DownloadFile(ctx context.Context, url string, limit int64) ([]byte, error)
 	UserName(ctx context.Context, user string) (string, error)
+}
+
+type File struct {
+	Name string
+	Size int64
+	URL  string
 }
 
 type Message struct {
@@ -24,6 +37,15 @@ type Message struct {
 	Text     string
 	TS       string
 	ThreadTS string
+	Files    []File
+}
+
+type Reaction struct {
+	Channel string
+	TS      string
+	User    string
+	Name    string
+	Removed bool
 }
 
 type Bridge struct {
@@ -32,32 +54,84 @@ type Bridge struct {
 	Config   Config
 	BotUser  string
 	Username func(actor string) string
+	Blob     func(ctx context.Context, a bus.Attachment) ([]byte, error)
 	Report   func(error)
+	Debug    func(format string, args ...any)
 
 	mu sync.Mutex
 }
 
-const catchUpWindow = 100
-
 const retryDelay = 5 * time.Second
 
+const changeBatch = 500
+
+var slackEmoji = map[string]string{
+	"thumbs_up":        "+1",
+	"heart":            "heart",
+	"eyes":             "eyes",
+	"white_check_mark": "white_check_mark",
+	"tada":             "tada",
+	"smile":            "smile",
+}
+
+func busEmoji(slackName string) (string, bool) {
+	name, _, _ := strings.Cut(slackName, "::")
+	if name == "thumbsup" {
+		name = "+1"
+	}
+	for emoji, s := range slackEmoji {
+		if s == name {
+			return emoji, true
+		}
+	}
+	return "", false
+}
+
 func (b *Bridge) Inbound(ctx context.Context, m Message) error {
-	channel, mapped := b.Config.Channels[m.Channel]
-	if !mapped || m.BotID != "" || m.User == "" || m.User == b.BotUser || m.TS == "" || (m.SubType != "" && m.SubType != "thread_broadcast") {
+	if _, mapped := b.Config.Channels[m.Channel]; !mapped || m.TS == "" {
+		return nil
+	}
+	switch m.SubType {
+	case "message_changed":
+		return b.inboundEdit(ctx, m)
+	case "message_deleted":
+		return b.inboundDelete(ctx, m)
+	case "", "thread_broadcast", "file_share":
+		return b.inboundPost(ctx, m)
+	}
+	return nil
+}
+
+func (b *Bridge) fromSlack(m Message) bool {
+	return m.BotID == "" && m.User != "" && m.User != b.BotUser
+}
+
+func (b *Bridge) inboundPost(ctx context.Context, m Message) error {
+	if !b.fromSlack(m) {
 		return nil
 	}
 	text := ToBus(m.Text, b.Config.Users)
-	if strings.TrimSpace(text) == "" {
-		return nil
-	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, err := b.Store.SlackLinkByTS(ctx, m.Channel, m.TS); !errors.Is(err, bus.ErrNotFound) {
 		return err
 	}
-	in := bus.PostInput{Channel: channel, Author: b.Config.Users[m.User], Text: text, IdempotencyKey: "slack:" + m.Channel + ":" + m.TS}
-	if in.Author == "" {
-		in.Author = UnmappedActor(m.User)
+	files, err := b.download(ctx, m)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(text) == "" {
+		var names []string
+		for _, f := range files {
+			names = append(names, f.Name)
+		}
+		text = strings.Join(names, ", ")
+	}
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	in := bus.PostInput{Channel: b.Config.Channels[m.Channel], Author: b.actor(m.User), Text: text, Attachments: files, IdempotencyKey: "slack:" + m.Channel + ":" + m.TS}
+	if _, mapped := b.Config.Users[m.User]; !mapped {
 		if name, err := b.API.UserName(ctx, m.User); err == nil {
 			in.AuthorName = name
 		}
@@ -89,30 +163,207 @@ func (b *Bridge) Inbound(ctx context.Context, m Message) error {
 	return b.Store.LinkSlack(ctx, bus.SlackLink{Message: posted.Message.ID, Channel: m.Channel, TS: m.TS, Origin: bus.SlackOriginSlack})
 }
 
+func (b *Bridge) download(ctx context.Context, m Message) ([]bus.AttachmentInput, error) {
+	var out []bus.AttachmentInput
+	for _, f := range m.Files {
+		if len(out) == bus.MaxAttachments {
+			b.debug("slack %s/%s: dropped %s, a message carries at most %d files", m.Channel, m.TS, f.Name, bus.MaxAttachments)
+			continue
+		}
+		if f.Size > bus.MaxAttachmentSize {
+			b.report(fmt.Errorf("slack %s/%s: %s is %d bytes; the limit is %d", m.Channel, m.TS, f.Name, f.Size, bus.MaxAttachmentSize))
+			continue
+		}
+		data, err := b.API.DownloadFile(ctx, f.URL, bus.MaxAttachmentSize)
+		if errors.Is(err, bus.ErrTooLarge) {
+			b.report(fmt.Errorf("slack %s/%s: %s: %w", m.Channel, m.TS, f.Name, err))
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("slack %s/%s: download %s: %w", m.Channel, m.TS, f.Name, err)
+		}
+		out = append(out, bus.AttachmentInput{Name: f.Name, Data: data})
+	}
+	return out, nil
+}
+
+func (b *Bridge) linked(ctx context.Context, channel, ts string) (bus.Message, bool, error) {
+	link, err := b.Store.SlackLinkByTS(ctx, channel, ts)
+	if errors.Is(err, bus.ErrNotFound) || (err == nil && link.Origin != bus.SlackOriginSlack) {
+		return bus.Message{}, false, nil
+	}
+	if err != nil {
+		return bus.Message{}, false, err
+	}
+	msg, err := b.message(ctx, link.Message)
+	return msg, err == nil && msg.DeletedAt == nil, err
+}
+
+func (b *Bridge) inboundEdit(ctx context.Context, m Message) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	msg, ok, err := b.linked(ctx, m.Channel, m.TS)
+	if err != nil || !ok {
+		return err
+	}
+	text := ToBus(m.Text, b.Config.Users)
+	if strings.TrimSpace(text) == "" || text == msg.Text {
+		return nil
+	}
+	if _, err := b.Store.Edit(ctx, msg.Author, msg.ID, text, bus.AnyRevision); err != nil {
+		return fmt.Errorf("slack edit %s/%s: %w", m.Channel, m.TS, err)
+	}
+	return nil
+}
+
+func (b *Bridge) inboundDelete(ctx context.Context, m Message) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	msg, ok, err := b.linked(ctx, m.Channel, m.TS)
+	if err != nil || !ok {
+		return err
+	}
+	if _, err := b.Store.Delete(ctx, msg.Author, msg.ID); err != nil {
+		return fmt.Errorf("slack delete %s/%s: %w", m.Channel, m.TS, err)
+	}
+	return nil
+}
+
+func (b *Bridge) InboundReaction(ctx context.Context, r Reaction) error {
+	if _, mapped := b.Config.Channels[r.Channel]; !mapped || r.User == "" || r.User == b.BotUser {
+		return nil
+	}
+	emoji, ok := busEmoji(r.Name)
+	if !ok {
+		b.debug("slack %s/%s: ignored :%s:, which the bus does not carry", r.Channel, r.TS, r.Name)
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	link, err := b.Store.SlackLinkByTS(ctx, r.Channel, r.TS)
+	if errors.Is(err, bus.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := b.Store.React(ctx, b.actor(r.User), link.Message, emoji, r.Removed); err != nil {
+		return fmt.Errorf("slack reaction %s/%s: %w", r.Channel, r.TS, err)
+	}
+	return nil
+}
+
+func (b *Bridge) actor(user string) string {
+	if actor, ok := b.Config.Users[user]; ok {
+		return actor
+	}
+	return UnmappedActor(user)
+}
+
+func (b *Bridge) slackSide(actor string) bool {
+	if strings.HasPrefix(actor, "slack.") {
+		return true
+	}
+	for _, a := range b.Config.Users {
+		if a == actor {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *Bridge) message(ctx context.Context, id int64) (bus.Message, error) {
+	ms, err := b.Store.Read(ctx, bus.ReadFilter{After: id - 1, Before: id + 1, Limit: 1})
+	if err != nil {
+		return bus.Message{}, err
+	}
+	if len(ms) == 0 || ms[0].ID != id {
+		return bus.Message{}, fmt.Errorf("%w: message %d", bus.ErrNotFound, id)
+	}
+	return ms[0], nil
+}
+
 func (b *Bridge) Outbound(ctx context.Context, after, through int64) error {
-	channels, actors := invert(b.Config.Channels), invert(b.Config.Users)
 	for after < through {
-		messages, err := b.Store.Read(ctx, bus.ReadFilter{After: after, Before: through + 1, Limit: 500})
-		if err != nil || len(messages) == 0 {
+		changes, err := b.Store.Changes(ctx, after, changeBatch)
+		if err != nil || len(changes) == 0 {
 			return err
 		}
-		for _, m := range messages {
-			if channel, mapped := channels[m.Channel]; mapped {
-				if err := b.send(ctx, m, channel, actors); err != nil {
-					return err
-				}
+		for _, c := range changes {
+			if c.Seq > through {
+				return nil
 			}
-			after = m.ID
+			if err := b.apply(ctx, c); err != nil {
+				return err
+			}
+			if err := b.Store.SetSlackCursor(ctx, c.Seq); err != nil {
+				return err
+			}
+			after = c.Seq
 		}
 	}
 	return nil
 }
 
-func (b *Bridge) send(ctx context.Context, m bus.Message, channel string, actors map[string]string) error {
+func (b *Bridge) apply(ctx context.Context, c bus.Change) error {
+	msg, err := b.message(ctx, c.Message)
+	if errors.Is(err, bus.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	channel, mapped := invert(b.Config.Channels)[msg.Channel]
+	if !mapped {
+		return nil
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if c.Kind == "post" {
+		return b.send(ctx, msg, channel)
+	}
+	link, err := b.Store.SlackLinkByMessage(ctx, msg.ID)
+	if errors.Is(err, bus.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	switch {
+	case c.Kind == "edit" && link.Origin == bus.SlackOriginBus && msg.DeletedAt == nil:
+		err = b.API.UpdateMessage(ctx, link.Channel, link.TS, ToSlack(msg.Author, msg.Text, invert(b.Config.Users)))
+	case c.Kind == "delete" && link.Origin == bus.SlackOriginBus:
+		err = b.API.DeleteMessage(ctx, link.Channel, link.TS)
+	case c.Kind == "react" && !b.slackSide(c.Actor):
+		err = b.mirrorReactions(ctx, msg, link)
+	}
+	if err != nil {
+		return fmt.Errorf("slack %s of message %d: %w", c.Kind, msg.ID, err)
+	}
+	return nil
+}
+
+func (b *Bridge) mirrorReactions(ctx context.Context, msg bus.Message, link bus.SlackLink) error {
+	for emoji, name := range slackEmoji {
+		var err error
+		if slices.ContainsFunc(msg.Reactions[emoji], func(a string) bool { return !b.slackSide(a) }) {
+			err = b.API.AddReaction(ctx, link.Channel, link.TS, name)
+		} else {
+			err = b.API.RemoveReaction(ctx, link.Channel, link.TS, name)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (b *Bridge) send(ctx context.Context, m bus.Message, channel string) error {
 	if _, err := b.Store.SlackLinkByMessage(ctx, m.ID); !errors.Is(err, bus.ErrNotFound) {
 		return err
+	}
+	if m.DeletedAt != nil {
+		return nil
 	}
 	thread := ""
 	if m.Re != 0 {
@@ -128,57 +379,72 @@ func (b *Bridge) send(ctx context.Context, m bus.Message, channel string, actors
 	if b.Username != nil {
 		username = b.Username(m.Author)
 	}
-	ts, err := b.API.PostMessage(ctx, channel, thread, username, ToSlack(m.Author, m.Text, actors))
+	ts, err := b.API.PostMessage(ctx, channel, thread, username, ToSlack(m.Author, m.Text, invert(b.Config.Users)))
 	if err != nil {
 		return fmt.Errorf("slack post of message %d: %w", m.ID, err)
 	}
-	return b.Store.LinkSlack(ctx, bus.SlackLink{Message: m.ID, Channel: channel, TS: ts, Origin: bus.SlackOriginBus})
+	if err := b.Store.LinkSlack(ctx, bus.SlackLink{Message: m.ID, Channel: channel, TS: ts, Origin: bus.SlackOriginBus}); err != nil {
+		return err
+	}
+	if thread == "" {
+		thread = ts
+	}
+	for _, a := range m.Attachments {
+		if b.Blob == nil {
+			break
+		}
+		data, err := b.Blob(ctx, a)
+		if err == nil {
+			err = b.API.UploadFile(ctx, channel, thread, a.Name, data)
+		}
+		if err != nil {
+			b.report(fmt.Errorf("slack upload of %s on message %d: %w", a.Name, m.ID, err))
+		}
+	}
+	return nil
 }
 
 func (b *Bridge) Cursor(ctx context.Context) (int64, error) {
-	head, err := b.Store.Head(ctx)
-	if err != nil {
-		return 0, err
+	seq, err := b.Store.SlackCursor(ctx)
+	if errors.Is(err, bus.ErrNotFound) {
+		return b.Store.Rev(ctx)
 	}
-	cursor := head
-	for _, channel := range b.Config.Channels {
-		recent, err := b.Store.Read(ctx, bus.ReadFilter{Channel: channel, Before: head + 1, Limit: catchUpWindow})
-		if err != nil {
-			return 0, err
-		}
-		for i := len(recent) - 1; i >= 0; i-- {
-			_, err := b.Store.SlackLinkByMessage(ctx, recent[i].ID)
-			if err == nil {
-				cursor = min(cursor, recent[i].ID)
-				break
-			}
-			if !errors.Is(err, bus.ErrNotFound) {
-				return 0, err
-			}
-		}
-	}
-	return cursor, nil
+	return seq, err
 }
 
 func (b *Bridge) Sync(ctx context.Context, cursor int64) error {
 	for {
-		head, err := b.Store.Wait(ctx, cursor)
+		rev, err := b.Store.WaitRev(ctx, cursor)
 		if err == nil {
-			err = b.Outbound(ctx, cursor, head)
+			err = b.Outbound(ctx, cursor, rev)
 		}
 		switch {
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case err == nil:
-			cursor = head
+			cursor = rev
 			continue
-		case b.Report != nil:
-			b.Report(err)
+		}
+		b.report(err)
+		if seq, cerr := b.Store.SlackCursor(ctx); cerr == nil {
+			cursor = seq
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(retryDelay):
 		}
+	}
+}
+
+func (b *Bridge) report(err error) {
+	if b.Report != nil {
+		b.Report(err)
+	}
+}
+
+func (b *Bridge) debug(format string, args ...any) {
+	if b.Debug != nil {
+		b.Debug(format, args...)
 	}
 }
