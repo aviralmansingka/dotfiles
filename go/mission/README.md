@@ -498,4 +498,32 @@ fails. Bars take env overrides, for example `CHAT_WAKE_P95_MS=1` to see a failur
   under 8 ms (`RENDER_BAR_RE` narrows which). It skips while none exist.
 - `parity` scores `docs/holotable-parity.json` against the Vercel board and checks that
   every proof (a file, or `file:TestName`) exists.
+- `quality` scores agent replies against `agents/.agents/skills/missions/chat-style.md`,
+  the chat style that the Pi extension adds to every Holotable delivery. Other harnesses can
+  load the same file, for example
+  `claude -p --append-system-prompt "$(cat agents/.agents/skills/missions/chat-style.md)"`. The 25 cases in
+  `scripts/fixtures/mission-replies/scenarios.json` give each case a thread, the message,
+  the addressed actor, what the agent knows, and the facts the reply must contain or must
+  not claim. Deterministic checks: 3 lines and 400 characters unless the case allows more,
+  no filler phrases, answer first, at most one question (exactly one for a vague request),
+  the required facts, no false claims, silence or a reaction where expected, and long output
+  in an attachment or `<details>`. A case passes when every check passes.
+  - With no flags it scores the good and bad reply that `candidates.json` keeps per case, and
+    passes when every good reply passes and every bad one scores lower. This checks the
+    scorer itself; `scripts/test-mission-reply-eval.mjs` runs it in CI.
+  - `scripts/verify-missions quality --candidates FILE` scores `{"case-id": {"text", "react", "attachments"}}`; a missing
+    reply or `{}` means silence.
+  - `scripts/verify-missions quality --live --harness pi|claude --model M` seeds a temp bus per case, runs the harness
+    headless with the chat style as its appended system prompt, and scores what it posted
+    or reacted. It saves `replies.json`, which the candidates mode can score again. It needs the harness, its model
+    keys, and Go to build the CLI. It has not run yet.
+  - The LLM judge scores answers the ask, needed info, brevity, Slack tone, no fake
+    back-and-forth, and accuracy against the context, 1–5 each. A reply passes the judge
+    when no score is under 3 and the mean is at least 4; a live or candidates run passes
+    when 90% of cases pass both parts. With fixtures, the judge must also pass 90% of good
+    replies and score each good reply above its bad one. `ANTHROPIC_API_KEY` selects
+    Anthropic (`REPLY_JUDGE_MODEL`, default `claude-opus-5-5`, and `ANTHROPIC_BASE_URL`);
+    `OPENAI_API_KEY` with `REPLY_JUDGE_MODEL` selects any OpenAI-compatible API
+    (`OPENAI_BASE_URL`). `REPLY_JUDGE_PROVIDER` picks one when both keys are set. With no key,
+    or with `scripts/verify-missions quality --no-judge`, the judge is skipped and the run says why.
 - `all` runs them all and writes `summary.json` and `summary.md`.

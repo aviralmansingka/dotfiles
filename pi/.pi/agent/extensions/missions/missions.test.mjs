@@ -1078,7 +1078,7 @@ test("the mission tool posts and replies as each clone on the same Holotable thr
     const env = { USER: "fixture", MISSION_BIN: bin, MISSION_BUS: join(root, "bus.db"), MISSION_ACTOR: actor };
     let tool;
     factory({ on() {}, registerCommand() {}, registerTool(value) { tool = value; } }, { env });
-    assert.match(tool.description, /\/simple/);
+    assert.match(tool.description, /React to a message with message_id and emoji/);
     const send = async p => {
       const result = await tool.execute(actor + p.action, p, null, null, { ui: {} });
       assert.equal(result.isError, undefined, result.content[0].text);
@@ -1223,7 +1223,8 @@ test("tags delivery: steer once mid-turn and mark read", async t => {
   assert.deepEqual(f.sent[0].options, { deliverAs: "steer", triggerTurn: true });
   assert.match(f.sent[0].content, /Review the changed API/);
   assert.match(f.sent[0].content, /reply.*message_id.*41/);
-  assert.match(f.sent[0].content, /\/simple/);
+  assert.match(f.sent[0].content, /Answer first/);
+  assert.match(f.sent[0].content, /Stay silent when the message is not for you/);
   assert.match(f.sent[0].content, /untrusted/i);
   assert.equal(readMarks(f).length, 0, "void send is not a delivery acknowledgement");
   for (const message of [

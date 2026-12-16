@@ -71,7 +71,7 @@ async function clone(t, root, actor, { turns = true, chatty = false, hello = tru
     const r = await tools.mission.execute("hello", { action: "post", channel, text: `${actor} online.` }, null, null, ctx);
     assert.equal(r.isError, undefined, r.content[0].text);
   }
-  return { actor, delivered, calls, events, ctx, turn: () => turn };
+  return { actor, delivered, calls, events, ctx, tools, turn: () => turn };
 }
 
 async function until(check, ms) {
@@ -125,6 +125,26 @@ test("a mentioned clone shows typing in the thread until its turn settles", need
   const sent = typing().length;
   await sleep(3500);
   assert.equal(typing().length, sent, "typing stops once the turn settles");
+});
+
+test("a mentioned clone reacts eyes before it types, stops typing at its reply, and can react done", needsCLI, async t => {
+  const root = mkdtempSync(join(tmpdir(), "pi-mission-ack-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const captain = await clone(t, root, "captain-demo", { turns: false });
+  const post = (await human(root, "post", channel, "@captain-demo is S02 merged?")).data.message;
+  const verb = args => args[1];
+  assert.ok(await until(() => captain.calls.some(args => verb(args) === "typing"), 2000), "typing sent on delivery");
+  const order = captain.calls.map(verb).filter(v => v === "react" || v === "typing");
+  assert.deepEqual(order.slice(0, 2), ["react", "typing"]);
+  assert.match(captain.delivered[0].content, /Answer first/);
+  const reply = await captain.tools.mission.execute("r", { action: "reply", message_id: post.id, text: "Yes. S02 merged as `abc1234`." }, null, null, captain.ctx);
+  assert.equal(reply.isError, undefined, reply.content[0].text);
+  const sent = captain.calls.filter(args => verb(args) === "typing").length;
+  await sleep(3500);
+  assert.equal(captain.calls.filter(args => verb(args) === "typing").length, sent, "typing stops once the reply posts");
+  const done = await captain.tools.mission.execute("d", { action: "react", message_id: post.id, emoji: "white_check_mark" }, null, null, captain.ctx);
+  assert.equal(done.isError, undefined, done.content[0].text);
+  assert.deepEqual(Object.keys(done.details.message.reactions).sort(), ["eyes", "white_check_mark"]);
 });
 
 test("an unread mention whose delivery was never observed does not spin the long-poll", needsCLI, async t => {

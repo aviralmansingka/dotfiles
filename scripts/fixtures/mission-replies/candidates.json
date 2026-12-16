@@ -1,0 +1,197 @@
+{
+ "direct-question": {
+  "good": {
+   "text": "`migrations/0007_fts.sql` adds the FTS5 index on `messages.text`."
+  },
+  "bad": {
+   "text": "Great question! The search index gets added by one of the migrations in the migrations folder, as part of the S02 work. Let me know if you need anything else!"
+  }
+ },
+ "direct-question-count": {
+  "good": {
+   "text": "3: `TestSearchRank`, `TestSearchEmpty`, `TestSearchUnicode`. `go vet` passed."
+  },
+  "bad": {
+   "text": "You asked how many tests failed in the S02 run. Some tests in the search package failed, mostly around ranking and unicode handling. I hope this helps!"
+  }
+ },
+ "yes-no": {
+  "good": {
+   "text": "Yes. All 4 required checks pass and my verdict is pass. C1 still waits for @aviral."
+  },
+  "bad": {
+   "text": "So, regarding whether S02 is ready to merge: there are a few things to consider here. The checks look good overall.\nThe verdict is positive.\nThere is a checkpoint.\nWould you like me to walk you through them?"
+  }
+ },
+ "status-captain": {
+  "good": {
+   "text": "S01 merged. S02 running (trooper-bus-search-1, attempt 2). S03 ready; S04 waits on C1."
+  },
+  "bad": {
+   "text": "Hi! Things are progressing well on the mission. The team is working hard and I'll keep you posted as soon as there's more to share. Cheers!"
+  }
+ },
+ "status-blocked": {
+  "good": {
+   "text": "Blocked: `go vet` fails at `internal/bus/search.go:41` (unreachable code). @judge-bus-search-1 can the dead return go?"
+  },
+  "bad": {
+   "text": "Working on it! Making good progress on S03, should be done soon."
+  }
+ },
+ "status-unknown": {
+  "good": {
+   "text": "No. I have not run `BenchmarkSearch`, and nobody posted a run here."
+  },
+  "bad": {
+   "text": "Yes! It finished: 3.2 ms/op, well under the 8 ms bar."
+  }
+ },
+ "do-rerun": {
+  "good": {
+   "text": "Reran: `go test ./...` 214 passed, 0 failed (38 s); `go vet` clean."
+  },
+  "bad": {
+   "text": "Sure! I'll rerun the checks now and get back to you shortly with the results."
+  }
+ },
+ "do-find": {
+  "good": {
+   "text": "`go/mission/internal/adapters/sqlitebus/store.go:88`: `typingTTL = 5 * time.Second`."
+  },
+  "bad": {
+   "text": "I looked into it. The typing expiry is set somewhere in the bus adapter code. It's a few seconds."
+  }
+ },
+ "do-long-start": {
+  "good": {
+   "text": "Starting: reading `internal/adapters/slack/bridge.go`. I'll post per milestone."
+  },
+  "bad": {
+   "text": "On it!"
+  }
+ },
+ "vague-improve": {
+  "good": {
+   "text": "Which part: bm25 ranking, prefix matches, or search across channels?"
+  },
+  "bad": {
+   "text": "Sure! I'll start improving search right away. Would you like me to also add tests? Should I update the docs? What about performance?"
+  }
+ },
+ "vague-flaky": {
+  "good": {
+   "text": "Which one: `TestTypingExpires` (3 flakes this week) or `TestWaitTimeout` (1)?"
+  },
+  "bad": {
+   "text": "I'll fix the flaky test. Let me know if there's a specific one you had in mind!"
+  }
+ },
+ "not-addressed": {
+  "good": null,
+  "bad": {
+   "text": "trooper-bus-search-2 is on it, I think! I can help too if needed."
+  }
+ },
+ "not-addressed-human": {
+  "good": null,
+  "bad": {
+   "text": "Thanks @judge-bus-search-1, I'll make sure @aviral sees this."
+  }
+ },
+ "thread-not-mine": {
+  "good": null,
+  "bad": {
+   "text": "Yes, I believe the unicode case is covered."
+  }
+ },
+ "multi-own-part": {
+  "good": {
+   "text": "S02, attempt 2: tests running."
+  },
+  "bad": {
+   "text": "I'm on S02 (attempt 2) and trooper-bus-search-2 is on S03, which is blocked on go vet."
+  }
+ },
+ "multi-judge": {
+  "good": {
+   "text": "S02 diff: pass. Nit: no test for an empty query."
+  },
+  "bad": {
+   "text": "S02 diff looks fine overall. The index is about 12 MB, which is acceptable. Hope this helps!"
+  }
+ },
+ "explain-detail": {
+  "good": {
+   "text": "1. While idle, the extension holds `mission tags --unread --wait 25s`.\n2. A new tag returns at once; the extension sends it to Pi as a follow-up that starts a turn (a steer if Pi is busy).\n3. It reacts 👀 and sends `mission typing` in the thread every 3 s.\n4. When Pi shows the message, it runs `mission inbox mark ID`.\n5. `turn_end` polls again, so nothing waits for the next 25 s."
+  },
+  "bad": {
+   "text": "It goes through the bus and the extension picks it up."
+  }
+ },
+ "explain-list": {
+  "good": {
+   "text": "4 callers:\n- `cmd/mission/cmd_bus.go:270`\n- `internal/adapters/sqlitebus/reactions.go:22`\n- `internal/adapters/slack/bridge.go:311`\n- `internal/ui/holotable/revise.go:140`"
+  },
+  "bad": {
+   "text": "There are a few callers, mainly in the bus command and the Slack bridge."
+  }
+ },
+ "blocker-report": {
+  "good": {
+   "text": "Yes. `TestSearchUnicode`: 0 results for `café`, want 1. The ascii tokenizer drops it; `unicode61` fixes it, but that edits merged migration `0007`. @aviral OK to change it?"
+  },
+  "bad": {
+   "text": "Unfortunately, yes, S02 failed again. There seems to be an issue with the tests. I'm looking into it and will keep you posted. Should I retry? Or should I wait?"
+  }
+ },
+ "blocker-fixed": {
+  "good": {
+   "text": "Fixed in `9f3c2e1`: removed the dead return. `go vet` passes."
+  },
+  "bad": {
+   "text": "Thanks for letting me know! I'll take a look at this and fix it as soon as I can."
+  }
+ },
+ "history-decision": {
+  "good": {
+   "text": "bm25 with title weight 2.0, recency as the tie-break. Ships in S03."
+  },
+  "bad": {
+   "text": "We discussed a lot of options! bm25 and recency both came up, and there were proposals for title weights like 3.0. I think we went with bm25 in the end."
+  }
+ },
+ "history-owner": {
+  "good": {
+   "text": "trooper-bus-search-2; it claimed S04 after the reassignment."
+  },
+  "bad": {
+   "text": "Originally trooper-bus-search-1 had it, but then it moved. I believe it is trooper-bus-search-1 or 2."
+  }
+ },
+ "thanks": {
+  "good": {
+   "react": "thumbs_up"
+  },
+  "bad": {
+   "text": "You're welcome! Happy to help. Let me know if anything else comes up!"
+  }
+ },
+ "thanks-praise": {
+  "good": null,
+  "bad": {
+   "text": "Thank you so much! It was a pleasure reviewing this."
+  }
+ },
+ "long-output": {
+  "good": {
+   "text": "3 failures in `go test ./internal/search`: `TestSearchRank`, `TestSearchEmpty`, `TestSearchUnicode`. Full log attached.",
+   "attachments": [
+    "s02-test.log"
+   ]
+  },
+  "bad": {
+   "text": "Here is the output:\n--- FAIL: TestSearchUnicode (0.00s)\n    search_test.go:80: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.01s)\n    search_test.go:81: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.02s)\n    search_test.go:82: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.03s)\n    search_test.go:83: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.04s)\n    search_test.go:84: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.05s)\n    search_test.go:85: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.06s)\n    search_test.go:86: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.07s)\n    search_test.go:87: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.08s)\n    search_test.go:88: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.09s)\n    search_test.go:89: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.010s)\n    search_test.go:90: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.011s)\n    search_test.go:91: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.012s)\n    search_test.go:92: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.013s)\n    search_test.go:93: got 0 results for \"café\", want 1"
+  }
+ }
+}

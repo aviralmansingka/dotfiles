@@ -4,13 +4,22 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, renameSync, existsSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const exec = promisify(execFile);
 const BUS_WAIT = "25s";
 const TYPING_EVERY_MS = 3000;
 const hash = text => createHash("sha256").update(text).digest("hex");
 export const slug = title => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64).replace(/-$/, "");
+export const CHAT_STYLE_FALLBACK = "Reply in 1-3 lines. Answer first with exact names and numbers. No filler or sign-off. Stay silent when the message is not for you.";
+export function chatStyle(env = process.env) {
+  const here = dirname(realpathSync(fileURLToPath(import.meta.url)));
+  const candidates = [env.MISSION_CHAT_STYLE, join(here, "../../../../../agents/.agents/skills/missions/chat-style.md"),
+    join(env.HOME || homedir(), ".agents/skills/missions/chat-style.md")];
+  for (const file of candidates) if (file && existsSync(file)) return readFileSync(file, "utf8").trim();
+  return CHAT_STYLE_FALLBACK;
+}
 const active = a => a && ["running", "reported"].includes(a.status);
 
 export function judgeTask({ handle, attempt, step, artifact, evidence, acceptance, checks, vault, binary = "mission", cwd }) {
@@ -301,6 +310,7 @@ export class MissionBridge {
   }
   startTyping(message) {
     this.stopTyping();
+    this.typingFor = message;
     const args = ["typing", message.channel, "--thread", String(message.re || message.id)];
     const beat = () => this.busCall(args).catch(() => {});
     beat();
@@ -308,6 +318,7 @@ export class MissionBridge {
     this.typing.unref?.();
   }
   stopTyping() {
+    this.typingFor = undefined;
     clearInterval(this.typing);
     this.typing = undefined;
   }
@@ -348,7 +359,8 @@ export class MissionBridge {
         JSON.stringify(message),
         ...(message.labels?.kind === "event" ? [] : [
           `To answer in Holotable, use the mission tool with action=reply, message_id=${message.id}, and text.`,
-          "Use the /simple skill for your reply. A local Pi response does not reach Holotable.",
+          "A local Pi response does not reach Holotable. Follow this chat style:",
+          this.chatStyle ??= chatStyle(this.env),
         ]),
         ...(completion(message) ? [
           `Read the current board with mission steps ${handle}. Only dispatch work the ledger marks ready.`,
@@ -361,8 +373,10 @@ export class MissionBridge {
         pi.sendMessage({ customType: "mission-bus", content, display: true, details: { missionBusDelivery: request.token } },
           { deliverAs: ctx.isIdle() ? "followUp" : "steer", triggerTurn: true });
       } catch (e) { session.pending.delete(message.id); throw e; }
-      Promise.resolve().then(() => this.busCall(["react", String(message.id), "eyes"])).catch(() => {});
-      if (tagged) this.startTyping(message);
+      const typing = tagged ? message : undefined;
+      if (typing) this.typingFor = typing;
+      Promise.resolve().then(() => this.busCall(["react", String(message.id), "eyes"])).catch(() => {})
+        .then(() => { if (typing && this.typingFor === typing && session.active) this.startTyping(message); });
       return request;
     };
     session.polling = (async () => {
@@ -637,7 +651,14 @@ export class MissionBridge {
       if (reply && (!Number.isSafeInteger(p.message_id) || p.message_id < 1)) throw new Error("Reply needs a positive message_id.");
       if (!reply && (!channel?.trim() || channel.startsWith("--") || /^\d+$/.test(channel))) throw new Error("Post needs a channel name.");
       const target = reply ? String(p.message_id) : channel;
-      return this.busCall([p.action, target, p.text, "--idempotency-key", p.event_id || eventID]);
+      const posted = await this.busCall([p.action, target, p.text, "--idempotency-key", p.event_id || eventID]);
+      const thread = posted?.message?.re;
+      if (reply && thread && [this.typingFor?.id, this.typingFor?.re].includes(thread)) this.stopTyping();
+      return posted;
+    }
+    if (p.action === "react") {
+      if (!Number.isSafeInteger(p.message_id) || p.message_id < 1) throw new Error("React needs a positive message_id.");
+      return this.busCall(["react", String(p.message_id), p.emoji || "thumbs_up"]);
     }
     if (p.action === "list") return (await this.call(["list"])).map(r => ({handle:r.handle,title:r.mission.title,status:r.state.status,step:r.state.current_step,checkpoint:r.state.pending_checkpoint}));
     if (p.action === "define") {
