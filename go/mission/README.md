@@ -267,3 +267,15 @@ binary, uses a temporary bus, receives a live mention from a finite writer proce
 and waits for that process before cleanup. Output goes to gitignored `tapes/out/`.
 `tapes/holotable-s05.tape` jumps across channels, filters by label and author, switches
 to the commander profile, and yanks a command.
+
+Drives run the real binary in a private tmux server, without VHS. From the repo root,
+`scripts/verify-missions ui` runs every `tapes/drive/*.drive` scenario through
+`go test ./internal/e2e` (opt-in with `MISSION_E2E=1`; it skips without tmux), checks
+that no tmux server or process outlives a run, and turns each capture into a PNG under
+`tapes/out/drive/<scenario>/`. One scenario: `scripts/holo-drive
+go/mission/tapes/drive/desktop-chat.drive`; `scripts/holo-drive` with no arguments prints
+the script language (`size`, `env`, `start`, `key`, `type`, `click`, `wheel`, `run`,
+`expect-run`, `wait`, `expect`, `expect-not`, `wait-exit`, `capture`, `sleep`). A failed
+step prints its line, the reason and the last screen, and exits 1. Screenshots:
+`scripts/holo-shot tapes/out/drive/desktop-chat/` (Node with Playwright) renders each
+`.ansi` capture over the gruvbox background.
