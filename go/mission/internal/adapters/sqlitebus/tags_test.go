@@ -45,7 +45,7 @@ func TestTagsSeparateGeneralInbox(t *testing.T) {
 	if got := entries(bus.InboxQuery{Actor: "human", Tags: true, UnreadOnly: true}); len(got) != 2 || got[0].Message.ID != root.ID || got[1].Message.ID != reply.ID {
 		t.Fatalf("tagged root must follow replies: %+v", got)
 	}
-	if got := entries(bus.InboxQuery{Actor: "human/captain"}); len(got) != 2 || got[0].Reason != bus.ReasonMention || got[1].Reason != bus.ReasonThread {
+	if got := entries(bus.InboxQuery{Actor: "human/captain"}); len(got) != 1 || got[0].Reason != bus.ReasonMention {
 		t.Fatalf("agent reasons changed: %+v", got)
 	}
 	for _, reason := range []string{bus.ReasonDecision, bus.ReasonFailure, bus.ReasonCheckpoint} {

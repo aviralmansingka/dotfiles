@@ -288,15 +288,8 @@ func checkLoopStore(ctx context.Context, t *testing.T, s bus.Store, all []bus.Me
 		t.Fatalf("judge mention inbox = %+v, %v", judgeInbox, err)
 	}
 	inbox, err := s.Inbox(ctx, bus.InboxQuery{Actor: loopWorker})
-	if err != nil || len(inbox) != 3 {
-		t.Fatalf("worker inbox = %+v, %v; want the alert and the two judge replies", inbox, err)
-	}
-	for _, e := range inbox {
-		handled := e.Message.Re == root.ID
-		if handled != (e.ReadAt != nil) {
-			t.Fatalf("worker inbox entry %d (%s: %q) read=%v; the loop must mark exactly the replies it handled",
-				e.Message.ID, e.Reason, e.Message.Text, e.ReadAt != nil)
-		}
+	if err != nil || len(inbox) != 1 {
+		t.Fatalf("worker inbox = %+v, %v; want only the alert, since agent replies wake no agent", inbox, err)
 	}
 	unread, err := s.Inbox(ctx, bus.InboxQuery{Actor: loopWorker, UnreadOnly: true})
 	if err != nil || len(unread) != 1 || unread[0].Message.ID != alert.ID || unread[0].Reason != bus.ReasonMention {

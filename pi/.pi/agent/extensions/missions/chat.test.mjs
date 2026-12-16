@@ -38,8 +38,7 @@ const human = async (root, ...args) =>
 // A Pi session for one clone. A follow-up with triggerTurn runs a turn the way
 // Pi does: agent_start, the message lands (message_end), the model replies with
 // the mission tool when the message tags this clone, turn_end, agent_settled.
-// Tagged clones follow the thread, so each also gets the others' replies.
-async function clone(t, root, actor, { turns = true } = {}) {
+async function clone(t, root, actor, { turns = true, chatty = false, hello = true } = {}) {
   const factory = await loadFactory();
   const events = {}, tools = {}, delivered = [], calls = [];
   let idle = true, turn = Promise.resolve();
@@ -50,8 +49,8 @@ async function clone(t, root, actor, { turns = true } = {}) {
     await events.agent_start({}, ctx);
     await events.message_end({ message: { role: "custom", ...message } }, ctx);
     const id = Number(/message_id=(\d+)/.exec(message.content)[1]);
-    if (message.content.includes("@" + actor)) {
-      const r = await tools.mission.execute("reply-" + id, { action: "reply", message_id: id, text: `pong from ${actor}` }, null, null, ctx);
+    if (chatty || message.content.includes("@" + actor)) {
+      const r = await tools.mission.execute("reply-" + id, { action: "reply", message_id: id, text: chatty ? "Copy." : `pong from ${actor}` }, null, null, ctx);
       assert.equal(r.isError, undefined, r.content[0].text);
     }
     await events.turn_end({}, ctx);
@@ -68,8 +67,10 @@ async function clone(t, root, actor, { turns = true } = {}) {
     run: async (binary, args, options) => { calls.push(args); return (await exec(binary, args, { encoding: "utf8", ...options })).stdout; } });
   await events.session_start({}, ctx);
   t.after(() => events.session_shutdown({}, ctx));
-  const hello = await tools.mission.execute("hello", { action: "post", channel, text: `${actor} online.` }, null, null, ctx);
-  assert.equal(hello.isError, undefined, hello.content[0].text);
+  if (hello) {
+    const r = await tools.mission.execute("hello", { action: "post", channel, text: `${actor} online.` }, null, null, ctx);
+    assert.equal(r.isError, undefined, r.content[0].text);
+  }
   return { actor, delivered, calls, events, ctx, turn: () => turn };
 }
 
@@ -157,11 +158,52 @@ test("five clones tagged in one message each get it once", needsCLI, async t => 
   for (const c of clones) {
     const roll = c.delivered.filter(d => d.content.includes(`message_id=${post.id},`));
     assert.equal(roll.length, 1, `${c.actor} gets the roll call once`);
-    assert.equal(c.delivered.length, actors.length, `${c.actor} also gets each other reply once`);
-    assert.equal(new Set(c.delivered.map(d => /message_id=(\d+)/.exec(d.content)[1])).size, actors.length);
+    assert.equal(c.delivered.length, 1, `${c.actor} is not woken by the other clones' replies`);
   }
   const replies = (await human(root, "read", String(post.id))).data.messages.filter(m => m.re === post.id);
   assert.deepEqual(replies.map(m => m.author).sort(), actors.map(a => `${USER}/${a}`).sort());
+});
+
+test("chatty clones in a followed thread wake only for people and mentions, so the thread stays bounded", needsCLI, async t => {
+  const root = mkdtempSync(join(tmpdir(), "pi-mission-no-storm-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const actors = ["commander", "captain-demo", "trooper-demo-1"];
+  const clones = [];
+  for (const actor of actors) clones.push(await clone(t, root, actor, { chatty: true }));
+  await sleep(300);
+  const post = (await human(root, "post", channel, actors.map(a => "@" + a).join(" ") + " status?")).data.message;
+  assert.ok(await until(() => clones.every(c => c.delivered.length), 2000), "all three delivered within 2 s");
+  await Promise.all(clones.map(c => c.turn()));
+  await sleep(2000);
+  await Promise.all(clones.map(c => c.turn()));
+  const thread = () => human(root, "read", String(post.id)).then(r => r.data.messages);
+  assert.equal((await thread()).length, 1 + actors.length, "one reply per clone, no replies to replies");
+  for (const c of clones) assert.equal(c.delivered.length, 1, `${c.actor} woke ${c.delivered.length} times`);
+
+  const followUp = (await human(root, "reply", String(post.id), "thanks, all")).data.message;
+  assert.ok(await until(() => clones.every(c => c.delivered.length === 2), 2000), "a person's reply in the thread wakes each follower");
+  await Promise.all(clones.map(c => c.turn()));
+  await sleep(2000);
+  await Promise.all(clones.map(c => c.turn()));
+  const messages = await thread();
+  assert.equal(messages.length, 2 * (1 + actors.length), `bounded thread: ${messages.length} messages`);
+  for (const c of clones) {
+    assert.equal(c.delivered.length, 2, `${c.actor} woke ${c.delivered.length} times`);
+    assert.match(c.delivered[1].content, new RegExp(`message_id=${followUp.id},`));
+  }
+});
+
+test("a clone is mentionable as soon as its session starts, before it posts", needsCLI, async t => {
+  const root = mkdtempSync(join(tmpdir(), "pi-mission-register-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const scout = await clone(t, root, "scout-demo-1", { hello: false });
+  const actors = (await human(root, "actors")).data.actors.map(a => a.id);
+  assert.ok(actors.includes(`${USER}/scout-demo-1`), `actors ${actors}`);
+  const post = await human(root, "post", channel, "@scout-demo-1 ping");
+  assert.equal(post.ok, true, JSON.stringify(post.error));
+  assert.deepEqual(post.data.message.mentions, [`${USER}/scout-demo-1`]);
+  assert.ok(await until(() => scout.delivered.length > 0, 2000), "delivered within 2 s");
+  await scout.turn();
 });
 
 test("mission-chat-latency times a scripted responder's reply", needsCLI, async t => {

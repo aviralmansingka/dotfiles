@@ -30,6 +30,8 @@ func Run(t *testing.T, f Factory) {
 		{"Attachments", attachments},
 		{"MentionResolution", mentionResolution},
 		{"InboxReadMarks", inbox},
+		{"AgentRepliesWakeAgentsOnlyOnMention", agentRepliesWakeAgentsOnlyOnMention},
+		{"RegisteredActorIsMentionable", registeredActorIsMentionable},
 		{"ChannelsPrefixAndPrivate", channels},
 		{"ChannelReadPositions", channelReadPositions},
 		{"Follows", follows},
@@ -384,11 +386,11 @@ func inbox(t *testing.T, f Factory) {
 	noErr(t, s.Follow(ctx, "cy/pi", bus.FollowTarget{Channel: "ops"}))
 	noErr(t, s.Follow(ctx, "bo/pi", bus.FollowTarget{Channel: "other"}))
 	noErr(t, s.Follow(ctx, "dee/pi", bus.FollowTarget{Channel: "other"}))
-	root := post(t, s, bus.PostInput{Channel: "ops", Author: "ana/pi", Text: "deploy?", Mentions: []string{"dee/pi", "bo/pi"}})
+	root := post(t, s, bus.PostInput{Channel: "ops", Author: "ana", Text: "deploy?", Mentions: []string{"dee/pi", "bo/pi"}})
 	if fmt.Sprint(root.Mentions) != "[bo/pi dee/pi]" {
 		t.Fatalf("mentions = %v", root.Mentions)
 	}
-	reply := post(t, s, bus.PostInput{Re: root.ID, Author: "bo/pi", Text: "on it", Mentions: []string{"ana/pi", "bo/pi"}})
+	reply := post(t, s, bus.PostInput{Re: root.ID, Author: "bo/pi", Text: "on it", Mentions: []string{"ana", "bo/pi"}})
 	check := func(actor string, want map[int64]string) {
 		t.Helper()
 		got := map[int64]string{}
@@ -402,36 +404,39 @@ func inbox(t *testing.T, f Factory) {
 			t.Fatalf("inbox(%s) = %v, want %v", actor, got, want)
 		}
 	}
-	check("ana/pi", map[int64]string{reply.ID: bus.ReasonMention})
 	check("bo/pi", map[int64]string{root.ID: bus.ReasonMention})
-	check("dee/pi", map[int64]string{root.ID: bus.ReasonMention, reply.ID: bus.ReasonThread})
-	check("cy/pi", map[int64]string{root.ID: bus.ReasonChannel, reply.ID: bus.ReasonChannel})
+	check("dee/pi", map[int64]string{root.ID: bus.ReasonMention})
+	check("cy/pi", map[int64]string{root.ID: bus.ReasonChannel})
+	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "ana", Tags: true})).get(t); len(got) != 1 || got[0].Message.ID != reply.ID || got[0].Reason != bus.ReasonMention {
+		t.Fatalf("tags(ana) = %+v", got)
+	}
 
 	noErr(t, s.Follow(ctx, "dee/pi", bus.FollowTarget{Thread: reply.ID}))
-	r2 := post(t, s, bus.PostInput{Re: root.ID, ReplyTo: reply.ID, Author: "ana/pi", Text: "thanks"})
-	check("dee/pi", map[int64]string{root.ID: bus.ReasonMention, reply.ID: bus.ReasonThread, r2.ID: bus.ReasonThread})
+	r2 := post(t, s, bus.PostInput{Re: root.ID, ReplyTo: reply.ID, Author: "ana", Text: "thanks"})
+	check("dee/pi", map[int64]string{root.ID: bus.ReasonMention, r2.ID: bus.ReasonThread})
 	check("bo/pi", map[int64]string{root.ID: bus.ReasonMention, r2.ID: bus.ReasonThread})
-	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "dee/pi", Reason: bus.ReasonThread})).get(t); len(got) != 2 || got[1].Message.ID != r2.ID {
+	check("cy/pi", map[int64]string{root.ID: bus.ReasonChannel, r2.ID: bus.ReasonChannel})
+	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "dee/pi", Reason: bus.ReasonThread})).get(t); len(got) != 1 || got[0].Message.ID != r2.ID {
 		t.Fatalf("inbox(dee/pi, thread) = %+v", got)
 	}
 	if _, err := s.Inbox(ctx, bus.InboxQuery{Actor: "dee/pi", Reason: "dm"}); !errors.Is(err, bus.ErrInvalid) {
 		t.Fatalf("unknown reason: %v", err)
 	}
 
-	if n := ok(s.MarkRead(ctx, "cy/pi", []int64{reply.ID})).get(t); n != 1 {
+	if n := ok(s.MarkRead(ctx, "cy/pi", []int64{root.ID})).get(t); n != 1 {
 		t.Fatalf("MarkRead one = %d", n)
 	}
 	all := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "cy/pi"})).get(t)
-	if len(all) != 3 || all[0].ReadAt != nil || all[1].ReadAt == nil || all[2].ReadAt != nil {
-		t.Fatalf("MarkRead changed more than reply: %+v", all)
+	if len(all) != 2 || all[0].ReadAt == nil || all[1].ReadAt != nil {
+		t.Fatalf("MarkRead changed more than root: %+v", all)
 	}
-	if n := ok(s.MarkUnread(ctx, "cy/pi", []int64{reply.ID})).get(t); n != 1 {
+	if n := ok(s.MarkUnread(ctx, "cy/pi", []int64{root.ID})).get(t); n != 1 {
 		t.Fatalf("MarkUnread = %d", n)
 	}
-	if n := ok(s.MarkUnread(ctx, "cy/pi", []int64{reply.ID})).get(t); n != 0 {
+	if n := ok(s.MarkUnread(ctx, "cy/pi", []int64{root.ID})).get(t); n != 0 {
 		t.Fatalf("MarkUnread repeated = %d", n)
 	}
-	if n := ok(s.MarkReadThrough(ctx, "cy/pi", reply.ID)).get(t); n != 2 {
+	if n := ok(s.MarkReadThrough(ctx, "cy/pi", root.ID)).get(t); n != 1 {
 		t.Fatalf("MarkReadThrough = %d", n)
 	}
 	unread := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "cy/pi", UnreadOnly: true})).get(t)
@@ -442,12 +447,98 @@ func inbox(t *testing.T, f Factory) {
 		t.Fatalf("MarkReadThrough all = %d", n)
 	}
 	noErr(t, s.Unfollow(ctx, "cy/pi", bus.FollowTarget{Channel: "ops"}))
-	post(t, s, bus.PostInput{Channel: "ops", Author: "ana/pi", Text: "quiet"})
+	post(t, s, bus.PostInput{Channel: "ops", Author: "ana", Text: "quiet"})
 	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "cy/pi", UnreadOnly: true})).get(t); len(got) != 0 {
 		t.Fatalf("after unfollow = %+v", got)
 	}
 	if err := s.Follow(ctx, "cy/pi", bus.FollowTarget{Thread: 9999}); !errors.Is(err, bus.ErrNotFound) {
 		t.Fatalf("follow unknown thread: %v", err)
+	}
+}
+
+func agentRepliesWakeAgentsOnlyOnMention(t *testing.T, f Factory) {
+	s, _ := f(t)
+	ctx := context.Background()
+	agents := []string{"ana/commander", "ana/captain-demo", "ana/trooper-demo-1"}
+	for _, a := range agents {
+		noErr(t, s.RegisterActor(ctx, a, ""))
+	}
+	unread := func(actor string) []int64 {
+		t.Helper()
+		var got []int64
+		for _, e := range ok(s.Inbox(ctx, bus.InboxQuery{Actor: actor, Tags: true, UnreadOnly: true})).get(t) {
+			got = append(got, e.Message.ID)
+		}
+		return got
+	}
+	markAll := func() {
+		t.Helper()
+		for _, a := range append([]string{"ana"}, agents...) {
+			ok(s.MarkReadThrough(ctx, a, 0)).get(t)
+		}
+	}
+	root := post(t, s, bus.PostInput{Channel: "m/dotfiles/demo", Author: "ana", Text: "status?", Mentions: agents})
+	for _, a := range agents {
+		if got := unread(a); !eq(got, []int64{root.ID}) {
+			t.Fatalf("human mention for %s = %v", a, got)
+		}
+	}
+	markAll()
+	var replies []int64
+	for round := 0; round < 3; round++ {
+		for _, a := range agents {
+			replies = append(replies, post(t, s, bus.PostInput{Re: root.ID, Author: a, Text: "Copy."}).ID)
+		}
+	}
+	for _, a := range agents {
+		if got := unread(a); len(got) != 0 {
+			t.Fatalf("agent replies woke %s: %v", a, got)
+		}
+	}
+	if got := unread("ana"); !eq(got, replies) {
+		t.Fatalf("the human sees agent replies: %v, want %v", got, replies)
+	}
+	markAll()
+	human := post(t, s, bus.PostInput{Re: root.ID, Author: "ana", Text: "thanks"})
+	for _, a := range agents {
+		if got := unread(a); !eq(got, []int64{human.ID}) {
+			t.Fatalf("human reply for %s = %v", a, got)
+		}
+	}
+	markAll()
+	tag := post(t, s, bus.PostInput{Re: root.ID, Author: agents[0], Text: "@trooper-demo-1 go", Mentions: []string{agents[2]}})
+	if got := unread(agents[2]); !eq(got, []int64{tag.ID}) {
+		t.Fatalf("agent mention = %v", got)
+	}
+	if got := unread(agents[1]); len(got) != 0 {
+		t.Fatalf("untagged agent woke: %v", got)
+	}
+	noErr(t, s.Follow(ctx, agents[1], bus.FollowTarget{Channel: "m/dotfiles/demo"}))
+	post(t, s, bus.PostInput{Channel: "m/dotfiles/demo", Author: agents[0], Text: "fyi"})
+	if got := unread(agents[1]); len(got) != 0 {
+		t.Fatalf("agent channel post woke a channel follower: %v", got)
+	}
+	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: agents[1], UnreadOnly: true})).get(t); len(got) != 0 {
+		t.Fatalf("agent channel post reached an agent inbox: %+v", got)
+	}
+}
+
+func registeredActorIsMentionable(t *testing.T, f Factory) {
+	s, _ := f(t)
+	ctx := context.Background()
+	if err := s.RegisterActor(ctx, "not valid!", ""); !errors.Is(err, bus.ErrInvalid) {
+		t.Fatalf("invalid actor: %v", err)
+	}
+	noErr(t, s.RegisterActor(ctx, "ana/captain-demo", ""))
+	noErr(t, s.RegisterActor(ctx, "ana/captain-demo", ""))
+	actors := ok(s.Actors(ctx)).get(t)
+	mentions := ok(bus.ResolveMentions("ana", "@captain-demo ping", actors)).get(t)
+	m := post(t, s, bus.PostInput{Channel: "ops", Author: "ana", Text: "@captain-demo ping", Mentions: mentions})
+	if !slices.Equal(m.Mentions, []string{"ana/captain-demo"}) {
+		t.Fatalf("mentions = %v", m.Mentions)
+	}
+	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "ana/captain-demo", Tags: true, UnreadOnly: true})).get(t); len(got) != 1 || got[0].Message.ID != m.ID {
+		t.Fatalf("tags = %+v", got)
 	}
 }
 

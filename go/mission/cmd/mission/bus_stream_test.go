@@ -237,19 +237,22 @@ func TestBusInboxReasonsAndFollows(t *testing.T) {
 	}
 	root := busOK(t, "ana", "--as", "captain-demo", "post", "m/plan", "kickoff @trooper-demo-1").Data.Message
 	streamOK(t, "ana", "--as", "judge-demo-1", "inbox", "follow", idStr(root.ID))
-	reply := busOK(t, "ana", "--as", "trooper-demo-1", "reply", idStr(root.ID), "on it").Data.Message
-	ping := busOK(t, "ana", "--as", "trooper-demo-1", "reply", idStr(root.ID), "@judge-demo-1 please check").Data.Message
+	copied := busOK(t, "ana", "--as", "trooper-demo-1", "reply", idStr(root.ID), "copy").Data.Message
+	reply := busOK(t, "ana", "--as", "", "reply", idStr(root.ID), "on it").Data.Message
+	ping := busOK(t, "ana", "--as", "", "reply", idStr(root.ID), "@judge-demo-1 please check").Data.Message
 
-	same("worker", reasons("ana", "trooper-demo-1"), map[int64]string{root.ID: bus.ReasonMention})
+	same("worker", reasons("ana", "trooper-demo-1"), map[int64]string{root.ID: bus.ReasonMention, reply.ID: bus.ReasonThread, ping.ID: bus.ReasonThread})
 	same("captain", reasons("ana", "captain-demo"), map[int64]string{reply.ID: bus.ReasonThread, ping.ID: bus.ReasonThread})
 	same("judge", reasons("ana", "judge-demo-1"), map[int64]string{reply.ID: bus.ReasonThread, ping.ID: bus.ReasonMention})
-	same("scout", reasons("ana", "scout-demo-1"), map[int64]string{
-		root.ID: bus.ReasonChannel, reply.ID: bus.ReasonChannel, ping.ID: bus.ReasonChannel})
+	same("scout", reasons("ana", "scout-demo-1"), map[int64]string{reply.ID: bus.ReasonChannel, ping.ID: bus.ReasonChannel})
+	if got := reasons("ana", "captain-demo"); got[copied.ID] != "" {
+		t.Fatalf("an agent reply woke another agent: %v", got)
+	}
 	same("judge --reason thread", reasons("ana", "judge-demo-1", "--reason", "thread"), map[int64]string{reply.ID: bus.ReasonThread})
-	same("scout --after --limit", reasons("ana", "scout-demo-1", "--after", idStr(root.ID), "--limit", "1"),
-		map[int64]string{reply.ID: bus.ReasonChannel})
+	same("scout --after --limit", reasons("ana", "scout-demo-1", "--after", idStr(reply.ID), "--limit", "1"),
+		map[int64]string{ping.ID: bus.ReasonChannel})
 	page := streamOK(t, "ana", "--as", "scout-demo-1", "inbox", "--unread", "--limit", "1")
-	if page.Data.Next != "mission --as 'scout-demo-1' inbox --unread --limit '1' --after "+idStr(root.ID) {
+	if page.Data.Next != "mission --as 'scout-demo-1' inbox --unread --limit '1' --after "+idStr(reply.ID) {
 		t.Fatalf("inbox next = %q", page.Data.Next)
 	}
 
@@ -258,7 +261,7 @@ func TestBusInboxReasonsAndFollows(t *testing.T) {
 		t.Fatalf("judge follows = %+v", follows)
 	}
 	streamOK(t, "ana", "--as", "scout-demo-1", "inbox", "unfollow", "m/plan")
-	quiet := busOK(t, "ana", "--as", "captain-demo", "post", "m/plan", "quiet").Data.Message
+	quiet := busOK(t, "ana", "--as", "", "post", "m/plan", "quiet").Data.Message
 	if got := reasons("ana", "scout-demo-1"); got[quiet.ID] != "" {
 		t.Fatalf("unfollowed channel still delivered: %v", got)
 	}
