@@ -134,8 +134,8 @@ type posted struct {
 // live updates arrive the same way.
 type (
 	startMsg struct {
-		head int64
-		err  error
+		head, rev int64
+		err       error
 	}
 	sidebarMsg struct {
 		seq      int
@@ -166,10 +166,11 @@ type (
 		msgs    []bus.Message
 		err     error
 	}
-	// liveMsg is the answer of the port's Wait: the store's new head.
+	// liveMsg is the answer of the port's WaitRev: the store's new change
+	// cursor and message head.
 	liveMsg struct {
-		head int64
-		err  error
+		head, rev int64
+		err       error
 	}
 	liveRetryMsg struct{}
 	stateMsg     struct {
@@ -196,7 +197,8 @@ type Model struct {
 	// live runs the port's Wait to follow other writers. Tests that step the
 	// model by hand turn it off, since Wait blocks until a post arrives.
 	live bool
-	head int64
+	head int64 // newest message id, which bounds mention checks
+	rev  int64 // newest change, which any edit, delete or reaction advances
 
 	width, height int
 	dark          bool
@@ -463,22 +465,30 @@ func (m *Model) Init() tea.Cmd {
 func (m *Model) start() tea.Cmd {
 	ctx, s := m.ctx, m.store
 	return func() tea.Msg {
+		rev, err := s.Rev(ctx)
+		if err != nil {
+			return startMsg{err: err}
+		}
 		head, err := s.Head(ctx)
-		return startMsg{head: head, err: err}
+		return startMsg{head: head, rev: rev, err: err}
 	}
 }
 
-// watch waits in the port until the store holds a message newer than after.
-// The head is read before the first loads, so nothing posted after them is
-// missed.
+// watch waits in the port until the store holds a change newer than after.
+// The cursor is read before the first loads, so nothing changed after them
+// is missed.
 func (m *Model) watch(after int64) tea.Cmd {
 	if !m.live {
 		return nil
 	}
 	ctx, s := m.ctx, m.store
 	return func() tea.Msg {
-		head, err := s.Wait(ctx, after)
-		return liveMsg{head: head, err: err}
+		rev, err := s.WaitRev(ctx, after)
+		if err != nil {
+			return liveMsg{err: err}
+		}
+		head, err := s.Head(ctx)
+		return liveMsg{head: head, rev: rev, err: err}
 	}
 }
 
@@ -885,8 +895,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.motion.step()
 	case startMsg:
 		m.errs[srcLive] = v.err
-		m.head = v.head
-		return tea.Batch(m.loadSidebar(), m.watch(v.head))
+		m.head, m.rev = v.head, v.rev
+		return tea.Batch(m.loadSidebar(), m.watch(v.rev))
 	case liveMsg:
 		return m.applyLive(v)
 	case notificationMsg:
@@ -909,7 +919,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		return m.loadSidebar()
 	case liveRetryMsg:
-		return m.watch(m.head)
+		return m.watch(m.rev)
 	case stateMsg:
 		m.errs[srcState] = v.err
 		for _, p := range v.state.Folded {
@@ -1010,8 +1020,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
-// applyLive re-reads what is on screen after another writer posted, then
-// waits again. A failed Wait rests a second before it is tried again.
+// applyLive re-reads what is on screen after another writer changed the
+// store, then waits again. A failed WaitRev rests a second before it is
+// tried again.
 func (m *Model) applyLive(v liveMsg) tea.Cmd {
 	if v.err != nil {
 		if m.ctx.Err() != nil || errors.Is(v.err, context.Canceled) {
@@ -1022,8 +1033,8 @@ func (m *Model) applyLive(v liveMsg) tea.Cmd {
 	}
 	m.errs[srcLive] = nil
 	after := m.head
-	m.head = max(m.head, v.head)
-	return tea.Batch(m.loadSidebar(), m.loadItems(true), m.readThread(true), m.watch(m.head), m.checkMentions(after, m.head))
+	m.head, m.rev = max(m.head, v.head), max(m.rev, v.rev)
+	return tea.Batch(m.loadSidebar(), m.loadItems(true), m.readThread(true), m.watch(m.rev), m.checkMentions(after, m.head))
 }
 
 // applyItems installs the main pane's rows. A fresh channel load selects the

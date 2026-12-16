@@ -35,6 +35,8 @@ func Run(t *testing.T, f Factory) {
 		{"Follows", follows},
 		{"Validation", validation},
 		{"Wait", wait},
+		{"RevAdvancesOnEveryMutation", revAdvancesOnEveryMutation},
+		{"WaitRevWakes", waitRevWakes},
 		{"ConcurrentWriters", concurrentWriters},
 	}
 	for _, c := range cases {
@@ -598,6 +600,59 @@ func wait(t *testing.T, f Factory) {
 		head = m.ID
 		cancel()
 	}
+}
+
+func revAdvancesOnEveryMutation(t *testing.T, f Factory) {
+	s, _ := f(t)
+	ctx := context.Background()
+	last := ok(s.Rev(ctx)).get(t)
+	advanced := func(what string) {
+		t.Helper()
+		r := ok(s.Rev(ctx)).get(t)
+		if r <= last {
+			t.Fatalf("%s: rev %d did not advance past %d", what, r, last)
+		}
+		last = r
+	}
+	post(t, s, bus.PostInput{Channel: "c", Author: "ana", Text: "one"})
+	advanced("post")
+	if _, err := s.Post(ctx, bus.PostInput{Channel: "c", Author: "ana", Text: "two", IdempotencyKey: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	advanced("keyed post")
+	if _, err := s.Post(ctx, bus.PostInput{Channel: "c", Author: "ana", Text: "two", IdempotencyKey: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	if r := ok(s.Rev(ctx)).get(t); r != last {
+		t.Fatalf("a duplicate post moved rev from %d to %d", last, r)
+	}
+}
+
+func waitRevWakes(t *testing.T, f Factory) {
+	s, open := f(t)
+	other := open(t)
+	ctx := context.Background()
+	m := post(t, s, bus.PostInput{Channel: "c", Author: "ana", Text: "root"})
+	for _, mutate := range []func(){
+		func() { post(t, other, bus.PostInput{Channel: "c", Author: "bo", Text: "posted"}) },
+	} {
+		after := ok(s.Rev(ctx)).get(t)
+		waitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		done := make(chan result[int64], 1)
+		go func() { done <- ok(s.WaitRev(waitCtx, after)) }()
+		time.Sleep(50 * time.Millisecond)
+		start := time.Now()
+		mutate()
+		got := (<-done).get(t)
+		if took := time.Since(start); took > 500*time.Millisecond {
+			t.Fatalf("WaitRev woke after %v", took)
+		}
+		if got <= after || got != ok(s.Rev(ctx)).get(t) {
+			t.Fatalf("WaitRev = %d after %d, rev %d", got, after, ok(s.Rev(ctx)).get(t))
+		}
+		cancel()
+	}
+	_ = m
 }
 
 func concurrentWriters(t *testing.T, f Factory) {

@@ -122,6 +122,15 @@ CREATE TABLE attachments (
 );
 CREATE INDEX attachments_sha256 ON attachments(sha256);
 `,
+	`
+CREATE TABLE changes (
+	seq     INTEGER PRIMARY KEY AUTOINCREMENT,
+	message INTEGER REFERENCES messages(id),
+	kind    TEXT NOT NULL CHECK (kind IN ('post', 'edit', 'delete', 'react', 'label', 'typing', 'attach')),
+	at      TEXT NOT NULL
+);
+INSERT INTO changes(message, kind, at) SELECT id, 'post', created_at FROM messages ORDER BY id;
+`,
 }
 
 const schemaVersionTable = `
