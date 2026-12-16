@@ -122,6 +122,47 @@ CREATE TABLE attachments (
 );
 CREATE INDEX attachments_sha256 ON attachments(sha256);
 `,
+	`
+CREATE TABLE changes (
+	seq     INTEGER PRIMARY KEY AUTOINCREMENT,
+	message INTEGER REFERENCES messages(id),
+	kind    TEXT NOT NULL CHECK (kind IN ('post', 'edit', 'delete', 'react', 'label', 'typing', 'attach')),
+	at      TEXT NOT NULL
+);
+INSERT INTO changes(message, kind, at) SELECT id, 'post', created_at FROM messages ORDER BY id;
+`,
+	`
+ALTER TABLE messages ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE messages ADD COLUMN edited_at TEXT;
+ALTER TABLE messages ADD COLUMN deleted_at TEXT;
+`,
+	`
+CREATE TABLE reactions (
+	message    INTEGER NOT NULL REFERENCES messages(id),
+	emoji      TEXT NOT NULL CHECK (emoji GLOB '[a-z0-9]*'),
+	actor      TEXT NOT NULL REFERENCES actors(id),
+	created_at TEXT NOT NULL,
+	PRIMARY KEY (message, emoji, actor)
+) WITHOUT ROWID;
+`,
+	`
+CREATE TABLE schedules (
+	id          INTEGER PRIMARY KEY AUTOINCREMENT,
+	author      TEXT NOT NULL REFERENCES actors(id),
+	channel     TEXT NOT NULL,
+	re          INTEGER REFERENCES messages(id),
+	text        TEXT NOT NULL,
+	labels      TEXT NOT NULL DEFAULT '{}',
+	next_at     TEXT,
+	every_s     INTEGER,
+	until_at    TEXT,
+	times_left  INTEGER,
+	n           INTEGER NOT NULL DEFAULT 0,
+	canceled_at TEXT,
+	created_at  TEXT NOT NULL
+);
+CREATE INDEX schedules_due ON schedules(next_at) WHERE next_at IS NOT NULL;
+`,
 }
 
 const schemaVersionTable = `

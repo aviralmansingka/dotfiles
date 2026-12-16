@@ -343,6 +343,7 @@ export class MissionBridge {
         pi.sendMessage({ customType: "mission-bus", content, display: true, details: { missionBusDelivery: request.token } },
           { deliverAs: ctx.isIdle() ? "followUp" : "steer", triggerTurn: true });
       } catch (e) { session.pending.delete(message.id); throw e; }
+      Promise.resolve().then(() => this.busCall(["react", String(message.id), "eyes"])).catch(() => {});
       return request;
     };
     session.polling = (async () => {

@@ -35,7 +35,16 @@ func Run(t *testing.T, f Factory) {
 		{"Follows", follows},
 		{"Validation", validation},
 		{"Wait", wait},
+		{"RevAdvancesOnEveryMutation", revAdvancesOnEveryMutation},
+		{"WaitRevWakes", waitRevWakes},
+		{"EditByAuthorOnly", editByAuthorOnly},
+		{"EditRevisionConflict", editRevisionConflict},
+		{"EditNewMentionReachesInbox", editNewMentionReachesInbox},
+		{"DeleteTombstones", deleteTombstones},
+		{"ReactToggleIdempotent", reactToggleIdempotent},
 		{"ConcurrentWriters", concurrentWriters},
+		{"Schedules", schedules},
+		{"ScheduleReachesOwnInbox", scheduleReachesOwnInbox},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, f) })
@@ -598,6 +607,196 @@ func wait(t *testing.T, f Factory) {
 		head = m.ID
 		cancel()
 	}
+}
+
+func revAdvancesOnEveryMutation(t *testing.T, f Factory) {
+	s, _ := f(t)
+	ctx := context.Background()
+	last := ok(s.Rev(ctx)).get(t)
+	advanced := func(what string) {
+		t.Helper()
+		r := ok(s.Rev(ctx)).get(t)
+		if r <= last {
+			t.Fatalf("%s: rev %d did not advance past %d", what, r, last)
+		}
+		last = r
+	}
+	post(t, s, bus.PostInput{Channel: "c", Author: "ana", Text: "one"})
+	advanced("post")
+	if _, err := s.Post(ctx, bus.PostInput{Channel: "c", Author: "ana", Text: "two", IdempotencyKey: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	advanced("keyed post")
+	if _, err := s.Post(ctx, bus.PostInput{Channel: "c", Author: "ana", Text: "two", IdempotencyKey: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	if r := ok(s.Rev(ctx)).get(t); r != last {
+		t.Fatalf("a duplicate post moved rev from %d to %d", last, r)
+	}
+	m := post(t, s, bus.PostInput{Channel: "c", Author: "ana", Text: "three"})
+	last = ok(s.Rev(ctx)).get(t)
+	ok(s.Edit(ctx, "ana", m.ID, "three, edited", bus.AnyRevision)).get(t)
+	advanced("edit")
+	ok(s.React(ctx, "bo", m.ID, "eyes", false)).get(t)
+	advanced("react")
+	ok(s.React(ctx, "bo", m.ID, "eyes", true)).get(t)
+	advanced("unreact")
+	ok(s.Delete(ctx, "ana", m.ID)).get(t)
+	advanced("delete")
+}
+
+func waitRevWakes(t *testing.T, f Factory) {
+	s, open := f(t)
+	other := open(t)
+	ctx := context.Background()
+	m := post(t, s, bus.PostInput{Channel: "c", Author: "ana", Text: "root"})
+	for _, mutate := range []func(){
+		func() { post(t, other, bus.PostInput{Channel: "c", Author: "bo", Text: "posted"}) },
+		func() { ok(other.Edit(ctx, "ana", m.ID, "edited", bus.AnyRevision)).get(t) },
+		func() { ok(other.React(ctx, "bo", m.ID, "tada", false)).get(t) },
+	} {
+		after := ok(s.Rev(ctx)).get(t)
+		waitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		done := make(chan result[int64], 1)
+		go func() { done <- ok(s.WaitRev(waitCtx, after)) }()
+		time.Sleep(50 * time.Millisecond)
+		start := time.Now()
+		mutate()
+		got := (<-done).get(t)
+		if took := time.Since(start); took > 500*time.Millisecond {
+			t.Fatalf("WaitRev woke after %v", took)
+		}
+		if got <= after || got != ok(s.Rev(ctx)).get(t) {
+			t.Fatalf("WaitRev = %d after %d, rev %d", got, after, ok(s.Rev(ctx)).get(t))
+		}
+		cancel()
+	}
+}
+
+func editByAuthorOnly(t *testing.T, f Factory) {
+	s, _ := f(t)
+	ctx := context.Background()
+	m := post(t, s, bus.PostInput{Channel: "c", Author: "ana", Text: "draft"})
+	post(t, s, bus.PostInput{Channel: "c", Author: "bo", Text: "hi"})
+	if _, err := s.Edit(ctx, "bo", m.ID, "hijack", bus.AnyRevision); !errors.Is(err, bus.ErrForbidden) {
+		t.Fatalf("edit by another actor: %v", err)
+	}
+	if _, err := s.Delete(ctx, "bo", m.ID); !errors.Is(err, bus.ErrForbidden) {
+		t.Fatalf("delete by another actor: %v", err)
+	}
+	if _, err := s.Edit(ctx, "ana", m.ID, "  ", bus.AnyRevision); !errors.Is(err, bus.ErrInvalid) {
+		t.Fatalf("empty edit: %v", err)
+	}
+	if _, err := s.Edit(ctx, "ana", 9999, "x", bus.AnyRevision); !errors.Is(err, bus.ErrNotFound) {
+		t.Fatalf("edit unknown: %v", err)
+	}
+	e := ok(s.Edit(ctx, "ana", m.ID, "final", bus.AnyRevision)).get(t)
+	if e.Text != "final" || e.Revision != 1 || e.EditedAt == nil || e.DeletedAt != nil || e.ID != m.ID {
+		t.Fatalf("edited = %+v", e)
+	}
+	got := ok(s.Read(ctx, bus.ReadFilter{Thread: m.ID})).get(t)
+	if len(got) != 1 || got[0].Text != "final" || got[0].Revision != 1 || got[0].EditedAt == nil {
+		t.Fatalf("read after edit = %+v", got)
+	}
+}
+
+func editRevisionConflict(t *testing.T, f Factory) {
+	s, _ := f(t)
+	ctx := context.Background()
+	m := post(t, s, bus.PostInput{Channel: "c", Author: "ana", Text: "v0"})
+	ok(s.Edit(ctx, "ana", m.ID, "v1", 0)).get(t)
+	if _, err := s.Edit(ctx, "ana", m.ID, "stale", 0); !errors.Is(err, bus.ErrConflict) {
+		t.Fatalf("stale revision: %v", err)
+	}
+	if e := ok(s.Edit(ctx, "ana", m.ID, "v2", 1)).get(t); e.Revision != 2 || e.Text != "v2" {
+		t.Fatalf("edit at revision 1 = %+v", e)
+	}
+}
+
+func editNewMentionReachesInbox(t *testing.T, f Factory) {
+	s, _ := f(t)
+	ctx := context.Background()
+	noErr(t, s.Follow(ctx, "cy/pi", bus.FollowTarget{Channel: "ops"}))
+	post(t, s, bus.PostInput{Channel: "ops", Author: "bo/pi", Text: "here"})
+	m := post(t, s, bus.PostInput{Channel: "ops", Author: "ana/pi", Text: "deploy?"})
+	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "bo/pi", Reason: bus.ReasonMention})).get(t); len(got) != 0 {
+		t.Fatalf("inbox before edit = %+v", got)
+	}
+	e := ok(s.Edit(ctx, "ana/pi", m.ID, "deploy? @bo/pi @cy/pi", bus.AnyRevision)).get(t)
+	if fmt.Sprint(e.Mentions) != "[bo/pi cy/pi]" {
+		t.Fatalf("mentions = %v", e.Mentions)
+	}
+	for _, actor := range []string{"bo/pi", "cy/pi"} {
+		got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: actor, Reason: bus.ReasonMention, UnreadOnly: true})).get(t)
+		if len(got) != 1 || got[0].Message.ID != m.ID || got[0].Message.Text != e.Text {
+			t.Fatalf("inbox(%s) after edit = %+v", actor, got)
+		}
+	}
+	follows := ok(s.Follows(ctx, "bo/pi")).get(t)
+	if !slices.Contains(follows, bus.FollowTarget{Thread: m.ID}) {
+		t.Fatalf("follows(bo/pi) = %+v", follows)
+	}
+	if _, err := s.Edit(ctx, "ana/pi", m.ID, "@nobody", bus.AnyRevision); !errors.Is(err, bus.ErrUnknownMention) {
+		t.Fatalf("unknown mention: %v", err)
+	}
+}
+
+func reactToggleIdempotent(t *testing.T, f Factory) {
+	s, _ := f(t)
+	ctx := context.Background()
+	m := post(t, s, bus.PostInput{Channel: "c", Author: "ana", Text: "ship it"})
+	ok(s.React(ctx, "bo", m.ID, ":eyes:", false)).get(t)
+	ok(s.React(ctx, "bo", m.ID, "eyes", false)).get(t)
+	rev := ok(s.Rev(ctx)).get(t)
+	ok(s.React(ctx, "bo", m.ID, "👀", false)).get(t)
+	if again := ok(s.Rev(ctx)).get(t); again != rev {
+		t.Fatalf("a repeated reaction moved rev from %d to %d", rev, again)
+	}
+	ok(s.React(ctx, "ana", m.ID, "eyes", false)).get(t)
+	r := ok(s.React(ctx, "ana", m.ID, "👍", false)).get(t)
+	if fmt.Sprint(r.Reactions) != "map[eyes:[bo ana] thumbs_up:[ana]]" {
+		t.Fatalf("reactions = %v", r.Reactions)
+	}
+	got := ok(s.Read(ctx, bus.ReadFilter{Thread: m.ID})).get(t)
+	if fmt.Sprint(got[0].Reactions) != fmt.Sprint(r.Reactions) {
+		t.Fatalf("read reactions = %v", got[0].Reactions)
+	}
+	ok(s.React(ctx, "bo", m.ID, "eyes", true)).get(t)
+	ok(s.React(ctx, "bo", m.ID, "eyes", true)).get(t)
+	ok(s.React(ctx, "ana", m.ID, "thumbs_up", true)).get(t)
+	r = ok(s.React(ctx, "ana", m.ID, "eyes", true)).get(t)
+	if len(r.Reactions) != 0 {
+		t.Fatalf("reactions after removing all = %v", r.Reactions)
+	}
+	if _, err := s.React(ctx, "bo", m.ID, "Not An Emoji", false); !errors.Is(err, bus.ErrInvalid) {
+		t.Fatalf("bad emoji: %v", err)
+	}
+	if _, err := s.React(ctx, "bo", 9999, "eyes", false); !errors.Is(err, bus.ErrNotFound) {
+		t.Fatalf("react unknown: %v", err)
+	}
+	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "ana"})).get(t); len(got) != 0 {
+		t.Fatalf("a reaction reached the inbox: %+v", got)
+	}
+}
+
+func deleteTombstones(t *testing.T, f Factory) {
+	s, _ := f(t)
+	ctx := context.Background()
+	root := post(t, s, bus.PostInput{Channel: "c", Author: "ana", Text: "root",
+		Attachments: []bus.AttachmentInput{{Name: "a.txt", Data: []byte("a")}}})
+	reply := post(t, s, bus.PostInput{Re: root.ID, Author: "bo", Text: "reply"})
+	d := ok(s.Delete(ctx, "ana", root.ID)).get(t)
+	if d.Text != "" || d.DeletedAt == nil || d.ID != root.ID || d.Attachments != nil {
+		t.Fatalf("deleted = %+v", d)
+	}
+	got := ok(s.Read(ctx, bus.ReadFilter{Thread: reply.ID})).get(t)
+	if !eq(ids(got), []int64{root.ID, reply.ID}) || got[0].DeletedAt == nil || got[0].Text != "" || got[1].Text != "reply" {
+		t.Fatalf("thread after delete = %+v", got)
+	}
+	if _, err := s.Edit(ctx, "ana", root.ID, "revive", bus.AnyRevision); !errors.Is(err, bus.ErrInvalid) {
+		t.Fatalf("edit deleted: %v", err)
+	}
+	post(t, s, bus.PostInput{Re: root.ID, Author: "bo", Text: "still a thread"})
 }
 
 func concurrentWriters(t *testing.T, f Factory) {
