@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
@@ -753,10 +752,7 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 	if l.quote != "" {
 		out = append(out, blank+l.quote)
 	}
-	var body []string
-	for _, line := range wrapWords(msg.Text, textW, m.mentionCaps(msg)) {
-		body = append(body, m.highlight(msg, line, m.pal.fg(m.pal.text)))
-	}
+	body := m.collapse(msg, m.body(msg, textW), l.selected)
 	// The labels follow the text two cells on, and wrap tag by tag, one
 	// cell apart, so none is cut where the pane is narrow.
 	if tags := m.labels(msg); len(tags) > 0 {
@@ -800,45 +796,19 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 // extra, when given, is the cells a word takes beyond its text once drawn:
 // a mention pill's two round ends.
 func wrapWords(text string, w int, extra ...func(string) int) []string {
-	more := func(string) int { return 0 }
-	if len(extra) > 0 && extra[0] != nil {
+	var more func(string) int
+	if len(extra) > 0 {
 		more = extra[0]
 	}
-	width := func(word string) int { return lg.Width(word) + more(word) }
 	var out []string
 	for _, para := range strings.Split(text, "\n") {
-		line, lineW := "", 0
-		for _, word := range strings.Fields(para) {
-			if strings.HasPrefix(word, "@") && width(word) > w && w > 1 {
-				if line != "" {
-					out = append(out, line)
-				}
-				cut := ansi.Truncate(word, max(1, w-more(word)), "…")
-				out, line, lineW = append(out, cut), "", 0
-				continue
-			}
-			for lg.Width(word) > w {
-				if line != "" {
-					out, line, lineW = append(out, line), "", 0
-				}
-				head := ansi.Truncate(word, w, "")
-				if head == "" { // a wide rune in a one-column pane
-					_, size := utf8.DecodeRuneInString(word)
-					head = word[:size]
-				}
-				out = append(out, head)
-				word = word[len(head):]
-			}
-			switch ww := width(word); {
-			case line == "":
-				line, lineW = word, ww
-			case lineW+1+ww <= w:
-				line, lineW = line+" "+word, lineW+1+ww
-			default:
-				out, line, lineW = append(out, line), word, ww
-			}
+		var words []word
+		for _, f := range strings.Fields(para) {
+			words = append(words, word{{text: f}})
 		}
-		out = append(out, line)
+		for _, line := range wrapSpans(words, w, more) {
+			out = append(out, joinWords(line))
+		}
 	}
 	return out
 }
