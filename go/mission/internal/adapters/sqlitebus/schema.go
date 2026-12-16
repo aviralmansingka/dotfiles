@@ -206,6 +206,18 @@ CREATE TABLE sync_cursors (
 	PRIMARY KEY (system, name)
 ) WITHOUT ROWID;
 `,
+	`
+CREATE TABLE unfurls (
+	url        TEXT PRIMARY KEY,
+	card       TEXT NOT NULL,
+	fetched_at TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE unfurl_hidden (
+	message   INTEGER PRIMARY KEY REFERENCES messages(id),
+	actor     TEXT NOT NULL,
+	hidden_at TEXT NOT NULL
+);
+`,
 }
 
 const schemaVersionTable = `
