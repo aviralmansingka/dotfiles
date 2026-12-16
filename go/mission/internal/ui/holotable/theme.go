@@ -75,7 +75,8 @@ type palette struct {
 	// solid is the fill of label chips and the composer.
 	solid    color.Color
 	badge    color.Color // the unread count pill: red, an alert
-	link     color.Color // "N replies"
+	link     color.Color // "N replies", and links in a message
+	code     color.Color // inline code in a message
 	newLine  color.Color // the New divider and "N new": red, an alert
 	alert    color.Color // failed, an error: red
 	warn     color.Color // a destructive action: orange, not an alert
@@ -116,6 +117,7 @@ func newPalette(dark bool) palette {
 		solid:         c(lSolidFil, solidFill),
 		badge:         c(gbLRed, gbRed),
 		link:          c(gbLBlue, gbBlue),
+		code:          c(gbLGreen, gbGreen),
 		newLine:       c(gbLRed, gbRed),
 		alert:         c(gbLRed, gbRed),
 		warn:          c(gbLOrng, gbOrng),
