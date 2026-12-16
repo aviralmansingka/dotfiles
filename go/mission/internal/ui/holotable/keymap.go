@@ -29,6 +29,7 @@ const (
 	actHalfUp
 	actOpen
 	actToggleThread
+	actDrawer
 	actInsert
 	actFold
 	actNextUnread
@@ -65,6 +66,7 @@ const (
 	actProfile
 	actYank
 	actYankCmd
+	actPin
 	actWriteHelp // a help row for a composer key; it resolves from no key
 )
 
@@ -109,6 +111,7 @@ var Keymap = []Binding{
 	bind("Focus", actFocusPrev, "shift+tab / ctrl+h", "focus the previous pane", "shift+tab", "ctrl+h"),
 	bind("Focus", actOpen, "enter", "open a channel or thread; fold a section", "enter"),
 	bind("Focus", actToggleThread, "t", "toggle the thread flyout", "t"),
+	bind("Focus", actDrawer, "ctrl+b / \\", "channels: focus them; narrow, the ☰ drawer", "ctrl+b", "\\"),
 	bind("Move", actDown, "j / down", "down", "j", "down"),
 	bind("Move", actUp, "k / up", "up", "k", "up"),
 	bind("Move", actTop, "gg", "top", "g g"),
@@ -123,6 +126,7 @@ var Keymap = []Binding{
 	bind("Views", actGoChannel, "gc", "focus the channels to pick one (j/k, enter)", "g c"),
 	bind("Views", actYank, "y", "yank the selected message id (OSC 52)", "y"),
 	bind("Views", actYankCmd, "yy", "yank its mission read ID command", "y y"),
+	bind("Views", actPin, "e", "expand or collapse a long message, and pin it so", "e"),
 	bind("Inbox and follows", actMarkRead, "m", "mark selected inbox entry read", "m"),
 	bind("Inbox and follows", actMarkThrough, "M", "mark all entries through selected id read", "M"),
 	bind("Inbox and follows", actMarkUnread, "u", "mark selected inbox entry unread (outside tasks)"),

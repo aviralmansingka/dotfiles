@@ -187,8 +187,11 @@ Each command prints one JSON envelope with `data.next` (`tail` streams).
 ```sh
 mission whoami | actors                    # acting identity (--as PROFILE) and visible actors
 mission channels [prefix] | channels create PATH [--private]
-mission post CHANNEL|ID TEXT [--file F] [--label k=v]... [--evidence PATH]... [--idempotency-key K]
-mission reply ID TEXT [--file F] [--label k=v]... [--evidence PATH]... [--idempotency-key K]
+mission post CHANNEL|ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--evidence PATH]...
+    [--idempotency-key K]
+mission reply ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--evidence PATH]...
+    [--idempotency-key K]
+mission attachment get ID|SHA256 [--output PATH]
 mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
     [--text S] [--after ID] [--before ID] [--limit N] [--last N] [--mark]
 mission tail [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
@@ -207,6 +210,19 @@ shows the newest N messages. Mark only the inbox entries you handled. Message
 ids only increase and may have gaps, so compare cursors with "greater than".
 `wait` exits 1 on timeout; `inbox --wait` returns `timed_out: true`. Private
 channels are hidden from listings, not access-controlled. The agent loop is in the missions skill § Comms.
+A Pi clone with `$MISSION_ACTOR` holds `mission tags --unread --wait 25s --after CURSOR`
+while idle, so a mention or thread reply starts its turn within a second.
+`scripts/mission-chat-latency ACTOR` posts a mention and times the clone's reply.
+
+`--attach PATH` adds a file to a post: up to 10 per message, 25 MiB each. `--file` is
+different: it supplies the message text. Messages list their attachments as `id`,
+`name`, `content_type`, `size` and `sha256`. Attachments never change. Their bytes
+are stored once per SHA-256 in `<bus>.files/` next to the bus database, before the
+message is written. An oversized file fails with `too_large`, and nothing is posted.
+`attachment get` takes an attachment id or SHA-256. It prints the attachment and
+the stored path, or copies the bytes to `--output PATH`. A repeated
+`--idempotency-key` is a duplicate only when the attachments have the same names
+and bytes, in the same order; otherwise it is an `idempotency_conflict`.
 
 ## Holotable inbox and follows
 
@@ -240,6 +256,18 @@ Getting around (S05):
   clipboard with OSC 52.
 - The last view and channel are saved per actor in `holotable.json`, and the next start
   opens there.
+- Messages render as Markdown: bold, italic, inline code, fenced code (kept verbatim,
+  long lines cut with …), lists, quotes, headings, links and rules. A message longer
+  than six rows shows its first six and `▸ N more lines` until selected. `e` pins the
+  selected message expanded or collapsed.
+
+On a phone (below 80 columns) the sidebar becomes a drawer. Tap the `☰` in the header,
+or press `ctrl+b` or `\`, to open it; it shows the unread total. Picking a channel opens
+it and closes the drawer. `esc` or a tap beside it also closes it. A thread or task card
+replaces the main pane, and `‹ back`, `q` or `esc` return. The mouse works at every
+width. Click a row to select it, and click the selected message to open its thread.
+Hover selects in the focused list, and the wheel moves its selection. Click a composer to
+write. Hold shift to select text with the terminal.
 
 New mentions of the acting actor emit BEL and an OSC 9 desktop notification. Old
 mentions at startup and self-mentions do not notify. Both signals default to on.
@@ -267,3 +295,15 @@ binary, uses a temporary bus, receives a live mention from a finite writer proce
 and waits for that process before cleanup. Output goes to gitignored `tapes/out/`.
 `tapes/holotable-s05.tape` jumps across channels, filters by label and author, switches
 to the commander profile, and yanks a command.
+
+Drives run the real binary in a private tmux server, without VHS. From the repo root,
+`scripts/verify-missions ui` runs every `tapes/drive/*.drive` scenario through
+`go test ./internal/e2e` (opt-in with `MISSION_E2E=1`; it skips without tmux), checks
+that no tmux server or process outlives a run, and turns each capture into a PNG under
+`tapes/out/drive/<scenario>/`. One scenario: `scripts/holo-drive
+go/mission/tapes/drive/desktop-chat.drive`; `scripts/holo-drive` with no arguments prints
+the script language (`size`, `env`, `start`, `key`, `type`, `click`, `wheel`, `run`,
+`expect-run`, `wait`, `expect`, `expect-not`, `wait-exit`, `capture`, `sleep`). A failed
+step prints its line, the reason and the last screen, and exits 1. Screenshots:
+`scripts/holo-shot tapes/out/drive/desktop-chat/` (Node with Playwright) renders each
+`.ansi` capture over the gruvbox background.

@@ -1,0 +1,113 @@
+#!/usr/bin/env node
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+
+const BG = '#282828', FG = '#ebdbb2';
+const BASE = ['#282828', '#cc241d', '#98971a', '#d79921', '#458588', '#b16286', '#689d6a', '#a89984',
+  '#928374', '#fb4934', '#b8bb26', '#fabd2f', '#83a598', '#d3869b', '#8ec07c', '#ebdbb2'];
+const hex = (r, g, b) => '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+function xterm256(n) {
+  if (n < 16) return BASE[n];
+  if (n >= 232) { const v = 8 + 10 * (n - 232); return hex(v, v, v); }
+  const c = [36, 6, 1].map((d) => Math.floor((n - 16) / d) % 6).map((v) => (v ? 55 + 40 * v : 0));
+  return hex(...c);
+}
+
+function sgr(pen, params) {
+  const p = params.split(/[;:]/).map((v) => (v === '' ? 0 : Number(v)));
+  for (let i = 0; i < p.length; i++) {
+    const n = p[i];
+    if (n === 0) Object.assign(pen, { fg: null, bg: null, bold: false, dim: false, italic: false, under: false, rev: false, strike: false });
+    else if (n === 1) pen.bold = true;
+    else if (n === 2) pen.dim = true;
+    else if (n === 3) pen.italic = true;
+    else if (n === 4) pen.under = true;
+    else if (n === 7) pen.rev = true;
+    else if (n === 9) pen.strike = true;
+    else if (n === 22) pen.bold = pen.dim = false;
+    else if (n === 23) pen.italic = false;
+    else if (n === 24) pen.under = false;
+    else if (n === 27) pen.rev = false;
+    else if (n === 29) pen.strike = false;
+    else if (n >= 30 && n <= 37) pen.fg = BASE[n - 30];
+    else if (n >= 90 && n <= 97) pen.fg = BASE[n - 82];
+    else if (n >= 40 && n <= 47) pen.bg = BASE[n - 40];
+    else if (n >= 100 && n <= 107) pen.bg = BASE[n - 92];
+    else if (n === 39) pen.fg = null;
+    else if (n === 49) pen.bg = null;
+    else if (n === 38 || n === 48) {
+      let c = null;
+      if (p[i + 1] === 5) { c = xterm256(p[i + 2]); i += 2; }
+      else if (p[i + 1] === 2) { c = hex(p[i + 2], p[i + 3], p[i + 4]); i += 4; }
+      if (n === 38) pen.fg = c; else pen.bg = c;
+    }
+  }
+}
+
+const wide = (c) => (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) ||
+  (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60) ||
+  (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x1f300 && c <= 0x1f64f) || (c >= 0x1f900 && c <= 0x1f9ff) ||
+  (c >= 0x20000 && c <= 0x3fffd);
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+function toHTML(text) {
+  const pen = { fg: null, bg: null };
+  const rows = text.replace(/\n$/, '').split('\n').map((line) => {
+    let html = '';
+    const re = /\x1b\[([0-9;:]*)m|\x1b\[[0-9;:?]*[A-Za-z]|\x1b[()][0-9A-Za-z]|([^\x1b]+)/gu;
+    for (const m of line.matchAll(re)) {
+      if (m[1] !== undefined) { sgr(pen, m[1]); continue; }
+      if (m[2] === undefined) continue;
+      let fg = pen.fg || FG, bg = pen.bg || BG;
+      if (pen.rev) [fg, bg] = [bg, fg];
+      const style = [`color:${fg}`, bg !== BG && `background:${bg}`, pen.bold && 'font-weight:bold',
+        pen.dim && 'opacity:.6', pen.italic && 'font-style:italic',
+        (pen.under || pen.strike) && `text-decoration:${pen.under ? 'underline' : ''} ${pen.strike ? 'line-through' : ''}`]
+        .filter(Boolean).join(';');
+      let body = '';
+      for (const ch of m[2]) {
+        const c = ch.codePointAt(0);
+        if (c < 0x80) { body += esc(ch); continue; }
+        if (c === 0xe0b4 || c === 0xe0b6) { body += `<i class="cap ${c === 0xe0b4 ? 'r' : 'l'}" style="--c:${fg}"></i>`; continue; }
+        const glyph = c >= 0xe000 && c <= 0xf8ff ? ' ' : ch;
+        body += `<i class="${wide(c) ? 'w2' : 'w1'}">${esc(glyph)}</i>`;
+      }
+      html += `<span style="${style}">${body}</span>`;
+    }
+    return `<div>${html}</div>`;
+  });
+  return `<!doctype html><meta charset="utf-8"><style>
+  body { margin: 0; background: ${BG}; }
+  #term { display: inline-block; padding: 16px; background: ${BG}; color: ${FG};
+    font: 15px/1.25 "DejaVu Sans Mono", "JetBrains Mono", "Liberation Mono", "Noto Sans Symbols 2", "Noto Color Emoji", monospace;
+    white-space: pre; font-variant-ligatures: none; }
+  #term div { height: 1.25em; }
+  i { font-style: normal; display: inline-block; text-align: center; overflow: visible; }
+  .w1 { width: 1ch; } .w2 { width: 2ch; }
+  .cap { width: 1ch; height: 1.25em; vertical-align: top; }
+  .cap.l { background: radial-gradient(circle at 100% 50%, var(--c) 70%, transparent 72%); }
+  .cap.r { background: radial-gradient(circle at 0% 50%, var(--c) 70%, transparent 72%); }
+  </style><div id="term">${rows.join('')}</div>`;
+}
+
+async function main() {
+  const files = process.argv.slice(2).flatMap((a) => (fs.statSync(a).isDirectory()
+    ? fs.readdirSync(a).filter((f) => f.endsWith('.ansi')).sort().map((f) => path.join(a, f)) : [a]));
+  if (!files.length) { console.error('usage: holo-shot FILE.ansi|DIR...'); process.exit(2); }
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 3000, height: 2000 }, deviceScaleFactor: 1 });
+    for (const f of files) {
+      await page.setContent(toHTML(fs.readFileSync(f, 'utf8')));
+      await page.evaluate(() => document.fonts.ready);
+      const out = f.replace(/\.ansi$/, '') + '.png';
+      await page.locator('#term').screenshot({ path: out });
+      console.log(out);
+    }
+  } finally {
+    await browser.close();
+  }
+}
+main().catch((e) => { console.error(e); process.exit(1); });

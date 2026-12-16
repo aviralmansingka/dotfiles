@@ -1,0 +1,174 @@
+// Paths: go/mission/**, pi/.pi/agent/extensions/missions/**, scripts/mission-chat-latency
+// Holotable push delivery against the real CLI and SQLite bus, with a fake Pi and no model.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const exec = promisify(execFile);
+const bin = process.env.MISSION_TEST_BIN;
+const needsCLI = { skip: !bin && "Run scripts/test-missions.sh for real CLI integration coverage" };
+const USER = "aviral", channel = "m/dotfiles/demo";
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function loadFactory() {
+  const { createRequire, default: Module } = await import("node:module");
+  const { resolveJiti } = await import("../test-lib/jiti.mjs");
+  const { jitiPath, nodePath } = resolveJiti();
+  process.env.NODE_PATH = nodePath; Module._initPaths();
+  const { createJiti } = createRequire(import.meta.url)(jitiPath);
+  const imported = createJiti(import.meta.url, { interopDefault: true })("./index.ts");
+  return imported.default || imported;
+}
+
+function busEnv(root, extra = {}) {
+  const env = { ...process.env, USER, MISSION_BUS: join(root, "bus.db"), MISSION_VAULT: join(root, "vault"),
+    MISSION_STATE_DIR: join(root, "cache"), MISSION_BIN: bin, ...extra };
+  for (const key of ["MISSION_ACTOR", "MISSION_HANDLE", "MISSION_SORTIE", "PI_SUBAGENT_NAME"]) if (!(key in extra)) delete env[key];
+  return env;
+}
+
+const human = async (root, ...args) =>
+  JSON.parse((await exec(bin, ["--json", ...args, "--as", ""], { env: busEnv(root), encoding: "utf8" })).stdout);
+
+// A Pi session for one clone. A follow-up with triggerTurn runs a turn the way
+// Pi does: agent_start, the message lands (message_end), the model replies with
+// the mission tool when the message tags this clone, turn_end, agent_settled.
+// Tagged clones follow the thread, so each also gets the others' replies.
+async function clone(t, root, actor, { turns = true } = {}) {
+  const factory = await loadFactory();
+  const events = {}, tools = {}, delivered = [], calls = [];
+  let idle = true, turn = Promise.resolve();
+  const ctx = { cwd: root, sessionManager: { getSessionId: () => actor, getSessionFile: () => join(root, actor + ".jsonl") },
+    hasPendingMessages: () => false, isIdle: () => idle, ui: { notify() {}, setStatus() {} } };
+  const runTurn = async message => {
+    idle = false;
+    await events.agent_start({}, ctx);
+    await events.message_end({ message: { role: "custom", ...message } }, ctx);
+    const id = Number(/message_id=(\d+)/.exec(message.content)[1]);
+    if (message.content.includes("@" + actor)) {
+      const r = await tools.mission.execute("reply-" + id, { action: "reply", message_id: id, text: `pong from ${actor}` }, null, null, ctx);
+      assert.equal(r.isError, undefined, r.content[0].text);
+    }
+    await events.turn_end({}, ctx);
+    idle = true;
+    await events.agent_settled({ aborted: false }, ctx);
+  };
+  factory({
+    on: (name, fn) => { events[name] = fn; }, registerCommand() {}, registerTool: tool => { tools[tool.name] = tool; },
+    sendMessage: (message, options) => {
+      delivered.push({ ...message, options, at: performance.now() });
+      if (turns && options.deliverAs === "followUp" && options.triggerTurn) turn = turn.then(() => runTurn(message));
+    },
+  }, { env: busEnv(root, { MISSION_ACTOR: actor }),
+    run: async (binary, args, options) => { calls.push(args); return (await exec(binary, args, { encoding: "utf8", ...options })).stdout; } });
+  await events.session_start({}, ctx);
+  t.after(() => events.session_shutdown({}, ctx));
+  const hello = await tools.mission.execute("hello", { action: "post", channel, text: `${actor} online.` }, null, null, ctx);
+  assert.equal(hello.isError, undefined, hello.content[0].text);
+  return { actor, delivered, calls, events, ctx, turn: () => turn };
+}
+
+async function until(check, ms) {
+  const deadline = performance.now() + ms;
+  while (!check() && performance.now() < deadline) await sleep(10);
+  return check();
+}
+
+test("an idle clone gets a mention within two seconds, once, and replies in the thread", needsCLI, async t => {
+  const root = mkdtempSync(join(tmpdir(), "pi-mission-push-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const captain = await clone(t, root, "captain-demo");
+  await sleep(300);
+  const quiet = captain.calls.length;
+  await sleep(2000);
+  assert.ok(captain.calls.length - quiet <= 1, `an idle clone blocks in the long-poll; ${captain.calls.length - quiet} CLI calls in 2 s`);
+
+  const start = performance.now();
+  const post = (await human(root, "post", channel, "@captain-demo ping")).data.message;
+  assert.ok(await until(() => captain.delivered.length > 0, 2000), "delivered within 2 s");
+  const latency = captain.delivered[0].at - start;
+  t.diagnostic(`mention to delivery: ${latency.toFixed(0)} ms`);
+  assert.deepEqual(captain.delivered[0].options, { deliverAs: "followUp", triggerTurn: true });
+  assert.match(captain.delivered[0].content, new RegExp(`message_id=${post.id},`));
+  await captain.turn();
+
+  const thread = (await human(root, "read", String(post.id))).data.messages;
+  const reply = thread.find(m => m.author === `${USER}/captain-demo`);
+  assert.ok(reply, "the clone's reply lands in the thread");
+  assert.equal(reply.re, post.id);
+  assert.equal(reply.text, "pong from captain-demo");
+  assert.deepEqual((await exec(bin, ["--json", "tags", "--unread", "--as", "captain-demo"], { env: busEnv(root), encoding: "utf8" })
+    .then(r => JSON.parse(r.stdout).data.entries)), [], "the delivered mention is marked read");
+  await sleep(1500);
+  await captain.events.turn_end({}, captain.ctx);
+  assert.equal(captain.delivered.length, 1, "delivered exactly once");
+});
+
+test("an unread mention whose delivery was never observed does not spin the long-poll", needsCLI, async t => {
+  const root = mkdtempSync(join(tmpdir(), "pi-mission-push-stuck-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const captain = await clone(t, root, "captain-demo", { turns: false });
+  await human(root, "post", channel, "@captain-demo ping");
+  assert.ok(await until(() => captain.delivered.length > 0, 2000));
+  await sleep(300);
+  const before = captain.calls.length;
+  await sleep(2000);
+  assert.ok(captain.calls.length - before <= 1, `${captain.calls.length - before} CLI calls in 2 s`);
+  assert.equal(captain.delivered.length, 1);
+  const unread = JSON.parse((await exec(bin, ["--json", "tags", "--unread", "--as", "captain-demo"], { env: busEnv(root), encoding: "utf8" })).stdout);
+  assert.equal(unread.data.entries.length, 1, "unobserved delivery stays unread for the retry path");
+});
+
+test("five clones tagged in one message each get it once", needsCLI, async t => {
+  const root = mkdtempSync(join(tmpdir(), "pi-mission-push-five-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const actors = ["commander", "captain-demo", "trooper-demo-1", "scout-demo-1", "judge-demo-1"];
+  const clones = [];
+  for (const actor of actors) clones.push(await clone(t, root, actor));
+  await sleep(300);
+  const start = performance.now();
+  const post = (await human(root, "post", channel, actors.map(a => "@" + a).join(" ") + " roll call")).data.message;
+  assert.ok(await until(() => clones.every(c => c.delivered.length), 2000), "all five delivered within 2 s");
+  t.diagnostic(clones.map(c => `${c.actor} ${(c.delivered[0].at - start).toFixed(0)} ms`).join(", "));
+  await Promise.all(clones.map(c => c.turn()));
+  await sleep(1500);
+  for (const c of clones) {
+    const roll = c.delivered.filter(d => d.content.includes(`message_id=${post.id},`));
+    assert.equal(roll.length, 1, `${c.actor} gets the roll call once`);
+    assert.equal(c.delivered.length, actors.length, `${c.actor} also gets each other reply once`);
+    assert.equal(new Set(c.delivered.map(d => /message_id=(\d+)/.exec(d.content)[1])).size, actors.length);
+  }
+  const replies = (await human(root, "read", String(post.id))).data.messages.filter(m => m.re === post.id);
+  assert.deepEqual(replies.map(m => m.author).sort(), actors.map(a => `${USER}/${a}`).sort());
+});
+
+test("mission-chat-latency times a scripted responder's reply", needsCLI, async t => {
+  const root = mkdtempSync(join(tmpdir(), "pi-mission-latency-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const env = busEnv(root);
+  const responder = spawn("bash", ["-c", `set -euo pipefail
+m() { "$MISSION_BIN" --json "$@" --as captain-demo; }
+after=$(m post ${channel} "captain-demo online." | jq .data.message.id)
+echo ready
+for _ in 1 2; do
+  msg=$(m wait ${channel} --text @captain-demo --after "$after" --timeout 20s | jq .data.message)
+  after=$(jq .id <<<"$msg")
+  m reply "$after" pong --idempotency-key "pong-$after" >/dev/null
+done`], { env, stdio: ["ignore", "pipe", "inherit"] });
+  t.after(() => responder.kill());
+  await new Promise(resolve => responder.stdout.once("data", resolve));
+  const script = fileURLToPath(new URL("../../../../../scripts/mission-chat-latency", import.meta.url));
+  for (let i = 0; i < 2; i++) {
+    const out = JSON.parse((await exec(script, ["captain-demo", "--channel", channel, "--timeout", "10s"], { env, encoding: "utf8" })).stdout);
+    t.diagnostic(JSON.stringify(out));
+    assert.equal(out.actor, `${USER}/captain-demo`);
+    assert.ok(out.reply_id > out.post_id);
+    assert.ok(out.seconds >= 0 && out.seconds < 5, String(out.seconds));
+  }
+  await assert.rejects(exec(script, ["captain-demo", "--channel", channel, "--timeout", "1s"], { env }), /timeout/);
+});
