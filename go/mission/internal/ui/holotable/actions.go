@@ -2,9 +2,13 @@ package holotable
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	lg "charm.land/lipgloss/v2"
+
+	"mission.local/prototype/internal/ports/bus"
 )
 
 const (
@@ -22,6 +26,8 @@ type actionSheet struct {
 	items []sheetItem
 }
 
+var barLabels = []string{"Reply", "React", "Thread", "More"}
+
 func (m *Model) touchRows() int {
 	if m.height >= tallTouchHeight {
 		return 2
@@ -37,7 +43,7 @@ func (m *Model) openActions() {
 	inMain := m.focus == PaneMain
 	items := []sheetItem{
 		{"Reply", func() tea.Cmd { return m.startReply(false) }},
-		{"React", nil},
+		{"React", func() tea.Cmd { m.openReactions(); return nil }},
 		{"Open thread", nil},
 		{"Copy id", func() tea.Cmd { return m.yank(false) }},
 	}
@@ -45,13 +51,44 @@ func (m *Model) openActions() {
 		items[2].act = m.open
 	}
 	if len(msg.Attachments) > 0 {
-		items = append(items, sheetItem{"Open attachment", nil})
+		items = append(items, sheetItem{"Open attachment", func() tea.Cmd { return m.fileKey(actOpenFile) }})
 	}
 	mark := sheetItem{label: "Mark read"}
 	if inMain && m.view.kind == entryInbox {
 		mark.act = func() tea.Cmd { return m.markInbox(actMarkRead) }
 	}
 	m.actions = &actionSheet{id: msg.ID, items: append(items, mark)}
+}
+
+var reactNames = []string{"thumbs_up", "heart", "eyes", "white_check_mark", "tada", "smile"}
+
+type reactedMsg struct{ err error }
+
+func (m *Model) openReactions() {
+	msg, ok := m.selectedMsg()
+	if !ok {
+		return
+	}
+	var items []sheetItem
+	for _, name := range reactNames {
+		mine := slices.Contains(msg.Reactions[name], m.actor)
+		label := bus.EmojiGlyph(name) + " " + strings.ReplaceAll(name, "_", " ")
+		if mine {
+			label += " ✓"
+		}
+		items = append(items, sheetItem{label, m.react(msg.ID, name, mine)})
+	}
+	m.actions = &actionSheet{id: msg.ID, items: items}
+}
+
+func (m *Model) react(id int64, name string, remove bool) func() tea.Cmd {
+	return func() tea.Cmd {
+		ctx, s, actor := m.ctx, m.store, m.actor
+		return func() tea.Msg {
+			_, err := s.React(ctx, actor, id, name, remove)
+			return reactedMsg{err}
+		}
+	}
 }
 
 func (m *Model) actionsBox() (x, y, w int, rows []string) {
@@ -92,3 +129,60 @@ func (m *Model) actionsTap(x, y int) tea.Cmd {
 }
 
 func (m *Model) phone() bool { return m.tier() == tierPhone }
+func (m *Model) barShown(thread bool) bool {
+	if !m.phone() || m.mode != ModeNormal || m.view.kind == entryTasks {
+		return false
+	}
+	if thread {
+		return m.focus == PaneThread && m.threadOpen && len(m.thread) > 0
+	}
+	return m.focus == PaneMain && len(m.items) > 0
+}
+
+func barSlot(i, w int) (int, int) { return i * w / len(barLabels), (i + 1) * w / len(barLabels) }
+
+func (m *Model) actionBar(w int) []string {
+	var row strings.Builder
+	dot := m.pal.fg(m.pal.faint).Render("·")
+	for i, label := range barLabels {
+		x0, x1 := barSlot(i, w)
+		if i > 0 {
+			row.WriteString(dot)
+			x0++
+		}
+		ink := m.pal.fg(m.pal.accent).Bold(true)
+		left := (x1 - x0 - lg.Width(label)) / 2
+		row.WriteString(strings.Repeat(" ", max(0, left)) + ink.Render(label) + strings.Repeat(" ", max(0, x1-x0-left-lg.Width(label))))
+	}
+	rows := []string{fit(row.String(), w)}
+	if m.touchRows() == 2 {
+		rows = append([]string{m.pal.fg(m.pal.frame).Render(strings.Repeat("─", w))}, rows...)
+	}
+	return rows
+}
+
+func (m *Model) barSlotAt(x, w int) int {
+	for i := range barLabels {
+		if _, x1 := barSlot(i, w); x < x1 {
+			return i
+		}
+	}
+	return len(barLabels) - 1
+}
+
+func (m *Model) barTap(slot int) tea.Cmd {
+	switch barLabels[slot] {
+	case "Reply":
+		return m.startReply(false)
+	case "React":
+		m.openReactions()
+	case "Thread":
+		if m.focus == PaneMain {
+			m.navFrom, m.navigating = m.here(), true
+			return m.open()
+		}
+	case "More":
+		m.openActions()
+	}
+	return nil
+}

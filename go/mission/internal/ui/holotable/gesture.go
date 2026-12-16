@@ -243,7 +243,10 @@ func (m *Model) long(h hit) bool {
 func (m *Model) tap(h hit) tea.Cmd {
 	m.freeMain, m.freeThread = nil, nil
 	if m.mode == ModeInsert {
-		if h.zone == zoneMainDock && !m.replying || h.zone == zoneThreadDock && m.replying {
+		switch {
+		case h.zone == zoneSend:
+			return m.tapSend(h.row == 1)
+		case h.zone == zoneMainDock && !m.replying, h.zone == zoneThreadDock && m.replying:
 			return nil
 		}
 		m.stopWriting()

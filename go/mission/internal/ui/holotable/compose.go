@@ -37,7 +37,10 @@ var (
 const (
 	// maxDraftRows is the most text rows a composer grows to; past it the
 	// draft scrolls inside the box.
-	maxDraftRows = 5
+	maxDraftRows   = 5
+	phoneDraftRows = 4
+	sendCols       = 2
+	sendHitCols    = 5
 	// maxCands is the most candidates a completion list shows at once.
 	maxCands = 6
 )
@@ -742,9 +745,9 @@ func (m *Model) pick() {
 // rows all showing, the view starts at the first; past the cap, it scrolls
 // no further than keeps the cursor's row in sight. fitted holds what the
 // last fit was for.
-func fitComposer(ta *textarea.Model, w int, fitted *string) {
+func fitComposer(ta *textarea.Model, w, most int, fitted *string) {
 	ta.SetWidth(max(1, w))
-	key := strconv.Itoa(ta.Width()) + "\x00" + ta.Value()
+	key := strconv.Itoa(ta.Width()) + "\x00" + strconv.Itoa(most) + "\x00" + ta.Value()
 	if *fitted == key {
 		return
 	}
@@ -760,7 +763,7 @@ func fitComposer(ta *textarea.Model, w int, fitted *string) {
 		ta.CursorEnd()
 		ta.CursorDown()
 	}
-	h := max(1, min(rows, maxDraftRows))
+	h := max(1, min(rows, most))
 	ta.MoveToBegin() // the view back at the top
 	ta.SetHeight(h)
 	for ta.Line() < row {
@@ -780,6 +783,9 @@ func (m *Model) dock(w int, thread bool) []string {
 	}
 	d := m.drafts[name]
 	var lines []string
+	if m.barShown(thread) {
+		lines = append(lines, m.actionBar(w)...)
+	}
 	if d != nil && d.replyTo != 0 {
 		lines = append(lines, m.quoteRow(d.replyTo, w))
 	}
@@ -789,11 +795,64 @@ func (m *Model) dock(w int, thread bool) []string {
 	if d != nil && len(d.files) > 0 {
 		lines = append(lines, m.draftFileRow(d.files, w))
 	}
-	lines = append(lines, m.composerBox(w, ta.View(), focused)...)
+	lines = append(lines, m.composerBox(w, ta.View(), focused, m.sendMark(name, ta.Value()))...)
 	if d != nil && d.err != nil {
 		lines = append(lines, m.errorRows(d.err, w)...)
 	}
 	return lines
+}
+
+func (m *Model) draftRows() int {
+	if m.phone() {
+		return phoneDraftRows
+	}
+	return maxDraftRows
+}
+
+func (m *Model) sendW() int {
+	if m.phone() {
+		return sendCols
+	}
+	return 0
+}
+
+func (m *Model) sendMark(name, text string) string {
+	switch {
+	case !m.phone() || name == "":
+		return ""
+	case strings.TrimSpace(text) == "":
+		return m.pal.fg(m.pal.faint).Render("➤")
+	}
+	return m.pal.fg(m.pal.accent).Bold(true).Render("➤")
+}
+
+func (m *Model) tapSend(thread bool) tea.Cmd {
+	ta, name := &m.composer, m.mainKey
+	if thread {
+		ta, name = &m.reply, m.threadKey
+	}
+	if name == "" {
+		return nil
+	}
+	if strings.TrimSpace(ta.Value()) == "" {
+		if m.mode == ModeInsert {
+			return nil
+		}
+		if thread {
+			m.focus = PaneThread
+		} else {
+			m.focus = PaneMain
+		}
+		return m.insert()
+	}
+	if m.mode == ModeInsert && m.replying == thread {
+		return m.send()
+	}
+	m.stopWriting()
+	m.replying = thread
+	cmd := m.send()
+	m.replying = false
+	return cmd
 }
 
 // quoteRow names the message R quotes, above the Reply composer.

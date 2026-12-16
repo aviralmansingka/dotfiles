@@ -384,6 +384,7 @@ type Model struct {
 	longIDs              map[int64]bool
 	freeMain, freeThread *int
 	dragBase             *int
+	keepBottom           bool
 }
 
 // source names who owns an error shown in the status bar.
@@ -893,6 +894,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
 		wasDrawer := m.drawer()
+		m.keepBottom = m.opened && v.Height < m.height && v.Width == m.width
 		m.width, m.height = v.Width, v.Height
 		if m.drawer() && !wasDrawer && m.focus == PaneSidebar {
 			m.focus = PaneMain // as on a phone's start: the drawer shut
@@ -1009,6 +1011,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				m.threadCur = i
 			}
 		}
+	case reactedMsg:
+		m.errs[srcItems] = v.err
+		return tea.Batch(m.loadItems(true), m.readThread(true))
 	case markedMsg:
 		m.errs[srcRead] = v.err
 		if v.err != nil {

@@ -378,10 +378,13 @@ write. Hold shift to select text with the terminal.
 Touch arrives as mouse press, motion and release; the thresholds are constants at the
 top of `internal/ui/holotable/gesture.go`. On a phone one tap on a message opens its
 thread. Holding a message opens its action sheet (reply, react, open thread, copy id,
-mark read); a tap outside or `esc` closes it. Double-tap a long message to pin it open
+open attachment, mark read); a tap outside or `esc` closes it. React picks one of six
+emoji and toggles your reaction. Double-tap a long message to pin it open
 or shut. A swipe right from the left edge opens the drawer and a swipe left closes it;
 a swipe right closes an open thread. Dragging scrolls the list under the finger, and a
-flick keeps it gliding.
+flick keeps it gliding. Above the composer, `Reply · React · Thread · More` act on the
+selected message. Tap `➤` to send; the draft grows to four rows, and the newest message
+stays above the composer while writing or when the keyboard shrinks the terminal.
 
 New mentions of the acting actor emit BEL and an OSC 9 desktop notification. Old
 mentions at startup and self-mentions do not notify. Both signals default to on.

@@ -98,10 +98,13 @@ func (m *Model) sideRows() int { return max(0, m.height-m.headH()-1) }
 // it after every message, so scroll state never changes during View.
 func (m *Model) sync() {
 	m.at = now()
+	mainBottom, threadBottom := m.mainVP.YOffset()+m.mainVP.Height(), m.threadVP.YOffset()+m.threadVP.Height()
+	keep := m.keepBottom
+	m.keepBottom = false
 	sideW, mainW, threadW := m.columns()
 	// The composers first: their rows set the lists' heights.
-	fitComposer(&m.composer, mainW-6, &m.mainFit)
-	fitComposer(&m.reply, threadW-m.threadEdge()-6, &m.replyFit)
+	fitComposer(&m.composer, mainW-6-m.sendW(), m.draftRows(), &m.mainFit)
+	fitComposer(&m.reply, threadW-m.threadEdge()-6-m.sendW(), m.draftRows(), &m.replyFit)
 
 	if m.view.kind == entryTasks {
 		m.syncTaskRows()
@@ -126,7 +129,7 @@ func (m *Model) sync() {
 		m.mainVP.SetYOffset(start - *m.wantMainAt)
 		m.wantMainAt = nil
 	}
-	m.scroll(&m.mainVP, &m.freeMain, start, end)
+	m.scroll(&m.mainVP, &m.freeMain, false, keep, mainBottom, start, end)
 	m.mainSelAt = start - m.mainVP.YOffset()
 
 	tw := max(0, threadW-m.threadEdge())
@@ -151,7 +154,7 @@ func (m *Model) sync() {
 			m.wantThreadAt = nil
 		}
 		if end > 0 || m.freeThread != nil {
-			m.scroll(&m.threadVP, &m.freeThread, max(0, start), end)
+			m.scroll(&m.threadVP, &m.freeThread, true, keep, threadBottom, max(0, start), end)
 		}
 		m.threadSelAt = start - m.threadVP.YOffset()
 	}
@@ -165,14 +168,22 @@ func (m *Model) sync() {
 	}
 }
 
-func (m *Model) scroll(vp *viewport.Model, free **int, start, end int) {
-	if *free == nil {
-		ensureVisible(vp, start, end)
-		return
+func (m *Model) scroll(vp *viewport.Model, free **int, thread, keep bool, bottom, start, end int) {
+	pinned := m.phone() && m.mode == ModeInsert && m.replying == thread
+	if keep && (*free != nil || !pinned) {
+		off := bottom - vp.Height()
+		*free = &off
 	}
-	vp.SetYOffset(**free)
-	off := vp.YOffset()
-	*free = &off
+	switch {
+	case *free != nil:
+		vp.SetYOffset(**free)
+		off := vp.YOffset()
+		*free = &off
+	case pinned:
+		vp.GotoBottom()
+	default:
+		ensureVisible(vp, start, end)
+	}
 }
 
 func (m *Model) scroller(p Pane) (*viewport.Model, **int) {
@@ -444,12 +455,21 @@ func (m *Model) notice() string {
 
 // composerBox is a composer: a rounded box one column in from each side,
 // its inside a solid fill, one row per line of body.
-func (m *Model) composerBox(w int, body string, focused bool) []string {
+func (m *Model) composerBox(w int, body string, focused bool, send string) []string {
 	bw := max(4, w-2)
 	es := m.pal.fg(m.frameColor(focused))
 	rows := []string{m.edge(bw, "╭", "╮", focused)}
-	for _, line := range strings.Split(body, "\n") {
-		rows = append(rows, es.Render("│")+paint(" "+fit(line, bw-4)+" ", bw-2, m.pal.solid)+es.Render("│"))
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		text := fit(line, bw-4)
+		if send != "" {
+			mark := "  "
+			if i == len(lines)-1 {
+				mark = " " + send
+			}
+			text = fit(line, bw-4-sendCols) + mark
+		}
+		rows = append(rows, es.Render("│")+paint(" "+text+" ", bw-2, m.pal.solid)+es.Render("│"))
 	}
 	rows = append(rows, m.edge(bw, "╰", "╯", focused))
 	for i := range rows {
@@ -690,10 +710,10 @@ func (m *Model) mainPane(w, h int) []string {
 	case m.mode == ModeJump:
 		m.listBox(list, w, m.jumpRows(), m.jump.sel)
 		lines = append(lines, list...)
-		lines = append(lines, m.composerBox(w, m.filter.View(), true)...)
+		lines = append(lines, m.composerBox(w, m.filter.View(), true, "")...)
 	case m.mode == ModeFilter:
 		lines = append(lines, list...)
-		lines = append(lines, m.composerBox(w, m.filter.View(), true)...)
+		lines = append(lines, m.composerBox(w, m.filter.View(), true, "")...)
 	case m.view.kind != entryTasks:
 		m.popup(list, w, false)
 		lines = append(lines, list...)

@@ -1,5 +1,5 @@
-# Phone touch: taps, a long press and swipes at 50x30, as SGR press, motion and
-# release. From the repo root:
+# Phone touch: taps, a long press, swipes, the action bar and the ➤ send target at
+# 50x30, as SGR press, motion and release. From the repo root:
 #   scripts/holo-drive go/mission/tapes/drive/phone-touch.drive
 size 50x30
 env MISSION_HOLOTABLE_MOTION=off
@@ -10,7 +10,7 @@ run mission reply 2 "First reply: looks good." --as commander
 run mission reply 2 "Second reply: can you check?" --as captain-demo
 
 start holotable
-wait /≡.*# general.*Review thread for S01.*Message #general/
+wait /≡.*# general.*Review thread for S01.*Reply +· +React +· +Thread +· +More.*Message #general +➤/
 capture touch-start
 
 # One tap on a message opens its thread.
@@ -27,11 +27,23 @@ expect-not /‹ #general/
 press 10 12
 sleep 0.8
 release 10 12
-wait /Message [0-9]+.*Reply.*React · unavailable.*Open thread.*Copy id.*Mark read · unavailable/
+wait /Message [0-9]+.*Reply.*React.*Open thread.*Copy id.*Mark read · unavailable/
 capture touch-sheet
 click 2 20
 wait /Review thread for S01/
 expect-not /Copy id/
+
+# React from the sheet: pick thumbs up, and its pill shows under the message.
+press 10 12
+sleep 0.8
+release 10 12
+wait /Open thread/
+click 20 13
+wait /thumbs up.*heart.*eyes/
+capture touch-react
+click 20 10
+wait /Review thread for S01.*👍 1/
+expect-not /thumbs up/
 
 # Open thread from the sheet.
 press 10 12
@@ -57,3 +69,17 @@ drag 1 18 5 18 150
 drag 1 18 12 18 1500
 sleep 0.3
 expect-not /Channels/
+
+# The action bar's Thread opens the selected message's thread.
+click 31 27
+wait /‹ #general · 2 replies.*Second reply/
+key Escape
+wait /Welcome to the bridge/
+
+# A tap on the composer writes; a tap on ➤ sends.
+click 10 29
+wait /Message #general/
+type Sent with the arrow.
+click 47 29
+wait /Sent with the arrow\./
+capture touch-sent
