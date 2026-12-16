@@ -889,7 +889,8 @@ function attachFixture(t) {
   const run=async(binary,args,options)=>{
     if(binary==="rex") return JSON.stringify({block:{block_id:"block:pane-1",window_id:"window:ws-1"},foreground:{cwd}});
     if(args.includes("--wait")) return new Promise((_,reject)=>options.signal.addEventListener("abort",()=>reject(Error("aborted"))));
-    const verb=args.find(a=>["steps","attach","hook"].includes(a));
+    const verb=args.find(a=>["steps","attach","hook","register"].includes(a));
+    if(verb==="register") return JSON.stringify({ok:true,data:{}});
     if(verb==="steps") return JSON.stringify({ok:true,data:{...record,context:rendered(),driver}});
     if(verb==="attach") {
       if(!record.state.active_attempt) {
@@ -1176,7 +1177,8 @@ if (args.includes("tags") && args.includes("--wait")) {
     answer({ entries: state.entries.filter(entry => entry.message.id > after) });
   };
   wake();
-} else if (args.includes("tags")) {
+} else if (args.includes("actors") && args.includes("register")) answer({ actor: "fixture/" + args[args.indexOf("--as") + 1] });
+else if (args.includes("tags")) {
   if (!args.includes("--unread")) refuse("missing --unread");
   answer({ entries: state.entries });
 } else if (args.includes("read")) answer({ messages: state.messages });

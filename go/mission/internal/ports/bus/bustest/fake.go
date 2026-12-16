@@ -160,6 +160,27 @@ func (f *Fake) find(id int64) (bus.Message, bool) {
 	return f.messages[id-1], true
 }
 
+func (f *Fake) touch(id, name string, at time.Time) {
+	if i := slices.IndexFunc(f.actors, func(a bus.Actor) bool { return a.ID == id }); i >= 0 {
+		f.actors[i].LastSeen = at
+		if name != "" {
+			f.actors[i].Name = name
+		}
+		return
+	}
+	f.actors = append(f.actors, bus.Actor{ID: id, Name: name, FirstSeen: at, LastSeen: at})
+}
+
+func (f *Fake) RegisterActor(_ context.Context, id, name string) error {
+	if err := bus.ValidActor(id); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.touch(id, name, time.Now().UTC())
+	return nil
+}
+
 func (f *Fake) known(actor string) bool {
 	return slices.ContainsFunc(f.actors, func(a bus.Actor) bool { return a.ID == actor })
 }
@@ -236,14 +257,7 @@ func (f *Fake) Post(_ context.Context, in bus.PostInput) (bus.PostResult, error)
 		}
 	}
 	at := time.Now().UTC()
-	if i := slices.IndexFunc(f.actors, func(a bus.Actor) bool { return a.ID == in.Author }); i >= 0 {
-		f.actors[i].LastSeen = at
-		if in.AuthorName != "" {
-			f.actors[i].Name = in.AuthorName
-		}
-	} else {
-		f.actors = append(f.actors, bus.Actor{ID: in.Author, Name: in.AuthorName, FirstSeen: at, LastSeen: at})
-	}
+	f.touch(in.Author, in.AuthorName, at)
 	slices.Sort(mentions)
 	m := bus.Message{ID: int64(len(f.messages) + 1), Channel: channel, Re: in.Re, ReplyTo: in.ReplyTo, Author: in.Author, Text: in.Text,
 		Labels: maps.Clone(in.Labels), Mentions: mentions, IdempotencyKey: in.IdempotencyKey, CreatedAt: at}

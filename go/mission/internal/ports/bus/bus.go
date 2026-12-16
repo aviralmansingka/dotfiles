@@ -218,6 +218,7 @@ type Store interface {
 	Channels(ctx context.Context, f ChannelFilter) ([]Channel, error)
 	CreateChannel(ctx context.Context, path string, private bool, actor string) error
 	Actors(ctx context.Context) ([]Actor, error)
+	RegisterActor(ctx context.Context, id, name string) error
 	Inbox(ctx context.Context, q InboxQuery) ([]InboxEntry, error)
 	Follow(ctx context.Context, actor string, t FollowTarget) error
 	Unfollow(ctx context.Context, actor string, t FollowTarget) error
@@ -259,6 +260,8 @@ func ValidChannel(p string) error {
 	}
 	return nil
 }
+
+func IsAgent(actor string) bool { return strings.Contains(actor, "/") }
 
 func ValidActor(id string) error {
 	if !actorRe.MatchString(id) {

@@ -7,7 +7,8 @@
 #   render                           holotable render benchmarks, if any
 #   parity                           docs/holotable-parity.json proofs and score
 #   all                              everything, plus summary.json and summary.md
-# Bars (env overrides): CHAT_WAKE_P95_MS=2000; real mode CHAT_REPLY_P50_MS=20000,
+# Bars (env overrides): CHAT_WAKE_P95_MS=2000; CHAT_QUIET_MS=5000 and CHAT_QUIET_WINDOW_MS=2000
+# for the storm probe (real mode 120000 and 30000); real mode CHAT_REPLY_P50_MS=20000,
 # CHAT_REPLY_P95_MS=60000; UI_FRAME_MEDIAN_MS=100; RENDER_MAX_MS=8 (RENDER_BAR_RE picks benchmarks).
 set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -15,7 +16,7 @@ export GOTOOLCHAIN=${GOTOOLCHAIN:-auto} USER=${USER:-aviral}
 export VERIFY_OUT=${VERIFY_OUT:-$repo_root/verify-out/$(date +%Y%m%dT%H%M%S)}
 self=${BASH_SOURCE[0]}
 
-usage() { sed -n '2,11p' "$self" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,13p' "$self" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 ensure_jiti() {
 	node --input-type=module -e "(await import('$repo_root/pi/.pi/agent/extensions/test-lib/jiti.mjs')).resolveJiti()" 2>/dev/null && return

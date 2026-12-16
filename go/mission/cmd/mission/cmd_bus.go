@@ -17,7 +17,9 @@ import (
 )
 
 const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db, not the vault):
-  mission whoami | actors
+  mission whoami | actors | actors register
+      actors register adds you to the actors list, so others can @mention you
+      before your first post.
   mission channels [prefix] | channels create PATH [--private]
   mission post CHANNEL|ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--evidence PATH]...
       [--idempotency-key K]
@@ -72,7 +74,8 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
   @profile mentions $USER/profile. Wrap literal @tokens in backticks.
   Mentions land in the inbox as mention; replies in a thread you posted in or
   follow as thread; posts in a channel you follow as channel (strongest wins).
-  Tagging an actor follows the thread for it. The human inbox shows only
+  Agents ($USER/PROFILE) get thread and channel entries only for posts by
+  people; another agent must @mention them. Tagging an actor follows the thread for it. The human inbox shows only
   decision, failure and checkpoint; ordinary messages stay unread in Tags.
   Bus commands return JSON (tail streams lines). data.next continues the read.
 `
@@ -162,6 +165,7 @@ func cmdBus(a platform.Args, parseErr error) int {
 
 var busSubOptions = map[string][]string{
 	"channels":        {},
+	"actors register": {},
 	"channels create": {"private"},
 	"inbox":           {"unread", "reason", "wait", "after", "limit"},
 	"tags":            {"unread", "wait", "after", "limit"},
@@ -176,7 +180,7 @@ var busSubOptions = map[string][]string{
 
 func busSubcommand(verb, sub string) string {
 	switch {
-	case verb == "channels" && sub == "create", verb == "attachment" && sub == "get",
+	case verb == "channels" && sub == "create", verb == "attachment" && sub == "get", verb == "actors" && sub == "register",
 		verb == "inbox" && (sub == "mark" || sub == "follow" || sub == "unfollow" || sub == "follows"),
 		verb == "schedule" && sub == "cancel", verb == "schedules" && sub == "run":
 		return verb + " " + sub
@@ -199,8 +203,12 @@ func busOptionAllowed(verb, sub, key string) bool {
 func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
 	switch a.At(0) {
 	case "actors":
+		if a.At(1) == "register" && len(a.Pos) == 2 {
+			out["actor"], out["next"] = actor, base+" actors"
+			return s.RegisterActor(ctx, actor, "")
+		}
 		if len(a.Pos) != 1 {
-			return mission.Problem("usage", "actors takes no arguments")
+			return mission.Problem("usage", "actors takes no arguments; use actors register to add yourself")
 		}
 		actors, err := s.Actors(ctx)
 		if err == nil {

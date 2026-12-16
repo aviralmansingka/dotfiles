@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// Chat eval for scripts/verify-missions chat: wake, reply, fan-out and thread correctness.
+// Chat eval for scripts/verify-missions chat: wake, reply, fan-out, thread correctness, no storm.
 // usage: mission-chat-eval.mjs --out DIR [--clones N] [--rounds R]
 //        mission-chat-eval.mjs --out DIR --real --actors a,b [--rounds R] [--channel CH] [--timeout D]
 // Default mode loads the Pi missions extension once per clone with a fake Pi (as chat.test.mjs
 // does) against a temp bus, so it measures the real long-poll delivery code. --real only posts
 // to clones already running on $MISSION_BUS and times them with scripts/mission-chat-latency.
+// The storm probe ends each run: one fan-out mention, then the bus must stay silent for
+// CHAT_QUIET_WINDOW_MS within CHAT_QUIET_MS of the post, with one reply per clone.
 // Writes DIR/chat.json; exits 1 when a bar fails. $MISSION_BIN is the CLI.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -32,8 +34,9 @@ if (!opts.out || (opts.real && !opts.actors)) { console.error("mission-chat-eval
 const rounds = Number(opts.rounds);
 const envMs = (name, fallback) => Number(process.env[name] || fallback);
 const bars = opts.real
-  ? { reply_p50_ms: envMs("CHAT_REPLY_P50_MS", 20000), reply_p95_ms: envMs("CHAT_REPLY_P95_MS", 60000) }
-  : { wake_p95_ms: envMs("CHAT_WAKE_P95_MS", 2000) };
+  ? { reply_p50_ms: envMs("CHAT_REPLY_P50_MS", 20000), reply_p95_ms: envMs("CHAT_REPLY_P95_MS", 60000),
+      quiet_ms: envMs("CHAT_QUIET_MS", 120000), quiet_window_ms: envMs("CHAT_QUIET_WINDOW_MS", 30000) }
+  : { wake_p95_ms: envMs("CHAT_WAKE_P95_MS", 2000), quiet_ms: envMs("CHAT_QUIET_MS", 5000), quiet_window_ms: envMs("CHAT_QUIET_WINDOW_MS", 2000) };
 
 const stats = xs => {
   const s = [...xs].sort((a, b) => a - b), at = q => s[Math.min(s.length - 1, Math.ceil(q * s.length) - 1)];
@@ -62,8 +65,6 @@ async function loadFactory() {
   return imported.default || imported;
 }
 
-// One clone: the extension with a fake Pi whose model replies with the mission tool when a
-// delivered message tags it. Records when each message id was delivered and replied to.
 async function clone(factory, root, actor) {
   const events = {}, tools = {}, woke = new Map(), replied = new Map();
   let idle = true, turn = Promise.resolve();
@@ -74,11 +75,10 @@ async function clone(factory, root, actor) {
     await events.agent_start({}, ctx);
     await events.message_end({ message: { role: "custom", ...message } }, ctx);
     const id = Number(/message_id=(\d+)/.exec(message.content)[1]);
-    if (message.content.includes("@" + actor)) {
-      const r = await tools.mission.execute("reply-" + id, { action: "reply", message_id: id, text: `pong from ${actor}` }, null, null, ctx);
-      if (r.isError) throw new Error(r.content[0].text);
-      replied.set(id, performance.now());
-    }
+    const tagged = message.content.includes("@" + actor);
+    const r = await tools.mission.execute("reply-" + id, { action: "reply", message_id: id, text: tagged ? `pong from ${actor}` : "Copy." }, null, null, ctx);
+    if (r.isError) throw new Error(r.content[0].text);
+    if (tagged) replied.set(id, performance.now());
     await events.turn_end({}, ctx);
     idle = true;
     await events.agent_settled({ aborted: false }, ctx);
@@ -101,6 +101,20 @@ async function until(check, ms) {
   const deadline = performance.now() + ms;
   while (!check() && performance.now() < deadline) await sleep(5);
   return check();
+}
+
+async function quiet(env, actors, text) {
+  const post = (await cli(env, ["post", opts.channel, actors.map(a => "@" + a).join(" ") + " " + text, "--as", ""])).message;
+  const start = performance.now(), newest = async () => (await cli(env, ["read", opts.channel, "--last", "1", "--as", ""])).messages.at(-1)?.id || 0;
+  let last = await newest(), changed = start;
+  while (performance.now() - changed < bars.quiet_window_ms && performance.now() - start < bars.quiet_ms + bars.quiet_window_ms) {
+    await sleep(100);
+    const id = await newest();
+    if (id !== last) { last = id; changed = performance.now(); }
+  }
+  const thread = (await cli(env, ["read", String(post.id), "--as", ""])).messages.filter(m => m.id !== post.id);
+  return { post_id: post.id, quiet_ms: round1(changed - start), silent: performance.now() - changed >= bars.quiet_window_ms,
+    replies: thread.length, expected_replies: actors.length, newest_id: last };
 }
 
 async function scripted(report) {
@@ -129,6 +143,8 @@ async function scripted(report) {
       await Promise.all(clones.map(c => c.idle()));
     }
     await sleep(1000); // late duplicates would land here
+    report.storm = await quiet(env, clones.map(c => c.actor), "storm probe. Reply here.");
+    await Promise.all(clones.map(c => c.idle()));
     let correct = 0, fanExact = 0, fanouts = 0;
     for (const { post, expect } of threads) {
       const replies = (await cli(env, ["read", String(post.id), "--as", ""])).messages.filter(m => m.id !== post.id);
@@ -169,6 +185,7 @@ async function real(report) {
     if (JSON.stringify(got) === JSON.stringify([...authors].sort())) { fanExact++; correct++; }
     else report.failures.push({ post_id: post.id, expected: authors, got });
   }
+  report.storm = await quiet(env, actors, "storm probe. Reply here.");
   report.metrics = { wake_ms: stats([]), reply_ms: stats(reply), fanout_reply_ms: stats(fanReply) };
   report.counts = { clones: actors.length, actors, rounds, mentions: threads, fanouts, fanouts_exact: fanExact, threads_correct: correct };
   report.notes = ["Real mode cannot see a clone's wake; wake_ms is empty and reply_ms is mention to reply."];
@@ -186,11 +203,13 @@ report.checks = {
     : { wake_p95: m.wake_ms.p95 != null && m.wake_ms.p95 < bars.wake_p95_ms }),
   fanout_exact: c.fanouts > 0 && c.fanouts_exact === c.fanouts,
   thread_correctness: c.mentions > 0 && c.threads_correct === c.mentions,
+  no_storm: report.storm.silent && report.storm.quiet_ms < bars.quiet_ms && report.storm.replies <= report.storm.expected_replies,
 };
 report.pass = Object.values(report.checks).every(Boolean);
 mkdirSync(opts.out, { recursive: true });
 writeFileSync(join(opts.out, "chat.json"), JSON.stringify(report, null, 2) + "\n");
 const fmt = s => s.n ? `p50 ${s.p50} p95 ${s.p95} max ${s.max} ms (n=${s.n})` : "n/a";
 console.log(`chat (${report.mode}): wake ${fmt(m.wake_ms)}; reply ${fmt(m.reply_ms)}`);
+console.log(`chat: storm probe quiet after ${report.storm.quiet_ms} ms with ${report.storm.replies}/${report.storm.expected_replies} replies`);
 console.log(`chat: fan-out ${c.fanouts_exact}/${c.fanouts} exact; threads ${c.threads_correct}/${c.mentions} correct; ${report.pass ? "PASS" : "FAIL " + Object.keys(report.checks).filter(k => !report.checks[k]).join(", ")}`);
 process.exit(report.pass ? 0 : 1);

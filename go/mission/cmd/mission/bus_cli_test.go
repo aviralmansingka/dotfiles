@@ -397,3 +397,21 @@ func TestBusTyping(t *testing.T) {
 		}
 	}
 }
+
+func TestBusActorsRegisterMakesACloneMentionable(t *testing.T) {
+	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
+	t.Setenv("MISSION_ACTOR", "captain-demo")
+	if env := busRun(t, "ana", "post", "m/demo", "@captain-demo ping", "--as", ""); env.OK || !strings.Contains(env.Error.Message, "captain-demo") {
+		t.Fatalf("unregistered clone mentionable: %+v", env)
+	}
+	if got := busOK(t, "ana", "actors", "register").Data.Actor; got != "ana/captain-demo" {
+		t.Fatalf("registered %q", got)
+	}
+	if env := busRun(t, "ana", "actors", "register", "extra"); env.OK || env.Error.Code != "usage" {
+		t.Fatalf("actors register with an argument: %+v", env)
+	}
+	m := busOK(t, "ana", "post", "m/demo", "@captain-demo ping", "--as", "").Data.Message
+	if !slices.Equal(m.Mentions, []string{"ana/captain-demo"}) {
+		t.Fatalf("mentions = %v", m.Mentions)
+	}
+}

@@ -36,6 +36,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   pi.on("session_start", guarded(async (_e: any, ctx: any) => {
     stopBus();
     bridge.resetBus();
+    await bridge.registerBus(ctx);
     watchBus(ctx);
     await bridge.restore(ctx);
     if (bridge.hint) await bridge.record(ctx, {type:"session-start",summary:"Pi session bound to the mission run"});

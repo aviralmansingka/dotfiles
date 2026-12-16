@@ -310,14 +310,14 @@ ON CONFLICT DO NOTHING`, in.Author, thread, at); err != nil {
 		}
 		if root != 0 {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO inbox(actor, message, reason)
-SELECT actor, ?, 'thread' FROM follows WHERE thread = ? AND actor <> ?
-ON CONFLICT DO NOTHING`, id, root, in.Author); err != nil {
+SELECT actor, ?, 'thread' FROM follows WHERE thread = ? AND actor <> ? AND (NOT ? OR instr(actor, '/') = 0)
+ON CONFLICT DO NOTHING`, id, root, in.Author, bus.IsAgent(in.Author)); err != nil {
 				return err
 			}
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO inbox(actor, message, reason)
-SELECT actor, ?, 'channel' FROM follows WHERE channel = ? AND actor <> ?
-ON CONFLICT DO NOTHING`, id, channel, in.Author); err != nil {
+SELECT actor, ?, 'channel' FROM follows WHERE channel = ? AND actor <> ? AND (NOT ? OR instr(actor, '/') = 0)
+ON CONFLICT DO NOTHING`, id, channel, in.Author, bus.IsAgent(in.Author)); err != nil {
 			return err
 		}
 		if err := stopTyping(ctx, tx, in.Author, channel, root); err != nil {
@@ -827,6 +827,13 @@ FROM channels c `+clause+` ORDER BY c.path`, args...)
 
 func (s *Store) Actors(ctx context.Context) ([]bus.Actor, error) { return actors(ctx, s.db) }
 
+func (s *Store) RegisterActor(ctx context.Context, id, name string) error {
+	if err := bus.ValidActor(id); err != nil {
+		return err
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error { return s.touchActor(ctx, tx, id, name, s.stamp()) })
+}
+
 func actors(ctx context.Context, q queryer) ([]bus.Actor, error) {
 	rows, err := q.QueryContext(ctx, `SELECT id, name, first_seen, last_seen FROM actors ORDER BY id`)
 	if err != nil {
@@ -855,7 +862,7 @@ func (s *Store) Inbox(ctx context.Context, q bus.InboxQuery) ([]bus.InboxEntry, 
 	if q.Tags {
 		query += ` AND EXISTS (SELECT 1 FROM follows f JOIN messages m ON m.id = inbox.message
 WHERE f.actor = inbox.actor AND f.thread = COALESCE(m.re, m.id))`
-	} else if !strings.Contains(q.Actor, "/") && q.Reason != bus.ReasonThread {
+	} else if !bus.IsAgent(q.Actor) && q.Reason != bus.ReasonThread {
 		query += ` AND reason IN ('decision', 'failure', 'checkpoint')`
 	}
 	if q.UnreadOnly {
