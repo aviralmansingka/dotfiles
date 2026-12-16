@@ -275,8 +275,10 @@ users: {U0456: aviral}                          # Slack user id: bus actor
 
 - Tokens come only from the environment: `MISSION_SLACK_APP_TOKEN` (`xapp-`, with
   `connections:write`) and `MISSION_SLACK_BOT_TOKEN` (`xoxb-`). Bot scopes:
-  `chat:write`, `chat:write.customize`, `channels:history`, `users:read`. Subscribe
-  the bot to the `message.channels` event and invite it to each mapped channel.
+  `chat:write`, `chat:write.customize`, `channels:history`, `users:read`,
+  `reactions:read`, `reactions:write`, `files:read`, `files:write`. Subscribe the bot
+  to the `message.channels`, `reaction_added` and `reaction_removed` events and invite
+  it to each mapped channel. `MISSION_SLACK_DEBUG=1` logs what the sync skips.
 - A mapped Slack user posts as that bus actor, so mentions, inboxes and decision
   answers behave as if posted with `mission post`. An unmapped user posts as
   `slack.<USERID>`. `<@U0456>` becomes `@aviral` and back; a mention without a
@@ -285,8 +287,21 @@ users: {U0456: aviral}                          # Slack user id: bus actor
   `commander` decision from the human it asks records the answer, as `mission reply` does.
 - Bus messages in mapped channels go to Slack under the author's role badge and id
   (`CAP aviral/captain-bus`), threaded under the root's Slack message. Each synced
-  message is linked once, so nothing echoes. On restart it resends what it missed
-  since the newest linked message among each channel's last 100.
+  message is linked once with its origin, so nothing echoes.
+- Edits and deletes follow the link: a Slack user's edit or delete changes their bus
+  message, and a bus edit or delete changes the bot's Slack post. Neither side can
+  change the other side's messages.
+- Reactions sync for the six bus emoji (`+1` is `thumbs_up`); other Slack emoji are
+  skipped. A Slack reaction lands as that user's bus reaction. A bus reaction by an
+  actor not mapped from Slack shows as the bot's reaction, once per emoji; a mapped
+  human's own bus reactions stay on the bus, so they never double up in Slack.
+- Slack files become attachments (up to 10, 25 MiB each; a larger one is reported and
+  skipped), downloaded with the bot token. Bus attachments are uploaded with
+  `files.getUploadURLExternal` and `files.completeUploadExternal` into the message's
+  Slack thread.
+- The sync follows the bus change cursor and stores its position in the bus. On
+  restart it resumes there, so posts, edits, deletes and reactions made while it was
+  down all go out; the first run starts at the current head.
 
 ```ini
 # ~/.config/systemd/user/mission-slack.service
@@ -310,7 +325,7 @@ Live test plan (a real workspace):
 
 1. At api.slack.com/apps create an app from scratch. Enable Socket Mode and create an
    app-level token with `connections:write`.
-2. Add the four bot scopes above, subscribe to the bot event `message.channels`,
+2. Add the eight bot scopes above, subscribe to the three bot events above,
    install the app, and copy the bot token.
 3. Create `#mission-general` and `#mission-commander`, `/invite` the app to both,
    and note their channel ids and your user id (profile, Copy member ID).
@@ -327,6 +342,16 @@ Live test plan (a real workspace):
    Slack thread; expect a `kind=answer` message, the decision in the ledger, and the
    crew to continue. Restart the service and check that posts made while it was
    down arrive and nothing posts twice.
+8. Edit and then delete your `hello` in Slack; expect `mission read general` to show
+   the edit and then the tombstone. Run `mission --as captain-test edit ID "pong"`
+   and `mission --as captain-test delete ID` on its message; expect the Slack post to
+   change and then disappear.
+9. React 👀 in Slack; expect `eyes` from you on the bus message. Run
+   `mission --as captain-test react ID tada`; expect a 🎉 from the app in Slack. React
+   with a custom emoji; expect nothing on the bus.
+10. Drop a small file into `#mission-general`; expect `mission read general --last 1`
+    to list it and `mission attachment get` to return its bytes. Post with
+    `--attach` from the bus; expect the file in the Slack thread.
 
 ## Holotable inbox and follows
 

@@ -2,8 +2,13 @@ package slack
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,11 +18,13 @@ import (
 )
 
 type harness struct {
-	t      *testing.T
-	ctx    context.Context
-	store  *sqlitebus.Store
-	api    *slacktest.API
-	bridge *Bridge
+	t       *testing.T
+	ctx     context.Context
+	store   *sqlitebus.Store
+	api     *slacktest.API
+	bridge  *Bridge
+	reports []string
+	debugs  []string
 }
 
 func newHarness(t *testing.T) *harness {
@@ -30,7 +37,18 @@ func newHarness(t *testing.T) *harness {
 	t.Cleanup(func() { store.Close() })
 	api := &slacktest.API{Names: map[string]string{"U0999": "Guest"}}
 	cfg := Config{Channels: map[string]string{"C0123": "general", "C0456": "commander"}, Users: map[string]string{"U0456": "aviral"}}
-	return &harness{t: t, ctx: ctx, store: store, api: api, bridge: &Bridge{Store: store, API: api, Config: cfg, BotUser: "UBOT", Username: func(a string) string { return "badge " + a }}}
+	blob := func(ctx context.Context, a bus.Attachment) ([]byte, error) {
+		_, path, err := store.Attachment(ctx, strconv.FormatInt(a.ID, 10))
+		if err != nil {
+			return nil, err
+		}
+		return os.ReadFile(path)
+	}
+	h := &harness{t: t, ctx: ctx, store: store, api: api}
+	h.bridge = &Bridge{Store: store, API: api, Config: cfg, BotUser: "UBOT", Username: func(a string) string { return "badge " + a }, Blob: blob,
+		Report: func(err error) { h.reports = append(h.reports, err.Error()) },
+		Debug:  func(format string, args ...any) { h.debugs = append(h.debugs, fmt.Sprintf(format, args...)) }}
+	return h
 }
 
 func (h *harness) inbound(m Message) {
@@ -60,13 +78,33 @@ func (h *harness) messages() []bus.Message {
 
 func (h *harness) outbound() {
 	h.t.Helper()
-	head, err := h.store.Head(h.ctx)
+	rev, err := h.store.Rev(h.ctx)
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	if err := h.bridge.Outbound(h.ctx, 0, head); err != nil {
+	cursor, err := h.store.SlackCursor(h.ctx)
+	if err != nil && !errors.Is(err, bus.ErrNotFound) {
 		h.t.Fatal(err)
 	}
+	if err := h.bridge.Outbound(h.ctx, cursor, rev); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func (h *harness) reaction(r Reaction) {
+	h.t.Helper()
+	if err := h.bridge.InboundReaction(h.ctx, r); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func (h *harness) message(id int64) bus.Message {
+	h.t.Helper()
+	m, err := h.bridge.message(h.ctx, id)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return m
 }
 
 func TestInboundPostsAsMappedActor(t *testing.T) {
@@ -160,16 +198,131 @@ func TestOutboundThreadsReply(t *testing.T) {
 	}
 }
 
-func TestCursorResumesAfterLastSyncedMessage(t *testing.T) {
+func TestCursorResumesFromTheLastSyncedChange(t *testing.T) {
 	h := newHarness(t)
 	h.post(bus.PostInput{Channel: "general", Author: "aviral", Text: "before the first run"})
 	if cursor, err := h.bridge.Cursor(h.ctx); err != nil || cursor != 1 {
 		t.Fatalf("first run cursor = %d, %v", cursor, err)
 	}
 	h.outbound()
-	missed := h.post(bus.PostInput{Channel: "general", Author: "aviral", Text: "while down"})
-	if cursor, err := h.bridge.Cursor(h.ctx); err != nil || cursor != missed.ID-1 {
+	synced := h.messages()[0]
+	h.post(bus.PostInput{Channel: "general", Author: "aviral", Text: "while down"})
+	if _, err := h.store.Edit(h.ctx, "aviral", synced.ID, "edited while down", bus.AnyRevision); err != nil {
+		t.Fatal(err)
+	}
+	if cursor, err := h.bridge.Cursor(h.ctx); err != nil || cursor != 1 {
 		t.Fatalf("restart cursor = %d, %v", cursor, err)
+	}
+	h.outbound()
+	posts := h.api.Posts()
+	if len(posts) != 2 || posts[0].Text != "edited while down" || posts[1].Text != "while down" {
+		t.Fatalf("posts = %+v", posts)
+	}
+}
+
+func TestEditsAndDeletesSyncBothWays(t *testing.T) {
+	h := newHarness(t)
+	h.inbound(Message{Channel: "C0123", User: "U0456", Text: "frm slack", TS: "1.000100"})
+	h.inbound(Message{Channel: "C0123", User: "U0999", Text: "guest", TS: "1.000200"})
+	h.inbound(Message{Channel: "C0123", User: "U0456", SubType: "message_changed", Text: "from <@U0999>", TS: "1.000100"})
+	h.inbound(Message{Channel: "C0123", User: "U0999", SubType: "message_deleted", TS: "1.000200"})
+	h.inbound(Message{Channel: "C0123", User: "U0456", SubType: "message_changed", Text: "unlinked", TS: "9.000100"})
+	ms := h.messages()
+	if ms[0].Text != "from @slack.U0999" || ms[0].Revision != 1 || ms[1].DeletedAt == nil {
+		t.Fatalf("messages after Slack edits = %+v", ms)
+	}
+	h.outbound()
+	if calls := h.api.Calls(); calls != 0 {
+		t.Fatalf("Slack edits echoed back with %d calls", calls)
+	}
+	m := h.post(bus.PostInput{Channel: "general", Author: "aviral/captain-bus", Text: "draft"})
+	gone := h.post(bus.PostInput{Channel: "general", Author: "aviral/captain-bus", Text: "oops"})
+	h.outbound()
+	if _, err := h.store.Edit(h.ctx, m.Author, m.ID, "final for @aviral", bus.AnyRevision); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.Delete(h.ctx, gone.Author, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.outbound()
+	posts := h.api.Posts()
+	if len(posts) != 2 || posts[0].Text != "final for <@U0456>" || !posts[1].Deleted {
+		t.Fatalf("posts = %+v", posts)
+	}
+	h.inbound(Message{Channel: "C0123", User: "UBOT", BotID: "B1", SubType: "message_changed", Text: "echo", TS: posts[0].TS})
+	h.inbound(Message{Channel: "C0123", SubType: "message_deleted", TS: posts[0].TS})
+	if got := h.message(m.ID); got.Text != "final for @aviral" || got.DeletedAt != nil {
+		t.Fatalf("our own edit came back in: %+v", got)
+	}
+}
+
+func TestReactionsSyncBothWays(t *testing.T) {
+	h := newHarness(t)
+	h.inbound(Message{Channel: "C0123", User: "U0456", Text: "from slack", TS: "1.000100"})
+	id := h.messages()[0].ID
+	h.reaction(Reaction{Channel: "C0123", TS: "1.000100", User: "U0456", Name: "+1::skin-tone-3"})
+	h.reaction(Reaction{Channel: "C0123", TS: "1.000100", User: "U0999", Name: "eyes"})
+	h.reaction(Reaction{Channel: "C0123", TS: "1.000100", User: "U0999", Name: "parrot"})
+	h.reaction(Reaction{Channel: "C0123", TS: "1.000100", User: "UBOT", Name: "tada"})
+	h.reaction(Reaction{Channel: "C0123", TS: "9.000100", User: "U0456", Name: "eyes"})
+	if got := h.message(id); fmt.Sprint(got.Reactions) != "map[eyes:[slack.U0999] thumbs_up:[aviral]]" {
+		t.Fatalf("reactions = %v", got.Reactions)
+	}
+	if len(h.debugs) != 1 || !strings.Contains(h.debugs[0], ":parrot:") {
+		t.Fatalf("debug = %q", h.debugs)
+	}
+	h.reaction(Reaction{Channel: "C0123", TS: "1.000100", User: "U0999", Name: "eyes", Removed: true})
+	h.outbound()
+	if calls := h.api.Calls(); calls != 0 {
+		t.Fatalf("Slack reactions echoed back with %d calls", calls)
+	}
+	m := h.post(bus.PostInput{Channel: "general", Author: "aviral", Text: "from the bus"})
+	h.outbound()
+	for _, r := range []struct {
+		actor, emoji string
+		remove       bool
+	}{{"aviral/captain-bus", "thumbs_up", false}, {"aviral/captain-bus", "tada", false}, {"aviral", "heart", false}, {"aviral/captain-bus", "tada", true}, {"aviral/judge", "eyes", false}} {
+		if _, err := h.store.React(h.ctx, r.actor, m.ID, r.emoji, r.remove); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.store.React(h.ctx, "aviral/judge", id, "smile", false); err != nil {
+		t.Fatal(err)
+	}
+	h.outbound()
+	posts := h.api.Posts()
+	if len(posts) != 1 || fmt.Sprint(h.api.Reactions("C0123", posts[0].TS)) != "[+1 eyes]" || fmt.Sprint(h.api.Reactions("C0123", "1.000100")) != "[smile]" {
+		t.Fatalf("Slack reactions = %v and %v", h.api.Reactions("C0123", posts[0].TS), h.api.Reactions("C0123", "1.000100"))
+	}
+}
+
+func TestFilesSyncBothWays(t *testing.T) {
+	h := newHarness(t)
+	h.api.SetFile("https://files.slack.test/a", []byte("hello"))
+	h.api.SetFile("https://files.slack.test/big", make([]byte, bus.MaxAttachmentSize+1))
+	h.inbound(Message{Channel: "C0123", User: "U0456", SubType: "file_share", TS: "1.000100", Files: []File{
+		{Name: "notes.txt", Size: 5, URL: "https://files.slack.test/a"},
+		{Name: "huge.bin", Size: bus.MaxAttachmentSize + 1, URL: "https://files.slack.test/big"},
+		{Name: "liar.bin", Size: 10, URL: "https://files.slack.test/big"},
+	}})
+	ms := h.messages()
+	if len(ms) != 1 || ms[0].Text != "notes.txt" || len(ms[0].Attachments) != 1 || ms[0].Attachments[0].Size != 5 {
+		t.Fatalf("messages = %+v", ms)
+	}
+	if len(h.reports) != 2 || !strings.Contains(h.reports[0], "huge.bin") || !strings.Contains(h.reports[1], "liar.bin") {
+		t.Fatalf("reports = %q", h.reports)
+	}
+	h.outbound()
+	if ups := h.api.Uploads(); len(ups) != 0 {
+		t.Fatalf("a Slack file echoed back: %+v", ups)
+	}
+	root := h.post(bus.PostInput{Channel: "general", Author: "aviral", Text: "logs", Attachments: []bus.AttachmentInput{{Name: "a.log", Data: []byte("one")}}})
+	h.post(bus.PostInput{Re: root.ID, Author: "aviral", Text: "more", Attachments: []bus.AttachmentInput{{Name: "b.log", Data: []byte("two")}}})
+	h.outbound()
+	posts, ups := h.api.Posts(), h.api.Uploads()
+	if len(posts) != 2 || len(ups) != 2 || ups[0].Name != "a.log" || string(ups[0].Data) != "one" || ups[0].ThreadTS != posts[0].TS ||
+		ups[1].Name != "b.log" || ups[1].ThreadTS != posts[0].TS || ups[1].Channel != "C0123" {
+		t.Fatalf("posts = %+v, uploads = %+v", posts, ups)
 	}
 }
 
