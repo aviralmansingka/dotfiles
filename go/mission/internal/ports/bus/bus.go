@@ -2,8 +2,13 @@ package bus
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"mime"
+	"net/http"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -26,6 +31,13 @@ var (
 	ErrUnknownMention = errors.New("unknown mention")
 	ErrReservedLabel  = errors.New("bus: reserved label")
 	ErrSchemaTooNew   = errors.New("bus: schema too new")
+	ErrTooLarge       = errors.New("bus: attachment too large")
+)
+
+// MaxAttachmentSize caps one attachment; MaxAttachments caps one message.
+const (
+	MaxAttachmentSize = 25 << 20
+	MaxAttachments    = 10
 )
 
 type IdempotencyConflict struct{ OriginalID int64 }
@@ -61,7 +73,24 @@ type Message struct {
 	Labels         map[string]string `json:"labels,omitempty"`
 	Mentions       []string          `json:"mentions,omitempty"`
 	IdempotencyKey string            `json:"idempotency_key,omitempty"`
+	Attachments    []Attachment      `json:"attachments,omitempty"`
 	CreatedAt      time.Time         `json:"created_at"`
+}
+
+// Attachment is an immutable file on a message. Its bytes are addressed by SHA256.
+type Attachment struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	ContentType string `json:"content_type"`
+	Size        int64  `json:"size"`
+	SHA256      string `json:"sha256"`
+}
+
+// AttachmentInput is a file to post. An empty ContentType is detected from Name and Data.
+type AttachmentInput struct {
+	Name        string
+	ContentType string
+	Data        []byte
 }
 
 type PostInput struct {
@@ -76,6 +105,7 @@ type PostInput struct {
 	Mentions       []string
 	IdempotencyKey string
 	Reserved       bool
+	Attachments    []AttachmentInput
 }
 
 type PostResult struct {
@@ -208,4 +238,41 @@ func ValidTarget(t FollowTarget) error {
 		return fmt.Errorf("%w: thread %d", ErrInvalid, t.Thread)
 	}
 	return nil
+}
+
+// PrepareAttachments validates files to post and describes each one, in order.
+// The result has no IDs; a store assigns them.
+func PrepareAttachments(in []AttachmentInput) ([]Attachment, error) {
+	if len(in) > MaxAttachments {
+		return nil, fmt.Errorf("%w: %d attachments; a message carries at most %d", ErrInvalid, len(in), MaxAttachments)
+	}
+	out := make([]Attachment, len(in))
+	for i, a := range in {
+		if a.Name == "" || a.Name == "." || a.Name == ".." || strings.ContainsAny(a.Name, "/\\\n\r") {
+			return nil, fmt.Errorf("%w: attachment name %q", ErrInvalid, a.Name)
+		}
+		if len(a.Data) > MaxAttachmentSize {
+			return nil, fmt.Errorf("%w: %s is %d bytes; the limit is %d", ErrTooLarge, a.Name, len(a.Data), MaxAttachmentSize)
+		}
+		ct := a.ContentType
+		if ct == "" {
+			ct = mime.TypeByExtension(filepath.Ext(a.Name))
+		}
+		if ct == "" {
+			ct = http.DetectContentType(a.Data)
+		}
+		sum := sha256.Sum256(a.Data)
+		out[i] = Attachment{Name: a.Name, ContentType: ct, Size: int64(len(a.Data)), SHA256: hex.EncodeToString(sum[:])}
+	}
+	return out, nil
+}
+
+// PayloadKey is what an idempotency key binds: the same key with a different
+// payload is a conflict. Attachments count by name and content.
+func PayloadKey(channel string, root int64, text string, files []Attachment) string {
+	key := fmt.Sprintf("%s\x00%d\x00%s", channel, root, text)
+	for _, f := range files {
+		key += "\x00" + f.Name + "\x00" + f.SHA256
+	}
+	return key
 }
