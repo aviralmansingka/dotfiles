@@ -6,9 +6,6 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-// revisionMarks draws a deleted message's body as a muted "message deleted"
-// and sets a muted "(edited)" after an edited body, on a line of its own when
-// the last line has no room.
 func (m *Model) revisionMarks(msg bus.Message, body []string, w int) []string {
 	mu := m.pal.fg(m.pal.muted)
 	switch {

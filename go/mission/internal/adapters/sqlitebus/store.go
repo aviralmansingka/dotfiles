@@ -323,8 +323,6 @@ ON CONFLICT DO NOTHING`, id, channel, in.Author); err != nil {
 	return res, err
 }
 
-// deliverMentions makes each mentioned actor follow the thread and gives it an
-// inbox entry for the message, raising a weaker thread or channel entry.
 func deliverMentions(ctx context.Context, tx *sql.Tx, id, thread int64, author, reason, at string, actors []string) error {
 	if reason == "" {
 		reason = bus.ReasonMention
@@ -425,7 +423,48 @@ func (s *Store) Delete(ctx context.Context, actor string, id int64) (bus.Message
 	return out, err
 }
 
-// ownMessage loads a live message that actor wrote.
+func (s *Store) React(ctx context.Context, actor string, id int64, emoji string, remove bool) (bus.Message, error) {
+	if err := bus.ValidActor(actor); err != nil {
+		return bus.Message{}, err
+	}
+	name, err := bus.NormalizeEmoji(emoji)
+	if err != nil {
+		return bus.Message{}, err
+	}
+	var out bus.Message
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		m, err := loadMessage(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if m.DeletedAt != nil {
+			return fmt.Errorf("%w: message %d is deleted", bus.ErrInvalid, id)
+		}
+		at := s.stamp()
+		var n int
+		if remove {
+			n, err = affected(tx.ExecContext(ctx, `DELETE FROM reactions WHERE message = ? AND emoji = ? AND actor = ?`, id, name, actor))
+		} else {
+			if err := s.touchActor(ctx, tx, actor, "", at); err != nil {
+				return err
+			}
+			n, err = affected(tx.ExecContext(ctx, `INSERT INTO reactions(message, emoji, actor, created_at) VALUES (?, ?, ?, ?)
+ON CONFLICT DO NOTHING`, id, name, actor, at))
+		}
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			if err := recordChange(ctx, tx, id, "react", at); err != nil {
+				return err
+			}
+		}
+		out, err = loadMessage(ctx, tx, id)
+		return err
+	})
+	return out, err
+}
+
 func (s *Store) ownMessage(ctx context.Context, tx *sql.Tx, actor string, id int64) (bus.Message, error) {
 	if err := bus.ValidActor(actor); err != nil {
 		return bus.Message{}, err
@@ -534,6 +573,27 @@ func loadMessages(ctx context.Context, q queryer, where string, args []any, orde
 	}
 	lr.Close()
 	if err := lr.Err(); err != nil {
+		return nil, err
+	}
+	rr, err := q.QueryContext(ctx, `SELECT message, emoji, actor FROM reactions WHERE message IN `+in+` ORDER BY message, emoji, created_at, actor`, ids...)
+	if err != nil {
+		return nil, err
+	}
+	for rr.Next() {
+		var id int64
+		var emoji, a string
+		if err := rr.Scan(&id, &emoji, &a); err != nil {
+			rr.Close()
+			return nil, err
+		}
+		m := &out[index[id]]
+		if m.Reactions == nil {
+			m.Reactions = map[string][]string{}
+		}
+		m.Reactions[emoji] = append(m.Reactions[emoji], a)
+	}
+	rr.Close()
+	if err := rr.Err(); err != nil {
 		return nil, err
 	}
 	mr, err := q.QueryContext(ctx, `SELECT message, actor FROM mentions WHERE message IN `+in+` ORDER BY message, actor`, ids...)

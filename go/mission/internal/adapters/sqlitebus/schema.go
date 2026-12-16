@@ -136,6 +136,15 @@ ALTER TABLE messages ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE messages ADD COLUMN edited_at TEXT;
 ALTER TABLE messages ADD COLUMN deleted_at TEXT;
 `,
+	`
+CREATE TABLE reactions (
+	message    INTEGER NOT NULL REFERENCES messages(id),
+	emoji      TEXT NOT NULL CHECK (emoji GLOB '[a-z0-9]*'),
+	actor      TEXT NOT NULL REFERENCES actors(id),
+	created_at TEXT NOT NULL,
+	PRIMARY KEY (message, emoji, actor)
+) WITHOUT ROWID;
+`,
 }
 
 const schemaVersionTable = `

@@ -197,8 +197,8 @@ type Model struct {
 	// live runs the port's Wait to follow other writers. Tests that step the
 	// model by hand turn it off, since Wait blocks until a post arrives.
 	live bool
-	head int64 // newest message id, which bounds mention checks
-	rev  int64 // newest change, which any edit, delete or reaction advances
+	head int64
+	rev  int64
 
 	width, height int
 	dark          bool

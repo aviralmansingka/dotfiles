@@ -38,7 +38,54 @@ func clone(m bus.Message) bus.Message {
 	m.Labels = maps.Clone(m.Labels)
 	m.Mentions = slices.Clone(m.Mentions)
 	m.Attachments = slices.Clone(m.Attachments)
+	if m.Reactions != nil {
+		r := make(map[string][]string, len(m.Reactions))
+		for k, v := range m.Reactions {
+			r[k] = slices.Clone(v)
+		}
+		m.Reactions = r
+	}
 	return m
+}
+
+func (f *Fake) React(_ context.Context, actor string, id int64, emoji string, remove bool) (bus.Message, error) {
+	if err := bus.ValidActor(actor); err != nil {
+		return bus.Message{}, err
+	}
+	name, err := bus.NormalizeEmoji(emoji)
+	if err != nil {
+		return bus.Message{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.find(id); !ok {
+		return bus.Message{}, fmt.Errorf("%w: message %d", bus.ErrNotFound, id)
+	}
+	m := &f.messages[id-1]
+	if m.DeletedAt != nil {
+		return bus.Message{}, fmt.Errorf("%w: message %d is deleted", bus.ErrInvalid, id)
+	}
+	actors := m.Reactions[name]
+	has := slices.Contains(actors, actor)
+	switch {
+	case remove && has:
+		actors = slices.DeleteFunc(actors, func(a string) bool { return a == actor })
+		f.rev++
+	case !remove && !has:
+		actors = append(actors, actor)
+		f.rev++
+	}
+	if m.Reactions == nil {
+		m.Reactions = map[string][]string{}
+	}
+	m.Reactions[name] = actors
+	if len(actors) == 0 {
+		delete(m.Reactions, name)
+	}
+	if len(m.Reactions) == 0 {
+		m.Reactions = nil
+	}
+	return clone(*m), nil
 }
 
 func (f *Fake) Rev(context.Context) (int64, error) {

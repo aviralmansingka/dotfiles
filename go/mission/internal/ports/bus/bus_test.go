@@ -69,3 +69,17 @@ func TestValidators(t *testing.T) {
 		t.Error("newline value accepted")
 	}
 }
+
+func TestNormalizeEmoji(t *testing.T) {
+	for in, want := range map[string]string{"eyes": "eyes", ":eyes:": "eyes", "👀": "eyes", "👍": "thumbs_up", "❤️": "heart",
+		"✅": "white_check_mark", "🎉": "tada", "😄": "smile", ":+1:": "thumbs_up", "Tada": "tada"} {
+		if got, err := NormalizeEmoji(in); err != nil || got != want {
+			t.Errorf("NormalizeEmoji(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", "::", "two words", "🦀", "_x"} {
+		if _, err := NormalizeEmoji(in); !errors.Is(err, ErrInvalid) {
+			t.Errorf("NormalizeEmoji(%q) = %v, want ErrInvalid", in, err)
+		}
+	}
+}
