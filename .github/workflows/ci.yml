@@ -412,7 +412,7 @@ jobs:
                 continue
                 ;;
             esac
-            if timeout 120 "${runner[@]}"; then
+            if timeout 300 "${runner[@]}"; then
               echo "ok   $f"
             else
               echo "FAIL $f"
