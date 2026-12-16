@@ -226,7 +226,7 @@ func TestSharedHeaderAndDivider(t *testing.T) {
 		t.Fatalf("the header's bottom edge is broken above the divider: %q", rows[m.headH()-1])
 	}
 	for y := m.headH(); y < m.height; y++ {
-		if c := []rune(rows[y])[at]; c != '│' {
+		if c := ansi.Cut(rows[y], at, at+1); c != "│" { // by cell: a 📎 is two
 			t.Fatalf("row %d: the divider has a gap at column %d: %q", y, at, rows[y])
 		}
 	}

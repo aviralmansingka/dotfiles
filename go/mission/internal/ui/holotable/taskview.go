@@ -410,6 +410,9 @@ func (m *Model) removeChip() tea.Cmd {
 		m.msgChips = m.msgChips[:len(m.msgChips)-1]
 		return m.loadItems(false)
 	}
+	if m.view.kind != entryTasks && m.dropFile() {
+		return nil
+	}
 	if m.view.kind != entryTasks || len(m.taskChips) == 0 {
 		return nil
 	}

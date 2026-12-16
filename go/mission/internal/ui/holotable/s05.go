@@ -342,6 +342,10 @@ func (m *Model) yank(cmd bool) tea.Cmd {
 	if cmd {
 		text = "mission read " + text
 	}
+	return m.clip(text)
+}
+
+func (m *Model) clip(text string) tea.Cmd {
 	m.flash = "yanked " + text
 	return tea.Raw(ansi.SetSystemClipboard(text))
 }

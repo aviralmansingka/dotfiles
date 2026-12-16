@@ -1,8 +1,11 @@
 package holotable
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image"
+	"image/png"
 
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -33,6 +36,7 @@ var DemoChannels = []string{"general", "commander", "m/dotfiles/bus-store", "m/d
 type demoPost struct {
 	author, channel, key, re, quote, text string
 	labels                                map[string]string
+	files                                 []bus.AttachmentInput
 	read                                  bool
 }
 
@@ -104,10 +108,22 @@ var demoScript = []demoPost{
 	{author: capBS, re: "merge", text: "Nothing blocking. The judge approved S03 with one nit, fixed."},
 	{author: cmdr, re: "merge", text: "Merging after the tape renders. @aviral say if you want to watch it first.", labels: decision("")},
 	{author: trpHT, channel: "general", text: "The holotable shell is up on the demo store. Tape coming."},
-	{author: trpHT, channel: "general", text: "Tape is up: the s01 GIF shows the layout at 80x24 and 160x45."},
+	{author: trpHT, channel: "general", text: "Tape is up: the s01 GIF shows the layout at 80x24 and 160x45.", files: demoFiles()},
 	{author: judgBS, channel: chBS, text: "Judge summary for @aviral: S01 to S03 approved, three decisions recorded."},
 	{author: human, re: "frame", quote: "fit", text: "Looks right. Keep the colours quiet."},
 	{author: cmdr, channel: "general", text: "Weekly: two missions active. Each mission channel keeps its own decision log; filter on kind=decision."},
+}
+
+// demoFiles are the tape post's attachments: a frame and its tape.
+func demoFiles() []bus.AttachmentInput {
+	img := image.NewRGBA(image.Rect(0, 0, 80, 24))
+	for i := range img.Pix {
+		img.Pix[i] = 0x28
+	}
+	var frame bytes.Buffer
+	png.Encode(&frame, img)
+	tape := "Output s01.gif\nSet Width 1200\nType \"mission holotable --demo\"\nEnter\nSleep 3s\n"
+	return []bus.AttachmentInput{{Name: "s01-80x24.png", Data: frame.Bytes()}, {Name: "s01.tape", Data: []byte(tape)}}
 }
 
 // SeedDemo fills an empty store with a realistic mission conversation through
@@ -147,7 +163,7 @@ func SeedDemo(ctx context.Context, s bus.Store) error {
 		if err != nil {
 			return fmt.Errorf("seed post %d: %w", i+1, err)
 		}
-		in := bus.PostInput{Channel: p.channel, Author: p.author, Text: p.text, Labels: p.labels, Mentions: mentions}
+		in := bus.PostInput{Channel: p.channel, Author: p.author, Text: p.text, Labels: p.labels, Mentions: mentions, Attachments: p.files}
 		lookup := func(ref string) (int64, error) {
 			if ref == "" {
 				return 0, nil

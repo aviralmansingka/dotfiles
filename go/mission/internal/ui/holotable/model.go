@@ -212,6 +212,7 @@ type Model struct {
 	helpOff int // first help body row shown when the table is taller than the terminal
 	pending string
 	flash   string // a one-key notice in the status bar
+	picking *filePick
 
 	channels       []bus.Channel
 	listed         bool // the channel list has arrived at least once
@@ -997,6 +998,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return tea.Batch(m.loadSidebar(), m.loadItems(true))
 		}
 		return m.loadSidebar()
+	case fileDoneMsg:
+		return m.fileDone(v)
 	case tea.KeyPressMsg:
 		m.flash = ""
 		return m.key(v)
@@ -1354,6 +1357,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return m.writeKey(msg)
 	}
+	if m.picking != nil {
+		return m.pickKey(msg)
+	}
 	act, pending := resolve(m.pending, msg)
 	m.pending = pending
 	// r and R are the task card's release and reopen in the tasks view;
@@ -1416,6 +1422,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.yank(false)
 	case actYankCmd:
 		return m.yank(true)
+	case actOpenFile, actYankFile:
+		return m.fileKey(act)
 	case actPin:
 		m.togglePin()
 	case actGoChannel:

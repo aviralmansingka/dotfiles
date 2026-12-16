@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	"mission.local/prototype/internal/platform"
 )
 
 const ReservedLabelPrefix = "mission."
@@ -238,6 +241,18 @@ func ValidTarget(t FollowTarget) error {
 		return fmt.Errorf("%w: thread %d", ErrInvalid, t.Thread)
 	}
 	return nil
+}
+
+// ReadAttachment reads the file at path to post, named after its base name.
+func ReadAttachment(path string) (AttachmentInput, error) {
+	if st, err := os.Stat(path); err == nil && st.Size() > MaxAttachmentSize {
+		return AttachmentInput{}, fmt.Errorf("%w: %s is %d bytes; the limit is %d", ErrTooLarge, path, st.Size(), MaxAttachmentSize)
+	}
+	data, err := platform.BoundedFile(path, MaxAttachmentSize)
+	if err != nil {
+		return AttachmentInput{}, err
+	}
+	return AttachmentInput{Name: filepath.Base(path), Data: data}, nil
 }
 
 // PrepareAttachments validates files to post and describes each one, in order.

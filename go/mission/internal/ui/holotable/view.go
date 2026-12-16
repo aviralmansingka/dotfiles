@@ -255,7 +255,7 @@ func (m *Model) Render() string {
 		// The drawer slides in from the left: its right dw columns show.
 		full := m.sidePaneW()
 		for i, line := range m.sidebarPane(full, m.height) {
-			rows[i] = ansi.Cut(line, full-dw, full) + ansi.Cut(rows[i], dw, m.width)
+			rows[i] = cut(line, full-dw, full) + cut(rows[i], dw, m.width)
 		}
 	}
 	frame := strings.Join(rows, "\n")
@@ -284,6 +284,18 @@ func fit(s string, w int) string {
 		s += strings.Repeat(" ", pad)
 	}
 	return s
+}
+
+// cut is columns [from, to) of a styled line, exactly to-from wide: a wide
+// glyph across from is blanked, one across to is dropped and padded.
+func cut(s string, from, to int) string {
+	n := to - from
+	c := ansi.Cut(s, from, to)
+	if over := lg.Width(c) - n; over > 0 {
+		c = ansi.TruncateLeft(c, over, "")
+		c = strings.Repeat(" ", max(0, n-lg.Width(c))) + c
+	}
+	return fit(c, n)
 }
 
 // box draws a rounded border of exactly w by h around body, with the title
@@ -766,6 +778,7 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 			sep = " "
 		}
 	}
+	body = append(body, m.attachmentRows(msg.Attachments, textW)...)
 	for _, line := range body {
 		out = append(out, blank+line)
 	}
