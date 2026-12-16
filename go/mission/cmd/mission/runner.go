@@ -277,7 +277,7 @@ func windowHolding(view map[string]any, block string) (string, int) {
 }
 
 func (s *App) runLine(exe, h string, a mission.Attempt, req harnessRun) string {
-	parts := []string{"exec", "env", shellQuote("MISSION_RUN=" + a.ID), shellQuote("MISSION_VAULT=" + s.Repo.VaultPath())}
+	parts := append([]string{"exec", "env", shellQuote("MISSION_RUN=" + a.ID)}, shellWords(s.stateEnv())...)
 	if actor := runActor(a); actor != "" {
 		parts = append(parts, shellQuote("MISSION_ACTOR="+actor))
 	}

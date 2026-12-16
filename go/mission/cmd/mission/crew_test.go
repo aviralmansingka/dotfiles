@@ -119,7 +119,7 @@ func stubCrew(t *testing.T) *crew {
 		}
 		cmd := exec.Command("/bin/sh", "-c", text(command[len(command)-1]))
 		cmd.Dir = text(options["cwd"])
-		cmd.Env = append(os.Environ(), "REX_BLOCK="+block)
+		cmd.Env = append(paneEnv(), "REX_BLOCK="+block)
 		out, _ := os.Create(filepath.Join(logs, "rex-"+strings.ReplaceAll(block, ":", "-")+".log"))
 		cmd.Stdout, cmd.Stderr = out, out
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -169,6 +169,16 @@ func stubCrew(t *testing.T) *crew {
 		time.Sleep(100 * time.Millisecond)
 	})
 	return c
+}
+
+func paneEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "MISSION_BUS=") && !strings.HasPrefix(kv, "MISSION_VAULT=") {
+			env = append(env, kv)
+		}
+	}
+	return env
 }
 
 func fakeRexClient(argv []string) int {
@@ -563,6 +573,36 @@ func TestTrooperFloats(t *testing.T) {
 	focus := c.rexArgs("session.focus_block")
 	if v.Action != "focused" || len(focus) != 1 || focus[0]["block_id"] != c.floats()[0].block {
 		t.Fatalf("open finds the float: %+v %+v", v, focus)
+	}
+}
+
+func TestFloatedRunStaysOnItsBus(t *testing.T) {
+	c := stubCrew(t)
+	c.inRex(t)
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	bus := filepath.Join(t.TempDir(), "bus.db")
+	t.Setenv("MISSION_BUS", bus)
+	t.Setenv("FAKE_CAPTAIN", `mission run S01`)
+	t.Setenv("FAKE_TROOPER", `printf '%s' `+shellQuote(successBrief)+` > "$MISSION_ARTIFACT" && mission complete S01 --brief "$MISSION_ARTIFACT"`)
+	s, h := crewMission(t)
+	general(t, s, "start", h)
+	captain := c.waitCalls(t, "pi", 1)[0]
+	trooper := c.waitCalls(t, "claude", 1)[0]
+	waitFor(t, "S01 to pass", func() bool { return load(t, s, h).State.Steps["S01"].Status == "passed" })
+	for _, call := range []stubCall{captain, trooper} {
+		if call.Env["MISSION_BUS"] != bus || call.Env["MISSION_VAULT"] != s.Repo.VaultPath() {
+			t.Fatalf("a rex pane carries the bus and vault it was started on: %+v", call.Env)
+		}
+	}
+	home, _ := os.UserHomeDir()
+	for _, p := range []string{filepath.Join(home, ".local", "state", "mission"), filepath.Join(state, "mission")} {
+		if _, e := os.Stat(p); !os.IsNotExist(e) {
+			t.Fatalf("a run on %s touched the default bus at %s: %v", bus, p, e)
+		}
+	}
+	if st, e := os.Stat(bus); e != nil || st.Size() == 0 {
+		t.Fatalf("the run posts to its own bus: %v", e)
 	}
 }
 

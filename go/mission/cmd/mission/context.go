@@ -105,8 +105,12 @@ func (s *App) emitClaim(r mission.Record, a mission.Attempt) (mission.Claim, err
 	}
 	artifact := filepath.Join(d, filepath.FromSlash(a.Artifact))
 	env := map[string]string{
-		"MISSION_VAULT": s.Repo.VaultPath(), "MISSION_HANDLE": r.Handle, "MISSION_RUN": listed.ID, "MISSION_ATTEMPT": listed.ID,
+		"MISSION_HANDLE": r.Handle, "MISSION_RUN": listed.ID, "MISSION_ATTEMPT": listed.ID,
 		"MISSION_ARTIFACT": artifact, "MISSION_BRIEF": brief, "MISSION_STEP": a.Step,
+	}
+	for _, kv := range s.stateEnv() {
+		k, v, _ := strings.Cut(kv, "=")
+		env[k] = v
 	}
 	if role, e := mission.RoleOf(a.Agent); e == nil && role != mission.RoleGeneral && role != mission.RoleCommander {
 		env["MISSION_ACTOR"] = a.Agent

@@ -187,7 +187,7 @@ func (s *App) restartRun(h string, a mission.Attempt, captain *mission.Seat) (re
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
-	env := []string{"MISSION_RUN=" + a.ID, "MISSION_VAULT=" + s.Repo.VaultPath()}
+	env := append([]string{"MISSION_RUN=" + a.ID}, s.stateEnv()...)
 	if actor := runActor(a); actor != "" {
 		env = append(env, "MISSION_ACTOR="+actor)
 	}
@@ -301,7 +301,7 @@ func (s *App) seatCaptain(h string, resume bool) (captainView, error) {
 	so := r.State.Sorties[n-1]
 	args := []string{"captain", h, "--sortie", strconv.Itoa(n)}
 	if resume && so.Session != "" && so.Machine != "" && so.Machine != s.Catalog.Machine() {
-		line := captainLine(r, s.Repo.VaultPath(), "mission", append(args, "--resume"))
+		line := captainLine(r, s.stateEnv(), "mission", append(args, "--resume"))
 		return captainView{Handle: h, Status: r.State.Status, Sortie: n, Captain: captainName(r), SessionFile: so.Session, Seat: so.Seat, Action: "remote", Command: fmt.Sprintf("ssh %s %s", so.Machine, strings.TrimPrefix(line, "exec "))}, nil
 	}
 	cwd, e := s.captainCwd(r)
@@ -335,7 +335,7 @@ func (s *App) seatCaptain(h string, resume bool) (captainView, error) {
 		args = append(args, "--resume")
 	}
 	if anchor == nil {
-		env := []string{"MISSION_ACTOR=" + captainName(r), "MISSION_VAULT=" + s.Repo.VaultPath()}
+		env := append([]string{"MISSION_ACTOR=" + captainName(r)}, s.stateEnv()...)
 		return v, s.detach(r, filepath.Join("artifacts", fmt.Sprintf("sortie-%d", n), "captain.log"), env, append(args, "--headless")...)
 	}
 	seat, e := s.captainTab(r, anchor, cwd, args)
@@ -364,7 +364,7 @@ func (s *App) captainTab(r mission.Record, anchor *mission.Seat, cwd string, arg
 		"session_id":   session,
 		"window_label": label,
 		"layout": map[string]any{"block": map[string]any{"flavor": terminalFlavor, "label": label,
-			"options": map[string]any{"command": []any{loginShell(), "-l", "-c", captainLine(r, s.Repo.VaultPath(), exe, args)}, "cwd": cwd, "shell": filepath.Base(loginShell())}}},
+			"options": map[string]any{"command": []any{loginShell(), "-l", "-c", captainLine(r, s.stateEnv(), exe, args)}, "cwd": cwd, "shell": filepath.Base(loginShell())}}},
 	})
 	if e != nil {
 		return mission.Seat{}, rexProblem("session.new_window", e)
@@ -376,8 +376,8 @@ func (s *App) captainTab(r mission.Record, anchor *mission.Seat, cwd string, arg
 	return seat, nil
 }
 
-func captainLine(r mission.Record, vault, exe string, args []string) string {
-	parts := []string{"exec", "env", shellQuote("MISSION_ACTOR=" + captainName(r)), shellQuote("MISSION_VAULT=" + vault), shellQuote(exe)}
+func captainLine(r mission.Record, state []string, exe string, args []string) string {
+	parts := append(append([]string{"exec", "env", shellQuote("MISSION_ACTOR=" + captainName(r))}, shellWords(state)...), shellQuote(exe))
 	for _, a := range args {
 		parts = append(parts, shellQuote(a))
 	}
@@ -457,9 +457,9 @@ func (s *App) superviseCaptain(h string, n int, headless, resume bool) (any, err
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = cwd
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(append(os.Environ(), s.stateEnv()...),
 		"MISSION_BIN="+exe, "MISSION_ACTOR="+captainName(r), "MISSION_HANDLE="+h,
-		"MISSION_VAULT="+s.Repo.VaultPath(), "MISSION_SORTIE="+strconv.Itoa(n), "PI_SUBAGENT_CWD="+cwd,
+		"MISSION_SORTIE="+strconv.Itoa(n), "PI_SUBAGENT_CWD="+cwd,
 		"MISSION_RUN=", "MISSION_ATTEMPT=", "MISSION_STEP=", "MISSION_BRIEF=", "MISSION_ARTIFACT=",
 	)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr

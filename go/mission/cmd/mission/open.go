@@ -65,9 +65,10 @@ func (s *App) open(h, stepID, runID string, run bool) (openView, error) {
 		return out, nil
 	}
 	shell := loginShell()
-	line := "exec " + command
+	state := strings.Join(shellWords(s.stateEnv()), " ")
+	line := "exec env " + state + " " + command
 	if !run && !transcript {
-		line = fmt.Sprintf("printf '%%s\\n' %s; exec %s -l", shellQuote("Resume with: "+command), shellQuote(shell))
+		line = fmt.Sprintf("printf '%%s\\n' %s; exec env %s %s -l", shellQuote("Resume with: "+command), state, shellQuote(shell))
 	}
 	session, e := rexSessionOf(seat)
 	if e != nil {
