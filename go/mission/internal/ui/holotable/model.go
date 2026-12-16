@@ -205,10 +205,9 @@ type Model struct {
 	mode       Mode
 	focus      Pane
 	threadOpen bool
-	// drawer is how far the narrow layout's channel drawer is drawn, 0
-	// closed to 1 open. Render reads only this; keepFocusVisible sets it
-	// from the focus, so an animation could step it toward that instead.
-	drawer  float64
+	// motion eases the drawer, the thread pane and long messages; Render
+	// and hitAt read only its current values.
+	motion  motion
 	help    bool
 	helpOff int // first help body row shown when the table is taller than the terminal
 	pending string
@@ -409,7 +408,7 @@ func New(ctx context.Context, s bus.Store, actor string, opts ...Option) *Model 
 	m := &Model{ctx: ctx, store: s, actor: actor, live: true, width: 80, height: 24, dark: true,
 		focus: PaneSidebar, folded: map[string]bool{}, mainRowLines: 3, seenSet: map[int64]bool{}, tick: tea.Tick,
 		threadInbox: map[int64]bool{}, arrivedMain: map[int64]bool{}, arrivedThread: map[int64]bool{},
-		drafts: map[string]*draft{}}
+		drafts: map[string]*draft{}, motion: newMotion()}
 	m.filter = textinput.New()
 	m.filter.Prompt = "/ "
 	for _, o := range opts {
@@ -828,6 +827,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncDrafts()
 	m.followPosted()
 	m.keepFocusVisible()
+	m.aim()
 	if m.focus != PaneSidebar {
 		m.engaged = true // the view is open, not previewed
 	}
@@ -860,7 +860,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.sync() // the sidebar count changed
 		cmd = tea.Batch(cmd, mark)
 	}
-	return m, cmd
+	return m, tea.Batch(cmd, m.frame())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
@@ -872,9 +872,15 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	}
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
+		wasNarrow := m.narrow()
 		m.width, m.height = v.Width, v.Height
+		if m.narrow() && !wasNarrow && m.focus == PaneSidebar {
+			m.focus = PaneMain // as on a phone's start: the drawer shut
+		}
 	case tea.BackgroundColorMsg:
 		m.setPalette(v.IsDark())
+	case frameMsg:
+		m.motion.step()
 	case startMsg:
 		m.errs[srcLive] = v.err
 		m.head = v.head
@@ -909,6 +915,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.stateLoaded, m.last, m.lastView = true, v.state.Last, v.state.View
 		m.notifications = v.state.Notifications
+		if v.state.Animations != nil && !*v.state.Animations {
+			m.motion.still()
+		}
 		var notify tea.Cmd
 		if m.mentionPending {
 			m.mentionPending = false
@@ -1290,8 +1299,12 @@ func (m *Model) rebuildSide() tea.Cmd {
 		}
 		m.lastView = viewKey(first)
 		// It shows with focus in the sidebar, a preview: nothing is marked
-		// until enter or focus moving into the main pane.
+		// until enter or focus moving into the main pane. A phone, whose
+		// sidebar is a drawer, opens on the conversation instead.
 		m.view, m.opened, m.focus, m.engaged = first, true, PaneSidebar, false
+		if m.narrow() {
+			m.focus = PaneMain
+		}
 		if first.kind == entryChannel {
 			m.last = first.path // opened, not chosen: nothing to save yet
 		}
@@ -1495,7 +1508,7 @@ func (m *Model) insert() tea.Cmd {
 	}
 	// In the thread pane, i writes in its Reply composer, as Slack's
 	// flyout does.
-	if _, _, threadW := m.columns(); m.focus == PaneThread && m.threadOpen && threadW > 0 {
+	if _, _, threadW := m.settled(); m.focus == PaneThread && m.threadOpen && threadW > 0 {
 		return m.startWriting(true)
 	}
 	if m.mainDraftKey() == "" {
@@ -1510,7 +1523,7 @@ func (m *Model) insert() tea.Cmd {
 // showMain closes the task card when it covers the main pane, so a mode
 // that types into the main pane (insert, filter) types where it is seen.
 func (m *Model) showMain() {
-	if _, mainW, _ := m.columns(); mainW == 0 && m.threadOpen {
+	if _, mainW, _ := m.settled(); mainW == 0 && m.threadOpen {
 		m.threadOpen = false
 		m.focus = PaneMain
 	}
@@ -1519,22 +1532,17 @@ func (m *Model) showMain() {
 // keepFocusVisible moves focus off a pane that is not drawn: never onto the
 // main pane under a full-width card, nor onto a closed thread pane.
 func (m *Model) keepFocusVisible() {
-	_, mainW, threadW := m.columns()
+	_, mainW, threadW := m.settled()
 	switch {
 	case m.focus == PaneMain && mainW == 0 && threadW > 0:
 		m.focus = PaneThread
 	case m.focus == PaneThread && (threadW == 0 || !m.threadOpen):
 		m.focus = PaneMain
 	}
-	// On a narrow terminal the sidebar is the drawer: open while it has focus.
-	m.drawer = 0
-	if m.narrow() && m.focus == PaneSidebar {
-		m.drawer = 1
-	}
 }
 
 func (m *Model) panes() []Pane {
-	if _, mainW, _ := m.columns(); m.threadOpen && mainW == 0 {
+	if _, mainW, _ := m.settled(); m.threadOpen && mainW == 0 {
 		return []Pane{PaneSidebar, PaneThread}
 	}
 	if m.threadOpen {

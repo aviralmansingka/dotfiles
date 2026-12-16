@@ -440,7 +440,7 @@ func (m *Model) mainHeadLines(w int) []string {
 	focused := m.focus == PaneMain && m.mode == ModeNormal
 	inner := w - 2
 	note := m.notice()
-	_, mainW, _ := m.columns()
+	_, mainW, _ := m.settled()
 	covered := mainW == 0
 	if covered {
 		focused = m.focus == PaneThread
@@ -685,7 +685,7 @@ func (m *Model) cardNote() string {
 // box instead.
 func (m *Model) taskPane(w, h int) []string {
 	var lines []string
-	if _, mainW, _ := m.columns(); mainW > 0 {
+	if _, mainW, _ := m.settled(); mainW > 0 {
 		lines = append(lines, m.closeTitle("task", w, m.focus == PaneThread, m.cardNote()))
 	}
 	lines = append(lines, window(m.threadText, m.threadVP, w, h-len(lines), strings.Repeat(" ", w))...)

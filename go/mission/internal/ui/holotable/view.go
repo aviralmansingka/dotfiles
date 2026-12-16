@@ -51,32 +51,59 @@ func (m *Model) View() tea.View {
 // narrow reports whether the frame uses the phone layout.
 func (m *Model) narrow() bool { return m.width < narrowWidth }
 
-// columns splits the width into sidebar, main, and thread pane. The thread
-// pane narrows first so the main pane keeps a readable width.
-func (m *Model) columns() (side, main, thread int) {
+// columns splits the width into sidebar, main, and thread pane as drawn,
+// while the thread pane eases open or shut.
+func (m *Model) columns() (side, main, thread int) { return m.split(m.motion.thread.pos) }
+
+// mainDrawn is how many of the main pane's columns show: on a phone the
+// thread slides over it from the right.
+func (m *Model) mainDrawn() int {
+	_, mainW, threadW := m.columns()
+	if m.narrow() && mainW > 0 && threadW > 0 {
+		return mainW - eased(m.motion.thread.pos, threadW)
+	}
+	return mainW
+}
+
+// settled is the split the open thread aims at, which decides focus.
+func (m *Model) settled() (side, main, thread int) {
+	if m.threadOpen {
+		return m.split(1)
+	}
+	return m.split(0)
+}
+
+// split lays out the width with the thread pane open by the fraction open.
+// The thread pane narrows first so the main pane keeps a readable width.
+func (m *Model) split(open float64) (side, main, thread int) {
 	w := m.width
 	if m.narrow() {
-		if m.threadOpen {
-			return 0, 0, w // the thread or card replaces the main pane
+		// The thread or card replaces the main pane; between the two both
+		// are laid out full width and mainDrawn says where they meet.
+		switch open {
+		case 0:
+			return 0, w, 0
+		case 1:
+			return 0, 0, w
 		}
-		return 0, w, 0
+		return 0, w, w
 	}
 	side = max(18, min(30, w/4))
-	if m.threadOpen && m.opened && m.view.kind == entryTasks {
+	switch {
+	case open == 0:
+	case m.opened && m.view.kind == entryTasks && w-side < 100:
 		// Board's task pane goes full width below 900px; here the card takes
 		// the whole main area when the list would be too narrow beside it.
-		if w-side < 100 {
-			return side, 0, w - side
-		}
+		thread = w - side
+	case m.opened && m.view.kind == entryTasks:
 		thread = max(40, min(52, w*3/10))
-		return side, w - side - thread, thread
-	}
-	if m.threadOpen {
+	default:
 		thread = max(22, min(48, w*3/10))
 		if w-side-thread < 28 {
 			thread = max(0, w-side-28)
 		}
 	}
+	thread = eased(open, thread)
 	return side, w - side - thread, thread
 }
 
@@ -85,7 +112,7 @@ func (m *Model) columns() (side, main, thread int) {
 // task card has no composer.
 func (m *Model) listRows() int {
 	if m.view.kind == entryTasks {
-		if _, mainW, _ := m.columns(); mainW == 0 {
+		if _, mainW, _ := m.settled(); mainW == 0 {
 			return max(1, m.height-m.headH()) // the header box carries its title
 		}
 		return max(1, m.height-m.headH()-1)
@@ -127,7 +154,7 @@ func (m *Model) sideRows() int { return max(0, m.height-m.headH()-1) }
 // pane: one column, unless the card covers the main pane and the sidebar's
 // border is beside it.
 func (m *Model) threadEdge() int {
-	if _, mainW, _ := m.columns(); mainW == 0 {
+	if _, mainW, _ := m.columns(); mainW == 0 || m.narrow() {
 		return 0
 	}
 	return 1
@@ -147,10 +174,8 @@ func (m *Model) sync() {
 		m.syncTaskRows()
 	}
 	m.mainHead = nil
-	if mainW > 0 {
-		m.mainHead = m.mainHeadLines(mainW + threadW)
-	} else if threadW > 0 {
-		m.mainHead = m.mainHeadLines(threadW) // the card covers the main pane
+	if mainW+threadW > 0 {
+		m.mainHead = m.mainHeadLines(m.width - sideW) // over the main and thread panes
 	}
 
 	sideW = m.sidePaneW()
@@ -259,7 +284,8 @@ func (m *Model) Render() string {
 		}
 	}
 	head := m.mainHead
-	split := main != nil && thread != nil
+	split := main != nil && thread != nil && !m.narrow()
+	slide := m.mainDrawn()
 	divider := m.pal.fg(m.dividerColor()).Render("│")
 	rows := make([]string, m.height)
 	for i := range rows {
@@ -272,7 +298,11 @@ func (m *Model) Render() string {
 			}
 			continue
 		}
-		if main != nil {
+		switch {
+		case m.narrow() && main != nil && thread != nil:
+			rows[i] += ansi.Cut(main[i-headH], 0, slide) + ansi.Cut(thread[i-headH], 0, m.width-slide)
+			continue
+		case main != nil:
 			rows[i] += main[i-headH]
 		}
 		if split {
@@ -757,6 +787,7 @@ type look struct {
 	grouped  bool     // joins the group above: no avatar and no header
 	selected bool     // tinted across the pane
 	focused  bool     // the tint of a focused pane
+	inThread bool     // drawn in the thread pane
 	tail     []string // muted context after the time
 	quote    string   // a quoted message, above the body
 	summary  string   // the thread summary line, under the body
@@ -784,7 +815,7 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 	if l.quote != "" {
 		out = append(out, blank+l.quote)
 	}
-	body := m.collapse(msg, m.body(msg, textW), l.selected)
+	body := m.collapse(msg, m.body(msg, textW), l)
 	// The labels follow the text two cells on, and wrap tag by tag, one
 	// cell apart, so none is cut where the pane is narrow.
 	if tags := m.labels(msg); len(tags) > 0 {
@@ -1086,7 +1117,7 @@ func (m *Model) threadLines(w int) ([]string, []int, int, int) {
 				lines = append(lines, "")
 			}
 		}
-		l := look{grouped: grouped, selected: i == m.threadCur, focused: focused}
+		l := look{grouped: grouped, selected: i == m.threadCur, focused: focused, inThread: true}
 		if msg.ReplyTo != 0 {
 			l.quote = m.quote(msg.ReplyTo, byID, max(1, w-gutter(w)-1))
 		}

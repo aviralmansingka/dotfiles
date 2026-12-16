@@ -400,6 +400,7 @@ func TestSentReplyArrivesLive(t *testing.T) {
 	s, root, _ := composeStore(t)
 	t.Cleanup(cancel)
 	t.Setenv(StateEnv, filepath.Join(t.TempDir(), "holotable.json"))
+	t.Setenv(MotionEnv, "off") // the frame is read once the reply lands
 	m := New(ctx, s, "aviral/commander")
 	rt := startRuntime(t, m)
 	rt.send(tea.WindowSizeMsg{Width: 160, Height: 45})

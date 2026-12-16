@@ -43,6 +43,8 @@ type actorState struct {
 	// channel), which the next start opens.
 	View          string               `json:"view,omitempty"`
 	Notifications notificationSettings `json:"notifications,omitempty"`
+	// Animations false makes every transition instant, as MotionEnv=off does.
+	Animations *bool `json:"animations,omitempty"`
 }
 
 // stateFile is the whole file: one entry per actor, so profiles sharing a
