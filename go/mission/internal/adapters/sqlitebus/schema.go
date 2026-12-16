@@ -190,6 +190,22 @@ CREATE TABLE slack_cursor (
 	seq INTEGER NOT NULL CHECK (seq >= 0)
 );
 `,
+	`
+CREATE TABLE sync_links (
+	system  TEXT NOT NULL,
+	key     TEXT NOT NULL,
+	message INTEGER NOT NULL REFERENCES messages(id),
+	origin  TEXT NOT NULL CHECK (origin IN ('remote', 'bus')),
+	PRIMARY KEY (system, key),
+	UNIQUE (system, message)
+);
+CREATE TABLE sync_cursors (
+	system TEXT NOT NULL,
+	name   TEXT NOT NULL,
+	value  TEXT NOT NULL,
+	PRIMARY KEY (system, name)
+) WITHOUT ROWID;
+`,
 }
 
 const schemaVersionTable = `

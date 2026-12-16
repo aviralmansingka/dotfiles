@@ -24,6 +24,7 @@ func ParseArgs(argv []string) (Args, error) {
 	booleans["go"] = true
 	booleans["record"] = true
 	booleans["resume"] = true
+	booleans["once"] = true
 	values := map[string]bool{"vault": true, "checkout": true, "remote": true, "step": true, "id": true, "kind": true, "repo": true, "agent": true, "session-id": true, "session-file": true, "cwd": true, "attempt": true, "event-id": true, "tool": true, "message": true, "note": true, "actor": true, "revision": true, "view": true, "width": true, "height": true, "model": true, "pane": true, "workspace": true, "filter": true}
 	values["handle"] = true
 	values["file"] = true
