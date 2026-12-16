@@ -1,0 +1,62 @@
+# The S01 tape's tour of `holotable --demo`. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/demo-tour.drive
+size 160x45
+start holotable --demo
+wait /Message #general/
+wait /Morning\. Two missions today/
+expect /# bus-store/
+expect /# holotable-comms/
+capture demo-main
+
+# Startup previews #general with focus in the sidebar; enter opens it.
+key Enter
+sleep 0.6
+# Walk the #general messages, then open one in the thread flyout.
+key k
+sleep 0.3
+key k
+sleep 0.3
+key t
+wait /Thread.*q close/
+capture demo-general-thread
+
+# Move focus across the panes: thread, then sidebar.
+key Tab
+sleep 0.3
+key Tab
+sleep 0.3
+# In the sidebar, j and k walk the channels and open each one.
+key G
+sleep 0.5
+key k
+sleep 0.5
+key C-l
+sleep 0.3
+key g g
+sleep 0.3
+key j j
+sleep 0.3
+key Enter
+wait /# commander/
+wait /Merging after the tape renders\./
+capture demo-thread
+
+# The help overlay is generated from the keymap table.
+key ?
+wait /Keys/
+expect /toggle this help/
+expect /toggle the thread flyout/
+capture demo-help
+key Escape
+# The overlay covered the thread; its text shows again once help closes.
+wait /Merging after the tape renders\./
+expect-not /toggle this help/
+
+# Close the thread, focus the sidebar, and quit.
+key t
+sleep 0.5
+expect-not /q close/
+key C-h
+sleep 0.3
+key q
+wait-exit
