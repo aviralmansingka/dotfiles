@@ -184,6 +184,12 @@ CREATE TABLE typing (
 	`
 ALTER TABLE changes ADD COLUMN actor TEXT;
 `,
+	`
+CREATE TABLE slack_cursor (
+	id  INTEGER PRIMARY KEY CHECK (id = 1),
+	seq INTEGER NOT NULL CHECK (seq >= 0)
+);
+`,
 }
 
 const schemaVersionTable = `

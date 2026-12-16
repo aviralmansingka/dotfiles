@@ -24,6 +24,7 @@ type Fake struct {
 	sending   sync.Mutex
 	links     []bus.SlackLink
 	typers    []bus.Typer
+	cursor    *int64
 }
 
 func NewFake() *Fake { return &Fake{payloads: map[int64]string{}} }
@@ -451,4 +452,25 @@ func (f *Fake) Typers(context.Context) ([]bus.Typer, error) {
 		}
 	}
 	return out, nil
+}
+
+func (f *Fake) SlackCursor(context.Context) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.cursor == nil {
+		return 0, fmt.Errorf("%w: slack cursor", bus.ErrNotFound)
+	}
+	return *f.cursor, nil
+}
+
+func (f *Fake) SetSlackCursor(_ context.Context, seq int64) error {
+	if seq < 0 {
+		return fmt.Errorf("%w: slack cursor %d", bus.ErrInvalid, seq)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.cursor == nil || seq > *f.cursor {
+		f.cursor = &seq
+	}
+	return nil
 }

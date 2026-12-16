@@ -1040,6 +1040,17 @@ func slackLinks(t *testing.T, f Factory) {
 		t.Fatalf("missing message link: %v", err)
 	}
 	noErr(t, s.LinkSlack(ctx, bus.SlackLink{Message: reply.ID, Channel: "C2", TS: "1.0001", Origin: bus.SlackOriginSlack}))
+	if _, err := s.SlackCursor(ctx); !errors.Is(err, bus.ErrNotFound) {
+		t.Fatalf("unset cursor: %v", err)
+	}
+	noErr(t, s.SetSlackCursor(ctx, 5))
+	noErr(t, s.SetSlackCursor(ctx, 3))
+	if got := ok(s.SlackCursor(ctx)).get(t); got != 5 {
+		t.Fatalf("cursor went back to %d", got)
+	}
+	if err := s.SetSlackCursor(ctx, -1); !errors.Is(err, bus.ErrInvalid) {
+		t.Fatalf("negative cursor: %v", err)
+	}
 }
 
 func typingIsEphemeral(t *testing.T, f Factory) {

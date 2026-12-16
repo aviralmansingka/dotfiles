@@ -254,6 +254,8 @@ type Store interface {
 	LinkSlack(ctx context.Context, l SlackLink) error
 	SlackLinkByTS(ctx context.Context, channel, ts string) (SlackLink, error)
 	SlackLinkByMessage(ctx context.Context, id int64) (SlackLink, error)
+	SlackCursor(ctx context.Context) (int64, error)
+	SetSlackCursor(ctx context.Context, seq int64) error
 	Close() error
 }
 
