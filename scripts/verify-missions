@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+case ${1:-} in
+ui)
+	out=$repo_root/go/mission/tapes/out/drive
+	rm -rf "$out"
+	cd "$repo_root/go/mission"
+	MISSION_E2E=1 HOLO_DRIVE_OUT=$out GOTOOLCHAIN=${GOTOOLCHAIN:-auto} go test ./internal/e2e -run TestDrive -count=1 -v
+	if node -e "require('playwright')" 2>/dev/null; then
+		node "$repo_root/scripts/holo-shot" "$out"/*/
+	else
+		echo "verify-missions: Playwright is not installed; skipped PNG screenshots" >&2
+	fi
+	;;
+*)
+	echo "usage: verify-missions ui" >&2
+	exit 2
+	;;
+esac
