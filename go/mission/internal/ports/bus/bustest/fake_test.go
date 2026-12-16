@@ -14,7 +14,7 @@ func TestFakePostsLikeTheStore(t *testing.T) {
 	for name, fn := range map[string]func(*testing.T, Factory){
 		"Threads": threads, "LabelsAndReservedConvention": labels, "Idempotency": idempotency, "Attachments": attachments, "MentionResolution": mentionResolution, "SubtreeAndText": subtreeAndText,
 		"EditByAuthorOnly": editByAuthorOnly, "EditRevisionConflict": editRevisionConflict, "DeleteTombstones": deleteTombstones,
-		"Schedules": schedules,
+		"Schedules": schedules, "SlackLinks": slackLinks,
 	} {
 		t.Run(name, func(t *testing.T) { fn(t, factory) })
 	}

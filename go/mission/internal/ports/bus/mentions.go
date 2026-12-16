@@ -13,6 +13,14 @@ var (
 )
 
 func ResolveMentions(author, text string, actors []Actor) ([]string, error) {
+	return resolveMentions(author, text, actors, true)
+}
+
+func ResolveKnownMentions(author, text string, actors []Actor) ([]string, error) {
+	return resolveMentions(author, text, actors, false)
+}
+
+func resolveMentions(author, text string, actors []Actor, strict bool) ([]string, error) {
 	if err := ValidActor(author); err != nil {
 		return nil, err
 	}
@@ -49,7 +57,7 @@ func ResolveMentions(author, text string, actors []Actor) ([]string, error) {
 			}
 		}
 	})
-	if len(unknown) > 0 {
+	if strict && len(unknown) > 0 {
 		return nil, fmt.Errorf("%w: %s. To use a literal @token, wrap non-mentions in backticks", ErrUnknownMention, strings.Join(unknown, "; "))
 	}
 	return ids, nil
