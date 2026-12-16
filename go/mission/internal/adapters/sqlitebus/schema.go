@@ -218,6 +218,42 @@ CREATE TABLE unfurl_hidden (
 	hidden_at TEXT NOT NULL
 );
 `,
+	`
+CREATE TABLE presence (
+	actor TEXT PRIMARY KEY,
+	until TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE dispatch_floor (
+	id      INTEGER PRIMARY KEY CHECK (id = 1),
+	message INTEGER NOT NULL CHECK (message >= 0)
+);
+
+CREATE TABLE dispatch_jobs (
+	id          INTEGER PRIMARY KEY AUTOINCREMENT,
+	actor       TEXT NOT NULL,
+	thread      INTEGER NOT NULL REFERENCES messages(id),
+	message     INTEGER NOT NULL REFERENCES messages(id),
+	state       TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'done', 'failed', 'skipped')),
+	tries       INTEGER NOT NULL DEFAULT 0,
+	not_before  TEXT NOT NULL,
+	lease_until TEXT,
+	error       TEXT NOT NULL DEFAULT '',
+	created_at  TEXT NOT NULL,
+	UNIQUE (actor, message)
+);
+CREATE INDEX dispatch_jobs_open ON dispatch_jobs(actor, thread, id) WHERE state IN ('queued', 'running');
+
+CREATE TABLE dispatch_sessions (
+	actor        TEXT NOT NULL,
+	thread       INTEGER NOT NULL REFERENCES messages(id),
+	harness      TEXT NOT NULL,
+	session      TEXT NOT NULL,
+	last_message INTEGER NOT NULL,
+	updated_at   TEXT NOT NULL,
+	PRIMARY KEY (actor, thread)
+) WITHOUT ROWID;
+`,
 }
 
 const schemaVersionTable = `

@@ -371,7 +371,7 @@ func (s *Store) Edit(ctx context.Context, actor string, id int64, text string, i
 		if ifRevision != bus.AnyRevision && ifRevision != m.Revision {
 			return fmt.Errorf("%w: message %d is at revision %d, not %d", bus.ErrConflict, id, m.Revision, ifRevision)
 		}
-		known, err := actors(ctx, tx)
+		known, err := actors(ctx, tx, s.stamp())
 		if err != nil {
 			return err
 		}
@@ -893,7 +893,7 @@ FROM channels c `+clause+` ORDER BY c.path`, args...)
 	return out, rows.Err()
 }
 
-func (s *Store) Actors(ctx context.Context) ([]bus.Actor, error) { return actors(ctx, s.db) }
+func (s *Store) Actors(ctx context.Context) ([]bus.Actor, error) { return actors(ctx, s.db, s.stamp()) }
 
 func (s *Store) RegisterActor(ctx context.Context, id, name string) error {
 	if err := bus.ValidActor(id); err != nil {
@@ -902,8 +902,9 @@ func (s *Store) RegisterActor(ctx context.Context, id, name string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error { return s.touchActor(ctx, tx, id, name, s.stamp()) })
 }
 
-func actors(ctx context.Context, q queryer) ([]bus.Actor, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, name, first_seen, last_seen FROM actors ORDER BY id`)
+func actors(ctx context.Context, q queryer, now string) ([]bus.Actor, error) {
+	rows, err := q.QueryContext(ctx, `SELECT a.id, a.name, a.first_seen, a.last_seen, p.until FROM actors a
+LEFT JOIN presence p ON p.actor = a.id AND p.until > ? ORDER BY a.id`, now)
 	if err != nil {
 		return nil, err
 	}
@@ -912,10 +913,11 @@ func actors(ctx context.Context, q queryer) ([]bus.Actor, error) {
 	for rows.Next() {
 		var a bus.Actor
 		var first, last string
-		if err := rows.Scan(&a.ID, &a.Name, &first, &last); err != nil {
+		var live sql.NullString
+		if err := rows.Scan(&a.ID, &a.Name, &first, &last, &live); err != nil {
 			return nil, err
 		}
-		a.FirstSeen, a.LastSeen = parseTime(first), parseTime(last)
+		a.FirstSeen, a.LastSeen, a.LiveUntil = parseTime(first), parseTime(last), optionalTime(live)
 		out = append(out, a)
 	}
 	return out, rows.Err()

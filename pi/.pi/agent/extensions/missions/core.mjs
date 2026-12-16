@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 const exec = promisify(execFile);
 const BUS_WAIT = "25s";
 const TYPING_EVERY_MS = 3000;
+const PRESENCE_TTL = "30s";
+const PRESENCE_EVERY_MS = 10000;
 const hash = text => createHash("sha256").update(text).digest("hex");
 export const slug = title => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64).replace(/-$/, "");
 export const CHAT_STYLE_FALLBACK = "Reply in 1-3 lines. Answer first with exact names and numbers. No filler or sign-off. Stay silent when the message is not for you.";
@@ -281,6 +283,20 @@ export class MissionBridge {
     if (!this.busSession?.active) return;
     try { await this.busCall(["actors", "register"]); }
     catch (e) { this.error = e.message; ctx.ui.notify("Mission bus: " + e.message, "warning"); }
+  }
+  startPresence() {
+    this.stopPresence();
+    if (!this.busSession?.active) return;
+    const beat = () => this.busCall(["presence", "--ttl", PRESENCE_TTL]).catch(() => {});
+    this.presence = setInterval(beat, PRESENCE_EVERY_MS);
+    this.presence.unref?.();
+    return beat();
+  }
+  stopPresence() {
+    if (!this.presence) return;
+    clearInterval(this.presence);
+    this.presence = undefined;
+    return this.busCall(["presence", "--off"]).catch(() => {});
   }
   busCall(args, signal) {
     const actor = this.env.MISSION_ACTOR || (this.hint && !this.hint.wrapped && this.attachedActor(this.hint.handle)) || this.env.PI_SUBAGENT_NAME;

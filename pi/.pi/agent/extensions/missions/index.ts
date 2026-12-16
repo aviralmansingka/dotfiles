@@ -19,7 +19,9 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   const stopBus = () => {
     pauseBus();
     bridge.stopTyping();
+    const presence = bridge.stopPresence();
     if (bridge.busSession) bridge.busSession.active = false;
+    return presence;
   };
   const pollBus = guarded(async (_event: any, ctx: any) => { await bridge.pollBus(pi, ctx); });
   pi.on("turn_end", pollBus);
@@ -34,16 +36,17 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     ctx.ui.setStatus?.("mission", `${bridge.hint.handle} · ${status}`);
   };
   pi.on("session_start", guarded(async (_e: any, ctx: any) => {
-    stopBus();
+    await stopBus();
     bridge.resetBus();
     await bridge.registerBus(ctx);
+    await bridge.startPresence();
     watchBus(ctx);
     await bridge.restore(ctx);
     if (bridge.hint) await bridge.record(ctx, {type:"session-start",summary:"Pi session bound to the mission run"});
     await badge(ctx);
   }));
   pi.on("session_before_switch", guarded(async (_e: any, ctx: any) => { await bridge.record(ctx, { type: "session-end", summary: "Session switch; ownership preserved for resume" }); }));
-  pi.on("session_shutdown", guarded(async (_e: any, ctx: any) => { stopBus(); await bridge.record(ctx, { type: "session-end", summary: "Session shutdown; preserve transcript and owner" }); }));
+  pi.on("session_shutdown", guarded(async (_e: any, ctx: any) => { await stopBus(); await bridge.record(ctx, { type: "session-end", summary: "Session shutdown; preserve transcript and owner" }); }));
   pi.on("before_agent_start", async (_e, ctx) => {
     bridge.lastOutcome = undefined;
     if (!bridge.hint) {
