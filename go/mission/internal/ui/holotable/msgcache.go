@@ -11,6 +11,9 @@ type renderKey struct {
 	w                          int
 	dark                       bool
 	grouped, selected, focused bool
+	expanded, inThread         bool
+	fold                       float64
+	files                      int
 	quote, summary, tail       string
 }
 
@@ -20,7 +23,10 @@ func (m *Model) cachedMessage(msg bus.Message, w int, l look) []string {
 	if msg.ID == 0 {
 		return m.message(msg, w, l)
 	}
-	k := renderKey{msg.ID, w, m.dark, l.grouped, l.selected, l.focused, l.quote, l.summary, strings.Join(l.tail, "\x00")}
+	k := renderKey{msg.ID, w, m.dark, l.grouped, l.selected, l.focused, m.expanded(msg.ID, l.selected), l.inThread, 0, len(msg.Attachments), l.quote, l.summary, strings.Join(l.tail, "\x00")}
+	if s, ok := m.motion.folds[foldKey{msg.ID, l.inThread}]; ok {
+		k.fold = s.pos
+	}
 	if lines, ok := m.rendered[k]; ok {
 		return lines
 	}
