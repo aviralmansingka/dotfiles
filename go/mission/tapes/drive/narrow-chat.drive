@@ -3,6 +3,8 @@
 # From the repo root:
 #   scripts/holo-drive go/mission/tapes/drive/narrow-chat.drive
 size 72x30
+# Transitions are instant so each wait sees the settled frame.
+env MISSION_HOLOTABLE_MOTION=off
 
 run mission post general "Welcome to the bridge." --as commander
 run mission post m/dotfiles/demo "Demo channel kickoff."
