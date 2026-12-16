@@ -385,6 +385,13 @@ type Model struct {
 	freeMain, freeThread *int
 	dragBase             *int
 	keepBottom           bool
+
+	editing    *editing
+	confirmDel int64
+	reacting   *reactPick
+	typers     []bus.Typer
+	typedAt    time.Time
+	typedWhere string
 }
 
 // source names who owns an error shown in the status bar.
@@ -912,7 +919,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case startMsg:
 		m.errs[srcLive] = v.err
 		m.head, m.rev = v.head, v.rev
-		return tea.Batch(m.loadSidebar(), m.watch(v.rev))
+		return tea.Batch(m.loadSidebar(), m.loadTypers(), m.watch(v.rev))
 	case liveMsg:
 		return m.applyLive(v)
 	case notificationMsg:
@@ -1011,7 +1018,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				m.threadCur = i
 			}
 		}
-	case reactedMsg:
+	case changedMsg:
 		m.errs[srcItems] = v.err
 		return tea.Batch(m.loadItems(true), m.readThread(true))
 	case markedMsg:
@@ -1030,6 +1037,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.loadSidebar()
 	case fileDoneMsg:
 		return m.fileDone(v)
+	case editSavedMsg:
+		return m.applyEditSaved(v)
+	case typersMsg:
+		return m.applyTypers(v)
+	case typingSentMsg:
+		m.errs[srcLive] = v.err
 	case tea.KeyPressMsg:
 		m.flash = ""
 		m.freeMain, m.freeThread, m.pendingTap = nil, nil, nil
@@ -1060,7 +1073,7 @@ func (m *Model) applyLive(v liveMsg) tea.Cmd {
 	m.errs[srcLive] = nil
 	after := m.head
 	m.head, m.rev = max(m.head, v.head), max(m.rev, v.rev)
-	return tea.Batch(m.loadSidebar(), m.loadItems(true), m.readThread(true), m.watch(m.rev), m.checkMentions(after, m.head))
+	return tea.Batch(m.loadSidebar(), m.loadItems(true), m.readThread(true), m.loadTypers(), m.watch(m.rev), m.checkMentions(after, m.head))
 }
 
 // applyItems installs the main pane's rows. A fresh channel load selects the
@@ -1403,6 +1416,12 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.picking != nil {
 		return m.pickKey(msg)
 	}
+	if m.confirmDel != 0 {
+		return m.confirmKey(msg)
+	}
+	if m.reacting != nil {
+		return m.reactKey(msg)
+	}
 	act, pending := resolve(m.pending, msg)
 	m.pending = pending
 	// r and R are the task card's release and reopen in the tasks view;
@@ -1472,6 +1491,12 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.fileKey(act)
 	case actPin:
 		m.togglePin()
+	case actEdit:
+		return m.startEdit()
+	case actDelete:
+		m.startDelete()
+	case actReact:
+		m.startReact()
 	case actGoChannel:
 		return m.focusChannels()
 	case actEscape:

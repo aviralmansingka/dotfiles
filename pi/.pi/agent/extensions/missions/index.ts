@@ -18,6 +18,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   };
   const stopBus = () => {
     pauseBus();
+    bridge.stopTyping();
     if (bridge.busSession) bridge.busSession.active = false;
   };
   const pollBus = guarded(async (_event: any, ctx: any) => { await bridge.pollBus(pi, ctx); });
@@ -83,6 +84,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   pi.on("agent_start", pauseBus);
   pi.on("agent_before_settle", (event) => { bridge.lastOutcome = event.outcome; });
   pi.on("agent_settled", guarded(async (event: any, ctx: any) => {
+    bridge.stopTyping();
     watchBus(ctx);
     await bridge.settled(ctx, { ...event, outcome: bridge.lastOutcome });
     await badge(ctx);

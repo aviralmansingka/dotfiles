@@ -46,6 +46,7 @@ func Run(t *testing.T, f Factory) {
 		{"Schedules", schedules},
 		{"ScheduleReachesOwnInbox", scheduleReachesOwnInbox},
 		{"SlackLinks", slackLinks},
+		{"TypingIsEphemeral", typingIsEphemeral},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, f) })
@@ -658,6 +659,7 @@ func waitRevWakes(t *testing.T, f Factory) {
 		func() { post(t, other, bus.PostInput{Channel: "c", Author: "bo", Text: "posted"}) },
 		func() { ok(other.Edit(ctx, "ana", m.ID, "edited", bus.AnyRevision)).get(t) },
 		func() { ok(other.React(ctx, "bo", m.ID, "tada", false)).get(t) },
+		func() { noErr(t, other.Typing(ctx, "bo", "c", m.ID)) },
 	} {
 		after := ok(s.Rev(ctx)).get(t)
 		waitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -898,4 +900,46 @@ func slackLinks(t *testing.T, f Factory) {
 		t.Fatalf("missing message link: %v", err)
 	}
 	noErr(t, s.LinkSlack(ctx, bus.SlackLink{Message: reply.ID, Channel: "C2", TS: "1.0001", Origin: bus.SlackOriginSlack}))
+}
+
+func typingIsEphemeral(t *testing.T, f Factory) {
+	s, _ := f(t)
+	ctx := context.Background()
+	root := post(t, s, bus.PostInput{Channel: "c", Author: "ana", Text: "root"})
+	for _, bad := range []struct {
+		actor, channel string
+		thread         int64
+	}{{"not valid!", "c", 0}, {"ana", "", 0}, {"ana", "c", -1}} {
+		if err := s.Typing(ctx, bad.actor, bad.channel, bad.thread); !errors.Is(err, bus.ErrInvalid) {
+			t.Fatalf("Typing(%+v) = %v", bad, err)
+		}
+	}
+	before := ok(s.Rev(ctx)).get(t)
+	start := time.Now()
+	noErr(t, s.Typing(ctx, "ana", "c", 0))
+	noErr(t, s.Typing(ctx, "ana", "c", 0))
+	noErr(t, s.Typing(ctx, "bo", "c", root.ID))
+	if r := ok(s.Rev(ctx)).get(t); r < before+3 {
+		t.Fatalf("three typing calls moved rev from %d to %d", before, r)
+	}
+	got := ok(s.Typers(ctx)).get(t)
+	slices.SortFunc(got, func(a, b bus.Typer) int { return strings.Compare(a.Actor, b.Actor) })
+	if len(got) != 2 || got[0].Actor != "ana" || got[0].Channel != "c" || got[0].Thread != 0 || got[1].Actor != "bo" || got[1].Thread != root.ID {
+		t.Fatalf("typers = %+v", got)
+	}
+	for _, ty := range got {
+		if ty.Until.Before(start.Add(bus.TypingTTL-time.Second)) || ty.Until.After(time.Now().Add(bus.TypingTTL+time.Second)) {
+			t.Fatalf("typer %s until %v, started %v", ty.Actor, ty.Until, start)
+		}
+	}
+	post(t, s, bus.PostInput{Channel: "c", Author: "ana", Text: "sent"})
+	post(t, s, bus.PostInput{Re: root.ID, Author: "ana", Text: "a reply by someone else"})
+	got = ok(s.Typers(ctx)).get(t)
+	if len(got) != 1 || got[0].Actor != "bo" {
+		t.Fatalf("typers after ana posts = %+v", got)
+	}
+	post(t, s, bus.PostInput{Re: root.ID, Author: "bo", Text: "done"})
+	if got := ok(s.Typers(ctx)).get(t); len(got) != 0 {
+		t.Fatalf("typers after bo replies = %+v", got)
+	}
 }

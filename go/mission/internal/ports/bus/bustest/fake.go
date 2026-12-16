@@ -23,6 +23,7 @@ type Fake struct {
 	schedules []bus.Schedule
 	sending   sync.Mutex
 	links     []bus.SlackLink
+	typers    []bus.Typer
 }
 
 func NewFake() *Fake { return &Fake{payloads: map[int64]string{}} }
@@ -257,6 +258,9 @@ func (f *Fake) Post(_ context.Context, in bus.PostInput) (bus.PostResult, error)
 		m.Attachments = files
 	}
 	f.messages = append(f.messages, m)
+	f.typers = slices.DeleteFunc(f.typers, func(t bus.Typer) bool {
+		return t.Actor == in.Author && t.Channel == channel && t.Thread == in.Re
+	})
 	f.payloads[m.ID] = payload
 	f.rev++
 	return bus.PostResult{Message: clone(m)}, nil
@@ -370,4 +374,32 @@ func (f *Fake) link(match func(bus.SlackLink) bool) (bus.SlackLink, error) {
 		return f.links[i], nil
 	}
 	return bus.SlackLink{}, fmt.Errorf("%w: slack link", bus.ErrNotFound)
+}
+
+func (f *Fake) Typing(_ context.Context, actor, channel string, thread int64) error {
+	if err := bus.ValidTyping(actor, channel, thread); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := time.Now()
+	f.typers = slices.DeleteFunc(f.typers, func(t bus.Typer) bool {
+		return !t.Until.After(now) || t.Actor == actor && t.Channel == channel && t.Thread == thread
+	})
+	f.typers = append(f.typers, bus.Typer{Actor: actor, Channel: channel, Thread: thread, Until: now.Add(bus.TypingTTL)})
+	f.rev++
+	return nil
+}
+
+func (f *Fake) Typers(context.Context) ([]bus.Typer, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := time.Now()
+	var out []bus.Typer
+	for _, t := range f.typers {
+		if t.Until.After(now) {
+			out = append(out, t)
+		}
+	}
+	return out, nil
 }

@@ -444,6 +444,9 @@ func (m *Model) noteUpTo(w int) int {
 // one place it shows: the bottom edge of the main pane's header box, or of
 // the card's when the card covers the main pane.
 func (m *Model) notice() string {
+	if m.reacting != nil {
+		return m.reactPicker()
+	}
 	if err := m.Err(); err != nil {
 		return m.pal.fg(m.pal.alert).Render(errorText(err))
 	}

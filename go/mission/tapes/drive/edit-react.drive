@@ -1,0 +1,57 @@
+# Edit, react, typing and delete from the keyboard, with motion off. From the
+# repo root:
+#   scripts/holo-drive go/mission/tapes/drive/edit-react.drive
+size 100x30
+env MISSION_HOLOTABLE_MOTION=off
+
+run mission post general "Welcome to the bridge."
+run mission post general "Deploy at nine" --as commander
+
+start holotable --as commander
+wait /Message #general/
+key Enter
+sleep 0.3
+key G
+sleep 0.2
+
+# E puts the own message in the composer; enter saves the edit.
+key E
+wait /editing message 2 · enter saves · esc cancels/
+type , sharp
+key Enter
+wait /Deploy at nine, sharp \(edited\)/
+expect-not /editing message/
+capture edit-saved
+
+# Another's message cannot be edited; + reacts to it from the one-row picker.
+key k
+sleep 0.2
+key E
+wait /only aviral can edit that message/
+key +
+wait /react: +1 👍 +2 ❤️ +3 👀/
+capture react-picker
+key 3
+wait /👀 1/
+capture react-eyes
+
+# Someone typing in the channel shows above the composer, then expires.
+run mission typing general
+wait /aviral is typing…/
+capture typing
+wait /Deploy at nine, sharp/ 1
+sleep 6
+expect-not /is typing/
+
+# D asks in the status row, y deletes.
+key G
+sleep 0.2
+key D
+wait /delete message 2\? y\/n/
+capture delete-confirm
+key y
+wait /message deleted/
+capture deleted
+
+key q
+wait-exit

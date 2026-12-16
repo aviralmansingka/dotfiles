@@ -172,6 +172,15 @@ CREATE TABLE slack_links (
 	UNIQUE (channel, ts)
 );
 `,
+	`
+CREATE TABLE typing (
+	actor   TEXT NOT NULL,
+	channel TEXT NOT NULL,
+	thread  INTEGER NOT NULL DEFAULT 0,
+	until   TEXT NOT NULL,
+	PRIMARY KEY (actor, channel, thread)
+) WITHOUT ROWID;
+`,
 }
 
 const schemaVersionTable = `

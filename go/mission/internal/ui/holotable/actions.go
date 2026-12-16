@@ -53,6 +53,9 @@ func (m *Model) openActions() {
 	if len(msg.Attachments) > 0 {
 		items = append(items, sheetItem{"Open attachment", func() tea.Cmd { return m.fileKey(actOpenFile) }})
 	}
+	if msg.Author == m.actor && msg.DeletedAt == nil {
+		items = append(items, sheetItem{"Edit", m.startEdit}, sheetItem{"Delete", func() tea.Cmd { m.startDelete(); return nil }})
+	}
 	mark := sheetItem{label: "Mark read"}
 	if inMain && m.view.kind == entryInbox {
 		mark.act = func() tea.Cmd { return m.markInbox(actMarkRead) }
@@ -61,8 +64,6 @@ func (m *Model) openActions() {
 }
 
 var reactNames = []string{"thumbs_up", "heart", "eyes", "white_check_mark", "tada", "smile"}
-
-type reactedMsg struct{ err error }
 
 func (m *Model) openReactions() {
 	msg, ok := m.selectedMsg()
@@ -86,7 +87,7 @@ func (m *Model) react(id int64, name string, remove bool) func() tea.Cmd {
 		ctx, s, actor := m.ctx, m.store, m.actor
 		return func() tea.Msg {
 			_, err := s.React(ctx, actor, id, name, remove)
-			return reactedMsg{err}
+			return changedMsg{err}
 		}
 	}
 }

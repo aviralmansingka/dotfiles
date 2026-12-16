@@ -319,6 +319,10 @@ func (m *Model) click(h hit) tea.Cmd {
 		return tea.Batch(m.moveSide(h.row), m.open())
 	case zoneMain:
 		if h.row >= 0 && h.row < len(m.items) {
+			if cmd := m.clickReaction(m.mainContent, m.items[h.row].msg, h.line, h.col); cmd != nil {
+				m.focus = PaneMain
+				return tea.Batch(m.moveBy(h.row-m.mainCur), cmd)
+			}
 			if i := chipAt(m.mainContent, m.mainStarts[h.row], h.line, h.col); i >= 0 && i < len(m.items[h.row].msg.Attachments) {
 				m.focus = PaneMain
 				return tea.Batch(m.moveBy(h.row-m.mainCur), m.openFile(m.items[h.row].msg.Attachments[i]))
@@ -336,6 +340,9 @@ func (m *Model) click(h hit) tea.Cmd {
 	case zoneThread:
 		m.focus = PaneThread
 		if h.row >= 0 && h.row < len(m.thread) {
+			if cmd := m.clickReaction(m.threadText, m.thread[h.row], h.line, h.col); cmd != nil {
+				return tea.Batch(m.moveBy(h.row-m.threadCur), cmd)
+			}
 			if i := chipAt(m.threadText, m.threadStarts[h.row], h.line, h.col); i >= 0 && i < len(m.thread[h.row].Attachments) {
 				return tea.Batch(m.moveBy(h.row-m.threadCur), m.openFile(m.thread[h.row].Attachments[i]))
 			}

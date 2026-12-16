@@ -30,6 +30,9 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
       Delete your own message; its replies stay.
   mission react ID EMOJI [--remove]
       Add (or remove) your reaction: eyes, :eyes: or 👀. Reactions skip the inbox.
+  mission typing CHANNEL [--thread ID]
+      Show "you are typing" in CHANNEL (or its thread ID) for about 5 s; repeat
+      it every few seconds while writing. Posting there clears it.
   mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
       [--text S] [--after ID] [--before ID] [--limit N] [--last N] [--mark]
       --last N reads the newest N matches; it excludes --after, --before, --limit.
@@ -78,7 +81,7 @@ type busResponse map[string]any
 
 func isBusCommand(verb string) bool {
 	switch verb {
-	case "whoami", "actors", "channels", "post", "reply", "edit", "delete", "react", "read", "tail", "wait", "inbox", "tags", "attachment", "schedule", "schedules":
+	case "whoami", "actors", "channels", "post", "reply", "edit", "delete", "react", "typing", "read", "tail", "wait", "inbox", "tags", "attachment", "schedule", "schedules":
 		return true
 	}
 	return false
@@ -256,6 +259,8 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 		out["message"] = m
 		out["next"] = base + " read " + strconv.FormatInt(m.ID, 10)
 		return nil
+	case "typing":
+		return cliTyping(ctx, s, a, actor, base, out)
 	case "read":
 		f, err := cliReadFilter(a)
 		if err != nil {
@@ -400,6 +405,41 @@ func cliChange(ctx context.Context, s bus.Store, a platform.Args, actor string) 
 		}
 	}
 	return s.Edit(ctx, actor, id, text, revision)
+}
+
+func cliTyping(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
+	if len(a.Pos) != 2 {
+		return mission.Problem("usage", "typing CHANNEL [--thread ID]")
+	}
+	channel := a.At(1)
+	var thread int64
+	if _, set := a.Flags["thread"]; set {
+		id, err := positiveID(a.Get("thread"), "typing --thread")
+		if err != nil {
+			return err
+		}
+		thread = id
+	}
+	if err := s.Typing(ctx, actor, channel, thread); err != nil {
+		return err
+	}
+	typers, err := s.Typers(ctx)
+	if err != nil {
+		return err
+	}
+	here := []bus.Typer{}
+	for _, t := range typers {
+		if t.Channel == channel && t.Thread == thread {
+			here = append(here, t)
+		}
+	}
+	out["typers"] = here
+	target := shellQuote(channel)
+	if thread != 0 {
+		target = strconv.FormatInt(thread, 10)
+	}
+	out["next"] = base + " read " + target
+	return nil
 }
 
 func cliPost(ctx context.Context, s bus.Store, a platform.Args, actor string) (bus.PostResult, error) {

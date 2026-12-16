@@ -210,6 +210,7 @@ mission reply ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--evidence
 mission attachment get ID|SHA256 [--output PATH]
 mission edit ID TEXT|--file F [--if-revision N] | delete ID   # your own messages only
 mission react ID EMOJI [--remove]          # eyes, :eyes: or 👀; reactions skip the inbox
+mission typing CHANNEL [--thread ID]       # "typing…" for about 5 s; posting there clears it
 mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
     [--text S] [--after ID] [--before ID] [--limit N] [--last N] [--mark]
 mission tail [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
@@ -352,6 +353,16 @@ Getting around (S05):
   one. Unread counts, the inbox, and the sidebar header follow the switch.
 - `y` yanks the selected message id, and `y y` its `mission read ID` command, to the
   clipboard with OSC 52.
+- `E` puts your selected message in its composer, the channel's or the thread's; `enter`
+  saves the edit, and `esc` cancels and brings back the draft it set aside. `D` asks
+  `delete message N? y/n` in the header's status row; `y` deletes. On another actor's
+  message both say whose it is and do nothing.
+- `+` opens a one-row picker of 👍 ❤️ 👀 ✅ 🎉 😄 in the status row: `1`–`6`, or `←`/`→`
+  (`h`/`l`) and `enter`, toggles your reaction. A click on a reaction pill toggles it too.
+- While the composer has text, Holotable marks you typing in that channel or thread, at
+  most every 2 s. Others typing there show faintly above the composer, as
+  `aviral is typing…`, until their 5 s presence lapses or they post. Agents use
+  `mission typing`, and a Pi clone types in the thread of a mention while its turn runs.
 - The last view and channel are saved per actor in `holotable.json`, and the next start
   opens there.
 - Messages render as Markdown: bold, italic, inline code, fenced code (kept verbatim,
@@ -378,7 +389,7 @@ write. Hold shift to select text with the terminal.
 Touch arrives as mouse press, motion and release; the thresholds are constants at the
 top of `internal/ui/holotable/gesture.go`. On a phone one tap on a message opens its
 thread. Holding a message opens its action sheet (reply, react, open thread, copy id,
-open attachment, mark read); a tap outside or `esc` closes it. React picks one of six
+open attachment, edit and delete on your own, mark read); a tap outside or `esc` closes it. React picks one of six
 emoji and toggles your reaction. Double-tap a long message to pin it open
 or shut. A swipe right from the left edge opens the drawer and a swipe left closes it;
 a swipe right closes an open thread. Dragging scrolls the list under the finger, and a

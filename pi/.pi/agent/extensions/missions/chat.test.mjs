@@ -109,6 +109,23 @@ test("an idle clone gets a mention within two seconds, once, and replies in the 
   assert.equal(captain.delivered.length, 1, "delivered exactly once");
 });
 
+test("a mentioned clone shows typing in the thread until its turn settles", needsCLI, async t => {
+  const root = mkdtempSync(join(tmpdir(), "pi-mission-typing-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const captain = await clone(t, root, "captain-demo", { turns: false });
+  const post = (await human(root, "post", channel, "@captain-demo status?")).data.message;
+  const typing = () => captain.calls.filter(args => args[1] === "typing");
+  assert.ok(await until(() => typing().length > 0, 2000), "typing sent on delivery");
+  assert.deepEqual(typing()[0].slice(0, 6), ["--json", "typing", channel, "--thread", String(post.id), "--as"]);
+  await sleep(300);
+  const typers = (await human(root, "typing", channel, "--thread", String(post.id))).data.typers.map(t => t.actor);
+  assert.ok(typers.includes(`${USER}/captain-demo`), `typers ${typers}`);
+  await captain.events.agent_settled({ aborted: false }, captain.ctx);
+  const sent = typing().length;
+  await sleep(3500);
+  assert.equal(typing().length, sent, "typing stops once the turn settles");
+});
+
 test("an unread mention whose delivery was never observed does not spin the long-poll", needsCLI, async t => {
   const root = mkdtempSync(join(tmpdir(), "pi-mission-push-stuck-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
