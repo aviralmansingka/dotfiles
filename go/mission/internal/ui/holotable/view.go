@@ -1244,6 +1244,10 @@ func (m *Model) labels(msg bus.Message) []string {
 			parts = append(parts, m.tag(m.pal.solid, m.pal.accent, false, v))
 		case v == "":
 			parts = append(parts, m.tag(m.pal.solid, m.pal.chipText, false, k))
+		case v == "failure" || v == "changes_requested":
+			parts = append(parts, m.tag(m.pal.solid, m.pal.alert, false, k+"="+v))
+		case k == "head" && len(v) > 7:
+			parts = append(parts, m.tag(m.pal.solid, m.pal.chipText, false, k+"="+v[:7]))
 		default:
 			parts = append(parts, m.tag(m.pal.solid, m.pal.chipText, false, k+"="+v))
 		}
