@@ -1,0 +1,38 @@
+# Phone-sized chat: the same basic flow at 50x30. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/phone-chat.drive
+size 50x30
+
+run mission post general "Welcome to the bridge." --as commander
+run mission post m/dotfiles/demo "Demo channel kickoff."
+run mission post general "Review thread for S01" --as captain-demo
+run mission reply 3 "First reply: looks good." --as commander
+run mission reply 3 "Second reply: @aviral can you check?" --as captain-demo
+
+start holotable
+wait /holotable/
+expect-not /needs [0-9]+x[0-9]+/
+# TODO(responsive): expect the ☰ channel drawer and a single-pane layout
+# instead of the desktop sidebar.
+capture phone-start
+
+key Enter
+sleep 0.3
+key j
+sleep 0.3
+key t
+sleep 1
+expect-not /needs [0-9]+x[0-9]+/
+# TODO(responsive): expect the thread as a full-width pane with
+# /Second reply: @aviral can you check\?/ and reply through its composer.
+capture phone-thread
+
+run (sleep 1; mission post general "@aviral live ping from a side process" --as commander) &
+sleep 2
+expect-not /needs [0-9]+x[0-9]+/
+# TODO(responsive): wait /live ping/ once the message pane fits a phone.
+capture phone-live
+
+# The minimum-size message is the only thing a too-small terminal shows.
+size 30x8
+wait /holotable needs [0-9]+x[0-9]+/
+capture phone-too-small
