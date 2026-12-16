@@ -323,3 +323,23 @@ the script language (`size`, `env`, `start`, `key`, `type`, `click`, `wheel`, `r
 step prints its line, the reason and the last screen, and exits 1. Screenshots:
 `scripts/holo-shot tapes/out/drive/desktop-chat/` (Node with Playwright) renders each
 `.ansi` capture over the gruvbox background.
+
+Evals write JSON reports to gitignored `verify-out/<timestamp>/` and exit 1 when a bar
+fails. Bars take env overrides, for example `CHAT_WAKE_P95_MS=1` to see a failure.
+
+- `scripts/verify-missions chat --clones 5 --rounds 10` loads the Pi missions extension
+  once per clone with a fake model on a temp bus. Each round mentions every clone once,
+  then tags all of them in one message. `chat.json` has wake (post to delivery) and reply
+  latency p50/p95/max, fan-out and thread counts. Bars: wake p95 under 2 s, exact fan-out,
+  every reply in the right thread from the right actor.
+- `scripts/verify-missions chat --real --actors captain-demo,trooper-demo-1` measures
+  clones already running on `$MISSION_BUS` through `scripts/mission-chat-latency`.
+  It cannot see a wake. Bars: reply p50 under 20 s and p95 under 60 s.
+- `ui` adds `ui.json`: per scenario its result, duration, PNGs and input-to-frame latency.
+  `HOLO_DRIVE_LATENCY=1` makes holo-drive time each input to the first changed capture.
+  One `capture-pane` takes about 5 ms, so that is the resolution. Bar: median under 100 ms.
+- `render` runs the holotable benchmarks into `render.json`; `BenchmarkRender*` must stay
+  under 8 ms (`RENDER_BAR_RE` narrows which). It skips while none exist.
+- `parity` scores `docs/holotable-parity.json` against the Vercel board and checks that
+  every proof (a file, or `file:TestName`) exists.
+- `all` runs them all and writes `summary.json` and `summary.md`.

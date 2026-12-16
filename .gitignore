@@ -51,3 +51,6 @@ keys.txt
 
 # VHS tape renders (go/mission/tapes/*.tape).
 /go/mission/tapes/out/
+
+# Mission eval reports (scripts/verify-missions).
+/verify-out/

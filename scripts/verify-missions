@@ -1,20 +1,168 @@
 #!/usr/bin/env bash
+# Mission evals. Each writes a JSON report to verify-out/<timestamp>/ ($VERIFY_OUT overrides)
+# and exits non-zero when a bar fails.
+#   chat [--clones N] [--rounds R]   scripted clones on a temp bus (the Pi extension, fake model)
+#   chat --real --actors a,b [--rounds R] [--channel CH] [--timeout D]   clones already running
+#   ui                               drive scenarios, PNGs, input-to-frame latency
+#   render                           holotable render benchmarks, if any
+#   parity                           docs/holotable-parity.json proofs and score
+#   all                              everything, plus summary.json and summary.md
+# Bars (env overrides): CHAT_WAKE_P95_MS=2000; real mode CHAT_REPLY_P50_MS=20000,
+# CHAT_REPLY_P95_MS=60000; UI_FRAME_MEDIAN_MS=100; RENDER_MAX_MS=8 (RENDER_BAR_RE picks benchmarks).
 set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-case ${1:-} in
-ui)
-	out=$repo_root/go/mission/tapes/out/drive
+export GOTOOLCHAIN=${GOTOOLCHAIN:-auto} USER=${USER:-aviral}
+export VERIFY_OUT=${VERIFY_OUT:-$repo_root/verify-out/$(date +%Y%m%dT%H%M%S)}
+self=${BASH_SOURCE[0]}
+
+usage() { sed -n '2,11p' "$self" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+
+ensure_jiti() {
+	node --input-type=module -e "(await import('$repo_root/pi/.pi/agent/extensions/test-lib/jiti.mjs')).resolveJiti()" 2>/dev/null && return
+	local root=${XDG_CACHE_HOME:-$HOME/.cache}/verify-missions/jiti-root
+	[[ -f $root/node_modules/jiti/lib/jiti.cjs ]] || npm install --silent --prefix "$root" jiti@2 typebox@1.3.27 >/dev/null
+	export JITI_PATH=$root/node_modules/jiti/lib/jiti.cjs NODE_PATH=$root/node_modules
+}
+
+chat() {
+	mkdir -p "$VERIFY_OUT"
+	if [[ " $* " != *" --real "* ]]; then
+		local bin_dir status=0
+		bin_dir=$(mktemp -d)
+		(cd "$repo_root/go/mission" && go build -o "$bin_dir/mission" ./cmd/mission) && ensure_jiti &&
+			MISSION_BIN=$bin_dir/mission node "$repo_root/scripts/mission-chat-eval.mjs" --out "$VERIFY_OUT" "$@" || status=$?
+		rm -rf "$bin_dir"
+		return "$status"
+	else
+		node "$repo_root/scripts/mission-chat-eval.mjs" --out "$VERIFY_OUT" "$@"
+	fi
+}
+
+ui() {
+	local out=$repo_root/go/mission/tapes/out/drive status=0
 	rm -rf "$out"
-	cd "$repo_root/go/mission"
-	MISSION_E2E=1 HOLO_DRIVE_OUT=$out GOTOOLCHAIN=${GOTOOLCHAIN:-auto} go test ./internal/e2e -run TestDrive -count=1 -v
+	mkdir -p "$VERIFY_OUT"
+	(cd "$repo_root/go/mission" && MISSION_E2E=1 HOLO_DRIVE_OUT=$out HOLO_DRIVE_LATENCY=1 \
+		go test ./internal/e2e -run TestDrive -count=1 -v) | tee "$VERIFY_OUT/ui.log" || status=1
 	if node -e "require('playwright')" 2>/dev/null; then
-		node "$repo_root/scripts/holo-shot" "$out"/*/
+		node "$repo_root/scripts/holo-shot" "$out"/*/ || status=1
 	else
 		echo "verify-missions: Playwright is not installed; skipped PNG screenshots" >&2
 	fi
-	;;
-*)
-	echo "usage: verify-missions ui" >&2
-	exit 2
-	;;
+	node - "$VERIFY_OUT" "$out" "$repo_root/go/mission/tapes/drive" "$status" <<'EOF' || status=1
+const fs = require("fs"), path = require("path");
+const [dir, out, tapes, status] = process.argv.slice(2);
+const log = fs.readFileSync(path.join(dir, "ui.log"), "utf8"), bar = Number(process.env.UI_FRAME_MEDIAN_MS || 100);
+const median = xs => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[(s.length - 1) >> 1] : null; };
+const ms = us => Math.round(us / 100) / 10;
+const scenarios = fs.readdirSync(tapes).filter(f => f.endsWith(".drive")).map(f => {
+  const name = f.slice(0, -6), d = path.join(out, name);
+  const m = new RegExp(`--- (PASS|FAIL|SKIP): TestDrive/${name} \\(([\\d.]+)s\\)`).exec(log);
+  const rows = fs.existsSync(path.join(d, "latency.tsv"))
+    ? fs.readFileSync(path.join(d, "latency.tsv"), "utf8").trim().split("\n").filter(Boolean).map(l => l.split("\t")) : [];
+  const changed = rows.filter(r => r[2] !== "-").map(r => Number(r[2]));
+  const frame = { inputs: rows.length, changed: changed.length, median_ms: changed.length ? ms(median(changed)) : null,
+    max_ms: changed.length ? ms(Math.max(...changed)) : null, resolution_ms: rows.length ? ms(median(rows.map(r => Number(r[3])))) : null };
+  const shots = fs.existsSync(d) ? fs.readdirSync(d).filter(f => f.endsWith(".png")).map(f => path.join(d, f)) : [];
+  const pass = m?.[1] === "PASS" && (frame.median_ms == null || frame.median_ms < bar);
+  return { scenario: name, result: m?.[1] || "MISSING", pass, duration_s: m ? Number(m[2]) : null, frame_latency: frame, screenshots: shots };
+});
+const report = { bar_frame_median_ms: bar, go_test_exit: Number(status),
+  note: "Input-to-frame is send-keys to the first changed tmux capture; polling one capture-pane per iteration bounds the resolution (resolution_ms). Inputs that change nothing within 1s are not counted.",
+  scenarios, pass: Number(status) === 0 && scenarios.every(s => s.pass) };
+fs.writeFileSync(path.join(dir, "ui.json"), JSON.stringify(report, null, 2) + "\n");
+for (const s of scenarios) console.log(`ui: ${s.scenario} ${s.result} ${s.duration_s}s; frame median ${s.frame_latency.median_ms} ms (${s.frame_latency.changed}/${s.frame_latency.inputs} inputs, ~${s.frame_latency.resolution_ms} ms resolution); ${s.screenshots.length} PNGs`);
+console.log(`ui: ${report.pass ? "PASS" : "FAIL"}`);
+process.exit(report.pass ? 0 : 1);
+EOF
+	return "$status"
+}
+
+render() {
+	local status=0
+	mkdir -p "$VERIFY_OUT"
+	(cd "$repo_root/go/mission" && go test ./internal/ui/holotable -run '^$' -bench . -benchtime 20x) |
+		tee "$VERIFY_OUT/render.log" || status=$?
+	node - "$VERIFY_OUT" "$status" <<'EOF'
+const fs = require("fs"), path = require("path");
+const [dir, status] = process.argv.slice(2);
+const log = fs.readFileSync(path.join(dir, "render.log"), "utf8");
+const bar = Number(process.env.RENDER_MAX_MS || 8), only = new RegExp(process.env.RENDER_BAR_RE || ".");
+const benchmarks = [...log.matchAll(/^(BenchmarkRender\S*?)(?:-\d+)?\s+(\d+)\s+([\d.]+) ns\/op/gm)]
+  .map(([, name, n, ns]) => ({ name, n: Number(n), ns_per_op: Number(ns), ms_per_op: Math.round(Number(ns) / 1e4) / 100 }));
+let report;
+if (Number(status)) report = { pass: false, reason: `go test exited ${status}; see render.log`, benchmarks };
+else if (!benchmarks.length) report = { skipped: true, pass: true, reason: "no BenchmarkRender* in go/mission/internal/ui/holotable yet" };
+else {
+  for (const b of benchmarks) if (only.test(b.name)) b.pass = b.ms_per_op < bar;
+  report = { bar_ms: bar, bar_applies_to: only.source, benchmarks, pass: benchmarks.every(b => b.pass !== false) };
+}
+fs.writeFileSync(path.join(dir, "render.json"), JSON.stringify(report, null, 2) + "\n");
+console.log(report.skipped ? `render: SKIP (${report.reason})` : `render: ${benchmarks.map(b => `${b.name} ${b.ms_per_op} ms`).join("; ")}; ${report.pass ? "PASS" : "FAIL"}`);
+process.exit(report.pass ? 0 : 1);
+EOF
+}
+
+parity() {
+	mkdir -p "$VERIFY_OUT"
+	node - "$repo_root" "$VERIFY_OUT" <<'EOF'
+const fs = require("fs"), path = require("path");
+const [root, dir] = process.argv.slice(2);
+const card = JSON.parse(fs.readFileSync(path.join(root, "docs/holotable-parity.json"), "utf8"));
+const weight = { have: 1, partial: 0.5, missing: 0 }, problems = [];
+const proven = proof => {
+  const [file, ...rest] = proof.split(":"), name = rest.join(":"), p = path.join(root, file);
+  if (!fs.existsSync(p)) return false;
+  if (!name) return true;
+  const text = fs.readFileSync(p, "utf8");
+  return /^(Test|Benchmark)\w+$/.test(name) ? new RegExp(`^func ${name}\\(`, "m").test(text) : text.includes(name);
+};
+for (const c of card.capabilities) {
+  if (!(c.status in weight)) problems.push(`${c.name}: unknown status ${c.status}`);
+  if (c.status === "have" && !c.proof?.length) problems.push(`${c.name}: have without a proof`);
+  for (const p of c.proof || []) if (!proven(p)) problems.push(`${c.name}: proof not found: ${p}`);
+}
+const score = card.capabilities.reduce((s, c) => s + (weight[c.status] || 0), 0), total = card.capabilities.length;
+const count = st => card.capabilities.filter(c => c.status === st).map(c => c.name);
+const report = { against: card.against, score, total, percent: Math.round(100 * score / total),
+  have: count("have"), partial: count("partial"), missing: count("missing"), problems, pass: !problems.length };
+fs.writeFileSync(path.join(dir, "parity.json"), JSON.stringify(report, null, 2) + "\n");
+for (const c of card.capabilities) console.log(`parity: ${c.status.padEnd(7)} ${c.name}`);
+for (const p of problems) console.error(`parity: ${p}`);
+console.log(`parity: score ${score}/${total} (${report.percent}%) vs ${card.against}; ${report.pass ? "PASS" : "FAIL"}`);
+process.exit(report.pass ? 0 : 1);
+EOF
+}
+
+all() {
+	local status=0 name
+	for name in chat ui render parity; do "$self" "$name" || status=1; done
+	node - "$VERIFY_OUT" <<'EOF'
+const fs = require("fs"), path = require("path");
+const [dir] = process.argv.slice(2);
+const read = name => { try { return JSON.parse(fs.readFileSync(path.join(dir, name + ".json"), "utf8")); } catch { return null; } };
+const r = { chat: read("chat"), ui: read("ui"), render: read("render"), parity: read("parity") };
+const result = x => !x ? "missing" : x.skipped ? "skip" : x.pass ? "pass" : "fail";
+const fanout = c => c ? `fan-out ${c.counts.fanouts_exact}/${c.counts.fanouts}, threads ${c.counts.threads_correct}/${c.counts.mentions}` : "";
+const detail = {
+  chat: r.chat && `wake p50/p95 ${r.chat.metrics.wake_ms.p50}/${r.chat.metrics.wake_ms.p95} ms, reply p50/p95 ${r.chat.metrics.reply_ms.p50}/${r.chat.metrics.reply_ms.p95} ms, ${fanout(r.chat)}`,
+  ui: r.ui && r.ui.scenarios.map(s => `${s.scenario} ${s.result} frame ${s.frame_latency.median_ms} ms`).join("; "),
+  render: r.render && (r.render.skipped ? r.render.reason : (r.render.benchmarks || []).map(b => `${b.name} ${b.ms_per_op} ms`).join("; ") || r.render.reason),
+  parity: r.parity && `${r.parity.score}/${r.parity.total} (${r.parity.percent}%)`,
+};
+const summary = Object.fromEntries(Object.keys(r).map(k => [k, { result: result(r[k]), detail: detail[k] || "" }]));
+summary.pass = Object.values(summary).every(s => s.result === "pass" || s.result === "skip");
+fs.writeFileSync(path.join(dir, "summary.json"), JSON.stringify(summary, null, 2) + "\n");
+const md = ["| Eval | Result | Detail |", "| --- | --- | --- |", ...Object.keys(r).map(k => `| ${k} | ${summary[k].result} | ${summary[k].detail} |`)];
+fs.writeFileSync(path.join(dir, "summary.md"), `# Mission evals ${path.basename(dir)}\n\n${md.join("\n")}\n`);
+console.log(md.join("\n"));
+EOF
+	echo "verify-missions: reports in $VERIFY_OUT"
+	return "$status"
+}
+
+case ${1:-} in
+chat) shift; chat "$@" ;;
+ui | render | parity | all) [[ $# -eq 1 ]] || usage; "$1" ;;
+*) usage ;;
 esac
