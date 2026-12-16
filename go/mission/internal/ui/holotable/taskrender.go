@@ -256,8 +256,10 @@ func (m *Model) taskLines(w int) ([]string, []int, int, int) {
 	wide := w >= wideTasks && titleW >= 16
 	m.taskCols = taskCols{wide: wide, state: stateW, title: titleW, now: nowW, where: whereW, age: ageW}
 	var lines []string
+	starts := make([]int, 0, len(m.taskRows))
 	start, end := 0, 0
 	for i, t := range m.taskRows {
+		starts = append(starts, len(lines))
 		cur := stateNow(t, at)
 		age := m.bFaint().Render(fmt.Sprintf("%*s", ageW, ago(t.CreatedAt, at)))
 		mark, title, fact := m.stateMark(cur, false), m.taskTitle(t), func(w int) string { return m.taskNow(t, at, w) }
@@ -305,7 +307,7 @@ func (m *Model) taskLines(w int) ([]string, []int, int, int) {
 		}
 	}
 	m.mainRowLines = max(1, len(lines)/len(m.taskRows))
-	return lines, nil, start, end
+	return lines, starts, start, end
 }
 
 // liveDot is board's live indicator: an accent dot and "live" while the feed
@@ -449,12 +451,14 @@ func (m *Model) mainHeadLines(w int) []string {
 		if len(m.msgChips) > 0 {
 			sections = append(sections, m.chipsLines(m.msgChips, inner)...)
 		}
-		return m.headBox(w, " "+m.titleStyle(focused).Render(title), sections, focused, note)
+		return m.headBox(w, m.burger()+" "+m.titleStyle(focused).Render(title), sections, focused, note)
 	}
-	title := m.headLine(inner, "tasks", "oldest first", focused, m.errs[srcTasks] == nil && m.tasksSrc != nil)
+	burger := m.burger()
+	title := m.headLine(inner-lg.Width(burger), "tasks", "oldest first", focused, m.errs[srcTasks] == nil && m.tasksSrc != nil)
 	if covered {
-		title = m.closeTitle("task", inner, focused, m.cardNote())
+		title = m.closeTitle("task", inner-lg.Width(burger), focused, m.cardNote())
 	}
+	title = burger + title
 	// Board sets the chips on the tabs row when they fit there; else they
 	// wrap onto rows of their own. The fit is measured on the chips uncut,
 	// so none is cut to fit.
