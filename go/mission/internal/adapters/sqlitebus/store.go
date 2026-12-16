@@ -297,6 +297,9 @@ SELECT actor, ?, 'channel' FROM follows WHERE channel = ? AND actor <> ?
 ON CONFLICT DO NOTHING`, id, channel, in.Author); err != nil {
 			return err
 		}
+		if err := recordChange(ctx, tx, id, "post", at); err != nil {
+			return err
+		}
 		m, err := loadMessages(ctx, tx, `WHERE m.id = ?`, []any{id}, "m.id")
 		if err != nil {
 			return err
@@ -305,6 +308,11 @@ ON CONFLICT DO NOTHING`, id, channel, in.Author); err != nil {
 		return nil
 	})
 	return res, err
+}
+
+func recordChange(ctx context.Context, tx *sql.Tx, id int64, kind, at string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO changes(message, kind, at) VALUES (?, ?, ?)`, id, kind, at)
+	return err
 }
 
 func nullID(v int64) any {
@@ -815,7 +823,23 @@ func head(ctx context.Context, q rowQueryer) (int64, error) {
 	return id, err
 }
 
+func (s *Store) Rev(ctx context.Context) (int64, error) { return rev(ctx, s.db) }
+
+func rev(ctx context.Context, q rowQueryer) (int64, error) {
+	var seq int64
+	err := q.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) FROM changes`).Scan(&seq)
+	return seq, err
+}
+
 func (s *Store) Wait(ctx context.Context, after int64) (int64, error) {
+	return s.waitFor(ctx, after, head)
+}
+
+func (s *Store) WaitRev(ctx context.Context, after int64) (int64, error) {
+	return s.waitFor(ctx, after, rev)
+}
+
+func (s *Store) waitFor(ctx context.Context, after int64, cursor func(context.Context, rowQueryer) (int64, error)) (int64, error) {
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return 0, err
@@ -830,7 +854,7 @@ func (s *Store) Wait(ctx context.Context, after int64) (int64, error) {
 		if err == nil && (first || version != last) {
 			last = version
 			var id int64
-			id, err = head(ctx, conn)
+			id, err = cursor(ctx, conn)
 			if err == nil && id > after {
 				return id, nil
 			}

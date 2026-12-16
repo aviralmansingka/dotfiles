@@ -108,6 +108,15 @@ FROM mentions JOIN messages ON messages.id = mentions.message
 GROUP BY mentions.actor, COALESCE(messages.re, messages.id)
 ON CONFLICT DO NOTHING;
 `,
+	`
+CREATE TABLE changes (
+	seq     INTEGER PRIMARY KEY AUTOINCREMENT,
+	message INTEGER REFERENCES messages(id),
+	kind    TEXT NOT NULL CHECK (kind IN ('post', 'edit', 'delete', 'react', 'label', 'typing', 'attach')),
+	at      TEXT NOT NULL
+);
+INSERT INTO changes(message, kind, at) SELECT id, 'post', created_at FROM messages ORDER BY id;
+`,
 }
 
 const schemaVersionTable = `

@@ -147,6 +147,8 @@ type Store interface {
 	ReadPositions(ctx context.Context, actor string) ([]ReadPosition, error)
 	Head(ctx context.Context) (int64, error)
 	Wait(ctx context.Context, after int64) (int64, error)
+	Rev(ctx context.Context) (int64, error)
+	WaitRev(ctx context.Context, after int64) (int64, error)
 	Close() error
 }
 
