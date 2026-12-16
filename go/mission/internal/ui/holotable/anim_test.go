@@ -57,8 +57,6 @@ func settles(t *testing.T, m, still *Model, ticks *int) {
 }
 
 // whole checks that a frame mid-animation is still the terminal's size.
-// The ☰ row is left to its glyph-width fix: the drawer's cut counts ☰ as one
-// column.
 func whole(t *testing.T, m *Model) {
 	t.Helper()
 	rows := strings.Split(m.Render(), "\n")
@@ -66,7 +64,7 @@ func whole(t *testing.T, m *Model) {
 		t.Fatalf("the frame has %d rows, not %d", len(rows), m.height)
 	}
 	for i, row := range rows {
-		if w := lg.Width(row); w != m.width && !strings.Contains(row, "☰") {
+		if w := lg.Width(row); w != m.width {
 			t.Fatalf("row %d is %d columns: %q", i+1, w, ansi.Strip(row))
 		}
 	}
@@ -275,7 +273,7 @@ func TestReducedMotion(t *testing.T) {
 	})
 }
 
-// Once a closing drawer uncovers ☰, a tap on it opens the drawer again.
+// Once a closing drawer uncovers ≡, a tap on it opens the drawer again.
 func TestBurgerTapWhileDrawerCloses(t *testing.T) {
 	m := seeded(t, 50, 30)
 	moving(m)
@@ -286,10 +284,10 @@ func TestBurgerTapWhileDrawerCloses(t *testing.T) {
 		m.Update(frameMsg{})
 	}
 	if m.drawerShown() == 0 {
-		t.Fatal("the drawer shut without a frame that shows ☰ beside it")
+		t.Fatal("the drawer shut without a frame that shows ≡ beside it")
 	}
 	if h := m.hitAt(2, 1); h.zone != zoneBurger {
-		t.Fatalf("☰ beside a %d-column drawer hit %v", m.drawerShown(), h.zone)
+		t.Fatalf("≡ beside a %d-column drawer hit %v", m.drawerShown(), h.zone)
 	}
 	clickAt(m, 2, 1)
 	frames(t, m, nil)
