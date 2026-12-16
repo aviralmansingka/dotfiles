@@ -171,7 +171,7 @@ while IFS= read -r line || [[ -n $line ]]; do
 		[[ -z $started ]] || fail "already started"
 		eval "args=($rest)" || fail "bad arguments"
 		t new-session -d -s holo -x "$W" -y "$H" -- env "${envs[@]}" \
-			sh -c '"$@"; echo $? >"$0"' "$tmp/exit" "$tmp/bin/mission" "${args[@]}" ||
+			sh -c 'stty tab3; "$@"; echo $? >"$0"' "$tmp/exit" "$tmp/bin/mission" "${args[@]}" ||
 			fail "tmux new-session failed"
 		app_pid=$(t display-message -p -t holo '#{pane_pid}')
 		started=1 ;;

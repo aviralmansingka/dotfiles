@@ -387,7 +387,7 @@ Getting around (S05):
   saves the edit, and `esc` cancels and brings back the draft it set aside. `D` asks
   `delete message N? y/n` in the header's status row; `y` deletes. On another actor's
   message both say whose it is and do nothing.
-- `+` opens a one-row picker of 👍 ❤️ 👀 ✅ 🎉 😄 in the status row: `1`–`6`, or `←`/`→`
+- `+` opens a one-row picker of 👍 ❤ 👀 ✅ 🎉 😄 in the status row: `1`–`6`, or `←`/`→`
   (`h`/`l`) and `enter`, toggles your reaction. A click on a reaction pill toggles it too.
 - While the composer has text, Holotable marks you typing in that channel or thread, at
   most every 2 s. Others typing there show faintly above the composer, as

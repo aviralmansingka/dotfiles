@@ -29,7 +29,7 @@ sleep 0.2
 key E
 wait /only aviral can edit that message/
 key +
-wait /react: +1 👍 +2 ❤️ +3 👀/
+wait /react: +1 👍 +2 ❤ +3 👀/
 capture react-picker
 key 3
 wait /👀 1/

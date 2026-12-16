@@ -21,7 +21,7 @@ var emojiNames = map[string]string{
 
 var emojiGlyphs = map[string]string{
 	"thumbs_up":        "👍",
-	"heart":            "❤️",
+	"heart":            "❤",
 	"eyes":             "👀",
 	"white_check_mark": "✅",
 	"tada":             "🎉",
