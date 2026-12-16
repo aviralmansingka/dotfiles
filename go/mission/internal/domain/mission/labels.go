@@ -67,12 +67,12 @@ func (m Mission) UpdateEvery() time.Duration {
 
 func CheckHarness(role Role, harness string) error {
 	switch {
-	case harness == "pi", harness == "claude" && role == RoleTrooper:
+	case harness == "pi", (harness == "claude" || harness == "codex") && role == RoleTrooper:
 		return nil
-	case harness == "claude":
-		return Problem("invalid_label", "harness claude runs troopers only; a %s runs on pi", role)
+	case harness == "claude", harness == "codex":
+		return Problem("invalid_label", "harness %s runs troopers only; a %s runs on pi", harness, role)
 	}
-	return Problem("invalid_label", "harness %q is not supported yet (#698); use pi, or claude for a trooper", harness)
+	return Problem("invalid_label", "harness %q is not supported yet (#698); use pi, or claude or codex for a trooper", harness)
 }
 
 func validLabels(l Labels, role Role, harnessKey string) error {
