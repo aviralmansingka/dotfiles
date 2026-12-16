@@ -343,6 +343,7 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	}
 	cmd.WaitDelay = 3 * time.Second
+	launched := time.Now()
 	if e = cmd.Start(); e != nil {
 		r, fe := s.release(handle, "", id, "process did not start: "+e.Error())
 		if fe != nil {
@@ -431,6 +432,11 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 			return e
 		}
 		a.ProcessExited, a.ExitCode = true, code
+		if a.SessionID == "" {
+			if hs, e := harnessNamed(a.Harness); e == nil {
+				a.SessionID, a.SessionFile = hs.discoverSession(a.Cwd, launched)
+			}
+		}
 		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "process-exit", At: mission.Now(), Summary: fmt.Sprintf("Wait observed exit %d", code)})
 		return nil
 	})
