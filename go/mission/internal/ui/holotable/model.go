@@ -298,6 +298,7 @@ type Model struct {
 	// token esc closed it on, and actors the actors it completes over.
 	drafts             map[string]*draft
 	mainKey, threadKey string
+	rendered           map[renderKey][]string
 	// mainFit and replyFit are what each composer was last sized for.
 	mainFit, replyFit string
 	comp              *completion
