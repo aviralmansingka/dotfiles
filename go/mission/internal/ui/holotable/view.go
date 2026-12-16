@@ -14,6 +14,7 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -1173,7 +1174,7 @@ func plural(n int, one, many string) string {
 }
 
 // now is the clock the day labels compare with; tests may pin it.
-var now = time.Now
+var now = platform.Now
 
 func sameDay(a, b time.Time) bool {
 	ay, am, ad := a.Local().Date()

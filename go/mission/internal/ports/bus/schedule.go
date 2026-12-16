@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"mission.local/prototype/internal/platform"
 )
 
 const (
@@ -170,7 +172,7 @@ func ParseWhen(s string, now time.Time) (time.Time, error) {
 
 func WaitSending(ctx context.Context, s Store, after int64, wait func(context.Context, int64) (int64, error)) (int64, error) {
 	for {
-		if _, err := s.SendDue(ctx, time.Now()); err != nil {
+		if _, err := s.SendDue(ctx, platform.Now()); err != nil {
 			return 0, err
 		}
 		tick, cancel := context.WithTimeout(ctx, time.Second)

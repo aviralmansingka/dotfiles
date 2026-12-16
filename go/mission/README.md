@@ -582,6 +582,9 @@ and waits for that process before cleanup. Output goes to gitignored `tapes/out/
 to the commander profile, and yanks a command.
 `tapes/drive/rich-content.drive` views an image and a code file and shows a GitHub
 card from fixtures.
+`MISSION_CLOCK=2026-01-05T10:00:00` (local time) starts every mission process's clock
+there, running in real time after, so `tapes/drive/schedule.drive` shows the same times
+whatever the hour it runs.
 
 Drives run the real binary in a private tmux server, without VHS. From the repo root,
 `scripts/verify-missions ui` runs every `tapes/drive/*.drive` scenario through
