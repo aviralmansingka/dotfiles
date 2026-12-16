@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bufio"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
@@ -42,6 +45,15 @@ var harnesses = []harness{
 		Model:          []string{"--model", "{model}"},
 		Transcript:     "{session}",
 		DecisionReply:  "After you ask for a decision, keep working on anything unblocked. The reply arrives in this Pi session automatically. Do not poll or wait for the reply.",
+	},
+	{
+		Name: "codex", Binary: "codex", Env: "CODEX_THREAD_ID",
+		Interactive:    []string{"codex", "{brief_text}"},
+		Headless:       []string{"codex", "exec", "{brief_text}"},
+		Resume:         []string{"codex", "resume", "{session}", "{message}"},
+		ResumeHeadless: []string{"codex", "exec", "resume", "{session}", "{message}"},
+		Model:          []string{"--model", "{model}"},
+		Transcript:     "~/.codex/sessions/*/*/*/rollout-*-{session}.jsonl",
 	},
 }
 
@@ -122,10 +134,62 @@ func (h harness) transcript(cwd, session string) string {
 	if h.Transcript == "" || session == "" {
 		return ""
 	}
-	if p := fillPath(h.Transcript, cwd, session); filepath.IsAbs(p) {
-		return p
+	p := fillPath(h.Transcript, cwd, session)
+	if !filepath.IsAbs(p) {
+		return ""
 	}
-	return ""
+	if strings.Contains(p, "*") {
+		matches, _ := filepath.Glob(p)
+		if len(matches) == 0 {
+			return ""
+		}
+		return matches[len(matches)-1]
+	}
+	return p
+}
+
+func (h harness) discoverSession(cwd string, since time.Time) (id, file string) {
+	if h.PresetSession != "" || !strings.Contains(h.Transcript, "*") {
+		return "", ""
+	}
+	matches, _ := filepath.Glob(fillPath(h.Transcript, cwd, "*"))
+	for i := len(matches) - 1; i >= 0; i-- {
+		if info, e := os.Stat(matches[i]); e != nil || info.ModTime().Before(since) {
+			continue
+		}
+		if meta := rolloutMeta(matches[i]); meta.ID != "" && sameDir(meta.Cwd, cwd) {
+			return meta.ID, matches[i]
+		}
+	}
+	return "", ""
+}
+
+type sessionMeta struct{ ID, Cwd string }
+
+func rolloutMeta(path string) sessionMeta {
+	f, e := os.Open(path)
+	if e != nil {
+		return sessionMeta{}
+	}
+	defer f.Close()
+	line, _ := bufio.NewReader(f).ReadBytes('\n')
+	var head struct {
+		Type    string      `json:"type"`
+		Payload sessionMeta `json:"payload"`
+	}
+	if json.Unmarshal(line, &head) != nil || head.Type != "session_meta" {
+		return sessionMeta{}
+	}
+	return head.Payload
+}
+
+func sameDir(a, b string) bool {
+	if a == b {
+		return true
+	}
+	ra, ea := filepath.EvalSymlinks(a)
+	rb, eb := filepath.EvalSymlinks(b)
+	return ea == nil && eb == nil && ra == rb
 }
 
 func seatFromEnv() *mission.Seat {

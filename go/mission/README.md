@@ -134,21 +134,37 @@ gets `claim_lost`.
 
 ## Harnesses
 
-Pi can run every crew rank. Claude can only run troopers. Step labels `harness`
-and `model` select a trooper; mission labels `captain_harness` (Pi only) and
-`captain_model` select the captain. `attempts` can be set per mission or step;
+Pi can run every crew rank. Claude and Codex can only run troopers. Step labels
+`harness` and `model` select a trooper; mission labels `captain_harness` (Pi only)
+and `captain_model` select the captain. `attempts` can be set per mission or step;
 `sorties` and `update_every` (default `5m`) are mission labels. Step fields
 `agent` and `output` are deprecated and still load in old records.
 
-The CLI chooses the session before the harness starts and records it as the
-run's `session_id`: `claude` gets a UUID for
+The CLI chooses the session before the harness starts when the harness allows it,
+and records it as the run's `session_id`: `claude` gets a UUID for
 `--session-id`; `pi` gets a session file path,
 `~/.pi/agent/sessions/--<cwd>--/<uuid>.jsonl`, because pi cannot take a chosen
 id but `pi --session PATH` starts a new session in a missing file and resumes an
 existing one. That path is also the run's `session_file`, so `mission open`
-and later runs resume it even after pi was killed. A session started by hand reports
-itself through `mission attach --harness H --session-id ID` (a Claude Code
-`SessionStart` hook can do this).
+and later runs resume it even after pi was killed.
+
+`codex` cannot take a chosen id. It starts with `codex PROMPT` or
+`codex exec PROMPT` and writes `~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`,
+whose first line is a `session_meta` record with the id and cwd. When the process
+exits, the CLI records the newest rollout written in the run's cwd since launch as
+the run's `session_id` and `session_file`; later runs resume it with
+`codex [exec] resume ID MESSAGE`. A codex run that is killed before it exits
+records no session, and the next run starts fresh. `CODEX_HOME` is not followed.
+
+`agy` (Antigravity CLI) is not a harness yet: its documented headless mode is
+`agy -p`, but its session ids, resume flags and transcript location are not
+documented, and it is reported to print nothing when stdout is not a terminal.
+
+A session started by hand reports itself through
+`mission attach --harness H --session-id ID` (a Claude Code `SessionStart` hook
+can do this; inside codex the id is `$CODEX_THREAD_ID`).
+`TestHarnessTemplatesMatchInstalledHelp` checks every flag and subcommand in the
+harness table against `--help` of each harness installed on `PATH`.
 
 ## Checks and the ledger
 
@@ -307,3 +323,23 @@ the script language (`size`, `env`, `start`, `key`, `type`, `click`, `wheel`, `r
 step prints its line, the reason and the last screen, and exits 1. Screenshots:
 `scripts/holo-shot tapes/out/drive/desktop-chat/` (Node with Playwright) renders each
 `.ansi` capture over the gruvbox background.
+
+Evals write JSON reports to gitignored `verify-out/<timestamp>/` and exit 1 when a bar
+fails. Bars take env overrides, for example `CHAT_WAKE_P95_MS=1` to see a failure.
+
+- `scripts/verify-missions chat --clones 5 --rounds 10` loads the Pi missions extension
+  once per clone with a fake model on a temp bus. Each round mentions every clone once,
+  then tags all of them in one message. `chat.json` has wake (post to delivery) and reply
+  latency p50/p95/max, fan-out and thread counts. Bars: wake p95 under 2 s, exact fan-out,
+  every reply in the right thread from the right actor.
+- `scripts/verify-missions chat --real --actors captain-demo,trooper-demo-1` measures
+  clones already running on `$MISSION_BUS` through `scripts/mission-chat-latency`.
+  It cannot see a wake. Bars: reply p50 under 20 s and p95 under 60 s.
+- `ui` adds `ui.json`: per scenario its result, duration, PNGs and input-to-frame latency.
+  `HOLO_DRIVE_LATENCY=1` makes holo-drive time each input to the first changed capture.
+  One `capture-pane` takes about 5 ms, so that is the resolution. Bar: median under 100 ms.
+- `render` runs the holotable benchmarks into `render.json`; `BenchmarkRender*` must stay
+  under 8 ms (`RENDER_BAR_RE` narrows which). It skips while none exist.
+- `parity` scores `docs/holotable-parity.json` against the Vercel board and checks that
+  every proof (a file, or `file:TestName`) exists.
+- `all` runs them all and writes `summary.json` and `summary.md`.
