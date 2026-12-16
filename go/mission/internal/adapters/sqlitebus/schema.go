@@ -108,6 +108,20 @@ FROM mentions JOIN messages ON messages.id = mentions.message
 GROUP BY mentions.actor, COALESCE(messages.re, messages.id)
 ON CONFLICT DO NOTHING;
 `,
+	`
+-- Attachment bytes live outside the database, at <bus>.files/<sha256>.
+CREATE TABLE attachments (
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	message      INTEGER NOT NULL REFERENCES messages(id),
+	position     INTEGER NOT NULL,
+	name         TEXT NOT NULL,
+	content_type TEXT NOT NULL,
+	size         INTEGER NOT NULL CHECK (size >= 0),
+	sha256       TEXT NOT NULL CHECK (length(sha256) = 64),
+	UNIQUE (message, position)
+);
+CREATE INDEX attachments_sha256 ON attachments(sha256);
+`,
 }
 
 const schemaVersionTable = `

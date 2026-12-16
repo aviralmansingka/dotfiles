@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -35,8 +36,9 @@ func DefaultPath() (string, error) {
 }
 
 type Store struct {
-	db  *sql.DB
-	now func() time.Time
+	db    *sql.DB
+	files string
+	now   func() time.Time
 }
 
 var _ bus.Store = (*Store)(nil)
@@ -70,7 +72,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db: db, now: func() time.Time { return time.Now().UTC() }}
+	s := &Store{db: db, files: abs + ".files", now: func() time.Time { return time.Now().UTC() }}
 	if err := s.migrate(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -163,6 +165,10 @@ func (s *Store) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, err
 	if err := bus.ValidLabels(in.Labels, in.Reserved); err != nil {
 		return bus.PostResult{}, err
 	}
+	files, err := bus.PrepareAttachments(in.Attachments)
+	if err != nil {
+		return bus.PostResult{}, err
+	}
 	reason := in.Labels["mission.reason"]
 	mentions := make(map[string]bool, len(in.Mentions))
 	for _, actor := range in.Mentions {
@@ -173,7 +179,7 @@ func (s *Store) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, err
 	}
 
 	var res bus.PostResult
-	err := s.tx(ctx, func(tx *sql.Tx) error {
+	err = s.tx(ctx, func(tx *sql.Tx) error {
 		channel, root := in.Channel, in.Re
 		if root != 0 {
 			var ch string
@@ -199,7 +205,7 @@ func (s *Store) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, err
 
 		var payloadHash []byte
 		if in.IdempotencyKey != "" {
-			hash := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%s", channel, root, in.Text))
+			hash := sha256.Sum256([]byte(bus.PayloadKey(channel, root, in.Text, files)))
 			payloadHash = hash[:]
 			var id int64
 			var storedHash []byte
@@ -226,6 +232,11 @@ func (s *Store) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, err
 			}
 		}
 
+		for i, f := range files {
+			if err := s.writeBlob(f.SHA256, in.Attachments[i].Data); err != nil {
+				return err
+			}
+		}
 		at := s.stamp()
 		if err := s.touchActor(ctx, tx, in.Author, in.AuthorName, at); err != nil {
 			return err
@@ -244,6 +255,12 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, channel, nullID(root), nullID(in.ReplyTo), in.
 		}
 		for k, v := range in.Labels {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO labels(message, key, value) VALUES (?, ?, ?)`, id, k, v); err != nil {
+				return err
+			}
+		}
+		for i, f := range files {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO attachments(message, position, name, content_type, size, sha256)
+VALUES (?, ?, ?, ?, ?, ?)`, id, i, f.Name, f.ContentType, f.Size, f.SHA256); err != nil {
 				return err
 			}
 		}
@@ -396,7 +413,81 @@ func loadMessages(ctx context.Context, q queryer, where string, args []any, orde
 		m.Mentions = append(m.Mentions, a)
 	}
 	mr.Close()
-	return out, mr.Err()
+	if err := mr.Err(); err != nil {
+		return nil, err
+	}
+	ar, err := q.QueryContext(ctx, `SELECT message, id, name, content_type, size, sha256 FROM attachments
+WHERE message IN `+in+` ORDER BY message, position`, ids...)
+	if err != nil {
+		return nil, err
+	}
+	defer ar.Close()
+	for ar.Next() {
+		var id int64
+		var a bus.Attachment
+		if err := ar.Scan(&id, &a.ID, &a.Name, &a.ContentType, &a.Size, &a.SHA256); err != nil {
+			return nil, err
+		}
+		m := &out[index[id]]
+		m.Attachments = append(m.Attachments, a)
+	}
+	return out, ar.Err()
+}
+
+// writeBlob stores data at its content address once. A rename makes the file
+// appear whole, so an existing blob is complete and is kept.
+func (s *Store) writeBlob(sum string, data []byte) error {
+	dst := filepath.Join(s.files, sum)
+	if _, err := os.Stat(dst); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(s.files, 0o700); err != nil {
+		return fmt.Errorf("attachment dir: %w", err)
+	}
+	tmp, err := os.CreateTemp(s.files, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), dst)
+}
+
+// Attachment finds an attachment by its id or SHA-256 and returns the path of its bytes.
+func (s *Store) Attachment(ctx context.Context, ref string) (bus.Attachment, string, error) {
+	query := `SELECT id, name, content_type, size, sha256 FROM attachments WHERE `
+	var arg any = ref
+	switch id, err := strconv.ParseInt(ref, 10, 64); {
+	case err == nil && id > 0:
+		query, arg = query+`id = ?`, id
+	case len(ref) == 64 && strings.Trim(strings.ToLower(ref), "0123456789abcdef") == "":
+		query, arg = query+`sha256 = ? ORDER BY id LIMIT 1`, strings.ToLower(ref)
+	default:
+		return bus.Attachment{}, "", fmt.Errorf("%w: attachment %q is not an id or a SHA-256", bus.ErrInvalid, ref)
+	}
+	var a bus.Attachment
+	err := s.db.QueryRowContext(ctx, query, arg).Scan(&a.ID, &a.Name, &a.ContentType, &a.Size, &a.SHA256)
+	if errors.Is(err, sql.ErrNoRows) {
+		return a, "", fmt.Errorf("%w: attachment %s", bus.ErrNotFound, ref)
+	}
+	if err != nil {
+		return a, "", err
+	}
+	path := filepath.Join(s.files, a.SHA256)
+	if _, err := os.Stat(path); err != nil {
+		return a, "", fmt.Errorf("%w: attachment %s bytes: %v", bus.ErrNotFound, ref, err)
+	}
+	return a, path, nil
 }
 
 func (s *Store) Read(ctx context.Context, f bus.ReadFilter) ([]bus.Message, error) {
