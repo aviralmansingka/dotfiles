@@ -17,25 +17,45 @@ wait /≡.*# general.*Review thread for S01/
 expect-not /needs [0-9]+x[0-9]+|Channels|holotable/
 capture phone-start
 
-# A tap on ≡ slides the channel drawer in over the conversation.
+# A tap on ≡ slides the channel drawer in over a dimmed conversation, with
+# the acting profile and the Channels · Inbox · Threads · Tasks segments on top.
 click 3 2
-wait /holotable.*▾ Channels.*# general.*# demo/
+wait /holotable.*AVI.*aviral.*Channels.*Inbox.*Threads.*Tasks.*▾ Channels.*# general.*# demo/
 capture phone-drawer
 
-# Tapping a channel opens it and shuts the drawer.
-click 6 14
-wait /≡.*# demo.*Demo channel kickoff/
-expect-not /Channels/
+# A tap on the dimmed conversation beside the drawer slides it shut.
+click 48 20
+wait /│ ≡ # general.*Review thread for S01/
+expect-not /▾ Channels/
 
-# Back to #general the same way; a tap selects the review thread and a
-# second tap opens it as a sheet over the channel, a dimmed strip at its left.
+# The Inbox segment goes straight to the inbox and shuts the drawer.
 click 3 2
 wait /▾ Channels/
-click 6 11
-wait /≡.*# general.*Review thread for S01/
-expect-not /Channels/
-click 10 12
-click 10 12
+click 14 4
+wait /│ ≡ @ Inbox/
+expect-not /▾ Channels/
+capture phone-inbox
+
+# The Channels segment lists the sections; tapping a channel opens it and
+# shuts the drawer.
+click 3 2
+wait /▾ Channels/
+click 4 4
+click 30 10
+wait /│ ≡ # demo.*Demo channel kickoff/
+expect-not /▾ Channels/
+
+# Back to #general the same way; with the review thread selected, a tap on
+# it opens it as a sheet over the channel, a dimmed strip at its left.
+click 3 2
+wait /▾ Channels/
+click 30 7
+wait /│ ≡ # general.*Review thread for S01/
+expect-not /▾ Channels/
+key g
+key g
+key j
+click 10 11
 wait /‹ #general · 2 replies.*Review thread for S01.*Second reply: @aviral can you.*Reply…/
 expect-not /Welcome to the bridge/
 sleep 0.5

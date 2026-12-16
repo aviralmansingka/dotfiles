@@ -286,10 +286,11 @@ func TestBurgerTapWhileDrawerCloses(t *testing.T) {
 	if m.drawerShown() == 0 {
 		t.Fatal("the drawer shut without a frame that shows ≡ beside it")
 	}
-	if h := m.hitAt(2, 1); h.zone != zoneBurger {
+	x := m.drawerShown() + 2
+	if h := m.hitAt(x, 1); h.zone != zoneBurger {
 		t.Fatalf("≡ beside a %d-column drawer hit %v", m.drawerShown(), h.zone)
 	}
-	clickAt(m, 2, 1)
+	clickAt(m, x, 1)
 	frames(t, m, nil)
 	if m.focus != PaneSidebar || m.drawerShown() != m.sidePaneW() {
 		t.Fatalf("the tap did not reopen the drawer: focus %v, %d columns", m.focus, m.drawerShown())

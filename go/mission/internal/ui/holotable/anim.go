@@ -105,6 +105,9 @@ func (mo *motion) still() {
 // aim points the drawer and the thread pane at what the focus and the open
 // thread ask for.
 func (m *Model) aim() {
+	if m.drawer() && m.focus == PaneSidebar && m.motion.drawer.to == 0 {
+		m.seg = segOf(m.view)
+	}
 	m.motion.drawer.aim(m.drawer() && m.focus == PaneSidebar, m.motion.off)
 	m.motion.thread.aim(m.threadOpen, m.motion.off)
 }
