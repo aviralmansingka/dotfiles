@@ -886,8 +886,9 @@ function attachFixture(t) {
     environment:{MISSION_ARTIFACT:join(root,"vault","artifact.md"),MISSION_BRIEF:join(root,"brief.md"),MISSION_ATTEMPT:a.id}});
   const env={MISSION_BIN:"mission-fake",MISSION_VAULT:join(root,"vault"),MISSION_STATE_DIR:join(root,"cache"),
     REX_SESSION:"session:ws-1",REX_BLOCK:"block:pane-1"};
-  const run=async(binary,args)=>{
+  const run=async(binary,args,options)=>{
     if(binary==="rex") return JSON.stringify({block:{block_id:"block:pane-1",window_id:"window:ws-1"},foreground:{cwd}});
+    if(args.includes("--wait")) return new Promise((_,reject)=>options.signal.addEventListener("abort",()=>reject(Error("aborted"))));
     const verb=args.find(a=>["steps","attach","hook"].includes(a));
     if(verb==="steps") return JSON.stringify({ok:true,data:{...record,context:rendered(),driver}});
     if(verb==="attach") {
@@ -1107,14 +1108,8 @@ test("Holotable rejects invalid targets, empty text, and CLI options before send
 });
 
 async function deliveryHarness(t, options) {
-  const events = {}, sent = [], warnings = [], failures = [], timers = new Map(), acknowledged = new Set(), failed = new Set();
-  let idle = true, sequence = 0, failSend = false, swallowFailure = false;
-  t.mock.method(globalThis, "setInterval", (callback, delay) => {
-    const timer = { id: ++sequence, unref() {} };
-    timers.set(timer, { callback, delay });
-    return timer;
-  });
-  t.mock.method(globalThis, "clearInterval", timer => timers.delete(timer));
+  const events = {}, sent = [], warnings = [], failures = [], acknowledged = new Set(), failed = new Set();
+  let idle = true, failSend = false, swallowFailure = false;
   const send = (message, opts) => {
     if (failSend) throw Error("send refused");
     options.beforeSend?.();
@@ -1133,7 +1128,7 @@ async function deliveryHarness(t, options) {
   }, options);
   t.after(async () => { await events.session_shutdown({}, ctx); });
   await events.session_start({}, ctx);
-  return { events, ctx, sent, warnings, failures, timers,
+  return { events, ctx, sent, warnings, failures,
     busy: () => { idle = false; }, idle: () => { idle = true; }, failSend: value => { failSend = value; },
     swallowFailure: () => { swallowFailure = true; },
     acknowledge: async () => {
@@ -1146,12 +1141,6 @@ async function deliveryHarness(t, options) {
     poll: async () => {
       assert.equal(typeof events.turn_end, "function", "turn_end polls the mission bus");
       await events.turn_end({}, ctx);
-    },
-    tick: async () => {
-      assert.equal(timers.size, 1, "one idle poll timer");
-      const timer = [...timers.values()][0];
-      assert.equal(timer.delay, 30_000);
-      await timer.callback();
     },
   };
 }
@@ -1171,12 +1160,23 @@ async function tagsFixture(t, overrides = {}) {
 const fs = require("node:fs");
 const args = process.argv.slice(2), file = ${JSON.stringify(state)}, log = ${JSON.stringify(log)};
 fs.appendFileSync(log, JSON.stringify(args) + "\\n");
+if (args.includes("--wait")) fs.appendFileSync(${JSON.stringify(log)} + ".pids", process.pid + "\\n");
 const state = JSON.parse(fs.readFileSync(file, "utf8"));
 const answer = data => console.log(JSON.stringify({ ok: true, data }));
 const refuse = message => { console.log(JSON.stringify({ ok: false, error: { code: "io_error", message } })); process.exit(1); };
 if (args.includes("--vault")) refuse("bus commands take no --vault");
 if (!args.includes("--json") || args[args.indexOf("--as") + 1] !== ${JSON.stringify(overrides.MISSION_ACTOR || "trooper-delivery-1")}) refuse("missing identity or JSON");
-if (args.includes("tags")) {
+if (args.includes("tags") && args.includes("--wait")) {
+  const after = Number(args[args.indexOf("--after") + 1]);
+  const wake = () => {
+    const state = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!state.wakes) return setTimeout(wake, 10);
+    state.wakes--;
+    fs.writeFileSync(file, JSON.stringify(state));
+    answer({ entries: state.entries.filter(entry => entry.message.id > after) });
+  };
+  wake();
+} else if (args.includes("tags")) {
   if (!args.includes("--unread")) refuse("missing --unread");
   answer({ entries: state.entries });
 } else if (args.includes("read")) answer({ messages: state.messages });
@@ -1192,7 +1192,16 @@ else if (args.includes("inbox") && args.includes("mark")) {
     MISSION_BUS: join(root, "bus.db"), MISSION_STATE_DIR: join(root, "cache"), MISSION_ACTOR: "trooper-delivery-1", ...overrides };
   const harness = await deliveryHarness(t, { cwd: root, env,
     beforeSend: () => assert.ok(get().entries.length || get().messages.length, "send precedes read mark") });
-  return { ...harness, set, get, calls: () => readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse) };
+  const calls = () => readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse);
+  const waits = () => calls().filter(args => args.includes("--wait"));
+  return { ...harness, set, get, calls, waits, log,
+    // Wake the idle long-poll and return once the watcher holds its next one.
+    tick: async () => {
+      while (!waits().length) await new Promise(resolve => setTimeout(resolve, 10));
+      const before = waits().length;
+      set({ ...get(), wakes: (get().wakes || 0) + 1 });
+      while (waits().length === before) await new Promise(resolve => setTimeout(resolve, 10));
+    } };
 }
 
 const readMarks = f => f.calls().filter(args => args.includes("mark"));
@@ -1249,7 +1258,7 @@ test("tags delivery: second empty poll causes no injection", async t => {
   await f.poll();
   assert.equal(f.sent.length, 1);
   assert.equal(readMarks(f).length, 1);
-  assert.equal(f.calls().filter(args => args.includes("tags")).length, 2);
+  assert.equal(f.calls().filter(args => args.includes("tags") && !args.includes("--wait")).length, 2);
 });
 
 test("overlapping bus polls deliver each entry once", async t => {
@@ -1344,16 +1353,33 @@ test("a provider error after message delivery does not undo acknowledgement", as
   assert.deepEqual(f.get().entries, []);
 });
 
-test("bus polling cleans timers on session replacement and shutdown", async t => {
+test("the idle long-poll stops for turns, session replacement and shutdown, leaving no child", async t => {
   const f = await tagsFixture(t);
-  assert.equal(f.timers.size, 1);
+  const pids = () => readFileSync(f.log + ".pids", "utf8").trim().split("\n").map(Number);
+  const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const settle = async (count, live) => {
+    for (let i = 0; i < 200 && (f.waits().length !== count || pids().filter(alive).length !== live); i++)
+      await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(f.waits().length, count);
+    assert.equal(pids().filter(alive).length, live);
+  };
+  await settle(1, 1);
+  await f.events.agent_start({}, f.ctx);
+  await settle(1, 0);
+  f.busy();
+  await f.events.agent_settled({ aborted: false }, f.ctx);
+  await settle(1, 0);
+  f.idle();
+  await f.events.agent_settled({ aborted: false }, f.ctx);
+  await f.events.agent_settled({ aborted: false }, f.ctx);
+  await settle(2, 1);
   await f.events.session_shutdown({ reason: "new" }, f.ctx);
-  assert.equal(f.timers.size, 0);
+  await settle(2, 0);
   await f.events.session_start({ reason: "new" }, f.ctx);
-  assert.equal(f.timers.size, 1);
+  await settle(3, 1);
   await f.events.session_shutdown({ reason: "quit" }, f.ctx);
   await f.events.session_shutdown({ reason: "quit" }, f.ctx);
-  assert.equal(f.timers.size, 0);
+  await settle(3, 0);
 });
 
 test("a completion wake waits for a real pending human checkpoint", needsCLI, async t => {
@@ -1368,7 +1394,7 @@ test("a completion wake waits for a real pending human checkpoint", needsCLI, as
   writeFileSync(join(f.vault, "..", "bin", "pi"), `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(launches)}, "unexpected launch");\n`, { mode: 0o755 });
   await f.bridge.call(["complete", f.handle, "S01", "--attempt", claim.attempt, "--brief", claim.artifact, "--cwd", f.cwd, "--as", actor]);
   const before = f.calls.length;
-  await delivery.tick();
+  await delivery.poll();
   await delivery.poll();
   assert.equal(delivery.sent.length, 1);
   await delivery.acknowledge();

@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+// Measure how fast a clone answers a Holotable mention.
+// Usage: mission-chat-latency ACTOR [--channel m/dotfiles/demo] [--timeout 120s] [--text TEXT]
+// Posts "@ACTOR TEXT" as the bare $USER, then waits for ACTOR's reply in that thread.
+// Prints {"actor","post_id","reply_id","seconds"}; exits 1 on a CLI error or timeout.
+// Uses $MISSION_BIN (default mission) and the bus in $MISSION_BUS or the default path.
+"use strict";
+const { execFile } = require("node:child_process");
+
+const usage = "usage: mission-chat-latency ACTOR [--channel CH] [--timeout D] [--text TEXT]";
+const argv = process.argv.slice(2), opts = { channel: "m/dotfiles/demo", timeout: "120s", text: "ping. Reply here with pong." };
+let actor;
+for (let i = 0; i < argv.length; i++) {
+  const flag = argv[i].replace(/^--/, "");
+  if (argv[i].startsWith("--") && flag in opts && i + 1 < argv.length) opts[flag] = argv[++i];
+  else if (!actor && !argv[i].startsWith("-")) actor = argv[i];
+  else { console.error(usage); process.exit(2); }
+}
+if (!actor) { console.error(usage); process.exit(2); }
+const profile = actor.includes("/") ? actor.split("/").pop() : actor;
+const author = actor.includes("/") ? actor : `${process.env.USER}/${actor}`;
+
+const env = { ...process.env };
+delete env.MISSION_ACTOR;
+const mission = args => new Promise((resolve, reject) => {
+  execFile(process.env.MISSION_BIN || "mission", ["--json", ...args], { env, encoding: "utf8" }, (error, stdout) => {
+    let r;
+    try { r = JSON.parse(stdout); } catch { return reject(error || new Error("mission returned invalid JSON")); }
+    r.ok ? resolve(r.data) : reject(new Error(`${r.error?.code}: ${r.error?.message}`));
+  });
+});
+
+(async () => {
+  const start = performance.now();
+  const post = (await mission(["post", opts.channel, `@${profile} ${opts.text}`, "--as", ""])).message;
+  const reply = (await mission(["wait", "--re", String(post.id), "--by", author, "--after", String(post.id), "--timeout", opts.timeout])).message;
+  const seconds = Math.round((performance.now() - start) / 10) / 100;
+  console.log(JSON.stringify({ actor: author, post_id: post.id, reply_id: reply.id, seconds }));
+})().catch(e => { console.error("mission-chat-latency: " + e.message); process.exit(1); });

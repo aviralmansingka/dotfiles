@@ -210,6 +210,9 @@ shows the newest N messages. Mark only the inbox entries you handled. Message
 ids only increase and may have gaps, so compare cursors with "greater than".
 `wait` exits 1 on timeout; `inbox --wait` returns `timed_out: true`. Private
 channels are hidden from listings, not access-controlled. The agent loop is in the missions skill § Comms.
+A Pi clone with `$MISSION_ACTOR` holds `mission tags --unread --wait 25s --after CURSOR`
+while idle, so a mention or thread reply starts its turn within a second.
+`scripts/mission-chat-latency ACTOR` posts a mention and times the clone's reply.
 
 `--attach PATH` adds a file to a post: up to 10 per message, 25 MiB each. `--file` is
 different: it supplies the message text. Messages list their attachments as `id`,
