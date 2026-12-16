@@ -7,9 +7,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -113,6 +115,14 @@ func (s *Store) migrate(ctx context.Context) error {
 }
 
 func (s *Store) stamp() string { return s.now().UTC().Format(timeLayout) }
+
+func optionalTime(v sql.NullString) *time.Time {
+	if !v.Valid {
+		return nil
+	}
+	t := parseTime(v.String)
+	return &t
+}
 
 func parseTime(v string) time.Time {
 	t, _ := time.Parse(timeLayout, v)
@@ -285,21 +295,7 @@ VALUES (?, ?, ?, ?, ?, ?)`, id, i, f.Name, f.ContentType, f.Size, f.SHA256); err
 ON CONFLICT DO NOTHING`, in.Author, thread, at); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO follows(actor, thread, created_at)
-SELECT actor, ?, ? FROM mentions WHERE message = ?
-ON CONFLICT DO NOTHING`, thread, at, id); err != nil {
-			return err
-		}
-		if reason != "" {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO inbox(actor, message, reason)
-SELECT actor, message, ? FROM mentions WHERE message = ? AND actor <> ?
-ON CONFLICT DO NOTHING`, reason, id, in.Author); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO inbox(actor, message, reason)
-SELECT actor, message, 'mention' FROM mentions WHERE message = ? AND actor <> ?
-ON CONFLICT DO NOTHING`, id, in.Author); err != nil {
+		if err := deliverMentions(ctx, tx, id, thread, in.Author, reason, at, slices.Collect(maps.Keys(mentions))); err != nil {
 			return err
 		}
 		if root != 0 {
@@ -325,6 +321,137 @@ ON CONFLICT DO NOTHING`, id, channel, in.Author); err != nil {
 		return nil
 	})
 	return res, err
+}
+
+// deliverMentions makes each mentioned actor follow the thread and gives it an
+// inbox entry for the message, raising a weaker thread or channel entry.
+func deliverMentions(ctx context.Context, tx *sql.Tx, id, thread int64, author, reason, at string, actors []string) error {
+	if reason == "" {
+		reason = bus.ReasonMention
+	}
+	for _, a := range actors {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO follows(actor, thread, created_at) VALUES (?, ?, ?)
+ON CONFLICT DO NOTHING`, a, thread, at); err != nil {
+			return err
+		}
+		if a == author {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO inbox(actor, message, reason) VALUES (?, ?, ?)
+ON CONFLICT(actor, message) DO UPDATE SET reason = excluded.reason, read_at = NULL
+WHERE inbox.reason IN ('thread', 'channel')`, a, id, reason); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) Edit(ctx context.Context, actor string, id int64, text string, ifRevision int64) (bus.Message, error) {
+	if strings.TrimSpace(text) == "" {
+		return bus.Message{}, fmt.Errorf("%w: empty text", bus.ErrInvalid)
+	}
+	var out bus.Message
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		m, err := s.ownMessage(ctx, tx, actor, id)
+		if err != nil {
+			return err
+		}
+		if ifRevision != bus.AnyRevision && ifRevision != m.Revision {
+			return fmt.Errorf("%w: message %d is at revision %d, not %d", bus.ErrConflict, id, m.Revision, ifRevision)
+		}
+		known, err := actors(ctx, tx)
+		if err != nil {
+			return err
+		}
+		mentions, err := bus.ResolveMentions(actor, text, known)
+		if err != nil {
+			return err
+		}
+		at := s.stamp()
+		if _, err := tx.ExecContext(ctx, `UPDATE messages SET text = ?, revision = revision + 1, edited_at = ? WHERE id = ?`, text, at, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM mentions WHERE message = ?`, id); err != nil {
+			return err
+		}
+		var added []string
+		for _, a := range mentions {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO mentions(message, actor) VALUES (?, ?)`, id, a); err != nil {
+				return err
+			}
+			if !slices.Contains(m.Mentions, a) {
+				added = append(added, a)
+			}
+		}
+		thread := m.Re
+		if thread == 0 {
+			thread = id
+		}
+		if err := deliverMentions(ctx, tx, id, thread, actor, m.Labels["mission.reason"], at, added); err != nil {
+			return err
+		}
+		if err := recordChange(ctx, tx, id, "edit", at); err != nil {
+			return err
+		}
+		out, err = loadMessage(ctx, tx, id)
+		return err
+	})
+	return out, err
+}
+
+func (s *Store) Delete(ctx context.Context, actor string, id int64) (bus.Message, error) {
+	var out bus.Message
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		m, err := s.ownMessage(ctx, tx, actor, id)
+		if err != nil {
+			return err
+		}
+		at := s.stamp()
+		if _, err := tx.ExecContext(ctx, `UPDATE messages SET text = '', deleted_at = ? WHERE id = ?`, at, m.ID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM mentions WHERE message = ?`, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM attachments WHERE message = ?`, id); err != nil {
+			return err
+		}
+		if err := recordChange(ctx, tx, id, "delete", at); err != nil {
+			return err
+		}
+		out, err = loadMessage(ctx, tx, id)
+		return err
+	})
+	return out, err
+}
+
+// ownMessage loads a live message that actor wrote.
+func (s *Store) ownMessage(ctx context.Context, tx *sql.Tx, actor string, id int64) (bus.Message, error) {
+	if err := bus.ValidActor(actor); err != nil {
+		return bus.Message{}, err
+	}
+	m, err := loadMessage(ctx, tx, id)
+	if err != nil {
+		return m, err
+	}
+	if m.Author != actor {
+		return m, fmt.Errorf("%w: message %d is by %s, not %s", bus.ErrForbidden, id, m.Author, actor)
+	}
+	if m.DeletedAt != nil {
+		return m, fmt.Errorf("%w: message %d is deleted", bus.ErrInvalid, id)
+	}
+	return m, nil
+}
+
+func loadMessage(ctx context.Context, q queryer, id int64) (bus.Message, error) {
+	ms, err := loadMessages(ctx, q, `WHERE m.id = ?`, []any{id}, "m.id")
+	if err != nil {
+		return bus.Message{}, err
+	}
+	if len(ms) == 0 {
+		return bus.Message{}, fmt.Errorf("%w: message %d", bus.ErrNotFound, id)
+	}
+	return ms[0], nil
 }
 
 func recordChange(ctx context.Context, tx *sql.Tx, id int64, kind, at string) error {
@@ -356,7 +483,7 @@ type rowQueryer interface {
 
 func loadMessages(ctx context.Context, q queryer, where string, args []any, order string) ([]bus.Message, error) {
 	rows, err := q.QueryContext(ctx, `SELECT m.id, m.channel, COALESCE(m.re, 0), COALESCE(m.reply_to, 0), m.author, m.text,
-	COALESCE(m.idempotency_key, ''), m.created_at FROM messages m `+where+` ORDER BY `+order, args...)
+	COALESCE(m.idempotency_key, ''), m.created_at, m.revision, m.edited_at, m.deleted_at FROM messages m `+where+` ORDER BY `+order, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -365,11 +492,14 @@ func loadMessages(ctx context.Context, q queryer, where string, args []any, orde
 	for rows.Next() {
 		var m bus.Message
 		var at string
-		if err := rows.Scan(&m.ID, &m.Channel, &m.Re, &m.ReplyTo, &m.Author, &m.Text, &m.IdempotencyKey, &at); err != nil {
+		var edited, deleted sql.NullString
+		if err := rows.Scan(&m.ID, &m.Channel, &m.Re, &m.ReplyTo, &m.Author, &m.Text, &m.IdempotencyKey, &at,
+			&m.Revision, &edited, &deleted); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		m.CreatedAt = parseTime(at)
+		m.EditedAt, m.DeletedAt = optionalTime(edited), optionalTime(deleted)
 		index[m.ID] = len(out)
 		out = append(out, m)
 	}
@@ -622,8 +752,10 @@ FROM channels c `+clause+` ORDER BY c.path`, args...)
 	return out, rows.Err()
 }
 
-func (s *Store) Actors(ctx context.Context) ([]bus.Actor, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, first_seen, last_seen FROM actors ORDER BY id`)
+func (s *Store) Actors(ctx context.Context) ([]bus.Actor, error) { return actors(ctx, s.db) }
+
+func actors(ctx context.Context, q queryer) ([]bus.Actor, error) {
+	rows, err := q.QueryContext(ctx, `SELECT id, name, first_seen, last_seen FROM actors ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}

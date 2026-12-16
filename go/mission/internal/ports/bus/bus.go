@@ -35,6 +35,8 @@ var (
 	ErrReservedLabel  = errors.New("bus: reserved label")
 	ErrSchemaTooNew   = errors.New("bus: schema too new")
 	ErrTooLarge       = errors.New("bus: attachment too large")
+	ErrForbidden      = errors.New("bus: forbidden")
+	ErrConflict       = errors.New("bus: revision conflict")
 )
 
 // MaxAttachmentSize caps one attachment; MaxAttachments caps one message.
@@ -42,6 +44,8 @@ const (
 	MaxAttachmentSize = 25 << 20
 	MaxAttachments    = 10
 )
+
+const AnyRevision int64 = -1
 
 type IdempotencyConflict struct{ OriginalID int64 }
 
@@ -78,6 +82,9 @@ type Message struct {
 	IdempotencyKey string            `json:"idempotency_key,omitempty"`
 	Attachments    []Attachment      `json:"attachments,omitempty"`
 	CreatedAt      time.Time         `json:"created_at"`
+	Revision       int64             `json:"revision,omitempty"`
+	EditedAt       *time.Time        `json:"edited_at,omitempty"`
+	DeletedAt      *time.Time        `json:"deleted_at,omitempty"`
 }
 
 // Attachment is an immutable file on a message. Its bytes are addressed by SHA256.
@@ -182,6 +189,8 @@ type Store interface {
 	Wait(ctx context.Context, after int64) (int64, error)
 	Rev(ctx context.Context) (int64, error)
 	WaitRev(ctx context.Context, after int64) (int64, error)
+	Edit(ctx context.Context, actor string, id int64, text string, ifRevision int64) (Message, error)
+	Delete(ctx context.Context, actor string, id int64) (Message, error)
 	Close() error
 }
 

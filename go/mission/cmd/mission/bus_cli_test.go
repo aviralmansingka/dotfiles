@@ -321,3 +321,34 @@ func TestBusReadLast(t *testing.T) {
 		t.Fatalf("read --last on an empty channel returned %d messages", n)
 	}
 }
+
+func TestBusEditAndDelete(t *testing.T) {
+	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
+	t.Setenv("MISSION_ACTOR", "")
+	root := busOK(t, "ana", "post", "general", "first draft").Data.Message
+	id := strconv.FormatInt(root.ID, 10)
+	reply := busOK(t, "bo", "reply", id, "noted").Data.Message
+
+	edited := busOK(t, "ana", "edit", id, "final text")
+	if m := edited.Data.Message; m.Revision != 1 || m.Text != "final text" || m.EditedAt == nil || edited.Data.Next != "mission read "+id {
+		t.Fatalf("edit envelope = %+v", edited.Data)
+	}
+	if env := busRun(t, "ana", "edit", id, "stale", "--if-revision", "0"); env.OK || env.Error.Code != "revision_conflict" {
+		t.Fatalf("stale edit = %+v", env)
+	}
+	if env := busRun(t, "bo", "edit", id, "mine now"); env.OK || env.Error.Code != "forbidden" {
+		t.Fatalf("edit by bo = %+v", env)
+	}
+	if m := busOK(t, "ana", "edit", id, "v2", "--if-revision", "1").Data.Message; m.Revision != 2 {
+		t.Fatalf("edit at revision 1 = %+v", m)
+	}
+
+	deleted := busOK(t, "ana", "delete", id).Data.Message
+	if deleted.DeletedAt == nil || deleted.Text != "" {
+		t.Fatalf("delete = %+v", deleted)
+	}
+	thread := busOK(t, "ana", "read", id).Data.Messages
+	if len(thread) != 2 || thread[0].DeletedAt == nil || thread[1].ID != reply.ID || thread[1].Text != "noted" {
+		t.Fatalf("thread after delete = %+v", thread)
+	}
+}

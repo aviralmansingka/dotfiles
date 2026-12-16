@@ -24,6 +24,10 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
   mission reply ID TEXT [same options as post]
   mission attachment get ID|SHA256 [--output PATH]
       Print an attachment and the path of its stored bytes, or copy them to PATH.
+  mission edit ID TEXT|--file F [--if-revision N]
+      Replace the text of your own message; --if-revision refuses a stale edit.
+  mission delete ID
+      Delete your own message; its replies stay.
   mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
       [--text S] [--after ID] [--before ID] [--limit N] [--last N] [--mark]
       --last N reads the newest N matches; it excludes --after, --before, --limit.
@@ -61,7 +65,7 @@ type busResponse map[string]any
 
 func isBusCommand(verb string) bool {
 	switch verb {
-	case "whoami", "actors", "channels", "post", "reply", "read", "tail", "wait", "inbox", "tags", "attachment":
+	case "whoami", "actors", "channels", "post", "reply", "edit", "delete", "read", "tail", "wait", "inbox", "tags", "attachment":
 		return true
 	}
 	return false
@@ -228,6 +232,14 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 		out["message"], out["duplicate"] = p.Message, p.Duplicate
 		out["next"] = base + " read " + target + " --after " + strconv.FormatInt(p.Message.ID, 10)
 		return nil
+	case "edit", "delete":
+		m, err := cliChange(ctx, s, a, actor)
+		if err != nil {
+			return err
+		}
+		out["message"] = m
+		out["next"] = base + " read " + strconv.FormatInt(m.ID, 10)
+		return nil
 	case "read":
 		f, err := cliReadFilter(a)
 		if err != nil {
@@ -320,6 +332,46 @@ func markShown(ctx context.Context, s bus.Store, actor string, shown []bus.Messa
 		}
 	}
 	return nil
+}
+
+func cliChange(ctx context.Context, s bus.Store, a platform.Args, actor string) (bus.Message, error) {
+	if a.At(0) == "delete" {
+		if len(a.Pos) != 2 {
+			return bus.Message{}, mission.Problem("usage", "delete ID")
+		}
+		id, err := positiveID(a.At(1), "delete")
+		if err != nil {
+			return bus.Message{}, err
+		}
+		return s.Delete(ctx, actor, id)
+	}
+	_, hasFile := a.Flags["file"]
+	if len(a.Pos) > 3 || len(a.Pos) < 2 || (len(a.Pos) < 3 && !hasFile) {
+		return bus.Message{}, mission.Problem("usage", "edit ID TEXT (or --file F) [--if-revision N]")
+	}
+	id, err := positiveID(a.At(1), "edit")
+	if err != nil {
+		return bus.Message{}, err
+	}
+	text := a.At(2)
+	if hasFile {
+		body, err := platform.BoundedFile(a.Get("file"), 1<<20)
+		if err != nil {
+			return bus.Message{}, err
+		}
+		if text != "" {
+			text += "\n"
+		}
+		text += string(body)
+	}
+	revision := bus.AnyRevision
+	if _, set := a.Flags["if-revision"]; set {
+		revision, err = strconv.ParseInt(a.Get("if-revision"), 10, 64)
+		if err != nil || revision < 0 {
+			return bus.Message{}, mission.Problem("usage", "--if-revision requires a revision number, got %q", a.Get("if-revision"))
+		}
+	}
+	return s.Edit(ctx, actor, id, text, revision)
 }
 
 func cliPost(ctx context.Context, s bus.Store, a platform.Args, actor string) (bus.PostResult, error) {
@@ -536,6 +588,10 @@ func busCLIError(err error) error {
 		return mission.Problem("unknown_mention", "%s", err)
 	case errors.Is(err, bus.ErrNotFound):
 		return mission.Problem("not_found", "%s", err)
+	case errors.Is(err, bus.ErrForbidden):
+		return mission.Problem("forbidden", "%s", err)
+	case errors.Is(err, bus.ErrConflict):
+		return mission.Problem("revision_conflict", "%s", err)
 	case errors.Is(err, bus.ErrInvalid):
 		return mission.Problem("usage", "%s", err)
 	case errors.Is(err, bus.ErrTooLarge):
