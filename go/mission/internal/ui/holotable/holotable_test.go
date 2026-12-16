@@ -19,7 +19,7 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-func tempStore(t *testing.T) bus.Store {
+func tempStore(t testing.TB) bus.Store {
 	t.Helper()
 	s, err := sqlitebus.Open(context.Background(), filepath.Join(t.TempDir(), "bus.db"))
 	if err != nil {
@@ -32,7 +32,7 @@ func tempStore(t *testing.T) bus.Store {
 // open builds a model on s at w x h and delivers its initial loads. The live
 // follow is off, since the port's Wait blocks; TestLivePost runs it. The fold
 // state goes to a per-test file unless the test chose one.
-func open(t *testing.T, s bus.Store, actor string, w, h int, opts ...Option) *Model {
+func open(t testing.TB, s bus.Store, actor string, w, h int, opts ...Option) *Model {
 	t.Helper()
 	m := openIdle(t, s, actor, w, h, opts...)
 	press(m, "enter") // the actor opens the start view, which engages it
@@ -41,7 +41,7 @@ func open(t *testing.T, s bus.Store, actor string, w, h int, opts ...Option) *Mo
 
 // openIdle starts the model as the binary does, with no key pressed: the
 // start view shows with focus in the sidebar, marking nothing.
-func openIdle(t *testing.T, s bus.Store, actor string, w, h int, opts ...Option) *Model {
+func openIdle(t testing.TB, s bus.Store, actor string, w, h int, opts ...Option) *Model {
 	t.Helper()
 	if os.Getenv(StateEnv) == "" {
 		t.Setenv(StateEnv, filepath.Join(t.TempDir(), "holotable.json"))
