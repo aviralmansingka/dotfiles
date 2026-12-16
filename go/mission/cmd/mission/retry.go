@@ -116,7 +116,7 @@ func (s *App) retryStep(h, step, actor, note string) (mission.Claim, error) {
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
-	env := []string{"MISSION_VAULT=" + s.Repo.VaultPath(), "MISSION_RUN=" + c.Attempt.ID, "MISSION_ACTOR=" + c.Attempt.Agent}
+	env := append(s.stateEnv(), "MISSION_RUN="+c.Attempt.ID, "MISSION_ACTOR="+c.Attempt.Agent)
 	e = s.detach(r, filepath.Join("artifacts", fmt.Sprintf("%03d", c.Attempt.Sequence), "retry.log"), env, args...)
 	if e != nil {
 		_, _ = s.release(h, "", c.Attempt.ID, "retry launch failed: "+e.Error())
