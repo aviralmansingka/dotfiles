@@ -95,6 +95,9 @@ func (a *API) RemoveReaction(_ context.Context, channel, ts, name string) error 
 	defer a.mu.Unlock()
 	a.calls++
 	key := channel + "/" + ts
+	if !slices.Contains(a.reactions[key], name) {
+		return nil
+	}
 	a.reactions[key] = slices.DeleteFunc(a.reactions[key], func(r string) bool { return r == name })
 	return nil
 }
