@@ -193,6 +193,10 @@ type Store interface {
 	Edit(ctx context.Context, actor string, id int64, text string, ifRevision int64) (Message, error)
 	Delete(ctx context.Context, actor string, id int64) (Message, error)
 	React(ctx context.Context, actor string, id int64, emoji string, remove bool) (Message, error)
+	Schedule(ctx context.Context, in ScheduleInput) (Schedule, error)
+	Schedules(ctx context.Context, f ScheduleFilter) ([]Schedule, error)
+	CancelSchedule(ctx context.Context, actor string, id int64) (Schedule, error)
+	SendDue(ctx context.Context, now time.Time) (int, error)
 	Close() error
 }
 

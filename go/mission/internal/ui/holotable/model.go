@@ -483,7 +483,7 @@ func (m *Model) watch(after int64) tea.Cmd {
 	}
 	ctx, s := m.ctx, m.store
 	return func() tea.Msg {
-		rev, err := s.WaitRev(ctx, after)
+		rev, err := bus.WaitSending(ctx, s, after, s.WaitRev)
 		if err != nil {
 			return liveMsg{err: err}
 		}

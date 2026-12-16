@@ -116,7 +116,7 @@ func runTail(ctx context.Context, s bus.Store, a platform.Args, w io.Writer) err
 			continue
 		}
 		cursor = max(cursor, head)
-		if _, err := s.Wait(ctx, cursor); err != nil {
+		if _, err := bus.WaitSending(ctx, s, cursor, s.Wait); err != nil {
 			return tailEnd(ctx, err)
 		}
 	}
@@ -193,7 +193,7 @@ func runWait(ctx context.Context, s bus.Store, a platform.Args, base string, out
 		if err == nil {
 			cursor = max(cursor, head)
 			out["next"] = next(cursor)
-			_, err = s.Wait(waitCtx, cursor)
+			_, err = bus.WaitSending(waitCtx, s, cursor, s.Wait)
 		}
 		if err != nil {
 			return waitError(ctx, waitCtx, err, "no matching message within "+timeout.String())
@@ -311,7 +311,7 @@ func runInbox(ctx context.Context, s bus.Store, a platform.Args, actor, base str
 			}
 			return nil
 		}
-		if _, err := s.Wait(waitCtx, head); err != nil {
+		if _, err := bus.WaitSending(waitCtx, s, head, s.Wait); err != nil {
 			if ctx.Err() == nil && errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
 				out["entries"], out["timed_out"] = []bus.InboxEntry{}, true
 				return nil

@@ -43,6 +43,8 @@ func Run(t *testing.T, f Factory) {
 		{"DeleteTombstones", deleteTombstones},
 		{"ReactToggleIdempotent", reactToggleIdempotent},
 		{"ConcurrentWriters", concurrentWriters},
+		{"Schedules", schedules},
+		{"ScheduleReachesOwnInbox", scheduleReachesOwnInbox},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, f) })

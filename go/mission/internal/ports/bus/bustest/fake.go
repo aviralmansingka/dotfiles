@@ -14,12 +14,14 @@ import (
 
 type Fake struct {
 	bus.Store
-	mu       sync.Mutex
-	messages []bus.Message
-	payloads map[int64]string
-	actors   []bus.Actor
-	files    int64
-	rev      int64
+	mu        sync.Mutex
+	messages  []bus.Message
+	payloads  map[int64]string
+	actors    []bus.Actor
+	files     int64
+	rev       int64
+	schedules []bus.Schedule
+	sending   sync.Mutex
 }
 
 func NewFake() *Fake { return &Fake{payloads: map[int64]string{}} }
