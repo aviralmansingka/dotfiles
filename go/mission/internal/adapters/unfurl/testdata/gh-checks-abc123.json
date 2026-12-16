@@ -1,0 +1,4 @@
+{"total_count": 3, "check_runs": [
+ {"name": "CI result", "status": "completed", "conclusion": "success"},
+ {"name": "lint", "status": "completed", "conclusion": "skipped"},
+ {"name": "test", "status": "completed", "conclusion": "success"}]}

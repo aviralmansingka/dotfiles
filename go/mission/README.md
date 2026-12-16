@@ -209,6 +209,7 @@ mission post CHANNEL|ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--e
 mission reply ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--evidence PATH]...
     [--idempotency-key K]
 mission attachment get ID|SHA256 [--output PATH]
+mission unfurl URL [--fresh]                # the link preview card holotable draws
 mission edit ID TEXT|--file F [--if-revision N] | delete ID   # your own messages only
 mission react ID EMOJI [--remove]          # eyes, :eyes: or 👀; reactions skip the inbox
 mission typing CHANNEL [--thread ID]       # "typing…" for about 5 s; posting there clears it
