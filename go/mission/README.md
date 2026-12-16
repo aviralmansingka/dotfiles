@@ -190,6 +190,7 @@ mission channels [prefix] | channels create PATH [--private]
 mission post CHANNEL|ID TEXT [--file F] [--label k=v]... [--evidence PATH]... [--idempotency-key K]
 mission reply ID TEXT [--file F] [--label k=v]... [--evidence PATH]... [--idempotency-key K]
 mission edit ID TEXT|--file F [--if-revision N] | delete ID   # your own messages only
+mission react ID EMOJI [--remove]          # eyes, :eyes: or 👀; reactions skip the inbox
 mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
     [--text S] [--after ID] [--before ID] [--limit N] [--last N] [--mark]
 mission tail [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...

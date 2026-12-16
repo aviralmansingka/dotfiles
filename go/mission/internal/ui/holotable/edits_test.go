@@ -2,14 +2,15 @@ package holotable
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
+
+	lg "charm.land/lipgloss/v2"
 
 	"mission.local/prototype/internal/ports/bus"
 )
 
-// follow runs one turn of the live loop as the binary would: WaitRev answers
-// at once, since the change already happened, and the next wait stays off.
 func follow(t *testing.T, m *Model) {
 	t.Helper()
 	m.live = true
@@ -53,5 +54,36 @@ func TestEditAndDeleteRedrawWithoutANewMessage(t *testing.T) {
 	}
 	if m.head != head {
 		t.Fatalf("head moved from %d to %d without a post", head, m.head)
+	}
+}
+
+func TestReactionPillsFitTheFrame(t *testing.T) {
+	ctx := context.Background()
+	s := tempStore(t)
+	r, err := s.Post(ctx, bus.PostInput{Channel: "general", Author: "bo", Text: "ready for review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, react := range []struct{ actor, emoji string }{
+		{"ana", "eyes"}, {"bo", "eyes"}, {"bo", "tada"}, {"bo", "white_check_mark"}, {"bo", "thumbs_up"},
+		{"bo", "heart"}, {"bo", "smile"}, {"bo", "rocket"}, {"bo", "a_very_long_custom_emoji_name"},
+	} {
+		if _, err := s.React(ctx, react.actor, r.Message.ID, react.emoji, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := open(t, s, "ana", 80, 24)
+	frame := strings.Join(assertFrame(t, m, 80, 24), "\n")
+	for _, want := range []string{"👀 2", "🎉 1", ":rocket: 1"} {
+		if !strings.Contains(frame, want) {
+			t.Fatalf("frame lacks %q:\n%s", want, frame)
+		}
+	}
+	read, err := s.Read(ctx, bus.ReadFilter{Thread: r.Message.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.reactionRows(read[0], 30); len(got) < 2 || slices.ContainsFunc(got, func(row string) bool { return lg.Width(row) > 30 }) {
+		t.Fatalf("reactions did not wrap at 30 columns: %q", got)
 	}
 }

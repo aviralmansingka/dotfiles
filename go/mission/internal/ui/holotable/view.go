@@ -773,6 +773,7 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 			sep = " "
 		}
 	}
+	body = append(body, m.reactionRows(msg, textW)...)
 	for _, line := range body {
 		out = append(out, blank+line)
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -350,5 +351,25 @@ func TestBusEditAndDelete(t *testing.T) {
 	thread := busOK(t, "ana", "read", id).Data.Messages
 	if len(thread) != 2 || thread[0].DeletedAt == nil || thread[1].ID != reply.ID || thread[1].Text != "noted" {
 		t.Fatalf("thread after delete = %+v", thread)
+	}
+}
+
+func TestBusReact(t *testing.T) {
+	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
+	t.Setenv("MISSION_ACTOR", "")
+	busOK(t, "ana", "post", "general", "one")
+	busOK(t, "ana", "post", "general", "two")
+	busOK(t, "ana", "post", "general", "three")
+	if m := busOK(t, "bo", "react", "3", ":eyes:").Data.Message; fmt.Sprint(m.Reactions) != "map[eyes:[bo]]" {
+		t.Fatalf("react = %+v", m)
+	}
+	if m := busOK(t, "ana", "read", "3").Data.Messages[0]; fmt.Sprint(m.Reactions) != "map[eyes:[bo]]" {
+		t.Fatalf("stored reactions = %v", m.Reactions)
+	}
+	if m := busOK(t, "bo", "react", "3", "👀", "--remove").Data.Message; len(m.Reactions) != 0 {
+		t.Fatalf("react --remove = %+v", m)
+	}
+	if env := busRun(t, "bo", "react", "3", "not emoji"); env.OK || env.Error.Code != "usage" {
+		t.Fatalf("bad emoji = %+v", env)
 	}
 }

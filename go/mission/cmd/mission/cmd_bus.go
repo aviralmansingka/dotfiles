@@ -25,6 +25,8 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
       Replace the text of your own message; --if-revision refuses a stale edit.
   mission delete ID
       Delete your own message; its replies stay.
+  mission react ID EMOJI [--remove]
+      Add (or remove) your reaction: eyes, :eyes: or 👀. Reactions skip the inbox.
   mission read [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
       [--text S] [--after ID] [--before ID] [--limit N] [--last N] [--mark]
       --last N reads the newest N matches; it excludes --after, --before, --limit.
@@ -61,7 +63,7 @@ type busResponse map[string]any
 
 func isBusCommand(verb string) bool {
 	switch verb {
-	case "whoami", "actors", "channels", "post", "reply", "edit", "delete", "read", "tail", "wait", "inbox", "tags":
+	case "whoami", "actors", "channels", "post", "reply", "edit", "delete", "react", "read", "tail", "wait", "inbox", "tags":
 		return true
 	}
 	return false
@@ -224,7 +226,7 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 		out["message"], out["duplicate"] = p.Message, p.Duplicate
 		out["next"] = base + " read " + target + " --after " + strconv.FormatInt(p.Message.ID, 10)
 		return nil
-	case "edit", "delete":
+	case "edit", "delete", "react":
 		m, err := cliChange(ctx, s, a, actor)
 		if err != nil {
 			return err
@@ -327,6 +329,16 @@ func markShown(ctx context.Context, s bus.Store, actor string, shown []bus.Messa
 }
 
 func cliChange(ctx context.Context, s bus.Store, a platform.Args, actor string) (bus.Message, error) {
+	if a.At(0) == "react" {
+		if len(a.Pos) != 3 {
+			return bus.Message{}, mission.Problem("usage", "react ID EMOJI [--remove]")
+		}
+		id, err := positiveID(a.At(1), "react")
+		if err != nil {
+			return bus.Message{}, err
+		}
+		return s.React(ctx, actor, id, a.At(2), a.Has("remove"))
+	}
 	if a.At(0) == "delete" {
 		if len(a.Pos) != 2 {
 			return bus.Message{}, mission.Problem("usage", "delete ID")

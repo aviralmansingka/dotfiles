@@ -39,6 +39,7 @@ func Run(t *testing.T, f Factory) {
 		{"EditRevisionConflict", editRevisionConflict},
 		{"EditNewMentionReachesInbox", editNewMentionReachesInbox},
 		{"DeleteTombstones", deleteTombstones},
+		{"ReactToggleIdempotent", reactToggleIdempotent},
 		{"ConcurrentWriters", concurrentWriters},
 	}
 	for _, c := range cases {
@@ -562,6 +563,10 @@ func revAdvancesOnEveryMutation(t *testing.T, f Factory) {
 	last = ok(s.Rev(ctx)).get(t)
 	ok(s.Edit(ctx, "ana", m.ID, "three, edited", bus.AnyRevision)).get(t)
 	advanced("edit")
+	ok(s.React(ctx, "bo", m.ID, "eyes", false)).get(t)
+	advanced("react")
+	ok(s.React(ctx, "bo", m.ID, "eyes", true)).get(t)
+	advanced("unreact")
 	ok(s.Delete(ctx, "ana", m.ID)).get(t)
 	advanced("delete")
 }
@@ -574,6 +579,7 @@ func waitRevWakes(t *testing.T, f Factory) {
 	for _, mutate := range []func(){
 		func() { post(t, other, bus.PostInput{Channel: "c", Author: "bo", Text: "posted"}) },
 		func() { ok(other.Edit(ctx, "ana", m.ID, "edited", bus.AnyRevision)).get(t) },
+		func() { ok(other.React(ctx, "bo", m.ID, "tada", false)).get(t) },
 	} {
 		after := ok(s.Rev(ctx)).get(t)
 		waitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -658,6 +664,44 @@ func editNewMentionReachesInbox(t *testing.T, f Factory) {
 	}
 	if _, err := s.Edit(ctx, "ana/pi", m.ID, "@nobody", bus.AnyRevision); !errors.Is(err, bus.ErrUnknownMention) {
 		t.Fatalf("unknown mention: %v", err)
+	}
+}
+
+func reactToggleIdempotent(t *testing.T, f Factory) {
+	s, _ := f(t)
+	ctx := context.Background()
+	m := post(t, s, bus.PostInput{Channel: "c", Author: "ana", Text: "ship it"})
+	ok(s.React(ctx, "bo", m.ID, ":eyes:", false)).get(t)
+	ok(s.React(ctx, "bo", m.ID, "eyes", false)).get(t)
+	rev := ok(s.Rev(ctx)).get(t)
+	ok(s.React(ctx, "bo", m.ID, "👀", false)).get(t)
+	if again := ok(s.Rev(ctx)).get(t); again != rev {
+		t.Fatalf("a repeated reaction moved rev from %d to %d", rev, again)
+	}
+	ok(s.React(ctx, "ana", m.ID, "eyes", false)).get(t)
+	r := ok(s.React(ctx, "ana", m.ID, "👍", false)).get(t)
+	if fmt.Sprint(r.Reactions) != "map[eyes:[bo ana] thumbs_up:[ana]]" {
+		t.Fatalf("reactions = %v", r.Reactions)
+	}
+	got := ok(s.Read(ctx, bus.ReadFilter{Thread: m.ID})).get(t)
+	if fmt.Sprint(got[0].Reactions) != fmt.Sprint(r.Reactions) {
+		t.Fatalf("read reactions = %v", got[0].Reactions)
+	}
+	ok(s.React(ctx, "bo", m.ID, "eyes", true)).get(t)
+	ok(s.React(ctx, "bo", m.ID, "eyes", true)).get(t)
+	ok(s.React(ctx, "ana", m.ID, "thumbs_up", true)).get(t)
+	r = ok(s.React(ctx, "ana", m.ID, "eyes", true)).get(t)
+	if len(r.Reactions) != 0 {
+		t.Fatalf("reactions after removing all = %v", r.Reactions)
+	}
+	if _, err := s.React(ctx, "bo", m.ID, "Not An Emoji", false); !errors.Is(err, bus.ErrInvalid) {
+		t.Fatalf("bad emoji: %v", err)
+	}
+	if _, err := s.React(ctx, "bo", 9999, "eyes", false); !errors.Is(err, bus.ErrNotFound) {
+		t.Fatalf("react unknown: %v", err)
+	}
+	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "ana"})).get(t); len(got) != 0 {
+		t.Fatalf("a reaction reached the inbox: %+v", got)
 	}
 }
 

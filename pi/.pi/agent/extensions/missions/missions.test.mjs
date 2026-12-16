@@ -1180,7 +1180,10 @@ if (args.includes("tags")) {
   if (!args.includes("--unread")) refuse("missing --unread");
   answer({ entries: state.entries });
 } else if (args.includes("read")) answer({ messages: state.messages });
-else if (args.includes("inbox") && args.includes("mark")) {
+else if (args.includes("react")) {
+  if (state.failReact) refuse("react refused");
+  answer({ message: { id: Number(args[args.indexOf("react") + 1]) } });
+} else if (args.includes("inbox") && args.includes("mark")) {
   if (state.failMark) refuse("mark refused");
   const id = Number(args[args.indexOf("mark") + 1]);
   state.entries = state.entries.filter(entry => entry.message.id !== id);
@@ -1236,6 +1239,25 @@ test("tags delivery: followUp idle with triggerTurn once and mark read", async t
   assert.equal(readMarks(f).length, 0);
   await f.acknowledge();
   assert.equal(readMarks(f).length, 1);
+  assert.deepEqual(f.get().entries, []);
+});
+
+test("tags delivery: reacts eyes once per delivered message, and a refused reaction still delivers", async t => {
+  const f = await tagsFixture(t);
+  const reactions = () => f.calls().filter(args => args.includes("react"));
+  const settled = async n => { for (let i = 0; i < 100 && reactions().length < n; i++) await new Promise(r => setTimeout(r, 10)); };
+  f.set({ entries: [deliveryEntry()] });
+  await f.poll();
+  await settled(1);
+  assert.deepEqual(reactions().map(args => args.slice(args.indexOf("react"), args.indexOf("react") + 3)), [["react", "41", "eyes"]]);
+  await f.poll();
+  await f.acknowledge();
+  f.set({ entries: [deliveryEntry(42)], failReact: true });
+  await f.poll();
+  assert.equal(f.sent.length, 2);
+  await settled(2);
+  assert.equal(reactions().length, 2);
+  await f.acknowledge();
   assert.deepEqual(f.get().entries, []);
 });
 

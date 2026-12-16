@@ -105,6 +105,8 @@ func BusOption(verb, key string) (value, isSwitch bool) {
 		return key == "file" || key == "label" || key == "idempotency-key" || key == "evidence", false
 	case "edit":
 		return key == "file" || key == "if-revision", false
+	case "react":
+		return false, key == "remove"
 	case "read":
 		switch key {
 		case "re", "by", "label", "text", "after", "before", "limit", "last":

@@ -56,19 +56,20 @@ type Channel struct {
 }
 
 type Message struct {
-	ID             int64             `json:"id"`
-	Channel        string            `json:"channel"`
-	Re             int64             `json:"re,omitempty"`
-	ReplyTo        int64             `json:"reply_to,omitempty"`
-	Author         string            `json:"author"`
-	Text           string            `json:"text"`
-	Labels         map[string]string `json:"labels,omitempty"`
-	Mentions       []string          `json:"mentions,omitempty"`
-	IdempotencyKey string            `json:"idempotency_key,omitempty"`
-	CreatedAt      time.Time         `json:"created_at"`
-	Revision       int64             `json:"revision,omitempty"`
-	EditedAt       *time.Time        `json:"edited_at,omitempty"`
-	DeletedAt      *time.Time        `json:"deleted_at,omitempty"`
+	ID             int64               `json:"id"`
+	Channel        string              `json:"channel"`
+	Re             int64               `json:"re,omitempty"`
+	ReplyTo        int64               `json:"reply_to,omitempty"`
+	Author         string              `json:"author"`
+	Text           string              `json:"text"`
+	Labels         map[string]string   `json:"labels,omitempty"`
+	Mentions       []string            `json:"mentions,omitempty"`
+	IdempotencyKey string              `json:"idempotency_key,omitempty"`
+	CreatedAt      time.Time           `json:"created_at"`
+	Revision       int64               `json:"revision,omitempty"`
+	EditedAt       *time.Time          `json:"edited_at,omitempty"`
+	DeletedAt      *time.Time          `json:"deleted_at,omitempty"`
+	Reactions      map[string][]string `json:"reactions,omitempty"`
 }
 
 type PostInput struct {
@@ -158,6 +159,7 @@ type Store interface {
 	WaitRev(ctx context.Context, after int64) (int64, error)
 	Edit(ctx context.Context, actor string, id int64, text string, ifRevision int64) (Message, error)
 	Delete(ctx context.Context, actor string, id int64) (Message, error)
+	React(ctx context.Context, actor string, id int64, emoji string, remove bool) (Message, error)
 	Close() error
 }
 
