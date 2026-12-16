@@ -86,6 +86,7 @@ in
           htop
           pandoc
           ffmpeg
+          vhs
           imagemagick
           vim
           zsh

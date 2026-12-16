@@ -45,6 +45,9 @@ func TestMain(m *testing.M) {
 			os.Unsetenv(key)
 		}
 	}
+	if os.Getenv("USER") == "" {
+		os.Setenv("USER", "mission-test")
+	}
 	os.Setenv("MISSION_BUS", filepath.Join(dir, "bus.db"))
 	os.Setenv("MISSION_ACTOR", "")
 	if os.Getenv("USER") == "" {
