@@ -379,7 +379,7 @@ func TestCommanderIsOrangeAndNamesItsRepo(t *testing.T) {
 	}
 	// No red in the frame but the alerts: the pills (with their round caps)
 	// and the New rule.
-	sm := seeded(t, 160, 45)
+	sm := seeded(t, 160, 45, WithGraphics(env("TERM_PROGRAM", "rex"), nil))
 	red := fgParams(sm.pal.alert)
 	for _, row := range strings.Split(sm.Render(), "\n") {
 		plainRow := strings.Join(strings.Fields(strings.TrimSpace(stripANSI(row))), " ")

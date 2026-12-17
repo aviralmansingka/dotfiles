@@ -588,7 +588,7 @@ func TestUnknownMentionWordingIsPinned(t *testing.T) {
 	m := &Model{}
 	m.setPalette(true)
 	rows := strings.Join(viewLines(strings.Join(m.errorRows(err, 120), "\n")), "\n")
-	if !strings.Contains(rows, "did you mean "+pillCapLeft+"J01"+pillCapRight+" aviral/judge-bus-store-1") {
+	if !strings.Contains(rows, "did you mean "+ansi.Strip(m.badge("aviral/judge-bus-store-1"))+" aviral/judge-bus-store-1") {
 		t.Fatalf("error rows:\n%s", rows)
 	}
 	_, err = bus.ResolveMentions("aviral/commander", "@x", nil)

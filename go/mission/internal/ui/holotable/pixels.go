@@ -32,6 +32,7 @@ const (
 type graphics struct {
 	proto     gfxProto
 	truecolor bool
+	powerline bool
 	tmux      bool
 }
 
@@ -47,6 +48,7 @@ func detectGraphics(getenv func(string) string, outerTerm func() string) graphic
 		g.truecolor = getenv("COLORTERM") == "truecolor" || getenv("COLORTERM") == "24bit"
 	}
 	inTmux := getenv("TMUX") != ""
+	g.powerline = !inTmux && (term == "xterm-rex" || term == "xterm-ghostty" || prog == "rex" || prog == "ghostty")
 	outer := term
 	if inTmux && outerTerm != nil {
 		outer = outerTerm()

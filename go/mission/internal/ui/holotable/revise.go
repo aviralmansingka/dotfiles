@@ -213,7 +213,7 @@ func (m *Model) reactPicker() string {
 	return strings.Join(parts, "") + mu.Render("  ←/→ enter · esc")
 }
 
-var reactionPill = regexp.MustCompile(pillCapLeft + `([^` + pillCapRight + `]+) \d+` + pillCapRight)
+var reactionPill = regexp.MustCompile(`[` + pillCapLeft + tagEndLeft + `](\S+) \d+[` + pillCapRight + tagEndRight + `]`)
 
 func (m *Model) pillReaction(msg bus.Message, line string, col int) (string, bool) {
 	s := ansi.Strip(line)

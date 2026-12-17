@@ -63,13 +63,13 @@ func openIdle(t testing.TB, s bus.Store, actor string, w, h int, opts ...Option)
 }
 
 // seeded opens a temp store seeded with the demo, as the demo human.
-func seeded(t *testing.T, w, h int) *Model {
+func seeded(t *testing.T, w, h int, opts ...Option) *Model {
 	t.Helper()
 	s := tempStore(t)
 	if err := SeedDemo(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
-	return open(t, s, DemoUser, w, h)
+	return open(t, s, DemoUser, w, h, opts...)
 }
 
 // drain runs commands the way the Bubble Tea runtime would, feeding store

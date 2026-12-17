@@ -631,8 +631,8 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 
 // Half circles round off a pill's ends.
 const (
-	pillCapLeft  = "◖"
-	pillCapRight = "◗"
+	pillCapLeft  = "\ue0b6"
+	pillCapRight = "\ue0b4"
 )
 
 // roundPill is an unread count as a red pill with round ends.
@@ -659,6 +659,9 @@ func (m *Model) tag(bg, fg color.Color, bold bool, text string) string {
 // pill draws text on a solid fill with round ends, two cells wider than
 // the text: unread counts, ↓ N new, role badges and mentions.
 func (m *Model) pill(bg, fg color.Color, bold bool, text string) string {
+	if !m.gfx.powerline {
+		return m.tag(bg, fg, bold, text)
+	}
 	caps := m.pal.fg(bg)
 	return caps.Render(pillCapLeft) +
 		lg.NewStyle().Background(bg).Foreground(fg).Bold(bold).Render(text) +

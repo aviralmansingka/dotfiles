@@ -72,7 +72,7 @@ func TestReactionPillsFitTheFrame(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	m := open(t, s, "ana", 80, 24)
+	m := open(t, s, "ana", 80, 24, WithGraphics(env("TERM", "xterm-rex"), nil))
 	frame := strings.Join(assertFrame(t, m, 80, 24), "\n")
 	for _, want := range []string{"👀 2", "🎉 1", ":rocket: 1"} {
 		if !strings.Contains(frame, want) {
@@ -82,6 +82,12 @@ func TestReactionPillsFitTheFrame(t *testing.T) {
 	read, err := s.Read(ctx, bus.ReadFilter{Thread: r.Message.ID})
 	if err != nil {
 		t.Fatal(err)
+	}
+	row := m.reactionRows(read[0], 80)[0]
+	for _, col := range []int{0, lg.Width(row) - 1} {
+		if _, ok := m.pillReaction(read[0], row, col); !ok {
+			t.Errorf("missed reaction cap at column %d", col)
+		}
 	}
 	if got := m.reactionRows(read[0], 30); len(got) < 2 || slices.ContainsFunc(got, func(row string) bool { return lg.Width(row) > 30 }) {
 		t.Fatalf("reactions did not wrap at 30 columns: %q", got)
