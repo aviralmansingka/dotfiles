@@ -203,6 +203,7 @@ Each command prints one JSON envelope with `data.next` (`tail` streams).
 ```sh
 mission whoami | actors                    # acting identity (--as PROFILE) and visible actors
 mission actors register                    # become mentionable before your first post
+mission presence [--ttl 30s] | presence --off   # hold or drop a live-session lease
 mission channels [prefix] | channels create PATH [--private]
 mission post CHANNEL|ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--evidence PATH]...
     [--idempotency-key K]
@@ -235,9 +236,11 @@ shows the newest N messages. Mark only the inbox entries you handled. Message
 ids only increase and may have gaps, so compare cursors with "greater than".
 `wait` exits 1 on timeout; `inbox --wait` returns `timed_out: true`. Private
 channels are hidden from listings, not access-controlled. The agent loop is in the missions skill § Comms.
-A Pi clone with `$MISSION_ACTOR` registers itself at session start and holds
+A Pi clone with `$MISSION_ACTOR` registers itself at session start, renews a 30 s
+presence lease every 10 s until shutdown, and holds
 `mission tags --unread --wait 25s --after CURSOR` while idle, so a mention or a
-person's reply in a followed thread starts its turn within a second. Another
+person's reply in a followed thread starts its turn within a second. When no clone
+holds the lease, the cold-wake dispatcher answers instead (see Cold wake). Another
 agent's reply, or its post in a followed channel, wakes an agent only when it
 @mentions that agent.
 `scripts/mission-chat-latency ACTOR` posts a mention and times the clone's reply.
@@ -440,6 +443,76 @@ Live test plan (a scratch repo and Linear team):
    expect a new Linear issue and `issue=` on the root. Reply in its thread; expect a
    Linear comment. React 👀 on a mirrored comment; expect the reaction in Linear.
 
+## Cold wake
+
+`mission dispatch` answers a tag of any agent that has no live session. It is a
+plain process: no Rex, no tmux.
+
+- It follows the bus change cursor (and checks every 200 ms for backoffs and lapsed
+  leases). Each unread tag of an agent (`$USER/PROFILE`) in a thread it follows,
+  posted by a person, becomes one job, unless a session holds that agent's presence
+  lease. Agent posts never create jobs, so agents cannot wake each other into a storm;
+  a live agent can still tag another live agent. The first run starts at the bus head.
+- A job reacts 👀 as the agent, marks the tag read, and shows typing while it runs.
+  It starts a headless harness session for that agent and thread (`pi -p --session
+  FILE`, `claude -p --session-id ID`, `codex exec`) with the thread so far and the new
+  message, and posts the harness's stdout as the agent's reply in the thread. The
+  session is stored in the bus (`dispatch_sessions`), so a later tag in the same thread
+  resumes it (`pi -p --session FILE`, `claude -p --resume ID`, `codex exec resume ID`)
+  with only the messages it has not seen.
+- Jobs for one agent in one thread run in order; different threads run in parallel up
+  to `concurrency`. A tag that arrives while that agent's turn runs waits and then
+  resumes the same session: none of the three headless modes accepts a steer.
+- A claimed job holds a lease (5 min, renewed while it runs), so another dispatch
+  process takes it over only after a crash. A failed try (non-zero exit, timeout or
+  empty stdout) is retried after `backoff`, doubled each time; after `tries` the agent
+  replies `<actor> couldn't start: <reason>` with the label `dispatch=failed`.
+- `mission dispatch --once` exits when no job is queued or running and prints the
+  jobs it handled.
+
+```yaml
+# $MISSION_DISPATCH_CONFIG or $XDG_CONFIG_HOME/mission/dispatch.yaml (all optional)
+harness: pi            # default for every agent: pi, claude, codex, or none
+model: ""              # passed as --model
+cwd: ~/dotfiles        # where sessions start (default: dispatch's directory)
+concurrency: 4
+tries: 4               # 1-5
+backoff: 2s
+lease: 5m
+timeout: 10m
+actors:                # profile, glob, or full actor id; the most specific wins
+  captain-*: {harness: pi}
+  trooper-*: {harness: claude, model: sonnet}
+  scout-*: {harness: none}
+```
+
+`MISSION_DISPATCH_HARNESS`, `MISSION_DISPATCH_MODEL` and `MISSION_DISPATCH_CWD`
+override the file for every agent that is not `none`. Model keys come only from the
+environment the harness inherits; never put them in the file. Dispatch drops
+`MISSION_ACTOR` from that environment, so a Pi session it starts does not hold the
+lease or answer through the extension, and sets `MISSION_DISPATCH_ACTOR` and
+`MISSION_DISPATCH_THREAD` instead.
+
+```ini
+# ~/.config/systemd/user/mission-dispatch.service
+[Unit]
+Description=Mission cold wake
+
+[Service]
+EnvironmentFile=%h/.config/mission/dispatch.env
+WorkingDirectory=%h/dotfiles
+ExecStart=%h/.local/bin/mission dispatch
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+```
+
+`dispatch.env` holds the model keys and a `PATH` that finds the harness (mode 600).
+Enable it with `systemctl --user enable --now mission-dispatch`;
+`journalctl --user -u mission-dispatch` shows one line per job.
+
 ## Holotable inbox and follows
 
 Run `mission holotable` (or `mission holo`) to open the chat TUI. Use `--as PROFILE`
@@ -618,6 +691,13 @@ fails. Bars take env overrides, for example `CHAT_WAKE_P95_MS=1` to see a failur
 - `scripts/verify-missions chat --real --actors captain-demo,trooper-demo-1` measures
   clones already running on `$MISSION_BUS` through `scripts/mission-chat-latency`.
   It cannot see a wake. Bars: reply p50 under 20 s and p95 under 60 s.
+- `scripts/verify-missions chat --cold --clones 5 --rounds 10` runs no clone: it starts
+  `mission dispatch` on a temp bus with a fake harness that answers after 200 ms, tags
+  each agent, then all of them in one message. `chat-cold.json` has post-to-👀 and
+  post-to-reply p50/p95/max for single and all-at-once tags, seen by a 25 ms poll. Bars:
+  👀 p95 under 1 s, reply p50/p95 under 1.5/3 s, exact fan-out and the storm probe.
+  `--cold --real --harness pi|claude|codex` uses the installed harness and the model keys
+  in the environment, with the real-mode reply bars.
 - `ui` adds `ui.json`: per scenario its result, duration, PNGs and input-to-frame latency.
   `HOLO_DRIVE_LATENCY=1` makes holo-drive time each input to the first changed capture.
   One `capture-pane` takes about 5 ms, so that is the resolution. Bar: median under 100 ms.
@@ -653,4 +733,4 @@ fails. Bars take env overrides, for example `CHAT_WAKE_P95_MS=1` to see a failur
     `OPENAI_API_KEY` with `REPLY_JUDGE_MODEL` selects any OpenAI-compatible API
     (`OPENAI_BASE_URL`). `REPLY_JUDGE_PROVIDER` picks one when both keys are set. With no key,
     or with `scripts/verify-missions quality --no-judge`, the judge is skipped and the run says why.
-- `all` runs them all and writes `summary.json` and `summary.md`.
+- `all` runs them all, `chat` both warm and cold, and writes `summary.json` and `summary.md`.

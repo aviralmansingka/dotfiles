@@ -76,10 +76,11 @@ func (e *IdempotencyConflict) Error() string {
 }
 
 type Actor struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	FirstSeen time.Time `json:"first_seen"`
-	LastSeen  time.Time `json:"last_seen"`
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	FirstSeen time.Time  `json:"first_seen"`
+	LastSeen  time.Time  `json:"last_seen"`
+	LiveUntil *time.Time `json:"live_until,omitempty"`
 }
 
 type Channel struct {

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/adapters/unfurl"
@@ -21,6 +22,9 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
   mission whoami | actors | actors register
       actors register adds you to the actors list, so others can @mention you
       before your first post.
+  mission presence [--ttl 30s] | presence --off
+      Hold (or drop) a live-session lease for TTL; mission dispatch leaves
+      mentions of a live actor to its running session.
   mission channels [prefix] | channels create PATH [--private]
   mission post CHANNEL|ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--evidence PATH]...
       [--idempotency-key K]
@@ -90,7 +94,7 @@ type busResponse map[string]any
 
 func isBusCommand(verb string) bool {
 	switch verb {
-	case "whoami", "actors", "channels", "post", "reply", "edit", "delete", "react", "typing", "label", "read", "tail", "wait", "inbox", "tags", "attachment", "unfurl", "schedule", "schedules":
+	case "whoami", "actors", "presence", "channels", "post", "reply", "edit", "delete", "react", "typing", "label", "read", "tail", "wait", "inbox", "tags", "attachment", "unfurl", "schedule", "schedules":
 		return true
 	}
 	return false
@@ -279,6 +283,8 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 		return nil
 	case "typing":
 		return cliTyping(ctx, s, a, actor, base, out)
+	case "presence":
+		return cliPresence(ctx, s, a, actor, base, out)
 	case "read":
 		f, err := cliReadFilter(a)
 		if err != nil {
@@ -433,6 +439,35 @@ func cliChange(ctx context.Context, s bus.Store, a platform.Args, actor string) 
 		}
 	}
 	return s.Edit(ctx, actor, id, text, revision)
+}
+
+func cliPresence(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
+	if len(a.Pos) != 1 {
+		return mission.Problem("usage", "presence [--ttl 30s] | presence --off")
+	}
+	ttl := 30 * time.Second
+	if a.Has("off") {
+		ttl = 0
+	} else if _, set := a.Flags["ttl"]; set {
+		var err error
+		if ttl, err = positiveDuration(a, "ttl"); err != nil {
+			return err
+		}
+	}
+	p, ok := s.(interface {
+		SetPresence(context.Context, string, time.Duration) error
+	})
+	if !ok {
+		return mission.Problem("usage", "this bus store has no presence")
+	}
+	if err := p.SetPresence(ctx, actor, ttl); err != nil {
+		return err
+	}
+	out["actor"], out["live"], out["next"] = actor, ttl > 0, base+" actors"
+	if ttl > 0 {
+		out["live_until"] = time.Now().Add(ttl).UTC()
+	}
+	return nil
 }
 
 func cliTyping(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {

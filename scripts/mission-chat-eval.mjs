@@ -2,13 +2,18 @@
 // Chat eval for scripts/verify-missions chat: wake, reply, fan-out, thread correctness, no storm.
 // usage: mission-chat-eval.mjs --out DIR [--clones N] [--rounds R]
 //        mission-chat-eval.mjs --out DIR --real --actors a,b [--rounds R] [--channel CH] [--timeout D]
+//        mission-chat-eval.mjs --out DIR --cold [--clones N] [--rounds R] [--real --harness pi|claude|codex]
+// --cold runs no clone: it starts `mission dispatch` on a temp bus and times each mention to the
+// agent's 👀 and to its reply, polling the channel every 25 ms. Without --real the harness is a
+// fake on PATH that answers after FAKE_DELAY_MS (200); --real uses the installed harness and the
+// model keys in the environment, and writes DIR/chat-cold.json.
 // Default mode loads the Pi missions extension once per clone with a fake Pi (as chat.test.mjs
 // does) against a temp bus, so it measures the real long-poll delivery code. --real only posts
 // to clones already running on $MISSION_BUS and times them with scripts/mission-chat-latency.
 // The storm probe ends each run: one fan-out mention, then the bus must stay silent for
 // CHAT_QUIET_WINDOW_MS within CHAT_QUIET_MS of the post, with one reply per clone.
 // Writes DIR/chat.json; exits 1 when a bar fails. $MISSION_BIN is the CLI.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,18 +27,22 @@ const ext = join(here, "../pi/.pi/agent/extensions");
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const bin = process.env.MISSION_BIN || "mission";
 
-const opts = { clones: "5", rounds: "10", channel: "m/dotfiles/demo", timeout: "120s", actors: "", out: "" };
+const opts = { clones: "5", rounds: "10", channel: "m/dotfiles/demo", timeout: "120s", actors: "", out: "", harness: "pi" };
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const flag = argv[i].replace(/^--/, "");
-  if (flag === "real") opts.real = true;
+  if (flag === "real" || flag === "cold") opts[flag] = true;
   else if (argv[i].startsWith("--") && flag in opts && i + 1 < argv.length) opts[flag] = argv[++i];
   else { console.error("usage: mission-chat-eval.mjs --out DIR [--clones N] [--rounds R] [--real --actors a,b]"); process.exit(2); }
 }
-if (!opts.out || (opts.real && !opts.actors)) { console.error("mission-chat-eval: need --out, and --actors with --real"); process.exit(2); }
+if (!opts.out || (opts.real && !opts.cold && !opts.actors) || !["pi", "claude", "codex"].includes(opts.harness)) { console.error("mission-chat-eval: need --out, and --actors with --real"); process.exit(2); }
 const rounds = Number(opts.rounds);
 const envMs = (name, fallback) => Number(process.env[name] || fallback);
-const bars = opts.real
+const bars = opts.cold
+  ? { ack_p95_ms: envMs("CHAT_COLD_ACK_P95_MS", 1000),
+      reply_p50_ms: envMs("CHAT_REPLY_P50_MS", opts.real ? 20000 : 1500), reply_p95_ms: envMs("CHAT_REPLY_P95_MS", opts.real ? 60000 : 3000),
+      quiet_ms: envMs("CHAT_QUIET_MS", opts.real ? 120000 : 5000), quiet_window_ms: envMs("CHAT_QUIET_WINDOW_MS", opts.real ? 30000 : 2000) }
+  : opts.real
   ? { reply_p50_ms: envMs("CHAT_REPLY_P50_MS", 20000), reply_p95_ms: envMs("CHAT_REPLY_P95_MS", 60000),
       quiet_ms: envMs("CHAT_QUIET_MS", 120000), quiet_window_ms: envMs("CHAT_QUIET_WINDOW_MS", 30000) }
   : { wake_p95_ms: envMs("CHAT_WAKE_P95_MS", 2000), quiet_ms: envMs("CHAT_QUIET_MS", 5000), quiet_window_ms: envMs("CHAT_QUIET_WINDOW_MS", 2000) };
@@ -191,14 +200,90 @@ async function real(report) {
   report.notes = ["Real mode cannot see a clone's wake; wake_ms is empty and reply_ms is mention to reply."];
 }
 
-const report = { mode: opts.real ? "real" : "scripted", channel: opts.channel, bars, failures: [], started: new Date().toISOString() };
+async function cold(report) {
+  const n = Number(opts.clones), root = mkdtempSync(join(tmpdir(), "mission-chat-cold-")), fake = join(root, "bin");
+  const env = busEnv({ MISSION_BUS: join(root, "bus.db"), MISSION_VAULT: join(root, "vault"), MISSION_DISPATCH_HARNESS: opts.harness,
+    ...(opts.real ? {} : { PATH: fake + ":" + process.env.PATH, FAKE_DELAY_MS: process.env.FAKE_DELAY_MS || "200" }) });
+  mkdirSync(fake, { recursive: true });
+  writeFileSync(join(fake, opts.harness), `#!/bin/sh\nsleep "$(awk "BEGIN{print $FAKE_DELAY_MS/1000}")"\necho "pong from $MISSION_DISPATCH_ACTOR"\n`, { mode: 0o755 });
+  writeFileSync(join(root, "dispatch.yaml"), `concurrency: ${Math.max(4, n)}\ntimeout: ${opts.timeout}\n`);
+  const agents = Array.from({ length: n }, (_, i) => `trooper-cold-${i + 1}`);
+  for (const a of agents) await cli(env, ["actors", "register", "--as", a]);
+  await cli(env, ["post", opts.channel, "cold eval start", "--as", ""]);
+  const log = [];
+  const dispatch = spawn(bin, ["dispatch", "--config", join(root, "dispatch.yaml")], { env, stdio: ["ignore", "ignore", "pipe"] });
+  dispatch.stderr.on("data", d => log.push(String(d)));
+  const ack = [], reply = [], fanAck = [], fanReply = [], threads = [];
+  const user = process.env.USER, deadline = ms => performance.now() + ms, limit = opts.real ? 600_000 : 20_000;
+  const watch = async (posts) => {
+    const seen = new Map(), after = Math.min(...posts.map(p => p.id)) - 1, end = deadline(limit);
+    const want = posts.flatMap(p => p.agents.map(a => `${p.id} ${user}/${a}`));
+    while (performance.now() < end) {
+      const now = performance.now();
+      for (const m of (await cli(env, ["read", opts.channel, "--after", String(after), "--as", ""])).messages) {
+        for (const a of m.reactions?.eyes || []) if (!seen.has(`ack ${m.id} ${a}`)) seen.set(`ack ${m.id} ${a}`, now);
+        if (m.reply_to && !seen.has(`reply ${m.reply_to} ${m.author}`)) seen.set(`reply ${m.reply_to} ${m.author}`, now);
+      }
+      if (want.every(k => seen.has("reply " + k))) break;
+      await sleep(25);
+    }
+    return seen;
+  };
+  const round = async (posts, ackOut, replyOut) => {
+    const seen = await watch(posts);
+    for (const p of posts) for (const a of p.agents) {
+      const key = `${p.id} ${user}/${a}`;
+      if (seen.has("ack " + key)) ackOut.push(seen.get("ack " + key) - p.at);
+      if (seen.has("reply " + key)) replyOut.push(seen.get("reply " + key) - p.at);
+    }
+    threads.push(...posts);
+  };
+  const human = async (text, agentsTagged) => {
+    const at = performance.now(), m = (await cli(env, ["post", opts.channel, text, "--as", ""])).message;
+    return { id: m.id, at, agents: agentsTagged };
+  };
+  try {
+    await sleep(300);
+    for (let r = 0; r < rounds; r++) {
+      await round(await Promise.all(agents.map(a => human(`@${a} cold round ${r}`, [a]))), ack, reply);
+      await round([await human(agents.map(a => "@" + a).join(" ") + ` cold round ${r} roll call`, agents)], fanAck, fanReply);
+    }
+    report.storm = await quiet(env, agents, "storm probe. Reply here.");
+    let correct = 0, fanExact = 0, fanouts = 0;
+    for (const p of threads) {
+      const got = (await cli(env, ["read", String(p.id), "--as", ""])).messages.filter(m => m.id !== p.id);
+      const ok = JSON.stringify(got.map(m => m.author).sort()) === JSON.stringify(p.agents.map(a => `${user}/${a}`).sort()) &&
+        got.every(m => m.re === p.id && m.reply_to === p.id && !m.labels?.dispatch);
+      if (p.agents.length > 1) { fanouts++; if (ok) fanExact++; }
+      if (ok) correct++;
+      else report.failures.push({ post_id: p.id, expected: p.agents, got: got.map(m => ({ id: m.id, author: m.author, text: m.text })) });
+    }
+    report.metrics = { ack_ms: stats(ack), reply_ms: stats(reply), fanout_ack_ms: stats(fanAck), fanout_reply_ms: stats(fanReply), wake_ms: stats([...ack, ...fanAck]) };
+    report.counts = { clones: n, rounds, harness: opts.harness, mentions: threads.length, expected_replies: threads.reduce((s, p) => s + p.agents.length, 0),
+      replies: reply.length + fanReply.length, fanouts, fanouts_exact: fanExact, threads_correct: correct };
+    report.notes = ["No clone runs; mission dispatch starts a headless session per agent and thread. ack is post to 👀 and reply is post to reply, both seen by a 25 ms channel poll.",
+      opts.real ? `Real ${opts.harness} harness; keys from the environment.` : `Fake ${opts.harness} on PATH answering after ${env.FAKE_DELAY_MS} ms.`];
+  } finally {
+    dispatch.kill("SIGTERM");
+    await new Promise(resolve => dispatch.once("exit", resolve));
+    writeFileSync(join(opts.out, "dispatch.log"), log.join(""));
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+mkdirSync(opts.out, { recursive: true });
+const report = { mode: opts.cold ? (opts.real ? "cold-real" : "cold") : opts.real ? "real" : "scripted", channel: opts.channel, bars, failures: [], started: new Date().toISOString() };
 const t0 = performance.now();
-await (opts.real ? real : scripted)(report);
+await (opts.cold ? cold : opts.real ? real : scripted)(report);
 report.duration_s = round1((performance.now() - t0) / 1000);
 for (const m of Object.values(report.metrics)) for (const k of ["p50", "p95", "max"]) if (m[k] != null) m[k] = round1(m[k]);
 const { metrics: m, counts: c } = report;
 report.checks = {
-  ...(opts.real
+  ...(opts.cold
+    ? { ack_p95: m.ack_ms.p95 != null && Math.max(m.ack_ms.p95, m.fanout_ack_ms.p95) < bars.ack_p95_ms,
+        reply_p50: m.reply_ms.p50 != null && m.reply_ms.p50 < bars.reply_p50_ms,
+        reply_p95: m.reply_ms.p95 != null && Math.max(m.reply_ms.p95, m.fanout_reply_ms.p95) < bars.reply_p95_ms }
+    : opts.real
     ? { reply_p50: m.reply_ms.p50 != null && m.reply_ms.p50 < bars.reply_p50_ms, reply_p95: m.reply_ms.p95 != null && m.reply_ms.p95 < bars.reply_p95_ms }
     : { wake_p95: m.wake_ms.p95 != null && m.wake_ms.p95 < bars.wake_p95_ms }),
   fanout_exact: c.fanouts > 0 && c.fanouts_exact === c.fanouts,
@@ -206,10 +291,10 @@ report.checks = {
   no_storm: report.storm.silent && report.storm.quiet_ms < bars.quiet_ms && report.storm.replies <= report.storm.expected_replies,
 };
 report.pass = Object.values(report.checks).every(Boolean);
-mkdirSync(opts.out, { recursive: true });
-writeFileSync(join(opts.out, "chat.json"), JSON.stringify(report, null, 2) + "\n");
+writeFileSync(join(opts.out, opts.cold ? "chat-cold.json" : "chat.json"), JSON.stringify(report, null, 2) + "\n");
 const fmt = s => s.n ? `p50 ${s.p50} p95 ${s.p95} max ${s.max} ms (n=${s.n})` : "n/a";
-console.log(`chat (${report.mode}): wake ${fmt(m.wake_ms)}; reply ${fmt(m.reply_ms)}`);
+if (opts.cold) console.log(`chat (${report.mode}): 👀 ${fmt(m.ack_ms)}; reply ${fmt(m.reply_ms)}; all-at-once 👀 ${fmt(m.fanout_ack_ms)}; reply ${fmt(m.fanout_reply_ms)}`);
+else console.log(`chat (${report.mode}): wake ${fmt(m.wake_ms)}; reply ${fmt(m.reply_ms)}`);
 console.log(`chat: storm probe quiet after ${report.storm.quiet_ms} ms with ${report.storm.replies}/${report.storm.expected_replies} replies`);
 console.log(`chat: fan-out ${c.fanouts_exact}/${c.fanouts} exact; threads ${c.threads_correct}/${c.mentions} correct; ${report.pass ? "PASS" : "FAIL " + Object.keys(report.checks).filter(k => !report.checks[k]).join(", ")}`);
 process.exit(report.pass ? 0 : 1);
