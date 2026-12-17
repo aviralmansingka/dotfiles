@@ -81,7 +81,7 @@ func TestRoleBadge(t *testing.T) {
 // acting actor's badge and name.
 func TestBadgesInAvatarsStackAndSidebar(t *testing.T) {
 	t.Parallel()
-	m := seeded(t, 160, 45)
+	m := seeded(t, 160, 45, WithGraphics(env("TERM", "xterm-rex"), nil))
 	selectSide(t, m, "# bus-store")
 	main := mainColumn(m)
 	for _, want := range []string{" CAP  captain-bus-store  ", " J01  judge-bus-store-1  ", " T01  trooper-bus-store-1  ", "CAP   J01   T01  4 replies"} {
@@ -235,7 +235,7 @@ func bgCode(seq string) string { return strings.TrimSuffix(strings.TrimPrefix(se
 // tag. Both are the text plus two end cells drawn in the fill colour as
 // ink, with no background of their own.
 func TestPillAndTagShapes(t *testing.T) {
-	m := seeded(t, 120, 40)
+	m := seeded(t, 120, 40, WithGraphics(env("TERM_PROGRAM", "ghostty"), nil))
 	for _, c := range []struct {
 		name, s, want string
 	}{

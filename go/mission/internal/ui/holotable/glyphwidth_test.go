@@ -20,12 +20,19 @@ func sidebarBorderColumn(row string) int {
 	return -1
 }
 
-func TestPillCapsAreNotPrivateUseGlyphs(t *testing.T) {
-	for _, g := range []string{pillCapLeft, pillCapRight, tagEndLeft, tagEndRight} {
-		for _, r := range g {
-			if unicode.Is(unicode.Co, r) {
-				t.Errorf("%q (U+%04X) is a private-use codepoint: its width is up to the font and the terminal", g, r)
-			}
+func TestPillCapsByTerminal(t *testing.T) {
+	for _, c := range []struct {
+		term, prog, tmux, want string
+	}{
+		{"xterm-rex", "", "", "\ue0b65\ue0b4"},
+		{"xterm-ghostty", "", "", "\ue0b65\ue0b4"},
+		{"xterm-256color", "", "", "▐5▌"},
+		{"tmux-256color", "rex", "1", "▐5▌"},
+	} {
+		m := &Model{pal: newPalette(true)}
+		WithGraphics(env("TERM", c.term, "TERM_PROGRAM", c.prog, "TMUX", c.tmux), nil)(m)
+		if got := ansi.Strip(m.roundPill("5")); got != c.want || ansi.StringWidth(got) != 3 || uniseg.StringWidth(got) != 3 {
+			t.Errorf("%s: got %q, want %q in three cells", c.term, got, c.want)
 		}
 	}
 }
@@ -52,7 +59,7 @@ func TestSidebarBorderColumnIsTheSameOnEveryRow(t *testing.T) {
 			if got := sidebarBorderColumn(row); got != want {
 				t.Errorf("%dx%d row %d: sidebar border at column %d, row 0 has it at %d: %q", size[0], size[1], i, got, want, row)
 			}
-			if c := strings.Index(row, pillCapLeft); c >= 0 && ansi.StringWidth(row[:c]) < want {
+			if c := strings.Index(row, tagEndLeft); c >= 0 && ansi.StringWidth(row[:c]) < want {
 				pills++
 			}
 		}
