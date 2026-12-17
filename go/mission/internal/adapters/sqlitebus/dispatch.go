@@ -9,24 +9,6 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-type DispatchJob struct {
-	ID      int64  `json:"id"`
-	Actor   string `json:"actor"`
-	Thread  int64  `json:"thread"`
-	Message int64  `json:"message"`
-	State   string `json:"state"`
-	Tries   int    `json:"tries"`
-	Error   string `json:"error,omitempty"`
-}
-
-type DispatchSession struct {
-	Actor       string `json:"actor"`
-	Thread      int64  `json:"thread"`
-	Harness     string `json:"harness"`
-	Session     string `json:"session"`
-	LastMessage int64  `json:"last_message"`
-}
-
 func (s *Store) SetPresence(ctx context.Context, actor string, ttl time.Duration) error {
 	if err := bus.ValidActor(actor); err != nil {
 		return err
@@ -69,11 +51,11 @@ ORDER BY m.id
 ON CONFLICT(actor, message) DO NOTHING`, now, now, floor, now))
 }
 
-func (s *Store) ClaimDispatch(ctx context.Context, limit int, lease time.Duration) ([]DispatchJob, error) {
+func (s *Store) ClaimDispatch(ctx context.Context, limit int, lease time.Duration) ([]bus.DispatchJob, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
-	var jobs []DispatchJob
+	var jobs []bus.DispatchJob
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		now := s.stamp()
 		rows, err := tx.QueryContext(ctx, `SELECT id, actor, thread, message, tries FROM dispatch_jobs j
@@ -84,7 +66,7 @@ ORDER BY id LIMIT ?`, now, now, limit)
 			return err
 		}
 		for rows.Next() {
-			var j DispatchJob
+			var j bus.DispatchJob
 			if err := rows.Scan(&j.ID, &j.Actor, &j.Thread, &j.Message, &j.Tries); err != nil {
 				rows.Close()
 				return err
@@ -123,15 +105,15 @@ func (s *Store) RetryDispatch(ctx context.Context, id int64, at time.Time, reaso
 	return err
 }
 
-func (s *Store) DispatchJobs(ctx context.Context) ([]DispatchJob, error) {
+func (s *Store) DispatchJobs(ctx context.Context) ([]bus.DispatchJob, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, actor, thread, message, state, tries, error FROM dispatch_jobs ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []DispatchJob
+	var out []bus.DispatchJob
 	for rows.Next() {
-		var j DispatchJob
+		var j bus.DispatchJob
 		if err := rows.Scan(&j.ID, &j.Actor, &j.Thread, &j.Message, &j.State, &j.Tries, &j.Error); err != nil {
 			return nil, err
 		}
@@ -146,19 +128,26 @@ func (s *Store) DispatchOpen(ctx context.Context) (int, error) {
 	return n, err
 }
 
-func (s *Store) DispatchSession(ctx context.Context, actor string, thread int64) (DispatchSession, error) {
-	d := DispatchSession{Actor: actor, Thread: thread}
-	err := s.db.QueryRowContext(ctx, `SELECT harness, session, last_message FROM dispatch_sessions WHERE actor = ? AND thread = ?`, actor, thread).
-		Scan(&d.Harness, &d.Session, &d.LastMessage)
+func (s *Store) DispatchQueued(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM dispatch_jobs WHERE state = 'queued'`).Scan(&n)
+	return n, err
+}
+
+func (s *Store) DispatchSession(ctx context.Context, actor string, thread int64) (bus.DispatchSession, error) {
+	d := bus.DispatchSession{Actor: actor, Thread: thread}
+	err := s.db.QueryRowContext(ctx, `SELECT harness, session, last_message, state FROM dispatch_sessions WHERE actor = ? AND thread = ?`, actor, thread).
+		Scan(&d.Harness, &d.Session, &d.LastMessage, &d.State)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, nil
 	}
 	return d, err
 }
 
-func (s *Store) SetDispatchSession(ctx context.Context, d DispatchSession) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO dispatch_sessions(actor, thread, harness, session, last_message, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT(actor, thread) DO UPDATE SET harness = excluded.harness, session = excluded.session, last_message = excluded.last_message, updated_at = excluded.updated_at`,
-		d.Actor, d.Thread, d.Harness, d.Session, d.LastMessage, s.stamp())
+func (s *Store) SetDispatchSession(ctx context.Context, d bus.DispatchSession) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO dispatch_sessions(actor, thread, harness, session, last_message, state, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(actor, thread) DO UPDATE SET harness = excluded.harness, session = excluded.session, last_message = excluded.last_message,
+	state = excluded.state, updated_at = excluded.updated_at`,
+		d.Actor, d.Thread, d.Harness, d.Session, d.LastMessage, d.State, s.stamp())
 	return err
 }

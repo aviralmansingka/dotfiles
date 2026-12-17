@@ -2,15 +2,13 @@ package sqlitebus
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
+	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -84,15 +82,9 @@ func (s *Store) HiddenUnfurls(ctx context.Context, ids []int64) (map[int64]bool,
 	return out, rows.Err()
 }
 
-func (s *Store) SaveBlob(_ context.Context, data []byte) (string, error) {
-	sum := sha256.Sum256(data)
-	sha := hex.EncodeToString(sum[:])
-	return sha, s.writeBlob(sha, data)
+func (s *Store) SaveBlob(ctx context.Context, data []byte) (string, error) {
+	sha := blobstore.Sum(data)
+	return sha, s.blobs.Put(ctx, sha, data)
 }
 
-func (s *Store) BlobPath(sha string) string {
-	if len(sha) != 64 || strings.Trim(sha, "0123456789abcdef") != "" {
-		return ""
-	}
-	return filepath.Join(s.files, sha)
-}
+func (s *Store) BlobPath(sha string) string { return s.blobs.File(sha) }

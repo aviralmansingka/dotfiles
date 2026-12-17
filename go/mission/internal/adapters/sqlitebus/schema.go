@@ -254,6 +254,9 @@ CREATE TABLE dispatch_sessions (
 	PRIMARY KEY (actor, thread)
 ) WITHOUT ROWID;
 `,
+	`
+ALTER TABLE dispatch_sessions ADD COLUMN state TEXT NOT NULL DEFAULT '';
+`,
 }
 
 const schemaVersionTable = `

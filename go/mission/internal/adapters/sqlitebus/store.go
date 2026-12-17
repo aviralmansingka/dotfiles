@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 	_ "modernc.org/sqlite"
@@ -40,7 +41,7 @@ func DefaultPath() (string, error) {
 
 type Store struct {
 	db    *sql.DB
-	files string
+	blobs blobstore.Dir
 	now   func() time.Time
 }
 
@@ -75,7 +76,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db: db, files: abs + ".files", now: func() time.Time { return platform.Now().UTC() }}
+	s := &Store{db: db, blobs: blobstore.Dir(abs + ".files"), now: func() time.Time { return platform.Now().UTC() }}
 	if err := s.migrate(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -254,7 +255,7 @@ func (s *Store) post(ctx context.Context, tx *sql.Tx, in bus.PostInput) (bus.Pos
 		}
 
 		for i, f := range files {
-			if err := s.writeBlob(f.SHA256, in.Attachments[i].Data); err != nil {
+			if err := s.blobs.Put(ctx, f.SHA256, in.Attachments[i].Data); err != nil {
 				return err
 			}
 		}
@@ -713,35 +714,6 @@ WHERE message IN `+in+` ORDER BY message, position`, ids...)
 	return out, ar.Err()
 }
 
-// writeBlob stores data at its content address once. A rename makes the file
-// appear whole, so an existing blob is complete and is kept.
-func (s *Store) writeBlob(sum string, data []byte) error {
-	dst := filepath.Join(s.files, sum)
-	if _, err := os.Stat(dst); err == nil {
-		return nil
-	}
-	if err := os.MkdirAll(s.files, 0o700); err != nil {
-		return fmt.Errorf("attachment dir: %w", err)
-	}
-	tmp, err := os.CreateTemp(s.files, ".tmp-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), dst)
-}
-
 // Attachment finds an attachment by its id or SHA-256 and returns the path of its bytes.
 func (s *Store) Attachment(ctx context.Context, ref string) (bus.Attachment, string, error) {
 	query := `SELECT id, name, content_type, size, sha256 FROM attachments WHERE `
@@ -762,8 +734,8 @@ func (s *Store) Attachment(ctx context.Context, ref string) (bus.Attachment, str
 	if err != nil {
 		return a, "", err
 	}
-	path := filepath.Join(s.files, a.SHA256)
-	if _, err := os.Stat(path); err != nil {
+	path, err := s.blobs.Path(ctx, a.SHA256)
+	if err != nil {
 		return a, "", fmt.Errorf("%w: attachment %s bytes: %v", bus.ErrNotFound, ref, err)
 	}
 	return a, path, nil
