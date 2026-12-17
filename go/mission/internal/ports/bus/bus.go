@@ -186,6 +186,8 @@ type InboxEntry struct {
 	Message Message    `json:"message"`
 	Reason  string     `json:"reason"`
 	ReadAt  *time.Time `json:"read_at,omitempty"`
+	Snoozed *time.Time `json:"snoozed_until,omitempty"`
+	DoneAt  *time.Time `json:"done_at,omitempty"`
 }
 
 type InboxQuery struct {
@@ -195,6 +197,8 @@ type InboxQuery struct {
 	Reason     string
 	After      int64
 	Limit      int
+	Snoozed    bool
+	Done       bool
 }
 
 type FollowTarget struct {
@@ -235,6 +239,8 @@ type Store interface {
 	MarkRead(ctx context.Context, actor string, ids []int64) (int, error)
 	MarkReadThrough(ctx context.Context, actor string, through int64) (int, error)
 	MarkUnread(ctx context.Context, actor string, ids []int64) (int, error)
+	Snooze(ctx context.Context, actor string, ids []int64, until time.Time) (int, error)
+	Done(ctx context.Context, actor string, ids []int64, done bool) (int, error)
 	SetReadPosition(ctx context.Context, actor, channel string, lastReadID int64) error
 	ReadPositions(ctx context.Context, actor string) ([]ReadPosition, error)
 	Head(ctx context.Context) (int64, error)

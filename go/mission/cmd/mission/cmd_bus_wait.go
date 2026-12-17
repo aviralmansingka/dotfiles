@@ -239,6 +239,8 @@ func runInbox(ctx context.Context, s bus.Store, a platform.Args, actor, base str
 		}
 		out["target"], out["next"] = t, base+" inbox follows"
 		return nil
+	case "snooze", "done":
+		return inboxTriage(ctx, s, a, actor, base, out)
 	case "follows":
 		if len(a.Pos) != 2 {
 			return mission.Problem("usage", "inbox follows takes no arguments")
@@ -250,9 +252,13 @@ func runInbox(ctx context.Context, s bus.Store, a platform.Args, actor, base str
 		return err
 	case "":
 	default:
-		return mission.Problem("usage", "unknown inbox command %q; use mark, follow, unfollow, or follows", a.At(1))
+		return mission.Problem("usage", "unknown inbox command %q; use mark, snooze, done, follow, unfollow, or follows", a.At(1))
 	}
-	q := bus.InboxQuery{Actor: actor, UnreadOnly: a.Has("unread") || a.At(0) == "tags", Tags: a.At(0) == "tags", Reason: a.Get("reason")}
+	q := bus.InboxQuery{Actor: actor, UnreadOnly: a.Has("unread") || a.At(0) == "tags", Tags: a.At(0) == "tags", Reason: a.Get("reason"),
+		Snoozed: a.Has("snoozed"), Done: a.Has("done")}
+	if q.Snoozed && q.Done {
+		return mission.Problem("usage", "use --snoozed or --done, not both")
+	}
 	if _, has := a.Flags["reason"]; has {
 		if err := bus.ValidReason(q.Reason); err != nil {
 			return err
@@ -283,6 +289,11 @@ func runInbox(ctx context.Context, s bus.Store, a platform.Args, actor, base str
 		n := base + " " + a.At(0)
 		if q.UnreadOnly && !q.Tags {
 			n += " --unread"
+		}
+		for _, flag := range []string{"snoozed", "done"} {
+			if a.Has(flag) {
+				n += " --" + flag
+			}
 		}
 		for _, flag := range []string{"reason", "wait", "limit"} {
 			if _, has := a.Flags[flag]; has {
@@ -329,6 +340,53 @@ func followTarget(arg string) (bus.FollowTarget, error) {
 		return bus.FollowTarget{Thread: id}, err
 	}
 	return bus.FollowTarget{Channel: arg}, bus.ValidChannel(arg)
+}
+
+func inboxTriage(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
+	usage := "inbox snooze ID... (--until T | --for D | --off) | inbox done ID... [--undo]"
+	if len(a.Pos) < 3 {
+		return mission.Problem("usage", "%s", usage)
+	}
+	var ids []int64
+	for _, arg := range a.Pos[2:] {
+		id, err := positiveID(arg, "message id")
+		if err != nil {
+			return err
+		}
+		ids = append(ids, id)
+	}
+	var n int
+	var err error
+	if a.At(1) == "done" {
+		n, err = s.Done(ctx, actor, ids, !a.Has("undo"))
+	} else {
+		var until time.Time
+		_, hasUntil := a.Flags["until"]
+		_, hasFor := a.Flags["for"]
+		switch {
+		case btoi(hasUntil)+btoi(hasFor)+btoi(a.Has("off")) != 1:
+			return mission.Problem("usage", "%s", usage)
+		case hasUntil:
+			until, err = scheduleTime(a, "until", platform.Now())
+		case hasFor:
+			var d time.Duration
+			d, err = positiveDuration(a, "for")
+			until = platform.Now().Add(d)
+		}
+		if err != nil {
+			return err
+		}
+		if n, err = s.Snooze(ctx, actor, ids, until); err == nil && !until.IsZero() {
+			out["until"] = until.UTC()
+		}
+	}
+	if err == nil {
+		out["changed"], out["next"] = n, base+" inbox --snoozed"
+		if a.At(1) == "done" {
+			out["next"] = base + " inbox --done"
+		}
+	}
+	return err
 }
 
 func inboxMark(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {

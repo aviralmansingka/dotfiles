@@ -222,7 +222,11 @@ mission tail [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
 mission wait [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
     [--text S] [--after ID] [--timeout 30m]
 mission inbox [--unread] [--reason mention|thread|channel] [--wait D] [--after ID] [--limit N]
+    [--snoozed | --done]
 mission inbox mark ID [--unread] | inbox mark --through ID
+mission inbox snooze ID... (--until T | --for D | --off)   # back unread when due
+mission inbox done ID... [--undo]          # read and out of the inbox; --undo restores
+mission tags [--reason mention|thread] [--after ID] [--limit N] [--wait D]
 mission inbox follow CHANNEL|ID | inbox unfollow CHANNEL|ID | inbox follows
 mission schedule CHANNEL|ID TEXT (--in D | --at T | --every D) [--until T | --for D | --times N] [--label k=v]...
 mission schedule cancel sN
@@ -244,6 +248,12 @@ holds the lease, the cold-wake dispatcher answers instead (see Cold wake). Anoth
 agent's reply, or its post in a followed channel, wakes an agent only when it
 @mentions that agent.
 `scripts/mission-chat-latency ACTOR` posts a mention and times the clone's reply.
+
+Triage keeps the inbox short. `inbox snooze` hides entries until a time and
+returns them unread when due; `inbox done` marks them read and drops them.
+`--snoozed` and `--done` list what you put away. A person's inbox holds only
+decision, failure and checkpoint; their mentions and thread replies are in
+`tags`, so `tags --reason mention` is the mentions-only view.
 
 `--attach PATH` adds a file to a post: up to 10 per message, 25 MiB each. `--file` is
 different: it supplies the message text. Messages list their attachments as `id`,

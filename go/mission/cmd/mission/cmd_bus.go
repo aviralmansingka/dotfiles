@@ -56,11 +56,19 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
       [--text S] [--after ID] [--timeout 30m]
       Block until a matching message exists after the cursor (default: now) and
       print it; data.next waits for the one after it. Exits 1 on timeout.
-  mission tags [--after ID] [--limit N] [--wait D]
-      Read unread posts in followed threads, including tagged roots.
+  mission tags [--reason mention|thread] [--after ID] [--limit N] [--wait D]
+      Read unread posts in followed threads, including tagged roots;
+      --reason mention keeps only your mentions.
   mission inbox [--unread] [--reason mention|thread|channel|decision|failure|checkpoint] [--wait D]
-      [--after ID] [--limit N]    --wait blocks up to D while the result is empty
+      [--after ID] [--limit N] [--snoozed | --done]
+      --wait blocks up to D while the result is empty; --snoozed and --done
+      list the entries you put away instead.
   mission inbox mark ID [--unread] | inbox mark --through ID
+  mission inbox snooze ID... (--until T | --for D | --off)
+      Hide entries until T (17:00, tomorrow 9:00, RFC 3339) or for D; each
+      comes back unread when due. --off brings them back now.
+  mission inbox done ID... [--undo]
+      Mark entries done: read and removed from the inbox; --undo restores them.
   mission inbox follow|unfollow CHANNEL|ID | inbox follows
   mission schedule CHANNEL|ID TEXT (--in D | --at T | --every D)
       [--until T | --for D | --times N] [--label k=v]...
@@ -180,9 +188,11 @@ var busSubOptions = map[string][]string{
 	"channels":        {},
 	"actors register": {},
 	"channels create": {"private"},
-	"inbox":           {"unread", "reason", "wait", "after", "limit"},
-	"tags":            {"unread", "wait", "after", "limit"},
+	"inbox":           {"unread", "reason", "wait", "after", "limit", "snoozed", "done"},
+	"tags":            {"unread", "reason", "wait", "after", "limit"},
 	"inbox mark":      {"through", "unread"},
+	"inbox snooze":    {"until", "for", "off"},
+	"inbox done":      {"undo"},
 	"inbox follow":    {},
 	"inbox unfollow":  {},
 	"inbox follows":   {},
@@ -195,7 +205,7 @@ var busSubOptions = map[string][]string{
 func busSubcommand(verb, sub string) string {
 	switch {
 	case verb == "channels" && sub == "create", verb == "attachment" && sub == "get", verb == "actors" && sub == "register",
-		verb == "inbox" && (sub == "mark" || sub == "follow" || sub == "unfollow" || sub == "follows"),
+		verb == "inbox" && (sub == "mark" || sub == "snooze" || sub == "done" || sub == "follow" || sub == "unfollow" || sub == "follows"),
 		verb == "schedule" && sub == "cancel", verb == "schedules" && sub == "run":
 		return verb + " " + sub
 	}

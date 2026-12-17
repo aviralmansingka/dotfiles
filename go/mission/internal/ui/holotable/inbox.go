@@ -34,6 +34,7 @@ func fetchInbox(ctx context.Context, s bus.Store, actor string, v view, reason s
 	q := bus.InboxQuery{Actor: actor, UnreadOnly: v.kind == entryThreads, Tags: v.kind == entryThreads}
 	if v.kind == entryInbox {
 		q.Reason = reason
+		q.Tags = reason == bus.ReasonMention && !bus.IsAgent(actor)
 	}
 	entries, err := chatInbox(ctx, s, q)
 	out.err = err
@@ -216,5 +217,9 @@ func (m *Model) inboxFilterLabel() string {
 	if reason == "" {
 		reason = "all reasons"
 	}
-	return fmt.Sprintf("%s · %s (U / 1–7)", scope, reason)
+	label := fmt.Sprintf("%s · %s (U / 1–7)", scope, reason)
+	if m.snoozed > 0 {
+		label += fmt.Sprintf(" · %d snoozed", m.snoozed)
+	}
+	return label
 }

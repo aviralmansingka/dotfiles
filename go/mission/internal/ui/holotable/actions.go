@@ -66,10 +66,12 @@ func (m *Model) openActions() {
 		items = append(items, sheetItem{"Edit", m.startEdit}, sheetItem{"Delete", func() tea.Cmd { m.startDelete(); return nil }})
 	}
 	mark := sheetItem{label: "Mark read"}
+	items = append(items, mark)
 	if inMain && m.view.kind == entryInbox {
-		mark.act = func() tea.Cmd { return m.markInbox(actMarkRead) }
+		items[len(items)-1].act = func() tea.Cmd { return m.markInbox(actMarkRead) }
+		items = append(items, m.triageItems()...)
 	}
-	m.actions = &actionSheet{title: fmt.Sprintf("Message %d", msg.ID), items: append(items, mark)}
+	m.actions = &actionSheet{title: fmt.Sprintf("Message %d", msg.ID), items: items}
 }
 
 var reactNames = []string{"thumbs_up", "heart", "eyes", "white_check_mark", "tada", "smile"}

@@ -927,12 +927,22 @@ func (s *Store) Inbox(ctx context.Context, q bus.InboxQuery) ([]bus.InboxEntry, 
 	if err := bus.ValidActor(q.Actor); err != nil {
 		return nil, err
 	}
-	query := `SELECT message, reason, read_at FROM inbox WHERE actor = ?`
+	query := `SELECT message, reason, read_at, snoozed_until, done_at FROM inbox WHERE actor = ?`
 	args := []any{q.Actor}
+	switch {
+	case q.Done:
+		query += ` AND done_at IS NOT NULL`
+	case q.Snoozed:
+		query += ` AND done_at IS NULL AND snoozed_until > ?`
+		args = append(args, s.stamp())
+	default:
+		query += ` AND done_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= ?)`
+		args = append(args, s.stamp())
+	}
 	if q.Tags {
 		query += ` AND EXISTS (SELECT 1 FROM follows f JOIN messages m ON m.id = inbox.message
 WHERE f.actor = inbox.actor AND f.thread = COALESCE(m.re, m.id))`
-	} else if !bus.IsAgent(q.Actor) && q.Reason != bus.ReasonThread {
+	} else if !bus.IsAgent(q.Actor) && q.Reason != bus.ReasonThread && !q.Snoozed && !q.Done {
 		query += ` AND reason IN ('decision', 'failure', 'checkpoint')`
 	}
 	if q.UnreadOnly {
@@ -963,17 +973,14 @@ WHERE f.actor = inbox.actor AND f.thread = COALESCE(m.re, m.id))`
 	for rows.Next() {
 		var e bus.InboxEntry
 		var id int64
-		var readAt sql.NullString
-		if err := rows.Scan(&id, &e.Reason, &readAt); err != nil {
+		var readAt, snoozed, done sql.NullString
+		if err := rows.Scan(&id, &e.Reason, &readAt, &snoozed, &done); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		e.Actor = q.Actor
 		e.Message.ID = id
-		if readAt.Valid {
-			t := parseTime(readAt.String)
-			e.ReadAt = &t
-		}
+		e.ReadAt, e.Snoozed, e.DoneAt = optionalTime(readAt), optionalTime(snoozed), optionalTime(done)
 		entries = append(entries, e)
 		ids = append(ids, id)
 	}
@@ -1097,12 +1104,31 @@ func (s *Store) MarkUnread(ctx context.Context, actor string, ids []int64) (int,
 	return s.markEntries(ctx, actor, ids, nil, "read_at IS NOT NULL")
 }
 
+func (s *Store) Snooze(ctx context.Context, actor string, ids []int64, until time.Time) (int, error) {
+	if until.IsZero() {
+		return s.updateEntries(ctx, actor, ids, `snoozed_until = NULL`, nil, "snoozed_until IS NOT NULL")
+	}
+	return s.updateEntries(ctx, actor, ids, `snoozed_until = ?, read_at = NULL, done_at = NULL`, []any{stamp(until)}, "true")
+}
+
+func (s *Store) Done(ctx context.Context, actor string, ids []int64, done bool) (int, error) {
+	if !done {
+		return s.updateEntries(ctx, actor, ids, `done_at = NULL`, nil, "done_at IS NOT NULL")
+	}
+	at := s.stamp()
+	return s.updateEntries(ctx, actor, ids, `done_at = ?, read_at = COALESCE(read_at, ?), snoozed_until = NULL`, []any{at, at}, "done_at IS NULL")
+}
+
 func (s *Store) markEntries(ctx context.Context, actor string, ids []int64, readAt any, condition string) (int, error) {
+	return s.updateEntries(ctx, actor, ids, `read_at = ?`, []any{readAt}, condition)
+}
+
+func (s *Store) updateEntries(ctx context.Context, actor string, ids []int64, set string, values []any, condition string) (int, error) {
 	if err := bus.ValidActor(actor); err != nil || len(ids) == 0 {
 		return 0, err
 	}
-	query := `UPDATE inbox SET read_at = ? WHERE actor = ? AND ` + condition + ` AND message IN (?` + strings.Repeat(",?", len(ids)-1) + `)`
-	args := []any{readAt, actor}
+	query := `UPDATE inbox SET ` + set + ` WHERE actor = ? AND ` + condition + ` AND message IN (?` + strings.Repeat(",?", len(ids)-1) + `)`
+	args := append(values, actor)
 	for _, id := range ids {
 		if id <= 0 {
 			return 0, fmt.Errorf("%w: message id %d", bus.ErrInvalid, id)

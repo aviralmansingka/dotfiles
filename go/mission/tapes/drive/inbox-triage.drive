@@ -1,0 +1,54 @@
+# Inbox triage: mentions only, s snoozes, a due snooze comes back unread,
+# d marks done, and the phone action sheet does the same. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/inbox-triage.drive
+size 110x30
+env MISSION_HOLOTABLE_MOTION=off
+env MISSION_CLOCK=2026-01-05T10:00:00
+
+run mission actors register --as ""
+run mission post general "Welcome to the bridge." --as commander
+run mission post ops "@aviral can you review the deploy plan?" --as commander
+run mission post ops "@aviral the canary is green" --as captain-demo
+run mission post ops "@aviral please sign off on the rollback" --as commander
+
+start holotable
+wait /Message #general/
+key g i
+wait /@ Inbox/
+key 2
+wait /all · mention.*review the deploy plan.*canary is green.*sign off/
+capture inbox-before
+
+key s
+wait /snooze/
+type 3s
+key Enter
+wait /1 snoozed · 2 messages/
+expect-not /review the deploy plan/
+capture inbox-snoozed
+
+key d
+wait /1 snoozed · 1 message /
+expect-not /canary is green/
+capture inbox-done
+
+wait /mention \(U \/ 1–7\) · 2 messages/ 8
+expect /review the deploy plan/
+capture inbox-woke
+
+size 50x30
+sleep 0.4
+capture inbox-phone
+click 44 27
+wait /Message [0-9]+.*Snooze….*Done.*Filters…/
+capture inbox-phone-sheet
+click 20 19
+wait /Snooze 4.*Snooze 1 h.*Snooze 3 h.*tomorrow 9:00.*Until…/
+capture inbox-phone-snooze
+click 20 12
+wait /1 snoozed · 1 message/
+expect-not /sign off/
+capture inbox-phone-after
+
+key q
+wait-exit

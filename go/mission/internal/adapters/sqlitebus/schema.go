@@ -254,6 +254,10 @@ CREATE TABLE dispatch_sessions (
 	PRIMARY KEY (actor, thread)
 ) WITHOUT ROWID;
 `,
+	`
+ALTER TABLE inbox ADD COLUMN snoozed_until TEXT;
+ALTER TABLE inbox ADD COLUMN done_at TEXT;
+`,
 }
 
 const schemaVersionTable = `

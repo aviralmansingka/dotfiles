@@ -153,6 +153,8 @@ type (
 		threadIDs []int64
 		threads   int
 		follows   []bus.FollowTarget
+		snoozed   int
+		wake      time.Time
 		// counts is the root-unread cache the answer was computed with.
 		counts map[string]rootCount
 		err    error
@@ -403,6 +405,9 @@ type Model struct {
 	typedWhere string
 	schedules  []bus.Schedule
 	schedEdit  *schedEdit
+	snoozing   int64
+	snoozed    int
+	wakeAt     time.Time
 
 	gfx    graphics
 	rich   richState
@@ -604,6 +609,17 @@ func (m *Model) loadSidebar() tea.Cmd {
 		out := sidebarMsg{seq: seq, channels: channels, unread: len(inbox), counts: counts, follows: follows, err: err}
 		if err != nil {
 			return out
+		}
+		snoozed, err := s.Inbox(ctx, bus.InboxQuery{Actor: actor, Snoozed: true})
+		if err != nil {
+			out.err = err
+			return out
+		}
+		out.snoozed = len(snoozed)
+		for _, en := range snoozed {
+			if out.wake.IsZero() || en.Snoozed.Before(out.wake) {
+				out.wake = *en.Snoozed
+			}
 		}
 		tags, err := chatInbox(ctx, s, bus.InboxQuery{Actor: actor, UnreadOnly: true, Tags: true})
 		out.err = err
@@ -982,6 +998,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 			return mentionNotification(m.notifications)
 		}
+	case snoozeWakeMsg:
+		return m.applySnoozeWake(v)
 	case inboxMarkedMsg:
 		m.errs[srcRead] = v.err
 		return tea.Batch(m.loadSidebar(), m.loadItems(true))
@@ -1022,12 +1040,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		m.channels, m.inbox, m.listed, m.rootCounts = v.channels, v.unread, true, v.counts
-		m.follows = v.follows
+		m.follows, m.snoozed = v.follows, v.snoozed
 		m.threadsUnread, m.threadInbox = v.threads, map[int64]bool{}
 		for _, id := range v.threadIDs {
 			m.threadInbox[id] = true
 		}
-		return tea.Batch(m.rebuildSide(), m.saveIfPruned())
+		return tea.Batch(m.rebuildSide(), m.saveIfPruned(), m.scheduleWake(v.wake))
 	case itemsMsg:
 		return m.applyItems(v)
 	case threadMsg:
@@ -1467,6 +1485,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.mode == ModeLabel && m.schedEdit != nil {
 		return m.schedEditKey(msg)
 	}
+	if m.mode == ModeLabel && m.snoozing != 0 {
+		return m.snoozeKey(msg)
+	}
 	if m.mode == ModeLabel {
 		return m.labelKey(msg)
 	}
@@ -1576,6 +1597,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.toggleFollow()
 	case actMarkRead, actMarkUnread, actMarkThrough:
 		return m.markInbox(act)
+	case actSnooze:
+		return m.startSnooze()
+	case actDone:
+		return m.markDone()
 	case actInboxUnread:
 		if m.view.kind == entryInbox {
 			m.inboxUnread = !m.inboxUnread

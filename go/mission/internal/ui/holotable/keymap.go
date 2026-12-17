@@ -60,6 +60,8 @@ const (
 	actMarkRead
 	actMarkUnread
 	actMarkThrough
+	actSnooze
+	actDone
 	actInboxUnread
 	actJump
 	actGoChannel
@@ -149,8 +151,10 @@ var Keymap = []Binding{
 	bind("Inbox and follows", actMarkRead, "m", "mark selected inbox entry read", "m"),
 	bind("Inbox and follows", actMarkThrough, "M", "mark all entries through selected id read", "M"),
 	bind("Inbox and follows", actMarkUnread, "u", "mark selected inbox entry unread (outside tasks)"),
+	bind("Inbox and follows", actSnooze, "s", "snooze the inbox entry: 1h, 17:00, tomorrow 9:00", "s"),
+	bind("Inbox and follows", actDone, "d", "done: mark the inbox entry read and drop it", "d"),
 	bind("Inbox and follows", actInboxUnread, "U", "toggle unread-only inbox", "U"),
-	bind("Inbox and follows", actWriteHelp, "1–4", "inbox: all / mention / thread / channel"),
+	bind("Inbox and follows", actWriteHelp, "1–4", "inbox: all / mentions only / thread / channel"),
 	bind("Inbox and follows", actWriteHelp, "5–7", "inbox: decision / failure / checkpoint"),
 	bind("Inbox and follows", actFollow, "f", "follow sidebar channel or selected thread"),
 	bind("Views", actGoTasks, "gt", "go to tasks", "g t"),

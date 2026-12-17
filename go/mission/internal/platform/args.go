@@ -146,9 +146,9 @@ func BusOption(verb, key string) (value, isSwitch bool) {
 		return key == "config", key == "once"
 	case "inbox", "tags":
 		switch key {
-		case "reason", "wait", "after", "limit", "through":
+		case "reason", "wait", "after", "limit", "through", "until", "for":
 			return true, false
-		case "unread":
+		case "unread", "snoozed", "done", "off", "undo":
 			return false, true
 		}
 	}
