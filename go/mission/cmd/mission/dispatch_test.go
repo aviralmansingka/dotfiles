@@ -71,7 +71,7 @@ func (f *dispatchFixture) say(target, text string) bus.Message {
 	return busOK(f.t, "aviral", "post", target, text, "--as", "").Data.Message
 }
 
-func (f *dispatchFixture) once() []sqlitebus.DispatchJob {
+func (f *dispatchFixture) once() []bus.DispatchJob {
 	f.t.Helper()
 	d := newDispatcher(f.store, f.cfg, io.Discard)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

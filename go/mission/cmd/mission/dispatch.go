@@ -205,7 +205,7 @@ func (d *dispatcher) run(ctx context.Context, once bool) error {
 		if err == nil {
 			_, err = d.store.QueueDispatch(ctx, floor)
 		}
-		var jobs []sqlitebus.DispatchJob
+		var jobs []bus.DispatchJob
 		if err == nil {
 			jobs, err = d.store.ClaimDispatch(ctx, d.cfg.Concurrency-int(d.running.Load()), d.cfg.Lease)
 		}
@@ -252,9 +252,9 @@ func (d *dispatcher) run(ctx context.Context, once bool) error {
 	}
 }
 
-func (d *dispatcher) jobs(ctx context.Context) ([]sqlitebus.DispatchJob, error) {
+func (d *dispatcher) jobs(ctx context.Context) ([]bus.DispatchJob, error) {
 	all, err := d.store.DispatchJobs(ctx)
-	var out []sqlitebus.DispatchJob
+	var out []bus.DispatchJob
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, j := range all {
@@ -265,7 +265,7 @@ func (d *dispatcher) jobs(ctx context.Context) ([]sqlitebus.DispatchJob, error) 
 	return out, err
 }
 
-func (d *dispatcher) handle(ctx context.Context, j sqlitebus.DispatchJob) {
+func (d *dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 	started := time.Now()
 	ac := d.cfg.actor(j.Actor)
 	end := func(state, reason string) {
@@ -301,7 +301,7 @@ func (d *dispatcher) handle(ctx context.Context, j sqlitebus.DispatchJob) {
 	}
 	sess, err := d.store.DispatchSession(ctx, j.Actor, j.Thread)
 	if err != nil || sess.Harness != ac.Harness {
-		sess = sqlitebus.DispatchSession{Actor: j.Actor, Thread: j.Thread}
+		sess = bus.DispatchSession{Actor: j.Actor, Thread: j.Thread}
 	}
 	rctx, stop := context.WithCancel(ctx)
 	var beats sync.WaitGroup
@@ -336,14 +336,14 @@ func (d *dispatcher) handle(ctx context.Context, j sqlitebus.DispatchJob) {
 		return
 	}
 	if session != "" {
-		if err := d.store.SetDispatchSession(ctx, sqlitebus.DispatchSession{Actor: j.Actor, Thread: j.Thread, Harness: ac.Harness, Session: session, LastMessage: posted.Message.ID}); err != nil {
+		if err := d.store.SetDispatchSession(ctx, bus.DispatchSession{Actor: j.Actor, Thread: j.Thread, Harness: ac.Harness, Session: session, LastMessage: posted.Message.ID}); err != nil {
 			d.logf("job %d: session: %v", j.ID, err)
 		}
 	}
 	end("done", fmt.Sprintf("replied #%d with %s in %s", posted.Message.ID, ac.Harness, time.Since(started).Round(time.Millisecond)))
 }
 
-func (d *dispatcher) beat(ctx context.Context, j sqlitebus.DispatchJob, channel string) {
+func (d *dispatcher) beat(ctx context.Context, j bus.DispatchJob, channel string) {
 	t := time.NewTicker(3 * time.Second)
 	defer t.Stop()
 	renew := time.Now()
@@ -361,7 +361,7 @@ func (d *dispatcher) beat(ctx context.Context, j sqlitebus.DispatchJob, channel 
 	}
 }
 
-func (d *dispatcher) post(ctx context.Context, j sqlitebus.DispatchJob, m bus.Message, text string, labels map[string]string, key string) (bus.PostResult, error) {
+func (d *dispatcher) post(ctx context.Context, j bus.DispatchJob, m bus.Message, text string, labels map[string]string, key string) (bus.PostResult, error) {
 	in := bus.PostInput{Channel: m.Channel, Re: j.Thread, ReplyTo: m.ID, Author: j.Actor, Text: text, Labels: labels, IdempotencyKey: key}
 	if actors, err := d.store.Actors(ctx); err == nil {
 		in.Mentions, _ = bus.ResolveMentions(j.Actor, text, actors)
@@ -377,7 +377,7 @@ func (d *dispatcher) post(ctx context.Context, j sqlitebus.DispatchJob, m bus.Me
 	return p, err
 }
 
-func (d *dispatcher) exec(ctx context.Context, ac dispatchActor, j sqlitebus.DispatchJob, sess sqlitebus.DispatchSession, prompt string) (string, string, error) {
+func (d *dispatcher) exec(ctx context.Context, ac dispatchActor, j bus.DispatchJob, sess bus.DispatchSession, prompt string) (string, string, error) {
 	h, err := harnessNamed(ac.Harness)
 	if err != nil {
 		return "", "", err
@@ -437,7 +437,7 @@ func (d *dispatcher) exec(ctx context.Context, ac dispatchActor, j sqlitebus.Dis
 	return reply, session, nil
 }
 
-func dispatchEnv(j sqlitebus.DispatchJob) []string {
+func dispatchEnv(j bus.DispatchJob) []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
@@ -450,7 +450,7 @@ func dispatchEnv(j sqlitebus.DispatchJob) []string {
 	return append(env, "MISSION_DISPATCH_ACTOR="+j.Actor, "MISSION_DISPATCH_THREAD="+strconv.FormatInt(j.Thread, 10))
 }
 
-func dispatchPrompt(j sqlitebus.DispatchJob, thread []bus.Message, m bus.Message, seen int64) string {
+func dispatchPrompt(j bus.DispatchJob, thread []bus.Message, m bus.Message, seen int64) string {
 	_, profile, _ := strings.Cut(j.Actor, "/")
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are @%s (%s) on the mission chat bus. No session of yours was running, so mission dispatch started this one for thread #%d in %s.\n", profile, j.Actor, j.Thread, m.Channel)
