@@ -132,7 +132,7 @@ func BusOption(verb, key string) (value, isSwitch bool) {
 			return true, false
 		}
 	case "holotable", "holo":
-		return false, key == "demo"
+		return false, key == "demo" || key == "no-unfurl"
 	case "schedule":
 		switch key {
 		case "in", "at", "every", "until", "for", "times", "label":

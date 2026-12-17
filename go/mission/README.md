@@ -209,6 +209,7 @@ mission post CHANNEL|ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--e
 mission reply ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--evidence PATH]...
     [--idempotency-key K]
 mission attachment get ID|SHA256 [--output PATH]
+mission unfurl URL [--fresh]                # the link preview card holotable draws
 mission edit ID TEXT|--file F [--if-revision N] | delete ID   # your own messages only
 mission react ID EMOJI [--remove]          # eyes, :eyes: or 👀; reactions skip the inbox
 mission typing CHANNEL [--thread ID]       # "typing…" for about 5 s; posting there clears it
@@ -497,6 +498,33 @@ Getting around (S05):
   long lines cut with …), lists, quotes, headings, links and rules. A message longer
   than six rows shows its first six and `▸ N more lines` until selected. `e` pins the
   selected message expanded or collapsed.
+- `gv` views the selected message's attachment (`1`–`9` picks), and a tap on a `📎` chip
+  does the same: a full-screen box, or a `‹` sheet on a phone. `j`/`k`, `ctrl+d`/`ctrl+u`,
+  `gg`/`G` and the wheel scroll it, `o` opens the file in the default app (as `gf` does),
+  and `q` or `esc` closes it. Images (PNG, JPEG, GIF, WebP) use the kitty graphics
+  protocol when `KITTY_WINDOW_ID` is set or `TERM` names kitty or ghostty, iTerm2 inline
+  images under `TERM_PROGRAM=iTerm.app` or `WezTerm`, and truecolor `▀` half blocks
+  otherwise and always inside tmux. `MISSION_HOLOTABLE_GRAPHICS=off|halfblock|kitty|iterm`
+  overrides the choice. Code and text are highlighted with chroma's gruvbox style, with
+  line numbers and wrapping; Markdown uses the message renderer; JSON is pretty-printed;
+  CSV and TSV draw as a table; a PDF shows its version, page count and title; anything
+  else shows its name, size, type and SHA-256 with a hex peek.
+- An image attachment also shows a 6-row half-block thumbnail under its message. `e`
+  collapses it to `▣ name · gv to view`, which is also what shows with
+  `MISSION_HOLOTABLE_MOTION=off` or without `COLORTERM=truecolor`.
+- Links unfurl into cards under the message, as in Slack, up to three per message.
+  GitHub pull requests and issues show title, state, author, CI and review state from the
+  REST API (`GITHUB_TOKEN` when set, else unauthenticated). Linear issues show title,
+  state, assignee and priority with `LINEAR_API_KEY`, and fall back to the page's card
+  without it. A Slack permalink to a synced message shows that message from
+  `slack_links`. Any other page shows its OpenGraph, Twitter or oEmbed title,
+  description and site. Cards are cached on the bus for 15 minutes, a link with no
+  preview included; each fetch has a 5 s timeout and reads at most 1 MiB. `x` on a
+  message removes its previews; the removal is stored on the bus, so other Holotables
+  drop them at their next start. A filter chip or a pending `/attach` file goes first. `--no-unfurl` or `MISSION_UNFURL=off` turns
+  fetching off. `mission unfurl URL [--fresh]` prints the card a link gets.
+  `MISSION_UNFURL_FIXTURES=DIR` answers requests from `DIR/routes.json`
+  (`{"GET URL": "file"}`) instead of the network, for tests and drives.
 
 One breakpoint table sets the layout: a phone (below 60 columns) and a narrow terminal
 (60–99 columns, or 20 rows or fewer) get a drawer instead of the sidebar; 100 columns and
@@ -552,6 +580,11 @@ binary, uses a temporary bus, receives a live mention from a finite writer proce
 and waits for that process before cleanup. Output goes to gitignored `tapes/out/`.
 `tapes/holotable-s05.tape` jumps across channels, filters by label and author, switches
 to the commander profile, and yanks a command.
+`tapes/drive/rich-content.drive` views an image and a code file and shows a GitHub
+card from fixtures.
+`MISSION_CLOCK=2026-01-05T10:00:00` (local time) starts every mission process's clock
+there, running in real time after, so `tapes/drive/schedule.drive` shows the same times
+whatever the hour it runs.
 
 Drives run the real binary in a private tmux server, without VHS. From the repo root,
 `scripts/verify-missions ui` runs every `tapes/drive/*.drive` scenario through

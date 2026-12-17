@@ -3,6 +3,9 @@
 #   scripts/holo-drive go/mission/tapes/drive/schedule.drive
 size 100x30
 env MISSION_HOLOTABLE_MOTION=off
+# Every time below is exact: the clock starts at 10:00 local, so no schedule
+# crosses midnight or 17:00 whatever the hour the drive runs.
+env MISSION_CLOCK=2026-01-05T10:00:00
 
 run mission post general "Welcome to the bridge." --as commander
 
@@ -15,16 +18,16 @@ sleep 0.3
 key i
 type /later 17:00 standup notes
 key Enter
-wait /⏲ [A-Za-z0-9 ]*17:00 · standup notes/
+wait /⏲ 17:00 · standup notes/
 type /later 3s ping the bridge
 key Enter
-wait /⏲ [0-9:]+ · ping the bridge/
+wait /⏲ 10:00 · ping the bridge/
 expect /⏲ Scheduled +2/
 capture schedule-ghost
 
 # A running holotable sends the due one; it becomes a normal message.
 wait /ping the bridge.*mission\.schedule=s2/ 8
-expect-not /⏲ [0-9:]+ · ping the bridge/
+expect-not /⏲ 10:00 · ping the bridge/
 capture schedule-sent
 
 # The Scheduled list: t retimes, e edits the text, x cancels.
@@ -38,7 +41,7 @@ capture schedule-list
 key t
 type tomorrow 9:00
 key Enter
-wait /09:00.*standup notes/
+wait /Tuesday, January 6.*09:00.*standup notes/
 key e
 type , v2
 key Enter
@@ -64,7 +67,7 @@ release 47 29
 wait /Send later.*In 30 min.*In 1 h.*Tomorrow 9:00/
 capture schedule-phone-sheet
 click 25 15
-wait /⏲ [0-9:]+ · water the plants/
+wait /⏲ 11:00 · water the plants/
 capture schedule-phone-ghost
 
 key Escape

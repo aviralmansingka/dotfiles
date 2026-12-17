@@ -16,13 +16,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"mission.local/prototype/internal/adapters/sqlitebus"
+	"mission.local/prototype/internal/adapters/unfurl"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ui/holotable"
 )
 
 const holotableHelp = `Holotable, the chat TUI over the same bus store:
-  mission holotable [--as PROFILE] [--demo]   (alias: mission holo)
+  mission holotable [--as PROFILE] [--demo] [--no-unfurl]   (alias: mission holo)
       Slack-style: a sidebar of Inbox, Tags, Tasks, a Channels
       section and one section per repo (m/<repo>/<slug> shows as
       # <slug>) with unread badges; messages grouped by author with day
@@ -80,13 +81,22 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       Fold state, the last view and the last channel are kept per actor
       (the next start opens there) in $MISSION_HOLOTABLE_STATE, else
       $XDG_STATE_HOME/mission/holotable.json (~/.local/state/mission/).
+      gv views the selected message's attachment in a full-screen pane:
+      images (kitty or iTerm2 graphics when the terminal has them, else
+      half blocks), code highlighted with line numbers, Markdown, JSON,
+      CSV/TSV tables, PDF metadata, and a hex peek of anything else; o
+      opens it in the default app and q closes it. Links in a message
+      unfurl into cards under it (GitHub PRs and issues, Linear issues
+      with LINEAR_API_KEY, synced Slack permalinks, OpenGraph pages),
+      cached on the bus; x removes a message's previews. --no-unfurl or
+      MISSION_UNFURL=off turns fetching off.
       --demo seeds a fresh temporary store (MISSION_BUS) and removes it on
       exit. With MISSION_DEMO_BUS=PATH (a file that does not exist yet) it
       seeds that file instead and keeps it, so other processes can post to it.
 `
 
 // holotableOptions are the only options holotable takes.
-var holotableOptions = []string{"as", "help", "demo"}
+var holotableOptions = []string{"as", "help", "demo", "no-unfurl"}
 
 // signalGrace is how long a signalled holotable gets to wind down through its
 // own deferred cleanup before the signal handler cleans up and exits.
@@ -162,6 +172,9 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 		}
 		go tasks.Run(ctx, every)
 		opts = append(opts, holotable.WithTasks(tasks))
+	}
+	if !a.Has("no-unfurl") && !unfurl.Off(os.Getenv) {
+		opts = append(opts, holotable.WithUnfurler(unfurl.New(s, s)))
 	}
 	if err := holotable.Run(ctx, decisionBus{Store: s, Args: a}, actor, opts...); err != nil {
 		if signalled() || errors.Is(err, tea.ErrInterrupted) || errors.Is(err, tea.ErrProgramKilled) {

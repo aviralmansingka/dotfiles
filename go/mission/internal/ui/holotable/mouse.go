@@ -325,7 +325,7 @@ func (m *Model) click(h hit) tea.Cmd {
 			}
 			if i := chipAt(m.mainContent, m.mainStarts[h.row], h.line, h.col); i >= 0 && i < len(m.items[h.row].msg.Attachments) {
 				m.focus = PaneMain
-				return tea.Batch(m.moveBy(h.row-m.mainCur), m.openFile(m.items[h.row].msg.Attachments[i]))
+				return tea.Batch(m.moveBy(h.row-m.mainCur), m.viewFile(m.items[h.row].msg.Attachments[i]))
 			}
 		}
 		if h.row >= 0 && (h.row == m.mainCur || m.phone() && m.view.kind != entryTasks) {
@@ -344,7 +344,7 @@ func (m *Model) click(h hit) tea.Cmd {
 				return tea.Batch(m.moveBy(h.row-m.threadCur), cmd)
 			}
 			if i := chipAt(m.threadText, m.threadStarts[h.row], h.line, h.col); i >= 0 && i < len(m.thread[h.row].Attachments) {
-				return tea.Batch(m.moveBy(h.row-m.threadCur), m.openFile(m.thread[h.row].Attachments[i]))
+				return tea.Batch(m.moveBy(h.row-m.threadCur), m.viewFile(m.thread[h.row].Attachments[i]))
 			}
 		}
 		if h.row >= 0 {

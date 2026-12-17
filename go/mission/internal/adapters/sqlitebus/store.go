@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 	_ "modernc.org/sqlite"
 )
@@ -74,7 +75,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db: db, files: abs + ".files", now: func() time.Time { return time.Now().UTC() }}
+	s := &Store{db: db, files: abs + ".files", now: func() time.Time { return platform.Now().UTC() }}
 	if err := s.migrate(ctx); err != nil {
 		db.Close()
 		return nil, err

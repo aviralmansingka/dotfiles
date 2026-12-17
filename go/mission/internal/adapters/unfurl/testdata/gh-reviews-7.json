@@ -1,0 +1,3 @@
+[{"user": {"login": "ana"}, "state": "CHANGES_REQUESTED"},
+ {"user": {"login": "bo"}, "state": "COMMENTED"},
+ {"user": {"login": "ana"}, "state": "APPROVED"}]

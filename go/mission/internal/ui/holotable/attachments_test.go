@@ -119,14 +119,14 @@ func TestGfOpensTheStoredBytes(t *testing.T) {
 	}
 }
 
-func TestClickOnAChipOpensIt(t *testing.T) {
-	got := fakeOpener(t)
+func TestClickOnAChipViewsIt(t *testing.T) {
 	m := seeded(t, 120, 40)
 	selectText(t, m, "Weekly")
 	clickOn(t, m, "s01.tape")
-	if !bytes.Equal(readFile(t, got), demoFiles()[1].Data) {
-		t.Fatalf("the click opened %q", readFile(t, got))
+	if m.viewer == nil || m.viewer.file.Name != "s01.tape" || !strings.Contains(strings.Join(plain(m), "\n"), "Set Width 1200") {
+		t.Fatalf("the click did not view s01.tape:\n%s", strings.Join(plain(m), "\n"))
 	}
+	press(m, "q")
 	if !strings.Contains(m.items[m.mainCur].msg.Text, "Tape is up") {
 		t.Fatalf("the click selected %q", m.items[m.mainCur].msg.Text)
 	}

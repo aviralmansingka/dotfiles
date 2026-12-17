@@ -17,7 +17,7 @@ func runSchedule(ctx context.Context, s bus.Store, a platform.Args, actor, base 
 		if len(a.Pos) != 2 {
 			return mission.Problem("usage", "schedules run takes no arguments")
 		}
-		n, err := s.SendDue(ctx, time.Now())
+		n, err := s.SendDue(ctx, platform.Now())
 		out["sent"] = n
 		return err
 	case a.At(0) == "schedules":
@@ -43,7 +43,7 @@ func runSchedule(ctx context.Context, s bus.Store, a platform.Args, actor, base 
 		out["schedule"] = sch
 		return err
 	}
-	in, err := cliScheduleInput(ctx, s, a, actor, time.Now())
+	in, err := cliScheduleInput(ctx, s, a, actor, platform.Now())
 	if err != nil {
 		return err
 	}

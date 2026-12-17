@@ -154,10 +154,7 @@ func (m *Model) fileKey(act action) tea.Cmd {
 		return m.fileAct(act, msg.Attachments[0])
 	}
 	m.picking = &filePick{act: act, files: msg.Attachments}
-	verb := "open"
-	if act == actYankFile {
-		verb = "yank"
-	}
+	verb := map[action]string{actOpenFile: "open", actYankFile: "yank", actViewFile: "view"}[act]
 	parts := []string{verb + ":"}
 	for i, f := range msg.Attachments[:min(9, len(msg.Attachments))] {
 		parts = append(parts, fmt.Sprintf("%d %s", i+1, f.Name))
@@ -178,8 +175,11 @@ func (m *Model) pickKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) fileAct(act action, f bus.Attachment) tea.Cmd {
-	if act == actYankFile {
+	switch act {
+	case actYankFile:
 		return m.yankFile(f)
+	case actViewFile:
+		return m.viewFile(f)
 	}
 	return m.openFile(f)
 }

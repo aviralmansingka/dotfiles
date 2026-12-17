@@ -14,6 +14,7 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -166,6 +167,7 @@ func (m *Model) sync() {
 		body, _ := m.helpBody()
 		m.helpOff = max(0, min(m.helpOff, len(body)-m.helpRows()))
 	}
+	m.syncViewer()
 }
 
 func (m *Model) scroll(vp *viewport.Model, free **int, thread, keep bool, bottom, start, end int) {
@@ -230,6 +232,9 @@ func (m *Model) Render() string {
 	if m.width < minWidth || m.height < minHeight {
 		msg := fmt.Sprintf("holotable needs %dx%d; this terminal is %dx%d", minWidth, minHeight, m.width, m.height)
 		return lg.Place(max(1, m.width), max(1, m.height), lg.Center, lg.Center, fit(msg, max(1, m.width)))
+	}
+	if m.viewer != nil {
+		return m.viewerFrame()
 	}
 	sideW, mainW, threadW := m.columns()
 	side := make([]string, m.height)
@@ -833,6 +838,8 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 		}
 	}
 	body = append(body, m.attachmentRows(msg.Attachments, textW)...)
+	body = append(body, m.thumbRows(msg, textW)...)
+	body = append(body, m.unfurlRows(msg, textW)...)
 	body = append(body, m.reactionRows(msg, textW)...)
 	for _, line := range body {
 		out = append(out, blank+line)
@@ -1167,7 +1174,7 @@ func plural(n int, one, many string) string {
 }
 
 // now is the clock the day labels compare with; tests may pin it.
-var now = time.Now
+var now = platform.Now
 
 func sameDay(a, b time.Time) bool {
 	ay, am, ad := a.Local().Date()

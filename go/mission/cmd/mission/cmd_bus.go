@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"mission.local/prototype/internal/adapters/sqlitebus"
+	"mission.local/prototype/internal/adapters/unfurl"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
@@ -26,6 +27,9 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
   mission reply ID TEXT [same options as post]
   mission attachment get ID|SHA256 [--output PATH]
       Print an attachment and the path of its stored bytes, or copy them to PATH.
+  mission unfurl URL [--fresh]
+      Print the link preview card holotable shows for URL, from the bus cache
+      unless --fresh. GITHUB_TOKEN and LINEAR_API_KEY are used when set.
   mission edit ID TEXT|--file F [--if-revision N]
       Replace the text of your own message; --if-revision refuses a stale edit.
   mission delete ID
@@ -86,7 +90,7 @@ type busResponse map[string]any
 
 func isBusCommand(verb string) bool {
 	switch verb {
-	case "whoami", "actors", "channels", "post", "reply", "edit", "delete", "react", "typing", "label", "read", "tail", "wait", "inbox", "tags", "attachment", "schedule", "schedules":
+	case "whoami", "actors", "channels", "post", "reply", "edit", "delete", "react", "typing", "label", "read", "tail", "wait", "inbox", "tags", "attachment", "unfurl", "schedule", "schedules":
 		return true
 	}
 	return false
@@ -162,6 +166,9 @@ func cmdBus(a platform.Args, parseErr error) int {
 	if a.At(0) == "attachment" {
 		return emit(out, busCLIError(runAttachment(ctx, s, a, out)))
 	}
+	if a.At(0) == "unfurl" {
+		return emit(out, busCLIError(runUnfurl(ctx, s, a, out)))
+	}
 	return emit(out, busCLIError(runBus(ctx, s, a, actor, base, out)))
 }
 
@@ -176,6 +183,7 @@ var busSubOptions = map[string][]string{
 	"inbox unfollow":  {},
 	"inbox follows":   {},
 	"attachment get":  {"output"},
+	"unfurl":          {"fresh"},
 	"schedule cancel": {},
 	"schedules run":   {},
 }
@@ -528,6 +536,19 @@ func attachFile(path string) (bus.AttachmentInput, error) {
 		return file, mission.Problem("usage", "--attach %s: %v", path, err)
 	}
 	return file, err
+}
+
+func runUnfurl(ctx context.Context, s *sqlitebus.Store, a platform.Args, out busResponse) error {
+	if len(a.Pos) != 2 {
+		return mission.Problem("usage", "unfurl URL [--fresh]")
+	}
+	r := unfurl.New(s, s)
+	if a.Has("fresh") {
+		r.TTL = 0
+	}
+	card, err := r.Unfurl(ctx, a.At(1))
+	out["unfurl"] = card
+	return err
 }
 
 func runAttachment(ctx context.Context, s *sqlitebus.Store, a platform.Args, out busResponse) error {

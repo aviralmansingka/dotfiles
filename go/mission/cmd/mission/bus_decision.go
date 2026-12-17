@@ -40,6 +40,20 @@ func (b decisionBus) Attachment(ctx context.Context, ref string) (bus.Attachment
 	return bus.Attachment{}, "", fmt.Errorf("%w: this store keeps no attachment bytes", bus.ErrNotFound)
 }
 
+func (b decisionBus) HideUnfurls(ctx context.Context, actor string, id int64) error {
+	if h, ok := b.Store.(bus.UnfurlHider); ok {
+		return h.HideUnfurls(ctx, actor, id)
+	}
+	return fmt.Errorf("%w: this store keeps no link previews", bus.ErrNotFound)
+}
+
+func (b decisionBus) HiddenUnfurls(ctx context.Context, ids []int64) (map[int64]bool, error) {
+	if h, ok := b.Store.(bus.UnfurlHider); ok {
+		return h.HiddenUnfurls(ctx, ids)
+	}
+	return map[int64]bool{}, nil
+}
+
 func decisionPostByKey(ctx context.Context, b bus.Store, author, key string) (*bus.Message, error) {
 	if key == "" {
 		return nil, nil
