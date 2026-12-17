@@ -3,15 +3,17 @@
 # and exits non-zero when a bar fails.
 #   chat [--clones N] [--rounds R]   scripted clones on a temp bus (the Pi extension, fake model)
 #   chat --real --actors a,b [--rounds R] [--channel CH] [--timeout D]   clones already running
+#   chat --cold [--clones N] [--rounds R] [--real --harness pi|claude|codex]   no clone runs; mission dispatch answers
 #   ui                               drive scenarios, PNGs, input-to-frame latency
 #   render                           holotable render benchmarks, if any
 #   parity                           docs/holotable-parity.json proofs and score
 #   quality [--candidates F | --live --harness pi|claude --model M] [--only IDS] [--no-judge]
 #                                    agent reply quality; scripts/mission-reply-eval.mjs
-#   all                              everything, plus summary.json and summary.md
+#   all                              everything (chat both warm and --cold), plus summary.json and summary.md
 # Bars (env overrides): CHAT_WAKE_P95_MS=2000; CHAT_QUIET_MS=5000 and CHAT_QUIET_WINDOW_MS=2000
 # for the storm probe (real mode 120000 and 30000); real mode CHAT_REPLY_P50_MS=20000,
-# CHAT_REPLY_P95_MS=60000; UI_FRAME_MEDIAN_MS=100; RENDER_MAX_MS=8 (RENDER_BAR_RE picks benchmarks);
+# CHAT_REPLY_P95_MS=60000; cold CHAT_COLD_ACK_P95_MS=1000 and fake-harness reply p50/p95 1500/3000;
+# UI_FRAME_MEDIAN_MS=100; RENDER_MAX_MS=8 (RENDER_BAR_RE picks benchmarks);
 # quality judge REPLY_JUDGE_MIN=3, REPLY_JUDGE_MEAN=4, REPLY_JUDGE_SUITE=0.9 (see go/mission/README.md).
 set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -19,7 +21,7 @@ export GOTOOLCHAIN=${GOTOOLCHAIN:-auto} USER=${USER:-aviral}
 export VERIFY_OUT=${VERIFY_OUT:-$repo_root/verify-out/$(date +%Y%m%dT%H%M%S)}
 self=${BASH_SOURCE[0]}
 
-usage() { sed -n '2,15p' "$self" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,17p' "$self" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 ensure_jiti() {
 	node --input-type=module -e "(await import('$repo_root/pi/.pi/agent/extensions/test-lib/jiti.mjs')).resolveJiti()" 2>/dev/null && return
@@ -30,7 +32,7 @@ ensure_jiti() {
 
 chat() {
 	mkdir -p "$VERIFY_OUT"
-	if [[ " $* " != *" --real "* ]]; then
+	if [[ " $* " != *" --real "* || " $* " == *" --cold "* ]]; then
 		local bin_dir status=0
 		bin_dir=$(mktemp -d)
 		(cd "$repo_root/go/mission" && go build -o "$bin_dir/mission" ./cmd/mission) && ensure_jiti &&
@@ -155,15 +157,17 @@ EOF
 all() {
 	local status=0 name
 	for name in chat ui render parity quality; do "$self" "$name" || status=1; done
+	"$self" chat --cold || status=1
 	node - "$VERIFY_OUT" <<'EOF'
 const fs = require("fs"), path = require("path");
 const [dir] = process.argv.slice(2);
 const read = name => { try { return JSON.parse(fs.readFileSync(path.join(dir, name + ".json"), "utf8")); } catch { return null; } };
-const r = { chat: read("chat"), ui: read("ui"), render: read("render"), parity: read("parity"), quality: read("quality") };
+const r = { chat: read("chat"), "chat-cold": read("chat-cold"), ui: read("ui"), render: read("render"), parity: read("parity"), quality: read("quality") };
 const result = x => !x ? "missing" : x.skipped ? "skip" : x.pass ? "pass" : "fail";
 const fanout = c => c ? `fan-out ${c.counts.fanouts_exact}/${c.counts.fanouts}, threads ${c.counts.threads_correct}/${c.counts.mentions}` : "";
 const detail = {
   chat: r.chat && `wake p50/p95 ${r.chat.metrics.wake_ms.p50}/${r.chat.metrics.wake_ms.p95} ms, reply p50/p95 ${r.chat.metrics.reply_ms.p50}/${r.chat.metrics.reply_ms.p95} ms, ${fanout(r.chat)}`,
+  "chat-cold": r["chat-cold"] && `👀 p50/p95 ${r["chat-cold"].metrics.ack_ms.p50}/${r["chat-cold"].metrics.ack_ms.p95} ms, reply p50/p95 ${r["chat-cold"].metrics.reply_ms.p50}/${r["chat-cold"].metrics.reply_ms.p95} ms, ${fanout(r["chat-cold"])}`,
   ui: r.ui && r.ui.scenarios.map(s => `${s.scenario} ${s.result} frame ${s.frame_latency.median_ms} ms`).join("; "),
   render: r.render && (r.render.skipped ? r.render.reason : (r.render.benchmarks || []).map(b => `${b.name} ${b.ms_per_op} ms`).join("; ") || r.render.reason),
   parity: r.parity && `${r.parity.score}/${r.parity.total} (${r.parity.percent}%)`,

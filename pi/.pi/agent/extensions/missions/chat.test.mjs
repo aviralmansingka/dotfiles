@@ -251,3 +251,15 @@ done`], { env, stdio: ["ignore", "pipe", "inherit"] });
   }
   await assert.rejects(exec(script, ["captain-demo", "--channel", channel, "--timeout", "1s"], { env }), /timeout/);
 });
+
+test("a running clone holds a presence lease for mission dispatch and drops it at shutdown", needsCLI, async t => {
+  const root = mkdtempSync(join(tmpdir(), "pi-mission-presence-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const captain = await clone(t, root, "captain-demo", { hello: false });
+  const live = async () => (await human(root, "actors")).data.actors.find(a => a.id === `${USER}/captain-demo`)?.live_until;
+  assert.ok(await live(), "live while the session runs");
+  await captain.events.session_shutdown({}, captain.ctx);
+  const deadline = performance.now() + 2000;
+  while (await live() && performance.now() < deadline) await sleep(20);
+  assert.equal(await live(), undefined, "the lease is dropped at shutdown");
+});
