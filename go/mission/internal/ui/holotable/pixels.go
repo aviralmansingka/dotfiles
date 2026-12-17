@@ -2,6 +2,7 @@ package holotable
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"fmt"
 	"image"
@@ -10,8 +11,10 @@ import (
 	_ "image/jpeg"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	_ "golang.org/x/image/webp"
 )
@@ -29,32 +32,55 @@ const (
 type graphics struct {
 	proto     gfxProto
 	truecolor bool
+	tmux      bool
 }
 
-func detectGraphics(getenv func(string) string) graphics {
-	g := graphics{truecolor: getenv("COLORTERM") == "truecolor" || getenv("COLORTERM") == "24bit"}
+func kittyTerm(term string) bool {
+	return strings.Contains(term, "kitty") || strings.Contains(term, "ghostty")
+}
+
+func detectGraphics(getenv func(string) string, outerTerm func() string) graphics {
 	term, prog := getenv("TERM"), getenv("TERM_PROGRAM")
+	g := graphics{truecolor: true}
 	switch {
-	case getenv("TMUX") != "" || strings.HasPrefix(term, "tmux") || strings.HasPrefix(term, "screen"):
-	case getenv("KITTY_WINDOW_ID") != "" || strings.Contains(term, "kitty") || strings.Contains(term, "ghostty") || prog == "ghostty":
-		g.proto = protoKitty
-	case prog == "iTerm.app" || prog == "WezTerm":
+	case term == "dumb" || term == "linux" || term == "vt100" || strings.Contains(term, "16color") || strings.Contains(term, "8color"):
+		g.truecolor = getenv("COLORTERM") == "truecolor" || getenv("COLORTERM") == "24bit"
+	}
+	inTmux := getenv("TMUX") != ""
+	outer := term
+	if inTmux && outerTerm != nil {
+		outer = outerTerm()
+	}
+	switch {
+	case getenv("KITTY_WINDOW_ID") != "" || kittyTerm(outer) || prog == "ghostty":
+		g.proto, g.tmux = protoKitty, inTmux
+	case !inTmux && (prog == "iTerm.app" || prog == "WezTerm"):
 		g.proto = protoITerm
 	}
 	switch getenv(GraphicsEnv) {
 	case "off":
 		return graphics{}
 	case "halfblock":
-		g.proto, g.truecolor = protoNone, true
+		g.proto, g.tmux, g.truecolor = protoNone, false, true
 	case "kitty":
-		g.proto = protoKitty
+		g.proto, g.tmux = protoKitty, inTmux
 	case "iterm":
-		g.proto = protoITerm
+		g.proto, g.tmux = protoITerm, false
 	}
 	if g.proto != protoNone {
 		g.truecolor = true
 	}
 	return g
+}
+
+func tmuxClientTerm() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "tmux", "display-message", "-p", "#{client_termname}").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 var imageExts = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true}
@@ -67,23 +93,23 @@ func isImage(name, ctype string) bool {
 	return imageExts[strings.ToLower(filepath.Ext(name))]
 }
 
-const thumbMaxPx = 256
+const thumbMaxPx = 640
 
 func decodeImage(data []byte) (image.Image, error) {
 	img, _, err := image.Decode(bytes.NewReader(data))
 	return img, err
 }
 
-func decodeFile(path string) (image.Image, error) {
+func decodeFile(path string) (image.Image, image.Point, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, image.Point{}, err
 	}
 	img, err := decodeImage(data)
 	if err != nil {
-		return nil, err
+		return nil, image.Point{}, err
 	}
-	return shrink(img, thumbMaxPx), nil
+	return shrink(img, thumbMaxPx), img.Bounds().Size(), nil
 }
 
 func shrink(img image.Image, most int) image.Image {
@@ -168,31 +194,7 @@ func pngBytes(img image.Image) []byte {
 	return b.Bytes()
 }
 
-func placeImage(g gfxProto, img image.Image, row, col, cols, rows int) string {
+func iTermImage(img image.Image, row, col, cols, rows int) string {
 	payload := base64.StdEncoding.EncodeToString(pngBytes(img))
-	var b strings.Builder
-	b.WriteString("\x1b7")
-	fmt.Fprintf(&b, "\x1b[%d;%dH", row+1, col+1)
-	switch g {
-	case protoKitty:
-		b.WriteString(kittyDelete)
-		for i := 0; i < len(payload); i += 4096 {
-			chunk := payload[i:min(len(payload), i+4096)]
-			more := 0
-			if i+4096 < len(payload) {
-				more = 1
-			}
-			if i == 0 {
-				fmt.Fprintf(&b, "\x1b_Ga=T,f=100,c=%d,r=%d,C=1,q=2,m=%d;%s\x1b\\", cols, rows, more, chunk)
-			} else {
-				fmt.Fprintf(&b, "\x1b_Gm=%d;%s\x1b\\", more, chunk)
-			}
-		}
-	case protoITerm:
-		fmt.Fprintf(&b, "\x1b]1337;File=inline=1;width=%d;height=%d;preserveAspectRatio=1:%s\a", cols, rows, payload)
-	}
-	b.WriteString("\x1b8")
-	return b.String()
+	return fmt.Sprintf("\x1b7\x1b[%d;%dH\x1b]1337;File=inline=1;width=%d;height=%d;preserveAspectRatio=1:%s\a\x1b8", row+1, col+1, cols, rows, payload)
 }
-
-const kittyDelete = "\x1b_Ga=d,d=a,q=2\x1b\\"

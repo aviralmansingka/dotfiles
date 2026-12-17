@@ -498,20 +498,28 @@ Getting around (S05):
   long lines cut with …), lists, quotes, headings, links and rules. A message longer
   than six rows shows its first six and `▸ N more lines` until selected. `e` pins the
   selected message expanded or collapsed.
-- `gv` views the selected message's attachment (`1`–`9` picks), and a tap on a `📎` chip
-  does the same: a full-screen box, or a `‹` sheet on a phone. `j`/`k`, `ctrl+d`/`ctrl+u`,
+- `gv` views the selected message's attachment (`1`–`9` picks), and a click or tap on a
+  `📎` chip or an image preview does the same: a full-screen box, or a `‹` sheet on a phone. `j`/`k`, `ctrl+d`/`ctrl+u`,
   `gg`/`G` and the wheel scroll it, `o` opens the file in the default app (as `gf` does),
-  and `q` or `esc` closes it. Images (PNG, JPEG, GIF, WebP) use the kitty graphics
-  protocol when `KITTY_WINDOW_ID` is set or `TERM` names kitty or ghostty, iTerm2 inline
-  images under `TERM_PROGRAM=iTerm.app` or `WezTerm`, and truecolor `▀` half blocks
-  otherwise and always inside tmux. `MISSION_HOLOTABLE_GRAPHICS=off|halfblock|kitty|iterm`
-  overrides the choice. Code and text are highlighted with chroma's gruvbox style, with
+  and `q` or `esc` closes it. Images (PNG, JPEG, GIF, WebP) use kitty graphics
+  with Unicode placeholders in kitty and ghostty (`KITTY_WINDOW_ID`, a `TERM` naming
+  either, or `TERM_PROGRAM=ghostty`), also inside tmux, where Holotable asks tmux for
+  the client's terminal and wraps the graphics in DCS passthrough (`set -g
+  allow-passthrough on`). iTerm2 and WezTerm outside tmux get inline images in the
+  viewer; everything else gets truecolor `▀` half blocks.
+  `MISSION_HOLOTABLE_GRAPHICS=off|halfblock|kitty|iterm` overrides the choice. Code and text are highlighted with chroma's gruvbox style, with
   line numbers and wrapping; Markdown uses the message renderer; JSON is pretty-printed;
   CSV and TSV draw as a table; a PDF shows its version, page count and title; anything
   else shows its name, size, type and SHA-256 with a hex peek.
-- An image attachment also shows a 6-row half-block thumbnail under its message. `e`
-  collapses it to `▣ name · gv to view`, which is also what shows with
-  `MISSION_HOLOTABLE_MOTION=off` or without `COLORTERM=truecolor`.
+- Images preview inline as in Slack: each image attachment, and each link straight to a
+  `.png`, `.jpg`, `.gif` or `.webp` (fetched under the unfurl limits, 8 MiB at most, and
+  kept on the bus), shows under a muted `name · size` caption instead of a `📎` chip.
+  A preview keeps its aspect ratio, fits the message column, stops at 16 rows, and never
+  upscales past 2x; two to four images sit side by side, 10 rows high, and wrap. kitty
+  and ghostty draw real pixels: each image is sent once per session and size and deleted
+  on exit, and its placeholder cells scroll like text. `e` collapses previews to their
+  captions, as does a terminal that clearly lacks truecolor (`TERM=linux`, a 16- or
+  8-colour `TERM`). Images synced from Slack are attachments and preview the same way.
 - Links unfurl into cards under the message, as in Slack, up to three per message.
   GitHub pull requests and issues show title, state, author, CI and review state from the
   REST API (`GITHUB_TOKEN` when set, else unauthenticated). Linear issues show title,

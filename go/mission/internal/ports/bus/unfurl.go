@@ -12,6 +12,7 @@ const (
 	UnfurlLinear  = "linear"
 	UnfurlSlack   = "slack"
 	UnfurlGeneric = "generic"
+	UnfurlImage   = "image"
 	UnfurlNone    = "none"
 )
 
@@ -46,6 +47,11 @@ func (u Unfurl) Field(k string) string {
 type UnfurlCache interface {
 	CachedUnfurl(ctx context.Context, url string) (Unfurl, error)
 	SaveUnfurl(ctx context.Context, u Unfurl) error
+}
+
+type Blobs interface {
+	SaveBlob(ctx context.Context, data []byte) (string, error)
+	BlobPath(sha string) string
 }
 
 type UnfurlHider interface {

@@ -1,0 +1,47 @@
+# Image previews, as in Slack: an image previews inline under a muted caption
+# with no 📎 chip, a link straight to an image previews the same way from the
+# bus cache, and three images sit side by side. holo-drive runs under tmux, so
+# these are half blocks; kitty and ghostty get real pixels. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/image-previews.drive
+size 120x40
+env MISSION_HOLOTABLE_MOTION=off
+
+run cp "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/sunset.png" "$MISSION_VAULT/sunset.png"
+run mkdir -p "$MISSION_VAULT/fx" && cp "$MISSION_VAULT/sunset.png" "$MISSION_VAULT/fx/" && printf '%s' '{"GET https://img.example/sunset.png": "sunset.png"}' >"$MISSION_VAULT/fx/routes.json"
+run MISSION_UNFURL_FIXTURES="$MISSION_VAULT/fx" mission unfurl https://img.example/sunset.png
+expect-run /"kind": "image"/
+run mission post general "golden hour" --attach "$MISSION_VAULT/sunset.png" --as commander
+
+start holotable
+wait /Message #general/
+key Enter
+wait /sunset\.png · 3 KB/
+expect /▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀/
+expect-not /📎 sunset\.png/
+capture previews-single
+
+# A link straight to an image previews from the bus, not as a card.
+run mission post general "same sky https://img.example/sunset.png" --as commander
+wait /same sky/
+wait /same sky.*sunset\.png · 3 KB/
+expect-not /┃ img\.example/
+capture previews-link
+
+# Three images share one row, each under its own caption.
+run cp "$MISSION_VAULT/sunset.png" "$MISSION_VAULT/dawn.png" && cp "$MISSION_VAULT/sunset.png" "$MISSION_VAULT/noon.png"
+run mission post general "three skies" --attach "$MISSION_VAULT/dawn.png" --attach "$MISSION_VAULT/noon.png" --attach "$MISSION_VAULT/sunset.png" --as commander
+wait /dawn\.png · 3 KB +noon\.png · 3 KB +sunset\.png · 3 KB/
+capture previews-grid
+
+# gv views one at full size.
+key G
+sleep 0.3
+key g v
+wait /view: +1 dawn\.png/
+key 2
+wait /480×300 · 3 KB/
+capture previews-viewer
+key q
+wait /Message #general/
+key q
+wait-exit

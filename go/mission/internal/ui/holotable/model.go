@@ -447,7 +447,7 @@ func New(ctx context.Context, s bus.Store, actor string, opts ...Option) *Model 
 		drafts: map[string]*draft{}, motion: newMotion(), gest: newRecognizer(), longIDs: map[int64]bool{}}
 	m.filter = textinput.New()
 	m.filter.Prompt = "/ "
-	m.gfx = detectGraphics(os.Getenv)
+	m.gfx = graphics{truecolor: true}
 	for _, o := range opts {
 		o(m)
 	}
@@ -463,7 +463,12 @@ func New(ctx context.Context, s bus.Store, actor string, opts ...Option) *Model 
 func Run(ctx context.Context, s bus.Store, actor string, opts ...Option) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // ends the pending Wait before the caller closes the store
-	_, err := tea.NewProgram(New(ctx, s, actor, opts...), tea.WithContext(ctx)).Run()
+	opts = append([]Option{WithGraphics(os.Getenv, tmuxClientTerm)}, opts...)
+	m := New(ctx, s, actor, opts...)
+	_, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
+	if clean := m.KittyCleanup(); clean != "" {
+		os.Stdout.WriteString(clean)
+	}
 	return err
 }
 
@@ -919,7 +924,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.sync() // the sidebar count changed
 		cmd = tea.Batch(cmd, mark)
 	}
-	return m, tea.Batch(cmd, m.frame(), m.placement())
+	return m, tea.Batch(cmd, m.frame(), m.placement(), m.kittyFlush())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {

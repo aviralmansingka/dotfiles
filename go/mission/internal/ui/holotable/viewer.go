@@ -44,6 +44,7 @@ type viewer struct {
 	kind    string
 	data    []byte
 	img     image.Image
+	px      image.Point
 	err     error
 	loading bool
 	off     int
@@ -58,6 +59,7 @@ type viewerLoadedMsg struct {
 	sha  string
 	data []byte
 	img  image.Image
+	px   image.Point
 	err  error
 }
 
@@ -84,14 +86,10 @@ func fileKind(f bus.Attachment, data []byte) string {
 }
 
 func (m *Model) viewFile(f bus.Attachment) tea.Cmd {
-	s, ok := m.attachmentStore()
-	if !ok {
-		return nil
-	}
+	path := m.attachmentPath(f)
 	m.viewer = &viewer{file: f, loading: true}
-	ctx := m.ctx
 	return func() tea.Msg {
-		_, stored, err := s.Attachment(ctx, strconv.FormatInt(f.ID, 10))
+		stored, err := path()
 		if err != nil {
 			return viewerLoadedMsg{sha: f.SHA256, err: err}
 		}
@@ -99,6 +97,7 @@ func (m *Model) viewFile(f bus.Attachment) tea.Cmd {
 		out := viewerLoadedMsg{sha: f.SHA256, data: data, err: err}
 		if err == nil && isImage(f.Name, f.ContentType) {
 			if out.img, out.err = decodeImage(data); out.err == nil {
+				out.px = out.img.Bounds().Size()
 				out.img = shrink(out.img, viewPxMost)
 			}
 		}
@@ -111,7 +110,7 @@ func (m *Model) viewerLoaded(v viewerLoadedMsg) tea.Cmd {
 	if vw == nil || vw.file.SHA256 != v.sha {
 		return nil
 	}
-	vw.loading, vw.data, vw.img, vw.err = false, v.data, v.img, v.err
+	vw.loading, vw.data, vw.img, vw.px, vw.err = false, v.data, v.img, v.px, v.err
 	vw.kind = fileKind(vw.file, v.data)
 	if vw.kind == kindImage && vw.img == nil {
 		vw.kind = kindOther
@@ -125,9 +124,6 @@ func (m *Model) closeViewer() tea.Cmd {
 	m.viewer = nil
 	if !placed {
 		return nil
-	}
-	if m.gfx.proto == protoKitty {
-		return tea.Batch(tea.Raw(kittyDelete), tea.ClearScreen)
 	}
 	return tea.ClearScreen
 }
@@ -200,7 +196,7 @@ func (m *Model) syncViewer() {
 
 func (m *Model) placement() tea.Cmd {
 	vw := m.viewer
-	if vw == nil || vw.img == nil || vw.kind != kindImage || m.gfx.proto == protoNone {
+	if vw == nil || vw.img == nil || vw.kind != kindImage || m.gfx.proto != protoITerm {
 		return nil
 	}
 	cols, rows := fitCells(vw.img, m.viewerW(), m.viewerRows()-1)
@@ -213,7 +209,7 @@ func (m *Model) placement() tea.Cmd {
 		return nil
 	}
 	vw.placed = key
-	return tea.Raw(placeImage(m.gfx.proto, vw.img, row, col, cols, rows))
+	return tea.Raw(iTermImage(vw.img, row, col, cols, rows))
 }
 
 func (m *Model) viewerLines(cw, rows int) []string {
@@ -227,11 +223,14 @@ func (m *Model) viewerLines(cw, rows int) []string {
 	}
 	switch vw.kind {
 	case kindImage:
-		b := vw.img.Bounds()
-		caption := mu.Render(clip(fmt.Sprintf("%d×%d · %s", b.Dx(), b.Dy(), sizeText(vw.file.Size)), cw))
-		if m.gfx.proto != protoNone {
+		caption := mu.Render(clip(fmt.Sprintf("%d×%d · %s", vw.px.X, vw.px.Y, sizeText(vw.file.Size)), cw))
+		switch m.gfx.proto {
+		case protoITerm:
 			_, h := fitCells(vw.img, cw, rows-1)
 			return append(make([]string, h), caption)
+		case protoKitty:
+			c, h := fitCells(vw.img, cw, rows-1)
+			return append(m.picture(vw.file.SHA256+"#view", vw.img, c, h), caption)
 		}
 		return append(halfBlocks(vw.img, cw, rows-1, m.backdrop()), caption)
 	case kindMarkdown:
