@@ -43,6 +43,8 @@ func (f *Fixtures) Do(req *http.Request) (*http.Response, error) {
 		ctype = "text/html; charset=utf-8"
 	case ".json":
 		ctype = "application/json"
+	case ".png":
+		ctype = "image/png"
 	}
 	return reply(200, "200 OK", ctype, string(data)), nil
 }

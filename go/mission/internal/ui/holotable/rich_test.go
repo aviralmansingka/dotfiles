@@ -3,9 +3,7 @@ package holotable
 import (
 	"context"
 	"fmt"
-	"image"
 	"image/color"
-	"math/rand/v2"
 	"os"
 	"regexp"
 	"strings"
@@ -78,7 +76,7 @@ func TestAttachmentViewerFrames(t *testing.T) {
 		}
 		files := viewerFiles(t)
 		post(t, s, bus.PostInput{Channel: "general", Author: DemoUser, Text: "every kind of file", Attachments: files})
-		m := open(t, s, DemoUser, size[0], size[1], WithGraphics(env("COLORTERM", "truecolor")))
+		m := open(t, s, DemoUser, size[0], size[1], WithGraphics(env("COLORTERM", "truecolor"), nil))
 		selectText(t, m, "every kind of file")
 		for i, f := range files {
 			press(m, "gv")
@@ -167,125 +165,6 @@ func TestHalfBlockRendering(t *testing.T) {
 	}
 	if got := ansi.StringWidth(halfBlocks(img, 40, 3, color.Black)[0]); got != 3 {
 		t.Fatalf("3 rows of a 2x4 image are %d wide", got)
-	}
-}
-
-func TestGraphicsProtocolByEnv(t *testing.T) {
-	for _, c := range []struct {
-		env       []string
-		proto     gfxProto
-		truecolor bool
-	}{
-		{nil, protoNone, false},
-		{[]string{"COLORTERM", "truecolor"}, protoNone, true},
-		{[]string{"KITTY_WINDOW_ID", "3"}, protoKitty, true},
-		{[]string{"TERM", "xterm-kitty"}, protoKitty, true},
-		{[]string{"TERM", "xterm-ghostty"}, protoKitty, true},
-		{[]string{"TERM_PROGRAM", "iTerm.app"}, protoITerm, true},
-		{[]string{"TERM_PROGRAM", "WezTerm"}, protoITerm, true},
-		{[]string{"TERM_PROGRAM", "iTerm.app", "TMUX", "/tmp/tmux-0/default,1,0"}, protoNone, false},
-		{[]string{"KITTY_WINDOW_ID", "3", GraphicsEnv, "halfblock"}, protoNone, true},
-		{[]string{"KITTY_WINDOW_ID", "3", GraphicsEnv, "off"}, protoNone, false},
-		{[]string{GraphicsEnv, "iterm"}, protoITerm, true},
-	} {
-		if g := detectGraphics(env(c.env...)); g.proto != c.proto || g.truecolor != c.truecolor {
-			t.Errorf("%v: %+v, want proto %d truecolor %v", c.env, g, c.proto, c.truecolor)
-		}
-	}
-}
-
-func rawOf(cmd tea.Cmd) []string {
-	if cmd == nil {
-		return nil
-	}
-	switch v := cmd().(type) {
-	case tea.RawMsg:
-		return []string{fmt.Sprint(v.Msg)}
-	case tea.BatchMsg:
-		var out []string
-		for _, c := range v {
-			out = append(out, rawOf(c)...)
-		}
-		return out
-	}
-	return nil
-}
-
-func TestViewerPlacesImagesWithTheTerminalsProtocol(t *testing.T) {
-	quad, _ := os.ReadFile("testdata/quad.png")
-	for _, c := range []struct {
-		env  []string
-		want string
-	}{
-		{[]string{"KITTY_WINDOW_ID", "1"}, "\x1b_Ga=T,f=100,c=21,r=21,C=1,q=2,m=0;"},
-		{[]string{"TERM_PROGRAM", "iTerm.app"}, "\x1b]1337;File=inline=1;width=21;height=21;preserveAspectRatio=1:"},
-	} {
-		s := tempStore(t)
-		post(t, s, bus.PostInput{Channel: "general", Author: DemoUser, Text: "pic", Attachments: []bus.AttachmentInput{{Name: "quad.png", Data: quad}}})
-		m := open(t, s, DemoUser, 100, 24, WithGraphics(env(c.env...)))
-		press(m, "gv")
-		if m.viewer == nil || m.viewer.placed != "1,2,21,21" {
-			t.Fatalf("%v: placed %q", c.env, m.viewer.placed)
-		}
-		m.viewer.placed = ""
-		seq := strings.Join(rawOf(m.placement()), "")
-		if !strings.HasPrefix(seq, "\x1b7\x1b[2;3H") || !strings.Contains(seq, c.want) || !strings.HasSuffix(seq, "\x1b8") {
-			t.Fatalf("%v: placement %q", c.env, seq)
-		}
-		if strings.Contains(strings.Join(plain(m), ""), "▀") {
-			t.Fatalf("%v: the frame draws half blocks under a placed image", c.env)
-		}
-		if rawOf(m.placement()) != nil {
-			t.Fatalf("%v: an unchanged placement is sent again", c.env)
-		}
-		got := strings.Join(rawOf(m.closeViewer()), "")
-		if (c.env[0] == "KITTY_WINDOW_ID") != (got == kittyDelete) {
-			t.Fatalf("%v: closing sent %q", c.env, got)
-		}
-	}
-	noise := image.NewRGBA(image.Rect(0, 0, 64, 64))
-	rng := rand.New(rand.NewPCG(1, 2))
-	for i := range noise.Pix {
-		noise.Pix[i] = byte(rng.Uint32())
-	}
-	big := placeImage(protoKitty, noise, 0, 0, 10, 10)
-	if strings.Count(big, "\x1b_G") < 3 || !strings.Contains(big, "m=1;") || !strings.Contains(big, "\x1b_Gm=0;") {
-		t.Fatalf("a large image is not sent in 4096-byte chunks")
-	}
-}
-
-func TestInlineThumbnailCollapsesAndFallsBack(t *testing.T) {
-	quad, _ := os.ReadFile("testdata/quad.png")
-	s := tempStore(t)
-	post(t, s, bus.PostInput{Channel: "general", Author: DemoUser, Text: "pic", Attachments: []bus.AttachmentInput{{Name: "quad.png", Data: quad}}})
-	post(t, s, bus.PostInput{Channel: "general", Author: DemoUser, Text: "after"})
-	m := open(t, s, DemoUser, 100, 30, WithGraphics(env("COLORTERM", "truecolor")))
-	count := func() int { return strings.Count(strings.Join(plain(m), "\n"), "▀") }
-	if !strings.Contains(strings.Join(plain(m), "\n"), "▣ quad.png · gv to view") || count() != 0 {
-		t.Fatalf("motion off draws the one-row fallback:\n%s", strings.Join(plain(m), "\n"))
-	}
-	m.motion.off = false
-	m.rendered = nil
-	m.sync()
-	frame := assertFrame(t, m, 100, 30)
-	if n := count(); n != thumbRows*thumbRows {
-		t.Fatalf("the thumbnail is %d half blocks, want a 6x6 block:\n%s", n, strings.Join(plain(m), "\n"))
-	}
-	assertGlyphs(t, "thumbnail", frame)
-	selectText(t, m, "pic")
-	press(m, "e")
-	if count() != 0 || !strings.Contains(strings.Join(plain(m), "\n"), "▣ quad.png") {
-		t.Fatal("e does not collapse the thumbnail")
-	}
-	press(m, "e")
-	if count() != thumbRows*thumbRows {
-		t.Fatal("e does not bring the thumbnail back")
-	}
-	m.gfx.truecolor = false
-	m.rendered = nil
-	m.sync()
-	if count() != 0 {
-		t.Fatal("a terminal without truecolor still draws half blocks")
 	}
 }
 

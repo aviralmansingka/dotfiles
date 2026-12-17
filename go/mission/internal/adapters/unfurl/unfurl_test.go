@@ -3,6 +3,7 @@ package unfurl
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -110,7 +111,7 @@ func TestGenericCardFromOpenGraphTwitterAndOEmbed(t *testing.T) {
 		"GET https://charm.sh/blog":                 "page.html",
 		"GET https://www.vids.example/watch":        "twitter.html",
 		"GET https://www.vids.example/oembed?url=x": "oembed.json",
-		"GET https://img.example/cat.png":           "oembed.json",
+		"GET https://img.example/data":              "oembed.json",
 	}}
 	r := resolver(f, nil)
 	u, err := r.Fetch(context.Background(), "https://charm.sh/blog")
@@ -122,7 +123,7 @@ func TestGenericCardFromOpenGraphTwitterAndOEmbed(t *testing.T) {
 	if err != nil || u.Title != "Plain title" || u.Description != "Only a twitter card here." || u.Site != "VidSite" || u.Author != "Ana" {
 		t.Fatalf("twitter/oembed card = %+v, %v", u, err)
 	}
-	if _, err := r.Fetch(context.Background(), "https://img.example/cat.png"); !errors.Is(err, errNoPreview) {
+	if _, err := r.Fetch(context.Background(), "https://img.example/data"); !errors.Is(err, errNoPreview) {
 		t.Fatalf("a non-HTML page: %v", err)
 	}
 }
@@ -234,5 +235,47 @@ func TestFixturesEnvReplacesTheNetwork(t *testing.T) {
 	}
 	if u, _ := r.Unfurl(context.Background(), "https://elsewhere.example/"); u.Kind != bus.UnfurlNone {
 		t.Fatalf("an unrouted URL = %+v", u)
+	}
+}
+
+type memBlobs map[string][]byte
+
+func (b memBlobs) SaveBlob(_ context.Context, data []byte) (string, error) {
+	sha := fmt.Sprintf("%064x", len(b)+1)
+	b[sha] = data
+	return sha, nil
+}
+
+func (b memBlobs) BlobPath(sha string) string { return "/blobs/" + sha }
+
+func TestImageLinksAreFetchedIntoTheBus(t *testing.T) {
+	f := &Fixtures{Dir: "testdata", Routes: map[string]string{
+		"GET https://img.example/pics/quad.png": "quad.png",
+		"GET https://img.example/fake.png":      "page.html",
+	}}
+	r := resolver(f, nil)
+	blobs := memBlobs{}
+	r.Blobs = blobs
+	u, err := r.Fetch(context.Background(), "https://img.example/pics/quad.png")
+	if err != nil || u.Kind != bus.UnfurlImage || u.Title != "quad.png" || u.Field("pixels") != "2x4" || u.Field("type") != "image/png" {
+		t.Fatalf("image card = %+v, %v", u, err)
+	}
+	if data := blobs[u.Field("sha256")]; len(data) == 0 || u.Field("size") != fmt.Sprint(len(data)) {
+		t.Fatalf("the bytes are not on the bus: %v", u.Fields)
+	}
+	if got := f.Got[0].Header.Get("Accept"); got != "image/*" {
+		t.Fatalf("Accept = %q", got)
+	}
+	r.MaxImage = 50
+	if _, err := r.Fetch(context.Background(), "https://img.example/pics/quad.png"); err == nil || !strings.Contains(err.Error(), "over 50 bytes") {
+		t.Fatalf("an image over the cap: %v", err)
+	}
+	r.MaxImage = 8 << 20
+	if _, err := r.Fetch(context.Background(), "https://img.example/fake.png"); !errors.Is(err, errNoPreview) {
+		t.Fatalf("HTML behind a .png link: %v", err)
+	}
+	r.Blobs = nil
+	if _, err := r.Fetch(context.Background(), "https://img.example/pics/quad.png"); err == nil {
+		t.Fatal("no blob store, yet an image card")
 	}
 }

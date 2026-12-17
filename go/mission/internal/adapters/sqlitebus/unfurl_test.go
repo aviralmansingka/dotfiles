@@ -3,7 +3,9 @@ package sqlitebus
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,5 +66,20 @@ func TestURLsInText(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("URLs = %q, want %q", got, want)
 		}
+	}
+}
+
+func TestBlobsForImageLinks(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
+	sha, err := s.SaveBlob(context.Background(), []byte("png bytes"))
+	if err != nil || len(sha) != 64 {
+		t.Fatalf("SaveBlob = %q, %v", sha, err)
+	}
+	data, err := os.ReadFile(s.BlobPath(sha))
+	if err != nil || string(data) != "png bytes" {
+		t.Fatalf("blob = %q, %v", data, err)
+	}
+	if s.BlobPath("../../etc/passwd") != "" || s.BlobPath(strings.Repeat("Z", 64)) != "" {
+		t.Fatal("BlobPath takes only a SHA-256")
 	}
 }

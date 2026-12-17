@@ -25,7 +25,8 @@ wait /Message #general/
 key Enter
 wait /GitHub · aviralmansingka\/dotfiles #775/
 wait /● open · aviral · ✓ CI passing · approved/
-expect /▣ sunset\.png · gv to view/
+expect /sunset\.png · 227 B/
+expect-not /📎 sunset\.png/
 capture rich-card
 
 # gv asks which file; 1 views the image as half blocks under tmux.

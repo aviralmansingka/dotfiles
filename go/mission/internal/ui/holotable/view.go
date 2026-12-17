@@ -837,8 +837,8 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 			sep = " "
 		}
 	}
-	body = append(body, m.attachmentRows(msg.Attachments, textW)...)
-	body = append(body, m.thumbRows(msg, textW)...)
+	body = append(body, m.attachmentRows(m.chipFiles(msg), textW)...)
+	body = append(body, m.imageRows(msg, textW)...)
 	body = append(body, m.unfurlRows(msg, textW)...)
 	body = append(body, m.reactionRows(msg, textW)...)
 	for _, line := range body {

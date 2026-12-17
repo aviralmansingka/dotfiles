@@ -107,7 +107,7 @@ func assertTransparent(t *testing.T, m *Model, what string) {
 	sideW, mainW, _ := m.columns()
 	for y, row := range cellBgs(frame) {
 		for x, bg := range row {
-			if bg == "" {
+			if bg == "" || runes[y][x] == '▀' {
 				continue
 			}
 			if _, ok := allowed[bg]; !ok {

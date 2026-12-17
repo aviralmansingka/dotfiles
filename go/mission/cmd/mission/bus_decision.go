@@ -54,6 +54,20 @@ func (b decisionBus) HiddenUnfurls(ctx context.Context, ids []int64) (map[int64]
 	return map[int64]bool{}, nil
 }
 
+func (b decisionBus) SaveBlob(ctx context.Context, data []byte) (string, error) {
+	if bl, ok := b.Store.(bus.Blobs); ok {
+		return bl.SaveBlob(ctx, data)
+	}
+	return "", fmt.Errorf("%w: this store keeps no blobs", bus.ErrNotFound)
+}
+
+func (b decisionBus) BlobPath(sha string) string {
+	if bl, ok := b.Store.(bus.Blobs); ok {
+		return bl.BlobPath(sha)
+	}
+	return ""
+}
+
 func decisionPostByKey(ctx context.Context, b bus.Store, author, key string) (*bus.Message, error) {
 	if key == "" {
 		return nil, nil

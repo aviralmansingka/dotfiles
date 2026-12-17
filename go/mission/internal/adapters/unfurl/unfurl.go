@@ -34,6 +34,8 @@ type Resolver struct {
 	TTL      time.Duration
 	Timeout  time.Duration
 	MaxBytes int64
+	MaxImage int64
+	Blobs    bus.Blobs
 }
 
 const EnvSwitch = "MISSION_UNFURL"
@@ -51,8 +53,10 @@ func New(cache bus.UnfurlCache, slack SlackMessages) *Resolver {
 	if dir := os.Getenv(FixturesEnv); dir != "" {
 		doer = &Fixtures{Dir: dir}
 	}
-	return &Resolver{HTTP: doer, Cache: cache, Slack: slack, Getenv: os.Getenv, Now: time.Now,
-		TTL: 15 * time.Minute, Timeout: 5 * time.Second, MaxBytes: 1 << 20}
+	r := &Resolver{HTTP: doer, Cache: cache, Slack: slack, Getenv: os.Getenv, Now: time.Now,
+		TTL: 15 * time.Minute, Timeout: 5 * time.Second, MaxBytes: 1 << 20, MaxImage: 8 << 20}
+	r.Blobs, _ = cache.(bus.Blobs)
+	return r
 }
 
 var errNoPreview = errors.New("no preview")
@@ -87,6 +91,9 @@ func (r *Resolver) Fetch(ctx context.Context, raw string) (bus.Unfurl, error) {
 	if ref, ok := githubRef(p); ok {
 		return r.github(ctx, raw, ref)
 	}
+	if imageLink(p) {
+		return r.image(ctx, raw, p)
+	}
 	if id, ok := linearRef(p); ok && r.Getenv("LINEAR_API_KEY") != "" {
 		return r.linear(ctx, raw, id)
 	}
@@ -94,6 +101,10 @@ func (r *Resolver) Fetch(ctx context.Context, raw string) (bus.Unfurl, error) {
 }
 
 func (r *Resolver) get(ctx context.Context, method, target string, body []byte, header map[string]string) ([]byte, string, error) {
+	return r.getN(ctx, method, target, body, header, r.MaxBytes)
+}
+
+func (r *Resolver) getN(ctx context.Context, method, target string, body []byte, header map[string]string, limit int64) ([]byte, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
 	var rd io.Reader
@@ -116,7 +127,7 @@ func (r *Resolver) get(ctx context.Context, method, target string, body []byte, 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, "", fmt.Errorf("%s %s: %s", method, target, resp.Status)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, r.MaxBytes))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	return data, resp.Header.Get("Content-Type"), err
 }
 
