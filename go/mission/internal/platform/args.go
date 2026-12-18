@@ -98,6 +98,8 @@ func BusOption(verb, key string) (value, isSwitch bool) {
 		return key == "brief", false
 	case "reopen":
 		return key == "from", false
+	case "doctor":
+		return key == "wait", false
 	case "captain":
 		return key == "sortie", false
 	case "ask":
