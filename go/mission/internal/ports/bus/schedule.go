@@ -26,6 +26,7 @@ type Schedule struct {
 	Labels     map[string]string `json:"labels,omitempty"`
 	NextAt     *time.Time        `json:"next_at,omitempty"`
 	EverySecs  int64             `json:"every_s,omitempty"`
+	Weekdays   bool              `json:"weekdays,omitempty"`
 	Until      *time.Time        `json:"until_at,omitempty"`
 	TimesLeft  int               `json:"times_left,omitempty"`
 	N          int               `json:"n"`
@@ -34,15 +35,16 @@ type Schedule struct {
 }
 
 type ScheduleInput struct {
-	Author  string
-	Channel string
-	Re      int64
-	Text    string
-	Labels  map[string]string
-	At      time.Time
-	Every   time.Duration
-	Until   time.Time
-	Times   int
+	Author   string
+	Channel  string
+	Re       int64
+	Text     string
+	Labels   map[string]string
+	At       time.Time
+	Every    time.Duration
+	Weekdays bool
+	Until    time.Time
+	Times    int
 }
 
 type ScheduleFilter struct {
@@ -80,6 +82,8 @@ func ValidSchedule(in ScheduleInput) error {
 		return fmt.Errorf("%w: times %d", ErrInvalid, in.Times)
 	case in.Every == 0 && (!in.Until.IsZero() || in.Times != 0):
 		return fmt.Errorf("%w: an end needs a repeat interval", ErrInvalid)
+	case in.Weekdays && in.Every == 0:
+		return fmt.Errorf("%w: weekdays needs a repeat interval", ErrInvalid)
 	case !in.Until.IsZero() && in.Until.Before(in.At):
 		return fmt.Errorf("%w: the schedule ends before it starts", ErrInvalid)
 	}
@@ -121,12 +125,129 @@ func (s Schedule) Advance(now time.Time) Schedule {
 	if next.Before(now) || next.Equal(now) {
 		next = next.Add(now.Sub(next).Truncate(every) + every)
 	}
+	if s.Weekdays {
+		next = SkipWeekend(next)
+	}
 	if s.Until != nil && next.After(*s.Until) {
 		s.NextAt = nil
 		return s
 	}
 	s.NextAt = &next
 	return s
+}
+
+func SkipWeekend(t time.Time) time.Time {
+	switch t.Local().Weekday() {
+	case time.Saturday:
+		return t.AddDate(0, 0, 2)
+	case time.Sunday:
+		return t.AddDate(0, 0, 1)
+	}
+	return t
+}
+
+func ParseEvery(spec string) (time.Duration, bool, error) {
+	const day = 24 * time.Hour
+	switch strings.ToLower(spec) {
+	case "hour", "hourly":
+		return time.Hour, false, nil
+	case "day", "daily":
+		return day, false, nil
+	case "weekday", "weekdays":
+		return day, true, nil
+	case "week", "weekly":
+		return 7 * day, false, nil
+	}
+	d, err := time.ParseDuration(spec)
+	if n, cut := strings.CutSuffix(spec, "d"); cut {
+		var days int
+		days, err = strconv.Atoi(n)
+		d = time.Duration(days) * day
+	} else if n, cut := strings.CutSuffix(spec, "w"); cut {
+		var weeks int
+		weeks, err = strconv.Atoi(n)
+		d = time.Duration(weeks) * 7 * day
+	}
+	if err != nil || d < time.Second || d%time.Second != 0 {
+		return 0, false, fmt.Errorf("%w: repeat %q (want 2h, 30m, 3d, hour, day, weekday or week)", ErrInvalid, spec)
+	}
+	return d, false, nil
+}
+
+func ParseRepeat(s string, now time.Time) (every time.Duration, weekdays bool, at time.Time, rest string, err error) {
+	spec, rest := cutWord(s)
+	if every, weekdays, err = ParseEvery(spec); err != nil {
+		return 0, false, time.Time{}, "", err
+	}
+	at = now.Add(every)
+	if clock, after := cutWord(rest); clock != "" {
+		if t, err := time.Parse("15:04", clock); err == nil && every >= 24*time.Hour {
+			at, rest = ParseClock(t, now), after
+		}
+	}
+	if weekdays {
+		at = SkipWeekend(at)
+	}
+	return every, weekdays, at, rest, nil
+}
+
+func ParseClock(hm, now time.Time) time.Time {
+	day := now.Local()
+	at := time.Date(day.Year(), day.Month(), day.Day(), hm.Hour(), hm.Minute(), 0, 0, time.Local)
+	if !at.After(now) {
+		at = at.AddDate(0, 0, 1)
+	}
+	return at
+}
+
+func cutWord(s string) (string, string) {
+	s = strings.TrimLeft(s, " \t\n")
+	i := strings.IndexAny(s, " \t\n")
+	if i < 0 {
+		return s, ""
+	}
+	return s[:i], strings.TrimLeft(s[i:], " \t\n")
+}
+
+func (s Schedule) Repeat() string {
+	if s.EverySecs == 0 {
+		return ""
+	}
+	every := time.Duration(s.EverySecs) * time.Second
+	clock := ""
+	if s.NextAt != nil {
+		clock = " " + s.NextAt.Local().Format("15:04")
+	}
+	var out string
+	switch {
+	case s.Weekdays && every == 24*time.Hour:
+		out = "every weekday" + clock
+	case every == 24*time.Hour:
+		out = "every day" + clock
+	case every == 7*24*time.Hour && s.NextAt != nil:
+		out = "every " + s.NextAt.Local().Format("Mon") + clock
+	case every%(24*time.Hour) == 0:
+		out = fmt.Sprintf("every %dd%s", every/(24*time.Hour), clock)
+	default:
+		d := every.String()
+		if strings.HasSuffix(d, "m0s") {
+			d = strings.TrimSuffix(d, "0s")
+		}
+		if strings.HasSuffix(d, "h0m") {
+			d = strings.TrimSuffix(d, "0m")
+		}
+		out = "every " + d
+	}
+	if s.Weekdays && every != 24*time.Hour {
+		out += " on weekdays"
+	}
+	switch {
+	case s.TimesLeft > 0:
+		out += fmt.Sprintf(", %d left", s.TimesLeft)
+	case s.Until != nil:
+		out += " until " + s.Until.Local().Format("Jan 2 15:04")
+	}
+	return out
 }
 
 func ParseScheduleID(arg string) (int64, error) {
@@ -153,11 +274,10 @@ func ParseAt(s string, now time.Time) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, fmt.Errorf("%w: time %q (want 30m, 17:00, tomorrow 9:00, or 2026-01-02T15:04)", ErrInvalid, s)
 	}
-	at := time.Date(day.Year(), day.Month(), day.Day(), hm.Hour(), hm.Minute(), 0, 0, time.Local)
-	if !tomorrow && !at.After(now) {
-		at = at.AddDate(0, 0, 1)
+	if !tomorrow {
+		return ParseClock(hm, now), nil
 	}
-	return at, nil
+	return time.Date(day.Year(), day.Month(), day.Day(), hm.Hour(), hm.Minute(), 0, 0, time.Local), nil
 }
 
 func ParseWhen(s string, now time.Time) (time.Time, error) {

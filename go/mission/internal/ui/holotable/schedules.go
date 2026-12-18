@@ -27,14 +27,16 @@ type (
 )
 
 type schedEdit struct {
-	sch  bus.Schedule
-	time bool
+	sch    bus.Schedule
+	time   bool
+	repeat bool
 }
 
 var laterPresets = []struct{ label, when string }{
 	{"In 30 min", "30m"},
 	{"In 1 h", "1h"},
 	{"Tomorrow 9:00", "tomorrow 9:00"},
+	{"Every weekday 9:00", "every weekday 9:00"},
 }
 
 func (m *Model) loadSchedules() tea.Cmd {
@@ -101,6 +103,8 @@ func (m *Model) scheduleKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.startSchedEdit(false), true
 	case "t":
 		return m.startSchedEdit(true), true
+	case "r":
+		return m.startRepeatEdit(), true
 	}
 	return nil, false
 }
@@ -123,6 +127,7 @@ func (m *Model) openScheduleActions() {
 		{"Cancel", m.cancelSchedule},
 		{"Edit text", func() tea.Cmd { return m.startSchedEdit(false) }},
 		{"Change time", func() tea.Cmd { return m.startSchedEdit(true) }},
+		{"Change repeat", m.startRepeatEdit},
 	}}
 }
 
@@ -155,6 +160,44 @@ func (m *Model) startSchedEdit(retime bool) tea.Cmd {
 	return m.filter.Focus()
 }
 
+func (m *Model) startRepeatEdit() tea.Cmd {
+	s, ok := m.selectedSchedule()
+	if !ok {
+		return nil
+	}
+	m.mode, m.schedEdit = ModeLabel, &schedEdit{sch: s, repeat: true}
+	m.filter.Reset()
+	m.filter.Prompt = "every "
+	m.filter.Placeholder = fmt.Sprintf("repeat s%d: 2h, day 17:00, weekday 9:00, week, or off", s.ID)
+	if r := s.Repeat(); r != "" {
+		m.filter.SetValue(strings.TrimPrefix(r, "every "))
+	}
+	return m.filter.Focus()
+}
+
+func (m *Model) applyRepeat(s bus.Schedule, value string) tea.Cmd {
+	in := bus.ScheduleInput{At: *s.NextAt}
+	if value != "off" {
+		var rest string
+		var err error
+		in.Every, in.Weekdays, in.At, rest, err = bus.ParseRepeat(value, now())
+		switch {
+		case err != nil:
+			m.flash = err.Error()
+			return nil
+		case rest != "":
+			m.flash = "repeat takes an interval and a time, like weekday 9:00"
+			return nil
+		case !strings.Contains(value, ":"):
+			in.At = *s.NextAt
+			if in.Weekdays {
+				in.At = bus.SkipWeekend(in.At)
+			}
+		}
+	}
+	return m.replace(s, s.Text, in)
+}
+
 func (m *Model) schedEditKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "ctrl+c":
@@ -165,6 +208,9 @@ func (m *Model) schedEditKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.closeLabel()
 		if msg.String() == "esc" || value == "" {
 			return nil
+		}
+		if e.repeat {
+			return m.applyRepeat(e.sch, strings.TrimPrefix(value, "every "))
 		}
 		text, at := e.sch.Text, *e.sch.NextAt
 		if e.time {
@@ -184,10 +230,17 @@ func (m *Model) schedEditKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) reschedule(s bus.Schedule, text string, at time.Time) tea.Cmd {
-	in := bus.ScheduleInput{Author: s.Author, Channel: s.Channel, Re: s.Re, Text: text, Labels: s.Labels, At: at,
-		Every: time.Duration(s.EverySecs) * time.Second, Times: s.TimesLeft}
+	in := bus.ScheduleInput{At: at, Every: time.Duration(s.EverySecs) * time.Second, Weekdays: s.Weekdays, Times: s.TimesLeft}
 	if s.Until != nil {
 		in.Until = *s.Until
+	}
+	return m.replace(s, text, in)
+}
+
+func (m *Model) replace(s bus.Schedule, text string, in bus.ScheduleInput) tea.Cmd {
+	in.Author, in.Channel, in.Re, in.Text, in.Labels = s.Author, s.Channel, s.Re, text, s.Labels
+	if in.Every == 0 {
+		in.Until, in.Times = time.Time{}, 0
 	}
 	if err := bus.ValidSchedule(in); err != nil {
 		m.flash = err.Error()
@@ -226,25 +279,30 @@ func cutField(s string) (string, string) {
 
 func (m *Model) later(name string, d *draft, thread bool, args string) tea.Cmd {
 	when, body := cutField(args)
-	if when == "tomorrow" {
+	in := bus.ScheduleInput{Author: m.actor, Labels: d.labels}
+	var err error
+	switch when {
+	case "every":
+		in.Every, in.Weekdays, in.At, body, err = bus.ParseRepeat(body, now())
+	case "tomorrow":
 		var clock string
 		clock, body = cutField(body)
-		when += " " + clock
+		in.At, err = bus.ParseWhen(when+" "+clock, now())
+	default:
+		in.At, err = bus.ParseWhen(when, now())
 	}
 	switch {
 	case body == "":
-		d.err = errors.New("/later WHEN TEXT: 30m, 17:00 or tomorrow 9:00, then the message")
+		d.err = errors.New("/later WHEN TEXT: 30m, 17:00, tomorrow 9:00 or every weekday 9:00, then the message")
 		return nil
 	case len(d.files) > 0:
 		d.err = errors.New("/later cannot send attachments")
 		return nil
-	}
-	at, err := bus.ParseWhen(when, now())
-	if err != nil {
+	case err != nil:
 		d.err = err
 		return nil
 	}
-	in := bus.ScheduleInput{Author: m.actor, Text: body, Labels: d.labels, At: at}
+	in.Text = body
 	if thread {
 		in.Re = m.threadRoot()
 	} else {
@@ -280,6 +338,9 @@ func (m *Model) applyScheduled(v scheduledMsg) tea.Cmd {
 	}
 	m.tidy(v.key)
 	m.flash = fmt.Sprintf("scheduled s%d for %s", v.sch.ID, clock(*v.sch.NextAt))
+	if r := v.sch.Repeat(); r != "" {
+		m.flash += ", " + r
+	}
 	return m.loadSchedules()
 }
 
@@ -316,7 +377,11 @@ func (m *Model) scheduledRows(thread bool, w int) []string {
 		mine := !thread && m.view.kind == entryChannel && s.Re == 0 && s.Channel == m.view.path ||
 			thread && m.threadOpen && s.Re != 0 && s.Re == m.threadRoot()
 		if mine {
-			rows = append(rows, fit("  "+faint.Render("⏲ "+clock(*s.NextAt)+" · "+firstLine(s.Text)), w))
+			repeat := ""
+			if s.EverySecs != 0 {
+				repeat = " ↻"
+			}
+			rows = append(rows, fit("  "+faint.Render("⏲ "+clock(*s.NextAt)+repeat+" · "+firstLine(s.Text)), w))
 		}
 	}
 	return rows
@@ -335,4 +400,13 @@ func (m *Model) updateSchedules(msg tea.Msg) (tea.Cmd, bool) {
 		return m.loadSchedules(), true
 	}
 	return nil, false
+}
+
+func (m *Model) scheduleRepeat(id int64) string {
+	for _, s := range m.schedules {
+		if s.ID == id {
+			return s.Repeat()
+		}
+	}
+	return ""
 }

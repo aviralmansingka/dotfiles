@@ -258,6 +258,9 @@ CREATE TABLE dispatch_sessions (
 ALTER TABLE inbox ADD COLUMN snoozed_until TEXT;
 ALTER TABLE inbox ADD COLUMN done_at TEXT;
 `,
+	`
+ALTER TABLE schedules ADD COLUMN weekdays INTEGER NOT NULL DEFAULT 0 CHECK (weekdays IN (0, 1));
+`,
 }
 
 const schemaVersionTable = `

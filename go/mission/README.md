@@ -228,7 +228,7 @@ mission inbox snooze ID... (--until T | --for D | --off)   # back unread when du
 mission inbox done ID... [--undo]          # read and out of the inbox; --undo restores
 mission tags [--reason mention|thread] [--after ID] [--limit N] [--wait D]
 mission inbox follow CHANNEL|ID | inbox unfollow CHANNEL|ID | inbox follows
-mission schedule CHANNEL|ID TEXT (--in D | --at T | --every D) [--until T | --for D | --times N] [--label k=v]...
+mission schedule CHANNEL|ID TEXT (--in D | --at T | --every R) [--until T | --for D | --times N] [--label k=v]...
 mission schedule cancel sN
 mission schedules [--all] | schedules run
 ```
@@ -267,7 +267,8 @@ and bytes, in the same order; otherwise it is an `idempotency_conflict`.
 
 `schedule` posts TEXT later as you: once after `--in 1h` or at `--at T` (`17:00`, the
 next one; `tomorrow 9:00`; RFC 3339; or local `2026-01-02T15:04`), or every `--every 30m`, first one interval out unless
-`--in` or `--at` sets it. `--until`, `--for` (from the first send) and `--times`
+`--in` or `--at` sets it. `--every` also takes `3d`, `1w`, `hour`, `day`, `week`
+and `weekday`, which skips Saturday and Sunday: `--every weekday --at 9:00`. `--until`, `--for` (from the first send) and `--times`
 end a repeat; missed repeats collapse into one send. Each post carries
 `mission.schedule=sN` and `mission.schedule.n`, and lands in your own inbox, so
 a schedule works as a reminder. No daemon sends them: `tail`, `wait`,

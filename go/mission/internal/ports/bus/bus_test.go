@@ -122,3 +122,45 @@ func TestParseWhen(t *testing.T) {
 		}
 	}
 }
+
+func TestParseRepeat(t *testing.T) {
+	saturday := time.Date(2026, 1, 3, 10, 0, 0, 0, time.Local)
+	for _, tc := range []struct {
+		in, rest, repeat string
+		every            time.Duration
+		weekdays         bool
+		at               time.Time
+	}{
+		{"weekday 9:00 standup", "standup", "every weekday 09:00", 24 * time.Hour, true, time.Date(2026, 1, 5, 9, 0, 0, 0, time.Local)},
+		{"2h ping", "ping", "every 2h", 2 * time.Hour, false, saturday.Add(2 * time.Hour)},
+		{"day 17:00 wrap up", "wrap up", "every day 17:00", 24 * time.Hour, false, time.Date(2026, 1, 3, 17, 0, 0, 0, time.Local)},
+		{"week 9:00 review", "review", "every Sun 09:00", 7 * 24 * time.Hour, false, time.Date(2026, 1, 4, 9, 0, 0, 0, time.Local)},
+		{"90m 9:00 x", "9:00 x", "every 1h30m", 90 * time.Minute, false, saturday.Add(90 * time.Minute)},
+		{"3d hi", "hi", "every 3d 10:00", 72 * time.Hour, false, saturday.Add(72 * time.Hour)},
+	} {
+		every, weekdays, at, rest, err := ParseRepeat(tc.in, saturday)
+		if err != nil || every != tc.every || weekdays != tc.weekdays || !at.Equal(tc.at) || rest != tc.rest {
+			t.Errorf("ParseRepeat(%q) = %v %v %v %q %v", tc.in, every, weekdays, at, rest, err)
+			continue
+		}
+		s := Schedule{EverySecs: int64(every / time.Second), Weekdays: weekdays, NextAt: &at}
+		if got := s.Repeat(); got != tc.repeat {
+			t.Errorf("Repeat(%q) = %q, want %q", tc.in, got, tc.repeat)
+		}
+	}
+	for _, in := range []string{"fortnight x", "0s x", "1500ms x", "-2h x", ""} {
+		if _, _, _, _, err := ParseRepeat(in, saturday); !errors.Is(err, ErrInvalid) {
+			t.Errorf("ParseRepeat(%q) err = %v", in, err)
+		}
+	}
+	ends := Schedule{EverySecs: 3600, TimesLeft: 3}
+	if got := ends.Repeat(); got != "every 1h, 3 left" {
+		t.Errorf("Repeat with times = %q", got)
+	}
+	if got := (Schedule{EverySecs: 30}).Repeat(); got != "every 30s" {
+		t.Errorf("Repeat 30s = %q", got)
+	}
+	if got := (Schedule{}).Repeat(); got != "" {
+		t.Errorf("one-off Repeat = %q", got)
+	}
+}

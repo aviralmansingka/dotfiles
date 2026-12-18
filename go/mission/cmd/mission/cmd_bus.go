@@ -70,10 +70,12 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
   mission inbox done ID... [--undo]
       Mark entries done: read and removed from the inbox; --undo restores them.
   mission inbox follow|unfollow CHANNEL|ID | inbox follows
-  mission schedule CHANNEL|ID TEXT (--in D | --at T | --every D)
+  mission schedule CHANNEL|ID TEXT (--in D | --at T | --every R)
       [--until T | --for D | --times N] [--label k=v]...
       Post TEXT later as you: once after --in or at --at, or every --every
-      (first send one interval out unless --in or --at). --for runs from the
+      (first send one interval out unless --in or --at). R is a duration
+      (2h, 3d, 1w) or hour, day, week or weekday, which skips Saturday and
+      Sunday: --every weekday --at 9:00 is a standup. --for runs from the
       first send. T is RFC 3339 or local 2006-01-02T15:04. Scheduled posts
       carry mission.schedule=sN and land in your own inbox too.
   mission schedule cancel sN

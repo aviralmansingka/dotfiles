@@ -684,7 +684,7 @@ func (m *Model) paneHead(w int) (string, string) {
 	case entryFollowThread:
 		title, sub = "★ Thread #"+m.view.path, "followed thread"
 	case entryScheduled:
-		title, sub = "⏲ Scheduled", "x cancel · e edit · t time"
+		title, sub = "⏲ Scheduled", "x cancel · e edit · t time · r repeat"
 	default:
 		title = "# " + channelName(m.view.path)
 		if m.view.path != channelName(m.view.path) {
@@ -1070,6 +1070,9 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 			}
 			if m.view.kind == entryScheduled {
 				l.tail = append(l.tail, m.pal.fg(m.pal.muted).Render(fmt.Sprintf("⏲ s%d", -it.msg.ID)))
+				if r := m.scheduleRepeat(-it.msg.ID); r != "" {
+					l.tail = append(l.tail, m.pal.fg(m.pal.text).Render("↻ "+r))
+				}
 			}
 		}
 		if it.reason != "" {

@@ -13,7 +13,7 @@ import (
 )
 
 const scheduleColumns = `id, author, channel, COALESCE(re, 0), text, labels, next_at, COALESCE(every_s, 0), until_at,
-	COALESCE(times_left, 0), n, canceled_at, created_at`
+	COALESCE(times_left, 0), n, canceled_at, created_at, weekdays`
 
 func (s *Store) Schedule(ctx context.Context, in bus.ScheduleInput) (bus.Schedule, error) {
 	if err := bus.ValidSchedule(in); err != nil {
@@ -51,9 +51,9 @@ func (s *Store) Schedule(ctx context.Context, in bus.ScheduleInput) (bus.Schedul
 		if err := s.touchActor(ctx, tx, in.Author, "", at); err != nil {
 			return err
 		}
-		r, err := tx.ExecContext(ctx, `INSERT INTO schedules(author, channel, re, text, labels, next_at, every_s, until_at, times_left, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, in.Author, channel, nullID(in.Re), in.Text, string(labels), stamp(in.At),
-			nullID(int64(in.Every/time.Second)), nullTime(in.Until), nullID(int64(in.Times)), at)
+		r, err := tx.ExecContext(ctx, `INSERT INTO schedules(author, channel, re, text, labels, next_at, every_s, until_at, times_left, created_at, weekdays)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, in.Author, channel, nullID(in.Re), in.Text, string(labels), stamp(in.At),
+			nullID(int64(in.Every/time.Second)), nullTime(in.Until), nullID(int64(in.Times)), at, in.Weekdays)
 		if err != nil {
 			return err
 		}
@@ -190,7 +190,7 @@ func scanSchedules(rows *sql.Rows, err error) ([]bus.Schedule, error) {
 		var labels, created string
 		var next, until, canceled sql.NullString
 		if err := rows.Scan(&sch.ID, &sch.Author, &sch.Channel, &sch.Re, &sch.Text, &labels, &next, &sch.EverySecs,
-			&until, &sch.TimesLeft, &sch.N, &canceled, &created); err != nil {
+			&until, &sch.TimesLeft, &sch.N, &canceled, &created, &sch.Weekdays); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(labels), &sch.Labels); err != nil {
