@@ -70,6 +70,10 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
   mission inbox done ID... [--undo]
       Mark entries done: read and removed from the inbox; --undo restores them.
   mission inbox follow|unfollow CHANNEL|ID | inbox follows
+  mission watch [CHANNEL|ID] | unwatch CHANNEL|ID
+      Watch a channel or a thread: its posts by people land in your inbox
+      (an agent's mention or dispatch wake too); with no target, list your
+      watches. Posting in a thread follows it without watching it.
   mission schedule CHANNEL|ID TEXT (--in D | --at T | --every R)
       [--until T | --for D | --times N] [--label k=v]...
       Post TEXT later as you: once after --in or at --at, or every --every
@@ -104,7 +108,7 @@ type busResponse map[string]any
 
 func isBusCommand(verb string) bool {
 	switch verb {
-	case "whoami", "actors", "presence", "channels", "post", "reply", "edit", "delete", "react", "typing", "label", "read", "tail", "wait", "inbox", "tags", "attachment", "unfurl", "schedule", "schedules":
+	case "whoami", "actors", "presence", "channels", "post", "reply", "edit", "delete", "react", "typing", "label", "read", "tail", "wait", "inbox", "tags", "watch", "unwatch", "attachment", "unfurl", "schedule", "schedules":
 		return true
 	}
 	return false
@@ -343,6 +347,8 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 		return runWait(ctx, s, a, base, out)
 	case "inbox", "tags":
 		return runInbox(ctx, s, a, actor, base, out)
+	case "watch", "unwatch":
+		return runWatch(ctx, s, a, actor, base, out)
 	case "schedule", "schedules":
 		return runSchedule(ctx, s, a, actor, base, out)
 	}

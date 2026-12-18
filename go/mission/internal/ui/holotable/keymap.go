@@ -157,7 +157,7 @@ var Keymap = []Binding{
 	bind("Inbox and follows", actInboxUnread, "U", "toggle unread-only inbox", "U"),
 	bind("Inbox and follows", actWriteHelp, "1–4", "inbox: all / mentions only / thread / channel"),
 	bind("Inbox and follows", actWriteHelp, "5–7", "inbox: decision / failure / checkpoint"),
-	bind("Inbox and follows", actFollow, "f", "follow sidebar channel or selected thread"),
+	bind("Inbox and follows", actFollow, "f", "watch or unwatch the channel or thread"),
 	bind("Views", actGoTasks, "gt", "go to tasks", "g t"),
 	bind("Views", actFilter, "/", "filter: by: label:k=v text: reason: (tasks: their own)", "/"),
 	bind("Views", actUnchip, "x / backspace", "drop the last chip, /attach file or link preview", "x", "backspace"),

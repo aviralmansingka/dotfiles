@@ -680,7 +680,7 @@ func (m *Model) paneHead(w int) (string, string) {
 	case entryInbox:
 		title, sub = "@ Inbox", m.inboxFilterLabel()
 	case entryThreads:
-		title, sub = "↳ Tags", "followed threads with unread messages"
+		title, sub = "↳ Tags", "unread in followed threads, then ★ watched ones (f)"
 	case entryFollowThread:
 		title, sub = "★ Thread #"+m.view.path, "followed thread"
 	case entryScheduled:
@@ -1085,6 +1085,9 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 		}
 		if it.unseen > 0 {
 			l.tail = append(l.tail, m.roundPill(plural(it.unseen, "unread message", "unread messages")))
+		}
+		if it.watched {
+			l.tail = append(l.tail, m.pal.fg(m.pal.accent).Render("★"))
 		}
 		heads = append(heads, len(lines))
 		lines = append(lines, m.cachedMessage(it.msg, w, l)...)

@@ -133,7 +133,7 @@ func (m *Model) jumpTargets() []jumpTarget {
 			ts = append(ts, jumpTarget{kind: jumpThread, label: fmt.Sprintf("thread %d in #%s", p.root, p.view.path), view: p.view, root: p.root})
 		}
 	}
-	for _, f := range m.follows {
+	for _, f := range m.watches {
 		if f.Thread != 0 && !seen[f.Thread] {
 			seen[f.Thread] = true
 			ts = append(ts, jumpTarget{kind: jumpView, label: fmt.Sprintf("★ thread %d", f.Thread), view: view{kind: entryFollowThread, path: fmt.Sprint(f.Thread)}})
@@ -308,7 +308,7 @@ func (m *Model) switchProfile(actor string) tea.Cmd {
 	m.view, m.side, m.sideCur, m.focus = view{}, nil, 0, PaneSidebar
 	m.folded, m.last, m.lastView, m.history = map[string]bool{}, "", "", nil
 	m.notifications, m.mentionPending = notificationSettings{}, false
-	m.channels, m.follows, m.rootCounts = nil, nil, nil
+	m.channels, m.watches, m.rootCounts = nil, nil, nil
 	m.inbox, m.threadsUnread, m.threadInbox = 0, 0, map[int64]bool{}
 	m.inboxUnread, m.inboxReason, m.msgChips = false, "", nil
 	m.threadOpen, m.thread, m.threadID, m.items, m.mainCur = false, nil, 0, nil, 0

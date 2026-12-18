@@ -396,3 +396,33 @@ actors:
 		t.Fatal("an unknown harness loaded")
 	}
 }
+
+func TestDispatchWakesWatchers(t *testing.T) {
+	f := newDispatchFixture(t, "judge-demo-1", "scout-demo-1", "captain-demo")
+	root := f.say("general", "the deploy plan")
+	busOK(t, "aviral", "--as", "judge-demo-1", "watch", strconv.FormatInt(root.ID, 10))
+	busOK(t, "aviral", "--as", "scout-demo-1", "watch", "ops")
+	busOK(t, "aviral", "--as", "captain-demo", "reply", strconv.FormatInt(root.ID, 10), "an agent's note")
+	busOK(t, "aviral", "--as", "captain-demo", "post", "ops", "an agent's root")
+	if jobs := f.once(); len(jobs) != 0 {
+		t.Fatalf("an agent's post woke a watcher: %+v", jobs)
+	}
+	reply := f.say(strconv.FormatInt(root.ID, 10), "is this ready?")
+	opsRoot := f.say("ops", "ops is on fire")
+	jobs := f.once()
+	got := map[string]int64{}
+	for _, j := range jobs {
+		got[j.Actor] = j.Message
+	}
+	if len(jobs) != 3 || got["aviral/judge-demo-1"] != reply.ID || got["aviral/captain-demo"] != reply.ID || got["aviral/scout-demo-1"] != opsRoot.ID {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	if r := f.replies(opsRoot.ID); len(r) != 1 || r[0].Author != "aviral/scout-demo-1" {
+		t.Fatalf("scout replies = %+v", r)
+	}
+	f.say(strconv.FormatInt(opsRoot.ID, 10), "thanks")
+	if jobs := f.once(); len(jobs) != 1 || jobs[0].Actor != "aviral/scout-demo-1" {
+		t.Fatalf("a reply in the thread the watcher answered = %+v", jobs)
+	}
+	f.noOverlap()
+}

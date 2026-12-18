@@ -1,0 +1,43 @@
+# Watchers: f watches a thread, a person's reply raises its ★ count in the
+# sidebar and Tags, mission watch lists it, and the phone's Threads drawer
+# shows it. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/watch.drive
+size 110x30
+env MISSION_HOLOTABLE_MOTION=off
+env MISSION_CLOCK=2026-01-05T10:00:00
+
+run mission post general "Deploy plan for tonight" --as commander
+run mission post general "Lunch at noon?" --as captain-demo
+
+start holotable
+wait /Message #general/
+key Enter
+sleep 0.3
+key k
+sleep 0.2
+capture watch-before
+key f
+wait /★ thread #1/
+run mission reply 1 "The canary is green." --as commander
+wait /★ thread #1 +1 /
+capture watch-sidebar
+
+key C-k
+type Tags
+key Enter
+wait /↳ Tags.*1 unread message  ★.*Deploy plan for tonight/
+capture watch-tags
+
+run mission watch
+expect-run /"thread": 1/
+
+size 50x30
+sleep 0.4
+key \\
+sleep 0.3
+key 3
+wait /Deploy plan for tonight/
+capture watch-phone-threads
+
+key q
+wait-exit

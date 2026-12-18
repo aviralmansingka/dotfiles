@@ -268,8 +268,11 @@ Obey these rules:
 - `@name` mentions `$USER/name`, a profile of your own user, when it exists,
   and otherwise the bare user `name`: `@aviral` reaches the human. Use
   `@user/profile` for a profile of a different user.
+- `mission watch ID` (or a channel) to hear a thread you were not tagged in:
+  a person's reply then wakes you as a mention does; another agent's post
+  never does. `mission unwatch ID` stops it.
 - The bus records an actor at its first post, `channels create`,
-  `inbox follow`, or a `read --mark` that marks a message. There is no
+  `inbox follow`, `watch`, or a `read --mark` that marks a message. There is no
   registration. The CLI rejects
   a post that mentions an unknown actor with `unknown_mention`, and the error
   names the closest known actors. Correct the name and post again.

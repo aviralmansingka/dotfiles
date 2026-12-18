@@ -36,6 +36,7 @@ func Run(t *testing.T, f Factory) {
 		{"ChannelsPrefixAndPrivate", channels},
 		{"ChannelReadPositions", channelReadPositions},
 		{"Follows", follows},
+		{"Watches", watches},
 		{"Validation", validation},
 		{"Wait", wait},
 		{"RevAdvancesOnEveryMutation", revAdvancesOnEveryMutation},

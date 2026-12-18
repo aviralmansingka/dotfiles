@@ -420,3 +420,26 @@ func inboxMark(ctx context.Context, s bus.Store, a platform.Args, actor, base st
 	}
 	return err
 }
+
+func runWatch(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
+	out["next"] = base + " watch"
+	if a.At(0) == "watch" && len(a.Pos) == 1 {
+		watches, err := s.Watches(ctx, actor)
+		out["watches"] = jsonList(watches)
+		return err
+	}
+	if len(a.Pos) != 2 {
+		return mission.Problem("usage", "watch [CHANNEL|ID] | unwatch CHANNEL|ID")
+	}
+	t, err := followTarget(a.At(1))
+	if err != nil {
+		return err
+	}
+	if a.At(0) == "watch" {
+		err = s.Follow(ctx, actor, t)
+	} else {
+		err = s.Unfollow(ctx, actor, t)
+	}
+	out["target"] = t
+	return err
+}

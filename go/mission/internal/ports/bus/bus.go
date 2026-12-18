@@ -236,6 +236,7 @@ type Store interface {
 	Follow(ctx context.Context, actor string, t FollowTarget) error
 	Unfollow(ctx context.Context, actor string, t FollowTarget) error
 	Follows(ctx context.Context, actor string) ([]FollowTarget, error)
+	Watches(ctx context.Context, actor string) ([]FollowTarget, error)
 	MarkRead(ctx context.Context, actor string, ids []int64) (int, error)
 	MarkReadThrough(ctx context.Context, actor string, through int64) (int, error)
 	MarkUnread(ctx context.Context, actor string, ids []int64) (int, error)

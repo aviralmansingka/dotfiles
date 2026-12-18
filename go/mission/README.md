@@ -228,6 +228,7 @@ mission inbox snooze ID... (--until T | --for D | --off)   # back unread when du
 mission inbox done ID... [--undo]          # read and out of the inbox; --undo restores
 mission tags [--reason mention|thread] [--after ID] [--limit N] [--wait D]
 mission inbox follow CHANNEL|ID | inbox unfollow CHANNEL|ID | inbox follows
+mission watch [CHANNEL|ID] | unwatch CHANNEL|ID   # no target lists your watches
 mission schedule CHANNEL|ID TEXT (--in D | --at T | --every R) [--until T | --for D | --times N] [--label k=v]...
 mission schedule cancel sN
 mission schedules [--all] | schedules run
@@ -248,6 +249,15 @@ holds the lease, the cold-wake dispatcher answers instead (see Cold wake). Anoth
 agent's reply, or its post in a followed channel, wakes an agent only when it
 @mentions that agent.
 `scripts/mission-chat-latency ACTOR` posts a mention and times the clone's reply.
+
+`watch` follows a thread or a channel on purpose. Posting in a thread or
+being tagged in it follows it too, but only a watch lists it: Holotable's Tags
+(Threads on a phone) shows watched threads with their unread counts, and the
+sidebar marks them ★. A person's post in a watched thread lands in the
+watcher's inbox as `thread`; a new root in a watched channel as `channel`. A
+watching agent is woken by the cold-wake dispatcher or `tags --unread` as a mention
+would wake it, and still only for people's posts, so agents never wake each
+other. `unwatch` stops both the watch and the follow.
 
 Triage keeps the inbox short. `inbox snooze` hides entries until a time and
 returns them unread when due; `inbox done` marks them read and drops them.

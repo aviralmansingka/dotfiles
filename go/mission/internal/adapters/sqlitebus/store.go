@@ -1022,16 +1022,22 @@ func (s *Store) Follow(ctx context.Context, actor string, t bus.FollowTarget) er
 			if err := ensureChannel(ctx, tx, t.Channel, false, actor, at); err != nil {
 				return err
 			}
-			_, err := tx.ExecContext(ctx, `INSERT INTO follows(actor, channel, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
-				actor, t.Channel, at)
+			if _, err := tx.ExecContext(ctx, `INSERT INTO follows(actor, channel, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+				actor, t.Channel, at); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, `UPDATE follows SET watched = 1 WHERE actor = ? AND channel = ?`, actor, t.Channel)
 			return err
 		}
 		root, err := threadRoot(ctx, tx, t.Thread)
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO follows(actor, thread, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
-			actor, root, at)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO follows(actor, thread, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+			actor, root, at); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE follows SET watched = 1 WHERE actor = ? AND thread = ?`, actor, root)
 		return err
 	})
 }
@@ -1076,11 +1082,19 @@ func (s *Store) Unfollow(ctx context.Context, actor string, t bus.FollowTarget) 
 }
 
 func (s *Store) Follows(ctx context.Context, actor string) ([]bus.FollowTarget, error) {
+	return s.follows(ctx, actor, "")
+}
+
+func (s *Store) Watches(ctx context.Context, actor string) ([]bus.FollowTarget, error) {
+	return s.follows(ctx, actor, " AND watched = 1")
+}
+
+func (s *Store) follows(ctx context.Context, actor, where string) ([]bus.FollowTarget, error) {
 	if err := bus.ValidActor(actor); err != nil {
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT COALESCE(channel, ''), COALESCE(thread, 0)
-FROM follows WHERE actor = ? ORDER BY channel IS NULL, channel, thread`, actor)
+FROM follows WHERE actor = ?`+where+` ORDER BY channel IS NULL, channel, thread`, actor)
 	if err != nil {
 		return nil, err
 	}

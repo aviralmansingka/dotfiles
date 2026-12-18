@@ -295,6 +295,9 @@ func (s s04FailStore) MarkRead(context.Context, string, []int64) (int, error) {
 func (s s04FailStore) Unfollow(context.Context, string, bus.FollowTarget) error {
 	return errors.New("follow failed")
 }
+func (s s04FailStore) Follow(context.Context, string, bus.FollowTarget) error {
+	return errors.New("follow failed")
+}
 
 func TestS04MutationErrorsStayVisible(t *testing.T) {
 	t.Parallel()

@@ -65,6 +65,11 @@ func (m *Model) openActions() {
 	if msg.Author == m.actor && msg.DeletedAt == nil {
 		items = append(items, sheetItem{"Edit", m.startEdit}, sheetItem{"Delete", func() tea.Cmd { m.startDelete(); return nil }})
 	}
+	watch := "Watch thread"
+	if slices.Contains(m.watches, bus.FollowTarget{Thread: threadRoot(msg)}) {
+		watch = "Unwatch thread"
+	}
+	items = append(items, sheetItem{watch, m.toggleFollow})
 	mark := sheetItem{label: "Mark read"}
 	items = append(items, mark)
 	if inMain && m.view.kind == entryInbox {

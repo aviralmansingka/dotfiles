@@ -42,7 +42,7 @@ capture inbox-phone
 click 44 27
 wait /Message [0-9]+.*Snooze….*Done.*Filters…/
 capture inbox-phone-sheet
-click 20 19
+click 20 20
 wait /Snooze 4.*Snooze 1 h.*Snooze 3 h.*tomorrow 9:00.*Until…/
 capture inbox-phone-snooze
 click 20 12

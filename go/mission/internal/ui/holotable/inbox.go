@@ -67,6 +67,28 @@ func fetchInbox(ctx context.Context, s bus.Store, actor string, v view, reason s
 		}
 		out.items[i].unseen++
 	}
+	watches, err := s.Watches(ctx, actor)
+	if err != nil {
+		out.err = err
+		return out
+	}
+	for _, w := range watches {
+		if w.Thread == 0 {
+			continue
+		}
+		if i, ok := roots[w.Thread]; ok {
+			out.items[i].watched = true
+			continue
+		}
+		msgs, err := chatMessages(ctx, s, bus.ReadFilter{Thread: w.Thread, Limit: 1})
+		if err != nil {
+			out.err = err
+			return out
+		}
+		if len(msgs) > 0 {
+			out.items = append(out.items, item{msg: msgs[0], watched: true})
+		}
+	}
 	return out
 }
 
@@ -153,9 +175,9 @@ func (m *Model) toggleFollow() tea.Cmd {
 	return func() tea.Msg {
 		// Query the port here, not the sidebar cache: rapid toggles and
 		// follows from other processes must use the current subscription.
-		follows, err := s.Follows(ctx, actor)
+		watches, err := s.Watches(ctx, actor)
 		if err == nil {
-			if slices.Contains(follows, target) {
+			if slices.Contains(watches, target) {
 				err = s.Unfollow(ctx, actor, target)
 			} else {
 				err = s.Follow(ctx, actor, target)

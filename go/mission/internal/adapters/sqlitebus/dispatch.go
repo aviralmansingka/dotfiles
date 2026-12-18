@@ -63,7 +63,7 @@ func (s *Store) QueueDispatch(ctx context.Context, floor int64) (int, error) {
 	return affected(s.db.ExecContext(ctx, `INSERT INTO dispatch_jobs(actor, thread, message, not_before, created_at)
 SELECT i.actor, COALESCE(m.re, m.id), m.id, ?, ? FROM inbox i JOIN messages m ON m.id = i.message
 WHERE i.read_at IS NULL AND i.done_at IS NULL AND (i.snoozed_until IS NULL OR i.snoozed_until <= ?) AND i.message > ? AND instr(i.actor, '/') > 0 AND instr(m.author, '/') = 0 AND m.deleted_at IS NULL
-	AND EXISTS (SELECT 1 FROM follows f WHERE f.actor = i.actor AND f.thread = COALESCE(m.re, m.id))
+	AND EXISTS (SELECT 1 FROM follows f WHERE f.actor = i.actor AND (f.thread = COALESCE(m.re, m.id) OR m.re IS NULL AND f.channel = m.channel))
 	AND NOT EXISTS (SELECT 1 FROM presence p WHERE p.actor = i.actor AND p.until > ?)
 ORDER BY m.id
 ON CONFLICT(actor, message) DO NOTHING`, now, now, now, floor, now))

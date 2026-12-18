@@ -261,6 +261,10 @@ ALTER TABLE inbox ADD COLUMN done_at TEXT;
 	`
 ALTER TABLE schedules ADD COLUMN weekdays INTEGER NOT NULL DEFAULT 0 CHECK (weekdays IN (0, 1));
 `,
+	`
+ALTER TABLE follows ADD COLUMN watched INTEGER NOT NULL DEFAULT 0 CHECK (watched IN (0, 1));
+UPDATE follows SET watched = 1 WHERE channel IS NOT NULL;
+`,
 }
 
 const schemaVersionTable = `

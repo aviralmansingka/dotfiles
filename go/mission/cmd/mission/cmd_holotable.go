@@ -46,18 +46,25 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       roots, until the thread pane draws them.
       Inbox (gi) shows unread entries first, with reason badges; human inboxes
       show decisions, failures and checkpoints. U toggles unread-only;
-      1–7 filter all/mention/thread/channel/decision/failure/checkpoint.
+      1–7 filter all/mention/thread/channel/decision/failure/checkpoint;
+      2, mentions only, lists a person's mentions from Tags.
       enter opens the entry in its channel and thread; m marks one read,
       u marks it unread, M marks all inbox entries through its message id
-      (across filters). Tags lists one root per followed thread with unread
-      messages and its count.
-      Outside tasks, f toggles follow: the sidebar selects a channel;
-      the main or thread pane selects a thread. Stars show follows in the
-      sidebar, including followed threads that have no unread replies.
+      (across filters); s snoozes it until a time (1h, 17:00, tomorrow
+      9:00), when it comes back unread; d marks it done and drops it. On a
+      phone the action sheet has Snooze…, Done and Filters…. Tags lists
+      one root per followed thread with unread messages and its count,
+      then the watched threads.
+      Outside tasks, f watches or unwatches: the sidebar selects a channel;
+      the main or thread pane selects a thread (Watch thread on the phone
+      sheet). Stars mark watches in the sidebar, with unread counts.
       A live mention rings BEL and sends OSC 9. In holotable.json, set
       actors.<actor>.notifications.bell or .osc9 to false to disable either
       independently (both default true; restart to load changes).
       Tasks never mark anything.
+      /later every 2h TEXT, every day 17:00 TEXT and every weekday 9:00
+      TEXT repeat; the Scheduled list shows each repeat, and r changes it
+      (or off ends it).
       Tasks (gt) is the Vercel board's task view over mission steps: state
       tabs open waiting ready claimed blocked completed failed canceled all
       (h/l or 1-9), oldest first, with each step's state, id and title,
