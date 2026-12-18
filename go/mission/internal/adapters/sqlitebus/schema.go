@@ -276,6 +276,9 @@ CREATE TRIGGER messages_fts_update AFTER UPDATE OF text ON messages BEGIN
 	INSERT INTO messages_fts(rowid, text) VALUES (new.id, new.text);
 END;
 `,
+	`
+ALTER TABLE dispatch_sessions ADD COLUMN state TEXT NOT NULL DEFAULT '';
+`,
 }
 
 const schemaVersionTable = `

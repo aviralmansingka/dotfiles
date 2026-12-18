@@ -5,7 +5,6 @@ import (
 	"sync"
 	"time"
 
-	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -16,12 +15,12 @@ type Heartbeats interface {
 
 type busBeats struct {
 	once  sync.Once
-	store *sqlitebus.Store
+	store missionBus
 	err   error
 }
 
-func (b *busBeats) open() (*sqlitebus.Store, error) {
-	b.once.Do(func() { b.store, b.err = sqlitebus.OpenDefault(context.Background()) })
+func (b *busBeats) open() (missionBus, error) {
+	b.once.Do(func() { b.store, b.err = openBus(context.Background()) })
 	return b.store, b.err
 }
 

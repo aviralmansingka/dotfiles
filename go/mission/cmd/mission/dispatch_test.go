@@ -71,7 +71,7 @@ func (f *dispatchFixture) say(target, text string) bus.Message {
 	return busOK(f.t, "aviral", "post", target, text, "--as", "").Data.Message
 }
 
-func (f *dispatchFixture) once() []sqlitebus.DispatchJob {
+func (f *dispatchFixture) once() []bus.DispatchJob {
 	f.t.Helper()
 	d := newDispatcher(f.store, f.cfg, io.Discard)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -425,4 +425,58 @@ func TestDispatchWakesWatchers(t *testing.T) {
 		t.Fatalf("a reply in the thread the watcher answered = %+v", jobs)
 	}
 	f.noOverlap()
+}
+
+const fakeRunner = `#!/bin/sh
+echo "in=${MISSION_DISPATCH_STATE_IN:+$(cat "$MISSION_DISPATCH_STATE_IN")} harness=$MISSION_DISPATCH_HARNESS" >> "$FAKE_LOG/runner"
+printf 'turn after [%s]' "$(cat "${MISSION_DISPATCH_STATE_IN:-/dev/null}")" > "$MISSION_DISPATCH_STATE_OUT"
+exec "$@"
+`
+
+func TestDispatchRunnerCarriesHarnessStateAcrossTurns(t *testing.T) {
+	f := newDispatchFixture(t, "captain-demo")
+	runner := filepath.Join(t.TempDir(), "sandbox-run")
+	must(t, os.WriteFile(runner, []byte(fakeRunner), 0o755))
+	t.Setenv("MISSION_DISPATCH_RUNNER", runner)
+	root := f.say("general", "@captain-demo first")
+	f.once()
+	f.say(strconv.FormatInt(root.ID, 10), "@captain-demo second")
+	f.once()
+	log, err := os.ReadFile(filepath.Join(f.logs, "runner"))
+	must(t, err)
+	if got := strings.Split(strings.TrimSpace(string(log)), "\n"); len(got) != 2 || got[0] != "in= harness=pi" || got[1] != "in=turn after [] harness=pi" {
+		t.Fatalf("runner saw %q", got)
+	}
+	sess, err := f.store.DispatchSession(context.Background(), "aviral/captain-demo", root.ID)
+	must(t, err)
+	path := f.store.BlobPath(sess.State)
+	if state, _ := os.ReadFile(path); string(state) != "turn after [turn after []]" {
+		t.Fatalf("stored state %q at %q", state, path)
+	}
+	if len(f.replies(root.ID)) != 2 || len(f.runs()) != 2 {
+		t.Fatalf("replies %v, runs %v", f.replies(root.ID), f.runs())
+	}
+}
+
+func TestDispatchDrainLeavesOtherDispatchersRunningJobs(t *testing.T) {
+	f := newDispatchFixture(t, "captain-demo")
+	f.say("general", "@captain-demo hello")
+	ctx := context.Background()
+	floor, err := f.store.DispatchFloor(ctx)
+	must(t, err)
+	_, err = f.store.QueueDispatch(ctx, floor)
+	must(t, err)
+	claimed, err := f.store.ClaimDispatch(ctx, 1, time.Hour)
+	must(t, err)
+	if len(claimed) != 1 {
+		t.Fatalf("claimed %v", claimed)
+	}
+	d := newDispatcher(f.store, f.cfg, io.Discard)
+	d.drain = true
+	wctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	must(t, d.run(wctx, true))
+	if wctx.Err() != nil || len(f.runs()) != 0 {
+		t.Fatalf("drain waited on another dispatcher's job: %v, runs %v", wctx.Err(), f.runs())
+	}
 }
