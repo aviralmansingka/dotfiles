@@ -762,8 +762,8 @@ func waitRevWakes(t *testing.T, f Factory) {
 		done := make(chan result[int64], 1)
 		go func() { done <- ok(s.WaitRev(waitCtx, after)) }()
 		time.Sleep(50 * time.Millisecond)
-		start := time.Now()
 		mutate()
+		start := time.Now()
 		got := (<-done).get(t)
 		if took := time.Since(start); took > 500*time.Millisecond {
 			t.Fatalf("WaitRev woke after %v", took)
