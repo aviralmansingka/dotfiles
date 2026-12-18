@@ -28,7 +28,7 @@ func (f *Fake) Schedule(_ context.Context, in bus.ScheduleInput) (bus.Schedule, 
 	}
 	at := in.At.UTC()
 	sch := bus.Schedule{ID: int64(len(f.schedules) + 1), Author: in.Author, Channel: channel, Re: in.Re, Text: in.Text,
-		Labels: maps.Clone(in.Labels), NextAt: &at, EverySecs: int64(in.Every / time.Second), TimesLeft: in.Times,
+		Labels: maps.Clone(in.Labels), NextAt: &at, EverySecs: int64(in.Every / time.Second), Weekdays: in.Weekdays, TimesLeft: in.Times,
 		CreatedAt: time.Now().UTC()}
 	if len(sch.Labels) == 0 {
 		sch.Labels = nil

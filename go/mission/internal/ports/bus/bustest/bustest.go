@@ -30,11 +30,13 @@ func Run(t *testing.T, f Factory) {
 		{"Attachments", attachments},
 		{"MentionResolution", mentionResolution},
 		{"InboxReadMarks", inbox},
+		{"InboxSnoozeAndDone", inboxSnoozeAndDone},
 		{"AgentRepliesWakeAgentsOnlyOnMention", agentRepliesWakeAgentsOnlyOnMention},
 		{"RegisteredActorIsMentionable", registeredActorIsMentionable},
 		{"ChannelsPrefixAndPrivate", channels},
 		{"ChannelReadPositions", channelReadPositions},
 		{"Follows", follows},
+		{"Watches", watches},
 		{"Validation", validation},
 		{"Wait", wait},
 		{"RevAdvancesOnEveryMutation", revAdvancesOnEveryMutation},
@@ -50,6 +52,7 @@ func Run(t *testing.T, f Factory) {
 		{"ScheduleReachesOwnInbox", scheduleReachesOwnInbox},
 		{"SlackLinks", slackLinks},
 		{"TypingIsEphemeral", typingIsEphemeral},
+		{"Search", search},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, f) })

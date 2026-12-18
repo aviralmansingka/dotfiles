@@ -20,6 +20,7 @@ const (
 	jumpThread                  // a thread: open its channel with the thread
 	jumpActor                   // an actor: filter the view by that author
 	jumpProfile                 // the ctrl+a picker: act as this actor
+	jumpHit
 )
 
 // jumpTarget is one row of the jump list.
@@ -29,11 +30,15 @@ type jumpTarget struct {
 	view  view
 	root  int64
 	actor string
+	msg   *bus.Message
 }
 
 // jumpList is the open ctrl+k or ctrl+a list: every target, the ones the
 // query keeps in rank order, and the selected one.
 type jumpList struct {
+	search  bool
+	seq     int
+	note    string
 	profile bool
 	all     []jumpTarget
 	shown   []jumpTarget
@@ -133,7 +138,7 @@ func (m *Model) jumpTargets() []jumpTarget {
 			ts = append(ts, jumpTarget{kind: jumpThread, label: fmt.Sprintf("thread %d in #%s", p.root, p.view.path), view: p.view, root: p.root})
 		}
 	}
-	for _, f := range m.follows {
+	for _, f := range m.watches {
 		if f.Thread != 0 && !seen[f.Thread] {
 			seen[f.Thread] = true
 			ts = append(ts, jumpTarget{kind: jumpView, label: fmt.Sprintf("★ thread %d", f.Thread), view: view{kind: entryFollowThread, path: fmt.Sprint(f.Thread)}})
@@ -185,7 +190,7 @@ func (m *Model) startJump(profile bool) tea.Cmd {
 // the same target when it is still listed.
 func (m *Model) refreshJump() {
 	j := m.jump
-	if j == nil {
+	if j == nil || j.search {
 		return
 	}
 	var keep jumpTarget
@@ -249,6 +254,9 @@ func (m *Model) jumpKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	var cmd tea.Cmd
 	m.filter, cmd = m.filter.Update(msg)
+	if j.search {
+		return tea.Batch(cmd, m.runSearch())
+	}
 	m.refreshJump()
 	return cmd
 }
@@ -256,6 +264,8 @@ func (m *Model) jumpKey(msg tea.KeyPressMsg) tea.Cmd {
 // pickJump goes where a jump target leads.
 func (m *Model) pickJump(t jumpTarget) tea.Cmd {
 	switch t.kind {
+	case jumpHit:
+		return m.pickHit(t)
 	case jumpProfile:
 		return m.switchProfile(t.actor)
 	case jumpActor:
@@ -280,8 +290,13 @@ func (m *Model) pickJump(t jumpTarget) tea.Cmd {
 // jumpRows are the jump list's rows as drawn.
 func (m *Model) jumpRows() []string {
 	var rows []string
+	if m.jump.note != "" {
+		return []string{" " + m.pal.fg(m.pal.muted).Render(m.jump.note) + " "}
+	}
 	for _, t := range m.jump.shown {
 		switch t.kind {
+		case jumpHit:
+			rows = append(rows, m.hitRow(t))
 		case jumpActor, jumpProfile:
 			rows = append(rows, " "+m.badge(t.actor)+" "+m.pal.fg(m.pal.text).Render(t.label)+" ")
 		default:
@@ -308,7 +323,7 @@ func (m *Model) switchProfile(actor string) tea.Cmd {
 	m.view, m.side, m.sideCur, m.focus = view{}, nil, 0, PaneSidebar
 	m.folded, m.last, m.lastView, m.history = map[string]bool{}, "", "", nil
 	m.notifications, m.mentionPending = notificationSettings{}, false
-	m.channels, m.follows, m.rootCounts = nil, nil, nil
+	m.channels, m.watches, m.rootCounts = nil, nil, nil
 	m.inbox, m.threadsUnread, m.threadInbox = 0, 0, map[int64]bool{}
 	m.inboxUnread, m.inboxReason, m.msgChips = false, "", nil
 	m.threadOpen, m.thread, m.threadID, m.items, m.mainCur = false, nil, 0, nil, 0
@@ -371,6 +386,8 @@ func (m *Model) applyMsgFilter(input string) tea.Cmd {
 			toks = append(toks, chip{k, v})
 		case len(toks) > 0 && toks[len(toks)-1].key == "text":
 			toks[len(toks)-1].val += " " + word
+		case !ok:
+			return m.startSearch(input)
 		default:
 			m.flash = "filter by " + strings.Join(keys, ": ") + ":"
 			return nil

@@ -222,9 +222,15 @@ mission tail [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
 mission wait [CHANNEL|CHANNEL/|ID] [--re ID] [--by ACTOR] [--label k[=v]]...
     [--text S] [--after ID] [--timeout 30m]
 mission inbox [--unread] [--reason mention|thread|channel] [--wait D] [--after ID] [--limit N]
+    [--snoozed | --done]
 mission inbox mark ID [--unread] | inbox mark --through ID
+mission inbox snooze ID... (--until T | --for D | --off)   # back unread when due
+mission inbox done ID... [--undo]          # read and out of the inbox; --undo restores
+mission tags [--reason mention|thread] [--after ID] [--limit N] [--wait D]
 mission inbox follow CHANNEL|ID | inbox unfollow CHANNEL|ID | inbox follows
-mission schedule CHANNEL|ID TEXT (--in D | --at T | --every D) [--until T | --for D | --times N] [--label k=v]...
+mission watch [CHANNEL|ID] | unwatch CHANNEL|ID   # no target lists your watches
+mission search QUERY [--channel C] [--from ACTOR] [--before T] [--after T] [--has file|link] [--limit N]
+mission schedule CHANNEL|ID TEXT (--in D | --at T | --every R) [--until T | --for D | --times N] [--label k=v]...
 mission schedule cancel sN
 mission schedules [--all] | schedules run
 ```
@@ -245,6 +251,29 @@ agent's reply, or its post in a followed channel, wakes an agent only when it
 @mentions that agent.
 `scripts/mission-chat-latency ACTOR` posts a mention and times the clone's reply.
 
+`watch` follows a thread or a channel on purpose. Posting in a thread or
+being tagged in it follows it too, but only a watch lists it: Holotable's Tags
+(Threads on a phone) shows watched threads with their unread counts, and the
+sidebar marks them ★. A person's post in a watched thread lands in the
+watcher's inbox as `thread`; a new root in a watched channel as `channel`. A
+watching agent is woken by the cold-wake dispatcher or `tags --unread` as a mention
+would wake it, and still only for people's posts, so agents never wake each
+other. `unwatch` stops both the watch and the follow.
+
+`search` is full-text search over every message, newest first, through SQLite
+FTS5: each word matches as a prefix and accents are ignored. The query may
+carry the flags inline as `in:#ops from:@pi has:file has:link before:T after:T`,
+where T is `2026-01-02`, `today`, `yesterday` or an age such as `3d`. A hit is
+the message and a snippet with the matches in «»; `data.next` reads the first
+hit's thread. In Holotable, ctrl+f (or plain words after `/`) opens the same
+search as a sheet; enter jumps to the message in its thread.
+
+Triage keeps the inbox short. `inbox snooze` hides entries until a time and
+returns them unread when due; `inbox done` marks them read and drops them.
+`--snoozed` and `--done` list what you put away. A person's inbox holds only
+decision, failure and checkpoint; their mentions and thread replies are in
+`tags`, so `tags --reason mention` is the mentions-only view.
+
 `--attach PATH` adds a file to a post: up to 10 per message, 25 MiB each. `--file` is
 different: it supplies the message text. Messages list their attachments as `id`,
 `name`, `content_type`, `size` and `sha256`. Attachments never change. Their bytes
@@ -257,7 +286,8 @@ and bytes, in the same order; otherwise it is an `idempotency_conflict`.
 
 `schedule` posts TEXT later as you: once after `--in 1h` or at `--at T` (`17:00`, the
 next one; `tomorrow 9:00`; RFC 3339; or local `2026-01-02T15:04`), or every `--every 30m`, first one interval out unless
-`--in` or `--at` sets it. `--until`, `--for` (from the first send) and `--times`
+`--in` or `--at` sets it. `--every` also takes `3d`, `1w`, `hour`, `day`, `week`
+and `weekday`, which skips Saturday and Sunday: `--every weekday --at 9:00`. `--until`, `--for` (from the first send) and `--times`
 end a repeat; missed repeats collapse into one send. Each post carries
 `mission.schedule=sN` and `mission.schedule.n`, and lands in your own inbox, so
 a schedule works as a reminder. No daemon sends them: `tail`, `wait`,

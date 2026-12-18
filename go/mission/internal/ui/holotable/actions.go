@@ -65,11 +65,18 @@ func (m *Model) openActions() {
 	if msg.Author == m.actor && msg.DeletedAt == nil {
 		items = append(items, sheetItem{"Edit", m.startEdit}, sheetItem{"Delete", func() tea.Cmd { m.startDelete(); return nil }})
 	}
-	mark := sheetItem{label: "Mark read"}
-	if inMain && m.view.kind == entryInbox {
-		mark.act = func() tea.Cmd { return m.markInbox(actMarkRead) }
+	watch := "Watch thread"
+	if slices.Contains(m.watches, bus.FollowTarget{Thread: threadRoot(msg)}) {
+		watch = "Unwatch thread"
 	}
-	m.actions = &actionSheet{title: fmt.Sprintf("Message %d", msg.ID), items: append(items, mark)}
+	items = append(items, sheetItem{watch, m.toggleFollow})
+	mark := sheetItem{label: "Mark read"}
+	items = append(items, mark)
+	if inMain && m.view.kind == entryInbox {
+		items[len(items)-1].act = func() tea.Cmd { return m.markInbox(actMarkRead) }
+		items = append(items, m.triageItems()...)
+	}
+	m.actions = &actionSheet{title: fmt.Sprintf("Message %d", msg.ID), items: items}
 }
 
 var reactNames = []string{"thumbs_up", "heart", "eyes", "white_check_mark", "tada", "smile"}

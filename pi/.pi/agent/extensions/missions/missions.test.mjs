@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, realpathSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, realpathSync, renameSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1153,13 +1153,14 @@ async function tagsFixture(t, overrides = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-mission-tags-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const state = join(root, "bus.json"), log = join(root, "calls.jsonl");
-  const set = value => writeFileSync(state, JSON.stringify({ entries: [], messages: [], ...value }));
+  const set = value => { writeFileSync(state + ".tmp", JSON.stringify({ entries: [], messages: [], ...value })); renameSync(state + ".tmp", state); };
   const get = () => JSON.parse(readFileSync(state, "utf8"));
   set({});
   writeFileSync(log, "");
   writeFileSync(join(root, "mission"), `#!${process.execPath}
 const fs = require("node:fs");
 const args = process.argv.slice(2), file = ${JSON.stringify(state)}, log = ${JSON.stringify(log)};
+const save = value => { fs.writeFileSync(file + "." + process.pid, JSON.stringify(value)); fs.renameSync(file + "." + process.pid, file); };
 fs.appendFileSync(log, JSON.stringify(args) + "\\n");
 if (args.includes("--wait")) fs.appendFileSync(${JSON.stringify(log)} + ".pids", process.pid + "\\n");
 const state = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -1173,7 +1174,7 @@ if (args.includes("tags") && args.includes("--wait")) {
     const state = JSON.parse(fs.readFileSync(file, "utf8"));
     if (!state.wakes) return setTimeout(wake, 10);
     state.wakes--;
-    fs.writeFileSync(file, JSON.stringify(state));
+    save(state);
     answer({ entries: state.entries.filter(entry => entry.message.id > after) });
   };
   wake();
@@ -1189,7 +1190,7 @@ else if (args.includes("react")) {
   if (state.failMark) refuse("mark refused");
   const id = Number(args[args.indexOf("mark") + 1]);
   state.entries = state.entries.filter(entry => entry.message.id !== id);
-  fs.writeFileSync(file, JSON.stringify(state));
+  save(state);
   answer({ changed: 1 });
 } else refuse("unexpected command");
 `, { mode: 0o755 });
@@ -1206,6 +1207,7 @@ else if (args.includes("react")) {
       const before = waits().length;
       set({ ...get(), wakes: (get().wakes || 0) + 1 });
       while (waits().length === before) await new Promise(resolve => setTimeout(resolve, 10));
+      assert.deepEqual(harness.warnings.filter(text => text.startsWith("Mission tracking:")), [], "the watcher's poll failed");
     } };
 }
 
@@ -1383,7 +1385,7 @@ test("the idle long-poll stops for turns, session replacement and shutdown, leav
   const pids = () => readFileSync(f.log + ".pids", "utf8").trim().split("\n").map(Number);
   const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
   const settle = async (count, live) => {
-    for (let i = 0; i < 200 && (f.waits().length !== count || pids().filter(alive).length !== live); i++)
+    for (const end = Date.now() + 10_000; Date.now() < end && (f.waits().length !== count || pids().filter(alive).length !== live);)
       await new Promise(resolve => setTimeout(resolve, 10));
     assert.equal(f.waits().length, count);
     assert.equal(pids().filter(alive).length, live);

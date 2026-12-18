@@ -60,8 +60,11 @@ const (
 	actMarkRead
 	actMarkUnread
 	actMarkThrough
+	actSnooze
+	actDone
 	actInboxUnread
 	actJump
+	actSearch
 	actGoChannel
 	actProfile
 	actYank
@@ -116,6 +119,7 @@ var Keymap = []Binding{
 	bind("Write", actWriteHelp, "/new PATH", "create a channel (--private)"),
 	bind("Write", actWriteHelp, "/attach PATH", "attach files to the draft; x drops the last"),
 	bind("Write", actWriteHelp, "/later WHEN TEXT", "send later: 30m, 17:00, tomorrow 9:00; hold ➤"),
+	bind("Write", actWriteHelp, "/later every R", "repeat TEXT: 2h, day 17:00, weekday 9:00"),
 	bind("Focus", actFocusNext, "tab / ctrl+l", "focus the next pane", "tab", "ctrl+l"),
 	bind("Focus", actFocusPrev, "shift+tab / ctrl+h", "focus the previous pane", "shift+tab", "ctrl+h"),
 	bind("Focus", actOpen, "enter", "open a channel or thread; fold a section", "enter"),
@@ -132,6 +136,7 @@ var Keymap = []Binding{
 	bind("Channels", actNextUnread, "]", "open the next channel with unread", "]"),
 	bind("Channels", actPrevUnread, "[", "open the previous channel with unread", "["),
 	bind("Views", actJump, "ctrl+k / ctrl+p", "jump to a channel, thread, actor or view", "ctrl+k", "ctrl+p"),
+	bind("Views", actSearch, "ctrl+f", "search every message; enter jumps to it in its thread", "ctrl+f"),
 	bind("Views", actGoInbox, "gi", "go to the inbox", "g i"),
 	bind("Views", actGoChannel, "gc", "focus the channels to pick one (j/k, enter)", "g c"),
 	bind("Views", actYank, "y", "yank the selected message id (OSC 52)", "y"),
@@ -144,17 +149,19 @@ var Keymap = []Binding{
 	bind("Messages", actEdit, "E", "edit your message; enter saves, esc cancels", "E"),
 	bind("Messages", actDelete, "D", "delete your message, after y to confirm", "D"),
 	bind("Messages", actLabel, "L", "toggle a label: blocked, done or k=v", "L"),
-	bind("Scheduled", actWriteHelp, "x / e / t", "cancel, edit the text, change the time"),
-	bind("Scheduled", actWriteHelp, "enter", "Cancel · Edit text · Change time sheet"),
+	bind("Scheduled", actWriteHelp, "x / e / t / r", "cancel, edit text, change time, repeat"),
+	bind("Scheduled", actWriteHelp, "enter", "sheet: Cancel, Edit, Change time/repeat"),
 	bind("Inbox and follows", actMarkRead, "m", "mark selected inbox entry read", "m"),
 	bind("Inbox and follows", actMarkThrough, "M", "mark all entries through selected id read", "M"),
 	bind("Inbox and follows", actMarkUnread, "u", "mark selected inbox entry unread (outside tasks)"),
+	bind("Inbox and follows", actSnooze, "s", "snooze the inbox entry: 1h, 17:00, tomorrow 9:00", "s"),
+	bind("Inbox and follows", actDone, "d", "done: mark the inbox entry read and drop it", "d"),
 	bind("Inbox and follows", actInboxUnread, "U", "toggle unread-only inbox", "U"),
-	bind("Inbox and follows", actWriteHelp, "1–4", "inbox: all / mention / thread / channel"),
+	bind("Inbox and follows", actWriteHelp, "1–4", "inbox: all / mentions only / thread / channel"),
 	bind("Inbox and follows", actWriteHelp, "5–7", "inbox: decision / failure / checkpoint"),
-	bind("Inbox and follows", actFollow, "f", "follow sidebar channel or selected thread"),
+	bind("Inbox and follows", actFollow, "f", "watch or unwatch the channel or thread"),
 	bind("Views", actGoTasks, "gt", "go to tasks", "g t"),
-	bind("Views", actFilter, "/", "filter: by: label:k=v text: reason: (tasks: their own)", "/"),
+	bind("Views", actFilter, "/", "filter by: label: text: reason:; words search", "/"),
 	bind("Views", actUnchip, "x / backspace", "drop the last chip, /attach file or link preview", "x", "backspace"),
 	bind("Views", actGoLink, "o", "open the task's thread", "o"),
 	bind("Views", actHistoryBack, "ctrl+o", "back to the previous place (no forward: ctrl+i is tab)", "ctrl+o"),

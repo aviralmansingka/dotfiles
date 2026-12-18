@@ -56,16 +56,37 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
       [--text S] [--after ID] [--timeout 30m]
       Block until a matching message exists after the cursor (default: now) and
       print it; data.next waits for the one after it. Exits 1 on timeout.
-  mission tags [--after ID] [--limit N] [--wait D]
-      Read unread posts in followed threads, including tagged roots.
+  mission tags [--reason mention|thread] [--after ID] [--limit N] [--wait D]
+      Read unread posts in followed threads, including tagged roots;
+      --reason mention keeps only your mentions.
   mission inbox [--unread] [--reason mention|thread|channel|decision|failure|checkpoint] [--wait D]
-      [--after ID] [--limit N]    --wait blocks up to D while the result is empty
+      [--after ID] [--limit N] [--snoozed | --done]
+      --wait blocks up to D while the result is empty; --snoozed and --done
+      list the entries you put away instead.
   mission inbox mark ID [--unread] | inbox mark --through ID
+  mission inbox snooze ID... (--until T | --for D | --off)
+      Hide entries until T (17:00, tomorrow 9:00, RFC 3339) or for D; each
+      comes back unread when due. --off brings them back now.
+  mission inbox done ID... [--undo]
+      Mark entries done: read and removed from the inbox; --undo restores them.
   mission inbox follow|unfollow CHANNEL|ID | inbox follows
-  mission schedule CHANNEL|ID TEXT (--in D | --at T | --every D)
+  mission watch [CHANNEL|ID] | unwatch CHANNEL|ID
+      Watch a channel or a thread: its posts by people land in your inbox
+      (an agent's mention or dispatch wake too); with no target, list your
+      watches. Posting in a thread follows it without watching it.
+  mission search QUERY [--channel C] [--from ACTOR] [--before T] [--after T]
+      [--has file|link] [--limit N]
+      Full-text search, newest first; words match as prefixes, accents
+      ignored. QUERY may carry the same filters as in:#C from:@A has:file
+      has:link before:T after:T. T is 2026-01-02, today, yesterday or an age
+      such as 3d or 12h; --channel includes its descendants. Each hit has the
+      message and a snippet with the matches in «».
+  mission schedule CHANNEL|ID TEXT (--in D | --at T | --every R)
       [--until T | --for D | --times N] [--label k=v]...
       Post TEXT later as you: once after --in or at --at, or every --every
-      (first send one interval out unless --in or --at). --for runs from the
+      (first send one interval out unless --in or --at). R is a duration
+      (2h, 3d, 1w) or hour, day, week or weekday, which skips Saturday and
+      Sunday: --every weekday --at 9:00 is a standup. --for runs from the
       first send. T is RFC 3339 or local 2006-01-02T15:04. Scheduled posts
       carry mission.schedule=sN and land in your own inbox too.
   mission schedule cancel sN
@@ -94,7 +115,7 @@ type busResponse map[string]any
 
 func isBusCommand(verb string) bool {
 	switch verb {
-	case "whoami", "actors", "presence", "channels", "post", "reply", "edit", "delete", "react", "typing", "label", "read", "tail", "wait", "inbox", "tags", "attachment", "unfurl", "schedule", "schedules":
+	case "whoami", "actors", "presence", "channels", "post", "reply", "edit", "delete", "react", "typing", "label", "read", "tail", "wait", "inbox", "tags", "watch", "unwatch", "search", "attachment", "unfurl", "schedule", "schedules":
 		return true
 	}
 	return false
@@ -180,9 +201,11 @@ var busSubOptions = map[string][]string{
 	"channels":        {},
 	"actors register": {},
 	"channels create": {"private"},
-	"inbox":           {"unread", "reason", "wait", "after", "limit"},
-	"tags":            {"unread", "wait", "after", "limit"},
+	"inbox":           {"unread", "reason", "wait", "after", "limit", "snoozed", "done"},
+	"tags":            {"unread", "reason", "wait", "after", "limit"},
 	"inbox mark":      {"through", "unread"},
+	"inbox snooze":    {"until", "for", "off"},
+	"inbox done":      {"undo"},
 	"inbox follow":    {},
 	"inbox unfollow":  {},
 	"inbox follows":   {},
@@ -195,7 +218,7 @@ var busSubOptions = map[string][]string{
 func busSubcommand(verb, sub string) string {
 	switch {
 	case verb == "channels" && sub == "create", verb == "attachment" && sub == "get", verb == "actors" && sub == "register",
-		verb == "inbox" && (sub == "mark" || sub == "follow" || sub == "unfollow" || sub == "follows"),
+		verb == "inbox" && (sub == "mark" || sub == "snooze" || sub == "done" || sub == "follow" || sub == "unfollow" || sub == "follows"),
 		verb == "schedule" && sub == "cancel", verb == "schedules" && sub == "run":
 		return verb + " " + sub
 	}
@@ -331,6 +354,10 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 		return runWait(ctx, s, a, base, out)
 	case "inbox", "tags":
 		return runInbox(ctx, s, a, actor, base, out)
+	case "watch", "unwatch":
+		return runWatch(ctx, s, a, actor, base, out)
+	case "search":
+		return runSearch(ctx, s, a, base, out)
 	case "schedule", "schedules":
 		return runSchedule(ctx, s, a, actor, base, out)
 	}

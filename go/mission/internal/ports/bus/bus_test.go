@@ -122,3 +122,65 @@ func TestParseWhen(t *testing.T) {
 		}
 	}
 }
+
+func TestParseRepeat(t *testing.T) {
+	saturday := time.Date(2026, 1, 3, 10, 0, 0, 0, time.Local)
+	for _, tc := range []struct {
+		in, rest, repeat string
+		every            time.Duration
+		weekdays         bool
+		at               time.Time
+	}{
+		{"weekday 9:00 standup", "standup", "every weekday 09:00", 24 * time.Hour, true, time.Date(2026, 1, 5, 9, 0, 0, 0, time.Local)},
+		{"2h ping", "ping", "every 2h", 2 * time.Hour, false, saturday.Add(2 * time.Hour)},
+		{"day 17:00 wrap up", "wrap up", "every day 17:00", 24 * time.Hour, false, time.Date(2026, 1, 3, 17, 0, 0, 0, time.Local)},
+		{"week 9:00 review", "review", "every Sun 09:00", 7 * 24 * time.Hour, false, time.Date(2026, 1, 4, 9, 0, 0, 0, time.Local)},
+		{"90m 9:00 x", "9:00 x", "every 1h30m", 90 * time.Minute, false, saturday.Add(90 * time.Minute)},
+		{"3d hi", "hi", "every 3d 10:00", 72 * time.Hour, false, saturday.Add(72 * time.Hour)},
+	} {
+		every, weekdays, at, rest, err := ParseRepeat(tc.in, saturday)
+		if err != nil || every != tc.every || weekdays != tc.weekdays || !at.Equal(tc.at) || rest != tc.rest {
+			t.Errorf("ParseRepeat(%q) = %v %v %v %q %v", tc.in, every, weekdays, at, rest, err)
+			continue
+		}
+		s := Schedule{EverySecs: int64(every / time.Second), Weekdays: weekdays, NextAt: &at}
+		if got := s.Repeat(); got != tc.repeat {
+			t.Errorf("Repeat(%q) = %q, want %q", tc.in, got, tc.repeat)
+		}
+	}
+	for _, in := range []string{"fortnight x", "0s x", "1500ms x", "-2h x", ""} {
+		if _, _, _, _, err := ParseRepeat(in, saturday); !errors.Is(err, ErrInvalid) {
+			t.Errorf("ParseRepeat(%q) err = %v", in, err)
+		}
+	}
+	ends := Schedule{EverySecs: 3600, TimesLeft: 3}
+	if got := ends.Repeat(); got != "every 1h, 3 left" {
+		t.Errorf("Repeat with times = %q", got)
+	}
+	if got := (Schedule{EverySecs: 30}).Repeat(); got != "every 30s" {
+		t.Errorf("Repeat 30s = %q", got)
+	}
+	if got := (Schedule{}).Repeat(); got != "" {
+		t.Errorf("one-off Repeat = %q", got)
+	}
+}
+
+func TestParseSearch(t *testing.T) {
+	now := time.Date(2026, 1, 7, 15, 0, 0, 0, time.Local)
+	q, err := ParseSearch("deploy in:#ops/web from:@pi has:file has:link before:2026-01-06 after:3d canary", now)
+	if err != nil || q.Text != "deploy canary" || q.Channel != "ops/web" || q.From != "pi" || len(q.Has) != 2 ||
+		!q.Before.Equal(time.Date(2026, 1, 6, 0, 0, 0, 0, time.Local)) || !q.After.Equal(now.Add(-72*time.Hour)) {
+		t.Fatalf("ParseSearch = %+v, %v", q, err)
+	}
+	if q, err := ParseSearch("after:yesterday in:ops", now); err != nil || q.Text != "" || !q.After.Equal(time.Date(2026, 1, 6, 0, 0, 0, 0, time.Local)) {
+		t.Fatalf("filters only = %+v, %v", q, err)
+	}
+	if q, _ := ParseSearch("ratio 3:2 ok", now); q.Text != "ratio 3:2 ok" {
+		t.Fatalf("a colon in a word = %q", q.Text)
+	}
+	for _, in := range []string{"", "  ", "has:pdf x", "before:soon x", "in:bad//c x", `"()"`, "from:a/b/c x"} {
+		if _, err := ParseSearch(in, now); !errors.Is(err, ErrInvalid) {
+			t.Errorf("ParseSearch(%q) err = %v", in, err)
+		}
+	}
+}

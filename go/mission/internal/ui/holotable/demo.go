@@ -192,5 +192,8 @@ func SeedDemo(ctx context.Context, s bus.Store) error {
 			}
 		}
 	}
+	if err := s.Follow(ctx, human, bus.FollowTarget{Thread: ids["merge"]}); err != nil {
+		return fmt.Errorf("seed watch: %w", err)
+	}
 	return nil
 }

@@ -34,7 +34,7 @@ func TestLongPressActionSheet(t *testing.T) {
 		frame := assertFrame(t, m, w, h)
 		bw := min(actionsMaxW, w-4)
 		bx := (w - bw) / 2
-		items := []string{"Reply", "React", "Open thread", "Label", "Copy id", "Edit", "Delete", "Mark read · unavailable"}
+		items := []string{"Reply", "React", "Open thread", "Label", "Copy id", "Edit", "Delete", "Watch thread", "Mark read · unavailable"}
 		per := 1
 		if h >= tallTouchHeight {
 			per = 2

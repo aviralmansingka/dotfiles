@@ -1,0 +1,57 @@
+# Search: ctrl+f opens the sheet, matches are highlighted, enter jumps to the
+# message in its thread, plain words after / search too, mission search finds
+# the same, and the phone header's ⌕ opens it. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/search.drive
+size 110x30
+env MISSION_HOLOTABLE_MOTION=off
+env MISSION_CLOCK=2026-01-05T10:00:00
+
+run mission post general "Lunch at noon?" --as commander
+run mission post ops "Deploying the café build tonight" --as commander
+run mission reply 2 "The deploy log is green: https://ci.example/run/7" --as captain-demo
+run mission reply 2 "Rolling back if the canary fails." --as commander
+
+run mission search deplo
+expect-run /"snippet": "The «deploy» log is green/
+run mission search cafe --from commander --channel ops
+expect-run /«café»/
+
+start holotable --no-unfurl
+wait /Message #general/
+key Enter
+sleep 0.3
+capture search-before
+key C-f
+wait /⌕/
+type deplo
+wait /#ops captain-demo The deploy log is green.*#ops commander Deploying the café build/
+capture search-sheet
+key Enter
+wait /Thread.*The deploy log is green/
+expect /# ops/
+capture search-jumped
+
+key Escape
+sleep 0.2
+key /
+type canary
+key Enter
+wait /Rolling back if the canary.*⌕ canary/
+capture search-slash
+key Escape
+sleep 0.2
+
+size 50x30
+sleep 0.4
+key q
+sleep 0.3
+click 47 2
+wait /⌕/
+type has:link
+wait /#ops captain-demo/
+capture search-phone
+
+key Escape
+sleep 0.2
+key q
+wait-exit

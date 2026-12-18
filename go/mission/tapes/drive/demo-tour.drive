@@ -28,8 +28,6 @@ sleep 0.3
 # In the sidebar, j and k walk the channels and open each one.
 key G
 sleep 0.5
-key k
-sleep 0.5
 key C-l
 sleep 0.3
 key g g

@@ -186,6 +186,8 @@ type InboxEntry struct {
 	Message Message    `json:"message"`
 	Reason  string     `json:"reason"`
 	ReadAt  *time.Time `json:"read_at,omitempty"`
+	Snoozed *time.Time `json:"snoozed_until,omitempty"`
+	DoneAt  *time.Time `json:"done_at,omitempty"`
 }
 
 type InboxQuery struct {
@@ -195,6 +197,8 @@ type InboxQuery struct {
 	Reason     string
 	After      int64
 	Limit      int
+	Snoozed    bool
+	Done       bool
 }
 
 type FollowTarget struct {
@@ -232,9 +236,12 @@ type Store interface {
 	Follow(ctx context.Context, actor string, t FollowTarget) error
 	Unfollow(ctx context.Context, actor string, t FollowTarget) error
 	Follows(ctx context.Context, actor string) ([]FollowTarget, error)
+	Watches(ctx context.Context, actor string) ([]FollowTarget, error)
 	MarkRead(ctx context.Context, actor string, ids []int64) (int, error)
 	MarkReadThrough(ctx context.Context, actor string, through int64) (int, error)
 	MarkUnread(ctx context.Context, actor string, ids []int64) (int, error)
+	Snooze(ctx context.Context, actor string, ids []int64, until time.Time) (int, error)
+	Done(ctx context.Context, actor string, ids []int64, done bool) (int, error)
 	SetReadPosition(ctx context.Context, actor, channel string, lastReadID int64) error
 	ReadPositions(ctx context.Context, actor string) ([]ReadPosition, error)
 	Head(ctx context.Context) (int64, error)
@@ -248,6 +255,7 @@ type Store interface {
 	Typers(ctx context.Context) ([]Typer, error)
 	Label(ctx context.Context, actor string, id int64, label string, on bool) (Message, error)
 	Changes(ctx context.Context, after int64, limit int) ([]Change, error)
+	Search(ctx context.Context, q SearchQuery) ([]SearchHit, error)
 	Schedule(ctx context.Context, in ScheduleInput) (Schedule, error)
 	Schedules(ctx context.Context, f ScheduleFilter) ([]Schedule, error)
 	CancelSchedule(ctx context.Context, actor string, id int64) (Schedule, error)

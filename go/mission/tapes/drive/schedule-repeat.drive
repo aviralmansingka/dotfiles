@@ -1,0 +1,50 @@
+# Repeating schedules: /later every … from the composer, the ↻ ghost row, the
+# Scheduled list's repeat text, r to change a repeat, and the phone sheet.
+# From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/schedule-repeat.drive
+size 100x30
+env MISSION_HOLOTABLE_MOTION=off
+env MISSION_CLOCK=2026-01-05T10:00:00
+
+run mission post general "Welcome to the bridge." --as commander
+
+start holotable
+wait /Message #general/
+key Enter
+sleep 0.3
+capture repeat-before
+
+key i
+type /later every weekday 9:00 standup
+key Enter
+wait /⏲ Jan 0?6 09:00 ↻ · standup/
+type /later every 2h stretch
+key Enter
+wait /⏲ 12:00 ↻ · stretch/
+capture repeat-ghost
+
+key Escape
+sleep 0.3
+key C-k
+type Scheduled
+key Enter
+wait /⏲ Scheduled.*↻ every 2h.*stretch.*↻ every weekday 09:00.*standup/
+capture repeat-list
+key r
+wait /every 2h/
+key C-u
+type day 17:00
+key Enter
+wait /↻ every day 17:00/
+capture repeat-edited
+
+size 50x30
+sleep 0.4
+key Enter
+wait /Scheduled s[0-9].*Cancel.*Edit text.*Change time.*Change repeat/
+capture repeat-phone-sheet
+key Escape
+sleep 0.3
+
+key q
+wait-exit

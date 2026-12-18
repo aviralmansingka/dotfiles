@@ -38,7 +38,7 @@ press 10 12
 sleep 0.8
 release 10 12
 wait /Open thread/
-click 20 13
+click 20 11
 wait /thumbs up.*heart.*eyes/
 capture touch-react
 click 20 10
@@ -50,7 +50,7 @@ press 10 12
 sleep 0.8
 release 10 12
 wait /Open thread/
-click 20 15
+click 20 13
 wait /‹ #general · 2 replies.*Second reply/
 drag 10 18 26 18 150
 wait /Welcome to the bridge/

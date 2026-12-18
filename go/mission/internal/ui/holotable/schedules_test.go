@@ -93,7 +93,7 @@ func TestScheduledListCancelsEditsAndRetimes(t *testing.T) {
 		!strings.Contains(frame, "16:05") || !strings.Contains(frame, "⏲ s1") || strings.Contains(frame, "not mine") {
 		t.Fatalf("list:\n%s", frame)
 	}
-	press(m, "r", "y", "E")
+	press(m, "R", "y", "E")
 	if m.mode != ModeNormal || m.threadOpen {
 		t.Fatalf("a message key acted on a schedule: mode %v, thread %v", m.mode, m.threadOpen)
 	}
@@ -175,5 +175,47 @@ func TestPhoneSendLaterAndScheduledSheet(t *testing.T) {
 	touch(t, m, tapSteps(cellOf(t, m, "Cancel"))...)
 	if len(pending(t, s)) != 0 || !strings.Contains(frameText(m), "Nothing scheduled") {
 		t.Fatalf("Cancel:\n%s", frameText(m))
+	}
+}
+
+func TestLaterRepeatsAndTheRepeatEditor(t *testing.T) {
+	pinNow(t, schedNow)
+	m, s, _, _ := reviseFixture(t, 120, 32)
+	press(m, "i", "/later every weekday 9:00 standup", "enter", "/later every 2h stretch", "enter")
+	got := pending(t, s)
+	standup, stretch := got["standup"], got["stretch"]
+	if !standup.Weekdays || standup.EverySecs != 86400 || !standup.NextAt.Equal(time.Date(2026, 12, 17, 9, 0, 0, 0, time.Local)) {
+		t.Fatalf("standup = %+v", standup)
+	}
+	if stretch.EverySecs != 7200 || stretch.Weekdays || !stretch.NextAt.Equal(schedNow.Add(2*time.Hour)) {
+		t.Fatalf("stretch = %+v", stretch)
+	}
+	if f := frameText(m); !strings.Contains(f, "⏲ Dec 17 09:00 ↻ · standup") || !strings.Contains(m.flash, "every 2h") {
+		t.Fatalf("ghost or flash %q:\n%s", m.flash, f)
+	}
+	press(m, "esc", "ctrl+k", "Scheduled", "enter")
+	if f := frameText(m); !strings.Contains(f, "↻ every weekday 09:00") || !strings.Contains(f, "↻ every 2h") || !strings.Contains(f, "r repeat") {
+		t.Fatalf("list:\n%s", f)
+	}
+
+	press(m, "r")
+	if m.mode != ModeLabel || m.filter.Value() != "2h" {
+		t.Fatalf("r opened %v with %q", m.mode, m.filter.Value())
+	}
+	press(m, "ctrl+u", "day 17:00", "enter")
+	if p := pending(t, s)["stretch"]; p.EverySecs != 86400 || !p.NextAt.Equal(time.Date(2026, 12, 16, 17, 0, 0, 0, time.Local)) || len(pending(t, s)) != 2 {
+		t.Fatalf("repeat changed to %+v", p)
+	}
+	press(m, "r", "ctrl+u", "fortnight", "enter")
+	if !strings.Contains(m.flash, "fortnight") || pending(t, s)["stretch"].EverySecs != 86400 {
+		t.Fatalf("a bad repeat was not refused: %q", m.flash)
+	}
+	press(m, "r", "ctrl+u", "off", "enter")
+	if p := pending(t, s)["stretch"]; p.EverySecs != 0 || p.NextAt == nil || !p.NextAt.Equal(time.Date(2026, 12, 16, 17, 0, 0, 0, time.Local)) {
+		t.Fatalf("repeat off = %+v", p)
+	}
+	m.openScheduleActions()
+	if items := m.actions.items; items[len(items)-1].label != "Change repeat" {
+		t.Fatalf("sheet = %+v", items)
 	}
 }

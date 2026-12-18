@@ -115,6 +115,31 @@ func schedules(t *testing.T, f Factory) {
 			t.Fatal("until did not end the schedule")
 		}
 	})
+	t.Run("WeekdaysSkipTheWeekend", func(t *testing.T) {
+		s, _ := f(t)
+		ctx := context.Background()
+		thursday := time.Date(2030, 1, 3, 9, 0, 0, 0, time.Local)
+		sch := ok(s.Schedule(ctx, bus.ScheduleInput{Author: "ana", Channel: "ops", Text: "standup", At: thursday,
+			Every: 24 * time.Hour, Weekdays: true})).get(t)
+		if !sch.Weekdays || sch.Repeat() != "every weekday 09:00" {
+			t.Fatalf("schedule = %+v, %q", sch, sch.Repeat())
+		}
+		for _, day := range []time.Time{thursday, thursday.AddDate(0, 0, 1)} {
+			if n := ok(s.SendDue(ctx, day)).get(t); n != 1 {
+				t.Fatalf("send on %s = %d", day.Weekday(), n)
+			}
+		}
+		next := ok(s.Schedules(ctx, bus.ScheduleFilter{})).get(t)
+		if len(next) != 1 || !next[0].NextAt.Equal(thursday.AddDate(0, 0, 4)) {
+			t.Fatalf("after Friday = %+v", next)
+		}
+		if n := ok(s.SendDue(ctx, thursday.AddDate(0, 0, 3))).get(t); n != 0 {
+			t.Fatalf("sent on a Sunday: %d", n)
+		}
+		if _, err := s.Schedule(ctx, bus.ScheduleInput{Author: "ana", Channel: "ops", Text: "x", At: thursday, Weekdays: true}); !errors.Is(err, bus.ErrInvalid) {
+			t.Fatalf("weekdays without a repeat: %v", err)
+		}
+	})
 	t.Run("Cancel", func(t *testing.T) {
 		s, _ := f(t)
 		ctx := context.Background()

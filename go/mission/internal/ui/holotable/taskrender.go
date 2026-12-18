@@ -451,7 +451,11 @@ func (m *Model) mainHeadLines(w int) []string {
 		if len(m.msgChips) > 0 {
 			sections = append(sections, m.chipsLines(m.msgChips, inner)...)
 		}
-		return m.headBox(w, m.burger()+" "+m.titleStyle(focused).Render(title), sections, focused, note)
+		head := m.burger() + " " + m.titleStyle(focused).Render(title)
+		if m.drawer() {
+			head = fit(head, w-5) + m.pal.fg(m.pal.accent).Bold(true).Render("⌕") + " "
+		}
+		return m.headBox(w, head, sections, focused, note)
 	}
 	burger := m.burger()
 	title := m.headLine(inner-lg.Width(burger), "tasks", "oldest first", focused, m.errs[srcTasks] == nil && m.tasksSrc != nil)

@@ -97,6 +97,7 @@ func TestScheduleCLIRoundTrip(t *testing.T) {
 		{"schedule", "ops", "x", "--in", "1h", "--at", past},
 		{"schedule", "ops", "x", "--in", "1h", "--times", "2"},
 		{"schedule", "ops", "x", "--every", "1m", "--times", "2", "--for", "1h"},
+		{"schedule", "ops", "x", "--every", "fortnight"},
 		{"schedule", "ops", "x", "--at", "tomorrow"},
 		{"schedule", "ops", "x @nobody", "--in", "1h"},
 		{"schedule", "ops", "x", "--in", "1h", "--label", "mission.schedule=s1"},
@@ -116,5 +117,20 @@ func TestWaitSendsDueSchedules(t *testing.T) {
 	got := decode[bus.Message](t, scheduleOK(t, "wait", "ops", "--after", "0", "--timeout", "5s")["message"])
 	if got.Text != "wake up" || got.Labels[bus.LabelScheduleN] != "0" {
 		t.Fatalf("wait = %+v", got)
+	}
+}
+
+func TestScheduleCLIEveryWeekday(t *testing.T) {
+	t.Setenv("USER", "ana")
+	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
+	t.Setenv("MISSION_ACTOR", "captain-demo")
+	standup := decode[bus.Schedule](t, scheduleOK(t, "schedule", "ops", "standup", "--every", "weekday", "--at", "9:00")["schedule"])
+	day := standup.NextAt.Local().Weekday()
+	if !standup.Weekdays || standup.EverySecs != 86400 || standup.NextAt.Local().Format("15:04") != "09:00" || day == time.Saturday || day == time.Sunday {
+		t.Fatalf("weekday standup = %+v", standup)
+	}
+	hourly := decode[bus.Schedule](t, scheduleOK(t, "schedule", "ops", "ping", "--every", "hour", "--times", "2")["schedule"])
+	if hourly.EverySecs != 3600 || hourly.Weekdays || hourly.Repeat() != "every 1h, 2 left" {
+		t.Fatalf("hourly = %+v", hourly)
 	}
 }

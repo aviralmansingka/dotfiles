@@ -81,8 +81,8 @@ func cliScheduleInput(ctx context.Context, s bus.Store, a platform.Args, actor s
 	}
 	var err error
 	if has("every") {
-		if in.Every, err = positiveDuration(a, "every"); err != nil {
-			return in, err
+		if in.Every, in.Weekdays, err = bus.ParseEvery(a.Get("every")); err != nil {
+			return in, mission.Problem("usage", "--every %v", err)
 		}
 		in.At = now.Add(in.Every)
 	}
@@ -97,6 +97,9 @@ func cliScheduleInput(ctx context.Context, s bus.Store, a platform.Args, actor s
 		if in.At, err = scheduleTime(a, "at", now); err != nil {
 			return in, err
 		}
+	}
+	if in.Weekdays {
+		in.At = bus.SkipWeekend(in.At)
 	}
 	if n := btoi(has("until")) + btoi(has("for")) + btoi(has("times")); n > 1 || n == 1 && !has("every") {
 		return in, mission.Problem("usage", "use at most one of --until, --for, --times, and only with --every")

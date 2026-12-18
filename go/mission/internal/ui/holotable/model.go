@@ -127,6 +127,7 @@ type item struct {
 	reason       string
 	unread       bool
 	unseen       int // unread replies in a Threads row
+	watched      bool
 }
 
 // posted is one message of the open channel: enough to decide how far the
@@ -150,9 +151,12 @@ type (
 		unread   int
 		// threadIDs are the unread inbox entries with reason thread, by
 		// message id, and threads how many threads they fall in.
-		threadIDs []int64
-		threads   int
-		follows   []bus.FollowTarget
+		threadIDs     []int64
+		threads       int
+		watches       []bus.FollowTarget
+		watchedUnread map[int64]int64
+		snoozed       int
+		wake          time.Time
 		// counts is the root-unread cache the answer was computed with.
 		counts map[string]rootCount
 		err    error
@@ -226,7 +230,8 @@ type Model struct {
 	channels       []bus.Channel
 	listed         bool // the channel list has arrived at least once
 	inbox          int
-	follows        []bus.FollowTarget
+	watches        []bus.FollowTarget
+	watchedUnread  map[int64]int64
 	inboxUnread    bool
 	inboxReason    string
 	notifications  notificationSettings
@@ -403,6 +408,9 @@ type Model struct {
 	typedWhere string
 	schedules  []bus.Schedule
 	schedEdit  *schedEdit
+	snoozing   int64
+	snoozed    int
+	wakeAt     time.Time
 
 	gfx    graphics
 	rich   richState
@@ -601,16 +609,33 @@ func (m *Model) loadSidebar() tea.Cmd {
 			return sidebarMsg{seq: seq, err: err}
 		}
 		inbox, err := chatInbox(ctx, s, bus.InboxQuery{Actor: actor, UnreadOnly: true})
-		out := sidebarMsg{seq: seq, channels: channels, unread: len(inbox), counts: counts, follows: follows, err: err}
+		out := sidebarMsg{seq: seq, channels: channels, unread: len(inbox), counts: counts, err: err}
 		if err != nil {
 			return out
+		}
+		if out.watches, err = s.Watches(ctx, actor); err != nil {
+			out.err = err
+			return out
+		}
+		snoozed, err := s.Inbox(ctx, bus.InboxQuery{Actor: actor, Snoozed: true})
+		if err != nil {
+			out.err = err
+			return out
+		}
+		out.snoozed = len(snoozed)
+		for _, en := range snoozed {
+			if out.wake.IsZero() || en.Snoozed.Before(out.wake) {
+				out.wake = *en.Snoozed
+			}
 		}
 		tags, err := chatInbox(ctx, s, bus.InboxQuery{Actor: actor, UnreadOnly: true, Tags: true})
 		out.err = err
 		roots := map[int64]bool{}
+		out.watchedUnread = map[int64]int64{}
 		for _, en := range tags {
 			out.threadIDs = append(out.threadIDs, en.Message.ID)
 			roots[threadRoot(en.Message)] = true
+			out.watchedUnread[threadRoot(en.Message)]++
 		}
 		out.threads = len(roots)
 		return out
@@ -982,6 +1007,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 			return mentionNotification(m.notifications)
 		}
+	case snoozeWakeMsg:
+		return m.applySnoozeWake(v)
+	case searchMsg:
+		return m.applySearch(v)
 	case inboxMarkedMsg:
 		m.errs[srcRead] = v.err
 		return tea.Batch(m.loadSidebar(), m.loadItems(true))
@@ -1022,12 +1051,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		m.channels, m.inbox, m.listed, m.rootCounts = v.channels, v.unread, true, v.counts
-		m.follows = v.follows
+		m.watches, m.watchedUnread, m.snoozed = v.watches, v.watchedUnread, v.snoozed
 		m.threadsUnread, m.threadInbox = v.threads, map[int64]bool{}
 		for _, id := range v.threadIDs {
 			m.threadInbox[id] = true
 		}
-		return tea.Batch(m.rebuildSide(), m.saveIfPruned())
+		return tea.Batch(m.rebuildSide(), m.saveIfPruned(), m.scheduleWake(v.wake))
 	case itemsMsg:
 		return m.applyItems(v)
 	case threadMsg:
@@ -1385,16 +1414,17 @@ func (m *Model) rebuildSide() tea.Cmd {
 		for _, ch := range sec.Channels {
 			// A folded section still lists its unread channels and the open
 			// one, as Slack does, so folding never hides news.
-			following := slices.Contains(m.follows, bus.FollowTarget{Channel: ch.Path})
+			following := slices.Contains(m.watches, bus.FollowTarget{Channel: ch.Path})
 			if folded && ch.Unread == 0 && !following && !(m.view.kind == entryChannel && m.view.path == ch.Path) {
 				continue
 			}
 			m.side = append(m.side, sideRow{kind: entryChannel, label: "# " + ch.Name, path: ch.Path, unread: ch.Unread, private: ch.Private, followed: following})
 		}
 	}
-	for _, f := range m.follows {
+	for _, f := range m.watches {
 		if f.Thread != 0 {
-			m.side = append(m.side, sideRow{kind: entryFollowThread, label: fmt.Sprintf("★ thread #%d", f.Thread), path: fmt.Sprint(f.Thread)})
+			m.side = append(m.side, sideRow{kind: entryFollowThread, label: fmt.Sprintf("★ thread #%d", f.Thread), path: fmt.Sprint(f.Thread),
+				unread: m.watchedUnread[f.Thread]})
 		}
 	}
 	var open tea.Cmd
@@ -1466,6 +1496,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if m.mode == ModeLabel && m.schedEdit != nil {
 		return m.schedEditKey(msg)
+	}
+	if m.mode == ModeLabel && m.snoozing != 0 {
+		return m.snoozeKey(msg)
 	}
 	if m.mode == ModeLabel {
 		return m.labelKey(msg)
@@ -1550,6 +1583,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	switch act {
 	case actJump:
 		return m.startJump(false)
+	case actSearch:
+		return m.startSearch("")
 	case actProfile:
 		return m.startJump(true)
 	case actYank:
@@ -1576,6 +1611,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.toggleFollow()
 	case actMarkRead, actMarkUnread, actMarkThrough:
 		return m.markInbox(act)
+	case actSnooze:
+		return m.startSnooze()
+	case actDone:
+		return m.markDone()
 	case actInboxUnread:
 		if m.view.kind == entryInbox {
 			m.inboxUnread = !m.inboxUnread

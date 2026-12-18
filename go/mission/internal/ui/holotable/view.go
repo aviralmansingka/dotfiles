@@ -680,11 +680,11 @@ func (m *Model) paneHead(w int) (string, string) {
 	case entryInbox:
 		title, sub = "@ Inbox", m.inboxFilterLabel()
 	case entryThreads:
-		title, sub = "↳ Tags", "followed threads with unread messages"
+		title, sub = "↳ Tags", "unread in followed threads, then ★ watched ones (f)"
 	case entryFollowThread:
 		title, sub = "★ Thread #"+m.view.path, "followed thread"
 	case entryScheduled:
-		title, sub = "⏲ Scheduled", "x cancel · e edit · t time"
+		title, sub = "⏲ Scheduled", "x cancel · e edit · t time · r repeat"
 	default:
 		title = "# " + channelName(m.view.path)
 		if m.view.path != channelName(m.view.path) {
@@ -1070,6 +1070,9 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 			}
 			if m.view.kind == entryScheduled {
 				l.tail = append(l.tail, m.pal.fg(m.pal.muted).Render(fmt.Sprintf("⏲ s%d", -it.msg.ID)))
+				if r := m.scheduleRepeat(-it.msg.ID); r != "" {
+					l.tail = append(l.tail, m.pal.fg(m.pal.text).Render("↻ "+r))
+				}
 			}
 		}
 		if it.reason != "" {
@@ -1082,6 +1085,9 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 		}
 		if it.unseen > 0 {
 			l.tail = append(l.tail, m.roundPill(plural(it.unseen, "unread message", "unread messages")))
+		}
+		if it.watched {
+			l.tail = append(l.tail, m.pal.fg(m.pal.accent).Render("★"))
 		}
 		heads = append(heads, len(lines))
 		lines = append(lines, m.cachedMessage(it.msg, w, l)...)
