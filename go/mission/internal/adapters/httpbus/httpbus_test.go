@@ -85,8 +85,19 @@ func TestTokensScopeActors(t *testing.T) {
 	if err := ana.SetSlackCursor(ctx, 3); !errors.Is(err, bus.ErrForbidden) {
 		t.Fatalf("a user moved the Slack cursor: %v", err)
 	}
-	if _, err := client(t, base, "wrong").Head(ctx); err == nil {
-		t.Fatal("a wrong token was accepted")
+	if _, err := client(t, base, "wrong").Head(ctx); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("a wrong token: %v, want ErrUnauthorized", err)
+	}
+	if err := client(t, base, "wrong").Health(ctx); err != nil {
+		t.Fatalf("health needs no token: %v", err)
+	}
+	for cl, want := range map[*Client]string{ana: "ana", captain: "bo/captain", client(t, base, "admin-token"): Admin} {
+		if got, err := cl.Whoami(ctx); err != nil || got != want {
+			t.Fatalf("whoami = %q, %v; want %q", got, err, want)
+		}
+	}
+	if u, err := ana.PresignedURL(ctx, http.MethodGet, blobstore.Sum(nil)); err != nil || u != "" {
+		t.Fatalf("a bus without a bucket presigned %q, %v", u, err)
 	}
 	if _, err := ana.Read(ctx, bus.ReadFilter{Channel: "c"}); err != nil {
 		t.Fatal(err)
