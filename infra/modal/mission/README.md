@@ -5,12 +5,13 @@ Postgres. The holotable stays on your machine and talks to the bus over HTTPS.
 
 ```
 holotable / mission CLI ──HTTPS──▶ api (mission serve) ──▶ Postgres (pgbus)
-   MISSION_BUS=https://…            │  /v1/call/*  bus API, bearer tokens
+   MISSION_BUS=https://…            │  /v1/call/*  bus API, bearer tokens, presigned blob URLs
                                     │  /slack/events  Slack Events API ◀── Slack
                                     └─ after writes: wake.py ──spawn──▶ dispatch_sweep, slack_sync
 tick (every minute) ──▶ schedules run · slack_sync · dispatch sweep (safety net)
 dispatch_sweep ──▶ mission dispatch --once --drain ──▶ one Modal Sandbox per agent turn
                                                        (pi / claude / codex, posts back over HTTPS)
+holotable / mission CLI ──presigned PUT/GET──▶ Cloudflare R2 (attachment bytes) ◀── api, dispatch, Slack sync
 ```
 
 | Function         | What it runs                                       | Started by                     |
@@ -49,12 +50,21 @@ as in SQLite. This differs from the SQLite FTS5 search in a few ways:
   `https://ci.example/run/7` but `example` does not. FTS5 splits it at the punctuation.
 - `ts_headline` picks a slightly different 16-word window around the matches.
 
-**Attachments** are stored as Postgres `bytea` in a `blobs` table, keyed by SHA-256, with the bus's
-cap of 25 MB per file and 10 files per message. Containers cache them on local disk. This is the
-simplest durable option: a write is in the same transaction as its message, there is one system to
-back up, and there are no extra credentials. The cost is database storage, which suits chat-sized
-files. A bucket would pay off only for large or many files. The `blobstore.Blobs` interface is where
-a bucket would plug in.
+**Attachments** live in a Cloudflare R2 bucket, at `<bucket>/<sha256>`, with the bus's cap of 25 MB
+per file and 10 files per message. R2 has no egress fees. Postgres keeps only the hash in its `blobs`
+table. The bytes never pass through Modal:
+
+1. The client asks `api` to presign a PUT. The URL is valid for 15 minutes and signed with
+   `x-amz-content-sha256` set to the hash, so R2 refuses bytes that don't match their key.
+2. The client uploads straight to R2.
+3. The client posts the message with the hashes. `api` checks each object with a HEAD request and
+   records its size.
+4. To read, a client asks for a presigned GET. It checks the hash and caches the file on disk.
+
+`api` signs URLs with the `mission-r2` keys, which never leave Modal. Containers that need the
+bytes, for example to upload them to Slack, read them from R2 themselves. Without `mission-r2`
+(deploy with `MISSION_R2=0`), the bytes are stored in Postgres as `bytea` and move through `api`,
+as a local SQLite bus keeps them in a directory next to the database.
 
 **Dispatch.** The leases, retries, per-thread ordering and the "couldn't start" reply are
 `mission dispatch`'s own, unchanged, in Postgres. On Modal, `MISSION_DISPATCH_RUNNER` points at
@@ -103,7 +113,22 @@ provider manages Postgres databases (as opposed to Vitess ones). A one-time data
 Terraform anyway. If you prefer the CLI, `pscale database create --help` shows the flags for the
 engine choice.
 
-### 2. Tokens
+### 2. Cloudflare R2
+
+1. In the Cloudflare dashboard, open **R2 Object Storage** and create a bucket, for example
+   `mission-attachments`. Keep the default location and the Standard storage class. Leave public
+   access off: clients only use presigned URLs.
+2. Note the **Account ID** on the R2 overview page. The S3 endpoint is
+   `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, and the region is `auto`.
+3. Under **Manage API tokens**, create an **Account API token** (or a User API token):
+   - Permissions: **Object Read & Write**.
+   - Specify bucket(s): **Apply to specific buckets only**, and pick `mission-attachments`.
+   - TTL: forever, or rotate it on your own schedule.
+4. Copy the **Access Key ID** and the **Secret Access Key**. Cloudflare shows the secret once.
+
+The holotable is a terminal client, so the bucket needs no CORS rule.
+
+### 3. Tokens
 
 Create one token per principal. A user token (`aviral`) acts as `aviral` and as every `aviral/*`
 agent. An agent token (`aviral/captain`) acts only as that agent. Give each agent that dispatch runs
@@ -116,13 +141,16 @@ cat > /tmp/tokens.json <<EOF
 EOF
 ```
 
-### 3. Modal secrets
+### 4. Modal secrets
 
 Nothing secret goes in the repo or in `app.py`.
 
 ```sh
 modal secret create mission-db MISSION_BUS='postgres://USER:PASS@HOST:6432/DB?sslmode=verify-full'
 modal secret create mission-bus-tokens MISSION_BUS_TOKENS="$(cat /tmp/tokens.json)"
+modal secret create mission-r2 \
+  MISSION_R2_ACCOUNT_ID=<account id> MISSION_R2_BUCKET=mission-attachments \
+  MISSION_R2_ACCESS_KEY_ID=… MISSION_R2_SECRET_ACCESS_KEY=…
 modal secret create mission-models ANTHROPIC_API_KEY=… OPENAI_API_KEY=…   # whatever your harnesses use
 modal secret create mission-slack \
   MISSION_SLACK_SIGNING_SECRET=… MISSION_SLACK_BOT_TOKEN=xoxb-… \
@@ -130,10 +158,11 @@ modal secret create mission-slack \
 rm /tmp/tokens.json
 ```
 
-If you don't want Slack, skip `mission-slack` and deploy with `MISSION_SLACK=0`. Add `--force` to
+If you don't want Slack, skip `mission-slack` and deploy with `MISSION_SLACK=0`. Without R2, skip
+`mission-r2` and deploy with `MISSION_R2=0`. Add `--force` to
 `modal secret create` to replace an existing secret.
 
-### 4. Deploy
+### 5. Deploy
 
 ```sh
 just modal-deploy        # go build for linux/amd64, then modal deploy app.py
@@ -152,10 +181,11 @@ You can tune deploys with environment variables:
 | `MISSION_SANDBOX_SECRETS`   | `mission-models` | comma-separated secrets the sandbox gets  |
 | `MISSION_SWEEP_TIMEOUT_S`   | `3600`           | how long one sweep runs                   |
 | `MISSION_SLACK`             | `1`              | Slack sync on (`1`) or off (`0`)          |
+| `MISSION_R2`                | `1`              | attachments in R2 (`1`) or Postgres (`0`) |
 
 The harness timeout, retries and concurrency are in `dispatch.yaml`.
 
-### 5. Your machine
+### 6. Your machine
 
 ```sh
 mkdir -p ~/.config/mission
@@ -170,7 +200,7 @@ attachments and presence. `mission dispatch` refuses a remote bus, because dispa
 To try the HTTP path locally, run `MISSION_BUS_TOKENS='{"you":"t"}' mission serve` against a file
 bus, then point `MISSION_BUS=http://127.0.0.1:8787` at it.
 
-### 6. Slack
+### 7. Slack
 
 In the Slack app settings, open `go/mission/slack-app.yaml`:
 
@@ -195,6 +225,7 @@ usually dominate.
 | agent sandboxes: 1 CPU, 2 GiB, ~3 min a turn | $0            | ≈ $2                                                 |
 | Modal total                              | ≈ $0.30, inside the free credit | ≈ $5, inside the free credit           |
 | PlanetScale Postgres, smallest plan      | its monthly price (it doesn't scale to zero) | the same                  |
+| Cloudflare R2                            | $0 under the free tier (10 GB-month, 1M writes, 10M reads a month) | the same; egress is free |
 
 ## Teardown
 
@@ -204,10 +235,12 @@ modal secret delete mission-db
 modal secret delete mission-bus-tokens
 modal secret delete mission-models
 modal secret delete mission-slack
+modal secret delete mission-r2
 ```
 
 Then delete the PlanetScale database from its dashboard (or with `pscale database delete`).
-Attachments go with it.
+In Cloudflare, empty and delete the R2 bucket, and revoke its API token. The attachments go with
+the bucket.
 
 ## Tests
 
@@ -220,5 +253,7 @@ Attachments go with it.
   installed
 
 The Go side is tested in `go/mission`: pgbus and httpbus pass bustest against Postgres (set
-`MISSION_TEST_POSTGRES`), and `tapes/drive/remote-bus.drive` drives the holotable through
+`MISSION_TEST_POSTGRES`), and with a bucket as well when `MISSION_TEST_S3=http://KEY:SECRET@HOST:PORT`
+points at an S3 store such as MinIO. The SigV4 signer is checked against AWS's published example.
+Also, `tapes/drive/remote-bus.drive` drives the holotable through
 `mission serve`.
