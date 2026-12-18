@@ -211,6 +211,35 @@ func (c *Client) blob(ctx context.Context, method, sha string, data []byte) (*ht
 	return resp, nil
 }
 
+// Health checks that the server answers, without a token.
+func (c *Client) Health(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+"/healthz", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("bus server: GET /healthz: %s", resp.Status)
+	}
+	return nil
+}
+
+// Whoami is the principal the server matched the token to.
+func (c *Client) Whoami(ctx context.Context) (string, error) {
+	return get[string](c, ctx, "whoami", struct{}{})
+}
+
+// PresignedURL is the bucket URL the server signs for a blob, or "" when the
+// bytes move through the server.
+func (c *Client) PresignedURL(ctx context.Context, method, sha string) (string, error) {
+	p, err := get[presigned](c, ctx, "presign", presignArgs{Method: method, SHA256: sha})
+	return p.URL, err
+}
+
 func (c *Client) Read(ctx context.Context, f bus.ReadFilter) ([]bus.Message, error) {
 	return get[[]bus.Message](c, ctx, "read", f)
 }

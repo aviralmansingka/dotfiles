@@ -188,7 +188,12 @@ func encodeError(err error) (wireError, int) {
 	return wireError{Code: "internal", Message: err.Error()}, http.StatusInternalServerError
 }
 
+var ErrUnauthorized = errors.New("bus server: token refused")
+
 func (w wireError) err() error {
+	if w.Code == "unauthorized" {
+		return fmt.Errorf("%w: %s", ErrUnauthorized, w.Message)
+	}
 	if w.Code == "idempotency_conflict" {
 		return &bus.IdempotencyConflict{OriginalID: w.OriginalID}
 	}
