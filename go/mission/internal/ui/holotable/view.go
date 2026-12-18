@@ -819,7 +819,11 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 	blank := strings.Repeat(" ", g)
 	var out []string
 	if !l.grouped {
-		out = append(out, " "+m.avatar(msg.Author)+strings.Repeat(" ", g-1-pillW)+m.header(msg, textW, l.tail))
+		head := m.header(msg, textW, l.tail)
+		out = append(out, " "+m.avatar(msg.Author)+strings.Repeat(" ", g-1-pillW)+head[0])
+		for _, line := range head[1:] {
+			out = append(out, blank+line)
+		}
 	}
 	if l.quote != "" {
 		out = append(out, blank+l.quote)
@@ -907,13 +911,13 @@ func (m *Model) mentionCaps(msg bus.Message) func(string) int {
 	}
 }
 
-// header is a message's bold author and muted time in w columns, then tail.
+// header is a message's bold author and muted time in w columns, then tail,
+// whose items wrap onto further lines of w columns rather than being cut.
 // The author is the full profile; in a cross-mission channel a captain,
 // trooper, judge or scout also names its mission, muted, and another user's actor
 // says "via user". The time always stays whole: "via user" goes first, then
-// the mission, then the profile is truncated, and tail gets only the room
-// that is left.
-func (m *Model) header(msg bus.Message, w int, tail []string) string {
+// the mission, then the profile is truncated.
+func (m *Model) header(msg bus.Message, w int, tail []string) []string {
 	// Every message sits under a day divider, so the time is the clock alone.
 	t := m.pal.fg(m.pal.muted).Render(hhmm(msg.CreatedAt))
 	profile, via, mission := shortName(msg.Author), m.via(msg.Author), missionSuffix(msg.Author, msg.Channel)
@@ -934,14 +938,20 @@ func (m *Model) header(msg bus.Message, w int, tail []string) string {
 		head = name.Render(ansi.Truncate(profile, max(1, w-2-lg.Width(t)), "…"))
 	}
 	head += "  " + t
-	more := ""
+	lines := []string{head}
 	for _, x := range tail {
-		more += "  " + x
+		last := &lines[len(lines)-1]
+		sep := "  "
+		if *last == "" {
+			sep = ""
+		}
+		if lg.Width(*last)+lg.Width(sep)+lg.Width(x) > w && *last != "" {
+			lines = append(lines, "")
+			last, sep = &lines[len(lines)-1], ""
+		}
+		*last += sep + ansi.Truncate(x, w, "…")
 	}
-	if room := w - lg.Width(head); more != "" && room >= 4 {
-		head += ansi.Truncate(more, room, "…")
-	}
-	return head
+	return lines
 }
 
 // summary is a thread root's Slack thread line: the reply authors' role
