@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -25,6 +26,7 @@ const slackHelp = `Slack sync over Socket Mode (the same bus store):
       ~/.config/mission/slack.yaml) mapping channels {C0123: general} and
       users {U0456: aviral}. Unmapped Slack users post as slack.<USERID>.
       Posts, replies, edits, deletes, reactions and files sync both ways;
+      an agent at work shows "is thinking…" (assistant:write) or a 👀 in Slack.
       MISSION_SLACK_DEBUG=1 logs what it skips.
 `
 
@@ -64,7 +66,7 @@ func runSlack(ctx context.Context, a platform.Args) error {
 	if err != nil {
 		return mission.Problem("usage", "%s", err)
 	}
-	botUser, err := client.BotUser(ctx)
+	botUser, scopes, err := client.BotUser(ctx)
 	if err != nil {
 		return err
 	}
@@ -82,7 +84,7 @@ func runSlack(ctx context.Context, a platform.Args) error {
 			}
 			return os.ReadFile(path)
 		},
-		Report: report}
+		Report: report, Assistant: slices.Contains(scopes, "assistant:write")}
 	if os.Getenv("MISSION_SLACK_DEBUG") != "" {
 		bridge.Debug = func(format string, args ...any) { fmt.Fprintf(os.Stderr, "mission slack: "+format+"\n", args...) }
 	}

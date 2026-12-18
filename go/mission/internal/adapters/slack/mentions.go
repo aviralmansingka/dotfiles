@@ -3,6 +3,8 @@ package slack
 import (
 	"regexp"
 	"strings"
+
+	"mission.local/prototype/internal/ports/bus"
 )
 
 var (
@@ -14,30 +16,45 @@ var (
 
 func UnmappedActor(user string) string { return "slack." + user }
 
-func ToBus(text string, users map[string]string) string {
+type Names func(id string) string
+
+func ToBus(text string, users map[string]string, names Names) string {
 	var b strings.Builder
 	for _, s := range segments(text) {
-		if !s.code {
-			s.text = controlRe.ReplaceAllStringFunc(s.text, func(token string) string {
-				return controlToBus(token[1:len(token)-1], users)
-			})
+		if s.code {
+			b.WriteString(unescaper.Replace(fenceToBus(s.text)))
+			continue
 		}
-		b.WriteString(unescaper.Replace(s.text))
+		t := mrkdwnToMarkdown(s.text)
+		t = controlRe.ReplaceAllStringFunc(t, func(token string) string {
+			return controlToBus(token[1:len(token)-1], users, names)
+		})
+		b.WriteString(bus.ReplaceShortcodes(unescaper.Replace(t)))
 	}
 	return b.String()
 }
 
-func controlToBus(body string, users map[string]string) string {
+func controlToBus(body string, users map[string]string, names Names) string {
 	target, label, labeled := strings.Cut(body, "|")
 	switch {
 	case strings.HasPrefix(target, "@"):
 		if actor, ok := users[target[1:]]; ok {
 			return "@" + actor
 		}
+		if names != nil {
+			if name := strings.ReplaceAll(names(target[1:]), "*", ""); name != "" {
+				return "@**" + name + "**"
+			}
+		}
 		return "@" + UnmappedActor(target[1:])
 	case strings.HasPrefix(target, "#"):
-		if labeled {
+		if labeled && label != "" {
 			return "#" + label
+		}
+		if names != nil {
+			if name := names(target[1:]); name != "" {
+				return "#" + name
+			}
 		}
 		return target
 	case strings.HasPrefix(target, "!"):
@@ -56,7 +73,10 @@ func ToSlack(author, text string, actors map[string]string) string {
 	var b strings.Builder
 	for _, s := range segments(text) {
 		escaped := escaper.Replace(s.text)
-		if !s.code {
+		if s.code {
+			escaped = fenceToSlack(escaped)
+		} else {
+			escaped = markdownToMrkdwn(escaped)
 			escaped = mentionRe.ReplaceAllStringFunc(escaped, func(match string) string {
 				m := mentionRe.FindStringSubmatch(match)
 				token := strings.TrimRight(m[2], ".-_")
@@ -72,6 +92,9 @@ func ToSlack(author, text string, actors map[string]string) string {
 }
 
 func slackUser(user, token string, actors map[string]string) (string, bool) {
+	if id, ok := strings.CutPrefix(token, "slack."); ok && strings.IndexAny(id, "UW") == 0 && !strings.Contains(id, "/") {
+		return id, true
+	}
 	if !strings.Contains(token, "/") {
 		if id, ok := actors[user+"/"+token]; ok {
 			return id, true

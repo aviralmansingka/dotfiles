@@ -13,6 +13,7 @@ type Post struct {
 	Channel  string
 	ThreadTS string
 	Username string
+	Icon     string
 	Text     string
 	TS       string
 	Deleted  bool
@@ -25,24 +26,63 @@ type Upload struct {
 	Data     []byte
 }
 
-type API struct {
-	Names map[string]string
-	Files map[string][]byte
-	mu    sync.Mutex
-	posts []Post
-	ups   []Upload
-	calls int
+type Status struct {
+	Channel  string
+	ThreadTS string
+	Status   string
+}
 
+type API struct {
+	Names     map[string]string
+	Files     map[string][]byte
+	NoStatus  bool
+	mu        sync.Mutex
+	posts     []Post
+	ups       []Upload
+	calls     int
+	statuses  []Status
 	reactions map[string][]string
 }
 
-func (a *API) PostMessage(_ context.Context, channel, threadTS, username, text string) (string, error) {
+func (a *API) PostMessage(_ context.Context, channel, threadTS, username, icon, text string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.calls++
 	ts := fmt.Sprintf("1800000000.%06d", len(a.posts)+1)
-	a.posts = append(a.posts, Post{Channel: channel, ThreadTS: threadTS, Username: username, Text: text, TS: ts})
+	a.posts = append(a.posts, Post{Channel: channel, ThreadTS: threadTS, Username: username, Icon: icon, Text: text, TS: ts})
 	return ts, nil
+}
+
+func (a *API) SetStatus(_ context.Context, channel, threadTS, status string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	if a.NoStatus {
+		return fmt.Errorf("missing_scope")
+	}
+	a.statuses = append(a.statuses, Status{Channel: channel, ThreadTS: threadTS, Status: status})
+	return nil
+}
+
+func (a *API) Statuses() []Status {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.statuses)
+}
+
+func (a *API) BotReactions(_ context.Context, channel, ts string) ([]string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.reactions[channel+"/"+ts]), nil
+}
+
+func (a *API) ChannelName(_ context.Context, channel string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if name, ok := a.Names[channel]; ok {
+		return name, nil
+	}
+	return "", fmt.Errorf("conversations.info %s: channel_not_found", channel)
 }
 
 func (a *API) find(channel, ts string) (*Post, error) {
@@ -130,6 +170,8 @@ func (a *API) DownloadFile(_ context.Context, url string, limit int64) ([]byte, 
 }
 
 func (a *API) UserName(_ context.Context, user string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	if name, ok := a.Names[user]; ok {
 		return name, nil
 	}

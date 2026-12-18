@@ -13,7 +13,7 @@ import (
 )
 
 type API interface {
-	PostMessage(ctx context.Context, channel, threadTS, username, text string) (ts string, err error)
+	PostMessage(ctx context.Context, channel, threadTS, username, icon, text string) (ts string, err error)
 	UpdateMessage(ctx context.Context, channel, ts, text string) error
 	DeleteMessage(ctx context.Context, channel, ts string) error
 	AddReaction(ctx context.Context, channel, ts, name string) error
@@ -21,6 +21,9 @@ type API interface {
 	UploadFile(ctx context.Context, channel, threadTS, name string, data []byte) error
 	DownloadFile(ctx context.Context, url string, limit int64) ([]byte, error)
 	UserName(ctx context.Context, user string) (string, error)
+	ChannelName(ctx context.Context, channel string) (string, error)
+	BotReactions(ctx context.Context, channel, ts string) ([]string, error)
+	SetStatus(ctx context.Context, channel, threadTS, status string) error
 }
 
 type File struct {
@@ -49,42 +52,61 @@ type Reaction struct {
 }
 
 type Bridge struct {
-	Store    bus.Store
-	API      API
-	Config   Config
-	BotUser  string
-	Username func(actor string) string
-	Blob     func(ctx context.Context, a bus.Attachment) ([]byte, error)
-	Report   func(error)
-	Debug    func(format string, args ...any)
+	Store     bus.Store
+	API       API
+	Config    Config
+	BotUser   string
+	Username  func(actor string) string
+	Blob      func(ctx context.Context, a bus.Attachment) ([]byte, error)
+	Report    func(error)
+	Debug     func(format string, args ...any)
+	Assistant bool
 
-	mu sync.Mutex
+	mu      sync.Mutex
+	names   sync.Map
+	working map[workKey]workShown
 }
 
 const retryDelay = 5 * time.Second
 
 const changeBatch = 500
 
-var slackEmoji = map[string]string{
-	"thumbs_up":        "+1",
-	"heart":            "heart",
-	"eyes":             "eyes",
-	"white_check_mark": "white_check_mark",
-	"tada":             "tada",
-	"smile":            "smile",
+func slackEmoji(busName string) string {
+	switch busName {
+	case "thumbs_up":
+		return "+1"
+	case "thumbs_down":
+		return "-1"
+	}
+	return busName
 }
 
-func busEmoji(slackName string) (string, bool) {
-	name, _, _ := strings.Cut(slackName, "::")
-	if name == "thumbsup" {
-		name = "+1"
-	}
-	for emoji, s := range slackEmoji {
-		if s == name {
-			return emoji, true
+func (b *Bridge) name(ctx context.Context) Names {
+	return func(id string) string {
+		if id == "" {
+			return ""
 		}
+		if v, ok := b.names.Load(id); ok {
+			return v.(string)
+		}
+		var name string
+		var err error
+		switch id[:1] {
+		case "U", "W":
+			name, err = b.API.UserName(ctx, id)
+		case "C", "G":
+			name, err = b.API.ChannelName(ctx, id)
+		}
+		if err != nil || name == "" {
+			return ""
+		}
+		b.names.Store(id, name)
+		return name
 	}
-	return "", false
+}
+
+func (b *Bridge) toBus(ctx context.Context, text string) string {
+	return ToBus(text, b.Config.Users, b.name(ctx))
 }
 
 func (b *Bridge) Inbound(ctx context.Context, m Message) error {
@@ -110,7 +132,7 @@ func (b *Bridge) inboundPost(ctx context.Context, m Message) error {
 	if !b.fromSlack(m) {
 		return nil
 	}
-	text := ToBus(m.Text, b.Config.Users)
+	text := b.toBus(ctx, m.Text)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, err := b.Store.SlackLinkByTS(ctx, m.Channel, m.TS); !errors.Is(err, bus.ErrNotFound) {
@@ -132,9 +154,7 @@ func (b *Bridge) inboundPost(ctx context.Context, m Message) error {
 	}
 	in := bus.PostInput{Channel: b.Config.Channels[m.Channel], Author: b.actor(m.User), Text: text, Attachments: files, IdempotencyKey: "slack:" + m.Channel + ":" + m.TS}
 	if _, mapped := b.Config.Users[m.User]; !mapped {
-		if name, err := b.API.UserName(ctx, m.User); err == nil {
-			in.AuthorName = name
-		}
+		in.AuthorName = b.name(ctx)(m.User)
 	}
 	if m.ThreadTS != "" && m.ThreadTS != m.TS {
 		parent, err := b.Store.SlackLinkByTS(ctx, m.Channel, m.ThreadTS)
@@ -206,7 +226,7 @@ func (b *Bridge) inboundEdit(ctx context.Context, m Message) error {
 	if err != nil || !ok {
 		return err
 	}
-	text := ToBus(m.Text, b.Config.Users)
+	text := b.toBus(ctx, m.Text)
 	if strings.TrimSpace(text) == "" || text == msg.Text {
 		return nil
 	}
@@ -233,8 +253,8 @@ func (b *Bridge) InboundReaction(ctx context.Context, r Reaction) error {
 	if _, mapped := b.Config.Channels[r.Channel]; !mapped || r.User == "" || r.User == b.BotUser {
 		return nil
 	}
-	emoji, ok := busEmoji(r.Name)
-	if !ok {
+	emoji, err := bus.NormalizeEmoji(r.Name)
+	if err != nil {
 		b.debug("slack %s/%s: ignored :%s:, which the bus does not carry", r.Channel, r.TS, r.Name)
 		return nil
 	}
@@ -296,6 +316,11 @@ func (b *Bridge) Outbound(ctx context.Context, after, through int64) error {
 			if err := b.apply(ctx, c); err != nil {
 				return err
 			}
+			if c.Kind == "typing" || c.Kind == "post" {
+				if err := b.Working(ctx); err != nil {
+					b.report(fmt.Errorf("slack working status: %w", err))
+				}
+			}
 			if err := b.Store.SetSlackCursor(ctx, c.Seq); err != nil {
 				return err
 			}
@@ -344,15 +369,28 @@ func (b *Bridge) apply(ctx context.Context, c bus.Change) error {
 }
 
 func (b *Bridge) mirrorReactions(ctx context.Context, msg bus.Message, link bus.SlackLink) error {
-	for emoji, name := range slackEmoji {
-		var err error
-		if slices.ContainsFunc(msg.Reactions[emoji], func(a string) bool { return !b.slackSide(a) }) {
-			err = b.API.AddReaction(ctx, link.Channel, link.TS, name)
-		} else {
-			err = b.API.RemoveReaction(ctx, link.Channel, link.TS, name)
+	want := map[string]bool{}
+	for emoji, actors := range msg.Reactions {
+		if slices.ContainsFunc(actors, func(a string) bool { return !b.slackSide(a) && !(emoji == workingReaction && bus.IsAgent(a)) }) {
+			want[slackEmoji(emoji)] = true
 		}
-		if err != nil {
-			return err
+	}
+	have, err := b.API.BotReactions(ctx, link.Channel, link.TS)
+	if err != nil {
+		return err
+	}
+	for _, name := range have {
+		if !want[name] && !b.marking(link.Channel, link.TS, name) {
+			if err := b.API.RemoveReaction(ctx, link.Channel, link.TS, name); err != nil {
+				return err
+			}
+		}
+	}
+	for name := range want {
+		if !slices.Contains(have, name) {
+			if err := b.API.AddReaction(ctx, link.Channel, link.TS, name); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -379,7 +417,7 @@ func (b *Bridge) send(ctx context.Context, m bus.Message, channel string) error 
 	if b.Username != nil {
 		username = b.Username(m.Author)
 	}
-	ts, err := b.API.PostMessage(ctx, channel, thread, username, ToSlack(m.Author, m.Text, invert(b.Config.Users)))
+	ts, err := b.API.PostMessage(ctx, channel, thread, username, Icon(m.Author), ToSlack(m.Author, m.Text, invert(b.Config.Users)))
 	if err != nil {
 		return fmt.Errorf("slack post of message %d: %w", m.ID, err)
 	}
@@ -413,6 +451,7 @@ func (b *Bridge) Cursor(ctx context.Context) (int64, error) {
 }
 
 func (b *Bridge) Sync(ctx context.Context, cursor int64) error {
+	go b.expire(ctx)
 	for {
 		rev, err := b.Store.WaitRev(ctx, cursor)
 		if err == nil {
@@ -433,6 +472,23 @@ func (b *Bridge) Sync(ctx context.Context, cursor int64) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(retryDelay):
+		}
+	}
+}
+
+func (b *Bridge) expire(ctx context.Context) {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if b.busy() {
+				if err := b.Working(ctx); err != nil {
+					b.report(fmt.Errorf("slack working status: %w", err))
+				}
+			}
 		}
 	}
 }
