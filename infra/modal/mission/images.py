@@ -1,0 +1,38 @@
+"""Container images for the mission Modal app.
+
+app.py and sandbox_run.py (inside the dispatch container) both build these.
+The definitions depend only on files under this directory, so the harness
+image built at deploy time and the one a sweep asks for hash the same and
+Modal reuses the cached build.
+"""
+
+from pathlib import Path
+
+import modal
+
+HERE = Path(__file__).resolve().parent
+BIN = HERE / "bin" / "mission"  # `just modal-build` writes it (linux/amd64)
+REMOTE = "/root/mission"  # where this directory lands inside containers
+
+PI_VERSION = "1.7.0"  # matches nix/packages/pi
+CLAUDE_CODE_VERSION = "latest"
+CODEX_VERSION = "latest"
+
+base = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("ca-certificates", "git", "curl")
+    .add_local_dir(HERE, REMOTE, copy=True, ignore=["__pycache__", "**/*.pyc", "*.md"])
+    .run_commands(f"install -m 0755 {REMOTE}/bin/mission /usr/local/bin/mission")
+)
+
+# Agent turns run here: the harnesses, git, and the mission CLI so an agent
+# can read the thread and fetch attachments through the HTTPS bus.
+harness = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("ca-certificates", "git", "curl", "ripgrep", "jq", "nodejs", "npm")
+    .run_commands(
+        f"npm install -g @earendil-works/pi-coding-agent@{PI_VERSION}"
+        f" @anthropic-ai/claude-code@{CLAUDE_CODE_VERSION} @openai/codex@{CODEX_VERSION}"
+    )
+    .add_local_file(BIN, "/usr/local/bin/mission", copy=True)
+)

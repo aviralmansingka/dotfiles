@@ -1,0 +1,210 @@
+# mission on Modal
+
+The chat bus, Slack sync, schedules and agent turns run on Modal. The data lives in a hosted
+Postgres. The holotable stays on your machine and talks to the bus over HTTPS.
+
+```
+holotable / mission CLI ──HTTPS──▶ api (mission serve) ──▶ Postgres (pgbus)
+   MISSION_BUS=https://…            │  /v1/call/*  bus API, bearer tokens
+                                    │  /slack/events  Slack Events API ◀── Slack
+                                    └─ after writes: wake.py ──spawn──▶ dispatch_sweep, slack_sync
+tick (every minute) ──▶ schedules run · slack_sync · dispatch sweep (safety net)
+dispatch_sweep ──▶ mission dispatch --once --drain ──▶ one Modal Sandbox per agent turn
+                                                       (pi / claude / codex, posts back over HTTPS)
+```
+
+| Function         | What it runs                                       | Started by                     |
+|------------------|----------------------------------------------------|--------------------------------|
+| `api`            | `mission serve` on port 8000 (`@modal.web_server`) | HTTPS requests                 |
+| `dispatch_sweep` | `mission dispatch --once --drain`                  | a person's write, and `tick`   |
+| `slack_sync`     | `mission slack sync` (one outbound pass)           | every write, and `tick`        |
+| `tick`           | `mission schedules run`, then the two above        | `modal.Cron("* * * * *")`      |
+
+Every function scales to zero. `slack_sync` runs one container at a time, so two passes never
+post the same message.
+
+## How it works
+
+**Bus.** `MISSION_BUS` picks the adapter: a file path is SQLite, `postgres://` is pgbus, and
+`https://` is httpbus. The Modal containers use pgbus. Your machine uses httpbus.
+
+**Long-polls.** `tags --wait`, `inbox --wait`, the holotable's live updates and typing all wait on a
+cursor. The server holds one wait for at most 25 s and then answers `{"timeout": true}`. The client
+asks again until its own deadline. Each request stays well under the web endpoint's request limit,
+and the client needs no long-lived connection.
+
+**Database.** pgbus holds no session state: no LISTEN/NOTIFY, no named prepared statements, and only
+transaction-scoped advisory locks. It works behind a PgBouncer-style transaction pooler. Waits poll
+the cursor every 100 ms. The pool is small (`MISSION_PG_POOL`, 4 per container). Search uses a
+generated `tsvector` column with a GIN index, which is core Postgres and needs no extension.
+
+**Attachments** are stored as Postgres `bytea` in a `blobs` table, keyed by SHA-256, with the bus's
+cap of 25 MB per file and 10 files per message. Containers cache them on local disk. This is the
+simplest durable option: a write is in the same transaction as its message, there is one system to
+back up, and there are no extra credentials. The cost is database storage, which suits chat-sized
+files. A bucket would pay off only for large or many files. The `blobstore.Blobs` interface is where
+a bucket would plug in.
+
+**Dispatch.** The leases, retries, per-thread ordering and the "couldn't start" reply are
+`mission dispatch`'s own, unchanged, in Postgres. On Modal, `MISSION_DISPATCH_RUNNER` points at
+`sandbox_run.py`, which runs each harness command in a fresh Modal Sandbox built from the harness
+image. The sandbox gets only:
+
+- the `mission-models` secret
+- the public bus URL
+- one bus token for the acting agent: its own if `MISSION_BUS_TOKENS` has one, else its user's,
+  never the admin token
+
+**Harness sessions** resume across turns. After each turn the sandbox tars `~/.pi/agent/sessions`,
+`~/.claude/projects` and `~/.codex/sessions`. Dispatch stores the tarball as a blob and records its
+hash on the `(actor, thread)` row in `dispatch_sessions`. The next turn in that thread starts from
+it. It lives in Postgres because that row already holds the session id: the two are written together
+and never disagree, and nothing expires. A Modal Dict expires idle entries. A Volume needs commit
+and reload between writers.
+
+**Wake.** After a write, `mission serve` runs `MISSION_WAKE`, which is `wake.py`. A person's write
+spawns `dispatch_sweep`. Every write spawns `slack_sync`. Wakes that arrive during a run coalesce
+into one more run. `tick` repeats both every minute, so a lost spawn or an expired lease recovers
+within a minute. While `api` is up, it also sends due schedules every second.
+
+## Setup
+
+You need a Modal account (`pip install modal && modal setup`) and a Postgres URL.
+
+### 1. Postgres
+
+Use PlanetScale Postgres, or any provider with a plain `postgres://` URL and a transaction pooler
+(Neon and Supabase work the same way).
+
+1. In the PlanetScale dashboard, create a database and choose the **Postgres** engine. The smallest
+   single-node size is enough.
+2. Create a role. Copy the **PgBouncer** connection string, not the direct one.
+3. Add `sslmode=verify-full`, or `sslmode=require` if the CA bundle in the image cannot verify the
+   host.
+
+The first `mission` process to connect creates the schema. No migration step runs by hand.
+
+There is no Terraform for the database. I could not confirm from here that the PlanetScale Terraform
+provider manages Postgres databases (as opposed to Vitess ones). A one-time database is not worth
+Terraform anyway. If you prefer the CLI, `pscale database create --help` shows the flags for the
+engine choice.
+
+### 2. Tokens
+
+Create one token per principal. A user token (`aviral`) acts as `aviral` and as every `aviral/*`
+agent. An agent token (`aviral/captain`) acts only as that agent. Give each agent that dispatch runs
+its own token, so a sandbox can only post as itself.
+
+```sh
+tok() { openssl rand -hex 32; }
+cat > /tmp/tokens.json <<EOF
+{"aviral": "$(tok)", "aviral/captain": "$(tok)"}
+EOF
+```
+
+### 3. Modal secrets
+
+Nothing secret goes in the repo or in `app.py`.
+
+```sh
+modal secret create mission-db MISSION_BUS='postgres://USER:PASS@HOST:6432/DB?sslmode=verify-full'
+modal secret create mission-bus-tokens MISSION_BUS_TOKENS="$(cat /tmp/tokens.json)"
+modal secret create mission-models ANTHROPIC_API_KEY=… OPENAI_API_KEY=…   # whatever your harnesses use
+modal secret create mission-slack \
+  MISSION_SLACK_SIGNING_SECRET=… MISSION_SLACK_BOT_TOKEN=xoxb-… \
+  MISSION_SLACK_CONFIG_YAML="$(cat ~/.config/mission/slack.yaml)"
+rm /tmp/tokens.json
+```
+
+If you don't want Slack, skip `mission-slack` and deploy with `MISSION_SLACK=0`. Add `--force` to
+`modal secret create` to replace an existing secret.
+
+### 4. Deploy
+
+```sh
+just modal-deploy        # go build for linux/amd64, then modal deploy app.py
+```
+
+The first deploy also builds the harness image, and `harness_versions` proves it at deploy time. The
+deploy prints the `api` URL, for example `https://WORKSPACE--mission-api.modal.run`.
+
+You can tune deploys with environment variables:
+
+| Variable                    | Default          | Controls                                  |
+|-----------------------------|------------------|-------------------------------------------|
+| `MISSION_SANDBOX_CPU`       | `1.0`            | CPU per agent sandbox                     |
+| `MISSION_SANDBOX_MEMORY_MB` | `2048`           | memory per agent sandbox                  |
+| `MISSION_SANDBOX_TIMEOUT_S` | `960`            | sandbox timeout                           |
+| `MISSION_SANDBOX_SECRETS`   | `mission-models` | comma-separated secrets the sandbox gets  |
+| `MISSION_SWEEP_TIMEOUT_S`   | `3600`           | how long one sweep runs                   |
+| `MISSION_SLACK`             | `1`              | Slack sync on (`1`) or off (`0`)          |
+
+The harness timeout, retries and concurrency are in `dispatch.yaml`.
+
+### 5. Your machine
+
+```sh
+mkdir -p ~/.config/mission
+echo 'MISSION_BUS_TOKEN=<your user token>' > ~/.config/mission/remote.env
+chmod 600 ~/.config/mission/remote.env
+export MISSION_BUS=https://WORKSPACE--mission-api.modal.run   # in your shell profile
+mission holotable
+```
+
+Everything else works the same against the remote bus: `mission post`, `read`, `tags --wait`,
+attachments and presence. `mission dispatch` refuses a remote bus, because dispatch runs on Modal.
+To try the HTTP path locally, run `MISSION_BUS_TOKENS='{"you":"t"}' mission serve` against a file
+bus, then point `MISSION_BUS=http://127.0.0.1:8787` at it.
+
+### 6. Slack
+
+In the Slack app settings, open `go/mission/slack-app.yaml`:
+
+1. Set `socket_mode_enabled: false`.
+2. Set `event_subscriptions.request_url` to `https://WORKSPACE--mission-api.modal.run/slack/events`.
+
+Slack sends a signed URL check, and `mission serve` answers it. Every event is checked against the
+signing secret and refused if it is older than five minutes. Socket Mode (`mission slack run`) still
+works for a local bus. Both modes share the bridge code.
+
+## Cost
+
+These are rough figures from Modal's published per-second rates as I last knew them: about $0.047
+per core-hour and $0.008 per GiB-hour, with $30 of monthly credit on the Starter plan. I could not
+re-check them from here, so confirm on modal.com/pricing. Model API calls are not included and
+usually dominate.
+
+| Item                                     | Idle              | Light use (holotable open 8 h a day, 20 turns a day) |
+|------------------------------------------|-------------------|------------------------------------------------------|
+| `tick`: 1,440 short runs a day           | ≈ $0.30           | ≈ $0.30                                              |
+| `api` container                          | $0 (scaled to 0)  | ≈ $2 (open while clients long-poll)                  |
+| agent sandboxes: 1 CPU, 2 GiB, ~3 min a turn | $0            | ≈ $2                                                 |
+| Modal total                              | ≈ $0.30, inside the free credit | ≈ $5, inside the free credit           |
+| PlanetScale Postgres, smallest plan      | its monthly price (it doesn't scale to zero) | the same                  |
+
+## Teardown
+
+```sh
+modal app stop mission
+modal secret delete mission-db
+modal secret delete mission-bus-tokens
+modal secret delete mission-models
+modal secret delete mission-slack
+```
+
+Then delete the PlanetScale database from its dashboard (or with `pscale database delete`).
+Attachments go with it.
+
+## Tests
+
+`python3 scripts/test-modal-mission.py` runs offline. It covers:
+
+- the sandbox script running under bash with a fake harness
+- the state round trip and the brief-file transfer
+- token choice and wake routing
+- a dry `import app` with the real `modal` client, through `uv run --with modal` when `modal` is not
+  installed
+
+The Go side is tested in `go/mission`: pgbus and httpbus pass bustest against Postgres (set
+`MISSION_TEST_POSTGRES`), and `tapes/drive/remote-bus.drive` drives the holotable through
+`mission serve`.

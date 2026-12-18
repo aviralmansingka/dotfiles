@@ -53,6 +53,20 @@ build-quicknote:
     mv -f go/quicknote/bin/quicknote {{bin_dir}}/quicknote
     @echo "built {{bin_dir}}/quicknote"
 
+modal_dir := "infra/modal/mission"
+
+# The mission binary the Modal images copy in (linux/amd64, static).
+modal-build:
+    mkdir -p {{modal_dir}}/bin
+    cd go/mission && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o ../../{{modal_dir}}/bin/mission ./cmd/mission
+    @echo "built {{modal_dir}}/bin/mission"
+
+modal-deploy: modal-build
+    cd {{modal_dir}} && modal deploy app.py
+
+modal-test:
+    python3 scripts/test-modal-mission.py
+
 build-rataflow-view:
     cargo build --release --locked --manifest-path rataflow/Cargo.toml
     @echo "built rataflow/target/release/rataflow-view"
