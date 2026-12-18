@@ -380,6 +380,7 @@ type Model struct {
 	// scroll once the thread loads.
 	backTo    *place
 	wantReply int64
+	found     *found
 	// wantMainAt and wantThreadAt are where on screen to put the selection
 	// once the pane's rows are drawn: the selected row's distance from the
 	// pane's top, which survives a divider added or gone above it. sync
@@ -909,6 +910,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil // the pointer moved over nothing that changes
 	}
 	cmd := m.update(msg)
+	m.settleFound()
 	switch msg.(type) {
 	case itemsMsg, threadMsg:
 		cmd = tea.Batch(cmd, m.richLoads())
@@ -1542,6 +1544,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if act == actQuit {
 		return tea.Quit
+	}
+	if act == actEscape {
+		m.found = nil
 	}
 	if m.drawer() && !m.help && (act == actEscape || act == actBack) {
 		// Narrow, esc and q go back: the drawer closes, then the thread or

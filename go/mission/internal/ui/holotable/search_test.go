@@ -85,3 +85,33 @@ func TestSearchFromThePhoneHeader(t *testing.T) {
 	}
 	assertFrame(t, m, 44, 32)
 }
+
+func TestSearchJumpHighlightsTheMatchUntilTheSelectionMoves(t *testing.T) {
+	t.Parallel()
+	for _, size := range [][2]int{{120, 35}, {50, 30}} {
+		m, root, _ := searchFixture(t, size[0], size[1])
+		mark := lg.NewStyle().Foreground(m.pal.pillText).Background(m.pal.accent).Bold(true)
+		marked := func(word string) bool { return strings.Contains(m.Render(), mark.Render(word)) }
+		press(m, "ctrl+f", "deplo", "enter")
+		if !m.threadOpen || !marked("deploy") || marked("Deploying") {
+			t.Fatalf("%v: the jumped-to reply does not mark deploy:\n%s", size, frameText(m))
+		}
+		press(m, "k")
+		if marked("deploy") {
+			t.Fatalf("%v: the mark stayed after the selection moved", size)
+		}
+		press(m, "j")
+		if marked("deploy") {
+			t.Fatalf("%v: the mark came back with the selection", size)
+		}
+
+		press(m, "ctrl+f", "cafe", "enter")
+		if m.thread[m.threadCur].ID != root.ID || !marked("café") {
+			t.Fatalf("%v: the jumped-to root does not mark café:\n%s", size, frameText(m))
+		}
+		press(m, "esc")
+		if marked("café") {
+			t.Fatalf("%v: esc did not clear the mark", size)
+		}
+	}
+}

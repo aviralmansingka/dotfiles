@@ -3,6 +3,8 @@ package holotable
 import (
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
@@ -18,6 +20,7 @@ type searchMsg struct {
 }
 
 func (m *Model) startSearch(query string) tea.Cmd {
+	m.found = nil
 	m.showMain()
 	m.mode, m.jump = ModeJump, &jumpList{search: true}
 	m.filter.Reset()
@@ -57,6 +60,8 @@ func (m *Model) applySearch(v searchMsg) tea.Cmd {
 		j.note = v.err.Error()
 		return nil
 	}
+	q, _ := bus.ParseSearch(v.query, now())
+	terms := strings.Join(bus.SearchTerms(q.Text), " ")
 	for _, h := range v.hits {
 		if hiddenEvent(h.Message) {
 			continue
@@ -66,7 +71,7 @@ func (m *Model) applySearch(v searchMsg) tea.Cmd {
 			snippet = firstLine(h.Message.Text)
 		}
 		j.shown = append(j.shown, jumpTarget{kind: jumpHit, label: snippet, msg: &h.Message,
-			view: view{kind: entryChannel, path: h.Message.Channel}, root: threadRoot(h.Message)})
+			view: view{kind: entryChannel, path: h.Message.Channel}, root: threadRoot(h.Message), terms: terms})
 	}
 	if len(j.shown) == 0 {
 		j.note = "no messages match"
@@ -76,6 +81,7 @@ func (m *Model) applySearch(v searchMsg) tea.Cmd {
 
 func (m *Model) pickHit(t jumpTarget) tea.Cmd {
 	m.flash = fmt.Sprintf("found message %d", t.msg.ID)
+	m.found = &found{id: t.msg.ID, terms: append(strings.Fields(t.terms), snippetMatches(t.label)...)}
 	if m.opened && m.view == t.view {
 		for i, it := range m.items {
 			if it.msg.ID == t.root {
@@ -109,4 +115,90 @@ func (m *Model) hitRow(t jumpTarget) string {
 		snippet = after
 	}
 	return row + " "
+}
+
+type found struct {
+	id      int64
+	terms   []string
+	reached bool
+}
+
+func snippetMatches(snippet string) []string {
+	var out []string
+	for {
+		_, rest, ok := strings.Cut(snippet, bus.MatchOpen)
+		if !ok {
+			return out
+		}
+		match, after, _ := strings.Cut(rest, bus.MatchClose)
+		out = append(out, match)
+		snippet = after
+	}
+}
+
+func (m *Model) settleFound() {
+	switch {
+	case m.found == nil:
+	case m.selectedID() == m.found.id:
+		m.found.reached = true
+	case m.found.reached:
+		m.found = nil
+	}
+}
+
+func (m *Model) foundIn(msg bus.Message) []string {
+	if m.found == nil || m.found.id != msg.ID {
+		return nil
+	}
+	return m.found.terms
+}
+
+func (m *Model) markFound(msg bus.Message, text string, base lg.Style) string {
+	terms := m.foundIn(msg)
+	if len(terms) == 0 {
+		return base.Render(text)
+	}
+	mark := lg.NewStyle().Foreground(m.pal.pillText).Background(m.pal.accent).Bold(true)
+	var b strings.Builder
+	plain := 0
+	for i := 0; i < len(text); {
+		r, n := utf8.DecodeRuneInString(text[i:])
+		if !isWordRune(r) || i > 0 && isWordRune(lastRune(text[:i])) {
+			i += n
+			continue
+		}
+		end := i
+		for end < len(text) {
+			r, n := utf8.DecodeRuneInString(text[end:])
+			if !isWordRune(r) {
+				break
+			}
+			end += n
+		}
+		if matchesTerm(text[i:end], terms) {
+			b.WriteString(base.Render(text[plain:i]))
+			b.WriteString(mark.Render(text[i:end]))
+			plain = end
+		}
+		i = end
+	}
+	b.WriteString(base.Render(text[plain:]))
+	return b.String()
+}
+
+func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+func lastRune(s string) rune {
+	r, _ := utf8.DecodeLastRuneInString(s)
+	return r
+}
+
+func matchesTerm(w string, terms []string) bool {
+	w = strings.ToLower(w)
+	for _, t := range terms {
+		if t = strings.ToLower(t); t != "" && strings.HasPrefix(w, t) {
+			return true
+		}
+	}
+	return false
 }

@@ -1346,7 +1346,7 @@ func (m *Model) mentionID(msg bus.Message, text string, tokStart, tokEnd int) (i
 // mention of msg as a pill; wrapWords left room for its round ends.
 func (m *Model) highlight(msg bus.Message, text string, base lg.Style) string {
 	if len(msg.Mentions) == 0 {
-		return base.Render(text)
+		return m.markFound(msg, text, base)
 	}
 	var b strings.Builder
 	last := 0
@@ -1356,11 +1356,11 @@ func (m *Model) highlight(msg bus.Message, text string, base lg.Style) string {
 			continue
 		}
 		at := loc[4] - 1 // the @
-		b.WriteString(base.Render(text[last:at]))
+		b.WriteString(m.markFound(msg, text[last:at], base))
 		b.WriteString(m.mentionPill(id == m.actor, text[at:tokEnd]))
 		last = tokEnd
 	}
-	b.WriteString(base.Render(text[last:]))
+	b.WriteString(m.markFound(msg, text[last:], base))
 	return b.String()
 }
 

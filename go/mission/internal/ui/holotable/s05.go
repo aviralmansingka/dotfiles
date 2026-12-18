@@ -31,6 +31,7 @@ type jumpTarget struct {
 	root  int64
 	actor string
 	msg   *bus.Message
+	terms string
 }
 
 // jumpList is the open ctrl+k or ctrl+a list: every target, the ones the
