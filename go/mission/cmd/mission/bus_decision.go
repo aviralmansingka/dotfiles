@@ -61,6 +61,11 @@ func (b decisionBus) SaveBlob(ctx context.Context, data []byte) (string, error) 
 	return "", fmt.Errorf("%w: this store keeps no blobs", bus.ErrNotFound)
 }
 
+func (b decisionBus) ServerSendsDue() bool {
+	d, ok := b.Store.(bus.DueSender)
+	return ok && d.ServerSendsDue()
+}
+
 func (b decisionBus) BlobPath(sha string) string {
 	if bl, ok := b.Store.(bus.Blobs); ok {
 		return bl.BlobPath(sha)
