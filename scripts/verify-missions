@@ -7,6 +7,8 @@
 #   ui                               drive scenarios, PNGs, input-to-frame latency
 #   render                           holotable render benchmarks, if any
 #   parity                           docs/holotable-parity.json proofs and score
+#   slack [--live]                   Slack bridge and permalink tests on the fake; --live round-trips a real
+#                                    workspace (needs SLACK_BOT_TOKEN and SLACK_APP_TOKEN, else skipped)
 #   quality [--candidates F | --live --harness pi|claude --model M] [--only IDS] [--no-judge]
 #                                    agent reply quality; scripts/mission-reply-eval.mjs
 #   all                              everything (chat both warm and --cold), plus summary.json and summary.md
@@ -21,7 +23,7 @@ export GOTOOLCHAIN=${GOTOOLCHAIN:-auto} USER=${USER:-aviral}
 export VERIFY_OUT=${VERIFY_OUT:-$repo_root/verify-out/$(date +%Y%m%dT%H%M%S)}
 self=${BASH_SOURCE[0]}
 
-usage() { sed -n '2,17p' "$self" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,19p' "$self" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 ensure_jiti() {
 	node --input-type=module -e "(await import('$repo_root/pi/.pi/agent/extensions/test-lib/jiti.mjs')).resolveJiti()" 2>/dev/null && return
@@ -154,6 +156,36 @@ process.exit(report.pass ? 0 : 1);
 EOF
 }
 
+slack() {
+	mkdir -p "$VERIFY_OUT"
+	local live=0 status=0 log=$VERIFY_OUT/slack.log
+	case ${1:-} in --live) live=1 ;; "") ;; *) usage ;; esac
+	if ((live)) && [[ -z ${SLACK_BOT_TOKEN:-} || -z ${SLACK_APP_TOKEN:-} ]]; then
+		echo "verify-missions: slack --live skipped; SLACK_BOT_TOKEN and SLACK_APP_TOKEN are unset" >&2
+		echo '{"mode":"live","skipped":true,"pass":true}' >"$VERIFY_OUT/slack.json"
+		return 0
+	fi
+	if ((live)); then
+		(cd "$repo_root/go/mission" && MISSION_SLACK_LIVE=1 go test ./internal/adapters/slack -run '^TestLiveRoundTrip$' -count=1 -v) >"$log" 2>&1 || status=1
+	else
+		(cd "$repo_root/go/mission" && env -u SLACK_BOT_TOKEN -u SLACK_APP_TOKEN -u MISSION_SLACK_LIVE \
+			go test ./internal/adapters/slack/... ./internal/adapters/unfurl -count=1 -v) >"$log" 2>&1 || status=1
+	fi
+	node - "$VERIFY_OUT" "$log" "$live" "$status" <<'EOF'
+const fs = require("fs"), path = require("path");
+const [dir, log, live, status] = process.argv.slice(2);
+const text = fs.readFileSync(log, "utf8");
+const tests = [...text.matchAll(/^\s*--- (PASS|FAIL|SKIP): (\S+)/gm)].map(m => ({ test: m[2], result: m[1] }));
+const steps = [...text.matchAll(/live_test\.go:\d+: (.+: ok)$/gm)].map(m => m[1]);
+const report = { mode: live === "1" ? "live" : "fake", tests, steps, pass: Number(status) === 0 };
+fs.writeFileSync(path.join(dir, "slack.json"), JSON.stringify(report, null, 2) + "\n");
+for (const t of tests.filter(t => t.result === "FAIL")) console.error(`slack: FAIL ${t.test} (see ${log})`);
+for (const s of steps) console.log(`slack: ${s}`);
+console.log(`slack: ${report.mode} ${tests.filter(t => t.result === "PASS").length}/${tests.length} passed; ${report.pass ? "PASS" : "FAIL"}`);
+EOF
+	return "$status"
+}
+
 all() {
 	local status=0 name
 	for name in chat ui render parity quality; do "$self" "$name" || status=1; done
@@ -187,6 +219,7 @@ EOF
 case ${1:-} in
 chat) shift; chat "$@" ;;
 quality) shift; quality "$@" ;;
+slack) shift; slack "$@" ;;
 ui | render | parity | all) [[ $# -eq 1 ]] || usage; "$1" ;;
 *) usage ;;
 esac
