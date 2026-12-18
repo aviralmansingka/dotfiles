@@ -5,12 +5,19 @@ features:
   bot_user:
     display_name: mission
     always_online: true
+  assistant_view:
+    assistant_description: Shows "is thinking…" while a mission agent works on a reply.
 oauth_config:
   scopes:
     bot:
+      - assistant:write
       - chat:write
       - chat:write.customize
       - channels:history
+      - channels:read
+      - channels:manage
+      - groups:history
+      - groups:read
       - users:read
       - reactions:read
       - reactions:write
@@ -20,6 +27,7 @@ settings:
   event_subscriptions:
     bot_events:
       - message.channels
+      - message.groups
       - reaction_added
       - reaction_removed
   interactivity:

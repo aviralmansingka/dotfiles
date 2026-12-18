@@ -74,7 +74,7 @@ func TestReactionPillsFitTheFrame(t *testing.T) {
 	}
 	m := open(t, s, "ana", 80, 24, WithGraphics(env("TERM", "xterm-rex"), nil))
 	frame := strings.Join(assertFrame(t, m, 80, 24), "\n")
-	for _, want := range []string{"👀 2", "🎉 1", ":rocket: 1"} {
+	for _, want := range []string{"👀 2", "🎉 1", "🚀 1", ":a_very_long_custom_emoji_name: 1"} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("frame lacks %q:\n%s", want, frame)
 		}

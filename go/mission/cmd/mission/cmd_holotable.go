@@ -87,7 +87,8 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       CSV/TSV tables, PDF metadata, and a hex peek of anything else; o
       opens it in the default app and q closes it. Links in a message
       unfurl into cards under it (GitHub PRs and issues, Linear issues
-      with LINEAR_API_KEY, synced Slack permalinks, OpenGraph pages),
+      with LINEAR_API_KEY, Slack permalinks (synced, or read with
+      MISSION_SLACK_BOT_TOKEN), OpenGraph pages),
       cached on the bus; x removes a message's previews. --no-unfurl or
       MISSION_UNFURL=off turns fetching off.
       --demo seeds a fresh temporary store (MISSION_BUS) and removes it on

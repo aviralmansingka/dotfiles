@@ -88,6 +88,9 @@ func (r *Resolver) Fetch(ctx context.Context, raw string) (bus.Unfurl, error) {
 	if err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" {
 		return bus.Unfurl{}, fmt.Errorf("unfurl %q: not an http URL", raw)
 	}
+	if ch, ts, thread, ok := slackRef(raw); ok && r.Getenv(SlackTokenEnv) != "" {
+		return r.slackFetch(ctx, raw, ch, ts, thread)
+	}
 	if ref, ok := githubRef(p); ok {
 		return r.github(ctx, raw, ref)
 	}

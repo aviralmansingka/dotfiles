@@ -279,3 +279,38 @@ func TestImageLinksAreFetchedIntoTheBus(t *testing.T) {
 		t.Fatal("no blob store, yet an image card")
 	}
 }
+
+const slackAPI = "GET https://slack.com/api/"
+
+func TestSlackPermalinkFetchesUnsyncedMessagesWithTheBotToken(t *testing.T) {
+	ctx := context.Background()
+	f := &Fixtures{Dir: "testdata", Routes: map[string]string{
+		slackAPI + "conversations.history?channel=C0OPS&inclusive=true&latest=1700000000.000300&limit=1&oldest=1700000000.000300":                      "slack-history.json",
+		slackAPI + "conversations.replies?channel=C0OPS&inclusive=true&latest=1700000000.000400&limit=1&oldest=1700000000.000400&ts=1700000000.000100": "slack-replies.json",
+		slackAPI + "conversations.info?channel=C0OPS": "slack-channel.json",
+		slackAPI + "users.info?user=U0999":            "slack-user.json",
+		slackAPI + "conversations.history?channel=C0SECRET&inclusive=true&latest=1700000000.000500&limit=1&oldest=1700000000.000500": "slack-not-in-channel.json",
+	}}
+	r := resolver(f, map[string]string{SlackTokenEnv: "xoxb-test"})
+	r.Slack = bustest.NewFake()
+	r.Cache = memCache{}
+	link := "https://acme.slack.com/archives/C0OPS/p1700000000000300"
+	for range 2 {
+		u, err := r.Unfurl(ctx, link)
+		if err != nil || u.Kind != bus.UnfurlSlack || u.Site != "Slack · #ops" || u.Author != "jane" ||
+			u.Title != "**Deploy** is green 🚀" || u.Description != "all #ops regions, cc @**jane**" {
+			t.Fatalf("slack card = %+v, %v", u, err)
+		}
+	}
+	if len(f.Got) != 3 || f.Got[0].Header.Get("Authorization") != "Bearer xoxb-test" {
+		t.Fatalf("%d fetches; the second unfurl should come from the cache", len(f.Got))
+	}
+	u, err := r.Unfurl(ctx, "https://acme.slack.com/archives/C0OPS/p1700000000000400?thread_ts=1700000000.000100&cid=C0OPS")
+	if err != nil || u.Author != "deploybot" || u.Title != "plan.txt" || u.Site != "Slack · #ops" {
+		t.Fatalf("thread reply card = %+v, %v", u, err)
+	}
+	u, err = r.Unfurl(ctx, "https://acme.slack.com/archives/C0SECRET/p1700000000000500")
+	if err != nil || u.Kind != bus.UnfurlSlack || u.Site != "Slack" || !strings.Contains(u.Description, "invite it") {
+		t.Fatalf("hidden channel card = %+v, %v", u, err)
+	}
+}

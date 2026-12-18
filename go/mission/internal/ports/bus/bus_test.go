@@ -73,7 +73,8 @@ func TestValidators(t *testing.T) {
 
 func TestNormalizeEmoji(t *testing.T) {
 	for in, want := range map[string]string{"eyes": "eyes", ":eyes:": "eyes", "👀": "eyes", "👍": "thumbs_up", "❤️": "heart",
-		"✅": "white_check_mark", "🎉": "tada", "😄": "smile", ":+1:": "thumbs_up", "Tada": "tada"} {
+		"✅": "white_check_mark", "🎉": "tada", "😄": "smile", ":+1:": "thumbs_up", "Tada": "tada", "🚀": "rocket", "⚠️": "warning",
+		"thumbsup": "thumbs_up", "-1": "thumbs_down", "+1::skin-tone-3": "thumbs_up", "partyparrot": "partyparrot"} {
 		if got, err := NormalizeEmoji(in); err != nil || got != want {
 			t.Errorf("NormalizeEmoji(%q) = %q, %v; want %q", in, got, err, want)
 		}
@@ -82,6 +83,23 @@ func TestNormalizeEmoji(t *testing.T) {
 		if _, err := NormalizeEmoji(in); !errors.Is(err, ErrInvalid) {
 			t.Errorf("NormalizeEmoji(%q) = %v, want ErrInvalid", in, err)
 		}
+	}
+}
+
+func TestReplaceShortcodes(t *testing.T) {
+	for in, want := range map[string]string{
+		"ship it :rocket::fire:":        "ship it 🚀🔥",
+		":+1::skin-tone-2: done":        "👍 done",
+		":partyparrot: stays":           ":partyparrot: stays",
+		"time 10:30:00 and a:b:c":       "time 10:30:00 and a:b:c",
+		":white_check_mark: :thumbsup:": "✅ 👍",
+	} {
+		if got := ReplaceShortcodes(in); got != want {
+			t.Errorf("ReplaceShortcodes(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if EmojiGlyph("rocket") != "🚀" || EmojiGlyph("+1") != "👍" || EmojiGlyph("partyparrot") != ":partyparrot:" {
+		t.Error("EmojiGlyph misses the table")
 	}
 }
 

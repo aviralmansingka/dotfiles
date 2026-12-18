@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/slack-go/slack"
@@ -18,6 +19,7 @@ import (
 type Client struct {
 	api    *slack.Client
 	socket *socketmode.Client
+	user   string
 }
 
 func Dial(appToken, botToken string) (*Client, error) {
@@ -31,16 +33,20 @@ func Dial(appToken, botToken string) (*Client, error) {
 	return &Client{api: api, socket: socketmode.New(api)}, nil
 }
 
-func (c *Client) BotUser(ctx context.Context) (string, error) {
+func (c *Client) BotUser(ctx context.Context) (user string, scopes []string, err error) {
 	auth, err := c.api.AuthTestContext(ctx)
 	if err != nil {
-		return "", fmt.Errorf("slack auth.test: %w", err)
+		return "", nil, fmt.Errorf("slack auth.test: %w", err)
 	}
-	return auth.UserID, nil
+	c.user = auth.UserID
+	for _, s := range strings.Split(auth.Header.Get("X-OAuth-Scopes"), ",") {
+		scopes = append(scopes, strings.TrimSpace(s))
+	}
+	return auth.UserID, scopes, nil
 }
 
-func (c *Client) PostMessage(ctx context.Context, channel, threadTS, username, text string) (string, error) {
-	options := []slack.MsgOption{slack.MsgOptionText(text, false), slack.MsgOptionUsername(username)}
+func (c *Client) PostMessage(ctx context.Context, channel, threadTS, username, icon, text string) (string, error) {
+	options := []slack.MsgOption{slack.MsgOptionText(text, false), slack.MsgOptionUsername(username), slack.MsgOptionIconEmoji(icon)}
 	if threadTS != "" {
 		options = append(options, slack.MsgOptionTS(threadTS))
 	}
@@ -57,6 +63,32 @@ func (c *Client) UserName(ctx context.Context, user string) (string, error) {
 		return u.Profile.DisplayName, nil
 	}
 	return u.RealName, nil
+}
+
+func (c *Client) ChannelName(ctx context.Context, channel string) (string, error) {
+	ch, err := c.api.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{ChannelID: channel})
+	if err != nil {
+		return "", err
+	}
+	return ch.Name, nil
+}
+
+func (c *Client) BotReactions(ctx context.Context, channel, ts string) ([]string, error) {
+	item, err := c.api.GetReactionsContext(ctx, slack.NewRefToMessage(channel, ts), slack.GetReactionsParameters{Full: true})
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, r := range item.Reactions {
+		if slices.Contains(r.Users, c.user) {
+			out = append(out, r.Name)
+		}
+	}
+	return out, nil
+}
+
+func (c *Client) SetStatus(ctx context.Context, channel, threadTS, status string) error {
+	return c.api.SetAssistantThreadsStatusContext(ctx, slack.AssistantThreadsSetStatusParameters{ChannelID: channel, ThreadTS: threadTS, Status: status})
 }
 
 func (c *Client) UpdateMessage(ctx context.Context, channel, ts, text string) error {

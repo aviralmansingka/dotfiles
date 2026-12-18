@@ -278,27 +278,45 @@ users: {U0456: aviral}                          # Slack user id: bus actor
 ```
 
 - Tokens come only from the environment: `MISSION_SLACK_APP_TOKEN` (`xapp-`, with
-  `connections:write`) and `MISSION_SLACK_BOT_TOKEN` (`xoxb-`). Bot scopes:
-  `chat:write`, `chat:write.customize`, `channels:history`, `users:read`,
-  `reactions:read`, `reactions:write`, `files:read`, `files:write`. Subscribe the bot
-  to the `message.channels`, `reaction_added` and `reaction_removed` events and invite
-  it to each mapped channel. `MISSION_SLACK_DEBUG=1` logs what the sync skips.
+  `connections:write`) and `MISSION_SLACK_BOT_TOKEN` (`xoxb-`). Bot scopes, all in
+  `slack-app.yaml`: `chat:write`, `chat:write.customize`, `channels:history`,
+  `channels:read`, `groups:history`, `groups:read`, `users:read`, `reactions:read`,
+  `reactions:write`, `files:read`, `files:write`; `assistant:write` (with the manifest's
+  `assistant_view`) for the working status; `channels:manage` only for the live test.
+  Subscribe the bot to `message.channels`, `message.groups`, `reaction_added` and
+  `reaction_removed` and invite it to each mapped channel. `MISSION_SLACK_DEBUG=1` logs
+  what the sync skips.
 - A mapped Slack user posts as that bus actor, so mentions, inboxes and decision
   answers behave as if posted with `mission post`. An unmapped user posts as
-  `slack.<USERID>`. `<@U0456>` becomes `@aviral` and back; a mention without a
-  mapping stays plain text, and so does anything inside code.
+  `slack.<USERID>` under their Slack display name. `<@U0456>` becomes `@aviral`; an
+  unmapped `<@U0999>` becomes `@**Jane**` (their display name), or `@slack.U0999` when
+  the name can't be read. `<#C0123>` becomes `#general` and `<url|text>` a markdown
+  link. Bus `@aviral` and `@slack.U0999` go back to Slack as real `<@U…>` pings.
+  Nothing inside code changes.
+- Formatting maps both ways: Slack `*bold*`, `_italic_`, `~strike~`, ```` ```code``` ````,
+  `>` quotes and `•` bullets become markdown, and markdown (`**bold**`, `*italic*`,
+  `~~strike~~`, `#` headings, `-` lists, `[text](url)`, fenced code) becomes mrkdwn.
+  `:shortcode:` emoji become Unicode on the bus; custom workspace emoji stay as text.
 - Slack thread replies land in the linked bus thread. A reply in Slack to a
   `commander` decision from the human it asks records the answer, as `mission reply` does.
 - Bus messages in mapped channels go to Slack under the author's role badge and id
-  (`CAP aviral/captain-bus`), threaded under the root's Slack message. Each synced
-  message is linked once with its origin, so nothing echoes.
+  (`CAP aviral/captain-bus`) with a stable per-actor emoji icon (`chat:write.customize`),
+  threaded under the root's Slack message. Each synced message is linked once with its
+  origin, so nothing echoes.
+- While an agent types on the bus, or `mission dispatch` runs its turn, the Slack thread
+  shows it at work: `assistant.threads.setStatus` "is thinking…" when the bot token has
+  `assistant:write`, else a 👀 from the app on the latest Slack message in the thread.
+  The status clears when the agent replies, posts its failure, or stops typing for 5 s.
+  If Slack refuses the status, the sync reports it once and uses 👀 from then on. An
+  agent's own bus 👀 (dispatch's ack) is shown this way rather than as a lasting reaction.
 - Edits and deletes follow the link: a Slack user's edit or delete changes their bus
   message, and a bus edit or delete changes the bot's Slack post. Neither side can
   change the other side's messages.
-- Reactions sync for the six bus emoji (`+1` is `thumbs_up`); other Slack emoji are
-  skipped. A Slack reaction lands as that user's bus reaction. A bus reaction by an
-  actor not mapped from Slack shows as the bot's reaction, once per emoji; a mapped
-  human's own bus reactions stay on the bus, so they never double up in Slack.
+- Reactions sync for any standard emoji (`+1` is `thumbs_up`, `-1` is `thumbs_down`;
+  skin tones are dropped). A Slack reaction lands as that user's bus reaction. A bus
+  reaction by an actor not mapped from Slack shows as the bot's reaction, once per
+  emoji; a mapped human's own bus reactions stay on the bus, so they never double up in
+  Slack.
 - Slack files become attachments (up to 10, 25 MiB each; a larger one is reported and
   skipped), downloaded with the bot token. Bus attachments are uploaded with
   `files.getUploadURLExternal` and `files.completeUploadExternal` into the message's
@@ -328,7 +346,7 @@ WantedBy=default.target
 Live test plan (a real workspace):
 
 1. At api.slack.com/apps create an app from a manifest and paste `slack-app.yaml`
-   (Socket Mode, the eight bot scopes and the three bot events). Under Basic
+   (Socket Mode, the bot scopes and the four bot events). Under Basic
    Information create an app-level token with `connections:write`.
 2. Install the app to the workspace and copy the bot token.
 3. Create `#mission-general` and `#mission-commander`, `/invite` the app to both,
@@ -352,10 +370,23 @@ Live test plan (a real workspace):
    change and then disappear.
 9. React 👀 in Slack; expect `eyes` from you on the bus message. Run
    `mission --as captain-test react ID tada`; expect a 🎉 from the app in Slack. React
-   with a custom emoji; expect nothing on the bus.
+   🚀; expect `rocket` on the bus.
 10. Drop a small file into `#mission-general`; expect `mission read general --last 1`
     to list it and `mission attachment get` to return its bytes. Post with
     `--attach` from the bus; expect the file in the Slack thread.
+11. Post `*bold* ~gone~ :tada: <@SOMEONE>` in Slack; expect `**bold** ~~gone~~ 🎉 @…`
+    in Holotable. Tag an agent `mission dispatch` serves; expect "is thinking…" (or
+    👀) in the thread until its reply lands under its own name and icon.
+12. Paste a permalink to a message in a channel the bot is in but that is not mapped;
+    expect a Holotable card with its author and text. Paste one from a channel the bot
+    is not in; expect the "can't read this channel" card.
+
+`scripts/verify-missions slack --live` automates the bot's half of this in a scratch
+`mission-live-*` channel it creates and archives: post, mention, reply, file, edit,
+reaction, working status, Socket Mode delivery and a permalink card. It needs
+`SLACK_BOT_TOKEN` and `SLACK_APP_TOKEN` (never printed) and is skipped without them.
+Steps 5, 7, 8 and 11 need a human in Slack. `scripts/verify-missions slack` alone runs the same
+bridge and permalink tests against the fake Slack.
 
 ## GitHub sync
 
@@ -598,7 +629,9 @@ Getting around (S05):
   REST API (`GITHUB_TOKEN` when set, else unauthenticated). Linear issues show title,
   state, assignee and priority with `LINEAR_API_KEY`, and fall back to the page's card
   without it. A Slack permalink to a synced message shows that message from
-  `slack_links`. Any other page shows its OpenGraph, Twitter or oEmbed title,
+  `slack_links`; any other Slack permalink, with `MISSION_SLACK_BOT_TOKEN` set, is read
+  with `conversations.history` (or `conversations.replies` for a thread reply) and
+  cached like any card. A channel the bot can't read gets a card that says so. Any other page shows its OpenGraph, Twitter or oEmbed title,
   description and site. Cards are cached on the bus for 15 minutes, a link with no
   preview included; each fetch has a 5 s timeout and reads at most 1 MiB. `x` on a
   message removes its previews; the removal is stored on the bus, so other Holotables
