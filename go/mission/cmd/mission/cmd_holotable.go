@@ -15,7 +15,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/adapters/unfurl"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
@@ -153,7 +152,7 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 	// cleanup runs; if it cannot wind down in time, the handler cleans up.
 	signalled, release := trapSignals(cancel, cleanup, signalGrace, os.Exit, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
 	defer release()
-	s, err := sqlitebus.OpenDefault(ctx)
+	s, err := openBus(ctx)
 	if err != nil {
 		return emit(nil, busCLIError(err))
 	}

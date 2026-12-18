@@ -1,0 +1,43 @@
+# Remote bus: the holotable reads and writes through mission serve over HTTP,
+# the way MISSION_BUS=https://... reaches the cloud. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/remote-bus.drive
+size 100x30
+
+run MISSION_BUS_TOKENS='{"aviral":"drive-token"}' mission serve --listen 127.0.0.1:18787 >"$MISSION_VAULT/serve.log" 2>&1 &
+run for i in $(seq 100); do curl -sf http://127.0.0.1:18787/healthz && exit 0; sleep 0.1; done; exit 1
+env MISSION_BUS=http://127.0.0.1:18787
+env MISSION_BUS_TOKEN=drive-token
+
+run mission post general "Hello over the remote bus." --as commander
+expect-run /"author": "aviral\/commander"/
+start holotable
+wait /Message #general/
+key Enter
+sleep 0.3
+wait /Hello over the remote bus\./
+capture remote-bus-open
+
+# A side client posts with a file; the long-poll wakes the TUI.
+run printf 'boot ok\n' >"$MISSION_VAULT/boot.log"
+run mission post general "remote logs" --attach "$MISSION_VAULT/boot.log" --as commander
+wait /remote logs/
+wait /📎 boot\.log/
+
+# Typing in the TUI posts through the server.
+key i
+sleep 0.2
+type typed in the holotable
+key Enter
+wait /typed in the holotable/
+run mission read general --json
+expect-run /"text": "typed in the holotable"/
+capture remote-bus-posted
+
+# A token cannot act outside its user.
+run ! MISSION_BUS_TOKEN=wrong mission read general
+key Escape
+sleep 0.3
+key q
+sleep 0.3
+key q
+wait-exit

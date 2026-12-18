@@ -11,7 +11,6 @@ import (
 	"syscall"
 	"time"
 
-	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/adapters/unfurl"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
@@ -156,7 +155,7 @@ func cmdBus(a platform.Args, parseErr error) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	s, err := sqlitebus.OpenDefault(ctx)
+	s, err := openBus(ctx)
 	if err != nil {
 		return emit(out, busCLIError(err))
 	}
@@ -573,7 +572,7 @@ func attachFile(path string) (bus.AttachmentInput, error) {
 	return file, err
 }
 
-func runUnfurl(ctx context.Context, s *sqlitebus.Store, a platform.Args, out busResponse) error {
+func runUnfurl(ctx context.Context, s missionBus, a platform.Args, out busResponse) error {
 	if len(a.Pos) != 2 {
 		return mission.Problem("usage", "unfurl URL [--fresh]")
 	}
@@ -586,7 +585,7 @@ func runUnfurl(ctx context.Context, s *sqlitebus.Store, a platform.Args, out bus
 	return err
 }
 
-func runAttachment(ctx context.Context, s *sqlitebus.Store, a platform.Args, out busResponse) error {
+func runAttachment(ctx context.Context, s missionBus, a platform.Args, out busResponse) error {
 	if a.At(1) != "get" || len(a.Pos) != 3 {
 		return mission.Problem("usage", "attachment get ID|SHA256 [--output PATH]")
 	}

@@ -20,20 +20,25 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 )
 
 const dispatchHelp = `Cold wake (the same bus store):
-  mission dispatch [--once] [--config FILE]
+  mission dispatch [--once [--drain]] [--config FILE]
       Answer mentions of agents that have no live session: for each unread tag
       of an agent by a person, start or resume a headless harness session for
       that agent and thread, react 👀, show typing, and post its stdout as the
       reply. Jobs for one agent in one thread run in order; threads run in
       parallel up to concurrency. After the last try it posts
-      "<actor> couldn't start: <reason>". --once exits when no job is open.
+      "<actor> couldn't start: <reason>". --once exits when no job is open;
+      with --drain, when none is queued and this process runs none, so
+      parallel dispatchers each stop after their own jobs.
+      MISSION_DISPATCH_RUNNER is a command that runs each harness argv
+      elsewhere (a sandbox): it reads harness state from the tarball at
+      $MISSION_DISPATCH_STATE_IN, if any, and writes the new state to
+      $MISSION_DISPATCH_STATE_OUT; the bus keeps it per actor and thread.
       Config: $MISSION_DISPATCH_CONFIG or $XDG_CONFIG_HOME/mission/dispatch.yaml;
       MISSION_DISPATCH_HARNESS, MISSION_DISPATCH_MODEL and MISSION_DISPATCH_CWD
       override it. Model keys come from the environment, never the config.
@@ -150,8 +155,8 @@ func cmdDispatch(a platform.Args, parseErr error) int {
 		return emit(map[string]string{"usage": dispatchHelp}, nil)
 	}
 	for k := range a.Flags {
-		if k != "once" && k != "config" && k != "json" {
-			return emit(nil, mission.Problem("usage", "dispatch does not take --%s; use mission dispatch [--once] [--config FILE]", k))
+		if k != "once" && k != "drain" && k != "config" && k != "json" {
+			return emit(nil, mission.Problem("usage", "dispatch does not take --%s; use mission dispatch [--once [--drain]] [--config FILE]", k))
 		}
 	}
 	if len(a.Pos) != 1 {
@@ -163,20 +168,22 @@ func cmdDispatch(a platform.Args, parseErr error) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	store, err := sqlitebus.OpenDefault(ctx)
+	store, err := openDirectBus(ctx, "dispatch")
 	if err != nil {
 		return emit(nil, busCLIError(err))
 	}
 	defer store.Close()
 	d := newDispatcher(store, cfg, os.Stderr)
+	d.drain = a.Has("drain")
 	err = d.run(ctx, a.Has("once"))
 	jobs, jerr := d.jobs(context.Background())
 	return emit(map[string]any{"jobs": jsonList(jobs)}, errors.Join(err, jerr))
 }
 
 type dispatcher struct {
-	store   *sqlitebus.Store
+	store   dispatchBus
 	cfg     dispatchConfig
+	drain   bool
 	log     io.Writer
 	tick    time.Duration
 	wake    chan struct{}
@@ -185,7 +192,7 @@ type dispatcher struct {
 	seen    map[int64]bool
 }
 
-func newDispatcher(store *sqlitebus.Store, cfg dispatchConfig, log io.Writer) *dispatcher {
+func newDispatcher(store dispatchBus, cfg dispatchConfig, log io.Writer) *dispatcher {
 	return &dispatcher{store: store, cfg: cfg, log: log, tick: 200 * time.Millisecond, wake: make(chan struct{}, 1), seen: map[int64]bool{}}
 }
 
@@ -232,7 +239,11 @@ func (d *dispatcher) run(ctx context.Context, once bool) error {
 			}()
 		}
 		if once && len(jobs) == 0 && d.running.Load() == 0 {
-			if open, err := d.store.DispatchOpen(ctx); err != nil || open == 0 {
+			open := d.store.DispatchOpen
+			if d.drain {
+				open = d.store.DispatchQueued
+			}
+			if open, err := open(ctx); err != nil || open == 0 {
 				return err
 			}
 		}
@@ -310,7 +321,7 @@ func (d *dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		defer beats.Done()
 		d.beat(rctx, j, m.Channel)
 	}()
-	reply, session, err := d.exec(rctx, ac, j, sess, dispatchPrompt(j, thread, *m, sess.LastMessage))
+	reply, session, state, err := d.exec(rctx, ac, j, sess, dispatchPrompt(j, thread, *m, sess.LastMessage))
 	stop()
 	beats.Wait()
 	if ctx.Err() != nil {
@@ -336,7 +347,7 @@ func (d *dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		return
 	}
 	if session != "" {
-		if err := d.store.SetDispatchSession(ctx, bus.DispatchSession{Actor: j.Actor, Thread: j.Thread, Harness: ac.Harness, Session: session, LastMessage: posted.Message.ID}); err != nil {
+		if err := d.store.SetDispatchSession(ctx, bus.DispatchSession{Actor: j.Actor, Thread: j.Thread, Harness: ac.Harness, Session: session, LastMessage: posted.Message.ID, State: state}); err != nil {
 			d.logf("job %d: session: %v", j.ID, err)
 		}
 	}
@@ -377,10 +388,10 @@ func (d *dispatcher) post(ctx context.Context, j bus.DispatchJob, m bus.Message,
 	return p, err
 }
 
-func (d *dispatcher) exec(ctx context.Context, ac dispatchActor, j bus.DispatchJob, sess bus.DispatchSession, prompt string) (string, string, error) {
+func (d *dispatcher) exec(ctx context.Context, ac dispatchActor, j bus.DispatchJob, sess bus.DispatchSession, prompt string) (reply, session, state string, err error) {
 	h, err := harnessNamed(ac.Harness)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	cwd := ac.Cwd
 	if strings.HasPrefix(cwd, "~/") {
@@ -389,10 +400,10 @@ func (d *dispatcher) exec(ctx context.Context, ac dispatchActor, j bus.DispatchJ
 	}
 	if cwd == "" {
 		if cwd, err = os.Getwd(); err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
 	}
-	session := sess.Session
+	session = sess.Session
 	var argv []string
 	if session != "" {
 		argv = expand(h.ResumeHeadless, map[string]string{"session": session, "message": prompt})
@@ -400,12 +411,12 @@ func (d *dispatcher) exec(ctx context.Context, ac dispatchActor, j bus.DispatchJ
 		session = h.presetSession(cwd)
 		dir, err := os.MkdirTemp("", "mission-dispatch-")
 		if err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
 		defer os.RemoveAll(dir)
 		file := filepath.Join(dir, "message.md")
 		if err := os.WriteFile(file, []byte(prompt), 0o600); err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
 		argv = expand(h.Headless, map[string]string{"session": session, "brief_text": prompt, "brief_file": file})
 	}
@@ -416,25 +427,65 @@ func (d *dispatcher) exec(ctx context.Context, ac dispatchActor, j bus.DispatchJ
 	var stdout, stderr bytes.Buffer
 	cmd.Dir, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = cwd, &stdout, &stderr, 2*time.Second
 	cmd.Env = dispatchEnv(j)
+	stateOut := ""
+	if runner := strings.Fields(os.Getenv("MISSION_DISPATCH_RUNNER")); len(runner) > 0 {
+		cmd.Path, cmd.Args, cmd.Err = "", append(runner, argv...), nil
+		if cmd.Path, err = exec.LookPath(runner[0]); err != nil {
+			return "", session, "", fmt.Errorf("dispatch runner: %w", err)
+		}
+		stateIn, err := d.stateFile(ctx, sess.State)
+		if err != nil {
+			return "", session, "", err
+		}
+		box, err := os.MkdirTemp("", "mission-state-")
+		if err != nil {
+			return "", session, "", err
+		}
+		defer os.RemoveAll(box)
+		stateOut = filepath.Join(box, "state.tar.gz")
+		cmd.Env = append(cmd.Env, "MISSION_DISPATCH_STATE_IN="+stateIn, "MISSION_DISPATCH_STATE_OUT="+stateOut, "MISSION_DISPATCH_HARNESS="+h.Name)
+	}
 	began := time.Now()
 	err = cmd.Run()
 	if session == "" {
 		session, _ = h.discoverSession(cwd, began)
 	}
+	state = sess.State
+	if stateOut != "" {
+		if data, rerr := os.ReadFile(stateOut); rerr == nil {
+			if sha, serr := d.store.SaveBlob(ctx, data); serr == nil {
+				state = sha
+			} else {
+				d.logf("job %d: keep harness state: %v", j.ID, serr)
+			}
+		}
+	}
 	if err != nil {
 		if errors.Is(tctx.Err(), context.DeadlineExceeded) {
-			return "", session, fmt.Errorf("%s timed out after %s", h.Name, d.cfg.Timeout)
+			return "", session, state, fmt.Errorf("%s timed out after %s", h.Name, d.cfg.Timeout)
 		}
 		if line := lastLine(stderr.String()); line != "" {
-			return "", session, fmt.Errorf("%s: %s", h.Name, line)
+			return "", session, state, fmt.Errorf("%s: %s", h.Name, line)
 		}
-		return "", session, fmt.Errorf("%s: %w", h.Name, err)
+		return "", session, state, fmt.Errorf("%s: %w", h.Name, err)
 	}
-	reply := strings.TrimSpace(stdout.String())
+	reply = strings.TrimSpace(stdout.String())
 	if reply == "" {
-		return "", session, fmt.Errorf("%s printed no reply", h.Name)
+		return "", session, state, fmt.Errorf("%s printed no reply", h.Name)
 	}
-	return reply, session, nil
+	return reply, session, state, nil
+}
+
+// stateFile is the local path of a stored harness state tarball, or "".
+func (d *dispatcher) stateFile(ctx context.Context, sha string) (string, error) {
+	if sha == "" {
+		return "", nil
+	}
+	path, err := d.store.Path(ctx, sha)
+	if err != nil {
+		return "", fmt.Errorf("harness state %s: %w", sha, err)
+	}
+	return path, nil
 }
 
 func dispatchEnv(j bus.DispatchJob) []string {

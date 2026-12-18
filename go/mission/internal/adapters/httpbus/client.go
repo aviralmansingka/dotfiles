@@ -226,11 +226,17 @@ func (c *Client) ReadPositions(ctx context.Context, actor string) ([]bus.ReadPos
 	return get[[]bus.ReadPosition](c, ctx, "read_positions", actorID{Actor: actor})
 }
 
-func (c *Client) Head(ctx context.Context) (int64, error) { return get[int64](c, ctx, "head", struct{}{}) }
+func (c *Client) Head(ctx context.Context) (int64, error) {
+	return get[int64](c, ctx, "head", struct{}{})
+}
 
-func (c *Client) Rev(ctx context.Context) (int64, error) { return get[int64](c, ctx, "rev", struct{}{}) }
+func (c *Client) Rev(ctx context.Context) (int64, error) {
+	return get[int64](c, ctx, "rev", struct{}{})
+}
 
-func (c *Client) Wait(ctx context.Context, after int64) (int64, error) { return c.wait(ctx, after, false) }
+func (c *Client) Wait(ctx context.Context, after int64) (int64, error) {
+	return c.wait(ctx, after, false)
+}
 
 func (c *Client) WaitRev(ctx context.Context, after int64) (int64, error) {
 	return c.wait(ctx, after, true)
@@ -323,7 +329,9 @@ func (c *Client) SetSlackCursor(ctx context.Context, seq int64) error {
 	return c.call(ctx, "set_slack_cursor", slackArgs{Seq: seq}, nil)
 }
 
-func (c *Client) PutLink(ctx context.Context, l bus.Link) error { return c.call(ctx, "put_link", l, nil) }
+func (c *Client) PutLink(ctx context.Context, l bus.Link) error {
+	return c.call(ctx, "put_link", l, nil)
+}
 
 func (c *Client) LinkByKey(ctx context.Context, system, key string) (bus.Link, error) {
 	return get[bus.Link](c, ctx, "link_by_key", linkArgs{System: system, Key: key})
