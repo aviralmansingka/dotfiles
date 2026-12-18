@@ -64,7 +64,10 @@ func TestThreadSheetFrames(t *testing.T) {
 				dim := m.pal.fg(m.pal.faint)
 				for y, row := range strings.Split(m.Render(), "\n") {
 					cut := ansi.Cut(row, 0, strip)
-					if !strings.HasPrefix(row, dim.Render(ansi.Strip(cut))) {
+					if strings.ContainsAny(ansi.Strip(cut), pillCapLeft+pillCapRight+tagEndLeft+tagEndRight) {
+						t.Fatalf("%v: row %d's strip shows a pill fragment: %q", keys, y, ansi.Strip(cut))
+					}
+					if !strings.HasPrefix(row, dim.Render(strings.Map(pillEndRune, ansi.Strip(cut)))) {
 						t.Fatalf("%v: row %d's strip is not dimmed: %q", keys, y, cut)
 					}
 					if ansi.Strip(cut) == strings.Repeat(" ", strip) && y < 5 {
