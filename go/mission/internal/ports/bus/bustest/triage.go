@@ -75,3 +75,22 @@ func inboxSnoozeAndDone(t *testing.T, f Factory) {
 		t.Fatalf("snoozed another actor's entry: %d", n)
 	}
 }
+
+func inboxWaitWakesOnSnoozeDue(t *testing.T, f Factory) {
+	s, _ := f(t)
+	ctx := context.Background()
+	noErr(t, s.RegisterActor(ctx, "bo", ""))
+	a := post(t, s, bus.PostInput{Channel: "ops", Author: "ana", Text: "@bo one", Mentions: []string{"bo"}})
+	ok(s.Snooze(ctx, "bo", []int64{a.ID}, time.Now().Add(400*time.Millisecond))).get(t)
+	q := bus.InboxQuery{Actor: "bo", Reason: bus.ReasonMention, Tags: true, UnreadOnly: true}
+	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	got := ok(bus.WaitInbox(waitCtx, s, q)).get(t)
+	if len(got) != 1 || got[0].Message.ID != a.ID {
+		t.Fatalf("WaitInbox after a snooze came due = %+v", got)
+	}
+	if took := time.Since(start); took < 300*time.Millisecond || took > 3*time.Second {
+		t.Fatalf("WaitInbox woke after %s for a snooze due in 400ms", took)
+	}
+}

@@ -326,3 +326,63 @@ func TestITermViewerPlacesTheImage(t *testing.T) {
 		t.Fatal("the placement repeats, or half blocks sit under it")
 	}
 }
+
+func TestEnterViewsTheSelectedPreview(t *testing.T) {
+	data := sunset(480, 300)
+	for _, size := range [][2]int{{120, 40}, {50, 34}} {
+		s := tempStore(t)
+		post(t, s, bus.PostInput{Channel: "general", Author: DemoUser, Text: "golden hour", Attachments: []bus.AttachmentInput{{Name: "sunset.png", Data: data}}})
+		m := open(t, s, DemoUser, size[0], size[1])
+		selectText(t, m, "golden hour")
+		press(m, "enter")
+		if m.viewer == nil || m.viewer.file.Name != "sunset.png" {
+			t.Fatalf("%v: enter on a message with a preview does not view it (thread open %v)", size, m.threadOpen)
+		}
+		press(m, "q")
+		if m.viewer != nil {
+			t.Fatalf("%v: q did not close the viewer", size)
+		}
+		press(m, "e", "enter")
+		if m.viewer != nil || !m.threadOpen {
+			t.Fatalf("%v: with the preview collapsed, enter does not open the thread", size)
+		}
+		press(m, "e")
+		m.focus = PaneThread
+		press(m, "enter")
+		if m.viewer == nil || m.viewer.file.Name != "sunset.png" {
+			t.Fatalf("%v: enter in the thread does not view the root's preview", size)
+		}
+		press(m, "q")
+	}
+
+	s := tempStore(t)
+	root := post(t, s, bus.PostInput{Channel: "general", Author: DemoUser, Text: "golden hour", Attachments: []bus.AttachmentInput{{Name: "sunset.png", Data: data}}})
+	post(t, s, bus.PostInput{Re: root.ID, Author: DemoUser, Text: "nice"})
+	m := open(t, s, DemoUser, 120, 40)
+	selectText(t, m, "golden hour")
+	press(m, "enter")
+	if m.viewer != nil || !m.threadOpen {
+		t.Fatal("enter on a thread root with a preview does not open its thread")
+	}
+	press(m, "enter")
+	if m.viewer == nil || m.viewer.file.Name != "sunset.png" {
+		t.Fatal("enter on the root in its thread does not view its preview")
+	}
+}
+
+func TestPhoneTapViewsThePinnedRootsPreview(t *testing.T) {
+	s := tempStore(t)
+	root := post(t, s, bus.PostInput{Channel: "general", Author: DemoUser, Text: "golden hour", Attachments: []bus.AttachmentInput{{Name: "sunset.png", Data: sunset(480, 300)}}})
+	post(t, s, bus.PostInput{Re: root.ID, Author: DemoUser, Text: "nice"})
+	m := open(t, s, DemoUser, 50, 34)
+	x, y := cellOf(t, m, "golden")
+	touch(t, m, tapSteps(x, y)...)
+	if !m.threadOpen || !m.sheet() || m.viewer != nil {
+		t.Fatalf("a tap on the text did not open the thread sheet: open %v, viewer %v", m.threadOpen, m.viewer != nil)
+	}
+	x, y = cellOf(t, m, "▀")
+	touch(t, m, tapSteps(x+6, y+2)...)
+	if m.viewer == nil || m.viewer.file.Name != "sunset.png" {
+		t.Fatal("a tap on the pinned root's preview does not view it")
+	}
+}

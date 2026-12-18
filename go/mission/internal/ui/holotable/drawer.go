@@ -139,14 +139,23 @@ func (m *Model) drawerHit(x, y int) hit {
 }
 
 func scrimRune(r rune) rune {
-	switch {
-	case r >= 0x2500 && r <= 0x259f, strings.ContainsRune(pillCapLeft+pillCapRight, r):
+	if r >= 0x2500 && r <= 0x259f {
+		return ' '
+	}
+	return pillEndRune(r)
+}
+
+func pillEndRune(r rune) rune {
+	if strings.ContainsRune(pillCapLeft+pillCapRight+tagEndLeft+tagEndRight, r) {
 		return ' '
 	}
 	return r
 }
 
 func (m *Model) scrim(row string, w int) string {
-	text := strings.Map(scrimRune, ansi.Strip(row))
-	return m.pal.fg(m.pal.faint).Render(fit(text, w))
+	return m.faded(row, w, scrimRune)
+}
+
+func (m *Model) faded(row string, w int, blank func(rune) rune) string {
+	return m.pal.fg(m.pal.faint).Render(fit(strings.Map(blank, ansi.Strip(row)), w))
 }

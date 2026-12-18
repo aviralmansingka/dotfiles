@@ -306,32 +306,30 @@ func runInbox(ctx context.Context, s bus.Store, a platform.Args, actor, base str
 		return n
 	}
 	out["next"] = next(q.After)
-	waitCtx, cancel := context.WithTimeout(ctx, wait)
-	defer cancel()
-	for {
-		head, err := s.Head(ctx)
-		if err != nil {
-			return err
-		}
-		entries, err := s.Inbox(ctx, q)
-		if err != nil {
-			return err
-		}
-		if len(entries) > 0 || wait == 0 {
-			out["entries"] = jsonList(entries)
-			if len(entries) > 0 {
-				out["next"] = next(entries[len(entries)-1].Message.ID)
-			}
+	var entries []bus.InboxEntry
+	var err error
+	if wait == 0 {
+		entries, err = s.Inbox(ctx, q)
+	} else {
+		waitCtx, cancel := context.WithTimeout(ctx, wait)
+		defer cancel()
+		entries, err = bus.WaitInbox(waitCtx, s, q)
+		if err != nil && ctx.Err() == nil && errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
+			out["entries"], out["timed_out"] = []bus.InboxEntry{}, true
 			return nil
 		}
-		if _, err := bus.WaitSending(waitCtx, s, head, s.Wait); err != nil {
-			if ctx.Err() == nil && errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
-				out["entries"], out["timed_out"] = []bus.InboxEntry{}, true
-				return nil
-			}
+		if err != nil {
 			return waitError(ctx, waitCtx, err, "")
 		}
 	}
+	if err != nil {
+		return err
+	}
+	out["entries"] = jsonList(entries)
+	if len(entries) > 0 {
+		out["next"] = next(entries[len(entries)-1].Message.ID)
+	}
+	return nil
 }
 
 func followTarget(arg string) (bus.FollowTarget, error) {

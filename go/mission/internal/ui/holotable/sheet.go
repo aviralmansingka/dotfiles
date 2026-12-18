@@ -2,8 +2,6 @@ package holotable
 
 import (
 	"strings"
-
-	"github.com/charmbracelet/x/ansi"
 )
 
 func (m *Model) pinRoot(lines []string, rootEnd, w, start, end int) ([]string, int, int) {
@@ -68,11 +66,10 @@ func (m *Model) sheetPane(w, h int) []string {
 func (m *Model) overSheet(rows []string, threadW int) {
 	x := m.mainDrawn()
 	sheet := m.sheetPane(threadW, len(rows))
-	dim := m.pal.fg(m.pal.faint)
 	for i, row := range rows {
 		strip := cut(row, 0, x)
 		if m.threadOpen {
-			strip = dim.Render(ansi.Strip(strip))
+			strip = m.faded(strip, x, pillEndRune)
 		}
 		rows[i] = strip + cut(sheet[i], 0, m.width-x)
 	}

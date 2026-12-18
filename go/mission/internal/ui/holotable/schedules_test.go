@@ -219,3 +219,20 @@ func TestLaterRepeatsAndTheRepeatEditor(t *testing.T) {
 		t.Fatalf("sheet = %+v", items)
 	}
 }
+
+func TestScheduledRepeatTextUsesTheWidth(t *testing.T) {
+	pinNow(t, schedNow)
+	for _, size := range []struct{ w, h int }{{100, 30}, {50, 30}} {
+		m, s, _, _ := reviseFixture(t, size.w, size.h)
+		_, err := s.Schedule(context.Background(), bus.ScheduleInput{Author: "ana", Channel: "general", Text: "stretch",
+			At: schedNow.Add(2 * time.Hour), Every: 2 * time.Hour, Weekdays: true, Until: time.Date(2026, 12, 31, 17, 0, 0, 0, time.Local)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		press(m, "ctrl+k", "Scheduled", "enter")
+		f := frameText(m)
+		if !strings.Contains(f, "↻ every 2h on weekdays until Dec 31 17:00") {
+			t.Fatalf("at %d columns the repeat text was cut:\n%s", size.w, f)
+		}
+	}
+}

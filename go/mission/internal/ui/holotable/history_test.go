@@ -27,7 +27,7 @@ func TestCtrlOWalksBack(t *testing.T) {
 	for m.side[m.sideCur].label != "# general" {
 		press(m, "j")
 	}
-	press(m, "enter", "G", "k")
+	press(m, "enter", "G", "k", "k")
 	root := m.items[m.mainCur].msg.ID
 	press(m, "enter") // the thread
 	if !m.threadOpen || m.threadID != root {
