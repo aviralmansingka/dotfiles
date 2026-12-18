@@ -30,6 +30,16 @@ type postArgs struct {
 	Files []fileRef     `json:"files,omitempty"`
 }
 
+type presignArgs struct {
+	Method string `json:"method"`
+	SHA256 string `json:"sha256"`
+}
+
+type presigned struct {
+	URL    string      `json:"url,omitempty"`
+	Header http.Header `json:"header,omitempty"`
+}
+
 type waitArgs struct {
 	After     int64 `json:"after"`
 	Rev       bool  `json:"rev"`

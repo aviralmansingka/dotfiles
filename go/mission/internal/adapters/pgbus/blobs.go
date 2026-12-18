@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 
@@ -12,11 +13,8 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-// Attachment bytes live in the blobs table, capped by bus.MaxAttachmentSize,
-// and are cached on local disk when a caller needs a file path.
-
 func putBlob(ctx context.Context, tx q, sha string, data []byte) error {
-	if !blobstore.ValidSHA(sha) || blobstore.Sum(data) != sha {
+	if !blobstore.ValidSHA(sha) || data != nil && blobstore.Sum(data) != sha {
 		return fmt.Errorf("%w: blob bytes do not hash to %s", bus.ErrInvalid, sha)
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO blobs(sha256, data) VALUES (?, ?) ON CONFLICT DO NOTHING`, sha, data)
@@ -24,7 +22,20 @@ func putBlob(ctx context.Context, tx q, sha string, data []byte) error {
 }
 
 func (s *Store) Put(ctx context.Context, sha string, data []byte) error {
+	if s.bucket != nil {
+		if blobstore.Sum(data) != sha {
+			return fmt.Errorf("%w: blob bytes do not hash to %s", bus.ErrInvalid, sha)
+		}
+		return s.bucket.Put(ctx, sha, data)
+	}
 	return putBlob(ctx, s.q(), sha, data)
+}
+
+func (s *Store) PresignBlob(method, sha string) (string, http.Header, error) {
+	if s.bucket == nil {
+		return "", nil, nil
+	}
+	return s.bucket.Presign(method, sha, blobstore.PresignTTL)
 }
 
 // Path is the local cache file for a blob, fetched from the database once.
@@ -37,10 +48,14 @@ func (s *Store) Path(ctx context.Context, sha string) (string, error) {
 	}
 	var data []byte
 	err := s.q().QueryRowContext(ctx, `SELECT data FROM blobs WHERE sha256 = ?`, sha).Scan(&data)
-	if errors.Is(err, sql.ErrNoRows) {
+	switch {
+	case (errors.Is(err, sql.ErrNoRows) || err == nil && data == nil) && s.bucket != nil:
+		if data, err = s.bucket.Get(ctx, sha); err != nil {
+			return "", err
+		}
+	case errors.Is(err, sql.ErrNoRows) || err == nil && data == nil:
 		return "", fmt.Errorf("%w: blob %s", bus.ErrNotFound, sha)
-	}
-	if err != nil {
+	case err != nil:
 		return "", err
 	}
 	if err := s.cache.Put(ctx, sha, data); err != nil {
@@ -85,3 +100,5 @@ func (s *Store) Attachment(ctx context.Context, ref string) (bus.Attachment, str
 	}
 	return a, path, nil
 }
+
+func (s *Store) Stored() bool { return s.bucket != nil }

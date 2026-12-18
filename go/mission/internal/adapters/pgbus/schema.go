@@ -98,7 +98,7 @@ CREATE TABLE heartbeats (
 
 CREATE TABLE blobs (
 	sha256 TEXT COLLATE "C" PRIMARY KEY CHECK (length(sha256) = 64),
-	data   BYTEA NOT NULL
+	data   BYTEA
 );
 
 CREATE TABLE attachments (

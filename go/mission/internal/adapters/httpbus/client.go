@@ -163,11 +163,52 @@ func (c *Client) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, er
 }
 
 func (c *Client) putBlob(ctx context.Context, sha string, data []byte) error {
-	resp, err := c.do(ctx, http.MethodPut, "/v1/blobs/"+sha, bytes.NewReader(data))
+	resp, err := c.blob(ctx, http.MethodPut, sha, data)
 	if err != nil {
 		return err
 	}
 	return resp.Body.Close()
+}
+
+// blob moves bytes straight to and from the bucket when the server presigns
+// one, else through the server.
+func (c *Client) blob(ctx context.Context, method, sha string, data []byte) (*http.Response, error) {
+	p, err := get[presigned](c, ctx, "presign", presignArgs{Method: method, SHA256: sha})
+	if err != nil {
+		return nil, err
+	}
+	if p.URL == "" {
+		var body io.Reader
+		if data != nil {
+			body = bytes.NewReader(data)
+		}
+		return c.do(ctx, method, "/v1/blobs/"+sha, body)
+	}
+	var body io.Reader
+	if data != nil {
+		body = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, p.URL, body)
+	if err != nil {
+		return nil, err
+	}
+	for k := range p.Header {
+		req.Header.Set(k, p.Header.Get(k))
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		resp.Body.Close()
+		return nil, fmt.Errorf("%w: blob %s", bus.ErrNotFound, sha)
+	}
+	if resp.StatusCode >= 300 {
+		defer resp.Body.Close()
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, fmt.Errorf("bucket: %s %s: %s: %s", method, sha, resp.Status, strings.TrimSpace(string(msg)))
+	}
+	return resp, nil
 }
 
 func (c *Client) Read(ctx context.Context, f bus.ReadFilter) ([]bus.Message, error) {
@@ -419,7 +460,7 @@ func (c *Client) Path(ctx context.Context, sha string) (string, error) {
 	if !blobstore.ValidSHA(sha) {
 		return "", fmt.Errorf("%w: blob %q is not a SHA-256", bus.ErrInvalid, sha)
 	}
-	resp, err := c.do(ctx, http.MethodGet, "/v1/blobs/"+sha, nil)
+	resp, err := c.blob(ctx, http.MethodGet, sha, nil)
 	if err != nil {
 		return "", err
 	}

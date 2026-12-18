@@ -142,7 +142,7 @@ class Wake(unittest.TestCase):
 class AppDefinition(unittest.TestCase):
     def test_app_imports_and_registers_its_functions(self):
         probe = ("import warnings; warnings.simplefilter('ignore'); import app; "
-                 "print(','.join(sorted(app.app.registered_functions)))")
+                 "print(','.join(sorted(app.app.registered_functions)), len(app.store))")
         try:
             import modal  # noqa: F401
             cmd = [sys.executable, "-c", probe]
@@ -150,10 +150,11 @@ class AppDefinition(unittest.TestCase):
             if not shutil.which("uv"):
                 self.skipTest("neither the modal package nor uv is installed")
             cmd = ["uv", "run", "--quiet", "--no-project", "--with", f"modal=={MODAL_VERSION}", "python", "-c", probe]
-        env = {k: v for k, v in os.environ.items() if not k.startswith("MODAL_")}
-        p = subprocess.run(cmd, cwd=APP_DIR, capture_output=True, text=True, env=env)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(p.stdout.strip(), "api,dispatch_sweep,harness_versions,slack_sync,tick")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("MODAL_", "MISSION_R2"))}
+        for r2, secrets in (("1", 2), ("0", 1)):
+            p = subprocess.run(cmd, cwd=APP_DIR, capture_output=True, text=True, env=dict(env, MISSION_R2=r2))
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual(p.stdout.strip(), f"api,dispatch_sweep,harness_versions,slack_sync,tick {secrets}")
 
 
 if __name__ == "__main__":

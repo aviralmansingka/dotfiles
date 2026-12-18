@@ -33,6 +33,14 @@ type Backend interface {
 	LastBeat(ctx context.Context, run string) (time.Time, bool, error)
 }
 
+// Bucket is a Backend whose attachment bytes live in an object store that
+// clients reach directly through presigned URLs.
+type Bucket interface {
+	Stored() bool
+	PresignBlob(method, sha string) (string, http.Header, error)
+	PostStored(ctx context.Context, in bus.PostInput, files []bus.Attachment) (bus.PostResult, error)
+}
+
 // Admin is the principal that may act as anyone and drive bridge state.
 const Admin = "*"
 
@@ -228,6 +236,13 @@ func (h *Handler) post(ctx context.Context, p string, a postArgs) (any, error) {
 		return nil, fmt.Errorf("%w: %d attachments; a message carries at most %d", bus.ErrInvalid, len(a.Files), bus.MaxAttachments)
 	}
 	a.In.Attachments = nil
+	if b, ok := h.Backend.(Bucket); ok && b.Stored() {
+		files := make([]bus.Attachment, len(a.Files))
+		for i, f := range a.Files {
+			files[i] = bus.Attachment{Name: f.Name, ContentType: f.ContentType, SHA256: f.SHA256}
+		}
+		return b.PostStored(ctx, a.In, files)
+	}
 	for _, f := range a.Files {
 		path, err := h.Backend.Path(ctx, f.SHA256)
 		if err != nil {
@@ -245,6 +260,17 @@ func (h *Handler) post(ctx context.Context, p string, a postArgs) (any, error) {
 func methods() map[string]method {
 	return map[string]method{
 		"post": call(false, true, func(ctx context.Context, h *Handler, p string, a postArgs) (any, error) { return h.post(ctx, p, a) }),
+		"presign": call(false, false, func(ctx context.Context, h *Handler, p string, a presignArgs) (any, error) {
+			if a.Method != http.MethodGet && a.Method != http.MethodPut {
+				return nil, fmt.Errorf("%w: presign %q (want GET or PUT)", bus.ErrInvalid, a.Method)
+			}
+			b, ok := h.Backend.(Bucket)
+			if !ok || !b.Stored() {
+				return presigned{}, nil
+			}
+			u, header, err := b.PresignBlob(a.Method, a.SHA256)
+			return presigned{URL: u, Header: header}, err
+		}),
 		"read": call(false, false, func(ctx context.Context, h *Handler, p string, f bus.ReadFilter) (any, error) {
 			return h.Backend.Read(ctx, f)
 		}),

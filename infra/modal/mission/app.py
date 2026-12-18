@@ -23,12 +23,15 @@ from images import REMOTE, base, harness
 
 APP_NAME = os.environ.get("MISSION_MODAL_APP", "mission")
 SLACK = os.environ.get("MISSION_SLACK", "1") != "0"
+R2 = os.environ.get("MISSION_R2", "1") != "0"
 SWEEP_TIMEOUT_S = int(os.environ.get("MISSION_SWEEP_TIMEOUT_S", "3600"))
 PORT = 8000
 
 app = modal.App(APP_NAME)
 
 db = modal.Secret.from_name("mission-db", required_keys=["MISSION_BUS"])
+r2 = [modal.Secret.from_name("mission-r2", required_keys=["MISSION_R2_ACCOUNT_ID", "MISSION_R2_BUCKET", "MISSION_R2_ACCESS_KEY_ID", "MISSION_R2_SECRET_ACCESS_KEY"])] if R2 else []
+store = [db, *r2]
 tokens = modal.Secret.from_name("mission-bus-tokens", required_keys=["MISSION_BUS_TOKENS"])
 slack = [modal.Secret.from_name("mission-slack", required_keys=["MISSION_SLACK_SIGNING_SECRET", "MISSION_SLACK_BOT_TOKEN", "MISSION_SLACK_CONFIG_YAML"])] if SLACK else []
 
@@ -69,7 +72,7 @@ def public_bus():
     return os.environ.get("MISSION_PUBLIC_BUS") or modal.Function.from_name(APP_NAME, "api").get_web_url()
 
 
-@app.function(image=base, secrets=[db, tokens, *slack], env=ENV, min_containers=0, scaledown_window=300, timeout=3600)
+@app.function(image=base, secrets=[*store, tokens, *slack], env=ENV, min_containers=0, scaledown_window=300, timeout=3600)
 @modal.concurrent(max_inputs=100)
 @modal.web_server(PORT, startup_timeout=60)
 def api():
@@ -86,7 +89,7 @@ def sweep():
     mission("dispatch", "--once", "--drain", "--json", check=False)
 
 
-@app.function(image=base, secrets=[db, tokens, *slack], env=ENV, timeout=SWEEP_TIMEOUT_S)
+@app.function(image=base, secrets=[*store, tokens, *slack], env=ENV, timeout=SWEEP_TIMEOUT_S)
 def dispatch_sweep():
     prepare()
     sweep()
@@ -94,7 +97,7 @@ def dispatch_sweep():
         slack_sync.spawn()
 
 
-@app.function(image=base, secrets=[db, *slack], env=ENV, max_containers=1, timeout=300)
+@app.function(image=base, secrets=[*store, *slack], env=ENV, max_containers=1, timeout=300)
 def slack_sync():
     if not SLACK:
         return
@@ -102,7 +105,7 @@ def slack_sync():
     mission("slack", "sync", check=False)
 
 
-@app.function(image=base, secrets=[db, tokens, *slack], env=ENV, schedule=modal.Cron("* * * * *"), timeout=SWEEP_TIMEOUT_S)
+@app.function(image=base, secrets=[*store, tokens, *slack], env=ENV, schedule=modal.Cron("* * * * *"), timeout=SWEEP_TIMEOUT_S)
 def tick():
     prepare()
     mission("schedules", "run", "--json", check=False)

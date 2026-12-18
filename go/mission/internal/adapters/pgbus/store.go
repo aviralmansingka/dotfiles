@@ -31,10 +31,11 @@ const writeLock = 0x6d697373
 const defaultPool = 4
 
 type Store struct {
-	db    *sql.DB
-	cache blobstore.Dir
-	now   func() time.Time
-	poll  time.Duration
+	db     *sql.DB
+	cache  blobstore.Dir
+	bucket *blobstore.S3
+	now    func() time.Time
+	poll   time.Duration
 }
 
 var _ bus.Store = (*Store)(nil)
@@ -61,7 +62,12 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 	db.SetMaxOpenConns(pool)
 	db.SetMaxIdleConns(pool)
 	db.SetConnMaxIdleTime(time.Minute)
-	s := &Store{db: db, cache: blobstore.Dir(blobstore.CacheDir()), now: func() time.Time { return platform.Now().UTC() },
+	bucket, err := blobstore.R2FromEnv()
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	s := &Store{db: db, cache: blobstore.Dir(blobstore.CacheDir()), bucket: bucket, now: func() time.Time { return platform.Now().UTC() },
 		poll: 100 * time.Millisecond}
 	if err := s.migrate(ctx); err != nil {
 		db.Close()
@@ -182,16 +188,57 @@ ON CONFLICT(path) DO NOTHING`, path, private, by, at)
 }
 
 func (s *Store) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, error) {
+	if s.bucket != nil {
+		files, err := bus.PrepareAttachments(in.Attachments)
+		if err != nil {
+			return bus.PostResult{}, err
+		}
+		for i, f := range files {
+			if err := s.bucket.Put(ctx, f.SHA256, in.Attachments[i].Data); err != nil {
+				return bus.PostResult{}, err
+			}
+		}
+	}
+	return s.postTx(ctx, in, nil)
+}
+
+// PostStored posts attachments whose bytes a client already put in the bucket.
+func (s *Store) PostStored(ctx context.Context, in bus.PostInput, files []bus.Attachment) (bus.PostResult, error) {
+	if s.bucket == nil {
+		return bus.PostResult{}, fmt.Errorf("%w: no bucket is configured", bus.ErrInvalid)
+	}
+	if len(files) > bus.MaxAttachments {
+		return bus.PostResult{}, fmt.Errorf("%w: %d attachments; a message carries at most %d", bus.ErrInvalid, len(files), bus.MaxAttachments)
+	}
+	stored := make([]bus.Attachment, 0, len(files))
+	for _, f := range files {
+		named, err := bus.PrepareAttachments([]bus.AttachmentInput{{Name: f.Name, ContentType: f.ContentType}})
+		if err != nil {
+			return bus.PostResult{}, err
+		}
+		size, err := s.bucket.Size(ctx, f.SHA256)
+		if err != nil {
+			return bus.PostResult{}, fmt.Errorf("%w: upload %s before posting it: %v", bus.ErrInvalid, f.Name, err)
+		}
+		if size > bus.MaxAttachmentSize {
+			return bus.PostResult{}, fmt.Errorf("%w: %s is %d bytes; the limit is %d", bus.ErrTooLarge, f.Name, size, bus.MaxAttachmentSize)
+		}
+		stored = append(stored, bus.Attachment{Name: f.Name, ContentType: named[0].ContentType, Size: size, SHA256: f.SHA256})
+	}
+	return s.postTx(ctx, in, stored)
+}
+
+func (s *Store) postTx(ctx context.Context, in bus.PostInput, stored []bus.Attachment) (bus.PostResult, error) {
 	var res bus.PostResult
 	err := s.tx(ctx, func(tx q) error {
 		var err error
-		res, err = s.post(ctx, tx, in)
+		res, err = s.post(ctx, tx, in, stored)
 		return err
 	})
 	return res, err
 }
 
-func (s *Store) post(ctx context.Context, tx q, in bus.PostInput) (bus.PostResult, error) {
+func (s *Store) post(ctx context.Context, tx q, in bus.PostInput, stored []bus.Attachment) (bus.PostResult, error) {
 	if err := bus.ValidActor(in.Author); err != nil {
 		return bus.PostResult{}, err
 	}
@@ -209,9 +256,12 @@ func (s *Store) post(ctx context.Context, tx q, in bus.PostInput) (bus.PostResul
 	if err := bus.ValidLabels(in.Labels, in.Reserved); err != nil {
 		return bus.PostResult{}, err
 	}
-	files, err := bus.PrepareAttachments(in.Attachments)
-	if err != nil {
-		return bus.PostResult{}, err
+	files := stored
+	if files == nil {
+		var err error
+		if files, err = bus.PrepareAttachments(in.Attachments); err != nil {
+			return bus.PostResult{}, err
+		}
 	}
 	reason := in.Labels["mission.reason"]
 	mentions := make(map[string]bool, len(in.Mentions))
@@ -270,7 +320,11 @@ func (s *Store) post(ctx context.Context, tx q, in bus.PostInput) (bus.PostResul
 		}
 	}
 	for i, f := range files {
-		if err := putBlob(ctx, tx, f.SHA256, in.Attachments[i].Data); err != nil {
+		var data []byte
+		if stored == nil && s.bucket == nil {
+			data = in.Attachments[i].Data
+		}
+		if err := putBlob(ctx, tx, f.SHA256, data); err != nil {
 			return bus.PostResult{}, err
 		}
 	}
