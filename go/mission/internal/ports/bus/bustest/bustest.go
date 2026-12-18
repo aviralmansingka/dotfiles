@@ -31,6 +31,7 @@ func Run(t *testing.T, f Factory) {
 		{"MentionResolution", mentionResolution},
 		{"InboxReadMarks", inbox},
 		{"InboxSnoozeAndDone", inboxSnoozeAndDone},
+		{"InboxWaitWakesOnSnoozeDue", inboxWaitWakesOnSnoozeDue},
 		{"AgentRepliesWakeAgentsOnlyOnMention", agentRepliesWakeAgentsOnlyOnMention},
 		{"RegisteredActorIsMentionable", registeredActorIsMentionable},
 		{"ChannelsPrefixAndPrivate", channels},

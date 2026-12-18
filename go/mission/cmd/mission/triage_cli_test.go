@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -113,4 +114,19 @@ func busWatches(t *testing.T, as string) []bus.FollowTarget {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	return env.Data.Watches
+}
+
+func TestBusInboxWaitWakesWhenSnoozeComesDue(t *testing.T) {
+	newBus(t)
+	busOK(t, "ana", "--as", "trooper-demo-1", "actors", "register")
+	one := busOK(t, "ana", "post", "ops", "@trooper-demo-1 one").Data.Message
+	streamOK(t, "ana", "--as", "trooper-demo-1", "inbox", "snooze", idStr(one.ID), "--for", "1s")
+	start := time.Now()
+	got := streamOK(t, "ana", "--as", "trooper-demo-1", "inbox", "--wait", "20s").Data
+	if got.TimedOut || len(got.Entries) != 1 || got.Entries[0].Message.ID != one.ID {
+		t.Fatalf("inbox --wait after a snooze came due = %+v", got)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("inbox --wait took %s to see a due snooze", took)
+	}
 }
