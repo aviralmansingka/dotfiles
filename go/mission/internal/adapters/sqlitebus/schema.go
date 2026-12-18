@@ -265,6 +265,17 @@ ALTER TABLE schedules ADD COLUMN weekdays INTEGER NOT NULL DEFAULT 0 CHECK (week
 ALTER TABLE follows ADD COLUMN watched INTEGER NOT NULL DEFAULT 0 CHECK (watched IN (0, 1));
 UPDATE follows SET watched = 1 WHERE channel IS NOT NULL;
 `,
+	`
+CREATE VIRTUAL TABLE messages_fts USING fts5(text, content='messages', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
+INSERT INTO messages_fts(messages_fts) VALUES ('rebuild');
+CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages BEGIN
+	INSERT INTO messages_fts(rowid, text) VALUES (new.id, new.text);
+END;
+CREATE TRIGGER messages_fts_update AFTER UPDATE OF text ON messages BEGIN
+	INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', old.id, old.text);
+	INSERT INTO messages_fts(rowid, text) VALUES (new.id, new.text);
+END;
+`,
 }
 
 const schemaVersionTable = `

@@ -362,6 +362,8 @@ func (m *Model) filterKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.mode = ModeNormal
 		m.filter.Blur()
 		return m.clearMsgFilter()
+	case msg.String() == "ctrl+f":
+		return m.startSearch(m.filter.Value())
 	case msg.Code == tea.KeyEnter:
 		m.mode = ModeNormal
 		m.filter.Blur()

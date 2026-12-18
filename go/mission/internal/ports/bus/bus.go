@@ -255,6 +255,7 @@ type Store interface {
 	Typers(ctx context.Context) ([]Typer, error)
 	Label(ctx context.Context, actor string, id int64, label string, on bool) (Message, error)
 	Changes(ctx context.Context, after int64, limit int) ([]Change, error)
+	Search(ctx context.Context, q SearchQuery) ([]SearchHit, error)
 	Schedule(ctx context.Context, in ScheduleInput) (Schedule, error)
 	Schedules(ctx context.Context, f ScheduleFilter) ([]Schedule, error)
 	CancelSchedule(ctx context.Context, actor string, id int64) (Schedule, error)

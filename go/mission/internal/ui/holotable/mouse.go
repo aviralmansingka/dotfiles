@@ -73,6 +73,7 @@ const (
 	zoneSegment    // the drawer's Channels · Inbox · Threads · Tasks row
 	zoneBar
 	zoneSend
+	zoneSearch
 )
 
 // hit is a mouse cell's zone and the row under it: an index into side,
@@ -115,6 +116,9 @@ func (m *Model) hitAt(x, y int) hit {
 		}
 		if x-sideW < 1+lg.Width(m.burger()) {
 			return hit{zone: zoneBurger, row: -1}
+		}
+		if m.view.kind != entryTasks && x >= m.width-5 {
+			return hit{zone: zoneSearch, row: -1}
 		}
 		return none
 	case x < sideW+m.mainDrawn():
@@ -297,6 +301,9 @@ func (m *Model) click(h hit) tea.Cmd {
 	switch h.zone {
 	case zoneBurger:
 		m.toggleDrawer()
+	case zoneSearch:
+		m.focus = PaneMain
+		return m.startSearch("")
 	case zoneScrim:
 		m.focus = PaneMain
 	case zoneProfile:

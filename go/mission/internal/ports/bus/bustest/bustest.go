@@ -52,6 +52,7 @@ func Run(t *testing.T, f Factory) {
 		{"ScheduleReachesOwnInbox", scheduleReachesOwnInbox},
 		{"SlackLinks", slackLinks},
 		{"TypingIsEphemeral", typingIsEphemeral},
+		{"Search", search},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, f) })

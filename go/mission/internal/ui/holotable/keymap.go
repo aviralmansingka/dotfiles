@@ -64,6 +64,7 @@ const (
 	actDone
 	actInboxUnread
 	actJump
+	actSearch
 	actGoChannel
 	actProfile
 	actYank
@@ -135,6 +136,7 @@ var Keymap = []Binding{
 	bind("Channels", actNextUnread, "]", "open the next channel with unread", "]"),
 	bind("Channels", actPrevUnread, "[", "open the previous channel with unread", "["),
 	bind("Views", actJump, "ctrl+k / ctrl+p", "jump to a channel, thread, actor or view", "ctrl+k", "ctrl+p"),
+	bind("Views", actSearch, "ctrl+f", "search every message; enter jumps to it in its thread", "ctrl+f"),
 	bind("Views", actGoInbox, "gi", "go to the inbox", "g i"),
 	bind("Views", actGoChannel, "gc", "focus the channels to pick one (j/k, enter)", "g c"),
 	bind("Views", actYank, "y", "yank the selected message id (OSC 52)", "y"),
@@ -159,7 +161,7 @@ var Keymap = []Binding{
 	bind("Inbox and follows", actWriteHelp, "5–7", "inbox: decision / failure / checkpoint"),
 	bind("Inbox and follows", actFollow, "f", "watch or unwatch the channel or thread"),
 	bind("Views", actGoTasks, "gt", "go to tasks", "g t"),
-	bind("Views", actFilter, "/", "filter: by: label:k=v text: reason: (tasks: their own)", "/"),
+	bind("Views", actFilter, "/", "filter by: label: text: reason:; words search", "/"),
 	bind("Views", actUnchip, "x / backspace", "drop the last chip, /attach file or link preview", "x", "backspace"),
 	bind("Views", actGoLink, "o", "open the task's thread", "o"),
 	bind("Views", actHistoryBack, "ctrl+o", "back to the previous place (no forward: ctrl+i is tab)", "ctrl+o"),

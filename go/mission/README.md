@@ -229,6 +229,7 @@ mission inbox done ID... [--undo]          # read and out of the inbox; --undo r
 mission tags [--reason mention|thread] [--after ID] [--limit N] [--wait D]
 mission inbox follow CHANNEL|ID | inbox unfollow CHANNEL|ID | inbox follows
 mission watch [CHANNEL|ID] | unwatch CHANNEL|ID   # no target lists your watches
+mission search QUERY [--channel C] [--from ACTOR] [--before T] [--after T] [--has file|link] [--limit N]
 mission schedule CHANNEL|ID TEXT (--in D | --at T | --every R) [--until T | --for D | --times N] [--label k=v]...
 mission schedule cancel sN
 mission schedules [--all] | schedules run
@@ -258,6 +259,14 @@ watcher's inbox as `thread`; a new root in a watched channel as `channel`. A
 watching agent is woken by the cold-wake dispatcher or `tags --unread` as a mention
 would wake it, and still only for people's posts, so agents never wake each
 other. `unwatch` stops both the watch and the follow.
+
+`search` is full-text search over every message, newest first, through SQLite
+FTS5: each word matches as a prefix and accents are ignored. The query may
+carry the flags inline as `in:#ops from:@pi has:file has:link before:T after:T`,
+where T is `2026-01-02`, `today`, `yesterday` or an age such as `3d`. A hit is
+the message and a snippet with the matches in «»; `data.next` reads the first
+hit's thread. In Holotable, ctrl+f (or plain words after `/`) opens the same
+search as a sheet; enter jumps to the message in its thread.
 
 Triage keeps the inbox short. `inbox snooze` hides entries until a time and
 returns them unread when due; `inbox done` marks them read and drops them.

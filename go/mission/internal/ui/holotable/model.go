@@ -1009,6 +1009,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 	case snoozeWakeMsg:
 		return m.applySnoozeWake(v)
+	case searchMsg:
+		return m.applySearch(v)
 	case inboxMarkedMsg:
 		m.errs[srcRead] = v.err
 		return tea.Batch(m.loadSidebar(), m.loadItems(true))
@@ -1581,6 +1583,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	switch act {
 	case actJump:
 		return m.startJump(false)
+	case actSearch:
+		return m.startSearch("")
 	case actProfile:
 		return m.startJump(true)
 	case actYank:

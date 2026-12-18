@@ -164,3 +164,23 @@ func TestParseRepeat(t *testing.T) {
 		t.Errorf("one-off Repeat = %q", got)
 	}
 }
+
+func TestParseSearch(t *testing.T) {
+	now := time.Date(2026, 1, 7, 15, 0, 0, 0, time.Local)
+	q, err := ParseSearch("deploy in:#ops/web from:@pi has:file has:link before:2026-01-06 after:3d canary", now)
+	if err != nil || q.Text != "deploy canary" || q.Channel != "ops/web" || q.From != "pi" || len(q.Has) != 2 ||
+		!q.Before.Equal(time.Date(2026, 1, 6, 0, 0, 0, 0, time.Local)) || !q.After.Equal(now.Add(-72*time.Hour)) {
+		t.Fatalf("ParseSearch = %+v, %v", q, err)
+	}
+	if q, err := ParseSearch("after:yesterday in:ops", now); err != nil || q.Text != "" || !q.After.Equal(time.Date(2026, 1, 6, 0, 0, 0, 0, time.Local)) {
+		t.Fatalf("filters only = %+v, %v", q, err)
+	}
+	if q, _ := ParseSearch("ratio 3:2 ok", now); q.Text != "ratio 3:2 ok" {
+		t.Fatalf("a colon in a word = %q", q.Text)
+	}
+	for _, in := range []string{"", "  ", "has:pdf x", "before:soon x", "in:bad//c x", `"()"`, "from:a/b/c x"} {
+		if _, err := ParseSearch(in, now); !errors.Is(err, ErrInvalid) {
+			t.Errorf("ParseSearch(%q) err = %v", in, err)
+		}
+	}
+}

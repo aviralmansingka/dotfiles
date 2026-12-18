@@ -443,3 +443,47 @@ func runWatch(ctx context.Context, s bus.Store, a platform.Args, actor, base str
 	out["target"] = t
 	return err
 }
+
+func runSearch(ctx context.Context, s bus.Store, a platform.Args, base string, out busResponse) error {
+	out["next"] = base + " channels"
+	words := strings.Join(a.Pos[1:], " ")
+	for _, flag := range []string{"channel", "from", "before", "after", "has"} {
+		for _, v := range a.Flags[flag] {
+			prefix := flag + ":"
+			if flag == "channel" {
+				prefix = "in:"
+			}
+			words += " " + prefix + v
+		}
+	}
+	for _, has := range []string{"has:file", "has:link"} {
+		if a.Has(has) {
+			words += " " + has
+		}
+	}
+	q, err := bus.ParseSearch(words, platform.Now())
+	if err != nil {
+		return mission.Problem("usage", "search QUERY [--channel C] [--from ACTOR] [--before T] [--after T] [--has file|link]: %v", err)
+	}
+	if _, has := a.Flags["limit"]; has {
+		if q.Limit, err = positiveInt(a, "limit"); err != nil {
+			return err
+		}
+	}
+	hits, err := s.Search(ctx, q)
+	if err != nil {
+		return err
+	}
+	out["hits"] = jsonList(hits)
+	if len(hits) > 0 {
+		out["next"] = base + " read " + strconv.FormatInt(threadOf(hits[0].Message), 10)
+	}
+	return nil
+}
+
+func threadOf(m bus.Message) int64 {
+	if m.Re != 0 {
+		return m.Re
+	}
+	return m.ID
+}

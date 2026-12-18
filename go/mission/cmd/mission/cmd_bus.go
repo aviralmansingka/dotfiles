@@ -74,6 +74,13 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
       Watch a channel or a thread: its posts by people land in your inbox
       (an agent's mention or dispatch wake too); with no target, list your
       watches. Posting in a thread follows it without watching it.
+  mission search QUERY [--channel C] [--from ACTOR] [--before T] [--after T]
+      [--has file|link] [--limit N]
+      Full-text search, newest first; words match as prefixes, accents
+      ignored. QUERY may carry the same filters as in:#C from:@A has:file
+      has:link before:T after:T. T is 2026-01-02, today, yesterday or an age
+      such as 3d or 12h; --channel includes its descendants. Each hit has the
+      message and a snippet with the matches in «».
   mission schedule CHANNEL|ID TEXT (--in D | --at T | --every R)
       [--until T | --for D | --times N] [--label k=v]...
       Post TEXT later as you: once after --in or at --at, or every --every
@@ -108,7 +115,7 @@ type busResponse map[string]any
 
 func isBusCommand(verb string) bool {
 	switch verb {
-	case "whoami", "actors", "presence", "channels", "post", "reply", "edit", "delete", "react", "typing", "label", "read", "tail", "wait", "inbox", "tags", "watch", "unwatch", "attachment", "unfurl", "schedule", "schedules":
+	case "whoami", "actors", "presence", "channels", "post", "reply", "edit", "delete", "react", "typing", "label", "read", "tail", "wait", "inbox", "tags", "watch", "unwatch", "search", "attachment", "unfurl", "schedule", "schedules":
 		return true
 	}
 	return false
@@ -349,6 +356,8 @@ func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base strin
 		return runInbox(ctx, s, a, actor, base, out)
 	case "watch", "unwatch":
 		return runWatch(ctx, s, a, actor, base, out)
+	case "search":
+		return runSearch(ctx, s, a, base, out)
 	case "schedule", "schedules":
 		return runSchedule(ctx, s, a, actor, base, out)
 	}
