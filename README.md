@@ -110,6 +110,7 @@ both binaries from the Nix profile.
 | `ghostty`    | Ghostty terminal emulator                                                   |
 | `gh-dash`    | GitHub dashboard config and PR worktree launcher                            |
 | `git`        | Git configuration                                                           |
+| `infra`      | Not linked: cloud deployments (`infra/modal/mission`: mission on Modal)     |
 | `nix`        | Not linked: Nix modules, packages, and services the flake builds per host   |
 | `nvim`       | Neovim with LazyVim                                                         |
 | `profile`    | Login-shell PATH for sh/bash (`~/.profile`: pi and rex binaries)            |
