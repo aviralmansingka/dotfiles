@@ -64,6 +64,12 @@ modal-build:
 modal-deploy: modal-build
     cd {{modal_dir}} && modal deploy app.py
 
+modal-secrets env="":
+    python3 {{modal_dir}}/cloud.py secrets {{env}}
+
+modal-smoke *args: build-mission
+    url=$(python3 {{modal_dir}}/cloud.py api-url) && MISSION_BUS="$url" {{bin_dir}}/mission doctor {{args}}
+
 modal-test:
     python3 scripts/test-modal-mission.py
 

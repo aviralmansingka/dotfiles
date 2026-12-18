@@ -139,6 +139,177 @@ class Wake(unittest.TestCase):
         self.assertEqual(wake.targets("agent", {"MISSION_SLACK": "0"}), [])
 
 
+FAKE_MODAL = """#!/usr/bin/env python3
+import json, os, stat, sys
+argv = sys.argv[1:]
+record = {"argv": argv}
+if "--from-json" in argv:
+    path = argv[argv.index("--from-json") + 1]
+    record["mode"] = stat.S_IMODE(os.stat(path).st_mode)
+    record["keys"] = json.load(open(path))
+with open(os.environ["FAKE_MODAL_LOG"], "a") as f:
+    f.write(json.dumps(record) + "\\n")
+if os.environ.get("FAKE_MODAL_FAIL"):
+    print("rejected:", json.dumps(record), file=sys.stderr)
+    sys.exit(1)
+print("Created a new secret", argv[3], "with the keys", ", ".join(record.get("keys", {})))
+"""
+
+SECRET_VALUES = {
+    "MISSION_BUS": "postgres://role:pg-password-123@db.example:6432/mission?sslmode=verify-full",
+    "MISSION_R2_ACCOUNT_ID": "acct-0001", "MISSION_R2_BUCKET": "mission-attachments",
+    "MISSION_R2_ACCESS_KEY_ID": "r2-access-key-id", "MISSION_R2_SECRET_ACCESS_KEY": "r2-secret-access-key",
+    "ANTHROPIC_API_KEY": "sk-ant-test-value", "OPENAI_API_KEY": "sk-openai-test-value",
+    "MISSION_SLACK_SIGNING_SECRET": "slack-signing-secret", "MISSION_SLACK_BOT_TOKEN": "xoxb-slack-bot-token",
+}
+
+
+class CloudSecrets(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.config = self.tmp / "home" / ".config" / "mission"
+        self.config.mkdir(parents=True)
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "modal").write_text(FAKE_MODAL)
+        (bin_dir / "modal").chmod(0o755)
+        self.log = self.tmp / "modal.log"
+        self.env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(self.tmp / "home"),
+                    "USER": "ana", "FAKE_MODAL_LOG": str(self.log), "TMPDIR": str(self.tmp)}
+
+    def env_file(self, values, mode=0o600, name="cloud.env"):
+        path = self.config / name
+        path.write_text("# mission cloud\n" + "".join(f"export {k}='{v}'\n" for k, v in values.items()))
+        path.chmod(mode)
+        return path
+
+    def run_secrets(self, *args, **env):
+        p = subprocess.run([sys.executable, str(APP_DIR / "cloud.py"), "secrets", *args],
+                           capture_output=True, text=True, env=dict(self.env, **env))
+        return p.returncode, p.stdout + p.stderr
+
+    def calls(self):
+        if not self.log.exists():
+            return []
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def remote_token(self):
+        text = (self.config / "remote.env").read_text()
+        self.assertEqual(stat_mode(self.config / "remote.env"), 0o600)
+        return text.strip().removeprefix("MISSION_BUS_TOKEN=")
+
+    def assert_no_leak(self, out, *extra):
+        for value in [*SECRET_VALUES.values(), *extra]:
+            if value not in ("mission-attachments",):
+                self.assertNotIn(value, out)
+
+    def test_every_group_goes_through_a_private_json_file(self):
+        slack_yaml = "channels:\n  general: C0123\n"
+        (self.config / "slack.yaml").write_text(slack_yaml)
+        self.env_file(SECRET_VALUES)
+        code, out = self.run_secrets()
+        self.assertEqual(code, 0, out)
+        calls = self.calls()
+        names = [c["argv"][3] for c in calls]
+        self.assertEqual(names, ["mission-db", "mission-bus-tokens", "mission-r2", "mission-models", "mission-slack"])
+        token = self.remote_token()
+        self.assertEqual(len(token), 64)
+        for c in calls:
+            self.assertEqual(c["argv"][:3], ["secret", "create", "--force"])
+            self.assertEqual(c["argv"][4], "--from-json")
+            self.assertEqual(c["mode"], 0o600)
+            self.assertFalse(Path(c["argv"][5]).exists())
+            self.assert_no_leak(" ".join(c["argv"]), token)
+        keys = {c["argv"][3]: c["keys"] for c in calls}
+        self.assertEqual(keys["mission-db"], {"MISSION_BUS": SECRET_VALUES["MISSION_BUS"]})
+        self.assertEqual(json.loads(keys["mission-bus-tokens"]["MISSION_BUS_TOKENS"]), {"ana": token})
+        self.assertEqual(sorted(keys["mission-r2"]), sorted(k for k in SECRET_VALUES if k.startswith("MISSION_R2_")))
+        self.assertEqual(keys["mission-models"], {"ANTHROPIC_API_KEY": "sk-ant-test-value", "OPENAI_API_KEY": "sk-openai-test-value"})
+        self.assertEqual(keys["mission-slack"]["MISSION_SLACK_CONFIG_YAML"], slack_yaml)
+        self.assert_no_leak(out, token)
+        self.assertNotIn("skipped", out)
+
+        self.log.unlink()
+        code, out = self.run_secrets()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.remote_token(), token)
+        tokens = next(c for c in self.calls() if c["argv"][3] == "mission-bus-tokens")["keys"]
+        self.assertEqual(json.loads(tokens["MISSION_BUS_TOKENS"]), {"ana": token})
+
+    def test_only_a_database_skips_the_optional_groups_with_hints(self):
+        (self.config / "remote.env").write_text("MISSION_BUS=https://old.example\nMISSION_BUS_TOKEN=old-token-value\n")
+        path = self.env_file({"MISSION_BUS": SECRET_VALUES["MISSION_BUS"], "MISSION_BUS_USER": "aviral"}, name="db-only.env")
+        code, out = self.run_secrets(str(path))
+        self.assertEqual(code, 0, out)
+        self.assertEqual([c["argv"][3] for c in self.calls()], ["mission-db", "mission-bus-tokens"])
+        self.assertIn("skipped mission-r2: deploy with MISSION_R2=0", out)
+        self.assertIn("skipped mission-slack: deploy with MISSION_SLACK=0", out)
+        self.assertIn("skipped mission-models", out)
+        tokens = json.loads(self.calls()[1]["keys"]["MISSION_BUS_TOKENS"])
+        self.assertEqual(tokens, {"aviral": "old-token-value"})
+        self.assertIn("MISSION_BUS=https://old.example", (self.config / "remote.env").read_text())
+        self.assert_no_leak(out, "old-token-value")
+
+    def test_given_tokens_leave_remote_env_alone(self):
+        tokens = json.dumps({"ana": "ana-token-value", "ana/captain": "captain-token-value"})
+        self.env_file({"MISSION_BUS": SECRET_VALUES["MISSION_BUS"], "MISSION_BUS_TOKENS": tokens})
+        code, out = self.run_secrets()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.calls()[1]["keys"], {"MISSION_BUS_TOKENS": tokens})
+        self.assertFalse((self.config / "remote.env").exists())
+        self.assert_no_leak(out, "ana-token-value", "captain-token-value")
+
+    def test_refusals_call_no_modal(self):
+        cases = {
+            "readable by others": (dict(SECRET_VALUES), 0o640),
+            "missing MISSION_R2_SECRET_ACCESS_KEY": ({k: v for k, v in SECRET_VALUES.items() if k != "MISSION_R2_SECRET_ACCESS_KEY"}, 0o600),
+            "unknown key MISSION_R2_BUKET": ({**SECRET_VALUES, "MISSION_R2_BUKET": "x"}, 0o600),
+            "must be the postgres:// URL": ({"MISSION_BUS": "https://bus.example"}, 0o600),
+            "MISSION_BUS_TOKENS is not JSON": ({**SECRET_VALUES, "MISSION_BUS_TOKENS": "{nope"}, 0o600),
+            "slack.yaml is missing": (SECRET_VALUES, 0o600),
+        }
+        for want, (values, mode) in cases.items():
+            with self.subTest(want):
+                path = self.env_file(values, mode)
+                code, out = self.run_secrets(str(path))
+                self.assertEqual(code, 1, out)
+                self.assertIn(want, out)
+                self.assertEqual(self.calls(), [])
+                self.assert_no_leak(out)
+                self.assertFalse((self.config / "remote.env").exists())
+        inside = ROOT / "infra" / "modal" / "mission" / ".cloud-test.env"
+        try:
+            inside.write_text(f"MISSION_BUS={SECRET_VALUES['MISSION_BUS']}\n")
+            inside.chmod(0o600)
+            code, out = self.run_secrets(str(inside))
+        finally:
+            inside.unlink()
+        self.assertEqual(code, 1)
+        self.assertIn("inside the repository", out)
+        code, out = self.run_secrets(str(self.tmp / "absent.env"))
+        self.assertEqual(code, 1)
+        self.assertIn("does not exist", out)
+
+    def test_a_modal_failure_stops_and_is_scrubbed(self):
+        self.env_file({"MISSION_BUS": SECRET_VALUES["MISSION_BUS"]})
+        code, out = self.run_secrets(FAKE_MODAL_FAIL="1")
+        self.assertEqual(code, 1)
+        self.assertIn("modal secret create mission-db failed", out)
+        self.assertIn("***", out)
+        self.assertEqual(len(self.calls()), 1)
+        self.assert_no_leak(out, self.remote_token())
+
+    def test_api_url_honours_an_override(self):
+        p = subprocess.run([sys.executable, str(APP_DIR / "cloud.py"), "api-url"], capture_output=True, text=True,
+                           env=dict(self.env, MISSION_API_URL="https://ws--mission-api.modal.run"))
+        self.assertEqual((p.returncode, p.stdout), (0, "https://ws--mission-api.modal.run\n"))
+
+
+def stat_mode(path):
+    return os.stat(path).st_mode & 0o777
+
+
 class AppDefinition(unittest.TestCase):
     def test_app_imports_and_registers_its_functions(self):
         probe = ("import warnings; warnings.simplefilter('ignore'); import app; "
