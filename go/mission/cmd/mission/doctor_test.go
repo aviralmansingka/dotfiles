@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/adapters/httpbus"
 	"mission.local/prototype/internal/adapters/pgbus"
 	"mission.local/prototype/internal/adapters/sqlitebus"
@@ -125,6 +126,24 @@ func TestDoctorPassesOverHTTPS(t *testing.T) {
 	checks, out := doctorChecks(t, "", 0)
 	wantChecks(t, checks, out, remoteChecks...)
 	if !strings.Contains(out, "principal ana") || !strings.Contains(out, "through the bus server") {
+		t.Fatalf("output:\n%s", out)
+	}
+	wantProbesDeleted(t, s)
+}
+
+func TestDoctorMovesAttachmentsThroughPresignedURLs(t *testing.T) {
+	bucket := blobstore.ScratchBucket(t)
+	s, err := pgbus.Open(context.Background(), pgbus.ScratchURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	doctorEnv(t, remoteBus(t, s, map[string]string{"ana": "ana-token"}))
+	t.Setenv("MISSION_BUS_TOKEN", "ana-token")
+	checks, out := doctorChecks(t, "", 0)
+	wantChecks(t, checks, out, remoteChecks...)
+	host := strings.TrimPrefix(strings.TrimPrefix(bucket.Endpoint, "http://"), "https://")
+	if !strings.Contains(out, "through presigned URLs at "+host) || strings.Contains(out, "X-Amz-Signature") {
 		t.Fatalf("output:\n%s", out)
 	}
 	wantProbesDeleted(t, s)
