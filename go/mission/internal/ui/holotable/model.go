@@ -1640,6 +1640,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case actFocusPrev:
 		m.cycleFocus(-1)
 	case actOpen:
+		if cmd, ok := m.enterPreview(); ok {
+			return cmd
+		}
 		return m.open()
 	case actToggleThread:
 		return m.toggleThread()

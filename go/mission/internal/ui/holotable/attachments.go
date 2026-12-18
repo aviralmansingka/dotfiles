@@ -150,13 +150,17 @@ func (m *Model) fileKey(act action) tea.Cmd {
 		m.flash = "the selected message has no attachments"
 		return nil
 	}
-	if len(msg.Attachments) == 1 {
-		return m.fileAct(act, msg.Attachments[0])
+	return m.pickFile(act, msg.Attachments)
+}
+
+func (m *Model) pickFile(act action, files []bus.Attachment) tea.Cmd {
+	if len(files) == 1 {
+		return m.fileAct(act, files[0])
 	}
-	m.picking = &filePick{act: act, files: msg.Attachments}
+	m.picking = &filePick{act: act, files: files}
 	verb := map[action]string{actOpenFile: "open", actYankFile: "yank", actViewFile: "view"}[act]
 	parts := []string{verb + ":"}
-	for i, f := range msg.Attachments[:min(9, len(msg.Attachments))] {
+	for i, f := range files[:min(9, len(files))] {
 		parts = append(parts, fmt.Sprintf("%d %s", i+1, f.Name))
 	}
 	m.flash = strings.Join(parts, "  ")
@@ -165,6 +169,27 @@ func (m *Model) fileKey(act action) tea.Cmd {
 
 // pickKey takes the key after a gf or ya picker: 1–9 picks, any other key
 // closes it.
+func (m *Model) enterPreview() (tea.Cmd, bool) {
+	switch {
+	case m.focus == PaneThread && m.threadOpen && m.view.kind != entryTasks:
+	case m.focus == PaneMain && m.view.kind == entryChannel && m.mainCur < len(m.items) && m.items[m.mainCur].replies == 0:
+	default:
+		return nil, false
+	}
+	msg, ok := m.selectedMsg()
+	if !ok || !m.thumbShown(msg.ID) {
+		return nil, false
+	}
+	var files []bus.Attachment
+	for _, p := range m.previewsOf(msg) {
+		files = append(files, p.file)
+	}
+	if len(files) == 0 {
+		return nil, false
+	}
+	return m.pickFile(actViewFile, files), true
+}
+
 func (m *Model) pickKey(msg tea.KeyPressMsg) tea.Cmd {
 	p := m.picking
 	m.picking = nil

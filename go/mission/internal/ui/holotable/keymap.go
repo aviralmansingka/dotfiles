@@ -122,7 +122,7 @@ var Keymap = []Binding{
 	bind("Write", actWriteHelp, "/later every R", "repeat TEXT: 2h, day 17:00, weekday 9:00"),
 	bind("Focus", actFocusNext, "tab / ctrl+l", "focus the next pane", "tab", "ctrl+l"),
 	bind("Focus", actFocusPrev, "shift+tab / ctrl+h", "focus the previous pane", "shift+tab", "ctrl+h"),
-	bind("Focus", actOpen, "enter", "open a channel or thread; fold a section", "enter"),
+	bind("Focus", actOpen, "enter", "open a channel, thread or image; fold a section", "enter"),
 	bind("Focus", actToggleThread, "t", "toggle the thread flyout", "t"),
 	bind("Focus", actDrawer, "ctrl+b / \\", "channels: focus them; narrow, the ≡ drawer", "ctrl+b", "\\"),
 	bind("Focus", actWriteHelp, "h l / 1–4", "narrow drawer: Channels, Inbox, Threads, Tasks"),

@@ -43,5 +43,13 @@ wait /480×300 · 3 KB/
 capture previews-viewer
 key q
 wait /Message #general/
+
+# enter on a message with previews views them too.
+key Enter
+wait /view: +1 dawn\.png +2 noon\.png +3 sunset\.png/
+key 3
+wait /480×300 · 3 KB/
+key q
+wait /Message #general/
 key q
 wait-exit

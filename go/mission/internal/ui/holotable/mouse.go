@@ -83,6 +83,7 @@ type hit struct {
 	zone      zone
 	row       int
 	line, col int
+	pinned    bool
 }
 
 // hitAt finds what cell (x, y) of the frame shows, from the same geometry
@@ -166,7 +167,7 @@ func (m *Model) sheetHit(x, y int) hit {
 	top := 1 + len(m.threadPin)
 	switch {
 	case y < top && len(m.thread) > 0:
-		return hit{zone: zoneThread, row: 0}
+		return hit{zone: zoneThread, row: 0, line: y - 1, col: x - m.threadEdge(), pinned: true}
 	case y < top:
 		return hit{zone: zoneThread, row: -1}
 	case y < top+m.listRows():
@@ -347,10 +348,14 @@ func (m *Model) click(h hit) tea.Cmd {
 	case zoneThread:
 		m.focus = PaneThread
 		if h.row >= 0 && h.row < len(m.thread) {
-			if cmd := m.clickReaction(m.threadText, m.thread[h.row], h.line, h.col); cmd != nil {
+			lines, start := m.threadText, m.threadStarts[h.row]
+			if h.pinned {
+				lines, start = m.threadPin, 0
+			}
+			if cmd := m.clickReaction(lines, m.thread[h.row], h.line, h.col); cmd != nil {
 				return tea.Batch(m.moveBy(h.row-m.threadCur), cmd)
 			}
-			if cmd := m.fileHit(m.threadText, m.threadStarts[h.row], h.line, h.col, m.thread[h.row], threadPaneW(m)); cmd != nil {
+			if cmd := m.fileHit(lines, start, h.line, h.col, m.thread[h.row], threadPaneW(m)); cmd != nil {
 				return tea.Batch(m.moveBy(h.row-m.threadCur), cmd)
 			}
 		}
