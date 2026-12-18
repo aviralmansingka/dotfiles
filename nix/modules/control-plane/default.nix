@@ -41,21 +41,8 @@ in
 
       sops.secrets = {
         "openbao-approle.json".mode = "0400";
-        "pi-stt-worker.env".mode = "0400";
-        "pi-telegram.env".mode = "0400";
-        "pi-whatsapp.env".mode = "0400";
-        "pi-mcp-oauth.env".mode = "0400";
-        "pi-opengateway.env".mode = "0400";
-        # "Runbook 5 — OpenBao on the lab".
         "openbao-init.json".mode = "0400";
         "openbao-snapshot-token".mode = "0400";
-      };
-
-      sops.secrets."fleet-provision-postgres.env" = lib.mkIf config.fleet.services.fleetProvision.enable {
-        mode = "0400";
-      };
-      sops.secrets."fleet-provision-temporal.env" = lib.mkIf config.fleet.services.fleetProvision.enable {
-        mode = "0400";
       };
 
     }
