@@ -853,12 +853,22 @@ func (s *Store) Inbox(ctx context.Context, iq bus.InboxQuery) ([]bus.InboxEntry,
 	if err := bus.ValidActor(iq.Actor); err != nil {
 		return nil, err
 	}
-	query := `SELECT message, reason, read_at FROM inbox WHERE actor = ?`
+	query := `SELECT message, reason, read_at, snoozed_until, done_at FROM inbox WHERE actor = ?`
 	args := []any{iq.Actor}
+	switch {
+	case iq.Done:
+		query += ` AND done_at IS NOT NULL`
+	case iq.Snoozed:
+		query += ` AND done_at IS NULL AND snoozed_until > ?`
+		args = append(args, s.stamp())
+	default:
+		query += ` AND done_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= ?)`
+		args = append(args, s.stamp())
+	}
 	if iq.Tags {
 		query += ` AND EXISTS (SELECT 1 FROM follows f JOIN messages m ON m.id = inbox.message
 WHERE f.actor = inbox.actor AND f.thread = COALESCE(m.re, m.id))`
-	} else if !bus.IsAgent(iq.Actor) && iq.Reason != bus.ReasonThread {
+	} else if !bus.IsAgent(iq.Actor) && iq.Reason != bus.ReasonThread && !iq.Snoozed && !iq.Done {
 		query += ` AND reason IN ('decision', 'failure', 'checkpoint')`
 	}
 	if iq.UnreadOnly {
@@ -889,12 +899,13 @@ WHERE f.actor = inbox.actor AND f.thread = COALESCE(m.re, m.id))`
 	for rows.Next() {
 		var e bus.InboxEntry
 		var id int64
-		var readAt sql.NullTime
-		if err := rows.Scan(&id, &e.Reason, &readAt); err != nil {
+		var readAt, snoozed, done sql.NullTime
+		if err := rows.Scan(&id, &e.Reason, &readAt, &snoozed, &done); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		e.Actor, e.Message.ID, e.ReadAt = iq.Actor, id, optionalTime(readAt)
+		e.Actor, e.Message.ID = iq.Actor, id
+		e.ReadAt, e.Snoozed, e.DoneAt = optionalTime(readAt), optionalTime(snoozed), optionalTime(done)
 		entries = append(entries, e)
 		ids = append(ids, id)
 	}
@@ -935,14 +946,16 @@ func (s *Store) Follow(ctx context.Context, actor string, t bus.FollowTarget) er
 			if err := ensureChannel(ctx, tx, t.Channel, false, actor, at); err != nil {
 				return err
 			}
-			_, err := tx.ExecContext(ctx, `INSERT INTO follows(actor, channel, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, actor, t.Channel, at)
+			_, err := tx.ExecContext(ctx, `INSERT INTO follows(actor, channel, created_at, watched) VALUES (?, ?, ?, true)
+ON CONFLICT (channel, actor) WHERE channel IS NOT NULL DO UPDATE SET watched = true`, actor, t.Channel, at)
 			return err
 		}
 		root, err := threadRoot(ctx, tx, t.Thread)
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO follows(actor, thread, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, actor, root, at)
+		_, err = tx.ExecContext(ctx, `INSERT INTO follows(actor, thread, created_at, watched) VALUES (?, ?, ?, true)
+ON CONFLICT (thread, actor) WHERE thread IS NOT NULL DO UPDATE SET watched = true`, actor, root, at)
 		return err
 	})
 }
@@ -987,11 +1000,19 @@ func (s *Store) Unfollow(ctx context.Context, actor string, t bus.FollowTarget) 
 }
 
 func (s *Store) Follows(ctx context.Context, actor string) ([]bus.FollowTarget, error) {
+	return s.follows(ctx, actor, "")
+}
+
+func (s *Store) Watches(ctx context.Context, actor string) ([]bus.FollowTarget, error) {
+	return s.follows(ctx, actor, " AND watched")
+}
+
+func (s *Store) follows(ctx context.Context, actor, where string) ([]bus.FollowTarget, error) {
 	if err := bus.ValidActor(actor); err != nil {
 		return nil, err
 	}
 	rows, err := s.q().QueryContext(ctx, `SELECT COALESCE(channel, ''), COALESCE(thread, 0)
-FROM follows WHERE actor = ? ORDER BY channel IS NULL, channel, thread`, actor)
+FROM follows WHERE actor = ?`+where+` ORDER BY channel IS NULL, channel, thread`, actor)
 	if err != nil {
 		return nil, err
 	}
@@ -1015,18 +1036,38 @@ func (s *Store) MarkUnread(ctx context.Context, actor string, ids []int64) (int,
 	return s.markEntries(ctx, actor, ids, nil, "read_at IS NOT NULL")
 }
 
+func (s *Store) Snooze(ctx context.Context, actor string, ids []int64, until time.Time) (int, error) {
+	if until.IsZero() {
+		return s.updateEntries(ctx, actor, ids, `snoozed_until = NULL`, nil, "snoozed_until IS NOT NULL")
+	}
+	return s.updateEntries(ctx, actor, ids, `snoozed_until = ?::timestamptz, read_at = NULL, done_at = NULL`, []any{until.UTC()}, "true")
+}
+
+func (s *Store) Done(ctx context.Context, actor string, ids []int64, done bool) (int, error) {
+	if !done {
+		return s.updateEntries(ctx, actor, ids, `done_at = NULL`, nil, "done_at IS NOT NULL")
+	}
+	at := s.stamp()
+	return s.updateEntries(ctx, actor, ids, `done_at = ?::timestamptz, read_at = COALESCE(read_at, ?::timestamptz), snoozed_until = NULL`,
+		[]any{at, at}, "done_at IS NULL")
+}
+
 func (s *Store) markEntries(ctx context.Context, actor string, ids []int64, readAt any, condition string) (int, error) {
+	return s.updateEntries(ctx, actor, ids, `read_at = ?::timestamptz`, []any{readAt}, condition)
+}
+
+func (s *Store) updateEntries(ctx context.Context, actor string, ids []int64, set string, values []any, condition string) (int, error) {
 	if err := bus.ValidActor(actor); err != nil || len(ids) == 0 {
 		return 0, err
 	}
-	args := []any{readAt, actor}
+	args := append(values, actor)
 	for _, id := range ids {
 		if id <= 0 {
 			return 0, fmt.Errorf("%w: message id %d", bus.ErrInvalid, id)
 		}
 		args = append(args, id)
 	}
-	return affected(s.q().ExecContext(ctx, `UPDATE inbox SET read_at = ?::timestamptz WHERE actor = ? AND `+condition+` AND message IN `+placeholders(len(ids)), args...))
+	return affected(s.q().ExecContext(ctx, `UPDATE inbox SET `+set+` WHERE actor = ? AND `+condition+` AND message IN `+placeholders(len(ids)), args...))
 }
 
 func (s *Store) MarkReadThrough(ctx context.Context, actor string, through int64) (int, error) {

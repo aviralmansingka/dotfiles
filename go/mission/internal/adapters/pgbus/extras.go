@@ -252,7 +252,7 @@ func (s *Store) HiddenUnfurls(ctx context.Context, ids []int64) (map[int64]bool,
 }
 
 const scheduleColumns = `id, author, channel, COALESCE(re, 0), text, labels, next_at, COALESCE(every_s, 0), until_at,
-	COALESCE(times_left, 0), n, canceled_at, created_at`
+	COALESCE(times_left, 0), n, canceled_at, created_at, weekdays`
 
 func (s *Store) Schedule(ctx context.Context, in bus.ScheduleInput) (bus.Schedule, error) {
 	if err := bus.ValidSchedule(in); err != nil {
@@ -291,9 +291,9 @@ func (s *Store) Schedule(ctx context.Context, in bus.ScheduleInput) (bus.Schedul
 			return err
 		}
 		var id int64
-		if err := tx.QueryRowContext(ctx, `INSERT INTO schedules(author, channel, re, text, labels, next_at, every_s, until_at, times_left, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`, in.Author, channel, nullID(in.Re), in.Text, string(labels), in.At.UTC(),
-			nullID(int64(in.Every/time.Second)), nullTime(in.Until), nullID(int64(in.Times)), at).Scan(&id); err != nil {
+		if err := tx.QueryRowContext(ctx, `INSERT INTO schedules(author, channel, re, text, labels, next_at, every_s, until_at, times_left, created_at, weekdays)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`, in.Author, channel, nullID(in.Re), in.Text, string(labels), in.At.UTC(),
+			nullID(int64(in.Every/time.Second)), nullTime(in.Until), nullID(int64(in.Times)), at, in.Weekdays).Scan(&id); err != nil {
 			return err
 		}
 		out, err = loadSchedule(ctx, tx, id)
@@ -408,7 +408,7 @@ func scanSchedules(rows *sql.Rows, err error) ([]bus.Schedule, error) {
 		var labels string
 		var next, until, canceled sql.NullTime
 		if err := rows.Scan(&sch.ID, &sch.Author, &sch.Channel, &sch.Re, &sch.Text, &labels, &next, &sch.EverySecs,
-			&until, &sch.TimesLeft, &sch.N, &canceled, &sch.CreatedAt); err != nil {
+			&until, &sch.TimesLeft, &sch.N, &canceled, &sch.CreatedAt, &sch.Weekdays); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(labels), &sch.Labels); err != nil {

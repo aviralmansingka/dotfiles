@@ -35,8 +35,19 @@ and the client needs no long-lived connection.
 
 **Database.** pgbus holds no session state: no LISTEN/NOTIFY, no named prepared statements, and only
 transaction-scoped advisory locks. It works behind a PgBouncer-style transaction pooler. Waits poll
-the cursor every 100 ms. The pool is small (`MISSION_PG_POOL`, 4 per container). Search uses a
-generated `tsvector` column with a GIN index, which is core Postgres and needs no extension.
+the cursor every 100 ms. The pool is small (`MISSION_PG_POOL`, 4 per container). Every text column
+is `COLLATE "C"`, so ordering and prefix matches are byte order, as in SQLite, whatever the
+database's locale.
+
+**Search** is a generated `tsvector` column with a GIN index. It uses a `mission_search` text
+search configuration: the `simple` dictionary behind the `unaccent` extension, which PlanetScale
+Postgres supports. Each query word becomes a prefix term (`deplo:*`), the terms are ANDed, and hits
+come newest first. Snippets come from `ts_headline`, with matches in «» and `…` where the text is cut,
+as in SQLite. This differs from the SQLite FTS5 search in a few ways:
+
+- Postgres keeps a URL host or an email address as one token, so `ci` finds
+  `https://ci.example/run/7` but `example` does not. FTS5 splits it at the punctuation.
+- `ts_headline` picks a slightly different 16-word window around the matches.
 
 **Attachments** are stored as Postgres `bytea` in a `blobs` table, keyed by SHA-256, with the bus's
 cap of 25 MB per file and 10 files per message. Containers cache them on local disk. This is the
@@ -81,6 +92,9 @@ Use PlanetScale Postgres, or any provider with a plain `postgres://` URL and a t
 2. Create a role. Copy the **PgBouncer** connection string, not the direct one.
 3. Add `sslmode=verify-full`, or `sslmode=require` if the CA bundle in the image cannot verify the
    host.
+4. Under the database's **Extensions** settings, enable `unaccent` if it is not on already. The
+   schema runs `CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public`, so the role needs to be
+   allowed to create it.
 
 The first `mission` process to connect creates the schema. No migration step runs by hand.
 

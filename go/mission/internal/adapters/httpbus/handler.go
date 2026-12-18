@@ -291,6 +291,27 @@ func methods() map[string]method {
 			}
 			return h.Backend.Follows(ctx, a.Actor)
 		}),
+		"watches": call(false, false, func(ctx context.Context, h *Handler, p string, a followArgs) (any, error) {
+			if err := as(p, a.Actor); err != nil {
+				return nil, err
+			}
+			return h.Backend.Watches(ctx, a.Actor)
+		}),
+		"snooze": call(false, false, func(ctx context.Context, h *Handler, p string, a triageArgs) (any, error) {
+			if err := as(p, a.Actor); err != nil {
+				return nil, err
+			}
+			return h.Backend.Snooze(ctx, a.Actor, a.IDs, a.Until)
+		}),
+		"done": call(false, false, func(ctx context.Context, h *Handler, p string, a triageArgs) (any, error) {
+			if err := as(p, a.Actor); err != nil {
+				return nil, err
+			}
+			return h.Backend.Done(ctx, a.Actor, a.IDs, a.Done)
+		}),
+		"search": call(false, false, func(ctx context.Context, h *Handler, p string, q bus.SearchQuery) (any, error) {
+			return h.Backend.Search(ctx, q)
+		}),
 		"mark_read": call(false, false, func(ctx context.Context, h *Handler, p string, a actorIDs) (any, error) {
 			if err := as(p, a.Actor); err != nil {
 				return nil, err

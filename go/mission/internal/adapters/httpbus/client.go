@@ -206,6 +206,22 @@ func (c *Client) Follows(ctx context.Context, actor string) ([]bus.FollowTarget,
 	return get[[]bus.FollowTarget](c, ctx, "follows", followArgs{Actor: actor})
 }
 
+func (c *Client) Watches(ctx context.Context, actor string) ([]bus.FollowTarget, error) {
+	return get[[]bus.FollowTarget](c, ctx, "watches", followArgs{Actor: actor})
+}
+
+func (c *Client) Snooze(ctx context.Context, actor string, ids []int64, until time.Time) (int, error) {
+	return get[int](c, ctx, "snooze", triageArgs{Actor: actor, IDs: ids, Until: until})
+}
+
+func (c *Client) Done(ctx context.Context, actor string, ids []int64, done bool) (int, error) {
+	return get[int](c, ctx, "done", triageArgs{Actor: actor, IDs: ids, Done: done})
+}
+
+func (c *Client) Search(ctx context.Context, q bus.SearchQuery) ([]bus.SearchHit, error) {
+	return get[[]bus.SearchHit](c, ctx, "search", q)
+}
+
 func (c *Client) MarkRead(ctx context.Context, actor string, ids []int64) (int, error) {
 	return get[int](c, ctx, "mark_read", actorIDs{Actor: actor, IDs: ids})
 }

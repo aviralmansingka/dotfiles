@@ -51,6 +51,13 @@ type actorIDs struct {
 	IDs   []int64 `json:"ids"`
 }
 
+type triageArgs struct {
+	Actor string    `json:"actor"`
+	IDs   []int64   `json:"ids"`
+	Until time.Time `json:"until"`
+	Done  bool      `json:"done"`
+}
+
 type editArgs struct {
 	Actor      string `json:"actor"`
 	ID         int64  `json:"id"`
