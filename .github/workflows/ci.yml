@@ -358,6 +358,16 @@ jobs:
     if: needs.changes.outputs.scripts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres: # pgbus and httpbus run bustest against it (MISSION_TEST_POSTGRES)
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mission_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s
+          --health-timeout 5s --health-retries 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -394,6 +404,7 @@ jobs:
         env:
           JITI_PATH: ${{ runner.temp }}/jiti-root/node_modules/jiti/lib/jiti.cjs
           NODE_PATH: ${{ runner.temp }}/jiti-root/node_modules
+          MISSION_TEST_POSTGRES: postgres://postgres:postgres@localhost:5432/mission_test?sslmode=disable
         run: |
           set +e
           fail=0
