@@ -170,7 +170,13 @@ func ParseWhen(s string, now time.Time) (time.Time, error) {
 	return ParseAt(s, now)
 }
 
+// DueSender is a store whose server sends due schedules on its own clock.
+type DueSender interface{ ServerSendsDue() bool }
+
 func WaitSending(ctx context.Context, s Store, after int64, wait func(context.Context, int64) (int64, error)) (int64, error) {
+	if d, ok := s.(DueSender); ok && d.ServerSendsDue() {
+		return wait(ctx, after)
+	}
 	for {
 		if _, err := s.SendDue(ctx, platform.Now()); err != nil {
 			return 0, err
