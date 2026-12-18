@@ -271,6 +271,7 @@ func methods() map[string]method {
 			u, header, err := b.PresignBlob(a.Method, a.SHA256)
 			return presigned{URL: u, Header: header}, err
 		}),
+		"whoami": call(false, false, func(ctx context.Context, h *Handler, p string, _ struct{}) (any, error) { return p, nil }),
 		"read": call(false, false, func(ctx context.Context, h *Handler, p string, f bus.ReadFilter) (any, error) {
 			return h.Backend.Read(ctx, f)
 		}),
