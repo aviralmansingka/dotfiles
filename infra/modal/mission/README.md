@@ -90,7 +90,15 @@ within a minute. While `api` is up, it also sends due schedules every second.
 
 ## Setup
 
-You need a Modal account (`pip install modal && modal setup`) and a Postgres URL.
+Set up the providers in their consoles (steps 1 and 2), fill one env file, then run three commands:
+
+```sh
+just modal-secrets     # creates or replaces the Modal secrets from ~/.config/mission/cloud.env
+just modal-deploy      # go build for linux/amd64, then modal deploy app.py
+just modal-smoke       # mission doctor against the deployed api
+```
+
+You need a Modal account (`pip install modal && modal setup`).
 
 ### 1. Postgres
 
@@ -128,48 +136,54 @@ engine choice.
 
 The holotable is a terminal client, so the bucket needs no CORS rule.
 
-### 3. Tokens
+### 3. The env file
 
-Create one token per principal. A user token (`aviral`) acts as `aviral` and as every `aviral/*`
-agent. An agent token (`aviral/captain`) acts only as that agent. Give each agent that dispatch runs
-its own token, so a sandbox can only post as itself.
-
-```sh
-tok() { openssl rand -hex 32; }
-cat > /tmp/tokens.json <<EOF
-{"aviral": "$(tok)", "aviral/captain": "$(tok)"}
-EOF
-```
-
-### 4. Modal secrets
-
-Nothing secret goes in the repo or in `app.py`.
+Keep it outside the repo, at `~/.config/mission/cloud.env`, with mode 600. `just modal-secrets`
+refuses a file that others can read. Pass another path as `just modal-secrets PATH`.
 
 ```sh
-modal secret create mission-db MISSION_BUS='postgres://USER:PASS@HOST:6432/DB?sslmode=verify-full'
-modal secret create mission-bus-tokens MISSION_BUS_TOKENS="$(cat /tmp/tokens.json)"
-modal secret create mission-r2 \
-  MISSION_R2_ACCOUNT_ID=<account id> MISSION_R2_BUCKET=mission-attachments \
-  MISSION_R2_ACCESS_KEY_ID=… MISSION_R2_SECRET_ACCESS_KEY=…
-modal secret create mission-models ANTHROPIC_API_KEY=… OPENAI_API_KEY=…   # whatever your harnesses use
-modal secret create mission-slack \
-  MISSION_SLACK_SIGNING_SECRET=… MISSION_SLACK_BOT_TOKEN=xoxb-… \
-  MISSION_SLACK_CONFIG_YAML="$(cat ~/.config/mission/slack.yaml)"
-rm /tmp/tokens.json
+# mission-db (required)
+MISSION_BUS='postgres://USER:PASS@HOST:6432/DB?sslmode=verify-full'
+
+# mission-bus-tokens (optional): a JSON object of principal to token
+# MISSION_BUS_TOKENS='{"aviral": "<token>", "aviral/captain": "<token>"}'
+# MISSION_BUS_USER=aviral          # the user a generated token acts as; default $USER
+
+# mission-r2 (optional)
+MISSION_R2_ACCOUNT_ID=<account id>
+MISSION_R2_BUCKET=mission-attachments
+MISSION_R2_ACCESS_KEY_ID=<access key id>
+MISSION_R2_SECRET_ACCESS_KEY=<secret access key>
+
+# mission-models (optional): every key without the MISSION_ prefix
+ANTHROPIC_API_KEY=<key>
+OPENAI_API_KEY=<key>
+
+# mission-slack (optional)
+MISSION_SLACK_SIGNING_SECRET=<signing secret>
+MISSION_SLACK_BOT_TOKEN=xoxb-<token>
+# MISSION_SLACK_CONFIG=~/.config/mission/slack.yaml   # the default
 ```
 
-If you don't want Slack, skip `mission-slack` and deploy with `MISSION_SLACK=0`. Without R2, skip
-`mission-r2` and deploy with `MISSION_R2=0`. Add `--force` to
-`modal secret create` to replace an existing secret.
+A user token (`aviral`) acts as `aviral` and as every `aviral/*` agent. An agent token
+(`aviral/captain`) acts only as that agent. Give each agent that dispatch runs its own token, so a
+sandbox can only post as itself.
 
-### 5. Deploy
+### 4. Secrets, deploy and check
 
-```sh
-just modal-deploy        # go build for linux/amd64, then modal deploy app.py
-```
+`just modal-secrets` creates or replaces each secret whose keys are present. It passes the values
+to `modal secret create --force --from-json` through a private temporary file, so they never reach
+the command line or the output. A group with only some of its keys is refused. It skips a group
+with no keys and tells you how to deploy without it: `MISSION_R2=0` keeps attachments in Postgres,
+and `MISSION_SLACK=0` turns Slack off.
 
-The first deploy also builds the harness image, and `harness_versions` proves it at deploy time. The
-deploy prints the `api` URL, for example `https://WORKSPACE--mission-api.modal.run`.
+Without `MISSION_BUS_TOKENS`, it generates a user token, or reuses the one already in
+`~/.config/mission/remote.env`, and writes it there as `MISSION_BUS_TOKEN` with mode 600. With
+`MISSION_BUS_TOKENS`, put your own token in that file yourself.
+
+`just modal-deploy` builds the binary and deploys. The first deploy also builds the harness image,
+and `harness_versions` proves it at deploy time. The deploy prints the `api` URL, for example
+`https://WORKSPACE--mission-api.modal.run`.
 
 You can tune deploys with environment variables:
 
@@ -185,12 +199,17 @@ You can tune deploys with environment variables:
 
 The harness timeout, retries and concurrency are in `dispatch.yaml`.
 
-### 6. Your machine
+`just modal-smoke` looks up the `api` URL (or takes `MISSION_API_URL`) and runs `mission doctor`
+against it as `$USER`, with the token from `remote.env`. Each check prints one line, ok or FAIL:
+the server answers, the token is accepted, who you act as, a post read back, a long-poll woken by a
+post, and an attachment round trip through the presigned R2 URLs. `just modal-smoke --agent captain`
+also mentions `aviral/captain` and waits up to two minutes (`--wait`) for its reply, which proves
+dispatch and a Sandbox turn. The probes go to the private channel `mission-doctor` and are deleted
+afterwards.
+
+Then point the holotable at the bus:
 
 ```sh
-mkdir -p ~/.config/mission
-echo 'MISSION_BUS_TOKEN=<your user token>' > ~/.config/mission/remote.env
-chmod 600 ~/.config/mission/remote.env
 export MISSION_BUS=https://WORKSPACE--mission-api.modal.run   # in your shell profile
 mission holotable
 ```
@@ -200,7 +219,7 @@ attachments and presence. `mission dispatch` refuses a remote bus, because dispa
 To try the HTTP path locally, run `MISSION_BUS_TOKENS='{"you":"t"}' mission serve` against a file
 bus, then point `MISSION_BUS=http://127.0.0.1:8787` at it.
 
-### 7. Slack
+### 5. Slack
 
 In the Slack app settings, open `go/mission/slack-app.yaml`:
 
@@ -249,6 +268,8 @@ the bucket.
 - the sandbox script running under bash with a fake harness
 - the state round trip and the brief-file transfer
 - token choice and wake routing
+- `cloud.py secrets` with a fake `modal` on `PATH`: what each secret gets, the mode-600 checks, and
+  that no value reaches argv or the output
 - a dry `import app` with the real `modal` client, through `uv run --with modal` when `modal` is not
   installed
 
