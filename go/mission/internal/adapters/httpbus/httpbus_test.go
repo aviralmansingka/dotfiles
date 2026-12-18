@@ -35,7 +35,6 @@ func client(t *testing.T, base, token string) *Client {
 	return &Client{Base: base, Token: token, HTTP: &http.Client{}, Cache: blobstore.Dir(t.TempDir())}
 }
 
-
 func sqlite(t *testing.T, path string) *sqlitebus.Store {
 	t.Helper()
 	s, err := sqlitebus.Open(context.Background(), path)

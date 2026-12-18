@@ -12,7 +12,6 @@ import (
 	"syscall"
 
 	"mission.local/prototype/internal/adapters/slack"
-	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
@@ -28,6 +27,9 @@ const slackHelp = `Slack sync over Socket Mode (the same bus store):
       Posts, replies, edits, deletes, reactions and files sync both ways;
       an agent at work shows "is thinking…" (assistant:write) or a 👀 in Slack.
       MISSION_SLACK_DEBUG=1 logs what it skips.
+  mission slack sync
+      One outbound pass (bus to Slack) with only MISSION_SLACK_BOT_TOKEN, for
+      the cloud, where mission serve takes Slack's Events API at /slack/events.
 `
 
 func cmdSlack(a platform.Args, parseErr error) int {
@@ -37,12 +39,16 @@ func cmdSlack(a platform.Args, parseErr error) int {
 	if a.Has("help") {
 		return emit(map[string]string{"usage": slackHelp}, nil)
 	}
-	if a.At(1) != "run" || len(a.Pos) != 2 {
-		return emit(nil, mission.Problem("usage", "use mission slack run"))
+	if (a.At(1) != "run" && a.At(1) != "sync") || len(a.Pos) != 2 {
+		return emit(nil, mission.Problem("usage", "use mission slack run, or mission slack sync for one outbound pass"))
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err := runSlack(ctx, a)
+	run := runSlack
+	if a.At(1) == "sync" {
+		run = syncSlackOnce
+	}
+	err := run(ctx, a)
 	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
 		return 0
 	}
@@ -54,39 +60,18 @@ func runSlack(ctx context.Context, a platform.Args) error {
 	if appToken == "" || botToken == "" {
 		return mission.Problem("usage", "set MISSION_SLACK_APP_TOKEN (xapp-...) and MISSION_SLACK_BOT_TOKEN (xoxb-...) in the environment; slack.yaml never holds tokens")
 	}
-	path, err := slack.ConfigPath()
-	if err != nil {
-		return err
-	}
-	cfg, err := slack.LoadConfig(path)
-	if err != nil {
-		return busCLIError(err)
-	}
 	client, err := slack.Dial(appToken, botToken)
 	if err != nil {
 		return mission.Problem("usage", "%s", err)
 	}
-	botUser, scopes, err := client.BotUser(ctx)
-	if err != nil {
-		return err
-	}
-	store, err := sqlitebus.OpenDefault(ctx)
+	store, err := openBus(ctx)
 	if err != nil {
 		return busCLIError(err)
 	}
 	defer store.Close()
-	report := func(err error) { fmt.Fprintln(os.Stderr, "mission slack:", err) }
-	bridge := &slack.Bridge{Store: decisionBus{Store: store, Args: a}, API: client, Config: cfg, BotUser: botUser, Username: slackUsername,
-		Blob: func(ctx context.Context, at bus.Attachment) ([]byte, error) {
-			_, path, err := store.Attachment(ctx, strconv.FormatInt(at.ID, 10))
-			if err != nil {
-				return nil, err
-			}
-			return os.ReadFile(path)
-		},
-		Report: report, Assistant: slices.Contains(scopes, "assistant:write")}
-	if os.Getenv("MISSION_SLACK_DEBUG") != "" {
-		bridge.Debug = func(format string, args ...any) { fmt.Fprintf(os.Stderr, "mission slack: "+format+"\n", args...) }
+	bridge, err := newSlackBridge(ctx, store, a, client)
+	if err != nil {
+		return err
 	}
 	cursor, err := bridge.Cursor(ctx)
 	if err != nil {
@@ -99,15 +84,84 @@ func runSlack(ctx context.Context, a platform.Args) error {
 	go func() {
 		done <- client.Listen(ctx, func(m slack.Message) {
 			if err := bridge.Inbound(ctx, m); err != nil {
-				report(err)
+				reportSlack(err)
 			}
 		}, func(r slack.Reaction) {
 			if err := bridge.InboundReaction(ctx, r); err != nil {
-				report(err)
+				reportSlack(err)
 			}
 		})
 	}()
 	return <-done
+}
+
+// syncSlackOnce mirrors bus changes since the Slack cursor in one pass: the
+// cloud runs it after writes and on a schedule instead of a Socket Mode loop.
+func syncSlackOnce(ctx context.Context, a platform.Args) error {
+	client, err := slackWebClient()
+	if err != nil {
+		return err
+	}
+	store, err := openBus(ctx)
+	if err != nil {
+		return busCLIError(err)
+	}
+	defer store.Close()
+	bridge, err := newSlackBridge(ctx, store, a, client)
+	if err != nil {
+		return err
+	}
+	cursor, err := bridge.Cursor(ctx)
+	if err != nil {
+		return err
+	}
+	rev, err := store.Rev(ctx)
+	if err != nil {
+		return err
+	}
+	return bridge.Outbound(ctx, cursor, rev)
+}
+
+func slackWebClient() (*slack.Client, error) {
+	botToken := os.Getenv("MISSION_SLACK_BOT_TOKEN")
+	if botToken == "" {
+		return nil, mission.Problem("usage", "set MISSION_SLACK_BOT_TOKEN (xoxb-...) in the environment")
+	}
+	client, err := slack.NewClient(botToken)
+	if err != nil {
+		return nil, mission.Problem("usage", "%s", err)
+	}
+	return client, nil
+}
+
+func reportSlack(err error) { fmt.Fprintln(os.Stderr, "mission slack:", err) }
+
+func newSlackBridge(ctx context.Context, store missionBus, a platform.Args, client *slack.Client) (*slack.Bridge, error) {
+	path, err := slack.ConfigPath()
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := slack.LoadConfig(path)
+	if err != nil {
+		return nil, busCLIError(err)
+	}
+	botUser, scopes, err := client.BotUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	bridge := &slack.Bridge{Store: decisionBus{Store: store, Args: a}, API: client, Config: cfg, BotUser: botUser, Username: slackUsername,
+		Blob: func(ctx context.Context, at bus.Attachment) ([]byte, error) {
+			_, path, err := store.Attachment(ctx, strconv.FormatInt(at.ID, 10))
+			if err != nil {
+				return nil, err
+			}
+			return os.ReadFile(path)
+		},
+		Report: reportSlack, Assistant: slices.Contains(scopes, "assistant:write")}
+	if os.Getenv("MISSION_SLACK_DEBUG") != "" {
+		bridge.Debug = func(format string, args ...any) { fmt.Fprintf(os.Stderr, "mission slack: "+format+"\n", args...) }
+	}
+	return bridge, nil
 }
 
 func slackUsername(actor string) string {

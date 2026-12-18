@@ -89,6 +89,8 @@ func (s *Store) SaveBlob(ctx context.Context, data []byte) (string, error) {
 
 func (s *Store) BlobPath(sha string) string { return s.blobs.File(sha) }
 
-func (s *Store) Put(ctx context.Context, sha string, data []byte) error { return s.blobs.Put(ctx, sha, data) }
+func (s *Store) Put(ctx context.Context, sha string, data []byte) error {
+	return s.blobs.Put(ctx, sha, data)
+}
 
 func (s *Store) Path(ctx context.Context, sha string) (string, error) { return s.blobs.Path(ctx, sha) }

@@ -12,7 +12,6 @@ import (
 	"mission.local/prototype/internal/adapters/githubsync"
 	"mission.local/prototype/internal/adapters/linearsync"
 	"mission.local/prototype/internal/adapters/slack"
-	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/platform"
 )
@@ -74,7 +73,7 @@ func runGitHub(ctx context.Context, once bool) error {
 	if err != nil {
 		return busCLIError(err)
 	}
-	store, err := sqlitebus.OpenDefault(ctx)
+	store, err := openBus(ctx)
 	if err != nil {
 		return busCLIError(err)
 	}
@@ -104,7 +103,7 @@ func runLinear(ctx context.Context, once bool) error {
 	if err != nil {
 		return busCLIError(err)
 	}
-	store, err := sqlitebus.OpenDefault(ctx)
+	store, err := openBus(ctx)
 	if err != nil {
 		return busCLIError(err)
 	}

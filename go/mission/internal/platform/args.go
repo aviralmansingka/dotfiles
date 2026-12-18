@@ -150,7 +150,9 @@ func BusOption(verb, key string) (value, isSwitch bool) {
 	case "presence":
 		return key == "ttl", key == "off"
 	case "dispatch":
-		return key == "config", key == "once"
+		return key == "config", key == "once" || key == "drain"
+	case "serve":
+		return key == "listen", false
 	case "inbox", "tags":
 		switch key {
 		case "reason", "wait", "after", "limit", "through", "until", "for":

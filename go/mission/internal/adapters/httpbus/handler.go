@@ -389,7 +389,9 @@ func methods() map[string]method {
 		"slack_link_by_message": call(false, false, func(ctx context.Context, h *Handler, p string, a slackArgs) (any, error) {
 			return h.Backend.SlackLinkByMessage(ctx, a.ID)
 		}),
-		"slack_cursor": call(false, false, func(ctx context.Context, h *Handler, p string, _ struct{}) (any, error) { return h.Backend.SlackCursor(ctx) }),
+		"slack_cursor": call(false, false, func(ctx context.Context, h *Handler, p string, _ struct{}) (any, error) {
+			return h.Backend.SlackCursor(ctx)
+		}),
 		"set_slack_cursor": call(true, false, func(ctx context.Context, h *Handler, p string, a slackArgs) (any, error) {
 			return nil, h.Backend.SetSlackCursor(ctx, a.Seq)
 		}),
