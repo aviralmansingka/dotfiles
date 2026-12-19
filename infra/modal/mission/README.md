@@ -90,15 +90,9 @@ within a minute. While `api` is up, it also sends due schedules every second.
 
 ## Setup
 
-Set up the providers in their consoles (steps 1 and 2), fill one env file, then run three commands:
-
-```sh
-just modal-secrets     # creates or replaces the Modal secrets from ~/.config/mission/cloud.env
-just modal-deploy      # go build for linux/amd64, then modal deploy app.py
-just modal-smoke       # mission doctor against the deployed api
-```
-
-You need a Modal account (`pip install modal && modal setup`).
+The order of the whole deploy is in [docs/mission-deploy.md](../../../docs/mission-deploy.md).
+This section holds the provider details. You need a Modal account
+(`pip install modal && modal setup`).
 
 ### 1. Postgres
 
@@ -200,22 +194,12 @@ You can tune deploys with environment variables:
 The harness timeout, retries and concurrency are in `dispatch.yaml`.
 
 `just modal-smoke` looks up the `api` URL (or takes `MISSION_API_URL`) and runs `mission doctor`
-against it as `$USER`, with the token from `remote.env`. Each check prints one line, ok or FAIL:
-the server answers, the token is accepted, who you act as, a post read back, a long-poll woken by a
-post, and an attachment round trip through the presigned R2 URLs. `just modal-smoke --agent captain`
-also mentions `aviral/captain` and waits up to two minutes (`--wait`) for its reply, which proves
-dispatch and a Sandbox turn. The probes go to the private channel `mission-doctor` and are deleted
-afterwards.
+against it as `$USER`, with the token from `remote.env`; `mission help` lists its checks.
+`just modal-smoke --agent captain` also waits for `aviral/captain` to reply, which proves dispatch
+and a Sandbox turn.
 
-Then point the holotable at the bus:
-
-```sh
-export MISSION_BUS=https://WORKSPACE--mission-api.modal.run   # in your shell profile
-mission holotable
-```
-
-Everything else works the same against the remote bus: `mission post`, `read`, `tags --wait`,
-attachments and presence. `mission dispatch` refuses a remote bus, because dispatch runs on Modal.
+With `MISSION_BUS` set to the `api` URL, everything else works the same against the remote bus:
+`mission post`, `read`, `tags --wait`, attachments and presence. `mission dispatch` refuses a remote bus, because dispatch runs on Modal.
 To try the HTTP path locally, run `MISSION_BUS_TOKENS='{"you":"t"}' mission serve` against a file
 bus, then point `MISSION_BUS=http://127.0.0.1:8787` at it.
 

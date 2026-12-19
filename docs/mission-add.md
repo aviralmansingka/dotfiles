@@ -1,0 +1,65 @@
+# Add a mission
+
+Write a brief, define the mission from it, start its crew, and watch it run.
+
+1. Register the checkout once per host, unless `mission repo list` shows it.
+
+   ```sh
+   mission repo add REPO --checkout ~/REPO
+   ```
+
+2. Write the brief, for example `brief.md`. Give each step instructions, acceptance
+   and checks. `mission checks` lists the presets. Run every `cmd:` check in the
+   checkout first. A checkpoint stops after its step until you accept it.
+
+   ```yaml
+   ---
+   title: Add a greeting
+   kind: implementation
+   goal: hello.txt says hello and a check proves it.
+   labels: {captain_model: sonnet}
+   steps:
+     - id: S01
+       title: Write hello.txt
+       instructions: Create hello.txt containing the word hello.
+       acceptance: hello.txt exists and contains hello.
+       checks: ["cmd:grep -q hello hello.txt"]
+       labels: {harness: claude, model: sonnet}
+   checkpoints:
+     - {id: C01, after: S01, kind: human, question: "Ship the greeting?"}
+   ---
+   Context for the captain: keep it to one file.
+   ```
+
+3. Define the mission and read it back.
+
+   ```sh
+   mission define REPO/SLUG --file brief.md
+   mission steps REPO/SLUG
+   ```
+
+4. Start it. Inside Rex the captain opens as a tab in the repository's session.
+   Outside Rex it runs headless and logs to
+   `$MISSION_VAULT/6_missions/REPO/SLUG/artifacts/sortie-1/captain.log`.
+
+   ```sh
+   mission start REPO/SLUG
+   ```
+
+5. Watch it. `mission holotable` shows the same channel, `m/REPO/SLUG`, as a TUI.
+
+   ```sh
+   mission list
+   mission steps REPO/SLUG
+   mission tail m/REPO/SLUG --last 20
+   mission inbox
+   ```
+
+6. Check it worked: `mission list` prints `REPO/SLUG running · sortie 1/3 · captain
+   captain-SLUG` and the channel shows `started`. Failures, questions and checkpoints
+   reach your inbox; for `needs C01` and other changes see [mission-adjust.md](mission-adjust.md).
+
+If it fails: `repo_not_registered` means step 1 was skipped. `invalid_mission`
+names the missing brief field. `forbidden` means `MISSION_ACTOR` or `--as` is set
+to a crew profile; only the general (no profile) starts a mission. A captain that
+dies outside Rex leaves its reason in `captain.log`.

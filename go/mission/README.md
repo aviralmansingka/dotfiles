@@ -3,6 +3,10 @@
 A vault-backed mission ledger. JSON is the agent interface; `mission list`
 prints one readable line per mission. Requires Go 1.26+ on macOS or Linux.
 
+Runbooks: [add a mission](../../docs/mission-add.md),
+[adjust a running mission](../../docs/mission-adjust.md), and
+[deploy the infrastructure](../../docs/mission-deploy.md). This file is the reference.
+
 From the dotfiles checkout:
 
 ```sh
@@ -356,67 +360,47 @@ users: {U0456: aviral}                          # Slack user id: bus actor
   restart it resumes there, so posts, edits, deletes and reactions made while it was
   down all go out; the first run starts at the current head.
 
-```ini
-# ~/.config/systemd/user/mission-slack.service
-[Unit]
-Description=Mission bus to Slack sync
-
-[Service]
-EnvironmentFile=%h/.config/mission/slack.env
-ExecStart=%h/.local/bin/mission slack run
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=default.target
-```
-
-`slack.env` holds the two `MISSION_SLACK_*` lines (mode 600). Enable it with
-`systemctl --user enable --now mission-slack`.
+The [deploy runbook](../../docs/mission-deploy.md) creates the app and runs the sync,
+with the GitHub and Linear pollers, as the `mission-sync` user service.
 
 Live test plan (a real workspace):
 
-1. At api.slack.com/apps create an app from a manifest and paste `slack-app.yaml`
-   (Socket Mode, the bot scopes and the four bot events). Under Basic
-   Information create an app-level token with `connections:write`.
-2. Install the app to the workspace and copy the bot token.
-3. Create `#mission-general` and `#mission-commander`, `/invite` the app to both,
-   and note their channel ids and your user id (profile, Copy member ID).
-4. Write `slack.yaml` mapping them to `general` and `commander` and your id to your
-   bus user (`$USER`). Export both tokens and run `mission slack run`.
-5. In `#mission-general` post `hello`; expect `mission read general --last 1` to
+1. Set up the app as the deploy runbook does, with `#mission-general` and
+   `#mission-commander` mapped to `general` and `commander` and your Slack user id
+   (profile, Copy member ID) to `$USER`. Export both tokens and run `mission slack run`.
+2. In `#mission-general` post `hello`; expect `mission read general --last 1` to
    show it authored by your user. Reply in its Slack thread; expect the reply in the
    same bus thread.
-6. Run `mission --as captain-test post general "ping @$USER"`; expect a Slack post
+3. Run `mission --as captain-test post general "ping @$USER"`; expect a Slack post
    from `CAP $USER/captain-test` that mentions you. Reply in its thread with
    `@captain-test thanks`; expect the reply in that bus thread and the captain's inbox.
-7. With a running mission, tag a clone: ask the commander-escalated decision with
+4. With a running mission, tag a clone: ask the commander-escalated decision with
    `mission ask REPO/SLUG S01 --text "Which branch?" --to general`. Reply in its
    Slack thread; expect a `kind=answer` message, the decision in the ledger, and the
    crew to continue. Restart the service and check that posts made while it was
    down arrive and nothing posts twice.
-8. Edit and then delete your `hello` in Slack; expect `mission read general` to show
+5. Edit and then delete your `hello` in Slack; expect `mission read general` to show
    the edit and then the tombstone. Run `mission --as captain-test edit ID "pong"`
    and `mission --as captain-test delete ID` on its message; expect the Slack post to
    change and then disappear.
-9. React 👀 in Slack; expect `eyes` from you on the bus message. Run
+6. React 👀 in Slack; expect `eyes` from you on the bus message. Run
    `mission --as captain-test react ID tada`; expect a 🎉 from the app in Slack. React
    🚀; expect `rocket` on the bus.
-10. Drop a small file into `#mission-general`; expect `mission read general --last 1`
-    to list it and `mission attachment get` to return its bytes. Post with
-    `--attach` from the bus; expect the file in the Slack thread.
-11. Post `*bold* ~gone~ :tada: <@SOMEONE>` in Slack; expect `**bold** ~~gone~~ 🎉 @…`
-    in Holotable. Tag an agent `mission dispatch` serves; expect "is thinking…" (or
-    👀) in the thread until its reply lands under its own name and icon.
-12. Paste a permalink to a message in a channel the bot is in but that is not mapped;
-    expect a Holotable card with its author and text. Paste one from a channel the bot
-    is not in; expect the "can't read this channel" card.
+7. Drop a small file into `#mission-general`; expect `mission read general --last 1`
+   to list it and `mission attachment get` to return its bytes. Post with
+   `--attach` from the bus; expect the file in the Slack thread.
+8. Post `*bold* ~gone~ :tada: <@SOMEONE>` in Slack; expect `**bold** ~~gone~~ 🎉 @…`
+   in Holotable. Tag an agent `mission dispatch` serves; expect "is thinking…" (or
+   👀) in the thread until its reply lands under its own name and icon.
+9. Paste a permalink to a message in a channel the bot is in but that is not mapped;
+   expect a Holotable card with its author and text. Paste one from a channel the bot
+   is not in; expect the "can't read this channel" card.
 
 `scripts/verify-missions slack --live` automates the bot's half of this in a scratch
 `mission-live-*` channel it creates and archives: post, mention, reply, file, edit,
 reaction, working status, Socket Mode delivery and a permalink card. It needs
 `SLACK_BOT_TOKEN` and `SLACK_APP_TOKEN` (never printed) and is skipped without them.
-Steps 5, 7, 8 and 11 need a human in Slack. `scripts/verify-missions slack` alone runs the same
+Steps 2, 4, 5 and 8 need a human in Slack. `scripts/verify-missions slack` alone runs the same
 bridge and permalink tests against the fake Slack.
 
 ## GitHub sync
