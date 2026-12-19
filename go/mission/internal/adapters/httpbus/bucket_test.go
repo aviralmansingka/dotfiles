@@ -12,16 +12,16 @@ import (
 
 	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/adapters/pgbus"
+	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/bus/bustest"
 )
 
 func bucketBus(t *testing.T) (*pgbus.Store, string) {
 	t.Helper()
-	blobstore.ScratchBucket(t)
-	t.Setenv("MISSION_BLOB_CACHE", t.TempDir())
+	bucket := blobstore.ScratchBucket(t)
 	dsn := pgbus.ScratchURL(t)
-	s, err := pgbus.Open(context.Background(), dsn)
+	s, err := pgbus.Open(context.Background(), dsn, blobstore.Dir(t.TempDir()), bucket)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,14 +58,14 @@ func TestAttachmentBytesGoStraightToTheBucket(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := posted.Message.Attachments[0]
-	if a.Size != int64(len(data)) || a.ContentType == "" || a.SHA256 != blobstore.Sum(data) {
+	if a.Size != int64(len(data)) || a.ContentType == "" || a.SHA256 != blob.Sum(data) {
 		t.Fatalf("attachment = %+v", a)
 	}
 	_, path, err := reader.Attachment(ctx, a.SHA256)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := os.ReadFile(path); string(got) != string(data) || filepath.Dir(path) != string(reader.Cache) {
+	if got, _ := os.ReadFile(path); string(got) != string(data) || filepath.Dir(path) != string(reader.Cache.(blobstore.Dir)) {
 		t.Fatalf("%s holds %q", path, got)
 	}
 	if len(through) != 0 {
@@ -84,7 +84,7 @@ func TestAttachmentBytesGoStraightToTheBucket(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing := postArgs{In: bus.PostInput{Channel: "c", Author: "ana", Text: "ghost"},
-		Files: []fileRef{{Name: "ghost.txt", SHA256: blobstore.Sum([]byte("never uploaded"))}}}
+		Files: []fileRef{{Name: "ghost.txt", SHA256: blob.Sum([]byte("never uploaded"))}}}
 	if err := poster.call(ctx, "post", missing, nil); err == nil || !strings.Contains(err.Error(), "upload ghost.txt") {
 		t.Fatalf("a post of a blob that is not in the bucket: %v", err)
 	}

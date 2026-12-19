@@ -21,6 +21,7 @@ import (
 	"mission.local/prototype/internal/adapters/pgbus"
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -197,7 +198,7 @@ func doctorWhere(loc string) string {
 }
 
 func (d *doctorRun) remote(ctx context.Context, loc, where string) bool {
-	c, err := httpbus.Dial(loc)
+	c, err := httpbus.Dial(loc, nil)
 	if err != nil {
 		d.report("bus", err, "")
 		return false
@@ -296,7 +297,7 @@ func (d *doctorRun) longPoll(ctx context.Context) {
 func (d *doctorRun) attachment(ctx context.Context) {
 	data := make([]byte, 4096)
 	rand.Read(data)
-	sha := blobstore.Sum(data)
+	sha := blob.Sum(data)
 	m, err := d.post(ctx, bus.PostInput{Text: "mission doctor attachment " + d.nonce,
 		Attachments: []bus.AttachmentInput{{Name: "doctor-" + d.nonce + ".bin", ContentType: "application/octet-stream", Data: data}}})
 	if err == nil && (len(m.Attachments) != 1 || m.Attachments[0].SHA256 != sha) {
@@ -312,8 +313,8 @@ func (d *doctorRun) attachment(ctx context.Context) {
 		return
 	}
 	got, err := os.ReadFile(path)
-	if err == nil && (a.SHA256 != sha || blobstore.Sum(got) != sha || !bytes.Equal(got, data)) {
-		err = fmt.Errorf("downloaded %d bytes hashing to %s, want %s", len(got), blobstore.Sum(got), sha)
+	if err == nil && (a.SHA256 != sha || blob.Sum(got) != sha || !bytes.Equal(got, data)) {
+		err = fmt.Errorf("downloaded %d bytes hashing to %s, want %s", len(got), blob.Sum(got), sha)
 	}
 	if err != nil {
 		d.report("attachment", err, "")
@@ -407,7 +408,8 @@ func (d *doctorRun) cleanup() {
 		}
 	}
 	if c, ok := d.store.(*httpbus.Client); ok {
-		os.RemoveAll(string(c.Cache))
+		dir, _ := c.Cache.(blobstore.Dir)
+		os.RemoveAll(string(dir))
 	}
 	if len(d.posted) == 0 {
 		return

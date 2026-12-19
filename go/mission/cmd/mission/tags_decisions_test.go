@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
@@ -52,7 +51,7 @@ func TestTagGeneral(t *testing.T) {
 	t.Setenv("MISSION_ACTOR", "")
 	busOK(t, "aviral", "channels", "create", "tags-test")
 	ctx := context.Background()
-	store, err := sqlitebus.OpenDefault(ctx)
+	store, err := openSQLite(ctx, os.Getenv("MISSION_BUS"))
 	must(t, err)
 	t.Cleanup(func() { store.Close() })
 	post := func(author, text string, root int64) bus.Message {

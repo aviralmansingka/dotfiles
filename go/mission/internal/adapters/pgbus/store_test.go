@@ -6,17 +6,17 @@ import (
 	"testing"
 
 	"mission.local/prototype/internal/adapters/blobstore"
+	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/bus/bustest"
 )
 
 func open(t *testing.T, dsn string) *Store {
 	t.Helper()
-	s, err := Open(context.Background(), dsn)
+	s, err := Open(context.Background(), dsn, blobstore.Dir(t.TempDir()), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.cache = blobstore.Dir(t.TempDir())
 	t.Cleanup(func() { s.Close() })
 	return s
 }
@@ -57,7 +57,7 @@ func TestAttachmentBytesRoundTripThroughTheDatabase(t *testing.T) {
 	if err != nil || string(got) != string(data) || a.Name != "boot.log" {
 		t.Fatalf("attachment %+v at %s = %q, %v", a, path, got, err)
 	}
-	if err := s.Put(ctx, blobstore.Sum(data), []byte("tampered")); err == nil {
+	if err := s.Put(ctx, blob.Sum(data), []byte("tampered")); err == nil {
 		t.Fatal("a blob whose bytes do not match its hash was stored")
 	}
 }

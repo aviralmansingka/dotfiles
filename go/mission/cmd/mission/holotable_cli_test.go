@@ -13,7 +13,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/ui/holotable"
 )
 
@@ -81,7 +80,7 @@ func TestHolotableCommandWiring(t *testing.T) {
 // cmdHolotable does and checks the sidebar's header shows it, badge and
 // profile: MISSION_ACTOR, then --as overriding it.
 func TestHolotableSidebarShowsTheBusIdentity(t *testing.T) {
-	s, err := sqlitebus.Open(context.Background(), filepath.Join(t.TempDir(), "bus.db"))
+	s, err := openSQLite(context.Background(), filepath.Join(t.TempDir(), "bus.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
@@ -307,7 +306,7 @@ func TestEvidencePostRecoversGeneratedKey(t *testing.T) {
 	t.Setenv("MISSION_BUS", filepath.Join(filepath.Dir(f.bin), "bus.db"))
 	t.Setenv("MISSION_RUN", claim.Attempt.ID)
 	ctx := context.Background()
-	store, err := sqlitebus.OpenDefault(ctx)
+	store, err := openSQLite(ctx, os.Getenv("MISSION_BUS"))
 	must(t, err)
 	t.Cleanup(func() { must(t, store.Close()) })
 	failing := &failFirstMissionPost{Store: store}
@@ -357,7 +356,7 @@ func TestEvidencePostMentionReplay(t *testing.T) {
 	claim := f.claim("S01")
 	f.setenv("MISSION_RUN", claim.Attempt.ID)
 	ctx := context.Background()
-	store, err := sqlitebus.Open(ctx, filepath.Join(filepath.Dir(f.bin), "bus.db"))
+	store, err := openSQLite(ctx, filepath.Join(filepath.Dir(f.bin), "bus.db"))
 	must(t, err)
 	t.Cleanup(func() { must(t, store.Close()) })
 	_, err = store.Post(ctx, bus.PostInput{Channel: "chat/judges", Author: "judge", Text: "Bare judge"})

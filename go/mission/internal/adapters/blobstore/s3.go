@@ -16,13 +16,11 @@ import (
 	"strings"
 	"time"
 
+	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
 )
 
-const (
-	PresignTTL      = 15 * time.Minute
-	unsignedPayload = "UNSIGNED-PAYLOAD"
-)
+const unsignedPayload = "UNSIGNED-PAYLOAD"
 
 // S3 keeps each blob at BUCKET/<sha256> in an S3-compatible store (R2).
 type S3 struct {
@@ -60,7 +58,7 @@ func R2FromEnv() (*S3, error) {
 // Presign is a URL for one GET, HEAD or PUT of a blob. A PUT also needs the
 // returned headers: the store refuses bytes that do not hash to sha.
 func (s *S3) Presign(method, sha string, ttl time.Duration) (string, http.Header, error) {
-	if !ValidSHA(sha) {
+	if !blob.ValidSHA(sha) {
 		return "", nil, fmt.Errorf("%w: blob %q is not a SHA-256", bus.ErrInvalid, sha)
 	}
 	header := http.Header{}
@@ -128,7 +126,7 @@ func hexSum(data []byte) string {
 }
 
 func (s *S3) do(ctx context.Context, method, sha string, body []byte) (*http.Response, error) {
-	u, header, err := s.Presign(method, sha, PresignTTL)
+	u, header, err := s.Presign(method, sha, blob.PresignTTL)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +158,7 @@ func (s *S3) do(ctx context.Context, method, sha string, body []byte) (*http.Res
 }
 
 func (s *S3) Put(ctx context.Context, sha string, data []byte) error {
-	if err := check(sha, data); err != nil {
+	if err := blob.Check(sha, data); err != nil {
 		return err
 	}
 	resp, err := s.do(ctx, http.MethodPut, sha, data)
@@ -190,5 +188,5 @@ func (s *S3) Get(ctx context.Context, sha string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return data, check(sha, data)
+	return data, blob.Check(sha, data)
 }

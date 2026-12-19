@@ -9,13 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/bus/bustest"
 )
 
 func open(t *testing.T, path string) *Store {
 	t.Helper()
-	s, err := Open(context.Background(), path)
+	s, err := Open(context.Background(), path, blobstore.Dir(path+".files"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +68,7 @@ func TestMigrationsAreForwardOnlyAndIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
-	if _, err := Open(ctx, path); !errors.Is(err, bus.ErrSchemaTooNew) {
+	if _, err := Open(ctx, path, blobstore.Dir(path+".files")); !errors.Is(err, bus.ErrSchemaTooNew) {
 		t.Fatalf("newer schema: %v", err)
 	}
 }
@@ -146,11 +147,7 @@ func TestPostIsAtomic(t *testing.T) {
 
 func TestHeartbeatKeepsTheLatestBeatPerRun(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(ctx, filepath.Join(t.TempDir(), "bus.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
 	if _, ok, err := s.LastBeat(ctx, "attempt-a"); ok || err != nil {
 		t.Fatalf("no beat yet: %v %v", ok, err)
 	}
