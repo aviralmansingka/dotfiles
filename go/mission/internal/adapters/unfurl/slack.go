@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"mission.local/prototype/internal/adapters/slack"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/bus/mrkdwn"
 )
 
 const SlackTokenEnv = "MISSION_SLACK_BOT_TOKEN"
@@ -116,7 +116,7 @@ func (r *Resolver) slackMessage(ctx context.Context, channel, ts, thread string)
 	return nil, slackError("message_not_found")
 }
 
-func (r *Resolver) slackNames(ctx context.Context) slack.Names {
+func (r *Resolver) slackNames(ctx context.Context) mrkdwn.Names {
 	seen := map[string]string{}
 	return func(id string) string {
 		if name, ok := seen[id]; ok {
@@ -156,7 +156,7 @@ func (r *Resolver) slackFetch(ctx context.Context, raw, channel, ts, thread stri
 	if u.Author == "" {
 		u.Author = names(m.User)
 	}
-	text := strings.TrimSpace(slack.ToBus(m.Text, nil, names))
+	text := strings.TrimSpace(mrkdwn.ToBus(m.Text, nil, names))
 	if text == "" {
 		var files []string
 		for _, f := range m.Files {

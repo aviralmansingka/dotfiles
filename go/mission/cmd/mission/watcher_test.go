@@ -358,7 +358,7 @@ func TestWatcherOnlyInCaptain(t *testing.T) {
 		t.Setenv("USER", watchUser)
 		path := filepath.Join(t.TempDir(), "bus.db")
 		t.Setenv("MISSION_BUS", path)
-		st, e := sqlitebus.Open(context.Background(), path)
+		st, e := openSQLite(context.Background(), path)
 		must(t, e)
 		t.Cleanup(func() { st.Close() })
 		_, e = st.Post(context.Background(), bus.PostInput{Channel: "general", Author: watchCommander, Text: "on watch"})

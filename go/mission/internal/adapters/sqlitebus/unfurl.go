@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"mission.local/prototype/internal/adapters/blobstore"
+	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -83,7 +83,7 @@ func (s *Store) HiddenUnfurls(ctx context.Context, ids []int64) (map[int64]bool,
 }
 
 func (s *Store) SaveBlob(ctx context.Context, data []byte) (string, error) {
-	sha := blobstore.Sum(data)
+	sha := blob.Sum(data)
 	return sha, s.blobs.Put(ctx, sha, data)
 }
 

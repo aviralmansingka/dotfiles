@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -37,8 +38,8 @@ func TestR2PresignsAPutBoundToTheHash(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Now = func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
-	sha := Sum([]byte("hi"))
-	u, header, err := s.Presign(http.MethodPut, sha, PresignTTL)
+	sha := blob.Sum([]byte("hi"))
+	u, header, err := s.Presign(http.MethodPut, sha, blob.PresignTTL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +51,7 @@ func TestR2PresignsAPutBoundToTheHash(t *testing.T) {
 	if header.Get("X-Amz-Content-Sha256") != sha {
 		t.Fatalf("header = %v", header)
 	}
-	if _, _, err := s.Presign(http.MethodGet, "../etc", PresignTTL); !errors.Is(err, bus.ErrInvalid) {
+	if _, _, err := s.Presign(http.MethodGet, "../etc", blob.PresignTTL); !errors.Is(err, bus.ErrInvalid) {
 		t.Fatalf("a non-hash key: %v", err)
 	}
 }
@@ -69,7 +70,7 @@ func TestS3RoundTrip(t *testing.T) {
 	s := ScratchBucket(t)
 	ctx := context.Background()
 	data := []byte("boot ok\n")
-	sha := Sum(data)
+	sha := blob.Sum(data)
 	if _, err := s.Size(ctx, sha); !errors.Is(err, bus.ErrNotFound) {
 		t.Fatalf("missing blob: %v", err)
 	}
@@ -82,7 +83,7 @@ func TestS3RoundTrip(t *testing.T) {
 	if got, err := s.Get(ctx, sha); err != nil || string(got) != string(data) {
 		t.Fatalf("get = %q, %v", got, err)
 	}
-	u, header, err := s.Presign(http.MethodPut, Sum([]byte("other")), PresignTTL)
+	u, header, err := s.Presign(http.MethodPut, blob.Sum([]byte("other")), blob.PresignTTL)
 	if err != nil {
 		t.Fatal(err)
 	}

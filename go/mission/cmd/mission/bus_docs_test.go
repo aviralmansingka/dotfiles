@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -113,7 +112,7 @@ exit "$code"
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
-	s, err := sqlitebus.Open(ctx, busPath)
+	s, err := openSQLite(ctx, busPath)
 	if err != nil {
 		t.Fatal(err)
 	}

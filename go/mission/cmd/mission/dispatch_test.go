@@ -53,7 +53,7 @@ func newDispatchFixture(t *testing.T, agents ...string) *dispatchFixture {
 	}
 	busPath := filepath.Join(t.TempDir(), "bus.db")
 	t.Setenv("MISSION_BUS", busPath)
-	store, err := sqlitebus.Open(context.Background(), busPath)
+	store, err := openSQLite(context.Background(), busPath)
 	must(t, err)
 	t.Cleanup(func() { store.Close() })
 	for _, a := range agents {

@@ -15,13 +15,14 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/ports/bus"
 )
 
 func tempStore(t testing.TB) bus.Store {
 	t.Helper()
-	s, err := sqlitebus.Open(context.Background(), filepath.Join(t.TempDir(), "bus.db"))
+	s, err := sqlitebus.Open(context.Background(), filepath.Join(t.TempDir(), "bus.db"), blobstore.Dir(t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
 	}
