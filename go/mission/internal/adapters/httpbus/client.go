@@ -51,7 +51,7 @@ func Dial(base string, cache blob.Store) (*Client, error) {
 	token := os.Getenv("MISSION_BUS_TOKEN")
 	if token == "" {
 		var err error
-		if token, err = envFileToken(); err != nil {
+		if token, err = RemoteEnv("MISSION_BUS_TOKEN"); err != nil {
 			return nil, err
 		}
 	}
@@ -70,7 +70,7 @@ func RemoteEnvPath() string {
 	return filepath.Join(dir, "mission", "remote.env")
 }
 
-func envFileToken() (string, error) {
+func RemoteEnv(key string) (string, error) {
 	f, err := os.Open(RemoteEnvPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
@@ -82,7 +82,7 @@ func envFileToken() (string, error) {
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := strings.TrimPrefix(strings.TrimSpace(sc.Text()), "export ")
-		if v, ok := strings.CutPrefix(line, "MISSION_BUS_TOKEN="); ok {
+		if v, ok := strings.CutPrefix(line, key+"="); ok {
 			return strings.Trim(v, `"'`), nil
 		}
 	}

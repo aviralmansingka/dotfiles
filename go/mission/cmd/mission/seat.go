@@ -4,6 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"mission.local/prototype/internal/adapters/httpbus"
+	"mission.local/prototype/internal/adapters/pgbus"
 )
 
 func shellQuote(s string) string {
@@ -13,7 +16,7 @@ func shellQuote(s string) string {
 func (s *App) stateEnv() []string {
 	env := []string{"MISSION_VAULT=" + s.Repo.VaultPath()}
 	if bus := os.Getenv("MISSION_BUS"); bus != "" {
-		if abs, e := filepath.Abs(bus); e == nil {
+		if abs, e := filepath.Abs(bus); e == nil && !httpbus.IsURL(bus) && !pgbus.IsURL(bus) {
 			bus = abs
 		}
 		env = append(env, "MISSION_BUS="+bus)

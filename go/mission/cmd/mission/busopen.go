@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -43,8 +44,18 @@ var (
 	_ missionBus  = (*httpbus.Client)(nil)
 )
 
+func busLocation() (string, error) {
+	if loc := os.Getenv("MISSION_BUS"); loc != "" {
+		return loc, nil
+	}
+	if loc, err := httpbus.RemoteEnv("MISSION_BUS"); err != nil || loc != "" {
+		return loc, err
+	}
+	return sqlitebus.DefaultPath()
+}
+
 func openBus(ctx context.Context) (missionBus, error) {
-	loc, err := sqlitebus.DefaultPath()
+	loc, err := busLocation()
 	if err != nil {
 		return nil, err
 	}

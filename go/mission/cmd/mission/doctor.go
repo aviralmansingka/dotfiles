@@ -19,7 +19,6 @@ import (
 	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/adapters/httpbus"
 	"mission.local/prototype/internal/adapters/pgbus"
-	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
@@ -140,7 +139,7 @@ func (d *doctorRun) report(name string, err error, detail string, args ...any) b
 }
 
 func (d *doctorRun) run(ctx context.Context) {
-	loc, err := sqlitebus.DefaultPath()
+	loc, err := busLocation()
 	if err != nil {
 		d.report("bus", err, "")
 		return
