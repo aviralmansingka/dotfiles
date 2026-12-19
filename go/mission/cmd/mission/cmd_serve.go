@@ -15,6 +15,7 @@ import (
 
 	"mission.local/prototype/internal/adapters/httpbus"
 	"mission.local/prototype/internal/adapters/slack"
+	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/app/wake"
 	"mission.local/prototype/internal/domain/mission"
 )
@@ -70,7 +71,7 @@ func runServe(ctx context.Context, a Args) error {
 	}
 	store, err := openDirectBus(ctx, "serve")
 	if err != nil {
-		return busCLIError(err)
+		return missions.BusError(err)
 	}
 	defer store.Close()
 	w := &wake.Waker{}

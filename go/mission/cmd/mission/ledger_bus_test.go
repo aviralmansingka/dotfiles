@@ -26,7 +26,7 @@ const ledgerTrooper = "trooper-" + ledgerSlug + "-1"
 
 const ledgerHarness = `
 func init() {
-	harnesses = append(harnesses, harness{
+	Harnesses = append(Harnesses, Harness{
 		Name: "ledger-stub", Binary: "mission-stub",
 		Interactive: []string{"mission-stub", "{brief_file}"},
 		Headless: []string{"mission-stub", "{brief_file}"},
@@ -84,7 +84,8 @@ func buildLedgerBinary(dir string) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	source, e := os.ReadFile(filepath.Join(cwd, "harness.go"))
+	harnessSource := filepath.Join(cwd, "..", "..", "internal", "app", "missions", "harness.go")
+	source, e := os.ReadFile(harnessSource)
 	if e != nil {
 		return "", e
 	}
@@ -92,7 +93,7 @@ func buildLedgerBinary(dir string) (string, error) {
 	if e := os.WriteFile(overlaySource, append(source, []byte(ledgerHarness)...), 0o600); e != nil {
 		return "", e
 	}
-	overlay, e := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(cwd, "harness.go"): overlaySource}})
+	overlay, e := json.Marshal(map[string]any{"Replace": map[string]string{harnessSource: overlaySource}})
 	if e != nil {
 		return "", e
 	}

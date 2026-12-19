@@ -16,6 +16,7 @@ import (
 	"mission.local/prototype/internal/adapters/pgbus"
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/app/doctor"
+	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -57,7 +58,7 @@ func cmdDoctor(a Args, parseErr error) int {
 	if a.Has("wait") && !a.Has("agent") {
 		return emit(nil, mission.Problem("usage", "--wait goes with --agent NAME"))
 	}
-	actor, err := busActor(busProfile(a))
+	actor, err := missions.Actor(busProfile(a))
 	if err != nil {
 		return emit(nil, err)
 	}

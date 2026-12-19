@@ -5,10 +5,11 @@ import (
 	"strings"
 
 	"mission.local/prototype/internal/adapters/github"
+	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
 )
 
-func cmdRepo(a Args, s *App) (any, error) {
+func cmdRepo(a Args, s *missions.App) (any, error) {
 	switch a.At(1) {
 	case "add":
 		if !a.Has("checkout") {
