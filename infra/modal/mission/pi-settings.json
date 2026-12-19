@@ -1,0 +1,5 @@
+{
+  "defaultProvider": "opengateway",
+  "defaultModel": "deepseek/deepseek-v4.1-flash-ultrafast",
+  "defaultThinkingLevel": "high"
+}

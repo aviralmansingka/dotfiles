@@ -59,6 +59,7 @@ modal_dir := "infra/modal/mission"
 modal-build:
     mkdir -p {{modal_dir}}/bin
     cd go/mission && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o ../../{{modal_dir}}/bin/mission ./cmd/mission
+    install -D -m 0644 pi/.pi/agent/extensions/opengateway.ts {{modal_dir}}/bin/pi/opengateway.ts
     @echo "built {{modal_dir}}/bin/mission"
 
 modal-deploy: modal-build
@@ -72,6 +73,18 @@ modal-smoke *args: build-mission
 
 modal-test:
     python3 scripts/test-modal-mission.py
+
+mission-cloud-init *args:
+    scripts/mission-cloud init {{args}}
+
+mission-cloud-token:
+    scripts/mission-cloud token
+
+mission-cloud-deploy: build-mission
+    MISSION_BIN={{bin_dir}}/mission scripts/mission-cloud deploy
+
+mission-remote:
+    scripts/mission-cloud remote
 
 build-rataflow-view:
     cargo build --release --locked --manifest-path rataflow/Cargo.toml

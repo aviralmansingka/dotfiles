@@ -149,7 +149,7 @@ MISSION_R2_BUCKET=mission-attachments
 MISSION_R2_ACCESS_KEY_ID=<access key id>
 MISSION_R2_SECRET_ACCESS_KEY=<secret access key>
 
-# mission-models (optional): every key without the MISSION_ prefix
+# mission-models (optional): every key without the MISSION_, MODAL_, BAO_ or VAULT_ prefix
 ANTHROPIC_API_KEY=<key>
 OPENAI_API_KEY=<key>
 

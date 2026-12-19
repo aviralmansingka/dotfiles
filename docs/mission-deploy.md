@@ -1,77 +1,106 @@
 # Deploy the mission infrastructure
 
-Install the CLI on the lab, connect Slack, GitHub and Linear, optionally move the bus
-to Modal, and prove it with `mission doctor`. Tokens never go in the repo:
-[secrets.md](secrets.md) covers OpenBao, [provisioning.md](provisioning.md) the lab.
+The bus runs on Modal over PlanetScale Postgres and R2. Every value lives in OpenBao on the lab
+([secrets.md](secrets.md)), so the Mac, the lab, the devbox and Claude cloud sessions all reach one
+bus with no value in a file you edit or on a command line. Two KV entries hold everything:
 
-1. Install on the lab. A new binary migrates a file bus when it first opens it, and
-   older binaries then refuse that bus, so back it up first. To roll back, stop the
-   services, reinstall the old revision and copy the backup over `bus.db`.
+| Entry | Holds | Readable by |
+| --- | --- | --- |
+| `shared/mission-cloud` | `MISSION_BUS` (Postgres URL), `MISSION_BUS_TOKENS`, the four `MISSION_R2_*`, `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, optionally `MISSION_SLACK_SIGNING_SECRET`, `MISSION_SLACK_BOT_TOKEN`, `ANTHROPIC_API_KEY` | macbook, homelab |
+| `shared/mission` | `MISSION_BUS_URL` (the `api` URL), `MISSION_BUS_TOKEN` (your user token) | macbook, homelab, devbox |
 
-   ```sh
-   ssh homelab
-   cd ~/dotfiles && git pull --ff-only
-   bus=${MISSION_BUS:-$HOME/.local/state/mission/bus.db}
-   python3 -c 'import sqlite3, sys; sqlite3.connect(sys.argv[1]).backup(sqlite3.connect(sys.argv[2]))' "$bus" "$bus.$(date +%Y%m%d-%H%M%S).bak"
-   ./scripts/install-missions
-   mission doctor
-   ```
+Pi's sandboxed turns use OpenGateway through `shared/opengateway`, which is already there.
 
-2. Create the Slack app from the manifest `go/mission/slack-app.yaml` at
-   api.slack.com/apps. Add an app-level token with `connections:write`, install the
-   app, `/invite` it to each channel, and map channels and users in `slack.yaml`
-   ([README](../go/mission/README.md#slack-sync)).
+## 1. Accounts
 
-3. Map repos in `github.yaml` and teams in `linear.yaml`, also under
-   `~/.config/mission/` ([GitHub](../go/mission/README.md#github-sync),
-   [Linear](../go/mission/README.md#linear-sync)). Put `MISSION_SLACK_APP_TOKEN`,
-   `MISSION_SLACK_BOT_TOKEN`, `GITHUB_TOKEN` and `LINEAR_API_KEY` in `sync.env` there,
-   mode 600, and try one pass:
+Do these once, in a browser. Keep each value at hand for step 2; nothing is saved yet.
 
-   ```sh
-   set -a; . ~/.config/mission/sync.env; set +a
-   mission github run --once
-   mission linear run --once
-   ```
+- **Modal**: modal.com, Settings, API Tokens, **New Token**. Copy the token ID and secret.
+- **PlanetScale Postgres**: create a database with the **Postgres** engine, create a role, copy the
+  **PgBouncer** URL with `sslmode=verify-full`, and enable `unaccent` under **Extensions**.
+- **Cloudflare R2**: create the bucket `mission-attachments`, then an API token with **Object Read &
+  Write** on that bucket only. Copy the account ID, access key ID and secret access key.
+- **Slack** (optional): create the app from `go/mission/slack-app.yaml` and copy the signing secret
+  and bot token. Map channels in `~/.config/mission/slack.yaml` on the deploying machine
+  ([Modal README, step 5](../infra/modal/mission/README.md#5-slack)).
 
-4. Run every configured bridge as one user service:
+The grants for both entries are in `nix/services/openbao-host-shared.json`. Apply them once on the
+lab: `ssh homelab 'cd ~/dotfiles && git pull --ff-only && openbao-hosts converge'`.
 
-   ```sh
-   mkdir -p ~/.config/systemd/user
-   cat > ~/.config/systemd/user/mission-sync.service <<'EOF'
-   [Unit]
-   Description=Mission Slack, GitHub and Linear sync
-   [Service]
-   EnvironmentFile=%h/.config/mission/sync.env
-   ExecStart=%h/.local/bin/mission sync run
-   Restart=on-failure
-   [Install]
-   WantedBy=default.target
-   EOF
-   systemctl --user daemon-reload && systemctl --user enable --now mission-sync
-   ```
+## 2. Store the values (Mac)
 
-5. Optionally move the bus to Modal. Set up PlanetScale, R2 and `cloud.env` with
-   steps 1 to 3 of the [Modal README](../infra/modal/mission/README.md#setup), and
-   Slack with its step 5. Then deploy and smoke-test from the dotfiles checkout:
+```sh
+cd ~/dotfiles && just mission-cloud-init
+```
 
-   ```sh
-   just modal-secrets
-   just modal-deploy
-   just modal-smoke
-   ```
+It prompts silently for each value, generates the bus tokens for `$USER` and `$USER/cloud`, and
+writes `shared/mission-cloud` through `ssh homelab openbao-hosts put-env` from stdin. Expected: one
+`wrote secret/shared/mission-cloud version N … field(s): …` line, with no values. On the lab it calls
+`openbao-hosts` directly.
 
-   On each machine, set `MISSION_BUS=https://WORKSPACE--mission-api.modal.run` in
-   the shell profile and `sync.env`, and copy `~/.config/mission/remote.env` (the
-   token). On the lab, move `slack.yaml` aside, since Modal now runs Slack, and
-   `systemctl --user restart mission-sync`.
+## 3. Deploy (Mac or lab)
 
-6. Check it worked: `mission doctor` prints `ok` on every line (with dispatch up,
-   `mission doctor --agent captain` also proves an agent turn).
-   `journalctl --user -u mission-sync` is quiet, a Slack post shows in
-   `mission read CHANNEL --last 1`, and PRs show in `mission read github/REPO`.
+```sh
+just mission-cloud-deploy
+```
 
-If it fails: `doctor` names the failing check; `FAIL token` means `MISSION_BUS_TOKEN`
-or `~/.config/mission/remote.env` is wrong. `set ... in the environment` means
-`sync.env` was not loaded. `store is at N, this build knows M` means an older
-binary met a migrated bus: install the newer one or restore the backup.
+Under `bao-exec shared/mission-cloud -- bao-exec shared/opengateway`, it creates the Modal secrets,
+builds, runs `modal deploy`, and runs `mission doctor` against the new `api` URL with your user
+token. Only when doctor passes does it write `shared/mission` and print the URL, for example
+`https://WORKSPACE--mission-api.modal.run`.
+
+## 4. Point each host at the bus (Mac, lab, devbox)
+
+```sh
+cd ~/dotfiles && git pull --ff-only && ./scripts/install-missions
+just mission-remote
+mission doctor
+```
+
+It writes `~/.config/mission/remote.env` (mode 600) with `MISSION_BUS` and `MISSION_BUS_TOKEN`.
+`mission` uses that bus whenever `MISSION_BUS` is unset in the environment, and so do Pi's missions
+extension and anything else that runs `mission`. An exported `MISSION_BUS` still wins. Delete
+`remote.env` to return a host to its local bus.
+
+On the lab, Modal now runs Slack, so move `~/.config/mission/slack.yaml` aside. The GitHub and
+Linear bridges (`github.yaml`, `linear.yaml` and `sync.env`, see the
+[README](../go/mission/README.md#github-sync)) write links that need the database itself, so give
+`mission-sync.service` this `ExecStart`:
+
+```ini
+ExecStart=/bin/sh -lc 'exec bao-exec shared/mission-cloud -- mission sync run'
+```
+
+Then run `systemctl --user daemon-reload && systemctl --user restart mission-sync`.
+
+## 5. Claude cloud sessions
+
+The parent session configures the cloud environment, not you:
+
+- the setup script is `infra/cloud-session/setup.sh`, which builds `mission` and installs the
+  missions skill;
+- the environment variables are `MISSION_BUS=<api URL>`, `MISSION_BUS_TOKEN=proxy-injected`,
+  `USER=<your user>` and `MISSION_ACTOR=cloud`;
+- a network credential for the `api` host is the value `just mission-cloud-token` prints (run it on
+  the Mac, paste it into the credential form, never into chat). The proxy swaps it into the
+  `Authorization: Bearer` header, so the session only ever sees the placeholder and acts as
+  `$USER/cloud`.
+
+## 6. Verify
+
+- `mission doctor` on each host prints `ok` on every line.
+- `just modal-smoke --agent captain` also proves dispatch and a sandboxed agent turn.
+- In a cloud session, `mission doctor` passes as `$USER/cloud`.
+
+If it fails: `FAIL token` means the host's `remote.env` is stale (run `just mission-remote`).
+`bao-exec: … 73` from `mission-remote` means step 3 has not run, and `72` means the host has no
+grant (run `openbao-hosts converge` on the lab).
+
+## Rotate a value
+
+1. Change it at its provider (a new Modal token, R2 key, Postgres password…).
+2. `just mission-cloud-init`: press Enter to keep every other value; paste only the new one. Add
+   `--rotate-tokens` to replace both bus tokens.
+3. `just mission-cloud-deploy`.
+4. After rotating tokens: `just mission-remote` on each host, and replace the cloud credential with
+   the new `just mission-cloud-token` value.

@@ -176,8 +176,8 @@ check "macbook role: CIDRs resolved by tailscale ip -4 to 100.101.102.103/32" \
   want_role macbook 100.101.102.103/32
 
 policy_paths() { rootbao policy read "host-$1" | sed -n 's/^path "\([^"]*\)".*/\1/p' | tr '\n' ' '; }
-check "policy host-devbox names devbox's tree plus the shared opengateway pair" \
-  [ "$(policy_paths devbox)" = "secret/data/host/devbox/* secret/metadata/host/devbox/* auth/token/lookup-self secret/data/shared/opengateway secret/metadata/shared/opengateway " ]
+check "policy host-devbox names devbox's tree plus the shared opengateway and mission pairs" \
+  [ "$(policy_paths devbox)" = "secret/data/host/devbox/* secret/metadata/host/devbox/* auth/token/lookup-self secret/data/shared/opengateway secret/metadata/shared/opengateway secret/data/shared/mission secret/metadata/shared/mission " ]
 
 code=0
 hosts mint devbox --out "$tmp/devbox-1.json" 2>"$tmp/mint.err" || code=$?
@@ -236,11 +236,24 @@ check "host-homelab gets 403 on any other shared path" [ "$(hl_get secret/data/s
 check "host-homelab cannot list shared/ (403)" [ "$(hl_get 'secret/metadata/shared?list=true')" = 403 ]
 check "host-macbook gets 403 on any other shared path" [ "$(mb_get secret/data/shared/other)" = 403 ]
 check "devbox gets 403 on any other shared path" [ "$(get secret/data/shared/other)" = 403 ]
+rootbao kv put secret/shared/mission MISSION_BUS_URL=https://bus.example MISSION_BUS_TOKEN=probe >/dev/null
+rootbao kv put secret/shared/mission-cloud MODAL_TOKEN_ID=probe >/dev/null
+check "devbox reads shared/mission (200)" [ "$(get secret/data/shared/mission)" = 200 ]
+check "devbox gets 403 on shared/mission-cloud" [ "$(get secret/data/shared/mission-cloud)" = 403 ]
+check "devbox gets 403 on shared/mission-cloud's metadata" [ "$(get secret/metadata/shared/mission-cloud)" = 403 ]
+check "host-macbook reads shared/mission (200)" [ "$(mb_get secret/data/shared/mission)" = 200 ]
+check "host-macbook reads shared/mission-cloud (200)" [ "$(mb_get secret/data/shared/mission-cloud)" = 200 ]
+check "host-homelab reads shared/mission (200)" [ "$(hl_get secret/data/shared/mission)" = 200 ]
+check "host-homelab reads shared/mission-cloud (200)" [ "$(hl_get secret/data/shared/mission-cloud)" = 200 ]
+check "only macbook and homelab are granted shared/mission-cloud" \
+  jqe '[to_entries[] | select(.value | index("shared/mission-cloud")) | .key] == ["homelab","macbook"]' "$SHARED"
+check "fleet hosts are granted neither mission path" \
+  jqe '.["fleet-host"] | (index("shared/mission") or index("shared/mission-cloud")) | not' "$SHARED"
 rm -f -- "$tmp/hl.hdr" "$tmp/mb.hdr"
-check "policy host-homelab adds exactly the shared opengateway pair" \
-  [ "$(policy_paths homelab)" = "secret/data/host/homelab/* secret/metadata/host/homelab/* auth/token/lookup-self secret/data/shared/opengateway secret/metadata/shared/opengateway " ]
-check "policy host-macbook adds exactly the shared opengateway pair" \
-  [ "$(policy_paths macbook)" = "secret/data/host/macbook/* secret/metadata/host/macbook/* auth/token/lookup-self secret/data/shared/opengateway secret/metadata/shared/opengateway " ]
+check "policy host-homelab adds exactly the shared opengateway, mission and mission-cloud pairs" \
+  [ "$(policy_paths homelab)" = "secret/data/host/homelab/* secret/metadata/host/homelab/* auth/token/lookup-self secret/data/shared/opengateway secret/metadata/shared/opengateway secret/data/shared/mission secret/metadata/shared/mission secret/data/shared/mission-cloud secret/metadata/shared/mission-cloud " ]
+check "policy host-macbook adds exactly the shared opengateway, mission and mission-cloud pairs" \
+  [ "$(policy_paths macbook)" = "secret/data/host/macbook/* secret/metadata/host/macbook/* auth/token/lookup-self secret/data/shared/opengateway secret/metadata/shared/opengateway secret/data/shared/mission secret/metadata/shared/mission secret/data/shared/mission-cloud secret/metadata/shared/mission-cloud " ]
 check "every shared grant is an exact path (no glob)" \
   jqe '[.[][]] | all(test("^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$") and (contains("..") | not))' "$SHARED"
 

@@ -12,6 +12,9 @@ import modal
 
 HERE = Path(__file__).resolve().parent
 BIN = HERE / "bin" / "mission"  # `just modal-build` writes it (linux/amd64)
+PI_EXTENSION = HERE / "bin" / "pi" / "opengateway.ts"
+PI_SETTINGS = HERE / "pi-settings.json"
+PI_AGENT = "/root/.pi/agent"
 REMOTE = "/root/mission"  # where this directory lands inside containers
 
 PI_VERSION = "1.7.0"  # matches nix/packages/pi
@@ -35,4 +38,6 @@ harness = (
         f" @anthropic-ai/claude-code@{CLAUDE_CODE_VERSION} @openai/codex@{CODEX_VERSION}"
     )
     .add_local_file(BIN, "/usr/local/bin/mission", copy=True)
+    .add_local_file(PI_EXTENSION, f"{PI_AGENT}/extensions/opengateway.ts", copy=True)
+    .add_local_file(PI_SETTINGS, f"{PI_AGENT}/settings.json", copy=True)
 )
