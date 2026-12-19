@@ -1,7 +1,8 @@
-package main
+package wake
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,12 +11,14 @@ import (
 
 func TestWakeCoalescesAndKeepsAPersonWake(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "wakes")
-	w := &waker{cmd: `sleep 0.2; echo "$1" >> ` + log}
-	w.wake("aviral/captain")
+	w := &Waker{Run: func(kind string) ([]byte, error) {
+		return exec.Command("sh", "-c", `sleep 0.2; echo "$1" >> `+log, "wake", kind).CombinedOutput()
+	}}
+	w.Wake("aviral/captain")
 	time.Sleep(50 * time.Millisecond)
-	w.wake("aviral/captain")
-	w.wake("aviral")
-	w.wake("aviral/scout")
+	w.Wake("aviral/captain")
+	w.Wake("aviral")
+	w.Wake("aviral/scout")
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		data, _ := os.ReadFile(log)

@@ -67,7 +67,7 @@ func humanLines(v any, e error) []string {
 		if messages, ok := x["messages"].([]bus.Message); ok {
 			out := []string{}
 			for _, m := range messages {
-				out = append(out, strings.TrimSuffix(messageLine(m), "\n"))
+				out = append(out, strings.TrimSuffix(bus.MessageLine(m), "\n"))
 			}
 			if next, ok := x["next"].(string); ok {
 				out = append(out, "→ "+next)
