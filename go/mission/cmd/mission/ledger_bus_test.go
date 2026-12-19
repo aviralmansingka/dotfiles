@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -144,7 +144,7 @@ func newLedgerCLI(t *testing.T, steps int, gated bool, checks ...string) *ledger
 	if gated {
 		m.Checkpoints = []mission.Checkpoint{{ID: "C01", After: "S01", Kind: "human", Question: "Accept the evidence?"}}
 	}
-	definition, e := platform.Markdown(m, "")
+	definition, e := vaultfs.Markdown(m, "")
 	must(t, e)
 	file := filepath.Join(dir, "definition.md")
 	must(t, os.WriteFile(file, definition, 0o600))

@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 type ticketReplay struct {
@@ -210,6 +209,6 @@ func TestTrackerOptions(t *testing.T) {
 	for _, flags := range [][]string{{"--tracker", "other"}, {"--tracker", "github"}, {"--tracker", "github", "--github-repo", "a/.."}, {"--tracker", "linear"}, {"--tracker", "linear", "--linear-team", "OPS", "--linear-state", "typo=Done"}, {"--tracker", "vault", "--linear-team", "OPS"}} {
 		wantCode(t, setTracker(t, s, checkout, flags...), "usage")
 	}
-	_, err := platform.ParseArgs([]string{"claim", "--tracker", "github"})
+	_, err := parseArgs([]string{"claim", "--tracker", "github"})
 	wantCode(t, err, "usage")
 }

@@ -17,7 +17,6 @@ import (
 
 	"mission.local/prototype/internal/adapters/unfurl"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ui/holotable"
 )
 
@@ -111,7 +110,7 @@ const signalGrace = 2 * time.Second
 
 // cmdHolotable runs the chat TUI. It owns the terminal, so it returns an exit
 // code; errors before the program starts are reported as a JSON envelope.
-func cmdHolotable(a platform.Args, parseErr error) int {
+func cmdHolotable(a Args, parseErr error) int {
 	if parseErr != nil {
 		return emit(nil, parseErr)
 	}
@@ -142,7 +141,7 @@ func cmdHolotable(a platform.Args, parseErr error) int {
 			return emit(nil, mission.Problem("usage", "MISSION_DEMO_BUS %s already exists; --demo seeds only a new store", demoBus))
 		}
 	}
-	if !platform.Terminal() {
+	if !terminal() {
 		return emit(nil, mission.Problem("usage", "holotable requires a terminal; use mission read for JSON"))
 	}
 	ctx, cancel := context.WithCancel(context.Background())

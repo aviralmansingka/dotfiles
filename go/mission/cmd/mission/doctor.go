@@ -21,7 +21,6 @@ import (
 	"mission.local/prototype/internal/adapters/pgbus"
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -56,7 +55,7 @@ type doctorRun struct {
 	posted    []bus.Message
 }
 
-func cmdDoctor(a platform.Args, parseErr error) int {
+func cmdDoctor(a Args, parseErr error) int {
 	if parseErr != nil {
 		return emit(nil, parseErr)
 	}

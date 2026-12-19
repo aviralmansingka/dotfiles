@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func TestAcceptKeepsCheckedInputs(t *testing.T) {
@@ -138,7 +138,7 @@ func TestDefineWarningsAndFrozenCheckpoint(t *testing.T) {
 	r, e := s.load(h)
 	must(t, e)
 	r.Mission.Steps[0].Agent = "pi"
-	b, e := platform.Markdown(r.Mission, r.Mission.Body)
+	b, e := vaultfs.Markdown(r.Mission, r.Mission.Body)
 	must(t, e)
 	p := filepath.Join(t.TempDir(), "brief.md")
 	must(t, os.WriteFile(p, b, 0600))
@@ -163,7 +163,7 @@ func TestDefineWarningsAndFrozenCheckpoint(t *testing.T) {
 	r, e = s.load(h)
 	must(t, e)
 	r.Mission.Checkpoints[0].Question = "A different decision?"
-	b, e = platform.Markdown(r.Mission, r.Mission.Body)
+	b, e = vaultfs.Markdown(r.Mission, r.Mission.Body)
 	must(t, e)
 	must(t, os.WriteFile(p, b, 0600))
 	_, e = generalCLI(t, s, "define", h, "--file", p, "--as", "general")

@@ -2,14 +2,15 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 const recordExecution = "record"
@@ -97,7 +98,7 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 			if e := claimable(*r); e != nil {
 				return e
 			}
-			actor := platform.Fallback(strings.TrimSpace(req.Actor), defaultActor())
+			actor := cmp.Or(strings.TrimSpace(req.Actor), defaultActor())
 			if actor == "" {
 				return mission.Problem("actor_required", "complete needs --actor NAME; it defaults to git user.name")
 			}
@@ -115,7 +116,7 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 			}
 			cwd := req.Cwd
 			if r.State.Runtime != nil && r.Mission.Kind == "implementation" {
-				cwd = platform.Fallback(cwd, r.State.Runtime.Cwd)
+				cwd = cmp.Or(cwd, r.State.Runtime.Cwd)
 			}
 			dir, e := s.checkoutDir(repo, cwd)
 			if e != nil {
@@ -132,7 +133,7 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 				if e != nil {
 					return e
 				}
-				if e := platform.AtomicWrite(p, []byte(recordArtifact(st, note, actor))); e != nil {
+				if e := vaultfs.AtomicWrite(p, []byte(recordArtifact(st, note, actor))); e != nil {
 					return e
 				}
 			}
@@ -177,7 +178,7 @@ func (s *App) complete(h, stepID string, req completeReq) (completion, error) {
 			return out, e
 		}
 	}
-	r, e = s.finish(h, out.Attempt, false, platform.Fallback(note, "completed"))
+	r, e = s.finish(h, out.Attempt, false, cmp.Or(note, "completed"))
 	if a, fe := mission.FindAttempt(&r.State, out.Attempt); fe == nil {
 		out.Status = a.Status
 		if len(a.Verifications) > 0 {
@@ -249,7 +250,7 @@ func (s *App) addEvidence(r mission.Record, a mission.Attempt, refs []string) er
 	if e := os.MkdirAll(filepath.Dir(p), 0o700); e != nil {
 		return e
 	}
-	return platform.AtomicWrite(p, []byte(text))
+	return vaultfs.AtomicWrite(p, []byte(text))
 }
 
 // requireCommitted refuses to complete an implementation step while its

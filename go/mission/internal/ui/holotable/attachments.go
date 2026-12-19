@@ -319,7 +319,7 @@ func (m *Model) attachFiles(name string, d *draft, paths []string) {
 	}
 	files := d.files
 	for _, p := range paths {
-		f, err := bus.ReadAttachment(expandHome(p))
+		f, err := readAttachment(expandHome(p))
 		if err == nil && len(files) >= bus.MaxAttachments {
 			err = fmt.Errorf("a message carries at most %d files", bus.MaxAttachments)
 		}
@@ -385,4 +385,30 @@ func fileCands(token string) []cand {
 		}
 	}
 	return out
+}
+
+func readAttachment(path string) (bus.AttachmentInput, error) {
+	st, err := os.Stat(path)
+	if err == nil && st.Size() > bus.MaxAttachmentSize {
+		return bus.AttachmentInput{}, fmt.Errorf("%w: %s is %d bytes; the limit is %d", bus.ErrTooLarge, path, st.Size(), bus.MaxAttachmentSize)
+	}
+	if st, err = os.Lstat(path); err != nil {
+		return bus.AttachmentInput{}, err
+	}
+	if !st.Mode().IsRegular() {
+		return bus.AttachmentInput{}, fmt.Errorf("not a regular file: %s", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return bus.AttachmentInput{}, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, bus.MaxAttachmentSize+1))
+	if len(data) > bus.MaxAttachmentSize {
+		return bus.AttachmentInput{}, fmt.Errorf("file exceeds %d bytes", bus.MaxAttachmentSize)
+	}
+	if err != nil {
+		return bus.AttachmentInput{}, err
+	}
+	return bus.AttachmentInput{Name: filepath.Base(path), Data: data}, nil
 }

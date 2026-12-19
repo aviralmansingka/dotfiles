@@ -11,7 +11,6 @@ import (
 	"mission.local/prototype/internal/adapters/gitworktree"
 	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func openApp(t *testing.T, vault string) (*App, error) {
@@ -78,7 +77,7 @@ func claimTest(t *testing.T, s *App, h string) mission.Claim {
 
 func result(t *testing.T, s *App, c mission.Claim, text string) {
 	t.Helper()
-	must(t, platform.AtomicWrite(s.Artifacts(c), []byte(text)))
+	must(t, vaultfs.AtomicWrite(s.Artifacts(c), []byte(text)))
 }
 
 func piFixture(t *testing.T) (*App, string, mission.PiAttachment) {

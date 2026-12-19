@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,7 +10,6 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 type harness struct {
@@ -253,7 +253,7 @@ func (s *App) attachHarness(h, stepID string, req harnessAttach) (mission.Claim,
 	if e != nil || found {
 		return out, e
 	}
-	c, e := s.claim(h, stepID, runSpec{Actor: platform.Fallback(req.Actor, hs.Name), Harness: hs.Name, SessionID: req.SessionID, SessionFile: req.SessionFile, Seat: seatFromEnv(), Take: req.Take})
+	c, e := s.claim(h, stepID, runSpec{Actor: cmp.Or(req.Actor, hs.Name), Harness: hs.Name, SessionID: req.SessionID, SessionFile: req.SessionFile, Seat: seatFromEnv(), Take: req.Take})
 	if e != nil || req.PID <= 0 {
 		return c, e
 	}

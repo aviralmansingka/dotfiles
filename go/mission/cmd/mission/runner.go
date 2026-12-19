@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/rand"
 	"fmt"
 	"io"
@@ -13,7 +14,6 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 var beatInterval = 30 * time.Second
@@ -31,7 +31,7 @@ func runAgent(s *App, handle, agent, cwd string, argv []string) (mission.Record,
 	if e != nil {
 		return mission.Record{}, e
 	}
-	return s.runProcess(c, argv, platform.Terminal(), true)
+	return s.runProcess(c, argv, terminal(), true)
 }
 
 type harnessRun struct {
@@ -68,11 +68,11 @@ func (s *App) runHarness(h string, req harnessRun) (any, error) {
 		r, _ := s.release(c.Handle, "", c.Attempt.ID, "harness did not start: "+e.Error())
 		return r, e
 	}
-	return s.runProcess(c, argv, !req.Headless && platform.Terminal(), false)
+	return s.runProcess(c, argv, !req.Headless && terminal(), false)
 }
 
 func (s *App) prepareRun(h string, hs harness, req harnessRun) (mission.Claim, error) {
-	c, e := s.claim(h, req.Step, runSpec{Actor: platform.Fallback(req.Agent, hs.Name), Harness: hs.Name, Model: req.Model, Cwd: req.Cwd, Seat: seatFromEnv(), Take: req.Take})
+	c, e := s.claim(h, req.Step, runSpec{Actor: cmp.Or(req.Agent, hs.Name), Harness: hs.Name, Model: req.Model, Cwd: req.Cwd, Seat: seatFromEnv(), Take: req.Take})
 	if e != nil {
 		return c, e
 	}
@@ -118,7 +118,7 @@ func (s *App) adoptRun(h, id string) (mission.Claim, error) {
 		if seat := seatFromEnv(); seat != nil {
 			if a.Seat != nil {
 				seat.Window = a.Seat.Window
-				seat.Session = platform.Fallback(seat.Session, a.Seat.Session)
+				seat.Session = cmp.Or(seat.Session, a.Seat.Session)
 				if seat.Block == a.Seat.Block {
 					seat.Layer = a.Seat.Layer
 				}
@@ -224,7 +224,7 @@ func (s *App) floatRun(h string, a mission.Attempt, req harnessRun, anchor *miss
 		return mission.Seat{}, rexProblem("session.view", e)
 	}
 	window, floating := windowHolding(view, anchor.Block)
-	if window = platform.Fallback(window, anchor.Window); window == "" {
+	if window = cmp.Or(window, anchor.Window); window == "" {
 		return mission.Seat{}, mission.Problem("rex_error", "no rex window holds block %q", anchor.Block)
 	}
 	offset := floatBase + floatStep*float64(floating%floatSteps)
@@ -249,7 +249,7 @@ func (s *App) floatRun(h string, a mission.Attempt, req harnessRun, anchor *miss
 			return mission.Seat{}, rexProblem("session.set_layer_state", e)
 		}
 	}
-	return mission.Seat{Mux: "rex", Session: platform.Fallback(anchor.Session, session), Window: window, Block: block, Layer: layer}, nil
+	return mission.Seat{Mux: "rex", Session: cmp.Or(anchor.Session, session), Window: window, Block: block, Layer: layer}, nil
 }
 
 func windowHolding(view map[string]any, block string) (string, int) {

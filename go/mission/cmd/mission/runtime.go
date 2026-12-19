@@ -1,13 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func readBounded(path string, max int64) ([]byte, error) {
@@ -114,7 +114,7 @@ func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
 		}
 		branch, baseCommit := "", ""
 		if cwd == "" {
-			base = platform.Fallback(base, "main")
+			base = cmp.Or(base, "main")
 			if e = s.Catalog.ValidBranch(checkout, base); e != nil {
 				return e
 			}
@@ -155,7 +155,7 @@ func (s *App) workspace(h, cwd, base, root string) (mission.Record, error) {
 						return mission.Problem("worktree_dirty", "%s has a detached HEAD with uncommitted changes; commit or stash them before adopting %s", cwd, branch)
 					case mission.CheckoutOther:
 						head, _ := s.Catalog.Branch(cwd)
-						return mission.Problem("worktree_mismatch", "%s is on branch %s, not %s; move it aside first", cwd, platform.Fallback(head, "a detached HEAD"), branch)
+						return mission.Problem("worktree_mismatch", "%s is on branch %s, not %s; move it aside first", cwd, cmp.Or(head, "a detached HEAD"), branch)
 					default:
 						if mark != "" {
 							return mission.Problem("unowned_branch", "branch %s belongs to %s", branch, mark)
@@ -323,5 +323,5 @@ func (s *App) attach(h string, p mission.PiAttachment) (mission.Claim, error) {
 	if e != nil || found {
 		return c, e
 	}
-	return s.claim(h, "", runSpec{Actor: platform.Fallback(p.Agent, "mission-worker"), Harness: "pi", SessionID: p.SessionID, SessionFile: p.SessionFile, Cwd: p.Cwd, Pi: &p, Seat: &mission.Seat{Mux: "rex", Session: p.Workspace, Block: p.Pane}})
+	return s.claim(h, "", runSpec{Actor: cmp.Or(p.Agent, "mission-worker"), Harness: "pi", SessionID: p.SessionID, SessionFile: p.SessionFile, Cwd: p.Cwd, Pi: &p, Seat: &mission.Seat{Mux: "rex", Session: p.Workspace, Block: p.Pane}})
 }

@@ -1,7 +1,10 @@
-package platform
+package main
 
 import (
+	"os"
 	"strings"
+
+	"github.com/charmbracelet/x/term"
 
 	"mission.local/prototype/internal/domain/mission"
 )
@@ -11,7 +14,7 @@ type Args struct {
 	Flags        map[string][]string
 }
 
-func ParseArgs(argv []string) (Args, error) {
+func parseArgs(argv []string) (Args, error) {
 	a := Args{Flags: map[string][]string{}}
 	booleans := map[string]bool{"json": true, "stdin": true, "color": true, "no-color": true, "help": true}
 	booleans["quiescent"] = true
@@ -50,7 +53,7 @@ func ParseArgs(argv []string) (Args, error) {
 			continue
 		}
 		k, val, eq := strings.Cut(strings.TrimPrefix(v, "--"), "=")
-		busValue, busSwitch := BusOption(a.At(0), k)
+		busValue, busSwitch := busOption(a.At(0), k)
 		if booleans[k] || busSwitch {
 			if eq && val != "true" {
 				return a, mission.Problem("usage", "--%s is a switch", k)
@@ -90,7 +93,7 @@ func (a Args) At(i int) string {
 	return a.Pos[i]
 }
 
-func BusOption(verb, key string) (value, isSwitch bool) {
+func busOption(verb, key string) (value, isSwitch bool) {
 	switch verb {
 	case "repo":
 		return key == "tracker" || key == "github-repo" || key == "linear-team" || key == "linear-state", false
@@ -165,3 +168,5 @@ func BusOption(verb, key string) (value, isSwitch bool) {
 	}
 	return false, false
 }
+
+func terminal() bool { return term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) }

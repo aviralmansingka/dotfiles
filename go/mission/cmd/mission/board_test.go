@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 const soloBrief = `---
@@ -27,7 +26,7 @@ Brief body.
 
 func cli(t *testing.T, s *App, argv ...string) (any, error) {
 	t.Helper()
-	a, e := platform.ParseArgs(argv)
+	a, e := parseArgs(argv)
 	must(t, e)
 	if !a.Has("as") {
 		switch a.At(0) {
@@ -176,7 +175,7 @@ func TestAcceptDoesNotRebindChangedEvidence(t *testing.T) {
 func TestOldNamesAndFlagsAreGone(t *testing.T) {
 	s, h := fixture(t)
 	for _, name := range []string{"finish", "new", "step", "record", "pickup", "abandon", "repair", "checkpoint", "close", "next", "ready", "show", "settle", "ui", "render", "review"} {
-		a, e := platform.ParseArgs([]string{name, h})
+		a, e := parseArgs([]string{name, h})
 		must(t, e)
 		_, e = dispatch(name, a, s)
 		wantCode(t, e, "usage")
@@ -185,7 +184,7 @@ func TestOldNamesAndFlagsAreGone(t *testing.T) {
 		}
 	}
 	for _, flag := range []string{"--owner", "--token=x", "--from=b.md", "--human"} {
-		_, e := platform.ParseArgs([]string{"complete", h, "S01", flag})
+		_, e := parseArgs([]string{"complete", h, "S01", flag})
 		wantCode(t, e, "usage")
 	}
 	_, e := s.hook(h, "attempt-x", mission.Event{Type: "agent-start"})

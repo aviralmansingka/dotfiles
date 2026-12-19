@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 type pendingReview struct {
@@ -218,7 +217,7 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 		if e != nil {
 			return e
 		}
-		b, e := platform.BoundedFile(p, 16<<20)
+		b, e := boundedFile(p, 16<<20)
 		if e != nil || mission.Digest(b) != cs.Hash {
 			return mission.Problem("evidence_changed", "the reviewed evidence changed; run checks again before:\n  mission accept %s %s --note \"Reviewed the new evidence\"", r.Handle, id)
 		}
@@ -313,7 +312,8 @@ func (s *App) reopen(h, id, note string) (mission.Record, error) {
 	if note == "" {
 		return current, mission.Problem("note_required", "refreshing checkpoint %s on %s requires a note", platformFallbackID(id), h)
 	}
-	run := mission.Verification{ID: mission.UID("verify-"), Started: mission.Now(), Runner: "mission/checks@" + platform.Machine()}
+	host, _ := os.Hostname()
+	run := mission.Verification{ID: mission.UID("verify-"), Started: mission.Now(), Runner: "mission/checks@" + host}
 	_, e := s.update(h, func(r *mission.Record) error {
 		t, e := reviewTarget(*r, id, "accept")
 		if e != nil {

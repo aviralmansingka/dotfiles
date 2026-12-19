@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func stepBranch(r mission.Record, step string) string {
@@ -80,7 +79,7 @@ func (s *App) mergeStep(r mission.Record, a mission.Attempt) error {
 	if e != nil {
 		return e
 	}
-	data, e := platform.BoundedFile(path, artifactLimit)
+	data, e := boundedFile(path, artifactLimit)
 	if e != nil {
 		return e
 	}

@@ -1,14 +1,13 @@
-package platform
+package clock
 
 import (
-	"os"
-	"sync"
+	"sync/atomic"
 	"time"
 )
 
-const ClockEnv = "MISSION_CLOCK"
+var offset atomic.Int64
 
-var clockOffset = sync.OnceValue(func() time.Duration { return offsetFor(os.Getenv(ClockEnv), time.Now()) })
+func Start(start string) { offset.Store(int64(offsetFor(start, time.Now()))) }
 
 func offsetFor(start string, real time.Time) time.Duration {
 	if start == "" {
@@ -22,4 +21,4 @@ func offsetFor(start string, real time.Time) time.Duration {
 	return 0
 }
 
-func Now() time.Time { return time.Now().Add(clockOffset()) }
+func Now() time.Time { return time.Now().Add(time.Duration(offset.Load())) }

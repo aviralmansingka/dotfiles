@@ -1,6 +1,7 @@
 package gitworktree
 
 import (
+	"cmp"
 	"errors"
 	"os"
 	"os/exec"
@@ -8,7 +9,6 @@ import (
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 type Catalog struct{}
@@ -78,7 +78,7 @@ func (Catalog) Holder(checkout, branch string) (string, error) {
 	return branchWorktree(checkout, branch)
 }
 
-func (Catalog) Machine() string { return platform.Machine() }
+func (Catalog) Machine() string { h, _ := os.Hostname(); return h }
 
 func (Workspace) CreateBranch(checkout, branch, base string) error {
 	_, e := gitText(checkout, "branch", branch, base)
@@ -242,7 +242,7 @@ func ensureWorktree(checkout, cwd, branch string) error {
 			return mission.Problem("worktree_dirty", "%s has a detached HEAD with uncommitted changes; commit or stash them before adopting %s", cwd, branch)
 		case mission.CheckoutOther:
 			head, _ := checkoutBranch(cwd)
-			return mission.Problem("worktree_mismatch", "%s is on branch %s, not %s; move it aside first", cwd, platform.Fallback(head, "a detached HEAD"), branch)
+			return mission.Problem("worktree_mismatch", "%s is on branch %s, not %s; move it aside first", cwd, cmp.Or(head, "a detached HEAD"), branch)
 		}
 		entries, e := os.ReadDir(cwd)
 		if e != nil {

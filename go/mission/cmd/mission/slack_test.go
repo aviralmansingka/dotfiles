@@ -9,7 +9,6 @@ import (
 
 	"mission.local/prototype/internal/adapters/slack"
 	"mission.local/prototype/internal/adapters/slack/slacktest"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -18,7 +17,7 @@ func TestSlackReplyAnswersDecision(t *testing.T) {
 	dir, err := s.dir(h)
 	must(t, err)
 	t.Setenv("MISSION_VAULT", t.TempDir())
-	args, err := platform.ParseArgs([]string{"slack", "run", "--vault", filepath.Dir(filepath.Dir(filepath.Dir(dir)))})
+	args, err := parseArgs([]string{"slack", "run", "--vault", filepath.Dir(filepath.Dir(filepath.Dir(dir)))})
 	must(t, err)
 	v, err := askCmd(t, s, h, "S01", "--text", "Which branch?", "--to", "general", "--as", "commander")
 	must(t, err)
@@ -78,7 +77,7 @@ func TestSlackReplyAnswersDecision(t *testing.T) {
 func TestSlackRunNeedsTokensFromEnv(t *testing.T) {
 	t.Setenv("MISSION_SLACK_APP_TOKEN", "")
 	t.Setenv("MISSION_SLACK_BOT_TOKEN", "xoxb-1")
-	a, err := platform.ParseArgs([]string{"slack", "run"})
+	a, err := parseArgs([]string{"slack", "run"})
 	must(t, err)
 	if err := runSlack(context.Background(), a); err == nil || !strings.Contains(err.Error(), "MISSION_SLACK_APP_TOKEN") {
 		t.Fatalf("missing token error = %v", err)

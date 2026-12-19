@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 type Runner struct{}
@@ -159,7 +158,7 @@ func repositoryHash(cwd string) (string, error) {
 		if total > 64<<20 {
 			return "", fmt.Errorf("source snapshot exceeds 64 MiB")
 		}
-		b, e := platform.BoundedFile(p, 16<<20)
+		b, e := boundedFile(p, 16<<20)
 		if e != nil {
 			return "", e
 		}

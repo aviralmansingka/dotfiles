@@ -10,13 +10,12 @@ import (
 	"testing"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 )
 
 func askCmd(t *testing.T, s *App, argv ...string) (any, error) {
 	t.Helper()
-	a, err := platform.ParseArgs(append([]string{"ask"}, argv...))
+	a, err := parseArgs(append([]string{"ask"}, argv...))
 	must(t, err)
 	return cmdAsk(a, s)
 }
@@ -141,7 +140,7 @@ func TestAskImportRetriesWithoutDuplicates(t *testing.T) {
 	if len(list.Pending) != 1 {
 		t.Fatalf("marker did not prevent import: %+v", list)
 	}
-	got, err := platform.BoundedFile(filepath.Join(dir, "asks", "a.json"), 1<<20)
+	got, err := boundedFile(filepath.Join(dir, "asks", "a.json"), 1<<20)
 	must(t, err)
 	if string(got) != string(data) {
 		t.Fatal("import rewrote legacy file")
@@ -184,7 +183,7 @@ func TestCaptainBriefNamesTheAskChannel(t *testing.T) {
 
 func TestDispatchRoutesAsk(t *testing.T) {
 	s, h, _ := askFixture(t)
-	a, err := platform.ParseArgs([]string{"ask", h, "S01", "--text", "Which branch?", "--as", "commander", "--to", "general"})
+	a, err := parseArgs([]string{"ask", h, "S01", "--text", "Which branch?", "--as", "commander", "--to", "general"})
 	must(t, err)
 	v, err := dispatch("ask", a, s)
 	must(t, err)

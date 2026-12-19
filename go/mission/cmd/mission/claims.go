@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -11,7 +12,6 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func (s *App) ready(repo string) ([]mission.Work, error) {
@@ -83,7 +83,7 @@ func (s *App) claimOf(a mission.Attempt) (claimView, error) {
 }
 
 func holderLine(h string, a mission.Attempt, v claimView) string {
-	who := platform.Fallback(a.Agent, "unknown")
+	who := cmp.Or(a.Agent, "unknown")
 	if a.Harness != "" {
 		who += " via " + a.Harness
 	}
@@ -313,7 +313,7 @@ func heldRun(r *mission.Record, stepID, run string) (*mission.Attempt, error) {
 		return a, e
 	}
 	if r.State.Active == "" {
-		return nil, mission.Problem("not_claimed", "%s has no claim to end", platform.Fallback(stepID, r.Handle))
+		return nil, mission.Problem("not_claimed", "%s has no claim to end", cmp.Or(stepID, r.Handle))
 	}
 	a, e := mission.FindAttempt(&r.State, r.State.Active)
 	if e == nil && stepID != "" && a.Step != stepID {
@@ -345,7 +345,7 @@ func (s *App) release(h, stepID, run, note string) (mission.Record, error) {
 		if e != nil {
 			return e
 		}
-		s.endRun(r, a, claimReleased, platform.Fallback(trimNote(note), "released"))
+		s.endRun(r, a, claimReleased, cmp.Or(trimNote(note), "released"))
 		returnStep(r, a)
 		return nil
 	})
@@ -423,7 +423,8 @@ func (s *App) startAttempt(r *mission.Record, st mission.Step, a mission.Attempt
 }
 
 func processLiveness(a mission.Attempt) liveness {
-	if a.PID <= 0 || a.Machine != platform.Machine() {
+	host, _ := os.Hostname()
+	if a.PID <= 0 || a.Machine != host {
 		return processUninspectable
 	}
 	e := syscall.Kill(a.PID, 0)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -8,22 +9,21 @@ import (
 	"strconv"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
-func runArg(a platform.Args) string {
-	return platform.Fallback(a.Get("attempt"), platform.Fallback(os.Getenv("MISSION_RUN"), os.Getenv("MISSION_ATTEMPT")))
+func runArg(a Args) string {
+	return cmp.Or(a.Get("attempt"), cmp.Or(os.Getenv("MISSION_RUN"), os.Getenv("MISSION_ATTEMPT")))
 }
 
-func handleArg(a platform.Args) string {
-	return platform.Fallback(a.At(1), os.Getenv("MISSION_HANDLE"))
+func handleArg(a Args) string {
+	return cmp.Or(a.At(1), os.Getenv("MISSION_HANDLE"))
 }
 
-func cmdProgress(a platform.Args, s *App) (any, error) {
+func cmdProgress(a Args, s *App) (any, error) {
 	return s.progress(handleArg(a), runArg(a), a.Get("actor"), mission.Progress{ID: a.Get("event-id"), Status: a.Get("status"), Summary: a.Get("summary"), Next: a.Get("next"), Blocker: a.Get("blocker")}, a.Flags["evidence"], judgeRef{ID: a.Get("session-id"), File: a.Get("session-file")})
 }
 
-func cmdHeartbeat(a platform.Args, s *App) (any, error) {
+func cmdHeartbeat(a Args, s *App) (any, error) {
 	h, run := handleArg(a), runArg(a)
 	if e := s.beat(h, run); e != nil {
 		return nil, e
@@ -31,7 +31,7 @@ func cmdHeartbeat(a platform.Args, s *App) (any, error) {
 	return map[string]string{"handle": h, "run": run, "claim": claimLive}, nil
 }
 
-func cmdHook(a platform.Args, s *App) (any, error) {
+func cmdHook(a Args, s *App) (any, error) {
 	ev := mission.Event{Type: a.At(1), ID: a.Get("event-id"), SessionID: a.Get("session-id"), SessionFile: a.Get("session-file"), Tool: a.Get("tool"), Summary: a.Get("message"), Model: a.Get("model"), Pane: a.Get("pane"), Workspace: a.Get("workspace"), Quiescent: a.Has("quiescent")}
 	if a.Has("stdin") {
 		b, e := io.ReadAll(io.LimitReader(os.Stdin, 65537))
@@ -45,14 +45,14 @@ func cmdHook(a platform.Args, s *App) (any, error) {
 			return nil, e
 		}
 	}
-	r, e := s.hook(platform.Fallback(a.Get("handle"), os.Getenv("MISSION_HANDLE")), runArg(a), ev)
+	r, e := s.hook(cmp.Or(a.Get("handle"), os.Getenv("MISSION_HANDLE")), runArg(a), ev)
 	if e != nil {
 		return nil, e
 	}
 	return map[string]any{"handle": r.Handle, "revision": r.State.Revision, "attempt": runArg(a), "event_type": ev.Type}, nil
 }
 
-func cmdComplete(a platform.Args, s *App) (any, error) {
+func cmdComplete(a Args, s *App) (any, error) {
 	b, e := readBriefing(a.Get("brief"), "complete")
 	if e != nil {
 		return nil, e
@@ -61,7 +61,7 @@ func cmdComplete(a platform.Args, s *App) (any, error) {
 	return s.complete(h, step, completeReq{Run: runArg(a), Evidence: a.Flags["evidence"], Note: a.Get("note"), Actor: a.Get("actor"), Cwd: a.Get("cwd"), Briefing: b})
 }
 
-func cmdFail(a platform.Args, s *App) (any, error) {
+func cmdFail(a Args, s *App) (any, error) {
 	b, e := readBriefing(a.Get("brief"), "fail")
 	if e != nil {
 		return nil, e
@@ -70,12 +70,12 @@ func cmdFail(a platform.Args, s *App) (any, error) {
 	return s.fail(h, step, runArg(a), a.Get("note"), b)
 }
 
-func cmdRelease(a platform.Args, s *App) (any, error) {
+func cmdRelease(a Args, s *App) (any, error) {
 	h, step, _ := stepArgs(a)
 	return s.release(h, step, runArg(a), a.Get("note"))
 }
 
-func cmdReopen(a platform.Args, s *App) (any, error) {
+func cmdReopen(a Args, s *App) (any, error) {
 	h, step, _ := stepArgs(a)
 	if step == "" {
 		return s.reopenMission(a.At(1), a.Get("from"), busProfile(a))
@@ -83,7 +83,7 @@ func cmdReopen(a platform.Args, s *App) (any, error) {
 	return nil, mission.Problem("usage", "reopen takes a mission; retry a step with mission retry %s %s --note TEXT", h, step)
 }
 
-func cmdRetry(a platform.Args, s *App) (any, error) {
+func cmdRetry(a Args, s *App) (any, error) {
 	h, step, rest := stepArgs(a)
 	if h == "" || step == "" || len(rest) != 0 || trimNote(a.Get("note")) == "" {
 		return nil, mission.Problem("usage", "retry needs a step and a note: mission retry STEP --note TEXT")
@@ -91,17 +91,17 @@ func cmdRetry(a platform.Args, s *App) (any, error) {
 	return s.retryStep(h, step, busProfile(a), trimNote(a.Get("note")))
 }
 
-func cmdCancel(a platform.Args, s *App) (any, error) { return s.cancel(a.At(1), a.Get("note")) }
+func cmdCancel(a Args, s *App) (any, error) { return s.cancel(a.At(1), a.Get("note")) }
 
-func cmdStart(a platform.Args, s *App) (any, error) { return s.start(a.At(1), busProfile(a)) }
+func cmdStart(a Args, s *App) (any, error) { return s.start(a.At(1), busProfile(a)) }
 
-func cmdStop(a platform.Args, s *App) (any, error) {
+func cmdStop(a Args, s *App) (any, error) {
 	return s.stop(a.At(1), a.Get("note"), busProfile(a))
 }
 
-func cmdResume(a platform.Args, s *App) (any, error) { return s.resume(a.At(1), busProfile(a)) }
+func cmdResume(a Args, s *App) (any, error) { return s.resume(a.At(1), busProfile(a)) }
 
-func cmdCaptain(a platform.Args, s *App) (any, error) {
+func cmdCaptain(a Args, s *App) (any, error) {
 	n, e := strconv.Atoi(a.Get("sortie"))
 	if e != nil {
 		return nil, mission.Problem("usage", "captain needs --sortie N")
@@ -109,7 +109,7 @@ func cmdCaptain(a platform.Args, s *App) (any, error) {
 	return s.superviseCaptain(a.At(1), n, a.Has("headless"), a.Has("resume"))
 }
 
-func cmdRun(a platform.Args, s *App) (any, error) {
+func cmdRun(a Args, s *App) (any, error) {
 	if !a.Has("harness") && len(a.Command) == 0 {
 		return runFromLabels(a, s)
 	}
@@ -118,7 +118,7 @@ func cmdRun(a platform.Args, s *App) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	agent := platform.Fallback(a.Get("agent"), labeledRun(r, step).Agent)
+	agent := cmp.Or(a.Get("agent"), labeledRun(r, step).Agent)
 	if a.Has("harness") {
 		return s.runHarness(h, harnessRun{Step: step, Harness: a.Get("harness"), Model: a.Get("model"), Agent: agent, Cwd: a.Get("cwd"), Headless: a.Has("headless"), Fresh: a.Has("fresh"), Take: a.Has("take"), Here: a.Has("here"), Resume: a.Has("resume"), Extra: a.Command})
 	}
@@ -128,7 +128,7 @@ func cmdRun(a platform.Args, s *App) (any, error) {
 	return runAgent(s, h, agent, a.Get("cwd"), a.Command)
 }
 
-func runFromLabels(a platform.Args, s *App) (any, error) {
+func runFromLabels(a Args, s *App) (any, error) {
 	h, step, _ := stepArgs(a)
 	r, e := s.load(h)
 	if e != nil {
@@ -145,8 +145,8 @@ func runFromLabels(a platform.Args, s *App) (any, error) {
 		return nil, e
 	}
 	req := labeledRun(r, step)
-	req.Model, req.Agent, req.Cwd = platform.Fallback(a.Get("model"), req.Model), platform.Fallback(a.Get("agent"), req.Agent), a.Get("cwd")
-	req.Headless, req.Fresh, req.Take = a.Has("headless") || seatFromEnv() == nil && !platform.Terminal(), a.Has("fresh"), a.Has("take")
+	req.Model, req.Agent, req.Cwd = cmp.Or(a.Get("model"), req.Model), cmp.Or(a.Get("agent"), req.Agent), a.Get("cwd")
+	req.Headless, req.Fresh, req.Take = a.Has("headless") || seatFromEnv() == nil && !terminal(), a.Has("fresh"), a.Has("take")
 	return s.runHarness(h, req)
 }
 

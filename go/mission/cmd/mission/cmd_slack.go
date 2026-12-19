@@ -13,7 +13,6 @@ import (
 
 	"mission.local/prototype/internal/adapters/slack"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ui/holotable"
 )
@@ -32,7 +31,7 @@ const slackHelp = `Slack sync over Socket Mode (the same bus store):
       the cloud, where mission serve takes Slack's Events API at /slack/events.
 `
 
-func cmdSlack(a platform.Args, parseErr error) int {
+func cmdSlack(a Args, parseErr error) int {
 	if parseErr != nil {
 		return emit(nil, parseErr)
 	}
@@ -55,7 +54,7 @@ func cmdSlack(a platform.Args, parseErr error) int {
 	return emit(nil, err)
 }
 
-func runSlack(ctx context.Context, a platform.Args) error {
+func runSlack(ctx context.Context, a Args) error {
 	appToken, botToken := os.Getenv("MISSION_SLACK_APP_TOKEN"), os.Getenv("MISSION_SLACK_BOT_TOKEN")
 	if appToken == "" || botToken == "" {
 		return mission.Problem("usage", "set MISSION_SLACK_APP_TOKEN (xapp-...) and MISSION_SLACK_BOT_TOKEN (xoxb-...) in the environment; slack.yaml never holds tokens")
@@ -97,7 +96,7 @@ func runSlack(ctx context.Context, a platform.Args) error {
 
 // syncSlackOnce mirrors bus changes since the Slack cursor in one pass: the
 // cloud runs it after writes and on a schedule instead of a Socket Mode loop.
-func syncSlackOnce(ctx context.Context, a platform.Args) error {
+func syncSlackOnce(ctx context.Context, a Args) error {
 	client, err := slackWebClient()
 	if err != nil {
 		return err
@@ -136,7 +135,7 @@ func slackWebClient() (*slack.Client, error) {
 
 func reportSlack(err error) { fmt.Fprintln(os.Stderr, "mission slack:", err) }
 
-func newSlackBridge(ctx context.Context, store missionBus, a platform.Args, client *slack.Client) (*slack.Bridge, error) {
+func newSlackBridge(ctx context.Context, store missionBus, a Args, client *slack.Client) (*slack.Bridge, error) {
 	path, err := slack.ConfigPath()
 	if err != nil {
 		return nil, err

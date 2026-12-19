@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/adapters/blobstore"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/clock"
 )
 
 // Backend is what the handler serves: the bus port plus the extras the CLI
@@ -422,7 +422,7 @@ func methods() map[string]method {
 			return h.Backend.CancelSchedule(ctx, a.Actor, a.ID)
 		}),
 		"send_due": call(false, true, func(ctx context.Context, h *Handler, p string, a timeArgs) (any, error) {
-			now := platform.Now()
+			now := clock.Now()
 			if p == Admin && !a.Now.IsZero() {
 				now = a.Now
 			}

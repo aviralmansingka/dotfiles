@@ -8,7 +8,6 @@ import (
 	"mission.local/prototype/internal/adapters/gitworktree"
 	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func ledgerFixture(t *testing.T) (*App, string) {
@@ -35,9 +34,9 @@ func clobber(t *testing.T, s *App, r mission.Record) {
 	t.Helper()
 	d, e := s.dir(r.Handle)
 	must(t, e)
-	b, e := platform.Markdown(r.State, vaultfs.StateBody(r))
+	b, e := vaultfs.Markdown(r.State, vaultfs.StateBody(r))
 	must(t, e)
-	must(t, platform.AtomicWrite(filepath.Join(d, "state.md"), b))
+	must(t, vaultfs.AtomicWrite(filepath.Join(d, "state.md"), b))
 }
 
 func TestStaleSaveCannotDropClaimedAttempt(t *testing.T) {

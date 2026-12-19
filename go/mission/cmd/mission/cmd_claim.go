@@ -1,22 +1,22 @@
 package main
 
 import (
+	"cmp"
 	"strconv"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
-func cmdClaim(a platform.Args, s *App) (any, error) {
+func cmdClaim(a Args, s *App) (any, error) {
 	h, step, _ := stepArgs(a)
-	return s.claim(h, step, runSpec{Actor: platform.Fallback(a.Get("agent"), defaultActor()), SessionID: a.Get("session-id"), Cwd: a.Get("cwd"), Take: a.Has("take")})
+	return s.claim(h, step, runSpec{Actor: cmp.Or(a.Get("agent"), defaultActor()), SessionID: a.Get("session-id"), Cwd: a.Get("cwd"), Take: a.Has("take")})
 }
 
-func cmdWorkspace(a platform.Args, s *App) (any, error) {
+func cmdWorkspace(a Args, s *App) (any, error) {
 	return s.workspace(a.At(1), a.Get("cwd"), a.Get("base"), a.Get("root"))
 }
 
-func cmdAttach(a platform.Args, s *App) (any, error) {
+func cmdAttach(a Args, s *App) (any, error) {
 	if a.Has("harness") {
 		h, step, _ := stepArgs(a)
 		pid, _ := strconv.Atoi(a.Get("pid"))

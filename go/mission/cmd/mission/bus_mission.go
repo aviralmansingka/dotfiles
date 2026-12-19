@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,14 +15,13 @@ import (
 	"mission.local/prototype/internal/adapters/gitworktree"
 	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 )
 
 func postedEvidence(a mission.Attempt) ([]string, error) {
 	var refs []string
 	for _, ev := range a.Evidence {
-		data, err := platform.BoundedFile(ev.Path, 16<<20)
+		data, err := boundedFile(ev.Path, 16<<20)
 		if err != nil || mission.Digest(data) != ev.Hash {
 			return nil, mission.Problem("evidence_changed", "posted evidence changed or is unavailable: %s", ev.Path)
 		}
@@ -30,7 +30,7 @@ func postedEvidence(a mission.Attempt) ([]string, error) {
 	return refs, nil
 }
 
-func cliMissionPost(ctx context.Context, b bus.Store, args platform.Args, in bus.PostInput) (bus.PostResult, error) {
+func cliMissionPost(ctx context.Context, b bus.Store, args Args, in bus.PostInput) (bus.PostResult, error) {
 	var zero bus.PostResult
 	verdict, hasVerdict := in.Labels["verdict"]
 	if in.Labels["kind"] == "verdict" || hasVerdict {
@@ -63,7 +63,7 @@ func cliMissionPost(ctx context.Context, b bus.Store, args platform.Args, in bus
 		if err != nil {
 			return zero, err
 		}
-		data, err := platform.BoundedFile(path, 16<<20)
+		data, err := boundedFile(path, 16<<20)
 		if err != nil {
 			return zero, mission.Problem("invalid_evidence", "%s: %v", path, err)
 		}
@@ -72,7 +72,7 @@ func cliMissionPost(ctx context.Context, b bus.Store, args platform.Args, in bus
 		in.Labels[fmt.Sprintf("evidence.%d.path", i+1)] = ev.Path
 		in.Labels[fmt.Sprintf("evidence.%d.sha256", i+1)] = ev.Hash
 	}
-	vault := platform.Fallback(os.Getenv("MISSION_VAULT"), "~/vault")
+	vault := cmp.Or(os.Getenv("MISSION_VAULT"), "~/vault")
 	store, err := vaultfs.Open(vault)
 	if err != nil {
 		return zero, err
@@ -82,11 +82,11 @@ func cliMissionPost(ctx context.Context, b bus.Store, args platform.Args, in bus
 	if err != nil {
 		return zero, err
 	}
-	envRun := platform.Fallback(os.Getenv("MISSION_RUN"), os.Getenv("MISSION_ATTEMPT"))
+	envRun := cmp.Or(os.Getenv("MISSION_RUN"), os.Getenv("MISSION_ATTEMPT"))
 	if run := in.Labels["run"]; run != "" && envRun != "" && run != envRun {
 		return zero, mission.Problem("run_mismatch", "post run does not match MISSION_RUN")
 	}
-	run := platform.Fallback(in.Labels["run"], envRun)
+	run := cmp.Or(in.Labels["run"], envRun)
 	if run == "" {
 		run = r.State.Active
 	}

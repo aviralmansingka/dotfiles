@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func generalCLI(t *testing.T, s *App, argv ...string) (any, error) {
 	t.Helper()
-	a, e := platform.ParseArgs(argv)
+	a, e := parseArgs(argv)
 	must(t, e)
 	return dispatch(a.At(0), a, s)
 }
@@ -199,7 +199,7 @@ func TestDefineFreezesMerged(t *testing.T) {
 			r, e := s.load(h)
 			must(t, e)
 			r.Mission.Steps[1].Title = "Edited"
-			b, e := platform.Markdown(r.Mission, r.Mission.Body)
+			b, e := vaultfs.Markdown(r.Mission, r.Mission.Body)
 			must(t, e)
 			file := filepath.Join(t.TempDir(), "brief.md")
 			must(t, os.WriteFile(file, b, 0600))
@@ -222,7 +222,7 @@ func TestDefineFreezesMerged(t *testing.T) {
 			}
 		})
 	}
-	if _, e := platform.ParseArgs([]string{"define", "--reset"}); e == nil {
+	if _, e := parseArgs([]string{"define", "--reset"}); e == nil {
 		t.Fatal("reset remains")
 	}
 }
@@ -325,7 +325,7 @@ func TestCommanderRefused(t *testing.T) {
 	}
 	r, e := s.load(h)
 	must(t, e)
-	b, e := platform.Markdown(r.Mission, r.Mission.Body)
+	b, e := vaultfs.Markdown(r.Mission, r.Mission.Body)
 	must(t, e)
 	p := filepath.Join(t.TempDir(), "brief.md")
 	must(t, os.WriteFile(p, b, 0600))

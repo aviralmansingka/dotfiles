@@ -14,8 +14,8 @@ import (
 	"testing"
 
 	"mission.local/prototype/internal/adapters/sqlitebus"
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -263,7 +263,7 @@ func TestProgressReplyBriefing(t *testing.T) {
 			if tc.label != "" {
 				r := f.record()
 				r.Mission.Labels["update_every"] = tc.label
-				body, err := platform.Markdown(r.Mission, r.Mission.Body)
+				body, err := vaultfs.Markdown(r.Mission, r.Mission.Body)
 				must(t, err)
 				path := filepath.Join(f.root, "cadence.md")
 				must(t, os.WriteFile(path, body, 0o600))
@@ -314,7 +314,7 @@ func TestEvidencePostRecoversGeneratedKey(t *testing.T) {
 	path := filepath.Join(f.logs, "evidence.txt")
 	must(t, os.WriteFile(path, []byte("retry evidence"), 0o600))
 	argv := []string{"reply", strconv.FormatInt(f.rootID("S01"), 10), "Evidence ready", "--evidence", path}
-	args, err := platform.ParseArgs(argv)
+	args, err := parseArgs(argv)
 	must(t, err)
 	out := busResponse{}
 	err = runBus(ctx, failing, args, "ledger-test/"+ledgerTrooper, "mission", out)
@@ -337,7 +337,7 @@ func TestEvidencePostRecoversGeneratedKey(t *testing.T) {
 	if len(before.State.Attempts[0].Evidence) != 1 {
 		t.Fatal("ledger evidence must survive the failed bus write")
 	}
-	args, err = platform.ParseArgs(append(argv, "--idempotency-key", response.Data.Key))
+	args, err = parseArgs(append(argv, "--idempotency-key", response.Data.Key))
 	must(t, err)
 	out = busResponse{}
 	must(t, runBus(ctx, failing, args, "ledger-test/"+ledgerTrooper, "mission", out))

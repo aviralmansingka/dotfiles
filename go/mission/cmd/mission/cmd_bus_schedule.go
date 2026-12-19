@@ -6,18 +6,18 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/clock"
 )
 
-func runSchedule(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
+func runSchedule(ctx context.Context, s bus.Store, a Args, actor, base string, out busResponse) error {
 	out["next"] = base + " schedules"
 	switch {
 	case a.At(0) == "schedules" && a.At(1) == "run":
 		if len(a.Pos) != 2 {
 			return mission.Problem("usage", "schedules run takes no arguments")
 		}
-		n, err := s.SendDue(ctx, platform.Now())
+		n, err := s.SendDue(ctx, clock.Now())
 		out["sent"] = n
 		return err
 	case a.At(0) == "schedules":
@@ -43,7 +43,7 @@ func runSchedule(ctx context.Context, s bus.Store, a platform.Args, actor, base 
 		out["schedule"] = sch
 		return err
 	}
-	in, err := cliScheduleInput(ctx, s, a, actor, platform.Now())
+	in, err := cliScheduleInput(ctx, s, a, actor, clock.Now())
 	if err != nil {
 		return err
 	}
@@ -56,7 +56,7 @@ func runSchedule(ctx context.Context, s bus.Store, a platform.Args, actor, base 
 	return nil
 }
 
-func cliScheduleInput(ctx context.Context, s bus.Store, a platform.Args, actor string, now time.Time) (bus.ScheduleInput, error) {
+func cliScheduleInput(ctx context.Context, s bus.Store, a Args, actor string, now time.Time) (bus.ScheduleInput, error) {
 	in := bus.ScheduleInput{Author: actor, Text: a.At(2)}
 	target := a.At(1)
 	if target == "" || len(a.Pos) != 3 {
@@ -128,7 +128,7 @@ func cliScheduleInput(ctx context.Context, s bus.Store, a platform.Args, actor s
 	return in, err
 }
 
-func scheduleTime(a platform.Args, flag string, now time.Time) (time.Time, error) {
+func scheduleTime(a Args, flag string, now time.Time) (time.Time, error) {
 	if t, err := bus.ParseAt(a.Get(flag), now); err == nil {
 		return t, nil
 	}

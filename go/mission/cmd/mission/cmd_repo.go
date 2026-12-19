@@ -6,10 +6,9 @@ import (
 
 	"mission.local/prototype/internal/adapters/github"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
-func cmdRepo(a platform.Args, s *App) (any, error) {
+func cmdRepo(a Args, s *App) (any, error) {
 	switch a.At(1) {
 	case "add":
 		if !a.Has("checkout") {
@@ -26,7 +25,7 @@ func cmdRepo(a platform.Args, s *App) (any, error) {
 	return nil, mission.Problem("usage", "use repo add or repo list")
 }
 
-func trackerSettings(a platform.Args) (mission.TrackerSettings, error) {
+func trackerSettings(a Args) (mission.TrackerSettings, error) {
 	cfg := mission.TrackerSettings{Tracker: a.Get("tracker"), GitHubRepo: a.Get("github-repo"), LinearTeam: strings.TrimSpace(a.Get("linear-team"))}
 	if cfg.Tracker != "github" && a.Flags["github-repo"] != nil {
 		return cfg, mission.Problem("usage", "--github-repo requires --tracker github")

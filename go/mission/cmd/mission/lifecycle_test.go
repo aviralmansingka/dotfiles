@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func TestOwnershipAndIdempotentHooks(t *testing.T) {
@@ -214,9 +214,9 @@ func TestWriterRequiresLinkedWorktree(t *testing.T) {
 	r, e := s.load(h)
 	must(t, e)
 	r.Mission.Kind = "implementation"
-	b, e := platform.Markdown(r.Mission, r.Mission.Body)
+	b, e := vaultfs.Markdown(r.Mission, r.Mission.Body)
 	must(t, e)
-	must(t, platform.AtomicWrite(p, b))
+	must(t, vaultfs.AtomicWrite(p, b))
 	_, e = s.mutate(h, func(r *mission.Record) error { r.State.SpecHash = mission.Digest(b); return nil })
 	must(t, e)
 	_, e = s.claim(h, "", runSpec{Actor: "worker", Cwd: root})

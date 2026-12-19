@@ -1,10 +1,10 @@
 package main
 
 import (
+	"os"
 	"testing"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 type fakeCatalog struct {
@@ -65,10 +65,11 @@ func TestCheckBindingKeepsItsPolicyOrder(t *testing.T) {
 	must(t, e)
 	repo, e := s.Repo.Repo("dotfiles")
 	must(t, e)
-	binding := repo.Bindings[platform.Machine()]
+	host, _ := os.Hostname()
+	binding := repo.Bindings[host]
 	cwd := "/checkouts/mission-order"
 	f := fakeCatalog{
-		machine: platform.Machine(),
+		machine: host,
 		common:  map[string]string{binding: "/repo/.git", cwd: "/other/.git"},
 		root:    map[string]string{cwd: cwd},
 		gitDir:  map[string]string{cwd: "/repo/.git/worktrees/mission-order"},
@@ -99,7 +100,7 @@ func TestCheckBindingKeepsItsPolicyOrder(t *testing.T) {
 	}
 	other := addMission(t, s, "other-mission")
 	_, e = s.mutate(other, func(r *mission.Record) error {
-		r.State.Runtime = &mission.RuntimeBinding{Machine: platform.Machine(), Common: "/repo/.git", Cwd: cwd, Branch: "mission/other-mission"}
+		r.State.Runtime = &mission.RuntimeBinding{Machine: host, Common: "/repo/.git", Cwd: cwd, Branch: "mission/other-mission"}
 		return nil
 	})
 	must(t, e)

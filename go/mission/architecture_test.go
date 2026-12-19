@@ -15,26 +15,15 @@ import (
 const module = "mission.local/prototype/"
 
 var allowed = map[string]bool{
-	"cmd/mission -> internal/platform":                           true,
 	"cmd/mission -> os/exec":                                     true,
 	"internal/adapters/githubsync -> internal/adapters/mirror":   true,
 	"internal/adapters/github -> internal/adapters/ticketmd":     true,
 	"internal/adapters/httpbus -> internal/adapters/blobstore":   true,
-	"internal/adapters/httpbus -> internal/platform":             true,
 	"internal/adapters/linearsync -> internal/adapters/mirror":   true,
 	"internal/adapters/linear -> internal/adapters/ticketmd":     true,
 	"internal/adapters/pgbus -> internal/adapters/blobstore":     true,
-	"internal/adapters/pgbus -> internal/platform":               true,
 	"internal/adapters/sqlitebus -> internal/adapters/blobstore": true,
-	"internal/adapters/sqlitebus -> internal/platform":           true,
 	"internal/adapters/unfurl -> internal/adapters/slack":        true,
-	"internal/adapters/checks -> internal/platform":              true,
-	"internal/adapters/gitworktree -> internal/platform":         true,
-	"internal/adapters/vaultfs -> internal/platform":             true,
-	"internal/platform: outside every layer":                     true,
-	"internal/ports/bus -> internal/platform":                    true,
-	"internal/ports/bus -> os":                                   true,
-	"internal/ui/holotable -> internal/platform":                 true,
 }
 
 type layer struct {
