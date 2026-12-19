@@ -1,8 +1,11 @@
-package slack
+package mrkdwn
 
 import "testing"
 
-var users = map[string]string{"U0456": "aviral", "U0789": "aviral/captain-bus"}
+var (
+	users  = map[string]string{"U0456": "aviral", "U0789": "aviral/captain-bus"}
+	actors = map[string]string{"aviral": "U0456", "aviral/captain-bus": "U0789"}
+)
 
 func TestToBus(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
@@ -70,14 +73,13 @@ func TestMarkdownToMrkdwn(t *testing.T) {
 		{"2 * 3 * 4 and a*b", "2 * 3 * 4 and a*b"},
 		{"ping @slack.U0888 and @slack.W0111.", "ping <@U0888> and <@W0111>."},
 	} {
-		if got := ToSlack("bo", c.in, invert(users)); got != c.want {
+		if got := ToSlack("bo", c.in, actors); got != c.want {
 			t.Errorf("ToSlack(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
 }
 
 func TestToSlack(t *testing.T) {
-	actors := invert(users)
 	for _, c := range []struct{ author, in, want string }{
 		{"bo", "hi @aviral.", "hi <@U0456>."},
 		{"aviral/judge-x-1", "@captain-bus ready", "<@U0789> ready"},

@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"time"
 
+	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/adapters/httpbus"
 	"mission.local/prototype/internal/adapters/pgbus"
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -47,11 +50,31 @@ func openBus(ctx context.Context) (missionBus, error) {
 	}
 	switch {
 	case httpbus.IsURL(loc):
-		return httpbus.Dial(loc)
+		return httpbus.Dial(loc, blobstore.Dir(blobstore.CacheDir()))
 	case pgbus.IsURL(loc):
-		return pgbus.Open(ctx, loc)
+		return openPostgres(ctx, loc)
 	}
-	return sqlitebus.Open(ctx, loc)
+	return openSQLite(ctx, loc)
+}
+
+func openSQLite(ctx context.Context, path string) (*sqlitebus.Store, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	return sqlitebus.Open(ctx, path, blobstore.Dir(abs+".files"))
+}
+
+func openPostgres(ctx context.Context, dsn string) (*pgbus.Store, error) {
+	r2, err := blobstore.R2FromEnv()
+	if err != nil {
+		return nil, err
+	}
+	var bucket blob.Bucket
+	if r2 != nil {
+		bucket = r2
+	}
+	return pgbus.Open(ctx, dsn, blobstore.Dir(blobstore.CacheDir()), bucket)
 }
 
 // openDirectBus is a store this process owns: dispatch and serve need one.

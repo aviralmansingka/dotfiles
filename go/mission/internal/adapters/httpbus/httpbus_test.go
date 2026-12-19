@@ -13,6 +13,7 @@ import (
 	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/adapters/pgbus"
 	"mission.local/prototype/internal/adapters/sqlitebus"
+	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/bus/bustest"
 )
@@ -37,7 +38,7 @@ func client(t *testing.T, base, token string) *Client {
 
 func sqlite(t *testing.T, path string) *sqlitebus.Store {
 	t.Helper()
-	s, err := sqlitebus.Open(context.Background(), path)
+	s, err := sqlitebus.Open(context.Background(), path, blobstore.Dir(path+".files"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +55,7 @@ func TestPortConformanceOverSQLite(t *testing.T) {
 
 func TestPortConformanceOverPostgres(t *testing.T) {
 	bustest.Run(t, func(t *testing.T) (bus.Store, func(*testing.T) bus.Store) {
-		s, err := pgbus.Open(context.Background(), pgbus.ScratchURL(t))
+		s, err := pgbus.Open(context.Background(), pgbus.ScratchURL(t), blobstore.Dir(t.TempDir()), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,7 +97,7 @@ func TestTokensScopeActors(t *testing.T) {
 			t.Fatalf("whoami = %q, %v; want %q", got, err, want)
 		}
 	}
-	if u, err := ana.PresignedURL(ctx, http.MethodGet, blobstore.Sum(nil)); err != nil || u != "" {
+	if u, err := ana.PresignedURL(ctx, http.MethodGet, blob.Sum(nil)); err != nil || u != "" {
 		t.Fatalf("a bus without a bucket presigned %q, %v", u, err)
 	}
 	if _, err := ana.Read(ctx, bus.ReadFilter{Channel: "c"}); err != nil {
@@ -149,13 +150,13 @@ func TestAttachmentsDownloadOnceIntoTheCache(t *testing.T) {
 	if err != nil || a.SHA256 != posted.Message.Attachments[0].SHA256 {
 		t.Fatalf("attachment %+v, %v", a, err)
 	}
-	if got, _ := os.ReadFile(path); string(got) != "ok\n" || filepath.Dir(path) != string(reader.Cache) {
+	if got, _ := os.ReadFile(path); string(got) != "ok\n" || filepath.Dir(path) != string(reader.Cache.(blobstore.Dir)) {
 		t.Fatalf("%s holds %q", path, got)
 	}
 	if _, err := reader.Post(ctx, bus.PostInput{Channel: "c", Author: "ana", Text: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := reader.putBlob(ctx, blobstore.Sum([]byte("a")), []byte("b")); !errors.Is(err, bus.ErrInvalid) {
+	if err := reader.putBlob(ctx, blob.Sum([]byte("a")), []byte("b")); !errors.Is(err, bus.ErrInvalid) {
 		t.Fatalf("mismatched upload: %v", err)
 	}
 }

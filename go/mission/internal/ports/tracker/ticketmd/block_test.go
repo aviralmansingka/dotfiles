@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"mission.local/prototype/internal/adapters/ticketmd"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/tracker"
+	"mission.local/prototype/internal/ports/tracker/ticketmd"
 )
 
 func TestBlockHashAndRepair(t *testing.T) {

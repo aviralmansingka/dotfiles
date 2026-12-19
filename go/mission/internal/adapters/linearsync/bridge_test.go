@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -94,7 +95,7 @@ type harness struct {
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	ctx := context.Background()
-	store, err := sqlitebus.Open(ctx, filepath.Join(t.TempDir(), "bus.db"))
+	store, err := sqlitebus.Open(ctx, filepath.Join(t.TempDir(), "bus.db"), blobstore.Dir(t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
 	}

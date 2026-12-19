@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"mission.local/prototype/internal/adapters/blobstore"
+	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/clock"
 )
@@ -25,7 +25,7 @@ type Backend interface {
 	bus.Links
 	bus.UnfurlCache
 	bus.UnfurlHider
-	blobstore.Blobs
+	blob.Store
 	Attachment(ctx context.Context, ref string) (bus.Attachment, string, error)
 	SetPresence(ctx context.Context, actor string, ttl time.Duration) error
 	Live(ctx context.Context, actor string) (bool, error)

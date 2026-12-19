@@ -28,7 +28,7 @@ func doctorEnv(t *testing.T, loc string) {
 func fileBus(t *testing.T) (string, *sqlitebus.Store) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "bus.db")
-	s, err := sqlitebus.Open(context.Background(), path)
+	s, err := openSQLite(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestDoctorPassesOnPostgres(t *testing.T) {
 	if strings.Contains(out, "search_path") || strings.Contains(out, "@") {
 		t.Fatalf("the output shows connection details:\n%s", out)
 	}
-	s, err := pgbus.Open(context.Background(), loc)
+	s, err := openPostgres(context.Background(), loc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestDoctorPassesOverHTTPS(t *testing.T) {
 
 func TestDoctorMovesAttachmentsThroughPresignedURLs(t *testing.T) {
 	bucket := blobstore.ScratchBucket(t)
-	s, err := pgbus.Open(context.Background(), pgbus.ScratchURL(t))
+	s, err := openPostgres(context.Background(), pgbus.ScratchURL(t))
 	if err != nil {
 		t.Fatal(err)
 	}

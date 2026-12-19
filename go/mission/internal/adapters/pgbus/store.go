@@ -18,7 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 
-	"mission.local/prototype/internal/adapters/blobstore"
+	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/clock"
 )
@@ -32,8 +32,8 @@ const defaultPool = 4
 
 type Store struct {
 	db     *sql.DB
-	cache  blobstore.Dir
-	bucket *blobstore.S3
+	cache  blob.Store
+	bucket blob.Bucket
 	now    func() time.Time
 	poll   time.Duration
 }
@@ -46,7 +46,7 @@ func IsURL(s string) bool {
 
 // Open connects to a postgres:// URL and migrates it. Statements run without
 // named prepared statements, so a PgBouncer-style transaction pooler works.
-func Open(ctx context.Context, dsn string) (*Store, error) {
+func Open(ctx context.Context, dsn string, cache blob.Store, bucket blob.Bucket) (*Store, error) {
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("%w: postgres url: %v", bus.ErrInvalid, err)
@@ -62,12 +62,7 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 	db.SetMaxOpenConns(pool)
 	db.SetMaxIdleConns(pool)
 	db.SetConnMaxIdleTime(time.Minute)
-	bucket, err := blobstore.R2FromEnv()
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
-	s := &Store{db: db, cache: blobstore.Dir(blobstore.CacheDir()), bucket: bucket, now: func() time.Time { return clock.Now().UTC() },
+	s := &Store{db: db, cache: cache, bucket: bucket, now: func() time.Time { return clock.Now().UTC() },
 		poll: 100 * time.Millisecond}
 	if err := s.migrate(ctx); err != nil {
 		db.Close()

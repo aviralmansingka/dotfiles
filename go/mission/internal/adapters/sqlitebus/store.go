@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"mission.local/prototype/internal/adapters/blobstore"
+	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/clock"
 	_ "modernc.org/sqlite"
@@ -39,23 +39,20 @@ func DefaultPath() (string, error) {
 	return filepath.Join(home, ".local", "state", "mission", "bus.db"), nil
 }
 
+type Files interface {
+	blob.Store
+	File(sha string) string
+}
+
 type Store struct {
 	db    *sql.DB
-	blobs blobstore.Dir
+	blobs Files
 	now   func() time.Time
 }
 
 var _ bus.Store = (*Store)(nil)
 
-func OpenDefault(ctx context.Context) (*Store, error) {
-	p, err := DefaultPath()
-	if err != nil {
-		return nil, err
-	}
-	return Open(ctx, p)
-}
-
-func Open(ctx context.Context, path string) (*Store, error) {
+func Open(ctx context.Context, path string, files Files) (*Store, error) {
 	if path == "" {
 		return nil, fmt.Errorf("%w: empty bus path", bus.ErrInvalid)
 	}
@@ -76,7 +73,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db: db, blobs: blobstore.Dir(abs + ".files"), now: func() time.Time { return clock.Now().UTC() }}
+	s := &Store{db: db, blobs: files, now: func() time.Time { return clock.Now().UTC() }}
 	if err := s.migrate(ctx); err != nil {
 		db.Close()
 		return nil, err

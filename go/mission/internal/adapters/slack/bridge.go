@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/bus/mrkdwn"
 )
 
 type API interface {
@@ -81,7 +82,7 @@ func slackEmoji(busName string) string {
 	return busName
 }
 
-func (b *Bridge) name(ctx context.Context) Names {
+func (b *Bridge) name(ctx context.Context) mrkdwn.Names {
 	return func(id string) string {
 		if id == "" {
 			return ""
@@ -106,7 +107,7 @@ func (b *Bridge) name(ctx context.Context) Names {
 }
 
 func (b *Bridge) toBus(ctx context.Context, text string) string {
-	return ToBus(text, b.Config.Users, b.name(ctx))
+	return mrkdwn.ToBus(text, b.Config.Users, b.name(ctx))
 }
 
 func (b *Bridge) Inbound(ctx context.Context, m Message) error {
@@ -277,7 +278,7 @@ func (b *Bridge) actor(user string) string {
 	if actor, ok := b.Config.Users[user]; ok {
 		return actor
 	}
-	return UnmappedActor(user)
+	return mrkdwn.UnmappedActor(user)
 }
 
 func (b *Bridge) slackSide(actor string) bool {
@@ -356,7 +357,7 @@ func (b *Bridge) apply(ctx context.Context, c bus.Change) error {
 	}
 	switch {
 	case c.Kind == "edit" && link.Origin == bus.SlackOriginBus && msg.DeletedAt == nil:
-		err = b.API.UpdateMessage(ctx, link.Channel, link.TS, ToSlack(msg.Author, msg.Text, invert(b.Config.Users)))
+		err = b.API.UpdateMessage(ctx, link.Channel, link.TS, mrkdwn.ToSlack(msg.Author, msg.Text, invert(b.Config.Users)))
 	case c.Kind == "delete" && link.Origin == bus.SlackOriginBus:
 		err = b.API.DeleteMessage(ctx, link.Channel, link.TS)
 	case c.Kind == "react" && !b.slackSide(c.Actor):
@@ -417,7 +418,7 @@ func (b *Bridge) send(ctx context.Context, m bus.Message, channel string) error 
 	if b.Username != nil {
 		username = b.Username(m.Author)
 	}
-	ts, err := b.API.PostMessage(ctx, channel, thread, username, Icon(m.Author), ToSlack(m.Author, m.Text, invert(b.Config.Users)))
+	ts, err := b.API.PostMessage(ctx, channel, thread, username, Icon(m.Author), mrkdwn.ToSlack(m.Author, m.Text, invert(b.Config.Users)))
 	if err != nil {
 		return fmt.Errorf("slack post of message %d: %w", m.ID, err)
 	}

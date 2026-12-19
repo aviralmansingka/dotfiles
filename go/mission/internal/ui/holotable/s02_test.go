@@ -16,6 +16,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -32,7 +33,7 @@ func TestMain(m *testing.M) {
 
 func postFromEnv(path string) int {
 	ctx := context.Background()
-	s, err := sqlitebus.Open(ctx, path)
+	s, err := sqlitebus.Open(ctx, path, blobstore.Dir(path+".files"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -647,7 +648,7 @@ func within(d time.Duration, cond func() bool) (time.Duration, bool) {
 func TestLivePostFromAnotherProcess(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bus.db")
 	ctx, cancel := context.WithCancel(context.Background())
-	s, err := sqlitebus.Open(ctx, path)
+	s, err := sqlitebus.Open(ctx, path, blobstore.Dir(path+".files"))
 	if err != nil {
 		t.Fatal(err)
 	}

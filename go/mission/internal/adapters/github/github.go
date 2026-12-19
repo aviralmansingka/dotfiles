@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"mission.local/prototype/internal/adapters/ticketmd"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/tracker"
+	"mission.local/prototype/internal/ports/tracker/ticketmd"
 )
 
 type Tracker struct {
