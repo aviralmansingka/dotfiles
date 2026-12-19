@@ -8,7 +8,9 @@ import (
 	"mission.local/prototype/internal/adapters/github"
 	"mission.local/prototype/internal/adapters/gitworktree"
 	"mission.local/prototype/internal/adapters/linear"
+	"mission.local/prototype/internal/adapters/osproc"
 	"mission.local/prototype/internal/adapters/pisession"
+	"mission.local/prototype/internal/adapters/rex"
 	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
@@ -46,7 +48,7 @@ func newApp(v missions.Vault, writer string) *missions.App {
 	exe, _ := os.Executable()
 	return &missions.App{
 		Repo: v, Checks: checks.New(), Catalog: hostCatalog{}, Worktrees: gitworktree.Workspace{},
-		Beats: beats, Bus: beats.bus, Tracker: mirrorFor(v),
+		Beats: beats, Rex: rex.CLI{}, Procs: osproc.Starter{}, Bus: beats.bus, Tracker: mirrorFor(v),
 		Exe: exe, Terminal: terminal(), BeatEvery: beatInterval,
 		Version: func() string { return versionSummary(rexVersionRead()) },
 		Writer:  writer,

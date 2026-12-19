@@ -2,11 +2,11 @@ package missions
 
 import (
 	"cmp"
+	"context"
 	"crypto/rand"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/proc"
 )
 
 func runAgent(s *App, handle, agent, cwd string, argv []string) (mission.Record, error) {
@@ -253,11 +254,11 @@ const (
 )
 
 func (s *App) floatRun(h string, a mission.Attempt, req HarnessRun, anchor *mission.Seat) (mission.Seat, error) {
-	session, e := rexSessionOf(anchor)
+	session, e := s.rexSessionOf(anchor)
 	if e != nil {
 		return mission.Seat{}, e
 	}
-	view, e := rexAPI("session.view", map[string]any{"session_id": session})
+	view, e := s.Rex.Call("session.view", map[string]any{"session_id": session})
 	if e != nil {
 		return mission.Seat{}, rexProblem("session.view", e)
 	}
@@ -267,7 +268,7 @@ func (s *App) floatRun(h string, a mission.Attempt, req HarnessRun, anchor *miss
 	}
 	offset := floatBase + floatStep*float64(floating%floatSteps)
 	label := fmt.Sprintf("%s %s %s", strings.SplitN(h, "/", 2)[1], a.Step, a.Agent)
-	v, e := rexAPI("session.new_layer", map[string]any{
+	v, e := s.Rex.Call("session.new_layer", map[string]any{
 		"session_id": session,
 		"window_id":  window,
 		"bounds":     map[string]any{"x": offset, "y": offset, "w": floatSize, "h": floatSize},
@@ -283,7 +284,7 @@ func (s *App) floatRun(h string, a mission.Attempt, req HarnessRun, anchor *miss
 		return mission.Seat{}, mission.Problem("rex_error", "rex created the float for %s without returning its block id", a.ID)
 	}
 	if layer != "" {
-		if _, e := rexAPI("session.set_layer_state", map[string]any{"session_id": session, "layer_id": layer, "state": "minimized"}); e != nil {
+		if _, e := s.Rex.Call("session.set_layer_state", map[string]any{"session_id": session, "layer_id": layer, "state": "minimized"}); e != nil {
 			return mission.Seat{}, rexProblem("session.set_layer_state", e)
 		}
 	}
@@ -363,37 +364,31 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 		return r, e
 	}
 	defer log.Close()
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Dir = c.Attempt.Cwd
-	cmd.Env = os.Environ()
+	spec := proc.Spec{Argv: argv, Dir: c.Attempt.Cwd, Env: os.Environ(), WaitDelay: 3 * time.Second}
 	for k, v := range c.Environment {
-		cmd.Env = append(cmd.Env, k+"="+v)
+		spec.Env = append(spec.Env, k+"="+v)
 	}
-	cmd.Stdin = os.Stdin
+	spec.Stdin = os.Stdin
 	if !interactive && harnessOf(argv) != "" {
-		cmd.Stdin = nil
+		spec.Stdin = nil
 	}
 	if interactive {
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		spec.Stdout, spec.Stderr = os.Stdout, os.Stderr
 	} else {
-		cmd.Stdout = io.MultiWriter(os.Stderr, log)
-		cmd.Stderr = io.MultiWriter(os.Stderr, log)
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		spec.Stdout = io.MultiWriter(os.Stderr, log)
+		spec.Stderr = io.MultiWriter(os.Stderr, log)
+		spec.OwnGroup = true
 	}
-	cmd.WaitDelay = 3 * time.Second
 	launched := time.Now()
-	if e = cmd.Start(); e != nil {
+	p, e := s.Procs.Start(context.Background(), spec)
+	if e != nil {
 		r, fe := s.Release(handle, "", id, "process did not start: "+e.Error())
 		if fe != nil {
 			return r, fe
 		}
 		return r, mission.Problem("process_start_failed", "%v", e)
 	}
-	pid := cmd.Process.Pid
-	target := -pid
-	if interactive {
-		target = pid
-	}
+	pid := p.Pid()
 	started, e := s.Update(handle, func(r *mission.Record) error {
 		a, e := runFor(r, id)
 		if e != nil {
@@ -412,7 +407,7 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 	halted := make(chan struct{})
 	if e != nil {
 		lost <- e
-		_ = syscall.Kill(target, syscall.SIGTERM)
+		_ = p.Signal(syscall.SIGTERM)
 	}
 	sigs := make(chan os.Signal, 2)
 	done := make(chan struct{})
@@ -421,11 +416,11 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 		tick := time.NewTicker(s.BeatEvery)
 		defer tick.Stop()
 		stop := func() {
-			_ = syscall.Kill(target, syscall.SIGTERM)
+			_ = p.Signal(syscall.SIGTERM)
 			select {
 			case <-done:
 			case <-time.After(2 * time.Second):
-				_ = syscall.Kill(target, syscall.SIGKILL)
+				_ = p.Signal(syscall.SIGKILL)
 			}
 		}
 		for {
@@ -453,17 +448,11 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 			}
 		}
 	}()
-	waitErr := cmd.Wait()
+	waitErr := p.Wait()
 	close(done)
 	signal.Stop(sigs)
 	_ = log.Sync()
-	code := 0
-	if waitErr != nil {
-		code = 1
-		if x, ok := waitErr.(*exec.ExitError); ok {
-			code = x.ExitCode()
-		}
-	}
+	code := proc.ExitCode(waitErr)
 	r, e := s.Update(handle, func(r *mission.Record) error {
 		a, e := mission.FindAttempt(&r.State, id)
 		if e != nil {
@@ -498,7 +487,7 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 		return r, e
 	default:
 	}
-	if !interactive && syscall.Kill(target, 0) == nil {
+	if !interactive && p.Signal(0) == nil {
 		return r, mission.Problem("needs_reconciliation", "tracked process exited, but descendants remain in process group %d; the claim is kept", pid)
 	}
 	if _, e := runFor(&r, id); e != nil {

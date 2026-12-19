@@ -3,10 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"runtime/debug"
 	"strings"
 	"time"
+
+	"mission.local/prototype/internal/adapters/rex"
 )
 
 const versionUnknown = "unknown"
@@ -50,8 +51,6 @@ func stampLine(ld buildStamp, info *debug.BuildInfo, ok bool) string {
 	return fmt.Sprintf("mission %s rev %s time %s", version, revision, at)
 }
 
-var rexVersionArgs = []string{"--version"}
-
 var rexVersionRead = rexVersion
 
 const rexVersionTimeout = 2 * time.Second
@@ -59,7 +58,7 @@ const rexVersionTimeout = 2 * time.Second
 func rexVersion() string {
 	ctx, cancel := context.WithTimeout(context.Background(), rexVersionTimeout)
 	defer cancel()
-	out, e := exec.CommandContext(ctx, "rex", rexVersionArgs...).CombinedOutput()
+	out, e := rex.CLI{}.Version(ctx)
 	if e != nil {
 		return versionUnknown
 	}

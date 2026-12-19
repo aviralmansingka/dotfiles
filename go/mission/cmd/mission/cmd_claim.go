@@ -10,7 +10,7 @@ import (
 
 func cmdClaim(a Args, s *missions.App) (any, error) {
 	h, step, _ := stepArgs(a)
-	return s.Claim(h, step, missions.RunSpec{Actor: cmp.Or(a.Get("agent"), missions.DefaultActor()), SessionID: a.Get("session-id"), Cwd: a.Get("cwd"), Take: a.Has("take")})
+	return s.Claim(h, step, missions.RunSpec{Actor: cmp.Or(a.Get("agent"), s.DefaultActor()), SessionID: a.Get("session-id"), Cwd: a.Get("cwd"), Take: a.Has("take")})
 }
 
 func cmdWorkspace(a Args, s *missions.App) (any, error) {

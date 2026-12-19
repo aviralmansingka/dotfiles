@@ -4,7 +4,17 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"mission.local/prototype/internal/adapters/rex"
 )
+
+var rexAPI = rex.CLI{}.Call
+
+type rexSeam struct{}
+
+func (rexSeam) Call(method string, args map[string]any) (map[string]any, error) {
+	return rexAPI(method, args)
+}
 
 type rexFake struct {
 	sessions []string

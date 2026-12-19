@@ -172,7 +172,7 @@ func (s *App) Finish(h, id string, failed bool, note string) (mission.Record, er
 				if _, e := s.stepTip(*r, *a); e != nil {
 					return e
 				}
-				if e := requireCommitted(*r, a.Cwd); e != nil {
+				if e := s.requireCommitted(*r, a.Cwd); e != nil {
 					return e
 				}
 			}

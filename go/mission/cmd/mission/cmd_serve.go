@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,16 +9,17 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"mission.local/prototype/internal/adapters/httpbus"
+	"mission.local/prototype/internal/adapters/osproc"
 	"mission.local/prototype/internal/adapters/slack"
 	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/app/wake"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/proc"
 )
 
 const serveHelp = `Serve the bus over HTTP (the remote bus that MISSION_BUS=https://... reaches):
@@ -77,7 +79,7 @@ func runServe(ctx context.Context, a Args) error {
 	w := &wake.Waker{}
 	if hook := os.Getenv("MISSION_WAKE"); hook != "" {
 		w.Run = func(kind string) ([]byte, error) {
-			return exec.Command("sh", "-c", hook, "wake", kind).CombinedOutput()
+			return combinedOutput(osproc.Starter{}, "sh", "-c", hook, "wake", kind)
 		}
 	}
 	mux := http.NewServeMux()
@@ -113,4 +115,13 @@ func runServe(ctx context.Context, a Args) error {
 	}()
 	go wake.SendDueEvery(ctx, store, time.Second, w)
 	return srv.Serve(ln)
+}
+
+func combinedOutput(procs proc.Starter, argv ...string) ([]byte, error) {
+	var out bytes.Buffer
+	p, err := procs.Start(context.Background(), proc.Spec{Argv: argv, Stdout: &out, Stderr: &out})
+	if err == nil {
+		err = p.Wait()
+	}
+	return out.Bytes(), err
 }

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/proc"
 )
 
 type Actor struct {
@@ -147,6 +147,7 @@ type Dispatcher struct {
 	store     Bus
 	cfg       Config
 	harnesses Harnesses
+	procs     proc.Starter
 	log       io.Writer
 	tick      time.Duration
 	wake      chan struct{}
@@ -155,8 +156,8 @@ type Dispatcher struct {
 	seen      map[int64]bool
 }
 
-func New(store Bus, cfg Config, harnesses Harnesses, log io.Writer) *Dispatcher {
-	return &Dispatcher{store: store, cfg: cfg, harnesses: harnesses, log: log, tick: 200 * time.Millisecond, wake: make(chan struct{}, 1), seen: map[int64]bool{}}
+func New(store Bus, cfg Config, harnesses Harnesses, procs proc.Starter, log io.Writer) *Dispatcher {
+	return &Dispatcher{store: store, cfg: cfg, harnesses: harnesses, procs: procs, log: log, tick: 200 * time.Millisecond, wake: make(chan struct{}, 1), seen: map[int64]bool{}}
 }
 
 func (d *Dispatcher) logf(format string, args ...any) {
@@ -384,14 +385,12 @@ func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, sess
 	}
 	tctx, cancel := context.WithTimeout(ctx, d.cfg.Timeout)
 	defer cancel()
-	cmd := exec.CommandContext(tctx, argv[0], argv[1:]...)
 	var stdout, stderr bytes.Buffer
-	cmd.Dir, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = cwd, &stdout, &stderr, 2*time.Second
-	cmd.Env = env(j)
+	spec := proc.Spec{Argv: argv, Dir: cwd, Env: env(j), Stdout: &stdout, Stderr: &stderr, WaitDelay: 2 * time.Second}
 	stateOut := ""
 	if runner := strings.Fields(os.Getenv("MISSION_DISPATCH_RUNNER")); len(runner) > 0 {
-		cmd.Path, cmd.Args, cmd.Err = "", append(runner, argv...), nil
-		if cmd.Path, err = exec.LookPath(runner[0]); err != nil {
+		spec.Argv = append(runner, argv...)
+		if spec.Path, err = d.procs.LookPath(runner[0]); err != nil {
 			return "", session, "", fmt.Errorf("dispatch runner: %w", err)
 		}
 		stateIn, err := d.stateFile(ctx, sess.State)
@@ -404,10 +403,13 @@ func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, sess
 		}
 		defer os.RemoveAll(box)
 		stateOut = filepath.Join(box, "state.tar.gz")
-		cmd.Env = append(cmd.Env, "MISSION_DISPATCH_STATE_IN="+stateIn, "MISSION_DISPATCH_STATE_OUT="+stateOut, "MISSION_DISPATCH_HARNESS="+ac.Harness)
+		spec.Env = append(spec.Env, "MISSION_DISPATCH_STATE_IN="+stateIn, "MISSION_DISPATCH_STATE_OUT="+stateOut, "MISSION_DISPATCH_HARNESS="+ac.Harness)
 	}
 	began := time.Now()
-	err = cmd.Run()
+	p, err := d.procs.Start(tctx, spec)
+	if err == nil {
+		err = p.Wait()
+	}
 	if session == "" {
 		session = h.Discover(cwd, began)
 	}

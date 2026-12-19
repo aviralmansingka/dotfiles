@@ -12,6 +12,7 @@ import (
 	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/adapters/checks"
 	"mission.local/prototype/internal/adapters/gitworktree"
+	"mission.local/prototype/internal/adapters/osproc"
 	"mission.local/prototype/internal/adapters/pisession"
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/adapters/vaultfs"
@@ -109,7 +110,7 @@ func (b *testBus) LastBeat(run string) (time.Time, bool, error) {
 func newApp(v Vault, writer string) *App {
 	b := &testBus{}
 	return &App{Repo: v, Checks: checks.New(), Catalog: testCatalog{}, Worktrees: gitworktree.Workspace{},
-		Beats: b, Bus: b.bus, Exe: stubExe, BeatEvery: 30 * time.Second, Version: func() string { return "test" }, Writer: writer}
+		Beats: b, Rex: rexSeam{}, Procs: osproc.Starter{}, Bus: b.bus, Exe: stubExe, BeatEvery: 30 * time.Second, Version: func() string { return "test" }, Writer: writer}
 }
 
 func load(t *testing.T, s *App, h string) mission.Record {

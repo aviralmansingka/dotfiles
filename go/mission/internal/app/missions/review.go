@@ -3,7 +3,6 @@ package missions
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"slices"
 	"sort"
 	"strconv"
@@ -88,9 +87,9 @@ func decisionLine(h, id, decision, note string) string {
 	return fmt.Sprintf("mission accept %s %s --note %q", h, id, note)
 }
 
-func DefaultActor() string {
-	if out, e := exec.Command("git", "config", "--get", "user.name").Output(); e == nil {
-		if v := strings.TrimSpace(string(out)); v != "" {
+func (s *App) DefaultActor() string {
+	if out, e := s.Catalog.UserName(); e == nil {
+		if v := strings.TrimSpace(out); v != "" {
 			return v
 		}
 	}
@@ -178,7 +177,7 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 			}
 			actor := strings.TrimSpace(req.Actor)
 			if actor == "" {
-				actor = DefaultActor()
+				actor = s.DefaultActor()
 			}
 			if id != "" && decidedAlready(*r, id, req.Decision, actor, strings.TrimSpace(req.Note)) {
 				out = decisionOutcome{Already: true}
@@ -191,7 +190,7 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 		}
 		note, actor := strings.TrimSpace(req.Note), strings.TrimSpace(req.Actor)
 		if actor == "" {
-			actor = DefaultActor()
+			actor = s.DefaultActor()
 		}
 		var missing []string
 		if note == "" {
