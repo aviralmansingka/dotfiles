@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,8 +12,8 @@ import (
 	"syscall"
 	"time"
 
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 type captainView struct {
@@ -114,7 +115,7 @@ func (s *App) stop(h, note, actor string) (recordView, error) {
 		}
 		at := mission.Now()
 		a.Status, a.Updated = mission.StatusStopped, at
-		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "run-stopped", At: at, Summary: platform.Fallback(trimNote(note), "the general stopped the mission")})
+		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "run-stopped", At: at, Summary: cmp.Or(trimNote(note), "the general stopped the mission")})
 		return nil
 	})
 	return viewOf(r), e
@@ -163,7 +164,7 @@ func (s *App) restartRun(h string, a mission.Attempt, captain *mission.Seat) (re
 	if e != nil {
 		return out, e
 	}
-	req := harnessRun{Step: a.Step, Harness: platform.Fallback(a.Harness, stepLabel(r, a.Step, "harness", "pi")), Model: stepLabel(r, a.Step, "model", ""), Here: true, Resume: true}
+	req := harnessRun{Step: a.Step, Harness: cmp.Or(a.Harness, stepLabel(r, a.Step, "harness", "pi")), Model: stepLabel(r, a.Step, "model", ""), Here: true, Resume: true}
 	if a.Machine != s.Catalog.Machine() {
 		line := s.runLine("mission", h, a, req)
 		out.Action, out.Command = "remote", fmt.Sprintf("ssh %s %s", a.Machine, strings.TrimPrefix(line, "exec "))
@@ -197,7 +198,7 @@ func (s *App) restartRun(h string, a mission.Attempt, captain *mission.Seat) (re
 func stepLabel(r mission.Record, step, key, fallback string) string {
 	for _, st := range r.Mission.Steps {
 		if st.ID == step {
-			return platform.Fallback(st.Labels[key], fallback)
+			return cmp.Or(st.Labels[key], fallback)
 		}
 	}
 	return fallback
@@ -218,7 +219,7 @@ func (s *App) reopenMission(h, from, actor string) (captainView, error) {
 			return mission.Problem("worktree_required", "a scratch reopen cuts its branch in the mission worktree; prepare it with mission workspace %s", h)
 		}
 		branch := r.State.Sorties[len(r.State.Sorties)-1].Branch
-		if e := s.Worktrees.Cut(b.Cwd, branch, platform.Fallback(b.BaseCommit, b.Base)); e != nil {
+		if e := s.Worktrees.Cut(b.Cwd, branch, cmp.Or(b.BaseCommit, b.Base)); e != nil {
 			return e
 		}
 		if e := s.Worktrees.MarkOwner(b.Cwd, branch, s.Repo.VaultPath()+":"+h); e != nil {
@@ -259,7 +260,7 @@ func captainOrders(r mission.Record) string {
 	b.WriteString("## Run the steps in order\n\nRun one step at a time. Before each run, read the step's briefing with `mission steps " + h + " --record`.\n\n")
 	for i, st := range r.Mission.Steps {
 		state := r.State.Steps[st.ID].Status
-		fmt.Fprintf(&b, "%d. %s — %s (%s): `mission run %s %s`\n", i+1, st.ID, st.Title, platform.Fallback(state, "pending"), h, st.ID)
+		fmt.Fprintf(&b, "%d. %s — %s (%s): `mission run %s %s`\n", i+1, st.ID, st.Title, cmp.Or(state, "pending"), h, st.ID)
 		for _, cp := range r.Mission.Checkpoints {
 			if cp.After == st.ID {
 				fmt.Fprintf(&b, "   Checkpoint %s follows: pause step work until the general accepts it.\n", cp.ID)
@@ -295,7 +296,7 @@ func (s *App) seatCaptain(h string, resume bool) (captainView, error) {
 	if e != nil {
 		return captainView{}, e
 	}
-	if e = platform.AtomicWrite(brief, []byte(captainOrders(r))); e != nil {
+	if e = vaultfs.AtomicWrite(brief, []byte(captainOrders(r))); e != nil {
 		return captainView{}, e
 	}
 	so := r.State.Sorties[n-1]

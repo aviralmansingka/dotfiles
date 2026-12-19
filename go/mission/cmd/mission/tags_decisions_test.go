@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/adapters/sqlitebus"
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -199,7 +199,7 @@ func TestGeneralInbox(t *testing.T) {
 	must(t, json.Unmarshal(f.ok(ledgerTrooper, "reply", strconv.FormatInt(mention.Message.ID, 10), "More detail"), &reply))
 	f.ok(ledgerTrooper, "post", "general-noise", "Channel update")
 	failedHandle := "dotfiles/failed-mission"
-	definition, err := platform.Markdown(mission.Mission{Title: "Failed mission", Goal: "Notify the general once", Kind: "research", Labels: mission.Labels{"attempts": "1", "sorties": "1"}, Steps: []mission.Step{{ID: "S01", Title: "Fail"}}}, "")
+	definition, err := vaultfs.Markdown(mission.Mission{Title: "Failed mission", Goal: "Notify the general once", Kind: "research", Labels: mission.Labels{"attempts": "1", "sorties": "1"}, Steps: []mission.Step{{ID: "S01", Title: "Fail"}}}, "")
 	must(t, err)
 	path := filepath.Join(f.root, "failed-definition.md")
 	must(t, os.WriteFile(path, definition, 0o600))

@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func (s *Store) AddRepo(slug, checkout, remote string, settings ...mission.TrackerSettings) (mission.Repo, error) {
@@ -35,7 +34,7 @@ func (s *Store) AddRepo(slug, checkout, remote string, settings ...mission.Track
 		b, e := os.ReadFile(p)
 		registered := e == nil
 		if registered {
-			if _, e = platform.ParseMarkdown(b, &r); e != nil {
+			if _, e = ParseMarkdown(b, &r); e != nil {
 				return e
 			}
 			if r.Bindings == nil {
@@ -65,15 +64,16 @@ func (s *Store) AddRepo(slug, checkout, remote string, settings ...mission.Track
 			}
 			r.TrackerSettings = next
 		}
-		r.Bindings[platform.Machine()] = c
+		host, _ := os.Hostname()
+		r.Bindings[host] = c
 		if remote != "" {
 			r.Remote = remote
 		}
-		b, e = platform.Markdown(r, "# "+slug+"\n\nRepository registration for local mission execution. Checkout bindings are machine-specific.")
+		b, e = Markdown(r, "# "+slug+"\n\nRepository registration for local mission execution. Checkout bindings are machine-specific.")
 		if e != nil {
 			return e
 		}
-		return platform.AtomicWrite(p, b)
+		return AtomicWrite(p, b)
 	})
 	return r, err
 }
@@ -115,6 +115,6 @@ func (s *Store) Repo(slug string) (mission.Repo, error) {
 		return r, mission.Problem("repo_not_registered", "register %s with mission repo add first", slug)
 	}
 	r.Tracker = "vault"
-	_, e = platform.ParseMarkdown(b, &r)
+	_, e = ParseMarkdown(b, &r)
 	return r, e
 }

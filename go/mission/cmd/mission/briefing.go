@@ -6,8 +6,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 const artifactLimit = 16 << 20
@@ -76,7 +76,7 @@ func readBriefing(path, verb string) (*briefing, error) {
 	if path == "" {
 		return nil, mission.Problem("usage", "%s needs --brief FILE", verb)
 	}
-	data, e := platform.BoundedFile(path, artifactLimit)
+	data, e := boundedFile(path, artifactLimit)
 	if os.IsNotExist(e) {
 		return nil, mission.Problem("missing_artifact", "briefing file %s does not exist", path)
 	}
@@ -111,7 +111,7 @@ func (s *App) writeBriefing(r mission.Record, a *mission.Attempt, text string) e
 	if len(text) > artifactLimit {
 		return mission.Problem("too_large", "briefing exceeds 16 MiB")
 	}
-	if e = platform.AtomicWrite(p, []byte(text)); e != nil {
+	if e = vaultfs.AtomicWrite(p, []byte(text)); e != nil {
 		return e
 	}
 	a.Briefing = true

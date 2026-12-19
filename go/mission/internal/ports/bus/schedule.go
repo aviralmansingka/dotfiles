@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"mission.local/prototype/internal/platform"
+	"mission.local/prototype/internal/ports/clock"
 )
 
 const (
@@ -298,7 +298,7 @@ func WaitSending(ctx context.Context, s Store, after int64, wait func(context.Co
 		return wait(ctx, after)
 	}
 	for {
-		if _, err := s.SendDue(ctx, platform.Now()); err != nil {
+		if _, err := s.SendDue(ctx, clock.Now()); err != nil {
 			return 0, err
 		}
 		tick, cancel := context.WithTimeout(ctx, time.Second)

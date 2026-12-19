@@ -19,8 +19,8 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"mission.local/prototype/internal/adapters/blobstore"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/clock"
 )
 
 // writeLock serializes writers the way SQLite's immediate transactions do, so
@@ -67,7 +67,7 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	s := &Store{db: db, cache: blobstore.Dir(blobstore.CacheDir()), bucket: bucket, now: func() time.Time { return platform.Now().UTC() },
+	s := &Store{db: db, cache: blobstore.Dir(blobstore.CacheDir()), bucket: bucket, now: func() time.Time { return clock.Now().UTC() },
 		poll: 100 * time.Millisecond}
 	if err := s.migrate(ctx); err != nil {
 		db.Close()

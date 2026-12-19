@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,7 +22,6 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -135,19 +135,19 @@ func (c dispatchConfig) actor(id string) dispatchActor {
 		}
 		best = score
 		out = c.dispatchActor
-		out.Harness = platform.Fallback(a.Harness, out.Harness)
-		out.Model = platform.Fallback(a.Model, out.Model)
-		out.Cwd = platform.Fallback(a.Cwd, out.Cwd)
+		out.Harness = cmp.Or(a.Harness, out.Harness)
+		out.Model = cmp.Or(a.Model, out.Model)
+		out.Cwd = cmp.Or(a.Cwd, out.Cwd)
 	}
 	if out.Harness != "none" {
-		out.Harness = platform.Fallback(os.Getenv("MISSION_DISPATCH_HARNESS"), out.Harness)
+		out.Harness = cmp.Or(os.Getenv("MISSION_DISPATCH_HARNESS"), out.Harness)
 	}
-	out.Model = platform.Fallback(os.Getenv("MISSION_DISPATCH_MODEL"), out.Model)
-	out.Cwd = platform.Fallback(os.Getenv("MISSION_DISPATCH_CWD"), out.Cwd)
+	out.Model = cmp.Or(os.Getenv("MISSION_DISPATCH_MODEL"), out.Model)
+	out.Cwd = cmp.Or(os.Getenv("MISSION_DISPATCH_CWD"), out.Cwd)
 	return out
 }
 
-func cmdDispatch(a platform.Args, parseErr error) int {
+func cmdDispatch(a Args, parseErr error) int {
 	if parseErr != nil {
 		return emit(nil, parseErr)
 	}

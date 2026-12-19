@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 var (
@@ -57,7 +56,7 @@ func TestEveryCommandTheSkillNamesExists(t *testing.T) {
 		if isBusCommand(name) || name == "help" || name == "holotable" || name == "holo" {
 			continue
 		}
-		a, e := platform.ParseArgs([]string{name})
+		a, e := parseArgs([]string{name})
 		must(t, e)
 		if _, e := dispatch(name, a, s); e != nil && strings.Contains(e.Error(), "unknown command") {
 			t.Errorf("the skill names `mission %s`, which the CLI does not know", name)
@@ -70,7 +69,7 @@ func TestEveryFlagTheSkillNamesExists(t *testing.T) {
 	names := codeCommands(skill)
 	for _, flag := range docFlags(skill) {
 		if !slices.ContainsFunc(names, func(verb string) bool {
-			_, err := platform.ParseArgs([]string{verb, flag + "=true"})
+			_, err := parseArgs([]string{verb, flag + "=true"})
 			return err == nil
 		}) {
 			t.Errorf("unknown skill flag %s", flag)
@@ -126,7 +125,7 @@ func TestLifecycleDocsMatchCLI(t *testing.T) {
 			m := commandPattern.FindStringSubmatchIndex(line)
 			if m == nil {
 				if flags := docFlags(line); len(flags) == 1 && line == flags[0] && !slices.Contains(helpFlags, line) {
-					if _, e := platform.ParseArgs([]string{line + "=true"}); e != nil {
+					if _, e := parseArgs([]string{line + "=true"}); e != nil {
 						t.Errorf("%s: invalid option %s: %v", name, line, e)
 					}
 				}
@@ -140,7 +139,7 @@ func TestLifecycleDocsMatchCLI(t *testing.T) {
 				t.Errorf("%s: command %s not in help (%s)", name, verb, line)
 			}
 			for _, flag := range docFlags(line) {
-				if _, e := platform.ParseArgs([]string{verb, flag + "=true"}); e != nil {
+				if _, e := parseArgs([]string{verb, flag + "=true"}); e != nil {
 					t.Errorf("%s: invalid option %s for %s: %v", name, flag, verb, e)
 				}
 			}

@@ -14,7 +14,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"mission.local/prototype/internal/adapters/sqlitebus"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ui/holotable"
 )
 
@@ -96,7 +95,7 @@ func TestHolotableSidebarShowsTheBusIdentity(t *testing.T) {
 		{[]string{"holotable"}, "│ ▐CAP▌ captain-holotable-c"},
 		{[]string{"holo", "--as", "trooper-holotable-2"}, "│ ▐T02▌ trooper-holotable-2 "},
 	} {
-		a, err := platform.ParseArgs(c.argv)
+		a, err := parseArgs(c.argv)
 		if err != nil {
 			t.Fatal(err)
 		}

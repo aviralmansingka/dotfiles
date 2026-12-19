@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,7 +15,6 @@ import (
 
 	"mission.local/prototype/internal/adapters/unfurl"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -122,7 +123,7 @@ func isBusCommand(verb string) bool {
 
 // busProfile is the profile from --as, else $MISSION_ACTOR. An explicit empty
 // --as selects the bare $USER identity.
-func busProfile(a platform.Args) string {
+func busProfile(a Args) string {
 	if _, explicit := a.Flags["as"]; explicit {
 		return a.Get("as")
 	}
@@ -142,7 +143,7 @@ func busActor(profile string) (string, error) {
 	return actor, nil
 }
 
-func cmdBus(a platform.Args, parseErr error) int {
+func cmdBus(a Args, parseErr error) int {
 	profile := busProfile(a)
 	base := "mission"
 	if profile != "" || len(a.Flags["as"]) != 0 {
@@ -232,11 +233,11 @@ func busOptionAllowed(verb, sub, key string) bool {
 	if allowed, ok := busSubOptions[busSubcommand(verb, sub)]; ok {
 		return slices.Contains(allowed, key)
 	}
-	value, isSwitch := platform.BusOption(verb, key)
+	value, isSwitch := busOption(verb, key)
 	return value || isSwitch
 }
 
-func runBus(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
+func runBus(ctx context.Context, s bus.Store, a Args, actor, base string, out busResponse) error {
 	switch a.At(0) {
 	case "actors":
 		if a.At(1) == "register" && len(a.Pos) == 2 {
@@ -407,7 +408,7 @@ func markShown(ctx context.Context, s bus.Store, actor string, shown []bus.Messa
 	return nil
 }
 
-func cliChange(ctx context.Context, s bus.Store, a platform.Args, actor string) (bus.Message, error) {
+func cliChange(ctx context.Context, s bus.Store, a Args, actor string) (bus.Message, error) {
 	if a.At(0) == "react" {
 		if len(a.Pos) != 3 {
 			return bus.Message{}, mission.Problem("usage", "react ID EMOJI [--remove]")
@@ -448,7 +449,7 @@ func cliChange(ctx context.Context, s bus.Store, a platform.Args, actor string) 
 	}
 	text := a.At(2)
 	if hasFile {
-		body, err := platform.BoundedFile(a.Get("file"), 1<<20)
+		body, err := boundedFile(a.Get("file"), 1<<20)
 		if err != nil {
 			return bus.Message{}, err
 		}
@@ -467,7 +468,7 @@ func cliChange(ctx context.Context, s bus.Store, a platform.Args, actor string) 
 	return s.Edit(ctx, actor, id, text, revision)
 }
 
-func cliPresence(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
+func cliPresence(ctx context.Context, s bus.Store, a Args, actor, base string, out busResponse) error {
 	if len(a.Pos) != 1 {
 		return mission.Problem("usage", "presence [--ttl 30s] | presence --off")
 	}
@@ -496,7 +497,7 @@ func cliPresence(ctx context.Context, s bus.Store, a platform.Args, actor, base 
 	return nil
 }
 
-func cliTyping(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
+func cliTyping(ctx context.Context, s bus.Store, a Args, actor, base string, out busResponse) error {
 	if len(a.Pos) != 2 {
 		return mission.Problem("usage", "typing CHANNEL [--thread ID]")
 	}
@@ -531,14 +532,14 @@ func cliTyping(ctx context.Context, s bus.Store, a platform.Args, actor, base st
 	return nil
 }
 
-func cliPost(ctx context.Context, s bus.Store, a platform.Args, actor string) (bus.PostResult, error) {
+func cliPost(ctx context.Context, s bus.Store, a Args, actor string) (bus.PostResult, error) {
 	var zero bus.PostResult
 	target, text := a.At(1), a.At(2)
 	if target == "" || len(a.Pos) > 3 || (len(a.Pos) < 3 && !a.Has("file")) {
 		return zero, mission.Problem("usage", "%s CHANNEL|ID TEXT (or --file F)", a.At(0))
 	}
 	if _, supplied := a.Flags["file"]; supplied {
-		body, err := platform.BoundedFile(a.Get("file"), 1<<20)
+		body, err := boundedFile(a.Get("file"), 1<<20)
 		if err != nil {
 			return zero, err
 		}
@@ -592,14 +593,17 @@ func cliPost(ctx context.Context, s bus.Store, a platform.Args, actor string) (b
 }
 
 func attachFile(path string) (bus.AttachmentInput, error) {
-	file, err := bus.ReadAttachment(path)
-	if err != nil && !errors.Is(err, bus.ErrTooLarge) {
-		return file, mission.Problem("usage", "--attach %s: %v", path, err)
+	if st, err := os.Stat(path); err == nil && st.Size() > bus.MaxAttachmentSize {
+		return bus.AttachmentInput{}, fmt.Errorf("%w: %s is %d bytes; the limit is %d", bus.ErrTooLarge, path, st.Size(), bus.MaxAttachmentSize)
 	}
-	return file, err
+	data, err := boundedFile(path, bus.MaxAttachmentSize)
+	if err != nil {
+		return bus.AttachmentInput{}, mission.Problem("usage", "--attach %s: %v", path, err)
+	}
+	return bus.AttachmentInput{Name: filepath.Base(path), Data: data}, nil
 }
 
-func runUnfurl(ctx context.Context, s missionBus, a platform.Args, out busResponse) error {
+func runUnfurl(ctx context.Context, s missionBus, a Args, out busResponse) error {
 	if len(a.Pos) != 2 {
 		return mission.Problem("usage", "unfurl URL [--fresh]")
 	}
@@ -612,7 +616,7 @@ func runUnfurl(ctx context.Context, s missionBus, a platform.Args, out busRespon
 	return err
 }
 
-func runAttachment(ctx context.Context, s missionBus, a platform.Args, out busResponse) error {
+func runAttachment(ctx context.Context, s missionBus, a Args, out busResponse) error {
 	if a.At(1) != "get" || len(a.Pos) != 3 {
 		return mission.Problem("usage", "attachment get ID|SHA256 [--output PATH]")
 	}
@@ -634,7 +638,7 @@ func runAttachment(ctx context.Context, s missionBus, a platform.Args, out busRe
 	return nil
 }
 
-func cliReadFilter(a platform.Args) (bus.ReadFilter, error) {
+func cliReadFilter(a Args) (bus.ReadFilter, error) {
 	f := bus.ReadFilter{Author: a.Get("by"), Text: a.Get("text")}
 	if len(a.Pos) > 2 {
 		return f, mission.Problem("usage", "%s [CHANNEL|CHANNEL/|ID]", a.At(0))
@@ -714,7 +718,7 @@ func busLabels(values []string, reading bool) ([]string, map[string]string, erro
 	return keys, labels, nil
 }
 
-func readNext(base string, a platform.Args, f bus.ReadFilter) string {
+func readNext(base string, a Args, f bus.ReadFilter) string {
 	next := base + " read"
 	if target := a.At(1); target != "" {
 		next += " " + shellQuote(target)

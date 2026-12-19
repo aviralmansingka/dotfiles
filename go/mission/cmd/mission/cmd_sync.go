@@ -13,7 +13,6 @@ import (
 	"mission.local/prototype/internal/adapters/linearsync"
 	"mission.local/prototype/internal/adapters/slack"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 const syncHelp = `GitHub and Linear sync (polling, the same bus store):
@@ -32,7 +31,7 @@ const syncHelp = `GitHub and Linear sync (polling, the same bus store):
       Runs every bridge whose config file exists (slack, github, linear) together.
 `
 
-func cmdSync(a platform.Args, parseErr error) int {
+func cmdSync(a Args, parseErr error) int {
 	if parseErr != nil {
 		return emit(nil, parseErr)
 	}
@@ -116,7 +115,7 @@ func runLinear(ctx context.Context, once bool) error {
 	return b.Run(ctx)
 }
 
-func runAll(ctx context.Context, a platform.Args) error {
+func runAll(ctx context.Context, a Args) error {
 	var runs []func(context.Context) error
 	for _, bridge := range []struct {
 		path func() (string, error)

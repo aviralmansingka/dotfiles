@@ -16,7 +16,6 @@ import (
 
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/bus/bustest"
 )
@@ -284,7 +283,7 @@ func TestWatcherDedupe(t *testing.T) {
 	if actor != watchAuthor {
 		t.Fatalf("the captain's bus identity is %s, want %s", actor, watchAuthor)
 	}
-	args, e := platform.ParseArgs([]string{"post", watchChannel, "S01 thread opened from the CLI", "--label", "kind=thread", "--label", "step=S01", "--idempotency-key", watchThreadKey})
+	args, e := parseArgs([]string{"post", watchChannel, "S01 thread opened from the CLI", "--label", "kind=thread", "--label", "step=S01", "--idempotency-key", watchThreadKey})
 	must(t, e)
 	cli, e := cliPost(context.Background(), fake, args, actor)
 	must(t, e)

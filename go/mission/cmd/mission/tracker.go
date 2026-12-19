@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -8,7 +9,6 @@ import (
 	"mission.local/prototype/internal/adapters/github"
 	"mission.local/prototype/internal/adapters/linear"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/tracker"
 )
 
@@ -130,8 +130,8 @@ func (s *App) trackerEvent(r mission.Record, p mission.PendingSync) tracker.Even
 	}
 	st := attemptDefinition(r, *a)
 	e.Actor, e.Machine = a.Agent, a.Machine
-	e.Harness = platform.Fallback(a.Harness, platform.Fallback(st.Labels["harness"], "pi"))
-	e.Model = platform.Fallback(a.Model, st.Labels["model"])
+	e.Harness = cmp.Or(a.Harness, cmp.Or(st.Labels["harness"], "pi"))
+	e.Model = cmp.Or(a.Model, st.Labels["model"])
 	if p.Kind == "retry" {
 		e.Note = a.RetryNote
 	}
@@ -143,7 +143,7 @@ func (s *App) trackerEvent(r mission.Record, p mission.PendingSync) tracker.Even
 		if err != nil {
 			return ""
 		}
-		b, err := platform.BoundedFile(path, artifactLimit)
+		b, err := boundedFile(path, artifactLimit)
 		if err != nil || mission.Digest(b) != ev.Hash {
 			return ""
 		}
@@ -152,7 +152,7 @@ func (s *App) trackerEvent(r mission.Record, p mission.PendingSync) tracker.Even
 	if a.Briefing && a.ArtifactHash != "" {
 		brief := parseBriefing(read(mission.Evidence{Path: a.Artifact, Hash: a.ArtifactHash}))
 		if p.Kind == "backfill" {
-			e.Briefing = platform.Fallback(brief.sections["summary"], e.Briefing)
+			e.Briefing = cmp.Or(brief.sections["summary"], e.Briefing)
 		} else {
 			e.Briefing = brief.text
 		}

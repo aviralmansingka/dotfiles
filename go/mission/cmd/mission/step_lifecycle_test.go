@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 const successBrief = "# Result\n\n## Outcome\nPassed\n\n## Summary\nSummarize the patch.\n\n## Changes\nAdded a tracked file.\n\n## Evidence\n- https://example.invalid/evidence\n"
@@ -232,7 +232,7 @@ func TestMergeWaitsForCheckpoint(t *testing.T) {
 				} else {
 					m.Checkpoints = nil
 				}
-				brief, e := platform.Markdown(m, m.Body)
+				brief, e := vaultfs.Markdown(m, m.Body)
 				must(t, e)
 				general(t, s, "define", h, "--file", testBrief(t, string(brief)))
 				if r := load(t, s, h); r.Mission.Steps[0].Title != m.Steps[0].Title || r.State.Pending != "" || mission.Merged(r.Mission, r.State, "S01") || len(r.Mission.Checkpoints) != len(m.Checkpoints) {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -64,11 +65,11 @@ func (s *App) ask(h string, in askInput) (askReceipt, error) {
 	if env := os.Getenv("MISSION_HANDLE"); env != "" && env != h {
 		return zero, mission.Problem("run_mismatch", "ask does not match MISSION_HANDLE")
 	}
-	envRun := platform.Fallback(os.Getenv("MISSION_RUN"), os.Getenv("MISSION_ATTEMPT"))
+	envRun := cmp.Or(os.Getenv("MISSION_RUN"), os.Getenv("MISSION_ATTEMPT"))
 	if in.Attempt != "" && envRun != "" && in.Attempt != envRun {
 		return zero, mission.Problem("run_mismatch", "ask does not match MISSION_RUN")
 	}
-	run := platform.Fallback(in.Attempt, platform.Fallback(envRun, r.State.Active))
+	run := cmp.Or(in.Attempt, cmp.Or(envRun, r.State.Active))
 	a, err := runFor(&r, run)
 	if err != nil {
 		return zero, err
@@ -215,7 +216,7 @@ func (s *App) importAsks(ctx context.Context, b bus.Store, r *mission.Record) er
 	if err != nil {
 		return err
 	}
-	if _, err := platform.BoundedFile(marker, 1024); err == nil {
+	if _, err := boundedFile(marker, 1024); err == nil {
 		return nil
 	} else if !os.IsNotExist(err) {
 		return err
@@ -240,7 +241,7 @@ func (s *App) importAsks(ctx context.Context, b bus.Store, r *mission.Record) er
 		if err != nil {
 			return err
 		}
-		data, err := platform.BoundedFile(path, 1<<20)
+		data, err := boundedFile(path, 1<<20)
 		if err != nil {
 			return err
 		}
@@ -257,8 +258,8 @@ func (s *App) importAsks(ctx context.Context, b bus.Store, r *mission.Record) er
 			return err
 		}
 		if imported == nil {
-			step := platform.Fallback(old.Step, r.State.Current)
-			run := platform.Fallback(old.Attempt, r.State.Steps[step].Attempt)
+			step := cmp.Or(old.Step, r.State.Current)
+			run := cmp.Or(old.Attempt, r.State.Steps[step].Attempt)
 			post, err := s.postAsk(ctx, b, r, askInput{Text: old.Text, Step: step, Attempt: run, Author: author, To: "commander", IdempotencyKey: key, Legacy: &old})
 			if err != nil {
 				return err
@@ -275,7 +276,7 @@ func (s *App) importAsks(ctx context.Context, b bus.Store, r *mission.Record) er
 			}
 		}
 	}
-	return platform.AtomicWrite(marker, []byte("imported\n"))
+	return vaultfs.AtomicWrite(marker, []byte("imported\n"))
 }
 
 func decisionMessages(ctx context.Context, b bus.Store, handle string) ([]bus.Message, error) {

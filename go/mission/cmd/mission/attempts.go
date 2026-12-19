@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,8 +12,8 @@ import (
 	"slices"
 	"syscall"
 
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func (s *App) hook(h, id string, ev mission.Event) (mission.Record, error) {
@@ -107,7 +108,7 @@ func (s *App) snapshotTranscript(r *mission.Record, a *mission.Attempt) error {
 	if e != nil {
 		return e
 	}
-	if e = platform.AtomicWrite(p, b); e != nil {
+	if e = vaultfs.AtomicWrite(p, b); e != nil {
 		return e
 	}
 	a.Transcript = rel
@@ -263,7 +264,7 @@ func failRun(r *mission.Record, a *mission.Attempt, note string) error {
 
 func (s *App) fail(h, stepID, run, note string, brief *briefing) (mission.Record, error) {
 	if brief != nil {
-		note = platform.Fallback(trimNote(note), brief.sections["cause"])
+		note = cmp.Or(trimNote(note), brief.sections["cause"])
 	}
 	if note = trimNote(note); note == "" {
 		return mission.Record{}, mission.Problem("usage", "fail needs --brief FILE with a Cause section")

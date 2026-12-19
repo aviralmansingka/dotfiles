@@ -1,14 +1,15 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func listedAttempt(r mission.Record) *mission.Attempt {
@@ -100,7 +101,7 @@ func (s *App) emitClaim(r mission.Record, a mission.Attempt) (mission.Claim, err
 	if e = os.MkdirAll(filepath.Dir(brief), 0o700); e != nil {
 		return mission.Claim{}, e
 	}
-	if e = platform.AtomicWrite(brief, []byte(text)); e != nil {
+	if e = vaultfs.AtomicWrite(brief, []byte(text)); e != nil {
 		return mission.Claim{}, e
 	}
 	artifact := filepath.Join(d, filepath.FromSlash(a.Artifact))
@@ -131,7 +132,7 @@ func (s *App) previousRuns(r mission.Record, current mission.Attempt) string {
 			first = a.Started
 			b.WriteString("\n## Previous runs\n")
 		}
-		fmt.Fprintf(&b, "\n- run #%d · %s · %s · %s · started %s", a.Sequence, platform.Fallback(a.Harness, "no harness"), platform.Fallback(a.Agent, "unknown"), a.Status, a.Started)
+		fmt.Fprintf(&b, "\n- run #%d · %s · %s · %s · started %s", a.Sequence, cmp.Or(a.Harness, "no harness"), cmp.Or(a.Agent, "unknown"), a.Status, a.Started)
 		if a.Ended != "" {
 			fmt.Fprintf(&b, " · ended %s", a.Ended)
 		}
@@ -154,7 +155,7 @@ func (s *App) previousRuns(r mission.Record, current mission.Attempt) string {
 				continue
 			}
 			if p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, res.Evidence[0].Path); e == nil {
-				if log, e := platform.BoundedFile(p, 1<<20); e == nil {
+				if log, e := boundedFile(p, 1<<20); e == nil {
 					fmt.Fprintf(&b, "\n%s (tail):\n```\n%s\n```\n", res.Check, tail(string(log), 30))
 				}
 			}
@@ -197,11 +198,11 @@ func commitsSince(cwd, since string) string {
 
 func (s *App) resumeMessage(r mission.Record, current, prev mission.Attempt) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Resuming %s %s: your last run (#%d) ended %s (%s).", r.Handle, current.Step, prev.Sequence, platform.Fallback(prev.Ended, "without a clean stop"), prev.Status)
+	fmt.Fprintf(&b, "Resuming %s %s: your last run (#%d) ended %s (%s).", r.Handle, current.Step, prev.Sequence, cmp.Or(prev.Ended, "without a clean stop"), prev.Status)
 	if v := lastFailed(prev); v != nil {
 		fmt.Fprintf(&b, " Its last checks: %s.", mission.VerificationSummary(*v))
 	}
-	if commits := commitsSince(current.Cwd, platform.Fallback(prev.Ended, prev.Started)); commits != "" {
+	if commits := commitsSince(current.Cwd, cmp.Or(prev.Ended, prev.Started)); commits != "" {
 		fmt.Fprintf(&b, " Commits since then:\n%s\n", commits)
 	}
 	fmt.Fprintf(&b, " Your run is now %s, with a new artifact path; the full brief is at $MISSION_BRIEF.\n", current.ID)

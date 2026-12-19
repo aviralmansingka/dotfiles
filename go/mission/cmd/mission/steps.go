@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,8 +12,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func stepIndex(m mission.Mission, id string) (int, error) {
@@ -71,7 +72,7 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 		if e := mission.Validate(next); e != nil {
 			return e
 		}
-		b, e := platform.Markdown(next, next.Body)
+		b, e := vaultfs.Markdown(next, next.Body)
 		if e != nil {
 			return e
 		}
@@ -197,7 +198,7 @@ func (s *App) editMission(h string, next mission.Mission, revision int, reset bo
 		if len(jb) > 16<<20 {
 			return mission.Problem("too_large", "step edit exceeds the 16 MiB journal limit")
 		}
-		if e = platform.AtomicWrite(p, jb); e != nil {
+		if e = vaultfs.AtomicWrite(p, jb); e != nil {
 			return e
 		}
 		r.DefinitionHash = hash
@@ -237,7 +238,7 @@ func (s *App) replayEdit(r *mission.Record, tx pendingEdit) error {
 	if r.DefinitionHash != tx.BaseHash && r.DefinitionHash != tx.State.SpecHash {
 		return mission.Problem("brief_changed", "interrupted edit conflicts with mission.md; manual reconciliation required")
 	}
-	b, e := platform.Markdown(rec.Mission, rec.Mission.Body)
+	b, e := vaultfs.Markdown(rec.Mission, rec.Mission.Body)
 	if e != nil {
 		return e
 	}
@@ -347,7 +348,7 @@ func (s *App) adoptOrphans(r *mission.Record) (int, error) {
 			return adopted, e
 		}
 		var a mission.Attempt
-		if _, e = platform.ParseMarkdown(b, &a); e != nil {
+		if _, e = vaultfs.ParseMarkdown(b, &a); e != nil {
 			return adopted, mission.Problem("invalid_note", "attempt projection %s cannot be read: %v", name, e)
 		}
 		if a.Sequence != seq || a.ID == "" {
@@ -396,5 +397,5 @@ func (s *App) adoptOrphans(r *mission.Record) (int, error) {
 	return adopted, nil
 }
 func assignedBrief(m mission.Mission, st mission.Step) string {
-	return fmt.Sprintf("# Assigned step: %s — %s\n\n%s\n\n## Acceptance criteria\n%s\n\n## Required checks\n%s\n\nWrite the result to MISSION_ARTIFACT. Work only on this step.\n\n## Shared mission context\n%s\n", st.ID, st.Title, platform.Fallback(st.Instructions, st.Title), platform.Fallback(st.Acceptance, "Produce a useful result that satisfies this step and the mission goal."), strings.Join(mission.StepChecks(st), ", "), m.Body)
+	return fmt.Sprintf("# Assigned step: %s — %s\n\n%s\n\n## Acceptance criteria\n%s\n\n## Required checks\n%s\n\nWrite the result to MISSION_ARTIFACT. Work only on this step.\n\n## Shared mission context\n%s\n", st.ID, st.Title, cmp.Or(st.Instructions, st.Title), cmp.Or(st.Acceptance, "Produce a useful result that satisfies this step and the mission goal."), strings.Join(mission.StepChecks(st), ", "), m.Body)
 }

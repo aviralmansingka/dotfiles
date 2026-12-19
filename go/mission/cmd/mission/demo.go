@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func seedDemo(s *App) ([]mission.Record, error) {
@@ -40,7 +40,7 @@ func seedDemo(s *App) ([]mission.Record, error) {
 		return nil, e
 	}
 	session := filepath.Join(s.Repo.VaultPath(), "demo-session.jsonl")
-	if e = platform.AtomicWrite(session, []byte("{\"type\":\"session\",\"id\":\"pi-demo-7f23\",\"demo\":true}\n")); e != nil {
+	if e = vaultfs.AtomicWrite(session, []byte("{\"type\":\"session\",\"id\":\"pi-demo-7f23\",\"demo\":true}\n")); e != nil {
 		return nil, e
 	}
 	events := []mission.Event{{Type: "session-start", SessionID: "pi-demo-7f23", SessionFile: session, Summary: "Simulated Pi session bound to attempt"}, {Type: "note", Summary: "Inspect lifecycle boundaries"}, {Type: "tool-start", Tool: "read", Summary: "Read interactive-subagents lifecycle handlers"}, {Type: "tool-end", Tool: "read", Summary: "Identified session, agent, tool and shutdown events"}, {Type: "agent-end", Summary: "Turn ended; attempt is still owned"}}
@@ -50,7 +50,7 @@ func seedDemo(s *App) ([]mission.Record, error) {
 			return nil, e
 		}
 	}
-	if e = platform.AtomicWrite(s.Repo.Artifacts(c), []byte("# Lifecycle map\n\nSIMULATED EVIDENCE\n\n- session_start binds the session.\n- agent_end ends a turn, not the attempt.\n- session_shutdown preserves the transcript.\n\nA real Pi compatibility pilot is still required.\n")); e != nil {
+	if e = vaultfs.AtomicWrite(s.Repo.Artifacts(c), []byte("# Lifecycle map\n\nSIMULATED EVIDENCE\n\n- session_start binds the session.\n- agent_end ends a turn, not the attempt.\n- session_shutdown preserves the transcript.\n\nA real Pi compatibility pilot is still required.\n")); e != nil {
 		return nil, e
 	}
 	if _, e = s.finish(c.Handle, c.Attempt.ID, false, "Simulated result ready for human review"); e != nil {

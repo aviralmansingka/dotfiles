@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"testing"
 
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -18,7 +17,7 @@ func TestDecisionBusRecordsAndRelaysHumanReply(t *testing.T) {
 	must(t, err)
 	vault := filepath.Dir(filepath.Dir(filepath.Dir(dir)))
 	t.Setenv("MISSION_VAULT", t.TempDir())
-	args, err := platform.ParseArgs([]string{"holotable", "--vault", vault})
+	args, err := parseArgs([]string{"holotable", "--vault", vault})
 	must(t, err)
 	v, err := askCmd(t, s, h, "S01", "--text", "Which branch?", "--to", "general", "--as", "commander")
 	must(t, err)

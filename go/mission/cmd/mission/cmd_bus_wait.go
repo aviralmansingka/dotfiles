@@ -12,15 +12,15 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/clock"
 )
 
 const tailBatch = 500
 
 const defaultWaitTimeout = 30 * time.Minute
 
-func filterArgs(a platform.Args) string {
+func filterArgs(a Args) string {
 	var out string
 	if target := a.At(1); target != "" {
 		out += " " + shellQuote(target)
@@ -33,7 +33,7 @@ func filterArgs(a platform.Args) string {
 	return out
 }
 
-func positiveInt(a platform.Args, flag string) (int, error) {
+func positiveInt(a Args, flag string) (int, error) {
 	n, err := strconv.Atoi(a.Get(flag))
 	if err != nil || n <= 0 {
 		return 0, mission.Problem("usage", "--%s requires a positive integer", flag)
@@ -41,7 +41,7 @@ func positiveInt(a platform.Args, flag string) (int, error) {
 	return n, nil
 }
 
-func positiveDuration(a platform.Args, flag string) (time.Duration, error) {
+func positiveDuration(a Args, flag string) (time.Duration, error) {
 	d, err := time.ParseDuration(a.Get(flag))
 	if err != nil || d <= 0 {
 		return 0, mission.Problem("usage", "--%s requires a positive duration such as 30s or 10m, got %q", flag, a.Get(flag))
@@ -49,7 +49,7 @@ func positiveDuration(a platform.Args, flag string) (time.Duration, error) {
 	return d, nil
 }
 
-func runTail(ctx context.Context, s bus.Store, a platform.Args, w io.Writer) error {
+func runTail(ctx context.Context, s bus.Store, a Args, w io.Writer) error {
 	f, err := cliReadFilter(a)
 	if err != nil {
 		return err
@@ -155,7 +155,7 @@ func messageLine(m bus.Message) string {
 	return b.String()
 }
 
-func runWait(ctx context.Context, s bus.Store, a platform.Args, base string, out busResponse) error {
+func runWait(ctx context.Context, s bus.Store, a Args, base string, out busResponse) error {
 	f, err := cliReadFilter(a)
 	if err != nil {
 		return err
@@ -213,7 +213,7 @@ func waitError(parent, waitCtx context.Context, err error, timedOut string) erro
 	return err
 }
 
-func runInbox(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
+func runInbox(ctx context.Context, s bus.Store, a Args, actor, base string, out busResponse) error {
 	out["next"] = base + " inbox --unread"
 	if a.At(0) == "tags" && len(a.Pos) != 1 {
 		return mission.Problem("usage", "tags takes no arguments")
@@ -340,7 +340,7 @@ func followTarget(arg string) (bus.FollowTarget, error) {
 	return bus.FollowTarget{Channel: arg}, bus.ValidChannel(arg)
 }
 
-func inboxTriage(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
+func inboxTriage(ctx context.Context, s bus.Store, a Args, actor, base string, out busResponse) error {
 	usage := "inbox snooze ID... (--until T | --for D | --off) | inbox done ID... [--undo]"
 	if len(a.Pos) < 3 {
 		return mission.Problem("usage", "%s", usage)
@@ -365,11 +365,11 @@ func inboxTriage(ctx context.Context, s bus.Store, a platform.Args, actor, base 
 		case btoi(hasUntil)+btoi(hasFor)+btoi(a.Has("off")) != 1:
 			return mission.Problem("usage", "%s", usage)
 		case hasUntil:
-			until, err = scheduleTime(a, "until", platform.Now())
+			until, err = scheduleTime(a, "until", clock.Now())
 		case hasFor:
 			var d time.Duration
 			d, err = positiveDuration(a, "for")
-			until = platform.Now().Add(d)
+			until = clock.Now().Add(d)
 		}
 		if err != nil {
 			return err
@@ -387,7 +387,7 @@ func inboxTriage(ctx context.Context, s bus.Store, a platform.Args, actor, base 
 	return err
 }
 
-func inboxMark(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
+func inboxMark(ctx context.Context, s bus.Store, a Args, actor, base string, out busResponse) error {
 	_, through := a.Flags["through"]
 	var n int
 	var err error
@@ -419,7 +419,7 @@ func inboxMark(ctx context.Context, s bus.Store, a platform.Args, actor, base st
 	return err
 }
 
-func runWatch(ctx context.Context, s bus.Store, a platform.Args, actor, base string, out busResponse) error {
+func runWatch(ctx context.Context, s bus.Store, a Args, actor, base string, out busResponse) error {
 	out["next"] = base + " watch"
 	if a.At(0) == "watch" && len(a.Pos) == 1 {
 		watches, err := s.Watches(ctx, actor)
@@ -442,7 +442,7 @@ func runWatch(ctx context.Context, s bus.Store, a platform.Args, actor, base str
 	return err
 }
 
-func runSearch(ctx context.Context, s bus.Store, a platform.Args, base string, out busResponse) error {
+func runSearch(ctx context.Context, s bus.Store, a Args, base string, out busResponse) error {
 	out["next"] = base + " channels"
 	words := strings.Join(a.Pos[1:], " ")
 	for _, flag := range []string{"channel", "from", "before", "after", "has"} {
@@ -459,7 +459,7 @@ func runSearch(ctx context.Context, s bus.Store, a platform.Args, base string, o
 			words += " " + has
 		}
 	}
-	q, err := bus.ParseSearch(words, platform.Now())
+	q, err := bus.ParseSearch(words, clock.Now())
 	if err != nil {
 		return mission.Problem("usage", "search QUERY [--channel C] [--from ACTOR] [--before T] [--after T] [--has file|link]: %v", err)
 	}

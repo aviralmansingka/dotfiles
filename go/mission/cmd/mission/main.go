@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,7 +12,7 @@ import (
 	"mission.local/prototype/internal/adapters/pisession"
 	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
+	"mission.local/prototype/internal/ports/clock"
 )
 
 const help = `mission — work that survives the agent
@@ -127,11 +128,14 @@ func emitTo(w io.Writer, v any, e error, human bool) int {
 	return code
 }
 
-func main() { os.Exit(execute(os.Args[1:])) }
+func main() {
+	clock.Start(os.Getenv("MISSION_CLOCK"))
+	os.Exit(execute(os.Args[1:]))
+}
 
 func execute(argv []string) int {
-	a, e := platform.ParseArgs(argv)
-	humanOutput = !a.Has("json") && (platform.Terminal() || a.At(0) == "list")
+	a, e := parseArgs(argv)
+	humanOutput = !a.Has("json") && (terminal() || a.At(0) == "list")
 	if err := authorize(a.At(0), a); err != nil {
 		if isBusCommand(a.At(0)) {
 			return emit(busResponse{"next": "mission help"}, err)
@@ -174,7 +178,7 @@ func execute(argv []string) int {
 		fmt.Print(help)
 		return 0
 	}
-	vault := platform.Fallback(a.Get("vault"), platform.Fallback(os.Getenv("MISSION_VAULT"), "~/vault"))
+	vault := cmp.Or(a.Get("vault"), cmp.Or(os.Getenv("MISSION_VAULT"), "~/vault"))
 	if cmd == "demo" && !a.Has("vault") {
 		return emit(nil, mission.Problem("usage", "demo requires an explicit --vault pointing to an isolated directory"))
 	}
@@ -193,7 +197,7 @@ func (hostCatalog) SessionHeader(file string) (mission.SessionHeader, error) {
 	return pisession.Header(file)
 }
 
-func writeVerb(cmd string, a platform.Args) string {
+func writeVerb(cmd string, a Args) string {
 	for _, group := range []string{"step", "checkpoint", "review", "repo"} {
 		if cmd == group && a.At(1) != "" {
 			return "mission " + cmd + " " + a.At(1)
@@ -212,7 +216,7 @@ func removedCommand(cmd string) error {
 	return nil
 }
 
-func dispatch(cmd string, a platform.Args, s *App) (any, error) {
+func dispatch(cmd string, a Args, s *App) (any, error) {
 	if e := authorize(cmd, a); e != nil {
 		return nil, e
 	}

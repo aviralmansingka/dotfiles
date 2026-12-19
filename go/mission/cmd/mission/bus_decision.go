@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,14 +15,13 @@ import (
 	"mission.local/prototype/internal/adapters/gitworktree"
 	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ui/holotable"
 )
 
 type decisionBus struct {
 	bus.Store
-	Args platform.Args
+	Args Args
 }
 
 func (b decisionBus) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, error) {
@@ -126,7 +126,7 @@ func decisionThread(ctx context.Context, b bus.Store, r mission.Record, step str
 	return nil
 }
 
-func cliDecisionReply(ctx context.Context, b bus.Store, args platform.Args, in bus.PostInput) (bus.PostResult, bool, error) {
+func cliDecisionReply(ctx context.Context, b bus.Store, args Args, in bus.PostInput) (bus.PostResult, bool, error) {
 	var zero bus.PostResult
 	explicit := in.Labels["kind"] == "answer"
 	if in.Re == 0 {
@@ -183,7 +183,7 @@ func cliDecisionReply(ctx context.Context, b bus.Store, args platform.Args, in b
 	if env := os.Getenv("MISSION_HANDLE"); env != "" && env != handle {
 		return zero, true, mission.Problem("run_mismatch", "answer does not match MISSION_HANDLE")
 	}
-	if env := platform.Fallback(os.Getenv("MISSION_RUN"), os.Getenv("MISSION_ATTEMPT")); env != "" && env != run {
+	if env := cmp.Or(os.Getenv("MISSION_RUN"), os.Getenv("MISSION_ATTEMPT")); env != "" && env != run {
 		return zero, true, mission.Problem("run_mismatch", "answer does not match MISSION_RUN")
 	}
 	if env := os.Getenv("MISSION_STEP"); env != "" && env != step {
@@ -215,7 +215,7 @@ func cliDecisionReply(ctx context.Context, b bus.Store, args platform.Args, in b
 	data, _ := json.Marshal(request)
 	finger := mission.Digest(data)
 	eventID := "decision/" + mission.Digest([]byte(in.Author+"\x00"+in.IdempotencyKey))
-	store, err := vaultfs.Open(platform.Fallback(args.Get("vault"), platform.Fallback(os.Getenv("MISSION_VAULT"), "~/vault")))
+	store, err := vaultfs.Open(cmp.Or(args.Get("vault"), cmp.Or(os.Getenv("MISSION_VAULT"), "~/vault")))
 	if err != nil {
 		return zero, true, err
 	}

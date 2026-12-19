@@ -1,11 +1,12 @@
 package main
 
 import (
+	"cmp"
+
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
-func cmdAsk(a platform.Args, s *App) (any, error) {
+func cmdAsk(a Args, s *App) (any, error) {
 	if a.Has("list") {
 		return s.asks(a.At(1))
 	}
@@ -16,5 +17,5 @@ func cmdAsk(a platform.Args, s *App) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.ask(a.At(1), askInput{Text: a.Get("text"), Step: platform.Fallback(a.At(2), a.Get("step")), Attempt: a.Get("attempt"), Kind: a.Get("kind"), Author: author, To: a.Get("to"), Options: a.Flags["option"], Recommend: a.Get("recommend"), IdempotencyKey: a.Get("idempotency-key")})
+	return s.ask(a.At(1), askInput{Text: a.Get("text"), Step: cmp.Or(a.At(2), a.Get("step")), Attempt: a.Get("attempt"), Kind: a.Get("kind"), Author: author, To: a.Get("to"), Options: a.Flags["option"], Recommend: a.Get("recommend"), IdempotencyKey: a.Get("idempotency-key")})
 }

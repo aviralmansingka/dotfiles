@@ -2,7 +2,6 @@ package main
 
 import (
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func attemptDefinition(r mission.Record, a mission.Attempt) mission.Step {
@@ -20,7 +19,7 @@ func (s *App) subject(r mission.Record, a mission.Attempt, st mission.Step) miss
 	var snap mission.Snapshot
 	p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
 	if e == nil {
-		snap.Artifact, e = platform.BoundedFile(p, 16<<20)
+		snap.Artifact, e = boundedFile(p, 16<<20)
 	}
 	if e == nil {
 		_, e = postedEvidence(a)
@@ -60,6 +59,6 @@ func (s *App) verified(r mission.Record, a mission.Attempt) bool {
 		if e != nil {
 			return nil, e
 		}
-		return platform.BoundedFile(p, 16<<20)
+		return boundedFile(p, 16<<20)
 	})
 }

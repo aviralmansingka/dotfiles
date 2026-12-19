@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"mission.local/prototype/internal/platform"
+	"mission.local/prototype/internal/ports/clock"
 )
 
 func WaitInbox(ctx context.Context, s Store, q InboxQuery) ([]InboxEntry, error) {
@@ -24,7 +24,7 @@ func WaitInbox(ctx context.Context, s Store, q InboxQuery) ([]InboxEntry, error)
 		}
 		waitCtx, cancel := ctx, context.CancelFunc(func() {})
 		if !due.IsZero() {
-			waitCtx, cancel = context.WithTimeout(ctx, max(due.Sub(platform.Now()), 0))
+			waitCtx, cancel = context.WithTimeout(ctx, max(due.Sub(clock.Now()), 0))
 		}
 		_, err = WaitSending(waitCtx, s, head, s.Wait)
 		cancel()

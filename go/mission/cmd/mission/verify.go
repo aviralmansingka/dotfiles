@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func (s *App) verify(h, id string) (mission.Record, error) {
@@ -16,7 +16,8 @@ func (s *App) verify(h, id string) (mission.Record, error) {
 	var attempt mission.Attempt
 	var st mission.Step
 	var before mission.Snapshot
-	run := mission.Verification{ID: mission.UID("verify-"), Started: mission.Now(), Runner: "mission/checks@" + platform.Machine()}
+	host, _ := os.Hostname()
+	run := mission.Verification{ID: mission.UID("verify-"), Started: mission.Now(), Runner: "mission/checks@" + host}
 	_, e := s.update(h, func(r *mission.Record) error {
 		a, e := runFor(r, id)
 		if e != nil {
@@ -111,7 +112,7 @@ func (s *App) recordVerification(r *mission.Record, a *mission.Attempt, st missi
 		}
 		b := []byte(fmt.Sprintf("check: %s\nversion: %s\nverdict: %s\nsubject: %s\nrunner: %s\nsummary: %s\n\n", res.Check, res.Version, res.Verdict, run.SubjectHash, run.Runner, res.Summary))
 		b = append(b, logs[i]...)
-		if e = platform.AtomicWrite(p, b); e != nil {
+		if e = vaultfs.AtomicWrite(p, b); e != nil {
 			return e
 		}
 		res.Evidence = []mission.Evidence{{Path: rel, Hash: mission.Digest(b)}}

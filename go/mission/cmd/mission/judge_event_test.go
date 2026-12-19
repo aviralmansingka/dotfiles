@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func judgeEventsOf(t *testing.T, s *App, handle, attempt string) []mission.Event {
@@ -26,7 +25,7 @@ func judgeEventsOf(t *testing.T, s *App, handle, attempt string) []mission.Event
 
 func judgeProgress(t *testing.T, s *App, argv ...string) (any, error) {
 	t.Helper()
-	a, e := platform.ParseArgs(argv)
+	a, e := parseArgs(argv)
 	must(t, e)
 	return cmdProgress(a, s)
 }

@@ -17,8 +17,8 @@ import (
 	"mission.local/prototype/internal/adapters/httpbus"
 	"mission.local/prototype/internal/adapters/slack"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/clock"
 )
 
 const serveHelp = `Serve the bus over HTTP (the remote bus that MISSION_BUS=https://... reaches):
@@ -34,7 +34,7 @@ const serveHelp = `Serve the bus over HTTP (the remote bus that MISSION_BUS=http
       Slack's Events API at POST /slack/events.
 `
 
-func cmdServe(a platform.Args, parseErr error) int {
+func cmdServe(a Args, parseErr error) int {
 	if parseErr != nil {
 		return emit(nil, parseErr)
 	}
@@ -55,7 +55,7 @@ func cmdServe(a platform.Args, parseErr error) int {
 	return emit(nil, err)
 }
 
-func serveAddr(a platform.Args) string {
+func serveAddr(a Args) string {
 	if addr := a.Get("listen"); addr != "" {
 		return addr
 	}
@@ -65,7 +65,7 @@ func serveAddr(a platform.Args) string {
 	return "127.0.0.1:8787"
 }
 
-func runServe(ctx context.Context, a platform.Args) error {
+func runServe(ctx context.Context, a Args) error {
 	var tokens map[string]string
 	if err := json.Unmarshal([]byte(os.Getenv("MISSION_BUS_TOKENS")), &tokens); err != nil || len(tokens) == 0 {
 		return mission.Problem("usage", `set MISSION_BUS_TOKENS to a JSON object such as {"ana": "<token>"}`)
@@ -115,7 +115,7 @@ func sendDueEvery(ctx context.Context, s bus.Store, every time.Duration, w *wake
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
-		if n, err := s.SendDue(ctx, platform.Now()); err != nil && ctx.Err() == nil {
+		if n, err := s.SendDue(ctx, clock.Now()); err != nil && ctx.Err() == nil {
 			fmt.Fprintln(os.Stderr, "mission serve: schedules:", err)
 		} else if n > 0 {
 			w.wake("")

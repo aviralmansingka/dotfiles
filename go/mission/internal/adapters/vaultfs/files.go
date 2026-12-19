@@ -1,4 +1,4 @@
-package platform
+package vaultfs
 
 import (
 	"bytes"
@@ -61,4 +61,8 @@ func ParseMarkdown(b []byte, v any) (string, error) {
 		return "", e
 	}
 	return strings.TrimSpace(string(b[p+5:])), nil
+}
+
+func ArtifactPath(dir, artifact string) string {
+	return filepath.Join(dir, filepath.FromSlash(artifact))
 }

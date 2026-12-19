@@ -7,10 +7,9 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
-func authorize(cmd string, a platform.Args) error {
+func authorize(cmd string, a Args) error {
 	profile := busProfile(a)
 	role, e := mission.RoleOf(profile)
 	if e != nil {
@@ -123,7 +122,7 @@ func missionLine(r recordView) string {
 	return line
 }
 
-func cmdAccept(a platform.Args, s *App) (any, error) {
+func cmdAccept(a Args, s *App) (any, error) {
 	if a.At(1) == "" || len(a.Pos) > 3 {
 		return nil, mission.Problem("usage", "accept needs a mission: mission accept REPO/SLUG [C02] --note TEXT")
 	}

@@ -1,4 +1,4 @@
-package platform
+package main
 
 import (
 	"fmt"
@@ -6,7 +6,7 @@ import (
 	"os"
 )
 
-func BoundedFile(p string, limit int64) ([]byte, error) {
+func boundedFile(p string, limit int64) ([]byte, error) {
 	st, e := os.Lstat(p)
 	if e != nil {
 		return nil, e

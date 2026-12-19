@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func lastAttempt(t *testing.T, s *App, h string) (*mission.Record, *mission.Attempt) {
@@ -148,7 +147,7 @@ func commandCheckMission(check string) mission.Mission {
 }
 
 func TestCommandCheck(t *testing.T) {
-	v, e := cmdChecks(platform.Args{}, nil)
+	v, e := cmdChecks(Args{}, nil)
 	must(t, e)
 	presets, ok := v.([]mission.CheckPreset)
 	if !ok {
@@ -283,7 +282,7 @@ func checkLog(t *testing.T, s *App, r mission.Record, res mission.CheckResult) (
 	rel := res.Evidence[0].Path
 	p, e := s.path(r.Mission.Repo, r.Mission.Slug, rel)
 	must(t, e)
-	b, e := platform.BoundedFile(p, 1<<20)
+	b, e := boundedFile(p, 1<<20)
 	must(t, e)
 	return rel, string(b)
 }

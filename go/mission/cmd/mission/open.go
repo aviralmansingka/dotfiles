@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,7 +9,6 @@ import (
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 type openView struct {
@@ -107,7 +107,7 @@ func runToOpen(r mission.Record, stepID, runID string) (mission.Attempt, error) 
 			return a, nil
 		}
 	}
-	return mission.Attempt{}, mission.Problem("not_found", "%s has no runs to open", platform.Fallback(stepID, r.Handle))
+	return mission.Attempt{}, mission.Problem("not_found", "%s has no runs to open", cmp.Or(stepID, r.Handle))
 }
 
 func (s *App) reopenCommand(r mission.Record, a mission.Attempt) (string, bool) {
@@ -170,7 +170,7 @@ func rexSessionID(label string) string {
 	return label
 }
 
-func cmdOpen(a platform.Args, s *App) (any, error) {
+func cmdOpen(a Args, s *App) (any, error) {
 	h, step, rest := stepArgs(a)
 	run := ""
 	if len(rest) > 0 {

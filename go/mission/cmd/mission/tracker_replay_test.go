@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 	"mission.local/prototype/internal/ports/tracker"
 	"mission.local/prototype/internal/ports/tracker/trackertest"
 )
@@ -27,7 +27,7 @@ func TestTrackerReplayAfterEdit(t *testing.T) {
 	c := claimTest(t, s, h)
 	data := []byte("private file contents")
 	name := "report.txt"
-	must(t, platform.AtomicWrite(filepath.Join(filepath.Dir(s.Artifacts(c)), name), data))
+	must(t, vaultfs.AtomicWrite(filepath.Join(filepath.Dir(s.Artifacts(c)), name), data))
 	_, err = s.progress(h, c.Attempt.ID, "", mission.Progress{ID: "progress", Summary: "proof", Status: "ready"}, []string{"artifacts/001/" + name})
 	must(t, err)
 	fake.OnSync = func(tracker.Record, tracker.Event) (*mission.Ticket, error) { return nil, errors.New("down") }

@@ -2,12 +2,11 @@ package main
 
 import (
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
-func cmdChecks(a platform.Args, s *App) (any, error) { return mission.CheckCatalog(), nil }
+func cmdChecks(a Args, s *App) (any, error) { return mission.CheckCatalog(), nil }
 
-func cmdVerify(a platform.Args, s *App) (any, error) {
+func cmdVerify(a Args, s *App) (any, error) {
 	h, id := handleArg(a), runArg(a)
 	r, e := s.verify(h, id)
 	if e != nil {

@@ -11,7 +11,6 @@ import (
 	"syscall"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 type Store struct {
@@ -92,7 +91,7 @@ func (s *Store) EditPath(handle string) (string, error) {
 
 func (s *Store) Artifacts(claim mission.Claim) string {
 	d, _ := s.Dir(claim.Handle)
-	return platform.ArtifactPath(d, claim.Attempt.Artifact)
+	return ArtifactPath(d, claim.Attempt.Artifact)
 }
 
 func (s *Store) Read(handle string) (mission.Record, error) { return s.read(handle, false) }
@@ -119,7 +118,7 @@ func (s *Store) read(handle string, throughEdit bool) (mission.Record, error) {
 		return r, mission.Problem("not_found", "mission %s not found", handle)
 	}
 	r.DefinitionHash = mission.Digest(b)
-	body, e := platform.ParseMarkdown(b, &r.Mission)
+	body, e := ParseMarkdown(b, &r.Mission)
 	if e != nil {
 		return r, e
 	}
@@ -130,7 +129,7 @@ func (s *Store) read(handle string, throughEdit bool) (mission.Record, error) {
 	if e != nil {
 		return r, e
 	}
-	_, e = platform.ParseMarkdown(b, &r.State)
+	_, e = ParseMarkdown(b, &r.State)
 	if e != nil {
 		return r, e
 	}
@@ -192,7 +191,7 @@ func (s *Store) CreateQueued(m mission.Mission, events []mission.PendingSync) (m
 		if _, e = os.Stat(filepath.Join(d, "mission.md")); e == nil {
 			return mission.Problem("exists", "mission %s already exists; inspect it instead of overwriting", h)
 		}
-		b, e := platform.Markdown(m, m.Body)
+		b, e := Markdown(m, m.Body)
 		if e != nil {
 			return e
 		}
@@ -204,14 +203,14 @@ func (s *Store) CreateQueued(m mission.Mission, events []mission.PendingSync) (m
 			return e
 		}
 		defer os.RemoveAll(stage)
-		if e = platform.AtomicWrite(filepath.Join(stage, "mission.md"), b); e != nil {
+		if e = AtomicWrite(filepath.Join(stage, "mission.md"), b); e != nil {
 			return e
 		}
-		sb, e := platform.Markdown(st, stateBody(rec))
+		sb, e := Markdown(st, stateBody(rec))
 		if e != nil {
 			return e
 		}
-		if e = platform.AtomicWrite(filepath.Join(stage, "state.md"), sb); e != nil {
+		if e = AtomicWrite(filepath.Join(stage, "state.md"), sb); e != nil {
 			return e
 		}
 		return os.Rename(stage, d)
@@ -285,7 +284,7 @@ func (s *Store) saveFrom(r *mission.Record, base int, writer string) (err error)
 	sp := filepath.Join(d, "state.md")
 	if onDisk, e := os.ReadFile(sp); e == nil {
 		var disk mission.State
-		if _, pe := platform.ParseMarkdown(onDisk, &disk); pe != nil {
+		if _, pe := ParseMarkdown(onDisk, &disk); pe != nil {
 			return mission.Problem("invalid_note", "state.md cannot be read for the revision check: %v", pe)
 		}
 		if disk.Revision != base {
@@ -296,11 +295,11 @@ func (s *Store) saveFrom(r *mission.Record, base int, writer string) (err error)
 		return e
 	}
 	r.State.Schema = mission.StateSchema
-	b, e := platform.Markdown(r.State, stateBody(*r))
+	b, e := Markdown(r.State, stateBody(*r))
 	if e != nil {
 		return e
 	}
-	if e = platform.AtomicWrite(sp, b); e != nil {
+	if e = AtomicWrite(sp, b); e != nil {
 		return e
 	}
 	defer func() {
@@ -337,11 +336,11 @@ func (s *Store) saveFrom(r *mission.Record, base int, writer string) (err error)
 			}
 		}
 		body += "\nLifecycle events are also projected beside this note."
-		b, e := platform.Markdown(a, body)
+		b, e := Markdown(a, body)
 		if e != nil {
 			return e
 		}
-		if e = platform.AtomicWrite(p, b); e != nil {
+		if e = AtomicWrite(p, b); e != nil {
 			return mission.Problem("projection_failed", "state committed; attempt projection failed: %v; replay it with mission define %s --file BRIEF", e, r.Handle)
 		}
 		var events bytes.Buffer
@@ -355,7 +354,7 @@ func (s *Store) saveFrom(r *mission.Record, base int, writer string) (err error)
 		if e != nil {
 			return e
 		}
-		if e = platform.AtomicWrite(ep, events.Bytes()); e != nil {
+		if e = AtomicWrite(ep, events.Bytes()); e != nil {
 			return mission.Problem("projection_failed", "state committed; event projection failed: %v", e)
 		}
 	}

@@ -7,13 +7,13 @@ import (
 	"regexp"
 	"strings"
 
+	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 var stepIDPattern = regexp.MustCompile(`^[SC][0-9]{2,}$`)
 
-func stepArgs(a platform.Args) (handle, step string, rest []string) {
+func stepArgs(a Args) (handle, step string, rest []string) {
 	p := []string{}
 	if len(a.Pos) > 1 {
 		p = a.Pos[1:]
@@ -138,7 +138,7 @@ func stepNext(r mission.Record, row stepRow) *string {
 	return &line
 }
 
-func cmdBoard(a platform.Args, s *App) (any, error) {
+func cmdBoard(a Args, s *App) (any, error) {
 	if !a.Has("record") {
 		return s.board(a.At(1), a.Get("state"))
 	}
@@ -154,7 +154,7 @@ func cmdBoard(a platform.Args, s *App) (any, error) {
 	return s.listViews()
 }
 
-func cmdDefine(a platform.Args, s *App) (any, error) {
+func cmdDefine(a Args, s *App) (any, error) {
 	h := a.At(1)
 	file := a.Get("file")
 	if h == "" || file == "" {
@@ -169,7 +169,7 @@ func cmdDefine(a platform.Args, s *App) (any, error) {
 		return nil, e
 	}
 	m := mission.Mission{Repo: repo, Slug: slug, Kind: "research"}
-	body, e := platform.ParseMarkdown(b, &m)
+	body, e := vaultfs.ParseMarkdown(b, &m)
 	if e != nil {
 		return nil, e
 	}

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/platform"
 )
 
 func must(t *testing.T, e error) {
@@ -48,7 +47,8 @@ func TestRepoRegistryRoundTrip(t *testing.T) {
 	}
 	r, e := s.Repo("dotfiles")
 	must(t, e)
-	if r.Bindings[platform.Machine()] == "" || r.ID != "repo-dotfiles" {
+	host, _ := os.Hostname()
+	if r.Bindings[host] == "" || r.ID != "repo-dotfiles" {
 		t.Fatalf("missing machine binding: %+v", r)
 	}
 	checkout := t.TempDir()
