@@ -535,9 +535,9 @@ func TestTrooperFloats(t *testing.T) {
 	s, h := crewMission(t)
 	general(t, s, "start", h)
 	trooper := c.waitCalls(t, "claude", 1)[0]
-	waitFor(t, "the float seat on the run", func() bool {
+	waitFor(t, "the run's float seat and pid", func() bool {
 		r := load(t, s, h)
-		return len(r.State.Attempts) == 1 && r.State.Attempts[0].Seat != nil && r.State.Attempts[0].Seat.Layer != ""
+		return len(r.State.Attempts) == 1 && r.State.Attempts[0].PID > 0 && r.State.Attempts[0].Seat != nil && r.State.Attempts[0].Seat.Layer != ""
 	})
 	captainBlock := c.block("captain " + crewSlug)
 	captainWindow := c.window("captain " + crewSlug)
