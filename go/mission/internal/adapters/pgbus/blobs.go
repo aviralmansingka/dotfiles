@@ -9,12 +9,12 @@ import (
 	"strconv"
 	"strings"
 
-	"mission.local/prototype/internal/adapters/blobstore"
+	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
 )
 
 func putBlob(ctx context.Context, tx q, sha string, data []byte) error {
-	if !blobstore.ValidSHA(sha) || data != nil && blobstore.Sum(data) != sha {
+	if !blob.ValidSHA(sha) || data != nil && blob.Sum(data) != sha {
 		return fmt.Errorf("%w: blob bytes do not hash to %s", bus.ErrInvalid, sha)
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO blobs(sha256, data) VALUES (?, ?) ON CONFLICT DO NOTHING`, sha, data)
@@ -23,7 +23,7 @@ func putBlob(ctx context.Context, tx q, sha string, data []byte) error {
 
 func (s *Store) Put(ctx context.Context, sha string, data []byte) error {
 	if s.bucket != nil {
-		if blobstore.Sum(data) != sha {
+		if blob.Sum(data) != sha {
 			return fmt.Errorf("%w: blob bytes do not hash to %s", bus.ErrInvalid, sha)
 		}
 		return s.bucket.Put(ctx, sha, data)
@@ -35,12 +35,12 @@ func (s *Store) PresignBlob(method, sha string) (string, http.Header, error) {
 	if s.bucket == nil {
 		return "", nil, nil
 	}
-	return s.bucket.Presign(method, sha, blobstore.PresignTTL)
+	return s.bucket.Presign(method, sha, blob.PresignTTL)
 }
 
 // Path is the local cache file for a blob, fetched from the database once.
 func (s *Store) Path(ctx context.Context, sha string) (string, error) {
-	if !blobstore.ValidSHA(sha) {
+	if !blob.ValidSHA(sha) {
 		return "", fmt.Errorf("%w: blob %q is not a SHA-256", bus.ErrInvalid, sha)
 	}
 	if p, err := s.cache.Path(ctx, sha); err == nil {
@@ -65,7 +65,7 @@ func (s *Store) Path(ctx context.Context, sha string) (string, error) {
 }
 
 func (s *Store) SaveBlob(ctx context.Context, data []byte) (string, error) {
-	sha := blobstore.Sum(data)
+	sha := blob.Sum(data)
 	return sha, s.Put(ctx, sha, data)
 }
 
@@ -81,7 +81,7 @@ func (s *Store) Attachment(ctx context.Context, ref string) (bus.Attachment, str
 	switch id, err := strconv.ParseInt(ref, 10, 64); {
 	case err == nil && id > 0:
 		query, arg = query+`id = ?`, id
-	case blobstore.ValidSHA(strings.ToLower(ref)):
+	case blob.ValidSHA(strings.ToLower(ref)):
 		query, arg = query+`sha256 = ? ORDER BY id LIMIT 1`, strings.ToLower(ref)
 	default:
 		return bus.Attachment{}, "", fmt.Errorf("%w: attachment %q is not an id or a SHA-256", bus.ErrInvalid, ref)

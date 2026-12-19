@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -521,7 +522,7 @@ func assertHistory(t *testing.T, m *Model, want []string) {
 // selection stays on its task.
 func TestLiveTaskChangeKeepsSelection(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	s, err := sqlitebus.Open(ctx, filepath.Join(t.TempDir(), "bus.db"))
+	s, err := sqlitebus.Open(ctx, filepath.Join(t.TempDir(), "bus.db"), blobstore.Dir(t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/slack-go/slack"
 
+	"mission.local/prototype/internal/adapters/blobstore"
 	mslack "mission.local/prototype/internal/adapters/slack"
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/adapters/unfurl"
@@ -41,7 +42,7 @@ func TestLiveRoundTrip(t *testing.T) {
 	}
 	t.Cleanup(func() { cleanup(t, api, ch.ID) })
 
-	store, err := sqlitebus.Open(ctx, filepath.Join(t.TempDir(), "bus.db"))
+	store, err := sqlitebus.Open(ctx, filepath.Join(t.TempDir(), "bus.db"), blobstore.Dir(t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
 	}

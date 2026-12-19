@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -41,7 +40,7 @@ func TestGitHubRunOnceMirrorsARepo(t *testing.T) {
 	if env := runCLI(t, "--json", "github", "run", "--once"); !env.OK {
 		t.Fatalf("mission github run --once: %+v", env.Error)
 	}
-	store, err := sqlitebus.Open(context.Background(), busPath)
+	store, err := openSQLite(context.Background(), busPath)
 	must(t, err)
 	defer store.Close()
 	ms, err := store.Read(context.Background(), bus.ReadFilter{Channel: "github/app"})

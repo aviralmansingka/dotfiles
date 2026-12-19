@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
@@ -39,7 +38,7 @@ func projectionFixture(t *testing.T) (*App, string, bus.Store) {
 	t.Helper()
 	t.Setenv("USER", "projection-test")
 	s, h := fixture(t)
-	b, e := sqlitebus.Open(context.Background(), filepath.Join(t.TempDir(), "bus.db"))
+	b, e := openSQLite(context.Background(), filepath.Join(t.TempDir(), "bus.db"))
 	must(t, e)
 	t.Cleanup(func() { b.Close() })
 	s.Bus = func() (bus.Store, error) { return b, nil }

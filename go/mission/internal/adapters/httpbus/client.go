@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"mission.local/prototype/internal/adapters/blobstore"
+	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -26,7 +26,7 @@ type Client struct {
 	Base  string
 	Token string
 	HTTP  *http.Client
-	Cache blobstore.Dir
+	Cache blob.Store
 }
 
 var _ bus.Store = (*Client)(nil)
@@ -47,7 +47,7 @@ func IsURL(s string) bool {
 
 // Dial makes a client for base with the token from $MISSION_BUS_TOKEN, else
 // from MISSION_BUS_TOKEN= in ~/.config/mission/remote.env.
-func Dial(base string) (*Client, error) {
+func Dial(base string, cache blob.Store) (*Client, error) {
 	token := os.Getenv("MISSION_BUS_TOKEN")
 	if token == "" {
 		var err error
@@ -58,7 +58,7 @@ func Dial(base string) (*Client, error) {
 	if token == "" {
 		return nil, fmt.Errorf("%w: MISSION_BUS=%s needs MISSION_BUS_TOKEN in the environment or in %s", bus.ErrInvalid, base, RemoteEnvPath())
 	}
-	return &Client{Base: strings.TrimSuffix(base, "/"), Token: token, HTTP: &http.Client{}, Cache: blobstore.Dir(blobstore.CacheDir())}, nil
+	return &Client{Base: strings.TrimSuffix(base, "/"), Token: token, HTTP: &http.Client{}, Cache: cache}, nil
 }
 
 func RemoteEnvPath() string {
@@ -469,7 +469,7 @@ func (c *Client) LastBeat(ctx context.Context, run string) (time.Time, bool, err
 }
 
 func (c *Client) SaveBlob(ctx context.Context, data []byte) (string, error) {
-	sha := blobstore.Sum(data)
+	sha := blob.Sum(data)
 	return sha, c.Put(ctx, sha, data)
 }
 
@@ -486,7 +486,7 @@ func (c *Client) Path(ctx context.Context, sha string) (string, error) {
 	if p, err := c.Cache.Path(ctx, sha); err == nil {
 		return p, nil
 	}
-	if !blobstore.ValidSHA(sha) {
+	if !blob.ValidSHA(sha) {
 		return "", fmt.Errorf("%w: blob %q is not a SHA-256", bus.ErrInvalid, sha)
 	}
 	resp, err := c.blob(ctx, http.MethodGet, sha, nil)

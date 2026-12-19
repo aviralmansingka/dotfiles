@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"mission.local/prototype/internal/adapters/mirror"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/bus/mirror"
 )
 
 const (

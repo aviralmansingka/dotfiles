@@ -169,7 +169,7 @@ slack() {
 		(cd "$repo_root/go/mission" && MISSION_SLACK_LIVE=1 go test ./internal/adapters/slack -run '^TestLiveRoundTrip$' -count=1 -v) >"$log" 2>&1 || status=1
 	else
 		(cd "$repo_root/go/mission" && env -u SLACK_BOT_TOKEN -u SLACK_APP_TOKEN -u MISSION_SLACK_LIVE \
-			go test ./internal/adapters/slack/... ./internal/adapters/unfurl -count=1 -v) >"$log" 2>&1 || status=1
+			go test ./internal/adapters/slack/... ./internal/ports/bus/mrkdwn ./internal/adapters/unfurl -count=1 -v) >"$log" 2>&1 || status=1
 	fi
 	node - "$VERIFY_OUT" "$log" "$live" "$status" <<'EOF'
 const fs = require("fs"), path = require("path");
