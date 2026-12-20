@@ -57,7 +57,7 @@ import json, os
 user, rotate = os.environ["MISSION_CLOUD_USER"], os.environ["MISSION_CLOUD_ROTATE"] == "1"
 tokens = {} if rotate else json.loads(os.environ.get("MISSION_BUS_TOKENS") or "{}")
 tokens.setdefault(user, os.environ["MISSION_CLOUD_TOKEN_A"])
-tokens.setdefault(user + "/cloud", os.environ["MISSION_CLOUD_TOKEN_B"])
+tokens.setdefault(user + "/commander", os.environ["MISSION_CLOUD_TOKEN_B"])
 print(json.dumps(tokens, sort_keys=True, separators=(",", ":")))'
 }
 
@@ -132,7 +132,7 @@ cmd_init() {
       [ -z "${!name}" ] || printf '%s=%s\n' "$name" "${!name}"
     done
   } | put_env "$cloud_path"
-  echo "mission-cloud: $cloud_path holds the deploy keys and bus tokens for $user and $user/cloud"
+  echo "mission-cloud: $cloud_path holds the deploy keys and bus tokens for $user and $user/commander"
   echo "next: just mission-cloud-deploy"
 }
 
@@ -142,7 +142,7 @@ cmd_token() {
     with_entry "$cloud_path" token "$self" token
     return
   fi
-  token_for "$(bus_user)/cloud"
+  token_for "$(bus_user)/commander"
 }
 
 cmd_deploy() {
