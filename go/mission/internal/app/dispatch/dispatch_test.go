@@ -341,11 +341,16 @@ func TestDispatchQueuesAMidTurnMention(t *testing.T) {
 	d := New(f.store, f.cfg, fakeHarnesses, osproc.Starter{}, io.Discard)
 	go func() { done <- d.Run(context.Background(), true) }()
 	deadline := time.Now().Add(5 * time.Second)
-	for f.changeSeq(root.ID, "react") == 0 && time.Now().Before(deadline) {
+	var typers []bus.Typer
+	for time.Now().Before(deadline) {
+		var err error
+		typers, err = f.store.Typers(context.Background())
+		must(t, err)
+		if f.changeSeq(root.ID, "react") != 0 && len(typers) != 0 {
+			break
+		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	typers, err := f.store.Typers(context.Background())
-	must(t, err)
 	if len(typers) != 1 || typers[0].Actor != "aviral/captain-demo" || typers[0].Thread != root.ID {
 		t.Fatalf("typers while the turn runs = %+v", typers)
 	}
