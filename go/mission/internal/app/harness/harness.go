@@ -147,7 +147,7 @@ func (h Harness) DiscoverSession(cwd string, since time.Time) (id, file string) 
 	}
 	matches, _ := filepath.Glob(fillPath(h.Transcript, cwd, "*"))
 	for i := len(matches) - 1; i >= 0; i-- {
-		if info, e := os.Stat(matches[i]); e != nil || info.ModTime().Before(since) {
+		if info, e := os.Stat(matches[i]); e != nil || info.ModTime().Before(since.Add(-mtimeSlack)) {
 			continue
 		}
 		if meta := rolloutMeta(matches[i]); meta.ID != "" && sameDir(meta.Cwd, cwd) {
@@ -156,6 +156,8 @@ func (h Harness) DiscoverSession(cwd string, since time.Time) (id, file string) 
 	}
 	return "", ""
 }
+
+const mtimeSlack = time.Second
 
 type sessionMeta struct{ ID, Cwd string }
 
