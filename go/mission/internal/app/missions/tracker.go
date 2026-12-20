@@ -100,12 +100,12 @@ func (s *App) trackerEvent(r mission.Record, p mission.PendingSync) tracker.Even
 	e := tracker.Event{ID: p.ID, Kind: p.Kind, Step: p.Step, Commit: p.Commit}
 	if p.Decision > 0 && p.Decision <= len(r.State.Decisions) {
 		d := r.State.Decisions[p.Decision-1]
-		e.Checkpoint, e.Actor, e.Decision, e.Note, e.EvidenceHash = d.Checkpoint, d.Actor, d.Decision, d.Note, d.EvidenceHash
+		e.Checkpoint, e.Actor, e.Decision, e.Note, e.EvidenceHash = d.Checkpoint, d.Actor, string(d.Decision), d.Note, d.EvidenceHash
 		return e
 	}
 	if p.Kind == "backfill" {
 		e.Kind = "step-completed"
-		if i, err := stepIndex(r.Mission, p.Step); err == nil {
+		if i, err := r.Mission.StepIndex(p.Step); err == nil {
 			e.Briefing = r.Mission.Steps[i].Title
 		}
 	}
@@ -116,7 +116,7 @@ func (s *App) trackerEvent(r mission.Record, p mission.PendingSync) tracker.Even
 	if err != nil {
 		return e
 	}
-	st := attemptDefinition(r, *a)
+	st := r.AttemptDefinition(*a)
 	e.Actor, e.Machine = a.Agent, a.Machine
 	e.Harness = cmp.Or(a.Harness, cmp.Or(st.Labels["harness"], "pi"))
 	e.Model = cmp.Or(a.Model, st.Labels["model"])
@@ -157,7 +157,7 @@ func (s *App) trackerEvent(r mission.Record, p mission.PendingSync) tracker.Even
 		for _, result := range a.Verifications[n-1].Results {
 			if len(result.Evidence) > 0 {
 				log := result.Evidence[0]
-				if p.Kind == "step-failed" && result.Verdict == "failed" && e.Excerpt == "" {
+				if p.Kind == "step-failed" && result.Verdict == mission.VerdictFailed && e.Excerpt == "" {
 					_, output, _ := strings.Cut(read(log), "\n\n")
 					text := strings.TrimSpace(output)
 					e.Excerpt = strings.ToValidUTF8(text[max(0, len(text)-512):], "�")

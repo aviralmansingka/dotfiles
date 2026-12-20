@@ -21,7 +21,7 @@ func handleArg(a Args) string {
 }
 
 func cmdProgress(a Args, s *missions.App) (any, error) {
-	return s.Progress(handleArg(a), runArg(a), a.Get("actor"), mission.Progress{ID: a.Get("event-id"), Status: a.Get("status"), Summary: a.Get("summary"), Next: a.Get("next"), Blocker: a.Get("blocker")}, a.Flags["evidence"], missions.JudgeRef{ID: a.Get("session-id"), File: a.Get("session-file")})
+	return s.Progress(handleArg(a), runArg(a), a.Get("actor"), mission.Progress{ID: a.Get("event-id"), Status: mission.ProgressStatus(a.Get("status")), Summary: a.Get("summary"), Next: a.Get("next"), Blocker: a.Get("blocker")}, a.Flags["evidence"], missions.JudgeRef{ID: a.Get("session-id"), File: a.Get("session-file")})
 }
 
 func cmdHeartbeat(a Args, s *missions.App) (any, error) {

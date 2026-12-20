@@ -18,7 +18,7 @@ type ledgerPost struct {
 }
 
 type ledgerSnapshot struct {
-	status            string
+	status            mission.MissionStatus
 	sortie, decisions int
 	steps             map[string]mission.StepState
 	checkpoints       map[string]mission.CheckState
@@ -66,7 +66,7 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 	}
 	for _, cp := range r.Mission.Checkpoints {
 		cs := r.State.Checkpoints[cp.ID]
-		if cs.Status == "pending" && (s.checkpoints[cp.ID].Status != "pending" || s.checkpoints[cp.ID].Attempt != cs.Attempt) {
+		if cs.Status == mission.CheckpointPending && (s.checkpoints[cp.ID].Status != mission.CheckpointPending || s.checkpoints[cp.ID].Attempt != cs.Attempt) {
 			add(cp.After, cs.Attempt, "checkpoint-reached", fmt.Sprintf("%d/checkpoint/%s", r.State.Revision+1, cp.ID), cp.ID+": "+cp.Question)
 		}
 	}
@@ -74,7 +74,7 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 		d := r.State.Decisions[i]
 		for _, cp := range r.Mission.Checkpoints {
 			if cp.ID == d.Checkpoint {
-				add(cp.After, d.Attempt, "checkpoint-"+d.Decision, fmt.Sprintf("decision/%d", i), d.Actor+": "+d.Note)
+				add(cp.After, d.Attempt, "checkpoint-"+string(d.Decision), fmt.Sprintf("decision/%d", i), d.Actor+": "+d.Note)
 			}
 		}
 	}
@@ -82,7 +82,7 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 	if s.status != r.State.Status {
 		switch r.State.Status {
 		case mission.StatusStopped, mission.StatusSucceeded, mission.StatusFailed, mission.StatusCanceled:
-			name = r.State.Status
+			name = string(r.State.Status)
 		case mission.StatusRetrying:
 			name = "retried"
 		case mission.StatusRunning, mission.StatusWaiting:
@@ -90,7 +90,7 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 				name = "resumed"
 			} else if s.status == mission.StatusReady && r.State.Sortie > s.sortie {
 				name = "started"
-			} else if Finished(s.status) && r.State.Sortie > s.sortie {
+			} else if s.status.Finished() && r.State.Sortie > s.sortie {
 				name = "retried"
 			}
 		}
@@ -158,7 +158,7 @@ func (s *App) stepThread(r *mission.Record, b bus.Store, author, step string) (i
 		return id, nil
 	}
 	title := step
-	if i, e := stepIndex(r.Mission, step); e == nil {
+	if i, e := r.Mission.StepIndex(step); e == nil {
 		title += " " + r.Mission.Steps[i].Title
 	}
 	id, e := postOnce(context.Background(), b, bus.PostInput{Channel: "m/" + r.Handle, Author: author, Text: r.Handle + " " + title,
@@ -167,16 +167,13 @@ func (s *App) stepThread(r *mission.Record, b bus.Store, author, step string) (i
 		return 0, e
 	}
 	current, e := s.Records.Update(r.Handle, s.Writer+": bus thread", func(current *mission.Record) error {
-		ss, ok := current.State.Steps[step]
-		if !ok {
+		if _, ok := current.State.Steps[step]; !ok {
 			return mission.Problem("not_found", "step %s no longer exists", step)
 		}
-		if ss.ThreadID != 0 {
-			id = ss.ThreadID
+		var opened bool
+		if id, opened = current.State.OpenThread(step, id); !opened {
 			return mission.ErrNoWrite
 		}
-		ss.ThreadID = id
-		current.State.Steps[step] = ss
 		return nil
 	})
 	if committedProjection(e) {

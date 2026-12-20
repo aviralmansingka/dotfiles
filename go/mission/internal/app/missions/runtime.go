@@ -71,7 +71,7 @@ func (s *App) checkBinding(r mission.Record, cwd, branch string) (string, error)
 
 func (s *App) Workspace(h, cwd, base, root string) (mission.Record, error) {
 	return s.Update(h, func(r *mission.Record) error {
-		if e := requireOpen(*r); e != nil {
+		if e := r.RequireOpen(); e != nil {
 			return e
 		}
 		repo, e := s.Repos.Repo(r.Mission.Repo)
@@ -211,7 +211,7 @@ func (s *App) Workspace(h, cwd, base, root string) (mission.Record, error) {
 		if e != nil {
 			return e
 		}
-		r.State.Runtime = &mission.RuntimeBinding{Machine: s.Host.Machine(), Common: common, Cwd: cwd, Branch: branch, Base: base, BaseCommit: baseCommit}
+		r.State.Bind(mission.RuntimeBinding{Machine: s.Host.Machine(), Common: common, Cwd: cwd, Branch: branch, Base: base, BaseCommit: baseCommit})
 		return nil
 	})
 }
@@ -221,12 +221,11 @@ func (s *App) attachBinding(r *mission.Record, p mission.PiAttachment, cwd, bran
 	if e != nil {
 		return e
 	}
-	b := r.State.Runtime
-	if b == nil {
-		b = &mission.RuntimeBinding{Machine: s.Host.Machine(), Common: common, Cwd: cwd, Branch: branch}
-		r.State.Runtime = b
+	if r.State.Runtime == nil {
+		r.State.Bind(mission.RuntimeBinding{Machine: s.Host.Machine(), Common: common, Cwd: cwd, Branch: branch})
 	}
-	step := listedAttempt(*r)
+	b := r.State.Runtime
+	step := r.State.Listed()
 	atStep := step != nil && managedStep(*r, *step) && branch == step.Branch
 	if b.Machine != s.Host.Machine() || b.Common != common || b.Cwd != cwd || b.Branch != branch && !atStep {
 		return mission.Problem("worktree_mismatch", "mission runtime binding differs from this worktree")
@@ -237,7 +236,7 @@ func (s *App) attachBinding(r *mission.Record, p mission.PiAttachment, cwd, bran
 	if b.SessionFile != "" && b.SessionFile != p.SessionFile {
 		return mission.Problem("session_owned", "mission already records a different session file")
 	}
-	b.SessionID, b.SessionFile, b.Workspace, b.Pane = p.SessionID, p.SessionFile, p.Workspace, p.Pane
+	b.Attach(p)
 	return nil
 }
 
@@ -282,7 +281,7 @@ func (s *App) validatePiSession(p *mission.PiAttachment) error {
 func (s *App) Attach(h string, p mission.PiAttachment) (mission.Claim, error) {
 	if r, e := s.Load(h); e != nil {
 		return mission.Claim{}, e
-	} else if e = requireOpen(r); e != nil {
+	} else if e = r.RequireOpen(); e != nil {
 		return mission.Claim{}, e
 	}
 	if e := s.validatePiSession(&p); e != nil {
@@ -291,7 +290,7 @@ func (s *App) Attach(h string, p mission.PiAttachment) (mission.Claim, error) {
 	var c mission.Claim
 	var found bool
 	_, e := s.Update(h, func(r *mission.Record) error {
-		if e := requireOpen(*r); e != nil {
+		if e := r.RequireOpen(); e != nil {
 			return e
 		}
 		if r.State.Active == "" {
@@ -305,10 +304,11 @@ func (s *App) Attach(h string, p mission.PiAttachment) (mission.Claim, error) {
 			if p.Run != a.ID {
 				return mission.ErrNoWrite
 			}
-			a.Execution, a.Harness, a.SessionID, a.SessionFile = "pi", "pi", p.SessionID, p.SessionFile
-			if a.Branch == "" && r.State.Runtime != nil {
-				a.Branch = r.State.Runtime.Branch
+			branch := ""
+			if r.State.Runtime != nil {
+				branch = r.State.Runtime.Branch
 			}
+			a.AttachPi(p, branch)
 		}
 		if e = s.attachBinding(r, p, p.Cwd, a.Branch); e != nil {
 			return e

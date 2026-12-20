@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strconv"
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
@@ -140,20 +139,15 @@ func MissionPost(ctx context.Context, b bus.Store, in bus.PostInput, paths []str
 	finger := mission.Digest(data)
 	id := "post-" + mission.Digest([]byte(in.Author+"\x00"+in.IdempotencyKey))
 	_, err = s.Update(handle, func(r *mission.Record) error {
-		for _, attempt := range r.State.Attempts {
-			for _, old := range attempt.Events {
-				if old.ID == id {
-					if attempt.ID != run || old.Fingerprint != finger {
-						return mission.Problem("event_conflict", "post idempotency key reused with different content")
-					}
-					return mission.ErrNoWrite
-				}
-			}
+		if found, conflict := r.State.Replayed(id, run, finger); conflict {
+			return mission.Problem("event_conflict", "post idempotency key reused with different content")
+		} else if found {
+			return mission.ErrNoWrite
 		}
-		if err := requireOpen(*r); err != nil {
+		if err := r.RequireOpen(); err != nil {
 			return err
 		}
-		a, err := runFor(r, run)
+		a, err := r.State.HeldRun(run)
 		if err != nil {
 			return err
 		}
@@ -164,36 +158,10 @@ func MissionPost(ctx context.Context, b bus.Store, in bus.PostInput, paths []str
 		if verdict != "" {
 			count++
 		}
-		if len(a.Events)+count > 4096 {
-			return mission.Problem("event_limit", "attempt event limit reached")
+		if e := a.RoomForEvents(count); e != nil {
+			return e
 		}
-		now := mission.Now()
-		appendEvent := func(kind, summary, verdict string) {
-			eventID := id
-			if count > 0 {
-				eventID += "/" + strconv.Itoa(count)
-			}
-			a.Events = append(a.Events, mission.Event{ID: eventID, Type: kind, At: now, Tool: "mission", Actor: in.Author, Summary: summary, Verdict: verdict, Fingerprint: finger})
-			count++
-		}
-		count = 0
-		for _, ev := range evidence {
-			found := false
-			for i, old := range a.Evidence {
-				if old.Path == ev.Path {
-					a.Evidence[i], found = ev, true
-					break
-				}
-			}
-			if !found {
-				a.Evidence = append(a.Evidence, ev)
-			}
-			appendEvent("evidence", ev.Path+" sha256="+ev.Hash, "")
-		}
-		if verdict != "" {
-			appendEvent("verdict", in.Text, verdict)
-		}
-		a.Updated = now
+		a.RecordPost(id, in.Author, in.Text, verdict, finger, evidence)
 		return nil
 	})
 	if err != nil {

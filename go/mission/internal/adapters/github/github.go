@@ -162,7 +162,7 @@ func (g *Tracker) Sync(r tracker.Record, e tracker.Event) (*mission.Ticket, erro
 	}
 	body, hash, repair := ticketmd.Render(r, it.Body)
 	state := "open"
-	switch r.State {
+	switch mission.MissionStatus(r.State) {
 	case mission.StatusSucceeded, mission.StatusFailed, mission.StatusCanceled:
 		state = "closed"
 	}

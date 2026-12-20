@@ -168,32 +168,25 @@ func DecisionReply(ctx context.Context, b bus.Store, in bus.PostInput, open func
 		return zero, true, err
 	}
 	_, err = s.Update(handle, func(r *mission.Record) error {
-		for _, attempt := range r.State.Attempts {
-			for _, event := range attempt.Events {
-				if event.ID == eventID {
-					if attempt.ID != run || event.Fingerprint != finger {
-						return mission.Problem("event_conflict", "answer idempotency key reused with different content")
-					}
-					return mission.ErrNoWrite
-				}
-			}
+		if found, conflict := r.State.Replayed(eventID, run, finger); conflict {
+			return mission.Problem("event_conflict", "answer idempotency key reused with different content")
+		} else if found {
+			return mission.ErrNoWrite
 		}
-		if err := requireOpen(*r); err != nil {
+		if err := r.RequireOpen(); err != nil {
 			return err
 		}
-		a, err := runFor(r, run)
+		a, err := r.State.HeldRun(run)
 		if err != nil {
 			return err
 		}
 		if a.Step != step || r.State.Steps[step].ThreadID != root {
 			return mission.Problem("run_mismatch", "decision run or thread changed while answering")
 		}
-		if len(a.Events) >= 4096 {
-			return mission.Problem("event_limit", "attempt event limit reached")
+		if e := a.RoomForEvents(1); e != nil {
+			return e
 		}
-		now := mission.Now()
-		a.Events = append(a.Events, mission.Event{ID: eventID, Type: "decision", At: now, Tool: "mission", Actor: in.Author, Summary: in.Text, Fingerprint: finger})
-		a.Updated = now
+		a.RecordAnswer(eventID, in.Author, in.Text, finger)
 		return nil
 	})
 	if err != nil {

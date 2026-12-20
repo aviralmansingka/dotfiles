@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"mission.local/prototype/internal/domain/mission"
 )
@@ -15,28 +14,22 @@ func (s *App) verify(h, id string) (mission.Record, error) {
 	var attempt mission.Attempt
 	var st mission.Step
 	var before mission.Snapshot
-	host, _ := os.Hostname()
-	run := mission.Verification{ID: mission.UID("verify-"), Started: mission.Now(), Runner: "mission/checks@" + host}
+	var run mission.Verification
 	_, e := s.Update(h, func(r *mission.Record) error {
-		a, e := runFor(r, id)
+		a, e := r.State.HeldRun(id)
 		if e != nil {
 			return e
 		}
 		if r.DefinitionHash != a.SpecHash {
 			return mission.Problem("brief_changed", "mission changed since this attempt started")
 		}
-		st = attemptDefinition(*r, *a)
+		st = r.AttemptDefinition(*a)
 		if e := checkoutPresent(r.Handle, *a, st); e != nil {
 			return e
 		}
 		before = s.subject(*r, *a, st)
-		run.SubjectHash = before.Hash
-		run.DefinitionHash = mission.DefinitionHash(st)
-		for _, name := range mission.StepChecks(st) {
-			run.Results = append(run.Results, mission.CheckResult{Check: name, Version: "1", Verdict: "not_run", At: run.Started, Summary: "Check has not run"})
-		}
-		a.Verifying = run.ID
-		a.Verifications = append(a.Verifications, run)
+		run = mission.NewVerification(checkRunner(), st, before.Hash)
+		a.BeginVerification(run)
 		attempt = *a
 		current = *r
 		return nil
@@ -44,9 +37,9 @@ func (s *App) verify(h, id string) (mission.Record, error) {
 	if e != nil {
 		return current, e
 	}
-	logs := s.executeChecks(st, attempt.Cwd, before, &run)
+	logs := run.Execute(s.Checks, attempt.Cwd, before)
 	return s.Update(h, func(r *mission.Record) error {
-		a, e := runFor(r, id)
+		a, e := r.State.HeldRun(id)
 		if e != nil {
 			return e
 		}
@@ -57,51 +50,18 @@ func (s *App) verify(h, id string) (mission.Record, error) {
 	})
 }
 
-func (s *App) executeChecks(st mission.Step, cwd string, before mission.Snapshot, run *mission.Verification) [][]byte {
-	logs := make([][]byte, len(run.Results))
-	blocked := false
-	for i := range run.Results {
-		res := &run.Results[i]
-		res.At = mission.Now()
-		if blocked {
-			res.Summary = mission.BlockedSummary
-			continue
-		}
-		name, advisory := mission.Advisory(res.Check)
-		started := time.Now()
-		if verdict, summary, ok := mission.PureCheck(name, before); ok {
-			res.Verdict, res.Summary = verdict, summary
-		} else if out, log, e := s.Checks.Run(name, cwd, before); e != nil {
-			res.Verdict, res.Summary = "inconclusive", e.Error()
-		} else {
-			res.Verdict, res.Summary, logs[i] = out.Verdict, out.Summary, log
-		}
-		res.Duration = max(time.Millisecond, time.Since(started).Round(time.Millisecond))
-		if mission.Blocks(res.Verdict) && !advisory {
-			blocked = true
-		}
-	}
-	return logs
-}
-
 func (s *App) recordVerification(r *mission.Record, a *mission.Attempt, st mission.Step, run *mission.Verification, before mission.Snapshot, logs [][]byte) error {
 	after := s.subject(*r, *a, st)
 	if after.Hash != before.Hash || after.ArtifactHash != before.ArtifactHash {
-		for i := range run.Results {
-			if run.Results[i].Verdict == "passed" {
-				run.Results[i].Verdict = "inconclusive"
-				run.Results[i].Summary = "Checked input changed during verification; rerun checks"
-			}
-		}
+		run.InputChanged()
 	} else if a.Briefing && before.ArtifactErr == nil {
 		text := parseBriefing(string(before.Artifact)).text + checkBriefing(*run, logs)
-		if e := s.writeBriefing(*r, a, text); e != nil {
+		if e := s.writeBriefing(*r, *a, text); e != nil {
 			return e
 		}
 		before.ArtifactHash = mission.Digest([]byte(text))
-		a.ArtifactHash = before.ArtifactHash
+		a.ArtifactWritten(before.ArtifactHash)
 	}
-	run.Ended = mission.Now()
 	for i := range run.Results {
 		res := &run.Results[i]
 		rel := filepath.ToSlash(filepath.Join("artifacts", fmt.Sprintf("%03d", a.Sequence), "checks", run.ID, checkLogName(res.Check)))
@@ -114,20 +74,19 @@ func (s *App) recordVerification(r *mission.Record, a *mission.Attempt, st missi
 		if e = s.Files.Write(p, b); e != nil {
 			return e
 		}
-		res.Evidence = []mission.Evidence{{Path: rel, Hash: mission.Digest(b)}}
+		evidence := []mission.Evidence{{Path: rel, Hash: mission.Digest(b)}}
 		if before.ArtifactErr == nil {
-			res.Evidence = append(res.Evidence, mission.Evidence{Path: a.Artifact, Hash: before.ArtifactHash})
+			evidence = append(evidence, mission.Evidence{Path: a.Artifact, Hash: before.ArtifactHash})
 		}
+		res.Attest(evidence...)
 	}
-	for i := range a.Verifications {
-		if a.Verifications[i].ID == run.ID {
-			a.Verifications[i] = *run
-		}
-	}
-	a.Verifying = ""
-	a.Updated = mission.Now()
-	a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "checks-completed", At: mission.Now(), Summary: mission.VerificationSummary(*run)})
+	a.EndVerification(run)
 	return nil
+}
+
+func checkRunner() string {
+	host, _ := os.Hostname()
+	return "mission/checks@" + host
 }
 
 func checkLogName(name string) string {
@@ -167,7 +126,7 @@ func (s *App) CheckRun(h, id string) (any, error) {
 	}
 	attempt, _ := mission.FindAttempt(&r.State, id)
 	last := attempt.Verifications[len(attempt.Verifications)-1]
-	passed := mission.AllPassed(last, attemptDefinition(r, *attempt))
+	passed := mission.AllPassed(last, r.AttemptDefinition(*attempt))
 	v := map[string]any{"handle": h, "attempt": id, "passed": passed, "verification": last}
 	if !passed {
 		return v, mission.Problem("checks_failed", "required checks did not pass: %s", mission.VerificationSummary(last))

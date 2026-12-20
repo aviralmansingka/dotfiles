@@ -6,6 +6,8 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
+const stateReady = "ready"
+
 type StepRow struct {
 	Handle      string  `json:"handle"`
 	TicketURL   string  `json:"ticket_url,omitempty"`
@@ -55,15 +57,15 @@ func (s *App) rowsOf(r mission.Record) []StepRow {
 	rows := []StepRow{}
 	for _, st := range r.Mission.Steps {
 		ss := r.State.Steps[st.ID]
-		row := StepRow{Handle: r.Handle, Step: st.ID, Title: st.Title, State: ss.Status}
+		row := StepRow{Handle: r.Handle, Step: st.ID, Title: st.Title, State: string(ss.Status)}
 		if r.State.Ticket != nil {
 			row.TicketURL = r.State.Ticket.URL
 		}
-		if nextErr == nil && next.ID == st.ID && ss.Status != "running" {
-			row.State = "ready"
+		if nextErr == nil && next.ID == st.ID && ss.Status != mission.StepRunning {
+			row.State = stateReady
 		}
-		if r.State.Status == ClosedStatus && ss.Status != "passed" {
-			row.State = ClosedStatus
+		if r.State.Status == ClosedStatus && ss.Status != mission.StepPassed {
+			row.State = string(ClosedStatus)
 		}
 		if a, e := mission.FindAttempt(&r.State, ss.Attempt); e == nil {
 			v, _ := s.claimOf(*a)
@@ -74,7 +76,7 @@ func (s *App) rowsOf(r mission.Record) []StepRow {
 		}
 		for _, cp := range r.Mission.Checkpoints {
 			if cp.After == st.ID {
-				row.Review = cp.ID + " " + r.State.Checkpoints[cp.ID].Status
+				row.Review = cp.ID + " " + string(r.State.Checkpoints[cp.ID].Status)
 			}
 		}
 		row.NextCommand = stepNext(r, row)
@@ -86,25 +88,27 @@ func (s *App) rowsOf(r mission.Record) []StepRow {
 func stepNext(r mission.Record, row StepRow) *string {
 	ref := r.Handle + " " + row.Step
 	line := ""
+	running := row.State == string(mission.StepRunning)
+	pending := " " + string(mission.CheckpointPending)
 	switch {
-	case row.State == ClosedStatus:
-	case row.State == "running" && row.Claim != ClaimLive && strings.Contains(row.Checks, ": failed"):
+	case row.State == string(ClosedStatus):
+	case running && row.Claim != ClaimLive && strings.Contains(row.Checks, ": "+string(mission.VerdictFailed)):
 		line = "mission complete " + ref + " --brief FILE"
-	case row.State == "running" && row.Claim == ClaimLive:
+	case running && row.Claim == ClaimLive:
 		line = "mission open " + ref
-	case row.State == "running" && row.Claim == ClaimUnknown:
+	case running && row.Claim == ClaimUnknown:
 		line = "mission claim " + ref + " --take"
-	case row.State == "running":
+	case running:
 		line = "mission claim " + ref
-	case row.State == "ready":
+	case row.State == stateReady:
 		line = "mission claim " + ref
-		if a, e := mission.FindAttempt(&r.State, row.Run); e == nil && a.Status == "failed" && a.Sortie == r.State.Sortie {
+		if a, e := mission.FindAttempt(&r.State, row.Run); e == nil && a.Status == mission.AttemptFailed && a.Sortie == r.State.Sortie {
 			line = "mission retry " + ref + " --note TEXT"
 		}
-	case row.State == "failed" && r.State.Status == mission.StatusFailed:
+	case row.State == string(mission.StepFailed) && r.State.Status == mission.StatusFailed:
 		line = "mission reopen " + r.Handle
-	case row.State == "passed" && strings.HasSuffix(row.Review, " pending"):
-		line = decisionLine(r.Handle, strings.TrimSuffix(row.Review, " pending"), "accept", "")
+	case row.State == string(mission.StepPassed) && strings.HasSuffix(row.Review, pending):
+		line = mission.AcceptCommand(r.Handle, strings.TrimSuffix(row.Review, pending), "")
 	}
 	if line == "" {
 		return nil
@@ -131,27 +135,14 @@ func (s *App) Cancel(h, note string) (ClosedView, error) {
 	}
 	var out ClosedView
 	_, e := s.Update(h, func(r *mission.Record) error {
-		if Finished(r.State.Status) {
-			out = ClosedView{Handle: h, Status: r.State.Status, ClosedAt: r.State.ClosedAt, CloseNote: r.State.CloseNote, Already: true}
+		if r.State.Status.Finished() {
+			out = closedView(*r, true)
 			return mission.ErrNoWrite
 		}
-		if r.State.Active != "" {
-			a, e := mission.FindAttempt(&r.State, r.State.Active)
-			if e != nil {
-				return e
-			}
-			s.endRun(r, a, ClaimReleased, "mission canceled: "+note)
-			ss := r.State.Steps[a.Step]
-			ss.Status = "pending"
-			r.State.Steps[a.Step] = ss
-		}
-		state, e := mission.Transition(*r, mission.Move{Event: "cancel", At: mission.Now()}, "general")
-		if e != nil {
+		if e := r.Cancel(note, s.activeHeartbeat(*r)); e != nil {
 			return e
 		}
-		r.State = state
-		r.State.ClosedAt, r.State.CloseNote = mission.Now(), note
-		out = ClosedView{Handle: h, Status: r.State.Status, ClosedAt: r.State.ClosedAt, CloseNote: note}
+		out = closedView(*r, false)
 		return nil
 	})
 	return out, e

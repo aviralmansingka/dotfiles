@@ -110,7 +110,10 @@ func TestLedgerProjectionCheckpointWithoutClaim(t *testing.T) {
 }
 
 func TestLedgerProjectionMissionRoots(t *testing.T) {
-	for _, tc := range []struct{ from, to, event string }{
+	for _, tc := range []struct {
+		from, to mission.MissionStatus
+		event    string
+	}{
 		{mission.StatusReady, mission.StatusRunning, "started"},
 		{mission.StatusRunning, mission.StatusStopped, "stopped"},
 		{mission.StatusStopped, mission.StatusWaiting, "resumed"},
@@ -121,7 +124,7 @@ func TestLedgerProjectionMissionRoots(t *testing.T) {
 		{mission.StatusRunning, mission.StatusFailed, "failed"},
 		{mission.StatusRunning, mission.StatusCanceled, "canceled"},
 	} {
-		t.Run(tc.from+"/"+tc.to, func(t *testing.T) {
+		t.Run(string(tc.from+"/"+tc.to), func(t *testing.T) {
 			s, h, b := projectionFixture(t)
 			_, e := s.Records.Update(h, "fixture", func(r *mission.Record) error {
 				r.State.Status = tc.from

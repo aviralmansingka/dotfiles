@@ -180,10 +180,10 @@ type lifecycle struct {
 func lifecycleOf(t *testing.T, c *crew, s *missions.App, h string) lifecycle {
 	t.Helper()
 	r := load(t, s, h)
-	l := lifecycle{Status: r.State.Status, Active: r.State.Active, Step: r.State.Steps["S01"].Status, Attempts: r.State.Steps["S01"].Attempts, Sorties: len(r.State.Sorties), Captains: len(c.calls(t, "pi"))}
-	l.Sortie = r.State.Sorties[len(r.State.Sorties)-1].Outcome
+	l := lifecycle{Status: string(r.State.Status), Active: r.State.Active, Step: string(r.State.Steps["S01"].Status), Attempts: r.State.Steps["S01"].Attempts, Sorties: len(r.State.Sorties), Captains: len(c.calls(t, "pi"))}
+	l.Sortie = string(r.State.Sorties[len(r.State.Sorties)-1].Outcome)
 	for _, a := range r.State.Attempts {
-		l.Runs = append(l.Runs, a.ID+":"+a.Status)
+		l.Runs = append(l.Runs, a.ID+":"+string(a.Status))
 	}
 	return l
 }

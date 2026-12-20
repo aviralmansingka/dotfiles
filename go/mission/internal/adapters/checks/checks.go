@@ -244,43 +244,43 @@ func (v checkRun) passedSummary(summary string) string {
 	return summary
 }
 
-func goTestCheck(cwd string, snap mission.Snapshot) (string, string, []byte) {
+func goTestCheck(cwd string, snap mission.Snapshot) (mission.Verdict, string, []byte) {
 	module, e := moduleRoot(cwd)
 	if snap.RepoErr != nil {
-		return "inconclusive", snap.RepoErr.Error(), nil
+		return mission.VerdictInconclusive, snap.RepoErr.Error(), nil
 	}
 	if e != nil {
-		return "inconclusive", e.Error(), nil
+		return mission.VerdictInconclusive, e.Error(), nil
 	}
 	v := runGrouped(module, append(os.Environ(), "GOTOOLCHAIN=local"), "go", "test", "./...")
 	if v.deadline {
-		return "inconclusive", "Go tests exceeded the two-minute deadline", v.log
+		return mission.VerdictInconclusive, "Go tests exceeded the two-minute deadline", v.log
 	}
 	if v.exited {
-		return "failed", fmt.Sprintf("go test ./... exited %d", v.exit), v.log
+		return mission.VerdictFailed, fmt.Sprintf("go test ./... exited %d", v.exit), v.log
 	}
 	if v.err != nil {
-		return "inconclusive", "Could not run Go tests: " + v.err.Error(), v.log
+		return mission.VerdictInconclusive, "Could not run Go tests: " + v.err.Error(), v.log
 	}
-	return "passed", v.passedSummary("go test ./... passed"), v.log
+	return mission.VerdictPassed, v.passedSummary("go test ./... passed"), v.log
 }
 
-func cmdCheck(name, cwd string) (string, string, []byte) {
+func cmdCheck(name, cwd string) (mission.Verdict, string, []byte) {
 	body := strings.TrimSpace(strings.TrimPrefix(name, mission.CmdCheckPrefix))
 	v := runGrouped(cwd, nil, "sh", "-c", body)
 	if v.deadline {
-		return "inconclusive", name + " exceeded the two-minute deadline", v.log
+		return mission.VerdictInconclusive, name + " exceeded the two-minute deadline", v.log
 	}
 	if v.exited && v.exit == 127 {
-		return "inconclusive", fmt.Sprintf("%s: required tool %s not found (exit 127)", name, missingTool(v.log)), v.log
+		return mission.VerdictInconclusive, fmt.Sprintf("%s: required tool %s not found (exit 127)", name, missingTool(v.log)), v.log
 	}
 	if v.exited {
-		return "failed", fmt.Sprintf("%s exited %d", name, v.exit), v.log
+		return mission.VerdictFailed, fmt.Sprintf("%s exited %d", name, v.exit), v.log
 	}
 	if v.err != nil {
-		return "inconclusive", "Could not run " + name + ": " + v.err.Error(), v.log
+		return mission.VerdictInconclusive, "Could not run " + name + ": " + v.err.Error(), v.log
 	}
-	return "passed", v.passedSummary(name + " passed"), v.log
+	return mission.VerdictPassed, v.passedSummary(name + " passed"), v.log
 }
 
 var notFoundRE = regexp.MustCompile(`([^\s:]+): (?:command )?not found`)

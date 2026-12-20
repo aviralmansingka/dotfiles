@@ -28,12 +28,13 @@ func TestList(t *testing.T) {
 	_, e = s.Repos.AddRepo("dotfiles", t.TempDir(), "")
 	must(t, e)
 	type example struct {
-		status, current, captain string
-		sortie, attempts         int
-		labels, stepLabels       mission.Labels
-		checkpoint, question     string
-		closedAgo                time.Duration
-		line                     string
+		status               mission.MissionStatus
+		current, captain     string
+		sortie, attempts     int
+		labels, stepLabels   mission.Labels
+		checkpoint, question string
+		closedAgo            time.Duration
+		line                 string
 	}
 	cases := map[string]example{
 		"queued": {status: "ready", line: "ready · sortie 0/3 · captain - · S01 attempt 0/3"},
@@ -90,7 +91,7 @@ func TestList(t *testing.T) {
 				s.Steps["S02"] = mission.StepState{Status: "passed", Attempts: 1}
 			}
 			if tc.current != "" {
-				stepStatus := "pending"
+				stepStatus := mission.StepPending
 				switch {
 				case tc.checkpoint != "":
 					stepStatus = "passed"
@@ -192,8 +193,8 @@ func TestList(t *testing.T) {
 
 func TestDefineFreezesMerged(t *testing.T) {
 	t.Setenv("MISSION_ACTOR", "")
-	for _, status := range []string{"passed", "pending", "failed", "running"} {
-		t.Run(status, func(t *testing.T) {
+	for _, status := range []mission.StepStatus{"passed", "pending", "failed", "running"} {
+		t.Run(string(status), func(t *testing.T) {
 			s, h := fixture(t)
 			_, e := s.Update(h, func(r *mission.Record) error { r.State.Steps["S02"] = mission.StepState{Status: status}; return nil })
 			must(t, e)
@@ -388,7 +389,7 @@ func TestDemoRecordsLoad(t *testing.T) {
 	seeded := runCLI(t, "demo", "--vault", vault, "--json")
 	var records []mission.Record
 	must(t, json.Unmarshal(seeded.Data, &records))
-	states := map[string]string{}
+	states := map[string]mission.MissionStatus{}
 	for _, r := range records {
 		loaded := runCLI(t, "steps", r.Handle, "--record", "--vault", vault, "--json")
 		var got mission.Record
