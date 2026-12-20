@@ -788,6 +788,17 @@ test("a caller-supplied seat field still wins over the default", async t => {
     { pane_id: "block:x", workspace_id: "caller-workspace" });
 });
 
+test("the Pi bridge passes a remote bus and its token to the CLI and drops other mission state", async () => {
+  let seen;
+  const env={MISSION_VAULT:"/fixture-vault",MISSION_BUS:"https://bus.example",MISSION_BUS_TOKEN:"proxy-injected",MISSION_HANDLE:"dotfiles/x",MISSION_RUN:"r1"};
+  const bridge=new MissionBridge({env,run:async (binary,args,options)=>{ seen=options.env; return JSON.stringify({ok:true,data:{}}); }});
+  await bridge.call(["read"],{bus:true});
+  assert.equal(seen.MISSION_BUS,"https://bus.example");
+  assert.equal(seen.MISSION_BUS_TOKEN,"proxy-injected");
+  assert.equal(seen.MISSION_HANDLE,undefined);
+  assert.equal(seen.MISSION_RUN,undefined);
+});
+
 test("the Pi bridge hands start to the CLI and never seats another owner", async () => {
   const calls=[];
   const env={MISSION_VAULT:"/fixture-vault",REX_BLOCK:"block:general"};

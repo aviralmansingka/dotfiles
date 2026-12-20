@@ -49,6 +49,7 @@ func TestMain(m *testing.M) {
 		os.Setenv("USER", "mission-test")
 	}
 	ledgerBuild.dir = dir
+	isolateHome(dir)
 	os.Setenv("MISSION_BUS", filepath.Join(dir, "bus.db"))
 	os.Setenv("MISSION_ACTOR", "")
 	if os.Getenv("USER") == "" {

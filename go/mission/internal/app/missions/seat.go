@@ -13,7 +13,7 @@ func ShellQuote(s string) string {
 func (s *App) stateEnv() []string {
 	env := []string{"MISSION_VAULT=" + s.Files.VaultPath()}
 	if bus := os.Getenv("MISSION_BUS"); bus != "" {
-		if abs, e := filepath.Abs(bus); e == nil {
+		if abs, e := filepath.Abs(bus); e == nil && !strings.Contains(bus, "://") {
 			bus = abs
 		}
 		env = append(env, "MISSION_BUS="+bus)
