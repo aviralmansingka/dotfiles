@@ -25,7 +25,8 @@ Do these once, in a browser. Keep each value at hand for step 2; nothing is save
   ([Modal README, step 5](../infra/modal/mission/README.md#5-slack)).
 
 The grants for both entries are in `nix/services/openbao-host-shared.json`. Apply them once on the
-lab: `ssh homelab 'cd ~/dotfiles && git pull --ff-only && openbao-hosts converge'`.
+lab after a switch, since Nix renders the host policies from that file:
+`ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch && openbao-hosts converge'`.
 
 ## 2. Store the values (Mac)
 
@@ -95,7 +96,7 @@ The parent session configures the cloud environment, not you:
 
 If it fails: `FAIL token` means the host's `remote.env` is stale (run `just mission-remote`).
 `bao-exec: … 73` from `mission-remote` means step 3 has not run, and `72` means the host has no
-grant (run `openbao-hosts converge` on the lab).
+grant (run `just switch`, then `openbao-hosts converge`, on the lab).
 
 ## Rotate a value
 
