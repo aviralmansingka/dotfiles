@@ -62,7 +62,7 @@ func testBrief(t *testing.T, text string) string {
 
 func stepFile(t *testing.T, s *missions.App, h, rel string) string {
 	t.Helper()
-	d, e := s.Repo.Dir(h)
+	d, e := s.Files.Dir(h)
 	must(t, e)
 	return filepath.Join(d, filepath.FromSlash(rel))
 }

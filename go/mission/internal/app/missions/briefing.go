@@ -103,14 +103,14 @@ func ReadBriefing(path, verb string) (*Briefing, error) {
 }
 
 func (s *App) writeBriefing(r mission.Record, a *mission.Attempt, text string) error {
-	p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
+	p, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
 	if e != nil {
 		return e
 	}
 	if len(text) > artifactLimit {
 		return mission.Problem("too_large", "briefing exceeds 16 MiB")
 	}
-	if e = s.Repo.Write(p, []byte(text)); e != nil {
+	if e = s.Files.Write(p, []byte(text)); e != nil {
 		return e
 	}
 	a.Briefing = true

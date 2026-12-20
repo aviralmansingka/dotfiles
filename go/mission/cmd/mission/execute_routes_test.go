@@ -34,7 +34,7 @@ func cliVault(t *testing.T) (string, string) {
 	vault := t.TempDir()
 	s, e := openApp(t, vault)
 	must(t, e)
-	_, e = s.Repo.AddRepo("dotfiles", t.TempDir(), "")
+	_, e = s.Repos.AddRepo("dotfiles", t.TempDir(), "")
 	must(t, e)
 	r, e := s.Create(mission.Mission{Repo: "dotfiles", Slug: "cli-ask", Title: "CLI ask", Goal: "Route asks", Kind: "research", Steps: []mission.Step{{Title: "Inspect", Output: "result.md"}}})
 	must(t, e)

@@ -61,7 +61,7 @@ func TestLiveClaimIsRefusedNamingTheHolder(t *testing.T) {
 	}
 }
 
-func platformMachine(s *App) string { return s.Catalog.Machine() }
+func platformMachine(s *App) string { return s.Host.Machine() }
 
 func TestStaleClaimIsTakenOverAndTheOldRunIsFenced(t *testing.T) {
 	s, h := fixture(t)

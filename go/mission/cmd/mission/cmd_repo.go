@@ -19,9 +19,9 @@ func cmdRepo(a Args, s *missions.App) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return s.Repo.AddRepo(a.At(2), a.Get("checkout"), a.Get("remote"), settings)
+		return s.Repos.AddRepo(a.At(2), a.Get("checkout"), a.Get("remote"), settings)
 	case "list":
-		return s.Repo.Repos()
+		return s.Repos.Repos()
 	}
 	return nil, mission.Problem("usage", "use repo add or repo list")
 }

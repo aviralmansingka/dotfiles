@@ -110,7 +110,7 @@ func TestTrackerSoloFlow(t *testing.T) {
 			s, checkout, brief := soloFixture(t)
 			must(t, setTracker(t, s, checkout, append([]string{"--tracker"}, flags...)...))
 			must(t, setTracker(t, s, checkout))
-			s, err := openApp(t, s.Repo.VaultPath())
+			s, err := openApp(t, s.Files.VaultPath())
 			must(t, err)
 			h := "dotfiles/tracker-test"
 			_, err = cli(t, s, "define", h, "--file", brief)
@@ -177,7 +177,7 @@ func TestTrackerBackfill(t *testing.T) {
 		t.Fatal("registration or read sent a request")
 	}
 	for range 2 {
-		s, err = openApp(t, s.Repo.VaultPath())
+		s, err = openApp(t, s.Files.VaultPath())
 		must(t, err)
 		r, err := s.Update(h, func(r *mission.Record) error { r.State.Question += "?"; return nil })
 		must(t, err)

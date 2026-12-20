@@ -211,7 +211,7 @@ func (s *App) postAsk(ctx context.Context, b bus.Store, r *mission.Record, in As
 }
 
 func (s *App) importAsks(ctx context.Context, b bus.Store, r *mission.Record) error {
-	marker, err := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, ".asks-imported")
+	marker, err := s.Files.Path(r.Mission.Repo, r.Mission.Slug, ".asks-imported")
 	if err != nil {
 		return err
 	}
@@ -220,7 +220,7 @@ func (s *App) importAsks(ctx context.Context, b bus.Store, r *mission.Record) er
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	dir, err := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, "asks")
+	dir, err := s.Files.Path(r.Mission.Repo, r.Mission.Slug, "asks")
 	if err != nil {
 		return err
 	}
@@ -236,7 +236,7 @@ func (s *App) importAsks(ctx context.Context, b bus.Store, r *mission.Record) er
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
-		path, err := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, "asks", entry.Name())
+		path, err := s.Files.Path(r.Mission.Repo, r.Mission.Slug, "asks", entry.Name())
 		if err != nil {
 			return err
 		}
@@ -275,7 +275,7 @@ func (s *App) importAsks(ctx context.Context, b bus.Store, r *mission.Record) er
 			}
 		}
 	}
-	return s.Repo.Write(marker, []byte("imported\n"))
+	return s.Files.Write(marker, []byte("imported\n"))
 }
 
 func decisionMessages(ctx context.Context, b bus.Store, handle string) ([]bus.Message, error) {

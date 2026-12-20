@@ -26,7 +26,7 @@ func TestAcceptKeepsCheckedInputs(t *testing.T) {
 				checker.hash = "changed-input"
 			case "log":
 				v := before.State.Attempts[0].Verifications[0]
-				p, e := s.Repo.Path(before.Mission.Repo, before.Mission.Slug, v.Results[1].Evidence[0].Path)
+				p, e := s.Files.Path(before.Mission.Repo, before.Mission.Slug, v.Results[1].Evidence[0].Path)
 				must(t, e)
 				must(t, os.WriteFile(p, []byte("changed log"), 0600))
 			case "definition":
@@ -42,7 +42,7 @@ func TestAcceptKeepsCheckedInputs(t *testing.T) {
 				before, e = s.Update(h, func(r *mission.Record) error {
 					cs := r.State.Checkpoints["C01"]
 					cs.Evidence = "alternate.md"
-					p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, cs.Evidence)
+					p, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, cs.Evidence)
 					must(t, e)
 					b := []byte("Never checked")
 					must(t, os.WriteFile(p, b, 0600))

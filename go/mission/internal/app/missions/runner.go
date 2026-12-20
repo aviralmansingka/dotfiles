@@ -354,7 +354,7 @@ func newUUID() string {
 
 func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOnExit bool) (mission.Record, error) {
 	handle, id := c.Handle, c.Attempt.ID
-	output := s.Repo.Artifacts(c)
+	output := s.Files.Artifacts(c)
 	if e := os.MkdirAll(filepath.Dir(output), 0700); e != nil {
 		return s.Release(handle, "", id, "launch setup failed: "+e.Error())
 	}

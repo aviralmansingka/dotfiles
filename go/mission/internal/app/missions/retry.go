@@ -63,12 +63,12 @@ func (s *App) Retry(h, step, actor, note string) (mission.Claim, error) {
 		if e != nil {
 			return e
 		}
-		if old.Machine != s.Catalog.Machine() {
+		if old.Machine != s.Host.Machine() {
 			return mission.Problem("wrong_machine", "attempt %s is on %s; retry it there", old.ID, old.Machine)
 		}
 		if n := len(r.State.Sorties); n > 0 {
 			so := r.State.Sorties[n-1]
-			if so.Seat != nil && so.Machine != s.Catalog.Machine() {
+			if so.Seat != nil && so.Machine != s.Host.Machine() {
 				return mission.Problem("wrong_machine", "the captain's tab is on %s; retry it there", so.Machine)
 			}
 			anchor = so.Seat
@@ -87,7 +87,7 @@ func (s *App) Retry(h, step, actor, note string) (mission.Claim, error) {
 			if _, e = s.stepTip(*r, *old); e != nil {
 				return e
 			}
-			if e = s.Worktrees.ResetStep(old.Cwd, old.Branch, ss.Base); e != nil {
+			if e = s.Branches.ResetStep(old.Cwd, old.Branch, ss.Base); e != nil {
 				return e
 			}
 		}

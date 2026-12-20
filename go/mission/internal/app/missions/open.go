@@ -32,7 +32,7 @@ func (s *App) Open(h, stepID, runID string, run bool) (OpenView, error) {
 		return out, e
 	}
 	out.Step, out.Run, out.Machine = a.Step, a.ID, a.Machine
-	if a.Machine != s.Catalog.Machine() {
+	if a.Machine != s.Host.Machine() {
 		out.Action = "remote"
 		out.Command = fmt.Sprintf("ssh %s mission open %s %s %s", a.Machine, h, a.Step, a.ID)
 		return out, nil
@@ -135,7 +135,7 @@ func (s *App) vaultFile(r mission.Record, rel string) string {
 	if rel == "" || rel == "." {
 		return ""
 	}
-	p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, rel)
+	p, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, rel)
 	if e != nil {
 		return ""
 	}

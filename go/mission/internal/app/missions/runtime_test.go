@@ -48,7 +48,7 @@ func TestPiShutdownAndReloadPreserveOwnership(t *testing.T) {
 	must(t, e)
 	_, e = s.Hook(h, c.Attempt.ID, mission.Event{Type: "session-end", SessionID: p.SessionID})
 	must(t, e)
-	s2, e := openApp(t, s.Repo.VaultPath())
+	s2, e := openApp(t, s.Files.VaultPath())
 	must(t, e)
 	r, e := s2.Load(h)
 	must(t, e)
@@ -115,7 +115,7 @@ func TestProgressWithActorRecordsOneTrooperReport(t *testing.T) {
 	}
 	_, e = s.Progress(h, c.Attempt.ID, "trooper-S01", report, nil)
 	must(t, e)
-	s2, e := openApp(t, s.Repo.VaultPath())
+	s2, e := openApp(t, s.Files.VaultPath())
 	must(t, e)
 	_, e = s2.Progress(h, c.Attempt.ID, "trooper-S01", report, nil)
 	must(t, e)
@@ -235,7 +235,7 @@ func TestMissionWorkspaceOwnsMissionSlugBranch(t *testing.T) {
 	if b.BaseCommit == "" {
 		t.Fatal("base commit not recorded")
 	}
-	if mark := git(repo, "config", "--get", "branch.mission/worktree-branch.missionOwner"); mark != s.Repo.VaultPath()+":"+r.Handle {
+	if mark := git(repo, "config", "--get", "branch.mission/worktree-branch.missionOwner"); mark != s.Files.VaultPath()+":"+r.Handle {
 		t.Fatalf("ownership marker = %q", mark)
 	}
 	again, e := s.Workspace(r.Handle, "", "main", filepath.Join(root, "worktrees"))
@@ -360,7 +360,7 @@ func missionCheckout(t *testing.T, s *App, h, repo, worktrees, slug string, mark
 	gitFixture(t, repo, "branch", branch, "main")
 	gitFixture(t, repo, "worktree", "add", cwd, branch)
 	if mark {
-		gitFixture(t, repo, "config", "branch."+branch+".missionOwner", s.Repo.VaultPath()+":"+h)
+		gitFixture(t, repo, "config", "branch."+branch+".missionOwner", s.Files.VaultPath()+":"+h)
 	}
 	must(t, os.WriteFile(filepath.Join(cwd, "sentinel.txt"), []byte("untouched"), 0600))
 	gitFixture(t, cwd, "add", "sentinel.txt")
@@ -458,8 +458,8 @@ func TestMissionWorkspaceAdoptsUnmarkedCheckout(t *testing.T) {
 	if b.Cwd != realPath(t, cwd) || b.Branch != mission.MissionBranch("unmarked-slug") {
 		t.Fatalf("adoption binding = %+v", b)
 	}
-	if mark := gitFixture(t, repo, "config", "--get", "branch."+b.Branch+".missionOwner"); mark != s.Repo.VaultPath()+":"+h {
-		t.Fatalf("ownership marker = %q, want %s:%s", mark, s.Repo.VaultPath(), h)
+	if mark := gitFixture(t, repo, "config", "--get", "branch."+b.Branch+".missionOwner"); mark != s.Files.VaultPath()+":"+h {
+		t.Fatalf("ownership marker = %q, want %s:%s", mark, s.Files.VaultPath(), h)
 	}
 	again, e := s.Workspace(h, "", "main", worktrees)
 	must(t, e)

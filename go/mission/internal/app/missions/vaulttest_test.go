@@ -6,19 +6,19 @@ type commitStore interface {
 	Save(r *mission.Record, writer string) error
 }
 
-func (s *App) save(r *mission.Record) error { return s.Repo.(commitStore).Save(r, "mission") }
+func (s *App) save(r *mission.Record) error { return s.Records.(commitStore).Save(r, "mission") }
 
 func (s *App) mutate(handle string, fn func(*mission.Record) error) (mission.Record, error) {
 	return s.Update(handle, fn)
 }
 
-func (s *App) path(parts ...string) (string, error)   { return s.Repo.Path(parts...) }
-func (s *App) dir(handle string) (string, error)      { return s.Repo.Dir(handle) }
-func (s *App) editPath(handle string) (string, error) { return s.Repo.EditPath(handle) }
-func (s *App) Artifacts(c mission.Claim) string       { return s.Repo.Artifacts(c) }
+func (s *App) path(parts ...string) (string, error)   { return s.Files.Path(parts...) }
+func (s *App) dir(handle string) (string, error)      { return s.Files.Dir(handle) }
+func (s *App) editPath(handle string) (string, error) { return s.Definitions.EditPath(handle) }
+func (s *App) Artifacts(c mission.Claim) string       { return s.Files.Artifacts(c) }
 
 func (s *App) addRepo(slug, checkout, remote string) (mission.Repo, error) {
-	return s.Repo.AddRepo(slug, checkout, remote)
+	return s.Repos.AddRepo(slug, checkout, remote)
 }
 
 func (s *App) checkpoint(h, id, decision, note, actor string, revision int) (mission.Record, error) {

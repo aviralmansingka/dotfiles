@@ -105,13 +105,13 @@ func (s *App) recordVerification(r *mission.Record, a *mission.Attempt, st missi
 	for i := range run.Results {
 		res := &run.Results[i]
 		rel := filepath.ToSlash(filepath.Join("artifacts", fmt.Sprintf("%03d", a.Sequence), "checks", run.ID, checkLogName(res.Check)))
-		p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, rel)
+		p, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, rel)
 		if e != nil {
 			return e
 		}
 		b := []byte(fmt.Sprintf("check: %s\nversion: %s\nverdict: %s\nsubject: %s\nrunner: %s\nsummary: %s\n\n", res.Check, res.Version, res.Verdict, run.SubjectHash, run.Runner, res.Summary))
 		b = append(b, logs[i]...)
-		if e = s.Repo.Write(p, b); e != nil {
+		if e = s.Files.Write(p, b); e != nil {
 			return e
 		}
 		res.Evidence = []mission.Evidence{{Path: rel, Hash: mission.Digest(b)}}

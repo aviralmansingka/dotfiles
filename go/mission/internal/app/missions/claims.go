@@ -31,11 +31,11 @@ func (s *App) ready(repo string) ([]mission.Work, error) {
 		if e != nil {
 			continue
 		}
-		rr, e := s.Repo.Repo(r.Mission.Repo)
+		rr, e := s.Repos.Repo(r.Mission.Repo)
 		if e != nil {
 			return nil, e
 		}
-		out = append(out, mission.Work{Handle: r.Handle, Title: r.Mission.Title, Step: st, Goal: r.Mission.Goal, Cwd: rr.Bindings[s.Catalog.Machine()]})
+		out = append(out, mission.Work{Handle: r.Handle, Title: r.Mission.Title, Step: st, Goal: r.Mission.Goal, Cwd: rr.Bindings[s.Host.Machine()]})
 	}
 	return out, nil
 }
@@ -76,7 +76,7 @@ func (s *App) claimOf(a mission.Attempt) (claimView, error) {
 		v.HeartbeatAt = beat.UTC().Format(time.RFC3339Nano)
 		v.State, v.Since = claimStale, time.Since(beat).Round(time.Second).String()
 	}
-	if ok && time.Since(beat) < LiveWindow || a.Machine == s.Catalog.Machine() && processLiveness(a) == processLive {
+	if ok && time.Since(beat) < LiveWindow || a.Machine == s.Host.Machine() && processLiveness(a) == processLive {
 		v.State, v.Since = ClaimLive, ""
 	}
 	return v, e
@@ -152,7 +152,7 @@ func (s *App) Claim(h, stepID string, rs RunSpec) (mission.Claim, error) {
 		if e := s.briefCurrent(*r); e != nil {
 			return e
 		}
-		repo, e := s.Repo.Repo(r.Mission.Repo)
+		repo, e := s.Repos.Repo(r.Mission.Repo)
 		if e != nil {
 			return e
 		}
@@ -165,7 +165,7 @@ func (s *App) Claim(h, stepID string, rs RunSpec) (mission.Claim, error) {
 			return e
 		}
 		branch := ""
-		if r.State.Runtime != nil && r.State.Runtime.Machine != s.Catalog.Machine() {
+		if r.State.Runtime != nil && r.State.Runtime.Machine != s.Host.Machine() {
 			return mission.Problem("wrong_machine", "mission worktree is bound on %s", r.State.Runtime.Machine)
 		}
 		all, e := s.list()
@@ -173,7 +173,7 @@ func (s *App) Claim(h, stepID string, rs RunSpec) (mission.Claim, error) {
 			return e
 		}
 		for _, other := range all {
-			if other.Handle != h && other.State.Runtime != nil && other.State.Runtime.Machine == s.Catalog.Machine() && other.State.Runtime.Cwd == cwd {
+			if other.Handle != h && other.State.Runtime != nil && other.State.Runtime.Machine == s.Host.Machine() && other.State.Runtime.Cwd == cwd {
 				return mission.Problem("worktree_busy", "worktree belongs to mission %s", other.Handle)
 			}
 		}
@@ -181,23 +181,23 @@ func (s *App) Claim(h, stepID string, rs RunSpec) (mission.Claim, error) {
 			return mission.Problem("worktree_mismatch", "mission is bound to %s", r.State.Runtime.Cwd)
 		}
 		if r.Mission.Kind == "implementation" || rs.Pi != nil {
-			binding := repo.Bindings[s.Catalog.Machine()]
-			a, e := s.Catalog.Common(binding)
+			binding := repo.Bindings[s.Host.Machine()]
+			a, e := s.Checkouts.Common(binding)
 			if e != nil {
 				return e
 			}
-			b, e := s.Catalog.Common(cwd)
+			b, e := s.Checkouts.Common(cwd)
 			if e != nil || a != b {
 				return mission.Problem("wrong_repository", "writer cwd must belong to the registered repository")
 			}
-			branch, e = s.Catalog.Branch(cwd)
+			branch, e = s.Checkouts.Branch(cwd)
 			if e != nil {
 				return e
 			}
 			if branch == "" || branch == "main" || branch == "master" {
 				return mission.Problem("isolated_worktree_required", "writer missions require an existing non-main worktree")
 			}
-			root, gitDir, e := s.Catalog.Checkout(cwd)
+			root, gitDir, e := s.Checkouts.Checkout(cwd)
 			if e != nil {
 				return e
 			}
@@ -229,11 +229,11 @@ func (s *App) Claim(h, stepID string, rs RunSpec) (mission.Claim, error) {
 			}
 			a.Execution = "pi"
 		} else if r.Mission.Kind == "implementation" && r.State.Runtime == nil {
-			common, e := s.Catalog.Common(cwd)
+			common, e := s.Checkouts.Common(cwd)
 			if e != nil {
 				return e
 			}
-			r.State.Runtime = &mission.RuntimeBinding{Machine: s.Catalog.Machine(), Cwd: cwd, Branch: branch, Common: common}
+			r.State.Runtime = &mission.RuntimeBinding{Machine: s.Host.Machine(), Cwd: cwd, Branch: branch, Common: common}
 		}
 		started, e := s.startAttempt(r, st, a)
 		if e != nil {
@@ -378,7 +378,7 @@ func (s *App) rebaseline(h string) error {
 
 func (s *App) checkoutDir(repo mission.Repo, cwd string) (string, error) {
 	if cwd == "" {
-		cwd = repo.Bindings[s.Catalog.Machine()]
+		cwd = repo.Bindings[s.Host.Machine()]
 	}
 	if cwd == "" {
 		return "", mission.Problem("no_checkout", "register a checkout binding on this machine")
@@ -397,11 +397,11 @@ func (s *App) startAttempt(r *mission.Record, st mission.Step, a mission.Attempt
 	}
 	seq := len(r.State.Attempts) + 1
 	artifact := filepath.ToSlash(filepath.Join("artifacts", fmt.Sprintf("%03d", seq), st.Output))
-	if _, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, artifact); e != nil {
+	if _, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, artifact); e != nil {
 		return nil, e
 	}
 	a.ID, a.Sequence, a.Step, a.Status, a.Sortie = mission.UID("attempt-"), seq, st.ID, "running", r.State.Sortie
-	a.Started, a.Updated, a.Machine = mission.Now(), mission.Now(), s.Catalog.Machine()
+	a.Started, a.Updated, a.Machine = mission.Now(), mission.Now(), s.Host.Machine()
 	a.SpecHash, a.Artifact, a.Events = r.State.SpecHash, artifact, []mission.Event{}
 	if e := s.prepareStepBranch(r, &a, st.ID); e != nil {
 		return nil, e

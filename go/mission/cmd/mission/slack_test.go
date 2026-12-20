@@ -15,7 +15,7 @@ import (
 
 func TestSlackReplyAnswersDecision(t *testing.T) {
 	s, h, claim := askFixture(t)
-	dir, err := s.Repo.Dir(h)
+	dir, err := s.Files.Dir(h)
 	must(t, err)
 	t.Setenv("MISSION_VAULT", t.TempDir())
 	args, err := parseArgs([]string{"slack", "run", "--vault", filepath.Dir(filepath.Dir(filepath.Dir(dir)))})

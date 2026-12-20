@@ -329,7 +329,7 @@ func crewMission(t *testing.T) (*missions.App, string) {
 	gitFixture(t, root, "config", "user.email", "test@example.invalid")
 	gitFixture(t, root, "config", "commit.gpgsign", "false")
 	gitFixture(t, root, "commit", "--allow-empty", "-m", "base")
-	_, e = s.Repo.AddRepo("dotfiles", root, "")
+	_, e = s.Repos.AddRepo("dotfiles", root, "")
 	must(t, e)
 	m := mission.Mission{Repo: "dotfiles", Slug: crewSlug, Title: "Lifecycle crew", Goal: "Exercise sorties with stub crews", Kind: "implementation",
 		Labels: mission.Labels{"captain_model": "opus"},
@@ -385,7 +385,7 @@ func general(t *testing.T, s *missions.App, argv ...string) any {
 
 func readCaptainBrief(t *testing.T, s *missions.App, h string) (string, string) {
 	t.Helper()
-	d, e := s.Repo.Dir(h)
+	d, e := s.Files.Dir(h)
 	must(t, e)
 	p := filepath.Join(d, "captain-brief.md")
 	b, e := os.ReadFile(p)
@@ -596,7 +596,7 @@ func TestFloatedRunStaysOnItsBus(t *testing.T) {
 	trooper := c.waitCalls(t, "claude", 1)[0]
 	waitFor(t, "S01 to pass", func() bool { return load(t, s, h).State.Steps["S01"].Status == "passed" })
 	for _, call := range []stubCall{captain, trooper} {
-		if call.Env["MISSION_BUS"] != bus || call.Env["MISSION_VAULT"] != s.Repo.VaultPath() {
+		if call.Env["MISSION_BUS"] != bus || call.Env["MISSION_VAULT"] != s.Files.VaultPath() {
 			t.Fatalf("a rex pane carries the bus and vault it was started on: %+v", call.Env)
 		}
 	}

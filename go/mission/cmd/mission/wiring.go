@@ -19,43 +19,30 @@ import (
 
 var beatInterval = 30 * time.Second
 
-type hostCatalog struct{ gitworktree.Catalog }
-
-func (hostCatalog) SessionHeader(file string) (mission.SessionHeader, error) {
-	return pisession.Header(file)
-}
-
-type vaultStore struct{ *vaultfs.Store }
-
-func (vaultStore) Write(path string, data []byte) error { return vaultfs.AtomicWrite(path, data) }
-
-func (vaultStore) Markdown(v any, body string) ([]byte, error) { return vaultfs.Markdown(v, body) }
-
-func (vaultStore) ParseMarkdown(data []byte, v any) (string, error) {
-	return vaultfs.ParseMarkdown(data, v)
-}
-
 func loadApp(vault, writer string) (*missions.App, error) {
 	store, e := vaultfs.Open(vault)
 	if e != nil {
 		return nil, e
 	}
-	return newApp(vaultStore{store}, writer), nil
+	return newApp(store, writer), nil
 }
 
-func newApp(v missions.Vault, writer string) *missions.App {
+func newApp(store *vaultfs.Store, writer string) *missions.App {
 	beats := &busBeats{}
 	exe, _ := os.Executable()
+	git, worktrees := gitworktree.Catalog{}, gitworktree.Workspace{}
 	return &missions.App{
-		Repo: v, Checks: checks.New(), Catalog: hostCatalog{}, Worktrees: gitworktree.Workspace{},
-		Beats: beats, Rex: rex.CLI{}, Procs: osproc.Starter{}, Bus: beats.bus, Tracker: mirrorFor(v),
+		Records: store, Repos: store, Files: store, Definitions: store, Format: store, Outbox: store,
+		Checkouts: git, Refs: git, Changes: git, Host: git, Identity: git, Sessions: pisession.Headers{},
+		Worktrees: worktrees, Branches: worktrees,
+		Checks: checks.New(), Beats: beats, Rex: rex.CLI{}, Procs: osproc.Starter{}, Bus: beats.bus, Tracker: mirrorFor(store),
 		Exe: exe, Terminal: terminal(), BeatEvery: beatInterval,
 		Version: func() string { return versionSummary(rexVersionRead()) },
 		Writer:  writer,
 	}
 }
 
-func mirrorFor(v missions.Vault) func(mission.Repo) tracker.Mirror {
+func mirrorFor(v mission.Reader) func(mission.Repo) tracker.Mirror {
 	return func(repo mission.Repo) tracker.Mirror {
 		switch repo.Tracker {
 		case "github":

@@ -25,7 +25,7 @@ func TestList(t *testing.T) {
 	t.Setenv("MISSION_ACTOR", "")
 	s, e := openApp(t, t.TempDir())
 	must(t, e)
-	_, e = s.Repo.AddRepo("dotfiles", t.TempDir(), "")
+	_, e = s.Repos.AddRepo("dotfiles", t.TempDir(), "")
 	must(t, e)
 	type example struct {
 		status, current, captain string
@@ -134,7 +134,7 @@ func TestList(t *testing.T) {
 		}
 	}
 
-	vault := s.Repo.VaultPath()
+	vault := s.Files.VaultPath()
 	t.Run("plain", func(t *testing.T) {
 		text := captureStdout(t, func() {
 			if code := execute([]string{"list", "--vault", vault}); code != 0 {
@@ -279,7 +279,7 @@ func TestAcceptByMission(t *testing.T) {
 	})
 	t.Run("changed brief", func(t *testing.T) {
 		s, h, _, _ := pendingFixture(t)
-		d, e := s.Repo.Dir(h)
+		d, e := s.Files.Dir(h)
 		must(t, e)
 		p := filepath.Join(d, "mission.md")
 		b, e := os.ReadFile(p)
@@ -357,7 +357,7 @@ func TestRemovedCommands(t *testing.T) {
 	t.Setenv("MISSION_ACTOR", "")
 	s, _ := fixture(t)
 	for _, cmd := range []string{"ui", "render", "create", "review"} {
-		env := runCLI(t, "--json", cmd, "--vault", s.Repo.VaultPath())
+		env := runCLI(t, "--json", cmd, "--vault", s.Files.VaultPath())
 		if env.OK || env.Error.Code != "usage" {
 			t.Errorf("%s: %+v", cmd, env)
 		}
@@ -366,13 +366,13 @@ func TestRemovedCommands(t *testing.T) {
 		}
 	}
 	for _, cmd := range []string{"plan", "deploy", "launch"} {
-		env := runCLI(t, "--json", cmd, "--ack", "--mux", "rex", "--launch-id", "old", "--vault", s.Repo.VaultPath())
+		env := runCLI(t, "--json", cmd, "--ack", "--mux", "rex", "--launch-id", "old", "--vault", s.Files.VaultPath())
 		if env.OK || env.Error.Code != "usage" || !strings.Contains(env.Error.Message, "mission start") {
 			t.Errorf("%s: want a migration error naming start, got %+v", cmd, env)
 		}
 	}
 	for _, flag := range []string{"ack", "release", "launch-id", "mux"} {
-		env := runCLI(t, "--json", "attach", "--as", "captain-test", "--"+flag, "old", "--vault", s.Repo.VaultPath())
+		env := runCLI(t, "--json", "attach", "--as", "captain-test", "--"+flag, "old", "--vault", s.Files.VaultPath())
 		if env.OK || !strings.Contains(env.Error.Message, "unknown option --"+flag) {
 			t.Errorf("accepted the removed flag --%s: %+v", flag, env)
 		}

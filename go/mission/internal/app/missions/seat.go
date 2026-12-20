@@ -11,7 +11,7 @@ func ShellQuote(s string) string {
 }
 
 func (s *App) stateEnv() []string {
-	env := []string{"MISSION_VAULT=" + s.Repo.VaultPath()}
+	env := []string{"MISSION_VAULT=" + s.Files.VaultPath()}
 	if bus := os.Getenv("MISSION_BUS"); bus != "" {
 		if abs, e := filepath.Abs(bus); e == nil {
 			bus = abs

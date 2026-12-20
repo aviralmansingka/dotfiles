@@ -38,7 +38,7 @@ func TestTrackerReplayAfterEdit(t *testing.T) {
 	if first.Kind != "step-completed" || len(first.Evidence) != 2 || first.Evidence[1] != (mission.Evidence{Path: name, Hash: mission.Digest(data)}) {
 		t.Fatalf("missing progress evidence: %+v", first)
 	}
-	restarted, err := openApp(t, s.Repo.VaultPath())
+	restarted, err := openApp(t, s.Files.VaultPath())
 	must(t, err)
 	restarted.Mirror = fake
 	fake.Calls, fake.OnSync = nil, nil

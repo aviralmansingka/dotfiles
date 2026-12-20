@@ -14,7 +14,7 @@ import (
 
 func TestDecisionBusRecordsAndRelaysHumanReply(t *testing.T) {
 	s, h, _ := askFixture(t)
-	dir, err := s.Repo.Dir(h)
+	dir, err := s.Files.Dir(h)
 	must(t, err)
 	vault := filepath.Dir(filepath.Dir(filepath.Dir(dir)))
 	t.Setenv("MISSION_VAULT", t.TempDir())

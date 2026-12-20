@@ -20,10 +20,10 @@ func (s *App) prepareStepBranch(r *mission.Record, a *mission.Attempt, step stri
 	if r.Mission.Kind != "implementation" || b == nil {
 		return nil
 	}
-	if b.Machine != s.Catalog.Machine() || a.Cwd != b.Cwd {
+	if b.Machine != s.Host.Machine() || a.Cwd != b.Cwd {
 		return mission.Problem("worktree_mismatch", "step work must use the mission worktree %s on %s", b.Cwd, b.Machine)
 	}
-	actual, e := s.Catalog.Branch(a.Cwd)
+	actual, e := s.Checkouts.Branch(a.Cwd)
 	if e != nil {
 		return e
 	}
@@ -33,11 +33,11 @@ func (s *App) prepareStepBranch(r *mission.Record, a *mission.Attempt, step stri
 		if actual != b.Branch {
 			return mission.Problem("worktree_mismatch", "expected mission branch %s before cutting %s; found %s", b.Branch, want, actual)
 		}
-		base, e := s.Catalog.Ref(a.Cwd, b.Branch)
+		base, e := s.Refs.Ref(a.Cwd, b.Branch)
 		if e != nil {
 			return e
 		}
-		if e = s.Worktrees.Cut(a.Cwd, want, base); e != nil {
+		if e = s.Branches.Cut(a.Cwd, want, base); e != nil {
 			return e
 		}
 		ss.Base = base
@@ -51,17 +51,17 @@ func (s *App) prepareStepBranch(r *mission.Record, a *mission.Attempt, step stri
 
 func (s *App) stepTip(r mission.Record, a mission.Attempt) (string, error) {
 	b := r.State.Runtime
-	if b.Machine != s.Catalog.Machine() || a.Cwd != b.Cwd {
+	if b.Machine != s.Host.Machine() || a.Cwd != b.Cwd {
 		return "", mission.Problem("worktree_mismatch", "step work must use the mission worktree %s on %s", b.Cwd, b.Machine)
 	}
-	common, e := s.Catalog.Common(a.Cwd)
+	common, e := s.Checkouts.Common(a.Cwd)
 	if e != nil || common != b.Common {
 		return "", mission.Problem("wrong_repository", "mission worktree %s no longer belongs to its bound repository", a.Cwd)
 	}
-	if actual, e := s.Catalog.Branch(a.Cwd); e != nil || actual != a.Branch {
+	if actual, e := s.Checkouts.Branch(a.Cwd); e != nil || actual != a.Branch {
 		return "", mission.Problem("worktree_mismatch", "expected step branch %s in %s", a.Branch, a.Cwd)
 	}
-	return s.Catalog.Ref(a.Cwd, a.Branch)
+	return s.Refs.Ref(a.Cwd, a.Branch)
 }
 
 func (s *App) mergeStep(r mission.Record, a mission.Attempt) error {
@@ -75,7 +75,7 @@ func (s *App) mergeStep(r mission.Record, a mission.Attempt) error {
 	if e = s.requireCommitted(r, a.Cwd); e != nil {
 		return e
 	}
-	path, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
+	path, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
 	if e != nil {
 		return e
 	}
@@ -91,7 +91,7 @@ func (s *App) mergeStep(r mission.Record, a mission.Attempt) error {
 	if extra := brief.sections["additional evidence"]; extra != "" {
 		message += "\n" + extra
 	}
-	return s.Worktrees.SquashStep(a.Cwd, a.Branch, r.State.Runtime.Branch, r.State.Steps[a.Step].Base, tip, attemptDefinition(r, a).Title, strings.TrimSpace(message))
+	return s.Branches.SquashStep(a.Cwd, a.Branch, r.State.Runtime.Branch, r.State.Steps[a.Step].Base, tip, attemptDefinition(r, a).Title, strings.TrimSpace(message))
 }
 
 func (s *App) abandonStep(r mission.Record) error {
@@ -106,11 +106,11 @@ func (s *App) abandonStep(r mission.Record) error {
 	if _, e = s.stepTip(r, *a); e != nil {
 		return e
 	}
-	if e = s.Worktrees.ResetStep(a.Cwd, a.Branch, ss.Base); e != nil {
+	if e = s.Branches.ResetStep(a.Cwd, a.Branch, ss.Base); e != nil {
 		return e
 	}
-	if e = s.Worktrees.Switch(a.Cwd, r.State.Runtime.Branch); e != nil {
+	if e = s.Branches.Switch(a.Cwd, r.State.Runtime.Branch); e != nil {
 		return e
 	}
-	return s.Worktrees.DeleteBranch(a.Cwd, a.Branch)
+	return s.Branches.DeleteBranch(a.Cwd, a.Branch)
 }
