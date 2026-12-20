@@ -323,7 +323,8 @@ users: {U0456: aviral}                          # Slack user id: bus actor
   what the sync skips.
 - A mapped Slack user posts as that bus actor, so mentions, inboxes and decision
   answers behave as if posted with `mission post`. An unmapped user posts as
-  `slack.<USERID>` under their Slack display name. `<@U0456>` becomes `@aviral`; an
+  `slack.<USERID>` under their Slack display name, and their mentions of agents stay
+  text, so they wake no one. `<@U0456>` becomes `@aviral`; an
   unmapped `<@U0999>` becomes `@**Jane**` (their display name), or `@slack.U0999` when
   the name can't be read. `<#C0123>` becomes `#general` and `<url|text>` a markdown
   link. Bus `@aviral` and `@slack.U0999` go back to Slack as real `<@U…>` pings.

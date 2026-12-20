@@ -5,6 +5,10 @@ commander session holds the actor, it answers; otherwise the lab's `mission-disp
 cold-wakes Cody with `mission-commander.md`. His reply goes into the same Slack thread, posted as
 the app. Slack DMs to the app are not bridged.
 
+Cody runs on the lab with a shell, so only people listed under `users:` in `slack.yaml` can wake
+him or any other agent; anyone else's tag stays plain text. Map a private channel of people you
+trust with that, never a Slack Connect channel.
+
 1. **Slack app (browser).** At api.slack.com/apps, either **Create New App → From a manifest** or
    open the existing app's **App Manifest**, paste `go/mission/slack-app.yaml`, save, and
    **Install/Reinstall to Workspace**. Copy the bot token (`xoxb-`) from **OAuth & Permissions**,

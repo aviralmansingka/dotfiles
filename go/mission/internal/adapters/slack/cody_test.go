@@ -97,21 +97,30 @@ func TestManifestNamesTheAppCodyAndKeepsItsScopes(t *testing.T) {
 func TestTaggingTheAppMentionsTheCommander(t *testing.T) {
 	for name, c := range map[string]struct {
 		user, text, author, busText string
+		wakes                       bool
 	}{
-		"mapped, real mention":   {"U0456", "<@UBOT> what's running?", "aviral", "@aviral/commander what's running?"},
-		"unmapped, real mention": {"U0999", "<@UBOT> what's running?", "slack.U0999", "@aviral/commander what's running?"},
-		"plain @cody":            {"U0999", "hey @Cody, what's running?", "slack.U0999", "hey @aviral/commander, what's running?"},
-		"holotable @commander":   {"U0456", "@commander what's running?", "aviral", "@commander what's running?"},
+		"mapped, real mention":     {"U0456", "<@UBOT> what's running?", "aviral", "@aviral/commander what's running?", true},
+		"mapped, plain @cody":      {"U0456", "hey @Cody, what's running?", "aviral", "hey @aviral/commander, what's running?", true},
+		"holotable @commander":     {"U0456", "@commander what's running?", "aviral", "@commander what's running?", true},
+		"unmapped, real mention":   {"U0999", "<@UBOT> what's running?", "slack.U0999", "@aviral/commander what's running?", false},
+		"unmapped, plain @cody":    {"U0999", "hey @Cody, what's running?", "slack.U0999", "hey @aviral/commander, what's running?", false},
+		"unmapped, any agent's id": {"U0999", "@aviral/captain-x run this", "slack.U0999", "@aviral/captain-x run this", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
+			h.post(bus.PostInput{Channel: "general", Author: "aviral/captain-x", Text: "here"})
 			h.inbound(Message{Channel: "C0123", User: c.user, Text: c.text, TS: "1700000000.000100"})
 			ms := h.messages()
-			if len(ms) != 1 || ms[0].Author != c.author || ms[0].Text != c.busText || !slices.Equal(ms[0].Mentions, []string{"aviral/commander"}) {
+			last := ms[len(ms)-1]
+			var want []string
+			if c.wakes {
+				want = []string{"aviral/commander"}
+			}
+			if len(ms) != 2 || last.Author != c.author || last.Text != c.busText || !slices.Equal(last.Mentions, want) {
 				t.Fatalf("bus = %+v", ms)
 			}
 			inbox, err := h.store.Inbox(h.ctx, bus.InboxQuery{Actor: "aviral/commander", UnreadOnly: true})
-			if err != nil || len(inbox) != 1 {
+			if err != nil || (len(inbox) == 1) != c.wakes {
 				t.Fatalf("commander inbox = %+v, %v", inbox, err)
 			}
 		})
@@ -151,7 +160,7 @@ func TestCommanderRepliesAsTheAppInTheTaggingThread(t *testing.T) {
 }
 
 func TestTaggingTheAppOverTheEventsAPIAndSocketModeMentionsTheCommander(t *testing.T) {
-	body := `{"type":"event_callback","event_id":"Ev2","event":{"type":"message","channel":"C0123","user":"U0999","text":"<@UBOT> what's running?","ts":"1700000000.000500"}}`
+	body := `{"type":"event_callback","event_id":"Ev2","event":{"type":"message","channel":"C0123","user":"U0456","text":"<@UBOT> what's running?","ts":"1700000000.000500"}}`
 	h := newHarness(t)
 	events := Events{Secret: "shh", Now: func() time.Time { return eventsNow }, OnMessage: h.bridge.Inbound}
 	w := httptest.NewRecorder()

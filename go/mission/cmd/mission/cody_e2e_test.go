@@ -213,14 +213,15 @@ func TestTaggingCodyInSlackEqualsMessagingTheCommanderInHolotable(t *testing.T) 
 	}
 }
 
-func TestAnUnmappedSlackPersonReachesCodyToo(t *testing.T) {
+func TestAnUnmappedSlackPersonCannotWakeCody(t *testing.T) {
 	w := newCodyWorld(t)
 	tag := w.slack(slack.Message{User: "U0999", Text: "<@UCODY> what's running?", TS: "1700000000.000200"})
-	if tag.Author != "slack.U0999" || !slices.Equal(tag.Mentions, []string{"aviral/commander"}) {
+	if tag.Author != "slack.U0999" || len(tag.Mentions) != 0 {
 		t.Fatalf("unmapped tag became %+v", tag)
 	}
-	w.answered(tag, "1700000000.000200")
-	assertCody(t, w.briefs()[0], "@aviral/commander what's running?")
+	if jobs := w.dispatch(); len(jobs) != 0 {
+		t.Fatalf("an unmapped Slack person woke %+v", jobs)
+	}
 }
 
 func TestTaggingCodyInsideASlackThreadAnswersInThatThread(t *testing.T) {
