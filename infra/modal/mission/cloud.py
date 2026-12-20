@@ -1,6 +1,7 @@
 """Stand up the mission Modal app's secrets from one local env file.
 
     python3 cloud.py secrets [ENV_FILE]   # default ~/.config/mission/cloud.env
+    python3 cloud.py secrets --env        # the same keys from the environment (bao-exec)
     python3 cloud.py api-url              # the deployed api URL
 
 Runbook: infra/modal/mission/README.md.
@@ -8,6 +9,7 @@ Runbook: infra/modal/mission/README.md.
 
 import json
 import os
+import re
 import secrets
 import shutil
 import stat
@@ -22,6 +24,8 @@ DB = ["MISSION_BUS"]
 R2 = ["MISSION_R2_ACCOUNT_ID", "MISSION_R2_BUCKET", "MISSION_R2_ACCESS_KEY_ID", "MISSION_R2_SECRET_ACCESS_KEY"]
 SLACK = ["MISSION_SLACK_SIGNING_SECRET", "MISSION_SLACK_BOT_TOKEN"]
 SETTINGS = ["MISSION_BUS_TOKENS", "MISSION_BUS_USER", "MISSION_SLACK_CONFIG", "MISSION_SLACK_CONFIG_YAML"]
+CONTROL_PREFIXES = ("MISSION_", "MODAL_", "BAO_", "VAULT_")
+MODEL_KEY = re.compile(r"^[A-Z][A-Z0-9_]*_(API_KEY|AUTH_TOKEN|OAUTH_TOKEN)$")
 
 HINTS = {
     "mission-r2": "deploy with MISSION_R2=0 to keep attachments in Postgres",
@@ -139,7 +143,7 @@ def plan(values, env):
     if r2:
         out["mission-r2"] = r2
 
-    models = {k: v for k, v in values.items() if not k.startswith("MISSION_") and v}
+    models = {k: v for k, v in values.items() if not k.startswith(CONTROL_PREFIXES) and v}
     if models:
         out["mission-models"] = models
 
@@ -178,10 +182,23 @@ def create(modal, name, keys, workdir, hidden):
     print(f"created {name} ({', '.join(keys)})")
 
 
+def env_values(env):
+    known = set(DB + R2 + SLACK + SETTINGS)
+    values = {k: v for k, v in env.items() if v and (k in known or (MODEL_KEY.match(k) and not k.startswith(CONTROL_PREFIXES)))}
+    if not values.get("MISSION_BUS_TOKENS"):
+        raise Refused("--env needs MISSION_BUS_TOKENS; just mission-cloud-init writes it to shared/mission-cloud")
+    return values
+
+
 def cmd_secrets(args, env):
-    path = args[0] if args else env.get("MISSION_CLOUD_ENV") or config_dir(env) / "cloud.env"
-    values = read_env_file(path)
+    if args == ["--env"]:
+        values = env_values(env)
+    else:
+        path = args[0] if args else env.get("MISSION_CLOUD_ENV") or config_dir(env) / "cloud.env"
+        values = read_env_file(path)
     out, notes = plan(values, env)
+    if args == ["--env"]:
+        notes = []
     remote = config_dir(env) / "remote.env"
     generated = None
     if out["mission-bus-tokens"] is None:
@@ -204,7 +221,8 @@ def cmd_secrets(args, env):
                 print(f"skipped {name}: {HINTS[name]}")
     for note in notes:
         print(note)
-    print("next: just modal-deploy, then just modal-smoke")
+    if args != ["--env"]:
+        print("next: just modal-deploy, then just modal-smoke")
     return 0
 
 
