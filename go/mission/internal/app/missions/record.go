@@ -13,14 +13,14 @@ import (
 const recordExecution = "record"
 
 type Completion struct {
-	Handle        string         `json:"handle"`
-	Step          string         `json:"step"`
-	Attempt       string         `json:"run"`
-	Status        string         `json:"status"`
-	Checks        string         `json:"checks,omitempty"`
-	Already       bool           `json:"already,omitempty"`
-	PendingReview *PendingReview `json:"pending_review"`
-	NextCommand   *string        `json:"next_command"`
+	Handle        string                `json:"handle"`
+	Step          string                `json:"step"`
+	Attempt       string                `json:"run"`
+	Status        mission.AttemptStatus `json:"status"`
+	Checks        string                `json:"checks,omitempty"`
+	Already       bool                  `json:"already,omitempty"`
+	PendingReview *PendingReview        `json:"pending_review"`
+	NextCommand   *string               `json:"next_command"`
 }
 
 type CompleteReq struct {
@@ -48,24 +48,24 @@ func (s *App) Complete(h, stepID string, req CompleteReq) (Completion, error) {
 		}
 	}
 	r, e := prep.Update(h, func(r *mission.Record) error {
-		if e := requireOpen(*r); e != nil {
+		if e := r.RequireOpen(); e != nil {
 			return e
 		}
 		if stepID == "" && r.State.Active == "" && req.Run == "" {
 			return mission.Problem("usage", "name the step to complete: mission complete %s STEP --brief FILE", r.Handle)
 		}
 		if stepID != "" {
-			if _, e := stepIndex(r.Mission, stepID); e != nil {
+			if _, e := r.Mission.StepIndex(stepID); e != nil {
 				return e
 			}
-			if ss := r.State.Steps[stepID]; ss.Status == "passed" {
-				out.Attempt, out.Status, out.Already = ss.Attempt, "succeeded", true
+			if r.State.Passed(stepID) {
+				out = Completion{Handle: h, Step: stepID, Attempt: r.State.Steps[stepID].Attempt, Status: mission.AttemptSucceeded, Already: true}
 				return mission.ErrNoWrite
 			}
 		}
 		var a *mission.Attempt
 		if req.Run != "" || r.State.Active != "" {
-			held, e := heldRun(r, stepID, req.Run)
+			held, e := r.ClaimedRun(stepID, req.Run)
 			if e != nil {
 				return e
 			}
@@ -78,7 +78,7 @@ func (s *App) Complete(h, stepID string, req CompleteReq) (Completion, error) {
 				if e != nil {
 					return mission.Problem("missing_checkout", "--cwd %s does not exist on this host", req.Cwd)
 				}
-				a.Cwd = dir
+				a.MovedTo(dir)
 			}
 			if managedStep(*r, *a) {
 				if _, e := s.stepTip(*r, *a); e != nil {
@@ -99,9 +99,9 @@ func (s *App) Complete(h, stepID string, req CompleteReq) (Completion, error) {
 			if actor == "" {
 				return mission.Problem("actor_required", "complete needs --actor NAME; it defaults to git user.name")
 			}
-			i, _ := stepIndex(r.Mission, stepID)
+			i, _ := r.Mission.StepIndex(stepID)
 			st := r.Mission.Steps[i]
-			if e := missingBefore(*r, st.ID); e != nil {
+			if e := r.MissingBefore(st.ID); e != nil {
 				return e
 			}
 			if e := s.briefCurrent(*r); e != nil {
@@ -146,11 +146,10 @@ func (s *App) Complete(h, stepID string, req CompleteReq) (Completion, error) {
 			if len(refs) > 0 {
 				text += "\n## Additional evidence\n\n- " + strings.Join(refs, "\n- ") + "\n"
 			}
-			a.ArtifactHash = ""
-			if e := s.writeBriefing(*r, a, text); e != nil {
+			if e := s.writeBriefing(*r, *a, text); e != nil {
 				return e
 			}
-			a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "briefing-recorded", At: mission.Now(), Summary: a.Artifact})
+			a.RecordBriefing()
 		} else if len(refs) == 0 && note == "" {
 			if req.Cwd == "" {
 				return mission.ErrNoWrite
@@ -163,7 +162,7 @@ func (s *App) Complete(h, stepID string, req CompleteReq) (Completion, error) {
 			}
 		}
 		if len(evidence) > 0 || note != "" {
-			a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "evidence", At: mission.Now(), Tool: "mission", Summary: strings.TrimSpace(note + "\nevidence: " + strings.Join(evidence, " "))})
+			a.RecordEvidence(note, evidence)
 		}
 		return nil
 	})
@@ -176,14 +175,15 @@ func (s *App) Complete(h, stepID string, req CompleteReq) (Completion, error) {
 		}
 	}
 	r, e = s.Finish(h, out.Attempt, false, cmp.Or(note, "completed"))
+	var status mission.AttemptStatus
+	checks := ""
 	if a, fe := mission.FindAttempt(&r.State, out.Attempt); fe == nil {
-		out.Status = a.Status
+		status = a.Status
 		if len(a.Verifications) > 0 {
-			out.Checks = mission.VerificationSummary(a.Verifications[len(a.Verifications)-1])
+			checks = mission.VerificationSummary(a.Verifications[len(a.Verifications)-1])
 		}
 	}
-	out.PendingReview, out.NextCommand = reviewOf(r), nextCommand(r)
-	return out, e
+	return Completion{Handle: out.Handle, Step: out.Step, Attempt: out.Attempt, Status: status, Checks: checks, PendingReview: reviewOf(r), NextCommand: nextCommand(r)}, e
 }
 
 func (s *App) prepareDirectCompletion(h, step string) error {
@@ -191,16 +191,16 @@ func (s *App) prepareDirectCompletion(h, step string) error {
 	if e != nil || r.Mission.Kind != "implementation" || r.State.Active != "" || r.State.Runtime != nil {
 		return e
 	}
-	if _, e := stepIndex(r.Mission, step); e != nil {
+	if _, e := r.Mission.StepIndex(step); e != nil {
 		return e
 	}
-	if r.State.Steps[step].Status == "passed" {
+	if r.State.Passed(step) {
 		return nil
 	}
 	if e := claimable(r); e != nil {
 		return e
 	}
-	if e := missingBefore(r, step); e != nil {
+	if e := r.MissingBefore(step); e != nil {
 		return e
 	}
 	if e := s.briefCurrent(r); e != nil {
@@ -273,31 +273,6 @@ func (s *App) requireCommitted(r mission.Record, cwd string) error {
 		lines = append(lines[:10], fmt.Sprintf("… and %d more", len(lines)-10))
 	}
 	return mission.Problem("uncommitted_changes", "%s has uncommitted changes; commit them on the step branch, then complete again:\n%s", cwd, strings.Join(lines, "\n"))
-}
-
-func missingBefore(r mission.Record, id string) error {
-	missing := []string{}
-	for _, st := range r.Mission.Steps {
-		if st.ID == id {
-			break
-		}
-		if r.State.Steps[st.ID].Status != "passed" {
-			missing = append(missing, st.ID)
-		}
-		for _, cp := range r.Mission.Checkpoints {
-			if cp.After == st.ID && r.State.Checkpoints[cp.ID].Status != "accepted" {
-				missing = append(missing, cp.ID)
-			}
-		}
-	}
-	if len(missing) == 0 {
-		return nil
-	}
-	next := fmt.Sprintf("mission complete %s %s --brief FILE", r.Handle, missing[0])
-	if strings.HasPrefix(missing[0], "C") {
-		next = decisionLine(r.Handle, missing[0], "accept", "")
-	}
-	return mission.Problem("step_blocked", "%s waits on %s; record the earlier steps and accept their reviews first:\n  %s", id, strings.Join(missing, ", "), next)
 }
 
 func recordArtifact(st mission.Step, note, actor string) string {

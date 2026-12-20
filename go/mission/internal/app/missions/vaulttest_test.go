@@ -22,7 +22,7 @@ func (s *App) addRepo(slug, checkout, remote string) (mission.Repo, error) {
 }
 
 func (s *App) checkpoint(h, id, decision, note, actor string, revision int) (mission.Record, error) {
-	out, e := s.decide(decisionRequest{Handle: h, ID: id, Decision: decision, Note: note, Actor: actor, Revision: revision})
+	out, e := s.decide(decisionRequest{Handle: h, ID: id, Decision: mission.Ruling(decision), Note: note, Actor: actor, Revision: revision})
 	return out.Record, e
 }
 
@@ -42,7 +42,7 @@ func (s *App) step(h, id string) (stepDef, error) {
 	if e != nil {
 		return stepDef{}, e
 	}
-	i, e := stepIndex(r.Mission, id)
+	i, e := r.Mission.StepIndex(id)
 	if e != nil {
 		return stepDef{}, e
 	}

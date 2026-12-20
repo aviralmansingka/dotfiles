@@ -48,7 +48,7 @@ func Project(r mission.Record) Record {
 	m, s := r.Mission, r.State
 	labels := mission.Labels{"update_every": "5m"}
 	maps.Copy(labels, m.Labels)
-	out := Record{Handle: r.Handle, Title: m.Title, Goal: m.Goal, Body: strings.TrimSpace(m.Body), State: s.Status, SpecHash: s.SpecHash, Labels: labels, Ticket: s.Ticket}
+	out := Record{Handle: r.Handle, Title: m.Title, Goal: m.Goal, Body: strings.TrimSpace(m.Body), State: string(s.Status), SpecHash: s.SpecHash, Labels: labels, Ticket: s.Ticket}
 	if n := len(s.Sorties); n > 0 {
 		labels["captain"] = s.Sorties[n-1].Captain
 	}
@@ -67,8 +67,8 @@ func Project(r mission.Record) Record {
 	counts := map[string]int{}
 	total := 0
 	for _, a := range s.Attempts {
-		if a.Status == "succeeded" || a.Status == "failed" {
-			labels["last_result"] = a.Step + " " + a.Status
+		if a.Status.Ended() {
+			labels["last_result"] = a.Step + " " + string(a.Status)
 		}
 		count := len(Evidence(a))
 		counts[a.Step] += count
@@ -79,10 +79,10 @@ func Project(r mission.Record) Record {
 		l := mission.Labels{"role": "trooper", "harness": "pi"}
 		maps.Copy(l, st.Labels)
 		l["evidence_count"] = strconv.Itoa(counts[st.ID])
-		out.Steps = append(out.Steps, Step{ID: st.ID, Title: st.Title, State: s.Steps[st.ID].Status, Instructions: st.Instructions, Acceptance: st.Acceptance, Output: st.Output, Checks: mission.StepChecks(st), Labels: l})
+		out.Steps = append(out.Steps, Step{ID: st.ID, Title: st.Title, State: string(s.Steps[st.ID].Status), Instructions: st.Instructions, Acceptance: st.Acceptance, Output: st.Output, Checks: mission.StepChecks(st), Labels: l})
 	}
 	for _, cp := range m.Checkpoints {
-		out.Checkpoints = append(out.Checkpoints, Checkpoint{cp.ID, cp.After, cp.Question, s.Checkpoints[cp.ID].Status})
+		out.Checkpoints = append(out.Checkpoints, Checkpoint{cp.ID, cp.After, cp.Question, string(s.Checkpoints[cp.ID].Status)})
 	}
 	for _, d := range s.Decisions {
 		out.Comments = append(out.Comments, Comment{Actor: d.Actor, Body: d.Note})

@@ -27,9 +27,9 @@ const (
 
 const BlockedSummary = "Earlier required check did not pass"
 
-func Blocks(verdict string) bool { return verdict != "passed" }
+func Blocks(verdict Verdict) bool { return verdict != VerdictPassed }
 
-func PureCheck(name string, snap Snapshot) (verdict, summary string, ok bool) {
+func PureCheck(name string, snap Snapshot) (verdict Verdict, summary string, ok bool) {
 	switch name {
 	case CheckNonemptyArtifact:
 		verdict, summary = nonemptyArtifact(snap)
@@ -41,21 +41,21 @@ func PureCheck(name string, snap Snapshot) (verdict, summary string, ok bool) {
 	return "", "", false
 }
 
-func nonemptyArtifact(snap Snapshot) (string, string) {
+func nonemptyArtifact(snap Snapshot) (Verdict, string) {
 	if snap.ArtifactErr != nil {
-		return "failed", "Result unavailable: " + snap.ArtifactErr.Error()
+		return VerdictFailed, "Result unavailable: " + snap.ArtifactErr.Error()
 	}
 	if !utf8.Valid(snap.Artifact) || len(bytes.TrimSpace(snap.Artifact)) == 0 {
-		return "failed", "Result must contain non-whitespace UTF-8 text"
+		return VerdictFailed, "Result must contain non-whitespace UTF-8 text"
 	}
-	return "passed", "Nonempty UTF-8 result exists"
+	return VerdictPassed, "Nonempty UTF-8 result exists"
 }
 
-func jsonValid(snap Snapshot) (string, string) {
+func jsonValid(snap Snapshot) (Verdict, string) {
 	if !json.Valid(snap.Artifact) {
-		return "failed", "Result is not one valid JSON value"
+		return VerdictFailed, "Result is not one valid JSON value"
 	}
-	return "passed", "Result parses as one JSON value"
+	return VerdictPassed, "Result parses as one JSON value"
 }
 
 func DefinitionHash(st Step) string {
@@ -68,7 +68,7 @@ func AllPassed(v Verification, st Step) bool {
 		return false
 	}
 	for i, c := range StepChecks(st) {
-		if _, advisory := Advisory(c); v.Results[i].Check != c || (v.Results[i].Verdict != "passed" && !advisory) {
+		if _, advisory := Advisory(c); v.Results[i].Check != c || (v.Results[i].Verdict != VerdictPassed && !advisory) {
 			return false
 		}
 	}

@@ -183,19 +183,14 @@ func (s App) updateProjected(handle string, pending bool, fn func(*mission.Recor
 		if e := fn(r); e != nil {
 			return e
 		}
-		for id, ss := range r.State.Steps {
-			if ss.ThreadID == 0 {
-				ss.ThreadID = before.steps[id].ThreadID
-				r.State.Steps[id] = ss
-			}
-		}
+		r.State.KeepThreads(before.steps)
 		posts = before.posts(*r)
 		editing = pending || definition != r.DefinitionHash
 		events = s.trackerEvents(*r, posts, hash != r.State.SpecHash, before.decisions)
 		if s.Mirror != nil && len(events) != 0 {
 			if r.State.Ticket == nil && len(r.State.Outbox) == 0 {
 				for _, step := range r.Mission.Steps {
-					if ss := before.steps[step.ID]; ss.Status == "passed" && r.State.Steps[step.ID].Status == "passed" {
+					if ss := before.steps[step.ID]; ss.Status == mission.StepPassed && r.State.Passed(step.ID) {
 						r.State.Outbox = append(r.State.Outbox, mission.PendingSync{ID: r.Mission.ID + "/backfill/" + step.ID, Kind: "backfill", Step: step.ID, Attempt: ss.Attempt})
 					}
 				}

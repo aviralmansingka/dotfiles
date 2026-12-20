@@ -27,7 +27,7 @@ func stuckRuns(r mission.Record, beats map[string]time.Time, now time.Time) []in
 	}
 	for _, a := range r.State.Attempts {
 		beat, local := beats[a.ID]
-		if !local || beat.IsZero() || a.Status != "running" || a.Sortie != r.State.Sortie {
+		if !local || beat.IsZero() || a.Status != mission.AttemptRunning || a.Sortie != r.State.Sortie {
 			continue
 		}
 		in := incident{Run: a}
@@ -83,7 +83,7 @@ func (s *App) Watch(h string, n int, now time.Time) error {
 	}
 	beats := map[string]time.Time{}
 	for _, a := range r.State.Attempts {
-		if a.Status == "running" && a.Machine == s.Host.Machine() {
+		if a.Status == mission.AttemptRunning && a.Machine == s.Host.Machine() {
 			if beats[a.ID], _, e = s.Beats.LastBeat(a.ID); e != nil {
 				return e
 			}

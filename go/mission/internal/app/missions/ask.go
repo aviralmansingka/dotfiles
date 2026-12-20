@@ -58,7 +58,7 @@ func (s *App) Ask(h string, in AskInput) (AskReceipt, error) {
 	if err != nil {
 		return zero, err
 	}
-	if err := requireOpen(r); err != nil {
+	if err := r.RequireOpen(); err != nil {
 		return zero, mission.Problem("closed_mission", "%s", err)
 	}
 	if env := os.Getenv("MISSION_HANDLE"); env != "" && env != h {
@@ -69,7 +69,7 @@ func (s *App) Ask(h string, in AskInput) (AskReceipt, error) {
 		return zero, mission.Problem("run_mismatch", "ask does not match MISSION_RUN")
 	}
 	run := cmp.Or(in.Attempt, cmp.Or(envRun, r.State.Active))
-	a, err := runFor(&r, run)
+	a, err := r.State.HeldRun(run)
 	if err != nil {
 		return zero, err
 	}
@@ -142,7 +142,7 @@ func (s *App) postAsk(ctx context.Context, b bus.Store, r *mission.Record, in As
 	}
 	root := int64(0)
 	if in.Step != "" {
-		if _, err := stepIndex(r.Mission, in.Step); err != nil {
+		if _, err := r.Mission.StepIndex(in.Step); err != nil {
 			return zero, err
 		}
 		if in.Attempt != "" {

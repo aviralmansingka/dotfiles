@@ -24,7 +24,7 @@ type Tracker struct {
 	States        map[string]string
 }
 
-var defaults = map[string]string{
+var defaults = map[mission.MissionStatus]string{
 	mission.StatusReady: "Todo", mission.StatusStopped: "Todo",
 	mission.StatusRunning: "In Progress", mission.StatusRetrying: "In Progress",
 	mission.StatusWaiting: "In Review", mission.StatusSucceeded: "Done",
@@ -84,7 +84,7 @@ const createComment = `mutation Comment($input: CommentCreateInput!) {
 }`
 
 func (g *Tracker) Sync(r tracker.Record, e tracker.Event) (*mission.Ticket, error) {
-	state := cmp.Or(g.States[r.State], defaults[r.State])
+	state := cmp.Or(g.States[r.State], defaults[mission.MissionStatus(r.State)])
 	if strings.TrimSpace(g.Team) == "" || state == "" || r.Handle == "" {
 		return nil, errors.New("linear: expected team, workflow state and mission handle")
 	}

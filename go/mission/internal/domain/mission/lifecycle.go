@@ -11,17 +11,23 @@ import (
 const StateSchema = 2
 
 const (
-	StatusReady     = "ready"
-	StatusRunning   = "running"
-	StatusWaiting   = "waiting"
-	StatusStopped   = "stopped"
-	StatusRetrying  = "retrying"
-	StatusSucceeded = "succeeded"
-	StatusFailed    = "failed"
-	StatusCanceled  = "canceled"
+	StatusReady     MissionStatus = "ready"
+	StatusRunning   MissionStatus = "running"
+	StatusWaiting   MissionStatus = "waiting"
+	StatusStopped   MissionStatus = "stopped"
+	StatusRetrying  MissionStatus = "retrying"
+	StatusSucceeded MissionStatus = "succeeded"
+	StatusFailed    MissionStatus = "failed"
+	StatusCanceled  MissionStatus = "canceled"
 )
 
-var Statuses = []string{StatusReady, StatusRunning, StatusWaiting, StatusStopped, StatusRetrying, StatusSucceeded, StatusFailed, StatusCanceled}
+var Statuses = []MissionStatus{StatusReady, StatusRunning, StatusWaiting, StatusStopped, StatusRetrying, StatusSucceeded, StatusFailed, StatusCanceled}
+
+const (
+	legacyReview MissionStatus = "review"
+	legacyDone   MissionStatus = "done"
+	legacyClosed MissionStatus = "closed"
+)
 
 const (
 	SortieStart         = "start"
@@ -31,16 +37,16 @@ const (
 )
 
 type Sortie struct {
-	Number  int    `yaml:"number" json:"number"`
-	Captain string `yaml:"captain,omitempty" json:"captain,omitempty"`
-	Started string `yaml:"started_at,omitempty" json:"started_at,omitempty"`
-	Ended   string `yaml:"ended_at,omitempty" json:"ended_at,omitempty"`
-	Outcome string `yaml:"outcome,omitempty" json:"outcome,omitempty"`
-	How     string `yaml:"began" json:"began"`
-	Branch  string `yaml:"branch" json:"branch"`
-	Machine string `yaml:"machine,omitempty" json:"machine,omitempty"`
-	Session string `yaml:"session_file,omitempty" json:"session_file,omitempty"`
-	Seat    *Seat  `yaml:"seat,omitempty" json:"seat,omitempty"`
+	Number  int           `yaml:"number" json:"number"`
+	Captain string        `yaml:"captain,omitempty" json:"captain,omitempty"`
+	Started string        `yaml:"started_at,omitempty" json:"started_at,omitempty"`
+	Ended   string        `yaml:"ended_at,omitempty" json:"ended_at,omitempty"`
+	Outcome MissionStatus `yaml:"outcome,omitempty" json:"outcome,omitempty"`
+	How     string        `yaml:"began" json:"began"`
+	Branch  string        `yaml:"branch" json:"branch"`
+	Machine string        `yaml:"machine,omitempty" json:"machine,omitempty"`
+	Session string        `yaml:"session_file,omitempty" json:"session_file,omitempty"`
+	Seat    *Seat         `yaml:"seat,omitempty" json:"seat,omitempty"`
 }
 
 type Move struct {
@@ -53,7 +59,12 @@ type Move struct {
 	At      string
 }
 
-type Row struct{ From, Event, To, When string }
+type Row struct {
+	From  MissionStatus
+	Event string
+	To    MissionStatus
+	When  string
+}
 
 var Transitions = []Row{
 	{StatusReady, "start", StatusRunning, "the general starts sortie 1"},
@@ -175,7 +186,7 @@ func Transition(r Record, mv Move, actor string) (State, error) {
 	if _, e := RoleOf(actor); e != nil {
 		return State{}, e
 	}
-	var from []string
+	var from []MissionStatus
 	listed := false
 	for _, row := range Transitions {
 		if row.Event == mv.Event {
@@ -210,7 +221,7 @@ func Transition(r Record, mv Move, actor string) (State, error) {
 	return s, nil
 }
 
-func rowWhen(from, event, to string) string {
+func rowWhen(from MissionStatus, event string, to MissionStatus) string {
 	for _, row := range Transitions {
 		if row.From == from && row.Event == event && row.To == to {
 			return row.When
@@ -219,17 +230,21 @@ func rowWhen(from, event, to string) string {
 	return ""
 }
 
-func orList(s []string) string {
+func orList[T ~string](s []T) string {
 	if len(s) == 0 {
 		return "never (no such move)"
 	}
-	if len(s) == 1 {
-		return s[0]
+	names := make([]string, len(s))
+	for i, v := range s {
+		names[i] = string(v)
 	}
-	return strings.Join(s[:len(s)-1], ", ") + " or " + s[len(s)-1]
+	if len(names) == 1 {
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
 }
 
-func move(m Mission, s *State, mv Move) (string, error) {
+func move(m Mission, s *State, mv Move) (MissionStatus, error) {
 	switch mv.Event {
 	case "start":
 		openSortie(m, s, SortieStart, MissionBranch(m.Slug), mv)
@@ -240,27 +255,27 @@ func move(m Mission, s *State, mv Move) (string, error) {
 			return "", e
 		}
 		ss := s.Steps[id]
-		if mv.Step != id || ss.Status != "pending" {
+		if mv.Step != id || ss.Status != StepPending {
 			return "", Problem("invalid_move", "claim %s: the next step is %s, which is %s", mv.Step, id, ss.Status)
 		}
 		if ss.Attempts >= m.AttemptBudget(id) {
 			return "", Problem("invalid_move", "%s has used its %d attempts this sortie", id, ss.Attempts)
 		}
-		ss.Status, ss.Attempts, ss.Base = "running", ss.Attempts+1, mv.Base
+		ss.Status, ss.Attempts, ss.Base = StepRunning, ss.Attempts+1, mv.Base
 		s.Steps[id], s.Current = ss, id
 		return StatusRunning, nil
 	case "complete", "fail":
 		ss, ok := s.Steps[mv.Step]
-		if !ok || ss.Status != "running" {
+		if !ok || ss.Status != StepRunning {
 			return "", Problem("invalid_move", "%s %s: the step is not running", mv.Event, mv.Step)
 		}
 		if mv.Event == "fail" {
 			return failStep(m, s, mv, ss), nil
 		}
-		ss.Status = "passed"
+		ss.Status = StepPassed
 		s.Steps[mv.Step] = ss
 		if cp := checkpointAfter(m, mv.Step); cp != "" {
-			s.Checkpoints[cp] = CheckState{Status: "pending"}
+			s.Checkpoints[cp] = CheckState{Status: CheckpointPending}
 			s.Pending = cp
 			return StatusWaiting, nil
 		}
@@ -282,7 +297,7 @@ func move(m Mission, s *State, mv Move) (string, error) {
 			return "", Problem("invalid_move", "no checkpoint is pending")
 		}
 		cs := s.Checkpoints[s.Pending]
-		cs.Status = "accepted"
+		cs.Status = CheckpointAccepted
 		s.Checkpoints[s.Pending], s.Pending = cs, ""
 		return settle(m, s, mv), nil
 	case "retry":
@@ -297,10 +312,10 @@ func move(m Mission, s *State, mv Move) (string, error) {
 		if ss.Attempts >= m.AttemptBudget(id) {
 			return "", Problem("attempts_spent", "%s has no attempts left this sortie", id)
 		}
-		ss.Status, ss.Evidence = "pending", ""
+		ss.Status, ss.Evidence = StepPending, ""
 		s.Steps[id] = ss
 		if s.Pending != "" {
-			s.Checkpoints[s.Pending], s.Pending = CheckState{Status: "not_reached"}, ""
+			s.Checkpoints[s.Pending], s.Pending = CheckState{Status: CheckpointNotReached}, ""
 		}
 		return StatusRunning, nil
 	case "stop":
@@ -334,13 +349,13 @@ func move(m Mission, s *State, mv Move) (string, error) {
 	return "", Problem("invalid_move", "%s is no mission move", mv.Event)
 }
 
-func failStep(m Mission, s *State, mv Move, ss StepState) string {
+func failStep(m Mission, s *State, mv Move, ss StepState) MissionStatus {
 	if ss.Attempts < m.AttemptBudget(mv.Step) {
-		ss.Status = "pending"
+		ss.Status = StepPending
 		s.Steps[mv.Step] = ss
 		return StatusRunning
 	}
-	ss.Status = "failed"
+	ss.Status = StepFailed
 	s.Steps[mv.Step] = ss
 	closeSortie(s, StatusFailed, mv.At)
 	if sortiesUsed(*s) < m.SortieBudget() {
@@ -349,7 +364,7 @@ func failStep(m Mission, s *State, mv Move, ss StepState) string {
 	return StatusFailed
 }
 
-func settle(m Mission, s *State, mv Move) string {
+func settle(m Mission, s *State, mv Move) MissionStatus {
 	if _, e := nextUnmerged(m, *s); e == nil {
 		return StatusRunning
 	}
@@ -359,11 +374,11 @@ func settle(m Mission, s *State, mv Move) string {
 }
 
 func Merged(m Mission, s State, step string) bool {
-	if s.Steps[step].Status != "passed" {
+	if s.Steps[step].Status != StepPassed {
 		return false
 	}
 	cp := checkpointAfter(m, step)
-	return cp == "" || s.Checkpoints[cp].Status == "accepted"
+	return cp == "" || s.Checkpoints[cp].Status == CheckpointAccepted
 }
 
 func nextUnmerged(m Mission, s State) (string, error) {
@@ -397,9 +412,9 @@ func freshSortie(m Mission, s *State, scratch bool) {
 	for _, st := range m.Steps {
 		ss := s.Steps[st.ID]
 		if scratch || !Merged(m, *s, st.ID) {
-			ss.Status, ss.Base = "pending", ""
+			ss.Status, ss.Base = StepPending, ""
 			if cp := checkpointAfter(m, st.ID); cp != "" {
-				s.Checkpoints[cp] = CheckState{Status: "not_reached"}
+				s.Checkpoints[cp] = CheckState{Status: CheckpointNotReached}
 			}
 		}
 		ss.Attempts = 0
@@ -420,7 +435,7 @@ func openSortie(m Mission, s *State, how, branch string, mv Move) {
 	s.Sorties = append(s.Sorties, Sortie{Number: s.Sortie, Captain: mv.Captain, Started: mv.At, How: how, Branch: branch})
 }
 
-func closeSortie(s *State, outcome, at string) {
+func closeSortie(s *State, outcome MissionStatus, at string) {
 	if n := len(s.Sorties); n > 0 && s.Sorties[n-1].Outcome == "" {
 		s.Sorties[n-1].Outcome, s.Sorties[n-1].Ended = outcome, at
 	}
@@ -442,14 +457,14 @@ func MigrateState(m Mission, s *State) {
 		return
 	}
 	switch s.Status {
-	case "review":
+	case legacyReview:
 		s.Status = StatusWaiting
-	case "done":
+	case legacyDone:
 		s.Status = StatusSucceeded
-	case "closed":
+	case legacyClosed:
 		s.Status = StatusSucceeded
 		for _, st := range m.Steps {
-			if s.Steps[st.ID].Status != "passed" {
+			if s.Steps[st.ID].Status != StepPassed {
 				s.Status = StatusCanceled
 			}
 		}

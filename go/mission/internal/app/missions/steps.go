@@ -1,13 +1,9 @@
 package missions
 
 import (
-	"cmp"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -15,15 +11,6 @@ import (
 
 	"mission.local/prototype/internal/domain/mission"
 )
-
-func stepIndex(m mission.Mission, id string) (int, error) {
-	for i, s := range m.Steps {
-		if s.ID == id {
-			return i, nil
-		}
-	}
-	return -1, mission.Problem("not_found", "step %s not found", id)
-}
 
 type pendingEdit struct {
 	Handle       string          `yaml:"handle"`
@@ -39,7 +26,7 @@ func (s *App) editStep(h, id string, updated mission.Step, revision int, reset b
 	if e != nil {
 		return r, e
 	}
-	idx, e := stepIndex(r.Mission, id)
+	idx, e := r.Mission.StepIndex(id)
 	if e != nil {
 		return r, e
 	}
@@ -106,110 +93,10 @@ func (s *App) EditMission(h string, next mission.Mission, revision int, reset bo
 		if hash == r.State.SpecHash {
 			return mission.ErrNoWrite
 		}
-		frozen := func(id string) error {
-			if mission.Merged(r.Mission, r.State, id) {
-				return mission.Problem("step_merged", "%s is merged and frozen", id)
-			}
-			if r.State.Steps[id].Status == "running" {
-				return mission.Problem("busy", "%s is running; release or complete it before editing", id)
-			}
-			return nil
-		}
-		resetReview := func(step string) {
-			ss := r.State.Steps[step]
-			ss.Status, ss.Evidence = "pending", ""
-			r.State.Steps[step] = ss
-			for _, cp := range r.Mission.Checkpoints {
-				if cp.After == step {
-					r.State.Checkpoints[cp.ID] = mission.CheckState{Status: "not_reached"}
-				}
-			}
-		}
-		for _, cp := range r.Mission.Checkpoints {
-			if !slices.Contains(next.Checkpoints, cp) {
-				if e := frozen(cp.After); e != nil {
-					return e
-				}
-				if r.State.Steps[cp.After].Status == "passed" {
-					resetReview(cp.After)
-				}
-			}
-		}
-		for _, cp := range next.Checkpoints {
-			if !slices.Contains(r.Mission.Checkpoints, cp) {
-				if e := frozen(cp.After); e != nil {
-					return e
-				}
-			}
-		}
-		before := map[string]mission.Step{}
-		for i, st := range r.Mission.Steps {
-			before[st.ID] = st
-			if i >= len(next.Steps) || next.Steps[i].ID != st.ID {
-				if e := frozen(st.ID); e != nil {
-					return e
-				}
-			}
-		}
-		kept := map[string]bool{}
-		edits := []mission.StepEdit{}
-		for _, st := range next.Steps {
-			kept[st.ID] = true
-			old, ok := before[st.ID]
-			if !ok {
-				r.State.Steps[st.ID] = mission.StepState{Status: "pending"}
-				continue
-			}
-			if mission.DefinitionHash(old) == mission.DefinitionHash(st) {
-				continue
-			}
-			if e := frozen(st.ID); e != nil {
-				return e
-			}
-			resetReview(st.ID)
-			edits = append(edits, mission.StepEdit{Step: st.ID, At: mission.Now(), Before: old, After: st})
-		}
-		for id := range before {
-			if !kept[id] {
-				if e := frozen(id); e != nil {
-					return e
-				}
-				delete(r.State.Steps, id)
-			}
-		}
-		cps := map[string]bool{}
-		for _, cp := range next.Checkpoints {
-			cps[cp.ID] = true
-			if _, ok := r.State.Checkpoints[cp.ID]; !ok {
-				r.State.Checkpoints[cp.ID] = mission.CheckState{Status: "not_reached"}
-			}
-		}
-		for id := range r.State.Checkpoints {
-			if !cps[id] {
-				delete(r.State.Checkpoints, id)
-			}
-		}
-		if e := requireOpen(*r); e != nil {
+		baseRevision, baseHash := r.State.Revision, r.State.SpecHash
+		if e := r.Redefine(next, hash); e != nil {
 			return e
 		}
-		baseRevision, baseHash := r.State.Revision, r.State.SpecHash
-		r.Mission = next
-		if r.State.Checkpoints[r.State.Pending].Status != "pending" {
-			r.State.Pending = ""
-			if ids := PendingReviews(*r); len(ids) > 0 {
-				r.State.Pending = ids[0]
-			}
-		}
-		if r.State.Status == mission.StatusWaiting && r.State.Pending == "" && r.State.Question == "" {
-			r.State.Status = mission.StatusRunning
-		}
-		if r.State.Active == "" {
-			if next, e := mission.NextStep(r.Mission, r.State); e == nil {
-				r.State.Current = next.ID
-			}
-		}
-		r.State.Edits = append(r.State.Edits, edits...)
-		r.State.SpecHash = hash
 		next := r.State
 		next.Revision = baseRevision + 1
 		tx = pendingEdit{Handle: h, Mission: r.Mission, Body: r.Mission.Body, State: next, BaseRevision: baseRevision, BaseHash: baseHash}
@@ -304,7 +191,7 @@ func (s *App) repair(h string) (mission.Record, error) {
 		if tx.Handle != h {
 			return r, mission.Problem("identity_mismatch", "edit journal belongs to another mission")
 		}
-		if e = requireOpen(mission.Record{Handle: h, Mission: tx.Mission, State: tx.State}); e != nil {
+		if e = (mission.Record{Handle: h, Mission: tx.Mission, State: tx.State}).RequireOpen(); e != nil {
 			return r, e
 		}
 		if r, e = s.updateThroughEdit(h, func(rec *mission.Record) error { return s.replayEdit(rec, tx) }); e != nil {
@@ -318,14 +205,14 @@ func (s *App) repair(h string) (mission.Record, error) {
 		if r, e = s.Load(h); e != nil {
 			return r, e
 		}
-		if e = requireOpen(r); e != nil {
+		if e = r.RequireOpen(); e != nil {
 			return r, e
 		}
 	default:
 		return r, e
 	}
 	rec, e := s.Update(h, func(r *mission.Record) error {
-		if e := requireOpen(*r); e != nil {
+		if e := r.RequireOpen(); e != nil {
 			return e
 		}
 		adopted, e := s.adoptOrphans(r)
@@ -359,7 +246,7 @@ func (s *App) adoptOrphans(r *mission.Record) (int, error) {
 	for _, a := range r.State.Attempts {
 		known[a.Sequence] = true
 	}
-	adopted := 0
+	var found []mission.Attempt
 	for _, ent := range ents {
 		name := ent.Name()
 		if ent.IsDir() || !strings.HasSuffix(name, ".md") {
@@ -371,57 +258,17 @@ func (s *App) adoptOrphans(r *mission.Record) (int, error) {
 		}
 		b, e := os.ReadFile(filepath.Join(d, "attempts", name))
 		if e != nil {
-			return adopted, e
+			return len(found), e
 		}
 		var a mission.Attempt
 		if _, e = s.Format.ParseMarkdown(b, &a); e != nil {
-			return adopted, mission.Problem("invalid_note", "attempt projection %s cannot be read: %v", name, e)
+			return len(found), mission.Problem("invalid_note", "attempt projection %s cannot be read: %v", name, e)
 		}
 		if a.Sequence != seq || a.ID == "" {
-			return adopted, mission.Problem("identity_mismatch", "attempt projection %s does not describe itself", name)
+			return len(found), mission.Problem("identity_mismatch", "attempt projection %s does not describe itself", name)
 		}
-		r.State.Attempts = append(r.State.Attempts, a)
+		found = append(found, a)
 		known[seq] = true
-		adopted++
 	}
-	if adopted == 0 {
-		return 0, nil
-	}
-	sort.Slice(r.State.Attempts, func(i, j int) bool { return r.State.Attempts[i].Sequence < r.State.Attempts[j].Sequence })
-	for _, a := range r.State.Attempts {
-		if a.Status != "succeeded" || len(a.Verifications) == 0 || r.State.Steps[a.Step].Status == "passed" {
-			continue
-		}
-		if mission.AllPassed(a.Verifications[len(a.Verifications)-1], attemptDefinition(*r, a)) {
-			r.State.Steps[a.Step] = mission.StepState{Status: "passed", Attempt: a.ID, Evidence: a.Artifact}
-		}
-	}
-	owner := ""
-	for i := len(r.State.Attempts) - 1; i >= 0; i-- {
-		a := r.State.Attempts[i]
-		if !mission.Active(a) {
-			continue
-		}
-		owner = a.ID
-		r.State.Active = a.ID
-		r.State.Current = a.Step
-		r.State.Status = "running"
-		r.State.Steps[a.Step] = mission.StepState{Status: "running", Attempt: a.ID}
-		break
-	}
-	for i := range r.State.Attempts {
-		a := &r.State.Attempts[i]
-		if !mission.Active(*a) || a.ID == owner || r.State.Steps[a.Step].Status == "passed" {
-			continue
-		}
-		a.Status = "interrupted"
-		a.Ended, a.Updated = mission.Now(), mission.Now()
-		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "note", At: mission.Now(),
-			Summary: "Repair closed this attempt: attempt " + owner + " owns the ledger"})
-		r.State.Steps[a.Step] = mission.StepState{Status: "failed", Attempt: a.ID}
-	}
-	return adopted, nil
-}
-func assignedBrief(m mission.Mission, st mission.Step) string {
-	return fmt.Sprintf("# Assigned step: %s — %s\n\n%s\n\n## Acceptance criteria\n%s\n\n## Required checks\n%s\n\nWrite the result to MISSION_ARTIFACT. Work only on this step.\n\n## Shared mission context\n%s\n", st.ID, st.Title, cmp.Or(st.Instructions, st.Title), cmp.Or(st.Acceptance, "Produce a useful result that satisfies this step and the mission goal."), strings.Join(mission.StepChecks(st), ", "), m.Body)
+	return r.AdoptAttempts(found), nil
 }

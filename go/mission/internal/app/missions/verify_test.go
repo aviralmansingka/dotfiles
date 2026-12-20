@@ -59,7 +59,7 @@ func TestVerifyRunsRegisteredChecksInOrder(t *testing.T) {
 	r, e = s.verify(h, c.Attempt.ID)
 	must(t, e)
 	res := lastVerification(t, r).Results
-	verdict := map[string]string{}
+	verdict := map[string]mission.Verdict{}
 	for _, c := range res {
 		verdict[c.Check] = c.Verdict
 	}
@@ -156,7 +156,7 @@ func TestCommandCheck(t *testing.T) {
 			t.Fatal("a passed cmd: check did not verify")
 		}
 		a := *lastRun(t, r)
-		st, ver := attemptDefinition(r, a), lastVerification(t, r)
+		st, ver := r.AttemptDefinition(a), lastVerification(t, r)
 		if s.subject(r, a, st).Hash != ver.SubjectHash {
 			t.Fatal("subject moved between the check and its record")
 		}
@@ -206,7 +206,7 @@ func TestCommandCheck(t *testing.T) {
 
 func wantCommandResult(t *testing.T, s *App, r mission.Record, res mission.CheckResult, verdict, summary string) {
 	t.Helper()
-	if res.Verdict != verdict || res.Summary != summary {
+	if string(res.Verdict) != verdict || res.Summary != summary {
 		t.Fatalf("%s result = %s %q, want %s %q", res.Check, res.Verdict, res.Summary, verdict, summary)
 	}
 	rel, log := checkLog(t, s, r, res)
@@ -348,7 +348,7 @@ func (f *fakeChecker) Run(name, _ string, _ mission.Snapshot) (mission.CheckResu
 	if e := f.errs[name]; e != nil {
 		return mission.CheckResult{Check: name, Version: "1"}, nil, e
 	}
-	return mission.CheckResult{Check: name, Version: "1", Verdict: f.verdicts[name], Summary: name + " ran"}, []byte(f.logs[name]), nil
+	return mission.CheckResult{Check: name, Version: "1", Verdict: mission.Verdict(f.verdicts[name]), Summary: name + " ran"}, []byte(f.logs[name]), nil
 }
 
 func fakeStepCheckout(t *testing.T, checks ...string) (*App, string, mission.Claim) {

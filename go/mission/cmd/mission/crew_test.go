@@ -639,7 +639,7 @@ func TestStopKeepsSessions(t *testing.T) {
 		t.Fatalf("stop starts nothing: %+v", r.State.Attempts)
 	}
 	a := r.State.Attempts[0]
-	if a.ID != before.ID || a.Status != mission.StatusStopped || r.State.Active != a.ID || a.SessionID != before.SessionID || a.SessionFile != before.SessionFile || a.Ended != "" {
+	if a.ID != before.ID || a.Status != mission.AttemptStopped || r.State.Active != a.ID || a.SessionID != before.SessionID || a.SessionFile != before.SessionFile || a.Ended != "" {
 		t.Fatalf("the run is stopped, not released, and keeps its claim and session: %+v", a)
 	}
 	for _, ev := range a.Events {

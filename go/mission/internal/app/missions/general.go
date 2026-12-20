@@ -7,10 +7,6 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-func Finished(status string) bool {
-	return status == mission.StatusSucceeded || status == mission.StatusFailed || status == mission.StatusCanceled
-}
-
 type MissionList []RecordView
 
 func (s *App) Missions() (MissionList, error) {
@@ -21,12 +17,12 @@ func (s *App) Missions() (MissionList, error) {
 	out := MissionList{}
 	cutoff := time.Now().Add(-24 * time.Hour)
 	for _, r := range records {
-		if Finished(r.State.Status) && missionEnd(r.State).Before(cutoff) {
+		if r.State.Status.Finished() && missionEnd(r.State).Before(cutoff) {
 			continue
 		}
 		out = append(out, r)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return !Finished(out[i].State.Status) && Finished(out[j].State.Status) })
+	sort.SliceStable(out, func(i, j int) bool { return !out[i].State.Status.Finished() && out[j].State.Status.Finished() })
 	return out, nil
 }
 

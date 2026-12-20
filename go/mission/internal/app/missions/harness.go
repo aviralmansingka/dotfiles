@@ -223,20 +223,11 @@ func (s *App) AttachHarness(h, stepID string, req HarnessAttach) (mission.Claim,
 		if run == "" {
 			return mission.ErrNoWrite
 		}
-		a, e := heldRun(r, stepID, run)
+		a, e := r.ClaimedRun(stepID, run)
 		if e != nil {
 			return e
 		}
-		a.Harness, a.SessionID = hs.Name, req.SessionID
-		if req.SessionFile != "" {
-			a.SessionFile = req.SessionFile
-		}
-		if req.PID > 0 {
-			a.PID = req.PID
-		}
-		if seat := seatFromEnv(); seat != nil {
-			a.Seat = seat
-		}
+		a.AttachHarness(hs.Name, req.SessionID, req.SessionFile, req.PID, seatFromEnv())
 		found = true
 		out, e = s.emitClaim(*r, *a)
 		return e
@@ -249,11 +240,11 @@ func (s *App) AttachHarness(h, stepID string, req HarnessAttach) (mission.Claim,
 		return c, e
 	}
 	_, e = s.Update(h, func(r *mission.Record) error {
-		a, e := runFor(r, c.Attempt.ID)
+		a, e := r.State.HeldRun(c.Attempt.ID)
 		if e != nil {
 			return e
 		}
-		a.PID = req.PID
+		a.AdoptProcess(req.PID)
 		c.Attempt = *a
 		return nil
 	})
