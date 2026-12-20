@@ -1,0 +1,46 @@
+package osproc
+
+import (
+	"context"
+	"os/exec"
+	"syscall"
+
+	"mission.local/prototype/internal/ports/proc"
+)
+
+type Starter struct{}
+
+type process struct {
+	cmd   *exec.Cmd
+	group bool
+}
+
+func (Starter) LookPath(file string) (string, error) { return exec.LookPath(file) }
+
+func (Starter) Start(ctx context.Context, s proc.Spec) (proc.Process, error) {
+	cmd := exec.CommandContext(ctx, s.Argv[0], s.Argv[1:]...)
+	if s.Path != "" {
+		cmd.Path, cmd.Err = s.Path, nil
+	}
+	cmd.Dir, cmd.Env = s.Dir, s.Env
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = s.Stdin, s.Stdout, s.Stderr
+	if s.OwnGroup || s.OwnSession {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: s.OwnGroup, Setsid: s.OwnSession}
+	}
+	cmd.WaitDelay = s.WaitDelay
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return &process{cmd: cmd, group: s.OwnGroup}, nil
+}
+
+func (p *process) Pid() int { return p.cmd.Process.Pid }
+
+func (p *process) Wait() error { return p.cmd.Wait() }
+
+func (p *process) Signal(sig syscall.Signal) error {
+	if p.group {
+		return syscall.Kill(-p.cmd.Process.Pid, sig)
+	}
+	return p.cmd.Process.Signal(sig)
+}

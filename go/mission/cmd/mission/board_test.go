@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -24,7 +25,7 @@ checkpoints:
 Brief body.
 `
 
-func cli(t *testing.T, s *App, argv ...string) (any, error) {
+func cli(t *testing.T, s *missions.App, argv ...string) (any, error) {
 	t.Helper()
 	a, e := parseArgs(argv)
 	must(t, e)
@@ -37,12 +38,12 @@ func cli(t *testing.T, s *App, argv ...string) (any, error) {
 	return dispatch(a.At(0), a, s)
 }
 
-func soloFixture(t *testing.T, kind ...string) (*App, string, string) {
+func soloFixture(t *testing.T, kind ...string) (*missions.App, string, string) {
 	t.Helper()
 	s, e := openApp(t, t.TempDir())
 	must(t, e)
 	checkout := t.TempDir()
-	_, e = s.addRepo("dotfiles", checkout, "")
+	_, e = s.Repo.AddRepo("dotfiles", checkout, "")
 	must(t, e)
 	brief := filepath.Join(t.TempDir(), "brief.md")
 	text := soloBrief
@@ -60,33 +61,33 @@ func TestSoloFlowWithTheBoardNames(t *testing.T) {
 	h := "dotfiles/solo"
 	v, e := cli(t, s, "steps", h)
 	must(t, e)
-	rows := v.([]stepRow)
+	rows := v.([]missions.StepRow)
 	if len(rows) != 2 || rows[0].State != "ready" || rows[0].NextCommand == nil || *rows[0].NextCommand != "mission claim "+h+" S01" {
 		t.Fatalf("a fresh mission offers S01: %+v", rows)
 	}
 	result := testBrief(t, successBrief)
 	out, e := cli(t, s, "complete", h, "S01", "--brief", result, "--evidence", "https://example.invalid/plan", "--actor", "owner")
 	must(t, e)
-	if out.(completion).Status != "succeeded" {
+	if out.(missions.Completion).Status != "succeeded" {
 		t.Fatalf("complete S01: %+v", out)
 	}
 	_, e = cli(t, s, "complete", h+"/S02", "--brief", result, "--evidence", "abc1234", "--actor", "owner")
 	wantCode(t, e, "checks_failed")
 	v, e = cli(t, s, "steps", h, "--state", "running")
 	must(t, e)
-	if rows := v.([]stepRow); len(rows) != 1 || rows[0].Step != "S02" || rows[0].Claim != claimUnknown || !strings.Contains(rows[0].Checks, "cmd:test -f built: failed") {
+	if rows := v.([]missions.StepRow); len(rows) != 1 || rows[0].Step != "S02" || rows[0].Claim != missions.ClaimUnknown || !strings.Contains(rows[0].Checks, "cmd:test -f built: failed") {
 		t.Fatalf("the failed complete keeps the claim and shows its checks: %+v", rows)
 	}
 	must(t, os.WriteFile(filepath.Join(checkout, "built"), []byte("ok"), 0600))
 	out, e = cli(t, s, "complete", h, "S02", "--brief", result, "--actor", "owner")
 	must(t, e)
-	c := out.(completion)
+	c := out.(missions.Completion)
 	if c.Status != "succeeded" || c.NextCommand == nil || !strings.HasPrefix(*c.NextCommand, "mission accept "+h+" C01") {
 		t.Fatalf("complete S02 opens the review: %+v", c)
 	}
 	_, e = cli(t, s, "accept", h, "C01", "--note", "Looks right")
 	must(t, e)
-	r, e := s.load(h)
+	r, e := s.Load(h)
 	must(t, e)
 	if r.State.Status != "succeeded" || r.State.Checkpoints["C01"].Status != "accepted" {
 		t.Fatalf("review accept finishes the mission: %+v", r.State)
@@ -97,7 +98,7 @@ func TestSoloFlowWithTheBoardNames(t *testing.T) {
 	wantCode(t, e, "usage")
 	closed, e := cli(t, s, "cancel", h, "--note", "shipped")
 	must(t, e)
-	if closed.(closedView).Status != "succeeded" || !closed.(closedView).Already {
+	if closed.(missions.ClosedView).Status != "succeeded" || !closed.(missions.ClosedView).Already {
 		t.Fatalf("cancel: %+v", closed)
 	}
 }
@@ -109,7 +110,7 @@ func TestDefineEditsAnExistingMission(t *testing.T) {
 	must(t, os.WriteFile(brief, []byte(edited), 0600))
 	_, e := cli(t, s, "define", h, "--file", brief)
 	must(t, e)
-	r, e := s.load(h)
+	r, e := s.Load(h)
 	must(t, e)
 	if len(r.Mission.Steps) != 3 || r.Mission.Steps[0].Instructions != "Use the template" || r.State.Steps["S03"].Status != "pending" {
 		t.Fatalf("create edits steps: %+v", r.Mission.Steps)
@@ -119,7 +120,7 @@ func TestDefineEditsAnExistingMission(t *testing.T) {
 	must(t, os.WriteFile(brief, []byte(strings.Replace(edited, "Use the template", "Use another template", 1)), 0600))
 	_, e = cli(t, s, "define", h, "--file", brief)
 	wantCode(t, e, "step_merged")
-	d, _ := s.dir(h)
+	d, _ := s.Repo.Dir(h)
 	b, e := os.ReadFile(filepath.Join(d, "mission.md"))
 	must(t, e)
 	must(t, os.WriteFile(filepath.Join(d, "mission.md"), append(b, []byte("\nhand edit")...), 0600))
@@ -146,16 +147,16 @@ func TestClaimReleaseFailConsumesAttempts(t *testing.T) {
 	}
 	v, e := cli(t, s, "steps", h, "--state", "failed")
 	must(t, e)
-	if rows := v.([]stepRow); len(rows) != 1 || rows[0].NextCommand == nil || *rows[0].NextCommand != "mission reopen "+h {
+	if rows := v.([]missions.StepRow); len(rows) != 1 || rows[0].NextCommand == nil || *rows[0].NextCommand != "mission reopen "+h {
 		t.Fatalf("an exhausted sortie offers mission reopen: %+v", rows)
 	}
 	_, e = cli(t, s, "reopen", h, "S01")
 	wantCode(t, e, "usage")
 	_, e = cli(t, s, "retry", h, "S01", "--note", "Try again")
 	wantCode(t, e, "attempts_spent")
-	r, e := s.load(h)
+	r, e := s.Load(h)
 	must(t, e)
-	if r.State.Steps["S01"].Status != "failed" || r.State.Steps["S01"].Attempts != 3 || r.State.Attempts[0].ID != run || r.State.Attempts[0].Status != claimReleased {
+	if r.State.Steps["S01"].Status != "failed" || r.State.Steps["S01"].Attempts != 3 || r.State.Attempts[0].ID != run || r.State.Attempts[0].Status != missions.ClaimReleased {
 		t.Fatalf("release did not refund an attempt: %+v", r.State)
 	}
 }
@@ -187,7 +188,7 @@ func TestOldNamesAndFlagsAreGone(t *testing.T) {
 		_, e := parseArgs([]string{"complete", h, "S01", flag})
 		wantCode(t, e, "usage")
 	}
-	_, e := s.hook(h, "attempt-x", mission.Event{Type: "agent-start"})
+	_, e := s.Hook(h, "attempt-x", mission.Event{Type: "agent-start"})
 	wantCode(t, e, "invalid_event")
 	_, e = cli(t, s, "review", "reopen", h)
 	wantCode(t, e, "usage")
@@ -196,7 +197,7 @@ func TestOldNamesAndFlagsAreGone(t *testing.T) {
 func TestTerminalOutputIsOneLinePerResult(t *testing.T) {
 	s, h := fixture(t)
 	claimTest(t, s, h)
-	rows, e := s.board(h, "")
+	rows, e := s.Board(h, "")
 	must(t, e)
 	var out bytes.Buffer
 	emitTo(&out, rows, nil, true)
@@ -208,7 +209,7 @@ func TestTerminalOutputIsOneLinePerResult(t *testing.T) {
 		t.Fatalf("row line: %s", lines[0])
 	}
 	out.Reset()
-	_, e = s.claim(h, "S01", runSpec{Actor: "other"})
+	_, e = s.Claim(h, "S01", missions.RunSpec{Actor: "other"})
 	emitTo(&out, nil, e, true)
 	if !strings.HasPrefix(out.String(), "claim_unknown: ") {
 		t.Fatalf("an error is one readable line: %s", out.String())
@@ -228,7 +229,7 @@ func TestAFailedCompleteOffersCompleteAgain(t *testing.T) {
 	must(t, e)
 	_, e = cli(t, s, "complete", h, "S02", "--brief", result, "--evidence", "abc", "--actor", "owner")
 	wantCode(t, e, "checks_failed")
-	rows, e := s.board(h, "running")
+	rows, e := s.Board(h, "running")
 	must(t, e)
 	if len(rows) != 1 || rows[0].NextCommand == nil || *rows[0].NextCommand != "mission complete "+h+" S02 --brief FILE" {
 		t.Fatalf("the kept claim offers complete again: %+v", rows)

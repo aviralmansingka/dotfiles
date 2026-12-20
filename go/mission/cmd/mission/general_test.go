@@ -10,10 +10,11 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
 )
 
-func generalCLI(t *testing.T, s *App, argv ...string) (any, error) {
+func generalCLI(t *testing.T, s *missions.App, argv ...string) (any, error) {
 	t.Helper()
 	a, e := parseArgs(argv)
 	must(t, e)
@@ -24,7 +25,7 @@ func TestList(t *testing.T) {
 	t.Setenv("MISSION_ACTOR", "")
 	s, e := openApp(t, t.TempDir())
 	must(t, e)
-	_, e = s.addRepo("dotfiles", t.TempDir(), "")
+	_, e = s.Repo.AddRepo("dotfiles", t.TempDir(), "")
 	must(t, e)
 	type example struct {
 		status, current, captain string
@@ -66,9 +67,9 @@ func TestList(t *testing.T) {
 		if tc.checkpoint != "" {
 			m.Checkpoints = []mission.Checkpoint{{ID: tc.checkpoint, After: tc.current, Kind: "human", Question: "Approve layout?"}}
 		}
-		r, e := s.create(m)
+		r, e := s.Create(m)
 		must(t, e)
-		_, e = s.update(r.Handle, func(r *mission.Record) error {
+		_, e = s.Update(r.Handle, func(r *mission.Record) error {
 			s := &r.State
 			s.Status, s.Current, s.Sortie = tc.status, tc.current, tc.sortie
 			s.Pending, s.Question = tc.checkpoint, tc.question
@@ -155,7 +156,7 @@ func TestList(t *testing.T) {
 		if !env.OK {
 			t.Fatal(env.Error)
 		}
-		var records []recordView
+		var records []missions.RecordView
 		must(t, json.Unmarshal(env.Data, &records))
 		var handles []string
 		for _, r := range records {
@@ -181,7 +182,7 @@ func TestList(t *testing.T) {
 				if r.PendingReview != nil || len(s.Checkpoints) != 0 {
 					t.Errorf("%s: unexpected checkpoint: %+v", r.Handle, s.Checkpoints)
 				}
-			} else if r.PendingReview == nil || *r.PendingReview != (pendingReview{ID: tc.checkpoint, Question: "Approve layout?", Evidence: "artifacts/001/layout.md"}) || s.Checkpoints[tc.checkpoint].Status != "pending" {
+			} else if r.PendingReview == nil || *r.PendingReview != (missions.PendingReview{ID: tc.checkpoint, Question: "Approve layout?", Evidence: "artifacts/001/layout.md"}) || s.Checkpoints[tc.checkpoint].Status != "pending" {
 				t.Errorf("%s: wrong pending checkpoint: %+v", r.Handle, r.PendingReview)
 			}
 		}
@@ -194,9 +195,9 @@ func TestDefineFreezesMerged(t *testing.T) {
 	for _, status := range []string{"passed", "pending", "failed", "running"} {
 		t.Run(status, func(t *testing.T) {
 			s, h := fixture(t)
-			_, e := s.update(h, func(r *mission.Record) error { r.State.Steps["S02"] = mission.StepState{Status: status}; return nil })
+			_, e := s.Update(h, func(r *mission.Record) error { r.State.Steps["S02"] = mission.StepState{Status: status}; return nil })
 			must(t, e)
-			r, e := s.load(h)
+			r, e := s.Load(h)
 			must(t, e)
 			r.Mission.Steps[1].Title = "Edited"
 			b, e := vaultfs.Markdown(r.Mission, r.Mission.Body)
@@ -210,7 +211,7 @@ func TestDefineFreezesMerged(t *testing.T) {
 				}
 			} else {
 				must(t, e)
-				r, e = s.load(h)
+				r, e = s.Load(h)
 				must(t, e)
 				if r.Mission.Steps[1].Title != "Edited" {
 					t.Fatal("not edited")
@@ -239,7 +240,7 @@ func TestAcceptByMission(t *testing.T) {
 			args = append(args, "--note", "Approved")
 			_, e := generalCLI(t, s, args...)
 			must(t, e)
-			got, e := s.load(h)
+			got, e := s.Load(h)
 			must(t, e)
 			if got.State.Checkpoints["C01"].Status != "accepted" || got.State.Status != "running" || len(got.State.Decisions) != 1 || got.State.Decisions[0].EvidenceHash != r.State.Checkpoints["C01"].Hash {
 				t.Fatalf("accept: %+v", got.State)
@@ -248,7 +249,7 @@ func TestAcceptByMission(t *testing.T) {
 	}
 	t.Run("two pending", func(t *testing.T) {
 		s, h, _, _ := pendingFixture(t)
-		_, e := s.update(h, func(r *mission.Record) error {
+		_, e := s.Update(h, func(r *mission.Record) error {
 			r.State.Checkpoints["C02"] = mission.CheckState{Status: "pending"}
 			return nil
 		})
@@ -257,7 +258,7 @@ func TestAcceptByMission(t *testing.T) {
 		wantCode(t, e, "review_ambiguous")
 		_, e = generalCLI(t, s, "accept", h, "C01", "--note", "Approved")
 		must(t, e)
-		r, e := s.load(h)
+		r, e := s.Load(h)
 		must(t, e)
 		if r.State.Pending != "C02" || r.State.Status != "waiting" {
 			t.Fatalf("lost other checkpoint: %+v", r.State)
@@ -270,7 +271,7 @@ func TestAcceptByMission(t *testing.T) {
 			_, e := generalCLI(t, s, "accept", h, "--note", "Approved")
 			wantCode(t, e, "evidence_changed")
 		}
-		r, e := s.load(h)
+		r, e := s.Load(h)
 		must(t, e)
 		if r.State.Revision != before.State.Revision || len(r.State.Attempts[0].Verifications) != len(before.State.Attempts[0].Verifications) {
 			t.Fatal("accept mutated or reran checks")
@@ -292,11 +293,11 @@ func TestAcceptByMission(t *testing.T) {
 func TestCancelSucceededIsNoop(t *testing.T) {
 	t.Setenv("MISSION_ACTOR", "")
 	s, h := fixture(t)
-	before, e := s.update(h, func(r *mission.Record) error { r.State.Status = "succeeded"; return nil })
+	before, e := s.Update(h, func(r *mission.Record) error { r.State.Status = "succeeded"; return nil })
 	must(t, e)
 	v, e := generalCLI(t, s, "cancel", h, "--note", "cleanup")
 	must(t, e)
-	r, e := s.load(h)
+	r, e := s.Load(h)
 	must(t, e)
 	if r.State.Revision != before.State.Revision || r.State.Status != "succeeded" {
 		t.Fatal("cancel changed succeeded")
@@ -307,7 +308,7 @@ func TestCancelSucceededIsNoop(t *testing.T) {
 	s, h = fixture(t)
 	_, e = generalCLI(t, s, "cancel", h, "--note", "stop")
 	must(t, e)
-	r, e = s.load(h)
+	r, e = s.Load(h)
 	must(t, e)
 	if r.State.Status != "canceled" {
 		t.Fatal(r.State.Status)
@@ -323,7 +324,7 @@ func TestCommanderRefused(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	r, e := s.load(h)
+	r, e := s.Load(h)
 	must(t, e)
 	b, e := vaultfs.Markdown(r.Mission, r.Mission.Body)
 	must(t, e)
@@ -401,7 +402,7 @@ func TestDemoRecordsLoad(t *testing.T) {
 		t.Fatalf("demo states: %v", states)
 	}
 	opened := runCLI(t, "open", "dotfiles/lifecycle-hooks", "S01", "--vault", vault, "--json")
-	var view openView
+	var view missions.OpenView
 	must(t, json.Unmarshal(opened.Data, &view))
 	if view.Action != "print" || view.Step != "S01" || !strings.Contains(view.Command, "demo-session.jsonl") {
 		t.Fatalf("demo open: %+v", view)

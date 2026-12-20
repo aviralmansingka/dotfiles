@@ -1,16 +1,12 @@
 package main
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 
-	"mission.local/prototype/internal/adapters/checks"
-	"mission.local/prototype/internal/adapters/gitworktree"
-	"mission.local/prototype/internal/adapters/pisession"
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/clock"
 )
@@ -178,23 +174,16 @@ func execute(argv []string) int {
 		fmt.Print(help)
 		return 0
 	}
-	vault := cmp.Or(a.Get("vault"), cmp.Or(os.Getenv("MISSION_VAULT"), "~/vault"))
+	vault := vaultPath(a)
 	if cmd == "demo" && !a.Has("vault") {
 		return emit(nil, mission.Problem("usage", "demo requires an explicit --vault pointing to an isolated directory"))
 	}
-	store, e := vaultfs.Open(vault)
+	s, e := loadApp(vault, writeVerb(cmd, a))
 	if e != nil {
 		return emit(nil, e)
 	}
-	s := newApp(store, checks.New(), hostCatalog{}, gitworktree.Workspace{}, writeVerb(cmd, a))
 	v, e := dispatch(cmd, a, s)
 	return emit(v, e)
-}
-
-type hostCatalog struct{ gitworktree.Catalog }
-
-func (hostCatalog) SessionHeader(file string) (mission.SessionHeader, error) {
-	return pisession.Header(file)
 }
 
 func writeVerb(cmd string, a Args) string {
@@ -216,13 +205,13 @@ func removedCommand(cmd string) error {
 	return nil
 }
 
-func dispatch(cmd string, a Args, s *App) (any, error) {
+func dispatch(cmd string, a Args, s *missions.App) (any, error) {
 	if e := authorize(cmd, a); e != nil {
 		return nil, e
 	}
 	switch cmd {
 	case "list":
-		return s.missionList()
+		return s.Missions()
 	case "define":
 		return cmdDefine(a, s)
 	case "accept":
@@ -274,7 +263,7 @@ func dispatch(cmd string, a Args, s *App) (any, error) {
 	case "run":
 		return cmdRun(a, s)
 	case "demo":
-		return seedDemo(s)
+		return s.Demo()
 	}
 	if e := removedCommand(cmd); e != nil {
 		return nil, e

@@ -14,9 +14,7 @@ import (
 
 const module = "mission.local/prototype/"
 
-var allowed = map[string]bool{
-	"cmd/mission -> os/exec": true,
-}
+var allowed = map[string]bool{}
 
 type layer struct {
 	name    string

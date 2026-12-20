@@ -5,12 +5,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
 )
 
-func judgeEventsOf(t *testing.T, s *App, handle, attempt string) []mission.Event {
+func judgeEventsOf(t *testing.T, s *missions.App, handle, attempt string) []mission.Event {
 	t.Helper()
-	r, e := s.load(handle)
+	r, e := s.Load(handle)
 	must(t, e)
 	a, e := mission.FindAttempt(&r.State, attempt)
 	must(t, e)
@@ -23,7 +24,7 @@ func judgeEventsOf(t *testing.T, s *App, handle, attempt string) []mission.Event
 	return out
 }
 
-func judgeProgress(t *testing.T, s *App, argv ...string) (any, error) {
+func judgeProgress(t *testing.T, s *missions.App, argv ...string) (any, error) {
 	t.Helper()
 	a, e := parseArgs(argv)
 	must(t, e)
@@ -60,7 +61,7 @@ func TestJudgeSessionRecorded(t *testing.T) {
 		t.Fatalf("judge event summary = %q, want it to name the verdict row and keep the verdict out", ev.Summary)
 	}
 
-	r, e := s.load(h)
+	r, e := s.Load(h)
 	must(t, e)
 	a, e := mission.FindAttempt(&r.State, c.Attempt.ID)
 	must(t, e)
@@ -104,7 +105,7 @@ func TestJudgeSessionRecorded(t *testing.T) {
 	if events = judgeEventsOf(t, s, h, c.Attempt.ID); len(events) != 1 {
 		t.Fatalf("%d judge events after a refused call, want exactly 1", len(events))
 	}
-	r, e = s.load(h)
+	r, e = s.Load(h)
 	must(t, e)
 	a, e = mission.FindAttempt(&r.State, c.Attempt.ID)
 	must(t, e)

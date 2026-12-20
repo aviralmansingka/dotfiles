@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"mission.local/prototype/internal/adapters/httpbus"
+	"mission.local/prototype/internal/adapters/sqlitebus"
 )
 
 func isolateHome(dir string) {
@@ -24,6 +25,24 @@ func isolateHome(dir string) {
 	}
 	os.Setenv("HOME", filepath.Join(dir, "home"))
 	os.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+}
+
+func fileBus(t *testing.T) (string, *sqlitebus.Store) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "bus.db")
+	s, err := openSQLite(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return path, s
+}
+
+func remoteBus(t *testing.T, b httpbus.Backend, tokens map[string]string) string {
+	t.Helper()
+	srv := httptest.NewServer(&httpbus.Handler{Backend: b, Tokens: tokens})
+	t.Cleanup(srv.Close)
+	return srv.URL
 }
 
 func writeRemoteEnv(t *testing.T, body string) string {
@@ -114,16 +133,5 @@ func TestAPlaceholderTokenIsSentForTheProxyToReplace(t *testing.T) {
 	}
 	if seen != "Bearer proxy-injected" {
 		t.Fatalf("the proxy saw Authorization %q", seen)
-	}
-}
-
-func TestSeatsKeepARemoteBusURLAsIs(t *testing.T) {
-	for _, loc := range []string{"https://bus.example", "postgres://u@db.example/mission"} {
-		t.Setenv("MISSION_BUS", loc)
-		s, _ := fixture(t)
-		env := s.stateEnv()
-		if !strings.Contains(strings.Join(env, "\n"), "MISSION_BUS="+loc) {
-			t.Errorf("stateEnv() = %v, want MISSION_BUS=%s", env, loc)
-		}
 	}
 }

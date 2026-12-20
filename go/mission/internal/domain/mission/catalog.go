@@ -28,6 +28,9 @@ type Catalog interface {
 	Owner(checkout, branch string) (string, error)
 	SessionHeader(file string) (SessionHeader, error)
 	Machine() string
+	CommitsSince(cwd, since string) (string, error)
+	Uncommitted(cwd string) (string, error)
+	UserName() (string, error)
 }
 
 type Workspace interface {

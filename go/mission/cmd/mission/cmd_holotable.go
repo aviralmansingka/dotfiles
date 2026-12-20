@@ -16,6 +16,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"mission.local/prototype/internal/adapters/unfurl"
+	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ui/holotable"
 )
@@ -131,7 +132,7 @@ func cmdHolotable(a Args, parseErr error) int {
 	if len(a.Pos) > 1 || len(a.Command) > 0 {
 		return emit(nil, mission.Problem("usage", "holotable takes no arguments; see mission holotable --help"))
 	}
-	actor, err := busActor(busProfile(a))
+	actor, err := missions.Actor(busProfile(a))
 	if err != nil {
 		return emit(nil, err)
 	}
@@ -160,17 +161,17 @@ func cmdHolotable(a Args, parseErr error) int {
 	defer release()
 	s, err := openBus(ctx)
 	if err != nil {
-		return emit(nil, busCLIError(err))
+		return emit(nil, missions.BusError(err))
 	}
 	defer s.Close()
 	var opts []holotable.Option
 	if a.Has("demo") {
 		if err := holotable.SeedDemo(ctx, s); err != nil {
-			return emit(nil, busCLIError(err))
+			return emit(nil, missions.BusError(err))
 		}
 		tasks, err := holotable.SeedDemoTasks(ctx, s)
 		if err != nil {
-			return emit(nil, busCLIError(err))
+			return emit(nil, missions.BusError(err))
 		}
 		every, err := demoTaskEvery()
 		if err != nil {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -113,9 +114,9 @@ func TestNoDocMentionsRemovedCommands(t *testing.T) {
 func TestLifecycleDocsMatchCLI(t *testing.T) {
 	const profiles = "pi/.pi/agent/extensions/interactive-subagents/agents/"
 	s, h := fixture(t)
-	r, e := s.load(h)
+	r, e := s.Load(h)
 	must(t, e)
-	docs := map[string]string{"generated captain briefing": captainOrders(r)}
+	docs := map[string]string{"generated captain briefing": missions.CaptainOrders(r)}
 	for _, file := range []string{skillPath, profiles + "mission-captain.md", profiles + "mission-commander.md", "go/mission/README.md"} {
 		docs[file] = readRepoFile(t, file)
 	}

@@ -8,11 +8,6 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-type Heartbeats interface {
-	Beat(run string, at time.Time) error
-	LastBeat(run string) (time.Time, bool, error)
-}
-
 type busBeats struct {
 	once  sync.Once
 	store missionBus

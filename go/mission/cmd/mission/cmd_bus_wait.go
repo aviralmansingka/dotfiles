@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/clock"
@@ -23,11 +23,11 @@ const defaultWaitTimeout = 30 * time.Minute
 func filterArgs(a Args) string {
 	var out string
 	if target := a.At(1); target != "" {
-		out += " " + shellQuote(target)
+		out += " " + missions.ShellQuote(target)
 	}
 	for _, flag := range []string{"re", "by", "label", "text"} {
 		for _, v := range a.Flags[flag] {
-			out += " --" + flag + " " + shellQuote(v)
+			out += " --" + flag + " " + missions.ShellQuote(v)
 		}
 	}
 	return out
@@ -68,7 +68,7 @@ func runTail(ctx context.Context, s bus.Store, a Args, w io.Writer) error {
 			_, err = fmt.Fprintf(w, "%s\n", b)
 			return err
 		}
-		_, err := io.WriteString(w, messageLine(m))
+		_, err := io.WriteString(w, bus.MessageLine(m))
 		return err
 	}
 	cursor := f.After
@@ -129,32 +129,6 @@ func tailEnd(ctx context.Context, err error) error {
 	return err
 }
 
-func messageLine(m bus.Message) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "#%d %s", m.ID, m.Channel)
-	if m.Re != 0 {
-		fmt.Fprintf(&b, " re #%d", m.Re)
-	}
-	fmt.Fprintf(&b, " %s %s", m.CreatedAt.Local().Format("15:04:05"), m.Author)
-	if len(m.Labels) > 0 {
-		keys := make([]string, 0, len(m.Labels))
-		for k := range m.Labels {
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
-		for i, k := range keys {
-			if m.Labels[k] != "" {
-				keys[i] = k + "=" + m.Labels[k]
-			}
-		}
-		fmt.Fprintf(&b, " [%s]", strings.Join(keys, " "))
-	}
-	b.WriteString(": ")
-	b.WriteString(strings.ReplaceAll(strings.TrimRight(m.Text, "\n"), "\n", "\n    "))
-	b.WriteString("\n")
-	return b.String()
-}
-
 func runWait(ctx context.Context, s bus.Store, a Args, base string, out busResponse) error {
 	f, err := cliReadFilter(a)
 	if err != nil {
@@ -175,7 +149,7 @@ func runWait(ctx context.Context, s bus.Store, a Args, base string, out busRespo
 	next := func(after int64) string {
 		n := base + " wait" + filterArgs(a) + " --after " + strconv.FormatInt(after, 10)
 		if _, has := a.Flags["timeout"]; has {
-			n += " --timeout " + shellQuote(a.Get("timeout"))
+			n += " --timeout " + missions.ShellQuote(a.Get("timeout"))
 		}
 		return n
 	}
@@ -297,7 +271,7 @@ func runInbox(ctx context.Context, s bus.Store, a Args, actor, base string, out 
 		}
 		for _, flag := range []string{"reason", "wait", "limit"} {
 			if _, has := a.Flags[flag]; has {
-				n += " --" + flag + " " + shellQuote(a.Get(flag))
+				n += " --" + flag + " " + missions.ShellQuote(a.Get(flag))
 			}
 		}
 		if after > 0 {

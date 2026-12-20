@@ -1,0 +1,72 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"os"
+
+	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ui/holotable"
+)
+
+func vaultPath(a Args) string {
+	return cmp.Or(a.Get("vault"), cmp.Or(os.Getenv("MISSION_VAULT"), "~/vault"))
+}
+
+type decisionBus struct {
+	bus.Store
+	Args Args
+}
+
+func (b decisionBus) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, error) {
+	result, handled, err := missions.DecisionReply(ctx, b.Store, in, func() (*missions.App, error) {
+		return loadApp(vaultPath(b.Args), "mission "+b.Args.At(0))
+	})
+	if handled || err != nil {
+		return result, err
+	}
+	return b.Store.Post(ctx, in)
+}
+
+// Attachment passes the holotable's gf and ya through to the store.
+func (b decisionBus) Attachment(ctx context.Context, ref string) (bus.Attachment, string, error) {
+	if s, ok := b.Store.(holotable.AttachmentStore); ok {
+		return s.Attachment(ctx, ref)
+	}
+	return bus.Attachment{}, "", fmt.Errorf("%w: this store keeps no attachment bytes", bus.ErrNotFound)
+}
+
+func (b decisionBus) HideUnfurls(ctx context.Context, actor string, id int64) error {
+	if h, ok := b.Store.(bus.UnfurlHider); ok {
+		return h.HideUnfurls(ctx, actor, id)
+	}
+	return fmt.Errorf("%w: this store keeps no link previews", bus.ErrNotFound)
+}
+
+func (b decisionBus) HiddenUnfurls(ctx context.Context, ids []int64) (map[int64]bool, error) {
+	if h, ok := b.Store.(bus.UnfurlHider); ok {
+		return h.HiddenUnfurls(ctx, ids)
+	}
+	return map[int64]bool{}, nil
+}
+
+func (b decisionBus) SaveBlob(ctx context.Context, data []byte) (string, error) {
+	if bl, ok := b.Store.(bus.Blobs); ok {
+		return bl.SaveBlob(ctx, data)
+	}
+	return "", fmt.Errorf("%w: this store keeps no blobs", bus.ErrNotFound)
+}
+
+func (b decisionBus) ServerSendsDue() bool {
+	d, ok := b.Store.(bus.DueSender)
+	return ok && d.ServerSendsDue()
+}
+
+func (b decisionBus) BlobPath(sha string) string {
+	if bl, ok := b.Store.(bus.Blobs); ok {
+		return bl.BlobPath(sha)
+	}
+	return ""
+}
