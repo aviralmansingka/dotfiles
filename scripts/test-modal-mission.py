@@ -107,6 +107,94 @@ class SandboxScript(unittest.TestCase):
         self.assertEqual(sandbox_run.split_output("just text"), ("just text", b""))
 
 
+FAKE_PI = """#!/bin/sh
+settings="$HOME/.pi/agent/settings.json"
+ext="$HOME/.pi/agent/extensions/opengateway.ts"
+[ -r "$settings" ] || { echo "no $settings" >&2; exit 11; }
+[ -r "$ext" ] || { echo "no $ext" >&2; exit 12; }
+[ -n "${OPENGATEWAY_API_KEY:-}" ] || { echo "no OPENGATEWAY_API_KEY" >&2; exit 13; }
+env | grep -q '^MODAL_' && { echo "a Modal credential reached the harness" >&2; exit 14; }
+printf 'provider=%s model=%s key=%s\\n' \
+  "$(jq -r .defaultProvider "$settings")" "$(jq -r .defaultModel "$settings")" "$OPENGATEWAY_API_KEY"
+grep -o 'https://[a-z.]*opengateway[a-z.]*/v1' "$ext"
+grep -o 'apiKey: OPENGATEWAY_API_KEY_SPEC' "$ext"
+"""
+
+
+class FakeModalImage:
+    def __init__(self, ops=()):
+        self.ops = list(ops)
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: FakeModalImage(self.ops + [(name, args, kwargs)])
+
+
+class HarnessAuth(unittest.TestCase):
+    def harness_files(self):
+        fake = type(sys)("modal")
+        fake.Image = type("Image", (), {"debian_slim": staticmethod(lambda **kw: FakeModalImage())})
+        saved = sys.modules.get("modal")
+        sys.modules["modal"] = fake
+        sys.modules.pop("images", None)
+        try:
+            import images
+        finally:
+            sys.modules.pop("images", None)
+            if saved is None:
+                sys.modules.pop("modal", None)
+            else:
+                sys.modules["modal"] = saved
+        return {remote: Path(local) for op, (local, remote), _ in
+                ((op, args, kw) for op, args, kw in images.harness.ops if op == "add_local_file")}
+
+    def test_modal_build_stages_the_extension_the_harness_image_copies(self):
+        files = self.harness_files()
+        ext = files["/root/.pi/agent/extensions/opengateway.ts"]
+        self.assertEqual(ext.relative_to(APP_DIR).as_posix(), "bin/pi/opengateway.ts")
+        justfile = (ROOT / "justfile").read_text()
+        self.assertIn("install -D -m 0644 pi/.pi/agent/extensions/opengateway.ts {{modal_dir}}/bin/pi/opengateway.ts", justfile)
+        settings = json.loads(files["/root/.pi/agent/settings.json"].read_text())
+        source = (ROOT / "pi/.pi/agent/extensions/opengateway.ts").read_text()
+        self.assertEqual(settings["defaultProvider"], "opengateway")
+        self.assertIn('registerProvider("opengateway"', source)
+        self.assertIn(f'id: "{settings["defaultModel"]}"', source)
+
+    def test_pi_in_a_sandbox_authenticates_to_opengateway_with_the_models_secret(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        home, bin_dir = tmp / "root", tmp / "bin"
+        bin_dir.mkdir()
+        files = self.harness_files()
+        sources = {"/root/.pi/agent/extensions/opengateway.ts": ROOT / "pi/.pi/agent/extensions/opengateway.ts"}
+        for remote, local in files.items():
+            if remote.startswith("/root/"):
+                dest = home / remote.removeprefix("/root/")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(sources.get(remote, local), dest)
+        (bin_dir / "pi").write_text(FAKE_PI)
+        (bin_dir / "pi").chmod(0o755)
+        cloud = subprocess.run([sys.executable, "-c",
+                                "import json, os, sys; sys.path.insert(0, sys.argv[1]); import cloud; "
+                                "out, _ = cloud.plan(cloud.env_values(os.environ), os.environ); print(json.dumps(out['mission-models']))",
+                                str(APP_DIR)], capture_output=True, text=True,
+                               env={"PATH": os.environ["PATH"], "MISSION_BUS": "postgres://u:p@db/m", "MISSION_BUS_TOKENS": '{"ana":"t"}',
+                                    "OPENGATEWAY_API_KEY": "ogw-in-sandbox", "MODAL_TOKEN_ID": "ak-1", "MODAL_TOKEN_SECRET": "as-2"})
+        self.assertEqual(cloud.returncode, 0, cloud.stderr)
+        models = json.loads(cloud.stdout)
+        env = {"HOME": str(home), "PATH": f"{bin_dir}:{os.environ['PATH']}", **models,
+               **sandbox_run.sandbox_env({"MISSION_DISPATCH_ACTOR": "ana/scout", "MISSION_PUBLIC_BUS": "https://bus.example",
+                                          "MISSION_BUS_TOKENS": '{"ana":"t"}'})}
+        script = sandbox_run.script(["pi", "-p", "--session", "s", "hi"], str(tmp / "work"), False)
+        p = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env)
+        reply, _ = sandbox_run.split_output(p.stdout)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(reply.splitlines(), [
+            "provider=opengateway model=deepseek/deepseek-v4.1-flash-ultrafast key=ogw-in-sandbox",
+            "https://apis.opengateway.ai/v1",
+            "apiKey: OPENGATEWAY_API_KEY_SPEC",
+        ])
+
+
 class SandboxConfig(unittest.TestCase):
     def test_tokens_pick_the_narrowest_principal_and_never_admin(self):
         tokens = {"*": "admin", "ana": "user", "ana/captain": "captain"}
@@ -299,6 +387,38 @@ class CloudSecrets(unittest.TestCase):
         self.assertIn("***", out)
         self.assertEqual(len(self.calls()), 1)
         self.assert_no_leak(out, self.remote_token())
+
+    def test_env_mode_reads_bao_exec_values_and_keeps_control_variables_out_of_models(self):
+        (self.config / "slack.yaml").write_text("channels:\n  general: C0123\n")
+        tokens = json.dumps({"ana": "ana-token-value", "ana/cloud": "cloud-token-value"})
+        env = {**SECRET_VALUES, "MISSION_BUS_TOKENS": tokens, "OPENGATEWAY_API_KEY": "ogw-test-value",
+               "MODAL_TOKEN_ID": "ak-modal-id", "MODAL_TOKEN_SECRET": "as-modal-secret", "BAO_ADDR": "https://bao.example",
+               "VAULT_API_KEY": "vault-value", "MISSION_VAULT": "/vault", "MISSION_ACTOR": "x", "SSH_AUTH_SOCK": "/tmp/agent"}
+        code, out = self.run_secrets("--env", **env)
+        self.assertEqual(code, 0, out)
+        keys = {c["argv"][3]: c["keys"] for c in self.calls()}
+        self.assertEqual(keys["mission-models"], {"ANTHROPIC_API_KEY": "sk-ant-test-value", "OPENAI_API_KEY": "sk-openai-test-value",
+                                                  "OPENGATEWAY_API_KEY": "ogw-test-value"})
+        self.assertEqual(keys["mission-bus-tokens"], {"MISSION_BUS_TOKENS": tokens})
+        self.assertEqual(keys["mission-db"], {"MISSION_BUS": SECRET_VALUES["MISSION_BUS"]})
+        self.assertFalse((self.config / "remote.env").exists())
+        self.assertNotIn("remote.env", out)
+        self.assert_no_leak(out, "ana-token-value", "cloud-token-value", "ogw-test-value", "as-modal-secret")
+        self.assert_no_leak(json.dumps([c["argv"] for c in self.calls()]), "ana-token-value", "ogw-test-value", "as-modal-secret")
+
+    def test_env_mode_needs_the_tokens_init_wrote(self):
+        code, out = self.run_secrets("--env", MISSION_BUS=SECRET_VALUES["MISSION_BUS"])
+        self.assertEqual(code, 1)
+        self.assertIn("mission-cloud-init", out)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_file_never_puts_control_variables_in_models(self):
+        self.env_file({"MISSION_BUS": SECRET_VALUES["MISSION_BUS"], "MODAL_TOKEN_SECRET": "as-modal-secret",
+                       "BAO_TOKEN": "bao-token", "OPENGATEWAY_API_KEY": "ogw-test-value"})
+        code, out = self.run_secrets()
+        self.assertEqual(code, 0, out)
+        keys = {c["argv"][3]: c["keys"] for c in self.calls()}
+        self.assertEqual(keys["mission-models"], {"OPENGATEWAY_API_KEY": "ogw-test-value"})
 
     def test_api_url_honours_an_override(self):
         p = subprocess.run([sys.executable, str(APP_DIR / "cloud.py"), "api-url"], capture_output=True, text=True,

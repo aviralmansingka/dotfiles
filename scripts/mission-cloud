@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+repo="$(cd "$(dirname "$self")/.." && pwd)"
+cloud_path=shared/mission-cloud
+client_path=shared/mission
+lab_host="${MISSION_LAB_HOST:-homelab}"
+modal_dir="$repo/infra/modal/mission"
+
+required=(MISSION_BUS MISSION_R2_ACCOUNT_ID MISSION_R2_BUCKET MISSION_R2_ACCESS_KEY_ID MISSION_R2_SECRET_ACCESS_KEY MODAL_TOKEN_ID MODAL_TOKEN_SECRET)
+optional=(MISSION_SLACK_SIGNING_SECRET MISSION_SLACK_BOT_TOKEN ANTHROPIC_API_KEY)
+
+die() {
+  echo "mission-cloud: $*" >&2
+  exit 1
+}
+
+usage() {
+  echo "usage: mission-cloud {init [--rotate-tokens]|token|deploy|remote}" >&2
+  exit 64
+}
+
+put_env() {
+  if command -v openbao-hosts >/dev/null 2>&1 && [ -z "${MISSION_LAB_HOST:-}" ]; then
+    openbao-hosts put-env "$1"
+  else
+    # shellcheck disable=SC2029
+    ssh "$lab_host" openbao-hosts put-env "$1"
+  fi
+}
+
+clean_env() {
+  local stage="$1" name
+  shift
+  local unset_args=()
+  for name in "${required[@]}" "${optional[@]}" MISSION_BUS_TOKENS MISSION_BUS_URL MISSION_BUS_TOKEN OPENGATEWAY_API_KEY; do
+    unset_args+=(-u "$name")
+  done
+  env "${unset_args[@]}" MISSION_CLOUD_STAGE="$stage" "$@"
+}
+
+with_entry() {
+  local path="$1" stage="$2"
+  shift 2
+  clean_env "$stage" bao-exec "$path" -- "$@"
+}
+
+new_token() {
+  od -An -tx1 -N32 /dev/urandom | tr -d ' \n'
+}
+
+tokens_json() {
+  MISSION_CLOUD_USER="$1" MISSION_CLOUD_TOKEN_A="$(new_token)" MISSION_CLOUD_TOKEN_B="$(new_token)" \
+    MISSION_CLOUD_ROTATE="$2" python3 -c '
+import json, os
+user, rotate = os.environ["MISSION_CLOUD_USER"], os.environ["MISSION_CLOUD_ROTATE"] == "1"
+tokens = {} if rotate else json.loads(os.environ.get("MISSION_BUS_TOKENS") or "{}")
+tokens.setdefault(user, os.environ["MISSION_CLOUD_TOKEN_A"])
+tokens.setdefault(user + "/cloud", os.environ["MISSION_CLOUD_TOKEN_B"])
+print(json.dumps(tokens, sort_keys=True, separators=(",", ":")))'
+}
+
+token_for() {
+  MISSION_CLOUD_PRINCIPAL="$1" python3 -c '
+import json, os, sys
+token = json.loads(os.environ.get("MISSION_BUS_TOKENS") or "{}").get(os.environ["MISSION_CLOUD_PRINCIPAL"], "")
+if not token:
+    sys.exit("mission-cloud: MISSION_BUS_TOKENS has no token for " + os.environ["MISSION_CLOUD_PRINCIPAL"] + "; run just mission-cloud-init")
+print(token)'
+}
+
+bus_user() {
+  python3 -c '
+import json, os, sys
+users = [p for p in json.loads(os.environ.get("MISSION_BUS_TOKENS") or "{}") if "/" not in p and p != "*"]
+if len(users) != 1:
+    sys.exit("mission-cloud: MISSION_BUS_TOKENS needs exactly one user token; run just mission-cloud-init")
+print(users[0])'
+}
+
+ask() {
+  local name="$1" kind="$2" value=""
+  if [ -n "${!name:-}" ]; then
+    printf '%s (%s, Enter keeps the current value): ' "$name" "$kind" >&2
+  else
+    printf '%s (%s): ' "$name" "$kind" >&2
+  fi
+  IFS= read -rs value || true
+  printf '\n' >&2
+  value="${value#"${value%%[![:space:]]*}"}"
+  value="${value%"${value##*[![:space:]]}"}"
+  [ -n "$value" ] || value="${!name:-}"
+  if [ -z "$value" ] && [ "$kind" = required ]; then
+    die "$name is required; nothing was written"
+  fi
+  printf -v "$name" '%s' "$value"
+}
+
+cmd_init() {
+  local rotate=0
+  case "${1:-}" in
+    "") ;;
+    --rotate-tokens) rotate=1 ;;
+    *) usage ;;
+  esac
+  if [ -z "${MISSION_CLOUD_STAGE:-}" ]; then
+    local code=0
+    with_entry "$cloud_path" init "$self" init "$@" || code=$?
+    [ "$code" = 73 ] || exit "$code"
+    echo "mission-cloud: no $cloud_path yet; starting fresh" >&2
+    clean_env init "$self" init "$@"
+    return
+  fi
+  local user="${MISSION_BUS_USER:-${USER:-}}"
+  [[ "$user" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "set MISSION_BUS_USER (or USER) to your bus user name"
+  local name
+  for name in "${required[@]}"; do ask "$name" required; done
+  for name in "${optional[@]}"; do ask "$name" "optional, Enter skips"; done
+  case "$MISSION_BUS" in
+    postgres://* | postgresql://*) ;;
+    *) die "MISSION_BUS must be the postgres:// URL of the database; nothing was written" ;;
+  esac
+  if { [ -n "$MISSION_SLACK_SIGNING_SECRET" ] && [ -z "$MISSION_SLACK_BOT_TOKEN" ]; } ||
+    { [ -z "$MISSION_SLACK_SIGNING_SECRET" ] && [ -n "$MISSION_SLACK_BOT_TOKEN" ]; }; then
+    die "Slack needs both MISSION_SLACK_SIGNING_SECRET and MISSION_SLACK_BOT_TOKEN, or neither; nothing was written"
+  fi
+  # shellcheck disable=SC2034
+  MISSION_BUS_TOKENS="$(tokens_json "$user" "$rotate")"
+  {
+    for name in "${required[@]}" "${optional[@]}" MISSION_BUS_TOKENS; do
+      [ -z "${!name}" ] || printf '%s=%s\n' "$name" "${!name}"
+    done
+  } | put_env "$cloud_path"
+  echo "mission-cloud: $cloud_path holds the deploy keys and bus tokens for $user and $user/cloud"
+  echo "next: just mission-cloud-deploy"
+}
+
+cmd_token() {
+  [ "$#" -eq 0 ] || usage
+  if [ -z "${MISSION_CLOUD_STAGE:-}" ]; then
+    with_entry "$cloud_path" token "$self" token
+    return
+  fi
+  token_for "$(bus_user)/cloud"
+}
+
+cmd_deploy() {
+  [ "$#" -eq 0 ] || usage
+  if [ -z "${MISSION_CLOUD_STAGE:-}" ]; then
+    with_entry "$cloud_path" deploy bao-exec shared/opengateway -- "$self" deploy
+    return
+  fi
+  local user token url
+  user="$(bus_user)"
+  token="$(token_for "$user")"
+  python3 "$modal_dir/cloud.py" secrets --env
+  (cd "$repo" && just modal-build)
+  (cd "$modal_dir" && modal deploy app.py)
+  url="$(python3 "$modal_dir/cloud.py" api-url)"
+  [[ "$url" == https://* ]] || die "the deployed api URL is not https: $url"
+  USER="$user" MISSION_ACTOR="" MISSION_BUS="$url" MISSION_BUS_TOKEN="$token" "${MISSION_BIN:-mission}" doctor
+  printf 'MISSION_BUS_URL=%s\nMISSION_BUS_TOKEN=%s\n' "$url" "$token" | put_env "$client_path"
+  echo "mission-cloud: deployed $url"
+  echo "next, on each host: just mission-remote"
+}
+
+cmd_remote() {
+  [ "$#" -eq 0 ] || usage
+  if [ -z "${MISSION_CLOUD_STAGE:-}" ]; then
+    with_entry "$client_path" remote "$self" remote
+    return
+  fi
+  [[ "${MISSION_BUS_URL:-}" == https://* ]] || die "$client_path has no https MISSION_BUS_URL; run just mission-cloud-deploy"
+  [ -n "${MISSION_BUS_TOKEN:-}" ] || die "$client_path has no MISSION_BUS_TOKEN; run just mission-cloud-deploy"
+  local dir="${XDG_CONFIG_HOME:-$HOME/.config}/mission" tmp
+  mkdir -p "$dir"
+  chmod 700 "$dir"
+  tmp="$(umask 077 && mktemp "$dir/.remote.env.XXXXXX")"
+  printf 'MISSION_BUS=%s\nMISSION_BUS_TOKEN=%s\n' "$MISSION_BUS_URL" "$MISSION_BUS_TOKEN" >"$tmp"
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$dir/remote.env"
+  echo "mission-cloud: wrote $dir/remote.env (mode 600): MISSION_BUS=$MISSION_BUS_URL"
+  echo "check: mission doctor; delete that file to go back to the local bus"
+}
+
+[ "$#" -gt 0 ] || usage
+command="$1"
+shift
+case "$command" in
+  init) cmd_init "$@" ;;
+  token) cmd_token "$@" ;;
+  deploy) cmd_deploy "$@" ;;
+  remote) cmd_remote "$@" ;;
+  *) usage ;;
+esac
