@@ -9,6 +9,7 @@ import (
 	"time"
 
 	dispatchapp "mission.local/prototype/internal/app/dispatch"
+	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -54,7 +55,7 @@ func cmdDispatch(a Args, parseErr error) int {
 	defer stop()
 	store, err := openDirectBus(ctx, "dispatch")
 	if err != nil {
-		return emit(nil, busCLIError(err))
+		return emit(nil, missions.BusError(err))
 	}
 	defer store.Close()
 	d := dispatchapp.New(store, cfg, dispatchHarnessNamed, os.Stderr)
@@ -64,23 +65,23 @@ func cmdDispatch(a Args, parseErr error) int {
 	return emit(map[string]any{"jobs": jsonList(jobs)}, errors.Join(err, jerr))
 }
 
-type dispatchHarness struct{ h harness }
+type dispatchHarness struct{ h missions.Harness }
 
 func dispatchHarnessNamed(name string) (dispatchapp.Harness, error) {
-	h, err := harnessNamed(name)
+	h, err := missions.HarnessNamed(name)
 	return dispatchHarness{h}, err
 }
 
 func (d dispatchHarness) Fresh(cwd, briefText, briefFile, model string) ([]string, string) {
-	session := d.h.presetSession(cwd)
-	return d.h.withModel(expand(d.h.Headless, map[string]string{"session": session, "brief_text": briefText, "brief_file": briefFile}), model), session
+	session := d.h.NewSession(cwd)
+	return d.h.WithModel(missions.Expand(d.h.Headless, map[string]string{"session": session, "brief_text": briefText, "brief_file": briefFile}), model), session
 }
 
 func (d dispatchHarness) Resume(session, message, model string) []string {
-	return d.h.withModel(expand(d.h.ResumeHeadless, map[string]string{"session": session, "message": message}), model)
+	return d.h.WithModel(missions.Expand(d.h.ResumeHeadless, map[string]string{"session": session, "message": message}), model)
 }
 
 func (d dispatchHarness) Discover(cwd string, since time.Time) string {
-	id, _ := d.h.discoverSession(cwd, since)
+	id, _ := d.h.DiscoverSession(cwd, since)
 	return id
 }

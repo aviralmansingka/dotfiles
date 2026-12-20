@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -17,7 +18,7 @@ const successBrief = "# Result\n\n## Outcome\nPassed\n\n## Summary\nSummarize th
 const failureBrief = successBrief + "\n## Cause\nThe fixture failed.\n\n## What was tried\nRan the fixture.\n\n## Next time\nCheck the input.\n"
 const stepActor = "trooper-" + crewSlug + "-1"
 
-func stepFixture(t *testing.T, steps int, gated bool, checks ...string) (*crew, *App, string) {
+func stepFixture(t *testing.T, steps int, gated bool, checks ...string) (*crew, *missions.App, string) {
 	t.Helper()
 	c := stubCrew(t)
 	c.inRex(t)
@@ -32,21 +33,21 @@ func stepFixture(t *testing.T, steps int, gated bool, checks ...string) (*crew, 
 	m.Labels["sorties"], m.Labels["attempts"] = "1", "2"
 	m.Steps[0].Labels["harness"], m.Steps[0].Labels["model"] = "pi", "step-model"
 	m.Steps[0].Checks = append(m.Steps[0].Checks, checks...)
-	_, e := s.editMission(h, m, r.State.Revision, false)
+	_, e := s.EditMission(h, m, r.State.Revision, false)
 	must(t, e)
 	general(t, s, "start", h)
 	c.waitCalls(t, "pi", 1)
 	return c, s, h
 }
 
-func stepCLI(t *testing.T, s *App, actor string, argv ...string) any {
+func stepCLI(t *testing.T, s *missions.App, actor string, argv ...string) any {
 	t.Helper()
 	v, e := generalCLI(t, s, append(argv, "--as", actor)...)
 	must(t, e)
 	return v
 }
 
-func stepClaim(t *testing.T, s *App, h, step string) mission.Attempt {
+func stepClaim(t *testing.T, s *missions.App, h, step string) mission.Attempt {
 	t.Helper()
 	stepCLI(t, s, stepActor, "claim", h, step, "--agent", stepActor)
 	return latestRun(t, s, h)
@@ -59,7 +60,7 @@ func testBrief(t *testing.T, text string) string {
 	return path
 }
 
-func stepFile(t *testing.T, s *App, h, rel string) string {
+func stepFile(t *testing.T, s *missions.App, h, rel string) string {
 	t.Helper()
 	d, e := s.Repo.Dir(h)
 	must(t, e)
@@ -184,7 +185,7 @@ func TestMergeWaitsForCheckpoint(t *testing.T) {
 	for _, verb := range []string{"accept", "retry", "define-then-retry", "drop-checkpoint-then-retry"} {
 		t.Run(verb, func(t *testing.T) {
 			marker := filepath.Join(t.TempDir(), "check-runs")
-			c, s, h := stepFixture(t, 2, true, "cmd:echo once >> "+shellQuote(marker))
+			c, s, h := stepFixture(t, 2, true, "cmd:echo once >> "+missions.ShellQuote(marker))
 			a := stepClaim(t, s, h, "S01")
 			b := load(t, s, h).State.Runtime.Branch
 			base := gitFixture(t, a.Cwd, "rev-parse", b)
@@ -294,7 +295,7 @@ func TestStepRetryResets(t *testing.T) {
 	base := stepCommit(t, cwd, "base.txt", "mission tree\n")
 	brief := testBrief(t, failureBrief)
 	t.Setenv("REX_BLOCK", c.block("captain "+crewSlug))
-	t.Setenv("FAKE_TROOPER", `printf 'not merged\n' > work.txt; git add work.txt && git commit -m bad && mission fail S01 --brief `+shellQuote(brief))
+	t.Setenv("FAKE_TROOPER", `printf 'not merged\n' > work.txt; git add work.txt && git commit -m bad && mission fail S01 --brief `+missions.ShellQuote(brief))
 	stepCLI(t, s, crewCaptain, "run", h, "S01")
 	c.waitCalls(t, "pi", 2)
 	waitFor(t, "first stub to end its attempt", func() bool { return !mission.Active(latestRun(t, s, h)) })
@@ -309,7 +310,7 @@ func TestStepRetryResets(t *testing.T) {
 	}
 	missionPath := stepFile(t, s, h, "mission.md")
 	missionText := fileText(t, missionPath)
-	t.Setenv("FAKE_TROOPER", `git rev-parse HEAD > "${MISSION_BRIEF}.head"; git rev-parse HEAD^{tree} > "${MISSION_BRIEF}.tree"; mission fail S01 --brief `+shellQuote(brief))
+	t.Setenv("FAKE_TROOPER", `git rev-parse HEAD > "${MISSION_BRIEF}.head"; git rev-parse HEAD^{tree} > "${MISSION_BRIEF}.tree"; mission fail S01 --brief `+missions.ShellQuote(brief))
 	c.inRex(t)
 	stepCLI(t, s, "general", "retry", h, "S01", "--note", "Check retry input")
 	calls := c.waitCalls(t, "pi", 3)
@@ -355,7 +356,7 @@ func TestRetryRefusesLiveClaim(t *testing.T) {
 	if !strings.Contains(e.Error(), a.Agent) || !strings.Contains(e.Error(), a.ID) || gitFixture(t, a.Cwd, "rev-parse", "HEAD") != tip || len(c.floats()) != 0 || load(t, s, h).State.Steps["S01"].Attempts != 1 {
 		t.Fatalf("retry must name the holder and leave its work alone: %v", e)
 	}
-	must(t, s.Beats.Beat(a.ID, time.Now().Add(-2*liveWindow)))
+	must(t, s.Beats.Beat(a.ID, time.Now().Add(-2*missions.LiveWindow)))
 	stepCLI(t, s, "commander", "retry", h, "S01", "--note", "The heartbeat is stale")
 	c.waitCalls(t, "pi", 2)
 	r := load(t, s, h)

@@ -12,6 +12,7 @@ import (
 	"mission.local/prototype/internal/adapters/githubsync"
 	"mission.local/prototype/internal/adapters/linearsync"
 	"mission.local/prototype/internal/adapters/slack"
+	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -70,11 +71,11 @@ func runGitHub(ctx context.Context, once bool) error {
 	}
 	cfg, err := githubsync.LoadConfig(path)
 	if err != nil {
-		return busCLIError(err)
+		return missions.BusError(err)
 	}
 	store, err := openBus(ctx)
 	if err != nil {
-		return busCLIError(err)
+		return missions.BusError(err)
 	}
 	defer store.Close()
 	client := githubsync.NewClient(token)
@@ -100,11 +101,11 @@ func runLinear(ctx context.Context, once bool) error {
 	}
 	cfg, err := linearsync.LoadConfig(path)
 	if err != nil {
-		return busCLIError(err)
+		return missions.BusError(err)
 	}
 	store, err := openBus(ctx)
 	if err != nil {
-		return busCLIError(err)
+		return missions.BusError(err)
 	}
 	defer store.Close()
 	b := &linearsync.Bridge{Store: store, Links: store, API: linearsync.NewClient(key), Config: cfg,

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -96,7 +97,7 @@ func (p *ticketReplay) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(response))}, nil
 }
 
-func setTracker(t *testing.T, s *App, checkout string, flags ...string) error {
+func setTracker(t *testing.T, s *missions.App, checkout string, flags ...string) error {
 	t.Helper()
 	_, err := cli(t, s, append([]string{"repo", "add", "dotfiles", "--checkout", checkout}, flags...)...)
 	return err
@@ -178,7 +179,7 @@ func TestTrackerBackfill(t *testing.T) {
 	for range 2 {
 		s, err = openApp(t, s.Repo.VaultPath())
 		must(t, err)
-		r, err := s.update(h, func(r *mission.Record) error { r.State.Question += "?"; return nil })
+		r, err := s.Update(h, func(r *mission.Record) error { r.State.Question += "?"; return nil })
 		must(t, err)
 		if r.State.Ticket == nil || len(r.State.Outbox) != 0 || p.creates != 1 || len(p.comments) != 1 || !strings.Contains(p.comments[0], "Summarize the patch.") || !strings.Contains(p.body, "[x] **S01") || !strings.Contains(p.body, "[ ] **S02") {
 			t.Fatalf("ticket %+v, %d creates, comments %v, body %s", r.State.Ticket, p.creates, p.comments, p.body)

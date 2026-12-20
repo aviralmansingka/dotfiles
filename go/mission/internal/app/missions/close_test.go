@@ -1,0 +1,116 @@
+package missions
+
+import (
+	"strings"
+	"testing"
+
+	"mission.local/prototype/internal/domain/mission"
+)
+
+func completeFixture(t *testing.T) (*App, string) {
+	t.Helper()
+	s, h := fixture(t)
+	c := claimTest(t, s, h)
+	result(t, s, c, "First evidence")
+	r, e := s.Finish(h, c.Attempt.ID, false, "")
+	must(t, e)
+	r, e = s.checkpoint(h, "C01", "accept", "Reviewed the evidence", "aviral", r.State.Revision)
+	must(t, e)
+	next, e := s.Claim(h, "", RunSpec{Actor: "scout"})
+	must(t, e)
+	if next.Step.ID != "S02" {
+		t.Fatalf("want S02, got %s", next.Step.ID)
+	}
+	result(t, s, next, "Second evidence")
+	r, e = s.Finish(h, next.Attempt.ID, false, "")
+	must(t, e)
+	if r.State.Status != "succeeded" {
+		t.Fatalf("fixture did not finish: %s", r.State.Status)
+	}
+	return s, h
+}
+
+func TestCloseAfterAllStepsPass(t *testing.T) {
+	s, h := completeFixture(t)
+	v, e := s.Close(h, "worktree retired by /cleanup", false)
+	must(t, e)
+	if v.Handle != h || v.Status != ClosedStatus || v.Already {
+		t.Fatalf("wrong close view: %+v", v)
+	}
+	r, e := s.Load(h)
+	must(t, e)
+	if r.State.Status != ClosedStatus || r.State.ClosedAt == "" || r.State.CloseNote != "worktree retired by /cleanup" {
+		t.Fatalf("close was not recorded: %+v", r.State)
+	}
+	if v.ClosedAt != r.State.ClosedAt {
+		t.Fatal("close view disagrees with the committed record")
+	}
+	if len(r.State.Attempts) != 2 || r.Mission.Title == "" {
+		t.Fatal("close dropped mission history")
+	}
+}
+
+func TestCloseRefusesUnfinishedWork(t *testing.T) {
+	s, h := fixture(t)
+	_, e := s.Close(h, "", false)
+	wantCode(t, e, "unfinished")
+	for _, want := range []string{"S01", "S02", "mission cancel " + h + " --note"} {
+		if !strings.Contains(e.Error(), want) {
+			t.Fatalf("refusal should name %q: %s", want, e.Error())
+		}
+	}
+	r, e := s.Load(h)
+	must(t, e)
+	if r.State.Status == ClosedStatus {
+		t.Fatal("refused close still closed the record")
+	}
+
+	c := claimTest(t, s, h)
+	_, e = s.Close(h, "", false)
+	wantCode(t, e, "unfinished")
+	if !strings.Contains(e.Error(), c.Attempt.ID) {
+		t.Fatalf("refusal should name the active attempt: %s", e.Error())
+	}
+}
+
+func TestForceCloseRecordsNote(t *testing.T) {
+	s, h := fixture(t)
+	v, e := s.Close(h, "abandoned; worktree deleted", true)
+	must(t, e)
+	if v.Status != ClosedStatus || v.Already || v.CloseNote != "abandoned; worktree deleted" || v.ClosedAt == "" {
+		t.Fatalf("wrong close view: %+v", v)
+	}
+	r, e := s.Load(h)
+	must(t, e)
+	if r.State.Status != ClosedStatus || r.State.CloseNote != "abandoned; worktree deleted" || r.State.ClosedAt == "" {
+		t.Fatalf("forced close not recorded: %+v", r.State)
+	}
+}
+
+func TestClosedMissionRefusesWork(t *testing.T) {
+	s, h := fixture(t)
+	_, e := s.Close(h, "retired", true)
+	must(t, e)
+
+	_, e = s.Claim(h, "", RunSpec{Actor: "scout"})
+	wantCode(t, e, "closed")
+	if !strings.Contains(e.Error(), "start a new mission") {
+		t.Fatalf("refusal should point at a new mission: %s", e.Error())
+	}
+	_, e = s.Workspace(h, "", "main", t.TempDir())
+	wantCode(t, e, "closed")
+	_, e = s.Retry(h, "S01", "general", "try again")
+	wantCode(t, e, "closed")
+	_, e = s.repair(h)
+	wantCode(t, e, "closed")
+	_, e = s.Finish(h, "attempt-missing", false, "")
+	wantCode(t, e, "closed")
+	_, e = s.Attach(h, mission.PiAttachment{SessionID: "pi", SessionFile: "/tmp/pi.jsonl", Cwd: t.TempDir(), Workspace: "w1", Pane: "w1:p1"})
+	wantCode(t, e, "closed")
+
+	work, e := s.ready("dotfiles")
+	must(t, e)
+	if len(work) != 0 {
+		t.Fatalf("closed mission offered as ready work: %+v", work)
+	}
+}
