@@ -10,20 +10,84 @@ import (
 	"mission.local/prototype/internal/ports/tracker"
 )
 
-type Vault interface {
-	mission.Repository
-	tracker.Tracker
-	WriteDefinition(string, []byte) error
-	CreateQueued(mission.Mission, []mission.PendingSync) (mission.Record, error)
-	Flush(string, func(mission.Record, mission.PendingSync) (*mission.Ticket, error)) error
-	Path(parts ...string) (string, error)
-	AddRepo(slug, checkout, remote string, settings ...mission.TrackerSettings) (mission.Repo, error)
-	Repo(slug string) (mission.Repo, error)
-	EditPath(handle string) (string, error)
+type Records interface {
+	mission.Reader
+	Update(handle, writer string, fn func(*mission.Record) error) (mission.Record, error)
 	UpdatePending(handle, writer string, fn func(*mission.Record) error) (mission.Record, error)
+	CreateQueued(mission.Mission, []mission.PendingSync) (mission.Record, error)
+}
+
+type Repos interface {
+	Repo(slug string) (mission.Repo, error)
+	Repos() ([]mission.Repo, error)
+	AddRepo(slug, checkout, remote string, settings ...mission.TrackerSettings) (mission.Repo, error)
+}
+
+type Files interface {
+	VaultPath() string
+	Dir(handle string) (string, error)
+	Path(parts ...string) (string, error)
+	Artifacts(claim mission.Claim) string
 	Write(path string, data []byte) error
+}
+
+type Definitions interface {
+	EditPath(handle string) (string, error)
+	WriteDefinition(handle string, data []byte) error
+}
+
+type Format interface {
 	Markdown(v any, body string) ([]byte, error)
 	ParseMarkdown(data []byte, v any) (string, error)
+}
+
+type Outbox interface {
+	Flush(handle string, send func(mission.Record, mission.PendingSync) (*mission.Ticket, error)) error
+}
+
+type Checkouts interface {
+	Common(cwd string) (string, error)
+	Checkout(cwd string) (root, gitDir string, err error)
+	Branch(cwd string) (string, error)
+	State(cwd, branch string) (mission.CheckoutState, error)
+}
+
+type Refs interface {
+	Ref(checkout, name string) (string, error)
+	ValidBranch(checkout, name string) error
+	Owner(checkout, branch string) (string, error)
+	Holder(checkout, branch string) (string, error)
+}
+
+type Changes interface {
+	CommitsSince(cwd, since string) (string, error)
+	Uncommitted(cwd string) (string, error)
+}
+
+type Host interface {
+	Machine() string
+}
+
+type Identity interface {
+	UserName() (string, error)
+}
+
+type Sessions interface {
+	SessionHeader(file string) (mission.SessionHeader, error)
+}
+
+type Worktrees interface {
+	CreateBranch(checkout, branch, base string) error
+	MarkOwner(checkout, branch, owner string) error
+	Ensure(checkout, cwd, branch string) error
+}
+
+type Branches interface {
+	Cut(cwd, branch, base string) error
+	Switch(cwd, branch string) error
+	ResetStep(cwd, branch, base string) error
+	SquashStep(cwd, branch, into, base, tip, title, body string) error
+	DeleteBranch(cwd, branch string) error
 }
 
 type Rex interface {
@@ -36,26 +100,37 @@ type Heartbeats interface {
 }
 
 type App struct {
-	Repo      Vault
-	Mirror    tracker.Mirror
-	Tracker   func(mission.Repo) tracker.Mirror
-	preparing bool
-	Checks    mission.Checker
-	Catalog   mission.Catalog
-	Worktrees mission.Workspace
-	Beats     Heartbeats
-	Rex       Rex
-	Procs     proc.Starter
-	Bus       func() (bus.Store, error)
-	Exe       string
-	Terminal  bool
-	BeatEvery time.Duration
-	Version   func() string
-	Writer    string
+	Records     Records
+	Repos       Repos
+	Files       Files
+	Definitions Definitions
+	Format      Format
+	Outbox      Outbox
+	Checkouts   Checkouts
+	Refs        Refs
+	Changes     Changes
+	Host        Host
+	Identity    Identity
+	Sessions    Sessions
+	Worktrees   Worktrees
+	Branches    Branches
+	Mirror      tracker.Mirror
+	Tracker     func(mission.Repo) tracker.Mirror
+	preparing   bool
+	Checks      mission.Checker
+	Beats       Heartbeats
+	Rex         Rex
+	Procs       proc.Starter
+	Bus         func() (bus.Store, error)
+	Exe         string
+	Terminal    bool
+	BeatEvery   time.Duration
+	Version     func() string
+	Writer      string
 }
 
 func (s *App) Load(handle string) (mission.Record, error) {
-	r, e := s.Repo.Read(handle)
+	r, e := s.Records.Read(handle)
 	if e != nil {
 		return r, e
 	}
@@ -66,7 +141,7 @@ func (s *App) Load(handle string) (mission.Record, error) {
 }
 
 func (s *App) list() ([]mission.Record, error) {
-	recs, e := s.Repo.List()
+	recs, e := s.Records.List()
 	if e != nil {
 		return nil, e
 	}
@@ -92,9 +167,9 @@ func (s *App) updateThroughEdit(handle string, fn func(*mission.Record) error) (
 }
 
 func (s App) updateProjected(handle string, pending bool, fn func(*mission.Record) error) (mission.Record, error) {
-	update := s.Repo.Update
+	update := s.Records.Update
 	if pending {
-		update = s.Repo.UpdatePending
+		update = s.Records.UpdatePending
 	}
 	var posts []ledgerPost
 	var events []mission.PendingSync
@@ -132,7 +207,7 @@ func (s App) updateProjected(handle string, pending bool, fn func(*mission.Recor
 	if committedProjection(e) {
 		s.projectLedger(&r, posts)
 		if len(events) != 0 && !editing {
-			s.syncTracker(&r, events)
+			s.syncTracker(&r)
 		}
 	}
 	return r, e

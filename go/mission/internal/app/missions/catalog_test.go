@@ -4,7 +4,6 @@ import (
 	"os"
 	"testing"
 
-	"mission.local/prototype/internal/adapters/gitworktree"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -54,27 +53,13 @@ func (f fakeCatalog) Checkout(cwd string) (string, string, error) {
 
 func (f fakeCatalog) Owner(checkout, branch string) (string, error) { return f.owners[branch], nil }
 
-func (f fakeCatalog) SessionHeader(file string) (mission.SessionHeader, error) {
-	return mission.SessionHeader{}, nil
-}
-
 func (f fakeCatalog) Machine() string { return f.machine }
-
-func (f fakeCatalog) CommitsSince(cwd, since string) (string, error) {
-	return gitworktree.Catalog{}.CommitsSince(cwd, since)
-}
-
-func (f fakeCatalog) Uncommitted(cwd string) (string, error) {
-	return gitworktree.Catalog{}.Uncommitted(cwd)
-}
-
-func (f fakeCatalog) UserName() (string, error) { return gitworktree.Catalog{}.UserName() }
 
 func TestCheckBindingKeepsItsPolicyOrder(t *testing.T) {
 	s, h := fixture(t)
 	r, e := s.Load(h)
 	must(t, e)
-	repo, e := s.Repo.Repo("dotfiles")
+	repo, e := s.Repos.Repo("dotfiles")
 	must(t, e)
 	host, _ := os.Hostname()
 	binding := repo.Bindings[host]
@@ -85,7 +70,7 @@ func TestCheckBindingKeepsItsPolicyOrder(t *testing.T) {
 		root:    map[string]string{cwd: cwd},
 		gitDir:  map[string]string{cwd: "/repo/.git/worktrees/mission-order"},
 	}
-	s.Catalog = f
+	s.Checkouts, s.Refs, s.Host = f, f, f
 	if _, e := s.checkBinding(r, cwd, "mission/order"); e != nil {
 		wantCode(t, e, "wrong_repository")
 	}
@@ -131,7 +116,8 @@ func TestCheckBindingKeepsItsPolicyOrder(t *testing.T) {
 
 func TestTheCoreBindsAndRefusesByTheCatalogMachine(t *testing.T) {
 	s, h := fixture(t)
-	s.Catalog = fakeCatalog{machine: "other-host"}
+	f := fakeCatalog{machine: "other-host"}
+	s.Checkouts, s.Refs, s.Host = f, f, f
 	c, e := s.Claim(h, "", RunSpec{Actor: "scout", SessionID: "session-other", Cwd: t.TempDir()})
 	must(t, e)
 	r, e := s.Load(h)

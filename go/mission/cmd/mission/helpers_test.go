@@ -23,14 +23,14 @@ func openApp(t *testing.T, vault string) (*missions.App, error) {
 	if e != nil {
 		return nil, e
 	}
-	return newApp(vaultStore{store}, "mission"), nil
+	return newApp(store, "mission"), nil
 }
 
 func fixture(t *testing.T, labels ...mission.Labels) (*missions.App, string) {
 	t.Helper()
 	s, e := openApp(t, t.TempDir())
 	must(t, e)
-	_, e = s.Repo.AddRepo("dotfiles", t.TempDir(), "")
+	_, e = s.Repos.AddRepo("dotfiles", t.TempDir(), "")
 	must(t, e)
 	m := mission.Mission{Repo: "dotfiles", Slug: "test-mission", Title: "Test mission", Goal: "Preserve execution evidence", Kind: "research", Steps: []mission.Step{{Title: "Inspect", Output: "result.md"}, {Title: "Propose", Output: "proposal.md"}}, Checkpoints: []mission.Checkpoint{{ID: "C01", After: "S01", Kind: "human", Question: "Proceed?"}}}
 	if len(labels) > 0 {
@@ -81,7 +81,7 @@ func claimTest(t *testing.T, s *missions.App, h string) mission.Claim {
 
 func result(t *testing.T, s *missions.App, c mission.Claim, text string) {
 	t.Helper()
-	must(t, vaultfs.AtomicWrite(s.Repo.Artifacts(c), []byte(text)))
+	must(t, vaultfs.AtomicWrite(s.Files.Artifacts(c), []byte(text)))
 }
 
 func pendingFixture(t *testing.T) (*missions.App, string, mission.Claim, mission.Record) {

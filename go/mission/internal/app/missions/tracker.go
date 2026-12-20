@@ -11,7 +11,7 @@ import (
 )
 
 func (s *App) selectTracker(slug string) error {
-	repo, err := s.Repo.Repo(slug)
+	repo, err := s.Repos.Repo(slug)
 	if err != nil || s.Mirror != nil {
 		return err
 	}
@@ -44,8 +44,8 @@ func (s *App) trackerEvents(r mission.Record, posts []ledgerPost, defined bool, 
 				failedAttempt = p.attempt
 			}
 			if a, err := mission.FindAttempt(&r.State, p.attempt); err == nil && a.Branch != "" && s.Mirror != nil {
-				if branch, err := s.Catalog.Branch(a.Cwd); err == nil {
-					e.Commit, _ = s.Catalog.Ref(a.Cwd, branch)
+				if branch, err := s.Checkouts.Branch(a.Cwd); err == nil {
+					e.Commit, _ = s.Refs.Ref(a.Cwd, branch)
 				}
 			}
 		case "checkpoint-accept", "checkpoint-revise":
@@ -70,16 +70,9 @@ func (s *App) trackerEvents(r mission.Record, posts []ledgerPost, defined bool, 
 	return events
 }
 
-func (s *App) syncTracker(r *mission.Record, events []mission.PendingSync) {
-	if s.preparing {
-		return
-	}
-	if s.Mirror != nil {
+func (s *App) syncTracker(r *mission.Record) {
+	if !s.preparing && s.Mirror != nil {
 		s.flushTracker(r)
-		return
-	}
-	for _, p := range events {
-		_, _ = s.Repo.Sync(tracker.Project(*r), tracker.Event{ID: p.ID, Kind: p.Kind, Step: p.Step})
 	}
 }
 
@@ -92,13 +85,13 @@ func (s App) flushTracker(r *mission.Record) {
 			return
 		}
 	}
-	err := s.Repo.Flush(r.Handle, func(current mission.Record, p mission.PendingSync) (*mission.Ticket, error) {
+	err := s.Outbox.Flush(r.Handle, func(current mission.Record, p mission.PendingSync) (*mission.Ticket, error) {
 		return s.Mirror.Sync(tracker.Project(current), s.trackerEvent(current, p))
 	})
 	if err != nil {
 		s.ledgerBusLog(*r, "", fmt.Errorf("tracker sync pending (%T)", err))
 	}
-	if current, err := s.Repo.Read(r.Handle); err == nil {
+	if current, err := s.Records.Read(r.Handle); err == nil {
 		r.State.Ticket, r.State.Outbox = current.State.Ticket, current.State.Outbox
 	}
 }
@@ -134,7 +127,7 @@ func (s *App) trackerEvent(r mission.Record, p mission.PendingSync) tracker.Even
 		return e
 	}
 	read := func(ev mission.Evidence) string {
-		path, err := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, ev.Path)
+		path, err := s.Files.Path(r.Mission.Repo, r.Mission.Slug, ev.Path)
 		if err != nil {
 			return ""
 		}

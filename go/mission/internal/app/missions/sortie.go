@@ -126,7 +126,7 @@ func (s *App) Resume(h, actor string) (CaptainView, error) {
 	_, e := s.move(h, actor, mission.Move{Event: "resume"}, func(r *mission.Record) error {
 		for i := range r.State.Attempts {
 			if a := &r.State.Attempts[i]; a.Status == mission.StatusStopped {
-				if a.Machine == s.Catalog.Machine() && !a.ProcessExited && processLiveness(*a) == processLive {
+				if a.Machine == s.Host.Machine() && !a.ProcessExited && processLiveness(*a) == processLive {
 					return mission.Problem("still_stopping", "run %s is still ending its harness (pid %d); resume again once it exits", a.ID, a.PID)
 				}
 				at := mission.Now()
@@ -165,7 +165,7 @@ func (s *App) restartRun(h string, a mission.Attempt, captain *mission.Seat) (re
 		return out, e
 	}
 	req := HarnessRun{Step: a.Step, Harness: cmp.Or(a.Harness, stepLabel(r, a.Step, "harness", "pi")), Model: stepLabel(r, a.Step, "model", ""), Here: true, Resume: true}
-	if a.Machine != s.Catalog.Machine() {
+	if a.Machine != s.Host.Machine() {
 		line := s.runLine("mission", h, a, req)
 		out.Action, out.Command = "remote", fmt.Sprintf("ssh %s %s", a.Machine, strings.TrimPrefix(line, "exec "))
 		return out, nil
@@ -219,10 +219,10 @@ func (s *App) ReopenMission(h, from, actor string) (CaptainView, error) {
 			return mission.Problem("worktree_required", "a scratch reopen cuts its branch in the mission worktree; prepare it with mission workspace %s", h)
 		}
 		branch := r.State.Sorties[len(r.State.Sorties)-1].Branch
-		if e := s.Worktrees.Cut(b.Cwd, branch, cmp.Or(b.BaseCommit, b.Base)); e != nil {
+		if e := s.Branches.Cut(b.Cwd, branch, cmp.Or(b.BaseCommit, b.Base)); e != nil {
 			return e
 		}
-		if e := s.Worktrees.MarkOwner(b.Cwd, branch, s.Repo.VaultPath()+":"+h); e != nil {
+		if e := s.Worktrees.MarkOwner(b.Cwd, branch, s.Files.VaultPath()+":"+h); e != nil {
 			return e
 		}
 		b.Branch = branch
@@ -238,7 +238,7 @@ func (s *App) captainCwd(r mission.Record) (string, error) {
 	if r.State.Runtime != nil {
 		return r.State.Runtime.Cwd, nil
 	}
-	repo, e := s.Repo.Repo(r.Mission.Repo)
+	repo, e := s.Repos.Repo(r.Mission.Repo)
 	if e != nil {
 		return "", e
 	}
@@ -246,7 +246,7 @@ func (s *App) captainCwd(r mission.Record) (string, error) {
 }
 
 func (s *App) captainBriefPath(h string) (string, error) {
-	d, e := s.Repo.Dir(h)
+	d, e := s.Files.Dir(h)
 	return filepath.Join(d, "captain-brief.md"), e
 }
 
@@ -296,12 +296,12 @@ func (s *App) seatCaptain(h string, resume bool) (CaptainView, error) {
 	if e != nil {
 		return CaptainView{}, e
 	}
-	if e = s.Repo.Write(brief, []byte(CaptainOrders(r))); e != nil {
+	if e = s.Files.Write(brief, []byte(CaptainOrders(r))); e != nil {
 		return CaptainView{}, e
 	}
 	so := r.State.Sorties[n-1]
 	args := []string{"captain", h, "--sortie", strconv.Itoa(n)}
-	if resume && so.Session != "" && so.Machine != "" && so.Machine != s.Catalog.Machine() {
+	if resume && so.Session != "" && so.Machine != "" && so.Machine != s.Host.Machine() {
 		line := captainLine(r, s.stateEnv(), "mission", append(args, "--resume"))
 		return CaptainView{Handle: h, Status: r.State.Status, Sortie: n, Captain: captainName(r), SessionFile: so.Session, Seat: so.Seat, Action: "remote", Command: fmt.Sprintf("ssh %s %s", so.Machine, strings.TrimPrefix(line, "exec "))}, nil
 	}
@@ -327,7 +327,7 @@ func (s *App) seatCaptain(h string, resume bool) (CaptainView, error) {
 	v := CaptainView{Handle: h, Status: r.State.Status, Sortie: n, Captain: captainName(r), SessionFile: session, Brief: brief, Headless: anchor == nil, Action: "started"}
 	if r, e = s.Update(h, func(r *mission.Record) error {
 		so := &r.State.Sorties[n-1]
-		so.Captain, so.Session, so.Machine, so.Seat = captainName(*r), session, s.Catalog.Machine(), nil
+		so.Captain, so.Session, so.Machine, so.Seat = captainName(*r), session, s.Host.Machine(), nil
 		return nil
 	}); e != nil {
 		return v, e
@@ -382,7 +382,7 @@ func captainLine(r mission.Record, state []string, exe string, args []string) st
 }
 
 func (s *App) detach(r mission.Record, logPath string, env []string, args ...string) error {
-	p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, filepath.ToSlash(logPath))
+	p, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, filepath.ToSlash(logPath))
 	if e != nil {
 		return e
 	}

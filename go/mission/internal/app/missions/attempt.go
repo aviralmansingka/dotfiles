@@ -79,7 +79,7 @@ func (s *App) Progress(h, id, actor string, p mission.Progress, paths []string, 
 			if !strings.HasPrefix(path, prefix) || filepath.ToSlash(filepath.Clean(path)) != path {
 				return mission.Problem("invalid_evidence", "evidence must be relative to this attempt: %s", prefix)
 			}
-			full, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, path)
+			full, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, path)
 			if e != nil {
 				return e
 			}

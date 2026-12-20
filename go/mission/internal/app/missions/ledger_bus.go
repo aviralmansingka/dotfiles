@@ -166,7 +166,7 @@ func (s *App) stepThread(r *mission.Record, b bus.Store, author, step string) (i
 	if e != nil {
 		return 0, e
 	}
-	current, e := s.Repo.Update(r.Handle, s.Writer+": bus thread", func(current *mission.Record) error {
+	current, e := s.Records.Update(r.Handle, s.Writer+": bus thread", func(current *mission.Record) error {
 		ss, ok := current.State.Steps[step]
 		if !ok {
 			return mission.Problem("not_found", "step %s no longer exists", step)
@@ -196,7 +196,7 @@ func (s *App) ledgerBusLog(r mission.Record, attempt string, err error) {
 			rel = filepath.Join("artifacts", fmt.Sprintf("%03d", a.Sequence), "session.log")
 		}
 	}
-	p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, filepath.ToSlash(rel))
+	p, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, filepath.ToSlash(rel))
 	if e != nil || os.MkdirAll(filepath.Dir(p), 0o700) != nil {
 		return
 	}

@@ -11,20 +11,20 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-type projectionVault struct {
-	Vault
+type projectionRecords struct {
+	Records
 	committed bool
 }
 
-func (v projectionVault) Update(h, writer string, fn func(*mission.Record) error) (mission.Record, error) {
+func (v projectionRecords) Update(h, writer string, fn func(*mission.Record) error) (mission.Record, error) {
 	if v.committed {
-		r, e := v.Vault.Update(h, writer, fn)
+		r, e := v.Records.Update(h, writer, fn)
 		if e != nil {
 			return r, e
 		}
 		return r, mission.Problem("projection_failed", "state committed; projection failed")
 	}
-	return v.Vault.Update(h, writer, func(r *mission.Record) error {
+	return v.Records.Update(h, writer, func(r *mission.Record) error {
 		if e := fn(r); e != nil {
 			return e
 		}
@@ -55,7 +55,7 @@ func TestLedgerProjectionCommitBoundary(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			s, h, b := projectionFixture(t)
 			if mode == "save" || mode == "projection" {
-				s.Repo = projectionVault{Vault: s.Repo, committed: mode == "projection"}
+				s.Records = projectionRecords{Records: s.Records, committed: mode == "projection"}
 			}
 			_, e := s.Update(h, func(r *mission.Record) error {
 				r.State.Status, r.State.Sortie = mission.StatusRunning, 1
@@ -123,7 +123,7 @@ func TestLedgerProjectionMissionRoots(t *testing.T) {
 	} {
 		t.Run(tc.from+"/"+tc.to, func(t *testing.T) {
 			s, h, b := projectionFixture(t)
-			_, e := s.Repo.Update(h, "fixture", func(r *mission.Record) error {
+			_, e := s.Records.Update(h, "fixture", func(r *mission.Record) error {
 				r.State.Status = tc.from
 				return nil
 			})
@@ -146,7 +146,7 @@ func TestLedgerProjectionMissionRoots(t *testing.T) {
 
 func TestLedgerProjectionAfterAttemptPathFailure(t *testing.T) {
 	s, h, b := projectionFixture(t)
-	d, e := s.Repo.Dir(h)
+	d, e := s.Files.Dir(h)
 	must(t, e)
 	attempts := filepath.Join(d, "attempts")
 	must(t, os.RemoveAll(attempts))

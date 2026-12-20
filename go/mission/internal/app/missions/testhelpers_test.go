@@ -16,7 +16,7 @@ func openApp(t *testing.T, vault string) (*App, error) {
 	if e != nil {
 		return nil, e
 	}
-	return newApp(vaultStore{store}, "mission"), nil
+	return newApp(store, "mission"), nil
 }
 
 func fixture(t *testing.T, labels ...mission.Labels) (*App, string) {

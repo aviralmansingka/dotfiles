@@ -9,18 +9,18 @@ import (
 )
 
 func (s *App) Demo() ([]mission.Record, error) {
-	existing, e := s.Repo.Repos()
+	existing, e := s.Repos.Repos()
 	if e != nil {
 		return nil, e
 	}
 	if len(existing) > 0 {
 		return nil, mission.Problem("demo_not_empty", "demo requires an empty mission collection; existing records were left intact")
 	}
-	checkout := filepath.Join(s.Repo.VaultPath(), "demo-checkout")
+	checkout := filepath.Join(s.Files.VaultPath(), "demo-checkout")
 	if e = os.MkdirAll(checkout, 0700); e != nil {
 		return nil, e
 	}
-	if _, e = s.Repo.AddRepo("dotfiles", checkout, "https://github.com/aviral/dotfiles"); e != nil {
+	if _, e = s.Repos.AddRepo("dotfiles", checkout, "https://github.com/aviral/dotfiles"); e != nil {
 		return nil, e
 	}
 	definitions := []mission.Mission{
@@ -38,8 +38,8 @@ func (s *App) Demo() ([]mission.Record, error) {
 	if e != nil {
 		return nil, e
 	}
-	session := filepath.Join(s.Repo.VaultPath(), "demo-session.jsonl")
-	if e = s.Repo.Write(session, []byte("{\"type\":\"session\",\"id\":\"pi-demo-7f23\",\"demo\":true}\n")); e != nil {
+	session := filepath.Join(s.Files.VaultPath(), "demo-session.jsonl")
+	if e = s.Files.Write(session, []byte("{\"type\":\"session\",\"id\":\"pi-demo-7f23\",\"demo\":true}\n")); e != nil {
 		return nil, e
 	}
 	events := []mission.Event{{Type: "session-start", SessionID: "pi-demo-7f23", SessionFile: session, Summary: "Simulated Pi session bound to attempt"}, {Type: "note", Summary: "Inspect lifecycle boundaries"}, {Type: "tool-start", Tool: "read", Summary: "Read interactive-subagents lifecycle handlers"}, {Type: "tool-end", Tool: "read", Summary: "Identified session, agent, tool and shutdown events"}, {Type: "agent-end", Summary: "Turn ended; attempt is still owned"}}
@@ -49,7 +49,7 @@ func (s *App) Demo() ([]mission.Record, error) {
 			return nil, e
 		}
 	}
-	if e = s.Repo.Write(s.Repo.Artifacts(c), []byte("# Lifecycle map\n\nSIMULATED EVIDENCE\n\n- session_start binds the session.\n- agent_end ends a turn, not the attempt.\n- session_shutdown preserves the transcript.\n\nA real Pi compatibility pilot is still required.\n")); e != nil {
+	if e = s.Files.Write(s.Files.Artifacts(c), []byte("# Lifecycle map\n\nSIMULATED EVIDENCE\n\n- session_start binds the session.\n- agent_end ends a turn, not the attempt.\n- session_shutdown preserves the transcript.\n\nA real Pi compatibility pilot is still required.\n")); e != nil {
 		return nil, e
 	}
 	if _, e = s.Finish(c.Handle, c.Attempt.ID, false, "Simulated result ready for human review"); e != nil {

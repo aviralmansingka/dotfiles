@@ -48,14 +48,14 @@ func TestRunStartupDoesNotRecheckCompletedClaim(t *testing.T) {
 	gate, survived := filepath.Join(dir, "gate"), filepath.Join(dir, "survived")
 	must(t, syscall.Mkfifo(gate, 0o600))
 	a := mission.Attempt{ID: "run-1", Sequence: 1, Step: "S01", Status: "running", Cwd: dir, Artifact: "artifacts/001/result.md"}
-	_, e := s.Repo.Update(h, "fixture", func(r *mission.Record) error {
+	_, e := s.Records.Update(h, "fixture", func(r *mission.Record) error {
 		r.State.Attempts, r.State.Active, r.State.Status = []mission.Attempt{a}, a.ID, mission.StatusRunning
 		return nil
 	})
 	must(t, e)
 	s.Bus = func() (bus.Store, error) {
 		return finishingProjectionBus{Store: b, finish: func() error {
-			_, e := s.Repo.Update(h, "child completed", func(r *mission.Record) error {
+			_, e := s.Records.Update(h, "child completed", func(r *mission.Record) error {
 				r.State.Attempts[0].Status = "succeeded"
 				r.State.Active, r.State.Status = "", mission.StatusSucceeded
 				return nil
@@ -85,8 +85,8 @@ func TestOpenPrintsResumeCommandWhenHeartbeatUnavailable(t *testing.T) {
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("REX_SESSION", "test-session")
 	t.Setenv("REX_BLOCK", "test-block")
-	_, e := s.Repo.Update(h, "fixture", func(r *mission.Record) error {
-		r.State.Attempts = []mission.Attempt{{ID: "run-1", Sequence: 1, Step: "S01", Status: "running", Harness: "claude", SessionID: "session-1", Machine: s.Catalog.Machine()}}
+	_, e := s.Records.Update(h, "fixture", func(r *mission.Record) error {
+		r.State.Attempts = []mission.Attempt{{ID: "run-1", Sequence: 1, Step: "S01", Status: "running", Harness: "claude", SessionID: "session-1", Machine: s.Host.Machine()}}
 		return nil
 	})
 	must(t, e)

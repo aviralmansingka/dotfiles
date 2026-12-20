@@ -107,7 +107,7 @@ func (s *App) Complete(h, stepID string, req CompleteReq) (Completion, error) {
 			if e := s.briefCurrent(*r); e != nil {
 				return e
 			}
-			repo, e := s.Repo.Repo(r.Mission.Repo)
+			repo, e := s.Repos.Repo(r.Mission.Repo)
 			if e != nil {
 				return e
 			}
@@ -126,11 +126,11 @@ func (s *App) Complete(h, stepID string, req CompleteReq) (Completion, error) {
 				return e
 			}
 			if req.Briefing == nil {
-				p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
+				p, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
 				if e != nil {
 					return e
 				}
-				if e := s.Repo.Write(p, []byte(recordArtifact(st, note, actor))); e != nil {
+				if e := s.Files.Write(p, []byte(recordArtifact(st, note, actor))); e != nil {
 					return e
 				}
 			}
@@ -206,11 +206,11 @@ func (s *App) prepareDirectCompletion(h, step string) error {
 	if e := s.briefCurrent(r); e != nil {
 		return e
 	}
-	repo, e := s.Repo.Repo(r.Mission.Repo)
+	repo, e := s.Repos.Repo(r.Mission.Repo)
 	if e != nil {
 		return e
 	}
-	if _, e := s.Catalog.Common(repo.Bindings[s.Catalog.Machine()]); e == nil {
+	if _, e := s.Checkouts.Common(repo.Bindings[s.Host.Machine()]); e == nil {
 		_, e = s.Workspace(h, "", "", "")
 		return e
 	}
@@ -221,7 +221,7 @@ func (s *App) addEvidence(r mission.Record, a mission.Attempt, refs []string) er
 	if len(refs) == 0 {
 		return nil
 	}
-	p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
+	p, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
 	if e != nil {
 		return e
 	}
@@ -247,7 +247,7 @@ func (s *App) addEvidence(r mission.Record, a mission.Attempt, refs []string) er
 	if e := os.MkdirAll(filepath.Dir(p), 0o700); e != nil {
 		return e
 	}
-	return s.Repo.Write(p, []byte(text))
+	return s.Files.Write(p, []byte(text))
 }
 
 // requireCommitted refuses to complete an implementation step while its
@@ -258,7 +258,7 @@ func (s *App) requireCommitted(r mission.Record, cwd string) error {
 	if r.Mission.Kind != "implementation" || cwd == "" {
 		return nil
 	}
-	out, e := s.Catalog.Uncommitted(cwd)
+	out, e := s.Changes.Uncommitted(cwd)
 	if e != nil {
 		if r.State.Runtime != nil {
 			return mission.Problem("git_error", "cannot check for uncommitted changes in %s: %v", cwd, e)

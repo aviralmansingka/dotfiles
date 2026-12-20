@@ -27,22 +27,22 @@ func readBounded(path string, max int64) ([]byte, error) {
 }
 
 func (s *App) checkBinding(r mission.Record, cwd, branch string) (string, error) {
-	repo, e := s.Repo.Repo(r.Mission.Repo)
+	repo, e := s.Repos.Repo(r.Mission.Repo)
 	if e != nil {
 		return "", e
 	}
-	common, e := s.Catalog.Common(repo.Bindings[s.Catalog.Machine()])
+	common, e := s.Checkouts.Common(repo.Bindings[s.Host.Machine()])
 	if e != nil {
 		return "", e
 	}
-	actual, e := s.Catalog.Common(cwd)
+	actual, e := s.Checkouts.Common(cwd)
 	if e != nil {
 		return "", e
 	}
 	if common != actual {
 		return "", mission.Problem("wrong_repository", "mission worktree must belong to the registered repository")
 	}
-	root, gitDir, e := s.Catalog.Checkout(cwd)
+	root, gitDir, e := s.Checkouts.Checkout(cwd)
 	if e != nil {
 		return "", e
 	}
@@ -57,7 +57,7 @@ func (s *App) checkBinding(r mission.Record, cwd, branch string) (string, error)
 		if other.Handle == r.Handle {
 			continue
 		}
-		if b := other.State.Runtime; b != nil && b.Machine == s.Catalog.Machine() && b.Cwd == cwd {
+		if b := other.State.Runtime; b != nil && b.Machine == s.Host.Machine() && b.Cwd == cwd {
 			return "", mission.Problem("worktree_busy", "worktree belongs to mission %s", other.Handle)
 		}
 		for _, a := range other.State.Attempts {
@@ -74,16 +74,16 @@ func (s *App) Workspace(h, cwd, base, root string) (mission.Record, error) {
 		if e := requireOpen(*r); e != nil {
 			return e
 		}
-		repo, e := s.Repo.Repo(r.Mission.Repo)
+		repo, e := s.Repos.Repo(r.Mission.Repo)
 		if e != nil {
 			return e
 		}
-		checkout := repo.Bindings[s.Catalog.Machine()]
+		checkout := repo.Bindings[s.Host.Machine()]
 		if checkout == "" {
 			return mission.Problem("no_checkout", "register this machine's repository checkout")
 		}
 		if b := r.State.Runtime; b != nil {
-			if b.Machine != s.Catalog.Machine() {
+			if b.Machine != s.Host.Machine() {
 				return mission.Problem("wrong_machine", "worktree is bound on %s", b.Machine)
 			}
 			branch := b.Branch
@@ -102,7 +102,7 @@ func (s *App) Workspace(h, cwd, base, root string) (mission.Record, error) {
 					return mission.Problem("worktree_mismatch", "mission is bound to %s", b.Cwd)
 				}
 			}
-			actual, e := s.Catalog.Branch(b.Cwd)
+			actual, e := s.Checkouts.Branch(b.Cwd)
 			if e != nil {
 				return e
 			}
@@ -115,15 +115,15 @@ func (s *App) Workspace(h, cwd, base, root string) (mission.Record, error) {
 		branch, baseCommit := "", ""
 		if cwd == "" {
 			base = cmp.Or(base, "main")
-			if e = s.Catalog.ValidBranch(checkout, base); e != nil {
+			if e = s.Refs.ValidBranch(checkout, base); e != nil {
 				return e
 			}
-			baseCommit, e = s.Catalog.Ref(checkout, base)
+			baseCommit, e = s.Refs.Ref(checkout, base)
 			if e != nil {
 				return e
 			}
 			branch = mission.MissionBranch(r.Mission.Slug)
-			if e = s.Catalog.ValidBranch(checkout, branch); e != nil {
+			if e = s.Refs.ValidBranch(checkout, branch); e != nil {
 				return mission.Problem("invalid_branch", "%s is not a valid git branch name for mission slug %s", branch, r.Mission.Slug)
 			}
 			if root == "" {
@@ -139,12 +139,12 @@ func (s *App) Workspace(h, cwd, base, root string) (mission.Record, error) {
 				return e
 			}
 			cwd = filepath.Join(root, "mission-"+r.Mission.Slug)
-			owner := s.Repo.VaultPath() + ":" + h
+			owner := s.Files.VaultPath() + ":" + h
 			claim := false
-			if _, exists := s.Catalog.Ref(checkout, branch); exists == nil {
-				mark, _ := s.Catalog.Owner(checkout, branch)
+			if _, exists := s.Refs.Ref(checkout, branch); exists == nil {
+				mark, _ := s.Refs.Owner(checkout, branch)
 				if mark != owner {
-					state, e := s.Catalog.State(cwd, branch)
+					state, e := s.Checkouts.State(cwd, branch)
 					if e != nil {
 						return e
 					}
@@ -154,13 +154,13 @@ func (s *App) Workspace(h, cwd, base, root string) (mission.Record, error) {
 					case mission.CheckoutDirty:
 						return mission.Problem("worktree_dirty", "%s has a detached HEAD with uncommitted changes; commit or stash them before adopting %s", cwd, branch)
 					case mission.CheckoutOther:
-						head, _ := s.Catalog.Branch(cwd)
+						head, _ := s.Checkouts.Branch(cwd)
 						return mission.Problem("worktree_mismatch", "%s is on branch %s, not %s; move it aside first", cwd, cmp.Or(head, "a detached HEAD"), branch)
 					default:
 						if mark != "" {
 							return mission.Problem("unowned_branch", "branch %s belongs to %s", branch, mark)
 						}
-						other, e := s.Catalog.Holder(checkout, branch)
+						other, e := s.Refs.Holder(checkout, branch)
 						if e != nil {
 							return e
 						}
@@ -170,7 +170,7 @@ func (s *App) Workspace(h, cwd, base, root string) (mission.Record, error) {
 						claim = true
 					}
 				}
-				baseCommit, e = s.Catalog.Ref(checkout, branch)
+				baseCommit, e = s.Refs.Ref(checkout, branch)
 				if e != nil {
 					return e
 				}
@@ -199,7 +199,7 @@ func (s *App) Workspace(h, cwd, base, root string) (mission.Record, error) {
 		if e != nil {
 			return e
 		}
-		actual, e := s.Catalog.Branch(cwd)
+		actual, e := s.Checkouts.Branch(cwd)
 		if e != nil {
 			return e
 		}
@@ -211,7 +211,7 @@ func (s *App) Workspace(h, cwd, base, root string) (mission.Record, error) {
 		if e != nil {
 			return e
 		}
-		r.State.Runtime = &mission.RuntimeBinding{Machine: s.Catalog.Machine(), Common: common, Cwd: cwd, Branch: branch, Base: base, BaseCommit: baseCommit}
+		r.State.Runtime = &mission.RuntimeBinding{Machine: s.Host.Machine(), Common: common, Cwd: cwd, Branch: branch, Base: base, BaseCommit: baseCommit}
 		return nil
 	})
 }
@@ -223,12 +223,12 @@ func (s *App) attachBinding(r *mission.Record, p mission.PiAttachment, cwd, bran
 	}
 	b := r.State.Runtime
 	if b == nil {
-		b = &mission.RuntimeBinding{Machine: s.Catalog.Machine(), Common: common, Cwd: cwd, Branch: branch}
+		b = &mission.RuntimeBinding{Machine: s.Host.Machine(), Common: common, Cwd: cwd, Branch: branch}
 		r.State.Runtime = b
 	}
 	step := listedAttempt(*r)
 	atStep := step != nil && managedStep(*r, *step) && branch == step.Branch
-	if b.Machine != s.Catalog.Machine() || b.Common != common || b.Cwd != cwd || b.Branch != branch && !atStep {
+	if b.Machine != s.Host.Machine() || b.Common != common || b.Cwd != cwd || b.Branch != branch && !atStep {
 		return mission.Problem("worktree_mismatch", "mission runtime binding differs from this worktree")
 	}
 	if b.SessionID != "" && b.SessionID != p.SessionID {
@@ -262,7 +262,7 @@ func (s *App) validatePiSession(p *mission.PiAttachment) error {
 	if e != nil {
 		return e
 	}
-	h, e := s.Catalog.SessionHeader(p.SessionFile)
+	h, e := s.Sessions.SessionHeader(p.SessionFile)
 	if e != nil {
 		return e
 	}

@@ -11,6 +11,10 @@ import (
 
 const HeaderLimit = 65536
 
+type Headers struct{}
+
+func (Headers) SessionHeader(file string) (mission.SessionHeader, error) { return Header(file) }
+
 func Header(file string) (mission.SessionHeader, error) {
 	f, e := os.Open(file)
 	if e != nil {

@@ -57,10 +57,10 @@ func (s *App) editStep(h, id string, updated mission.Step, revision int, reset b
 
 func (s *App) Define(h string, m mission.Mission, revision string) (any, error) {
 	var problem *mission.DomainError
-	if _, e := s.Repo.Read(h); errors.As(e, &problem) && problem.Code == "not_found" {
+	if _, e := s.Records.Read(h); errors.As(e, &problem) && problem.Code == "not_found" {
 		return s.Create(m)
 	}
-	if p, e := s.Repo.EditPath(h); e == nil {
+	if p, e := s.Definitions.EditPath(h); e == nil {
 		if _, e := os.Stat(p); e == nil {
 			if _, e := s.repair(h); e != nil {
 				return nil, e
@@ -98,7 +98,7 @@ func (s *App) EditMission(h string, next mission.Mission, revision int, reset bo
 		if e := mission.Validate(next); e != nil {
 			return e
 		}
-		b, e := s.Repo.Markdown(next, next.Body)
+		b, e := s.Format.Markdown(next, next.Body)
 		if e != nil {
 			return e
 		}
@@ -213,7 +213,7 @@ func (s *App) EditMission(h string, next mission.Mission, revision int, reset bo
 		next := r.State
 		next.Revision = baseRevision + 1
 		tx = pendingEdit{Handle: h, Mission: r.Mission, Body: r.Mission.Body, State: next, BaseRevision: baseRevision, BaseHash: baseHash}
-		p, e := s.Repo.EditPath(h)
+		p, e := s.Definitions.EditPath(h)
 		if e != nil {
 			return e
 		}
@@ -224,16 +224,16 @@ func (s *App) EditMission(h string, next mission.Mission, revision int, reset bo
 		if len(jb) > 16<<20 {
 			return mission.Problem("too_large", "step edit exceeds the 16 MiB journal limit")
 		}
-		if e = s.Repo.Write(p, jb); e != nil {
+		if e = s.Files.Write(p, jb); e != nil {
 			return e
 		}
 		r.DefinitionHash = hash
-		return s.Repo.WriteDefinition(h, b)
+		return s.Definitions.WriteDefinition(h, b)
 	})
 	if e != nil || tx.Handle == "" {
 		return r, e
 	}
-	p, e := s.Repo.EditPath(h)
+	p, e := s.Definitions.EditPath(h)
 	if e != nil {
 		return r, e
 	}
@@ -264,7 +264,7 @@ func (s *App) replayEdit(r *mission.Record, tx pendingEdit) error {
 	if r.DefinitionHash != tx.BaseHash && r.DefinitionHash != tx.State.SpecHash {
 		return mission.Problem("brief_changed", "interrupted edit conflicts with mission.md; manual reconciliation required")
 	}
-	b, e := s.Repo.Markdown(rec.Mission, rec.Mission.Body)
+	b, e := s.Format.Markdown(rec.Mission, rec.Mission.Body)
 	if e != nil {
 		return e
 	}
@@ -272,7 +272,7 @@ func (s *App) replayEdit(r *mission.Record, tx pendingEdit) error {
 		return mission.Problem("invalid_edit", "edit fingerprint does not match its definition")
 	}
 	rec.DefinitionHash = tx.State.SpecHash
-	if e = s.Repo.WriteDefinition(rec.Handle, b); e != nil {
+	if e = s.Definitions.WriteDefinition(rec.Handle, b); e != nil {
 		return e
 	}
 	if newState {
@@ -287,7 +287,7 @@ func (s *App) replayEdit(r *mission.Record, tx pendingEdit) error {
 
 func (s *App) repair(h string) (mission.Record, error) {
 	var r mission.Record
-	p, e := s.Repo.EditPath(h)
+	p, e := s.Definitions.EditPath(h)
 	if e != nil {
 		return r, e
 	}
@@ -344,7 +344,7 @@ func (s *App) repair(h string) (mission.Record, error) {
 }
 
 func (s *App) adoptOrphans(r *mission.Record) (int, error) {
-	d, e := s.Repo.Dir(r.Handle)
+	d, e := s.Files.Dir(r.Handle)
 	if e != nil {
 		return 0, e
 	}
@@ -374,7 +374,7 @@ func (s *App) adoptOrphans(r *mission.Record) (int, error) {
 			return adopted, e
 		}
 		var a mission.Attempt
-		if _, e = s.Repo.ParseMarkdown(b, &a); e != nil {
+		if _, e = s.Format.ParseMarkdown(b, &a); e != nil {
 			return adopted, mission.Problem("invalid_note", "attempt projection %s cannot be read: %v", name, e)
 		}
 		if a.Sequence != seq || a.ID == "" {

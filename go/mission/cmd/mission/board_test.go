@@ -43,7 +43,7 @@ func soloFixture(t *testing.T, kind ...string) (*missions.App, string, string) {
 	s, e := openApp(t, t.TempDir())
 	must(t, e)
 	checkout := t.TempDir()
-	_, e = s.Repo.AddRepo("dotfiles", checkout, "")
+	_, e = s.Repos.AddRepo("dotfiles", checkout, "")
 	must(t, e)
 	brief := filepath.Join(t.TempDir(), "brief.md")
 	text := soloBrief
@@ -120,7 +120,7 @@ func TestDefineEditsAnExistingMission(t *testing.T) {
 	must(t, os.WriteFile(brief, []byte(strings.Replace(edited, "Use the template", "Use another template", 1)), 0600))
 	_, e = cli(t, s, "define", h, "--file", brief)
 	wantCode(t, e, "step_merged")
-	d, _ := s.Repo.Dir(h)
+	d, _ := s.Files.Dir(h)
 	b, e := os.ReadFile(filepath.Join(d, "mission.md"))
 	must(t, e)
 	must(t, os.WriteFile(filepath.Join(d, "mission.md"), append(b, []byte("\nhand edit")...), 0600))

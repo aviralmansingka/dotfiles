@@ -89,7 +89,7 @@ func (s *App) emitClaim(r mission.Record, a mission.Attempt) (mission.Claim, err
 	if listed == nil || listed.ID != a.ID {
 		return mission.Claim{}, mission.Problem("stale_attempt", "attempt %s is not the attempt the ledger lists", a.ID)
 	}
-	d, e := s.Repo.Dir(r.Handle)
+	d, e := s.Files.Dir(r.Handle)
 	if e != nil {
 		return mission.Claim{}, e
 	}
@@ -99,7 +99,7 @@ func (s *App) emitClaim(r mission.Record, a mission.Attempt) (mission.Claim, err
 	if e = os.MkdirAll(filepath.Dir(brief), 0o700); e != nil {
 		return mission.Claim{}, e
 	}
-	if e = s.Repo.Write(brief, []byte(text)); e != nil {
+	if e = s.Files.Write(brief, []byte(text)); e != nil {
 		return mission.Claim{}, e
 	}
 	artifact := filepath.Join(d, filepath.FromSlash(a.Artifact))
@@ -152,7 +152,7 @@ func (s *App) previousRuns(r mission.Record, current mission.Attempt) string {
 			if _, advisory := mission.Advisory(res.Check); res.Verdict == "passed" || res.Summary == mission.BlockedSummary || advisory || len(res.Evidence) == 0 {
 				continue
 			}
-			if p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, res.Evidence[0].Path); e == nil {
+			if p, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, res.Evidence[0].Path); e == nil {
 				if log, e := BoundedFile(p, 1<<20); e == nil {
 					fmt.Fprintf(&b, "\n%s (tail):\n```\n%s\n```\n", res.Check, tail(string(log), 30))
 				}
@@ -187,7 +187,7 @@ func (s *App) commitsSince(cwd, since string) string {
 	if cwd == "" || since == "" {
 		return ""
 	}
-	out, e := s.Catalog.CommitsSince(cwd, since)
+	out, e := s.Changes.CommitsSince(cwd, since)
 	if e != nil {
 		return ""
 	}
@@ -204,13 +204,13 @@ func (s *App) resumeMessage(r mission.Record, current, prev mission.Attempt) str
 		fmt.Fprintf(&b, " Commits since then:\n%s\n", commits)
 	}
 	fmt.Fprintf(&b, " Your run is now %s, with a new artifact path; the full brief is at $MISSION_BRIEF.\n", current.ID)
-	d, _ := s.Repo.Dir(r.Handle)
+	d, _ := s.Files.Dir(r.Handle)
 	b.WriteString(finishBlock(r.Handle, current.Step, filepath.Join(d, filepath.FromSlash(current.Artifact))))
 	return b.String()
 }
 
 func (s *App) stoppedRunMessage(r mission.Record, a mission.Attempt) string {
-	d, _ := s.Repo.Dir(r.Handle)
+	d, _ := s.Files.Dir(r.Handle)
 	return fmt.Sprintf("The general stopped %s and has resumed it. Continue run %s on %s where you left off; the full brief is at $MISSION_BRIEF.\n", r.Handle, a.ID, a.Step) + finishBlock(r.Handle, a.Step, filepath.Join(d, filepath.FromSlash(a.Artifact)))
 }
 

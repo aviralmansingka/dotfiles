@@ -36,7 +36,7 @@ func TestAskPostsBusDecision(t *testing.T) {
 	if len(list.Pending) != 2 || list.Pending[0].ID != a.Message.ID || list.Pending[1].ID != b.Message.ID {
 		t.Fatalf("listing = %+v", list)
 	}
-	dir, err := s.Repo.Dir(h)
+	dir, err := s.Files.Dir(h)
 	must(t, err)
 	files, err := filepath.Glob(filepath.Join(dir, "asks", "*.json"))
 	must(t, err)

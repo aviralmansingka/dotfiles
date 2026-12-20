@@ -103,11 +103,11 @@ func (s *App) snapshotTranscript(r *mission.Record, a *mission.Attempt) error {
 		return mission.Problem("transcript_too_large", "transcript exceeds prototype's 16 MiB preservation limit")
 	}
 	rel := filepath.ToSlash(filepath.Join("artifacts", fmt.Sprintf("%03d", a.Sequence), "session.jsonl"))
-	p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, rel)
+	p, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, rel)
 	if e != nil {
 		return e
 	}
-	if e = s.Repo.Write(p, b); e != nil {
+	if e = s.Files.Write(p, b); e != nil {
 		return e
 	}
 	a.Transcript = rel
@@ -182,7 +182,7 @@ func (s *App) Finish(h, id string, failed bool, note string) (mission.Record, er
 			if r.DefinitionHash != a.SpecHash {
 				return mission.Problem("brief_changed", "brief changed during this run; completion refused")
 			}
-			p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
+			p, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
 			if e != nil {
 				return e
 			}

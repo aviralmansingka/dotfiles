@@ -19,14 +19,13 @@ func (s App) Create(m mission.Mission) (mission.Record, error) {
 	if m.Body == "" {
 		m.Body = "# " + m.Title + "\n\n## Goal\n" + m.Goal + "\n\nStep instructions, acceptance criteria and checks are defined in frontmatter.\n"
 	}
-	events := []mission.PendingSync{{ID: m.ID + "/define", Kind: "define"}}
 	var queue []mission.PendingSync
 	if s.Mirror != nil {
-		queue = events
+		queue = []mission.PendingSync{{ID: m.ID + "/define", Kind: "define"}}
 	}
-	rec, err := s.Repo.CreateQueued(m, queue)
+	rec, err := s.Records.CreateQueued(m, queue)
 	if err == nil {
-		s.syncTracker(&rec, events)
+		s.syncTracker(&rec)
 	}
 	return rec, err
 }

@@ -88,7 +88,7 @@ func decisionLine(h, id, decision, note string) string {
 }
 
 func (s *App) DefaultActor() string {
-	if out, e := s.Catalog.UserName(); e == nil {
+	if out, e := s.Identity.UserName(); e == nil {
 		if v := strings.TrimSpace(out); v != "" {
 			return v
 		}
@@ -220,7 +220,7 @@ func (s *App) decide(req decisionRequest) (decisionOutcome, error) {
 		if r.DefinitionHash != r.State.SpecHash {
 			return mission.Problem("brief_changed", "the mission brief changed after the review opened; inspect it with:\n  mission steps %s", r.Handle)
 		}
-		p, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, cs.Evidence)
+		p, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, cs.Evidence)
 		if e != nil {
 			return e
 		}

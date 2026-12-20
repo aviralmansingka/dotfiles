@@ -54,9 +54,9 @@ func TestStaleSaveCannotDropClaimedAttempt(t *testing.T) {
 
 func TestDivergentLockCannotDropClaimedAttempt(t *testing.T) {
 	s, h := ledgerFixture(t)
-	otherStore, e := vaultfs.Open(s.Repo.VaultPath(), vaultfs.WithLockDir(t.TempDir()))
+	otherStore, e := vaultfs.Open(s.Files.VaultPath(), vaultfs.WithLockDir(t.TempDir()))
 	must(t, e)
-	other := newApp(vaultStore{otherStore}, "mission")
+	other := newApp(otherStore, "mission")
 	loaded, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {
 		_, e := other.mutate(h, func(r *mission.Record) error {

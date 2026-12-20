@@ -83,7 +83,7 @@ func (s *App) Watch(h string, n int, now time.Time) error {
 	}
 	beats := map[string]time.Time{}
 	for _, a := range r.State.Attempts {
-		if a.Status == "running" && a.Machine == s.Catalog.Machine() {
+		if a.Status == "running" && a.Machine == s.Host.Machine() {
 			if beats[a.ID], _, e = s.Beats.LastBeat(a.ID); e != nil {
 				return e
 			}
@@ -135,7 +135,7 @@ func (s *App) watchLog(h string, n int, e error) {
 	if le != nil {
 		return
 	}
-	p, le := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, filepath.ToSlash(filepath.Join("artifacts", fmt.Sprintf("sortie-%d", n), "watch.log")))
+	p, le := s.Files.Path(r.Mission.Repo, r.Mission.Slug, filepath.ToSlash(filepath.Join("artifacts", fmt.Sprintf("sortie-%d", n), "watch.log")))
 	if le != nil || os.MkdirAll(filepath.Dir(p), 0o700) != nil {
 		return
 	}

@@ -66,3 +66,9 @@ func ParseMarkdown(b []byte, v any) (string, error) {
 func ArtifactPath(dir, artifact string) string {
 	return filepath.Join(dir, filepath.FromSlash(artifact))
 }
+
+func (*Store) Write(path string, data []byte) error { return AtomicWrite(path, data) }
+
+func (*Store) Markdown(v any, body string) ([]byte, error) { return Markdown(v, body) }
+
+func (*Store) ParseMarkdown(data []byte, v any) (string, error) { return ParseMarkdown(data, v) }

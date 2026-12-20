@@ -48,22 +48,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-type testCatalog struct{ gitworktree.Catalog }
-
-func (testCatalog) SessionHeader(file string) (mission.SessionHeader, error) {
-	return pisession.Header(file)
-}
-
-type vaultStore struct{ *vaultfs.Store }
-
-func (vaultStore) Write(path string, data []byte) error { return vaultfs.AtomicWrite(path, data) }
-
-func (vaultStore) Markdown(v any, body string) ([]byte, error) { return vaultfs.Markdown(v, body) }
-
-func (vaultStore) ParseMarkdown(data []byte, v any) (string, error) {
-	return vaultfs.ParseMarkdown(data, v)
-}
-
 func openSQLite(ctx context.Context, path string) (*sqlitebus.Store, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -107,9 +91,12 @@ func (b *testBus) LastBeat(run string) (time.Time, bool, error) {
 	return st.LastBeat(context.Background(), run)
 }
 
-func newApp(v Vault, writer string) *App {
+func newApp(store *vaultfs.Store, writer string) *App {
 	b := &testBus{}
-	return &App{Repo: v, Checks: checks.New(), Catalog: testCatalog{}, Worktrees: gitworktree.Workspace{},
+	git, worktrees := gitworktree.Catalog{}, gitworktree.Workspace{}
+	return &App{Records: store, Repos: store, Files: store, Definitions: store, Format: store, Outbox: store,
+		Checkouts: git, Refs: git, Changes: git, Host: git, Identity: git, Sessions: pisession.Headers{},
+		Worktrees: worktrees, Branches: worktrees, Checks: checks.New(),
 		Beats: b, Rex: rexSeam{}, Procs: osproc.Starter{}, Bus: b.bus, Exe: stubExe, BeatEvery: 30 * time.Second, Version: func() string { return "test" }, Writer: writer}
 }
 

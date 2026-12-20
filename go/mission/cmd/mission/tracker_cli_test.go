@@ -21,7 +21,7 @@ func TestSyncAfterWrite(t *testing.T) {
 	ticket := mission.Ticket{Tracker: "fake", ID: "42", URL: "https://example.org/42", BlockHash: "sha256:block"}
 	offline := true
 	f.OnSync = func(r tracker.Record, event tracker.Event) (*mission.Ticket, error) {
-		stored, err := s.Repo.Read(r.Handle)
+		stored, err := s.Records.Read(r.Handle)
 		must(t, err)
 		if !reflect.DeepEqual(tracker.Project(stored), r) {
 			t.Fatalf("%s sent before vault commit: %+v", event.Kind, r)
