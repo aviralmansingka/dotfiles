@@ -213,6 +213,9 @@ func (b *Bridge) inboundPost(ctx context.Context, m Message) error {
 	if in.Mentions, err = bus.ResolveKnownMentions(in.Author, text, actors); err != nil {
 		return err
 	}
+	if _, mapped := b.Config.Users[m.User]; !mapped {
+		in.Mentions = slices.DeleteFunc(in.Mentions, bus.IsAgent)
+	}
 	posted, err := b.Store.Post(ctx, in)
 	if err != nil {
 		return fmt.Errorf("slack %s/%s: %w", m.Channel, m.TS, err)
