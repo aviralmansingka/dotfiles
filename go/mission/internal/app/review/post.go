@@ -1,0 +1,164 @@
+package review
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+
+	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/bus"
+)
+
+func MissionPost(ctx context.Context, b bus.Store, in bus.PostInput, paths []string, open func() (Records, error)) (bus.PostResult, error) {
+	var zero bus.PostResult
+	verdict, hasVerdict := in.Labels["verdict"]
+	if in.Labels["kind"] == "verdict" || hasVerdict {
+		if in.Labels["kind"] != "verdict" || verdict != "pass" && verdict != "fail" {
+			return zero, mission.Problem("usage", "verdict posts need kind=verdict and verdict=pass|fail")
+		}
+	}
+	handle := strings.TrimPrefix(in.Channel, "m/")
+	if handle == in.Channel || strings.Count(handle, "/") != 1 {
+		return zero, mission.Problem("usage", "evidence and verdict posts need a mission step thread")
+	}
+	if h := os.Getenv("MISSION_HANDLE"); h != "" && h != handle {
+		return zero, mission.Problem("run_mismatch", "post channel does not match MISSION_HANDLE")
+	}
+	if len(paths) > 16 {
+		return zero, mission.Problem("usage", "post accepts at most 16 evidence files")
+	}
+	for key := range in.Labels {
+		if strings.HasPrefix(key, "evidence.") {
+			return zero, mission.Problem("usage", "evidence labels are supplied by --evidence")
+		}
+	}
+	var evidence []mission.Evidence
+	for i, path := range paths {
+		if strings.TrimSpace(path) == "" {
+			return zero, mission.Problem("invalid_evidence", "evidence needs a file path")
+		}
+		path, err := filepath.Abs(path)
+		if err != nil {
+			return zero, err
+		}
+		data, err := ledger.BoundedFile(path, 16<<20)
+		if err != nil {
+			return zero, mission.Problem("invalid_evidence", "%s: %v", path, err)
+		}
+		ev := mission.Evidence{Path: path, Hash: mission.Digest(data)}
+		evidence = append(evidence, ev)
+		in.Labels[fmt.Sprintf("evidence.%d.path", i+1)] = ev.Path
+		in.Labels[fmt.Sprintf("evidence.%d.sha256", i+1)] = ev.Hash
+	}
+	s, err := open()
+	if err != nil {
+		return zero, err
+	}
+	r, err := s.Load(handle)
+	if err != nil {
+		return zero, err
+	}
+	envRun := cmp.Or(os.Getenv("MISSION_RUN"), os.Getenv("MISSION_ATTEMPT"))
+	if run := in.Labels["run"]; run != "" && envRun != "" && run != envRun {
+		return zero, mission.Problem("run_mismatch", "post run does not match MISSION_RUN")
+	}
+	run := cmp.Or(in.Labels["run"], envRun)
+	if run == "" {
+		run = r.State.Active
+	}
+	a, err := mission.FindAttempt(&r.State, run)
+	if err != nil {
+		return zero, err
+	}
+	if step := in.Labels["step"]; step != "" && step != a.Step {
+		return zero, mission.Problem("run_mismatch", "post step does not match run %s", run)
+	}
+	if step := os.Getenv("MISSION_STEP"); step != "" && step != a.Step {
+		return zero, mission.Problem("run_mismatch", "post run does not match MISSION_STEP")
+	}
+	root := r.State.Steps[a.Step].ThreadID
+	if root == 0 || in.Re != 0 && in.Re != root {
+		return zero, mission.Problem("run_mismatch", "post must use the thread for %s run %s", a.Step, run)
+	}
+	thread, err := b.Read(ctx, bus.ReadFilter{Thread: root, Limit: 1})
+	if err != nil {
+		return zero, err
+	}
+	if len(thread) == 0 || thread[0].Channel != in.Channel || thread[0].Re != 0 || thread[0].Labels["step"] != a.Step {
+		return zero, mission.Problem("run_mismatch", "stored step thread does not match the bus")
+	}
+	in.Re = root
+	in.Labels["step"], in.Labels["run"] = a.Step, run
+	if err := bus.ValidLabels(in.Labels, false); err != nil {
+		return zero, err
+	}
+	if strings.TrimSpace(in.Text) == "" {
+		return zero, mission.Problem("usage", "post text must not be empty")
+	}
+	if in.IdempotencyKey != "" {
+		for after := int64(0); ; {
+			messages, err := b.Read(ctx, bus.ReadFilter{Author: in.Author, After: after, Limit: 1000})
+			if err != nil {
+				return zero, err
+			}
+			for _, old := range messages {
+				if old.IdempotencyKey == in.IdempotencyKey {
+					if old.Channel != in.Channel || old.Re != in.Re || old.Text != in.Text || !reflect.DeepEqual(old.Labels, in.Labels) {
+						return zero, &bus.IdempotencyConflict{OriginalID: old.ID}
+					}
+				}
+			}
+			if len(messages) < 1000 {
+				break
+			}
+			after = messages[len(messages)-1].ID
+		}
+	} else {
+		in.IdempotencyKey = mission.UID("post-")
+	}
+	request := in
+	request.Mentions = nil
+	data, _ := json.Marshal(request)
+	finger := mission.Digest(data)
+	id := "post-" + mission.Digest([]byte(in.Author+"\x00"+in.IdempotencyKey))
+	_, err = s.Update(handle, func(r *mission.Record) error {
+		if found, conflict := r.State.Replayed(id, run, finger); conflict {
+			return mission.Problem("event_conflict", "post idempotency key reused with different content")
+		} else if found {
+			return mission.ErrNoWrite
+		}
+		if err := r.RequireOpen(); err != nil {
+			return err
+		}
+		a, err := r.State.HeldRun(run)
+		if err != nil {
+			return err
+		}
+		if r.State.Steps[a.Step].ThreadID != in.Re {
+			return mission.Problem("run_mismatch", "step thread changed while posting")
+		}
+		count := len(evidence)
+		if verdict != "" {
+			count++
+		}
+		if e := a.RoomForEvents(count); e != nil {
+			return e
+		}
+		a.RecordPost(id, in.Author, in.Text, verdict, finger, evidence)
+		return nil
+	})
+	if err != nil {
+		return zero, err
+	}
+	result, err := b.Post(ctx, in)
+	if err != nil {
+		result.Message.IdempotencyKey = in.IdempotencyKey
+	}
+	return result, err
+}

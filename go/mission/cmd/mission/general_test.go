@@ -10,11 +10,12 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/adapters/vaultfs"
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/runs"
 	"mission.local/prototype/internal/domain/mission"
 )
 
-func generalCLI(t *testing.T, s *missions.App, argv ...string) (any, error) {
+func generalCLI(t *testing.T, s *app, argv ...string) (any, error) {
 	t.Helper()
 	a, e := parseArgs(argv)
 	must(t, e)
@@ -25,7 +26,7 @@ func TestList(t *testing.T) {
 	t.Setenv("MISSION_ACTOR", "")
 	s, e := openApp(t, t.TempDir())
 	must(t, e)
-	_, e = s.Repos.AddRepo("dotfiles", t.TempDir(), "")
+	_, e = s.Store.AddRepo("dotfiles", t.TempDir(), "")
 	must(t, e)
 	type example struct {
 		status               mission.MissionStatus
@@ -68,9 +69,9 @@ func TestList(t *testing.T) {
 		if tc.checkpoint != "" {
 			m.Checkpoints = []mission.Checkpoint{{ID: tc.checkpoint, After: tc.current, Kind: "human", Question: "Approve layout?"}}
 		}
-		r, e := s.Create(m)
+		r, e := s.ledger().Create(m)
 		must(t, e)
-		_, e = s.Update(r.Handle, func(r *mission.Record) error {
+		_, e = s.ledger().Update(r.Handle, func(r *mission.Record) error {
 			s := &r.State
 			s.Status, s.Current, s.Sortie = tc.status, tc.current, tc.sortie
 			s.Pending, s.Question = tc.checkpoint, tc.question
@@ -135,7 +136,7 @@ func TestList(t *testing.T) {
 		}
 	}
 
-	vault := s.Files.VaultPath()
+	vault := s.Store.VaultPath()
 	t.Run("plain", func(t *testing.T) {
 		text := captureStdout(t, func() {
 			if code := execute([]string{"list", "--vault", vault}); code != 0 {
@@ -157,7 +158,7 @@ func TestList(t *testing.T) {
 		if !env.OK {
 			t.Fatal(env.Error)
 		}
-		var records []missions.RecordView
+		var records []ledger.RecordView
 		must(t, json.Unmarshal(env.Data, &records))
 		var handles []string
 		for _, r := range records {
@@ -183,7 +184,7 @@ func TestList(t *testing.T) {
 				if r.PendingReview != nil || len(s.Checkpoints) != 0 {
 					t.Errorf("%s: unexpected checkpoint: %+v", r.Handle, s.Checkpoints)
 				}
-			} else if r.PendingReview == nil || *r.PendingReview != (missions.PendingReview{ID: tc.checkpoint, Question: "Approve layout?", Evidence: "artifacts/001/layout.md"}) || s.Checkpoints[tc.checkpoint].Status != "pending" {
+			} else if r.PendingReview == nil || *r.PendingReview != (ledger.PendingReview{ID: tc.checkpoint, Question: "Approve layout?", Evidence: "artifacts/001/layout.md"}) || s.Checkpoints[tc.checkpoint].Status != "pending" {
 				t.Errorf("%s: wrong pending checkpoint: %+v", r.Handle, r.PendingReview)
 			}
 		}
@@ -196,9 +197,9 @@ func TestDefineFreezesMerged(t *testing.T) {
 	for _, status := range []mission.StepStatus{"passed", "pending", "failed", "running"} {
 		t.Run(string(status), func(t *testing.T) {
 			s, h := fixture(t)
-			_, e := s.Update(h, func(r *mission.Record) error { r.State.Steps["S02"] = mission.StepState{Status: status}; return nil })
+			_, e := s.ledger().Update(h, func(r *mission.Record) error { r.State.Steps["S02"] = mission.StepState{Status: status}; return nil })
 			must(t, e)
-			r, e := s.Load(h)
+			r, e := s.ledger().Load(h)
 			must(t, e)
 			r.Mission.Steps[1].Title = "Edited"
 			b, e := vaultfs.Markdown(r.Mission, r.Mission.Body)
@@ -212,7 +213,7 @@ func TestDefineFreezesMerged(t *testing.T) {
 				}
 			} else {
 				must(t, e)
-				r, e = s.Load(h)
+				r, e = s.ledger().Load(h)
 				must(t, e)
 				if r.Mission.Steps[1].Title != "Edited" {
 					t.Fatal("not edited")
@@ -241,7 +242,7 @@ func TestAcceptByMission(t *testing.T) {
 			args = append(args, "--note", "Approved")
 			_, e := generalCLI(t, s, args...)
 			must(t, e)
-			got, e := s.Load(h)
+			got, e := s.ledger().Load(h)
 			must(t, e)
 			if got.State.Checkpoints["C01"].Status != "accepted" || got.State.Status != "running" || len(got.State.Decisions) != 1 || got.State.Decisions[0].EvidenceHash != r.State.Checkpoints["C01"].Hash {
 				t.Fatalf("accept: %+v", got.State)
@@ -250,7 +251,7 @@ func TestAcceptByMission(t *testing.T) {
 	}
 	t.Run("two pending", func(t *testing.T) {
 		s, h, _, _ := pendingFixture(t)
-		_, e := s.Update(h, func(r *mission.Record) error {
+		_, e := s.ledger().Update(h, func(r *mission.Record) error {
 			r.State.Checkpoints["C02"] = mission.CheckState{Status: "pending"}
 			return nil
 		})
@@ -259,7 +260,7 @@ func TestAcceptByMission(t *testing.T) {
 		wantCode(t, e, "review_ambiguous")
 		_, e = generalCLI(t, s, "accept", h, "C01", "--note", "Approved")
 		must(t, e)
-		r, e := s.Load(h)
+		r, e := s.ledger().Load(h)
 		must(t, e)
 		if r.State.Pending != "C02" || r.State.Status != "waiting" {
 			t.Fatalf("lost other checkpoint: %+v", r.State)
@@ -272,7 +273,7 @@ func TestAcceptByMission(t *testing.T) {
 			_, e := generalCLI(t, s, "accept", h, "--note", "Approved")
 			wantCode(t, e, "evidence_changed")
 		}
-		r, e := s.Load(h)
+		r, e := s.ledger().Load(h)
 		must(t, e)
 		if r.State.Revision != before.State.Revision || len(r.State.Attempts[0].Verifications) != len(before.State.Attempts[0].Verifications) {
 			t.Fatal("accept mutated or reran checks")
@@ -280,7 +281,7 @@ func TestAcceptByMission(t *testing.T) {
 	})
 	t.Run("changed brief", func(t *testing.T) {
 		s, h, _, _ := pendingFixture(t)
-		d, e := s.Files.Dir(h)
+		d, e := s.Store.Dir(h)
 		must(t, e)
 		p := filepath.Join(d, "mission.md")
 		b, e := os.ReadFile(p)
@@ -294,11 +295,11 @@ func TestAcceptByMission(t *testing.T) {
 func TestCancelSucceededIsNoop(t *testing.T) {
 	t.Setenv("MISSION_ACTOR", "")
 	s, h := fixture(t)
-	before, e := s.Update(h, func(r *mission.Record) error { r.State.Status = "succeeded"; return nil })
+	before, e := s.ledger().Update(h, func(r *mission.Record) error { r.State.Status = "succeeded"; return nil })
 	must(t, e)
 	v, e := generalCLI(t, s, "cancel", h, "--note", "cleanup")
 	must(t, e)
-	r, e := s.Load(h)
+	r, e := s.ledger().Load(h)
 	must(t, e)
 	if r.State.Revision != before.State.Revision || r.State.Status != "succeeded" {
 		t.Fatal("cancel changed succeeded")
@@ -309,7 +310,7 @@ func TestCancelSucceededIsNoop(t *testing.T) {
 	s, h = fixture(t)
 	_, e = generalCLI(t, s, "cancel", h, "--note", "stop")
 	must(t, e)
-	r, e = s.Load(h)
+	r, e = s.ledger().Load(h)
 	must(t, e)
 	if r.State.Status != "canceled" {
 		t.Fatal(r.State.Status)
@@ -325,7 +326,7 @@ func TestCommanderRefused(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	r, e := s.Load(h)
+	r, e := s.ledger().Load(h)
 	must(t, e)
 	b, e := vaultfs.Markdown(r.Mission, r.Mission.Body)
 	must(t, e)
@@ -358,7 +359,7 @@ func TestRemovedCommands(t *testing.T) {
 	t.Setenv("MISSION_ACTOR", "")
 	s, _ := fixture(t)
 	for _, cmd := range []string{"ui", "render", "create", "review"} {
-		env := runCLI(t, "--json", cmd, "--vault", s.Files.VaultPath())
+		env := runCLI(t, "--json", cmd, "--vault", s.Store.VaultPath())
 		if env.OK || env.Error.Code != "usage" {
 			t.Errorf("%s: %+v", cmd, env)
 		}
@@ -367,13 +368,13 @@ func TestRemovedCommands(t *testing.T) {
 		}
 	}
 	for _, cmd := range []string{"plan", "deploy", "launch"} {
-		env := runCLI(t, "--json", cmd, "--ack", "--mux", "rex", "--launch-id", "old", "--vault", s.Files.VaultPath())
+		env := runCLI(t, "--json", cmd, "--ack", "--mux", "rex", "--launch-id", "old", "--vault", s.Store.VaultPath())
 		if env.OK || env.Error.Code != "usage" || !strings.Contains(env.Error.Message, "mission start") {
 			t.Errorf("%s: want a migration error naming start, got %+v", cmd, env)
 		}
 	}
 	for _, flag := range []string{"ack", "release", "launch-id", "mux"} {
-		env := runCLI(t, "--json", "attach", "--as", "captain-test", "--"+flag, "old", "--vault", s.Files.VaultPath())
+		env := runCLI(t, "--json", "attach", "--as", "captain-test", "--"+flag, "old", "--vault", s.Store.VaultPath())
 		if env.OK || !strings.Contains(env.Error.Message, "unknown option --"+flag) {
 			t.Errorf("accepted the removed flag --%s: %+v", flag, env)
 		}
@@ -403,7 +404,7 @@ func TestDemoRecordsLoad(t *testing.T) {
 		t.Fatalf("demo states: %v", states)
 	}
 	opened := runCLI(t, "open", "dotfiles/lifecycle-hooks", "S01", "--vault", vault, "--json")
-	var view missions.OpenView
+	var view runs.OpenView
 	must(t, json.Unmarshal(opened.Data, &view))
 	if view.Action != "print" || view.Step != "S01" || !strings.Contains(view.Command, "demo-session.jsonl") {
 		t.Fatalf("demo open: %+v", view)

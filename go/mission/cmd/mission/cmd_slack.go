@@ -12,7 +12,7 @@ import (
 	"syscall"
 
 	"mission.local/prototype/internal/adapters/slack"
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ui/holotable"
@@ -66,7 +66,7 @@ func runSlack(ctx context.Context, a Args) error {
 	}
 	store, err := openBus(ctx)
 	if err != nil {
-		return missions.BusError(err)
+		return ledger.BusError(err)
 	}
 	defer store.Close()
 	bridge, err := newSlackBridge(ctx, store, a, client)
@@ -104,7 +104,7 @@ func syncSlackOnce(ctx context.Context, a Args) error {
 	}
 	store, err := openBus(ctx)
 	if err != nil {
-		return missions.BusError(err)
+		return ledger.BusError(err)
 	}
 	defer store.Close()
 	bridge, err := newSlackBridge(ctx, store, a, client)
@@ -143,7 +143,7 @@ func newSlackBridge(ctx context.Context, store missionBus, a Args, client *slack
 	}
 	cfg, err := slack.LoadConfig(path)
 	if err != nil {
-		return nil, missions.BusError(err)
+		return nil, ledger.BusError(err)
 	}
 	botUser, scopes, err := client.BotUser(ctx)
 	if err != nil {

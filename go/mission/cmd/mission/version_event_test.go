@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -16,9 +16,9 @@ func stampBuild(t *testing.T, revision, at, rex string) {
 	rexVersionRead = func() string { return rex }
 }
 
-func versionEventsOf(t *testing.T, s *missions.App, handle, attempt string) []mission.Event {
+func versionEventsOf(t *testing.T, s *app, handle, attempt string) []mission.Event {
 	t.Helper()
-	r, e := s.Load(handle)
+	r, e := s.ledger().Load(handle)
 	must(t, e)
 	a, e := mission.FindAttempt(&r.State, attempt)
 	must(t, e)
@@ -72,7 +72,7 @@ func TestClaimStartsWithoutRex(t *testing.T) {
 	if got := rexVersion(); got != versionUnknown {
 		t.Fatalf("rex version without a rex binary = %q, want %q", got, versionUnknown)
 	}
-	c, e := s.Claim(h, "", missions.RunSpec{Actor: "scout", SessionID: "session-test"})
+	c, e := s.claims().Claim(h, "", claims.RunSpec{Actor: "scout", SessionID: "session-test"})
 	if e != nil {
 		t.Fatalf("a launch with no rex must start: %v", e)
 	}

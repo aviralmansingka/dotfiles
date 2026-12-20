@@ -13,7 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/ui/holotable"
 )
 
@@ -99,7 +99,7 @@ func TestHolotableSidebarShowsTheBusIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		actor, err := missions.Actor(busProfile(a))
+		actor, err := ledger.Actor(busProfile(a))
 		if err != nil {
 			t.Fatal(err)
 		}

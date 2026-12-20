@@ -8,13 +8,13 @@ import (
 	"strconv"
 	"testing"
 
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/ports/bus"
 )
 
 func TestDecisionBusRecordsAndRelaysHumanReply(t *testing.T) {
 	s, h, _ := askFixture(t)
-	dir, err := s.Files.Dir(h)
+	dir, err := s.Store.Dir(h)
 	must(t, err)
 	vault := filepath.Dir(filepath.Dir(filepath.Dir(dir)))
 	t.Setenv("MISSION_VAULT", t.TempDir())
@@ -22,15 +22,15 @@ func TestDecisionBusRecordsAndRelaysHumanReply(t *testing.T) {
 	must(t, err)
 	v, err := askCmd(t, s, h, "S01", "--text", "Which branch?", "--to", "general", "--as", "commander")
 	must(t, err)
-	question := v.(missions.AskReceipt).Message
+	question := v.(review.AskReceipt).Message
 	underlying, err := s.Bus()
 	must(t, err)
 	wrapped := decisionBus{Store: underlying, Args: args}
-	before, err := s.Load(h)
+	before, err := s.ledger().Load(h)
 	must(t, err)
 	other, err := wrapped.Post(context.Background(), bus.PostInput{Author: "another-human", Re: question.ID, Text: "Unrequested opinion"})
 	must(t, err)
-	after, err := s.Load(h)
+	after, err := s.ledger().Load(h)
 	must(t, err)
 	if other.Message.Labels["kind"] == "answer" || !reflect.DeepEqual(before, after) {
 		t.Fatal("an untagged human's plain reply recorded a decision")
@@ -43,7 +43,7 @@ func TestDecisionBusRecordsAndRelaysHumanReply(t *testing.T) {
 	if !replay.Duplicate || replay.Message.ID != first.Message.ID {
 		t.Fatalf("plain UI answer replay changed: %+v %+v", first, replay)
 	}
-	r, err := s.Load(h)
+	r, err := s.ledger().Load(h)
 	must(t, err)
 	decisions := 0
 	for _, event := range r.State.Attempts[0].Events {
@@ -67,7 +67,7 @@ func TestDecisionAnswerQuotedEscalationReply(t *testing.T) {
 	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	f.claim("S01")
-	var question missions.AskReceipt
+	var question review.AskReceipt
 	must(t, json.Unmarshal(f.ok("commander", "ask", f.handle, "S01", "--text", "Which branch?", "--to", "general"), &question))
 	var quote bus.PostResult
 	must(t, json.Unmarshal(f.ok("commander", "reply", strconv.FormatInt(question.Message.ID, 10), "Additional context"), &quote))
@@ -100,10 +100,10 @@ func TestDecisionAnswerReplayAndValidation(t *testing.T) {
 	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	claim := f.claim("S01")
-	var question missions.AskReceipt
+	var question review.AskReceipt
 	ask := []string{"ask", f.handle, "S01", "--text", "Which branch?", "--idempotency-key", "question"}
 	must(t, json.Unmarshal(f.ok(ledgerTrooper, ask...), &question))
-	var replay missions.AskReceipt
+	var replay review.AskReceipt
 	must(t, json.Unmarshal(f.ok(ledgerTrooper, ask...), &replay))
 	if !reflect.DeepEqual(question, replay) {
 		t.Fatalf("ask replay changed: %+v %+v", question, replay)
@@ -152,7 +152,7 @@ func TestDecisionAnswerClosedMissionAndBusKeyCollision(t *testing.T) {
 	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	f.claim("S01")
-	var question missions.AskReceipt
+	var question review.AskReceipt
 	must(t, json.Unmarshal(f.ok(ledgerTrooper, "ask", f.handle, "S01", "--text", "Which branch?"), &question))
 	target := strconv.FormatInt(question.Message.ID, 10)
 	f.ok(ledgerCaptain, "reply", target, "Ordinary chat", "--idempotency-key", "used")

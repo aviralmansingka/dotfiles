@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"mission.local/prototype/internal/adapters/vaultfs"
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -32,14 +32,14 @@ func stepArgs(a Args) (handle, step string, rest []string) {
 	return handle, "", p
 }
 
-func cmdBoard(a Args, s *missions.App) (any, error) {
+func cmdBoard(a Args, s *app) (any, error) {
 	if !a.Has("record") {
-		return s.Board(a.At(1), a.Get("state"))
+		return s.views().Board(a.At(1), a.Get("state"))
 	}
-	return s.BoardRecord(a.At(1))
+	return s.views().BoardRecord(a.At(1))
 }
 
-func cmdDefine(a Args, s *missions.App) (any, error) {
+func cmdDefine(a Args, s *app) (any, error) {
 	h := a.At(1)
 	file := a.Get("file")
 	if h == "" || file == "" {
@@ -62,27 +62,27 @@ func cmdDefine(a Args, s *missions.App) (any, error) {
 	for _, warning := range mission.DeprecationWarnings(m) {
 		fmt.Fprintln(os.Stderr, "warning: "+warning)
 	}
-	return s.Define(h, m, a.Get("revision"))
+	return s.definer().Define(h, m, a.Get("revision"))
 }
 
-func cmdOpen(a Args, s *missions.App) (any, error) {
+func cmdOpen(a Args, s *app) (any, error) {
 	h, step, rest := stepArgs(a)
 	run := ""
 	if len(rest) > 0 {
 		run = rest[0]
 	}
-	return s.Open(h, step, run, a.Has("go"))
+	return s.opener().Open(h, step, run, a.Has("go"))
 }
 
-func cmdAccept(a Args, s *missions.App) (any, error) {
+func cmdAccept(a Args, s *app) (any, error) {
 	if a.At(1) == "" || len(a.Pos) > 3 {
 		return nil, mission.Problem("usage", "accept needs a mission: mission accept REPO/SLUG [C02] --note TEXT")
 	}
-	actor, e := missions.Actor(busProfile(a))
+	actor, e := ledger.Actor(busProfile(a))
 	if e != nil {
 		return nil, e
 	}
-	return s.Accept(a.At(1), a.At(2), a.Get("note"), actor)
+	return s.review().Accept(a.At(1), a.At(2), a.Get("note"), actor)
 }
 
 func authorize(cmd string, a Args) error {

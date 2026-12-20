@@ -5,7 +5,13 @@ import (
 	"fmt"
 	"strings"
 
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/claims"
+	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/review"
+	"mission.local/prototype/internal/app/runs"
+	"mission.local/prototype/internal/app/sortie"
+	"mission.local/prototype/internal/app/verify"
+	"mission.local/prototype/internal/app/views"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -19,7 +25,7 @@ func humanLines(v any, e error) []string {
 		return []string{code + ": " + e.Error()}
 	}
 	switch x := v.(type) {
-	case []missions.StepRow:
+	case []views.StepRow:
 		out := make([]string, 0, len(x))
 		for _, r := range x {
 			out = append(out, rowLine(r))
@@ -28,7 +34,7 @@ func humanLines(v any, e error) []string {
 			out = append(out, "no steps")
 		}
 		return out
-	case missions.Completion:
+	case verify.Completion:
 		line := fmt.Sprintf("%s %s %s (run %s)", x.Handle, x.Step, x.Status, x.Attempt)
 		if x.Checks != "" {
 			line += " · " + x.Checks
@@ -36,7 +42,7 @@ func humanLines(v any, e error) []string {
 		return []string{withNext(line, x.NextCommand)}
 	case mission.Claim:
 		return []string{fmt.Sprintf("%s %s claimed by %s (run %s); brief %s; finish with: mission complete %s %s", x.Handle, x.Step.ID, x.Attempt.Agent, x.Attempt.ID, x.Environment["MISSION_BRIEF"], x.Handle, x.Step.ID)}
-	case missions.OpenView:
+	case runs.OpenView:
 		line := fmt.Sprintf("%s %s run %s on %s: %s", x.Handle, x.Step, x.Run, x.Machine, x.Action)
 		if x.Window != "" {
 			line += " window " + x.Window
@@ -45,20 +51,20 @@ func humanLines(v any, e error) []string {
 			line += " → " + x.Command
 		}
 		return []string{line}
-	case missions.ClosedView:
+	case sortie.ClosedView:
 		if x.Already {
 			return []string{x.Handle + " already " + string(x.Status)}
 		}
 		return []string{x.Handle + " " + string(x.Status) + platformSuffix(x.CloseNote)}
 	case mission.Record:
-		return []string{recordLine(missions.View(x))}
-	case missions.RecordView:
+		return []string{recordLine(ledger.View(x))}
+	case ledger.RecordView:
 		return []string{recordLine(x)}
-	case missions.ContextView:
+	case claims.ContextView:
 		return []string{recordLine(x.RecordView)}
-	case missions.DecisionView:
+	case review.DecisionView:
 		return []string{recordLine(x.RecordView)}
-	case []missions.RecordView:
+	case []ledger.RecordView:
 		out := []string{}
 		for _, r := range x {
 			out = append(out, recordLine(r))
@@ -75,7 +81,7 @@ func humanLines(v any, e error) []string {
 			}
 			return out
 		}
-	case missions.MissionList:
+	case views.MissionList:
 		out := []string{}
 		for _, r := range x {
 			out = append(out, missionLine(r))
@@ -86,9 +92,9 @@ func humanLines(v any, e error) []string {
 	return []string{string(b)}
 }
 
-func rowLine(r missions.StepRow) string {
+func rowLine(r views.StepRow) string {
 	parts := []string{r.Handle, r.Step, r.State}
-	if r.Claim != "" && r.Claim != missions.ClaimReleased {
+	if r.Claim != "" && r.Claim != claims.ClaimReleased {
 		claim := "claim " + r.Claim
 		if r.ClaimSince != "" {
 			claim += " for " + r.ClaimSince
@@ -111,7 +117,7 @@ func rowLine(r missions.StepRow) string {
 	return withNext(strings.Join(parts, " · ")+" — "+r.Title, r.NextCommand)
 }
 
-func recordLine(v missions.RecordView) string {
+func recordLine(v ledger.RecordView) string {
 	line := fmt.Sprintf("%s %s", v.Handle, v.State.Status)
 	if v.State.Ticket != nil {
 		line += " · " + v.State.Ticket.URL
@@ -136,7 +142,7 @@ func platformSuffix(note string) string {
 	return ": " + note
 }
 
-func missionLine(r missions.RecordView) string {
+func missionLine(r ledger.RecordView) string {
 	captain := "-"
 	for _, sortie := range r.State.Sorties {
 		if sortie.Number == r.State.Sortie && sortie.Captain != "" {

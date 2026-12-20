@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ui/holotable"
 )
@@ -21,8 +21,8 @@ type decisionBus struct {
 }
 
 func (b decisionBus) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, error) {
-	result, handled, err := missions.DecisionReply(ctx, b.Store, in, func() (*missions.App, error) {
-		return loadApp(vaultPath(b.Args), "mission "+b.Args.At(0))
+	result, handled, err := review.DecisionReply(ctx, b.Store, in, func() (review.Records, error) {
+		return openLedger(vaultPath(b.Args), "mission "+b.Args.At(0))
 	})
 	if handled || err != nil {
 		return result, err

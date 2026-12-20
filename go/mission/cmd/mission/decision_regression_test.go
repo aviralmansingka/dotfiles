@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -18,13 +18,13 @@ func TestDecisionChainsIsolateWaitsAndPendingAsks(t *testing.T) {
 	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	claim := f.claim("S01")
-	ask := func(actor, text, to string) missions.AskReceipt {
+	ask := func(actor, text, to string) review.AskReceipt {
 		t.Helper()
 		args := []string{"ask", f.handle, "S01", "--text", text}
 		if to != "" {
 			args = append(args, "--to", to)
 		}
-		var result missions.AskReceipt
+		var result review.AskReceipt
 		must(t, json.Unmarshal(f.ok(actor, args...), &result))
 		return result
 	}
@@ -41,13 +41,13 @@ func TestDecisionChainsIsolateWaitsAndPendingAsks(t *testing.T) {
 			t.Fatalf("ambiguous escalation must not select question B: %+v", result)
 		}
 	}
-	for _, receipt := range []missions.AskReceipt{first, second} {
+	for _, receipt := range []review.AskReceipt{first, second} {
 		if !strings.Contains(receipt.Next, "mission.decision="+receipt.Message.Labels["mission.decision"]) || !strings.Contains(receipt.Next, "run="+claim.Attempt.ID) {
 			t.Fatalf("wait command omits decision chain or run: %s", receipt.Next)
 		}
 	}
 	f.ok(ledgerCaptain, "reply", strconv.FormatInt(second.Message.ID, 10), "Answer B", "--label", "kind=answer")
-	for i, receipt := range []missions.AskReceipt{first, second} {
+	for i, receipt := range []review.AskReceipt{first, second} {
 		cmd := exec.Command("/bin/sh", "-c", receipt.Next+" --timeout 30ms")
 		cmd.Dir, cmd.Env = f.root, f.env
 		data, err := cmd.Output()
@@ -60,7 +60,7 @@ func TestDecisionChainsIsolateWaitsAndPendingAsks(t *testing.T) {
 			t.Fatalf("answer B did not wake question B: %s, %v", data, err)
 		}
 	}
-	var list missions.AskListing
+	var list review.AskListing
 	must(t, json.Unmarshal(f.ok(ledgerCaptain, "ask", "--list", f.handle), &list))
 	if len(list.Pending) != 1 || list.Pending[0].ID != first.Message.ID || len(list.Delivered) != 1 {
 		t.Fatalf("answer B closed another decision chain: %+v", list)
@@ -76,7 +76,7 @@ func TestDecisionReplayNormalizesMentionOrder(t *testing.T) {
 	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	f.claim("S01")
-	var question missions.AskReceipt
+	var question review.AskReceipt
 	must(t, json.Unmarshal(f.ok(ledgerTrooper, "ask", f.handle, "S01", "--text", "Which branch?", "--to", "commander"), &question))
 	args := []string{"reply", strconv.FormatInt(question.Message.ID, 10), "Use main @" + ledgerTrooper + " @" + ledgerCaptain, "--label", "kind=answer", "--idempotency-key", "mention-order"}
 	var first, replay bus.PostResult
@@ -94,7 +94,7 @@ func TestAskPartialImportKeepsOriginalRunOnRetry(t *testing.T) {
 	original := f.claim("S01")
 	dir := filepath.Join(f.vault, "6_missions", f.handle)
 	must(t, os.MkdirAll(filepath.Join(dir, "asks"), 0700))
-	data, err := json.Marshal(missions.Ask{Handle: f.handle, Step: "S01", Text: "Legacy question without an attempt"})
+	data, err := json.Marshal(review.Ask{Handle: f.handle, Step: "S01", Text: "Legacy question without an attempt"})
 	must(t, err)
 	must(t, os.WriteFile(filepath.Join(dir, "asks", "a.json"), data, 0600))
 	bad := filepath.Join(dir, "asks", "b.json")
