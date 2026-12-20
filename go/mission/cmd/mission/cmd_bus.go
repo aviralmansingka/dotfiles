@@ -14,7 +14,8 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/adapters/unfurl"
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -135,7 +136,7 @@ func cmdBus(a Args, parseErr error) int {
 	profile := busProfile(a)
 	base := "mission"
 	if profile != "" || len(a.Flags["as"]) != 0 {
-		base += " --as " + missions.ShellQuote(profile)
+		base += " --as " + ledger.ShellQuote(profile)
 	}
 	out := busResponse{"next": base + " read"}
 	if parseErr != nil {
@@ -146,7 +147,7 @@ func cmdBus(a Args, parseErr error) int {
 		return emit(out, nil)
 	}
 	a.Pos = append(a.Pos, a.Command...)
-	actor, err := missions.Actor(profile)
+	actor, err := ledger.Actor(profile)
 	if err != nil {
 		return emit(out, err)
 	}
@@ -167,22 +168,22 @@ func cmdBus(a Args, parseErr error) int {
 	defer stop()
 	s, err := openBus(ctx)
 	if err != nil {
-		return emit(out, missions.BusError(err))
+		return emit(out, ledger.BusError(err))
 	}
 	defer s.Close()
 	if a.At(0) == "tail" {
 		if err := runTail(ctx, s, a, os.Stdout); err != nil {
-			return emit(out, missions.BusError(err))
+			return emit(out, ledger.BusError(err))
 		}
 		return 0
 	}
 	if a.At(0) == "attachment" {
-		return emit(out, missions.BusError(runAttachment(ctx, s, a, out)))
+		return emit(out, ledger.BusError(runAttachment(ctx, s, a, out)))
 	}
 	if a.At(0) == "unfurl" {
-		return emit(out, missions.BusError(runUnfurl(ctx, s, a, out)))
+		return emit(out, ledger.BusError(runUnfurl(ctx, s, a, out)))
 	}
-	return emit(out, missions.BusError(runBus(ctx, s, a, actor, base, out)))
+	return emit(out, ledger.BusError(runBus(ctx, s, a, actor, base, out)))
 }
 
 var busSubOptions = map[string][]string{
@@ -249,7 +250,7 @@ func runBus(ctx context.Context, s bus.Store, a Args, actor, base string, out bu
 			if err := s.CreateChannel(ctx, path, a.Has("private"), actor); err != nil {
 				return err
 			}
-			out["channel"], out["next"] = path, base+" read "+missions.ShellQuote(path)
+			out["channel"], out["next"] = path, base+" read "+ledger.ShellQuote(path)
 			return nil
 		}
 		if len(a.Pos) > 2 {
@@ -265,7 +266,7 @@ func runBus(ctx context.Context, s bus.Store, a Args, actor, base string, out bu
 		if err == nil {
 			out["channels"] = jsonList(channels)
 			if prefix != "" {
-				out["next"] = base + " read " + missions.ShellQuote(prefix+"/")
+				out["next"] = base + " read " + ledger.ShellQuote(prefix+"/")
 			}
 		}
 		return err
@@ -277,7 +278,7 @@ func runBus(ctx context.Context, s bus.Store, a Args, actor, base string, out bu
 			}
 			return err
 		}
-		target := missions.ShellQuote(p.Message.Channel)
+		target := ledger.ShellQuote(p.Message.Channel)
 		if p.Message.Re != 0 {
 			target = strconv.FormatInt(p.Message.Re, 10)
 		}
@@ -437,7 +438,7 @@ func cliChange(ctx context.Context, s bus.Store, a Args, actor string) (bus.Mess
 	}
 	text := a.At(2)
 	if hasFile {
-		body, err := missions.BoundedFile(a.Get("file"), 1<<20)
+		body, err := ledger.BoundedFile(a.Get("file"), 1<<20)
 		if err != nil {
 			return bus.Message{}, err
 		}
@@ -512,7 +513,7 @@ func cliTyping(ctx context.Context, s bus.Store, a Args, actor, base string, out
 		}
 	}
 	out["typers"] = here
-	target := missions.ShellQuote(channel)
+	target := ledger.ShellQuote(channel)
 	if thread != 0 {
 		target = strconv.FormatInt(thread, 10)
 	}
@@ -527,7 +528,7 @@ func cliPost(ctx context.Context, s bus.Store, a Args, actor string) (bus.PostRe
 		return zero, mission.Problem("usage", "%s CHANNEL|ID TEXT (or --file F)", a.At(0))
 	}
 	if _, supplied := a.Flags["file"]; supplied {
-		body, err := missions.BoundedFile(a.Get("file"), 1<<20)
+		body, err := ledger.BoundedFile(a.Get("file"), 1<<20)
 		if err != nil {
 			return zero, err
 		}
@@ -575,8 +576,8 @@ func cliPost(ctx context.Context, s bus.Store, a Args, actor string) (bus.PostRe
 	}
 	_, hasVerdict := labels["verdict"]
 	if len(a.Flags["evidence"]) > 0 || labels["kind"] == "verdict" || hasVerdict {
-		return missions.MissionPost(ctx, s, in, a.Flags["evidence"], func() (*missions.App, error) {
-			return loadApp(cmp.Or(os.Getenv("MISSION_VAULT"), "~/vault"), "mission "+a.At(0))
+		return review.MissionPost(ctx, s, in, a.Flags["evidence"], func() (review.Records, error) {
+			return openLedger(cmp.Or(os.Getenv("MISSION_VAULT"), "~/vault"), "mission "+a.At(0))
 		})
 	}
 	return decisionBus{Store: s, Args: a}.Post(ctx, in)
@@ -586,7 +587,7 @@ func attachFile(path string) (bus.AttachmentInput, error) {
 	if st, err := os.Stat(path); err == nil && st.Size() > bus.MaxAttachmentSize {
 		return bus.AttachmentInput{}, fmt.Errorf("%w: %s is %d bytes; the limit is %d", bus.ErrTooLarge, path, st.Size(), bus.MaxAttachmentSize)
 	}
-	data, err := missions.BoundedFile(path, bus.MaxAttachmentSize)
+	data, err := ledger.BoundedFile(path, bus.MaxAttachmentSize)
 	if err != nil {
 		return bus.AttachmentInput{}, mission.Problem("usage", "--attach %s: %v", path, err)
 	}
@@ -711,11 +712,11 @@ func busLabels(values []string, reading bool) ([]string, map[string]string, erro
 func readNext(base string, a Args, f bus.ReadFilter) string {
 	next := base + " read"
 	if target := a.At(1); target != "" {
-		next += " " + missions.ShellQuote(target)
+		next += " " + ledger.ShellQuote(target)
 	}
 	for _, flag := range []string{"re", "by", "label", "text", "limit"} {
 		for _, v := range a.Flags[flag] {
-			next += " --" + flag + " " + missions.ShellQuote(v)
+			next += " --" + flag + " " + ledger.ShellQuote(v)
 		}
 	}
 	if f.After > 0 {

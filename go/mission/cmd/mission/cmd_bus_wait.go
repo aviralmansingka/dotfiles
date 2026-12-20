@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/clock"
@@ -23,11 +23,11 @@ const defaultWaitTimeout = 30 * time.Minute
 func filterArgs(a Args) string {
 	var out string
 	if target := a.At(1); target != "" {
-		out += " " + missions.ShellQuote(target)
+		out += " " + ledger.ShellQuote(target)
 	}
 	for _, flag := range []string{"re", "by", "label", "text"} {
 		for _, v := range a.Flags[flag] {
-			out += " --" + flag + " " + missions.ShellQuote(v)
+			out += " --" + flag + " " + ledger.ShellQuote(v)
 		}
 	}
 	return out
@@ -149,7 +149,7 @@ func runWait(ctx context.Context, s bus.Store, a Args, base string, out busRespo
 	next := func(after int64) string {
 		n := base + " wait" + filterArgs(a) + " --after " + strconv.FormatInt(after, 10)
 		if _, has := a.Flags["timeout"]; has {
-			n += " --timeout " + missions.ShellQuote(a.Get("timeout"))
+			n += " --timeout " + ledger.ShellQuote(a.Get("timeout"))
 		}
 		return n
 	}
@@ -271,7 +271,7 @@ func runInbox(ctx context.Context, s bus.Store, a Args, actor, base string, out 
 		}
 		for _, flag := range []string{"reason", "wait", "limit"} {
 			if _, has := a.Flags[flag]; has {
-				n += " --" + flag + " " + missions.ShellQuote(a.Get(flag))
+				n += " --" + flag + " " + ledger.ShellQuote(a.Get(flag))
 			}
 		}
 		if after > 0 {

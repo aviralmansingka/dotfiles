@@ -1,0 +1,225 @@
+package review
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"mission.local/prototype/internal/adapters/blobstore"
+	"mission.local/prototype/internal/adapters/checks"
+	"mission.local/prototype/internal/adapters/gitworktree"
+	"mission.local/prototype/internal/adapters/osproc"
+	"mission.local/prototype/internal/adapters/pisession"
+	"mission.local/prototype/internal/adapters/rex"
+	"mission.local/prototype/internal/adapters/sqlitebus"
+	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/app/claims"
+	"mission.local/prototype/internal/app/define"
+	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/seat"
+	"mission.local/prototype/internal/app/sortie"
+	"mission.local/prototype/internal/app/verify"
+	"mission.local/prototype/internal/app/views"
+	"mission.local/prototype/internal/app/watch"
+	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/git"
+	"mission.local/prototype/internal/ports/proc"
+	"mission.local/prototype/internal/ports/tracker"
+	"mission.local/prototype/internal/ports/vault"
+)
+
+var stubExe string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "mission-app-")
+	if err != nil {
+		panic(err)
+	}
+	for _, entry := range os.Environ() {
+		if key, _, _ := strings.Cut(entry, "="); strings.HasPrefix(key, "MISSION_") && key != "MISSION_TEST_POSTGRES" && key != "MISSION_TEST_S3" {
+			os.Unsetenv(key)
+		}
+	}
+	if os.Getenv("USER") == "" {
+		os.Setenv("USER", "mission-test")
+	}
+	os.Setenv("MISSION_BUS", filepath.Join(dir, "bus.db"))
+	stubExe = filepath.Join(dir, "mission")
+	if err := os.WriteFile(stubExe, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+func openSQLite(ctx context.Context, path string) (*sqlitebus.Store, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	return sqlitebus.Open(ctx, path, blobstore.Dir(abs+".files"))
+}
+
+type testBus struct {
+	once  sync.Once
+	store *sqlitebus.Store
+	err   error
+}
+
+func (b *testBus) open() (*sqlitebus.Store, error) {
+	b.once.Do(func() { b.store, b.err = openSQLite(context.Background(), os.Getenv("MISSION_BUS")) })
+	return b.store, b.err
+}
+
+func (b *testBus) bus() (bus.Store, error) {
+	st, e := b.open()
+	if e != nil {
+		return nil, e
+	}
+	return st, nil
+}
+
+func (b *testBus) Beat(run string, at time.Time) error {
+	st, e := b.open()
+	if e != nil {
+		return e
+	}
+	return st.Beat(context.Background(), run, at)
+}
+
+func (b *testBus) LastBeat(run string) (time.Time, bool, error) {
+	st, e := b.open()
+	if e != nil {
+		return time.Time{}, false, e
+	}
+	return st.LastBeat(context.Background(), run)
+}
+
+type testApp struct {
+	Records     ledger.Records
+	Repos       vault.Repos
+	Files       vault.Files
+	Definitions define.Definitions
+	Format      define.Format
+	Outbox      ledger.Outbox
+	Checkouts   git.Checkouts
+	Refs        git.Refs
+	Changes     claims.Changes
+	Host        git.Host
+	Identity    git.Identity
+	Sessions    claims.Sessions
+	Worktrees   claims.Worktrees
+	Branches    claims.Branches
+	Mirror      tracker.Mirror
+	Tracker     func(mission.Repo) tracker.Mirror
+	Checks      mission.Checker
+	Beats       bus.Heartbeats
+	Rex         seat.Rex
+	Procs       proc.Starter
+	Bus         func() (bus.Store, error)
+	Exe         string
+	BeatEvery   time.Duration
+	Version     func() string
+	Writer      string
+	*ledger.Ledger
+	*claims.Worktree
+	*claims.Claims
+	*claims.Reports
+	*seat.Seats
+	*watch.Watcher
+	*sortie.Captains
+	*sortie.Sorties
+	*verify.Verifier
+	*Review
+	*views.Views
+	*define.Definer
+	asks *Asks
+}
+
+func newApp(store *vaultfs.Store, writer string) *testApp {
+	b := &testBus{}
+	git, worktrees := gitworktree.Catalog{}, gitworktree.Workspace{}
+	s := &testApp{Records: store, Repos: store, Files: store, Definitions: store, Format: store, Outbox: store, Checkouts: git, Refs: git, Changes: git, Host: git, Identity: git, Sessions: pisession.Headers{}, Worktrees: worktrees, Branches: worktrees, Checks: checks.New(), Beats: b, Rex: rex.CLI{}, Procs: osproc.Starter{}, Bus: b.bus, Exe: stubExe, BeatEvery: 30 * time.Second, Version: func() string { return "test" }, Writer: writer}
+	s.wire()
+	return s
+}
+
+func (s *testApp) wire() {
+	s.Ledger = &ledger.Ledger{Records: s.Records, Repos: s.Repos, Files: s.Files, Outbox: s.Outbox, Checkouts: s.Checkouts, Refs: s.Refs, Mirror: s.Mirror, Tracker: s.Tracker, Bus: s.Bus, Writer: s.Writer}
+	s.Worktree = &claims.Worktree{Ledger: s.Ledger, Repos: s.Repos, Checkouts: s.Checkouts, Refs: s.Refs, Worktrees: s.Worktrees, Branches: s.Branches, Changes: s.Changes, Files: s.Files, Host: s.Host}
+	s.Claims = &claims.Claims{Ledger: s.Ledger, Worktree: s.Worktree, Repos: s.Repos, Checkouts: s.Checkouts, Beats: s.Beats, Host: s.Host, Files: s.Files, Sessions: s.Sessions, Exe: s.Exe, Version: s.Version}
+	s.Reports = &claims.Reports{Ledger: s.Ledger, Files: s.Files}
+	s.Seats = &seat.Seats{Rex: s.Rex, Procs: s.Procs, Files: s.Files, Exe: s.Exe}
+	s.Watcher = &watch.Watcher{Ledger: s.Ledger, Beats: s.Beats, Host: s.Host, Bus: s.Bus}
+	s.Captains = &sortie.Captains{Ledger: s.Ledger, Worktree: s.Worktree, Seats: s.Seats, Files: s.Files, Repos: s.Repos, Host: s.Host, Procs: s.Procs, Watcher: s.Watcher, Exe: s.Exe, BeatEvery: s.BeatEvery}
+	s.Sorties = &sortie.Sorties{Ledger: s.Ledger, Captains: s.Captains, Claims: s.Claims, Worktree: s.Worktree, Seats: s.Seats, Files: s.Files, Host: s.Host}
+	s.Verifier = &verify.Verifier{Ledger: s.Ledger, Claims: s.Claims, Reports: s.Reports, Worktree: s.Worktree, Checks: s.Checks, Checkouts: s.Checkouts, Refs: s.Refs, Files: s.Files, Repos: s.Repos, Identity: s.Identity, Sorties: s.Sorties}
+	s.Review = &Review{Ledger: s.Ledger, Evidence: s.Verifier, Files: s.Files, Identity: s.Identity}
+	s.asks = &Asks{Ledger: s.Ledger, Files: s.Files, Bus: s.Bus}
+	s.Views = &views.Views{Ledger: s.Ledger, Claims: s.Claims, Asks: s.asks, Repos: s.Repos, Host: s.Host}
+	s.Definer = &define.Definer{Ledger: s.Ledger, Records: s.Records, Definitions: s.Definitions, Files: s.Files, Format: s.Format}
+}
+
+func openApp(t *testing.T, vault string) (*testApp, error) {
+	t.Helper()
+	store, e := vaultfs.Open(vault)
+	if e != nil {
+		return nil, e
+	}
+	return newApp(store, "mission"), nil
+}
+
+func fixture(t *testing.T, labels ...mission.Labels) (*testApp, string) {
+	t.Helper()
+	s, e := openApp(t, t.TempDir())
+	must(t, e)
+	_, e = s.addRepo("dotfiles", t.TempDir(), "")
+	must(t, e)
+	m := mission.Mission{Repo: "dotfiles", Slug: "test-mission", Title: "Test mission", Goal: "Preserve execution evidence", Kind: "research", Steps: []mission.Step{{Title: "Inspect", Output: "result.md"}, {Title: "Propose", Output: "proposal.md"}}, Checkpoints: []mission.Checkpoint{{ID: "C01", After: "S01", Kind: "human", Question: "Proceed?"}}}
+	if len(labels) > 0 {
+		m.Labels = labels[0]
+	}
+	r, e := s.Create(m)
+	must(t, e)
+	return s, r.Handle
+}
+
+func must(t *testing.T, e error) {
+	t.Helper()
+	if e != nil {
+		t.Fatal(e)
+	}
+}
+
+func wantCode(t *testing.T, e error, code string) {
+	t.Helper()
+	d, ok := e.(*mission.DomainError)
+	if !ok || d.Code != code {
+		t.Fatalf("want error %s, got %v", code, e)
+	}
+}
+
+func (s *testApp) dir(handle string) (string, error) { return s.Files.Dir(handle) }
+func (s *testApp) Artifacts(c mission.Claim) string  { return s.Files.Artifacts(c) }
+
+func (s *testApp) addRepo(slug, checkout, remote string) (mission.Repo, error) {
+	return s.Repos.AddRepo(slug, checkout, remote)
+}
+
+func claimTest(t *testing.T, s *testApp, h string) mission.Claim {
+	t.Helper()
+	c, e := s.Claim(h, "", claims.RunSpec{Actor: "scout", SessionID: "session-test"})
+	must(t, e)
+	return c
+}
+
+func result(t *testing.T, s *testApp, c mission.Claim, text string) {
+	t.Helper()
+	must(t, vaultfs.AtomicWrite(s.Artifacts(c), []byte(text)))
+}

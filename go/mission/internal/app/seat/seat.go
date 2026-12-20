@@ -1,0 +1,253 @@
+package seat
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"mission.local/prototype/internal/app/harness"
+	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/proc"
+	"mission.local/prototype/internal/ports/vault"
+)
+
+const TerminalFlavor = "com.superlogical.terminal.shell"
+
+const (
+	floatBase  = 0.1
+	floatStep  = 0.03
+	floatSteps = 6
+	floatSize  = 0.7
+)
+
+type Rex interface {
+	Call(method string, args map[string]any) (map[string]any, error)
+}
+
+type Seats struct {
+	Rex   Rex
+	Procs proc.Starter
+	Files vault.Files
+	Exe   string
+}
+
+func (s *Seats) SessionOf(seat *mission.Seat) (string, error) {
+	if seat.Block != "" {
+		v, e := s.Rex.Call("target.resolve", map[string]any{"kinds": []any{"session"}, "queries": []any{seat.Block}})
+		if e != nil {
+			return "", rexProblem("target.resolve", e)
+		}
+		results, _ := v["results"].([]any)
+		if len(results) == 1 {
+			r, _ := results[0].(map[string]any)
+			t, _ := r["target"].(map[string]any)
+			if id := text(t["session_id"]); id != "" {
+				return id, nil
+			}
+		}
+	}
+	if seat.Session != "" {
+		return s.sessionID(seat.Session), nil
+	}
+	return "", mission.Problem("rex_error", "rex has no session holding block %q, and REX_SESSION is unset", seat.Block)
+}
+
+func (s *Seats) sessionID(label string) string {
+	if ids, e := s.sessions(); e == nil && ids[label] != "" {
+		return ids[label]
+	}
+	return label
+}
+
+func (s *Seats) sessions() (map[string]string, error) {
+	v, e := s.Rex.Call("session.list", map[string]any{})
+	if e != nil {
+		return nil, rexProblem("session.list", e)
+	}
+	out := map[string]string{}
+	list, _ := v["sessions"].([]any)
+	for _, item := range list {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if label, id := text(m["label"]), text(m["session_id"]); label != "" && id != "" {
+			out[label] = id
+		}
+	}
+	return out, nil
+}
+
+func (s *Seats) Window(session, label, cwd, line string) (window, block string, err error) {
+	shell := LoginShell()
+	v, e := s.Rex.Call("session.new_window", map[string]any{
+		"session_id":   session,
+		"window_label": label,
+		"layout": map[string]any{"block": map[string]any{"flavor": TerminalFlavor, "label": label,
+			"options": map[string]any{"command": []any{shell, "-l", "-c", line}, "cwd": cwd, "shell": filepath.Base(shell)}}},
+	})
+	if e != nil {
+		return "", "", rexProblem("session.new_window", e)
+	}
+	return text(v["window_id"]), seatedBlock(v), nil
+}
+
+func (s *Seats) Focus(session, block string) error {
+	if _, e := s.Rex.Call("session.focus_block", map[string]any{"session_id": session, "block_id": block}); e != nil {
+		return rexProblem("session.focus_block", e)
+	}
+	return nil
+}
+
+func (s *Seats) Float(h string, a mission.Attempt, req harness.Run, anchor *mission.Seat) (mission.Seat, error) {
+	session, e := s.SessionOf(anchor)
+	if e != nil {
+		return mission.Seat{}, e
+	}
+	view, e := s.Rex.Call("session.view", map[string]any{"session_id": session})
+	if e != nil {
+		return mission.Seat{}, rexProblem("session.view", e)
+	}
+	window, floating := windowHolding(view, anchor.Block)
+	if window = cmp.Or(window, anchor.Window); window == "" {
+		return mission.Seat{}, mission.Problem("rex_error", "no rex window holds block %q", anchor.Block)
+	}
+	offset := floatBase + floatStep*float64(floating%floatSteps)
+	label := fmt.Sprintf("%s %s %s", strings.SplitN(h, "/", 2)[1], a.Step, a.Agent)
+	v, e := s.Rex.Call("session.new_layer", map[string]any{
+		"session_id": session,
+		"window_id":  window,
+		"bounds":     map[string]any{"x": offset, "y": offset, "w": floatSize, "h": floatSize},
+		"focus":      false,
+		"layout": map[string]any{"block": map[string]any{"flavor": TerminalFlavor, "label": label,
+			"options": map[string]any{"command": []any{LoginShell(), "-l", "-c", s.RunLine(s.Exe, h, a, req)}, "cwd": a.Cwd, "shell": filepath.Base(LoginShell())}}},
+	})
+	if e != nil {
+		return mission.Seat{}, rexProblem("session.new_layer", e)
+	}
+	block, layer := seatedBlock(v), text(v["layer_id"])
+	if block == "" {
+		return mission.Seat{}, mission.Problem("rex_error", "rex created the float for %s without returning its block id", a.ID)
+	}
+	if layer != "" {
+		if _, e := s.Rex.Call("session.set_layer_state", map[string]any{"session_id": session, "layer_id": layer, "state": "minimized"}); e != nil {
+			return mission.Seat{}, rexProblem("session.set_layer_state", e)
+		}
+	}
+	return mission.Seat{Mux: "rex", Session: cmp.Or(anchor.Session, session), Window: window, Block: block, Layer: layer}, nil
+}
+
+func (s *Seats) RunLine(exe, h string, a mission.Attempt, req harness.Run) string {
+	parts := append([]string{"exec", "env", ledger.ShellQuote("MISSION_RUN=" + a.ID)}, ledger.ShellWords(ledger.StateEnv(s.Files.VaultPath()))...)
+	if actor := RunActor(a); actor != "" {
+		parts = append(parts, ledger.ShellQuote("MISSION_ACTOR="+actor))
+	}
+	parts = append(parts, ledger.ShellQuote(exe), "run", ledger.ShellQuote(h), ledger.ShellQuote(a.Step), "--harness", ledger.ShellQuote(req.Harness), "--here")
+	if req.Model != "" {
+		parts = append(parts, "--model", ledger.ShellQuote(req.Model))
+	}
+	if req.Resume {
+		parts = append(parts, "--resume")
+	}
+	if len(req.Extra) > 0 {
+		parts = append(parts, "--")
+		for _, x := range req.Extra {
+			parts = append(parts, ledger.ShellQuote(x))
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+func (s *Seats) Detach(r mission.Record, logPath string, env []string, args ...string) error {
+	p, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, filepath.ToSlash(logPath))
+	if e != nil {
+		return e
+	}
+	if e = os.MkdirAll(filepath.Dir(p), 0o700); e != nil {
+		return e
+	}
+	log, e := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if e != nil {
+		return e
+	}
+	defer log.Close()
+	child, e := s.Procs.Start(context.Background(), proc.Spec{Argv: append([]string{s.Exe}, args...), Env: append(os.Environ(), env...), Stdout: log, Stderr: log, OwnSession: true})
+	if e != nil {
+		return e
+	}
+	go child.Wait()
+	return nil
+}
+
+func RunActor(a mission.Attempt) string {
+	if role, e := mission.RoleOf(a.Agent); e == nil && role != mission.RoleGeneral && role != mission.RoleCommander {
+		return a.Agent
+	}
+	return os.Getenv("MISSION_ACTOR")
+}
+
+func LoginShell() string {
+	if sh := os.Getenv("SHELL"); filepath.IsAbs(sh) {
+		if st, e := os.Stat(sh); e == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+			return sh
+		}
+	}
+	return "/bin/sh"
+}
+
+func windowHolding(view map[string]any, block string) (string, int) {
+	windows, _ := view["windows"].([]any)
+	for _, w := range windows {
+		wm, _ := w.(map[string]any)
+		layers, _ := wm["layers"].([]any)
+		holds, floating := false, 0
+		for _, l := range layers {
+			lm, _ := l.(map[string]any)
+			if text(lm["kind"]) == "floating" {
+				floating++
+			}
+			blocks, _ := lm["blocks"].([]any)
+			for _, b := range blocks {
+				bm, _ := b.(map[string]any)
+				holds = holds || text(bm["block_id"]) == block
+			}
+		}
+		if holds {
+			return text(wm["window_id"]), floating
+		}
+	}
+	return "", 0
+}
+
+func seatedBlock(v map[string]any) string {
+	if ids, ok := v["block_ids"].([]any); ok && len(ids) > 0 {
+		if id := text(ids[0]); id != "" {
+			return id
+		}
+	}
+	layers, _ := v["layers"].([]any)
+	for _, l := range layers {
+		lm, _ := l.(map[string]any)
+		blocks, _ := lm["blocks"].([]any)
+		for _, b := range blocks {
+			bm, _ := b.(map[string]any)
+			if id := text(bm["block_id"]); id != "" {
+				return id
+			}
+		}
+	}
+	return ""
+}
+
+func rexProblem(method string, e error) error {
+	return mission.Problem("rex_error", "rex %s failed: %v", method, e)
+}
+
+func text(v any) string {
+	s, _ := v.(string)
+	return s
+}

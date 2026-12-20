@@ -22,7 +22,7 @@ func TestAdvisoryPrefixAcceptedByDefine(t *testing.T) {
 		if _, e := cli(t, s, "define", handle, "--file", brief); e != nil {
 			t.Fatalf("%s: %v", handle, e)
 		}
-		r, e := s.Load(handle)
+		r, e := s.ledger().Load(handle)
 		must(t, e)
 		if got := mission.StepChecks(r.Mission.Steps[0]); got[1] != "advisory:cmd:vhs tapes/x.tape" {
 			t.Fatalf("%s checks: %v", handle, got)

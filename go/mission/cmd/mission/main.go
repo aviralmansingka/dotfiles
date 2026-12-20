@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 
-	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/clock"
 )
@@ -205,13 +204,13 @@ func removedCommand(cmd string) error {
 	return nil
 }
 
-func dispatch(cmd string, a Args, s *missions.App) (any, error) {
+func dispatch(cmd string, a Args, s *app) (any, error) {
 	if e := authorize(cmd, a); e != nil {
 		return nil, e
 	}
 	switch cmd {
 	case "list":
-		return s.Missions()
+		return s.views().Missions()
 	case "define":
 		return cmdDefine(a, s)
 	case "accept":
@@ -263,7 +262,7 @@ func dispatch(cmd string, a Args, s *missions.App) (any, error) {
 	case "run":
 		return cmdRun(a, s)
 	case "demo":
-		return s.Demo()
+		return s.seeder().Seed()
 	}
 	if e := removedCommand(cmd); e != nil {
 		return nil, e

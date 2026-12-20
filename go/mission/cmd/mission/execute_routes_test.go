@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -34,9 +34,9 @@ func cliVault(t *testing.T) (string, string) {
 	vault := t.TempDir()
 	s, e := openApp(t, vault)
 	must(t, e)
-	_, e = s.Repos.AddRepo("dotfiles", t.TempDir(), "")
+	_, e = s.Store.AddRepo("dotfiles", t.TempDir(), "")
 	must(t, e)
-	r, e := s.Create(mission.Mission{Repo: "dotfiles", Slug: "cli-ask", Title: "CLI ask", Goal: "Route asks", Kind: "research", Steps: []mission.Step{{Title: "Inspect", Output: "result.md"}}})
+	r, e := s.ledger().Create(mission.Mission{Repo: "dotfiles", Slug: "cli-ask", Title: "CLI ask", Goal: "Route asks", Kind: "research", Steps: []mission.Step{{Title: "Inspect", Output: "result.md"}}})
 	must(t, e)
 	return vault, r.Handle
 }
@@ -54,7 +54,7 @@ func TestExecuteRoutesAskAndList(t *testing.T) {
 	if !got.OK {
 		t.Fatalf("mission ask --list: %+v", got.Error)
 	}
-	var listing missions.AskListing
+	var listing review.AskListing
 	must(t, json.Unmarshal(got.Data, &listing))
 	if listing.Handle != h || len(listing.Pending) != 1 || !strings.HasSuffix(listing.Pending[0].Text, "Which branch?") || listing.Pending[0].Labels["kind"] != "decision" {
 		t.Fatalf("mission ask --list = %s", got.Data)

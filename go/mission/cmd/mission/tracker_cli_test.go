@@ -21,7 +21,7 @@ func TestSyncAfterWrite(t *testing.T) {
 	ticket := mission.Ticket{Tracker: "fake", ID: "42", URL: "https://example.org/42", BlockHash: "sha256:block"}
 	offline := true
 	f.OnSync = func(r tracker.Record, event tracker.Event) (*mission.Ticket, error) {
-		stored, err := s.Records.Read(r.Handle)
+		stored, err := s.Store.Read(r.Handle)
 		must(t, err)
 		if !reflect.DeepEqual(tracker.Project(stored), r) {
 			t.Fatalf("%s sent before vault commit: %+v", event.Kind, r)
@@ -75,13 +75,13 @@ func TestSyncAfterWrite(t *testing.T) {
 		t.Fatalf("events %v, want %v", got, want)
 	}
 	f.Calls = nil
-	_, err := s.Update(h, func(*mission.Record) error { return mission.ErrNoWrite })
+	_, err := s.ledger().Update(h, func(*mission.Record) error { return mission.ErrNoWrite })
 	must(t, err)
-	_, err = s.Update(h, func(*mission.Record) error { return errors.New("refused") })
+	_, err = s.ledger().Update(h, func(*mission.Record) error { return errors.New("refused") })
 	if err == nil || len(f.Calls) != 0 {
 		t.Fatalf("projected uncommitted changes: %+v", f.Calls)
 	}
-	_, err = s.Cancel("dotfiles/test-mission", "done")
+	_, err = s.sorties().Cancel("dotfiles/test-mission", "done")
 	must(t, err)
 	if len(f.Calls) != 1 || f.Calls[0].Event.Kind != "canceled" {
 		t.Fatalf("missing cancellation: %+v", f.Calls)

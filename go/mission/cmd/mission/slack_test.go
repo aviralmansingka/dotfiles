@@ -9,20 +9,20 @@ import (
 
 	"mission.local/prototype/internal/adapters/slack"
 	"mission.local/prototype/internal/adapters/slack/slacktest"
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/ports/bus"
 )
 
 func TestSlackReplyAnswersDecision(t *testing.T) {
 	s, h, claim := askFixture(t)
-	dir, err := s.Files.Dir(h)
+	dir, err := s.Store.Dir(h)
 	must(t, err)
 	t.Setenv("MISSION_VAULT", t.TempDir())
 	args, err := parseArgs([]string{"slack", "run", "--vault", filepath.Dir(filepath.Dir(filepath.Dir(dir)))})
 	must(t, err)
 	v, err := askCmd(t, s, h, "S01", "--text", "Which branch?", "--to", "general", "--as", "commander")
 	must(t, err)
-	question := v.(missions.AskReceipt).Message
+	question := v.(review.AskReceipt).Message
 	store, err := s.Bus()
 	must(t, err)
 	ctx := context.Background()
@@ -54,7 +54,7 @@ func TestSlackReplyAnswersDecision(t *testing.T) {
 	if answer.Re != question.ID || answer.Author != "ask-test" || answer.Text != "Use main" {
 		t.Fatalf("answer = %+v", answer)
 	}
-	r, err := s.Load(h)
+	r, err := s.ledger().Load(h)
 	must(t, err)
 	decisions := 0
 	for _, event := range r.State.Attempts[0].Events {

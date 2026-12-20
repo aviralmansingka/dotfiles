@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/adapters/sqlitebus"
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/bus/bustest"
@@ -65,7 +65,7 @@ func (f *flakyBus) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, 
 
 var errBusDown = errors.New("bus down")
 
-func watchFixture(t *testing.T, labels mission.Labels) (*crew, *missions.App, string, *flakyBus, *clockBeats) {
+func watchFixture(t *testing.T, labels mission.Labels) (*crew, *app, string, *flakyBus, *clockBeats) {
 	t.Helper()
 	c := stubCrew(t)
 	c.inRex(t)
@@ -79,7 +79,7 @@ func watchFixture(t *testing.T, labels mission.Labels) (*crew, *missions.App, st
 	m.Labels["sorties"], m.Labels["attempts"] = "1", "2"
 	maps.Copy(m.Labels, labels)
 	m.Steps[0].Labels["harness"] = "pi"
-	_, e := s.EditMission(h, m, r.State.Revision, false)
+	_, e := s.definer().EditMission(h, m, r.State.Revision, false)
 	must(t, e)
 	fake, beats := &flakyBus{Fake: bustest.NewFake()}, &clockBeats{at: map[string]time.Time{}}
 	_, e = fake.Post(context.Background(), bus.PostInput{Channel: "general", Author: watchCommander, Text: "on watch"})
@@ -91,7 +91,7 @@ func watchFixture(t *testing.T, labels mission.Labels) (*crew, *missions.App, st
 	return c, s, h, fake, beats
 }
 
-func stuckClaim(t *testing.T, s *missions.App, h string) (mission.Attempt, time.Time, chan struct{}) {
+func stuckClaim(t *testing.T, s *app, h string) (mission.Attempt, time.Time, chan struct{}) {
 	t.Helper()
 	a := stepClaim(t, s, h, "S01")
 	cmd := exec.Command(os.Getenv("FAKE_TEST_SLEEP"), "30")
@@ -105,7 +105,7 @@ func stuckClaim(t *testing.T, s *missions.App, h string) (mission.Attempt, time.
 	})
 	at := time.Now().UTC()
 	stamp := at.Format(time.RFC3339Nano)
-	_, e := s.Update(h, func(r *mission.Record) error {
+	_, e := s.ledger().Update(h, func(r *mission.Record) error {
 		run, e := mission.FindAttempt(&r.State, a.ID)
 		if e != nil {
 			return e
@@ -177,7 +177,7 @@ type lifecycle struct {
 	Runs                         []string
 }
 
-func lifecycleOf(t *testing.T, c *crew, s *missions.App, h string) lifecycle {
+func lifecycleOf(t *testing.T, c *crew, s *app, h string) lifecycle {
 	t.Helper()
 	r := load(t, s, h)
 	l := lifecycle{Status: string(r.State.Status), Active: r.State.Active, Step: string(r.State.Steps["S01"].Status), Attempts: r.State.Steps["S01"].Attempts, Sorties: len(r.State.Sorties), Captains: len(c.calls(t, "pi"))}
@@ -201,9 +201,9 @@ func TestWatcherAlertsStale(t *testing.T) {
 	a, at, done := stuckClaim(t, s, h)
 	must(t, beats.Beat(a.ID, at))
 	before := lifecycleOf(t, c, s, h)
-	must(t, s.Watch(h, 1, at.Add(missions.LiveWindow-time.Nanosecond)))
+	must(t, s.watcher().Watch(h, 1, at.Add(ledger.LiveWindow-time.Nanosecond)))
 	assertPosts(t, fake.Messages(), threadPost())
-	must(t, s.Watch(h, 1, at.Add(missions.LiveWindow)))
+	must(t, s.watcher().Watch(h, 1, at.Add(ledger.LiveWindow)))
 	assertUntouched(t, before, lifecycleOf(t, c, s, h), done)
 	ms := captainPosts(fake.Messages())
 	assertPosts(t, ms, threadPost(), wantStuck(rootOf(t, ms), a, at, "stale: no heartbeat for 2m"))
@@ -224,9 +224,9 @@ func TestWatcherAlertsQuiet(t *testing.T) {
 			a, at, done := stuckClaim(t, s, h)
 			must(t, beats.Beat(a.ID, at.Add(tc.quiet-time.Minute)))
 			before := lifecycleOf(t, c, s, h)
-			must(t, s.Watch(h, 1, at.Add(tc.quiet-time.Nanosecond)))
+			must(t, s.watcher().Watch(h, 1, at.Add(tc.quiet-time.Nanosecond)))
 			assertPosts(t, fake.Messages(), threadPost())
-			must(t, s.Watch(h, 1, at.Add(tc.quiet)))
+			must(t, s.watcher().Watch(h, 1, at.Add(tc.quiet)))
 			assertUntouched(t, before, lifecycleOf(t, c, s, h), done)
 			ms := captainPosts(fake.Messages())
 			assertPosts(t, ms, threadPost(), wantStuck(rootOf(t, ms), a, at, tc.cause))
@@ -240,7 +240,7 @@ func TestWatcherAlertsOnLastAttempt(t *testing.T) {
 	must(t, beats.Beat(a.ID, at))
 	before := lifecycleOf(t, c, s, h)
 	for _, d := range []time.Duration{4 * time.Minute, 5 * time.Minute, time.Hour} {
-		must(t, s.Watch(h, 1, at.Add(d)))
+		must(t, s.watcher().Watch(h, 1, at.Add(d)))
 	}
 	assertUntouched(t, before, lifecycleOf(t, c, s, h), done)
 	ms := captainPosts(fake.Messages())
@@ -252,11 +252,11 @@ func TestWatcherHealthy(t *testing.T) {
 	a, at, done := stuckClaim(t, s, h)
 	before := lifecycleOf(t, c, s, h)
 	must(t, beats.Beat(a.ID, at.Add(2*time.Minute)))
-	must(t, s.Watch(h, 1, at.Add(3*time.Minute-time.Nanosecond)))
+	must(t, s.watcher().Watch(h, 1, at.Add(3*time.Minute-time.Nanosecond)))
 
-	_, e := s.Progress(h, a.ID, a.Agent, mission.Progress{ID: "ordinary", Status: "working", Summary: "still working"}, nil)
+	_, e := s.reports().Progress(h, a.ID, a.Agent, mission.Progress{ID: "ordinary", Status: "working", Summary: "still working"}, nil)
 	must(t, e)
-	_, e = s.Update(h, func(r *mission.Record) error {
+	_, e = s.ledger().Update(h, func(r *mission.Record) error {
 		run, e := mission.FindAttempt(&r.State, a.ID)
 		if e == nil {
 			run.Progress[0].At = at.Add(2 * time.Minute).UTC().Format(time.RFC3339Nano)
@@ -266,11 +266,11 @@ func TestWatcherHealthy(t *testing.T) {
 	})
 	must(t, e)
 	must(t, beats.Beat(a.ID, at.Add(4*time.Minute)))
-	must(t, s.Watch(h, 1, at.Add(4*time.Minute)))
+	must(t, s.watcher().Watch(h, 1, at.Add(4*time.Minute)))
 
-	must(t, s.Watch(h, 2, at.Add(time.Hour)))
+	must(t, s.watcher().Watch(h, 2, at.Add(time.Hour)))
 	general(t, s, "stop", h, "--note", "hold")
-	must(t, s.Watch(h, 1, at.Add(time.Hour)))
+	must(t, s.watcher().Watch(h, 1, at.Add(time.Hour)))
 	assertPosts(t, fake.Messages(), threadPost())
 	after := lifecycleOf(t, c, s, h)
 	after.Status, after.Runs = before.Status, before.Runs
@@ -279,7 +279,7 @@ func TestWatcherHealthy(t *testing.T) {
 
 func TestWatcherDedupe(t *testing.T) {
 	_, s, h, fake, beats := watchFixture(t, mission.Labels{"attempts": "3"})
-	actor, e := missions.Actor(crewCaptain)
+	actor, e := ledger.Actor(crewCaptain)
 	must(t, e)
 	if actor != watchAuthor {
 		t.Fatalf("the captain's bus identity is %s, want %s", actor, watchAuthor)
@@ -296,18 +296,18 @@ func TestWatcherDedupe(t *testing.T) {
 	}
 	must(t, beats.Beat(a1.ID, at))
 	now := at.Add(3 * time.Minute)
-	must(t, s.Watch(h, 1, now))
-	must(t, s.Watch(h, 1, now.Add(time.Minute)))
-	restarted, e := openApp(t, s.Files.VaultPath())
+	must(t, s.watcher().Watch(h, 1, now))
+	must(t, s.watcher().Watch(h, 1, now.Add(time.Minute)))
+	restarted, e := openApp(t, s.Store.VaultPath())
 	must(t, e)
 	restarted.Bus, restarted.Beats = s.Bus, s.Beats
-	must(t, restarted.Watch(h, 1, now.Add(2*time.Minute)))
+	must(t, restarted.watcher().Watch(h, 1, now.Add(2*time.Minute)))
 	want := []wantPost{threadPost(), wantStuck(root, a1, at, "stale: no heartbeat for 3m")}
 	assertPosts(t, fake.Messages(), want...)
 
 	_ = syscall.Kill(a1.PID, syscall.SIGKILL)
 	<-done1
-	must(t, beats.Beat(a1.ID, time.Now().Add(-missions.LiveWindow)))
+	must(t, beats.Beat(a1.ID, time.Now().Add(-ledger.LiveWindow)))
 	_, e = generalCLI(t, s, "retry", h, "S01", "--note", "inspected by hand", "--as", "general")
 	must(t, e)
 	a2 := latestRun(t, s, h)
@@ -316,8 +316,8 @@ func TestWatcherDedupe(t *testing.T) {
 	}
 	at2 := time.Now().UTC()
 	must(t, beats.Beat(a2.ID, at2))
-	must(t, restarted.Watch(h, 1, at2.Add(missions.LiveWindow)))
-	must(t, s.Watch(h, 1, at2.Add(missions.LiveWindow+time.Minute)))
+	must(t, restarted.watcher().Watch(h, 1, at2.Add(ledger.LiveWindow)))
+	must(t, s.watcher().Watch(h, 1, at2.Add(ledger.LiveWindow+time.Minute)))
 	assertPosts(t, fake.Messages(), append(want, wantStuck(root, a2, at2, "stale: no heartbeat for 2m"))...)
 }
 
@@ -326,7 +326,7 @@ func TestWatcherIsolatesPostFailures(t *testing.T) {
 	a, at, done := stuckClaim(t, s, h)
 	other := a
 	other.ID = "attempt-parallel"
-	_, e := s.Update(h, func(r *mission.Record) error {
+	_, e := s.ledger().Update(h, func(r *mission.Record) error {
 		r.State.Attempts = append(r.State.Attempts, other)
 		return nil
 	})
@@ -341,20 +341,20 @@ func TestWatcherIsolatesPostFailures(t *testing.T) {
 		}
 		return nil
 	}
-	if e := s.Watch(h, 1, at.Add(missions.LiveWindow)); !errors.Is(e, errBusDown) {
+	if e := s.watcher().Watch(h, 1, at.Add(ledger.LiveWindow)); !errors.Is(e, errBusDown) {
 		t.Fatalf("the failed post is reported, got %v", e)
 	}
 	ms := captainPosts(fake.Messages())
 	assertPosts(t, ms, threadPost(), wantStuck(rootOf(t, ms), other, at, "stale: no heartbeat for 2m"))
 	fake.fail = nil
-	must(t, s.Watch(h, 1, at.Add(missions.LiveWindow+time.Minute)))
-	must(t, s.Watch(h, 1, at.Add(missions.LiveWindow+2*time.Minute)))
+	must(t, s.watcher().Watch(h, 1, at.Add(ledger.LiveWindow+time.Minute)))
+	must(t, s.watcher().Watch(h, 1, at.Add(ledger.LiveWindow+2*time.Minute)))
 	assertPosts(t, fake.Messages(), threadPost(), wantStuck(rootOf(t, ms), other, at, "stale: no heartbeat for 2m"), wantStuck(rootOf(t, ms), a, at, "stale: no heartbeat for 3m"))
 	assertUntouched(t, before, lifecycleOf(t, c, s, h), done)
 }
 
 func TestWatcherOnlyInCaptain(t *testing.T) {
-	crewBus := func(t *testing.T) (*sqlitebus.Store, *missions.App, string) {
+	crewBus := func(t *testing.T) (*sqlitebus.Store, *app, string) {
 		t.Helper()
 		t.Setenv("USER", watchUser)
 		path := filepath.Join(t.TempDir(), "bus.db")
@@ -370,7 +370,7 @@ func TestWatcherOnlyInCaptain(t *testing.T) {
 		m := r.Mission
 		m.Steps, m.Checkpoints = m.Steps[:1], nil
 		m.Labels["sorties"], m.Labels["attempts"], m.Labels["update_every"] = "1", "1", "100ms"
-		_, e = s.EditMission(h, m, r.State.Revision, false)
+		_, e = s.definer().EditMission(h, m, r.State.Revision, false)
 		must(t, e)
 		return st, s, h
 	}

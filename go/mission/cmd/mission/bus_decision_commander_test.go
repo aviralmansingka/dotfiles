@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -15,7 +15,7 @@ func TestDecisionCommanderAnswerAndStaleRun(t *testing.T) {
 	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	claim := f.claim("S01")
-	var question missions.AskReceipt
+	var question review.AskReceipt
 	must(t, json.Unmarshal(f.ok(ledgerCaptain, "ask", f.handle, "S01", "--text", "Which branch?", "--to", "commander"), &question))
 	target := strconv.FormatInt(question.Message.ID, 10)
 	var answer bus.PostResult

@@ -18,7 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/harness"
+	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/seat"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -86,7 +88,7 @@ func stubCrew(t *testing.T) *crew {
 	exe, e := os.Executable()
 	must(t, e)
 	shim := func(env string) string {
-		return "#!/bin/sh\nexec env " + env + "=1 " + missions.ShellQuote(exe) + " \"$@\"\n"
+		return "#!/bin/sh\nexec env " + env + "=1 " + ledger.ShellQuote(exe) + " \"$@\"\n"
 	}
 	must(t, os.WriteFile(filepath.Join(bin, "mission"), []byte(shim(cliMode)), 0o755))
 	must(t, os.WriteFile(filepath.Join(bin, "rex"), []byte(shim(fakeRexMode)), 0o755))
@@ -317,7 +319,7 @@ func owned(pid int, marks ...string) bool {
 	return false
 }
 
-func crewMission(t *testing.T) (*missions.App, string) {
+func crewMission(t *testing.T) (*app, string) {
 	t.Helper()
 	vault := t.TempDir()
 	s, e := openApp(t, vault)
@@ -329,7 +331,7 @@ func crewMission(t *testing.T) (*missions.App, string) {
 	gitFixture(t, root, "config", "user.email", "test@example.invalid")
 	gitFixture(t, root, "config", "commit.gpgsign", "false")
 	gitFixture(t, root, "commit", "--allow-empty", "-m", "base")
-	_, e = s.Repos.AddRepo("dotfiles", root, "")
+	_, e = s.Store.AddRepo("dotfiles", root, "")
 	must(t, e)
 	m := mission.Mission{Repo: "dotfiles", Slug: crewSlug, Title: "Lifecycle crew", Goal: "Exercise sorties with stub crews", Kind: "implementation",
 		Labels: mission.Labels{"captain_model": "opus"},
@@ -338,14 +340,14 @@ func crewMission(t *testing.T) (*missions.App, string) {
 			{Title: "Ship", Output: "step-02.md", Labels: mission.Labels{"harness": "pi", "model": "astra"}},
 		},
 		Checkpoints: []mission.Checkpoint{{ID: "C01", After: "S02", Kind: "human", Question: "Merge?"}}}
-	r, e := s.Create(m)
+	r, e := s.ledger().Create(m)
 	must(t, e)
 	return s, r.Handle
 }
 
-func load(t *testing.T, s *missions.App, h string) mission.Record {
+func load(t *testing.T, s *app, h string) mission.Record {
 	t.Helper()
-	r, e := s.Load(h)
+	r, e := s.ledger().Load(h)
 	must(t, e)
 	return r
 }
@@ -376,16 +378,16 @@ func seatOf(t *testing.T, v any) map[string]any {
 	return m
 }
 
-func general(t *testing.T, s *missions.App, argv ...string) any {
+func general(t *testing.T, s *app, argv ...string) any {
 	t.Helper()
 	v, e := generalCLI(t, s, append(argv, "--as", "general")...)
 	must(t, e)
 	return v
 }
 
-func readCaptainBrief(t *testing.T, s *missions.App, h string) (string, string) {
+func readCaptainBrief(t *testing.T, s *app, h string) (string, string) {
 	t.Helper()
-	d, e := s.Files.Dir(h)
+	d, e := s.Store.Dir(h)
 	must(t, e)
 	p := filepath.Join(d, "captain-brief.md")
 	b, e := os.ReadFile(p)
@@ -481,7 +483,7 @@ func TestStartSeatsPiCaptain(t *testing.T) {
 	t.Run("not ready", func(t *testing.T) {
 		c := stubCrew(t)
 		s, h := crewMission(t)
-		_, e := s.Update(h, func(r *mission.Record) error { r.State.Status = mission.StatusCanceled; return nil })
+		_, e := s.ledger().Update(h, func(r *mission.Record) error { r.State.Status = mission.StatusCanceled; return nil })
 		must(t, e)
 		_, e = generalCLI(t, s, "start", h, "--as", "general")
 		if e == nil {
@@ -496,7 +498,7 @@ func TestStartSeatsPiCaptain(t *testing.T) {
 func TestRunFromLabels(t *testing.T) {
 	c := stubCrew(t)
 	t.Setenv("FAKE_CAPTAIN", `mission run S01`)
-	t.Setenv("FAKE_TROOPER", `printf '%s' `+missions.ShellQuote(successBrief)+` > "$MISSION_ARTIFACT" && mission complete S01 --brief "$MISSION_ARTIFACT"`)
+	t.Setenv("FAKE_TROOPER", `printf '%s' `+ledger.ShellQuote(successBrief)+` > "$MISSION_ARTIFACT" && mission complete S01 --brief "$MISSION_ARTIFACT"`)
 	s, h := crewMission(t)
 	general(t, s, "start", h)
 	trooper := c.waitCalls(t, "claude", 1)[0]
@@ -520,11 +522,11 @@ func TestRunFromLabels(t *testing.T) {
 	}
 	_, e := generalCLI(t, s, "run", h, "S02", "--harness", "agy", "--as", crewCaptain)
 	wantCode(t, e, "unknown_harness")
-	if _, e := missions.HarnessNamed("agy"); e == nil {
+	if _, e := harness.Named("agy"); e == nil {
 		t.Fatal("agy is a harness")
 	}
-	if len(missions.Harnesses) != 3 {
-		t.Fatalf("harnesses: %+v", missions.Harnesses)
+	if len(harness.Harnesses) != 3 {
+		t.Fatalf("harnesses: %+v", harness.Harnesses)
 	}
 }
 
@@ -559,7 +561,7 @@ func TestTrooperFloats(t *testing.T) {
 	r := load(t, s, h)
 	a := r.State.Attempts[0]
 	block := layer["layout"].(map[string]any)["block"].(map[string]any)
-	if block["flavor"] != missions.TerminalFlavor || block["options"].(map[string]any)["cwd"] != a.Cwd || !strings.Contains(text(block["label"]), "S01") {
+	if block["flavor"] != seat.TerminalFlavor || block["options"].(map[string]any)["cwd"] != a.Cwd || !strings.Contains(text(block["label"]), "S01") {
 		t.Fatalf("float block: %+v", block)
 	}
 	state := c.rexArgs("session.set_layer_state")[0]
@@ -573,7 +575,7 @@ func TestTrooperFloats(t *testing.T) {
 	if trooper.Env["REX_BLOCK"] != c.floats()[0].block || trooper.Env["MISSION_RUN"] != a.ID || trooper.Env["MISSION_ACTOR"] != a.Agent {
 		t.Fatalf("the trooper runs in the float: %+v", trooper.Env)
 	}
-	v, e := s.Open(h, "S01", "", false)
+	v, e := s.opener().Open(h, "S01", "", false)
 	must(t, e)
 	focus := c.rexArgs("session.focus_block")
 	if v.Action != "focused" || len(focus) != 1 || focus[0]["block_id"] != c.floats()[0].block {
@@ -589,14 +591,14 @@ func TestFloatedRunStaysOnItsBus(t *testing.T) {
 	bus := filepath.Join(t.TempDir(), "bus.db")
 	t.Setenv("MISSION_BUS", bus)
 	t.Setenv("FAKE_CAPTAIN", `mission run S01`)
-	t.Setenv("FAKE_TROOPER", `printf '%s' `+missions.ShellQuote(successBrief)+` > "$MISSION_ARTIFACT" && mission complete S01 --brief "$MISSION_ARTIFACT"`)
+	t.Setenv("FAKE_TROOPER", `printf '%s' `+ledger.ShellQuote(successBrief)+` > "$MISSION_ARTIFACT" && mission complete S01 --brief "$MISSION_ARTIFACT"`)
 	s, h := crewMission(t)
 	general(t, s, "start", h)
 	captain := c.waitCalls(t, "pi", 1)[0]
 	trooper := c.waitCalls(t, "claude", 1)[0]
 	waitFor(t, "S01 to pass", func() bool { return load(t, s, h).State.Steps["S01"].Status == "passed" })
 	for _, call := range []stubCall{captain, trooper} {
-		if call.Env["MISSION_BUS"] != bus || call.Env["MISSION_VAULT"] != s.Files.VaultPath() {
+		if call.Env["MISSION_BUS"] != bus || call.Env["MISSION_VAULT"] != s.Store.VaultPath() {
 			t.Fatalf("a rex pane carries the bus and vault it was started on: %+v", call.Env)
 		}
 	}
@@ -611,7 +613,7 @@ func TestFloatedRunStaysOnItsBus(t *testing.T) {
 	}
 }
 
-func stoppedCrew(t *testing.T) (*crew, *missions.App, string, mission.Attempt, string) {
+func stoppedCrew(t *testing.T) (*crew, *app, string, mission.Attempt, string) {
 	t.Helper()
 	c := stubCrew(t)
 	t.Setenv("FAKE_CAPTAIN", `mission run S01; exec "$FAKE_TEST_SLEEP" 30`)
@@ -678,7 +680,7 @@ func TestResumeSameSortie(t *testing.T) {
 	t.Run("remote", func(t *testing.T) {
 		c, s, h, before, _ := stoppedCrew(t)
 		t.Setenv("FAKE_CAPTAIN", "")
-		_, e := s.Update(h, func(r *mission.Record) error { r.State.Attempts[0].Machine = "elsewhere"; return nil })
+		_, e := s.ledger().Update(h, func(r *mission.Record) error { r.State.Attempts[0].Machine = "elsewhere"; return nil })
 		must(t, e)
 		v := asMap(t, general(t, s, "resume", h))
 		runs, _ := v["runs"].([]any)
@@ -697,7 +699,7 @@ func TestResumeSameSortie(t *testing.T) {
 	})
 	t.Run("remote captain", func(t *testing.T) {
 		c, s, h, before, session := stoppedCrew(t)
-		_, e := s.Update(h, func(r *mission.Record) error {
+		_, e := s.ledger().Update(h, func(r *mission.Record) error {
 			r.State.Sorties[0].Machine = "elsewhere"
 			r.State.Attempts[0].Machine = "elsewhere"
 			return nil
@@ -731,7 +733,7 @@ func TestAutoSortie(t *testing.T) {
 	c := stubCrew(t)
 	t.Setenv(testBeat, beatInterval.String())
 	t.Setenv("FAKE_CAPTAIN", `while mission run S01; do :; done`)
-	t.Setenv("FAKE_TROOPER", `mission fail S01 --brief `+missions.ShellQuote(testBrief(t, failureBrief)))
+	t.Setenv("FAKE_TROOPER", `mission fail S01 --brief `+ledger.ShellQuote(testBrief(t, failureBrief)))
 	s, h := crewMission(t)
 	general(t, s, "start", h)
 	waitFor(t, "the mission to fail", func() bool { return load(t, s, h).State.Status == mission.StatusFailed })
@@ -782,9 +784,9 @@ func TestAutoSortie(t *testing.T) {
 	}
 }
 
-func failSortie(t *testing.T, s *missions.App, h string) {
+func failSortie(t *testing.T, s *app, h string) {
 	t.Helper()
-	_, e := s.Update(h, func(r *mission.Record) error {
+	_, e := s.ledger().Update(h, func(r *mission.Record) error {
 		r.State.Steps["S01"] = mission.StepState{Status: "passed", Attempts: 1}
 		r.State.Steps["S02"] = mission.StepState{Status: "failed", Attempts: 3}
 		r.State.Status, r.State.Current, r.State.ClosedAt = mission.StatusFailed, "S02", mission.Now()
@@ -852,7 +854,7 @@ func TestReopen(t *testing.T) {
 		t.Fatalf("scratch seats a fresh captain: %+v", pis[2].Env)
 	}
 
-	_, e = s.Update(h, func(r *mission.Record) error { r.State.Status = mission.StatusSucceeded; return nil })
+	_, e = s.ledger().Update(h, func(r *mission.Record) error { r.State.Status = mission.StatusSucceeded; return nil })
 	must(t, e)
 	_, e = generalCLI(t, s, "reopen", h, "--as", "general")
 	wantCode(t, e, "invalid_move")

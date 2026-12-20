@@ -5,11 +5,10 @@ import (
 	"strings"
 
 	"mission.local/prototype/internal/adapters/github"
-	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
 )
 
-func cmdRepo(a Args, s *missions.App) (any, error) {
+func cmdRepo(a Args, s *app) (any, error) {
 	switch a.At(1) {
 	case "add":
 		if !a.Has("checkout") {
@@ -19,9 +18,9 @@ func cmdRepo(a Args, s *missions.App) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return s.Repos.AddRepo(a.At(2), a.Get("checkout"), a.Get("remote"), settings)
+		return s.Store.AddRepo(a.At(2), a.Get("checkout"), a.Get("remote"), settings)
 	case "list":
-		return s.Repos.Repos()
+		return s.Store.Repos()
 	}
 	return nil, mission.Problem("usage", "use repo add or repo list")
 }

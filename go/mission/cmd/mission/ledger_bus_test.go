@@ -84,7 +84,7 @@ func buildLedgerBinary(dir string) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	harnessSource := filepath.Join(cwd, "..", "..", "internal", "app", "missions", "harness.go")
+	harnessSource := filepath.Join(cwd, "..", "..", "internal", "app", "harness", "harness.go")
 	source, e := os.ReadFile(harnessSource)
 	if e != nil {
 		return "", e

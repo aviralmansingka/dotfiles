@@ -11,13 +11,13 @@ import (
 	"testing"
 
 	"mission.local/prototype/internal/adapters/vaultfs"
-	"mission.local/prototype/internal/app/missions"
+	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/domain/mission"
 )
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
-func openApp(t *testing.T, vault string) (*missions.App, error) {
+func openApp(t *testing.T, vault string) (*app, error) {
 	t.Helper()
 	store, e := vaultfs.Open(vault)
 	if e != nil {
@@ -26,17 +26,17 @@ func openApp(t *testing.T, vault string) (*missions.App, error) {
 	return newApp(store, "mission"), nil
 }
 
-func fixture(t *testing.T, labels ...mission.Labels) (*missions.App, string) {
+func fixture(t *testing.T, labels ...mission.Labels) (*app, string) {
 	t.Helper()
 	s, e := openApp(t, t.TempDir())
 	must(t, e)
-	_, e = s.Repos.AddRepo("dotfiles", t.TempDir(), "")
+	_, e = s.Store.AddRepo("dotfiles", t.TempDir(), "")
 	must(t, e)
 	m := mission.Mission{Repo: "dotfiles", Slug: "test-mission", Title: "Test mission", Goal: "Preserve execution evidence", Kind: "research", Steps: []mission.Step{{Title: "Inspect", Output: "result.md"}, {Title: "Propose", Output: "proposal.md"}}, Checkpoints: []mission.Checkpoint{{ID: "C01", After: "S01", Kind: "human", Question: "Proceed?"}}}
 	if len(labels) > 0 {
 		m.Labels = labels[0]
 	}
-	r, e := s.Create(m)
+	r, e := s.ledger().Create(m)
 	must(t, e)
 	return s, r.Handle
 }
@@ -72,29 +72,29 @@ func wantCode(t *testing.T, e error, code string) {
 	}
 }
 
-func claimTest(t *testing.T, s *missions.App, h string) mission.Claim {
+func claimTest(t *testing.T, s *app, h string) mission.Claim {
 	t.Helper()
-	c, e := s.Claim(h, "", missions.RunSpec{Actor: "scout", SessionID: "session-test"})
+	c, e := s.claims().Claim(h, "", claims.RunSpec{Actor: "scout", SessionID: "session-test"})
 	must(t, e)
 	return c
 }
 
-func result(t *testing.T, s *missions.App, c mission.Claim, text string) {
+func result(t *testing.T, s *app, c mission.Claim, text string) {
 	t.Helper()
-	must(t, vaultfs.AtomicWrite(s.Files.Artifacts(c), []byte(text)))
+	must(t, vaultfs.AtomicWrite(s.Store.Artifacts(c), []byte(text)))
 }
 
-func pendingFixture(t *testing.T) (*missions.App, string, mission.Claim, mission.Record) {
+func pendingFixture(t *testing.T) (*app, string, mission.Claim, mission.Record) {
 	t.Helper()
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	result(t, s, c, "First evidence\n")
-	r, e := s.Finish(h, c.Attempt.ID, false, "")
+	r, e := s.verifier().Finish(h, c.Attempt.ID, false, "")
 	must(t, e)
 	return s, h, c, r
 }
 
-func askFixture(t *testing.T) (*missions.App, string, mission.Claim) {
+func askFixture(t *testing.T) (*app, string, mission.Claim) {
 	t.Helper()
 	t.Setenv("USER", "ask-test")
 	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "bus.db"))
@@ -105,9 +105,9 @@ func askFixture(t *testing.T) (*missions.App, string, mission.Claim) {
 	return s, h, claimTest(t, s, h)
 }
 
-func latestRun(t *testing.T, s *missions.App, h string) mission.Attempt {
+func latestRun(t *testing.T, s *app, h string) mission.Attempt {
 	t.Helper()
-	r, e := s.Load(h)
+	r, e := s.ledger().Load(h)
 	must(t, e)
 	return r.State.Attempts[len(r.State.Attempts)-1]
 }
@@ -177,15 +177,15 @@ func (f *fakeChecker) Run(name, _ string, _ mission.Snapshot) (mission.CheckResu
 	return mission.CheckResult{Check: name, Version: "1", Verdict: mission.Verdict(f.verdicts[name]), Summary: name + " ran"}, []byte(f.logs[name]), nil
 }
 
-func fakeStepCheckout(t *testing.T, checks ...string) (*missions.App, string, mission.Claim) {
+func fakeStepCheckout(t *testing.T, checks ...string) (*app, string, mission.Claim) {
 	t.Helper()
 	s, h := fixture(t)
-	r, e := s.Load(h)
+	r, e := s.ledger().Load(h)
 	must(t, e)
 	next := r.Mission
 	next.Steps = append([]mission.Step{}, r.Mission.Steps...)
 	next.Steps[0].Checks = checks
-	_, e = s.EditMission(h, next, r.State.Revision, false)
+	_, e = s.definer().EditMission(h, next, r.State.Revision, false)
 	must(t, e)
 	c := claimTest(t, s, h)
 	result(t, s, c, "# Evidence\n\nThe port decided this.\n")
