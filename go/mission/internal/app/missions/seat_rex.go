@@ -1,51 +1,18 @@
 package missions
 
-import (
-	"bytes"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"os/exec"
-	"strings"
-
-	"mission.local/prototype/internal/domain/mission"
-)
+import "mission.local/prototype/internal/domain/mission"
 
 const TerminalFlavor = "com.superlogical.terminal.shell"
 
-var rexAPI = rexCall
-
-func rexCall(method string, args map[string]any) (map[string]any, error) {
-	b, e := json.Marshal(args)
-	if e != nil {
-		return nil, e
-	}
-	var out, errOut bytes.Buffer
-	cmd := exec.Command("rex", "api", "call", method, string(b))
-	cmd.Stdout, cmd.Stderr = &out, &errOut
-	if e := cmd.Run(); e != nil {
-		msg := strings.TrimSpace(errOut.String())
-		if msg == "" {
-			msg = e.Error()
-		}
-		return nil, errors.New(msg)
-	}
-	var v map[string]any
-	if e := json.Unmarshal(out.Bytes(), &v); e != nil {
-		return nil, fmt.Errorf("rex answered %s with something that is not one JSON object: %w", method, e)
-	}
-	return v, nil
-}
-
-func rexSessions() (map[string]string, error) {
-	v, e := rexAPI("session.list", map[string]any{})
+func (s *App) rexSessions() (map[string]string, error) {
+	v, e := s.Rex.Call("session.list", map[string]any{})
 	if e != nil {
 		return nil, rexProblem("session.list", e)
 	}
 	out := map[string]string{}
 	list, _ := v["sessions"].([]any)
-	for _, s := range list {
-		m, ok := s.(map[string]any)
+	for _, item := range list {
+		m, ok := item.(map[string]any)
 		if !ok {
 			continue
 		}

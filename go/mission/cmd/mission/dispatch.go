@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"time"
 
+	"mission.local/prototype/internal/adapters/osproc"
 	dispatchapp "mission.local/prototype/internal/app/dispatch"
 	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
@@ -58,7 +59,7 @@ func cmdDispatch(a Args, parseErr error) int {
 		return emit(nil, missions.BusError(err))
 	}
 	defer store.Close()
-	d := dispatchapp.New(store, cfg, dispatchHarnessNamed, os.Stderr)
+	d := dispatchapp.New(store, cfg, dispatchHarnessNamed, osproc.Starter{}, os.Stderr)
 	d.Drain = a.Has("drain")
 	err = d.Run(ctx, a.Has("once"))
 	jobs, jerr := d.Jobs(context.Background())

@@ -6,6 +6,7 @@ import (
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/proc"
 	"mission.local/prototype/internal/ports/tracker"
 )
 
@@ -25,6 +26,10 @@ type Vault interface {
 	ParseMarkdown(data []byte, v any) (string, error)
 }
 
+type Rex interface {
+	Call(method string, args map[string]any) (map[string]any, error)
+}
+
 type Heartbeats interface {
 	Beat(run string, at time.Time) error
 	LastBeat(run string) (time.Time, bool, error)
@@ -39,6 +44,8 @@ type App struct {
 	Catalog   mission.Catalog
 	Worktrees mission.Workspace
 	Beats     Heartbeats
+	Rex       Rex
+	Procs     proc.Starter
 	Bus       func() (bus.Store, error)
 	Exe       string
 	Terminal  bool

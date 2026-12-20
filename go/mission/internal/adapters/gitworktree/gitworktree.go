@@ -80,6 +80,21 @@ func (Catalog) Holder(checkout, branch string) (string, error) {
 
 func (Catalog) Machine() string { h, _ := os.Hostname(); return h }
 
+func (Catalog) CommitsSince(cwd, since string) (string, error) {
+	out, e := exec.Command("git", "-C", cwd, "log", "--oneline", "-n", "20", "--since="+since).Output()
+	return string(out), e
+}
+
+func (Catalog) Uncommitted(cwd string) (string, error) {
+	out, e := exec.Command("git", "-C", cwd, "status", "--porcelain", "--untracked-files=normal").Output()
+	return string(out), e
+}
+
+func (Catalog) UserName() (string, error) {
+	out, e := exec.Command("git", "config", "--get", "user.name").Output()
+	return string(out), e
+}
+
 func (Workspace) CreateBranch(checkout, branch, base string) error {
 	_, e := gitText(checkout, "branch", branch, base)
 	return e

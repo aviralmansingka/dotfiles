@@ -8,7 +8,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"mission.local/prototype/internal/adapters/osproc"
 )
+
+var hostApp = &App{Procs: osproc.Starter{}}
 
 const missionProfiles = "../../../../../pi/.pi/agent/extensions/interactive-subagents/agents/"
 
@@ -62,8 +66,8 @@ func TestCaptainAndCommanderProfilesMatchTheLoadout(t *testing.T) {
 			checkLeadTools(t, profileTools(t, missionProfiles+profile))
 		})
 	}
-	if want := []string{captainArgv()[0], "--tools", captainLoadout}; !reflect.DeepEqual(captainArgv(), want) {
-		t.Fatalf("captain argv = %v, want %v", captainArgv(), want)
+	if want := []string{hostApp.captainArgv()[0], "--tools", captainLoadout}; !reflect.DeepEqual(hostApp.captainArgv(), want) {
+		t.Fatalf("captain argv = %v, want %v", hostApp.captainArgv(), want)
 	}
 }
 
@@ -77,7 +81,7 @@ func TestCaptainArgvResolvesPiAbsolutely(t *testing.T) {
 	if path != abs {
 		t.Fatalf("PATH did not resolve the fixture: %s", path)
 	}
-	argv := captainArgv()
+	argv := hostApp.captainArgv()
 	if argv[0] != abs {
 		t.Fatalf("captain argv[0] = %q, want the resolved binary %q", argv[0], abs)
 	}

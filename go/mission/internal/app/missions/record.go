@@ -1,11 +1,9 @@
 package missions
 
 import (
-	"bytes"
 	"cmp"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -87,7 +85,7 @@ func (s *App) Complete(h, stepID string, req CompleteReq) (Completion, error) {
 					return e
 				}
 			}
-			if e := requireCommitted(*r, a.Cwd); e != nil {
+			if e := s.requireCommitted(*r, a.Cwd); e != nil {
 				return e
 			}
 		} else {
@@ -97,7 +95,7 @@ func (s *App) Complete(h, stepID string, req CompleteReq) (Completion, error) {
 			if e := claimable(*r); e != nil {
 				return e
 			}
-			actor := cmp.Or(strings.TrimSpace(req.Actor), DefaultActor())
+			actor := cmp.Or(strings.TrimSpace(req.Actor), s.DefaultActor())
 			if actor == "" {
 				return mission.Problem("actor_required", "complete needs --actor NAME; it defaults to git user.name")
 			}
@@ -121,7 +119,7 @@ func (s *App) Complete(h, stepID string, req CompleteReq) (Completion, error) {
 			if e != nil {
 				return e
 			}
-			if e := requireCommitted(*r, dir); e != nil {
+			if e := s.requireCommitted(*r, dir); e != nil {
 				return e
 			}
 			if a, e = s.startAttempt(r, st, mission.Attempt{Agent: actor, Execution: recordExecution, Cwd: dir}); e != nil {
@@ -256,21 +254,21 @@ func (s *App) addEvidence(r mission.Record, a mission.Attempt, refs []string) er
 // checkout has uncommitted changes: the checks would pass on work that no
 // commit holds, and the branch would not carry the step. A cwd that is not a
 // git checkout has nothing to commit.
-func requireCommitted(r mission.Record, cwd string) error {
+func (s *App) requireCommitted(r mission.Record, cwd string) error {
 	if r.Mission.Kind != "implementation" || cwd == "" {
 		return nil
 	}
-	out, e := exec.Command("git", "-C", cwd, "status", "--porcelain", "--untracked-files=normal").Output()
+	out, e := s.Catalog.Uncommitted(cwd)
 	if e != nil {
 		if r.State.Runtime != nil {
 			return mission.Problem("git_error", "cannot check for uncommitted changes in %s: %v", cwd, e)
 		}
 		return nil
 	}
-	if len(bytes.TrimSpace(out)) == 0 {
+	if strings.TrimSpace(out) == "" {
 		return nil
 	}
-	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
 	if len(lines) > 10 {
 		lines = append(lines[:10], fmt.Sprintf("… and %d more", len(lines)-10))
 	}

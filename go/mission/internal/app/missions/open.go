@@ -42,11 +42,11 @@ func (s *App) Open(h, stepID, runID string, run bool) (OpenView, error) {
 		s.ledgerBusLog(r, a.ID, e)
 	}
 	if v.State == ClaimLive && a.Seat != nil && a.Seat.Mux == "rex" && a.Seat.Block != "" {
-		session, e := rexSessionOf(a.Seat)
+		session, e := s.rexSessionOf(a.Seat)
 		if e != nil {
 			return out, e
 		}
-		if _, e := rexAPI("session.focus_block", map[string]any{"session_id": session, "block_id": a.Seat.Block}); e != nil {
+		if _, e := s.Rex.Call("session.focus_block", map[string]any{"session_id": session, "block_id": a.Seat.Block}); e != nil {
 			return out, rexProblem("session.focus_block", e)
 		}
 		out.Action, out.Window = "focused", a.Seat.Window
@@ -70,12 +70,12 @@ func (s *App) Open(h, stepID, runID string, run bool) (OpenView, error) {
 	if !run && !transcript {
 		line = fmt.Sprintf("printf '%%s\\n' %s; exec env %s %s -l", ShellQuote("Resume with: "+command), state, ShellQuote(shell))
 	}
-	session, e := rexSessionOf(seat)
+	session, e := s.rexSessionOf(seat)
 	if e != nil {
 		return out, e
 	}
 	label := fmt.Sprintf("%s %s %s", r.Mission.Slug, a.Step, a.Agent)
-	w, e := rexAPI("session.new_window", map[string]any{
+	w, e := s.Rex.Call("session.new_window", map[string]any{
 		"session_id":   session,
 		"window_label": label,
 		"layout": map[string]any{"block": map[string]any{"flavor": TerminalFlavor, "label": label,
@@ -142,9 +142,9 @@ func (s *App) vaultFile(r mission.Record, rel string) string {
 	return p
 }
 
-func rexSessionOf(seat *mission.Seat) (string, error) {
+func (s *App) rexSessionOf(seat *mission.Seat) (string, error) {
 	if seat.Block != "" {
-		v, e := rexAPI("target.resolve", map[string]any{"kinds": []any{"session"}, "queries": []any{seat.Block}})
+		v, e := s.Rex.Call("target.resolve", map[string]any{"kinds": []any{"session"}, "queries": []any{seat.Block}})
 		if e != nil {
 			return "", rexProblem("target.resolve", e)
 		}
@@ -158,13 +158,13 @@ func rexSessionOf(seat *mission.Seat) (string, error) {
 		}
 	}
 	if seat.Session != "" {
-		return rexSessionID(seat.Session), nil
+		return s.rexSessionID(seat.Session), nil
 	}
 	return "", mission.Problem("rex_error", "rex has no session holding block %q, and REX_SESSION is unset", seat.Block)
 }
 
-func rexSessionID(label string) string {
-	if ids, e := rexSessions(); e == nil && ids[label] != "" {
+func (s *App) rexSessionID(label string) string {
+	if ids, e := s.rexSessions(); e == nil && ids[label] != "" {
 		return ids[label]
 	}
 	return label

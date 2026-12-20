@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/adapters/blobstore"
+	"mission.local/prototype/internal/adapters/osproc"
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -134,7 +135,7 @@ func (f *dispatchFixture) post(author, target, text string, reply bool) bus.Mess
 
 func (f *dispatchFixture) once() []bus.DispatchJob {
 	f.t.Helper()
-	d := New(f.store, f.cfg, fakeHarnesses, io.Discard)
+	d := New(f.store, f.cfg, fakeHarnesses, osproc.Starter{}, io.Discard)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	must(f.t, d.Run(ctx, true))
@@ -337,14 +338,19 @@ func TestDispatchQueuesAMidTurnMention(t *testing.T) {
 	t.Setenv("FAKE_DELAY", "0.8")
 	root := f.say("general", "@captain-demo long task")
 	done := make(chan error, 1)
-	d := New(f.store, f.cfg, fakeHarnesses, io.Discard)
+	d := New(f.store, f.cfg, fakeHarnesses, osproc.Starter{}, io.Discard)
 	go func() { done <- d.Run(context.Background(), true) }()
 	deadline := time.Now().Add(5 * time.Second)
-	for f.changeSeq(root.ID, "react") == 0 && time.Now().Before(deadline) {
+	var typers []bus.Typer
+	for time.Now().Before(deadline) {
+		var err error
+		typers, err = f.store.Typers(context.Background())
+		must(t, err)
+		if f.changeSeq(root.ID, "react") != 0 && len(typers) != 0 {
+			break
+		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	typers, err := f.store.Typers(context.Background())
-	must(t, err)
 	if len(typers) != 1 || typers[0].Actor != "aviral/captain-demo" || typers[0].Thread != root.ID {
 		t.Fatalf("typers while the turn runs = %+v", typers)
 	}
@@ -498,7 +504,7 @@ func TestDispatchDrainLeavesOtherDispatchersRunningJobs(t *testing.T) {
 	if len(claimed) != 1 {
 		t.Fatalf("claimed %v", claimed)
 	}
-	d := New(f.store, f.cfg, fakeHarnesses, io.Discard)
+	d := New(f.store, f.cfg, fakeHarnesses, osproc.Starter{}, io.Discard)
 	d.Drain = true
 	wctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()

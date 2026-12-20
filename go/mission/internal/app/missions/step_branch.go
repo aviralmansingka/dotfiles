@@ -72,7 +72,7 @@ func (s *App) mergeStep(r mission.Record, a mission.Attempt) error {
 	if e != nil {
 		return e
 	}
-	if e = requireCommitted(r, a.Cwd); e != nil {
+	if e = s.requireCommitted(r, a.Cwd); e != nil {
 		return e
 	}
 	path, e := s.Repo.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)

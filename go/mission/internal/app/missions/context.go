@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -160,7 +159,7 @@ func (s *App) previousRuns(r mission.Record, current mission.Attempt) string {
 			}
 		}
 	}
-	if commits := commitsSince(current.Cwd, first); commits != "" {
+	if commits := s.commitsSince(current.Cwd, first); commits != "" {
 		fmt.Fprintf(&b, "\n### Commits on the branch since the step started\n%s\n", commits)
 	}
 	return b.String()
@@ -184,15 +183,15 @@ func tail(text string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-func commitsSince(cwd, since string) string {
+func (s *App) commitsSince(cwd, since string) string {
 	if cwd == "" || since == "" {
 		return ""
 	}
-	out, e := exec.Command("git", "-C", cwd, "log", "--oneline", "-n", "20", "--since="+since).Output()
+	out, e := s.Catalog.CommitsSince(cwd, since)
 	if e != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(out))
+	return strings.TrimSpace(out)
 }
 
 func (s *App) resumeMessage(r mission.Record, current, prev mission.Attempt) string {
@@ -201,7 +200,7 @@ func (s *App) resumeMessage(r mission.Record, current, prev mission.Attempt) str
 	if v := lastFailed(prev); v != nil {
 		fmt.Fprintf(&b, " Its last checks: %s.", mission.VerificationSummary(*v))
 	}
-	if commits := commitsSince(current.Cwd, cmp.Or(prev.Ended, prev.Started)); commits != "" {
+	if commits := s.commitsSince(current.Cwd, cmp.Or(prev.Ended, prev.Started)); commits != "" {
 		fmt.Fprintf(&b, " Commits since then:\n%s\n", commits)
 	}
 	fmt.Fprintf(&b, " Your run is now %s, with a new artifact path; the full brief is at $MISSION_BRIEF.\n", current.ID)

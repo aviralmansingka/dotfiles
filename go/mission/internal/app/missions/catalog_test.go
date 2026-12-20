@@ -4,6 +4,7 @@ import (
 	"os"
 	"testing"
 
+	"mission.local/prototype/internal/adapters/gitworktree"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -58,6 +59,16 @@ func (f fakeCatalog) SessionHeader(file string) (mission.SessionHeader, error) {
 }
 
 func (f fakeCatalog) Machine() string { return f.machine }
+
+func (f fakeCatalog) CommitsSince(cwd, since string) (string, error) {
+	return gitworktree.Catalog{}.CommitsSince(cwd, since)
+}
+
+func (f fakeCatalog) Uncommitted(cwd string) (string, error) {
+	return gitworktree.Catalog{}.Uncommitted(cwd)
+}
+
+func (f fakeCatalog) UserName() (string, error) { return gitworktree.Catalog{}.UserName() }
 
 func TestCheckBindingKeepsItsPolicyOrder(t *testing.T) {
 	s, h := fixture(t)

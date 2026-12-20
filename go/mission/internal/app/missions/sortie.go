@@ -2,9 +2,9 @@ package missions
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/proc"
 )
 
 type CaptainView struct {
@@ -43,8 +44,8 @@ const (
 
 func captainName(r mission.Record) string { return captainPrefix + r.Mission.Slug }
 
-func captainArgv() []string {
-	path, e := exec.LookPath("pi")
+func (s *App) captainArgv() []string {
+	path, e := s.Procs.LookPath("pi")
 	if e != nil {
 		path = "pi"
 	} else if abs, e := filepath.Abs(path); e == nil {
@@ -351,12 +352,12 @@ func (s *App) seatCaptain(h string, resume bool) (CaptainView, error) {
 }
 
 func (s *App) captainTab(r mission.Record, anchor *mission.Seat, cwd string, args []string) (mission.Seat, error) {
-	session, e := rexSessionOf(anchor)
+	session, e := s.rexSessionOf(anchor)
 	if e != nil {
 		return mission.Seat{}, e
 	}
 	label := "captain " + r.Mission.Slug
-	v, e := rexAPI("session.new_window", map[string]any{
+	v, e := s.Rex.Call("session.new_window", map[string]any{
 		"session_id":   session,
 		"window_label": label,
 		"layout": map[string]any{"block": map[string]any{"flavor": TerminalFlavor, "label": label,
@@ -393,14 +394,11 @@ func (s *App) detach(r mission.Record, logPath string, env []string, args ...str
 		return e
 	}
 	defer log.Close()
-	cmd := exec.Command(s.Exe, args...)
-	cmd.Env = append(os.Environ(), env...)
-	cmd.Stdout, cmd.Stderr = log, log
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if e = cmd.Start(); e != nil {
+	child, e := s.Procs.Start(context.Background(), proc.Spec{Argv: append([]string{s.Exe}, args...), Env: append(os.Environ(), env...), Stdout: log, Stderr: log, OwnSession: true})
+	if e != nil {
 		return e
 	}
-	go cmd.Wait()
+	go child.Wait()
 	return nil
 }
 
@@ -442,22 +440,21 @@ func (s *App) SuperviseCaptain(h string, n int, headless, resume bool) (any, err
 			template = pi.ResumeHeadless
 		}
 	}
-	argv := pi.WithModel(append(captainArgv(), Expand(template, vars)[1:]...), r.Mission.Labels["captain_model"])
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Dir = cwd
-	cmd.Env = append(append(os.Environ(), s.stateEnv()...),
+	argv := pi.WithModel(append(s.captainArgv(), Expand(template, vars)[1:]...), r.Mission.Labels["captain_model"])
+	spec := proc.Spec{Argv: argv, Dir: cwd, Stdout: os.Stdout, Stderr: os.Stderr}
+	spec.Env = append(append(os.Environ(), s.stateEnv()...),
 		"MISSION_BIN="+s.Exe, "MISSION_ACTOR="+captainName(r), "MISSION_HANDLE="+h,
 		"MISSION_SORTIE="+strconv.Itoa(n), "PI_SUBAGENT_CWD="+cwd,
 		"MISSION_RUN=", "MISSION_ATTEMPT=", "MISSION_STEP=", "MISSION_BRIEF=", "MISSION_ARTIFACT=",
 	)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if !headless {
-		cmd.Stdin = os.Stdin
+		spec.Stdin = os.Stdin
 	}
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, os.Interrupt)
 	defer signal.Stop(sigs)
-	if e = cmd.Start(); e != nil {
+	p, e := s.Procs.Start(context.Background(), spec)
+	if e != nil {
 		return nil, mission.Problem("process_start_failed", "%v", e)
 	}
 	done := make(chan struct{})
@@ -471,11 +468,11 @@ func (s *App) SuperviseCaptain(h string, n int, headless, resume bool) (any, err
 			case <-sigs:
 			case <-tick.C:
 				if r, e := s.Load(h); e == nil && relieved(r, n) {
-					_ = cmd.Process.Signal(syscall.SIGTERM)
+					_ = p.Signal(syscall.SIGTERM)
 					select {
 					case <-done:
 					case <-time.After(2 * time.Second):
-						_ = cmd.Process.Kill()
+						_ = p.Signal(syscall.SIGKILL)
 					}
 					return
 				}
@@ -485,7 +482,7 @@ func (s *App) SuperviseCaptain(h string, n int, headless, resume bool) (any, err
 			}
 		}
 	}()
-	e = cmd.Wait()
+	e = p.Wait()
 	close(done)
 	return map[string]any{"handle": h, "sortie": n, "exited": e == nil}, nil
 }
