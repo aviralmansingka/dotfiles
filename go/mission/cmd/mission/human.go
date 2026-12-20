@@ -47,9 +47,9 @@ func humanLines(v any, e error) []string {
 		return []string{line}
 	case missions.ClosedView:
 		if x.Already {
-			return []string{x.Handle + " already " + x.Status}
+			return []string{x.Handle + " already " + string(x.Status)}
 		}
-		return []string{x.Handle + " " + x.Status + platformSuffix(x.CloseNote)}
+		return []string{x.Handle + " " + string(x.Status) + platformSuffix(x.CloseNote)}
 	case mission.Record:
 		return []string{recordLine(missions.View(x))}
 	case missions.RecordView:
@@ -157,8 +157,8 @@ func missionLine(r missions.RecordView) string {
 		step = "-"
 	}
 	var needs []string
-	if !missions.Finished(r.State.Status) {
-		needs = missions.PendingReviews(r.Record)
+	if !r.State.Status.Finished() {
+		needs = r.State.PendingReviews()
 		if r.State.Question != "" {
 			needs = append(needs, "question: "+strings.Join(strings.Fields(r.State.Question), " "))
 		} else if r.PendingAsks > 0 {

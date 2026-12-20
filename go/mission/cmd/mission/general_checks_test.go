@@ -71,8 +71,8 @@ func TestAcceptKeepsCheckedInputs(t *testing.T) {
 }
 
 func TestAcceptCannotReviveFinishedMission(t *testing.T) {
-	for _, status := range []string{mission.StatusCanceled, mission.StatusSucceeded} {
-		t.Run(status, func(t *testing.T) {
+	for _, status := range []mission.MissionStatus{mission.StatusCanceled, mission.StatusSucceeded} {
+		t.Run(string(status), func(t *testing.T) {
 			s, h, _, _ := pendingFixture(t)
 			before, e := s.Update(h, func(r *mission.Record) error { r.State.Status = status; return nil })
 			must(t, e)

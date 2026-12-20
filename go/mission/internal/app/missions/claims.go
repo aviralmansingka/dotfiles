@@ -104,13 +104,13 @@ func (s *App) Claim(h, stepID string, rs RunSpec) (mission.Claim, error) {
 		}
 	}
 	_, e := s.Update(h, func(r *mission.Record) error {
-		if e := requireOpen(*r); e != nil {
+		if e := r.RequireOpen(); e != nil {
 			return e
 		}
 		if e := claimable(*r); e != nil {
 			return e
 		}
-		previous := -1
+		previous := ""
 		if r.State.Active != "" {
 			a, e := mission.FindAttempt(&r.State, r.State.Active)
 			if e != nil {
@@ -128,20 +128,15 @@ func (s *App) Claim(h, stepID string, rs RunSpec) (mission.Claim, error) {
 			case v.State == ClaimUnknown && !rs.Take:
 				return mission.Problem("claim_unknown", "%s\nIt never sent a heartbeat; take it over with --take", holderLine(r.Handle, *a, v))
 			}
-			s.endRun(r, a, takenOver, fmt.Sprintf("claim %s, taken over by %s", v.State, rs.Actor))
-			returnStep(r, a)
-			for i := range r.State.Attempts {
-				if r.State.Attempts[i].ID == a.ID {
-					previous = i
-				}
-			}
+			r.State.TakeOver(a, fmt.Sprintf("claim %s, taken over by %s", v.State, rs.Actor), s.heartbeat(*r, a.ID))
+			previous = a.ID
 		}
 		st, e := mission.NextStep(r.Mission, r.State)
 		if e != nil {
 			return e
 		}
 		if stepID != "" && stepID != st.ID {
-			if _, e := stepIndex(r.Mission, stepID); e != nil {
+			if _, e := r.Mission.StepIndex(stepID); e != nil {
 				return e
 			}
 			return mission.Problem("step_blocked", "%s is not ready; the next step is %s", stepID, st.ID)
@@ -233,15 +228,14 @@ func (s *App) Claim(h, stepID string, rs RunSpec) (mission.Claim, error) {
 			if e != nil {
 				return e
 			}
-			r.State.Runtime = &mission.RuntimeBinding{Machine: s.Host.Machine(), Cwd: cwd, Branch: branch, Common: common}
+			r.State.Bind(mission.RuntimeBinding{Machine: s.Host.Machine(), Cwd: cwd, Branch: branch, Common: common})
 		}
 		started, e := s.startAttempt(r, st, a)
 		if e != nil {
 			return e
 		}
-		if previous >= 0 {
-			old := &r.State.Attempts[previous]
-			old.TakenOverBy = started.ID
+		if previous != "" {
+			r.State.HandOver(previous, started.ID)
 		}
 		claim, e = s.emitClaim(*r, *started)
 		if e != nil {
@@ -253,72 +247,30 @@ func (s *App) Claim(h, stepID string, rs RunSpec) (mission.Claim, error) {
 	return claim, e
 }
 
-func (s *App) endRun(r *mission.Record, a *mission.Attempt, status, note string) {
-	at := mission.Now()
-	if beat, ok, e := s.Beats.LastBeat(a.ID); e != nil {
-		s.ledgerBusLog(*r, a.ID, e)
-	} else if ok {
-		a.HeartbeatAt = beat.UTC().Format(time.RFC3339Nano)
+func (s *App) heartbeat(r mission.Record, run string) string {
+	beat, ok, e := s.Beats.LastBeat(run)
+	if e != nil {
+		s.ledgerBusLog(r, run, e)
+		return ""
 	}
-	a.Status, a.Ended, a.Updated = status, at, at
-	a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "run-" + strings.ReplaceAll(status, "_", "-"), At: at, Summary: note})
-	if r.State.Active == a.ID {
-		r.State.Active = ""
-		if r.State.Sortie == 0 {
-			r.State.Status = mission.StatusReady
-		}
+	if !ok {
+		return ""
 	}
+	return beat.UTC().Format(time.RFC3339Nano)
 }
 
-func returnStep(r *mission.Record, a *mission.Attempt) {
-	ss := r.State.Steps[a.Step]
-	ss.Status, ss.Attempt = "pending", a.ID
-	r.State.Steps[a.Step] = ss
+func (s *App) activeHeartbeat(r mission.Record) string {
+	if r.State.Active == "" {
+		return ""
+	}
+	return s.heartbeat(r, r.State.Active)
 }
 
 func claimable(r mission.Record) error {
 	if n := os.Getenv("MISSION_SORTIE"); n != "" && n != strconv.Itoa(r.State.Sortie) {
 		return mission.Problem("sortie_ended", "sortie %s of %s has ended; the mission is on sortie %d", n, r.Handle, r.State.Sortie)
 	}
-	switch r.State.Status {
-	case mission.StatusStopped:
-		return mission.Problem("mission_stopped", "%s is stopped; the general resumes it with mission resume %s", r.Handle, r.Handle)
-	case mission.StatusRetrying, mission.StatusFailed:
-		return mission.Problem("invalid_move", "%s is %s; no step can be claimed", r.Handle, r.State.Status)
-	}
-	return nil
-}
-
-func runFor(r *mission.Record, run string) (*mission.Attempt, error) {
-	a, e := mission.FindAttempt(&r.State, run)
-	if e != nil {
-		return nil, e
-	}
-	if r.State.Active == a.ID && mission.Active(*a) {
-		return a, nil
-	}
-	if a.TakenOverBy != "" {
-		return a, mission.Problem("claim_lost", "run %s lost its claim on %s to run %s; stop working on it", a.ID, a.Step, a.TakenOverBy)
-	}
-	return a, mission.Problem("claim_lost", "run %s no longer holds %s (it is %s); stop working on it", a.ID, a.Step, a.Status)
-}
-
-func heldRun(r *mission.Record, stepID, run string) (*mission.Attempt, error) {
-	if run != "" {
-		a, e := runFor(r, run)
-		if e == nil && stepID != "" && a.Step != stepID {
-			return a, mission.Problem("claim_lost", "run %s holds %s, not %s", a.ID, a.Step, stepID)
-		}
-		return a, e
-	}
-	if r.State.Active == "" {
-		return nil, mission.Problem("not_claimed", "%s has no claim to end", cmp.Or(stepID, r.Handle))
-	}
-	a, e := mission.FindAttempt(&r.State, r.State.Active)
-	if e == nil && stepID != "" && a.Step != stepID {
-		return a, mission.Problem("not_claimed", "%s has no claim; run %s holds %s", stepID, a.ID, a.Step)
-	}
-	return a, e
+	return r.Claimable()
 }
 
 func (s *App) Beat(h, run string) error {
@@ -326,7 +278,7 @@ func (s *App) Beat(h, run string) error {
 	if e != nil {
 		return e
 	}
-	if _, e = runFor(&r, run); e != nil {
+	if _, e = r.State.HeldRun(run); e != nil {
 		return e
 	}
 	if e := s.Beats.Beat(run, time.Now()); e != nil {
@@ -337,15 +289,14 @@ func (s *App) Beat(h, run string) error {
 
 func (s *App) Release(h, stepID, run, note string) (mission.Record, error) {
 	return s.Update(h, func(r *mission.Record) error {
-		if e := requireOpen(*r); e != nil {
+		if e := r.RequireOpen(); e != nil {
 			return e
 		}
-		a, e := heldRun(r, stepID, run)
+		a, e := r.ClaimedRun(stepID, run)
 		if e != nil {
 			return e
 		}
-		s.endRun(r, a, ClaimReleased, cmp.Or(trimNote(note), "released"))
-		returnStep(r, a)
+		r.State.Release(a, cmp.Or(trimNote(note), "released"), s.heartbeat(*r, a.ID))
 		return nil
 	})
 }
@@ -361,16 +312,9 @@ func (s *App) rebaseline(h string) error {
 	app := *s
 	app.Writer += ": brief re-baselined"
 	_, e := app.updateProjected(h, false, func(r *mission.Record) error {
-		if len(r.State.Attempts) > 0 || requireOpen(*r) != nil {
+		if !r.Rebaseline() {
 			return mission.ErrNoWrite
 		}
-		if r.DefinitionHash == r.State.SpecHash {
-			return mission.ErrNoWrite
-		}
-		fresh := mission.StateFor(r.Mission, r.DefinitionHash)
-		fresh.Ticket, fresh.Outbox = r.State.Ticket, r.State.Outbox
-		fresh.Revision, fresh.Runtime, fresh.Edits = r.State.Revision, r.State.Runtime, r.State.Edits
-		r.State = fresh
 		return nil
 	})
 	return e
@@ -390,35 +334,18 @@ func (s *App) checkoutDir(repo mission.Repo, cwd string) (string, error) {
 	return filepath.EvalSymlinks(cwd)
 }
 
-func (s *App) startAttempt(r *mission.Record, st mission.Step, a mission.Attempt) (*mission.Attempt, error) {
-	ss := r.State.Steps[st.ID]
-	if budget := r.Mission.AttemptBudget(st.ID); ss.Attempts >= budget {
-		return nil, mission.Problem("attempts_spent", "%s has used its %d attempts this sortie", st.ID, budget)
-	}
-	seq := len(r.State.Attempts) + 1
-	artifact := filepath.ToSlash(filepath.Join("artifacts", fmt.Sprintf("%03d", seq), st.Output))
-	if _, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, artifact); e != nil {
+func (s *App) startAttempt(r *mission.Record, st mission.Step, draft mission.Attempt) (*mission.Attempt, error) {
+	a, e := r.DraftAttempt(st, draft, s.Host.Machine())
+	if e != nil {
 		return nil, e
 	}
-	a.ID, a.Sequence, a.Step, a.Status, a.Sortie = mission.UID("attempt-"), seq, st.ID, "running", r.State.Sortie
-	a.Started, a.Updated, a.Machine = mission.Now(), mission.Now(), s.Host.Machine()
-	a.SpecHash, a.Artifact, a.Events = r.State.SpecHash, artifact, []mission.Event{}
-	if e := s.prepareStepBranch(r, &a, st.ID); e != nil {
+	if _, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact); e != nil {
 		return nil, e
 	}
-	ss = r.State.Steps[st.ID]
-	a.Definition = &st
-	a.Brief = assignedBrief(r.Mission, st)
-	if a.RetryNote != "" {
-		a.Brief += "\n## What to do differently\n\n" + a.RetryNote + "\n"
+	if a.Branch, e = s.prepareStepBranch(r, a, st.ID); e != nil {
+		return nil, e
 	}
-	a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "version", At: mission.Now(), Tool: "mission", Summary: s.Version()})
-	r.State.Attempts = append(r.State.Attempts, a)
-	r.State.Active = a.ID
-	r.State.Current = st.ID
-	r.State.Status = "running"
-	r.State.Steps[st.ID] = mission.StepState{Status: "running", Attempt: a.ID, Attempts: ss.Attempts + 1, Base: ss.Base}
-	return &r.State.Attempts[len(r.State.Attempts)-1], nil
+	return r.StartAttempt(st, a, s.Version()), nil
 }
 
 func processLiveness(a mission.Attempt) liveness {

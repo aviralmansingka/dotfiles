@@ -37,7 +37,7 @@ func TestDecisionErrorListsEveryRequirement(t *testing.T) {
 	if !strings.Contains(e.Error(), "--note TEXT") || !strings.Contains(e.Error(), "mission accept "+h+" C01 --note") {
 		t.Fatalf("one error did not list the requirement and the example: %v", e)
 	}
-	msg := requirementMessage(h, "C01", "accept", []string{"--note TEXT", "--actor NAME"})
+	msg := requirementMessage(h, "C01", []string{"--note TEXT", "--actor NAME"})
 	if !strings.Contains(msg, "--note TEXT") || !strings.Contains(msg, "--actor NAME") || !strings.Contains(msg, "mission accept") {
 		t.Fatalf("combined requirement message is incomplete: %s", msg)
 	}

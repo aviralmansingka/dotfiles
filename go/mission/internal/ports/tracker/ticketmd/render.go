@@ -129,7 +129,7 @@ func block(r tracker.Record) string {
 	}
 	b.WriteString("\n\n## Steps\n\n")
 	for _, st := range r.Steps {
-		fmt.Fprintf(&b, "- %s **%s · %s**\n", box(st.State == "passed"), st.ID, st.Title)
+		fmt.Fprintf(&b, "- %s **%s · %s**\n", box(st.State == string(mission.StepPassed)), st.ID, st.Title)
 		if st.Instructions != "" {
 			fmt.Fprintf(&b, "  - Builds: %s\n", strings.ReplaceAll(st.Instructions, "\n", "\n    "))
 		}
@@ -152,7 +152,7 @@ func block(r tracker.Record) string {
 		b.WriteString("None.\n")
 	}
 	for _, cp := range r.Checkpoints {
-		fmt.Fprintf(&b, "- %s **%s** after %s: %s\n", box(cp.State == "accepted"), cp.ID, cp.After, cp.Question)
+		fmt.Fprintf(&b, "- %s **%s** after %s: %s\n", box(cp.State == string(mission.CheckpointAccepted)), cp.ID, cp.After, cp.Question)
 	}
 	for _, title := range []string{"Depends on", "Scope fence"} {
 		fmt.Fprintf(&b, "\n## %s\n\n%s\n", title, section(r.Body, title))

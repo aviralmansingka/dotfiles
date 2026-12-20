@@ -15,38 +15,35 @@ func managedStep(r mission.Record, a mission.Attempt) bool {
 	return r.Mission.Kind == "implementation" && r.State.Runtime != nil && r.State.Steps[a.Step].Base != "" && a.Branch == stepBranch(r, a.Step)
 }
 
-func (s *App) prepareStepBranch(r *mission.Record, a *mission.Attempt, step string) error {
+func (s *App) prepareStepBranch(r *mission.Record, a mission.Attempt, step string) (string, error) {
 	b := r.State.Runtime
 	if r.Mission.Kind != "implementation" || b == nil {
-		return nil
+		return a.Branch, nil
 	}
 	if b.Machine != s.Host.Machine() || a.Cwd != b.Cwd {
-		return mission.Problem("worktree_mismatch", "step work must use the mission worktree %s on %s", b.Cwd, b.Machine)
+		return "", mission.Problem("worktree_mismatch", "step work must use the mission worktree %s on %s", b.Cwd, b.Machine)
 	}
 	actual, e := s.Checkouts.Branch(a.Cwd)
 	if e != nil {
-		return e
+		return "", e
 	}
-	ss := r.State.Steps[step]
 	want := stepBranch(*r, step)
-	if ss.Base == "" {
+	if r.State.Steps[step].Base == "" {
 		if actual != b.Branch {
-			return mission.Problem("worktree_mismatch", "expected mission branch %s before cutting %s; found %s", b.Branch, want, actual)
+			return "", mission.Problem("worktree_mismatch", "expected mission branch %s before cutting %s; found %s", b.Branch, want, actual)
 		}
 		base, e := s.Refs.Ref(a.Cwd, b.Branch)
 		if e != nil {
-			return e
+			return "", e
 		}
 		if e = s.Branches.Cut(a.Cwd, want, base); e != nil {
-			return e
+			return "", e
 		}
-		ss.Base = base
-		r.State.Steps[step] = ss
+		r.State.CutStepBranch(step, base)
 	} else if actual != want {
-		return mission.Problem("worktree_mismatch", "expected step branch %s; found %s", want, actual)
+		return "", mission.Problem("worktree_mismatch", "expected step branch %s; found %s", want, actual)
 	}
-	a.Branch = want
-	return nil
+	return want, nil
 }
 
 func (s *App) stepTip(r mission.Record, a mission.Attempt) (string, error) {
@@ -91,7 +88,7 @@ func (s *App) mergeStep(r mission.Record, a mission.Attempt) error {
 	if extra := brief.sections["additional evidence"]; extra != "" {
 		message += "\n" + extra
 	}
-	return s.Branches.SquashStep(a.Cwd, a.Branch, r.State.Runtime.Branch, r.State.Steps[a.Step].Base, tip, attemptDefinition(r, a).Title, strings.TrimSpace(message))
+	return s.Branches.SquashStep(a.Cwd, a.Branch, r.State.Runtime.Branch, r.State.Steps[a.Step].Base, tip, r.AttemptDefinition(a).Title, strings.TrimSpace(message))
 }
 
 func (s *App) abandonStep(r mission.Record) error {

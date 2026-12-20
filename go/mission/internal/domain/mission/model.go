@@ -5,9 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"go.yaml.in/yaml/v3"
 	"strings"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 type Mission struct {
@@ -90,7 +91,7 @@ type CheckResult struct {
 	Duration time.Duration `yaml:"duration,omitempty" json:"duration,omitempty"`
 	Check    string        `yaml:"check" json:"check"`
 	Version  string        `yaml:"version" json:"version"`
-	Verdict  string        `yaml:"verdict" json:"verdict"`
+	Verdict  Verdict       `yaml:"verdict" json:"verdict"`
 	At       string        `yaml:"at" json:"at"`
 	Summary  string        `yaml:"summary" json:"summary"`
 	Evidence []Evidence    `yaml:"evidence,omitempty" json:"evidence,omitempty"`
@@ -125,20 +126,20 @@ type Repo struct {
 	Bindings        map[string]string `yaml:"checkouts" json:"checkouts"`
 }
 type StepState struct {
-	ThreadID int64  `yaml:"thread_id,omitempty" json:"thread_id,omitempty"`
-	Status   string `yaml:"status" json:"status"`
-	Attempt  string `yaml:"last_attempt,omitempty" json:"last_attempt,omitempty"`
-	Evidence string `yaml:"evidence,omitempty" json:"evidence,omitempty"`
-	Attempts int    `yaml:"attempts,omitempty" json:"attempts,omitempty"`
-	Base     string `yaml:"base_commit,omitempty" json:"base_commit,omitempty"`
+	ThreadID int64      `yaml:"thread_id,omitempty" json:"thread_id,omitempty"`
+	Status   StepStatus `yaml:"status" json:"status"`
+	Attempt  string     `yaml:"last_attempt,omitempty" json:"last_attempt,omitempty"`
+	Evidence string     `yaml:"evidence,omitempty" json:"evidence,omitempty"`
+	Attempts int        `yaml:"attempts,omitempty" json:"attempts,omitempty"`
+	Base     string     `yaml:"base_commit,omitempty" json:"base_commit,omitempty"`
 }
 type CheckState struct {
-	Status   string `yaml:"status" json:"status"`
-	Attempt  string `yaml:"covers_attempt,omitempty" json:"covers_attempt,omitempty"`
-	Evidence string `yaml:"evidence,omitempty" json:"evidence,omitempty"`
-	Hash     string `yaml:"evidence_hash,omitempty" json:"evidence_hash,omitempty"`
-	Actor    string `yaml:"actor,omitempty" json:"actor,omitempty"`
-	Note     string `yaml:"note,omitempty" json:"note,omitempty"`
+	Status   CheckpointStatus `yaml:"status" json:"status"`
+	Attempt  string           `yaml:"covers_attempt,omitempty" json:"covers_attempt,omitempty"`
+	Evidence string           `yaml:"evidence,omitempty" json:"evidence,omitempty"`
+	Hash     string           `yaml:"evidence_hash,omitempty" json:"evidence_hash,omitempty"`
+	Actor    string           `yaml:"actor,omitempty" json:"actor,omitempty"`
+	Note     string           `yaml:"note,omitempty" json:"note,omitempty"`
 }
 type Event struct {
 	Quiescent   bool   `yaml:"quiescent,omitempty" json:"quiescent,omitempty"`
@@ -174,7 +175,7 @@ type Attempt struct {
 	Sortie        int            `yaml:"sortie,omitempty" json:"sortie,omitempty"`
 	Step          string         `yaml:"step" json:"step"`
 	Agent         string         `yaml:"agent" json:"agent"`
-	Status        string         `yaml:"status" json:"status"`
+	Status        AttemptStatus  `yaml:"status" json:"status"`
 	Started       string         `yaml:"started_at" json:"started_at"`
 	Updated       string         `yaml:"updated_at" json:"updated_at"`
 	Ended         string         `yaml:"ended_at,omitempty" json:"ended_at,omitempty"`
@@ -210,8 +211,8 @@ type State struct {
 	Mission     string                `yaml:"mission" json:"mission"`
 	Revision    int                   `yaml:"revision" json:"revision"`
 	SpecHash    string                `yaml:"spec_hash" json:"spec_hash"`
-	Status      string                `yaml:"status" json:"status"`
-	Stopped     string                `yaml:"stopped_from,omitempty" json:"stopped_from,omitempty"`
+	Status      MissionStatus         `yaml:"status" json:"status"`
+	Stopped     MissionStatus         `yaml:"stopped_from,omitempty" json:"stopped_from,omitempty"`
 	Question    string                `yaml:"question,omitempty" json:"question,omitempty"`
 	Sortie      int                   `yaml:"sortie,omitempty" json:"sortie,omitempty"`
 	Sorties     []Sortie              `yaml:"sorties,omitempty" json:"sorties,omitempty"`
@@ -235,7 +236,7 @@ type StepEdit struct {
 }
 type Decision struct {
 	Checkpoint   string `yaml:"checkpoint" json:"checkpoint"`
-	Decision     string `yaml:"decision" json:"decision"`
+	Decision     Ruling `yaml:"decision" json:"decision"`
 	Attempt      string `yaml:"attempt" json:"attempt"`
 	EvidenceHash string `yaml:"evidence_hash" json:"evidence_hash"`
 	Actor        string `yaml:"actor" json:"actor"`
@@ -278,16 +279,14 @@ func UID(prefix string) string {
 	return prefix + hex.EncodeToString(b)
 }
 func Digest(b []byte) string { d := sha256.Sum256(b); return "sha256:" + hex.EncodeToString(d[:]) }
-func Active(a Attempt) bool {
-	return a.Status == "running" || a.Status == "reported" || a.Status == StatusStopped
-}
+func Active(a Attempt) bool  { return a.Status.Active() }
 func StateFor(m Mission, hash string) State {
-	s := State{Schema: StateSchema, Mission: m.ID, Revision: 1, SpecHash: hash, Status: "ready", Steps: map[string]StepState{}, Checkpoints: map[string]CheckState{}, Attempts: []Attempt{}}
+	s := State{Schema: StateSchema, Mission: m.ID, Revision: 1, SpecHash: hash, Status: StatusReady, Steps: map[string]StepState{}, Checkpoints: map[string]CheckState{}, Attempts: []Attempt{}}
 	for _, v := range m.Steps {
-		s.Steps[v.ID] = StepState{Status: "pending"}
+		s.Steps[v.ID] = StepState{Status: StepPending}
 	}
 	for _, v := range m.Checkpoints {
-		s.Checkpoints[v.ID] = CheckState{Status: "not_reached"}
+		s.Checkpoints[v.ID] = CheckState{Status: CheckpointNotReached}
 	}
 	return s
 }
@@ -301,14 +300,14 @@ func NextStep(m Mission, s State) (Step, error) {
 		if !ok {
 			return Step{}, Problem("invalid_state", "state does not contain step %s", step.ID)
 		}
-		if ss.Status != "passed" {
-			if ss.Status != "pending" && ss.Status != "needs_changes" {
+		if ss.Status != StepPassed {
+			if ss.Status != StepPending && ss.Status != StepNeedsChanges {
 				return Step{}, Problem("step_blocked", "%s is %s; inspect it before retrying", step.ID, ss.Status)
 			}
 			return step, nil
 		}
 		for _, cp := range m.Checkpoints {
-			if cp.After == step.ID && s.Checkpoints[cp.ID].Status != "accepted" {
+			if cp.After == step.ID && s.Checkpoints[cp.ID].Status != CheckpointAccepted {
 				return Step{}, Problem("review_pending", "%s needs review %s. Decide with:\n  mission accept %s/%s %s --note \"Reviewed the evidence\"", step.ID, cp.ID, m.Repo, m.Slug, cp.ID)
 			}
 		}
@@ -360,23 +359,23 @@ type RuntimeBinding struct {
 }
 
 type Report struct {
-	ID      string `yaml:"id" json:"id"`
-	Trooper string `yaml:"trooper" json:"trooper"`
-	Status  string `yaml:"status" json:"status"`
-	Summary string `yaml:"summary" json:"summary"`
-	Next    string `yaml:"next,omitempty" json:"next,omitempty"`
-	At      string `yaml:"at" json:"at"`
+	ID      string         `yaml:"id" json:"id"`
+	Trooper string         `yaml:"trooper" json:"trooper"`
+	Status  ProgressStatus `yaml:"status" json:"status"`
+	Summary string         `yaml:"summary" json:"summary"`
+	Next    string         `yaml:"next,omitempty" json:"next,omitempty"`
+	At      string         `yaml:"at" json:"at"`
 }
 
 type Progress struct {
-	ID          string     `yaml:"id" json:"id"`
-	At          string     `yaml:"at" json:"at"`
-	Status      string     `yaml:"status" json:"status"`
-	Summary     string     `yaml:"summary" json:"summary"`
-	Next        string     `yaml:"next,omitempty" json:"next,omitempty"`
-	Blocker     string     `yaml:"blocker,omitempty" json:"blocker,omitempty"`
-	Evidence    []Evidence `yaml:"evidence,omitempty" json:"evidence,omitempty"`
-	Fingerprint string     `yaml:"fingerprint,omitempty" json:"-"`
+	ID          string         `yaml:"id" json:"id"`
+	At          string         `yaml:"at" json:"at"`
+	Status      ProgressStatus `yaml:"status" json:"status"`
+	Summary     string         `yaml:"summary" json:"summary"`
+	Next        string         `yaml:"next,omitempty" json:"next,omitempty"`
+	Blocker     string         `yaml:"blocker,omitempty" json:"blocker,omitempty"`
+	Evidence    []Evidence     `yaml:"evidence,omitempty" json:"evidence,omitempty"`
+	Fingerprint string         `yaml:"fingerprint,omitempty" json:"-"`
 }
 
 type PiAttachment struct{ SessionID, SessionFile, Cwd, Workspace, Pane, Agent, Run string }

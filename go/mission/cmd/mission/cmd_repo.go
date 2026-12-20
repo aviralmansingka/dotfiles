@@ -47,8 +47,12 @@ func trackerSettings(a Args) (mission.TrackerSettings, error) {
 		cfg.LinearStates = map[string]string{}
 		for _, pair := range a.Flags["linear-state"] {
 			status, name, _ := strings.Cut(pair, "=")
-			if !slices.Contains(mission.Statuses, status) || strings.TrimSpace(name) == "" {
-				return cfg, mission.Problem("usage", "--linear-state needs STATUS=NAME; use one of %s", strings.Join(mission.Statuses, ", "))
+			if !slices.Contains(mission.Statuses, mission.MissionStatus(status)) || strings.TrimSpace(name) == "" {
+				names := make([]string, len(mission.Statuses))
+				for i, s := range mission.Statuses {
+					names[i] = string(s)
+				}
+				return cfg, mission.Problem("usage", "--linear-state needs STATUS=NAME; use one of %s", strings.Join(names, ", "))
 			}
 			cfg.LinearStates[status] = strings.TrimSpace(name)
 		}

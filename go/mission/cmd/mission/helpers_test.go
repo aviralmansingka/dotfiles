@@ -174,7 +174,7 @@ func (f *fakeChecker) Run(name, _ string, _ mission.Snapshot) (mission.CheckResu
 	if e := f.errs[name]; e != nil {
 		return mission.CheckResult{Check: name, Version: "1"}, nil, e
 	}
-	return mission.CheckResult{Check: name, Version: "1", Verdict: f.verdicts[name], Summary: name + " ran"}, []byte(f.logs[name]), nil
+	return mission.CheckResult{Check: name, Version: "1", Verdict: mission.Verdict(f.verdicts[name]), Summary: name + " ran"}, []byte(f.logs[name]), nil
 }
 
 func fakeStepCheckout(t *testing.T, checks ...string) (*missions.App, string, mission.Claim) {

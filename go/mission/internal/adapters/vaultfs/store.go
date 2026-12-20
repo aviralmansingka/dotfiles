@@ -316,7 +316,7 @@ func (s *Store) saveFrom(r *mission.Record, base int, writer string) (err error)
 		}
 		body := "# " + a.Step + " · " + a.Agent + "\n\n## Assigned brief\n" + a.Brief + "\n\n## Evidence\nOutput: `" + a.Artifact + "`\n"
 		for _, p := range a.Progress {
-			body += "\n## " + p.At + " · " + p.Status + "\n" + p.Summary + "\n"
+			body += "\n## " + p.At + " · " + string(p.Status) + "\n" + p.Summary + "\n"
 			if p.Next != "" {
 				body += "\nNext: " + p.Next + "\n"
 			}
@@ -365,13 +365,13 @@ func stateBody(r mission.Record) string {
 	b := "# " + r.Mission.Title + "\n\n## Progress\n"
 	for _, st := range r.Mission.Steps {
 		ss := r.State.Steps[st.ID]
-		b += "- " + st.ID + " · " + ss.Status + " · " + st.Title + "\n"
+		b += "- " + st.ID + " · " + string(ss.Status) + " · " + st.Title + "\n"
 	}
 	if len(r.State.Attempts) > 0 {
 		a := r.State.Attempts[len(r.State.Attempts)-1]
 		if len(a.Progress) > 0 {
 			p := a.Progress[len(a.Progress)-1]
-			b += "\n## Latest report · " + p.Status + "\n" + p.Summary + "\n"
+			b += "\n## Latest report · " + string(p.Status) + "\n" + p.Summary + "\n"
 			if p.Next != "" {
 				b += "\nNext: " + p.Next + "\n"
 			}

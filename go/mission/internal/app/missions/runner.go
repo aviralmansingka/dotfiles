@@ -64,7 +64,7 @@ func (s *App) runFromLabels(h string, in HarnessRun) (any, error) {
 		}
 		step = next.ID
 	}
-	if _, e = stepIndex(r.Mission, step); e != nil {
+	if _, e = r.Mission.StepIndex(step); e != nil {
 		return nil, e
 	}
 	req := labeledRun(r, step)
@@ -121,7 +121,7 @@ func (s *App) prepareRun(h string, hs Harness, req HarnessRun) (mission.Claim, e
 	}
 	var out mission.Claim
 	_, e = s.Update(c.Handle, func(r *mission.Record) error {
-		a, e := runFor(r, c.Attempt.ID)
+		a, e := r.State.HeldRun(c.Attempt.ID)
 		if e != nil {
 			return e
 		}
@@ -136,10 +136,10 @@ func configureRun(r mission.Record, a *mission.Attempt, hs Harness, fresh bool) 
 	prev := previousRun(r, *a)
 	switch {
 	case !fresh && prev != nil && prev.Sortie == a.Sortie && prev.Harness == hs.Name && prev.SessionID != "" && hs.canResume() && sessionWritten(*prev):
-		a.SessionID, a.SessionFile = prev.SessionID, prev.SessionFile
+		a.UseSession(prev.SessionID, prev.SessionFile)
 	case hs.PresetSession != "":
-		a.SessionID = hs.NewSession(a.Cwd)
-		a.SessionFile = hs.transcript(a.Cwd, a.SessionID)
+		id := hs.NewSession(a.Cwd)
+		a.UseSession(id, hs.transcript(a.Cwd, id))
 	}
 }
 
@@ -154,7 +154,7 @@ func sessionWritten(a mission.Attempt) bool {
 func (s *App) adoptRun(h, id string) (mission.Claim, error) {
 	var out mission.Claim
 	_, e := s.Update(h, func(r *mission.Record) error {
-		a, e := runFor(r, id)
+		a, e := r.State.HeldRun(id)
 		if e != nil {
 			return e
 		}
@@ -166,7 +166,7 @@ func (s *App) adoptRun(h, id string) (mission.Claim, error) {
 					seat.Layer = a.Seat.Layer
 				}
 			}
-			a.Seat = seat
+			a.Seated(seat)
 		}
 		out, e = s.emitClaim(*r, *a)
 		return e
@@ -239,7 +239,7 @@ func (s *App) launchFloat(c mission.Claim, req HarnessRun, anchor *mission.Seat)
 		if e != nil {
 			return e
 		}
-		a.Seat = &seat
+		a.Seated(&seat)
 		c.Attempt = *a
 		return nil
 	})
@@ -390,12 +390,11 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 	}
 	pid := p.Pid()
 	started, e := s.Update(handle, func(r *mission.Record) error {
-		a, e := runFor(r, id)
+		a, e := r.State.HeldRun(id)
 		if e != nil {
 			return e
 		}
-		a.PID = pid
-		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "process-start", At: mission.Now(), Summary: fmt.Sprintf("Tracked process %d started: %s", pid, filepath.Base(argv[0]))})
+		a.ProcessStarted(pid, filepath.Base(argv[0]))
 		return nil
 	})
 	if e == nil {
@@ -458,13 +457,12 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 		if e != nil {
 			return e
 		}
-		a.ProcessExited, a.ExitCode = true, code
 		if a.SessionID == "" {
 			if hs, e := HarnessNamed(a.Harness); e == nil {
-				a.SessionID, a.SessionFile = hs.DiscoverSession(a.Cwd, launched)
+				a.UseSession(hs.DiscoverSession(a.Cwd, launched))
 			}
 		}
-		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "process-exit", At: mission.Now(), Summary: fmt.Sprintf("Wait observed exit %d", code)})
+		a.Exited(code)
 		return nil
 	})
 	if e != nil {
@@ -476,12 +474,12 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 		stopped = true
 	default:
 	}
-	if a, _ := mission.FindAttempt(&r.State, id); stopped || a != nil && a.Status == mission.StatusStopped {
+	if a, _ := mission.FindAttempt(&r.State, id); stopped || a != nil && a.Status == mission.AttemptStopped {
 		return r, mission.Problem("run_stopped", "the general stopped %s; run %s keeps its claim and session for mission resume %s", handle, id, handle)
 	}
 	select {
 	case e := <-lost:
-		if a, _ := mission.FindAttempt(&r.State, id); a != nil && (a.Status == "failed" || a.Status == "succeeded") {
+		if a, _ := mission.FindAttempt(&r.State, id); a != nil && a.Status.Ended() {
 			return r, nil
 		}
 		return r, e
@@ -490,7 +488,7 @@ func (s *App) runProcess(c mission.Claim, argv []string, interactive, completeOn
 	if !interactive && p.Signal(0) == nil {
 		return r, mission.Problem("needs_reconciliation", "tracked process exited, but descendants remain in process group %d; the claim is kept", pid)
 	}
-	if _, e := runFor(&r, id); e != nil {
+	if _, e := r.State.HeldRun(id); e != nil {
 		return r, nil
 	}
 	if completeOnExit && waitErr == nil {
@@ -521,5 +519,5 @@ func (s *App) runStopped(h, id string) bool {
 		return false
 	}
 	a, e := mission.FindAttempt(&r.State, id)
-	return e == nil && a.Status == mission.StatusStopped
+	return e == nil && a.Status == mission.AttemptStopped
 }

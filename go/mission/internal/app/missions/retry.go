@@ -13,18 +13,18 @@ func (s *App) Retry(h, step, actor, note string) (mission.Claim, error) {
 	var req HarnessRun
 	var anchor *mission.Seat
 	r, e := s.Update(h, func(r *mission.Record) error {
-		if e := requireOpen(*r); e != nil {
+		if e := r.RequireOpen(); e != nil {
 			return e
 		}
-		i, e := stepIndex(r.Mission, step)
+		i, e := r.Mission.StepIndex(step)
 		if e != nil {
 			return e
 		}
-		st, ss := r.Mission.Steps[i], r.State.Steps[step]
+		st := r.Mission.Steps[i]
 		if mission.Merged(r.Mission, r.State, step) {
 			return mission.Problem("step_merged", "%s is merged and cannot be retried", step)
 		}
-		if a := listedAttempt(*r); a != nil {
+		if a := r.State.Listed(); a != nil {
 			v, e := s.claimOf(*a)
 			if e != nil {
 				s.ledgerBusLog(*r, a.ID, e)
@@ -38,8 +38,8 @@ func (s *App) Retry(h, step, actor, note string) (mission.Claim, error) {
 				return mission.Problem("claim_unknown", "%s", holderLine(h, *a, v))
 			}
 		}
-		if ss.Attempts >= r.Mission.AttemptBudget(step) {
-			return mission.Problem("attempts_spent", "%s has no attempts left this sortie", step)
+		if e := r.HasAttemptsLeft(step); e != nil {
+			return e
 		}
 		if e := claimable(*r); e != nil {
 			return e
@@ -47,9 +47,9 @@ func (s *App) Retry(h, step, actor, note string) (mission.Claim, error) {
 		if e := s.briefCurrent(*r); e != nil {
 			return e
 		}
-		old, e := mission.FindAttempt(&r.State, ss.Attempt)
-		if e != nil || old.Sortie != r.State.Sortie || old.Status != "failed" && old.Status != "succeeded" && r.State.Active != old.ID {
-			return mission.Problem("not_retryable", "%s needs a stale claim, failed attempt, or unmerged completed attempt to retry", step)
+		old, e := r.RetryTarget(step)
+		if e != nil {
+			return e
 		}
 		next, e := mission.Transition(*r, mission.Move{Event: "retry", Step: step}, actor)
 		if e != nil {
@@ -87,21 +87,20 @@ func (s *App) Retry(h, step, actor, note string) (mission.Claim, error) {
 			if _, e = s.stepTip(*r, *old); e != nil {
 				return e
 			}
-			if e = s.Branches.ResetStep(old.Cwd, old.Branch, ss.Base); e != nil {
+			if e = s.Branches.ResetStep(old.Cwd, old.Branch, r.State.Steps[step].Base); e != nil {
 				return e
 			}
 		}
 		r.State = next
 		if r.State.Active == old.ID {
-			s.endRun(r, old, takenOver, "Retried by "+actor+": "+note)
+			r.State.EndRun(old, mission.AttemptTakenOver, "Retried by "+actor+": "+note, s.heartbeat(*r, old.ID))
 		}
 		a, e := s.startAttempt(r, st, mission.Attempt{Agent: req.Agent, Harness: req.Harness, Cwd: old.Cwd, RetryNote: note})
 		if e != nil {
 			return e
 		}
-		if old.Status == takenOver {
-			first, _ := mission.FindAttempt(&r.State, old.ID)
-			first.TakenOverBy = a.ID
+		if old.Status == mission.AttemptTakenOver {
+			r.State.HandOver(old.ID, a.ID)
 		}
 		configureRun(*r, a, hs, true)
 		c, e = s.emitClaim(*r, *a)

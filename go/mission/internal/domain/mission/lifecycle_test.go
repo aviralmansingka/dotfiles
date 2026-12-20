@@ -26,7 +26,7 @@ const (
 	judge     = "judge-lifecycle-3"
 )
 
-var allStatuses = []string{"ready", "running", "waiting", "stopped", "retrying", "succeeded", "failed", "canceled"}
+var allStatuses = []mission.MissionStatus{"ready", "running", "waiting", "stopped", "retrying", "succeeded", "failed", "canceled"}
 
 func must(t *testing.T, e error) {
 	t.Helper()
@@ -158,10 +158,10 @@ func TestMissionStates(t *testing.T) {
 			return apply(t, started(short), mv("claim", "S01"), mv("fail", "S01")), mv("cancel")
 		},
 	}
-	inStatus := map[string]mission.Record{}
+	inStatus := map[mission.MissionStatus]mission.Record{}
 	seen := map[string]bool{}
 	for _, row := range mission.Transitions {
-		key := row.From + " " + row.Event + " " + row.To
+		key := string(row.From) + " " + row.Event + " " + string(row.To)
 		if row.When == "" {
 			t.Errorf("row %s does not say when it applies", key)
 		}
@@ -204,7 +204,7 @@ func TestMissionStates(t *testing.T) {
 	}
 	inTable := map[string]bool{}
 	for _, row := range mission.Transitions {
-		inTable[row.From+" "+row.Event] = true
+		inTable[string(row.From)+" "+row.Event] = true
 	}
 	refused := 0
 	for _, status := range allStatuses {
@@ -213,14 +213,14 @@ func TestMissionStates(t *testing.T) {
 			t.Fatalf("no walk reaches %s", status)
 		}
 		for _, event := range mission.Events {
-			if inTable[status+" "+event] {
+			if inTable[string(status)+" "+event] {
 				continue
 			}
 			before := snapshot(t, r)
 			_, e := mission.Transition(r, mission.Move{Event: event, Step: "S01"}, actorFor(event))
 			d := wantCode(t, e, "invalid_move")
 			who := mission.Who(mission.ActionFor(event))
-			if !strings.Contains(d.Message, who) || !strings.Contains(d.Message, status) {
+			if !strings.Contains(d.Message, who) || !strings.Contains(d.Message, string(status)) {
 				t.Fatalf("%s from %s refused without naming who may (%s): %s", event, status, who, d.Message)
 			}
 			if snapshot(t, r) != before {
@@ -249,7 +249,7 @@ func sortiesUsed(s mission.State) int {
 
 func TestStateInvariants(t *testing.T) {
 	actors := []string{general, "", commander, captain, trooper, scout, judge, "nobody"}
-	reached := map[string]bool{}
+	reached := map[mission.MissionStatus]bool{}
 	events := 0
 	for seed := int64(1); seed <= 200; seed++ {
 		rng := rand.New(rand.NewSource(seed))
@@ -313,7 +313,7 @@ func TestStateInvariants(t *testing.T) {
 					}
 				}
 			}
-			if slices.Contains([]string{"succeeded", "failed", "canceled"}, prev.Status) && move.Event != "reopen" {
+			if slices.Contains([]mission.MissionStatus{"succeeded", "failed", "canceled"}, prev.Status) && move.Event != "reopen" {
 				t.Fatalf("%s: a finished mission moved without reopen", where)
 			}
 			if s.Sortie < prev.Sortie {
@@ -515,7 +515,7 @@ func TestLegacyLedgerStates(t *testing.T) {
 			must(t, os.WriteFile(filepath.Join(d, "state.md"), []byte(fmt.Sprintf(legacyState, c.old, c.extra, c.s1, c.s2, c.c1)), 0600))
 			r, e := s.Read(h)
 			must(t, e)
-			if r.State.Status != c.want {
+			if string(r.State.Status) != c.want {
 				t.Fatalf("%s loaded as %s, want %s", c.old, r.State.Status, c.want)
 			}
 			if c.want != "ready" && (r.State.Sortie != 1 || len(r.State.Sorties) != 1) {
@@ -530,7 +530,7 @@ func TestLegacyLedgerStates(t *testing.T) {
 			}
 			again, e := s.Read(h)
 			must(t, e)
-			if again.State.Status != c.want || again.State.Schema != 2 {
+			if string(again.State.Status) != c.want || again.State.Schema != 2 {
 				t.Fatalf("reload is %s schema %d", again.State.Status, again.State.Schema)
 			}
 		})

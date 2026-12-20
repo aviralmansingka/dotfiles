@@ -106,8 +106,8 @@ func KnownCheck(name string) bool {
 func VerificationSummary(v Verification) string {
 	required, advisory := []string{}, []string{}
 	for _, r := range v.Results {
-		part := r.Check + ": " + r.Verdict
-		if r.Verdict == "inconclusive" && r.Summary != BlockedSummary {
+		part := r.Check + ": " + string(r.Verdict)
+		if r.Verdict == VerdictInconclusive && r.Summary != BlockedSummary {
 			part += " (" + strings.TrimPrefix(r.Summary, r.Check+": ") + ")"
 		}
 		if _, ok := Advisory(r.Check); ok {

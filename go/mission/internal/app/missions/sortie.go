@@ -17,17 +17,17 @@ import (
 )
 
 type CaptainView struct {
-	Handle      string        `json:"handle"`
-	Status      string        `json:"status"`
-	Sortie      int           `json:"sortie"`
-	Captain     string        `json:"captain"`
-	SessionFile string        `json:"session_file"`
-	Brief       string        `json:"brief"`
-	Seat        *mission.Seat `json:"seat,omitempty"`
-	Headless    bool          `json:"headless,omitempty"`
-	Action      string        `json:"action,omitempty"`
-	Command     string        `json:"command,omitempty"`
-	Runs        []resumedRun  `json:"runs,omitempty"`
+	Handle      string                `json:"handle"`
+	Status      mission.MissionStatus `json:"status"`
+	Sortie      int                   `json:"sortie"`
+	Captain     string                `json:"captain"`
+	SessionFile string                `json:"session_file"`
+	Brief       string                `json:"brief"`
+	Seat        *mission.Seat         `json:"seat,omitempty"`
+	Headless    bool                  `json:"headless,omitempty"`
+	Action      string                `json:"action,omitempty"`
+	Command     string                `json:"command,omitempty"`
+	Runs        []resumedRun          `json:"runs,omitempty"`
 }
 
 type resumedRun struct {
@@ -106,17 +106,7 @@ func (s *App) nextSortie(h string) (CaptainView, error) {
 
 func (s *App) Stop(h, note, actor string) (RecordView, error) {
 	r, e := s.move(h, actor, mission.Move{Event: "stop", Note: note}, func(r *mission.Record) error {
-		if r.State.Active == "" {
-			return nil
-		}
-		a, e := mission.FindAttempt(&r.State, r.State.Active)
-		if e != nil || a.Status == mission.StatusStopped {
-			return e
-		}
-		at := mission.Now()
-		a.Status, a.Updated = mission.StatusStopped, at
-		a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "run-stopped", At: at, Summary: cmp.Or(trimNote(note), "the general stopped the mission")})
-		return nil
+		return r.State.StopRun(cmp.Or(trimNote(note), "the general stopped the mission"))
 	})
 	return View(r), e
 }
@@ -124,16 +114,13 @@ func (s *App) Stop(h, note, actor string) (RecordView, error) {
 func (s *App) Resume(h, actor string) (CaptainView, error) {
 	var paused []mission.Attempt
 	_, e := s.move(h, actor, mission.Move{Event: "resume"}, func(r *mission.Record) error {
-		for i := range r.State.Attempts {
-			if a := &r.State.Attempts[i]; a.Status == mission.StatusStopped {
-				if a.Machine == s.Host.Machine() && !a.ProcessExited && processLiveness(*a) == processLive {
-					return mission.Problem("still_stopping", "run %s is still ending its harness (pid %d); resume again once it exits", a.ID, a.PID)
-				}
-				at := mission.Now()
-				a.Status, a.Updated = "running", at
-				a.Events = append(a.Events, mission.Event{ID: mission.UID("event-"), Type: "run-resumed", At: at, Summary: "the general resumed the mission"})
-				paused = append(paused, *a)
+		for _, a := range r.State.StoppedRuns() {
+			if a.Machine == s.Host.Machine() && !a.ProcessExited && processLiveness(a) == processLive {
+				return mission.Problem("still_stopping", "run %s is still ending its harness (pid %d); resume again once it exits", a.ID, a.PID)
 			}
+			r.State.ResumeRun(a.ID)
+			run, _ := mission.FindAttempt(&r.State, a.ID)
+			paused = append(paused, *run)
 		}
 		return nil
 	})
@@ -178,7 +165,7 @@ func (s *App) restartRun(h string, a mission.Attempt, captain *mission.Seat) (re
 		_, e = s.Update(h, func(r *mission.Record) error {
 			run, e := mission.FindAttempt(&r.State, a.ID)
 			if e == nil {
-				run.Seat = &seat
+				run.Seated(&seat)
 			}
 			return e
 		})
@@ -210,7 +197,7 @@ func (s *App) ReopenMission(h, from, actor string) (CaptainView, error) {
 	}
 	scratch := from == "scratch"
 	_, e := s.move(h, actor, mission.Move{Event: "reopen", Scratch: scratch}, func(r *mission.Record) error {
-		r.State.ClosedAt, r.State.CloseNote = "", ""
+		r.State.ClearClosure()
 		if !scratch {
 			return nil
 		}
@@ -225,7 +212,7 @@ func (s *App) ReopenMission(h, from, actor string) (CaptainView, error) {
 		if e := s.Worktrees.MarkOwner(b.Cwd, branch, s.Files.VaultPath()+":"+h); e != nil {
 			return e
 		}
-		b.Branch = branch
+		r.State.MoveBranch(branch)
 		return nil
 	})
 	if e != nil {
@@ -260,7 +247,7 @@ func CaptainOrders(r mission.Record) string {
 	b.WriteString("## Run the steps in order\n\nRun one step at a time. Before each run, read the step's briefing with `mission steps " + h + " --record`.\n\n")
 	for i, st := range r.Mission.Steps {
 		state := r.State.Steps[st.ID].Status
-		fmt.Fprintf(&b, "%d. %s — %s (%s): `mission run %s %s`\n", i+1, st.ID, st.Title, cmp.Or(state, "pending"), h, st.ID)
+		fmt.Fprintf(&b, "%d. %s — %s (%s): `mission run %s %s`\n", i+1, st.ID, st.Title, cmp.Or(state, mission.StepPending), h, st.ID)
 		for _, cp := range r.Mission.Checkpoints {
 			if cp.After == st.ID {
 				fmt.Fprintf(&b, "   Checkpoint %s follows: pause step work until the general accepts it.\n", cp.ID)
@@ -326,8 +313,7 @@ func (s *App) seatCaptain(h string, resume bool) (CaptainView, error) {
 	}
 	v := CaptainView{Handle: h, Status: r.State.Status, Sortie: n, Captain: captainName(r), SessionFile: session, Brief: brief, Headless: anchor == nil, Action: "started"}
 	if r, e = s.Update(h, func(r *mission.Record) error {
-		so := &r.State.Sorties[n-1]
-		so.Captain, so.Session, so.Machine, so.Seat = captainName(*r), session, s.Host.Machine(), nil
+		r.State.SeatCaptain(n, captainName(*r), session, s.Host.Machine())
 		return nil
 	}); e != nil {
 		return v, e
@@ -345,7 +331,7 @@ func (s *App) seatCaptain(h string, resume bool) (CaptainView, error) {
 	}
 	v.Seat = &seat
 	_, e = s.Update(h, func(r *mission.Record) error {
-		r.State.Sorties[n-1].Seat = &seat
+		r.State.SeatTab(n, seat)
 		return nil
 	})
 	return v, e

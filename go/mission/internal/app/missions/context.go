@@ -10,19 +10,8 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-func listedAttempt(r mission.Record) *mission.Attempt {
-	if r.State.Active == "" {
-		return nil
-	}
-	a, e := mission.FindAttempt(&r.State, r.State.Active)
-	if e != nil {
-		return nil
-	}
-	return a
-}
-
 func attemptLine(r mission.Record) string {
-	a := listedAttempt(r)
+	a := r.State.Listed()
 	if a == nil {
 		return "No active attempt: the ledger lists none. Claim the step before editing."
 	}
@@ -30,8 +19,8 @@ func attemptLine(r mission.Record) string {
 }
 
 func stepBrief(r mission.Record, st mission.Step) string {
-	text := assignedBrief(r.Mission, st)
-	if a := listedAttempt(r); a != nil {
+	text := mission.AssignedBrief(r.Mission, st)
+	if a := r.State.Listed(); a != nil {
 		if a.Brief != "" {
 			text = a.Brief
 		}
@@ -47,15 +36,15 @@ func stepBrief(r mission.Record, st mission.Step) string {
 }
 
 func stepContext(r mission.Record) string {
-	if a := listedAttempt(r); a != nil {
-		return stepBrief(r, attemptDefinition(r, *a))
+	if a := r.State.Listed(); a != nil {
+		return stepBrief(r, r.AttemptDefinition(*a))
 	}
 	return strings.Join(driverLines(r), "\n") + "\n"
 }
 
 func driverLines(r mission.Record) []string {
 	lines := []string{fmt.Sprintf("Mission %s is %s.", r.Handle, r.State.Status)}
-	a := listedAttempt(r)
+	a := r.State.Listed()
 	switch {
 	case a != nil:
 		lines = append(lines, attemptLine(r))
@@ -85,7 +74,7 @@ func contextOf(r mission.Record) ContextView {
 }
 
 func (s *App) emitClaim(r mission.Record, a mission.Attempt) (mission.Claim, error) {
-	listed := listedAttempt(r)
+	listed := r.State.Listed()
 	if listed == nil || listed.ID != a.ID {
 		return mission.Claim{}, mission.Problem("stale_attempt", "attempt %s is not the attempt the ledger lists", a.ID)
 	}
@@ -93,7 +82,7 @@ func (s *App) emitClaim(r mission.Record, a mission.Attempt) (mission.Claim, err
 	if e != nil {
 		return mission.Claim{}, e
 	}
-	st := attemptDefinition(r, a)
+	st := r.AttemptDefinition(a)
 	brief := filepath.Join(d, "artifacts", fmt.Sprintf("%03d", a.Sequence), "brief.md")
 	text := stepBrief(r, st) + s.previousRuns(r, a) + finishBlock(r.Handle, a.Step, filepath.Join(d, filepath.FromSlash(a.Artifact)))
 	if e = os.MkdirAll(filepath.Dir(brief), 0o700); e != nil {
@@ -149,7 +138,7 @@ func (s *App) previousRuns(r mission.Record, current mission.Attempt) string {
 		v := lastFailed(*failed)
 		fmt.Fprintf(&b, "\n### Last failed checks (run #%d)\n%s\n", failed.Sequence, mission.VerificationSummary(*v))
 		for _, res := range v.Results {
-			if _, advisory := mission.Advisory(res.Check); res.Verdict == "passed" || res.Summary == mission.BlockedSummary || advisory || len(res.Evidence) == 0 {
+			if _, advisory := mission.Advisory(res.Check); res.Verdict == mission.VerdictPassed || res.Summary == mission.BlockedSummary || advisory || len(res.Evidence) == 0 {
 				continue
 			}
 			if p, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, res.Evidence[0].Path); e == nil {
@@ -168,7 +157,7 @@ func (s *App) previousRuns(r mission.Record, current mission.Attempt) string {
 func lastFailed(a mission.Attempt) *mission.Verification {
 	for i := len(a.Verifications) - 1; i >= 0; i-- {
 		v := a.Verifications[i]
-		if v.Ended != "" && !mission.AllPassed(v, attemptDefinition(mission.Record{}, a)) {
+		if v.Ended != "" && !mission.AllPassed(v, mission.Record{}.AttemptDefinition(a)) {
 			return &a.Verifications[i]
 		}
 	}
