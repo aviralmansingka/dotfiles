@@ -264,7 +264,7 @@ export class MissionBridge {
   }
   async call(args, { bus = false, signal } = {}) {
     const env = { ...this.env };
-    for (const key of Object.keys(env)) if (key.startsWith("MISSION_") && !["MISSION_ACTOR", "MISSION_BUS", "MISSION_SORTIE"].includes(key)) delete env[key];
+    for (const key of Object.keys(env)) if (key.startsWith("MISSION_") && !["MISSION_ACTOR", "MISSION_BUS", "MISSION_BUS_TOKEN", "MISSION_SORTIE"].includes(key)) delete env[key];
     if (!env.MISSION_ACTOR && this.hint && !this.hint.wrapped) env.MISSION_ACTOR = this.attachedActor(this.hint.handle);
     let stdout;
     try { stdout = await this.run(this.binary, ["--json", ...(bus ? [] : ["--vault", this.vault]), ...args], { env, signal }); }

@@ -14,7 +14,6 @@ import (
 	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/adapters/httpbus"
 	"mission.local/prototype/internal/adapters/pgbus"
-	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/app/doctor"
 	"mission.local/prototype/internal/app/missions"
 	"mission.local/prototype/internal/domain/mission"
@@ -89,7 +88,7 @@ func cmdDoctor(a Args, parseErr error) int {
 }
 
 func locateDoctorBus() (doctor.Target, error) {
-	loc, err := sqlitebus.DefaultPath()
+	loc, err := busLocation()
 	if err != nil {
 		return doctor.Target{}, err
 	}
