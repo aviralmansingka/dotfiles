@@ -160,9 +160,9 @@ class MissionCloud(unittest.TestCase):
         entry = self.store()["shared/mission-cloud"]
         tokens = json.loads(entry.pop("MISSION_BUS_TOKENS"))
         self.assertEqual(entry, ANSWERS)
-        self.assertEqual(sorted(tokens), ["ana", "ana/cloud"])
+        self.assertEqual(sorted(tokens), ["ana", "ana/commander"])
         self.assertTrue(all(re.fullmatch(r"[0-9a-f]{64}", t) for t in tokens.values()))
-        self.assertNotEqual(tokens["ana"], tokens["ana/cloud"])
+        self.assertNotEqual(tokens["ana"], tokens["ana/commander"])
         self.assertEqual([c["argv"] for c in self.calls("ssh")], [["homelab", "openbao-hosts", "put-env", "shared/mission-cloud"]])
         self.assertIn("starting fresh", err)
         self.assertIn("just mission-cloud-deploy", out)
@@ -216,7 +216,7 @@ class MissionCloud(unittest.TestCase):
         code, out, err = self.run_script("token")
         self.assertEqual(code, 0, err)
         tokens = json.loads(self.store()["shared/mission-cloud"]["MISSION_BUS_TOKENS"])
-        self.assertEqual(out, tokens["ana/cloud"] + "\n")
+        self.assertEqual(out, tokens["ana/commander"] + "\n")
         self.assertNotIn(tokens["ana"], out + err)
 
     def seed_for_deploy(self):
