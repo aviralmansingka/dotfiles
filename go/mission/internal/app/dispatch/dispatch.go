@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,10 +25,13 @@ import (
 )
 
 type Actor struct {
-	Harness string `yaml:"harness"`
-	Model   string `yaml:"model"`
-	Cwd     string `yaml:"cwd"`
+	Harness    string `yaml:"harness"`
+	Model      string `yaml:"model"`
+	Cwd        string `yaml:"cwd"`
+	PromptFile string `yaml:"prompt_file"`
 }
+
+const Elsewhere = "elsewhere"
 
 type Config struct {
 	Actor       `yaml:",inline"`
@@ -37,6 +41,9 @@ type Config struct {
 	Lease       time.Duration    `yaml:"lease"`
 	Timeout     time.Duration    `yaml:"timeout"`
 	Actors      map[string]Actor `yaml:"actors"`
+	Claim       []string         `yaml:"claim"`
+	dir         string
+	personas    map[string]string
 }
 
 func defaultConfig() Config {
@@ -80,15 +87,72 @@ func LoadConfig(flag string, harnesses Harnesses) (Config, error) {
 	if c.Concurrency < 1 || c.Tries < 1 || c.Tries > 5 || c.Backoff <= 0 || c.Lease <= 0 || c.Timeout <= 0 {
 		return c, mission.Problem("usage", "dispatch config %s: concurrency >= 1, tries 1-5, and positive backoff, lease and timeout", p)
 	}
+	c.dir = filepath.Dir(p)
+	c.personas = map[string]string{}
 	for name, a := range c.Actors {
 		if err := harnesses.valid(a.Harness); err != nil {
 			return c, mission.Problem("usage", "dispatch config actor %s: %v", name, err)
+		}
+		if a.PromptFile == "" {
+			continue
+		}
+		text, err := os.ReadFile(c.resolve(a.PromptFile))
+		if err != nil {
+			return c, mission.Problem("usage", "dispatch config actor %s: prompt_file: %v", name, err)
+		}
+		if c.personas[a.PromptFile] = persona(string(text)); c.personas[a.PromptFile] == "" {
+			return c, mission.Problem("usage", "dispatch config actor %s: prompt_file %s is empty", name, a.PromptFile)
+		}
+	}
+	for _, pattern := range c.Claim {
+		if _, err := path.Match(pattern, ""); err != nil || pattern == "" {
+			return c, mission.Problem("usage", "dispatch config %s: claim %q is not a profile, glob or actor id", p, pattern)
 		}
 	}
 	if err := harnesses.valid(c.Harness); err != nil {
 		return c, mission.Problem("usage", "dispatch config %s: %v", p, err)
 	}
 	return c, harnesses.valid(c.actor("x/x").Harness)
+}
+
+func matches(pattern, id string) bool {
+	_, profile, _ := strings.Cut(id, "/")
+	if pattern == id || pattern == profile {
+		return true
+	}
+	ok, _ := path.Match(pattern, profile)
+	return ok
+}
+
+func (c Config) Claims(id string) bool {
+	if c.actor(id).Harness == Elsewhere {
+		return false
+	}
+	if len(c.Claim) == 0 {
+		return true
+	}
+	return slices.ContainsFunc(c.Claim, func(p string) bool { return matches(p, id) })
+}
+
+func (c Config) resolve(file string) string {
+	if strings.HasPrefix(file, "~/") {
+		home, _ := os.UserHomeDir()
+		return filepath.Join(home, file[2:])
+	}
+	if filepath.IsAbs(file) || c.dir == "" {
+		return file
+	}
+	return filepath.Join(c.dir, file)
+}
+
+func persona(text string) string {
+	text = strings.TrimSpace(text)
+	if rest, ok := strings.CutPrefix(text, "---\n"); ok {
+		if _, body, found := strings.Cut(rest, "\n---"); found {
+			text = strings.TrimSpace(body)
+		}
+	}
+	return text
 }
 
 type Harness interface {
@@ -100,7 +164,7 @@ type Harness interface {
 type Harnesses func(name string) (Harness, error)
 
 func (h Harnesses) valid(name string) error {
-	if name == "" || name == "none" {
+	if name == "" || name == "none" || name == Elsewhere {
 		return nil
 	}
 	_, err := h(name)
@@ -125,8 +189,9 @@ func (c Config) actor(id string) Actor {
 		out.Harness = cmp.Or(a.Harness, out.Harness)
 		out.Model = cmp.Or(a.Model, out.Model)
 		out.Cwd = cmp.Or(a.Cwd, out.Cwd)
+		out.PromptFile = cmp.Or(a.PromptFile, out.PromptFile)
 	}
-	if out.Harness != "none" {
+	if out.Harness != "none" && out.Harness != Elsewhere {
 		out.Harness = cmp.Or(os.Getenv("MISSION_DISPATCH_HARNESS"), out.Harness)
 	}
 	out.Model = cmp.Or(os.Getenv("MISSION_DISPATCH_MODEL"), out.Model)
@@ -178,7 +243,7 @@ func (d *Dispatcher) Run(ctx context.Context, once bool) error {
 		}
 		var jobs []bus.DispatchJob
 		if err == nil {
-			jobs, err = d.store.ClaimDispatch(ctx, d.cfg.Concurrency-int(d.running.Load()), d.cfg.Lease)
+			jobs, err = d.store.ClaimDispatch(ctx, d.cfg.Concurrency-int(d.running.Load()), d.cfg.Lease, d.cfg.Claims)
 		}
 		if err != nil {
 			if ctx.Err() != nil {
@@ -207,7 +272,7 @@ func (d *Dispatcher) Run(ctx context.Context, once bool) error {
 			if d.Drain {
 				open = d.store.DispatchQueued
 			}
-			if open, err := open(ctx); err != nil || open == 0 {
+			if open, err := open(ctx, d.cfg.Claims); err != nil || open == 0 {
 				return err
 			}
 		}
@@ -285,7 +350,7 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		defer beats.Done()
 		d.beat(rctx, j, m.Channel)
 	}()
-	reply, session, state, err := d.exec(rctx, ac, j, sess, prompt(j, thread, *m, sess.LastMessage))
+	reply, session, state, err := d.exec(rctx, ac, j, sess, prompt(j, thread, *m, sess.LastMessage, d.cfg.personas[ac.PromptFile], sess.Session == ""))
 	stop()
 	beats.Wait()
 	if ctx.Err() != nil {
@@ -463,9 +528,12 @@ func env(j bus.DispatchJob) []string {
 	return append(env, "MISSION_DISPATCH_ACTOR="+j.Actor, "MISSION_DISPATCH_THREAD="+strconv.FormatInt(j.Thread, 10))
 }
 
-func prompt(j bus.DispatchJob, thread []bus.Message, m bus.Message, seen int64) string {
+func prompt(j bus.DispatchJob, thread []bus.Message, m bus.Message, seen int64, persona string, fresh bool) string {
 	_, profile, _ := strings.Cut(j.Actor, "/")
 	var b strings.Builder
+	if fresh && persona != "" {
+		b.WriteString(persona + "\n\n")
+	}
 	fmt.Fprintf(&b, "You are @%s (%s) on the mission chat bus. No session of yours was running, so mission dispatch started this one for thread #%d in %s.\n", profile, j.Actor, j.Thread, m.Channel)
 	var context []bus.Message
 	for _, t := range thread {

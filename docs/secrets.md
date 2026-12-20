@@ -509,6 +509,7 @@ Gateway key, which stays at the shared path S03 created.
 | `~/.config/pi-browserbase.env` | `host/homelab/pi-browserbase` | the env file's | no consumer in this repo: the host's own MCP config, outside it |
 | `~/.config/pi-google-workspace.env` | `host/homelab/pi-google-workspace` | the env file's | the `google_workspace` MCP server; `pi/.pi/agent/mcp.json` (tracked, linked on every host) runs the bao-exec form; a host that kept its own `~/.pi/agent/mcp.json` replaces it with the link (docs/pi-live-config.md) |
 | `~/.config/pi-slack-mcp.env` | `host/homelab/pi-slack-mcp` | the env file's | no consumer in this repo: the host's own MCP config |
+| (new) the Cody Slack app's tokens | `host/homelab/mission-slack` | `MISSION_SLACK_APP_TOKEN` (`xapp-`), `MISSION_SLACK_BOT_TOKEN` (`xoxb-`) | `mission-slack.service` on the local bus: `bao-exec …/mission-slack -- mission slack run` ([mission-slack.md](mission-slack.md)); on the cloud bus `mission-dispatch-commander.service` reads `shared/mission-cloud` instead |
 
 An MCP server Pi starts does not inherit the address (bao-exec strips it), so
 its command names it: `BAO_EXEC_ADDR=https://homelab.tail1b3b66.ts.net:8200

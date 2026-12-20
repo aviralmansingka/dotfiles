@@ -18,6 +18,7 @@ in
 {
   imports = [
     ../../services/homelab.nix
+    ../../services/mission.nix
     ../../services/fleet-provision.nix
     ../../services/openbao.nix
   ];

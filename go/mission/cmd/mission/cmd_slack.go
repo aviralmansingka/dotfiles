@@ -149,6 +149,9 @@ func newSlackBridge(ctx context.Context, store missionBus, a Args, client *slack
 	if err != nil {
 		return nil, err
 	}
+	if cfg.Commander() == "" {
+		reportSlack(fmt.Errorf("%s maps no single person and sets no commander, so a tag of the app reaches nobody; add commander: <you>/commander", path))
+	}
 	bridge := &slack.Bridge{Store: decisionBus{Store: store, Args: a}, API: client, Config: cfg, BotUser: botUser, Username: slackUsername,
 		Blob: func(ctx context.Context, at bus.Attachment) ([]byte, error) {
 			_, path, err := store.Attachment(ctx, strconv.FormatInt(at.ID, 10))

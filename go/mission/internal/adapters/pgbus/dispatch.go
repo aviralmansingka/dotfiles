@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 
 	"mission.local/prototype/internal/ports/bus"
@@ -58,7 +59,7 @@ ON CONFLICT(actor, message) DO NOTHING`, now, now, now, floor, now))
 	return n, err
 }
 
-func (s *Store) ClaimDispatch(ctx context.Context, limit int, lease time.Duration) ([]bus.DispatchJob, error) {
+func (s *Store) ClaimDispatch(ctx context.Context, limit int, lease time.Duration, scope bus.DispatchScope) ([]bus.DispatchJob, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -68,7 +69,7 @@ func (s *Store) ClaimDispatch(ctx context.Context, limit int, lease time.Duratio
 		rows, err := tx.QueryContext(ctx, `SELECT id, actor, thread, message, tries FROM dispatch_jobs j
 WHERE ((state = 'queued' AND not_before <= ?) OR (state = 'running' AND lease_until <= ?))
 	AND NOT EXISTS (SELECT 1 FROM dispatch_jobs o WHERE o.actor = j.actor AND o.thread = j.thread AND o.id < j.id AND o.state IN ('queued', 'running'))
-ORDER BY id LIMIT ?`, now, now, limit)
+ORDER BY id`, now, now)
 		if err != nil {
 			return err
 		}
@@ -77,6 +78,9 @@ ORDER BY id LIMIT ?`, now, now, limit)
 			if err := rows.Scan(&j.ID, &j.Actor, &j.Thread, &j.Message, &j.Tries); err != nil {
 				rows.Close()
 				return err
+			}
+			if !scope.Claims(j.Actor) || len(jobs) == limit {
+				continue
 			}
 			j.Tries++
 			j.State = "running"
@@ -128,16 +132,31 @@ func (s *Store) DispatchJobs(ctx context.Context) ([]bus.DispatchJob, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) DispatchOpen(ctx context.Context) (int, error) {
-	var n int
-	err := s.q().QueryRowContext(ctx, `SELECT COUNT(*) FROM dispatch_jobs WHERE state IN ('queued', 'running')`).Scan(&n)
-	return n, err
+func (s *Store) DispatchOpen(ctx context.Context, scope bus.DispatchScope) (int, error) {
+	return s.countDispatch(ctx, scope, "queued", "running")
 }
 
-func (s *Store) DispatchQueued(ctx context.Context) (int, error) {
-	var n int
-	err := s.q().QueryRowContext(ctx, `SELECT COUNT(*) FROM dispatch_jobs WHERE state = 'queued'`).Scan(&n)
-	return n, err
+func (s *Store) DispatchQueued(ctx context.Context, scope bus.DispatchScope) (int, error) {
+	return s.countDispatch(ctx, scope, "queued")
+}
+
+func (s *Store) countDispatch(ctx context.Context, scope bus.DispatchScope, states ...string) (int, error) {
+	rows, err := s.q().QueryContext(ctx, `SELECT actor, state FROM dispatch_jobs WHERE state IN ('queued', 'running')`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var actor, state string
+		if err := rows.Scan(&actor, &state); err != nil {
+			return 0, err
+		}
+		if slices.Contains(states, state) && scope.Claims(actor) {
+			n++
+		}
+	}
+	return n, rows.Err()
 }
 
 func (s *Store) DispatchSession(ctx context.Context, actor string, thread int64) (bus.DispatchSession, error) {

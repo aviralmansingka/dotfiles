@@ -9,6 +9,7 @@ builds without credentials.
 """
 
 import base64
+import fnmatch
 import io
 import json
 import os
@@ -193,6 +194,39 @@ class HarnessAuth(unittest.TestCase):
             "https://apis.opengateway.ai/v1",
             "apiKey: OPENGATEWAY_API_KEY_SPEC",
         ])
+
+
+class CommanderPersona(unittest.TestCase):
+    def base_ops(self):
+        fake = type(sys)("modal")
+        fake.Image = type("Image", (), {"debian_slim": staticmethod(lambda **kw: FakeModalImage())})
+        saved = sys.modules.get("modal")
+        sys.modules["modal"] = fake
+        sys.modules.pop("images", None)
+        try:
+            import images
+        finally:
+            sys.modules.pop("images", None)
+            if saved is None:
+                sys.modules.pop("modal", None)
+            else:
+                sys.modules["modal"] = saved
+        return images.base.ops
+
+    def test_the_sweep_leaves_the_commander_to_the_lab_with_the_bundled_persona(self):
+        text = (APP_DIR / "dispatch.yaml").read_text()
+        self.assertIn("actors:\n  commander:\n    harness: elsewhere\n    prompt_file: bin/agents/mission-commander.md\n", text)
+        justfile = (ROOT / "justfile").read_text()
+        self.assertIn("install -D -m 0644 pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md"
+                      " {{modal_dir}}/bin/agents/mission-commander.md", justfile)
+
+    def test_the_base_image_copies_the_staged_persona(self):
+        dirs = [(args, kw) for op, args, kw in self.base_ops() if op == "add_local_dir"]
+        self.assertEqual(len(dirs), 1)
+        (local, remote), kw = dirs[0]
+        self.assertEqual(Path(local), APP_DIR)
+        ignored = kw.get("ignore", [])
+        self.assertFalse(any(fnmatch.fnmatch("bin/agents/mission-commander.md", p) or p == "*.md" for p in ignored), ignored)
 
 
 class SandboxConfig(unittest.TestCase):

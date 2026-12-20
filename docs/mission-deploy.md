@@ -23,6 +23,7 @@ Do these once, in a browser. Keep each value at hand for step 2; nothing is save
 - **Slack** (optional): create the app from `go/mission/slack-app.yaml` and copy the signing secret
   and bot token. Map channels in `~/.config/mission/slack.yaml` on the deploying machine
   ([Modal README, step 5](../infra/modal/mission/README.md#5-slack)).
+  To tag Cody, the commander, from Slack, see [mission-slack.md](mission-slack.md).
 
 The grants for both entries are in `nix/services/openbao-host-shared.json`. Apply them once on the
 lab after a switch, since Nix renders the host policies from that file:

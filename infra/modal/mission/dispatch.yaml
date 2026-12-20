@@ -8,3 +8,7 @@ tries: 3
 backoff: 5s
 lease: 20m
 timeout: 15m
+actors:
+  commander:
+    harness: elsewhere
+    prompt_file: bin/agents/mission-commander.md

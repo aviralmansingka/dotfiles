@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Paths: nix/services/default.nix nix/services/homelab.nix nix/services/fleet-provision.nix nix/lib/bao-exec.nix nix/packages/pi/default.nix nix/modules/core/pi.nix nix/modules/control-plane/default.nix flake.nix flake.lock scripts/test-bao-units.py
+# Paths: nix/services/default.nix nix/services/homelab.nix nix/services/mission.nix nix/services/fleet-provision.nix nix/lib/bao-exec.nix nix/packages/pi/default.nix nix/modules/core/pi.nix nix/modules/control-plane/default.nix flake.nix flake.lock scripts/test-bao-units.py
 
 from __future__ import annotations
 
@@ -22,8 +22,9 @@ MIGRATED = {
     "fleet-provision-postgres": [f"host/{H}/fleet-provision-postgres"],
     "fleet-provision-temporal-schema": [f"host/{H}/fleet-provision-temporal"],
     "fleet-provision-temporal": [f"host/{H}/fleet-provision-temporal"],
+    "mission-slack": [f"host/{H}/mission-slack"],
 }
-STARTED = ["pi-stt-worker", "pi-telegram", "pi-whatsapp"]
+STARTED = ["pi-stt-worker", "pi-telegram", "pi-whatsapp", "mission-slack"]
 PI_LAYERS = [f"host/{H}/pi-mcp-oauth", "shared/opengateway"]
 ADDR = "BAO_EXEC_ADDR=https://homelab.tail1b3b66.ts.net:8200"
 

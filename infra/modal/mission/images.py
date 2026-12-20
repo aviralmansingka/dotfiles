@@ -24,7 +24,7 @@ CODEX_VERSION = "latest"
 base = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("ca-certificates", "git", "curl")
-    .add_local_dir(HERE, REMOTE, copy=True, ignore=["__pycache__", "**/*.pyc", "*.md"])
+    .add_local_dir(HERE, REMOTE, copy=True, ignore=["__pycache__", "**/*.pyc", "README.md"])
     .run_commands(f"install -m 0755 {REMOTE}/bin/mission /usr/local/bin/mission")
 )
 

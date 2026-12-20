@@ -24,6 +24,11 @@ func open(t *testing.T, path string) *Store {
 	return s
 }
 
+func TestDispatchScope(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
+	bustest.RunDispatchScope(t, s, s)
+}
+
 func TestPortConformance(t *testing.T) {
 	bustest.Run(t, func(t *testing.T) (bus.Store, func(*testing.T) bus.Store) {
 		path := filepath.Join(t.TempDir(), "bus.db")

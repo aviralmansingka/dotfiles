@@ -21,6 +21,11 @@ func open(t *testing.T, dsn string) *Store {
 	return s
 }
 
+func TestDispatchScope(t *testing.T) {
+	s := open(t, ScratchURL(t))
+	bustest.RunDispatchScope(t, s, s)
+}
+
 func TestPortConformance(t *testing.T) {
 	bustest.Run(t, func(t *testing.T) (bus.Store, func(*testing.T) bus.Store) {
 		dsn := ScratchURL(t)
