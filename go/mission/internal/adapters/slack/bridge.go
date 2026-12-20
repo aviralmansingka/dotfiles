@@ -106,8 +106,41 @@ func (b *Bridge) name(ctx context.Context) mrkdwn.Names {
 	}
 }
 
+const codyAlias = "cody"
+
+func (b *Bridge) busUsers() map[string]string {
+	commander := b.Config.Commander()
+	if commander == "" || b.BotUser == "" {
+		return b.Config.Users
+	}
+	users := map[string]string{b.BotUser: commander}
+	for id, actor := range b.Config.Users {
+		users[id] = actor
+	}
+	return users
+}
+
+func (b *Bridge) slackUsers() map[string]string {
+	return invert(b.busUsers())
+}
+
 func (b *Bridge) toBus(ctx context.Context, text string) string {
-	return mrkdwn.ToBus(text, b.Config.Users, b.name(ctx))
+	text = mrkdwn.ToBus(text, b.busUsers(), b.name(ctx))
+	if commander := b.Config.Commander(); commander != "" {
+		text = mrkdwn.Alias(text, codyAlias, commander)
+	}
+	return text
+}
+
+func (b *Bridge) knowCommander(ctx context.Context, actors []bus.Actor) ([]bus.Actor, error) {
+	commander := b.Config.Commander()
+	if commander == "" || slices.ContainsFunc(actors, func(a bus.Actor) bool { return a.ID == commander }) {
+		return actors, nil
+	}
+	if err := b.Store.RegisterActor(ctx, commander, ""); err != nil {
+		return nil, err
+	}
+	return append(actors, bus.Actor{ID: commander}), nil
 }
 
 func (b *Bridge) Inbound(ctx context.Context, m Message) error {
@@ -171,6 +204,9 @@ func (b *Bridge) inboundPost(ctx context.Context, m Message) error {
 		}
 	}
 	actors, err := b.Store.Actors(ctx)
+	if err == nil {
+		actors, err = b.knowCommander(ctx, actors)
+	}
 	if err != nil {
 		return err
 	}
@@ -357,7 +393,7 @@ func (b *Bridge) apply(ctx context.Context, c bus.Change) error {
 	}
 	switch {
 	case c.Kind == "edit" && link.Origin == bus.SlackOriginBus && msg.DeletedAt == nil:
-		err = b.API.UpdateMessage(ctx, link.Channel, link.TS, mrkdwn.ToSlack(msg.Author, msg.Text, invert(b.Config.Users)))
+		err = b.API.UpdateMessage(ctx, link.Channel, link.TS, mrkdwn.ToSlack(msg.Author, msg.Text, b.slackUsers()))
 	case c.Kind == "delete" && link.Origin == bus.SlackOriginBus:
 		err = b.API.DeleteMessage(ctx, link.Channel, link.TS)
 	case c.Kind == "react" && !b.slackSide(c.Actor):
@@ -414,11 +450,14 @@ func (b *Bridge) send(ctx context.Context, m bus.Message, channel string) error 
 			thread = root.TS
 		}
 	}
-	username := m.Author
+	username, icon := m.Author, Icon(m.Author)
 	if b.Username != nil {
 		username = b.Username(m.Author)
 	}
-	ts, err := b.API.PostMessage(ctx, channel, thread, username, Icon(m.Author), mrkdwn.ToSlack(m.Author, m.Text, invert(b.Config.Users)))
+	if b.BotUser != "" && m.Author == b.Config.Commander() {
+		username, icon = "", ""
+	}
+	ts, err := b.API.PostMessage(ctx, channel, thread, username, icon, mrkdwn.ToSlack(m.Author, m.Text, b.slackUsers()))
 	if err != nil {
 		return fmt.Errorf("slack post of message %d: %w", m.ID, err)
 	}

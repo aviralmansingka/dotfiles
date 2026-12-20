@@ -60,6 +60,7 @@ modal-build:
     mkdir -p {{modal_dir}}/bin
     cd go/mission && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o ../../{{modal_dir}}/bin/mission ./cmd/mission
     install -D -m 0644 pi/.pi/agent/extensions/opengateway.ts {{modal_dir}}/bin/pi/opengateway.ts
+    install -D -m 0644 pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md {{modal_dir}}/bin/agents/mission-commander.md
     @echo "built {{modal_dir}}/bin/mission"
 
 modal-deploy: modal-build

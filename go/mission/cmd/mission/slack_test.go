@@ -33,7 +33,7 @@ func TestSlackReplyAnswersDecision(t *testing.T) {
 	must(t, err)
 	must(t, bridge.Outbound(ctx, 0, head))
 	posts := api.Posts()
-	if len(posts) != 1 || posts[0].Channel != "C0456" || posts[0].Username != "COM ask-test/commander" {
+	if len(posts) != 1 || posts[0].Channel != "C0456" || posts[0].Username != "" || posts[0].Icon != "" {
 		t.Fatalf("decision not sent to Slack: %+v", posts)
 	}
 	reply := slack.Message{Channel: "C0456", User: "U0456", Text: "Use main", TS: "1800000001.000001", ThreadTS: posts[0].TS}

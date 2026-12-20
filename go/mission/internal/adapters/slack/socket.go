@@ -54,7 +54,13 @@ func (c *Client) BotUser(ctx context.Context) (user string, scopes []string, err
 }
 
 func (c *Client) PostMessage(ctx context.Context, channel, threadTS, username, icon, text string) (string, error) {
-	options := []slack.MsgOption{slack.MsgOptionText(text, false), slack.MsgOptionUsername(username), slack.MsgOptionIconEmoji(icon)}
+	options := []slack.MsgOption{slack.MsgOptionText(text, false)}
+	if username != "" {
+		options = append(options, slack.MsgOptionUsername(username))
+	}
+	if icon != "" {
+		options = append(options, slack.MsgOptionIconEmoji(icon))
+	}
 	if threadTS != "" {
 		options = append(options, slack.MsgOptionTS(threadTS))
 	}

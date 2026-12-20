@@ -68,6 +68,25 @@ func controlToBus(body string, users map[string]string, names Names) string {
 	return "[" + label + "](" + target + ")"
 }
 
+func Alias(text, name, actor string) string {
+	var b strings.Builder
+	for _, s := range segments(text) {
+		if s.code {
+			b.WriteString(s.text)
+			continue
+		}
+		b.WriteString(mentionRe.ReplaceAllStringFunc(s.text, func(match string) string {
+			m := mentionRe.FindStringSubmatch(match)
+			token := strings.TrimRight(m[2], ".-_")
+			if !strings.EqualFold(token, name) {
+				return match
+			}
+			return m[1] + "@" + actor + m[2][len(token):]
+		}))
+	}
+	return b.String()
+}
+
 func ToSlack(author, text string, actors map[string]string) string {
 	user, _, _ := strings.Cut(author, "/")
 	var b strings.Builder

@@ -32,6 +32,10 @@ const dispatchHelp = `Cold wake (the same bus store):
       Config: $MISSION_DISPATCH_CONFIG or $XDG_CONFIG_HOME/mission/dispatch.yaml;
       MISSION_DISPATCH_HARNESS, MISSION_DISPATCH_MODEL and MISSION_DISPATCH_CWD
       override it. Model keys come from the environment, never the config.
+      Per actor, prompt_file (relative to the config) opens a fresh session's
+      brief with that persona; harness: elsewhere leaves the actor's tags
+      queued for another dispatcher, and claim: [PATTERN...] limits this one
+      to those actors.
 `
 
 func cmdDispatch(a Args, parseErr error) int {

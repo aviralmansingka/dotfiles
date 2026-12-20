@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 
@@ -11,8 +12,28 @@ import (
 )
 
 type Config struct {
-	Channels map[string]string `yaml:"channels"`
-	Users    map[string]string `yaml:"users"`
+	Channels    map[string]string `yaml:"channels"`
+	Users       map[string]string `yaml:"users"`
+	CommanderID string            `yaml:"commander"`
+}
+
+func (c Config) Commander() string {
+	if c.CommanderID != "" {
+		return c.CommanderID
+	}
+	humans := map[string]bool{}
+	for _, actor := range c.Users {
+		if !bus.IsAgent(actor) && !strings.HasPrefix(actor, "slack.") {
+			humans[actor] = true
+		}
+	}
+	if len(humans) != 1 {
+		return ""
+	}
+	for human := range humans {
+		return human + "/commander"
+	}
+	return ""
 }
 
 func ConfigPath() (string, error) {
@@ -46,7 +67,21 @@ func (c Config) Validate() error {
 	if err := unique(c.Channels, "channel", bus.ValidChannel); err != nil {
 		return err
 	}
-	return unique(c.Users, "actor", bus.ValidActor)
+	if err := unique(c.Users, "actor", bus.ValidActor); err != nil {
+		return err
+	}
+	if c.CommanderID == "" {
+		return nil
+	}
+	if err := bus.ValidActor(c.CommanderID); err != nil || !bus.IsAgent(c.CommanderID) {
+		return fmt.Errorf("%w: slack config commander %q must be an agent like aviral/commander", bus.ErrInvalid, c.CommanderID)
+	}
+	for user, actor := range c.Users {
+		if actor == c.CommanderID {
+			return fmt.Errorf("%w: slack config maps Slack user %s to the commander %s; the app is the commander", bus.ErrInvalid, user, actor)
+		}
+	}
+	return nil
 }
 
 func unique(m map[string]string, kind string, valid func(string) error) error {

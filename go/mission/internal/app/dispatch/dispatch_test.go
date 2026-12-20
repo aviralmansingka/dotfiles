@@ -23,6 +23,7 @@ import (
 const fakeDispatchHarness = `#!/bin/sh
 run="$FAKE_LOG/run.$(date +%s%N)"
 printf '%s\037' "$@" > "$run.argv"
+for a; do case "$a" in @*) cp "${a#@}" "$run.brief";; esac; done
 lock="$FAKE_LOG/lock.${MISSION_DISPATCH_ACTOR##*/}.$MISSION_DISPATCH_THREAD"
 mkdir "$lock" 2>/dev/null || touch "$FAKE_LOG/overlap"
 echo "start $(date +%s%N)" > "$run.span"
@@ -499,7 +500,7 @@ func TestDispatchDrainLeavesOtherDispatchersRunningJobs(t *testing.T) {
 	must(t, err)
 	_, err = f.store.QueueDispatch(ctx, floor)
 	must(t, err)
-	claimed, err := f.store.ClaimDispatch(ctx, 1, time.Hour)
+	claimed, err := f.store.ClaimDispatch(ctx, 1, time.Hour, nil)
 	must(t, err)
 	if len(claimed) != 1 {
 		t.Fatalf("claimed %v", claimed)
@@ -511,5 +512,101 @@ func TestDispatchDrainLeavesOtherDispatchersRunningJobs(t *testing.T) {
 	must(t, d.Run(wctx, true))
 	if wctx.Err() != nil || len(f.runs()) != 0 {
 		t.Fatalf("drain waited on another dispatcher's job: %v, runs %v", wctx.Err(), f.runs())
+	}
+}
+
+func (f *dispatchFixture) briefs() []string {
+	f.t.Helper()
+	matches, _ := filepath.Glob(filepath.Join(f.logs, "run.*.brief"))
+	slices.Sort(matches)
+	var out []string
+	for _, m := range matches {
+		data, err := os.ReadFile(m)
+		must(f.t, err)
+		out = append(out, string(data))
+	}
+	return out
+}
+
+func writeConfig(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range files {
+		must(t, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600))
+	}
+	return filepath.Join(dir, "dispatch.yaml")
+}
+
+func TestDispatchLeavesElsewhereActorsQueuedForAnotherDispatcher(t *testing.T) {
+	f := newDispatchFixture(t, "commander", "captain-x")
+	cloud, err := LoadConfig(writeConfig(t, map[string]string{"dispatch.yaml": "actors:\n  commander: {harness: elsewhere}\n"}), fakeHarnesses)
+	must(t, err)
+	lab, err := LoadConfig(writeConfig(t, map[string]string{"dispatch.yaml": "claim: [commander]\n"}), fakeHarnesses)
+	must(t, err)
+	tag := f.say("general", "@commander what's running?")
+	other := f.say("general", "@captain-x status?")
+	f.cfg.Actors, f.cfg.Claim = cloud.Actors, cloud.Claim
+	jobs := f.once()
+	if len(jobs) != 1 || jobs[0].Actor != "aviral/captain-x" || jobs[0].State != "done" {
+		t.Fatalf("the cloud dispatcher handled %+v, want only the captain's job", jobs)
+	}
+	if got := f.replies(tag.ID); len(got) != 0 {
+		t.Fatalf("the cloud dispatcher answered the commander: %+v", got)
+	}
+	if n, _ := f.store.DispatchQueued(context.Background(), nil); n != 1 {
+		t.Fatalf("queued = %d, want the commander's job still waiting", n)
+	}
+	if len(f.replies(other.ID)) != 1 {
+		t.Fatal("the captain got no reply")
+	}
+	f.cfg.Actors, f.cfg.Claim = lab.Actors, lab.Claim
+	jobs = f.once()
+	if len(jobs) != 1 || jobs[0].Actor != "aviral/commander" || jobs[0].State != "done" {
+		t.Fatalf("the lab dispatcher handled %+v, want the commander's job", jobs)
+	}
+	if got := f.replies(tag.ID); len(got) != 1 || got[0].Author != "aviral/commander" {
+		t.Fatalf("replies = %+v", got)
+	}
+}
+
+func TestDispatchClaimListIgnoresOtherActors(t *testing.T) {
+	f := newDispatchFixture(t, "captain-x")
+	f.cfg.Claim = []string{"commander"}
+	f.say("general", "@captain-x status?")
+	if jobs := f.once(); len(jobs) != 0 {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	if n, _ := f.store.DispatchQueued(context.Background(), nil); n != 1 {
+		t.Fatalf("queued = %d", n)
+	}
+}
+
+func TestDispatchBriefsAFreshSessionWithThePersona(t *testing.T) {
+	f := newDispatchFixture(t, "commander")
+	cfg, err := LoadConfig(writeConfig(t, map[string]string{
+		"dispatch.yaml": "actors:\n  commander: {prompt_file: persona.md}\n",
+		"persona.md":    "---\nname: mission-commander\n---\n\nYou are Cody, the commander.\n",
+	}), fakeHarnesses)
+	must(t, err)
+	f.cfg.Actors = cfg.Actors
+	f.cfg.personas = cfg.personas
+	root := f.say("general", "@commander what's running?")
+	f.once()
+	f.say(strconv.FormatInt(root.ID, 10), "@commander and now?")
+	f.once()
+	briefs := f.briefs()
+	if len(briefs) != 1 || !strings.HasPrefix(briefs[0], "You are Cody, the commander.\n\nYou are @commander") || strings.Contains(briefs[0], "name: mission-commander") {
+		t.Fatalf("briefs = %q", briefs)
+	}
+	runs := f.runs()
+	if len(runs) != 2 || strings.Contains(strings.Join(runs[1].argv, " "), "Cody") {
+		t.Fatalf("the resumed turn repeats the persona: %+v", runs)
+	}
+}
+
+func TestDispatchConfigRefusesAMissingPromptFile(t *testing.T) {
+	_, err := LoadConfig(writeConfig(t, map[string]string{"dispatch.yaml": "actors:\n  commander: {prompt_file: gone.md}\n"}), fakeHarnesses)
+	if err == nil || !strings.Contains(err.Error(), "prompt_file") {
+		t.Fatalf("err = %v", err)
 	}
 }
