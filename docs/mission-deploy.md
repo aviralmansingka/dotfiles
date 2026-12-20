@@ -25,7 +25,8 @@ Do these once, in a browser. Keep each value at hand for step 2; nothing is save
   ([Modal README, step 5](../infra/modal/mission/README.md#5-slack)).
 
 The grants for both entries are in `nix/services/openbao-host-shared.json`. Apply them once on the
-lab: `ssh homelab 'cd ~/dotfiles && git pull --ff-only && openbao-hosts converge'`.
+lab after a switch, since Nix renders the host policies from that file:
+`ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch && openbao-hosts converge'`.
 
 ## 2. Store the values (Mac)
 
@@ -33,10 +34,10 @@ lab: `ssh homelab 'cd ~/dotfiles && git pull --ff-only && openbao-hosts converge
 cd ~/dotfiles && just mission-cloud-init
 ```
 
-It prompts silently for each value, generates the bus tokens for `$USER` and `$USER/cloud`, and
-writes `shared/mission-cloud` through `ssh homelab openbao-hosts put-env` from stdin. Expected: one
-`wrote secret/shared/mission-cloud version N … field(s): …` line, with no values. On the lab it calls
-`openbao-hosts` directly.
+It prompts silently for each value, generates the bus tokens for `$USER` and
+`$USER/commander`, and writes `shared/mission-cloud` through `ssh homelab openbao-hosts put-env`
+from stdin. Expected: one `wrote secret/shared/mission-cloud version N … field(s): …` line, with
+no values. On the lab it calls `openbao-hosts` directly.
 
 ## 3. Deploy (Mac or lab)
 
@@ -80,21 +81,22 @@ The parent session configures the cloud environment, not you:
 - the setup script is `infra/cloud-session/setup.sh`, which builds `mission` and installs the
   missions skill;
 - the environment variables are `MISSION_BUS=<api URL>`, `MISSION_BUS_TOKEN=proxy-injected`,
-  `USER=<your user>` and `MISSION_ACTOR=cloud`;
+  `USER=<your user>` and `MISSION_ACTOR=commander`;
 - a network credential for the `api` host is the value `just mission-cloud-token` prints (run it on
   the Mac, paste it into the credential form, never into chat). The proxy swaps it into the
   `Authorization: Bearer` header, so the session only ever sees the placeholder and acts as
-  `$USER/cloud`.
+  `$USER/commander`: it may define and edit missions, retry steps and chat, but only you start,
+  stop, accept or cancel.
 
 ## 6. Verify
 
 - `mission doctor` on each host prints `ok` on every line.
 - `just modal-smoke --agent captain` also proves dispatch and a sandboxed agent turn.
-- In a cloud session, `mission doctor` passes as `$USER/cloud`.
+- In a cloud session, `mission doctor` passes as `$USER/commander`.
 
 If it fails: `FAIL token` means the host's `remote.env` is stale (run `just mission-remote`).
 `bao-exec: … 73` from `mission-remote` means step 3 has not run, and `72` means the host has no
-grant (run `openbao-hosts converge` on the lab).
+grant (run `just switch`, then `openbao-hosts converge`, on the lab).
 
 ## Rotate a value
 
