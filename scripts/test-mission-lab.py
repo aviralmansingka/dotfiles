@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+# Paths: nix/services/mission.nix nix/lib/bao-exec.nix nix/modules/control-plane/default.nix pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md scripts/test-mission-lab.py
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+STRICT = os.environ.get("STRICT") == "1"
+BAO = "/nix/store/00000000000000000000000000000000-bao-exec/bin/bao-exec"
+MISSION = "%h/.local/bin/mission"
+CONFIG = "/nix/store/00000000000000000000000000000000-mission-dispatch-commander.yaml"
+PERSONA = ROOT / "pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md"
+
+STUB = """bus:
+let
+  lib = {
+    assertMsg = pred: msg: pred || builtins.throw msg;
+    optional = c: x: if c then [ x ] else [ ];
+    optionalAttrs = c: s: if c then s else { };
+    hasInfix = infix: s:
+      let n = builtins.stringLength infix; m = builtins.stringLength s;
+          go = i: i + n <= m && (builtins.substring i n s == infix || go (i + 1));
+      in go 0;
+    mkOption = o: o;
+    types = { enum = values: { inherit values; }; path = "path"; };
+  };
+  pkgs = {
+    callPackage = _: _: "/nix/store/00000000000000000000000000000000-bao-exec";
+    writeText = name: text: { outPath = "/nix/store/00000000000000000000000000000000-${name}"; inherit text; };
+  };
+  m = import @MODULE@ { inherit lib pkgs; config.fleet.mission.bus = bus; };
+in {
+  services = m.config.systemd.user.services;
+  busOption = m.options.fleet.mission.bus;
+  dispatchText = m.options.fleet.mission.dispatchConfig.default.text;
+}"""
+
+
+def nix() -> str | None:
+    found = shutil.which("nix")
+    fallback = "/nix/var/nix/profiles/default/bin/nix"
+    return found or (fallback if os.access(fallback, os.X_OK) else None)
+
+
+def evaluate(bus: str) -> dict:
+    expr = f"({STUB.replace('@MODULE@', str(ROOT / 'nix/services/mission.nix'))}) \"{bus}\""
+    got = subprocess.run([NIX, "--extra-experimental-features", "nix-command", "eval", "--impure", "--json", "--expr", expr],
+                         capture_output=True, text=True, timeout=60)
+    if got.returncode != 0:
+        raise AssertionError(got.stderr.strip()[-1500:])
+    return json.loads(got.stdout)
+
+
+NIX = nix()
+
+
+class LabUnits(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if NIX is None:
+            if STRICT:
+                raise AssertionError("nix is not installed (STRICT=1)")
+            raise unittest.SkipTest("nix is not installed")
+        cls.local, cls.cloud = evaluate("local"), evaluate("cloud")
+
+    def unit_shape(self, unit):
+        svc = unit["Service"]
+        self.assertEqual(svc["Restart"], "on-failure")
+        self.assertGreater(unit["Unit"]["StartLimitBurst"], unit["Unit"]["StartLimitIntervalSec"] / svc["RestartSec"] + 1)
+        self.assertEqual(unit["Install"]["WantedBy"], ["default.target"])
+        self.assertNotIn("EnvironmentFile", svc)
+        self.assertIn("%h/.local/bin/mission", unit["Unit"]["ConditionPathExists"])
+
+    def test_local_bus_runs_the_slack_bridge_with_tokens_from_openbao(self):
+        unit = self.local["services"]["mission-slack"]
+        self.unit_shape(unit)
+        self.assertEqual(unit["Service"]["ExecStart"], f"{BAO} host/homelab/mission-slack -- {MISSION} slack run")
+        self.assertIn("BAO_EXEC_ADDR=https://homelab.tail1b3b66.ts.net:8200", unit["Service"]["Environment"])
+        self.assertIn("%h/.config/mission/slack.yaml", unit["Unit"]["ConditionPathExists"])
+
+    def test_local_bus_runs_codys_dispatcher_on_the_plain_store(self):
+        unit = self.local["services"]["mission-dispatch-commander"]
+        self.unit_shape(unit)
+        self.assertEqual(unit["Service"]["ExecStart"], f"{MISSION} dispatch --config {CONFIG}")
+        self.assertFalse(any(e.startswith("BAO_EXEC_ADDR") for e in unit["Service"]["Environment"]))
+
+    def test_cloud_bus_leaves_slack_to_modal_and_reads_postgres_for_cody(self):
+        self.assertNotIn("mission-slack", self.cloud["services"])
+        unit = self.cloud["services"]["mission-dispatch-commander"]
+        self.unit_shape(unit)
+        self.assertEqual(unit["Service"]["ExecStart"], f"{BAO} shared/mission-cloud -- {MISSION} dispatch --config {CONFIG}")
+
+    def test_the_local_bus_is_the_default(self):
+        self.assertEqual(self.local["busOption"]["default"], "local")
+        self.assertEqual(self.local["busOption"]["type"]["values"], ["local", "cloud"])
+
+    def test_the_dispatcher_claims_only_the_commander_with_the_repo_persona(self):
+        text = self.local["dispatchText"]
+        lines = text.splitlines()
+        self.assertEqual(lines[0], "claim: [commander]")
+        self.assertIn("    harness: pi", lines)
+        prompt = next(line.split(": ", 1)[1] for line in lines if line.strip().startswith("prompt_file:"))
+        self.assertTrue(prompt.startswith("/nix/store/") and prompt.endswith("-mission-commander.md"), prompt)
+        self.assertEqual(Path(prompt).read_text(), PERSONA.read_text())
+
+    def test_the_control_plane_imports_the_module(self):
+        text = (ROOT / "nix/modules/control-plane/default.nix").read_text()
+        self.assertIn("../../services/mission.nix", text)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

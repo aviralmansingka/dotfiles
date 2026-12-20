@@ -112,6 +112,7 @@ LAYER_APPLY="ls: let
 in layer"
 
 PI_DAEMONS=(pi-stt-worker pi-telegram pi-whatsapp whatsapp-bridge vault-auto-sync)
+MISSION_DAEMONS=(mission-slack mission-dispatch-commander)
 DEVBOX_HOST_UNITS='["sops-nix.service"]'
 DEVBOX_HOST_SECRETS='["openbao-approle.json"]'
 
@@ -431,7 +432,7 @@ if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
     fi
   fi
 
-  for pat in openbao fleet-provision semianalysis-sync; do
+  for pat in openbao fleet-provision semianalysis-sync mission-; do
     got="$(jq -r --arg p "$pat" '.devbox.systemdUserUnits | keys | map(select(startswith($p))) | join(", ")' "$D")"
     if [ -z "$got" ]; then pass "(3) devbox: no $pat unit"; else fail "(3) devbox: declares $pat unit(s): $got"; fi
   done
@@ -450,7 +451,7 @@ if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
   got="$(jq -r '.workstation.units | to_entries | map(select(.value | length > 0) | "\(.key) (WantedBy \(.value | join(" ")))") | join(", ")' "$ST")"
   if [ -z "$got" ]; then pass "(3) workstation layer: no user unit has a WantedBy"; else fail "(3) workstation layer: user unit(s) with a WantedBy: $got"; fi
 
-  for d in "${PI_DAEMONS[@]}"; do
+  for d in "${PI_DAEMONS[@]}" "${MISSION_DAEMONS[@]}"; do
     w="$(jq -r --arg u "$d.service" '.homelab.systemdUserUnits[$u] // empty | join(" ")' "$D")"
     if ! jq -e --arg u "$d.service" '.homelab.systemdUserUnits | has($u)' "$D" >/dev/null; then
       fail "(4) homelab: no $d.service unit"
