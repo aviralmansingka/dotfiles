@@ -1,0 +1,42 @@
+# J5: answered decisions stay explorable: A shows them in the rail, the
+# History tab reads like a shell transcript of question, picks and note,
+# and o jumps to the decision in its thread.
+#   scripts/holo-drive go/mission/tapes/drive/decision-j5-history.drive
+size 140x40
+env MISSION_HOLOTABLE_MOTION=off
+
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/decision-mission.sh" decisions
+run mission ask sandbox/decisions S01 --as captain-decisions --text "Keep mission ask or add mission decide?" --option "Keep mission ask" --option "Add mission decide" --recommend 1 >/dev/null
+run mission ask sandbox/decisions S01 --as captain-decisions --text "Where should options live?" --option Labels --option "JSON body" --recommend 2 >/dev/null
+
+start holotable
+wait /holotable/
+key g d
+wait /Decisions · 2 waiting/
+type #
+type Fewer verbs.
+key Enter
+wait /Decisions · 1 waiting/
+key Enter
+wait /answered S01/
+
+key g d
+wait /Nothing waits on you\./
+expect /answered · 2 · A show/
+key A
+wait /answered shown/
+type ]
+type ]
+wait /❯ 1/
+expect /# Fewer verbs\./
+expect /❯ 2/
+expect /aviral · [0-9]{2}:[0-9]{2}/
+capture j5-history
+type [
+type [
+wait /answered at/
+key o
+wait /✓ decided/
+expect-not /Decisions ·/
+capture j5-thread
+run rm -rf "${TMPDIR:-/tmp}/mission-cli-locks"
