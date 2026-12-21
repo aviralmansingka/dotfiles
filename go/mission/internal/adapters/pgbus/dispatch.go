@@ -107,17 +107,17 @@ func (s *Store) RenewDispatch(ctx context.Context, id int64, lease time.Duration
 }
 
 func (s *Store) EndDispatch(ctx context.Context, id int64, state, reason string) error {
-	_, err := s.q().ExecContext(ctx, `UPDATE dispatch_jobs SET state = ?, error = ?, lease_until = NULL WHERE id = ?`, state, reason, id)
+	_, err := s.q().ExecContext(ctx, `UPDATE dispatch_jobs SET state = ?, note = ?, lease_until = NULL WHERE id = ?`, state, reason, id)
 	return err
 }
 
 func (s *Store) RetryDispatch(ctx context.Context, id int64, at time.Time, reason string) error {
-	_, err := s.q().ExecContext(ctx, `UPDATE dispatch_jobs SET state = 'queued', not_before = ?, error = ?, lease_until = NULL WHERE id = ?`, at.UTC(), reason, id)
+	_, err := s.q().ExecContext(ctx, `UPDATE dispatch_jobs SET state = 'queued', not_before = ?, note = ?, lease_until = NULL WHERE id = ?`, at.UTC(), reason, id)
 	return err
 }
 
 func (s *Store) DispatchJobs(ctx context.Context) ([]bus.DispatchJob, error) {
-	rows, err := s.q().QueryContext(ctx, `SELECT id, actor, thread, message, state, tries, error FROM dispatch_jobs ORDER BY id`)
+	rows, err := s.q().QueryContext(ctx, `SELECT id, actor, thread, message, state, tries, note FROM dispatch_jobs ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +125,7 @@ func (s *Store) DispatchJobs(ctx context.Context) ([]bus.DispatchJob, error) {
 	var out []bus.DispatchJob
 	for rows.Next() {
 		var j bus.DispatchJob
-		if err := rows.Scan(&j.ID, &j.Actor, &j.Thread, &j.Message, &j.State, &j.Tries, &j.Error); err != nil {
+		if err := rows.Scan(&j.ID, &j.Actor, &j.Thread, &j.Message, &j.State, &j.Tries, &j.Note); err != nil {
 			return nil, err
 		}
 		out = append(out, j)
