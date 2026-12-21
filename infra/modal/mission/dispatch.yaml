@@ -12,3 +12,11 @@ actors:
   commander:
     harness: elsewhere
     prompt_file: bin/agents/mission-commander.md
+  captain-*:
+    harness: elsewhere
+  trooper-*:
+    harness: elsewhere
+  scout-*:
+    harness: elsewhere
+  judge-*:
+    harness: elsewhere

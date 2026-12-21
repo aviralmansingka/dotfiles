@@ -1253,6 +1253,20 @@ test("tags delivery: steer once mid-turn and mark read", async t => {
   assert.deepEqual(f.get().entries, []);
 });
 
+test("tags delivery: a thread follower leaves a tag for someone else to the tagged actor", async t => {
+  const f = await tagsFixture(t, { MISSION_ACTOR: "captain-delivery" });
+  const forTrooper = deliveryEntry(41);
+  forTrooper.message.mentions = ["fixture/trooper-delivery-1"];
+  const forCaptain = deliveryEntry(42);
+  forCaptain.message.mentions = ["fixture/trooper-delivery-1", "fixture/captain-delivery"];
+  const untagged = deliveryEntry(43);
+  f.set({ entries: [forTrooper, forCaptain, untagged] });
+  f.busy();
+  await f.poll();
+  assert.deepEqual(f.sent.map(m => JSON.parse(m.content.split("\n")[1]).id), [42, 43]);
+  assert.deepEqual(readMarks(f).map(args => args[args.indexOf("mark") + 1]), ["41"]);
+});
+
 test("tags delivery: followUp idle with triggerTurn once and mark read", async t => {
   const f = await tagsFixture(t);
   f.set({ entries: [deliveryEntry()] });

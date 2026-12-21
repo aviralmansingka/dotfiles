@@ -222,6 +222,11 @@ function pwdPath(answer) {
   try { return decodeURIComponent(path); } catch { return path; }
 }
 
+function taggedSomeoneElse(entry, actor) {
+  const mentions = entry.message?.mentions || [];
+  return entry.reason === "thread" && mentions.length > 0 && !mentions.some(id => id === actor || id.endsWith("/" + actor));
+}
+
 function seatRefusal({ blockID, blockCwd, cwd }) {
   if (blockCwd === undefined) {
     return `No mission seat: no Rex block (REX_BLOCK empty). Start this session in a Rex block in the mission worktree.`;
@@ -401,6 +406,10 @@ export class MissionBridge {
         const tags = await this.busCall(["tags", "--unread"]);
         for (const entry of tags.entries) {
           if (!session.active) return;
+          if (taggedSomeoneElse(entry, actor)) {
+            await this.busCall(["inbox", "mark", String(entry.message.id)]);
+            continue;
+          }
           const request = deliver(entry.message, true);
           if (session.delivered.has(request.id)) await this.markBus(session, request);
         }

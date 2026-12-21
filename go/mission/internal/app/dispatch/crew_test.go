@@ -1,0 +1,216 @@
+package dispatch
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"mission.local/prototype/internal/app/claims"
+	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/domain/mission"
+)
+
+type fakeCrew struct {
+	here  string
+	wakes map[string]Wake
+}
+
+func (c fakeCrew) Machine() string { return c.here }
+
+func (c fakeCrew) Latest(actor string) (Wake, bool, error) {
+	w, ok := c.wakes[actor]
+	return w, ok, nil
+}
+
+func realDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	return dir
+}
+
+func TestDispatchResumesAFinishedTrooperInItsOwnSessionAndWorktree(t *testing.T) {
+	f := newDispatchFixture(t, "trooper-smoke-1")
+	worktree := realDir(t)
+	f.cfg.Cwd = realDir(t)
+	f.crew = fakeCrew{here: "lab", wakes: map[string]Wake{
+		"aviral/trooper-smoke-1": {Harness: "claude", Model: "sonnet", Cwd: worktree, Session: "trooper-session-1", Machine: "lab"},
+	}}
+	root := f.say("m/sandbox/smoke", "@trooper-smoke-1 is this enough for you to validate it?")
+	follow := f.say(strconv.FormatInt(root.ID, 10), "@trooper-smoke-1 and the edge case?")
+	jobs := f.once()
+	if len(jobs) != 2 || jobs[0].State != "done" || jobs[1].State != "done" {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	runs := f.runs()
+	if len(runs) != 2 {
+		t.Fatalf("runs = %+v", runs)
+	}
+	for _, r := range runs {
+		if r.bin != "claude" || r.flag("--model") != "sonnet" || r.flag("--session") != "trooper-session-1" || r.cwd != worktree {
+			t.Fatalf("trooper ran %v in %s, want its claude session trooper-session-1 in %s", r.argv, r.cwd, worktree)
+		}
+		if strings.HasPrefix(r.argv[len(r.argv)-1], "@") {
+			t.Fatalf("trooper started fresh: %v", r.argv)
+		}
+	}
+	if first := runs[0].argv[len(runs[0].argv)-1]; !strings.Contains(first, "resumed your last session") || !strings.Contains(first, "validate it?") {
+		t.Fatalf("first prompt:\n%s", first)
+	}
+	if got := replyTos(f.replies(root.ID)); !slices.Equal(got, []int64{root.ID, follow.ID}) {
+		t.Fatalf("replies answer %v", got)
+	}
+}
+
+func TestDispatchLeavesAnotherMachinesTrooperQueued(t *testing.T) {
+	f := newDispatchFixture(t, "trooper-smoke-1")
+	f.crew = fakeCrew{here: "lab", wakes: map[string]Wake{
+		"aviral/trooper-smoke-1": {Harness: "pi", Cwd: realDir(t), Session: "s", Machine: "macbook"},
+	}}
+	m := f.say("m/sandbox/smoke", "@trooper-smoke-1 still there?")
+	if jobs := f.once(); len(jobs) != 0 {
+		t.Fatalf("the lab claimed the MacBook's trooper: %+v", jobs)
+	}
+	all, err := f.store.DispatchJobs(context.Background())
+	must(t, err)
+	if len(all) != 1 || all[0].State != "queued" || all[0].Tries != 0 {
+		t.Fatalf("jobs = %+v", all)
+	}
+	if len(f.runs()) != 0 || len(f.replies(m.ID)) != 0 {
+		t.Fatal("dispatch answered for another machine's trooper")
+	}
+}
+
+func TestDispatchLeavesAnUnknownCrewMemberQueued(t *testing.T) {
+	f := newDispatchFixture(t, "trooper-smoke-9")
+	f.crew = fakeCrew{here: "lab"}
+	f.say("m/sandbox/smoke", "@trooper-smoke-9 hello?")
+	if jobs := f.once(); len(jobs) != 0 || len(f.runs()) != 0 {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+}
+
+func TestDispatchSaysAClosedMissionsTrooperCouldNotStart(t *testing.T) {
+	f := newDispatchFixture(t, "trooper-smoke-1")
+	f.crew = fakeCrew{here: "lab", wakes: map[string]Wake{
+		"aviral/trooper-smoke-1": {Harness: "pi", Machine: "lab", Unavailable: "its worktree /gone no longer exists (mission sandbox/smoke is succeeded)"},
+	}}
+	m := f.say("m/sandbox/smoke", "@trooper-smoke-1 one more thing")
+	jobs := f.once()
+	if len(jobs) != 1 || jobs[0].State != "failed" || jobs[0].Tries != 1 {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	if len(f.runs()) != 0 {
+		t.Fatal("dispatch ran the trooper outside its worktree")
+	}
+	replies := f.replies(m.ID)
+	want := "aviral/trooper-smoke-1 couldn't start: its worktree /gone no longer exists (mission sandbox/smoke is succeeded)"
+	if len(replies) != 1 || replies[0].Text != want || replies[0].Labels["dispatch"] != "failed" {
+		t.Fatalf("replies = %+v", replies)
+	}
+}
+
+func TestDispatchStillWakesTheCommanderFromItsConfig(t *testing.T) {
+	f := newDispatchFixture(t, "commander")
+	f.cfg.Cwd = realDir(t)
+	f.crew = fakeCrew{here: "lab"}
+	m := f.say("general", "@commander what's running?")
+	if jobs := f.once(); len(jobs) != 1 || jobs[0].State != "done" {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	runs := f.runs()
+	if len(runs) != 1 || runs[0].bin != "pi" || runs[0].cwd != f.cfg.Cwd || !strings.HasPrefix(runs[0].argv[len(runs[0].argv)-1], "@") {
+		t.Fatalf("commander runs = %+v", runs)
+	}
+	if len(f.replies(m.ID)) != 1 {
+		t.Fatal("commander did not reply")
+	}
+}
+
+func TestCrewNames(t *testing.T) {
+	for actor, crew := range map[string]bool{
+		"aviral/trooper-harness-smoke-1": true, "aviral/scout-bus-store-2": true, "aviral/judge-x-1": true,
+		"aviral/captain-harness-smoke": true, "aviral/commander": false, "aviral/trooper-demo": false, "aviral/mission-worker": false,
+	} {
+		if IsCrew(actor) != crew {
+			t.Errorf("IsCrew(%q) = %v", actor, !crew)
+		}
+	}
+}
+
+type fakeRecords struct{ recs []mission.Record }
+
+func (r fakeRecords) Read(h string) (mission.Record, error) {
+	for _, rec := range r.recs {
+		if rec.Handle == h {
+			return rec, nil
+		}
+	}
+	return mission.Record{}, os.ErrNotExist
+}
+func (r fakeRecords) List() ([]mission.Record, error) { return r.recs, nil }
+func (fakeRecords) Update(string, string, func(*mission.Record) error) (mission.Record, error) {
+	return mission.Record{}, mission.ErrNoWrite
+}
+func (fakeRecords) UpdatePending(string, string, func(*mission.Record) error) (mission.Record, error) {
+	return mission.Record{}, mission.ErrNoWrite
+}
+func (fakeRecords) CreateQueued(mission.Mission, []mission.PendingSync) (mission.Record, error) {
+	return mission.Record{}, mission.ErrNoWrite
+}
+
+type fakeHost string
+
+func (h fakeHost) Machine() string { return string(h) }
+
+type fakeRepos struct{ repo mission.Repo }
+
+func (r fakeRepos) Repo(string) (mission.Repo, error) { return r.repo, nil }
+func (r fakeRepos) Repos() ([]mission.Repo, error)    { return []mission.Repo{r.repo}, nil }
+func (fakeRepos) AddRepo(string, string, string, ...mission.TrackerSettings) (mission.Repo, error) {
+	return mission.Repo{}, mission.ErrNoWrite
+}
+
+func TestLedgerCrewFindsTheLatestAttemptAndItsWorktree(t *testing.T) {
+	worktree, checkout := realDir(t), realDir(t)
+	smoke := mission.Record{Handle: "sandbox/harness-smoke", Mission: mission.Mission{Repo: "sandbox", Slug: "harness-smoke"}}
+	smoke.State.Status = mission.StatusRunning
+	smoke.State.Attempts = []mission.Attempt{
+		{Agent: "trooper-harness-smoke-1", Harness: "claude", Cwd: "/old", SessionID: "old", Machine: "lab", Started: "2026-12-20T10:00:00Z"},
+		{Agent: "trooper-harness-smoke-1", Harness: "", Model: "m", Cwd: worktree, SessionID: "/s/new.jsonl", Machine: "lab", Started: "2026-12-21T10:00:00Z"},
+		{Agent: "trooper-harness-smoke-2", Cwd: filepath.Join(worktree, "gone"), Machine: "lab", Started: "2026-12-21T11:00:00Z"},
+	}
+	smoke.State.Sorties = []mission.Sortie{{Number: 1, Session: "/s/captain.jsonl", Machine: "lab"}}
+	smoke.Mission.Labels = map[string]string{"captain_model": "opus-ish"}
+	closed := mission.Record{Handle: "sandbox/closed", Mission: mission.Mission{Repo: "sandbox", Slug: "closed"}}
+	closed.State.Status = mission.StatusSucceeded
+	crew := LedgerCrew{Worktree: &claims.Worktree{
+		Ledger: &ledger.Ledger{Records: fakeRecords{[]mission.Record{smoke, closed}}},
+		Repos:  fakeRepos{mission.Repo{Slug: "sandbox", Bindings: map[string]string{"lab": checkout}}},
+		Host:   fakeHost("lab"),
+	}}
+
+	w, found, err := crew.Latest("avirus/trooper-harness-smoke-1")
+	must(t, err)
+	if want := (Wake{Harness: "pi", Model: "m", Cwd: worktree, Session: "/s/new.jsonl", Machine: "lab"}); !found || w != want {
+		t.Fatalf("trooper 1 = %+v %v, want %+v", w, found, want)
+	}
+	w, _, _ = crew.Latest("avirus/trooper-harness-smoke-2")
+	if !strings.Contains(w.Unavailable, "no longer exists (mission sandbox/harness-smoke is running)") {
+		t.Fatalf("trooper 2 = %+v", w)
+	}
+	w, found, _ = crew.Latest("avirus/captain-harness-smoke")
+	if want := (Wake{Harness: "pi", Model: "opus-ish", Cwd: checkout, Session: "/s/captain.jsonl", Machine: "lab"}); !found || w != want {
+		t.Fatalf("captain = %+v %v, want %+v", w, found, want)
+	}
+	if _, found, _ := crew.Latest("avirus/commander"); found {
+		t.Fatal("the commander is not crew")
+	}
+	if _, found, _ := crew.Latest("avirus/trooper-harness-smoke-7"); found {
+		t.Fatal("found a trooper with no attempt")
+	}
+}

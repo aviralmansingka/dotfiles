@@ -23,6 +23,8 @@ import (
 const fakeDispatchHarness = `#!/bin/sh
 run="$FAKE_LOG/run.$(date +%s%N)"
 printf '%s\037' "$@" > "$run.argv"
+pwd -P > "$run.cwd"
+basename "$0" > "$run.bin"
 for a; do case "$a" in @*) cp "${a#@}" "$run.brief";; esac; done
 lock="$FAKE_LOG/lock.${MISSION_DISPATCH_ACTOR##*/}.$MISSION_DISPATCH_THREAD"
 mkdir "$lock" 2>/dev/null || touch "$FAKE_LOG/overlap"
@@ -39,6 +41,7 @@ type dispatchFixture struct {
 	store *sqlitebus.Store
 	logs  string
 	cfg   Config
+	crew  Crew
 }
 
 type fakeHarness string
@@ -137,6 +140,9 @@ func (f *dispatchFixture) post(author, target, text string, reply bool) bus.Mess
 func (f *dispatchFixture) once() []bus.DispatchJob {
 	f.t.Helper()
 	d := New(f.store, f.cfg, fakeHarnesses, osproc.Starter{}, io.Discard)
+	if f.crew != nil {
+		d.Crew = f.crew
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	must(f.t, d.Run(ctx, true))
@@ -160,6 +166,7 @@ func (f *dispatchFixture) replies(root int64) []bus.Message {
 
 type fakeRun struct {
 	argv       []string
+	cwd, bin   string
 	start, end int64
 }
 
@@ -172,6 +179,10 @@ func (f *dispatchFixture) runs() []fakeRun {
 		argv, err := os.ReadFile(m)
 		must(f.t, err)
 		r := fakeRun{argv: strings.Split(strings.TrimSuffix(string(argv), "\x1f"), "\x1f")}
+		cwd, _ := os.ReadFile(strings.TrimSuffix(m, ".argv") + ".cwd")
+		r.cwd = strings.TrimSpace(string(cwd))
+		bin, _ := os.ReadFile(strings.TrimSuffix(m, ".argv") + ".bin")
+		r.bin = strings.TrimSpace(string(bin))
 		span, _ := os.ReadFile(strings.TrimSuffix(m, ".argv") + ".span")
 		for _, line := range strings.Split(strings.TrimSpace(string(span)), "\n") {
 			k, v, _ := strings.Cut(line, " ")
