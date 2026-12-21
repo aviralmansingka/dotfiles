@@ -17,6 +17,7 @@ import (
 type fakeCrew struct {
 	here  string
 	wakes map[string]Wake
+	enter func(session string, w Wake) (Room, error)
 }
 
 func (c fakeCrew) Machine() string { return c.here }
@@ -24,6 +25,13 @@ func (c fakeCrew) Machine() string { return c.here }
 func (c fakeCrew) Latest(actor string) (Wake, bool, error) {
 	w, ok := c.wakes[actor]
 	return w, ok, nil
+}
+
+func (c fakeCrew) Enter(actor, session string, w Wake) (Room, error) {
+	if c.enter != nil {
+		return c.enter(session, w)
+	}
+	return Room{Cwd: w.Cwd, Session: session, Leave: func() {}}, nil
 }
 
 func realDir(t *testing.T) string {
@@ -63,6 +71,46 @@ func TestDispatchResumesAFinishedTrooperInItsOwnSessionAndWorktree(t *testing.T)
 	}
 	if got := replyTos(f.replies(root.ID)); !slices.Equal(got, []int64{root.ID, follow.ID}) {
 		t.Fatalf("replies answer %v", got)
+	}
+}
+
+func TestDispatchRunsAWokenTrooperInTheRoomItsCrewGivesIt(t *testing.T) {
+	f := newDispatchFixture(t, "trooper-smoke-1")
+	worktree, room := realDir(t), realDir(t)
+	left := 0
+	f.crew = fakeCrew{here: "lab", wakes: map[string]Wake{
+		"aviral/trooper-smoke-1": {Harness: "pi", Cwd: worktree, Session: "/s/old.jsonl", Machine: "lab"},
+	}, enter: func(session string, w Wake) (Room, error) {
+		if session != "/s/old.jsonl" || w.Cwd != worktree {
+			t.Errorf("entered with %q %+v", session, w)
+		}
+		return Room{Cwd: room, Session: "/s/moved.jsonl", Note: "You are in a copy.", Leave: func() { left++ }}, nil
+	}}
+	f.say("m/sandbox/smoke", "@trooper-smoke-1 why this way?")
+	if jobs := f.once(); len(jobs) != 1 || jobs[0].State != "done" {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	runs := f.runs()
+	if len(runs) != 1 || runs[0].cwd != room || runs[0].flag("--session") != "/s/moved.jsonl" || !strings.Contains(runs[0].argv[len(runs[0].argv)-1], "You are in a copy.") {
+		t.Fatalf("runs = %+v", runs)
+	}
+	if left != 1 {
+		t.Fatalf("left the room %d times", left)
+	}
+}
+
+func TestDispatchNeverFallsBackToTheWorktreeWhenNoRoomIsFree(t *testing.T) {
+	f := newDispatchFixture(t, "trooper-smoke-1")
+	f.crew = fakeCrew{here: "lab", wakes: map[string]Wake{
+		"aviral/trooper-smoke-1": {Harness: "pi", Cwd: realDir(t), Session: "s", Machine: "lab"},
+	}, enter: func(string, Wake) (Room, error) {
+		return Room{}, mission.Problem("no_commit", "no commit to revive at")
+	}}
+	m := f.say("m/sandbox/smoke", "@trooper-smoke-1 why this way?")
+	jobs := f.once()
+	replies := f.replies(m.ID)
+	if len(jobs) != 1 || jobs[0].State != "failed" || len(f.runs()) != 0 || len(replies) != 1 || !strings.Contains(replies[0].Text, "couldn't start: no commit to revive at") {
+		t.Fatalf("jobs = %+v, replies = %+v", jobs, replies)
 	}
 }
 
@@ -188,7 +236,7 @@ func TestLedgerCrewFindsTheLatestAttemptAndItsWorktree(t *testing.T) {
 	smoke.Mission.Labels = map[string]string{"captain_model": "opus-ish"}
 	closed := mission.Record{Handle: "sandbox/closed", Mission: mission.Mission{Repo: "sandbox", Slug: "closed"}}
 	closed.State.Status = mission.StatusSucceeded
-	crew := LedgerCrew{Worktree: &claims.Worktree{
+	crew := &LedgerCrew{Worktree: &claims.Worktree{
 		Ledger: &ledger.Ledger{Records: fakeRecords{[]mission.Record{smoke, closed}}},
 		Repos:  fakeRepos{mission.Repo{Slug: "sandbox", Bindings: map[string]string{"lab": checkout}}},
 		Host:   fakeHost("lab"),

@@ -123,6 +123,15 @@ func (h Harness) NewSession(cwd string) string {
 	return fillPath(h.PresetSession, cwd, "")
 }
 
+func (h Harness) SessionIsFile() bool { return h.Transcript == "{session}" }
+
+func (h Harness) SessionIn(cwd, session string) string {
+	if !h.SessionIsFile() || !filepath.IsAbs(session) {
+		return session
+	}
+	return filepath.Join(filepath.Dir(h.NewSession(cwd)), filepath.Base(session))
+}
+
 func (h Harness) TranscriptPattern(cwd, session string) string {
 	if h.Transcript == "" || session == "" {
 		return ""

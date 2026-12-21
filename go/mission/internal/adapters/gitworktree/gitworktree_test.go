@@ -257,6 +257,11 @@ func TestCopyChecksOutADetachedCopyAndDropsItOnlyWhenClean(t *testing.T) {
 	if e := os.Remove(filepath.Join(dir, "notes.txt")); e != nil {
 		t.Fatal(e)
 	}
+	git(t, dir, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "made in the copy")
+	if dropped, e := w.DropIfClean(dir); e != nil || dropped {
+		t.Fatalf("a copy with commits of its own is kept: %v %v", dropped, e)
+	}
+	git(t, dir, "reset", "--hard", old)
 	if dropped, e := w.DropIfClean(dir); e != nil || !dropped {
 		t.Fatalf("a clean copy is removed: %v %v", dropped, e)
 	}
