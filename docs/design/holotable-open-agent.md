@@ -31,10 +31,13 @@ agent if it is live, revives it if it has ended, or says plainly why it can't, a
 
 ### Rex
 
+Checked against Rex 1.0.1, the pinned stable release, on a scratch server: `rex api list`,
+`rex api describe`, and a trial tab with a trooper float.
+
 Rex is driven with `rex api call <method> <json>`, which returns one JSON object (`adapters/rex/rex.go`).
 Hierarchy: **session → window (shown as a tab) → layers → blocks (panes)**. Each window has one
 `tiled` layer and any number of `floating` layers. A float has `bounds` (fractions x, y, w, h) and a
-`state` of `normal` or `minimized`.
+`state`: `minimized`, or absent when normal.
 
 | Need | Rex call | Used today by |
 | --- | --- | --- |
@@ -46,22 +49,25 @@ Hierarchy: **session → window (shown as a tab) → layers → blocks (panes)**
 | New float in a tab | `session.new_layer {session_id, window_id, bounds, focus, layout}` → `layer_id`, `block_ids` | trooper floats |
 | Show or hide a float | `session.set_layer_state {session_id, layer_id, state: normal\|minimized, focus}` | trooper floats, `ctrl+a>m` |
 | Resize a float | `session.resize_layer {session_id, layer_id, bounds:[x,y,w,h]}` | `init.lua` grow/shrink |
+| **Maximize a pane** | `session.zoom_block {session_id, block_id, zoom: true\|false}`; the block takes focus. `session.view` reports `windows[].zoomed_block_id` | nothing yet (`rex zoom BLOCK --on`) |
+| Focus a tab | `session.focus_window {session_id, window_id}` | nothing yet |
 | Split a tiled pane | `session.new_split {session_id, anchor_id, direction, side, layout, focus}` or `rex split` | `init.lua`, the mission desk |
-| A pane's cwd and process | `block.method {session_id, block_id, method: "pwd"\|"process"}` | `init.lua`, `core.mjs` |
+| A pane's process | `block.method {session_id, block_id, method: "process"}` → `foreground` and `child` `{pid, name, argv0, cwd}`, plus `last_exit` | `init.lua`, `core.mjs` |
+| Another machine's Rex | `rex -S <host-label>` or `rex -S ssh://host` before any command; `rex hosts check --json` lists hosts and whether they answer | nothing yet |
+| Show a session in the Mac app | `rex [-S host] -C <client> do session.select session_id=… window_id=…`; needs the app's Remote Control, which is off by default | nothing yet |
 
-What Rex can't do here, or what we haven't verified:
+What the trial showed:
 
-- **Tiled zoom is keyboard-only.** `pane.zoom` (`ctrl+a>z`) has no API method that we know of. So "maximize
-  the trooper pane" has to mean a float resized to `[0,0,1,1]` with state `normal`. We can do that
-  through the API, and the existing `ctrl+a>m` puts it away and returns focus.
-- **No focus-tab-by-label.** Find the window with `session.view`, then `session.focus_block` on its
-  `focused_block_id`.
-- **No ssh attach.** Rex clients reach servers over Tailscale HTTPS (`homelab-rex`, fleet hosts on
-  `:7297`). The ledger doesn't say whether the MacBook's Rex can drive the lab's server; see Q4.
-- **Not checked against a binary.** This session's network blocks `dl.superlogical.com`, where the pinned
-  tarball redirects to. Before building, we should run `rex __internal skill`, `rex api call --help` and
-  `session.view`, to confirm the `resize_layer` argument shape, `block.method process` (pid and argv),
-  and whether a method lists or zooms.
+- **Zoom works on a block inside a float.** Raising the float (`set_layer_state normal, focus: true`)
+  and then `zoom_block` gives a trooper pane that fills the tab.
+- **Minimizing a zoomed float undoes the zoom** and returns focus to the tiled pane, which is
+  `ctrl+a>m` and `layer_minimize` in `init.lua`. So the way back already exists.
+- **`process` doesn't give the full command line.** It reports `argv0` and the cwd but not the argv,
+  so the ledger's recorded block, not a process scan, says which pane is which agent.
+- **There is no focus-by-label.** We find the window in `session.view`, or use `target.resolve`
+  with a label query, which says whether it matched one, none or several.
+- **`rex --version` is an unknown flag in 1.0.1** (it's `rex version`), so `mission version` reports
+  Rex as unknown. That's a separate fix, outside this feature.
 
 ### Mission
 
@@ -110,12 +116,13 @@ Columns:
 | 2 | captain, live sortie | here, in Rex, tab closed | Re-seat into a `captain <slug>` tab (existing `Captains.Seat(h, resume)`), then focus | `captain-foo: reopened its tab` |
 | 3 | captain, live sortie | headless (no seat) on this machine | Re-seat it in a tab with `--resume`. The headless process is relieved first; see Q3 | `captain-foo: moved into a tab` |
 | 4 | captain, sortie ended | here, in Rex | Open or focus the `captain <slug>` tab. The tiled pane is a shell in the mission worktree that prints the resume command; the captain itself is not revived (Q5) | `captain-foo ended (sortie 2 failed): tab opened, not resumed` |
-| 5 | trooper, scout or judge, live attempt | here, in Rex | Focus the captain tab, raise the attempt's float, maximize it, focus it | `trooper-foo-3: maximized in captain foo` |
+| 5 | trooper, scout or judge, live attempt | here, in Rex | Raise the attempt's float with focus (which switches to the captain tab), then `zoom_block` | `trooper-foo-3: maximized in captain foo` |
 | 6 | trooper, ended, its branch checked out in the mission worktree, no other attempt active | here, in Rex | Revive: a new float in the captain tab running the harness resume in the attempt's `Cwd`, maximized | `trooper-foo-3: revived` |
 | 7 | trooper, ended, another step holds the worktree | here, in Rex | Revive in a **revive worktree** (§5), maximized float in the captain tab | `trooper-foo-1: revived in a copy of S01 at a1b2c3d` |
 | 8 | trooper whose harness can't resume (no `SessionID`) | here, in Rex | Transcript float with `less` (as `mission open` does today) | `trooper-foo-1 can't resume: showing its transcript` |
 | 9 | trooper being woken by the dispatcher right now | here | Don't start a second copy. Float that follows the dispatcher job's log | `trooper-foo-1 is answering a tag; following its log` |
-| 10 | any crew member | another machine (MacBook vs lab) | Nothing local. Copies `ssh <machine> mission open --actor <actor>` with OSC 52; see Q4 | `trooper-foo-1 runs on lab: command copied (ssh lab mission open …)` |
+| 10a | any crew member | another machine whose Rex answers (`rex hosts check`) | Run the same open on that host: `ssh <machine> mission open --actor <actor>` drives the host's own Rex. Then `rex -S <machine> -C <this app> do session.select` brings that tab up in the app holotable is shown in; see Q4 | `trooper-foo-1 on lab: opened in lab's captain foo` |
+| 10b | any crew member | another machine, no answer or no Remote Control | Nothing changes. Copies `ssh <machine> mission open --actor <actor>` with OSC 52 | `trooper-foo-1 runs on lab: command copied (ssh lab mission open …)` |
 | 11 | any crew member | Modal sandbox | No terminal to reach. Offer the transcript or session file if the vault has it | `trooper-foo-1 ran in Modal: no terminal; yy copies its transcript path` |
 | 12 | Cody (`commander`) | headless dispatcher on the lab | See Q2. Recommended: a float in this tab following the latest dispatch log for Cody, read-only | `commander runs headless on lab: following its log` |
 | 13 | any | holotable outside Rex (ssh from the phone) | Never change Rex where nobody is looking. Copy the command that would do it | `not in Rex: command copied (mission open --actor …)` |
@@ -159,8 +166,9 @@ These use the existing tab names: `captain <slug>` and `<slug> <step> <agent>`.
 ```
 
 **The way back:**
-- `ctrl+a>m` (`layer_minimize`) minimizes the float and returns focus to the block focused before it,
-  which is holotable.
+- `ctrl+a>m` (`layer_minimize`) minimizes the float, which undoes the zoom (checked in the trial).
+  `init.lua`'s `focus_back` then returns focus to the block focused before it, which is holotable.
+- `ctrl+a>z` only un-zooms, leaving the float up at its normal size.
 - The float keeps running minimized, and `O` again re-raises it.
 - When the float's process exits, the block closes. A revive worktree with no changes is then removed (§5).
 
@@ -243,9 +251,11 @@ each. Holotable never blocks on them: the port runs as a `tea.Cmd`.
 
 ## 7. Open questions, with recommendations
 
-1. **Is a float acceptable as "the trooper pane maximized"?**
-   - *Recommend yes.* Troopers already live as floats in the captain tab. The API can't zoom a tiled
-     pane, and `ctrl+a>m` already gives the way back.
+1. **Is "the trooper's float, raised and zoomed" what you mean by "the trooper pane maximized"?**
+   - *Recommend yes.* Troopers already live as floats in the captain tab. `zoom_block` fills the tab
+     with one, and `ctrl+a>m` puts it away and brings holotable back.
+   - The alternative is moving the trooper into a tiled split (`session.move_block`) and zooming it.
+     That rearranges the captain's tab for good, so I'd avoid it.
 2. **What does `O` do for Cody?**
    - *Recommend:* a read-only float following his latest dispatch log when on the lab, and the
      `ssh lab …` command elsewhere.
@@ -254,13 +264,15 @@ each. Holotable never blocks on them: the port runs as a `tea.Cmd`.
    - Later, a `commander` tab with a lock, like a trooper revive, if you want to talk to him live.
 3. **A live captain that runs headless (row 3): move it into a tab, or only follow its log?**
    - *Recommend:* follow the log. Moving means relieving a live process mid-turn.
-4. **Remote agents (row 10): copy an `ssh` command, or drive the other machine's Rex server over
-   Tailscale?**
-   - *Recommend:* copy the command for now.
-   - Driving `homelab-rex` from the MacBook only helps if your Rex app is attached to that session,
-     which nothing records.
-   - If you are always attached to the lab's session, say so, and `O` can call the lab's Rex server
-     directly.
+4. **Remote agents (row 10): drive the other machine, or only copy a command?**
+   - Rex 1.0.1 can do the remote half. `rex -S lab` acts on the lab's server, and
+     `-C <client> do session.select` shows a session in a given app.
+   - *Recommend 10a* when the host answers and the app's Remote Control is on: run the open on the
+     host with `ssh <machine> mission open --actor`, so its ledger and worktrees are local to it. Then
+     select that session in this app.
+   - *Fall back to 10b* (copy the command) otherwise.
+   - Needs from you: is Remote Control on in Rex.app on the MacBook? And are the lab's agents in a
+     session your Mac app attaches to?
 5. **Ended captain (row 4): revive it, or open a tab that only offers the resume command?**
    - *Recommend:* offer the command. Resuming an ended sortie's captain would re-dispatch work.
 6. **Should a human's message in a mission channel open that mission's captain?**
@@ -288,9 +300,13 @@ each. Holotable never blocks on them: the port runs as a `tea.Cmd`.
 
 ## 8. Build plan, once approved
 
-1. **`seat`:** add `FindWindow(session, label)`, `RaiseFloat(session, layer)` (state `normal` and
-   focus) and `MaximizeFloat(session, layer)` (`resize_layer [0,0,1,1]`). `captainTab` reuses a live
-   `captain <slug>` tab.
+1. **`seat`:** add:
+   - `FindWindow(session, label)`, through `target.resolve`;
+   - `RaiseFloat(session, layer)`, which sets the state to `normal` with focus;
+   - `Zoom(session, block)`, through `session.zoom_block`.
+
+   `captainTab` reuses a live `captain <slug>` tab. `rexFake` learns `zoom_block`, `focus_window` and
+   `zoomed_block_id`.
 2. **Resolve the actor:** a `mission open --actor` use case that reuses `dispatch.LedgerCrew.Latest`
    and `Opener`, with the revive worktree and the per-actor lock.
 3. **Holotable:** add `actOpenAgent` bound to `O` in `Messages`, the `WithAgents` port, the flash
