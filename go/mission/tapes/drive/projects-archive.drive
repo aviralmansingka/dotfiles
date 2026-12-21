@@ -1,0 +1,75 @@
+# Journey: archive and restore channels. A in the sidebar asks first; any key
+# but y keeps the channel. An archived channel leaves the sidebar, the
+# Projects view and ] but keeps its history; . shows it, A restores it. An
+# archive from another client reaches a running holotable. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/projects-archive.drive
+size 120x32
+env MISSION_HOLOTABLE_MOTION=off
+
+run mission repo add dotfiles --checkout /tmp --tracker none
+run mission project add dotfiles --repo dotfiles
+run mission post general "Welcome to the bridge." --as commander
+run mission post m/dotfiles/bus-store "Merged after the tape." --as captain-bus-store
+run mission post m/dotfiles/nix-profiles "Profiles rebuilt." --as captain-nix-profiles
+run mission post m/dotfiles/zsh-startup "Shell starts in 80ms." --as captain-zsh-startup
+
+start holotable
+wait /Message #general/
+expect /▾ dotfiles.*# bus-store.*# nix-profiles.*# zsh-startup/
+capture archive-sidebar
+
+key j j
+wait /# bus-store.*Merged after the tape/
+key A
+wait /Archive #bus-store\?/
+expect /hidden from the sidebar/
+key n
+wait /#bus-store kept/
+expect /# bus-store/
+key A
+wait /Archive #bus-store\?/
+capture archive-confirm
+key y
+wait /archived #bus-store/
+expect-not /│   # bus-store/
+run mission channels
+expect-run /"path": *"m\/dotfiles\/bus-store"[^}]*"archived_at"/
+run mission read m/dotfiles/bus-store
+expect-run /Merged after the tape/
+run mission post m/dotfiles/bus-store "A late note." --as captain-bus-store
+
+key k k
+wait /# general.*Welcome to the bridge/
+expect-not /bus-store/
+key ]
+wait /# nix-profiles.*Profiles rebuilt/
+key .
+wait /◌ bus-store/
+expect-not /◌ bus-store +[0-9]/
+capture archive-shown
+key A
+wait /A and V act on a checkpoint post/
+key C-h
+key k
+key A
+wait /restored #bus-store/
+expect /│   # bus-store/
+key .
+wait /archived channels hidden/
+
+run mission channels archive m/dotfiles/zsh-startup
+sleep 2
+expect /▾ dotfiles.*# nix-profiles/
+expect-not /zsh-startup/
+capture archive-remote
+
+key C-k
+type Projects
+key Enter
+wait /every mission in dotfiles +2 live · 1 archived/
+key j j
+key A
+wait /Archive #nix-profiles\?/
+key y
+wait /1 live · 2 archived/
+capture archive-projects-view

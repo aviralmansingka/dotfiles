@@ -83,6 +83,7 @@ const (
 	actOpenAgent
 	actAnswer
 	actDecisions
+	actArchived
 	actWriteHelp // a help row for a composer key; it resolves from no key
 )
 
@@ -142,6 +143,8 @@ var Keymap = []Binding{
 	bind("Channels", actFold, "za", "fold or unfold the sidebar section", "z a"),
 	bind("Channels", actNextUnread, "]", "open the next channel with unread", "]"),
 	bind("Channels", actPrevUnread, "[", "open the previous channel with unread", "["),
+	bind("Channels", actArchived, ".", "show or hide archived channels", "."),
+	bind("Channels", actWriteHelp, "A", "archive or restore the selected channel"),
 	bind("Views", actJump, "ctrl+k / ctrl+p", "jump to a channel, thread, actor or view", "ctrl+k", "ctrl+p"),
 	bind("Views", actSearch, "ctrl+f", "search every message; enter jumps to it in its thread", "ctrl+f"),
 	bind("Views", actGoInbox, "gi", "go to the inbox", "g i"),

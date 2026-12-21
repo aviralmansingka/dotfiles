@@ -377,6 +377,27 @@ CREATE TABLE mission_checkouts (
 	PRIMARY KEY (repo, machine)
 ) WITHOUT ROWID;
 `,
+	`
+ALTER TABLE channels ADD COLUMN archived_at TEXT;
+ALTER TABLE channels ADD COLUMN archived_by TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE changes_next (
+	seq     INTEGER PRIMARY KEY AUTOINCREMENT,
+	message INTEGER REFERENCES messages(id),
+	kind    TEXT NOT NULL CHECK (kind IN ('post', 'edit', 'delete', 'react', 'label', 'typing', 'attach', 'archive')),
+	at      TEXT NOT NULL,
+	actor   TEXT
+);
+INSERT INTO changes_next(seq, message, kind, at, actor) SELECT seq, message, kind, at, actor FROM changes;
+DROP TABLE changes;
+ALTER TABLE changes_next RENAME TO changes;
+
+CREATE TABLE mission_projects (
+	name  TEXT PRIMARY KEY,
+	repo  TEXT NOT NULL REFERENCES mission_repos(slug),
+	label TEXT NOT NULL DEFAULT ''
+) WITHOUT ROWID;
+`,
 }
 
 const schemaVersionTable = `
