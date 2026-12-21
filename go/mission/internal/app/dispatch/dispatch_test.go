@@ -581,6 +581,13 @@ func TestDispatchClaimListIgnoresOtherActors(t *testing.T) {
 	}
 }
 
+func TestDispatchNamesTheActorsItsClaimSpellsOut(t *testing.T) {
+	c := Config{Claim: []string{"commander", "captain-*", "bo/scout-x-1", "general"}, Actors: map[string]Actor{"general": {Harness: Elsewhere}}}
+	if got := c.Named("ana"); !slices.Equal(got, []string{"ana/commander", "bo/scout-x-1"}) {
+		t.Fatalf("Named = %v, want the plain profile and the full id, not the glob or an elsewhere actor", got)
+	}
+}
+
 func TestDispatchBriefsAFreshSessionWithThePersona(t *testing.T) {
 	f := newDispatchFixture(t, "commander")
 	cfg, err := LoadConfig(writeConfig(t, map[string]string{

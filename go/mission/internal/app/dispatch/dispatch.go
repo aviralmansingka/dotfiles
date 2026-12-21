@@ -134,6 +134,25 @@ func (c Config) Claims(id string) bool {
 	return slices.ContainsFunc(c.Claim, func(p string) bool { return matches(p, id) })
 }
 
+// Named lists the actors the claim names outright, not by glob, as user/profile
+// ids. The dispatcher answers for them, so a person can tag them before they
+// have ever posted.
+func (c Config) Named(user string) []string {
+	var ids []string
+	for _, p := range c.Claim {
+		if strings.ContainsAny(p, `*?[\`) {
+			continue
+		}
+		if !strings.Contains(p, "/") {
+			p = user + "/" + p
+		}
+		if c.Claims(p) {
+			ids = append(ids, p)
+		}
+	}
+	return ids
+}
+
 func (c Config) resolve(file string) string {
 	if strings.HasPrefix(file, "~/") {
 		home, _ := os.UserHomeDir()

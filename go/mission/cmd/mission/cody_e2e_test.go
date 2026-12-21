@@ -40,6 +40,7 @@ func newCodyWorld(t *testing.T) *codyWorld {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("FAKE_LOG", logs)
 	t.Setenv("MISSION_ACTOR", "")
+	t.Setenv("USER", "aviral")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	for _, k := range []string{"MISSION_DISPATCH_HARNESS", "MISSION_DISPATCH_MODEL", "MISSION_DISPATCH_RUNNER"} {
 		t.Setenv(k, "")
@@ -211,6 +212,22 @@ func TestTaggingCodyInSlackEqualsMessagingTheCommanderInHolotable(t *testing.T) 
 	if fromSlack.Text != fromHolo.Text || fromSlack.Username != fromHolo.Username || fromSlack.Icon != fromHolo.Icon {
 		t.Fatalf("Slack and holotable tags answered differently: %+v vs %+v", fromSlack, fromHolo)
 	}
+}
+
+func TestOnAFreshBusTheCommanderCanBeTaggedOnceHisDispatcherRuns(t *testing.T) {
+	w := newCodyWorld(t)
+	if jobs := w.dispatch(); len(jobs) != 0 {
+		t.Fatalf("an empty bus woke %+v", jobs)
+	}
+	holo := busOK(t, "aviral", "post", "general", "@commander what's running?", "--as", "").Data.Message
+	if !slices.Equal(holo.Mentions, []string{"aviral/commander"}) {
+		t.Fatalf("holotable tag became %+v", holo)
+	}
+	jobs := w.dispatch()
+	if len(jobs) != 1 || jobs[0].Actor != "aviral/commander" || jobs[0].State != "done" {
+		t.Fatalf("jobs = %+v, want Cody to answer", jobs)
+	}
+	w.replyIn(holo.ID)
 }
 
 func TestAnUnmappedSlackPersonCannotWakeCody(t *testing.T) {
