@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/usage"
 )
 
@@ -119,6 +120,38 @@ func TestClonesOOpensTheSelectedLanesAgent(t *testing.T) {
 	press(m, "j", "j", "O")
 	if len(agents.calls) != 1 || agents.calls[0].target.Author != "aviral/cody" || agents.calls[0].acting != "aviral" || m.flash != "focused" {
 		t.Fatalf("O opens the lane's actor: %+v %q", agents.calls, m.flash)
+	}
+}
+
+func TestClonesOOnADispatchLaneOpensItsThreadNotRex(t *testing.T) {
+	pinNow(t, clonesNow)
+	s := tempStore(t)
+	ctx := context.Background()
+	if err := s.CreateChannel(ctx, "general", false, "aviral"); err != nil {
+		t.Fatal(err)
+	}
+	root := post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "@cody triage the SOC2 evidence"})
+	start := clonesNow.Add(-time.Hour).UTC()
+	turn := usage.Turn{Key: usage.Key("claude", "c-1", 0), Actor: "aviral/cody", Harness: "claude", Session: "c-1", Machine: "cloud", Thread: root.ID,
+		Started: start, Ended: start.Add(5 * time.Minute), Input: 10}
+	if err := s.(usage.Store).RecordUsage(ctx, []usage.Turn{turn}); err != nil {
+		t.Fatal(err)
+	}
+	agents := &fakeAgents{}
+	m := open(t, s, "aviral", 160, 45, WithClones(s.(usage.Store), DemoRates), WithAgents(agents))
+	press(m, "gl", "O")
+	if len(agents.calls) != 0 {
+		t.Fatalf("a dispatch lane never asks the ledger for a Rex pane: %+v", agents.calls)
+	}
+	if m.view.kind != entryChannel || m.view.path != "general" || !m.threadOpen || !strings.Contains(m.flash, "aviral/cody ran headless from this thread") {
+		t.Fatalf("O opens the thread the cloud turn answered: view %+v open %v flash %q", m.view, m.threadOpen, m.flash)
+	}
+	if !strings.Contains(screen(m), "triage the SOC2 evidence") {
+		t.Fatalf("the thread shows:\n%s", screen(m))
+	}
+	press(m, "gl")
+	if !strings.Contains(screen(m), "O open its thread") {
+		t.Fatalf("the thread shows:\n%s", screen(m))
 	}
 }
 
