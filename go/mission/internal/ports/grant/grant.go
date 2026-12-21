@@ -23,3 +23,8 @@ type Grant struct {
 type Issuer interface {
 	Issue(ctx context.Context, r Request) (Grant, error)
 }
+
+type Vault interface {
+	Credential(ctx context.Context, name string) (sealed string, version int64, err error)
+	SwapCredential(ctx context.Context, name, sealed string, version int64) (bool, error)
+}

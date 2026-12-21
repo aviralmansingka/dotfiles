@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"time"
 
@@ -26,7 +27,7 @@ func githubIssuer() (grant.Issuer, error) {
 	return &githubapp.App{ID: id, Installation: inst, Key: k, BaseURL: os.Getenv("MISSION_GITHUB_API_URL")}, nil
 }
 
-func grantChecks(cfg dispatchapp.Config, cfgErr error) []doctor.Grant {
+func grantChecks(ctx context.Context, cfg dispatchapp.Config, cfgErr error) ([]doctor.Grant, func()) {
 	until := time.Now().Add(cfg.Timeout)
 	var out []doctor.Grant
 	gh, err := githubIssuer()
@@ -41,5 +42,18 @@ func grantChecks(cfg dispatchapp.Config, cfgErr error) []doctor.Grant {
 	default:
 		out = append(out, doctor.Grant{Name: "github", Issuer: gh, Request: grant.Request{Repos: cfg.GitHub.Repos, Permissions: cfg.GitHub.Perms(), Until: until}})
 	}
-	return out
+	done := func() {}
+	if !linearConfigured() {
+		return out, done
+	}
+	vault, closeVault, err := linearVault(ctx)
+	done = closeVault
+	var lin grant.Issuer
+	if err == nil {
+		lin, err = linearIssuer(vault)
+	}
+	if err != nil {
+		return append(out, doctor.Grant{Name: "linear", Err: err}), done
+	}
+	return append(out, doctor.Grant{Name: "linear", Issuer: lin, Request: grant.Request{Until: until}}), done
 }

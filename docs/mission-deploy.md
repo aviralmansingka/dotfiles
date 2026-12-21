@@ -8,6 +8,7 @@ bus with no value in a file you edit or on a command line. Two KV entries hold e
 | --- | --- | --- |
 | `shared/mission-cloud` | `MISSION_BUS` (Postgres URL), `MISSION_BUS_TOKENS`, the four `MISSION_R2_*`, `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, optionally `MISSION_SLACK_SIGNING_SECRET`, `MISSION_SLACK_BOT_TOKEN`, `ANTHROPIC_API_KEY` | macbook, homelab |
 | `shared/mission` | `MISSION_BUS_URL` (the `api` URL), `MISSION_BUS_TOKEN` (your user token), `MISSION_USER` (your bus user) | macbook, homelab, devbox |
+| `shared/mission-linear` | `MISSION_LINEAR_CLIENT_ID`, `MISSION_LINEAR_CLIENT_SECRET`, `MISSION_LINEAR_REFRESH_TOKEN` (from the login), `MISSION_LINEAR_STATE_KEY` (generated) | macbook, homelab |
 | `shared/mission-github-app` | `MISSION_GITHUB_APP_ID`, `MISSION_GITHUB_INSTALLATION_ID`, `MISSION_GITHUB_APP_PRIVATE_KEY` (the PEM, base64) | macbook, homelab |
 
 Pi's sandboxed turns use OpenGateway through `shared/opengateway`, which is already there.
@@ -158,6 +159,36 @@ The repos are config: `github:` in `infra/modal/mission/dispatch.yaml` lists the
 GitHub's 422. On the lab, set `fleet.mission.githubRepos` to wrap its dispatcher in the same
 entry. To rotate the key, generate a new one on the App's page, rerun step 4 (Enter keeps both
 IDs), deploy, then delete the old key on GitHub.
+
+## 8. Linear OAuth app for agent turns
+
+Agents act in Linear as the app (`actor=app`), never as you. Each turn gets an access token that
+lasts about a day. Linear can rotate the refresh token on each use, so after the first refresh the
+current one lives in Postgres (table `credentials`), AES-GCM sealed under
+`MISSION_LINEAR_STATE_KEY`; the copy in OpenBao only seeds it. A new login replaces the chain.
+
+1. In Linear, **Settings → API → OAuth applications → New**. Name it (agents' comments show
+   this name), set **Callback URLs** to `http://localhost:8719/callback`, and create it. Keep the
+   page open: it shows the **Client ID** and **Client secret**.
+2. On the Mac, signed in to Linear as a workspace admin:
+
+   ```sh
+   cd ~/dotfiles && just mission-cloud-linear
+   ```
+
+   It prompts silently for the client ID and secret, prints an authorization link (open it,
+   check the scopes `read, write, issues:create, comments:create`, and approve for the
+   workspace), takes Linear's redirect on `localhost:8719`, and writes `shared/mission-linear`
+   with the client, the refresh token and a generated state key through
+   `ssh homelab openbao-hosts put-env`. Expected: `authorized the app in <workspace> as <app>`
+   and one `wrote secret/shared/mission-linear version N … field(s): …` line.
+3. Grant the entry: `ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch && openbao-hosts converge'`.
+4. `just mission-cloud-deploy`. It creates the `mission-linear` Modal secret, and its doctor run
+   refreshes against Postgres and prints `ok    linear      minted a token for <workspace> as <app>, …`.
+
+`FAIL linear … invalid_grant` means the refresh token was revoked or the chain broke: rerun step 2
+and deploy. To rotate the client secret, rotate it on the app's page, then rerun step 2 (Enter
+keeps the client ID). Rerunning step 2 keeps the state key; delete the entry first to change it.
 
 ## Rotate a value
 

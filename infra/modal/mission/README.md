@@ -78,6 +78,10 @@ image. The sandbox gets only:
 - with `mission-github-app`, a GitHub App installation token (`GH_TOKEN`, at most an hour) for the
   repos `dispatch.yaml`'s `github:` section gives the thread's channel; git reaches `github.com`
   through it. The App's private key stays in the dispatch container.
+- with `mission-linear`, a Linear access token acting as the OAuth app (`LINEAR_API_KEY`, about a
+  day). The client secret and the refresh token stay in the dispatch container; Linear can rotate the
+  refresh token on each use, so the newest one lives AES-GCM sealed in Postgres (`credentials`),
+  under `MISSION_LINEAR_STATE_KEY`.
 
 **Harness sessions** resume across turns. After each turn the sandbox tars `~/.pi/agent/sessions`,
 `~/.claude/projects` and `~/.codex/sessions`. Dispatch stores the tarball as a blob and records its

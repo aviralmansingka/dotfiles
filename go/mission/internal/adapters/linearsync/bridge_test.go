@@ -286,6 +286,22 @@ func TestClientSendsKeyAndDecodesIssues(t *testing.T) {
 	}
 }
 
+func TestClientSendsAnOAuthTokenAsBearer(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Header.Get("Authorization"))
+		fmt.Fprint(w, `{"data":{"teams":{"nodes":[{"id":"t1"}]}}}`)
+	}))
+	defer srv.Close()
+	for _, key := range []string{"lin_oauth_abc", "lin_api_x"} {
+		c := &Client{Endpoint: srv.URL, Key: key, HTTP: srv.Client()}
+		c.TeamID(context.Background(), "ENG")
+	}
+	if !slices.Equal(got, []string{"Bearer lin_oauth_abc", "lin_api_x"}) {
+		t.Fatalf("authorization %v", got)
+	}
+}
+
 func TestConfigRoutesProjectsBeforeTeams(t *testing.T) {
 	c := Config{Mappings: []Mapping{{Team: "ENG", Channel: "eng"}, {Team: "ENG", Project: "p1", Channel: "p1"}}}
 	if err := c.Validate(); err != nil {
