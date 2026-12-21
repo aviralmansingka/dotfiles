@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -14,6 +15,7 @@ type rexFake struct {
 	blocks   map[string]string
 	ids      map[string]string
 	floats   []fakeFloat
+	splits   map[string][]string
 	spawn    func(block string, options map[string]any)
 }
 
@@ -43,7 +45,7 @@ func (f *rexFake) started(block string, a map[string]any) {
 }
 
 func newRexFake() *rexFake {
-	return &rexFake{windows: map[string][]string{}, blocks: map[string]string{}, ids: map[string]string{}}
+	return &rexFake{windows: map[string][]string{}, blocks: map[string]string{}, ids: map[string]string{}, splits: map[string][]string{}}
 }
 
 func (f *rexFake) id(kind string) string {
@@ -71,7 +73,7 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 				"window_id": id,
 				"layers": append([]any{map[string]any{
 					"kind":   "tiled",
-					"blocks": []any{map[string]any{"block_id": f.rootBlock(label, win)}},
+					"blocks": f.tiled(label, win, id),
 				}}, f.floatsIn(id)...),
 			})
 		}
@@ -85,6 +87,20 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 		block := f.rootBlock(label, win)
 		f.started(block, a)
 		return map[string]any{"window_id": f.windowID(label, win), "block_ids": []any{block}}, nil
+	case "session.new_split":
+		anchor := text(a["anchor_id"])
+		for label, wins := range f.windows {
+			for _, win := range wins {
+				id := f.windowID(label, win)
+				if f.rootBlock(label, win) == anchor || slices.Contains(f.splits[id], anchor) {
+					block := f.id("block")
+					f.splits[id] = append(f.splits[id], block)
+					f.started(block, a)
+					return map[string]any{"block_ids": []any{block}}, nil
+				}
+			}
+		}
+		return nil, fmt.Errorf("block not found: %s (code=not_found)", anchor)
 	case "session.new_layer":
 		label, window := f.labelOf(text(a["session_id"])), text(a["window_id"])
 		known := false
@@ -127,6 +143,14 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 		return map[string]any{"results": []any{map[string]any{"status": "not_found"}}}, nil
 	}
 	return nil, fmt.Errorf("unexpected Rex method %q", method)
+}
+
+func (f *rexFake) tiled(label, win, id string) []any {
+	out := []any{map[string]any{"block_id": f.rootBlock(label, win)}}
+	for _, b := range f.splits[id] {
+		out = append(out, map[string]any{"block_id": b})
+	}
+	return out
 }
 
 func (f *rexFake) sessionID(label string) string { return "session:" + label }
