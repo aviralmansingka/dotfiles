@@ -123,7 +123,7 @@ func (h Harness) NewSession(cwd string) string {
 	return fillPath(h.PresetSession, cwd, "")
 }
 
-func (h Harness) TranscriptFile(cwd, session string) string {
+func (h Harness) TranscriptPattern(cwd, session string) string {
 	if h.Transcript == "" || session == "" {
 		return ""
 	}
@@ -131,6 +131,11 @@ func (h Harness) TranscriptFile(cwd, session string) string {
 	if !filepath.IsAbs(p) {
 		return ""
 	}
+	return p
+}
+
+func (h Harness) TranscriptFile(cwd, session string) string {
+	p := h.TranscriptPattern(cwd, session)
 	if strings.Contains(p, "*") {
 		matches, _ := filepath.Glob(p)
 		if len(matches) == 0 {

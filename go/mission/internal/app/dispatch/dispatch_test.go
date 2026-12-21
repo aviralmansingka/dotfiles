@@ -46,6 +46,7 @@ type dispatchFixture struct {
 	crew   Crew
 	github grant.Issuer
 	linear grant.Issuer
+	ran    func(context.Context, Ran)
 }
 
 type fakeHarness string
@@ -147,7 +148,7 @@ func (f *dispatchFixture) once() []bus.DispatchJob {
 	if f.crew != nil {
 		d.Crew = f.crew
 	}
-	d.GitHub, d.Linear = f.github, f.linear
+	d.GitHub, d.Linear, d.Ran = f.github, f.linear, f.ran
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	must(f.t, d.Run(ctx, true))
@@ -505,6 +506,25 @@ func TestDispatchRunnerCarriesHarnessStateAcrossTurns(t *testing.T) {
 	}
 	if len(f.replies(root.ID)) != 2 || len(f.runs()) != 2 {
 		t.Fatalf("replies %v, runs %v", f.replies(root.ID), f.runs())
+	}
+}
+
+func TestDispatchReportsEachTurnItRanForUsage(t *testing.T) {
+	f := newDispatchFixture(t, "captain-demo")
+	var got []Ran
+	f.ran = func(_ context.Context, r Ran) { got = append(got, r) }
+	root := f.say("general", "@captain-demo first")
+	f.once()
+	if len(got) != 1 || got[0].Actor != "aviral/captain-demo" || got[0].Thread != root.ID || got[0].Session == "" || got[0].Harness == "" || got[0].Remote || got[0].Cwd == "" {
+		t.Fatalf("a local turn reports its actor, thread, harness, session and folder: %+v", got)
+	}
+	runner := filepath.Join(t.TempDir(), "sandbox-run")
+	must(t, os.WriteFile(runner, []byte(fakeRunner), 0o755))
+	t.Setenv("MISSION_DISPATCH_RUNNER", runner)
+	f.say(strconv.FormatInt(root.ID, 10), "@captain-demo second")
+	f.once()
+	if len(got) != 2 || !got[1].Remote || got[1].State == "" || got[1].Session != got[0].Session {
+		t.Fatalf("a sandboxed turn reports the state blob that holds its transcript: %+v", got)
 	}
 }
 

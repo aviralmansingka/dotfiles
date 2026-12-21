@@ -231,8 +231,19 @@ type Bus interface {
 	Path(ctx context.Context, sha string) (string, error)
 }
 
+type Ran struct {
+	Actor   string
+	Thread  int64
+	Harness string
+	Session string
+	Cwd     string
+	State   string
+	Remote  bool
+}
+
 type Dispatcher struct {
 	Drain     bool
+	Ran       func(ctx context.Context, r Ran)
 	Crew      Crew
 	GitHub    grant.Issuer
 	Linear    grant.Issuer
@@ -588,6 +599,9 @@ func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, chan
 				d.logf("job %d: keep harness state: %v", j.ID, serr)
 			}
 		}
+	}
+	if d.Ran != nil && session != "" {
+		d.Ran(ctx, Ran{Actor: j.Actor, Thread: j.Thread, Harness: ac.Harness, Session: session, Cwd: cwd, State: state, Remote: stateOut != ""})
 	}
 	if err != nil {
 		if errors.Is(tctx.Err(), context.DeadlineExceeded) {

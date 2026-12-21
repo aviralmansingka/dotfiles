@@ -163,6 +163,8 @@ func busOption(verb, key string) (value, isSwitch bool) {
 		return key == "ttl", key == "off"
 	case "dispatch":
 		return key == "config", key == "once" || key == "drain"
+	case "usage":
+		return key == "since" || key == "actor" || key == "mission" || key == "limit", false
 	case "serve":
 		return key == "listen", false
 	case "inbox", "tags":

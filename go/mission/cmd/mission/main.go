@@ -80,7 +80,7 @@ Mission tickets:
   Full check logs, evidence files, worktrees, branches, heartbeats and sessions stay local.
 
 ` + busHelp + `
-` + holotableHelp + slackHelp + syncHelp + dispatchHelp + serveHelp + doctorHelp + `
+` + holotableHelp + slackHelp + syncHelp + dispatchHelp + usageHelp + serveHelp + doctorHelp + `
 Global: --state-dir PATH for briefs, artifacts and check logs (default $MISSION_STATE or ~/.local/state/mission),
   --json, --as PROFILE
 Data commands print one readable line per result in a terminal and one JSON
@@ -160,6 +160,9 @@ func execute(argv []string) int {
 	}
 	if a.At(0) == "dispatch" {
 		return cmdDispatch(a, e)
+	}
+	if a.At(0) == "usage" {
+		return cmdUsage(a, e)
 	}
 	if a.At(0) == "doctor" {
 		return cmdDoctor(a, e)
