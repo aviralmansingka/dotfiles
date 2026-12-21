@@ -1,0 +1,19 @@
+# J6, a change made in the tracker: an acceptance edited on the S03 sub-issue reaches
+# the open page after a sync, with no key pressed.
+size 160x45
+run bash "$JOURNEY_SEED"
+start holotable
+wait /◆ Missions/
+key g m
+wait /Tracker edits flow back/
+key l
+key Enter
+wait /RUNS ON/
+key j
+wait /S03 · Revert refused edits with a comment/
+expect /The revert comment says why\./
+capture tracker-edit-before
+run curl -fsS -X POST -G "$JOURNEY_CONTROL/replace" --data-urlencode key=S03 --data-urlencode "old=The revert comment says why." --data-urlencode "new=The revert comment names the refused field."
+run MISSION_ACTOR= mission tracker sync --once
+wait /The revert comment names the refused field\./ 15
+capture tracker-edit-after

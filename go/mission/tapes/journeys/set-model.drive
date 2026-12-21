@@ -1,0 +1,53 @@
+# J3, run this step on a different model. The running attempt keeps its model, the
+# step's labels and its GitHub sub-issue take the new one, and the next attempt
+# launches with it. A merged step keeps its model.
+size 160x45
+run bash "$JOURNEY_SEED"
+start holotable
+wait /◆ Missions/
+key g m
+wait /Tracker edits flow back/
+key l
+key Enter
+wait /RUNS ON/
+key k
+key k
+wait /S01 · Poll issue and sub-issue/
+key m
+wait /S01 keeps its model: it is merged and frozen/
+expect-not /harness +pi +claude +codex/
+capture set-model-frozen
+
+key j
+wait /S02 · Apply the edit through Redefine/
+key m
+wait /harness +pi +claude +codex/
+expect /attempt #2 keeps claude-opus-5-5/
+expect /attempt #3 starts on the new model/
+key k
+key k
+key k
+key k
+key j
+sleep 0.2
+capture set-model-pick
+key Enter
+wait /S02 runs on claude · claude-haiku-5-5 from its next attempt/ 10
+wait /claude-opus-5-5 now ↻ claude-haiku-5-5 next/ 10
+expect /#2 +claude-opus-5-5 +◉ running/
+capture set-model-saved
+
+run MISSION_ACTOR= mission steps dotfiles/tracker-sync --record
+expect-run /"model": "claude-haiku-5-5"/
+expect-run /"status": "running"/
+run MISSION_ACTOR= mission tracker sync --once
+run curl -fsS "$JOURNEY_CONTROL/labels?key=S02"
+expect-run /model:claude-haiku-5-5/
+
+run printf '## Outcome\nFailed.\n\n## Summary\nStill red.\n\n## Changes\nNone.\n\n## Evidence\nLog.\n\n## Cause\nX.\n\n## What was tried\nY.\n\n## Next time\nZ.\n' >"$JOURNEY_ROOT/failed.md"
+run MISSION_ACTOR=trooper-tracker-sync-2 mission fail dotfiles/tracker-sync S02 --brief "$JOURNEY_ROOT/failed.md"
+run cd "$JOURNEY_ROOT/src/dotfiles" && MISSION_ACTOR=trooper-tracker-sync-2 mission run dotfiles/tracker-sync/S02 --headless
+run cat "$JOURNEY_ROOT/harness.log"
+expect-run /^claude --model claude-haiku-5-5 /
+wait /#3 +claude-haiku-5-5/ 15
+capture set-model-rerun

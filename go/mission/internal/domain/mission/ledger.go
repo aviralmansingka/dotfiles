@@ -2,7 +2,9 @@ package mission
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -457,7 +459,57 @@ func (r *Record) Rebaseline() bool {
 	return true
 }
 
+var runsOnLabels = []string{"harness", "model"}
+
+func withRunsOn(old, next Step) Step {
+	moved := old
+	moved.Labels = maps.Clone(old.Labels)
+	for _, k := range runsOnLabels {
+		if v, ok := next.Labels[k]; ok {
+			if moved.Labels == nil {
+				moved.Labels = Labels{}
+			}
+			moved.Labels[k] = v
+		} else {
+			delete(moved.Labels, k)
+		}
+	}
+	if len(moved.Labels) == 0 {
+		moved.Labels = nil
+	}
+	return moved
+}
+
+func OnlyRunsOnChanged(old, next Step) bool {
+	if len(next.Labels) == 0 {
+		next.Labels = nil
+	}
+	return DefinitionHash(withRunsOn(old, next)) == DefinitionHash(next)
+}
+
+func onlyRunsOnChanged(old, next Mission) bool {
+	if len(old.Steps) != len(next.Steps) {
+		return false
+	}
+	moved := old
+	moved.Steps = make([]Step, len(old.Steps))
+	for i := range old.Steps {
+		if old.Steps[i].ID != next.Steps[i].ID {
+			return false
+		}
+		moved.Steps[i] = withRunsOn(old.Steps[i], next.Steps[i])
+		if len(next.Steps[i].Labels) == 0 {
+			next.Steps[i].Labels = nil
+		}
+	}
+	a, _ := json.Marshal(moved)
+	b, _ := json.Marshal(next)
+	return string(a) == string(b)
+}
+
 func (r *Record) Redefine(next Mission, hash string) error {
+	previous := r.Mission
+	previous.Steps = slices.Clone(r.Mission.Steps)
 	frozen := func(id string) error {
 		if Merged(r.Mission, r.State, id) {
 			return Problem("step_merged", "%s is merged and frozen", id)
@@ -515,6 +567,10 @@ func (r *Record) Redefine(next Mission, hash string) error {
 		if DefinitionHash(old) == DefinitionHash(st) {
 			continue
 		}
+		if r.State.Steps[st.ID].Status == StepRunning && OnlyRunsOnChanged(old, st) {
+			edits = append(edits, StepEdit{Step: st.ID, At: Now(), Before: old, After: st})
+			continue
+		}
 		if e := frozen(st.ID); e != nil {
 			return e
 		}
@@ -560,6 +616,13 @@ func (r *Record) Redefine(next Mission, hash string) error {
 		}
 	}
 	r.State.Edits = append(r.State.Edits, edits...)
+	if onlyRunsOnChanged(previous, next) {
+		for i := range r.State.Attempts {
+			if a := &r.State.Attempts[i]; Active(*a) && a.SpecHash == r.State.SpecHash {
+				a.SpecHash = hash
+			}
+		}
+	}
 	r.State.SpecHash = hash
 	return nil
 }

@@ -279,6 +279,9 @@ func (m *Model) Render() string {
 		}
 	}
 	head := m.mainHead
+	if m.view.kind == entryMissions && m.opened && mainW+threadW > 0 {
+		head, main, thread, headH = nil, m.missionsPane(m.width-sideW, m.height), nil, 0
+	}
 	split := main != nil && thread != nil
 	divider := m.pal.fg(m.dividerColor()).Render("│")
 	rows := make([]string, m.height)
@@ -612,6 +615,8 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		lead, label = "  ↳ ", r.label
 	case entryTasks:
 		lead, label = "  ◉ ", r.label
+	case entryMissions:
+		lead, label = "  ◆ ", r.label
 	case entryScheduled:
 		lead, label = "  ⏲ ", r.label
 	case entryProjects:
@@ -632,7 +637,7 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		style = m.pal.fg(m.pal.faint)
 	case r.unread > 0:
 		style = m.pal.fg(m.pal.bright).Bold(true)
-	case r.kind == entryInbox || r.kind == entryThreads || r.kind == entryTasks || r.kind == entryScheduled || r.kind == entryProjects || r.kind == entryClones:
+	case r.kind == entryInbox || r.kind == entryThreads || r.kind == entryTasks || r.kind == entryScheduled || r.kind == entryProjects || r.kind == entryClones || r.kind == entryMissions:
 		style = m.pal.fg(m.pal.text)
 	}
 	if selected {

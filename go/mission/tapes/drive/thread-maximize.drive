@@ -12,7 +12,8 @@ run mission reply 2 "First reply: looks good." --as commander
 run mission reply 2 "Second reply: can you check?" --as captain-demo
 
 start holotable
-wait /Channels.*Review thread for S01/
+wait /Review thread for S01/
+expect /▾ Channels/
 key Enter G Enter
 wait /Thread +m max · q close.*Second reply/
 expect /Channels/

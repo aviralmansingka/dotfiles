@@ -1,0 +1,10 @@
+# J1 from a mohzi checkout: the board follows that repo instead.
+size 160x45
+run bash "$JOURNEY_SEED"
+start holotable
+wait /◆ Missions/
+key g m
+wait /missions +mohzi +⇠ follows this tab's repo/
+wait /Quarterly access/
+expect-not /Tracker edits flow back|Judges vote/
+capture triage-mohzi
