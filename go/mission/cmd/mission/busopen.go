@@ -43,6 +43,17 @@ func busLocation() (string, error) {
 	return sqlitebus.DefaultPath()
 }
 
+func remoteUser() error {
+	if os.Getenv("MISSION_BUS") != "" || os.Getenv("MISSION_USER") != "" {
+		return nil
+	}
+	u, err := httpbus.RemoteEnv("MISSION_USER")
+	if err != nil || u == "" {
+		return err
+	}
+	return os.Setenv("MISSION_USER", u)
+}
+
 func openBus(ctx context.Context) (missionBus, error) {
 	loc, err := busLocation()
 	if err != nil {
