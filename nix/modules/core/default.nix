@@ -20,7 +20,8 @@ let
 
   tasktrace = pkgs.callPackage ../../pkgs/tasktrace.nix { };
 
-  bao-exec = (import ../../lib/bao-exec.nix { inherit lib pkgs; }).package;
+  baoExec = import ../../lib/bao-exec.nix { inherit lib pkgs; };
+  bao-exec = baoExec.package;
 
   playwright-mcp = pkgs.callPackage ../../pkgs/playwright-mcp.nix { };
 
@@ -185,6 +186,7 @@ in
       COLORTERM = "truecolor";
       PI_CLIPBOARD_OSC52 = "1";
       HOMEBREW_NO_AUTO_UPDATE = "1";
+      BAO_EXEC_ADDR = baoExec.addr;
     };
 
     home.sessionPath = [
