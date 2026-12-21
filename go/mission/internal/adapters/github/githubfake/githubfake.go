@@ -59,7 +59,7 @@ type Server struct {
 }
 
 func New(t testing.TB, repo string) *Server {
-	s := &Server{Repo: repo, now: time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC), issues: map[int]*Issue{}, byID: map[int64]*Issue{},
+	s := &Server{Repo: repo, now: time.Now().UTC().Truncate(time.Second), issues: map[int]*Issue{}, byID: map[int64]*Issue{},
 		next: 900, nextID: 5000, labels: map[string]string{}, requests: map[string]int{}, fail: map[string]int{}}
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
