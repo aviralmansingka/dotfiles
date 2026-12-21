@@ -1,0 +1,30 @@
+size 160x45
+start b
+wait /RUNNING/
+type [
+sleep 0.3
+capture b1-board-all
+type ]
+type ]
+type ]
+sleep 0.3
+capture b2-board-soc2
+type [
+type [
+sleep 0.3
+key Enter
+wait /VERIFIERS/
+capture b3-mission-page
+key m
+key j
+sleep 0.3
+capture b4-model-inline
+key Escape
+sleep 0.3
+key E
+type S03 keeps failing the conflict case. Pin it with a check, and stop before S04 so I can look.
+key Enter
+wait /proposed change/
+key j
+key d
+capture b5-review

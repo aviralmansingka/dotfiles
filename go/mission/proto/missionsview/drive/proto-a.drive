@@ -1,0 +1,40 @@
+# Prototype A, master-detail. MISSION_BIN=<missionsview binary>.
+size 160x45
+start a
+wait /YOUR CALL/
+capture a1-list-overview
+key p
+wait /all projects/
+key j
+key j
+capture a2-project-picker
+key Enter
+sleep 0.3
+key j
+capture a2b-soc2-ready
+key p
+sleep 0.2
+key k
+key k
+key Enter
+sleep 0.2
+key Tab
+key j
+key j
+key m
+wait /S03 model/
+key j
+capture a3-model-picker
+key Escape
+sleep 0.3
+key E
+type S03 keeps failing the conflict case. Pin it with a check, and stop before S04 so I can look.
+capture a4-compose
+key Enter
+wait /proposes|propose three/
+capture a5-proposal
+key j
+key d
+key A
+wait /spec updated/
+capture a6-accepted

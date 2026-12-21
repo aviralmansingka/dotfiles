@@ -1,0 +1,8 @@
+size 50x30
+start a
+wait /YOUR CALL/
+capture a7-phone-list
+key j
+key Enter
+sleep 0.3
+capture a8-phone-overview

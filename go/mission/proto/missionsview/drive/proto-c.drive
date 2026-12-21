@@ -1,0 +1,21 @@
+size 160x45
+start c
+wait /Steps/
+capture c1-doc
+key Tab
+key j
+key j
+key m
+key j
+sleep 0.3
+capture c2-inline-model
+key Escape
+sleep 0.3
+key E
+type S03 keeps failing the conflict case. Pin it with a check, and stop before S04 so I can look.
+key Enter
+wait /CHANGES IN THE DOC/
+capture c3-tracked-changes
+key A
+wait /spec updated/
+capture c4-accepted
