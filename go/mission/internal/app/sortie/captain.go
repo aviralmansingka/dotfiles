@@ -173,7 +173,7 @@ func (s *Captains) captainTab(r mission.Record, anchor *mission.Seat, cwd string
 		return mission.Seat{}, e
 	}
 	label := "captain " + r.Mission.Slug
-	window, block, e := s.Seats.Window(session, label, cwd, captainLine(r, ledger.StateEnv(s.Files.VaultPath()), s.Exe, args))
+	window, block, e := s.Seats.Tab(session, label, cwd, captainLine(r, ledger.StateEnv(s.Files.VaultPath()), s.Exe, args))
 	if e != nil {
 		return mission.Seat{}, e
 	}
