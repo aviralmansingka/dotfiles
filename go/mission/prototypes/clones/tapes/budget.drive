@@ -1,0 +1,21 @@
+size 160x45
+start -p 3
+wait /whole window/
+key w w
+sleep 0.4
+capture p3-1-projects-all
+key Enter
+wait /M-112/
+sleep 0.4
+capture p3-2-dotfiles-missions
+key Enter j
+sleep 0.4
+capture p3-3-mission-steps
+key m
+sleep 0.4
+capture p3-4-by-time
+key m m Enter
+key O
+wait /Open in Rex/
+sleep 0.4
+capture p3-5-step-open

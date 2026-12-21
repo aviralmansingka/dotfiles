@@ -1,0 +1,6 @@
+size 50x34
+start -p 3
+wait /whole|all projects/
+key Enter Enter
+sleep 0.4
+capture p3-6-phone

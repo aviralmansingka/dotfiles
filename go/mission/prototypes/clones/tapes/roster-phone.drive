@@ -1,0 +1,9 @@
+size 50x40
+start -p 2
+wait /RUNNING/
+sleep 0.4
+capture p2-5-phone
+key Enter
+wait /TURNS/
+sleep 0.4
+capture p2-6-phone-drill

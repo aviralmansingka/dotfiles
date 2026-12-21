@@ -1,0 +1,10 @@
+size 50x30
+start -p 1
+wait /Clones/
+key j j j j
+sleep 0.4
+capture p1-6-phone
+key O
+wait /Open in Rex/
+sleep 0.4
+capture p1-7-phone-open

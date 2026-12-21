@@ -1,0 +1,25 @@
+size 160x45
+start -p 1
+wait /Clones.*PROJECT/
+key j j j j
+sleep 0.4
+capture p1-1-ledger-today
+key O
+wait /Open in Rex/
+sleep 0.4
+capture p1-2-open-live-pane
+key O
+key j j j j j j j j
+key O
+wait /no pane/
+sleep 0.4
+capture p1-3-open-cloud-running
+key O
+key w w s E
+key k k k k k k k k k k k k k k k k k k k k k k k k k k k k k k
+sleep 0.4
+capture p1-4-all-sorted-by-cost
+key ?
+wait /Data sources/
+sleep 0.4
+capture p1-5-data-sources

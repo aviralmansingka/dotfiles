@@ -1,0 +1,17 @@
+size 160x45
+start -p 2
+wait /RUNNING NOW/
+sleep 0.4
+capture p2-1-roster-today
+key w s j j j j
+sleep 0.4
+capture p2-2-history-7d-by-cost
+key O
+wait /Open in Rex/
+sleep 0.4
+capture p2-3-open-ended-cloud
+key O
+key k k k k k k k k Enter
+wait /Rolls up to/
+sleep 0.4
+capture p2-4-drill-trooper
