@@ -19,11 +19,20 @@ const frameRate = 60
 // second, with no overshoot past the drawn edge.
 var springy = harmonica.NewSpring(harmonica.FPS(frameRate), 30, 1)
 
+var snappy = harmonica.NewSpring(harmonica.FPS(frameRate), 45, 1)
+
 // spring eases pos toward to, 0 closed to 1 open.
-type spring struct{ pos, vel, to float64 }
+type spring struct {
+	pos, vel, to float64
+	k            *harmonica.Spring
+}
 
 func (s *spring) step() {
-	s.pos, s.vel = springy.Update(s.pos, s.vel, s.to)
+	k := &springy
+	if s.k != nil {
+		k = s.k
+	}
+	s.pos, s.vel = k.Update(s.pos, s.vel, s.to)
 	if math.Abs(s.pos-s.to) < 1e-3 && math.Abs(s.vel) < 1e-2 {
 		s.pos, s.vel = s.to, 0
 	}
@@ -54,6 +63,7 @@ type foldKey struct {
 type motion struct {
 	off            bool
 	drawer, thread spring
+	max            spring
 	folds          map[foldKey]*spring
 	fling          fling
 	ticking        bool
@@ -62,7 +72,7 @@ type motion struct {
 type frameMsg struct{}
 
 func newMotion() motion {
-	return motion{off: os.Getenv(MotionEnv) == "off", folds: map[foldKey]*spring{}}
+	return motion{off: os.Getenv(MotionEnv) == "off", folds: map[foldKey]*spring{}, max: spring{k: &snappy}}
 }
 
 // fold is how far k's message is unfolded, aiming it at open. A message
@@ -81,6 +91,7 @@ func (mo *motion) fold(k foldKey, open bool) float64 {
 func (mo *motion) springs(each func(*spring)) {
 	each(&mo.drawer)
 	each(&mo.thread)
+	each(&mo.max)
 	for _, s := range mo.folds {
 		each(s)
 	}
@@ -111,6 +122,7 @@ func (m *Model) aim() {
 	}
 	m.motion.drawer.aim(m.drawer() && m.focus == PaneSidebar, m.motion.off)
 	m.motion.thread.aim(m.threadOpen, m.motion.off)
+	m.motion.max.aim(m.threadMax, m.motion.off)
 }
 
 // frame is the next animation tick, while something moves and none is

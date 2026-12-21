@@ -86,8 +86,7 @@ func (m *Model) mainRows() int {
 		}
 		return max(1, rows)
 	}
-	_, mainW, _ := m.columns()
-	return max(1, m.height-head-len(m.dock(mainW, false)))
+	return max(1, m.height-head-len(m.dock(m.mainLaid(), false)))
 }
 
 // sideRows is the height of the sidebar's list: inside its border, under
@@ -105,7 +104,8 @@ func (m *Model) sync() {
 	mainBottom, threadBottom := m.mainVP.YOffset()+m.mainVP.Height(), m.threadVP.YOffset()+m.threadVP.Height()
 	keep := m.keepBottom
 	m.keepBottom = false
-	sideW, mainW, threadW := m.columns()
+	sideW, _, threadW := m.columns()
+	mainW := m.mainLaid()
 	// The composers first: their rows set the lists' heights.
 	fitComposer(&m.composer, mainW-6-m.sendW(), m.draftRows(), &m.mainFit)
 	fitComposer(&m.reply, threadW-m.threadEdge()-6-m.sendW(), m.draftRows(), &m.replyFit)
@@ -242,7 +242,13 @@ func (m *Model) Render() string {
 	sideW, mainW, threadW := m.columns()
 	side := make([]string, m.height)
 	if sideW > 0 {
-		side = m.sidebarPane(sideW, m.height)
+		full := m.sidePaneW()
+		side = m.sidebarPane(full, m.height)
+		if sideW < full {
+			for i := range side {
+				side[i] = cut(side[i], full-sideW, full)
+			}
+		}
 	}
 	// Like Slack, one header box spans the main pane and the thread pane;
 	// under it the two sit side by side, split by a divider that starts on
@@ -252,7 +258,13 @@ func (m *Model) Render() string {
 	bodyH := max(0, m.height-headH)
 	var main, thread []string
 	if mainW > 0 {
-		main = m.mainPane(mainW, bodyH)
+		laid := m.mainLaid()
+		main = m.mainPane(laid, bodyH)
+		if laid > mainW {
+			for i := range main {
+				main[i] = cut(main[i], 0, mainW)
+			}
+		}
 	}
 	tw := threadW - m.threadEdge()
 	if threadW > 0 && !m.sheet() {

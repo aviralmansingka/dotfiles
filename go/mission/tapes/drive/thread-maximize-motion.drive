@@ -1,0 +1,38 @@
+size 160x45
+
+run mission post general "Welcome to the bridge." --as commander
+run mission post general "Review thread for S01" --as captain-demo
+run mission reply 2 "First reply: looks good, the borders line up and the timeline reflows at every width." --as commander
+run mission reply 2 "Second reply: can you check the narrow layout too?" --as captain-demo
+
+start holotable
+wait /Channels.*Review thread for S01/
+key Enter G Enter
+wait /Thread +m max · q close.*Second reply/
+sleep 0.6
+capture max-0
+key m
+capture max-1
+sleep 0.03
+capture max-2
+sleep 0.03
+capture max-3
+sleep 0.03
+capture max-4
+wait /Thread +m restore · q close/
+sleep 0.5
+expect-not /Channels/
+capture max-5
+key m
+capture restore-1
+sleep 0.03
+capture restore-2
+sleep 0.03
+capture restore-3
+sleep 0.03
+capture restore-4
+wait /Thread +m max · q close/
+sleep 0.5
+expect /Channels/
+expect /Welcome to the bridge/
+capture restore-5
