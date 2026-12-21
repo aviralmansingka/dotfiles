@@ -38,6 +38,11 @@ const dispatchHelp = `Cold wake (the same bus store):
       queued for another dispatcher, and claim: [PATTERN...] limits this one
       to those actors and registers the ones it names without a glob, so
       they can be tagged before they ever post.
+      With MISSION_GITHUB_APP_ID, MISSION_GITHUB_INSTALLATION_ID and
+      MISSION_GITHUB_APP_PRIVATE_KEY set, each turn gets a GitHub App
+      installation token (GH_TOKEN) for the repos the config's github: section
+      gives its channel (repos, channels: {PATTERN: [REPO...]}, permissions);
+      the harness never sees the App's key.
       A crew member (captain-, trooper-, scout- or judge-) is claimed only on
       the machine its latest ledger attempt ran on, and resumes that harness
       session in its worktree with its harness and model; when the worktree
@@ -76,6 +81,9 @@ func cmdDispatch(a Args, parseErr error) int {
 		}
 	}
 	d := dispatchapp.New(store, cfg, dispatchHarnessNamed, osproc.Starter{}, os.Stderr)
+	if d.GitHub, err = githubIssuer(); err != nil {
+		return emit(nil, err)
+	}
 	if s, err := loadApp(vaultPath(a), "mission dispatch"); err == nil {
 		d.Crew = dispatchapp.LedgerCrew{Worktree: s.worktree()}
 	} else {

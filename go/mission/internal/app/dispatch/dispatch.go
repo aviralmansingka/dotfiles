@@ -21,6 +21,7 @@ import (
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/grant"
 	"mission.local/prototype/internal/ports/proc"
 )
 
@@ -42,6 +43,7 @@ type Config struct {
 	Timeout     time.Duration    `yaml:"timeout"`
 	Actors      map[string]Actor `yaml:"actors"`
 	Claim       []string         `yaml:"claim"`
+	GitHub      GitHubPolicy     `yaml:"github"`
 	dir         string
 	personas    map[string]string
 }
@@ -108,6 +110,9 @@ func LoadConfig(flag string, harnesses Harnesses) (Config, error) {
 		if _, err := path.Match(pattern, ""); err != nil || pattern == "" {
 			return c, mission.Problem("usage", "dispatch config %s: claim %q is not a profile, glob or actor id", p, pattern)
 		}
+	}
+	if err := c.GitHub.valid(c.Timeout); err != nil {
+		return c, mission.Problem("usage", "dispatch config %s: github: %v", p, err)
 	}
 	if err := harnesses.valid(c.Harness); err != nil {
 		return c, mission.Problem("usage", "dispatch config %s: %v", p, err)
@@ -229,6 +234,8 @@ type Bus interface {
 type Dispatcher struct {
 	Drain     bool
 	Crew      Crew
+	GitHub    grant.Issuer
+	Linear    grant.Issuer
 	store     Bus
 	cfg       Config
 	harnesses Harnesses
@@ -432,7 +439,7 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		defer beats.Done()
 		d.beat(rctx, j, m.Channel)
 	}()
-	reply, session, state, err := d.exec(rctx, ac, j, sess, prompt(j, thread, *m, sess.LastMessage, d.cfg.personas[ac.PromptFile], sess.Session == "", resumed))
+	reply, session, state, err := d.exec(rctx, ac, j, m.Channel, sess, prompt(j, thread, *m, sess.LastMessage, d.cfg.personas[ac.PromptFile], sess.Session == "", resumed))
 	stop()
 	beats.Wait()
 	if ctx.Err() != nil {
@@ -507,10 +514,14 @@ func (d *Dispatcher) post(ctx context.Context, j bus.DispatchJob, m bus.Message,
 	return p, err
 }
 
-func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, sess bus.DispatchSession, prompt string) (reply, session, state string, err error) {
+func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, channel string, sess bus.DispatchSession, prompt string) (reply, session, state string, err error) {
 	h, err := d.harnesses(ac.Harness)
 	if err != nil {
 		return "", "", "", err
+	}
+	granted, err := d.grants(ctx, j, channel)
+	if err != nil {
+		return "", sess.Session, sess.State, err
 	}
 	cwd := ac.Cwd
 	if strings.HasPrefix(cwd, "~/") {
@@ -541,7 +552,7 @@ func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, sess
 	tctx, cancel := context.WithTimeout(ctx, d.cfg.Timeout)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
-	spec := proc.Spec{Argv: argv, Dir: cwd, Env: env(j), Stdout: &stdout, Stderr: &stderr, WaitDelay: 2 * time.Second}
+	spec := proc.Spec{Argv: argv, Dir: cwd, Env: withGrants(env(j), granted), Stdout: &stdout, Stderr: &stderr, WaitDelay: 2 * time.Second}
 	stateOut := ""
 	if runner := strings.Fields(os.Getenv("MISSION_DISPATCH_RUNNER")); len(runner) > 0 {
 		spec.Argv = append(runner, argv...)
@@ -611,6 +622,9 @@ func env(j bus.DispatchJob) []string {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
 		case "MISSION_ACTOR", "MISSION_HANDLE", "MISSION_RUN", "MISSION_SORTIE", "MISSION_DISPATCH_CONFIG":
+			continue
+		}
+		if Withheld(k) {
 			continue
 		}
 		env = append(env, kv)

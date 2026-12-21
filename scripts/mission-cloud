@@ -5,11 +5,13 @@ self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]
 repo="$(cd "$(dirname "$self")/.." && pwd)"
 cloud_path=shared/mission-cloud
 client_path=shared/mission
+app_path=shared/mission-github-app
 lab_host="${MISSION_LAB_HOST:-homelab}"
 modal_dir="$repo/infra/modal/mission"
 
 required=(MISSION_BUS MISSION_R2_ACCOUNT_ID MISSION_R2_BUCKET MISSION_R2_ACCESS_KEY_ID MISSION_R2_SECRET_ACCESS_KEY MODAL_TOKEN_ID MODAL_TOKEN_SECRET)
 optional=(MISSION_SLACK_SIGNING_SECRET MISSION_SLACK_BOT_TOKEN ANTHROPIC_API_KEY)
+github_app=(MISSION_GITHUB_APP_ID MISSION_GITHUB_INSTALLATION_ID MISSION_GITHUB_APP_PRIVATE_KEY)
 
 die() {
   echo "mission-cloud: $*" >&2
@@ -17,7 +19,7 @@ die() {
 }
 
 usage() {
-  echo "usage: mission-cloud {init [--rotate-tokens]|token|deploy|remote}" >&2
+  echo "usage: mission-cloud {init [--rotate-tokens]|github-app [KEY_FILE]|token|deploy|remote}" >&2
   exit 64
 }
 
@@ -34,7 +36,7 @@ clean_env() {
   local stage="$1" name
   shift
   local unset_args=()
-  for name in "${required[@]}" "${optional[@]}" MISSION_BUS_TOKENS MISSION_BUS_URL MISSION_BUS_TOKEN MISSION_USER OPENGATEWAY_API_KEY; do
+  for name in "${required[@]}" "${optional[@]}" "${github_app[@]}" MISSION_BUS_TOKENS MISSION_BUS_URL MISSION_BUS_TOKEN MISSION_USER OPENGATEWAY_API_KEY MISSION_CLOUD_APP_STAGE; do
     unset_args+=(-u "$name")
   done
   env "${unset_args[@]}" MISSION_CLOUD_STAGE="$stage" "$@"
@@ -136,6 +138,42 @@ cmd_init() {
   echo "next: just mission-cloud-deploy"
 }
 
+cmd_github_app() {
+  [ "$#" -le 1 ] || usage
+  if [ -z "${MISSION_CLOUD_STAGE:-}" ]; then
+    local code=0
+    with_entry "$app_path" github-app "$self" github-app "$@" || code=$?
+    [ "$code" = 73 ] || exit "$code"
+    echo "mission-cloud: no $app_path yet; starting fresh" >&2
+    clean_env github-app "$self" github-app "$@"
+    return
+  fi
+  ask MISSION_GITHUB_APP_ID required
+  ask MISSION_GITHUB_INSTALLATION_ID required
+  [[ "$MISSION_GITHUB_APP_ID" =~ ^[0-9]+$ ]] || die "MISSION_GITHUB_APP_ID is a number; nothing was written"
+  [[ "$MISSION_GITHUB_INSTALLATION_ID" =~ ^[0-9]+$ ]] || die "MISSION_GITHUB_INSTALLATION_ID is a number; nothing was written"
+  local key_file="${1:-}"
+  if [ -z "$key_file" ]; then
+    printf 'path of the downloaded .private-key.pem (Enter keeps the stored key): ' >&2
+    IFS= read -r key_file || true
+  fi
+  key_file="${key_file/#\~/$HOME}"
+  if [ -n "$key_file" ]; then
+    [ -f "$key_file" ] || die "$key_file does not exist; nothing was written"
+    grep -q -- '-----BEGIN .*PRIVATE KEY-----' "$key_file" || die "$key_file is not a PEM private key; nothing was written"
+    MISSION_GITHUB_APP_PRIVATE_KEY="$(base64 <"$key_file" | tr -d '\n')"
+  fi
+  [ -n "${MISSION_GITHUB_APP_PRIVATE_KEY:-}" ] || die "give the path of the App's private key; nothing was written"
+  {
+    printf 'MISSION_GITHUB_APP_ID=%s\n' "$MISSION_GITHUB_APP_ID"
+    printf 'MISSION_GITHUB_INSTALLATION_ID=%s\n' "$MISSION_GITHUB_INSTALLATION_ID"
+    printf 'MISSION_GITHUB_APP_PRIVATE_KEY=%s\n' "$MISSION_GITHUB_APP_PRIVATE_KEY"
+  } | put_env "$app_path"
+  echo "mission-cloud: $app_path holds the App id, installation id and private key (base64)"
+  [ -z "$key_file" ] || echo "delete the downloaded key now: rm $key_file"
+  echo "next: just mission-cloud-deploy"
+}
+
 cmd_token() {
   [ "$#" -eq 0 ] || usage
   if [ -z "${MISSION_CLOUD_STAGE:-}" ]; then
@@ -151,15 +189,25 @@ cmd_deploy() {
     with_entry "$cloud_path" deploy bao-exec shared/opengateway -- "$self" deploy
     return
   fi
-  local user token url
+  if [ -z "${MISSION_CLOUD_APP_STAGE:-}" ]; then
+    local code=0
+    bao-exec "$app_path" -- env MISSION_CLOUD_APP_STAGE=1 "$self" deploy || code=$?
+    [ "$code" = 73 ] || exit "$code"
+    echo "mission-cloud: no $app_path; agent turns get no GitHub token (just mission-cloud-github-app)" >&2
+    MISSION_CLOUD_APP_STAGE=0 "$self" deploy
+    return
+  fi
+  local user token url github=0
+  [ -z "${MISSION_GITHUB_APP_ID:-}" ] || github=1
   user="$(bus_user)"
   token="$(token_for "$user")"
   python3 "$modal_dir/cloud.py" secrets --env
   (cd "$repo" && just modal-build)
-  (cd "$modal_dir" && modal deploy app.py)
+  (cd "$modal_dir" && MISSION_GITHUB="$github" modal deploy app.py)
   url="$(python3 "$modal_dir/cloud.py" api-url)"
   [[ "$url" == https://* ]] || die "the deployed api URL is not https: $url"
-  USER="$user" MISSION_ACTOR="" MISSION_BUS="$url" MISSION_BUS_TOKEN="$token" "${MISSION_BIN:-mission}" doctor
+  USER="$user" MISSION_ACTOR="" MISSION_BUS="$url" MISSION_BUS_TOKEN="$token" MISSION_DISPATCH_CONFIG="$modal_dir/dispatch.yaml" \
+    "${MISSION_BIN:-mission}" doctor
   printf 'MISSION_BUS_URL=%s\nMISSION_BUS_TOKEN=%s\nMISSION_USER=%s\n' "$url" "$token" "$user" | put_env "$client_path"
   echo "mission-cloud: deployed $url"
   echo "next, on each host: just mission-remote"
@@ -190,6 +238,7 @@ command="$1"
 shift
 case "$command" in
   init) cmd_init "$@" ;;
+  github-app) cmd_github_app "$@" ;;
   token) cmd_token "$@" ;;
   deploy) cmd_deploy "$@" ;;
   remote) cmd_remote "$@" ;;

@@ -8,6 +8,7 @@ bus with no value in a file you edit or on a command line. Two KV entries hold e
 | --- | --- | --- |
 | `shared/mission-cloud` | `MISSION_BUS` (Postgres URL), `MISSION_BUS_TOKENS`, the four `MISSION_R2_*`, `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, optionally `MISSION_SLACK_SIGNING_SECRET`, `MISSION_SLACK_BOT_TOKEN`, `ANTHROPIC_API_KEY` | macbook, homelab |
 | `shared/mission` | `MISSION_BUS_URL` (the `api` URL), `MISSION_BUS_TOKEN` (your user token), `MISSION_USER` (your bus user) | macbook, homelab, devbox |
+| `shared/mission-github-app` | `MISSION_GITHUB_APP_ID`, `MISSION_GITHUB_INSTALLATION_ID`, `MISSION_GITHUB_APP_PRIVATE_KEY` (the PEM, base64) | macbook, homelab |
 
 Pi's sandboxed turns use OpenGateway through `shared/opengateway`, which is already there.
 
@@ -116,6 +117,47 @@ The parent session configures the cloud environment, not you:
 If it fails: `FAIL token` means the host's `remote.env` is stale (run `just mission-remote`).
 `bao-exec: … 73` from `mission-remote` means step 3 has not run, and `72` means the host has no
 grant (run `just switch`, then `openbao-hosts converge`, on the lab).
+
+## 7. GitHub App for agent turns
+
+Agents reach GitHub as an App, never as you. Each turn gets an installation token that lasts an
+hour and covers only the repos its channel maps to; the App's private key stays in the dispatch
+container.
+
+1. On the Mac, signed in to GitHub as yourself, open this link. It fills in the registration with
+   the permissions agents need (Contents, Issues and Pull requests read and write, Metadata read)
+   and no webhook. Change the name if GitHub says it is taken, then press **Create GitHub App**.
+
+   ```
+   https://github.com/settings/apps/new?name=mission-agents&description=Mission%20agent%20turns&url=https%3A%2F%2Fgithub.com%2Faviralmansingka%2Fdotfiles&public=false&webhook_active=false&contents=write&issues=write&pull_requests=write&metadata=read
+   ```
+
+2. On the App's **General** page, note the **App ID**. Under **Private keys**, press **Generate a
+   private key**; the browser downloads `<name>.<date>.private-key.pem`.
+3. **Install App**, pick your account, choose **Only select repositories** and select `dotfiles`,
+   the vault notes repo and the missions repo. After **Install**, the page's URL ends in the
+   installation ID: `github.com/settings/installations/<ID>`.
+4. Store the three values (Mac). It prompts silently for the App ID and the installation ID, reads
+   the key from the file, and writes `shared/mission-github-app` through
+   `ssh homelab openbao-hosts put-env`:
+
+   ```sh
+   cd ~/dotfiles && just mission-cloud-github-app ~/Downloads/<name>.<date>.private-key.pem
+   rm ~/Downloads/<name>.<date>.private-key.pem
+   ```
+
+   Expected: one `wrote secret/shared/mission-github-app version N … field(s): …` line.
+5. Grant the entry: `ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch && openbao-hosts converge'`.
+6. `just mission-cloud-deploy`. It creates the `mission-github-app` Modal secret, and its doctor
+   run prints `ok    github      minted a token for <owner>/dotfiles, …`. Without the entry the
+   deploy goes on and says agent turns get no GitHub token.
+
+The repos are config: `github:` in `infra/modal/mission/dispatch.yaml` lists the default repos
+(names the App's installation covers) and maps channels to their own, e.g.
+`channels: {"m/notes-*": [vault]}`. A repo the installation does not cover fails the turn with
+GitHub's 422. On the lab, set `fleet.mission.githubRepos` to wrap its dispatcher in the same
+entry. To rotate the key, generate a new one on the App's page, rerun step 4 (Enter keeps both
+IDs), deploy, then delete the old key on GitHub.
 
 ## Rotate a value
 

@@ -3,7 +3,8 @@
 
 `mission dispatch` calls `python sandbox_run.py ARGV...` with the job in the
 environment (see `mission dispatch --help`). The sandbox gets the model keys
-secret, the public bus URL and this actor's bus token, nothing else. Harness
+secret, the public bus URL, this actor's bus token and the turn's short-lived
+GitHub and Linear tokens, nothing else. Harness
 state (pi, claude and codex session files) goes in as the tarball at
 $MISSION_DISPATCH_STATE_IN and comes back to $MISSION_DISPATCH_STATE_OUT, and
 is unpacked under $HOME here too, so dispatch finds a codex session by its
@@ -11,6 +12,7 @@ file. Both sides run as root, so session paths match.
 """
 
 import base64
+import datetime
 import json
 import os
 import shlex
@@ -20,6 +22,12 @@ import sys
 MARKER = "\x1eMISSION-STATE "
 STATE_DIRS = (".pi/agent/sessions", ".claude/projects", ".codex/sessions")
 APP_NAME = os.environ.get("MISSION_MODAL_APP", "mission")
+GRANTED = (
+    "GH_TOKEN", "GITHUB_TOKEN", "MISSION_GITHUB_REPOS", "MISSION_GITHUB_TOKEN_EXPIRES",
+    "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
+    "LINEAR_API_KEY", "LINEAR_TOKEN_EXPIRES",
+)
+EXPIRIES = ("MISSION_GITHUB_TOKEN_EXPIRES", "LINEAR_TOKEN_EXPIRES")
 
 
 def config(env=os.environ):
@@ -102,7 +110,21 @@ def sandbox_env(env=os.environ):
         "USER": actor.split("/", 1)[0],
         "MISSION_ACTOR": actor.split("/", 1)[1] if "/" in actor else "",
     }
+    out.update({k: env.get(k, "") for k in GRANTED})
     return {k: v for k, v in out.items() if v}
+
+
+def outlives(env, timeout, now=None):
+    """The granted tokens that expire before a sandbox started now could end."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    end = now + datetime.timedelta(seconds=timeout)
+    late = []
+    for key in EXPIRIES:
+        if env.get(key):
+            at = datetime.datetime.fromisoformat(env[key].replace("Z", "+00:00"))
+            if at < end:
+                late.append(f"{key} is {env[key]}, before the {timeout}s sandbox timeout ends; lower MISSION_SANDBOX_TIMEOUT_S")
+    return late
 
 
 def main(argv):
@@ -112,6 +134,10 @@ def main(argv):
 
     env = os.environ
     cfg = config(env)
+    late = outlives(env, cfg["timeout"])
+    if late:
+        print("; ".join(late), file=sys.stderr)
+        return 1
     state_in = env.get("MISSION_DISPATCH_STATE_IN", "")
     app = modal.App.lookup(APP_NAME, create_if_missing=True)
     sb = modal.Sandbox.create(

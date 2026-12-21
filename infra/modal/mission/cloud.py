@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[3]
 DB = ["MISSION_BUS"]
 R2 = ["MISSION_R2_ACCOUNT_ID", "MISSION_R2_BUCKET", "MISSION_R2_ACCESS_KEY_ID", "MISSION_R2_SECRET_ACCESS_KEY"]
 SLACK = ["MISSION_SLACK_SIGNING_SECRET", "MISSION_SLACK_BOT_TOKEN"]
+GITHUB_APP = ["MISSION_GITHUB_APP_ID", "MISSION_GITHUB_APP_PRIVATE_KEY", "MISSION_GITHUB_INSTALLATION_ID"]
 SETTINGS = ["MISSION_BUS_TOKENS", "MISSION_BUS_USER", "MISSION_SLACK_CONFIG", "MISSION_SLACK_CONFIG_YAML"]
 CONTROL_PREFIXES = ("MISSION_", "MODAL_", "BAO_", "VAULT_")
 MODEL_KEY = re.compile(r"^[A-Z][A-Z0-9_]*_(API_KEY|AUTH_TOKEN|OAUTH_TOKEN)$")
@@ -30,6 +31,7 @@ MODEL_KEY = re.compile(r"^[A-Z][A-Z0-9_]*_(API_KEY|AUTH_TOKEN|OAUTH_TOKEN)$")
 HINTS = {
     "mission-r2": "deploy with MISSION_R2=0 to keep attachments in Postgres",
     "mission-slack": "deploy with MISSION_SLACK=0",
+    "mission-github-app": "agent turns get no GitHub token; deploy with MISSION_GITHUB=0",
     "mission-models": "agent turns get no model API keys; deploy with MISSION_SANDBOX_SECRETS= if your harnesses need none",
 }
 
@@ -113,7 +115,7 @@ def write_remote_token(path, token):
 
 
 def plan(values, env):
-    known = set(DB + R2 + SLACK + SETTINGS)
+    known = set(DB + R2 + SLACK + SETTINGS + GITHUB_APP)
     unknown = sorted(k for k in values if k.startswith("MISSION_") and k not in known)
     if unknown:
         raise Refused(f"unknown key {', '.join(unknown)}; the README lists the keys this file takes")
@@ -142,6 +144,10 @@ def plan(values, env):
     r2 = group(values, "mission-r2", R2)
     if r2:
         out["mission-r2"] = r2
+
+    github = group(values, "mission-github-app", GITHUB_APP)
+    if github:
+        out["mission-github-app"] = github
 
     models = {k: v for k, v in values.items() if not k.startswith(CONTROL_PREFIXES) and v}
     if models:
@@ -183,7 +189,7 @@ def create(modal, name, keys, workdir, hidden):
 
 
 def env_values(env):
-    known = set(DB + R2 + SLACK + SETTINGS)
+    known = set(DB + R2 + SLACK + SETTINGS + GITHUB_APP)
     values = {k: v for k, v in env.items() if v and (k in known or (MODEL_KEY.match(k) and not k.startswith(CONTROL_PREFIXES)))}
     if not values.get("MISSION_BUS_TOKENS"):
         raise Refused("--env needs MISSION_BUS_TOKENS; just mission-cloud-init writes it to shared/mission-cloud")
@@ -214,7 +220,7 @@ def cmd_secrets(args, env):
         print(f"wrote the token for {out['user']} to {remote} (MISSION_BUS_TOKEN, mode 600)")
     with tempfile.TemporaryDirectory(prefix="mission-secrets-") as workdir:
         os.chmod(workdir, 0o700)
-        for name in ("mission-db", "mission-bus-tokens", "mission-r2", "mission-models", "mission-slack"):
+        for name in ("mission-db", "mission-bus-tokens", "mission-r2", "mission-models", "mission-slack", "mission-github-app"):
             if name in out:
                 create(modal, name, out[name], workdir, hidden)
             else:

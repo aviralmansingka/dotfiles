@@ -18,24 +18,28 @@ MISSION = "%h/.local/bin/mission"
 CONFIG = "/nix/store/00000000000000000000000000000000-mission-dispatch-commander.yaml"
 PERSONA = ROOT / "pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md"
 
-STUB = """bus:
+STUB = """args:
 let
   lib = {
     assertMsg = pred: msg: pred || builtins.throw msg;
     optional = c: x: if c then [ x ] else [ ];
+    optionalString = c: s: if c then s else "";
+    concatStringsSep = builtins.concatStringsSep;
+    last = l: builtins.elemAt l (builtins.length l - 1);
+    init = l: builtins.genList (builtins.elemAt l) (builtins.length l - 1);
     optionalAttrs = c: s: if c then s else { };
     hasInfix = infix: s:
       let n = builtins.stringLength infix; m = builtins.stringLength s;
           go = i: i + n <= m && (builtins.substring i n s == infix || go (i + 1));
       in go 0;
     mkOption = o: o;
-    types = { enum = values: { inherit values; }; path = "path"; };
+    types = { enum = values: { inherit values; }; path = "path"; str = "str"; listOf = t: { listOf = t; }; };
   };
   pkgs = {
     callPackage = _: _: "/nix/store/00000000000000000000000000000000-bao-exec";
     writeText = name: text: { outPath = "/nix/store/00000000000000000000000000000000-${name}"; inherit text; };
   };
-  m = import @MODULE@ { inherit lib pkgs; config.fleet.mission.bus = bus; };
+  m = import @MODULE@ { inherit lib pkgs; config.fleet.mission = args; };
 in {
   services = m.config.systemd.user.services;
   busOption = m.options.fleet.mission.bus;
@@ -49,8 +53,9 @@ def nix() -> str | None:
     return found or (fallback if os.access(fallback, os.X_OK) else None)
 
 
-def evaluate(bus: str) -> dict:
-    expr = f"({STUB.replace('@MODULE@', str(ROOT / 'nix/services/mission.nix'))}) \"{bus}\""
+def evaluate(bus: str, repos: tuple[str, ...] = ()) -> dict:
+    args = json.dumps({"bus": bus, "githubRepos": list(repos)})
+    expr = f"({STUB.replace('@MODULE@', str(ROOT / 'nix/services/mission.nix'))}) (builtins.fromJSON ''{args}'')"
     got = subprocess.run([NIX, "--extra-experimental-features", "nix-command", "eval", "--impure", "--json", "--expr", expr],
                          capture_output=True, text=True, timeout=60)
     if got.returncode != 0:
@@ -69,6 +74,7 @@ class LabUnits(unittest.TestCase):
                 raise AssertionError("nix is not installed (STRICT=1)")
             raise unittest.SkipTest("nix is not installed")
         cls.local, cls.cloud = evaluate("local"), evaluate("cloud")
+        cls.local_app, cls.cloud_app = evaluate("local", ("dotfiles", "vault")), evaluate("cloud", ("dotfiles",))
 
     def unit_shape(self, unit):
         svc = unit["Service"]
@@ -110,6 +116,16 @@ class LabUnits(unittest.TestCase):
         unit = self.cloud["services"]["mission-dispatch-commander"]
         self.unit_shape(unit)
         self.assertEqual(unit["Service"]["ExecStart"], f"{BAO} shared/mission-cloud -- {MISSION} dispatch --config {CONFIG}")
+
+    def test_github_repos_wrap_the_dispatcher_in_the_app_entry_and_scope_its_turns(self):
+        local = self.local_app["services"]["mission-dispatch-commander"]
+        self.unit_shape(local)
+        self.assertEqual(local["Service"]["ExecStart"], f"{BAO} shared/mission-github-app -- {MISSION} dispatch --config {CONFIG}")
+        cloud = self.cloud_app["services"]["mission-dispatch-commander"]
+        self.assertEqual(cloud["Service"]["ExecStart"],
+                         f"{BAO} shared/mission-cloud -- {BAO} shared/mission-github-app -- {MISSION} dispatch --config {CONFIG}")
+        self.assertTrue(self.local_app["dispatchText"].endswith("github:\n  repos: [dotfiles, vault]\n"))
+        self.assertNotIn("github", self.local["dispatchText"])
 
     def test_the_local_bus_is_the_default(self):
         self.assertEqual(self.local["busOption"]["default"], "local")

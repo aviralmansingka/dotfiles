@@ -14,6 +14,7 @@ import (
 	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/adapters/httpbus"
 	"mission.local/prototype/internal/adapters/pgbus"
+	dispatchapp "mission.local/prototype/internal/app/dispatch"
 	"mission.local/prototype/internal/app/doctor"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
@@ -26,7 +27,9 @@ const doctorHelp = `Check a bus end to end:
       long-poll woken by a post, and an attachment round trip with its hash
       checked. --agent posts an @mention of NAME and waits for its reply in
       the thread, which proves dispatch and an agent turn. Probes go to the
-      private channel mission-doctor and are deleted afterwards. Prints one
+      private channel mission-doctor and are deleted afterwards. With the
+      GitHub App in the environment it mints a token for the dispatch
+      config's default repos and lists them, never the token. Prints one
       line per check and exits 1 on any failure.
 `
 
@@ -68,6 +71,8 @@ func cmdDoctor(a Args, parseErr error) int {
 		w = io.Discard
 	}
 	checks := doctor.Run(ctx, w, locateDoctorBus, actor, a.Get("agent"), wait)
+	cfg, cfgErr := dispatchapp.LoadConfig("", dispatchHarnessNamed)
+	checks = append(checks, doctor.Grants(ctx, w, grantChecks(cfg, cfgErr))...)
 	failed := 0
 	for _, c := range checks {
 		if !c.OK {

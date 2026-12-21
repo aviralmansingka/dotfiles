@@ -78,6 +78,9 @@ modal-test:
 mission-cloud-init *args:
     scripts/mission-cloud init {{args}}
 
+mission-cloud-github-app *args:
+    scripts/mission-cloud github-app {{args}}
+
 mission-cloud-token:
     scripts/mission-cloud token
 

@@ -9,26 +9,36 @@ let
   cfg = config.fleet.mission;
   baoExec = import ../lib/bao-exec.nix { inherit lib pkgs; };
   cloud = cfg.bus == "cloud";
+  githubRepos = cfg.githubRepos or [ ];
+  github = githubRepos != [ ];
+  dispatchEntries = lib.optional cloud "shared/mission-cloud" ++ lib.optional github "shared/mission-github-app";
   mission = "%h/.local/bin/mission";
   unitPath = "%h/.nix-profile/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin";
   serveListen = "127.0.0.1:7298";
   servePort = 7443;
 
-  dispatchConfig = pkgs.writeText "mission-dispatch-commander.yaml" ''
-    claim: [commander, "captain-*", "trooper-*", "scout-*", "judge-*"]
-    concurrency: 2
-    actors:
-      commander:
-        harness: pi
-        cwd: ~/dotfiles
-        prompt_file: ${../../pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md}
-  '';
+  dispatchConfig = pkgs.writeText "mission-dispatch-commander.yaml" (
+    ''
+      claim: [commander, "captain-*", "trooper-*", "scout-*", "judge-*"]
+      concurrency: 2
+      actors:
+        commander:
+          harness: pi
+          cwd: ~/dotfiles
+          prompt_file: ${../../pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md}
+    ''
+    + lib.optionalString github ''
+      github:
+        repos: [${lib.concatStringsSep ", " githubRepos}]
+    ''
+  );
 
   daemon =
     {
       description,
       command,
       path ? null,
+      outerPaths ? [ ],
       conditions ? [ ],
     }:
     let
@@ -44,7 +54,7 @@ let
             };
           }
         else
-          baoExec.service { inherit path command; };
+          baoExec.service { inherit path command outerPaths; };
     in
     {
       Unit = shape.Unit // {
@@ -79,6 +89,19 @@ in
       '';
     };
 
+    githubRepos = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [
+        "dotfiles"
+        "vault"
+      ];
+      description = ''
+        Repos the lab dispatcher's turns get a GitHub App installation token for. Non-empty
+        wraps the dispatcher in bao-exec shared/mission-github-app (docs/mission-deploy.md).
+      '';
+    };
+
     dispatchConfig = lib.mkOption {
       type = lib.types.path;
       internal = true;
@@ -91,7 +114,8 @@ in
   config.systemd.user.services = {
     mission-dispatch-commander = daemon {
       description = "Mission cold wake for Cody and the lab's mission crew";
-      path = if cloud then "shared/mission-cloud" else null;
+      path = if dispatchEntries == [ ] then null else lib.last dispatchEntries;
+      outerPaths = lib.init dispatchEntries;
       command = "${mission} dispatch --config ${dispatchConfig}";
     };
   }

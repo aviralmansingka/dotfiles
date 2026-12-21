@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Paths: scripts/mission-cloud scripts/mission-lab scripts/test-mission-cloud.py infra/cloud-session/setup.sh agents/.agents/skills/missions/** infra/modal/mission/cloud.py justfile nix/services/openbao-host-shared.json
+import base64
 import json
 import os
 import re
@@ -55,7 +56,7 @@ print(f"wrote secret/{argv[1]} version 1 from stdin, field(s): {','.join(sorted(
 FAKE_MODAL = r'''#!/usr/bin/env python3
 import json, os, sys
 argv = sys.argv[1:]
-record = {"bin": "modal", "argv": argv, "cwd": os.getcwd(),
+record = {"bin": "modal", "argv": argv, "cwd": os.getcwd(), "github": os.environ.get("MISSION_GITHUB"),
           "has_modal_token": bool(os.environ.get("MODAL_TOKEN_ID") and os.environ.get("MODAL_TOKEN_SECRET"))}
 if "--from-json" in argv:
     record["keys"] = json.load(open(argv[argv.index("--from-json") + 1]))
@@ -74,7 +75,8 @@ import json, os, sys
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps({"bin": "mission", "argv": sys.argv[1:], "user": os.environ.get("USER"),
                         "bus": os.environ.get("MISSION_BUS"), "token": os.environ.get("MISSION_BUS_TOKEN"),
-                        "actor": os.environ.get("MISSION_ACTOR")}) + "\n")
+                        "actor": os.environ.get("MISSION_ACTOR"), "dispatch_config": os.environ.get("MISSION_DISPATCH_CONFIG"),
+                        "app": os.environ.get("MISSION_GITHUB_APP_ID")}) + "\n")
 sys.exit(int(os.environ.get("FAKE_DOCTOR_EXIT", "0")))
 '''
 
@@ -91,6 +93,8 @@ ANSWERS = {
     "ANTHROPIC_API_KEY": "sk-ant-api-key-88",
 }
 ORDER = list(ANSWERS)
+APP_KEY = "-----BEGIN RSA PRIVATE KEY-----\nMIIEapp-private-key-body-1234\n-----END RSA PRIVATE KEY-----\n"
+APP_KEY_B64 = base64.b64encode(APP_KEY.encode()).decode()
 OPENGATEWAY = "ogw-key-value-99"
 URL = "https://ws--mission-api.modal.run"
 
@@ -242,6 +246,7 @@ class MissionCloud(unittest.TestCase):
         self.assertEqual(steps, [
             "bao-exec shared/mission-cloud -- bao-exec shared/opengateway -- " + str(SCRIPT) + " deploy",
             "bao-exec shared/opengateway -- " + str(SCRIPT) + " deploy",
+            "bao-exec shared/mission-github-app -- env MISSION_CLOUD_APP_STAGE=1 " + str(SCRIPT) + " deploy",
             "secret mission-db", "secret mission-bus-tokens", "secret mission-r2", "secret mission-models", "secret mission-slack",
             "just modal-build", "modal deploy app.py", "mission doctor",
             "ssh homelab openbao-hosts put-env shared/mission",
@@ -252,10 +257,79 @@ class MissionCloud(unittest.TestCase):
         self.assertTrue(all(c["has_modal_token"] for c in self.calls("modal")))
         deploy = next(c for c in self.calls("modal") if c["argv"][0] == "deploy")
         self.assertEqual(deploy["cwd"], str(ROOT / "infra" / "modal" / "mission"))
+        self.assertEqual(deploy["github"], "0")
+        self.assertIn("agent turns get no GitHub token", err)
         doctor = self.calls("mission")[0]
         self.assertEqual((doctor["user"], doctor["bus"], doctor["token"], doctor["actor"]), ("ana", URL, tokens["ana"], ""))
+        self.assertEqual(doctor["dispatch_config"], str(ROOT / "infra" / "modal" / "mission" / "dispatch.yaml"))
         self.assertEqual(self.store()["shared/mission"], {"MISSION_BUS_URL": URL, "MISSION_BUS_TOKEN": tokens["ana"], "MISSION_USER": "ana"})
         self.assertIn(URL, out)
+        self.assert_no_leak(out, err)
+
+    def github_app(self, *args, answers="4242\n77\n", **env):
+        return self.run_script("github-app", *args, stdin=answers, **env)
+
+    def key_file(self):
+        path = self.tmp / "ana-missions.2026-12-21.private-key.pem"
+        path.write_text(APP_KEY)
+        return path
+
+    def assert_no_app_leak(self, *texts):
+        argv = json.dumps([c["argv"] for c in self.calls()])
+        for value in (APP_KEY_B64, "app-private-key-body"):
+            for text in (argv, *texts):
+                self.assertNotIn(value, text)
+
+    def test_github_app_stores_the_ids_and_the_key_from_its_file(self):
+        key = self.key_file()
+        code, out, err = self.github_app(str(key))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.store()["shared/mission-github-app"], {
+            "MISSION_GITHUB_APP_ID": "4242", "MISSION_GITHUB_INSTALLATION_ID": "77", "MISSION_GITHUB_APP_PRIVATE_KEY": APP_KEY_B64})
+        self.assertEqual([c["argv"] for c in self.calls("ssh")], [["homelab", "openbao-hosts", "put-env", "shared/mission-github-app"]])
+        self.assertIn(f"rm {key}", out)
+        self.assert_no_app_leak(out, err)
+
+    def test_github_app_asks_for_the_key_path_and_keeps_the_stored_key_on_enter(self):
+        code, _, err = self.github_app(answers=f"4242\n77\n{self.key_file()}\n")
+        self.assertEqual(code, 0, err)
+        code, out, err = self.github_app(answers="\n78\n\n")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.store()["shared/mission-github-app"], {
+            "MISSION_GITHUB_APP_ID": "4242", "MISSION_GITHUB_INSTALLATION_ID": "78", "MISSION_GITHUB_APP_PRIVATE_KEY": APP_KEY_B64})
+        self.assert_no_app_leak(out, err)
+
+    def test_github_app_refusals_write_nothing(self):
+        not_pem = self.tmp / "notes.txt"
+        not_pem.write_text("hello")
+        for want, args, answers in (
+            ("is a number", (str(self.key_file()),), "app\n77\n"),
+            ("does not exist", (str(self.tmp / "missing.pem"),), "4242\n77\n"),
+            ("is not a PEM private key", (str(not_pem),), "4242\n77\n"),
+            ("give the path", (), "4242\n77\n\n"),
+        ):
+            with self.subTest(want):
+                code, out, err = self.github_app(*args, answers=answers)
+                self.assertEqual(code, 1, err)
+                self.assertIn(want, err)
+                self.assertEqual(self.store(), {})
+
+    def test_deploy_with_the_app_entry_creates_its_secret_and_checks_a_token(self):
+        self.seed_for_deploy()
+        store = self.store()
+        store["shared/mission-github-app"] = {"MISSION_GITHUB_APP_ID": "4242", "MISSION_GITHUB_INSTALLATION_ID": "77",
+                                               "MISSION_GITHUB_APP_PRIVATE_KEY": APP_KEY_B64}
+        self.kv.write_text(json.dumps(store))
+        code, out, err = self.run_script("deploy")
+        self.assertEqual(code, 0, err)
+        modal = {c["argv"][3]: c["keys"] for c in self.calls("modal") if "keys" in c}
+        self.assertEqual(modal["mission-github-app"], store["shared/mission-github-app"])
+        self.assertNotIn("MISSION_GITHUB_APP_PRIVATE_KEY", modal["mission-models"])
+        deploy = next(c for c in self.calls("modal") if c["argv"][0] == "deploy")
+        self.assertEqual(deploy["github"], "1")
+        self.assertEqual(self.calls("mission")[0]["app"], "4242")
+        self.assertNotIn("agent turns get no GitHub token", err)
+        self.assert_no_app_leak(out, err)
         self.assert_no_leak(out, err)
 
     def test_a_failed_smoke_publishes_nothing(self):
@@ -301,6 +375,8 @@ class MissionCloud(unittest.TestCase):
         grants = json.loads((ROOT / "nix" / "services" / "openbao-host-shared.json").read_text())
         self.assertEqual(sorted(h for h, paths in grants.items() if "shared/mission-cloud" in paths), ["homelab", "macbook"])
         self.assertEqual(sorted(h for h, paths in grants.items() if "shared/mission" in paths), ["devbox", "homelab", "macbook"])
+        self.assertEqual(sorted(h for h, paths in grants.items() if "shared/mission-github-app" in paths), ["homelab", "macbook"])
+        self.assertRegex(justfile, r"(?m)^mission-cloud-github-app\b.*:.*\n    scripts/mission-cloud github-app")
 
 
 LAB = ROOT / "scripts" / "mission-lab"

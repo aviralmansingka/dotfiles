@@ -20,3 +20,5 @@ actors:
     harness: elsewhere
   judge-*:
     harness: elsewhere
+github:
+  repos: [dotfiles, vault, missions]
