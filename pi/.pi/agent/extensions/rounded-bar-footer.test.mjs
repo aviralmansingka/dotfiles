@@ -208,13 +208,22 @@ module.exports = { CustomEditor };
 	const update = (ms, type, fields = {}, message = assistant) =>
 		emit(ms, "message_update", { message, assistantMessageEvent: { type, ...fields } });
 	const end = (ms, fields = {}) => emit(ms, "message_end", { message: { ...assistant, ...fields } });
-	const label = () => stripAnsi(renderEditor(64)[0]).match(/⚡ .*?(?= ╮)/)?.[0];
+	const label = (width = 64) => stripAnsi(renderEditor(width)[0]).match(/⚡ .*?(?=╮)/)?.[0].trimEnd();
+	const frame = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/u;
+	const assertLive = (held) => {
+		const live = label();
+		assert.match(live, frame);
+		assert.equal(live.replace(frame, "·"), held, "only the separator changes when the gauge goes live");
+		return live;
+	};
 	try {
 		for (const visible of [true, false]) {
 			const base = visible ? 0 : 20000;
+			const held = visible ? "⚡ -- tok/s" : "⚡ ~200 tok/s";
 			emit(base, "turn_start");
-			assert.equal(label(), "⚡ -- tok/s", "a new turn clears both measurements");
+			assert.equal(label(), held, "a new turn holds only the previous rate");
 			assert.equal(emit(base + 1000, "before_provider_request", { payload: {} }), undefined);
+			assert.equal(label(), held);
 			start(base + (visible ? 1200 : 8500));
 			if (visible) {
 				const thinking = { type: "thinking", thinking: "summary".repeat(1000) };
@@ -226,13 +235,21 @@ module.exports = { CustomEditor };
 			}
 			update(base + 8600, "text_start");
 			update(base + 8700, "text_delta", { delta: "" });
-			assert.equal(label(), "⚡ -- tok/s", "thinking, usage, and empty deltas never start output");
+			assert.equal(label(), held, "thinking, usage, and empty deltas never start output");
 			const burst = "abcd".repeat(2000);
 			update(base + 9000, "text_delta", { delta: burst });
-			assert.equal(label(), "⚡ -- tok/s · 8.0s TTFT", "TTFT starts at submission, not message_start");
+			assert.equal(label(), `${held} · 8.0s TTFT`, "TTFT starts at submission, not message_start");
+			const measured = "⚡ ~200 tok/s · 8.0s TTFT";
 			update(base + 9500, "text_delta", { delta: "abcd".repeat(100) });
+			const first = assertLive(measured);
+			now += 80;
+			assert.notEqual(assertLive(measured), first, "native repaints animate the gauge between deltas");
 			update(base + 10000, "text_delta", { delta: "abcd".repeat(100) });
-			assert.equal(label(), "⚡ ~200 tok/s · 8.0s TTFT", "the first burst sets the baseline only");
+			now = base + 10600;
+			assertLive(measured);
+			update(base + 10900, "text_delta", { delta: "" });
+			now = base + 11000;
+			assert.equal(label(), measured, "one second without measured output stops the spinner without a new event");
 			const text = burst + "abcd".repeat(200);
 			update(base + 11000, "text_end", { content: text });
 			end(base + 18000, { content: [{ type: "text", text }], usage: { output: 52200, reasoning: 50000 } });
@@ -244,13 +261,18 @@ module.exports = { CustomEditor };
 		const toolCall = { type: "toolCall", id: "call_1", name: "read", arguments: {} };
 		update(41500, "toolcall_start", {}, { ...assistant, content: [toolCall] });
 		update(42000, "toolcall_delta", { delta: "" });
-		assert.equal(label(), "⚡ -- tok/s", "a tool ID and name do not count as arguments");
+		assert.equal(label(), "⚡ ~200 tok/s", "a tool ID and name do not count as arguments");
 		update(43000, "toolcall_delta", { delta: '{"path":"' });
 		update(43500, "toolcall_delta", { delta: "abcd".repeat(10) });
+		const toolRate = "⚡ ~20 tok/s · 3.0s TTFT";
+		assertLive(toolRate);
 		update(43500, "thinking_start");
+		assert.equal(label(), toolRate, "reasoning immediately freezes the gauge");
 		update(44500, "thinking_delta", { delta: "summary" });
 		update(46500, "thinking_end");
+		assert.equal(label(), toolRate, "ending reasoning does not revive the previous sample");
 		update(47000, "toolcall_delta", { delta: 'xy"}' });
+		assertLive("⚡ ~11 tok/s · 3.0s TTFT");
 		toolCall.arguments = { path: "abcd".repeat(10) + "xy" };
 		update(48000, "toolcall_end", { toolCall });
 		end(49000, { content: [toolCall], usage: { output: 9000 } });
@@ -258,36 +280,87 @@ module.exports = { CustomEditor };
 		assert.equal(label(), "⚡ ~11 tok/s · 3.0s TTFT", "use turn_start without a provider hook and skip thinking time");
 
 		emit(51000, "before_provider_request");
-		assert.equal(label(), "⚡ -- tok/s", "each provider submission resets the display");
+		assert.equal(label(), "⚡ ~11 tok/s", "each provider submission resets TTFT but holds the rate");
 		start(51100);
 		update(51500, "text_delta", { delta: "abcd".repeat(5000) });
 		end(54000);
-		assert.equal(label(), "⚡ -- tok/s · 0.5s TTFT", "a single chunk has no measurable rate");
+		assert.equal(label(), "⚡ ~11 tok/s · 0.5s TTFT", "a single chunk has no measurable rate");
 		emit(55000, "before_provider_request");
 		start(55000);
 		update(55000, "text_delta", { delta: "one" });
 		update(55001, "text_delta", { delta: "two".repeat(1000) });
 		end(56000);
-		assert.equal(label(), "⚡ -- tok/s · 0.0s TTFT", "a buffered burst cannot produce a rate");
+		assert.equal(label(), "⚡ ~11 tok/s · 0.0s TTFT", "a buffered burst cannot produce a rate");
 		emit(57000, "before_provider_request");
 		start(57000);
 		end(59000, { content: [{ type: "thinking", thinking: "summary" }], usage: { output: 500 } });
-		assert.equal(label(), "⚡ -- tok/s", "reasoning alone produces neither measurement");
+		assert.equal(label(), "⚡ ~11 tok/s", "reasoning alone produces neither measurement");
 		emit(60000, "before_provider_request");
 		start(61000);
 		update(62000, "toolcall_end", { toolCall });
 		end(64000, { content: [toolCall] });
-		assert.equal(label(), "⚡ -- tok/s · 2.0s TTFT", "buffered arguments set TTFT only once");
+		assert.equal(label(), "⚡ ~11 tok/s · 2.0s TTFT", "buffered arguments set TTFT only once");
 		emit(65000, "before_provider_request");
 		start(66000);
 		end(66000, { content: [{ type: "text", text: "buffered" }] });
-		assert.equal(label(), "⚡ -- tok/s · 1.0s TTFT", "a final-only answer has TTFT but no rate");
+		assert.equal(label(), "⚡ ~11 tok/s · 1.0s TTFT", "a final-only answer has TTFT but no rate");
+		emit(66100, "before_provider_request");
+		start(66200);
+		end(66300, { stopReason: "error" });
+		assert.equal(label(), "⚡ ~11 tok/s", "a failed request leaves the gauge alone");
 		emit(67000, "session_start");
 		assert.equal(label(), "⚡ -- tok/s", "session changes clear the measurements");
 		emit(68000, "before_provider_request");
 		start(68000);
 		update(69000, "text_delta", { delta: "abcd" });
 		update(70000, "text_delta", { delta: "abcd".repeat(42) });
+		const measured = "⚡ ~42 tok/s · 1.0s TTFT";
+		assertLive(measured);
+		assert.ok(renderEditor(64)[0].includes(indicator.label), "the native status stays intact beside a live gauge");
+		assert.equal(label(28), undefined);
+		for (const width of [29, 30, 31, 40]) {
+			assert.match(label(width), frame);
+			assert.equal(label(width).replace(frame, "").trimEnd(), "⚡ ~42 tok/s");
+			assert.ok(renderEditor(width)[0].includes(indicator.label));
+		}
+		const narrow = stripAnsi(renderEditor(31)[0]);
+		end(70001);
+		assert.equal(label(), measured, "completion freezes a fresh sample immediately");
+		assert.equal(stripAnsi(renderEditor(31)[0]), narrow.replace(/(tok\/s )\S/, "$1 "), "the narrow reading stays in place");
+
+		start(71000);
+		update(71100, "text_delta", { delta: "first" });
+		assert.equal(label(), "⚡ ~42 tok/s · 0.1s TTFT", "message_start alone opens a clean request");
+		update(71349, "text_delta", { delta: "abcd".repeat(4) });
+		assert.equal(label(), "⚡ ~42 tok/s · 0.1s TTFT", "249 ms is too short to replace the held rate");
+		update(71350, "text_delta", { delta: "abcd" });
+		assertLive("⚡ ~20 tok/s · 0.1s TTFT");
+		emit(71400, "before_provider_request");
+		assert.equal(label(), "⚡ ~20 tok/s", "a restart interrupts the live stream");
+		const controller = new AbortController();
+		sessionCtx.signal = controller.signal;
+		start(71500);
+		update(71600, "text_delta", { delta: "abcd".repeat(100) });
+		assert.equal(label(), "⚡ ~20 tok/s · 0.2s TTFT");
+		update(72100, "text_delta", { delta: "abcd".repeat(5) });
+		const cancelled = "⚡ ~10 tok/s · 0.2s TTFT";
+		assertLive(cancelled);
+		controller.abort();
+		assert.equal(label(), cancelled, "Escape hides the spinner before message_end");
+		update(72200, "text_delta", { delta: "late" });
+		end(72300, { stopReason: "aborted" });
+		assert.equal(label(), cancelled, "late output cannot change a cancelled reading");
+		delete sessionCtx.signal;
+
+		for (const boundary of ["turn_end", "agent_end", "agent_settled", "session_shutdown"]) {
+			start(now + 100);
+			update(now + 1000, "text_delta", { delta: "first" });
+			update(now + 1000, "text_delta", { delta: "abcd".repeat(42) });
+			assertLive(measured);
+			emit(now + 1, boundary, { aborted: true });
+			update(now + 1, "text_delta", { delta: "late" });
+			assert.equal(label(), measured, `${boundary} freezes the gauge even without message_end`);
+		}
 	} finally {
 		globalThis.performance = savedPerformance;
 	}
@@ -302,7 +375,7 @@ module.exports = { CustomEditor };
 	assert.doesNotMatch(rows.join("\n"), /Working/, "the old native message is not synthesized");
 	indicator.label = "";
 	rows = renderEditor(64);
-	assert.doesNotMatch(rows.join("\n"), /Reading files|Working|⠋/, "an idle native indicator disappears while the assistant turn is active");
+	assert.doesNotMatch(rows.join("\n"), /Reading files|Working|⠋/, "an idle native indicator disappears independently of the gauge");
 	indicator.label = statusColor("⠋ Working");
 	editor.setWorkingStatusIndicator(undefined);
 	rows = renderEditor(64);
@@ -385,7 +458,8 @@ module.exports = { CustomEditor };
 
 	footer.dispose();
 	notifyFastModeChange();
-	assert.equal(renders, beforeToggle + 1, "dispose unsubscribes the repaint listener");
+	handlers.get("turn_start")();
+	assert.equal(renders, beforeToggle + 1, "dispose disconnects both fast mode and gauge repaints");
 
 	console.log("rounded-bar-footer.test.mjs: all assertions passed");
 } finally {
