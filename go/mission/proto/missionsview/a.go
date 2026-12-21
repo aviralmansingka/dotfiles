@@ -54,77 +54,87 @@ func listRows(m model, n int, focus bool) []string {
 	return out
 }
 
-func overviewA(m model, n int) []string {
+func editing(m model) bool { return m.mode == thread || m.mode == compose || m.mode == feedback }
+
+func pendingCount(m model) int {
+	return boolInt(m.e7 == 0) + boolInt(m.e8 == 1 || m.e8 == 2)
+}
+
+func paneTabs(m model) string {
+	ov := tText.Render("overview")
+	ed := tText.Render("edits")
+	if editing(m) {
+		ed = tGreen.Bold(true).Underline(true).Render("edits")
+	} else {
+		ov = tGreen.Bold(true).Underline(true).Render("overview")
+	}
+	return ov + tFaint.Render(" │ ") + ed + " " + tYelw.Render("●"+itoa(pendingCount(m)))
+}
+
+func overviewA(m model, n, h int) []string {
 	ms := m.sel()
 	in := n - 2
 	var body []string
 	body = append(body, " "+headerLine(ms, in-2), "")
-	if m.mode == browse || m.mode == modelEdit || m.mode == picker {
-		for _, l := range goalLines(ms, in-2) {
+	if editing(m) {
+		for _, l := range stepsBlock(ms, in-2, 2, false, false, true) {
 			body = append(body, " "+l)
 		}
-		body = append(body, " "+rule(in-2))
+		body = append(body, "")
+		for _, l := range threadPane(m, ms, in-2, h-len(body)-1, true) {
+			body = append(body, " "+l)
+		}
+		return body
 	}
-	switch m.mode {
-	case compose, proposal, accepted:
-		steps := stepsBlock(ms, in-2, 2, false, false, true)
-		for _, l := range steps {
+	for _, l := range goalLines(ms, in-2) {
+		body = append(body, " "+l)
+	}
+	body = append(body, " "+rule(in-2))
+	cur := m.step
+	if m.focus == 0 {
+		cur = stepIndex(ms)
+	}
+	for _, l := range stepsBlock(ms, in-2, cur, m.focus == 1, true, true) {
+		body = append(body, " "+l)
+	}
+	if ms.Handle == "dotfiles/tracker-sync" {
+		body = append(body, "", " "+rule(in-2))
+		for _, l := range activityBlock(in - 2) {
 			body = append(body, " "+l)
-		}
-		body = append(body, " "+rule(in-2))
-		for _, l := range youSaid(m, in-2) {
-			body = append(body, " "+l)
-		}
-		if m.mode == compose {
-			body = append(body, "")
-			for _, l := range composer(m, in-2, ms.Captain) {
-				body = append(body, " "+l)
-			}
-			break
-		}
-		body = append(body, "")
-		for _, l := range captainSaid(ms, in-2) {
-			body = append(body, " "+l)
-		}
-		body = append(body, "")
-		if m.mode == accepted {
-			for _, l := range acceptedNote(ms, in-2, keptCount(m)) {
-				body = append(body, " "+l)
-			}
-			break
-		}
-		for _, l := range diffBlock(m, in-2, true) {
-			body = append(body, " "+l)
-		}
-	default:
-		cur := m.step
-		if m.focus == 0 {
-			cur = stepIndex(ms)
-		}
-		for _, l := range stepsBlock(ms, in-2, cur, m.focus == 1, true, true) {
-			body = append(body, " "+l)
-		}
-		if ms.Handle == "dotfiles/tracker-sync" {
-			body = append(body, "", " "+rule(in-2))
-			for _, l := range activityBlock(in - 2) {
-				body = append(body, " "+l)
-			}
 		}
 	}
 	return body
 }
 
 func footA(m model) string {
-	switch m.mode {
-	case proposal:
-		return keys("A", "accept", "d", "drop hunk", "j/k", "hunk", "x", "discard")
-	case compose:
-		return keys("↵", "send", "esc", "cancel")
+	if editing(m) {
+		return threadKeys(m)
 	}
 	if m.focus == 1 {
-		return keys("j/k", "step", "m", "model", "E", "edit with captain", "O", "open agent", "o", "open issue")
+		return keys("j/k", "step", "m", "models", "E", "edits", "O", "open agent", "o", "open issue")
 	}
-	return keys("j/k", "mission", "tab", "overview", "p", "project", "E", "edit with captain")
+	return keys("j/k", "mission", "tab", "overview", "[ ]", "scope", "E", "edits")
+}
+
+func repoHeader(m model, n int) string {
+	return right(tBold.Render("missions")+"  "+tBright.Render(m.repo())+tFaint.Render("  ⇠ follows tab ")+tBlue.Render(tabs[m.tab].Tab), tGreen.Render("●")+tText.Render(" live")+" ", n)
+}
+
+func scopeTabs(m model) string {
+	var parts []string
+	for i, p := range scopes(m.repo()) {
+		name := "all " + p.Repo
+		if p.Scope != "" {
+			name = p.Scope
+		}
+		c := tFaint.Render(" " + itoa(len(inProject(p.Key))))
+		if i == m.proj {
+			parts = append(parts, tGreen.Bold(true).Underline(true).Render(name)+c)
+		} else {
+			parts = append(parts, tText.Render(name)+c)
+		}
+	}
+	return strings.Join(parts, tFaint.Render(" │ "))
 }
 
 func viewA(m model) []string {
@@ -132,135 +142,81 @@ func viewA(m model) []string {
 		return phoneA(m)
 	}
 	H := m.high
-	side := sidebar(H, "Missions", 9)
+	side := sidebar(H, "Missions", len(inProject(m.repo())))
 	rw := m.width - 30
-	p := projects[m.proj]
-	head := []string{
-		" " + right(tBold.Render("missions")+"  "+projectCrumb(p)+tFaint.Render(" ▾")+"   "+keys("p", "project", "[ ]", "cycle"), tGreen.Render("●")+tText.Render(" live")+" ", rw-3),
-		rule(rw - 2),
-		" " + statusTabs(p.Key),
-	}
+	head := []string{" " + repoHeader(m, rw-3), rule(rw - 2), " " + scopeTabs(m)}
 	header := frame(rw, 5, "", false, head, "")
 	listW := 44
 	ovW := rw - listW
 	rows := listRows(m, listW, m.focus == 0 && m.mode == browse)
 	ms := m.sel()
-	title := tBold.Render(ms.Title) + " " + missionMark(ms.Status)
-	ov := frame(ovW, H-5, title, m.focus == 1 || m.mode != browse, overviewA(m, ovW), footA(m))
+	title := tBold.Render(ms.Title) + " " + missionMark(ms.Status) + tFaint.Render("  ") + paneTabs(m)
+	ov := frame(ovW, H-5, title, m.focus == 1 || m.mode != browse, overviewA(m, ovW, H-7), footA(m))
 	right := append(header, hjoin(pad(rows, H-5, listW), ov)...)
 	out := hjoin(side, right)
-	switch m.mode {
-	case picker:
-		out = overlay(out, pickerPopup(m), 32, 3)
-	case modelEdit:
-		out = overlay(out, modelPopup(m), 30+listW+ovW-50, 14+m.step)
+	if m.mode == modelEdit {
+		pop := modelPopup(m)
+		out = overlay(out, pop, m.width-len([]rune(""))-w(pop[0])-3, 13)
 	}
 	return out
 }
 
-func statusTabs(p string) string {
-	parts := []string{
-		tGreen.Bold(true).Underline(true).Render("all") + tFaint.Render(" "+itoa(len(inProject(p)))),
-		tOrng.Render("◆") + tText.Render(" your call ") + tFaint.Render(itoa(countStatus(p, "checkpoint"))),
-		tYelw.Render("◉") + tText.Render(" running ") + tFaint.Render(itoa(countStatus(p, "running"))),
-		tGreen.Render("○") + tText.Render(" ready ") + tFaint.Render(itoa(countStatus(p, "ready"))),
-		tMuted.Render("✓ done ") + tFaint.Render(itoa(countStatus(p, "done"))),
-	}
-	return strings.Join(parts, tFaint.Render(" │ "))
-}
-
 func phoneA(m model) []string {
 	W, H := m.width, m.high
-	p := projects[m.proj]
-	if m.phonePage == 0 && m.mode != compose && m.mode != proposal && m.mode != accepted {
+	ms := m.sel()
+	if editing(m) {
+		return frame(W, H, threadTitle(ms), true, threadPane(m, ms, W-2, H-2, true), "")
+	}
+	if m.phonePage == 0 {
 		var out []string
 		out = append(out, frame(W, 4, "", false, []string{
 			" " + right(tBold.Render("missions"), tGreen.Render("●")+" ", W-4),
-			" " + projectCrumb(p) + tFaint.Render(" ▾") + "  " + tFaint.Render(itoa(len(inProject(p.Key)))),
+			" " + tBright.Render(m.repo()) + tFaint.Render(" ⇠ tab · ") + scopeName(m),
 		}, "")...)
 		out = append(out, listRows(m, W, true)...)
 		out = pad(out, H-1, W)
-		out[H-2] = " " + keys("↵", "open", "p", "project", "[ ]", "cycle")
-		if m.mode == picker {
-			pop := pickerPopup(m)
-			for i := range pop {
-				pop[i] = fit(pop[i], W)
-			}
-			out = overlay(out, pop, 0, 4)
-		}
+		out[H-2] = " " + keys("↵", "open", "[ ]", "scope", "E", "edits")
 		return out
 	}
-	ms := m.sel()
 	in := W - 2
 	var body []string
-	body = append(body, " "+tMuted.Render(ms.Handle), " "+trackerLink(ms)+tFaint.Render(" · synced "+ms.Synced))
-	if ms.Captain != "" {
-		body = append(body, " "+tYelw.Render("▐CAP▌")+" "+tText.Render(ms.Captain))
-	}
-	body = append(body, "")
+	body = append(body, " "+tMuted.Render(ms.Handle), " "+trackerLink(ms)+tFaint.Render(" · synced "+ms.Synced), " "+tYelw.Render("●"+itoa(pendingCount(m)))+tMuted.Render(" pending edits · E to review"), "")
 	for _, l := range wrap(ms.Goal, in-2) {
 		body = append(body, " "+tText.Render(l))
 	}
 	body = append(body, " "+rule(in-2))
-	if m.mode == compose || m.mode == proposal || m.mode == accepted {
-		for _, l := range youSaid(m, in-2) {
-			body = append(body, " "+l)
-		}
-		if m.mode == compose {
-			body = append(body, "")
-			for _, l := range composer(m, in-2, ms.Captain) {
-				body = append(body, " "+l)
-			}
+	for i, s := range ms.Steps {
+		row := stepMark(s.Status) + " " + tMuted.Render(s.ID) + " " + tBright.Render(s.Title)
+		row2 := "     " + stepWord(s.Status) + "  " + verifierDots(s) + "  " + modelCell(s)
+		if i == m.step {
+			row, row2 = sel(" "+row, in, true), sel(row2, in, true)
 		} else {
-			body = append(body, "")
-			for _, l := range captainSaid(ms, in-2) {
-				body = append(body, " "+l)
-			}
-			body = append(body, "")
-			if m.mode == accepted {
-				for _, l := range acceptedNote(ms, in-2, keptCount(m)) {
-					body = append(body, " "+l)
-				}
-			} else {
-				for _, l := range diffBlock(m, in-2, true) {
-					body = append(body, " "+l)
-				}
+			row = " " + row
+		}
+		body = append(body, row, row2)
+		if i == m.step {
+			for _, l := range stepDetail(s, in) {
+				body = append(body, l)
 			}
 		}
-		body = body[min(len(body), 6):]
-	} else {
-		for i, s := range ms.Steps {
-			row := stepMark(s.Status) + " " + tMuted.Render(s.ID) + " " + tBright.Render(s.Title)
-			row2 := "     " + stepWord(s.Status) + "  " + verifierDots(s) + "  " + modelCell(s)
-			if i == m.step {
-				row, row2 = sel(" "+row, in, true), sel(row2, in, true)
-			} else {
-				row = " " + row
-			}
-			body = append(body, row, row2)
-			if i == m.step {
-				for _, l := range stepDetail(s, in) {
-					body = append(body, l)
-				}
-			}
-			for _, g := range ms.Gates {
-				if g.After == s.ID {
-					body = append(body, "  "+tOrng.Render(g.ID)+" "+gateMark(g.Status))
-				}
+		for _, g := range ms.Gates {
+			if g.After == s.ID {
+				body = append(body, "  "+tOrng.Render(g.ID)+" "+gateMark(g.Status))
 			}
 		}
 	}
-	foot := keys("esc", "back", "m", "model", "E", "edit")
-	if m.mode == proposal {
-		foot = keys("A", "accept", "d", "drop", "x", "discard")
-	}
-	if m.mode == compose {
-		foot = keys("↵", "send", "esc", "cancel")
-	}
-	out := frame(W, H, tBold.Render(ms.Title), true, body, foot)
+	out := frame(W, H, tBold.Render(ms.Title), true, body, keys("esc", "back", "m", "models", "E", "edits"))
 	if m.mode == modelEdit {
 		pop := modelPopup(m)
 		out = overlay(out, pop, 0, H-len(pop))
 	}
 	return out
+}
+
+func scopeName(m model) string {
+	p := m.scope()
+	if p.Scope == "" {
+		return tText.Render("all")
+	}
+	return tText.Render(p.Scope)
 }

@@ -8,7 +8,7 @@ import (
 )
 
 func dump(proto string, width, height int, seq []string) {
-	var mm tea.Model = model{proto: proto, width: width, high: height, proj: 1}
+	var mm tea.Model = model{proto: proto, width: width, high: height, proj: 0, edit: 7}
 	for _, k := range seq {
 		var msg tea.KeyPressMsg
 		switch k {

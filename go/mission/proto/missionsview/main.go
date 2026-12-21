@@ -12,35 +12,39 @@ type mode int
 
 const (
 	browse mode = iota
-	picker
 	modelEdit
+	thread
 	compose
-	proposal
-	accepted
+	feedback
 )
 
 type model struct {
 	proto       string
 	width, high int
+	tab         int
 	proj        int
 	cur         int
 	step        int
 	focus       int
 	mode        mode
-	pickCur     int
+	target      int
 	modelCur    int
 	harnCur     int
-	modelField  int
 	draft       string
 	drill       bool
 	phonePage   int
-	hunk        int
-	rejected    map[int]bool
+	e7, e8      int
+	edit        int
+	feedback    string
 }
 
 func (m model) Init() tea.Cmd { return nil }
 
-func (m model) list() []mission { return inProject(projects[m.proj].Key) }
+func (m model) repo() string { return tabs[m.tab].Repo }
+
+func (m model) scope() project { return scopes(m.repo())[min(m.proj, len(scopes(m.repo()))-1)] }
+
+func (m model) list() []mission { return inProject(m.scope().Key) }
 
 func (m model) sel() mission {
 	l := m.list()
@@ -50,18 +54,45 @@ func (m model) sel() mission {
 	return l[min(m.cur, len(l)-1)]
 }
 
+func (m model) targets() []target {
+	s := m.sel().Steps[m.step]
+	out := []target{{"trooper", s.Harness, s.Model, s.RunWith}}
+	for _, c := range s.Checks {
+		if c.Kind == "judge" {
+			out = append(out, target{"⚖ " + c.Name, c.Harness, c.Model, ""})
+		}
+	}
+	return out
+}
+
+type target struct{ Name, Harness, Model, Running string }
+
+func (m model) pickTarget(t int) model {
+	ts := m.targets()
+	m.target = (t + len(ts)) % len(ts)
+	tg := ts[m.target]
+	m.harnCur = indexHarness(tg.Harness)
+	m.modelCur = indexModel(tg.Harness, tg.Model)
+	return m
+}
+
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.high = msg.Width, msg.Height
 	case tea.KeyPressMsg:
 		k := msg.String()
-		if m.mode == compose {
+		if m.mode == compose || m.mode == feedback {
 			switch k {
 			case "enter":
-				m.mode = proposal
+				if m.mode == feedback {
+					m.feedback, m.e8 = m.draft, 2
+				} else {
+					m.e8 = 1
+				}
+				m.mode, m.edit, m.draft = thread, 8, ""
 			case "esc":
-				m.mode = browse
+				m.mode, m.draft = thread, ""
 			case "backspace":
 				if m.draft != "" {
 					m.draft = m.draft[:len(m.draft)-1]
@@ -80,55 +111,49 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		switch m.mode {
-		case picker:
-			switch k {
-			case "j", "down":
-				m.pickCur = min(m.pickCur+1, len(projects)-1)
-			case "k", "up":
-				m.pickCur = max(m.pickCur-1, 0)
-			case "enter":
-				m.proj, m.cur, m.mode = m.pickCur, 0, browse
-			case "esc":
-				m.mode = browse
-			}
-			return m, nil
 		case modelEdit:
+			opts := harnessModels[harnesses[m.harnCur]]
 			switch k {
 			case "j", "down":
-				m.modelCur = min(m.modelCur+1, len(models)-1)
+				m.modelCur = min(m.modelCur+1, len(opts)-1)
 			case "k", "up":
 				m.modelCur = max(m.modelCur-1, 0)
 			case "h", "left":
-				m.harnCur = max(m.harnCur-1, 0)
+				m.harnCur, m.modelCur = max(m.harnCur-1, 0), 0
 			case "l", "right":
-				m.harnCur = min(m.harnCur+1, len(harnesses)-1)
+				m.harnCur, m.modelCur = min(m.harnCur+1, len(harnesses)-1), 0
+			case "tab":
+				m = m.pickTarget(m.target + 1)
 			case "enter", "esc":
 				m.mode = browse
 			}
 			return m, nil
-		case proposal:
+		case thread:
 			switch k {
 			case "A":
-				m.mode = accepted
-			case "x", "esc":
-				m.mode = browse
-			case "j", "n":
-				m.hunk = min(m.hunk+1, len(hunks)-1)
-			case "k":
-				m.hunk = max(m.hunk-1, 0)
-			case "d":
-				if m.rejected == nil {
-					m.rejected = map[int]bool{}
+				if m.edit == 7 {
+					m.e7 = 1
+					m.edit = 8
+				} else if m.e8 == 1 || m.e8 == 2 {
+					m.e8 = 3
+					m.edit = 7
 				}
-				m.rejected[m.hunk] = !m.rejected[m.hunk]
+			case "R":
+				m.mode, m.draft = feedback, ""
+			case "E", "e":
+				m.mode, m.draft = compose, ""
+			case "j", "k":
+				if m.e8 == 1 || m.e8 == 2 {
+					m.edit = 15 - m.edit
+				}
+			case "esc":
+				m.mode = browse
 			}
 			return m, nil
-		case accepted:
-			m.mode = browse
 		}
 		switch k {
 		case "j", "down":
-			if m.proto == "b" && !m.drill {
+			if m.proto != "a" && !m.drill {
 				m.cur = inColumn(m, 1)
 			} else if m.focus == 0 && !m.drill {
 				m.cur = min(m.cur+1, len(m.list())-1)
@@ -136,7 +161,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.step = min(m.step+1, len(m.sel().Steps)-1)
 			}
 		case "k", "up":
-			if m.proto == "b" && !m.drill {
+			if m.proto != "a" && !m.drill {
 				m.cur = inColumn(m, -1)
 			} else if m.focus == 0 && !m.drill {
 				m.cur = max(m.cur-1, 0)
@@ -144,32 +169,39 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.step = max(m.step-1, 0)
 			}
 		case "l", "right":
-			if m.proto == "b" && !m.drill {
+			if m.proto != "a" && !m.drill {
 				m.cur = nextColumn(m, 1)
 			}
 		case "h", "left":
-			if m.proto == "b" && !m.drill {
+			if m.proto != "a" && !m.drill {
 				m.cur = nextColumn(m, -1)
 			}
 		case "tab":
 			m.focus = 1 - m.focus
 		case "]":
-			m.proj, m.cur = (m.proj+1)%len(projects), 0
+			m.proj, m.cur = (m.proj+1)%len(scopes(m.repo())), 0
 		case "[":
-			m.proj, m.cur = (m.proj+len(projects)-1)%len(projects), 0
-		case "p":
-			m.mode, m.pickCur = picker, m.proj
+			n := len(scopes(m.repo()))
+			m.proj, m.cur = (m.proj+n-1)%n, 0
+		case "T":
+			m.tab, m.proj, m.cur = (m.tab+1)%len(tabs), 0, 0
 		case "enter":
 			m.drill, m.focus, m.step = true, 1, stepIndex(m.sel())
 			m.phonePage = 1
 		case "esc":
 			m.drill, m.focus, m.phonePage = false, 0, 0
 		case "m":
-			s := m.sel().Steps[m.step]
 			m.mode = modelEdit
-			m.modelCur, m.harnCur = indexModel(s.Model), indexHarness(s.Harness)
+			m = m.pickTarget(0)
 		case "E", "e":
-			m.mode, m.draft, m.hunk, m.rejected = compose, "", 0, nil
+			if m.e8 == 0 {
+				m.mode, m.draft = compose, ""
+			} else {
+				m.mode = thread
+			}
+			if m.edit == 0 {
+				m.edit = 8
+			}
 		}
 	}
 	return m, nil
@@ -184,8 +216,8 @@ func stepIndex(ms mission) int {
 	return 0
 }
 
-func indexModel(n string) int {
-	for i, x := range models {
+func indexModel(h, n string) int {
+	for i, x := range harnessModels[h] {
 		if x.Name == n {
 			return i
 		}
@@ -207,10 +239,8 @@ func (m model) View() tea.View {
 	switch m.proto {
 	case "a":
 		lines = viewA(m)
-	case "b":
-		lines = viewB(m)
 	default:
-		lines = viewC(m)
+		lines = viewB(m)
 	}
 	lines = pad(lines, m.high, m.width)
 	v := tea.NewView(strings.Join(lines, "\n"))
@@ -229,7 +259,7 @@ func main() {
 		dump(p, wd, ht, os.Args[4:])
 		return
 	}
-	if _, err := tea.NewProgram(model{proto: p, width: 160, high: 45, proj: 1}).Run(); err != nil {
+	if _, err := tea.NewProgram(model{proto: p, width: 160, high: 45, proj: 0, edit: 7}).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -238,10 +268,19 @@ func main() {
 type hunk struct {
 	Where string
 	Lines []string
-	Why   string
 }
 
-var hunks = []hunk{
+var hunks7 = []hunk{
+	{"S05 · Drive tape: edit an issue, see the bus", []string{
+		"  labels:",
+		"-   harness: codex",
+		"-   model: gpt-5-codex",
+		"+   harness: pi",
+		"+   model: claude-haiku-5-5",
+	}},
+}
+
+var hunks8v1 = []hunk{
 	{"S03 · Apply the edit through Redefine", []string{
 		"  checks:",
 		"    - go test ./internal/app/trackersync/...",
@@ -249,15 +288,32 @@ var hunks = []hunk{
 		"  labels:",
 		"-   attempts: 3",
 		"+   attempts: 4",
-	}, "Both attempts failed the same conflict case; a named check pins it, and one more attempt gives big a fair run."},
+	}},
 	{"S03 · acceptance", []string{
 		"- A step edit lands on the bus; an edit to a running step is refused and reverted.",
 		"+ A step edit lands on the bus within one poll. An edit to a running step is",
 		"+ refused, and the issue body is restored byte for byte.",
-	}, "\"reverted\" was the ambiguity both attempts tripped on."},
-	{"new checkpoint after S03", []string{
+	}},
+	{"new checkpoint", []string{
 		"+ C03 after S03 · \"Does a refused edit restore the issue exactly?\"",
-	}, "You asked to see this before S04 writes comments on real issues."},
+	}},
+}
+
+var hunks8v2 = []hunk{
+	{"S03 · Apply the edit through Redefine", []string{
+		"  checks:",
+		"    - go test ./internal/app/trackersync/...",
+		"+   - go test -run TestRefusedEditReverts ./internal/app/trackersync/...",
+	}},
+	{"S03 · acceptance", []string{
+		"- A step edit lands on the bus; an edit to a running step is refused and reverted.",
+		"+ A step edit lands on the bus within one poll. An edit to a running step is",
+		"+ refused, and the issue body is restored byte for byte.",
+	}},
+	{"new checkpoint", []string{
+		"+ C03 after S04 · \"Does a refused edit restore the issue, and read well?\"",
+	}},
 }
 
 var askText = "S03 keeps failing the conflict case. Pin it with a check, and stop before S04 so I can look."
+var feedbackText = "Don't raise attempts, S03 already moves to opus. Put the checkpoint after S04 so I see the revert comment too."

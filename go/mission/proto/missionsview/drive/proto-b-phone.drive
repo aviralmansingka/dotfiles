@@ -1,4 +1,0 @@
-size 50x30
-start b
-wait /missions/
-capture b6-phone-board

@@ -121,6 +121,9 @@ func frame(width, height int, title string, focus bool, lines []string, foot str
 		out = append(out, bc.Render("│")+fit(l, in)+bc.Render("│"))
 	}
 	bot := strings.Repeat("─", in)
+	if w(foot) > in-4 {
+		foot = ansi.Truncate(foot, in-4, "…")
+	}
 	if foot != "" {
 		bot = strings.Repeat("─", max(0, in-w(foot)-3)) + " " + foot + " ─"
 		out = append(out, bc.Render("╰"+strings.Repeat("─", max(0, in-w(foot)-3))+" ")+tMuted.Render(foot)+bc.Render(" ─╯"))

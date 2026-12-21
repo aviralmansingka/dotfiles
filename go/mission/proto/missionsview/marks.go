@@ -90,14 +90,13 @@ func trackerName(t string) string {
 }
 
 func modelCell(s step) string {
-	h := tMuted.Render(fit(s.Harness, 7))
 	if s.RunWith == "" {
-		return h + tText.Render(s.Model)
+		return tText.Render(s.Model)
 	}
 	if s.RunWith != s.Model {
-		return h + tYelw.Render(s.RunWith) + tFaint.Render(" → ") + tBright.Render(s.Model)
+		return tYelw.Render(s.RunWith) + tOrng.Render(" ↻")
 	}
-	return h + tYelw.Render(s.RunWith)
+	return tYelw.Render(s.RunWith)
 }
 
 func bar(done, total, n int) string {

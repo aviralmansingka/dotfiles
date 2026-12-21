@@ -1,0 +1,34 @@
+size 160x45
+start b2
+wait /follows tab/
+capture b2-1-board
+key T
+sleep 0.3
+capture b2-2-board-mohzi
+key T
+key T
+sleep 0.3
+key Enter
+sleep 0.3
+capture b2-3-mission
+key m
+key Tab
+key j
+sleep 0.3
+capture b2-4-judge-model
+key Escape
+sleep 0.3
+key E
+type S03 keeps failing the conflict case. Pin it with a check, and stop before S04 so I can look.
+key Enter
+wait /edit #8 v1/
+capture b2-5-edit-v1
+key R
+type Don't raise attempts, S03 already moves to opus. Put the checkpoint after S04 so I see the revert comment too.
+capture b2-6-feedback
+key Enter
+wait /edit #8 v2/
+capture b2-7-revised-v2
+key A
+wait /accepted edit #8 v2/
+capture b2-8-accepted

@@ -1,0 +1,12 @@
+size 50x30
+start b2
+wait /missions/
+capture b2-9-phone-board
+key Enter
+sleep 0.3
+capture b2-10-phone-mission
+key E
+type Pin the conflict case with a check.
+key Enter
+wait /edit #8 v1/
+capture b2-11-phone-edit

@@ -2,8 +2,6 @@ package main
 
 import (
 	"strings"
-
-	lg "charm.land/lipgloss/v2"
 )
 
 var boardCols = []string{"checkpoint", "running", "ready", "done"}
@@ -45,26 +43,6 @@ func nextColumn(m model, d int) int {
 	return m.cur
 }
 
-func projectTabs(m model, n int) string {
-	var parts []string
-	for i, p := range projects {
-		name := "all"
-		if p.Key != "all" {
-			name = p.Repo
-			if p.Scope != "" {
-				name += " › " + p.Scope
-			}
-		}
-		count := tFaint.Render(" " + itoa(len(inProject(p.Key))))
-		if i == m.proj {
-			parts = append(parts, tGreen.Bold(true).Underline(true).Render(name)+count)
-		} else {
-			parts = append(parts, tText.Render(name)+count)
-		}
-	}
-	return strings.Join(parts, tFaint.Render(" │ "))
-}
-
 func card(ms mission, cw int, selected, showProject bool) []string {
 	in := cw - 2
 	done, total := progress(ms)
@@ -84,7 +62,7 @@ func card(ms mission, cw int, selected, showProject bool) []string {
 	switch ms.Status {
 	case "running":
 		if c := current(ms); c != nil {
-			l = append(l, " "+stepMark(c.Status)+" "+tMuted.Render(c.ID+" ")+tYelw.Render(c.Harness+"·"+c.RunWith)+tFaint.Render(" "+itoa(c.Attempt)+"/"+itoa(c.Budget)))
+			l = append(l, " "+stepMark(c.Status)+" "+tMuted.Render(c.ID+" ")+tYelw.Render(c.RunWith)+tFaint.Render(" "+itoa(c.Attempt)+"/"+itoa(c.Budget)))
 			l = append(l, " "+verifierDots(*c)+tFaint.Render(" verifiers"))
 		}
 	case "checkpoint":
@@ -97,17 +75,9 @@ func card(ms mission, cw int, selected, showProject bool) []string {
 			}
 		}
 	case "ready":
-		mix := map[string]int{}
-		for _, s := range ms.Steps {
-			mix[s.Harness+"·"+s.Model]++
+		if c := current(ms); c != nil {
+			l = append(l, " "+tGreen.Render("○ ")+tMuted.Render(c.ID+" ")+tText.Render(c.Model))
 		}
-		var keys []string
-		for _, k := range []string{"codex·base", "claude·big", "pi·fast", "pi·base", "codex·fast"} {
-			if mix[k] > 0 {
-				keys = append(keys, itoa(mix[k])+"× "+k)
-			}
-		}
-		l = append(l, " "+tMuted.Render(strings.Join(keys, "  ")))
 		l = append(l, " "+tGreen.Render("○ ")+tMuted.Render("waiting for a sortie"))
 	case "done":
 		l = append(l, " "+tMuted.Render("closed "+ms.Age+" ago"))
@@ -139,7 +109,7 @@ func board(m model, n, h int) []string {
 			if ms.Status != st {
 				continue
 			}
-			col = append(col, card(ms, cw-1, i == m.cur, projects[m.proj].Key == "all")...)
+			col = append(col, card(ms, cw-1, i == m.cur, m.scope().Scope == "")...)
 		}
 		cols = append(cols, pad(col, h, cw))
 	}
@@ -171,7 +141,8 @@ func pipeline(ms mission, cur int) string {
 }
 
 func matrix(m model, ms mission, n int) []string {
-	head := tFaint.Render(fit("  step", 40) + fit("status", 13) + fit("harness", 9) + fit("now", 7) + fit("next", 9) + fit("tries", 7) + "verifiers")
+	vw := n - 34 - 12 - 8 - 19 - 19 - 6
+	head := tFaint.Render(fit("  step", 34) + fit("status", 12) + fit("harness", 8) + fit("now", 19) + fit("next", 19) + fit("tries", 6) + "verifiers")
 	out := []string{head, rule(n)}
 	for i, s := range ms.Steps {
 		now := tFaint.Render("—")
@@ -179,10 +150,13 @@ func matrix(m model, ms mission, n int) []string {
 			now = tYelw.Render(s.RunWith)
 		}
 		next := tBright.Render(s.Model)
+		if s.RunWith != "" && s.RunWith != s.Model {
+			next = tOrng.Render("↻ ") + tBright.Render(s.Model)
+		}
 		harn := tText.Render(s.Harness)
-		if m.mode == modelEdit && i == m.step {
-			harn = lg.NewStyle().Background(lg.Color(cSolid)).Render(tKey.Render("‹") + tBright.Render(harnesses[m.harnCur]) + tKey.Render("›"))
-			next = lg.NewStyle().Background(lg.Color(cSolid)).Render(tKey.Render("‹") + tBright.Bold(true).Render(models[m.modelCur].Name) + tKey.Render("›"))
+		if m.mode == modelEdit && i == m.step && m.target == 0 {
+			harn = paint(tKey.Render("‹")+tBright.Render(harnesses[m.harnCur])+tKey.Render("›"), cSolid)
+			next = paint(tKey.Render("‹")+tBright.Bold(true).Render(harnessModels[harnesses[m.harnCur]][m.modelCur].Name)+tKey.Render("›"), cSolid)
 		}
 		tries := tFaint.Render("—")
 		if s.Attempt > 0 {
@@ -198,7 +172,7 @@ func matrix(m model, ms mission, n int) []string {
 			}
 			ver = append(ver, verdict(c.Verdict)+" "+kindMark(c)+tText.Render(name))
 		}
-		row := fit(stepMark(s.Status)+" "+tMuted.Render(s.ID)+" "+tBright.Render(s.Title), 39) + " " + fit(stepWord(s.Status), 13) + fit(harn, 9) + fit(now, 7) + fit(next, 9) + fit(tries, 7) + strings.Join(ver, "  ")
+		row := fit(stepMark(s.Status)+" "+tMuted.Render(s.ID)+" "+tBright.Render(s.Title), 33) + " " + fit(stepWord(s.Status), 12) + fit(harn, 8) + fit(now, 19) + fit(next, 19) + fit(tries, 6) + fit(strings.Join(ver, " "), vw)
 		if i == m.step && m.mode != modelEdit {
 			row = sel(row, n, true)
 		}
@@ -228,7 +202,7 @@ func shortCheck(s string) string {
 func missionPage(m model, n, h int) []string {
 	ms := m.sel()
 	var out []string
-	out = append(out, " "+tFaint.Render("missions › "+projectOf(ms.Project).Repo+" › ")+tBold.Render(ms.Title)+"  "+missionMark(ms.Status))
+	out = append(out, " "+right(tFaint.Render("missions › "+projectOf(ms.Project).Repo+" › ")+tBold.Render(ms.Title)+"  "+missionMark(ms.Status), tYelw.Render("●"+itoa(pendingCount(m)))+tMuted.Render(" pending edits")+" ", n-2))
 	out = append(out, " "+headerLine(ms, n-2), "")
 	for _, l := range goalLines(ms, n-2) {
 		out = append(out, " "+l)
@@ -240,11 +214,18 @@ func missionPage(m model, n, h int) []string {
 	out = append(out, "")
 	s := ms.Steps[m.step]
 	if m.mode == modelEdit {
-		out = append(out, " "+tKey.Render("✎ ")+tBright.Render(s.ID+" model")+tMuted.Render("  writes ")+tText.Render("harness:"+harnesses[m.harnCur]+" model:"+models[m.modelCur].Name)+tMuted.Render(" to sub-issue ")+tLink.Render(s.Ticket))
-		if s.RunWith != "" {
-			out = append(out, "   "+tYelw.Render("◉ ")+tMuted.Render(s.Agent+" keeps "+s.Harness+"·"+s.RunWith+" for attempt "+itoa(s.Attempt)+"; attempt "+itoa(s.Attempt+1)+" starts on the new model"))
+		out = append(out, " "+tKey.Render("✎ ")+tBright.Render(s.ID+" models")+tFaint.Render("   tab switches between the trooper and each judge"))
+		for _, r := range targetRows(m, 70) {
+			out = append(out, "   "+r)
 		}
-		out = append(out, "   "+tMuted.Render("models  ")+tText.Render("fast")+tFaint.Render(" quick edits, tapes · ")+tText.Render("base")+tFaint.Render(" default trooper · ")+tText.Render("big")+tFaint.Render(" hard steps, judges, retries"))
+		out = append(out, "", "   "+tFaint.Render("harness ")+harnessRow(m.harnCur))
+		for i, o := range harnessModels[harnesses[m.harnCur]] {
+			out = append(out, "   "+optRow(o, m.targets()[m.target].Model, i == m.modelCur, 60))
+		}
+		out = append(out, "", "   "+writeNote(m))
+		if s.RunWith != "" && m.target == 0 {
+			out = append(out, "   "+tYelw.Render("◉ ")+tMuted.Render(s.Agent+" keeps "+s.RunWith+" for attempt "+itoa(s.Attempt)+"; attempt "+itoa(s.Attempt+1)+" starts on the new model"))
+		}
 		return out
 	}
 	left := []string{tFaint.Render("SELECTED ") + tBright.Render(s.ID+" · "+s.Title)}
@@ -259,16 +240,20 @@ func missionPage(m model, n, h int) []string {
 	}
 	right := []string{tFaint.Render("VERIFIERS")}
 	for _, c := range s.Checks {
-		right = append(right, verdict(c.Verdict)+" "+checkLabel(c))
+		r := verdict(c.Verdict) + " " + checkLabel(c)
+		if c.Kind == "judge" {
+			r += tFaint.Render("  " + c.Harness + " · " + c.Model)
+		}
+		right = append(right, r)
 	}
 	if s.Attempt > 0 {
 		left = append(left, "", tFaint.Render("ATTEMPTS"))
 		for a := 1; a <= s.Attempt; a++ {
-			r := tMuted.Render("run-"+itoa(a)+"  ") + tText.Render(s.Harness+"·"+s.RunWith) + "  "
+			r := tMuted.Render("run-"+itoa(a)+"  ") + tText.Render(s.RunWith) + "  "
 			if a < s.Attempt {
 				r += tRed.Render("✗ failed") + tMuted.Render("  TestConflict · 41m")
 			} else if s.Status == "running" {
-				r += tYelw.Render("◉ running") + tMuted.Render("  "+s.Agent+" · 12m · heartbeat 8s")
+				r += tYelw.Render("◉ running") + tMuted.Render("  "+s.Agent+" · 12m")
 			} else {
 				r += tGreen.Render("✓ passed")
 			}
@@ -288,79 +273,82 @@ func missionPage(m model, n, h int) []string {
 	return out
 }
 
+func focusedEdit(m model) (string, []hunk, string) {
+	switch {
+	case m.edit == 8 && m.e8 == 1:
+		return "#8 v1 · S03 conflict case", hunks8v1, "pending"
+	case m.edit == 8 && m.e8 == 2:
+		return "#8 v2 · S03 conflict case", hunks8v2, "pending"
+	case m.edit == 7 && m.e7 == 0:
+		return "#7 · S05 on pi · claude-haiku-5-5", hunks7, "pending"
+	}
+	return "", nil, ""
+}
+
 func reviewPage(m model, n, h int) []string {
 	ms := m.sel()
-	lw := 46
-	var chat []string
-	chat = append(chat, youSaid(m, lw-2)...)
-	chat = append(chat, "")
-	if m.mode == compose {
-		chat = append(chat, composer(m, lw-2, ms.Captain)...)
-	} else {
-		chat = append(chat, captainSaid(ms, lw-2)...)
-		chat = append(chat, "")
-		if m.mode == accepted {
-			chat = append(chat, wrap("", 1)...)
-			for _, l := range acceptedNote(ms, lw-2, keptCount(m)) {
-				chat = append(chat, l)
-			}
-		} else {
-			chat = append(chat, paint(fit(tKey.Render(" › ")+tFaint.Render("reply to "+ms.Captain+"…"), lw-2), cSolid))
-		}
-	}
-	left := frame(lw, h, tBold.Render("m/"+strings.Split(ms.Handle, "/")[1])+tFaint.Render(" · captain"), m.mode == compose, chat, "")
+	lw := 62
+	left := frame(lw, h, threadTitle(ms), m.mode != thread, threadPane(m, ms, lw-2, h-2, false), "")
 	rw := n - lw
 	var d []string
-	if m.mode == compose {
-		d = append(d, "", tFaint.Render("   the proposed spec diff appears here"))
+	name, hs, _ := focusedEdit(m)
+	if hs == nil {
+		d = append(d, "", "  "+tGreen.Render("✓ ")+tMuted.Render("nothing pending · spec rev "+itoa(14+m.e7+boolInt(m.e8 == 3))))
 	} else {
-		d = append(d, tMuted.Render(" spec rev 14 → 15 · ")+trackerLink(ms)+tMuted.Render(" · "+itoa(keptCount(m))+" of 3 hunks kept"), "")
-		d = append(d, diffBlock(m, rw-4, false)...)
+		d = append(d, " "+tBold.Render("edit "+name), " "+tMuted.Render("applies to spec rev "+itoa(14+m.e7)+" · ")+trackerLink(ms)+tMuted.Render(" · all or nothing"), "")
+		for _, l := range diffOf(hs, rw-6) {
+			d = append(d, "  "+l)
+		}
+		d = append(d, "", " "+tMuted.Render("A writes the whole edit to the tracker. R asks for feedback,"), " "+tMuted.Render("and cody answers with a revised version in the thread."))
 	}
-	foot := keys("A", "accept kept", "d", "drop hunk", "j/k", "hunk", "V", "ask again", "x", "discard")
-	if m.mode == accepted {
-		foot = keys("esc", "back to mission")
-	}
-	r := frame(rw, h, tBold.Render("proposed change")+" "+tYelw.Render("◉ "+ms.Captain), m.mode == proposal, d, foot)
+	r := frame(rw, h, tBold.Render("pending edit"), m.mode == thread, d, threadKeys(m))
 	return hjoin(left, r)
 }
 
 func viewB(m model) []string {
+	switch m.proto {
+	case "b2":
+		return viewB2(m)
+	case "b3":
+		return viewB3(m)
+	}
 	H := m.high
 	if m.width < 80 {
 		return phoneB(m)
 	}
-	side := sidebar(H, "Missions", 9)
+	side := sidebar(H, "Missions", len(inProject(m.repo())))
 	rw := m.width - 30
-	if m.mode == compose || m.mode == proposal || m.mode == accepted {
+	if editing(m) {
 		return hjoin(side, reviewPage(m, rw, H))
 	}
 	if m.drill {
 		page := frame(rw, H, "", true, missionPage(m, rw-2, H-2), footB(m))
 		return hjoin(side, page)
 	}
-	head := []string{
-		" " + right(tBold.Render("missions")+"  "+tMuted.Render("board"), tGreen.Render("●")+tText.Render(" live")+" ", rw-3),
-		rule(rw - 2),
-		" " + projectTabs(m, rw-4),
-	}
+	head := []string{" " + repoHeader(m, rw-3), rule(rw - 2), " " + scopeTabs(m)}
 	header := frame(rw, 5, "", false, head, "")
 	b := board(m, rw, H-6)
-	b = append(b, " "+keys("h/j/k/l", "move", "↵", "open", "[ ]", "project", "E", "edit with captain"))
+	b = append(b, " "+keys("h/j/k/l", "move", "↵", "open", "[ ]", "scope", "E", "edits"))
 	return hjoin(side, append(header, b...))
 }
 
 func footB(m model) string {
 	if m.mode == modelEdit {
-		return keys("h/l", "harness", "j/k", "model", "↵", "save", "esc", "cancel")
+		return keys("tab", "trooper/judge", "h/l", "harness", "j/k", "model", "↵", "save", "esc", "cancel")
 	}
-	return keys("j/k", "step", "m", "model", "E", "edit with captain", "A/V", "checkpoint", "o", "open issue", "esc", "board")
+	return keys("j/k", "step", "m", "models", "E", "edits", "A/V", "checkpoint", "o", "open issue", "esc", "board")
 }
 
 func phoneB(m model) []string {
 	W := m.width
+	if editing(m) {
+		return frame(W, m.high, threadTitle(m.sel()), true, threadPane(m, m.sel(), W-2, m.high-2, true), "")
+	}
+	if m.drill {
+		return frame(W, m.high, tBold.Render(m.sel().Title), true, rail(m, m.sel(), W-2), keys("m", "models", "E", "edits"))
+	}
 	var out []string
-	out = append(out, frame(W, 4, "", false, []string{" " + right(tBold.Render("missions"), tGreen.Render("●")+" ", W-4), " " + tText.Render(projectCrumb(projects[m.proj])) + tFaint.Render(" ▾")}, "")...)
+	out = append(out, frame(W, 4, "", false, []string{" " + right(tBold.Render("missions"), tGreen.Render("●")+" ", W-4), " " + tBright.Render(m.repo()) + tFaint.Render(" ⇠ tab · ") + scopeName(m)}, "")...)
 	for _, st := range boardCols {
 		for i, ms := range m.list() {
 			if ms.Status == st {
