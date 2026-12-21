@@ -88,7 +88,7 @@ Nothing ever flows from the tracker back into the ledger. Editing the issue does
 | step: title, instructions, acceptance, checks, labels | person | tracker: step sub-issue title, body and labels | bus cache |
 | step order | person | sub-issue order | bus cache |
 | checkpoint: id, after, question | person | tracker: checkpoint sub-issue | bus cache |
-| `Mission.ID`, `Repo`, `Slug`, `Created`, `Schema`, step IDs | machine, written once | tracker: hidden metadata (GitHub: an HTML comment in the body; Linear: attachment metadata) | bus row key |
+| `Mission.ID`, `Repo`, `Slug`, `Created`, `Schema`, step IDs | machine, written once | tracker: hidden metadata (GitHub: an HTML comment in the body; Linear: deterministic issue ids) | bus row key |
 | mission status, step statuses, checkpoint statuses | **bus** (domain `Transition`) | bus `missions.state` | tracker: labels or workflow state, open/closed, status comment |
 | claims: `Active`, attempt `running`, `HeartbeatAt`, `TakenOverBy` | **bus** | bus, CAS on `revision` | tracker: `state:running` label only |
 | attempts: events, progress, reports, verifications, seat, session, cwd, branch, PID | **bus** | bus `missions.state` | tracker: one comment per attempt, edited in place, throttled by `update_every` |
@@ -240,7 +240,7 @@ regenerates them on read.
 | attempt | one comment per attempt, edited in place (`commentUpdate`), with deterministic ids (`stableID(issue+":attempt:"+run)`) |
 | decision | a comment, plus the state change |
 | live status | one comment on the parent, edited in place |
-| metadata | an **attachment** on each issue, with url `https://<api>/m/<handle>` and `metadata: {id, handle, step}`. Linear updates an attachment with the same url in place, so creating it is idempotent, and no person edits it by accident. |
+| metadata | none on the issue. The ids below identify every issue, and the bus row holds the handle. (The draft proposed an attachment; building it showed the ids make it redundant.) |
 | ids | deterministic, as today: parent `stableID("mission:"+team+":"+handle)`, step `stableID(parent+":step:"+S01)`, checkpoint `stableID(parent+":checkpoint:"+C01)`. Creates are idempotent without a lookup. |
 | cycles, estimates, priority, due dates | never written. They belong to the person. |
 
@@ -261,7 +261,6 @@ Assume the team key is `LAB`.
 
 ```text
 LAB-41  Smoke-test the trooper harnesses              In Progress   mission · kind › research
-        attachment: Mission sandbox/harness-smoke → https://<api>/m/sandbox/harness-smoke
         └─ LAB-42  S01 · Probe each harness binary            Done         harness › codex
            LAB-43  S02 · Claim and heartbeat a step           Done         harness › codex
            LAB-44  C01 · Do the claim and heartbeat look right?  Done      checkpoint   assignee: Aviral
@@ -269,8 +268,7 @@ LAB-41  Smoke-test the trooper harnesses              In Progress   mission · k
            LAB-46  S04 · Report what broke                    Todo         harness › codex
 ```
 
-The descriptions and comments are the same markdown as on GitHub, without the HTML-comment metadata,
-which lives in the attachment instead.
+The descriptions and comments are the same markdown as on GitHub, without the HTML-comment metadata.
 
 ## 5. Routing
 
@@ -300,7 +298,7 @@ internal/ports/bus/bustest         + Runtime fake
 internal/adapters/github           Specs over REST (replaces the Mirror)
   githubfake/                      httptest server: issues, sub_issues, labels, comments, webhooks
 internal/adapters/linear           Specs over GraphQL (replaces the Mirror)
-  linearfake/                      httptest GraphQL fake: issues, comments, attachments, states, labels
+  linearfake/                      httptest GraphQL fake: issues, comments, states, labels
 internal/adapters/blobstore        Artifacts by SHA-256 (already exists for the bus)
 internal/app/missionstore          Runtime + Specs, routed by repo → implements ledger.Records
 internal/app/trackersync           outbound drain + inbound apply; absorbs ledger/tracker.go
@@ -332,12 +330,10 @@ type Runtime interface {
 }
 
 type Specs interface {
-	Publish(ctx context.Context, s Spec) (mission.Ticket, error)
-	Fetch(ctx context.Context, t mission.Ticket) (Spec, SpecVersion, error)
-	Project(ctx context.Context, t mission.Ticket, p Projection, e Event) error
-	Revert(ctx context.Context, t mission.Ticket, s Spec, reason string) error
-	Changes(ctx context.Context, cursor string) ([]Change, string, error)
-	Webhook(r *http.Request) ([]Change, error)
+	Publish(ctx context.Context, s Spec, t *mission.Ticket) (mission.Ticket, error)
+	Fetch(ctx context.Context, t mission.Ticket, since time.Time) (Snapshot, error)
+	Project(ctx context.Context, t mission.Ticket, v View) error
+	Changed(ctx context.Context, since time.Time) ([]string, error)
 }
 
 type Artifacts interface {
@@ -516,8 +512,8 @@ sequenceDiagram
    it becomes pending, so it shows up in their GitHub notifications or Linear inbox.
 4. **Handle.** Recommend keeping `<repo>/<slug>` (channels `m/<handle>`, tapes and scripts depend on
    it), with `dotfiles#912` and `LAB-41` accepted as aliases.
-5. **Where does machine metadata live?** Recommend an HTML comment on GitHub and attachment metadata
-   on Linear. Is the attachment acceptable, given it shows as a link on the issue?
+5. **Where does machine metadata live?** An HTML comment on GitHub. On Linear, the deterministic
+   issue ids carry it, so no attachment is needed (changed while building).
 6. **Status via labels or a Projects v2 field?** Recommend labels now: REST only, filterable, and
    already used. A Projects v2 board can come later as a view.
 7. **Attempt noise.** Recommend one comment per attempt, edited in place, plus a status comment on
