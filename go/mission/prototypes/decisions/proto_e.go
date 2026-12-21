@@ -56,6 +56,10 @@ func eRail(groups []group, cur string, w int, focused bool, answered int) []stri
 		}
 		rows = append(rows, "")
 	}
+	if answered == 0 {
+		rows = append(rows, fg(grey2).Render("▾ ")+muted.Render("answered shown · ")+key.Render("A")+muted.Render(" hide"))
+		return rows
+	}
 	rows = append(rows, fg(grey2).Render("▸ ")+muted.Render("answered · "+itoa(answered)+" · ")+key.Render("A")+muted.Render(" show"))
 	return rows
 }
