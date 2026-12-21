@@ -1,0 +1,425 @@
+package runs
+
+import (
+	"cmp"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"mission.local/prototype/internal/app/harness"
+	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/seat"
+	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/git"
+)
+
+type Copies interface {
+	Copy(from, dir, commit string) error
+	DropIfClean(dir string) (bool, error)
+}
+
+type Agents struct {
+	*Opener
+	Checkouts  git.Checkouts
+	Refs       git.Refs
+	Copies     Copies
+	Exe        string
+	Reseat     func(handle string) error
+	Dispatcher func() bool
+}
+
+type AgentView struct {
+	Actor    string `json:"actor"`
+	Handle   string `json:"handle,omitempty"`
+	Step     string `json:"step,omitempty"`
+	Run      string `json:"run,omitempty"`
+	Machine  string `json:"machine,omitempty"`
+	Action   string `json:"action"`
+	Command  string `json:"command,omitempty"`
+	Session  string `json:"session,omitempty"`
+	Window   string `json:"window,omitempty"`
+	Block    string `json:"block,omitempty"`
+	Worktree string `json:"worktree,omitempty"`
+	Commit   string `json:"commit,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+const (
+	ActFocused     = "focused"
+	ActMaximized   = "maximized"
+	ActRevived     = "revived"
+	ActTranscript  = "transcript"
+	ActReseated    = "reseated"
+	ActTab         = "tab"
+	ActFollowing   = "following"
+	ActRemote      = "remote"
+	ActUnavailable = "unavailable"
+)
+
+const DispatchUnit = "mission-dispatch-commander"
+
+func Profile(actor string) string {
+	if _, p, ok := strings.Cut(actor, "/"); ok {
+		return p
+	}
+	if _, e := mission.RoleOf(actor); e == nil {
+		return actor
+	}
+	return ""
+}
+
+func ReviveLabel(profile string) string { return "revive " + profile }
+
+func (s *Agents) OpenActor(actor, acting string, here *mission.Seat) (AgentView, error) {
+	profile := Profile(actor)
+	v := AgentView{Actor: profile}
+	role, e := mission.RoleOf(profile)
+	switch {
+	case e != nil || role == mission.RoleGeneral:
+		v.Action, v.Reason = ActUnavailable, fmt.Sprintf("%s is not an agent", actor)
+		return v, nil
+	case role == mission.RoleCommander:
+		return s.commander(v, here)
+	case role == mission.RoleCaptain:
+		return s.captain(v, acting, here)
+	}
+	return s.crew(v, acting, here)
+}
+
+func (s *Agents) commander(v AgentView, here *mission.Seat) (AgentView, error) {
+	v.Command = "journalctl --user -f -n 200 -u " + DispatchUnit
+	if here == nil || s.Dispatcher == nil || !s.Dispatcher() {
+		v.Action, v.Reason = ActRemote, "the commander runs headless under the dispatcher on the lab"
+		return v, nil
+	}
+	return s.follow(v, here, "commander log", v.Command)
+}
+
+func (s *Agents) follow(v AgentView, anchor *mission.Seat, label, command string) (AgentView, error) {
+	session, e := s.Seats.SessionOf(anchor)
+	if e != nil {
+		return v, e
+	}
+	view, e := s.Seats.Layout(session)
+	if e != nil {
+		return v, e
+	}
+	window, _ := seat.Holding(view, anchor.Block)
+	if window == "" {
+		window = anchor.Window
+	}
+	cwd, _ := os.UserHomeDir()
+	at, e := s.Seats.Overlay(session, window, label, cwd, command)
+	if e != nil {
+		return v, e
+	}
+	v.Action, v.Session, v.Window, v.Block = ActFollowing, session, at.Window, at.Block
+	return v, nil
+}
+
+func (s *Agents) captainRecord(profile string) (mission.Record, bool, error) {
+	all, e := s.Ledger.List()
+	if e != nil {
+		return mission.Record{}, false, e
+	}
+	var found *mission.Record
+	for i := range all {
+		r := all[i]
+		if ledger.CaptainName(r) != profile {
+			continue
+		}
+		if found == nil || r.State.Status == mission.StatusRunning {
+			found = &all[i]
+		}
+	}
+	if found == nil {
+		return mission.Record{}, false, nil
+	}
+	return *found, true, nil
+}
+
+func (s *Agents) captain(v AgentView, acting string, here *mission.Seat) (AgentView, error) {
+	r, ok, e := s.captainRecord(v.Actor)
+	if e != nil || !ok {
+		v.Action, v.Reason = ActUnavailable, "no ledger record for "+v.Actor
+		return v, e
+	}
+	v.Handle = r.Handle
+	n := r.State.Sortie
+	var so mission.Sortie
+	if n >= 1 && n <= len(r.State.Sorties) {
+		so = r.State.Sorties[n-1]
+	}
+	v.Machine = cmp.Or(so.Machine, s.Host.Machine())
+	if v.Machine != s.Host.Machine() {
+		return s.remote(v), nil
+	}
+	live := n >= 1 && !ledger.Relieved(r, n) && r.State.Status == mission.StatusRunning
+	if live && so.Seat == nil {
+		log, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, filepath.ToSlash(filepath.Join("artifacts", fmt.Sprintf("sortie-%d", n), "captain.log")))
+		if e != nil || here == nil {
+			v.Action, v.Reason = ActUnavailable, v.Actor+" runs headless"
+			return v, e
+		}
+		return s.follow(v, here, v.Actor+" log", "exec tail -n 200 -F "+ledger.ShellQuote(log))
+	}
+	if live && so.Seat.Mux == "rex" {
+		session, e := s.Seats.SessionOf(so.Seat)
+		if e != nil {
+			return v, e
+		}
+		if _, alive := s.Seats.Find(session, "block", so.Seat.Block); alive {
+			v.Session, v.Window, v.Block = session, so.Seat.Window, so.Seat.Block
+			v.Action = ActFocused
+			return v, s.Seats.Focus(session, so.Seat.Block)
+		}
+		if e := mission.Allow(Profile(acting), "resume"); e != nil || s.Reseat == nil {
+			v.Action, v.Reason = ActUnavailable, v.Actor+"'s pane is gone; only the general may seat it again"
+			return v, nil
+		}
+		v.Action = ActReseated
+		return v, s.Reseat(r.Handle)
+	}
+	return s.captainTab(v, r, so, here)
+}
+
+func (s *Agents) captainTab(v AgentView, r mission.Record, so mission.Sortie, here *mission.Seat) (AgentView, error) {
+	anchor := cmp.Or(so.Seat, here)
+	if anchor == nil {
+		v.Action, v.Reason = ActUnavailable, "no Rex seat to open "+v.Actor+"'s tab in"
+		return v, nil
+	}
+	session, e := s.Seats.SessionOf(anchor)
+	if e != nil {
+		return v, e
+	}
+	label := "captain " + r.Mission.Slug
+	view, e := s.Seats.Layout(session)
+	if e != nil {
+		return v, e
+	}
+	if window, block := seat.WindowLabelled(view, label); block != "" {
+		v.Action, v.Session, v.Window, v.Block = ActTab, session, window, block
+		return v, s.Seats.Focus(session, block)
+	}
+	cwd := ""
+	if r.State.Runtime != nil {
+		cwd = r.State.Runtime.Cwd
+	}
+	if info, e := os.Stat(cwd); e != nil || !info.IsDir() {
+		cwd, _ = os.UserHomeDir()
+	}
+	resume := fmt.Sprintf("mission captain %s --sortie %d --resume", r.Handle, r.State.Sortie)
+	note := fmt.Sprintf("%s ended (%s is %s). Resume with: %s", v.Actor, r.Handle, cmp.Or(string(r.State.Status), "closed"), resume)
+	line := fmt.Sprintf("printf '%%s\\n' %s; exec %s -l", ledger.ShellQuote(note), ledger.ShellQuote(seat.LoginShell()))
+	window, block, e := s.Seats.Window(session, label, cwd, line)
+	if e != nil {
+		return v, e
+	}
+	v.Action, v.Session, v.Window, v.Block, v.Command = ActTab, session, window, block, resume
+	return v, nil
+}
+
+func (s *Agents) remote(v AgentView) AgentView {
+	v.Action = ActRemote
+	v.Command = fmt.Sprintf("ssh %s mission open --actor %s", v.Machine, v.Actor)
+	return v
+}
+
+func (s *Agents) attemptOf(profile string) (mission.Record, mission.Attempt, bool, error) {
+	all, e := s.Ledger.List()
+	if e != nil {
+		return mission.Record{}, mission.Attempt{}, false, e
+	}
+	var owner mission.Record
+	var latest *mission.Attempt
+	for _, r := range all {
+		for i := range r.State.Attempts {
+			a := r.State.Attempts[i]
+			if a.Agent == profile && (latest == nil || a.Started > latest.Started) {
+				latest, owner = &a, r
+			}
+		}
+	}
+	if latest == nil {
+		return owner, mission.Attempt{}, false, nil
+	}
+	return owner, *latest, true, nil
+}
+
+func (s *Agents) crew(v AgentView, acting string, here *mission.Seat) (AgentView, error) {
+	r, a, ok, e := s.attemptOf(v.Actor)
+	if e != nil || !ok {
+		v.Action, v.Reason = ActUnavailable, "no ledger record for "+v.Actor
+		return v, e
+	}
+	v.Handle, v.Step, v.Run, v.Machine = r.Handle, a.Step, a.ID, cmp.Or(a.Machine, s.Host.Machine())
+	if v.Machine != s.Host.Machine() {
+		return s.remote(v), nil
+	}
+	anchor := s.captainSeat(r, a, here)
+	if anchor == nil {
+		v.Action, v.Reason, v.Command = ActUnavailable, "no Rex seat to open "+v.Actor+" in", "mission open --actor "+v.Actor
+		return v, nil
+	}
+	session, e := s.Seats.SessionOf(anchor)
+	if e != nil {
+		return v, e
+	}
+	for _, at := range []*mission.Seat{a.Seat, {Block: ReviveLabel(v.Actor)}} {
+		if at == nil || at.Block == "" || at.Mux != "" && at.Mux != "rex" {
+			continue
+		}
+		block, alive := s.Seats.Find(session, "block", at.Block)
+		if !alive {
+			continue
+		}
+		view, e := s.Seats.Layout(session)
+		if e != nil {
+			return v, e
+		}
+		window, layer := seat.Holding(view, block)
+		v.Action, v.Session, v.Window, v.Block = ActMaximized, session, window, block
+		return v, s.Seats.Maximize(session, mission.Seat{Block: block, Layer: layer})
+	}
+	if mission.Active(a) {
+		v.Action, v.Reason = ActUnavailable, v.Actor+" is running without a Rex pane"
+		if command, _ := s.reopenCommand(r, a); command != "" {
+			v.Command = command
+		}
+		return v, nil
+	}
+	if e := mission.Allow(Profile(acting), "revive"); e != nil {
+		v.Action, v.Reason = ActUnavailable, fmt.Sprintf("only the general revives %s; you act as %s", v.Actor, cmp.Or(Profile(acting), "nobody"))
+		return v, nil
+	}
+	window, e := s.captainWindow(session, r, anchor)
+	if e != nil {
+		return v, e
+	}
+	hs, he := harness.Named(cmp.Or(a.Harness, "pi"))
+	if he != nil || !hs.CanResume() || a.SessionID == "" {
+		command, transcript := s.reopenCommand(r, a)
+		if !transcript {
+			v.Action, v.Reason = ActUnavailable, v.Actor+" has no session to resume and no transcript to read"
+			return v, nil
+		}
+		at, e := s.Seats.Overlay(session, window, ReviveLabel(v.Actor), a.Cwd, "exec "+command)
+		v.Action, v.Session, v.Window, v.Block, v.Command = ActTranscript, session, window, at.Block, command
+		return v, e
+	}
+	cwd, commit, e := s.ReviveCwd(r, a)
+	if e != nil {
+		v.Action, v.Reason = ActUnavailable, e.Error()
+		return v, nil
+	}
+	line := strings.Join(append(append([]string{"exec", "env", "-u", "MISSION_ACTOR"}, ledger.ShellWords(ledger.StateEnv(s.Files.VaultPath()))...), ledger.ShellQuote(s.Exe), "revive", ledger.ShellQuote(v.Actor), "--cwd", ledger.ShellQuote(cwd)), " ")
+	at, e := s.Seats.Overlay(session, window, ReviveLabel(v.Actor), cwd, line)
+	v.Action, v.Session, v.Window, v.Block = ActRevived, session, window, at.Block
+	if cwd != a.Cwd {
+		v.Worktree, v.Commit = cwd, commit
+	}
+	return v, e
+}
+
+func (s *Agents) captainSeat(r mission.Record, a mission.Attempt, here *mission.Seat) *mission.Seat {
+	for _, n := range []int{a.Sortie, r.State.Sortie} {
+		if n >= 1 && n <= len(r.State.Sorties) {
+			if so := r.State.Sorties[n-1]; so.Seat != nil && so.Seat.Mux == "rex" {
+				return so.Seat
+			}
+		}
+	}
+	return here
+}
+
+func (s *Agents) captainWindow(session string, r mission.Record, anchor *mission.Seat) (string, error) {
+	view, e := s.Seats.Layout(session)
+	if e != nil {
+		return "", e
+	}
+	if window, _ := seat.Holding(view, anchor.Block); window != "" {
+		return window, nil
+	}
+	label := "captain " + r.Mission.Slug
+	if window, _ := seat.WindowLabelled(view, label); window != "" {
+		return window, nil
+	}
+	v, e := s.captainTab(AgentView{Actor: ledger.CaptainName(r)}, r, mission.Sortie{Seat: anchor}, anchor)
+	return v.Window, e
+}
+
+func (s *Agents) ReviveCwd(r mission.Record, a mission.Attempt) (cwd, commit string, err error) {
+	if info, e := os.Stat(a.Cwd); e != nil || !info.IsDir() {
+		return "", "", mission.Problem("worktree_gone", "its worktree %s no longer exists (mission %s is %s)", a.Cwd, r.Handle, cmp.Or(string(r.State.Status), "closed"))
+	}
+	busy := false
+	for _, other := range r.State.Attempts {
+		busy = busy || mission.Active(other) && other.ID != a.ID
+	}
+	branch, _ := s.Checkouts.Branch(a.Cwd)
+	role, _ := mission.RoleOf(a.Agent)
+	if !busy && (a.Branch == "" || branch == a.Branch) && !(role == mission.RoleJudge && a.Verifying != "") {
+		return a.Cwd, "", nil
+	}
+	commit = a.Verifying
+	if role != mission.RoleJudge || commit == "" {
+		if a.Branch == "" {
+			return "", "", mission.Problem("no_commit", "%s has no branch to revive at while %s holds the worktree", a.Agent, r.Handle)
+		}
+		var e error
+		if commit, e = s.Refs.Ref(a.Cwd, a.Branch); e != nil || commit == "" {
+			return "", "", mission.Problem("no_commit", "%s has no commit to revive at: %s is gone", a.Agent, a.Branch)
+		}
+	}
+	cwd = fmt.Sprintf("%s-%s-revive", a.Cwd, a.Step)
+	if e := s.Copies.Copy(a.Cwd, cwd, commit); e != nil {
+		return "", "", e
+	}
+	if hs, e := harness.Named(cmp.Or(a.Harness, "pi")); e == nil {
+		carrySession(hs, a.Cwd, cwd, a.SessionID)
+	}
+	return cwd, commit, nil
+}
+
+func carrySession(hs harness.Harness, from, to, session string) {
+	src, dst := hs.TranscriptFile(from, session), hs.TranscriptFile(to, session)
+	if src == "" || dst == "" || src == dst {
+		return
+	}
+	if _, e := os.Stat(dst); e == nil {
+		return
+	}
+	b, e := os.ReadFile(src)
+	if e != nil || os.MkdirAll(filepath.Dir(dst), 0o700) != nil {
+		return
+	}
+	_ = os.WriteFile(dst, b, 0o600)
+}
+
+func (s *Agents) Revival(profile, cwd string) (argv []string, env []string, err error) {
+	r, a, ok, e := s.attemptOf(profile)
+	if e != nil {
+		return nil, nil, e
+	}
+	if !ok {
+		return nil, nil, mission.Problem("not_found", "no ledger record for %s", profile)
+	}
+	hs, e := harness.Named(cmp.Or(a.Harness, "pi"))
+	if e != nil {
+		return nil, nil, e
+	}
+	if !hs.CanResume() || a.SessionID == "" {
+		return nil, nil, mission.Problem("not_found", "%s has no session to resume", profile)
+	}
+	message := fmt.Sprintf("The general revived you to talk about %s of %s. No step is claimed for you, so don't complete or fail anything.", a.Step, r.Handle)
+	if cwd != a.Cwd {
+		message += fmt.Sprintf(" You are in %s, a detached copy of %s's work, not the mission worktree: don't commit here. Changes go through the captain with `mission retry`.", cwd, a.Step)
+	}
+	argv = hs.WithModel(harness.Expand(hs.Resume, map[string]string{"session": a.SessionID, "message": message}), a.Model)
+	env = []string{"MISSION_ACTOR=" + profile, "MISSION_HANDLE=" + r.Handle, "MISSION_RUN=", "MISSION_ATTEMPT=", "MISSION_STEP=", "MISSION_BRIEF=", "MISSION_ARTIFACT="}
+	return argv, env, nil
+}
+
+func IsReviveCopy(cwd string) bool { return strings.HasSuffix(cwd, "-revive") }

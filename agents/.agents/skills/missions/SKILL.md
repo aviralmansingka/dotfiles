@@ -30,6 +30,7 @@ system, not authentication. Do not act as a rank you do not hold. The CLI uses
 | `cancel` | general |
 | `accept` | general |
 | `answer` | general |
+| `revive` | general |
 | `retry` | general, commander, captain |
 | `claim` | captain, trooper |
 | `complete` | captain, trooper, scout, judge |

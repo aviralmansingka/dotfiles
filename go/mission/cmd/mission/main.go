@@ -33,6 +33,8 @@ Crew:
       Run every declared check; required failures keep the claim; advisory: checks never block
   mission fail STEP --brief FILE [--note TEXT]
   mission open STEP [RUN] [--go]           Focus a run or show its resume command
+  mission open --actor NAME               Focus, maximize or revive an agent's Rex pane
+  mission revive NAME --cwd DIR           Resume a finished crew member here, holding its presence
   mission run STEP [--harness H] [--model M] [--headless] [--fresh] [--take]
       Without --harness the step's labels name the harness and model
   mission run STEP [--agent NAME] -- COMMAND ARGS...
@@ -235,6 +237,8 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 		return cmdCaptain(a, s)
 	case "open":
 		return cmdOpen(a, s)
+	case "revive":
+		return cmdRevive(a, s)
 	case "cancel":
 		return cmdCancel(a, s)
 	case "verify":

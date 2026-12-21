@@ -226,3 +226,44 @@ func TestCatalogReportsTheHost(t *testing.T) {
 		t.Fatalf("machine = %q, want %q", got, host)
 	}
 }
+
+func TestCopyChecksOutADetachedCopyAndDropsItOnlyWhenClean(t *testing.T) {
+	src := repo(t)
+	old := git(t, src, "rev-parse", "HEAD")
+	commit(t, src, "later step")
+	dir := filepath.Join(tempDir(t), "mission-S01-revive")
+	w := Workspace{}
+	if e := w.Copy(src, dir, old); e != nil {
+		t.Fatal(e)
+	}
+	if head := git(t, dir, "rev-parse", "HEAD"); head != old {
+		t.Fatalf("the copy holds the step's commit %s, not %s", old, head)
+	}
+	if branch := git(t, dir, "branch", "--show-current"); branch != "" {
+		t.Fatalf("the copy is detached, so no branch moves: %q", branch)
+	}
+	if e := w.Copy(src, dir, old); e != nil {
+		t.Fatalf("copying again reuses the copy: %v", e)
+	}
+	if e := w.Copy(src, dir, git(t, src, "rev-parse", "HEAD")); e == nil {
+		t.Fatal("a copy at another commit is refused")
+	}
+	if e := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("wip"), 0o600); e != nil {
+		t.Fatal(e)
+	}
+	if dropped, e := w.DropIfClean(dir); e != nil || dropped {
+		t.Fatalf("a dirty copy is kept: %v %v", dropped, e)
+	}
+	if e := os.Remove(filepath.Join(dir, "notes.txt")); e != nil {
+		t.Fatal(e)
+	}
+	if dropped, e := w.DropIfClean(dir); e != nil || !dropped {
+		t.Fatalf("a clean copy is removed: %v %v", dropped, e)
+	}
+	if _, e := os.Stat(dir); !os.IsNotExist(e) {
+		t.Fatalf("the copy's folder is gone: %v", e)
+	}
+	if list := git(t, src, "worktree", "list"); strings.Contains(list, dir) {
+		t.Fatalf("git forgets the copy: %s", list)
+	}
+}

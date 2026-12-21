@@ -16,12 +16,13 @@ type rexFake struct {
 	ids      map[string]string
 	floats   []fakeFloat
 	splits   map[string][]string
+	zoomed   string
 	spawn    func(block string, options map[string]any)
 }
 
 type fakeFloat struct {
-	session, window, layer, block, state string
-	bounds                               any
+	session, window, layer, block, state, label string
+	bounds                                      any
 }
 
 func (f *rexFake) floatsIn(window string) []any {
@@ -110,7 +111,9 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 		if !known {
 			return nil, fmt.Errorf("window not found: %s (code=not_found)", window)
 		}
-		l := fakeFloat{session: label, window: window, layer: f.id("layer"), block: f.id("block"), state: "normal", bounds: a["bounds"]}
+		layout, _ := a["layout"].(map[string]any)
+		spec, _ := layout["block"].(map[string]any)
+		l := fakeFloat{session: label, window: window, layer: f.id("layer"), block: f.id("block"), state: "normal", bounds: a["bounds"], label: text(spec["label"])}
 		f.floats = append(f.floats, l)
 		f.started(l.block, a)
 		return map[string]any{"layer_id": l.layer, "block_ids": []any{l.block}}, nil
@@ -122,12 +125,18 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 			}
 		}
 		return nil, fmt.Errorf("layer not found: %v (code=not_found)", a["layer_id"])
+	case "session.zoom_block":
+		f.zoomed = text(a["block_id"])
+		return map[string]any{"block_id": f.zoomed, "zoomed": a["zoom"] != false}, nil
 	case "session.focus_window":
 		return map[string]any{"window_id": text(a["window_id"])}, nil
 	case "session.focus_block":
 		return map[string]any{"block_id": text(a["block_id"])}, nil
 	case "target.resolve":
 		q, _ := a["queries"].([]any)
+		if kinds, _ := a["kinds"].([]any); len(kinds) == 1 && kinds[0] != "session" {
+			return f.resolve(text(kinds[0]), text(q[0])), nil
+		}
 		for _, l := range f.floats {
 			if l.block == text(q[0]) {
 				return map[string]any{"results": []any{map[string]any{"status": "resolved", "target": map[string]any{"kind": "session", "session_id": f.sessionID(l.session)}}}}, nil
@@ -143,6 +152,46 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 		return map[string]any{"results": []any{map[string]any{"status": "not_found"}}}, nil
 	}
 	return nil, fmt.Errorf("unexpected Rex method %q", method)
+}
+
+func (f *rexFake) resolve(kind, query string) map[string]any {
+	found := func(target map[string]any) map[string]any {
+		target["kind"] = kind
+		return map[string]any{"results": []any{map[string]any{"status": "resolved", "target": target}}}
+	}
+	for _, l := range f.floats {
+		if kind == "block" && (l.block == query || l.label == query) {
+			return found(map[string]any{"block_id": l.block, "window_id": l.window, "session_id": f.sessionID(l.session)})
+		}
+	}
+	for label, wins := range f.windows {
+		for _, win := range wins {
+			id := f.windowID(label, win)
+			if kind == "window" && (id == query || win == query) {
+				return found(map[string]any{"window_id": id, "session_id": f.sessionID(label)})
+			}
+			if kind == "block" && (f.rootBlock(label, win) == query || slices.Contains(f.splits[id], query)) {
+				return found(map[string]any{"block_id": query, "window_id": id, "session_id": f.sessionID(label)})
+			}
+		}
+	}
+	return map[string]any{"results": []any{map[string]any{"status": "not_found"}}}
+}
+
+type rexAdapter struct{ f *rexFake }
+
+func (r rexAdapter) Call(method string, args map[string]any) (map[string]any, error) {
+	return r.f.call(method, args)
+}
+
+func (f *rexFake) args(method string) []map[string]any {
+	out := []map[string]any{}
+	for _, l := range f.log {
+		if l[0] == method {
+			out = append(out, l[1].(map[string]any))
+		}
+	}
+	return out
 }
 
 func (f *rexFake) tiled(label, win, id string) []any {

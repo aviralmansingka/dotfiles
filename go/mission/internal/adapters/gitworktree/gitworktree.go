@@ -287,3 +287,23 @@ func ensureWorktree(checkout, cwd, branch string) error {
 	}
 	return nil
 }
+
+func (Workspace) Copy(from, dir, commit string) error {
+	if head, e := gitText(dir, "rev-parse", "HEAD"); e == nil {
+		if head != commit {
+			return mission.Problem("worktree_busy", "%s already holds %s, not %s", dir, head, commit)
+		}
+		return nil
+	}
+	_, e := gitText(from, "worktree", "add", "--detach", dir, commit)
+	return e
+}
+
+func (Workspace) DropIfClean(dir string) (bool, error) {
+	dirty, e := gitText(dir, "status", "--porcelain", "--untracked-files=normal")
+	if e != nil || dirty != "" {
+		return false, e
+	}
+	_, e = gitText(dir, "worktree", "remove", dir)
+	return e == nil, e
+}
