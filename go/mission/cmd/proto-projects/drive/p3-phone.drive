@@ -1,0 +1,8 @@
+size 60x34
+start p3-phone
+sleep 1.5
+capture p3p-1-phone-scoped
+key n
+sleep 0.6
+capture p3p-2-phone-switcher
+key q

@@ -1,0 +1,17 @@
+size 160x45
+start p2
+sleep 1.5
+capture p2-1-list
+key n
+sleep 0.6
+capture p2-2-detail
+key n
+sleep 0.6
+capture p2-3-bulk-archive
+key n
+sleep 0.6
+capture p2-4-new
+key n
+sleep 0.6
+capture p2-5-routing
+key q

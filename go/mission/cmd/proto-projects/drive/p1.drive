@@ -1,0 +1,17 @@
+size 160x45
+start p1
+sleep 1.5
+capture p1-1-tree
+key n
+sleep 0.6
+capture p1-2-new-project
+key n
+sleep 0.6
+capture p1-3-archive-confirm
+key n
+sleep 0.6
+capture p1-4-archived
+key n
+sleep 0.6
+capture p1-5-landed
+key q

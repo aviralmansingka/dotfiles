@@ -1,0 +1,8 @@
+size 60x34
+start p1-phone
+sleep 1.5
+capture p1p-1-phone-drawer
+key n
+sleep 0.6
+capture p1p-2-phone-archive
+key q
