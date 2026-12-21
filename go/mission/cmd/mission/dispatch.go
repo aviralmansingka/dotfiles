@@ -35,7 +35,8 @@ const dispatchHelp = `Cold wake (the same bus store):
       Per actor, prompt_file (relative to the config) opens a fresh session's
       brief with that persona; harness: elsewhere leaves the actor's tags
       queued for another dispatcher, and claim: [PATTERN...] limits this one
-      to those actors.
+      to those actors and registers the ones it names without a glob, so
+      they can be tagged before they ever post.
 `
 
 func cmdDispatch(a Args, parseErr error) int {
@@ -64,6 +65,11 @@ func cmdDispatch(a Args, parseErr error) int {
 		return emit(nil, ledger.BusError(err))
 	}
 	defer store.Close()
+	for _, id := range cfg.Named(os.Getenv("USER")) {
+		if err := store.RegisterActor(ctx, id, ""); err != nil {
+			return emit(nil, ledger.BusError(err))
+		}
+	}
 	d := dispatchapp.New(store, cfg, dispatchHarnessNamed, osproc.Starter{}, os.Stderr)
 	d.Drain = a.Has("drain")
 	err = d.Run(ctx, a.Has("once"))
