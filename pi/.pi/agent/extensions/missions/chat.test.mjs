@@ -32,15 +32,41 @@ function busEnv(root, extra = {}) {
   return env;
 }
 
+const sessionClosers = new Map();
+
+function busRoot(t, prefix) {
+  const root = mkdtempSync(join(tmpdir(), prefix)), closers = [];
+  sessionClosers.set(root, closers);
+  t.after(async () => {
+    await Promise.all(closers.map(close => close()));
+    rmSync(root, { recursive: true, force: true });
+  });
+  return root;
+}
+
+function trackedRunner(calls) {
+  const running = new Set();
+  const run = async (binary, args, options) => {
+    calls.push(args);
+    const result = exec(binary, args, { encoding: "utf8", ...options });
+    const closed = new Promise(resolve => result.child.once("close", resolve)).then(() => running.delete(closed));
+    running.add(closed);
+    return (await result).stdout;
+  };
+  const drained = async () => { do { await Promise.all(running); await sleep(0); } while (running.size); };
+  return { run, drained };
+}
+
 const human = async (root, ...args) =>
   JSON.parse((await exec(bin, ["--json", ...args, "--as", ""], { env: busEnv(root), encoding: "utf8" })).stdout);
 
 // A Pi session for one clone. A follow-up with triggerTurn runs a turn the way
 // Pi does: agent_start, the message lands (message_end), the model replies with
 // the mission tool when the message tags this clone, turn_end, agent_settled.
-async function clone(t, root, actor, { turns = true, chatty = false, hello = true } = {}) {
+async function clone(root, actor, { turns = true, chatty = false, hello = true } = {}) {
   const factory = await loadFactory();
   const events = {}, tools = {}, delivered = [], calls = [];
+  const { run, drained } = trackedRunner(calls);
   let idle = true, turn = Promise.resolve();
   const ctx = { cwd: root, sessionManager: { getSessionId: () => actor, getSessionFile: () => join(root, actor + ".jsonl") },
     hasPendingMessages: () => false, isIdle: () => idle, ui: { notify() {}, setStatus() {} } };
@@ -63,10 +89,9 @@ async function clone(t, root, actor, { turns = true, chatty = false, hello = tru
       delivered.push({ ...message, options, at: performance.now() });
       if (turns && options.deliverAs === "followUp" && options.triggerTurn) turn = turn.then(() => runTurn(message));
     },
-  }, { env: busEnv(root, { MISSION_ACTOR: actor }),
-    run: async (binary, args, options) => { calls.push(args); return (await exec(binary, args, { encoding: "utf8", ...options })).stdout; } });
+  }, { env: busEnv(root, { MISSION_ACTOR: actor }), run });
+  sessionClosers.get(root).push(async () => { await events.session_shutdown({}, ctx); await drained(); });
   await events.session_start({}, ctx);
-  t.after(() => events.session_shutdown({}, ctx));
   if (hello) {
     const r = await tools.mission.execute("hello", { action: "post", channel, text: `${actor} online.` }, null, null, ctx);
     assert.equal(r.isError, undefined, r.content[0].text);
@@ -81,9 +106,8 @@ async function until(check, ms) {
 }
 
 test("an idle clone gets a mention within two seconds, once, and replies in the thread", needsCLI, async t => {
-  const root = mkdtempSync(join(tmpdir(), "pi-mission-push-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const captain = await clone(t, root, "captain-demo");
+  const root = busRoot(t, "pi-mission-push-");
+  const captain = await clone(root, "captain-demo");
   await sleep(300);
   const quiet = captain.calls.length;
   await sleep(2000);
@@ -111,9 +135,8 @@ test("an idle clone gets a mention within two seconds, once, and replies in the 
 });
 
 test("a mentioned clone shows typing in the thread until its turn settles", needsCLI, async t => {
-  const root = mkdtempSync(join(tmpdir(), "pi-mission-typing-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const captain = await clone(t, root, "captain-demo", { turns: false });
+  const root = busRoot(t, "pi-mission-typing-");
+  const captain = await clone(root, "captain-demo", { turns: false });
   const post = (await human(root, "post", channel, "@captain-demo status?")).data.message;
   const typing = () => captain.calls.filter(args => args[1] === "typing");
   assert.ok(await until(() => typing().length > 0, 2000), "typing sent on delivery");
@@ -128,9 +151,8 @@ test("a mentioned clone shows typing in the thread until its turn settles", need
 });
 
 test("a mentioned clone reacts eyes before it types, stops typing at its reply, and can react done", needsCLI, async t => {
-  const root = mkdtempSync(join(tmpdir(), "pi-mission-ack-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const captain = await clone(t, root, "captain-demo", { turns: false });
+  const root = busRoot(t, "pi-mission-ack-");
+  const captain = await clone(root, "captain-demo", { turns: false });
   const post = (await human(root, "post", channel, "@captain-demo is S02 merged?")).data.message;
   const verb = args => args[1];
   assert.ok(await until(() => captain.calls.some(args => verb(args) === "typing"), 2000), "typing sent on delivery");
@@ -148,9 +170,8 @@ test("a mentioned clone reacts eyes before it types, stops typing at its reply, 
 });
 
 test("an unread mention whose delivery was never observed does not spin the long-poll", needsCLI, async t => {
-  const root = mkdtempSync(join(tmpdir(), "pi-mission-push-stuck-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const captain = await clone(t, root, "captain-demo", { turns: false });
+  const root = busRoot(t, "pi-mission-push-stuck-");
+  const captain = await clone(root, "captain-demo", { turns: false });
   await human(root, "post", channel, "@captain-demo ping");
   assert.ok(await until(() => captain.delivered.length > 0, 2000));
   await sleep(300);
@@ -163,11 +184,10 @@ test("an unread mention whose delivery was never observed does not spin the long
 });
 
 test("five clones tagged in one message each get it once", needsCLI, async t => {
-  const root = mkdtempSync(join(tmpdir(), "pi-mission-push-five-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = busRoot(t, "pi-mission-push-five-");
   const actors = ["commander", "captain-demo", "trooper-demo-1", "scout-demo-1", "judge-demo-1"];
   const clones = [];
-  for (const actor of actors) clones.push(await clone(t, root, actor));
+  for (const actor of actors) clones.push(await clone(root, actor));
   await sleep(300);
   const start = performance.now();
   const post = (await human(root, "post", channel, actors.map(a => "@" + a).join(" ") + " roll call")).data.message;
@@ -185,11 +205,10 @@ test("five clones tagged in one message each get it once", needsCLI, async t => 
 });
 
 test("chatty clones in a followed thread wake only for people and mentions, so the thread stays bounded", needsCLI, async t => {
-  const root = mkdtempSync(join(tmpdir(), "pi-mission-no-storm-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = busRoot(t, "pi-mission-no-storm-");
   const actors = ["commander", "captain-demo", "trooper-demo-1"];
   const clones = [];
-  for (const actor of actors) clones.push(await clone(t, root, actor, { chatty: true }));
+  for (const actor of actors) clones.push(await clone(root, actor, { chatty: true }));
   await sleep(300);
   const post = (await human(root, "post", channel, actors.map(a => "@" + a).join(" ") + " status?")).data.message;
   assert.ok(await until(() => clones.every(c => c.delivered.length), 2000), "all three delivered within 2 s");
@@ -214,9 +233,8 @@ test("chatty clones in a followed thread wake only for people and mentions, so t
 });
 
 test("a clone is mentionable as soon as its session starts, before it posts", needsCLI, async t => {
-  const root = mkdtempSync(join(tmpdir(), "pi-mission-register-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const scout = await clone(t, root, "scout-demo-1", { hello: false });
+  const root = busRoot(t, "pi-mission-register-");
+  const scout = await clone(root, "scout-demo-1", { hello: false });
   const actors = (await human(root, "actors")).data.actors.map(a => a.id);
   assert.ok(actors.includes(`${USER}/scout-demo-1`), `actors ${actors}`);
   const post = await human(root, "post", channel, "@scout-demo-1 ping");
@@ -227,8 +245,7 @@ test("a clone is mentionable as soon as its session starts, before it posts", ne
 });
 
 test("mission-chat-latency times a scripted responder's reply", needsCLI, async t => {
-  const root = mkdtempSync(join(tmpdir(), "pi-mission-latency-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = busRoot(t, "pi-mission-latency-");
   const env = busEnv(root);
   const responder = spawn("bash", ["-c", `set -euo pipefail
 m() { "$MISSION_BIN" --json "$@" --as captain-demo; }
@@ -253,9 +270,8 @@ done`], { env, stdio: ["ignore", "pipe", "inherit"] });
 });
 
 test("a running clone holds a presence lease for mission dispatch and drops it at shutdown", needsCLI, async t => {
-  const root = mkdtempSync(join(tmpdir(), "pi-mission-presence-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const captain = await clone(t, root, "captain-demo", { hello: false });
+  const root = busRoot(t, "pi-mission-presence-");
+  const captain = await clone(root, "captain-demo", { hello: false });
   const live = async () => (await human(root, "actors")).data.actors.find(a => a.id === `${USER}/captain-demo`)?.live_until;
   assert.ok(await live(), "live while the session runs");
   await captain.events.session_shutdown({}, captain.ctx);
