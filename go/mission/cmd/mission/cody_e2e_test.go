@@ -1,10 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -62,13 +64,13 @@ func newCodyWorld(t *testing.T) *codyWorld {
 	must(t, err)
 	api := &slacktest.API{Names: map[string]string{"U0999": "Guest"}}
 	bridge := &slack.Bridge{Store: decisionBus{Store: store, Args: args}, API: api, BotUser: "UCODY", Username: slackUsername, Assistant: true,
-		Config: slack.Config{Channels: map[string]string{"C0123": "general"}, Users: map[string]string{"U0456": "aviral"}}}
+		Config: slack.Config{Channels: map[string]string{"C0123": "general", "C0777": "commander"}, Users: map[string]string{"U0456": "aviral"}}}
 	return &codyWorld{t: t, ctx: ctx, store: store, api: api, bridge: bridge, logs: logs, lab: lab}
 }
 
 func (w *codyWorld) slack(m slack.Message) bus.Message {
 	w.t.Helper()
-	m.Channel = "C0123"
+	m.Channel = cmp.Or(m.Channel, "C0123")
 	must(w.t, w.bridge.Inbound(w.ctx, m))
 	link, err := w.store.SlackLinkByTS(w.ctx, m.Channel, m.TS)
 	must(w.t, err)
@@ -157,10 +159,10 @@ func (w *codyWorld) answered(tag bus.Message, wantThreadTS string) slacktest.Pos
 			mine = append(mine, p)
 		}
 	}
-	if len(mine) != 1 || mine[0].Channel != "C0123" || mine[0].ThreadTS != wantThreadTS || mine[0].Username != "" || mine[0].Icon != "" {
+	if len(mine) != 1 || mine[0].Channel != slackChannel(tag.Channel) || mine[0].ThreadTS != wantThreadTS || mine[0].Username != "" || mine[0].Icon != "" {
 		w.t.Fatalf("Slack got %+v, want Cody's reply once, threaded under %s, as the app", posts[before:], wantThreadTS)
 	}
-	must(w.t, w.bridge.Inbound(w.ctx, slack.Message{Channel: "C0123", User: "UCODY", BotID: "BCODY", Text: mine[0].Text, TS: mine[0].TS, ThreadTS: mine[0].ThreadTS}))
+	must(w.t, w.bridge.Inbound(w.ctx, slack.Message{Channel: mine[0].Channel, User: "UCODY", BotID: "BCODY", Text: mine[0].Text, TS: mine[0].TS, ThreadTS: mine[0].ThreadTS}))
 	if again := w.replyIn(root); again.ID != reply.ID {
 		w.t.Fatalf("Cody's Slack post echoed into the bus: %+v", again)
 	}
@@ -340,5 +342,117 @@ func TestTheCloudDispatcherLeavesTheLabsCrewQueued(t *testing.T) {
 	}
 	if len(w.briefs()) != 0 {
 		t.Fatal("a dispatcher ran a harness for the crew")
+	}
+}
+
+func slackChannel(channel string) string {
+	return map[string]string{"general": "C0123", "commander": "C0777"}[channel]
+}
+
+func (w *codyWorld) commanderSays(after int64) []bus.Message {
+	w.t.Helper()
+	ms, err := w.store.Read(w.ctx, bus.ReadFilter{Author: "aviral/commander", After: after})
+	must(w.t, err)
+	return ms
+}
+
+func (w *codyWorld) conversed(post bus.Message) slacktest.Post {
+	w.t.Helper()
+	jobs := w.dispatch()
+	if len(jobs) != 1 || jobs[0].Actor != "aviral/commander" || jobs[0].Message != post.ID || jobs[0].Thread != 0 || jobs[0].State != "done" {
+		w.t.Fatalf("jobs = %+v, want one done top-level job for the commander on #%d", jobs, post.ID)
+	}
+	said := w.commanderSays(post.ID)
+	if len(said) != 1 || said[0].Channel != "commander" || said[0].Re != 0 || said[0].ReplyTo != 0 || said[0].Text != "Nothing is running, said aviral/commander." {
+		w.t.Fatalf("Cody said %+v, want one top-level reply in commander", said)
+	}
+	before := len(w.api.Posts())
+	posts := w.outbound()
+	var mine []slacktest.Post
+	for _, p := range posts[before:] {
+		if p.Text == said[0].Text {
+			mine = append(mine, p)
+		}
+	}
+	if len(mine) != 1 || mine[0].Channel != "C0777" || mine[0].ThreadTS != "" || mine[0].Username != "" || mine[0].Icon != "" {
+		w.t.Fatalf("Slack got %+v, want Cody's reply once, top-level in C0777, as the app", posts[before:])
+	}
+	must(w.t, w.bridge.Inbound(w.ctx, slack.Message{Channel: "C0777", User: "UCODY", BotID: "BCODY", Text: mine[0].Text, TS: mine[0].TS}))
+	if again := w.commanderSays(post.ID); len(again) != 1 {
+		w.t.Fatalf("Cody's Slack post echoed into the bus: %+v", again)
+	}
+	return mine[0]
+}
+
+func TestInTheCommanderChannelCodyAnswersUntaggedTopLevelPostsAtTheTopLevel(t *testing.T) {
+	w := newCodyWorld(t)
+	w.dispatch()
+	holo := busOK(t, "aviral", "post", "commander", "what's running?", "--as", "").Data.Message
+	if len(holo.Mentions) != 0 {
+		t.Fatalf("an untagged post mentions %v", holo.Mentions)
+	}
+	w.conversed(holo)
+
+	fromSlack := w.slack(slack.Message{Channel: "C0777", User: "U0456", Text: "and the deploy?", TS: "1700000000.000500"})
+	if fromSlack.Channel != "commander" || fromSlack.Re != 0 || len(fromSlack.Mentions) != 0 {
+		t.Fatalf("the Slack post became %+v", fromSlack)
+	}
+	w.conversed(fromSlack)
+
+	briefs := w.briefs()
+	if len(briefs) != 1 {
+		t.Fatalf("briefs = %d, want one Cody session for the channel's top level", len(briefs))
+	}
+	assertCody(t, briefs[0], "what's running?")
+	if !strings.Contains(briefs[0], "the top level of commander") || !strings.Contains(briefs[0], "posts your output at the top level of commander") {
+		t.Fatalf("the brief does not place the reply at the top level:\n%s", briefs[0])
+	}
+	sess, err := w.store.DispatchSession(w.ctx, "aviral/commander", 0)
+	if err != nil || sess.Session == "" || sess.LastMessage == 0 {
+		t.Fatalf("top-level session = %+v, %v", sess, err)
+	}
+
+	w.slack(slack.Message{Channel: "C0777", User: "U0999", Text: "what's running?", TS: "1700000000.000600"})
+	busOK(t, "aviral", "--as", "captain-demo", "post", "commander", "S02 is green")
+	if jobs := w.dispatch(); len(jobs) != 0 {
+		t.Fatalf("an unmapped Slack person or an agent woke Cody: %+v", jobs)
+	}
+}
+
+func TestInTheCommanderChannelCodyJoinsAThreadOnlyOnceTaggedThere(t *testing.T) {
+	w := newCodyWorld(t)
+	root := w.slack(slack.Message{Channel: "C0777", User: "U0456", Text: "deploy plan for tonight", TS: "1700000000.000700"})
+	w.conversed(root)
+
+	quiet := w.slack(slack.Message{Channel: "C0777", User: "U0456", Text: "who owns the rollback?", TS: "1700000000.000701", ThreadTS: "1700000000.000700"})
+	if quiet.Re != root.ID {
+		t.Fatalf("the Slack thread reply landed outside the bus thread: %+v", quiet)
+	}
+	if jobs := w.dispatch(); len(jobs) != 0 {
+		t.Fatalf("an untagged reply in a thread Cody was never tagged in woke %+v", jobs)
+	}
+
+	tag := w.slack(slack.Message{Channel: "C0777", User: "U0456", Text: "<@UCODY> anything blocking?", TS: "1700000000.000702", ThreadTS: "1700000000.000700"})
+	jobs := w.dispatch()
+	if len(jobs) != 1 || jobs[0].Message != tag.ID || jobs[0].Thread != root.ID || jobs[0].State != "done" {
+		t.Fatalf("jobs = %+v, want Cody to answer the tag in its thread", jobs)
+	}
+	reply := w.replyIn(root.ID)
+	if reply.Re != root.ID || reply.ReplyTo != tag.ID {
+		t.Fatalf("reply = %+v", reply)
+	}
+	posts := w.outbound()
+	if last := posts[len(posts)-1]; last.Text != reply.Text || last.Channel != "C0777" || last.ThreadTS != "1700000000.000700" {
+		t.Fatalf("Slack got %+v, want Cody's reply in the thread", last)
+	}
+
+	again := busOK(t, "aviral", "reply", strconv.FormatInt(root.ID, 10), "and after midnight?").Data.Message
+	jobs = w.dispatch()
+	if len(jobs) != 1 || jobs[0].Message != again.ID || jobs[0].Thread != root.ID || jobs[0].State != "done" {
+		t.Fatalf("jobs = %+v, want Cody to keep answering in the thread he joined", jobs)
+	}
+	said := w.commanderSays(again.ID)
+	if len(said) != 1 || said[0].Re != root.ID {
+		t.Fatalf("Cody said %+v, want one reply in the thread only", said)
 	}
 }
