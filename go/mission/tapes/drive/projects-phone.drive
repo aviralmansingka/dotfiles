@@ -1,0 +1,29 @@
+# Journey: projects on a phone. The ≡ drawer groups channels by project and
+# hides archived ones; the archive dialog fits 60 columns; . shows archived
+# channels in the drawer. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/projects-phone.drive
+size 60x30
+env MISSION_HOLOTABLE_MOTION=off
+
+run mission repo add dotfiles --checkout /tmp --tracker none
+run mission project add dotfiles --repo dotfiles
+run mission post general "Welcome to the bridge." --as commander
+run mission post m/dotfiles/bus-store "Merged after the tape." --as captain-bus-store
+run mission post m/dotfiles/nix-profiles "Profiles rebuilt." --as captain-nix-profiles
+run mission channels archive m/dotfiles/nix-profiles
+
+start holotable
+wait /≡.*# general/
+key \\
+wait /▾ dotfiles.*# bus-store/
+expect-not /nix-profiles/
+capture phone-drawer
+key j j
+key A
+wait /Archive #bus-store\?/
+expect /hidden from the sidebar/
+capture phone-archive-confirm
+key n
+key .
+wait /◌ nix-profiles/
+capture phone-archived-shown

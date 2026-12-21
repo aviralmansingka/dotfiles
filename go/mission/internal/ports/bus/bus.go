@@ -81,13 +81,15 @@ type Actor struct {
 }
 
 type Channel struct {
-	Path      string    `json:"path"`
-	Private   bool      `json:"private"`
-	CreatedBy string    `json:"created_by"`
-	CreatedAt time.Time `json:"created_at"`
-	LastID    int64     `json:"last_id"`
-	Count     int64     `json:"count"`
-	Unread    int64     `json:"unread"`
+	Path       string     `json:"path"`
+	Private    bool       `json:"private"`
+	CreatedBy  string     `json:"created_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastID     int64      `json:"last_id"`
+	Count      int64      `json:"count"`
+	Unread     int64      `json:"unread"`
+	ArchivedAt *time.Time `json:"archived_at,omitempty"`
+	ArchivedBy string     `json:"archived_by,omitempty"`
 }
 
 type Message struct {
@@ -220,6 +222,10 @@ func ValidSlackLink(l SlackLink) error {
 		return fmt.Errorf("%w: slack link %+v", ErrInvalid, l)
 	}
 	return nil
+}
+
+type Archiver interface {
+	ArchiveChannel(ctx context.Context, actor, path string, archived bool) error
 }
 
 type Store interface {

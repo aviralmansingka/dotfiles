@@ -19,6 +19,7 @@ type Stores struct {
 	Missions missions.Missions
 	Outbox   missions.Outbox
 	Repos    missions.Repos
+	Projects missions.Projects
 }
 
 type Factory func(t *testing.T) (Stores, func(*testing.T) Stores)
@@ -329,6 +330,39 @@ func Run(t *testing.T, f Factory) {
 			if got := join(hs); got != c.want {
 				t.Fatalf("%+v listed %s, want %s", c.f, got, c.want)
 			}
+		}
+	})
+	t.Run("ProjectsNeedARepoAndReplaceByName", func(t *testing.T) {
+		a, open := f(t)
+		b := open(t)
+		missionsProject := mission.Project{Name: "Missions", Repo: "dotfiles", Label: "project:missions"}
+		if err := a.Projects.PutMissionProject(ctx(), missionsProject); !errors.Is(err, bus.ErrNotFound) {
+			t.Fatalf("unregistered repo: %v", err)
+		}
+		if err := a.Projects.PutMissionProject(ctx(), mission.Project{Name: "x", Repo: "dotfiles", Label: "nope"}); !errors.Is(err, bus.ErrInvalid) {
+			t.Fatalf("bad label: %v", err)
+		}
+		if _, err := a.Repos.PutMissionRepo(ctx(), mission.Repo{Slug: "dotfiles", TrackerSettings: mission.TrackerSettings{Tracker: "github", GitHubRepo: "o/dotfiles"}}); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range []mission.Project{{Name: "dotfiles", Repo: "dotfiles"}, {Name: "Missions", Repo: "dotfiles", Label: "project:old"}, missionsProject} {
+			if err := a.Projects.PutMissionProject(ctx(), p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := b.Projects.MissionProjects(ctx())
+		want := []mission.Project{missionsProject, {Name: "dotfiles", Repo: "dotfiles"}}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("projects = %+v, %v", got, err)
+		}
+		if err := b.Projects.DeleteMissionProject(ctx(), "dotfiles"); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.Projects.DeleteMissionProject(ctx(), "dotfiles"); !errors.Is(err, bus.ErrNotFound) {
+			t.Fatalf("second delete: %v", err)
+		}
+		if got, err := a.Projects.MissionProjects(ctx()); err != nil || !reflect.DeepEqual(got, []mission.Project{missionsProject}) {
+			t.Fatalf("after delete = %+v, %v", got, err)
 		}
 	})
 	t.Run("ReposMergeSettingsAndBindings", func(t *testing.T) {
