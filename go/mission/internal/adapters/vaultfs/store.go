@@ -48,6 +48,27 @@ func Open(v string, opts ...Option) (*Store, error) {
 
 func (s *Store) VaultPath() string { return s.Vault }
 
+func HasMissions(v string) (bool, error) {
+	if v == "" {
+		return false, nil
+	}
+	if strings.HasPrefix(v, "~/") {
+		h, e := os.UserHomeDir()
+		if e != nil {
+			return false, e
+		}
+		v = filepath.Join(h, v[2:])
+	}
+	st, e := os.Stat(filepath.Join(v, "6_missions"))
+	switch {
+	case os.IsNotExist(e):
+		return false, nil
+	case e != nil:
+		return false, e
+	}
+	return st.IsDir(), nil
+}
+
 func (s *Store) Path(parts ...string) (string, error) {
 	base := filepath.Join(s.Vault, "6_missions")
 	p := filepath.Join(append([]string{base}, parts...)...)

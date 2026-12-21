@@ -341,6 +341,7 @@ type Model struct {
 	// applied as rows are drawn, since a lapsing lease moves a task between
 	// tabs with no event. allTasks feed the sidebar count and the needs.
 	tasksSrc    TaskSource
+	tasksNone   string
 	tasks       []Task
 	allTasks    []Task
 	tasksLoaded bool

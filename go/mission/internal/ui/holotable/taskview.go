@@ -17,6 +17,10 @@ type Option func(*Model)
 // WithTasks gives the tasks view its source.
 func WithTasks(src TaskSource) Option { return func(m *Model) { m.tasksSrc = src } }
 
+func WithoutTasks(reason string) Option {
+	return func(m *Model) { m.tasksSrc, m.tasksNone = nil, reason }
+}
+
 // stubbed is what a task action says in the prototype.
 const stubbed = "prototype: no actions yet"
 

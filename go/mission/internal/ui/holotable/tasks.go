@@ -88,8 +88,8 @@ type TaskFilter struct {
 	For     string
 }
 
-// TaskSource is what the tasks view reads. The demo source implements it
-// now; holotable-tasks swaps in one over the mission ledger.
+// TaskSource is what the tasks view reads: LedgerTasks over the mission
+// ledger, or DemoTasks under --demo.
 type TaskSource interface {
 	// List returns the tasks matching f, oldest first.
 	List(ctx context.Context, f TaskFilter) ([]Task, error)
