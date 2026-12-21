@@ -60,9 +60,13 @@ type Handler struct {
 	Wake func(actor string)
 	// MaxWait caps a long-poll; zero means MaxWait.
 	MaxWait time.Duration
-
-	methods map[string]method
 }
+
+var calls = func() map[string]method {
+	all := methods()
+	maps.Copy(all, missionMethods())
+	return all
+}()
 
 type method struct {
 	run   func(ctx context.Context, h *Handler, p string, raw json.RawMessage) (any, error)
@@ -132,11 +136,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) serveCall(w http.ResponseWriter, r *http.Request, p, name string) {
-	if h.methods == nil {
-		h.methods = methods()
-		maps.Copy(h.methods, missionMethods())
-	}
-	m, ok := h.methods[name]
+	m, ok := calls[name]
 	if !ok {
 		writeJSON(w, http.StatusNotFound, wireError{Code: "not_found", Message: "no method " + name})
 		return
