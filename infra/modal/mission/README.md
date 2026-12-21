@@ -75,6 +75,9 @@ image. The sandbox gets only:
 - the public bus URL
 - one bus token for the acting agent: its own if `MISSION_BUS_TOKENS` has one, else its user's,
   never the admin token
+- with `mission-github-app`, a GitHub App installation token (`GH_TOKEN`, at most an hour) for the
+  repos `dispatch.yaml`'s `github:` section gives the thread's channel; git reaches `github.com`
+  through it. The App's private key stays in the dispatch container.
 
 **Harness sessions** resume across turns. After each turn the sandbox tars `~/.pi/agent/sessions`,
 `~/.claude/projects` and `~/.codex/sessions`. Dispatch stores the tarball as a blob and records its

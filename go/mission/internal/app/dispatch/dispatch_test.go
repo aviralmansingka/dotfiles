@@ -18,6 +18,7 @@ import (
 	"mission.local/prototype/internal/adapters/osproc"
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/grant"
 )
 
 const fakeDispatchHarness = `#!/bin/sh
@@ -25,6 +26,7 @@ run="$FAKE_LOG/run.$(date +%s%N)"
 printf '%s\037' "$@" > "$run.argv"
 pwd -P > "$run.cwd"
 basename "$0" > "$run.bin"
+env > "$run.env"
 for a; do case "$a" in @*) cp "${a#@}" "$run.brief";; esac; done
 lock="$FAKE_LOG/lock.${MISSION_DISPATCH_ACTOR##*/}.$MISSION_DISPATCH_THREAD"
 mkdir "$lock" 2>/dev/null || touch "$FAKE_LOG/overlap"
@@ -37,11 +39,13 @@ echo "pong from $MISSION_DISPATCH_ACTOR"
 `
 
 type dispatchFixture struct {
-	t     *testing.T
-	store *sqlitebus.Store
-	logs  string
-	cfg   Config
-	crew  Crew
+	t      *testing.T
+	store  *sqlitebus.Store
+	logs   string
+	cfg    Config
+	crew   Crew
+	github grant.Issuer
+	linear grant.Issuer
 }
 
 type fakeHarness string
@@ -143,6 +147,7 @@ func (f *dispatchFixture) once() []bus.DispatchJob {
 	if f.crew != nil {
 		d.Crew = f.crew
 	}
+	d.GitHub, d.Linear = f.github, f.linear
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	must(f.t, d.Run(ctx, true))

@@ -196,6 +196,50 @@ class HarnessAuth(unittest.TestCase):
         ])
 
 
+class GitHubInSandbox(unittest.TestCase):
+    def harness_ops(self):
+        fake = type(sys)("modal")
+        fake.Image = type("Image", (), {"debian_slim": staticmethod(lambda **kw: FakeModalImage())})
+        saved = sys.modules.get("modal")
+        sys.modules["modal"] = fake
+        sys.modules.pop("images", None)
+        try:
+            import images
+        finally:
+            sys.modules.pop("images", None)
+            if saved is None:
+                sys.modules.pop("modal", None)
+            else:
+                sys.modules["modal"] = saved
+        return images.harness.ops
+
+    def test_the_harness_image_installs_gh_and_points_git_at_the_helper(self):
+        ops = self.harness_ops()
+        commands = [c for op, args, _ in ops if op == "run_commands" for c in args]
+        self.assertTrue(any("apt-get install -y gh" in c for c in commands), commands)
+        self.assertIn("git config --system credential.https://github.com.helper mission-github", commands)
+        files = {remote: Path(local) for op, (local, remote), _ in ((op, a, k) for op, a, k in ops if op == "add_local_file")}
+        self.assertEqual(files["/usr/local/bin/git-credential-mission-github"], APP_DIR / "git-credential-mission-github")
+
+    def test_git_reads_the_turn_token_through_the_helper(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+        shutil.copy(APP_DIR / "git-credential-mission-github", bin_dir)
+        env = {"HOME": str(tmp), "PATH": f"{bin_dir}:{os.environ['PATH']}", "GIT_CONFIG_NOSYSTEM": "1",
+               "GIT_TERMINAL_PROMPT": "0", "GH_TOKEN": "ghs_turn"}
+        fill = ["git", "-c", "credential.https://github.com.helper=mission-github", "credential", "fill"]
+        p = subprocess.run(fill, input="protocol=https\nhost=github.com\npath=ana/dotfiles.git\n\n",
+                           capture_output=True, text=True, env=env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("username=x-access-token\npassword=ghs_turn\n", p.stdout)
+        helper = str(bin_dir / "git-credential-mission-github")
+        for argv, extra in (([helper, "get"], {"GH_TOKEN": ""}), ([helper, "store"], {})):
+            p = subprocess.run(argv, input="protocol=https\nhost=github.com\n\n", capture_output=True, text=True, env=dict(env, **extra))
+            self.assertEqual((p.returncode, p.stdout), (0, ""))
+
+
 class CommanderPersona(unittest.TestCase):
     def base_ops(self):
         fake = type(sys)("modal")
@@ -249,6 +293,33 @@ class SandboxConfig(unittest.TestCase):
                                "MISSION_BUS": "https://bus.example", "MISSION_BUS_TOKEN": "user",
                                "USER": "ana", "MISSION_ACTOR": "captain"})
 
+    def test_sandbox_env_carries_the_turn_tokens_but_never_the_keys(self):
+        granted = {"GH_TOKEN": "ghs_turn", "GITHUB_TOKEN": "ghs_turn", "MISSION_GITHUB_REPOS": "ana/dotfiles",
+                   "MISSION_GITHUB_TOKEN_EXPIRES": "2026-12-21T13:00:00Z", "GIT_AUTHOR_NAME": "ana-missions[bot]",
+                   "GIT_AUTHOR_EMAIL": "5+ana-missions[bot]@users.noreply.github.com", "GIT_COMMITTER_NAME": "ana-missions[bot]",
+                   "GIT_COMMITTER_EMAIL": "5+ana-missions[bot]@users.noreply.github.com",
+                   "LINEAR_API_KEY": "lin_oauth_turn", "LINEAR_TOKEN_EXPIRES": "2026-12-22T12:00:00Z"}
+        held = {"MISSION_GITHUB_APP_ID": "4242", "MISSION_GITHUB_APP_PRIVATE_KEY": "LS0tLS1CRUdJTiBSU0E=",
+                "MISSION_GITHUB_INSTALLATION_ID": "77", "MISSION_LINEAR_CLIENT_SECRET": "lin-secret",
+                "MISSION_LINEAR_REFRESH_TOKEN": "lin-refresh", "MISSION_LINEAR_STATE_KEY": "state-key"}
+        env = sandbox_run.sandbox_env({"MISSION_DISPATCH_ACTOR": "ana/captain", "MISSION_PUBLIC_BUS": "https://bus.example",
+                                       "MISSION_BUS_TOKENS": json.dumps({"ana": "user"}), **granted, **held})
+        for k, v in granted.items():
+            self.assertEqual(env[k], v)
+        for k, v in held.items():
+            self.assertNotIn(k, env)
+            self.assertNotIn(v, json.dumps(env))
+
+    def test_a_token_that_would_expire_mid_sandbox_stops_the_turn(self):
+        import datetime
+        now = datetime.datetime(2026, 12, 21, 12, 0, tzinfo=datetime.timezone.utc)
+        ok = {"MISSION_GITHUB_TOKEN_EXPIRES": "2026-12-21T13:00:00Z", "LINEAR_TOKEN_EXPIRES": "2026-12-22T12:00:00+00:00"}
+        self.assertEqual(sandbox_run.outlives(ok, 960, now), [])
+        self.assertEqual(sandbox_run.outlives({}, 960, now), [])
+        late = sandbox_run.outlives(ok, 2 * 3600, now)
+        self.assertEqual(len(late), 1)
+        self.assertIn("MISSION_GITHUB_TOKEN_EXPIRES is 2026-12-21T13:00:00Z, before the 7200s sandbox timeout ends", late[0])
+
     def test_resources_come_from_config(self):
         cfg = sandbox_run.config({"MISSION_SANDBOX_CPU": "2", "MISSION_SANDBOX_MEMORY_MB": "4096",
                                   "MISSION_SANDBOX_TIMEOUT_S": "600", "MISSION_SANDBOX_SECRETS": "a,b"})
@@ -285,6 +356,8 @@ SECRET_VALUES = {
     "MISSION_R2_ACCESS_KEY_ID": "r2-access-key-id", "MISSION_R2_SECRET_ACCESS_KEY": "r2-secret-access-key",
     "ANTHROPIC_API_KEY": "sk-ant-test-value", "OPENAI_API_KEY": "sk-openai-test-value",
     "MISSION_SLACK_SIGNING_SECRET": "slack-signing-secret", "MISSION_SLACK_BOT_TOKEN": "xoxb-slack-bot-token",
+    "MISSION_GITHUB_APP_ID": "4242", "MISSION_GITHUB_INSTALLATION_ID": "77",
+    "MISSION_GITHUB_APP_PRIVATE_KEY": "LS0tLS1CRUdJTiBSU0EgUFJJVkFURSBLRVktLS0tLQpib2R5Cg==",
 }
 
 
@@ -325,7 +398,7 @@ class CloudSecrets(unittest.TestCase):
 
     def assert_no_leak(self, out, *extra):
         for value in [*SECRET_VALUES.values(), *extra]:
-            if value not in ("mission-attachments",):
+            if value not in ("mission-attachments", "4242", "77"):
                 self.assertNotIn(value, out)
 
     def test_every_group_goes_through_a_private_json_file(self):
@@ -336,7 +409,7 @@ class CloudSecrets(unittest.TestCase):
         self.assertEqual(code, 0, out)
         calls = self.calls()
         names = [c["argv"][3] for c in calls]
-        self.assertEqual(names, ["mission-db", "mission-bus-tokens", "mission-r2", "mission-models", "mission-slack"])
+        self.assertEqual(names, ["mission-db", "mission-bus-tokens", "mission-r2", "mission-models", "mission-slack", "mission-github-app"])
         token = self.remote_token()
         self.assertEqual(len(token), 64)
         for c in calls:
@@ -374,6 +447,28 @@ class CloudSecrets(unittest.TestCase):
         self.assertEqual(tokens, {"aviral": "old-token-value"})
         self.assertIn("MISSION_BUS=https://old.example", (self.config / "remote.env").read_text())
         self.assert_no_leak(out, "old-token-value")
+
+    def test_the_github_app_goes_to_its_own_secret_and_never_to_models(self):
+        app = {"MISSION_GITHUB_APP_ID": "4242", "MISSION_GITHUB_INSTALLATION_ID": "77",
+               "MISSION_GITHUB_APP_PRIVATE_KEY": "LS0tLS1CRUdJTiBSU0EgUFJJVkFURSBLRVktLS0tLQo="}
+        self.env_file({"MISSION_BUS": SECRET_VALUES["MISSION_BUS"], "ANTHROPIC_API_KEY": "sk-ant-test-value", **app})
+        code, out = self.run_secrets()
+        self.assertEqual(code, 0, out)
+        keys = {c["argv"][3]: c["keys"] for c in self.calls()}
+        self.assertEqual(keys["mission-github-app"], app)
+        self.assertEqual(keys["mission-models"], {"ANTHROPIC_API_KEY": "sk-ant-test-value"})
+        self.assertNotIn(app["MISSION_GITHUB_APP_PRIVATE_KEY"], out + json.dumps([c["argv"] for c in self.calls()]))
+
+        self.log.unlink()
+        self.env_file({"MISSION_BUS": SECRET_VALUES["MISSION_BUS"], "MISSION_GITHUB_APP_ID": "4242"})
+        code, out = self.run_secrets()
+        self.assertEqual(code, 1, out)
+        self.assertIn("mission-github-app needs all of", out)
+        self.assertEqual(self.calls(), [])
+
+        self.env_file({"MISSION_BUS": SECRET_VALUES["MISSION_BUS"]})
+        code, out = self.run_secrets()
+        self.assertIn("skipped mission-github-app: agent turns get no GitHub token; deploy with MISSION_GITHUB=0", out)
 
     def test_given_tokens_leave_remote_env_alone(self):
         tokens = json.dumps({"ana": "ana-token-value", "ana/captain": "captain-token-value"})
@@ -469,7 +564,7 @@ def stat_mode(path):
 class AppDefinition(unittest.TestCase):
     def test_app_imports_and_registers_its_functions(self):
         probe = ("import warnings; warnings.simplefilter('ignore'); import app; "
-                 "print(','.join(sorted(app.app.registered_functions)), len(app.store))")
+                 "print(','.join(sorted(app.app.registered_functions)), len(app.store), len(app.github))")
         try:
             import modal  # noqa: F401
             cmd = [sys.executable, "-c", probe]
@@ -477,9 +572,9 @@ class AppDefinition(unittest.TestCase):
             if not shutil.which("uv"):
                 self.skipTest("neither the modal package nor uv is installed")
             cmd = ["uv", "run", "--quiet", "--no-project", "--with", f"modal=={MODAL_VERSION}", "python", "-c", probe]
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("MODAL_", "MISSION_R2"))}
-        for r2, secrets in (("1", 2), ("0", 1)):
-            p = subprocess.run(cmd, cwd=APP_DIR, capture_output=True, text=True, env=dict(env, MISSION_R2=r2))
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("MODAL_", "MISSION_R2", "MISSION_GITHUB"))}
+        for r2, github, secrets in (("1", "1", "2 1"), ("0", "0", "1 0")):
+            p = subprocess.run(cmd, cwd=APP_DIR, capture_output=True, text=True, env=dict(env, MISSION_R2=r2, MISSION_GITHUB=github))
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertEqual(p.stdout.strip(), f"api,dispatch_sweep,harness_versions,slack_sync,tick {secrets}")
 

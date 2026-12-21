@@ -18,6 +18,9 @@ func doctorEnv(t *testing.T, loc string) {
 	t.Setenv("MISSION_ACTOR", "")
 	t.Setenv("USER", "ana")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for _, k := range []string{"MISSION_GITHUB_APP_ID", "MISSION_GITHUB_INSTALLATION_ID", "MISSION_GITHUB_APP_PRIVATE_KEY", "MISSION_DISPATCH_CONFIG"} {
+		t.Setenv(k, "")
+	}
 }
 
 func doctorFileBus(t *testing.T) (string, *sqlitebus.Store) {
