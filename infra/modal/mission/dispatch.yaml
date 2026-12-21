@@ -21,4 +21,4 @@ actors:
   judge-*:
     harness: elsewhere
 github:
-  repos: [dotfiles, vault, missions]
+  repos: [dotfiles, vault]
