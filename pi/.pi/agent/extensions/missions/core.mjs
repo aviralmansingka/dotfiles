@@ -706,12 +706,7 @@ export class MissionBridge {
     }
     if (p.action === "ask") {
       if (!p.text?.trim()) throw new Error("Ask needs a question.");
-      const args = ["ask", handle, "--text", p.text, ...(p.step ? ["--step", p.step] : []), "--kind", "question"];
-      for (const option of p.options || []) args.push("--option", option);
-      if (p.multi) args.push("--multi");
-      if (p.recommend !== undefined && String(p.recommend).trim()) args.push("--recommend", String(p.recommend));
-      if (p.to) args.push("--to", p.to);
-      return this.call(args);
+      return this.call(["ask", handle, "--text", p.text, ...(p.step ? ["--step", p.step] : []), "--kind", "question"]);
     }
     if (p.action === "retry") {
       if (!p.step || !p.note?.trim()) throw new Error("Retry needs a step and a note.");

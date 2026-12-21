@@ -1551,14 +1551,3 @@ test("mission lifecycle hooks do not deliver legacy asks", async t => {
   assert.equal(timer.mock.callCount(), 0);
   assert.equal(readFileSync(path, "utf8"), ask);
 });
-
-test("ask forwards its options, multi, recommendation and recipient to the CLI", async () => {
-  const calls = [];
-  const env = { MISSION_STATE: mkdtempSync(join(tmpdir(), "ask-state-")), XDG_STATE_HOME: mkdtempSync(join(tmpdir(), "ask-xdg-")) };
-  const b = new MissionBridge({ env, run: async (binary, args) => { calls.push(args); return JSON.stringify({ ok: true, data: {} }); } });
-  await b.action(context("/tmp", "/tmp/pi"), { action: "ask", handle: "kit/board", step: "S03", text: "Which checks gate the merge?",
-    options: ["go test ./...; about 90s", "holo-drive tapes"], multi: true, recommend: "1", to: "commander" });
-  const args = calls.at(-1);
-  assert.deepEqual(args.slice(args.indexOf("ask")), ["ask", "kit/board", "--text", "Which checks gate the merge?", "--step", "S03", "--kind", "question",
-    "--option", "go test ./...; about 90s", "--option", "holo-drive tapes", "--multi", "--recommend", "1", "--to", "commander"]);
-});

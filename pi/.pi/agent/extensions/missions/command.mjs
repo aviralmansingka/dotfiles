@@ -28,7 +28,7 @@ function words(command) {
   return argv;
 }
 
-const switches = new Set("json record list multi take headless fresh here resume go quiescent stdin mark private unread demo".split(" "));
+const switches = new Set("json record list take headless fresh here resume go quiescent stdin mark private unread demo".split(" "));
 const options = {
   list: "", checks: "", demo: "", help: "", version: "", start: "", resume: "",
   status: "", show: "", next: "", review: "note",
@@ -41,7 +41,7 @@ const options = {
   heartbeat: "attempt", verify: "attempt",
   progress: "attempt event-id status actor summary next blocker evidence session-id session-file",
   hook: "handle attempt event-id session-id session-file tool message model pane workspace quiescent stdin",
-  ask: "list text step attempt kind to option multi recommend idempotency-key",
+  ask: "list text step attempt kind to option recommend idempotency-key",
   whoami: "", actors: "", channels: "private", holotable: "demo", holo: "demo",
   post: "file label evidence idempotency-key", reply: "file label evidence idempotency-key",
   read: "re by label text after before limit last mark", tail: "re by label text after last",
