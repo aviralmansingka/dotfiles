@@ -198,7 +198,7 @@ func cmdHolotable(a Args, parseErr error) int {
 		opts = append(opts, holotable.WithTasks(tasks))
 	}
 	if !a.Has("demo") {
-		opts = append(opts, holotable.WithCheckpoints(holotableCheckpoints{vault: vaultPath(a)}), holotableTasks(vaultPath(a), s))
+		opts = append(opts, holotable.WithCheckpoints(holotableCheckpoints{vault: vaultPath(a)}), holotable.WithAgents(newHolotableAgents(vaultPath(a))), holotableTasks(vaultPath(a), s))
 	}
 	if os.Getenv("REX_BLOCK") != "" {
 		opts = append(opts, holotable.WithCommandRunner(newHolotableRuns(vaultPath(a), busProfile(a))))

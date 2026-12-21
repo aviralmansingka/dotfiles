@@ -63,6 +63,9 @@ func (m *Model) openActions() {
 		items = append(items, sheetItem{"Approve " + id + "…", func() tea.Cmd { return m.startDecide(true) }},
 			sheetItem{"Ask for changes…", func() tea.Cmd { return m.startDecide(false) }})
 	}
+	if t, ok := agentTarget(msg); ok && m.agents != nil {
+		items = append(items, sheetItem{"Open " + t.who(), m.startOpenAgent})
+	}
 	if m.hasLinkPreviews(msg) {
 		items = append(items, sheetItem{"Remove preview", m.removePreview})
 	}
