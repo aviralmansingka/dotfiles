@@ -80,6 +80,7 @@ const (
 	actLabel
 	actApprove
 	actSendBack
+	actOpenAgent
 	actWriteHelp // a help row for a composer key; it resolves from no key
 )
 
@@ -154,6 +155,7 @@ var Keymap = []Binding{
 	bind("Messages", actEdit, "E", "edit your message; enter saves, esc cancels", "E"),
 	bind("Messages", actDelete, "D", "delete your message, after y to confirm", "D"),
 	bind("Messages", actLabel, "L", "toggle a label: blocked, done or k=v", "L"),
+	bind("Messages", actOpenAgent, "O", "open its agent in Rex: focus, maximize or revive", "O"),
 	bind("Checkpoints", actApprove, "A", "approve the selected checkpoint post, with a note", "A"),
 	bind("Checkpoints", actSendBack, "V", "ask for changes: the step starts over with your note", "V"),
 	bind("Scheduled", actWriteHelp, "x / e / t / r", "cancel, edit text, change time, repeat"),

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"mission.local/prototype/internal/ports/bus"
 )
 
 func TestHolotableBordersAlignInTmux(t *testing.T) {
@@ -86,4 +88,63 @@ func borderColumn(row string) int {
 		col += ansi.StringWidth(string(r))
 	}
 	return -1
+}
+
+func TestHolotableOOutsideRexCopiesTheOpenCommandInTmux(t *testing.T) {
+	if os.Getenv("HOLOTABLE_TMUX_CHECK") != "1" {
+		t.Skip("launches a live tmux session; set HOLOTABLE_TMUX_CHECK=1 to run")
+	}
+	tmuxBin, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Skip("tmux is not installed")
+	}
+	d := newOpenDesk(t)
+	dir := t.TempDir()
+	busPath := filepath.Join(dir, "bus.db")
+	t.Setenv("MISSION_BUS", busPath)
+	b, err := openBus(t.Context())
+	must(t, err)
+	must(t, b.CreateChannel(t.Context(), "m/"+d.h, false, "aviral"))
+	_, err = b.Post(t.Context(), bus.PostInput{Channel: "m/" + d.h, Author: "aviral/" + openTrooper, Reserved: true, Text: "S01 done: tests green"})
+	must(t, err)
+	b.Close()
+	argv, _ := json.Marshal([]string{"holotable"})
+	socket := "holotable-o-" + filepath.Base(dir)
+	tmux := func(args ...string) (string, error) {
+		cmd := exec.Command(tmuxBin, append([]string{"-L", socket, "-f", "/dev/null"}, args...)...)
+		cmd.Env = append(os.Environ(), "LANG=C.UTF-8", "TMUX=")
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	inner := fmt.Sprintf("env -u REX_BLOCK -u REX_SESSION %s='%s' USER=aviral MISSION_ACTOR= MISSION_BUS=%s MISSION_VAULT=%s HOME=%s XDG_STATE_HOME=%s %s; sleep 60",
+		helperArgv, argv, busPath, d.s.Store.VaultPath(), dir, dir, os.Args[0])
+	if out, err := tmux("-u", "new-session", "-d", "-s", "h", "-x", "140", "-y", "30", inner); err != nil {
+		t.Fatalf("tmux new-session: %v\n%s", err, out)
+	}
+	t.Cleanup(func() { tmux("kill-server") })
+	screen := func(want string) string {
+		t.Helper()
+		deadline := time.Now().Add(15 * time.Second)
+		for {
+			out, err := tmux("capture-pane", "-p", "-t", "h")
+			if err != nil {
+				t.Fatalf("tmux capture-pane: %v\n%s", err, out)
+			}
+			if strings.Contains(out, want) {
+				return out
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("waiting for %q:\n%s", want, out)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	screen("? help")
+	tmux("send-keys", "-t", "h", "C-k")
+	tmux("send-keys", "-t", "h", "-l", "test-mission")
+	tmux("send-keys", "-t", "h", "Enter")
+	screen("S01 done: tests green")
+	tmux("send-keys", "-t", "h", "-l", "GO")
+	out := screen("not in Rex · copied: mission open --actor " + openTrooper)
+	t.Logf("holotable after O:\n%s", out)
 }
