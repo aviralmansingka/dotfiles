@@ -327,6 +327,9 @@ func (m *Model) Render() string {
 			frame = m.overlay(frame, box)
 		}
 	}
+	if m.archiving != nil {
+		frame = m.overlay(frame, m.archiveBox())
+	}
 	if m.help {
 		frame = m.overlay(frame, m.helpBox())
 	}
@@ -611,6 +614,8 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		lead, label = "  ◉ ", r.label
 	case entryScheduled:
 		lead, label = "  ⏲ ", r.label
+	case entryProjects:
+		lead, label = "  ▣ ", r.label
 	default:
 		lead, label = "   ", r.label
 	}
@@ -621,9 +626,11 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 	switch {
 	case r.kind == entryGroup:
 		style = m.pal.fg(m.pal.grey2)
+	case r.archived:
+		style = m.pal.fg(m.pal.faint)
 	case r.unread > 0:
 		style = m.pal.fg(m.pal.bright).Bold(true)
-	case r.kind == entryInbox || r.kind == entryThreads || r.kind == entryTasks || r.kind == entryScheduled:
+	case r.kind == entryInbox || r.kind == entryThreads || r.kind == entryTasks || r.kind == entryScheduled || r.kind == entryProjects:
 		style = m.pal.fg(m.pal.text)
 	}
 	if selected {
@@ -634,6 +641,8 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		badge = m.roundPill(m.unreadText(r))
 	} else if r.kind == entryScheduled && r.count > 0 {
 		badge = m.pill(m.pal.solid, m.pal.text, true, fmt.Sprint(r.count))
+	} else if g := missionStatusGlyph(r.status); g != "" && !r.archived {
+		badge = m.statusColor(r.status).Render(g) + " "
 	} else if r.count > 0 {
 		// Board's open-task count is plain text, not an unread pill.
 		badge = m.pal.fg(m.pal.muted).Render(fmt.Sprintf("%d ", r.count))
@@ -714,6 +723,8 @@ func (m *Model) paneHead(w int) (string, string) {
 		title, sub = "★ Thread #"+m.view.path, "followed thread"
 	case entryScheduled:
 		title, sub = "⏲ Scheduled", "x cancel · e edit · t time · r repeat"
+	case entryProjects:
+		return "▣ Projects", m.projectsSub()
 	default:
 		title = "# " + channelName(m.view.path)
 		if m.view.path != channelName(m.view.path) {
@@ -1074,6 +1085,8 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 	switch {
 	case m.opened && m.view.kind == entryTasks:
 		return m.taskLines(w)
+	case m.opened && m.view.kind == entryProjects:
+		return m.projectLines(w)
 	case m.loading || !m.opened:
 		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("Loading…"), w)}, nil, 0, 1
 	case len(m.items) == 0 && m.view.kind == entryScheduled:

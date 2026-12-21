@@ -64,6 +64,12 @@ type Outbox interface {
 	Outbox(ctx context.Context, handle string) ([]Outbound, error)
 }
 
+type Projects interface {
+	MissionProjects(ctx context.Context) ([]mission.Project, error)
+	PutMissionProject(ctx context.Context, p mission.Project) error
+	DeleteMissionProject(ctx context.Context, name string) error
+}
+
 type Repos interface {
 	MissionRepo(ctx context.Context, slug string) (mission.Repo, error)
 	MissionRepos(ctx context.Context) ([]mission.Repo, error)

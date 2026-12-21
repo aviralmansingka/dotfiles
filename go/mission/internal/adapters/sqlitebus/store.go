@@ -824,6 +824,30 @@ func (s *Store) CreateChannel(ctx context.Context, path string, private bool, ac
 	})
 }
 
+func (s *Store) ArchiveChannel(ctx context.Context, actor, path string, archived bool) error {
+	if err := bus.ValidActor(actor); err != nil {
+		return err
+	}
+	if err := bus.ValidChannel(path); err != nil {
+		return err
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		at, by := sql.NullString{String: s.stamp(), Valid: archived}, actor
+		if !archived {
+			by = ""
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE channels SET archived_at = ?, archived_by = ? WHERE path = ?`, at, by, path)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("%w: channel %s", bus.ErrNotFound, path)
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO changes(message, kind, actor, at) VALUES (NULL, 'archive', ?, ?)`, actor, s.stamp())
+		return err
+	})
+}
+
 func (s *Store) Channels(ctx context.Context, f bus.ChannelFilter) ([]bus.Channel, error) {
 	if f.Actor != "" {
 		if err := bus.ValidActor(f.Actor); err != nil {
@@ -844,7 +868,7 @@ func (s *Store) Channels(ctx context.Context, f bus.ChannelFilter) ([]bus.Channe
 	if len(where) > 0 {
 		clause = "WHERE " + strings.Join(where, " AND ")
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT c.path, c.private, c.created_by, c.created_at,
+	rows, err := s.db.QueryContext(ctx, `SELECT c.path, c.private, c.created_by, c.created_at, c.archived_at, c.archived_by,
 	COALESCE((SELECT MAX(id) FROM messages WHERE channel = c.path), 0),
 	(SELECT COUNT(*) FROM messages WHERE channel = c.path),
 	CASE WHEN ? = '' THEN 0 ELSE (
@@ -860,10 +884,12 @@ FROM channels c `+clause+` ORDER BY c.path`, args...)
 	for rows.Next() {
 		var c bus.Channel
 		var at string
-		if err := rows.Scan(&c.Path, &c.Private, &c.CreatedBy, &at, &c.LastID, &c.Count, &c.Unread); err != nil {
+		var archived sql.NullString
+		if err := rows.Scan(&c.Path, &c.Private, &c.CreatedBy, &at, &archived, &c.ArchivedBy, &c.LastID, &c.Count, &c.Unread); err != nil {
 			return nil, err
 		}
 		c.CreatedAt = parseTime(at)
+		c.ArchivedAt = optionalTime(archived)
 		out = append(out, c)
 	}
 	return out, rows.Err()

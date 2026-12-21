@@ -55,6 +55,7 @@ Setup and demo:
   mission repo add REPO --checkout DIR --tracker github --github-repo OWNER/REPO
   mission repo add REPO --checkout DIR --tracker linear --linear-team KEY_OR_UUID
       [--linear-state STATUS=NAME]...    Example: --linear-state 'waiting=In Review'
+  mission project add NAME --repo REPO [--label KEY:VALUE] | project list | project rm NAME
   mission workspace REPO/SLUG [--base main] [--root PATH | --cwd EXISTING_WORKTREE]
   mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE --workspace ID --pane ID
   mission demo --state-dir ./demo         Seed isolated, simulated records
@@ -197,7 +198,7 @@ func execute(argv []string) int {
 }
 
 func writeVerb(cmd string, a Args) string {
-	for _, group := range []string{"step", "checkpoint", "review", "repo"} {
+	for _, group := range []string{"step", "checkpoint", "review", "repo", "project"} {
 		if cmd == group && a.At(1) != "" {
 			return "mission " + cmd + " " + a.At(1)
 		}
@@ -228,6 +229,8 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 		return cmdAccept(a, s)
 	case "repo":
 		return cmdRepo(a, s)
+	case "project":
+		return cmdProject(a, s)
 	case "migrate":
 		return cmdMigrate(a, s)
 	case "tracker":

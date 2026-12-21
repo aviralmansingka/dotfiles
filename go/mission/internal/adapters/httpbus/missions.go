@@ -13,6 +13,7 @@ var (
 	_ missions.Missions = (*Client)(nil)
 	_ missions.Outbox   = (*Client)(nil)
 	_ missions.Repos    = (*Client)(nil)
+	_ missions.Projects = (*Client)(nil)
 )
 
 const missionCallLimit = 16 << 20
@@ -58,6 +59,10 @@ type outboxRetryArgs struct {
 	Cause  string    `json:"cause"`
 }
 
+type nameArgs struct {
+	Name string `json:"name"`
+}
+
 type slugArgs struct {
 	Slug string `json:"slug"`
 }
@@ -99,6 +104,15 @@ func missionMethods() map[string]method {
 		}),
 		"mission_repo_put": call(false, false, func(ctx context.Context, h *Handler, p string, r mission.Repo) (any, error) {
 			return h.Backend.PutMissionRepo(ctx, r)
+		}),
+		"mission_projects": call(false, false, func(ctx context.Context, h *Handler, p string, _ struct{}) (any, error) {
+			return h.Backend.MissionProjects(ctx)
+		}),
+		"mission_project_put": call(false, false, func(ctx context.Context, h *Handler, p string, pr mission.Project) (any, error) {
+			return nil, h.Backend.PutMissionProject(ctx, pr)
+		}),
+		"mission_project_delete": call(false, false, func(ctx context.Context, h *Handler, p string, a nameArgs) (any, error) {
+			return nil, h.Backend.DeleteMissionProject(ctx, a.Name)
 		}),
 	}
 }
@@ -149,4 +163,16 @@ func (c *Client) MissionRepos(ctx context.Context) ([]mission.Repo, error) {
 
 func (c *Client) PutMissionRepo(ctx context.Context, r mission.Repo) (mission.Repo, error) {
 	return get[mission.Repo](c, ctx, "mission_repo_put", r)
+}
+
+func (c *Client) MissionProjects(ctx context.Context) ([]mission.Project, error) {
+	return get[[]mission.Project](c, ctx, "mission_projects", struct{}{})
+}
+
+func (c *Client) PutMissionProject(ctx context.Context, p mission.Project) error {
+	return c.call(ctx, "mission_project_put", p, nil)
+}
+
+func (c *Client) DeleteMissionProject(ctx context.Context, name string) error {
+	return c.call(ctx, "mission_project_delete", nameArgs{Name: name}, nil)
 }

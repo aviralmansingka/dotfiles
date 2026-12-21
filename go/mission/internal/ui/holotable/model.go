@@ -69,6 +69,7 @@ const (
 	entryThreads      // threads with replies newer than the actor's last view
 	entryFollowThread // a followed thread, path is its root id
 	entryScheduled
+	entryProjects
 )
 
 // sideRow is one sidebar line. Inbox, Tasks, channels and section
@@ -84,6 +85,8 @@ type sideRow struct {
 	count    int // a plain count at the right edge (open tasks); 0 shows none
 	private  bool
 	followed bool
+	archived bool
+	status   string
 }
 
 func (r sideRow) selectable() bool { return r.kind != entryHeading }
@@ -107,6 +110,8 @@ func (v view) Location() string {
 		return "thread " + v.path
 	case entryScheduled:
 		return "scheduled"
+	case entryProjects:
+		return "projects"
 	case entryChannel:
 		return "#" + v.path
 	}
@@ -229,6 +234,12 @@ type Model struct {
 	picking *filePick
 
 	channels       []bus.Channel
+	projects       ProjectSource
+	book           ProjectBook
+	bookSeen       map[string]bool
+	showArchived   bool
+	archiving      *archiveAsk
+	projCur        int
 	listed         bool // the channel list has arrived at least once
 	inbox          int
 	watches        []bus.FollowTarget
@@ -442,6 +453,7 @@ const (
 	srcFollow
 	srcNotify
 	srcSchedules
+	srcProjects
 	numSources
 )
 
@@ -518,7 +530,7 @@ func (m *Model) setPalette(dark bool) {
 // Init asks the terminal for its background, loads the fold state, and reads
 // the store's head, which starts the first loads and the live follow.
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, m.loadState(), m.start(), m.loadTasks(), m.watchTasks())
+	return tea.Batch(tea.RequestBackgroundColor, m.loadState(), m.start(), m.loadTasks(), m.watchTasks(), m.loadBook())
 }
 
 func (m *Model) start() tea.Cmd {
@@ -589,7 +601,7 @@ func (m *Model) pruneFolds() bool {
 		return false
 	}
 	keys := map[string]bool{}
-	for _, sec := range buildSections(m.channels) {
+	for _, sec := range buildSections(m.channels, m.book) {
 		keys[sec.Key] = true
 	}
 	pruned := false
@@ -769,6 +781,10 @@ func (m *Model) loadItems(refresh bool) tea.Cmd {
 		m.items, m.loading, m.posts = nil, false, nil
 		return m.loadTasks()
 	}
+	if m.view.kind == entryProjects {
+		m.items, m.loading, m.posts = nil, false, nil
+		return m.loadBook()
+	}
 	if m.view.kind == entryScheduled {
 		if !refresh {
 			m.mainCur = 0
@@ -892,7 +908,7 @@ func (m *Model) loadThread() tea.Cmd {
 	if m.view.kind == entryTasks {
 		return m.loadDetail()
 	}
-	if !m.threadOpen || len(m.items) == 0 || m.view.kind == entryScheduled {
+	if !m.threadOpen || len(m.items) == 0 || m.view.kind == entryScheduled || m.view.kind == entryProjects {
 		return nil
 	}
 	m.threadID = m.items[m.mainCur].msg.ID
@@ -1075,7 +1091,15 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		for _, id := range v.threadIDs {
 			m.threadInbox[id] = true
 		}
-		return tea.Batch(m.rebuildSide(), m.saveIfPruned(), m.scheduleWake(v.wake))
+		var book tea.Cmd
+		if m.bookStale() {
+			book = m.loadBook()
+		}
+		return tea.Batch(m.rebuildSide(), m.saveIfPruned(), m.scheduleWake(v.wake), book)
+	case bookMsg:
+		return m.applyBook(v)
+	case archivedMsg:
+		return m.applyArchived(v)
 	case itemsMsg:
 		return m.applyItems(v)
 	case threadMsg:
@@ -1430,11 +1454,14 @@ func (m *Model) rebuildSide() tea.Cmd {
 		m.side = []sideRow{{kind: entryInbox, label: "Inbox", unread: int64(m.inbox)},
 			{kind: entryThreads, label: "Tags", unread: int64(m.threadsUnread)},
 			{kind: entryTasks, label: "Tasks", count: m.openTaskCount()}}
+		if m.projects != nil {
+			m.side = append(m.side, sideRow{kind: entryProjects, label: "Projects", count: len(m.book.Projects)})
+		}
 	}
 	if len(m.schedules) > 0 || m.view.kind == entryScheduled {
 		m.side = append(m.side, sideRow{kind: entryScheduled, label: "Scheduled", count: len(m.schedules)})
 	}
-	for _, sec := range buildSections(m.channels) {
+	for _, sec := range m.sections() {
 		folded := m.folded[sec.Key]
 		if len(m.side) > 0 {
 			m.side = append(m.side, sideRow{kind: entryHeading})
@@ -1447,7 +1474,12 @@ func (m *Model) rebuildSide() tea.Cmd {
 			if folded && ch.Unread == 0 && !following && !(m.view.kind == entryChannel && m.view.path == ch.Path) {
 				continue
 			}
-			m.side = append(m.side, sideRow{kind: entryChannel, label: "# " + ch.Name, path: ch.Path, unread: ch.Unread, private: ch.Private, followed: following})
+			label, unread := "# "+ch.Name, ch.Unread
+			if ch.Archived != nil {
+				label, unread = archivedLabel(ch), 0
+			}
+			m.side = append(m.side, sideRow{kind: entryChannel, label: label, path: ch.Path, unread: unread, private: ch.Private, followed: following,
+				archived: ch.Archived != nil, status: ch.Status})
 		}
 	}
 	for _, f := range m.watches {
@@ -1488,8 +1520,31 @@ func (m *Model) rebuildSide() tea.Cmd {
 		cursor = sideRow{kind: first.kind, path: first.path}
 		open = m.loadItems(false)
 	}
+	prev := m.sideCur
 	m.sideCur = m.rowOf(cursor.kind, cursor.path)
+	if cursor.kind == entryChannel && !m.listedRow(cursor.kind, cursor.path) {
+		m.sideCur = m.nearestRow(prev)
+	}
 	return open
+}
+
+func (m *Model) listedRow(kind entryKind, path string) bool {
+	for _, r := range m.side {
+		if r.kind == kind && r.path == path {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Model) nearestRow(i int) int {
+	i = min(i, len(m.side)-1)
+	for j := i; j >= 0; j-- {
+		if m.side[j].selectable() {
+			return j
+		}
+	}
+	return max(0, i)
 }
 
 // rowOf is the sidebar row of an entry, else of the open view, else the first.
@@ -1546,6 +1601,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if m.confirmDel != 0 {
 		return m.confirmKey(msg)
+	}
+	if m.archiving != nil {
+		return m.archiveKey(msg)
 	}
 	if m.reacting != nil {
 		return m.reactKey(msg)
@@ -1639,7 +1697,12 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case actLabel:
 		return m.startLabel()
 	case actApprove, actSendBack:
+		if _, ok := m.archiveTarget(); act == actApprove && (ok || m.view.kind == entryProjects && m.focus == PaneMain) {
+			return m.startArchive()
+		}
 		return m.startDecide(act == actApprove)
+	case actArchived:
+		return m.toggleArchived()
 	case actOpenAgent:
 		return m.startOpenAgent()
 	case actPin:
@@ -1838,6 +1901,9 @@ func (m *Model) open() tea.Cmd {
 		}
 		m.focus = PaneMain
 	case PaneMain:
+		if m.view.kind == entryProjects {
+			return m.openProjRow()
+		}
 		if m.view.kind == entryTasks {
 			if len(m.taskRows) == 0 {
 				return nil
@@ -1873,7 +1939,7 @@ func (m *Model) fold() tea.Cmd {
 	case r.foldable:
 		return m.toggleFold(r.path)
 	case r.kind == entryChannel:
-		parent := sectionOf(r.path)
+		parent := m.sectionOf(r.path)
 		cmd := m.toggleFold(parent)
 		for i, row := range m.side {
 			if row.path == parent && row.kind == entryGroup {
@@ -1898,7 +1964,7 @@ func (m *Model) toggleFold(path string) tea.Cmd {
 // jumpUnread opens the next (dir 1) or previous (dir -1) channel in sidebar
 // order that has unread messages, wrapping around, folded sections included.
 func (m *Model) jumpUnread(dir int) tea.Cmd {
-	order := channelOrder(buildSections(m.channels))
+	order := channelOrder(m.sections())
 	n := len(order)
 	pos := -1
 	if dir < 0 {
@@ -1965,6 +2031,9 @@ func (m *Model) moveBy(delta int) tea.Cmd {
 	case PaneMain:
 		if m.view.kind == entryTasks {
 			return m.moveTask(delta)
+		}
+		if m.view.kind == entryProjects {
+			return m.moveProj(delta)
 		}
 		m.arrivedMain = map[int64]bool{} // scrolling clears "↓ N new"
 		before := m.mainCur
