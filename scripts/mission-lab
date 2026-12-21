@@ -3,6 +3,8 @@ set -euo pipefail
 
 serve_path=host/homelab/mission-serve
 client_path=shared/mission
+store_path=shared/mission-cloud
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 port=7443
 
 die() {
@@ -10,27 +12,89 @@ die() {
   exit 1
 }
 
-[ "$#" -eq 1 ] && [ "$1" = init ] || {
-  echo "usage: mission-lab init" >&2
+usage() {
+  echo "usage: mission-lab {init|move}" >&2
   exit 64
 }
-command -v openbao-hosts >/dev/null 2>&1 || die "run this on the lab; openbao-hosts is not here"
-user="${MISSION_BUS_USER:-${USER:-}}"
-[[ "$user" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "set MISSION_BUS_USER (or USER) to your bus user name"
-host="$(tailscale status --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')"
-[ -n "$host" ] || die "tailscale reports no DNS name for this machine"
 
 new_token() {
   od -An -tx1 -N32 /dev/urandom | tr -d ' \n'
 }
-user_token="$(new_token)"
-tokens="$(MISSION_LAB_USER="$user" MISSION_LAB_USER_TOKEN="$user_token" MISSION_LAB_COMMANDER_TOKEN="$(new_token)" python3 -c '
+
+[ "$#" -eq 1 ] || usage
+command -v openbao-hosts >/dev/null 2>&1 || die "run this on the lab; openbao-hosts is not here"
+
+cmd_init() {
+  local user host user_token tokens
+  user="${MISSION_BUS_USER:-${USER:-}}"
+  [[ "$user" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "set MISSION_BUS_USER (or USER) to your bus user name"
+  host="$(tailscale status --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')"
+  [ -n "$host" ] || die "tailscale reports no DNS name for this machine"
+  user_token="$(new_token)"
+  tokens="$(MISSION_LAB_USER="$user" MISSION_LAB_USER_TOKEN="$user_token" MISSION_LAB_COMMANDER_TOKEN="$(new_token)" python3 -c '
 import json, os
 user = os.environ["MISSION_LAB_USER"]
 print(json.dumps({user: os.environ["MISSION_LAB_USER_TOKEN"], user + "/commander": os.environ["MISSION_LAB_COMMANDER_TOKEN"]}, sort_keys=True, separators=(",", ":")))')"
 
-printf 'MISSION_BUS_TOKENS=%s\n' "$tokens" | openbao-hosts put-env "$serve_path"
-printf 'MISSION_BUS_URL=%s\nMISSION_BUS_TOKEN=%s\nMISSION_USER=%s\n' "https://$host:$port" "$user_token" "$user" | openbao-hosts put-env "$client_path"
-systemctl --user try-restart mission-serve.service 2>/dev/null || true
-echo "mission-lab: the lab's bus is https://$host:$port, as $user"
-echo "next: just switch here; then on each client: just mission-remote && mission doctor"
+  printf 'MISSION_BUS_TOKENS=%s\n' "$tokens" | openbao-hosts put-env "$serve_path"
+  printf 'MISSION_BUS_URL=%s\nMISSION_BUS_TOKEN=%s\nMISSION_USER=%s\n' "https://$host:$port" "$user_token" "$user" | openbao-hosts put-env "$client_path"
+  systemctl --user try-restart mission-serve.service 2>/dev/null || true
+  echo "mission-lab: the lab's bus is https://$host:$port, as $user"
+  echo "next: just switch here; then on each client: just mission-remote && mission doctor"
+}
+
+writers=(mission-slack.service mission-dispatch-commander.service mission-serve.service)
+
+on_postgres() {
+  env -u MISSION_BUS bao-exec "$store_path" -- "$mission" "$@"
+}
+
+cmd_move() {
+  mission="${MISSION_BIN:-$HOME/.local/bin/mission}"
+  old_bus="${MISSION_OLD_BUS:-$HOME/.local/state/mission/bus.db}"
+  grep -Eq '^[^#]*fleet\.mission\.bus *= *"postgres"' "$repo/nix/hosts/homelab.nix" ||
+    die "nix/hosts/homelab.nix does not set fleet.mission.bus = \"postgres\"; pull the change first. Nothing was moved"
+  [ -f "$old_bus" ] || die "no file bus at $old_bus. Nothing was moved"
+  "$repo/scripts/mission-cloud" remote
+  echo "mission-lab: rehearsing the copy; nothing is kept"
+  local rehearsal
+  if rehearsal="$(on_postgres import --from "$old_bus" --dry-run --json)"; then
+    echo "$rehearsal"
+    copy_bus
+  elif [[ "$rehearsal" == *'"code": "bus_moved"'* ]]; then
+    echo "mission-lab: the data already moved; finishing the switch"
+  else
+    echo "$rehearsal" >&2
+    die "the rehearsal failed; nothing was moved"
+  fi
+  (cd "$repo" && just switch)
+  systemctl --user restart "${writers[@]}" 2>/dev/null || true
+  check_bus
+}
+
+copy_bus() {
+  echo "mission-lab: stopping the bus services and copying for real"
+  systemctl --user stop "${writers[@]}" 2>/dev/null || true
+  if ! on_postgres import --from "$old_bus"; then
+    systemctl --user start "${writers[@]}" 2>/dev/null || true
+    die "the import failed, so the services are back on $old_bus"
+  fi
+}
+
+check_bus() {
+  local tries
+  for tries in 1 2 3 4 5 6; do
+    if env -u MISSION_BUS -u MISSION_BUS_TOKEN "$mission" doctor; then
+      echo "mission-lab: the bus is on Postgres; restart any open Holotable, then on each other host: just mission-remote && mission doctor"
+      return
+    fi
+    [ "$tries" = 6 ] || sleep "${MISSION_LAB_PAUSE:-5}"
+  done
+  die "the data is on Postgres, but doctor fails: journalctl --user -u mission-serve"
+}
+
+case "$1" in
+  init) cmd_init ;;
+  move) cmd_move ;;
+  *) usage ;;
+esac

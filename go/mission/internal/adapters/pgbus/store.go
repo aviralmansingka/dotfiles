@@ -36,6 +36,8 @@ type Store struct {
 	bucket blob.Bucket
 	now    func() time.Time
 	poll   time.Duration
+	outage time.Duration
+	feed   *feed
 }
 
 var _ bus.Store = (*Store)(nil)
@@ -63,7 +65,7 @@ func Open(ctx context.Context, dsn string, cache blob.Store, bucket blob.Bucket)
 	db.SetMaxIdleConns(pool)
 	db.SetConnMaxIdleTime(time.Minute)
 	s := &Store{db: db, cache: cache, bucket: bucket, now: func() time.Time { return clock.Now().UTC() },
-		poll: 100 * time.Millisecond}
+		poll: 100 * time.Millisecond, outage: outageAllowed, feed: newFeed()}
 	if err := s.migrate(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -71,7 +73,10 @@ func Open(ctx context.Context, dsn string, cache blob.Store, bucket blob.Bucket)
 	return s, nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	s.feed.close()
+	return s.db.Close()
+}
 
 func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
 	var v int
@@ -1245,32 +1250,9 @@ func (s *Store) cursor(ctx context.Context, query string) (int64, error) {
 }
 
 func (s *Store) Wait(ctx context.Context, after int64) (int64, error) {
-	return s.waitFor(ctx, after, s.Head)
+	return s.waitFor(ctx, after, func(c cursors) int64 { return c.head })
 }
 
 func (s *Store) WaitRev(ctx context.Context, after int64) (int64, error) {
-	return s.waitFor(ctx, after, s.Rev)
-}
-
-// waitFor re-polls the cursor: a pooled connection keeps no LISTEN session.
-func (s *Store) waitFor(ctx context.Context, after int64, cursor func(context.Context) (int64, error)) (int64, error) {
-	t := time.NewTicker(s.poll)
-	defer t.Stop()
-	for {
-		id, err := cursor(ctx)
-		if ctx.Err() != nil {
-			return 0, ctx.Err()
-		}
-		if err != nil {
-			return 0, err
-		}
-		if id > after {
-			return id, nil
-		}
-		select {
-		case <-ctx.Done():
-			return 0, ctx.Err()
-		case <-t.C:
-		}
-	}
+	return s.waitFor(ctx, after, func(c cursors) int64 { return c.rev })
 }

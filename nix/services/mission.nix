@@ -8,10 +8,11 @@
 let
   cfg = config.fleet.mission;
   baoExec = import ../lib/bao-exec.nix { inherit lib pkgs; };
-  cloud = cfg.bus == "cloud";
+  postgres = cfg.bus == "postgres";
+  storeEntries = lib.optional postgres "shared/mission-cloud";
   githubRepos = cfg.githubRepos or [ ];
   github = githubRepos != [ ];
-  dispatchEntries = lib.optional cloud "shared/mission-cloud" ++ lib.optional github "shared/mission-github-app";
+  dispatchEntries = storeEntries ++ lib.optional github "shared/mission-github-app" ++ lib.optional (cfg.linear or false) "shared/mission-linear";
   mission = "%h/.local/bin/mission";
   unitPath = "%h/.nix-profile/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin";
   serveListen = "127.0.0.1:7298";
@@ -78,14 +79,14 @@ in
     bus = lib.mkOption {
       type = lib.types.enum [
         "local"
-        "cloud"
+        "postgres"
       ];
       default = "local";
       description = ''
-        Which bus the lab's mission services use. "local": the lab's own store; the lab runs the
-        Slack bridge over Socket Mode (host/homelab/mission-slack) and the dispatcher for Cody
-        and the crew. "cloud": Postgres from shared/mission-cloud; Slack runs on Modal, so the
-        lab runs only that dispatcher. docs/mission-slack.md has the switch.
+        Where the lab keeps the bus. "local": its own SQLite file. "postgres": PlanetScale and R2,
+        with the credentials from shared/mission-cloud. Either way the lab runs the server every
+        other device logs in to, the Slack bridge and the dispatcher. docs/mission-deploy.md has
+        the move from one to the other.
       '';
     };
 
@@ -100,6 +101,12 @@ in
         Repos the lab dispatcher's turns get a GitHub App installation token for. Non-empty
         wraps the dispatcher in bao-exec shared/mission-github-app (docs/mission-deploy.md).
       '';
+    };
+
+    linear = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Give the lab dispatcher's turns a Linear token, from shared/mission-linear.";
     };
 
     dispatchConfig = lib.mkOption {
@@ -118,11 +125,11 @@ in
       outerPaths = lib.init dispatchEntries;
       command = "${mission} dispatch --config ${dispatchConfig}";
     };
-  }
-  // lib.optionalAttrs (!cloud) {
+
     mission-slack = daemon {
       description = "Mission Slack bridge (Socket Mode): tag @Cody";
       path = "host/homelab/mission-slack";
+      outerPaths = storeEntries;
       command = "${mission} slack run";
       conditions = [ "%h/.config/mission/slack.yaml" ];
     };
@@ -130,6 +137,7 @@ in
     mission-serve = daemon {
       description = "The lab's mission bus over HTTP on loopback, for Tailscale Serve";
       path = "host/homelab/mission-serve";
+      outerPaths = storeEntries;
       command = "${mission} serve --listen ${serveListen}";
     };
 

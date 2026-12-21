@@ -3,6 +3,7 @@ package httpbus
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,7 +28,19 @@ type Client struct {
 	Token string
 	HTTP  *http.Client
 	Cache blob.Store
+	Ride  time.Duration
 }
+
+const (
+	callTimeout = 60 * time.Second
+	maxDialWait = 2 * time.Second
+	waitGrace   = 10 * time.Second
+	rideOut     = 45 * time.Second
+)
+
+var errUnreachable = errors.New("bus server unreachable")
+
+func (c *Client) patience() time.Duration { return cmp.Or(c.Ride, rideOut) }
 
 var _ bus.Store = (*Client)(nil)
 
@@ -58,7 +71,13 @@ func Dial(base string, cache blob.Store) (*Client, error) {
 	if token == "" {
 		return nil, fmt.Errorf("%w: MISSION_BUS=%s needs MISSION_BUS_TOKEN in the environment or in %s", bus.ErrInvalid, base, RemoteEnvPath())
 	}
-	return &Client{Base: strings.TrimSuffix(base, "/"), Token: token, HTTP: &http.Client{}, Cache: cache}, nil
+	return &Client{Base: strings.TrimSuffix(base, "/"), Token: token, HTTP: &http.Client{Transport: transport()}, Cache: cache}, nil
+}
+
+func transport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.HTTP2 = &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 10 * time.Second}
+	return t
 }
 
 func RemoteEnvPath() string {
@@ -98,17 +117,20 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader) (*
 	if method == http.MethodPost {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.reach(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errUnreachable, err)
 	}
 	if resp.StatusCode >= 300 {
 		defer resp.Body.Close()
 		var e wireError
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout {
+			return nil, fmt.Errorf("%w: %s %s: %s", errUnreachable, method, path, resp.Status)
+		}
 		if json.Unmarshal(data, &e) != nil || e.Code == "" {
 			return nil, fmt.Errorf("bus server: %s %s: %s: %s", method, path, resp.Status, strings.TrimSpace(string(data)))
 		}
@@ -117,10 +139,35 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader) (*
 	return resp, nil
 }
 
+func (c *Client) reach(req *http.Request) (*http.Response, error) {
+	for wait := 200 * time.Millisecond; ; wait *= 2 {
+		resp, err := c.HTTP.Do(req)
+		var dial *net.OpError
+		if err == nil || !errors.As(err, &dial) || dial.Op != "dial" || wait > maxDialWait || req.Body != nil && req.GetBody == nil {
+			return resp, err
+		}
+		select {
+		case <-req.Context().Done():
+			return nil, err
+		case <-time.After(wait):
+		}
+		if req.GetBody != nil {
+			if req.Body, err = req.GetBody(); err != nil {
+				return nil, err
+			}
+		}
+	}
+}
+
 func (c *Client) call(ctx context.Context, name string, args, out any) error {
 	body, err := json.Marshal(args)
 	if err != nil {
 		return err
+	}
+	if name != "wait" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, callTimeout)
+		defer cancel()
 	}
 	resp, err := c.do(ctx, http.MethodPost, "/v1/call/"+name, bytes.NewReader(body))
 	if err != nil {
@@ -334,6 +381,8 @@ func (c *Client) WaitRev(ctx context.Context, after int64) (int64, error) {
 
 // wait re-polls the server's bounded wait until a cursor passes after or ctx ends.
 func (c *Client) wait(ctx context.Context, after int64, rev bool) (int64, error) {
+	var lostAt time.Time
+	pause := 250 * time.Millisecond
 	for {
 		timeout := MaxWait
 		if deadline, ok := ctx.Deadline(); ok {
@@ -342,9 +391,24 @@ func (c *Client) wait(ctx context.Context, after int64, rev bool) (int64, error)
 		if timeout <= 0 {
 			return 0, context.DeadlineExceeded
 		}
-		r, err := get[waitResult](c, ctx, "wait", waitArgs{After: after, Rev: rev, TimeoutMS: max(timeout.Milliseconds(), 1)})
+		tctx, cancel := context.WithTimeout(ctx, timeout+waitGrace)
+		r, err := get[waitResult](c, tctx, "wait", waitArgs{After: after, Rev: rev, TimeoutMS: max(timeout.Milliseconds(), 1)})
+		cancel()
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
+		}
+		if errors.Is(err, errUnreachable) || errors.Is(err, context.DeadlineExceeded) {
+			if lostAt.IsZero() {
+				lostAt = time.Now()
+			}
+			if time.Since(lostAt) < c.patience() {
+				select {
+				case <-ctx.Done():
+				case <-time.After(pause):
+				}
+				pause = min(2*pause, 5*time.Second)
+				continue
+			}
 		}
 		if err != nil {
 			return 0, err
@@ -352,6 +416,7 @@ func (c *Client) wait(ctx context.Context, after int64, rev bool) (int64, error)
 		if !r.Timeout {
 			return r.Cursor, nil
 		}
+		lostAt, pause = time.Time{}, 250*time.Millisecond
 	}
 }
 

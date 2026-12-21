@@ -42,6 +42,8 @@ func BusError(err error) error {
 		return mission.Problem("forbidden", "%s", err)
 	case errors.Is(err, bus.ErrConflict):
 		return mission.Problem("revision_conflict", "%s", err)
+	case errors.Is(err, bus.ErrMoved):
+		return mission.Problem("bus_moved", "%s", err)
 	case errors.Is(err, bus.ErrInvalid):
 		return mission.Problem("usage", "%s", err)
 	case errors.Is(err, bus.ErrTooLarge):

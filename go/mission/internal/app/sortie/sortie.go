@@ -107,6 +107,7 @@ func (s *Sorties) Stop(h, note, actor string) (ledger.RecordView, error) {
 func (s *Sorties) Resume(h, actor string) (CaptainView, error) {
 	var paused []mission.Attempt
 	_, e := s.move(h, actor, mission.Move{Event: "resume"}, func(r *mission.Record) error {
+		paused = nil
 		for _, a := range r.State.StoppedRuns() {
 			if a.Machine == s.Host.Machine() && !a.ProcessExited && claims.ProcessLive(a) {
 				return mission.Problem("still_stopping", "run %s is still ending its harness (pid %d); resume again once it exits", a.ID, a.PID)

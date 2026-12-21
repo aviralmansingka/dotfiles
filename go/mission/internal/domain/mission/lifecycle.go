@@ -121,6 +121,7 @@ var Permissions = map[Action][]Role{
 	"accept":   {RoleGeneral},
 	"answer":   {RoleGeneral},
 	"revive":   {RoleGeneral},
+	"import":   {RoleGeneral},
 	"retry":    {RoleGeneral, RoleCommander, RoleCaptain},
 	"claim":    {RoleCaptain, RoleTrooper},
 	"complete": {RoleCaptain, RoleTrooper, RoleScout, RoleJudge},

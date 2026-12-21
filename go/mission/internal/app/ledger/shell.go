@@ -20,7 +20,7 @@ func ShellWords(words []string) []string {
 
 func StateEnv(state string) []string {
 	env := []string{"MISSION_STATE=" + state}
-	if bus := os.Getenv("MISSION_BUS"); bus != "" {
+	if bus := os.Getenv("MISSION_BUS"); bus != "" && !strings.HasPrefix(bus, "postgres") {
 		if abs, e := filepath.Abs(bus); e == nil && !strings.Contains(bus, "://") {
 			bus = abs
 		}
