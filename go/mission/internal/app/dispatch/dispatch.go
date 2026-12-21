@@ -228,6 +228,7 @@ type Bus interface {
 
 type Dispatcher struct {
 	Drain     bool
+	Crew      Crew
 	store     Bus
 	cfg       Config
 	harnesses Harnesses
@@ -238,14 +239,52 @@ type Dispatcher struct {
 	running   atomic.Int32
 	mu        sync.Mutex
 	seen      map[int64]bool
+	wakes     map[string]cachedWake
 }
 
+type cachedWake struct {
+	wake  Wake
+	found bool
+	at    time.Time
+}
+
+const wakeTTL = 10 * time.Second
+
 func New(store Bus, cfg Config, harnesses Harnesses, procs proc.Starter, log io.Writer) *Dispatcher {
-	return &Dispatcher{store: store, cfg: cfg, harnesses: harnesses, procs: procs, log: log, tick: 200 * time.Millisecond, wake: make(chan struct{}, 1), seen: map[int64]bool{}}
+	return &Dispatcher{store: store, cfg: cfg, harnesses: harnesses, procs: procs, log: log, tick: 200 * time.Millisecond, wake: make(chan struct{}, 1), seen: map[int64]bool{}, wakes: map[string]cachedWake{}}
 }
 
 func (d *Dispatcher) logf(format string, args ...any) {
 	fmt.Fprintf(d.log, "mission dispatch: "+format+"\n", args...)
+}
+
+func (d *Dispatcher) claims(actor string) bool {
+	if !d.cfg.Claims(actor) {
+		return false
+	}
+	if d.Crew == nil || !IsCrew(actor) {
+		return true
+	}
+	w, found := d.crew(actor, false)
+	return found && w.Machine == d.Crew.Machine()
+}
+
+func (d *Dispatcher) crew(actor string, fresh bool) (Wake, bool) {
+	d.mu.Lock()
+	c, ok := d.wakes[actor]
+	d.mu.Unlock()
+	if ok && !fresh && time.Since(c.at) < wakeTTL {
+		return c.wake, c.found
+	}
+	w, found, err := d.Crew.Latest(actor)
+	if err != nil {
+		d.logf("%s: ledger: %v", actor, err)
+		return Wake{}, false
+	}
+	d.mu.Lock()
+	d.wakes[actor] = cachedWake{wake: w, found: found, at: time.Now()}
+	d.mu.Unlock()
+	return w, found
 }
 
 func (d *Dispatcher) Run(ctx context.Context, once bool) error {
@@ -262,7 +301,7 @@ func (d *Dispatcher) Run(ctx context.Context, once bool) error {
 		}
 		var jobs []bus.DispatchJob
 		if err == nil {
-			jobs, err = d.store.ClaimDispatch(ctx, d.cfg.Concurrency-int(d.running.Load()), d.cfg.Lease, d.cfg.Claims)
+			jobs, err = d.store.ClaimDispatch(ctx, d.cfg.Concurrency-int(d.running.Load()), d.cfg.Lease, d.claims)
 		}
 		if err != nil {
 			if ctx.Err() != nil {
@@ -291,7 +330,7 @@ func (d *Dispatcher) Run(ctx context.Context, once bool) error {
 			if d.Drain {
 				open = d.store.DispatchQueued
 			}
-			if open, err := open(ctx, d.cfg.Claims); err != nil || open == 0 {
+			if open, err := open(ctx, d.claims); err != nil || open == 0 {
 				return err
 			}
 		}
@@ -337,6 +376,16 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		end("skipped", "no harness for this actor")
 		return
 	}
+	var crew Wake
+	if d.Crew != nil && IsCrew(j.Actor) {
+		w, found := d.crew(j.Actor, true)
+		if !found || w.Machine != d.Crew.Machine() {
+			d.store.RetryDispatch(context.Background(), j.ID, time.Now().Add(wakeTTL), "no attempt of this actor on this machine")
+			return
+		}
+		crew = w
+		ac.Harness, ac.Model, ac.Cwd, ac.PromptFile = w.Harness, w.Model, w.Cwd, ""
+	}
 	if live, err := d.store.Live(ctx, j.Actor); err == nil && live {
 		end("skipped", "a live session holds the actor")
 		return
@@ -358,9 +407,23 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 	if _, err := d.store.MarkRead(ctx, j.Actor, []int64{m.ID}); err != nil {
 		d.logf("job %d: mark read: %v", j.ID, err)
 	}
+	giveUp := func(reason string) {
+		if _, perr := d.post(ctx, j, *m, j.Actor+" couldn't start: "+reason, map[string]string{"dispatch": "failed"}, "dispatch-"+strconv.FormatInt(j.ID, 10)+"-failed"); perr != nil {
+			d.logf("job %d: %v", j.ID, perr)
+		}
+		end("failed", reason)
+	}
+	if crew.Unavailable != "" {
+		giveUp(crew.Unavailable)
+		return
+	}
 	sess, err := d.store.DispatchSession(ctx, j.Actor, j.Thread)
 	if err != nil || sess.Harness != ac.Harness {
 		sess = bus.DispatchSession{Actor: j.Actor, Thread: j.Thread}
+	}
+	resumed := sess.Session == "" && crew.Session != ""
+	if resumed {
+		sess.Harness, sess.Session = ac.Harness, crew.Session
 	}
 	rctx, stop := context.WithCancel(ctx)
 	var beats sync.WaitGroup
@@ -369,7 +432,7 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		defer beats.Done()
 		d.beat(rctx, j, m.Channel)
 	}()
-	reply, session, state, err := d.exec(rctx, ac, j, sess, prompt(j, thread, *m, sess.LastMessage, d.cfg.personas[ac.PromptFile], sess.Session == ""))
+	reply, session, state, err := d.exec(rctx, ac, j, sess, prompt(j, thread, *m, sess.LastMessage, d.cfg.personas[ac.PromptFile], sess.Session == "", resumed))
 	stop()
 	beats.Wait()
 	if ctx.Err() != nil {
@@ -388,10 +451,7 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 			d.logf("job %d %s #%d: try %d failed, retry at %s: %s", j.ID, j.Actor, j.Message, j.Tries, at.Format(time.TimeOnly), reason)
 			return
 		}
-		if _, perr := d.post(ctx, j, *m, j.Actor+" couldn't start: "+reason, map[string]string{"dispatch": "failed"}, "dispatch-"+strconv.FormatInt(j.ID, 10)+"-failed"); perr != nil {
-			d.logf("job %d: %v", j.ID, perr)
-		}
-		end("failed", reason)
+		giveUp(reason)
 		return
 	}
 	if session != "" {
@@ -547,13 +607,17 @@ func env(j bus.DispatchJob) []string {
 	return append(env, "MISSION_DISPATCH_ACTOR="+j.Actor, "MISSION_DISPATCH_THREAD="+strconv.FormatInt(j.Thread, 10))
 }
 
-func prompt(j bus.DispatchJob, thread []bus.Message, m bus.Message, seen int64, persona string, fresh bool) string {
+func prompt(j bus.DispatchJob, thread []bus.Message, m bus.Message, seen int64, persona string, fresh, resumed bool) string {
 	_, profile, _ := strings.Cut(j.Actor, "/")
 	var b strings.Builder
 	if fresh && persona != "" {
 		b.WriteString(persona + "\n\n")
 	}
-	fmt.Fprintf(&b, "You are @%s (%s) on the mission chat bus. No session of yours was running, so mission dispatch started this one for thread #%d in %s.\n", profile, j.Actor, j.Thread, m.Channel)
+	how := "started this one"
+	if resumed {
+		how = "resumed your last session"
+	}
+	fmt.Fprintf(&b, "You are @%s (%s) on the mission chat bus. No session of yours was running, so mission dispatch %s for thread #%d in %s.\n", profile, j.Actor, how, j.Thread, m.Channel)
 	var context []bus.Message
 	for _, t := range thread {
 		if t.ID > seen && t.ID < m.ID && t.DeletedAt == nil {

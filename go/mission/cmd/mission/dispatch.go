@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
@@ -37,6 +38,10 @@ const dispatchHelp = `Cold wake (the same bus store):
       queued for another dispatcher, and claim: [PATTERN...] limits this one
       to those actors and registers the ones it names without a glob, so
       they can be tagged before they ever post.
+      A crew member (captain-, trooper-, scout- or judge-) is claimed only on
+      the machine its latest ledger attempt ran on, and resumes that harness
+      session in its worktree with its harness and model; when the worktree
+      is gone it replies "<actor> couldn't start: …".
 `
 
 func cmdDispatch(a Args, parseErr error) int {
@@ -71,6 +76,11 @@ func cmdDispatch(a Args, parseErr error) int {
 		}
 	}
 	d := dispatchapp.New(store, cfg, dispatchHarnessNamed, osproc.Starter{}, os.Stderr)
+	if s, err := loadApp(vaultPath(a), "mission dispatch"); err == nil {
+		d.Crew = dispatchapp.LedgerCrew{Worktree: s.worktree()}
+	} else {
+		fmt.Fprintf(os.Stderr, "mission dispatch: no ledger, so crew tags stay queued: %v\n", err)
+	}
 	d.Drain = a.Has("drain")
 	err = d.Run(ctx, a.Has("once"))
 	jobs, jerr := d.Jobs(context.Background())

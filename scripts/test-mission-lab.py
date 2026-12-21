@@ -101,11 +101,12 @@ class LabUnits(unittest.TestCase):
         self.assertEqual(self.local["busOption"]["default"], "local")
         self.assertEqual(self.local["busOption"]["type"]["values"], ["local", "cloud"])
 
-    def test_the_dispatcher_claims_only_the_commander_with_the_repo_persona(self):
+    def test_the_dispatcher_claims_the_commander_with_the_repo_persona_and_the_crew(self):
         text = self.local["dispatchText"]
         lines = text.splitlines()
-        self.assertEqual(lines[0], "claim: [commander]")
-        self.assertIn("    harness: pi", lines)
+        self.assertEqual(lines[0], 'claim: [commander, "captain-*", "trooper-*", "scout-*", "judge-*"]')
+        self.assertEqual([line.strip() for line in lines[2:]],
+                         ["actors:", "commander:", "harness: pi", "cwd: ~/dotfiles", lines[-1].strip()])
         prompt = next(line.split(": ", 1)[1] for line in lines if line.strip().startswith("prompt_file:"))
         self.assertTrue(prompt.startswith("/nix/store/") and prompt.endswith("-mission-commander.md"), prompt)
         self.assertEqual(Path(prompt).read_text(), PERSONA.read_text())

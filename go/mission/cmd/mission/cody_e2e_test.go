@@ -291,3 +291,54 @@ func TestTheCloudDispatcherNeverAnswersForCody(t *testing.T) {
 	t.Setenv("MISSION_DISPATCH_CONFIG", w.lab)
 	w.answered(tag, "1700000000.000400")
 }
+
+func TestTheCloudDispatcherLeavesTheLabsCrewQueued(t *testing.T) {
+	w := newCodyWorld(t)
+	dir := t.TempDir()
+	modal := filepath.Join(dir, "dispatch.yaml")
+	cfg, err := os.ReadFile("../../../../infra/modal/mission/dispatch.yaml")
+	must(t, err)
+	must(t, os.WriteFile(modal, cfg, 0o600))
+	persona, err := os.ReadFile(codyPersona)
+	must(t, err)
+	must(t, os.MkdirAll(filepath.Join(dir, "bin", "agents"), 0o755))
+	must(t, os.WriteFile(filepath.Join(dir, "bin", "agents", "mission-commander.md"), persona, 0o600))
+	lab, err := os.ReadFile(w.lab)
+	must(t, err)
+	must(t, os.WriteFile(w.lab, []byte(strings.Replace(string(lab), "claim: [commander]", `claim: [commander, "captain-*", "trooper-*", "scout-*", "judge-*"]`, 1)), 0o600))
+
+	var tags []int64
+	for _, crew := range []string{"captain-harness-smoke", "trooper-harness-smoke-1", "scout-harness-smoke-1", "judge-harness-smoke-1"} {
+		id := "aviral/" + crew
+		must(t, w.store.RegisterActor(w.ctx, id, ""))
+		step, err := w.store.Post(w.ctx, bus.PostInput{Author: id, Channel: "m/sandbox/harness-smoke", Text: crew + " finished S01"})
+		must(t, err)
+		actors, err := w.store.Actors(w.ctx)
+		must(t, err)
+		in := bus.PostInput{Author: "aviral", Channel: step.Message.Channel, Re: step.Message.ID, Text: "@" + crew + " is this enough for you to validate it?"}
+		in.Mentions, err = bus.ResolveMentions("aviral", in.Text, actors)
+		must(t, err)
+		tag, err := w.store.Post(w.ctx, in)
+		must(t, err)
+		tags = append(tags, tag.Message.ID)
+	}
+	for _, config := range []string{modal, w.lab} {
+		t.Setenv("MISSION_DISPATCH_CONFIG", config)
+		if jobs := w.dispatch(); len(jobs) != 0 {
+			t.Fatalf("%s took %+v, though no ledger attempt puts that crew on this machine", filepath.Base(config), jobs)
+		}
+	}
+	jobs, err := w.store.DispatchJobs(w.ctx)
+	must(t, err)
+	if len(jobs) != len(tags) {
+		t.Fatalf("jobs = %+v, want one per crew tag", jobs)
+	}
+	for i, j := range jobs {
+		if j.Message != tags[i] || j.State != "queued" || j.Tries != 0 {
+			t.Fatalf("jobs = %+v, want every crew tag still queued", jobs)
+		}
+	}
+	if len(w.briefs()) != 0 {
+		t.Fatal("a dispatcher ran a harness for the crew")
+	}
+}

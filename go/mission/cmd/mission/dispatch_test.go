@@ -46,11 +46,11 @@ func TestDispatchColdTagReactsThenReplies(t *testing.T) {
 	store, err := openSQLite(context.Background(), busPath)
 	must(t, err)
 	t.Cleanup(func() { store.Close() })
-	must(t, store.RegisterActor(context.Background(), "aviral/captain-demo", ""))
+	must(t, store.RegisterActor(context.Background(), "aviral/researcher", ""))
 	_, err = store.DispatchFloor(context.Background())
 	must(t, err)
 
-	m := busOK(t, "aviral", "post", "general", "@captain-demo what is the plan?", "--as", "").Data.Message
+	m := busOK(t, "aviral", "post", "general", "@researcher what is the plan?", "--as", "").Data.Message
 	code, jobs, out := dispatchOnce(t)
 	if code != 0 || len(jobs) != 1 || jobs[0].State != "done" || !strings.Contains(out, `"state": "done"`) {
 		t.Fatalf("dispatch --once exit %d\n%s", code, out)
@@ -63,11 +63,11 @@ func TestDispatchColdTagReactsThenReplies(t *testing.T) {
 			replies = append(replies, r)
 		}
 	}
-	if len(replies) != 1 || replies[0].Author != "aviral/captain-demo" || replies[0].Re != m.ID || replies[0].ReplyTo != m.ID ||
-		replies[0].Text != "pong from aviral/captain-demo" {
+	if len(replies) != 1 || replies[0].Author != "aviral/researcher" || replies[0].Re != m.ID || replies[0].ReplyTo != m.ID ||
+		replies[0].Text != "pong from aviral/researcher" {
 		t.Fatalf("replies = %+v", replies)
 	}
-	if !slices.Contains(thread[0].Reactions["eyes"], "aviral/captain-demo") {
+	if !slices.Contains(thread[0].Reactions["eyes"], "aviral/researcher") {
 		t.Fatalf("no 👀 from the agent: %+v", thread[0].Reactions)
 	}
 	changes, err := store.Changes(context.Background(), 0, 10000)
@@ -87,7 +87,7 @@ func TestDispatchColdTagReactsThenReplies(t *testing.T) {
 	if argv[0] != "-p" || !strings.HasSuffix(session, ".jsonl") || !strings.HasPrefix(argv[len(argv)-1], "@") {
 		t.Fatalf("pi argv = %q", argv)
 	}
-	unread, err := store.Inbox(context.Background(), bus.InboxQuery{Actor: "aviral/captain-demo", UnreadOnly: true, Tags: true})
+	unread, err := store.Inbox(context.Background(), bus.InboxQuery{Actor: "aviral/researcher", UnreadOnly: true, Tags: true})
 	must(t, err)
 	if len(unread) != 0 {
 		t.Fatalf("the mention stays unread: %+v", unread)

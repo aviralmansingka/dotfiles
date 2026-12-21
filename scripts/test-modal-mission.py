@@ -216,6 +216,8 @@ class CommanderPersona(unittest.TestCase):
     def test_the_sweep_leaves_the_commander_to_the_lab_with_the_bundled_persona(self):
         text = (APP_DIR / "dispatch.yaml").read_text()
         self.assertIn("actors:\n  commander:\n    harness: elsewhere\n    prompt_file: bin/agents/mission-commander.md\n", text)
+        for crew in ("captain-*", "trooper-*", "scout-*", "judge-*"):
+            self.assertIn(f"\n  {crew}:\n    harness: elsewhere\n", text)
         justfile = (ROOT / "justfile").read_text()
         self.assertIn("install -D -m 0644 pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md"
                       " {{modal_dir}}/bin/agents/mission-commander.md", justfile)

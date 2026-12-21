@@ -30,10 +30,10 @@ trust with that, never a Slack Connect channel.
    ```
 
 **Cloud bus.** Set `fleet.mission.bus = "cloud";` in `nix/hosts/homelab.nix` and run `just switch`.
-The lab then runs only Cody's dispatcher, against Postgres from `shared/mission-cloud`. Slack goes
+The lab then runs only its dispatcher (Cody and the mission crew), against Postgres from `shared/mission-cloud`. Slack goes
 to Modal: follow [the Modal README, step 5](../infra/modal/mission/README.md#5-slack), then run
-`just mission-cloud-deploy`. Modal's sweep leaves `commander` to the lab
-(`infra/modal/mission/dispatch.yaml`), so it never answers as Cody. A tag stays queued, with no
+`just mission-cloud-deploy`. Modal's sweep leaves `commander` and the crew to the lab
+(`infra/modal/mission/dispatch.yaml`), so it never answers as Cody or a trooper. A tag stays queued, with no
 👀 and no status, until the lab's dispatcher is back, however long that takes. Then Cody answers
 with the whole thread.
 

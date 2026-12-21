@@ -13,7 +13,7 @@ let
   unitPath = "%h/.nix-profile/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin";
 
   dispatchConfig = pkgs.writeText "mission-dispatch-commander.yaml" ''
-    claim: [commander]
+    claim: [commander, "captain-*", "trooper-*", "scout-*", "judge-*"]
     concurrency: 2
     actors:
       commander:
@@ -71,9 +71,9 @@ in
       default = "local";
       description = ''
         Which bus the lab's mission services use. "local": the lab's own store; the lab runs the
-        Slack bridge over Socket Mode (host/homelab/mission-slack) and Cody's dispatcher.
-        "cloud": Postgres from shared/mission-cloud; Slack runs on Modal, so the lab runs only
-        Cody's dispatcher. docs/mission-slack.md has the switch.
+        Slack bridge over Socket Mode (host/homelab/mission-slack) and the dispatcher for Cody
+        and the crew. "cloud": Postgres from shared/mission-cloud; Slack runs on Modal, so the
+        lab runs only that dispatcher. docs/mission-slack.md has the switch.
       '';
     };
 
@@ -82,13 +82,13 @@ in
       internal = true;
       readOnly = true;
       default = dispatchConfig;
-      description = "The dispatch.yaml Cody's dispatcher runs with (evaluation-only).";
+      description = "The dispatch.yaml the lab's dispatcher runs with (evaluation-only).";
     };
   };
 
   config.systemd.user.services = {
     mission-dispatch-commander = daemon {
-      description = "Mission cold wake for Cody, the commander";
+      description = "Mission cold wake for Cody and the lab's mission crew";
       path = if cloud then "shared/mission-cloud" else null;
       command = "${mission} dispatch --config ${dispatchConfig}";
     };
