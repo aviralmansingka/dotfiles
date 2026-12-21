@@ -234,3 +234,29 @@ func Hash(m mission.Mission) string {
 	}
 	return mission.Digest(b)
 }
+
+type Entry struct {
+	Key        string
+	Checkpoint bool
+	Page       Page
+}
+
+func Layout(m mission.Mission) []Entry {
+	var out []Entry
+	placed := map[string]bool{}
+	for _, st := range m.Steps {
+		out = append(out, Entry{Key: st.ID, Page: StepPage(st)})
+		for _, cp := range m.Checkpoints {
+			if cp.After == st.ID && !placed[cp.ID] {
+				out = append(out, Entry{Key: cp.ID, Checkpoint: true, Page: CheckpointPage(cp)})
+				placed[cp.ID] = true
+			}
+		}
+	}
+	for _, cp := range m.Checkpoints {
+		if !placed[cp.ID] {
+			out = append(out, Entry{Key: cp.ID, Checkpoint: true, Page: CheckpointPage(cp)})
+		}
+	}
+	return out
+}

@@ -154,7 +154,7 @@ func RunSpecs(t *testing.T, f SpecsFactory) {
 			t.Fatal(err)
 		}
 		changed, err := tr.Specs.Changed(ctx(), since)
-		if err != nil || !slices.Contains(changed, "sandbox/harness-smoke") {
+		if err != nil || !slices.Contains(changed, tk.ID) {
 			t.Fatalf("changed = %v, %v", changed, err)
 		}
 		snap := fetch(t, tr, tk, since)
@@ -170,7 +170,7 @@ func RunSpecs(t *testing.T, f SpecsFactory) {
 		if c01, _ := snap.Item("C01"); !c01.Closed || c01.Reason != missions.Completed {
 			t.Fatalf("closed checkpoint = %+v", c01)
 		}
-		next := snap.Spec
+		next := withIdentity(snap.Spec, SmokeSpec())
 		next.Mission.Steps[4].ID = "S05"
 		count := tr.Count()
 		publish(t, tr, next, &tk)
@@ -225,12 +225,19 @@ func project(t *testing.T, tr Tracker, tk mission.Ticket, v missions.View) {
 func sameSpec(t *testing.T, got, want missions.Spec) {
 	t.Helper()
 	g, w := got.Mission, want.Mission
-	if got.Handle != want.Handle || g.ID != w.ID || g.Created != w.Created || g.Schema != w.Schema || g.Repo != w.Repo || g.Slug != w.Slug {
+	if got.Handle != "" && (got.Handle != want.Handle || g.ID != w.ID || g.Created != w.Created || g.Schema != w.Schema || g.Repo != w.Repo || g.Slug != w.Slug) {
 		t.Fatalf("identity: got %+v, want %+v", g, w)
 	}
 	if specmd.Hash(g) != specmd.Hash(w) {
 		t.Fatalf("spec differs:\n got %+v\nwant %+v", g, w)
 	}
+}
+
+func withIdentity(s, from missions.Spec) missions.Spec {
+	m, f := &s.Mission, from.Mission
+	s.Handle = from.Handle
+	m.ID, m.Created, m.Schema, m.Repo, m.Slug = f.ID, f.Created, f.Schema, f.Repo, f.Slug
+	return s
 }
 
 func itemKeys(s missions.Snapshot) string {

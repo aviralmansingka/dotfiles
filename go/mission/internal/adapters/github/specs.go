@@ -59,6 +59,7 @@ type meta struct {
 	ID         string `json:"id,omitempty"`
 	Created    string `json:"created,omitempty"`
 	Schema     int    `json:"schema,omitempty"`
+	Mission    int    `json:"mission,omitempty"`
 	Step       string `json:"step,omitempty"`
 	Checkpoint string `json:"checkpoint,omitempty"`
 }
@@ -184,20 +185,12 @@ type wanted struct {
 
 func desired(s missions.Spec) []wanted {
 	var out []wanted
-	placed := map[string]bool{}
-	for _, st := range s.Mission.Steps {
-		out = append(out, wanted{key: st.ID, role: stepLabel, page: specmd.StepPage(st), meta: meta{Handle: s.Handle, Step: st.ID}})
-		for _, cp := range s.Mission.Checkpoints {
-			if cp.After == st.ID {
-				out = append(out, wanted{key: cp.ID, role: checkpointLabel, page: specmd.CheckpointPage(cp), meta: meta{Handle: s.Handle, Checkpoint: cp.ID}})
-				placed[cp.ID] = true
-			}
+	for _, e := range specmd.Layout(s.Mission) {
+		w := wanted{key: e.Key, role: stepLabel, page: e.Page, meta: meta{Handle: s.Handle, Step: e.Key}}
+		if e.Checkpoint {
+			w.role, w.meta = checkpointLabel, meta{Handle: s.Handle, Checkpoint: e.Key}
 		}
-	}
-	for _, cp := range s.Mission.Checkpoints {
-		if !placed[cp.ID] {
-			out = append(out, wanted{key: cp.ID, role: checkpointLabel, page: specmd.CheckpointPage(cp), meta: meta{Handle: s.Handle, Checkpoint: cp.ID}})
-		}
+		out = append(out, w)
 	}
 	return out
 }
@@ -236,6 +229,9 @@ func (g *Specs) Publish(ctx context.Context, s missions.Spec, t *mission.Ticket)
 		return mission.Ticket{}, err
 	}
 	want := desired(s)
+	for i := range want {
+		want[i].meta.Mission = parent.Number
+	}
 	keep := map[int]bool{}
 	for i := range want {
 		w := &want[i]
@@ -518,16 +514,24 @@ func (g *Specs) Changed(ctx context.Context, since time.Time) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	var handles []string
+	var tickets []string
 	for _, it := range all {
 		if it.PullRequest != nil || !slices.ContainsFunc(it.Labels, func(l label) bool {
 			return l.Name == missionLabel || l.Name == stepLabel || l.Name == checkpointLabel
 		}) {
 			continue
 		}
-		if _, m, ok := splitMeta(it.Body); ok && !slices.Contains(handles, m.Handle) {
-			handles = append(handles, m.Handle)
+		_, m, ok := splitMeta(it.Body)
+		if !ok {
+			continue
+		}
+		n := strconv.Itoa(cmp.Or(m.Mission, it.Number))
+		if m.Step == "" && m.Checkpoint == "" {
+			n = strconv.Itoa(it.Number)
+		}
+		if !slices.Contains(tickets, n) {
+			tickets = append(tickets, n)
 		}
 	}
-	return handles, nil
+	return tickets, nil
 }
