@@ -123,6 +123,7 @@ func keyMsgs(k string) []tea.KeyPressMsg {
 		"down":        {Code: tea.KeyDown},
 		"backspace":   {Code: tea.KeyBackspace},
 		"up":          {Code: tea.KeyUp},
+		"space":       {Code: ' ', Text: " "},
 	}
 	if msg, ok := named[k]; ok {
 		return []tea.KeyPressMsg{msg}
