@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -577,7 +576,7 @@ func cliPost(ctx context.Context, s bus.Store, a Args, actor string) (bus.PostRe
 	_, hasVerdict := labels["verdict"]
 	if len(a.Flags["evidence"]) > 0 || labels["kind"] == "verdict" || hasVerdict {
 		return review.MissionPost(ctx, s, in, a.Flags["evidence"], func() (review.Records, error) {
-			return openLedger(cmp.Or(os.Getenv("MISSION_VAULT"), "~/vault"), "mission "+a.At(0))
+			return openLedger(statePath(a), "mission "+a.At(0))
 		})
 	}
 	return decisionBus{Store: s, Args: a}.Post(ctx, in)

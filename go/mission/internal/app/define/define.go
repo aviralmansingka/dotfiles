@@ -11,7 +11,7 @@ import (
 
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/ports/vault"
+	"mission.local/prototype/internal/ports/artifacts"
 )
 
 type Definitions interface {
@@ -28,7 +28,7 @@ type Definer struct {
 	Ledger      *ledger.Ledger
 	Records     mission.Reader
 	Definitions Definitions
-	Files       vault.Files
+	Files       artifacts.Files
 	Format      Format
 }
 

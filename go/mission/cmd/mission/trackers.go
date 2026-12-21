@@ -91,7 +91,7 @@ func trackerActors() map[string]string {
 func (s *app) tracker() *trackersync.Sync {
 	actors := trackerActors()
 	return &trackersync.Sync{Missions: s.Store.Runtime, Outbox: s.Store.Queue, Repos: s.Store.Registry, Specs: specsFor,
-		Commands: commands{s}, Owner: os.Getenv("MISSION_TRACKER_OWNER_ACTOR"),
+		Commands: commands{s}, Owner: os.Getenv("MISSION_TRACKER_OWNER_ACTOR"), Blobs: s.Store.Blobs,
 		Actor:  func(_, login string) string { return actors[strings.ToLower(login)] },
 		Report: func(err error) { fmt.Fprintln(os.Stderr, "mission tracker:", err) }}
 }

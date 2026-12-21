@@ -16,7 +16,7 @@ import (
 	"mission.local/prototype/internal/adapters/pisession"
 	"mission.local/prototype/internal/adapters/rex"
 	"mission.local/prototype/internal/adapters/sqlitebus"
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/missionstore"
@@ -26,10 +26,11 @@ import (
 	"mission.local/prototype/internal/app/verify"
 	"mission.local/prototype/internal/app/watch"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/artifacts"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/git"
+	"mission.local/prototype/internal/ports/missions"
 	"mission.local/prototype/internal/ports/proc"
-	"mission.local/prototype/internal/ports/vault"
 )
 
 var stubExe string
@@ -102,8 +103,8 @@ func (b *testBus) LastBeat(run string) (time.Time, bool, error) {
 
 type testApp struct {
 	Records     ledger.Records
-	Repos       vault.Repos
-	Files       vault.Files
+	Repos       missions.Registry
+	Files       artifacts.Files
 	Definitions Definitions
 	Format      Format
 	Outbox      ledger.Outbox
@@ -179,11 +180,11 @@ func openApp(t *testing.T, vault string) (*testApp, error) {
 
 func openStore(t *testing.T, vault string) (*missionstore.Store, error) {
 	t.Helper()
-	v, e := vaultfs.Open(vault)
+	v, e := statefs.Open(vault)
 	if e != nil {
 		return nil, e
 	}
-	b, e := openSQLite(context.Background(), filepath.Join(v.VaultPath(), "ledger.db"))
+	b, e := openSQLite(context.Background(), filepath.Join(v.Root(), "ledger.db"))
 	if e != nil {
 		return nil, e
 	}
@@ -241,7 +242,7 @@ func claimTest(t *testing.T, s *testApp, h string) mission.Claim {
 
 func result(t *testing.T, s *testApp, c mission.Claim, text string) {
 	t.Helper()
-	must(t, vaultfs.AtomicWrite(s.Artifacts(c), []byte(text)))
+	must(t, statefs.AtomicWrite(s.Artifacts(c), []byte(text)))
 }
 
 func (s *testApp) editPath(handle string) (string, error) { return s.Definitions.EditPath(handle) }

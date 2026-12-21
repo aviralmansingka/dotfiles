@@ -24,8 +24,8 @@ export function chatStyle(env = process.env) {
 }
 const active = a => a && ["running", "reported"].includes(a.status);
 
-export function judgeTask({ handle, attempt, step, artifact, evidence, acceptance, checks, vault, binary = "mission", cwd }) {
-  const cli = `"${binary}" --json --vault "${vault}"`;
+export function judgeTask({ handle, attempt, step, artifact, evidence, acceptance, checks, state, binary = "mission", cwd }) {
+  const cli = `"${binary}" --json --state-dir "${state}"`;
   return [
     `You are the judge for step ${step} of mission ${handle}. You are independent of the work subagent that produced the artifact. You edit no file and you write no step artifact.`,
     "",
@@ -239,8 +239,8 @@ function seatRefusal({ blockID, blockCwd, cwd }) {
 export class MissionBridge {
   constructor(options = {}) {
     this.env = options.env || process.env;
-    this.vault = resolve((this.env.MISSION_VAULT || join(homedir(), "vault")).replace(/^~(?=\/|$)/, homedir()));
-    if (existsSync(this.vault)) this.vault = realpathSync(this.vault);
+    this.state = resolve((this.env.MISSION_STATE || join(this.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "mission")).replace(/^~(?=\/|$)/, homedir()));
+    if (existsSync(this.state)) this.state = realpathSync(this.state);
     this.binary = this.env.MISSION_BIN || "mission";
     this.cacheDir = this.env.MISSION_STATE_DIR || join(this.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "pi-missions");
     this.run = options.run || (async (bin, args, options = {}) => {
@@ -256,7 +256,7 @@ export class MissionBridge {
     this.surface = null;
     this.expectedAttachment = false;
   }
-  key(ctx) { return join(this.cacheDir, hash(this.vault + "\0" + ctx.sessionManager.getSessionId()) + ".json"); }
+  key(ctx) { return join(this.cacheDir, hash(this.state + "\0" + ctx.sessionManager.getSessionId()) + ".json"); }
   save(ctx) {
     mkdirSync(this.cacheDir, { recursive: true, mode: 0o700 });
     const file = this.key(ctx), temp = file + "." + randomUUID();
@@ -272,12 +272,12 @@ export class MissionBridge {
     for (const key of Object.keys(env)) if (key.startsWith("MISSION_") && !["MISSION_ACTOR", "MISSION_BUS", "MISSION_BUS_TOKEN", "MISSION_SORTIE"].includes(key)) delete env[key];
     if (!env.MISSION_ACTOR && this.hint && !this.hint.wrapped) env.MISSION_ACTOR = this.attachedActor(this.hint.handle);
     let stdout;
-    try { stdout = await this.run(this.binary, ["--json", ...(bus ? [] : ["--vault", this.vault]), ...args], { env, signal }); }
+    try { stdout = await this.run(this.binary, ["--json", ...(bus ? [] : ["--state-dir", this.state]), ...args], { env, signal }); }
     catch (e) { stdout = e.stdout; if (!stdout) throw new Error("Mission CLI unavailable: " + e.message); }
     let r;
     try { r = JSON.parse(stdout); } catch { throw new Error("Mission CLI returned invalid JSON"); }
     if (!r.ok) throw new Error(`${r.error?.code}: ${r.error?.message}`);
-    if (existsSync(this.vault)) this.vault = realpathSync(this.vault);
+    if (existsSync(this.state)) this.state = realpathSync(this.state);
     return r.data;
   }
   resetBus() {
@@ -461,14 +461,14 @@ export class MissionBridge {
     if (existsSync(file)) {
       this.expectedAttachment = true;
       this.hint = JSON.parse(readFileSync(file, "utf8"));
-      if (this.hint.session !== ctx.sessionManager.getSessionId() || this.hint.vault !== this.vault)
+      if (this.hint.session !== ctx.sessionManager.getSessionId() || this.hint.state !== this.state)
         throw new Error("Mission attachment identity mismatch");
     }
     const { MISSION_HANDLE: handle, MISSION_RUN: run } = this.env;
     if (handle && run) {
       this.expectedAttachment = true;
       if (this.hint && this.hint.handle !== handle) throw new Error("The wrapper and attachment name different missions.");
-      this.hint ||= { handle, session: ctx.sessionManager.getSessionId(), vault: this.vault, outbox: [] };
+      this.hint ||= { handle, session: ctx.sessionManager.getSessionId(), state: this.state, outbox: [] };
       this.hint.wrapped = run;
       this.hint.attempt = run;
       this.surfaceSession = ctx.sessionManager.getSessionId();
@@ -511,7 +511,7 @@ export class MissionBridge {
     if (binding && binding.cwd !== realpathSync(ctx.cwd)) throw new Error("This mission is bound to another worktree: " + binding.cwd);
     if (binding?.session_id && binding.session_id !== ctx.sessionManager.getSessionId()) throw new Error("Resume the existing Pi owner: " + binding.session_id);
     const previous = this.hint;
-    this.hint ||= { handle, session: ctx.sessionManager.getSessionId(), vault: this.vault, outbox: [] };
+    this.hint ||= { handle, session: ctx.sessionManager.getSessionId(), state: this.state, outbox: [] };
     this.save(ctx);
     try {
       const args = ["attach", handle, "--session-id", ctx.sessionManager.getSessionId(), "--session-file", ctx.sessionManager.getSessionFile() || "",
@@ -731,9 +731,9 @@ export class MissionBridge {
       const a = current.attempt;
       const st = a.Definition || (current.record.mission.steps || []).find(s => s.id === a.step) || {};
       const checks = [...new Set(["nonempty-artifact", ...(st.checks || [])])];
-      const artifact = join(this.vault, "6_missions", handle, a.artifact);
+      const artifact = join(this.state, "missions", handle, a.artifact);
       const task = judgeTask({ handle, attempt, step: a.step, artifact, evidence: a.artifact,
-        acceptance: st.acceptance || "", checks, vault: this.vault, binary: this.binary, cwd: a.cwd });
+        acceptance: st.acceptance || "", checks, state: this.state, binary: this.binary, cwd: a.cwd });
       return { handle, attempt, step: a.step, artifact, acceptance: st.acceptance || "", checks,
         agent: "worker", name: "judge-" + a.step, task };
     }

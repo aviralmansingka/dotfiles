@@ -1313,7 +1313,7 @@ try {
   assert.match(replayBoard("b2"), /S02 ready/);
   for (const entry of replay.slice(0, 4)) handlers.get("message_end")({ message: entry.message });
   assert.match(replayBoard("b2"), /unchanged/);
-  const demo = context("trial", { command: "mission demo --vault ./example" }, quietStart);
+  const demo = context("trial", { command: "mission demo --state-dir ./example" }, quietStart);
   assert.match(render(bash.renderCall(demo.args, theme, demo)), /◇ trial demo/);
   assert.match(render(bash.renderResult(result('{"ok":true,"data":[]}'), options, theme, demo)), /trial demo.*simulated/);
   assert.equal(titleRequests.length, 0);

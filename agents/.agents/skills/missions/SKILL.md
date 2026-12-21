@@ -7,9 +7,10 @@ description: Define, inspect, or work on missions with the mission CLI; the spec
 
 The Mission CLI owns the ledger. Use `--json` for scripts. Each mission's spec
 lives in its GitHub or Linear issue and its run state on the bus (`$MISSION_BUS`);
-`mission steps REPO/SLUG --record` prints both. Briefings and check evidence stay
-under `$MISSION_VAULT/6_missions/<repo>/<slug>/artifacts/` on the host that ran
-the step.
+`mission steps REPO/SLUG --record` prints both. Briefings and check evidence are
+written under `$MISSION_STATE/missions/<repo>/<slug>/artifacts/` (default
+`~/.local/state/mission`) and uploaded to the bus by hash; `mission evidence
+sha256:HEX` fetches one on any host.
 
 ## Ranks
 

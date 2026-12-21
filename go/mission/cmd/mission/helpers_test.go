@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/domain/mission"
 )
@@ -99,7 +99,7 @@ func claimTest(t *testing.T, s *app, h string) mission.Claim {
 
 func result(t *testing.T, s *app, c mission.Claim, text string) {
 	t.Helper()
-	must(t, vaultfs.AtomicWrite(s.Store.Artifacts(c), []byte(text)))
+	must(t, statefs.AtomicWrite(s.Store.Artifacts(c), []byte(text)))
 }
 
 func pendingFixture(t *testing.T) (*app, string, mission.Claim, mission.Record) {

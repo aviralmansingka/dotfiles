@@ -108,7 +108,7 @@ func stubCrew(t *testing.T) *crew {
 	t.Setenv(testBeat, "50ms")
 	t.Setenv("FAKE_CAPTAIN", "")
 	t.Setenv("FAKE_TROOPER", "")
-	for _, k := range []string{"REX_SESSION", "REX_WINDOW", "REX_BLOCK", "MISSION_RUN", "MISSION_HANDLE", "MISSION_SORTIE", "MISSION_ACTOR", "MISSION_VAULT"} {
+	for _, k := range []string{"REX_SESSION", "REX_WINDOW", "REX_BLOCK", "MISSION_RUN", "MISSION_HANDLE", "MISSION_SORTIE", "MISSION_ACTOR", "MISSION_STATE"} {
 		t.Setenv(k, "")
 	}
 	c := &crew{logs: logs, rex: newRexFake(), mu: &sync.Mutex{}}
@@ -177,7 +177,7 @@ func stubCrew(t *testing.T) *crew {
 func paneEnv() []string {
 	var env []string
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "MISSION_BUS=") && !strings.HasPrefix(kv, "MISSION_VAULT=") {
+		if !strings.HasPrefix(kv, "MISSION_BUS=") && !strings.HasPrefix(kv, "MISSION_STATE=") {
 			env = append(env, kv)
 		}
 	}
@@ -324,7 +324,7 @@ func crewMission(t *testing.T) (*app, string) {
 	vault := t.TempDir()
 	s, e := openApp(t, vault)
 	must(t, e)
-	t.Setenv("MISSION_VAULT", vault)
+	t.Setenv("MISSION_STATE", vault)
 	root := t.TempDir()
 	gitFixture(t, root, "init", "-b", "main")
 	gitFixture(t, root, "config", "user.name", "Test")
@@ -598,7 +598,7 @@ func TestFloatedRunStaysOnItsBus(t *testing.T) {
 	trooper := c.waitCalls(t, "claude", 1)[0]
 	waitFor(t, "S01 to pass", func() bool { return load(t, s, h).State.Steps["S01"].Status == "passed" })
 	for _, call := range []stubCall{captain, trooper} {
-		if call.Env["MISSION_BUS"] != bus || call.Env["MISSION_VAULT"] != s.Store.VaultPath() {
+		if call.Env["MISSION_BUS"] != bus || call.Env["MISSION_STATE"] != s.Store.Root() {
 			t.Fatalf("a rex pane carries the bus and vault it was started on: %+v", call.Env)
 		}
 	}

@@ -19,7 +19,7 @@ import (
 )
 
 const slackHelp = `Slack sync over Socket Mode (the same bus store):
-  mission slack run [--vault PATH]
+  mission slack run [--state-dir PATH]
       Needs MISSION_SLACK_APP_TOKEN (xapp-) and MISSION_SLACK_BOT_TOKEN (xoxb-)
       in the environment, and $XDG_CONFIG_HOME/mission/slack.yaml (default
       ~/.config/mission/slack.yaml) mapping channels {C0123: general} and

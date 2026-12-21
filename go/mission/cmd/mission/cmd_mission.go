@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
 )
@@ -54,7 +54,7 @@ func cmdDefine(a Args, s *app) (any, error) {
 		return nil, e
 	}
 	m := mission.Mission{Repo: repo, Slug: slug, Kind: "research"}
-	body, e := vaultfs.ParseMarkdown(b, &m)
+	body, e := statefs.ParseMarkdown(b, &m)
 	if e != nil {
 		return nil, e
 	}

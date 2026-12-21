@@ -8,8 +8,8 @@ test("reads board filters, global flags and judge commands", () => {
   assert.deepEqual(missionCommand("mission --json steps kit/board --state=running --record"), {
     action: "steps", json: true, handle: "kit/board", state: "running", record: true,
   });
-  assert.deepEqual(missionCommand('"/bin/mission" --json --vault "/vault" verify kit/board --attempt run-1'), {
-    action: "verify", json: true, vault: "/vault", handle: "kit/board", attempt: "run-1",
+  assert.deepEqual(missionCommand('"/bin/mission" --json --state-dir "/state" verify kit/board --attempt run-1'), {
+    action: "verify", json: true, state_dir: "/state", handle: "kit/board", attempt: "run-1",
   });
 });
 
@@ -64,11 +64,11 @@ test("distinguishes channels, message IDs, and filters without executing text", 
 
 test("only explicit trial stores or demo commands signal a trial", () => {
   for (const command of [
-    "mission demo --vault ./isolated", "mission holo --demo", "mission holotable --demo",
-    "mission --vault /tmp/vault list", "MISSION_VAULT='./test-vault' mission steps",
+    "mission demo --state-dir ./isolated", "mission holo --demo", "mission holotable --demo",
+    "mission --state-dir /tmp/state list", "MISSION_STATE='./test-state' mission steps",
     "env MISSION_ACTOR=worker MISSION_BUS=/dir/demo.db mission read",
   ]) assert.equal(missionCommand(command)?.trial, true, command);
-  assert.equal(missionCommand("mission --vault /latest/list steps kit/test-demo").trial, undefined);
+  assert.equal(missionCommand("mission --state-dir /latest/list steps kit/test-demo").trial, undefined);
   assert.equal(missionCommand("mission post demo 'test' --file /tmp/sample").trial, undefined);
 });
 
@@ -81,7 +81,7 @@ test("falls back for prose, scripts, batches, expansion, malformed input, and un
     "mission list\nls", "mission list >log", "mission list &", "mission list # note", "cd repo && mission list",
     "mission steps $HANDLE", 'mission post team "$(echo hi)"', "mission post team `date`", "mission steps kit/*",
     "mission post team 'oops", "mission post team hi\\", "mission reply team hello", "mission reply 0 hello",
-    "mission run kit/board S01 -- bash -c test", "mission steps --unknown", "mission --vault", "mission steps --state",
+    "mission run kit/board S01 -- bash -c test", "mission steps --unknown", "mission --vault /v list", "mission --state-dir", "mission steps --state",
     "mission ask kit/board S02 --step S01", "mission post team two words", "mission constructor", "mission list --__proto__",
     "mission __proto__", "mission toString", "#!/bin/bash\nmission list", "# a\n# b\nmission list", "# a\nmission list; ls",
     "MISSION_ACTOR=scout 'MISSION_BUS=/tmp' mission read",

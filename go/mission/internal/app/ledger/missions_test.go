@@ -3,7 +3,7 @@ package ledger
 import (
 	"testing"
 
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -57,7 +57,7 @@ func TestMissionValidationRejectsBadDefinitions(t *testing.T) {
 
 func TestTitleStringsInMissionTemplate(t *testing.T) {
 	var m mission.Mission
-	_, e := vaultfs.ParseMarkdown([]byte("---\nrepo: dotfiles\nslug: simple-steps\ntitle: Simple\ngoal: Produce evidence\nkind: research\nsteps:\n  - Inspect hooks\n  - title: Propose a fix\n---\n\nShared constraints."), &m)
+	_, e := statefs.ParseMarkdown([]byte("---\nrepo: dotfiles\nslug: simple-steps\ntitle: Simple\ngoal: Produce evidence\nkind: research\nsteps:\n  - Inspect hooks\n  - title: Propose a fix\n---\n\nShared constraints."), &m)
 	must(t, e)
 	mission.NormalizeMission(&m)
 	must(t, mission.Validate(m))

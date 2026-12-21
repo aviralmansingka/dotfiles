@@ -228,7 +228,7 @@ func TestBusUsageErrors(t *testing.T) {
 		{"inbox", "--through", "3"},
 		{"inbox", "follows", "--unread"},
 		{"inbox", "mark", "3", "--limit", "1"},
-		{"whoami", "--vault", "/nonexistent"},
+		{"whoami", "--state-dir", "/nonexistent"},
 	} {
 		if env := busRun(t, "ana", argv...); env.OK || env.Error.Code == "" {
 			t.Errorf("mission %v accepted: %+v", argv, env)

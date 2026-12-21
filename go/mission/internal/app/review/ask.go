@@ -11,8 +11,8 @@ import (
 
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/artifacts"
 	"mission.local/prototype/internal/ports/bus"
-	"mission.local/prototype/internal/ports/vault"
 )
 
 type Ask struct {
@@ -40,7 +40,7 @@ type AskReceipt struct {
 
 type Asks struct {
 	Ledger *ledger.Ledger
-	Files  vault.Files
+	Files  artifacts.Files
 	Bus    func() (bus.Store, error)
 }
 

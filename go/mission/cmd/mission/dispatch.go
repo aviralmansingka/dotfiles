@@ -93,7 +93,7 @@ func cmdDispatch(a Args, parseErr error) int {
 	if d.Linear, err = linearIssuer(vault); err != nil {
 		return emit(nil, err)
 	}
-	if s, err := loadApp(vaultPath(a), "mission dispatch"); err == nil {
+	if s, err := loadApp(statePath(a), "mission dispatch"); err == nil {
 		d.Crew = dispatchapp.LedgerCrew{Worktree: s.worktree()}
 	} else {
 		fmt.Fprintf(os.Stderr, "mission dispatch: no ledger, so crew tags stay queued: %v\n", err)

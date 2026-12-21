@@ -137,7 +137,7 @@ async function live(cases, opts) {
   const bin = process.env.MISSION_BIN || "mission", style = readFileSync(stylePath, "utf8"), replies = {};
   for (const c of cases) {
     const root = mkdtempSync(join(tmpdir(), "mission-reply-eval-"));
-    const env = { ...process.env, USER: "aviral", MISSION_BUS: join(root, "bus.db"), MISSION_VAULT: join(root, "vault"), MISSION_ACTOR: c.actor,
+    const env = { ...process.env, USER: "aviral", MISSION_BUS: join(root, "bus.db"), MISSION_STATE: join(root, "state"), MISSION_ACTOR: c.actor,
       PATH: `${dirname(bin)}:${process.env.PATH}` };
     const cli = async (as, ...args) => {
       const { stdout } = await exec(bin, ["--json", ...args, "--as", as === "aviral" ? "" : as], { env, encoding: "utf8" }).catch(e => e);

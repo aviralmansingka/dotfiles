@@ -85,7 +85,7 @@ func TestHolotableRunsOpenTheRailInRex(t *testing.T) {
 	line := command[3].(string)
 	spec := strings.Trim(line[strings.LastIndex(line, " ")+1:], "'")
 	if block["label"] != "run #12 rail" || command[0] != "/bin/sh" || command[1] != "-l" ||
-		!strings.HasPrefix(line, "exec env 'MISSION_VAULT=/vault' ") || !strings.Contains(line, "'MISSION_ACTOR=commander' '/bin/mission' holotable rail '") {
+		!strings.HasPrefix(line, "exec env 'MISSION_STATE=/vault' ") || !strings.Contains(line, "'MISSION_ACTOR=commander' '/bin/mission' holotable rail '") {
 		t.Fatalf("rail float: %v %q", block["label"], command)
 	}
 	s, err := runrail.ReadSpec(spec)

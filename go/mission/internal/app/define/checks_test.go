@@ -11,7 +11,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/domain/mission"
 )
@@ -149,7 +149,7 @@ func TestInterruptedStepEditIsRepairable(t *testing.T) {
 	baseRev, baseHash := r.State.Revision, r.State.SpecHash
 	r.Mission.Steps[0].Instructions = "Recovered customization"
 	r.State.Revision++
-	b, e := vaultfs.Markdown(r.Mission, r.Mission.Body)
+	b, e := statefs.Markdown(r.Mission, r.Mission.Body)
 	must(t, e)
 	r.State.SpecHash = mission.Digest(b)
 	tx := pendingEdit{Handle: h, Mission: r.Mission, Body: r.Mission.Body, State: r.State, BaseRevision: baseRev, BaseHash: baseHash}
@@ -157,9 +157,9 @@ func TestInterruptedStepEditIsRepairable(t *testing.T) {
 	must(t, e)
 	p, e := s.editPath(h)
 	must(t, e)
-	must(t, vaultfs.AtomicWrite(p, journal))
+	must(t, statefs.AtomicWrite(p, journal))
 	d, _ := s.dir(h)
-	must(t, vaultfs.AtomicWrite(filepath.Join(d, "mission.md"), b))
+	must(t, statefs.AtomicWrite(filepath.Join(d, "mission.md"), b))
 	_, e = s.Load(h)
 	wantCode(t, e, "edit_pending")
 	r, e = s.Repair(h)

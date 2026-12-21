@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -180,7 +180,7 @@ func TestDecisionClimbs(t *testing.T) {
 	if decisions != 1 {
 		t.Fatalf("run needs exactly one recorded general answer, got %d: %+v", decisions, a.Events)
 	}
-	files, err := filepath.Glob(filepath.Join(f.vault, "6_missions", f.handle, "asks", "*.json"))
+	files, err := filepath.Glob(filepath.Join(f.vault, "missions", f.handle, "asks", "*.json"))
 	must(t, err)
 	if len(files) != 0 {
 		t.Fatalf("new asks must not write legacy files: %v", files)
@@ -198,7 +198,7 @@ func TestGeneralInbox(t *testing.T) {
 	must(t, json.Unmarshal(f.ok(ledgerTrooper, "reply", strconv.FormatInt(mention.Message.ID, 10), "More detail"), &reply))
 	f.ok(ledgerTrooper, "post", "general-noise", "Channel update")
 	failedHandle := "dotfiles/failed-mission"
-	definition, err := vaultfs.Markdown(mission.Mission{Title: "Failed mission", Goal: "Notify the general once", Kind: "research", Labels: mission.Labels{"attempts": "1", "sorties": "1"}, Steps: []mission.Step{{ID: "S01", Title: "Fail"}}}, "")
+	definition, err := statefs.Markdown(mission.Mission{Title: "Failed mission", Goal: "Notify the general once", Kind: "research", Labels: mission.Labels{"attempts": "1", "sorties": "1"}, Steps: []mission.Step{{ID: "S01", Title: "Fail"}}}, "")
 	must(t, err)
 	path := filepath.Join(f.root, "failed-definition.md")
 	must(t, os.WriteFile(path, definition, 0o600))
@@ -260,7 +260,7 @@ func TestAsksImport(t *testing.T) {
 	f := newLedgerCLI(t, 1, false)
 	claim := f.claim("S01")
 	root := f.rootID("S01")
-	dir := filepath.Join(f.vault, "6_missions", f.handle)
+	dir := filepath.Join(f.vault, "missions", f.handle)
 	must(t, os.MkdirAll(filepath.Join(dir, "asks"), 0o700))
 	legacy := map[string]string{"id": "ask-before-bus", "handle": f.handle, "step": "S01", "attempt": claim.Attempt.ID, "kind": "question", "text": "Which legacy option?", "at": "2026-11-05T19:20:00Z"}
 	data, err := json.Marshal(legacy)

@@ -116,7 +116,7 @@ func (s *Runs) Retry(h, step, actor, note string) (mission.Claim, error) {
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
-	env := append(ledger.StateEnv(s.Files.VaultPath()), "MISSION_RUN="+c.Attempt.ID, "MISSION_ACTOR="+c.Attempt.Agent)
+	env := append(ledger.StateEnv(s.Files.Root()), "MISSION_RUN="+c.Attempt.ID, "MISSION_ACTOR="+c.Attempt.Agent)
 	e = s.Seats.Detach(r, filepath.Join("artifacts", fmt.Sprintf("%03d", c.Attempt.Sequence), "retry.log"), env, args...)
 	if e != nil {
 		_, _ = s.Claims.Release(h, "", c.Attempt.ID, "retry launch failed: "+e.Error())

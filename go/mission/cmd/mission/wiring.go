@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"time"
 
@@ -10,7 +11,7 @@ import (
 	"mission.local/prototype/internal/adapters/osproc"
 	"mission.local/prototype/internal/adapters/pisession"
 	"mission.local/prototype/internal/adapters/rex"
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/app/define"
 	"mission.local/prototype/internal/app/demo"
@@ -62,11 +63,12 @@ func loadApp(vault, writer string) (*app, error) {
 }
 
 func storeOn(vault string, b missionBus) (*missionstore.Store, error) {
-	v, e := vaultfs.Open(vault)
+	v, e := statefs.Open(vault)
 	if e != nil {
 		return nil, e
 	}
-	return &missionstore.Store{Files: v, Format: v, Edits: v, Runtime: b, Queue: b, Registry: b}, nil
+	return &missionstore.Store{Files: v, Format: v, Edits: v, Runtime: b, Queue: b, Registry: b, Blobs: b,
+		Report: func(err error) { fmt.Fprintln(os.Stderr, "mission:", err) }}, nil
 }
 
 func openLedger(vault, writer string) (review.Records, error) {

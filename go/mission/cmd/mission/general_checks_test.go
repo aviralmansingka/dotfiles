@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/domain/mission"
 )
@@ -107,7 +107,7 @@ func TestListKeepsRecentCancellationAfterOlderSortie(t *testing.T) {
 
 func TestRemovedCreateNamesDefineEvenWithReset(t *testing.T) {
 	t.Setenv("MISSION_ACTOR", "")
-	env := runCLI(t, "--json", "create", "dotfiles/test-mission", "--reset", "--vault", t.TempDir())
+	env := runCLI(t, "--json", "create", "dotfiles/test-mission", "--reset", "--state-dir", t.TempDir())
 	if env.OK || !strings.Contains(env.Error.Message, "mission define") {
 		t.Fatalf("create --reset: %+v", env)
 	}
@@ -139,7 +139,7 @@ func TestDefineWarningsAndFrozenCheckpoint(t *testing.T) {
 	r, e := s.ledger().Load(h)
 	must(t, e)
 	r.Mission.Steps[0].Agent = "pi"
-	b, e := vaultfs.Markdown(r.Mission, r.Mission.Body)
+	b, e := statefs.Markdown(r.Mission, r.Mission.Body)
 	must(t, e)
 	p := filepath.Join(t.TempDir(), "brief.md")
 	must(t, os.WriteFile(p, b, 0600))
@@ -164,7 +164,7 @@ func TestDefineWarningsAndFrozenCheckpoint(t *testing.T) {
 	r, e = s.ledger().Load(h)
 	must(t, e)
 	r.Mission.Checkpoints[0].Question = "A different decision?"
-	b, e = vaultfs.Markdown(r.Mission, r.Mission.Body)
+	b, e = statefs.Markdown(r.Mission, r.Mission.Body)
 	must(t, e)
 	must(t, os.WriteFile(p, b, 0600))
 	_, e = generalCLI(t, s, "define", h, "--file", p, "--as", "general")

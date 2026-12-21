@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/domain/mission"
 )
@@ -175,7 +175,7 @@ func TestWriterRequiresLinkedWorktree(t *testing.T) {
 	r, e := s.Load(h)
 	must(t, e)
 	r.Mission.Kind = "implementation"
-	b, e := vaultfs.Markdown(r.Mission, r.Mission.Body)
+	b, e := statefs.Markdown(r.Mission, r.Mission.Body)
 	must(t, e)
 	_, e = s.mutate(h, func(rec *mission.Record) error {
 		rec.Mission.Kind = "implementation"

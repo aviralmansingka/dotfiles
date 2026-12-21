@@ -6,11 +6,11 @@
 size 120x40
 env MISSION_HOLOTABLE_MOTION=off
 
-run cp "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/sunset.png" "$MISSION_VAULT/sunset.png"
-run mkdir -p "$MISSION_VAULT/fx" && cp "$MISSION_VAULT/sunset.png" "$MISSION_VAULT/fx/" && printf '%s' '{"GET https://img.example/sunset.png": "sunset.png"}' >"$MISSION_VAULT/fx/routes.json"
-run MISSION_UNFURL_FIXTURES="$MISSION_VAULT/fx" mission unfurl https://img.example/sunset.png
+run cp "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/sunset.png" "$MISSION_STATE/sunset.png"
+run mkdir -p "$MISSION_STATE/fx" && cp "$MISSION_STATE/sunset.png" "$MISSION_STATE/fx/" && printf '%s' '{"GET https://img.example/sunset.png": "sunset.png"}' >"$MISSION_STATE/fx/routes.json"
+run MISSION_UNFURL_FIXTURES="$MISSION_STATE/fx" mission unfurl https://img.example/sunset.png
 expect-run /"kind": "image"/
-run mission post general "golden hour" --attach "$MISSION_VAULT/sunset.png" --as commander
+run mission post general "golden hour" --attach "$MISSION_STATE/sunset.png" --as commander
 
 start holotable
 wait /Message #general/
@@ -28,8 +28,8 @@ expect-not /┃ img\.example/
 capture previews-link
 
 # Three images share one row, each under its own caption.
-run cp "$MISSION_VAULT/sunset.png" "$MISSION_VAULT/dawn.png" && cp "$MISSION_VAULT/sunset.png" "$MISSION_VAULT/noon.png"
-run mission post general "three skies" --attach "$MISSION_VAULT/dawn.png" --attach "$MISSION_VAULT/noon.png" --attach "$MISSION_VAULT/sunset.png" --as commander
+run cp "$MISSION_STATE/sunset.png" "$MISSION_STATE/dawn.png" && cp "$MISSION_STATE/sunset.png" "$MISSION_STATE/noon.png"
+run mission post general "three skies" --attach "$MISSION_STATE/dawn.png" --attach "$MISSION_STATE/noon.png" --attach "$MISSION_STATE/sunset.png" --as commander
 wait /dawn\.png · 3 KB +noon\.png · 3 KB +sunset\.png · 3 KB/
 capture previews-grid
 

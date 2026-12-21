@@ -39,7 +39,7 @@ func TestTrackerSoloFlow(t *testing.T) {
 			s, checkout, brief := soloFixture(t)
 			must(t, setTracker(t, s, checkout, append([]string{"--tracker"}, flags...)...))
 			must(t, setTracker(t, s, checkout))
-			s, err := openApp(t, s.Store.VaultPath())
+			s, err := openApp(t, s.Store.Root())
 			must(t, err)
 			h := "dotfiles/tracker-test"
 			_, err = cli(t, s, "define", h, "--file", brief)
@@ -75,6 +75,9 @@ func TestTrackerSoloFlow(t *testing.T) {
 						t.Fatalf("%s is %s", key, it.State)
 					}
 				}
+				if notes := strings.Join(gh.Notes(*st.Ticket, "S01"), "\n"); !strings.Contains(notes, "<summary>Briefing</summary>") || !strings.Contains(notes, "Summarize the patch.") {
+					t.Fatalf("the attempt note lacks the briefing from the blob store: %q", notes)
+				}
 			case "linear":
 				top, ok := lin.Issue(st.Ticket.ID)
 				if !ok || top.State != "st-done" || lin.Count() != 4 {
@@ -107,7 +110,7 @@ func TestTrackerBackfill(t *testing.T) {
 		t.Fatal("registration or read reached GitHub")
 	}
 	for range 2 {
-		s, err = openApp(t, s.Store.VaultPath())
+		s, err = openApp(t, s.Store.Root())
 		must(t, err)
 		r, err := s.ledger().Update(h, func(r *mission.Record) error { r.State.Question += "?"; return nil })
 		must(t, err)
@@ -177,4 +180,25 @@ func TestDefineRefusesARepoWhoseTrackerWasNeverChosen(t *testing.T) {
 	must(t, e)
 	_, e = s.ledger().Create(mission.Mission{Repo: "legacy", Slug: "new-work", Title: "New", Goal: "Refuse", Kind: "research", Steps: []mission.Step{{Title: "One"}}})
 	wantCode(t, e, "tracker_unset")
+}
+
+func TestEvidenceIsFetchedByHash(t *testing.T) {
+	t.Setenv("MISSION_ACTOR", "")
+	s, h, c, _ := pendingFixture(t)
+	r := load(t, s, h)
+	a := r.State.Attempts[0]
+	if a.ArtifactHash == "" || a.ID != c.Attempt.ID {
+		t.Fatalf("no artifact hash on %+v", a)
+	}
+	v, e := cli(t, s, "evidence", a.ArtifactHash)
+	must(t, e)
+	b, e := os.ReadFile(v.(evidenceFile).Path)
+	must(t, e)
+	if mission.Digest(b) != a.ArtifactHash {
+		t.Fatalf("fetched %q", b)
+	}
+	_, e = cli(t, s, "evidence", "sha256:"+strings.Repeat("0", 64))
+	wantCode(t, e, "not_found")
+	_, e = cli(t, s, "evidence", "nope")
+	wantCode(t, e, "usage")
 }

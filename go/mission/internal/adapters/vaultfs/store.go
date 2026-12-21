@@ -32,7 +32,7 @@ func Open(v string) (*Store, error) {
 	return &Store{Vault: p}, nil
 }
 
-func (s *Store) VaultPath() string { return s.Vault }
+func (s *Store) Root() string { return s.Vault }
 
 func (s *Store) Path(parts ...string) (string, error) {
 	base := filepath.Join(s.Vault, "6_missions")
@@ -73,11 +73,6 @@ func (s *Store) EditPath(handle string) (string, error) {
 		return "", e
 	}
 	return s.Path(r, m, ".step-edit.yml")
-}
-
-func (s *Store) Artifacts(claim mission.Claim) string {
-	d, _ := s.Dir(claim.Handle)
-	return ArtifactPath(d, claim.Attempt.Artifact)
 }
 
 func (s *Store) Read(handle string) (mission.Record, error) { return s.read(handle, false) }

@@ -10,12 +10,12 @@ import (
 
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/ports/vault"
+	"mission.local/prototype/internal/ports/artifacts"
 )
 
 type Reports struct {
 	Ledger *ledger.Ledger
-	Files  vault.Files
+	Files  artifacts.Files
 }
 
 type JudgeRef = mission.JudgeRef

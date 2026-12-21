@@ -17,7 +17,7 @@ Hide
 Type `mkdir -p tapes/out; bin=${MISSION_BIN:-$PWD/tapes/out/mission}; { [ -n "$MISSION_BIN" ] || go build -o "$bin" ./cmd/mission; } && echo setup-$((40+2))`
 Enter
 Wait+Screen@180s /setup-42/
-Type `sandbox=$(mktemp -d); mkdir -p $sandbox/bin $sandbox/vault; ln -s "$bin" $sandbox/bin/mission; export PATH=$sandbox/bin:$PATH MISSION_BUS=$sandbox/bus.db MISSION_VAULT=$sandbox/vault MISSION_HOLOTABLE_STATE=$sandbox/holotable.json XDG_STATE_HOME=$sandbox/state XDG_CONFIG_HOME=$sandbox/config`
+Type `sandbox=$(mktemp -d); mkdir -p $sandbox/bin $sandbox/state; ln -s "$bin" $sandbox/bin/mission; export PATH=$sandbox/bin:$PATH MISSION_BUS=$sandbox/bus.db MISSION_STATE=$sandbox/state MISSION_HOLOTABLE_STATE=$sandbox/holotable.json XDG_STATE_HOME=$sandbox/state XDG_CONFIG_HOME=$sandbox/config`
 Enter
 Type `mission actors register >/dev/null; mission post general "Deploy plan for tonight" --as commander >/dev/null; mission post ops "@aviral can you review the deploy plan?" --as commander >/dev/null; mission post ops "@aviral the canary is green" --as captain-demo >/dev/null; mission post ops "@aviral please sign off on the rollback" --as commander >/dev/null`
 Enter

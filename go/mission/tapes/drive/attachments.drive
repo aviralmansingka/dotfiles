@@ -11,8 +11,8 @@ sleep 0.3
 
 # A side process posts with a file while the TUI is open.
 expect-not /see logs/
-run printf 'boot ok\nall green\n' >"$MISSION_VAULT/build.log"
-run mission post general "see logs" --attach "$MISSION_VAULT/build.log" --as commander
+run printf 'boot ok\nall green\n' >"$MISSION_STATE/build.log"
+run mission post general "see logs" --attach "$MISSION_STATE/build.log" --as commander
 expect-run /"name": "build.log"/
 wait /see logs/
 wait /📎 build\.log · 18 B/

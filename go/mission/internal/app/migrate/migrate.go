@@ -41,6 +41,7 @@ type Outcome struct {
 	Status   string `json:"status"`
 	Outbox   int    `json:"outbox,omitempty"`
 	Ticket   string `json:"ticket,omitempty"`
+	Files    int    `json:"files,omitempty"`
 	Note     string `json:"note,omitempty"`
 }
 

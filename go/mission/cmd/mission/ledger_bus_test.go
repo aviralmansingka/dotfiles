@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -128,7 +128,7 @@ func newLedgerCLI(t *testing.T, steps int, gated bool, checks ...string) *ledger
 			f.env = append(f.env, key+"="+value)
 		}
 	}
-	f.env = append(f.env, "HOME="+dir, "USER=ledger-test", "SHELL=/bin/sh", "PATH="+f.bin+":"+os.Getenv("PATH"), "MISSION_VAULT="+f.vault, "MISSION_BUS="+filepath.Join(dir, "bus.db"), "MISSION_STUB_LOG="+f.logs, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+	f.env = append(f.env, "HOME="+dir, "USER=ledger-test", "SHELL=/bin/sh", "PATH="+f.bin+":"+os.Getenv("PATH"), "MISSION_STATE="+f.vault, "MISSION_BUS="+filepath.Join(dir, "bus.db"), "MISSION_STUB_LOG="+f.logs, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
 	must(t, os.Symlink(ledgerBinary(t), filepath.Join(f.bin, "mission")))
 	for _, name := range []string{"mission-stub", "pi"} {
 		must(t, os.WriteFile(filepath.Join(f.bin, name), []byte(ledgerStub), 0o755))
@@ -145,7 +145,7 @@ func newLedgerCLI(t *testing.T, steps int, gated bool, checks ...string) *ledger
 	if gated {
 		m.Checkpoints = []mission.Checkpoint{{ID: "C01", After: "S01", Kind: "human", Question: "Accept the evidence?"}}
 	}
-	definition, e := vaultfs.Markdown(m, "")
+	definition, e := statefs.Markdown(m, "")
 	must(t, e)
 	file := filepath.Join(dir, "definition.md")
 	must(t, os.WriteFile(file, definition, 0o600))
@@ -457,7 +457,7 @@ func TestLedgerOutcomes(t *testing.T) {
 						v.Results[i].At = ""
 						for j := range v.Results[i].Evidence {
 							evidence := &v.Results[i].Evidence[j]
-							data, e := os.ReadFile(filepath.Join(f.vault, "6_missions", f.handle, evidence.Path))
+							data, e := os.ReadFile(filepath.Join(f.vault, "missions", f.handle, evidence.Path))
 							must(t, e)
 							if mission.Digest(data) != evidence.Hash {
 								t.Fatalf("verification evidence hash does not match %s", evidence.Path)

@@ -76,12 +76,12 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       owner, for, needs, held, result, reason), board's actions (stubbed in
       this prototype), the event history, and o opens the step's thread,
       where replies go: the tasks view and the card have no composer.
-      Tasks read the missions ledger in $MISSION_VAULT (default ~/vault):
+      Tasks read the missions ledger on the bus:
       waiting (an earlier step is not done), ready (claimable), claimed
       (a live claim, its lease counting down from the last heartbeat),
       blocked (a checkpoint, a question, a stuck report or a stopped crew),
       completed, failed and canceled. They follow the bus and re-read the
-      ledger every 5s. Without a ledger the view says so. --demo shows
+      ledger every 5s. --demo shows
       demo steps instead, which change on their own every
       $MISSION_DEMO_TASK_EVERY (default 20s).
       ctrl+k (or ctrl+p) jumps, fuzzy, to a channel, a recent thread, an
@@ -198,10 +198,10 @@ func cmdHolotable(a Args, parseErr error) int {
 		opts = append(opts, holotable.WithTasks(tasks))
 	}
 	if !a.Has("demo") {
-		opts = append(opts, holotable.WithCheckpoints(holotableCheckpoints{vault: vaultPath(a)}), holotable.WithAgents(newHolotableAgents(vaultPath(a))), holotableTasks(vaultPath(a), s))
+		opts = append(opts, holotable.WithCheckpoints(holotableCheckpoints{vault: statePath(a)}), holotable.WithAgents(newHolotableAgents(statePath(a))), holotableTasks(statePath(a), s))
 	}
 	if os.Getenv("REX_BLOCK") != "" {
-		opts = append(opts, holotable.WithCommandRunner(newHolotableRuns(vaultPath(a), busProfile(a))))
+		opts = append(opts, holotable.WithCommandRunner(newHolotableRuns(statePath(a), busProfile(a))))
 	}
 	if !a.Has("no-unfurl") && !unfurl.Off(os.Getenv) {
 		opts = append(opts, holotable.WithUnfurler(unfurl.New(s, s)))

@@ -26,7 +26,7 @@ async function loadFactory() {
 }
 
 function busEnv(root, extra = {}) {
-  const env = { ...process.env, USER, MISSION_BUS: join(root, "bus.db"), MISSION_VAULT: join(root, "vault"),
+  const env = { ...process.env, USER, MISSION_BUS: join(root, "bus.db"), MISSION_STATE: join(root,"state"),
     MISSION_STATE_DIR: join(root, "cache"), MISSION_BIN: bin, ...extra };
   for (const key of ["MISSION_ACTOR", "MISSION_HANDLE", "MISSION_SORTIE", "PI_SUBAGENT_NAME"]) if (!(key in extra)) delete env[key];
   return env;

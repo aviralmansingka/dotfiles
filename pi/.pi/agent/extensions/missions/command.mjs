@@ -121,7 +121,7 @@ export function missionCommand(command) {
   if (argv[0] === "env") argv.shift();
   while (/^MISSION_\w+=/.test(argv[0])) {
     const assignment = argv.shift();
-    if (/^MISSION_(VAULT|BUS)=/.test(assignment) && trialPath.test(assignment.split("=")[1])) trial = true;
+    if (/^MISSION_(STATE|BUS)=/.test(assignment) && trialPath.test(assignment.split("=")[1])) trial = true;
   }
   if (!/^(?:[^=\s]*\/)?mission$/.test(argv.shift())) return;
   const args = {};
@@ -139,7 +139,7 @@ export function missionCommand(command) {
       continue;
     }
     const [, key, inline] = /^--([^=]+)(?:=(.*))?$/s.exec(word) ?? [];
-    if (!["json", "as", "vault"].includes(key) && !options[args.action]?.split(" ").includes(key)) return;
+    if (!["json", "as", "state-dir"].includes(key) && !options[args.action]?.split(" ").includes(key)) return;
     const name = key === "idempotency-key" ? "event_id" : key.replaceAll("-", "_");
     if (switches.has(key)) {
       if (inline !== undefined && inline !== "true") return;
@@ -155,6 +155,6 @@ export function missionCommand(command) {
     } else args[name] = value;
   }
   if (!args.action) return;
-  if (trial || args.action === "demo" || args.demo || trialPath.test(args.vault)) args.trial = true;
+  if (trial || args.action === "demo" || args.demo || trialPath.test(args.state_dir)) args.trial = true;
   return targets(args, pos);
 }

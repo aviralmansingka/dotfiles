@@ -7,7 +7,7 @@ import (
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/git"
-	"mission.local/prototype/internal/ports/vault"
+	"mission.local/prototype/internal/ports/missions"
 )
 
 type Asks interface {
@@ -18,7 +18,7 @@ type Views struct {
 	Ledger *ledger.Ledger
 	Claims *claims.Claims
 	Asks   Asks
-	Repos  vault.Repos
+	Repos  missions.Registry
 	Host   git.Host
 }
 

@@ -1,17 +1,22 @@
 package trackersync
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/missions"
 	"mission.local/prototype/internal/ports/missions/specmd"
 )
@@ -31,7 +36,38 @@ type Sync struct {
 	Actor    func(tracker, login string) string
 	Owner    string
 	Lease    time.Duration
+	Blobs    blob.Store
 	Report   func(error)
+}
+
+const briefLimit = 4 << 10
+
+func (s *Sync) brief(ctx context.Context) func(mission.Attempt) string {
+	return func(a mission.Attempt) string {
+		sha, ok := strings.CutPrefix(a.ArtifactHash, "sha256:")
+		if s.Blobs == nil || !a.Briefing || !ok || !blob.ValidSHA(sha) {
+			return ""
+		}
+		p, err := s.Blobs.Path(ctx, sha)
+		if err != nil {
+			return ""
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			return ""
+		}
+		defer f.Close()
+		data, err := io.ReadAll(io.LimitReader(f, 64<<10))
+		if err != nil {
+			return ""
+		}
+		b := ledger.ParseBriefing(string(data))
+		text := cmp.Or(b.Sections["summary"], b.Sections["outcome"], b.Text)
+		if len(text) > briefLimit {
+			text = strings.ToValidUTF8(text[:briefLimit], "") + "…"
+		}
+		return text
+	}
 }
 
 const defineKind = "define"
@@ -144,7 +180,7 @@ func (s *Sync) push(ctx context.Context, handle string) error {
 		}
 		ticket = &t
 	}
-	if err := specs.Project(ctx, *ticket, View(r)); err != nil {
+	if err := specs.Project(ctx, *ticket, View(r, s.brief(ctx))); err != nil {
 		return err
 	}
 	return s.ack(ctx, handle, q, ticket)

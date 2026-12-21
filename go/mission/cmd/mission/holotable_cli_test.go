@@ -34,7 +34,7 @@ func TestHolotableCommandWiring(t *testing.T) {
 		{"aviral", "usage", "missing.json", []string{"holotable", "rail", "/nonexistent/missing.json"}},
 		{"aviral", "usage", "unknown option --demo", []string{"read", "--demo"}},
 		{"aviral", "usage", "holotable does not take --handle", []string{"holotable", "--handle", "m-1"}},
-		{"aviral", "usage", "holotable does not take --vault", []string{"holo", "--vault", "/tmp/v", "--demo"}},
+		{"aviral", "usage", "holotable does not take --state", []string{"holo", "--state-dir", "/tmp/v", "--demo"}},
 		{"aviral", "usage", "holotable does not take --json", []string{"holotable", "--json"}},
 	}
 	for _, c := range cases {

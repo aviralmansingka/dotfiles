@@ -91,7 +91,7 @@ export interface SubagentLoadout {
   cwd: string | null;
   agentDir: string | null;
 
-  missionEnv?: { MISSION_VAULT: string; MISSION_BIN: string; MISSION_STATE_DIR: string };
+  missionEnv?: { MISSION_STATE: string; MISSION_BIN: string; MISSION_STATE_DIR: string };
 }
 
 export function loadoutSidecarPath(sessionFile: string): string {

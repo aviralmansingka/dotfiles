@@ -12,7 +12,7 @@ import (
 
 	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/adapters/sqlitebus"
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/missionstore"
@@ -54,7 +54,7 @@ type lab struct {
 
 func newLab(t *testing.T) *lab {
 	t.Helper()
-	files, e := vaultfs.Open(t.TempDir())
+	files, e := statefs.Open(t.TempDir())
 	must(t, e)
 	rt := missionstest.NewFake()
 	store := &missionstore.Store{Files: files, Format: files, Edits: files, Runtime: rt, Queue: rt, Registry: rt}

@@ -124,7 +124,7 @@ exit "$code"
 		"USER=" + loopUser,
 		"HOME=" + filepath.Join(dir, "home"),
 		"MISSION_BUS=" + busPath,
-		"MISSION_VAULT=" + filepath.Join(dir, "vault"),
+		"MISSION_STATE=" + filepath.Join(dir, "vault"),
 		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"),
 	}}
 }

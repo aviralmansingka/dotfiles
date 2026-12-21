@@ -3,16 +3,19 @@ package missionstore
 import (
 	"context"
 	"errors"
+	"os"
+	"strings"
 	"testing"
 
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/adapters/blobstore"
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/missions/missionstest"
 )
 
 func open(t *testing.T) (*Store, *missionstest.Fake) {
 	t.Helper()
-	v, err := vaultfs.Open(t.TempDir())
+	v, err := statefs.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,5 +165,54 @@ func TestProgrammaticReposDefaultToNoTrackerAndGuardSwitches(t *testing.T) {
 	all, err := s.Repos()
 	if err != nil || len(all) != 1 || all[0].Tracker != "github" {
 		t.Fatalf("repos %+v, %v", all, err)
+	}
+}
+
+type countingBlobs struct {
+	blobstore.Dir
+	puts map[string]int
+}
+
+func (c *countingBlobs) Put(ctx context.Context, sha string, data []byte) error {
+	c.puts[sha]++
+	return c.Dir.Put(ctx, sha, data)
+}
+
+func TestNewEvidenceIsUploadedOnce(t *testing.T) {
+	s, _ := open(t)
+	blobs := &countingBlobs{Dir: blobstore.Dir(t.TempDir()), puts: map[string]int{}}
+	s.Blobs = blobs
+	define(t, s)
+	data := []byte("probe output\n")
+	p, err := s.Path("sandbox", "smoke", "artifacts", "001", "step.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := statefs.AtomicWrite(p, data); err != nil {
+		t.Fatal(err)
+	}
+	attempt := mission.Attempt{ID: "run-1", Sequence: 1, Step: "S01", Status: mission.AttemptRunning, Artifact: "artifacts/001/step.md", ArtifactHash: mission.Digest(data),
+		Evidence: []mission.Evidence{{Path: "artifacts/001/missing.log", Hash: mission.Digest([]byte("gone"))}}}
+	for range 2 {
+		if _, err := s.Update("sandbox/smoke", "test", func(r *mission.Record) error {
+			if len(r.State.Attempts) == 0 {
+				r.State.Attempts = append(r.State.Attempts, attempt)
+			}
+			r.State.Question += "?"
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sha := strings.TrimPrefix(mission.Digest(data), "sha256:")
+	if len(blobs.puts) != 1 || blobs.puts[sha] != 1 {
+		t.Fatalf("puts %v", blobs.puts)
+	}
+	got, err := blobs.Dir.Path(context.Background(), sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(got); string(b) != string(data) {
+		t.Fatalf("blob holds %q", b)
 	}
 }
