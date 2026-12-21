@@ -377,6 +377,17 @@ CREATE TABLE mission_checkouts (
 	PRIMARY KEY (repo, machine)
 ) WITHOUT ROWID;
 `,
+	`
+CREATE TABLE usage_turns (
+	key     TEXT PRIMARY KEY,
+	actor   TEXT NOT NULL,
+	mission TEXT NOT NULL DEFAULT '',
+	started TEXT NOT NULL,
+	ended   TEXT NOT NULL,
+	doc     TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX usage_turns_ended ON usage_turns(ended);
+`,
 }
 
 const schemaVersionTable = `

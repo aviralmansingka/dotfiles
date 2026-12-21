@@ -18,6 +18,7 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/clock"
 	"mission.local/prototype/internal/ports/missions"
+	"mission.local/prototype/internal/ports/usage"
 )
 
 // Backend is what the handler serves: the bus port plus the extras the CLI
@@ -31,6 +32,7 @@ type Backend interface {
 	missions.Missions
 	missions.Outbox
 	missions.Repos
+	usage.Store
 	Attachment(ctx context.Context, ref string) (bus.Attachment, string, error)
 	SetPresence(ctx context.Context, actor string, ttl time.Duration) error
 	Live(ctx context.Context, actor string) (bool, error)
@@ -65,6 +67,7 @@ type Handler struct {
 var calls = func() map[string]method {
 	all := methods()
 	maps.Copy(all, missionMethods())
+	maps.Copy(all, usageMethods())
 	return all
 }()
 

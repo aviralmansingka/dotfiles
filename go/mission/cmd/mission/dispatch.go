@@ -48,6 +48,8 @@ const dispatchHelp = `Cold wake (the same bus store):
       MISSION_LINEAR_REFRESH_TOKEN mission linear login printed, each turn gets
       a Linear access token (LINEAR_API_KEY); the rotating refresh token stays
       sealed in the bus database.
+      Each turn's token usage is read from the harness transcript (in the
+      sandbox's state tarball for a runner) and recorded: see mission usage.
       A crew member (captain-, trooper-, scout- or judge-) is claimed only on
       the machine its latest ledger attempt ran on, and resumes that harness
       session in its worktree with its harness and model; when the worktree
@@ -98,6 +100,8 @@ func cmdDispatch(a Args, parseErr error) int {
 	} else {
 		fmt.Fprintf(os.Stderr, "mission dispatch: no ledger, so crew tags stay queued: %v\n", err)
 	}
+	machine, _ := os.Hostname()
+	d.Ran = recordDispatched(store, machine)
 	d.Drain = a.Has("drain")
 	err = d.Run(ctx, a.Has("once"))
 	jobs, jerr := d.Jobs(context.Background())

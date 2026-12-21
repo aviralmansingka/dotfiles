@@ -25,6 +25,8 @@ func humanLines(v any, e error) []string {
 		return []string{code + ": " + e.Error()}
 	}
 	switch x := v.(type) {
+	case usageReport:
+		return x.lines()
 	case []views.StepRow:
 		out := make([]string, 0, len(x))
 		for _, r := range x {

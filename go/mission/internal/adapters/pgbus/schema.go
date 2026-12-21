@@ -299,6 +299,17 @@ CREATE TABLE mission_checkouts (
 	PRIMARY KEY (repo, machine)
 );
 `,
+	`
+CREATE TABLE usage_turns (
+	key     TEXT COLLATE "C" PRIMARY KEY,
+	actor   TEXT COLLATE "C" NOT NULL,
+	mission TEXT COLLATE "C" NOT NULL DEFAULT '',
+	started TIMESTAMPTZ NOT NULL,
+	ended   TIMESTAMPTZ NOT NULL,
+	doc     TEXT NOT NULL
+);
+CREATE INDEX usage_turns_ended ON usage_turns(ended);
+`,
 }
 
 const schemaVersionTable = `
