@@ -418,6 +418,7 @@ type Model struct {
 	wakeAt     time.Time
 
 	checkpoints Checkpoints
+	agents      Agents
 	deciding    *deciding
 
 	gfx    graphics
@@ -1115,6 +1116,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.flash = v.err.Error()
 		}
 		return nil
+	case agentOpenedMsg:
+		return m.applyAgentOpened(v)
 	case changedMsg:
 		m.errs[srcItems] = v.err
 		if v.err != nil {
@@ -1623,6 +1626,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.startLabel()
 	case actApprove, actSendBack:
 		return m.startDecide(act == actApprove)
+	case actOpenAgent:
+		return m.startOpenAgent()
 	case actPin:
 		m.togglePin()
 	case actRun:
