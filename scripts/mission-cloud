@@ -34,7 +34,7 @@ clean_env() {
   local stage="$1" name
   shift
   local unset_args=()
-  for name in "${required[@]}" "${optional[@]}" MISSION_BUS_TOKENS MISSION_BUS_URL MISSION_BUS_TOKEN OPENGATEWAY_API_KEY; do
+  for name in "${required[@]}" "${optional[@]}" MISSION_BUS_TOKENS MISSION_BUS_URL MISSION_BUS_TOKEN MISSION_USER OPENGATEWAY_API_KEY; do
     unset_args+=(-u "$name")
   done
   env "${unset_args[@]}" MISSION_CLOUD_STAGE="$stage" "$@"
@@ -160,7 +160,7 @@ cmd_deploy() {
   url="$(python3 "$modal_dir/cloud.py" api-url)"
   [[ "$url" == https://* ]] || die "the deployed api URL is not https: $url"
   USER="$user" MISSION_ACTOR="" MISSION_BUS="$url" MISSION_BUS_TOKEN="$token" "${MISSION_BIN:-mission}" doctor
-  printf 'MISSION_BUS_URL=%s\nMISSION_BUS_TOKEN=%s\n' "$url" "$token" | put_env "$client_path"
+  printf 'MISSION_BUS_URL=%s\nMISSION_BUS_TOKEN=%s\nMISSION_USER=%s\n' "$url" "$token" "$user" | put_env "$client_path"
   echo "mission-cloud: deployed $url"
   echo "next, on each host: just mission-remote"
 }
@@ -178,6 +178,7 @@ cmd_remote() {
   chmod 700 "$dir"
   tmp="$(umask 077 && mktemp "$dir/.remote.env.XXXXXX")"
   printf 'MISSION_BUS=%s\nMISSION_BUS_TOKEN=%s\n' "$MISSION_BUS_URL" "$MISSION_BUS_TOKEN" >"$tmp"
+  [ -z "${MISSION_USER:-}" ] || printf 'MISSION_USER=%s\n' "$MISSION_USER" >>"$tmp"
   chmod 600 "$tmp"
   mv -f "$tmp" "$dir/remote.env"
   echo "mission-cloud: wrote $dir/remote.env (mode 600): MISSION_BUS=$MISSION_BUS_URL"

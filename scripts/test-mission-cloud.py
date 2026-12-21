@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Paths: scripts/mission-cloud scripts/test-mission-cloud.py infra/cloud-session/setup.sh agents/.agents/skills/missions/** infra/modal/mission/cloud.py justfile nix/services/openbao-host-shared.json
+# Paths: scripts/mission-cloud scripts/mission-lab scripts/test-mission-cloud.py infra/cloud-session/setup.sh agents/.agents/skills/missions/** infra/modal/mission/cloud.py justfile nix/services/openbao-host-shared.json
 import json
 import os
 import re
@@ -254,7 +254,7 @@ class MissionCloud(unittest.TestCase):
         self.assertEqual(deploy["cwd"], str(ROOT / "infra" / "modal" / "mission"))
         doctor = self.calls("mission")[0]
         self.assertEqual((doctor["user"], doctor["bus"], doctor["token"], doctor["actor"]), ("ana", URL, tokens["ana"], ""))
-        self.assertEqual(self.store()["shared/mission"], {"MISSION_BUS_URL": URL, "MISSION_BUS_TOKEN": tokens["ana"]})
+        self.assertEqual(self.store()["shared/mission"], {"MISSION_BUS_URL": URL, "MISSION_BUS_TOKEN": tokens["ana"], "MISSION_USER": "ana"})
         self.assertIn(URL, out)
         self.assert_no_leak(out, err)
 
@@ -278,6 +278,14 @@ class MissionCloud(unittest.TestCase):
         self.assertNotIn("user-token-value-31", out + err + json.dumps([c["argv"] for c in self.calls()]))
         self.assertIn(URL, out)
 
+    def test_remote_carries_the_bus_user_for_a_machine_whose_login_differs(self):
+        store = {"shared/mission": {"MISSION_BUS_URL": URL, "MISSION_BUS_TOKEN": "user-token-value-31", "MISSION_USER": "ana"}}
+        self.kv.write_text(json.dumps(store))
+        code, _, err = self.run_script("remote", USER="laptop-login")
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.config / "mission" / "remote.env").read_text(),
+                         f"MISSION_BUS={URL}\nMISSION_BUS_TOKEN=user-token-value-31\nMISSION_USER=ana\n")
+
     def test_remote_before_a_deploy_says_what_to_run(self):
         code, _, err = self.run_script("remote")
         self.assertEqual(code, 73)
@@ -287,11 +295,67 @@ class MissionCloud(unittest.TestCase):
     def test_recipes_and_grants(self):
         justfile = (ROOT / "justfile").read_text()
         for recipe, line in {"mission-cloud-init": "scripts/mission-cloud init", "mission-cloud-token": "scripts/mission-cloud token",
-                             "mission-cloud-deploy": "scripts/mission-cloud deploy", "mission-remote": "scripts/mission-cloud remote"}.items():
+                             "mission-cloud-deploy": "scripts/mission-cloud deploy", "mission-remote": "scripts/mission-cloud remote",
+                             "mission-lab-init": "scripts/mission-lab init"}.items():
             self.assertRegex(justfile, rf"(?m)^{recipe}\b.*:.*\n(    .*\n)*    .*{re.escape(line)}")
         grants = json.loads((ROOT / "nix" / "services" / "openbao-host-shared.json").read_text())
         self.assertEqual(sorted(h for h, paths in grants.items() if "shared/mission-cloud" in paths), ["homelab", "macbook"])
         self.assertEqual(sorted(h for h, paths in grants.items() if "shared/mission" in paths), ["devbox", "homelab", "macbook"])
+
+
+LAB = ROOT / "scripts" / "mission-lab"
+FAKE_TAILSCALE = """#!/bin/sh
+[ "$1 $2" = "status --json" ] || exit 9
+echo '{"Self": {"DNSName": "lab.tail0.ts.net."}}'
+"""
+FAKE_SYSTEMCTL = """#!/bin/sh
+echo "$*" >> "$FAKE_SYSTEMCTL_LOG"
+"""
+
+
+class MissionLab(unittest.TestCase):
+    fake, store, calls = MissionCloud.fake, MissionCloud.store, MissionCloud.calls
+
+    def setUp(self):
+        MissionCloud.setUp(self)
+        self.fake(self.lab_bin / "tailscale", FAKE_TAILSCALE)
+        self.fake(self.lab_bin / "systemctl", FAKE_SYSTEMCTL)
+        self.env["PATH"] = f"{self.lab_bin}:/usr/bin:/bin"
+        self.env["FAKE_SYSTEMCTL_LOG"] = str(self.tmp / "systemctl.log")
+
+    def lab(self, *args, **env):
+        p = subprocess.run([str(LAB), *args], capture_output=True, text=True, env=dict(self.env, **env))
+        return p.returncode, p.stdout, p.stderr
+
+    def test_init_serves_the_lab_bus_on_the_tailnet_and_publishes_the_client_entry(self):
+        code, out, err = self.lab("init")
+        self.assertEqual(code, 0, err)
+        tokens = json.loads(self.store()["host/homelab/mission-serve"]["MISSION_BUS_TOKENS"])
+        self.assertEqual(sorted(tokens), ["ana", "ana/commander"])
+        self.assertTrue(all(re.fullmatch(r"[0-9a-f]{64}", t) for t in tokens.values()))
+        self.assertNotEqual(tokens["ana"], tokens["ana/commander"])
+        self.assertEqual(self.store()["shared/mission"], {"MISSION_BUS_URL": "https://lab.tail0.ts.net:7443",
+                                                          "MISSION_BUS_TOKEN": tokens["ana"], "MISSION_USER": "ana"})
+        self.assertEqual((self.tmp / "systemctl.log").read_text(), "--user try-restart mission-serve.service\n")
+        self.assertIn("https://lab.tail0.ts.net:7443", out)
+        argv = json.dumps([c["argv"] for c in self.calls()])
+        for token in tokens.values():
+            self.assertNotIn(token, out + err + argv)
+
+    def test_a_second_init_rotates_the_tokens(self):
+        self.assertEqual(self.lab("init")[0], 0)
+        first = self.store()["shared/mission"]["MISSION_BUS_TOKEN"]
+        self.assertEqual(self.lab("init")[0], 0)
+        self.assertNotEqual(self.store()["shared/mission"]["MISSION_BUS_TOKEN"], first)
+
+    def test_off_the_lab_or_with_a_bad_user_it_writes_nothing(self):
+        code, _, err = self.lab("init", PATH=f"{self.bin}:/usr/bin:/bin")
+        self.assertNotEqual(code, 0)
+        self.assertIn("openbao-hosts", err)
+        code, _, err = self.lab("init", USER="", MISSION_BUS_USER="")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(self.lab("init", "extra")[0], 64)
+        self.assertEqual(self.store(), {})
 
 
 SETUP = ROOT / "infra" / "cloud-session" / "setup.sh"

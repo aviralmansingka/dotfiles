@@ -10,14 +10,21 @@ import (
 	"mission.local/prototype/internal/ports/git"
 )
 
+func User() string {
+	if u := strings.TrimSpace(os.Getenv("MISSION_USER")); u != "" {
+		return u
+	}
+	return strings.TrimSpace(os.Getenv("USER"))
+}
+
 func Actor(profile string) (string, error) {
-	user := os.Getenv("USER")
+	user := User()
 	actor := user
 	if profile != "" {
 		actor += "/" + profile
 	}
 	if strings.Contains(user, "/") || bus.ValidActor(actor) != nil {
-		return "", mission.Problem("usage", "invalid actor %q; set USER and use a single profile in --as", actor)
+		return "", mission.Problem("usage", "invalid actor %q; set MISSION_USER or USER, and use a single profile in --as", actor)
 	}
 	return actor, nil
 }
@@ -52,7 +59,7 @@ func DefaultActor(id git.Identity) string {
 			return v
 		}
 	}
-	return strings.TrimSpace(os.Getenv("USER"))
+	return User()
 }
 
 func TrimNote(note string) string {
