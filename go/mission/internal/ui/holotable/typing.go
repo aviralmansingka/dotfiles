@@ -98,7 +98,7 @@ func (m *Model) typingRow(thread bool, w int) []string {
 	var names []string
 	for _, t := range m.typers {
 		if t.Actor != m.actor && t.Channel == channel && t.Thread == root && t.Until.After(m.at) {
-			names = append(names, shortName(t.Actor))
+			names = append(names, m.crewName(t.Actor, t.Channel))
 		}
 	}
 	var text string

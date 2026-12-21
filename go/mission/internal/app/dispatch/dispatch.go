@@ -494,7 +494,7 @@ func (d *Dispatcher) post(ctx context.Context, j bus.DispatchJob, m bus.Message,
 		in.ReplyTo = 0
 	}
 	if actors, err := d.store.Actors(ctx); err == nil {
-		in.Mentions, _ = bus.ResolveMentions(j.Actor, text, actors)
+		in.Mentions, _ = bus.ResolveMentions(m.Channel, j.Actor, text, actors)
 	}
 	p, err := d.store.Post(ctx, in)
 	var conflict *bus.IdempotencyConflict
@@ -633,6 +633,9 @@ func prompt(j bus.DispatchJob, thread []bus.Message, m bus.Message, seen int64, 
 		where, so, out = "the top level of "+m.Channel+", where people talk to you without tagging you", "Channel so far", "at the top level of "+m.Channel
 	}
 	fmt.Fprintf(&b, "You are @%s (%s) on the mission chat bus. No session of yours was running, so mission dispatch %s for %s.\n", profile, j.Actor, how, where)
+	if short, crew := bus.CrewShort(m.Channel, j.Actor); crew {
+		fmt.Fprintf(&b, "In %s and its threads you are @%s, and the rest of your mission's crew go by @captain, @trooper-N, @scout-N and @judge-N.\n", m.Channel, short)
+	}
 	var context []bus.Message
 	for _, t := range thread {
 		if t.ID > seen && t.ID < m.ID && t.DeletedAt == nil {

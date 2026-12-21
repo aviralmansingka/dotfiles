@@ -58,7 +58,7 @@ func TestTagGeneral(t *testing.T) {
 		t.Helper()
 		actors, err := store.Actors(ctx)
 		must(t, err)
-		mentions, err := bus.ResolveMentions(author, text, actors)
+		mentions, err := bus.ResolveMentions("", author, text, actors)
 		must(t, err)
 		result, err := store.Post(ctx, bus.PostInput{Channel: "tags-test", Re: root, Author: author, Text: text, Mentions: mentions})
 		must(t, err)

@@ -77,7 +77,7 @@ func (m *Mirror) create(ctx context.Context, it Item) (bus.Message, error) {
 	if err != nil {
 		return bus.Message{}, err
 	}
-	if in.Mentions, err = bus.ResolveKnownMentions(in.Author, in.Text, actors); err != nil {
+	if in.Mentions, err = bus.ResolveKnownMentions(in.Channel, in.Author, in.Text, actors); err != nil {
 		return bus.Message{}, err
 	}
 	var id int64

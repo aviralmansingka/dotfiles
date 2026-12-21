@@ -124,7 +124,7 @@ func cliScheduleInput(ctx context.Context, s bus.Store, a Args, actor string, no
 	if err != nil {
 		return in, err
 	}
-	_, err = bus.ResolveMentions(actor, in.Text, append(actors, bus.Actor{ID: actor}))
+	_, err = bus.ResolveMentions(in.Channel, actor, in.Text, append(actors, bus.Actor{ID: actor}))
 	return in, err
 }
 

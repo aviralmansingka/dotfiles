@@ -12,15 +12,15 @@ var (
 	tickRun   = regexp.MustCompile("`+")
 )
 
-func ResolveMentions(author, text string, actors []Actor) ([]string, error) {
-	return resolveMentions(author, text, actors, true)
+func ResolveMentions(channel, author, text string, actors []Actor) ([]string, error) {
+	return resolveMentions(channel, author, text, actors, true)
 }
 
-func ResolveKnownMentions(author, text string, actors []Actor) ([]string, error) {
-	return resolveMentions(author, text, actors, false)
+func ResolveKnownMentions(channel, author, text string, actors []Actor) ([]string, error) {
+	return resolveMentions(channel, author, text, actors, false)
 }
 
-func resolveMentions(author, text string, actors []Actor, strict bool) ([]string, error) {
+func resolveMentions(channel, author, text string, actors []Actor, strict bool) ([]string, error) {
 	if err := ValidActor(author); err != nil {
 		return nil, err
 	}
@@ -43,6 +43,9 @@ func resolveMentions(author, text string, actors []Actor, strict bool) ([]string
 				id, tried = user+"/"+token, user+"/"+token+" or "+token
 				if !known[id] && known[token] {
 					id = token
+				}
+				if profile, crew := CrewProfile(channel, token); crew && known[user+"/"+profile] {
+					id = user + "/" + profile
 				}
 			}
 			if !known[id] {

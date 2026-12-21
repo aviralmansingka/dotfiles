@@ -760,7 +760,13 @@ func TestAnswersClearOnlyTheirOwnError(t *testing.T) {
 // instead, and the thread summaries keep their reply count whole.
 func TestHeadersKeepTimeAndRepliesAt80(t *testing.T) {
 	t.Parallel()
-	m := seeded(t, 100, 24)
+	s := tempStore(t)
+	root := post(t, s, bus.PostInput{Channel: "m/dotfiles/holotable-comms", Author: "aviral/reviewer-with-a-long-profile-name", Text: "early review"})
+	post(t, s, bus.PostInput{Re: root.ID, Author: "aviral/reviewer-with-a-long-profile-name", Text: "and a follow-up"})
+	if err := SeedDemo(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	m := open(t, s, DemoUser, 100, 24)
 	press(m, "ctrl+h")
 	selectSide(t, m, "# holotable-comms")
 	press(m, "enter", "t")

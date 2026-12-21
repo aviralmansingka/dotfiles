@@ -282,7 +282,7 @@ func (d *probe) mention(ctx context.Context) {
 		return
 	}
 	text := fmt.Sprintf("@%s mission doctor: reply in this thread with anything. (%s)", agent, d.nonce)
-	mentions, err := bus.ResolveMentions(d.actor, text, actors)
+	mentions, err := bus.ResolveMentions("", d.actor, text, actors)
 	if err != nil {
 		d.report(name, fmt.Errorf("%w; the agent must have posted or run actors register first", err), "")
 		return

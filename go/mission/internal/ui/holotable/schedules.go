@@ -264,7 +264,7 @@ func checkMentions(ctx context.Context, s bus.Store, in bus.ScheduleInput) error
 	if err != nil {
 		return err
 	}
-	_, err = bus.ResolveMentions(in.Author, in.Text, append(actors, bus.Actor{ID: in.Author}))
+	_, err = bus.ResolveMentions(in.Channel, in.Author, in.Text, append(actors, bus.Actor{ID: in.Author}))
 	return err
 }
 

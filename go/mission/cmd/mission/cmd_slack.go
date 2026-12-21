@@ -167,7 +167,7 @@ func newSlackBridge(ctx context.Context, store missionBus, a Args, client *slack
 	return bridge, nil
 }
 
-func slackUsername(actor string) string {
+func slackUsername(actor, name string) string {
 	badge, _, _, _ := holotable.RoleBadge(actor)
-	return strings.TrimSpace(badge) + " " + actor
+	return strings.TrimSpace(badge) + " " + name
 }

@@ -140,6 +140,7 @@ var mdParser = goldmark.New().Parser()
 // any of it is a card, which bounds itself. Should the renderer ever fail,
 // the text is drawn plain, so no message is lost to its markup.
 func (m *Model) body(msg bus.Message, w int, open bool) (lines []string, card bool) {
+	msg = m.crewText(msg)
 	defer func() {
 		if recover() != nil {
 			lines, card = nil, false

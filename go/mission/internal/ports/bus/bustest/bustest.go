@@ -29,6 +29,7 @@ func Run(t *testing.T, f Factory) {
 		{"Idempotency", idempotency},
 		{"Attachments", attachments},
 		{"MentionResolution", mentionResolution},
+		{"CrewNamesScopedToTheirMissionChannel", crewNamesScopedToTheirMissionChannel},
 		{"InboxReadMarks", inbox},
 		{"InboxSnoozeAndDone", inboxSnoozeAndDone},
 		{"InboxWaitWakesOnSnoozeDue", inboxWaitWakesOnSnoozeDue},
@@ -350,7 +351,7 @@ func mentionResolution(t *testing.T, f Factory) {
 	post(t, s, bus.PostInput{Channel: "ops", Author: "ana/worker", Text: "here"})
 	post(t, s, bus.PostInput{Channel: "ops", Author: "bo/judge", Text: "here"})
 	actors := ok(s.Actors(ctx)).get(t)
-	if _, err := bus.ResolveMentions("ana/captain", "@workr and @bo/judg", actors); !errors.Is(err, bus.ErrUnknownMention) {
+	if _, err := bus.ResolveMentions("", "ana/captain", "@workr and @bo/judg", actors); !errors.Is(err, bus.ErrUnknownMention) {
 		t.Fatalf("unknown mentions: %v", err)
 	} else {
 		for _, want := range []string{"@workr (ana/workr or workr; closest: @ana/worker", "@bo/judg (bo/judg; closest: @bo/judge", "wrap non-mentions in backticks"} {
@@ -359,11 +360,11 @@ func mentionResolution(t *testing.T, f Factory) {
 			}
 		}
 	}
-	if known := ok(bus.ResolveKnownMentions("ana/captain", "@workr and @bo/judge", actors)).get(t); !slices.Equal(known, []string{"bo/judge"}) {
+	if known := ok(bus.ResolveKnownMentions("", "ana/captain", "@workr and @bo/judge", actors)).get(t); !slices.Equal(known, []string{"bo/judge"}) {
 		t.Fatalf("lenient mentions = %v", known)
 	}
 	in := bus.PostInput{Channel: "ops", Author: "ana/captain", Text: "@worker and @bo/judge, `@skip`\n```\n@skip\n```"}
-	in.Mentions = ok(bus.ResolveMentions(in.Author, in.Text, actors)).get(t)
+	in.Mentions = ok(bus.ResolveMentions(in.Channel, in.Author, in.Text, actors)).get(t)
 	m := post(t, s, in)
 	if !slices.Equal(m.Mentions, []string{"ana/worker", "bo/judge"}) {
 		t.Fatalf("resolved mentions = %v", m.Mentions)
@@ -537,7 +538,7 @@ func registeredActorIsMentionable(t *testing.T, f Factory) {
 	noErr(t, s.RegisterActor(ctx, "ana/captain-demo", ""))
 	noErr(t, s.RegisterActor(ctx, "ana/captain-demo", ""))
 	actors := ok(s.Actors(ctx)).get(t)
-	mentions := ok(bus.ResolveMentions("ana", "@captain-demo ping", actors)).get(t)
+	mentions := ok(bus.ResolveMentions("", "ana", "@captain-demo ping", actors)).get(t)
 	m := post(t, s, bus.PostInput{Channel: "ops", Author: "ana", Text: "@captain-demo ping", Mentions: mentions})
 	if !slices.Equal(m.Mentions, []string{"ana/captain-demo"}) {
 		t.Fatalf("mentions = %v", m.Mentions)
@@ -1096,5 +1097,41 @@ func typingIsEphemeral(t *testing.T, f Factory) {
 	post(t, s, bus.PostInput{Re: root.ID, Author: "bo", Text: "done"})
 	if got := ok(s.Typers(ctx)).get(t); len(got) != 0 {
 		t.Fatalf("typers after bo replies = %+v", got)
+	}
+}
+
+func crewNamesScopedToTheirMissionChannel(t *testing.T, f Factory) {
+	s, _ := f(t)
+	ctx := context.Background()
+	for _, a := range []string{"ana/captain-bus-store", "ana/trooper-bus-store-1", "ana/scout-bus-store-2", "ana/judge-bus-store-1", "ana/captain-holo-comms", "bo/captain-bus-store"} {
+		noErr(t, s.RegisterActor(ctx, a, ""))
+	}
+	actors := ok(s.Actors(ctx)).get(t)
+	const channel = "m/dotfiles/bus-store"
+	text := "@captain, @trooper-1 @scout-2 and @judge-1: ask @captain-holo-comms"
+	in := bus.PostInput{Channel: channel, Author: "ana", Text: text}
+	in.Mentions = ok(bus.ResolveMentions(in.Channel, in.Author, in.Text, actors)).get(t)
+	root := post(t, s, in)
+	want := []string{"ana/captain-bus-store", "ana/captain-holo-comms", "ana/judge-bus-store-1", "ana/scout-bus-store-2", "ana/trooper-bus-store-1"}
+	if root.Text != text || !slices.Equal(root.Mentions, want) {
+		t.Fatalf("mission channel post = %q %v, want the text as typed and %v", root.Text, root.Mentions, want)
+	}
+	reply := bus.PostInput{Channel: channel, Re: root.ID, Author: "ana/trooper-bus-store-1", Text: "done, @captain"}
+	reply.Mentions = ok(bus.ResolveMentions(reply.Channel, reply.Author, reply.Text, actors)).get(t)
+	if m := post(t, s, reply); !slices.Equal(m.Mentions, []string{"ana/captain-bus-store"}) {
+		t.Fatalf("thread reply mentions = %v", m.Mentions)
+	}
+	if inbox := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "ana/captain-bus-store", UnreadOnly: true})).get(t); len(inbox) != 2 {
+		t.Fatalf("captain inbox = %+v, want the post and the reply", inbox)
+	}
+	if _, err := bus.ResolveMentions("general", "ana", "@captain", actors); !errors.Is(err, bus.ErrUnknownMention) {
+		t.Fatalf("@captain outside a mission channel: %v", err)
+	}
+	if got := ok(bus.ResolveMentions("m/dotfiles/holo-comms", "ana", "@captain and @captain-bus-store", actors)).get(t); !slices.Equal(got, []string{"ana/captain-holo-comms", "ana/captain-bus-store"}) {
+		t.Fatalf("another mission channel resolved %v", got)
+	}
+	edited := ok(s.Edit(ctx, "ana", root.ID, "@judge-1 only", bus.AnyRevision)).get(t)
+	if edited.Text != "@judge-1 only" || !slices.Equal(edited.Mentions, []string{"ana/judge-bus-store-1"}) {
+		t.Fatalf("edit in a mission channel = %q %v", edited.Text, edited.Mentions)
 	}
 }

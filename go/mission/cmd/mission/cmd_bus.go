@@ -570,7 +570,7 @@ func cliPost(ctx context.Context, s bus.Store, a Args, actor string) (bus.PostRe
 	if err != nil {
 		return zero, err
 	}
-	in.Mentions, err = bus.ResolveMentions(actor, text, actors)
+	in.Mentions, err = bus.ResolveMentions(in.Channel, actor, text, actors)
 	if err != nil {
 		return zero, err
 	}

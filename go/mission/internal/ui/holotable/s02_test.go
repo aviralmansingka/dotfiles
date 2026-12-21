@@ -507,7 +507,7 @@ func TestThreadGroupingAndThreadPane(t *testing.T) {
 		t.Fatalf("header %q / %q: want # bus-store and 6 threads", plain(m)[1], plain(m)[3])
 	}
 	for _, want := range []string{
-		"CAP  captain-bus-store  ", "T01  trooper-bus-store-1  ",
+		"CAP  captain  ", "T01  trooper-1  ",
 		"S01: drafted Store", "S02 kicking off", "Judge summary for  @aviral ",
 	} {
 		if !strings.Contains(main, want) {
@@ -537,12 +537,12 @@ func TestThreadGroupingAndThreadPane(t *testing.T) {
 	if m.focus != PaneThread || len(m.thread) != 5 || !strings.Contains(thread, " 4 replies ─") {
 		t.Fatalf("thread pane: focus %s, %d messages:\n%s", m.focus, len(m.thread), thread)
 	}
-	for _, want := range []string{"S01: drafted Store", "Added a test that ReplyTo", "┃ judge-bus-store-1: Threading is fine.", "◆ decision"} {
+	for _, want := range []string{"S01: drafted Store", "Added a test that ReplyTo", "┃ judge-1: Threading is fine.", "◆ decision"} {
 		if !strings.Contains(thread, want) {
 			t.Fatalf("thread pane lacks %q:\n%s", want, thread)
 		}
 	}
-	other := m.mentionStyle(false).Render("@judge-bus-store-1")
+	other := m.mentionStyle(false).Render("@judge-1")
 	if !strings.Contains(m.Render(), other) {
 		t.Fatal("a mention of another actor is not highlighted in the thread")
 	}

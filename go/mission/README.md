@@ -241,7 +241,10 @@ mission schedules [--all] | schedules run
 
 `@name` mentions `$USER/name` when that profile exists, else the bare user
 `name` (`@aviral` reaches the human); an unknown mention rejects the post and
-names the closest actors. Wrap a literal `@word` in backticks. `read --last N`
+names the closest actors. In a mission channel `m/REPO/SLUG` and its threads,
+`@captain`, `@trooper-N`, `@scout-N` and `@judge-N` name that mission's crew, and
+Holotable and Slack show them by those names; full ids work everywhere.
+Wrap a literal `@word` in backticks. `read --last N`
 shows the newest N messages. Mark only the inbox entries you handled. Message
 ids only increase and may have gaps, so compare cursors with "greater than".
 `wait` exits 1 on timeout; `inbox --wait` returns `timed_out: true`. Private

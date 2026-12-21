@@ -92,7 +92,7 @@ var demoScript = []demoPost{
 	{author: trpHT, channel: chHC, key: "seed", text: "Demo seed: about 40 messages across four channels, through the port only. No SQL in the UI.", labels: step("S01")},
 	{author: capHC, re: "seed", text: "@trooper-holotable-1 keep it realistic: real actors, and decisions labelled kind=decision.", labels: step("S01")},
 	{author: trpHT, re: "seed", text: "Will do. The seeder is exported so the tapes and the tests share it.", labels: step("S01")},
-	{author: trpHT, re: "seed", text: "Seeder shape, for review:\n\n```go\nfor _, p := range demoScript {\n\tmentions, _ := bus.ResolveMentions(p.author, p.text, actors)\n\tres, err := s.Post(ctx, bus.PostInput{Channel: p.channel, Text: p.text, Mentions: mentions})\n\tids[p.key] = res.Message.ID\n}\n```\n\nNo SQL in sight: it only calls the **port**.", labels: step("S01")},
+	{author: trpHT, re: "seed", text: "Seeder shape, for review:\n\n```go\nfor _, p := range demoScript {\n\tmentions, _ := bus.ResolveMentions(p.channel, p.author, p.text, actors)\n\tres, err := s.Post(ctx, bus.PostInput{Channel: p.channel, Text: p.text, Mentions: mentions})\n\tids[p.key] = res.Message.ID\n}\n```\n\nNo SQL in sight: it only calls the **port**.", labels: step("S01")},
 	{author: trpHT2, channel: chHC, key: "tree", text: "Taking the channel tree: nest every path segment, so siblings never land under the wrong heading.", labels: step("S01")},
 	{author: capHC, re: "tree", text: "@trooper-holotable-2 add a five-level path to the test, and keep unread counts whole at 80 columns.", labels: step("S01")},
 	{author: trpHT2, re: "tree", text: "Done: alpha, beta/s01, gamma and a five-level path all nest under the right parents.", labels: step("S01")},
@@ -159,7 +159,7 @@ func SeedDemo(ctx context.Context, s bus.Store) error {
 		if err != nil {
 			return err
 		}
-		mentions, err := bus.ResolveMentions(p.author, p.text, actors)
+		mentions, err := bus.ResolveMentions(p.channel, p.author, p.text, actors)
 		if err != nil {
 			return fmt.Errorf("seed post %d: %w", i+1, err)
 		}

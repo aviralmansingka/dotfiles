@@ -164,7 +164,7 @@ func (f *Fake) Edit(_ context.Context, actor string, id int64, text string, ifRe
 	if ifRevision != bus.AnyRevision && ifRevision != m.Revision {
 		return bus.Message{}, fmt.Errorf("%w: message %d is at revision %d, not %d", bus.ErrConflict, id, m.Revision, ifRevision)
 	}
-	mentions, err := bus.ResolveMentions(actor, text, f.actors)
+	mentions, err := bus.ResolveMentions(m.Channel, actor, text, f.actors)
 	if err != nil {
 		return bus.Message{}, err
 	}

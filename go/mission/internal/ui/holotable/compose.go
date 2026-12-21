@@ -344,6 +344,7 @@ func (m *Model) send() tea.Cmd {
 	in := bus.PostInput{Author: m.actor, Text: text, Labels: maps.Clone(d.labels), Attachments: d.files, IdempotencyKey: d.idem}
 	if m.replying {
 		in.Re, in.ReplyTo = m.threadRoot(), d.replyTo
+		in.Channel = m.threadChannel(in.Re)
 	} else {
 		in.Channel = m.view.path
 	}
@@ -361,7 +362,7 @@ func postResolved(ctx context.Context, s bus.Store, in bus.PostInput) (int64, er
 	if err != nil {
 		return 0, err
 	}
-	if in.Mentions, err = bus.ResolveMentions(in.Author, in.Text, actors); err != nil {
+	if in.Mentions, err = bus.ResolveMentions(in.Channel, in.Author, in.Text, actors); err != nil {
 		return 0, err
 	}
 	res, err := s.Post(ctx, in)
@@ -690,7 +691,7 @@ func (m *Model) candidates(sigil, token string) []cand {
 		return -1
 	}
 	if sigil == "@" {
-		user := m.actingUser()
+		user, channel := m.actingUser(), m.composeChannel()
 		for _, a := range m.actors {
 			if a.ID == m.actor {
 				continue
@@ -701,11 +702,21 @@ func (m *Model) candidates(sigil, token string) []cand {
 			if own {
 				insert = profile
 			}
+			short, crew := bus.CrewShort(channel, a.ID)
+			crew = crew && own
+			if crew {
+				insert = short
+			}
 			r := match(a.ID, insert)
 			if r < 0 {
 				continue
 			}
-			if !own {
+			switch {
+			case crew && short == "captain":
+				r -= 6
+			case crew:
+				r -= 4
+			case !own:
 				r += 2
 			}
 			out = append(out, ranked{cand{insert: insert, actor: a.ID}, r})
@@ -723,6 +734,16 @@ func (m *Model) candidates(sigil, token string) []cand {
 		cands[i] = r.c
 	}
 	return cands
+}
+
+func (m *Model) composeChannel() string {
+	if m.replying {
+		return m.threadChannel(m.threadRoot())
+	}
+	if m.view.kind == entryChannel {
+		return m.view.path
+	}
+	return ""
 }
 
 // pick replaces the token with the selected candidate and a space.
