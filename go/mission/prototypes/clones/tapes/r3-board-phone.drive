@@ -1,0 +1,9 @@
+size 50x40
+start -p 6
+wait /BURNING/
+sleep 0.4
+capture r3-4-board-phone
+key j j Enter
+wait /Receipt/
+sleep 0.4
+capture r3-5-receipt-phone

@@ -1,0 +1,15 @@
+size 160x45
+start -p 5
+wait /spend rate/
+key j j j
+sleep 0.4
+capture r2-1-lanes-today
+key O
+wait /Open in Rex/
+sleep 0.4
+capture r2-2-lanes-open
+key O
+key w
+wait /SPEND BY AGENT/
+sleep 0.4
+capture r2-3-heat-7d

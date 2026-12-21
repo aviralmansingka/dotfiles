@@ -1,0 +1,6 @@
+size 50x34
+start -p 5
+wait /spend rate/
+key j j j
+sleep 0.4
+capture r2-4-lanes-phone

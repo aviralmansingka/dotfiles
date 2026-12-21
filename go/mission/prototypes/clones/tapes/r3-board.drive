@@ -1,0 +1,12 @@
+size 160x45
+start -p 6
+wait /BURNING/
+sleep 0.4
+capture r3-1-board-today
+key w
+sleep 0.4
+capture r3-2-board-7d
+key j j Enter
+wait /Receipt/
+sleep 0.4
+capture r3-3-receipt

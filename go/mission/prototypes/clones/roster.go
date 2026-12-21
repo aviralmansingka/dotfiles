@@ -24,6 +24,9 @@ func (a *app) rosterList() (run, hist []*node) {
 func (a *app) rosterSel() *node {
 	run, hist := a.rosterList()
 	all := append(run, hist...)
+	if a.proto >= 3 {
+		all = a.order()
+	}
 	if len(all) == 0 {
 		return nil
 	}

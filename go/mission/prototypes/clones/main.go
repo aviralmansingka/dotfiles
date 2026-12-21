@@ -318,8 +318,9 @@ func (a *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.zoom = a.zoom.parent
 				a.cursor = 0
 			}
-		case "1", "2", "3":
+		case "1", "2", "3", "4", "5", "6":
 			a.proto = int(k[0] - '1')
+			a.drill = nil
 			a.cursor = 0
 		case "w":
 			a.window = (a.window + 1) % len(windows)
@@ -354,6 +355,8 @@ func (a *app) key(k string) {
 		a.rosterKey(k)
 	case 2:
 		a.budgetKey(k)
+	case 3, 4, 5:
+		a.rosterKey(k)
 	}
 }
 
@@ -367,8 +370,14 @@ func (a *app) View() tea.View {
 			s = a.ledger()
 		case 1:
 			s = a.roster()
-		default:
+		case 2:
 			s = a.budget()
+		case 3:
+			s = a.cards()
+		case 4:
+			s = a.lanes()
+		default:
+			s = a.board()
 		}
 	}
 	v := tea.NewView(s)

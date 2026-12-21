@@ -1,0 +1,14 @@
+size 160x45
+start -p 4
+wait /FINISHED/
+sleep 0.4
+capture r1-1-cards-today
+key j j
+key O
+wait /Open in Rex/
+sleep 0.4
+capture r1-2-cards-open-cloud
+key O
+key w
+sleep 0.4
+capture r1-3-cards-7d

@@ -52,6 +52,8 @@ type node struct {
 	parent          *node
 	spark           []float64
 	activity        string
+	startMin, ctx   int
+	phase           string
 }
 
 type turn struct {
@@ -150,6 +152,7 @@ func sampleTree() []*node {
 	moh := grp(kProject, "Mohzi", "SOC2", "running", m31, m28)
 
 	roots := []*node{dot, moh}
+	enrich(roots)
 	for _, r := range roots {
 		setParents(r)
 	}

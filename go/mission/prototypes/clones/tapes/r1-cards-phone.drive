@@ -1,0 +1,5 @@
+size 50x40
+start -p 4
+wait /FINISHED/
+sleep 0.4
+capture r1-4-cards-phone
