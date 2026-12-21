@@ -657,6 +657,30 @@ func TestStopKeepsSessions(t *testing.T) {
 	}
 }
 
+func TestResumeSplitsTheCaptainBackIntoItsTab(t *testing.T) {
+	c := stubCrew(t)
+	c.inRex(t)
+	t.Setenv("FAKE_CAPTAIN", `exec "$FAKE_TEST_SLEEP" 30`)
+	s, h := crewMission(t)
+	general(t, s, "start", h)
+	first := c.waitCalls(t, "pi", 1)[0]
+	general(t, s, "stop", h, "--note", "pause")
+	waitFor(t, "the captain to exit on stop", func() bool { return !alive(first.PID) })
+	general(t, s, "resume", h)
+	c.waitCalls(t, "pi", 2)
+	if windows := c.rexArgs("session.new_window"); len(windows) != 1 {
+		t.Fatalf("the resumed captain reuses its tab instead of opening another: %+v", windows)
+	}
+	splits := c.rexArgs("session.new_split")
+	if len(splits) != 1 || splits[0]["anchor_id"] != c.block("captain "+crewSlug) || splits[0]["side"] != "before" || splits[0]["focus"] != true {
+		t.Fatalf("the captain is split back into its tab, left of what remains: %+v", splits)
+	}
+	seat := seatOf(t, sortieField(t, load(t, s, h), 1, "seat"))
+	if seat["window"] != c.window("captain "+crewSlug) || seat["block"] == c.block("captain "+crewSlug) || seat["block"] == "" {
+		t.Fatalf("the seat names the reused tab and the captain's new pane: %+v", seat)
+	}
+}
+
 func TestResumeSameSortie(t *testing.T) {
 	t.Run("local", func(t *testing.T) {
 		c, s, h, before, session := stoppedCrew(t)
