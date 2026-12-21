@@ -478,76 +478,14 @@ func TestDispatchWakesWatchers(t *testing.T) {
 	f.noOverlap()
 }
 
-const fakeRunner = `#!/bin/sh
-echo "in=${MISSION_DISPATCH_STATE_IN:+$(cat "$MISSION_DISPATCH_STATE_IN")} harness=$MISSION_DISPATCH_HARNESS" >> "$FAKE_LOG/runner"
-printf 'turn after [%s]' "$(cat "${MISSION_DISPATCH_STATE_IN:-/dev/null}")" > "$MISSION_DISPATCH_STATE_OUT"
-exec "$@"
-`
-
-func TestDispatchRunnerCarriesHarnessStateAcrossTurns(t *testing.T) {
-	f := newDispatchFixture(t, "captain-demo")
-	runner := filepath.Join(t.TempDir(), "sandbox-run")
-	must(t, os.WriteFile(runner, []byte(fakeRunner), 0o755))
-	t.Setenv("MISSION_DISPATCH_RUNNER", runner)
-	root := f.say("general", "@captain-demo first")
-	f.once()
-	f.say(strconv.FormatInt(root.ID, 10), "@captain-demo second")
-	f.once()
-	log, err := os.ReadFile(filepath.Join(f.logs, "runner"))
-	must(t, err)
-	if got := strings.Split(strings.TrimSpace(string(log)), "\n"); len(got) != 2 || got[0] != "in= harness=pi" || got[1] != "in=turn after [] harness=pi" {
-		t.Fatalf("runner saw %q", got)
-	}
-	sess, err := f.store.DispatchSession(context.Background(), "aviral/captain-demo", root.ID)
-	must(t, err)
-	path := f.store.BlobPath(sess.State)
-	if state, _ := os.ReadFile(path); string(state) != "turn after [turn after []]" {
-		t.Fatalf("stored state %q at %q", state, path)
-	}
-	if len(f.replies(root.ID)) != 2 || len(f.runs()) != 2 {
-		t.Fatalf("replies %v, runs %v", f.replies(root.ID), f.runs())
-	}
-}
-
 func TestDispatchReportsEachTurnItRanForUsage(t *testing.T) {
 	f := newDispatchFixture(t, "captain-demo")
 	var got []Ran
 	f.ran = func(_ context.Context, r Ran) { got = append(got, r) }
 	root := f.say("general", "@captain-demo first")
 	f.once()
-	if len(got) != 1 || got[0].Actor != "aviral/captain-demo" || got[0].Thread != root.ID || got[0].Session == "" || got[0].Harness == "" || got[0].Remote || got[0].Cwd == "" {
-		t.Fatalf("a local turn reports its actor, thread, harness, session and folder: %+v", got)
-	}
-	runner := filepath.Join(t.TempDir(), "sandbox-run")
-	must(t, os.WriteFile(runner, []byte(fakeRunner), 0o755))
-	t.Setenv("MISSION_DISPATCH_RUNNER", runner)
-	f.say(strconv.FormatInt(root.ID, 10), "@captain-demo second")
-	f.once()
-	if len(got) != 2 || !got[1].Remote || got[1].State == "" || got[1].Session != got[0].Session {
-		t.Fatalf("a sandboxed turn reports the state blob that holds its transcript: %+v", got)
-	}
-}
-
-func TestDispatchDrainLeavesOtherDispatchersRunningJobs(t *testing.T) {
-	f := newDispatchFixture(t, "captain-demo")
-	f.say("general", "@captain-demo hello")
-	ctx := context.Background()
-	floor, err := f.store.DispatchFloor(ctx)
-	must(t, err)
-	_, err = f.store.QueueDispatch(ctx, floor)
-	must(t, err)
-	claimed, err := f.store.ClaimDispatch(ctx, 1, time.Hour, nil)
-	must(t, err)
-	if len(claimed) != 1 {
-		t.Fatalf("claimed %v", claimed)
-	}
-	d := New(f.store, f.cfg, fakeHarnesses, osproc.Starter{}, io.Discard)
-	d.Drain = true
-	wctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	must(t, d.Run(wctx, true))
-	if wctx.Err() != nil || len(f.runs()) != 0 {
-		t.Fatalf("drain waited on another dispatcher's job: %v, runs %v", wctx.Err(), f.runs())
+	if len(got) != 1 || got[0].Actor != "aviral/captain-demo" || got[0].Thread != root.ID || got[0].Session == "" || got[0].Harness == "" || got[0].Cwd == "" {
+		t.Fatalf("a turn reports its actor, thread, harness, session and folder: %+v", got)
 	}
 }
 
@@ -573,24 +511,24 @@ func writeConfig(t *testing.T, files map[string]string) string {
 	return filepath.Join(dir, "dispatch.yaml")
 }
 
-func TestDispatchLeavesElsewhereActorsQueuedForAnotherDispatcher(t *testing.T) {
+func TestDispatchLeavesUnclaimedActorsQueuedForAnotherDispatcher(t *testing.T) {
 	f := newDispatchFixture(t, "commander", "captain-x")
-	cloud, err := LoadConfig(writeConfig(t, map[string]string{"dispatch.yaml": "actors:\n  commander: {harness: elsewhere}\n"}), fakeHarnesses)
+	devbox, err := LoadConfig(writeConfig(t, map[string]string{"dispatch.yaml": "claim: [\"captain-*\"]\n"}), fakeHarnesses)
 	must(t, err)
 	lab, err := LoadConfig(writeConfig(t, map[string]string{"dispatch.yaml": "claim: [commander]\n"}), fakeHarnesses)
 	must(t, err)
 	tag := f.say("general", "@commander what's running?")
 	other := f.say("general", "@captain-x status?")
-	f.cfg.Actors, f.cfg.Claim = cloud.Actors, cloud.Claim
+	f.cfg.Actors, f.cfg.Claim = devbox.Actors, devbox.Claim
 	jobs := f.once()
 	if len(jobs) != 1 || jobs[0].Actor != "aviral/captain-x" || jobs[0].State != "done" {
-		t.Fatalf("the cloud dispatcher handled %+v, want only the captain's job", jobs)
+		t.Fatalf("the devbox dispatcher handled %+v, want only the captain's job", jobs)
 	}
 	if got := f.replies(tag.ID); len(got) != 0 {
-		t.Fatalf("the cloud dispatcher answered the commander: %+v", got)
+		t.Fatalf("the devbox dispatcher answered the commander: %+v", got)
 	}
-	if n, _ := f.store.DispatchQueued(context.Background(), nil); n != 1 {
-		t.Fatalf("queued = %d, want the commander's job still waiting", n)
+	if n, _ := f.store.DispatchOpen(context.Background(), nil); n != 1 {
+		t.Fatalf("open = %d, want the commander's job still waiting", n)
 	}
 	if len(f.replies(other.ID)) != 1 {
 		t.Fatal("the captain got no reply")
@@ -612,15 +550,15 @@ func TestDispatchClaimListIgnoresOtherActors(t *testing.T) {
 	if jobs := f.once(); len(jobs) != 0 {
 		t.Fatalf("jobs = %+v", jobs)
 	}
-	if n, _ := f.store.DispatchQueued(context.Background(), nil); n != 1 {
-		t.Fatalf("queued = %d", n)
+	if n, _ := f.store.DispatchOpen(context.Background(), nil); n != 1 {
+		t.Fatalf("open = %d", n)
 	}
 }
 
 func TestDispatchNamesTheActorsItsClaimSpellsOut(t *testing.T) {
-	c := Config{Claim: []string{"commander", "captain-*", "bo/scout-x-1", "general"}, Actors: map[string]Actor{"general": {Harness: Elsewhere}}}
+	c := Config{Claim: []string{"commander", "captain-*", "bo/scout-x-1"}}
 	if got := c.Named("ana"); !slices.Equal(got, []string{"ana/commander", "bo/scout-x-1"}) {
-		t.Fatalf("Named = %v, want the plain profile and the full id, not the glob or an elsewhere actor", got)
+		t.Fatalf("Named = %v, want the plain profile and the full id, not the glob", got)
 	}
 }
 

@@ -1,22 +1,21 @@
 # Deploy the mission infrastructure
 
-The bus runs on Modal over PlanetScale Postgres and R2. Every value lives in OpenBao on the lab
-([secrets.md](secrets.md)), so the Mac, the lab, the devbox and Claude cloud sessions all reach one
-bus with no value in a file you edit or on a command line. Two KV entries hold everything:
+The lab runs the bus, Slack and every agent turn, and serves the bus to the other devices over
+Tailscale. Nothing is on the public internet. Every value lives in OpenBao on the lab
+([secrets.md](secrets.md)), so no value sits in a file you edit or on a command line:
 
 | Entry | Holds | Readable by |
 | --- | --- | --- |
-| `shared/mission-cloud` | `MISSION_BUS` (Postgres URL), `MISSION_BUS_TOKENS`, the four `MISSION_R2_*`, `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, optionally `MISSION_SLACK_SIGNING_SECRET`, `MISSION_SLACK_BOT_TOKEN`, `ANTHROPIC_API_KEY` | macbook, homelab |
-| `shared/mission` | `MISSION_BUS_URL` (the `api` URL), `MISSION_BUS_TOKEN` (your user token), `MISSION_USER` (your bus user) | macbook, homelab, devbox |
+| `host/homelab/mission-serve` | `MISSION_BUS_TOKENS`, the tokens `mission-serve` accepts | homelab |
+| `shared/mission` | `MISSION_BUS_URL` (the lab's tailnet address), `MISSION_BUS_TOKEN` (your user token), `MISSION_USER` (your bus user) | macbook, homelab, devbox |
+| `shared/mission-cloud` | `MISSION_BUS` (the PlanetScale Postgres URL) and the four `MISSION_R2_*` | macbook, homelab |
 | `shared/mission-linear` | `MISSION_LINEAR_CLIENT_ID`, `MISSION_LINEAR_CLIENT_SECRET`, `MISSION_LINEAR_REFRESH_TOKEN` (from the login), `MISSION_LINEAR_STATE_KEY` (generated) | macbook, homelab |
 | `shared/mission-github-app` | `MISSION_GITHUB_APP_ID`, `MISSION_GITHUB_INSTALLATION_ID`, `MISSION_GITHUB_APP_PRIVATE_KEY` (the PEM, base64) | macbook, homelab |
 
-Pi's sandboxed turns use OpenGateway through `shared/opengateway`, which is already there.
+The grants are in `nix/services/openbao-host-shared.json`. After a change there, apply them on the lab:
+`ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch && openbao-hosts converge'`.
 
-## Before the cloud: share the lab's bus
-
-Until the accounts in step 1 exist, the lab serves its own bus to the Mac over the tailnet, so a
-tag from the Mac reaches Cody and the crew on the lab. On the lab:
+## 1. Serve the bus (lab)
 
 ```sh
 cd ~/dotfiles && git pull --ff-only && ./scripts/install-missions
@@ -26,51 +25,10 @@ just switch
 
 `mission-lab-init` puts fresh tokens in `host/homelab/mission-serve` and the lab's address in
 `shared/mission`. `mission-serve` serves the bus on loopback, and `mission-serve-tailnet` publishes
-it at `https://<lab>.ts.net:7443` through Tailscale Serve, which holds the TLS certificate. Then run
-step 4 on the Mac. Running `mission-lab-init` again rotates the tokens; rerun step 4 after it.
-`just mission-cloud-deploy` later replaces `shared/mission`, so step 4 moves every host to the cloud.
+it at `https://<lab>.ts.net:7443` through Tailscale Serve, which holds the TLS certificate. Running
+`mission-lab-init` again rotates the tokens; rerun step 2 on each device after it.
 
-## 1. Accounts
-
-Do these once, in a browser. Keep each value at hand for step 2; nothing is saved yet.
-
-- **Modal**: modal.com, Settings, API Tokens, **New Token**. Copy the token ID and secret.
-- **PlanetScale Postgres**: create a database with the **Postgres** engine, create a role, copy the
-  **PgBouncer** URL with `sslmode=verify-full`, and enable `unaccent` under **Extensions**.
-- **Cloudflare R2**: create the bucket `mission-attachments`, then an API token with **Object Read &
-  Write** on that bucket only. Copy the account ID, access key ID and secret access key.
-- **Slack** (optional): create the app from `go/mission/slack-app.yaml` and copy the signing secret
-  and bot token. Map channels in `~/.config/mission/slack.yaml` on the deploying machine
-  ([Modal README, step 5](../infra/modal/mission/README.md#5-slack)).
-  To tag Cody, the commander, from Slack, see [mission-slack.md](mission-slack.md).
-
-The grants for both entries are in `nix/services/openbao-host-shared.json`. Apply them once on the
-lab after a switch, since Nix renders the host policies from that file:
-`ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch && openbao-hosts converge'`.
-
-## 2. Store the values (Mac)
-
-```sh
-cd ~/dotfiles && just mission-cloud-init
-```
-
-It prompts silently for each value, generates the bus tokens for `$USER` and
-`$USER/commander`, and writes `shared/mission-cloud` through `ssh homelab openbao-hosts put-env`
-from stdin. Expected: one `wrote secret/shared/mission-cloud version N … field(s): …` line, with
-no values. On the lab it calls `openbao-hosts` directly.
-
-## 3. Deploy (Mac or lab)
-
-```sh
-just mission-cloud-deploy
-```
-
-Under `bao-exec shared/mission-cloud -- bao-exec shared/opengateway`, it creates the Modal secrets,
-builds, runs `modal deploy`, and runs `mission doctor` against the new `api` URL with your user
-token. Only when doctor passes does it write `shared/mission` and print the URL, for example
-`https://WORKSPACE--mission-api.modal.run`.
-
-## 4. Point each host at the bus (Mac, lab, devbox)
+## 2. Point each device at the bus (Mac, devbox)
 
 ```sh
 cd ~/dotfiles && git pull --ff-only && ./scripts/install-missions
@@ -78,52 +36,45 @@ just mission-remote
 mission doctor
 ```
 
-It writes `~/.config/mission/remote.env` (mode 600) with `MISSION_BUS`, `MISSION_BUS_TOKEN` and
-`MISSION_USER`, so a Mac whose login differs from the lab's still acts as your bus user.
-`mission` uses that bus whenever `MISSION_BUS` is unset in the environment, and so do Pi's missions
-extension and anything else that runs `mission`. An exported `MISSION_BUS` still wins. Delete
-`remote.env` to return a host to its local bus.
+The device must be on the tailnet. This writes `~/.config/mission/remote.env` (mode 600) with
+`MISSION_BUS`, `MISSION_BUS_TOKEN` and `MISSION_USER`, so a Mac whose login differs from the lab's
+still acts as your bus user. `mission` uses that bus whenever `MISSION_BUS` is unset in the
+environment, and so do Pi's missions extension and anything else that runs `mission`. An exported
+`MISSION_BUS` still wins. Delete `remote.env` to return a device to its local bus.
 
-On the lab, Modal now runs Slack, so move `~/.config/mission/slack.yaml` aside. The GitHub and
-Linear bridges (`github.yaml`, `linear.yaml` and `sync.env`, see the
-[README](../go/mission/README.md#github-sync)) write links that need the database itself, so give
-`mission-sync.service` this `ExecStart`:
+## 3. Verify
 
-```ini
-ExecStart=/bin/sh -lc 'exec bao-exec shared/mission-cloud -- mission sync run'
-```
+- `mission doctor` on each device prints `ok` on every line.
+- `mission doctor --agent commander` also proves dispatch and an agent turn on the lab.
 
-Then run `systemctl --user daemon-reload && systemctl --user restart mission-sync`.
-
-## 5. Claude cloud sessions
-
-The parent session configures the cloud environment, not you:
-
-- the setup script is `infra/cloud-session/setup.sh`, which builds `mission` and installs the
-  missions skill;
-- the environment variables are `MISSION_BUS=<api URL>`, `MISSION_BUS_TOKEN=proxy-injected`,
-  `USER=<your user>` and `MISSION_ACTOR=commander`;
-- a network credential for the `api` host is the value `just mission-cloud-token` prints (run it on
-  the Mac, paste it into the credential form, never into chat). The proxy swaps it into the
-  `Authorization: Bearer` header, so the session only ever sees the placeholder and acts as
-  `$USER/commander`: it may define and edit missions, retry steps and chat, but only you start,
-  stop, accept or cancel.
-
-## 6. Verify
-
-- `mission doctor` on each host prints `ok` on every line.
-- `just modal-smoke --agent captain` also proves dispatch and a sandboxed agent turn.
-- In a cloud session, `mission doctor` passes as `$USER/commander`.
-
-If it fails: `FAIL token` means the host's `remote.env` is stale (run `just mission-remote`).
-`bao-exec: … 73` from `mission-remote` means step 3 has not run, and `72` means the host has no
+If it fails: `FAIL token` means the device's `remote.env` is stale (run `just mission-remote`).
+`bao-exec: … 73` from `mission-remote` means step 1 has not run, and `72` means the device has no
 grant (run `just switch`, then `openbao-hosts converge`, on the lab).
 
-## 7. GitHub App for agent turns
+## 4. PlanetScale and R2 credentials
+
+1. **PlanetScale Postgres**: create a database with the **Postgres** engine (the smallest single-node
+   size is enough), then a role. Copy the **PgBouncer** URL, not the direct one, with
+   `sslmode=verify-full`. Under **Extensions**, enable `unaccent`; the role must be allowed to create
+   it. The first `mission` process to connect creates the schema.
+2. **Cloudflare R2**: create the bucket `mission-attachments` with public access off, then under
+   **Manage API tokens** an API token with **Object Read & Write** on that bucket only. Copy the
+   account ID, the access key ID and the secret access key; the secret shows once.
+3. Store them (Mac or lab):
+
+   ```sh
+   cd ~/dotfiles && just mission-cloud-init
+   ```
+
+   It prompts silently for each value and writes `shared/mission-cloud` through
+   `openbao-hosts put-env` from stdin. Expected: one `wrote secret/shared/mission-cloud version N …
+   field(s): …` line, with no values. To rotate one value, run it again and press Enter to keep the
+   others.
+
+## 5. GitHub App for agent turns
 
 Agents reach GitHub as an App, never as you. Each turn gets an installation token that lasts an
-hour and covers only the repos its channel maps to; the App's private key stays in the dispatch
-container.
+hour and covers only the repos its channel maps to; the App's private key stays in the dispatcher.
 
 1. On the Mac, signed in to GitHub as yourself, open this link. It fills in the registration with
    the permissions agents need (Contents, Issues and Pull requests read and write, Metadata read)
@@ -148,23 +99,26 @@ container.
    ```
 
    Expected: one `wrote secret/shared/mission-github-app version N … field(s): …` line.
-5. Grant the entry: `ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch && openbao-hosts converge'`.
-6. `just mission-cloud-deploy`. It creates the `mission-github-app` Modal secret, and its doctor
-   run prints `ok    github      minted a token for <owner>/dotfiles, …`. Without the entry the
-   deploy goes on and says agent turns get no GitHub token.
+5. Set `fleet.mission.githubRepos = [ "dotfiles" "vault" ];` in `nix/hosts/homelab.nix` and merge it.
+   Then `ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch && openbao-hosts converge'`
+   grants the entry and wraps the lab's dispatcher in it.
+6. On the lab, check it with the dispatcher's own config. Expect `ok    github      minted a token for …`.
 
-The repos are config: `github:` in `infra/modal/mission/dispatch.yaml` lists the default repos
-(names the App's installation covers) and maps channels to their own, e.g.
-`channels: {"m/notes-*": [vault]}`. A repo the installation does not cover fails the turn with
-GitHub's 422. On the lab, set `fleet.mission.githubRepos` to wrap its dispatcher in the same
-entry. To rotate the key, generate a new one on the App's page, rerun step 4 (Enter keeps both
-IDs), deploy, then delete the old key on GitHub.
+   ```sh
+   export MISSION_DISPATCH_CONFIG=$(systemctl --user show -p ExecStart mission-dispatch-commander |
+     grep -o '/nix/store/[^ ;]*mission-dispatch-commander.yaml' | head -1)
+   bao-exec shared/mission-github-app -- mission doctor
+   ```
 
-## 8. Linear OAuth app for agent turns
+`githubRepos` names repos the App's installation covers. A repo it does not cover fails the turn with
+GitHub's 422. To rotate the key, generate a new one on the App's page, rerun step 4 (Enter keeps both
+IDs), restart `mission-dispatch-commander`, then delete the old key on GitHub.
+
+## 6. Linear OAuth app for agent turns
 
 Agents act in Linear as the app (`actor=app`), never as you. Each turn gets an access token that
 lasts about a day. Linear can rotate the refresh token on each use, so after the first refresh the
-current one lives in Postgres (table `credentials`), AES-GCM sealed under
+current one lives in the bus database (table `credentials`), AES-GCM sealed under
 `MISSION_LINEAR_STATE_KEY`; the copy in OpenBao only seeds it. A new login replaces the chain.
 
 1. In Linear, **Settings → API → OAuth applications → New**. Name it (agents' comments show
@@ -183,18 +137,9 @@ current one lives in Postgres (table `credentials`), AES-GCM sealed under
    `ssh homelab openbao-hosts put-env`. Expected: `authorized the app in <workspace> as <app>`
    and one `wrote secret/shared/mission-linear version N … field(s): …` line.
 3. Grant the entry: `ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch && openbao-hosts converge'`.
-4. `just mission-cloud-deploy`. It creates the `mission-linear` Modal secret, and its doctor run
-   refreshes against Postgres and prints `ok    linear      minted a token for <workspace> as <app>, …`.
 
-`FAIL linear … invalid_grant` means the refresh token was revoked or the chain broke: rerun step 2
-and deploy. To rotate the client secret, rotate it on the app's page, then rerun step 2 (Enter
-keeps the client ID). Rerunning step 2 keeps the state key; delete the entry first to change it.
+The lab's dispatcher does not read this entry yet, so agent turns get no Linear token.
 
-## Rotate a value
-
-1. Change it at its provider (a new Modal token, R2 key, Postgres password…).
-2. `just mission-cloud-init`: press Enter to keep every other value; paste only the new one. Add
-   `--rotate-tokens` to replace both bus tokens.
-3. `just mission-cloud-deploy`.
-4. After rotating tokens: `just mission-remote` on each host, and replace the cloud credential with
-   the new `just mission-cloud-token` value.
+`FAIL linear … invalid_grant` means the refresh token was revoked or the chain broke: rerun step 2.
+To rotate the client secret, rotate it on the app's page, then rerun step 2 (Enter keeps the client
+ID). Rerunning step 2 keeps the state key; delete the entry first to change it.

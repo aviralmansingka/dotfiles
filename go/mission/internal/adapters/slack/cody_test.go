@@ -2,13 +2,10 @@ package slack
 
 import (
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/slack-go/slack/slackevents"
 	"go.yaml.in/yaml/v3"
@@ -159,22 +156,15 @@ func TestCommanderRepliesAsTheAppInTheTaggingThread(t *testing.T) {
 	}
 }
 
-func TestTaggingTheAppOverTheEventsAPIAndSocketModeMentionsTheCommander(t *testing.T) {
+func TestTaggingTheAppOverSocketModeMentionsTheCommander(t *testing.T) {
 	body := `{"type":"event_callback","event_id":"Ev2","event":{"type":"message","channel":"C0123","user":"U0456","text":"<@UBOT> what's running?","ts":"1700000000.000500"}}`
 	h := newHarness(t)
-	events := Events{Secret: "shh", Now: func() time.Time { return eventsNow }, OnMessage: h.bridge.Inbound}
-	w := httptest.NewRecorder()
-	events.ServeHTTP(w, signed("shh", body, eventsNow))
-	if ms := h.messages(); w.Code != http.StatusOK || len(ms) != 1 || !slices.Equal(ms[0].Mentions, []string{"aviral/commander"}) {
-		t.Fatalf("events API: status %d, bus %+v", w.Code, ms)
-	}
-	socket := newHarness(t)
 	api, err := slackevents.ParseEvent(json.RawMessage(body), slackevents.OptionNoVerifyToken())
 	if err != nil {
 		t.Fatal(err)
 	}
-	route(api, func(m Message) { socket.inbound(m) }, func(Reaction) {})
-	if ms := socket.messages(); len(ms) != 1 || !slices.Equal(ms[0].Mentions, []string{"aviral/commander"}) {
-		t.Fatalf("socket mode: bus %+v", ms)
+	route(api, func(m Message) { h.inbound(m) }, func(Reaction) {})
+	if ms := h.messages(); len(ms) != 1 || !slices.Equal(ms[0].Mentions, []string{"aviral/commander"}) {
+		t.Fatalf("bus %+v", ms)
 	}
 }

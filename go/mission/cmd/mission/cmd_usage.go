@@ -205,18 +205,8 @@ func transcriptFile(name, cwd, session string) string {
 func recordDispatched(store dispatchBus, machine string) func(context.Context, dispatchapp.Ran) {
 	c := collector(store)
 	return func(ctx context.Context, r dispatchapp.Ran) {
-		src := spend.Source{Actor: r.Actor, Harness: r.Harness, Session: r.Session, Thread: r.Thread, Machine: machine}
-		file := transcriptFile(r.Harness, r.Cwd, r.Session)
-		if r.Remote {
-			archive, err := store.Path(ctx, r.State)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "mission dispatch: usage of %s: %v\n", r.Actor, err)
-				return
-			}
-			src.Archive, src.Within, src.Machine = archive, spend.HomeRelative(file), "cloud"
-		} else {
-			src.File = file
-		}
+		src := spend.Source{Actor: r.Actor, Harness: r.Harness, Session: r.Session, Thread: r.Thread, Machine: machine,
+			File: transcriptFile(r.Harness, r.Cwd, r.Session)}
 		if _, err := c.Collect(ctx, src); err != nil {
 			fmt.Fprintf(os.Stderr, "mission dispatch: usage of %s: %v\n", r.Actor, err)
 		}

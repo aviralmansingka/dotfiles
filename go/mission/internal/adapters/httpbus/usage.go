@@ -14,7 +14,7 @@ type usageRecordArgs struct {
 
 func usageMethods() map[string]method {
 	return map[string]method{
-		"usage_record": call(false, false, func(ctx context.Context, h *Handler, p string, a usageRecordArgs) (any, error) {
+		"usage_record": call(false, func(ctx context.Context, h *Handler, p string, a usageRecordArgs) (any, error) {
 			for _, t := range a.Turns {
 				if err := as(p, t.Actor); err != nil {
 					return nil, err
@@ -22,7 +22,7 @@ func usageMethods() map[string]method {
 			}
 			return nil, h.Backend.RecordUsage(ctx, a.Turns)
 		}),
-		"usage_list": call(false, false, func(ctx context.Context, h *Handler, p string, f usage.Filter) (any, error) {
+		"usage_list": call(false, func(ctx context.Context, h *Handler, p string, f usage.Filter) (any, error) {
 			return h.Backend.Usage(ctx, f)
 		}),
 	}

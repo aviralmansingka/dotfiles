@@ -284,8 +284,8 @@ would wake it, and still only for people's posts, so agents never wake each
 other. `unwatch` stops both the watch and the follow.
 
 `search` is full-text search over every message, newest first, through SQLite
-FTS5 (on Postgres, a `tsvector` with `unaccent`; see
-`infra/modal/mission/README.md`): each word matches as a prefix and accents are ignored. The query may
+FTS5 (on Postgres, a `tsvector` with `unaccent`, which keeps a URL host or an
+email address as one word): each word matches as a prefix and accents are ignored. The query may
 carry the flags inline as `in:#ops from:@pi has:file has:link before:T after:T`,
 where T is `2026-01-02`, `today`, `yesterday` or an age such as `3d`. A hit is
 the message and a snippet with the matches in «»; `data.next` reads the first

@@ -27,9 +27,6 @@ const slackHelp = `Slack sync over Socket Mode (the same bus store):
       Posts, replies, edits, deletes, reactions and files sync both ways;
       an agent at work shows "is thinking…" (assistant:write) or a 👀 in Slack.
       MISSION_SLACK_DEBUG=1 logs what it skips.
-  mission slack sync
-      One outbound pass (bus to Slack) with only MISSION_SLACK_BOT_TOKEN, for
-      the cloud, where mission serve takes Slack's Events API at /slack/events.
 `
 
 func cmdSlack(a Args, parseErr error) int {
@@ -39,16 +36,12 @@ func cmdSlack(a Args, parseErr error) int {
 	if a.Has("help") {
 		return emit(map[string]string{"usage": slackHelp}, nil)
 	}
-	if (a.At(1) != "run" && a.At(1) != "sync") || len(a.Pos) != 2 {
-		return emit(nil, mission.Problem("usage", "use mission slack run, or mission slack sync for one outbound pass"))
+	if a.At(1) != "run" || len(a.Pos) != 2 {
+		return emit(nil, mission.Problem("usage", "use mission slack run"))
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	run := runSlack
-	if a.At(1) == "sync" {
-		run = syncSlackOnce
-	}
-	err := run(ctx, a)
+	err := runSlack(ctx, a)
 	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
 		return 0
 	}
@@ -93,45 +86,6 @@ func runSlack(ctx context.Context, a Args) error {
 		})
 	}()
 	return <-done
-}
-
-// syncSlackOnce mirrors bus changes since the Slack cursor in one pass: the
-// cloud runs it after writes and on a schedule instead of a Socket Mode loop.
-func syncSlackOnce(ctx context.Context, a Args) error {
-	client, err := slackWebClient()
-	if err != nil {
-		return err
-	}
-	store, err := openBus(ctx)
-	if err != nil {
-		return ledger.BusError(err)
-	}
-	defer store.Close()
-	bridge, err := newSlackBridge(ctx, store, a, client)
-	if err != nil {
-		return err
-	}
-	cursor, err := bridge.Cursor(ctx)
-	if err != nil {
-		return err
-	}
-	rev, err := store.Rev(ctx)
-	if err != nil {
-		return err
-	}
-	return bridge.Outbound(ctx, cursor, rev)
-}
-
-func slackWebClient() (*slack.Client, error) {
-	botToken := os.Getenv("MISSION_SLACK_BOT_TOKEN")
-	if botToken == "" {
-		return nil, mission.Problem("usage", "set MISSION_SLACK_BOT_TOKEN (xoxb-...) in the environment")
-	}
-	client, err := slack.NewClient(botToken)
-	if err != nil {
-		return nil, mission.Problem("usage", "%s", err)
-	}
-	return client, nil
 }
 
 func reportSlack(err error) { fmt.Fprintln(os.Stderr, "mission slack:", err) }

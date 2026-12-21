@@ -18,8 +18,8 @@ const maxInterfaceEntries = 5
 
 var wideInterfaces = map[string]int{
 	"internal/ports/bus.Store":         40,
-	"internal/ports/bus.DispatchQueue": 11,
-	"internal/app/dispatch.Bus":        55,
+	"internal/ports/bus.DispatchQueue": 10,
+	"internal/app/dispatch.Bus":        54,
 	"internal/app/doctor.Bus":          41,
 	"internal/app/doctor.Remote":       44,
 }
