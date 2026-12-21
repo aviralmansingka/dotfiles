@@ -1,0 +1,11 @@
+# J1 outside any registered checkout: every repo shows, and the header says so.
+size 160x45
+run bash "$JOURNEY_SEED"
+start holotable
+wait /◆ Missions/
+key g m
+wait /missions +all repos/
+wait /Quarterly access/
+expect /Judges vote/
+expect-not /follows this tab's repo/
+capture triage-no-repo

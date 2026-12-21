@@ -1,0 +1,27 @@
+# J1, what needs me: holotable in a dotfiles worktree lists only dotfiles' missions, by lane.
+size 160x45
+run bash "$JOURNEY_SEED"
+start holotable
+wait /◆ Missions +1/
+key g m
+wait /missions +dotfiles +⇠ follows this tab's repo/
+wait /YOUR CALL 1/
+expect /RUNNING 1/
+expect /READY 1/
+expect /DONE 1/
+expect /Judges vote on step output/
+expect /C01 Is a 1-1 split the/
+expect /Tracker edits flow back/
+expect /◉ S02 claude-opus-5-5 2\/3/
+expect /A Missions page in/
+expect /The ledger lives on the bus/
+expect-not /Quarterly access review/
+capture triage-board
+
+key a
+wait /Quarterly access/
+expect /RUNNING 2/
+capture triage-all-repos
+key a
+wait /follows this tab's repo/
+expect-not /Quarterly access/

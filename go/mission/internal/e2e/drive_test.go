@@ -119,9 +119,15 @@ func writeScript(t *testing.T, body string) string {
 
 func drive(t *testing.T, bin, script, out string) (string, error) {
 	t.Helper()
+	return driveIn(t, bin, script, out, "", nil)
+}
+
+func driveIn(t *testing.T, bin, script, out, dir string, env []string) (string, error) {
+	t.Helper()
 	tmp := t.TempDir()
 	cmd := exec.Command(holoDrive, "-o", out, script)
-	cmd.Env = append(os.Environ(), "MISSION_BIN="+bin, "TMPDIR="+tmp)
+	cmd.Dir = dir
+	cmd.Env = append(append(os.Environ(), env...), "MISSION_BIN="+bin, "TMPDIR="+tmp)
 	output, err := cmd.CombinedOutput()
 
 	if left, _ := os.ReadDir(tmp); len(left) > 0 {

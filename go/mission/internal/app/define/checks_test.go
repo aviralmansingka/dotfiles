@@ -57,6 +57,22 @@ func TestTitlesOnlyStepsAndCustomization(t *testing.T) {
 	st.Instructions = "Changed while running"
 	_, e = s.EditStep(r.Handle, "S01", st, r.State.Revision, false)
 	wantCode(t, e, "busy")
+
+	moved := r.Mission.Steps[0]
+	moved.Labels = mission.Labels{}
+	for k, v := range r.Mission.Steps[0].Labels {
+		moved.Labels[k] = v
+	}
+	moved.Labels["model"] = "claude-opus-5-5"
+	_, e = s.EditStep(r.Handle, "S01", moved, r.State.Revision, false)
+	must(t, e)
+	after := load(t, s, r.Handle)
+	if after.Mission.Steps[0].Labels["model"] != "claude-opus-5-5" || after.State.Steps["S01"].Status != mission.StepRunning {
+		t.Fatalf("a running step's new model: %+v %+v", after.Mission.Steps[0].Labels, after.State.Steps["S01"])
+	}
+	if a, _ := mission.FindAttempt(&after.State, c.Attempt.ID); a == nil || a.Definition.Labels["model"] == "claude-opus-5-5" {
+		t.Fatal("the running attempt's definition took the new model")
+	}
 }
 
 func TestCheckEvidenceAndCompletionGate(t *testing.T) {

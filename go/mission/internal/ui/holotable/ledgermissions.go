@@ -1,0 +1,57 @@
+package holotable
+
+import (
+	"context"
+
+	"mission.local/prototype/internal/app/missionboard"
+)
+
+type LedgerMissions struct{ Source *missionboard.Source }
+
+func (l LedgerMissions) List(ctx context.Context) ([]MissionCard, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	cards, err := l.Source.List()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]MissionCard, 0, len(cards))
+	for _, c := range cards {
+		out = append(out, fromBoard(c))
+	}
+	return out, nil
+}
+
+func (l LedgerMissions) Wait(ctx context.Context, after int64) (int64, error) {
+	return l.Source.Wait(ctx, after)
+}
+
+func (l LedgerMissions) SetModel(ctx context.Context, handle, step, harness, model string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return l.Source.SetModel(handle, step, harness, model)
+}
+
+func fromBoard(c missionboard.Card) MissionCard {
+	v := MissionCard{
+		Handle: c.Handle, Repo: c.Repo, Title: c.Title, Goal: c.Goal, Status: c.Status, Lane: MissionLane(c.Lane),
+		Ticket: c.Ticket, TicketURL: c.TicketURL, Captain: c.Captain, Revision: c.Revision, Created: c.Created,
+	}
+	for _, s := range c.Steps {
+		st := MissionStep{ID: s.ID, Title: s.Title, Status: s.Status, Harness: s.Harness, Model: s.Model, Running: s.Running,
+			Live: s.Live, Frozen: s.Frozen, Agent: s.Agent, Budget: s.Budget, Acceptance: s.Acceptance}
+		for _, ch := range s.Checks {
+			st.Checks = append(st.Checks, MissionCheck{Name: ch.Name, Verdict: ch.Verdict})
+		}
+		for _, a := range s.Attempts {
+			st.Attempts = append(st.Attempts, MissionAttempt{ID: a.ID, Model: a.Model, Agent: a.Agent, Status: a.Status, Note: a.Note, Started: a.Started, Active: a.Active})
+		}
+		v.Steps = append(v.Steps, st)
+	}
+	for _, g := range c.Gates {
+		v.Gates = append(v.Gates, MissionGate{ID: g.ID, After: g.After, Question: g.Question, Status: g.Status})
+	}
+	return v
+}

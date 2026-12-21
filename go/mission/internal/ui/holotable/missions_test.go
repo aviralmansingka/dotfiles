@@ -1,0 +1,143 @@
+package holotable
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+)
+
+type recordingMissions struct {
+	*DemoMissions
+	set []string
+}
+
+func (r *recordingMissions) SetModel(ctx context.Context, handle, step, harness, model string) error {
+	r.set = append(r.set, strings.Join([]string{handle, step, harness, model}, " "))
+	return r.DemoMissions.SetModel(ctx, handle, step, harness, model)
+}
+
+func missionsModel(t *testing.T, w, h int, src MissionSource) *Model {
+	t.Helper()
+	m := seeded(t, w, h, WithMissions(src), WithMissionRepo("dotfiles"), WithMissionModels(map[string][]string{"claude": {"claude-haiku-5-5"}}))
+	press(m, "gm")
+	return m
+}
+
+func screenText(m *Model) string { return strings.Join(plain(m), "\n") }
+
+func TestMissionsBoardFollowsTheTabRepo(t *testing.T) {
+	for _, size := range [][2]int{{160, 45}, {130, 40}, {50, 30}} {
+		m := missionsModel(t, size[0], size[1], NewDemoMissions(time.Now()))
+		assertFrame(t, m, size[0], size[1])
+		screen := screenText(m)
+		for _, want := range []string{"missions", "dotfiles", "YOUR CALL", "Judges vote"} {
+			if !strings.Contains(screen, want) {
+				t.Fatalf("%v: board lacks %q:\n%s", size, want, screen)
+			}
+		}
+		if strings.Contains(screen, "Quarterly access review") {
+			t.Fatalf("%v: board shows another repo's mission:\n%s", size, screen)
+		}
+		press(m, "a")
+		assertFrame(t, m, size[0], size[1])
+		if size[0] > 100 && !strings.Contains(screenText(m), "Quarterly access") {
+			t.Fatalf("%v: a does not show every repo:\n%s", size, screenText(m))
+		}
+	}
+}
+
+func TestMissionsBoardKeysSitOnTheLastRow(t *testing.T) {
+	m := missionsModel(t, 160, 45, NewDemoMissions(time.Now()))
+	rows := plain(m)
+	if !strings.Contains(rows[len(rows)-1], "h/j/k/l move") {
+		t.Fatalf("the key hints are not on the last row:\n%s", strings.Join(rows, "\n"))
+	}
+}
+
+func TestMissionsSidebarCountsYourCalls(t *testing.T) {
+	m := missionsModel(t, 160, 45, NewDemoMissions(time.Now()))
+	for _, r := range m.side {
+		if r.kind == entryMissions {
+			if r.count != 1 {
+				t.Fatalf("Missions counts %d, want the one mission waiting on a checkpoint", r.count)
+			}
+			return
+		}
+	}
+	t.Fatal("the sidebar has no Missions row")
+}
+
+func TestMissionPageFocusesTheRunningStep(t *testing.T) {
+	m := missionsModel(t, 160, 45, NewDemoMissions(time.Now()))
+	press(m, "l", "enter")
+	assertFrame(t, m, 160, 45)
+	screen := screenText(m)
+	for _, want := range []string{"S03 · Apply the edit through Redefine", "RUNS ON", "claude-sonnet-5-5 now ↻ claude-opus-5-5 next", "VERIFIERS", "ATTEMPTS", "C01 accepted"} {
+		if !strings.Contains(screen, want) {
+			t.Fatalf("the page lacks %q:\n%s", want, screen)
+		}
+	}
+	press(m, "esc")
+	if !strings.Contains(screenText(m), "YOUR CALL") {
+		t.Fatalf("esc does not go back to the board:\n%s", screenText(m))
+	}
+}
+
+func TestModelPickWritesTheStepLabels(t *testing.T) {
+	src := &recordingMissions{DemoMissions: NewDemoMissions(time.Now())}
+	m := missionsModel(t, 160, 45, src)
+	press(m, "l", "enter", "j", "m")
+	if !strings.Contains(screenText(m), "claude-haiku-5-5") {
+		t.Fatalf("the picker lacks the configured model:\n%s", screenText(m))
+	}
+	press(m, "l", "j", "enter")
+	if len(src.set) != 1 || src.set[0] != "dotfiles/tracker-sync S04 codex gpt-5-codex" {
+		t.Fatalf("set %q", src.set)
+	}
+	if !strings.Contains(screenText(m), "S04 runs on codex · gpt-5-codex from its next attempt") {
+		t.Fatalf("no confirmation:\n%s", screenText(m))
+	}
+}
+
+func TestAFrozenStepKeepsItsModel(t *testing.T) {
+	src := &recordingMissions{DemoMissions: NewDemoMissions(time.Now())}
+	m := missionsModel(t, 160, 45, src)
+	press(m, "l", "enter", "k", "k", "m")
+	if m.msn.pick != nil {
+		t.Fatal("a merged step opened the picker")
+	}
+	if !strings.Contains(screenText(m), "S01 keeps its model: it is merged and frozen") {
+		t.Fatalf("no reason shown:\n%s", screenText(m))
+	}
+	press(m, "enter")
+	if len(src.set) != 0 {
+		t.Fatalf("a merged step was written: %q", src.set)
+	}
+}
+
+func TestARunningStepTakesAModelForItsNextAttempt(t *testing.T) {
+	src := &recordingMissions{DemoMissions: NewDemoMissions(time.Now())}
+	m := missionsModel(t, 160, 45, src)
+	press(m, "l", "enter", "m")
+	screen := screenText(m)
+	if m.msn.pick == nil || !strings.Contains(screen, "attempt #2 keeps claude-sonnet-5-5") || !strings.Contains(screen, "attempt #3 starts on the new model") {
+		t.Fatalf("the picker on a running step:\n%s", screen)
+	}
+	press(m, "j", "enter")
+	if len(src.set) != 1 || src.set[0] != "dotfiles/tracker-sync S03 claude claude-sonnet-5-5" {
+		t.Fatalf("set %q", src.set)
+	}
+	if !strings.Contains(screenText(m), "claude-sonnet-5-5 now") {
+		t.Fatalf("the running model changed on screen:\n%s", screenText(m))
+	}
+}
+
+func TestModelPickEscapeWritesNothing(t *testing.T) {
+	src := &recordingMissions{DemoMissions: NewDemoMissions(time.Now())}
+	m := missionsModel(t, 160, 45, src)
+	press(m, "l", "enter", "j", "m", "l", "esc")
+	if len(src.set) != 0 {
+		t.Fatalf("esc wrote %q", src.set)
+	}
+}

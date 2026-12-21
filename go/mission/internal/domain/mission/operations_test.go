@@ -365,6 +365,31 @@ func TestRedefine(t *testing.T) {
 	busy, _ := claimed(t, begun(t, shape(2, nil)), "S01")
 	wantCode(t, busy.Redefine(edited, "sha256:edit"), "busy")
 
+	moved := shape(2, nil)
+	moved.Steps[0].Labels = mission.Labels{"harness": "claude", "model": "claude-opus-5-5"}
+	started := busy.State.SpecHash
+	must(t, busy.Redefine(moved, "sha256:moved"))
+	if a, _ := mission.FindAttempt(&busy.State, busy.State.Active); a == nil || a.SpecHash != "sha256:moved" || started == "sha256:moved" {
+		t.Fatalf("the running attempt is still pinned to %q", a.SpecHash)
+	}
+	if busy.State.Steps["S01"].Status != mission.StepRunning || busy.State.Active == "" {
+		t.Fatalf("a new model reset the running step: %+v", busy.State.Steps["S01"])
+	}
+	if n := len(busy.State.Edits); n == 0 || busy.State.Edits[n-1].Step != "S01" || busy.State.Edits[n-1].After.Labels["model"] != "claude-opus-5-5" {
+		t.Fatalf("edits: %+v", busy.State.Edits)
+	}
+	movedAndRetitled := shape(2, nil)
+	movedAndRetitled.Steps[0].Labels = mission.Labels{"harness": "codex"}
+	movedAndRetitled.Steps[0].Title = "Changed"
+	wantCode(t, busy.Redefine(movedAndRetitled, "sha256:both"), "busy")
+	elsewhere := shape(2, nil)
+	elsewhere.Steps[0].Labels = moved.Steps[0].Labels
+	elsewhere.Steps[1].Title = "Changed"
+	must(t, busy.Redefine(elsewhere, "sha256:elsewhere"))
+	if a, _ := mission.FindAttempt(&busy.State, busy.State.Active); a.SpecHash != "sha256:moved" {
+		t.Fatalf("a change beyond the models re-stamped the running attempt: %q", a.SpecHash)
+	}
+
 	closed := fresh(shape(2, nil))
 	closed.State.Status = mission.StatusCanceled
 	wantCode(t, closed.Redefine(edited, "sha256:edit"), "closed")

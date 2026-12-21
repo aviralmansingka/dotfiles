@@ -1,0 +1,48 @@
+# The Missions page under holotable --demo: the card board for the tab's
+# repo, a mission's steps and inspector, and changing a step's model.
+# From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/missions.drive
+size 160x45
+start holotable --demo
+wait /◆ Missions/
+key g m
+wait /missions +dotfiles/
+wait /Tracker edits flow back to/
+expect /YOUR CALL 1/
+expect /Judges vote on step output/
+expect-not /Quarterly access review/
+capture missions-board
+
+key a
+wait /Quarterly access review/
+capture missions-board-all
+key a
+sleep 0.3
+
+key l
+key Enter
+wait /RUNS ON/
+expect /S03 · Apply the edit through Redefine/
+expect /claude-sonnet-5-5 now ↻ claude-opus-5-5 next/
+capture missions-page
+
+key m
+wait /harness/
+expect /attempt #2 keeps claude-sonnet-5-5/
+key j
+sleep 0.3
+capture missions-model-pick
+key Enter
+wait /S03 runs on claude/
+capture missions-model-saved
+
+key Escape
+wait /YOUR CALL/
+
+size 50x30
+sleep 0.5
+wait /missions/
+capture missions-phone-board
+key Enter
+wait /RUNS ON/
+capture missions-phone-page
