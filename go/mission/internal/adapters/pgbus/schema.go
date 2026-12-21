@@ -245,6 +245,60 @@ CREATE TABLE credentials (
 	updated_at TIMESTAMPTZ NOT NULL
 );
 `,
+	`
+CREATE TABLE missions (
+	handle          TEXT COLLATE "C" PRIMARY KEY,
+	mission_id      TEXT COLLATE "C" NOT NULL UNIQUE,
+	repo            TEXT COLLATE "C" NOT NULL,
+	spec            TEXT COLLATE "C" NOT NULL,
+	body            TEXT COLLATE "C" NOT NULL,
+	definition_hash TEXT COLLATE "C" NOT NULL,
+	state           TEXT COLLATE "C" NOT NULL,
+	status          TEXT COLLATE "C" NOT NULL,
+	revision        INTEGER NOT NULL,
+	ticket          TEXT COLLATE "C",
+	updated_at      TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX missions_repo ON missions(repo, handle);
+
+CREATE TABLE mission_outbox (
+	seq         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	handle      TEXT COLLATE "C" NOT NULL REFERENCES missions(handle),
+	id          TEXT COLLATE "C" NOT NULL,
+	event       TEXT COLLATE "C" NOT NULL,
+	base_spec   TEXT COLLATE "C" NOT NULL DEFAULT '',
+	tries       INTEGER NOT NULL DEFAULT 0,
+	next_at     TIMESTAMPTZ NOT NULL,
+	lease_until TIMESTAMPTZ,
+	error       TEXT COLLATE "C" NOT NULL DEFAULT '',
+	UNIQUE (handle, id)
+);
+
+CREATE TABLE mission_journal (
+	id       BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	handle   TEXT COLLATE "C" NOT NULL REFERENCES missions(handle),
+	revision INTEGER NOT NULL,
+	base     INTEGER NOT NULL,
+	writer   TEXT COLLATE "C" NOT NULL,
+	result   TEXT COLLATE "C" NOT NULL,
+	at       TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX mission_journal_handle ON mission_journal(handle, id);
+
+CREATE TABLE mission_repos (
+	slug     TEXT COLLATE "C" PRIMARY KEY,
+	id       TEXT COLLATE "C" NOT NULL,
+	settings TEXT COLLATE "C" NOT NULL,
+	remote   TEXT COLLATE "C" NOT NULL DEFAULT ''
+);
+
+CREATE TABLE mission_checkouts (
+	repo    TEXT COLLATE "C" NOT NULL REFERENCES mission_repos(slug),
+	machine TEXT COLLATE "C" NOT NULL,
+	path    TEXT COLLATE "C" NOT NULL,
+	PRIMARY KEY (repo, machine)
+);
+`,
 }
 
 const schemaVersionTable = `

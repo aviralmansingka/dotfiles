@@ -1,0 +1,18 @@
+package pgbus
+
+import (
+	"testing"
+
+	"mission.local/prototype/internal/ports/missions/missionstest"
+)
+
+func TestMissionsConformance(t *testing.T) {
+	missionstest.Run(t, func(t *testing.T) (missionstest.Stores, func(*testing.T) missionstest.Stores) {
+		dsn := ScratchURL(t)
+		s := open(t, dsn)
+		return missionstest.Stores{Missions: s, Outbox: s, Repos: s}, func(t *testing.T) missionstest.Stores {
+			o := open(t, dsn)
+			return missionstest.Stores{Missions: o, Outbox: o, Repos: o}
+		}
+	})
+}

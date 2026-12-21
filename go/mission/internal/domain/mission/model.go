@@ -112,10 +112,11 @@ type Checkpoint struct {
 	Question string `yaml:"question" json:"question"`
 }
 type TrackerSettings struct {
-	Tracker      string            `yaml:"tracker" json:"tracker"`
-	GitHubRepo   string            `yaml:"github_repo,omitempty" json:"github_repo,omitempty"`
-	LinearTeam   string            `yaml:"linear_team,omitempty" json:"linear_team,omitempty"`
-	LinearStates map[string]string `yaml:"linear_states,omitempty" json:"linear_states,omitempty"`
+	Tracker       string            `yaml:"tracker" json:"tracker"`
+	GitHubRepo    string            `yaml:"github_repo,omitempty" json:"github_repo,omitempty"`
+	LinearTeam    string            `yaml:"linear_team,omitempty" json:"linear_team,omitempty"`
+	LinearProject string            `yaml:"linear_project,omitempty" json:"linear_project,omitempty"`
+	LinearStates  map[string]string `yaml:"linear_states,omitempty" json:"linear_states,omitempty"`
 }
 
 type Repo struct {

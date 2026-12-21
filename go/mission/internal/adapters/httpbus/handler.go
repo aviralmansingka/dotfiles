@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/clock"
+	"mission.local/prototype/internal/ports/missions"
 )
 
 // Backend is what the handler serves: the bus port plus the extras the CLI
@@ -26,6 +28,9 @@ type Backend interface {
 	bus.UnfurlCache
 	bus.UnfurlHider
 	blob.Store
+	missions.Missions
+	missions.Outbox
+	missions.Repos
 	Attachment(ctx context.Context, ref string) (bus.Attachment, string, error)
 	SetPresence(ctx context.Context, actor string, ttl time.Duration) error
 	Live(ctx context.Context, actor string) (bool, error)
@@ -129,6 +134,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) serveCall(w http.ResponseWriter, r *http.Request, p, name string) {
 	if h.methods == nil {
 		h.methods = methods()
+		maps.Copy(h.methods, missionMethods())
 	}
 	m, ok := h.methods[name]
 	if !ok {
@@ -139,7 +145,7 @@ func (h *Handler) serveCall(w http.ResponseWriter, r *http.Request, p, name stri
 		writeError(w, fmt.Errorf("%w: %s needs the admin token", bus.ErrForbidden, name))
 		return
 	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	raw, err := io.ReadAll(io.LimitReader(r.Body, callLimit(name)))
 	if err != nil {
 		writeError(w, err)
 		return

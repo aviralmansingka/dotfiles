@@ -1,7 +1,6 @@
 # Missions live in GitHub or Linear, not the vault
 
-Status: draft for review, 2026-12-21. Nothing is built yet. §9 lists the open questions, each with a
-recommendation.
+Status: accepted on 2026-12-21, with every recommendation in §9 taken as written. §8 lists the PRs.
 
 ## The request
 
