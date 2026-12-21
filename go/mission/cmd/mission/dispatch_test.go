@@ -38,7 +38,7 @@ func TestDispatchColdTagReactsThenReplies(t *testing.T) {
 	t.Setenv("FAKE_LOG", logs)
 	t.Setenv("MISSION_ACTOR", "")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	for _, k := range []string{"MISSION_DISPATCH_CONFIG", "MISSION_DISPATCH_HARNESS", "MISSION_DISPATCH_MODEL", "MISSION_DISPATCH_CWD", "MISSION_DISPATCH_RUNNER"} {
+	for _, k := range []string{"MISSION_DISPATCH_CONFIG", "MISSION_DISPATCH_HARNESS", "MISSION_DISPATCH_MODEL", "MISSION_DISPATCH_CWD"} {
 		t.Setenv(k, "")
 	}
 	busPath := filepath.Join(t.TempDir(), "bus.db")

@@ -69,49 +69,49 @@ type slugArgs struct {
 
 func missionMethods() map[string]method {
 	return map[string]method{
-		"mission_create": call(false, false, func(ctx context.Context, h *Handler, p string, a missionCreateArgs) (any, error) {
+		"mission_create": call(false, func(ctx context.Context, h *Handler, p string, a missionCreateArgs) (any, error) {
 			return nil, h.Backend.CreateMission(ctx, a.Doc, a.Out)
 		}),
-		"mission_read": call(false, false, func(ctx context.Context, h *Handler, p string, a handleArgs) (any, error) {
+		"mission_read": call(false, func(ctx context.Context, h *Handler, p string, a handleArgs) (any, error) {
 			return h.Backend.Mission(ctx, a.Handle)
 		}),
-		"mission_list": call(false, false, func(ctx context.Context, h *Handler, p string, f missions.Filter) (any, error) {
+		"mission_list": call(false, func(ctx context.Context, h *Handler, p string, f missions.Filter) (any, error) {
 			return h.Backend.Missions(ctx, f)
 		}),
-		"mission_save": call(false, false, func(ctx context.Context, h *Handler, p string, a missionSaveArgs) (any, error) {
+		"mission_save": call(false, func(ctx context.Context, h *Handler, p string, a missionSaveArgs) (any, error) {
 			return h.Backend.SaveMission(ctx, a.Doc, a.Base, a.Writer, a.Out)
 		}),
-		"mission_journal": call(false, false, func(ctx context.Context, h *Handler, p string, a handleArgs) (any, error) {
+		"mission_journal": call(false, func(ctx context.Context, h *Handler, p string, a handleArgs) (any, error) {
 			return h.Backend.MissionJournal(ctx, a.Handle)
 		}),
-		"mission_outbox_claim": call(true, false, func(ctx context.Context, h *Handler, p string, a outboxClaimArgs) (any, error) {
+		"mission_outbox_claim": call(true, func(ctx context.Context, h *Handler, p string, a outboxClaimArgs) (any, error) {
 			return h.Backend.ClaimOutbox(ctx, a.Limit, a.Lease)
 		}),
-		"mission_outbox_ack": call(false, false, func(ctx context.Context, h *Handler, p string, a outboxAckArgs) (any, error) {
+		"mission_outbox_ack": call(false, func(ctx context.Context, h *Handler, p string, a outboxAckArgs) (any, error) {
 			return nil, h.Backend.AckOutbox(ctx, a.Handle, a.ID, a.Ticket)
 		}),
-		"mission_outbox_retry": call(false, false, func(ctx context.Context, h *Handler, p string, a outboxRetryArgs) (any, error) {
+		"mission_outbox_retry": call(false, func(ctx context.Context, h *Handler, p string, a outboxRetryArgs) (any, error) {
 			return nil, h.Backend.RetryOutbox(ctx, a.Handle, a.ID, a.At, a.Cause)
 		}),
-		"mission_outbox": call(false, false, func(ctx context.Context, h *Handler, p string, a handleArgs) (any, error) {
+		"mission_outbox": call(false, func(ctx context.Context, h *Handler, p string, a handleArgs) (any, error) {
 			return h.Backend.Outbox(ctx, a.Handle)
 		}),
-		"mission_repo": call(false, false, func(ctx context.Context, h *Handler, p string, a slugArgs) (any, error) {
+		"mission_repo": call(false, func(ctx context.Context, h *Handler, p string, a slugArgs) (any, error) {
 			return h.Backend.MissionRepo(ctx, a.Slug)
 		}),
-		"mission_repos": call(false, false, func(ctx context.Context, h *Handler, p string, _ struct{}) (any, error) {
+		"mission_repos": call(false, func(ctx context.Context, h *Handler, p string, _ struct{}) (any, error) {
 			return h.Backend.MissionRepos(ctx)
 		}),
-		"mission_repo_put": call(false, false, func(ctx context.Context, h *Handler, p string, r mission.Repo) (any, error) {
+		"mission_repo_put": call(false, func(ctx context.Context, h *Handler, p string, r mission.Repo) (any, error) {
 			return h.Backend.PutMissionRepo(ctx, r)
 		}),
-		"mission_projects": call(false, false, func(ctx context.Context, h *Handler, p string, _ struct{}) (any, error) {
+		"mission_projects": call(false, func(ctx context.Context, h *Handler, p string, _ struct{}) (any, error) {
 			return h.Backend.MissionProjects(ctx)
 		}),
-		"mission_project_put": call(false, false, func(ctx context.Context, h *Handler, p string, pr mission.Project) (any, error) {
+		"mission_project_put": call(false, func(ctx context.Context, h *Handler, p string, pr mission.Project) (any, error) {
 			return nil, h.Backend.PutMissionProject(ctx, pr)
 		}),
-		"mission_project_delete": call(false, false, func(ctx context.Context, h *Handler, p string, a nameArgs) (any, error) {
+		"mission_project_delete": call(false, func(ctx context.Context, h *Handler, p string, a nameArgs) (any, error) {
 			return nil, h.Backend.DeleteMissionProject(ctx, a.Name)
 		}),
 	}

@@ -32,8 +32,6 @@ type Actor struct {
 	PromptFile string `yaml:"prompt_file"`
 }
 
-const Elsewhere = "elsewhere"
-
 type Config struct {
 	Actor       `yaml:",inline"`
 	Concurrency int              `yaml:"concurrency"`
@@ -130,9 +128,6 @@ func matches(pattern, id string) bool {
 }
 
 func (c Config) Claims(id string) bool {
-	if c.actor(id).Harness == Elsewhere {
-		return false
-	}
 	if len(c.Claim) == 0 {
 		return true
 	}
@@ -188,7 +183,7 @@ type Harness interface {
 type Harnesses func(name string) (Harness, error)
 
 func (h Harnesses) valid(name string) error {
-	if name == "" || name == "none" || name == Elsewhere {
+	if name == "" || name == "none" {
 		return nil
 	}
 	_, err := h(name)
@@ -215,7 +210,7 @@ func (c Config) actor(id string) Actor {
 		out.Cwd = cmp.Or(a.Cwd, out.Cwd)
 		out.PromptFile = cmp.Or(a.PromptFile, out.PromptFile)
 	}
-	if out.Harness != "none" && out.Harness != Elsewhere {
+	if out.Harness != "none" {
 		out.Harness = cmp.Or(os.Getenv("MISSION_DISPATCH_HARNESS"), out.Harness)
 	}
 	out.Model = cmp.Or(os.Getenv("MISSION_DISPATCH_MODEL"), out.Model)
@@ -237,12 +232,9 @@ type Ran struct {
 	Harness string
 	Session string
 	Cwd     string
-	State   string
-	Remote  bool
 }
 
 type Dispatcher struct {
-	Drain     bool
 	Ran       func(ctx context.Context, r Ran)
 	Crew      Crew
 	GitHub    grant.Issuer
@@ -344,11 +336,7 @@ func (d *Dispatcher) Run(ctx context.Context, once bool) error {
 			}()
 		}
 		if once && len(jobs) == 0 && d.running.Load() == 0 {
-			open := d.store.DispatchOpen
-			if d.Drain {
-				open = d.store.DispatchQueued
-			}
-			if open, err := open(ctx, d.claims); err != nil || open == 0 {
+			if open, err := d.store.DispatchOpen(ctx, d.claims); err != nil || open == 0 {
 				return err
 			}
 		}
@@ -460,7 +448,7 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		defer beats.Done()
 		d.beat(rctx, j, m.Channel)
 	}()
-	reply, session, state, err := d.exec(rctx, ac, j, m.Channel, sess, prompt(j, thread, *m, sess.LastMessage, d.cfg.personas[ac.PromptFile], sess.Session == "", resumed, note))
+	reply, session, err := d.exec(rctx, ac, j, m.Channel, sess, prompt(j, thread, *m, sess.LastMessage, d.cfg.personas[ac.PromptFile], sess.Session == "", resumed, note))
 	stop()
 	beats.Wait()
 	if ctx.Err() != nil {
@@ -483,7 +471,7 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		return
 	}
 	if session != "" {
-		if err := d.store.SetDispatchSession(ctx, bus.DispatchSession{Actor: j.Actor, Thread: j.Thread, Harness: ac.Harness, Session: session, LastMessage: posted.Message.ID, State: state}); err != nil {
+		if err := d.store.SetDispatchSession(ctx, bus.DispatchSession{Actor: j.Actor, Thread: j.Thread, Harness: ac.Harness, Session: session, LastMessage: posted.Message.ID}); err != nil {
 			d.logf("job %d: session: %v", j.ID, err)
 		}
 	}
@@ -535,14 +523,14 @@ func (d *Dispatcher) post(ctx context.Context, j bus.DispatchJob, m bus.Message,
 	return p, err
 }
 
-func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, channel string, sess bus.DispatchSession, prompt string) (reply, session, state string, err error) {
+func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, channel string, sess bus.DispatchSession, prompt string) (reply, session string, err error) {
 	h, err := d.harnesses(ac.Harness)
 	if err != nil {
-		return "", "", "", err
+		return "", "", err
 	}
 	granted, err := d.grants(ctx, j, channel)
 	if err != nil {
-		return "", sess.Session, sess.State, err
+		return "", sess.Session, err
 	}
 	cwd := ac.Cwd
 	if strings.HasPrefix(cwd, "~/") {
@@ -551,7 +539,7 @@ func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, chan
 	}
 	if cwd == "" {
 		if cwd, err = os.Getwd(); err != nil {
-			return "", "", "", err
+			return "", "", err
 		}
 	}
 	session = sess.Session
@@ -561,12 +549,12 @@ func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, chan
 	} else {
 		dir, err := os.MkdirTemp("", "mission-dispatch-")
 		if err != nil {
-			return "", "", "", err
+			return "", "", err
 		}
 		defer os.RemoveAll(dir)
 		file := filepath.Join(dir, "message.md")
 		if err := os.WriteFile(file, []byte(prompt), 0o600); err != nil {
-			return "", "", "", err
+			return "", "", err
 		}
 		argv, session = h.Fresh(cwd, prompt, file, ac.Model)
 	}
@@ -574,24 +562,6 @@ func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, chan
 	defer cancel()
 	var stdout, stderr bytes.Buffer
 	spec := proc.Spec{Argv: argv, Dir: cwd, Env: withGrants(env(j), granted), Stdout: &stdout, Stderr: &stderr, WaitDelay: 2 * time.Second}
-	stateOut := ""
-	if runner := strings.Fields(os.Getenv("MISSION_DISPATCH_RUNNER")); len(runner) > 0 {
-		spec.Argv = append(runner, argv...)
-		if spec.Path, err = d.procs.LookPath(runner[0]); err != nil {
-			return "", session, "", fmt.Errorf("dispatch runner: %w", err)
-		}
-		stateIn, err := d.stateFile(ctx, sess.State)
-		if err != nil {
-			return "", session, "", err
-		}
-		box, err := os.MkdirTemp("", "mission-state-")
-		if err != nil {
-			return "", session, "", err
-		}
-		defer os.RemoveAll(box)
-		stateOut = filepath.Join(box, "state.tar.gz")
-		spec.Env = append(spec.Env, "MISSION_DISPATCH_STATE_IN="+stateIn, "MISSION_DISPATCH_STATE_OUT="+stateOut, "MISSION_DISPATCH_HARNESS="+ac.Harness)
-	}
 	began := time.Now()
 	p, err := d.procs.Start(tctx, spec)
 	if err == nil {
@@ -600,44 +570,23 @@ func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, chan
 	if session == "" {
 		session = h.Discover(cwd, began)
 	}
-	state = sess.State
-	if stateOut != "" {
-		if data, rerr := os.ReadFile(stateOut); rerr == nil {
-			if sha, serr := d.store.SaveBlob(ctx, data); serr == nil {
-				state = sha
-			} else {
-				d.logf("job %d: keep harness state: %v", j.ID, serr)
-			}
-		}
-	}
 	if d.Ran != nil && session != "" {
-		d.Ran(ctx, Ran{Actor: j.Actor, Thread: j.Thread, Harness: ac.Harness, Session: session, Cwd: cwd, State: state, Remote: stateOut != ""})
+		d.Ran(ctx, Ran{Actor: j.Actor, Thread: j.Thread, Harness: ac.Harness, Session: session, Cwd: cwd})
 	}
 	if err != nil {
 		if errors.Is(tctx.Err(), context.DeadlineExceeded) {
-			return "", session, state, fmt.Errorf("%s timed out after %s", ac.Harness, d.cfg.Timeout)
+			return "", session, fmt.Errorf("%s timed out after %s", ac.Harness, d.cfg.Timeout)
 		}
 		if line := lastLine(stderr.String()); line != "" {
-			return "", session, state, fmt.Errorf("%s: %s", ac.Harness, line)
+			return "", session, fmt.Errorf("%s: %s", ac.Harness, line)
 		}
-		return "", session, state, fmt.Errorf("%s: %w", ac.Harness, err)
+		return "", session, fmt.Errorf("%s: %w", ac.Harness, err)
 	}
 	reply = strings.TrimSpace(stdout.String())
 	if reply == "" {
-		return "", session, state, fmt.Errorf("%s printed no reply", ac.Harness)
+		return "", session, fmt.Errorf("%s printed no reply", ac.Harness)
 	}
-	return reply, session, state, nil
-}
-
-func (d *Dispatcher) stateFile(ctx context.Context, sha string) (string, error) {
-	if sha == "" {
-		return "", nil
-	}
-	path, err := d.store.Path(ctx, sha)
-	if err != nil {
-		return "", fmt.Errorf("harness state %s: %w", sha, err)
-	}
-	return path, nil
+	return reply, session, nil
 }
 
 func env(j bus.DispatchJob) []string {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
 	"time"
 
 	"mission.local/prototype/internal/ports/bus"
@@ -134,26 +133,18 @@ func (s *Store) DispatchJobs(ctx context.Context) ([]bus.DispatchJob, error) {
 }
 
 func (s *Store) DispatchOpen(ctx context.Context, scope bus.DispatchScope) (int, error) {
-	return s.countDispatch(ctx, scope, "queued", "running")
-}
-
-func (s *Store) DispatchQueued(ctx context.Context, scope bus.DispatchScope) (int, error) {
-	return s.countDispatch(ctx, scope, "queued")
-}
-
-func (s *Store) countDispatch(ctx context.Context, scope bus.DispatchScope, states ...string) (int, error) {
-	rows, err := s.q().QueryContext(ctx, `SELECT actor, state FROM dispatch_jobs WHERE state IN ('queued', 'running')`)
+	rows, err := s.q().QueryContext(ctx, `SELECT actor FROM dispatch_jobs WHERE state IN ('queued', 'running')`)
 	if err != nil {
 		return 0, err
 	}
 	defer rows.Close()
 	n := 0
 	for rows.Next() {
-		var actor, state string
-		if err := rows.Scan(&actor, &state); err != nil {
+		var actor string
+		if err := rows.Scan(&actor); err != nil {
 			return 0, err
 		}
-		if slices.Contains(states, state) && scope.Claims(actor) {
+		if scope.Claims(actor) {
 			n++
 		}
 	}

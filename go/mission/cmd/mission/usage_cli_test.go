@@ -33,18 +33,16 @@ JSONL
 echo pong
 `
 
-const fakeUsageRunner = `#!/bin/sh
+const fakeUsageClaude = `#!/bin/sh
 while [ $# -gt 0 ]; do [ "$1" = "--session-id" ] && s="$2"; shift; done
-box=$(mktemp -d)
 slug=$(printf '%s' "$PWD" | tr '/.' '--')
-mkdir -p "$box/.claude/projects/$slug"
-cat > "$box/.claude/projects/$slug/$s.jsonl" <<JSONL
+mkdir -p "$HOME/.claude/projects/$slug"
+cat > "$HOME/.claude/projects/$slug/$s.jsonl" <<JSONL
 {"type":"user","sessionId":"$s","timestamp":"2026-12-21T09:00:00Z","message":{"role":"user","content":"triage"}}
 {"type":"assistant","sessionId":"$s","timestamp":"2026-12-21T09:00:05Z","message":{"id":"m1","model":"model-c","content":[{"type":"thinking"}],"usage":{"input_tokens":5,"output_tokens":10,"cache_read_input_tokens":700,"cache_creation_input_tokens":80}}}
 {"type":"assistant","sessionId":"$s","timestamp":"2026-12-21T09:00:06Z","message":{"id":"m1","model":"model-c","content":[{"type":"text"}],"usage":{"input_tokens":5,"output_tokens":30,"cache_read_input_tokens":700,"cache_creation_input_tokens":80}}}
 JSONL
-tar czf "$MISSION_DISPATCH_STATE_OUT" -C "$box" .claude
-echo pong from the cloud
+echo pong
 `
 
 type usageEnv struct {
@@ -64,7 +62,7 @@ func newUsageEnv(t *testing.T, fakes map[string]string) *usageEnv {
 	t.Setenv("MISSION_ACTOR", "")
 	t.Setenv("MISSION_STATE", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	for _, k := range []string{"MISSION_DISPATCH_CONFIG", "MISSION_DISPATCH_HARNESS", "MISSION_DISPATCH_MODEL", "MISSION_DISPATCH_CWD", "MISSION_DISPATCH_RUNNER", "MISSION_BUS_TOKEN"} {
+	for _, k := range []string{"MISSION_DISPATCH_CONFIG", "MISSION_DISPATCH_HARNESS", "MISSION_DISPATCH_MODEL", "MISSION_DISPATCH_CWD", "MISSION_BUS_TOKEN"} {
 		t.Setenv(k, "")
 	}
 	rates := filepath.Join(t.TempDir(), "rates.yaml")
@@ -112,7 +110,7 @@ func TestJourneyDispatchRecordsEachTurnOfALocalSession(t *testing.T) {
 	}
 	first, second := r.Turns[0], r.Turns[1]
 	for _, got := range r.Turns {
-		if got.Actor != "aviral/researcher" || got.Thread != thread || got.Harness != "pi" || got.Machine == "" || got.Machine == "cloud" {
+		if got.Actor != "aviral/researcher" || got.Thread != thread || got.Harness != "pi" || got.Machine == "" {
 			t.Fatalf("each turn carries who, which thread and this machine: %+v", got)
 		}
 	}
@@ -124,18 +122,17 @@ func TestJourneyDispatchRecordsEachTurnOfALocalSession(t *testing.T) {
 	}
 }
 
-func TestJourneyACloudTurnIsReadFromTheStateTarball(t *testing.T) {
-	e := newUsageEnv(t, map[string]string{"sandbox-run": fakeUsageRunner})
-	t.Setenv("MISSION_DISPATCH_RUNNER", "sandbox-run")
+func TestJourneyAClaudeTurnCountsARepeatedMessageOnce(t *testing.T) {
+	e := newUsageEnv(t, map[string]string{"claude": fakeUsageClaude})
 	t.Setenv("MISSION_DISPATCH_HARNESS", "claude")
 	e.tagAndDispatch("cody")
 	code, r, out := e.report("--since", "all")
 	if code != 0 || len(r.Turns) != 1 {
-		t.Fatalf("one cloud turn, exit %d:\n%s", code, out)
+		t.Fatalf("one turn, exit %d:\n%s", code, out)
 	}
 	got := r.Turns[0]
-	if got.Machine != "cloud" || got.Harness != "claude" || got.Actor != "aviral/cody" || got.Prompt != "triage" {
-		t.Fatalf("the turn is the sandbox's: %+v", got)
+	if got.Machine == "" || got.Harness != "claude" || got.Actor != "aviral/cody" || got.Prompt != "triage" {
+		t.Fatalf("the turn is this machine's: %+v", got)
 	}
 	if got.Input != 5 || got.Output != 30 || got.CacheRead != 700 || got.CacheWrite != 80 {
 		t.Fatalf("a message repeated per content block counts once: %+v", got)

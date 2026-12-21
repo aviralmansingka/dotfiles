@@ -22,38 +22,36 @@ func RunDispatchScope(t *testing.T, s bus.Store, q bus.DispatchQueue) {
 		t.Fatalf("queued %d jobs, want 3", n)
 	}
 	lab := bus.DispatchScope(func(a string) bool { return strings.HasSuffix(a, "/commander") })
-	cloud := bus.DispatchScope(func(a string) bool { return !lab(a) })
-	count := func(name string, f func(context.Context, bus.DispatchScope) (int, error), scope bus.DispatchScope, want int) {
+	others := bus.DispatchScope(func(a string) bool { return !lab(a) })
+	open := func(name string, scope bus.DispatchScope, want int) {
 		t.Helper()
-		if got := ok(f(ctx, scope)).get(t); got != want {
+		if got := ok(q.DispatchOpen(ctx, scope)).get(t); got != want {
 			t.Fatalf("%s = %d, want %d", name, got, want)
 		}
 	}
-	count("open, every actor", q.DispatchOpen, nil, 3)
-	count("queued, lab", q.DispatchQueued, lab, 1)
-	count("queued, cloud", q.DispatchQueued, cloud, 2)
+	open("open, every actor", nil, 3)
+	open("open, lab", lab, 1)
+	open("open, others", others, 2)
 
-	first := ok(q.ClaimDispatch(ctx, 1, time.Hour, cloud)).get(t)
+	first := ok(q.ClaimDispatch(ctx, 1, time.Hour, others)).get(t)
 	if len(first) != 1 || first[0].Actor != "ana/captain-x" {
-		t.Fatalf("cloud's first claim = %+v, want captain-x past the commander's earlier job", first)
+		t.Fatalf("others's first claim = %+v, want captain-x past the commander's earlier job", first)
 	}
-	rest := ok(q.ClaimDispatch(ctx, 10, time.Hour, cloud)).get(t)
+	rest := ok(q.ClaimDispatch(ctx, 10, time.Hour, others)).get(t)
 	if len(rest) != 1 || rest[0].Actor != "ana/captain-y" {
-		t.Fatalf("cloud's second claim = %+v", rest)
+		t.Fatalf("others's second claim = %+v", rest)
 	}
-	if again := ok(q.ClaimDispatch(ctx, 10, time.Hour, cloud)).get(t); len(again) != 0 {
-		t.Fatalf("cloud claimed %+v, which it must leave to the lab", again)
+	if again := ok(q.ClaimDispatch(ctx, 10, time.Hour, others)).get(t); len(again) != 0 {
+		t.Fatalf("others claimed %+v, which it must leave to the lab", again)
 	}
-	count("queued, cloud, after its claims", q.DispatchQueued, cloud, 0)
-	count("open, cloud, while its jobs run", q.DispatchOpen, cloud, 2)
-	count("queued, lab, still waiting", q.DispatchQueued, lab, 1)
+	open("open, others, while its jobs run", others, 2)
+	open("open, lab, still waiting", lab, 1)
 
 	mine := ok(q.ClaimDispatch(ctx, 10, time.Hour, lab)).get(t)
 	if len(mine) != 1 || mine[0].Actor != "ana/commander" || mine[0].Tries != 1 {
 		t.Fatalf("lab claimed %+v", mine)
 	}
-	count("queued, every actor", q.DispatchQueued, nil, 0)
-	count("open, every actor, all running", q.DispatchOpen, nil, 3)
+	open("open, every actor, all running", nil, 3)
 }
 
 func RunCommanderConversation(t *testing.T, s bus.Store, q bus.DispatchQueue) {

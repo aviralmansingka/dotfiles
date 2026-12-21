@@ -18,27 +18,21 @@ import (
 )
 
 const dispatchHelp = `Cold wake (the same bus store):
-  mission dispatch [--once [--drain]] [--config FILE]
+  mission dispatch [--once] [--config FILE]
       Answer mentions of agents that have no live session: for each unread tag
       of an agent by a person, start or resume a headless harness session for
       that agent and thread, react 👀, show typing, and post its stdout as the
       reply. Jobs for one agent in one thread run in order; threads run in
       parallel up to concurrency. After the last try it posts
-      "<actor> couldn't start: <reason>". --once exits when no job is open;
-      with --drain, when none is queued and this process runs none, so
-      parallel dispatchers each stop after their own jobs.
-      MISSION_DISPATCH_RUNNER is a command that runs each harness argv
-      elsewhere (a sandbox): it reads harness state from the tarball at
-      $MISSION_DISPATCH_STATE_IN, if any, and writes the new state to
-      $MISSION_DISPATCH_STATE_OUT; the bus keeps it per actor and thread.
+      "<actor> couldn't start: <reason>". --once exits when no job is open.
       Config: $MISSION_DISPATCH_CONFIG or $XDG_CONFIG_HOME/mission/dispatch.yaml;
       MISSION_DISPATCH_HARNESS, MISSION_DISPATCH_MODEL and MISSION_DISPATCH_CWD
       override it. Model keys come from the environment, never the config.
       Per actor, prompt_file (relative to the config) opens a fresh session's
-      brief with that persona; harness: elsewhere leaves the actor's tags
-      queued for another dispatcher, and claim: [PATTERN...] limits this one
-      to those actors and registers the ones it names without a glob, so
-      they can be tagged before they ever post.
+      brief with that persona; claim: [PATTERN...] limits this dispatcher to
+      those actors, leaves other tags queued for another dispatcher, and
+      registers the ones it names without a glob, so they can be tagged
+      before they ever post.
       With MISSION_GITHUB_APP_ID, MISSION_GITHUB_INSTALLATION_ID and
       MISSION_GITHUB_APP_PRIVATE_KEY set, each turn gets a GitHub App
       installation token (GH_TOKEN) for the repos the config's github: section
@@ -48,8 +42,8 @@ const dispatchHelp = `Cold wake (the same bus store):
       MISSION_LINEAR_REFRESH_TOKEN mission linear login printed, each turn gets
       a Linear access token (LINEAR_API_KEY); the rotating refresh token stays
       sealed in the bus database.
-      Each turn's token usage is read from the harness transcript (in the
-      sandbox's state tarball for a runner) and recorded: see mission usage.
+      Each turn's token usage is read from the harness transcript and
+      recorded: see mission usage.
       A crew member (captain-, trooper-, scout- or judge-) is claimed only on
       the machine its latest ledger attempt ran on, and resumes that harness
       session with its harness and model. Once its attempt has ended it works
@@ -67,8 +61,8 @@ func cmdDispatch(a Args, parseErr error) int {
 		return emit(map[string]string{"usage": dispatchHelp}, nil)
 	}
 	for k := range a.Flags {
-		if k != "once" && k != "drain" && k != "config" && k != "json" {
-			return emit(nil, mission.Problem("usage", "dispatch does not take --%s; use mission dispatch [--once [--drain]] [--config FILE]", k))
+		if k != "once" && k != "config" && k != "json" {
+			return emit(nil, mission.Problem("usage", "dispatch does not take --%s; use mission dispatch [--once] [--config FILE]", k))
 		}
 	}
 	if len(a.Pos) != 1 {
@@ -105,7 +99,6 @@ func cmdDispatch(a Args, parseErr error) int {
 	}
 	machine, _ := os.Hostname()
 	d.Ran = recordDispatched(store, machine)
-	d.Drain = a.Has("drain")
 	err = d.Run(ctx, a.Has("once"))
 	jobs, jerr := d.Jobs(context.Background())
 	return emit(map[string]any{"jobs": jsonList(jobs)}, errors.Join(err, jerr))

@@ -161,20 +161,6 @@ func TestAttachmentsDownloadOnceIntoTheCache(t *testing.T) {
 	}
 }
 
-func TestWakeFollowsWrites(t *testing.T) {
-	var woke []string
-	base := serve(t, sqlite(t, filepath.Join(t.TempDir(), "bus.db")), &Handler{Wake: func(a string) { woke = append(woke, a) }})
-	c := client(t, base, "admin-token")
-	ctx := context.Background()
-	m, _ := c.Post(ctx, bus.PostInput{Channel: "c", Author: "ana", Text: "hi", IdempotencyKey: "k"})
-	c.Post(ctx, bus.PostInput{Channel: "c", Author: "ana", Text: "hi", IdempotencyKey: "k"})
-	c.React(ctx, "bo/captain", m.Message.ID, "eyes", false)
-	c.Typing(ctx, "ana", "c", 0)
-	if len(woke) != 3 || woke[0] != "ana" || woke[1] != "" || woke[2] != "ana" {
-		t.Fatalf("woke = %q", woke)
-	}
-}
-
 func TestIsURL(t *testing.T) {
 	for s, want := range map[string]bool{
 		"https://bus.example.com": true, "http://127.0.0.1:8787": true, "http://localhost:1": true,
