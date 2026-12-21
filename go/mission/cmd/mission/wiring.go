@@ -137,6 +137,14 @@ func (s *app) opener() *runs.Opener {
 	return &runs.Opener{Ledger: s.ledger(), Claims: s.claims(), Seats: s.seats(), Files: s.Store, Host: s.Git}
 }
 
+func (s *app) agents() *runs.Agents {
+	return &runs.Agents{Opener: s.opener(), Checkouts: s.Git, Refs: s.Git, Copies: s.Worktrees, Exe: s.Exe,
+		Reseat: func(h string) error {
+			_, e := s.captains().Seat(h, true)
+			return e
+		}, Dispatcher: func() bool { return osproc.UnitEnabled(runs.DispatchUnit) }}
+}
+
 func (s *app) views() *views.Views {
 	return &views.Views{Ledger: s.ledger(), Claims: s.claims(), Asks: s.asks(), Repos: s.Store, Host: s.Git}
 }

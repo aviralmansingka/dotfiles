@@ -66,6 +66,9 @@ func cmdDefine(a Args, s *app) (any, error) {
 }
 
 func cmdOpen(a Args, s *app) (any, error) {
+	if a.Get("actor") != "" {
+		return cmdOpenActor(a, s)
+	}
 	h, step, rest := stepArgs(a)
 	run := ""
 	if len(rest) > 0 {

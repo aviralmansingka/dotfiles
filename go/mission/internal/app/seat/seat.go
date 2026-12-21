@@ -146,6 +146,90 @@ func tiledWindow(view map[string]any, label string) (window, block string) {
 	return "", ""
 }
 
+func (s *Seats) Find(session, kind, query string) (string, bool) {
+	v, e := s.Rex.Call("target.resolve", map[string]any{"kinds": []any{kind}, "queries": []any{query}, "scope": map[string]any{"session": session}})
+	if e != nil {
+		return "", false
+	}
+	results, _ := v["results"].([]any)
+	if len(results) != 1 {
+		return "", false
+	}
+	r, _ := results[0].(map[string]any)
+	t, _ := r["target"].(map[string]any)
+	if text(r["status"]) != "resolved" {
+		return "", false
+	}
+	return cmp.Or(text(t[kind+"_id"]), query), true
+}
+
+func (s *Seats) Layout(session string) (map[string]any, error) {
+	v, e := s.Rex.Call("session.view", map[string]any{"session_id": session})
+	if e != nil {
+		return nil, rexProblem("session.view", e)
+	}
+	return v, nil
+}
+
+func (s *Seats) Maximize(session string, at mission.Seat) error {
+	if at.Layer != "" {
+		if _, e := s.Rex.Call("session.set_layer_state", map[string]any{"session_id": session, "layer_id": at.Layer, "state": "normal", "focus": true}); e != nil {
+			return rexProblem("session.set_layer_state", e)
+		}
+	}
+	if _, e := s.Rex.Call("session.zoom_block", map[string]any{"session_id": session, "block_id": at.Block, "zoom": true}); e != nil {
+		return rexProblem("session.zoom_block", e)
+	}
+	return nil
+}
+
+func (s *Seats) Overlay(session, window, label, cwd, line string) (mission.Seat, error) {
+	shell := LoginShell()
+	v, e := s.Rex.Call("session.new_layer", map[string]any{
+		"session_id": session,
+		"window_id":  window,
+		"bounds":     map[string]any{"x": floatBase, "y": floatBase, "w": floatSize, "h": floatSize},
+		"focus":      true,
+		"layout": map[string]any{"block": map[string]any{"flavor": TerminalFlavor, "label": label,
+			"options": map[string]any{"command": []any{shell, "-l", "-c", line}, "cwd": cwd, "shell": filepath.Base(shell)}}},
+	})
+	if e != nil {
+		return mission.Seat{}, rexProblem("session.new_layer", e)
+	}
+	at := mission.Seat{Mux: "rex", Session: session, Window: window, Block: seatedBlock(v), Layer: text(v["layer_id"])}
+	if at.Block == "" {
+		return at, mission.Problem("rex_error", "rex opened %s without returning its block", label)
+	}
+	return at, s.Maximize(session, at)
+}
+
+func WindowLabelled(view map[string]any, label string) (window, block string) {
+	return tiledWindow(view, label)
+}
+
+func Holding(view map[string]any, block string) (window, layer string) {
+	windows, _ := view["windows"].([]any)
+	for _, w := range windows {
+		wm, _ := w.(map[string]any)
+		layers, _ := wm["layers"].([]any)
+		for _, l := range layers {
+			lm, _ := l.(map[string]any)
+			blocks, _ := lm["blocks"].([]any)
+			for _, b := range blocks {
+				bm, _ := b.(map[string]any)
+				if text(bm["block_id"]) != block {
+					continue
+				}
+				if text(lm["kind"]) == "floating" {
+					return text(wm["window_id"]), text(lm["layer_id"])
+				}
+				return text(wm["window_id"]), ""
+			}
+		}
+	}
+	return "", ""
+}
+
 func (s *Seats) Focus(session, block string) error {
 	if _, e := s.Rex.Call("session.focus_block", map[string]any{"session_id": session, "block_id": block}); e != nil {
 		return rexProblem("session.focus_block", e)
