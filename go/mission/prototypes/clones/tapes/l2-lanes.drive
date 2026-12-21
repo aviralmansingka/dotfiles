@@ -1,0 +1,26 @@
+size 160x45
+start -p 7
+wait /spend rate/
+key j j j j
+sleep 0.4
+capture l2-1-fit-today
+key '[' '['
+sleep 0.4
+capture l2-2-turn-select
+key + + l
+sleep 0.4
+capture l2-3-zoomed
+key 0 k k k k
+sleep 0.4
+capture l2-4-folded
+key Enter
+sleep 0.4
+capture l2-5-unfolded
+key w
+wait /SPEND BY AGENT/
+key h h
+sleep 0.4
+capture l2-6-grid
+key Enter
+sleep 0.4
+capture l2-7-day-from-grid

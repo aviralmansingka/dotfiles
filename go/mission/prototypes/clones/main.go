@@ -179,6 +179,7 @@ type app struct {
 	drill                         *node
 	hist                          int
 	section                       int
+	lz                            lanesState
 }
 
 func (a *app) header() string {
@@ -301,6 +302,9 @@ func (a *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.width, a.height = msg.Width, msg.Height
 	case tea.KeyPressMsg:
 		k := msg.String()
+		if a.proto == 6 && a.lanes2Key(k) {
+			return a, nil
+		}
 		switch k {
 		case "q", "ctrl+c":
 			if a.popup || a.sources {
@@ -318,7 +322,7 @@ func (a *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.zoom = a.zoom.parent
 				a.cursor = 0
 			}
-		case "1", "2", "3", "4", "5", "6":
+		case "1", "2", "3", "4", "5", "6", "7":
 			a.proto = int(k[0] - '1')
 			a.drill = nil
 			a.cursor = 0
@@ -376,6 +380,8 @@ func (a *app) View() tea.View {
 			s = a.cards()
 		case 4:
 			s = a.lanes()
+		case 6:
+			s = a.lanes2()
 		default:
 			s = a.board()
 		}

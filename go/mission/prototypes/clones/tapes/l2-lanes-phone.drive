@@ -1,0 +1,6 @@
+size 50x34
+start -p 7
+wait /spend rate/
+key j j j j '['
+sleep 0.4
+capture l2-8-phone
