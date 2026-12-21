@@ -1,6 +1,8 @@
 package holotable
 
 import (
+	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -10,10 +12,11 @@ import (
 
 type fakeRunner struct {
 	dir  string
+	err  error
 	runs []RunRequest
 }
 
-func (f *fakeRunner) Workdir(bus.Message) string { return f.dir }
+func (f *fakeRunner) Workdir(bus.Message) (string, error) { return f.dir, f.err }
 
 func (f *fakeRunner) Run(req RunRequest) (string, error) {
 	f.runs = append(f.runs, req)
@@ -59,7 +62,7 @@ func TestRunPickerChecksWhatCanRun(t *testing.T) {
 	if m.runPick != nil || len(runner.runs) != 1 {
 		t.Fatalf("enter did not run: %d runs", len(runner.runs))
 	}
-	want := RunRequest{Message: msg.ID, Channel: "general", Author: "aviral/captain-runs", Cwd: "/work/tree",
+	want := RunRequest{Message: msg.ID, Thread: msg.ID, Channel: "general", Author: "aviral/captain-runs", Cwd: "/work/tree",
 		Scripts: []string{"go build ./...", "git push --force-with-lease"}}
 	if !reflect.DeepEqual(runner.runs[0], want) {
 		t.Fatalf("ran %+v\nwant %+v", runner.runs[0], want)
@@ -182,5 +185,19 @@ func TestRunPickerFitsAPhone(t *testing.T) {
 	frame := strings.Join(assertFrame(t, m, 44, 22), "\n")
 	if !strings.Contains(frame, "Run commands") || !strings.Contains(frame, "go build") {
 		t.Fatalf("the picker does not show on a phone:\n%s", frame)
+	}
+}
+
+func TestRunPickerSaysWhyItRunsHere(t *testing.T) {
+	t.Parallel()
+	runner := &fakeRunner{err: errors.New("dotfiles/x runs on ec2-a; this is laptop, so commands run here")}
+	m, _ := runPicker(t, "aviral/captain-runs", "```bash\nmake\n```", WithCommandRunner(runner))
+	press(m, "e")
+	here, _ := os.Getwd()
+	if m.runPick == nil || m.runPick.cwd != here {
+		t.Fatalf("the picker should fall back to holotable's directory %q", here)
+	}
+	if frame := strings.Join(plain(m), "\n"); !strings.Contains(frame, "runs on ec2-a; this is laptop") {
+		t.Fatalf("the picker hides why:\n%s", frame)
 	}
 }

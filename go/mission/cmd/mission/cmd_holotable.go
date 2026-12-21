@@ -92,6 +92,12 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       switches the acting profile: pick an actor or type a new profile
       name; unread counts and the inbox follow. y yanks the selected
       message id and y y "mission read ID" to the clipboard (OSC 52).
+      e runs the selected message's shell commands (bash, sh, shell, zsh
+      and console fences): pick them, enter runs, A runs all. Inside Rex,
+      one command types into a shell float; several open a rail of them
+      beside one shell float each (mission holotable rail SPEC): j/k shows
+      one, l focuses it, ctrl+] comes back, x stops, r/R rerun, p posts the
+      results to the thread, q closes. space expands and pins a long message.
       Fold state, the last view and the last channel are kept per actor
       (the next start opens there) in $MISSION_HOLOTABLE_STATE, else
       $XDG_STATE_HOME/mission/holotable.json (~/.local/state/mission/).
@@ -136,6 +142,9 @@ func cmdHolotable(a Args, parseErr error) int {
 		if !slices.Contains(holotableOptions, k) {
 			return emit(nil, mission.Problem("usage", "holotable does not take --%s; see mission holotable --help", k))
 		}
+	}
+	if len(a.Pos) == 3 && a.Pos[1] == "rail" && len(a.Command) == 0 {
+		return cmdHolotableRail(a, a.Pos[2])
 	}
 	if len(a.Pos) > 1 || len(a.Command) > 0 {
 		return emit(nil, mission.Problem("usage", "holotable takes no arguments; see mission holotable --help"))
@@ -190,6 +199,9 @@ func cmdHolotable(a Args, parseErr error) int {
 	}
 	if !a.Has("demo") {
 		opts = append(opts, holotable.WithCheckpoints(holotableCheckpoints{vault: vaultPath(a)}), holotableTasks(vaultPath(a), s))
+	}
+	if os.Getenv("REX_BLOCK") != "" {
+		opts = append(opts, holotable.WithCommandRunner(newHolotableRuns(vaultPath(a), busProfile(a))))
 	}
 	if !a.Has("no-unfurl") && !unfurl.Off(os.Getenv) {
 		opts = append(opts, holotable.WithUnfurler(unfurl.New(s, s)))

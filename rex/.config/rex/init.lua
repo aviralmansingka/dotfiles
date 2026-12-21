@@ -156,6 +156,43 @@ rex.action{
 rex.bind("cmd+shift+j", "layer_cycle", { direction = "next" })
 rex.bind("cmd+shift+k", "layer_cycle", { direction = "previous" })
 
+local function is_run_rail(layer)
+  if layer.kind ~= "floating" then return false end
+  for _, block in ipairs(layer.blocks or {}) do
+    local label = block.label or ""
+    if label:sub(1, 5) == "run #" and label:sub(-5) == " rail" then return true end
+  end
+  return false
+end
+
+rex.action{
+  name = "run_rail_focus",
+  title = "Back to the Run Rail",
+  description = "Focus the holotable run rail of the active window, from one of its shells.",
+  category = "Panes",
+  run = function(ctx)
+    local session_id = ctx.session_id or rex.session_id
+    local view, err = rex.session.view{ session_id = session_id }
+    if view == nil then error(err, 0) end
+    local window = active_window(view)
+    if window == nil then error("no active window", 0) end
+    for _, layer in ipairs(window.layers or {}) do
+      if is_run_rail(layer) then
+        local r, e = rex.session.set_layer_state{
+          session_id = session_id,
+          layer_id = layer.layer_id,
+          state = "normal",
+          focus = true,
+        }
+        if r == nil then error(e, 0) end
+        return { layer_id = layer.layer_id }
+      end
+    end
+    return { layer_id = nil }
+  end,
+}
+rex.bind("ctrl+]", "run_rail_focus")
+
 local RESIZE_STEP = 0.10
 local RESIZE_MIN = 0.10
 local RESIZE_MAX = 0.95
