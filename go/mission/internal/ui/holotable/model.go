@@ -218,6 +218,7 @@ type Model struct {
 	mode       Mode
 	focus      Pane
 	threadOpen bool
+	threadMax  bool
 	// motion eases the drawer, the thread pane and long messages; Render
 	// and hitAt read only its current values.
 	motion  motion
@@ -1624,7 +1625,13 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.clearMsgFilter()
 	case actFollow:
 		return m.toggleFollow()
-	case actMarkRead, actMarkUnread, actMarkThrough:
+	case actMarkRead:
+		if m.maxable() && (m.view.kind != entryInbox || m.focus == PaneThread) {
+			m.toggleMax()
+			return nil
+		}
+		return m.markInbox(act)
+	case actMarkUnread, actMarkThrough:
 		return m.markInbox(act)
 	case actSnooze:
 		return m.startSnooze()
@@ -1767,6 +1774,17 @@ func (m *Model) cycleFocus(delta int) {
 		}
 	}
 	m.focus = PaneMain
+}
+
+func (m *Model) maxable() bool {
+	return m.threadOpen && m.view.kind != entryTasks && !m.sheet()
+}
+
+func (m *Model) toggleMax() {
+	m.threadMax = !m.threadMax
+	if m.threadMax {
+		m.focus = PaneThread
+	}
 }
 
 func (m *Model) toggleThread() tea.Cmd {

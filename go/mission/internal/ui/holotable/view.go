@@ -99,6 +99,9 @@ func (m *Model) sideRows() int { return max(0, m.height-m.headH()-1) }
 // it after every message, so scroll state never changes during View.
 func (m *Model) sync() {
 	m.at = now()
+	if !m.maxable() {
+		m.threadMax = false
+	}
 	mainBottom, threadBottom := m.mainVP.YOffset()+m.mainVP.Height(), m.threadVP.YOffset()+m.threadVP.Height()
 	keep := m.keepBottom
 	m.keepBottom = false
@@ -745,7 +748,11 @@ func (m *Model) mainPane(w, h int) []string {
 // columns: a "Thread" title row with "q close", the root and its replies,
 // and the reply composer.
 func (m *Model) threadPane(w, h int) []string {
-	lines := []string{m.closeTitle("Thread", w, m.focus == PaneThread)}
+	hint := "m max · "
+	if m.threadMax {
+		hint = "m restore · "
+	}
+	lines := []string{m.hintedTitle("Thread", w, m.focus == PaneThread, hint)}
 	list := window(m.threadText, m.threadVP, w, m.listRows(), strings.Repeat(" ", w))
 	m.arrivalPill(list, len(m.arrivedThread), w)
 	m.popup(list, w, true)
@@ -757,14 +764,21 @@ func (m *Model) threadPane(w, h int) []string {
 // closeTitle is a flyout's title row, w columns: the title, bold, and
 // "q close" muted at the right when it fits, as Slack's "Thread ×".
 func (m *Model) closeTitle(title string, w int, focused bool, note ...string) string {
+	return m.hintedTitle(title, w, focused, "", note...)
+}
+
+func (m *Model) hintedTitle(title string, w int, focused bool, keys string, note ...string) string {
 	head := " " + m.titleStyle(focused).Render(title)
 	for _, n := range note {
 		if n != "" {
 			head += m.pal.fg(m.pal.muted).Render(" · " + n)
 		}
 	}
-	if hint := m.pal.fg(m.pal.muted).Render("q close "); lg.Width(head)+2+lg.Width(hint) <= w {
-		head = fit(head, w-lg.Width(hint)) + hint
+	for _, h := range []string{keys + "q close ", "q close "} {
+		if hint := m.pal.fg(m.pal.muted).Render(h); lg.Width(head)+2+lg.Width(hint) <= w {
+			head = fit(head, w-lg.Width(hint)) + hint
+			break
+		}
 	}
 	return fit(head, w)
 }
