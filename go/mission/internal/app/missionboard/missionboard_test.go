@@ -2,6 +2,7 @@ package missionboard
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,7 +112,7 @@ func TestARunningStepShowsItsModelNowAndNext(t *testing.T) {
 	l.seed(t)
 	c := cards(t, l)["sandbox/running"]
 	s := c.Steps[1]
-	if s.Running != "claude-sonnet-5-5" || s.Model != "claude-opus-5-5" || s.Harness != "claude" || s.Agent != "trooper-run-2" {
+	if !s.Live || s.Running != "claude-sonnet-5-5" || s.Model != "claude-opus-5-5" || s.Harness != "claude" || s.Agent != "trooper-run-2" || !strings.Contains(s.Frozen, "running") {
 		t.Fatalf("step %+v", s)
 	}
 	if len(s.Attempts) != 2 || !s.Attempts[1].Active || s.Attempts[0].Active {
@@ -119,6 +120,32 @@ func TestARunningStepShowsItsModelNowAndNext(t *testing.T) {
 	}
 	if c.Captain != "captain-running" {
 		t.Fatalf("card %+v", c)
+	}
+}
+
+func TestAnAttemptOnTheLabelledModelReadsItFromItsDefinition(t *testing.T) {
+	l := newLab(t)
+	h := l.mission(t, "labelled", nil, func(r *mission.Record) {
+		a := l.attempt(r, "run-1", "S01", "", mission.AttemptRunning)
+		a.Definition = &r.Mission.Steps[0]
+		r.State.Steps["S01"] = mission.StepState{Status: mission.StepRunning, Attempt: "run-1", Attempts: 1}
+		r.State.Active = "run-1"
+	})
+	s := cards(t, l)[h].Steps[0]
+	if !s.Live || s.Running != "claude-opus-5-5" || s.Attempts[0].Model != "claude-opus-5-5" {
+		t.Fatalf("step %+v", s)
+	}
+}
+
+func TestOnlyUnstartedStepsTakeANewModel(t *testing.T) {
+	l := newLab(t)
+	l.seed(t)
+	steps := cards(t, l)["sandbox/running"].Steps
+	if steps[0].Frozen == "" || steps[1].Frozen == "" || steps[2].Frozen != "" {
+		t.Fatalf("frozen %q %q %q", steps[0].Frozen, steps[1].Frozen, steps[2].Frozen)
+	}
+	if done := cards(t, l)["sandbox/finished"].Steps[0].Frozen; done == "" {
+		t.Fatal("a finished mission's step takes a new model")
 	}
 }
 

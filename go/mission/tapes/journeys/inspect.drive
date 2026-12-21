@@ -1,0 +1,35 @@
+# J2, how is this mission doing: open a running mission, then watch a check and a
+# step finish without pressing a key.
+size 160x45
+run bash "$JOURNEY_SEED"
+start holotable
+wait /◆ Missions/
+key g m
+wait /Tracker edits flow back/
+key l
+key Enter
+wait /RUNS ON/
+expect /S02 · Apply the edit through Redefine/
+expect /C01 accepted/
+expect /VERIFIERS/
+expect /✗ \$ test -f /
+expect /conflict-fixed/
+expect /An edit to a running step is refused and reverted\./
+expect /ATTEMPTS/
+expect /#1 +claude-opus-5-5 +✗ failed/
+expect /#2 +claude-opus-5-5 +◉ running/
+expect /trooper +claude · claude-opus-5-5 now/
+capture inspect-page
+
+run touch "$JOURNEY_ROOT/conflict-fixed"
+run printf '## Outcome\nDone.\n\n## Summary\nFixed.\n\n## Changes\nOne.\n\n## Evidence\nChecks.\n' >"$JOURNEY_ROOT/fixed.md"
+run MISSION_ACTOR=trooper-tracker-sync-2 mission complete dotfiles/tracker-sync S02 --brief "$JOURNEY_ROOT/fixed.md"
+wait /#2 +claude-opus-5-5 +✓/ 15
+expect /✓ \$ test -f /
+expect-not /◉ running/
+capture inspect-live
+
+key Escape
+wait /YOUR CALL/
+expect /2\/3/
+capture inspect-board

@@ -30,7 +30,7 @@ func (m *Model) laneMark(l MissionLane) string {
 
 func (m *Model) stepIcon(s MissionStep) string {
 	switch {
-	case s.Running != "":
+	case s.Live:
 		return m.pal.fg(m.pal.stateClaimed).Render("◉")
 	case s.Status == "passed":
 		return m.pal.fg(m.pal.muted).Render("✓")
@@ -107,6 +107,9 @@ func (m *Model) currentStep(c MissionCard) (MissionStep, bool) {
 }
 
 func (m *Model) runsOn(s MissionStep) string {
+	if s.Live && s.Running == "" {
+		return m.pal.fg(m.pal.stateClaimed).Render("model not recorded")
+	}
 	if s.Running != "" {
 		run := m.pal.fg(m.pal.stateClaimed).Render(s.Running)
 		if s.Model != "" && s.Model != s.Running {
@@ -230,7 +233,7 @@ func (m *Model) missionPage(c MissionCard, w, h int) []string {
 	muted, text := m.pal.fg(m.pal.muted), m.pal.fg(m.pal.text)
 	in := w - 4
 	head := []string{
-		right(m.lanePill(c)+"  "+m.titleStyle(true).Render(c.Title), m.ticketText(c)+muted.Render(fmt.Sprintf(" · rev %d", c.Revision)), in),
+		right(m.lanePill(c)+"  "+m.titleStyle(true).Render(c.Title), m.ticketText(c), in),
 		muted.Render(c.Handle) + muted.Render("  ·  ") + m.stepDots(c),
 	}
 	if c.Captain != "" {
@@ -286,7 +289,11 @@ func (m *Model) stepList(c MissionCard, w int) []string {
 		if i == m.msn.step {
 			r1, r2 = paint(r1, w, m.pal.selBg), paint(r2, w, m.pal.selBg)
 		}
-		out = append(out, fit(r1, w), fit(r2, w))
+		if m.phone() {
+			out = append(out, fit(r1, w))
+		} else {
+			out = append(out, fit(r1, w), fit(r2, w))
+		}
 		for _, g := range c.Gates {
 			if g.After == s.ID {
 				out = append(out, fit("  "+m.gateIcon(g)+" "+m.pal.fg(m.pal.stateBlocked).Render(g.ID)+" "+m.gateWord(g), w))
@@ -346,17 +353,23 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 			}
 			out = append(out, row)
 		}
-		if s.Running != "" {
-			out = append(out, "", m.pal.fg(m.pal.stateClaimed).Render("◉ ")+muted.Render(fmt.Sprintf("%s keeps %s; attempt %d starts on the new model", s.Agent, s.Running, len(s.Attempts)+1)))
-		}
+		out = append(out, "", muted.Render(fmt.Sprintf("the next attempt, #%d, starts on the new model", len(s.Attempts)+1)))
 		return out
 	}
 	out = append(out, inspectorHead(m, "runs on")+muted.Render("   m to change"))
+	if s.Frozen != "" {
+		out[len(out)-1] = inspectorHead(m, "runs on")
+		for _, l := range wrapWords("frozen: "+s.Frozen, w-2) {
+			out = append(out, muted.Render(l))
+		}
+	}
 	tr := bright.Render("trooper  ") + muted.Render(s.Harness+" · ")
 	switch {
-	case s.Running != "" && s.Model != "" && s.Model != s.Running:
+	case s.Live && s.Running == "":
+		tr += muted.Render("the running attempt recorded no model")
+	case s.Live && s.Model != "" && s.Model != s.Running:
 		tr += m.pal.fg(m.pal.stateClaimed).Render(s.Running) + muted.Render(" now ") + m.pal.fg(m.pal.stateBlocked).Render("↻ ") + bright.Render(s.Model) + muted.Render(" next")
-	case s.Running != "":
+	case s.Live:
 		tr += m.pal.fg(m.pal.stateClaimed).Render(s.Running) + muted.Render(" now")
 	default:
 		tr += text.Render(cmp.Or(s.Model, "default"))
@@ -365,7 +378,15 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 	if len(s.Checks) > 0 {
 		out = append(out, "", inspectorHead(m, "verifiers"))
 		for _, ch := range s.Checks {
-			out = append(out, m.verdictMark(ch.Verdict)+" "+m.checkLabel(ch.Name))
+			for i, l := range wrapWords(m.checkText(ch.Name), w-4) {
+				lead := m.verdictMark(ch.Verdict) + " "
+				if i > 0 {
+					lead = "    "
+				} else if strings.HasPrefix(ch.Name, "cmd:") {
+					lead += m.pal.fg(m.pal.faint).Render("$ ")
+				}
+				out = append(out, lead+text.Render(l))
+			}
 		}
 	}
 	if s.Acceptance != "" {
@@ -376,7 +397,7 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 	}
 	if len(s.Attempts) > 0 {
 		out = append(out, "", inspectorHead(m, "attempts"))
-		for _, a := range s.Attempts {
+		for n, a := range s.Attempts {
 			mark := muted.Render(a.Status)
 			switch {
 			case a.Active:
@@ -386,7 +407,7 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 			case a.Status == "failed":
 				mark = m.pal.fg(m.pal.alert).Render("✗ failed")
 			}
-			row := muted.Render(a.ID+"  ") + text.Render(cmp.Or(a.Model, "default")) + "  " + mark
+			row := muted.Render(fmt.Sprintf("#%d  ", n+1)) + text.Render(cmp.Or(a.Model, "model not recorded")) + "  " + mark
 			if a.Agent != "" {
 				row += muted.Render("  " + a.Agent)
 			}
@@ -442,9 +463,9 @@ func right(l, r string, w int) string {
 	return l + strings.Repeat(" ", gap) + r
 }
 
-func (m *Model) checkLabel(name string) string {
+func (m *Model) checkText(name string) string {
 	if cmd, ok := strings.CutPrefix(name, "cmd:"); ok {
-		return m.pal.fg(m.pal.faint).Render("$ ") + m.pal.fg(m.pal.text).Render(strings.TrimSpace(cmd))
+		return strings.TrimSpace(cmd)
 	}
-	return m.pal.fg(m.pal.text).Render(name)
+	return name
 }

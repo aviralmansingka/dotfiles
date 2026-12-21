@@ -87,23 +87,39 @@ func TestMissionPageFocusesTheRunningStep(t *testing.T) {
 func TestModelPickWritesTheStepLabels(t *testing.T) {
 	src := &recordingMissions{DemoMissions: NewDemoMissions(time.Now())}
 	m := missionsModel(t, 160, 45, src)
-	press(m, "l", "enter", "m")
+	press(m, "l", "enter", "j", "m")
 	if !strings.Contains(screenText(m), "claude-haiku-5-5") {
 		t.Fatalf("the picker lacks the configured model:\n%s", screenText(m))
 	}
-	press(m, "k", "enter")
-	if len(src.set) != 1 || src.set[0] != "dotfiles/tracker-sync S03 claude claude-haiku-5-5" {
+	press(m, "l", "j", "enter")
+	if len(src.set) != 1 || src.set[0] != "dotfiles/tracker-sync S04 codex gpt-5-codex" {
 		t.Fatalf("set %q", src.set)
 	}
-	if !strings.Contains(screenText(m), "S03 runs on claude · claude-haiku-5-5 from its next attempt") {
+	if !strings.Contains(screenText(m), "S04 runs on codex · gpt-5-codex from its next attempt") {
 		t.Fatalf("no confirmation:\n%s", screenText(m))
+	}
+}
+
+func TestAFrozenStepKeepsItsModel(t *testing.T) {
+	src := &recordingMissions{DemoMissions: NewDemoMissions(time.Now())}
+	m := missionsModel(t, 160, 45, src)
+	press(m, "l", "enter", "m")
+	if m.msn.pick != nil {
+		t.Fatal("a running step opened the picker")
+	}
+	if !strings.Contains(screenText(m), "S03 keeps its model: it is running") {
+		t.Fatalf("no reason shown:\n%s", screenText(m))
+	}
+	press(m, "enter")
+	if len(src.set) != 0 {
+		t.Fatalf("a running step was written: %q", src.set)
 	}
 }
 
 func TestModelPickEscapeWritesNothing(t *testing.T) {
 	src := &recordingMissions{DemoMissions: NewDemoMissions(time.Now())}
 	m := missionsModel(t, 160, 45, src)
-	press(m, "l", "enter", "m", "l", "esc")
+	press(m, "l", "enter", "j", "m", "l", "esc")
 	if len(src.set) != 0 {
 		t.Fatalf("esc wrote %q", src.set)
 	}

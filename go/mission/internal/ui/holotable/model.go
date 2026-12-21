@@ -464,6 +464,7 @@ const (
 	srcSchedules
 	srcProjects
 	srcMissions
+	srcMissionEdit
 	numSources
 )
 

@@ -1,0 +1,26 @@
+# J7, the phone: walk the one-column board, open a mission, change a pending step's model.
+size 50x30
+run bash "$JOURNEY_SEED"
+start holotable
+sleep 1
+key g m
+wait /YOUR CALL/
+expect /Judges vote/
+capture phone-board
+key j
+sleep 0.2
+key Enter
+wait /RUNS ON/
+expect /Tracker edits flow/
+capture phone-page
+key j
+wait /S03 · Revert refused edits/
+key m
+wait /harness/
+key h
+key j
+key Enter
+wait /S03 runs on claude · claude-haiku/ 10
+run MISSION_ACTOR= mission steps dotfiles/tracker-sync --record
+expect-run /"model": "claude-haiku-5-5"/
+capture phone-saved

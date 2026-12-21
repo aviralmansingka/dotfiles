@@ -48,6 +48,8 @@ type Step struct {
 	Harness    string
 	Model      string
 	Running    string
+	Live       bool
+	Frozen     string
 	Agent      string
 	Budget     int
 	Acceptance string
@@ -244,15 +246,37 @@ func stepOf(r mission.Record, st mission.Step) Step {
 			continue
 		}
 		last = a
-		at := Attempt{ID: a.ID, Model: a.Model, Agent: a.Agent, Status: string(a.Status), Note: a.RetryNote,
+		at := Attempt{ID: a.ID, Model: modelOf(*a), Agent: a.Agent, Status: string(a.Status), Note: a.RetryNote,
 			Started: parse(a.Started), Active: mission.Active(*a)}
 		s.Attempts = append(s.Attempts, at)
 		if at.Active {
-			s.Running, s.Agent = cmp.Or(a.Model, "default"), a.Agent
+			s.Live, s.Running, s.Agent = true, at.Model, a.Agent
 		}
 	}
 	s.Checks = checksOf(st, last)
+	s.Frozen = frozenBy(r, st.ID)
 	return s
+}
+
+func modelOf(a mission.Attempt) string {
+	if a.Model != "" || a.Definition == nil {
+		return a.Model
+	}
+	return a.Definition.Labels["model"]
+}
+
+func frozenBy(r mission.Record, step string) string {
+	switch {
+	case r.State.Status.Finished():
+		return "the mission is " + string(r.State.Status)
+	case r.State.Steps[step].Status == mission.StepRunning:
+		return "it is running; release it or let the attempt end to change its model"
+	case mission.Merged(r.Mission, r.State, step):
+		return "it is merged and frozen"
+	case r.State.Steps[step].Status == mission.StepPassed:
+		return "it passed; a new model would rerun it, so reopen it first"
+	}
+	return ""
 }
 
 func checksOf(st mission.Step, last *mission.Attempt) []Check {

@@ -71,10 +71,12 @@ func (d *DemoMissions) SetModel(_ context.Context, handle, step, harness, model 
 	return nil
 }
 
+const demoRunning = "it is running; release it or let the attempt end to change its model"
+
 func demoMissionCards(now time.Time) []MissionCard {
 	at := func(d time.Duration) time.Time { return now.Add(-d) }
 	passed := func(id, title, harness, model string, checks ...string) MissionStep {
-		s := MissionStep{ID: id, Title: title, Status: "passed", Harness: harness, Model: model, Budget: 3,
+		s := MissionStep{ID: id, Title: title, Status: "passed", Harness: harness, Model: model, Budget: 3, Frozen: "it is merged and frozen",
 			Attempts: []MissionAttempt{{ID: "run-1", Model: model, Status: "succeeded", Started: at(3 * time.Hour)}}}
 		s.Checks = []MissionCheck{{Name: "nonempty-artifact", Verdict: "passed"}}
 		for _, c := range checks {
@@ -97,7 +99,7 @@ func demoMissionCards(now time.Time) []MissionCard {
 			Steps: []MissionStep{
 				passed("S01", "Poll issue and sub-issue updated_at", "codex", "gpt-5-codex", "cmd: go test ./internal/adapters/githubsync/..."),
 				passed("S02", "Diff the fetched spec against the cache", "codex", "gpt-5-codex", "cmd: go test ./internal/app/trackersync/..."),
-				{ID: "S03", Title: "Apply the edit through Redefine", Status: "running", Harness: "claude", Model: "claude-opus-5-5",
+				{ID: "S03", Title: "Apply the edit through Redefine", Status: "running", Live: true, Frozen: demoRunning, Harness: "claude", Model: "claude-opus-5-5",
 					Running: "claude-sonnet-5-5", Agent: "trooper-tracker-sync-4", Budget: 3,
 					Acceptance: "A step edit lands on the bus; an edit to a running step is refused and reverted.",
 					Checks:     []MissionCheck{{Name: "nonempty-artifact", Verdict: "passed"}, {Name: "cmd: go test ./internal/app/trackersync/...", Verdict: "failed"}, {Name: "cmd: go test -run Redefine ./internal/domain/...", Verdict: "passed"}},
@@ -127,7 +129,7 @@ func demoMissionCards(now time.Time) []MissionCard {
 			Goal: "Every worktree opens as a tab in the repo's Rex session.", Ticket: "#934", Captain: "captain-rex-tabs", Revision: 3, Created: at(3 * time.Hour),
 			Steps: []MissionStep{
 				passed("S01", "Tab registry", "codex", "gpt-5-codex"),
-				{ID: "S02", Title: "Reuse an open tab", Status: "running", Harness: "claude", Model: "claude-opus-5-5", Running: "claude-opus-5-5",
+				{ID: "S02", Title: "Reuse an open tab", Status: "running", Live: true, Frozen: demoRunning, Harness: "claude", Model: "claude-opus-5-5", Running: "claude-opus-5-5",
 					Agent: "trooper-rex-tabs-1", Budget: 3, Checks: []MissionCheck{{Name: "cmd: go test ./internal/adapters/rex/..."}},
 					Attempts: []MissionAttempt{{ID: "run-2", Model: "claude-opus-5-5", Agent: "trooper-rex-tabs-1", Status: "running", Started: at(20 * time.Minute), Active: true}}},
 				waiting("S03", "Tape", "pi", "claude-haiku-5-5"),
@@ -152,7 +154,7 @@ func demoMissionCards(now time.Time) []MissionCard {
 			Goal: "Every production grant has an owner and a reviewed-at date.", Ticket: "MOH-412", Captain: "captain-access-review", Revision: 4, Created: at(6 * time.Hour),
 			Steps: []MissionStep{
 				passed("S01", "Export grants", "codex", "gpt-5-codex"),
-				{ID: "S02", Title: "Match grants to owners", Status: "running", Harness: "claude", Model: "claude-opus-5-5", Running: "claude-opus-5-5", Agent: "trooper-access-review-2", Budget: 3,
+				{ID: "S02", Title: "Match grants to owners", Status: "running", Live: true, Frozen: demoRunning, Harness: "claude", Model: "claude-opus-5-5", Running: "claude-opus-5-5", Agent: "trooper-access-review-2", Budget: 3,
 					Attempts: []MissionAttempt{{ID: "run-2", Model: "claude-opus-5-5", Status: "running", Active: true, Started: at(30 * time.Minute)}}},
 			},
 		},

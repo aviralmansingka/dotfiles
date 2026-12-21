@@ -1,0 +1,46 @@
+# J3, run this step on a different model. A running step keeps its model, so the
+# captain releases it, picks a new model, and the rerun launches with it; the
+# step's labels and its GitHub sub-issue carry the change.
+size 160x45
+run bash "$JOURNEY_SEED"
+start holotable
+wait /◆ Missions/
+key g m
+wait /Tracker edits flow back/
+key l
+key Enter
+wait /RUNS ON/
+expect /S02 · Apply the edit through Redefine/
+key m
+wait /S02 keeps its model: it is running/
+expect-not /harness +pi +claude +codex/
+capture set-model-frozen
+
+run MISSION_ACTOR=trooper-tracker-sync-2 mission release dotfiles/tracker-sync S02 --note "switching models"
+wait /RUNS ON +m to change/ 15
+key m
+wait /harness +pi +claude +codex/
+expect /claude-haiku-5-5/
+key k
+key k
+key k
+key k
+key j
+sleep 0.2
+capture set-model-pick
+key Enter
+wait /S02 runs on claude · claude-haiku-5-5 from its next attempt/ 10
+wait /trooper +claude · claude-haiku-5-5/ 10
+capture set-model-saved
+
+run MISSION_ACTOR= mission steps dotfiles/tracker-sync --record
+expect-run /"model": "claude-haiku-5-5"/
+run MISSION_ACTOR= mission tracker sync --once
+run curl -fsS "$JOURNEY_CONTROL/labels?key=S02"
+expect-run /model:claude-haiku-5-5/
+
+run cd "$JOURNEY_ROOT/src/dotfiles" && MISSION_ACTOR=trooper-tracker-sync-2 mission run dotfiles/tracker-sync/S02 --headless
+run cat "$JOURNEY_ROOT/harness.log"
+expect-run /^claude --model claude-haiku-5-5 /
+wait /#3 +claude-haiku-5-5/ 15
+capture set-model-rerun

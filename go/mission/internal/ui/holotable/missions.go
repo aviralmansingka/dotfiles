@@ -44,6 +44,8 @@ type MissionStep struct {
 	Harness    string
 	Model      string
 	Running    string
+	Live       bool
+	Frozen     string
 	Agent      string
 	Budget     int
 	Acceptance string
@@ -178,7 +180,7 @@ func (m *Model) updateMissions(msg tea.Msg) (tea.Cmd, bool) {
 	case missionsRetryMsg:
 		return m.watchMissions(), true
 	case modelSetMsg:
-		m.errs[srcMissions] = v.err
+		m.errs[srcMissionEdit] = v.err
 		if v.err == nil {
 			m.flash = v.step + " runs on " + v.harness + " · " + cmp.Or(v.model, "its default model") + " from its next attempt"
 		}
@@ -259,6 +261,12 @@ func (m *Model) moveCard(dLane, dRow int) {
 		m.keepMissionSel()
 		return
 	}
+	if m.phone() && dRow != 0 {
+		cards := m.boardOrder()
+		i := slices.IndexFunc(cards, func(c MissionCard) bool { return c.Handle == m.msn.sel })
+		m.msn.sel = cards[max(0, min(len(cards)-1, i+dRow))].Handle
+		return
+	}
 	if dRow != 0 {
 		lane := m.laneCards(missionLanes[li])
 		ri = max(0, min(len(lane)-1, ri+dRow))
@@ -275,7 +283,7 @@ func (m *Model) moveCard(dLane, dRow int) {
 
 func focusStep(c MissionCard) int {
 	for i, s := range c.Steps {
-		if s.Running != "" {
+		if s.Live {
 			return i
 		}
 	}
@@ -319,6 +327,10 @@ func (m *Model) startPick() {
 		return
 	}
 	st := c.Steps[m.msn.step]
+	if st.Frozen != "" {
+		m.flash = st.ID + " keeps its model: " + st.Frozen
+		return
+	}
 	p := &modelPick{harness: max(0, slices.Index(trooperHarnesses, st.Harness))}
 	p.model = max(0, slices.Index(m.modelOptions(trooperHarnesses[p.harness]), st.Model))
 	m.msn.pick = p

@@ -3,11 +3,11 @@ package main
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"mission.local/prototype/internal/adapters/gitworktree"
 	"mission.local/prototype/internal/app/missionboard"
 	"mission.local/prototype/internal/app/tasks"
 	"mission.local/prototype/internal/domain/mission"
@@ -70,11 +70,11 @@ func missionModels(spec string) map[string][]string {
 }
 
 func mainCheckout(cwd string) string {
-	out, err := exec.Command("git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	common, err := gitworktree.Catalog{}.Common(cwd)
 	if err != nil {
 		return ""
 	}
-	return filepath.Dir(strings.TrimSpace(string(out)))
+	return filepath.Dir(common)
 }
 
 func repoAt(repos []mission.Repo, checkout string) string {
