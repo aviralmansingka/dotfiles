@@ -461,3 +461,25 @@ func TestAgentsPostUnderTheirOwnNameAndIcon(t *testing.T) {
 		t.Fatalf("identities = %+v", posts)
 	}
 }
+
+func TestCodyAnsweringAtTheTopLevelOfCommanderMarksThePostWithEyes(t *testing.T) {
+	h := newHarness(t)
+	h.bridge.Assistant = true
+	h.inbound(Message{Channel: "C0456", User: "U0456", Text: "what's running?", TS: "1.000100"})
+	h.inbound(Message{Channel: "C0456", User: "U0456", Text: "and the deploy?", TS: "1.000200"})
+	busy := &typers{Store: h.store, list: []bus.Typer{{Actor: "aviral/commander", Channel: "commander", Thread: 0}, {Actor: "aviral/captain-bus", Channel: "general", Thread: 0}}}
+	h.bridge.Store = busy
+	if err := h.bridge.Working(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.api.Reactions("C0456", "1.000200"); fmt.Sprint(got) != "[eyes]" || len(h.api.Reactions("C0456", "1.000100")) != 0 || len(h.api.Statuses()) != 0 {
+		t.Fatalf("reactions = %v, statuses = %+v", got, h.api.Statuses())
+	}
+	busy.list = nil
+	if err := h.bridge.Working(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.api.Reactions("C0456", "1.000200"); len(got) != 0 || h.bridge.busy() {
+		t.Fatalf("the 👀 outlived Cody's turn: %v", got)
+	}
+}

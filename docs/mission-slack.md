@@ -5,6 +5,11 @@ commander session holds the actor, it answers; otherwise the lab's `mission-disp
 cold-wakes Cody with `mission-commander.md`. His reply goes into the same Slack thread, posted as
 the app. Slack DMs to the app are not bridged.
 
+A channel mapped to `commander` is a conversation with Cody: your top-level posts reach him
+without a tag, and he answers at the top level from one session that remembers the channel. In a
+thread there he stays out until you tag him; after that he answers every reply in that thread,
+and only there. Top-level answers show 👀 on your post but no "is thinking…" status.
+
 Cody runs on the lab with a shell, so only people listed under `users:` in `slack.yaml` can wake
 him or any other agent; anyone else's tag stays plain text. Map a private channel of people you
 trust with that, never a Slack Connect channel.
@@ -17,7 +22,7 @@ trust with that, never a Slack Connect channel.
    `MISSION_SLACK_APP_TOKEN=xapp-…` and `MISSION_SLACK_BOT_TOKEN=xoxb-…` on two lines, then press
    Ctrl-D. Expect one `wrote secret/host/homelab/mission-slack …` line, with no values in it.
 3. **Map and switch (Slack, then lab).** In `~/.config/mission/slack.yaml` on the lab, write
-   `channels: {C0123ABC: general}` and `users: {U0456DEF: avirus}`: your member ID (Slack profile,
+   `channels: {C0123ABC: general, C0789GHI: commander}` and `users: {U0456DEF: avirus}`: your member ID (Slack profile,
    **Copy member ID**) maps to your bus id, which is `$USER` on the lab. Cody becomes
    `avirus/commander`; add `commander: <id>` to pick another. Run `/invite @Cody` in each mapped
    channel, then `cd ~/dotfiles && git pull --ff-only && just switch`.

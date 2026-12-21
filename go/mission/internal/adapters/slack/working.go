@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"math"
 
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -62,7 +63,20 @@ func (b *Bridge) Working(ctx context.Context) error {
 	want := map[workKey]string{}
 	for _, t := range typers {
 		channel, mapped := channels[t.Channel]
-		if !mapped || t.Thread == 0 || !bus.IsAgent(t.Actor) || b.slackSide(t.Actor) {
+		if !mapped || !bus.IsAgent(t.Actor) || b.slackSide(t.Actor) {
+			continue
+		}
+		if t.Thread == 0 {
+			if !bus.InConversation(t.Actor, t.Channel, 0) {
+				continue
+			}
+			ts, err := b.lastPerson(ctx, t.Channel, channel)
+			if err != nil {
+				return err
+			}
+			if ts != "" {
+				want[workKey{channel, ""}] = ts
+			}
 			continue
 		}
 		root, err := b.Store.SlackLinkByMessage(ctx, t.Thread)
@@ -97,10 +111,12 @@ func (b *Bridge) Working(ctx context.Context) error {
 		}
 	}
 	for k, ts := range want {
-		if _, shown := b.working[k]; shown {
+		if w, shown := b.working[k]; shown && (w.status || ts == "" || w.ts == ts) {
 			continue
+		} else if shown {
+			errs = append(errs, b.unmark(ctx, k.channel, w.ts))
 		}
-		if b.Assistant {
+		if b.Assistant && k.thread != "" {
 			err := b.API.SetStatus(ctx, k.channel, k.thread, workingStatus)
 			if err == nil {
 				b.working[k] = workShown{status: true}
@@ -133,6 +149,24 @@ func (b *Bridge) trigger(ctx context.Context, root int64, rootTS string) (string
 		}
 	}
 	return rootTS, nil
+}
+
+func (b *Bridge) lastPerson(ctx context.Context, busChannel, channel string) (string, error) {
+	top, err := b.Store.Read(ctx, bus.ReadFilter{Channel: busChannel, Before: math.MaxInt64, Limit: 20})
+	if err != nil {
+		return "", err
+	}
+	for i := len(top) - 1; i >= 0; i-- {
+		if top[i].Re != 0 || bus.IsAgent(top[i].Author) {
+			continue
+		}
+		link, err := b.Store.SlackLinkByMessage(ctx, top[i].ID)
+		if errors.Is(err, bus.ErrNotFound) || (err == nil && link.Channel != channel) {
+			continue
+		}
+		return link.TS, err
+	}
+	return "", nil
 }
 
 func (b *Bridge) unmark(ctx context.Context, channel, ts string) error {

@@ -279,6 +279,39 @@ END;
 	`
 ALTER TABLE dispatch_sessions ADD COLUMN state TEXT NOT NULL DEFAULT '';
 `,
+	`
+CREATE TABLE dispatch_jobs_new (
+	id          INTEGER PRIMARY KEY AUTOINCREMENT,
+	actor       TEXT NOT NULL,
+	thread      INTEGER NOT NULL,
+	message     INTEGER NOT NULL REFERENCES messages(id),
+	state       TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'done', 'failed', 'skipped')),
+	tries       INTEGER NOT NULL DEFAULT 0,
+	not_before  TEXT NOT NULL,
+	lease_until TEXT,
+	error       TEXT NOT NULL DEFAULT '',
+	created_at  TEXT NOT NULL,
+	UNIQUE (actor, message)
+);
+INSERT INTO dispatch_jobs_new SELECT id, actor, thread, message, state, tries, not_before, lease_until, error, created_at FROM dispatch_jobs;
+DROP TABLE dispatch_jobs;
+ALTER TABLE dispatch_jobs_new RENAME TO dispatch_jobs;
+CREATE INDEX dispatch_jobs_open ON dispatch_jobs(actor, thread, id) WHERE state IN ('queued', 'running');
+
+CREATE TABLE dispatch_sessions_new (
+	actor        TEXT NOT NULL,
+	thread       INTEGER NOT NULL,
+	harness      TEXT NOT NULL,
+	session      TEXT NOT NULL,
+	last_message INTEGER NOT NULL,
+	updated_at   TEXT NOT NULL,
+	state        TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (actor, thread)
+) WITHOUT ROWID;
+INSERT INTO dispatch_sessions_new SELECT actor, thread, harness, session, last_message, updated_at, state FROM dispatch_sessions;
+DROP TABLE dispatch_sessions;
+ALTER TABLE dispatch_sessions_new RENAME TO dispatch_sessions;
+`,
 }
 
 const schemaVersionTable = `

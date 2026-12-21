@@ -230,6 +230,10 @@ CREATE TABLE dispatch_sessions (
 	PRIMARY KEY (actor, thread)
 );
 `,
+	`
+ALTER TABLE dispatch_jobs DROP CONSTRAINT dispatch_jobs_thread_fkey;
+ALTER TABLE dispatch_sessions DROP CONSTRAINT dispatch_sessions_thread_fkey;
+`,
 }
 
 const schemaVersionTable = `

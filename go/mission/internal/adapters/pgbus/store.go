@@ -379,6 +379,13 @@ SELECT actor, ?::bigint, 'channel' FROM follows WHERE channel = ? AND actor <> ?
 ON CONFLICT DO NOTHING`, id, channel, in.Author, bus.IsAgent(in.Author)); err != nil {
 		return bus.PostResult{}, err
 	}
+	if commander, ok := bus.ConversationWith(channel, root, in.Author); ok {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO inbox(actor, message, reason)
+SELECT id, ?::bigint, 'channel' FROM actors WHERE id = ?
+ON CONFLICT DO NOTHING`, id, commander); err != nil {
+			return bus.PostResult{}, err
+		}
+	}
 	if err := stopTyping(ctx, tx, in.Author, channel, root); err != nil {
 		return bus.PostResult{}, err
 	}
