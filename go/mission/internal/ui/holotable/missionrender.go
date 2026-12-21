@@ -11,7 +11,7 @@ import (
 
 var laneNames = map[MissionLane]string{LaneCall: "YOUR CALL", LaneRunning: "RUNNING", LaneReady: "READY", LaneDone: "DONE"}
 
-func (m *Model) laneColor(l MissionLane) color.Color {
+func (m *Model) missionLaneColor(l MissionLane) color.Color {
 	switch l {
 	case LaneCall:
 		return m.pal.stateBlocked
@@ -25,7 +25,7 @@ func (m *Model) laneColor(l MissionLane) color.Color {
 
 func (m *Model) laneMark(l MissionLane) string {
 	icon := map[MissionLane]string{LaneCall: "◆", LaneRunning: "◉", LaneReady: "○", LaneDone: "✓"}[l]
-	return m.pal.fg(m.laneColor(l)).Render(icon)
+	return m.pal.fg(m.missionLaneColor(l)).Render(icon)
 }
 
 func (m *Model) stepIcon(s MissionStep) string {
@@ -226,7 +226,7 @@ func (m *Model) keyHints(pairs ...string) string {
 }
 
 func (m *Model) lanePill(c MissionCard) string {
-	return m.pill(m.laneColor(c.Lane), m.pal.pillText, true, laneNames[c.Lane])
+	return m.pill(m.missionLaneColor(c.Lane), m.pal.pillText, true, laneNames[c.Lane])
 }
 
 func (m *Model) missionPage(c MissionCard, w, h int) []string {

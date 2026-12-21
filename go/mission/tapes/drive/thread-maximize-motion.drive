@@ -6,7 +6,8 @@ run mission reply 2 "First reply: looks good, the borders line up and the timeli
 run mission reply 2 "Second reply: can you check the narrow layout too?" --as captain-demo
 
 start holotable
-wait /Channels.*Review thread for S01/
+wait /Review thread for S01/
+expect /▾ Channels/
 key Enter G Enter
 wait /Thread +m max · q close.*Second reply/
 sleep 0.6
