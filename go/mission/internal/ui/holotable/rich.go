@@ -566,10 +566,7 @@ func (m *Model) previewAt(lines []string, start, line, col int, msg bus.Message,
 	return -1
 }
 
-func mainPaneW(m *Model) int {
-	_, w, _ := m.columns()
-	return w
-}
+func mainPaneW(m *Model) int { return m.mainLaid() }
 
 func threadPaneW(m *Model) int {
 	_, _, w := m.columns()
