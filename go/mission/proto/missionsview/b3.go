@@ -194,13 +194,16 @@ func stepList3(m model, ms mission, n int) []string {
 func viewB3(m model) []string {
 	H := m.high
 	if m.width < 80 {
+		if m.proto == "b4" && !m.drill && !editing(m) && m.mode != modelEdit {
+			return phoneB(m)
+		}
 		return phoneB3(m)
 	}
 	side := sidebar(H, "Missions", len(inProject(m.repo())))
 	rw := m.width - 30
 	if !m.drill && !editing(m) && m.mode != modelEdit {
 		head := []string{" " + repoHeader(m, rw-3), rule(rw - 2), " " + scopeTabs(m)}
-		right := append(frame(rw, 5, "", false, head, ""), board3(m, rw, H-6)...)
+		right := append(frame(rw, 5, "", false, head, ""), boardFor(m, rw, H-6)...)
 		right = append(right, " "+keys("h/j/k/l", "move", "↵", "open", "[ ]", "scope", "E", "edits"))
 		return hjoin(side, right)
 	}
@@ -259,3 +262,10 @@ func phoneB3(m model) []string {
 }
 
 func (ms mission) ID() string { return strings.Split(ms.Handle, "/")[1] }
+
+func boardFor(m model, n, h int) []string {
+	if m.proto == "b4" {
+		return board(m, n, h)
+	}
+	return board3(m, n, h)
+}

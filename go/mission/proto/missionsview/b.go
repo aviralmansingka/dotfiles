@@ -43,7 +43,7 @@ func nextColumn(m model, d int) int {
 	return m.cur
 }
 
-func card(ms mission, cw int, selected, showProject bool) []string {
+func card(ms mission, cw int, selected, showProject bool, pending ...int) []string {
 	in := cw - 2
 	done, total := progress(ms)
 	var l []string
@@ -59,6 +59,9 @@ func card(ms mission, cw int, selected, showProject bool) []string {
 		l = append(l, " "+chip(name))
 	}
 	l = append(l, " "+bar(done, total, 8)+tMuted.Render(" "+itoa(done)+"/"+itoa(total))+"  "+trackerLink(ms))
+	if len(pending) > 0 && pending[0] > 0 {
+		l = append(l, " "+tYelw.Render("● "+itoa(pending[0])+" pending edit")+tFaint.Render(" from cody"))
+	}
 	switch ms.Status {
 	case "running":
 		if c := current(ms); c != nil {
@@ -109,7 +112,7 @@ func board(m model, n, h int) []string {
 			if ms.Status != st {
 				continue
 			}
-			col = append(col, card(ms, cw-1, i == m.cur, m.scope().Scope == "")...)
+			col = append(col, card(ms, cw-1, i == m.cur, m.scope().Scope == "", pendingFor(m, ms))...)
 		}
 		cols = append(cols, pad(col, h, cw))
 	}
@@ -309,7 +312,7 @@ func viewB(m model) []string {
 	switch m.proto {
 	case "b2":
 		return viewB2(m)
-	case "b3":
+	case "b3", "b4":
 		return viewB3(m)
 	}
 	H := m.high
@@ -352,7 +355,7 @@ func phoneB(m model) []string {
 	for _, st := range boardCols {
 		for i, ms := range m.list() {
 			if ms.Status == st {
-				out = append(out, card(ms, W, i == m.cur, false)...)
+				out = append(out, card(ms, W, i == m.cur, false, pendingFor(m, ms))...)
 			}
 		}
 	}
@@ -368,4 +371,11 @@ func inColumn(m model, d int) int {
 		}
 	}
 	return m.cur
+}
+
+func pendingFor(m model, ms mission) int {
+	if ms.Handle == "dotfiles/tracker-sync" {
+		return pendingCount(m)
+	}
+	return 0
 }
