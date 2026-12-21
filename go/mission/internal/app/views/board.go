@@ -101,11 +101,39 @@ func (s *Views) rowsOf(r mission.Record) []StepRow {
 	return rows
 }
 
+func waitingReview(r mission.Record, step string) string {
+	if r.State.Status == ledger.ClosedStatus {
+		return ""
+	}
+	for _, cp := range r.Mission.Checkpoints {
+		if r.State.Checkpoints[cp.ID].Status != mission.CheckpointPending {
+			continue
+		}
+		if cp.After == step {
+			return cp.ID
+		}
+		gated := false
+		for _, st := range r.Mission.Steps {
+			if gated && !r.State.Passed(st.ID) {
+				if st.ID == step {
+					return cp.ID
+				}
+				break
+			}
+			gated = gated || st.ID == cp.After
+		}
+	}
+	return ""
+}
+
 func stepNext(r mission.Record, row StepRow) *string {
+	if id := waitingReview(r, row.Step); id != "" {
+		line := mission.AcceptCommand(r.Handle, id, "")
+		return &line
+	}
 	ref := r.Handle + " " + row.Step
 	line := ""
 	running := row.State == string(mission.StepRunning)
-	pending := " " + string(mission.CheckpointPending)
 	switch {
 	case row.State == string(ledger.ClosedStatus):
 	case running && row.Claim != claims.ClaimLive && strings.Contains(row.Checks, ": "+string(mission.VerdictFailed)):
@@ -123,8 +151,6 @@ func stepNext(r mission.Record, row StepRow) *string {
 		}
 	case row.State == string(mission.StepFailed) && r.State.Status == mission.StatusFailed:
 		line = "mission reopen " + r.Handle
-	case row.State == string(mission.StepPassed) && strings.HasSuffix(row.Review, pending):
-		line = mission.AcceptCommand(r.Handle, strings.TrimSuffix(row.Review, pending), "")
 	}
 	if line == "" {
 		return nil

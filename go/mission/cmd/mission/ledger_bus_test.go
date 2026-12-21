@@ -351,6 +351,13 @@ func TestEventsInThreads(t *testing.T) {
 		if m.ID == root {
 			continue
 		}
+		if m.Labels["kind"] == "checkpoint" {
+			if m.Re != 0 || m.Labels["mission.checkpoint"] != "C01" || !strings.HasPrefix(m.Text, "**C01 accepted by ledger-test/general: Reviewed the evidence**") {
+				t.Fatalf("the checkpoint post must be a resolved channel root: %+v", m)
+			}
+			seen["notice"]++
+			continue
+		}
 		if _, present := m.Labels["step"]; !present || m.Labels["kind"] != "event" || event == "" || m.Author != "ledger-test/"+ledgerCaptain {
 			t.Fatalf("event labels or author missing: %+v", m)
 		}
@@ -363,7 +370,7 @@ func TestEventsInThreads(t *testing.T) {
 		}
 		seen[event]++
 	}
-	for name, count := range map[string]int{"claimed": 1, "checks-completed": 2, "completed": 1, "briefing-recorded": 2, "started": 1, "succeeded": 1} {
+	for name, count := range map[string]int{"claimed": 1, "checks-completed": 2, "completed": 1, "briefing-recorded": 2, "started": 1, "succeeded": 1, "notice": 1} {
 		if seen[name] != count {
 			t.Errorf("%s: want %d events, got %d: %v", name, count, seen[name], seen)
 		}
