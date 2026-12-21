@@ -21,6 +21,7 @@ import (
 	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/app/define"
 	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/missionstore"
 	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/app/seat"
 	"mission.local/prototype/internal/app/sortie"
@@ -28,6 +29,7 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/git"
+	"mission.local/prototype/internal/ports/missions"
 	"mission.local/prototype/internal/ports/proc"
 	"mission.local/prototype/internal/ports/tracker"
 	"mission.local/prototype/internal/ports/vault"
@@ -143,7 +145,7 @@ type testApp struct {
 	*define.Definer
 }
 
-func newApp(store *vaultfs.Store, writer string) *testApp {
+func newApp(store *missionstore.Store, writer string) *testApp {
 	b := &testBus{}
 	git, worktrees := gitworktree.Catalog{}, gitworktree.Workspace{}
 	s := &testApp{Records: store, Repos: store, Files: store, Definitions: store, Format: store, Outbox: store, Checkouts: git, Refs: git, Changes: git, Host: git, Identity: git, Sessions: pisession.Headers{}, Worktrees: worktrees, Branches: worktrees, Checks: checks.New(), Beats: b, Rex: rex.CLI{}, Procs: osproc.Starter{}, Bus: b.bus, Exe: stubExe, BeatEvery: 30 * time.Second, Version: func() string { return "test" }, Writer: writer}
@@ -174,11 +176,25 @@ func load(t *testing.T, s *testApp, h string) mission.Record {
 
 func openApp(t *testing.T, vault string) (*testApp, error) {
 	t.Helper()
-	store, e := vaultfs.Open(vault)
+	store, e := openStore(t, vault)
 	if e != nil {
 		return nil, e
 	}
 	return newApp(store, "mission"), nil
+}
+
+func openStore(t *testing.T, vault string) (*missionstore.Store, error) {
+	t.Helper()
+	v, e := vaultfs.Open(vault)
+	if e != nil {
+		return nil, e
+	}
+	b, e := openSQLite(context.Background(), filepath.Join(v.VaultPath(), "ledger.db"))
+	if e != nil {
+		return nil, e
+	}
+	t.Cleanup(func() { b.Close() })
+	return &missionstore.Store{Files: v, Format: v, Edits: v, Runtime: b, Queue: b, Registry: b}, nil
 }
 
 func fixture(t *testing.T, labels ...mission.Labels) (*testApp, string) {
@@ -277,4 +293,29 @@ func piHeader(t *testing.T, p mission.PiAttachment) {
 	b, e := json.Marshal(map[string]string{"type": "session", "id": p.SessionID, "cwd": p.Cwd})
 	must(t, e)
 	must(t, os.WriteFile(p.SessionFile, append(b, 10), 0600))
+}
+
+func storedDoc(t *testing.T, s *testApp, h string) missions.Doc {
+	t.Helper()
+	d, e := s.Records.(*missionstore.Store).Runtime.Mission(context.Background(), h)
+	must(t, e)
+	return d
+}
+
+func rewriteState(t *testing.T, s *testApp, h string, fn func(string) string) {
+	t.Helper()
+	d := storedDoc(t, s, h)
+	d.State = fn(d.State)
+	d.Revision++
+	_, e := s.Records.(*missionstore.Store).Runtime.SaveMission(context.Background(), d, d.Revision-1, "test", nil)
+	must(t, e)
+}
+
+func editOutside(t *testing.T, s *testApp, h, note string) {
+	t.Helper()
+	_, e := s.Records.Update(h, "outside", func(r *mission.Record) error {
+		r.DefinitionHash = mission.Digest([]byte(note))
+		return nil
+	})
+	must(t, e)
 }

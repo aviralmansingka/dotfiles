@@ -551,8 +551,7 @@ test("a judge subagent runs the checks itself and records its verdict in existin
     assert.ok(Number.isSafeInteger(c.duration) && c.duration >= 1_000_000);
   }
   for(const key of Object.keys(verdict)) assert.ok(["at","evidence","id","next","status","summary","blocker"].includes(key),key);
-  const state=readFileSync(join(f.vault,"6_missions",f.handle,"state.md"),"utf8");
-  assert.match(state,/^\s+verifications:/m);assert.match(state,/subject_hash:/);
+  assert.ok(verification.subject_hash);
   assert.deepEqual(Object.keys((await b.call(["steps",f.handle,"--record"])).state.attempts[0].verifications.at(-1)),Object.keys(verification));
   const confirmed=await b.action(f.ctx,{action:"verify",handle:f.handle});
   assert.equal(confirmed.verification.results[0].verdict,"passed");

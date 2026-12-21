@@ -123,10 +123,7 @@ func TestDefineEditsAnExistingMission(t *testing.T) {
 	must(t, os.WriteFile(brief, []byte(strings.Replace(edited, "Use the template", "Use another template", 1)), 0600))
 	_, e = cli(t, s, "define", h, "--file", brief)
 	wantCode(t, e, "step_merged")
-	d, _ := s.Store.Dir(h)
-	b, e := os.ReadFile(filepath.Join(d, "mission.md"))
-	must(t, e)
-	must(t, os.WriteFile(filepath.Join(d, "mission.md"), append(b, []byte("\nhand edit")...), 0600))
+	editOutside(t, s, h)
 	_, e = cli(t, s, "define", h, "--file", brief)
 	wantCode(t, e, "brief_changed")
 }

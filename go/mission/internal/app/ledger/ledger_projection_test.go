@@ -3,7 +3,6 @@ package ledger
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -212,26 +211,5 @@ func TestLedgerProjectionMissionRoots(t *testing.T) {
 				t.Fatalf("mission root must carry an empty step: %+v", posts[0])
 			}
 		})
-	}
-}
-
-func TestLedgerProjectionAfterAttemptPathFailure(t *testing.T) {
-	s, h, b := projectionFixture(t)
-	d, e := s.Files.Dir(h)
-	must(t, e)
-	attempts := filepath.Join(d, "attempts")
-	must(t, os.RemoveAll(attempts))
-	must(t, os.Symlink(t.TempDir(), attempts))
-	_, e = s.Update(h, func(r *mission.Record) error {
-		r.State.Attempts = append(r.State.Attempts, mission.Attempt{ID: "run-1", Sequence: 1, Step: "S01", Status: "running", Events: []mission.Event{{ID: "note-1", Type: "note", Summary: "committed"}}})
-		return nil
-	})
-	wantCode(t, e, "projection_failed")
-	posts := projectionMessages(t, b, h)
-	if len(posts) != 3 || posts[1].Labels["mission.event"] != "claimed" || posts[2].Labels["mission.event"] != "note" || posts[2].Re != posts[0].ID {
-		t.Fatalf("post-commit path failure lost committed events: %+v", posts)
-	}
-	if load(t, s, h).State.Steps["S01"].ThreadID != posts[0].ID {
-		t.Fatal("thread ID was not committed after the projection failed")
 	}
 }

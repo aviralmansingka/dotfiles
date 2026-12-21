@@ -15,9 +15,11 @@ import (
 	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/missionstore"
 	"mission.local/prototype/internal/app/views"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/missions/missionstest"
 )
 
 type host struct{}
@@ -44,7 +46,7 @@ func (b *beats) LastBeat(run string) (time.Time, bool, error) {
 }
 
 type lab struct {
-	store *vaultfs.Store
+	store *missionstore.Store
 	beats *beats
 	src   *Source
 	t0    time.Time
@@ -52,8 +54,10 @@ type lab struct {
 
 func newLab(t *testing.T) *lab {
 	t.Helper()
-	store, e := vaultfs.Open(t.TempDir())
+	files, e := vaultfs.Open(t.TempDir())
 	must(t, e)
+	rt := missionstest.NewFake()
+	store := &missionstore.Store{Files: files, Format: files, Edits: files, Runtime: rt, Queue: rt, Registry: rt}
 	_, e = store.AddRepo("sandbox", t.TempDir(), "")
 	must(t, e)
 	b := &beats{at: map[string]time.Time{}}
@@ -72,7 +76,7 @@ func (l *lab) mission(t *testing.T, slug string, steps []string, cps []mission.C
 	}
 	mission.NormalizeMission(&m)
 	m.ID = "mission-" + slug
-	r, e := l.store.Create(m)
+	r, e := l.store.CreateQueued(m, nil)
 	must(t, e)
 	if fn != nil {
 		_, e = l.store.Update(r.Handle, "test", func(r *mission.Record) error { fn(r); return nil })

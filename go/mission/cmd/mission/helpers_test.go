@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"mission.local/prototype/internal/adapters/vaultfs"
@@ -15,15 +16,32 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
+var fixtureBuses sync.Map
+
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 func openApp(t *testing.T, vault string) (*app, error) {
 	t.Helper()
-	store, e := vaultfs.Open(vault)
-	if e != nil {
-		return nil, e
+	if current := os.Getenv("MISSION_BUS"); current == filepath.Join(ledgerBuild.dir, "bus.db") || fixtureAssigned(current) {
+		path := filepath.Join(vault, "bus.db")
+		fixtureBuses.Store(path, true)
+		t.Setenv("MISSION_BUS", path)
 	}
-	return newApp(store, "mission"), nil
+	return loadApp(vault, "mission")
+}
+
+func fixtureAssigned(path string) bool {
+	_, ok := fixtureBuses.Load(path)
+	return ok
+}
+
+func editOutside(t *testing.T, s *app, h string) {
+	t.Helper()
+	_, e := s.Store.Update(h, "outside", func(r *mission.Record) error {
+		r.DefinitionHash = "sha256:edited-outside-mission-define"
+		return nil
+	})
+	must(t, e)
 }
 
 func fixture(t *testing.T, labels ...mission.Labels) (*app, string) {

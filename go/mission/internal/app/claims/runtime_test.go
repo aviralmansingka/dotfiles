@@ -148,22 +148,15 @@ func TestTrooperReportsStayBackwardCompatible(t *testing.T) {
 	if len(r.State.Attempts[0].Reports) != 0 {
 		t.Fatal("a fresh attempt starts with no reports")
 	}
-	d, e := s.dir(h)
-	must(t, e)
-	state, e := os.ReadFile(filepath.Join(d, "state.md"))
-	must(t, e)
+	state := []byte(storedDoc(t, s, h).State)
 	if reportsKey.Match(state) {
 		t.Fatalf("an attempt without reports must not write the field:\n%s", state)
 	}
 	result(t, s, c, "Evidence")
 	_, e = s.Progress(h, c.Attempt.ID, "trooper-S01", mission.Progress{ID: "event-1", Status: "ready", Summary: "Done"}, nil)
 	must(t, e)
-	for _, file := range []string{"state.md", "attempts/001.md"} {
-		b, e := os.ReadFile(filepath.Join(d, file))
-		must(t, e)
-		if !strings.Contains(string(b), "trooper: trooper-S01") || !reportsKey.Match(b) {
-			t.Fatalf("%s does not project the trooper report:\n%s", file, b)
-		}
+	if b := []byte(storedDoc(t, s, h).State); !strings.Contains(string(b), "trooper: trooper-S01") || !reportsKey.Match(b) {
+		t.Fatalf("the stored state does not keep the trooper report:\n%s", b)
 	}
 }
 

@@ -38,6 +38,7 @@ func Decode(d Doc) (mission.Record, error) {
 		return r, fmt.Errorf("mission %s state: %w", d.Handle, err)
 	}
 	r.State.Ticket = d.Ticket
+	r.State.Revision = d.Revision
 	return r, nil
 }
 

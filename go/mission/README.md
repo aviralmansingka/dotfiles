@@ -1,6 +1,6 @@
 # Mission CLI
 
-A vault-backed mission ledger. JSON is the agent interface; `mission list`
+A mission ledger on the bus. JSON is the agent interface; `mission list`
 prints one readable line per mission. Requires Go 1.26+ on macOS or Linux.
 
 Runbooks: [add a mission](../../docs/mission-add.md),
@@ -16,15 +16,18 @@ mission help
 
 The agent protocol is in the [missions skill](../../agents/.agents/skills/missions/SKILL.md).
 
-Data lives under `$MISSION_VAULT/6_missions/<repo>/<mission-slug>/` (default
-`~/vault`). `mission repo add` registers a checkout per host. Each mission stores
-its brief, ordered steps, human checkpoints, run history, structured progress,
-check evidence, and transcript snapshots. Run heartbeats live in the bus store
-(`~/.local/state/mission/bus.db`), not the vault.
+Missions live on the bus (`MISSION_BUS`, default `~/.local/state/mission/bus.db`):
+the brief, ordered steps, human checkpoints, run history, structured progress,
+run heartbeats and the repository registry. `mission repo add` registers a
+checkout per host. Artifact files, check logs and transcript snapshots still live
+under `$MISSION_VAULT/6_missions/<repo>/<mission-slug>/` (default `~/vault`).
+`mission migrate` moves an older vault ledger onto the bus once; it is idempotent,
+refuses missions whose runs still hold a step unless given `--include-active`, and
+`--dry-run` shows the plan without writing. Design: `docs/design/missions-in-trackers.md`.
 
 ## Mission tickets
 
-The vault remains the store. By default (`vault`), no ticket leaves the machine.
+The bus is the store. By default (`vault`, meaning no tracker), no ticket leaves the machine.
 Use `mission repo add` again to set a tracker for all checkouts of a repository.
 Omit `--tracker` to keep the current settings. `mission repo list` shows them.
 
@@ -42,7 +45,7 @@ Repeat `--linear-state STATUS=NAME` to override these defaults:
 A destination change fails with the names of missions with tickets or pending writes.
 
 `mission steps` shows the GitHub or Linear issue URL (`ticket_url` in JSON).
-Each mission has one issue. After a vault write, the CLI updates the marked
+Each mission has one issue. After a bus write, the CLI updates the marked
 block with the goal, status, steps, checks and checkpoints. Keep notes outside
 that block. The CLI restores a damaged block and posts a repair comment.
 Only state, role, harness, model and group become native tracker labels.
@@ -182,14 +185,14 @@ existing Pi session after checking its file header and worktree. `progress`
 stores status, summary, next action, blocker, and hashed evidence using stable
 event IDs; it is a status note, not a heartbeat.
 
-The vault is not an OS security boundary: same-user processes can read it. The
+The artifact directory is not an OS security boundary: same-user processes can read it. The
 review decision records an attestation; it does not authenticate a human.
 
-Every save carries the revision it was loaded from and refuses to replace a
-ledger that already moved; the failure code is `revision_conflict`. The mission
-directory keeps `journal.jsonl`, one line per save with the command, base
-revision, new revision, and run count. `mission define` replays an interrupted
-edit before it applies a new one.
+Every save is a compare-and-swap on the revision it was loaded from, in one bus
+transaction with its tracker events. A save that lost the race reloads and runs
+again; after five losses it fails with `revision_conflict`. The bus keeps a
+journal, one row per save with the command, base revision and new revision.
+`mission define` replays an interrupted edit before it applies a new one.
 
 Run `bash scripts/test-missions.sh` from the repository root for Go tests, vet,
 and the Pi adapter contract tests using an isolated CLI and temporary Git

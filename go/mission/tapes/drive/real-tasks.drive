@@ -3,6 +3,7 @@
 size 160x45
 
 run cp -R "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/lab-vault/." "$MISSION_VAULT/"
+run mission migrate --include-active
 run mission heartbeat sandbox/harness-smoke --attempt run-3 --as trooper-harness-smoke-3
 start holotable
 wait /◉ Tasks/

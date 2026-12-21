@@ -281,13 +281,8 @@ func TestAcceptByMission(t *testing.T) {
 	})
 	t.Run("changed brief", func(t *testing.T) {
 		s, h, _, _ := pendingFixture(t)
-		d, e := s.Store.Dir(h)
-		must(t, e)
-		p := filepath.Join(d, "mission.md")
-		b, e := os.ReadFile(p)
-		must(t, e)
-		must(t, os.WriteFile(p, append(b, []byte("changed")...), 0600))
-		_, e = generalCLI(t, s, "accept", h, "--note", "Approved")
+		editOutside(t, s, h)
+		_, e := generalCLI(t, s, "accept", h, "--note", "Approved")
 		wantCode(t, e, "brief_changed")
 	})
 }

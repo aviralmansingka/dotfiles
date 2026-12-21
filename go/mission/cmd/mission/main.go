@@ -58,12 +58,14 @@ Setup and demo:
   mission workspace REPO/SLUG [--base main] [--root PATH | --cwd EXISTING_WORKTREE]
   mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE --workspace ID --pane ID
   mission demo --vault ./demo-vault        Seed isolated, simulated records
+  mission migrate [--dry-run] [--only REPO/SLUG] [--include-active]
+                                         Move the vault ledger at --vault onto the bus, once
 
 Mission tickets:
-  The vault is the store. Default: vault only. Omit --tracker to keep existing settings.
+  The bus (MISSION_BUS) is the store. Default: no tracker. Omit --tracker to keep existing settings.
   GitHub uses GITHUB_TOKEN or gh auth token. Linear uses LINEAR_API_KEY.
   Tickets or queued writes prevent a destination change. Each mission has one issue.
-  After the vault commits, writes refresh the marked block and labels. Older missions
+  After the bus commits, writes refresh the marked block and labels. Older missions
   get a ticket and one summary per passed step on the next write. Outages queue retries.
   define posts the definition event; start, stop, resume and cancel post state changes.
   claim and run post the agent, machine, harness and model. retry and reopen post a retry.
@@ -75,7 +77,7 @@ Mission tickets:
 
 ` + busHelp + `
 ` + holotableHelp + slackHelp + syncHelp + dispatchHelp + serveHelp + doctorHelp + `
-Global: --vault PATH (default $MISSION_VAULT or ~/vault), --json, --as PROFILE
+Global: --vault PATH for artifact files (default $MISSION_VAULT or ~/vault), --json, --as PROFILE
 Data commands print one readable line per result in a terminal and one JSON
 envelope (with next_command) otherwise. No command specified: help.
 list prints plain lines unless --json is given.
@@ -222,6 +224,8 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 		return cmdAccept(a, s)
 	case "repo":
 		return cmdRepo(a, s)
+	case "migrate":
+		return cmdMigrate(a, s)
 	case "checks":
 		return cmdChecks(a, s)
 	case "steps":

@@ -308,8 +308,6 @@ func TestStepRetryResets(t *testing.T) {
 	if got := gitFixture(t, cwd, "show", b+"-S01:work.txt"); got != "not merged" {
 		t.Fatalf("first stub did not commit its work: %s", got)
 	}
-	missionPath := stepFile(t, s, h, "mission.md")
-	missionText := fileText(t, missionPath)
 	t.Setenv("FAKE_TROOPER", `git rev-parse HEAD > "${MISSION_BRIEF}.head"; git rev-parse HEAD^{tree} > "${MISSION_BRIEF}.tree"; mission fail S01 --brief `+ledger.ShellQuote(brief))
 	c.inRex(t)
 	stepCLI(t, s, "general", "retry", h, "S01", "--note", "Check retry input")
@@ -331,7 +329,7 @@ func TestStepRetryResets(t *testing.T) {
 	if got := c.rexArgs("session.new_layer"); len(got) != 2 || got[1]["window_id"] != c.window("captain "+crewSlug) || c.rexArgs("session.set_layer_state")[1]["state"] != "minimized" {
 		t.Fatalf("retry must float minimized in the captain's tab: %+v", got)
 	}
-	if r.State.SpecHash != before.State.SpecHash || fresh.SpecHash != old.SpecHash || fileText(t, missionPath) != missionText || fileText(t, stepFile(t, s, h, old.Artifact)) != oldArtifact || fileText(t, stepFile(t, s, h, old.Transcript)) != oldTranscript {
+	if r.State.SpecHash != before.State.SpecHash || fresh.SpecHash != old.SpecHash || fileText(t, stepFile(t, s, h, old.Artifact)) != oldArtifact || fileText(t, stepFile(t, s, h, old.Transcript)) != oldTranscript {
 		t.Fatal("retry changed the old briefing, transcript or mission brief")
 	}
 	if len(r.State.Sorties) != 1 || r.State.Sorties[0].Outcome != mission.StatusFailed || r.State.Sorties[0].Ended == "" {

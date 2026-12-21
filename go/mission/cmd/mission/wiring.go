@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"mission.local/prototype/internal/app/define"
 	"mission.local/prototype/internal/app/demo"
 	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/missionstore"
 	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/app/runs"
 	"mission.local/prototype/internal/app/seat"
@@ -32,7 +34,7 @@ import (
 var beatInterval = 30 * time.Second
 
 type app struct {
-	Store     *vaultfs.Store
+	Store     *missionstore.Store
 	Git       gitworktree.Catalog
 	Worktrees gitworktree.Workspace
 	Sessions  pisession.Headers
@@ -51,11 +53,23 @@ type app struct {
 }
 
 func loadApp(vault, writer string) (*app, error) {
-	store, e := vaultfs.Open(vault)
+	b, e := openBus(context.Background())
+	if e != nil {
+		return nil, e
+	}
+	store, e := storeOn(vault, b)
 	if e != nil {
 		return nil, e
 	}
 	return newApp(store, writer), nil
+}
+
+func storeOn(vault string, b missionBus) (*missionstore.Store, error) {
+	v, e := vaultfs.Open(vault)
+	if e != nil {
+		return nil, e
+	}
+	return &missionstore.Store{Files: v, Format: v, Edits: v, Runtime: b, Queue: b, Registry: b}, nil
 }
 
 func openLedger(vault, writer string) (review.Records, error) {
@@ -66,7 +80,7 @@ func openLedger(vault, writer string) (review.Records, error) {
 	return s.ledger(), nil
 }
 
-func newApp(store *vaultfs.Store, writer string) *app {
+func newApp(store *missionstore.Store, writer string) *app {
 	beats := &busBeats{}
 	exe, _ := os.Executable()
 	return &app{
