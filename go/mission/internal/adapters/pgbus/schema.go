@@ -234,6 +234,9 @@ CREATE TABLE dispatch_sessions (
 ALTER TABLE dispatch_jobs DROP CONSTRAINT dispatch_jobs_thread_fkey;
 ALTER TABLE dispatch_sessions DROP CONSTRAINT dispatch_sessions_thread_fkey;
 `,
+	`
+ALTER TABLE dispatch_jobs RENAME COLUMN error TO note;
+`,
 }
 
 const schemaVersionTable = `

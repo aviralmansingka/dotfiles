@@ -312,6 +312,9 @@ INSERT INTO dispatch_sessions_new SELECT actor, thread, harness, session, last_m
 DROP TABLE dispatch_sessions;
 ALTER TABLE dispatch_sessions_new RENAME TO dispatch_sessions;
 `,
+	`
+ALTER TABLE dispatch_jobs RENAME COLUMN error TO note;
+`,
 }
 
 const schemaVersionTable = `
