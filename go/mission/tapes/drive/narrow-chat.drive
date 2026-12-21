@@ -27,12 +27,12 @@ expect-not /‹/
 sleep 0.5
 capture narrow-thread
 
-# i writes in the thread's Reply composer; enter sends; q closes the thread.
+# i writes in the thread's Reply composer; enter sends and leaves it; q
+# closes the thread.
 key i
 type Replied from a narrow terminal.
 key Enter
 wait /Replied from.*narrow/
-key Escape
 sleep 0.3
 key q
 sleep 1

@@ -38,7 +38,7 @@ func schedule(t *testing.T, s bus.Store, author, text string, in time.Duration) 
 func TestLaterSchedulesFromTheComposer(t *testing.T) {
 	pinNow(t, schedNow)
 	m, s, root, _ := reviseFixture(t, 120, 32)
-	press(m, "i", "/later 30m stand up", "enter", "/later 17:00 ship it", "enter", "/later tomorrow 9:00 retro notes", "enter")
+	press(m, "i", "/later 30m stand up", "enter", "i", "/later 17:00 ship it", "enter", "i", "/later tomorrow 9:00 retro notes", "enter")
 	got := pending(t, s)
 	for text, at := range map[string]time.Time{
 		"stand up":    schedNow.Add(30 * time.Minute),
@@ -71,8 +71,8 @@ func TestLaterSchedulesFromTheComposer(t *testing.T) {
 	if n := strings.Count(frameText(m), "⏲ 15:05 · follow up here"); n != 1 {
 		t.Fatalf("the thread schedule shows %d times:\n%s", n, frameText(m))
 	}
-	press(m, "/later soon nope", "enter")
-	if d := m.drafts[m.threadKey]; d == nil || d.err == nil || m.reply.Value() != "/later soon nope" || len(pending(t, s)) != 4 {
+	press(m, "i", "/later soon nope", "enter")
+	if d := m.drafts[m.threadKey]; d == nil || d.err == nil || m.mode != ModeInsert || m.reply.Value() != "/later soon nope" || len(pending(t, s)) != 4 {
 		t.Fatalf("a bad time was not refused: draft %+v, reply %q", d, m.reply.Value())
 	}
 }
@@ -181,7 +181,7 @@ func TestPhoneSendLaterAndScheduledSheet(t *testing.T) {
 func TestLaterRepeatsAndTheRepeatEditor(t *testing.T) {
 	pinNow(t, schedNow)
 	m, s, _, _ := reviseFixture(t, 120, 32)
-	press(m, "i", "/later every weekday 9:00 standup", "enter", "/later every 2h stretch", "enter")
+	press(m, "i", "/later every weekday 9:00 standup", "enter", "i", "/later every 2h stretch", "enter")
 	got := pending(t, s)
 	standup, stretch := got["standup"], got["stretch"]
 	if !standup.Weekdays || standup.EverySecs != 86400 || !standup.NextAt.Equal(time.Date(2026, 12, 17, 9, 0, 0, 0, time.Local)) {

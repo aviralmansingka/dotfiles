@@ -168,10 +168,10 @@ func TestPhoneSendTap(t *testing.T) {
 	}
 	press(m, "Sent by tap.")
 	touch(t, m, tapSteps(sx, sy)...)
-	if m.composer.Value() != "" || !hasText(t, m.store, "Sent by tap.") {
-		t.Fatalf("➤ did not send: draft %q", m.composer.Value())
+	if m.composer.Value() != "" || m.mode != ModeNormal || !hasText(t, m.store, "Sent by tap.") {
+		t.Fatalf("➤ did not send and leave the composer: draft %q mode %v", m.composer.Value(), m.mode)
 	}
-	press(m, "Typed then left.", "esc")
+	press(m, "i", "Typed then left.", "esc")
 	sx, sy = cellOf(t, m, "➤")
 	touch(t, m, tapSteps(sx+1, sy+1)...)
 	if m.mode != ModeNormal || !hasText(t, m.store, "Typed then left.") {

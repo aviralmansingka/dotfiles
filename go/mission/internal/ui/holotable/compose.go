@@ -394,12 +394,19 @@ func (m *Model) applySent(v sentMsg) tea.Cmd {
 	if strings.TrimRight(m.draftText(v.key), " \t\n") == v.text {
 		m.setDraftText(v.key, "")
 		d.labels, d.files, d.replyTo = nil, nil, 0
+		m.leaveSent(v.key)
 	}
 	d.err, d.idem = nil, newIdem()
 	m.comp = nil
 	m.posted = v.id
 	m.tidy(v.key)
 	return nil
+}
+
+func (m *Model) leaveSent(name string) {
+	if _, writing := m.writing(); m.mode == ModeInsert && writing == name {
+		m.stopWriting()
+	}
 }
 
 // followPosted selects the actor's new post once a read brings it in.
@@ -493,7 +500,7 @@ func (m *Model) slash(name string, d *draft, text string) (tea.Cmd, bool) {
 	return nil, false
 }
 
-// applyCreated opens a channel /new made, with the cursor in its composer.
+// applyCreated opens a channel /new made.
 func (m *Model) applyCreated(v createdMsg) tea.Cmd {
 	d := m.drafts[v.key]
 	if d != nil {
@@ -503,15 +510,11 @@ func (m *Model) applyCreated(v createdMsg) tea.Cmd {
 		return nil
 	}
 	m.setDraftText(v.key, "")
+	m.leaveSent(v.key)
 	m.tidy(v.key)
-	writing := m.mode == ModeInsert
 	m.threadOpen = false
 	m.focus = PaneMain
-	cmd := tea.Batch(m.loadSidebar(), m.openView(view{kind: entryChannel, path: v.path}))
-	if writing {
-		cmd = tea.Batch(cmd, m.startWriting(false))
-	}
-	return cmd
+	return tea.Batch(m.loadSidebar(), m.openView(view{kind: entryChannel, path: v.path}))
 }
 
 func (m *Model) loadActors() tea.Cmd {

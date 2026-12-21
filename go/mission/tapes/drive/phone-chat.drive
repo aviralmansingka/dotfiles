@@ -61,12 +61,11 @@ expect-not /Welcome to the bridge/
 sleep 0.5
 capture phone-thread
 
-# i writes in the thread's Reply composer; enter sends.
+# i writes in the thread's Reply composer; enter sends and leaves it.
 key i
 type Replied from the phone.
 key Enter
 wait /Second reply.*AVI aviral +[0-9:]+.{1,24}Replied from the phone\..*Reply…/
-key Escape
 capture phone-reply
 
 # A tap on the dimmed strip slides the sheet out, back to the conversation.

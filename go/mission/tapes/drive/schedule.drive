@@ -19,6 +19,7 @@ key i
 type /later 17:00 standup notes
 key Enter
 wait /⏲ 17:00 · standup notes/
+key i
 type /later 3s ping the bridge
 key Enter
 wait /⏲ 10:00 · ping the bridge/
@@ -31,8 +32,6 @@ expect-not /⏲ 10:00 · ping the bridge/
 capture schedule-sent
 
 # The Scheduled list: t retimes, e edits the text, x cancels.
-key Escape
-sleep 0.3
 key C-k
 type Scheduled
 key Enter

@@ -19,13 +19,12 @@ key i
 type /later every weekday 9:00 standup
 key Enter
 wait /⏲ Jan 0?6 09:00 ↻ · standup/
+key i
 type /later every 2h stretch
 key Enter
 wait /⏲ 12:00 ↻ · stretch/
 capture repeat-ghost
 
-key Escape
-sleep 0.3
 key C-k
 type Scheduled
 key Enter
