@@ -10,8 +10,11 @@ Runbook: infra/modal/mission/README.md. Every container scales to zero.
                   Modal Sandbox through sandbox_run.py. Spawned by the api
                   after a person writes.
   slack_sync      mission slack sync, one at a time. Spawned after writes.
-  tick            every minute: schedules, then the dispatch and Slack
-                  safety nets.
+  tracker_sync    mission tracker sync --once, one at a time: publishes queued
+                  mission changes to GitHub or Linear and applies edits made
+                  there. Spawned by tick.
+  tick            every minute: schedules, then the dispatch, Slack and
+                  tracker safety nets.
 """
 
 import os
@@ -109,12 +112,21 @@ def slack_sync():
     mission("slack", "sync", check=False)
 
 
+@app.function(image=base, secrets=[*store, *github, *linear], env=ENV, max_containers=1, timeout=300)
+def tracker_sync():
+    if not (GITHUB or LINEAR):
+        return
+    prepare()
+    mission("tracker", "sync", "--once", "--json", check=False)
+
+
 @app.function(image=base, secrets=[*store, tokens, *slack, *github, *linear], env=ENV, schedule=modal.Cron("* * * * *"), timeout=SWEEP_TIMEOUT_S)
 def tick():
     prepare()
     mission("schedules", "run", "--json", check=False)
     if SLACK:
         slack_sync.spawn()
+    tracker_sync.spawn()
     sweep()
 
 

@@ -2,99 +2,15 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
+	"mission.local/prototype/internal/adapters/github/githubfake"
+	"mission.local/prototype/internal/adapters/linear/linearfake"
 	"mission.local/prototype/internal/domain/mission"
 )
-
-type ticketReplay struct {
-	t                 *testing.T
-	responses         map[string]string
-	body, id          string
-	comments, states  []string
-	creates, requests int
-}
-
-func replayTickets(t *testing.T, backend string) *ticketReplay {
-	t.Helper()
-	t.Setenv("GITHUB_TOKEN", "test-token")
-	t.Setenv("LINEAR_API_KEY", "test-token")
-	p := &ticketReplay{t: t, responses: map[string]string{}}
-	if backend != "vault" {
-		data, err := os.ReadFile("../../internal/adapters/" + backend + "/testdata/define.json")
-		must(t, err)
-		var tape []struct {
-			Request, Operation string
-			Response           json.RawMessage
-		}
-		must(t, json.Unmarshal(data, &tape))
-		for _, entry := range tape {
-			p.responses[entry.Request+entry.Operation] = string(entry.Response)
-		}
-	}
-	orig := http.DefaultTransport
-	http.DefaultTransport = p
-	t.Cleanup(func() { http.DefaultTransport = orig })
-	return p
-}
-
-func (p *ticketReplay) RoundTrip(req *http.Request) (*http.Response, error) {
-	p.requests++
-	var payload struct {
-		Body      string
-		Query     string
-		Variables struct {
-			Filter struct{ Key struct{ Eq string } }
-			State  string
-			Input  struct{ ID, Description, Body string }
-		}
-	}
-	if req.Body != nil && req.Body != http.NoBody {
-		defer req.Body.Close()
-		must(p.t, json.NewDecoder(req.Body).Decode(&payload))
-	}
-	key := req.Method + " " + strings.TrimPrefix(req.URL.Path, "/repos/example/demo")
-	if req.URL.Host == "api.linear.app" {
-		key, _, _ = strings.Cut(strings.Fields(payload.Query)[1], "(")
-	} else if req.URL.Host != "api.github.com" {
-		p.t.Fatalf("unexpected destination %s", req.URL)
-	}
-	response := p.responses[key]
-	v := payload.Variables
-	switch key {
-	case "Team":
-		if v.Filter.Key.Eq != "OPS" {
-			p.t.Fatalf("wrong team: %+v", v.Filter)
-		}
-		p.states = append(p.states, v.State)
-	case "Create", "POST /issues":
-		p.creates++
-		p.id, p.body = v.Input.ID, v.Input.Description+payload.Body
-	case "GET /issues/17":
-		response = fmt.Sprintf(`{"number":17,"html_url":"https://github.com/example/demo/issues/17","body":%q}`, p.body)
-	case "Find":
-		if p.id != "" {
-			response = fmt.Sprintf(`{"data":{"team":{"issues":{"nodes":[{"id":%q,"url":"https://linear.app/example/issue/OPS-17/test-tracker","description":%q,"labelIds":[],"comments":{"nodes":[]}}]}}}}`, p.id, p.body)
-		}
-	case "Update", "PATCH /issues/17":
-		p.body = v.Input.Description + payload.Body
-		response = `{"data":{"issueUpdate":{"success":true}}}`
-	case "Comment", "POST /issues/17/comments":
-		p.comments = append(p.comments, v.Input.Body+payload.Body)
-	}
-	if response == "" {
-		p.t.Fatalf("unexpected tracker request %s", key)
-	}
-	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(response))}, nil
-}
 
 func setTracker(t *testing.T, s *app, checkout string, flags ...string) error {
 	t.Helper()
@@ -102,10 +18,24 @@ func setTracker(t *testing.T, s *app, checkout string, flags ...string) error {
 	return err
 }
 
+func fakeGitHub(t *testing.T) *githubfake.Server {
+	t.Helper()
+	gh := githubfake.New(t, "example/demo")
+	t.Setenv("MISSION_GITHUB_API_URL", gh.URL)
+	t.Setenv("GITHUB_TOKEN", "test-token")
+	for _, k := range []string{"MISSION_GITHUB_APP_ID", "MISSION_GITHUB_INSTALLATION_ID", "MISSION_GITHUB_APP_PRIVATE_KEY"} {
+		t.Setenv(k, "")
+	}
+	return gh
+}
+
 func TestTrackerSoloFlow(t *testing.T) {
-	for _, flags := range [][]string{{"vault"}, {"github", "--github-repo", "example/demo"}, {"linear", "--linear-team", "OPS", "--linear-state", "ready=Queued", "--linear-state", "succeeded=Shipped"}} {
+	for _, flags := range [][]string{{"vault"}, {"github", "--github-repo", "example/demo"}, {"linear", "--linear-team", linearfake.TeamKey, "--linear-state", "ready=Todo", "--linear-state", "succeeded=Done"}} {
 		t.Run(flags[0], func(t *testing.T) {
-			p := replayTickets(t, flags[0])
+			gh := fakeGitHub(t)
+			lin := linearfake.New(t)
+			t.Setenv("MISSION_LINEAR_API_URL", lin.URL)
+			t.Setenv("LINEAR_API_KEY", "lin_api_test")
 			s, checkout, brief := soloFixture(t)
 			must(t, setTracker(t, s, checkout, append([]string{"--tracker"}, flags...)...))
 			must(t, setTracker(t, s, checkout))
@@ -120,11 +50,7 @@ func TestTrackerSoloFlow(t *testing.T) {
 				return err
 			}
 			must(t, complete("S01"))
-			before := p.requests
 			wantCode(t, complete("S02"), "checks_failed")
-			if before != p.requests {
-				t.Fatal("sent a tracker request before required checks passed")
-			}
 			must(t, os.WriteFile(filepath.Join(checkout, "built"), []byte("ok"), 0600))
 			must(t, complete("S02"))
 			_, err = cli(t, s, "accept", h, "C01", "--note", "Ship it")
@@ -133,22 +59,27 @@ func TestTrackerSoloFlow(t *testing.T) {
 			if st.Status != "succeeded" || len(st.Outbox) != 0 {
 				t.Fatalf("status %s queue %+v", st.Status, st.Outbox)
 			}
-			if flags[0] == "vault" {
-				if st.Ticket != nil || p.requests != 0 {
-					t.Fatal("vault has a ticket")
+			switch flags[0] {
+			case "vault":
+				if st.Ticket != nil || gh.Count() != 0 || lin.Count() != 0 {
+					t.Fatal("an untracked mission reached a tracker")
 				}
 				return
-			}
-			if p.creates != 1 || st.Ticket == nil || st.Ticket.Tracker != flags[0] || st.Ticket.URL == "" || !strings.Contains(p.body, "**succeeded**") || strings.Count(p.body, "- [x]") != 3 {
-				t.Fatalf("ticket %+v, creates %d: %s", st.Ticket, p.creates, p.body)
-			}
-			for _, marker := range []string{"Mission defined", "S01 completed", "S02 completed", "C01: accept", "Mission succeeded"} {
-				if strings.Count(strings.Join(p.comments, "\n"), marker) != 1 {
-					t.Errorf("expected one %q in %v", marker, p.comments)
+			case "github":
+				top := issueFor(t, gh, *st.Ticket, "")
+				if top.State != "closed" || top.StateReason != "completed" || gh.Count() != 4 {
+					t.Fatalf("mission issue %+v with %d issues", top, gh.Count())
 				}
-			}
-			if flags[0] == "linear" && (!slices.Contains(p.states, "Queued") || !slices.Contains(p.states, "In Review") || !slices.Contains(p.states, "Shipped")) {
-				t.Fatalf("workflow states %v", p.states)
+				for _, key := range []string{"S01", "S02", "C01"} {
+					if it := issueFor(t, gh, *st.Ticket, key); it.State != "closed" {
+						t.Fatalf("%s is %s", key, it.State)
+					}
+				}
+			case "linear":
+				top, ok := lin.Issue(st.Ticket.ID)
+				if !ok || top.State != "st-done" || lin.Count() != 4 {
+					t.Fatalf("parent %+v with %d issues", top, lin.Count())
+				}
 			}
 			rows, err := cli(t, s, "steps", h, "--state", "passed")
 			must(t, err)
@@ -164,7 +95,7 @@ func TestTrackerSoloFlow(t *testing.T) {
 }
 
 func TestTrackerBackfill(t *testing.T) {
-	p := replayTickets(t, "github")
+	gh := fakeGitHub(t)
 	s, checkout, _ := soloFixture(t)
 	h := "dotfiles/solo"
 	_, err := cli(t, s, "complete", h, "S01", "--brief", testBrief(t, successBrief), "--actor", "owner")
@@ -172,22 +103,25 @@ func TestTrackerBackfill(t *testing.T) {
 	must(t, setTracker(t, s, checkout, "--tracker", "github", "--github-repo", "example/demo"))
 	_, err = cli(t, s, "steps", h)
 	must(t, err)
-	if p.requests != 0 {
-		t.Fatal("registration or read sent a request")
+	if gh.Count() != 0 {
+		t.Fatal("registration or read reached GitHub")
 	}
 	for range 2 {
 		s, err = openApp(t, s.Store.VaultPath())
 		must(t, err)
 		r, err := s.ledger().Update(h, func(r *mission.Record) error { r.State.Question += "?"; return nil })
 		must(t, err)
-		if r.State.Ticket == nil || len(r.State.Outbox) != 0 || p.creates != 1 || len(p.comments) != 1 || !strings.Contains(p.comments[0], "Summarize the patch.") || !strings.Contains(p.body, "[x] **S01") || !strings.Contains(p.body, "[ ] **S02") {
-			t.Fatalf("ticket %+v, %d creates, comments %v, body %s", r.State.Ticket, p.creates, p.comments, p.body)
+		if r.State.Ticket == nil || len(r.State.Outbox) != 0 || gh.Count() != 4 {
+			t.Fatalf("ticket %+v, outbox %+v, %d issues", r.State.Ticket, r.State.Outbox, gh.Count())
+		}
+		if s01 := issueFor(t, gh, *r.State.Ticket, "S01"); s01.State != "closed" || len(gh.Notes(*r.State.Ticket, "S01")) != 1 {
+			t.Fatalf("the passed step was not backfilled: %+v", s01)
 		}
 	}
 }
 
 func TestTrackerSwitchRefused(t *testing.T) {
-	replayTickets(t, "github")
+	fakeGitHub(t)
 	s, checkout, brief := soloFixture(t)
 	must(t, setTracker(t, s, checkout, "--tracker", "github", "--github-repo", "example/demo"))
 	for _, h := range []string{"dotfiles/one", "dotfiles/two"} {

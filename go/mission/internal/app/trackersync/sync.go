@@ -1,0 +1,392 @@
+package trackersync
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/missions"
+	"mission.local/prototype/internal/ports/missions/specmd"
+)
+
+type Commands interface {
+	Redefine(handle string, next mission.Mission) error
+	Decide(handle, checkpoint string, ruling mission.Ruling, note, actor string) error
+	Cancel(handle, note string) error
+}
+
+type Sync struct {
+	Missions missions.Missions
+	Outbox   missions.Outbox
+	Repos    missions.Repos
+	Specs    func(mission.Repo) (missions.Specs, error)
+	Commands Commands
+	Actor    func(tracker, login string) string
+	Owner    string
+	Lease    time.Duration
+	Report   func(error)
+}
+
+const defineKind = "define"
+
+func (s *Sync) report(err error) {
+	if err != nil && s.Report != nil {
+		s.Report(err)
+	}
+}
+
+func decode(d missions.Doc) (mission.Record, error) {
+	r, err := missions.Decode(d)
+	if err != nil {
+		return r, err
+	}
+	mission.NormalizeMission(&r.Mission)
+	mission.MigrateState(r.Mission, &r.State)
+	return r, nil
+}
+
+func (s *Sync) tracker(ctx context.Context, slug string) (mission.Repo, missions.Specs, error) {
+	repo, err := s.Repos.MissionRepo(ctx, slug)
+	if err != nil {
+		return repo, nil, err
+	}
+	if repo.Tracker != "github" && repo.Tracker != "linear" {
+		return repo, nil, nil
+	}
+	specs, err := s.Specs(repo)
+	return repo, specs, err
+}
+
+func backoff(tries int) time.Duration {
+	d := time.Minute
+	for i := 1; i < tries && d < time.Hour; i++ {
+		d *= 2
+	}
+	return min(d, time.Hour)
+}
+
+func (s *Sync) Drain(ctx context.Context, limit int) (int, error) {
+	lease := s.Lease
+	if lease == 0 {
+		lease = 2 * time.Minute
+	}
+	claimed, err := s.Outbox.ClaimOutbox(ctx, limit, lease)
+	if err != nil {
+		return 0, err
+	}
+	var errs []error
+	for _, o := range claimed {
+		if err := s.push(ctx, o.Handle); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", o.Handle, err))
+			errs = append(errs, s.Outbox.RetryOutbox(ctx, o.Handle, o.Event.ID, time.Now().Add(backoff(o.Tries)), err.Error()))
+		}
+	}
+	return len(claimed), errors.Join(errs...)
+}
+
+func (s *Sync) Push(ctx context.Context, handle string) error {
+	q, err := s.Outbox.Outbox(ctx, handle)
+	if err != nil || len(q) == 0 {
+		return err
+	}
+	if err := s.push(ctx, handle); err != nil {
+		return errors.Join(err, s.Outbox.RetryOutbox(ctx, handle, q[0].Event.ID, time.Now().Add(backoff(q[0].Tries+1)), err.Error()))
+	}
+	return nil
+}
+
+func (s *Sync) push(ctx context.Context, handle string) error {
+	q, err := s.Outbox.Outbox(ctx, handle)
+	if err != nil {
+		return err
+	}
+	d, err := s.Missions.Mission(ctx, handle)
+	if err != nil {
+		return err
+	}
+	r, err := decode(d)
+	if err != nil {
+		return err
+	}
+	repo, specs, err := s.tracker(ctx, r.Mission.Repo)
+	if err != nil {
+		return err
+	}
+	if specs == nil {
+		return s.ack(ctx, handle, q, nil)
+	}
+	ticket := d.Ticket
+	if ticket != nil && ticket.Tracker != repo.Tracker {
+		ticket = nil
+	}
+	publish := ticket == nil || slices.ContainsFunc(q, func(o missions.Outbound) bool { return o.Event.Kind == defineKind })
+	if publish && ticket != nil {
+		snap, err := specs.Fetch(ctx, *ticket, time.Time{})
+		if err != nil {
+			return err
+		}
+		theirs := specmd.Hash(withIdentity(snap.Spec.Mission, r.Mission))
+		if theirs != ticket.BlockHash && theirs != specmd.Hash(r.Mission) {
+			publish = false
+		}
+	}
+	if publish {
+		t, err := specs.Publish(ctx, missions.Spec{Handle: handle, Mission: r.Mission}, ticket)
+		if err != nil {
+			return err
+		}
+		ticket = &t
+	}
+	if err := specs.Project(ctx, *ticket, View(r)); err != nil {
+		return err
+	}
+	return s.ack(ctx, handle, q, ticket)
+}
+
+func (s *Sync) ack(ctx context.Context, handle string, q []missions.Outbound, ticket *mission.Ticket) error {
+	if len(q) == 0 && ticket != nil {
+		return s.Outbox.AckOutbox(ctx, handle, "", ticket)
+	}
+	for _, o := range q {
+		if err := s.Outbox.AckOutbox(ctx, handle, o.Event.ID, ticket); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func withIdentity(m, from mission.Mission) mission.Mission {
+	m.ID, m.Created, m.Schema, m.Repo, m.Slug = from.ID, from.Created, from.Schema, from.Repo, from.Slug
+	return m
+}
+
+func target(r mission.Repo) string {
+	if r.Tracker == "github" {
+		return "github:" + r.GitHubRepo
+	}
+	return "linear:" + r.LinearTeam
+}
+
+func (s *Sync) Pull(ctx context.Context, since time.Time) error {
+	repos, err := s.Repos.MissionRepos(ctx)
+	if err != nil {
+		return err
+	}
+	docs, err := s.Missions.Missions(ctx, missions.Filter{})
+	if err != nil {
+		return err
+	}
+	var errs []error
+	done := map[string]bool{}
+	for _, repo := range repos {
+		if repo.Tracker != "github" && repo.Tracker != "linear" || done[target(repo)] {
+			continue
+		}
+		done[target(repo)] = true
+		specs, err := s.Specs(repo)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		changed, err := specs.Changed(ctx, since)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", target(repo), err))
+			continue
+		}
+		for _, id := range changed {
+			for _, d := range docs {
+				if d.Ticket == nil || d.Ticket.Tracker != repo.Tracker || d.Ticket.ID != id {
+					continue
+				}
+				owner, err := s.Repos.MissionRepo(ctx, d.Repo)
+				if err != nil || target(owner) != target(repo) {
+					continue
+				}
+				if err := s.reconcile(ctx, specs, d.Handle, since); err != nil {
+					errs = append(errs, fmt.Errorf("%s: %w", d.Handle, err))
+				}
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle string, since time.Time) error {
+	d, err := s.Missions.Mission(ctx, handle)
+	if err != nil {
+		return err
+	}
+	r, err := decode(d)
+	if err != nil || d.Ticket == nil {
+		return err
+	}
+	ticket := *d.Ticket
+	snap, err := specs.Fetch(ctx, ticket, since)
+	if err != nil {
+		return err
+	}
+	next := withIdentity(snap.Spec.Mission, r.Mission)
+	renamed := assignIDs(&next)
+	keepUnchanged(&next, r.Mission)
+	mission.NormalizeMission(&next)
+	theirs, ours := specmd.Hash(next), specmd.Hash(r.Mission)
+	if theirs != ours {
+		if err := s.Commands.Redefine(handle, next); err != nil {
+			s.report(fmt.Errorf("%s: refused a tracker edit: %w", handle, err))
+			if _, perr := specs.Publish(ctx, missions.Spec{Handle: handle, Mission: r.Mission}, &ticket); perr != nil {
+				return perr
+			}
+			note := missions.Note{Item: "", Key: "refused " + strings.TrimPrefix(theirs, "sha256:")[:12],
+				Body: "This edit was not applied, so the issue shows the mission as it runs: " + err.Error()}
+			if perr := specs.Project(ctx, ticket, missions.View{Notes: []missions.Note{note}}); perr != nil {
+				return perr
+			}
+		} else if renamed {
+			t, err := specs.Publish(ctx, missions.Spec{Handle: handle, Mission: next}, &ticket)
+			if err != nil {
+				return err
+			}
+			ticket = t
+		}
+	}
+	for _, it := range snap.Items {
+		if !it.Closed {
+			continue
+		}
+		switch {
+		case it.Key == "" && it.Reason == missions.NotPlanned && !r.State.Status.Finished():
+			s.report(s.Commands.Cancel(handle, "closed as not planned in "+ticket.Tracker))
+		case strings.HasPrefix(it.Key, "C") && it.Reason == missions.Completed && r.State.Checkpoints[it.Key].Status == mission.CheckpointPending:
+			s.report(s.Commands.Decide(handle, it.Key, mission.RulingAccept, "closed in "+ticket.Tracker, s.Owner))
+		}
+	}
+	for _, c := range snap.Comments {
+		verb, note := command(c.Body)
+		if verb == "" {
+			continue
+		}
+		actor := ""
+		if s.Actor != nil {
+			actor = s.Actor(ticket.Tracker, c.Author)
+		}
+		if actor == "" {
+			s.report(fmt.Errorf("%s: ignored %s from %s, who maps to no mission actor", handle, verb, c.Author))
+			continue
+		}
+		switch {
+		case verb == "/cancel" && c.Item == "":
+			s.report(s.Commands.Cancel(handle, note))
+		case verb == "/accept" && strings.HasPrefix(c.Item, "C"):
+			s.report(s.Commands.Decide(handle, c.Item, mission.RulingAccept, note, actor))
+		case verb == "/revise" && strings.HasPrefix(c.Item, "C"):
+			s.report(s.Commands.Decide(handle, c.Item, mission.RulingRevise, note, actor))
+		}
+	}
+	ticket.BlockHash = specmd.Hash(mustReload(ctx, s, handle, next))
+	if err := s.Outbox.AckOutbox(ctx, handle, "", &ticket); err != nil {
+		return err
+	}
+	return s.Push(ctx, handle)
+}
+
+func mustReload(ctx context.Context, s *Sync, handle string, fallback mission.Mission) mission.Mission {
+	d, err := s.Missions.Mission(ctx, handle)
+	if err != nil {
+		return fallback
+	}
+	r, err := decode(d)
+	if err != nil {
+		return fallback
+	}
+	return r.Mission
+}
+
+var commandRE = regexp.MustCompile(`^\s*(/accept|/revise|/cancel)\b[ \t]*(.*)`)
+
+func command(body string) (verb, note string) {
+	first, _, _ := strings.Cut(strings.TrimSpace(body), "\n")
+	m := commandRE.FindStringSubmatch(first)
+	if m == nil {
+		return "", ""
+	}
+	return m[1], strings.TrimSpace(m[2])
+}
+
+var numbered = regexp.MustCompile(`^[SC](\d+)$`)
+
+func assignIDs(m *mission.Mission) bool {
+	next := func(prefix string, ids []string) string {
+		top := 0
+		for _, id := range ids {
+			if n := numbered.FindStringSubmatch(id); n != nil && strings.HasPrefix(id, prefix) {
+				v, _ := strconv.Atoi(n[1])
+				top = max(top, v)
+			}
+		}
+		return fmt.Sprintf("%s%02d", prefix, top+1)
+	}
+	renamed := false
+	var steps []string
+	for _, st := range m.Steps {
+		steps = append(steps, st.ID)
+	}
+	for i := range m.Steps {
+		if m.Steps[i].ID == "" {
+			m.Steps[i].ID = next("S", steps)
+			steps = append(steps, m.Steps[i].ID)
+			renamed = true
+		}
+	}
+	var cps []string
+	for _, cp := range m.Checkpoints {
+		cps = append(cps, cp.ID)
+	}
+	for i := range m.Checkpoints {
+		if m.Checkpoints[i].ID == "" {
+			m.Checkpoints[i].ID = next("C", cps)
+			cps = append(cps, m.Checkpoints[i].ID)
+			renamed = true
+		}
+	}
+	return renamed
+}
+
+func sameStep(a, b mission.Step) bool {
+	return a.ID == b.ID && strings.TrimSpace(a.Title) == strings.TrimSpace(b.Title) &&
+		strings.TrimSpace(a.Instructions) == strings.TrimSpace(b.Instructions) &&
+		strings.TrimSpace(a.Acceptance) == strings.TrimSpace(b.Acceptance) &&
+		slices.Equal(mission.StepChecks(a), mission.StepChecks(b)) && maps.Equal(a.Labels, b.Labels)
+}
+
+func keepUnchanged(next *mission.Mission, ours mission.Mission) {
+	for i, st := range next.Steps {
+		for _, old := range ours.Steps {
+			if sameStep(st, old) {
+				next.Steps[i] = old
+			}
+		}
+	}
+	for i, cp := range next.Checkpoints {
+		for _, old := range ours.Checkpoints {
+			if cp.ID == old.ID && cp.After == old.After && strings.TrimSpace(cp.Question) == strings.TrimSpace(old.Question) && (cp.Kind == old.Kind || old.Kind == "") {
+				next.Checkpoints[i] = old
+			}
+		}
+	}
+	if strings.TrimSpace(next.Body) == strings.TrimSpace(ours.Body) {
+		next.Body = ours.Body
+	}
+	if strings.TrimSpace(next.Goal) == strings.TrimSpace(ours.Goal) {
+		next.Goal = ours.Goal
+	}
+	if maps.Equal(next.Labels, ours.Labels) {
+		next.Labels = ours.Labels
+	}
+}

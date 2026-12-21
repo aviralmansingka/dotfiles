@@ -6,7 +6,6 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/git"
-	"mission.local/prototype/internal/ports/tracker"
 	"mission.local/prototype/internal/ports/vault"
 )
 
@@ -28,8 +27,9 @@ type Ledger struct {
 	Outbox    Outbox
 	Checkouts git.Checkouts
 	Refs      git.Refs
-	Mirror    tracker.Mirror
-	Tracker   func(mission.Repo) tracker.Mirror
+	Tracked   func(mission.Repo) bool
+	Push      func(handle string) error
+	tracked   bool
 	Bus       func() (bus.Store, error)
 	Writer    string
 	preparing bool
@@ -109,7 +109,7 @@ func (s Ledger) updateProjected(handle string, pending bool, fn func(*mission.Re
 		posts = before.posts(*r)
 		editing = pending || definition != r.DefinitionHash
 		events = s.trackerEvents(*r, posts, hash != r.State.SpecHash, before.decisions)
-		if s.Mirror != nil && len(events) != 0 {
+		if s.tracked && len(events) != 0 {
 			if r.State.Ticket == nil && len(r.State.Outbox) == 0 {
 				for _, step := range r.Mission.Steps {
 					if ss := before.steps[step.ID]; ss.Status == mission.StepPassed && r.State.Passed(step.ID) {
@@ -146,7 +146,7 @@ func (s Ledger) Create(m mission.Mission) (mission.Record, error) {
 		m.Body = "# " + m.Title + "\n\n## Goal\n" + m.Goal + "\n\nStep instructions, acceptance criteria and checks are defined in frontmatter.\n"
 	}
 	var queue []mission.PendingSync
-	if s.Mirror != nil {
+	if s.tracked {
 		queue = []mission.PendingSync{{ID: m.ID + "/define", Kind: "define"}}
 	}
 	rec, err := s.Records.CreateQueued(m, queue)

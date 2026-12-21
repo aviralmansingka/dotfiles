@@ -58,6 +58,7 @@ Setup and demo:
   mission workspace REPO/SLUG [--base main] [--root PATH | --cwd EXISTING_WORKTREE]
   mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE --workspace ID --pane ID
   mission demo --vault ./demo-vault        Seed isolated, simulated records
+  mission tracker sync [--once]          Publish queued changes to GitHub or Linear and apply edits made there
   mission migrate [--dry-run] [--only REPO/SLUG] [--include-active]
                                          Move the vault ledger at --vault onto the bus, once
 
@@ -226,6 +227,8 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 		return cmdRepo(a, s)
 	case "migrate":
 		return cmdMigrate(a, s)
+	case "tracker":
+		return cmdTracker(a, s)
 	case "checks":
 		return cmdChecks(a, s)
 	case "steps":
