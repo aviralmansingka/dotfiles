@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Paths: scripts/mission-cloud scripts/mission-lab scripts/test-mission-cloud.py infra/cloud-session/setup.sh agents/.agents/skills/missions/** infra/modal/mission/cloud.py justfile nix/services/openbao-host-shared.json
+# Paths: scripts/mission-cloud scripts/mission-lab scripts/test-mission-cloud.py infra/cloud-session/setup.sh agents/.agents/skills/missions/** justfile nix/services/openbao-host-shared.json
 import base64
 import json
 import os
@@ -53,23 +53,6 @@ json.dump(store, open(os.environ["FAKE_KV"], "w"))
 print(f"wrote secret/{argv[1]} version 1 from stdin, field(s): {','.join(sorted(fields))}", file=sys.stderr)
 '''
 
-FAKE_MODAL = r'''#!/usr/bin/env python3
-import json, os, sys
-argv = sys.argv[1:]
-record = {"bin": "modal", "argv": argv, "cwd": os.getcwd(), "github": os.environ.get("MISSION_GITHUB"), "linear": os.environ.get("MISSION_LINEAR"),
-          "has_modal_token": bool(os.environ.get("MODAL_TOKEN_ID") and os.environ.get("MODAL_TOKEN_SECRET"))}
-if "--from-json" in argv:
-    record["keys"] = json.load(open(argv[argv.index("--from-json") + 1]))
-with open(os.environ["FAKE_LOG"], "a") as f:
-    f.write(json.dumps(record) + "\n")
-'''
-
-FAKE_JUST = r'''#!/usr/bin/env python3
-import json, os, sys
-with open(os.environ["FAKE_LOG"], "a") as f:
-    f.write(json.dumps({"bin": "just", "argv": sys.argv[1:], "cwd": os.getcwd()}) + "\n")
-'''
-
 FAKE_MISSION = r'''#!/usr/bin/env python3
 import json, os, sys
 if sys.argv[1:] == ["linear", "login"]:
@@ -81,13 +64,7 @@ if sys.argv[1:] == ["linear", "login"]:
         sys.exit(int(os.environ["FAKE_LOGIN_EXIT"]))
     print(os.environ.get("FAKE_LOGIN_OUT", "MISSION_LINEAR_REFRESH_TOKEN=lin-refresh-from-login-72"))
     sys.exit(0)
-with open(os.environ["FAKE_LOG"], "a") as f:
-    f.write(json.dumps({"bin": "mission", "argv": sys.argv[1:], "user": os.environ.get("USER"),
-                        "bus": os.environ.get("MISSION_BUS"), "token": os.environ.get("MISSION_BUS_TOKEN"),
-                        "actor": os.environ.get("MISSION_ACTOR"), "dispatch_config": os.environ.get("MISSION_DISPATCH_CONFIG"),
-                        "app": os.environ.get("MISSION_GITHUB_APP_ID"), "linear_state": os.environ.get("MISSION_LINEAR_STATE"),
-                        "linear_client": os.environ.get("MISSION_LINEAR_CLIENT_ID")}) + "\n")
-sys.exit(int(os.environ.get("FAKE_DOCTOR_EXIT", "0")))
+sys.exit(64)
 '''
 
 ANSWERS = {
@@ -96,17 +73,11 @@ ANSWERS = {
     "MISSION_R2_BUCKET": "mission-attachments",
     "MISSION_R2_ACCESS_KEY_ID": "r2-access-key-id-55",
     "MISSION_R2_SECRET_ACCESS_KEY": "r2-secret-access-key-66",
-    "MODAL_TOKEN_ID": "ak-modal-token-id-11",
-    "MODAL_TOKEN_SECRET": "as-modal-token-secret-22",
-    "MISSION_SLACK_SIGNING_SECRET": "slack-signing-secret-33",
-    "MISSION_SLACK_BOT_TOKEN": "xoxb-slack-bot-token-44",
-    "ANTHROPIC_API_KEY": "sk-ant-api-key-88",
 }
 ORDER = list(ANSWERS)
 APP_KEY = "-----BEGIN RSA PRIVATE KEY-----\nMIIEapp-private-key-body-1234\n-----END RSA PRIVATE KEY-----\n"
 APP_KEY_B64 = base64.b64encode(APP_KEY.encode()).decode()
-OPENGATEWAY = "ogw-key-value-99"
-URL = "https://ws--mission-api.modal.run"
+URL = "https://lab.tail0.ts.net:7443"
 
 
 class MissionCloud(unittest.TestCase):
@@ -117,8 +88,7 @@ class MissionCloud(unittest.TestCase):
         self.bin.mkdir()
         self.lab_bin = self.tmp / "lab-bin"
         self.lab_bin.mkdir()
-        for name, body in (("bao-exec", FAKE_BAO_EXEC), ("ssh", FAKE_PUT_ENV), ("modal", FAKE_MODAL),
-                           ("just", FAKE_JUST), ("mission", FAKE_MISSION)):
+        for name, body in (("bao-exec", FAKE_BAO_EXEC), ("ssh", FAKE_PUT_ENV), ("mission", FAKE_MISSION)):
             self.fake(self.bin / name, body)
         self.fake(self.lab_bin / "openbao-hosts", FAKE_PUT_ENV)
         self.kv = self.tmp / "kv.json"
@@ -129,7 +99,7 @@ class MissionCloud(unittest.TestCase):
         (self.config / "mission" / "slack.yaml").write_text("channels:\n  general: C0123\n")
         self.env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.tmp / "home"), "USER": "ana",
                     "XDG_CONFIG_HOME": str(self.config), "FAKE_KV": str(self.kv), "FAKE_LOG": str(self.log),
-                    "MISSION_API_URL": URL, "TMPDIR": str(self.tmp), "ANTHROPIC_API_KEY": "shell-value-must-not-leak-in"}
+                    "TMPDIR": str(self.tmp), "ANTHROPIC_API_KEY": "shell-value-must-not-leak-in"}
 
     def fake(self, path, body):
         path.write_text(body.replace("#!/usr/bin/env python3", f"#!{sys.executable}", 1))
@@ -153,11 +123,7 @@ class MissionCloud(unittest.TestCase):
         return "".join(values.get(k, "") + "\n" for k in ORDER)
 
     def secrets(self):
-        out = [v for k, v in ANSWERS.items() if k != "MISSION_R2_BUCKET"] + [OPENGATEWAY]
-        tokens = self.store().get("shared/mission-cloud", {}).get("MISSION_BUS_TOKENS")
-        if tokens:
-            out += json.loads(tokens).values()
-        return out
+        return [v for k, v in ANSWERS.items() if k != "MISSION_R2_BUCKET"]
 
     def assert_no_leak(self, *texts):
         argv = json.dumps([c["argv"] for c in self.calls()])
@@ -171,15 +137,9 @@ class MissionCloud(unittest.TestCase):
     def test_init_on_the_mac_writes_the_cloud_entry_through_ssh(self):
         code, out, err = self.init()
         self.assertEqual(code, 0, err)
-        entry = self.store()["shared/mission-cloud"]
-        tokens = json.loads(entry.pop("MISSION_BUS_TOKENS"))
-        self.assertEqual(entry, ANSWERS)
-        self.assertEqual(sorted(tokens), ["ana", "ana/commander"])
-        self.assertTrue(all(re.fullmatch(r"[0-9a-f]{64}", t) for t in tokens.values()))
-        self.assertNotEqual(tokens["ana"], tokens["ana/commander"])
+        self.assertEqual(self.store()["shared/mission-cloud"], ANSWERS)
         self.assertEqual([c["argv"] for c in self.calls("ssh")], [["homelab", "openbao-hosts", "put-env", "shared/mission-cloud"]])
         self.assertIn("starting fresh", err)
-        self.assertIn("just mission-cloud-deploy", out)
         self.assert_no_leak(out, err)
         self.assertNotIn("shell-value-must-not-leak-in", self.kv.read_text())
 
@@ -188,15 +148,9 @@ class MissionCloud(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls("ssh"), [])
         self.assertEqual([c["argv"] for c in self.calls("openbao-hosts")], [["put-env", "shared/mission-cloud"]])
-        self.assertIn("MODAL_TOKEN_SECRET", self.store()["shared/mission-cloud"])
+        self.assertEqual(self.store()["shared/mission-cloud"], ANSWERS)
 
-    def test_optional_values_can_be_skipped(self):
-        values = {k: v for k, v in ANSWERS.items() if k not in ("MISSION_SLACK_SIGNING_SECRET", "MISSION_SLACK_BOT_TOKEN", "ANTHROPIC_API_KEY")}
-        code, _, err = self.init(values)
-        self.assertEqual(code, 0, err)
-        self.assertNotIn("ANTHROPIC_API_KEY", self.store()["shared/mission-cloud"])
-
-    def test_a_second_init_keeps_what_enter_skips_and_the_tokens_until_rotated(self):
+    def test_a_second_init_keeps_what_enter_skips(self):
         self.assertEqual(self.init()[0], 0)
         first = self.store()["shared/mission-cloud"]
         code, _, err = self.init({"MISSION_R2_SECRET_ACCESS_KEY": "r2-rotated-secret-12"})
@@ -204,18 +158,10 @@ class MissionCloud(unittest.TestCase):
         self.assertIn("Enter keeps the current value", err)
         second = self.store()["shared/mission-cloud"]
         self.assertEqual(second, dict(first, MISSION_R2_SECRET_ACCESS_KEY="r2-rotated-secret-12"))
-        code, _, err = self.init({}, "--rotate-tokens")
-        self.assertEqual(code, 0, err)
-        rotated = json.loads(self.store()["shared/mission-cloud"]["MISSION_BUS_TOKENS"])
-        old = json.loads(first["MISSION_BUS_TOKENS"])
-        self.assertEqual(sorted(rotated), sorted(old))
-        self.assertTrue(all(rotated[p] != old[p] for p in old))
-
     def test_refusals_write_nothing(self):
         cases = {
-            "MODAL_TOKEN_SECRET is required": {k: v for k, v in ANSWERS.items() if k != "MODAL_TOKEN_SECRET"},
+            "MISSION_R2_BUCKET is required": {k: v for k, v in ANSWERS.items() if k != "MISSION_R2_BUCKET"},
             "must be the postgres:// URL": dict(ANSWERS, MISSION_BUS="https://bus.example"),
-            "Slack needs both": dict(ANSWERS, MISSION_SLACK_BOT_TOKEN=""),
         }
         for want, values in cases.items():
             with self.subTest(want):
@@ -224,59 +170,6 @@ class MissionCloud(unittest.TestCase):
                 self.assertIn(want, err)
                 self.assertEqual(self.store(), {})
                 self.assert_no_leak(out, err)
-
-    def test_token_prints_only_the_cloud_token(self):
-        self.init()
-        code, out, err = self.run_script("token")
-        self.assertEqual(code, 0, err)
-        tokens = json.loads(self.store()["shared/mission-cloud"]["MISSION_BUS_TOKENS"])
-        self.assertEqual(out, tokens["ana/commander"] + "\n")
-        self.assertNotIn(tokens["ana"], out + err)
-
-    def seed_for_deploy(self):
-        self.assertEqual(self.init()[0], 0)
-        store = self.store()
-        store["shared/opengateway"] = {"OPENGATEWAY_API_KEY": OPENGATEWAY}
-        self.kv.write_text(json.dumps(store))
-        self.log.unlink()
-        return json.loads(store["shared/mission-cloud"]["MISSION_BUS_TOKENS"])
-
-    def test_deploy_creates_secrets_deploys_smokes_then_publishes_the_client_entry(self):
-        tokens = self.seed_for_deploy()
-        code, out, err = self.run_script("deploy")
-        self.assertEqual(code, 0, err)
-        steps = []
-        for c in self.calls():
-            if c["bin"] == "modal" and c["argv"][:2] == ["secret", "create"]:
-                step = "secret " + c["argv"][3]
-            else:
-                step = " ".join([c["bin"], *c["argv"]])
-            if not steps or steps[-1] != step:
-                steps.append(step)
-        self.assertEqual(steps, [
-            "bao-exec shared/mission-cloud -- bao-exec shared/opengateway -- " + str(SCRIPT) + " deploy",
-            "bao-exec shared/opengateway -- " + str(SCRIPT) + " deploy",
-            "bao-exec shared/mission-github-app -- env MISSION_CLOUD_APP_STAGE=1 " + str(SCRIPT) + " deploy",
-            "bao-exec shared/mission-linear -- env MISSION_CLOUD_LINEAR_STAGE=1 " + str(SCRIPT) + " deploy",
-            "secret mission-db", "secret mission-bus-tokens", "secret mission-r2", "secret mission-models", "secret mission-slack",
-            "just modal-build", "modal deploy app.py", "mission doctor",
-            "ssh homelab openbao-hosts put-env shared/mission",
-        ])
-        modal = {c["argv"][3]: c["keys"] for c in self.calls("modal") if "keys" in c}
-        self.assertEqual(modal["mission-models"], {"ANTHROPIC_API_KEY": ANSWERS["ANTHROPIC_API_KEY"], "OPENGATEWAY_API_KEY": OPENGATEWAY})
-        self.assertEqual(json.loads(modal["mission-bus-tokens"]["MISSION_BUS_TOKENS"]), tokens)
-        self.assertTrue(all(c["has_modal_token"] for c in self.calls("modal")))
-        deploy = next(c for c in self.calls("modal") if c["argv"][0] == "deploy")
-        self.assertEqual(deploy["cwd"], str(ROOT / "infra" / "modal" / "mission"))
-        self.assertEqual((deploy["github"], deploy["linear"]), ("0", "0"))
-        self.assertIn("agent turns get no GitHub token", err)
-        self.assertIn("agent turns get no Linear token", err)
-        doctor = self.calls("mission")[0]
-        self.assertEqual((doctor["user"], doctor["bus"], doctor["token"], doctor["actor"]), ("ana", URL, tokens["ana"], ""))
-        self.assertEqual(doctor["dispatch_config"], str(ROOT / "infra" / "modal" / "mission" / "dispatch.yaml"))
-        self.assertEqual(self.store()["shared/mission"], {"MISSION_BUS_URL": URL, "MISSION_BUS_TOKEN": tokens["ana"], "MISSION_USER": "ana"})
-        self.assertIn(URL, out)
-        self.assert_no_leak(out, err)
 
     def github_app(self, *args, answers="4242\n77\n", **env):
         return self.run_script("github-app", *args, stdin=answers, **env)
@@ -326,24 +219,6 @@ class MissionCloud(unittest.TestCase):
                 self.assertIn(want, err)
                 self.assertEqual(self.store(), {})
 
-    def test_deploy_with_the_app_entry_creates_its_secret_and_checks_a_token(self):
-        self.seed_for_deploy()
-        store = self.store()
-        store["shared/mission-github-app"] = {"MISSION_GITHUB_APP_ID": "4242", "MISSION_GITHUB_INSTALLATION_ID": "77",
-                                               "MISSION_GITHUB_APP_PRIVATE_KEY": APP_KEY_B64}
-        self.kv.write_text(json.dumps(store))
-        code, out, err = self.run_script("deploy")
-        self.assertEqual(code, 0, err)
-        modal = {c["argv"][3]: c["keys"] for c in self.calls("modal") if "keys" in c}
-        self.assertEqual(modal["mission-github-app"], store["shared/mission-github-app"])
-        self.assertNotIn("MISSION_GITHUB_APP_PRIVATE_KEY", modal["mission-models"])
-        deploy = next(c for c in self.calls("modal") if c["argv"][0] == "deploy")
-        self.assertEqual(deploy["github"], "1")
-        self.assertEqual(self.calls("mission")[0]["app"], "4242")
-        self.assertNotIn("agent turns get no GitHub token", err)
-        self.assert_no_app_leak(out, err)
-        self.assert_no_leak(out, err)
-
     def linear(self, answers="lin-client-id-70\nlin-client-secret-71\n", **env):
         return self.run_script("linear", stdin=answers, **env)
 
@@ -375,31 +250,6 @@ class MissionCloud(unittest.TestCase):
                 self.assertIn("nothing was written", err)
                 self.assertEqual(self.store(), {})
 
-    def test_deploy_with_the_linear_entry_creates_its_secret_and_checks_against_postgres(self):
-        self.seed_for_deploy()
-        store = self.store()
-        linear = {"MISSION_LINEAR_CLIENT_ID": "lin-client-id-70", "MISSION_LINEAR_CLIENT_SECRET": "lin-client-secret-71",
-                  "MISSION_LINEAR_REFRESH_TOKEN": "lin-refresh-from-login-72", "MISSION_LINEAR_STATE_KEY": "ab" * 32}
-        store["shared/mission-linear"] = linear
-        self.kv.write_text(json.dumps(store))
-        code, out, err = self.run_script("deploy")
-        self.assertEqual(code, 0, err)
-        modal = {c["argv"][3]: c["keys"] for c in self.calls("modal") if "keys" in c}
-        self.assertEqual(modal["mission-linear"], linear)
-        deploy = next(c for c in self.calls("modal") if c["argv"][0] == "deploy")
-        self.assertEqual((deploy["github"], deploy["linear"]), ("0", "1"))
-        doctor = self.calls("mission")[0]
-        self.assertEqual((doctor["linear_state"], doctor["linear_client"]), (ANSWERS["MISSION_BUS"], "lin-client-id-70"))
-        for value in linear.values():
-            self.assertNotIn(value, out + err + json.dumps([c["argv"] for c in self.calls()]))
-
-    def test_a_failed_smoke_publishes_nothing(self):
-        self.seed_for_deploy()
-        code, out, err = self.run_script("deploy", FAKE_DOCTOR_EXIT="1")
-        self.assertNotEqual(code, 0)
-        self.assertNotIn("shared/mission", self.store())
-        self.assert_no_leak(out, err)
-
     def test_remote_writes_a_private_remote_env_from_the_client_entry(self):
         store = {"shared/mission": {"MISSION_BUS_URL": URL, "MISSION_BUS_TOKEN": "user-token-value-31"}}
         self.kv.write_text(json.dumps(store))
@@ -421,7 +271,7 @@ class MissionCloud(unittest.TestCase):
         self.assertEqual((self.config / "mission" / "remote.env").read_text(),
                          f"MISSION_BUS={URL}\nMISSION_BUS_TOKEN=user-token-value-31\nMISSION_USER=ana\n")
 
-    def test_remote_before_a_deploy_says_what_to_run(self):
+    def test_remote_without_the_client_entry_writes_nothing(self):
         code, _, err = self.run_script("remote")
         self.assertEqual(code, 73)
         self.assertIn("shared/mission", err)
@@ -429,8 +279,7 @@ class MissionCloud(unittest.TestCase):
 
     def test_recipes_and_grants(self):
         justfile = (ROOT / "justfile").read_text()
-        for recipe, line in {"mission-cloud-init": "scripts/mission-cloud init", "mission-cloud-token": "scripts/mission-cloud token",
-                             "mission-cloud-deploy": "scripts/mission-cloud deploy", "mission-remote": "scripts/mission-cloud remote",
+        for recipe, line in {"mission-cloud-init": "scripts/mission-cloud init", "mission-remote": "scripts/mission-cloud remote",
                              "mission-lab-init": "scripts/mission-lab init"}.items():
             self.assertRegex(justfile, rf"(?m)^{recipe}\b.*:.*\n(    .*\n)*    .*{re.escape(line)}")
         grants = json.loads((ROOT / "nix" / "services" / "openbao-host-shared.json").read_text())

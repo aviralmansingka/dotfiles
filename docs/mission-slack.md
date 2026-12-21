@@ -34,19 +34,11 @@ trust with that, never a Slack Connect channel.
    mission read general --last 2
    ```
 
-**Cloud bus.** Set `fleet.mission.bus = "cloud";` in `nix/hosts/homelab.nix` and run `just switch`.
-The lab then runs only its dispatcher (Cody and the mission crew), against Postgres from `shared/mission-cloud`. Slack goes
-to Modal: follow [the Modal README, step 5](../infra/modal/mission/README.md#5-slack), then run
-`just mission-cloud-deploy`. Modal's sweep leaves `commander` and the crew to the lab
-(`infra/modal/mission/dispatch.yaml`), so it never answers as Cody or a trooper. A tag stays queued, with no
-👀 and no status, until the lab's dispatcher is back, however long that takes. Then Cody answers
-with the whole thread.
-
 If it fails:
 
 - No 👀 and no status: run `journalctl --user -u mission-slack`. "maps no single person" means
-  `slack.yaml` needs `commander:`. Check that the channel is mapped and Cody is in it. On the local
-  bus, Socket Mode does not replay events sent while the bridge was down, so tag Cody again.
+  `slack.yaml` needs `commander:`. Check that the channel is mapped and Cody is in it. Socket Mode
+  does not replay events sent while the bridge was down, so tag Cody again.
 - 👀 but no reply: run `journalctl --user -u mission-dispatch-commander`. A
   `… couldn't start: <reason>` reply in the thread gives the harness error.
 - The reply shows as `COM …/commander` instead of Cody: `slack.yaml`'s commander is not the actor

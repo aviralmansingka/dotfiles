@@ -237,7 +237,7 @@ check "host-homelab cannot list shared/ (403)" [ "$(hl_get 'secret/metadata/shar
 check "host-macbook gets 403 on any other shared path" [ "$(mb_get secret/data/shared/other)" = 403 ]
 check "devbox gets 403 on any other shared path" [ "$(get secret/data/shared/other)" = 403 ]
 rootbao kv put secret/shared/mission MISSION_BUS_URL=https://bus.example MISSION_BUS_TOKEN=probe >/dev/null
-rootbao kv put secret/shared/mission-cloud MODAL_TOKEN_ID=probe >/dev/null
+rootbao kv put secret/shared/mission-cloud MISSION_BUS=probe >/dev/null
 check "devbox reads shared/mission (200)" [ "$(get secret/data/shared/mission)" = 200 ]
 check "devbox gets 403 on shared/mission-cloud" [ "$(get secret/data/shared/mission-cloud)" = 403 ]
 check "devbox gets 403 on shared/mission-cloud's metadata" [ "$(get secret/metadata/shared/mission-cloud)" = 403 ]

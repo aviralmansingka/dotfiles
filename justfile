@@ -53,28 +53,6 @@ build-quicknote:
     mv -f go/quicknote/bin/quicknote {{bin_dir}}/quicknote
     @echo "built {{bin_dir}}/quicknote"
 
-modal_dir := "infra/modal/mission"
-
-# The mission binary the Modal images copy in (linux/amd64, static).
-modal-build:
-    mkdir -p {{modal_dir}}/bin
-    cd go/mission && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o ../../{{modal_dir}}/bin/mission ./cmd/mission
-    install -D -m 0644 pi/.pi/agent/extensions/opengateway.ts {{modal_dir}}/bin/pi/opengateway.ts
-    install -D -m 0644 pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md {{modal_dir}}/bin/agents/mission-commander.md
-    @echo "built {{modal_dir}}/bin/mission"
-
-modal-deploy: modal-build
-    cd {{modal_dir}} && modal deploy app.py
-
-modal-secrets env="":
-    python3 {{modal_dir}}/cloud.py secrets {{env}}
-
-modal-smoke *args: build-mission
-    url=$(python3 {{modal_dir}}/cloud.py api-url) && MISSION_BUS="$url" {{bin_dir}}/mission doctor {{args}}
-
-modal-test:
-    python3 scripts/test-modal-mission.py
-
 mission-cloud-init *args:
     scripts/mission-cloud init {{args}}
 
@@ -83,12 +61,6 @@ mission-cloud-github-app *args:
 
 mission-cloud-linear: build-mission
     MISSION_BIN={{bin_dir}}/mission scripts/mission-cloud linear
-
-mission-cloud-token:
-    scripts/mission-cloud token
-
-mission-cloud-deploy: build-mission
-    MISSION_BIN={{bin_dir}}/mission scripts/mission-cloud deploy
 
 mission-remote:
     scripts/mission-cloud remote

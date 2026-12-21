@@ -37,7 +37,6 @@ type DispatchQueue interface {
 	RetryDispatch(ctx context.Context, id int64, at time.Time, reason string) error
 	DispatchJobs(ctx context.Context) ([]DispatchJob, error)
 	DispatchOpen(ctx context.Context, scope DispatchScope) (int, error)
-	DispatchQueued(ctx context.Context, scope DispatchScope) (int, error)
 	DispatchSession(ctx context.Context, actor string, thread int64) (DispatchSession, error)
 	SetDispatchSession(ctx context.Context, d DispatchSession) error
 }

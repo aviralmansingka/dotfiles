@@ -44,7 +44,7 @@ func newCodyWorld(t *testing.T) *codyWorld {
 	t.Setenv("MISSION_ACTOR", "")
 	t.Setenv("USER", "aviral")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	for _, k := range []string{"MISSION_DISPATCH_HARNESS", "MISSION_DISPATCH_MODEL", "MISSION_DISPATCH_RUNNER"} {
+	for _, k := range []string{"MISSION_DISPATCH_HARNESS", "MISSION_DISPATCH_MODEL"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("MISSION_DISPATCH_CWD", t.TempDir())
@@ -260,26 +260,20 @@ func TestTaggingCodyInsideASlackThreadAnswersInThatThread(t *testing.T) {
 	}
 }
 
-func TestTheCloudDispatcherNeverAnswersForCody(t *testing.T) {
+func TestADispatcherThatDoesNotClaimCodyLeavesHisTagsQueued(t *testing.T) {
 	w := newCodyWorld(t)
-	modal := t.TempDir()
-	cfg, err := os.ReadFile("../../../../infra/modal/mission/dispatch.yaml")
-	must(t, err)
-	must(t, os.WriteFile(filepath.Join(modal, "dispatch.yaml"), cfg, 0o600))
-	persona, err := os.ReadFile(codyPersona)
-	must(t, err)
-	must(t, os.MkdirAll(filepath.Join(modal, "bin", "agents"), 0o755))
-	must(t, os.WriteFile(filepath.Join(modal, "bin", "agents", "mission-commander.md"), persona, 0o600))
+	other := filepath.Join(t.TempDir(), "dispatch.yaml")
+	must(t, os.WriteFile(other, []byte("claim: [\"captain-*\"]\n"), 0o600))
 
 	tag := w.slack(slack.Message{User: "U0456", Text: "<@UCODY> what's running?", TS: "1700000000.000400"})
-	t.Setenv("MISSION_DISPATCH_CONFIG", filepath.Join(modal, "dispatch.yaml"))
+	t.Setenv("MISSION_DISPATCH_CONFIG", other)
 	for range 2 {
 		if jobs := w.dispatch(); len(jobs) != 0 {
-			t.Fatalf("the cloud dispatcher took %+v", jobs)
+			t.Fatalf("the other dispatcher took %+v", jobs)
 		}
 	}
 	if thread, _ := w.store.Read(w.ctx, bus.ReadFilter{Thread: tag.ID}); len(thread) != 1 || len(thread[0].Reactions) != 0 {
-		t.Fatalf("the cloud dispatcher touched the thread: %+v", thread)
+		t.Fatalf("the other dispatcher touched the thread: %+v", thread)
 	}
 	if posts := w.outbound(); len(posts) != 0 {
 		t.Fatalf("Slack saw %+v while the lab was down", posts)
@@ -294,17 +288,8 @@ func TestTheCloudDispatcherNeverAnswersForCody(t *testing.T) {
 	w.answered(tag, "1700000000.000400")
 }
 
-func TestTheCloudDispatcherLeavesTheLabsCrewQueued(t *testing.T) {
+func TestTheLabDispatcherLeavesCrewItNeverRanQueued(t *testing.T) {
 	w := newCodyWorld(t)
-	dir := t.TempDir()
-	modal := filepath.Join(dir, "dispatch.yaml")
-	cfg, err := os.ReadFile("../../../../infra/modal/mission/dispatch.yaml")
-	must(t, err)
-	must(t, os.WriteFile(modal, cfg, 0o600))
-	persona, err := os.ReadFile(codyPersona)
-	must(t, err)
-	must(t, os.MkdirAll(filepath.Join(dir, "bin", "agents"), 0o755))
-	must(t, os.WriteFile(filepath.Join(dir, "bin", "agents", "mission-commander.md"), persona, 0o600))
 	lab, err := os.ReadFile(w.lab)
 	must(t, err)
 	must(t, os.WriteFile(w.lab, []byte(strings.Replace(string(lab), "claim: [commander]", `claim: [commander, "captain-*", "trooper-*", "scout-*", "judge-*"]`, 1)), 0o600))
@@ -324,11 +309,8 @@ func TestTheCloudDispatcherLeavesTheLabsCrewQueued(t *testing.T) {
 		must(t, err)
 		tags = append(tags, tag.Message.ID)
 	}
-	for _, config := range []string{modal, w.lab} {
-		t.Setenv("MISSION_DISPATCH_CONFIG", config)
-		if jobs := w.dispatch(); len(jobs) != 0 {
-			t.Fatalf("%s took %+v, though no ledger attempt puts that crew on this machine", filepath.Base(config), jobs)
-		}
+	if jobs := w.dispatch(); len(jobs) != 0 {
+		t.Fatalf("the lab took %+v, though no ledger attempt puts that crew on this machine", jobs)
 	}
 	jobs, err := w.store.DispatchJobs(w.ctx)
 	must(t, err)

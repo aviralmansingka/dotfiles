@@ -33,14 +33,6 @@ func Dial(appToken, botToken string) (*Client, error) {
 	return &Client{api: api, socket: socketmode.New(api)}, nil
 }
 
-// NewClient is a Web API client without Socket Mode, for the Events API.
-func NewClient(botToken string) (*Client, error) {
-	if !strings.HasPrefix(botToken, "xoxb-") {
-		return nil, fmt.Errorf("MISSION_SLACK_BOT_TOKEN must be a bot token (xoxb-...)")
-	}
-	return &Client{api: slack.New(botToken)}, nil
-}
-
 func (c *Client) BotUser(ctx context.Context) (user string, scopes []string, err error) {
 	auth, err := c.api.AuthTestContext(ctx)
 	if err != nil {

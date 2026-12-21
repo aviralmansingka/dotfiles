@@ -1,14 +1,11 @@
 package spend
 
 import (
-	"archive/tar"
-	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -25,8 +22,6 @@ type Source struct {
 	Step    string
 	Attempt string
 	File    string
-	Archive string
-	Within  string
 	Open    bool
 }
 
@@ -65,9 +60,6 @@ func (c Collector) Collect(ctx context.Context, src Source) ([]usage.Turn, error
 }
 
 func (c Collector) read(src Source) ([]usage.Turn, error) {
-	if src.Archive != "" {
-		return c.fromArchive(src)
-	}
 	file := src.File
 	if strings.Contains(file, "*") {
 		matches, _ := filepath.Glob(file)
@@ -88,42 +80,4 @@ func (c Collector) read(src Source) ([]usage.Turn, error) {
 	}
 	defer f.Close()
 	return c.Parse(src.Harness, f)
-}
-
-func (c Collector) fromArchive(src Source) ([]usage.Turn, error) {
-	f, err := os.Open(src.Archive)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		return nil, err
-	}
-	tr := tar.NewReader(gz)
-	for {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			return nil, fmt.Errorf("%w: %s in %s", ErrNoTranscript, src.Within, src.Archive)
-		}
-		if err != nil {
-			return nil, err
-		}
-		name := strings.TrimPrefix(path.Clean(h.Name), "./")
-		if ok, _ := path.Match(src.Within, name); ok && h.Typeflag == tar.TypeReg {
-			return c.Parse(src.Harness, tr)
-		}
-	}
-}
-
-func HomeRelative(file string) string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	rel, err := filepath.Rel(home, file)
-	if err != nil || strings.HasPrefix(rel, "..") {
-		return ""
-	}
-	return filepath.ToSlash(rel)
 }
