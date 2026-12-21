@@ -406,6 +406,8 @@ type Model struct {
 	editing    *editing
 	confirmDel int64
 	reacting   *reactPick
+	runPick    *runPick
+	commands   CommandRunner
 	typers     []bus.Typer
 	typedAt    time.Time
 	typedWhere string
@@ -1107,6 +1109,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 	case checkpointDecidedMsg:
 		return m.applyDecided(v)
+	case commandsRanMsg:
+		m.flash = v.result
+		if v.err != nil {
+			m.flash = v.err.Error()
+		}
+		return nil
 	case changedMsg:
 		m.errs[srcItems] = v.err
 		if v.err != nil {
@@ -1530,6 +1538,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.reacting != nil {
 		return m.reactKey(msg)
 	}
+	if m.runPick != nil {
+		return m.runPickKey(msg)
+	}
 	if cmd, ok := m.scheduleKey(msg); ok {
 		return cmd
 	}
@@ -1614,6 +1625,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.startDecide(act == actApprove)
 	case actPin:
 		m.togglePin()
+	case actRun:
+		return m.startRun()
 	case actEdit:
 		return m.startEdit()
 	case actDelete:
