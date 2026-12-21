@@ -35,5 +35,5 @@ func (CLI) Call(method string, args map[string]any) (map[string]any, error) {
 }
 
 func (CLI) Version(ctx context.Context) ([]byte, error) {
-	return exec.CommandContext(ctx, "rex", "--version").CombinedOutput()
+	return exec.CommandContext(ctx, "rex", "version").CombinedOutput()
 }
