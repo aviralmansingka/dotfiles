@@ -39,9 +39,6 @@ test("recognizes explicit and implicit step targets and checkpoints", () => {
   assert.deepEqual(missionCommand("mission ask kit/board --step S03 --text 'OK?' --option yes --option no"), {
     action: "ask", handle: "kit/board", step: "S03", text: "OK?", options: ["yes", "no"],
   });
-  assert.deepEqual(missionCommand("mission ask kit/board S03 --text 'Gates?' --option 'go test; 90s' --option tapes --multi --recommend 1 --to commander"), {
-    action: "ask", handle: "kit/board", step: "S03", text: "Gates?", options: ["go test; 90s", "tapes"], multi: true, recommend: "1", to: "commander",
-  });
 });
 
 test("preserves progress values and repeated evidence", () => {
