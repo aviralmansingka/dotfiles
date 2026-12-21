@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	lg "charm.land/lipgloss/v2"
 	tea "charm.land/bubbletea/v2"
+	lg "charm.land/lipgloss/v2"
 )
 
 type layer struct {

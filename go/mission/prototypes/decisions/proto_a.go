@@ -7,7 +7,6 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
-
 func quote() string {
 	return muted.Render("┃ ") + text.Bold(true).Render("captain:") + muted.Render(" S02 · Structured decisions on the bus")
 }

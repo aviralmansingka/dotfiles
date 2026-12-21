@@ -7,7 +7,6 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
-
 var railItems = []decision{storage, gates, emptyCopy, keepAsk}
 
 var railDone = []decision{gates, emptyCopy, storageDone, keepAsk}
@@ -150,7 +149,7 @@ func float(items []decision, railCur int, railFocus bool, d decision, cur int, c
 	}
 	body = append(body, "", keys)
 	s := box(w, "Decisions", body, aqua, fgB, muted.Render(fmt.Sprintf("m/dotfiles/holotable-decisions · %d waiting", waiting)))
-	return layer{10, max(1, (40-strings.Count(s, "\n"))/2 - 1), s}
+	return layer{10, max(1, (40-strings.Count(s, "\n"))/2-1), s}
 }
 
 func init() {

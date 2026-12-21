@@ -7,7 +7,6 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
-
 func sheet(w int, title string, rows []string, foot string) string {
 	es := fg(aqua)
 	label := " " + title + " "
