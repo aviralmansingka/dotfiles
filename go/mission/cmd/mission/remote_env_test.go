@@ -135,3 +135,23 @@ func TestAPlaceholderTokenIsSentForTheProxyToReplace(t *testing.T) {
 		t.Fatalf("the proxy saw Authorization %q", seen)
 	}
 }
+
+func TestRemoteEnvNamesTheBusUserWhenTheLoginDiffers(t *testing.T) {
+	_, s := fileBus(t)
+	url := remoteBus(t, s, map[string]string{"ana": "file-token"})
+	writeRemoteEnv(t, "MISSION_BUS="+url+"\nMISSION_BUS_TOKEN=file-token\nMISSION_USER=ana\n")
+	t.Setenv("MISSION_BUS", "")
+	t.Setenv("MISSION_BUS_TOKEN", "")
+	t.Setenv("MISSION_USER", "")
+	t.Setenv("MISSION_ACTOR", "")
+
+	if m := busOK(t, "laptop-login", "post", "general", "hello from the laptop").Data.Message; m.Author != "ana" {
+		t.Fatalf("a post through remote.env from login laptop-login was by %q, want ana", m.Author)
+	}
+
+	t.Setenv("MISSION_USER", "")
+	t.Setenv("MISSION_BUS", filepath.Join(t.TempDir(), "local.db"))
+	if err := remoteUser(); err != nil || os.Getenv("MISSION_USER") != "" {
+		t.Fatalf("an explicit MISSION_BUS took remote.env's user: %q, %v", os.Getenv("MISSION_USER"), err)
+	}
+}

@@ -97,8 +97,8 @@ func (s *Asks) Ask(h string, in AskInput) (AskReceipt, error) {
 		return zero, ledger.BusError(err)
 	}
 	root := post.Message.Labels["mission.thread"]
-	profile := strings.TrimPrefix(in.Author, os.Getenv("USER")+"/")
-	if in.Author == os.Getenv("USER") {
+	profile := strings.TrimPrefix(in.Author, ledger.User()+"/")
+	if in.Author == ledger.User() {
 		profile = ""
 	}
 	next := "mission --as " + ledger.ShellQuote(profile) + " wait --re " + root + " --after " + strconv.FormatInt(post.Message.ID, 10) + " --label " + ledger.ShellQuote("step="+in.Step) + " --label kind=answer --label " + ledger.ShellQuote("run="+in.Attempt) + " --label " + ledger.ShellQuote("mission.decision="+post.Message.Labels["mission.decision"])

@@ -91,8 +91,22 @@ class LabUnits(unittest.TestCase):
         self.assertEqual(unit["Service"]["ExecStart"], f"{MISSION} dispatch --config {CONFIG}")
         self.assertFalse(any(e.startswith("BAO_EXEC_ADDR") for e in unit["Service"]["Environment"]))
 
+    def test_local_bus_serves_the_lab_bus_on_loopback_with_tokens_from_openbao(self):
+        unit = self.local["services"]["mission-serve"]
+        self.unit_shape(unit)
+        self.assertEqual(unit["Service"]["ExecStart"], f"{BAO} host/homelab/mission-serve -- {MISSION} serve --listen 127.0.0.1:7298")
+
+    def test_local_bus_publishes_the_server_on_the_tailnet_only_over_https(self):
+        unit = self.local["services"]["mission-serve-tailnet"]
+        self.assertIn("mission-serve.service", unit["Unit"]["After"])
+        self.assertIn("tailscale serve --bg --https=7443 http://127.0.0.1:7298", unit["Service"]["ExecStart"])
+        self.assertIn("tailscale serve --https=7443 off", unit["Service"]["ExecStop"])
+        self.assertNotIn("funnel", unit["Service"]["ExecStart"])
+
     def test_cloud_bus_leaves_slack_to_modal_and_reads_postgres_for_cody(self):
         self.assertNotIn("mission-slack", self.cloud["services"])
+        self.assertNotIn("mission-serve", self.cloud["services"])
+        self.assertNotIn("mission-serve-tailnet", self.cloud["services"])
         unit = self.cloud["services"]["mission-dispatch-commander"]
         self.unit_shape(unit)
         self.assertEqual(unit["Service"]["ExecStart"], f"{BAO} shared/mission-cloud -- {MISSION} dispatch --config {CONFIG}")

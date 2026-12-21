@@ -129,6 +129,9 @@ func main() {
 }
 
 func execute(argv []string) int {
+	if err := remoteUser(); err != nil {
+		return emit(nil, err)
+	}
 	a, e := parseArgs(argv)
 	humanOutput = !a.Has("json") && (terminal() || a.At(0) == "list")
 	if err := authorize(a.At(0), a); err != nil {

@@ -11,6 +11,8 @@ let
   cloud = cfg.bus == "cloud";
   mission = "%h/.local/bin/mission";
   unitPath = "%h/.nix-profile/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin";
+  serveListen = "127.0.0.1:7298";
+  servePort = 7443;
 
   dispatchConfig = pkgs.writeText "mission-dispatch-commander.yaml" ''
     claim: [commander, "captain-*", "trooper-*", "scout-*", "judge-*"]
@@ -99,6 +101,35 @@ in
       path = "host/homelab/mission-slack";
       command = "${mission} slack run";
       conditions = [ "%h/.config/mission/slack.yaml" ];
+    };
+
+    mission-serve = daemon {
+      description = "The lab's mission bus over HTTP on loopback, for Tailscale Serve";
+      path = "host/homelab/mission-serve";
+      command = "${mission} serve --listen ${serveListen}";
+    };
+
+    mission-serve-tailnet = {
+      Unit = {
+        Description = "Publish the lab's mission bus on the tailnet through Tailscale Serve";
+        After = [
+          "network-online.target"
+          "mission-serve.service"
+        ];
+        Wants = [ "network-online.target" ];
+      };
+      Service = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = "/bin/sh -c 'tailscale wait && exec tailscale serve --bg --https=${toString servePort} http://${serveListen}'";
+        ExecStop = "-/bin/sh -c 'exec tailscale serve --https=${toString servePort} off'";
+        Restart = "on-failure";
+        RestartSec = 5;
+        Environment = [ "PATH=${unitPath}" ];
+        StandardOutput = "journal";
+        StandardError = "journal";
+      };
+      Install.WantedBy = [ "default.target" ];
     };
   };
 }
