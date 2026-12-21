@@ -6,11 +6,15 @@ import (
 )
 
 func TestSeatsKeepARemoteBusURLAsIs(t *testing.T) {
-	for _, loc := range []string{"https://bus.example", "postgres://u@db.example/mission"} {
-		t.Setenv("MISSION_BUS", loc)
-		env := StateEnv(t.TempDir())
-		if !strings.Contains(strings.Join(env, "\n"), "MISSION_BUS="+loc) {
-			t.Errorf("StateEnv() = %v, want MISSION_BUS=%s", env, loc)
-		}
+	t.Setenv("MISSION_BUS", "https://bus.example")
+	if env := StateEnv(t.TempDir()); !strings.Contains(strings.Join(env, "\n"), "MISSION_BUS=https://bus.example") {
+		t.Errorf("StateEnv() = %v", env)
+	}
+}
+
+func TestSeatsNeverCarryTheDatabasePassword(t *testing.T) {
+	t.Setenv("MISSION_BUS", "postgresql://u:secret@db.example/mission")
+	if env := StateEnv(t.TempDir()); strings.Contains(strings.Join(env, "\n"), "secret") {
+		t.Errorf("StateEnv() = %v", env)
 	}
 }

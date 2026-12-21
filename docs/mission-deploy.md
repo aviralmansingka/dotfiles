@@ -54,9 +54,9 @@ grant (run `just switch`, then `openbao-hosts converge`, on the lab).
 ## 4. PlanetScale and R2 credentials
 
 1. **PlanetScale Postgres**: create a database with the **Postgres** engine (the smallest single-node
-   size is enough), then a role. Copy the **PgBouncer** URL, not the direct one, with
-   `sslmode=verify-full`. Under **Extensions**, enable `unaccent`; the role must be allowed to create
-   it. The first `mission` process to connect creates the schema.
+   size is enough), in the region nearest the lab. Under **Settings → Roles**, press **New role** and
+   let it inherit `postgres`, since it creates the tables and the `unaccent` extension. Copy its
+   **PgBouncer** URL (port 6432), not the direct one, with `sslmode=verify-full`.
 2. **Cloudflare R2**: create the bucket `mission-attachments` with public access off, then under
    **Manage API tokens** an API token with **Object Read & Write** on that bucket only. Copy the
    account ID, the access key ID and the secret access key; the secret shows once.
@@ -71,7 +71,37 @@ grant (run `just switch`, then `openbao-hosts converge`, on the lab).
    field(s): …` line, with no values. To rotate one value, run it again and press Enter to keep the
    others.
 
-## 5. GitHub App for agent turns
+## 5. Move the bus to PlanetScale (lab)
+
+Until this step the bus is a SQLite file on the lab. First merge
+`fleet.mission.bus = "postgres";` in `nix/hosts/homelab.nix`. Then, on the lab:
+
+```sh
+cd ~/dotfiles && git pull --ff-only && ./scripts/install-missions
+just mission-lab-move
+```
+
+It points the lab's own `mission` at the lab's server, copies the whole bus once as a rehearsal and
+rolls that back, then stops the bus services, copies for real, runs `just switch` and ends with
+`mission doctor`. Message and mission ids do not change. Attachments and mission evidence go to R2.
+`missing_files` in the output lists evidence whose file was already gone from the lab.
+
+- The old file is closed to new writes, so a Holotable or agent that still has it open gets an error
+  instead of losing a message. Restart those. A backup stays beside it as
+  `bus.db.before-move-<time>`.
+- If it stops before the copy commits, the services go back to the old file. If it stops after,
+  run `just mission-lab-move` again and it finishes the switch.
+- `already holds other data` means something wrote to the new database first. Empty it, or create a
+  new one, and rerun step 4.
+- If the lab runs the GitHub or Linear bridges (`mission-sync.service`), they need the database itself.
+  Set `ExecStart=/bin/sh -lc 'exec bao-exec shared/mission-cloud -- mission sync run'`, then run
+  `systemctl --user daemon-reload && systemctl --user restart mission-sync`.
+
+To go back, set `fleet.mission.bus = "local";`, move `bus.db.before-move-<time>` over `bus.db`, delete
+`bus.db-wal` and `bus.db-shm`, and run `just switch`. Anything written after the move stays in
+PlanetScale.
+
+## 6. GitHub App for agent turns
 
 Agents reach GitHub as an App, never as you. Each turn gets an installation token that lasts an
 hour and covers only the repos its channel maps to; the App's private key stays in the dispatcher.
@@ -114,7 +144,7 @@ hour and covers only the repos its channel maps to; the App's private key stays 
 GitHub's 422. To rotate the key, generate a new one on the App's page, rerun step 4 (Enter keeps both
 IDs), restart `mission-dispatch-commander`, then delete the old key on GitHub.
 
-## 6. Linear OAuth app for agent turns
+## 7. Linear OAuth app for agent turns
 
 Agents act in Linear as the app (`actor=app`), never as you. Each turn gets an access token that
 lasts about a day. Linear can rotate the refresh token on each use, so after the first refresh the
@@ -136,9 +166,9 @@ current one lives in the bus database (table `credentials`), AES-GCM sealed unde
    with the client, the refresh token and a generated state key through
    `ssh homelab openbao-hosts put-env`. Expected: `authorized the app in <workspace> as <app>`
    and one `wrote secret/shared/mission-linear version N … field(s): …` line.
-3. Grant the entry: `ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch && openbao-hosts converge'`.
-
-The lab's dispatcher does not read this entry yet, so agent turns get no Linear token.
+3. Set `fleet.mission.linear = true;` in `nix/hosts/homelab.nix` and merge it. Then
+   `ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch && openbao-hosts converge'`
+   grants the entry and wraps the lab's dispatcher in it.
 
 `FAIL linear … invalid_grant` means the refresh token was revoked or the chain broke: rerun step 2.
 To rotate the client secret, rotate it on the app's page, then rerun step 2 (Enter keeps the client

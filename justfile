@@ -68,6 +68,9 @@ mission-remote:
 mission-lab-init:
     scripts/mission-lab init
 
+mission-lab-move:
+    scripts/mission-lab move
+
 build-rataflow-view:
     cargo build --release --locked --manifest-path rataflow/Cargo.toml
     @echo "built rataflow/target/release/rataflow-view"

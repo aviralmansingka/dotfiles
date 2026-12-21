@@ -85,6 +85,7 @@ cmd_init() {
     postgres://* | postgresql://*) ;;
     *) die "MISSION_BUS must be the postgres:// URL of the database; nothing was written" ;;
   esac
+  [[ "$MISSION_BUS" == *sslmode=verify-full* ]] || die "MISSION_BUS must end in ?sslmode=verify-full; nothing was written"
   {
     for name in "${required[@]}"; do printf '%s=%s\n' "$name" "${!name}"; done
   } | put_env "$cloud_path"

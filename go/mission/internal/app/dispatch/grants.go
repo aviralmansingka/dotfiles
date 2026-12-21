@@ -63,7 +63,8 @@ func (p GitHubPolicy) Perms() map[string]string {
 
 func Withheld(key string) bool {
 	return strings.HasPrefix(key, "MISSION_GITHUB_APP_") || key == "MISSION_GITHUB_INSTALLATION_ID" ||
-		strings.HasPrefix(key, "MISSION_LINEAR_")
+		strings.HasPrefix(key, "MISSION_LINEAR_") || strings.HasPrefix(key, "MISSION_R2_") || strings.HasPrefix(key, "MISSION_SLACK_") ||
+		key == "MISSION_BUS_TOKENS"
 }
 
 func (d *Dispatcher) grants(ctx context.Context, j bus.DispatchJob, channel string) (map[string]string, error) {

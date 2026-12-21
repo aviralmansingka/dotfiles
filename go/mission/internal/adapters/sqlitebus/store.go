@@ -36,8 +36,10 @@ func DefaultPath() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("bus path: %w", err)
 	}
-	return filepath.Join(home, ".local", "state", "mission", "bus.db"), nil
+	return HomePath(home), nil
 }
+
+func HomePath(home string) string { return filepath.Join(home, ".local", "state", "mission", "bus.db") }
 
 type Files interface {
 	blob.Store
@@ -46,6 +48,7 @@ type Files interface {
 
 type Store struct {
 	db    *sql.DB
+	path  string
 	blobs Files
 	now   func() time.Time
 }
@@ -73,7 +76,11 @@ func Open(ctx context.Context, path string, files Files) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db: db, blobs: files, now: func() time.Time { return clock.Now().UTC() }}
+	s := &Store{db: db, path: abs, blobs: files, now: func() time.Time { return clock.Now().UTC() }}
+	if err := s.moved(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := s.migrate(ctx); err != nil {
 		db.Close()
 		return nil, err

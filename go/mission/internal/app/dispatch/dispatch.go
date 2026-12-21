@@ -245,6 +245,7 @@ type Dispatcher struct {
 	procs     proc.Starter
 	log       io.Writer
 	tick      time.Duration
+	pause     time.Duration
 	wake      chan struct{}
 	running   atomic.Int32
 	mu        sync.Mutex
@@ -258,11 +259,17 @@ type cachedWake struct {
 	at    time.Time
 }
 
-const wakeTTL = 10 * time.Second
+const (
+	wakeTTL   = 10 * time.Second
+	maxPause  = 15 * time.Second
+	insistFor = 90 * time.Second
+)
 
 func New(store Bus, cfg Config, harnesses Harnesses, procs proc.Starter, log io.Writer) *Dispatcher {
-	return &Dispatcher{store: store, cfg: cfg, harnesses: harnesses, procs: procs, log: log, tick: 200 * time.Millisecond, wake: make(chan struct{}, 1), seen: map[int64]bool{}, wakes: map[string]cachedWake{}}
+	return &Dispatcher{store: store, cfg: cfg, harnesses: harnesses, procs: procs, log: log, tick: 200 * time.Millisecond, pause: time.Second, wake: make(chan struct{}, 1), seen: map[int64]bool{}, wakes: map[string]cachedWake{}}
 }
+
+func (d *Dispatcher) Settle(tick time.Duration) { d.tick = tick }
 
 func (d *Dispatcher) logf(format string, args ...any) {
 	fmt.Fprintf(d.log, "mission dispatch: "+format+"\n", args...)
@@ -304,6 +311,7 @@ func (d *Dispatcher) Run(ctx context.Context, once bool) error {
 	}
 	var wg sync.WaitGroup
 	defer wg.Wait()
+	outage := time.Duration(0)
 	for {
 		rev, err := d.store.Rev(ctx)
 		if err == nil {
@@ -317,8 +325,15 @@ func (d *Dispatcher) Run(ctx context.Context, once bool) error {
 			if ctx.Err() != nil {
 				return nil
 			}
-			return err
+			if once {
+				return err
+			}
+			outage = min(max(2*outage, d.pause), maxPause)
+			d.logf("bus: %v; trying again in %s", err, outage)
+			sleep(ctx, outage)
+			continue
 		}
+		outage = 0
 		for _, j := range jobs {
 			d.mu.Lock()
 			d.seen[j.ID] = true
@@ -373,9 +388,7 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 	started := time.Now()
 	ac := d.cfg.actor(j.Actor)
 	end := func(state, reason string) {
-		if err := d.store.EndDispatch(context.Background(), j.ID, state, reason); err != nil {
-			d.logf("job %d: %v", j.ID, err)
-		}
+		d.insist(j, "end", func(ctx context.Context) error { return d.store.EndDispatch(ctx, j.ID, state, reason) })
 		d.logf("job %d %s #%d: %s %s", j.ID, j.Actor, j.Message, state, reason)
 	}
 	if ac.Harness == "none" {
@@ -397,13 +410,19 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		return
 	}
 	thread, err := d.context(ctx, j)
+	if err != nil {
+		d.insist(j, "retry", func(ctx context.Context) error {
+			return d.store.RetryDispatch(ctx, j.ID, time.Now().Add(d.cfg.Backoff), oneLine(err.Error()))
+		})
+		return
+	}
 	var m *bus.Message
 	for i := range thread {
 		if thread[i].ID == j.Message {
 			m = &thread[i]
 		}
 	}
-	if err != nil || m == nil || m.DeletedAt != nil {
+	if m == nil || m.DeletedAt != nil {
 		end("skipped", "the message is gone")
 		return
 	}
@@ -471,11 +490,34 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		return
 	}
 	if session != "" {
-		if err := d.store.SetDispatchSession(ctx, bus.DispatchSession{Actor: j.Actor, Thread: j.Thread, Harness: ac.Harness, Session: session, LastMessage: posted.Message.ID}); err != nil {
-			d.logf("job %d: session: %v", j.ID, err)
-		}
+		d.insist(j, "session", func(ctx context.Context) error {
+			return d.store.SetDispatchSession(ctx, bus.DispatchSession{Actor: j.Actor, Thread: j.Thread, Harness: ac.Harness, Session: session, LastMessage: posted.Message.ID})
+		})
 	}
 	end("done", fmt.Sprintf("replied #%d with %s in %s", posted.Message.ID, ac.Harness, time.Since(started).Round(time.Millisecond)))
+}
+
+func (d *Dispatcher) insist(j bus.DispatchJob, what string, do func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), insistFor)
+	defer cancel()
+	for wait := d.pause; ; wait = min(2*wait, maxPause) {
+		err := do(ctx)
+		if err == nil || bus.Refusal(err) || ctx.Err() != nil {
+			if err != nil {
+				d.logf("job %d: %s: %v", j.ID, what, err)
+			}
+			return err
+		}
+		d.logf("job %d: %s: %v; trying again in %s", j.ID, what, err, wait)
+		sleep(ctx, wait)
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
 }
 
 func (d *Dispatcher) context(ctx context.Context, j bus.DispatchJob) ([]bus.Message, error) {
@@ -512,7 +554,11 @@ func (d *Dispatcher) post(ctx context.Context, j bus.DispatchJob, m bus.Message,
 	if actors, err := d.store.Actors(ctx); err == nil {
 		in.Mentions, _ = bus.ResolveMentions(m.Channel, j.Actor, text, actors)
 	}
-	p, err := d.store.Post(ctx, in)
+	var p bus.PostResult
+	err := d.insist(j, "post", func(ctx context.Context) (err error) {
+		p, err = d.store.Post(ctx, in)
+		return err
+	})
 	var conflict *bus.IdempotencyConflict
 	if errors.As(err, &conflict) {
 		got, rerr := d.store.Read(ctx, bus.ReadFilter{Channel: m.Channel, Thread: j.Thread, After: conflict.OriginalID - 1, Limit: 1})
@@ -597,7 +643,7 @@ func env(j bus.DispatchJob) []string {
 		case "MISSION_ACTOR", "MISSION_HANDLE", "MISSION_RUN", "MISSION_SORTIE", "MISSION_DISPATCH_CONFIG":
 			continue
 		}
-		if Withheld(k) {
+		if Withheld(k) || k == "MISSION_BUS" && strings.HasPrefix(kv, "MISSION_BUS=postgres") {
 			continue
 		}
 		env = append(env, kv)

@@ -34,7 +34,21 @@ var (
 	ErrTooLarge       = errors.New("bus: attachment too large")
 	ErrForbidden      = errors.New("bus: forbidden")
 	ErrConflict       = errors.New("bus: revision conflict")
+	ErrMoved          = errors.New("bus: moved")
 )
+
+func Refusal(err error) bool {
+	var conflict *IdempotencyConflict
+	if errors.As(err, &conflict) {
+		return true
+	}
+	for _, known := range []error{ErrInvalid, ErrNotFound, ErrUnknownMention, ErrReservedLabel, ErrSchemaTooNew, ErrTooLarge, ErrForbidden, ErrConflict, ErrMoved} {
+		if errors.Is(err, known) {
+			return true
+		}
+	}
+	return false
+}
 
 // MaxAttachmentSize caps one attachment; MaxAttachments caps one message.
 const (

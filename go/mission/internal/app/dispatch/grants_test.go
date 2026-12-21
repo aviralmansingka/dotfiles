@@ -59,6 +59,8 @@ func TestDispatchHandsTheTurnTokensButNeverTheKeys(t *testing.T) {
 	t.Setenv("MISSION_LINEAR_CLIENT_SECRET", "linear-client-secret")
 	t.Setenv("MISSION_LINEAR_REFRESH_TOKEN", "linear-refresh")
 	t.Setenv("MISSION_LINEAR_STATE_KEY", "state-key")
+	t.Setenv("MISSION_BUS", "postgres://u:db-password@db.example/mission")
+	t.Setenv("MISSION_R2_SECRET_ACCESS_KEY", "r2-secret")
 	t.Setenv("GH_TOKEN", "ambient-token")
 	f.cfg.GitHub = GitHubPolicy{Repos: []string{"dotfiles", "vault"}}
 	gh := &fakeIssuer{env: map[string]string{"GH_TOKEN": "ghs_turn", "MISSION_GITHUB_REPOS": "ana/dotfiles,ana/vault"}, lifetime: time.Hour}
@@ -77,7 +79,7 @@ func TestDispatchHandsTheTurnTokensButNeverTheKeys(t *testing.T) {
 		t.Fatalf("env lacks the turn tokens: %v", env)
 	}
 	for k, v := range env {
-		if Withheld(k) || strings.Contains(v, "PRIVATE KEY") || v == "linear-refresh" || v == "linear-client-secret" || v == "state-key" {
+		if Withheld(k) || strings.Contains(v, "PRIVATE KEY") || v == "linear-refresh" || v == "linear-client-secret" || v == "state-key" || v == "r2-secret" || strings.Contains(v, "db-password") {
 			t.Errorf("the harness saw %s", k)
 		}
 	}

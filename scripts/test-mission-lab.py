@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Paths: nix/services/mission.nix nix/lib/bao-exec.nix nix/modules/control-plane/default.nix pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md scripts/test-mission-lab.py
+# Paths: nix/services/mission.nix nix/lib/bao-exec.nix nix/modules/control-plane/default.nix pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md scripts/mission-lab scripts/test-mission-lab.py
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -33,7 +34,7 @@ let
           go = i: i + n <= m && (builtins.substring i n s == infix || go (i + 1));
       in go 0;
     mkOption = o: o;
-    types = { enum = values: { inherit values; }; path = "path"; str = "str"; listOf = t: { listOf = t; }; };
+    types = { enum = values: { inherit values; }; path = "path"; str = "str"; bool = "bool"; listOf = t: { listOf = t; }; };
   };
   pkgs = {
     callPackage = _: _: "/nix/store/00000000000000000000000000000000-bao-exec";
@@ -53,8 +54,8 @@ def nix() -> str | None:
     return found or (fallback if os.access(fallback, os.X_OK) else None)
 
 
-def evaluate(bus: str, repos: tuple[str, ...] = ()) -> dict:
-    args = json.dumps({"bus": bus, "githubRepos": list(repos)})
+def evaluate(bus: str, repos: tuple[str, ...] = (), linear: bool = False) -> dict:
+    args = json.dumps({"bus": bus, "githubRepos": list(repos), "linear": linear})
     expr = f"({STUB.replace('@MODULE@', str(ROOT / 'nix/services/mission.nix'))}) (builtins.fromJSON ''{args}'')"
     got = subprocess.run([NIX, "--extra-experimental-features", "nix-command", "eval", "--impure", "--json", "--expr", expr],
                          capture_output=True, text=True, timeout=60)
@@ -73,8 +74,8 @@ class LabUnits(unittest.TestCase):
             if STRICT:
                 raise AssertionError("nix is not installed (STRICT=1)")
             raise unittest.SkipTest("nix is not installed")
-        cls.local, cls.cloud = evaluate("local"), evaluate("cloud")
-        cls.local_app, cls.cloud_app = evaluate("local", ("dotfiles", "vault")), evaluate("cloud", ("dotfiles",))
+        cls.local, cls.postgres = evaluate("local"), evaluate("postgres")
+        cls.local_app, cls.postgres_app = evaluate("local", ("dotfiles", "vault")), evaluate("postgres", ("dotfiles",))
 
     def unit_shape(self, unit):
         svc = unit["Service"]
@@ -109,19 +110,27 @@ class LabUnits(unittest.TestCase):
         self.assertIn("tailscale serve --https=7443 off", unit["Service"]["ExecStop"])
         self.assertNotIn("funnel", unit["Service"]["ExecStart"])
 
-    def test_cloud_bus_leaves_slack_to_modal_and_reads_postgres_for_cody(self):
-        self.assertNotIn("mission-slack", self.cloud["services"])
-        self.assertNotIn("mission-serve", self.cloud["services"])
-        self.assertNotIn("mission-serve-tailnet", self.cloud["services"])
-        unit = self.cloud["services"]["mission-dispatch-commander"]
-        self.unit_shape(unit)
-        self.assertEqual(unit["Service"]["ExecStart"], f"{BAO} shared/mission-cloud -- {MISSION} dispatch --config {CONFIG}")
+    def test_the_postgres_bus_keeps_every_service_and_adds_its_credentials(self):
+        self.assertEqual(sorted(self.postgres["services"]), sorted(self.local["services"]))
+        want = {
+            "mission-serve": f"{BAO} host/homelab/mission-serve -- {MISSION} serve --listen 127.0.0.1:7298",
+            "mission-slack": f"{BAO} host/homelab/mission-slack -- {MISSION} slack run",
+            "mission-dispatch-commander": f"{MISSION} dispatch --config {CONFIG}",
+        }
+        for name, command in want.items():
+            unit = self.postgres["services"][name]
+            self.unit_shape(unit)
+            self.assertEqual(unit["Service"]["ExecStart"], f"{BAO} shared/mission-cloud -- {command}")
+
+    def test_linear_turns_read_the_oauth_entry(self):
+        unit = evaluate("postgres", linear=True)["services"]["mission-dispatch-commander"]
+        self.assertIn(f"{BAO} shared/mission-linear -- {MISSION} dispatch", unit["Service"]["ExecStart"])
 
     def test_github_repos_wrap_the_dispatcher_in_the_app_entry_and_scope_its_turns(self):
         local = self.local_app["services"]["mission-dispatch-commander"]
         self.unit_shape(local)
         self.assertEqual(local["Service"]["ExecStart"], f"{BAO} shared/mission-github-app -- {MISSION} dispatch --config {CONFIG}")
-        cloud = self.cloud_app["services"]["mission-dispatch-commander"]
+        cloud = self.postgres_app["services"]["mission-dispatch-commander"]
         self.assertEqual(cloud["Service"]["ExecStart"],
                          f"{BAO} shared/mission-cloud -- {BAO} shared/mission-github-app -- {MISSION} dispatch --config {CONFIG}")
         self.assertTrue(self.local_app["dispatchText"].endswith("github:\n  repos: [dotfiles, vault]\n"))
@@ -129,7 +138,7 @@ class LabUnits(unittest.TestCase):
 
     def test_the_local_bus_is_the_default(self):
         self.assertEqual(self.local["busOption"]["default"], "local")
-        self.assertEqual(self.local["busOption"]["type"]["values"], ["local", "cloud"])
+        self.assertEqual(self.local["busOption"]["type"]["values"], ["local", "postgres"])
 
     def test_the_dispatcher_claims_the_commander_with_the_repo_persona_and_the_crew(self):
         text = self.local["dispatchText"]
@@ -144,6 +153,76 @@ class LabUnits(unittest.TestCase):
     def test_the_control_plane_imports_the_module(self):
         text = (ROOT / "nix/modules/control-plane/default.nix").read_text()
         self.assertIn("../../services/mission.nix", text)
+
+
+FAKE = """#!/bin/sh
+echo "$(basename "$0") $*" >> "$LOG"
+case "$(basename "$0") $*" in
+  *"bao-exec shared/mission-cloud -- "*) shift 2; MISSION_BUS=postgres://u:pw@db/m exec "$@" ;;
+  "mission import"*"--dry-run"*) [ -z "$MOVED" ] || { echo '"code": "bus_moved"'; exit 1; }; exit "${REHEARSAL:-0}" ;;
+  "mission import"*) [ -n "$MISSION_BUS" ] && exit "${IMPORT:-0}" ;;
+  "mission doctor"*) [ -z "$MISSION_BUS" ] && exit "${DOCTOR:-0}" ;;
+esac
+"""
+
+
+class LabMove(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.log = self.tmp / "log"
+        for name in ("bao-exec", "mission", "systemctl", "just", "openbao-hosts", "repo/scripts/mission-cloud"):
+            path = self.tmp / (name if "/" in name else f"bin/{name}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(FAKE)
+            path.chmod(0o755)
+        shutil.copy(ROOT / "scripts/mission-lab", self.tmp / "repo/scripts/mission-lab")
+        self.host = self.tmp / "repo/nix/hosts/homelab.nix"
+        self.host.parent.mkdir(parents=True)
+        self.host.write_text('{\n  fleet.mission.bus = "postgres";\n}\n')
+        self.bus = self.tmp / "bus.db"
+        self.bus.write_text("")
+
+    def move(self, **env):
+        base = {"PATH": f"{self.tmp}/bin:/usr/bin:/bin", "HOME": str(self.tmp), "LOG": str(self.log), "MISSION_LAB_PAUSE": "0",
+                "MISSION_BIN": str(self.tmp / "bin/mission"), "MISSION_OLD_BUS": str(self.bus), "MISSION_BUS": "/stale"}
+        got = subprocess.run([str(self.tmp / "repo/scripts/mission-lab"), "move"], capture_output=True, text=True, env=dict(base, **env))
+        lines = self.log.read_text().splitlines() if self.log.exists() else []
+        steps = [line for line in lines if not line.startswith("bao-exec")]
+        return got.returncode, got.stdout + got.stderr, [" ".join(line.split()[:3]) for line in steps]
+
+    def test_it_rehearses_stops_the_writers_copies_switches_and_checks(self):
+        code, out, steps = self.move()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(steps, ["mission-cloud remote", "mission import --from", "systemctl --user stop", "mission import --from",
+                                 "just switch", "systemctl --user restart", "mission doctor"])
+
+    def test_a_failed_rehearsal_or_an_unset_option_touches_nothing(self):
+        code, out, steps = self.move(REHEARSAL="1")
+        self.assertNotEqual(code, 0)
+        self.assertNotIn("systemctl --user stop", steps)
+        self.log.unlink()
+        self.host.write_text('{\n  # fleet.mission.bus = "postgres";\n}\n')
+        code, out, steps = self.move()
+        self.assertIn("Nothing was moved", out)
+        self.assertEqual(steps, [])
+
+    def test_a_failed_copy_starts_the_old_services_again(self):
+        code, _, steps = self.move(IMPORT="1")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(steps[-1], "systemctl --user start")
+        self.assertNotIn("just switch", steps)
+
+    def test_a_second_run_after_the_copy_finishes_the_switch(self):
+        code, out, steps = self.move(MOVED="1")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("systemctl --user stop", steps)
+        self.assertEqual(steps[-3:], ["just switch", "systemctl --user restart", "mission doctor"])
+
+    def test_a_bus_that_never_answers_is_reported(self):
+        code, out, _ = self.move(DOCTOR="1")
+        self.assertNotEqual(code, 0)
+        self.assertIn("journalctl --user -u mission-serve", out)
 
 
 if __name__ == "__main__":

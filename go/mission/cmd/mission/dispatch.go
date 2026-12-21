@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/adapters/osproc"
+	"mission.local/prototype/internal/adapters/pgbus"
 	dispatchapp "mission.local/prototype/internal/app/dispatch"
 	"mission.local/prototype/internal/app/harness"
 	"mission.local/prototype/internal/app/ledger"
@@ -99,6 +100,9 @@ func cmdDispatch(a Args, parseErr error) int {
 	}
 	machine, _ := os.Hostname()
 	d.Ran = recordDispatched(store, machine)
+	if _, remote := store.(*pgbus.Store); remote {
+		d.Settle(2 * time.Second)
+	}
 	err = d.Run(ctx, a.Has("once"))
 	jobs, jerr := d.Jobs(context.Background())
 	return emit(map[string]any{"jobs": jsonList(jobs)}, errors.Join(err, jerr))

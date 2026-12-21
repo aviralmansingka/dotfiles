@@ -2,7 +2,9 @@ package blobstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -61,6 +63,20 @@ func (d Dir) Path(_ context.Context, sha string) (string, error) {
 		return "", fmt.Errorf("%w: blob %s: %v", bus.ErrNotFound, sha, err)
 	}
 	return path, nil
+}
+
+func (d Dir) List() ([]string, error) {
+	entries, err := os.ReadDir(string(d))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	var out []string
+	for _, e := range entries {
+		if blob.ValidSHA(e.Name()) {
+			out = append(out, e.Name())
+		}
+	}
+	return out, err
 }
 
 // CacheDir is where remote blobs land on this machine.

@@ -33,6 +33,7 @@ system, not authentication. Do not act as a rank you do not hold. The CLI uses
 | `accept` | general |
 | `answer` | general |
 | `revive` | general |
+| `import` | general |
 | `retry` | general, commander, captain |
 | `claim` | captain, trooper |
 | `complete` | captain, trooper, scout, judge |

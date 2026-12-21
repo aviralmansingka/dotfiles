@@ -548,6 +548,7 @@ func TestPermissions(t *testing.T) {
 		"accept":   {mission.RoleGeneral},
 		"answer":   {mission.RoleGeneral},
 		"revive":   {mission.RoleGeneral},
+		"import":   {mission.RoleGeneral},
 		"retry":    {mission.RoleGeneral, mission.RoleCommander, mission.RoleCaptain},
 		"claim":    {mission.RoleCaptain, mission.RoleTrooper},
 		"complete": {mission.RoleCaptain, mission.RoleTrooper, mission.RoleScout, mission.RoleJudge},
