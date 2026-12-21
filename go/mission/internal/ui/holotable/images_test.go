@@ -178,11 +178,11 @@ func TestInlineImagePreviews(t *testing.T) {
 		}
 		assertGlyphs(t, fmt.Sprint(c.size), frame)
 		selectText(t, m, "golden hour")
-		press(m, "e")
+		press(m, " ")
 		if pictureCells(m) != 0 || !strings.Contains(strings.Join(plain(m), "\n"), "sunset.png · ") {
-			t.Fatalf("%v: e does not collapse the preview to its caption", c.size)
+			t.Fatalf("%v: space does not collapse the preview to its caption", c.size)
 		}
-		press(m, "e")
+		press(m, " ")
 		x, y := cellOf(t, m, "▀")
 		clickAt(m, x+2, y+2)
 		if m.viewer == nil || m.viewer.file.Name != "sunset.png" || !strings.Contains(strings.Join(plain(m), "\n"), "480×300") {
@@ -342,11 +342,11 @@ func TestEnterViewsTheSelectedPreview(t *testing.T) {
 		if m.viewer != nil {
 			t.Fatalf("%v: q did not close the viewer", size)
 		}
-		press(m, "e", "enter")
+		press(m, " ", "enter")
 		if m.viewer != nil || !m.threadOpen {
 			t.Fatalf("%v: with the preview collapsed, enter does not open the thread", size)
 		}
-		press(m, "e")
+		press(m, " ")
 		m.focus = PaneThread
 		press(m, "enter")
 		if m.viewer == nil || m.viewer.file.Name != "sunset.png" {

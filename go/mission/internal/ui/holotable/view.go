@@ -301,6 +301,9 @@ func (m *Model) Render() string {
 		_, _, _, box := m.actionsBox()
 		frame = m.overlay(frame, strings.Join(box, "\n"))
 	}
+	if m.runPick != nil {
+		frame = m.overlay(frame, m.runPickBox())
+	}
 	if m.help {
 		frame = m.overlay(frame, m.helpBox())
 	}

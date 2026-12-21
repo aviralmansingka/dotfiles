@@ -244,13 +244,13 @@ func TestLongMessageCollapses(t *testing.T) {
 	if start, end := m.mainStarts[m.mainCur], m.mainStarts[m.mainCur+1]-1; end-start != 22 || start < m.mainVP.YOffset() || end > m.mainVP.YOffset()+m.mainVP.Height() {
 		t.Fatalf("the selected message is not wholly in view: %d..%d in %d+%d", start, end, m.mainVP.YOffset(), m.mainVP.Height())
 	}
-	// e pins it collapsed while selected, and again pins it open after
+	// space pins it collapsed while selected, and again pins it open after
 	// the cursor leaves.
-	press(m, "e")
+	press(m, " ")
 	if main = mainColumn(m); strings.Contains(main, "row 07") || !strings.Contains(main, "▸ 14 more lines") {
 		t.Fatalf("e did not collapse it:\n%s", main)
 	}
-	press(m, "e", "j")
+	press(m, " ", "j")
 	if main = mainColumn(m); !strings.Contains(main, "row 20") || !strings.Contains(main, "▾ collapse") {
 		t.Fatalf("pinned open, it collapsed when the cursor left:\n%s", main)
 	}
