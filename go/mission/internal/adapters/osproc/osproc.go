@@ -3,7 +3,9 @@ package osproc
 import (
 	"context"
 	"os/exec"
+	"strings"
 	"syscall"
+	"time"
 
 	"mission.local/prototype/internal/ports/proc"
 )
@@ -43,4 +45,11 @@ func (p *process) Signal(sig syscall.Signal) error {
 		return syscall.Kill(-p.cmd.Process.Pid, sig)
 	}
 	return p.cmd.Process.Signal(sig)
+}
+
+func UnitEnabled(unit string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, e := exec.CommandContext(ctx, "systemctl", "--user", "is-enabled", unit).Output()
+	return e == nil && strings.TrimSpace(string(out)) == "enabled"
 }
