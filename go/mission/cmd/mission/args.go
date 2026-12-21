@@ -100,6 +100,8 @@ func busOption(verb, key string) (value, isSwitch bool) {
 	switch verb {
 	case "migrate":
 		return key == "only", false
+	case "project":
+		return key == "label", false
 	case "repo":
 		return key == "tracker" || key == "github-repo" || key == "linear-team" || key == "linear-state", false
 	case "complete", "fail":

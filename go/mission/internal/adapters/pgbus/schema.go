@@ -299,6 +299,16 @@ CREATE TABLE mission_checkouts (
 	PRIMARY KEY (repo, machine)
 );
 `,
+	`
+ALTER TABLE channels ADD COLUMN archived_at TIMESTAMPTZ;
+ALTER TABLE channels ADD COLUMN archived_by TEXT COLLATE "C" NOT NULL DEFAULT '';
+
+CREATE TABLE mission_projects (
+	name  TEXT COLLATE "C" PRIMARY KEY,
+	repo  TEXT COLLATE "C" NOT NULL REFERENCES mission_repos(slug),
+	label TEXT COLLATE "C" NOT NULL DEFAULT ''
+);
+`,
 }
 
 const schemaVersionTable = `

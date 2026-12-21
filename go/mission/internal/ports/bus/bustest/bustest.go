@@ -36,6 +36,7 @@ func Run(t *testing.T, f Factory) {
 		{"AgentRepliesWakeAgentsOnlyOnMention", agentRepliesWakeAgentsOnlyOnMention},
 		{"RegisteredActorIsMentionable", registeredActorIsMentionable},
 		{"ChannelsPrefixAndPrivate", channels},
+		{"ArchiveKeepsHistoryAndRestores", archiveChannel},
 		{"ChannelReadPositions", channelReadPositions},
 		{"Follows", follows},
 		{"Watches", watches},
@@ -546,6 +547,58 @@ func registeredActorIsMentionable(t *testing.T, f Factory) {
 	if got := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "ana/captain-demo", Tags: true, UnreadOnly: true})).get(t); len(got) != 1 || got[0].Message.ID != m.ID {
 		t.Fatalf("tags = %+v", got)
 	}
+}
+
+func archiveChannel(t *testing.T, f Factory) {
+	store, open := f(t)
+	s := archiver(t, store)
+	ctx := context.Background()
+	m := post(t, s, bus.PostInput{Channel: "m/dotfiles/bus-store", Author: "ana", Text: "done"})
+	post(t, s, bus.PostInput{Channel: "general", Author: "ana", Text: "hi"})
+	if err := s.ArchiveChannel(ctx, "ana", "m/dotfiles/missing", true); !errors.Is(err, bus.ErrNotFound) {
+		t.Fatalf("unknown channel: %v", err)
+	}
+	if err := s.ArchiveChannel(ctx, "ana", "bad path", true); !errors.Is(err, bus.ErrInvalid) {
+		t.Fatalf("bad path: %v", err)
+	}
+	noErr(t, s.ArchiveChannel(ctx, "ana", "m/dotfiles/bus-store", true))
+	other := archiver(t, open(t))
+	byPath := func() map[string]bus.Channel {
+		out := map[string]bus.Channel{}
+		for _, c := range ok(other.Channels(ctx, bus.ChannelFilter{})).get(t) {
+			out[c.Path] = c
+		}
+		return out
+	}
+	got := byPath()
+	if c := got["m/dotfiles/bus-store"]; c.ArchivedAt == nil || c.ArchivedBy != "ana" || c.Count != 1 {
+		t.Fatalf("archived = %+v", c)
+	}
+	if c := got["general"]; c.ArchivedAt != nil || c.ArchivedBy != "" {
+		t.Fatalf("untouched = %+v", c)
+	}
+	if read := ok(other.Read(ctx, bus.ReadFilter{Channel: "m/dotfiles/bus-store"})).get(t); !eq(ids(read), []int64{m.ID}) {
+		t.Fatalf("history = %v", read)
+	}
+	noErr(t, other.ArchiveChannel(ctx, "ana", "m/dotfiles/bus-store", false))
+	if c := byPath()["m/dotfiles/bus-store"]; c.ArchivedAt != nil || c.ArchivedBy != "" {
+		t.Fatalf("restored = %+v", c)
+	}
+}
+
+func archiver(t *testing.T, s bus.Store) interface {
+	bus.Store
+	bus.Archiver
+} {
+	t.Helper()
+	a, ok := s.(interface {
+		bus.Store
+		bus.Archiver
+	})
+	if !ok {
+		t.Fatalf("%T cannot archive channels", s)
+	}
+	return a
 }
 
 func channels(t *testing.T, f Factory) {

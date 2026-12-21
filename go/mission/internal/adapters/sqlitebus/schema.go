@@ -377,6 +377,16 @@ CREATE TABLE mission_checkouts (
 	PRIMARY KEY (repo, machine)
 ) WITHOUT ROWID;
 `,
+	`
+ALTER TABLE channels ADD COLUMN archived_at TEXT;
+ALTER TABLE channels ADD COLUMN archived_by TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE mission_projects (
+	name  TEXT PRIMARY KEY,
+	repo  TEXT NOT NULL REFERENCES mission_repos(slug),
+	label TEXT NOT NULL DEFAULT ''
+) WITHOUT ROWID;
+`,
 }
 
 const schemaVersionTable = `

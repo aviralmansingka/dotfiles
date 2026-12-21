@@ -31,6 +31,8 @@ type Backend interface {
 	missions.Missions
 	missions.Outbox
 	missions.Repos
+	missions.Projects
+	bus.Archiver
 	Attachment(ctx context.Context, ref string) (bus.Attachment, string, error)
 	SetPresence(ctx context.Context, actor string, ttl time.Duration) error
 	Live(ctx context.Context, actor string) (bool, error)
@@ -292,6 +294,12 @@ func methods() map[string]method {
 				return nil, err
 			}
 			return nil, h.Backend.CreateChannel(ctx, a.Path, a.Private, a.Actor)
+		}),
+		"archive_channel": call(false, false, func(ctx context.Context, h *Handler, p string, a archiveArgs) (any, error) {
+			if err := as(p, a.Actor); err != nil {
+				return nil, err
+			}
+			return nil, h.Backend.ArchiveChannel(ctx, a.Actor, a.Path, a.Archived)
 		}),
 		"actors": call(false, false, func(ctx context.Context, h *Handler, p string, _ struct{}) (any, error) { return h.Backend.Actors(ctx) }),
 		"register_actor": call(false, false, func(ctx context.Context, h *Handler, p string, a registerArgs) (any, error) {

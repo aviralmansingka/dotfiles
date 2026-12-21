@@ -26,6 +26,7 @@ import (
 	"mission.local/prototype/internal/app/watch"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/missions"
 	"mission.local/prototype/internal/ports/proc"
 )
 
@@ -48,6 +49,7 @@ type app struct {
 	BeatEvery time.Duration
 	Version   func() string
 	Writer    string
+	Projects  missions.Projects
 }
 
 func loadApp(vault, writer string) (*app, error) {
@@ -59,7 +61,9 @@ func loadApp(vault, writer string) (*app, error) {
 	if e != nil {
 		return nil, e
 	}
-	return newApp(store, writer), nil
+	a := newApp(store, writer)
+	a.Projects = b
+	return a, nil
 }
 
 func storeOn(vault string, b missionBus) (*missionstore.Store, error) {

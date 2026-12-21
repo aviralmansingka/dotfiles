@@ -17,7 +17,7 @@ import (
 
 func remote(t *testing.T, base, token string) missionstest.Stores {
 	c := client(t, base, token)
-	return missionstest.Stores{Missions: c, Outbox: c, Repos: c}
+	return missionstest.Stores{Missions: c, Outbox: c, Repos: c, Projects: c}
 }
 
 func TestMissionsConformanceOverSQLite(t *testing.T) {

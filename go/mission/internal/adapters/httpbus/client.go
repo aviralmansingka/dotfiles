@@ -252,6 +252,10 @@ func (c *Client) CreateChannel(ctx context.Context, path string, private bool, a
 	return c.call(ctx, "create_channel", channelArgs{Path: path, Private: private, Actor: actor}, nil)
 }
 
+func (c *Client) ArchiveChannel(ctx context.Context, actor, path string, archived bool) error {
+	return c.call(ctx, "archive_channel", archiveArgs{Actor: actor, Path: path, Archived: archived}, nil)
+}
+
 func (c *Client) Actors(ctx context.Context) ([]bus.Actor, error) {
 	return get[[]bus.Actor](c, ctx, "actors", struct{}{})
 }

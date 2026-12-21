@@ -16,12 +16,13 @@ import (
 type Fake struct {
 	Now func() time.Time
 
-	mu      sync.Mutex
-	docs    map[string]missions.Doc
-	journal map[string][]missions.JournalEntry
-	outbox  []fakeOutbound
-	seq     int64
-	repos   map[string]mission.Repo
+	mu       sync.Mutex
+	docs     map[string]missions.Doc
+	journal  map[string][]missions.JournalEntry
+	outbox   []fakeOutbound
+	seq      int64
+	repos    map[string]mission.Repo
+	projects map[string]mission.Project
 }
 
 type fakeOutbound struct {
@@ -30,7 +31,7 @@ type fakeOutbound struct {
 }
 
 func NewFake() *Fake {
-	return &Fake{docs: map[string]missions.Doc{}, journal: map[string][]missions.JournalEntry{}, repos: map[string]mission.Repo{}}
+	return &Fake{docs: map[string]missions.Doc{}, journal: map[string][]missions.JournalEntry{}, repos: map[string]mission.Repo{}, projects: map[string]mission.Project{}}
 }
 
 func (f *Fake) now() time.Time {
@@ -211,4 +212,38 @@ func (f *Fake) PutMissionRepo(_ context.Context, r mission.Repo) (mission.Repo, 
 	}
 	f.repos[r.Slug] = merged
 	return merged, nil
+}
+
+func (f *Fake) MissionProjects(_ context.Context) ([]mission.Project, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []mission.Project{}
+	for _, p := range f.projects {
+		out = append(out, p)
+	}
+	slices.SortFunc(out, func(a, b mission.Project) int { return cmp.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
+func (f *Fake) PutMissionProject(_ context.Context, p mission.Project) error {
+	if err := missions.CheckProject(p); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.repos[p.Repo]; !ok {
+		return fmt.Errorf("%w: repo %s is not registered", bus.ErrNotFound, p.Repo)
+	}
+	f.projects[p.Name] = p
+	return nil
+}
+
+func (f *Fake) DeleteMissionProject(_ context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.projects[name]; !ok {
+		return fmt.Errorf("%w: project %s", bus.ErrNotFound, name)
+	}
+	delete(f.projects, name)
+	return nil
 }
