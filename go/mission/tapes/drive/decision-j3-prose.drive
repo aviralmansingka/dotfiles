@@ -1,0 +1,32 @@
+# J3: a question with no options opens at the prompt; alt+enter breaks a
+# line and enter sends prose with no mission.pick.
+#   scripts/holo-drive go/mission/tapes/drive/decision-j3-prose.drive
+size 140x40
+env MISSION_HOLOTABLE_MOTION=off
+
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/decision-mission.sh" copy
+run mission ask sandbox/copy S01 --as captain-copy --text "What should the empty Decisions view say?" >"$MISSION_STATE/../ask.json"
+run (eval "$(jq -r .data.next "$MISSION_STATE/../ask.json")" --timeout 120s >"$MISSION_STATE/../answer.json") &
+
+start holotable
+wait /holotable/
+key g d
+wait /Decisions · 1 waiting/
+expect /prose · alt\+enter new line/
+type Nothing waits on you.
+key M-Enter
+type Answered decisions stay below.
+wait /Answered decisions stay below\./
+capture j3-prose
+key Enter
+wait /answered S01/
+expect-not /Decisions ·/
+
+run mission read m/sandbox/copy --label kind=answer --as ""
+expect-run /"text": "Nothing waits on you\.\\nAnswered decisions stay below\."/
+expect-run /"mission\.question"/
+run mission read m/sandbox/copy --label kind=answer --as "" | jq '[.data.messages[].labels["mission.pick"]] | map(select(. != null)) | length'
+expect-run /^0/
+run sleep 2; cat "$MISSION_STATE/../answer.json"
+expect-run /Nothing waits on you\./
+run rm -rf "${TMPDIR:-/tmp}/mission-cli-locks"

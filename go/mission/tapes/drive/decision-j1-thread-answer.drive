@@ -1,0 +1,47 @@
+# J1: a captain asks you to choose; you find it in the inbox, open its
+# thread, press a, take the recommended option with a note, and the
+# captain's mission wait returns your answer, which the ledger records.
+#   scripts/holo-drive go/mission/tapes/drive/decision-j1-thread-answer.drive
+size 140x40
+env MISSION_HOLOTABLE_MOTION=off
+
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/decision-mission.sh" decisions
+run mission ask sandbox/decisions S01 --as captain-decisions --to general --text "Where should a decision keep its options?" --option "Labels on the post; flat k=v" --option "A JSON body; one typed field" --option "A sidecar file; off the bus" --recommend 2 >"$MISSION_STATE/../ask.json"
+run (eval "$(jq -r .data.next "$MISSION_STATE/../ask.json")" --timeout 120s >"$MISSION_STATE/../answer.json") &
+
+start holotable
+wait /holotable/
+key g i
+wait /@ Inbox/
+key 5
+wait /Where should a decision keep its options/
+capture j1-inbox
+key Enter
+wait /Reply… · a answers/
+expect /◆ decision/
+key a
+wait /Decisions · 1 waiting/
+expect /★ recommended/
+expect /enter sends 2/
+capture j1-float
+type #
+type Keep the text fallback.
+wait /❯ 2 # Keep the text fallback\./
+expect /2 = A JSON body/
+capture j1-note
+key Enter
+wait /answered S01/
+wait /✓ decided/
+expect-not /◆ decision/
+capture j1-thread
+
+run mission read commander --label kind=answer --as ""
+expect-run /"mission.pick": "2"/
+expect-run /2\. A JSON body\\n\\nKeep the text fallback\./
+run mission steps sandbox/decisions --record --as "" | jq -r '[.. | objects | select(.type? == "decision") | .summary] | first'
+expect-run /^2\. A JSON body/
+run sleep 2; cat "$MISSION_STATE/../answer.json"
+expect-run /2\. A JSON body/
+run mission ask --list sandbox/decisions --as "" | jq '.data.pending | length'
+expect-run /^0/
+run rm -rf "${TMPDIR:-/tmp}/mission-cli-locks"

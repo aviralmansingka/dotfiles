@@ -1,0 +1,35 @@
+# J4: decisions from two missions share one rail, grouped by mission with
+# a waiting count. Context shows the posts before a decision. Each answer
+# moves to the next waiting one, and the last closes the float.
+#   scripts/holo-drive go/mission/tapes/drive/decision-j4-triage.drive
+size 140x40
+env MISSION_HOLOTABLE_MOTION=off
+
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/decision-mission.sh" decisions
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/decision-mission.sh" gates
+run mission post m/sandbox/decisions "The tracker sync broke twice this week." --as captain-decisions >/dev/null
+run mission ask sandbox/decisions S01 --as captain-decisions --text "Pin the sync to a nightly run?" --option yes --option no --recommend yes >/dev/null
+run mission ask sandbox/decisions S01 --as captain-decisions --text "Where should options live?" --option Labels --option "JSON body" --recommend 2 >/dev/null
+run mission ask sandbox/gates S01 --as captain-gates --text "Which branch ships?" --option main --option dev --recommend main >/dev/null
+
+start holotable
+wait /holotable/
+key g d
+wait /Decisions · 3 waiting/
+expect /▾ sandbox\/decisions 2/
+expect /▾ sandbox\/gates 1/
+type ]
+wait /before it in m\/sandbox\/decisions/
+capture j4-context
+type [
+key Enter
+wait /Decisions · 2 waiting/
+expect /Where should options live/
+key Enter
+wait /Decisions · 1 waiting/
+expect /Which branch ships/
+capture j4-last
+key Enter
+wait /answered S01/
+expect-not /Decisions ·/
+run rm -rf "${TMPDIR:-/tmp}/mission-cli-locks"
