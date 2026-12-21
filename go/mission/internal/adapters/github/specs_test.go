@@ -57,3 +57,8 @@ func TestSpecsRecoverFromAFailedLink(t *testing.T) {
 		t.Fatalf("recovered spec has %d steps and %d items", len(snap.Spec.Mission.Steps), len(snap.Items))
 	}
 }
+
+func TestLiveCheckPassesAgainstTheFake(t *testing.T) {
+	s, _ := fakeSpecs(t, "aviralmansingka")
+	missionstest.RunLive(t, s, "fake")
+}

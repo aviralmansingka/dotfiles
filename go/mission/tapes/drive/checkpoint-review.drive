@@ -6,7 +6,7 @@ size 120x44
 env MISSION_HOLOTABLE_MOTION=off
 
 run mission actors register --as ""
-run mkdir -p "$MISSION_VAULT/../sandbox" && git init -q "$MISSION_VAULT/../sandbox" && mission repo add sandbox --checkout "$MISSION_VAULT/../sandbox" >/dev/null
+run mkdir -p "$MISSION_VAULT/../sandbox" && git init -q "$MISSION_VAULT/../sandbox" && mission repo add sandbox --checkout "$MISSION_VAULT/../sandbox" --tracker none >/dev/null
 run printf '%s\n' '---' 'title: Harness smoke' 'kind: research' 'goal: Prove one trooper, one checkpoint, one hand-off' 'steps:' '    - {id: S01, title: Write the note, acceptance: "notes/hello.md holds the line \"hello from S01\"."}' '    - {id: S02, title: Add the count script, acceptance: "`sh scripts/count.sh` prints a positive integer and nothing else."}' '    - {id: S03, title: Codex run}' 'checkpoints:' '    - {id: C01, after: S02, kind: human, question: "Do notes/hello.md and scripts/count.sh look right? Accept to merge S02 and let Codex run S03."}' '---' 'Smoke test.' >"$MISSION_VAULT/../brief.md"
 run mission define sandbox/harness-smoke --file "$MISSION_VAULT/../brief.md" >/dev/null
 run printf '# Result\n\n## Outcome\nPassed\n\n## Summary\nDone.\n\n## Changes\nAdded the file.\n\n## Evidence\n- notes/hello.md\n' >"$MISSION_VAULT/../result.md"

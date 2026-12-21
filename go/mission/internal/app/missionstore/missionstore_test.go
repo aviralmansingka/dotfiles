@@ -135,11 +135,11 @@ func TestFlushAcksInOrderAndStopsAtTheFirstFailure(t *testing.T) {
 	}
 }
 
-func TestReposDefaultToNoTrackerAndGuardSwitches(t *testing.T) {
+func TestProgrammaticReposDefaultToNoTrackerAndGuardSwitches(t *testing.T) {
 	s, f := open(t)
 	define(t, s)
 	r, err := s.Repo("sandbox")
-	if err != nil || r.Tracker != "vault" || r.Bindings["lab"] == "" {
+	if err != nil || r.Tracker != "none" || r.Bindings["lab"] == "" {
 		t.Fatalf("repo %+v, %v", r, err)
 	}
 	if _, err := s.Repo("missing"); code(err) != "repo_not_registered" {

@@ -51,7 +51,7 @@ A STEP is S01, REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SLUG)
 Setup and demo:
   mission checks                         List registered check presets
   mission repo list                       Show checkout bindings and tracker settings
-  mission repo add REPO --checkout DIR [--remote URL] [--tracker vault]
+  mission repo add REPO --checkout DIR --tracker none [--remote URL]
   mission repo add REPO --checkout DIR --tracker github --github-repo OWNER/REPO
   mission repo add REPO --checkout DIR --tracker linear --linear-team KEY_OR_UUID
       [--linear-state STATUS=NAME]...    Example: --linear-state 'waiting=In Review'
@@ -63,7 +63,8 @@ Setup and demo:
                                          Move the vault ledger at --vault onto the bus, once
 
 Mission tickets:
-  The bus (MISSION_BUS) is the store. Default: no tracker. Omit --tracker to keep existing settings.
+  The bus (MISSION_BUS) is the store. A new repo names its tracker: github, linear or none.
+  Omit --tracker to keep an existing repo's settings.
   GitHub uses GITHUB_TOKEN or gh auth token. Linear uses LINEAR_API_KEY.
   Tickets or queued writes prevent a destination change. Each mission has one issue.
   After the bus commits, writes refresh the marked block and labels. Older missions

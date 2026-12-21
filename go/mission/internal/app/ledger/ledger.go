@@ -139,6 +139,9 @@ func (s Ledger) Create(m mission.Mission) (mission.Record, error) {
 	if e := s.selectTracker(m.Repo); e != nil {
 		return rec, e
 	}
+	if repo, e := s.Repos.Repo(m.Repo); e == nil && repo.Tracker == "" {
+		return rec, mission.Problem("tracker_unset", "choose where %s missions live first:\n  mission repo add %s --checkout DIR --tracker github --github-repo OWNER/REPO\n  mission repo add %s --checkout DIR --tracker linear --linear-team KEY\n  mission repo add %s --checkout DIR --tracker none", m.Repo, m.Repo, m.Repo, m.Repo)
+	}
 	m.ID = mission.UID("mission-")
 	m.Schema = 1
 	m.Created = mission.Now()

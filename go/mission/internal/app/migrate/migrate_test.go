@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 
 	"mission.local/prototype/internal/adapters/vaultfs"
@@ -107,9 +108,19 @@ func TestImportRefusesAMovedOrForeignRecord(t *testing.T) {
 	if _, err := m.Run(context.Background(), Options{Only: "sandbox/next-up"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := v.Update("sandbox/next-up", "old cli", func(r *mission.Record) error { r.State.Question = "moved on"; return nil }); err != nil {
+	d, err := v.Dir("sandbox/next-up")
+	if err != nil {
 		t.Fatal(err)
 	}
+	state := filepath.Join(d, "state.md")
+	b, err := os.ReadFile(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(state, []byte(regexp.MustCompile(`(?m)^revision: \d+$`).ReplaceAllString(string(b), "revision: 9")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	rep, err := m.Run(context.Background(), Options{Only: "sandbox/next-up"})
 	if err != nil {
 		t.Fatal(err)

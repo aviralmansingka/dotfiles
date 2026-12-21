@@ -27,14 +27,16 @@ refuses missions whose runs still hold a step unless given `--include-active`, a
 
 ## Mission tickets
 
-The bus is the store. By default (`vault`, meaning no tracker), no ticket leaves the machine.
-Use `mission repo add` again to set a tracker for all checkouts of a repository.
-Omit `--tracker` to keep the current settings. `mission repo list` shows them.
+The bus is the store. A new repo names its tracker: `github`, `linear`, or `none`
+(scratch work that never leaves the bus). A `--remote` under `MISSION_GITHUB_OWNER`
+infers GitHub. `define` refuses a repo whose tracker was never chosen, such as one
+`mission migrate` brought over from the vault. Use `mission repo add` again to change
+the tracker; omit `--tracker` to keep it. `mission repo list` shows the settings.
 
 ```sh
 mission repo add personal --checkout ~/personal --tracker github --github-repo OWNER/REPO
 mission repo add work --checkout ~/work --tracker linear --linear-team OPS --linear-state 'waiting=Review' --linear-state succeeded=Shipped
-mission repo add local --checkout ~/local --tracker vault
+mission repo add scratch --checkout ~/scratch --tracker none
 ```
 
 GitHub uses `GITHUB_TOKEN` or the token from `gh auth token`. Linear uses

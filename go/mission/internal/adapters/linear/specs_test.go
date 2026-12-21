@@ -66,3 +66,8 @@ func TestSpecsUseStableIDsAndWorkflowStates(t *testing.T) {
 func missionViews(key, state string, assign bool) missions.View {
 	return missions.View{Items: []missions.ItemView{{Key: key, State: state, Assign: assign}}}
 }
+
+func TestLiveCheckPassesAgainstTheFake(t *testing.T) {
+	s, _ := fakeSpecs(t)
+	missionstest.RunLive(t, s, "fake")
+}

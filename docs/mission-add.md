@@ -5,7 +5,8 @@ Write a brief, define the mission from it, start its crew, and watch it run.
 1. Register the checkout once per host, unless `mission repo list` shows it.
 
    ```sh
-   mission repo add REPO --checkout ~/REPO
+   mission repo add REPO --checkout ~/REPO --tracker github --github-repo OWNER/REPO
+   mission repo add REPO --checkout ~/REPO --tracker linear --linear-team KEY
    ```
 
 2. Write the brief, for example `brief.md`. Give each step instructions, acceptance

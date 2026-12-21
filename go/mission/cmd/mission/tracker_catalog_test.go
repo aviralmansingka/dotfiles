@@ -30,7 +30,7 @@ func fakeGitHub(t *testing.T) *githubfake.Server {
 }
 
 func TestTrackerSoloFlow(t *testing.T) {
-	for _, flags := range [][]string{{"vault"}, {"github", "--github-repo", "example/demo"}, {"linear", "--linear-team", linearfake.TeamKey, "--linear-state", "ready=Todo", "--linear-state", "succeeded=Done"}} {
+	for _, flags := range [][]string{{"none"}, {"github", "--github-repo", "example/demo"}, {"linear", "--linear-team", linearfake.TeamKey, "--linear-state", "ready=Todo", "--linear-state", "succeeded=Done"}} {
 		t.Run(flags[0], func(t *testing.T) {
 			gh := fakeGitHub(t)
 			lin := linearfake.New(t)
@@ -60,7 +60,7 @@ func TestTrackerSoloFlow(t *testing.T) {
 				t.Fatalf("status %s queue %+v", st.Status, st.Outbox)
 			}
 			switch flags[0] {
-			case "vault":
+			case "none":
 				if st.Ticket != nil || gh.Count() != 0 || lin.Count() != 0 {
 					t.Fatal("an untracked mission reached a tracker")
 				}
@@ -128,7 +128,7 @@ func TestTrackerSwitchRefused(t *testing.T) {
 		_, err := cli(t, s, "define", h, "--file", brief)
 		must(t, err)
 	}
-	for _, flags := range [][]string{{"--tracker", "vault"}, {"--tracker", "linear", "--linear-team", "OPS"}, {"--tracker", "github", "--github-repo", "other/demo"}} {
+	for _, flags := range [][]string{{"--tracker", "none"}, {"--tracker", "linear", "--linear-team", "OPS"}, {"--tracker", "github", "--github-repo", "other/demo"}} {
 		err := setTracker(t, s, checkout, flags...)
 		wantCode(t, err, "tracker_in_use")
 		if !strings.Contains(err.Error(), "dotfiles/one") || !strings.Contains(err.Error(), "dotfiles/two") || strings.Contains(err.Error(), "dotfiles/solo") {
@@ -140,9 +140,41 @@ func TestTrackerSwitchRefused(t *testing.T) {
 
 func TestTrackerOptions(t *testing.T) {
 	s, checkout, _ := soloFixture(t)
-	for _, flags := range [][]string{{"--tracker", "other"}, {"--tracker", "github"}, {"--tracker", "github", "--github-repo", "a/.."}, {"--tracker", "linear"}, {"--tracker", "linear", "--linear-team", "OPS", "--linear-state", "typo=Done"}, {"--tracker", "vault", "--linear-team", "OPS"}} {
+	for _, flags := range [][]string{{"--tracker", "other"}, {"--tracker", "github"}, {"--tracker", "github", "--github-repo", "a/.."}, {"--tracker", "linear"}, {"--tracker", "linear", "--linear-team", "OPS", "--linear-state", "typo=Done"}, {"--tracker", "none", "--linear-team", "OPS"}, {"--tracker", "vault"}} {
 		wantCode(t, setTracker(t, s, checkout, flags...), "usage")
 	}
 	_, err := parseArgs([]string{"claim", "--tracker", "github"})
 	wantCode(t, err, "usage")
+}
+
+func TestANewRepoChoosesItsTracker(t *testing.T) {
+	t.Setenv("MISSION_ACTOR", "")
+	t.Setenv("MISSION_GITHUB_OWNER", "aviralmansingka")
+	s, e := openApp(t, t.TempDir())
+	must(t, e)
+	checkout := t.TempDir()
+	_, e = cli(t, s, "repo", "add", "dotfiles", "--checkout", checkout)
+	wantCode(t, e, "usage")
+	_, e = cli(t, s, "repo", "add", "work", "--checkout", checkout, "--remote", "git@github.com:acme/api.git")
+	wantCode(t, e, "usage")
+	v, e := cli(t, s, "repo", "add", "dotfiles", "--checkout", checkout, "--remote", "git@github.com:aviralmansingka/dotfiles.git")
+	must(t, e)
+	if r := v.(mission.Repo); r.Tracker != "github" || r.GitHubRepo != "aviralmansingka/dotfiles" {
+		t.Fatalf("inferred %+v", r)
+	}
+	v, e = cli(t, s, "repo", "add", "dotfiles", "--checkout", t.TempDir())
+	must(t, e)
+	if r := v.(mission.Repo); r.Tracker != "github" || len(r.Bindings) != 1 {
+		t.Fatalf("a second checkout changed the tracker: %+v", r)
+	}
+}
+
+func TestDefineRefusesARepoWhoseTrackerWasNeverChosen(t *testing.T) {
+	t.Setenv("MISSION_ACTOR", "")
+	s, e := openApp(t, t.TempDir())
+	must(t, e)
+	_, e = s.Store.Registry.PutMissionRepo(t.Context(), mission.Repo{Slug: "legacy", Bindings: map[string]string{"lab": t.TempDir()}})
+	must(t, e)
+	_, e = s.ledger().Create(mission.Mission{Repo: "legacy", Slug: "new-work", Title: "New", Goal: "Refuse", Kind: "research", Steps: []mission.Step{{Title: "One"}}})
+	wantCode(t, e, "tracker_unset")
 }
