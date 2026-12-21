@@ -26,7 +26,7 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
   mission presence [--ttl 30s] | presence --off
       Hold (or drop) a live-session lease for TTL; mission dispatch leaves
       mentions of a live actor to its running session.
-  mission channels [prefix] | channels create PATH [--private]
+  mission channels [prefix] | channels create PATH [--private] | channels archive|restore PATH
   mission post CHANNEL|ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--evidence PATH]...
       [--idempotency-key K]
   mission reply ID TEXT [same options as post]
@@ -186,26 +186,28 @@ func cmdBus(a Args, parseErr error) int {
 }
 
 var busSubOptions = map[string][]string{
-	"channels":        {},
-	"actors register": {},
-	"channels create": {"private"},
-	"inbox":           {"unread", "reason", "wait", "after", "limit", "snoozed", "done"},
-	"tags":            {"unread", "reason", "wait", "after", "limit"},
-	"inbox mark":      {"through", "unread"},
-	"inbox snooze":    {"until", "for", "off"},
-	"inbox done":      {"undo"},
-	"inbox follow":    {},
-	"inbox unfollow":  {},
-	"inbox follows":   {},
-	"attachment get":  {"output"},
-	"unfurl":          {"fresh"},
-	"schedule cancel": {},
-	"schedules run":   {},
+	"channels":         {},
+	"actors register":  {},
+	"channels create":  {"private"},
+	"channels archive": {},
+	"channels restore": {},
+	"inbox":            {"unread", "reason", "wait", "after", "limit", "snoozed", "done"},
+	"tags":             {"unread", "reason", "wait", "after", "limit"},
+	"inbox mark":       {"through", "unread"},
+	"inbox snooze":     {"until", "for", "off"},
+	"inbox done":       {"undo"},
+	"inbox follow":     {},
+	"inbox unfollow":   {},
+	"inbox follows":    {},
+	"attachment get":   {"output"},
+	"unfurl":           {"fresh"},
+	"schedule cancel":  {},
+	"schedules run":    {},
 }
 
 func busSubcommand(verb, sub string) string {
 	switch {
-	case verb == "channels" && sub == "create", verb == "attachment" && sub == "get", verb == "actors" && sub == "register",
+	case verb == "channels" && (sub == "create" || sub == "archive" || sub == "restore"), verb == "attachment" && sub == "get", verb == "actors" && sub == "register",
 		verb == "inbox" && (sub == "mark" || sub == "snooze" || sub == "done" || sub == "follow" || sub == "unfollow" || sub == "follows"),
 		verb == "schedule" && sub == "cancel", verb == "schedules" && sub == "run":
 		return verb + " " + sub
@@ -252,8 +254,23 @@ func runBus(ctx context.Context, s bus.Store, a Args, actor, base string, out bu
 			out["channel"], out["next"] = path, base+" read "+ledger.ShellQuote(path)
 			return nil
 		}
+		if a.At(1) == "archive" || a.At(1) == "restore" {
+			if len(a.Pos) != 3 {
+				return mission.Problem("usage", "channels %s PATH", a.At(1))
+			}
+			archiver, ok := s.(bus.Archiver)
+			if !ok {
+				return mission.Problem("unsupported", "this bus cannot archive channels")
+			}
+			path := a.At(2)
+			if err := archiver.ArchiveChannel(ctx, actor, path, a.At(1) == "archive"); err != nil {
+				return err
+			}
+			out["channel"], out["archived"], out["next"] = path, a.At(1) == "archive", base+" channels"
+			return nil
+		}
 		if len(a.Pos) > 2 {
-			return mission.Problem("usage", "channels [prefix] | channels create PATH [--private]")
+			return mission.Problem("usage", "channels [prefix] | channels create PATH [--private] | channels archive|restore PATH")
 		}
 		prefix := strings.TrimSuffix(a.At(1), "/")
 		if a.At(1) != "" {

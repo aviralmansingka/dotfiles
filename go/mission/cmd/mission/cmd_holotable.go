@@ -196,10 +196,13 @@ func cmdHolotable(a Args, parseErr error) int {
 			return emit(nil, err)
 		}
 		go tasks.Run(ctx, every)
-		opts = append(opts, holotable.WithTasks(tasks))
+		opts = append(opts, holotable.WithTasks(tasks), holotable.WithProjects(holotable.DemoProjects{}))
 	}
 	if !a.Has("demo") {
 		opts = append(opts, holotable.WithCheckpoints(holotableCheckpoints{vault: statePath(a)}), holotable.WithAgents(newHolotableAgents(statePath(a))), holotableTasks(statePath(a), s))
+		if projects, ok := holotableProjectSource(statePath(a), s); ok {
+			opts = append(opts, projects)
+		}
 	}
 	rates, err := spend.LoadRates(spend.RatesPath())
 	if err != nil {

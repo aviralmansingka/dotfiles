@@ -830,6 +830,30 @@ func (s *Store) CreateChannel(ctx context.Context, path string, private bool, ac
 	})
 }
 
+func (s *Store) ArchiveChannel(ctx context.Context, actor, path string, archived bool) error {
+	if err := bus.ValidActor(actor); err != nil {
+		return err
+	}
+	if err := bus.ValidChannel(path); err != nil {
+		return err
+	}
+	now := s.stamp()
+	at, by := sql.NullTime{Time: now, Valid: archived}, actor
+	if !archived {
+		by = ""
+	}
+	return s.tx(ctx, func(tx q) error {
+		res, err := tx.ExecContext(ctx, `UPDATE channels SET archived_at = ?, archived_by = ? WHERE path = ?`, at, by, path)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("%w: channel %s", bus.ErrNotFound, path)
+		}
+		return recordChange(ctx, tx, 0, "archive", actor, now)
+	})
+}
+
 func (s *Store) Channels(ctx context.Context, f bus.ChannelFilter) ([]bus.Channel, error) {
 	if f.Actor != "" {
 		if err := bus.ValidActor(f.Actor); err != nil {
@@ -850,7 +874,7 @@ func (s *Store) Channels(ctx context.Context, f bus.ChannelFilter) ([]bus.Channe
 	if len(where) > 0 {
 		clause = "WHERE " + strings.Join(where, " AND ")
 	}
-	rows, err := s.q().QueryContext(ctx, `SELECT c.path, c.private, c.created_by, c.created_at,
+	rows, err := s.q().QueryContext(ctx, `SELECT c.path, c.private, c.created_by, c.created_at, c.archived_at, c.archived_by,
 	COALESCE((SELECT MAX(id) FROM messages WHERE channel = c.path), 0),
 	(SELECT COUNT(*) FROM messages WHERE channel = c.path),
 	CASE WHEN ?::text = '' THEN 0 ELSE (
@@ -865,10 +889,15 @@ FROM channels c `+clause+` ORDER BY c.path`, args...)
 	var out []bus.Channel
 	for rows.Next() {
 		var c bus.Channel
-		if err := rows.Scan(&c.Path, &c.Private, &c.CreatedBy, &c.CreatedAt, &c.LastID, &c.Count, &c.Unread); err != nil {
+		var archived sql.NullTime
+		if err := rows.Scan(&c.Path, &c.Private, &c.CreatedBy, &c.CreatedAt, &archived, &c.ArchivedBy, &c.LastID, &c.Count, &c.Unread); err != nil {
 			return nil, err
 		}
 		c.CreatedAt = c.CreatedAt.UTC()
+		if archived.Valid {
+			at := archived.Time.UTC()
+			c.ArchivedAt = &at
+		}
 		out = append(out, c)
 	}
 	return out, rows.Err()

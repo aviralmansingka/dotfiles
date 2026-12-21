@@ -80,6 +80,13 @@ func (f Filter) Match(d Doc) bool {
 	return (f.Repo == "" || f.Repo == d.Repo) && (!f.Open || !Finished(d.Status))
 }
 
+func CheckProject(p mission.Project) error {
+	if err := p.Validate(); err != nil {
+		return fmt.Errorf("%w: %v", bus.ErrInvalid, err)
+	}
+	return nil
+}
+
 func MergeRepo(old, next mission.Repo) (mission.Repo, error) {
 	if !mission.ValidSlug(next.Slug) {
 		return old, fmt.Errorf("%w: repository slug must be 3–64 lowercase letters/digits/hyphens", bus.ErrInvalid)

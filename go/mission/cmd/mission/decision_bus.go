@@ -78,3 +78,11 @@ func (b decisionBus) BlobPath(sha string) string {
 	}
 	return ""
 }
+
+func (b decisionBus) ArchiveChannel(ctx context.Context, actor, path string, archived bool) error {
+	a, ok := b.Store.(bus.Archiver)
+	if !ok {
+		return fmt.Errorf("%w: this bus cannot archive channels", bus.ErrInvalid)
+	}
+	return a.ArchiveChannel(ctx, actor, path, archived)
+}

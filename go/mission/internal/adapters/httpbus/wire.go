@@ -89,6 +89,12 @@ type labelArgs struct {
 	On    bool   `json:"on"`
 }
 
+type archiveArgs struct {
+	Actor    string `json:"actor"`
+	Path     string `json:"path"`
+	Archived bool   `json:"archived"`
+}
+
 type channelArgs struct {
 	Path    string `json:"path"`
 	Private bool   `json:"private"`
