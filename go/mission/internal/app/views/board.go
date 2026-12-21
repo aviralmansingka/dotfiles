@@ -22,7 +22,7 @@ type Views struct {
 	Host   git.Host
 }
 
-const stateReady = "ready"
+const StateReady = "ready"
 
 type StepRow struct {
 	Handle      string  `json:"handle"`
@@ -68,6 +68,8 @@ func (s *Views) Board(scope, state string) ([]StepRow, error) {
 	return out, nil
 }
 
+func (s *Views) Rows(r mission.Record) []StepRow { return s.rowsOf(r) }
+
 func (s *Views) rowsOf(r mission.Record) []StepRow {
 	next, nextErr := mission.NextStep(r.Mission, r.State)
 	rows := []StepRow{}
@@ -78,7 +80,7 @@ func (s *Views) rowsOf(r mission.Record) []StepRow {
 			row.TicketURL = r.State.Ticket.URL
 		}
 		if nextErr == nil && next.ID == st.ID && ss.Status != mission.StepRunning {
-			row.State = stateReady
+			row.State = StateReady
 		}
 		if r.State.Status == ledger.ClosedStatus && ss.Status != mission.StepPassed {
 			row.State = string(ledger.ClosedStatus)
@@ -144,7 +146,7 @@ func stepNext(r mission.Record, row StepRow) *string {
 		line = "mission claim " + ref + " --take"
 	case running:
 		line = "mission claim " + ref
-	case row.State == stateReady:
+	case row.State == StateReady:
 		line = "mission claim " + ref
 		if a, e := mission.FindAttempt(&r.State, row.Run); e == nil && a.Status == mission.AttemptFailed && a.Sortie == r.State.Sortie {
 			line = "mission retry " + ref + " --note TEXT"

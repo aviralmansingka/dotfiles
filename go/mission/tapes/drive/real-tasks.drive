@@ -1,0 +1,36 @@
+# Tasks over a real missions ledger. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/real-tasks.drive
+size 160x45
+
+run cp -R "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/lab-vault/." "$MISSION_VAULT/"
+run mission heartbeat sandbox/harness-smoke --attempt run-3 --as trooper-harness-smoke-3
+start holotable
+wait /◉ Tasks/
+key g t
+wait /tasks +oldest first +● live/
+wait /S03 Run a step end to end with Codex.*trooper-harness-smo/
+wait /1:[0-9][0-9] left/
+expect /S01 Draft the change/
+expect /review/
+expect /S01 Pick the next harness/
+expect-not /reconnecting|--demo/
+capture real-tasks-open
+
+key 6
+wait /tasks · completed|S01 Probe each harness binary/
+expect /S02 Claim and heartbeat a step/
+capture real-tasks-completed
+
+key 4
+wait /S03 Run a step end to end with Codex/
+key Enter
+wait /claimed by trooper-harness-smoke-3|trooper-harness-smoke-3/
+capture real-tasks-card
+key q
+sleep 0.3
+
+key 5
+wait /S01 Draft the change/
+key Enter
+wait /\[review\] C01: Is the draft ready to/
+capture real-tasks-review

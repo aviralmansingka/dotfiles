@@ -76,8 +76,13 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       owner, for, needs, held, result, reason), board's actions (stubbed in
       this prototype), the event history, and o opens the step's thread,
       where replies go: the tasks view and the card have no composer.
-      The task data is a prototype: only --demo has steps, from a demo
-      source whose steps change on their own every
+      Tasks read the missions ledger in $MISSION_VAULT (default ~/vault):
+      waiting (an earlier step is not done), ready (claimable), claimed
+      (a live claim, its lease counting down from the last heartbeat),
+      blocked (a checkpoint, a question, a stuck report or a stopped crew),
+      completed, failed and canceled. They follow the bus and re-read the
+      ledger every 5s. Without a ledger the view says so. --demo shows
+      demo steps instead, which change on their own every
       $MISSION_DEMO_TASK_EVERY (default 20s).
       ctrl+k (or ctrl+p) jumps, fuzzy, to a channel, a recent thread, an
       actor (which filters the view by that author) or a view; gc focuses
@@ -184,7 +189,7 @@ func cmdHolotable(a Args, parseErr error) int {
 		opts = append(opts, holotable.WithTasks(tasks))
 	}
 	if !a.Has("demo") {
-		opts = append(opts, holotable.WithCheckpoints(holotableCheckpoints{vault: vaultPath(a)}))
+		opts = append(opts, holotable.WithCheckpoints(holotableCheckpoints{vault: vaultPath(a)}), holotableTasks(vaultPath(a), s))
 	}
 	if !a.Has("no-unfurl") && !unfurl.Off(os.Getenv) {
 		opts = append(opts, holotable.WithUnfurler(unfurl.New(s, s)))

@@ -1,6 +1,7 @@
 package holotable
 
 import (
+	"cmp"
 	"fmt"
 	"image/color"
 	"sort"
@@ -229,7 +230,9 @@ func (m *Model) taskLines(w int) ([]string, []int, int, int) {
 	}
 	switch {
 	case m.tasksSrc == nil:
-		return empty("no task source: run with --demo")
+		return empty(cmp.Or(m.tasksNone, "no task source"))
+	case !m.tasksLoaded && m.errs[srcTasks] != nil:
+		return empty("tasks unavailable: " + errorText(m.errs[srcTasks]))
 	case !m.tasksLoaded:
 		return empty("loading…")
 	case len(m.taskRows) == 0 && len(m.taskChips) == 0 && m.taskTab == 0:
@@ -311,21 +314,28 @@ func (m *Model) taskLines(w int) ([]string, []int, int, int) {
 }
 
 // liveDot is board's live indicator: an accent dot and "live" while the feed
-// follows, a faint one while it reconnects.
-func (m *Model) liveDot(ok bool) string {
-	if ok {
+// follows, a faint one while it reconnects, and nothing without a source.
+func (m *Model) liveDot() string {
+	switch {
+	case m.tasksSrc == nil:
+		return ""
+	case m.errs[srcTasks] == nil:
 		return m.pal.fg(m.pal.accent).Render("●") + " " + m.bMuted().Render("live")
 	}
 	return m.bFaint().Render("● reconnecting")
 }
 
 // headLine is a title, faint meta, and the live dot at the right edge.
-func (m *Model) headLine(w int, title, meta string, focused, ok bool) string {
+func (m *Model) headLine(w int, title, meta string, focused bool) string {
 	left := " " + m.titleStyle(focused).Render(title)
 	if meta != "" {
 		left += "  " + m.bFaint().Render(meta)
 	}
-	dot := m.liveDot(ok) + " "
+	dot := m.liveDot()
+	if dot == "" {
+		return fit(left, w)
+	}
+	dot += " "
 	if lg.Width(left)+2+lg.Width(dot) > w {
 		return fit(left, w)
 	}
@@ -458,7 +468,7 @@ func (m *Model) mainHeadLines(w int) []string {
 		return m.headBox(w, head, sections, focused, note)
 	}
 	burger := m.burger()
-	title := m.headLine(inner-lg.Width(burger), "tasks", "oldest first", focused, m.errs[srcTasks] == nil && m.tasksSrc != nil)
+	title := m.headLine(inner-lg.Width(burger), "tasks", "oldest first", focused)
 	if covered {
 		title = m.closeTitle("task", inner-lg.Width(burger), focused, m.cardNote())
 	}
@@ -572,7 +582,9 @@ func (m *Model) detailLines(w int) []string {
 		add(m.bFaint().Render(fmt.Sprintf("%-7s", k)) + m.badge(actor) + " " +
 			m.bDim().Render(ansi.Truncate(m.who(actor), max(1, textW-7-pillW-1), "…")))
 	}
-	actorFact("owner", t.Owner)
+	if t.Owner != "" {
+		actorFact("owner", t.Owner)
+	}
 	if t.For != "" {
 		actorFact("for", t.For)
 	}
