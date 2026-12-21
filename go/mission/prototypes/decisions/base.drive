@@ -1,0 +1,29 @@
+size 140x40
+env MISSION_HOLOTABLE_MOTION=off
+run mission actors register --as ""
+run mission post m/dotfiles/holotable-decisions $'S02 · Structured decisions on the bus\nacceptance: a decision post carries its options and the answer carries the pick.' --as captain-holotable-decisions --label step=S02 >/dev/null
+run mission reply 1 'Claimed S02. Reading review/ask.go and decision.go first.' --as trooper-holotable-decisions-1 >/dev/null
+run mission reply 1 $'Today options are baked into the text as `- option` lines and the answer is free text.\nI can carry them as labels or as a JSON body.' --as trooper-holotable-decisions-1 >/dev/null
+run mission reply 1 $'@aviral Where should a decision keep its options?\n- Labels on the post\n- A JSON body on the post\n- A sidecar file in the mission dir\nRecommendation: A JSON body on the post' --as captain-holotable-decisions --label kind=decision --label step=S02 >/dev/null
+run mission post general 'Morning. Two missions waiting on you.' --as commander >/dev/null
+start holotable
+wait /holotable/
+key C-k
+type holotable-decisions
+key Enter
+sleep 0.4
+capture desk-channel
+key Enter
+sleep 0.5
+capture desk-thread
+key m
+sleep 0.5
+capture desk-max
+key m
+sleep 0.3
+size 50x30
+sleep 0.8
+capture phone-thread
+key q
+sleep 0.5
+capture phone-channel

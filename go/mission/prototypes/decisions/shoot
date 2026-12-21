@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+base=${1:?base dir}; out=${2:?out dir}; shift 2
+mkdir -p "$out"
+bin=$out/proto
+(cd "$here" && go build -o "$bin" .)
+sock=proto-decisions-$$
+"$bin" -list | while read -r name w h; do
+  if [[ $# -gt 0 && ! " $* " =~ " $name " ]]; then continue; fi
+  tmux -L "$sock-$name" new-session -d -x "$w" -y "$h" "$bin -base $base -screen $name; sleep 5"
+  sleep 0.6
+  tmux -L "$sock-$name" capture-pane -e -p -t 0 >"$out/$name.ansi"
+  tmux -L "$sock-$name" kill-server
+done
+node "$here/shot2x.js" "$out"/*.ansi
