@@ -76,7 +76,9 @@ func (m *Model) sheet() bool {
 	return area-m.besideW() < b.listMin
 }
 
-func (m *Model) columns() (side, main, thread int) { return m.split(m.motion.thread.pos) }
+func (m *Model) columns() (side, main, thread int) {
+	return m.split(m.motion.thread.pos, m.motion.max.pos)
+}
 
 func (m *Model) mainDrawn() int {
 	_, mainW, threadW := m.columns()
@@ -87,13 +89,17 @@ func (m *Model) mainDrawn() int {
 }
 
 func (m *Model) settled() (side, main, thread int) {
+	open, maxed := 0.0, 0.0
 	if m.threadOpen {
-		return m.split(1)
+		open = 1
 	}
-	return m.split(0)
+	if m.threadMax {
+		maxed = 1
+	}
+	return m.split(open, maxed)
 }
 
-func (m *Model) split(open float64) (side, main, thread int) {
+func (m *Model) split(open, maxed float64) (side, main, thread int) {
 	w := m.width
 	if m.sheet() {
 		if open == 0 {
@@ -101,10 +107,25 @@ func (m *Model) split(open float64) (side, main, thread int) {
 		}
 		return 0, w, w - m.stripW()
 	}
-	if m.threadMax && open > 0 {
-		thread = eased(open, w)
-		return 0, w - thread, thread
+	side, _, thread = m.rest(open)
+	if maxed > 0 {
+		side = min(eased(1-maxed, side), w)
+		thread = min(thread+eased(maxed, eased(open, w)-thread), w-side)
 	}
+	return side, w - side - thread, thread
+}
+
+func (m *Model) mainLaid() int {
+	_, mainW, _ := m.columns()
+	if p := m.motion.max.pos; p > 0 && p < 1 && !m.sheet() {
+		_, rest, _ := m.rest(m.motion.thread.pos)
+		return max(mainW, rest)
+	}
+	return mainW
+}
+
+func (m *Model) rest(open float64) (side, main, thread int) {
+	w := m.width
 	b := m.bp()
 	side = m.sideW()
 	switch {

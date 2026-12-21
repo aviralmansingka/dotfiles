@@ -14,8 +14,7 @@ func (m *Model) sidePaneW() int {
 	if m.drawer() {
 		return m.drawerW()
 	}
-	side, _, _ := m.columns()
-	return side
+	return m.sideW()
 }
 
 // drawerShown is how many columns of the drawer are drawn.
@@ -94,7 +93,7 @@ func (m *Model) hitAt(x, y int) hit {
 	if !m.watching() || x < 0 || y < 0 || x >= m.width || y >= m.height {
 		return none
 	}
-	sideW, mainW, threadW := m.columns()
+	sideW, _, threadW := m.columns()
 	headH := m.headH()
 	if dw := m.drawerShown(); dw > 0 {
 		if (x >= dw || m.focus != PaneSidebar) && y == 1 && x < dw+1+lg.Width(m.burger()) {
@@ -135,7 +134,7 @@ func (m *Model) hitAt(x, y int) hit {
 			line := m.mainVP.YOffset() + y - top
 			return hit{zone: zoneMain, row: rowAt(m.mainStarts, line, len(m.mainContent)), line: line, col: x - sideW}
 		case m.view.kind != entryTasks && (m.mode == ModeNormal || m.mode == ModeInsert):
-			return m.dockHit(y-top-rows, x-sideW, mainW, false)
+			return m.dockHit(y-top-rows, x-sideW, m.mainLaid(), false)
 		}
 		return none
 	case threadW > 0 && x >= sideW+m.mainDrawn()+m.threadEdge():
