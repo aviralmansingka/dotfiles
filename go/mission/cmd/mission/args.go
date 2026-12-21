@@ -28,6 +28,8 @@ func parseArgs(argv []string) (Args, error) {
 	booleans["record"] = true
 	booleans["resume"] = true
 	booleans["once"] = true
+	booleans["dry-run"] = true
+	booleans["include-active"] = true
 	values := map[string]bool{"vault": true, "checkout": true, "remote": true, "step": true, "id": true, "kind": true, "repo": true, "agent": true, "session-id": true, "session-file": true, "cwd": true, "attempt": true, "event-id": true, "tool": true, "message": true, "note": true, "actor": true, "revision": true, "view": true, "width": true, "height": true, "model": true, "pane": true, "workspace": true, "filter": true}
 	values["handle"] = true
 	values["file"] = true
@@ -95,6 +97,8 @@ func (a Args) At(i int) string {
 
 func busOption(verb, key string) (value, isSwitch bool) {
 	switch verb {
+	case "migrate":
+		return key == "only", false
 	case "repo":
 		return key == "tracker" || key == "github-repo" || key == "linear-team" || key == "linear-state", false
 	case "complete", "fail":

@@ -158,6 +158,27 @@ func newLedgerCLI(t *testing.T, steps int, gated bool, checks ...string) *ledger
 	return f
 }
 
+func (f *ledgerCLI) busPath() string {
+	for _, entry := range f.env {
+		if v, ok := strings.CutPrefix(entry, "MISSION_BUS="); ok {
+			return v
+		}
+	}
+	f.t.Fatal("no MISSION_BUS in the ledger CLI environment")
+	return ""
+}
+
+func (f *ledgerCLI) update(fn func(*mission.Record) error) {
+	f.t.Helper()
+	b, e := openSQLite(context.Background(), f.busPath())
+	must(f.t, e)
+	defer b.Close()
+	st, e := storeOn(f.vault, b)
+	must(f.t, e)
+	_, e = st.Update(f.handle, "fixture", fn)
+	must(f.t, e)
+}
+
 func (f *ledgerCLI) setenv(key, value string) {
 	for i, entry := range f.env {
 		if strings.HasPrefix(entry, key+"=") {
@@ -377,21 +398,34 @@ func TestEventsInThreads(t *testing.T) {
 	}
 }
 
-func TestBusOutage(t *testing.T) {
+func TestBusOutageRefusesLedgerWrites(t *testing.T) {
+	t.Parallel()
+	f := newLedgerCLI(t, 1, false)
+	before := f.record()
+	bus := f.busPath()
+	blocked := filepath.Join(f.vault, "not-a-directory")
+	must(t, os.WriteFile(blocked, []byte("blocked"), 0o600))
+	f.setenv("MISSION_BUS", filepath.Join(blocked, "bus.db"))
+	if result, code := f.call(ledgerTrooper, "claim", f.handle, "S01", "--agent", ledgerTrooper); code == 0 || result.Error.Code == "" {
+		t.Fatalf("a claim without the bus reported %d: %+v", code, result)
+	}
+	f.setenv("MISSION_BUS", bus)
+	if after := f.record(); after.State.Revision != before.State.Revision || len(after.State.Attempts) != len(before.State.Attempts) {
+		t.Fatalf("a refused claim changed the ledger: %+v", after.State)
+	}
+	f.claim("S01")
+}
+
+func TestLedgerOutcomes(t *testing.T) {
 	t.Parallel()
 	var results []map[string]any
-	for _, outage := range []bool{false, true} {
-		t.Run(fmt.Sprintf("outage=%v", outage), func(t *testing.T) {
+	for _, run := range []string{"first", "second"} {
+		t.Run(run, func(t *testing.T) {
 			f := newLedgerCLI(t, 2, true)
-			if outage {
-				blocked := filepath.Join(f.vault, "not-a-directory")
-				must(t, os.WriteFile(blocked, []byte("blocked"), 0o600))
-				f.setenv("MISSION_BUS", filepath.Join(blocked, "bus.db"))
-			}
 			first := f.claim("S01")
 			f.ok(ledgerTrooper, "complete", f.handle, "S01", "--brief", f.brief)
 			f.ok("general", "accept", f.handle, "C01", "--note", "Reviewed the evidence")
-			second := f.claim("S02")
+			f.claim("S02")
 			f.ok(ledgerTrooper, "fail", f.handle, "S02", "--brief", f.brief, "--note", "Try again")
 			r := f.record()
 			if r.State.Status != mission.StatusRunning || r.State.Active != "" || r.State.Pending != "" || r.State.Steps["S01"].Status != "passed" || r.State.Steps["S02"].Status != "pending" || len(r.State.Attempts) != 2 || r.State.Attempts[0].Status != "succeeded" || r.State.Attempts[1].Status != "failed" {
@@ -437,19 +471,10 @@ func TestBusOutage(t *testing.T) {
 				runs = append(runs, []any{a.Step, a.Status, a.Agent, a.Briefing, a.Artifact, a.ArtifactHash, types, verifications})
 			}
 			results = append(results, map[string]any{"status": r.State.Status, "current": r.State.Current, "active": r.State.Active, "pending": r.State.Pending, "steps": steps, "runs": runs, "review": review, "decision": decision})
-			if outage {
-				for _, a := range []mission.Attempt{first.Attempt, second.Attempt} {
-					path := filepath.Join(f.vault, "6_missions", f.handle, filepath.Dir(a.Artifact), "session.log")
-					b, e := os.ReadFile(path)
-					if e != nil || !strings.Contains(strings.ToLower(string(b)), "bus") {
-						t.Errorf("bus failure missing from run log %s: %v\n%s", path, e, b)
-					}
-				}
-			}
 		})
 	}
 	if len(results) != 2 || !reflect.DeepEqual(results[0], results[1]) {
-		t.Fatalf("bus outage changed ledger outcomes: %+v", results)
+		t.Fatalf("two identical runs recorded different ledger outcomes: %+v", results)
 	}
 }
 

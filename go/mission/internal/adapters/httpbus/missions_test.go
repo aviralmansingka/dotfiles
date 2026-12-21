@@ -39,7 +39,7 @@ func TestMissionsConformanceOverPostgres(t *testing.T) {
 	})
 }
 
-func TestOnlyTheAdminDrivesTheMissionOutbox(t *testing.T) {
+func TestOnlyTheAdminClaimsTheMissionOutbox(t *testing.T) {
 	base := serve(t, sqlite(t, filepath.Join(t.TempDir(), "bus.db")), &Handler{Tokens: map[string]string{Admin: "admin-token", "ana": "ana-token"}})
 	ana := client(t, base, "ana-token")
 	ctx := context.Background()
@@ -53,13 +53,13 @@ func TestOnlyTheAdminDrivesTheMissionOutbox(t *testing.T) {
 	if _, err := ana.ClaimOutbox(ctx, 1, time.Minute); !errors.Is(err, bus.ErrForbidden) {
 		t.Fatalf("claim: %v", err)
 	}
-	if err := ana.AckOutbox(ctx, d.Handle, "define", nil); !errors.Is(err, bus.ErrForbidden) {
-		t.Fatalf("ack: %v", err)
-	}
-	if err := ana.RetryOutbox(ctx, d.Handle, "define", time.Now(), "x"); !errors.Is(err, bus.ErrForbidden) {
-		t.Fatalf("retry: %v", err)
-	}
 	if q, err := ana.Outbox(ctx, d.Handle); err != nil || len(q) != 1 {
 		t.Fatalf("outbox = %+v, %v", q, err)
+	}
+	if err := ana.RetryOutbox(ctx, d.Handle, "define", time.Now(), "x"); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if err := ana.AckOutbox(ctx, d.Handle, "define", nil); err != nil {
+		t.Fatalf("ack: %v", err)
 	}
 }

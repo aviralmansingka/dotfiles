@@ -82,10 +82,10 @@ func missionMethods() map[string]method {
 		"mission_outbox_claim": call(true, false, func(ctx context.Context, h *Handler, p string, a outboxClaimArgs) (any, error) {
 			return h.Backend.ClaimOutbox(ctx, a.Limit, a.Lease)
 		}),
-		"mission_outbox_ack": call(true, false, func(ctx context.Context, h *Handler, p string, a outboxAckArgs) (any, error) {
+		"mission_outbox_ack": call(false, false, func(ctx context.Context, h *Handler, p string, a outboxAckArgs) (any, error) {
 			return nil, h.Backend.AckOutbox(ctx, a.Handle, a.ID, a.Ticket)
 		}),
-		"mission_outbox_retry": call(true, false, func(ctx context.Context, h *Handler, p string, a outboxRetryArgs) (any, error) {
+		"mission_outbox_retry": call(false, false, func(ctx context.Context, h *Handler, p string, a outboxRetryArgs) (any, error) {
 			return nil, h.Backend.RetryOutbox(ctx, a.Handle, a.ID, a.At, a.Cause)
 		}),
 		"mission_outbox": call(false, false, func(ctx context.Context, h *Handler, p string, a handleArgs) (any, error) {

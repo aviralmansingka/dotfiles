@@ -122,26 +122,12 @@ func TestShutdownPreservesTranscriptAndKeepsTheClaim(t *testing.T) {
 	wantCode(t, e, "reserved_event")
 }
 
-func TestRepairFromCanonicalState(t *testing.T) {
-	s, h := fixture(t)
-	c := claimTest(t, s, h)
-	d, _ := s.dir(h)
-	p := filepath.Join(d, "attempts", "001.md")
-	must(t, os.Remove(p))
-	_, e := s.mutate(h, func(*mission.Record) error { return nil })
-	must(t, e)
-	b, e := os.ReadFile(p)
-	must(t, e)
-	if !strings.Contains(string(b), c.Attempt.ID) {
-		t.Fatal("repair didn't restore attempt")
-	}
-}
-
 func TestPathTraversalAndSymlinks(t *testing.T) {
 	s, h := fixture(t)
 	_, e := s.dir("dotfiles/../outside")
 	wantCode(t, e, "invalid_handle")
 	d, _ := s.dir(h)
+	must(t, os.MkdirAll(d, 0700))
 	outside := t.TempDir()
 	must(t, os.Symlink(outside, filepath.Join(d, "artifacts")))
 	_, e = s.Claim(h, "", claims.RunSpec{Actor: "scout"})
@@ -160,16 +146,10 @@ func mustReadDir(t *testing.T, p string) []os.DirEntry {
 
 func TestBriefEditsAndReservedOutputAreRejected(t *testing.T) {
 	s, h := fixture(t)
-	d, _ := s.dir(h)
-	f := filepath.Join(d, "mission.md")
-	b, e := os.ReadFile(f)
-	must(t, e)
-	must(t, os.WriteFile(f, append(b, []byte("\nChanged scope")...), 0600))
+	editOutside(t, s, h, "Changed scope")
 	c, e := s.Claim(h, "", claims.RunSpec{Actor: "scout"})
 	must(t, e)
-	b, e = os.ReadFile(f)
-	must(t, e)
-	must(t, os.WriteFile(f, append(b, []byte("\nChanged again")...), 0600))
+	editOutside(t, s, h, "Changed again")
 	_, e = s.Verify(h, c.Attempt.ID)
 	wantCode(t, e, "brief_changed")
 	r, e := s.Load(h)
@@ -192,15 +172,16 @@ func TestWriterRequiresLinkedWorktree(t *testing.T) {
 	git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "fixture")
 	_, e := s.addRepo("dotfiles", root, "")
 	must(t, e)
-	d, _ := s.dir(h)
-	p := filepath.Join(d, "mission.md")
 	r, e := s.Load(h)
 	must(t, e)
 	r.Mission.Kind = "implementation"
 	b, e := vaultfs.Markdown(r.Mission, r.Mission.Body)
 	must(t, e)
-	must(t, vaultfs.AtomicWrite(p, b))
-	_, e = s.mutate(h, func(r *mission.Record) error { r.State.SpecHash = mission.Digest(b); return nil })
+	_, e = s.mutate(h, func(rec *mission.Record) error {
+		rec.Mission.Kind = "implementation"
+		rec.DefinitionHash, rec.State.SpecHash = mission.Digest(b), mission.Digest(b)
+		return nil
+	})
 	must(t, e)
 	_, e = s.Claim(h, "", claims.RunSpec{Actor: "worker", Cwd: root})
 	wantCode(t, e, "isolated_worktree_required")
@@ -224,11 +205,7 @@ func TestChangedBriefCannotCompleteSuccessfully(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
 	result(t, s, c, "Original scope result")
-	d, _ := s.dir(h)
-	p := filepath.Join(d, "mission.md")
-	b, e := os.ReadFile(p)
-	must(t, e)
-	must(t, os.WriteFile(p, append(b, []byte("\nDifferent scope")...), 0600))
-	_, e = s.Finish(h, c.Attempt.ID, false, "")
+	editOutside(t, s, h, "Different scope")
+	_, e := s.Finish(h, c.Attempt.ID, false, "")
 	wantCode(t, e, "brief_changed")
 }

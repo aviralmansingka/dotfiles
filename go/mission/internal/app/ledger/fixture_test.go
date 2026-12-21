@@ -13,6 +13,7 @@ import (
 	"mission.local/prototype/internal/adapters/gitworktree"
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/app/missionstore"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/git"
@@ -107,7 +108,7 @@ type testApp struct {
 	*Ledger
 }
 
-func newApp(store *vaultfs.Store, writer string) *testApp {
+func newApp(store *missionstore.Store, writer string) *testApp {
 	b := &testBus{}
 	git := gitworktree.Catalog{}
 	s := &testApp{Records: store, Repos: store, Files: store, Outbox: store, Checkouts: git, Refs: git, Host: git, Beats: b, Bus: b.bus, Exe: stubExe, BeatEvery: 30 * time.Second, Version: func() string { return "test" }, Writer: writer}
@@ -128,11 +129,25 @@ func load(t *testing.T, s *testApp, h string) mission.Record {
 
 func openApp(t *testing.T, vault string) (*testApp, error) {
 	t.Helper()
-	store, e := vaultfs.Open(vault)
+	store, e := openStore(t, vault)
 	if e != nil {
 		return nil, e
 	}
 	return newApp(store, "mission"), nil
+}
+
+func openStore(t *testing.T, vault string) (*missionstore.Store, error) {
+	t.Helper()
+	v, e := vaultfs.Open(vault)
+	if e != nil {
+		return nil, e
+	}
+	b, e := openSQLite(context.Background(), filepath.Join(v.VaultPath(), "ledger.db"))
+	if e != nil {
+		return nil, e
+	}
+	t.Cleanup(func() { b.Close() })
+	return &missionstore.Store{Files: v, Format: v, Edits: v, Runtime: b, Queue: b, Registry: b}, nil
 }
 
 func fixture(t *testing.T, labels ...mission.Labels) (*testApp, string) {

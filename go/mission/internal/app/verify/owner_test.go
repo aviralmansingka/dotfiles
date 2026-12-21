@@ -1,31 +1,31 @@
 package verify
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"mission.local/prototype/internal/app/missionstore"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/missions"
 )
 
 func TestNeverRunBriefIsRebaselined(t *testing.T) {
 	s, h, _ := recordFixture(t)
-	d, _ := s.dir(h)
-	f := filepath.Join(d, "mission.md")
-	b, e := os.ReadFile(f)
-	must(t, e)
-	must(t, os.WriteFile(f, append(b, []byte("\nEdited after defining the mission")...), 0600))
-	must(t, os.WriteFile(f, append(b, []byte("\nEdited twice")...), 0600))
+	editOutside(t, s, h, "Edited after defining the mission")
+	editOutside(t, s, h, "Edited twice")
 	out, e := s.Complete(h, "S01", CompleteReq{Evidence: []string{"abc1234"}, Note: "Done", Actor: "owner"})
 	must(t, e)
 	if out.Status != "succeeded" {
 		t.Fatalf("complete after a brief edit: %+v", out)
 	}
-	j, e := os.ReadFile(filepath.Join(d, "journal.jsonl"))
+	j, e := s.Records.(*missionstore.Store).Runtime.MissionJournal(context.Background(), h)
 	must(t, e)
-	if !strings.Contains(string(j), "brief re-baselined") {
-		t.Fatalf("journal misses the re-baseline: %s", j)
+	if !slices.ContainsFunc(j, func(e missions.JournalEntry) bool { return strings.Contains(e.Writer, "brief re-baselined") }) {
+		t.Fatalf("journal misses the re-baseline: %+v", j)
 	}
 }
 

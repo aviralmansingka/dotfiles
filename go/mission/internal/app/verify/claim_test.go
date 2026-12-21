@@ -88,11 +88,7 @@ func TestCompleteRunsDeclaredChecksAndKeepsTheClaimOnFailure(t *testing.T) {
 func TestLedgerWrittenBeforeClaimsLoads(t *testing.T) {
 	s, h := fixture(t)
 	c := claimTest(t, s, h)
-	d, e := s.dir(h)
-	must(t, e)
-	p := filepath.Join(d, "state.md")
-	b, e := os.ReadFile(p)
-	must(t, e)
+	b := []byte(storedDoc(t, s, h).State)
 	line := "- id: " + c.Attempt.ID + "\n"
 	i := strings.Index(string(b), line)
 	if i < 0 {
@@ -103,7 +99,7 @@ func TestLedgerWrittenBeforeClaimsLoads(t *testing.T) {
 	if old == string(b) {
 		t.Fatal("fixture did not inject the old fields")
 	}
-	must(t, os.WriteFile(p, []byte(old), 0600))
+	rewriteState(t, s, h, func(string) string { return old })
 	r, e := s.Load(h)
 	must(t, e)
 	if r.State.Active != c.Attempt.ID || r.State.Attempts[0].Status != "running" {

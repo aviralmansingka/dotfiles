@@ -1,10 +1,10 @@
 package define
 
 import (
-	"path/filepath"
+	"strconv"
+	"sync"
 	"testing"
 
-	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -21,40 +21,19 @@ func ledgerFixture(t *testing.T) (*testApp, string) {
 	return s, r.Handle
 }
 
-func clobber(t *testing.T, s *testApp, r mission.Record) {
-	t.Helper()
-	d, e := s.dir(r.Handle)
-	must(t, e)
-	b, e := vaultfs.Markdown(r.State, vaultfs.StateBody(r))
-	must(t, e)
-	must(t, vaultfs.AtomicWrite(filepath.Join(d, "state.md"), b))
-}
-
-func TestStaleSaveCannotDropClaimedAttempt(t *testing.T) {
+func TestConcurrentWriterCannotDropClaimedAttempt(t *testing.T) {
 	s, h := ledgerFixture(t)
-	stale := load(t, s, h)
-	claimTest(t, s, h)
-	if got := len(load(t, s, h).State.Attempts); got != 1 {
-		t.Fatalf("claim saved %d attempts", got)
-	}
-	stale.State.Revision++
-	e := s.save(&stale)
-	wantCode(t, e, "revision_conflict")
-	if got := len(load(t, s, h).State.Attempts); got != 1 {
-		t.Fatalf("stale save left %d attempts; the claim was lost", got)
-	}
-}
-
-func TestDivergentLockCannotDropClaimedAttempt(t *testing.T) {
-	s, h := ledgerFixture(t)
-	otherStore, e := vaultfs.Open(s.Files.VaultPath(), vaultfs.WithLockDir(t.TempDir()))
+	otherStore, e := openStore(t, s.Files.VaultPath())
 	must(t, e)
 	other := newApp(otherStore, "mission")
 	loaded, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	var once sync.Once
+	runs := 0
 	go func() {
 		_, e := other.mutate(h, func(r *mission.Record) error {
-			close(loaded)
-			<-release
+			runs++
+			once.Do(func() { close(loaded); <-release })
+			r.State.Question = "seen " + strconv.Itoa(len(r.State.Attempts))
 			return nil
 		})
 		done <- e
@@ -62,11 +41,10 @@ func TestDivergentLockCannotDropClaimedAttempt(t *testing.T) {
 	<-loaded
 	c := claimTest(t, s, h)
 	close(release)
-	e = <-done
-	wantCode(t, e, "revision_conflict")
+	must(t, <-done)
 	r := load(t, s, h)
-	if len(r.State.Attempts) != 1 || r.State.Active != c.Attempt.ID {
-		t.Fatalf("attempt %s was lost: attempts=%d active=%s", c.Attempt.ID, len(r.State.Attempts), r.State.Active)
+	if runs != 2 || r.State.Question != "seen 1" || len(r.State.Attempts) != 1 || r.State.Active != c.Attempt.ID {
+		t.Fatalf("attempt %s was lost or the writer did not retry: runs=%d question=%q attempts=%d active=%s", c.Attempt.ID, runs, r.State.Question, len(r.State.Attempts), r.State.Active)
 	}
 }
 
@@ -78,64 +56,5 @@ func TestSharedLockSeesTheClaimedAttempt(t *testing.T) {
 	must(t, e)
 	if len(seen.State.Attempts) != 1 || seen.State.Active != c.Attempt.ID {
 		t.Fatalf("second actor saw %d attempts, active %s", len(seen.State.Attempts), seen.State.Active)
-	}
-}
-
-func TestRepairAdmitsOrphanedAttempt(t *testing.T) {
-	s, h := ledgerFixture(t)
-	first := claimTest(t, s, h)
-	stale := load(t, s, h)
-	result(t, s, first, "First result")
-	_, e := s.Finish(h, first.Attempt.ID, false, "Done")
-	must(t, e)
-	second := claimTest(t, s, h)
-	clobber(t, s, stale)
-	if got := len(load(t, s, h).State.Attempts); got != 1 {
-		t.Fatalf("clobber left %d attempts", got)
-	}
-	r, e := s.Repair(h)
-	must(t, e)
-	if len(r.State.Attempts) != 2 {
-		t.Fatalf("repair re-admitted %d attempts, want 2", len(r.State.Attempts))
-	}
-	restored, e := mission.FindAttempt(&r.State, second.Attempt.ID)
-	must(t, e)
-	if !mission.Active(*restored) || restored.Step != "S02" {
-		t.Fatalf("restored attempt is %s on %s", restored.Status, restored.Step)
-	}
-	if r.State.Active != second.Attempt.ID || r.State.Current != "S02" || r.State.Steps["S02"].Status != "running" || r.State.Status != "running" {
-		t.Fatalf("repair did not restore ownership: active=%s current=%s step=%s status=%s",
-			r.State.Active, r.State.Current, r.State.Steps["S02"].Status, r.State.Status)
-	}
-	if a, _ := mission.FindAttempt(&r.State, first.Attempt.ID); a.Status != "interrupted" || r.State.Steps["S01"].Status != "failed" {
-		t.Fatalf("older open attempt kept %s and step %s", a.Status, r.State.Steps["S01"].Status)
-	}
-	if got := len(r.State.Attempts); got != 2 || r.State.Attempts[1].ID != second.Attempt.ID {
-		t.Fatal("re-admitted attempts are not in sequence order")
-	}
-	again, e := s.Repair(h)
-	must(t, e)
-	if len(again.State.Attempts) != 2 {
-		t.Fatalf("second repair re-admitted again: %d attempts", len(again.State.Attempts))
-	}
-}
-
-func TestRepairKeepsAPassedStep(t *testing.T) {
-	s, h := ledgerFixture(t)
-	stale := load(t, s, h)
-	first := claimTest(t, s, h)
-	result(t, s, first, "First result")
-	if _, e := s.Finish(h, first.Attempt.ID, false, "Done"); e != nil {
-		t.Fatal(e)
-	}
-	second := claimTest(t, s, h)
-	clobber(t, s, stale)
-	r, e := s.Repair(h)
-	must(t, e)
-	if len(r.State.Attempts) != 2 || r.State.Active != second.Attempt.ID {
-		t.Fatalf("repair left %d attempts, active %s", len(r.State.Attempts), r.State.Active)
-	}
-	if r.State.Steps["S01"].Status != "passed" {
-		t.Fatalf("repair demoted a passed step to %s", r.State.Steps["S01"].Status)
 	}
 }

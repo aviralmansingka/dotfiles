@@ -1,0 +1,10 @@
+# Tasks on a bus that holds no missions yet. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/empty-ledger-tasks.drive
+size 160x45
+
+start holotable
+wait /◉ Tasks/
+key g t
+wait /open │ waiting │ ready/
+expect-not /no missions ledger|reconnecting|--demo|S0[0-9] /
+capture empty-ledger-tasks

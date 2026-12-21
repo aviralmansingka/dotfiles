@@ -6,47 +6,32 @@ import (
 	"strings"
 	"testing"
 
-	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/domain/mission"
 )
 
-func TestLedgerProjectionOutageTakeoverAndLivePID(t *testing.T) {
+func TestLedgerProjectionTakeoverAndLivePID(t *testing.T) {
 	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	first := f.claim("S01")
-	blocked := filepath.Join(f.vault, "blocked")
-	must(t, os.WriteFile(blocked, []byte("blocked"), 0o600))
-	f.setenv("MISSION_BUS", filepath.Join(blocked, "bus.db"))
 	second := f.claim("S01", "--take")
 	if second.Attempt.ID == first.Attempt.ID {
-		t.Fatal("bus outage blocked explicit takeover")
+		t.Fatal("explicit takeover kept the old run")
 	}
-	v, e := vaultfs.Open(f.vault)
-	must(t, e)
-	_, e = v.Update(f.handle, "fixture", func(r *mission.Record) error {
+	f.update(func(r *mission.Record) error {
 		r.State.Attempts[len(r.State.Attempts)-1].PID = os.Getpid()
 		return nil
 	})
-	must(t, e)
 	result, code := f.call(ledgerTrooper, "claim", f.handle, "S01", "--agent", ledgerTrooper, "--take")
 	if code == 0 || result.Error.Code != "claim_held" {
-		t.Fatalf("bus outage bypassed live PID protection: %+v", result)
-	}
-	if log := fileText(t, filepath.Join(f.vault, "6_missions", f.handle, "artifacts", "002", "session.log")); !strings.Contains(log, "bus:") {
-		t.Fatal("heartbeat outage was not logged")
+		t.Fatalf("takeover bypassed live PID protection: %+v", result)
 	}
 }
 
 func TestLedgerProjectionCustomRunActor(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"healthy", "outage"} {
+	for _, mode := range []string{"healthy"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newLedgerCLI(t, 1, false)
-			if mode == "outage" {
-				blocked := filepath.Join(f.vault, "blocked")
-				must(t, os.WriteFile(blocked, []byte("blocked"), 0o600))
-				f.setenv("MISSION_BUS", filepath.Join(blocked, "bus.db"))
-			}
 			f.setenv("MISSION_STUB_ACTION", "complete")
 			f.setenv("MISSION_STUB_BRIEF", f.brief)
 			f.ok(ledgerCaptain, "run", f.handle, "S01", "--", "mission-stub")
@@ -55,7 +40,7 @@ func TestLedgerProjectionCustomRunActor(t *testing.T) {
 				t.Fatal("custom command did not receive the recorded trooper identity")
 			}
 			if f.record().State.Status != mission.StatusSucceeded {
-				t.Fatal("bus availability changed the custom run outcome")
+				t.Fatal("the custom run did not succeed")
 			}
 		})
 	}
