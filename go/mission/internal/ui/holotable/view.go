@@ -616,6 +616,8 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		lead, label = "  ⏲ ", r.label
 	case entryProjects:
 		lead, label = "  ▣ ", r.label
+	case entryClones:
+		lead, label = "  ≋ ", r.label
 	default:
 		lead, label = "   ", r.label
 	}
@@ -630,7 +632,7 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		style = m.pal.fg(m.pal.faint)
 	case r.unread > 0:
 		style = m.pal.fg(m.pal.bright).Bold(true)
-	case r.kind == entryInbox || r.kind == entryThreads || r.kind == entryTasks || r.kind == entryScheduled || r.kind == entryProjects:
+	case r.kind == entryInbox || r.kind == entryThreads || r.kind == entryTasks || r.kind == entryScheduled || r.kind == entryProjects || r.kind == entryClones:
 		style = m.pal.fg(m.pal.text)
 	}
 	if selected {
@@ -725,6 +727,8 @@ func (m *Model) paneHead(w int) (string, string) {
 		title, sub = "⏲ Scheduled", "x cancel · e edit · t time · r repeat"
 	case entryProjects:
 		return "▣ Projects", m.projectsSub()
+	case entryClones:
+		title, sub = "≋ Clones", clonesWindows[m.clones.window]+" · w window · [ ] turn · h l pan · - + zoom · O open in Rex"
 	default:
 		title = "# " + channelName(m.view.path)
 		if m.view.path != channelName(m.view.path) {
@@ -733,6 +737,9 @@ func (m *Model) paneHead(w int) (string, string) {
 	}
 	if m.loading {
 		return title, "loading…"
+	}
+	if m.view.kind == entryClones {
+		return title, sub
 	}
 	counts := plural(len(m.items), "message", "messages")
 	if m.view.kind == entryChannel {
@@ -771,7 +778,7 @@ func (m *Model) mainPane(w, h int) []string {
 	case m.mode == ModeFilter || m.mode == ModeLabel:
 		lines = append(lines, list...)
 		lines = append(lines, m.composerBox(w, m.filter.View(), true, "")...)
-	case m.view.kind != entryTasks:
+	case m.view.kind != entryTasks && m.view.kind != entryClones:
 		m.popup(list, w, false)
 		lines = append(lines, list...)
 		lines = append(lines, m.dock(w, false)...)
@@ -1087,6 +1094,8 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 		return m.taskLines(w)
 	case m.opened && m.view.kind == entryProjects:
 		return m.projectLines(w)
+	case m.opened && m.view.kind == entryClones:
+		return m.clonesLines(w)
 	case m.loading || !m.opened:
 		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("Loading…"), w)}, nil, 0, 1
 	case len(m.items) == 0 && m.view.kind == entryScheduled:

@@ -1,0 +1,10 @@
+# Clones on a phone: the same lanes in fewer columns.
+size 50x34
+env MISSION_HOLOTABLE_MOTION=off
+start holotable --demo
+wait /≡/
+key g l
+wait /spend rate/
+key j j
+wait /turn [0-9]+\/[0-9]+/
+capture clones-phone
