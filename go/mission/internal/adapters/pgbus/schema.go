@@ -237,6 +237,14 @@ ALTER TABLE dispatch_sessions DROP CONSTRAINT dispatch_sessions_thread_fkey;
 	`
 ALTER TABLE dispatch_jobs RENAME COLUMN error TO note;
 `,
+	`
+CREATE TABLE credentials (
+	name       TEXT COLLATE "C" PRIMARY KEY,
+	sealed     TEXT NOT NULL,
+	version    BIGINT NOT NULL,
+	updated_at TIMESTAMPTZ NOT NULL
+);
+`,
 }
 
 const schemaVersionTable = `

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -62,6 +63,13 @@ type Client struct {
 	HTTP     *http.Client
 }
 
+func authorization(key string) string {
+	if strings.HasPrefix(key, "lin_api_") || strings.HasPrefix(key, "Bearer ") {
+		return key
+	}
+	return "Bearer " + key
+}
+
 func NewClient(key string) *Client {
 	return &Client{Endpoint: "https://api.linear.app/graphql", Key: key, HTTP: http.DefaultClient}
 }
@@ -75,7 +83,7 @@ func (c *Client) query(ctx context.Context, query string, vars map[string]any, d
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", c.Key)
+	req.Header.Set("Authorization", authorization(c.Key))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {

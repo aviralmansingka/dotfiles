@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 type api struct {
@@ -25,7 +26,7 @@ func (a api) query(query string, variables fields, data any) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", a.key)
+	req.Header.Set("Authorization", Authorization(a.key))
 	req.Header.Set("Content-Type", "application/json")
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
@@ -47,6 +48,13 @@ func (a api) query(query string, variables fields, data any) error {
 		return errors.New("linear: GraphQL request failed")
 	}
 	return nil
+}
+
+func Authorization(key string) string {
+	if strings.HasPrefix(key, "lin_api_") || strings.HasPrefix(key, "Bearer ") {
+		return key
+	}
+	return "Bearer " + key
 }
 
 type node struct{ ID string }

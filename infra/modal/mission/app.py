@@ -25,6 +25,7 @@ APP_NAME = os.environ.get("MISSION_MODAL_APP", "mission")
 SLACK = os.environ.get("MISSION_SLACK", "1") != "0"
 R2 = os.environ.get("MISSION_R2", "1") != "0"
 GITHUB = os.environ.get("MISSION_GITHUB", "1") != "0"
+LINEAR = os.environ.get("MISSION_LINEAR", "1") != "0"
 SWEEP_TIMEOUT_S = int(os.environ.get("MISSION_SWEEP_TIMEOUT_S", "3600"))
 PORT = 8000
 
@@ -35,6 +36,7 @@ r2 = [modal.Secret.from_name("mission-r2", required_keys=["MISSION_R2_ACCOUNT_ID
 store = [db, *r2]
 tokens = modal.Secret.from_name("mission-bus-tokens", required_keys=["MISSION_BUS_TOKENS"])
 github = [modal.Secret.from_name("mission-github-app", required_keys=["MISSION_GITHUB_APP_ID", "MISSION_GITHUB_APP_PRIVATE_KEY", "MISSION_GITHUB_INSTALLATION_ID"])] if GITHUB else []
+linear = [modal.Secret.from_name("mission-linear", required_keys=["MISSION_LINEAR_CLIENT_ID", "MISSION_LINEAR_CLIENT_SECRET", "MISSION_LINEAR_REFRESH_TOKEN", "MISSION_LINEAR_STATE_KEY"])] if LINEAR else []
 slack = [modal.Secret.from_name("mission-slack", required_keys=["MISSION_SLACK_SIGNING_SECRET", "MISSION_SLACK_BOT_TOKEN", "MISSION_SLACK_CONFIG_YAML"])] if SLACK else []
 
 # Settings every container shares; nothing secret.
@@ -91,7 +93,7 @@ def sweep():
     mission("dispatch", "--once", "--drain", "--json", check=False)
 
 
-@app.function(image=base, secrets=[*store, tokens, *slack, *github], env=ENV, timeout=SWEEP_TIMEOUT_S)
+@app.function(image=base, secrets=[*store, tokens, *slack, *github, *linear], env=ENV, timeout=SWEEP_TIMEOUT_S)
 def dispatch_sweep():
     prepare()
     sweep()
@@ -107,7 +109,7 @@ def slack_sync():
     mission("slack", "sync", check=False)
 
 
-@app.function(image=base, secrets=[*store, tokens, *slack, *github], env=ENV, schedule=modal.Cron("* * * * *"), timeout=SWEEP_TIMEOUT_S)
+@app.function(image=base, secrets=[*store, tokens, *slack, *github, *linear], env=ENV, schedule=modal.Cron("* * * * *"), timeout=SWEEP_TIMEOUT_S)
 def tick():
     prepare()
     mission("schedules", "run", "--json", check=False)

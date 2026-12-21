@@ -29,7 +29,9 @@ const doctorHelp = `Check a bus end to end:
       the thread, which proves dispatch and an agent turn. Probes go to the
       private channel mission-doctor and are deleted afterwards. With the
       GitHub App in the environment it mints a token for the dispatch
-      config's default repos and lists them, never the token. Prints one
+      config's default repos and lists them; with the Linear OAuth app, it
+      gets a Linear token, refreshing it in the database MISSION_LINEAR_STATE
+      or the bus names, never printing it. Prints one
       line per check and exits 1 on any failure.
 `
 
@@ -72,7 +74,9 @@ func cmdDoctor(a Args, parseErr error) int {
 	}
 	checks := doctor.Run(ctx, w, locateDoctorBus, actor, a.Get("agent"), wait)
 	cfg, cfgErr := dispatchapp.LoadConfig("", dispatchHarnessNamed)
-	checks = append(checks, doctor.Grants(ctx, w, grantChecks(cfg, cfgErr))...)
+	grants, closeGrants := grantChecks(ctx, cfg, cfgErr)
+	checks = append(checks, doctor.Grants(ctx, w, grants)...)
+	closeGrants()
 	failed := 0
 	for _, c := range checks {
 		if !c.OK {

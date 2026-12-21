@@ -56,7 +56,7 @@ print(f"wrote secret/{argv[1]} version 1 from stdin, field(s): {','.join(sorted(
 FAKE_MODAL = r'''#!/usr/bin/env python3
 import json, os, sys
 argv = sys.argv[1:]
-record = {"bin": "modal", "argv": argv, "cwd": os.getcwd(), "github": os.environ.get("MISSION_GITHUB"),
+record = {"bin": "modal", "argv": argv, "cwd": os.getcwd(), "github": os.environ.get("MISSION_GITHUB"), "linear": os.environ.get("MISSION_LINEAR"),
           "has_modal_token": bool(os.environ.get("MODAL_TOKEN_ID") and os.environ.get("MODAL_TOKEN_SECRET"))}
 if "--from-json" in argv:
     record["keys"] = json.load(open(argv[argv.index("--from-json") + 1]))
@@ -72,11 +72,21 @@ with open(os.environ["FAKE_LOG"], "a") as f:
 
 FAKE_MISSION = r'''#!/usr/bin/env python3
 import json, os, sys
+if sys.argv[1:] == ["linear", "login"]:
+    with open(os.environ["FAKE_LOG"], "a") as f:
+        f.write(json.dumps({"bin": "mission", "argv": sys.argv[1:], "client": os.environ.get("MISSION_LINEAR_CLIENT_ID"),
+                            "has_secret": os.environ.get("MISSION_LINEAR_CLIENT_SECRET") == "lin-client-secret-71",
+                            "leaked": [k for k in ("MISSION_LINEAR_REFRESH_TOKEN", "MISSION_LINEAR_STATE_KEY") if k in os.environ]}) + "\n")
+    if os.environ.get("FAKE_LOGIN_EXIT"):
+        sys.exit(int(os.environ["FAKE_LOGIN_EXIT"]))
+    print(os.environ.get("FAKE_LOGIN_OUT", "MISSION_LINEAR_REFRESH_TOKEN=lin-refresh-from-login-72"))
+    sys.exit(0)
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps({"bin": "mission", "argv": sys.argv[1:], "user": os.environ.get("USER"),
                         "bus": os.environ.get("MISSION_BUS"), "token": os.environ.get("MISSION_BUS_TOKEN"),
                         "actor": os.environ.get("MISSION_ACTOR"), "dispatch_config": os.environ.get("MISSION_DISPATCH_CONFIG"),
-                        "app": os.environ.get("MISSION_GITHUB_APP_ID")}) + "\n")
+                        "app": os.environ.get("MISSION_GITHUB_APP_ID"), "linear_state": os.environ.get("MISSION_LINEAR_STATE"),
+                        "linear_client": os.environ.get("MISSION_LINEAR_CLIENT_ID")}) + "\n")
 sys.exit(int(os.environ.get("FAKE_DOCTOR_EXIT", "0")))
 '''
 
@@ -247,6 +257,7 @@ class MissionCloud(unittest.TestCase):
             "bao-exec shared/mission-cloud -- bao-exec shared/opengateway -- " + str(SCRIPT) + " deploy",
             "bao-exec shared/opengateway -- " + str(SCRIPT) + " deploy",
             "bao-exec shared/mission-github-app -- env MISSION_CLOUD_APP_STAGE=1 " + str(SCRIPT) + " deploy",
+            "bao-exec shared/mission-linear -- env MISSION_CLOUD_LINEAR_STAGE=1 " + str(SCRIPT) + " deploy",
             "secret mission-db", "secret mission-bus-tokens", "secret mission-r2", "secret mission-models", "secret mission-slack",
             "just modal-build", "modal deploy app.py", "mission doctor",
             "ssh homelab openbao-hosts put-env shared/mission",
@@ -257,8 +268,9 @@ class MissionCloud(unittest.TestCase):
         self.assertTrue(all(c["has_modal_token"] for c in self.calls("modal")))
         deploy = next(c for c in self.calls("modal") if c["argv"][0] == "deploy")
         self.assertEqual(deploy["cwd"], str(ROOT / "infra" / "modal" / "mission"))
-        self.assertEqual(deploy["github"], "0")
+        self.assertEqual((deploy["github"], deploy["linear"]), ("0", "0"))
         self.assertIn("agent turns get no GitHub token", err)
+        self.assertIn("agent turns get no Linear token", err)
         doctor = self.calls("mission")[0]
         self.assertEqual((doctor["user"], doctor["bus"], doctor["token"], doctor["actor"]), ("ana", URL, tokens["ana"], ""))
         self.assertEqual(doctor["dispatch_config"], str(ROOT / "infra" / "modal" / "mission" / "dispatch.yaml"))
@@ -332,6 +344,55 @@ class MissionCloud(unittest.TestCase):
         self.assert_no_app_leak(out, err)
         self.assert_no_leak(out, err)
 
+    def linear(self, answers="lin-client-id-70\nlin-client-secret-71\n", **env):
+        return self.run_script("linear", stdin=answers, **env)
+
+    def test_linear_logs_in_and_stores_the_client_refresh_token_and_a_state_key(self):
+        code, out, err = self.linear()
+        self.assertEqual(code, 0, err)
+        entry = self.store()["shared/mission-linear"]
+        key = entry.pop("MISSION_LINEAR_STATE_KEY")
+        self.assertRegex(key, r"^[0-9a-f]{64}$")
+        self.assertEqual(entry, {"MISSION_LINEAR_CLIENT_ID": "lin-client-id-70", "MISSION_LINEAR_CLIENT_SECRET": "lin-client-secret-71",
+                                 "MISSION_LINEAR_REFRESH_TOKEN": "lin-refresh-from-login-72"})
+        login = self.calls("mission")[0]
+        self.assertEqual((login["client"], login["has_secret"], login["leaked"]), ("lin-client-id-70", True, []))
+        self.assertEqual([c["argv"] for c in self.calls("ssh")], [["homelab", "openbao-hosts", "put-env", "shared/mission-linear"]])
+        for value in ("lin-client-secret-71", "lin-refresh-from-login-72", key):
+            self.assertNotIn(value, out + err + json.dumps([c["argv"] for c in self.calls()]))
+
+        code, _, err = self.linear(answers="\n\n")
+        self.assertEqual(code, 0, err)
+        again = self.store()["shared/mission-linear"]
+        self.assertEqual((again["MISSION_LINEAR_STATE_KEY"], again["MISSION_LINEAR_CLIENT_SECRET"]), (key, "lin-client-secret-71"))
+        self.assertEqual(self.calls("mission")[-1]["leaked"], [])
+
+    def test_a_failed_linear_login_writes_nothing(self):
+        for env in ({"FAKE_LOGIN_EXIT": "1"}, {"FAKE_LOGIN_OUT": "nothing useful"}):
+            with self.subTest(env):
+                code, out, err = self.linear(**env)
+                self.assertEqual(code, 1, err)
+                self.assertIn("nothing was written", err)
+                self.assertEqual(self.store(), {})
+
+    def test_deploy_with_the_linear_entry_creates_its_secret_and_checks_against_postgres(self):
+        self.seed_for_deploy()
+        store = self.store()
+        linear = {"MISSION_LINEAR_CLIENT_ID": "lin-client-id-70", "MISSION_LINEAR_CLIENT_SECRET": "lin-client-secret-71",
+                  "MISSION_LINEAR_REFRESH_TOKEN": "lin-refresh-from-login-72", "MISSION_LINEAR_STATE_KEY": "ab" * 32}
+        store["shared/mission-linear"] = linear
+        self.kv.write_text(json.dumps(store))
+        code, out, err = self.run_script("deploy")
+        self.assertEqual(code, 0, err)
+        modal = {c["argv"][3]: c["keys"] for c in self.calls("modal") if "keys" in c}
+        self.assertEqual(modal["mission-linear"], linear)
+        deploy = next(c for c in self.calls("modal") if c["argv"][0] == "deploy")
+        self.assertEqual((deploy["github"], deploy["linear"]), ("0", "1"))
+        doctor = self.calls("mission")[0]
+        self.assertEqual((doctor["linear_state"], doctor["linear_client"]), (ANSWERS["MISSION_BUS"], "lin-client-id-70"))
+        for value in linear.values():
+            self.assertNotIn(value, out + err + json.dumps([c["argv"] for c in self.calls()]))
+
     def test_a_failed_smoke_publishes_nothing(self):
         self.seed_for_deploy()
         code, out, err = self.run_script("deploy", FAKE_DOCTOR_EXIT="1")
@@ -376,6 +437,8 @@ class MissionCloud(unittest.TestCase):
         self.assertEqual(sorted(h for h, paths in grants.items() if "shared/mission-cloud" in paths), ["homelab", "macbook"])
         self.assertEqual(sorted(h for h, paths in grants.items() if "shared/mission" in paths), ["devbox", "homelab", "macbook"])
         self.assertEqual(sorted(h for h, paths in grants.items() if "shared/mission-github-app" in paths), ["homelab", "macbook"])
+        self.assertEqual(sorted(h for h, paths in grants.items() if "shared/mission-linear" in paths), ["homelab", "macbook"])
+        self.assertRegex(justfile, r"(?m)^mission-cloud-linear\b.*:.*\n    .*scripts/mission-cloud linear")
         self.assertRegex(justfile, r"(?m)^mission-cloud-github-app\b.*:.*\n    scripts/mission-cloud github-app")
 
 

@@ -14,6 +14,7 @@ import (
 	"mission.local/prototype/internal/app/harness"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/grant"
 )
 
 const dispatchHelp = `Cold wake (the same bus store):
@@ -42,7 +43,11 @@ const dispatchHelp = `Cold wake (the same bus store):
       MISSION_GITHUB_APP_PRIVATE_KEY set, each turn gets a GitHub App
       installation token (GH_TOKEN) for the repos the config's github: section
       gives its channel (repos, channels: {PATTERN: [REPO...]}, permissions);
-      the harness never sees the App's key.
+      the harness never sees the App's key. With MISSION_LINEAR_CLIENT_ID,
+      MISSION_LINEAR_CLIENT_SECRET, MISSION_LINEAR_STATE_KEY and the
+      MISSION_LINEAR_REFRESH_TOKEN mission linear login printed, each turn gets
+      a Linear access token (LINEAR_API_KEY); the rotating refresh token stays
+      sealed in the bus database.
       A crew member (captain-, trooper-, scout- or judge-) is claimed only on
       the machine its latest ledger attempt ran on, and resumes that harness
       session in its worktree with its harness and model; when the worktree
@@ -82,6 +87,10 @@ func cmdDispatch(a Args, parseErr error) int {
 	}
 	d := dispatchapp.New(store, cfg, dispatchHarnessNamed, osproc.Starter{}, os.Stderr)
 	if d.GitHub, err = githubIssuer(); err != nil {
+		return emit(nil, err)
+	}
+	vault, _ := store.(grant.Vault)
+	if d.Linear, err = linearIssuer(vault); err != nil {
 		return emit(nil, err)
 	}
 	if s, err := loadApp(vaultPath(a), "mission dispatch"); err == nil {

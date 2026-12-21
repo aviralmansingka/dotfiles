@@ -32,7 +32,7 @@ func server(t *testing.T, respond func(string, request, http.ResponseWriter)) *T
 	t.Setenv("LINEAR_API_KEY", "test-token")
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req request
-		if r.Method != http.MethodPost || r.URL.Path != "/graphql" || r.Header.Get("Authorization") != "test-token" || r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&req) != nil {
+		if r.Method != http.MethodPost || r.URL.Path != "/graphql" || r.Header.Get("Authorization") != "Bearer test-token" || r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&req) != nil {
 			t.Error("invalid GraphQL request or authorization")
 			w.WriteHeader(400)
 			return
