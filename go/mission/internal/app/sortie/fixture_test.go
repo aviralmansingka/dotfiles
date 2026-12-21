@@ -31,7 +31,6 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/git"
 	"mission.local/prototype/internal/ports/proc"
-	"mission.local/prototype/internal/ports/tracker"
 	"mission.local/prototype/internal/ports/vault"
 )
 
@@ -118,8 +117,8 @@ type testApp struct {
 	Sessions    claims.Sessions
 	Worktrees   claims.Worktrees
 	Branches    claims.Branches
-	Mirror      tracker.Mirror
-	Tracker     func(mission.Repo) tracker.Mirror
+	Tracked     func(mission.Repo) bool
+	Push        func(string) error
 	Checks      mission.Checker
 	Beats       bus.Heartbeats
 	Rex         seat.Rex
@@ -155,7 +154,7 @@ func newApp(store *missionstore.Store, writer string) *testApp {
 }
 
 func (s *testApp) wire() {
-	s.Ledger = &ledger.Ledger{Records: s.Records, Repos: s.Repos, Files: s.Files, Outbox: s.Outbox, Checkouts: s.Checkouts, Refs: s.Refs, Mirror: s.Mirror, Tracker: s.Tracker, Bus: s.Bus, Writer: s.Writer}
+	s.Ledger = &ledger.Ledger{Records: s.Records, Repos: s.Repos, Files: s.Files, Outbox: s.Outbox, Checkouts: s.Checkouts, Refs: s.Refs, Tracked: s.Tracked, Push: s.Push, Bus: s.Bus, Writer: s.Writer}
 	s.Worktree = &claims.Worktree{Ledger: s.Ledger, Repos: s.Repos, Checkouts: s.Checkouts, Refs: s.Refs, Worktrees: s.Worktrees, Branches: s.Branches, Changes: s.Changes, Files: s.Files, Host: s.Host}
 	s.Claims = &claims.Claims{Ledger: s.Ledger, Worktree: s.Worktree, Repos: s.Repos, Checkouts: s.Checkouts, Beats: s.Beats, Host: s.Host, Files: s.Files, Sessions: s.Sessions, Exe: s.Exe, Version: s.Version}
 	s.Reports = &claims.Reports{Ledger: s.Ledger, Files: s.Files}

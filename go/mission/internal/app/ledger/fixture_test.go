@@ -17,7 +17,6 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/git"
-	"mission.local/prototype/internal/ports/tracker"
 	"mission.local/prototype/internal/ports/vault"
 )
 
@@ -97,8 +96,8 @@ type testApp struct {
 	Checkouts git.Checkouts
 	Refs      git.Refs
 	Host      git.Host
-	Mirror    tracker.Mirror
-	Tracker   func(mission.Repo) tracker.Mirror
+	Tracked   func(mission.Repo) bool
+	Push      func(string) error
 	Beats     bus.Heartbeats
 	Bus       func() (bus.Store, error)
 	Exe       string
@@ -117,7 +116,7 @@ func newApp(store *missionstore.Store, writer string) *testApp {
 }
 
 func (s *testApp) wire() {
-	s.Ledger = &Ledger{Records: s.Records, Repos: s.Repos, Files: s.Files, Outbox: s.Outbox, Checkouts: s.Checkouts, Refs: s.Refs, Mirror: s.Mirror, Tracker: s.Tracker, Bus: s.Bus, Writer: s.Writer}
+	s.Ledger = &Ledger{Records: s.Records, Repos: s.Repos, Files: s.Files, Outbox: s.Outbox, Checkouts: s.Checkouts, Refs: s.Refs, Tracked: s.Tracked, Push: s.Push, Bus: s.Bus, Writer: s.Writer}
 }
 
 func load(t *testing.T, s *testApp, h string) mission.Record {

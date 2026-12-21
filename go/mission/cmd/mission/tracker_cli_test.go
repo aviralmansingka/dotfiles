@@ -1,116 +1,175 @@
 package main
 
 import (
-	"errors"
-	"reflect"
-	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"mission.local/prototype/internal/adapters/github/githubfake"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/ports/tracker"
-	"mission.local/prototype/internal/ports/tracker/trackertest"
+	"mission.local/prototype/internal/ports/missions"
 )
 
-func TestSyncAfterWrite(t *testing.T) {
-	c := stubCrew(t)
-	c.inRex(t)
-	s, _ := fixture(t)
-	f := &trackertest.Fake{}
-	s.Mirror = f
-	ticket := mission.Ticket{Tracker: "fake", ID: "42", URL: "https://example.org/42", BlockHash: "sha256:block"}
-	offline := true
-	f.OnSync = func(r tracker.Record, event tracker.Event) (*mission.Ticket, error) {
-		stored, err := s.Store.Read(r.Handle)
-		must(t, err)
-		if !reflect.DeepEqual(tracker.Project(stored), r) {
-			t.Fatalf("%s sent before vault commit: %+v", event.Kind, r)
+const trackedBrief = "---\ntitle: Ticket\ngoal: Test the tracker\nkind: research\nlabels: {attempts: 2, sorties: 1}\nsteps:\n- title: Build\n  labels: {harness: pi, model: tiny}\ncheckpoints:\n- {id: C01, after: S01, kind: human, question: 'Proceed?'}\n---\nBrief\n"
+
+func trackedFixture(t *testing.T) (*app, *githubfake.Server, string) {
+	t.Helper()
+	t.Setenv("MISSION_ACTOR", "")
+	gh := githubfake.New(t, "aviralmansingka/mission-sandbox")
+	t.Setenv("MISSION_GITHUB_API_URL", gh.URL)
+	t.Setenv("GITHUB_TOKEN", "test-token")
+	t.Setenv("MISSION_GITHUB_OWNER", "aviralmansingka")
+	t.Setenv("MISSION_TRACKER_ACTORS", "aviralmansingka=general")
+	t.Setenv("MISSION_TRACKER_OWNER_ACTOR", "general")
+	for _, k := range []string{"MISSION_GITHUB_APP_ID", "MISSION_GITHUB_INSTALLATION_ID", "MISSION_GITHUB_APP_PRIVATE_KEY"} {
+		t.Setenv(k, "")
+	}
+	s, e := openApp(t, t.TempDir())
+	must(t, e)
+	_, e = generalCLI(t, s, "repo", "add", "dotfiles", "--checkout", t.TempDir(), "--tracker", "github", "--github-repo", gh.Repo)
+	must(t, e)
+	h := "dotfiles/tracked"
+	general(t, s, "define", h, "--file", testBrief(t, trackedBrief))
+	return s, gh, h
+}
+
+func syncOnce(t *testing.T, s *app) trackerPass {
+	t.Helper()
+	v, e := generalCLI(t, s, "tracker", "sync", "--once")
+	must(t, e)
+	return v.(trackerPass)
+}
+
+func issueFor(t *testing.T, gh *githubfake.Server, ticket mission.Ticket, key string) githubfake.Issue {
+	t.Helper()
+	n, _ := strconv.Atoi(ticket.ID)
+	parent, ok := gh.Issue(n)
+	if !ok {
+		t.Fatalf("no issue %s", ticket.ID)
+	}
+	if key == "" {
+		return parent
+	}
+	for _, sub := range parent.Subs {
+		it, _ := gh.Issue(sub)
+		if strings.HasPrefix(it.Title, key+" · ") {
+			return it
 		}
-		if offline {
-			return nil, errors.New("offline")
-		}
-		return &ticket, nil
 	}
-	h := "dotfiles/mirror"
-	def := "---\ntitle: Ticket\ngoal: Test mirror\nlabels: {attempts: 2, sorties: 1}\nsteps:\n- title: Build\n  labels: {harness: pi, model: tiny}\ncheckpoints:\n- {id: C01, after: S01, kind: human, question: 'Proceed?'}\n---\nBrief\n"
-	general(t, s, "define", h, "--file", testBrief(t, def))
-	if q := load(t, s, h).State.Outbox; len(q) != 1 || q[0].Kind != "define" {
-		t.Fatalf("unsent event lost: %+v", q)
+	t.Fatalf("no sub-issue %s under #%d", key, n)
+	return githubfake.Issue{}
+}
+
+func TestDefinePublishesTheMissionAsIssues(t *testing.T) {
+	s, gh, h := trackedFixture(t)
+	r := load(t, s, h)
+	if r.State.Ticket == nil || r.State.Ticket.Tracker != "github" || len(r.State.Outbox) != 0 {
+		t.Fatalf("define left ticket %+v and outbox %+v", r.State.Ticket, r.State.Outbox)
 	}
-	offline = false
-	general(t, s, "start", h)
-	c.waitCalls(t, "pi", 1)
-	if st := load(t, s, h).State; len(st.Outbox) != 0 || st.Ticket == nil || *st.Ticket != ticket {
-		t.Fatalf("retry failed: %+v", st)
+	top := issueFor(t, gh, *r.State.Ticket, "")
+	if top.Title != "Ticket" || !strings.Contains(top.Body, "## Goal\nTest the tracker") || !strings.Contains(top.Body, `"handle":"dotfiles/tracked"`) {
+		t.Fatalf("mission issue %+v", top)
 	}
-	general(t, s, "stop", h)
-	general(t, s, "resume", h)
-	c.waitCalls(t, "pi", 2)
-	stepClaim(t, s, h, "S01")
-	stepCLI(t, s, stepActor, "complete", h, "S01", "--brief", testBrief(t, successBrief))
-	general(t, s, "accept", h, "C01", "--note", "reviewed")
-	var got []string
-	for _, call := range f.Calls {
-		e := call.Event
-		switch e.Kind {
-		case "update":
-			continue
-		case "claim":
-			if e.Step != "S01" || e.Actor != stepActor || e.Harness != "pi" || e.Model != "tiny" || e.Machine == "" {
-				t.Fatalf("incomplete claim: %+v", e)
-			}
-		case "step-completed":
-			if e.Briefing != successBrief || len(e.Results) != 1 || e.Results[0].Duration <= 0 || len(e.Evidence) == 0 {
-				t.Fatalf("incomplete result: %+v", e)
-			}
-		case "checkpoint-decided":
-			if e.Checkpoint != "C01" || e.Note != "reviewed" || e.Decision != "accept" || e.EvidenceHash == "" {
-				t.Fatalf("incomplete decision: %+v", e)
-			}
-		}
-		got = append(got, e.Kind)
+	s01, c01 := issueFor(t, gh, *r.State.Ticket, "S01"), issueFor(t, gh, *r.State.Ticket, "C01")
+	if !strings.Contains(strings.Join(s01.Labels, ","), "harness:pi") || !strings.Contains(c01.Body, "After: S01") {
+		t.Fatalf("items %+v %+v", s01, c01)
 	}
-	want := []string{"define", "define", "start", "stop", "resume", "claim", "step-completed", "checkpoint-decided", "succeeded"}
-	if !slices.Equal(got, want) {
-		t.Fatalf("events %v, want %v", got, want)
-	}
-	f.Calls = nil
-	_, err := s.ledger().Update(h, func(*mission.Record) error { return mission.ErrNoWrite })
-	must(t, err)
-	_, err = s.ledger().Update(h, func(*mission.Record) error { return errors.New("refused") })
-	if err == nil || len(f.Calls) != 0 {
-		t.Fatalf("projected uncommitted changes: %+v", f.Calls)
-	}
-	_, err = s.sorties().Cancel("dotfiles/test-mission", "done")
-	must(t, err)
-	if len(f.Calls) != 1 || f.Calls[0].Event.Kind != "canceled" {
-		t.Fatalf("missing cancellation: %+v", f.Calls)
+	if notes := gh.Notes(*r.State.Ticket, ""); len(notes) != 1 || !strings.Contains(notes[0], "**ready**") {
+		t.Fatalf("status note %q", notes)
 	}
 }
 
-func TestSyncAfterWriteFailureAndRetry(t *testing.T) {
-	c, s, h := stepFixture(t, 1, false, "cmd:echo diagnostic; exit 1")
-	f := &trackertest.Fake{}
-	s.Mirror = f
-	a := stepClaim(t, s, h, "S01")
-	tip := stepCommit(t, a.Cwd, "test.txt", "change")
-	f.Calls = nil
-	_, err := generalCLI(t, s, "complete", h, "S01", "--brief", testBrief(t, successBrief), "--as", stepActor)
-	wantCode(t, err, "checks_failed")
-	if len(f.Calls) != 0 {
-		t.Fatal("complete mirrored unverified changes")
+func TestTrackerOutageQueuesAndSyncPublishes(t *testing.T) {
+	t.Setenv("MISSION_ACTOR", "")
+	gh := githubfake.New(t, "aviralmansingka/mission-sandbox")
+	t.Setenv("MISSION_GITHUB_API_URL", gh.URL)
+	t.Setenv("GITHUB_TOKEN", "test-token")
+	s, e := openApp(t, t.TempDir())
+	must(t, e)
+	_, e = generalCLI(t, s, "repo", "add", "dotfiles", "--checkout", t.TempDir(), "--tracker", "github", "--github-repo", gh.Repo)
+	must(t, e)
+	gh.FailNext("POST issues", 1)
+	general(t, s, "define", "dotfiles/tracked", "--file", testBrief(t, trackedBrief))
+	r := load(t, s, "dotfiles/tracked")
+	if r.State.Ticket != nil || len(r.State.Outbox) != 1 {
+		t.Fatalf("an outage must queue the define: %+v %+v", r.State.Ticket, r.State.Outbox)
 	}
-	stepCLI(t, s, stepActor, "fail", h, "S01", "--brief", testBrief(t, failureBrief))
-	if len(f.Calls) != 1 {
-		t.Fatalf("expected one failure: %+v", f.Calls)
+	queued, e := s.Store.Queue.Outbox(t.Context(), "dotfiles/tracked")
+	must(t, e)
+	if len(queued) != 1 || !strings.Contains(queued[0].Error, "github") {
+		t.Fatalf("queued %+v", queued)
 	}
-	e := f.Calls[0].Event
-	if e.Kind != "step-failed" || e.Briefing != failureBrief || !strings.Contains(e.Excerpt, "diagnostic") || e.Commit != tip || len(e.Results) != 2 || e.Results[1].Verdict != "failed" {
-		t.Fatalf("incomplete failure: %+v", e)
+	must(t, s.Store.Queue.RetryOutbox(t.Context(), "dotfiles/tracked", queued[0].Event.ID, queued[0].NextAt.Add(-24*3600e9), queued[0].Error))
+	if pass := syncOnce(t, s); pass.Pushed != 1 {
+		t.Fatalf("sync pushed %d", pass.Pushed)
 	}
-	stepCLI(t, s, "commander", "retry", h, "S01", "--note", "try again")
-	c.waitCalls(t, "pi", 2)
-	if !slices.ContainsFunc(f.Calls, func(call trackertest.Call) bool { return call.Event.Kind == "retry" }) {
-		t.Fatalf("missing retry: %+v", f.Calls)
+	if r := load(t, s, "dotfiles/tracked"); r.State.Ticket == nil || len(r.State.Outbox) != 0 || gh.Count() != 3 {
+		t.Fatalf("after sync: %+v %+v with %d issues", r.State.Ticket, r.State.Outbox, gh.Count())
+	}
+}
+
+func TestWorkProjectsAndHumansDecideInTheTracker(t *testing.T) {
+	s, gh, h := trackedFixture(t)
+	c := claimTest(t, s, h)
+	tk := *load(t, s, h).State.Ticket
+	if s01 := issueFor(t, gh, tk, "S01"); strings.Join(s01.Labels, ",") != "harness:pi,mission-step,model:tiny,state:running" {
+		t.Fatalf("claimed step labels %v", s01.Labels)
+	}
+	result(t, s, c, "First evidence\n")
+	_, e := s.verifier().Finish(h, c.Attempt.ID, false, "")
+	must(t, e)
+	s01, c01 := issueFor(t, gh, tk, "S01"), issueFor(t, gh, tk, "C01")
+	if s01.State != "closed" || c01.State != "open" || len(c01.Assignees) != 1 || c01.Assignees[0] != "aviralmansingka" {
+		t.Fatalf("after finish S01=%s C01=%s %v", s01.State, c01.State, c01.Assignees)
+	}
+	if notes := gh.Notes(tk, "S01"); len(notes) != 1 || !strings.Contains(notes[0], "**"+c.Attempt.ID+"** · succeeded") {
+		t.Fatalf("attempt note %q", notes)
+	}
+	must(t, gh.Comment(tk, "C01", "aviralmansingka", "/accept looks right"))
+	must(t, gh.Comment(tk, "C01", "stranger", "/accept me too"))
+	syncOnce(t, s)
+	r := load(t, s, h)
+	if cs := r.State.Checkpoints["C01"]; cs.Status != mission.CheckpointAccepted || cs.Note != "looks right" || len(r.State.Decisions) != 1 {
+		t.Fatalf("C01 = %+v, decisions %+v", cs, r.State.Decisions)
+	}
+	if c01 := issueFor(t, gh, tk, "C01"); c01.State != "closed" || len(gh.Notes(tk, "C01")) != 1 {
+		t.Fatalf("decided C01 = %+v notes %q", c01, gh.Notes(tk, "C01"))
+	}
+}
+
+func TestTrackerEditsReachTheBusOrAreReverted(t *testing.T) {
+	s, gh, h := trackedFixture(t)
+	tk := *load(t, s, h).State.Ticket
+	must(t, gh.AddItem(tk, "Ship it", "Merge the branch.\n\n## Checks\n- `nonempty-artifact`\n"))
+	must(t, gh.Edit(tk, "", "", "## Goal\nTest the tracker, end to end\n\n## Brief\nBrief\n"))
+	syncOnce(t, s)
+	r := load(t, s, h)
+	if len(r.Mission.Steps) != 2 || r.Mission.Steps[1].ID != "S02" || r.Mission.Steps[1].Instructions != "Merge the branch." || r.Mission.Goal != "Test the tracker, end to end" {
+		t.Fatalf("bus spec %+v", r.Mission)
+	}
+	if issueFor(t, gh, tk, "S02").Title != "S02 · Ship it" {
+		t.Fatal("the new step was not renamed with its ID")
+	}
+	c := claimTest(t, s, h)
+	result(t, s, c, "done\n")
+	_, e := s.verifier().Finish(h, c.Attempt.ID, false, "")
+	must(t, e)
+	general(t, s, "accept", h, "C01", "--note", "ok")
+	merged := issueFor(t, gh, tk, "S01")
+	must(t, gh.Edit(tk, "S01", "", "Rewrite history.\n"))
+	syncOnce(t, s)
+	if got := load(t, s, h).Mission.Steps[0].Instructions; got != "" {
+		t.Fatalf("a merged step took a tracker edit: %q", got)
+	}
+	if after := issueFor(t, gh, tk, "S01"); strings.Contains(after.Body, "Rewrite history") || after.Number != merged.Number {
+		t.Fatalf("the refused edit stayed in the tracker: %q", after.Body)
+	}
+	if notes := gh.Notes(tk, ""); !strings.Contains(strings.Join(notes, "\n"), "This edit was not applied") {
+		t.Fatalf("no refusal note: %q", notes)
+	}
+	must(t, gh.Close(tk, "", missions.NotPlanned))
+	syncOnce(t, s)
+	if st := load(t, s, h).State.Status; st != mission.StatusCanceled {
+		t.Fatalf("closing the issue as not planned left the mission %s", st)
 	}
 }

@@ -585,7 +585,7 @@ class AppDefinition(unittest.TestCase):
         for r2, github, secrets in (("1", "1", "2 1 1"), ("0", "0", "1 0 0")):
             p = subprocess.run(cmd, cwd=APP_DIR, capture_output=True, text=True, env=dict(env, MISSION_R2=r2, MISSION_GITHUB=github, MISSION_LINEAR=github))
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertEqual(p.stdout.strip(), f"api,dispatch_sweep,harness_versions,slack_sync,tick {secrets}")
+            self.assertEqual(p.stdout.strip(), f"api,dispatch_sweep,harness_versions,slack_sync,tick,tracker_sync {secrets}")
 
 
 if __name__ == "__main__":

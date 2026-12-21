@@ -45,28 +45,36 @@ Repeat `--linear-state STATUS=NAME` to override these defaults:
 A destination change fails with the names of missions with tickets or pending writes.
 
 `mission steps` shows the GitHub or Linear issue URL (`ticket_url` in JSON).
-Each mission has one issue. After a bus write, the CLI updates the marked
-block with the goal, status, steps, checks and checkpoints. Keep notes outside
-that block. The CLI restores a damaged block and posts a repair comment.
-Only state, role, harness, model and group become native tracker labels.
+A tracked mission is one issue with a sub-issue per step (`S01 · title`) and per
+checkpoint (`C01 · question`, placed after its step). The issue owns the spec:
+the goal and brief, each step's instructions, `## Acceptance` and `## Checks`,
+and facet labels such as `harness:codex`. The bus owns the run: claims,
+attempts, statuses and decisions. Neither side writes the other's fields.
 
-- `define` creates or updates the issue and posts a definition comment.
-  For an older mission, the next write creates the issue with the current
-  checklist and a summary comment for each previously passed step.
-- `start`, `stop`, `resume` and `cancel` post state changes. `retry` and
-  `reopen` post a retry. `claim` and `run` post the agent, machine, harness and model.
-- `complete` runs checks first. A required failure keeps the claim and sends
-  nothing. Successful `complete` and `fail` post the briefing, commit, check
-  verdicts, durations, log hashes and evidence names and hashes. `fail` may
-  include a short log excerpt. Keep secrets out of briefings and check output.
-- `accept` posts the decision, note and evidence hash. Final success or failure
-  posts a result. GitHub closes finished issues. Linear sets the workflow state.
-- Other writes, including `release`, `progress`, `verify` and `attach`, can
-  refresh the block without a comment. Reads and heartbeats do not sync.
+- `define` publishes the issue and its sub-issues. A mission defined before its
+  repo had a tracker is published, with its current state, on its next write.
+- Every write projects state back: `state:*` labels (Linear: workflow states),
+  closed steps and checkpoints, the owner assigned to a pending checkpoint, one
+  status comment on the mission and one comment per attempt and decision, each
+  edited in place. Bodies are never rewritten.
+- `mission tracker sync [--once]` publishes queued writes and applies edits
+  made in GitHub or Linear: a changed goal, brief or step becomes a `define`;
+  a new sub-issue becomes the next step; an edit to a merged or running step is
+  reverted with a comment saying why. Closing a pending checkpoint accepts it,
+  and closing the mission as not planned cancels it. A comment that starts with
+  `/accept`, `/revise` or `/cancel` acts as the mapped actor.
 
-An outage does not fail the command. The next write retries queued events from
-`state.md`. Full check logs, evidence files, worktrees, branches, claim
-heartbeats, chat and agent sessions stay local.
+`MISSION_TRACKER_ACTORS=login=actor,…` maps tracker users to mission actors;
+comments from anyone else are ignored. `MISSION_TRACKER_OWNER_ACTOR` acts for
+closes, `MISSION_GITHUB_OWNER` (a login) and `MISSION_LINEAR_OWNER` (a user id)
+are assigned pending checkpoints. With the GitHub App or Linear OAuth app
+configured, sync uses their tokens; otherwise `GITHUB_TOKEN` or `gh auth token`
+and `LINEAR_API_KEY`.
+
+A tracker outage does not fail the command: the write commits on the bus, its
+events wait in the bus outbox, and the next write or `tracker sync` retries
+them. Check logs, evidence files, worktrees, branches, heartbeats, chat and
+agent sessions do not leave the machine.
 
 ## Commands
 

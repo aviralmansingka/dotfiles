@@ -8,7 +8,7 @@ holotable / mission CLI ──HTTPS──▶ api (mission serve) ──▶ Postg
    MISSION_BUS=https://…            │  /v1/call/*  bus API, bearer tokens, presigned blob URLs
                                     │  /slack/events  Slack Events API ◀── Slack
                                     └─ after writes: wake.py ──spawn──▶ dispatch_sweep, slack_sync
-tick (every minute) ──▶ schedules run · slack_sync · dispatch sweep (safety net)
+tick (every minute) ──▶ schedules run · slack_sync · tracker_sync · dispatch sweep (safety net)
 dispatch_sweep ──▶ mission dispatch --once --drain ──▶ one Modal Sandbox per agent turn
                                                        (pi / claude / codex, posts back over HTTPS)
 holotable / mission CLI ──presigned PUT/GET──▶ Cloudflare R2 (attachment bytes) ◀── api, dispatch, Slack sync
@@ -19,7 +19,8 @@ holotable / mission CLI ──presigned PUT/GET──▶ Cloudflare R2 (attachme
 | `api`            | `mission serve` on port 8000 (`@modal.web_server`) | HTTPS requests                 |
 | `dispatch_sweep` | `mission dispatch --once --drain`                  | a person's write, and `tick`   |
 | `slack_sync`     | `mission slack sync` (one outbound pass)           | every write, and `tick`        |
-| `tick`           | `mission schedules run`, then the two above        | `modal.Cron("* * * * *")`      |
+| `tracker_sync`   | `mission tracker sync --once` (GitHub and Linear)  | `tick`                         |
+| `tick`           | `mission schedules run`, then the three above      | `modal.Cron("* * * * *")`      |
 
 Every function scales to zero. `slack_sync` runs one container at a time, so two passes never
 post the same message.

@@ -6,9 +6,7 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/adapters/checks"
-	"mission.local/prototype/internal/adapters/github"
 	"mission.local/prototype/internal/adapters/gitworktree"
-	"mission.local/prototype/internal/adapters/linear"
 	"mission.local/prototype/internal/adapters/osproc"
 	"mission.local/prototype/internal/adapters/pisession"
 	"mission.local/prototype/internal/adapters/rex"
@@ -28,7 +26,6 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/proc"
-	"mission.local/prototype/internal/ports/tracker"
 )
 
 var beatInterval = 30 * time.Second
@@ -41,8 +38,8 @@ type app struct {
 	Checks    mission.Checker
 	Beats     bus.Heartbeats
 	Bus       func() (bus.Store, error)
-	Mirror    tracker.Mirror
-	Tracker   func(mission.Repo) tracker.Mirror
+	Tracked   func(mission.Repo) bool
+	Push      func(string) error
 	Rex       seat.Rex
 	Procs     proc.Starter
 	Exe       string
@@ -83,17 +80,19 @@ func openLedger(vault, writer string) (review.Records, error) {
 func newApp(store *missionstore.Store, writer string) *app {
 	beats := &busBeats{}
 	exe, _ := os.Executable()
-	return &app{
-		Store: store, Checks: checks.New(), Beats: beats, Bus: beats.bus, Tracker: mirrorFor(store),
+	a := &app{
+		Store: store, Checks: checks.New(), Beats: beats, Bus: beats.bus, Tracked: tracked,
 		Rex: rex.CLI{}, Procs: osproc.Starter{}, Exe: exe, Terminal: terminal(), BeatEvery: beatInterval,
 		Version: func() string { return versionSummary(rexVersionRead()) },
 		Writer:  writer,
 	}
+	a.Push = a.push
+	return a
 }
 
 func (s *app) ledger() *ledger.Ledger {
 	return &ledger.Ledger{Records: s.Store, Repos: s.Store, Files: s.Store, Outbox: s.Store, Checkouts: s.Git, Refs: s.Git,
-		Mirror: s.Mirror, Tracker: s.Tracker, Bus: s.Bus, Writer: s.Writer}
+		Tracked: s.Tracked, Push: s.Push, Bus: s.Bus, Writer: s.Writer}
 }
 
 func (s *app) worktree() *claims.Worktree {
@@ -170,16 +169,4 @@ func (s *app) definer() *define.Definer {
 func (s *app) seeder() *demo.Seeder {
 	return &demo.Seeder{Ledger: s.ledger(), Repos: s.Store, Files: s.Store, Claims: s.claims(), Reports: s.reports(),
 		Verifier: s.verifier()}
-}
-
-func mirrorFor(v mission.Reader) func(mission.Repo) tracker.Mirror {
-	return func(repo mission.Repo) tracker.Mirror {
-		switch repo.Tracker {
-		case "github":
-			return &github.Tracker{Reader: v, Repo: repo.GitHubRepo}
-		case "linear":
-			return &linear.Tracker{Reader: v, Team: repo.LinearTeam, States: repo.LinearStates}
-		}
-		return nil
-	}
 }
