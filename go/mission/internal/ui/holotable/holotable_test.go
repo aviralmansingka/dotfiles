@@ -593,7 +593,7 @@ func TestSidebarSections(t *testing.T) {
 			t.Fatalf("a path node %q is in the sidebar", r.label)
 		}
 	}
-	secs := buildSections([]bus.Channel{{Path: "m/dotfiles/alpha"}, {Path: "m/dotfiles/beta/s01/x"}, {Path: "ops"}, {Path: "m/aa/z"}})
+	secs := buildSections([]bus.Channel{{Path: "m/dotfiles/alpha"}, {Path: "m/dotfiles/beta/s01/x"}, {Path: "ops"}, {Path: "m/aa/z"}}, ProjectBook{})
 	var names []string
 	for _, sec := range secs {
 		var chs []string

@@ -837,18 +837,21 @@ func (s *Store) ArchiveChannel(ctx context.Context, actor, path string, archived
 	if err := bus.ValidChannel(path); err != nil {
 		return err
 	}
-	at, by := sql.NullTime{Time: s.stamp(), Valid: archived}, actor
+	now := s.stamp()
+	at, by := sql.NullTime{Time: now, Valid: archived}, actor
 	if !archived {
 		by = ""
 	}
-	res, err := s.q().ExecContext(ctx, `UPDATE channels SET archived_at = ?, archived_by = ? WHERE path = ?`, at, by, path)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("%w: channel %s", bus.ErrNotFound, path)
-	}
-	return nil
+	return s.tx(ctx, func(tx q) error {
+		res, err := tx.ExecContext(ctx, `UPDATE channels SET archived_at = ?, archived_by = ? WHERE path = ?`, at, by, path)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("%w: channel %s", bus.ErrNotFound, path)
+		}
+		return recordChange(ctx, tx, 0, "archive", actor, now)
+	})
 }
 
 func (s *Store) Channels(ctx context.Context, f bus.ChannelFilter) ([]bus.Channel, error) {

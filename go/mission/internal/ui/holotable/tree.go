@@ -3,7 +3,9 @@ package holotable
 import (
 	"sort"
 	"strings"
+	"time"
 
+	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -12,24 +14,20 @@ import (
 // #, so it never collides with a repo section's key.
 const channelsSection = "#channels"
 
-// section is one Slack-style sidebar section. "Channels" holds the ordinary
-// channels; each repo gets a section of its own, named after the repo, that
-// holds its mission channels. Key is the fold key saved in holotable.json:
-// "#channels", or "m/<repo>" for a repo section.
 type section struct {
 	Key      string
 	Name     string
+	Project  bool
 	Channels []sectionChannel
 }
 
-// sectionChannel is one channel row: its path and the name shown after #.
 type sectionChannel struct {
-	Path   string
-	Name   string
-	Unread int64
-	// Private channels are listed for the actor who made one or posted in
-	// it, marked "private".
-	Private bool
+	Path     string
+	Name     string
+	Unread   int64
+	Private  bool
+	Archived *time.Time
+	Status   string
 }
 
 // missionParts splits a mission channel path m/<repo>/<rest> into the repo
@@ -55,16 +53,27 @@ func channelName(path string) string {
 	return path
 }
 
-// buildSections groups channels into the Channels section, first, and one
-// section per repo, in repo order. Channels sort by name inside a section.
-// An empty Channels section is left out.
-func buildSections(channels []bus.Channel) []section {
+func projectKey(name string) string { return "p/" + name }
+
+func buildSections(channels []bus.Channel, book ProjectBook) []section {
 	general := section{Key: channelsSection, Name: "Channels"}
+	projects := map[string]*section{}
 	repos := map[string]*section{}
 	for _, ch := range channels {
+		row := sectionChannel{Path: ch.Path, Name: ch.Path, Unread: ch.Unread, Private: ch.Private, Archived: ch.ArchivedAt, Status: book.Status[ch.Path]}
 		repo, name, ok := missionParts(ch.Path)
 		if !ok {
-			general.Channels = append(general.Channels, sectionChannel{Path: ch.Path, Name: ch.Path, Unread: ch.Unread, Private: ch.Private})
+			general.Channels = append(general.Channels, row)
+			continue
+		}
+		row.Name = name
+		if p, ok := mission.ProjectFor(book.Projects, repo, book.Labels[ch.Path]); ok {
+			sec := projects[p.Name]
+			if sec == nil {
+				sec = &section{Key: projectKey(p.Name), Name: p.Name, Project: true}
+				projects[p.Name] = sec
+			}
+			sec.Channels = append(sec.Channels, row)
 			continue
 		}
 		sec := repos[repo]
@@ -72,11 +81,16 @@ func buildSections(channels []bus.Channel) []section {
 			sec = &section{Key: "m/" + repo, Name: repo}
 			repos[repo] = sec
 		}
-		sec.Channels = append(sec.Channels, sectionChannel{Path: ch.Path, Name: name, Unread: ch.Unread, Private: ch.Private})
+		sec.Channels = append(sec.Channels, row)
 	}
 	var out []section
 	if len(general.Channels) > 0 {
 		out = append(out, general)
+	}
+	for _, p := range book.Projects {
+		if sec := projects[p.Name]; sec != nil {
+			out = append(out, *sec)
+		}
 	}
 	names := make([]string, 0, len(repos))
 	for name := range repos {
@@ -98,12 +112,25 @@ func buildSections(channels []bus.Channel) []section {
 	return out
 }
 
-// sectionOf is the fold key of the section a channel sits in.
-func sectionOf(path string) string {
-	if repo, _, ok := missionParts(path); ok {
-		return "m/" + repo
+func visibleSections(secs []section, showArchived bool) []section {
+	var out []section
+	for _, sec := range secs {
+		var chs []sectionChannel
+		for _, ch := range sec.Channels {
+			if ch.Archived == nil || showArchived {
+				chs = append(chs, ch)
+			}
+		}
+		if len(chs) > 0 {
+			sec.Channels = chs
+			out = append(out, sec)
+		}
 	}
-	return channelsSection
+	return out
+}
+
+func (m *Model) sections() []section {
+	return visibleSections(buildSections(m.channels, m.book), m.showArchived)
 }
 
 // channelOrder lists every channel in sidebar order, folded sections included.
@@ -113,4 +140,15 @@ func channelOrder(secs []section) []sectionChannel {
 		out = append(out, s.Channels...)
 	}
 	return out
+}
+
+func (m *Model) sectionOf(path string) string {
+	for _, sec := range buildSections(m.channels, m.book) {
+		for _, ch := range sec.Channels {
+			if ch.Path == path {
+				return sec.Key
+			}
+		}
+	}
+	return channelsSection
 }

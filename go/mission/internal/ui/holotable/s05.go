@@ -128,6 +128,9 @@ func (m *Model) jumpTargets() []jumpTarget {
 		{kind: jumpView, label: "Tasks", view: view{kind: entryTasks}},
 		{kind: jumpView, label: "Scheduled", view: view{kind: entryScheduled}},
 	}
+	if m.projects != nil {
+		ts = append(ts, jumpTarget{kind: jumpView, label: "Projects", view: view{kind: entryProjects}})
+	}
 	for _, ch := range m.channels {
 		ts = append(ts, jumpTarget{kind: jumpView, label: "#" + ch.Path, view: view{kind: entryChannel, path: ch.Path}})
 	}

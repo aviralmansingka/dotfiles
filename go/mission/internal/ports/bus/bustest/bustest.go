@@ -561,7 +561,11 @@ func archiveChannel(t *testing.T, f Factory) {
 	if err := s.ArchiveChannel(ctx, "ana", "bad path", true); !errors.Is(err, bus.ErrInvalid) {
 		t.Fatalf("bad path: %v", err)
 	}
+	before := ok(s.Rev(ctx)).get(t)
 	noErr(t, s.ArchiveChannel(ctx, "ana", "m/dotfiles/bus-store", true))
+	if after := ok(s.Rev(ctx)).get(t); after <= before {
+		t.Fatalf("archiving did not move rev from %d", before)
+	}
 	other := archiver(t, open(t))
 	byPath := func() map[string]bus.Channel {
 		out := map[string]bus.Channel{}

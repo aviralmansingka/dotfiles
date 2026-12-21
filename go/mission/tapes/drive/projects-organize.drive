@@ -1,0 +1,45 @@
+# Journey: organize mission channels into projects. Two projects share the
+# dotfiles repo: Missions takes missions labelled project:missions, dotfiles
+# the rest. A repo with no project keeps its own section. A mission defined
+# while holotable runs lands in its project live. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/projects-organize.drive
+size 140x36
+env MISSION_HOLOTABLE_MOTION=off
+
+run mkdir -p "$MISSION_STATE/../dotfiles" && git init -q "$MISSION_STATE/../dotfiles" && mission repo add dotfiles --checkout "$MISSION_STATE/../dotfiles" --tracker none >/dev/null
+run mkdir -p "$MISSION_STATE/../sandbox" && git init -q "$MISSION_STATE/../sandbox" && mission repo add sandbox --checkout "$MISSION_STATE/../sandbox" --tracker none >/dev/null
+run mission project add dotfiles --repo dotfiles
+run mission project add Missions --repo dotfiles --label project:missions
+run mission project list
+expect-run /"name": *"Missions"/
+run printf '%s\n' '---' 'title: Bus store' 'kind: research' 'goal: Land the chat store' 'labels: {project: missions}' 'steps:' '    - {id: S01, title: Port}' '---' 'Brief.' >"$MISSION_STATE/../bus.md"
+run printf '%s\n' '---' 'title: Zsh startup' 'kind: research' 'goal: Faster shells' 'steps:' '    - {id: S01, title: Profile}' '---' 'Brief.' >"$MISSION_STATE/../zsh.md"
+run mission define dotfiles/bus-store --file "$MISSION_STATE/../bus.md" >/dev/null
+run mission define dotfiles/zsh-startup --file "$MISSION_STATE/../zsh.md" >/dev/null
+run mission post general "Welcome to the bridge." --as commander
+run mission post m/dotfiles/bus-store "Port drafted." --as captain-bus-store
+run mission post m/dotfiles/zsh-startup "Profiling." --as captain-zsh-startup
+run mission post m/sandbox/smoke "Smoke test green."
+
+start holotable
+wait /Message #general/
+expect /▣ Projects +2/
+expect /▾ Missions.*# bus-store/
+expect /▾ dotfiles.*# zsh-startup/
+expect /▾ sandbox.*# smoke/
+expect-not /▾ Missions[^▾]*zsh-startup/
+capture organize-sidebar
+
+key C-k
+type Projects
+key Enter
+wait /missions labelled project:missions in dotfiles/
+expect /◆ dotfiles.*every mission in dotfiles/
+expect /◌ sandbox.*no project · mission project add NAME --repo sandbox/
+capture organize-projects-view
+
+run printf '%s\n' '---' 'title: Tracker sync' 'kind: research' 'goal: Sync both ways' 'labels: {project: missions}' 'steps:' '    - {id: S01, title: Poll}' '---' 'Brief.' >"$MISSION_STATE/../sync.md"
+run mission define dotfiles/tracker-sync --file "$MISSION_STATE/../sync.md" >/dev/null
+run mission post m/dotfiles/tracker-sync "Captain on deck." --as captain-tracker-sync
+wait /▾ Missions.*# bus-store.*# tracker-sync.*▾ dotfiles/ 8
+capture organize-landed

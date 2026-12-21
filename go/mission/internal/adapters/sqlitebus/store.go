@@ -843,7 +843,8 @@ func (s *Store) ArchiveChannel(ctx context.Context, actor, path string, archived
 		if n, _ := res.RowsAffected(); n == 0 {
 			return fmt.Errorf("%w: channel %s", bus.ErrNotFound, path)
 		}
-		return nil
+		_, err = tx.ExecContext(ctx, `INSERT INTO changes(message, kind, actor, at) VALUES (NULL, 'archive', ?, ?)`, actor, s.stamp())
+		return err
 	})
 }
 

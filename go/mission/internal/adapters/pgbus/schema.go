@@ -303,6 +303,10 @@ CREATE TABLE mission_checkouts (
 ALTER TABLE channels ADD COLUMN archived_at TIMESTAMPTZ;
 ALTER TABLE channels ADD COLUMN archived_by TEXT COLLATE "C" NOT NULL DEFAULT '';
 
+ALTER TABLE changes DROP CONSTRAINT changes_kind_check;
+ALTER TABLE changes ADD CONSTRAINT changes_kind_check
+	CHECK (kind IN ('post', 'edit', 'delete', 'react', 'label', 'typing', 'attach', 'archive'));
+
 CREATE TABLE mission_projects (
 	name  TEXT COLLATE "C" PRIMARY KEY,
 	repo  TEXT COLLATE "C" NOT NULL REFERENCES mission_repos(slug),
