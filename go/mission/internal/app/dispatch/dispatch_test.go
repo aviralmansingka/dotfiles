@@ -278,7 +278,7 @@ func TestDispatchRetriesThenSaysItCouldNotStart(t *testing.T) {
 	t.Setenv("FAKE_FAIL", "1")
 	m := f.say("general", "@scout-demo look around")
 	jobs := f.once()
-	if len(jobs) != 1 || jobs[0].State != "failed" || jobs[0].Tries != 3 || jobs[0].Error != "pi: model key missing" {
+	if len(jobs) != 1 || jobs[0].State != "failed" || jobs[0].Tries != 3 || jobs[0].Note != "pi: model key missing" {
 		t.Fatalf("jobs = %+v", jobs)
 	}
 	if n := len(f.runs()); n != 3 {
