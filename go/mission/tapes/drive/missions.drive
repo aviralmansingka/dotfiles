@@ -27,15 +27,13 @@ expect /claude-sonnet-5-5 now ↻ claude-opus-5-5 next/
 capture missions-page
 
 key m
-wait /S03 keeps its model: it is running/
-key j
-key m
 wait /harness/
+expect /attempt #2 keeps claude-sonnet-5-5/
 key j
 sleep 0.3
 capture missions-model-pick
 key Enter
-wait /S04 runs on codex/
+wait /S03 runs on claude/
 capture missions-model-saved
 
 key Escape

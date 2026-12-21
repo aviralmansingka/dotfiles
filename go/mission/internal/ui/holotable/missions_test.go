@@ -103,16 +103,33 @@ func TestModelPickWritesTheStepLabels(t *testing.T) {
 func TestAFrozenStepKeepsItsModel(t *testing.T) {
 	src := &recordingMissions{DemoMissions: NewDemoMissions(time.Now())}
 	m := missionsModel(t, 160, 45, src)
-	press(m, "l", "enter", "m")
+	press(m, "l", "enter", "k", "k", "m")
 	if m.msn.pick != nil {
-		t.Fatal("a running step opened the picker")
+		t.Fatal("a merged step opened the picker")
 	}
-	if !strings.Contains(screenText(m), "S03 keeps its model: it is running") {
+	if !strings.Contains(screenText(m), "S01 keeps its model: it is merged and frozen") {
 		t.Fatalf("no reason shown:\n%s", screenText(m))
 	}
 	press(m, "enter")
 	if len(src.set) != 0 {
-		t.Fatalf("a running step was written: %q", src.set)
+		t.Fatalf("a merged step was written: %q", src.set)
+	}
+}
+
+func TestARunningStepTakesAModelForItsNextAttempt(t *testing.T) {
+	src := &recordingMissions{DemoMissions: NewDemoMissions(time.Now())}
+	m := missionsModel(t, 160, 45, src)
+	press(m, "l", "enter", "m")
+	screen := screenText(m)
+	if m.msn.pick == nil || !strings.Contains(screen, "attempt #2 keeps claude-sonnet-5-5") || !strings.Contains(screen, "attempt #3 starts on the new model") {
+		t.Fatalf("the picker on a running step:\n%s", screen)
+	}
+	press(m, "j", "enter")
+	if len(src.set) != 1 || src.set[0] != "dotfiles/tracker-sync S03 claude claude-sonnet-5-5" {
+		t.Fatalf("set %q", src.set)
+	}
+	if !strings.Contains(screenText(m), "claude-sonnet-5-5 now") {
+		t.Fatalf("the running model changed on screen:\n%s", screenText(m))
 	}
 }
 

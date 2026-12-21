@@ -269,8 +269,6 @@ func frozenBy(r mission.Record, step string) string {
 	switch {
 	case r.State.Status.Finished():
 		return "the mission is " + string(r.State.Status)
-	case r.State.Steps[step].Status == mission.StepRunning:
-		return "it is running; release it or let the attempt end to change its model"
 	case mission.Merged(r.Mission, r.State, step):
 		return "it is merged and frozen"
 	case r.State.Steps[step].Status == mission.StepPassed:

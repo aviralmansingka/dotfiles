@@ -1,5 +1,5 @@
-# J2, how is this mission doing: open a running mission, then watch a check and a
-# step finish without pressing a key.
+# J2, how is this mission doing: open a running mission, give it a new model, then
+# watch a check and the step finish without pressing a key.
 size 160x45
 run bash "$JOURNEY_SEED"
 start holotable
@@ -20,6 +20,12 @@ expect /#1 +claude-opus-5-5 +✗ failed/
 expect /#2 +claude-opus-5-5 +◉ running/
 expect /trooper +claude · claude-opus-5-5 now/
 capture inspect-page
+
+key m
+wait /harness +pi +claude +codex/
+key j
+key Enter
+wait /from its next attempt/ 10
 
 run touch "$JOURNEY_ROOT/conflict-fixed"
 run printf '## Outcome\nDone.\n\n## Summary\nFixed.\n\n## Changes\nOne.\n\n## Evidence\nChecks.\n' >"$JOURNEY_ROOT/fixed.md"

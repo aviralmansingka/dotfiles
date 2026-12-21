@@ -2,7 +2,6 @@ package missionboard
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -112,7 +111,7 @@ func TestARunningStepShowsItsModelNowAndNext(t *testing.T) {
 	l.seed(t)
 	c := cards(t, l)["sandbox/running"]
 	s := c.Steps[1]
-	if !s.Live || s.Running != "claude-sonnet-5-5" || s.Model != "claude-opus-5-5" || s.Harness != "claude" || s.Agent != "trooper-run-2" || !strings.Contains(s.Frozen, "running") {
+	if !s.Live || s.Running != "claude-sonnet-5-5" || s.Model != "claude-opus-5-5" || s.Harness != "claude" || s.Agent != "trooper-run-2" || s.Frozen != "" {
 		t.Fatalf("step %+v", s)
 	}
 	if len(s.Attempts) != 2 || !s.Attempts[1].Active || s.Attempts[0].Active {
@@ -137,11 +136,11 @@ func TestAnAttemptOnTheLabelledModelReadsItFromItsDefinition(t *testing.T) {
 	}
 }
 
-func TestOnlyUnstartedStepsTakeANewModel(t *testing.T) {
+func TestPassedStepsKeepTheirModel(t *testing.T) {
 	l := newLab(t)
 	l.seed(t)
 	steps := cards(t, l)["sandbox/running"].Steps
-	if steps[0].Frozen == "" || steps[1].Frozen == "" || steps[2].Frozen != "" {
+	if steps[0].Frozen == "" || steps[1].Frozen != "" || steps[2].Frozen != "" {
 		t.Fatalf("frozen %q %q %q", steps[0].Frozen, steps[1].Frozen, steps[2].Frozen)
 	}
 	if done := cards(t, l)["sandbox/finished"].Steps[0].Frozen; done == "" {

@@ -353,7 +353,10 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 			}
 			out = append(out, row)
 		}
-		out = append(out, "", muted.Render(fmt.Sprintf("the next attempt, #%d, starts on the new model", len(s.Attempts)+1)))
+		if s.Live {
+			out = append(out, "", m.pal.fg(m.pal.stateClaimed).Render("◉ ")+muted.Render(fmt.Sprintf("attempt #%d keeps %s", len(s.Attempts), cmp.Or(s.Running, "its model"))))
+		}
+		out = append(out, muted.Render(fmt.Sprintf("  attempt #%d starts on the new model", len(s.Attempts)+1)))
 		return out
 	}
 	out = append(out, inspectorHead(m, "runs on")+muted.Render("   m to change"))
