@@ -198,12 +198,12 @@ func TestCompletionCandidates(t *testing.T) {
 		}
 		return out
 	}
-	want := []string{"captain-bus-store", "judge-bus-store-1", "ana", "ana/judge-x-1"}
+	want := []string{"captain", "judge-1", "ana", "ana/judge-x-1"}
 	if got := inserts(); !slices.Equal(got, want) {
 		t.Fatalf("@: %q, want %q", got, want)
 	}
 	press(m, "j")
-	if got := inserts(); !slices.Equal(got, []string{"judge-bus-store-1", "ana/judge-x-1"}) {
+	if got := inserts(); !slices.Equal(got, []string{"judge-1", "ana/judge-x-1"}) {
 		t.Fatalf("@j: %q", got)
 	}
 	// The list sits over the messages, above the composer: a thin rounded
@@ -577,7 +577,7 @@ func TestPrivateChannelsStayFindable(t *testing.T) {
 func TestUnknownMentionWordingIsPinned(t *testing.T) {
 	t.Parallel()
 	actors := []bus.Actor{{ID: "aviral/judge-bus-store-1"}, {ID: "ana"}}
-	_, err := bus.ResolveMentions("aviral/commander", "hi @judge-bus-stor and @nobody", actors)
+	_, err := bus.ResolveMentions("", "aviral/commander", "hi @judge-bus-stor and @nobody", actors)
 	if !errors.Is(err, bus.ErrUnknownMention) {
 		t.Fatalf("err %v", err)
 	}
@@ -591,7 +591,7 @@ func TestUnknownMentionWordingIsPinned(t *testing.T) {
 	if !strings.Contains(rows, "did you mean "+ansi.Strip(m.badge("aviral/judge-bus-store-1"))+" aviral/judge-bus-store-1") {
 		t.Fatalf("error rows:\n%s", rows)
 	}
-	_, err = bus.ResolveMentions("aviral/commander", "@x", nil)
+	_, err = bus.ResolveMentions("", "aviral/commander", "@x", nil)
 	if g := unknownMention.FindStringSubmatch(err.Error()); g == nil || g[1] != "x" || g[2] != "" {
 		t.Fatalf("no actors seen: %q (%q)", err, g)
 	}

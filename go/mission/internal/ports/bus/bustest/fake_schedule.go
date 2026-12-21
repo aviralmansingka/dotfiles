@@ -83,7 +83,7 @@ func (f *Fake) SendDue(ctx context.Context, now time.Time) (int, error) {
 		actors, _ := f.Actors(ctx)
 		in := sch.PostInput()
 		var err error
-		if in.Mentions, err = bus.ResolveMentions(sch.Author, sch.Text, actors); err != nil {
+		if in.Mentions, err = bus.ResolveMentions(in.Channel, sch.Author, sch.Text, actors); err != nil {
 			return sent, err
 		}
 		res, err := f.Post(ctx, in)

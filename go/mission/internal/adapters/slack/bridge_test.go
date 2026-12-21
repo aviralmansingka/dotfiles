@@ -46,7 +46,7 @@ func newHarness(t *testing.T) *harness {
 		return os.ReadFile(path)
 	}
 	h := &harness{t: t, ctx: ctx, store: store, api: api}
-	h.bridge = &Bridge{Store: store, API: api, Config: cfg, BotUser: "UBOT", Username: func(a string) string { return "badge " + a }, Blob: blob,
+	h.bridge = &Bridge{Store: store, API: api, Config: cfg, BotUser: "UBOT", Username: func(_, name string) string { return "badge " + name }, Blob: blob,
 		Report: func(err error) { h.reports = append(h.reports, err.Error()) },
 		Debug:  func(format string, args ...any) { h.debugs = append(h.debugs, fmt.Sprintf(format, args...)) }}
 	return h
@@ -481,5 +481,30 @@ func TestCodyAnsweringAtTheTopLevelOfCommanderMarksThePostWithEyes(t *testing.T)
 	}
 	if got := h.api.Reactions("C0456", "1.000200"); len(got) != 0 || h.bridge.busy() {
 		t.Fatalf("the 👀 outlived Cody's turn: %v", got)
+	}
+}
+
+func TestAMissionChannelMirrorsItsCrewByShortName(t *testing.T) {
+	h := newHarness(t)
+	h.bridge.Config.Channels["C0789"] = "m/dotfiles/bus-store"
+	for _, a := range []string{"aviral/captain-bus-store", "aviral/trooper-bus-store-1"} {
+		if err := h.store.RegisterActor(h.ctx, a, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.post(bus.PostInput{Channel: "m/dotfiles/bus-store", Author: "aviral/trooper-bus-store-1", Text: "@captain-bus-store S02 is done", Mentions: []string{"aviral/captain-bus-store"}})
+	h.post(bus.PostInput{Channel: "general", Author: "aviral/trooper-bus-store-1", Text: "@captain-bus-store lunch?", Mentions: []string{"aviral/captain-bus-store"}})
+	h.outbound()
+	posts := h.api.Posts()
+	if len(posts) != 2 || posts[0].Channel != "C0789" || posts[0].Username != "badge trooper-1" || posts[0].Text != "@captain S02 is done" {
+		t.Fatalf("mission channel posts = %+v", posts)
+	}
+	if posts[1].Channel != "C0123" || posts[1].Username != "badge aviral/trooper-bus-store-1" || posts[1].Text != "@captain-bus-store lunch?" {
+		t.Fatalf("general keeps full names: %+v", posts[1])
+	}
+	h.inbound(Message{Channel: "C0789", User: "U0456", Text: "@captain status?", TS: "1700000000.000900"})
+	ms := h.messages()
+	if last := ms[len(ms)-1]; last.Text != "@captain status?" || !slices.Equal(last.Mentions, []string{"aviral/captain-bus-store"}) {
+		t.Fatalf("Slack @captain became %+v", last)
 	}
 }

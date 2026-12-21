@@ -433,7 +433,7 @@ func (s *Store) Edit(ctx context.Context, actor string, id int64, text string, i
 		if err != nil {
 			return err
 		}
-		mentions, err := bus.ResolveMentions(actor, text, known)
+		mentions, err := bus.ResolveMentions(m.Channel, actor, text, known)
 		if err != nil {
 			return err
 		}

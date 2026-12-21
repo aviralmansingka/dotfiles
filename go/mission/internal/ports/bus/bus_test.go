@@ -25,15 +25,15 @@ func TestResolveMentions(t *testing.T) {
 		"@cy twice: @cy":                              "[cy]",
 	}
 	for in, want := range cases {
-		got, err := ResolveMentions("ana/captain", in, actors)
+		got, err := ResolveMentions("", "ana/captain", in, actors)
 		if err != nil || fmt.Sprint(got) != want {
 			t.Errorf("ResolveMentions(%q) = %v, %v; want %s", in, got, err, want)
 		}
 	}
-	if _, err := ResolveMentions("ana", "@cy/pi/other", actors); !errors.Is(err, ErrUnknownMention) {
+	if _, err := ResolveMentions("", "ana", "@cy/pi/other", actors); !errors.Is(err, ErrUnknownMention) {
 		t.Fatalf("overqualified mention: %v", err)
 	}
-	if _, err := ResolveMentions("ana/captain", "@dee", actors); !errors.Is(err, ErrUnknownMention) ||
+	if _, err := ResolveMentions("", "ana/captain", "@dee", actors); !errors.Is(err, ErrUnknownMention) ||
 		!strings.Contains(err.Error(), "@dee (ana/dee or dee;") {
 		t.Fatalf("unknown bare mention: %v", err)
 	}

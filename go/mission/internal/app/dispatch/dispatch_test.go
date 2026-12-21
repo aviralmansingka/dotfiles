@@ -130,7 +130,7 @@ func (f *dispatchFixture) post(author, target, text string, reply bool) bus.Mess
 	}
 	actors, err := f.store.Actors(ctx)
 	must(f.t, err)
-	in.Mentions, err = bus.ResolveMentions(author, text, actors)
+	in.Mentions, err = bus.ResolveMentions(in.Channel, author, text, actors)
 	must(f.t, err)
 	p, err := f.store.Post(ctx, in)
 	must(f.t, err)
@@ -626,5 +626,23 @@ func TestDispatchConfigRefusesAMissingPromptFile(t *testing.T) {
 	_, err := LoadConfig(writeConfig(t, map[string]string{"dispatch.yaml": "actors:\n  commander: {prompt_file: gone.md}\n"}), fakeHarnesses)
 	if err == nil || !strings.Contains(err.Error(), "prompt_file") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestDispatchTellsCrewTheirShortNameInTheirMissionChannel(t *testing.T) {
+	f := newDispatchFixture(t, "captain-bus-store")
+	tag := f.say("m/dotfiles/bus-store", "@captain what's left?")
+	if !slices.Equal(tag.Mentions, []string{"aviral/captain-bus-store"}) {
+		t.Fatalf("@captain in the mission channel resolved %v", tag.Mentions)
+	}
+	f.once()
+	f.say("general", "@captain-bus-store and here?")
+	f.once()
+	briefs := f.briefs()
+	if len(briefs) != 2 || !strings.Contains(briefs[0], "In m/dotfiles/bus-store and its threads you are @captain,") {
+		t.Fatalf("the mission channel brief lacks the short name:\n%s", strings.Join(briefs, "\n---\n"))
+	}
+	if strings.Contains(briefs[1], "you are @captain,") {
+		t.Fatalf("a brief outside the mission channel names the short name:\n%s", briefs[1])
 	}
 }

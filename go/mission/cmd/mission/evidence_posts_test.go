@@ -371,7 +371,7 @@ func TestEvidencePostMentionReplay(t *testing.T) {
 	must(t, err)
 	actors, err := store.Actors(ctx)
 	must(t, err)
-	mentions, err := bus.ResolveMentions(first.Message.Author, first.Message.Text, actors)
+	mentions, err := bus.ResolveMentions("", first.Message.Author, first.Message.Text, actors)
 	must(t, err)
 	if !reflect.DeepEqual(first.Message.Mentions, []string{"judge"}) || !reflect.DeepEqual(mentions, []string{"ledger-test/judge"}) {
 		t.Fatalf("fixture must change mention resolution: first=%v now=%v", first.Message.Mentions, mentions)

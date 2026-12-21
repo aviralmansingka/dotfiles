@@ -116,7 +116,7 @@ WHERE next_at IS NOT NULL AND next_at <= ? ORDER BY next_at, id`, stamp(now)))
 			if err != nil {
 				return err
 			}
-			if in.Mentions, err = bus.ResolveMentions(sch.Author, sch.Text, actors); err != nil {
+			if in.Mentions, err = bus.ResolveMentions(in.Channel, sch.Author, sch.Text, actors); err != nil {
 				return err
 			}
 			res, err := s.post(ctx, tx, in)
