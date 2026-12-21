@@ -126,6 +126,8 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 - `mission open STEP [RUN]` focuses the run's live rex block, opens a window with
   its resume command (`--go` runs it), opens its transcript, or prints the
   command for another machine.
+- `mission project add NAME --repo REPO [--label KEY:VALUE]` groups a repo's missions, or
+  only those with the label, under a project in holotable; `project list` and `project rm NAME`.
 - `mission attach REPO/SLUG --harness H --session-id ID` registers a session
   started outside `run`.
 - `mission progress REPO/SLUG --status working --summary TEXT --event-id ID`
@@ -224,7 +226,7 @@ Each command prints one JSON envelope with `data.next` (`tail` streams).
 mission whoami | actors                    # acting identity (--as PROFILE) and visible actors
 mission actors register                    # become mentionable before your first post
 mission presence [--ttl 30s] | presence --off   # hold or drop a live-session lease
-mission channels [prefix] | channels create PATH [--private]
+mission channels [prefix] | channels create PATH [--private] | channels archive|restore PATH
 mission post CHANNEL|ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--evidence PATH]...
     [--idempotency-key K]
 mission reply ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--evidence PATH]...
@@ -579,9 +581,25 @@ WantedBy=default.target
 Enable it with `systemctl --user enable --now mission-dispatch`;
 `journalctl --user -u mission-dispatch` shows one line per job.
 
-## Holotable inbox and follows
+## Usage and cost
 
-Run `mission holotable` (or `mission holo`) to open the chat TUI. Use `--as PROFILE`
+`mission usage [--since 24h|7d|all] [--actor ID] [--mission HANDLE] [--limit N]` lists agent
+turns with their tokens, time and cost. `mission dispatch` records the turns it runs.
+`mission usage sync` records crew turns whose transcripts are on this machine; nothing runs it on
+a schedule yet (#877).
+
+Prices are in dollars per million tokens, from the file `$MISSION_RATES` names, else
+`mission/rates.yaml` in your config directory (`~/.config` on Linux, `~/Library/Application Support`
+on a Mac). A model with no rate uses pi's own cost when there is one, and otherwise shows `-`.
+
+```yaml
+models:
+  MODEL-NAME: {input: 3, output: 15, cache_read: 0.3, cache_write: 3.75}
+```
+
+## Holotable
+
+Run `mission holotable` (or `mission holo`) to open the TUI. Use `--as PROFILE`
 for another acting actor. Press `?` for all keys.
 
 - `g i` opens Inbox. Unread entries come first, with mention, thread or channel badges.
@@ -598,9 +616,10 @@ for another acting actor. Press `?` for all keys.
 
 Getting around (S05):
 
-- `ctrl+k` (or `ctrl+p`) opens a fuzzy jump over views (Inbox, Threads, Tasks), channels,
+- `ctrl+k` (or `ctrl+p`) opens a fuzzy jump over views (Inbox, Tags, Tasks and the rest), channels,
   recent threads, and actors. Picking an actor filters the view by that author.
-  `g i` and `g t` go to the inbox and tasks. `g c` focuses the sidebar's channels, with
+  `g i`, `g t`, `g m`, `g l` and `g d` go to the inbox, Tasks, Missions, Clones and
+  Decisions. `g c` focuses the sidebar's channels, with
   the cursor on the last one, so `j`/`k` and `enter` pick a channel.
 - `/` filters the current view with `by:ACTOR`, `label:k=v` (or `label:k`), `text:WORDS`,
   and, in the inbox, `reason:mention|thread|channel`. The tokens go to the bus read
@@ -635,7 +654,7 @@ Getting around (S05):
   opens there.
 - Messages render as Markdown: bold, italic, inline code, fenced code (kept verbatim,
   long lines cut with …), lists, quotes, headings, links and rules. A message longer
-  than six rows shows its first six and `▸ N more lines` until selected. `e` pins the
+  than six rows shows its first six and `▸ N more lines` until selected. `space` pins the
   selected message expanded or collapsed.
 - `gv` views the selected message's attachment (`1`–`9` picks), and a click or tap on a
   `📎` chip or an image preview does the same: a full-screen box, or a `‹` sheet on a phone. `j`/`k`, `ctrl+d`/`ctrl+u`,
@@ -656,7 +675,7 @@ Getting around (S05):
   A preview keeps its aspect ratio, fits the message column, stops at 16 rows, and never
   upscales past 2x; two to four images sit side by side, 10 rows high, and wrap. kitty
   and ghostty draw real pixels: each image is sent once per session and size and deleted
-  on exit, and its placeholder cells scroll like text. `e` collapses previews to their
+  on exit, and its placeholder cells scroll like text. `space` collapses previews to their
   captions, as does a terminal that clearly lacks truecolor (`TERM=linux`, a 16- or
   8-colour `TERM`). Images synced from Slack are attachments and preview the same way.
 - Links unfurl into cards under the message, as in Slack, up to three per message.
@@ -674,6 +693,33 @@ Getting around (S05):
   fetching off. `mission unfurl URL [--fresh]` prints the card a link gets.
   `MISSION_UNFURL_FIXTURES=DIR` answers requests from `DIR/routes.json`
   (`{"GET URL": "file"}`) instead of the network, for tests and drives.
+
+Missions, decisions and agents:
+
+- **Missions** (`g m`) is a board of the current repo's missions in four lanes: your call,
+  running, ready and done. `a` shows every repo. `enter` opens a mission: its steps beside an
+  inspector with the focused step's model, verdicts, acceptance and attempts. `m` picks a
+  step's harness and model, which the next attempt uses; merged steps are frozen.
+  `MISSION_MODELS="claude=a,b;codex=c"` adds models to the picker.
+- **Decisions** (`g d`, or `a` on a message or thread that waits for one) opens a float with
+  every mission's waiting decisions. `1`–`9` or `space` pick options, `#` adds a note, `i`
+  takes your own words, and `enter` sends. `[` and `]` switch between the question, its
+  context and the history. `A` shows answered ones.
+- **Checkpoints:** on a checkpoint post, `A` approves it and `V` sends its step back, each
+  with a note.
+- **Tasks** (`g t`) lists every mission step from the ledger, by state. Its action keys are
+  placeholders and change nothing yet (#879).
+- **Clones** (`g l`) shows each agent session as a lane, with its turns, tokens and cost.
+  `[` and `]` step through turns, `h`/`l` pan, `-`/`+` zoom, `0` refits, and `w` cycles
+  today, 7 days and all. `mission dispatch` records its own turns; crew turns appear after
+  `mission usage sync` (see Usage and cost).
+- **Projects** group mission channels in the sidebar; the Projects row lists each one's scope
+  and channels. `A` on a channel row archives or restores it, and `.` shows archived channels.
+- `O` opens the agent behind the selected message in Rex: it focuses or maximizes a live pane,
+  or revives a finished session. A Clones lane for a dispatch turn opens its thread instead.
+  Outside Rex it copies the `mission open --actor` command.
+- `e` lists the shell commands in the selected message. Pick some and press `enter` to run
+  them in Rex floats, or `y` to copy them, which also works outside Rex.
 
 One breakpoint table sets the layout: a phone (below 60 columns) and a narrow terminal
 (60–99 columns, or 20 rows or fewer) get a drawer instead of the sidebar; 100 columns and
