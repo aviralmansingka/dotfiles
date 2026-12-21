@@ -12,7 +12,7 @@ type DispatchJob struct {
 	Message int64  `json:"message"`
 	State   string `json:"state"`
 	Tries   int    `json:"tries"`
-	Error   string `json:"error,omitempty"`
+	Note    string `json:"note,omitempty"`
 }
 
 type DispatchSession struct {
