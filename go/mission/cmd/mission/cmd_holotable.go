@@ -51,7 +51,10 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       u marks it unread, M marks all inbox entries through its message id
       (across filters); s snoozes it until a time (1h, 17:00, tomorrow
       9:00), when it comes back unread; d marks it done and drops it. On a
-      phone the action sheet has Snooze…, Done and Filters…. Tags lists
+      phone the action sheet has Snooze…, Done and Filters…. On a
+      checkpoint post (inbox or mission channel), A approves it and V asks
+      for changes, each after a note: mission accept, or mission retry of
+      the step it follows; the result shows in the status bar. Tags lists
       one root per followed thread with unread messages and its count,
       then the watched threads.
       Outside tasks, f watches or unwatches: the sidebar selects a channel;
@@ -179,6 +182,9 @@ func cmdHolotable(a Args, parseErr error) int {
 		}
 		go tasks.Run(ctx, every)
 		opts = append(opts, holotable.WithTasks(tasks))
+	}
+	if !a.Has("demo") {
+		opts = append(opts, holotable.WithCheckpoints(holotableCheckpoints{vault: vaultPath(a)}))
 	}
 	if !a.Has("no-unfurl") && !unfurl.Off(os.Getenv) {
 		opts = append(opts, holotable.WithUnfurler(unfurl.New(s, s)))

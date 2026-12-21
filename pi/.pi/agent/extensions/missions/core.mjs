@@ -114,7 +114,7 @@ export function missionToolBlock({ toolName, action, current = null, tracked = t
   const review = pendingReviewOf(record);
   if (review && toolName === "mission" && action === "finish") {
     const next = record?.next_command || `mission accept ${record?.handle} ${review.id} --note "Reviewed the evidence"`;
-    return `Review ${review.id} is waiting. Decide with: ${next}`;
+    return `Review ${review.id} is waiting for the general, who decides it from its post in m/${record?.handle} (${next}). No agent can accept it; point the general at that post.`;
   }
   if (INSPECTION_TOOLS.has(toolName)) return undefined;
   if (!tracked) return expectedAttachment ? "Restore the mission attachment before changing repository files." : undefined;

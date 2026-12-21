@@ -413,6 +413,9 @@ type Model struct {
 	snoozed    int
 	wakeAt     time.Time
 
+	checkpoints Checkpoints
+	deciding    *deciding
+
 	gfx    graphics
 	rich   richState
 	viewer *viewer
@@ -1100,6 +1103,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				m.threadCur = i
 			}
 		}
+	case checkpointDecidedMsg:
+		return m.applyDecided(v)
 	case changedMsg:
 		m.errs[srcItems] = v.err
 		if v.err != nil {
@@ -1502,6 +1507,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.mode == ModeLabel && m.snoozing != 0 {
 		return m.snoozeKey(msg)
 	}
+	if m.mode == ModeLabel && m.deciding != nil {
+		return m.decideKey(msg)
+	}
 	if m.mode == ModeLabel {
 		return m.labelKey(msg)
 	}
@@ -1600,6 +1608,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.fileKey(act)
 	case actLabel:
 		return m.startLabel()
+	case actApprove, actSendBack:
+		return m.startDecide(act == actApprove)
 	case actPin:
 		m.togglePin()
 	case actEdit:
