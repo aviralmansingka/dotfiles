@@ -1,0 +1,30 @@
+# J7: a decision asked before structured options, with only - lines and a
+# Recommendation line in its text, still shows its options and takes a
+# pick that the ledger records.
+#   scripts/holo-drive go/mission/tapes/drive/decision-j7-older-decisions.drive
+size 140x40
+env MISSION_HOLOTABLE_MOTION=off
+
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/decision-mission.sh" legacy
+run mission ask sandbox/legacy S01 --as captain-legacy --to commander --text $'Which branch?\n- main; cost one day\n- dev\nRecommendation: dev' >/dev/null
+run mission read m/sandbox/legacy --label kind=decision --as "" | jq -r '.data.messages[0].labels | keys | map(select(startswith("mission.option"))) | length'
+expect-run /^0/
+
+start holotable
+wait /holotable/
+key g d
+wait /Decisions · 1 waiting/
+expect /1  main/
+expect /2  dev .*★ recommended/
+key k
+wait /cost one day/
+capture j7-older
+key 1
+key Enter
+wait /answered S01/
+run mission read m/sandbox/legacy --label kind=answer --as ""
+expect-run /"mission.pick": "1"/
+expect-run /1\. main/
+run mission steps sandbox/legacy --record --as "" | jq -r '[.. | objects | select(.type? == "decision") | .summary] | first'
+expect-run /^1\. main/
+run rm -rf "${TMPDIR:-/tmp}/mission-cli-locks"

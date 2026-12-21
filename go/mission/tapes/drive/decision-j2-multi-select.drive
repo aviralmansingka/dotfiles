@@ -1,0 +1,46 @@
+# J2: from anywhere, g d opens every waiting decision. Two picks on a
+# single-select are refused and nothing posts; on a multi-select, 1 and 3
+# toggle, a note follows #, and the answer carries mission.pick=1,3.
+#   scripts/holo-drive go/mission/tapes/drive/decision-j2-multi-select.drive
+size 140x40
+env MISSION_HOLOTABLE_MOTION=off
+
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/decision-mission.sh" gates
+run mission ask sandbox/gates S01 --as captain-gates --text "Which branch ships?" --option main --option dev --recommend main >/dev/null
+run mission ask sandbox/gates S01 --as captain-gates --text "Which checks gate the merge?" --option "go test ./...; about 90s" --option "holo-drive tapes; about 4m" --option "nix flake check; slow on a cold store" --multi --recommend 1 >/dev/null
+
+start holotable
+wait /holotable/
+key g d
+wait /Decisions · 2 waiting/
+expect /Which branch ships/
+key i
+type 1 2
+key Enter
+wait /pick one option/
+capture j2-refused
+run mission read m/sandbox/gates --label kind=answer --as "" | jq '.data.messages | length'
+expect-run /^0/
+
+key Escape
+sleep 0.3
+key h
+key j
+key l
+wait /\[ \] 1  go test/
+key 1
+key 3
+type #
+type Skip the slow one here; CI runs it.
+wait /❯ 1 3 # Skip the slow one here; CI runs it\./
+expect /\[x\] 1  go test/
+expect /\[x\] 3  nix flake check/
+expect /1,3 = go test \.\/\.\.\., nix flake check/
+capture j2-multi
+key Enter
+wait /Decisions · 1 waiting/
+
+run mission read m/sandbox/gates --label kind=answer --as ""
+expect-run /"mission.pick": "1,3"/
+expect-run /1\. go test \.\/\.\.\.\\n3\. nix flake check\\n\\nSkip the slow one here; CI runs it\./
+run rm -rf "${TMPDIR:-/tmp}/mission-cli-locks"
