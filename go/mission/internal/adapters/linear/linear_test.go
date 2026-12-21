@@ -248,3 +248,11 @@ func TestLinearRejectsFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestAuthorizationKeepsPersonalKeysAndBearsOAuthTokens(t *testing.T) {
+	for key, want := range map[string]string{"lin_api_x": "lin_api_x", "lin_oauth_y": "Bearer lin_oauth_y", "Bearer z": "Bearer z"} {
+		if got := Authorization(key); got != want {
+			t.Errorf("%s: %q, want %q", key, got, want)
+		}
+	}
+}

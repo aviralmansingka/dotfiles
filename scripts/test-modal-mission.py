@@ -358,6 +358,8 @@ SECRET_VALUES = {
     "MISSION_SLACK_SIGNING_SECRET": "slack-signing-secret", "MISSION_SLACK_BOT_TOKEN": "xoxb-slack-bot-token",
     "MISSION_GITHUB_APP_ID": "4242", "MISSION_GITHUB_INSTALLATION_ID": "77",
     "MISSION_GITHUB_APP_PRIVATE_KEY": "LS0tLS1CRUdJTiBSU0EgUFJJVkFURSBLRVktLS0tLQpib2R5Cg==",
+    "MISSION_LINEAR_CLIENT_ID": "lin-client-id", "MISSION_LINEAR_CLIENT_SECRET": "lin-client-secret",
+    "MISSION_LINEAR_REFRESH_TOKEN": "lin-refresh-token", "MISSION_LINEAR_STATE_KEY": "ab" * 32,
 }
 
 
@@ -409,7 +411,7 @@ class CloudSecrets(unittest.TestCase):
         self.assertEqual(code, 0, out)
         calls = self.calls()
         names = [c["argv"][3] for c in calls]
-        self.assertEqual(names, ["mission-db", "mission-bus-tokens", "mission-r2", "mission-models", "mission-slack", "mission-github-app"])
+        self.assertEqual(names, ["mission-db", "mission-bus-tokens", "mission-r2", "mission-models", "mission-slack", "mission-github-app", "mission-linear"])
         token = self.remote_token()
         self.assertEqual(len(token), 64)
         for c in calls:
@@ -424,6 +426,7 @@ class CloudSecrets(unittest.TestCase):
         self.assertEqual(sorted(keys["mission-r2"]), sorted(k for k in SECRET_VALUES if k.startswith("MISSION_R2_")))
         self.assertEqual(keys["mission-models"], {"ANTHROPIC_API_KEY": "sk-ant-test-value", "OPENAI_API_KEY": "sk-openai-test-value"})
         self.assertEqual(keys["mission-slack"]["MISSION_SLACK_CONFIG_YAML"], slack_yaml)
+        self.assertEqual(keys["mission-linear"], {k: v for k, v in SECRET_VALUES.items() if k.startswith("MISSION_LINEAR_")})
         self.assert_no_leak(out, token)
         self.assertNotIn("skipped", out)
 
@@ -469,6 +472,12 @@ class CloudSecrets(unittest.TestCase):
         self.env_file({"MISSION_BUS": SECRET_VALUES["MISSION_BUS"]})
         code, out = self.run_secrets()
         self.assertIn("skipped mission-github-app: agent turns get no GitHub token; deploy with MISSION_GITHUB=0", out)
+        self.assertIn("skipped mission-linear: agent turns get no Linear token; deploy with MISSION_LINEAR=0", out)
+
+        self.env_file({"MISSION_BUS": SECRET_VALUES["MISSION_BUS"], "MISSION_LINEAR_CLIENT_ID": "lin-client-id"})
+        code, out = self.run_secrets()
+        self.assertEqual(code, 1, out)
+        self.assertIn("mission-linear needs all of", out)
 
     def test_given_tokens_leave_remote_env_alone(self):
         tokens = json.dumps({"ana": "ana-token-value", "ana/captain": "captain-token-value"})
@@ -564,7 +573,7 @@ def stat_mode(path):
 class AppDefinition(unittest.TestCase):
     def test_app_imports_and_registers_its_functions(self):
         probe = ("import warnings; warnings.simplefilter('ignore'); import app; "
-                 "print(','.join(sorted(app.app.registered_functions)), len(app.store), len(app.github))")
+                 "print(','.join(sorted(app.app.registered_functions)), len(app.store), len(app.github), len(app.linear))")
         try:
             import modal  # noqa: F401
             cmd = [sys.executable, "-c", probe]
@@ -572,9 +581,9 @@ class AppDefinition(unittest.TestCase):
             if not shutil.which("uv"):
                 self.skipTest("neither the modal package nor uv is installed")
             cmd = ["uv", "run", "--quiet", "--no-project", "--with", f"modal=={MODAL_VERSION}", "python", "-c", probe]
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("MODAL_", "MISSION_R2", "MISSION_GITHUB"))}
-        for r2, github, secrets in (("1", "1", "2 1"), ("0", "0", "1 0")):
-            p = subprocess.run(cmd, cwd=APP_DIR, capture_output=True, text=True, env=dict(env, MISSION_R2=r2, MISSION_GITHUB=github))
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("MODAL_", "MISSION_R2", "MISSION_GITHUB", "MISSION_LINEAR"))}
+        for r2, github, secrets in (("1", "1", "2 1 1"), ("0", "0", "1 0 0")):
+            p = subprocess.run(cmd, cwd=APP_DIR, capture_output=True, text=True, env=dict(env, MISSION_R2=r2, MISSION_GITHUB=github, MISSION_LINEAR=github))
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertEqual(p.stdout.strip(), f"api,dispatch_sweep,harness_versions,slack_sync,tick {secrets}")
 

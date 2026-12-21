@@ -28,6 +28,13 @@ const syncHelp = `GitHub and Linear sync (polling, the same bus store):
       (add project: ID to route one project). Issues become roots labeled issue,
       state, priority, project, tag.* and assignee.*; comments sync both ways, a
       root by a person opens an issue, and reactions on comments go to Linear.
+  mission linear login
+      Authorizes the Linear OAuth app as itself (actor=app) with read, write,
+      issues:create and comments:create: it prints a link, waits for Linear's
+      redirect on MISSION_LINEAR_REDIRECT (default http://localhost:8719/callback),
+      and prints MISSION_LINEAR_REFRESH_TOKEN=... to a pipe, never a terminal.
+      Needs MISSION_LINEAR_CLIENT_ID and MISSION_LINEAR_CLIENT_SECRET;
+      scripts/mission-cloud linear runs it and stores the result in OpenBao.
   mission sync run
       Runs every bridge whose config file exists (slack, github, linear) together.
 `
@@ -40,6 +47,9 @@ func cmdSync(a Args, parseErr error) int {
 		return emit(map[string]string{"usage": syncHelp}, nil)
 	}
 	verb := a.At(0)
+	if verb == "linear" && a.At(1) == "login" {
+		return cmdLinearLogin(a)
+	}
 	if a.At(1) != "run" || len(a.Pos) != 2 || (verb == "sync" && a.Has("once")) {
 		return emit(nil, mission.Problem("usage", "use mission %s run", verb))
 	}

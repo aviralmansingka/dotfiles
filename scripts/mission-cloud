@@ -6,12 +6,14 @@ repo="$(cd "$(dirname "$self")/.." && pwd)"
 cloud_path=shared/mission-cloud
 client_path=shared/mission
 app_path=shared/mission-github-app
+linear_path=shared/mission-linear
 lab_host="${MISSION_LAB_HOST:-homelab}"
 modal_dir="$repo/infra/modal/mission"
 
 required=(MISSION_BUS MISSION_R2_ACCOUNT_ID MISSION_R2_BUCKET MISSION_R2_ACCESS_KEY_ID MISSION_R2_SECRET_ACCESS_KEY MODAL_TOKEN_ID MODAL_TOKEN_SECRET)
 optional=(MISSION_SLACK_SIGNING_SECRET MISSION_SLACK_BOT_TOKEN ANTHROPIC_API_KEY)
 github_app=(MISSION_GITHUB_APP_ID MISSION_GITHUB_INSTALLATION_ID MISSION_GITHUB_APP_PRIVATE_KEY)
+linear=(MISSION_LINEAR_CLIENT_ID MISSION_LINEAR_CLIENT_SECRET MISSION_LINEAR_REFRESH_TOKEN MISSION_LINEAR_STATE_KEY)
 
 die() {
   echo "mission-cloud: $*" >&2
@@ -19,7 +21,7 @@ die() {
 }
 
 usage() {
-  echo "usage: mission-cloud {init [--rotate-tokens]|github-app [KEY_FILE]|token|deploy|remote}" >&2
+  echo "usage: mission-cloud {init [--rotate-tokens]|github-app [KEY_FILE]|linear|token|deploy|remote}" >&2
   exit 64
 }
 
@@ -36,7 +38,7 @@ clean_env() {
   local stage="$1" name
   shift
   local unset_args=()
-  for name in "${required[@]}" "${optional[@]}" "${github_app[@]}" MISSION_BUS_TOKENS MISSION_BUS_URL MISSION_BUS_TOKEN MISSION_USER OPENGATEWAY_API_KEY MISSION_CLOUD_APP_STAGE; do
+  for name in "${required[@]}" "${optional[@]}" "${github_app[@]}" "${linear[@]}" MISSION_BUS_TOKENS MISSION_BUS_URL MISSION_BUS_TOKEN MISSION_USER OPENGATEWAY_API_KEY MISSION_CLOUD_APP_STAGE MISSION_CLOUD_LINEAR_STAGE; do
     unset_args+=(-u "$name")
   done
   env "${unset_args[@]}" MISSION_CLOUD_STAGE="$stage" "$@"
@@ -174,6 +176,36 @@ cmd_github_app() {
   echo "next: just mission-cloud-deploy"
 }
 
+cmd_linear() {
+  [ "$#" -eq 0 ] || usage
+  if [ -z "${MISSION_CLOUD_STAGE:-}" ]; then
+    local code=0
+    with_entry "$linear_path" linear "$self" linear || code=$?
+    [ "$code" = 73 ] || exit "$code"
+    echo "mission-cloud: no $linear_path yet; starting fresh" >&2
+    clean_env linear "$self" linear
+    return
+  fi
+  ask MISSION_LINEAR_CLIENT_ID required
+  ask MISSION_LINEAR_CLIENT_SECRET required
+  local state_key="${MISSION_LINEAR_STATE_KEY:-}" out refresh
+  [ -n "$state_key" ] || state_key="$(new_token)"
+  out="$(env -u MISSION_LINEAR_REFRESH_TOKEN -u MISSION_LINEAR_STATE_KEY MISSION_LINEAR_CLIENT_ID="$MISSION_LINEAR_CLIENT_ID" \
+    MISSION_LINEAR_CLIENT_SECRET="$MISSION_LINEAR_CLIENT_SECRET" "${MISSION_BIN:-mission}" linear login)" ||
+    die "mission linear login failed; nothing was written"
+  refresh="${out#MISSION_LINEAR_REFRESH_TOKEN=}"
+  [ -n "$refresh" ] && [ "$refresh" != "$out" ] && [[ "$refresh" != *$'\n'* ]] ||
+    die "mission linear login printed no refresh token; nothing was written"
+  {
+    printf 'MISSION_LINEAR_CLIENT_ID=%s\n' "$MISSION_LINEAR_CLIENT_ID"
+    printf 'MISSION_LINEAR_CLIENT_SECRET=%s\n' "$MISSION_LINEAR_CLIENT_SECRET"
+    printf 'MISSION_LINEAR_REFRESH_TOKEN=%s\n' "$refresh"
+    printf 'MISSION_LINEAR_STATE_KEY=%s\n' "$state_key"
+  } | put_env "$linear_path"
+  echo "mission-cloud: $linear_path holds the OAuth app's client, its refresh token and the key that seals it in Postgres"
+  echo "next: just mission-cloud-deploy"
+}
+
 cmd_token() {
   [ "$#" -eq 0 ] || usage
   if [ -z "${MISSION_CLOUD_STAGE:-}" ]; then
@@ -183,6 +215,14 @@ cmd_token() {
   token_for "$(bus_user)/commander"
 }
 
+optional_entry() {
+  local path="$1" stage="$2" hint="$3" code=0
+  bao-exec "$path" -- env "$stage=1" "$self" deploy || code=$?
+  [ "$code" = 73 ] || exit "$code"
+  echo "mission-cloud: no $path; $hint" >&2
+  env "$stage=0" "$self" deploy
+}
+
 cmd_deploy() {
   [ "$#" -eq 0 ] || usage
   if [ -z "${MISSION_CLOUD_STAGE:-}" ]; then
@@ -190,23 +230,25 @@ cmd_deploy() {
     return
   fi
   if [ -z "${MISSION_CLOUD_APP_STAGE:-}" ]; then
-    local code=0
-    bao-exec "$app_path" -- env MISSION_CLOUD_APP_STAGE=1 "$self" deploy || code=$?
-    [ "$code" = 73 ] || exit "$code"
-    echo "mission-cloud: no $app_path; agent turns get no GitHub token (just mission-cloud-github-app)" >&2
-    MISSION_CLOUD_APP_STAGE=0 "$self" deploy
+    optional_entry "$app_path" MISSION_CLOUD_APP_STAGE "agent turns get no GitHub token (just mission-cloud-github-app)"
     return
   fi
-  local user token url github=0
+  if [ -z "${MISSION_CLOUD_LINEAR_STAGE:-}" ]; then
+    optional_entry "$linear_path" MISSION_CLOUD_LINEAR_STAGE "agent turns get no Linear token (just mission-cloud-linear)"
+    return
+  fi
+  local user token url github=0 linear=0 database="${MISSION_BUS:-}"
   [ -z "${MISSION_GITHUB_APP_ID:-}" ] || github=1
+  [ -z "${MISSION_LINEAR_CLIENT_ID:-}" ] || linear=1
   user="$(bus_user)"
   token="$(token_for "$user")"
   python3 "$modal_dir/cloud.py" secrets --env
   (cd "$repo" && just modal-build)
-  (cd "$modal_dir" && MISSION_GITHUB="$github" modal deploy app.py)
+  (cd "$modal_dir" && MISSION_GITHUB="$github" MISSION_LINEAR="$linear" modal deploy app.py)
   url="$(python3 "$modal_dir/cloud.py" api-url)"
   [[ "$url" == https://* ]] || die "the deployed api URL is not https: $url"
   USER="$user" MISSION_ACTOR="" MISSION_BUS="$url" MISSION_BUS_TOKEN="$token" MISSION_DISPATCH_CONFIG="$modal_dir/dispatch.yaml" \
+    MISSION_LINEAR_STATE="$database" \
     "${MISSION_BIN:-mission}" doctor
   printf 'MISSION_BUS_URL=%s\nMISSION_BUS_TOKEN=%s\nMISSION_USER=%s\n' "$url" "$token" "$user" | put_env "$client_path"
   echo "mission-cloud: deployed $url"
@@ -239,6 +281,7 @@ shift
 case "$command" in
   init) cmd_init "$@" ;;
   github-app) cmd_github_app "$@" ;;
+  linear) cmd_linear "$@" ;;
   token) cmd_token "$@" ;;
   deploy) cmd_deploy "$@" ;;
   remote) cmd_remote "$@" ;;

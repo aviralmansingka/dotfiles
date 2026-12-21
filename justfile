@@ -81,6 +81,9 @@ mission-cloud-init *args:
 mission-cloud-github-app *args:
     scripts/mission-cloud github-app {{args}}
 
+mission-cloud-linear: build-mission
+    MISSION_BIN={{bin_dir}}/mission scripts/mission-cloud linear
+
 mission-cloud-token:
     scripts/mission-cloud token
 

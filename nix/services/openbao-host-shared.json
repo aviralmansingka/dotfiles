@@ -1,6 +1,6 @@
 {
   "devbox": ["shared/opengateway", "shared/mission"],
   "fleet-host": ["shared/opengateway"],
-  "homelab": ["shared/opengateway", "shared/mission", "shared/mission-cloud", "shared/mission-github-app"],
-  "macbook": ["shared/opengateway", "shared/mission", "shared/mission-cloud", "shared/mission-github-app"]
+  "homelab": ["shared/opengateway", "shared/mission", "shared/mission-cloud", "shared/mission-github-app", "shared/mission-linear"],
+  "macbook": ["shared/opengateway", "shared/mission", "shared/mission-cloud", "shared/mission-github-app", "shared/mission-linear"]
 }

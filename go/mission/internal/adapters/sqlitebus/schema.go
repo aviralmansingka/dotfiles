@@ -315,6 +315,14 @@ ALTER TABLE dispatch_sessions_new RENAME TO dispatch_sessions;
 	`
 ALTER TABLE dispatch_jobs RENAME COLUMN error TO note;
 `,
+	`
+CREATE TABLE credentials (
+	name       TEXT PRIMARY KEY,
+	sealed     TEXT NOT NULL,
+	version    BIGINT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+`,
 }
 
 const schemaVersionTable = `
