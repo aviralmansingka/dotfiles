@@ -242,7 +242,10 @@ func (g *Specs) Publish(ctx context.Context, s missions.Spec, t *mission.Ticket)
 		_, title := specmd.Key(w.page.Title)
 		for _, pass := range []func(ghIssue) bool{
 			func(sub ghIssue) bool { k, _ := specmd.Key(sub.Title); return k == w.key },
-			func(sub ghIssue) bool { k, rest := specmd.Key(sub.Title); return k == "" && strings.EqualFold(rest, title) },
+			func(sub ghIssue) bool {
+				k, rest := specmd.Key(sub.Title)
+				return k == "" && strings.EqualFold(rest, title)
+			},
 		} {
 			if j := slices.IndexFunc(subs, func(sub ghIssue) bool { return !keep[sub.Number] && pass(sub) }); j >= 0 && !w.ok {
 				w.found, w.ok = subs[j], true
