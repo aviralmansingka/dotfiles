@@ -7,9 +7,26 @@ bus with no value in a file you edit or on a command line. Two KV entries hold e
 | Entry | Holds | Readable by |
 | --- | --- | --- |
 | `shared/mission-cloud` | `MISSION_BUS` (Postgres URL), `MISSION_BUS_TOKENS`, the four `MISSION_R2_*`, `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, optionally `MISSION_SLACK_SIGNING_SECRET`, `MISSION_SLACK_BOT_TOKEN`, `ANTHROPIC_API_KEY` | macbook, homelab |
-| `shared/mission` | `MISSION_BUS_URL` (the `api` URL), `MISSION_BUS_TOKEN` (your user token) | macbook, homelab, devbox |
+| `shared/mission` | `MISSION_BUS_URL` (the `api` URL), `MISSION_BUS_TOKEN` (your user token), `MISSION_USER` (your bus user) | macbook, homelab, devbox |
 
 Pi's sandboxed turns use OpenGateway through `shared/opengateway`, which is already there.
+
+## Before the cloud: share the lab's bus
+
+Until the accounts in step 1 exist, the lab serves its own bus to the Mac over the tailnet, so a
+tag from the Mac reaches Cody and the crew on the lab. On the lab:
+
+```sh
+cd ~/dotfiles && git pull --ff-only && ./scripts/install-missions
+just mission-lab-init
+just switch
+```
+
+`mission-lab-init` puts fresh tokens in `host/homelab/mission-serve` and the lab's address in
+`shared/mission`. `mission-serve` serves the bus on loopback, and `mission-serve-tailnet` publishes
+it at `https://<lab>.ts.net:7443` through Tailscale Serve, which holds the TLS certificate. Then run
+step 4 on the Mac. Running `mission-lab-init` again rotates the tokens; rerun step 4 after it.
+`just mission-cloud-deploy` later replaces `shared/mission`, so step 4 moves every host to the cloud.
 
 ## 1. Accounts
 
@@ -59,7 +76,8 @@ just mission-remote
 mission doctor
 ```
 
-It writes `~/.config/mission/remote.env` (mode 600) with `MISSION_BUS` and `MISSION_BUS_TOKEN`.
+It writes `~/.config/mission/remote.env` (mode 600) with `MISSION_BUS`, `MISSION_BUS_TOKEN` and
+`MISSION_USER`, so a Mac whose login differs from the lab's still acts as your bus user.
 `mission` uses that bus whenever `MISSION_BUS` is unset in the environment, and so do Pi's missions
 extension and anything else that runs `mission`. An exported `MISSION_BUS` still wins. Delete
 `remote.env` to return a host to its local bus.

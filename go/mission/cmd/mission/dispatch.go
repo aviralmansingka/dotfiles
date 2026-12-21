@@ -70,7 +70,7 @@ func cmdDispatch(a Args, parseErr error) int {
 		return emit(nil, ledger.BusError(err))
 	}
 	defer store.Close()
-	for _, id := range cfg.Named(os.Getenv("USER")) {
+	for _, id := range cfg.Named(ledger.User()) {
 		if err := store.RegisterActor(ctx, id, ""); err != nil {
 			return emit(nil, ledger.BusError(err))
 		}

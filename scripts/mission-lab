@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+serve_path=host/homelab/mission-serve
+client_path=shared/mission
+port=7443
+
+die() {
+  echo "mission-lab: $*" >&2
+  exit 1
+}
+
+[ "$#" -eq 1 ] && [ "$1" = init ] || {
+  echo "usage: mission-lab init" >&2
+  exit 64
+}
+command -v openbao-hosts >/dev/null 2>&1 || die "run this on the lab; openbao-hosts is not here"
+user="${MISSION_BUS_USER:-${USER:-}}"
+[[ "$user" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "set MISSION_BUS_USER (or USER) to your bus user name"
+host="$(tailscale status --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')"
+[ -n "$host" ] || die "tailscale reports no DNS name for this machine"
+
+new_token() {
+  od -An -tx1 -N32 /dev/urandom | tr -d ' \n'
+}
+user_token="$(new_token)"
+tokens="$(MISSION_LAB_USER="$user" MISSION_LAB_USER_TOKEN="$user_token" MISSION_LAB_COMMANDER_TOKEN="$(new_token)" python3 -c '
+import json, os
+user = os.environ["MISSION_LAB_USER"]
+print(json.dumps({user: os.environ["MISSION_LAB_USER_TOKEN"], user + "/commander": os.environ["MISSION_LAB_COMMANDER_TOKEN"]}, sort_keys=True, separators=(",", ":")))')"
+
+printf 'MISSION_BUS_TOKENS=%s\n' "$tokens" | openbao-hosts put-env "$serve_path"
+printf 'MISSION_BUS_URL=%s\nMISSION_BUS_TOKEN=%s\nMISSION_USER=%s\n' "https://$host:$port" "$user_token" "$user" | openbao-hosts put-env "$client_path"
+systemctl --user try-restart mission-serve.service 2>/dev/null || true
+echo "mission-lab: the lab's bus is https://$host:$port, as $user"
+echo "next: just switch here; then on each client: just mission-remote && mission doctor"

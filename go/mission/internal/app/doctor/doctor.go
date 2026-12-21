@@ -140,7 +140,7 @@ func (d *probe) remote(ctx context.Context, t Target) bool {
 		return false
 	}
 	if !c.Allowed(p, d.actor) {
-		d.report("identity", fmt.Errorf("acting as %s, but the token is for %s; set USER or --as to match", d.actor, p), "")
+		d.report("identity", fmt.Errorf("acting as %s, but the token is for %s; set MISSION_USER (or USER) or --as to match", d.actor, p), "")
 		return false
 	}
 	d.report("identity", nil, "acting as %s with a token for %s", d.actor, p)
