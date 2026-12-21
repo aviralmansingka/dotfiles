@@ -59,6 +59,10 @@ func (m *Model) openActions() {
 		items = append(items, sheetItem{"View attachment", func() tea.Cmd { return m.fileKey(actViewFile) }},
 			sheetItem{"Open attachment", func() tea.Cmd { return m.fileKey(actOpenFile) }})
 	}
+	if _, id, ok := checkpointOf(msg); ok {
+		items = append(items, sheetItem{"Approve " + id + "…", func() tea.Cmd { return m.startDecide(true) }},
+			sheetItem{"Ask for changes…", func() tea.Cmd { return m.startDecide(false) }})
+	}
 	if m.hasLinkPreviews(msg) {
 		items = append(items, sheetItem{"Remove preview", m.removePreview})
 	}

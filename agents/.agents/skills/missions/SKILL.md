@@ -135,8 +135,12 @@ ownership.
 
 Implementation work belongs to `mission/<slug>-SNN` in the mission worktree.
 Commit before completing. A passing step squash-merges into `mission/<slug>`;
-if a checkpoint follows, the merge waits for the general. There is no revise
-verdict. The general can accept, or the permitted rank can change an eligible
+if a checkpoint follows, the merge waits for the general. A reached checkpoint
+posts once at the top of `m/<repo>/<slug>`, tagging the general, with the
+covered steps' acceptance, their evidence, and the exact commands. The general
+accepts it, or asks for changes with `mission retry REPO/SLUG SNN --note TEXT`
+on the step it follows; in Holotable, `A` and `V` do the same. Either clears the
+checkpoint's inbox entries. Otherwise the permitted rank can change an eligible
 definition or retry a failed step. Retry resets the unmerged step branch to its
 recorded base and adds the note to the new briefing. Do not weaken checks to
 get a pass. The repository queue squash-merges the eventual mission PR. On

@@ -224,6 +224,31 @@ func TestTerminalOutputIsOneLinePerResult(t *testing.T) {
 	}
 }
 
+func TestAStepWaitingOnACheckpointOffersAccept(t *testing.T) {
+	s, _, brief := soloFixture(t)
+	h := "dotfiles/solo"
+	must(t, os.WriteFile(brief, []byte(strings.Replace(soloBrief, "after: S02", "after: S01", 1)), 0600))
+	_, e := cli(t, s, "define", h, "--file", brief)
+	must(t, e)
+	_, e = cli(t, s, "complete", h, "S01", "--brief", testBrief(t, successBrief), "--evidence", "abc", "--actor", "owner")
+	must(t, e)
+	rows, e := s.views().Board(h, "")
+	must(t, e)
+	accept := `mission accept ` + h + ` C01 --note "Reviewed the evidence"`
+	for _, row := range rows {
+		if row.NextCommand == nil || *row.NextCommand != accept {
+			t.Fatalf("%s waits on C01 and must offer its accept command: %+v", row.Step, row)
+		}
+	}
+	_, e = cli(t, s, "accept", h, "C01", "--note", "Looks right")
+	must(t, e)
+	rows, e = s.views().Board(h, "")
+	must(t, e)
+	if rows[0].NextCommand != nil || rows[1].NextCommand == nil || *rows[1].NextCommand != "mission claim "+h+" S02" {
+		t.Fatalf("after acceptance S02 is next: %+v", rows)
+	}
+}
+
 func TestAFailedCompleteOffersCompleteAgain(t *testing.T) {
 	s, checkout, _ := soloFixture(t)
 	h := "dotfiles/solo"
