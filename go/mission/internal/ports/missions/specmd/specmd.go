@@ -1,0 +1,262 @@
+package specmd
+
+import (
+	"maps"
+	"regexp"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+
+	"mission.local/prototype/internal/domain/mission"
+)
+
+type Page struct {
+	Title  string
+	Body   string
+	Labels mission.Labels
+}
+
+const (
+	goalHeading       = "## Goal"
+	briefHeading      = "## Brief"
+	acceptanceHeading = "## Acceptance"
+	checksHeading     = "## Checks"
+	separator         = " · "
+)
+
+var keyed = regexp.MustCompile(`^\s*([SC]\d{2,})\s*(?:·|:|-|–|—)\s*(.*?)\s*$`)
+
+func Key(title string) (key, rest string) {
+	m := keyed.FindStringSubmatch(title)
+	if m == nil {
+		return "", strings.TrimSpace(title)
+	}
+	return m[1], m[2]
+}
+
+func MissionPage(m mission.Mission) Page {
+	var b strings.Builder
+	b.WriteString(goalHeading + "\n" + strings.TrimSpace(m.Goal) + "\n")
+	if body := strings.TrimSpace(m.Body); body != "" {
+		b.WriteString("\n" + briefHeading + "\n" + body + "\n")
+	}
+	labels := mission.Labels{}
+	maps.Copy(labels, m.Labels)
+	if m.Kind != "" {
+		labels["kind"] = m.Kind
+	}
+	return Page{Title: strings.TrimSpace(m.Title), Body: b.String(), Labels: labels}
+}
+
+func ParseMission(p Page, m *mission.Mission) {
+	sections := split(p.Body, goalHeading, briefHeading)
+	m.Title = strings.TrimSpace(p.Title)
+	m.Goal = strings.TrimSpace(sections[""] + "\n" + sections[goalHeading])
+	m.Body = strings.TrimSpace(sections[briefHeading])
+	m.Labels = mission.Labels{}
+	m.Kind = ""
+	for k, v := range p.Labels {
+		if k == "kind" {
+			m.Kind = v
+			continue
+		}
+		m.Labels[k] = v
+	}
+	if len(m.Labels) == 0 {
+		m.Labels = nil
+	}
+}
+
+func StepPage(st mission.Step) Page {
+	var parts []string
+	if s := strings.TrimSpace(st.Instructions); s != "" {
+		parts = append(parts, s)
+	}
+	if s := strings.TrimSpace(st.Acceptance); s != "" {
+		parts = append(parts, acceptanceHeading+"\n"+s)
+	}
+	if len(st.Checks) > 0 {
+		lines := []string{checksHeading}
+		for _, c := range st.Checks {
+			lines = append(lines, "- "+code(c))
+		}
+		parts = append(parts, strings.Join(lines, "\n"))
+	}
+	body := strings.Join(parts, "\n\n")
+	if body != "" {
+		body += "\n"
+	}
+	return Page{Title: st.ID + separator + strings.TrimSpace(st.Title), Body: body, Labels: maps.Clone(st.Labels)}
+}
+
+func ParseStep(p Page) mission.Step {
+	key, title := Key(p.Title)
+	sections := split(p.Body, acceptanceHeading, checksHeading)
+	st := mission.Step{ID: key, Title: title, Instructions: strings.TrimSpace(sections[""]), Acceptance: strings.TrimSpace(sections[acceptanceHeading])}
+	for _, line := range strings.Split(sections[checksHeading], "\n") {
+		line = strings.TrimSpace(line)
+		item, ok := strings.CutPrefix(line, "- ")
+		if !ok {
+			item, ok = strings.CutPrefix(line, "* ")
+		}
+		if ok {
+			if c := uncode(item); c != "" {
+				st.Checks = append(st.Checks, c)
+			}
+		}
+	}
+	if len(p.Labels) > 0 {
+		st.Labels = maps.Clone(p.Labels)
+	}
+	return st
+}
+
+func CheckpointPage(cp mission.Checkpoint) Page {
+	body := "After: " + cp.After + "\n"
+	if cp.Kind != "" && cp.Kind != "human" {
+		body += "Kind: " + cp.Kind + "\n"
+	}
+	return Page{Title: cp.ID + separator + strings.TrimSpace(cp.Question), Body: body}
+}
+
+func ParseCheckpoint(p Page) mission.Checkpoint {
+	key, question := Key(p.Title)
+	cp := mission.Checkpoint{ID: key, Question: question, Kind: "human"}
+	for _, line := range strings.Split(p.Body, "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(line), ":")
+		if !ok {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "after":
+			cp.After = strings.TrimSpace(v)
+		case "kind":
+			cp.Kind = strings.TrimSpace(v)
+		}
+	}
+	return cp
+}
+
+func split(body string, headings ...string) map[string]string {
+	out := map[string]string{}
+	current, rank := "", -1
+	fence := ""
+	for _, line := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if fence == "" {
+			if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+				fence = trimmed[:3]
+			} else if i := heading(trimmed, headings); i > rank {
+				current, rank = headings[i], i
+				continue
+			}
+		} else if strings.HasPrefix(trimmed, fence) {
+			fence = ""
+		}
+		out[current] += line + "\n"
+	}
+	return out
+}
+
+func heading(line string, headings []string) int {
+	for i, h := range headings {
+		if strings.EqualFold(line, h) {
+			return i
+		}
+	}
+	return -1
+}
+
+func code(text string) string {
+	if !strings.Contains(text, "`") {
+		return "`" + text + "`"
+	}
+	fence := "``"
+	for strings.Contains(text, fence) {
+		fence += "`"
+	}
+	return fence + " " + text + " " + fence
+}
+
+func uncode(text string) string {
+	text = strings.TrimSpace(text)
+	n := len(text) - len(strings.TrimLeft(text, "`"))
+	if n > 0 && strings.HasSuffix(text, strings.Repeat("`", n)) && len(text) >= 2*n {
+		text = text[n : len(text)-n]
+		if n > 1 {
+			text = strings.TrimSpace(text)
+		}
+	}
+	return strings.TrimSpace(text)
+}
+
+type canonicalStep struct {
+	ID           string         `yaml:"id"`
+	Title        string         `yaml:"title"`
+	Labels       mission.Labels `yaml:"labels,omitempty"`
+	Checks       []string       `yaml:"checks"`
+	Instructions string         `yaml:"instructions,omitempty"`
+	Acceptance   string         `yaml:"acceptance,omitempty"`
+}
+
+type canonical struct {
+	Title       string               `yaml:"title"`
+	Goal        string               `yaml:"goal"`
+	Kind        string               `yaml:"kind"`
+	Labels      mission.Labels       `yaml:"labels,omitempty"`
+	Body        string               `yaml:"body"`
+	Steps       []canonicalStep      `yaml:"steps"`
+	Checkpoints []mission.Checkpoint `yaml:"checkpoints,omitempty"`
+}
+
+func Hash(m mission.Mission) string {
+	c := canonical{Title: strings.TrimSpace(m.Title), Goal: strings.TrimSpace(m.Goal), Kind: m.Kind, Body: strings.TrimSpace(m.Body)}
+	if len(m.Labels) > 0 {
+		c.Labels = m.Labels
+	}
+	for _, st := range m.Steps {
+		cs := canonicalStep{ID: st.ID, Title: strings.TrimSpace(st.Title), Checks: mission.StepChecks(st),
+			Instructions: strings.TrimSpace(st.Instructions), Acceptance: strings.TrimSpace(st.Acceptance)}
+		if len(st.Labels) > 0 {
+			cs.Labels = st.Labels
+		}
+		c.Steps = append(c.Steps, cs)
+	}
+	for _, cp := range m.Checkpoints {
+		if cp.Kind == "" {
+			cp.Kind = "human"
+		}
+		c.Checkpoints = append(c.Checkpoints, cp)
+	}
+	b, err := yaml.Marshal(c)
+	if err != nil {
+		panic(err)
+	}
+	return mission.Digest(b)
+}
+
+type Entry struct {
+	Key        string
+	Checkpoint bool
+	Page       Page
+}
+
+func Layout(m mission.Mission) []Entry {
+	var out []Entry
+	placed := map[string]bool{}
+	for _, st := range m.Steps {
+		out = append(out, Entry{Key: st.ID, Page: StepPage(st)})
+		for _, cp := range m.Checkpoints {
+			if cp.After == st.ID && !placed[cp.ID] {
+				out = append(out, Entry{Key: cp.ID, Checkpoint: true, Page: CheckpointPage(cp)})
+				placed[cp.ID] = true
+			}
+		}
+	}
+	for _, cp := range m.Checkpoints {
+		if !placed[cp.ID] {
+			out = append(out, Entry{Key: cp.ID, Checkpoint: true, Page: CheckpointPage(cp)})
+		}
+	}
+	return out
+}
