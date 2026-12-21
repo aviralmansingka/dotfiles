@@ -52,8 +52,11 @@ const dispatchHelp = `Cold wake (the same bus store):
       sandbox's state tarball for a runner) and recorded: see mission usage.
       A crew member (captain-, trooper-, scout- or judge-) is claimed only on
       the machine its latest ledger attempt ran on, and resumes that harness
-      session in its worktree with its harness and model; when the worktree
-      is gone it replies "<actor> couldn't start: …".
+      session with its harness and model. Once its attempt has ended it works
+      in a detached copy of the mission worktree (<worktree>-<step>-revive),
+      so it never shares files with the live step; a copy with no changes is
+      removed after the turn. When the worktree is gone it replies
+      "<actor> couldn't start: …".
 `
 
 func cmdDispatch(a Args, parseErr error) int {
@@ -96,7 +99,7 @@ func cmdDispatch(a Args, parseErr error) int {
 		return emit(nil, err)
 	}
 	if s, err := loadApp(statePath(a), "mission dispatch"); err == nil {
-		d.Crew = dispatchapp.LedgerCrew{Worktree: s.worktree()}
+		d.Crew = &dispatchapp.LedgerCrew{Worktree: s.worktree(), Agents: s.agents()}
 	} else {
 		fmt.Fprintf(os.Stderr, "mission dispatch: no ledger, so crew tags stay queued: %v\n", err)
 	}

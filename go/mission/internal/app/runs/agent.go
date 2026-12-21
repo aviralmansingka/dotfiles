@@ -1,7 +1,10 @@
 package runs
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -363,39 +366,108 @@ func (s *Agents) ReviveCwd(r mission.Record, a mission.Attempt) (cwd, commit str
 	if !busy && (a.Branch == "" || branch == a.Branch) && !(role == mission.RoleJudge && a.Verifying != "") {
 		return a.Cwd, "", nil
 	}
-	commit = a.Verifying
-	if role != mission.RoleJudge || commit == "" {
-		if a.Branch == "" {
-			return "", "", mission.Problem("no_commit", "%s has no branch to revive at while %s holds the worktree", a.Agent, r.Handle)
-		}
-		var e error
-		if commit, e = s.Refs.Ref(a.Cwd, a.Branch); e != nil || commit == "" {
-			return "", "", mission.Problem("no_commit", "%s has no commit to revive at: %s is gone", a.Agent, a.Branch)
-		}
+	if cwd, commit, err = s.detach(r, a); err != nil {
+		return "", "", err
 	}
-	cwd = fmt.Sprintf("%s-%s-revive", a.Cwd, a.Step)
-	if e := s.Copies.Copy(a.Cwd, cwd, commit); e != nil {
-		return "", "", e
-	}
-	if hs, e := harness.Named(cmp.Or(a.Harness, "pi")); e == nil {
-		carrySession(hs, a.Cwd, cwd, a.SessionID)
+	if _, err = carrySession(a, a.SessionID, cwd); err != nil {
+		return "", "", err
 	}
 	return cwd, commit, nil
 }
 
-func carrySession(hs harness.Harness, from, to, session string) {
-	src, dst := hs.TranscriptFile(from, session), hs.TranscriptFile(to, session)
+func reviveDir(a mission.Attempt) string { return fmt.Sprintf("%s-%s-revive", a.Cwd, a.Step) }
+
+func (s *Agents) detach(r mission.Record, a mission.Attempt) (cwd, commit string, err error) {
+	role, _ := mission.RoleOf(a.Agent)
+	if role == mission.RoleJudge {
+		commit = a.Verifying
+	}
+	if commit == "" {
+		branches := []string{a.Branch}
+		if r.State.Runtime != nil {
+			branches = append(branches, r.State.Runtime.Branch)
+		}
+		for _, branch := range branches {
+			if branch != "" && commit == "" {
+				commit, _ = s.Refs.Ref(a.Cwd, branch)
+			}
+		}
+	}
+	if commit == "" {
+		return "", "", mission.Problem("no_commit", "%s has no commit to revive at: %s is gone", a.Agent, cmp.Or(a.Branch, "its branch"))
+	}
+	cwd = reviveDir(a)
+	return cwd, commit, s.Copies.Copy(a.Cwd, cwd, commit)
+}
+
+func (s *Agents) Isolate(r mission.Record, a mission.Attempt, session string, shared bool) (cwd, moved string, err error) {
+	if mission.Active(a) || r.State.Runtime == nil || r.State.Runtime.Cwd != a.Cwd {
+		return a.Cwd, session, nil
+	}
+	cwd = reviveDir(a)
+	if !shared {
+		_, _ = s.Copies.DropIfClean(cwd)
+	}
+	_, _, err = s.detach(r, a)
+	if kept := (*mission.DomainError)(nil); err != nil && !(errors.As(err, &kept) && kept.Code == "worktree_busy") {
+		return "", "", err
+	}
+	moved, err = carrySession(a, session, cwd)
+	return cwd, moved, err
+}
+
+func sessionIn(hs harness.Harness, a mission.Attempt, session, cwd string) (from, to string) {
+	if hs.SessionIsFile() && !filepath.IsAbs(session) && session == a.SessionID {
+		session = cmp.Or(a.SessionFile, session)
+	}
+	return session, hs.SessionIn(cwd, session)
+}
+
+func carrySession(a mission.Attempt, session, cwd string) (string, error) {
+	hs, e := harness.Named(cmp.Or(a.Harness, "pi"))
+	if e != nil {
+		return session, nil
+	}
+	from, to := sessionIn(hs, a, session, cwd)
+	src, dst := hs.TranscriptFile(a.Cwd, from), hs.TranscriptFile(cwd, to)
 	if src == "" || dst == "" || src == dst {
-		return
+		return to, nil
 	}
 	if _, e := os.Stat(dst); e == nil {
-		return
+		return to, nil
 	}
 	b, e := os.ReadFile(src)
-	if e != nil || os.MkdirAll(filepath.Dir(dst), 0o700) != nil {
-		return
+	if errors.Is(e, os.ErrNotExist) {
+		return to, nil
 	}
-	_ = os.WriteFile(dst, b, 0o600)
+	if e == nil && hs.SessionIsFile() {
+		b, e = headerIn(b, cwd)
+	}
+	if e == nil {
+		e = os.MkdirAll(filepath.Dir(dst), 0o700)
+	}
+	if e == nil {
+		e = os.WriteFile(dst, b, 0o600)
+	}
+	if e != nil {
+		return "", mission.Problem("session_unmoved", "cannot move %s's session into %s: %v", a.Agent, cwd, e)
+	}
+	return to, nil
+}
+
+func headerIn(transcript []byte, cwd string) ([]byte, error) {
+	line, rest, _ := bytes.Cut(transcript, []byte("\n"))
+	head := map[string]json.RawMessage{}
+	if e := json.Unmarshal(line, &head); e != nil {
+		return nil, e
+	}
+	head["cwd"], _ = json.Marshal(cwd)
+	line, e := json.Marshal(head)
+	return append(append(line, '\n'), rest...), e
+}
+
+func CopyNote(cwd, step string) string {
+	return fmt.Sprintf("You are in %s, a detached copy of %s's work, not the mission worktree: don't commit here. Changes go through the captain with `mission retry`.", cwd, step)
 }
 
 func (s *Agents) Revival(profile, cwd string) (argv []string, env []string, err error) {
@@ -413,11 +485,13 @@ func (s *Agents) Revival(profile, cwd string) (argv []string, env []string, err 
 	if !hs.CanResume() || a.SessionID == "" {
 		return nil, nil, mission.Problem("not_found", "%s has no session to resume", profile)
 	}
+	session := a.SessionID
 	message := fmt.Sprintf("The general revived you to talk about %s of %s. No step is claimed for you, so don't complete or fail anything.", a.Step, r.Handle)
 	if cwd != a.Cwd {
-		message += fmt.Sprintf(" You are in %s, a detached copy of %s's work, not the mission worktree: don't commit here. Changes go through the captain with `mission retry`.", cwd, a.Step)
+		message += " " + CopyNote(cwd, a.Step)
+		_, session = sessionIn(hs, a, session, cwd)
 	}
-	argv = hs.WithModel(harness.Expand(hs.Resume, map[string]string{"session": a.SessionID, "message": message}), a.Model)
+	argv = hs.WithModel(harness.Expand(hs.Resume, map[string]string{"session": session, "message": message}), a.Model)
 	env = []string{"MISSION_ACTOR=" + profile, "MISSION_HANDLE=" + r.Handle, "MISSION_RUN=", "MISSION_ATTEMPT=", "MISSION_STEP=", "MISSION_BRIEF=", "MISSION_ARTIFACT="}
 	return argv, env, nil
 }

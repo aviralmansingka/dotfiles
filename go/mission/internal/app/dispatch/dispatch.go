@@ -443,6 +443,16 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 	if resumed {
 		sess.Harness, sess.Session = ac.Harness, crew.Session
 	}
+	note := ""
+	if d.Crew != nil && IsCrew(j.Actor) {
+		room, err := d.Crew.Enter(j.Actor, sess.Session, crew)
+		if err != nil {
+			giveUp(oneLine(err.Error()))
+			return
+		}
+		defer room.Leave()
+		ac.Cwd, sess.Session, note = room.Cwd, room.Session, room.Note
+	}
 	rctx, stop := context.WithCancel(ctx)
 	var beats sync.WaitGroup
 	beats.Add(1)
@@ -450,7 +460,7 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		defer beats.Done()
 		d.beat(rctx, j, m.Channel)
 	}()
-	reply, session, state, err := d.exec(rctx, ac, j, m.Channel, sess, prompt(j, thread, *m, sess.LastMessage, d.cfg.personas[ac.PromptFile], sess.Session == "", resumed))
+	reply, session, state, err := d.exec(rctx, ac, j, m.Channel, sess, prompt(j, thread, *m, sess.LastMessage, d.cfg.personas[ac.PromptFile], sess.Session == "", resumed, note))
 	stop()
 	beats.Wait()
 	if ctx.Err() != nil {
@@ -646,7 +656,7 @@ func env(j bus.DispatchJob) []string {
 	return append(env, "MISSION_DISPATCH_ACTOR="+j.Actor, "MISSION_DISPATCH_THREAD="+strconv.FormatInt(j.Thread, 10))
 }
 
-func prompt(j bus.DispatchJob, thread []bus.Message, m bus.Message, seen int64, persona string, fresh, resumed bool) string {
+func prompt(j bus.DispatchJob, thread []bus.Message, m bus.Message, seen int64, persona string, fresh, resumed bool, note string) string {
 	_, profile, _ := strings.Cut(j.Actor, "/")
 	var b strings.Builder
 	if fresh && persona != "" {
@@ -663,6 +673,9 @@ func prompt(j bus.DispatchJob, thread []bus.Message, m bus.Message, seen int64, 
 	fmt.Fprintf(&b, "You are @%s (%s) on the mission chat bus. No session of yours was running, so mission dispatch %s for %s.\n", profile, j.Actor, how, where)
 	if short, crew := bus.CrewShort(m.Channel, j.Actor); crew {
 		fmt.Fprintf(&b, "In %s and its threads you are @%s, and the rest of your mission's crew go by @captain, @trooper-N, @scout-N and @judge-N.\n", m.Channel, short)
+	}
+	if note != "" {
+		b.WriteString(note + "\n")
 	}
 	var context []bus.Message
 	for _, t := range thread {

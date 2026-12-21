@@ -6,9 +6,11 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 
 	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/runs"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -21,8 +23,16 @@ type Wake struct {
 	Unavailable string
 }
 
+type Room struct {
+	Cwd     string
+	Session string
+	Note    string
+	Leave   func()
+}
+
 type Crew interface {
 	Latest(actor string) (Wake, bool, error)
+	Enter(actor, session string, w Wake) (Room, error)
 	Machine() string
 }
 
@@ -35,11 +45,14 @@ func IsCrew(actor string) bool {
 
 type LedgerCrew struct {
 	Worktree *claims.Worktree
+	Agents   *runs.Agents
+	mu       sync.Mutex
+	rooms    map[string]int
 }
 
-func (c LedgerCrew) Machine() string { return c.Worktree.Host.Machine() }
+func (c *LedgerCrew) Machine() string { return c.Worktree.Host.Machine() }
 
-func (c LedgerCrew) Latest(actor string) (Wake, bool, error) {
+func (c *LedgerCrew) Latest(actor string) (Wake, bool, error) {
 	_, profile, _ := strings.Cut(actor, "/")
 	if !crewProfile.MatchString(profile) {
 		return Wake{}, false, nil
@@ -48,22 +61,15 @@ func (c LedgerCrew) Latest(actor string) (Wake, bool, error) {
 	if err != nil {
 		return Wake{}, false, err
 	}
-	var latest *mission.Attempt
-	var owner mission.Record
-	for _, r := range records {
-		if strings.HasPrefix(profile, "captain-") {
+	if strings.HasPrefix(profile, "captain-") {
+		for _, r := range records {
 			if ledger.CaptainName(r) == profile {
 				return c.captain(r), true, nil
 			}
-			continue
 		}
-		for i := range r.State.Attempts {
-			a := &r.State.Attempts[i]
-			if a.Agent == profile && (latest == nil || a.Started > latest.Started) {
-				latest, owner = a, r
-			}
-		}
+		return Wake{}, false, nil
 	}
+	owner, latest := latestAttempt(records, profile)
 	if latest == nil {
 		return Wake{}, false, nil
 	}
@@ -72,7 +78,57 @@ func (c LedgerCrew) Latest(actor string) (Wake, bool, error) {
 	return w, true, nil
 }
 
-func (c LedgerCrew) captain(r mission.Record) Wake {
+func latestAttempt(records []mission.Record, profile string) (owner mission.Record, latest *mission.Attempt) {
+	for _, r := range records {
+		for i := range r.State.Attempts {
+			a := &r.State.Attempts[i]
+			if a.Agent == profile && (latest == nil || a.Started > latest.Started) {
+				latest, owner = a, r
+			}
+		}
+	}
+	return owner, latest
+}
+
+func (c *LedgerCrew) Enter(actor, session string, w Wake) (Room, error) {
+	room := Room{Cwd: w.Cwd, Session: session, Leave: func() {}}
+	records, err := c.Worktree.Ledger.Records.List()
+	if err != nil {
+		return room, err
+	}
+	_, profile, _ := strings.Cut(actor, "/")
+	r, a := latestAttempt(records, profile)
+	if a == nil {
+		return room, nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	key := a.Cwd + "\x00" + a.Step
+	cwd, moved, err := c.Agents.Isolate(r, *a, session, c.rooms[key] > 0)
+	if err != nil {
+		return room, err
+	}
+	room.Cwd, room.Session = cwd, moved
+	if cwd == a.Cwd {
+		return room, nil
+	}
+	room.Note = runs.CopyNote(cwd, a.Step)
+	if c.rooms == nil {
+		c.rooms = map[string]int{}
+	}
+	c.rooms[key]++
+	room.Leave = func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.rooms[key]--; c.rooms[key] == 0 {
+			delete(c.rooms, key)
+			_, _ = c.Agents.Copies.DropIfClean(cwd)
+		}
+	}
+	return room, nil
+}
+
+func (c *LedgerCrew) captain(r mission.Record) Wake {
 	w := Wake{Harness: "pi", Model: r.Mission.Labels["captain_model"]}
 	if n := len(r.State.Sorties); n > 0 {
 		so := r.State.Sorties[n-1]

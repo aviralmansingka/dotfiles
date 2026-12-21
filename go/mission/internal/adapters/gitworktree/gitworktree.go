@@ -304,6 +304,14 @@ func (Workspace) DropIfClean(dir string) (bool, error) {
 	if e != nil || dirty != "" {
 		return false, e
 	}
+	head, e := gitText(dir, "rev-parse", "HEAD")
+	if e != nil {
+		return false, e
+	}
+	moves, _ := gitText(dir, "reflog", "show", "--format=%H", "HEAD")
+	if made := strings.Fields(moves); len(made) > 0 && made[len(made)-1] != head {
+		return false, nil
+	}
 	_, e = gitText(dir, "worktree", "remove", dir)
 	return e == nil, e
 }
