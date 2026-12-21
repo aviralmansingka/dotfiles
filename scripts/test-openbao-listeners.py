@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Paths: nix/services/openbao.nix nix/modules/control-plane/default.nix nix/hosts/homelab.nix nix/lib/fleet.nix flake.nix flake.lock scripts/test-openbao-listeners.py
+# Paths: nix/services/openbao.nix nix/modules/core/default.nix nix/lib/bao-exec.nix nix/modules/control-plane/default.nix nix/hosts/homelab.nix nix/lib/fleet.nix flake.nix flake.lock scripts/test-openbao-listeners.py
 
 from __future__ import annotations
 
@@ -212,6 +212,7 @@ def check_unseal_on_start(data: dict, plain_urls: set) -> None:
 APPLY = """c: {
   hcl = c.xdg.configFile."openbao/openbao.hcl".text;
   sessionBaoAddr = c.home.sessionVariables.BAO_ADDR;
+  sessionBaoExecAddr = c.home.sessionVariables.BAO_EXEC_ADDR or null;
   unsealEnv = c.systemd.user.services.openbao-unseal.Service.Environment;
   snapshotEnv = c.systemd.user.services.openbao-snapshot.Service.Environment;
   serveEnv = c.systemd.user.services.openbao-serve.Service.Environment;
@@ -354,6 +355,12 @@ def main() -> int:
             bad("local clients", f"{name} = {url!r} names no plain listener ({sorted(plain_urls)})")
         else:
             ok("local clients", f"{name} = {url}")
+
+    exec_addr = data["sessionBaoExecAddr"]
+    if not (isinstance(exec_addr, str) and exec_addr.startswith("https://") and exec_addr.endswith(f".ts.net:{SERVE_PORT}")):
+        bad("session bao-exec", f"BAO_EXEC_ADDR = {exec_addr!r}; interactive bao-exec needs the tailnet address, since OpenBao refuses AppRole logins on loopback")
+    else:
+        ok("session bao-exec", f"BAO_EXEC_ADDR = {exec_addr}")
 
     check_unseal_on_start(data, plain_urls)
 
