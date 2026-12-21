@@ -428,7 +428,10 @@ in
     "openbao/policies/fleet-host.hcl".text = fleetHostPolicy;
   };
 
-  home.sessionVariables.BAO_ADDR = localUrl;
+  home.sessionVariables = {
+    BAO_ADDR = localUrl;
+    OPENBAO_TAILNET_NAME_MACBOOK = "avirals-macbook-pro";
+  };
 
   systemd.user.services.openbao = {
     Unit = {

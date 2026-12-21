@@ -213,6 +213,7 @@ APPLY = """c: {
   hcl = c.xdg.configFile."openbao/openbao.hcl".text;
   sessionBaoAddr = c.home.sessionVariables.BAO_ADDR;
   sessionBaoExecAddr = c.home.sessionVariables.BAO_EXEC_ADDR or null;
+  sessionMacbookName = c.home.sessionVariables.OPENBAO_TAILNET_NAME_MACBOOK or null;
   unsealEnv = c.systemd.user.services.openbao-unseal.Service.Environment;
   snapshotEnv = c.systemd.user.services.openbao-snapshot.Service.Environment;
   serveEnv = c.systemd.user.services.openbao-serve.Service.Environment;
@@ -361,6 +362,11 @@ def main() -> int:
         bad("session bao-exec", f"BAO_EXEC_ADDR = {exec_addr!r}; interactive bao-exec needs the tailnet address, since OpenBao refuses AppRole logins on loopback")
     else:
         ok("session bao-exec", f"BAO_EXEC_ADDR = {exec_addr}")
+
+    if data["sessionMacbookName"]:
+        ok("converge names", f"OPENBAO_TAILNET_NAME_MACBOOK = {data['sessionMacbookName']}")
+    else:
+        bad("converge names", "the lab shell sets no OPENBAO_TAILNET_NAME_MACBOOK, so `openbao-hosts converge` cannot resolve the Mac")
 
     check_unseal_on_start(data, plain_urls)
 
