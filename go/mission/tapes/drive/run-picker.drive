@@ -1,0 +1,41 @@
+# e on an agent's message picks its shell commands; A asks once for a flagged
+# one. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/run-picker.drive
+size 140x40
+env MISSION_HOLOTABLE_MOTION=off
+
+run mission post general $'Before you merge, run these:\n\n```bash\ngo build ./...\n```\n```bash\ngo test ./...\n```\n```bash\ngit push --force-with-lease\n```\n```bash\nmission open <handle>\n```' --as captain-runs
+
+start holotable --as commander
+wait /Message #general/
+key Enter
+sleep 0.3
+key G
+sleep 0.2
+
+key e
+wait /Run commands/
+expect /captain-runs \(agent\)/
+expect /\[x\] 3  git push --force-with-lease.*rewrites remote history/
+expect /\[ \] 4  mission open <handle>.*placeholder <handle>/
+expect /enter run 3/
+capture picker
+
+key A
+wait /A runs 1 flagged from an agent: git push --force-with-lease · y runs all/
+capture picker-confirm
+key n
+sleep 0.2
+expect-not /runs 1 flagged/
+
+key Enter
+wait /runs need Rex/
+expect-not /Run commands/
+
+key space
+sleep 0.2
+key e
+wait /Run commands/
+key Escape
+sleep 0.2
+expect-not /Run commands/

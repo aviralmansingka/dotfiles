@@ -73,6 +73,7 @@ const (
 	actYankFile
 	actViewFile
 	actPin
+	actRun
 	actEdit
 	actDelete
 	actReact
@@ -147,7 +148,8 @@ var Keymap = []Binding{
 	bind("Views", actYankFile, "ya", "yank its attachment's stored path (1–9 picks)", "y a"),
 	bind("Views", actViewFile, "gv", "view its attachment here (1–9 picks); a tap on 📎 too", "g v"),
 	bind("Views", actOpenFile, "gf", "open its attachment in the default app (1–9 picks)", "g f"),
-	bind("Views", actPin, "e", "expand or collapse a long message, and pin it so", "e"),
+	bind("Views", actPin, "space", "expand or collapse a long message, and pin it so", "space"),
+	bind("Messages", actRun, "e", "run its shell commands: pick, then enter", "e"),
 	bind("Messages", actReact, "+", "react: 1–6, or ←/→ and enter; click a pill too", "+"),
 	bind("Messages", actEdit, "E", "edit your message; enter saves, esc cancels", "E"),
 	bind("Messages", actDelete, "D", "delete your message, after y to confirm", "D"),
