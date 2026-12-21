@@ -84,7 +84,7 @@ func TestBadgesInAvatarsStackAndSidebar(t *testing.T) {
 	m := seeded(t, 160, 45, WithGraphics(env("TERM", "xterm-rex"), nil))
 	selectSide(t, m, "# bus-store")
 	main := mainColumn(m)
-	for _, want := range []string{" CAP  captain-bus-store  ", " J01  judge-bus-store-1  ", " T01  trooper-bus-store-1  ", "CAP   J01   T01  4 replies"} {
+	for _, want := range []string{" CAP  captain  ", " J01  judge-1  ", " T01  trooper-1  ", "CAP   J01   T01  4 replies"} {
 		if !strings.Contains(main, want) {
 			t.Fatalf("channel lacks %q:\n%s", want, main)
 		}
@@ -165,7 +165,7 @@ func TestViaOnlyForOtherUsers(t *testing.T) {
 	m := open(t, s, "aviral/commander", 160, 45)
 	selectSide(t, m, "# bus-store")
 	main := mainColumn(m)
-	for _, want := range []string{"J01  judge-bus-store-1  ", "J02  judge-bus-store-2 via ana  ", "ANA  ana  "} {
+	for _, want := range []string{"J01  judge-1  ", "J02  judge-2 via ana  ", "ANA  ana  "} {
 		if !strings.Contains(main, want) {
 			t.Fatalf("channel lacks %q:\n%s", want, main)
 		}
@@ -205,7 +205,7 @@ func TestMissionSuffixOnlyOutsideMissionChannels(t *testing.T) {
 		}
 	}
 	selectSide(t, m, "# bus-store")
-	if main := mainColumn(m); strings.Contains(main, "· bus-store") || !strings.Contains(main, "trooper-bus-store-1  ") {
+	if main := mainColumn(m); strings.Contains(main, "· bus-store") || !strings.Contains(main, "trooper-1  ") {
 		t.Fatalf("a mission channel names the mission:\n%s", main)
 	}
 	if missionSuffix("aviral/scout-x-1", "commander") != " · x" || missionSuffix("aviral/scout-x-1", "m/r/x") != "" {

@@ -49,7 +49,7 @@ func TestLiveRoundTrip(t *testing.T) {
 	defer store.Close()
 	bridge := &mslack.Bridge{Store: store, API: client, BotUser: botUser, Assistant: slices.Contains(scopes, "assistant:write"),
 		Config:   mslack.Config{Channels: map[string]string{ch.ID: "live"}, Users: map[string]string{botUser: "live-human"}},
-		Username: func(actor string) string { return actor },
+		Username: func(_, name string) string { return name },
 		Blob: func(ctx context.Context, a bus.Attachment) ([]byte, error) {
 			_, path, err := store.Attachment(ctx, strconv.FormatInt(a.ID, 10))
 			if err != nil {

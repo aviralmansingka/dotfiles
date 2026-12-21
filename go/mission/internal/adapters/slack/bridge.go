@@ -57,7 +57,7 @@ type Bridge struct {
 	API       API
 	Config    Config
 	BotUser   string
-	Username  func(actor string) string
+	Username  func(actor, name string) string
 	Blob      func(ctx context.Context, a bus.Attachment) ([]byte, error)
 	Report    func(error)
 	Debug     func(format string, args ...any)
@@ -210,7 +210,7 @@ func (b *Bridge) inboundPost(ctx context.Context, m Message) error {
 	if err != nil {
 		return err
 	}
-	if in.Mentions, err = bus.ResolveKnownMentions(in.Author, text, actors); err != nil {
+	if in.Mentions, err = bus.ResolveKnownMentions(in.Channel, in.Author, text, actors); err != nil {
 		return err
 	}
 	if _, mapped := b.Config.Users[m.User]; !mapped {
@@ -396,7 +396,7 @@ func (b *Bridge) apply(ctx context.Context, c bus.Change) error {
 	}
 	switch {
 	case c.Kind == "edit" && link.Origin == bus.SlackOriginBus && msg.DeletedAt == nil:
-		err = b.API.UpdateMessage(ctx, link.Channel, link.TS, mrkdwn.ToSlack(msg.Author, msg.Text, b.slackUsers()))
+		err = b.API.UpdateMessage(ctx, link.Channel, link.TS, mrkdwn.ToSlack(msg.Author, bus.ShortenCrewMentions(msg.Channel, msg.Author, msg.Text, msg.Mentions), b.slackUsers()))
 	case c.Kind == "delete" && link.Origin == bus.SlackOriginBus:
 		err = b.API.DeleteMessage(ctx, link.Channel, link.TS)
 	case c.Kind == "react" && !b.slackSide(c.Actor):
@@ -453,14 +453,18 @@ func (b *Bridge) send(ctx context.Context, m bus.Message, channel string) error 
 			thread = root.TS
 		}
 	}
-	username, icon := m.Author, Icon(m.Author)
+	name := m.Author
+	if short, crew := bus.CrewShort(m.Channel, m.Author); crew {
+		name = short
+	}
+	username, icon := name, Icon(m.Author)
 	if b.Username != nil {
-		username = b.Username(m.Author)
+		username = b.Username(m.Author, name)
 	}
 	if b.BotUser != "" && m.Author == b.Config.Commander() {
 		username, icon = "", ""
 	}
-	ts, err := b.API.PostMessage(ctx, channel, thread, username, icon, mrkdwn.ToSlack(m.Author, m.Text, b.slackUsers()))
+	ts, err := b.API.PostMessage(ctx, channel, thread, username, icon, mrkdwn.ToSlack(m.Author, bus.ShortenCrewMentions(m.Channel, m.Author, m.Text, m.Mentions), b.slackUsers()))
 	if err != nil {
 		return fmt.Errorf("slack post of message %d: %w", m.ID, err)
 	}

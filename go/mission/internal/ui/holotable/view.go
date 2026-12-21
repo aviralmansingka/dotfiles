@@ -920,7 +920,7 @@ func (m *Model) mentionCaps(msg bus.Message) func(string) int {
 func (m *Model) header(msg bus.Message, w int, tail []string) []string {
 	// Every message sits under a day divider, so the time is the clock alone.
 	t := m.pal.fg(m.pal.muted).Render(hhmm(msg.CreatedAt))
-	profile, via, mission := shortName(msg.Author), m.via(msg.Author), missionSuffix(msg.Author, msg.Channel)
+	profile, via, mission := m.crewName(msg.Author, msg.Channel), m.via(msg.Author), missionSuffix(msg.Author, msg.Channel)
 	name, mu := m.pal.fg(m.pal.bright).Bold(true), m.pal.fg(m.pal.muted)
 	var head string
 	switch {
@@ -1177,7 +1177,7 @@ func (m *Model) quote(id int64, byID map[int64]bus.Message, w int) string {
 	if !ok {
 		return bar + m.pal.fg(m.pal.muted).Render(fmt.Sprintf("#%d", id))
 	}
-	name := shortName(q.Author)
+	name := m.crewName(q.Author, q.Channel)
 	if room := w - 2 - 2 - quoteText; lg.Width(name) > room {
 		name = ansi.Truncate(name, max(4, room), "…")
 	}
@@ -1325,6 +1325,9 @@ func (m *Model) mentionID(msg bus.Message, text string, tokStart, tokEnd int) (i
 	candidates := []string{token}
 	if !strings.Contains(token, "/") {
 		candidates = []string{user + "/" + token, token}
+		if profile, crew := bus.CrewProfile(msg.Channel, token); crew && !cut {
+			candidates = append([]string{user + "/" + profile}, candidates...)
+		}
 	}
 	for _, c := range candidates {
 		if slices.Contains(msg.Mentions, c) {
@@ -1362,6 +1365,24 @@ func (m *Model) highlight(msg bus.Message, text string, base lg.Style) string {
 	}
 	b.WriteString(m.markFound(msg, text[last:], base))
 	return b.String()
+}
+
+func (m *Model) crewChannel(channel string) string {
+	if m.view.kind == entryChannel && m.view.path == channel {
+		return channel
+	}
+	return ""
+}
+
+func (m *Model) crewName(actor, channel string) string {
+	return bus.CrewName(m.crewChannel(channel), actor)
+}
+
+func (m *Model) crewText(msg bus.Message) bus.Message {
+	if channel := m.crewChannel(msg.Channel); channel != "" {
+		msg.Text = bus.ShortenCrewMentions(channel, msg.Author, msg.Text, msg.Mentions)
+	}
+	return msg
 }
 
 // shortName is the profile alone: user/profile is profile.

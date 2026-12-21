@@ -318,7 +318,7 @@ func TestTheCloudDispatcherLeavesTheLabsCrewQueued(t *testing.T) {
 		actors, err := w.store.Actors(w.ctx)
 		must(t, err)
 		in := bus.PostInput{Author: "aviral", Channel: step.Message.Channel, Re: step.Message.ID, Text: "@" + crew + " is this enough for you to validate it?"}
-		in.Mentions, err = bus.ResolveMentions("aviral", in.Text, actors)
+		in.Mentions, err = bus.ResolveMentions(in.Channel, "aviral", in.Text, actors)
 		must(t, err)
 		tag, err := w.store.Post(w.ctx, in)
 		must(t, err)
