@@ -13,6 +13,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/adapters/vaultfs"
 	"mission.local/prototype/internal/app/missionstore"
 	"mission.local/prototype/internal/domain/mission"
@@ -599,7 +600,7 @@ func TestLabels(t *testing.T) {
 		t.Fatalf("defaults: %d attempts, %d sorties, every %s", defaults.AttemptBudget("S01"), defaults.SortieBudget(), defaults.UpdateEvery())
 	}
 
-	files, e := vaultfs.Open(t.TempDir())
+	files, e := statefs.Open(t.TempDir())
 	must(t, e)
 	rt := missionstest.NewFake()
 	s := &missionstore.Store{Files: files, Format: files, Edits: files, Runtime: rt, Queue: rt, Registry: rt}

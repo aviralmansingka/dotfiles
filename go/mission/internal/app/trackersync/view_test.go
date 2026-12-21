@@ -10,7 +10,7 @@ import (
 )
 
 func TestViewOfHarnessSmoke(t *testing.T) {
-	v := View(missionstest.HarnessSmoke())
+	v := View(missionstest.HarnessSmoke(), nil)
 	states := map[string]missions.ItemView{}
 	var keys []string
 	for _, it := range v.Items {
@@ -57,7 +57,7 @@ func TestViewClosesFinishedMissionsAndAssignsPendingReviews(t *testing.T) {
 	r := missionstest.HarnessSmoke()
 	r.State.Checkpoints["C01"] = mission.CheckState{Status: mission.CheckpointPending}
 	r.State.Status = mission.StatusCanceled
-	v := View(r)
+	v := View(r, nil)
 	if top := v.Items[0]; !top.Closed || top.Reason != missions.NotPlanned {
 		t.Fatalf("canceled mission %+v", top)
 	}

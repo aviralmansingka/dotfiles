@@ -3,7 +3,7 @@
 #   scripts/holo-drive go/mission/tapes/drive/remote-bus.drive
 size 100x30
 
-run MISSION_BUS_TOKENS='{"aviral":"drive-token"}' mission serve --listen 127.0.0.1:18787 >"$MISSION_VAULT/serve.log" 2>&1 &
+run MISSION_BUS_TOKENS='{"aviral":"drive-token"}' mission serve --listen 127.0.0.1:18787 >"$MISSION_STATE/serve.log" 2>&1 &
 run for i in $(seq 100); do curl -sf http://127.0.0.1:18787/healthz && exit 0; sleep 0.1; done; exit 1
 env MISSION_BUS=http://127.0.0.1:18787
 env MISSION_BUS_TOKEN=drive-token
@@ -18,8 +18,8 @@ wait /Hello over the remote bus\./
 capture remote-bus-open
 
 # A side client posts with a file; the long-poll wakes the TUI.
-run printf 'boot ok\n' >"$MISSION_VAULT/boot.log"
-run mission post general "remote logs" --attach "$MISSION_VAULT/boot.log" --as commander
+run printf 'boot ok\n' >"$MISSION_STATE/boot.log"
+run mission post general "remote logs" --attach "$MISSION_STATE/boot.log" --as commander
 wait /remote logs/
 wait /📎 boot\.log/
 

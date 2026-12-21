@@ -298,7 +298,7 @@ func TestWatcherDedupe(t *testing.T) {
 	now := at.Add(3 * time.Minute)
 	must(t, s.watcher().Watch(h, 1, now))
 	must(t, s.watcher().Watch(h, 1, now.Add(time.Minute)))
-	restarted, e := openApp(t, s.Store.VaultPath())
+	restarted, e := openApp(t, s.Store.Root())
 	must(t, e)
 	restarted.Bus, restarted.Beats = s.Bus, s.Beats
 	must(t, restarted.watcher().Watch(h, 1, now.Add(2*time.Minute)))

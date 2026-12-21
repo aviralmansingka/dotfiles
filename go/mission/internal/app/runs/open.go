@@ -13,8 +13,8 @@ import (
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/seat"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/artifacts"
 	"mission.local/prototype/internal/ports/git"
-	"mission.local/prototype/internal/ports/vault"
 )
 
 type OpenView struct {
@@ -31,7 +31,7 @@ type Opener struct {
 	Ledger *ledger.Ledger
 	Claims *claims.Claims
 	Seats  *seat.Seats
-	Files  vault.Files
+	Files  artifacts.Files
 	Host   git.Host
 }
 
@@ -79,7 +79,7 @@ func (s *Opener) Open(h, stepID, runID string, run bool) (OpenView, error) {
 		return out, nil
 	}
 	shell := seat.LoginShell()
-	state := strings.Join(ledger.ShellWords(ledger.StateEnv(s.Files.VaultPath())), " ")
+	state := strings.Join(ledger.ShellWords(ledger.StateEnv(s.Files.Root())), " ")
 	line := "exec env " + state + " " + command
 	if !run && !transcript {
 		line = fmt.Sprintf("printf '%%s\\n' %s; exec env %s %s -l", ledger.ShellQuote("Resume with: "+command), state, ledger.ShellQuote(shell))

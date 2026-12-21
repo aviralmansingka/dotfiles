@@ -11,9 +11,10 @@ import (
 
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/artifacts"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/git"
-	"mission.local/prototype/internal/ports/vault"
+	"mission.local/prototype/internal/ports/missions"
 )
 
 type RunSpec struct {
@@ -33,11 +34,11 @@ const (
 type Claims struct {
 	Ledger    *ledger.Ledger
 	Worktree  *Worktree
-	Repos     vault.Repos
+	Repos     missions.Registry
 	Checkouts git.Checkouts
 	Beats     bus.Heartbeats
 	Host      git.Host
-	Files     vault.Files
+	Files     artifacts.Files
 	Sessions  Sessions
 	Exe       string
 	Version   func() string

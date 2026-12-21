@@ -11,8 +11,8 @@ import (
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/seat"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/artifacts"
 	"mission.local/prototype/internal/ports/git"
-	"mission.local/prototype/internal/ports/vault"
 )
 
 type Sorties struct {
@@ -21,7 +21,7 @@ type Sorties struct {
 	Claims   *claims.Claims
 	Worktree *claims.Worktree
 	Seats    *seat.Seats
-	Files    vault.Files
+	Files    artifacts.Files
 	Host     git.Host
 }
 
@@ -168,7 +168,7 @@ func (s *Sorties) restartRun(h string, a mission.Attempt, captain *mission.Seat)
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
-	env := append([]string{"MISSION_RUN=" + a.ID}, ledger.StateEnv(s.Files.VaultPath())...)
+	env := append([]string{"MISSION_RUN=" + a.ID}, ledger.StateEnv(s.Files.Root())...)
 	if actor := seat.RunActor(a); actor != "" {
 		env = append(env, "MISSION_ACTOR="+actor)
 	}

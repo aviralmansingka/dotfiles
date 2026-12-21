@@ -16,7 +16,7 @@ import (
 	"mission.local/prototype/internal/adapters/osproc"
 	"mission.local/prototype/internal/adapters/pisession"
 	"mission.local/prototype/internal/adapters/sqlitebus"
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/missionstore"
@@ -25,10 +25,11 @@ import (
 	"mission.local/prototype/internal/app/verify"
 	"mission.local/prototype/internal/app/watch"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/artifacts"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/git"
+	"mission.local/prototype/internal/ports/missions"
 	"mission.local/prototype/internal/ports/proc"
-	"mission.local/prototype/internal/ports/vault"
 )
 
 const successBrief = "# Result\n\n## Outcome\nPassed\n\n## Summary\nSummarize the patch.\n\n## Changes\nAdded a tracked file.\n\n## Evidence\n- https://example.invalid/evidence\n"
@@ -103,8 +104,8 @@ func (b *testBus) LastBeat(run string) (time.Time, bool, error) {
 
 type testApp struct {
 	Records   ledger.Records
-	Repos     vault.Repos
-	Files     vault.Files
+	Repos     missions.Registry
+	Files     artifacts.Files
 	Outbox    ledger.Outbox
 	Checkouts git.Checkouts
 	Refs      git.Refs
@@ -179,11 +180,11 @@ func openApp(t *testing.T, vault string) (*testApp, error) {
 
 func openStore(t *testing.T, vault string) (*missionstore.Store, error) {
 	t.Helper()
-	v, e := vaultfs.Open(vault)
+	v, e := statefs.Open(vault)
 	if e != nil {
 		return nil, e
 	}
-	b, e := openSQLite(context.Background(), filepath.Join(v.VaultPath(), "ledger.db"))
+	b, e := openSQLite(context.Background(), filepath.Join(v.Root(), "ledger.db"))
 	if e != nil {
 		return nil, e
 	}

@@ -9,13 +9,14 @@ import (
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/verify"
 	"mission.local/prototype/internal/domain/mission"
-	"mission.local/prototype/internal/ports/vault"
+	"mission.local/prototype/internal/ports/artifacts"
+	"mission.local/prototype/internal/ports/missions"
 )
 
 type Seeder struct {
 	Ledger   *ledger.Ledger
-	Repos    vault.Repos
-	Files    vault.Files
+	Repos    missions.Registry
+	Files    artifacts.Files
 	Claims   *claims.Claims
 	Reports  *claims.Reports
 	Verifier *verify.Verifier
@@ -29,7 +30,7 @@ func (s *Seeder) Seed() ([]mission.Record, error) {
 	if len(existing) > 0 {
 		return nil, mission.Problem("demo_not_empty", "demo requires an empty mission collection; existing records were left intact")
 	}
-	checkout := filepath.Join(s.Files.VaultPath(), "demo-checkout")
+	checkout := filepath.Join(s.Files.Root(), "demo-checkout")
 	if e = os.MkdirAll(checkout, 0700); e != nil {
 		return nil, e
 	}
@@ -51,7 +52,7 @@ func (s *Seeder) Seed() ([]mission.Record, error) {
 	if e != nil {
 		return nil, e
 	}
-	session := filepath.Join(s.Files.VaultPath(), "demo-session.jsonl")
+	session := filepath.Join(s.Files.Root(), "demo-session.jsonl")
 	if e = s.Files.Write(session, []byte("{\"type\":\"session\",\"id\":\"pi-demo-7f23\",\"demo\":true}\n")); e != nil {
 		return nil, e
 	}

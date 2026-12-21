@@ -17,9 +17,10 @@ import (
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/seat"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/artifacts"
 	"mission.local/prototype/internal/ports/git"
+	"mission.local/prototype/internal/ports/missions"
 	"mission.local/prototype/internal/ports/proc"
-	"mission.local/prototype/internal/ports/vault"
 )
 
 const captainLoadout = "mission,read,grep,find,ls,bash,tool_search,ask_user_question"
@@ -32,8 +33,8 @@ type Captains struct {
 	Ledger    *ledger.Ledger
 	Worktree  *claims.Worktree
 	Seats     *seat.Seats
-	Files     vault.Files
-	Repos     vault.Repos
+	Files     artifacts.Files
+	Repos     missions.Registry
 	Host      git.Host
 	Procs     proc.Starter
 	Watcher   Watcher
@@ -119,7 +120,7 @@ func (s *Captains) Seat(h string, resume bool) (CaptainView, error) {
 	so := r.State.Sorties[n-1]
 	args := []string{"captain", h, "--sortie", strconv.Itoa(n)}
 	if resume && so.Session != "" && so.Machine != "" && so.Machine != s.Host.Machine() {
-		line := captainLine(r, ledger.StateEnv(s.Files.VaultPath()), "mission", append(args, "--resume"))
+		line := captainLine(r, ledger.StateEnv(s.Files.Root()), "mission", append(args, "--resume"))
 		return CaptainView{Handle: h, Status: r.State.Status, Sortie: n, Captain: ledger.CaptainName(r), SessionFile: so.Session, Seat: so.Seat, Action: "remote", Command: fmt.Sprintf("ssh %s %s", so.Machine, strings.TrimPrefix(line, "exec "))}, nil
 	}
 	cwd, e := s.captainCwd(r)
@@ -152,7 +153,7 @@ func (s *Captains) Seat(h string, resume bool) (CaptainView, error) {
 		args = append(args, "--resume")
 	}
 	if anchor == nil {
-		env := append([]string{"MISSION_ACTOR=" + ledger.CaptainName(r)}, ledger.StateEnv(s.Files.VaultPath())...)
+		env := append([]string{"MISSION_ACTOR=" + ledger.CaptainName(r)}, ledger.StateEnv(s.Files.Root())...)
 		return v, s.Seats.Detach(r, filepath.Join("artifacts", fmt.Sprintf("sortie-%d", n), "captain.log"), env, append(args, "--headless")...)
 	}
 	seat, e := s.captainTab(r, anchor, cwd, args)
@@ -173,7 +174,7 @@ func (s *Captains) captainTab(r mission.Record, anchor *mission.Seat, cwd string
 		return mission.Seat{}, e
 	}
 	label := "captain " + r.Mission.Slug
-	window, block, e := s.Seats.Tab(session, label, cwd, captainLine(r, ledger.StateEnv(s.Files.VaultPath()), s.Exe, args))
+	window, block, e := s.Seats.Tab(session, label, cwd, captainLine(r, ledger.StateEnv(s.Files.Root()), s.Exe, args))
 	if e != nil {
 		return mission.Seat{}, e
 	}
@@ -224,7 +225,7 @@ func (s *Captains) SuperviseCaptain(h string, n int, headless, resume bool) (any
 	}
 	argv := pi.WithModel(append(s.captainArgv(), harness.Expand(template, vars)[1:]...), r.Mission.Labels["captain_model"])
 	spec := proc.Spec{Argv: argv, Dir: cwd, Stdout: os.Stdout, Stderr: os.Stderr}
-	spec.Env = append(append(os.Environ(), ledger.StateEnv(s.Files.VaultPath())...),
+	spec.Env = append(append(os.Environ(), ledger.StateEnv(s.Files.Root())...),
 		"MISSION_BIN="+s.Exe, "MISSION_ACTOR="+ledger.CaptainName(r), "MISSION_HANDLE="+h,
 		"MISSION_SORTIE="+strconv.Itoa(n), "PI_SUBAGENT_CWD="+cwd,
 		"MISSION_RUN=", "MISSION_ATTEMPT=", "MISSION_STEP=", "MISSION_BRIEF=", "MISSION_ARTIFACT=",

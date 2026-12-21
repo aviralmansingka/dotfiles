@@ -98,7 +98,7 @@ func (s *Claims) EmitClaim(r mission.Record, a mission.Attempt) (mission.Claim, 
 		"MISSION_HANDLE": r.Handle, "MISSION_RUN": listed.ID, "MISSION_ATTEMPT": listed.ID,
 		"MISSION_ARTIFACT": artifact, "MISSION_BRIEF": brief, "MISSION_STEP": a.Step,
 	}
-	for _, kv := range ledger.StateEnv(s.Files.VaultPath()) {
+	for _, kv := range ledger.StateEnv(s.Files.Root()) {
 		k, v, _ := strings.Cut(kv, "=")
 		env[k] = v
 	}

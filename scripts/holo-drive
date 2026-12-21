@@ -33,7 +33,7 @@ blank lines and # comments are skipped.
 RE is a bash extended regex over the whole screen; . crosses lines. The
 stripped screen has no escapes, pill caps or tag ends.
 
-Defaults: a fresh temp MISSION_BUS, MISSION_VAULT, MISSION_HOLOTABLE_STATE and
+Defaults: a fresh temp MISSION_BUS, MISSION_STATE, MISSION_HOLOTABLE_STATE and
 XDG_STATE_HOME; USER=aviral; MISSION_ACTOR empty; TERM=xterm-256color;
 COLORTERM=truecolor. MISSION_BIN is the binary, else go/mission is built.
 OUTDIR defaults to go/mission/tapes/out/drive/SCRIPT. The tmux server is
@@ -71,7 +71,7 @@ alive() { local s; s=$(ps -o stat= -p "$1") && [[ $s != Z* ]]; }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-mkdir -p "$tmp/bin" "$tmp/vault" "$tmp/state"
+mkdir -p "$tmp/bin" "$tmp/mission" "$tmp/state"
 if [[ -n ${MISSION_BIN:-} ]]; then
 	printf '#!/bin/sh\nexec %q "$@"\n' "$(cd "$(dirname "$MISSION_BIN")" && pwd)/$(basename "$MISSION_BIN")" >"$tmp/bin/mission"
 	chmod +x "$tmp/bin/mission"
@@ -80,7 +80,7 @@ else
 		{ echo "holo-drive: build failed" >&2; exit 1; }
 fi
 envs=(PATH="$tmp/bin:$PATH" USER=aviral MISSION_ACTOR= TERM=xterm-256color COLORTERM=truecolor
-	MISSION_BUS="$tmp/bus.db" MISSION_VAULT="$tmp/vault" MISSION_HOLOTABLE_STATE="$tmp/holotable.json"
+	MISSION_BUS="$tmp/bus.db" MISSION_STATE="$tmp/mission" MISSION_HOLOTABLE_STATE="$tmp/holotable.json"
 	XDG_STATE_HOME="$tmp/state")
 printf 'set -g status off\nset -g remain-on-exit on\nset -g escape-time 0\n' >"$tmp/tmux.conf"
 t() { tmux -S "$tmp/tmux.sock" -f "$tmp/tmux.conf" "$@"; }

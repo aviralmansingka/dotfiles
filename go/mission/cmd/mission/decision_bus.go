@@ -6,13 +6,21 @@ import (
 	"fmt"
 	"os"
 
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ui/holotable"
 )
 
-func vaultPath(a Args) string {
-	return cmp.Or(a.Get("vault"), cmp.Or(os.Getenv("MISSION_VAULT"), "~/vault"))
+func statePath(a Args) string {
+	if p := cmp.Or(a.Get("state-dir"), os.Getenv("MISSION_STATE")); p != "" {
+		return p
+	}
+	p, err := statefs.DefaultRoot()
+	if err != nil {
+		return "~/.local/state/mission"
+	}
+	return p
 }
 
 type decisionBus struct {
@@ -22,7 +30,7 @@ type decisionBus struct {
 
 func (b decisionBus) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, error) {
 	result, handled, err := review.DecisionReply(ctx, b.Store, in, func() (review.Records, error) {
-		return openLedger(vaultPath(b.Args), "mission "+b.Args.At(0))
+		return openLedger(statePath(b.Args), "mission "+b.Args.At(0))
 	})
 	if handled || err != nil {
 		return result, err

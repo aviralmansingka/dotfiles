@@ -99,7 +99,7 @@ async function clone(factory, root, actor) {
       if (!woke.has(id)) woke.set(id, performance.now());
       if (options.triggerTurn) turn = turn.then(() => runTurn(message)).catch(e => console.error(`${actor}: ${e.message}`));
     },
-  }, { env: busEnv({ MISSION_ACTOR: actor, MISSION_BUS: join(root, "bus.db"), MISSION_VAULT: join(root, "vault"), MISSION_STATE_DIR: join(root, "cache") }) });
+  }, { env: busEnv({ MISSION_ACTOR: actor, MISSION_BUS: join(root, "bus.db"), MISSION_STATE: join(root, "state"), MISSION_STATE_DIR: join(root, "cache") }) });
   await events.session_start({}, ctx);
   const hello = await tools.mission.execute("hello", { action: "post", channel: opts.channel, text: `${actor} online.` }, null, null, ctx);
   if (hello.isError) throw new Error(hello.content[0].text);
@@ -128,7 +128,7 @@ async function quiet(env, actors, text) {
 
 async function scripted(report) {
   const n = Number(opts.clones), root = mkdtempSync(join(tmpdir(), "mission-chat-eval-"));
-  const env = busEnv({ MISSION_BUS: join(root, "bus.db"), MISSION_VAULT: join(root, "vault") });
+  const env = busEnv({ MISSION_BUS: join(root, "bus.db"), MISSION_STATE: join(root, "state") });
   const factory = await loadFactory();
   const clones = [];
   try {
@@ -202,7 +202,7 @@ async function real(report) {
 
 async function cold(report) {
   const n = Number(opts.clones), root = mkdtempSync(join(tmpdir(), "mission-chat-cold-")), fake = join(root, "bin");
-  const env = busEnv({ MISSION_BUS: join(root, "bus.db"), MISSION_VAULT: join(root, "vault"), MISSION_DISPATCH_HARNESS: opts.harness,
+  const env = busEnv({ MISSION_BUS: join(root, "bus.db"), MISSION_STATE: join(root, "state"), MISSION_DISPATCH_HARNESS: opts.harness,
     ...(opts.real ? {} : { PATH: fake + ":" + process.env.PATH, FAKE_DELAY_MS: process.env.FAKE_DELAY_MS || "200" }) });
   mkdirSync(fake, { recursive: true });
   writeFileSync(join(fake, opts.harness), `#!/bin/sh\nsleep "$(awk "BEGIN{print $FAKE_DELAY_MS/1000}")"\necho "pong from $MISSION_DISPATCH_ACTOR"\n`, { mode: 0o755 });

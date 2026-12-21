@@ -11,8 +11,8 @@ import (
 	"mission.local/prototype/internal/app/harness"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/artifacts"
 	"mission.local/prototype/internal/ports/proc"
-	"mission.local/prototype/internal/ports/vault"
 )
 
 const TerminalFlavor = "com.superlogical.terminal.shell"
@@ -31,7 +31,7 @@ type Rex interface {
 type Seats struct {
 	Rex   Rex
 	Procs proc.Starter
-	Files vault.Files
+	Files artifacts.Files
 	Exe   string
 }
 
@@ -276,7 +276,7 @@ func (s *Seats) Float(h string, a mission.Attempt, req harness.Run, anchor *miss
 }
 
 func (s *Seats) RunLine(exe, h string, a mission.Attempt, req harness.Run) string {
-	parts := append([]string{"exec", "env", ledger.ShellQuote("MISSION_RUN=" + a.ID)}, ledger.ShellWords(ledger.StateEnv(s.Files.VaultPath()))...)
+	parts := append([]string{"exec", "env", ledger.ShellQuote("MISSION_RUN=" + a.ID)}, ledger.ShellWords(ledger.StateEnv(s.Files.Root()))...)
 	if actor := RunActor(a); actor != "" {
 		parts = append(parts, ledger.ShellQuote("MISSION_ACTOR="+actor))
 	}

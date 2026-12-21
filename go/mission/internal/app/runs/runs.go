@@ -18,10 +18,10 @@ import (
 	"mission.local/prototype/internal/app/seat"
 	"mission.local/prototype/internal/app/verify"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/artifacts"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/git"
 	"mission.local/prototype/internal/ports/proc"
-	"mission.local/prototype/internal/ports/vault"
 )
 
 type Completer interface {
@@ -35,7 +35,7 @@ type Runs struct {
 	Worktree  *claims.Worktree
 	Completer Completer
 	Seats     *seat.Seats
-	Files     vault.Files
+	Files     artifacts.Files
 	Beats     bus.Heartbeats
 	Host      git.Host
 	Procs     proc.Starter

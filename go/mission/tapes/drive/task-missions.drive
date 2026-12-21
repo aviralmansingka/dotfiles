@@ -3,8 +3,8 @@
 #   scripts/holo-drive go/mission/tapes/drive/task-missions.drive
 size 130x40
 
-run cp -R "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/lab-vault/." "$MISSION_VAULT/"
-run mission migrate --include-active
+run mkdir -p "$MISSION_STATE/../vault" && cp -R "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/lab-vault/." "$MISSION_STATE/../vault/"
+run mission migrate --vault "$MISSION_STATE/../vault" --include-active
 start holotable
 wait /◉ Tasks/
 key g t

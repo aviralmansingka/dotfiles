@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/runs"
 	"mission.local/prototype/internal/domain/mission"
@@ -136,10 +136,10 @@ func TestList(t *testing.T) {
 		}
 	}
 
-	vault := s.Store.VaultPath()
+	vault := s.Store.Root()
 	t.Run("plain", func(t *testing.T) {
 		text := captureStdout(t, func() {
-			if code := execute([]string{"list", "--vault", vault}); code != 0 {
+			if code := execute([]string{"list", "--state-dir", vault}); code != 0 {
 				t.Errorf("list exit code: %d", code)
 			}
 		})
@@ -154,7 +154,7 @@ func TestList(t *testing.T) {
 		checkOrder(t, handles)
 	})
 	t.Run("json", func(t *testing.T) {
-		env := runCLI(t, "list", "--json", "--vault", vault)
+		env := runCLI(t, "list", "--json", "--state-dir", vault)
 		if !env.OK {
 			t.Fatal(env.Error)
 		}
@@ -202,7 +202,7 @@ func TestDefineFreezesMerged(t *testing.T) {
 			r, e := s.ledger().Load(h)
 			must(t, e)
 			r.Mission.Steps[1].Title = "Edited"
-			b, e := vaultfs.Markdown(r.Mission, r.Mission.Body)
+			b, e := statefs.Markdown(r.Mission, r.Mission.Body)
 			must(t, e)
 			file := filepath.Join(t.TempDir(), "brief.md")
 			must(t, os.WriteFile(file, b, 0600))
@@ -323,7 +323,7 @@ func TestCommanderRefused(t *testing.T) {
 	}
 	r, e := s.ledger().Load(h)
 	must(t, e)
-	b, e := vaultfs.Markdown(r.Mission, r.Mission.Body)
+	b, e := statefs.Markdown(r.Mission, r.Mission.Body)
 	must(t, e)
 	p := filepath.Join(t.TempDir(), "brief.md")
 	must(t, os.WriteFile(p, b, 0600))
@@ -338,7 +338,7 @@ func TestCrewRefused(t *testing.T) {
 		wantCode(t, e, "forbidden")
 	}
 	for _, cmd := range []string{"help", "list", "steps", "define", "cancel", "accept", "demo", "checks", "repo", "plan", "deploy", "launch", "claim", "complete", "fail", "reopen", "retry", "open", "run", "ask", "progress", "hook", "release", "heartbeat", "verify", "workspace", "attach", "whoami", "actors", "channels", "post", "reply", "read", "tail", "wait", "inbox", "holotable", "holo", "ui", "render", "create", "review", "bogus"} {
-		env := runCLI(t, "--json", cmd, "--as", "unknown", "--vault", t.TempDir())
+		env := runCLI(t, "--json", cmd, "--as", "unknown", "--state-dir", t.TempDir())
 		if env.Error.Code != "unknown_actor" {
 			t.Errorf("%s: %+v", cmd, env)
 		}
@@ -354,7 +354,7 @@ func TestRemovedCommands(t *testing.T) {
 	t.Setenv("MISSION_ACTOR", "")
 	s, _ := fixture(t)
 	for _, cmd := range []string{"ui", "render", "create", "review"} {
-		env := runCLI(t, "--json", cmd, "--vault", s.Store.VaultPath())
+		env := runCLI(t, "--json", cmd, "--state-dir", s.Store.Root())
 		if env.OK || env.Error.Code != "usage" {
 			t.Errorf("%s: %+v", cmd, env)
 		}
@@ -363,13 +363,13 @@ func TestRemovedCommands(t *testing.T) {
 		}
 	}
 	for _, cmd := range []string{"plan", "deploy", "launch"} {
-		env := runCLI(t, "--json", cmd, "--ack", "--mux", "rex", "--launch-id", "old", "--vault", s.Store.VaultPath())
+		env := runCLI(t, "--json", cmd, "--ack", "--mux", "rex", "--launch-id", "old", "--state-dir", s.Store.Root())
 		if env.OK || env.Error.Code != "usage" || !strings.Contains(env.Error.Message, "mission start") {
 			t.Errorf("%s: want a migration error naming start, got %+v", cmd, env)
 		}
 	}
 	for _, flag := range []string{"ack", "release", "launch-id", "mux"} {
-		env := runCLI(t, "--json", "attach", "--as", "captain-test", "--"+flag, "old", "--vault", s.Store.VaultPath())
+		env := runCLI(t, "--json", "attach", "--as", "captain-test", "--"+flag, "old", "--state-dir", s.Store.Root())
 		if env.OK || !strings.Contains(env.Error.Message, "unknown option --"+flag) {
 			t.Errorf("accepted the removed flag --%s: %+v", flag, env)
 		}
@@ -382,12 +382,12 @@ func TestDemoRecordsLoad(t *testing.T) {
 	t.Setenv("REX_BLOCK", "")
 	t.Setenv("PATH", t.TempDir())
 	vault := t.TempDir()
-	seeded := runCLI(t, "demo", "--vault", vault, "--json")
+	seeded := runCLI(t, "demo", "--state-dir", vault, "--json")
 	var records []mission.Record
 	must(t, json.Unmarshal(seeded.Data, &records))
 	states := map[string]mission.MissionStatus{}
 	for _, r := range records {
-		loaded := runCLI(t, "steps", r.Handle, "--record", "--vault", vault, "--json")
+		loaded := runCLI(t, "steps", r.Handle, "--record", "--state-dir", vault, "--json")
 		var got mission.Record
 		must(t, json.Unmarshal(loaded.Data, &got))
 		if got.Handle != r.Handle || got.State.Status != r.State.Status {
@@ -398,7 +398,7 @@ func TestDemoRecordsLoad(t *testing.T) {
 	if len(states) != 3 || states["dotfiles/lifecycle-hooks"] != "waiting" || states["dotfiles/worktree-ownership"] != "running" || states["dotfiles/mission-templates"] != "ready" {
 		t.Fatalf("demo states: %v", states)
 	}
-	opened := runCLI(t, "open", "dotfiles/lifecycle-hooks", "S01", "--vault", vault, "--json")
+	opened := runCLI(t, "open", "dotfiles/lifecycle-hooks", "S01", "--state-dir", vault, "--json")
 	var view runs.OpenView
 	must(t, json.Unmarshal(opened.Data, &view))
 	if view.Action != "print" || view.Step != "S01" || !strings.Contains(view.Command, "demo-session.jsonl") {

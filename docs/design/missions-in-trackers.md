@@ -304,7 +304,7 @@ internal/adapters/blobstore        Artifacts by SHA-256 (already exists for the 
 internal/app/missionstore          Runtime + Specs, routed by repo → implements ledger.Records
 internal/app/trackersync           outbound drain + inbound apply; absorbs ledger/tracker.go
 internal/app/migrate               one-shot vault import; deleted after the cutover
-deleted: adapters/vaultfs, ports/vault, ports/tracker (Mirror), trackertest's vault case
+deleted: ports/vault, ports/tracker (Mirror), trackertest's vault case; vaultfs is read-only for migrate
 ```
 
 The ports, sketched:
@@ -349,11 +349,13 @@ use cases don't change. The spec snapshot in `Row.Record.Mission` is the bus's c
 tracker. `Read` and `List` never call the tracker, which keeps the Tasks page and every agent
 command fast and working during a tracker outage.
 
-`vault.Files` becomes `Artifacts`. A trooper still writes `MISSION_ARTIFACT` to a local path, now
-`$XDG_STATE_HOME/mission/runs/<attempt>/`. On report or complete, the CLI hashes the bytes, puts
-them in the blob store and records `Evidence{Path, Hash}`, as today. Verify, review and the tracker
-comments read by hash. `MISSION_VAULT` leaves `StateEnv`, and the worktree owner key becomes
-`<bus>:<handle>`.
+As built, `vault.Files` became `ports/artifacts.Files`, served by `adapters/statefs` under
+`$MISSION_STATE/missions/<repo>/<slug>/` (default `$XDG_STATE_HOME/mission`, flag `--state-dir`).
+A trooper still writes `MISSION_ARTIFACT` to a local path there. After each save, `missionstore`
+puts every newly recorded evidence file whose bytes match its hash into the bus blob store, so
+`mission evidence sha256:HEX` fetches it on any host and the tracker sync reads briefings by hash
+for checkpoint comments. `MISSION_STATE` replaces `MISSION_VAULT` in `StateEnv`. `mission migrate
+--vault PATH` copies each mission's artifacts from the vault into the state directory.
 
 Bus tables (the same in SQLite and Postgres, all text `COLLATE "C"`):
 

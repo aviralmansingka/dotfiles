@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
 )
@@ -233,7 +233,7 @@ func TestMergeWaitsForCheckpoint(t *testing.T) {
 				} else {
 					m.Checkpoints = nil
 				}
-				brief, e := vaultfs.Markdown(m, m.Body)
+				brief, e := statefs.Markdown(m, m.Body)
 				must(t, e)
 				general(t, s, "define", h, "--file", testBrief(t, string(brief)))
 				if r := load(t, s, h); r.Mission.Steps[0].Title != m.Steps[0].Title || r.State.Pending != "" || mission.Merged(r.Mission, r.State, "S01") || len(r.Mission.Checkpoints) != len(m.Checkpoints) {

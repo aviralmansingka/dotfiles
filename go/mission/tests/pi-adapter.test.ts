@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "mission-cli-contract-"));
-  const vault = join(root, "vault"), checkout = join(root, "checkout"), stubs = join(root, "bin");
+  const state = join(root, "state"), checkout = join(root, "checkout"), stubs = join(root, "bin");
   mkdirSync(checkout);
   mkdirSync(stubs);
   for (const name of ["pi", "claude", "nvim", "tmux", "rex"])
@@ -14,7 +14,7 @@ function fixture() {
   const bin = process.env.MISSION_TEST_BIN || resolve(import.meta.dir, "../bin/mission");
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(MISSION_|REX_)/.test(key)));
   Object.assign(env, { MISSION_BIN: bin, MISSION_BUS: join(root, "bus.db"), PATH: `${stubs}:${process.env.PATH}` });
-  const run = (args: string[]) => spawnSync(bin, ["--vault", vault, ...args], { encoding: "utf8", timeout: 5000, env });
+  const run = (args: string[]) => spawnSync(bin, ["--state-dir", state, ...args], { encoding: "utf8", timeout: 5000, env });
   const call = (args: string[], status = 0) => {
     const r = run(args);
     expect(r.status, r.stdout + r.stderr).toBe(status);
@@ -26,7 +26,7 @@ function fixture() {
     writeFileSync(file, `---\n${JSON.stringify({ title, goal, kind: "research", steps })}\n---\n`);
     return call(["define", handle, "--file", file], status);
   };
-  return { root, vault, checkout, env, run, call, define, clean: () => rmSync(root, { recursive: true, force: true }) };
+  return { root, state, checkout, env, run, call, define, clean: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 test("optional Pi adapter preserves lifecycle evidence through the real CLI", () => {
@@ -45,9 +45,9 @@ test("optional Pi adapter preserves lifecycle evidence through the real CLI", ()
       "process-start", "session-start", "tool-start", "tool-end", "agent-end", "session-end", "process-exit", "run-succeeded",
     ]));
     unlinkSync(join(f.checkout, "mock-session.jsonl"));
-    const preserved = join(f.vault, "6_missions", handle, a.transcript);
+    const preserved = join(f.state, "missions", handle, a.transcript);
     expect(readFileSync(preserved, "utf8")).toContain("mock-pi-contract");
-    const projection = readFileSync(join(f.vault, "6_missions", handle, "attempts/001.events.jsonl"), "utf8");
+    const projection = readFileSync(join(f.state, "missions", handle, "attempts/001.events.jsonl"), "utf8");
     expect(projection.trim().split("\n").map(line => JSON.parse(line))).toEqual(a.events);
   } finally { f.clean(); }
 });

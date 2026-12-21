@@ -15,7 +15,7 @@ import (
 var (
 	fencePattern   = regexp.MustCompile("(?s)```[a-z]*\n(.*?)```")
 	spanPattern    = regexp.MustCompile("`([^`\n]+)`")
-	commandPattern = regexp.MustCompile(`(?:^|[^/\w-])mission (?:--json |--as \S+ |--vault \S+ )*([a-z][a-z-]*)`)
+	commandPattern = regexp.MustCompile(`(?:^|[^/\w-])mission (?:--json |--as \S+ |--state-dir \S+ )*([a-z][a-z-]*)`)
 )
 
 var (

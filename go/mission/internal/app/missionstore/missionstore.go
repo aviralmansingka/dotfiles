@@ -3,6 +3,7 @@ package missionstore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,9 +11,10 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/artifacts"
+	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/missions"
-	"mission.local/prototype/internal/ports/vault"
 )
 
 type Format interface {
@@ -25,14 +27,16 @@ type Edits interface {
 }
 
 type Store struct {
-	vault.Files
+	artifacts.Files
 	Format
 	Edits
 	Runtime  missions.Missions
 	Queue    missions.Outbox
 	Registry missions.Repos
+	Blobs    blob.Store
 	Host     func() (string, error)
 	Timeout  time.Duration
+	Report   func(error)
 }
 
 const saveAttempts = 5
@@ -140,6 +144,7 @@ func (s *Store) update(handle, writer string, throughEdit bool, fn func(*mission
 			return r, err
 		}
 		before := slices.Clone(r.State.Outbox)
+		known := Evidence(r)
 		if err := fn(&r); err != nil {
 			if errors.Is(err, mission.ErrNoWrite) {
 				return r, nil
@@ -164,6 +169,7 @@ func (s *Store) update(handle, writer string, throughEdit bool, fn func(*mission
 		cancel()
 		switch {
 		case err == nil:
+			uploads{files: s.Files, blobs: s.Blobs, report: s.Report}.put(r, known, s.ctx)
 			return r, nil
 		case errors.Is(err, bus.ErrConflict) && attempt < saveAttempts:
 			continue
@@ -315,4 +321,64 @@ func (s *Store) trackerFree(slug string) error {
 		return mission.Problem("tracker_in_use", "cannot switch tracker: tickets or pending writes for %s", strings.Join(handles, ", "))
 	}
 	return nil
+}
+
+func Evidence(r mission.Record) []mission.Evidence {
+	var out []mission.Evidence
+	for _, a := range r.State.Attempts {
+		if a.ArtifactHash != "" {
+			out = append(out, mission.Evidence{Path: a.Artifact, Hash: a.ArtifactHash})
+		}
+		out = append(out, a.Evidence...)
+		for _, p := range a.Progress {
+			out = append(out, p.Evidence...)
+		}
+		for _, v := range a.Verifications {
+			for _, c := range v.Results {
+				out = append(out, c.Evidence...)
+			}
+		}
+	}
+	return out
+}
+
+type uploads struct {
+	files  artifacts.Files
+	blobs  blob.Store
+	report func(error)
+}
+
+func (u uploads) put(r mission.Record, known []mission.Evidence, timeout func() (context.Context, context.CancelFunc)) {
+	if u.blobs == nil {
+		return
+	}
+	seen := map[string]bool{}
+	for _, e := range known {
+		seen[e.Hash] = true
+	}
+	ctx, cancel := timeout()
+	defer cancel()
+	for _, e := range Evidence(r) {
+		sha, ok := strings.CutPrefix(e.Hash, "sha256:")
+		if !ok || seen[e.Hash] || !blob.ValidSHA(sha) {
+			continue
+		}
+		seen[e.Hash] = true
+		p, err := u.files.Path(r.Mission.Repo, r.Mission.Slug, e.Path)
+		if err != nil {
+			u.fail(err)
+			continue
+		}
+		data, err := os.ReadFile(p)
+		if err != nil || mission.Digest(data) != e.Hash {
+			continue
+		}
+		u.fail(u.blobs.Put(ctx, sha, data))
+	}
+}
+
+func (u uploads) fail(err error) {
+	if err != nil && u.report != nil {
+		u.report(fmt.Errorf("evidence upload: %w", err))
+	}
 }

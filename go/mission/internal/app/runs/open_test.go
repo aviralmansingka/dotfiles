@@ -101,7 +101,7 @@ func TestOpenTypesTheResumeCommandInANewWindowPerHarness(t *testing.T) {
 			}
 			_, e = s.Open(h, "S01", a.ID, true)
 			must(t, e)
-			if line, _ := windowLine(t, f); line != "exec env "+strings.Join(ledger.ShellWords(ledger.StateEnv(s.Files.VaultPath())), " ")+" "+want {
+			if line, _ := windowLine(t, f); line != "exec env "+strings.Join(ledger.ShellWords(ledger.StateEnv(s.Files.Root())), " ")+" "+want {
 				t.Fatalf("--go runs the resume command: %s", line)
 			}
 		})
@@ -130,7 +130,7 @@ func TestOpenFallsBackToTheTranscript(t *testing.T) {
 	v, e := s.Open(h, "S01", "", false)
 	must(t, e)
 	line, _ := windowLine(t, f)
-	if v.Action != "transcript" || line != "exec env "+strings.Join(ledger.ShellWords(ledger.StateEnv(s.Files.VaultPath())), " ")+" less "+file {
+	if v.Action != "transcript" || line != "exec env "+strings.Join(ledger.ShellWords(ledger.StateEnv(s.Files.Root())), " ")+" less "+file {
 		t.Fatalf("a run without a resumable session opens its transcript: %+v %s", v, line)
 	}
 }

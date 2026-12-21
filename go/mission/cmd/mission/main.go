@@ -57,10 +57,11 @@ Setup and demo:
       [--linear-state STATUS=NAME]...    Example: --linear-state 'waiting=In Review'
   mission workspace REPO/SLUG [--base main] [--root PATH | --cwd EXISTING_WORKTREE]
   mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE --workspace ID --pane ID
-  mission demo --vault ./demo-vault        Seed isolated, simulated records
+  mission demo --state-dir ./demo         Seed isolated, simulated records
+  mission evidence sha256:HEX            Fetch evidence recorded on any host to a local file
   mission tracker sync [--once]          Publish queued changes to GitHub or Linear and apply edits made there
-  mission migrate [--dry-run] [--only REPO/SLUG] [--include-active]
-                                         Move the vault ledger at --vault onto the bus, once
+  mission migrate [--vault PATH] [--dry-run] [--only REPO/SLUG] [--include-active]
+                                         Move the vault ledger at --vault (default ~/vault) onto the bus, once
 
 Mission tickets:
   The bus (MISSION_BUS) is the store. A new repo names its tracker: github, linear or none.
@@ -79,12 +80,13 @@ Mission tickets:
 
 ` + busHelp + `
 ` + holotableHelp + slackHelp + syncHelp + dispatchHelp + serveHelp + doctorHelp + `
-Global: --vault PATH for artifact files (default $MISSION_VAULT or ~/vault), --json, --as PROFILE
+Global: --state-dir PATH for briefs, artifacts and check logs (default $MISSION_STATE or ~/.local/state/mission),
+  --json, --as PROFILE
 Data commands print one readable line per result in a terminal and one JSON
 envelope (with next_command) otherwise. No command specified: help.
 list prints plain lines unless --json is given.
 --json guarantees JSON on stdout, even in a terminal, and disables prompts.
-Hook context: MISSION_HANDLE, MISSION_RUN, MISSION_VAULT.
+Hook context: MISSION_HANDLE, MISSION_RUN, MISSION_STATE.
 The run wrapper supplies these plus MISSION_ARTIFACT, MISSION_BRIEF, MISSION_STEP.
 Use --kind implementation for writers; run requires an existing linked worktree.
 `
@@ -182,11 +184,11 @@ func execute(argv []string) int {
 		fmt.Print(help)
 		return 0
 	}
-	vault := vaultPath(a)
-	if cmd == "demo" && !a.Has("vault") {
-		return emit(nil, mission.Problem("usage", "demo requires an explicit --vault pointing to an isolated directory"))
+	state := statePath(a)
+	if cmd == "demo" && !a.Has("state-dir") {
+		return emit(nil, mission.Problem("usage", "demo requires an explicit --state-dir pointing to an isolated directory"))
 	}
-	s, e := loadApp(vault, writeVerb(cmd, a))
+	s, e := loadApp(state, writeVerb(cmd, a))
 	if e != nil {
 		return emit(nil, e)
 	}
@@ -230,6 +232,8 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 		return cmdMigrate(a, s)
 	case "tracker":
 		return cmdTracker(a, s)
+	case "evidence":
+		return cmdEvidence(a, s)
 	case "checks":
 		return cmdChecks(a, s)
 	case "steps":

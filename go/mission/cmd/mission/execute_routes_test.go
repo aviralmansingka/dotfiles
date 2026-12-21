@@ -46,11 +46,11 @@ func TestExecuteRoutesAskAndList(t *testing.T) {
 	s, err := openApp(t, vault)
 	must(t, err)
 	claimTest(t, s, h)
-	put := runCLI(t, "--json", "ask", h, "--text", "Which branch?", "--step", "S01", "--kind", "question", "--vault", vault, "--as", "captain-test")
+	put := runCLI(t, "--json", "ask", h, "--text", "Which branch?", "--step", "S01", "--kind", "question", "--state-dir", vault, "--as", "captain-test")
 	if !put.OK {
 		t.Fatalf("mission ask: %+v", put.Error)
 	}
-	got := runCLI(t, "--json", "ask", "--list", h, "--vault", vault)
+	got := runCLI(t, "--json", "ask", "--list", h, "--state-dir", vault)
 	if !got.OK {
 		t.Fatalf("mission ask --list: %+v", got.Error)
 	}
@@ -74,7 +74,7 @@ func TestExecuteRoutesEveryHelpCommand(t *testing.T) {
 				continue
 			}
 			seen[cmd] = true
-			env := runCLI(t, "--json", cmd, "--vault", vault)
+			env := runCLI(t, "--json", cmd, "--state-dir", vault)
 			if strings.Contains(env.Error.Message, "unknown command") {
 				t.Errorf("help documents mission %s but execute does not route it: %s", cmd, env.Error.Message)
 			}

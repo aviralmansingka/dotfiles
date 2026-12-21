@@ -7,8 +7,8 @@ import (
 
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/artifacts"
 	"mission.local/prototype/internal/ports/git"
-	"mission.local/prototype/internal/ports/vault"
 )
 
 type Evidence interface {
@@ -19,7 +19,7 @@ type Evidence interface {
 type Review struct {
 	Ledger   *ledger.Ledger
 	Evidence Evidence
-	Files    vault.Files
+	Files    artifacts.Files
 	Identity git.Identity
 }
 

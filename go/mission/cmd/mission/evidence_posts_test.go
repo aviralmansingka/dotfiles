@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -84,7 +84,7 @@ mission complete "$MISSION_HANDLE" "$MISSION_STEP" --brief "$MISSION_TEST_BRIEF"
 	if count != 2 {
 		t.Fatalf("want one evidence event per file, got %d", count)
 	}
-	artifact := fileText(t, filepath.Join(f.vault, "6_missions", f.handle, r.State.Attempts[0].Artifact))
+	artifact := fileText(t, filepath.Join(f.vault, "missions", f.handle, r.State.Attempts[0].Artifact))
 	for _, path := range paths {
 		if !strings.Contains(artifact, path) {
 			t.Errorf("completion briefing lost earlier evidence %s: %s", path, artifact)
@@ -262,7 +262,7 @@ func TestProgressReplyBriefing(t *testing.T) {
 			if tc.label != "" {
 				r := f.record()
 				r.Mission.Labels["update_every"] = tc.label
-				body, err := vaultfs.Markdown(r.Mission, r.Mission.Body)
+				body, err := statefs.Markdown(r.Mission, r.Mission.Body)
 				must(t, err)
 				path := filepath.Join(f.root, "cadence.md")
 				must(t, os.WriteFile(path, body, 0o600))
@@ -302,7 +302,7 @@ func TestEvidencePostRecoversGeneratedKey(t *testing.T) {
 		}
 	}
 	t.Setenv("USER", "ledger-test")
-	t.Setenv("MISSION_VAULT", f.vault)
+	t.Setenv("MISSION_STATE", f.vault)
 	t.Setenv("MISSION_BUS", filepath.Join(filepath.Dir(f.bin), "bus.db"))
 	t.Setenv("MISSION_RUN", claim.Attempt.ID)
 	ctx := context.Background()
@@ -387,7 +387,7 @@ func TestOrdinaryChatDoesNotOpenVault(t *testing.T) {
 	f := newLedgerCLI(t, 1, false)
 	blocked := filepath.Join(f.root, "not-a-vault")
 	must(t, os.WriteFile(blocked, []byte("blocked"), 0o600))
-	f.setenv("MISSION_VAULT", filepath.Join(blocked, "vault"))
+	f.setenv("MISSION_STATE", filepath.Join(blocked, "vault"))
 	var post bus.PostResult
 	must(t, json.Unmarshal(f.ok(ledgerTrooper, "post", "chat/testing", "Ordinary chat"), &post))
 	f.ok(ledgerTrooper, "reply", strconv.FormatInt(post.Message.ID, 10), "Ordinary reply")

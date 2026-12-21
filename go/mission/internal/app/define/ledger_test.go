@@ -23,7 +23,7 @@ func ledgerFixture(t *testing.T) (*testApp, string) {
 
 func TestConcurrentWriterCannotDropClaimedAttempt(t *testing.T) {
 	s, h := ledgerFixture(t)
-	otherStore, e := openStore(t, s.Files.VaultPath())
+	otherStore, e := openStore(t, s.Files.Root())
 	must(t, e)
 	other := newApp(otherStore, "mission")
 	loaded, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)

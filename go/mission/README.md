@@ -19,9 +19,12 @@ The agent protocol is in the [missions skill](../../agents/.agents/skills/missio
 Missions live on the bus (`MISSION_BUS`, default `~/.local/state/mission/bus.db`):
 the brief, ordered steps, human checkpoints, run history, structured progress,
 run heartbeats and the repository registry. `mission repo add` registers a
-checkout per host. Artifact files, check logs and transcript snapshots still live
-under `$MISSION_VAULT/6_missions/<repo>/<mission-slug>/` (default `~/vault`).
-`mission migrate` moves an older vault ledger onto the bus once; it is idempotent,
+checkout per host. Artifact files, check logs and transcript snapshots are written
+under `$MISSION_STATE/missions/<repo>/<mission-slug>/` (default
+`~/.local/state/mission`, or `--state-dir`); evidence is uploaded to the bus by
+hash, and `mission evidence sha256:HEX` fetches it on any host.
+`mission migrate --vault ~/vault` moves an older vault ledger onto the bus once and
+copies its artifacts into the state directory; it is idempotent,
 refuses missions whose runs still hold a step unless given `--include-active`, and
 `--dry-run` shows the plan without writing. Design: `docs/design/missions-in-trackers.md`.
 
@@ -207,7 +210,7 @@ journal, one row per save with the command, base revision and new revision.
 Run `bash scripts/test-missions.sh` from the repository root for Go tests, vet,
 and the Pi adapter contract tests using an isolated CLI and temporary Git
 worktrees. No model request or live multiplexer process is required.
-`mission demo --vault ./demo-vault` seeds simulated records in an empty vault.
+`mission demo --state-dir ./demo-state` seeds simulated records in an empty state directory.
 `mission holotable --demo` uses a separate chat demo store.
 
 ## Chat bus

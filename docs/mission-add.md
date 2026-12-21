@@ -41,7 +41,7 @@ Write a brief, define the mission from it, start its crew, and watch it run.
 
 4. Start it. Inside Rex the captain opens as a tab in the repository's session.
    Outside Rex it runs headless and logs to
-   `$MISSION_VAULT/6_missions/REPO/SLUG/artifacts/sortie-1/captain.log`.
+   `$MISSION_STATE/missions/REPO/SLUG/artifacts/sortie-1/captain.log`.
 
    ```sh
    mission start REPO/SLUG

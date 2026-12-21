@@ -12,7 +12,7 @@ import (
 	"mission.local/prototype/internal/ports/missions"
 )
 
-func View(r mission.Record) missions.View {
+func View(r mission.Record, brief func(mission.Attempt) string) missions.View {
 	m, s := r.Mission, r.State
 	var v missions.View
 	top := missions.ItemView{Key: "", State: string(s.Status)}
@@ -50,7 +50,13 @@ func View(r mission.Record) missions.View {
 		if _, err := m.StepIndex(a.Step); err != nil {
 			continue
 		}
-		v.Notes = append(v.Notes, missions.Note{Item: a.Step, Key: "attempt " + a.ID, Body: attempt(r, a)})
+		body := attempt(r, a)
+		if brief != nil {
+			if text := strings.TrimSpace(brief(a)); text != "" {
+				body += "\n\n<details><summary>Briefing</summary>\n\n" + text + "\n\n</details>"
+			}
+		}
+		v.Notes = append(v.Notes, missions.Note{Item: a.Step, Key: "attempt " + a.ID, Body: body})
 	}
 	for i, d := range s.Decisions {
 		if !hasCheckpoint(m, d.Checkpoint) {

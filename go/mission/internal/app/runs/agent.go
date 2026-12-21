@@ -314,7 +314,7 @@ func (s *Agents) crew(v AgentView, acting string, here *mission.Seat) (AgentView
 		v.Action, v.Reason = ActUnavailable, e.Error()
 		return v, nil
 	}
-	line := strings.Join(append(append([]string{"exec", "env", "-u", "MISSION_ACTOR"}, ledger.ShellWords(ledger.StateEnv(s.Files.VaultPath()))...), ledger.ShellQuote(s.Exe), "revive", ledger.ShellQuote(v.Actor), "--cwd", ledger.ShellQuote(cwd)), " ")
+	line := strings.Join(append(append([]string{"exec", "env", "-u", "MISSION_ACTOR"}, ledger.ShellWords(ledger.StateEnv(s.Files.Root()))...), ledger.ShellQuote(s.Exe), "revive", ledger.ShellQuote(v.Actor), "--cwd", ledger.ShellQuote(cwd)), " ")
 	at, e := s.Seats.Overlay(session, window, ReviveLabel(v.Actor), cwd, line)
 	v.Action, v.Session, v.Window, v.Block = ActRevived, session, window, at.Block
 	if cwd != a.Cwd {

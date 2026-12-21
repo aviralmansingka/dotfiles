@@ -92,7 +92,7 @@ func TestAskPartialImportKeepsOriginalRunOnRetry(t *testing.T) {
 	t.Parallel()
 	f := newLedgerCLI(t, 1, false)
 	original := f.claim("S01")
-	dir := filepath.Join(f.vault, "6_missions", f.handle)
+	dir := filepath.Join(f.vault, "missions", f.handle)
 	must(t, os.MkdirAll(filepath.Join(dir, "asks"), 0700))
 	data, err := json.Marshal(review.Ask{Handle: f.handle, Step: "S01", Text: "Legacy question without an attempt"})
 	must(t, err)

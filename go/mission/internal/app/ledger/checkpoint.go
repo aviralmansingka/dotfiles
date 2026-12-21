@@ -8,9 +8,9 @@ import (
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/artifacts"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/git"
-	"mission.local/prototype/internal/ports/vault"
 )
 
 const (
@@ -43,7 +43,7 @@ func RetryCommand(handle, step, note string) string {
 	return fmt.Sprintf("mission retry %s %s --note %q", handle, step, note)
 }
 
-func CheckpointNotice(files vault.Files, refs git.Refs, r mission.Record, cp mission.Checkpoint) string {
+func CheckpointNotice(files artifacts.Files, refs git.Refs, r mission.Record, cp mission.Checkpoint) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "**%s%s** · %s\n%s\n\n**What to check**\n", cp.ID, pendingNotice, r.Handle, cp.Question)
 	for _, st := range CheckpointSteps(r.Mission, cp) {
@@ -72,7 +72,7 @@ func homeRelative(path string) string {
 	return path
 }
 
-func stepEvidence(files vault.Files, refs git.Refs, r mission.Record, step string) []string {
+func stepEvidence(files artifacts.Files, refs git.Refs, r mission.Record, step string) []string {
 	a, e := mission.FindAttempt(&r.State, r.State.Steps[step].Attempt)
 	if e != nil {
 		return nil

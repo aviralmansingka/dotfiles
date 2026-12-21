@@ -178,7 +178,7 @@ const resultBrief = text => `## Outcome\nPassed\n\n## Summary\n${text}\n\n## Cha
 async function fixture(t, checkpoint=false) {
   const root=realpathSync(mkdtempSync(join(tmpdir(),"pi-mission-integration-")));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
-  const repo=join(root,"repo"),vault=join(root,"vault"),cache=join(root,"cache"),worktrees=join(root,"worktrees");
+  const repo=join(root,"repo"),state=join(root,"state"),cache=join(root,"cache"),worktrees=join(root,"worktrees");
   const {mkdirSync}=await import("node:fs");mkdirSync(repo);
   const git=async(...args)=>(await exec("git",["-C",repo,...args])).stdout;
   await git("init","-b","main");
@@ -189,7 +189,7 @@ async function fixture(t, checkpoint=false) {
   const fakeBin=join(root,"bin");mkdirSync(fakeBin);
   for (const name of ["rex", "pi", "claude", "nvim", "tmux"])
     writeFileSync(join(fakeBin,name),"#!/bin/sh\n[ \"$*\" = --version ] && echo fake-rex\n",{mode:0o700});
-  const env={...process.env, PATH:`${fakeBin}:${process.env.PATH}`,MISSION_BUS:join(root,"bus.db"), MISSION_BIN:bin,MISSION_VAULT:vault,MISSION_STATE_DIR:cache,REX_SESSION:"session:repo",REX_BLOCK:"block:repo"};
+  const env={...process.env, PATH:`${fakeBin}:${process.env.PATH}`,MISSION_BUS:join(root,"bus.db"), MISSION_BIN:bin,MISSION_STATE:state,MISSION_STATE_DIR:cache,REX_SESSION:"session:repo",REX_BLOCK:"block:repo"};
   for (const key of ["PI_SUBAGENT_NAME", "MISSION_ACTOR", "MISSION_HANDLE", "MISSION_RUN", "MISSION_SORTIE"]) delete env[key];
   env.MISSION_TOKEN="unrelated-parent-token";env.MISSION_ATTEMPT="unrelated-parent-attempt";
   const f={ env, hookFailures:0, hookIDs:[], reportFailures:0, reportRefusal:null, showFailures:0, reportCalls:[], calls:[] };
@@ -233,7 +233,7 @@ async function fixture(t, checkpoint=false) {
   const r=await f.bridge.call(["workspace",handle,"--as","trooper-session-progress-1","--root",worktrees]);
   f.cwd=r.state.runtime.cwd;f.file=join(root,"existing.jsonl");
   writeFileSync(f.file,JSON.stringify({type:"session",id:"existing-pi",cwd:f.cwd})+"\n");
-  f.ctx=context(f.cwd,f.file);f.handle=handle;f.repo=repo;f.run=run;f.vault=vault;f.cache=cache;
+  f.ctx=context(f.cwd,f.file);f.handle=handle;f.repo=repo;f.run=run;f.state=state;f.cache=cache;
   f.commit=async()=>{
     writeFileSync(join(f.cwd,"fixture-evidence.txt"),String(Date.now()));
     await exec("git",["-C",f.cwd,"add","fixture-evidence.txt"]);
@@ -258,7 +258,7 @@ test("existing session attaches, reports progress via CLI, and resumes across re
   await b.action(f.ctx,{action:"finish",brief:claim.artifact,summary:"Ready for review"});
   let r=await b.call(["steps",f.handle,"--record"]);
   assert.equal(r.state.status,"waiting");assert.equal(r.state.pending_checkpoint,"C01");assert.equal(r.state.attempts[0].status,"succeeded");assert.ok(!r.state.attempts[0].process_exited);
-  assert.equal(readFileSync(join(f.vault,"6_missions",f.handle,r.state.attempts[0].transcript),"utf8"),readFileSync(f.file,"utf8"));
+  assert.equal(readFileSync(join(f.state,"missions",f.handle,r.state.attempts[0].transcript),"utf8"),readFileSync(f.file,"utf8"));
   await assert.rejects(b.action(f.ctx,{action:"attach"}),/review_pending/);
   await b.call(["--as","general","accept",f.handle,"C01","--note","Reviewed"]);
   const next=await b.action(f.ctx,{action:"attach"});assert.equal(next.step.id,"S02");assert.equal(next.cwd,claim.cwd);
@@ -387,12 +387,12 @@ test("a trooper that finishes after its attempt settled leaves no wedged outbox"
 function outboxFixture(t, answer=()=>JSON.stringify({ok:true,data:{}})) {
   const dir=realpathSync(mkdtempSync(join(tmpdir(),"pi-mission-outbox-")));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
-  const env={...process.env,MISSION_VAULT:join(dir,"vault"),MISSION_STATE_DIR:dir,MISSION_BIN:"/bin/mission"};
+  const env={...process.env,MISSION_STATE:join(dir,"state"),MISSION_STATE_DIR:dir,MISSION_BIN:"/bin/mission"};
   delete env.PI_SUBAGENT_NAME;
   const calls=[];
   const bridge=new MissionBridge({env,run:async(binary,args)=>{calls.push({binary,args});return answer(args);}});
   const ctx={...context(join(dir,"work"),join(dir,"pi.jsonl")),cwd:join(dir,"work")};
-  bridge.hint={handle:"dotfiles/judge-report",attempt:"attempt-1",session:"existing-pi",vault:bridge.vault,outbox:[]};
+  bridge.hint={handle:"dotfiles/judge-report",attempt:"attempt-1",session:"existing-pi",state:bridge.state,outbox:[]};
   bridge.ledgerAttempt="attempt-1";
   return {bridge,ctx,calls,file:bridge.key(ctx)};
 }
@@ -409,13 +409,13 @@ test("a judge report carries its own session; every other report keeps today's a
   assert.equal(judge.session,"pi-judge-1");assert.equal(judge.session_file,"/tmp/judge-S02.jsonl");
   await f.bridge.report(f.ctx,judgeMessage);
   assert.equal(f.bridge.hint.outbox.length,0);assert.equal(f.calls.length,1);
-  assert.deepEqual(f.calls[0].args,["--json","--vault",f.bridge.vault,"progress","dotfiles/judge-report","--attempt","attempt-1",
+  assert.deepEqual(f.calls[0].args,["--json","--state-dir",f.bridge.state,"progress","dotfiles/judge-report","--attempt","attempt-1",
     "--event-id",judge.id,"--actor","judge-S02","--session-id","pi-judge-1","--session-file","/tmp/judge-S02.jsonl",
     "--status","ready","--summary",summary,"--next",next]);
   const plainMessage=trooperDone("trooper-S01"),plain=trooperReport(plainMessage);
   assert.equal(plain.session,undefined);assert.equal(plain.session_file,"/tmp/trooper-S01.jsonl");
   await f.bridge.report(f.ctx,plainMessage);
-  assert.deepEqual(f.calls[1].args,["--json","--vault",f.bridge.vault,"progress","dotfiles/judge-report","--attempt","attempt-1",
+  assert.deepEqual(f.calls[1].args,["--json","--state-dir",f.bridge.state,"progress","dotfiles/judge-report","--attempt","attempt-1",
     "--event-id",plain.id,"--actor","trooper-S01","--status","ready","--summary",summary,"--next",next]);
 });
 
@@ -504,14 +504,14 @@ test("failed checks retain ownership and a corrected finish completes",needsCLI,
 
 test("the judge task hands the judge the artifact and the checks, with no credential", () => {
   const task = judgeTask({ handle: "dotfiles/session-progress", attempt: "attempt-9", step: "S02",
-    artifact: "/vault/6_missions/dotfiles/session-progress/artifacts/002/step-02.md", evidence: "artifacts/002/step-02.md",
+    artifact: "/state/missions/dotfiles/session-progress/artifacts/002/step-02.md", evidence: "artifacts/002/step-02.md",
     acceptance: "The verdict carries reasons.", checks: ["nonempty-artifact", "go-test"],
-    vault: "/vault", binary: "/bin/mission", cwd: "/work" });
+    state: "/state", binary: "/bin/mission", cwd: "/work" });
   assert.match(task, /independent of the work subagent/);
-  assert.match(task, /Artifact: \/vault\/6_missions\/dotfiles\/session-progress\/artifacts\/002\/step-02\.md/);
+  assert.match(task, /Artifact: \/state\/missions\/dotfiles\/session-progress\/artifacts\/002\/step-02\.md/);
   assert.match(task, /Acceptance criteria: The verdict carries reasons\./);
   assert.match(task, /Check list: nonempty-artifact, go-test/);
-  assert.match(task, /"\/bin\/mission" --json --vault "\/vault" verify dotfiles\/session-progress --attempt attempt-9/);
+  assert.match(task, /"\/bin\/mission" --json --state-dir "\/state" verify dotfiles\/session-progress --attempt attempt-9/);
   assert.match(task, /--event-id judge-attempt-9 --status ready --summary "verdict: pass/);
   assert.match(task, /--evidence artifacts\/002\/step-02\.md/);
   assert.match(task, /--status blocked --blocker/);
@@ -532,7 +532,7 @@ test("a judge subagent runs the checks itself and records its verdict in existin
   assert.deepEqual(j.checks,["nonempty-artifact"]);assert.equal(typeof j.acceptance,"string");
   assert.match(j.task,/Acceptance criteria: /);assert.match(j.task,/Check list: nonempty-artifact/);
   assert.equal(j.capability,undefined);assert.equal(j.name,"judge-S01");
-  const cli=async(...args)=>(await exec(bin,["--json","--vault",f.vault,"--as","judge-session-progress-1",...args],{cwd:f.cwd,encoding:"utf8",env:f.env})).stdout;
+  const cli=async(...args)=>(await exec(bin,["--json","--state-dir",f.state,"--as","judge-session-progress-1",...args],{cwd:f.cwd,encoding:"utf8",env:f.env})).stdout;
   const verify=JSON.parse(await cli("verify",f.handle,"--attempt",j.attempt));
   assert.equal(verify.data.passed,true);
   await cli("progress",f.handle,"--attempt",j.attempt,"--event-id","judge-"+j.attempt,
@@ -790,7 +790,7 @@ test("a caller-supplied seat field still wins over the default", async t => {
 
 test("the Pi bridge passes a remote bus and its token to the CLI and drops other mission state", async () => {
   let seen;
-  const env={MISSION_VAULT:"/fixture-vault",MISSION_BUS:"https://bus.example",MISSION_BUS_TOKEN:"proxy-injected",MISSION_HANDLE:"dotfiles/x",MISSION_RUN:"r1"};
+  const env={MISSION_STATE:"/fixture-state",MISSION_BUS:"https://bus.example",MISSION_BUS_TOKEN:"proxy-injected",MISSION_HANDLE:"dotfiles/x",MISSION_RUN:"r1"};
   const bridge=new MissionBridge({env,run:async (binary,args,options)=>{ seen=options.env; return JSON.stringify({ok:true,data:{}}); }});
   await bridge.call(["read"],{bus:true});
   assert.equal(seen.MISSION_BUS,"https://bus.example");
@@ -801,7 +801,7 @@ test("the Pi bridge passes a remote bus and its token to the CLI and drops other
 
 test("the Pi bridge hands start to the CLI and never seats another owner", async () => {
   const calls=[];
-  const env={MISSION_VAULT:"/fixture-vault",REX_BLOCK:"block:general"};
+  const env={MISSION_STATE:"/fixture-state",REX_BLOCK:"block:general"};
   const run=async (binary,args,options)=>{
     calls.push({binary,args,actor:options.env.MISSION_ACTOR});
     return JSON.stringify({ok:true,data:{seat:{block:"block:captain"}}});
@@ -894,8 +894,8 @@ function attachFixture(t) {
   const driver=["Mission "+handle+" is ready."];
   const rendered=()=>`# Assigned step: S01 — Inspect hooks\n\nInspect the lifecycle hooks.\n\n${attemptLine()}\n`;
   const claimOf=a=>({handle,step:a.step,attempt:a,context:rendered(),driver,
-    environment:{MISSION_ARTIFACT:join(root,"vault","artifact.md"),MISSION_BRIEF:join(root,"brief.md"),MISSION_ATTEMPT:a.id}});
-  const env={MISSION_BIN:"mission-fake",MISSION_VAULT:join(root,"vault"),MISSION_STATE_DIR:join(root,"cache"),
+    environment:{MISSION_ARTIFACT:join(root,"state","artifact.md"),MISSION_BRIEF:join(root,"brief.md"),MISSION_ATTEMPT:a.id}});
+  const env={MISSION_BIN:"mission-fake",MISSION_STATE:join(root,"state"),MISSION_STATE_DIR:join(root,"cache"),
     REX_SESSION:"session:ws-1",REX_BLOCK:"block:pane-1"};
   const run=async(binary,args,options)=>{
     if(binary==="rex") return JSON.stringify({block:{block_id:"block:pane-1",window_id:"window:ws-1"},foreground:{cwd}});
@@ -984,7 +984,7 @@ test("a hook the ledger cannot take is dropped and a transient failure retries",
   const f=attachFixture(t);
   const b=new MissionBridge({env:f.env,run:f.run});
   await b.restore(f.ctx);
-  b.hint={handle:f.handle,session:f.ctx.sessionManager.getSessionId(),vault:b.vault,attempt:"attempt-999",outbox:[]};
+  b.hint={handle:f.handle,session:f.ctx.sessionManager.getSessionId(),state:b.state,attempt:"attempt-999",outbox:[]};
   b.surfaceSession=f.ctx.sessionManager.getSessionId();
   b.ledgerAttempt="attempt-1";
   b.call=async()=>{throw new Error("not_found: attempt attempt-1 not found")};
@@ -1067,7 +1067,7 @@ test("preview launcher preserves this checkout's config and skill without global
 
 test("the missions command opens Holotable in a Rex block of its own", async () => {
   const calls = [];
-  const bridge = new MissionBridge({ env: { ...process.env, REX_SESSION: "session:repo", REX_BLOCK: "block:1", MISSION_VAULT: "/tmp/panel-vault" },
+  const bridge = new MissionBridge({ env: { ...process.env, REX_SESSION: "session:repo", REX_BLOCK: "block:1", MISSION_STATE: "/tmp/panel-state" },
     run: async (bin, args) => {
       calls.push({ bin, args });
       if (args[0] === "split") return JSON.stringify({ block_ids: ["block:9"] });
@@ -1177,7 +1177,7 @@ if (args.includes("--wait")) fs.appendFileSync(${JSON.stringify(log)} + ".pids",
 const state = JSON.parse(fs.readFileSync(file, "utf8"));
 const answer = data => console.log(JSON.stringify({ ok: true, data }));
 const refuse = message => { console.log(JSON.stringify({ ok: false, error: { code: "io_error", message } })); process.exit(1); };
-if (args.includes("--vault")) refuse("bus commands take no --vault");
+if (args.includes("--state-dir")) refuse("bus commands take no --state-dir");
 if (!args.includes("--json") || args[args.indexOf("--as") + 1] !== ${JSON.stringify(overrides.MISSION_ACTOR || "trooper-delivery-1")}) refuse("missing identity or JSON");
 if (args.includes("tags") && args.includes("--wait")) {
   const after = Number(args[args.indexOf("--after") + 1]);
@@ -1205,7 +1205,7 @@ else if (args.includes("react")) {
   answer({ changed: 1 });
 } else refuse("unexpected command");
 `, { mode: 0o755 });
-  const env = { PATH: root + ":" + process.env.PATH, USER: "fixture", MISSION_VAULT: join(root, "vault"),
+  const env = { PATH: root + ":" + process.env.PATH, USER: "fixture", MISSION_STATE: join(root,"state"),
     MISSION_BUS: join(root, "bus.db"), MISSION_STATE_DIR: join(root, "cache"), MISSION_ACTOR: "trooper-delivery-1", ...overrides };
   const harness = await deliveryHarness(t, { cwd: root, env,
     beforeSend: () => assert.ok(get().entries.length || get().messages.length, "send precedes read mark") });
@@ -1442,8 +1442,8 @@ test("a completion wake waits for a real pending human checkpoint", needsCLI, as
   const actor = "captain-session-progress";
   const delivery = await deliveryHarness(t, { cwd: f.cwd,
     env: { ...f.env, MISSION_ACTOR: actor, MISSION_HANDLE: f.handle, MISSION_SORTIE: "1" }, run: f.run });
-  const launches = join(f.vault, "checkpoint-launches");
-  writeFileSync(join(f.vault, "..", "bin", "pi"), `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(launches)}, "unexpected launch");\n`, { mode: 0o755 });
+  const launches = join(f.state, "checkpoint-launches");
+  writeFileSync(join(f.state, "..", "bin", "pi"), `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(launches)}, "unexpected launch");\n`, { mode: 0o755 });
   await f.bridge.call(["complete", f.handle, "S01", "--attempt", claim.attempt, "--brief", claim.artifact, "--cwd", f.cwd, "--as", actor]);
   const before = f.calls.length;
   await delivery.poll();
@@ -1506,8 +1506,8 @@ test("captain wakes once when a completion event is replayed", needsCLI, async t
   assert.equal(delivery.sent.length, 1, "deduplicate before requesting a captain turn, not at the next claim");
   assert.deepEqual(delivery.sent[0].options, { deliverAs: "followUp", triggerTurn: true });
   assert.equal((await f.bridge.call(["steps", f.handle, "--record"])).state.attempts.filter(a => a.step === "S02").length, 0);
-  const launches = join(f.vault, "s02-launches.jsonl");
-  writeFileSync(join(f.vault, "..", "bin", "pi"), `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(launches)}, JSON.stringify({ step: process.env.MISSION_STEP, run: process.env.MISSION_RUN }) + "\\n");\n`, { mode: 0o755 });
+  const launches = join(f.state, "s02-launches.jsonl");
+  writeFileSync(join(f.state, "..", "bin", "pi"), `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(launches)}, JSON.stringify({ step: process.env.MISSION_STEP, run: process.env.MISSION_RUN }) + "\\n");\n`, { mode: 0o755 });
   const captainTurn = async () => {
     await delivery.acknowledge();
     const board = await f.bridge.call(["steps", f.handle]);
@@ -1525,7 +1525,7 @@ test("captain wakes once when a completion event is replayed", needsCLI, async t
 test("mission lifecycle hooks do not deliver legacy asks", async t => {
   const root = mkdtempSync(join(tmpdir(), "pi-mission-asks-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const dir = join(root, "vault", "6_missions", "dotfiles", "x", "asks");
+  const dir = join(root,"state", "missions", "dotfiles", "x", "asks");
   mkdirSync(dir, { recursive: true });
   const path = join(dir, "ask-a.json");
   const ask = JSON.stringify({ id: "ask-a", handle: "dotfiles/x", kind: "decision", text: "Which branch?" });
@@ -1538,7 +1538,7 @@ test("mission lifecycle hooks do not deliver legacy asks", async t => {
     registerTool() {}, registerCommand() {},
     sendMessage: (...args) => sent.push(args),
   }, {
-    env: { MISSION_VAULT: join(root, "vault"), MISSION_STATE_DIR: join(root, "cache"), REX_SESSION: "session:army", REX_BLOCK: "block:cmd" },
+    env: { MISSION_STATE: join(root,"state"), MISSION_STATE_DIR: join(root, "cache"), REX_SESSION: "session:army", REX_BLOCK: "block:cmd" },
     run: async (binary, args) => { calls.push({ binary, args }); throw Error("unexpected command"); },
   });
   const ctx = { ...context(root, join(root, "session.jsonl")), ui: { notify() {}, setStatus() {} } };

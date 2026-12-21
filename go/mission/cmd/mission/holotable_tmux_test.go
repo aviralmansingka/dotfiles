@@ -116,8 +116,8 @@ func TestHolotableOOutsideRexCopiesTheOpenCommandInTmux(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
-	inner := fmt.Sprintf("env -u REX_BLOCK -u REX_SESSION %s='%s' USER=aviral MISSION_ACTOR= MISSION_BUS=%s MISSION_VAULT=%s HOME=%s XDG_STATE_HOME=%s %s; sleep 60",
-		helperArgv, argv, busPath, d.s.Store.VaultPath(), dir, dir, os.Args[0])
+	inner := fmt.Sprintf("env -u REX_BLOCK -u REX_SESSION %s='%s' USER=aviral MISSION_ACTOR= MISSION_BUS=%s MISSION_STATE=%s HOME=%s XDG_STATE_HOME=%s %s; sleep 60",
+		helperArgv, argv, busPath, d.s.Store.Root(), dir, dir, os.Args[0])
 	if out, err := tmux("-u", "new-session", "-d", "-s", "h", "-x", "140", "-y", "30", inner); err != nil {
 		t.Fatalf("tmux new-session: %v\n%s", err, out)
 	}

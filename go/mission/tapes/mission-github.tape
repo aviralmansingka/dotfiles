@@ -19,7 +19,7 @@ Hide
 Type `mkdir -p tapes/out; bin=${MISSION_BIN:-$PWD/tapes/out/mission}; { [ -n "$MISSION_BIN" ] || go build -o "$bin" ./cmd/mission; } && echo setup-$((40+2))`
 Enter
 Wait+Screen@180s /setup-42/
-Type `sandbox=$(mktemp -d); mkdir -p $sandbox/bin $sandbox/vault $sandbox/config/mission $sandbox/api; ln -s "$bin" $sandbox/bin/mission; export PATH=$sandbox/bin:$PATH MISSION_BUS=$sandbox/bus.db MISSION_VAULT=$sandbox/vault MISSION_HOLOTABLE_STATE=$sandbox/holotable.json XDG_STATE_HOME=$sandbox/state XDG_CONFIG_HOME=$sandbox/config GITHUB_TOKEN=fake GITHUB_API_URL=http://127.0.0.1:18798`
+Type `sandbox=$(mktemp -d); mkdir -p $sandbox/bin $sandbox/state $sandbox/config/mission $sandbox/api; ln -s "$bin" $sandbox/bin/mission; export PATH=$sandbox/bin:$PATH MISSION_BUS=$sandbox/bus.db MISSION_STATE=$sandbox/state MISSION_HOLOTABLE_STATE=$sandbox/holotable.json XDG_STATE_HOME=$sandbox/state XDG_CONFIG_HOME=$sandbox/config GITHUB_TOKEN=fake GITHUB_API_URL=http://127.0.0.1:18798`
 Enter
 Type `printf 'interval: 2s\nrepos:\n  - {repo: acme/app, channel: github/app}\nusers: {aviral-gh: aviral}\n' >$sandbox/config/mission/github.yaml; api() { mkdir -p "$(dirname "$sandbox/api$1")"; printf '%s' "$2" >"$sandbox/api$1"; }; now=$(date -u +%FT%TZ); r=/repos/acme/app`
 Enter

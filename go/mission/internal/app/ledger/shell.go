@@ -18,8 +18,8 @@ func ShellWords(words []string) []string {
 	return out
 }
 
-func StateEnv(vault string) []string {
-	env := []string{"MISSION_VAULT=" + vault}
+func StateEnv(state string) []string {
+	env := []string{"MISSION_STATE=" + state}
 	if bus := os.Getenv("MISSION_BUS"); bus != "" {
 		if abs, e := filepath.Abs(bus); e == nil && !strings.Contains(bus, "://") {
 			bus = abs

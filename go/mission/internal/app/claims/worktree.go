@@ -7,8 +7,9 @@ import (
 
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/artifacts"
 	"mission.local/prototype/internal/ports/git"
-	"mission.local/prototype/internal/ports/vault"
+	"mission.local/prototype/internal/ports/missions"
 )
 
 type Worktrees interface {
@@ -32,13 +33,13 @@ type Changes interface {
 
 type Worktree struct {
 	Ledger    *ledger.Ledger
-	Repos     vault.Repos
+	Repos     missions.Registry
 	Checkouts git.Checkouts
 	Refs      git.Refs
 	Worktrees Worktrees
 	Branches  Branches
 	Changes   Changes
-	Files     vault.Files
+	Files     artifacts.Files
 	Host      git.Host
 }
 
@@ -155,7 +156,7 @@ func (s *Worktree) Workspace(h, cwd, base, root string) (mission.Record, error) 
 				return e
 			}
 			cwd = filepath.Join(root, "mission-"+r.Mission.Slug)
-			owner := s.Files.VaultPath() + ":" + h
+			owner := s.Files.Root() + ":" + h
 			claim := false
 			if _, exists := s.Refs.Ref(checkout, branch); exists == nil {
 				mark, _ := s.Refs.Owner(checkout, branch)
@@ -305,5 +306,5 @@ func (s *Worktree) CutSortieBranch(h string, b *mission.RuntimeBinding, branch s
 	if e := s.Branches.Cut(b.Cwd, branch, cmp.Or(b.BaseCommit, b.Base)); e != nil {
 		return e
 	}
-	return s.Worktrees.MarkOwner(b.Cwd, branch, s.Files.VaultPath()+":"+h)
+	return s.Worktrees.MarkOwner(b.Cwd, branch, s.Files.Root()+":"+h)
 }

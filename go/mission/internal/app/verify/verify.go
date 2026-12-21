@@ -9,8 +9,9 @@ import (
 	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/artifacts"
 	"mission.local/prototype/internal/ports/git"
-	"mission.local/prototype/internal/ports/vault"
+	"mission.local/prototype/internal/ports/missions"
 )
 
 type Sorties interface {
@@ -25,8 +26,8 @@ type Verifier struct {
 	Checks    mission.Checker
 	Checkouts git.Checkouts
 	Refs      git.Refs
-	Files     vault.Files
-	Repos     vault.Repos
+	Files     artifacts.Files
+	Repos     missions.Registry
 	Identity  git.Identity
 	Sorties   Sorties
 }

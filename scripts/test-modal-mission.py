@@ -533,7 +533,7 @@ class CloudSecrets(unittest.TestCase):
         tokens = json.dumps({"ana": "ana-token-value", "ana/cloud": "cloud-token-value"})
         env = {**SECRET_VALUES, "MISSION_BUS_TOKENS": tokens, "OPENGATEWAY_API_KEY": "ogw-test-value",
                "MODAL_TOKEN_ID": "ak-modal-id", "MODAL_TOKEN_SECRET": "as-modal-secret", "BAO_ADDR": "https://bao.example",
-               "VAULT_API_KEY": "vault-value", "MISSION_VAULT": "/vault", "MISSION_ACTOR": "x", "SSH_AUTH_SOCK": "/tmp/agent"}
+               "VAULT_API_KEY": "vault-value", "MISSION_STATE": "/state", "MISSION_ACTOR": "x", "SSH_AUTH_SOCK": "/tmp/agent"}
         code, out = self.run_secrets("--env", **env)
         self.assertEqual(code, 0, out)
         keys = {c["argv"][3]: c["keys"] for c in self.calls()}

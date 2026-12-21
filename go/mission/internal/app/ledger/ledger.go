@@ -4,9 +4,10 @@ import (
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/artifacts"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/git"
-	"mission.local/prototype/internal/ports/vault"
+	"mission.local/prototype/internal/ports/missions"
 )
 
 type Records interface {
@@ -22,8 +23,8 @@ type Outbox interface {
 
 type Ledger struct {
 	Records   Records
-	Repos     vault.Repos
-	Files     vault.Files
+	Repos     missions.Registry
+	Files     artifacts.Files
 	Outbox    Outbox
 	Checkouts git.Checkouts
 	Refs      git.Refs
