@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"mission.local/prototype/internal/app/spend"
+	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/usage"
 )
 
@@ -60,6 +61,12 @@ type (
 		err   error
 	}
 	clonesTickMsg struct{}
+	laneThreadMsg struct {
+		actor  string
+		thread int64
+		msgs   []bus.Message
+		err    error
+	}
 )
 
 type lane struct {
@@ -143,6 +150,14 @@ func (m *Model) updateClones(msg tea.Msg) (tea.Cmd, bool) {
 			return tea.Tick(clonesRefresh, func(time.Time) tea.Msg { return clonesTickMsg{} }), true
 		}
 		return nil, true
+	case laneThreadMsg:
+		if v.err != nil || len(v.msgs) == 0 {
+			m.flash = fmt.Sprintf("✗ %s ran from thread #%d, which this bus no longer has", v.actor, v.thread)
+			return nil, true
+		}
+		cmd := m.goToMessage(v.msgs[0])
+		m.flash = fmt.Sprintf("%s ran headless from this thread; dispatch turns have no Rex pane", v.actor)
+		return cmd, true
 	case clonesTickMsg:
 		if m.view.kind != entryClones {
 			return nil, true
@@ -440,6 +455,14 @@ func (m *Model) openLaneAgent() tea.Cmd {
 	if !ok || r.kind != rowLane {
 		m.flash = "select a lane; O opens its agent in Rex"
 		return nil
+	}
+	if l := r.lane; l.mission == "" && l.thread != 0 {
+		m.flash = "opening " + l.actor + "'s thread…"
+		ctx, st, actor, thread := m.ctx, m.store, l.actor, l.thread
+		return func() tea.Msg {
+			msgs, err := st.Read(ctx, bus.ReadFilter{Thread: thread})
+			return laneThreadMsg{actor, thread, msgs, err}
+		}
 	}
 	if m.agents == nil {
 		m.flash = "this holotable has no mission ledger to open agents from"
@@ -882,7 +905,11 @@ func (m *Model) laneDetail(l *lane, w int, phone bool) []string {
 		out2 = "   " + muted.Render(l.harness+" · "+machine)
 		out4 = "   " + bright.Render(fmt.Sprintf("turn %d/%d", i+1, len(l.turns))) + "  " + bright.Render(tcost) + muted.Render("  "+t.Prompt)
 	}
-	keys := "   " + m.pal.fg(m.pal.insert).Render("[ ]") + muted.Render(" turns   ") + m.pal.fg(m.pal.insert).Render("O") + muted.Render(" open in Rex")
+	open := " open in Rex"
+	if l.mission == "" && l.thread != 0 {
+		open = " open its thread"
+	}
+	keys := "   " + m.pal.fg(m.pal.insert).Render("[ ]") + muted.Render(" turns   ") + m.pal.fg(m.pal.insert).Render("O") + muted.Render(open)
 	return []string{fit(out1, w), fit(out2, w), fit(out3, w), fit(out4, w), fit(keys, w)}
 }
 
