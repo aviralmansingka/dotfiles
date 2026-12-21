@@ -1,6 +1,9 @@
 package main
 
 import (
+	"fmt"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -18,6 +21,13 @@ func cmdRepo(a Args, s *app) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if settings.Tracker == "" {
+			if _, err := s.Store.Repo(a.At(2)); err != nil {
+				if settings, err = inferTracker(a.At(2), a.Get("remote")); err != nil {
+					return nil, err
+				}
+			}
+		}
 		return s.Store.AddRepo(a.At(2), a.Get("checkout"), a.Get("remote"), settings)
 	case "list":
 		return s.Store.Repos()
@@ -34,7 +44,7 @@ func trackerSettings(a Args) (mission.TrackerSettings, error) {
 		return cfg, mission.Problem("usage", "Linear options require --tracker linear")
 	}
 	switch cfg.Tracker {
-	case "vault":
+	case "none":
 	case "github":
 		if !github.ValidRepo(cfg.GitHubRepo) {
 			return cfg, mission.Problem("usage", "--tracker github requires --github-repo OWNER/REPO")
@@ -57,8 +67,20 @@ func trackerSettings(a Args) (mission.TrackerSettings, error) {
 		}
 	default:
 		if a.Flags["tracker"] != nil {
-			return cfg, mission.Problem("usage", "--tracker must be vault, github or linear")
+			return cfg, mission.Problem("usage", "--tracker must be github, linear or none")
 		}
 	}
 	return cfg, nil
+}
+
+var githubRemote = regexp.MustCompile(`^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
+
+func inferTracker(slug, remote string) (mission.TrackerSettings, error) {
+	owner := strings.TrimSpace(os.Getenv("MISSION_GITHUB_OWNER"))
+	if m := githubRemote.FindStringSubmatch(strings.TrimSpace(remote)); m != nil && owner != "" && strings.EqualFold(m[1], owner) {
+		cfg := mission.TrackerSettings{Tracker: "github", GitHubRepo: m[1] + "/" + m[2]}
+		fmt.Fprintf(os.Stderr, "%s missions go to GitHub %s, inferred from --remote; pass --tracker to choose otherwise\n", slug, cfg.GitHubRepo)
+		return cfg, nil
+	}
+	return mission.TrackerSettings{}, mission.Problem("usage", "choose where %s missions live with --tracker github --github-repo OWNER/REPO, --tracker linear --linear-team KEY, or --tracker none; a --remote under MISSION_GITHUB_OWNER picks GitHub", slug)
 }

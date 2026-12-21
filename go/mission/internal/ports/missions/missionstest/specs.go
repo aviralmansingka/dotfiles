@@ -247,3 +247,42 @@ func itemKeys(s missions.Snapshot) string {
 	}
 	return strings.Join(keys, ",")
 }
+
+func RunLive(t *testing.T, s missions.Specs, id string) {
+	spec := SmokeSpec()
+	spec.Handle = "scratch/live-" + id
+	spec.Mission.Repo, spec.Mission.Slug, spec.Mission.ID = "scratch", "live-"+id, "mission-live-"+id
+	spec.Mission.Title = "Mission live test " + id
+	tk, err := s.Publish(ctx(), spec, nil)
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	t.Logf("published %s", tk.URL)
+	snap, err := s.Fetch(ctx(), tk, time.Time{})
+	if err != nil {
+		t.Fatalf("fetch: %v", err)
+	}
+	sameSpec(t, withIdentity(snap.Spec, spec), spec)
+	if keys := itemKeys(snap); keys != ",S01,S02,C01,S03,S04" {
+		t.Fatalf("items in order %q", keys)
+	}
+	v := missions.View{
+		Items: []missions.ItemView{{Key: "", State: "canceled", Closed: true, Reason: missions.NotPlanned}, {Key: "S01", State: "passed", Closed: true, Reason: missions.Completed}, {Key: "C01", State: "pending", Assign: true}},
+		Notes: []missions.Note{{Item: "", Key: "status", Body: "**canceled** · live test"}},
+	}
+	if err := s.Project(ctx(), tk, v); err != nil {
+		t.Fatalf("project: %v", err)
+	}
+	if err := s.Project(ctx(), tk, v); err != nil {
+		t.Fatalf("second project: %v", err)
+	}
+	snap, err = s.Fetch(ctx(), tk, time.Time{})
+	if err != nil {
+		t.Fatalf("fetch after project: %v", err)
+	}
+	top, _ := snap.Item("")
+	s01, _ := snap.Item("S01")
+	if !top.Closed || top.Reason != missions.NotPlanned || !s01.Closed || s01.Reason != missions.Completed || s01.State != "passed" {
+		t.Fatalf("projected items %+v", snap.Items)
+	}
+}

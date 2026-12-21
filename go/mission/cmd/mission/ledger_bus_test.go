@@ -137,7 +137,7 @@ func newLedgerCLI(t *testing.T, steps int, gated bool, checks ...string) *ledger
 		must(t, os.WriteFile(filepath.Join(f.bin, name), []byte("#!/bin/sh\nexit 99\n"), 0o755))
 	}
 	must(t, os.WriteFile(f.brief, []byte(failureBrief), 0o600))
-	f.ok("general", "repo", "add", "dotfiles", "--checkout", f.root)
+	f.ok("general", "repo", "add", "dotfiles", "--checkout", f.root, "--tracker", "none")
 	m := mission.Mission{Title: "Ledger events", Goal: "Project ledger changes without changing their result", Kind: "research", Labels: mission.Labels{"attempts": "3", "sorties": "1"}}
 	for i := range steps {
 		m.Steps = append(m.Steps, mission.Step{ID: fmt.Sprintf("S%02d", i+1), Title: fmt.Sprintf("Step %d", i+1), Labels: mission.Labels{"harness": "pi"}, Checks: checks})

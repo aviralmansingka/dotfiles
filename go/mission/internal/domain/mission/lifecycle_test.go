@@ -14,7 +14,10 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"mission.local/prototype/internal/adapters/vaultfs"
+	"mission.local/prototype/internal/app/missionstore"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/missions"
+	"mission.local/prototype/internal/ports/missions/missionstest"
 )
 
 const (
@@ -521,17 +524,12 @@ func TestLegacyLedgerStates(t *testing.T) {
 			if c.want != "ready" && (r.State.Sortie != 1 || len(r.State.Sorties) != 1) {
 				t.Fatalf("a started legacy ledger has no sortie 1: %+v", r.State.Sorties)
 			}
-			_, e = s.Update(h, "test", func(*mission.Record) error { return nil })
+			d2, e := missions.Encode(r)
 			must(t, e)
-			b, e := os.ReadFile(filepath.Join(d, "state.md"))
+			again, e := missions.Decode(d2)
 			must(t, e)
-			if !strings.Contains(string(b), "\nschema_version: 2\n") || !strings.Contains(string(b), "\nstatus: "+c.want+"\n") {
-				t.Fatalf("write did not save schema 2 with status %s:\n%s", c.want, b)
-			}
-			again, e := s.Read(h)
-			must(t, e)
-			if string(again.State.Status) != c.want || again.State.Schema != 2 {
-				t.Fatalf("reload is %s schema %d", again.State.Status, again.State.Schema)
+			if string(again.State.Status) != c.want || again.State.Sortie != r.State.Sortie {
+				t.Fatalf("the bus copy is %s, want %s", again.State.Status, c.want)
 			}
 		})
 	}
@@ -601,15 +599,17 @@ func TestLabels(t *testing.T) {
 		t.Fatalf("defaults: %d attempts, %d sorties, every %s", defaults.AttemptBudget("S01"), defaults.SortieBudget(), defaults.UpdateEvery())
 	}
 
-	s, e := vaultfs.Open(t.TempDir())
+	files, e := vaultfs.Open(t.TempDir())
 	must(t, e)
+	rt := missionstest.NewFake()
+	s := &missionstore.Store{Files: files, Format: files, Edits: files, Runtime: rt, Queue: rt, Registry: rt}
 	_, e = s.AddRepo("dotfiles", t.TempDir(), "")
 	must(t, e)
 	m := shape(2, map[string]string{"captain_harness": "pi", "captain_model": "opus", "attempts": "2", "sorties": "4", "update_every": "10m"})
 	m.Steps[0].Labels = map[string]string{"harness": "claude", "model": "opus", "attempts": "5"}
 	m.Steps[1].Labels = map[string]string{"harness": "pi", "model": "astra"}
 	must(t, mission.Validate(m))
-	_, e = s.Create(m)
+	_, e = s.CreateQueued(m, nil)
 	must(t, e)
 	r, e := s.Read("dotfiles/lifecycle")
 	must(t, e)

@@ -1,14 +1,15 @@
 ---
 name: missions
-description: Define, inspect, or work on vault-backed missions with the mission CLI. Groom the steps and checks with the general before defining a mission. Use for persistent repository work with attempts and human checkpoints.
+description: Define, inspect, or work on missions with the mission CLI; the spec lives in GitHub or Linear and the run on the bus. Groom the steps and checks with the general before defining a mission. Use for persistent repository work with attempts and human checkpoints.
 ---
 
 # Missions
 
-The Mission CLI owns the ledger. Use `--json` for scripts. Never edit `state.md`
-or attempt projections. Each record lives at `6_missions/<repo>/<slug>/` in
-`$MISSION_VAULT` (default `~/vault`). `mission.md` is the definition, `state.md`
-is the ledger, and `artifacts/` keeps briefings and check evidence.
+The Mission CLI owns the ledger. Use `--json` for scripts. Each mission's spec
+lives in its GitHub or Linear issue and its run state on the bus (`$MISSION_BUS`);
+`mission steps REPO/SLUG --record` prints both. Briefings and check evidence stay
+under `$MISSION_VAULT/6_missions/<repo>/<slug>/artifacts/` on the host that ran
+the step.
 
 ## Ranks
 
@@ -54,7 +55,7 @@ reopens, cancels, or accepts, and never scouts a failure.
 | `mission accept REPO/SLUG [CHECKPOINT] --note TEXT` | Accept checked evidence without rerunning checks. Omit the id only when one waits. |
 | `mission cancel REPO/SLUG --note TEXT` | Cancel and keep history. A succeeded mission is unchanged. |
 
-Register the checkout once with `mission repo add REPO --checkout DIR`. Groom
+Register the checkout once with `mission repo add REPO --checkout DIR --tracker …`. Groom
 scope, ordered steps, acceptance evidence, runnable checks, and human checkpoints
 with the general before defining the mission. Use `ask_user_question` when a
 choice is unresolved. Write YAML frontmatter with `title`, `kind` (`research`
@@ -65,13 +66,13 @@ missing tools block completion. Prefix a non-blocking check with `advisory:`.
 
 ## Mission tickets
 
-The vault holds the ledger. The default tracker, `vault`, sends nothing.
-Use one of these examples to set the tracker for a repository:
+The bus holds the ledger; the issue in GitHub or Linear holds the spec. A new repo
+names its tracker; `none` keeps scratch missions on the bus only:
 
 ```sh
 mission repo add personal --checkout DIR --tracker github --github-repo OWNER/REPO
 mission repo add work --checkout DIR --tracker linear --linear-team OPS --linear-state 'waiting=In Review'
-mission repo add local --checkout DIR --tracker vault
+mission repo add scratch --checkout DIR --tracker none
 ```
 
 Use `GITHUB_TOKEN` or a signed-in `gh` for GitHub and `LINEAR_API_KEY` for
@@ -80,24 +81,17 @@ UUID. Repeat `--linear-state STATUS=NAME` for each workflow override. Omit
 `--tracker` to keep the settings when you register another checkout. The CLI
 names missions with tickets or queued writes that prevent a destination change.
 
-`mission steps` shows the link to one GitHub or Linear issue per mission.
-Write notes outside the marked block. Ledger writes refresh the block and labels
-after the vault commits. The first write for an older mission adds one summary
-per passed step. An outage queues unsent events in `state.md` for the next write.
-
-| Command | Ticket comment |
-| --- | --- |
-| `define` | Definition or edit. The first definition creates the issue. |
-| `start`, `stop`, `resume`, `cancel` | Mission state change. |
-| `claim`, `run` | Claim with agent, machine, harness and model. |
-| `complete`, `fail` | Result briefing, checks, commit and evidence names and hashes. A failure can include a log excerpt. Required check failures in `complete` send nothing. |
-| `accept` | Checkpoint decision, note and evidence hash. |
-| `retry`, `reopen` | Retry or new sortie. A fresh claim also posts its own comment. |
-
-Final success or failure adds a result comment. Other writes, including
-`progress`, `release` and `verify`, add no routine comment. Reads do not sync.
-Keep secrets out of posted text. Full check logs, evidence files, worktrees,
-branches, claim heartbeats, agent sessions and chat stay local.
+`mission steps` shows the link to one GitHub or Linear issue per mission. The
+issue holds the spec: the goal and brief, one sub-issue per step (instructions,
+`## Acceptance`, `## Checks`) and per checkpoint. People may edit it there;
+`mission tracker sync` applies their edits through `define`, reverts an edit to a
+merged or running step with a comment, and treats closing a pending checkpoint, or
+a comment starting `/accept`, `/revise` or `/cancel`, as their decision. Never
+edit the issue body to report progress: every ledger write projects state as
+labels, closed items and one comment per attempt and decision. An outage queues
+the write on the bus and a later write or sync sends it. Keep secrets out of
+briefings, notes and check output. Check logs, evidence files, worktrees,
+branches, heartbeats, agent sessions and chat stay on their hosts.
 
 ## Crew commands
 
@@ -127,7 +121,7 @@ The step's claim and `brief.md` identify the attempt. The wrapper sets
 `MISSION_RUN`, `MISSION_STEP`, `MISSION_BRIEF`, and `MISSION_ARTIFACT`. The
 result goes in `$MISSION_ARTIFACT` with headings Outcome, Summary, Changes, and
 Evidence. A failure also needs Cause, What was tried, and Next time. Keep files
-cited as evidence in the vault. The CLI adds check results. Committing alone
+cited as evidence under the mission's artifacts directory. The CLI adds check results. Committing alone
 does not complete the step. A live claim is not cleared by a timeout. Inspect it
 with `open`. If a new run took a stale claim, the old run must stop when it loses
 ownership.
@@ -193,7 +187,7 @@ Put labels under `labels` as a YAML map or a list of `key=value` entries.
 
 The `mission` CLI has a chat bus. Use it to talk to other agents and to the
 human: post a status, ask a judge, and wait for the answer. The bus is one
-SQLite file on this host, outside the vault: `$MISSION_BUS`, else
+SQLite file on this host, or the cloud bus: `$MISSION_BUS`, else
 `~/.local/state/mission/bus.db`. Each bus command prints one JSON envelope.
 `data.next` is the command to run next.
 

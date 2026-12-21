@@ -225,7 +225,7 @@ async function fixture(t, checkpoint=false) {
     return (await exec(binary,args,{encoding:"utf8",...options})).stdout;
   };
   f.bridge=new MissionBridge({env,run});
-  await f.bridge.call(["repo","add","dotfiles","--checkout",repo]);
+  await f.bridge.call(["repo","add","dotfiles","--checkout",repo,"--tracker","none"]);
   const handle="dotfiles/session-progress";
   const brief={title:"Session progress",goal:"Preserve attempts",kind:"implementation",steps:[{title:"Inspect hooks"},{title:"Implement recovery"}]};
   if(checkpoint)brief.checkpoints=[{id:"C01",after:"S01",kind:"human",question:"Review the evidence"}];

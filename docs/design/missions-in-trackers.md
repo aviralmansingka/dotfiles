@@ -273,12 +273,13 @@ The descriptions and comments are the same markdown as on GitHub, without the HT
 ## 5. Routing
 
 - The repo registry moves to the bus (`mission_repos`, `mission_checkouts`), since it can no longer
-  live next to the ledger. `TrackerSettings.Tracker` must be `github` or `linear`. `vault` is gone,
-  and `mission define` refuses a repo with no tracker.
+  live next to the ledger. `TrackerSettings.Tracker` is `github`, `linear`, or `none` (an explicit
+  opt-out for scratch work that stays on the bus). `vault` is gone, and `mission define` refuses a
+  repo whose tracker was never chosen, which is how `mission migrate` brings vault repos over.
 - `mission repo add <slug> --tracker github --github-repo owner/name` or
-  `--tracker linear --linear-team LAB [--linear-project …]`. When `--tracker` is omitted, it is
-  inferred from the remote: `github.com/aviralmansingka/*` → GitHub in that repo, anything else →
-  Linear. The command prints what it chose.
+  `--tracker linear --linear-team LAB [--linear-project …]`. When `--tracker` is omitted on a new
+  repo, a `--remote` under `MISSION_GITHUB_OWNER` infers GitHub in that repo and says so. Anything
+  else is refused with the choices, because a Linear team can't be inferred from a remote.
 - A mission routes by its repo, and the tracker and ticket are written on its bus row at creation.
   Changing a repo's tracker later does not move existing missions. The existing `tracker_in_use`
   guard (`repos.go`) stays.

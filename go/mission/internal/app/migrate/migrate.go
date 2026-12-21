@@ -84,6 +84,9 @@ func (m *Importer) Run(ctx context.Context, opt Options) (Report, error) {
 		return rep, err
 	}
 	for _, r := range repos {
+		if r.Tracker == "vault" {
+			r.Tracker = ""
+		}
 		o := RepoOutcome{Slug: r.Slug, Tracker: r.Tracker, Action: Import, Bindings: r.Bindings}
 		if _, err := m.Repos.MissionRepo(ctx, r.Slug); err == nil {
 			o.Action = Present

@@ -239,22 +239,13 @@ func (s *Store) Repo(slug string) (mission.Repo, error) {
 	if errors.Is(err, bus.ErrNotFound) {
 		return r, mission.Problem("repo_not_registered", "register %s with mission repo add first", slug)
 	}
-	if err == nil && r.Tracker == "" {
-		r.Tracker = "vault"
-	}
 	return r, err
 }
 
 func (s *Store) Repos() ([]mission.Repo, error) {
 	ctx, cancel := s.ctx()
 	defer cancel()
-	all, err := s.Registry.MissionRepos(ctx)
-	for i := range all {
-		if all[i].Tracker == "" {
-			all[i].Tracker = "vault"
-		}
-	}
-	return all, err
+	return s.Registry.MissionRepos(ctx)
 }
 
 func (s *Store) AddRepo(slug, checkout, remote string, settings ...mission.TrackerSettings) (mission.Repo, error) {
@@ -288,7 +279,7 @@ func (s *Store) AddRepo(slug, checkout, remote string, settings ...mission.Track
 		if !errors.As(err, &p) || p.Code != "repo_not_registered" {
 			return r, err
 		}
-		next.Tracker = "vault"
+		next.Tracker = "none"
 	}
 	if len(settings) > 0 && settings[0].Tracker != "" {
 		next.TrackerSettings = settings[0]
@@ -300,11 +291,7 @@ func (s *Store) AddRepo(slug, checkout, remote string, settings ...mission.Track
 	}
 	ctx, cancel := s.ctx()
 	defer cancel()
-	r, err = s.Registry.PutMissionRepo(ctx, next)
-	if err == nil && r.Tracker == "" {
-		r.Tracker = "vault"
-	}
-	return r, err
+	return s.Registry.PutMissionRepo(ctx, next)
 }
 
 func (s *Store) trackerFree(slug string) error {
