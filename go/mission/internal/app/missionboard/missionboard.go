@@ -1,0 +1,276 @@
+package missionboard
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"maps"
+	"sync"
+	"time"
+
+	"mission.local/prototype/internal/app/define"
+	"mission.local/prototype/internal/app/views"
+	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/bus"
+)
+
+type Lane string
+
+const (
+	LaneCall    Lane = "call"
+	LaneRunning Lane = "running"
+	LaneReady   Lane = "ready"
+	LaneDone    Lane = "done"
+)
+
+type Card struct {
+	Handle    string
+	Repo      string
+	Title     string
+	Goal      string
+	Status    string
+	Lane      Lane
+	Tracker   string
+	Ticket    string
+	TicketURL string
+	Captain   string
+	Revision  int
+	Created   time.Time
+	Steps     []Step
+	Gates     []Gate
+}
+
+type Step struct {
+	ID         string
+	Title      string
+	Status     string
+	Harness    string
+	Model      string
+	Running    string
+	Agent      string
+	Budget     int
+	Acceptance string
+	Checks     []Check
+	Attempts   []Attempt
+}
+
+type Check struct {
+	Name    string
+	Verdict string
+}
+
+type Attempt struct {
+	ID      string
+	Model   string
+	Agent   string
+	Status  string
+	Note    string
+	Started time.Time
+	Active  bool
+}
+
+type Gate struct {
+	ID       string
+	After    string
+	Question string
+	Status   string
+}
+
+const DefaultHarness = "pi"
+
+type Source struct {
+	Views   *views.Views
+	Definer *define.Definer
+	Bus     bus.Store
+	Every   time.Duration
+
+	mu      sync.Mutex
+	version int64
+	print   [sha256.Size]byte
+}
+
+const DefaultEvery = 5 * time.Second
+
+func (s *Source) List() ([]Card, error) {
+	recs, err := s.Views.Ledger.List()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Card, 0, len(recs))
+	for _, r := range recs {
+		out = append(out, CardOf(r))
+	}
+	return out, nil
+}
+
+func (s *Source) SetModel(handle, step, harness, model string) error {
+	if err := mission.CheckHarness(mission.RoleTrooper, harness); err != nil {
+		return err
+	}
+	r, err := s.Views.Ledger.Load(handle)
+	if err != nil {
+		return err
+	}
+	i, err := r.Mission.StepIndex(step)
+	if err != nil {
+		return err
+	}
+	next := r.Mission.Steps[i]
+	next.Labels = maps.Clone(next.Labels)
+	if next.Labels == nil {
+		next.Labels = mission.Labels{}
+	}
+	next.Labels["harness"] = harness
+	if model == "" {
+		delete(next.Labels, "model")
+	} else {
+		next.Labels["model"] = model
+	}
+	_, err = s.Definer.EditStep(handle, step, next, r.State.Revision, false)
+	return err
+}
+
+func (s *Source) Wait(ctx context.Context, after int64) (int64, error) {
+	head := int64(-1)
+	for {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		v, err := s.refresh()
+		if err != nil {
+			return 0, err
+		}
+		if v > after {
+			return v, nil
+		}
+		head = s.sleep(ctx, head)
+	}
+}
+
+func (s *Source) refresh() (int64, error) {
+	all, err := s.List()
+	if err != nil {
+		return 0, err
+	}
+	b, err := json.Marshal(all)
+	if err != nil {
+		return 0, err
+	}
+	sum := sha256.Sum256(b)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sum != s.print || s.version == 0 {
+		s.print = sum
+		s.version++
+	}
+	return s.version, nil
+}
+
+func (s *Source) sleep(ctx context.Context, head int64) int64 {
+	wctx, cancel := context.WithTimeout(ctx, cmp.Or(s.Every, DefaultEvery))
+	defer cancel()
+	if s.Bus != nil {
+		if head < 0 {
+			if h, err := s.Bus.Head(wctx); err == nil {
+				return h
+			}
+		} else if next, err := s.Bus.Wait(wctx, head); err == nil {
+			return max(head, next)
+		}
+	}
+	<-wctx.Done()
+	return head
+}
+
+func CardOf(r mission.Record) Card {
+	c := Card{
+		Handle: r.Handle, Repo: r.Mission.Repo, Title: r.Mission.Title, Goal: r.Mission.Goal,
+		Status: string(r.State.Status), Lane: laneOf(r), Revision: r.State.Revision, Created: parse(r.Mission.Created),
+	}
+	if t := r.State.Ticket; t != nil {
+		c.Tracker, c.TicketURL, c.Ticket = t.Tracker, t.URL, ticketName(*t)
+	}
+	if n := len(r.State.Sorties); n > 0 {
+		c.Captain = r.State.Sorties[n-1].Captain
+	}
+	for _, st := range r.Mission.Steps {
+		c.Steps = append(c.Steps, stepOf(r, st))
+	}
+	for _, cp := range r.Mission.Checkpoints {
+		c.Gates = append(c.Gates, Gate{ID: cp.ID, After: cp.After, Question: cp.Question,
+			Status: string(cmp.Or(r.State.Checkpoints[cp.ID].Status, mission.CheckpointNotReached))})
+	}
+	return c
+}
+
+func ticketName(t mission.Ticket) string {
+	if t.Tracker == "github" && t.ID != "" {
+		return "#" + t.ID
+	}
+	return t.ID
+}
+
+func laneOf(r mission.Record) Lane {
+	st := r.State.Status
+	switch {
+	case st.Finished():
+		return LaneDone
+	case r.State.Pending != "" || r.State.Question != "" || st == mission.StatusWaiting:
+		return LaneCall
+	}
+	for _, cs := range r.State.Checkpoints {
+		if cs.Status == mission.CheckpointPending {
+			return LaneCall
+		}
+	}
+	if r.State.Active != "" || st == mission.StatusRunning || st == mission.StatusRetrying {
+		return LaneRunning
+	}
+	return LaneReady
+}
+
+func stepOf(r mission.Record, st mission.Step) Step {
+	ss := r.State.Steps[st.ID]
+	s := Step{
+		ID: st.ID, Title: st.Title, Status: string(cmp.Or(ss.Status, mission.StepPending)),
+		Harness: cmp.Or(st.Labels["harness"], DefaultHarness), Model: st.Labels["model"],
+		Budget: r.Mission.AttemptBudget(st.ID), Acceptance: st.Acceptance,
+	}
+	var last *mission.Attempt
+	for i := range r.State.Attempts {
+		a := &r.State.Attempts[i]
+		if a.Step != st.ID {
+			continue
+		}
+		last = a
+		at := Attempt{ID: a.ID, Model: a.Model, Agent: a.Agent, Status: string(a.Status), Note: a.RetryNote,
+			Started: parse(a.Started), Active: mission.Active(*a)}
+		s.Attempts = append(s.Attempts, at)
+		if at.Active {
+			s.Running, s.Agent = cmp.Or(a.Model, "default"), a.Agent
+		}
+	}
+	s.Checks = checksOf(st, last)
+	return s
+}
+
+func checksOf(st mission.Step, last *mission.Attempt) []Check {
+	verdicts := map[string]string{}
+	if last != nil && len(last.Verifications) > 0 {
+		for _, res := range last.Verifications[len(last.Verifications)-1].Results {
+			verdicts[res.Check] = string(res.Verdict)
+		}
+	}
+	names := mission.StepChecks(st)
+	out := make([]Check, 0, len(names))
+	for _, n := range names {
+		out = append(out, Check{Name: n, Verdict: verdicts[n]})
+	}
+	return out
+}
+
+func parse(s string) time.Time {
+	t, _ := time.Parse(time.RFC3339Nano, s)
+	return t
+}

@@ -71,6 +71,7 @@ const (
 	entryScheduled
 	entryProjects
 	entryClones
+	entryMissions
 )
 
 // sideRow is one sidebar line. Inbox, Tasks, channels and section
@@ -115,6 +116,8 @@ func (v view) Location() string {
 		return "projects"
 	case entryClones:
 		return "clones"
+	case entryMissions:
+		return "missions"
 	case entryChannel:
 		return "#" + v.path
 	}
@@ -354,6 +357,8 @@ type Model struct {
 	// The tasks view. tasks are the chips' matches in every state; the tab is
 	// applied as rows are drawn, since a lapsing lease moves a task between
 	// tabs with no event. allTasks feed the sidebar count and the needs.
+	msn missionsState
+
 	tasksSrc    TaskSource
 	tasksNone   string
 	tasks       []Task
@@ -458,6 +463,7 @@ const (
 	srcNotify
 	srcSchedules
 	srcProjects
+	srcMissions
 	numSources
 )
 
@@ -534,7 +540,7 @@ func (m *Model) setPalette(dark bool) {
 // Init asks the terminal for its background, loads the fold state, and reads
 // the store's head, which starts the first loads and the live follow.
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, m.loadState(), m.start(), m.loadTasks(), m.watchTasks(), m.loadBook(), m.loadClones())
+	return tea.Batch(tea.RequestBackgroundColor, m.loadState(), m.start(), m.loadTasks(), m.watchTasks(), m.loadBook(), m.loadClones(), m.loadMissions(), m.watchMissions())
 }
 
 func (m *Model) start() tea.Cmd {
@@ -793,6 +799,10 @@ func (m *Model) loadItems(refresh bool) tea.Cmd {
 		m.items, m.loading, m.posts = nil, false, nil
 		return m.loadClones()
 	}
+	if m.view.kind == entryMissions {
+		m.items, m.loading, m.posts = nil, false, nil
+		return m.loadMissions()
+	}
 	if m.view.kind == entryScheduled {
 		if !refresh {
 			m.mainCur = 0
@@ -916,7 +926,7 @@ func (m *Model) loadThread() tea.Cmd {
 	if m.view.kind == entryTasks {
 		return m.loadDetail()
 	}
-	if !m.threadOpen || len(m.items) == 0 || m.view.kind == entryScheduled || m.view.kind == entryProjects {
+	if !m.threadOpen || len(m.items) == 0 || m.view.kind == entryScheduled || m.view.kind == entryProjects || m.view.kind == entryMissions {
 		return nil
 	}
 	m.threadID = m.items[m.mainCur].msg.ID
@@ -1001,6 +1011,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 	}
 	if cmd, ok := m.updateTasks(msg); ok {
+		return cmd
+	}
+	if cmd, ok := m.updateMissions(msg); ok {
 		return cmd
 	}
 	if cmd, ok := m.updateCompose(msg); ok {
@@ -1471,6 +1484,9 @@ func (m *Model) rebuildSide() tea.Cmd {
 		if m.clones.src != nil {
 			m.side = append(m.side, sideRow{kind: entryClones, label: "Clones", count: m.runningLanes()})
 		}
+		if m.msn.src != nil {
+			m.side = append(m.side, sideRow{kind: entryMissions, label: "Missions", count: m.callCount()})
+		}
 	}
 	if len(m.schedules) > 0 || m.view.kind == entryScheduled {
 		m.side = append(m.side, sideRow{kind: entryScheduled, label: "Scheduled", count: len(m.schedules)})
@@ -1513,7 +1529,7 @@ func (m *Model) rebuildSide() tea.Cmd {
 			}
 		}
 		// A saved inbox, threads or tasks view opens over the channel.
-		for _, v := range []view{{kind: entryInbox}, {kind: entryThreads}, {kind: entryTasks}} {
+		for _, v := range []view{{kind: entryInbox}, {kind: entryThreads}, {kind: entryTasks}, {kind: entryMissions}} {
 			if m.lastView == viewKey(v) {
 				first = v
 			}
@@ -1630,6 +1646,11 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if cmd, ok := m.scheduleKey(msg); ok {
 		return cmd
+	}
+	if m.view.kind == entryMissions && m.focus != PaneSidebar && m.opened {
+		if cmd, ok := m.missionKey(msg); ok {
+			return cmd
+		}
 	}
 	if cmd, ok := m.clonesKey(msg); ok {
 		return cmd
@@ -1795,6 +1816,11 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.goView(view{kind: entryTasks})
 	case actGoClones:
 		return m.goView(view{kind: entryClones})
+	case actGoMissions:
+		if m.msn.src == nil {
+			return nil
+		}
+		return m.goView(view{kind: entryMissions})
 	case actTabPrev:
 		m.setTab(m.taskTab - 1)
 	case actTabNext:

@@ -1,0 +1,402 @@
+package holotable
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+type MissionLane string
+
+const (
+	LaneCall    MissionLane = "call"
+	LaneRunning MissionLane = "running"
+	LaneReady   MissionLane = "ready"
+	LaneDone    MissionLane = "done"
+)
+
+var missionLanes = []MissionLane{LaneCall, LaneRunning, LaneReady, LaneDone}
+
+type MissionCard struct {
+	Handle    string
+	Repo      string
+	Title     string
+	Goal      string
+	Status    string
+	Lane      MissionLane
+	Ticket    string
+	TicketURL string
+	Captain   string
+	Revision  int
+	Created   time.Time
+	Steps     []MissionStep
+	Gates     []MissionGate
+}
+
+type MissionStep struct {
+	ID         string
+	Title      string
+	Status     string
+	Harness    string
+	Model      string
+	Running    string
+	Agent      string
+	Budget     int
+	Acceptance string
+	Checks     []MissionCheck
+	Attempts   []MissionAttempt
+}
+
+type MissionCheck struct {
+	Name    string
+	Verdict string
+}
+
+type MissionAttempt struct {
+	ID      string
+	Model   string
+	Agent   string
+	Status  string
+	Note    string
+	Started time.Time
+	Active  bool
+}
+
+type MissionGate struct {
+	ID       string
+	After    string
+	Question string
+	Status   string
+}
+
+type MissionSource interface {
+	List(ctx context.Context) ([]MissionCard, error)
+	Wait(ctx context.Context, after int64) (int64, error)
+	SetModel(ctx context.Context, handle, step, harness, model string) error
+}
+
+func WithMissions(src MissionSource) Option { return func(m *Model) { m.msn.src = src } }
+
+func WithMissionRepo(repo string) Option { return func(m *Model) { m.msn.repo = repo } }
+
+func WithMissionModels(models map[string][]string) Option {
+	return func(m *Model) { m.msn.models = models }
+}
+
+var trooperHarnesses = []string{"pi", "claude", "codex"}
+
+type missionsState struct {
+	src     MissionSource
+	repo    string
+	all     bool
+	models  map[string][]string
+	cards   []MissionCard
+	loaded  bool
+	version int64
+	seq     int
+	seqDone int
+	sel     string
+	open    string
+	step    int
+	pick    *modelPick
+}
+
+type modelPick struct {
+	harness int
+	model   int
+}
+
+type missionsMsg struct {
+	seq   int
+	cards []MissionCard
+	err   error
+}
+
+type missionsLiveMsg struct {
+	version int64
+	err     error
+}
+
+type missionsRetryMsg struct{}
+
+type modelSetMsg struct {
+	step, harness, model string
+	err                  error
+}
+
+func (m *Model) loadMissions() tea.Cmd {
+	if m.msn.src == nil {
+		return nil
+	}
+	m.msn.seq++
+	ctx, src, seq := m.ctx, m.msn.src, m.msn.seq
+	return func() tea.Msg {
+		cards, err := src.List(ctx)
+		return missionsMsg{seq: seq, cards: cards, err: err}
+	}
+}
+
+func (m *Model) watchMissions() tea.Cmd {
+	if !m.live || m.msn.src == nil {
+		return nil
+	}
+	ctx, src, after := m.ctx, m.msn.src, m.msn.version
+	return func() tea.Msg {
+		v, err := src.Wait(ctx, after)
+		return missionsLiveMsg{version: v, err: err}
+	}
+}
+
+func (m *Model) updateMissions(msg tea.Msg) (tea.Cmd, bool) {
+	switch v := msg.(type) {
+	case missionsMsg:
+		if v.seq < m.msn.seqDone {
+			return nil, true
+		}
+		m.msn.seqDone = v.seq
+		m.errs[srcMissions] = v.err
+		if v.err == nil {
+			m.msn.cards, m.msn.loaded = v.cards, true
+			m.keepMissionSel()
+			m.rebuildSide()
+		}
+		return nil, true
+	case missionsLiveMsg:
+		if v.err != nil {
+			if m.ctx.Err() != nil || errors.Is(v.err, context.Canceled) {
+				return nil, true
+			}
+			m.errs[srcMissions] = v.err
+			return tea.Tick(liveRetry, func(time.Time) tea.Msg { return missionsRetryMsg{} }), true
+		}
+		m.msn.version = max(m.msn.version, v.version)
+		return tea.Batch(m.loadMissions(), m.watchMissions()), true
+	case missionsRetryMsg:
+		return m.watchMissions(), true
+	case modelSetMsg:
+		m.errs[srcMissions] = v.err
+		if v.err == nil {
+			m.flash = v.step + " runs on " + v.harness + " · " + cmp.Or(v.model, "its default model") + " from its next attempt"
+		}
+		return m.loadMissions(), true
+	}
+	return nil, false
+}
+
+func (m *Model) shownMissions() []MissionCard {
+	var out []MissionCard
+	for _, c := range m.msn.cards {
+		if m.msn.all || m.msn.repo == "" || c.Repo == m.msn.repo {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (m *Model) laneCards(l MissionLane) []MissionCard {
+	var out []MissionCard
+	for _, c := range m.shownMissions() {
+		if c.Lane == l {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (m *Model) boardOrder() []MissionCard {
+	var out []MissionCard
+	for _, l := range missionLanes {
+		out = append(out, m.laneCards(l)...)
+	}
+	return out
+}
+
+func (m *Model) callCount() int { return len(m.laneCards(LaneCall)) }
+
+func (m *Model) keepMissionSel() {
+	cards := m.boardOrder()
+	if len(cards) == 0 {
+		m.msn.sel = ""
+		return
+	}
+	if !slices.ContainsFunc(cards, func(c MissionCard) bool { return c.Handle == m.msn.sel }) {
+		m.msn.sel = cards[0].Handle
+	}
+	if c, ok := m.openMission(); ok {
+		m.msn.step = min(m.msn.step, max(0, len(c.Steps)-1))
+	} else {
+		m.msn.open, m.msn.pick = "", nil
+	}
+}
+
+func (m *Model) openMission() (MissionCard, bool) {
+	for _, c := range m.msn.cards {
+		if c.Handle == m.msn.open && m.msn.open != "" {
+			return c, true
+		}
+	}
+	return MissionCard{}, false
+}
+
+func (m *Model) selectedCard() (MissionCard, int, int) {
+	for li, l := range missionLanes {
+		for ri, c := range m.laneCards(l) {
+			if c.Handle == m.msn.sel {
+				return c, li, ri
+			}
+		}
+	}
+	return MissionCard{}, -1, -1
+}
+
+func (m *Model) moveCard(dLane, dRow int) {
+	_, li, ri := m.selectedCard()
+	if li < 0 {
+		m.keepMissionSel()
+		return
+	}
+	if dRow != 0 {
+		lane := m.laneCards(missionLanes[li])
+		ri = max(0, min(len(lane)-1, ri+dRow))
+		m.msn.sel = lane[ri].Handle
+		return
+	}
+	for l := li + dLane; l >= 0 && l < len(missionLanes); l += dLane {
+		if lane := m.laneCards(missionLanes[l]); len(lane) > 0 {
+			m.msn.sel = lane[min(ri, len(lane)-1)].Handle
+			return
+		}
+	}
+}
+
+func focusStep(c MissionCard) int {
+	for i, s := range c.Steps {
+		if s.Running != "" {
+			return i
+		}
+	}
+	for i, s := range c.Steps {
+		if s.Status != "passed" {
+			return i
+		}
+	}
+	return 0
+}
+
+func (m *Model) modelOptions(harness string) []string {
+	seen := map[string]bool{"": true}
+	out := []string{""}
+	add := func(s string) {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, s := range m.msn.models[harness] {
+		add(s)
+	}
+	for _, c := range m.msn.cards {
+		for _, st := range c.Steps {
+			if st.Harness != harness {
+				continue
+			}
+			add(st.Model)
+			for _, a := range st.Attempts {
+				add(a.Model)
+			}
+		}
+	}
+	return out
+}
+
+func (m *Model) startPick() {
+	c, ok := m.openMission()
+	if !ok || len(c.Steps) == 0 {
+		return
+	}
+	st := c.Steps[m.msn.step]
+	p := &modelPick{harness: max(0, slices.Index(trooperHarnesses, st.Harness))}
+	p.model = max(0, slices.Index(m.modelOptions(trooperHarnesses[p.harness]), st.Model))
+	m.msn.pick = p
+}
+
+func (m *Model) savePick() tea.Cmd {
+	c, ok := m.openMission()
+	p := m.msn.pick
+	m.msn.pick = nil
+	if !ok || p == nil || m.msn.src == nil {
+		return nil
+	}
+	step := c.Steps[m.msn.step].ID
+	harness := trooperHarnesses[p.harness]
+	model := m.modelOptions(harness)[p.model]
+	ctx, src, handle := m.ctx, m.msn.src, c.Handle
+	return func() tea.Msg {
+		return modelSetMsg{step: step, harness: harness, model: model, err: src.SetModel(ctx, handle, step, harness, model)}
+	}
+}
+
+func (m *Model) missionKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	k := msg.String()
+	if p := m.msn.pick; p != nil {
+		opts := m.modelOptions(trooperHarnesses[p.harness])
+		switch k {
+		case "j", "down":
+			p.model = min(len(opts)-1, p.model+1)
+		case "k", "up":
+			p.model = max(0, p.model-1)
+		case "h", "left":
+			p.harness, p.model = max(0, p.harness-1), 0
+		case "l", "right":
+			p.harness, p.model = min(len(trooperHarnesses)-1, p.harness+1), 0
+		case "enter":
+			return m.savePick(), true
+		case "esc":
+			m.msn.pick = nil
+		}
+		return nil, true
+	}
+	if c, ok := m.openMission(); ok {
+		switch k {
+		case "j", "down":
+			m.msn.step = min(len(c.Steps)-1, m.msn.step+1)
+		case "k", "up":
+			m.msn.step = max(0, m.msn.step-1)
+		case "g":
+			m.msn.step = 0
+		case "G":
+			m.msn.step = max(0, len(c.Steps)-1)
+		case "m":
+			m.startPick()
+		case "esc", "backspace", "h", "left":
+			m.msn.open = ""
+		default:
+			return nil, false
+		}
+		return nil, true
+	}
+	switch k {
+	case "j", "down":
+		m.moveCard(0, 1)
+	case "k", "up":
+		m.moveCard(0, -1)
+	case "l", "right":
+		m.moveCard(1, 0)
+	case "h", "left":
+		m.moveCard(-1, 0)
+	case "enter":
+		if c, _, _ := m.selectedCard(); c.Handle != "" {
+			m.msn.open, m.msn.step = c.Handle, focusStep(c)
+		}
+	case "a":
+		m.msn.all = !m.msn.all
+		m.keepMissionSel()
+	default:
+		return nil, false
+	}
+	return nil, true
+}

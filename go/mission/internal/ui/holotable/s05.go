@@ -494,6 +494,8 @@ func viewKey(v view) string {
 		return "tags"
 	case entryTasks:
 		return "tasks"
+	case entryMissions:
+		return "missions"
 	case entryChannel:
 		return "channel"
 	}

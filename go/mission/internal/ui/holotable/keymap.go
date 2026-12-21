@@ -37,6 +37,7 @@ const (
 	actGoInbox
 	actGoTasks
 	actGoClones
+	actGoMissions
 	actTabPrev
 	actTabNext
 	actTabN
@@ -186,6 +187,7 @@ var Keymap = []Binding{
 	bind("Clones", actWriteHelp, "h l / - + / 0", "pan, zoom, fit the time axis"),
 	bind("Clones", actWriteHelp, "w", "today, 7 days or all; enter opens a day"),
 	bind("Clones", actWriteHelp, "enter / c", "unfold or fold finished lanes"),
+	bind("Views", actGoMissions, "gm", "go to missions (m sets a step's model)", "g m"),
 	bind("Views", actFilter, "/", "filter by: label: text: reason:; words search", "/"),
 	bind("Views", actUnchip, "x / backspace", "drop the last chip, /attach file or link preview", "x", "backspace"),
 	bind("Views", actGoLink, "o", "open the task's thread", "o"),
