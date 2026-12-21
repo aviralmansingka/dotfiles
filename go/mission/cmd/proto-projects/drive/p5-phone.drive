@@ -1,0 +1,8 @@
+size 60x40
+start p5-phone
+sleep 1.5
+capture p5p-1-phone-hidden
+key n
+sleep 0.6
+capture p5p-2-phone-shown
+key q

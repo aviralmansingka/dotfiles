@@ -11,6 +11,8 @@ gen p3 160x45 p3 scoped switcher switcher-new import archive-confirm archive-lis
 gen p3-phone 60x34 p3p phone-scoped phone-switcher
 gen p4 160x45 p4 list page archive archived-tab new routing
 gen p4-phone 60x34 p4p phone-drawer phone-page
+gen p5 160x45 p5 list page archive after shown-page shown-list
+gen p5-phone 60x40 p5p phone-hidden phone-shown
 mkdir -p $S/out
 for d in ${@:-p1 p1-phone p2 p3 p3-phone}; do MISSION_BIN=$S/bin/mission scripts/holo-drive -o $S/out $S/drive/$d.drive 2>&1 | tail -1; done
 cd $S && NODE_PATH=$(npm root -g) node shot2x.js holo-shot.js out/*.ansi | wc -l
