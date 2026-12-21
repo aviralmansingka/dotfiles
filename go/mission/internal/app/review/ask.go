@@ -47,6 +47,7 @@ type Asks struct {
 type AskInput struct {
 	Text, Step, Attempt, Kind, Author, To, Recommend, IdempotencyKey string
 	Options                                                          []string
+	Multi                                                            bool
 	Legacy                                                           *Ask
 }
 
@@ -58,6 +59,18 @@ func (s *Asks) Ask(h string, in AskInput) (AskReceipt, error) {
 	}
 	if in.Kind != "" && in.Kind != "blocked" && in.Kind != "question" && in.Kind != "decision" {
 		return zero, mission.Problem("usage", "ask kind must be blocked, question, or decision")
+	}
+	for i, option := range in.Options {
+		in.Options[i] = strings.TrimSpace(option)
+		if label, _ := bus.SplitOption(in.Options[i]); label == "" || strings.ContainsAny(option, "\n\r") {
+			return zero, mission.Problem("usage", "ask --option %d must be one line with a label before any ';'", i+1)
+		}
+	}
+	if in.Multi && len(in.Options) < 2 {
+		return zero, mission.Problem("usage", "ask --multi needs at least two --option")
+	}
+	if in.Recommend != "" && len(in.Options) > 0 && bus.RecommendIndex(in.Options, in.Recommend) == 0 {
+		return zero, mission.Problem("usage", "ask --recommend %q matches no --option; give its label or number", in.Recommend)
 	}
 	if in.To != "" && in.To != "captain" && in.To != "commander" && in.To != "general" {
 		return zero, mission.Problem("usage", "ask --to must be captain, commander, or general")
@@ -175,6 +188,15 @@ func (s *Asks) postAsk(ctx context.Context, b bus.Store, r *mission.Record, in A
 		return zero, err
 	}
 	labels := map[string]string{"kind": "decision", "step": in.Step, "run": in.Attempt, "mission.handle": r.Handle, "mission.thread": strconv.FormatInt(root, 10), "mission.decision": chain}
+	for i, option := range in.Options {
+		labels[bus.OptionLabel(i+1)] = option
+	}
+	if in.Multi {
+		labels[bus.LabelMulti] = "true"
+	}
+	if n := bus.RecommendIndex(in.Options, in.Recommend); n > 0 {
+		labels[bus.LabelRecommend] = strconv.Itoa(n)
+	}
 	if in.Legacy != nil {
 		labels["mission.legacy.id"], labels["mission.legacy.at"] = in.Legacy.ID, in.Legacy.At
 		labels["mission.legacy.delivered_at"], labels["mission.legacy.delivered_to"] = in.Legacy.DeliveredAt, in.Legacy.DeliveredTo
@@ -200,7 +222,13 @@ func (s *Asks) postAsk(ctx context.Context, b bus.Store, r *mission.Record, in A
 	for _, option := range in.Options {
 		text += "\n- " + option
 	}
-	if in.Recommend != "" {
+	if in.Multi {
+		text += "\nPick one or more."
+	}
+	if n := bus.RecommendIndex(in.Options, in.Recommend); n > 0 {
+		label, _ := bus.SplitOption(in.Options[n-1])
+		text += "\nRecommendation: " + label
+	} else if in.Recommend != "" {
 		text += "\nRecommendation: " + in.Recommend
 	}
 	if in.To == "general" {

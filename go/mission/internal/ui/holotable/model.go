@@ -407,6 +407,7 @@ type Model struct {
 	confirmDel int64
 	reacting   *reactPick
 	runPick    *runPick
+	decisions  *decisionFloat
 	commands   CommandRunner
 	typers     []bus.Typer
 	typedAt    time.Time
@@ -1008,6 +1009,14 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return tea.Batch(m.loadSidebar(), m.loadTypers(), m.loadSchedules(), m.watch(v.rev))
 	case liveMsg:
 		return m.applyLive(v)
+	case decisionsMsg:
+		return m.applyDecisions(v)
+	case decisionContextMsg:
+		if m.decisions != nil {
+			m.decisions.context[v.id] = v.msgs
+		}
+	case decisionSentMsg:
+		return m.applyDecisionSent(v)
 	case notificationMsg:
 		m.errs[srcNotify] = v.err
 		if v.err == nil && v.mentions > 0 {
@@ -1176,7 +1185,7 @@ func (m *Model) applyLive(v liveMsg) tea.Cmd {
 	m.errs[srcLive] = nil
 	after := m.head
 	m.head, m.rev = max(m.head, v.head), max(m.rev, v.rev)
-	return tea.Batch(m.loadSidebar(), m.loadItems(true), m.readThread(true), m.loadTypers(), m.loadSchedules(), m.watch(m.rev), m.checkMentions(after, m.head))
+	return tea.Batch(m.loadSidebar(), m.loadItems(true), m.readThread(true), m.loadTypers(), m.loadSchedules(), m.watch(m.rev), m.checkMentions(after, m.head), m.loadDecisions())
 }
 
 // applyItems installs the main pane's rows. A fresh channel load selects the
@@ -1544,6 +1553,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.runPick != nil {
 		return m.runPickKey(msg)
 	}
+	if m.decisions != nil {
+		return m.decisionKey(msg)
+	}
 	if cmd, ok := m.scheduleKey(msg); ok {
 		return cmd
 	}
@@ -1561,6 +1573,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			act = actFollow
 		case actUnblock:
 			act = actMarkUnread
+		case actAssign:
+			act = actAnswer
 		}
 	}
 	if m.view.kind == entryScheduled && scheduleBlocks(act) {
@@ -1632,6 +1646,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.togglePin()
 	case actRun:
 		return m.startRun()
+	case actAnswer, actDecisions:
+		return m.openDecisions()
 	case actEdit:
 		return m.startEdit()
 	case actDelete:

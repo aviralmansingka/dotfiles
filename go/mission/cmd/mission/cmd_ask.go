@@ -19,5 +19,5 @@ func cmdAsk(a Args, s *app) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.asks().Ask(a.At(1), review.AskInput{Text: a.Get("text"), Step: cmp.Or(a.At(2), a.Get("step")), Attempt: a.Get("attempt"), Kind: a.Get("kind"), Author: author, To: a.Get("to"), Options: a.Flags["option"], Recommend: a.Get("recommend"), IdempotencyKey: a.Get("idempotency-key")})
+	return s.asks().Ask(a.At(1), review.AskInput{Text: a.Get("text"), Step: cmp.Or(a.At(2), a.Get("step")), Attempt: a.Get("attempt"), Kind: a.Get("kind"), Author: author, To: a.Get("to"), Options: a.Flags["option"], Recommend: a.Get("recommend"), Multi: a.Has("multi"), IdempotencyKey: a.Get("idempotency-key")})
 }

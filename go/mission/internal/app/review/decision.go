@@ -138,6 +138,13 @@ func DecisionReply(ctx context.Context, b bus.Store, in bus.PostInput, open func
 	if strings.TrimSpace(in.Text) == "" {
 		return zero, true, mission.Problem("usage", "answer text must not be empty")
 	}
+	if raw := in.Labels[bus.LabelPick]; raw != "" {
+		opts, multi := bus.DecisionOptions(question)
+		picks := bus.Picks(in.Labels)
+		if len(picks) == 0 || len(picks) > 1 && !multi || slices.ContainsFunc(picks, func(p int) bool { return p > len(opts) }) {
+			return zero, true, mission.Problem("usage", "answer pick %q does not fit the decision's %d options", raw, len(opts))
+		}
+	}
 	if in.Labels == nil {
 		in.Labels = map[string]string{}
 	}

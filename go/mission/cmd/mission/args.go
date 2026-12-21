@@ -20,6 +20,7 @@ func parseArgs(argv []string) (Args, error) {
 	booleans["quiescent"] = true
 	booleans["force"] = true
 	booleans["list"] = true
+	booleans["multi"] = true
 	booleans["take"] = true
 	booleans["headless"] = true
 	booleans["fresh"] = true

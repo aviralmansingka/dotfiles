@@ -168,3 +168,31 @@ func TestDecisionAnswerClosedMissionAndBusKeyCollision(t *testing.T) {
 		t.Fatal("closed mission accepted a decision")
 	}
 }
+
+func TestDecisionAnswerPickMustFitTheOptions(t *testing.T) {
+	s, h, _ := askFixture(t)
+	t.Setenv("MISSION_STATE", t.TempDir())
+	args, err := parseArgs([]string{"holotable"})
+	must(t, err)
+	v, err := askCmd(t, s, h, "S01", "--text", "Which branch?", "--option", "main", "--option", "dev", "--as", "commander", "--to", "general")
+	must(t, err)
+	question := v.(review.AskReceipt).Message
+	underlying, err := s.Bus()
+	must(t, err)
+	dir, err := s.Store.Dir(h)
+	must(t, err)
+	args.Flags["state-dir"] = []string{filepath.Dir(filepath.Dir(filepath.Dir(dir)))}
+	wrapped := decisionBus{Store: underlying, Args: args}
+	for _, pick := range []string{"3", "1,2"} {
+		in := bus.PostInput{Author: "ask-test", Re: question.ID, Text: "Pick " + pick, Labels: map[string]string{"kind": "answer", bus.LabelPick: pick}, Reserved: true}
+		if _, err := wrapped.Post(context.Background(), in); err == nil {
+			t.Fatalf("accepted pick %s on a single-select of two", pick)
+		}
+	}
+	in := bus.PostInput{Author: "ask-test", Re: question.ID, Text: "2. dev", Labels: map[string]string{"kind": "answer", bus.LabelPick: "2"}, Reserved: true}
+	got, err := wrapped.Post(context.Background(), in)
+	must(t, err)
+	if got.Message.Labels[bus.LabelPick] != "2" || got.Message.Labels["mission.question"] != strconv.FormatInt(question.ID, 10) {
+		t.Fatalf("answer = %+v", got.Message)
+	}
+}

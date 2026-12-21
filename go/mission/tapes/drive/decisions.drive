@@ -1,0 +1,68 @@
+# g d opens the Decisions float: a rail of every mission's decisions, the
+# question with its options, and a ❯ prompt that takes 2, 1 3, prose and
+# a # note. Answers post as kind=answer with mission.pick. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/decisions.drive
+size 140x40
+env MISSION_HOLOTABLE_MOTION=off
+
+run mission actors register --as ""
+run mkdir -p "$MISSION_STATE/../sandbox" && git init -q "$MISSION_STATE/../sandbox" && mission repo add sandbox --checkout "$MISSION_STATE/../sandbox" --tracker none >/dev/null
+run printf '%s\n' '---' 'title: Decisions' 'kind: research' 'goal: Settle where decisions keep their options' 'steps:' '    - {id: S01, title: Pick the storage, acceptance: "notes/storage.md names the choice"}' '---' 'Decisions.' >"$MISSION_STATE/../brief.md"
+run mission define sandbox/decisions --file "$MISSION_STATE/../brief.md" >/dev/null
+run mission claim sandbox/decisions/S01 --as captain-decisions --agent codex >/dev/null
+run mission ask sandbox/decisions S01 --as captain-decisions --text "Where should a decision keep its options?" --option "Labels on the post; flat k=v, one per option" --option "A JSON body; one typed field" --option "A sidecar file; off the bus" --recommend 1 >/dev/null
+run mission ask sandbox/decisions S01 --as captain-decisions --text "Which checks gate the merge?" --option "go test ./...; about 90s" --option "holo-drive tapes; about 4m" --option "nix flake check; slow on a cold store" --multi --recommend 1 >/dev/null
+run mission ask sandbox/decisions S01 --as captain-decisions --text "What should the empty Decisions view say?" >/dev/null
+
+start holotable
+wait /holotable/
+key g d
+wait /Decisions · 3 waiting/
+expect /★ recommended/
+expect /enter sends 1/
+capture decisions-single
+
+key 2
+type #
+type Keep the text fallback.
+wait /❯ 2 # Keep the text fallback\./
+expect /2 = A JSON body/
+capture decisions-note
+key Enter
+wait /Decisions · 2 waiting/
+
+key 1
+key 2
+wait /❯ 1 2/
+expect /\[x\] 1  go test/
+expect /\[x\] 2  holo-drive tapes/
+capture decisions-multi
+key Enter
+wait /Decisions · 1 waiting/
+
+type Nothing waits on you.
+wait /❯ Nothing waits on you\./
+capture decisions-prose
+key Enter
+wait /answered S01/
+expect-not /Decisions ·/
+
+key g d
+key A
+wait /answered shown/
+key ]
+key ]
+wait /❯ 1 2/
+expect /# Keep the text fallback\./
+capture decisions-history
+key o
+wait /✓ decided/
+expect-not /◆ decision/
+capture decisions-thread
+
+size 50x30
+key g d
+key A
+wait /◆ Decisions · 0 waiting/
+capture decisions-phone
+run rm -rf "${TMPDIR:-/tmp}/mission-cli-locks"
