@@ -17,13 +17,14 @@ import (
 
 	"mission.local/prototype/internal/adapters/unfurl"
 	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/spend"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ui/holotable"
 )
 
 const holotableHelp = `Holotable, the chat TUI over the same bus store:
   mission holotable [--as PROFILE] [--demo] [--no-unfurl]   (alias: mission holo)
-      Slack-style: a sidebar of Inbox, Tags, Tasks, a Channels
+      Slack-style: a sidebar of Inbox, Tags, Tasks, Clones, a Channels
       section and one section per repo (m/<repo>/<slug> shows as
       # <slug>) with unread badges; messages grouped by author with day
       and New dividers; thread summaries under roots; a thread flyout.
@@ -200,6 +201,17 @@ func cmdHolotable(a Args, parseErr error) int {
 	if !a.Has("demo") {
 		opts = append(opts, holotable.WithCheckpoints(holotableCheckpoints{vault: statePath(a)}), holotable.WithAgents(newHolotableAgents(statePath(a))), holotableTasks(statePath(a), s))
 	}
+	rates, err := spend.LoadRates(spend.RatesPath())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "mission holotable: clones are unpriced:", err)
+	}
+	if a.Has("demo") {
+		if err := holotable.SeedDemoClones(ctx, s, time.Now()); err != nil {
+			return emit(nil, ledger.BusError(err))
+		}
+		rates = holotable.DemoRates
+	}
+	opts = append(opts, holotable.WithClones(s, rates))
 	if os.Getenv("REX_BLOCK") != "" {
 		opts = append(opts, holotable.WithCommandRunner(newHolotableRuns(statePath(a), busProfile(a))))
 	}

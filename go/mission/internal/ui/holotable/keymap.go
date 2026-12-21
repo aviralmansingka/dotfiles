@@ -36,6 +36,7 @@ const (
 	actPrevUnread
 	actGoInbox
 	actGoTasks
+	actGoClones
 	actTabPrev
 	actTabNext
 	actTabN
@@ -177,6 +178,11 @@ var Keymap = []Binding{
 	bind("Inbox and follows", actWriteHelp, "5–7", "inbox: decision / failure / checkpoint"),
 	bind("Inbox and follows", actFollow, "f", "watch or unwatch the channel or thread"),
 	bind("Views", actGoTasks, "gt", "go to tasks", "g t"),
+	bind("Views", actGoClones, "gl", "go to clones: agent lanes, tokens, cost", "g l"),
+	bind("Clones", actWriteHelp, "[ ]", "step through the selected lane's turns"),
+	bind("Clones", actWriteHelp, "h l / - + / 0", "pan, zoom, fit the time axis"),
+	bind("Clones", actWriteHelp, "w", "today, 7 days or all; enter opens a day"),
+	bind("Clones", actWriteHelp, "enter / c", "unfold or fold finished lanes"),
 	bind("Views", actFilter, "/", "filter by: label: text: reason:; words search", "/"),
 	bind("Views", actUnchip, "x / backspace", "drop the last chip, /attach file or link preview", "x", "backspace"),
 	bind("Views", actGoLink, "o", "open the task's thread", "o"),

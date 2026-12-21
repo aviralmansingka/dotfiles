@@ -69,6 +69,7 @@ const (
 	entryThreads      // threads with replies newer than the actor's last view
 	entryFollowThread // a followed thread, path is its root id
 	entryScheduled
+	entryClones
 )
 
 // sideRow is one sidebar line. Inbox, Tasks, channels and section
@@ -107,6 +108,8 @@ func (v view) Location() string {
 		return "thread " + v.path
 	case entryScheduled:
 		return "scheduled"
+	case entryClones:
+		return "clones"
 	case entryChannel:
 		return "#" + v.path
 	}
@@ -420,6 +423,7 @@ type Model struct {
 
 	checkpoints Checkpoints
 	agents      Agents
+	clones      clonesState
 	deciding    *deciding
 
 	gfx    graphics
@@ -518,7 +522,7 @@ func (m *Model) setPalette(dark bool) {
 // Init asks the terminal for its background, loads the fold state, and reads
 // the store's head, which starts the first loads and the live follow.
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, m.loadState(), m.start(), m.loadTasks(), m.watchTasks())
+	return tea.Batch(tea.RequestBackgroundColor, m.loadState(), m.start(), m.loadTasks(), m.watchTasks(), m.loadClones())
 }
 
 func (m *Model) start() tea.Cmd {
@@ -769,6 +773,10 @@ func (m *Model) loadItems(refresh bool) tea.Cmd {
 		m.items, m.loading, m.posts = nil, false, nil
 		return m.loadTasks()
 	}
+	if m.view.kind == entryClones {
+		m.items, m.loading, m.posts = nil, false, nil
+		return m.loadClones()
+	}
 	if m.view.kind == entryScheduled {
 		if !refresh {
 			m.mainCur = 0
@@ -983,6 +991,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return cmd
 	}
 	if cmd, ok := m.updateSchedules(msg); ok {
+		return cmd
+	}
+	if cmd, ok := m.updateClones(msg); ok {
 		return cmd
 	}
 	switch v := msg.(type) {
@@ -1430,6 +1441,9 @@ func (m *Model) rebuildSide() tea.Cmd {
 		m.side = []sideRow{{kind: entryInbox, label: "Inbox", unread: int64(m.inbox)},
 			{kind: entryThreads, label: "Tags", unread: int64(m.threadsUnread)},
 			{kind: entryTasks, label: "Tasks", count: m.openTaskCount()}}
+		if m.clones.src != nil {
+			m.side = append(m.side, sideRow{kind: entryClones, label: "Clones", count: m.runningLanes()})
+		}
 	}
 	if len(m.schedules) > 0 || m.view.kind == entryScheduled {
 		m.side = append(m.side, sideRow{kind: entryScheduled, label: "Scheduled", count: len(m.schedules)})
@@ -1557,6 +1571,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.decisionKey(msg)
 	}
 	if cmd, ok := m.scheduleKey(msg); ok {
+		return cmd
+	}
+	if cmd, ok := m.clonesKey(msg); ok {
 		return cmd
 	}
 	act, pending := resolve(m.pending, msg)
@@ -1713,6 +1730,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.goView(view{kind: entryInbox})
 	case actGoTasks:
 		return m.goView(view{kind: entryTasks})
+	case actGoClones:
+		return m.goView(view{kind: entryClones})
 	case actTabPrev:
 		m.setTab(m.taskTab - 1)
 	case actTabNext:
