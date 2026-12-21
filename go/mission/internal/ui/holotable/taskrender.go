@@ -190,6 +190,8 @@ func (m *Model) taskTitle(t Task) string {
 // as board's narrow layout does.
 const wideTasks = 90
 
+const titleRoom, whereFloor, nowFloor = 24, 24, 12
+
 // taskCols is the tasks list's column layout, kept so the column headers
 // line up with the rows taskLines drew.
 type taskCols struct {
@@ -246,16 +248,21 @@ func (m *Model) taskLines(w int) ([]string, []int, int, int) {
 	focused := m.focus == PaneMain && m.mode == ModeNormal
 	const stateW, ageW = 11, 3
 	where := func(t Task) string { return "#" + channelName(t.Channel) }
-	whereW, nowW := 0, 0
+	whereW, nowW, titleFull := 0, 0, 0
 	for _, t := range m.taskRows {
 		whereW = max(whereW, lg.Width(where(t)))
 		nowW = max(nowW, lg.Width(m.taskNow(t, at, 36+pillW-badgeW)))
+		titleFull = max(titleFull, lg.Width(m.taskTitle(t)))
 	}
 	titleW := w - (1 + stateW + 2 + 2 + nowW + 2 + whereW + 2 + ageW + 1)
-	if titleW < 24 {
-		nowW = max(12, nowW-(24-titleW))
-		titleW = w - (1 + stateW + 2 + 2 + nowW + 2 + whereW + 2 + ageW + 1)
+	giveWay := func(col *int, floor, upTo int) {
+		if n := min(upTo-titleW, *col-floor); n > 0 {
+			*col -= n
+			titleW += n
+		}
 	}
+	giveWay(&whereW, whereFloor, max(titleFull, titleRoom))
+	giveWay(&nowW, nowFloor, titleRoom)
 	wide := w >= wideTasks && titleW >= 16
 	m.taskCols = taskCols{wide: wide, state: stateW, title: titleW, now: nowW, where: whereW, age: ageW}
 	var lines []string
