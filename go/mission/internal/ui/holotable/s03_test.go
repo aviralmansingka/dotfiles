@@ -85,7 +85,7 @@ func TestComposeRootPostWithLabelAndMention(t *testing.T) {
 		got.Labels["step"] != "S03" || !slices.Equal(got.Mentions, []string{"aviral/judge-bus-store-1"}) || got.IdempotencyKey == "" {
 		t.Fatalf("stored %+v", got)
 	}
-	if m.composer.Value() != "" || m.mode != ModeInsert || m.drafts[m.mainKey] != nil && len(m.drafts[m.mainKey].labels) != 0 {
+	if m.composer.Value() != "" || m.mode != ModeNormal || m.drafts[m.mainKey] != nil && len(m.drafts[m.mainKey].labels) != 0 {
 		t.Fatalf("the composer did not clear after the post: %q", m.composer.Value())
 	}
 	if rows := plain(m); strings.Contains(rows[len(rows)-4], "   S03 ") {
@@ -275,7 +275,7 @@ func TestRetriedSendNeverPostsTwice(t *testing.T) {
 	s := &lossy{Store: inner, lose: 1}
 	m := openBusStore(t, s)
 	press(m, "i", "exactly", " ", "once", "enter")
-	if m.composer.Value() != "exactly once" || !strings.Contains(strings.Join(plain(m), "\n"), "✗ connection lost") {
+	if m.composer.Value() != "exactly once" || m.mode != ModeInsert || !strings.Contains(strings.Join(plain(m), "\n"), "✗ connection lost") {
 		t.Fatalf("a failed send did not keep the draft with its error: %q", m.composer.Value())
 	}
 	press(m, "enter")
@@ -286,7 +286,7 @@ func TestRetriedSendNeverPostsTwice(t *testing.T) {
 		t.Fatal("the retry that found the post did not clear the draft")
 	}
 	// The next draft has a key of its own.
-	press(m, "exactly", " ", "once", "enter")
+	press(m, "i", "exactly", " ", "once", "enter")
 	if n := countText(t, inner, "exactly once"); n != 2 {
 		t.Fatalf("a new draft with the same text: %d posts", n)
 	}
@@ -339,14 +339,14 @@ func TestDraftsPersistPerChannelAndThread(t *testing.T) {
 	}
 }
 
-// S03: /new creates a channel and opens it with the cursor in its
-// composer; --private makes it private.
+// S03: /new creates a channel and opens it in normal mode; --private
+// makes it private.
 func TestSlashNewCreatesAChannel(t *testing.T) {
 	t.Parallel()
 	s, _, _ := composeStore(t)
 	m := openBusStore(t, s)
 	press(m, "i", "/new", " ", "m/dotfiles/fresh", " ", "--private", "enter")
-	if m.view.path != "m/dotfiles/fresh" || m.mode != ModeInsert || m.replying || !m.composer.Focused() || m.composer.Value() != "" {
+	if m.view.path != "m/dotfiles/fresh" || m.mode != ModeNormal || m.replying || m.composer.Focused() || m.composer.Value() != "" {
 		t.Fatalf("/new: view %q mode %s composer %q", m.view.path, m.mode, m.composer.Value())
 	}
 	chs, err := s.Channels(context.Background(), bus.ChannelFilter{IncludePrivate: true})
@@ -360,12 +360,12 @@ func TestSlashNewCreatesAChannel(t *testing.T) {
 	if !found {
 		t.Fatalf("no private m/dotfiles/fresh: %+v", chs)
 	}
-	press(m, "first", "enter")
+	press(m, "i", "first", "enter")
 	if got := last(t, s, bus.ReadFilter{Channel: "m/dotfiles/fresh"}); got.Text != "first" {
 		t.Fatalf("posted %+v", got)
 	}
-	press(m, "/new", " ", "Bad Path", "enter")
-	if !strings.Contains(strings.Join(plain(m), "\n"), "✗ /new PATH [--private]: one path") {
+	press(m, "i", "/new", " ", "Bad Path", "enter")
+	if m.mode != ModeInsert || !strings.Contains(strings.Join(plain(m), "\n"), "✗ /new PATH [--private]: one path") {
 		t.Fatalf("a bad /new shows no error:\n%s", strings.Join(plain(m), "\n"))
 	}
 }

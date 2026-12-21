@@ -335,6 +335,7 @@ func (m *Model) applyScheduled(v scheduledMsg) tea.Cmd {
 	if m.draftText(v.key) == v.text {
 		m.setDraftText(v.key, "")
 		d.labels = nil
+		m.leaveSent(v.key)
 	}
 	m.tidy(v.key)
 	m.flash = fmt.Sprintf("scheduled s%d for %s", v.sch.ID, clock(*v.sch.NextAt))

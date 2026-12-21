@@ -325,9 +325,13 @@ func TestIInTheThreadWritesTheReply(t *testing.T) {
 		t.Fatal("the Reply composer is not drawn focused")
 	}
 	threadID := m.threadID
-	press(m, "enter", "jk")
+	press(m, "enter")
+	if m.mode != ModeNormal || m.replying || m.reply.Value() != "" || m.focus != PaneThread {
+		t.Fatalf("enter did not send and leave the Reply composer: mode %s reply %q", m.mode, m.reply.Value())
+	}
+	press(m, "i", "jk")
 	if m.mode != ModeInsert || m.reply.Value() != "jk" || m.threadID != threadID {
-		t.Fatalf("enter did not send, or j/k left the composer or moved the thread: %q", m.reply.Value())
+		t.Fatalf("j/k left the composer or moved the thread: %q", m.reply.Value())
 	}
 	if got, _ := m.store.Read(context.Background(), bus.ReadFilter{Thread: threadID}); got[len(got)-1].Text != "on it" || got[len(got)-1].Re != threadID {
 		t.Fatalf("enter in the Reply composer did not reply in the thread: %+v", got[len(got)-1])
