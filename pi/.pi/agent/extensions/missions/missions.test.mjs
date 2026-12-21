@@ -64,7 +64,8 @@ test("a waiting review never blocks a worker tool and only stops finish", () => 
   for (const toolName of ["bash", "edit", "write"])
     assert.equal(missionToolBlock({ toolName, current }), undefined, `${toolName} passes during a review`);
   const blocked = missionToolBlock({ toolName: "mission", action: "finish", current });
-  assert.match(blocked, /Review C01 is waiting/);
+  assert.match(blocked, /Review C01 is waiting for the general/);
+  assert.match(blocked, /No agent can accept it/);
   assert.match(blocked, /mission accept dotfiles\/reviewed C01 --note/);
   assert.equal(missionToolBlock({ toolName: "mission", action: "status", current }), undefined);
   assert.equal(missionToolBlock({ toolName: "mission", action: "finish", current: null }), undefined);

@@ -15,6 +15,7 @@ import (
 
 type ledgerPost struct {
 	step, attempt, event, key, text string
+	checkpoint                      string
 }
 
 type ledgerSnapshot struct {
@@ -40,7 +41,7 @@ func snapshotLedger(r mission.Record) ledgerSnapshot {
 func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 	var posts []ledgerPost
 	add := func(step, attempt, event, key, text string) {
-		posts = append(posts, ledgerPost{step, attempt, event, "ledger/" + r.Mission.ID + "/" + key, text})
+		posts = append(posts, ledgerPost{step: step, attempt: attempt, event: event, key: "ledger/" + r.Mission.ID + "/" + key, text: text})
 	}
 	for _, a := range r.State.Attempts {
 		if !s.attempts[a.ID] {
@@ -65,9 +66,17 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 		}
 	}
 	for _, cp := range r.Mission.Checkpoints {
-		cs := r.State.Checkpoints[cp.ID]
-		if cs.Status == mission.CheckpointPending && (s.checkpoints[cp.ID].Status != mission.CheckpointPending || s.checkpoints[cp.ID].Attempt != cs.Attempt) {
-			add(cp.After, cs.Attempt, "checkpoint-reached", fmt.Sprintf("%d/checkpoint/%s", r.State.Revision+1, cp.ID), cp.ID+": "+cp.Question)
+		was, cs := s.checkpoints[cp.ID], r.State.Checkpoints[cp.ID]
+		reached := cs.Status == mission.CheckpointPending && (was.Status != mission.CheckpointPending || was.Attempt != cs.Attempt)
+		if was.Status == mission.CheckpointPending && (cs.Status != mission.CheckpointPending || reached) {
+			add(cp.After, was.Attempt, checkpointResolvedEvent, fmt.Sprintf("%d/resolved/%s", r.State.Revision+1, cp.ID), checkpointResolution(r, s, cp))
+			posts[len(posts)-1].checkpoint = cp.ID
+		}
+		if reached {
+			key := fmt.Sprintf("%d/checkpoint/%s", r.State.Revision+1, cp.ID)
+			add(cp.After, cs.Attempt, "checkpoint-reached", key, cp.ID+": "+cp.Question)
+			add("", cs.Attempt, checkpointNoticeEvent, key+"/notice", "")
+			posts[len(posts)-1].checkpoint = cp.ID
 		}
 	}
 	for i := s.decisions; i < len(r.State.Decisions); i++ {
@@ -121,6 +130,12 @@ func (s *Ledger) project(r *mission.Record, posts []ledgerPost) {
 			s.Log(*r, p.attempt, err)
 			continue
 		}
+		if p.event == checkpointResolvedEvent {
+			if e := resolveCheckpoint(context.Background(), b, *r, author, p); e != nil {
+				s.Log(*r, p.attempt, e)
+			}
+			continue
+		}
 		root := int64(0)
 		var e error
 		if p.step != "" {
@@ -133,8 +148,10 @@ func (s *Ledger) project(r *mission.Record, posts []ledgerPost) {
 		switch {
 		case p.event == "failed" && (p.step != "" || !runFailed):
 			reason = bus.ReasonFailure
-		case p.event == "checkpoint-reached":
+		case p.event == checkpointNoticeEvent:
 			reason = bus.ReasonCheckpoint
+			in.Text = CheckpointNotice(s.Files, s.Refs, *r, checkpointNamed(r.Mission, p.checkpoint))
+			in.Labels = map[string]string{"kind": "checkpoint", "mission.event": "checkpoint-reached", HandleLabel: r.Handle, CheckpointLabel: p.checkpoint}
 		}
 		if e == nil && reason != "" {
 			var general string

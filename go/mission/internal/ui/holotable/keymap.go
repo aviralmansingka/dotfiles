@@ -77,6 +77,8 @@ const (
 	actDelete
 	actReact
 	actLabel
+	actApprove
+	actSendBack
 	actWriteHelp // a help row for a composer key; it resolves from no key
 )
 
@@ -149,6 +151,8 @@ var Keymap = []Binding{
 	bind("Messages", actEdit, "E", "edit your message; enter saves, esc cancels", "E"),
 	bind("Messages", actDelete, "D", "delete your message, after y to confirm", "D"),
 	bind("Messages", actLabel, "L", "toggle a label: blocked, done or k=v", "L"),
+	bind("Checkpoints", actApprove, "A", "approve the selected checkpoint post, with a note", "A"),
+	bind("Checkpoints", actSendBack, "V", "ask for changes: the step starts over with your note", "V"),
 	bind("Scheduled", actWriteHelp, "x / e / t / r", "cancel, edit text, change time, repeat"),
 	bind("Scheduled", actWriteHelp, "enter", "sheet: Cancel, Edit, Change time/repeat"),
 	bind("Inbox and follows", actMarkRead, "m", "mark selected inbox entry read", "m"),
