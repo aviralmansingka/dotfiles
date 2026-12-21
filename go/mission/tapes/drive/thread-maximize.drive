@@ -1,0 +1,50 @@
+# m maximizes the open thread over the whole screen and restores it; in the
+# composer m is just a letter, and on a phone, where the thread is already a
+# sheet, m does nothing.
+# From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/thread-maximize.drive
+size 160x45
+env MISSION_HOLOTABLE_MOTION=off
+
+run mission post general "Welcome to the bridge." --as commander
+run mission post general "Review thread for S01" --as captain-demo
+run mission reply 2 "First reply: looks good." --as commander
+run mission reply 2 "Second reply: can you check?" --as captain-demo
+
+start holotable
+wait /Channels.*Review thread for S01/
+key Enter G Enter
+wait /Thread +m max · q close.*Second reply/
+expect /Channels/
+sleep 0.5
+capture thread-normal
+
+key m
+wait /Thread +m restore · q close/
+expect-not /Channels/
+expect-not /Welcome to the bridge/
+expect /Second reply/
+sleep 0.5
+capture thread-max
+
+key i
+type mmm
+wait /Reply.*mmm|mmm/
+expect /m restore · q close/
+key C-u
+key Escape
+sleep 0.3
+key m
+wait /Thread +m max · q close/
+expect /Channels/
+expect /Welcome to the bridge/
+sleep 0.5
+capture thread-restored
+
+size 50x30
+wait /‹ #general/
+key m
+sleep 0.5
+expect /‹ #general/
+expect-not /m restore/
+capture phone-sheet

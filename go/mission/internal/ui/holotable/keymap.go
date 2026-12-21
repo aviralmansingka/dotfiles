@@ -126,6 +126,7 @@ var Keymap = []Binding{
 	bind("Focus", actFocusPrev, "shift+tab / ctrl+h", "focus the previous pane", "shift+tab", "ctrl+h"),
 	bind("Focus", actOpen, "enter", "open a channel, thread or image; fold a section", "enter"),
 	bind("Focus", actToggleThread, "t", "toggle the thread flyout", "t"),
+	bind("Focus", actWriteHelp, "m", "maximize or restore the open thread"),
 	bind("Focus", actDrawer, "ctrl+b / \\", "channels: focus them; narrow, the ≡ drawer", "ctrl+b", "\\"),
 	bind("Focus", actWriteHelp, "h l / 1–4", "narrow drawer: Channels, Inbox, Threads, Tasks"),
 	bind("Move", actDown, "j / down", "down", "j", "down"),

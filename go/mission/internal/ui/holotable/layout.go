@@ -101,6 +101,10 @@ func (m *Model) split(open float64) (side, main, thread int) {
 		}
 		return 0, w, w - m.stripW()
 	}
+	if m.threadMax && open > 0 {
+		thread = eased(open, w)
+		return 0, w - thread, thread
+	}
 	b := m.bp()
 	side = m.sideW()
 	switch {
