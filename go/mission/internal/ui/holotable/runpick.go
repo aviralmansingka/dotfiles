@@ -16,6 +16,7 @@ import (
 
 type RunRequest struct {
 	Message int64
+	Thread  int64
 	Channel string
 	Author  string
 	Cwd     string
@@ -23,7 +24,7 @@ type RunRequest struct {
 }
 
 type CommandRunner interface {
-	Workdir(msg bus.Message) string
+	Workdir(msg bus.Message) (string, error)
 	Run(req RunRequest) (string, error)
 }
 
@@ -67,7 +68,8 @@ func (m *Model) startRun() tea.Cmd {
 		return nil
 	}
 	_, role, _, _ := RoleBadge(msg.Author)
-	p := &runPick{msg: msg, agent: msg.Author != m.actor && role != RoleHuman, cwd: m.runCwd(msg)}
+	p := &runPick{msg: msg, agent: msg.Author != m.actor && role != RoleHuman}
+	p.cwd, p.note = m.runCwd(msg)
 	for _, c := range cmds {
 		p.rows = append(p.rows, runRow{shellCommand: c, checked: c.placeholder == "" && !c.untagged})
 	}
@@ -78,14 +80,18 @@ func (m *Model) startRun() tea.Cmd {
 	return nil
 }
 
-func (m *Model) runCwd(msg bus.Message) string {
+func (m *Model) runCwd(msg bus.Message) (dir, note string) {
 	if m.commands != nil {
-		if dir := m.commands.Workdir(msg); dir != "" {
-			return dir
+		dir, err := m.commands.Workdir(msg)
+		if err != nil {
+			note = err.Error()
+		}
+		if dir != "" {
+			return dir, note
 		}
 	}
-	dir, _ := os.Getwd()
-	return dir
+	dir, _ = os.Getwd()
+	return dir, note
 }
 
 func (p *runPick) checkedScripts() []string {
@@ -223,7 +229,11 @@ func (m *Model) launchRun(p *runPick, scripts []string) tea.Cmd {
 		m.flash = "runs need Rex: REX_BLOCK is unset; y in the picker yanks the commands"
 		return nil
 	}
-	req := RunRequest{Message: p.msg.ID, Channel: p.msg.Channel, Author: p.msg.Author, Cwd: p.cwd, Scripts: scripts}
+	thread := p.msg.Re
+	if thread == 0 {
+		thread = p.msg.ID
+	}
+	req := RunRequest{Message: p.msg.ID, Thread: thread, Channel: p.msg.Channel, Author: p.msg.Author, Cwd: p.cwd, Scripts: scripts}
 	runner := m.commands
 	m.flash = fmt.Sprintf("running %d from #%d…", len(scripts), p.msg.ID)
 	return func() tea.Msg {

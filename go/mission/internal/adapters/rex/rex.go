@@ -34,6 +34,20 @@ func (CLI) Call(method string, args map[string]any) (map[string]any, error) {
 	return v, nil
 }
 
+func (CLI) Run(args ...string) ([]byte, error) {
+	var out, errOut bytes.Buffer
+	cmd := exec.Command("rex", args...)
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	if e := cmd.Run(); e != nil {
+		msg := strings.TrimSpace(errOut.String())
+		if msg == "" {
+			msg = e.Error()
+		}
+		return nil, fmt.Errorf("rex %s: %s", strings.Join(args[:min(2, len(args))], " "), msg)
+	}
+	return out.Bytes(), nil
+}
+
 func (CLI) Version(ctx context.Context) ([]byte, error) {
 	return exec.CommandContext(ctx, "rex", "version").CombinedOutput()
 }
