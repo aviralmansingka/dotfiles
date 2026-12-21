@@ -1,0 +1,49 @@
+# Every task tab names the mission, over a real ledger whose closed mission has a
+# 58-character slug. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/task-missions.drive
+size 130x40
+
+run cp -R "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/lab-vault/." "$MISSION_VAULT/"
+start holotable
+wait /◉ Tasks/
+key g t
+wait /tasks +oldest first +● live/
+wait /S03 Run a step end to end with Codex/
+expect /channel +age/
+expect /#harness-smoke/
+capture task-missions-open
+
+key 6
+wait /S01 Pi writes a greeting/
+expect /channel +age/
+expect /S01 Probe each harness[^#]*claude, codex and pi[^#]*#harness-smoke /
+expect /S01 Pi writes a greeting +greeting\.txt says[^#]*#pi-writes-a-greeting-[a-z-]*… /
+capture task-missions-completed
+
+key 7
+wait /S01 Reproduce the flake/
+expect /S01 Reproduce the flake +TestLease passed 200 runs[^#]*#flaky-check /
+capture task-missions-failed
+
+key 8
+wait /S02 Pi reads the greetin/
+expect /S02 Pi reads the greetin[^#]*superseded by harness-smoke +#pi-writes-a-greeting-[a-z-]*… /
+capture task-missions-canceled
+
+key 9
+wait /S04 Report what broke/
+expect /#flaky-check .*#harness-smoke .*#pi-writes-a-greeting-[a-z-]*… /
+capture task-missions-all
+
+size 160x45
+key 6
+wait /S01 Pi writes a greeting +greeting\.txt says hello from pi +#pi-writes-a-greeting-[a-z-]+… /
+expect /S01 Probe each harness binary +claude, codex and pi answer --help +#harness-smoke /
+capture task-missions-completed-160
+
+size 50x30
+key 6
+wait /S01 Pi writes a greeting/
+expect /state +task +age/
+expect-not /channel|#harness-smoke|#pi-writes/
+capture task-missions-phone
