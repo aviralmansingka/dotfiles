@@ -96,6 +96,56 @@ func (s *Seats) Window(session, label, cwd, line string) (window, block string, 
 	return text(v["window_id"]), seatedBlock(v), nil
 }
 
+func (s *Seats) Tab(session, label, cwd, line string) (window, block string, err error) {
+	view, e := s.Rex.Call("session.view", map[string]any{"session_id": session})
+	if e != nil {
+		return "", "", rexProblem("session.view", e)
+	}
+	window, anchor := tiledWindow(view, label)
+	if anchor == "" {
+		return s.Window(session, label, cwd, line)
+	}
+	shell := LoginShell()
+	v, e := s.Rex.Call("session.new_split", map[string]any{
+		"session_id": session,
+		"anchor_id":  anchor,
+		"direction":  "horizontal",
+		"side":       "before",
+		"focus":      true,
+		"layout": map[string]any{"block": map[string]any{"flavor": TerminalFlavor, "label": label,
+			"options": map[string]any{"command": []any{shell, "-l", "-c", line}, "cwd": cwd, "shell": filepath.Base(shell)}}},
+	})
+	if e != nil {
+		return "", "", rexProblem("session.new_split", e)
+	}
+	return window, seatedBlock(v), nil
+}
+
+func tiledWindow(view map[string]any, label string) (window, block string) {
+	windows, _ := view["windows"].([]any)
+	for _, w := range windows {
+		wm, _ := w.(map[string]any)
+		if text(wm["label"]) != label {
+			continue
+		}
+		layers, _ := wm["layers"].([]any)
+		for _, l := range layers {
+			lm, _ := l.(map[string]any)
+			if text(lm["kind"]) != "tiled" {
+				continue
+			}
+			blocks, _ := lm["blocks"].([]any)
+			for _, b := range blocks {
+				bm, _ := b.(map[string]any)
+				if id := text(bm["block_id"]); id != "" {
+					return text(wm["window_id"]), id
+				}
+			}
+		}
+	}
+	return "", ""
+}
+
 func (s *Seats) Focus(session, block string) error {
 	if _, e := s.Rex.Call("session.focus_block", map[string]any{"session_id": session, "block_id": block}); e != nil {
 		return rexProblem("session.focus_block", e)

@@ -1,6 +1,6 @@
 # Holotable `O`: open the agent behind a message
 
-Status: draft for the general's review. Nothing is built yet.
+Status: accepted on 2026-12-21, with every recommendation in §7 taken as written.
 
 ## The request
 
