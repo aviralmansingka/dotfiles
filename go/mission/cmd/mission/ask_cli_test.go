@@ -113,3 +113,33 @@ func TestDispatchRoutesAsk(t *testing.T) {
 		t.Fatal("help does not document mission ask")
 	}
 }
+
+func TestAskStoresStructuredOptions(t *testing.T) {
+	s, h, _ := askFixture(t)
+	v, err := askCmd(t, s, h, "S01", "--text", "Which checks gate the merge?", "--option", "go test ./...; about 90s", "--option", "holo-drive tapes", "--option", "nix flake check",
+		"--multi", "--recommend", "holo-drive tapes", "--as", "trooper-test-mission-1")
+	must(t, err)
+	msg := v.(review.AskReceipt).Message
+	want := map[string]string{bus.OptionLabel(1): "go test ./...; about 90s", bus.OptionLabel(2): "holo-drive tapes", bus.OptionLabel(3): "nix flake check", bus.LabelMulti: "true", bus.LabelRecommend: "2"}
+	for k, v := range want {
+		if msg.Labels[k] != v {
+			t.Fatalf("label %s = %q, want %q: %+v", k, msg.Labels[k], v, msg.Labels)
+		}
+	}
+	if !strings.Contains(msg.Text, "- holo-drive tapes\n- nix flake check\nPick one or more.\nRecommendation: holo-drive tapes") {
+		t.Fatalf("text fallback = %q", msg.Text)
+	}
+	opts, multi := bus.DecisionOptions(msg)
+	if !multi || len(opts) != 3 || opts[0].Detail != "about 90s" || !opts[1].Recommended || bus.DecisionQuestion(msg) != "Which checks gate the merge?" {
+		t.Fatalf("options = %+v multi=%v question=%q", opts, multi, bus.DecisionQuestion(msg))
+	}
+	for _, bad := range [][]string{
+		{"--option", "only one", "--multi"},
+		{"--option", "main", "--option", "dev", "--recommend", "release"},
+		{"--option", "; no label"},
+	} {
+		if _, err := askCmd(t, s, append([]string{h, "S01", "--text", "Bad?", "--as", "trooper-test-mission-1"}, bad...)...); err == nil {
+			t.Fatalf("accepted %v", bad)
+		}
+	}
+}

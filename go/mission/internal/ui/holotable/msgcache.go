@@ -37,6 +37,9 @@ func (m *Model) cachedMessage(msg bus.Message, w int, l look) []string {
 	if len(msg.Labels) > 0 {
 		k.labels = fmt.Sprint(msg.Labels)
 	}
+	if msg.Labels["kind"] == "decision" && m.decided(msg) {
+		k.labels += "\x00decided"
+	}
 	if s, ok := m.motion.folds[foldKey{msg.ID, l.inThread}]; ok {
 		k.fold = s.pos
 	}

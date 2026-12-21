@@ -165,6 +165,10 @@ func (m *Model) sync() {
 
 	m.filter.SetWidth(max(1, mainW-9))
 	m.composer.Placeholder = m.placeholder()
+	m.reply.Placeholder = "Reply…"
+	if m.threadDecisionWaiting() {
+		m.reply.Placeholder = "Reply… · a answers"
+	}
 
 	if m.help {
 		body, _ := m.helpBody()
@@ -315,6 +319,13 @@ func (m *Model) Render() string {
 	}
 	if m.runPick != nil {
 		frame = m.overlay(frame, m.runPickBox())
+	}
+	if m.decisions != nil {
+		if box, bottom := m.decisionBox(); bottom {
+			frame = m.overlayBottom(frame, box)
+		} else {
+			frame = m.overlay(frame, box)
+		}
 	}
 	if m.help {
 		frame = m.overlay(frame, m.helpBox())
@@ -1293,6 +1304,8 @@ func (m *Model) labels(msg bus.Message) []string {
 		v := msg.Labels[k]
 		switch {
 		case cardLabel(msg, k):
+		case k == "kind" && v == "decision" && m.decided(msg):
+			parts = append(parts, m.tag(m.pal.solid, m.pal.accent, false, "✓ decided"))
 		case k == "kind" && v == "decision":
 			parts = append(parts, m.tag(m.pal.solid, m.pal.decision, false, "◆ decision"))
 		case k == "step":
@@ -1317,6 +1330,8 @@ func cardLabel(msg bus.Message, k string) bool {
 		return k == "kind" || k == "mission.event"
 	case "verdict":
 		return k == "kind" || k == "verdict"
+	case "decision", "answer":
+		return strings.HasPrefix(k, bus.ReservedLabelPrefix) || k == "run"
 	}
 	return false
 }

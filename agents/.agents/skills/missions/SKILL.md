@@ -157,7 +157,9 @@ command. It never tags the commander, restarts a process, or changes the ledger,
 even on the last attempt. Recovery is manual. Nothing watches the captain (#700).
 For a human blocker outside the watcher, use
 `mission ask REPO/SLUG --text TEXT [--step SNN] [--kind question]` to leave a
-record, then wait. Only the general decides checkpoints.
+record, then wait. Prefer choices: `--option "LABEL; DETAIL"` per choice, `--multi`
+when several may be picked, `--recommend N`; the answer's `mission.pick` names them.
+Only the general decides checkpoints.
 
 ## Harnesses and labels
 

@@ -65,7 +65,7 @@ type Server struct {
 var uuidRE = regexp.MustCompile(`(?i)^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$`)
 
 func New(t testing.TB) *Server {
-	s := &Server{now: time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC), issues: map[string]*Issue{}, ops: map[string]int{}, fail: map[string]int{}, number: 40,
+	s := &Server{now: time.Now().UTC().Truncate(time.Second), issues: map[string]*Issue{}, ops: map[string]int{}, fail: map[string]int{}, number: 40,
 		states: []State{
 			{"st-backlog", "Backlog", "backlog"}, {"st-todo", "Todo", "unstarted"}, {"st-progress", "In Progress", "started"},
 			{"st-review", "In Review", "started"}, {"st-done", "Done", "completed"}, {"st-canceled", "Canceled", "canceled"},
