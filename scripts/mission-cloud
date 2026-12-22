@@ -80,16 +80,19 @@ cmd_init() {
     return
   fi
   local name
-  for name in "${required[@]}"; do ask "$name" required; done
+  ask MISSION_BUS "optional: leave empty to keep the bus on the lab"
+  for name in "${required[@]:1}"; do ask "$name" required; done
   case "$MISSION_BUS" in
-    postgres://* | postgresql://*) ;;
+    "") ;;
+    postgres://* | postgresql://*)
+      [[ "$MISSION_BUS" == *sslmode=verify-full* ]] || die "MISSION_BUS must end in ?sslmode=verify-full; nothing was written"
+      ;;
     *) die "MISSION_BUS must be the postgres:// URL of the database; nothing was written" ;;
   esac
-  [[ "$MISSION_BUS" == *sslmode=verify-full* ]] || die "MISSION_BUS must end in ?sslmode=verify-full; nothing was written"
   {
-    for name in "${required[@]}"; do printf '%s=%s\n' "$name" "${!name}"; done
+    for name in "${required[@]}"; do [ -z "${!name}" ] || printf '%s=%s\n' "$name" "${!name}"; done
   } | put_env "$cloud_path"
-  echo "mission-cloud: $cloud_path holds the Postgres URL and the R2 keys"
+  echo "mission-cloud: $cloud_path holds the R2 keys${MISSION_BUS:+ and the Postgres URL}"
 }
 
 cmd_github_app() {

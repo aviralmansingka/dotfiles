@@ -8,7 +8,7 @@ Tailscale. Nothing is on the public internet. Every value lives in OpenBao on th
 | --- | --- | --- |
 | `host/homelab/mission-serve` | `MISSION_BUS_TOKENS`, the tokens `mission-serve` accepts | homelab |
 | `shared/mission` | `MISSION_BUS_URL` (the lab's tailnet address), `MISSION_BUS_TOKEN` (your user token), `MISSION_USER` (your bus user) | macbook, homelab, devbox |
-| `shared/mission-cloud` | `MISSION_BUS` (the PlanetScale Postgres URL) and the four `MISSION_R2_*` | macbook, homelab |
+| `shared/mission-cloud` | the four `MISSION_R2_*`, and `MISSION_BUS` (a Postgres URL) only if the bus moves to Postgres | macbook, homelab |
 | `shared/mission-linear` | `MISSION_LINEAR_CLIENT_ID`, `MISSION_LINEAR_CLIENT_SECRET`, `MISSION_LINEAR_REFRESH_TOKEN` (from the login), `MISSION_LINEAR_STATE_KEY` (generated) | macbook, homelab |
 | `shared/mission-github-app` | `MISSION_GITHUB_APP_ID`, `MISSION_GITHUB_INSTALLATION_ID`, `MISSION_GITHUB_APP_PRIVATE_KEY` (the PEM, base64) | macbook, homelab |
 
@@ -21,12 +21,14 @@ The grants are in `nix/services/openbao-host-shared.json`. After a change there,
 cd ~/dotfiles && git pull --ff-only && ./scripts/install-missions
 just mission-lab-init
 just switch
+systemctl --user restart mission-serve mission-dispatch-commander
 ```
 
 `mission-lab-init` puts fresh tokens in `host/homelab/mission-serve` and the lab's address in
 `shared/mission`. `mission-serve` serves the bus on loopback, and `mission-serve-tailnet` publishes
 it at `https://<lab>.ts.net:7443` through Tailscale Serve, which holds the TLS certificate. Running
-`mission-lab-init` again rotates the tokens; rerun step 2 on each device after it.
+`mission-lab-init` again rotates the tokens, so skip it on an update; rerun step 2 on each device after it.
+The restart puts the services on the new `mission`; `just switch` leaves them on the old one.
 
 ## 2. Point each device at the bus (Mac, devbox)
 
@@ -52,30 +54,52 @@ If it fails: `FAIL token` means the device's `remote.env` is stale (run `just mi
 `bao-exec: … 73` from `mission-remote` means step 1 has not run, and `72` means the device has no
 grant (run `just switch`, then `openbao-hosts converge`, on the lab).
 
-## 4. PlanetScale and R2 credentials
+## 4. Back up the bus to R2 (lab)
 
-1. **PlanetScale Postgres**: create a database with the **Postgres** engine (the smallest single-node
-   size is enough), in the region nearest the lab. Under **Settings → Roles**, press **New role** and
-   let it inherit `postgres`, since it creates the tables and the `unaccent` extension. Copy its
-   **PgBouncer** URL (port 6432), not the direct one, with `sslmode=verify-full`.
-2. **Cloudflare R2**: create the bucket `mission-attachments` with public access off, then under
-   **Manage API tokens** an API token with **Object Read & Write** on that bucket only. Copy the
+The bus is a SQLite file on the lab. This streams it to R2 within seconds of each change, and copies its
+attachments and mission evidence there every five minutes.
+
+1. In Cloudflare R2, create the bucket `mission-attachments` with public access off. Then, under
+   **Manage API tokens**, create a token with **Object Read & Write** on that bucket only. Copy the
    account ID, the access key ID and the secret access key; the secret shows once.
-3. Store them (Mac or lab):
+2. On the lab, after step 1's `just switch`:
 
    ```sh
    cd ~/dotfiles && just mission-cloud-init
+   just mission-lab-backup
    ```
 
-   It prompts silently for each value and writes `shared/mission-cloud` through
-   `openbao-hosts put-env` from stdin. Expected: one `wrote secret/shared/mission-cloud version N …
-   field(s): …` line, with no values. To rotate one value, run it again and press Enter to keep the
-   others.
+   `mission-cloud-init` prompts silently for each value and writes `shared/mission-cloud` through
+   `openbao-hosts put-env`. Press Enter at `MISSION_BUS`. To rotate one value, run it again and press
+   Enter to keep the others, then rerun `just mission-lab-backup`.
 
-## 5. Move the bus to PlanetScale (lab)
+   `mission-lab-backup` starts the backup, then restores a copy from R2 and compares it with the live
+   bus. Expected: `restored a copy from R2 up to message N, with all K files`.
 
-Until this step the bus is a SQLite file on the lab. First merge
-`fleet.mission.bus = "postgres";` in `nix/hosts/homelab.nix`. Then, on the lab:
+Check it again at any time: `bao-exec shared/mission-cloud -- mission-backup check`. A message posted in
+the last few seconds can make it say `the backup is behind`; run it again.
+
+**Restore.** On the lab, or on a new lab after step 1 and `just mission-cloud-init` (OpenBao lives on the
+lab too, so make a new R2 token if you no longer have the old one):
+
+```sh
+just mission-lab-restore
+just mission-lab-restore 2026-12-21T18:00:00Z
+```
+
+The first line restores the latest copy; the second, the bus as it was at that UTC time, up to seven days
+back. The bus it replaces stays beside it in `bus.db.before-restore-<time>/`. To undo a restore, stop the
+mission services and move those files back. `the backup in R2 is ahead of this bus` from
+`mission-lab-backup` means the lab started with an empty bus: restore instead.
+
+## 5. Move the bus to Postgres (optional)
+
+The bus stays in SQLite unless something else has to read the database directly. To move it, create a
+**PlanetScale Postgres** database in the region nearest the lab. Under **Settings → Roles**, press
+**New role** and let it inherit `postgres`, since it creates the tables and the `unaccent` extension. Run
+`just mission-cloud-init` again and give `MISSION_BUS` its **PgBouncer** URL (port 6432), not the direct
+one, with `sslmode=verify-full`. Then merge `fleet.mission.bus = "postgres";` in
+`nix/hosts/homelab.nix`, which also stops the backup in step 4. On the lab:
 
 ```sh
 cd ~/dotfiles && git pull --ff-only && ./scripts/install-missions
@@ -93,7 +117,7 @@ rolls that back, then stops the bus services, copies for real, runs `just switch
 - If it stops before the copy commits, the services go back to the old file. If it stops after,
   run `just mission-lab-move` again and it finishes the switch.
 - `already holds other data` means something wrote to the new database first. Empty it, or create a
-  new one, and rerun step 4.
+  new one, and rerun `just mission-cloud-init`.
 - If the lab runs the GitHub or Linear bridges (`mission-sync.service`), they need the database itself.
   Set `ExecStart=/bin/sh -lc 'exec bao-exec shared/mission-cloud -- mission sync run'`, then run
   `systemctl --user daemon-reload && systemctl --user restart mission-sync`.

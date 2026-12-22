@@ -18,6 +18,36 @@ let
   serveListen = "127.0.0.1:7298";
   servePort = 7443;
 
+  backup = pkgs.writeShellApplication {
+    name = "mission-backup";
+    runtimeInputs = with pkgs; [
+      litestream
+      rclone
+      sqlite
+      coreutils
+      diffutils
+    ];
+    text = builtins.readFile ./mission-backup.sh;
+  };
+  backupUnit =
+    {
+      description,
+      command,
+      type ? "simple",
+    }:
+    let
+      unit = daemon {
+        inherit description;
+        path = "shared/mission-cloud";
+        command = "${backup}/bin/mission-backup ${command}";
+        conditions = [
+          "%h/.config/mission/backup"
+          "%h/.local/state/mission/bus.db"
+        ];
+      };
+    in
+    unit // { Service = unit.Service // { Type = type; }; };
+
   dispatchConfig = pkgs.writeText "mission-dispatch-commander.yaml" (
     ''
       claim: [commander, "captain-*", "trooper-*", "scout-*", "judge-*"]
@@ -118,6 +148,19 @@ in
     };
   };
 
+  config.home.packages = [ backup ];
+
+  config.systemd.user.timers = lib.optionalAttrs (!postgres) {
+    mission-backup-files = {
+      Unit.Description = "Copy the lab bus's attachments and evidence to R2 every five minutes";
+      Timer = {
+        OnCalendar = "*:0/5";
+        Persistent = true;
+      };
+      Install.WantedBy = [ "timers.target" ];
+    };
+  };
+
   config.systemd.user.services = {
     mission-dispatch-commander = daemon {
       description = "Mission cold wake for Cody and the lab's mission crew";
@@ -163,5 +206,20 @@ in
       };
       Install.WantedBy = [ "default.target" ];
     };
+  }
+  // lib.optionalAttrs (!postgres) {
+    mission-backup = backupUnit {
+      description = "Stream the lab's mission bus to R2";
+      command = "db";
+    };
+
+    mission-backup-files =
+      removeAttrs
+        (backupUnit {
+          description = "Copy the lab bus's attachments and evidence to R2";
+          command = "files";
+          type = "oneshot";
+        })
+        [ "Install" ];
   };
 }

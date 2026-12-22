@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Paths: nix/services/mission.nix nix/lib/bao-exec.nix nix/modules/control-plane/default.nix pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md scripts/mission-lab scripts/test-mission-lab.py
+# Paths: nix/services/mission.nix nix/services/mission-backup.sh nix/lib/bao-exec.nix nix/modules/control-plane/default.nix pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md scripts/mission-lab scripts/test-mission-lab.py
 
 from __future__ import annotations
 
@@ -38,11 +38,14 @@ let
   };
   pkgs = {
     callPackage = _: _: "/nix/store/00000000000000000000000000000000-bao-exec";
+    writeShellApplication = { name, ... }: "/nix/store/00000000000000000000000000000000-${name}";
+    litestream = "litestream"; rclone = "rclone"; sqlite = "sqlite"; coreutils = "coreutils"; diffutils = "diffutils";
     writeText = name: text: { outPath = "/nix/store/00000000000000000000000000000000-${name}"; inherit text; };
   };
   m = import @MODULE@ { inherit lib pkgs; config.fleet.mission = args; };
 in {
   services = m.config.systemd.user.services;
+  timers = m.config.systemd.user.timers;
   busOption = m.options.fleet.mission.bus;
   dispatchText = m.options.fleet.mission.dispatchConfig.default.text;
 }"""
@@ -111,7 +114,9 @@ class LabUnits(unittest.TestCase):
         self.assertNotIn("funnel", unit["Service"]["ExecStart"])
 
     def test_the_postgres_bus_keeps_every_service_and_adds_its_credentials(self):
-        self.assertEqual(sorted(self.postgres["services"]), sorted(self.local["services"]))
+        self.assertEqual(sorted(self.local["services"]),
+                         sorted([*self.postgres["services"], "mission-backup", "mission-backup-files"]))
+        self.assertEqual(self.postgres["timers"], {})
         want = {
             "mission-serve": f"{BAO} host/homelab/mission-serve -- {MISSION} serve --listen 127.0.0.1:7298",
             "mission-slack": f"{BAO} host/homelab/mission-slack -- {MISSION} slack run",
@@ -121,6 +126,20 @@ class LabUnits(unittest.TestCase):
             unit = self.postgres["services"][name]
             self.unit_shape(unit)
             self.assertEqual(unit["Service"]["ExecStart"], f"{BAO} shared/mission-cloud -- {command}")
+
+    def test_the_local_bus_is_backed_up_once_the_lab_asks_for_it(self):
+        backup = "/nix/store/00000000000000000000000000000000-mission-backup/bin/mission-backup"
+        stream, files = self.local["services"]["mission-backup"], self.local["services"]["mission-backup-files"]
+        self.unit_shape(stream)
+        self.assertEqual(stream["Service"]["ExecStart"], f"{BAO} shared/mission-cloud -- {backup} db")
+        self.assertEqual(files["Service"]["ExecStart"], f"{BAO} shared/mission-cloud -- {backup} files")
+        self.assertEqual(files["Service"]["Type"], "oneshot")
+        self.assertNotIn("Install", files)
+        for unit in (stream, files):
+            self.assertIn("%h/.config/mission/backup", unit["Unit"]["ConditionPathExists"])
+        self.assertEqual(self.local["timers"]["mission-backup-files"]["Install"]["WantedBy"], ["timers.target"])
+        for name in ("mission-serve", "mission-slack", "mission-dispatch-commander"):
+            self.assertNotIn("mission-cloud", self.local["services"][name]["Service"]["ExecStart"])
 
     def test_linear_turns_read_the_oauth_entry(self):
         unit = evaluate("postgres", linear=True)["services"]["mission-dispatch-commander"]
@@ -223,6 +242,70 @@ class LabMove(unittest.TestCase):
         code, out, _ = self.move(DOCTOR="1")
         self.assertNotEqual(code, 0)
         self.assertIn("journalctl --user -u mission-serve", out)
+
+
+class LabBackup(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.log, self.bus = self.tmp / "log", self.tmp / "state/bus.db"
+        self.bus.parent.mkdir()
+        self.bus.write_text("live")
+        (self.tmp / "bin").mkdir()
+        fake = """#!/bin/sh
+echo "$(basename "$0") $*" >> "$LOG"
+case "$(basename "$0") $*" in
+  "bao-exec shared/mission-cloud -- "*) shift 2; exec "$@" ;;
+  "mission-backup restore "*) [ -z "$NO_BACKUP" ] || exit 1; echo saved > "$2"; mkdir "$2.files" ;;
+  "mission-backup $FAIL") exit 1 ;;
+esac
+"""
+        for name in ("bao-exec", "mission-backup", "systemctl", "openbao-hosts"):
+            (self.tmp / "bin" / name).write_text(fake)
+            (self.tmp / "bin" / name).chmod(0o755)
+
+    def lab(self, *args, **env):
+        base = {"PATH": f"{self.tmp}/bin:/usr/bin:/bin", "HOME": str(self.tmp), "LOG": str(self.log),
+                "MISSION_LAB_PAUSE": "0", "MISSION_OLD_BUS": str(self.bus)}
+        got = subprocess.run([str(ROOT / "scripts/mission-lab"), *args], capture_output=True, text=True, env=dict(base, **env))
+        lines = self.log.read_text().splitlines() if self.log.exists() else []
+        return got.returncode, got.stdout + got.stderr, [line for line in lines if not line.startswith("bao-exec")]
+
+    def marked(self):
+        return (self.tmp / ".config/mission/backup").exists()
+
+    def test_backup_starts_the_stream_and_proves_a_restore(self):
+        code, out, steps = self.lab("backup")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(steps, ["mission-backup claim", "systemctl --user restart mission-backup.service mission-backup-files.timer",
+                                 "mission-backup files", "mission-backup check"])
+        self.assertTrue(self.marked())
+
+    def test_backup_never_overwrites_a_newer_copy(self):
+        code, _, steps = self.lab("backup", FAIL="claim")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(steps, ["mission-backup claim"])
+        self.assertFalse(self.marked())
+
+    def test_a_backup_that_does_not_restore_is_reported(self):
+        code, out, _ = self.lab("backup", FAIL="check")
+        self.assertNotEqual(code, 0)
+        self.assertIn("does not restore", out)
+
+    def test_restore_keeps_the_bus_it_replaces(self):
+        code, out, steps = self.lab("restore", "2026-12-21T00:00:00Z")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(steps[0], f"mission-backup restore {self.bus}.restoring 2026-12-21T00:00:00Z")
+        self.assertEqual(self.bus.read_text(), "saved\n")
+        aside = next(self.bus.parent.glob("bus.db.before-restore-*"))
+        self.assertEqual((aside / "bus.db").read_text(), "live")
+        self.assertTrue(self.marked())
+
+    def test_a_failed_restore_touches_nothing(self):
+        code, _, steps = self.lab("restore", NO_BACKUP="1")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(len(steps), 1)
+        self.assertEqual(self.bus.read_text(), "live")
 
 
 if __name__ == "__main__":
