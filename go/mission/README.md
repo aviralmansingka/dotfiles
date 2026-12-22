@@ -98,8 +98,8 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
   steps, checks, and checkpoints. Merged and running steps are frozen;
   a hand edit to mission.md is refused as `brief_changed`.
 - `mission start REPO/SLUG` creates the captain's briefing and starts sortie 1.
-  Inside Rex it seats one captain tab in the existing repository session. Outside
-  Rex it starts headless. The captain dispatches troopers through the CLI.
+  It seats one captain tab in the mission's project session in Rex, and creates the
+  session if it is closed. Without a Rex server it starts headless. The captain dispatches troopers through the CLI.
 - `mission stop REPO/SLUG [--note TEXT]` stops the crew without releasing claims.
   `mission resume REPO/SLUG` resumes the same sortie, using the recorded sessions.
 - `mission run STEP [--harness H] [--model M] [--headless] [--fresh]` claims

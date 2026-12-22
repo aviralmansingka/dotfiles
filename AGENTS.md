@@ -3,8 +3,8 @@
 CI (`.github/workflows/ci.yml`) enforces the mechanical rules: Python packaging, extension loading,
 skill frontmatter, test discovery. This file holds only what no check can catch.
 
-- A Git repository owns one Rex session; every worktree is a tab inside it, never a session of its
-  own. Reuse an existing worktree tab instead of starting a second session for it.
+- A project owns one Rex session (`mission project list`; without a project, the repository does);
+  every mission or worktree is a tab inside it, never a session of its own. Reuse an existing worktree tab instead of starting a second session for it.
 - Tests never launch live pi, nvim, or tmux sessions: fake the binary on `PATH` instead.
 - Register a rarely used tool with `exposure: "deferred"` and name it in the subagent profiles
   that need it; captains reach it through `tool_search`.

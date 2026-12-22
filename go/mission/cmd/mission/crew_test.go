@@ -22,6 +22,7 @@ import (
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/seat"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/missions"
 )
 
 const (
@@ -466,15 +467,31 @@ func TestStartSeatsPiCaptain(t *testing.T) {
 			t.Fatalf("a refused start seats nothing: %d windows, %d captains", n, len(c.calls(t, "pi")))
 		}
 	})
-	t.Run("headless", func(t *testing.T) {
+	t.Run("from outside Rex", func(t *testing.T) {
 		c := stubCrew(t)
+		c.rex.sessions, c.rex.windows = []string{"Walkie"}, map[string][]string{}
+		s, h := crewMission(t)
+		s.Projects = s.Store.Registry.(missions.Projects)
+		must(t, s.Projects.PutMissionProject(t.Context(), mission.Project{Name: "Missions", Repo: "dotfiles"}))
+		general(t, s, "start", h)
+		pi := c.waitCalls(t, "pi", 1)[0]
+		if created := c.rexArgs("session.create"); len(created) != 1 || created[0]["label"] != "Missions" {
+			t.Fatalf("the project gets one Rex session of its own: %+v", created)
+		}
+		if windows := c.rexArgs("session.new_window"); pi.has("-p") || len(windows) != 1 || windows[0]["session_id"] != "session:Missions" {
+			t.Fatalf("the captain is a live tab in the project's session: %q %+v", pi.Argv, windows)
+		}
+	})
+	t.Run("no Rex server", func(t *testing.T) {
+		c := stubCrew(t)
+		c.rex.down = true
 		s, h := crewMission(t)
 		general(t, s, "start", h)
 		pi := c.waitCalls(t, "pi", 1)[0]
 		r := load(t, s, h)
 		checkCaptainLaunch(t, pi)
 		if !pi.has("-p") || pi.flag("--session") != sortieField(t, r, 1, "session_file") || pi.Env["MISSION_ACTOR"] != crewCaptain || pi.Env["REX_BLOCK"] != "" {
-			t.Fatalf("outside rex the captain runs headless: %q %+v", pi.Argv, pi.Env)
+			t.Fatalf("without a Rex server the captain runs headless: %q %+v", pi.Argv, pi.Env)
 		}
 		if n := len(c.rexArgs("session.new_window")); n != 0 || sortieField(t, r, 1, "seat") != nil {
 			t.Fatalf("a headless captain has no tab: %d windows", n)
@@ -580,6 +597,22 @@ func TestTrooperFloats(t *testing.T) {
 	focus := c.rexArgs("session.focus_block")
 	if v.Action != "focused" || len(focus) != 1 || focus[0]["block_id"] != c.floats()[0].block {
 		t.Fatalf("open finds the float: %+v %+v", v, focus)
+	}
+}
+
+func TestAStepRunFromOutsideRexFloatsOverItsCaptain(t *testing.T) {
+	c := stubCrew(t)
+	t.Setenv("FAKE_CAPTAIN", `exec "$FAKE_TEST_SLEEP" 30`)
+	t.Setenv("FAKE_TROOPER", `exec "$FAKE_TEST_SLEEP" 30`)
+	s, h := crewMission(t)
+	general(t, s, "start", h)
+	c.waitCalls(t, "pi", 1)
+	_, e := generalCLI(t, s, "run", h, "S01", "--as", crewCaptain)
+	must(t, e)
+	trooper := c.waitCalls(t, "claude", 1)[0]
+	layers := c.rexArgs("session.new_layer")
+	if len(layers) != 1 || layers[0]["window_id"] != c.window("captain "+crewSlug) || trooper.has("-p") || trooper.Env["REX_BLOCK"] == "" {
+		t.Fatalf("the trooper is a live float in its mission's tab: %+v %q", layers, trooper.Argv)
 	}
 }
 
@@ -755,6 +788,7 @@ func TestResumeSameSortie(t *testing.T) {
 
 func TestAutoSortie(t *testing.T) {
 	c := stubCrew(t)
+	c.rex.down = true
 	t.Setenv(testBeat, beatInterval.String())
 	t.Setenv("FAKE_CAPTAIN", `while mission run S01; do :; done`)
 	t.Setenv("FAKE_TROOPER", `mission fail S01 --brief `+ledger.ShellQuote(testBrief(t, failureBrief)))

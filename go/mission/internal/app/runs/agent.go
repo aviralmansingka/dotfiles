@@ -87,7 +87,7 @@ func (s *Agents) OpenActor(actor, acting string, here *mission.Seat) (AgentView,
 	case role == mission.RoleCaptain:
 		return s.captain(v, acting, here)
 	}
-	return s.crew(v, acting, here)
+	return s.crew(v, acting)
 }
 
 func (s *Agents) commander(v AgentView, here *mission.Seat) (AgentView, error) {
@@ -182,18 +182,17 @@ func (s *Agents) captain(v AgentView, acting string, here *mission.Seat) (AgentV
 			return v, nil
 		}
 		v.Action = ActReseated
-		return v, s.Reseat(r.Handle)
+		if e := s.Reseat(r.Handle); e != nil {
+			return v, e
+		}
+		v.Session, e = s.Seats.Project(r)
+		return v, e
 	}
-	return s.captainTab(v, r, so, here)
+	return s.captainTab(v, r, so)
 }
 
-func (s *Agents) captainTab(v AgentView, r mission.Record, so mission.Sortie, here *mission.Seat) (AgentView, error) {
-	anchor := cmp.Or(so.Seat, here)
-	if anchor == nil {
-		v.Action, v.Reason = ActUnavailable, "no Rex seat to open "+v.Actor+"'s tab in"
-		return v, nil
-	}
-	session, e := s.Seats.SessionOf(anchor)
+func (s *Agents) captainTab(v AgentView, r mission.Record, so mission.Sortie) (AgentView, error) {
+	session, e := s.Seats.Home(r, so.Seat)
 	if e != nil {
 		return v, e
 	}
@@ -251,7 +250,7 @@ func (s *Agents) attemptOf(profile string) (mission.Record, mission.Attempt, boo
 	return owner, *latest, true, nil
 }
 
-func (s *Agents) crew(v AgentView, acting string, here *mission.Seat) (AgentView, error) {
+func (s *Agents) crew(v AgentView, acting string) (AgentView, error) {
 	r, a, ok, e := s.attemptOf(v.Actor)
 	if e != nil || !ok {
 		v.Action, v.Reason = ActUnavailable, "no ledger record for "+v.Actor
@@ -261,12 +260,8 @@ func (s *Agents) crew(v AgentView, acting string, here *mission.Seat) (AgentView
 	if v.Machine != s.Host.Machine() {
 		return s.remote(v), nil
 	}
-	anchor := s.captainSeat(r, a, here)
-	if anchor == nil {
-		v.Action, v.Reason, v.Command = ActUnavailable, "no Rex seat to open "+v.Actor+" in", "mission open --actor "+v.Actor
-		return v, nil
-	}
-	session, e := s.Seats.SessionOf(anchor)
+	anchor := captainSeat(r, a)
+	session, e := s.Seats.Home(r, anchor)
 	if e != nil {
 		return v, e
 	}
@@ -326,7 +321,7 @@ func (s *Agents) crew(v AgentView, acting string, here *mission.Seat) (AgentView
 	return v, e
 }
 
-func (s *Agents) captainSeat(r mission.Record, a mission.Attempt, here *mission.Seat) *mission.Seat {
+func captainSeat(r mission.Record, a mission.Attempt) *mission.Seat {
 	for _, n := range []int{a.Sortie, r.State.Sortie} {
 		if n >= 1 && n <= len(r.State.Sorties) {
 			if so := r.State.Sorties[n-1]; so.Seat != nil && so.Seat.Mux == "rex" {
@@ -334,7 +329,7 @@ func (s *Agents) captainSeat(r mission.Record, a mission.Attempt, here *mission.
 			}
 		}
 	}
-	return here
+	return nil
 }
 
 func (s *Agents) captainWindow(session string, r mission.Record, anchor *mission.Seat) (string, error) {
@@ -342,14 +337,16 @@ func (s *Agents) captainWindow(session string, r mission.Record, anchor *mission
 	if e != nil {
 		return "", e
 	}
-	if window, _ := seat.Holding(view, anchor.Block); window != "" {
-		return window, nil
+	if anchor != nil {
+		if window, _ := seat.Holding(view, anchor.Block); window != "" {
+			return window, nil
+		}
 	}
 	label := "captain " + r.Mission.Slug
 	if window, _ := seat.WindowLabelled(view, label); window != "" {
 		return window, nil
 	}
-	v, e := s.captainTab(AgentView{Actor: ledger.CaptainName(r)}, r, mission.Sortie{Seat: anchor}, anchor)
+	v, e := s.captainTab(AgentView{Actor: ledger.CaptainName(r)}, r, mission.Sortie{Seat: anchor})
 	return v.Window, e
 }
 

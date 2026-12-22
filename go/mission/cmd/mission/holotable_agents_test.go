@@ -46,6 +46,23 @@ func TestHolotableOFindsTheStepsAgentFromLabels(t *testing.T) {
 	}
 }
 
+func TestHolotableOShowsTheProjectsSessionWhenItIsNotThisOne(t *testing.T) {
+	d := newOpenDesk(t)
+	d.rex.sessions = append(d.rex.sessions, "desk")
+	d.rex.windows["desk"] = []string{"holotable"}
+	calls := fakeRemote(t, "exit 1")
+	desk := d.holotable(true)
+	desk.here = func() *mission.Seat {
+		return &mission.Seat{Mux: "rex", Session: "session:desk", Block: d.rex.rootBlock("desk", "holotable")}
+	}
+	r, e := desk.Open(holotable.AgentTarget{Author: "aviral/" + openTrooper}, "aviral")
+	must(t, e)
+	got, _ := os.ReadFile(calls)
+	if want := "rex do session.select session_id=session:dotfiles window_id=" + d.captainW; r.Flash != openTrooper+": maximized" || strings.TrimSpace(string(got)) != want {
+		t.Fatalf("Rex shows the agent's session: %+v %q", r, got)
+	}
+}
+
 func TestHolotableOOutsideRexCopiesTheCommand(t *testing.T) {
 	d := newOpenDesk(t)
 	r, e := d.holotable(false).Open(holotable.AgentTarget{Author: "aviral/" + openTrooper}, "aviral")

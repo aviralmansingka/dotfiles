@@ -116,7 +116,14 @@ func (s *app) reports() *claims.Reports {
 }
 
 func (s *app) seats() *seat.Seats {
-	return &seat.Seats{Rex: s.Rex, Procs: s.Procs, Files: s.Store, Exe: s.Exe}
+	return &seat.Seats{Homes: seat.Homes{Rex: s.Rex, Projects: s.projects}, Procs: s.Procs, Files: s.Store, Exe: s.Exe}
+}
+
+func (s *app) projects() ([]mission.Project, error) {
+	if s.Projects == nil {
+		return nil, nil
+	}
+	return s.Projects.MissionProjects(context.Background())
 }
 
 func (s *app) verifier() *verify.Verifier {
