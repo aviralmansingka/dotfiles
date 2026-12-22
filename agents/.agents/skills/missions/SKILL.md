@@ -118,8 +118,9 @@ uses one `captain <slug>` tab in it, and the CLI recreates a closed session.
 `mission run STEP` opens a minimized float in that tab, also from outside Rex.
 Tagging a finished Pi trooper, scout or judge reopens its session in a minimized
 float there, and tagging an ended captain resumes it in the tab. Both close
-after 30 idle minutes. The session's first tab, `commander`, is Cody's conversation
-for the project; a message to Cody reopens it.
+after 30 idle minutes, and so does a captain whose mission has succeeded. The
+session's first tab, `commander`, is Cody's conversation for the project; a
+message to Cody reopens it.
 No other session or tab owns that mission. Without a Rex server the captain runs
 detached and headless. A captain does not claim steps or edit code; it follows the orders
 written by `start`. The general can use the Rex `mission_start_pick` action.

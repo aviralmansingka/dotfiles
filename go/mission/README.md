@@ -518,7 +518,8 @@ Live test plan (a scratch repo and Linear team):
 A tagged captain, trooper, scout or judge whose session is Pi's resumes live, on a machine
 with `rex`: the captain in its mission's tab, the others in a minimized float over that tab.
 The pane picks up the tag, answers from the session itself, takes later tags, and closes
-after 30 idle minutes; a captain stays while its crew is awake. A running mission's captain
+after 30 idle minutes; a captain stays while its crew is awake. A seated captain
+also closes that way once its mission has succeeded. A running mission's captain
 takes its seat again instead. When the pane does not pick up the tag within a minute, the
 job fails and is retried like any other.
 

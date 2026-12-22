@@ -23,7 +23,8 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     const after = bridge.quietAfter();
     if (!after) return;
     const timer = quiet = setTimeout(async () => {
-      const busy = !ctx.isIdle() || ctx.ui.getEditorText?.() || await bridge.crewAwake().catch(() => true);
+      const busy = !ctx.isIdle() || ctx.ui.getEditorText?.() ||
+        await bridge.finished().then(done => !done || bridge.crewAwake()).catch(() => true);
       if (quiet !== timer) return;
       if (busy) closeWhenQuiet(ctx);
       else ctx.shutdown();

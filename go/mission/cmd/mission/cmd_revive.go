@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
 	"time"
 
 	"mission.local/prototype/internal/app/harness"
@@ -56,7 +55,7 @@ func cmdRevive(a Args, s *app) (any, error) {
 	defer cancel()
 	stopPresence, env := func() {}, append(os.Environ(), woken.Env...)
 	if tagged {
-		env = append(env, "MISSION_QUIET_EXIT="+strconv.Itoa(int(runs.QuietExit.Seconds())))
+		env = append(env, harness.QuietExit())
 	} else if !commander {
 		stopPresence = holdPresence(ctx, actor)
 	}

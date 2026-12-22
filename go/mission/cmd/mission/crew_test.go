@@ -448,7 +448,7 @@ func TestStartSeatsPiCaptain(t *testing.T) {
 		}
 		exe, exeErr := os.Executable()
 		must(t, exeErr)
-		if pi.Env["MISSION_ACTOR"] != crewCaptain || pi.Env["REX_BLOCK"] != captainBlock || pi.Env["MISSION_SORTIE"] != "1" || pi.Env["MISSION_HANDLE"] != h || pi.Env["MISSION_BIN"] != exe {
+		if pi.Env["MISSION_ACTOR"] != crewCaptain || pi.Env["REX_BLOCK"] != captainBlock || pi.Env["MISSION_SORTIE"] != "1" || pi.Env["MISSION_HANDLE"] != h || pi.Env["MISSION_BIN"] != exe || pi.Env["MISSION_QUIET_EXIT"] != "1800" {
 			t.Fatalf("captain env: %+v", pi.Env)
 		}
 		s1, s2 := strings.Index(text, "mission run "+h+" S01"), strings.Index(text, "mission run "+h+" S02")
