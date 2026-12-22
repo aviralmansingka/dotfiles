@@ -513,8 +513,15 @@ Live test plan (a scratch repo and Linear team):
 
 ## Cold wake
 
-`mission dispatch` answers a tag of any agent that has no live session. It is a
-plain process: no Rex, no tmux.
+`mission dispatch` answers a tag of any agent that has no live session.
+
+A tagged captain, trooper, scout or judge whose session is Pi's resumes live, on a machine
+with `rex`: the captain in its mission's tab, the others in a minimized float over that tab.
+The pane picks up the tag, answers from the session itself, takes later tags, and closes
+after 30 idle minutes; a captain stays while its crew is awake. A running mission's captain
+takes its seat again instead. When the pane does not pick up the tag within a minute, the
+job fails and is retried like any other. Every other agent, and crew on other harnesses,
+answers headless:
 
 - It follows the bus change cursor (and checks every 200 ms for backoffs and lapsed
   leases). Each unread tag of an agent (`$USER/PROFILE`) in a thread it follows,
@@ -716,7 +723,7 @@ Missions, decisions and agents:
 - **Projects** group mission channels in the sidebar; the Projects row lists each one's scope
   and channels. `A` on a channel row archives or restores it, and `.` shows archived channels.
 - `O` opens the agent behind the selected message in Rex: it focuses or maximizes a live pane,
-  or revives a finished session. A Clones lane for a dispatch turn opens its thread instead.
+  or revives a finished session, an ended captain's included. A Clones lane for a dispatch turn opens its thread instead.
   Outside Rex it copies the `mission open --actor` command.
 - `e` lists the shell commands in the selected message. Pick some and press `enter` to run
   them in Rex floats, or `y` to copy them, which also works outside Rex.

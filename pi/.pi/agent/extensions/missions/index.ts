@@ -16,6 +16,19 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     const w = watch = new AbortController();
     bridge.watchBus(pi, ctx, w.signal).finally(() => { if (watch === w) watch = undefined; });
   };
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+  const stay = () => { clearTimeout(quiet); quiet = undefined; };
+  const closeWhenQuiet = (ctx: any) => {
+    stay();
+    const after = bridge.quietAfter();
+    if (!after) return;
+    const timer = quiet = setTimeout(async () => {
+      const busy = !ctx.isIdle() || ctx.ui.getEditorText?.() || await bridge.crewAwake().catch(() => true);
+      if (quiet !== timer) return;
+      if (busy) closeWhenQuiet(ctx);
+      else ctx.shutdown();
+    }, after);
+  };
   const stopBus = () => {
     pauseBus();
     bridge.stopTyping();
@@ -41,14 +54,21 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     await bridge.registerBus(ctx);
     await bridge.startPresence();
     watchBus(ctx);
+    closeWhenQuiet(ctx);
     await bridge.restore(ctx);
     if (bridge.hint) await bridge.record(ctx, {type:"session-start",summary:"Pi session bound to the mission run"});
     await badge(ctx);
   }));
   pi.on("session_before_switch", guarded(async (_e: any, ctx: any) => { await bridge.record(ctx, { type: "session-end", summary: "Session switch; ownership preserved for resume" }); }));
-  pi.on("session_shutdown", guarded(async (_e: any, ctx: any) => { await stopBus(); await bridge.record(ctx, { type: "session-end", summary: "Session shutdown; preserve transcript and owner" }); }));
+  pi.on("session_shutdown", guarded(async (_e: any, ctx: any) => { stay(); await stopBus(); await bridge.record(ctx, { type: "session-end", summary: "Session shutdown; preserve transcript and owner" }); }));
+  let told = false;
   pi.on("before_agent_start", async (_e, ctx) => {
     bridge.lastOutcome = undefined;
+    if (bridge.env.MISSION_REVIVED) {
+      if (told) return;
+      told = true;
+      return { message: { customType: "mission-context", display: false, content: bridge.env.MISSION_REVIVED } };
+    }
     if (!bridge.hint) {
       if (bridge.expectedAttachment) return {message:{customType:"mission-context",display:false,content:"Restore the mission attachment before changing repository files."}};
       return;
@@ -85,11 +105,12 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     return patch;
   });
   pi.on("agent_end", guarded(async (event: any, ctx: any) => { await bridge.end(ctx, event); await badge(ctx); }));
-  pi.on("agent_start", pauseBus);
+  pi.on("agent_start", () => { stay(); pauseBus(); });
   pi.on("agent_before_settle", (event) => { bridge.lastOutcome = event.outcome; });
   pi.on("agent_settled", guarded(async (event: any, ctx: any) => {
     bridge.stopTyping();
     watchBus(ctx);
+    closeWhenQuiet(ctx);
     await bridge.settled(ctx, { ...event, outcome: bridge.lastOutcome });
     await badge(ctx);
   }));

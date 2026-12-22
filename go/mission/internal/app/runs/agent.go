@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"mission.local/prototype/internal/app/harness"
@@ -24,12 +25,13 @@ type Copies interface {
 
 type Agents struct {
 	*Opener
-	Checkouts  git.Checkouts
-	Refs       git.Refs
-	Copies     Copies
-	Exe        string
-	Reseat     func(handle string) error
-	Dispatcher func() bool
+	Checkouts   git.Checkouts
+	Refs        git.Refs
+	Copies      Copies
+	Exe         string
+	Reseat      func(handle string) error
+	CaptainArgv func() []string
+	Dispatcher  func() bool
 }
 
 type AgentView struct {
@@ -188,6 +190,12 @@ func (s *Agents) captain(v AgentView, acting string, here *mission.Seat) (AgentV
 		v.Session, e = s.Seats.Project(r)
 		return v, e
 	}
+	if e := mission.Allow(Profile(acting), "revive"); e == nil && !live {
+		if session, block, e := (Waker{s}).converse(r, "", false); e == nil {
+			v.Action, v.Session, v.Block = ActRevived, session, block
+			return v, s.Seats.Focus(session, block)
+		}
+	}
 	return s.captainTab(v, r, so)
 }
 
@@ -196,7 +204,7 @@ func (s *Agents) captainTab(v AgentView, r mission.Record, so mission.Sortie) (A
 	if e != nil {
 		return v, e
 	}
-	label := "captain " + r.Mission.Slug
+	label := captainLabel(r)
 	view, e := s.Seats.Layout(session)
 	if e != nil {
 		return v, e
@@ -215,7 +223,7 @@ func (s *Agents) captainTab(v AgentView, r mission.Record, so mission.Sortie) (A
 	resume := fmt.Sprintf("mission captain %s --sortie %d --resume", r.Handle, r.State.Sortie)
 	note := fmt.Sprintf("%s ended (%s is %s). Resume with: %s", v.Actor, r.Handle, cmp.Or(string(r.State.Status), "closed"), resume)
 	line := fmt.Sprintf("printf '%%s\\n' %s; exec %s -l", ledger.ShellQuote(note), ledger.ShellQuote(seat.LoginShell()))
-	window, block, e := s.Seats.Window(session, label, cwd, line)
+	window, block, e := s.Seats.Window(session, label, label, cwd, line)
 	if e != nil {
 		return v, e
 	}
@@ -312,7 +320,7 @@ func (s *Agents) crew(v AgentView, acting string) (AgentView, error) {
 		v.Action, v.Reason = ActUnavailable, e.Error()
 		return v, nil
 	}
-	line := strings.Join(append(append([]string{"exec", "env", "-u", "MISSION_ACTOR"}, ledger.ShellWords(ledger.StateEnv(s.Files.Root()))...), ledger.ShellQuote(s.Exe), "revive", ledger.ShellQuote(v.Actor), "--cwd", ledger.ShellQuote(cwd)), " ")
+	line := Waker{s}.reviveLine(v.Actor, cwd, false)
 	at, e := s.Seats.Overlay(session, window, ReviveLabel(v.Actor), cwd, line)
 	v.Action, v.Session, v.Window, v.Block = ActRevived, session, window, at.Block
 	if cwd != a.Cwd {
@@ -342,9 +350,17 @@ func (s *Agents) captainWindow(session string, r mission.Record, anchor *mission
 			return window, nil
 		}
 	}
-	label := "captain " + r.Mission.Slug
+	label := captainLabel(r)
 	if window, _ := seat.WindowLabelled(view, label); window != "" {
 		return window, nil
+	}
+	if home, block, e := (Waker{s}).converse(r, "", true); e == nil && home == session {
+		if view, e = s.Seats.Layout(session); e != nil {
+			return "", e
+		}
+		if window, _ := seat.Holding(view, block); window != "" {
+			return window, nil
+		}
 	}
 	v, e := s.captainTab(AgentView{Actor: ledger.CaptainName(r)}, r, mission.Sortie{Seat: anchor})
 	return v.Window, e
@@ -467,30 +483,47 @@ func CopyNote(cwd, step string) string {
 	return fmt.Sprintf("You are in %s, a detached copy of %s's work, not the mission worktree: don't commit here. Changes go through the captain with `mission retry`.", cwd, step)
 }
 
-func (s *Agents) Revival(profile, cwd string) (argv []string, env []string, err error) {
+type Revived struct {
+	Argv    []string
+	Env     []string
+	Harness string
+	Session string
+	Mission string
+	Step    string
+	Attempt string
+}
+
+func (s *Agents) Revival(profile, cwd string) (Revived, error) {
+	if role, _ := mission.RoleOf(profile); role == mission.RoleCaptain {
+		return Waker{s}.captainRevival(profile)
+	}
 	r, a, ok, e := s.attemptOf(profile)
 	if e != nil {
-		return nil, nil, e
+		return Revived{}, e
 	}
 	if !ok {
-		return nil, nil, mission.Problem("not_found", "no ledger record for %s", profile)
+		return Revived{}, mission.Problem("not_found", "no ledger record for %s", profile)
 	}
 	hs, e := harness.Named(cmp.Or(a.Harness, "pi"))
 	if e != nil {
-		return nil, nil, e
+		return Revived{}, e
 	}
 	if !hs.CanResume() || a.SessionID == "" {
-		return nil, nil, mission.Problem("not_found", "%s has no session to resume", profile)
+		return Revived{}, mission.Problem("not_found", "%s has no session to resume", profile)
 	}
 	session := a.SessionID
-	message := fmt.Sprintf("The general revived you to talk about %s of %s. No step is claimed for you, so don't complete or fail anything.", a.Step, r.Handle)
+	message := fmt.Sprintf("You were woken to talk about %s of %s. No step is claimed for you, so don't complete or fail anything.", a.Step, r.Handle)
 	if cwd != a.Cwd {
 		message += " " + CopyNote(cwd, a.Step)
 		_, session = sessionIn(hs, a, session, cwd)
 	}
-	argv = hs.WithModel(harness.Expand(hs.Resume, map[string]string{"session": session, "message": message}), a.Model)
-	env = []string{"MISSION_ACTOR=" + profile, "MISSION_HANDLE=" + r.Handle, "MISSION_RUN=", "MISSION_ATTEMPT=", "MISSION_STEP=", "MISSION_BRIEF=", "MISSION_ARTIFACT="}
-	return argv, env, nil
+	out := Revived{Harness: hs.Name, Session: session, Mission: r.Handle, Step: a.Step, Attempt: a.ID, Env: noRun(profile, r.Handle)}
+	if hs.Name == "pi" {
+		out.Env, message = append(out.Env, "MISSION_REVIVED="+message), ""
+	}
+	argv := harness.Expand(hs.Resume, map[string]string{"session": session, "message": message})
+	out.Argv = hs.WithModel(slices.DeleteFunc(argv, func(s string) bool { return s == "" }), a.Model)
+	return out, nil
 }
 
 func IsReviveCopy(cwd string) bool { return strings.HasSuffix(cwd, "-revive") }

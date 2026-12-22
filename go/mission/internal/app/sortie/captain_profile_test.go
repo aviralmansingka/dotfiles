@@ -66,8 +66,8 @@ func TestCaptainAndCommanderProfilesMatchTheLoadout(t *testing.T) {
 			checkLeadTools(t, profileTools(t, missionProfiles+profile))
 		})
 	}
-	if want := []string{hostApp.captainArgv()[0], "--tools", captainLoadout}; !reflect.DeepEqual(hostApp.captainArgv(), want) {
-		t.Fatalf("captain argv = %v, want %v", hostApp.captainArgv(), want)
+	if want := []string{hostApp.Argv()[0], "--tools", captainLoadout}; !reflect.DeepEqual(hostApp.Argv(), want) {
+		t.Fatalf("captain argv = %v, want %v", hostApp.Argv(), want)
 	}
 }
 
@@ -81,7 +81,7 @@ func TestCaptainArgvResolvesPiAbsolutely(t *testing.T) {
 	if path != abs {
 		t.Fatalf("PATH did not resolve the fixture: %s", path)
 	}
-	argv := hostApp.captainArgv()
+	argv := hostApp.Argv()
 	if argv[0] != abs {
 		t.Fatalf("captain argv[0] = %q, want the resolved binary %q", argv[0], abs)
 	}

@@ -139,9 +139,12 @@ func TestPiSessionMovesIntoTheCopy(t *testing.T) {
 		t.Fatalf("the original session changed: %s", b)
 	}
 	v := d.open(t, openTrooper, "aviral")
-	argv, _, e := d.s.agents().Revival(openTrooper, v.Worktree)
+	woken, e := d.s.agents().Revival(openTrooper, v.Worktree)
 	must(t, e)
-	if v.Worktree != room.Cwd || !strings.Contains(strings.Join(argv, " "), "--session "+room.Session+" ") {
-		t.Fatalf("O resumes the same moved session in the copy: %+v %q", v, argv)
+	if v.Worktree != room.Cwd || !strings.HasSuffix(strings.Join(woken.Argv, " "), "--session "+room.Session) {
+		t.Fatalf("O resumes the same moved session in the copy: %+v %q", v, woken.Argv)
+	}
+	if env := strings.Join(woken.Env, "\n"); !strings.Contains(env, "MISSION_REVIVED=You were woken to talk about S01 of "+d.h) || !strings.Contains(env, "don't commit here") {
+		t.Fatalf("pi hears where it is from its extension, without a turn: %s", env)
 	}
 }

@@ -34,7 +34,8 @@ Crew:
   mission fail STEP --brief FILE [--note TEXT]
   mission open STEP [RUN] [--go]           Focus a run or show its resume command
   mission open --actor NAME               Focus, maximize or revive an agent's Rex pane
-  mission revive NAME --cwd DIR           Resume a finished crew member here, holding its presence
+  mission revive NAME --cwd DIR [--tagged]
+                                          Resume a captain or finished crew member here; --tagged closes it when idle
   mission run STEP [--harness H] [--model M] [--headless] [--fresh] [--take]
       Without --harness the step's labels name the harness and model
   mission run STEP [--agent NAME] -- COMMAND ARGS...

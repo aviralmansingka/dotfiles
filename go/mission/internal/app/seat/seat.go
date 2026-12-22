@@ -73,12 +73,12 @@ func (s *Seats) sessions() (map[string]string, error) {
 	return out, nil
 }
 
-func (s *Seats) Window(session, label, cwd, line string) (window, block string, err error) {
+func (s *Seats) Window(session, label, name, cwd, line string) (window, block string, err error) {
 	shell := LoginShell()
 	v, e := s.Rex.Call("session.new_window", map[string]any{
 		"session_id":   session,
 		"window_label": label,
-		"layout": map[string]any{"block": map[string]any{"flavor": TerminalFlavor, "label": label,
+		"layout": map[string]any{"block": map[string]any{"flavor": TerminalFlavor, "label": name,
 			"options": map[string]any{"command": []any{shell, "-l", "-c", line}, "cwd": cwd, "shell": filepath.Base(shell)}}},
 	})
 	if e != nil {
@@ -87,14 +87,14 @@ func (s *Seats) Window(session, label, cwd, line string) (window, block string, 
 	return text(v["window_id"]), seatedBlock(v), nil
 }
 
-func (s *Seats) Tab(session, label, cwd, line string) (window, block string, err error) {
+func (s *Seats) Tab(session, label, name, cwd, line string) (window, block string, err error) {
 	view, e := s.Rex.Call("session.view", map[string]any{"session_id": session})
 	if e != nil {
 		return "", "", rexProblem("session.view", e)
 	}
 	window, anchor := tiledWindow(view, label)
 	if anchor == "" {
-		return s.Window(session, label, cwd, line)
+		return s.Window(session, label, name, cwd, line)
 	}
 	shell := LoginShell()
 	v, e := s.Rex.Call("session.new_split", map[string]any{
@@ -103,7 +103,7 @@ func (s *Seats) Tab(session, label, cwd, line string) (window, block string, err
 		"direction":  "horizontal",
 		"side":       "before",
 		"focus":      true,
-		"layout": map[string]any{"block": map[string]any{"flavor": TerminalFlavor, "label": label,
+		"layout": map[string]any{"block": map[string]any{"flavor": TerminalFlavor, "label": name,
 			"options": map[string]any{"command": []any{shell, "-l", "-c", line}, "cwd": cwd, "shell": filepath.Base(shell)}}},
 	})
 	if e != nil {
@@ -233,37 +233,44 @@ func (s *Seats) Float(h string, a mission.Attempt, req harness.Run, anchor *miss
 	if e != nil {
 		return mission.Seat{}, e
 	}
-	view, e := s.Rex.Call("session.view", map[string]any{"session_id": session})
+	view, e := s.Layout(session)
 	if e != nil {
-		return mission.Seat{}, rexProblem("session.view", e)
+		return mission.Seat{}, e
 	}
-	window, floating := windowHolding(view, anchor.Block)
+	window, _ := Holding(view, anchor.Block)
 	if window = cmp.Or(window, anchor.Window); window == "" {
 		return mission.Seat{}, mission.Problem("rex_error", "no rex window holds block %q", anchor.Block)
 	}
-	offset := floatBase + floatStep*float64(floating%floatSteps)
 	label := fmt.Sprintf("%s %s %s", strings.SplitN(h, "/", 2)[1], a.Step, a.Agent)
+	at, e := s.Minimized(view, session, window, label, a.Cwd, s.RunLine(s.Exe, h, a, req))
+	at.Session = cmp.Or(anchor.Session, session)
+	return at, e
+}
+
+func (s *Seats) Minimized(view map[string]any, session, window, label, cwd, line string) (mission.Seat, error) {
+	offset := floatBase + floatStep*float64(floatsIn(view, window)%floatSteps)
+	shell := LoginShell()
 	v, e := s.Rex.Call("session.new_layer", map[string]any{
 		"session_id": session,
 		"window_id":  window,
 		"bounds":     map[string]any{"x": offset, "y": offset, "w": floatSize, "h": floatSize},
 		"focus":      false,
 		"layout": map[string]any{"block": map[string]any{"flavor": TerminalFlavor, "label": label,
-			"options": map[string]any{"command": []any{LoginShell(), "-l", "-c", s.RunLine(s.Exe, h, a, req)}, "cwd": a.Cwd, "shell": filepath.Base(LoginShell())}}},
+			"options": map[string]any{"command": []any{shell, "-l", "-c", line}, "cwd": cwd, "shell": filepath.Base(shell)}}},
 	})
 	if e != nil {
 		return mission.Seat{}, rexProblem("session.new_layer", e)
 	}
 	block, layer := seatedBlock(v), text(v["layer_id"])
 	if block == "" {
-		return mission.Seat{}, mission.Problem("rex_error", "rex created the float for %s without returning its block id", a.ID)
+		return mission.Seat{}, mission.Problem("rex_error", "rex created the float %q without returning its block id", label)
 	}
 	if layer != "" {
 		if _, e := s.Rex.Call("session.set_layer_state", map[string]any{"session_id": session, "layer_id": layer, "state": "minimized"}); e != nil {
 			return mission.Seat{}, rexProblem("session.set_layer_state", e)
 		}
 	}
-	return mission.Seat{Mux: "rex", Session: cmp.Or(anchor.Session, session), Window: window, Block: block, Layer: layer}, nil
+	return mission.Seat{Mux: "rex", Session: session, Window: window, Block: block, Layer: layer}, nil
 }
 
 func (s *Seats) RunLine(exe, h string, a mission.Attempt, req harness.Run) string {
@@ -324,28 +331,22 @@ func LoginShell() string {
 	return "/bin/sh"
 }
 
-func windowHolding(view map[string]any, block string) (string, int) {
+func floatsIn(view map[string]any, window string) int {
+	floating := 0
 	windows, _ := view["windows"].([]any)
 	for _, w := range windows {
 		wm, _ := w.(map[string]any)
+		if text(wm["window_id"]) != window {
+			continue
+		}
 		layers, _ := wm["layers"].([]any)
-		holds, floating := false, 0
 		for _, l := range layers {
-			lm, _ := l.(map[string]any)
-			if text(lm["kind"]) == "floating" {
+			if lm, _ := l.(map[string]any); text(lm["kind"]) == "floating" {
 				floating++
 			}
-			blocks, _ := lm["blocks"].([]any)
-			for _, b := range blocks {
-				bm, _ := b.(map[string]any)
-				holds = holds || text(bm["block_id"]) == block
-			}
-		}
-		if holds {
-			return text(wm["window_id"]), floating
 		}
 	}
-	return "", 0
+	return floating
 }
 
 func seatedBlock(v map[string]any) string {

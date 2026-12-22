@@ -168,7 +168,7 @@ func (s *app) agents() *runs.Agents {
 		Reseat: func(h string) error {
 			_, e := s.captains().Seat(h, true)
 			return e
-		}, Dispatcher: func() bool { return osproc.UnitEnabled(runs.DispatchUnit) }}
+		}, CaptainArgv: s.captains().Argv, Dispatcher: func() bool { return osproc.UnitEnabled(runs.DispatchUnit) }}
 }
 
 func (s *app) views() *views.Views {

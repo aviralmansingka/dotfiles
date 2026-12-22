@@ -303,6 +303,14 @@ export class MissionBridge {
     this.presence = undefined;
     return this.busCall(["presence", "--off"]).catch(() => {});
   }
+  quietAfter() { return this.env.MISSION_REVIVED ? 1000 * (Number(this.env.MISSION_QUIET_EXIT) || 0) : 0; }
+  async crewAwake() {
+    const mission = /^captain-(.+)$/.exec(this.env.MISSION_ACTOR || "")?.[1];
+    if (!mission) return false;
+    const { actors } = await this.busCall(["actors"]);
+    const crew = new RegExp(`/(trooper|scout|judge)-${mission}-\\d+$`);
+    return actors.some(actor => crew.test(actor.id) && Date.parse(actor.live_until) > Date.now());
+  }
   busCall(args, signal) {
     const actor = this.env.MISSION_ACTOR || (this.hint && !this.hint.wrapped && this.attachedActor(this.hint.handle)) || this.env.PI_SUBAGENT_NAME;
     if (!actor) throw new Error("Set MISSION_ACTOR before sending a Holotable message.");
@@ -457,6 +465,7 @@ export class MissionBridge {
   async restore(ctx) {
     this.hint = null; this.error = null; this.surfaceSession = null; this.expectedAttachment = false;
     this.ledgerAttempt = null;
+    if (this.env.MISSION_REVIVED) return null;
     const file = this.key(ctx);
     if (existsSync(file)) {
       this.expectedAttachment = true;

@@ -15,9 +15,11 @@ type rexFake struct {
 	down     bool
 	blocks   map[string]string
 	ids      map[string]string
+	labels   map[string]string
 	floats   []fakeFloat
 	splits   map[string][]string
 	zoomed   string
+	active   string
 	spawn    func(block string, options map[string]any)
 }
 
@@ -47,7 +49,7 @@ func (f *rexFake) started(block string, a map[string]any) {
 }
 
 func newRexFake() *rexFake {
-	return &rexFake{windows: map[string][]string{}, blocks: map[string]string{}, ids: map[string]string{}, splits: map[string][]string{}}
+	return &rexFake{windows: map[string][]string{}, blocks: map[string]string{}, ids: map[string]string{}, labels: map[string]string{}, splits: map[string][]string{}}
 }
 
 func (f *rexFake) id(kind string) string {
@@ -86,7 +88,7 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 				}}, f.floatsIn(id)...),
 			})
 		}
-		return map[string]any{"label": label, "windows": out}, nil
+		return map[string]any{"label": label, "windows": out, "active_window_id": f.active}, nil
 	case "session.new_window":
 		label := f.labelOf(text(a["session_id"]))
 		win := text(a["window_label"])
@@ -94,6 +96,8 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 		delete(f.blocks, label+"/"+win)
 		f.windows[label] = append(f.windows[label], win)
 		block := f.rootBlock(label, win)
+		f.active = f.windowID(label, win)
+		f.named(block, a)
 		f.started(block, a)
 		return map[string]any{"window_id": f.windowID(label, win), "block_ids": []any{block}}, nil
 	case "session.new_split":
@@ -104,6 +108,8 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 				if f.rootBlock(label, win) == anchor || slices.Contains(f.splits[id], anchor) {
 					block := f.id("block")
 					f.splits[id] = append(f.splits[id], block)
+					f.active = id
+					f.named(block, a)
 					f.started(block, a)
 					return map[string]any{"block_ids": []any{block}}, nil
 				}
@@ -137,6 +143,7 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 		f.zoomed = text(a["block_id"])
 		return map[string]any{"block_id": f.zoomed, "zoomed": a["zoom"] != false}, nil
 	case "session.focus_window":
+		f.active = text(a["window_id"])
 		return map[string]any{"window_id": text(a["window_id"])}, nil
 	case "session.focus_block":
 		return map[string]any{"block_id": text(a["block_id"])}, nil
@@ -162,7 +169,18 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 	return nil, fmt.Errorf("unexpected Rex method %q", method)
 }
 
+func (f *rexFake) named(block string, a map[string]any) {
+	layout, _ := a["layout"].(map[string]any)
+	spec, _ := layout["block"].(map[string]any)
+	if label := text(spec["label"]); label != "" {
+		f.labels[label] = block
+	}
+}
+
 func (f *rexFake) resolve(kind, query string) map[string]any {
+	if block := f.labels[query]; kind == "block" && block != "" {
+		query = block
+	}
 	found := func(target map[string]any) map[string]any {
 		target["kind"] = kind
 		return map[string]any{"results": []any{map[string]any{"status": "resolved", "target": target}}}
