@@ -89,7 +89,7 @@ func (s *Opener) Open(h, stepID, runID string, run bool) (OpenView, error) {
 		return out, e
 	}
 	label := fmt.Sprintf("%s %s %s", r.Mission.Slug, a.Step, a.Agent)
-	window, _, e := s.Seats.Window(session, label, a.Cwd, line)
+	window, _, e := s.Seats.Window(session, label, label, a.Cwd, line)
 	if e != nil {
 		return out, e
 	}

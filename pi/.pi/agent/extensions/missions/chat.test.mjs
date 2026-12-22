@@ -63,13 +63,13 @@ const human = async (root, ...args) =>
 // A Pi session for one clone. A follow-up with triggerTurn runs a turn the way
 // Pi does: agent_start, the message lands (message_end), the model replies with
 // the mission tool when the message tags this clone, turn_end, agent_settled.
-async function clone(root, actor, { turns = true, chatty = false, hello = true } = {}) {
+async function clone(root, actor, { turns = true, chatty = false, hello = true, env = {} } = {}) {
   const factory = await loadFactory();
-  const events = {}, tools = {}, delivered = [], calls = [];
+  const events = {}, tools = {}, delivered = [], calls = [], closed = [];
   const { run, drained } = trackedRunner(calls);
   let idle = true, turn = Promise.resolve();
   const ctx = { cwd: root, sessionManager: { getSessionId: () => actor, getSessionFile: () => join(root, actor + ".jsonl") },
-    hasPendingMessages: () => false, isIdle: () => idle, ui: { notify() {}, setStatus() {} } };
+    hasPendingMessages: () => false, isIdle: () => idle, shutdown: () => { closed.push(performance.now()); }, ui: { notify() {}, setStatus() {} } };
   const runTurn = async message => {
     idle = false;
     await events.agent_start({}, ctx);
@@ -89,14 +89,14 @@ async function clone(root, actor, { turns = true, chatty = false, hello = true }
       delivered.push({ ...message, options, at: performance.now() });
       if (turns && options.deliverAs === "followUp" && options.triggerTurn) turn = turn.then(() => runTurn(message));
     },
-  }, { env: busEnv(root, { MISSION_ACTOR: actor }), run });
+  }, { env: busEnv(root, { MISSION_ACTOR: actor, ...env }), run });
   sessionClosers.get(root).push(async () => { await events.session_shutdown({}, ctx); await drained(); });
   await events.session_start({}, ctx);
   if (hello) {
     const r = await tools.mission.execute("hello", { action: "post", channel, text: `${actor} online.` }, null, null, ctx);
     assert.equal(r.isError, undefined, r.content[0].text);
   }
-  return { actor, delivered, calls, events, ctx, tools, turn: () => turn };
+  return { actor, delivered, closed, calls, events, ctx, tools, turn: () => turn };
 }
 
 async function until(check, ms) {
@@ -278,4 +278,24 @@ test("a running clone holds a presence lease for mission dispatch and drops it a
   const deadline = performance.now() + 2000;
   while (await live() && performance.now() < deadline) await sleep(20);
   assert.equal(await live(), undefined, "the lease is dropped at shutdown");
+});
+
+test("a revived clone hears where it is once, keeps its tools, and closes when quiet", needsCLI, async t => {
+  const root = busRoot(t, "pi-mission-revived-");
+  const env = { MISSION_REVIVED: "You were woken to talk about S01.", MISSION_HANDLE: "dotfiles/demo", MISSION_QUIET_EXIT: "1" };
+  const trooper = await clone(root, "trooper-demo-1", { hello: false, env });
+  assert.match((await trooper.events.before_agent_start({}, trooper.ctx)).message.content, /woken to talk about S01/);
+  assert.equal(await trooper.events.before_agent_start({}, trooper.ctx), undefined);
+  assert.equal(await trooper.events.tool_call({ toolName: "edit", input: {} }, trooper.ctx), undefined);
+  assert.ok(await until(() => trooper.closed.length > 0, 4000), "a quiet revived clone closes");
+});
+
+test("a revived captain stays open while its crew is awake", needsCLI, async t => {
+  const root = busRoot(t, "pi-mission-captain-");
+  const trooper = await clone(root, "trooper-demo-1", { hello: false });
+  const captain = await clone(root, "captain-demo", { hello: false, env: { MISSION_REVIVED: "Woken.", MISSION_QUIET_EXIT: "1" } });
+  await sleep(2500);
+  assert.equal(captain.closed.length, 0);
+  await trooper.events.session_shutdown({}, trooper.ctx);
+  assert.ok(await until(() => captain.closed.length > 0, 4000), "it closes once the crew is gone");
 });

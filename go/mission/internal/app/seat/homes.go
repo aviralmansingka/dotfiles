@@ -21,25 +21,46 @@ func (s *Homes) Home(r mission.Record, at *mission.Seat) (string, error) {
 }
 
 func (s *Homes) Project(r mission.Record) (string, error) {
-	var projects []mission.Project
-	if s.Projects != nil {
-		var e error
-		if projects, e = s.Projects(); e != nil {
-			return "", e
-		}
-	}
-	name := mission.ProjectName(projects, r.Mission.Repo, r.Mission.Labels)
-	if id, e := s.labelled(name); e != nil || id != "" {
+	name, id, e := s.project(r)
+	if e != nil || id != "" {
 		return id, e
 	}
 	if _, e := s.Rex.Call("session.create", map[string]any{"label": name}); e != nil {
 		return "", rexProblem("session.create", e)
 	}
-	id, e := s.labelled(name)
+	id, e = s.labelled(name)
 	if e == nil && id == "" {
 		e = mission.Problem("rex_error", "rex created session %q but does not list it", name)
 	}
 	return id, e
+}
+
+func (s *Homes) Opened(r mission.Record) (string, error) {
+	_, id, e := s.project(r)
+	return id, e
+}
+
+func (s *Homes) project(r mission.Record) (name, id string, err error) {
+	var projects []mission.Project
+	if s.Projects != nil {
+		if projects, err = s.Projects(); err != nil {
+			return "", "", err
+		}
+	}
+	name = mission.ProjectName(projects, r.Mission.Repo, r.Mission.Labels)
+	id, err = s.labelled(name)
+	return name, id, err
+}
+
+func (s *Homes) Refocus(session string, view map[string]any) error {
+	window := text(view["active_window_id"])
+	if window == "" {
+		return nil
+	}
+	if _, e := s.Rex.Call("session.focus_window", map[string]any{"session_id": session, "window_id": window}); e != nil {
+		return rexProblem("session.focus_window", e)
+	}
+	return nil
 }
 
 func (s *Homes) labelled(name string) (string, error) {

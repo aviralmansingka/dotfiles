@@ -42,7 +42,7 @@ type Captains struct {
 	BeatEvery time.Duration
 }
 
-func (s *Captains) captainArgv() []string {
+func (s *Captains) Argv() []string {
 	path, e := s.Procs.LookPath("pi")
 	if e != nil {
 		path = "pi"
@@ -165,7 +165,7 @@ func (s *Captains) Seat(h string, resume bool) (CaptainView, error) {
 
 func (s *Captains) captainTab(r mission.Record, session, cwd string, args []string) (mission.Seat, error) {
 	label := "captain " + r.Mission.Slug
-	window, block, e := s.Seats.Tab(session, label, cwd, captainLine(r, ledger.StateEnv(s.Files.Root()), s.Exe, args))
+	window, block, e := s.Seats.Tab(session, label, label, cwd, captainLine(r, ledger.StateEnv(s.Files.Root()), s.Exe, args))
 	if e != nil {
 		return mission.Seat{}, e
 	}
@@ -214,7 +214,7 @@ func (s *Captains) SuperviseCaptain(h string, n int, headless, resume bool) (any
 			template = pi.ResumeHeadless
 		}
 	}
-	argv := pi.WithModel(append(s.captainArgv(), harness.Expand(template, vars)[1:]...), r.Mission.Labels["captain_model"])
+	argv := pi.WithModel(append(s.Argv(), harness.Expand(template, vars)[1:]...), r.Mission.Labels["captain_model"])
 	spec := proc.Spec{Argv: argv, Dir: cwd, Stdout: os.Stdout, Stderr: os.Stderr}
 	spec.Env = append(append(os.Environ(), ledger.StateEnv(s.Files.Root())...),
 		"MISSION_BIN="+s.Exe, "MISSION_ACTOR="+ledger.CaptainName(r), "MISSION_HANDLE="+h,

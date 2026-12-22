@@ -36,6 +36,10 @@ type Crew interface {
 	Machine() string
 }
 
+type Panes interface {
+	Wake(actor string, w Wake) error
+}
+
 var crewProfile = regexp.MustCompile(`^((trooper|scout|judge)-.+-[0-9]+|captain-.+)$`)
 
 func IsCrew(actor string) bool {
@@ -104,7 +108,7 @@ func (c *LedgerCrew) Enter(actor, session string, w Wake) (Room, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	key := a.Cwd + "\x00" + a.Step
-	cwd, moved, err := c.Agents.Isolate(r, *a, session, c.rooms[key] > 0)
+	cwd, moved, err := c.Agents.Isolate(r, *a, session, c.rooms[key] > 0 || runs.Shared(c.Agents.Seats, r, *a))
 	if err != nil {
 		return room, err
 	}
@@ -122,10 +126,24 @@ func (c *LedgerCrew) Enter(actor, session string, w Wake) (Room, error) {
 		defer c.mu.Unlock()
 		if c.rooms[key]--; c.rooms[key] == 0 {
 			delete(c.rooms, key)
-			_, _ = c.Agents.Copies.DropIfClean(cwd)
+			if !runs.Shared(c.Agents.Seats, r, *a) {
+				_, _ = c.Agents.Copies.DropIfClean(cwd)
+			}
 		}
 	}
 	return room, nil
+}
+
+func (c *LedgerCrew) Wake(actor string, w Wake) error {
+	_, profile, _ := strings.Cut(actor, "/")
+	records, err := c.Worktree.Ledger.Records.List()
+	if err != nil {
+		return err
+	}
+	_, a := latestAttempt(records, profile)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return runs.Waker{Agents: c.Agents}.Wake(profile, w.Cwd, a != nil && c.rooms[a.Cwd+"\x00"+a.Step] > 0)
 }
 
 func (c *LedgerCrew) captain(r mission.Record) Wake {

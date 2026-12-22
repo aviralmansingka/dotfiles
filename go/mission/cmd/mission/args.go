@@ -28,6 +28,7 @@ func parseArgs(argv []string) (Args, error) {
 	booleans["go"] = true
 	booleans["record"] = true
 	booleans["resume"] = true
+	booleans["tagged"] = true
 	booleans["once"] = true
 	booleans["dry-run"] = true
 	booleans["include-active"] = true

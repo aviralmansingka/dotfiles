@@ -237,6 +237,7 @@ type Ran struct {
 type Dispatcher struct {
 	Ran       func(ctx context.Context, r Ran)
 	Crew      Crew
+	Panes     Panes
 	GitHub    grant.Issuer
 	Linear    grant.Issuer
 	store     Bus
@@ -246,6 +247,7 @@ type Dispatcher struct {
 	log       io.Writer
 	tick      time.Duration
 	pause     time.Duration
+	pickup    time.Duration
 	wake      chan struct{}
 	running   atomic.Int32
 	mu        sync.Mutex
@@ -263,10 +265,11 @@ const (
 	wakeTTL   = 10 * time.Second
 	maxPause  = 15 * time.Second
 	insistFor = 90 * time.Second
+	pickupFor = time.Minute
 )
 
 func New(store Bus, cfg Config, harnesses Harnesses, procs proc.Starter, log io.Writer) *Dispatcher {
-	return &Dispatcher{store: store, cfg: cfg, harnesses: harnesses, procs: procs, log: log, tick: 200 * time.Millisecond, pause: time.Second, wake: make(chan struct{}, 1), seen: map[int64]bool{}, wakes: map[string]cachedWake{}}
+	return &Dispatcher{store: store, cfg: cfg, harnesses: harnesses, procs: procs, log: log, tick: 200 * time.Millisecond, pause: time.Second, pickup: pickupFor, wake: make(chan struct{}, 1), seen: map[int64]bool{}, wakes: map[string]cachedWake{}}
 }
 
 func (d *Dispatcher) Settle(tick time.Duration) { d.tick = tick }
@@ -426,17 +429,39 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		end("skipped", "the message is gone")
 		return
 	}
-	if _, err := d.store.React(ctx, j.Actor, m.ID, "eyes", false); err != nil {
-		d.logf("job %d: react: %v", j.ID, err)
-	}
-	if _, err := d.store.MarkRead(ctx, j.Actor, []int64{m.ID}); err != nil {
-		d.logf("job %d: mark read: %v", j.ID, err)
-	}
 	giveUp := func(reason string) {
 		if _, perr := d.post(ctx, j, *m, j.Actor+" couldn't start: "+reason, map[string]string{"dispatch": "failed"}, "dispatch-"+strconv.FormatInt(j.ID, 10)+"-failed"); perr != nil {
 			d.logf("job %d: %v", j.ID, perr)
 		}
 		end("failed", reason)
+	}
+	again := func(err error) {
+		if ctx.Err() != nil {
+			d.store.RetryDispatch(context.Background(), j.ID, time.Now(), "interrupted")
+			return
+		}
+		reason := oneLine(err.Error())
+		if j.Tries < d.cfg.Tries {
+			at := time.Now().Add(d.cfg.Backoff << (j.Tries - 1))
+			d.store.RetryDispatch(context.Background(), j.ID, at, reason)
+			d.logf("job %d %s #%d: try %d failed, retry at %s: %s", j.ID, j.Actor, j.Message, j.Tries, at.Format(time.TimeOnly), reason)
+			return
+		}
+		giveUp(reason)
+	}
+	if d.Panes != nil && crew.Harness == "pi" && crew.Session != "" && crew.Unavailable == "" {
+		if err := d.seat(ctx, j, m.Channel, crew); err != nil {
+			again(err)
+			return
+		}
+		end("done", "picked up in its Rex pane in "+time.Since(started).Round(time.Millisecond).String())
+		return
+	}
+	if _, err := d.store.React(ctx, j.Actor, m.ID, "eyes", false); err != nil {
+		d.logf("job %d: react: %v", j.ID, err)
+	}
+	if _, err := d.store.MarkRead(ctx, j.Actor, []int64{m.ID}); err != nil {
+		d.logf("job %d: mark read: %v", j.ID, err)
 	}
 	if crew.Unavailable != "" {
 		giveUp(crew.Unavailable)
@@ -460,18 +485,11 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		defer room.Leave()
 		ac.Cwd, sess.Session, note = room.Cwd, room.Session, room.Note
 	}
-	rctx, stop := context.WithCancel(ctx)
-	var beats sync.WaitGroup
-	beats.Add(1)
-	go func() {
-		defer beats.Done()
-		d.beat(rctx, j, m.Channel)
-	}()
+	rctx, stop := d.beating(ctx, j, m.Channel)
 	reply, session, err := d.exec(rctx, ac, j, m.Channel, sess, prompt(j, thread, *m, sess.LastMessage, d.cfg.personas[ac.PromptFile], sess.Session == "", resumed, note))
 	stop()
-	beats.Wait()
 	if ctx.Err() != nil {
-		d.store.RetryDispatch(context.Background(), j.ID, time.Now(), "interrupted")
+		again(ctx.Err())
 		return
 	}
 	var posted bus.PostResult
@@ -479,14 +497,7 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		posted, err = d.post(ctx, j, *m, reply, nil, "dispatch-"+strconv.FormatInt(j.ID, 10))
 	}
 	if err != nil {
-		reason := oneLine(err.Error())
-		if j.Tries < d.cfg.Tries {
-			at := time.Now().Add(d.cfg.Backoff << (j.Tries - 1))
-			d.store.RetryDispatch(context.Background(), j.ID, at, reason)
-			d.logf("job %d %s #%d: try %d failed, retry at %s: %s", j.ID, j.Actor, j.Message, j.Tries, at.Format(time.TimeOnly), reason)
-			return
-		}
-		giveUp(reason)
+		again(err)
 		return
 	}
 	if session != "" {
@@ -495,6 +506,40 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		})
 	}
 	end("done", fmt.Sprintf("replied #%d with %s in %s", posted.Message.ID, ac.Harness, time.Since(started).Round(time.Millisecond)))
+}
+
+func (d *Dispatcher) seat(ctx context.Context, j bus.DispatchJob, channel string, w Wake) error {
+	unread := func() (bool, error) {
+		got, err := d.store.Inbox(ctx, bus.InboxQuery{Actor: j.Actor, UnreadOnly: true, After: j.Message - 1, Limit: 1})
+		return len(got) == 1 && got[0].Message.ID == j.Message, err
+	}
+	if waiting, err := unread(); err != nil || !waiting {
+		return err
+	}
+	rctx, stop := d.beating(ctx, j, channel)
+	defer stop()
+	if err := d.Panes.Wake(j.Actor, w); err != nil {
+		return err
+	}
+	for deadline := time.Now().Add(d.pickup); time.Now().Before(deadline); sleep(rctx, d.tick) {
+		if waiting, err := unread(); err == nil && !waiting {
+			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+	return fmt.Errorf("its Rex pane did not pick up the message within %s", d.pickup)
+}
+
+func (d *Dispatcher) beating(ctx context.Context, j bus.DispatchJob, channel string) (context.Context, func()) {
+	rctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		d.beat(rctx, j, channel)
+	}()
+	return rctx, func() { cancel(); <-done }
 }
 
 func (d *Dispatcher) insist(j bus.DispatchJob, what string, do func(context.Context) error) error {

@@ -152,8 +152,9 @@ func TestOpenActorRevivesInADetachedCopyWhileAnotherStepHoldsTheWorktree(t *test
 	if b, e := os.ReadFile(dst); e != nil || !strings.Contains(string(b), "sess-1") {
 		t.Fatalf("claude finds its session in the copy's project folder: %v", e)
 	}
-	argv, env, e := d.s.agents().Revival(openTrooper, copyDir)
+	woken, e := d.s.agents().Revival(openTrooper, copyDir)
 	must(t, e)
+	argv, env := woken.Argv, woken.Env
 	if strings.Join(argv[:5], " ") != "claude --model sonnet --resume sess-1" || !strings.Contains(argv[5], "detached copy of S01") {
 		t.Fatalf("revive resumes the trooper's claude session and tells it where it is: %q", argv)
 	}

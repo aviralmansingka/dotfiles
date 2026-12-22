@@ -47,7 +47,11 @@ const dispatchHelp = `Cold wake (the same bus store):
       recorded: see mission usage.
       A crew member (captain-, trooper-, scout- or judge-) is claimed only on
       the machine its latest ledger attempt ran on, and resumes that harness
-      session with its harness and model. Once its attempt has ended it works
+      session with its harness and model. Where rex is installed, a pi session
+      resumes live in its project's Rex session: the captain in its mission's
+      tab, a trooper, scout or judge in a minimized float over that tab. It
+      answers from there, takes later tags, and closes after 30 idle minutes.
+      Other harnesses answer headless. Once its attempt has ended it works
       in a detached copy of the mission worktree (<worktree>-<step>-revive),
       so it never shares files with the live step; a copy with no changes is
       removed after the turn. When the worktree is gone it replies
@@ -94,7 +98,11 @@ func cmdDispatch(a Args, parseErr error) int {
 		return emit(nil, err)
 	}
 	if s, err := loadApp(statePath(a), "mission dispatch"); err == nil {
-		d.Crew = &dispatchapp.LedgerCrew{Worktree: s.worktree(), Agents: s.agents()}
+		crew := &dispatchapp.LedgerCrew{Worktree: s.worktree(), Agents: s.agents()}
+		d.Crew = crew
+		if _, err := s.Procs.LookPath("rex"); err == nil {
+			d.Panes = crew
+		}
 	} else {
 		fmt.Fprintf(os.Stderr, "mission dispatch: no ledger, so crew tags stay queued: %v\n", err)
 	}
