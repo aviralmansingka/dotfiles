@@ -22,6 +22,8 @@ import (
 )
 
 type Commands interface {
+	Adopt(m mission.Mission, t mission.Ticket, closed []string, event mission.PendingSync) error
+	Complete(handle, note string) error
 	Redefine(handle string, next mission.Mission) error
 	Decide(handle, checkpoint string, ruling mission.Ruling, note, actor string) error
 	Cancel(handle, note string) error
@@ -168,7 +170,7 @@ func (s *Sync) push(ctx context.Context, handle string) error {
 		if err != nil {
 			return err
 		}
-		theirs := specmd.Hash(withIdentity(snap.Spec.Mission, r.Mission))
+		theirs := specmd.Hash(read(snap, r.Mission))
 		if theirs != ticket.BlockHash && theirs != specmd.Hash(r.Mission) {
 			publish = false
 		}
@@ -203,6 +205,17 @@ func withIdentity(m, from mission.Mission) mission.Mission {
 	return m
 }
 
+func read(snap missions.Snapshot, from mission.Mission) mission.Mission {
+	m := withIdentity(snap.Spec.Mission, from)
+	if m.Kind == "" {
+		m.Kind = cmp.Or(from.Kind, "implementation")
+	}
+	if len(m.Steps) == 0 && len(m.Checkpoints) == 0 {
+		m.Steps = []mission.Step{specmd.WholeStep()}
+	}
+	return m
+}
+
 func target(r mission.Repo) string {
 	if r.Tracker == "github" {
 		return "github:" + r.GitHubRepo
@@ -210,48 +223,174 @@ func target(r mission.Repo) string {
 	return "linear:" + r.LinearTeam
 }
 
-func (s *Sync) Pull(ctx context.Context, since time.Time) error {
+func (s *Sync) Pull(ctx context.Context, since time.Time, full bool) error {
 	repos, err := s.Repos.MissionRepos(ctx)
 	if err != nil {
 		return err
 	}
+	repos = slices.DeleteFunc(slices.Clone(repos), func(r mission.Repo) bool { return r.Tracker != "github" && r.Tracker != "linear" })
+	slices.SortStableFunc(repos, func(a, b mission.Repo) int { return cmp.Compare(b.LinearProject, a.LinearProject) })
+	var errs []error
+	changes := map[string][]string{}
+	for _, repo := range repos {
+		at := target(repo)
+		specs, err := s.Specs(repo)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", at, err))
+			continue
+		}
+		changed, seen := changes[at]
+		if !seen {
+			changed, err = specs.Changed(ctx, since)
+			changes[at] = changed
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", at, err))
+				continue
+			}
+			errs = append(errs, s.follow(ctx, specs, at, changed, since, full))
+		}
+		errs = append(errs, s.discover(ctx, specs, repo, changed, full))
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Sync) follow(ctx context.Context, specs missions.Specs, at string, changed []string, since time.Time, full bool) error {
 	docs, err := s.Missions.Missions(ctx, missions.Filter{})
 	if err != nil {
 		return err
 	}
 	var errs []error
-	done := map[string]bool{}
-	for _, repo := range repos {
-		if repo.Tracker != "github" && repo.Tracker != "linear" || done[target(repo)] {
+	for _, d := range docs {
+		if d.Ticket == nil || !slices.Contains(changed, d.Ticket.ID) && !(full && !missions.Finished(d.Status)) {
 			continue
 		}
-		done[target(repo)] = true
-		specs, err := s.Specs(repo)
-		if err != nil {
-			errs = append(errs, err)
+		owner, err := s.Repos.MissionRepo(ctx, d.Repo)
+		if err != nil || owner.Tracker != d.Ticket.Tracker || target(owner) != at {
 			continue
 		}
-		changed, err := specs.Changed(ctx, since)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", target(repo), err))
-			continue
+		if err := s.reconcile(ctx, specs, d.Handle, since); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", d.Handle, err))
 		}
-		for _, id := range changed {
-			for _, d := range docs {
-				if d.Ticket == nil || d.Ticket.Tracker != repo.Tracker || d.Ticket.ID != id {
-					continue
-				}
-				owner, err := s.Repos.MissionRepo(ctx, d.Repo)
-				if err != nil || target(owner) != target(repo) {
-					continue
-				}
-				if err := s.reconcile(ctx, specs, d.Handle, since); err != nil {
-					errs = append(errs, fmt.Errorf("%s: %w", d.Handle, err))
-				}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Sync) discover(ctx context.Context, specs missions.Specs, repo mission.Repo, changed []string, full bool) error {
+	docs, err := s.Missions.Missions(ctx, missions.Filter{})
+	if err != nil {
+		return err
+	}
+	unknown := func(id string) bool {
+		return !slices.ContainsFunc(docs, func(d missions.Doc) bool {
+			return d.Ticket != nil && d.Ticket.Tracker == repo.Tracker && d.Ticket.ID == id
+		})
+	}
+	if !full && !slices.ContainsFunc(changed, unknown) {
+		return nil
+	}
+	open, err := specs.Open(ctx)
+	if err != nil {
+		return fmt.Errorf("%s: %w", target(repo), err)
+	}
+	if docs, err = s.Missions.Missions(ctx, missions.Filter{}); err != nil {
+		return err
+	}
+	var errs []error
+	for _, id := range open {
+		if unknown(id) && (full || slices.Contains(changed, id)) {
+			if err := s.adopt(ctx, specs, repo, id, docs); err != nil {
+				errs = append(errs, fmt.Errorf("%s %s: %w", target(repo), id, err))
 			}
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (s *Sync) adopt(ctx context.Context, specs missions.Specs, repo mission.Repo, id string, docs []missions.Doc) error {
+	ticket := mission.Ticket{Tracker: repo.Tracker, ID: id, Adopted: true}
+	snap, err := specs.Fetch(ctx, ticket, time.Time{})
+	if err != nil {
+		return err
+	}
+	top, _ := snap.Item("")
+	ticket.URL = top.URL
+	from := snap.Spec.Mission
+	if from.Slug == "" {
+		from.Repo, from.Slug = repo.Slug, slugFor(from.Title, snap.Name)
+	} else if owner, err := s.Repos.MissionRepo(ctx, from.Repo); err != nil || target(owner) != target(repo) {
+		return s.refuse(ctx, specs, ticket, fmt.Errorf("the issue names %s/%s, but %s missions do not live here", from.Repo, from.Slug, from.Repo))
+	}
+	handle := from.Repo + "/" + from.Slug
+	for _, d := range docs {
+		if d.Handle == handle && d.Ticket != nil {
+			return s.refuse(ctx, specs, ticket, fmt.Errorf("%s already lives at %s", handle, d.Ticket.URL))
+		}
+		if d.Ticket == nil && d.Repo == from.Repo {
+			if r, err := decode(d); err != nil || d.Handle == handle || strings.TrimSpace(r.Mission.Title) == from.Title {
+				return err
+			}
+		}
+	}
+	from.ID, from.Created, from.Schema = cmp.Or(from.ID, mission.UID("mission-")), cmp.Or(from.Created, mission.Now()), cmp.Or(from.Schema, 1)
+	m := read(snap, from)
+	ticket.BlockHash = specmd.Hash(m)
+	event := mission.PendingSync{ID: m.ID + "/adopt", Kind: "update"}
+	if assignIDs(&m) {
+		event.Kind = defineKind
+	}
+	mission.NormalizeMission(&m)
+	closed := finished(m, snap)
+	if err := s.Commands.Adopt(m, ticket, closed, event); err != nil {
+		var refused *mission.DomainError
+		if errors.As(err, &refused) && refused.Code != "exists" {
+			return s.refuse(ctx, specs, ticket, err)
+		}
+		return err
+	}
+	s.report(s.Push(ctx, handle))
+	return nil
+}
+
+func finished(m mission.Mission, snap missions.Snapshot) []string {
+	done := func(id string) bool {
+		it, ok := snap.Item(id)
+		return ok && it.Closed && it.Reason == missions.Completed
+	}
+	var out []string
+	for _, st := range m.Steps {
+		if !done(st.ID) {
+			return out
+		}
+		ids := []string{st.ID}
+		for _, cp := range m.Checkpoints {
+			if cp.After == st.ID {
+				if !done(cp.ID) {
+					return out
+				}
+				ids = append(ids, cp.ID)
+			}
+		}
+		out = append(out, ids...)
+	}
+	return out
+}
+
+func (s *Sync) refuse(ctx context.Context, specs missions.Specs, ticket mission.Ticket, cause error) error {
+	s.report(fmt.Errorf("%s: %w", ticket.URL, cause))
+	note := missions.Note{Key: "unreadable", Body: "This issue can't run as a mission yet: " + cause.Error()}
+	return specs.Project(ctx, ticket, missions.View{Notes: []missions.Note{note}})
+}
+
+func slugFor(title, name string) string {
+	tail := mission.Slugify(name)
+	head := mission.Slugify(title)
+	if room := 63 - len(tail); len(head) > room {
+		head = strings.TrimRight(head[:room], "-")
+	}
+	if head == "" {
+		head = "issue"
+	}
+	return head + "-" + tail
 }
 
 func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle string, since time.Time) error {
@@ -268,7 +407,7 @@ func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle strin
 	if err != nil {
 		return err
 	}
-	next := withIdentity(snap.Spec.Mission, r.Mission)
+	next := read(snap, r.Mission)
 	renamed := assignIDs(&next)
 	keepUnchanged(&next, r.Mission)
 	mission.NormalizeMission(&next)
@@ -299,6 +438,8 @@ func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle strin
 		switch {
 		case it.Key == "" && it.Reason == missions.NotPlanned && !r.State.Status.Finished():
 			s.report(s.Commands.Cancel(handle, "closed as not planned in "+ticket.Tracker))
+		case it.Key == "" && it.Reason == missions.Completed && !r.State.Status.Finished():
+			s.report(s.Commands.Complete(handle, "closed as completed in "+ticket.Tracker))
 		case strings.HasPrefix(it.Key, "C") && it.Reason == missions.Completed && r.State.Checkpoints[it.Key].Status == mission.CheckpointPending:
 			s.report(s.Commands.Decide(handle, it.Key, mission.RulingAccept, "closed in "+ticket.Tracker, s.Owner))
 		}

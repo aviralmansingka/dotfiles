@@ -218,6 +218,22 @@ func (s *Server) AddItem(t mission.Ticket, title, body string) error {
 	return nil
 }
 
+func (s *Server) labeled(it *Issue, name string) bool {
+	return slices.ContainsFunc(s.labels, func(l Label) bool { return strings.EqualFold(l.Name, name) && slices.Contains(it.Labels, l.ID) })
+}
+
+func (s *Server) Open(title, body string) mission.Ticket {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.labels, func(l Label) bool { return l.Name == "mission" && l.Parent == "" })
+	if i < 0 {
+		i = len(s.labels)
+		s.labels = append(s.labels, Label{ID: newID(), Name: "mission"})
+	}
+	it := s.create(newID(), title, body, "", "st-todo", []string{s.labels[i].ID}, 0)
+	return mission.Ticket{Tracker: "linear", ID: it.ID, URL: "https://linear.app/lab/issue/" + it.Identifier, Adopted: true}
+}
+
 func (s *Server) Notes(t mission.Ticket, key string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -385,12 +401,27 @@ func (s *Server) serve(op string, req request) (object, error) {
 		}
 		return object{"issue": object{"comments": object{"nodes": nodes}}}, nil
 	case "MissionChanged":
-		since, _ := time.Parse(time.RFC3339, v.Since)
+		var f struct {
+			UpdatedAt struct{ Gt time.Time }
+			Parent    *struct{ Null bool }
+			Labels    struct {
+				Some struct{ Name struct{ EqIgnoreCase string } }
+			}
+			State   struct{ Type struct{ Nin []string } }
+			Project struct{ ID struct{ Eq string } }
+		}
+		if err := json.Unmarshal(v.Filter, &f); err != nil {
+			return nil, err
+		}
 		var hits []*Issue
 		for _, it := range s.issues {
-			if it.UpdatedAt.After(since) {
-				hits = append(hits, it)
+			label := f.Labels.Some.Name.EqIgnoreCase
+			if !it.UpdatedAt.After(f.UpdatedAt.Gt) || f.Parent != nil && f.Parent.Null != (it.Parent == "") ||
+				label != "" && !s.labeled(it, label) || slices.Contains(f.State.Type.Nin, s.state(it.State).Type) ||
+				f.Project.ID.Eq != "" && it.Project != f.Project.ID.Eq {
+				continue
 			}
+			hits = append(hits, it)
 		}
 		slices.SortFunc(hits, func(a, b *Issue) int { return a.UpdatedAt.Compare(b.UpdatedAt) })
 		nodes := []object{}

@@ -7,6 +7,7 @@ Tailscale. Nothing is on the public internet. Every value lives in OpenBao on th
 | Entry | Holds | Readable by |
 | --- | --- | --- |
 | `host/homelab/mission-serve` | `MISSION_BUS_TOKENS`, the tokens `mission-serve` accepts | homelab |
+| `host/homelab/mission-tracker` | how `mission-serve` reads trackers: `LINEAR_API_KEY`, `MISSION_LINEAR_OWNER` (your Linear user id), `MISSION_TRACKER_OWNER_ACTOR`; GitHub uses the lab's `gh` login unless `GITHUB_TOKEN` is here | homelab |
 | `shared/mission` | `MISSION_BUS_URL` (the lab's tailnet address), `MISSION_BUS_TOKEN` (your user token), `MISSION_USER` (your bus user) | macbook, homelab, devbox |
 | `shared/mission-cloud` | the four `MISSION_R2_*`, and `MISSION_BUS` (a Postgres URL) only if the bus moves to Postgres | macbook, homelab |
 | `shared/mission-linear` | `MISSION_LINEAR_CLIENT_ID`, `MISSION_LINEAR_CLIENT_SECRET`, `MISSION_LINEAR_REFRESH_TOKEN` (from the login), `MISSION_LINEAR_STATE_KEY` (generated) | macbook, homelab |
@@ -23,6 +24,9 @@ just mission-lab-init
 just switch
 systemctl --user restart mission-serve mission-dispatch-commander
 ```
+
+`mission-serve` does not start without `host/homelab/mission-tracker`; on a new lab, write it first with
+`openbao-hosts put-env host/homelab/mission-tracker`.
 
 `mission-lab-init` puts fresh tokens in `host/homelab/mission-serve` and the lab's address in
 `shared/mission`. `mission-serve` serves the bus on loopback, and `mission-serve-tailnet` publishes

@@ -136,6 +136,10 @@ func sameLabels(a []label, b []string) bool {
 	return slices.Equal(names, b)
 }
 
+func hasLabel(it ghIssue, name string) bool {
+	return slices.ContainsFunc(it.Labels, func(l label) bool { return strings.EqualFold(l.Name, name) })
+}
+
 func (api rest) issue(n string) (ghIssue, error) {
 	var it ghIssue
 	err := api.request("GET", "/issues/"+n, nil, &it)
@@ -155,7 +159,7 @@ func (api rest) parent(t mission.Ticket, handle string) (ghIssue, error) {
 		return it, err
 	}
 	_, m, ok := splitMeta(it.Body)
-	if it.Number != n || it.PullRequest != nil || !strings.EqualFold(it.URL, t.URL) || !ok || handle != "" && m.Handle != handle {
+	if it.Number != n || it.PullRequest != nil || t.URL != "" && !strings.EqualFold(it.URL, t.URL) || !ok && !hasLabel(it, missionLabel) || ok && handle != "" && m.Handle != handle {
 		return it, fmt.Errorf("github: #%d is not the mission issue for %s", n, cmp.Or(handle, "this ticket"))
 	}
 	return it, nil
@@ -213,6 +217,9 @@ func (g *Specs) Publish(ctx context.Context, s missions.Spec, t *mission.Ticket)
 	page := specmd.MissionPage(m)
 	body := withMeta(page.Body, meta{Handle: s.Handle, ID: m.ID, Created: m.Created, Schema: m.Schema})
 	fields := map[string]any{"title": page.Title, "body": body, "labels": labelNames(missionLabel, page.Labels, parent.Labels)}
+	if text, _, ok := splitMeta(parent.Body); t != nil && t.Adopted && !ok && specmd.SameText(specmd.Page{Title: parent.Title, Body: text}, m) {
+		delete(fields, "body")
+	}
 	if parent.Number == 0 {
 		if err := api.request("POST", "/issues", fields, &parent); err != nil {
 			return mission.Ticket{}, err
@@ -279,7 +286,7 @@ func (g *Specs) Publish(ctx context.Context, s missions.Spec, t *mission.Ticket)
 	if err := api.order(pn, subs, want); err != nil {
 		return mission.Ticket{}, err
 	}
-	return mission.Ticket{Tracker: "github", ID: pn, URL: parent.URL, BlockHash: specmd.Hash(m)}, nil
+	return mission.Ticket{Tracker: "github", ID: pn, URL: parent.URL, BlockHash: specmd.Hash(m), Adopted: t != nil && t.Adopted}, nil
 }
 
 func (api rest) patch(it ghIssue, fields map[string]any) error {
@@ -345,7 +352,10 @@ func item(key string, it ghIssue, owner string) missions.Item {
 	}
 	reason := ""
 	if it.State == "closed" {
-		reason = cmp.Or(it.StateReason, missions.Completed)
+		reason = missions.Completed
+		if it.StateReason != "" && it.StateReason != missions.Completed {
+			reason = missions.NotPlanned
+		}
 	}
 	assigned := owner != "" && slices.ContainsFunc(it.Assignees, func(u ghUser) bool { return strings.EqualFold(u.Login, owner) })
 	return missions.Item{Key: key, Ref: strconv.Itoa(it.Number), URL: it.URL, State: state, Closed: it.State == "closed", Reason: reason, Assigned: assigned, UpdatedAt: it.UpdatedAt}
@@ -361,10 +371,13 @@ func (g *Specs) Fetch(ctx context.Context, t mission.Ticket, since time.Time) (m
 	if err != nil {
 		return snap, err
 	}
-	body, m, _ := splitMeta(parent.Body)
-	repo, slug, err := mission.SplitHandle(m.Handle)
-	if err != nil {
-		return snap, fmt.Errorf("github: #%d: %w", parent.Number, err)
+	snap.Name = t.ID
+	body, m, ok := splitMeta(parent.Body)
+	var repo, slug string
+	if ok {
+		if repo, slug, err = mission.SplitHandle(m.Handle); err != nil {
+			return snap, fmt.Errorf("github: #%d: %w", parent.Number, err)
+		}
 	}
 	spec := mission.Mission{ID: m.ID, Created: m.Created, Schema: m.Schema, Repo: repo, Slug: slug}
 	specmd.ParseMission(specmd.Page{Title: parent.Title, Body: body, Labels: facets(parent.Labels)}, &spec)
@@ -377,7 +390,7 @@ func (g *Specs) Fetch(ctx context.Context, t mission.Ticket, since time.Time) (m
 		body, _, _ := splitMeta(sub.Body)
 		p := specmd.Page{Title: sub.Title, Body: body, Labels: facets(sub.Labels)}
 		key, _ := specmd.Key(sub.Title)
-		checkpoint := strings.HasPrefix(key, "C") || key == "" && slices.ContainsFunc(sub.Labels, func(l label) bool { return l.Name == checkpointLabel })
+		checkpoint := strings.HasPrefix(key, "C") || key == "" && hasLabel(sub, checkpointLabel)
 		removed := sub.State == "closed" && sub.StateReason == missions.NotPlanned
 		if key == "" {
 			key = "#" + strconv.Itoa(sub.Number)
@@ -522,7 +535,7 @@ func (g *Specs) Changed(ctx context.Context, since time.Time) ([]string, error) 
 			continue
 		}
 		_, m, ok := splitMeta(it.Body)
-		if !ok {
+		if !ok && !hasLabel(it, missionLabel) {
 			continue
 		}
 		n := strconv.Itoa(cmp.Or(m.Mission, it.Number))
@@ -531,6 +544,24 @@ func (g *Specs) Changed(ctx context.Context, since time.Time) ([]string, error) 
 		}
 		if !slices.Contains(tickets, n) {
 			tickets = append(tickets, n)
+		}
+	}
+	return tickets, nil
+}
+
+func (g *Specs) Open(ctx context.Context) ([]string, error) {
+	api, err := g.api(ctx)
+	if err != nil {
+		return nil, err
+	}
+	all, err := list[ghIssue](api, "/issues?state=open&labels="+missionLabel+"&")
+	if err != nil {
+		return nil, err
+	}
+	var tickets []string
+	for _, it := range all {
+		if it.PullRequest == nil {
+			tickets = append(tickets, strconv.Itoa(it.Number))
 		}
 	}
 	return tickets, nil

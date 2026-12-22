@@ -380,8 +380,9 @@ touches bodies, parsing inbound changes and revert. No test talks to the real Gi
 
 ### Sync worker
 
-`mission tracker sync` runs one pass. On Modal it runs as a function woken after writes and by
-`tick`, as `slack_sync` is.
+There is no separate sync process. `mission serve` reads the trackers when it starts and every minute
+after; Holotable on a local bus does the same. Every open issue labeled `mission` is a mission, so the
+spec on the bus is a cache that an empty bus refills. `mission tracker sync` runs one pass by hand.
 
 - **Outbound**: claim outbox rows with a lease, group them per mission, and apply them in `seq` order
   through `Specs.Project`. Ack on success. On failure, back off exponentially (1 m doubling to 1 h)

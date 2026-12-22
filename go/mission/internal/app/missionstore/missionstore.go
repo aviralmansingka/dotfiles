@@ -181,6 +181,29 @@ func (s *Store) update(handle, writer string, throughEdit bool, fn func(*mission
 }
 
 func (s *Store) CreateQueued(m mission.Mission, events []mission.PendingSync) (mission.Record, error) {
+	return s.create(m, events, func(*mission.State) {})
+}
+
+func (s *Store) Adopt(m mission.Mission, t mission.Ticket, closed []string, event mission.PendingSync) (mission.Record, error) {
+	if err := mission.Validate(m); err != nil {
+		return mission.Record{}, err
+	}
+	return s.create(m, []mission.PendingSync{event}, func(st *mission.State) {
+		st.Ticket = &t
+		for _, id := range closed {
+			if ss, ok := st.Steps[id]; ok {
+				ss.Status = mission.StepPassed
+				st.Steps[id] = ss
+			}
+			if cs, ok := st.Checkpoints[id]; ok {
+				cs.Status = mission.CheckpointAccepted
+				st.Checkpoints[id] = cs
+			}
+		}
+	})
+}
+
+func (s *Store) create(m mission.Mission, events []mission.PendingSync, with func(*mission.State)) (mission.Record, error) {
 	h := m.Repo + "/" + m.Slug
 	hash, err := s.hash(m)
 	if err != nil {
@@ -188,6 +211,7 @@ func (s *Store) CreateQueued(m mission.Mission, events []mission.PendingSync) (m
 	}
 	st := mission.StateFor(m, hash)
 	st.Outbox = events
+	with(&st)
 	rec := mission.Record{Handle: h, Mission: m, State: st, DefinitionHash: hash}
 	d, err := missions.Encode(rec)
 	if err != nil {

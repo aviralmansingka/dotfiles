@@ -93,9 +93,14 @@ var Transitions = []Row{
 	{StatusWaiting, "cancel", StatusCanceled, "the general cancels"},
 	{StatusStopped, "cancel", StatusCanceled, "the general cancels"},
 	{StatusRetrying, "cancel", StatusCanceled, "the general cancels"},
+	{StatusReady, "close", StatusSucceeded, "the general closes the issue as completed"},
+	{StatusRunning, "close", StatusSucceeded, "the general closes the issue as completed"},
+	{StatusWaiting, "close", StatusSucceeded, "the general closes the issue as completed"},
+	{StatusStopped, "close", StatusSucceeded, "the general closes the issue as completed"},
+	{StatusRetrying, "close", StatusSucceeded, "the general closes the issue as completed"},
 }
 
-var Events = []string{"start", "claim", "complete", "fail", "question", "answer", "accept", "retry", "stop", "resume", "seat", "reopen", "cancel"}
+var Events = []string{"start", "claim", "complete", "fail", "question", "answer", "accept", "retry", "stop", "resume", "seat", "reopen", "cancel", "close"}
 
 type Role string
 
@@ -118,6 +123,7 @@ var Permissions = map[Action][]Role{
 	"resume":   {RoleGeneral},
 	"reopen":   {RoleGeneral},
 	"cancel":   {RoleGeneral},
+	"close":    {RoleGeneral},
 	"accept":   {RoleGeneral},
 	"answer":   {RoleGeneral},
 	"revive":   {RoleGeneral},
@@ -347,6 +353,10 @@ func move(m Mission, s *State, mv Move) (MissionStatus, error) {
 		closeSortie(s, StatusCanceled, mv.At)
 		s.Stopped = ""
 		return StatusCanceled, nil
+	case "close":
+		closeSortie(s, StatusSucceeded, mv.At)
+		s.Stopped, s.Question, s.Pending, s.Current = "", "", "", ""
+		return StatusSucceeded, nil
 	}
 	return "", Problem("invalid_move", "%s is no mission move", mv.Event)
 }

@@ -16,6 +16,7 @@ type Desk interface {
 	Close(t mission.Ticket, key, reason string) error
 	Comment(t mission.Ticket, key, author, body string) error
 	AddItem(t mission.Ticket, title, body string) error
+	Open(title, body string) mission.Ticket
 }
 
 type Tracker struct {
@@ -181,6 +182,37 @@ func RunSpecs(t *testing.T, f SpecsFactory) {
 		later := tr.Clock()
 		if snap := fetch(t, tr, tk, later); len(snap.Comments) != 0 {
 			t.Fatalf("old comments came back: %+v", snap.Comments)
+		}
+	})
+	t.Run("AHandWrittenIssueIsAMissionWithoutBeingRewritten", func(t *testing.T) {
+		tr := f(t)
+		tk := tr.Desk.Open("Fix the login page", "It loops on Safari.\n\nSeen since Monday.")
+		closed := tr.Desk.Open("Old news", "Done.")
+		if err := tr.Desk.Close(closed, "", missions.Completed); err != nil {
+			t.Fatal(err)
+		}
+		open, err := tr.Specs.Open(ctx())
+		if err != nil || !slices.Equal(open, []string{tk.ID}) {
+			t.Fatalf("open = %v, %v", open, err)
+		}
+		snap := fetch(t, tr, tk, time.Time{})
+		m := snap.Spec.Mission
+		if snap.Name == "" || m.Title != "Fix the login page" || m.Goal != "It loops on Safari." || m.Body != "Seen since Monday." || len(m.Steps) != 0 {
+			t.Fatalf("snapshot %+v", snap)
+		}
+		top, _ := snap.Item("")
+		if top.URL != tk.URL {
+			t.Fatalf("url %q, want %q", top.URL, tk.URL)
+		}
+		m.Repo, m.Slug, m.ID, m.Kind = "sandbox", "fix-login", "mission-hand", "research"
+		m.Steps = []mission.Step{specmd.WholeStep()}
+		s := missions.Spec{Handle: "sandbox/fix-login", Mission: m}
+		count := tr.Count()
+		if again := publish(t, tr, s, &tk); again.ID != tk.ID || !again.Adopted || tr.Count() != count {
+			t.Fatalf("publish made %+v and %d issues, want %d", again, tr.Count(), count)
+		}
+		if got := fetch(t, tr, tk, time.Time{}).Spec.Mission; got.Goal != m.Goal || got.Body != m.Body || len(got.Steps) != 0 {
+			t.Fatalf("publish rewrote the issue: %+v", got)
 		}
 	})
 	t.Run("ProjectLeavesHumanTextAlone", func(t *testing.T) {
