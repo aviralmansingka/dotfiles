@@ -180,7 +180,7 @@ func (s *Store) update(handle, writer string, throughEdit bool, fn func(*mission
 	}
 }
 
-func (s *Store) CreateQueued(m mission.Mission, events []mission.PendingSync) (mission.Record, error) {
+func (s *Store) CreateQueued(m mission.Mission, events []mission.PendingSync, prepare ...func(*mission.State)) (mission.Record, error) {
 	h := m.Repo + "/" + m.Slug
 	hash, err := s.hash(m)
 	if err != nil {
@@ -188,6 +188,9 @@ func (s *Store) CreateQueued(m mission.Mission, events []mission.PendingSync) (m
 	}
 	st := mission.StateFor(m, hash)
 	st.Outbox = events
+	for _, f := range prepare {
+		f(&st)
+	}
 	rec := mission.Record{Handle: h, Mission: m, State: st, DefinitionHash: hash}
 	d, err := missions.Encode(rec)
 	if err != nil {

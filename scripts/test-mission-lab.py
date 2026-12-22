@@ -104,7 +104,7 @@ class LabUnits(unittest.TestCase):
     def test_local_bus_serves_the_lab_bus_on_loopback_with_tokens_from_openbao(self):
         unit = self.local["services"]["mission-serve"]
         self.unit_shape(unit)
-        self.assertEqual(unit["Service"]["ExecStart"], f"{BAO} host/homelab/mission-serve -- {MISSION} serve --listen 127.0.0.1:7298")
+        self.assertEqual(unit["Service"]["ExecStart"], f"{BAO} host/homelab/mission-tracker -- {BAO} host/homelab/mission-serve -- {MISSION} serve --listen 127.0.0.1:7298")
 
     def test_local_bus_publishes_the_server_on_the_tailnet_only_over_https(self):
         unit = self.local["services"]["mission-serve-tailnet"]
@@ -118,7 +118,7 @@ class LabUnits(unittest.TestCase):
                          sorted([*self.postgres["services"], "mission-backup", "mission-backup-files"]))
         self.assertEqual(self.postgres["timers"], {})
         want = {
-            "mission-serve": f"{BAO} host/homelab/mission-serve -- {MISSION} serve --listen 127.0.0.1:7298",
+            "mission-serve": f"{BAO} host/homelab/mission-tracker -- {BAO} host/homelab/mission-serve -- {MISSION} serve --listen 127.0.0.1:7298",
             "mission-slack": f"{BAO} host/homelab/mission-slack -- {MISSION} slack run",
             "mission-dispatch-commander": f"{MISSION} dispatch --config {CONFIG}",
         }

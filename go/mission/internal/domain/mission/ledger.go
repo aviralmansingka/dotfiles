@@ -41,7 +41,7 @@ func AcceptCommand(handle, id, note string) string {
 }
 
 func AssignedBrief(m Mission, st Step) string {
-	return fmt.Sprintf("# Assigned step: %s — %s\n\n%s\n\n## Acceptance criteria\n%s\n\n## Required checks\n%s\n\nWrite the result to MISSION_ARTIFACT. Work only on this step.\n\n## Shared mission context\n%s\n", st.ID, st.Title, cmp.Or(st.Instructions, st.Title), cmp.Or(st.Acceptance, "Produce a useful result that satisfies this step and the mission goal."), strings.Join(StepChecks(st), ", "), m.Body)
+	return fmt.Sprintf("# Assigned step: %s — %s\n\n%s\n\n## Acceptance criteria\n%s\n\n## Required checks\n%s\n\nWrite the result to MISSION_ARTIFACT. Work only on this step.\n\n## Shared mission context\n%s\n", st.ID, st.Title, cmp.Or(st.Instructions, st.Title), cmp.Or(st.Acceptance, "Produce a useful result that satisfies this step and the mission goal."), strings.Join(StepChecks(st), ", "), m.context())
 }
 
 func (s State) Passed(step string) bool { return s.Steps[step].Status == StepPassed }
@@ -320,17 +320,25 @@ func (r *Record) Close(note string, force bool) (bool, error) {
 }
 
 func (r *Record) Cancel(note, heartbeat string) error {
+	return r.end("cancel", "mission canceled: ", note, heartbeat)
+}
+
+func (r *Record) Complete(note, heartbeat string) error {
+	return r.end("close", "mission closed: ", note, heartbeat)
+}
+
+func (r *Record) end(event, why, note, heartbeat string) error {
 	if r.State.Active != "" {
 		a, e := FindAttempt(&r.State, r.State.Active)
 		if e != nil {
 			return e
 		}
-		r.State.EndRun(a, AttemptReleased, "mission canceled: "+note, heartbeat)
+		r.State.EndRun(a, AttemptReleased, why+note, heartbeat)
 		ss := r.State.Steps[a.Step]
 		ss.Status = StepPending
 		r.State.Steps[a.Step] = ss
 	}
-	state, e := Transition(*r, Move{Event: "cancel", At: Now()}, "general")
+	state, e := Transition(*r, Move{Event: event, At: Now()}, "general")
 	if e != nil {
 		return e
 	}
@@ -684,4 +692,11 @@ func (s *State) KeepThreads(before map[string]StepState) {
 			s.Steps[id] = ss
 		}
 	}
+}
+
+func (m Mission) context() string {
+	if strings.Contains(m.Body, m.Goal) {
+		return m.Body
+	}
+	return strings.TrimSpace(m.Goal + "\n\n" + m.Body)
 }

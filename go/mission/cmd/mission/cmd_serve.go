@@ -25,7 +25,8 @@ const serveHelp = `Serve the bus over HTTP (the remote bus that MISSION_BUS=http
       (default $PORT on all interfaces, else 127.0.0.1:8787).
       MISSION_BUS_TOKENS is a JSON object of principal to bearer token: a
       user (ana) acts as ana and ana/*, an agent (ana/captain) as itself, and
-      "*" as anyone. While up it sends due schedules every second.
+      "*" as anyone. While up it sends due schedules every second, reads
+      missions from GitHub and Linear when it starts, and again every minute.
 `
 
 func cmdServe(a Args, parseErr error) int {
@@ -82,6 +83,7 @@ func runServe(ctx context.Context, a Args) error {
 		srv.Shutdown(sctx)
 	}()
 	go sendDueEvery(ctx, store, time.Second)
+	go followTrackers(ctx, statePath(a), store, 10*time.Second, reportRefresh)
 	return srv.Serve(ln)
 }
 

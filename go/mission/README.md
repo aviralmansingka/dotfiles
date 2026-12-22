@@ -62,11 +62,23 @@ attempts, statuses and decisions. Neither side writes the other's fields.
   closed steps and checkpoints, the owner assigned to a pending checkpoint, one
   status comment on the mission and one comment per attempt and decision, each
   edited in place. Bodies are never rewritten.
-- `mission tracker sync [--once]` publishes queued writes and applies edits
-  made in GitHub or Linear: a changed goal, brief or step becomes a `define`;
-  a new sub-issue becomes the next step; an edit to a merged or running step is
+- Any open issue or ticket labeled `mission` in a registered repo or team is a
+  mission: nobody writes a brief or runs `define`. Its sub-issues are the steps;
+  without sub-issues it is one step that does the whole issue. Its handle is
+  `REPO/<title>-<number>`, unless its body names one. An issue that can't run,
+  such as one with an unknown check, gets a comment saying why. Without
+  sub-issues to number, its text is left as written.
+- `mission serve` reads GitHub and Linear when it starts and every minute after.
+  Holotable on a local bus does the same, and there `mission list`, `steps` and
+  `start` read first when the last look is over two minutes old. `mission
+  tracker sync` reads now. The specs on the bus are a cache: a new bus with
+  the repo registered refills from the open issues. Only the run history is the
+  bus's own.
+- A changed goal, brief or step becomes a `define`; a new sub-issue becomes the
+  next step; an edit to a merged or running step is
   reverted with a comment saying why. Closing a pending checkpoint accepts it,
-  and closing the mission as not planned cancels it. A comment that starts with
+  closing the mission as completed ends it as succeeded, and closing it as not
+  planned cancels it. A comment that starts with
   `/accept`, `/revise` or `/cancel` acts as the mapped actor.
 
 `MISSION_TRACKER_ACTORS=login=actor,…` maps tracker users to mission actors;
@@ -77,7 +89,7 @@ configured, sync uses their tokens; otherwise `GITHUB_TOKEN` or `gh auth token`
 and `LINEAR_API_KEY`.
 
 A tracker outage does not fail the command: the write commits on the bus, its
-events wait in the bus outbox, and the next write or `tracker sync` retries
+events wait in the bus outbox, and the next write or refresh retries
 them. Check logs, evidence files, worktrees, branches, heartbeats, chat and
 agent sessions do not leave the machine.
 

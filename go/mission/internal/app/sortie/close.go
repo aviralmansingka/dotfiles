@@ -37,13 +37,21 @@ func (s *Sorties) Cancel(h, note string) (ClosedView, error) {
 	if note = ledger.TrimNote(note); note == "" {
 		return ClosedView{}, mission.Problem("usage", "cancel needs --note TEXT: the record keeps why the mission stopped")
 	}
+	return s.end(h, note, (*mission.Record).Cancel)
+}
+
+func (s *Sorties) Succeed(h, note string) (ClosedView, error) {
+	return s.end(h, note, (*mission.Record).Complete)
+}
+
+func (s *Sorties) end(h, note string, end func(*mission.Record, string, string) error) (ClosedView, error) {
 	var out ClosedView
 	_, e := s.Ledger.Update(h, func(r *mission.Record) error {
 		if r.State.Status.Finished() {
 			out = closedView(*r, true)
 			return mission.ErrNoWrite
 		}
-		if e := r.Cancel(note, s.Claims.ActiveHeartbeat(*r)); e != nil {
+		if e := end(r, note, s.Claims.ActiveHeartbeat(*r)); e != nil {
 			return e
 		}
 		out = closedView(*r, false)

@@ -3,6 +3,7 @@ package specmd
 import (
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -53,6 +54,9 @@ func ParseMission(p Page, m *mission.Mission) {
 	m.Title = strings.TrimSpace(p.Title)
 	m.Goal = strings.TrimSpace(sections[""] + "\n" + sections[goalHeading])
 	m.Body = strings.TrimSpace(sections[briefHeading])
+	if _, ok := sections[goalHeading]; !ok {
+		m.Goal, m.Body = freeform(m.Title, sections[""], m.Body)
+	}
 	m.Labels = mission.Labels{}
 	m.Kind = ""
 	for k, v := range p.Labels {
@@ -65,6 +69,35 @@ func ParseMission(p Page, m *mission.Mission) {
 	if len(m.Labels) == 0 {
 		m.Labels = nil
 	}
+}
+
+func freeform(title, text, brief string) (goal, body string) {
+	text = strings.TrimSpace(text)
+	first, rest, _ := strings.Cut(text, "\n\n")
+	if first == "" || strings.Contains(first, "\n") || strings.ContainsAny(first[:1], "#-*>|`<[!") {
+		first, rest = title, text
+	}
+	return first, strings.TrimSpace(rest + "\n\n" + brief)
+}
+
+func SameText(p Page, m mission.Mission) bool {
+	var got mission.Mission
+	ParseMission(p, &got)
+	return got.Goal == strings.TrimSpace(m.Goal) && got.Body == strings.TrimSpace(m.Body)
+}
+
+func WholeStep() mission.Step {
+	return mission.Step{ID: "S01", Title: "Resolve the issue", Checks: []string{"nonempty-artifact"},
+		Instructions: "The issue lists no steps, so do all of it. The shared mission context below is the issue."}
+}
+
+func Whole(m mission.Mission) bool {
+	if len(m.Steps) != 1 || len(m.Checkpoints) != 0 {
+		return false
+	}
+	st, whole := m.Steps[0], WholeStep()
+	return st.ID == whole.ID && st.Title == whole.Title && st.Instructions == whole.Instructions && st.Acceptance == "" &&
+		len(st.Labels) == 0 && slices.Equal(mission.StepChecks(st), whole.Checks)
 }
 
 func StepPage(st mission.Step) Page {
@@ -243,6 +276,9 @@ type Entry struct {
 
 func Layout(m mission.Mission) []Entry {
 	var out []Entry
+	if Whole(m) {
+		return nil
+	}
 	placed := map[string]bool{}
 	for _, st := range m.Steps {
 		out = append(out, Entry{Key: st.ID, Page: StepPage(st)})

@@ -291,6 +291,21 @@ func StateFor(m Mission, hash string) State {
 	}
 	return s
 }
+
+func (s *State) Adopt(t Ticket, closed []string) {
+	s.Ticket = &t
+	for _, id := range closed {
+		if ss, ok := s.Steps[id]; ok {
+			ss.Status = StepPassed
+			s.Steps[id] = ss
+		}
+		if cs, ok := s.Checkpoints[id]; ok {
+			cs.Status = CheckpointAccepted
+			s.Checkpoints[id] = cs
+		}
+	}
+}
+
 func NextStep(m Mission, s State) (Step, error) {
 	if s.Active != "" {
 		return Step{}, Problem("busy", "%s/%s is held by run %s; see it with mission open %s/%s",

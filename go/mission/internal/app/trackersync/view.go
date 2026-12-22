@@ -10,6 +10,7 @@ import (
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/missions"
+	"mission.local/prototype/internal/ports/missions/specmd"
 )
 
 func View(r mission.Record, brief func(mission.Attempt) string) missions.View {
@@ -23,7 +24,11 @@ func View(r mission.Record, brief func(mission.Attempt) string) missions.View {
 		top.Closed, top.Reason = true, missions.NotPlanned
 	}
 	v.Items = append(v.Items, top)
+	whole := specmd.Whole(m)
 	for _, st := range m.Steps {
+		if whole {
+			break
+		}
 		ss := s.Steps[st.ID]
 		item := missions.ItemView{Key: st.ID, State: string(cmp.Or(ss.Status, mission.StepPending))}
 		if ss.Status == mission.StepPassed {
@@ -56,7 +61,11 @@ func View(r mission.Record, brief func(mission.Attempt) string) missions.View {
 				body += "\n\n<details><summary>Briefing</summary>\n\n" + text + "\n\n</details>"
 			}
 		}
-		v.Notes = append(v.Notes, missions.Note{Item: a.Step, Key: "attempt " + a.ID, Body: body})
+		on := a.Step
+		if whole {
+			on = ""
+		}
+		v.Notes = append(v.Notes, missions.Note{Item: on, Key: "attempt " + a.ID, Body: body})
 	}
 	for i, d := range s.Decisions {
 		if !hasCheckpoint(m, d.Checkpoint) {

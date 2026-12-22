@@ -37,6 +37,7 @@ type Comment struct {
 }
 
 type Snapshot struct {
+	Name     string    `json:"name"`
 	Spec     Spec      `json:"spec"`
 	Items    []Item    `json:"items"`
 	Comments []Comment `json:"comments"`
@@ -66,6 +67,7 @@ type Specs interface {
 	Fetch(ctx context.Context, t mission.Ticket, since time.Time) (Snapshot, error)
 	Project(ctx context.Context, t mission.Ticket, v View) error
 	Changed(ctx context.Context, since time.Time) ([]string, error)
+	Open(ctx context.Context) ([]string, error)
 }
 
 func (s Snapshot) Item(key string) (Item, bool) {

@@ -162,6 +162,13 @@ func TestMissionStates(t *testing.T) {
 			return apply(t, started(short), mv("claim", "S01"), mv("fail", "S01")), mv("cancel")
 		},
 	}
+	for _, from := range []string{"ready", "running", "waiting", "stopped", "retrying"} {
+		cancel := setups[from+" cancel canceled"]
+		setups[from+" close succeeded"] = func() (mission.Record, mission.Move) {
+			r, _ := cancel()
+			return r, mv("close")
+		}
+	}
 	inStatus := map[mission.MissionStatus]mission.Record{}
 	seen := map[string]bool{}
 	for _, row := range mission.Transitions {
@@ -305,7 +312,7 @@ func TestStateInvariants(t *testing.T) {
 			if used := sortiesUsed(s); used > m.SortieBudget() {
 				t.Fatalf("%s: %d sorties of %d", where, used, m.SortieBudget())
 			}
-			if s.Status == "succeeded" {
+			if s.Status == "succeeded" && move.Event != "close" {
 				for _, st := range m.Steps {
 					if s.Steps[st.ID].Status != "passed" {
 						t.Fatalf("%s: succeeded with %s %s", where, st.ID, s.Steps[st.ID].Status)
@@ -545,6 +552,7 @@ func TestPermissions(t *testing.T) {
 		"resume":   {mission.RoleGeneral},
 		"reopen":   {mission.RoleGeneral},
 		"cancel":   {mission.RoleGeneral},
+		"close":    {mission.RoleGeneral},
 		"accept":   {mission.RoleGeneral},
 		"answer":   {mission.RoleGeneral},
 		"revive":   {mission.RoleGeneral},
