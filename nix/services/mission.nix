@@ -177,6 +177,13 @@ in
       conditions = [ "%h/.config/mission/slack.yaml" ];
     };
 
+    mission-tracker = daemon {
+      description = "Sync missions with Linear";
+      path = "host/homelab/mission-tracker";
+      outerPaths = storeEntries;
+      command = "${mission} tracker sync";
+    };
+
     mission-serve = daemon {
       description = "The lab's mission bus over HTTP on loopback, for Tailscale Serve";
       path = "host/homelab/mission-serve";
