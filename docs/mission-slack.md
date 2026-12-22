@@ -2,7 +2,7 @@
 
 Tagging `@Cody` in a mapped Slack channel is the same as `@commander` in Holotable. If a live
 commander session holds the actor, it answers; otherwise the lab's `mission-dispatch-commander`
-cold-wakes Cody with `mission-commander.md`. His reply goes into the same Slack thread, posted as
+hands it to Cody's `commander` tab in Rex, and opens that tab if it is closed. His reply goes into the same Slack thread, posted as
 the app. Slack DMs to the app are not bridged.
 
 A channel mapped to `commander` is a conversation with Cody: your top-level posts reach him

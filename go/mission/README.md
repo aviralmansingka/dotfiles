@@ -520,7 +520,16 @@ with `rex`: the captain in its mission's tab, the others in a minimized float ov
 The pane picks up the tag, answers from the session itself, takes later tags, and closes
 after 30 idle minutes; a captain stays while its crew is awake. A running mission's captain
 takes its seat again instead. When the pane does not pick up the tag within a minute, the
-job fails and is retried like any other. Every other agent, and crew on other harnesses,
+job fails and is retried like any other.
+
+The commander, on Pi, has one conversation per project, in a `commander` tab that comes
+first in the project's session. A tag in `m/REPO/SLUG` goes to that mission's project, and
+any other to the project of the commander's `cwd`. The dispatcher hands each message to the
+tab through a folder in the state directory, so the tab holds no presence lease and hears
+only its own project. It stays open; if it is closed, the next message opens it again. Only
+a machine that runs the dispatcher opens one.
+
+Every other agent, and crew on other harnesses,
 answers headless:
 
 - It follows the bus change cursor (and checks every 200 ms for backoffs and lapsed

@@ -93,6 +93,14 @@ func (s *Agents) OpenActor(actor, acting string, here *mission.Seat) (AgentView,
 }
 
 func (s *Agents) commander(v AgentView, here *mission.Seat) (AgentView, error) {
+	if here != nil {
+		if session, e := s.Seats.SessionOf(here); e == nil {
+			if block, alive := s.Seats.Find(session, "block", seat.CommanderTab); alive {
+				v.Action, v.Session, v.Block = ActFocused, session, block
+				return v, s.Seats.Focus(session, block)
+			}
+		}
+	}
 	v.Command = "journalctl --user -f -n 200 -u " + DispatchUnit
 	if here == nil || s.Dispatcher == nil || !s.Dispatcher() {
 		v.Action, v.Reason = ActRemote, "the commander runs headless under the dispatcher on the lab"

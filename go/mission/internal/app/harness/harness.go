@@ -227,6 +227,16 @@ func Label(r mission.Record, step, key, fallback string) string {
 	return fallback
 }
 
+func Persona(text string) string {
+	text = strings.TrimSpace(text)
+	if rest, ok := strings.CutPrefix(text, "---\n"); ok {
+		if _, body, found := strings.Cut(rest, "\n---"); found {
+			text = strings.TrimSpace(body)
+		}
+	}
+	return text
+}
+
 func newUUID() string {
 	b := make([]byte, 16)
 	if _, e := rand.Read(b); e != nil {
