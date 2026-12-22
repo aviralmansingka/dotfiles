@@ -157,9 +157,30 @@ cmd_linear() {
   echo "mission-cloud: $linear_path holds the OAuth app's client, its refresh token and the key that seals it in Postgres"
 }
 
+has_bao_login() {
+  command -v openbao-hosts >/dev/null 2>&1 ||
+    [ -r "${BAO_EXEC_CREDENTIAL_FILE:-$HOME/.config/sops-nix/secrets/openbao-approle.json}" ]
+}
+
+client_from_lab() {
+  local entry line
+  unset MISSION_BUS_URL MISSION_BUS_TOKEN MISSION_USER
+  echo "mission-cloud: no OpenBao login on this device; reading $client_path on $lab_host over ssh" >&2
+  # shellcheck disable=SC2029
+  entry="$(ssh "$lab_host" "bash -lc 'set -o pipefail; bao-exec $client_path -- env | grep -E \"^MISSION_(BUS_URL|BUS_TOKEN|USER)=\"'")" ||
+    die "could not read $client_path on $lab_host over ssh; nothing was written"
+  while IFS= read -r line; do
+    case "$line" in
+      MISSION_BUS_URL=* | MISSION_BUS_TOKEN=* | MISSION_USER=*) printf -v "${line%%=*}" '%s' "${line#*=}" ;;
+    esac
+  done < <(printf '%s\n' "$entry")
+}
+
 cmd_remote() {
   [ "$#" -eq 0 ] || usage
-  if [ -z "${MISSION_CLOUD_STAGE:-}" ]; then
+  if [ -z "${MISSION_CLOUD_STAGE:-}" ] && ! has_bao_login; then
+    client_from_lab
+  elif [ -z "${MISSION_CLOUD_STAGE:-}" ]; then
     with_entry "$client_path" remote "$self" remote
     return
   fi
