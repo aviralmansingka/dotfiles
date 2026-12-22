@@ -30,6 +30,7 @@ system, not authentication. Do not act as a rank you do not hold. The CLI uses
 | `resume` | general |
 | `reopen` | general |
 | `cancel` | general |
+| `close` | general |
 | `accept` | general |
 | `answer` | general |
 | `revive` | general |
@@ -68,6 +69,9 @@ missing tools block completion. Prefix a non-blocking check with `advisory:`.
 
 ## Mission tickets
 
+An open issue or ticket labeled `mission` in a registered repo is already a mission; do not
+write a brief for it. `mission list` shows its handle, and its sub-issues are its steps.
+
 The bus holds the ledger; the issue in GitHub or Linear holds the spec. A new repo
 names its tracker; `none` keeps scratch missions on the bus only:
 
@@ -86,7 +90,7 @@ names missions with tickets or queued writes that prevent a destination change.
 `mission steps` shows the link to one GitHub or Linear issue per mission. The
 issue holds the spec: the goal and brief, one sub-issue per step (instructions,
 `## Acceptance`, `## Checks`) and per checkpoint. People may edit it there;
-`mission tracker sync` applies their edits through `define`, reverts an edit to a
+the bus server reads them every minute, applies their edits through `define`, reverts an edit to a
 merged or running step with a comment, and treats closing a pending checkpoint, or
 a comment starting `/accept`, `/revise` or `/cancel`, as their decision. Never
 edit the issue body to report progress: every ledger write projects state as

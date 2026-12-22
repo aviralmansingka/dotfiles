@@ -152,6 +152,13 @@ func (s *Server) Edit(t mission.Ticket, key, title, body string) error {
 
 var marker = regexp.MustCompile(`<!-- mission \{[^\n]*?\} -->\s*$`)
 
+func (s *Server) Open(title, body string) mission.Ticket {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	it := s.create(title, body, []string{"mission"}, nil)
+	return mission.Ticket{Tracker: "github", ID: strconv.Itoa(it.Number), URL: s.htmlURL(it.Number), Adopted: true}
+}
+
 func (s *Server) Notes(t mission.Ticket, key string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

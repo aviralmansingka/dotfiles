@@ -350,14 +350,24 @@ func (g *Specs) Publish(ctx context.Context, sp missions.Spec, t *mission.Ticket
 		return mission.Ticket{}, err
 	}
 	id := stableID("mission:" + s.team.ID + ":" + sp.Handle)
-	if t != nil && (t.Tracker != "linear" || t.ID != id) {
+	if t != nil && (t.Tracker != "linear" || t.ID != id && !t.Adopted) {
 		return mission.Ticket{}, errors.New("linear: ticket does not match mission and team")
+	}
+	adopted := t != nil && t.Adopted
+	if adopted {
+		id = t.ID
 	}
 	parent, err := s.issue(id)
 	if err != nil {
 		return mission.Ticket{}, err
 	}
 	page := specmd.MissionPage(sp.Mission)
+	if adopted && parent == nil {
+		return mission.Ticket{}, fmt.Errorf("linear: issue %s is not in team %s", id, g.Team)
+	}
+	if adopted && specmd.SameText(specmd.Page{Title: parent.Title, Body: parent.Description}, sp.Mission) {
+		page.Body = parent.Description
+	}
 	labels, err := s.specLabels(parent, page.Labels, true)
 	if err != nil {
 		return mission.Ticket{}, err
@@ -436,7 +446,7 @@ func (g *Specs) Publish(ctx context.Context, sp missions.Spec, t *mission.Ticket
 			}
 		}
 	}
-	return mission.Ticket{Tracker: "linear", ID: id, URL: url, BlockHash: specmd.Hash(sp.Mission)}, nil
+	return mission.Ticket{Tracker: "linear", ID: id, URL: url, BlockHash: specmd.Hash(sp.Mission), Adopted: adopted}, nil
 }
 
 func (s *session) item(key string, it linIssue) missions.Item {
@@ -475,6 +485,7 @@ func (g *Specs) Fetch(ctx context.Context, t mission.Ticket, since time.Time) (m
 	if err != nil {
 		return snap, err
 	}
+	snap.Name = parent.Identifier
 	var m mission.Mission
 	specmd.ParseMission(specmd.Page{Title: parent.Title, Body: parent.Description, Labels: facetsOf(*parent)}, &m)
 	snap.Items = append(snap.Items, s.item("", *parent))
@@ -613,7 +624,25 @@ func (g *Specs) Changed(ctx context.Context, since time.Time) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	vars := fields{"filter": fields{"team": fields{"id": fields{"eq": s.team.ID}}, "updatedAt": fields{"gt": since.UTC().Format(time.RFC3339)}}}
+	return s.tickets(fields{"updatedAt": fields{"gt": since.UTC().Format(time.RFC3339)}})
+}
+
+func (g *Specs) Open(ctx context.Context) ([]string, error) {
+	s, err := g.open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	filter := fields{"parent": fields{"null": true}, "labels": fields{"some": fields{"name": fields{"eqIgnoreCase": plainMission}}},
+		"state": fields{"type": fields{"nin": []string{"completed", "canceled"}}}}
+	if g.ProjectID != "" {
+		filter["project"] = fields{"id": fields{"eq": g.ProjectID}}
+	}
+	return s.tickets(filter)
+}
+
+func (s *session) tickets(filter fields) ([]string, error) {
+	filter["team"] = fields{"id": fields{"eq": s.team.ID}}
+	vars := fields{"filter": filter}
 	has := func(ls connection[issueLabel]) bool {
 		return slices.ContainsFunc(ls.Nodes, func(l issueLabel) bool { return strings.EqualFold(l.Name, plainMission) && l.Parent == nil })
 	}

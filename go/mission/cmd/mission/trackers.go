@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -62,6 +63,19 @@ func linearKey(ctx context.Context) (string, error) {
 
 type commands struct{ s *app }
 
+func (c commands) Adopt(m mission.Mission, t mission.Ticket, closed []string, event mission.PendingSync) error {
+	if err := mission.Validate(m); err != nil {
+		return err
+	}
+	_, err := c.s.Store.CreateQueued(m, []mission.PendingSync{event}, func(st *mission.State) { st.Adopt(t, closed) })
+	return err
+}
+
+func (c commands) Complete(h, note string) error {
+	_, err := c.s.sorties().Succeed(h, note)
+	return err
+}
+
 func (c commands) Redefine(h string, next mission.Mission) error {
 	_, err := c.s.definer().EditMission(h, next, 0, false)
 	return err
@@ -102,23 +116,27 @@ func (s *app) push(h string) error {
 	return s.tracker().Push(ctx, h)
 }
 
-const trackerCursor = "pulled_at"
+const (
+	trackerSystem  = "mission-tracker"
+	trackerCursor  = "pulled_at"
+	trackerTried   = "tried_at"
+	refreshEvery   = time.Minute
+	refreshLate    = 2 * time.Minute
+	refreshPatient = 10 * time.Second
+)
 
 func cmdTracker(a Args, s *app) (any, error) {
 	if a.At(1) != "sync" {
-		return nil, mission.Problem("usage", "use mission tracker sync [--once]")
+		return nil, mission.Problem("usage", "use mission tracker sync")
 	}
-	interval := time.Minute
-	for {
-		out, err := s.trackerPass()
-		if a.Has("once") {
-			return out, err
-		}
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "mission tracker:", err)
-		}
-		time.Sleep(interval)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	b, err := openBus(ctx)
+	if err != nil {
+		return nil, err
 	}
+	defer b.Close()
+	return s.refresh(ctx, b, true)
 }
 
 type trackerPass struct {
@@ -127,15 +145,23 @@ type trackerPass struct {
 	Next   time.Time `json:"next"`
 }
 
-func (s *app) trackerPass() (trackerPass, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	var out trackerPass
-	b, err := openBus(ctx)
+func cursorTime(ctx context.Context, b bus.Links, name string) (time.Time, error) {
+	raw, err := b.SyncCursor(ctx, trackerSystem, name)
+	if errors.Is(err, bus.ErrNotFound) {
+		return time.Time{}, nil
+	}
 	if err != nil {
+		return time.Time{}, err
+	}
+	t, _ := time.Parse(time.RFC3339Nano, raw)
+	return t, nil
+}
+
+func (s *app) refresh(ctx context.Context, b bus.Links, full bool) (trackerPass, error) {
+	out := trackerPass{Next: time.Now().UTC()}
+	if err := b.SetSyncCursor(ctx, trackerSystem, trackerTried, out.Next.Format(time.RFC3339Nano)); err != nil {
 		return out, err
 	}
-	defer b.Close()
 	sync := s.tracker()
 	var errs []error
 	for {
@@ -146,21 +172,88 @@ func (s *app) trackerPass() (trackerPass, error) {
 			break
 		}
 	}
-	raw, err := b.SyncCursor(ctx, "mission-tracker", trackerCursor)
-	if errors.Is(err, bus.ErrNotFound) {
-		raw, err = "", nil
-	}
+	pulled, err := cursorTime(ctx, b, trackerCursor)
 	if err != nil {
 		return out, errors.Join(append(errs, err)...)
 	}
-	out.Next = time.Now().UTC()
-	out.Since = out.Next.Add(-24 * time.Hour)
-	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
-		out.Since = t.Add(-time.Minute)
+	out.Since = pulled.Add(-time.Minute)
+	if pulled.IsZero() {
+		out.Since, full = out.Next.Add(-24*time.Hour), true
 	}
-	if err := sync.Pull(ctx, out.Since); err != nil {
+	if err := sync.Pull(ctx, out.Since, full); err != nil {
 		return out, errors.Join(append(errs, err)...)
 	}
-	errs = append(errs, b.SetSyncCursor(ctx, "mission-tracker", trackerCursor, out.Next.Format(time.RFC3339Nano)))
+	errs = append(errs, b.SetSyncCursor(ctx, trackerSystem, trackerCursor, out.Next.Format(time.RFC3339Nano)))
 	return out, errors.Join(errs...)
 }
+
+func (s *app) refreshIfOlder(ctx context.Context, b bus.Links, age time.Duration) error {
+	repos, err := s.Store.Registry.MissionRepos(ctx)
+	if err != nil || !slices.ContainsFunc(repos, tracked) {
+		return err
+	}
+	tried, err := cursorTime(ctx, b, trackerTried)
+	if err != nil || time.Since(tried) < age {
+		return err
+	}
+	_, err = s.refresh(ctx, b, false)
+	return err
+}
+
+func refreshesItself(b any) bool {
+	r, ok := b.(interface{ ServerSendsDue() bool })
+	return ok && r.ServerSendsDue()
+}
+
+func reportRefresh(ctx context.Context, err error) {
+	if err != nil && ctx.Err() == nil {
+		fmt.Fprintln(os.Stderr, "mission tracker:", err)
+	}
+}
+
+func (s *app) freshen() {
+	b, err := openBus(context.Background())
+	if err != nil {
+		return
+	}
+	defer b.Close()
+	if refreshesItself(b) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), refreshPatient)
+	defer cancel()
+	if err := s.refreshIfOlder(ctx, b, refreshLate); err != nil {
+		fmt.Fprintln(os.Stderr, "mission tracker:", err)
+	}
+}
+
+func followTrackers(ctx context.Context, state string, b missionBus, poll time.Duration, report func(context.Context, error)) {
+	if refreshesItself(b) {
+		return
+	}
+	st, err := storeOn(state, b)
+	if err != nil {
+		report(ctx, err)
+		return
+	}
+	s := newApp(st, "mission tracker")
+	s.Beats, s.Bus = storeBeats{b}, func() (bus.Store, error) { return keptOpen{b}, nil }
+	if repos, err := st.Registry.MissionRepos(ctx); err == nil && slices.ContainsFunc(repos, tracked) {
+		_, err := s.refresh(ctx, b, true)
+		report(ctx, err)
+	}
+	t := time.NewTicker(poll)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			report(ctx, s.refreshIfOlder(ctx, b, refreshEvery))
+		}
+	}
+}
+
+type keptOpen struct{ bus.Store }
+
+func (keptOpen) Close() error { return nil }

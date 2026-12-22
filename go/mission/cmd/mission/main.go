@@ -63,13 +63,14 @@ Setup and demo:
   mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE --workspace ID --pane ID
   mission demo --state-dir ./demo         Seed isolated, simulated records
   mission evidence sha256:HEX            Fetch evidence recorded on any host to a local file
-  mission tracker sync [--once]          Publish queued changes to GitHub or Linear and apply edits made there
+  mission tracker sync                   Read GitHub and Linear now; mission serve does it every minute
   mission migrate [--vault PATH] [--dry-run] [--only REPO/SLUG] [--include-active]
                                          Move the vault ledger at --vault (default ~/vault) onto the bus, once
 
 Mission tickets:
   The bus (MISSION_BUS) is the store. A new repo names its tracker: github, linear or none.
   Omit --tracker to keep an existing repo's settings.
+  An open issue or ticket labeled mission is a mission; define is only for making one from a file.
   GitHub uses GITHUB_TOKEN or gh auth token. Linear uses LINEAR_API_KEY.
   Tickets or queued writes prevent a destination change. Each mission has one issue.
   After the bus commits, writes refresh the marked block and labels. Older missions
@@ -201,6 +202,9 @@ func execute(argv []string) int {
 	s, e := loadApp(state, writeVerb(cmd, a))
 	if e != nil {
 		return emit(nil, e)
+	}
+	if cmd == "list" || cmd == "steps" || cmd == "start" {
+		s.freshen()
 	}
 	v, e := dispatch(cmd, a, s)
 	return emit(v, e)

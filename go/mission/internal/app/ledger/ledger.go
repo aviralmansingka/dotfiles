@@ -14,7 +14,7 @@ type Records interface {
 	mission.Reader
 	Update(handle, writer string, fn func(*mission.Record) error) (mission.Record, error)
 	UpdatePending(handle, writer string, fn func(*mission.Record) error) (mission.Record, error)
-	CreateQueued(mission.Mission, []mission.PendingSync) (mission.Record, error)
+	CreateQueued(mission.Mission, []mission.PendingSync, ...func(*mission.State)) (mission.Record, error)
 }
 
 type Outbox interface {
