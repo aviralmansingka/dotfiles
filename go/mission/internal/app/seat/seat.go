@@ -151,7 +151,22 @@ func (s *Seats) Find(session, kind, query string) (string, bool) {
 	if text(r["status"]) != "resolved" {
 		return "", false
 	}
-	return cmp.Or(text(t[kind+"_id"]), query), true
+	id := cmp.Or(text(t[kind+"_id"]), query)
+	if kind == "block" && abandoned(s.Rex, session, id) {
+		_, e = s.Rex.Call("block.close", map[string]any{"session_id": session, "block_id": id})
+		return id, e != nil
+	}
+	return id, true
+}
+
+func abandoned(r Rex, session, block string) bool {
+	v, e := r.Call("block.method", map[string]any{"session_id": session, "block_id": block, "method": "process"})
+	if e != nil {
+		return false
+	}
+	child, _ := v["child"].(map[string]any)
+	front, _ := v["foreground"].(map[string]any)
+	return strings.HasPrefix(text(child["argv0"]), "-") && child["pid"] == front["pid"]
 }
 
 func (s *Seats) Layout(session string) (map[string]any, error) {

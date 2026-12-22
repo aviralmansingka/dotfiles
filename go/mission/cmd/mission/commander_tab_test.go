@@ -85,3 +85,19 @@ func TestTheCommanderRunsOneConversationPerProject(t *testing.T) {
 		t.Fatalf("the tab has nowhere to pick up messages: %v", e)
 	}
 }
+
+func TestAShellLeftByARexRestartGivesWayToItsCommander(t *testing.T) {
+	d, tabs, _ := newCommanderDesk(t)
+	hail := func() {
+		t.Helper()
+		_, e := tabs.Hail("m/"+d.h, "/elsewhere")
+		must(t, e)
+	}
+	hail()
+	d.rex.restart()
+	hail()
+	hail()
+	if n := len(d.rex.args("session.new_window")); n != 2 || len(d.rex.args("block.close")) != 1 {
+		t.Fatalf("opened %d commanders, closed %+v", n, d.rex.args("block.close"))
+	}
+}
