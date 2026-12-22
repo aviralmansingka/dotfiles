@@ -40,6 +40,11 @@ if os.path.basename(sys.argv[0]) == "ssh":
         sys.exit("ssh must not be used on the lab")
     host, argv = argv[0], argv[1:]
     assert host == os.environ.get("FAKE_LAB", "homelab"), host
+    if argv[0].startswith("bash -lc "):
+        if os.environ.get("FAKE_SSH_EXIT"):
+            sys.exit(int(os.environ["FAKE_SSH_EXIT"]))
+        env = {k: v for k, v in os.environ.items() if not k.startswith("MISSION_")}
+        os.execve("/bin/sh", ["sh", "-c", argv[0].replace("bash -lc", "bash -c", 1)], env)
     assert argv[0] == "openbao-hosts", argv
     argv = argv[1:]
 assert argv[0] == "put-env" and len(argv) == 2, argv
@@ -97,7 +102,9 @@ class MissionCloud(unittest.TestCase):
         self.config = self.tmp / "config"
         (self.config / "mission").mkdir(parents=True)
         (self.config / "mission" / "slack.yaml").write_text("channels:\n  general: C0123\n")
-        self.env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.tmp / "home"), "USER": "ana",
+        self.login = self.tmp / "openbao-approle.json"
+        self.login.write_text("{}")
+        self.env = {"BAO_EXEC_CREDENTIAL_FILE": str(self.login), "PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.tmp / "home"), "USER": "ana",
                     "XDG_CONFIG_HOME": str(self.config), "FAKE_KV": str(self.kv), "FAKE_LOG": str(self.log),
                     "TMPDIR": str(self.tmp), "ANTHROPIC_API_KEY": "shell-value-must-not-leak-in"}
 
@@ -270,6 +277,34 @@ class MissionCloud(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual((self.config / "mission" / "remote.env").read_text(),
                          f"MISSION_BUS={URL}\nMISSION_BUS_TOKEN=user-token-value-31\nMISSION_USER=ana\n")
+
+    def test_remote_without_an_openbao_login_reads_the_client_entry_over_ssh(self):
+        self.login.unlink()
+        store = {"shared/mission": {"MISSION_BUS_URL": URL, "MISSION_BUS_TOKEN": "user-token-value-31", "MISSION_USER": "ana"}}
+        self.kv.write_text(json.dumps(store))
+        code, out, err = self.run_script("remote", MISSION_BUS_TOKEN="stale-shell-token", FAKE_LAB="lab2", MISSION_LAB_HOST="lab2")
+        self.assertEqual(code, 0, err)
+        path = self.config / "mission" / "remote.env"
+        self.assertEqual(path.read_text(), f"MISSION_BUS={URL}\nMISSION_BUS_TOKEN=user-token-value-31\nMISSION_USER=ana\n")
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual(len(self.calls("ssh")), 1)
+        self.assertNotIn("user-token-value-31", out + err + json.dumps([c["argv"] for c in self.calls()]))
+
+    def test_remote_keeps_the_old_remote_env_when_the_lab_cannot_answer(self):
+        self.login.unlink()
+        path = self.config / "mission" / "remote.env"
+        path.write_text("MISSION_BUS=https://old.example\n")
+        for env in ({"FAKE_SSH_EXIT": "255"}, {}):
+            with self.subTest(env):
+                code, _, err = self.run_script("remote", **env)
+                self.assertEqual(code, 1, err)
+                self.assertIn("nothing was written", err)
+                self.assertEqual(path.read_text(), "MISSION_BUS=https://old.example\n")
+
+    def test_remote_with_a_login_never_uses_ssh(self):
+        self.kv.write_text(json.dumps({"shared/mission": {"MISSION_BUS_URL": URL, "MISSION_BUS_TOKEN": "t"}}))
+        self.assertEqual(self.run_script("remote", FAKE_NO_SSH="1")[0], 0)
+        self.assertEqual(self.calls("ssh"), [])
 
     def test_remote_without_the_client_entry_writes_nothing(self):
         code, _, err = self.run_script("remote")

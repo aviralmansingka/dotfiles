@@ -36,7 +36,8 @@ just mission-remote
 mission doctor
 ```
 
-The device must be on the tailnet. This writes `~/.config/mission/remote.env` (mode 600) with
+The device must be on the tailnet. A device with no OpenBao login of its own reads the entry over
+`ssh homelab` instead (`MISSION_LAB_HOST` names another host). This writes `~/.config/mission/remote.env` (mode 600) with
 `MISSION_BUS`, `MISSION_BUS_TOKEN` and `MISSION_USER`, so a Mac whose login differs from the lab's
 still acts as your bus user. `mission` uses that bus whenever `MISSION_BUS` is unset in the
 environment, and so do Pi's missions extension and anything else that runs `mission`. An exported
